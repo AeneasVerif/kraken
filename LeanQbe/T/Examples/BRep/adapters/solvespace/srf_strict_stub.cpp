@@ -722,51 +722,146 @@ void SBezierLoopSetSet::Clear() {
 void SPolygon::TriangulateInto(SMesh *m) const {
     if (!m || l.IsEmpty()) return;
     Vector n = normal.Equals({0, 0, 0}) ? ComputeNormal() : normal;
-    if (n.Magnitude() < LENGTH_EPS) return;
+    if (n.Magnitude() < LENGTH_EPS || !std::isfinite(n.x) || !std::isfinite(n.y) || !std::isfinite(n.z)) {
+        return;
+    }
     n = n.WithMagnitude(1.0);
     Vector u = n.Normal(0).WithMagnitude(1.0);
     Vector v = n.Normal(1).WithMagnitude(1.0);
+    /* Enforce right-handed (u, v, n) so CCW in (u, v) matches +n! */
+    if (u.Cross(v).Dot(n) < 0.0) v = v.ScaledBy(-1.0);
 
-    std::vector<Vector> all3;
-    std::vector<std::pair<double, double>> uv;
-    std::vector<VkPolyLoop2> lps2;
-    double umin = 1e30, umax = -1e30, vmin = 1e30, vmax = -1e30;
+    struct Cont2D {
+        std::vector<Vector>                    pts3;
+        std::vector<std::pair<double, double>> uv;
+        int                                    depth = 0;
+        int                                    parent = -1;
+    };
+    std::vector<Cont2D> conts;
     for (int ci = 0; ci < l.n; ci++) {
         const SContour &c = l[ci];
         int np = c.l.n;
         if (np >= 2 && c.l[0].p.Equals(c.l[np - 1].p)) np--;
         if (np < 3) continue;
-        lps2.push_back({all3.size(), static_cast<uint64_t>(np)});
+        Cont2D cur;
+        bool finite_ok = true;
         for (int k = 0; k < np; k++) {
             Vector p = c.l[k].p;
+            if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) {
+                finite_ok = false;
+                break;
+            }
             double uu = p.Dot(u), vv = p.Dot(v);
-            all3.push_back(p);
-            uv.push_back({uu, vv});
-            umin = std::min(umin, uu); umax = std::max(umax, uu);
-            vmin = std::min(vmin, vv); vmax = std::max(vmax, vv);
+            if (!std::isfinite(uu) || !std::isfinite(vv)) { finite_ok = false; break; }
+            cur.pts3.push_back(p);
+            cur.uv.push_back({uu, vv});
+        }
+        if (!finite_ok || cur.uv.size() < 3) continue;
+        double area2 = 0.0;
+        for (size_t i = 0; i < cur.uv.size(); i++) {
+            size_t j = (i + 1) % cur.uv.size();
+            area2 += cur.uv[i].first * cur.uv[j].second - cur.uv[j].first * cur.uv[i].second;
+        }
+        if (!std::isfinite(area2) || std::fabs(area2) < 1e-12) continue;
+        /* Normalize initially CCW in (u, v); holes will be flipped CW per island below. */
+        if (area2 < 0.0) {
+            std::reverse(cur.pts3.begin(), cur.pts3.end());
+            std::reverse(cur.uv.begin(), cur.uv.end());
+        }
+        conts.push_back(std::move(cur));
+    }
+    if (conts.empty()) return;
+
+    auto pt_in_poly = [](double px, double py, const std::vector<std::pair<double, double>> &poly) -> bool {
+        bool in = false;
+        for (size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++) {
+            double xi = poly[i].first, yi = poly[i].second;
+            double xj = poly[j].first, yj = poly[j].second;
+            if (((yi > py) != (yj > py)) && (px < (xj - xi) * (py - yi) / (yj - yi) + xi)) in = !in;
+        }
+        return in;
+    };
+
+    /* P1-1: Group contours into (CCW outer, contained CW holes) islands by nesting parity! */
+    for (size_t i = 0; i < conts.size(); i++) {
+        for (size_t j = 0; j < conts.size(); j++) {
+            if (i != j && pt_in_poly(conts[i].uv[0].first, conts[i].uv[0].second, conts[j].uv)) {
+                conts[i].depth++;
+            }
         }
     }
-    if (lps2.empty()) return;
-    double sc = 131072.0 / std::max({umax - umin, vmax - vmin, 1e-9});
-    double uc = 0.5 * (umin + umax), vc = 0.5 * (vmin + vmax);
-    std::vector<VkPolyPt2> pts2(uv.size());
-    for (size_t i = 0; i < uv.size(); i++) {
-        pts2[i] = {static_cast<int64_t>(std::llround((uv[i].first - uc) * sc)),
-                   static_cast<int64_t>(std::llround((uv[i].second - vc) * sc))};
+    for (size_t i = 0; i < conts.size(); i++) {
+        if ((conts[i].depth & 1) == 0) continue;
+        for (size_t j = 0; j < conts.size(); j++) {
+            if (i != j && conts[j].depth == conts[i].depth - 1
+                && pt_in_poly(conts[i].uv[0].first, conts[i].uv[0].second, conts[j].uv)) {
+                conts[i].parent = static_cast<int>(j);
+                break;
+            }
+        }
     }
-    std::vector<VkPolyTri2> tris;
-    int64_t a2 = 0;
-    if (!slvs_vkstrict::earclip_face_2d(pts2, lps2, tris, a2)) {
-        for (auto &p : pts2) p.v = -p.v;
-        if (!slvs_vkstrict::earclip_face_2d(pts2, lps2, tris, a2)) return;
-    }
-    for (const auto &t : tris) {
-        STriangle st = {};
-        st.a = all3[static_cast<size_t>(t.i0)];
-        st.b = all3[static_cast<size_t>(t.i1)];
-        st.c = all3[static_cast<size_t>(t.i2)];
-        st.an = st.bn = st.cn = n;
-        m->AddTriangle(&st);
+
+    for (size_t oi = 0; oi < conts.size(); oi++) {
+        if ((conts[oi].depth & 1) != 0) continue;
+        std::vector<Vector> all3;
+        std::vector<std::pair<double, double>> uv;
+        std::vector<VkPolyLoop2> lps2;
+        auto push_loop = [&](const Cont2D &ct, bool reverse_cw) {
+            size_t st = all3.size();
+            const size_t cnt = ct.uv.size();
+            for (size_t k = 0; k < cnt; k++) {
+                size_t idx = reverse_cw ? (cnt - 1 - k) : k;
+                all3.push_back(ct.pts3[idx]);
+                uv.push_back(ct.uv[idx]);
+            }
+            lps2.push_back({st, cnt});
+        };
+        push_loop(conts[oi], /*reverse_cw=*/false);
+        for (size_t hi = 0; hi < conts.size(); hi++) {
+            if ((conts[hi].depth & 1) == 1 && conts[hi].parent == static_cast<int>(oi)) {
+                push_loop(conts[hi], /*reverse_cw=*/true);
+            }
+        }
+        double umin = 1e30, umax = -1e30, vmin = 1e30, vmax = -1e30;
+        for (const auto &p : uv) {
+            umin = std::min(umin, p.first); umax = std::max(umax, p.first);
+            vmin = std::min(vmin, p.second); vmax = std::max(vmax, p.second);
+        }
+        double span = std::max({umax - umin, vmax - vmin, 1e-9});
+        if (!std::isfinite(span) || span <= 0.0) continue;
+        double sc = 131072.0 / span;
+        double uc = 0.5 * (umin + umax), vc = 0.5 * (vmin + vmax);
+        if (!std::isfinite(sc) || !std::isfinite(uc) || !std::isfinite(vc)) continue;
+
+        std::vector<VkPolyPt2> pts2(uv.size());
+        bool round_ok = true;
+        for (size_t i = 0; i < uv.size(); i++) {
+            double su = (uv[i].first - uc) * sc, sv = (uv[i].second - vc) * sc;
+            if (!std::isfinite(su) || !std::isfinite(sv)
+                || std::fabs(su) > static_cast<double>(VKPOLY_COORD_BOUND)
+                || std::fabs(sv) > static_cast<double>(VKPOLY_COORD_BOUND)) {
+                round_ok = false;
+                break;
+            }
+            pts2[i] = {static_cast<int64_t>(std::llround(su)),
+                       static_cast<int64_t>(std::llround(sv))};
+        }
+        if (!round_ok) continue;
+
+        std::vector<VkPolyTri2> tris;
+        int64_t a2 = 0;
+        if (!slvs_vkstrict::earclip_face_2d(pts2, lps2, tris, a2)) continue;
+        for (const auto &t : tris) {
+            STriangle st = {};
+            st.a = all3[static_cast<size_t>(t.i0)];
+            st.b = all3[static_cast<size_t>(t.i1)];
+            st.c = all3[static_cast<size_t>(t.i2)];
+            if ((st.b.Minus(st.a)).Cross(st.c.Minus(st.a)).Dot(n) < 0.0) {
+                std::swap(st.b, st.c);
+            }
+            st.an = st.bn = st.cn = n;
+            m->AddTriangle(&st);
+        }
     }
 }
 

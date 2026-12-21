@@ -597,6 +597,148 @@ void test_7_fail_closed_negatives() {
           "Non-orthogonal HLR camera basis rejected fail-closed");
 }
 
+void test_8_r2_adversarial_regressions() {
+    std::printf("\n=== [8/8] R2 Adversarial Regression Suite (P0-1, P0-2, P1-3, P1-4, P1-5, P2-4) ===\n");
+    std::string err;
+
+    /* [P0-1a] Chained: plain 40x30x20 box -> blind pocket (r=6, depth=10 at (28,15)) -> through-hole (r=4 at (10,15))! */
+    StrictAnalyticSolid box40, cyl_pocket, cyl_thru, cyl_boss, after_pocket, pocket_then_thru, after_boss, boss_then_thru;
+    bool ok = build_analytic_box(0, 0, 0, 40, 30, 20, 0xFF5A96D2u, box40, err)
+           && build_analytic_cylinder({28, 15, 10}, {0, 0, 1}, 6.0, 10.0, 0xFFD28250u, cyl_pocket, err)
+           && build_analytic_cylinder({10, 15,  0}, {0, 0, 1}, 4.0, 20.0, 0xFF60B060u, cyl_thru, err)
+           && try_analytic_extrude_cyl_boolean(box40, cyl_pocket, BREP_BSP3D_OP_DIFF, after_pocket, err)
+           && try_analytic_extrude_cyl_boolean(after_pocket, cyl_thru, BREP_BSP3D_OP_DIFF, pocket_then_thru, err);
+    double exp_pt = (40.0 * 30.0 - kPi * 16.0) * 20.0 - kPi * 36.0 * 10.0; /* 21863.716996 */
+    check(ok && after_pocket.meta.has_3d_features && pocket_then_thru.meta.has_3d_features
+          && std::fabs(pocket_then_thru.exact_volume - exp_pt) < 1e-5,
+          "P0-1a: plate -> blind pocket -> through-hole preserves pocket (vol="
+          + std::to_string(pocket_then_thru.exact_volume) + ")");
+    if (ok && export_analytic_step_v3_file(pocket_then_thru,
+            std::filesystem::path(g_step_dir) / "r2_p0_1a_pocket_then_thru.step",
+            BREP_STEPV3_FLAG_AP242 | BREP_STEPV3_FLAG_SCALE6, err)) {
+        record_step("r2_p0_1a_pocket_then_thru", "r2_p0_1a_pocket_then_thru.step",
+                    exp_pt, 1e-5, 1, 1, static_cast<int>(pocket_then_thru.faces.size()), 1e-5);
+    }
+
+    /* [P0-1b] Chained: plain 40x30x20 box -> flush cylindrical boss (r=6, h=10, Z=[20,30]) -> through-hole (r=4 at (10,15))! */
+    ok = build_analytic_cylinder({28, 15, 20}, {0, 0, 1}, 6.0, 10.0, 0xFF80C080u, cyl_boss, err)
+      && try_analytic_extrude_cyl_boolean(box40, cyl_boss, BREP_BSP3D_OP_UNION, after_boss, err)
+      && try_analytic_extrude_cyl_boolean(after_boss, cyl_thru, BREP_BSP3D_OP_DIFF, boss_then_thru, err);
+    double exp_bt = (40.0 * 30.0 - kPi * 16.0) * 20.0 + kPi * 36.0 * 10.0; /* 24125.663706 */
+    check(ok && std::fabs(boss_then_thru.exact_volume - exp_bt) < 1e-5
+          && std::fabs(boss_then_thru.meta.bmin[2] - 0.0) < 1e-5
+          && std::fabs(boss_then_thru.meta.bmax[2] - 30.0) < 1e-5,
+          "P0-1b: plate -> flush boss -> through-hole preserves boss Z=[0,30] (vol="
+          + std::to_string(boss_then_thru.exact_volume) + ")");
+    if (ok && export_analytic_step_v3_file(boss_then_thru,
+            std::filesystem::path(g_step_dir) / "r2_p0_1b_boss_then_thru.step",
+            BREP_STEPV3_FLAG_AP242 | BREP_STEPV3_FLAG_SCALE6, err)) {
+        record_step("r2_p0_1b_boss_then_thru", "r2_p0_1b_boss_then_thru.step",
+                    exp_bt, 1e-5, 1, 1, static_cast<int>(boss_then_thru.faces.size()), 1e-5);
+    }
+
+    /* [P0-2] Circle normal-axis AABB non-inflation: Z-cylinder R=10, z in [0, 5] MUST have exact z in [0, 5]! */
+    StrictAnalyticSolid zcyl;
+    ok = build_analytic_cylinder({0, 0, 0}, {0, 0, 1}, 10.0, 5.0, 0xFF808080u, zcyl, err);
+    check(ok && std::fabs(zcyl.meta.bmin[2] - 0.0) < 1e-5 && std::fabs(zcyl.meta.bmax[2] - 5.0) < 1e-5
+          && std::fabs(zcyl.meta.bmin[0] + 10.0) < 1e-5 && std::fabs(zcyl.meta.bmax[0] - 10.0) < 1e-5,
+          "P0-2: recompute_bbox() expands circle ONLY perpendicular to axis (z=[0,5], x=[-10,10])");
+
+    /* [P1-3] Non-Z principal-axis cyclotomic polar arrays: ALL 30 folds (3..32) on +/-X, +/-Y, +/-Z! */
+    const double axes[6][3] = {{1,0,0}, {-1,0,0}, {0,1,0}, {0,-1,0}, {0,0,1}, {0,0,-1}};
+    double ctr0[3] = {0, 0, 0};
+    int axes_ok = 0;
+    for (int ai = 0; ai < 6; ai++) {
+        bool all30 = true;
+        for (uint64_t nf = 3ULL; nf <= 32ULL; nf++) {
+            std::vector<BrepXformMat3> pm;
+            if (!build_cyclotomic_polar_mats(nf, axes[ai], ctr0, 1, false, nf, pm, nullptr, err)
+                || pm.size() != static_cast<size_t>(nf)) {
+                all30 = false;
+                break;
+            }
+        }
+        if (all30) axes_ok++;
+    }
+    check(axes_ok == 6, "P1-3: All 30/30 cyclotomic folds (3..32 incl. 16,17,27,32) PASS on +/-X, +/-Y, +/-Z");
+
+    /* Build real X-axis & Y-axis 5-fold polar arrays and export STEP for FreeCAD BOPCheck! */
+    std::vector<BrepProfSeg> xlug_s = {
+        {BREP_PPROD_SEG_LINE, -2, 12, 2, 12, 0, 0, 1},
+        {BREP_PPROD_SEG_LINE,  2, 12, 2, 16, 0, 0, 2},
+        {BREP_PPROD_SEG_LINE,  2, 16,-2, 16, 0, 0, 3},
+        {BREP_PPROD_SEG_LINE, -2, 16,-2, 12, 0, 0, 4}
+    };
+    StrictPolyShell xlug, xpol5, ypol5;
+    std::vector<BrepXformMat3> xmats, ymats;
+    double ax_x[3] = {1, 0, 0}, ax_y[3] = {0, 1, 0};
+    ok = produce_poly_extrude({{0, 4, 0, 0}}, xlug_s, 0, 4, 1, 1, 2, xlug, err)
+      && build_cyclotomic_polar_mats(5, ax_x, ctr0, 1, false, 5, xmats, nullptr, err)
+      && produce_polar_array(xlug, xmats, xpol5, err);
+    check(ok && std::fabs(poly_shell_signed_volume(xpol5) - 5.0 * 64.0) < 1e-3,
+          "P1-3: X-axis 5-fold cyclotomic polar array exact volume=320");
+    if (ok && export_poly_step_file(xpol5, std::filesystem::path(g_step_dir) / "r2_p1_3_polar5_x.step",
+                                    BREP_STEP_FLAG_AP214, err)) {
+        record_step("r2_p1_3_polar5_x", "r2_p1_3_polar5_x.step", 320.0, 1e-3, 5, 5, 30, 1e-5);
+    }
+    std::vector<BrepProfSeg> ylug_s = {
+        {BREP_PPROD_SEG_LINE, 12, -2, 16, -2, 0, 0, 1},
+        {BREP_PPROD_SEG_LINE, 16, -2, 16,  2, 0, 0, 2},
+        {BREP_PPROD_SEG_LINE, 16,  2, 12,  2, 0, 0, 3},
+        {BREP_PPROD_SEG_LINE, 12,  2, 12, -2, 0, 0, 4}
+    };
+    StrictPolyShell ylug;
+    ok = produce_poly_extrude({{0, 4, 0, 0}}, ylug_s, 0, 4, 1, 1, 2, ylug, err)
+      && build_cyclotomic_polar_mats(5, ax_y, ctr0, 1, false, 5, ymats, nullptr, err)
+      && produce_polar_array(ylug, ymats, ypol5, err);
+    check(ok && std::fabs(poly_shell_signed_volume(ypol5) - 5.0 * 64.0) < 1e-3,
+          "P1-3: Y-axis 5-fold cyclotomic polar array exact volume=320");
+    if (ok && export_poly_step_file(ypol5, std::filesystem::path(g_step_dir) / "r2_p1_3_polar5_y.step",
+                                    BREP_STEP_FLAG_AP214, err)) {
+        record_step("r2_p1_3_polar5_y", "r2_p1_3_polar5_y.step", 320.0, 1e-3, 5, 5, 30, 1e-5);
+    }
+
+    /* [P1-4] VKernelHlr NaN origin fails closed & far-offset [10000..10020]^3 box succeeds cleanly! */
+    StrictPolyShell far_box;
+    std::vector<BrepProfSeg> fsegs = {
+        {BREP_PPROD_SEG_LINE, 10000, 10000, 10020, 10000, 0, 0, 1},
+        {BREP_PPROD_SEG_LINE, 10020, 10000, 10020, 10020, 0, 0, 2},
+        {BREP_PPROD_SEG_LINE, 10020, 10020, 10000, 10020, 0, 0, 3},
+        {BREP_PPROD_SEG_LINE, 10000, 10020, 10000, 10000, 0, 0, 4}
+    };
+    ok = produce_poly_extrude({{0, 4, 0, 0}}, fsegs, 10000, 10020, 1, 1, 2, far_box, err);
+    double d_iso[3] = {1.0/std::sqrt(3.0), 1.0/std::sqrt(3.0), 1.0/std::sqrt(3.0)};
+    double u_iso[3] = {-1.0/std::sqrt(2.0), 1.0/std::sqrt(2.0), 0.0};
+    double v_iso[3] = {-1.0/std::sqrt(6.0), -1.0/std::sqrt(6.0), 2.0/std::sqrt(6.0)};
+    double nan_orig[3] = {std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0};
+    double zero_orig[3] = {0.0, 0.0, 0.0};
+    HlrResult h_bad, h_far;
+    check(ok && !run_hlr_poly_shell(far_box, nan_orig, u_iso, v_iso, d_iso, true, true, h_bad, err),
+          "P1-4a: VKernelHlr rejects NaN origin fail-closed");
+    ok = ok && run_hlr_poly_shell(far_box, zero_orig, u_iso, v_iso, d_iso, true, true, h_far, err);
+    check(ok && h_far.n_visible == 9ULL && h_far.n_hidden >= 3ULL,
+          "P1-4b: VKernelHlr far-offset box [10000..10020]^3 succeeds via centroid centering (vis=9)");
+
+    /* [P1-5 / P2-4] Left-handed (u,v,n) frame & self-intersecting bowtie rejected fail-closed! */
+    AnalyticLoop2D sq;
+    sq.segs = {
+        {false, 0, 0, 10, 0, 0, 0, 0, true, 0}, {false, 10, 0, 10, 10, 0, 0, 0, true, 0},
+        {false, 10, 10, 0, 10, 0, 0, 0, true, 0}, {false, 0, 10, 0, 0, 0, 0, 0, true, 0}
+    };
+    StrictAnalyticSolid lh_bad;
+    check(!build_analytic_extrude_2d({0,0,0}, {1,0,0}, {0,1,0}, {0,0,-1}, 0, 5, {sq}, 0, 0, 0xFF808080u, lh_bad, err),
+          "P2-4: build_analytic_extrude_2d rejects left-handed (u,v,n) basis fail-closed");
+    /* Hole strictly OUTSIDE outer loop -> rejected by verified earclip_face_2d! */
+    AnalyticLoop2D bad_hole;
+    bad_hole.is_hole = true;
+    bad_hole.segs = {
+        {false, 20, 0, 20, 5, 0, 0, 0, false, 0}, {false, 20, 5, 25, 5, 0, 0, 0, false, 0},
+        {false, 25, 5, 25, 0, 0, 0, 0, false, 0}, {false, 25, 0, 20, 0, 0, 0, 0, false, 0}
+    };
+    check(!build_analytic_extrude_2d({0,0,0}, {1,0,0}, {0,1,0}, {0,0,1}, 0, 5, {sq, bad_hole}, 0, 0, 0xFF808080u, lh_bad, err),
+          "P1-5: build_analytic_extrude_2d rejects hole outside outer loop via earclip_face_2d");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -620,6 +762,7 @@ int main(int argc, char **argv) {
     test_5_verified_2d_hlr();
     test_6_verified_slvs2_krawczyk();
     test_7_fail_closed_negatives();
+    test_8_r2_adversarial_regressions();
     write_manifest_classic();
 
     std::printf("\n=== STRICT VKERNEL CI SUMMARY: %d PASSED, %d FAILED (live x86-64 calls: %llu) ===\n",

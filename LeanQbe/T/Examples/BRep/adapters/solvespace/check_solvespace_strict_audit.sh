@@ -40,6 +40,14 @@ while [ $# -gt 0 ]; do
       shift
       ;;
     --min-verified-syms)
+      if [ $# -lt 2 ]; then
+        echo "Error: --min-verified-syms requires an integer argument" >&2
+        exit 2
+      fi
+      if ! printf '%s' "$2" | grep -Eq '^[0-9]+$'; then
+        echo "Error: --min-verified-syms must be a non-negative integer (got '$2')" >&2
+        exit 2
+      fi
       MIN_VERIFIED="$2"
       shift 2
       ;;
@@ -119,7 +127,7 @@ DEF_TEXT_SYMS="$(printf '%s\n' "$NM_ALL" | awk '
 ')"
 
 ALLOWED_IMG_BASE_RE='^brep_(profile_prod|xform_prod|minkowski_prod|bsp3d|poly_bool_total|dcel2d_cert|quadric_csg_prod|analytic_total|vkernel_poly|vkernel_alg|vkernel_curved_ssi|vkernel_analytic_bool|vkernel_hlr|vkernel_fillet|step_export|step_export_v3|step_verify)_img_base$'
-FORBIDDEN_BREP_RE='^(brep_|c11_)|SolidModelVerified|brep_freeform_|brep_hlr_|brep_minkowski_|brep_exact_core|^leanqbe_brep_(bezier|helix|lathe)_|^brep_(bezier_cert|pure_gpr_full|exact_rat)_img_base$|CagMakeBox|CagBooleanExecAndCertify|CagExportToSShell|CagImportFromSShell|CagMakeExtrudeFromLoopSet'
+FORBIDDEN_BREP_RE='^(brep_|c11_)|SolidModelVerified|brep_freeform_|brep_hlr_|brep_minkowski_|brep_exact_core|^leanqbe_brep_(bezier|helix|lathe)_|^brep_(bezier_cert|pure_gpr_full|exact_rat)_img_base$|CagMakeBox|CagBooleanExecAndCertify|CagExportToSShell|CagImportFromSShell|CagMakeExtrudeFromLoopSet|CagMakeInvoluteGear|CagMakeR06|CagMakeR07|CagMakeR08|RatPoly::'
 FORBIDDEN_SRF_BOOL_RE='SShell::MakeFrom(Boolean|UnionOf|DifferenceOf|IntersectionOf|AssemblyOf|ExtrusionOf|RevolutionOf|HelicalRevolutionOf|TransformationOf)|SShell::(MergeCoincidentSurfaces|ClassifyRegion|ClassifyEdge|AllPointsIntersecting|MakeIntersectionCurvesAgainst|CopyCurvesSplitAgainst|CopySurfacesTrimAgainst)|SSurface::(IntersectAgainst|MarchIntersection|AddExactIntersectionCurve|FromExtrusionOf|FromRevolutionOf|MakeCopyTrimAgainst|TriangulateInto)|SBspUv::'
 FORBIDDEN_STATIC_OCCT_RE='(^|[^A-Za-z0-9_])(TopoDS_|BRepAlgo|BRepPrim|BRepBuilderAPI|BRepOffsetAPI|BRepFilletAPI|BRepTools|STEPControl_|STEPCAFControl_|Standard_Transient|gp_Pnt|gp_Vec|HLRBRep_)'
 

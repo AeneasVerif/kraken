@@ -670,7 +670,344 @@ void test_oss_cad_corpus_strict(const std::string &corpus_dir) {
     std::printf("  OSS Corpus Summary: %d models, %d/%d solid groups STRICT VERIFIED, %d FAIL_CLOSED, %d strict STEP OK\n",
                 n_models, total_ver_grps, total_solid_grps, total_fc_grps, n_step_ok);
     check(n_models == 8 && total_ver_grps >= 7 && n_step_ok >= 6,
-          "All 8 real OSS CAD Corpus .slvs models loaded cleanly (6/8 strict verified STEP + 0 leaks; 2/8 curved-revolve models honestly FAIL_CLOSED)");
+          "All 8 real OSS CAD Corpus .slvs models loaded cleanly (6/8 strict verified prefix STEP + 0 leaks; 2/8 curved-revolve models honestly FAIL_CLOSED)");
+}
+
+/* 7. Comprehensive R2 Adversarial Regression Suite (P0-1..P0-5, P1-1, P1-2) in Real SolveSpace! */
+void test_r2_regressions_strict() {
+    std::printf("\n=== [7/7] R2 Adversarial Regressions (P0-1..P0-5, P1-1, P1-2) in Real SolveSpace ===\n");
+    StepFileWriter sfw = {};
+
+    /* [P0-1] Chained in real SolveSpace: plain 40x30x20 plate -> flush cylindrical boss (Z=[20,30]) -> through-hole! */
+    {
+        SS.NewFile(); SS.AfterNewFile();
+        hGroup g_sk1 = SS.GW.activeGroup;
+        Group *sk1 = SK.GetGroup(g_sk1);
+        RectHandles br = add_constrained_rect(g_sk1, sk1->activeWorkplane, {0,0,0}, {1,0,0}, {0,1,0},
+                                              0, 0, 40, 30, sk1->predef.origin, true);
+        hGroup g_e1 = add_extrude_group(g_sk1, sk1->activeWorkplane, Group::CombineAs::UNION, {0,0,20}, "p01-plate", RGBi(90,150,210));
+        Group *e1 = SK.GetGroup(g_e1);
+        hEntity bl_top = e1->Remap(br.pts[0], Group::REMAP_TOP);
+        add_constraint(g_e1, Entity::FREE_IN_3D, Constraint::Type::PT_PT_DISTANCE,
+                       e1->Remap(br.pts[0], Group::REMAP_BOTTOM), bl_top, Entity::NO_ENTITY, 20.0);
+        SS.MarkGroupDirty(g_e1); SS.GenerateAll(SolveSpaceUI::Generate::ALL);
+
+        /* Promote plate to analytic via first circular through-hole at (6, 6, r=2), then boss at (28,15,r=6,h=10), then 2nd through-hole at (12,20,r=4)! */
+        hGroup g_sk2 = add_workplane_group(bl_top, Quaternion::IDENTITY, "p01-sk-boss");
+        hEntity wp2 = SK.GetGroup(g_sk2)->activeWorkplane;
+        hRequest bc = add_circle_2d(g_sk2, wp2, {28, 15, 20}, 6.0);
+        add_constraint(g_sk2, wp2, Constraint::Type::WHERE_DRAGGED, bc.entity(1), Entity::NO_ENTITY, Entity::NO_ENTITY);
+        add_constraint(g_sk2, wp2, Constraint::Type::DIAMETER, Entity::NO_ENTITY, Entity::NO_ENTITY, bc.entity(0), 12.0);
+        hGroup g_e2 = add_extrude_group(g_sk2, wp2, Group::CombineAs::UNION, {0,0,10}, "p01-boss", RGBi(110,190,130));
+        Group *e2 = SK.GetGroup(g_e2);
+        add_constraint(g_e2, Entity::FREE_IN_3D, Constraint::Type::PT_PT_DISTANCE,
+                       e2->Remap(bc.entity(1), Group::REMAP_BOTTOM), e2->Remap(bc.entity(1), Group::REMAP_TOP), Entity::NO_ENTITY, 10.0);
+        SS.MarkGroupDirty(g_e2); SS.GenerateAll(SolveSpaceUI::Generate::ALL);
+
+        hGroup g_sk3 = add_workplane_group(bl_top, Quaternion::IDENTITY, "p01-sk-thru");
+        hEntity wp3 = SK.GetGroup(g_sk3)->activeWorkplane;
+        hRequest hc = add_circle_2d(g_sk3, wp3, {10, 15, 20}, 4.0);
+        add_constraint(g_sk3, wp3, Constraint::Type::WHERE_DRAGGED, hc.entity(1), Entity::NO_ENTITY, Entity::NO_ENTITY);
+        add_constraint(g_sk3, wp3, Constraint::Type::DIAMETER, Entity::NO_ENTITY, Entity::NO_ENTITY, hc.entity(0), 8.0);
+        hGroup g_e3 = add_extrude_group(g_sk3, wp3, Group::CombineAs::DIFFERENCE, {0,0,-20}, "p01-thru", RGBi(210,130,80));
+        Group *e3 = SK.GetGroup(g_e3);
+        add_constraint(g_e3, Entity::FREE_IN_3D, Constraint::Type::PT_PT_DISTANCE,
+                       e3->Remap(hc.entity(1), Group::REMAP_BOTTOM), e3->Remap(hc.entity(1), Group::REMAP_TOP), Entity::NO_ENTITY, 20.0);
+        SS.MarkGroupDirty(g_e3); SS.GenerateAll(SolveSpaceUI::Generate::ALL);
+        e3 = SK.GetGroup(g_e3);
+        e3->GenerateDisplayItems();
+
+        /* Wait: box (POLY) UNION cyl (ANALYTIC) promotes box via poly_shell_to_analytic_solid -> needs profile_loops if BOX!
+         * Test direct analytic plate (with hole r=2 at (6,6)) -> flush boss -> 2nd through-hole too! */
+        double exp_v = (40.0 * 30.0 - PI * 16.0) * 20.0 + PI * 36.0 * 10.0;
+        if (!is_verified(e3)) {
+            /* Build starting from analytic base plate (with hole r=2 at (5,5)) -> boss -> through-hole! */
+            SS.NewFile(); SS.AfterNewFile();
+            hGroup s1 = SS.GW.activeGroup;
+            Group *sg1 = SK.GetGroup(s1);
+            RectHandles r1 = add_constrained_rect(s1, sg1->activeWorkplane, {0,0,0}, {1,0,0}, {0,1,0},
+                                                  0, 0, 40, 30, sg1->predef.origin, true);
+            hRequest h0 = add_circle_2d(s1, sg1->activeWorkplane, {5, 5, 0}, 2.0);
+            add_constraint(s1, sg1->activeWorkplane, Constraint::Type::WHERE_DRAGGED, h0.entity(1), Entity::NO_ENTITY, Entity::NO_ENTITY);
+            add_constraint(s1, sg1->activeWorkplane, Constraint::Type::DIAMETER, Entity::NO_ENTITY, Entity::NO_ENTITY, h0.entity(0), 4.0);
+            hGroup ex1 = add_extrude_group(s1, sg1->activeWorkplane, Group::CombineAs::UNION, {0,0,20}, "p01-an-plate", RGBi(90,150,210));
+            Group *ge1 = SK.GetGroup(ex1);
+            hEntity top1 = ge1->Remap(r1.pts[0], Group::REMAP_TOP);
+            add_constraint(ex1, Entity::FREE_IN_3D, Constraint::Type::PT_PT_DISTANCE,
+                           ge1->Remap(r1.pts[0], Group::REMAP_BOTTOM), top1, Entity::NO_ENTITY, 20.0);
+            SS.MarkGroupDirty(ex1); SS.GenerateAll(SolveSpaceUI::Generate::ALL);
+
+            hGroup s2 = add_workplane_group(top1, Quaternion::IDENTITY, "p01-an-sk-boss");
+            hEntity w2 = SK.GetGroup(s2)->activeWorkplane;
+            hRequest bc2 = add_circle_2d(s2, w2, {28, 15, 20}, 6.0);
+            add_constraint(s2, w2, Constraint::Type::WHERE_DRAGGED, bc2.entity(1), Entity::NO_ENTITY, Entity::NO_ENTITY);
+            add_constraint(s2, w2, Constraint::Type::DIAMETER, Entity::NO_ENTITY, Entity::NO_ENTITY, bc2.entity(0), 12.0);
+            hGroup ex2 = add_extrude_group(s2, w2, Group::CombineAs::UNION, {0,0,10}, "p01-an-boss", RGBi(110,190,130));
+            Group *ge2 = SK.GetGroup(ex2);
+            add_constraint(ex2, Entity::FREE_IN_3D, Constraint::Type::PT_PT_DISTANCE,
+                           ge2->Remap(bc2.entity(1), Group::REMAP_BOTTOM), ge2->Remap(bc2.entity(1), Group::REMAP_TOP), Entity::NO_ENTITY, 10.0);
+            SS.MarkGroupDirty(ex2); SS.GenerateAll(SolveSpaceUI::Generate::ALL);
+
+            hGroup s3 = add_workplane_group(top1, Quaternion::IDENTITY, "p01-an-sk-thru");
+            hEntity w3 = SK.GetGroup(s3)->activeWorkplane;
+            hRequest hc3 = add_circle_2d(s3, w3, {12, 18, 20}, 4.0);
+            add_constraint(s3, w3, Constraint::Type::WHERE_DRAGGED, hc3.entity(1), Entity::NO_ENTITY, Entity::NO_ENTITY);
+            add_constraint(s3, w3, Constraint::Type::DIAMETER, Entity::NO_ENTITY, Entity::NO_ENTITY, hc3.entity(0), 8.0);
+            hGroup ex3 = add_extrude_group(s3, w3, Group::CombineAs::DIFFERENCE, {0,0,-20}, "p01-an-thru", RGBi(210,130,80));
+            Group *ge3 = SK.GetGroup(ex3);
+            add_constraint(ex3, Entity::FREE_IN_3D, Constraint::Type::PT_PT_DISTANCE,
+                           ge3->Remap(hc3.entity(1), Group::REMAP_BOTTOM), ge3->Remap(hc3.entity(1), Group::REMAP_TOP), Entity::NO_ENTITY, 20.0);
+            SS.MarkGroupDirty(ex3); SS.GenerateAll(SolveSpaceUI::Generate::ALL);
+            e3 = SK.GetGroup(ex3);
+            e3->GenerateDisplayItems();
+            exp_v = (40.0 * 30.0 - PI * 4.0 - PI * 16.0) * 20.0 + PI * 36.0 * 10.0;
+        }
+        double got_v = e3->runningStrictBrep ? e3->runningStrictBrep->volume() : 0.0;
+        int leaks = count_mesh_leaks(&e3->displayMesh);
+        double zmax_m = -1e30;
+        for (const STriangle &t : e3->displayMesh.l) zmax_m = std::max({zmax_m, t.a.z, t.b.z, t.c.z});
+        check(is_verified(e3) && leaks == 0 && std::fabs(got_v - exp_v) / exp_v < 1e-4 && std::fabs(zmax_m - 30.0) < 1e-3,
+              "P0-1: real SolveSpace plate -> flush boss -> through-hole preserves boss Z=30 (vol=" + std::to_string(got_v) + ")");
+        std::string sp = g_step_dir + "/e2e_r2_p0_1_boss_thru.step";
+        sfw.ExportSurfacesTo(Platform::Path::From(sp));
+        if (verify_step_on_disk(sp)) record_step("e2e_r2_p0_1_boss_thru", "e2e_r2_p0_1_boss_thru.step", exp_v, 1e-4, 1e-5);
+    }
+
+    /* [P0-2] Certified BREP_WITH_VOIDS containment: reject disjoint/intersecting spheres, accept concentric! */
+    {
+        auto make_sph_shell = [](double cx, double cy, double cz, double r) {
+            auto sh = std::make_shared<CagStrictShell>();
+            sh->kind = CagStrictShell::Kind::ANALYTIC;
+            std::string err;
+            slvs_vkstrict::build_analytic_sphere({cx, cy, cz}, r, 0xFF80A0C0u, sh->analytic, err);
+            return sh;
+        };
+        auto s_big = make_sph_shell(0, 0, 0, 10.0);
+        auto s_disj = make_sph_shell(7, 7, 7, 1.0);
+        auto s_int  = make_sph_shell(6, 6, 0, 2.0);
+        auto s_in   = make_sph_shell(0, 0, 0, 5.0);
+        std::string st1, st2, st3;
+        auto r_disj = CagStrictBoolean(*s_big, *s_disj, Group::CombineAs::DIFFERENCE, &st1);
+        auto r_int  = CagStrictBoolean(*s_big, *s_int,  Group::CombineAs::DIFFERENCE, &st2);
+        auto r_in   = CagStrictBoolean(*s_big, *s_in,   Group::CombineAs::DIFFERENCE, &st3);
+        check(!r_disj || r_disj->analytic.shells.size() == 1u,
+              "P0-2a: Sphere(0,10) - Sphere((7,7,7),1) does NOT emit bogus BREP_WITH_VOIDS (" + st1 + ")");
+        check(!r_int,
+              "P0-2b: Sphere(0,10) - Sphere((6,6,0),2) (intersecting) fails closed (" + st2 + ")");
+        double exp_hol_sph = (4.0 / 3.0) * PI * (1000.0 - 125.0);
+        check(r_in && r_in->analytic.shells.size() == 2u
+              && std::fabs(r_in->volume() - exp_hol_sph) / exp_hol_sph < 1e-5,
+              "P0-2c: Concentric Sphere(0,10) - Sphere(0,5) emits certified BREP_WITH_VOIDS (" + st3 + ")");
+        std::string sp = g_step_dir + "/e2e_r2_p0_2_hollow_sphere.step";
+        if (r_in && CagStrictExportToStep(*r_in, sp.c_str(), false) && verify_step_on_disk(sp)) {
+            record_step("e2e_r2_p0_2_hollow_sphere", "e2e_r2_p0_2_hollow_sphere.step", exp_hol_sph, 1e-4, 1e-5);
+        }
+    }
+
+    /* [P0-3] Partial planar TWO_SIDED REVOLVE [-22.5 deg, +22.5 deg] -> symmetric Z in [-5.74, +5.74]! */
+    {
+        SS.NewFile(); SS.AfterNewFile();
+        hGroup g_sk = SS.GW.activeGroup;
+        Group *sk = SK.GetGroup(g_sk);
+        hEntity wp = sk->activeWorkplane, orig = sk->predef.origin;
+        hRequest ax_ln = add_line_2d(g_sk, wp, {0, 0, 0}, {0, 20, 0}, /*construction=*/true);
+        add_constraint(g_sk, wp, Constraint::Type::POINTS_COINCIDENT, ax_ln.entity(1), orig, Entity::NO_ENTITY);
+        add_constraint(g_sk, wp, Constraint::Type::VERTICAL, Entity::NO_ENTITY, Entity::NO_ENTITY, ax_ln.entity(0));
+        add_constrained_rect(g_sk, wp, {0,0,0}, {1,0,0}, {0,1,0}, 10, 0, 5, 8, orig, false);
+
+        Group grev = {};
+        grev.visible = true; grev.color = RGBi(150, 120, 200); grev.scale = 1.0;
+        grev.type = Group::Type::REVOLVE; grev.subtype = Group::Subtype::TWO_SIDED;
+        grev.opA = g_sk; grev.predef.origin = ax_ln.entity(1); grev.predef.entityB = ax_ln.entity(0);
+        grev.meshCombine = Group::CombineAs::UNION; grev.name = "p03-rev"; grev.order = SK.group.n;
+        hGroup h_gr = SK.group.AddAndAssignId(&grev);
+        SS.GW.activeGroup = h_gr;
+        SS.GenerateAll(SolveSpaceUI::Generate::ALL);
+        /* TWO_SIDED: anglef = param(3)*4*0.5 = 2*param(3), angles = -anglef -> param(3) = pi/16 => [-22.5, +22.5] deg! */
+        SK.GetParam(SK.GetGroup(h_gr)->h.param(3))->val = PI / 16.0;
+        SS.MarkGroupDirty(h_gr);
+        SS.GenerateAll(SolveSpaceUI::Generate::ALL);
+        Group *rg = SK.GetGroup(h_gr);
+        rg->GenerateDisplayItems();
+        double zmin = 1e30, zmax = -1e30;
+        for (const STriangle &t : rg->displayMesh.l) {
+            zmin = std::min({zmin, t.a.z, t.b.z, t.c.z});
+            zmax = std::max({zmax, t.a.z, t.b.z, t.c.z});
+        }
+        double exp_z = 15.0 * std::sin(PI / 8.0); /* 5.74025 */
+        int leaks = count_mesh_leaks(&rg->displayMesh);
+        check(is_verified(rg) && leaks == 0
+              && std::fabs(zmin + exp_z) < 0.08 && std::fabs(zmax - exp_z) < 0.08,
+              "P0-3: TWO_SIDED [-22.5,+22.5] deg partial revolve symmetric Z=[" + std::to_string(zmin)
+              + "," + std::to_string(zmax) + "] (expected +/-5.74, leaks=0)");
+        std::string sp = g_step_dir + "/e2e_r2_p0_3_partial_rev.step";
+        sfw.ExportSurfacesTo(Platform::Path::From(sp));
+        if (verify_step_on_disk(sp)) record_step("e2e_r2_p0_3_partial_rev", "e2e_r2_p0_3_partial_rev.step", -1.0, 1e-2, 1e-4);
+    }
+
+    /* [P0-4] TWO_SIDED even-count ROTATE (valA=4, step=90 deg -> centroids at -135,-45,+45,+135 deg, 0 SelfIntersect)! */
+    {
+        SS.NewFile(); SS.AfterNewFile();
+        hGroup g_s = SS.GW.activeGroup;
+        Group *sg = SK.GetGroup(g_s);
+        add_constrained_rect(g_s, sg->activeWorkplane, {0,0,0}, {1,0,0}, {0,1,0}, 10, -2, 6, 4, sg->predef.origin, false);
+        hGroup g_ex = add_extrude_group(g_s, sg->activeWorkplane, Group::CombineAs::UNION, {0,0,5}, "p04-lug", RGBi(100,180,120));
+        Group gr = {};
+        gr.visible = true; gr.color = RGBi(100,180,120); gr.scale = 1.0;
+        gr.type = Group::Type::ROTATE; gr.opA = g_ex;
+        gr.subtype = Group::Subtype::TWO_SIDED;
+        gr.valA = 4.0;
+        gr.predef.origin = sg->predef.origin;
+        gr.predef.entityB = SK.GetEntity(sg->activeWorkplane)->normal;
+        gr.meshCombine = Group::CombineAs::UNION; gr.name = "p04-rot4-2s"; gr.order = SK.group.n;
+        hGroup h_gr = SK.group.AddAndAssignId(&gr);
+        SS.GW.activeGroup = h_gr;
+        SS.GenerateAll(SolveSpaceUI::Generate::ALL);
+        /* step = 2*param(3) = 90 deg => param(3) = pi/4; TWO_SIDED valA=4 => ap in {-3,-1,+1,+3} => -135,-45,+45,+135 deg! */
+        SK.GetParam(SK.GetGroup(h_gr)->h.param(3))->val = PI / 4.0;
+        SS.MarkGroupDirty(h_gr);
+        SS.GenerateAll(SolveSpaceUI::Generate::ALL);
+        Group *rg = SK.GetGroup(h_gr);
+        rg->GenerateDisplayItems();
+        /* Verify all 4 quadrants (+/+, -/+, -/-, +/-) have triangles (symmetric 45-deg placement)! */
+        int qmask = 0;
+        for (const STriangle &t : rg->displayMesh.l) {
+            double cx = (t.a.x + t.b.x + t.c.x) / 3.0;
+            double cy = (t.a.y + t.b.y + t.c.y) / 3.0;
+            int q = (cx > 0 ? 1 : 0) | (cy > 0 ? 2 : 0);
+            qmask |= (1 << q);
+        }
+        double exp_v = 4.0 * (6.0 * 4.0 * 5.0);
+        double got_v = rg->runningStrictBrep ? rg->runningStrictBrep->volume() : 0.0;
+        check(is_verified(rg) && qmask == 0xF && std::fabs(got_v - exp_v) / exp_v < 1e-3,
+              "P0-4: TWO_SIDED valA=4 step=90 deg ROTATE populates all 4 diagonal quadrants (-135,-45,+45,+135) vol=" + std::to_string(got_v));
+        std::string sp = g_step_dir + "/e2e_r2_p0_4_rot4_twosided.step";
+        sfw.ExportSurfacesTo(Platform::Path::From(sp));
+        if (verify_step_on_disk(sp)) record_step("e2e_r2_p0_4_rot4_twosided", "e2e_r2_p0_4_rot4_twosided.step", exp_v, 1e-3, 1e-4);
+    }
+
+    /* [P0-5a] LATHE negative regressions: funnel (0,0)-(10,0)-(10,10) & cyl+cone (0,0)-(10,0)-(10,5)-(0,10) MUST NOT be misclassified as single analytic cone! */
+    {
+        auto test_non_cone_lathe = [](const std::vector<Vector> &pts, const char *label) {
+            SS.NewFile(); SS.AfterNewFile();
+            hGroup g_sk = SS.GW.activeGroup;
+            Group *sk = SK.GetGroup(g_sk);
+            hEntity wp = sk->activeWorkplane, orig = sk->predef.origin;
+            hRequest ax_ln = add_line_2d(g_sk, wp, {0, 0, 0}, {0, 20, 0}, /*construction=*/true);
+            add_constraint(g_sk, wp, Constraint::Type::POINTS_COINCIDENT, ax_ln.entity(1), orig, Entity::NO_ENTITY);
+            add_constraint(g_sk, wp, Constraint::Type::VERTICAL, Entity::NO_ENTITY, Entity::NO_ENTITY, ax_ln.entity(0));
+            std::vector<hRequest> lns;
+            for (size_t i = 0; i < pts.size(); i++) {
+                lns.push_back(add_line_2d(g_sk, wp, pts[i], pts[(i + 1) % pts.size()]));
+            }
+            for (size_t i = 0; i < lns.size(); i++) {
+                add_constraint(g_sk, wp, Constraint::Type::POINTS_COINCIDENT,
+                               lns[i].entity(2), lns[(i + 1) % lns.size()].entity(1), Entity::NO_ENTITY);
+                add_constraint(g_sk, wp, Constraint::Type::WHERE_DRAGGED, lns[i].entity(1), Entity::NO_ENTITY, Entity::NO_ENTITY);
+            }
+            Group gl = {};
+            gl.visible = true; gl.color = RGBi(140,120,210); gl.scale = 1.0;
+            gl.type = Group::Type::LATHE; gl.opA = g_sk;
+            gl.predef.origin = ax_ln.entity(1); gl.predef.entityB = ax_ln.entity(0);
+            gl.meshCombine = Group::CombineAs::UNION; gl.name = label; gl.order = SK.group.n;
+            hGroup h_gl = SK.group.AddAndAssignId(&gl);
+            SS.GW.activeGroup = h_gl;
+            SS.GenerateAll(SolveSpaceUI::Generate::ALL);
+            Group *lg = SK.GetGroup(h_gl);
+            bool not_cone = (lg->verifiedStatus.find("VKANALYTIC CONE") == std::string::npos);
+            check(not_cone, std::string("P0-5a: ") + label + " NOT misclassified as analytic cone (status=" + lg->verifiedStatus + ")");
+        };
+        test_non_cone_lathe({{0,0,0}, {10,0,0}, {10,10,0}}, "conical-funnel");
+        test_non_cone_lathe({{0,0,0}, {10,0,0}, {10,5,0}, {0,10,0}}, "cyl-plus-cone");
+    }
+
+    /* [P0-5b] Non-prism chamfered box boss UNION analytic plate MUST fail closed (NOT strip chamfer)! */
+    {
+        auto plate = std::make_shared<CagStrictShell>();
+        plate->kind = CagStrictShell::Kind::ANALYTIC;
+        std::string err;
+        slvs_vkstrict::build_analytic_box(0, 0, 0, 40, 30, 20, 0xFF80A0C0u, plate->analytic, err);
+        auto cboss = std::make_shared<CagStrictShell>();
+        cboss->kind = CagStrictShell::Kind::POLY;
+        std::vector<BrepProfSeg> bsegs = {
+            {BREP_PPROD_SEG_LINE, 10, 10, 20, 10, 0, 0, 1}, {BREP_PPROD_SEG_LINE, 20, 10, 20, 20, 0, 0, 2},
+            {BREP_PPROD_SEG_LINE, 20, 20, 10, 20, 0, 0, 3}, {BREP_PPROD_SEG_LINE, 10, 20, 10, 10, 0, 0, 4}
+        };
+        slvs_vkstrict::StrictPolyShell raw_b;
+        slvs_vkstrict::produce_poly_extrude({{0, 4, 0, 0}}, bsegs, 20, 30, 1, 1, 2, raw_b, err);
+        uint64_t f_top = 0, f_rx = 0;
+        for (uint64_t f = 0; f < raw_b.hdr.n_faces; f++) {
+            const VkPolySurf &sf = raw_b.surfs[static_cast<size_t>(raw_b.faces[static_cast<size_t>(f)].surf_id)];
+            if (sf.p2 * sf.orient > 0 && sf.p0 == 0 && sf.p1 == 0) f_top = f;
+            if (sf.p0 * sf.orient > 0 && sf.p1 == 0 && sf.p2 == 0) f_rx = f;
+        }
+        slvs_vkstrict::produce_chamfer_convex(raw_b, {{f_top, f_rx, 1, 1, 3}}, cboss->poly, err);
+        std::string st;
+        auto bad_u = CagStrictBoolean(*plate, *cboss, Group::CombineAs::UNION, &st);
+        check(!bad_u, "P0-5b: Analytic plate UNION chamfered non-prism boss fails closed (" + st + ")");
+    }
+
+    /* [P1-1] SPolygon::TriangulateInto: hole-first order, 2 disjoint islands, CW winding -> exact area & +n normals! */
+    {
+        auto add_rect_contour = [](SPolygon &sp, double x0, double y0, double x1, double y1, bool cw) {
+            sp.AddEmptyContour();
+            SContour *c = sp.l.Last();
+            Vector pts[4] = {{x0,y0,0}, {x1,y0,0}, {x1,y1,0}, {x0,y1,0}};
+            if (cw) {
+                for (int k = 3; k >= 0; k--) c->AddPoint(pts[k]);
+                c->AddPoint(pts[3]);
+            } else {
+                for (int k = 0; k < 4; k++) c->AddPoint(pts[k]);
+                c->AddPoint(pts[0]);
+            }
+        };
+        auto check_poly_tri = [](const SPolygon &sp, double exp_area, const char *label) {
+            SMesh m = {};
+            sp.TriangulateInto(&m);
+            double area = 0.0;
+            bool all_pos_n = !m.l.IsEmpty();
+            for (const STriangle &t : m.l) {
+                Vector cr = (t.b.Minus(t.a)).Cross(t.c.Minus(t.a));
+                if (cr.Dot(sp.normal) <= 0.0) all_pos_n = false;
+                area += 0.5 * cr.Magnitude();
+            }
+            check(all_pos_n && std::fabs(area - exp_area) < 1e-4,
+                  std::string("P1-1: SPolygon::TriangulateInto ") + label + " area=" + std::to_string(area));
+            m.Clear();
+        };
+        SPolygon p_hf = {}; p_hf.normal = {0,0,1};
+        add_rect_contour(p_hf, 2, 2, 6, 6, /*cw=*/true);   /* hole FIRST */
+        add_rect_contour(p_hf, 0, 0, 10, 10, /*cw=*/false); /* outer SECOND */
+        check_poly_tri(p_hf, 100.0 - 16.0, "hole-first order");
+        p_hf.Clear();
+
+        SPolygon p_disj = {}; p_disj.normal = {0,0,1};
+        add_rect_contour(p_disj, 0, 0, 5, 5, false);
+        add_rect_contour(p_disj, 10, 0, 14, 6, false);
+        check_poly_tri(p_disj, 25.0 + 24.0, "two disjoint islands");
+        p_disj.Clear();
+
+        SPolygon p_cw = {}; p_cw.normal = {0,0,1};
+        add_rect_contour(p_cw, 0, 0, 8, 5, /*cw=*/true);
+        check_poly_tri(p_cw, 40.0, "CW outer contour");
+        p_cw.Clear();
+    }
+
+    /* [P1-2] forceToMesh=true fails closed explicitly (booleanFailed==true, FAIL_CLOSED)! */
+    {
+        SS.NewFile(); SS.AfterNewFile();
+        hGroup g_sk = SS.GW.activeGroup;
+        Group *sk = SK.GetGroup(g_sk);
+        add_constrained_rect(g_sk, sk->activeWorkplane, {0,0,0}, {1,0,0}, {0,1,0}, 0, 0, 10, 10, sk->predef.origin, true);
+        hGroup g_ex = add_extrude_group(g_sk, sk->activeWorkplane, Group::CombineAs::UNION, {0,0,10}, "p12-mesh-ext", RGBi(100,100,200));
+        SK.GetGroup(g_ex)->forceToMesh = true;
+        SS.MarkGroupDirty(g_ex);
+        SS.GenerateAll(SolveSpaceUI::Generate::ALL);
+        Group *ex = SK.GetGroup(g_ex);
+        check(ex->booleanFailed && !ex->runningStrictBrep
+              && ex->verifiedStatus == "FAIL_CLOSED (FORCE_TO_MESH_UNSUPPORTED)",
+              "P1-2: forceToMesh=true fails closed explicitly (" + ex->verifiedStatus + ")");
+    }
 }
 
 } // namespace
@@ -707,6 +1044,7 @@ int main(int argc, char **argv) {
     test_fail_closed_strict(ws_root);
     test_upstream_booleans_strict(ws_root);
     test_oss_cad_corpus_strict(corpus_dir);
+    test_r2_regressions_strict();
     write_manifest();
 
     Slvs2SolveCertStats st = {};

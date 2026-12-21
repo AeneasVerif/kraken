@@ -41,8 +41,21 @@ struct Vec3d {
     }
 };
 
-inline int64_t s6_i64(double v) { return static_cast<int64_t>(std::llround(v * 1000000.0)); }
-inline uint64_t u6_u64(double v) { return static_cast<uint64_t>(std::llround(v * 1000000.0)); }
+inline int64_t s6_i64(double v) {
+    if (!std::isfinite(v)) return 0LL;
+    double sv = v * 1000000.0;
+    if (!std::isfinite(sv) || std::fabs(sv) > 4.0e15) return 0LL;
+    return static_cast<int64_t>(std::llround(sv));
+}
+inline uint64_t u6_u64(double v) {
+    if (!std::isfinite(v) || v <= 0.0) return 0ULL;
+    double sv = v * 1000000.0;
+    if (!std::isfinite(sv) || sv > 4.0e15) return 0ULL;
+    return static_cast<uint64_t>(std::llround(sv));
+}
+inline bool finite_v3d(const Vec3d &v) {
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+}
 inline BrepStepV3Vec3 to_s6_vec3(const Vec3d &v) { return {s6_i64(v.x), s6_i64(v.y), s6_i64(v.z)}; }
 inline Vec3d from_s6_vec3(const BrepStepV3Vec3 &v) {
     return {static_cast<double>(v.x_s) * 1e-6,
@@ -94,6 +107,10 @@ struct AnalyticPrimMeta {
     double                      z0 = 0.0, z1 = 0.0;
     double                      bmin[3] = {0,0,0}, bmax[3] = {0,0,0};
     std::vector<AnalyticLoop2D> profile_loops;
+    /* Track 3D cap features separately from 2D through-profile loops (P0-1)! */
+    bool                        has_3d_features = false;
+    std::vector<AnalyticLoop2D> occupied_top;
+    std::vector<AnalyticLoop2D> occupied_bot;
     uint32_t                    top_entity = 0u, bot_entity = 0u;
 };
 
@@ -380,17 +397,22 @@ struct StrictAnalyticSolid {
             meta.bmin[1] = std::min(meta.bmin[1], p.y); meta.bmax[1] = std::max(meta.bmax[1], p.y);
             meta.bmin[2] = std::min(meta.bmin[2], p.z); meta.bmax[2] = std::max(meta.bmax[2], p.z);
         }
-        /* Expand conservatively for curved circle/ellipse/sphere/torus bulges. */
+        /* Expand conservatively for curved circle/ellipse bulges ONLY perpendicular to axis (P0-2),
+         * plus sphere/torus extents. */
         for (const auto &e : edges) {
             if (e.curve_kind == BREP_STEPV3_CURVE_CIRCLE || e.curve_kind == BREP_STEPV3_CURVE_ELLIPSE) {
                 Vec3d o = from_s6_vec3(e.frame.orig);
+                Vec3d ax = from_s6_vec3(e.frame.ax).unit();
                 double rad = static_cast<double>(std::max(e.param0_s, e.param1_s)) * 1e-6;
-                meta.bmin[0] = std::min(meta.bmin[0], o.x - rad);
-                meta.bmax[0] = std::max(meta.bmax[0], o.x + rad);
-                meta.bmin[1] = std::min(meta.bmin[1], o.y - rad);
-                meta.bmax[1] = std::max(meta.bmax[1], o.y + rad);
-                meta.bmin[2] = std::min(meta.bmin[2], o.z - rad);
-                meta.bmax[2] = std::max(meta.bmax[2], o.z + rad);
+                double ex = rad * std::sqrt(std::max(0.0, 1.0 - ax.x * ax.x));
+                double ey = rad * std::sqrt(std::max(0.0, 1.0 - ax.y * ax.y));
+                double ez = rad * std::sqrt(std::max(0.0, 1.0 - ax.z * ax.z));
+                meta.bmin[0] = std::min(meta.bmin[0], o.x - ex);
+                meta.bmax[0] = std::max(meta.bmax[0], o.x + ex);
+                meta.bmin[1] = std::min(meta.bmin[1], o.y - ey);
+                meta.bmax[1] = std::max(meta.bmax[1], o.y + ey);
+                meta.bmin[2] = std::min(meta.bmin[2], o.z - ez);
+                meta.bmax[2] = std::max(meta.bmax[2], o.z + ez);
             }
         }
         for (const auto &f : faces) {
@@ -486,6 +508,13 @@ inline bool export_analytic_step_v3_file(const StrictAnalyticSolid &sol,
         && write_bytes_atomic(path, bytes.data(), bytes.size(), err);
 }
 
+inline bool build_analytic_extrude_2d(const Vec3d &orig, const Vec3d &u_ax, const Vec3d &v_ax,
+                                      const Vec3d &n_ax, double z0_in, double z1_in,
+                                      const std::vector<AnalyticLoop2D> &raw_loops,
+                                      uint32_t bot_entity, uint32_t top_entity,
+                                      uint32_t color_rgba,
+                                      StrictAnalyticSolid &out, std::string &err);
+
 /* Convert a verified StrictPolyShell into a StrictAnalyticSolid (exact planar StepExportV3 + VKernelAnalyticBool). */
 inline bool poly_shell_to_analytic_solid(const StrictPolyShell &sh,
                                          uint32_t default_color,
@@ -547,6 +576,40 @@ inline bool poly_shell_to_analytic_solid(const StrictPolyShell &sh,
     if (!out.finalize_twins(err)) return false;
     out.exact_volume = poly_shell_signed_volume(sh);
     out.recompute_bbox();
+    /* Tag certified axis-aligned boxes so BOX - SPHERE BREP_WITH_VOIDS stays geometrically certified! */
+    if (comps.size() == 1u && comps[0].hdr.n_faces == 6ULL && comps[0].hdr.n_verts == 8ULL) {
+        bool all_axis_planes = true;
+        for (uint64_t f = 0; f < comps[0].hdr.n_faces; f++) {
+            const VkPolySurf &sf = comps[0].surfs[static_cast<size_t>(comps[0].faces[static_cast<size_t>(f)].surf_id)];
+            int nz = (sf.p0 != 0) + (sf.p1 != 0) + (sf.p2 != 0);
+            if (nz != 1) { all_axis_planes = false; break; }
+        }
+        double box_v = (out.meta.bmax[0] - out.meta.bmin[0])
+                     * (out.meta.bmax[1] - out.meta.bmin[1])
+                     * (out.meta.bmax[2] - out.meta.bmin[2]);
+        if (all_axis_planes && box_v > 1e-9 && std::fabs(out.exact_volume - box_v) / box_v < 1e-5) {
+            /* Rebuild as canonical axis-aligned BOX with face 0=-Z, face 1=+Z and exact profile_loops! */
+            double x0 = out.meta.bmin[0], y0 = out.meta.bmin[1], z0 = out.meta.bmin[2];
+            double x1 = out.meta.bmax[0], y1 = out.meta.bmax[1], z1 = out.meta.bmax[2];
+            AnalyticLoop2D blp;
+            blp.is_hole = false;
+            blp.segs = {
+                {false, x0, y0, x1, y0, 0, 0, 0, true, 0u},
+                {false, x1, y0, x1, y1, 0, 0, 0, true, 0u},
+                {false, x1, y1, x0, y1, 0, 0, 0, true, 0u},
+                {false, x0, y1, x0, y0, 0, 0, 0, true, 0u}
+            };
+            StrictAnalyticSolid canon_box;
+            std::string berr;
+            if (build_analytic_extrude_2d({0,0,0}, {1,0,0}, {0,1,0}, {0,0,1}, z0, z1, {blp},
+                                          0u, 0u, default_color, canon_box, berr)) {
+                canon_box.meta.kind = AnalyticPrimKind::BOX;
+                out = std::move(canon_box);
+                return true;
+            }
+            out.meta.kind = AnalyticPrimKind::BOX;
+        }
+    }
     return validate_analytic_solid_x64(out, BREP_STEPV3_FLAG_AP214 | BREP_STEPV3_FLAG_SCALE6, err);
 }
 
@@ -727,16 +790,21 @@ inline bool build_analytic_extrude_2d(const Vec3d &orig, const Vec3d &u_ax, cons
                                       uint32_t bot_entity, uint32_t top_entity,
                                       uint32_t color_rgba,
                                       StrictAnalyticSolid &out, std::string &err) {
-    if (raw_loops.empty() || std::fabs(z1_in - z0_in) < 1e-7) {
-        return fail(err, "degenerate analytic extrude depth or empty loops");
+    if (raw_loops.empty() || !std::isfinite(z0_in) || !std::isfinite(z1_in)
+        || std::fabs(z1_in - z0_in) < 1e-7
+        || !finite_v3d(orig) || !finite_v3d(u_ax) || !finite_v3d(v_ax) || !finite_v3d(n_ax)) {
+        return fail(err, "degenerate or non-finite analytic extrude inputs");
     }
     double z0 = z0_in, z1 = z1_in;
     if (z1 < z0) std::swap(z0, z1);
     const double depth = z1 - z0;
     Vec3d u = u_ax.unit(), v = v_ax.unit(), n = u.cross(v).unit();
-    if (n.dot(n_ax) < 0.0) { v = v * -1.0; n = u.cross(v).unit(); }
-    if (u.norm() < 0.5 || v.norm() < 0.5 || n.norm() < 0.5) {
-        return fail(err, "degenerate workplane basis for analytic extrude");
+    if (u.norm() < 0.5 || v.norm() < 0.5 || n.norm() < 0.5 || std::fabs(u.dot(v)) > 1e-3) {
+        return fail(err, "degenerate or non-orthogonal workplane basis for analytic extrude");
+    }
+    /* Fail closed on left-handed (u, v, n_ax) frames instead of silently flipping v (P2-4)! */
+    if (n.dot(n_ax.unit()) < 0.5) {
+        return fail(err, "left-handed workplane basis rejected in analytic extrude");
     }
 
     auto to_3d = [&](double x2, double y2, double zz) -> Vec3d {
@@ -809,6 +877,55 @@ inline bool build_analytic_extrude_2d(const Vec3d &orig, const Vec3d &u_ax, cons
         top_loops_se.push_back(std::move(l_top));
     }
     if (total_area <= 1e-9) return fail(err, "non-positive net profile area in analytic extrude");
+
+    /* Validate planar cap topology (no self-intersections, valid nested holes) via verified earclip_face_2d (P1-5)! */
+    {
+        std::vector<std::pair<double, double>> cap_uv;
+        std::vector<VkPolyLoop2> cap_lps;
+        double umin = 1e30, umax = -1e30, vmin = 1e30, vmax = -1e30;
+        for (const auto &lp : norm_loops) {
+            size_t st = cap_uv.size();
+            for (const auto &s : lp.segs) {
+                if (!std::isfinite(s.x0) || !std::isfinite(s.y0) || !std::isfinite(s.x1) || !std::isfinite(s.y1)) {
+                    return fail(err, "non-finite 2D segment in analytic extrude");
+                }
+                if (!s.is_arc) {
+                    cap_uv.push_back({s.x0, s.y0});
+                } else {
+                    double a0 = std::atan2(s.y0 - s.cy, s.x0 - s.cx);
+                    double a1 = std::atan2(s.y1 - s.cy, s.x1 - s.cx);
+                    double da = a1 - a0;
+                    if (s.ccw) { while (da <= 1e-12) da += 2.0 * kPi; }
+                    else       { while (da >= -1e-12) da -= 2.0 * kPi; }
+                    constexpr int kArcDiv = 4;
+                    for (int k = 0; k < kArcDiv; k++) {
+                        double th = a0 + da * (static_cast<double>(k) / kArcDiv);
+                        double px = (k == 0) ? s.x0 : (s.cx + s.radius * std::cos(th));
+                        double py = (k == 0) ? s.y0 : (s.cy + s.radius * std::sin(th));
+                        cap_uv.push_back({px, py});
+                    }
+                }
+            }
+            if (cap_uv.size() - st < 3) return fail(err, "degenerate cap loop in analytic extrude");
+            cap_lps.push_back({st, cap_uv.size() - st});
+        }
+        for (const auto &p : cap_uv) {
+            umin = std::min(umin, p.first); umax = std::max(umax, p.first);
+            vmin = std::min(vmin, p.second); vmax = std::max(vmax, p.second);
+        }
+        double sc = 131072.0 / std::max({umax - umin, vmax - vmin, 1e-9});
+        double uc = 0.5 * (umin + umax), vc = 0.5 * (vmin + vmax);
+        std::vector<VkPolyPt2> pts2(cap_uv.size());
+        for (size_t i = 0; i < cap_uv.size(); i++) {
+            pts2[i] = {static_cast<int64_t>(std::llround((cap_uv[i].first - uc) * sc)),
+                       static_cast<int64_t>(std::llround((cap_uv[i].second - vc) * sc))};
+        }
+        std::vector<VkPolyTri2> cap_tris;
+        int64_t cap_a2 = 0;
+        if (!earclip_face_2d(pts2, cap_lps, cap_tris, cap_a2) || cap_a2 <= 0) {
+            return fail(err, "analytic extrude cap failed verified earclip_face_2d (self-intersecting or invalid hole)");
+        }
+    }
 
     /* Bottom cap (-n) and Top cap (+n), both supporting arbitrary inner hole loops! */
     out.add_face_loops(BREP_STEPV3_SURF_PLANE, 1u,

@@ -555,15 +555,31 @@ inline bool try_analytic_extrude_cyl_boolean(const StrictAnalyticSolid &host,
         return inside;
     };
 
+    /* Classify operation early so we check the exact occupied regions on top/bottom caps (P0-1)! */
+    bool is_through = (bsp_op == BREP_BSP3D_OP_DIFF && cz0 <= hz0 + 1e-5 && cz1 >= hz1 - 1e-5);
+    bool blind_top  = (bsp_op == BREP_BSP3D_OP_DIFF && cz0 > hz0 + 1e-5 && cz0 < hz1 - 1e-5 && cz1 >= hz1 - 1e-5);
+    bool blind_bot  = (bsp_op == BREP_BSP3D_OP_DIFF && cz1 > hz0 + 1e-5 && cz1 < hz1 - 1e-5 && cz0 <= hz0 + 1e-5);
+    bool boss_top   = (bsp_op == BREP_BSP3D_OP_UNION && std::fabs(cz0 - hz1) < 1e-5 && cz1 > hz1 + 1e-5);
+    bool boss_bot   = (bsp_op == BREP_BSP3D_OP_UNION && std::fabs(cz1 - hz0) < 1e-5 && cz0 < hz0 - 1e-5);
+    if (!is_through && !blind_top && !blind_bot && !boss_top && !boss_bot) return false;
+
     if (host.meta.profile_loops.empty()) return false;
     if (!pt_in_loop(host.meta.profile_loops[0], cx2, cy2)) return false;
-    for (size_t li = 0; li < host.meta.profile_loops.size(); li++) {
-        const auto &lp = host.meta.profile_loops[li];
-        if (li > 0 && pt_in_loop(lp, cx2, cy2)) return false;
-        for (const auto &s : lp.segs) {
-            if (seg_min_dist(s, cx2, cy2) <= r + 1e-4) return false;
+    auto check_disjoint_from = [&](const std::vector<AnalyticLoop2D> &lps, bool skip_first_outer) -> bool {
+        for (size_t li = 0; li < lps.size(); li++) {
+            const auto &lp = lps[li];
+            if (!(skip_first_outer && li == 0) && pt_in_loop(lp, cx2, cy2)) return false;
+            for (const auto &s : lp.segs) {
+                if (seg_min_dist(s, cx2, cy2) <= r + 1e-4) return false;
+            }
         }
-    }
+        return true;
+    };
+    if (!check_disjoint_from(host.meta.profile_loops, /*skip_first_outer=*/true)) return false;
+    if ((is_through || blind_top || boss_top)
+        && !check_disjoint_from(host.meta.occupied_top, /*skip_first_outer=*/false)) return false;
+    if ((is_through || blind_bot || boss_bot)
+        && !check_disjoint_from(host.meta.occupied_bot, /*skip_first_outer=*/false)) return false;
 
     auto make_circle_loop = [&](bool is_hole) -> AnalyticLoop2D {
         AnalyticLoop2D clp;
@@ -577,21 +593,94 @@ inline bool try_analytic_extrude_cyl_boolean(const StrictAnalyticSolid &host,
         return clp;
     };
 
-    /* Case A: Through-hole DIFFERENCE (cylinder spans entire host z-range [hz0, hz1]). */
-    if (bsp_op == BREP_BSP3D_OP_DIFF && cz0 <= hz0 + 1e-5 && cz1 >= hz1 - 1e-5) {
-        std::vector<AnalyticLoop2D> new_lps = host.meta.profile_loops;
-        new_lps.push_back(make_circle_loop(/*is_hole=*/true));
-        return build_analytic_extrude_2d(host.meta.orig, host.meta.u_ax, host.meta.v_ax, n,
-                                         hz0, hz1, new_lps, host.meta.bot_entity, host.meta.top_entity,
-                                         host.default_color_rgba, out, err);
+    /* Case A: Through-hole DIFFERENCE (cylinder spans entire host z-range [hz0, hz1]).
+     * When host has NO prior 3D features, rebuild cleanly via build_analytic_extrude_2d;
+     * when host ALREADY has 3D features (blind pockets / bosses), cut the through-hole
+     * DIRECTLY in-place into BOTH caps (face 0 & face 1) so existing 3D features are preserved! */
+    if (is_through) {
+        if (!host.meta.has_3d_features) {
+            std::vector<AnalyticLoop2D> new_lps = host.meta.profile_loops;
+            new_lps.push_back(make_circle_loop(/*is_hole=*/true));
+            return build_analytic_extrude_2d(host.meta.orig, host.meta.u_ax, host.meta.v_ax, n,
+                                             hz0, hz1, new_lps, host.meta.bot_entity, host.meta.top_entity,
+                                             host.default_color_rgba, out, err);
+        }
+        if (host.faces.size() < 2u) return false;
+        out = host;
+        out.has_vkab_grid = false;
+        auto to_3d = [&](double x2, double y2, double zz) -> Vec3d {
+            return host.meta.orig + host.meta.u_ax * x2 + host.meta.v_ax * y2 + n * zz;
+        };
+        /* Ring runs CW around +n: +ec_t[0..3] is inner hole on top cap (face 1),
+         * -ec_b[3..0] is CCW around +n == CW viewed from -n (inner hole on bottom cap face 0)! */
+        double px[4] = {cx2 + r, cx2, cx2 - r, cx2};
+        double py[4] = {cy2, cy2 - r, cy2, cy2 + r};
+        uint32_t vb[4], vt[4], eb[4], et[4], ev[4];
+        Vec3d c_bot = to_3d(cx2, cy2, hz0);
+        Vec3d c_top = to_3d(cx2, cy2, hz1);
+        for (int k = 0; k < 4; k++) {
+            vb[k] = out.add_vert(to_3d(px[k], py[k], hz0));
+            vt[k] = out.add_vert(to_3d(px[k], py[k], hz1));
+            ev[k] = out.add_edge_line(vb[k], vt[k]);
+        }
+        for (int k = 0; k < 4; k++) {
+            int kn = (k + 1) & 3;
+            Vec3d r0 = to_3d(px[k], py[k], hz0) - c_bot;
+            eb[k] = out.add_edge_circle(vb[k], vb[kn], make_s6_frame(c_bot, n * -1.0, r0), u6_u64(r));
+            et[k] = out.add_edge_circle(vt[k], vt[kn], make_s6_frame(c_top, n * -1.0, r0), u6_u64(r));
+        }
+        std::vector<std::vector<std::vector<int>>> all_face_loops(out.faces.size());
+        for (size_t fi = 0; fi < out.faces.size(); fi++) {
+            const auto &fc = out.faces[fi];
+            for (uint32_t lk = 0; lk < fc.loop_cnt; lk++) {
+                const auto &lp = out.loops[fc.loop_start + lk];
+                std::vector<int> se;
+                for (uint32_t hk = 0; hk < lp.he_cnt; hk++) {
+                    const auto &h = out.hes[lp.he_start + hk];
+                    se.push_back(h.sense ? static_cast<int>(h.geom_edge_id + 1u)
+                                         : -static_cast<int>(h.geom_edge_id + 1u));
+                }
+                all_face_loops[fi].push_back(std::move(se));
+            }
+        }
+        all_face_loops[0].push_back({
+            -static_cast<int>(eb[3] + 1u), -static_cast<int>(eb[2] + 1u),
+            -static_cast<int>(eb[1] + 1u), -static_cast<int>(eb[0] + 1u)
+        });
+        all_face_loops[1].push_back({
+            static_cast<int>(et[0] + 1u), static_cast<int>(et[1] + 1u),
+            static_cast<int>(et[2] + 1u), static_cast<int>(et[3] + 1u)
+        });
+        auto old_faces = out.faces;
+        auto old_fmeta = out.face_meta;
+        out.loops.clear(); out.hes.clear(); out.faces.clear(); out.face_meta.clear();
+        out.shells[0].face_start = 0u; out.shells[0].face_cnt = 0u;
+        for (size_t fi = 0; fi < old_faces.size(); fi++) {
+            out.add_face_loops(old_faces[fi].surf_kind, old_faces[fi].orient,
+                               old_faces[fi].frame, old_faces[fi].r_major_s, old_faces[fi].r_minor_s,
+                               all_face_loops[fi], old_fmeta[fi].entity_id, old_fmeta[fi].color_rgba);
+        }
+        /* 4 inward cylindrical walls (orient=0): +eb[k] (CW around +n), +ev[kn] (+n), -et[k], -ev[k]. */
+        for (int k = 0; k < 4; k++) {
+            int kn = (k + 1) & 3;
+            double a0 = std::atan2(py[k] - cy2, px[k] - cx2);
+            double amid = a0 - 0.25 * kPi;
+            Vec3d opp_ref = (host.meta.u_ax * (-std::cos(amid)) + host.meta.v_ax * (-std::sin(amid))).unit();
+            out.add_face_1loop(BREP_STEPV3_SURF_CYLINDER, 0u,
+                               make_s6_frame(c_bot, n, opp_ref), u6_u64(r), 0ULL,
+                               {static_cast<int>(eb[k] + 1u), static_cast<int>(ev[kn] + 1u),
+                                -static_cast<int>(et[k] + 1u), -static_cast<int>(ev[k] + 1u)},
+                               0u, cyl.default_color_rgba);
+        }
+        if (!out.finalize_twins(err)) return false;
+        out.exact_volume = host.exact_volume - kPi * r * r * (hz1 - hz0);
+        out.meta = host.meta;
+        out.meta.kind = AnalyticPrimKind::EXTRUDE_2D;
+        out.meta.has_3d_features = true;
+        out.meta.profile_loops.push_back(make_circle_loop(/*is_hole=*/true));
+        out.recompute_bbox();
+        return validate_analytic_solid_x64(out, BREP_STEPV3_FLAG_AP214 | BREP_STEPV3_FLAG_SCALE6, err);
     }
-
-    /* Case B: Blind pocket DIFFERENCE from top (cz0 > hz0, cz1 >= hz1 - 1e-5) or bottom (cz0 <= hz0 + 1e-5, cz1 < hz1). */
-    bool blind_top = (bsp_op == BREP_BSP3D_OP_DIFF && cz0 > hz0 + 1e-5 && cz0 < hz1 - 1e-5 && cz1 >= hz1 - 1e-5);
-    bool blind_bot = (bsp_op == BREP_BSP3D_OP_DIFF && cz1 > hz0 + 1e-5 && cz1 < hz1 - 1e-5 && cz0 <= hz0 + 1e-5);
-    /* Case C: Flush boss UNION on top (|cz0 - hz1| < 1e-5, cz1 > hz1) or bottom (|cz1 - hz0| < 1e-5, cz0 < hz0). */
-    bool boss_top  = (bsp_op == BREP_BSP3D_OP_UNION && std::fabs(cz0 - hz1) < 1e-5 && cz1 > hz1 + 1e-5);
-    bool boss_bot  = (bsp_op == BREP_BSP3D_OP_UNION && std::fabs(cz1 - hz0) < 1e-5 && cz0 < hz0 - 1e-5);
 
     if (blind_top || blind_bot || boss_top || boss_bot) {
         /* Modify the exact host shell directly by cutting a circular inner loop in the contacted cap
@@ -607,8 +696,6 @@ inline bool try_analytic_extrude_cyl_boolean(const StrictAnalyticSolid &host,
         auto to_3d = [&](double x2, double y2, double zz) -> Vec3d {
             return host.meta.orig + host.meta.u_ax * x2 + host.meta.v_ax * y2 + n * zz;
         };
-        /* Ring orientation on cap: inner hole loop on cap goes CW viewed from outside cap!
-         * Top cap (+n): CW around +n. Bottom cap (-n): CW around -n == CCW around +n. */
         bool ring_ccw_n = (cap_fid == 0u);
         double px[4] = {cx2 + r, cx2, cx2 - r, cx2};
         double py[4] = {cy2, ring_ccw_n ? (cy2 + r) : (cy2 - r), cy2, ring_ccw_n ? (cy2 - r) : (cy2 + r)};
@@ -648,29 +735,15 @@ inline bool try_analytic_extrude_cyl_boolean(const StrictAnalyticSolid &host,
             static_cast<int>(ec[2] + 1u), static_cast<int>(ec[3] + 1u)
         });
 
-        /* Rebuild faces/loops/hes cleanly on shell 0. */
         auto old_faces = out.faces;
         auto old_fmeta = out.face_meta;
-        out.loops.clear();
-        out.hes.clear();
-        out.faces.clear();
-        out.face_meta.clear();
-        out.shells[0].face_start = 0u;
-        out.shells[0].face_cnt = 0u;
+        out.loops.clear(); out.hes.clear(); out.faces.clear(); out.face_meta.clear();
+        out.shells[0].face_start = 0u; out.shells[0].face_cnt = 0u;
         for (size_t fi = 0; fi < old_faces.size(); fi++) {
             out.add_face_loops(old_faces[fi].surf_kind, old_faces[fi].orient,
                                old_faces[fi].frame, old_faces[fi].r_major_s, old_faces[fi].r_minor_s,
                                all_face_loops[fi], old_fmeta[fi].entity_id, old_fmeta[fi].color_rgba);
         }
-        /* Add 4 cylindrical wall faces:
-         * On cap_fid, ec[k] is used as +ec[k]; so cylinder wall MUST use -ec[k]!
-         * Loop on cylinder wall: -ec[k], +ev[k], +ee[k], -ev[kn]
-         * Check outward normal of wall:
-         * - blind_top (z_end < z_cap, ring CW around +n): -ec is CCW (+e_theta), +ev is -n -> (+e_theta) x (-n) = -e_r (INWARD = pocket wall, orient=0)!
-         * - boss_top  (z_end > z_cap, ring CW around +n): -ec is CCW (+e_theta), +ev is +n -> (+e_theta) x (+n) = +e_r (OUTWARD = boss wall, orient=1)!
-         * - blind_bot (z_end > z_cap, ring CCW around +n): -ec is CW (-e_theta), +ev is +n -> (-e_theta) x (+n) = -e_r (INWARD = pocket wall, orient=0)!
-         * - boss_bot  (z_end < z_cap, ring CCW around +n): -ec is CW (-e_theta), +ev is -n -> (-e_theta) x (-n) = +e_r (OUTWARD = boss wall, orient=1)!
-         * ALL FOUR CASES ARE AUTOMATICALLY ORIENTED EXACTLY RIGHT!! */
         uint32_t wall_orient = is_pocket ? 0u : 1u;
         for (int k = 0; k < 4; k++) {
             int kn = (k + 1) & 3;
@@ -684,12 +757,9 @@ inline bool try_analytic_extrude_cyl_boolean(const StrictAnalyticSolid &host,
                                 static_cast<int>(ee[k] + 1u), -static_cast<int>(ev[kn] + 1u)},
                                0u, cyl.default_color_rgba);
         }
-        /* End cap (pocket floor or boss top): uses -ee[3..0]!
-         * Normal points in same direction as cap_fid normal (+n for top pocket/boss, -n for bot pocket/boss)!
-         * Check: on top (cap_fid=1, ring CW around +n), -ee[3..0] goes CCW around +n -> normal +n!
-         * On bot (cap_fid=0, ring CCW around +n), -ee[3..0] goes CW around +n -> normal -n! */
         Vec3d end_n = (cap_fid == 1u) ? n : (n * -1.0);
-        uint32_t end_ent = is_pocket ? cyl.meta.top_entity : cyl.meta.top_entity;
+        /* P2-2: pick matching bottom/top cap entity cleanly without redundant ternary. */
+        uint32_t end_ent = (blind_top || boss_bot) ? cyl.meta.bot_entity : cyl.meta.top_entity;
         out.add_face_1loop(BREP_STEPV3_SURF_PLANE, 1u, make_s6_frame(c_end, end_n, host.meta.u_ax),
                            0ULL, 0ULL,
                            {-static_cast<int>(ee[3] + 1u), -static_cast<int>(ee[2] + 1u),
@@ -699,10 +769,13 @@ inline bool try_analytic_extrude_cyl_boolean(const StrictAnalyticSolid &host,
         if (!out.finalize_twins(err)) return false;
         double cyl_vol = kPi * r * r * std::fabs(z_end - z_cap);
         out.exact_volume = is_pocket ? (host.exact_volume - cyl_vol) : (host.exact_volume + cyl_vol);
-        /* Preserve host extrude frame & append occupied circular region so further pockets/bosses can chain safely! */
+        /* P0-1: preserve host extrude frame, set has_3d_features=true, and record occupied cap loop
+         * SEPARATELY from profile_loops! */
         out.meta = host.meta;
         out.meta.kind = AnalyticPrimKind::EXTRUDE_2D;
-        out.meta.profile_loops.push_back(make_circle_loop(/*is_hole=*/true));
+        out.meta.has_3d_features = true;
+        if (cap_fid == 1u) out.meta.occupied_top.push_back(make_circle_loop(/*is_hole=*/true));
+        else               out.meta.occupied_bot.push_back(make_circle_loop(/*is_hole=*/true));
         out.recompute_bbox();
         return validate_analytic_solid_x64(out, BREP_STEPV3_FLAG_AP214 | BREP_STEPV3_FLAG_SCALE6, err);
     }

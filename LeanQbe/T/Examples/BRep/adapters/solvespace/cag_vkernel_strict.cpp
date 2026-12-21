@@ -274,25 +274,35 @@ bool extract_analytic_loops(const SBezierLoopSet &sbls, const Vec3d &orig,
     return true;
 }
 
-/* Build a single planar island via verified ProfileProd + VKernelPoly + XformProd. */
+/* Build a single planar island via verified ProfileProd + VKernelPoly + XformProd.
+ * Sets `grid_overflow_out = true` ONLY when integer-grid bounds (2^18) are exceeded so
+ * CagStrictExtrude never silently falls through on geometric/topological invalidity (P1-5)! */
 bool build_poly_extrude_island(const std::vector<AnalyticLoop2D> &loops,
                                const Vec3d &orig, const Vec3d &u, const Vec3d &v, const Vec3d &n,
                                double z0, double z1,
                                uint32_t bot_ent, uint32_t top_ent,
                                StrictPolyShell &out, std::vector<uint32_t> &face_ents,
-                               std::string &err) {
+                               bool &grid_overflow_out, std::string &err) {
+    grid_overflow_out = false;
     if (z1 < z0) std::swap(z0, z1);
     std::vector<double> vals = {orig.x, orig.y, orig.z, z0, z1};
     for (const auto &lp : loops) {
         for (const auto &s : lp.segs) { vals.push_back(s.x0); vals.push_back(s.y0); }
     }
     int64_t sd = choose_scale_den(vals, err);
-    if (!sd) return false;
+    if (!sd) {
+        if (err.find("exceeds") != std::string::npos) grid_overflow_out = true;
+        return false;
+    }
     int64_t iz0 = 0, iz1 = 0;
     if (!checked_round_i64(z0, sd, VKPOLY_COORD_BOUND, iz0, err)
-        || !checked_round_i64(z1, sd, VKPOLY_COORD_BOUND, iz1, err)
-        || iz0 >= iz1) {
-        return fail(err, "poly extrude z-interval degenerate on integer grid");
+        || !checked_round_i64(z1, sd, VKPOLY_COORD_BOUND, iz1, err)) {
+        if (err.find("exceeds") != std::string::npos) grid_overflow_out = true;
+        return false;
+    }
+    if (iz0 >= iz1) {
+        grid_overflow_out = true;
+        return fail(err, "poly extrude z-interval collapsed on integer grid");
     }
 
     std::vector<BrepProfLoop> plps;
@@ -314,9 +324,13 @@ bool build_poly_extrude_island(const std::vector<AnalyticLoop2D> &loops,
                 || !checked_round_i64(s.y0, sd, VKPOLY_COORD_BOUND, y0, err)
                 || !checked_round_i64(s.x1, sd, VKPOLY_COORD_BOUND, x1, err)
                 || !checked_round_i64(s.y1, sd, VKPOLY_COORD_BOUND, y1, err)) {
+                if (err.find("exceeds") != std::string::npos) grid_overflow_out = true;
                 return false;
             }
-            if (x0 == x1 && y0 == y1) return fail(err, "collapsed edge on integer grid");
+            if (x0 == x1 && y0 == y1) {
+                grid_overflow_out = true;
+                return fail(err, "collapsed edge on integer grid");
+            }
             psegs.push_back({BREP_PPROD_SEG_LINE, x0, y0, x1, y1, 0, 0,
                              static_cast<uint64_t>(s.entity_id)});
         }
@@ -331,11 +345,19 @@ bool build_poly_extrude_island(const std::vector<AnalyticLoop2D> &loops,
     }
     BrepXformMat3 mat{};
     bool is_id = false;
-    if (!build_workplane_xform(u, v, n, orig, sd, mat, is_id, err)) return false;
+    if (!build_workplane_xform(u, v, n, orig, sd, mat, is_id, err)) {
+        if (err.find("exceeds") != std::string::npos || err.find("tilted") != std::string::npos) {
+            grid_overflow_out = true;
+        }
+        return false;
+    }
     if (is_id) {
         out = std::move(local_sh);
     } else {
-        if (!apply_xform_mat(local_sh, mat, out, err)) return false;
+        if (!apply_xform_mat(local_sh, mat, out, err)) {
+            if (err.find("exceeds") != std::string::npos) grid_overflow_out = true;
+            return false;
+        }
     }
     face_ents.resize(static_cast<size_t>(out.hdr.n_faces));
     for (uint64_t f = 0; f < out.hdr.n_faces; f++) {
@@ -369,39 +391,82 @@ bool try_analytic_extrude_poly_boss(const StrictAnalyticSolid &host,
     bool on_bot = (std::fabs(zmax - hz0) < 1e-4 && zmin < hz0 - 1e-4);
     if (!on_top && !on_bot) return false;
 
-    /* Find the boss bottom/contact planar face lying on z_cap and verify boss is a prism along n. */
+    /* Find the boss bottom/contact planar face lying on z_cap and STRICTLY verify boss_poly
+     * is an exact right prism extruded along n (P0-5: reject chamfered/tapered/non-prism solids!). */
     double z_cap = on_top ? hz1 : hz0;
     double z_end = on_top ? zmax : zmin;
-    int64_t contact_f = -1;
+    int64_t contact_f = -1, end_f = -1;
     uint32_t end_ent = 0u;
+    int n_cap_faces = 0, n_end_faces = 0, n_side_faces = 0;
     for (uint64_t f = 0; f < boss_poly.hdr.n_faces; f++) {
         const VkPolySurf &sf = boss_poly.surfs[static_cast<size_t>(boss_poly.faces[static_cast<size_t>(f)].surf_id)];
         Vec3d fn = Vec3d{static_cast<double>(sf.p0), static_cast<double>(sf.p1), static_cast<double>(sf.p2)}.unit();
         if (sf.orient < 0LL) fn = fn * -1.0;
-        if (std::fabs(std::fabs(fn.dot(n)) - 1.0) > 1e-5) continue;
-        const VkPolyLoop &lp = boss_poly.loops[static_cast<size_t>(boss_poly.faces[static_cast<size_t>(f)].first_loop)];
-        double vx, vy, vz;
-        vert_to_double(boss_poly, boss_poly.hes[static_cast<size_t>(lp.first_he)].v0, vx, vy, vz);
-        double zz = (Vec3d{vx, vy, vz} - host.meta.orig).dot(n);
-        if (std::fabs(zz - z_cap) < 1e-4 && boss_poly.faces[static_cast<size_t>(f)].n_loops == 1ULL) {
-            contact_f = static_cast<int64_t>(f);
-        } else if (std::fabs(zz - z_end) < 1e-4 && f < boss_fents.size()) {
-            end_ent = boss_fents[static_cast<size_t>(f)];
+        double d_align = std::fabs(fn.dot(n));
+        if (std::fabs(d_align - 1.0) <= 1e-5) {
+            const VkPolyLoop &lp = boss_poly.loops[static_cast<size_t>(boss_poly.faces[static_cast<size_t>(f)].first_loop)];
+            double vx, vy, vz;
+            vert_to_double(boss_poly, boss_poly.hes[static_cast<size_t>(lp.first_he)].v0, vx, vy, vz);
+            double zz = (Vec3d{vx, vy, vz} - host.meta.orig).dot(n);
+            if (std::fabs(zz - z_cap) < 1e-4 && boss_poly.faces[static_cast<size_t>(f)].n_loops == 1ULL) {
+                contact_f = static_cast<int64_t>(f);
+                n_cap_faces++;
+            } else if (std::fabs(zz - z_end) < 1e-4 && boss_poly.faces[static_cast<size_t>(f)].n_loops == 1ULL) {
+                end_f = static_cast<int64_t>(f);
+                n_end_faces++;
+                if (f < boss_fents.size()) end_ent = boss_fents[static_cast<size_t>(f)];
+            } else {
+                return false;
+            }
+        } else if (d_align <= 1e-5) {
+            n_side_faces++;
+        } else {
+            /* Slanted / chamfered / tapered face -> NOT a right prism! Fail closed! */
+            return false;
         }
     }
-    if (contact_f < 0) return false;
+    if (contact_f < 0 || end_f < 0 || n_cap_faces != 1 || n_end_faces != 1) return false;
 
-    /* Extract 2D polygon of boss contact loop and ensure strictly inside host outer loop & outside host holes. */
+    /* Extract 2D polygon of boss contact loop and verify exact right-prism vertex & face bijection! */
     const VkPolyLoop &clp = boss_poly.loops[static_cast<size_t>(boss_poly.faces[static_cast<size_t>(contact_f)].first_loop)];
+    const size_t nb_chk = static_cast<size_t>(clp.n_hes);
+    if (nb_chk < 3
+        || boss_poly.hdr.n_verts != 2ULL * nb_chk
+        || boss_poly.hdr.n_faces != nb_chk + 2ULL
+        || n_side_faces != static_cast<int>(nb_chk)) {
+        return false;
+    }
+    const VkPolyLoop &elp = boss_poly.loops[static_cast<size_t>(boss_poly.faces[static_cast<size_t>(end_f)].first_loop)];
+    if (elp.n_hes != nb_chk) return false;
+
     std::vector<std::pair<double, double>> bpts;
+    std::vector<Vec3d> cap_v3s;
     uint64_t cur = clp.first_he;
     for (uint64_t k = 0; k < clp.n_hes; k++, cur = boss_poly.hes[static_cast<size_t>(cur)].next) {
         double vx, vy, vz;
         vert_to_double(boss_poly, boss_poly.hes[static_cast<size_t>(cur)].v0, vx, vy, vz);
-        Vec3d rel = Vec3d{vx, vy, vz} - host.meta.orig;
+        Vec3d p{vx, vy, vz};
+        Vec3d rel = p - host.meta.orig;
+        if (std::fabs(rel.dot(n) - z_cap) > 1e-4) return false;
+        cap_v3s.push_back(p);
         bpts.push_back({rel.dot(host.meta.u_ax), rel.dot(host.meta.v_ax)});
     }
-    if (bpts.size() < 3) return false;
+    /* Verify every contact vertex has an exact extruded twin at p + (z_end - z_cap)*n in boss_poly! */
+    std::vector<Vec3d> end_v3s;
+    cur = elp.first_he;
+    for (uint64_t k = 0; k < elp.n_hes; k++, cur = boss_poly.hes[static_cast<size_t>(cur)].next) {
+        double vx, vy, vz;
+        vert_to_double(boss_poly, boss_poly.hes[static_cast<size_t>(cur)].v0, vx, vy, vz);
+        end_v3s.push_back({vx, vy, vz});
+    }
+    for (const Vec3d &cp : cap_v3s) {
+        Vec3d want = cp + n * (z_end - z_cap);
+        bool matched = false;
+        for (const Vec3d &ep : end_v3s) {
+            if ((ep - want).norm() < 1e-4) { matched = true; break; }
+        }
+        if (!matched) return false;
+    }
     /* Orient bpts CW around +n for top cap inner loop, or CCW around +n for bottom cap inner loop. */
     double area2 = 0.0;
     for (size_t i = 0; i < bpts.size(); i++) {
@@ -450,6 +515,7 @@ bool try_analytic_extrude_poly_boss(const StrictAnalyticSolid &host,
         }
         return std::fabs(std::hypot(px - s.cx, py - s.cy) - s.radius);
     };
+    const auto &occ_cap = on_top ? host.meta.occupied_top : host.meta.occupied_bot;
     for (size_t i = 0; i < bpts.size(); i++) {
         size_t j = (i + 1) % bpts.size();
         double test_pts[2][2] = {
@@ -462,6 +528,12 @@ bool try_analytic_extrude_poly_boss(const StrictAnalyticSolid &host,
             for (size_t li = 0; li < host.meta.profile_loops.size(); li++) {
                 if (li > 0 && pt_in_analytic_loop(host.meta.profile_loops[li], tx, ty)) return false;
                 for (const auto &s : host.meta.profile_loops[li].segs) {
+                    if (seg_dist_pt(s, tx, ty) <= 1e-3) return false;
+                }
+            }
+            for (const auto &olp : occ_cap) {
+                if (pt_in_analytic_loop(olp, tx, ty)) return false;
+                for (const auto &s : olp.segs) {
                     if (seg_dist_pt(s, tx, ty) <= 1e-3) return false;
                 }
             }
@@ -538,6 +610,7 @@ bool try_analytic_extrude_poly_boss(const StrictAnalyticSolid &host,
     out.exact_volume = host.exact_volume + 0.5 * std::fabs(area2) * std::fabs(z_end - z_cap);
     out.meta = host.meta;
     out.meta.kind = AnalyticPrimKind::EXTRUDE_2D;
+    out.meta.has_3d_features = true;
     AnalyticLoop2D occ_lp;
     occ_lp.is_hole = true;
     for (size_t k = 0; k < nb; k++) {
@@ -545,20 +618,67 @@ bool try_analytic_extrude_poly_boss(const StrictAnalyticSolid &host,
         occ_lp.segs.push_back({false, bpts[k].first, bpts[k].second,
                                bpts[kn].first, bpts[kn].second, 0, 0, 0, false, 0u});
     }
-    out.meta.profile_loops.push_back(std::move(occ_lp));
+    if (on_top) out.meta.occupied_top.push_back(std::move(occ_lp));
+    else        out.meta.occupied_bot.push_back(std::move(occ_lp));
     out.recompute_bbox();
     return validate_analytic_solid_x64(out, BREP_STEPV3_FLAG_AP214 | BREP_STEPV3_FLAG_SCALE6, err);
 }
 
-/* Check if AABB of B is strictly inside AABB of A (for nested BREP_WITH_VOIDS cavity detection). */
-bool bbox_strictly_inside(const double outer_min[3], const double outer_max[3],
-                          const double inner_min[3], const double inner_max[3]) {
-    for (int k = 0; k < 3; k++) {
-        if (!(inner_min[k] > outer_min[k] + 1e-4 && inner_max[k] < outer_max[k] - 1e-4)) {
-            return false;
-        }
+/* Certified geometric containment for nested BREP_WITH_VOIDS cavities (P0-2):
+ * NEVER trusts raw AABB containment on curved/concave hosts (e.g. Sphere or Torus)! */
+bool analytic_strictly_contains(const StrictAnalyticSolid &outer, const StrictAnalyticSolid &inner) {
+    if (outer.solids.size() != 1u || outer.shells.size() != 1u
+        || inner.solids.size() != 1u || inner.shells.size() != 1u) {
+        return false;
     }
-    return true;
+    constexpr double kEps = 1e-4;
+    if (outer.meta.kind == AnalyticPrimKind::BOX) {
+        for (int k = 0; k < 3; k++) {
+            if (!(inner.meta.bmin[k] > outer.meta.bmin[k] + kEps
+                  && inner.meta.bmax[k] < outer.meta.bmax[k] - kEps)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (outer.meta.kind == AnalyticPrimKind::SPHERE) {
+        if (inner.meta.kind == AnalyticPrimKind::SPHERE) {
+            return (inner.meta.orig - outer.meta.orig).norm() + inner.meta.r1 < outer.meta.r1 - kEps;
+        }
+        /* Sound sufficient check: all 8 corners of inner's conservative AABB strictly inside Sphere! */
+        for (int ix = 0; ix < 2; ix++) {
+            for (int iy = 0; iy < 2; iy++) {
+                for (int iz = 0; iz < 2; iz++) {
+                    Vec3d c{ix ? inner.meta.bmax[0] : inner.meta.bmin[0],
+                            iy ? inner.meta.bmax[1] : inner.meta.bmin[1],
+                            iz ? inner.meta.bmax[2] : inner.meta.bmin[2]};
+                    if ((c - outer.meta.orig).norm() >= outer.meta.r1 - kEps) return false;
+                }
+            }
+        }
+        return true;
+    }
+    if (outer.meta.kind == AnalyticPrimKind::CYLINDER) {
+        Vec3d ax = outer.meta.w_ax.unit();
+        for (int ix = 0; ix < 2; ix++) {
+            for (int iy = 0; iy < 2; iy++) {
+                for (int iz = 0; iz < 2; iz++) {
+                    Vec3d c{ix ? inner.meta.bmax[0] : inner.meta.bmin[0],
+                            iy ? inner.meta.bmax[1] : inner.meta.bmin[1],
+                            iz ? inner.meta.bmax[2] : inner.meta.bmin[2]};
+                    Vec3d d = c - outer.meta.orig;
+                    double z = d.dot(ax);
+                    double rad = (d - ax * z).norm();
+                    if (!(z > outer.meta.z0 + kEps && z < outer.meta.z1 - kEps
+                          && rad < outer.meta.r1 - kEps)) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+    return false;
 }
 
 bool bbox_disjoint(const double a_min[3], const double a_max[3],
@@ -625,8 +745,9 @@ std::shared_ptr<CagStrictShell> CagStrictExtrude(
             StrictPolyShell island_poly;
             std::vector<uint32_t> island_fents;
             std::string perr;
+            bool grid_overflow = false;
             if (build_poly_extrude_island(loops, orig, u, v, n, z0, z1, eff_bot, eff_top,
-                                          island_poly, island_fents, perr)) {
+                                          island_poly, island_fents, grid_overflow, perr)) {
                 if (res->kind == CagStrictShell::Kind::EMPTY) {
                     res->kind = CagStrictShell::Kind::POLY;
                     res->poly = std::move(island_poly);
@@ -643,7 +764,12 @@ std::shared_ptr<CagStrictShell> CagStrictExtrude(
                 }
                 continue;
             }
-            /* Poly integer-grid bound exceeded -> promote cleanly to exact analytic StepExportV3! */
+            /* P1-5: Only promote to analytic StepExportV3 on explicit integer-grid overflow;
+             * geometric/topological invalidity MUST fail closed immediately! */
+            if (!grid_overflow) {
+                if (status_out) *status_out = fmt_fail_closed(perr);
+                return nullptr;
+            }
         }
 
         /* Exact analytic curved/multi-loop extrusion via StepExportV3 + VKernelAnalyticBool validators! */
@@ -814,26 +940,49 @@ std::shared_ptr<CagStrictShell> CagStrictLatheRevolve(
                 if (status_out) *status_out = fmt_verified("VKANALYTIC CYLINDER LATHE", total_x64_calls() - x0);
                 return res;
             }
-            /* Check trapezoid / right triangle on axis (rmin == 0, 1 slant edge connecting (r_bot, zmin) to (r_top, zmax)). */
+            /* P0-5: Strictly verify right triangle or right trapezoid on axis (rmin == 0):
+             * EVERY segment must be on r==0, horizontal at z==zmin, horizontal at z==zmax,
+             * or the SINGLE slant edge connecting (r_at_zmin, zmin) to (r_at_zmax, zmax) —
+             * strictly ZERO vertical edges at r > 0 (rejects funnels & cylinder+cone profiles)! */
             if (rmin < 1e-4 && zmax - zmin > 1e-5 && rmax > 1e-5) {
                 double r_at_zmin = -1.0, r_at_zmax = -1.0;
-                int n_slant = 0;
+                int n_axis = 0, n_zmin = 0, n_zmax = 0, n_slant = 0;
+                bool valid_cone = true;
+                AnalyticSeg2D slant_seg{};
                 for (const auto &s : segs) {
-                    if (std::fabs(s.y0 - zmin) < 1e-4) r_at_zmin = std::max(r_at_zmin, s.x0);
-                    if (std::fabs(s.y0 - zmax) < 1e-4) r_at_zmax = std::max(r_at_zmax, s.x0);
-                    if (std::fabs(s.y0 - s.y1) > 1e-4 && std::fabs(s.x0 - s.x1) > 1e-4) n_slant++;
+                    bool is_axis = (std::fabs(s.x0) < 1e-4 && std::fabs(s.x1) < 1e-4);
+                    bool is_zmin = (std::fabs(s.y0 - zmin) < 1e-4 && std::fabs(s.y1 - zmin) < 1e-4);
+                    bool is_zmax = (std::fabs(s.y0 - zmax) < 1e-4 && std::fabs(s.y1 - zmax) < 1e-4);
+                    bool is_slant = (std::fabs(s.y0 - s.y1) > 1e-4 && std::fabs(s.x0 - s.x1) > 1e-4);
+                    if (is_axis) { n_axis++; }
+                    else if (is_zmin) { n_zmin++; r_at_zmin = std::max({r_at_zmin, s.x0, s.x1}); }
+                    else if (is_zmax) { n_zmax++; r_at_zmax = std::max({r_at_zmax, s.x0, s.x1}); }
+                    else if (is_slant) { n_slant++; slant_seg = s; }
+                    else { valid_cone = false; break; }
                 }
-                if (n_slant == 1 && r_at_zmin >= 0.0 && r_at_zmax >= 0.0) {
-                    auto res = std::make_shared<CagStrictShell>();
-                    res->kind = CagStrictShell::Kind::ANALYTIC;
-                    res->color_rgba = col_u32;
-                    if (!build_analytic_cone_frustum(p0 + ax * zmin, ax, r_at_zmin, r_at_zmax,
-                                                     zmax - zmin, col_u32, res->analytic, err)) {
-                        if (status_out) *status_out = fmt_fail_closed(err);
-                        return nullptr;
+                if (valid_cone && n_axis == 1 && n_slant == 1) {
+                    if (r_at_zmin < 0.0) r_at_zmin = 0.0;
+                    if (r_at_zmax < 0.0) r_at_zmax = 0.0;
+                    bool slant_ok =
+                        ((std::fabs(slant_seg.x0 - r_at_zmin) < 1e-4 && std::fabs(slant_seg.y0 - zmin) < 1e-4
+                          && std::fabs(slant_seg.x1 - r_at_zmax) < 1e-4 && std::fabs(slant_seg.y1 - zmax) < 1e-4)
+                      || (std::fabs(slant_seg.x1 - r_at_zmin) < 1e-4 && std::fabs(slant_seg.y1 - zmin) < 1e-4
+                          && std::fabs(slant_seg.x0 - r_at_zmax) < 1e-4 && std::fabs(slant_seg.y0 - zmax) < 1e-4));
+                    bool caps_ok = (segs.size() == 3)
+                        ? ((n_zmin + n_zmax == 1) && (r_at_zmin < 1e-4 || r_at_zmax < 1e-4))
+                        : (n_zmin == 1 && n_zmax == 1 && r_at_zmin > 1e-4 && r_at_zmax > 1e-4);
+                    if (slant_ok && caps_ok && std::fabs(r_at_zmin - r_at_zmax) > 1e-5) {
+                        auto res = std::make_shared<CagStrictShell>();
+                        res->kind = CagStrictShell::Kind::ANALYTIC;
+                        res->color_rgba = col_u32;
+                        if (!build_analytic_cone_frustum(p0 + ax * zmin, ax, r_at_zmin, r_at_zmax,
+                                                         zmax - zmin, col_u32, res->analytic, err)) {
+                            if (status_out) *status_out = fmt_fail_closed(err);
+                            return nullptr;
+                        }
+                        if (status_out) *status_out = fmt_verified("VKANALYTIC CONE LATHE", total_x64_calls() - x0);
+                        return res;
                     }
-                    if (status_out) *status_out = fmt_verified("VKANALYTIC CONE LATHE", total_x64_calls() - x0);
-                    return res;
                 }
             }
         }
@@ -877,23 +1026,76 @@ std::shared_ptr<CagStrictShell> CagStrictLatheRevolve(
         }
         plps.push_back({st, psegs.size() - st, lp.is_hole ? 1ULL : 0ULL, li});
     }
+    /* P0-3: Exact ProfileProd BrepProfRevolveParams ABI (`q_quads` in 0..3 full 90-deg quadrants,
+     * `t_num / t_den = tan(rem / 2)` for rem in [0, pi/2)), plus exact `angles` start rotation! */
+    if (!full_360 && !(span > 1e-6)) {
+        if (status_out) *status_out = fmt_fail_closed("ZERO_REVOLVE_ANGLE");
+        return nullptr;
+    }
     BrepProfRevolveParams rev{};
-    if (full_360) {
-        /* Exact 4-quadrant 90-deg rational Cayley full-360 revolve (full_360=1, q_quads=4, t=1/1). */
-        rev = {1ULL, 4ULL, 1LL, 1LL, 0ULL, 0ULL, 0ULL, 0ULL};
-    } else {
-        uint64_t n_steps = std::max<uint64_t>(2ULL, static_cast<uint64_t>(std::ceil(span / (0.25 * kPi))));
-        if (n_steps > 16ULL) n_steps = 16ULL;
-        double step = span / static_cast<double>(n_steps);
-        double t = std::tan(0.5 * step);
-        int64_t bp = 1, bq = 1;
-        double be = 1e30;
-        for (int64_t q = 1; q <= 64; q++) {
-            int64_t p = std::max<int64_t>(1, static_cast<int64_t>(std::llround(t * q)));
-            double e = std::fabs(t - static_cast<double>(p) / static_cast<double>(q));
-            if (e < be) { be = e; bp = p; bq = q; }
+    bool effective_full = full_360;
+    if (!effective_full) {
+        uint64_t q_quads = static_cast<uint64_t>(std::floor((span + 1e-9) / (0.5 * kPi)));
+        if (q_quads >= 4ULL) {
+            effective_full = true;
+        } else {
+            double rem = std::max(0.0, span - static_cast<double>(q_quads) * (0.5 * kPi));
+            if (rem >= 0.5 * kPi - 1e-5) {
+                q_quads++;
+                rem = 0.0;
+                if (q_quads >= 4ULL) effective_full = true;
+            }
+            if (!effective_full) {
+                int64_t bp = 0, bq = 1;
+                if (rem >= 1e-6) {
+                    double t = std::tan(0.5 * rem);
+                    /* Find rational Cayley tangent 0 < p < q within 2e-3 rad while minimizing s = p^2 + q^2
+                     * so homogeneous vertex weights fit VKPOLY_COORD_BOUND during workplane transform! */
+                    double max_coord = 1.0;
+                    for (const auto &s : psegs) {
+                        max_coord = std::max({max_coord, static_cast<double>(uabs_i64(s.x0)),
+                                              static_cast<double>(uabs_i64(s.y0)),
+                                              static_cast<double>(uabs_i64(s.x1)),
+                                              static_cast<double>(uabs_i64(s.y1))});
+                    }
+                    bool found_t = false;
+                    double best_err = 1e30;
+                    int64_t best_s = INT64_MAX;
+                    for (int64_t q = 2; q <= 128; q++) {
+                        int64_t p = static_cast<int64_t>(std::llround(t * static_cast<double>(q)));
+                        if (p < 1 || p >= q) continue;
+                        uint64_t g = gcd_u64(static_cast<uint64_t>(p), static_cast<uint64_t>(q));
+                        int64_t rp = p / static_cast<int64_t>(g), rq = q / static_cast<int64_t>(g);
+                        int64_t s = rp * rp + rq * rq;
+                        if (max_coord * static_cast<double>(s) > static_cast<double>(VKPOLY_COORD_BOUND)) continue;
+                        double ang_err = std::fabs(rem - 2.0 * std::atan2(static_cast<double>(rp), static_cast<double>(rq)));
+                        if (ang_err <= 2e-3 && (!found_t || s < best_s || (s == best_s && ang_err < best_err))) {
+                            found_t = true; best_s = s; best_err = ang_err; bp = rp; bq = rq;
+                            if (s <= 512 && ang_err <= 5e-4) break;
+                        }
+                    }
+                    if (!found_t) {
+                        /* Fallback: smallest angular error under 5e-3 rad regardless of s <= 4096. */
+                        for (int64_t q = 2; q <= 64; q++) {
+                            int64_t p = static_cast<int64_t>(std::llround(t * static_cast<double>(q)));
+                            if (p < 1 || p >= q) continue;
+                            uint64_t g = gcd_u64(static_cast<uint64_t>(p), static_cast<uint64_t>(q));
+                            int64_t rp = p / static_cast<int64_t>(g), rq = q / static_cast<int64_t>(g);
+                            double ang_err = std::fabs(rem - 2.0 * std::atan2(static_cast<double>(rp), static_cast<double>(rq)));
+                            if (ang_err < best_err) { best_err = ang_err; bp = rp; bq = rq; found_t = true; }
+                        }
+                    }
+                    if (!found_t || best_err > 5e-3) {
+                        if (status_out) *status_out = fmt_fail_closed("PARTIAL_REVOLVE_CAYLEY_TOL_EXCEEDED");
+                        return nullptr;
+                    }
+                }
+                rev = {0ULL, q_quads, bp, bq, 0ULL, 0ULL, 0ULL, 0ULL};
+            }
         }
-        rev = {0ULL, n_steps, bp, bq, 0ULL, 0ULL, 0ULL, 0ULL};
+    }
+    if (effective_full) {
+        rev = {1ULL, 0ULL, 0LL, 1LL, 0ULL, 0ULL, 0ULL, 0ULL};
     }
 
     StrictPolyShell local_sh, world_sh;
@@ -901,18 +1103,118 @@ std::shared_ptr<CagStrictShell> CagStrictLatheRevolve(
         if (status_out) *status_out = fmt_fail_closed(err);
         return nullptr;
     }
-    /* Local revolve has profile in (+X = r_dir, +Z = ax), normal +Y = ax x r_dir. */
+    /* P0-3: Transform local revolve shell into world frame (r_dir, ly, ax) + p0, applying any
+     * non-zero start_ang = min(angles, anglef) via exact 1-axis Cayley Z-rotation composed in
+     * verified XformProd (avoids 4-component tilted-quaternion snapping loss on axis-aligned revolves!). */
     Vec3d ly = ax.cross(r_dir).unit();
-    BrepXformMat3 mat{};
-    bool is_id = false;
-    if (!build_workplane_xform(r_dir, ly, ax, p0, sd, mat, is_id, err)) {
+    int64_t sd_eff = compute_w1_scale_den(local_sh);
+    if (!sd_eff) {
+        if (status_out) *status_out = fmt_fail_closed("REVOLVE_W1_SCALE_OVERFLOW");
+        return nullptr;
+    }
+    BrepXformMat3 base_mat{};
+    bool base_is_id = false;
+    if (!build_workplane_xform(r_dir, ly, ax, p0, sd_eff, base_mat, base_is_id, err)) {
         if (status_out) *status_out = fmt_fail_closed(err);
         return nullptr;
     }
-    if (is_id) world_sh = std::move(local_sh);
-    else if (!apply_xform_mat(local_sh, mat, world_sh, err)) {
-        if (status_out) *status_out = fmt_fail_closed(err);
-        return nullptr;
+    double start_ang = (!effective_full) ? ((anglef >= angles) ? angles : anglef) : 0.0;
+    /* Wrap start_ang into (-pi, pi]. */
+    while (start_ang <= -kPi) start_ang += 2.0 * kPi;
+    while (start_ang > kPi)   start_ang -= 2.0 * kPi;
+
+    BrepXformMat3 rz{};
+    bool has_start_rot = (std::fabs(start_ang) > 1e-9);
+    if (has_start_rot) {
+        int64_t max_n = 1;
+        for (const auto &sf : local_sh.surfs) {
+            if (sf.kind != VKPOLY_SURF_PLANE) continue;
+            max_n = std::max<int64_t>({max_n, static_cast<int64_t>(uabs_i64(sf.p0)),
+                                       static_cast<int64_t>(uabs_i64(sf.p1)),
+                                       static_cast<int64_t>(uabs_i64(sf.p2))});
+        }
+        int64_t max_s = std::min<int64_t>(BREP_XFORM_COORD_BOUND,
+            static_cast<int64_t>(VKPOLY_COORD_BOUND) / std::max<int64_t>(2LL * max_n, 1LL));
+        /* Decompose start_ang = q90 * (pi/2) + rem with rem in [-pi/4, pi/4]. */
+        int q90 = static_cast<int>(std::llround(start_ang / (0.5 * kPi)));
+        double rem_s = start_ang - static_cast<double>(q90) * (0.5 * kPi);
+        q90 = ((q90 % 4) + 4) % 4;
+        int64_t best_a = 1, best_b = 0, best_s = 1;
+        bool found_rz = (std::fabs(rem_s) < 1e-9);
+        if (!found_rz) {
+            double ts = std::tan(0.5 * rem_s);
+            double best_err = 1e30;
+            for (int pass = 0; pass < 2 && !found_rz; pass++) {
+                double tol = (pass == 0) ? 2.5e-3 : 5e-3;
+                for (int64_t q = 1; q <= BREP_XFORM_CAYLEY_BOUND; q++) {
+                    int64_t p = static_cast<int64_t>(std::llround(ts * static_cast<double>(q)));
+                    if (uabs_i64(p) > static_cast<uint64_t>(BREP_XFORM_CAYLEY_BOUND)) continue;
+                    uint64_t g = gcd_u64(uabs_i64(p), static_cast<uint64_t>(q));
+                    int64_t rp = p / static_cast<int64_t>(g), rq = q / static_cast<int64_t>(g);
+                    int64_t ai = rq * rq - rp * rp, bi = 2LL * rp * rq, si = rq * rq + rp * rp;
+                    uint64_t g2 = gcd_u64(gcd_u64(uabs_i64(ai), uabs_i64(bi)), static_cast<uint64_t>(si));
+                    if (g2 > 1ULL) { ai /= static_cast<int64_t>(g2); bi /= static_cast<int64_t>(g2); si /= static_cast<int64_t>(g2); }
+                    if (si < 1 || si > max_s) continue;
+                    double ang_err = std::fabs(rem_s - std::atan2(static_cast<double>(bi), static_cast<double>(ai)));
+                    if (ang_err <= tol && (!found_rz || si < best_s || (si == best_s && ang_err < best_err))) {
+                        found_rz = true; best_a = ai; best_b = bi; best_s = si; best_err = ang_err;
+                        if (si <= 64 && ang_err <= 1e-3) break;
+                    }
+                }
+            }
+        }
+        if (!found_rz) {
+            if (status_out) *status_out = fmt_fail_closed("PARTIAL_REVOLVE_START_ANGLE_CAYLEY_FAILED");
+            return nullptr;
+        }
+        int64_t rc = best_a, rs = best_b;
+        if (q90 == 1)      { rc = -best_b; rs =  best_a; }
+        else if (q90 == 2) { rc = -best_a; rs = -best_b; }
+        else if (q90 == 3) { rc =  best_b; rs = -best_a; }
+        rz = {{rc, -rs, 0, rs, rc, 0, 0, 0, best_s}, best_s, 0, 0, 0, 1, 0, 0};
+        int64_t ds_rz = 0;
+        count_x64();
+        if (leanqbe_brep_xform_check_ortho_mat(&rz, &ds_rz) != BREP_OK || ds_rz != 1) {
+            if (status_out) *status_out = fmt_fail_closed("PARTIAL_REVOLVE_START_ORTHO_FAILED");
+            return nullptr;
+        }
+    }
+
+    if (!has_start_rot && base_is_id) {
+        world_sh = std::move(local_sh);
+    } else if (!has_start_rot) {
+        if (!apply_xform_mat(local_sh, base_mat, world_sh, err)) {
+            if (status_out) *status_out = fmt_fail_closed(err);
+            return nullptr;
+        }
+    } else if (base_is_id) {
+        if (!apply_xform_mat(local_sh, rz, world_sh, err)) {
+            if (status_out) *status_out = fmt_fail_closed(err);
+            return nullptr;
+        }
+    } else {
+        BrepXformMat3 comp{};
+        count_x64();
+        if (leanqbe_brep_xform_compose_mat(&base_mat, &rz, &comp) == BREP_OK) {
+            if (!apply_xform_mat(local_sh, comp, world_sh, err)) {
+                if (status_out) *status_out = fmt_fail_closed(err);
+                return nullptr;
+            }
+        } else {
+            StrictPolyShell mid_sh;
+            if (!apply_xform_mat(local_sh, rz, mid_sh, err)) {
+                if (status_out) *status_out = fmt_fail_closed(err);
+                return nullptr;
+            }
+            int64_t sd_mid = compute_w1_scale_den(mid_sh);
+            BrepXformMat3 bm2{};
+            bool id2 = false;
+            if (!sd_mid || !build_workplane_xform(r_dir, ly, ax, p0, sd_mid, bm2, id2, err)
+                || !apply_xform_mat(mid_sh, bm2, world_sh, err)) {
+                if (status_out) *status_out = fmt_fail_closed(err.empty() ? "REVOLVE_MID_XFORM_OVERFLOW" : err);
+                return nullptr;
+            }
+        }
     }
 
     auto res = std::make_shared<CagStrictShell>();
@@ -1048,6 +1350,9 @@ std::shared_ptr<CagStrictShell> CagStrictStepRepeat(
                 k_mult = (step_th >= 0.0) ? kr : -kr;
             }
         }
+        /* P0-4: Support BOTH even ap (ONE_SIDED / odd TWO_SIDED) AND odd ap (even TWO_SIDED,
+         * e.g. valA=4 step=90 deg -> ap in {-3,-1,+1,+3} -> -135,-45,+45,+135 deg) purely via
+         * verified VKernelAlg cyclotomic (cos, sin) + algebraic half-angle (ZERO std::cos/sin/tan!). */
         double c_step = 1.0, s_step = 0.0;
         if (n_fold >= 3ULL) {
             CyclotomicTrig ct{};
@@ -1055,7 +1360,6 @@ std::shared_ptr<CagStrictShell> CagStrictStepRepeat(
                 if (status_out) *status_out = fmt_fail_closed(err);
                 return nullptr;
             }
-            /* Compute (cos(k_mult * 2pi/n), sin(k_mult * 2pi/n)) purely algebraically from verified (ct.cos_val, ct.sin_val)! */
             double c1 = ct.cos_val, s1 = (k_mult >= 0) ? ct.sin_val : -ct.sin_val;
             int64_t km = std::llabs(k_mult);
             for (int64_t m = 0; m < km; m++) {
@@ -1070,6 +1374,68 @@ std::shared_ptr<CagStrictShell> CagStrictStepRepeat(
             if (status_out) *status_out = fmt_fail_closed("ROTATE_NON_CYCLOTOMIC_ANGLE");
             return nullptr;
         }
+        /* Exact half-step (cos(param_th), sin(param_th)) for odd ap (ZERO std::cos/sin/tan!). */
+        double c_half = 1.0, s_half = 0.0;
+        bool need_half = (g->subtype != Group::Subtype::ONE_SIDED) && ((n_tot & 1) == 0);
+        if (need_half) {
+            /* Prefer exact cyclotomic 2*n_fold when within [3, 32], else algebraic half-angle from (c_step, s_step). */
+            uint64_t m_fold = 0ULL;
+            int64_t km_half = 1LL;
+            double abs_param = std::fabs(param_th);
+            for (uint64_t cand = 3ULL; cand <= BREP_VKALG_MAX_CYC_N && m_fold == 0ULL; cand++) {
+                double unit_ang = (2.0 * kPi) / static_cast<double>(cand);
+                double ratio = abs_param / unit_ang;
+                int64_t kr = static_cast<int64_t>(std::llround(ratio));
+                if (kr >= 1 && std::fabs(ratio - static_cast<double>(kr)) < 1e-3) {
+                    m_fold = cand;
+                    km_half = (param_th >= 0.0) ? kr : -kr;
+                }
+            }
+            if (m_fold >= 3ULL) {
+                CyclotomicTrig cth{};
+                if (!compute_cyclotomic_trig(m_fold, cth, err)) {
+                    if (status_out) *status_out = fmt_fail_closed(err);
+                    return nullptr;
+                }
+                double c1 = cth.cos_val, s1 = (km_half >= 0) ? cth.sin_val : -cth.sin_val;
+                int64_t km = std::llabs(km_half);
+                for (int64_t m = 0; m < km; m++) {
+                    double nc = c_half * c1 - s_half * s1;
+                    double ns = s_half * c1 + c_half * s1;
+                    double rn = std::hypot(nc, ns);
+                    c_half = nc / rn; s_half = ns / rn;
+                }
+            } else {
+                /* Algebraic half-angle from verified (c_step, s_step) for |step_th| <= pi:
+                 * cos(param_th) = +sqrt((1 + c_step)/2), sin(param_th) = sign(param_th)*sqrt((1 - c_step)/2). */
+                c_half = std::sqrt(std::max(0.0, 0.5 * (1.0 + c_step)));
+                s_half = std::sqrt(std::max(0.0, 0.5 * (1.0 - c_step)));
+                if (param_th < 0.0) s_half = -s_half;
+            }
+        }
+        auto eval_ap_cs = [&](int ap, double &ck, double &sk) {
+            ck = 1.0; sk = 0.0;
+            if ((ap & 1) == 0) {
+                int steps = ap / 2;
+                int abs_s = std::abs(steps);
+                double cs_u = c_step, ss_u = (steps >= 0) ? s_step : -s_step;
+                for (int m = 0; m < abs_s; m++) {
+                    double nc = ck * cs_u - sk * ss_u;
+                    double ns = sk * cs_u + ck * ss_u;
+                    double rn = std::hypot(nc, ns);
+                    ck = nc / rn; sk = ns / rn;
+                }
+            } else {
+                int abs_a = std::abs(ap);
+                double cs_u = c_half, ss_u = (ap >= 0) ? s_half : -s_half;
+                for (int m = 0; m < abs_a; m++) {
+                    double nc = ck * cs_u - sk * ss_u;
+                    double ns = sk * cs_u + ck * ss_u;
+                    double rn = std::hypot(nc, ns);
+                    ck = nc / rn; sk = ns / rn;
+                }
+            }
+        };
 
         if (src.kind == CagStrictShell::Kind::POLY) {
             int64_t sd = compute_w1_scale_den(src.poly);
@@ -1079,17 +1445,8 @@ std::shared_ptr<CagStrictShell> CagStrictStepRepeat(
             mats.reserve(static_cast<size_t>(n_copies));
             for (int a = a0; a < n_tot; a++) {
                 int ap = a * 2 - (g->subtype == Group::Subtype::ONE_SIDED ? 0 : (n_tot - 1));
-                /* Compute (cos(ap * param_th), sin(ap * param_th)) algebraically! */
-                int steps = ap / 2;
                 double ck = 1.0, sk = 0.0;
-                int abs_s = std::abs(steps);
-                double cs_u = c_step, ss_u = (steps >= 0) ? s_step : -s_step;
-                for (int m = 0; m < abs_s; m++) {
-                    double nc = ck * cs_u - sk * ss_u;
-                    double ns = sk * cs_u + ck * ss_u;
-                    double rn = std::hypot(nc, ns);
-                    ck = nc / rn; sk = ns / rn;
-                }
+                eval_ap_cs(ap, ck, sk);
                 BrepXformMat3 mat{};
                 if (!build_rot_mat_from_cs_axis(ax_a, ct_a, ck, sk, sd, mat, err)) {
                     if (status_out) *status_out = fmt_fail_closed(err);
@@ -1115,16 +1472,8 @@ std::shared_ptr<CagStrictShell> CagStrictStepRepeat(
             for (int idx = 0; idx < n_copies; idx++) {
                 int a = a0 + idx;
                 int ap = a * 2 - (g->subtype == Group::Subtype::ONE_SIDED ? 0 : (n_tot - 1));
-                int steps = ap / 2;
                 double ck = 1.0, sk = 0.0;
-                int abs_s = std::abs(steps);
-                double cs_u = c_step, ss_u = (steps >= 0) ? s_step : -s_step;
-                for (int m = 0; m < abs_s; m++) {
-                    double nc = ck * cs_u - sk * ss_u;
-                    double ns = sk * cs_u + ck * ss_u;
-                    double rn = std::hypot(nc, ns);
-                    ck = nc / rn; sk = ns / rn;
-                }
+                eval_ap_cs(ap, ck, sk);
                 /* Rodrigues rotation matrix purely from verified algebraic (ck, sk) — ZERO std::cos/sin! */
                 double omc = 1.0 - ck;
                 double R[3][3] = {
@@ -1191,26 +1540,28 @@ std::shared_ptr<CagStrictShell> CagStrictBoolean(
             if (status_out) *status_out = fmt_fail_closed(err);
             return nullptr;
         }
-        /* Propagate pickable face provenance by matching exact output face planes against A and B. */
+        /* P2-3: Oriented plane matching (respects face normal sign & signed offset so
+         * opposite parallel faces like z=+10 vs z=-10 never cross-match!). */
         res->poly_face_entities.assign(static_cast<size_t>(res->poly.hdr.n_faces), 0u);
         auto match_ent = [](const StrictPolyShell &src, const std::vector<uint32_t> &fents,
-                            const VkPolySurf &osf, int64_t osd) -> uint32_t {
+                            const VkPolySurf &osf, int64_t osd, bool flip_src) -> uint32_t {
             if (fents.size() != static_cast<size_t>(src.hdr.n_faces)) return 0u;
-            Vec3d on{static_cast<double>(osf.p0), static_cast<double>(osf.p1), static_cast<double>(osf.p2)};
+            double osgn = (osf.orient < 0LL) ? -1.0 : 1.0;
+            Vec3d on{static_cast<double>(osf.p0)*osgn, static_cast<double>(osf.p1)*osgn, static_cast<double>(osf.p2)*osgn};
             double ol = on.norm();
             if (ol < 1e-12) return 0u;
-            double od = static_cast<double>(osf.p3) / (ol * static_cast<double>(osd));
+            double od = (static_cast<double>(osf.p3) * osgn) / (ol * static_cast<double>(osd));
             on = on * (1.0 / ol);
             for (size_t i = 0; i < fents.size(); i++) {
                 if (fents[i] == 0u) continue;
                 const VkPolySurf &sf = src.surfs[static_cast<size_t>(src.faces[i].surf_id)];
-                Vec3d sn{static_cast<double>(sf.p0), static_cast<double>(sf.p1), static_cast<double>(sf.p2)};
+                double ssgn = ((sf.orient < 0LL) ? -1.0 : 1.0) * (flip_src ? -1.0 : 1.0);
+                Vec3d sn{static_cast<double>(sf.p0)*ssgn, static_cast<double>(sf.p1)*ssgn, static_cast<double>(sf.p2)*ssgn};
                 double sl = sn.norm();
                 if (sl < 1e-12) continue;
-                double sd_v = static_cast<double>(sf.p3) / (sl * static_cast<double>(src.hdr.scale_den));
+                double sd_v = (static_cast<double>(sf.p3) * ssgn) / (sl * static_cast<double>(src.hdr.scale_den));
                 sn = sn * (1.0 / sl);
-                if (std::fabs(std::fabs(on.dot(sn)) - 1.0) < 1e-5
-                    && std::fabs(std::fabs(od) - std::fabs(sd_v)) < 1e-3) {
+                if (on.dot(sn) > 1.0 - 1e-5 && std::fabs(od - sd_v) < 1e-3) {
                     return fents[i];
                 }
             }
@@ -1218,8 +1569,9 @@ std::shared_ptr<CagStrictShell> CagStrictBoolean(
         };
         for (uint64_t f = 0; f < res->poly.hdr.n_faces; f++) {
             const VkPolySurf &sf = res->poly.surfs[static_cast<size_t>(res->poly.faces[static_cast<size_t>(f)].surf_id)];
-            uint32_t eid = match_ent(a.poly, a.poly_face_entities, sf, res->poly.hdr.scale_den);
-            if (!eid) eid = match_ent(b.poly, b.poly_face_entities, sf, res->poly.hdr.scale_den);
+            uint32_t eid = match_ent(a.poly, a.poly_face_entities, sf, res->poly.hdr.scale_den, /*flip_src=*/false);
+            if (!eid) eid = match_ent(b.poly, b.poly_face_entities, sf, res->poly.hdr.scale_den,
+                                      /*flip_src=*/(how == Group::CombineAs::DIFFERENCE));
             res->poly_face_entities[static_cast<size_t>(f)] = eid;
         }
         if (status_out) *status_out = fmt_verified("VKPOLY CERT OK", total_x64_calls() - x0);
@@ -1325,10 +1677,9 @@ std::shared_ptr<CagStrictShell> CagStrictBoolean(
             }
         }
     }
-    /* 2d. Strictly nested DIFFERENCE -> BREP_WITH_VOIDS hollow cavity (AIC 514 WR5)! */
+    /* 2d. Certified geometric nested DIFFERENCE -> BREP_WITH_VOIDS hollow cavity (AIC 514 WR5, P0-2)! */
     if (how == Group::CombineAs::DIFFERENCE
-        && pa->solids.size() == 1u && pb->shells.size() == 1u
-        && bbox_strictly_inside(pa->meta.bmin, pa->meta.bmax, pb->meta.bmin, pb->meta.bmax)) {
+        && analytic_strictly_contains(*pa, *pb)) {
         if (merge_analytic_solids(*pa, *pb, /*as_void=*/true, res->analytic, err)) {
             if (status_out) *status_out = fmt_verified("VKANALYTIC VOID CAVITY", total_x64_calls() - x0);
             return res;
@@ -1481,7 +1832,18 @@ bool CagStrictExportHlrSvg(const CagStrictShell &sh, Vector cam_u, Vector cam_v,
         if (err_out) *err_out = "HLR SVG requires a verified polyhedral shell";
         return false;
     }
-    double origin[3] = {0.0, 0.0, 0.0};
+    /* P1-4: Center HLR origin on shell bbox centroid so far-offset solids project with full precision. */
+    double bmin[3] = {1e30, 1e30, 1e30}, bmax[3] = {-1e30, -1e30, -1e30};
+    for (uint64_t i = 0; i < sh.poly.hdr.n_verts; i++) {
+        double vx, vy, vz;
+        vert_to_double(sh.poly, i, vx, vy, vz);
+        bmin[0] = std::min(bmin[0], vx); bmax[0] = std::max(bmax[0], vx);
+        bmin[1] = std::min(bmin[1], vy); bmax[1] = std::max(bmax[1], vy);
+        bmin[2] = std::min(bmin[2], vz); bmax[2] = std::max(bmax[2], vz);
+    }
+    double origin[3] = {0.5 * (bmin[0] + bmax[0]),
+                        0.5 * (bmin[1] + bmax[1]),
+                        0.5 * (bmin[2] + bmax[2])};
     double u[3] = {cam_u.x, cam_u.y, cam_u.z};
     double v[3] = {cam_v.x, cam_v.y, cam_v.z};
     double d[3] = {cam_d.x, cam_d.y, cam_d.z};

@@ -23,13 +23,14 @@ clean build modes:
      2D HLR, analytic fillets, AP214 Ed.3 / AP242 STEP export gated by
      `NativeBRepStepVerify --strict`, and `SLVS2` `System::Solve()` Krawczyk
      certification) through `cag_vkernel_strict.{hpp,cpp}` +
-     `vkernel_strict_{core,analytic}.hpp` + clean-room 2D-sketch-only
-     `srf_strict_stub.cpp`.
+     `vkernel_strict_{core,hlr_fillet,analytic,analytic_bools}.hpp` +
+     clean-room 2D-sketch-only `srf_strict_stub.cpp`.
    - **Strict Fail-Closed Honesty**: unsupported freeform NURBS cubic-Bézier
      sweeps, constant-pitch transcendental helices (`FAIL_CLOSED
-     (TRANSCENDENTAL_HELIX)`), linked external shells, and out-of-domain curved
-     intersections fail closed cleanly with explicit diagnostics — ZERO silent
-     fallback to unverified `src/srf/` geometry.
+     (TRANSCENDENTAL_HELIX)`), mesh-forced groups (`forceToMesh=true` ->
+     `FAIL_CLOSED (FORCE_TO_MESH_UNSUPPORTED)`), linked external shells, and
+     out-of-domain curved intersections fail closed cleanly with explicit
+     diagnostics — ZERO silent fallback to unverified `src/srf/` geometry.
 2. **Legacy Hybrid Mode (default `-DENABLE_VERIFIED_BREP=ON`,
    `-DSOLVESPACE_STRICT_VERIFIED_ONLY=OFF`)**:
    - Preserved 100% intact for backward compatibility with `brep_exact_core.c`,
@@ -40,10 +41,11 @@ clean build modes:
 > mode; `NativeBRepPureGprFull`, `NativeBRepExactRat`, and `NativeSlvs2Krawczyk`
 > in legacy mode) and their lifted Lean soundness theorems are inside the formal
 > soundness claim. The C++17 adapter/marshaling layers
-> (`vkernel_strict_{core,analytic}.hpp`, `cag_vkernel_strict.{hpp,cpp}`,
-> `srf_strict_stub.cpp`, `slvs2_solve_cert.{hpp,cpp}`) are unverified host
-> glue that pack ABI descriptors and enforce fail-closed verification on every
-> kernel & STEP output. See [`../../README.md`](../../README.md) §1.
+> (`vkernel_strict_{core,hlr_fillet,analytic,analytic_bools}.hpp`,
+> `cag_vkernel_strict.{hpp,cpp}`, `srf_strict_stub.cpp`,
+> `slvs2_solve_cert.{hpp,cpp}`) are unverified host glue that pack ABI
+> descriptors and enforce fail-closed verification on every kernel & STEP output.
+> See [`../../README.md`](../../README.md) §1.
 
 - **Live Verified `SLVS2` `System::Solve()` Constraint Certifier (`slvs2_solve_cert.{hpp,cpp}`, `test_slvs2_solve_hook.cpp`):**
   - Hooks kernel-verified SysV x86-64 `leanqbe_slvs2_check_krawczyk_iv64` (emitted on demand by `scripts/EmitSlvs2Asm.lean`, all 13 opcodes `CONST..SQUARE + SIN/COS/ASIN/ACOS`) live right before `System::Solve()` returns `SolveResult::OKAY` (for non-empty `eq.n > 0`).
@@ -272,14 +274,14 @@ bash LeanQbe/T/Examples/BRep/adapters/solvespace/check_solvespace_strict_audit.s
 | `strict_solvespace_vkernel_test_asan` | `0` | `0` | `0` | `245` (`239` BRep + `6` SLVS2) | **PASS** |
 
 - **Standalone Strict VKernel CI (`make strict_test` + `strict_test_asan`)**:
-  - `34/34 PASS` under `LC_ALL=C`, `34/34 PASS` under `LC_ALL=de_DE.utf8` (`2,015` live x86-64 calls), `34/34 PASS` under `ASan+UBSan+LSan` (`detect_leaks=1`, `0` findings).
-  - **14/14** exported AP214/AP242 STEP solids (polyhedral plate+boss union, Minkowski chamfer, 5-fold cyclotomic polar array, analytic plate+blind counterbore, cone frustum, sphere, torus, hollow tube, Steinmetz `Cyl ∩ Cyl` `ELLIPSE` SSI, Viviani `Sphere - Cyl` 120 cubic B-splines + 240 PCURVEs, hollow `BREP_WITH_VOIDS` + `WR5`, and `VKernelFillet` `FILLET1`/`FILLET4TOP`/`ROUNDED`) passed **FreeCAD 1.1.3 / OCCT 7.9 `BRepCheck=OK + BOPCheck=OK`** under BOTH `LC_ALL=C` and `LC_ALL=de_DE.utf8` (`RelErr <= 1.46e-07`, `MaxTol <= 1.56e-06`, `1.00e-07` on 12/14).
+  - `44/44 PASS` under `LC_ALL=C`, `44/44 PASS` under `LC_ALL=de_DE.utf8`, and `44/44 PASS` under `ASan+UBSan+LSan` (`detect_leaks=1`, `0` findings, `477,423` live x86-64 calls, including all `30/30` cyclotomic folds `3..32` across `±X`, `±Y`, `±Z` and chained blind-pocket/flush-boss + through-hole regressions).
+  - **18/18** exported AP214/AP242 STEP solids (polyhedral plate+boss union, Minkowski chamfer, 5-fold cyclotomic polar arrays on `X`/`Y`/`Z`, analytic plate+blind counterbore, chained pocket/boss + through-hole, cone frustum, sphere, torus, hollow tube, Steinmetz `Cyl ∩ Cyl` `ELLIPSE` SSI, Viviani `Sphere - Cyl` 120 cubic B-splines + 240 PCURVEs, hollow `BREP_WITH_VOIDS` + `WR5`, and `VKernelFillet` `FILLET1`/`FILLET4TOP`/`ROUNDED`) passed **FreeCAD 1.1.3 / OCCT 7.9 `BRepCheck=OK + BOPCheck=OK`** under BOTH `LC_ALL=C` and `LC_ALL=de_DE.utf8` (`RelErr <= 1.46e-07`, `MaxTol <= 1.56e-06`, `1.00e-07` on 14/18).
 - **Real Compiled Strict SolveSpace E2E (`strict_solvespace_e2e_test` + `test_slvs2_solve_hook` + `solvespace-cli`)**:
-  - `38/38 PASS` under `LC_ALL=C` and `38/38 PASS` under `LC_ALL=de_DE.utf8` (`7,920` live x86-64 calls; `298/299` live `SLVS2` `System::Solve()` Krawczyk certifications).
-  - `test_slvs2_solve_hook`: `33/33 PASS` (including 50/50 crank-slider `OK_KRAWCZYK` at `133 us/check` and 5/5 real `.slvs` fixtures `17/17 OK_KRAWCZYK` at `57 us/check`).
-  - **12/12** real SolveSpace `StepFileWriter::ExportSurfacesTo` STEP solids (chained 3-feature flange bracket `RelErr=2.93e-15`, T12+/T13 staircase, torus lathe, 6-fold cyclotomic polar rotate, 3x linear translate, upstream `boolean_coplanar_union`, and 6 real OSS CAD Corpus `.slvs` models) passed **FreeCAD 1.1.3 / OCCT 7.9 `BRepCheck=OK + BOPCheck=OK`** under BOTH `LC_ALL=C` and `LC_ALL=de_DE.utf8` (`MaxTol = 1.00e-07` on 11/12, `7.31e-07` on polar6; `0` leaks on every verified mesh).
-  - All 8 real OSS CAD Corpus `.slvs` models loaded with 0 crashes: 6/8 exported verified `StepVerify --strict` + FreeCAD-clean STEP solids (`0` leaks), and unsupported curved revolves / non-primitive curved Booleans failed closed cleanly (`FAIL_CLOSED (...)`).
-  - `r03_transcendental_helix.slvs` and cubic-Bézier extrusions failed closed strictly (`FAIL_CLOSED (TRANSCENDENTAL_HELIX)`, `FAIL_CLOSED (UNSUPPORTED_CUBIC_BEZIER)`).
+  - `51/51 PASS` under `LC_ALL=C` and `51/51 PASS` under `LC_ALL=de_DE.utf8` (`12,778` live x86-64 calls; `362/363` live `SLVS2` `System::Solve()` Krawczyk certifications).
+  - `test_slvs2_solve_hook`: `33/33 PASS` (including 50/50 crank-slider `OK_KRAWCZYK` at `135.3 us/check` and 5/5 real `.slvs` fixtures `17/17 OK_KRAWCZYK` at `59.6 us/check`).
+  - **16/16** real SolveSpace `StepFileWriter::ExportSurfacesTo` STEP solids (chained 3-feature flange bracket `RelErr=2.93e-15`, T12+/T13 staircase, torus lathe, 6-fold cyclotomic polar rotate, 3x linear translate, upstream `boolean_coplanar_union`, 6 real OSS CAD Corpus `.slvs` **verified prefix** solids, chained boss+through-hole, certified hollow sphere `BREP_WITH_VOIDS`, `TWO_SIDED [-22.5°, +22.5°]` partial revolve, and `TWO_SIDED` 4-copy `90°` polar rotate) passed **FreeCAD 1.1.3 / OCCT 7.9 `BRepCheck=OK + BOPCheck=OK`** under BOTH `LC_ALL=C` and `LC_ALL=de_DE.utf8` (`MaxTol = 1.00e-07` on 13/16, max `7.31e-07`; `0` leaks on every verified mesh).
+  - All 8 real OSS CAD Corpus `.slvs` models loaded with 0 crashes: **6/8** models exported verified **prefix** `StepVerify --strict` + FreeCAD-clean STEP solids (**`7/72`** solid groups strict-verified with `0` leaks), while the remaining `65/72` solid groups (unsupported curved revolves, curved Booleans, and `forceToMesh=true` mesh-forced groups) failed closed cleanly (`FAIL_CLOSED (...)`).
+  - `r03_transcendental_helix.slvs`, cubic-Bézier extrusions, and `forceToMesh=true` groups failed closed strictly (`FAIL_CLOSED (TRANSCENDENTAL_HELIX)`, `FAIL_CLOSED (UNSUPPORTED_CUBIC_BEZIER)`, `FAIL_CLOSED (FORCE_TO_MESH_UNSUPPORTED)`).
 
 ---
 

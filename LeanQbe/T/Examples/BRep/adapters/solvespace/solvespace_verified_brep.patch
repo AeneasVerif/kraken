@@ -411,7 +411,7 @@ index 7e80436..222da76 100644
      displayOutlines.Clear();
      impMesh.Clear();
 diff --git a/src/groupmesh.cpp b/src/groupmesh.cpp
-index 4498699..6f52da8 100644
+index 4498699..9ea5cca 100644
 --- a/src/groupmesh.cpp
 +++ b/src/groupmesh.cpp
 @@ -6,6 +6,11 @@
@@ -617,7 +617,7 @@ index 4498699..6f52da8 100644
  bool Group::GenerateShellAndMesh(Sketch *sketch) {
      bool prevBooleanFailed = booleanFailed;
      bool booleanChanged = false;
-@@ -221,6 +410,19 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+@@ -221,6 +410,25 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
      thisMesh.Clear();
      runningShell.Clear();
      runningMesh.Clear();
@@ -627,6 +627,12 @@ index 4498699..6f52da8 100644
 +    verifiedStatus.clear();
 +    verifiedPrevGroup = nullptr;
 +    verifiedBuildFallback.clear();
++    if(IsMeshGroup() && IsForcedToMesh(sketch)) {
++        booleanFailed = true;
++        verifiedStatus = "FAIL_CLOSED (FORCE_TO_MESH_UNSUPPORTED)";
++        displayDirty = true;
++        return (booleanFailed != prevBooleanFailed);
++    }
 +#elif defined(ENABLE_VERIFIED_BREP)
 +    thisBrep.reset();
 +    runningBrep.reset();
@@ -637,7 +643,7 @@ index 4498699..6f52da8 100644
 
      // Don't attempt a lathe or extrusion unless the source section is good:
      // planar and not self-intersecting.
-@@ -239,8 +441,30 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+@@ -239,8 +447,30 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
 
          if(!srcg->suppress) {
              if(!IsForcedToMesh(sketch)) {
@@ -668,7 +674,7 @@ index 4498699..6f52da8 100644
              } else {
                  SMesh prevm = {};
                  prevm.MakeFromCopyOf(&srcg->thisMesh);
-@@ -260,7 +484,22 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+@@ -260,7 +490,22 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
          }
 
          SBezierLoopSetSet *sblss = &(src->bezierLoops);
@@ -691,7 +697,7 @@ index 4498699..6f52da8 100644
          for(sbls = sblss->l.First(); sbls; sbls = sblss->l.NextAfter(sbls)) {
              int is = thisShell.surface.n;
              // Extrude this outer contour (plus its inner contours, if present)
-@@ -316,7 +555,35 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+@@ -316,7 +561,35 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
                      }
                  }
              }
@@ -727,7 +733,7 @@ index 4498699..6f52da8 100644
      } else if(type == Type::LATHE && haveSrc) {
          Group *src = sketch->GetGroup(opA);
 
-@@ -325,10 +592,31 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+@@ -325,10 +598,31 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
          axis = axis.WithMagnitude(1);
 
          SBezierLoopSetSet *sblss = &(src->bezierLoops);
@@ -759,7 +765,7 @@ index 4498699..6f52da8 100644
      } else if(type == Type::REVOLVE && haveSrc) {
          Group *src    = sketch->GetGroup(opA);
          double anglef = sketch->GetParam(h.param(3))->val * 4; // why the 4 is needed?
-@@ -343,6 +631,15 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+@@ -343,6 +637,15 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
          axis        = axis.WithMagnitude(1);
 
          SBezierLoopSetSet *sblss = &(src->bezierLoops);
@@ -775,7 +781,7 @@ index 4498699..6f52da8 100644
          SBezierLoopSet *sbls;
          for(sbls = sblss->l.First(); sbls; sbls = sblss->l.NextAfter(sbls)) {
              if(fabs(anglef - angles) < 2 * PI) {
-@@ -352,6 +649,19 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+@@ -352,6 +655,19 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
                  thisShell.MakeFromRevolutionOf(sbls, pt, axis, color, sketch, this);
              }
          }
@@ -795,7 +801,7 @@ index 4498699..6f52da8 100644
      } else if(type == Type::HELIX && haveSrc) {
          Group *src    = sketch->GetGroup(opA);
          double anglef = sketch->GetParam(h.param(3))->val * 4; // why the 4 is needed?
-@@ -369,11 +679,36 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+@@ -369,11 +685,36 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
          axis        = axis.WithMagnitude(1);
 
          SBezierLoopSetSet *sblss = &(src->bezierLoops);
@@ -832,7 +838,7 @@ index 4498699..6f52da8 100644
      } else if(type == Type::LINKED) {
          // The imported shell or mesh are copied over, with the appropriate
          // transformation applied. We also must remap the face entities.
-@@ -390,13 +725,26 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+@@ -390,13 +731,26 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
          thisMesh.MakeFromTransformationOf(&impMesh, offset, q, scale);
          thisMesh.RemapFaces(this, 0);
 
@@ -860,7 +866,7 @@ index 4498699..6f52da8 100644
 
      // So now we've got the mesh or shell for this group. Combine it with
      // the previous group's mesh or shell with the requested Boolean, and
-@@ -406,12 +754,24 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+@@ -406,12 +760,24 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
 
      if(!IsForcedToMesh(sketch)) {
          SShell *prevs = &(prevg->runningShell);
@@ -887,7 +893,7 @@ index 4498699..6f52da8 100644
 
          // If the Boolean failed, then that should be noted in the text
          // screen for this group, so say if that has changed.
-@@ -423,10 +783,34 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
+@@ -423,10 +789,34 @@ bool Group::GenerateShellAndMesh(Sketch *sketch) {
          thism = {};
 
          prevm.MakeFromCopyOf(&(prevg->runningMesh));
@@ -923,7 +929,7 @@ index 4498699..6f52da8 100644
 
          SMesh outm = {};
          GenerateForBoolean<SMesh>(&prevm, &thism, &outm, srcg->meshCombine);
-@@ -460,7 +844,13 @@ void Group::GenerateDisplayItems() {
+@@ -460,7 +850,13 @@ void Group::GenerateDisplayItems() {
      // if its inputs have changed.
      if(displayDirty) {
          Group *pg = RunningMeshGroup(&SK);
@@ -938,7 +944,7 @@ index 4498699..6f52da8 100644
              // We don't contribute any new solid model in this group, so our
              // display items are identical to the previous group's; which means
              // that we can just display those, and stop ourselves from
-@@ -482,22 +872,87 @@ void Group::GenerateDisplayItems() {
+@@ -482,22 +878,87 @@ void Group::GenerateDisplayItems() {
              // We do contribute new solid model, so we have to triangulate the
              // shell, and edge-find the mesh.
              displayMesh.Clear();
@@ -1037,7 +1043,7 @@ index 4498699..6f52da8 100644
                      runningMesh.MakeOutlinesInto(&rawOutlines, EdgeKind::EMPHASIZED);
                  } else {
 diff --git a/src/importidf.cpp b/src/importidf.cpp
-index 16fa669..8e60dfe 100644
+index 16fa669..6702ca9 100644
 --- a/src/importidf.cpp
 +++ b/src/importidf.cpp
 @@ -522,9 +522,18 @@ bool LinkIDF(const Platform::Path &filename, EntityList *el, SMesh *m, SShell *s

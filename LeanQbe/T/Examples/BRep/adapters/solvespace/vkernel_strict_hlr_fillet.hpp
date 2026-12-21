@@ -560,21 +560,51 @@ inline bool run_hlr_poly_shell(const StrictPolyShell &sh, const double origin_mm
                                bool include_creases, bool include_hidden,
                                HlrResult &out, std::string &err) {
     if (!check_shell_wf(sh)) return fail(err, "invalid shell in HLR");
+    for (int k = 0; k < 3; k++) {
+        if (!std::isfinite(origin_mm[k])) return fail(err, "non-finite HLR origin");
+    }
     static constexpr int kU[6] = {0, 1, 2, 0, 1, 2};
     static constexpr int kV[6] = {1, 0, 0, 2, 2, 1};
-    double max_norm = 1.0;
+    double bmin[3] = {1e30, 1e30, 1e30}, bmax[3] = {-1e30, -1e30, -1e30};
     for (uint64_t i = 0; i < sh.hdr.n_verts; i++) {
         double vx, vy, vz;
         vert_to_double(sh, i, vx, vy, vz);
-        double dx = vx - origin_mm[0], dy = vy - origin_mm[1], dz = vz - origin_mm[2];
-        max_norm = std::max(max_norm, std::sqrt(dx*dx + dy*dy + dz*dz));
+        bmin[0] = std::min(bmin[0], vx); bmax[0] = std::max(bmax[0], vx);
+        bmin[1] = std::min(bmin[1], vy); bmax[1] = std::max(bmax[1], vy);
+        bmin[2] = std::min(bmin[2], vz); bmax[2] = std::max(bmax[2], vz);
+    }
+    /* Center internal quantization around shell bbox midpoint when closer than origin_mm
+     * so far-offset solids (e.g. [10000..10020]^3) retain high resolution without overflow. */
+    auto calc_max_norm = [&](const double ref[3]) -> double {
+        double mn = 1.0;
+        for (uint64_t i = 0; i < sh.hdr.n_verts; i++) {
+            double vx, vy, vz;
+            vert_to_double(sh, i, vx, vy, vz);
+            double dx = vx - ref[0], dy = vy - ref[1], dz = vz - ref[2];
+            mn = std::max(mn, std::sqrt(dx*dx + dy*dy + dz*dz));
+        }
+        return mn;
+    };
+    double mid_mm[3] = {std::round(0.5 * (bmin[0] + bmax[0])),
+                        std::round(0.5 * (bmin[1] + bmax[1])),
+                        std::round(0.5 * (bmin[2] + bmax[2]))};
+    double center_mm[3] = {origin_mm[0], origin_mm[1], origin_mm[2]};
+    double max_norm = calc_max_norm(origin_mm);
+    double max_norm_mid = calc_max_norm(mid_mm);
+    if (max_norm_mid < max_norm) {
+        center_mm[0] = mid_mm[0]; center_mm[1] = mid_mm[1]; center_mm[2] = mid_mm[2];
+        max_norm = max_norm_mid;
     }
     int64_t pref_max_s = static_cast<int64_t>(std::clamp(
-        std::floor(240000.0 / std::max(1.0, max_norm)),
+        std::floor(230000.0 / std::max(1.0, max_norm)),
         1.0, static_cast<double>(BREP_VKHLR_COORD_BOUND)));
     BrepVkHlrCamera cam{};
     if (!snap_hlr_camera(u, v, d, cam, err, pref_max_s)) return false;
-    const double max_scale = 250000.0 / std::max(1.0, max_norm * static_cast<double>(cam.s));
+    /* Reserve rounding margin against BREP_VKHLR_COORD_BOUND (2^18 = 262144). */
+    const double max_scale = 240000.0 / std::max(1.0, max_norm * static_cast<double>(cam.s));
+    if (!(max_scale > 1e-6) || !std::isfinite(max_scale)) {
+        return fail(err, "HLR scene scale exceeds exact coordinate bound");
+    }
     double coord_scale = (max_scale >= 100.0) ? 100.0
                        : (max_scale >= 10.0)  ? 10.0
                        : (max_scale >= 1.0)   ? std::floor(max_scale) : max_scale;
@@ -585,9 +615,23 @@ inline bool run_hlr_poly_shell(const StrictPolyShell &sh, const double origin_mm
     for (uint64_t i = 0; i < sh.hdr.n_verts; i++) {
         double vx, vy, vz;
         vert_to_double(sh, i, vx, vy, vz);
-        qx[static_cast<size_t>(i)] = static_cast<int64_t>(std::llround((vx - origin_mm[0]) * coord_scale));
-        qy[static_cast<size_t>(i)] = static_cast<int64_t>(std::llround((vy - origin_mm[1]) * coord_scale));
-        qz[static_cast<size_t>(i)] = static_cast<int64_t>(std::llround((vz - origin_mm[2]) * coord_scale));
+        double rx = (vx - center_mm[0]) * coord_scale;
+        double ry = (vy - center_mm[1]) * coord_scale;
+        double rz = (vz - center_mm[2]) * coord_scale;
+        if (!std::isfinite(rx) || !std::isfinite(ry) || !std::isfinite(rz)) {
+            return fail(err, "non-finite quantized HLR vertex");
+        }
+        int64_t ix = static_cast<int64_t>(std::llround(rx));
+        int64_t iy = static_cast<int64_t>(std::llround(ry));
+        int64_t iz = static_cast<int64_t>(std::llround(rz));
+        if (uabs_i64(ix) > BREP_VKHLR_COORD_BOUND_U
+            || uabs_i64(iy) > BREP_VKHLR_COORD_BOUND_U
+            || uabs_i64(iz) > BREP_VKHLR_COORD_BOUND_U) {
+            return fail(err, "quantized HLR vertex exceeds 2^18 bound");
+        }
+        qx[static_cast<size_t>(i)] = ix;
+        qy[static_cast<size_t>(i)] = iy;
+        qz[static_cast<size_t>(i)] = iz;
     }
     std::vector<int64_t> fnx(static_cast<size_t>(sh.hdr.n_faces));
     std::vector<int64_t> fny(static_cast<size_t>(sh.hdr.n_faces));
@@ -661,7 +705,21 @@ inline bool run_hlr_poly_shell(const StrictPolyShell &sh, const double origin_mm
                              fnx[fl], fny[fl], fnz[fl], fnx[fr], fny[fr], fnz[fr]});
         }
     }
-    return run_hlr_scene(cam, tris, edges, coord_scale, include_creases, include_hidden, out, err);
+    if (!run_hlr_scene(cam, tris, edges, coord_scale, include_creases, include_hidden, out, err)) {
+        return false;
+    }
+    const double dcx = center_mm[0] - origin_mm[0];
+    const double dcy = center_mm[1] - origin_mm[1];
+    const double dcz = center_mm[2] - origin_mm[2];
+    if (std::fabs(dcx) + std::fabs(dcy) + std::fabs(dcz) > 1e-12) {
+        const double inv_cs = 1.0 / static_cast<double>(cam.s);
+        const double du = (static_cast<double>(cam.ux)*dcx + static_cast<double>(cam.uy)*dcy + static_cast<double>(cam.uz)*dcz) * inv_cs;
+        const double dv = (static_cast<double>(cam.vx)*dcx + static_cast<double>(cam.vy)*dcy + static_cast<double>(cam.vz)*dcz) * inv_cs;
+        for (auto &seg : out.segs) {
+            seg.x0 += du; seg.y0 += dv; seg.x1 += du; seg.y1 += dv;
+        }
+    }
+    return true;
 }
 
 inline bool export_hlr_svg(const HlrResult &res, const std::filesystem::path &path,

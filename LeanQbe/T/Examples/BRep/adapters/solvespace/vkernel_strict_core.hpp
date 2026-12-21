@@ -953,21 +953,70 @@ inline bool build_cayley_rot_z_from_cs(double c_in, double s_in,
     return true;
 }
 
-/* Build verified general-axis rotation from verified (cos, sin) via half-angle algebraic identities (ZERO trig!). */
-inline bool build_rot_mat_from_cs_axis(const double ax[3], const double ctr[3],
+/* Build verified general-axis rotation from verified (cos, sin) via exact principal-axis Cayley conjugation
+ * or half-angle algebraic identities (ZERO std::cos/sin/tan!). */
+inline bool build_rot_mat_from_cs_axis(const double ax_in[3], const double ctr[3],
                                        double c_in, double s_in, int64_t sd,
                                        BrepXformMat3 &mat, std::string &err) {
+    for (int k = 0; k < 3; k++) {
+        if (!std::isfinite(ax_in[k]) || !std::isfinite(ctr[k])) {
+            return fail(err, "non-finite rotation axis or center");
+        }
+    }
+    double alen = std::sqrt(ax_in[0]*ax_in[0] + ax_in[1]*ax_in[1] + ax_in[2]*ax_in[2]);
+    if (!(alen > 1e-12) || !std::isfinite(alen)) return fail(err, "degenerate zero rotation axis");
+    const double ax[3] = {ax_in[0] / alen, ax_in[1] / alen, ax_in[2] / alen};
+
     int64_t cx = 0, cy = 0, cz = 0;
     if (!checked_round_i64(ctr[0], sd, BREP_XFORM_COORD_BOUND, cx, err)
         || !checked_round_i64(ctr[1], sd, BREP_XFORM_COORD_BOUND, cy, err)
         || !checked_round_i64(ctr[2], sd, BREP_XFORM_COORD_BOUND, cz, err)) {
         return false;
     }
+    auto finalize_centered_mat = [&](BrepXformMat3 &m_out) -> bool {
+        __int128 tx = static_cast<__int128>(m_out.s) * cx
+                    - (static_cast<__int128>(m_out.m[0]) * cx + static_cast<__int128>(m_out.m[1]) * cy + static_cast<__int128>(m_out.m[2]) * cz);
+        __int128 ty = static_cast<__int128>(m_out.s) * cy
+                    - (static_cast<__int128>(m_out.m[3]) * cx + static_cast<__int128>(m_out.m[4]) * cy + static_cast<__int128>(m_out.m[5]) * cz);
+        __int128 tz = static_cast<__int128>(m_out.s) * cz
+                    - (static_cast<__int128>(m_out.m[6]) * cx + static_cast<__int128>(m_out.m[7]) * cy + static_cast<__int128>(m_out.m[8]) * cz);
+        if (tx < -BREP_XFORM_COORD_BOUND || tx > BREP_XFORM_COORD_BOUND
+            || ty < -BREP_XFORM_COORD_BOUND || ty > BREP_XFORM_COORD_BOUND
+            || tz < -BREP_XFORM_COORD_BOUND || tz > BREP_XFORM_COORD_BOUND) {
+            return fail(err, "polar translation exceeds 2^18 bound");
+        }
+        m_out.tx = static_cast<int64_t>(tx);
+        m_out.ty = static_cast<int64_t>(ty);
+        m_out.tz = static_cast<int64_t>(tz);
+        int64_t ds = 0;
+        count_x64();
+        return (leanqbe_brep_xform_check_ortho_mat(&m_out, &ds) == BREP_OK && ds == 1)
+             ? true : fail(err, "polar ortho check failed");
+    };
+
+    /* Exact principal-axis dispatch (+/-Z, +/-X, +/-Y) via det=+1 cyclic permutation conjugation of Cayley Rz! */
     if (std::fabs(ax[0]) < 1e-9 && std::fabs(ax[1]) < 1e-9 && std::fabs(std::fabs(ax[2]) - 1.0) < 1e-9) {
         double eff_s = (ax[2] > 0.0) ? s_in : -s_in;
         return build_cayley_rot_z_from_cs(c_in, eff_s, cx, cy, cz, mat, err);
     }
-    /* Algebraic half-angle quaternion from (c, s): cos(theta/2) = sqrt((1+c)/2), sin(theta/2) = s / (2*cos(theta/2)). */
+    if (std::fabs(std::fabs(ax[0]) - 1.0) < 1e-9 && std::fabs(ax[1]) < 1e-9 && std::fabs(ax[2]) < 1e-9) {
+        BrepXformMat3 rz{};
+        double eff_s = (ax[0] > 0.0) ? s_in : -s_in;
+        if (!build_cayley_rot_z_from_cs(c_in, eff_s, 0, 0, 0, rz, err)) return false;
+        /* Rx = P^T * Rz * P: [[s, 0, 0], [0, a, -b], [0, b, a]] where Rz = [[a, -b, 0], [b, a, 0], [0, 0, s]]. */
+        mat = {{rz.s, 0, 0, 0, rz.m[0], rz.m[1], 0, rz.m[3], rz.m[4]}, rz.s, 0, 0, 0, 1, 0, 0};
+        return finalize_centered_mat(mat);
+    }
+    if (std::fabs(ax[0]) < 1e-9 && std::fabs(std::fabs(ax[1]) - 1.0) < 1e-9 && std::fabs(ax[2]) < 1e-9) {
+        BrepXformMat3 rz{};
+        double eff_s = (ax[1] > 0.0) ? s_in : -s_in;
+        if (!build_cayley_rot_z_from_cs(c_in, eff_s, 0, 0, 0, rz, err)) return false;
+        /* Ry = Q^T * Rz * Q: [[a, 0, b], [0, s, 0], [-b, 0, a]] (maps +Z -> +X for +theta). */
+        mat = {{rz.m[0], 0, rz.m[3], 0, rz.s, 0, rz.m[1], 0, rz.m[4]}, rz.s, 0, 0, 0, 1, 0, 0};
+        return finalize_centered_mat(mat);
+    }
+
+    /* General oblique axis: algebraic half-angle quaternion from (c, s). */
     double qw = 0.0, qsin = 0.0;
     if (1.0 + c_in > 1e-12) {
         qw = std::sqrt(0.5 * (1.0 + c_in));
@@ -1006,24 +1055,7 @@ inline bool build_rot_mat_from_cs_axis(const double ax[3], const double ctr[3],
     if (leanqbe_brep_xform_make_cayley_quat(bw, bx, by, bz, &mat) != BREP_OK) {
         return fail(err, "XformProd make_cayley_quat failed");
     }
-    __int128 tx = static_cast<__int128>(mat.s) * cx
-                - (static_cast<__int128>(mat.m[0]) * cx + static_cast<__int128>(mat.m[1]) * cy + static_cast<__int128>(mat.m[2]) * cz);
-    __int128 ty = static_cast<__int128>(mat.s) * cy
-                - (static_cast<__int128>(mat.m[3]) * cx + static_cast<__int128>(mat.m[4]) * cy + static_cast<__int128>(mat.m[5]) * cz);
-    __int128 tz = static_cast<__int128>(mat.s) * cz
-                - (static_cast<__int128>(mat.m[6]) * cx + static_cast<__int128>(mat.m[7]) * cy + static_cast<__int128>(mat.m[8]) * cz);
-    if (tx < -BREP_XFORM_COORD_BOUND || tx > BREP_XFORM_COORD_BOUND
-        || ty < -BREP_XFORM_COORD_BOUND || ty > BREP_XFORM_COORD_BOUND
-        || tz < -BREP_XFORM_COORD_BOUND || tz > BREP_XFORM_COORD_BOUND) {
-        return fail(err, "polar translation exceeds 2^18 bound");
-    }
-    mat.tx = static_cast<int64_t>(tx);
-    mat.ty = static_cast<int64_t>(ty);
-    mat.tz = static_cast<int64_t>(tz);
-    int64_t ds = 0;
-    count_x64();
-    return (leanqbe_brep_xform_check_ortho_mat(&mat, &ds) == BREP_OK && ds == 1)
-         ? true : fail(err, "polar ortho check failed");
+    return finalize_centered_mat(mat);
 }
 
 /* Build full n-fold cyclotomic polar array matrices via VKernelAlg (3 <= n <= 32, ZERO std::cos/sin/tan!). */
@@ -1566,8 +1598,24 @@ inline bool poly_boolean_op(const StrictPolyShell &a_in, const StrictPolyShell &
                 if (poly_boolean_single_grid(hA, hB, BREP_BSP3D_OP_UNION, merged, err) != BoolStatus::Ok) {
                     return false;
                 }
-                if (merged.hdr.n_shells == 1ULL) cur = std::move(merged);
-                else next_r.push_back(std::move(ac));
+                /* Accept merged result whenever components actually merged (including cavity-forming
+                 * unions where n_shells >= 2 with an enclosed void, detected via negative-volume void shell
+                 * or changed face count vs disjoint sum). */
+                bool actually_merged = (merged.hdr.n_shells == 1ULL)
+                    || (merged.hdr.n_faces != hA.hdr.n_faces + hB.hdr.n_faces);
+                if (actually_merged) {
+                    if (merged.hdr.n_shells == 1ULL) {
+                        cur = std::move(merged);
+                    } else {
+                        /* Multi-shell merged result (e.g. cavity): split into components, keep outer as cur. */
+                        std::vector<StrictPolyShell> mcomps;
+                        if (!split_shell_components(merged, mcomps, err) || mcomps.empty()) return false;
+                        cur = std::move(mcomps[0]);
+                        for (size_t mi = 1; mi < mcomps.size(); mi++) next_r.push_back(std::move(mcomps[mi]));
+                    }
+                } else {
+                    next_r.push_back(std::move(ac));
+                }
             }
             next_r.push_back(std::move(cur));
             result = std::move(next_r);
