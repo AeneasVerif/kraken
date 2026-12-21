@@ -1410,6 +1410,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpL3Plain
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpPlain
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.KernelV2
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.KissatWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.MutationTest
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinCb
@@ -1417,6 +1418,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinMulti
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinSpec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinWpCore
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.SimpleInductV2
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpDet
@@ -1634,6 +1636,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesLoops7Late
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesLoops7RecRules
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesLoops7Top
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesLoops7Witness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivKernelV2SmokeTest
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivKissat10Bucket1Plug
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivKissat10HookStepBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivKissat10HookStepModeV

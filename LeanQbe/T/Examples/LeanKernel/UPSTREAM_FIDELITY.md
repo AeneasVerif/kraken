@@ -433,6 +433,32 @@
 | *(no upstream counterpart — Mode-V proof-type builder & non-reentrant proof gate)* | `Qbe3WpSingleton` expected-type builder, `UInt64` literal constructor, empty-`lctx` `hooks = NULL` `<= std3` + `EnvPinned` proof gate | `lk_sf_nb_mk_app_borrowed_nat`, `lk_sf_nb_mk_u64_expr`, `lk_sf_nb_mk_expected_type`, `lk_sf_nb_check_proof` | `Deviation` | `[DIV-ACCEL]`, `[DIV-STD3-CACHE]`, `[DIV-ALLOC]` |
 | *(no upstream counterpart — zero-leak multi-binary runner & `AccelReduceCb` hook)* | Zero-leak `C0MultiHeap` input/work buffer allocators, verified `callInd` multi-binary runner, proof-gate orchestrator, and `lk_sf_native_bin_cb` entry hook (`0` edits to `SingleFile/Kernel.lean`, unlinked when `01_jit_hook.patch` is reverted) | `lk_sf_nb_alloc_copy_buf`, `lk_sf_nb_alloc_zero_work`, `lk_sf_nb_run_bin`, `lk_sf_nb_cb_gates`, `lk_sf_native_bin_cb` | `Deviation` | `[DIV-ACCEL]`, `[DIV-ALLOC]` |
 
+
+#### `SingleFile/SimpleInductV2.lean` (32 fns) — Option-B self-contained single non-nested Phase-1 inductive handler (zero Layer-3a `Env/Inductive*` dependency)
+
+| Upstream File & Lines (`@ 6cb9bf8b09`) | Upstream Function / Role | LeanKernel Function(s) | Status | Divergence Tags |
+|---|---|---|---|---|
+| `src/kernel/environment.cpp:156-307` | Option-B V2 error mapper, env-version cache sync, stack-safe `(64, 128)`-bounded TC allocator & destructor | `lk_sf_v2_tc_err_to_ad_err`, `lk_sf_v2_sync_ctx_env`, `lk_sf_v2_alloc_tc`, `lk_sf_v2_free_tc` | `Adapted` | `[DIV-EXN]`, `[DIV-ALLOC]` |
+| `src/kernel/inductive.cpp:193-426` | Single-inductive pure helpers (array cleanup, ASCII name builders, dup lparams, mvar/fvar check, app spine, iterative DFS `has_occ`, direct Layer-2 TC wrappers, `is_valid_app`, positivity & recursive-arg checks) | `lk_v2_ind_dec_arr`, `lk_v2_ind_mk_short_str`, `lk_v2_ind_mk_short_name`, `lk_v2_ind_name_in_list`, `lk_v2_ind_check_dup_lparams`, `lk_v2_ind_check_no_mvar_fvar`, `lk_v2_ind_mk_app_n`, `lk_v2_ind_has_occ`, `lk_v2_ind_tc_whnf`, `lk_v2_ind_tc_infer`, `lk_v2_ind_tc_check`, `lk_v2_ind_tc_ensure_sort`, `lk_v2_ind_tc_is_def_eq`, `lk_v2_ind_mk_local_for`, `lk_v2_ind_is_valid_app`, `lk_v2_ind_check_positivity`, `lk_v2_ind_is_rec_arg` | `Adapted` | `[DIV-EXN]`, `[DIV-ALLOC]` |
+| `src/kernel/inductive.cpp:244-874` | Six-step single safe non-nested Phase-1 inductive pipeline (validation, 4.38.0 flags, ctor checking, `.inductInfo`/`.ctorInfo` declaration, minor/rule/recursor construction, defensive recursor self-check, atomic rollback & clean-cache update) | `lk_v2_ind_destroy`, `lk_v2_ind_add_const`, `lk_v2_ind_check_type`, `lk_v2_ind_check_flags_and_elim`, `lk_v2_ind_check_ctors`, `lk_v2_ind_declare_ind_ctors`, `lk_v2_ind_build_minor`, `lk_v2_ind_build_rule`, `lk_v2_ind_declare_rec`, `lk_v2_ind_check_rec`, `lk_sf_v2_ad_add_inductive` | `Adapted` | `[DIV-EXN]`, `[DIV-ALLOC]`, `[DIV-STD3-CACHE]` |
+
+
+#### `SingleFile/KernelV2.lean` (38 fns — 36 C++0 + 2 PIC rodata accessors) — Option-B Layer-3b single-file C0 kernel driver (`(64, 128)` budgets, zero-mdata depth guard, unified `.data.rel.ro` NativeBin + Mode-V dispatch, zero Layer-3a dependency)
+
+| Upstream File & Lines (`@ 6cb9bf8b09`) | Upstream Function / Role | LeanKernel Function(s) | Status | Divergence Tags |
+|---|---|---|---|---|
+| *(no upstream counterpart — Option-B runtime depth & `M = 0` hygiene guards)* | Read-only iterative `Name` depth (`<= 64`), `Expr` depth (`<= 64`) + zero-`.mdata` (`M = 0`), `ConstantVal`, and 7-kind `Declaration` pre-check guards | `lk_sf_v2_name_depth_ok`, `lk_sf_v2_expr_depth_no_mdata`, `lk_sf_v2_cval_depth_no_mdata`, `lk_sf_v2_decl_depth_no_mdata` | `Deviation` | `[DIV-ALLOC]`, `[DIV-EXN]` |
+| `src/kernel/environment.cpp:156-307` | Option-B `LkSfAddDeclOps` TC adapters (`(64, 128)` bounded via `lk_sf_v2_alloc_tc`) | `lk_sf_v2_ad_check`, `lk_sf_v2_ad_ensure_sort`, `lk_sf_v2_ad_is_prop`, `lk_sf_v2_ad_is_def_eq` | `Adapted` | `[DIV-EXN]`, `[DIV-ALLOC]` |
+| *(no upstream counterpart — Option-B Mode-V, 4-arg & 5-arg NativeBin proof-gated callbacks, PIC rodata accessors, & unified `lk_sf_v2_accel_cb`)* | `(64, 128)`-bounded Mode-V (`lk_sf_v2_mode_v_cb`), 4-arg `.data.rel.ro` NativeBin (`lk_sf_v2_native_bin_cb`), 5-arg `.data.rel.ro` NativeBin (`lk_sf_v2_native_bin5_cb`), PIC table accessors, and unified `lk_sf_v2_accel_cb` with explicit rooted null/bounds guards | `lk_sf_v2_mk_cs_app3`, `lk_sf_v2_mk_expected_cs_type`, `lk_sf_v2_mode_v_check_proof`, `lk_sf_v2_mode_v_run_jit`, `lk_sf_v2_mode_v_exec`, `lk_sf_v2_mode_v_cb_gates`, `lk_sf_v2_mode_v_cb`, `lk_sf_v2_nb_verify_exp_ty`, `lk_sf_v2_nb_check_proof`, `lk_sf_v2_nb_cb_gates`, `lk_sf_v2_native_bin_cb`, `lk_sf_v2_nb5_table_find`, `lk_sf_v2_nb5_recognize`, `lk_sf_v2_nb5_check_proof`, `lk_sf_v2_nb5_run_bin`, `lk_sf_v2_native_bin5_cb`, `lk_sf_v2_accel_cb` | `Deviation` | `[DIV-ACCEL]`, `[DIV-STD3-CACHE]`, `[DIV-ALLOC]` |
+| `src/kernel/environment.cpp:275-307` | Option-B top-level declaration & position-independent arena entrypoints wiring `lk_sf_v2_decl_depth_no_mdata`, `(64, 128)` budgets, unified `lk_sf_v2_accel_cb`, and `lk_sf_v2_ad_add_inductive` | `lk_sf_v2_check_decl_hooks`, `lk_sf_v2_check_decl`, `lk_sf_v2_check_decls_hooks`, `lk_sf_v2_check_decls`, `lk_sf_v2_check_file_from_empty`, `lk_sf_v2_check_decls_native`, `lk_sf_v2_check_file_native`, `lk_sf_v2_check_file_mode_v_with_jit`, `lk_sf_v2_check_file_mode_v`, `lk_sf_v2_run_arena_decoded`, `lk_sf_v2_check_arena_native` | `Adapted` | `[DIV-ALLOC]`, `[DIV-EXN]`, `[DIV-ACCEL]` |
+
+
+#### `SingleFile/UnivKernelV2SmokeTest.lean` (6 fns) — Test-only `FastInterp.RB64` Kissat UNSAT `20` & budget-probe harness for `KernelV2`
+
+| Upstream File & Lines (`@ 6cb9bf8b09`) | Upstream Function / Role | LeanKernel Function(s) | Status | Divergence Tags |
+|---|---|---|---|---|
+| *(no upstream counterpart — test-only `FastInterp.RB64` smoke harness)* | Live Kissat `bv_solve_bytes_buf` smoke drivers (`bs_kissat` + `mv_kissat` 5-arg hook, `nb4Kissat` via `lk_sf_v2_native_bin_cb`, and fuel/depth budget probe) | `lk_sf_v2_smoke_kissat5_cb`, `lk_sf_v2_write_bv_sym`, `lk_sf_v2_write_nb4_trig`, `lk_sf_v2_smoke_run_bs_kissat`, `lk_sf_v2_smoke_run_nb4`, `lk_sf_v2_smoke_probe_budget` | `Deviation` | `[DIV-ACCEL]`, `[DIV-ALLOC]` |
+
 ---
 
 ## 3. Finite Explicit Intentional Divergence List
