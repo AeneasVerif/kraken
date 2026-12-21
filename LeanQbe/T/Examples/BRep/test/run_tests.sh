@@ -164,6 +164,99 @@ QCSG_O="$BUILD_DIR/verified_brep_quadric_csg_prod_x64.o"
 (cd "$REPO_ROOT" && lake env lean --run scripts/EmitQuadricCsgProdAsm.lean --out "$QCSG_S" --stats)
 gcc -c "$QCSG_S" -o "$QCSG_O"
 
+echo "=== 2l. Emitting & running Stage V1a Zero-Unverified-C11 NativeBRepVKernelPoly E2E suite (20 exports / 48 fns) ==="
+VKPOLY_S="$BUILD_DIR/verified_brep_vkernel_poly_x64.S"
+VKPOLY_O="$BUILD_DIR/verified_brep_vkernel_poly_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitVKernelPolyAsm.lean --out "$VKPOLY_S" --stats)
+gcc -c "$VKPOLY_S" -o "$VKPOLY_O"
+mkdir -p "$BUILD_DIR/v1a_step"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_vkernel_poly_e2e_test.c" \
+  "$PPROD_O" "$XFORM_O" "$MINKP_O" "$BSP3D_O" "$PBT_O" "$VKPOLY_O" "$STEP_EXP_O" "$STEP_VER_O" \
+  -o "$BUILD_DIR/verified_vkernel_poly_e2e_test"
+"$BUILD_DIR/verified_vkernel_poly_e2e_test" --step-dir "$BUILD_DIR/v1a_step"
+if command -v freecadcmd >/dev/null 2>&1; then
+  PYTHONDONTWRITEBYTECODE=1 freecadcmd "$SCRIPT_DIR/verify_minkowski_freecad.py" \
+    "$BUILD_DIR/v1a_step/manifest.json"
+fi
+
+echo "=== 2m. Emitting & running Stage V2 verified NativeBRepVKernelAlg x86-64 suite (24 exports / 51 fns, zero brep_exact_core.c) ==="
+VKALG_S="$BUILD_DIR/verified_brep_vkernel_alg_x64.S"
+VKALG_O="$BUILD_DIR/verified_brep_vkernel_alg_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitVKernelAlgAsm.lean --out "$VKALG_S" --stats)
+gcc -c "$VKALG_S" -o "$VKALG_O"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_vkernel_alg_e2e_test.c" "$VKALG_O" \
+  -o "$BUILD_DIR/verified_vkernel_alg_e2e_test" -lm
+"$BUILD_DIR/verified_vkernel_alg_e2e_test"
+
+echo "=== 2n. Emitting & running Stage V5a verified NativeBRepVKernelHlr x86-64 suite (17 exports / 17 fns, zero brep_exact_core.c) ==="
+VKHLR_S="$BUILD_DIR/verified_brep_vkernel_hlr_x64.S"
+VKHLR_O="$BUILD_DIR/verified_brep_vkernel_hlr_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitVKernelHlrAsm.lean --out "$VKHLR_S" --stats)
+gcc -c "$VKHLR_S" -o "$VKHLR_O"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64_VKERNEL_HLR \
+  -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_vkernel_hlr_e2e_test.c" "$VKHLR_O" \
+  -o "$BUILD_DIR/verified_vkernel_hlr_e2e_test"
+"$BUILD_DIR/verified_vkernel_hlr_e2e_test"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -DBREP_EXPECT_WEAK_UNLINKED \
+  -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_vkernel_hlr_e2e_test.c" \
+  -o "$BUILD_DIR/verified_vkernel_hlr_weaklink_test"
+"$BUILD_DIR/verified_vkernel_hlr_weaklink_test"
+
+echo "=== 2p. Emitting & running Stage V5b verified NativeBRepVKernelFillet x86-64 E2E + AP214 STEP suite (12 exports / 24 fns, 0 unverified C11) ==="
+VKF_S="$BUILD_DIR/verified_brep_vkernel_fillet_x64.S"
+VKF_O="$BUILD_DIR/verified_brep_vkernel_fillet_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitVKernelFilletAsm.lean --out "$VKF_S" --stats)
+gcc -c "$VKF_S" -o "$VKF_O"
+mkdir -p "$BUILD_DIR/v5b_fillet_step"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_vkernel_fillet_e2e_test.c" "$VKF_O" "$STEP_VER_O" \
+  -o "$BUILD_DIR/verified_vkernel_fillet_e2e_test" -lm
+"$BUILD_DIR/verified_vkernel_fillet_e2e_test" --step-dir "$BUILD_DIR/v5b_fillet_step"
+if command -v freecadcmd >/dev/null 2>&1; then
+  PYTHONDONTWRITEBYTECODE=1 freecadcmd "$SCRIPT_DIR/verify_minkowski_freecad.py" \
+    "$BUILD_DIR/v5b_fillet_step/manifest.json"
+fi
+
+echo "=== 2q. Running Stage V5c Strict Verified-Only Dune 3D Host Suite + Binary Audit + Optional Freeform Plugin Archive ==="
+make -C "$BREP_ROOT/runtime" BUILD_DIR="$BUILD_DIR" X64_OBJ_DIR="$BUILD_DIR" libbrep_freeform_certified.a
+ar t "$BUILD_DIR/libbrep_freeform_certified.a"
+make -C "$BREP_ROOT/adapters/dune3d" BUILD_DIR="$BUILD_DIR" X64_OBJ_DIR="$BUILD_DIR" strict_test
+
+echo "=== 2r. Emitting & running Stage V3 verified NativeBRepVKernelCurvedSsi x86-64 suite (8 exports / 30 fns, zero brep_exact_core.c) ==="
+VKSSI_S="$BUILD_DIR/verified_brep_vkssi_x64.S"
+VKSSI_O="$BUILD_DIR/verified_brep_vkssi_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitVKernelCurvedSsiAsm.lean --out "$VKSSI_S" --stats)
+gcc -c "$VKSSI_S" -o "$VKSSI_O"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64_DCEL2D -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_vkernel_curved_ssi_e2e_test.c" "$VKSSI_O" "$DCEL_O" \
+  -o "$BUILD_DIR/verified_vkernel_curved_ssi_e2e_test"
+"$BUILD_DIR/verified_vkernel_curved_ssi_e2e_test"
+
+echo "=== 2s. Emitting & running Stage V4b verified NativeBRepStepExportV3 x86-64 E2E + FreeCAD suite (15 exports / 33 fns) ==="
+STEPV3_S="$BUILD_DIR/verified_brep_step_export_v3_x64.S"
+STEPV3_O="$BUILD_DIR/verified_brep_step_export_v3_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitStepExportV3Asm.lean --out "$STEPV3_S" --stats)
+gcc -c "$STEPV3_S" -o "$STEPV3_O"
+mkdir -p "$BUILD_DIR/v4b_step"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_STEP_V3_X64 \
+  -DBREP_LINK_VERIFIED_STEP_VERIFY_X64 -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_step_export_v3_e2e_test.c" "$STEPV3_O" "$STEP_VER_O" \
+  -o "$BUILD_DIR/verified_step_export_v3_e2e_test" -lm
+"$BUILD_DIR/verified_step_export_v3_e2e_test" --step-dir "$BUILD_DIR/v4b_step"
+if command -v freecadcmd >/dev/null 2>&1; then
+  PYTHONDONTWRITEBYTECODE=1 freecadcmd "$SCRIPT_DIR/verify_minkowski_freecad.py" \
+    "$BUILD_DIR/v4b_step/manifest.json"
+fi
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -DBREP_EXPECT_WEAK_UNLINKED \
+  -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_step_export_v3_e2e_test.c" \
+  -o "$BUILD_DIR/verified_step_export_v3_weaklink_test"
+"$BUILD_DIR/verified_step_export_v3_weaklink_test"
+
 echo "=== 3. Running FreeCAD adapter + TNP test suite (live verified x86-64) ==="
 make -C "$BREP_ROOT/adapters/freecad" BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" \
   STEP_EXPORT_OBJ="$STEP_EXP_O" STEP_VERIFY_OBJ="$STEP_VER_O" all

@@ -811,7 +811,7 @@ private theorem lkSfNbX64_hExtEq :
   intro p hp q hq hnm
   exact congrArg Prod.snd (eq_of_map_nodup_multi hnd p hp q hq hnm)
 
-private theorem lkSfNbX64_hExtDisj :
+public theorem lkSfNbX64_hExtDisj :
     ∀ p ∈ lkSfNbX64Ext0, p.1.1 ∉ lkSfNativeBinMod.fns.map Fn.name := by
   intro p hp hmem
   exact (List.nodup_append.mp lkSfNbExtAndFns_nodup).2.2 p.1.1
@@ -1857,7 +1857,8 @@ public def Multi6AlignedSlabIndepHyp : Prop :=
     Qbe3WpSingleton bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap) →
     ∃ rc : UInt64, NativeBinAlignedSlabIndep bin b0 b1 workCap rc
 
-public def lkSfModeVAndNbCodeSpec (Γplain Γnb : RoState → Env) (ro : RoState) : CodeSpecEnv :=
+@[expose] public def lkSfModeVAndNbCodeSpec (Γplain Γnb : RoState → Env) (ro : RoState) :
+    CodeSpecEnv :=
   fun p as bs xs m Q X =>
     lkSfModeVCodeSpec Γplain ro p as bs xs m Q X ∨
     (ro.codeAddr "lk_sf_native_bin_cb" = some p ∧
@@ -2429,6 +2430,7 @@ public theorem lkSfMultiBinX64_spec_byteSemRoRel
 /-! ## 8. Axiom Audit (`<= std3`, `0` `sorry`, `0` Custom Axioms) -/
 
 theorem lkSfMultiBinX64Emit_std3_bundle : True := by
+  let _ := @lkSfNbX64_hExtDisj
   let _ := @lkSfMultiBin_1514_namesNodup
   let _ := @multiSolver_disjoint_lkSfAndNb
   let _ := @lkSfMultiBin_total_fns
@@ -2487,5 +2489,7 @@ theorem lkSfMultiBinX64Emit_std3_bundle : True := by
   ]
 
 #assert_std3 lkSfMultiBinX64Emit_std3_bundle
+#assert_std3 lkSfNbX64_hExtDisj
+#assert_std3 lkSfModeVAndNbCodeSpec
 
 end LeanQbeTest.T.Lk4fSingleFileMultiBinX64Emit
