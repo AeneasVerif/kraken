@@ -246,7 +246,7 @@ typedef struct {
     int64_t  tan_x;    /* exact gcd-reduced +u tangent dx in [1, 2^20] (0 if fv_sgn == 0) */
     int64_t  tan_y;    /* exact gcd-reduced +u tangent dy in [-2^20, 2^20] */
     int64_t  curv_sgn; /* sign-only d^2v/du^2 in {-1, 0, +1} (not full curvature rank) */
-    uint64_t flags; /* bit 0 = IS_CURVED (bideg >= 2), bit 1 = NON_CONSTANT (not real-locus non-emptiness) */
+    uint64_t flags;    /* bit 0 = BREP_VKSSI_JET_ON_CURVE (1), bit 1 = BREP_VKSSI_JET_REGULAR_V (2) */
 } BrepVkSsiJetOut;
 BREP_VKSSI_STATIC_ASSERT(sizeof(BrepVkSsiJetOut) == 64, "BrepVkSsiJetOut must be 64 bytes");
 
@@ -266,7 +266,7 @@ typedef struct {
     uint64_t branch_cnt;
     int64_t  lc_v_sgn;
     int64_t  disc_v_sgn;
-    uint64_t flags; /* bit 0 = IS_CURVED (bideg >= 2), bit 1 = NON_CONSTANT (not real-locus non-emptiness) */
+    uint64_t flags; /* slab flags (reserved; 0 or caller-defined) */
 } BrepVkSsiCritSlab;
 BREP_VKSSI_STATIC_ASSERT(sizeof(BrepVkSsiCritSlab) == 64, "BrepVkSsiCritSlab must be 64 bytes");
 
@@ -286,7 +286,7 @@ typedef struct {
     int64_t  tan_hi_x;
     int64_t  tan_hi_y;
     int64_t  curv_hi;
-    uint64_t flags; /* bit 0 = IS_CURVED (bideg >= 2), bit 1 = NON_CONSTANT (not real-locus non-emptiness) */
+    uint64_t flags; /* bit 0 = BREP_VKSSI_ARC_ACTIVE (1), bit 1 = BREP_VKSSI_ARC_CONIC (2) */
 } BrepVkSsiBranchSample;
 BREP_VKSSI_STATIC_ASSERT(sizeof(BrepVkSsiBranchSample) == 128,
                          "BrepVkSsiBranchSample must be 128 bytes");
@@ -307,7 +307,7 @@ typedef struct {
     int64_t  curv_hi_k;
     int64_t  v_mid_num;
     uint64_t v_mid_den;
-    uint64_t flags; /* bit 0 = IS_CURVED (bideg >= 2), bit 1 = NON_CONSTANT (not real-locus non-emptiness) */
+    uint64_t flags; /* bit 0 = BREP_VKSSI_ARC_ACTIVE (1), bit 1 = BREP_VKSSI_ARC_CONIC (2) */
 } BrepVkSsiArc;
 BREP_VKSSI_STATIC_ASSERT(sizeof(BrepVkSsiArc) == 128, "BrepVkSsiArc must be 128 bytes");
 
@@ -330,7 +330,7 @@ typedef struct {
     uint64_t u_den;
     int64_t  v_num;
     uint64_t v_den;
-    uint64_t flags; /* bit 0 = IS_CURVED (bideg >= 2), bit 1 = NON_CONSTANT (not real-locus non-emptiness) */
+    uint64_t flags; /* vertex flags / reserved */
     uint64_t pad;
 } BrepVkSsiVert2;
 BREP_VKSSI_STATIC_ASSERT(sizeof(BrepVkSsiVert2) == 64, "BrepVkSsiVert2 must be 64 bytes");
