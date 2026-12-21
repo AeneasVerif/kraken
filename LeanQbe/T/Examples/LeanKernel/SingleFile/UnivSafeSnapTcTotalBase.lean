@@ -697,7 +697,7 @@ theorem sfDecodeInv_to_sfTcMemSafeInvAtMem {Ψ : CodeSpecEnv}
       hooks := 0#64, defSafety := safety, natMax := 128#64 * 1024#64 * 1024#64, M := 2 ^ 64,
       R_env := bagAdd envData.bag rest, lkenv := lkenv,
       tc8Ne := htc8Ne, rtNe := hrtNe, envPNe := hEnv.1,
-      natMaxLt := by decide, mGe := Nat.le_refl _, recArityLt := hRecArLkenv }
+      natMaxLt := by decide, mGe := Or.inr (Nat.le_refl _), recArityLt := hRecArLkenv }
   refine ⟨lkenv, cfg, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
   apply sfTcMemSafeInvAt_to_mem_empty
   let dyn : SfTcDyn :=

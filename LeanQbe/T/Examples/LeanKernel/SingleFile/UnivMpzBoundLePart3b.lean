@@ -478,6 +478,35 @@ private theorem liveExprList_maxMData_le_2p60 {rt : BitVec 64} {H : LkHeapMap} {
     Nat.max_le.mpr ⟨liveExprIn_mdata_le_2p60 hwf hm he, liveExprList_maxMData_le_2p60 hwf hm htl⟩
   | [], _ :: _, h | _ :: _, [], h => False.elim h
 
+private theorem liveExprIn_maxSubMData_le_M {M : Nat} {H : LkHeapMap}
+    (hmd : ∀ p e, LiveExprIn H p e → lkMDataDepth e ≤ M) :
+    ∀ {p : BitVec 64} {e : LkExpr}, LiveExprIn H p e → lkExprMaxSubMDataDepth e ≤ M
+  | _, .app _ _, ⟨_, _, _, hf, ha⟩ =>
+    Nat.max_le.mpr ⟨liveExprIn_maxSubMData_le_M hmd hf, liveExprIn_maxSubMData_le_M hmd ha⟩
+  | _, .lam _ _ _ _, ⟨_, _, _, _, _, ht, hb⟩
+  | _, .forallE _ _ _ _, ⟨_, _, _, _, _, ht, hb⟩ =>
+    Nat.max_le.mpr ⟨liveExprIn_maxSubMData_le_M hmd ht, liveExprIn_maxSubMData_le_M hmd hb⟩
+  | _, .letE _ _ _ _ _, ⟨_, _, _, _, _, _, ht, hv, hb⟩ =>
+    Nat.max_le.mpr ⟨liveExprIn_maxSubMData_le_M hmd ht,
+      Nat.max_le.mpr ⟨liveExprIn_maxSubMData_le_M hmd hv, liveExprIn_maxSubMData_le_M hmd hb⟩⟩
+  | _, .mdata _ _, he => by
+    have h1 := hmd _ _ he
+    rcases he with ⟨_, _, _, _, he'⟩
+    exact Nat.max_le.mpr ⟨h1, liveExprIn_maxSubMData_le_M hmd he'⟩
+  | _, .proj _ _ e', ⟨_, _, _, _, _, _, he'⟩ =>
+    liveExprIn_maxSubMData_le_M (e := e') hmd he'
+  | _, .bvar _, _ | _, .fvar _, _ | _, .mvar _, _
+  | _, .sort _, _ | _, .const _ _, _ | _, .lit _, _ => Nat.zero_le _
+
+private theorem liveExprList_maxMData_le_M {M : Nat} {H : LkHeapMap}
+    (hmd : ∀ p e, LiveExprIn H p e → lkMDataDepth e ≤ M) :
+    ∀ {es : List LkExpr} {ps : List (BitVec 64)},
+      LkExprListLiveBvr H es ps → lkListMaxMDataDepth es ≤ M
+  | [], [], _ => Nat.zero_le _
+  | _ :: _, _ :: _, ⟨he, htl⟩ =>
+    Nat.max_le.mpr ⟨hmd _ _ he, liveExprList_maxMData_le_M hmd htl⟩
+  | [], _ :: _, h | _ :: _, [], h => False.elim h
+
 private theorem liveExprIn_app_chain {H : LkHeapMap} (hwf : LkHeapWf H) :
     ∀ {p : BitVec 64} {e : LkExpr}, LiveExprIn H p e →
       ∃ L : List (BitVec 64), L.Nodup ∧ L.length = lkExprAppNumArgs e ∧
@@ -948,7 +977,11 @@ theorem msReach_inst1_ok {cfg Ψ H R A F d k e eE s sE m} {Q : Post [i64]}
   have hsR := liveExprIn_mono (lkHeapStrictSub_le hSub) hs
   have hMdE := liveExprIn_maxSubMData_le_2p60 hSt.1 hmTZ heR
   have hMdS := liveExprIn_mdata_le_2p60 hSt.1 hmTZ hsR
-  have hMle : lkExprMaxSubMDataDepth eE + lkMDataDepth sE ≤ cfg.M := by have := cfg.mGe; omega
+  have hMle : lkExprMaxSubMDataDepth eE + lkMDataDepth sE ≤ cfg.M := by
+    rcases cfg.mGe with hM0 | hM64
+    · have h1 := liveExprIn_maxSubMData_le_M (fun _ _ h => (hSt.2.2.1 _ _ h).1) heR
+      have h2 := (hSt.2.2.1 _ _ hsR).1; omega
+    · omega
   refine ⟨cfg.M, cfg.M, H_real, R_tot0, ext, eE, sE, F_rest, Nat.le_refl _, hMle, hFr, hSt, heR,
     hsR, hmTZ, fun r H' m' hle hSt' hm' hres => ?_⟩
   have hBbase := lkHeapMpzBoundWfOnReach_of_leOn hSt'.1 hSt.2.1 hSt.2.2.2.2.2.2.2 hB0
@@ -993,7 +1026,10 @@ private theorem msReach_instArr_buf_common (rev : Bool)
     have heR := liveExprIn_mono (lkHeapStrictSub_le hSub) he
     have hMdE := liveExprIn_maxSubMData_le_2p60 hSt.1 hmTZ heR
     have hMle : lkExprMaxSubMDataDepth eE + lkListMaxMDataDepth [] ≤ cfg.M := by
-      have := cfg.mGe; simp [lkListMaxMDataDepth]; omega
+      simp only [lkListMaxMDataDepth]
+      rcases cfg.mGe with hM0 | hM64
+      · have h1 := liveExprIn_maxSubMData_le_M (fun _ _ h => (hSt.2.2.1 _ _ h).1) heR; omega
+      · omega
     have hFr' : LkExtFramed ext (array64 (data + start * 8#64) [] ⋆ F_rest) := by
       rw [array64_nil]; exact fun p c hpc m0 hm0 => hFr p c hpc m0 (by fperm hm0)
     refine ⟨cfg.M, cfg.M, H_real, R_tot0, ext, eE, [], [], F_rest, Nat.le_refl _, hMle, hFr', hSt,
@@ -1096,7 +1132,11 @@ private theorem msReach_instArr_buf_common (rev : Bool)
     have hMdE := liveExprIn_maxSubMData_le_2p60 hSt.1 (by fperm hmU) heR
     have hMdS := liveExprList_maxMData_le_2p60 hSt.1 (by fperm hmU) hesLiveR
     have hMle : lkExprMaxSubMDataDepth eE + lkListMaxMDataDepth es ≤ cfg.M := by
-      have := cfg.mGe; omega
+      rcases cfg.mGe with hM0 | hM64
+      · have h1 := liveExprIn_maxSubMData_le_M (fun _ _ h => (hSt.2.2.1 _ _ h).1) heR
+        have h2 := liveExprList_maxMData_le_M (fun _ _ h => (hSt.2.2.1 _ _ h).1) hesLiveR
+        omega
+      · omega
     refine ⟨cfg.M, cfg.M, H_real, R_tot0, allocMapUnion cs.bufLive (bufA A data capB), eE, es,
       slice, Core, Nat.le_refl _, hMle, hFr', hSt, heR, hesLiveR, hesLen.trans hsliceLen, by omega,
       hmU, fun r H' m' hle hSt' hm' hres => ?_⟩

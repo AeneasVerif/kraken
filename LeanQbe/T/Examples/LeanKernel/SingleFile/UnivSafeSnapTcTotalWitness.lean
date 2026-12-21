@@ -470,7 +470,8 @@ theorem sfSafeSnapTcTotal_zero_hyp_witness :
       envVer := 0#64, hooks := sfuWitHooks, defSafety := 0#32, natMax := 1024#64, M := 2 ^ 64
       R_env := rcUnit pLp80, lkenv := lkEnvEmpty
       tc8Ne := by decide, rtNe := by decide, envPNe := by decide, natMaxLt := by decide
-      mGe := Nat.le_refl _, recArityLt := fun _ _ h => by simp [LkEnv.find?, lkEnvEmpty] at h }
+      mGe := Or.inr (Nat.le_refl _)
+      recArityLt := fun _ _ h => by simp [LkEnv.find?, lkEnvEmpty] at h }
   let R80 := rcAdd1 (rcUnit pPropPi80) pSort80
   have hRem80 : SfTcTotalTermLowerRem cfg80 sfMissCodeSpecEnv Γext80 :=
     ⟨hSub80, hLow80.vl, hLow80.expr, hLow80.env⟩
