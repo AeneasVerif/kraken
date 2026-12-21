@@ -236,6 +236,27 @@ gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64_DCEL2D -I"$BREP_
   -o "$BUILD_DIR/verified_vkernel_curved_ssi_e2e_test"
 "$BUILD_DIR/verified_vkernel_curved_ssi_e2e_test"
 
+echo "=== 2s. Emitting & running Stage V4b verified NativeBRepStepExportV3 x86-64 E2E + FreeCAD suite (15 exports / 33 fns) ==="
+STEPV3_S="$BUILD_DIR/verified_brep_step_export_v3_x64.S"
+STEPV3_O="$BUILD_DIR/verified_brep_step_export_v3_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitStepExportV3Asm.lean --out "$STEPV3_S" --stats)
+gcc -c "$STEPV3_S" -o "$STEPV3_O"
+mkdir -p "$BUILD_DIR/v4b_step"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_STEP_V3_X64 \
+  -DBREP_LINK_VERIFIED_STEP_VERIFY_X64 -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_step_export_v3_e2e_test.c" "$STEPV3_O" "$STEP_VER_O" \
+  -o "$BUILD_DIR/verified_step_export_v3_e2e_test" -lm
+"$BUILD_DIR/verified_step_export_v3_e2e_test" --step-dir "$BUILD_DIR/v4b_step"
+if command -v freecadcmd >/dev/null 2>&1; then
+  PYTHONDONTWRITEBYTECODE=1 freecadcmd "$SCRIPT_DIR/verify_minkowski_freecad.py" \
+    "$BUILD_DIR/v4b_step/manifest.json"
+fi
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -DBREP_EXPECT_WEAK_UNLINKED \
+  -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_step_export_v3_e2e_test.c" \
+  -o "$BUILD_DIR/verified_step_export_v3_weaklink_test"
+"$BUILD_DIR/verified_step_export_v3_weaklink_test"
+
 echo "=== 3. Running FreeCAD adapter + TNP test suite (live verified x86-64) ==="
 make -C "$BREP_ROOT/adapters/freecad" BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" \
   STEP_EXPORT_OBJ="$STEP_EXP_O" STEP_VERIFY_OBJ="$STEP_VER_O" all

@@ -13,7 +13,7 @@ This directory strictly separates the **formally verified kernel** from the **un
 geometric producer/driver**:
 
 ### A. Formally Verified LeanQbe Core (Zero `sorry`, `<= std3` `#assert_std3` on Every Public Theorem)
-- **517 / 517 verified Extended C0 functions across 32 `BRep/Src` modules** (`Ref/`, `Src/`, `Spec/`, `Proofs/`: `78` core + `10` `NumFieldPrim` + `19` Superpowers certs + `11` `Dcel2DCert` + `23` `QqbarGeom` + `12` `Bsp3D` + `12` `QuadricSsiCert` + `17` `XformProd` + `17` `MinkowskiProd` + `21` `ProfileProd` + `17` `AnalyticTotal` + `24` `QuadricCsgProd` + `48` `VKernelPoly` + `51` `VKernelAlg` + `30` `VKernelCurvedSsi` + `17` `VKernelHlr` + `24` `VKernelFillet` + `22` `PolyBoolTotal` + `33` `StepExport` + `31` `StepVerify`; plus pure-math `CayleyArcSnapMath`, `SuperpowersSet3`, `CurvedBridge*`, `LiveUvBvhBridge`, `RaySamplesBridge`, and `StepRelSpecMath`):
+- **550 / 550 verified Extended C0 functions across 33 `BRep/Src` modules** (`Ref/`, `Src/`, `Spec/`, `Proofs/`: `78` core + `10` `NumFieldPrim` + `19` Superpowers certs + `11` `Dcel2DCert` + `23` `QqbarGeom` + `12` `Bsp3D` + `12` `QuadricSsiCert` + `17` `XformProd` + `17` `MinkowskiProd` + `21` `ProfileProd` + `17` `AnalyticTotal` + `24` `QuadricCsgProd` + `48` `VKernelPoly` + `51` `VKernelAlg` + `30` `VKernelCurvedSsi` + `17` `VKernelHlr` + `24` `VKernelFillet` + `22` `PolyBoolTotal` + `33` `StepExport` + `33` `StepExportV3` + `31` `StepVerify`; plus pure-math `CayleyArcSnapMath`, `SuperpowersSet3`, `CurvedBridge*`, `LiveUvBvhBridge`, `RaySamplesBridge`, and `StepRelSpecMath`):
   1. `Tier0` (`18` fns, closed `brepTier0Unit`): IEEE-754 order-key bijection, `BrepIvBox3`, `14-DOP`,
      `BrepFb64` interval arithmetic + centered-form implicit disjointness, exact 128-bit `orient2d_i128`.
   2. `PoolTransfer` (`10` fns, `brepPoolTransferSegCert`): zero-leak cross-`BiPool` deep copy across
@@ -286,6 +286,17 @@ geometric producer/driver**:
       `<= std3`, `0 sorry`, `44/44` `audit_axioms --strict-std3 bad=0`): exact rational `(1,1,2)`/`(1,1,2)^2`
       SSI UV projection across all `15` `{Plane,Cylinder,Cone,Sphere,Torus}` pairs, 2nd-order
       curve jets, monotone slab decomposition, & 2D algebraic DCEL producer with hole binding.
+  33. `StepExportV3` (`33` pure-GPR fns = `15` exports + `18` internal, closed `brepStepExportV3Unit`,
+      `Ref/StepExportV3.lean`, `Src/StepExportV3.lean`, `Spec/StepExportV3.lean`,
+      `Proofs/StepExportV3{Math,CoreWp,Validate1Wp,Validate2Wp,Validate3Wp,Emit1Wp,Emit2Wp,Emit3Wp,Wp,Unit}.lean`,
+      `<= std3`, `0 sorry`, `100%` `#assert_std3`, `33/33` `audit_axioms --strict-std3 bad=0`): dual-arch verified canonical AP214 Ed.3 / AP242
+      STEP Exporter v3 supporting all 5 analytic surfaces (`PLANE`, `CYLINDER`, `SPHERE`, `CONE`,
+      non-spindle `TORUS`), all 5 edge curves (`LINE`, `CIRCLE`, `ELLIPSE`, degree-1..3 `B_SPLINE_CURVE_WITH_KNOTS`,
+      ASCII-sorted `RATIONAL_B_SPLINE_CURVE`), 2D `PCURVE` + `SURFACE_CURVE`, hollow cavities via
+      `BREP_WITH_VOIDS` + AIC 514 `WR5` (`ORIENTED_CLOSED_SHELL('',*,#c,.F.)`), multi-solid `ABSR`,
+      and upfront watertightness/geometry validation (`stepV3_complex_entities_sorted`,
+      `stepV3_ids_unique_and_disjoint`, `stepV3_wr5_void_shells_valid`,
+      `stepV3_validate_shell_watertight_sound`, `brep_stepv3_export_soundness`).
 - **Whole-Module Composed `QbeUnit`s (`Proofs/{PureGprFullUnit,ExactRatUnit,FullUnit,NumFieldPrimUnit,QqbarGeomUnit,GroebnerSet3Bridge,MasterSoundness}.lean`):**
   - `brepPureGprFullUnit`: **43** pure-GPR functions (`0` externs, `0` exits, `0` malloc).
   - `brepExactRatUnit`: **47** arbitrary-precision functions (`40` `Std.BigNum` `BigInt`/`BigRat`/`QDelta`
@@ -314,6 +325,7 @@ geometric producer/driver**:
   - `NativeBRepPureGprFull` (**43** exported functions, `14,317 B` x64, SysV x86-64 + AAPCS64).
   - `NativeBRepExactRat` (**47** functions, **21** exported `BigInt`/`BigRat` + B-Rep symbols, `15,502 B` x64, SysV x86-64 + AAPCS64).
   - `NativeBRepStepExport` (**33** pure-GPR fns, **13** exported ISO 10303-21 AP214 Ed.3 / AP242 canonical STEP v2 emitter functions with `#1..#17` root context + `ABSR`/`SDR` + `CONICAL_SURFACE` `(radius, semi_angle)`, `12,992 B` x64 + `14,688 B` AAPCS64, `0` relocations, SysV x86-64 + AAPCS64).
+  - `NativeBRepStepExportV3` (**33** pure-GPR fns / **15** exported AP214 Ed.3 / AP242 STEP v3 symbols supporting all 5 analytic surfaces, all 5 curve kinds + `PCURVE`/`SURFACE_CURVE`, `BREP_WITH_VOIDS` + AIC 514 `WR5` `.F.`, and multi-solid `ABSR`, `21,992 B` x64 + `22,836 B` AAPCS64, `0` relocations, emitted by `scripts/EmitStepExportV3Asm.lean`, `runtime/brep_step_export_v3_proto.h`, `test/verified_step_export_v3_e2e_test.c`: `39/39` PASS + `16/16` `NativeBRepStepVerify --strict` `err=0` + `16/16` FreeCAD 1.1.3 `BRepCheck=OK + BOPCheck=OK` at `MaxTol=1e-7`, `4/4` weak-link NULL).
   - `NativeBRepStepVerify` (**31** pure-GPR fns, **8** exported `.step`-on-disk AP214 Ed.3 / AP242 validator functions checking Part 21 envelope, entity IDs, ASCII alphabetical complex entities, zero dangling `#ref`s in `raw[body_st..body_en)`, AIC 514 `WR1–WR6` including `WR5` `.F.` void shells, AIC 511 `WR1–WR10`, `VERTEX_POINT :=:` loop closure, shared-`CLOSED_SHELL` memoization, and 2-manifold degree-2 pairing, backed by 5-layer relational spec `Ref/StepRelSpec.lean` + `Proofs/StepRelSpecMath.lean`, `20,230 B` x64 + `19,028 B` AAPCS64, `0` relocations, SysV x86-64 + AAPCS64, emitted by `scripts/EmitStepVerifyAsm.lean`).
   - `NativeConstraintsSolve` (`Query/{Amd64,Arm64}/`, **26** exported exact 2D solver & Sturm/bisection functions, `17,632 B` x64, SysV x86-64 + AAPCS64).
   - `NativeValidMap2DCert` (**3** exported pure-GPR `#validMap2D` cover-certificate checkers `bq_check_vm2d_{cell_bounds,fiber_partition,cover_all}`, `568 B` x64, SysV x86-64 + AAPCS64).
@@ -517,6 +529,7 @@ lake env lean --run scripts/EmitVKernelAlgAsm.lean --out "$X64_OBJ_DIR/verified_
 lake env lean --run scripts/EmitVKernelCurvedSsiAsm.lean --out "$X64_OBJ_DIR/verified_brep_vkssi_x64.S" --stats
 lake env lean --run scripts/EmitVKernelHlrAsm.lean --out "$X64_OBJ_DIR/verified_brep_vkernel_hlr_x64.S" --stats
 lake env lean --run scripts/EmitVKernelFilletAsm.lean --out "$X64_OBJ_DIR/verified_brep_vkernel_fillet_x64.S" --stats
+lake env lean --run scripts/EmitStepExportV3Asm.lean --out "$X64_OBJ_DIR/verified_brep_step_export_v3_x64.S" --stats
 ```
 
 ### Run Standalone & Full Multi-CAD Suites (`73` Cases)

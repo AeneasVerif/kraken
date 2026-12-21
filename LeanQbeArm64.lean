@@ -346,6 +346,15 @@ public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport.Lit
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport.Meta
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport.SBatch00
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport.SBatch01
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExportV3
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExportV3.Bounds
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExportV3.Cert
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExportV3.Chk0
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExportV3.Enc0
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExportV3.Lit
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExportV3.Meta
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExportV3.SBatch00
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExportV3.SBatch01
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepVerify
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepVerify.Bounds
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepVerify.Cert
