@@ -1516,35 +1516,39 @@ extern \"C\" u32 lk_v2_ind_declare_rec(LkSimpleIndSt *st) {
     if (rec_lvls != 0ULL) { lk_dec(rt, rec_lvls); }
     return LK_V2_AD_OOM;
   }
-  u64 cidx = 0ULL;
-  cs = st->ctors;
-  while (lk_is_scalar(cs) == 0u) {
-    u64 rule = lk_v2_ind_build_rule(st, lk_ctor_get(cs, 0u), cidx, rec_lvls);
-    if (rule == 0ULL) {
-      lk_v2_ind_dec_arr(rt, st->rules_arr, cidx);
-      lk_dec(rt, rec_ty);
-      lk_dec(rt, rec_lps);
-      lk_dec(rt, rec_lvls);
-      return st->tmp_err;
-    }
-    st->rules_arr[cidx] = rule;
-    cidx = cidx + 1ULL;
-    cs = lk_ctor_get(cs, 1u);
-  }
-  lk_dec(rt, rec_lvls);
   u64 rules = lk_list_nil();
-  u64 rj = cidx;
-  while (rj > 0ULL) {
-    rj = rj - 1ULL;
-    u64 node = lk_list_cons(rt, st->rules_arr[rj], rules);
-    st->rules_arr[rj] = 0ULL;
-    if (node == 0ULL) {
-      lk_v2_ind_dec_arr(rt, st->rules_arr, rj);
-      lk_dec(rt, rec_ty);
-      lk_dec(rt, rec_lps);
-      return LK_V2_AD_OOM;
+  if (st->has_large_elim != 0u) {
+    u64 cidx = 0ULL;
+    cs = st->ctors;
+    while (lk_is_scalar(cs) == 0u) {
+      u64 rule = lk_v2_ind_build_rule(st, lk_ctor_get(cs, 0u), cidx, rec_lvls);
+      if (rule == 0ULL) {
+        lk_v2_ind_dec_arr(rt, st->rules_arr, cidx);
+        lk_dec(rt, rec_ty);
+        lk_dec(rt, rec_lps);
+        lk_dec(rt, rec_lvls);
+        return st->tmp_err;
+      }
+      st->rules_arr[cidx] = rule;
+      cidx = cidx + 1ULL;
+      cs = lk_ctor_get(cs, 1u);
     }
-    rules = node;
+    lk_dec(rt, rec_lvls);
+    u64 rj = cidx;
+    while (rj > 0ULL) {
+      rj = rj - 1ULL;
+      u64 node = lk_list_cons(rt, st->rules_arr[rj], rules);
+      st->rules_arr[rj] = 0ULL;
+      if (node == 0ULL) {
+        lk_v2_ind_dec_arr(rt, st->rules_arr, rj);
+        lk_dec(rt, rec_ty);
+        lk_dec(rt, rec_lps);
+        return LK_V2_AD_OOM;
+      }
+      rules = node;
+    }
+  } else {
+    lk_dec(rt, rec_lvls);
   }
   lk_inc(st->ind_name);
   u64 all = lk_list_cons(rt, st->ind_name, lk_list_nil());
@@ -1574,6 +1578,7 @@ extern \"C\" u32 lk_v2_ind_check_rec(LkSimpleIndSt *st) {
   u64 chk = lk_v2_ind_tc_check(st, lk_cinfo_type(rec_ci), rec_lps);
   if (chk == 0ULL) { return st->tmp_err; }
   lk_dec(rt, chk);
+  if (st->has_large_elim == 0u) { return LK_V2_AD_OK; }
   u64 rec_lvls = lk_level_lparams_to_levels(rt, rec_lps);
   if (rec_lvls == 0ULL) { return LK_V2_AD_OOM; }
   lk_inc(st->rec_name);
@@ -1741,7 +1746,7 @@ extern \"C\" u32 lk_sf_v2_ad_add_inductive(
   st->n_added = 0ULL;
   st->tmp_fvar = 0ULL;
   st->tc_ctx.st = parent->st;
-  st->tc_ctx.hooks = parent->hooks;
+  st->tc_ctx.hooks = (lean::AccelHooks *)0ULL;
   st->tc_ctx.max_rec_depth = LK_SF_V2_MAX_REC_DEPTH;
   st->tc_ctx.fuel = LK_SF_V2_FUEL;
   st->tc_ctx.last_err = 0u;

@@ -14,6 +14,7 @@ public import LeanQbe.T.Examples.LeanKernel.Env.AddDecl
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinCb
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.SimpleInductV2
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.KissatWitness
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.Frontend.C0.Elab
@@ -35,6 +36,7 @@ meta import LeanQbe.T.Examples.LeanKernel.Env.AddDecl
 meta import LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 meta import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinCb
 meta import LeanQbe.T.Examples.LeanKernel.SingleFile.SimpleInductV2
+meta import LeanQbe.T.Examples.LeanKernel.SingleFile.KissatWitness
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -43,7 +45,7 @@ meta import LeanQbe.T.Native.Std3Guard
 100% architecture-free (`0` ISA imports, `set_option framecalc.check true`,
 `set_option autoImplicit false`, `<= std3`, `0` `stackalloc`, `<= 6` args, `0` `.exit`, `0`
 `maxHeartbeats`, `0` `sorry`, **ZERO Layer-3a `Env/Inductive*` / `Env/InductiveNested*`
-dependency!**) Option-B Layer-3b driver implementing all four approved improvements:
+dependency!**) Option-B Layer-3b driver implementing all five approved improvements:
 
 1. **Explicit Finite Stack-Safe `fuel = 128` & `max_rec_depth = 64` (MR 118):**
    - Set explicitly in `lk_sf_v2_check_decl_hooks` (Pass-2 Mode-V / decl checking),
@@ -70,6 +72,13 @@ dependency!**) Option-B Layer-3b driver implementing all four approved improveme
    - `lk_sf_v2_check_arena_native` routes straight to `lk_sf_v2_check_file_mode_v_with_jit`
      with `lk_sf_corevm_exec_cb`, so `#[bs_kissat, mv_kissat]`, 4-arg `nb4` streams, and
      Mode-V CoreVM/JIT streams all work directly with ZERO external hook wrapper!
+5. **Runtime `std3`-Only Axiom Gate & 1-Input Baked-In `.rodata` Entrypoint:**
+   - `lk_sf_v2_check_std3_axiom` enforces inside `lk_sf_v2_check_decl_hooks` that EVERY
+     `LK_DECL_AXIOM` matches one of the 3 canonical Lean axioms (`propext`, `Classical.choice`,
+     `Quot.sound`) via Layer-1 `lk_sc_check_canon_std3_axiom`, rejecting `sorryAx` / custom axioms!
+   - `lk_sf_v2_check_single_file_std3` takes **ONLY the single untrusted file `(file_ptr,
+     file_len)`** (ZERO trusted metadata side-input!), reading the baked-in `.rodata` `mv_kissat`
+     blob via PIC `lk_sf_v2_builtin_mv_ptr()` / `lk_sf_v2_builtin_mv_len()`.
 -/
 
 set_option framecalc.check true
@@ -86,6 +95,7 @@ open LeanQbe.T.Examples.LeanKernel.TypeChecker.Engine
 open LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 open LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinCb
 open LeanQbe.T.Examples.LeanKernel.SingleFile.SimpleInductV2
+open LeanQbe.T.Examples.LeanKernel.SingleFile.KissatWitness
 
 -- Strict architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
 #eval show Lean.CoreM Unit from do
@@ -176,6 +186,10 @@ extern \"C\" u32 lk_sf_v2_expr_depth_no_mdata(LkRuntime *rt, u64 e, u64 max_dept
       stk[((sp + 1ULL) << 1ULL) + 1ULL] = nd;
       sp = sp + 2ULL;
     } else if (tag == LK_EXPR_LAM || tag == LK_EXPR_FORALLE) {
+      if (lk_sf_v2_name_depth_ok(lk_ctor_get(cur, 0u), max_depth) == 0u) {
+        ok = 0u;
+        break;
+      }
       if (dep >= max_depth || sp + 2ULL > LK_V2_GUARD_STK_CAP) { ok = 0u; break; }
       u64 nd = dep + 1ULL;
       stk[sp << 1ULL] = lk_ctor_get(cur, 1u);
@@ -184,6 +198,10 @@ extern \"C\" u32 lk_sf_v2_expr_depth_no_mdata(LkRuntime *rt, u64 e, u64 max_dept
       stk[((sp + 1ULL) << 1ULL) + 1ULL] = nd;
       sp = sp + 2ULL;
     } else if (tag == LK_EXPR_LETE) {
+      if (lk_sf_v2_name_depth_ok(lk_ctor_get(cur, 0u), max_depth) == 0u) {
+        ok = 0u;
+        break;
+      }
       if (dep >= max_depth || sp + 3ULL > LK_V2_GUARD_STK_CAP) { ok = 0u; break; }
       u64 nd = dep + 1ULL;
       stk[sp << 1ULL] = lk_ctor_get(cur, 1u);
@@ -562,6 +580,7 @@ extern \"C\" {
   u32 lk_sf_nb_ro_str_eq_slice(u64 s_o, u8 *ptr, u64 len);
   u32 lk_sf_nb_recognize_trigger(
       u64 e, LkSfNativeBinEntry *tbl, u64 num_entries, LkSfNativeBinTrig *out);
+  u64 lk_sf_nb_mk_app_borrowed_nat(LkRuntime *rt, u64 head, u64 nat_obj);
   u64 lk_sf_nb_mk_expected_type(
       LkRuntime *rt, LkSfNativeBinCtx *nctx, LkSfNativeBinTrig *trig);
   u64 lk_sf_nb_alloc_copy_buf(LkRuntime *rt, u64 sb_nat, u64 *len_slot);
@@ -672,6 +691,36 @@ extern \"C\" u64 lk_sf_v2_native_bin_cb(
   return lk_sf_v2_nb_cb_gates(rt, wctx, nctx);
 }
 
+/* Strictly read-only check that `nm` equals `ByteArray.mk`
+   (`Name.str (Name.str Name.anonymous \"ByteArray\") \"mk\"`; `0` stackalloc, `0` allocs). */
+extern \"C\" u32 lk_sf_v2_is_ba_mk_name(u64 nm) {
+  if (lk_ro_is_ptr(nm) == 0u || lk_ro_obj_tag(nm) != LK_NB_NAME_STR_TAG) { return 0u; }
+  u64 pre = lk_ro_ctor_get(nm, 0u);
+  u64 s1 = lk_ro_ctor_get(nm, 1u);
+  if (lk_ro_is_ptr(pre) == 0u || lk_ro_obj_tag(pre) != LK_NB_NAME_STR_TAG ||
+      lk_ro_ctor_get(pre, 0u) != LK_NAME_ANON) {
+    return 0u;
+  }
+  u64 s0 = lk_ro_ctor_get(pre, 1u);
+  if (lk_ro_is_ptr(s1) == 0u || lk_ro_obj_tag(s1) != LK_TAG_STRING ||
+      *(u64 *)(s1 + 8ULL) != 3ULL) {
+    return 0u;
+  }
+  u8 *d1 = (u8 *)(s1 + 32ULL);
+  if (d1[0ULL] != 109u || d1[1ULL] != 107u || d1[2ULL] != 0u) { return 0u; }
+  if (lk_ro_is_ptr(s0) == 0u || lk_ro_obj_tag(s0) != LK_TAG_STRING ||
+      *(u64 *)(s0 + 8ULL) != 10ULL) {
+    return 0u;
+  }
+  u8 *d0 = (u8 *)(s0 + 32ULL);
+  if (d0[0ULL] != 66u || d0[1ULL] != 121u || d0[2ULL] != 116u || d0[3ULL] != 101u ||
+      d0[4ULL] != 65u || d0[5ULL] != 114u || d0[6ULL] != 114u || d0[7ULL] != 97u ||
+      d0[8ULL] != 121u || d0[9ULL] != 0u) {
+    return 0u;
+  }
+  return 1u;
+}
+
 /* Match 5-arg string symbol `sym_str_o` (e.g. `\"bv_solve_bytes_buf\"`) against the last
    `.`-component or full trigger name of an active `.data.rel.ro` `LkSfNativeBinEntry`. */
 extern \"C\" u64 lk_sf_v2_nb5_table_find(
@@ -736,6 +785,16 @@ extern \"C\" u32 lk_sf_v2_nb5_recognize(
       lk_ro_is_ptr(a_w) == 0u || lk_ro_obj_tag(a_w) != LK_EXPR_LIT) {
     return 0u;
   }
+  u64 b0_fn = lk_ro_ctor_get(a_b0, 0u);
+  u64 b1_fn = lk_ro_ctor_get(a_b1, 0u);
+  if (lk_ro_is_ptr(b0_fn) == 0u || lk_ro_obj_tag(b0_fn) != LK_EXPR_CONST ||
+      lk_ro_ctor_get(b0_fn, 1u) != LK_LIST_NIL ||
+      lk_sf_v2_is_ba_mk_name(lk_ro_ctor_get(b0_fn, 0u)) == 0u ||
+      lk_ro_is_ptr(b1_fn) == 0u || lk_ro_obj_tag(b1_fn) != LK_EXPR_CONST ||
+      lk_ro_ctor_get(b1_fn, 1u) != LK_LIST_NIL ||
+      lk_sf_v2_is_ba_mk_name(lk_ro_ctor_get(b1_fn, 0u)) == 0u) {
+    return 0u;
+  }
   u64 b0_le = lk_ro_ctor_get(a_b0, 1u);
   u64 b1_le = lk_ro_ctor_get(a_b1, 1u);
   if (lk_ro_is_ptr(b0_le) == 0u || lk_ro_obj_tag(b0_le) != LK_EXPR_LIT ||
@@ -777,30 +836,37 @@ extern \"C\" u32 lk_sf_v2_nb5_recognize(
   return 1u;
 }
 
-/* Pass-1 Plain 5-arg NativeBin proof checker (`a_hwp : NativeBinWp a_sym a_b0 a_b1 a_w`)
-   enforcing explicit `(64, 128)` stack-safe budgets and zero-leak OOM cleanup. */
+/* Pass-1 Plain 5-arg NativeBin proof checker rebuilding canonical
+   `NativeBinWp a_sym (ByteArray.mk b0_nat) (ByteArray.mk b1_nat) a_w` from the pinned
+   `ba_mk_name` and extracted `trig->{b0_nat, b1_nat}` (`(64, 128)` bounds, zero-leak OOM). */
 extern \"C\" u32 lk_sf_v2_nb5_check_proof(
-    LkRuntime *rt, LkWhnfCtx *wctx, LkSfNativeBinCtx *nctx, u64 e) {
+    LkRuntime *rt, LkWhnfCtx *wctx, LkSfNativeBinCtx *nctx, u64 e, u64 ba_mk_name) {
   LkSfNativeBinTrig *trig = nctx->trig_buf;
   u64 wp_head = nctx->sing_heads[trig->entry_idx];
-  if (wp_head == 0ULL) { return 0u; }
+  if (wp_head == 0ULL || ba_mk_name == 0ULL) { return 0u; }
   u64 e1 = lk_ro_ctor_get(e, 0u);
   u64 a_w = lk_ro_ctor_get(e1, 1u);
   u64 e2 = lk_ro_ctor_get(e1, 0u);
-  u64 a_b1 = lk_ro_ctor_get(e2, 1u);
   u64 e3 = lk_ro_ctor_get(e2, 0u);
-  u64 a_b0 = lk_ro_ctor_get(e3, 1u);
   u64 e4 = lk_ro_ctor_get(e3, 0u);
   u64 a_sym = lk_ro_ctor_get(e4, 1u);
+  lk_inc(ba_mk_name);
+  u64 ba_mk = lk_expr_mk_const(rt, ba_mk_name, lk_list_nil());
+  if (ba_mk == 0ULL) { wctx->last_err = LK_WHNF_ERR_OOM; return 0u; }
+  lean::scoped_obj_ref own_ba_mk(rt, ba_mk);
+  u64 e_b0 = lk_sf_nb_mk_app_borrowed_nat(rt, own_ba_mk.raw(), trig->b0_nat);
+  if (e_b0 == 0ULL) { wctx->last_err = LK_WHNF_ERR_OOM; return 0u; }
+  lean::scoped_obj_ref own_b0(rt, e_b0);
+  u64 e_b1 = lk_sf_nb_mk_app_borrowed_nat(rt, own_ba_mk.raw(), trig->b1_nat);
+  if (e_b1 == 0ULL) { wctx->last_err = LK_WHNF_ERR_OOM; return 0u; }
+  lean::scoped_obj_ref own_b1(rt, e_b1);
   lk_inc(wp_head);
   lk_inc(a_sym);
   u64 p1 = lk_expr_mk_app(rt, wp_head, a_sym);
   if (p1 == 0ULL) { wctx->last_err = LK_WHNF_ERR_OOM; return 0u; }
-  lk_inc(a_b0);
-  u64 p2 = lk_expr_mk_app(rt, p1, a_b0);
+  u64 p2 = lk_expr_mk_app(rt, p1, own_b0.steal());
   if (p2 == 0ULL) { wctx->last_err = LK_WHNF_ERR_OOM; return 0u; }
-  lk_inc(a_b1);
-  u64 p3 = lk_expr_mk_app(rt, p2, a_b1);
+  u64 p3 = lk_expr_mk_app(rt, p2, own_b1.steal());
   if (p3 == 0ULL) { wctx->last_err = LK_WHNF_ERR_OOM; return 0u; }
   lk_inc(a_w);
   u64 exp_ty = lk_expr_mk_app(rt, p3, a_w);
@@ -867,9 +933,19 @@ extern \"C\" u64 lk_sf_v2_native_bin5_cb(
   if (trig->entry_idx >= nctx->num_entries || nctx->sing_heads[trig->entry_idx] == 0ULL) {
     return 0ULL;
   }
+  u64 ba_mk_name = 0ULL;
+  u64 pi = 0ULL;
+  while (pi < nctx->num_pins) {
+    if (lk_sf_v2_is_ba_mk_name(nctx->pins[pi].name_obj) != 0u) {
+      ba_mk_name = nctx->pins[pi].name_obj;
+      break;
+    }
+    pi = pi + 1ULL;
+  }
+  if (ba_mk_name == 0ULL) { return 0ULL; }
   if (lk_sf_check_expr_std3(rt, env, trig->proof_expr) == 0u) { return 0ULL; }
   if (lk_sf_verify_env_pinned(rt, env, nctx->pins, nctx->num_pins) == 0u) { return 0ULL; }
-  if (lk_sf_v2_nb5_check_proof(rt, wctx, nctx, e) == 0u) { return 0ULL; }
+  if (lk_sf_v2_nb5_check_proof(rt, wctx, nctx, e, ba_mk_name) == 0u) { return 0ULL; }
   return lk_sf_v2_nb5_run_bin(rt, wctx, nctx);
 }
 "
@@ -895,30 +971,63 @@ extern \"C\" u64 lk_sf_v2_native_bin5_cb(
   { name := "lk_sf_v2_native_bin_table_count", as := [], rs := [i64]
   , body := lk_sf_v2_native_bin_table_count_body }
 
-/-- Both PIC `.data.rel.ro` dispatch-table accessors (`2` leaf fns, `0` stackalloc, `0` args). -/
-@[expose] def lkSfV2NbRoAccessor_fns : List Fn :=
-  [lk_sf_v2_native_bin_table_ptr, lk_sf_v2_native_bin_table_count]
+/-- Leaf PIC accessor returning the address of baked-in `.rodata` `lk_sf_v2_builtin_mv_bytes`. -/
+@[expose] def lk_sf_v2_builtin_mv_ptr_body : Func [] [i64] :=
+  fun _ _ _ => .roAddr "lk_sf_v2_builtin_mv_bytes" fun p => .ret (.var p, ())
 
-/-- Default empty `.data.rel.ro` dispatch table (`0` entries) so `lkSfV2FullMod` and
-`lkSfV2FullSwarMod` remain 100% self-contained with zero unresolved `.roAddr` symbols. -/
+/-- Named `Fn` wrapper for `lk_sf_v2_builtin_mv_ptr`. -/
+@[expose] def lk_sf_v2_builtin_mv_ptr : Fn :=
+  { name := "lk_sf_v2_builtin_mv_ptr", as := [], rs := [i64]
+  , body := lk_sf_v2_builtin_mv_ptr_body }
+
+/-- Leaf PIC accessor loading the `u64` byte length of baked-in `.rodata` `mv_kissat`. -/
+@[expose] def lk_sf_v2_builtin_mv_len_body : Func [] [i64] :=
+  fun _ _ _ => .roAddr "lk_sf_v2_builtin_mv_len_val" fun p =>
+    .load i64 (.var p) fun n => .ret (.var n, ())
+
+/-- Named `Fn` wrapper for `lk_sf_v2_builtin_mv_len`. -/
+@[expose] def lk_sf_v2_builtin_mv_len : Fn :=
+  { name := "lk_sf_v2_builtin_mv_len", as := [], rs := [i64]
+  , body := lk_sf_v2_builtin_mv_len_body }
+
+/-- All `4` PIC `.data.rel.ro`/`.rodata` accessors (`0` stackalloc, `0` args). -/
+@[expose] def lkSfV2NbRoAccessor_fns : List Fn :=
+  [ lk_sf_v2_native_bin_table_ptr, lk_sf_v2_native_bin_table_count
+  , lk_sf_v2_builtin_mv_ptr, lk_sf_v2_builtin_mv_len ]
+
+/-- Emit `.rodata` definitions for the baked-in verified `LKMV` pin blob (`mv_kissat` by default)
+used by the 1-input `lk_sf_v2_check_single_file_std3` entrypoint. -/
+@[expose] def mkLkSfV2BuiltinMvRodataDefs (mvBytes : List UInt8 := mv_kissat) : List RodataDef :=
+  let bytesItem : RodataItem :=
+    if mvBytes.isEmpty then .zero 8 else .bytes (ByteArray.mk mvBytes.toArray)
+  let lenBytes := u64ToLeBytes (BitVec.ofNat 64 mvBytes.length)
+  [ { name := "lk_sf_v2_builtin_mv_bytes", align := 8, items := [bytesItem], isGlobal := true }
+  , { name := "lk_sf_v2_builtin_mv_len_val", align := 8
+    , items := [.bytes (ByteArray.mk lenBytes.toArray)], isGlobal := true } ]
+
+/-- Default `.data.rel.ro`/`.rodata` definitions (`0`-entry dispatch table + baked-in `mv_kissat`)
+so `lkSfV2FullMod` and `lkSfV2FullSwarMod` remain 100% self-contained. -/
 @[expose] def lkSfV2EmptyRodataDefs : List RodataDef :=
   [ { name := "lk_sf_native_bin_table", align := 8, items := [.zero 40], isGlobal := true }
   , { name := "lk_sf_native_bin_count", align := 8
-    , items := [.bytes (ByteArray.mk (u64ToLeBytes 0#64).toArray)], isGlobal := true } ]
+    , items := [.bytes (ByteArray.mk (u64ToLeBytes 0#64).toArray)], isGlobal := true } ] ++
+  mkLkSfV2BuiltinMvRodataDefs mv_kissat
 
 /-- Emit `.rodata` trigger strings + `.data.rel.ro` `tableSym` (`mkNativeBinRodataDefs`) +
-`.rodata` `lk_sf_native_bin_count` (`u64` entry count) for any `entries`. -/
-@[expose] def mkLkSfV2NativeBinRodataDefs (tableSym : Sym) (entries : List NativeBinTableEntry) :
-    List RodataDef :=
-  if entries.isEmpty then
-    [ { name := tableSym, align := 8, items := [.zero 40], isGlobal := true }
-    , { name := "lk_sf_native_bin_count", align := 8
-      , items := [.bytes (ByteArray.mk (u64ToLeBytes 0#64).toArray)], isGlobal := true } ]
-  else
-    mkNativeBinRodataDefs tableSym entries ++
-    [ { name := "lk_sf_native_bin_count", align := 8
-      , items := [.bytes (ByteArray.mk (u64ToLeBytes (BitVec.ofNat 64 entries.length)).toArray)]
-      , isGlobal := true } ]
+`.rodata` `lk_sf_native_bin_count` + baked-in `mv_kissat` `.rodata` for any `entries`. -/
+@[expose] def mkLkSfV2NativeBinRodataDefs (tableSym : Sym) (entries : List NativeBinTableEntry)
+    (builtinMv : List UInt8 := mv_kissat) : List RodataDef :=
+  let cntBytes := u64ToLeBytes (BitVec.ofNat 64 entries.length)
+  let tblDefs :=
+    if entries.isEmpty then
+      [ { name := tableSym, align := 8, items := [.zero 40], isGlobal := true }
+      , { name := "lk_sf_native_bin_count", align := 8
+        , items := [.bytes (ByteArray.mk (u64ToLeBytes 0#64).toArray)], isGlobal := true } ]
+    else
+      mkNativeBinRodataDefs tableSym entries ++
+      [ { name := "lk_sf_native_bin_count", align := 8
+        , items := [.bytes (ByteArray.mk cntBytes.toArray)], isGlobal := true } ]
+  tblDefs ++ mkLkSfV2BuiltinMvRodataDefs builtinMv
 
 theorem lk_sf_v2_native_bin_table_ptr_wf : lk_sf_v2_native_bin_table_ptr.Wf := by
   intro _ _ _ _ _ _
@@ -931,12 +1040,25 @@ theorem lk_sf_v2_native_bin_table_count_wf : lk_sf_v2_native_bin_table_count.Wf 
     .load i64 (.var (List.Mem.head _)) fun _ _ =>
       .ret (.cons (.var (List.Mem.head _)) .nil)
 
+theorem lk_sf_v2_builtin_mv_ptr_wf : lk_sf_v2_builtin_mv_ptr.Wf := by
+  intro _ _ _ _ _ _
+  exact .roAddr "lk_sf_v2_builtin_mv_bytes" fun _ _ =>
+    .ret (.cons (.var (List.Mem.head _)) .nil)
+
+theorem lk_sf_v2_builtin_mv_len_wf : lk_sf_v2_builtin_mv_len.Wf := by
+  intro _ _ _ _ _ _
+  exact .roAddr "lk_sf_v2_builtin_mv_len_val" fun _ _ =>
+    .load i64 (.var (List.Mem.head _)) fun _ _ =>
+      .ret (.cons (.var (List.Mem.head _)) .nil)
+
 theorem lkSfV2NbRoAccessor_fns_wf : ∀ f ∈ lkSfV2NbRoAccessor_fns, f.Wf := by
   intro f hf
   simp only [lkSfV2NbRoAccessor_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl
+  rcases hf with rfl | rfl | rfl | rfl
   · exact lk_sf_v2_native_bin_table_ptr_wf
   · exact lk_sf_v2_native_bin_table_count_wf
+  · exact lk_sf_v2_builtin_mv_ptr_wf
+  · exact lk_sf_v2_builtin_mv_len_wf
 
 /-! ## 5. V2 Top-Level Single-File Drivers (`lk_sf_v2_check_*`, Explicit `(64, 128)` + Guard) -/
 
@@ -968,8 +1090,21 @@ extern \"C\" {
   u64 lk_sf_v2_native_bin_cb(LkRuntime *rt, LkWhnfCtx *wctx, u64 e, void *cb_ctx);
   u64 lk_sf_v2_native_bin5_cb(
       LkRuntime *rt, LkWhnfCtx *wctx, u64 e, LkSfNativeBinCtx *nctx, u64 eval_wp_name);
+  u32 lk_sc_check_canon_std3_axiom(BiPool *pool, u64 ci);
   LkSfNativeBinEntry *lk_sf_v2_native_bin_table_ptr(void);
   u64 lk_sf_v2_native_bin_table_count(void);
+  u64 lk_sf_v2_builtin_mv_ptr(void);
+  u64 lk_sf_v2_builtin_mv_len(void);
+}
+
+/* Runtime `<= std3` axiom gate: accepts ONLY the 3 canonical Lean axioms (`propext`,
+   `Classical.choice`, `Quot.sound`) via Layer-1 `lk_sc_check_canon_std3_axiom` (reusing
+   `LK_DECL_AXIOM == LK_CINFO_AXIOM == 0u`; zero allocations). */
+extern \"C\" u32 lk_sf_v2_check_std3_axiom(BiPool *pool, u64 decl) {
+  if (lk_is_scalar(decl) != 0u || lk_decl_kind(decl) != LK_DECL_AXIOM) {
+    return 1u;
+  }
+  return lk_sc_check_canon_std3_axiom(pool, decl);
 }
 
 /* Unified Option-B V2 accelerator callback: tries `.data.rel.ro` NativeBin dispatch first
@@ -1020,6 +1155,9 @@ extern \"C\" u32 lk_sf_v2_check_decl_hooks(
     return 15u;
   }
   if (gd == 0u) {
+    return 13u;
+  }
+  if (lk_sf_v2_check_std3_axiom(pool, decl) == 0u) {
     return 13u;
   }
   u64 ctx_raw = c0_mheap_malloc(&rt->mh, 40ULL);
@@ -1296,6 +1434,18 @@ extern \"C\" u64 lk_sf_v2_check_arena_native(
   }
   return rc;
 }
+
+/* Flagship TRUE 1-input `<= std3` single-file entrypoint: takes ONLY the raw untrusted input file
+   `(file_ptr, file_len)` (ZERO `trusted_mv_ptr` side-input!), reads baked-in `.rodata` `mv_kissat`
+   via PIC `lk_sf_v2_builtin_mv_ptr()` / `lk_sf_v2_builtin_mv_len()`, and checks with depth<=64,
+   M=0, `std3`-only axioms, `(64, 128)` TC bounds, unified NativeBin+CoreVM, and `leaked == 0`. */
+extern \"C\" u64 lk_sf_v2_check_single_file_std3(
+    u64 slab_ptr, u64 slab_len, u64 file_ptr, u64 file_len, u64 out_hits_ptr) {
+  u64 mv_len = lk_sf_v2_builtin_mv_len();
+  u64 mv_ptr = (mv_len != 0ULL) ? lk_sf_v2_builtin_mv_ptr() : 0ULL;
+  return lk_sf_v2_check_arena_native(
+      slab_ptr, slab_len, file_ptr, file_len, mv_ptr, out_hits_ptr);
+}
 "
 
 /-! ## 6. Strictly Acyclic 4-Stage Option-B V2 DAG (ZERO Layer-3a `Env/Inductive*`!) -/
@@ -1320,11 +1470,11 @@ extern \"C\" u64 lk_sf_v2_check_arena_native(
 @[expose] def lkSfV2NbHelperMod : LeanQbe.T.Module :=
   { fns := lkSfV2NbHelper_fns, externs := lkSfV2NbHelperExterns, exits := [] }
 
-/-- **Option-B Layer-3b (`lkSfV2AdLayerMod`, `99` fns):**
+/-- **Option-B Layer-3b (`lkSfV2AdLayerMod`, `104` fns):**
 `SimpleInductV2` (`32` fns) + runtime depth/no-mdata guards (`4` fns) + V2 `AddDecl` adapters (`4`
 fns) + `Env/AddDecl` (`29` fns) + V2 Mode-V callback (`7` fns) + V2 NativeBin 4-arg/5-arg callbacks
-(`9` fns) + PIC `.data.rel.ro` dispatch-table accessors (`2` fns) + V2 top-level unified drivers
-(`12` fns). ZERO `Env/Inductive*` or `Env/InductiveNested*` functions! -/
+(`10` fns) + PIC `.data.rel.ro`/`.rodata` accessors (`4` fns) + V2 top-level unified drivers
+(`14` fns). ZERO `Env/Inductive*` or `Env/InductiveNested*` functions! -/
 @[expose] def lkSfV2AdLayer_fns : List Fn :=
   lkSfV2SimpleInd_fns ++ lkSfV2GuardSrc_fns ++ lkSfV2AdCbSrc_fns ++ lkAddDecl_fns ++
   lkSfV2ModeVSrc_fns ++ lkSfV2NbCbSrc_fns ++ lkSfV2NbRoAccessor_fns ++ lkSfV2EntrySrc_fns
@@ -1367,7 +1517,7 @@ fns) + `Env/AddDecl` (`29` fns) + V2 Mode-V callback (`7` fns) + V2 NativeBin 4-
     LeanQbe.T.Module :=
   { lkSfV2FullMod with rodata := mkLkSfV2NativeBinRodataDefs tableSym entries }
 
-/-- All newly authored V2 Layer-3b glue functions (`32 + 4 + 4 + 7 + 9 + 2 + 12 = 70` fns). -/
+/-- All newly authored V2 Layer-3b glue functions (`32 + 4 + 4 + 7 + 10 + 4 + 14 = 75` fns). -/
 @[expose] def lkSfV2OwnGlue_fns : List Fn :=
   lkSfV2SimpleInd_fns ++ lkSfV2GuardSrc_fns ++ lkSfV2AdCbSrc_fns ++
   lkSfV2ModeVSrc_fns ++ lkSfV2NbCbSrc_fns ++ lkSfV2NbRoAccessor_fns ++ lkSfV2EntrySrc_fns
@@ -1379,12 +1529,14 @@ fns) + `Env/AddDecl` (`29` fns) + V2 Mode-V callback (`7` fns) + V2 NativeBin 4-
   , "lk_sf_v2_mode_v_check_proof", "lk_sf_v2_mode_v_cb"
   , "lk_sf_v2_nb_check_proof", "lk_sf_v2_native_bin_cb", "lk_sf_v2_native_bin5_cb"
   , "lk_sf_v2_native_bin_table_ptr", "lk_sf_v2_native_bin_table_count"
-  , "lk_sf_v2_accel_cb"
+  , "lk_sf_v2_builtin_mv_ptr", "lk_sf_v2_builtin_mv_len"
+  , "lk_sf_v2_check_std3_axiom", "lk_sf_v2_accel_cb"
   , "lk_sf_v2_check_decl_hooks", "lk_sf_v2_check_decl"
   , "lk_sf_v2_check_decls_hooks", "lk_sf_v2_check_decls"
   , "lk_sf_v2_check_file_from_empty", "lk_sf_v2_check_file_mode_v_with_jit"
   , "lk_sf_v2_check_file_mode_v", "lk_sf_v2_run_arena_decoded"
-  , "lk_sf_v2_check_decls_native", "lk_sf_v2_check_file_native", "lk_sf_v2_check_arena_native"
+  , "lk_sf_v2_check_decls_native", "lk_sf_v2_check_file_native"
+  , "lk_sf_v2_check_arena_native", "lk_sf_v2_check_single_file_std3"
   ]
 
 end
@@ -1394,12 +1546,12 @@ end
 #guard lkSfV2GuardSrc_fns.length == 4
 #guard lkSfV2AdCbSrc_fns.length == 4
 #guard lkSfV2ModeVSrc_fns.length == 7
-#guard lkSfV2NbCbSrc_fns.length == 9
-#guard lkSfV2NbRoAccessor_fns.length == 2
-#guard lkSfV2EntrySrc_fns.length == 12
+#guard lkSfV2NbCbSrc_fns.length == 10
+#guard lkSfV2NbRoAccessor_fns.length == 4
+#guard lkSfV2EntrySrc_fns.length == 14
 #guard lkSfV2NbHelper_fns.length == 13
-#guard lkSfV2OwnGlue_fns.length == 70
-#guard lkSfV2AdLayer_fns.length == 99
+#guard lkSfV2OwnGlue_fns.length == 75
+#guard lkSfV2AdLayer_fns.length == 104
 #guard lkSfV2FullMod.rodata.all RodataDef.alignOk
 #guard (lkSfV2FullMod.rodata.map RodataDef.name).eraseDups.length == lkSfV2FullMod.rodata.length
 #guard lkSfV2AdLayer_fns.all Fn.noStackAlloc
@@ -1523,6 +1675,8 @@ end
 #assert_std3 lkSfV2NbCbSrc_fns_wf
 #assert_std3 lk_sf_v2_native_bin_table_ptr_wf
 #assert_std3 lk_sf_v2_native_bin_table_count_wf
+#assert_std3 lk_sf_v2_builtin_mv_ptr_wf
+#assert_std3 lk_sf_v2_builtin_mv_len_wf
 #assert_std3 lkSfV2NbRoAccessor_fns_wf
 #assert_std3 lkSfV2EntrySrc_fns_wf
 #assert_std3 lkSfV2NbHelper_fns_wf

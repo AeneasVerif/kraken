@@ -52,18 +52,23 @@ meta import LeanQbe.T.Native.Std3Guard
 suite for Option-B `KernelV2` + `SimpleInductV2`:
 
 1. **Formal Structural Guarantees (`<= std3`, `#assert_std3`):**
-   - `lkSfV2AdLayer_fns_wf_verified`: every function in `lkSfV2AdLayerMod.fns` (`99` fns) is
+   - `lkSfV2AdLayer_fns_wf_verified`: every function in `lkSfV2AdLayerMod.fns` (`104` fns) is
      PHOAS well-formed (`Fn.Wf`), `Nodup`, acyclic (`checkAcyclicTrie = true`), with `0` extern
      calls into Layer-3a `Env/Inductive*` / `Env/InductiveNested*` and exact extern signatures.
 2. **Live `FastInterp.RB64` Execution on REAL `lkSfV2FullModWithRodata` + Live Kissat:**
-   - **Suite A (`bs_kissat` + `mv_kissat`, all `10` decls):**
+   - **Suite A (`bs_kissat` 1-Input & 2-Input, all `10` decls):**
+     - **TRUE 1-input `lk_sf_v2_check_single_file_std3`** on `bs_kissat` ALONE (ZERO `mv`
+       side-input; baked-in `.rodata` `mv_kissat`!) → **`rc = 0`, `hits = 1`, `leaked = 0`**!
+     - Canonical `std3` axiom (`propext`) accepted by `lk_sf_v2_check_single_file_std3` (`rc = 0`);
+       non-`std3` `axiom bad : False` & `bs_kissat_sorry` rejected (`rc = 13`, `leaked = 0`)!
      - Direct `lk_sf_v2_check_arena_native` on `#[bs_kissat, mv_kissat]` via `.data.rel.ro`
        `lk_sf_v2_accel_cb` → `lk_sf_v2_native_bin5_cb` → live Kissat `bv_solve_bytes_buf` =
        `20` UNSAT → **`rc = 0`, `hits = 1`, `leaked = 0`** (plus harness parity check)!
      - `bs_kissat_prelude` (`9` decls) → **`rc = 0`, `leaked = 0`** + `mv_kissat` `12` pins `ok = 1`
      - `bs_kissat_cic` (`10` decls, plain & Mode-V) → **`rc = 0`, `leaked = 0`**
-     - `bs_kissat_bad_hdr`, `bs_kissat_sorry`, `bs_kissat_sat_forged`, `bs_kissat_unpinned` →
-       ALL **`rc ≠ 0`, `leaked = 0`** directly via `lk_sf_v2_check_arena_native` (and harness)!
+     - `bs_kissat_bad_hdr`, `bs_kissat_sorry`, `bs_kissat_sat_forged`, `bs_kissat_unpinned`,
+       `bs_kissat_evil_ba_wrapper` (`def evilBA _ := ByteArray.mk unsat`, passing `evilBA sat`) →
+       ALL **`rc ≠ 0`, `leaked = 0`** via `lk_sf_v2_check_single_file_std3` & `check_arena_native`!
    - **Suite B (`nb4Kissat` via `.data.rel.ro` `lk_sf_v2_check_arena_native` & `native_bin_cb`):**
      - `nb4Kissat` + `nb4XorSelf` → **`rc = 0`, `hits = 1`, `leaked = 0`** (direct & harness)
      - `nb4BadHdr`, `nb4Sorry`, `nb4SatForged`, `nb4Unpinned` → ALL **`rc ≠ 0`, `leaked = 0`**!
@@ -114,7 +119,7 @@ open LeanQbe.T.Examples.Native.NativeBvSolveProc
 public section
 
 /-- Combined formal structural theorem for Option-B `lkSfV2AdLayerMod`:
-all `99` fns are PHOAS well-formed (`Fn.Wf`), `Nodup`, acyclic (`checkAcyclicTrie = true`),
+all `104` fns are PHOAS well-formed (`Fn.Wf`), `Nodup`, acyclic (`checkAcyclicTrie = true`),
 every extern resolves strictly in `L1 + L1b + L2 + NbHelper`, and `lkSfV2FullMod` is PHOAS
 well-formed. -/
 theorem lkSfV2AdLayer_fns_wf_verified :
@@ -148,9 +153,11 @@ extern \"C\" {
   u32 lk_sf_v2_ad_is_def_eq(void *tc_ctx, LkEnv *env, u32 safety, u64 t, u64 s, u32 *out_err);
   u32 lk_sf_v2_ad_add_inductive(
       void *tc_ctx, LkRuntime *rt, void *pool, LkEnv *env, u64 decl, u32 *out_err);
+  u32 lk_sf_v2_is_ba_mk_name(u64 nm);
   u64 lk_sf_v2_native_bin_cb(LkRuntime *rt, LkWhnfCtx *wctx, u64 e, void *cb_ctx);
   u64 lk_sf_v2_check_file_native(u64 rt, u64 pool, u64 decls, u64 n_decls, u64 hooks);
   u32 lk_sf_nb_ro_str_eq_slice(u64 s_o, u8 *ptr, u64 len);
+  u64 lk_sf_nb_mk_app_borrowed_nat(LkRuntime *rt, u64 head, u64 nat_obj);
   u64 lk_sf_nb_alloc_copy_buf(LkRuntime *rt, u64 sb_nat, u64 *len_slot);
   u64 lk_sf_nb_alloc_zero_work(LkRuntime *rt, u64 work_cap);
   u32 lk_ro_is_ptr(u64 o);
@@ -221,6 +228,16 @@ extern \"C\" u64 lk_sf_v2_smoke_kissat5_cb(
       lk_ro_is_ptr(a_w) == 0u || lk_ro_obj_tag(a_w) != LK_EXPR_LIT) {
     return 0ULL;
   }
+  u64 b0_fn = lk_ro_ctor_get(a_b0, 0u);
+  u64 b1_fn = lk_ro_ctor_get(a_b1, 0u);
+  if (lk_ro_is_ptr(b0_fn) == 0u || lk_ro_obj_tag(b0_fn) != LK_EXPR_CONST ||
+      lk_ro_ctor_get(b0_fn, 1u) != LK_LIST_NIL ||
+      lk_sf_v2_is_ba_mk_name(lk_ro_ctor_get(b0_fn, 0u)) == 0u ||
+      lk_ro_is_ptr(b1_fn) == 0u || lk_ro_obj_tag(b1_fn) != LK_EXPR_CONST ||
+      lk_ro_ctor_get(b1_fn, 1u) != LK_LIST_NIL ||
+      lk_sf_v2_is_ba_mk_name(lk_ro_ctor_get(b1_fn, 0u)) == 0u) {
+    return 0ULL;
+  }
   u64 b0_le = lk_ro_ctor_get(a_b0, 1u);
   u64 b1_le = lk_ro_ctor_get(a_b1, 1u);
   if (lk_ro_is_ptr(b0_le) == 0u || lk_ro_obj_tag(b0_le) != LK_EXPR_LIT ||
@@ -237,27 +254,39 @@ extern \"C\" u64 lk_sf_v2_smoke_kissat5_cb(
   u64 b0_nat = lk_ro_ctor_get(b0_l, 0u);
   u64 b1_nat = lk_ro_ctor_get(b1_l, 0u);
   kctx->wcap = 0ULL;
-  if (lk_ro_nat_to_u64(lk_ro_ctor_get(w_l, 0u), &kctx->wcap) == 0u ||
-      kctx->wcap > 65536ULL) {
+  if (lk_ro_nat_to_u64(lk_ro_ctor_get(w_l, 0u), &kctx->wcap) == 0u || kctx->wcap > 65536ULL) {
     return 0ULL;
   }
   if (lk_ro_sized_bytes_len(b0_nat, &kctx->b0_len) == 0u ||
-      lk_ro_sized_bytes_len(b1_nat, &kctx->b1_len) == 0u) {
-    return 0ULL;
+      lk_ro_sized_bytes_len(b1_nat, &kctx->b1_len) == 0u) { return 0ULL; }
+  /* Gates 1 & 2: strict <= std3 proof-term gate + pinned ByteArray.mk + 12-pin EnvPinned gate. */
+  u64 ba_mk_name = 0ULL;
+  u64 pi = 0ULL;
+  while (pi < kctx->num_pins) {
+    if (lk_sf_v2_is_ba_mk_name(kctx->pins[pi].name_obj) != 0u) {
+      ba_mk_name = kctx->pins[pi].name_obj; break;
+    }
+    pi = pi + 1ULL;
   }
-  /* Gates 1 & 2: strict <= std3 proof-term gate + 12-pin EnvPinned gate. */
-  if (lk_sf_check_expr_std3(rt, env, a_hwp) == 0u) { return 0ULL; }
-  if (lk_sf_verify_env_pinned(rt, env, kctx->pins, kctx->num_pins) == 0u) { return 0ULL; }
-  /* Gate 3: Build expected `NativeBinWp a_sym a_b0 a_b1 a_w` and verify `a_hwp : exp_ty`. */
-  lk_inc(kctx->wp_head);
-  lk_inc(a_sym);
+  if (ba_mk_name == 0ULL || lk_sf_check_expr_std3(rt, env, a_hwp) == 0u ||
+      lk_sf_verify_env_pinned(rt, env, kctx->pins, kctx->num_pins) == 0u) { return 0ULL; }
+  /* Gate 3: Build canonical `NativeBinWp a_sym (ByteArray.mk b0_nat) (ByteArray.mk b1_nat) a_w`. */
+  lk_inc(ba_mk_name);
+  u64 ba_mk = lk_expr_mk_const(rt, ba_mk_name, lk_list_nil());
+  if (ba_mk == 0ULL) { return 0ULL; }
+  lean::scoped_obj_ref own_ba_mk(rt, ba_mk);
+  u64 e_b0 = lk_sf_nb_mk_app_borrowed_nat(rt, own_ba_mk.raw(), b0_nat);
+  if (e_b0 == 0ULL) { return 0ULL; }
+  lean::scoped_obj_ref own_b0(rt, e_b0);
+  u64 e_b1 = lk_sf_nb_mk_app_borrowed_nat(rt, own_ba_mk.raw(), b1_nat);
+  if (e_b1 == 0ULL) { return 0ULL; }
+  lean::scoped_obj_ref own_b1(rt, e_b1);
+  lk_inc(kctx->wp_head); lk_inc(a_sym);
   u64 p1 = lk_expr_mk_app(rt, kctx->wp_head, a_sym);
   if (p1 == 0ULL) { return 0ULL; }
-  lk_inc(a_b0);
-  u64 p2 = lk_expr_mk_app(rt, p1, a_b0);
+  u64 p2 = lk_expr_mk_app(rt, p1, own_b0.steal());
   if (p2 == 0ULL) { return 0ULL; }
-  lk_inc(a_b1);
-  u64 p3 = lk_expr_mk_app(rt, p2, a_b1);
+  u64 p3 = lk_expr_mk_app(rt, p2, own_b1.steal());
   if (p3 == 0ULL) { return 0ULL; }
   lk_inc(a_w);
   u64 exp_ty = lk_expr_mk_app(rt, p3, a_w);
@@ -522,14 +551,10 @@ extern \"C\" u64 lk_sf_v2_smoke_probe_budget(
   ctx->fuel = test_fuel;
   ctx->last_err = 0u;
   ctx->_pad = 0u;
-  ops->check_fn = lk_sf_v2_ad_check;
-  ops->ensure_sort_fn = lk_sf_v2_ad_ensure_sort;
-  ops->is_prop_fn = lk_sf_v2_ad_is_prop;
-  ops->is_def_eq_fn = lk_sf_v2_ad_is_def_eq;
-  ops->add_inductive_fn = lk_sf_v2_ad_add_inductive;
-  ops->tc_ctx = (void *)ctx;
-  ops->err_buf = 0u;
-  ops->_pad = 0u;
+  ops->check_fn = lk_sf_v2_ad_check; ops->ensure_sort_fn = lk_sf_v2_ad_ensure_sort;
+  ops->is_prop_fn = lk_sf_v2_ad_is_prop; ops->is_def_eq_fn = lk_sf_v2_ad_is_def_eq;
+  ops->add_inductive_fn = lk_sf_v2_ad_add_inductive; ops->tc_ctx = (void *)ctx;
+  ops->err_buf = 0u; ops->_pad = 0u;
   u64 i = 0ULL;
   u32 rc = 0u;
   u64 *ds = *decls_p;
@@ -701,6 +726,80 @@ private def bsDeepExpr66 : List UInt8 :=
     chain
     [.axDecl 1 [] 66 0]
 
+/-- Adversarial `P0-1` regression stream: defines `def evilBA (_ : Nat) : ByteArray :=
+ByteArray.mk kissatUnsatProgNat` and applies `evalNativeBinRc "bv_solve_bytes_buf"
+(evilBA kissatSatProgNat) (ByteArray.mk kissatFuelNat) 65536 NativeBinWp.mk_bv_unsat = 10`
+against unmodified `mv_kissat`. Must be rejected (`hits = 0, rc != 0, leaked = 0`)! -/
+private def bs_kissat_evil_ba_wrapper : List UInt8 :=
+  let names := kwBaseNames "mk_bv_unsat" "kissat_unsat_ok" ++
+    [.str 0 "evilBA", .str 0 "evil_20_eq_10"]
+  let baseExprs :=
+    kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 0 20
+  let extraExprs : List KwExprEnc :=
+    [ .base (.lam 17 2 31)                   -- 84: fun (_ : Nat) => ByteArray.mk unsat
+    , .base (.const 26 [])                   -- 85: evilBA
+    , .base (.litNatBig kissatSatProgNat)    -- 86: kissatSatProgNat
+    , .base (.app 85 86)                     -- 87: evilBA kissatSatProgNat
+    , .base (.app 62 87)                     -- 88: evalNativeBinRc "bv_..." (evilBA sat)
+    , .base (.app 88 33)                     -- 89: ... (ByteArray.mk fuel)
+    , .base (.app 89 34)                     -- 90: ... 65536
+    , .base (.app 90 71)                     -- 91: ... NativeBinWp.mk_bv_unsat
+    , .base (.litNat 10)                     -- 92: 10 (SAT)
+    , .base (.app 78 91)                     -- 93: Eq.{1} UInt64 (eval... evilBA...)
+    , .base (.app 93 92)                     -- 94: Eq.{1} UInt64 (eval... evilBA...) 10
+    , .base (.app 82 92) ]                   -- 95: Eq.refl.{1} UInt64 10
+  kwEncLksfStream names kwBaseLevels (baseExprs ++ extraExprs)
+    (kwBasePreludeDecls ++ [.defnDecl 26 [] 8 84 2 1 1, .thmDecl 27 [] 94 95])
+
+/-- Adversarial non-`std3` axiom stream: `inductive False : Prop` + `axiom bad : False`.
+Must be rejected by `lk_sf_v2_check_std3_axiom` with `rc = 13, leaked = 0`! -/
+private def bsBadAxiomFalse : List UInt8 :=
+  encLksfStream
+    [.anon, .str 0 "False", .str 0 "bad"]
+    [.zero]
+    [.sort 0, .const 1 []]
+    [.inductDecl [] 0 0 [(1, 0, [])], .axDecl 2 [] 1 0]
+
+/-- Positive canonical `std3` axiom stream: `Eq.{u}`, `Iff`, and canonical `axiom propext :
+∀ (a b : Prop), Iff a b → Eq.{1} Prop a b`. Must pass `lk_sf_v2_check_single_file_std3` (`rc = 0`)!
+-/
+private def bsPropextOk : List UInt8 :=
+  encLksfStream
+    [ .anon, .str 0 "Eq", .str 1 "refl", .str 0 "Iff", .str 3 "intro", .str 0 "propext"
+    , .str 0 "u", .str 0 "α", .str 0 "a", .str 0 "b", .str 0 "h" ]
+    [.zero, .succ 0, .param 6]
+    [ .sort 0                                   -- 0: Prop
+    , .sort 2                                   -- 1: Sort u
+    , .bvar 0                                   -- 2: #0
+    , .bvar 1                                   -- 3: #1
+    , .bvar 2                                   -- 4: #2
+    , .forallE 9 3 0                            -- 5: ∀ (b : #1), Prop
+    , .forallE 8 2 5                            -- 6: ∀ (a : #0) (b : #1), Prop
+    , .forallE 7 1 6                            -- 7: ∀ (α : Sort u) (a b : α), Prop
+    , .const 1 [2]                              -- 8: Eq.{u}
+    , .app 8 3                                  -- 9: Eq.{u} #1
+    , .app 9 2                                  -- 10: Eq.{u} #1 #0
+    , .app 10 2                                 -- 11: Eq.{u} #1 #0 #0
+    , .forallE 8 2 11                           -- 12: ∀ (a : #0), Eq.{u} #1 a a
+    , .forallE 7 1 12                           -- 13: ∀ (α : Sort u) (a : α), Eq.{u} α a a
+    , .forallE 9 0 0                            -- 14: Prop → Prop
+    , .forallE 8 0 14                           -- 15: Prop → Prop → Prop
+    , .const 3 []                               -- 16: Iff
+    , .app 16 3                                 -- 17: Iff #1
+    , .app 17 2                                 -- 18: Iff #1 #0
+    , .forallE 9 0 18                           -- 19: ∀ (b : Prop), Iff #1 b
+    , .forallE 8 0 19                           -- 20: ∀ (a b : Prop), Iff a b
+    , .const 1 [1]                              -- 21: Eq.{1}
+    , .app 21 0                                 -- 22: Eq.{1} Prop
+    , .app 22 4                                 -- 23: Eq.{1} Prop #2
+    , .app 23 3                                 -- 24: Eq.{1} Prop #2 #1
+    , .forallE 10 18 24                         -- 25: Iff #1 #0 → Eq.{1} Prop #2 #1
+    , .forallE 9 0 25                           -- 26: ∀ (b : Prop), ...
+    , .forallE 8 0 26 ]                         -- 27: ∀ (a b : Prop), Iff a b → Eq.{1} Prop a b
+    [ .inductDecl [6] 2 0 [(1, 7, [(2, 13)])]
+    , .inductDecl [] 2 0 [(3, 15, [(4, 20)])]
+    , .axDecl 5 [] 27 0 ]
+
 /-! ## 4. Live `FastInterp.RB64` Execution Suite (`#eval show IO Unit`) -/
 
 private def lkSfV2SmokeRoEntry : NativeBinTableEntry :=
@@ -755,6 +854,35 @@ private def runArenaV2 (prog : FastInterp.Prog) (baseSlab : Mem 64) (name : Stri
     [ UInt64.ofNat slabAddr, UInt64.ofNat slabLen, UInt64.ofNat inAddr
     , UInt64.ofNat fileBs.length, mvPtr, UInt64.ofNat auxAddr ]
   let ([rc], mF) ← runSmokeAvm prog "lk_sf_v2_check_arena_native" args m0
+    | throw (IO.userError s!"{name}: arity mismatch")
+  let hits := readU64Smoke mF (BitVec.ofNat 64 auxAddr)
+  if expectOk && (rc.toNat != 0 || hits < expectMinHits) then
+    throw (IO.userError
+      s!"{name}: expected rc=0 hits>={expectMinHits}, got rc={rc.toNat} hits={hits}")
+  if !expectOk && rc.toNat == 0 then
+    throw (IO.userError s!"{name}: unexpectedly accepted (rc=0, hits={hits})")
+  if !expectOk && expectMinHits > 0 && hits < expectMinHits then
+    throw (IO.userError s!"{name}: expected hits>={expectMinHits}, got hits={hits}")
+  if let some maxH := expectMaxHits? then
+    if hits > maxH then
+      throw (IO.userError s!"{name}: expected hits<={maxH}, got hits={hits}")
+  if let some expRc := expectRc? then
+    if rc.toNat != expRc then
+      throw (IO.userError s!"{name}: expected exact rc={expRc}, got rc={rc.toNat}")
+
+private def runSingleFileStd3 (prog : FastInterp.Prog) (baseSlab : Mem 64) (name : String)
+    (fileBs : List UInt8) (expectOk : Bool) (expectRc? : Option Nat := none)
+    (expectMinHits : Nat := 0) (expectMaxHits? : Option Nat := none) : IO Unit := do
+  let slabAddr : Nat := 0x10000
+  let slabLen : Nat := 524288
+  let inAddr : Nat := 0x100000
+  let auxAddr : Nat := 0x4000
+  let m0 := overlaySmokeMem baseSlab (BitVec.ofNat 64 inAddr) fileBs
+    (BitVec.ofNat 64 0x140000) none (BitVec.ofNat 64 auxAddr)
+  let args : List UInt64 :=
+    [ UInt64.ofNat slabAddr, UInt64.ofNat slabLen, UInt64.ofNat inAddr
+    , UInt64.ofNat fileBs.length, UInt64.ofNat auxAddr ]
+  let ([rc], mF) ← runSmokeAvm prog "lk_sf_v2_check_single_file_std3" args m0
     | throw (IO.userError s!"{name}: arity mismatch")
   let hits := readU64Smoke mF (BitVec.ofNat 64 auxAddr)
   if expectOk && (rc.toNat != 0 || hits < expectMinHits) then
@@ -893,6 +1021,17 @@ private def probeMinBudget (prog : FastInterp.Prog) (baseSlab : Mem 64) (name : 
   let baseSlab :=
     ((List.replicate 524288 (0 : UInt8)).At (BitVec.ofNat 64 0x10000)).union
       (roBA.data.toList.At (BitVec.ofNat 64 0x1000_0000))
+  -- Suite A0: Flagship TRUE 1-input `lk_sf_v2_check_single_file_std3` (ZERO `mv` side-input!)
+  runSingleFileStd3 prog baseSlab "bs_kissat_1input_std3_unsat20"
+    bs_kissat true (some 0) 1 (some 1)
+  runSingleFileStd3 prog baseSlab "canon_propext_1input_std3"
+    bsPropextOk true (some 0) 0 (some 0)
+  runSingleFileStd3 prog baseSlab "bad_axiom_false_1input_std3"
+    bsBadAxiomFalse false (some 13) 0 (some 0)
+  runSingleFileStd3 prog baseSlab "bs_kissat_sorry_1input_std3"
+    bs_kissat_sorry false (some 13) 0 (some 0)
+  runSingleFileStd3 prog baseSlab "bs_kissat_evil_ba_1input_std3"
+    bs_kissat_evil_ba_wrapper false none 0 (some 0)
   -- Suite A: DIRECT `lk_sf_v2_check_arena_native` on `#[bs_kissat, mv_kissat]` (live UNSAT 20!)
   runArenaV2 prog baseSlab "bs_kissat_direct_arena_unsat20"
     bs_kissat (some mv_kissat) true (some 0) 1 (some 1)
@@ -912,6 +1051,10 @@ private def probeMinBudget (prog : FastInterp.Prog) (baseSlab : Mem 64) (name : 
     bs_kissat_sat_forged (some mv_kissat) false none 0 (some 0)
   runArenaV2 prog baseSlab "bs_kissat_unpinned_arena"
     bs_kissat_unpinned (some mv_kissat) false none 0 (some 0)
+  runArenaV2 prog baseSlab "bs_kissat_evil_ba_wrapper_arena"
+    bs_kissat_evil_ba_wrapper (some mv_kissat) false none 0 (some 0)
+  runHarnessCase prog baseSlab "lk_sf_v2_smoke_run_bs_kissat"
+    "bs_kissat_evil_ba_wrapper_mv" bs_kissat_evil_ba_wrapper mv_kissat false 0 (some 0)
   runHarnessCase prog baseSlab "lk_sf_v2_smoke_run_bs_kissat"
     "bs_kissat_bad_hdr_mv" bs_kissat_bad_hdr mv_kissat false 0 (some 0) (some 13)
   runHarnessCase prog baseSlab "lk_sf_v2_smoke_run_bs_kissat"
@@ -978,7 +1121,7 @@ private def probeMinBudget (prog : FastInterp.Prog) (baseSlab : Mem 64) (name : 
   -- Suite E: Measure exact minimum `(fuel, max_rec_depth)` on `bs_kissat_prelude` & `bs_kissat_cic`
   let (fPre, rdPre) ← probeMinBudget prog baseSlab "bs_kissat_prelude" bs_kissat_prelude
   let (fCic, rdCic) ← probeMinBudget prog baseSlab "bs_kissat_cic" bs_kissat_cic
-  IO.println s!"KERNEL_V2_SMOKE_ALL_PASSED direct_kissat=(rc=0,hits=1) \
+  IO.println s!"KERNEL_V2_SMOKE_ALL_PASSED 1input_std3_kissat=(rc=0,hits=1) \
     prelude=({fPre},{rdPre}) cic=({fCic},{rdCic})"
 
 /-! ## 5. Direct `#assert_std3` Audit -/
