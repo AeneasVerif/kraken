@@ -5,14 +5,13 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.CommRing.IntMulLemmas
-import LeanQbe.T.Logic.FrameCalcExt.LoopTacticLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 
 /-!
 # `GrindCheckers.CommRing.IntMulRowProofs`: Profile B Row Multiplication WP Proof
 
 Defines `intMulRowSpec15` (incorporating `crp_int_mul`'s scratch slot `15` allowance) and proves
-`crp_int_mul_row_wp` (`<= std3`, `0` sorry).
+`crp_int_mul_row_wp` (`<= std3`).
 -/
 
 set_option autoImplicit false
@@ -20,9 +19,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
 open Std Std.ExtHashMap Lean.Grind Lean.Grind.CommRing
-open LeanQbe.T LeanQbe.T.FC.Ext
-
-open LeanQbe.T.Examples.GrindCheckers.Common
+open LeanQbe.T LeanQbe.T.Examples.GrindCheckers.Common
 /-- Contract for `crp_int_mul_row(work, unit, ma, ca, bbase, blen)` allowing scratch slot `15`. -/
 @[expose] public def intMulRowSpec15 : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun ⟨work, unit, ma, ca, bbase, blen, ⟨⟩⟩ mem Q _ =>
@@ -72,33 +69,27 @@ public theorem crp_int_mul_row_wp (Γ : Env)
   rintro ⟨(work : BitVec 64), (unit : BitVec 64), (ma : BitVec 64), (ca : BitVec 64),
       (bbase : BitVec 64), (blen : BitVec 64), ⟨⟩⟩ mem Q X hspec
   rcases hspec with ⟨hdr, pool, tmon, tcoef, tmpMon, tmpCoef, ix, ix2, bnPool, bnA, bnB, bnOut,
-    R, hs⟩
-  rcases hs with ⟨hm, hmtop1, hmtopLe, hp0, hb1, hbLe, hfit0, hbbnd, hmaV, hcaV, hv0, hQ⟩
-  have hspH := intWorkMem_split_hdr hm
-  have hhL := hspH.1; have hpL := hspH.2.1; have htmL := hspH.2.2.1
-  have htcL := hspH.2.2.2.1; have hbpL := hspH.2.2.2.2.1; have hu58 := hspH.2.2.2.2.2.2.1
-  rcases hspH.2.2.2.2.2.2.2 with ⟨Rhdr, hsepH, _⟩
-  clear hspH
+    R, hm, hmtop1, hmtopLe, hp0, hb1, hbLe, hfit0, hbbnd, hmaV, hcaV, hv0, hQ⟩
+  obtain ⟨hhL, hpL, htmL, htcL, hbpL, _, hu58, Rhdr, hsepH, _⟩ := intWorkMem_split_hdr hm
   have hh0 : 0 < hdr.length := hhL ▸ by decide
   have hh1 : 1 < hdr.length := hhL ▸ by decide
   have hh14 : 14 < hdr.length := hhL ▸ by decide
   have hmtopEq : hdr[0]'hh0 = hdr.getD 0 0#64 := bv64_getElem_getD0 hdr hh0 rfl
   have httopEq : hdr[1]'hh1 = hdr.getD 1 0#64 := bv64_getElem_getD0 hdr hh1 rfl
   have hcntEq : hdr[14]'hh14 = hdr.getD 14 0#64 := bv64_getElem_getD0 hdr hh14 rfl
+  have h3uLt58 : 3 * unit.toNat < 2 ^ 58 :=
+    Nat.lt_of_le_of_lt (Nat.le_trans (Nat.mul_le_mul_right _ (by decide : 3 ≤ 16))
+      (Nat.le_add_left _ 2048)) hu58
   have huLt64 : unit.toNat < 2 ^ 64 :=
-    Nat.lt_trans (Nat.lt_of_le_of_lt
-      (Nat.le_trans (Nat.le_mul_of_pos_left _ (by decide : 0 < 16))
-        (Nat.le_add_left _ 2048)) hu58) (by decide)
+    Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_left _ (by decide : 0 < 3)) h3uLt58)
+      (by decide)
   have hremEq : (unit - hdr[1]'hh1).toNat = unit.toNat - (hdr[1]'hh1).toNat :=
     BitVec.toNat_sub_of_le (BitVec.le_def.mpr
-      (by rw [httopEq]; exact Nat.le_trans (Nat.le_add_right _ _) hfit0))
+      (httopEq ▸ Nat.le_trans (Nat.le_add_right _ _) hfit0))
   have hmcapEq : (3 * unit).toNat = 3 * unit.toNat := by
     rw [BitVec.toNat_mul, show (3 : BitVec 64).toNat = 3 from rfl,
-      Nat.mod_eq_of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt
-        (Nat.le_trans (Nat.mul_le_mul_right _ (by decide : 3 ≤ 16))
-          (Nat.le_add_left _ 2048)) hu58) (by decide))]
-  unfold Func.wp crp_int_mul_row_body
-  dsimp only [op1, op2]
+      Nat.mod_eq_of_lt (Nat.lt_trans h3uLt58 (by decide))]
+  dsimp only [Func.wp, crp_int_mul_row_body, op1, op2]
   refine wp_mul_add (wp_step_mul_i64 (wp_mul_add (wp_mul_add (wp_step_mul_i64 ?_))))
   refine wp_mul_add (wp_load_array64 (i := 0) (addr_mul8_imm work 0) hh0 hsepH ?_)
   refine wp_mul_add (wp_load_array64 (i := 1) (addr_mul8_imm work 1) hh1 hsepH ?_)
@@ -137,16 +128,10 @@ public theorem crp_int_mul_row_wp (Γ : Env)
     (fun J ((mtop : BitVec 64), (cnt : BitVec 64), (j : BitVec 64), ()) ml hinv ih => ?_)
   · rw [wp_jump]; dsimp only [vals, Arg.val]
     refine hJ _ mem ⟨hdr, pool, tmon, tcoef, bnPool, bnA, bnB, bnOut, hm, Nat.zero_le _,
-      fun _ _ _ _ _ _ => rfl,
-      by rw [hmtopEq]; exact Nat.le_refl _, by rw [hmtopEq]; exact hmtopLe,
-      rfl, Nat.le_refl _, hbLe, rfl,
-      by rw [hcntEq]; exact Nat.le_refl _,
-      by rw [hcntEq]; exact hfit0, rfl, rfl,
-      by rw [hmtopEq, hcntEq]; exact hv0,
-      fun ctx => by
-        rw [hcntEq]
-        simp only [show (0 : BitVec 64).toNat = 0 from rfl, polySlice_zero, polyDenB,
-          Semiring.mul_zero, AddCommMonoid.add_zero]⟩
+      fun _ _ _ _ _ _ => rfl, hmtopEq ▸ Nat.le_refl _, hmtopEq ▸ hmtopLe, rfl, Nat.le_refl _, hbLe,
+      rfl, hcntEq ▸ Nat.le_refl _, hcntEq ▸ hfit0, rfl, rfl, hmtopEq ▸ hcntEq ▸ hv0, fun ctx => by
+        rw [hcntEq, show (0 : BitVec 64).toNat = 0 from rfl, polySlice_zero]
+        dsimp only [polyDenB]; rw [Semiring.mul_zero, AddCommMonoid.add_zero]⟩
   · rcases hinv with ⟨hdr1, pool1, tm1, tc1, bnPool1, bnA1, bnB1, bnOut1, hwm1, hjle,
       hh1Oth, hmLe, hmU, hp1Pref, hbLe1, hbU1, hbp1Pref, hcntLe, hfit, htm1Pref, htc1Pref,
       hv1, hden1⟩
@@ -181,9 +166,7 @@ public theorem crp_int_mul_row_wp (Γ : Env)
         bnPool1, bnA1, bnB1, bnOut1, R, hwm1, Nat.le_trans hb1 hbLe1, hbU1, hcaV1, hcbV1, ?_⟩
       intro c hdr2 bnPool2 bnA2 bnB2 bnOut2 m2 hm2 hh2Oth hbLe2 hbU2 hbp2Pref hmulP
       dsimp only [vals, Tup.map, Arg.val] at hm2 hh2Oth hbLe2 hbU2 hbp2Pref hmulP ⊢
-      refine wp_jnz_eq
-        (fun _ => hQ 0#64 hdr2 pool1 tm1 tc1 bnPool2 bnA2 bnB2 bnOut2 m2 hm2
-          (fun h => absurd rfl h))
+      refine wp_jnz_eq (fun _ => hQ 0#64 _ _ _ _ _ _ _ _ m2 hm2 (fun h => absurd rfl h))
         fun hcnz => ?_
       have hj1 : (j + 1).toNat = j.toNat + 1 :=
         Common.bv64_add1_toNat j (Nat.lt_of_le_of_lt
@@ -204,7 +187,8 @@ public theorem crp_int_mul_row_wp (Γ : Env)
           rw [← hcaE, ← hcbE, ← hcVal, hc1]; rfl
         refine wp_step_add_i64 ?_
         rw [wp_jump]; dsimp only [vals, Arg.val]
-        refine ih (mtop, cnt, j + 1, ()) m2 (by dsimp only; rw [hj1]; omega)
+        refine ih (mtop, cnt, j + 1, ()) m2
+          (by dsimp only; rw [hj1]; exact Nat.sub_lt_sub_left hjlt (Nat.lt_succ_self _))
           ⟨hdr2, pool1, tm1, tc1, bnPool2, bnA2, bnB2, bnOut2, hm2, by rw [hj1]; exact hjlt,
             fun u h7 h8 h9 h14 h15 =>
               (hh2Oth u h7 h8 h9 h14 h15).trans (hh1Oth u h7 h8 h9 h14 h15),
@@ -219,29 +203,27 @@ public theorem crp_int_mul_row_wp (Γ : Env)
           intro t ht; rw [List.mem_iff_getElem] at ht; rcases ht with ⟨u, hu, rfl⟩
           have hlen := polySlice_length tm1 tc1 (hdr.getD 1 0#64).toNat cnt.toNat
             (htm1L ▸ hfit) (htc1L ▸ hfit)
+          have hku := Nat.add_lt_add_left (hlen ▸ hu) (hdr.getD 1 0#64).toNat
+          have hkuU := Nat.lt_of_lt_of_le hku hfit
           rw [polySlice_getElem _ _ _ _ u (hlen ▸ hu) (htm1L ▸ hfit) (htc1L ▸ hfit),
-            bv64_getElem_getD0 tm1 (by rw [htm1L]; have := hlen ▸ hu; omega) rfl,
-            bv64_getElem_getD0 tc1 (by rw [htc1L]; have := hlen ▸ hu; omega) rfl]
-          exact hv1 ((hdr.getD 1 0#64).toNat + u) (by have := hlen ▸ hu; omega)
+            bv64_getElem_getD0 tm1 (htm1L ▸ hkuU) rfl,
+            bv64_getElem_getD0 tc1 (htc1L ▸ hkuU) rfl]
+          exact hv1 _ hku
         rw [(polyDenB_prefix ctx rfl (Nat.le_refl _) (hp1L ▸ hmU)
             hbp2Pref hbLe2 (hbp2L ▸ hbU2) htv).2,
           hden1 ctx, hj1,
           int_mul_row_zero_den ctx pool tmon tcoef bnPool ma ca bbase.toNat j.toNat
             (by rw [htmL]; exact hbjU) (by rw [htcL]; exact hbjU) hz]
       · -- `c != 1` (nonzero product)
-        refine wp_jnz_uge
-          (fun _ => hQ 0#64 hdr2 pool1 tm1 tc1 bnPool2 bnA2 bnB2 bnOut2 m2 hm2
-            (fun h => absurd rfl h))
+        refine wp_jnz_uge (fun _ => hQ 0#64 _ _ _ _ _ _ _ _ m2 hm2 (fun h => absurd rfl h))
           fun hcntLt => ?_
         dsimp only [Arg.val] at hcnz hcn1 hcntLt
         rw [hremEq, httopEq] at hcntLt
         obtain ⟨hcV, hcVal⟩ := hmulP hcnz
         rw [hsrcC] at hcVal
-        have hsp2 := intWorkMem_split_hptc hm2
-        have hh2L := hsp2.1; have hp1L := hsp2.2.1
-        have htm1L' := hsp2.2.2.1; have htc1L' := hsp2.2.2.2.1
-        rcases hsp2.2.2.2.2.2.2.2 with ⟨Rrest, hsep, hre⟩
-        clear hsp2 hm2
+        obtain ⟨hh2L, hp1L, htm1L', htc1L', _, _, _, Rrest, hsep, hre⟩ :=
+          intWorkMem_split_hptc hm2
+        clear hm2
         have hsrcLtM : bbase.toNat + j.toNat < tm1.length := htm1L' ▸ hbjU
         refine wp_add_mul_add (wp_load_array64
           (addr_add_mul8 (intPtrTmon work unit) bbase j hbj64) hsrcLtM (sep4_3 hsep) ?_)
@@ -254,7 +236,7 @@ public theorem crp_int_mul_row_wp (Γ : Env)
         have hmbV1 : MonValid pool1 mtop.toNat (tm1[bbase.toNat + j.toNat]'hsrcLtM).toNat := by
           rw [hsrcM]
           exact (monValid_prefix hp1Pref hmLe (hp1L ▸ hmU) (hv0 _ hbjLt).1).1
-        have hp1Lt59 : pool1.length < 2 ^ 59 := by rw [hp1L]; omega
+        have hp1Lt59 : pool1.length < 2 ^ 59 := hp1L ▸ Nat.lt_trans h3uLt58 (by decide)
         refine call_step hMonMul ⟨pool1, _, sep4_2 hsep, hp1Lt59,
           by dsimp only [vals, Tup.map, Arg.val]; rw [hmcapEq]; exact hmU,
           by dsimp only [vals, Tup.map, Arg.val]; rw [hmcapEq, hp1L]; exact Nat.le_refl _,
@@ -270,8 +252,8 @@ public theorem crp_int_mul_row_wp (Γ : Env)
         dsimp only [Arg.val] at hnmNz
         obtain ⟨hnmGt, hnmLe, hnmV, hmonMulDen⟩ := hnmPost hnmNz
         have hnmU : nm.toNat ≤ 3 * unit.toNat := hmcapEq ▸ hnmLe
-        have htcLtU : (hdr[1]'hh1).toNat + cnt.toNat < unit.toNat := by
-          rw [httopEq]; omega
+        have htcLtU : (hdr[1]'hh1).toNat + cnt.toNat < unit.toNat :=
+          httopEq.symm ▸ Nat.add_comm cnt.toNat _ ▸ Nat.add_lt_of_lt_sub hcntLt
         have htc64 : (hdr[1]'hh1).toNat + cnt.toNat < 2 ^ 64 := Nat.lt_trans htcLtU huLt64
         refine wp_add_mul_add (wp_store_array64
           (addr_add_mul8 (intPtrTmon work unit) (hdr[1]'hh1) cnt htc64)
@@ -290,21 +272,18 @@ public theorem crp_int_mul_row_wp (Γ : Env)
             tm1.set ((hdr.getD 1 0#64).toNat + cnt.toNat) (BitVec.ofNat 64 mtop.toNat) := by
           rw [httopEq, BitVec.ofNat_toNat, BitVec.setWidth_eq]
         have hpk2Eq : tc1.set ((hdr[1]'hh1).toNat + cnt.toNat) c =
-            tc1.set ((hdr.getD 1 0#64).toNat + cnt.toNat) c := by
-          rw [httopEq]
-        refine ih (nm, cnt + 1, j + 1, ()) m5 (by dsimp only; rw [hj1]; omega)
+            tc1.set ((hdr.getD 1 0#64).toNat + cnt.toNat) c := httopEq ▸ rfl
+        refine ih (nm, cnt + 1, j + 1, ()) m5
+          (by dsimp only; rw [hj1]; exact Nat.sub_lt_sub_left hjlt (Nat.lt_succ_self _))
           ⟨hdr2, pool2, _, _, bnPool2, bnA2, bnB2, bnOut2, hwm5, by rw [hj1]; exact hjlt,
             fun u h7 h8 h9 h14 h15 =>
               (hh2Oth u h7 h8 h9 h14 h15).trans (hh1Oth u h7 h8 h9 h14 h15),
             Nat.le_trans hmLe (Nat.le_of_lt hnmGt), hnmU,
-            take_prefix_trans hmLe hp1Pref hp2Pref,
-            Nat.le_trans hbLe1 hbLe2, hbU2, hbp2p0,
+            take_prefix_trans hmLe hp1Pref hp2Pref, Nat.le_trans hbLe1 hbLe2, hbU2, hbp2p0,
             by rw [hcnt1]; exact Nat.le_succ_of_le hcntLe,
             by rw [hcnt1]; rw [httopEq] at htcLtU; exact htcLtU,
-            by rw [hpk1Eq, bv64_take_set_ge _ _ _ _ (Nat.add_le_add_left hcntLe _)]
-               exact htm1Pref,
-            by rw [hpk2Eq, bv64_take_set_ge _ _ _ _ (Nat.add_le_add_left hcntLe _)]
-               exact htc1Pref,
+            by rw [hpk1Eq, bv64_take_set_ge _ _ _ _ (Nat.add_le_add_left hcntLe _)]; exact htm1Pref,
+            by rw [hpk2Eq, bv64_take_set_ge _ _ _ _ (Nat.add_le_add_left hcntLe _)]; exact htc1Pref,
             ?_, fun ctx => ?_⟩
         · intro k hk; rw [hcnt1] at hk
           rw [httopEq]
@@ -313,7 +292,8 @@ public theorem crp_int_mul_row_wp (Γ : Env)
                 bv64_getD_set_ne _ _ _ _ (Nat.ne_of_gt hlt)]
             exact ⟨(monValid_prefix hp2Pref (Nat.le_of_lt hnmGt) (hp2L' ▸ hnmU) (hv1 k hlt).1).1,
               (coefValid_prefix hbp2Pref hbLe2 (hbp2L ▸ hbU2) (hv1 k hlt).2).1⟩
-          · have hke : k = (hdr.getD 1 0#64).toNat + cnt.toNat := by omega
+          · have hke : k = (hdr.getD 1 0#64).toNat + cnt.toNat :=
+              eq_of_lt_succ_not_lt (Nat.add_assoc .. ▸ hk) hlt
             subst hke
             have hlt1 : (hdr.getD 1 0#64).toNat + cnt.toNat < unit.toNat := httopEq ▸ htcLtU
             rw [bv64_getD_set_self _ _ _ (htm1L' ▸ hlt1),

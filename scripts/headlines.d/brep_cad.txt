@@ -571,3 +571,296 @@ LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdWp LeanQbe.T.Examples.BRep.Proofs.b
 LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdWp LeanQbe.T.Examples.BRep.Proofs.brepQuadricCsgProdUnit
 LeanQbe.T.Examples.BRep.Amd64.NativeBRepQuadricCsgProd LeanQbe.T.Examples.BRep.Amd64.NativeBRepQuadricCsgProd.brepQuadricCsgProdImg_ok
 LeanQbe.T.Examples.BRep.Arm64.NativeBRepQuadricCsgProd LeanQbe.T.Examples.BRep.Arm64.NativeBRepQuadricCsgProd.brepQuadricCsgProdImg_ok
+# Stage V2: Unified Arena-Backed Verified Exact Algebraic Number & Polynomial Runtime Engine
+# (NativeBRepVKernelAlg, 51 pure-GPR fns / 24 exports, Amd64 34,985 B + Arm64 27,400 B,
+# 0 relocations, 0 malloc, 0 floats). All 65 headlines below (10 Math + all 51 WP +
+# SegCert/Mod_ok/Unit + Amd64.brepVKernelAlgImg_ok) are verified audit_axioms --strict-std3
+# bad=0 (0 unsafe, <= std3). Note: vkAlg_squarefree_same_roots, vkAlg_sturm_sign_variation_sound,
+# vkAlg_algreal_refine_preserves_unique_root (Flint.Proofs.{evalRealPoly,ruffiniReal}),
+# Arm64.NativeBRepVKernelAlg.brepVKernelAlgImg_ok, and both {Amd64,Arm64}.brepVKernelAlgReal
+# carry passing in-file #assert_std3.
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgMathBase LeanQbe.T.Examples.BRep.Proofs.vkAlgLimbsVal_cmp_hi_to_lo
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgMathBase LeanQbe.T.Examples.BRep.Proofs.vkAlg_ball_eval_poly1_sound
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgMathBase LeanQbe.T.Examples.BRep.Proofs.vkAlg_poly1_eval_rat_sgn_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgMathBase LeanQbe.T.Examples.BRep.Proofs.vkAlg_pseudo_rem_identity
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgMathBase LeanQbe.T.Examples.BRep.Proofs.vkAlg_gcd_divides
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgMath LeanQbe.T.Examples.BRep.Proofs.vkAlg_algreal_cmp_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgMath LeanQbe.T.Examples.BRep.Proofs.vkAlg_resultant_vanishes_on_common_root
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgMath LeanQbe.T.Examples.BRep.Proofs.vkAlg_cert_curve_in_halfspace_sound
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgMath LeanQbe.T.Examples.BRep.Proofs.vkAlg_alg_curves_disjoint_sound
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgMath LeanQbe.T.Examples.BRep.Proofs.vkAlg_cyclotomic_chebyshev_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgWpBase LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_copy_num_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgWpBase LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_copy_rat_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgWpBase LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_bi_cmp_mag_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgWpBase LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_bi_cmp_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgWpBase LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_bi_gcd_u64_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_mag_add_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_mag_sub_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_bi_add_sub_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_bi_mul_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgDivWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_divrem_shl1_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgDivWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_divrem_sub_trim_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgDivWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_divrem_core_loop_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgDivWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_bi_divrem_mag_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgDivWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_bi_div_exact_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgGcdBallWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_bi_gcd_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgGcdBallWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_ball_norm_k_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgGcdBallWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_ball_add_m_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgGcdBallWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_ball_add_r_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgGcdBallWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_ball_add_e_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgGcdBallWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_ball_eval_poly1_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgRatPolyWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_rat_cmp_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgRatPolyWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_poly1_eval_rat_sgn_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgRatPolyWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_poly1_deriv_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgPoly1CoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_poly1_prim_part_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgPoly1RemWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_poly1_pseudo_rem_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgPoly1CoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_poly1_div_exact_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgPoly1SturmWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_poly1_gcd_prs_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgPoly1SturmWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_poly1_squarefree_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgPoly1SturmCountWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_poly1_sturm_count_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgRealWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_bisect_rat_step_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgRealWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_algreal_refine_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgRealWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_algreal_cmp_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgBivBaseWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_poly2_lc_v_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgBivBaseWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_poly2_deriv_uv_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgBivBaseWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_poly2_eval_u_rat_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgBivResCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_mat_det_bareiss_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgBivResCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_newton_interp_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgBivResWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_poly2_resultant_v_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgBivVsfSampleWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_poly2_vsf_sample_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgBivVsfCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_poly2_vsf_interp_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgBivVsfCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_poly2_vsf_ucontent_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgBivVsfWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_poly2_v_squarefree_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgBivVsfWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_poly2_disc_v_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCertCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_check_fiber_side_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCertCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_cert_curve_fibers_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCertWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_cert_curve_in_halfspace_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCertDisjWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_check_alg_curves_disjoint_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCycloWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_build_cyclo_raw_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCycloWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_bisect_sqrt_bound_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCycloTopWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_cyclo_bracket_frame_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCycloMinpolyWp LeanQbe.T.Examples.BRep.Proofs.brep_vkalg_cyclotomic_cos_minpoly_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgWp LeanQbe.T.Examples.BRep.Proofs.brepVKernelAlgSegCert
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgWp LeanQbe.T.Examples.BRep.Proofs.brepVKernelAlgMod_ok
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgWp LeanQbe.T.Examples.BRep.Proofs.brepVKernelAlgUnit
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelAlg LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelAlg.brepVKernelAlgImg_ok
+# Stage V1a: Canonical Arena-Backed Polyhedral VKernel & All 4 Verified Polyhedral Glue Kernels
+# (NativeBRepVKernelPoly, 48 pure-GPR fns / 20 public API exports, sharded dual-arch Strategy-A:
+#  Amd64 30,567 B + Arm64 24,404 B, 0 relocations). All 31 headlines below (6 Math + 22 WP +
+#  Mod_checkAcyclic/allFns_wf + Amd64 *Img_ok) are verified audit_axioms --strict-std3 bad=0
+#  (0 unsafe, <= std3); all public declarations across Proofs/ and {Amd64,Arm64}/ including
+#  brepVKernelPoly{SegCert,Mod_ok,Unit}, Arm64.*Img_ok, and both brepVKernelPolyReal carry
+#  passing in-file #assert_std3.
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyMath LeanQbe.T.Examples.BRep.Proofs.vkPoly_check_shell_wf_sound
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyMath LeanQbe.T.Examples.BRep.Proofs.vkPoly_from_profile_prod_watertight
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyMath LeanQbe.T.Examples.BRep.Proofs.vkPoly_earclip_preserves_area_and_pos
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyMath LeanQbe.T.Examples.BRep.Proofs.vkPoly_shell_to_bsp_sound
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyMath LeanQbe.T.Examples.BRep.Proofs.vkPoly_materialize_hspaces_sound_set3
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyMath LeanQbe.T.Examples.BRep.Proofs.vkPoly_v1_pipeline_compositional_sound_set3
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vk_gcd_u64_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vk_mul128_hi_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vk_mul_u64_i64_hi_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vk_hom_pt_eq_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vk_orient2d_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vk_pair_twins_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyWfWp LeanQbe.T.Examples.BRep.Proofs.brep_vk_check_shell_wf_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyConvWp LeanQbe.T.Examples.BRep.Proofs.brep_vk_from_profile_prod_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyXformWp LeanQbe.T.Examples.BRep.Proofs.brep_vk_to_xform_in_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyXformWp LeanQbe.T.Examples.BRep.Proofs.brep_vk_from_xform_out_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyEarClipWp LeanQbe.T.Examples.BRep.Proofs.brep_vk_bridge_and_earclip_face_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyBspWp LeanQbe.T.Examples.BRep.Proofs.brep_vk_shell_signed_vol6_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyBspWp LeanQbe.T.Examples.BRep.Proofs.brep_vk_bsp_eval_inf_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyBspWp LeanQbe.T.Examples.BRep.Proofs.brep_vk_bsp_eval_face_side_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyBspBuildWp LeanQbe.T.Examples.BRep.Proofs.brep_vk_bsp_build_nonconvex_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyMatWp LeanQbe.T.Examples.BRep.Proofs.brep_vk_cramer_triple_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyMatWp LeanQbe.T.Examples.BRep.Proofs.brep_vk_check_pt_in_hspaces_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyMatShellWp LeanQbe.T.Examples.BRep.Proofs.brep_vk_materialize_hspaces_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyStepFinWp LeanQbe.T.Examples.BRep.Proofs.brep_vk_pack_step_export_v2_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyPbtWp LeanQbe.T.Examples.BRep.Proofs.brep_vk_pbt_collect_verts_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyPbtWp LeanQbe.T.Examples.BRep.Proofs.brep_vk_pbt_split_edge_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyPbtFinWp LeanQbe.T.Examples.BRep.Proofs.brep_vk_pbt_polys_to_shell_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyWp LeanQbe.T.Examples.BRep.Proofs.brepVKernelPolyMod_checkAcyclic
+LeanQbe.T.Examples.BRep.Proofs.VKernelPolyWp LeanQbe.T.Examples.BRep.Proofs.brepVKernelPoly_allFns_wf
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelPoly LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelPoly.brepVKernelPolyImg_ok
+# Stage V5a: Dual-Arch Verified Pure-GPR Exact 2D Analytical HLR, Silhouette, & Occlusion Producer
+# (NativeBRepVKernelHlr, 17 pure-GPR fns / 17 exports, Amd64 12,355 B + Arm64 8,368 B,
+# 0 relocations). All 37 headlines below (15 Math + 17 WP + SegCert/Mod_ok/Unit + dual-arch
+# *Img_ok) are verified audit_axioms --strict-std3 bad=0 (0 unsafe, <= std3); all public
+# declarations across Proofs/ and {Amd64,Arm64}/ including both brepVKernelHlrReal carry
+# passing in-file #assert_std3.
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_camera_ortho_sound
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_camera_cross_uv
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_projectTri_area2_eq_normal_dot
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_cyl_silh_exact_grazing
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_sphere_silh_exact_grazing
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_cone_silh_disc_sound
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_ray_hits_tri_front_sound
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_ray_hits_tri_occludes_set3
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_ray_hits_tri_front_complete
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_visible_no_front_occluder
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_visible_implies_hlrVisible2D
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_splitLt_iff_creal
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_split_order_monotone
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_interiorWitness_strict_between
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath LeanQbe.T.Examples.BRep.Proofs.vkHlr_splitsCoverUnit_of_ratEquiv
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_cmp_mul_u64_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_sign_lin2_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_check_camera_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_classify_face_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_project_pt_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_project_edge_seg_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_emit_cyl_silh_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_emit_sphere_silh_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrCoreWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_emit_cone_silh_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrVisWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_seg_cross_param_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrVisWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_sort_splits_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrVisWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_split_edge_by_occluders_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrVisWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_ray_hits_tri_front_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrVisWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_classify_segment_vis_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrProdWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_project_front_tris_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrProdWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_emit_poly_silh_edges_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_run_hlr_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrWp LeanQbe.T.Examples.BRep.Proofs.brepVKernelHlrSegCert
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrWp LeanQbe.T.Examples.BRep.Proofs.brepVKernelHlrMod_ok
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrWp LeanQbe.T.Examples.BRep.Proofs.brepVKernelHlrUnit
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelHlr LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelHlr.brepVKernelHlrImg_ok
+LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelHlr LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelHlr.brepVKernelHlrImg_ok
+# Stage V5b: Dual-Arch Verified Pure-GPR Exact Analytic Constant-Radius Rolling-Ball Fillet &
+# Spherical-Corner Rounding Producer (NativeBRepVKernelFillet, 24 pure-GPR fns / 12 exports,
+# Amd64 27,037 B + Arm64 17,976 B, 0 relocations). All 43 headlines below (15 Math + 24 WP +
+# SegCert/Mod_ok/Unit + Amd64 brepVkFilletImg_ok) are verified audit_axioms --strict-std3 bad=0
+# (0 unsafe, <= std3); Arm64.NativeBRepVKernelFillet.brepVkFilletImg_ok (sharded Arm64 ImageCheck,
+# matching VKernelPoly/VKernelAlg), both {Amd64,Arm64}.NativeBRepVKernelFillet.brepVkFilletReal,
+# and all Proofs/ public declarations carry passing in-file #assert_std3.
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_plane_normSq_in_i64
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_planePlaneCyl_in_i64
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_planeCylTorus_in_i64
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_3planeSphere_in_i64
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_sdf_in_i64
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_plane_plane_cyl_g1_tangent
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_plane_cyl_torus_g1_tangent
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_3plane_sphere_g1_tangent
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_rounded_box_watertight_and_euler
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_fbox1_watertight_and_euler
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_fbox4_watertight_and_euler
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_minkDilate_box_iff_nearest
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_minkDilate_box_boundary_iff
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_rounded_box_sdf_sign_set3
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath LeanQbe.T.Examples.BRep.Proofs.vkFillet_rounded_box_set3_minkowski_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletCoreWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_check_plane_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletCoreWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_check_box_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletCoreWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_plane_plane_cyl_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletCoreWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_plane_cyl_torus_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletCoreWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_3plane_sphere_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletCoreWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_check_cyl_g1_cert_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletCoreWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_check_torus_g1_cert_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletCoreWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_check_sphere_g1_cert_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletCoreWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_eval_rounded_box_sdf_sign_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletShellWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_check_shell_watertight_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletShellWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_write_he_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletShellWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_write_plane_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletShellWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_emit_rbox_verts_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletShellWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_emit_rbox_surfs_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletShellWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_emit_rbox_planes_topo_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletShellWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_emit_rbox_blends_topo_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletShellWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_produce_rounded_box_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_emit_fbox1_geom_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_emit_fbox1_topo_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_emit_fbox4_verts_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_emit_fbox4_surfs_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_emit_fbox4_planes_topo_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_emit_fbox4_blends_topo_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletWp LeanQbe.T.Examples.BRep.Proofs.vkFillet_produce_filleted_box_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletWp LeanQbe.T.Examples.BRep.Proofs.brepVKernelFilletSegCert
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletWp LeanQbe.T.Examples.BRep.Proofs.brepVKernelFilletMod_ok
+LeanQbe.T.Examples.BRep.Proofs.VKernelFilletWp LeanQbe.T.Examples.BRep.Proofs.brepVKernelFilletUnit
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelFillet LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelFillet.brepVkFilletImg_ok
+# Stage V3: Exact Curved Analytic SSI Curve & 2D Algebraic DCEL Trim Arrangement Producer
+# (NativeBRepVKernelCurvedSsi, 30 pure-GPR fns / 8 exports, Amd64 21,837 B + Arm64 16,924 B,
+#  0 relocations). All 44 headlines below (10 Math + 30 WP + SegCert/Mod_ok/Unit + Amd64
+#  *Img_ok) are verified audit_axioms --strict-std3 bad=0 (0 unsafe, <= std3); all public
+#  declarations across Proofs/ and {Amd64,Arm64}/ including Arm64.*Img_ok and both
+#  {Amd64,Arm64}.brepVkSsiReal carry passing in-file #assert_std3.
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiMath LeanQbe.T.Examples.BRep.Proofs.vkSsi_chart_on_surface
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiMath LeanQbe.T.Examples.BRep.Proofs.vkSsi_implicit_curve_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiMath LeanQbe.T.Examples.BRep.Proofs.vkSsi_implicit_curve_exact_canonical_6
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiMath LeanQbe.T.Examples.BRep.Proofs.vkSsi_monotone_arcs_smooth_and_disjoint
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiMath LeanQbe.T.Examples.BRep.Proofs.vkSsiAngleLt_iff_dcel2dAngleLt
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiMath LeanQbe.T.Examples.BRep.Proofs.vkSsiAngleLt_trans
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiMath LeanQbe.T.Examples.BRep.Proofs.vkSsiRightAngleLt_trans
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiMath LeanQbe.T.Examples.BRep.Proofs.vkSsi_star_wiring_next_prev_bijection
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiMath LeanQbe.T.Examples.BRep.Proofs.vkSsi_arrange_uv_dcel_all_ok
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiMath LeanQbe.T.Examples.BRep.Proofs.vkSsi_vertical_ray_hole_nesting_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiWpBase LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_bi_from_i64_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiWpBase LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_bi_cmp_mag_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiBigIntWp LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_bi_add_sub_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiBigIntWp LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_bi_mul_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiPoly2Wp LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_poly2_zero_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiPoly2Wp LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_poly2_trim_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiPoly2Wp LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_poly2_add_scale_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiPoly2Wp LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_poly2_mul_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiProjWp LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_check_surf_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiProj2Wp LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_build_local_chart_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiProj2Wp LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_build_chart_polys_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiProj2Wp LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_eval_local_lin_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiProj2Wp LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_eval_implicit_poly_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiProj2Wp LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_project_pair_to_chart_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiJetWp LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_eval_deriv_hom_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiJetWp LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_eval_poly2_jet_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDecompWp LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_rat_lt_i64_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDecompWp LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_angle_lt_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDecompWp LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_right_angle_lt_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDecompWp LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_uf_find_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDecompWp LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_emit_one_arc_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDecompWp LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_decompose_monotone_arcs_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDcelWp LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_dcel_init_twins_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDcelWp LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_dcel_build_twins_stars_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDcelWp LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_dcel_sort_wire_stars_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDcelWp LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_dcel_cycle_is_ccw_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDcel2Wp LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_dcel_extract_cycles_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDcel2Wp LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_dcel_ray_climb_cw_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDcel2Wp LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_dcel_bind_holes_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDcel2Wp LeanQbe.T.Examples.BRep.Proofs.brep_vkssi_arrange_uv_dcel_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiWp LeanQbe.T.Examples.BRep.Proofs.brepVKernelCurvedSsiSegCert
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiWp LeanQbe.T.Examples.BRep.Proofs.brepVKernelCurvedSsiMod_ok
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiWp LeanQbe.T.Examples.BRep.Proofs.brepVKernelCurvedSsiUnit
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCurvedSsi LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCurvedSsi.brepVkSsiImg_ok
+# Stage V4b: Dual-Arch Verified Pure-GPR Canonical AP214 Ed.3 / AP242 STEP Exporter v3
+# (NativeBRepStepExportV3, 33 pure-GPR fns / 15 exports, Amd64 21,992 B + Arm64 22,836 B,
+# 0 relocations). All 33 headlines below (4 Math + 22 WP + SegCert/Mod_ok/Unit + Amd64 *Img_ok)
+# are verified audit_axioms --strict-std3 bad=0 (0 unsafe, <= std3); all public declarations
+# across Proofs/ and {Amd64,Arm64}/ including CReal pi/watertight bridges, Arm64.*Img_ok, and
+# both brepStepV3Real carry passing in-file #assert_std3 + #print axioms <= std3.
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Math LeanQbe.T.Examples.BRep.Proofs.stepV3_complex_entities_sorted
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Math LeanQbe.T.Examples.BRep.Proofs.stepV3_ids_unique_and_disjoint
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Math LeanQbe.T.Examples.BRep.Proofs.stepV3_wr5_void_shells_valid
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Math LeanQbe.T.Examples.BRep.Proofs.stepV3_bspline_valid_implies_relSpec
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3CoreWp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_put_fixed_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3CoreWp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_emit_ax2_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3CoreWp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_emit_header_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Validate1Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_check_ax2_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Validate1Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_validate_bspline_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Validate2Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_validate_counts_verts_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Validate2Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_validate_edges_pcurves_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Validate2Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_validate_faces_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Validate2Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_validate_shells_solids_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Validate3Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_validate_loops_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Validate3Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_validate_twins_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Emit1Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_emit_verts_pts_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Emit1Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_emit_pcurves_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Emit2Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_emit_edge_bspline_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Emit2Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_emit_edge_rat_bspline_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Emit2Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_emit_edge_one_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Emit2Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_emit_edges_hes_loops_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Emit3Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_emit_face_surf_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Emit3Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_emit_face_one_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Emit3Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_emit_faces_shells_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Emit3Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_emit_solids_absr_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepv3_export_wp
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Wp LeanQbe.T.Examples.BRep.Proofs.brepStepExportV3SegCert
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Unit LeanQbe.T.Examples.BRep.Proofs.brepStepExportV3Mod_checkAcyclic
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Unit LeanQbe.T.Examples.BRep.Proofs.brepStepExportV3_allFns_wf
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Unit LeanQbe.T.Examples.BRep.Proofs.brepStepExportV3Specs_sigs
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Unit LeanQbe.T.Examples.BRep.Proofs.brepStepExportV3Mod_ok
+LeanQbe.T.Examples.BRep.Proofs.StepExportV3Unit LeanQbe.T.Examples.BRep.Proofs.brepStepExportV3Unit
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExportV3 LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExportV3.brepStepV3Img_ok

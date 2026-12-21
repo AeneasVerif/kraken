@@ -20,6 +20,7 @@ meta import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Frontend.Bare.Vm.Cert
 meta import LeanQbe.T.Native.ExecConfig
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.MainHints
 
 /-!
@@ -48,10 +49,17 @@ open LeanQbe.T.Arm64.Native
 private def bareVmExports : List Sym :=
   ["bare_validate_exact", "bare_decode_tape", "bare_encode_tape"]
 
+private meta def bareVmArm64Hints : List armIsa.Hints :=
+  bareVmFlatFns.map fun f =>
+    let ef := earlyOptFlat f
+    let (mf, cd) := midStageSynthesizeCrossFlat {} armLegalTarget true ef
+      (midStagePreCrossFlat {} armLegalTarget ef)
+    { spillHintsFn armIsa mf.toFn with crossData := cd }
+
 open scoped LeanQbe.T in
 linked_seg_cert! bareVmArm64Cert
   armTarget armLayout armLegalTarget armLabelClean bareVmFlatMod
-  (hints := live) (chunkSize := 4) (staged := true) (compile := false)
+  (hints := bareVmArm64Hints) (chunkSize := 4) (staged := true) (compile := false)
 
 private theorem bareVmArm64Code_unique : ∀ (i j : Nat) (l : String),
     bareVmArm64Cert.code[i]? = some (.label l) →
