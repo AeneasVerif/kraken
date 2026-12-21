@@ -12,21 +12,27 @@
  */
 #pragma once
 
-#define BREP_LINK_VERIFIED_X64_PROFILE_PROD    1
-#define BREP_LINK_VERIFIED_X64_XFORM_PROD      1
-#define BREP_LINK_VERIFIED_X64_MINKP           1
-#define BREP_LINK_VERIFIED_X64_BSP3D           1
-#define BREP_LINK_VERIFIED_X64_POLY_BOOL_TOTAL 1
-#define BREP_LINK_VERIFIED_X64_VKERNEL_POLY    1
-#define BREP_LINK_VERIFIED_X64_VKERNEL_ALG     1
-#define BREP_LINK_VERIFIED_X64_VKERNEL_HLR     1
-#define BREP_LINK_VERIFIED_X64_VKERNEL_FILLET  1
-#define BREP_LINK_VERIFIED_X64_STEP_V2         1
+#define BREP_LINK_VERIFIED_X64_PROFILE_PROD       1
+#define BREP_LINK_VERIFIED_X64_XFORM_PROD         1
+#define BREP_LINK_VERIFIED_X64_MINKP              1
+#define BREP_LINK_VERIFIED_X64_BSP3D              1
+#define BREP_LINK_VERIFIED_X64_POLY_BOOL_TOTAL    1
+#define BREP_LINK_VERIFIED_X64_VKERNEL_POLY       1
+#define BREP_LINK_VERIFIED_X64_VKERNEL_ALG        1
+#define BREP_LINK_VERIFIED_X64_VKERNEL_CURVED_SSI 1
+#define BREP_LINK_VERIFIED_X64_QUADRIC_CSG_PROD   1
+#define BREP_LINK_VERIFIED_X64_ANALYTIC_TOTAL     1
+#define BREP_LINK_VERIFIED_VKAB_X64               1
+#define BREP_LINK_VERIFIED_X64_VKERNEL_HLR        1
+#define BREP_LINK_VERIFIED_X64_VKERNEL_FILLET     1
+#define BREP_LINK_VERIFIED_X64_STEP_V2            1
+#define BREP_LINK_VERIFIED_STEP_V3_X64            1
 
 #include "brep_vkernel_poly_proto.h"
 #include "brep_vkernel_alg_proto.h"
 #include "brep_vkernel_hlr_proto.h"
 #include "brep_vkernel_fillet_proto.h"
+#include "brep_vkernel_analytic_bool_proto.h"
 
 #include <algorithm>
 #include <atomic>
@@ -887,3 +893,4 @@ inline bool export_step_file(const StrictShell &sh, const std::filesystem::path 
 } // namespace dune3d::vkstrict
 
 #include "vkernel_strict_v5c_host.hpp"
+#include "vkernel_strict_v5d_analytic_host.hpp"
