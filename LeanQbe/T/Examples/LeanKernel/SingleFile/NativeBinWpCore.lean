@@ -159,18 +159,34 @@ private theorem listEvalBytesAt_append {roAddr : RoEnv} {ca : CodeAddrEnv} :
             let b ← RodataItem.listEvalBytesAt roAddr ca ys
             pure (a ++ b))
   | [], ys => by
-    simp only [List.nil_append, RodataItem.listEvalBytesAt, pure, bind, Option.bind]
+    change RodataItem.listEvalBytesAt roAddr ca ys =
+      Option.bind (RodataItem.listEvalBytesAt roAddr ca ys) (fun b => some ([] ++ b))
     cases RodataItem.listEvalBytesAt roAddr ca ys <;> rfl
   | x :: xs, ys => by
-    simp only [List.cons_append, RodataItem.listEvalBytesAt, bind, Option.bind, pure]
+    change Option.bind (x.evalBytesAt roAddr ca) (fun a =>
+        Option.bind (RodataItem.listEvalBytesAt roAddr ca (xs ++ ys)) (fun b => some (a ++ b))) =
+      Option.bind
+        (Option.bind (x.evalBytesAt roAddr ca) (fun a =>
+          Option.bind (RodataItem.listEvalBytesAt roAddr ca xs) (fun b => some (a ++ b))))
+        (fun a => Option.bind (RodataItem.listEvalBytesAt roAddr ca ys) (fun b => some (a ++ b)))
     cases x.evalBytesAt roAddr ca with
     | none => rfl
     | some a =>
+      change Option.bind (RodataItem.listEvalBytesAt roAddr ca (xs ++ ys))
+            (fun b => some (a ++ b)) =
+        Option.bind
+          (Option.bind (RodataItem.listEvalBytesAt roAddr ca xs) (fun b => some (a ++ b)))
+          (fun ab => Option.bind (RodataItem.listEvalBytesAt roAddr ca ys)
+            (fun c => some (ab ++ c)))
       rw [listEvalBytesAt_append xs ys]
       cases RodataItem.listEvalBytesAt roAddr ca xs with
       | none => rfl
       | some b =>
-        cases RodataItem.listEvalBytesAt roAddr ca ys <;> simp [List.append_assoc]
+        cases RodataItem.listEvalBytesAt roAddr ca ys with
+        | none => rfl
+        | some c =>
+          change some (a ++ (b ++ c)) = some ((a ++ b) ++ c)
+          rw [List.append_assoc]
 
 /-- Relocated 40-byte `RodataItem` chunk for one `NativeBinTableEntry`. -/
 @[expose] def nativeBinEntryRodataItems (e : NativeBinTableEntry) : List RodataItem :=
@@ -187,19 +203,29 @@ private theorem evalBytesAt_entryItems {ro : RoState} {e : NativeBinTableEntry} 
       bs = u64ToLeBytes pTrig ++ u64ToLeBytes (BitVec.ofNat 64 e.triggerName.utf8ByteSize) ++
            u64ToLeBytes pFn ++ u64ToLeBytes (BitVec.ofNat 64 e.maxWorkCap) ++
            u64ToLeBytes (BitVec.ofNat 64 e.outLen) := by
-  unfold nativeBinEntryRodataItems at hev
-  simp only [RodataItem.listEvalBytesAt, RodataItem.evalBytesAt, bind, Option.bind, pure] at hev
+  have hev' :
+      Option.bind ((ro.addr e.roNameSym).map fun p => u64ToLeBytes (p + (0 : Int64).toBitVec))
+        (fun b0 =>
+          Option.bind
+            (Option.bind
+              (Option.bind ((ro.codeAddr e.fnSym).map u64ToLeBytes)
+                (fun b2 => some (b2 ++
+                  (u64ToLeBytes (BitVec.ofNat 64 e.maxWorkCap) ++
+                    (u64ToLeBytes (BitVec.ofNat 64 e.outLen) ++ [])))))
+              (fun r1 => some (u64ToLeBytes (BitVec.ofNat 64 e.triggerName.utf8ByteSize) ++ r1)))
+            (fun r0 => some (b0 ++ r0))) = some bs := hev
   cases htr : ro.addr e.roNameSym with
-  | none => rw [htr] at hev; simp at hev
+  | none => rw [htr] at hev'; cases hev'
   | some pTrig =>
-    rw [htr] at hev; simp only [Option.map_some] at hev
+    rw [htr] at hev'
     cases hfn : ro.codeAddr e.fnSym with
-    | none => rw [hfn] at hev; simp at hev
+    | none => rw [hfn] at hev'; cases hev'
     | some pFn =>
-      rw [hfn] at hev; simp only [Option.map_some, Option.some.injEq] at hev
+      rw [hfn] at hev'
+      simp only [Option.map_some, Option.bind_some, Option.some.injEq,
+        Int64.toBitVec_zero, BitVec.add_zero, List.append_nil] at hev'
       refine ⟨pTrig, pFn, rfl, rfl, ?_⟩
-      simp only [Int64.toBitVec_zero, BitVec.add_zero, List.append_nil] at hev
-      simpa [List.append_assoc] using hev.symm
+      simpa [List.append_assoc] using hev'.symm
 
 private theorem entryBytes_at_eq_entryMem (p : BitVec 64) (v : NativeBinEntryVal) :
     Eq ((u64ToLeBytes v.trigPtr ++ u64ToLeBytes v.trigLen ++ u64ToLeBytes v.fnPtr ++
@@ -230,8 +256,8 @@ private theorem evalBytesAt_tableItems (ro : RoState) :
           v.outLen = BitVec.ofNat 64 e.outLen) ∧
         Eq (bs.At p) = lkSfNativeBinTableMem p vals
   | [], p, bs, _, hev => by
-    simp only [List.flatMap_nil, RodataItem.listEvalBytesAt, Option.some.injEq] at hev
-    subst hev
+    change some [] = some bs at hev
+    cases hev
     exact ⟨[], rfl, (fun _ hi => nomatch hi), (eq_nil_At p).symm⟩
   | e :: es, p, bs, hfit, hev => by
     simp only [List.flatMap_cons, listEvalBytesAt_append, bind, Option.bind, pure] at hev
@@ -326,9 +352,7 @@ theorem rodataMemAt_extract_nativeBinTable {tableSym : Sym} {entries : List Nati
     have hpEq : pS = (vals[i]'(hlen ▸ hi)).trigPtr := Option.some.inj (haddrS.symm.trans h1)
     subst hpEq
     have hbsEq : bsS = e.triggerName.toUTF8.data.toList := by
-      unfold strDef RodataDef.ofBytes RodataDef.evalBytesAt at hevS
-      dsimp only [RodataItem.listEvalBytesAt, RodataItem.evalBytesAt,
-        bind, Option.bind, pure] at hevS
+      change some (e.triggerName.toUTF8.data.toList ++ []) = some bsS at hevS
       simp only [List.append_nil, Option.some.injEq] at hevS
       exact hevS.symm
     subst hbsEq

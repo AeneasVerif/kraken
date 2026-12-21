@@ -1419,7 +1419,7 @@ local macro "wasm_bm_void3_head"
       rcases xs with ⟨fRet, ⟨⟩⟩
       dsimp only [Blocks.get_here, varsTup]; rw [wp_ret_]; exact $hDone fRet m' h)
     (fun _ _ => ?_)
-  simp only [lowerSeq, WBlockTy.resolve, varsTup, popArgsAux, List.map,
+  simp only [lowerSeq, lowerSeqFused, WBlockTy.resolve, varsTup, popArgsAux, List.map,
     writtenLocals, writtenSeq, writtenInstr, maskedLocTys, tupMaskProject, tupMaskMerge,
     clearStkOriginMask]
   refine wp_join_group (fun xs m' => $loopPost:ident xs.1 m')

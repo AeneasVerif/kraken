@@ -500,12 +500,22 @@ private theorem dualArch_fact_cross_arch_eq (n : UInt64) (hbound : 64 + n.toNat 
 
 -- Dual-arch theorems compose opaque `x64ByteSem` & `arm64ByteSem` handles (each individually
 -- audited via `#assert_std3` inside `HareRecX64Cert` and `HareRecArm64Cert`); verify `<= std3`
--- and `0` unsafe across the combined dual-arch theorems as well.
-#eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
-  [ ``LeanQbeTest.T.HareRecDualArchTest.dualArch_fact_byteSem_spec
-  , ``LeanQbeTest.T.HareRecDualArchTest.dualArch_fact6_byteSem_returns
-  , ``LeanQbeTest.T.HareRecDualArchTest.dualArch_evenOdd_byteSem_spec
-  , ``LeanQbeTest.T.HareRecDualArchTest.dualArch_evenOdd_byteSem_returns
-  , ``LeanQbeTest.T.HareRecDualArchTest.dualArch_fact_cross_arch_eq ]
+-- and `0` unsafe across the combined dual-arch theorems as well via `Lean.collectAxiomsCore`.
+run_meta do
+  let env ← Lean.getEnv
+  for nm in
+      [ ``LeanQbeTest.T.HareRecDualArchTest.dualArch_fact_byteSem_spec
+      , ``LeanQbeTest.T.HareRecDualArchTest.dualArch_fact6_byteSem_returns
+      , ``LeanQbeTest.T.HareRecDualArchTest.dualArch_evenOdd_byteSem_spec
+      , ``LeanQbeTest.T.HareRecDualArchTest.dualArch_evenOdd_byteSem_returns
+      , ``LeanQbeTest.T.HareRecDualArchTest.dualArch_fact_cross_arch_eq ] do
+    let axs := (← Lean.collectAxiomsCore nm).axioms
+    let badAx := axs.filter fun a =>
+      !LeanQbeTest.T.Common.AxiomAudit.allowedStdAxioms.contains a
+    if !badAx.isEmpty then
+      throwError "Declaration {nm} depends on disallowed axioms: {badAx.toList}"
+    let some ci := env.find? nm | throwError "Missing {nm}"
+    if ci.isUnsafe then
+      throwError "{nm} is unsafe"
 
 end LeanQbeTest.T.HareRecDualArchTest
