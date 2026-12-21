@@ -78,6 +78,27 @@ structure StateRel (js : AsmMem (Mem 32)) (ks : MachineData 32) : Prop where
   regs_eq : ∀ r : Register, js.asmReg r = ks.regs.get (toKrakenReg r)
   mem_eq  : js.asmMem = ks.dmem
 
+/-- `StateRel` plus preservation of unmodeled Kraken architectural state (`x3`/`gp`, `x4`/`tp`,
+and `csrs`), matching the RISC-V ELF psABI platform-register preservation invariant. -/
+def FrameEq (ks0 ks1 : MachineData 32) : Prop :=
+  ks1.regs.X3 = ks0.regs.X3 ∧ ks1.regs.X4 = ks0.regs.X4 ∧ ks1.csrs = ks0.csrs
+
+theorem FrameEq.refl (ks : MachineData 32) : FrameEq ks ks := ⟨rfl, rfl, rfl⟩
+
+theorem FrameEq.trans {a b c : MachineData 32} (h1 : FrameEq a b) (h2 : FrameEq b c) :
+    FrameEq a c :=
+  ⟨h2.1.trans h1.1, h2.2.1.trans h1.2.1, h2.2.2.trans h1.2.2⟩
+
+theorem FrameEq.setReg (ks : MachineData 32) (r : Register) (v : BitVec 32) :
+    FrameEq ks { ks with regs := ks.regs.set (toKrakenReg r) v } := by
+  refine ⟨?_, ?_, rfl⟩
+  · have h3 : (ks.regs.set (toKrakenReg r) v).get .x3 = ks.regs.get .x3 :=
+      RegFile.get_set_of_ne _ (toKrakenReg_ne_gp r) v
+    simpa [RegFile.get] using h3
+  · have h4 : (ks.regs.set (toKrakenReg r) v).get .x4 = ks.regs.get .x4 :=
+      RegFile.get_set_of_ne _ (toKrakenReg_ne_tp r) v
+    simpa [RegFile.get] using h4
+
 theorem StateRel.setReg {js : AsmMem (Mem 32)} {ks : MachineData 32}
     (h : StateRel js ks) (r : Register) (v : BitVec 32) :
     StateRel (memWriteReg .msbMerge r .u32 v js)
@@ -1088,7 +1109,7 @@ theorem equiv_cond [Kraken.Labels] (core : Riscv32Core) (ct : Condt) (target : C
     ∃ b, riscvEvalCond js.asmReg ct = .ok b ∧
       kExecOp (krakenCfg core) (condToKrakenBranch ct target) p ks npc
         (fun st => st.pc = (if b then target.evalBranchTarget p else npc) ∧
-          StateRel js st.data) := by
+          StateRel js st.data ∧ st.data = ks) := by
   refine ⟨semCondKind ct.condKind (semCondArg js.asmReg ct.condFst)
       (semCondArg js.asmReg ct.condSnd), rfl, ?_⟩
   have h1 := hrel.optReg_eq ct.condFst
@@ -1216,6 +1237,83 @@ theorem equiv_extra_SWAP [Kraken.Labels] (core : Riscv32Core) (x y z w : Registe
     rw [← hx2, ← hy2]
     exact hrel2.setReg x _
 
+/-- `Oriscv_add_large_imm` expansion (`riscv_extra.v:137-147`) under the upstream conflict guard
+`x ≠ y`: computes `R[x] := R[y] + imm` identically in Jasmin and Kraken. -/
+theorem equiv_extra_addLargeImm [Kraken.Labels] (core : Riscv32Core) (x y : Register)
+    (hxy : x ≠ y) (imm : BitVec 32)
+    (js : AsmMem (Mem 32)) (ks : MachineData 32) (p1 p2 p3 : Std.Rco Int64) (npc : Int64)
+    (hrel : StateRel js ks) :
+    ∃ js',
+      (assembleExtraAddLargeImm x y imm).foldlM (fun st (op, args) => evalOp core op args st) js =
+        .ok js' ∧
+      js'.asmReg x = js.asmReg y + imm ∧
+      (let e : ConstExpr := .int64 (Int64.ofInt imm.toInt)
+       if imm.toInt == 0 then
+         kExecOp (krakenCfg core) (.ADDI (toKrakenReg x) (toKrakenReg y) (.int64 0))
+           p1 ks npc (fun st => st.pc = npc ∧ StateRel js' st.data)
+       else if decide (-2048 ≤ imm.toInt ∧ imm.toInt < 2048) then
+         kExecOp (krakenCfg core) (.ADDI (toKrakenReg x) (toKrakenReg y) e)
+           p1 ks npc (fun st => st.pc = npc ∧ StateRel js' st.data)
+       else
+         kExecOp3 (krakenCfg core)
+           (.LUI (toKrakenReg x) (.hi20 e))
+           (.ADDI (toKrakenReg x) (toKrakenReg x) (.lo12 e))
+           (.ADD (toKrakenReg x) (toKrakenReg y) (toKrakenReg x))
+           p1 p2 p3 ks npc (fun st => st.pc = npc ∧ StateRel js' st.data)) := by
+  unfold assembleExtraAddLargeImm
+  by_cases h0 : imm.toInt == 0
+  · have hxyb : (x == y) = false := beq_false_of_ne hxy
+    have himm0 : imm = 0#32 := BitVec.eq_of_toInt_eq (by simpa using h0)
+    simp only [h0, ↓reduceIte, hxyb, Bool.false_eq_true, List.foldlM_cons, List.foldlM_nil]
+    obtain ⟨js', hmv, hkmv⟩ := equiv_MV core x y js ks p1 npc hrel
+    refine ⟨js', by simp [hmv, bind, Except.bind, pure, Except.pure], ?_, hkmv⟩
+    have hj : js' = memWriteReg .msbMerge x .u32 (js.asmReg y) js := by
+      have hmv' : evalOp core .MV [.reg x, .reg y] js =
+          .ok (memWriteReg .msbMerge x .u32 (js.asmReg y) js) := by
+        simp [evalOp, execInstrOp, evalInstrOp, riscvInstrDesc, unaryRegInstr, checkIArgsKinds,
+          checkArgsKinds, checkArgKinds, checkArgKind, akRegReg, evalArgsIn, evalArgInV, checkOreg,
+          evalAsmArg, liftSemi1, toWord, truncateWord, memWriteVals, memWriteVal, memWriteWord,
+          Word.zeroExtend, bind, Except.bind, pure, Except.pure]
+      rw [hmv'] at hmv; exact (Except.ok.inj hmv).symm
+    subst hj; simp [memWriteReg, RegMap.get_set_same, himm0]
+  · simp only [h0, Bool.false_eq_true, ↓reduceIte]
+    by_cases hsm : decide (-2048 ≤ imm.toInt ∧ imm.toInt < 2048) = true
+    · simp only [hsm, ↓reduceIte, List.foldlM_cons, List.foldlM_nil]
+      have himm12 : riscvCheckCAimm .bits12Signed .u32 imm = true := by
+        simp only [riscvCheckCAimm, decide_eq_true_eq] at hsm ⊢; omega
+      obtain ⟨js', haddi, hkaddi⟩ := equiv_ADDI core x y imm himm12 js ks p1 npc hrel
+      refine ⟨js', by simp [haddi, bind, Except.bind, pure, Except.pure], ?_, hkaddi⟩
+      have hj := evalOp_iType12 core .ADDI riscvAddSemi "ADDI" "addi" .doit rfl x y imm himm12 js
+      rw [hj] at haddi
+      have hjeq := (Except.ok.inj haddi).symm
+      subst hjeq; simp [memWriteReg, RegMap.get_set_same, riscvAddSemi]
+    · simp only [hsm, Bool.false_eq_true, ↓reduceIte, List.foldlM_cons, List.foldlM_nil]
+      obtain ⟨js1, hli, hkli⟩ := equiv_LI core x imm js ks p1 p2 npc hrel
+      have hli' : evalOp core .LI [.reg x, .imm .u32 imm] js =
+          .ok (memWriteReg .msbMerge x .u32 imm js) := by
+        simp [evalOp, execInstrOp, evalInstrOp, riscvInstrDesc, checkIArgsKinds, checkArgsKinds,
+          checkArgKinds, checkArgKind, akRegImm, caImmSz, evalArgsIn, evalArgInV, checkOreg,
+          evalAsmArg, liftSemi1, toWord, truncateWord, memWriteVals, memWriteVal, memWriteWord,
+          Word.signExtend, Word.zeroExtend, bind, Except.bind, pure, Except.pure]
+      rw [hli'] at hli; cases hli
+      let js1 := memWriteReg .msbMerge x .u32 imm js
+      have hadd := evalOp_rType32 core .ADD riscvAddSemi true "ADD" "add" .doit rfl rfl x y x js1
+      let js2 := memWriteReg .msbMerge x .u32 (js1.asmReg y + js1.asmReg x) js1
+      have hj1y : js1.asmReg y = js.asmReg y := by
+        simp [js1, memWriteReg, RegMap.get_set_ne _ hxy.symm]
+      have hj1x : js1.asmReg x = imm := by simp [js1, memWriteReg, RegMap.get_set_same]
+      refine ⟨js2, ?_, ?_, ?_⟩
+      · simp [hli', hadd, js1, js2, riscvAddSemi, bind, Except.bind, pure, Except.pure]
+      · simp [js2, memWriteReg, RegMap.get_set_same, hj1y, hj1x]
+      · dsimp only [kExecOp2, Operation.interp] at hkli
+        simp only [MachineData.setReg, Kraken.Effects.All] at hkli
+        obtain ⟨_, hrel1⟩ := hkli
+        dsimp only [kExecOp3, Operation.interp]
+        simp only [MachineData.setReg, Kraken.Effects.All]
+        refine ⟨trivial, ?_⟩
+        rw [← hrel1.regs_eq y, ← hrel1.regs_eq x]
+        exact hrel1.setReg x _
+
 /-! ## 9. Multi-Step Program-Level Bisimulation (`asmsemN` ↔ `Kraken.RISCV.Eventually`) -/
 
 /-- Translates a single Jasmin `RiscvOp` + arguments in the supported RV32IM subset into a
@@ -1308,8 +1406,21 @@ def compileInstr : AsmIR → Option Kraken.RISCV.Directive
   | .asmOp op args => (compileAsmOp op args).map (fun kop => .instr ⟨kop⟩)
   | _ => none
 
+private theorem evalOp_hasM_true (core : Riscv32Core) (op : RiscvOp) (args : List AsmArg)
+    (js jm' : AsmMem (Mem 32))
+    (hmop : op = .MUL ∨ op = .MULH ∨ op = .MULHU ∨ op = .MULHSU ∨
+      op = .DIV ∨ op = .DIVU ∨ op = .REM ∨ op = .REMU)
+    (hev : evalOp core op args js = .ok jm') :
+    core.hasM = true := by
+  cases hm : core.hasM
+  · exfalso
+    unfold evalOp execInstrOp evalInstrOp at hev
+    rcases hmop with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      simp [riscvInstrDesc, rTypeInstr, hm, bind, Except.bind] at hev
+  · rfl
+
 private theorem step_asmOp_bisim [Kraken.Labels]
-    (core : Riscv32Core) (hm : core.hasM = true)
+    (core : Riscv32Core)
     (op : RiscvOp) (args : List AsmArg) (kd : Kraken.RISCV.Directive)
     (hci : compileInstr (.asmOp op args) = some kd)
     (js : AsmMem (Mem 32)) (ks : MachineData 32)
@@ -1318,7 +1429,7 @@ private theorem step_asmOp_bisim [Kraken.Labels]
     (p : Std.Rco Int64) (npc : Int64) :
     (kd.interp (krakenCfg core) ks p
       (fun s' => .done ⟨s', npc⟩) (fun a s' => .done ⟨s', a⟩)).All
-      (fun st => st.pc = npc ∧ StateRel jm' st.data) := by
+      (fun st => st.pc = npc ∧ StateRel jm' st.data ∧ FrameEq ks st.data) := by
   simp only [compileInstr, Option.map_eq_some_iff] at hci
   rcases hci with ⟨kop, hkop, rfl⟩
   simp only [Directive.interp, Instr.interp, Kraken.Effects.All]
@@ -1326,96 +1437,208 @@ private theorem step_asmOp_bisim [Kraken.Labels]
   unfold compileAsmOp at hkop
   split at hkop
   · intro hev; cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_ADD core _ _ _ js ks p npc hrel
-    rw [h1] at hev; cases hev; exact hk1
+    rw [h1] at hev; cases hev
+    dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+    simp only [MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+    exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
   · intro hev; cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_SUB core _ _ _ js ks p npc hrel
-    rw [h1] at hev; cases hev; exact hk1
+    rw [h1] at hev; cases hev
+    dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+    simp only [MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+    exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
   · intro hev; cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_SLT core _ _ _ js ks p npc hrel
-    rw [h1] at hev; cases hev; exact hk1
+    rw [h1] at hev; cases hev
+    dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+    simp only [MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+    exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
   · intro hev; cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_SLTU core _ _ _ js ks p npc hrel
-    rw [h1] at hev; cases hev; exact hk1
+    rw [h1] at hev; cases hev
+    dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+    simp only [MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+    exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
   · intro hev; cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_AND core _ _ _ js ks p npc hrel
-    rw [h1] at hev; cases hev; exact hk1
+    rw [h1] at hev; cases hev
+    dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+    simp only [MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+    exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
   · intro hev; cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_OR core _ _ _ js ks p npc hrel
-    rw [h1] at hev; cases hev; exact hk1
+    rw [h1] at hev; cases hev
+    dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+    simp only [MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+    exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
   · intro hev; cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_XOR core _ _ _ js ks p npc hrel
-    rw [h1] at hev; cases hev; exact hk1
+    rw [h1] at hev; cases hev
+    dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+    simp only [MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+    exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
   · intro hev; cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_SLL core _ _ _ js ks p npc hrel
-    rw [h1] at hev; cases hev; exact hk1
+    rw [h1] at hev; cases hev
+    dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+    simp only [MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+    exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
   · intro hev; cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_SRL core _ _ _ js ks p npc hrel
-    rw [h1] at hev; cases hev; exact hk1
+    rw [h1] at hev; cases hev
+    dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+    simp only [MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+    exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
   · intro hev; cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_SRA core _ _ _ js ks p npc hrel
-    rw [h1] at hev; cases hev; exact hk1
+    rw [h1] at hev; cases hev
+    dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+    simp only [MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+    exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
   · intro hev; split at hkop
     · next himm =>
       cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_ADDI core _ _ _ himm js ks p npc hrel
-      rw [h1] at hev; cases hev; exact hk1
+      rw [h1] at hev; cases hev
+      dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+      simp only [MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+      exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
     · cases hkop
   · intro hev; split at hkop
     · next himm =>
       cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_SLTI core _ _ _ himm js ks p npc hrel
-      rw [h1] at hev; cases hev; exact hk1
+      rw [h1] at hev; cases hev
+      dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+      simp only [MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+      exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
     · cases hkop
   · intro hev; split at hkop
     · next himm =>
       cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_SLTIU core _ _ _ himm js ks p npc hrel
-      rw [h1] at hev; cases hev; exact hk1
+      rw [h1] at hev; cases hev
+      dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+      simp only [MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+      exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
     · cases hkop
   · intro hev; split at hkop
     · next himm =>
       cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_ANDI core _ _ _ himm js ks p npc hrel
-      rw [h1] at hev; cases hev; exact hk1
+      rw [h1] at hev; cases hev
+      dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+      simp only [MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+      exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
     · cases hkop
   · intro hev; split at hkop
     · next himm =>
       cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_ORI core _ _ _ himm js ks p npc hrel
-      rw [h1] at hev; cases hev; exact hk1
+      rw [h1] at hev; cases hev
+      dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+      simp only [MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+      exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
     · cases hkop
   · intro hev; split at hkop
     · next himm =>
       cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_XORI core _ _ _ himm js ks p npc hrel
-      rw [h1] at hev; cases hev; exact hk1
+      rw [h1] at hev; cases hev
+      dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+      simp only [MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+      exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
     · cases hkop
-  · intro hev; split at hkop
+  · rename_i rd rs1 sh; intro hev; split at hkop
     · next hsh =>
-      cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_SLLI core _ _ _ hsh js ks p npc hrel
-      rw [h1] at hev; cases hev; exact hk1
+      cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_SLLI core rd rs1 sh hsh js ks p npc hrel
+      rw [h1] at hev; cases hev
+      have hlt : sh.toNat < (krakenCfg core).bits := by
+        have : sh.toNat ≤ 31 := by simpa [riscvCheckCAimm] using hsh
+        simp; omega
+      dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+      simp only [hlt, decide_true, MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+      exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
     · cases hkop
-  · intro hev; split at hkop
+  · rename_i rd rs1 sh; intro hev; split at hkop
     · next hsh =>
-      cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_SRLI core _ _ _ hsh js ks p npc hrel
-      rw [h1] at hev; cases hev; exact hk1
+      cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_SRLI core rd rs1 sh hsh js ks p npc hrel
+      rw [h1] at hev; cases hev
+      have hlt : sh.toNat < (krakenCfg core).bits := by
+        have : sh.toNat ≤ 31 := by simpa [riscvCheckCAimm] using hsh
+        simp; omega
+      dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+      simp only [hlt, decide_true, MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+      exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
     · cases hkop
-  · intro hev; split at hkop
+  · rename_i rd rs1 sh; intro hev; split at hkop
     · next hsh =>
-      cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_SRAI core _ _ _ hsh js ks p npc hrel
-      rw [h1] at hev; cases hev; exact hk1
+      cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_SRAI core rd rs1 sh hsh js ks p npc hrel
+      rw [h1] at hev; cases hev
+      have hlt : sh.toNat < (krakenCfg core).bits := by
+        have : sh.toNat ≤ 31 := by simpa [riscvCheckCAimm] using hsh
+        simp; omega
+      dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+      simp only [hlt, decide_true, MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+      exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
     · cases hkop
   · intro hev; cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_MV core _ _ js ks p npc hrel
-    rw [h1] at hev; cases hev; exact hk1
+    rw [h1] at hev; cases hev
+    dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+    simp only [MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+    exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
   · intro hev; cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_NOT core _ _ js ks p npc hrel
-    rw [h1] at hev; cases hev; exact hk1
+    rw [h1] at hev; cases hev
+    dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+    simp only [MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+    exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
   · intro hev; cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_NEG core _ _ js ks p npc hrel
-    rw [h1] at hev; cases hev; exact hk1
-  · intro hev; cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_MUL core hm _ _ _ js ks p npc hrel
-    rw [h1] at hev; cases hev; exact hk1
-  · intro hev; cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_MULH core hm _ _ _ js ks p npc hrel
-    rw [h1] at hev; cases hev; exact hk1
-  · intro hev; cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_MULHU core hm _ _ _ js ks p npc hrel
-    rw [h1] at hev; cases hev; exact hk1
-  · intro hev; cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_MULHSU core hm _ _ _ js ks p npc hrel
-    rw [h1] at hev; cases hev; exact hk1
-  · intro hev; cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_DIV core hm _ _ _ js ks p npc hrel
-    rw [h1] at hev; cases hev; exact hk1
-  · intro hev; cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_DIVU core hm _ _ _ js ks p npc hrel
-    rw [h1] at hev; cases hev; exact hk1
-  · intro hev; cases hkop; obtain ⟨js1, h1, hk1⟩ := equiv_REM core hm _ _ _ js ks p npc hrel
-    rw [h1] at hev; cases hev; exact hk1
+    rw [h1] at hev; cases hev
+    dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+    simp only [MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+    exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
+  · intro hev; cases hkop
+    have hm := evalOp_hasM_true core .MUL _ js jm' (Or.inl rfl) hev
+    obtain ⟨js1, h1, hk1⟩ := equiv_MUL core hm _ _ _ js ks p npc hrel
+    rw [h1] at hev; cases hev
+    dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+    simp only [krakenCfg, hm, MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+    exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
+  · intro hev; cases hkop
+    have hm := evalOp_hasM_true core .MULH _ js jm' (by simp) hev
+    obtain ⟨js1, h1, hk1⟩ := equiv_MULH core hm _ _ _ js ks p npc hrel
+    rw [h1] at hev; cases hev
+    dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+    simp only [krakenCfg, hm, MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+    exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
+  · intro hev; cases hkop
+    have hm := evalOp_hasM_true core .MULHU _ js jm' (by simp) hev
+    obtain ⟨js1, h1, hk1⟩ := equiv_MULHU core hm _ _ _ js ks p npc hrel
+    rw [h1] at hev; cases hev
+    dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+    simp only [krakenCfg, hm, MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+    exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
+  · intro hev; cases hkop
+    have hm := evalOp_hasM_true core .MULHSU _ js jm' (by simp) hev
+    obtain ⟨js1, h1, hk1⟩ := equiv_MULHSU core hm _ _ _ js ks p npc hrel
+    rw [h1] at hev; cases hev
+    dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+    simp only [krakenCfg, hm, MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+    exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
+  · intro hev; cases hkop
+    have hm := evalOp_hasM_true core .DIV _ js jm' (by simp) hev
+    obtain ⟨js1, h1, hk1⟩ := equiv_DIV core hm _ _ _ js ks p npc hrel
+    rw [h1] at hev; cases hev
+    dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+    simp only [krakenCfg, hm, MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+    exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
+  · intro hev; cases hkop
+    have hm := evalOp_hasM_true core .DIVU _ js jm' (by simp) hev
+    obtain ⟨js1, h1, hk1⟩ := equiv_DIVU core hm _ _ _ js ks p npc hrel
+    rw [h1] at hev; cases hev
+    dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+    simp only [krakenCfg, hm, MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+    exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
+  · intro hev; cases hkop
+    have hm := evalOp_hasM_true core .REM _ js jm' (by simp) hev
+    obtain ⟨js1, h1, hk1⟩ := equiv_REM core hm _ _ _ js ks p npc hrel
+    rw [h1] at hev; cases hev
+    dsimp only [kExecOp, Operation.interp] at hk1 ⊢
+    simp only [krakenCfg, hm, MachineData.setReg, Kraken.Effects.All] at hk1 ⊢
+    exact ⟨hk1.1, hk1.2, FrameEq.setReg ks _ _⟩
   · cases hkop
 
 /-- Single-step forward simulation for any instruction accepted by `compileInstr` (straight-line
-instructions + labels + local branches) in a well-formed Kraken `Program`. -/
+instructions + labels + local branches) in a well-formed Kraken `Program`, holding for ANY
+`core : Riscv32Core` (including RV32I-only cores), preserving `gp`/`tp`/`csrs` (`FrameEq`), and
+supporting both exported and non-exported Jasmin functions. -/
 theorem step_bisim [LabelLayout] [AsmSyscallSem (Mem 32)]
-    (core : Riscv32Core) (hm : core.hasM = true)
+    (core : Riscv32Core)
     (jprog : AsmProg) (fn : FunName) (jcode : AsmCode) (kprog : Kraken.RISCV.Program)
     [layout : Kraken.WellFormedLayout kprog]
     (hcomp : ∀ i, i < jcode.length →
@@ -1425,7 +1648,7 @@ theorem step_bisim [LabelLayout] [AsmSyscallSem (Mem 32)]
     (hlabels : ∀ lbl idx, findLabel lbl jcode = .ok idx →
       kprog.toExecutable.labels.label? lbl = some (kprog.toExecutable.addrOf (idx + 1)))
     (hlocal : ∀ (i : Nat) fn' lbl, jcode[i]? = some (AsmIR.jmp (fn', lbl)) →
-      fn' = fn ∧ getFundef jprog.funcs fn = some { body := jcode })
+      fn' = fn ∧ ∃ fd, getFundef jprog.funcs fn = some fd ∧ fd.body = jcode)
     (js : AsmState (Mem 32)) (ks : MachineData 32)
     (hfn : js.asmF = fn) (hcode : js.asmC = jcode)
     (hrel : StateRel js.asmM ks)
@@ -1433,7 +1656,8 @@ theorem step_bisim [LabelLayout] [AsmSyscallSem (Mem 32)]
     (hstep : fetchAndEval core jprog js = .ok js') :
     js'.asmF = fn ∧ js'.asmC = jcode ∧
     Eventually (step1 (krakenCfg core) kprog.toExecutable)
-      (fun st => st.pc = kprog.toExecutable.addrOf js'.asmIp ∧ StateRel js'.asmM st.data)
+      (fun st => st.pc = kprog.toExecutable.addrOf js'.asmIp ∧
+        StateRel js'.asmM st.data ∧ FrameEq ks st.data)
       ⟨ks, kprog.toExecutable.addrOf js.asmIp⟩ := by
   unfold fetchAndEval at hstep
   rw [hcode] at hstep
@@ -1461,11 +1685,11 @@ theorem step_bisim [LabelLayout] [AsmSyscallSem (Mem 32)]
       subst hci
       refine ⟨hfn, hcode, ?_⟩
       apply eventually_of_interp (krakenCfg core) hkd
-      simp [Directive.interp, Kraken.Effects.All, AsmState.writeIp, hrel]
+      simp [Directive.interp, Kraken.Effects.All, AsmState.writeIp, hrel, FrameEq.refl]
     | jmp dst =>
       rcases dst with ⟨fn', lbl⟩
-      obtain ⟨rfl, hgf⟩ := hlocal js.asmIp fn' lbl hji
-      simp only [evalInstr, evalJMP, hgf] at hstep
+      obtain ⟨rfl, fd, hgf, hbody⟩ := hlocal js.asmIp fn' lbl hji
+      simp only [evalInstr, evalJMP, hgf, hbody] at hstep
       cases hfl : findLabel lbl jcode with
       | error e => simp [hfl, Functor.map, Except.map] at hstep
       | ok idx =>
@@ -1481,7 +1705,7 @@ theorem step_bisim [LabelLayout] [AsmSyscallSem (Mem 32)]
         simp only [MachineData.setReg,
           ConstExpr.evalBranchTarget, ConstExpr.interp!, Kraken.Effects.All,
           Kraken.Labels.label!_of_label? hlbl, RegFile.set_x0]
-        exact ⟨trivial, hrel⟩
+        exact ⟨trivial, hrel, FrameEq.refl ks⟩
     | jcc lbl ct =>
       simp only [evalInstr, evalJcc, riscvEvalCond, bind, Except.bind] at hstep
       simp only [compileInstr, Option.some.injEq] at hci
@@ -1504,6 +1728,15 @@ theorem step_bisim [LabelLayout] [AsmSyscallSem (Mem 32)]
           refine ⟨hfn, hcode, ?_⟩
           apply eventually_of_interp (krakenCfg core) hkd
           have hlbl := hlabels lbl idx hfl
+          have hmono : ∀ (ef : Kraken.RISCV.Effects 32)
+              (P Q : Kraken.RISCV.MachineState 32 → Prop),
+              ef.All P → (∀ s, P s → Q s) → ef.All Q := by
+            intro ef P Q hP hPQ
+            induction ef <;> simp_all [Kraken.Effects.All]
+          refine hmono _
+            (fun st => st.pc = kprog.toExecutable.addrOf (idx + 1) ∧
+              StateRel js.asmM st.data ∧ st.data = ks) _ ?_
+            (fun st hst => ⟨hst.1, hst.2.1, hst.2.2 ▸ FrameEq.refl ks⟩)
           simpa [Directive.interp, Instr.interp, Kraken.Effects.All, kExecOp, AsmState.writeIp,
             ConstExpr.evalBranchTarget, ConstExpr.interp!,
             Kraken.Labels.label!_of_label? hlbl] using hkcond
@@ -1512,6 +1745,15 @@ theorem step_bisim [LabelLayout] [AsmSyscallSem (Mem 32)]
         subst hjs'
         refine ⟨hfn, hcode, ?_⟩
         apply eventually_of_interp (krakenCfg core) hkd
+        have hmono : ∀ (ef : Kraken.RISCV.Effects 32)
+            (P Q : Kraken.RISCV.MachineState 32 → Prop),
+            ef.All P → (∀ s, P s → Q s) → ef.All Q := by
+          intro ef P Q hP hPQ
+          induction ef <;> simp_all [Kraken.Effects.All]
+        refine hmono _
+          (fun st => st.pc = kprog.toExecutable.addrOf (js.asmIp + 1) ∧
+            StateRel js.asmM st.data ∧ st.data = ks) _ ?_
+          (fun st hst => ⟨hst.1, hst.2.1, hst.2.2 ▸ FrameEq.refl ks⟩)
         simpa [Directive.interp, Instr.interp, Kraken.Effects.All, kExecOp,
           AsmState.writeIp] using hkcond
     | asmOp op args =>
@@ -1523,7 +1765,7 @@ theorem step_bisim [LabelLayout] [AsmSyscallSem (Mem 32)]
         subst hstep
         refine ⟨hfn, hcode, ?_⟩
         apply eventually_of_interp (krakenCfg core) hkd
-        exact @step_asmOp_bisim kprog.toExecutable.labels core hm op args kd hci js.asmM ks
+        exact @step_asmOp_bisim kprog.toExecutable.labels core op args kd hci js.asmM ks
           hrel jm' hev
           ⟨kprog.toExecutable.addrOf js.asmIp, kprog.toExecutable.addrOf (js.asmIp + 1)⟩
           (kprog.toExecutable.addrOf (js.asmIp + 1))
@@ -1531,11 +1773,41 @@ theorem step_bisim [LabelLayout] [AsmSyscallSem (Mem 32)]
     | sysCall _ | declassifyVal | declassifyMem =>
       cases hci
 
-/-- Multi-step bisimulation: if `asmsemN` reaches `endpc` in `n` steps yielding `jsEnd`,
-then Kraken's `Eventually (step1 ...)` reaches `addrOf jsEnd.asmIp` in a state related by
-`StateRel jsEnd.asmM`. -/
+private theorem asmsemN_endpc [LabelLayout] [AsmSyscallSem (Mem 32)]
+    (core : Riscv32Core) (jprog : AsmProg) (endpc : FunName × Nat) (n : Nat)
+    (js jsEnd : AsmState (Mem 32))
+    (hrun : asmsemN core jprog endpc n js = .ok (.inr jsEnd)) :
+    (jsEnd.asmF, jsEnd.asmIp) = endpc := by
+  induction n generalizing js with
+  | zero =>
+    unfold asmsemN asmsemBody at hrun
+    split at hrun
+    · next hend =>
+      simp only [Except.ok.injEq, Sum.inr.injEq] at hrun; subst hrun
+      exact (eq_of_beq hend).symm
+    · cases hfe : fetchAndEval core jprog js <;> simp [hfe, bind, Except.bind] at hrun
+  | succ n ih =>
+    unfold asmsemN at hrun
+    cases hbody : asmsemBody core jprog endpc js with
+    | error e => simp [hbody, bind, Except.bind] at hrun
+    | ok res =>
+      simp only [hbody, bind, Except.bind] at hrun
+      cases res with
+      | inr s' =>
+        simp only [Except.ok.injEq, Sum.inr.injEq] at hrun; subst hrun
+        unfold asmsemBody at hbody
+        split at hbody
+        · next hend =>
+          simp only [Except.ok.injEq, Sum.inr.injEq] at hbody; subst hbody
+          exact (eq_of_beq hend).symm
+        · cases hfe : fetchAndEval core jprog js <;> simp [hfe, bind, Except.bind] at hbody
+      | inl s' => exact ih s' hrun
+
+/-- Multi-step forward simulation: if `asmsemN` reaches `endpc` in `n` steps yielding `jsEnd`,
+then `(jsEnd.asmF, jsEnd.asmIp) = endpc` and Kraken's `Eventually (step1 ...)` reaches
+`addrOf jsEnd.asmIp` in a state related by `StateRel jsEnd.asmM` with `FrameEq ks st.data`. -/
 theorem asmsemN_bisim [LabelLayout] [AsmSyscallSem (Mem 32)]
-    (core : Riscv32Core) (hm : core.hasM = true)
+    (core : Riscv32Core)
     (jprog : AsmProg) (fn : FunName) (jcode : AsmCode) (kprog : Kraken.RISCV.Program)
     [layout : Kraken.WellFormedLayout kprog]
     (hcomp : ∀ i, i < jcode.length →
@@ -1545,23 +1817,26 @@ theorem asmsemN_bisim [LabelLayout] [AsmSyscallSem (Mem 32)]
     (hlabels : ∀ lbl idx, findLabel lbl jcode = .ok idx →
       kprog.toExecutable.labels.label? lbl = some (kprog.toExecutable.addrOf (idx + 1)))
     (hlocal : ∀ (i : Nat) fn' lbl, jcode[i]? = some (AsmIR.jmp (fn', lbl)) →
-      fn' = fn ∧ getFundef jprog.funcs fn = some { body := jcode })
+      fn' = fn ∧ ∃ fd, getFundef jprog.funcs fn = some fd ∧ fd.body = jcode)
     (endpc : FunName × Nat) (n : Nat)
     (js : AsmState (Mem 32)) (ks : MachineData 32)
     (hfn : js.asmF = fn) (hcode : js.asmC = jcode)
     (hrel : StateRel js.asmM ks)
     (jsEnd : AsmState (Mem 32))
     (hrun : asmsemN core jprog endpc n js = .ok (.inr jsEnd)) :
+    (jsEnd.asmF, jsEnd.asmIp) = endpc ∧
     Eventually (step1 (krakenCfg core) kprog.toExecutable)
-      (fun st => st.pc = kprog.toExecutable.addrOf jsEnd.asmIp ∧ StateRel jsEnd.asmM st.data)
+      (fun st => st.pc = kprog.toExecutable.addrOf jsEnd.asmIp ∧
+        StateRel jsEnd.asmM st.data ∧ FrameEq ks st.data)
       ⟨ks, kprog.toExecutable.addrOf js.asmIp⟩ := by
   induction n generalizing js ks with
   | zero =>
     unfold asmsemN asmsemBody at hrun
     split at hrun
-    · simp only [Except.ok.injEq, Sum.inr.injEq] at hrun
+    · next hend =>
+      simp only [Except.ok.injEq, Sum.inr.injEq] at hrun
       subst hrun
-      exact .done _ ⟨rfl, hrel⟩
+      exact ⟨(eq_of_beq hend).symm, .done _ ⟨rfl, hrel, FrameEq.refl ks⟩⟩
     · cases hfe : fetchAndEval core jprog js <;>
         simp [hfe, bind, Except.bind] at hrun
   | succ n ih =>
@@ -1576,9 +1851,10 @@ theorem asmsemN_bisim [LabelLayout] [AsmSyscallSem (Mem 32)]
         subst hrun
         unfold asmsemBody at hbody
         split at hbody
-        · simp only [Except.ok.injEq, Sum.inr.injEq] at hbody
+        · next hend =>
+          simp only [Except.ok.injEq, Sum.inr.injEq] at hbody
           subst hbody
-          exact .done _ ⟨rfl, hrel⟩
+          exact ⟨(eq_of_beq hend).symm, .done _ ⟨rfl, hrel, FrameEq.refl ks⟩⟩
         · cases hfe : fetchAndEval core jprog js <;>
             simp [hfe, bind, Except.bind] at hbody
       | inl s' =>
@@ -1591,14 +1867,17 @@ theorem asmsemN_bisim [LabelLayout] [AsmSyscallSem (Mem 32)]
             simp only [hfe, bind, Except.bind, Except.ok.injEq, Sum.inl.injEq] at hbody
             subst hbody
             obtain ⟨hfn1, hcode1, hev1⟩ :=
-              step_bisim core hm jprog fn jcode kprog hcomp hlabels hlocal js ks
+              step_bisim core jprog fn jcode kprog hcomp hlabels hlocal js ks
                 hfn hcode hrel s1 hfe
+            refine ⟨asmsemN_endpc core jprog endpc n s1 jsEnd hrun, ?_⟩
             refine eventually_trans _ _ _ _ hev1 ?_
-            intro st ⟨hpc1, hrel1⟩
+            intro st ⟨hpc1, hrel1, hfr1⟩
             rcases st with ⟨ks1, pc1⟩
-            dsimp only at hpc1 hrel1
+            dsimp only at hpc1 hrel1 hfr1
             subst hpc1
-            exact ih s1 ks1 hfn1 hcode1 hrel1 hrun
+            have ⟨_, hev2⟩ := ih s1 ks1 hfn1 hcode1 hrel1 hrun
+            exact eventually_trans _ _ _ _ hev2 (fun st' ⟨hp, hr, hfr2⟩ =>
+              .done _ ⟨hp, hr, hfr1.trans hfr2⟩)
 
 /-! ## 10. Formal Discrepancy Witness #2 (Unaligned Access under Strict Kraken Config) -/
 
