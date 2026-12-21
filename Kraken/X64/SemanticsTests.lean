@@ -266,13 +266,32 @@ private def at0x1008 {w} : AvxRegOrMem w := .mem { base := none, idx := none, di
   | .require_read_access .. => true
   | _ => false
 
-/-! Legacy `pcmpeqd` faults on unaligned memory, whereas `vpcmpeqd` does not. -/
+/-! Legacy `pcmpeq*` faults on unaligned memory, whereas `vpcmpeq*` does not. -/
 
-#guard match runAvx (w := .W128) (.pcmpeqd (.avx (.xmm .mm0)) at0x1008) with
+#guard [Width.W8, .W16, .W32, .W64].all fun n =>
+  match runAvx (w := .W128) (.pcmpeq n (.avx (.xmm .mm0)) at0x1008) with
   | .gp_unaligned addr bytes => addr == 0x1008 && bytes == 16
   | _ => false
-#guard match runAvx (w := .W128) (.vpcmpeqd (.avx (.xmm .mm0)) (.avx (.xmm .mm1)) at0x1008) with
+#guard [Width.W8, .W16, .W32, .W64].all fun n =>
+  match runAvx (w := .W128) (.vpcmpeq n (.avx (.xmm .mm0)) (.avx (.xmm .mm1)) at0x1008) with
   | .require_read_access .. => true
+  | _ => false
+
+/-! `vpermb` picks bytes by the low bits of each index byte and clears bits above the operation width. -/
+
+#guard
+  let : Labels := ⟨fun _ => none⟩
+  let : AddressSize := ⟨.W64⟩
+  let idx := 0xff_f0_81_7f_40_33_22_11_10_0f_0e_0d_05_03_01_00#128
+  let tbl := 0x1f_1e_1d_1c_1b_1a_19_18_17_16_15_14_13_12_11_10#128
+  let s0 := (((s.setAvxReg (.zmm .mm0) (BitVec.allOnes 512))
+    |>.setAvxReg (.xmm .mm1) idx)
+    |>.setAvxReg (.xmm .mm2) tbl)
+  match (AvxOperation.vperm (w := .W128) .W8
+      (.avx (.xmm .mm0)) (.avx (.xmm .mm1)) (.avx (.xmm .mm2))).interp ⟨0, 1⟩ s0 (fun s => .done ⟨s, 1⟩) with
+  | .done ⟨s1, _⟩ =>
+    s1.zmms.get (.zmm .mm0) ==
+      (0x1f_10_11_1f_10_13_12_11_10_1f_1e_1d_15_13_11_10#128).zeroExtend 512
   | _ => false
 
 section nop_and_align

@@ -372,8 +372,6 @@ syntax_affixed (suffixes := avx_ps) "sub" : x64_avx_op
 syntax &"movdqu" : x64_avx_op
 /-- Move aligned packed integer values (SSE2). -/
 syntax &"movdqa" : x64_avx_op
-/-- Compare packed 32-bit integers for equality (SSE2). -/
-syntax &"pcmpeqd" : x64_avx_op
 /-- Packed shuffle bytes (SSSE3). -/
 syntax &"pshufb" : x64_avx_op
 /-- Bitwise AND (SSE2). -/
@@ -402,6 +400,8 @@ syntax &"pblendw" : x64_avx_imm_op
 declare_syntax_cat x64_avx_lane_op (behavior := both)
 /-- Add packed integers (SSE2). -/
 syntax_affixed (suffixes := avx_bwdq) "padd" : x64_avx_lane_op
+/-- Compare packed integers for equality (SSE2/SSE4.1). -/
+syntax_affixed (suffixes := avx_bwdq) "pcmpeq" : x64_avx_lane_op
 /-- Unpack and interleave the low-order elements of the destination and the source (SSE2). -/
 syntax_affixed (suffixes := avx_unpack) "punpckl" : x64_avx_lane_op
 /-- Unpack and interleave the high-order elements of the destination and the source (SSE2). -/
@@ -411,6 +411,10 @@ syntax_affixed (suffixes := avx_unpack) "punpckh" : x64_avx_lane_op
 declare_syntax_cat x64_avx3_lane_op (behavior := both)
 /-- Add packed integers. -/
 syntax_affixed (suffixes := avx_bwdq) "vpadd" : x64_avx3_lane_op
+/-- Compare packed integers for equality (AVX/AVX2). -/
+syntax_affixed (suffixes := avx_bwdq) "vpcmpeq" : x64_avx3_lane_op
+/-- Permute packed integers across lanes using index vector `src1` (AVX2/AVX-512). -/
+syntax_affixed (suffixes := avx_bwdq) "vperm" : x64_avx3_lane_op
 /-- Permute packed integers from two tables, overwriting the indices. -/
 syntax_affixed (suffixes := avx_bwdq) "vpermi2" : x64_avx3_lane_op
 /-- Unpack and interleave the low-order elements of the two sources, within each 16-byte block. -/
@@ -449,10 +453,6 @@ syntax &"vpandn" : x64_avx3_op
 syntax &"vpor" : x64_avx3_op
 /-- Bitwise XOR. -/
 syntax &"vpxor" : x64_avx3_op
-/-- Compare packed 32-bit integers for equality (AVX/AVX2). -/
-syntax &"vpcmpeqd" : x64_avx3_op
-/-- Permute packed 32-bit integers across lanes using index vector `src1` (AVX2/AVX-512). -/
-syntax &"vpermd" : x64_avx3_op
 
 /-- AVX 3-operand vector instruction mnemonics taking an 8-bit immediate (`$imm, src2, src1, dst`). -/
 declare_syntax_cat x64_avx3_imm_op (behavior := both)

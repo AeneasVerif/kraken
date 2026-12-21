@@ -890,17 +890,18 @@ match i with
   | .movdqa dst src =>
     src.interp s p (checkAlign := true)
       (fun val s => s.setAvxLegacy dst val p (checkAlign := true) next)
-  | .movIn _ dst src => src.interp s p (fun v s => next (s.setAvxLegacyReg dst (v.zeroExtend _)))
-  | .movOut n dst src => s.set dst ((s.zmms.get src).take n.bits) p next
+  | .movToAvx _ dst src => src.interp s p (fun v s => next (s.setAvxLegacyReg dst (v.zeroExtend _)))
+  | .movFromAvx n dst src => s.set dst ((s.zmms.get src).take n.bits) p next
   | .padd n dst src =>
     src.interp s p (checkAlign := true) (fun a s =>
     dst.interp s p (fun b s =>
       s.setAvxLegacy dst (BitVec.packedBinOp n.toLaneWidth (· + ·) b a) p next))
-  | .pcmpeqd dst src =>
+  | .pcmpeq n dst src =>
     src.interp s p (checkAlign := true) (fun a s =>
     dst.interp s p (fun b s =>
       s.setAvxLegacy dst
-        (BitVec.packedBinOp .W32 (fun x y => if x == y then 0xffffffff#32 else 0#32) b a) p next))
+        (BitVec.packedBinOp n.toLaneWidth (fun x y => if x == y then BitVec.allOnes _ else 0) b a)
+        p next))
   | .pshufb dst src =>
     src.interp s p (checkAlign := true) (fun m s =>
     dst.interp s p (fun a s =>
@@ -975,16 +976,19 @@ match i with
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       s.setAvx dst (BitVec.packedBinOp n.toLaneWidth (· + ·) a b) p next))
-  | .vpcmpeqd dst src1 src2 =>
+  | .vpcmpeq n dst src1 src2 =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       s.setAvx dst
-        (BitVec.packedBinOp .W32 (fun x y => if x == y then 0xffffffff#32 else 0#32) a b) p next))
-  | .vpermd dst src1 src2 =>
+        (BitVec.packedBinOp n.toLaneWidth (fun x y => if x == y then BitVec.allOnes _ else 0) a b)
+        p next))
+  | .vperm n dst src1 src2 =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
-      let n := w.bits / 32
-      s.setAvx dst (BitVec.ofLanes w.bits 32 fun i => b.lane 32 ((a.lane 32 i).toNat % n)) p next))
+      let count := w.bits / n.bits
+      s.setAvx dst
+        (BitVec.ofLanes w.bits n.bits fun i => b.lane n.bits ((a.lane n.bits i).toNat % count))
+        p next))
   | .vpror n dst src imm =>
     src.interp s p (fun a s =>
       let count := ((imm.interp! p).toBitVec.take 8).toNat % n.bits

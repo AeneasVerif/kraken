@@ -237,10 +237,10 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .addps dst src => s!"addps {dst.toStr addr_w}, {src.toStr addr_w}"
   | .movdqu dst src => s!"movdqu {dst.toStr addr_w}, {src.toStr addr_w}"
   | .movdqa dst src => s!"movdqa {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .movIn n dst src => s!"{sseMovName n} {dst}, {src.toStr addr_w}"
-  | .movOut n dst src => s!"{sseMovName n} {dst.toStr addr_w}, {src}"
+  | .movToAvx n dst src => s!"{sseMovName n} {dst}, {src.toStr addr_w}"
+  | .movFromAvx n dst src => s!"{sseMovName n} {dst.toStr addr_w}, {src}"
   | .padd n dst src => s!"padd{laneSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .pcmpeqd dst src => s!"pcmpeqd {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .pcmpeq n dst src => s!"pcmpeq{laneSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}"
   | .pshufb dst src => s!"pshufb {dst.toStr addr_w}, {src.toStr addr_w}"
   | .pand dst src => s!"pand {dst.toStr addr_w}, {src.toStr addr_w}"
   | .pandn dst src => s!"pandn {dst.toStr addr_w}, {src.toStr addr_w}"
@@ -265,8 +265,10 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .vmovdqa32 dst src => s!"vmovdqa32 {dst.toStr addr_w}, {src.toStr addr_w}"
   | .vpadd n dst a b =>
     s!"vpadd{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
-  | .vpcmpeqd dst a b => s!"vpcmpeqd {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
-  | .vpermd dst a b => s!"vpermd {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpcmpeq n dst a b =>
+    s!"vpcmpeq{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vperm n dst a b =>
+    s!"vperm{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vpror n dst src imm => s!"vpror{laneSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
   | .vpternlogd dst b c imm => s!"vpternlogd {dst.toStr addr_w}, {b.toStr addr_w}, {c.toStr addr_w}, {imm.toImmStr}"
   | .vpshufb dst a b => s!"vpshufb {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
