@@ -22,7 +22,7 @@ certifying every constructive discharge and every formal obstruction of `UnivMod
 and `UnivModeVNonIndWireTop`:
 
 1. **Concrete Real-C0 `Γext`, `sfCbOnlyRo` Conformance, & Compiled `lk_env_add_decl` Execution:**
-   - `AddDeclCoreExtCompat sfModeVWireExtEnv` + `3/3` realization on `lkSfRtLiveMod`,
+   - `AddDeclCoreExtCompat sfModeVWireExtEnv`,
    - `"lk_sf_corevm_exec_cb" ∈ lkSfRtLiveMod.fns.map Fn.name`,
    - `CodeSpec.Conforms (sfCbOnlyRo RoState.empty)` on `lkAddDeclIndFullEnv sfModeVWireExtEnv`,
    - Live compiled `Func.wpRoInd` execution of `lk_env_add_decl.body` on concrete `24`-byte
@@ -172,7 +172,7 @@ public section
 /-- **Genuine `0`-Hypothesis (`isForall = false`) Master Witness for SingleFile Mode-V
 Non-Inductive Wiring (`nv_modeV_nonInd_wire_master_zero_hyp`):**
 jointly certifies:
-1. Real-C0 `AddDeclCoreExtCompat sfModeVWireExtEnv` + `3/3` realization on `lkSfRtLiveMod` +
+1. Real-C0 `AddDeclCoreExtCompat sfModeVWireExtEnv` +
    `"lk_sf_corevm_exec_cb" ∈ lkSfRtLiveMod.fns.map Fn.name` + `sfCbOnlyRo_conforms` +
    compiled `lk_env_add_decl.body` execution returning `rc = 0#32` on concrete `24`-byte `Mem 64`;
 2. Complete `0`-hypothesis `SfKissat10PrefixSemPackClean (kissat10ExactPrefixInv 20)` (`MR 105`),

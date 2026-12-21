@@ -48,14 +48,14 @@ formal obstruction suite on `MR 103` & `LkSfBucket2HookStepLeaf`, and clean habi
      conclusion whenever `opsRaw.toNat % 8 ≠ 0`.
    - `obstruct_bucket2_hBodyImp`: refutes `LkSfBucket2HookStepLeaf.hBodyImp`
      (`lkAddDeclFullBodySpec → lkEnvAddDeclExtSpec ... SafeSpec`) for EVERY `(Γext, Ψ, ro, Ψext)`
-     satisfying `hΨm` + `hcs`, via `decl = 9#64` (`.quotDecl`) on a `12`-byte `quotInit = 1#32`
+     satisfying `hΨm` + `hcs`, via `decl = 9#64` (`.quotDecl`) on a `24`-byte `quotInit = 1#32`
      memory (`0x2000#64 ∉ m`)!
 3. **Clean Habitable Mode-V Non-Inductive Wiring (`SfModeVNonIndWiringClean`) & Core Bundle:**
-   - `sfModeV_nonInd_wire_core_bundle`: bundles ALL unconditionally discharged wiring components
-     (`hCoreVm`, `hΨm`, `sfCbOnlyRo_conforms`, `sfModeVRealCompiledPsi_conforms_fold`, `ext3a`,
-     `kmF_st216`, `noQuot_bsKissat`, `noQuot_mkDecls`, `entry_to_body_fullRo`,
-     `checkDeclHooks_entry_to_body_fullRo`, `sf3b_has_uncondLeaf2DeclSpec`,
-     `sfKissat10PrefixSemPackClean_uncond`) on any `Sf5StageCanonDeps`!
+   - `sfModeV_nonInd_wire_core_bundle`: given `Sf5StageCanonDeps`, `hL1Le`, and input hypothesis
+     `hCoreVm`, bundles the unconditionally discharged wiring components (`hΨm`,
+     `sfCbOnlyRo_conforms`, `sfModeVRealCompiledPsi` closure, `CodeSpecLe` embeddings, `ext3a`,
+     `entry_to_body_fullRo`, `checkDeclHooks_entry_to_body_fullRo`, `sf3b_has_uncondLeaf2DeclSpec`,
+     `kmF_st216`, `noQuot_bsKissat`, `noQuot_mkDecls`, and `sfKissat10PrefixSemPackClean_uncond`)!
    - `SfModeVNonIndWiringClean` & `sfModeV_withNb_allClosed_and_tcOps_clean`: clean habitable
      Mode-V `WithNb` + `MR 90` + `MR 67` + `MR 82` + `MR 105` wiring theorem!
 -/
@@ -508,10 +508,10 @@ private theorem decodeEnvData_mem_head {d : LkDecodeEnvData} {st : DecodeSt} {en
 
 public section
 
-/-- **Formal Obstruction 7 (`obstruct_bucket2_hBodyImp`):**
+/-- **Formal Obstruction 6 (`obstruct_bucket2_hBodyImp`):**
 `LkSfBucket2HookStepLeaf.hBodyImp` (`lkAddDeclFullBodySpec → asmAdExtSpec`) is **PROVABLY FALSE**
 for EVERY `(Γext, Ψ, ro, Ψext)` satisfying `hΨm` and `hcs`!
-Proof: take `decl = 9#64` (`.quotDecl`), `Q = fun _ _ => True`, and a `12`-byte memory `m` with
+Proof: take `decl = 9#64` (`.quotDecl`), `Q = fun _ _ => True`, and a `24`-byte memory `m` with
 `cell32 (0x2000#64 + 32#64) 1#32 ⋆ cell64 (0x2000#64 + 48#64) 0#64` (`0x2000#64 ∉ m`). Compiled
 `lk_env_add_decl.body` observes `quotInit = 1#32 ≠ 0#32` and returns `0#32` cleanly without
 touching `0x2000#64`, whereas `lkEnvAddQuotSafeSpec` inside `lkEnvAddDeclExtSpec` requires
@@ -567,16 +567,15 @@ theorem obstruct_bucket2_hBodyImp (Γext : Env) (Ψ : RoState → CodeSpecEnv) (
 /-! ## 3. Clean Habitable Mode-V Non-Inductive Wiring & Compiled SingleFile Bundles -/
 
 /-- **Unconditional Core Mode-V Non-Inductive Wiring Bundle (`sfModeV_nonInd_wire_core_bundle`):**
-discharges EVERY unconditionally true component of Mission Items 1–4 across ANY SingleFile module
-chain satisfying `Sf5StageCanonDeps` with `Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1
-L1Mod ro)` and `"lk_sf_corevm_exec_cb" ∈ L1Mod`:
-1. `hCoreVm`, `hΨm` (`CodeSpecMono (sfModeVNonIndPsi ... ro)`), `sfCbOnlyRo_conforms` (`hcs` with
-   `0` mocks), `sfModeVRealCompiledPsi` (`CodeSpecMono` + `CodeSpecAll` + `CodeSpec.Conforms` of
+given `Sf5StageCanonDeps`, `hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro)`,
+and input hypothesis `hCoreVm : "lk_sf_corevm_exec_cb" ∈ L1Mod.fns.map Fn.name`, exports:
+1. `hΨm` (`CodeSpecMono (sfModeVNonIndPsi ... ro')`), `sfCbOnlyRo_conforms` (`hcs` with `0` mocks),
+   `sfModeVRealCompiledPsi` (`CodeSpecMono` + `CodeSpecAll` + `CodeSpecLe` + `CodeSpec.Conforms` of
    `609`-fn `sfAddDeclWpFold`), and `CodeSpecLe` embeddings of `sf3bAdCode` & `sf3bAdCodeWithNb`;
-2. `AddDeclCoreExtCompat sfModeVWireExtEnv` + `3/3` `lkSfRtLiveMod` realization;
+2. `AddDeclCoreExtCompat sfModeVWireExtEnv`;
 3. Full-`ro` compiled `lk_env_add_decl` entry-to-body soundness
-   (`sfModeVWire_entry_to_body_fullRo`) + `lkSfCheckDeclHooksSpec` lift + `3/3` add-decl leaf
-   membership (`sf3b_has_uncondLeaf2DeclSpec`);
+   (`sfModeVWire_entry_to_body_fullRo`) + `lkSfCheckDeclHooksSpec` lift +
+   `sf3b_has_uncondLeaf2DeclSpec` (`MR 76 + 98 + 106`);
 4. `KeepMetaOnFrame` on `[(216#64, st)]` + `lkDeclPinOn = false` across ALL `10/10` decls of both
    `bs_kissat_decls` and `kissat10MkDecls 20 20`;
 5. Complete `0`-hypothesis `SfKissat10PrefixSemPackClean (kissat10ExactPrefixInv 20)`! -/

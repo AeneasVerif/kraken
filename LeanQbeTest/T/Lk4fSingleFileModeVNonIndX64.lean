@@ -31,12 +31,16 @@ Witness}` directly on the REAL compiled x86-64 SingleFile modules (`lkSfRtLiveMo
      `CodeSpecMono` (`hΨm`), `CodeSpecAll`, `sfCbOnlyRo_conforms` (`hcs` with `0` mocks),
      `sfModeVRealCompiledPsi_conforms_fold` (`609`-fn `sfAddDeclWpFold`), and `CodeSpecLe` from
      `sf3bAdCode` & `sf3bAdCodeWithNb`!
-2. **Compiled `lk_env_add_decl` Soundness, `3/3` Add-Decl Leaves, & `MR 105` Semantic Pack:**
-   - `x64ModeV_entry_to_body_fullRo` & `x64ModeV_checkDeclHooks_entry_to_body_fullRo`: full-`roS`
-     compiled `lk_env_add_decl` entry-to-body soundness on literal `x64ModeVNonIndPsi roS`.
-   - `x64ModeV_nonInd_wire_bundle`: complete `0`-hypothesis bundle discharging `hCoreVm`, `hΨm`,
-     `hcs`, `ext3a`, `kmF` (`[(216#64, st)]`), `noQuot` (`bs_kissat_decls` & `kissat10MkDecls`),
-     `sf3b_has_uncondLeaf2DeclSpec` (`MR 76 + 98 + 106`), and `SfKissat10PrefixSemPackClean`.
+2. **Compiled `lk_env_add_decl` Soundness, `sf3b_has_uncondLeaf2DeclSpec`, & `MR 105` Pack:**
+   - `x64ModeV_entry_to_body_fullRo`: full-`roS` compiled `lk_env_add_decl` entry-to-body soundness
+     on literal `x64ModeVNonIndPsi roS` (its `lkSfCheckDeclHooksSpec` lift is exported as conjunct
+     7 of `x64ModeV_nonInd_wire_bundle`).
+   - `x64ModeV_nonInd_wire_bundle`: complete `0`-hypothesis bundle (discharging `hCoreVm`
+     internally as an argument to `sfModeV_nonInd_wire_core_bundle`) exporting `hΨm`, `hcs`,
+     `x64ModeVRealCompiledPsi` closure, `CodeSpecLe` embeddings, `ext3a`, `entry_to_body_fullRo`,
+     `lkSfCheckDeclHooksSpec` lift, `sf3b_has_uncondLeaf2DeclSpec` (`MR 76 + 98 + 106`), `kmF`
+     (`[(216#64, st)]`), `noQuot` (`bs_kissat_decls` & `kissat10MkDecls`), and
+     `SfKissat10PrefixSemPackClean`.
    - `x64ModeV_withNb_allClosed_and_tcOps`: clean x86-64 Mode-V `WithNb` + `MR 67 + 82 + 89 + 90`
      transfer from `SfModeVNonIndWiringClean`.
 3. **Direct x86-64 Obstructions & `0`-Hypothesis Capstone (`x64_modeV_nonInd_wire_zero_hyp`):**
@@ -319,11 +323,13 @@ theorem x64ModeV_obstruct_bucket2_hBodyImp (roS : RoState) (Γext : Env)
 
 /-- **Genuine `0`-Hypothesis (`isForall = false`) x86-64 Mode-V Non-Inductive Wiring Capstone
 (`x64_modeV_nonInd_wire_zero_hyp`):**
-certifies real compiled x86-64 `Sf5StageCanonDeps`, `SfL2BudgetApi`, `x64ModeVNonIndPsi` `hΨm` +
-`hcs` + `CodeSpecLe` + full-`roS` `lk_env_add_decl` entry-to-body soundness, `3/3` add-decl leaf
-membership (`MR 76 + 98 + 106`), `MR 105` `SfKissat10PrefixSemPackClean`, arch-free master
-witness `nv_modeV_nonInd_wire_master_zero_hyp`, AND direct x86-64 refutations of both
-`SfKissat10PrefixSemPack` and `LkSfBucket2HookStepLeaf.hBodyImp`! -/
+certifies real compiled x86-64 `Sf5StageCanonDeps`, `SfL2BudgetApi`, `x64ModeVNonIndPsi`
+`CodeSpecMono` (`hΨm`) + `sfCbOnlyRo` `CodeSpec.Conforms` (`hcs`), `x64ModeVRealCompiledPsi`
+`CodeSpec.Conforms` on `sfAddDeclWpFold`, full-`roS` `lk_env_add_decl` entry-to-body soundness,
+`sf3b_has_uncondLeaf2DeclSpec` (`MR 76 + 98 + 106`), `MR 105` `SfKissat10PrefixSemPackClean`,
+direct x86-64 refutations of both `SfKissat10PrefixSemPack` and `LkSfBucket2HookStepLeaf.hBodyImp`,
+AND the concrete `24`-byte `quotInit = 1#32` `lkAddDeclFullBodySpec` (`rc = 0#32`) execution
+sub-conjunct! -/
 theorem x64_modeV_nonInd_wire_zero_hyp :
     Sf5StageCanonDeps lkSfRtLiveMod lkSfTcX64PlainBudgetMod.toModule lkSfTcX64BudgetMod.toModule
       (fun Γ₀ => lkSfTcX64PlainSccCert.sem Γ₀) (fun Γ₀ => lkSfTcX64SccCert.sem Γ₀) ∧
