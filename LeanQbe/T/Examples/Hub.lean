@@ -1571,6 +1571,13 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivGEnvRecIndNat
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivGEnvRecIndNatBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivGEnvRecIndWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesLoops7Base
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesLoops7Callees
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesLoops7Early
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesLoops7Late
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesLoops7RecRules
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesLoops7Top
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivIndStagesLoops7Witness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivKissat10TailGEnvBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivKissat10TailGEnvDefn
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivKissat10TailGEnvEq
