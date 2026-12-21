@@ -57,6 +57,28 @@ not, `ADRP` on and off its own page: no disagreement. On real processors (hardwa
 `translate/hw-session.sh`, 10 tests per class): no disagreement (`hwresults/`, `ASL_FINDINGS.md`
 finding 21).
 
+## Negative controls
+
+Each clause of `Inv` (the clause table in `Statement.lean`, "The environment, clause by clause")
+and some trusted components have a negative control: an exact text change that weakens the
+assumption, and the proof or check expected to fail without it. They are listed in
+`translate/negative-controls.toml` and run by
+
+```sh
+lake build KrakenASL                                   # so the copies rebuild only what changes
+python3 KrakenASL/translate/negative-controls.py       # --only REGEX, --keep, --list
+```
+
+which applies each control in a throwaway copy of the working tree, builds the module it names
+(or runs its command), and reports one of: `assumption needed` (the expected file, and
+declaration if one is given, fails); `NOT NEEDED` (everything builds); `control broken` (the text
+to replace does not occur exactly once, or the build fails for another reason: a parse or name
+error, or an error elsewhere). It also lists the clause rows that no control covers, and exits 1
+if any control is broken or not needed. The controls run one at a time.
+
+A control shows that an assumption is needed by OUR proof, not that Kraken is wrong without it:
+a weaker statement may still be true, with a different proof.
+
 ## Current state
 
 `inScope` (136 instruction classes; every operand form listed is proved sound and complete):

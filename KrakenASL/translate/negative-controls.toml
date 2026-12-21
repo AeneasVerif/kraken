@@ -1,0 +1,232 @@
+# Negative controls for the assumptions and trusted components (run by negative-controls.py; see
+# RATCHET.md, "Negative controls"). Each control weakens one assumption, or breaks one component,
+# by exact text replacements (each `find` must occur exactly once in its file, paths relative to
+# the repository root) and builds `module` (or runs `command`) in a throwaway copy:
+#
+#   clause   the row of the clause table in Statement.lean ("The environment, clause by clause")
+#            or the trusted component the control is for (`Inv.<field>` for a clause)
+#   module   the Lean module to build, or
+#   command  a shell command to run instead (in the copy's root), with `fail_output` a regular
+#            expression that its output must match when it fails as expected
+#   expect   the file that must fail (and `decl`, optionally, a declaration in it), or
+#            `expect = "pass"` for a control that documents an assumption no proof needs
+#
+# A control shows that OUR proof needs the assumption (or relies on the component), not that
+# Kraken is wrong without it.
+#
+# Several clauses are weakened to `True` under their binders, so that the proof that a step keeps
+# `Inv` (`Proofs/Eval.lean`, which passes each clause on) still checks and only a proof that
+# consumes the clause fails. Where Eval.lean rewrites a clause, a second edit drops the rewrite.
+
+# --- (A) The kind of program ---------------------------------------------------------------
+
+[[control]]
+name = "el0"
+clause = "Inv.el0"
+edits = [
+  { file = "KrakenASL/Statement.lean", find = "el0 : σ.PSTATE.EL = ⟨2, 0⟩", replace = "el0 : True" },
+  { file = "KrakenASL/Proofs/Eval.lean", find = "hel ▸ h.el0", replace = "h.el0" },
+]
+module = "KrakenASL.Proofs.BranchEval"
+expect = "KrakenASL/Proofs/BranchEval.lean"
+
+[[control]]
+name = "aarch64"
+clause = "Inv.aarch64"
+edits = [
+  { file = "KrakenASL/Statement.lean", find = "aarch64 : σ.PSTATE.nRW = ⟨1, 0⟩", replace = "aarch64 : True" },
+  { file = "KrakenASL/Proofs/Eval.lean", find = "hnrw ▸ h.aarch64", replace = "h.aarch64" },
+]
+module = "KrakenASL.Proofs.BranchEval"
+expect = "KrakenASL/Proofs/BranchEval.lean"
+
+[[control]]
+name = "aa64 (FEAT_AA64EL0)"
+clause = "Inv.aa64"
+edits = [
+  { file = "KrakenASL/Statement.lean", find = """
+    σ.oracle_IsFeatureImplemented .FEAT_AA64EL0 = true ∧""", replace = """
+    True ∧""" },
+]
+module = "KrakenASL.Proofs.BranchEval"
+expect = "KrakenASL/Proofs/BranchEval.lean"
+
+[[control]]
+name = "legal and noStep (carried, not consumed)"
+clause = "Inv.legal, Inv.noStep"
+edits = [
+  { file = "KrakenASL/Statement.lean", find = "legal : σ.PSTATE.IL = ⟨1, 0⟩", replace = "legal : True" },
+  { file = "KrakenASL/Statement.lean", find = "noStep : σ.PSTATE.SS = ⟨1, 0⟩", replace = "noStep : True" },
+  { file = "KrakenASL/Proofs/Eval.lean", find = "hil ▸ h.legal, hss ▸ h.noStep", replace = "h.legal, h.noStep" },
+  { file = "KrakenASL/Proofs/Headline.lean", find = "⟨rfl, rfl, rfl⟩, rfl, rfl, htcr,", replace = "⟨rfl, rfl, rfl⟩, trivial, trivial, htcr," },
+]
+module = "KrakenASL.Proofs.Headline"
+expect = "pass"
+
+[[control]]
+name = "addrTop"
+clause = "Inv.addrTop"
+edits = [
+  { file = "KrakenASL/Statement.lean", find = "∃ n, (n = 55 ∨ n = 63) ∧ (AddrTop a instr ⟨2, 0⟩).run σ' = .ok (n, σ')", replace = "True" },
+]
+module = "KrakenASL.Proofs.BranchEval"
+expect = "KrakenASL/Proofs/BranchEval.lean"
+
+# --- (B) How the OS configured the processor ---------------------------------------------------
+
+[[control]]
+name = "noGcs"
+clause = "Inv.noGcs"
+edits = [
+  { file = "KrakenASL/Statement.lean", find = "σ'.fixed = σ.fixed → (GCSPCREnabled ⟨2, 0⟩).run σ' = .ok (false, σ')", replace = "σ'.fixed = σ.fixed → True" },
+]
+module = "KrakenASL.Proofs.Branch"
+expect = "KrakenASL/Proofs/Branch.lean"
+
+[[control]]
+name = "noAlignCheck"
+clause = "Inv.noAlignCheck"
+edits = [
+  { file = "KrakenASL/Statement.lean", find = "σ'.fixed = σ.fixed → AlignmentEnforced.run σ' = .ok (false, σ')", replace = "σ'.fixed = σ.fixed → True" },
+]
+module = "KrakenASL.Proofs.Mem"
+expect = "KrakenASL/Proofs/Mem.lean"
+
+[[control]]
+name = "littleEndian"
+clause = "Inv.littleEndian"
+edits = [
+  { file = "KrakenASL/Statement.lean", find = "σ'.fixed = σ.fixed → (BigEndian .AccessType_GPR).run σ' = .ok (false, σ')", replace = "σ'.fixed = σ.fixed → True" },
+]
+module = "KrakenASL.Proofs.Mem"
+expect = "KrakenASL/Proofs/Mem.lean"
+
+[[control]]
+name = "noPointerCheck"
+clause = "Inv.noPointerCheck"
+edits = [
+  { file = "KrakenASL/Statement.lean", find = "σ'.fixed = σ.fixed → (EffectiveCPTA ⟨2, 0⟩).run σ' = .ok (⟨1, 0⟩, σ')", replace = "σ'.fixed = σ.fixed → True" },
+]
+module = "KrakenASL.Proofs.Mem"
+expect = "KrakenASL/Proofs/Mem.lean"
+
+[[control]]
+name = "noTagCheck"
+clause = "Inv.noTagCheck"
+edits = [
+  { file = "KrakenASL/Statement.lean", find = "(AArch64_EffectiveTCF ⟨2, 0⟩ read).run σ' = .ok (.TCFType_Ignore, σ')", replace = "True" },
+]
+module = "KrakenASL.Proofs.Mem"
+expect = "KrakenASL/Proofs/Mem.lean"
+
+[[control]]
+name = "noTagCheck (writes only)"
+clause = "Inv.noTagCheck"
+edits = [
+  { file = "KrakenASL/Statement.lean", find = "σ'.fixed = σ.fixed → ∀ read : Bool,\n", replace = "σ'.fixed = σ.fixed → ∀ read : Bool, read = false →\n" },
+]
+module = "KrakenASL.Proofs.Mem"
+expect = "KrakenASL/Proofs/Mem.lean"
+
+[[control]]
+name = "noSpe"
+clause = "Inv.noSpe"
+edits = [
+  { file = "KrakenASL/Statement.lean", find = "σ'.fixed = σ.fixed → StatisticalProfilingEnabled.run σ' = .ok (false, σ')", replace = "σ'.fixed = σ.fixed → True" },
+]
+module = "KrakenASL.Proofs.BranchEval"
+expect = "KrakenASL/Proofs/BranchEval.lean"
+
+[[control]]
+name = "noBrbe"
+clause = "Inv.noBrbe"
+edits = [
+  { file = "KrakenASL/Statement.lean", find = "σ'.fixed = σ.fixed → (BranchRecordAllowed ⟨2, 0⟩).run σ' = .ok (false, σ')", replace = "σ'.fixed = σ.fixed → True" },
+]
+module = "KrakenASL.Proofs.BranchEval"
+expect = "KrakenASL/Proofs/BranchEval.lean"
+
+# --- (C) Implementation choices ----------------------------------------------------------------
+
+[[control]]
+name = "scaGranule (at least 16)"
+clause = "Inv.scaGranule"
+edits = [
+  { file = "KrakenASL/Statement.lean", find = "  16 ≤ σ.oracle_ImpDefInt \"Aligned quantity for atomic access\" ∧", replace = "  True ∧" },
+]
+module = "KrakenASL.Proofs.Mem"
+expect = "KrakenASL/Proofs/Mem.lean"
+
+[[control]]
+name = "scaGranule (at most 64)"
+clause = "Inv.scaGranule"
+edits = [
+  { file = "KrakenASL/Statement.lean", find = "    σ.oracle_ImpDefInt \"Aligned quantity for atomic access\" ≤ 64", replace = "    True" },
+]
+module = "KrakenASL.Proofs.Mem"
+expect = "KrakenASL/Proofs/Mem.lean"
+
+[[control]]
+name = "devpage2"
+clause = "Inv.devpage2"
+edits = [
+  { file = "KrakenASL/Statement.lean", find = """
+  σ.oracle_ConstrainUnpredictable .Unpredictable_DEVPAGE2 = .Constraint_FAULT ∨
+    σ.oracle_ConstrainUnpredictable .Unpredictable_DEVPAGE2 = .Constraint_NONE""", replace = """
+  True ∨ True""" },
+  { file = "KrakenASL/Proofs/Eval.lean", find = "by unfold Devpage2OK; rw [hcu]; exact h.devpage2", replace = "by unfold Devpage2OK; exact h.devpage2" },
+]
+module = "KrakenASL.Proofs.Mem"
+expect = "KrakenASL/Proofs/Mem.lean"
+
+# --- Trusted components ------------------------------------------------------------------------
+
+[[control]]
+name = "step: Retired completes the instruction"
+clause = "Step.lean: completeRetired (TRUST.md, the step glue)"
+edits = [
+  { file = "KrakenASL/Step.lean", find = "  | .EndOfInstructionException { reason := .EndOfInstructionReason_Retired } => pure ()\n", replace = "" },
+]
+module = "KrakenASL.Proofs.Barriers"
+expect = "KrakenASL/Proofs/Barriers.lean"
+
+[[control]]
+name = "Bad excludes Retired (NR conjunct)"
+clause = "Proofs/Wp.lean: Outcome.Bad, used by the fault direction (arm_bad)"
+edits = [
+  { file = "KrakenASL/Proofs/Wp.lean", find = "  | .exc x => x.1.retired = false\n  | .fail _ => True\n  | .chooseBits _ k => ∃ x, (k x).Bad", replace = "  | .exc x => True\n  | .fail _ => True\n  | .chooseBits _ k => ∃ x, (k x).Bad" },
+  { file = "KrakenASL/Proofs/Wp.lean", find = "  | exc e => exact hr\n  | fail m => trivial\n  | chooseBits w k ih => exact ⟨0, ih 0 (h 0) (hr 0)⟩", replace = "  | exc e => trivial\n  | fail m => trivial\n  | chooseBits w k ih => exact ⟨0, ih 0 (h 0) (hr 0)⟩" },
+]
+module = "KrakenASL.Proofs.Step"
+expect = "KrakenASL/Proofs/Step.lean"
+# Bad_handle: `step` turns a Retired end of instruction into completion, so a behaviour that
+# is Bad before `handle` stays Bad only if Bad excludes Retired; arm_bad goes through it.
+decl = "Bad_handle"
+
+[[control]]
+name = "HINTE exclusion (decode of NOP)"
+clause = "DecodeCovered (Generated/Encodings.lean, encodings.py exclusions)"
+edits = [
+  { file = "KrakenASL/Generated/Encodings.lean", find = "⟨\"HINTE_extendedhint\", 0xffd8f000#32, 0xd5002000#32, [(0x0027001f#32, 0x0003001f#32)]⟩", replace = "⟨\"HINTE_extendedhint\", 0xffd8f000#32, 0xd5002000#32, []⟩" },
+]
+module = "KrakenASL.Proofs.Decode"
+expect = "KrakenASL/Proofs/Decode.lean"
+decl = "nop_covered"
+
+[[control]]
+name = "typed registers: pinned count"
+clause = "translate/ocaml/lower.ml: typed_count (TRUST.md, Typed registers)"
+edits = [
+  { file = "KrakenASL/translate/ocaml/lower.ml", find = "let typed_count = 56", replace = "let typed_count = 57" },
+]
+command = "python3 KrakenASL/translate/prepare.py --offline"
+fail_output = "typed"
+
+[[control]]
+name = "parameterised impdef must be cut"
+clause = "translate/ocaml/lower.ml: impdefs with width parameters (cuts.txt)"
+edits = [
+  { file = "KrakenASL/translate/cuts.txt", find = "ConstrainUnpredictableBits         # reserved MDCR_EL3.NSPB (SPE); reserved TCF value (Inv excludes it)\n", replace = "" },
+]
+command = "python3 KrakenASL/translate/prepare.py --offline"
+fail_output = "implementation-defined with width parameters"
