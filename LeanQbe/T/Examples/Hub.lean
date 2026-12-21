@@ -1837,6 +1837,11 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileTcCic
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileTcDeep
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileTcDefEq
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileTopWp
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTc7StepLeafBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTc7StepLeafNonInd
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTc7StepLeafNonIndSteps
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTc7StepLeafTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTc7StepLeafWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCbUnifiedBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCbUnifiedTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCbUnifiedWitness
