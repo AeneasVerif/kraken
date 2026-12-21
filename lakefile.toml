@@ -534,6 +534,16 @@ roots = ["KrakenRISCV"]
 globs = ["KrakenRISCV", "Kraken.RISCV.+"]
 
 [[lean_lib]]
+name = "JasminRISCV"
+roots = ["JasminRISCV"]
+globs = ["JasminRISCV", "JasminRISCV.+"]
+
+[[lean_lib]]
+name = "PlvRISCV"
+roots = ["PlvRISCV"]
+globs = ["PlvRISCV", "PlvRISCV.+"]
+
+[[lean_lib]]
 name = "LeanQbeRv32"
 roots = []
 globs = ["LeanQbe.T.Rv32.+"]
