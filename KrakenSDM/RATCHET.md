@@ -162,8 +162,11 @@ be deterministic, Kraken keeps the value undefined. It promises no more than the
 
 - Coverage by constructor: `opCoverage` and `avxCoverage` in `Coverage.lean` classify every
   Kraken x64 constructor, and `lake exe kraken_sdm_diff` prints the counts. A constructor is
-  `.proved` when every instruction of it the encoder accepts is in `Instr.proved`; the differential
-  test fails on a placed instruction of a `.proved` constructor outside `Instr.proved`
+  `.proved` when every shape of it the toolchain encodes in 64-bit mode is in scope and every
+  instruction of it the encoder accepts is in `Instr.proved`; `.partial` when the second holds but
+  some encodable shapes are out of scope (`xchg` with a memory operand, GAP-3). Each such label
+  needs a witness the build checks (`provedWitnesses`, `witnesses_ok`), and the differential test
+  fails on a placed instruction of a `.proved` or `.partial` constructor outside `Instr.proved`
   (`OVERCLAIMED`). That check is now also a theorem: `proved_of_encodable`
   (`Proofs/Headline.lean`) proves that every instruction the encoder accepts, except
   `Instr.excluded`, is in `Instr.proved`. The test keeps the check, as a cheap guard against the
@@ -175,6 +178,8 @@ be deterministic, Kraken keeps the value undefined. It promises no more than the
     (`67`); `rep` at a 32-bit one is tested only, and listed in `Instr.excluded` (GAP-14,
     kraken#252). `rep32_matches_ecx`
     (`Proofs/String.lean`) proves that case wherever `ECX` is nonzero, as a standalone theorem.
+  - `xchg` (`.partial`): between registers only; with a memory operand it locks implicitly, and
+    the spec's locked access is not connected to Kraken's `rmw` effect (GAP-3).
   - The packed shifts `psll`, `psrl`, `vpsll`, `vpsrl` (`.proved`, kraken#350) at byte lanes, and
     `vpror` at byte and word lanes: no encoding (outside `Instr.inScope`; GAPS.md, "Not mapped").
     Every other lane width is proved.

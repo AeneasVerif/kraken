@@ -1190,7 +1190,7 @@ structure Stats where
   listed : Std.HashMap String (Nat × Nat) := {}
   /-- Placed instructions covered by `proved_matches` (`Instr.proved`). -/
   proved : Nat := 0
-  /-- Placed instructions whose constructor is `.proved` in `opCoverage`/`avxCoverage` but which
+  /-- Placed instructions whose constructor is `.proved` or `.partial` in `opCoverage`/`avxCoverage` but which
   are not in `Instr.proved`: the table claims more than the theorems cover. -/
   overclaimed : Nat := 0
   /-- Soundness failures that are GAP-1: Kraken branches to a non-canonical address, where the
@@ -1261,9 +1261,9 @@ def oneTest (st : Stats) (maxNotes : Nat) (src : Source := ownSource) (k : Nat :
     | .error why =>
       return { st with specFail := st.specFail + 1, notes := st.notes.push s!"HARNESS {Kraken.X64.ATT.instr i}: {why}" }
   st := { st with proved := st.proved + i.proved.toNat }
-  if i.coverage == .proved && !i.proved then
+  if i.coverage.claimsProof && !i.proved then
     st := { st with overclaimed := st.overclaimed + 1,
-                    notes := st.notes.push s!"OVERCLAIMED {Kraken.X64.ATT.instr i}: its constructor is `.proved`, but it is not in `Instr.proved`" }
+                    notes := st.notes.push s!"OVERCLAIMED {Kraken.X64.ATT.instr i}: its constructor is `{repr i.coverage}`, but it is not in `Instr.proved`" }
   let s ← rndStateFor i val pc e.bytes.length
   let k0 := runKraken i s pc e.bytes.length labels 0
   let k1 := runKraken i s pc e.bytes.length labels UInt64.size.pred.toUInt64
@@ -1323,7 +1323,8 @@ def runTests (seed n : Nat) (maxNotes : Nat := 40) (src : Source := ownSource) :
 def coverageSummary : String :=
   let all := opCoverage ++ avxCoverage
   let count (c : Coverage) := (all.filter (·.2 == c)).length
-  s!"Kraken's {all.length} x64 constructors: proved {count .proved}, tested {count .tested}, " ++
+  s!"Kraken's {all.length} x64 constructors: proved {count .proved}, partial {count .partial}, " ++
+  s!"tested {count .tested}, " ++
   s!"unmapped {count .unmapped}, no spec {count .noSpec}, directive {count .directive}\n"
 
 def Stats.report (st : Stats) : String :=
@@ -1339,7 +1340,7 @@ def Stats.report (st : Stats) : String :=
   s!"GAP-14 (zero-count addr32 rep, known unsound) {st.gap14}\n" ++
   (if st.unmapped == 0 then "" else s!"not mapped to the spec, not run {st.unmapped}\n") ++
   s!"of the {st.tried - st.unencodable} placed, {st.proved} are covered by `proved_matches`; " ++
-  s!"OVERCLAIMED (constructor `.proved`, instruction not) {st.overclaimed}\n" ++
+  s!"OVERCLAIMED (constructor `.proved` or `.partial`, instruction not) {st.overclaimed}\n" ++
   coverageSummary ++
   s!"forms exercised: {forms.size}\n" ++ "\n".intercalate lines ++ "\n" ++
   s!"imprecise components: {imp.toList}\n" ++

@@ -12,7 +12,7 @@ Two statements of coverage, both in Kraken's terms:
 - `opCoverage`: every constructor of Kraken's `Operation` and `AvxOperation`, with how far
   `KrakenSDM` covers it. The build checks that the table lists exactly the constructors, in order,
   so a constructor added to Kraken breaks the build until it is classified here. A label that
-  claims a proof needs a witness, an instruction of that constructor that is in scope, encodable
+  claims a proof (`.proved`, `.partial`) needs a witness, an instruction of that constructor that is in scope, encodable
   and in `Instr.proved` (`provedWitnesses`, `witnesses_ok`), so no label is vacuous.
 - `Instr.proved`: the instructions with a `MatchesSDM` and `Placeable` theorem, shape by shape.
   One theorem, `proved_matches` (`Proofs/Coverage.lean`), gives both for every such instruction.
@@ -64,15 +64,20 @@ namespace KrakenSDM.Spec
 
 /-- How far `KrakenSDM` covers a Kraken constructor. -/
 inductive Coverage
-  /-- Every instruction of this constructor that the encoder accepts (`Instr.inScope`) is in
-  `Instr.proved`, so has `MatchesSDM` and `Placeable`. Shapes the encoder does not accept (for
-  example a constructor's EVEX-only shapes before EVEX is encoded) do not count against it.
+  /-- Every shape of this constructor that the toolchain encodes in 64-bit mode is in scope
+  (`Instr.inScope`), and every instruction of it that the encoder accepts is in `Instr.proved`, so
+  has `MatchesSDM` and `Placeable`. Shapes with no encoding (a byte-lane `psll`, `vpand` on a zmm
+  register: no such instruction, the assembler rejects them) do not count against it.
   The differential test fails if it places an instruction of a `.proved` constructor that
   `Instr.proved` does not cover (`OVERCLAIMED`); for instructions outside `Instr.excluded` this is
   also a theorem, `proved_of_encodable`. The build checks that the label is not empty: some
   instruction of the constructor in `provedWitnesses` is in scope, encodable and in
   `Instr.proved` (`witnesses_ok`). -/
   | proved
+  /-- Proved where in scope, as for `.proved`, but some shapes the toolchain encodes are out of
+  scope, for a reason recorded in `GAPS.md` (for `xchg`, a memory operand: GAP-3). Checked like
+  `.proved`: the differential test (`OVERCLAIMED`), `proved_of_encodable` and a witness. -/
+  | «partial»
   /-- Some, or none, of the encoder's instructions for this constructor are proved; all are
   encoded and run by the differential test. -/
   | tested
@@ -104,7 +109,8 @@ def opCoverage : List (Name × Coverage) :=
    (`ror, .proved), (`rcl, .proved), (`rcr, .proved), (`bswap, .proved),
    (`tzcnt, .proved), (`lzcnt, .proved), (`bsf, .proved), (`bsr, .proved), (`popcnt, .proved),
    (`bt, .proved), (`bts, .proved), (`btr, .proved),
-   (`btc, .proved), (`xchg, .proved), (`rorx, .proved), (`shlx, .proved),
+   -- `xchg`: between registers; with a memory operand it locks implicitly, out of scope (GAP-3).
+   (`btc, .proved), (`xchg, .partial), (`rorx, .proved), (`shlx, .proved),
    (`shrx, .proved), (`sarx, .proved), (`cld, .proved),
    (`std, .proved), (`jcc, .proved),
    -- `jrcxz` (kraken#255): `JRCXZ_RELBRb` (`E3 cb`) and, at a 32-bit address size,
@@ -609,7 +615,7 @@ def _root_.Instr.proved : Instr → Bool
 
 /-! ## Witnesses for the labels
 
-A `.proved` label in `opCoverage` or `avxCoverage` is a claim the build checks: the constructor has
+A `.proved` or `.partial` label in `opCoverage` or `avxCoverage` is a claim the build checks: the constructor has
 an instruction that the encoder accepts, that an assembler accepts, and that `Instr.proved` covers,
 so `proved_matches` gives it `MatchesSDM` and `Placeable`. Without this, a constructor with no
 encoder rows could be labelled `.proved` and the headline would hold for it vacuously. -/
@@ -670,7 +676,7 @@ def witnessOk (i : Instr) : Bool := i.inScope && i.isEncodable witnessVal && i.p
 
 /-- The labels that claim a proof. -/
 def Coverage.claimsProof : Coverage → Bool
-  | .proved => true
+  | .proved | .partial => true
   | _ => false
 
 /-- Some witness is an `Operation` with constructor number `k`. -/
@@ -696,7 +702,7 @@ def badWitnesses : List Name :=
     | .regular _ _ op => (opCoverage[op.ctorIdx]?).map (·.1)
     | .avx _ _ op => (avxCoverage[op.ctorIdx]?).map (·.1)
 
-check_witnesses missingWitnesses "labelled `.proved` in `opCoverage` or `avxCoverage`, but \
+check_witnesses missingWitnesses "labelled `.proved` or `.partial` in `opCoverage` or `avxCoverage`, but \
   without a witness in `provedWitnesses`; add one, or label the constructor `.tested`"
 check_witnesses badWitnesses "a witness in `provedWitnesses` is not in scope, encodable and in \
   `Instr.proved`; replace it, or label the constructor `.tested`"
