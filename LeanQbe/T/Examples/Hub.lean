@@ -1680,6 +1680,9 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivKissatGEnvPure
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivKissatGEnvSynInv
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivKissatGEnvTrEnv
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivKissatGEnvWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivKissatNonIndCbCloseBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivKissatNonIndCbCloseTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivKissatNonIndCbCloseWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivKissatPosWit
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivLeafQuotSafeBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivLeafQuotSafeBuild
