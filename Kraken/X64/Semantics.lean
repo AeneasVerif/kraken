@@ -850,50 +850,62 @@ set_option maxHeartbeats 1000000
     let c := s.regs.get ctrl
     let start := (c.take 8).toNat
     let len := (c.extractLsb' 8 8).toNat
-    let v := (a.extractLsb' start len).setWidth w.bits
+    let result := (a.extractLsb' start len).setWidth w.bits
     undefined (fun (status : StatusFlags) =>
-    next { (s.setReg dst v) with status := { status with cf := false, zf := v == 0, of := false } }))
+    next { (s.setReg dst result) with status := { status with cf := false, zf := result == 0, of := false } }))
   | .blsi dst src =>
     src.interp s p (fun a s =>
-    let v := (-a) &&& a
+    -- blsi sets the first non-zero bit to 1, and leaves everything else to 0
+    -- if a is  prefix10...0, then -a is `~~~a + 1`, namely:
+    --         ~prefix01...1 + 1,
+    -- a.k.a.  ~prefix100000, and &&&'ing the two yields 0...010...0 (the
+    -- prefixes cancel out)
+    let result := (-a) &&& a
     undefined (fun (status : StatusFlags) =>
-    next { (s.setReg dst v) with
-      status := { status with cf := a != 0, zf := v == 0, sf := v.msb, of := false } }))
+    next { (s.setReg dst result) with
+      status := { status with cf := a != 0, zf := result == 0, sf := result.msb, of := false } }))
   | .blsmsk dst src =>
     src.interp s p (fun a s =>
-    let v := (a - 1) ^^^ a
+    let result := (a - 1) ^^^ a
+    --   prefix10...0 = a
+    -- -            1
+    -- = prefix01...1
     undefined (fun (status : StatusFlags) =>
-    next { (s.setReg dst v) with
-      status := { status with cf := a == 0, zf := false, sf := v.msb, of := false } }))
+    next { (s.setReg dst result) with
+      status := { status with cf := a == 0, zf := false, sf := result.msb, of := false } }))
   | .blsr dst src =>
     src.interp s p (fun a s =>
-    let v := (a - 1) &&& a
+    let result := (a - 1) &&& a
+    -- see above
     undefined (fun (status : StatusFlags) =>
-    next { (s.setReg dst v) with
-      status := { status with cf := a == 0, zf := v == 0, sf := v.msb, of := false } }))
+    next { (s.setReg dst result) with
+      status := { status with cf := a == 0, zf := result == 0, sf := result.msb, of := false } }))
   | .bzhi dst src idx =>
     src.interp s p (fun a s =>
-    let n := ((s.regs.get idx).take 8).toNat
-    let v := if n < w.bits then a &&& ((1#w.bits <<< n) - 1) else a
+    let start := ((s.regs.get idx).take 8).toNat
+    let result := if start < w.bits then a &&& ((1#w.bits <<< start) - 1) else a
     undefined (fun (status : StatusFlags) =>
-    next { (s.setReg dst v) with
-      status := { status with cf := n >= w.bits, zf := v == 0, sf := v.msb, of := false } }))
+    next { (s.setReg dst result) with
+      status := { status with cf := start >= w.bits, zf := result == 0, sf := result.msb, of := false } }))
   | .pdep dst src mask =>
     mask.interp s p (fun mask s =>
     let a := s.regs.get src
-    let (v, _) := Fin.foldl w.bits (fun (acc, k) m =>
-      if mask.getLsbD m.val then
-        (if a.getLsbD k then acc ||| (1#w.bits <<< m.val) else acc, k + 1)
-      else (acc, k)) (0#w.bits, 0)
-    next (s.setReg dst v))
+    -- accumulating over the two pieces of state in the SDM: result, and j
+    let (result, _) := Fin.foldl w.bits (fun (result, j) i =>
+      if mask.getLsbD i.val then
+        -- if mask set to 1, we select the next (j-th) bit from a, then put in
+        -- i-th position in the result
+        (result ||| ((BitVec.ofBool (a.getLsbD j)).zeroExtend w.bits <<< i.val), j + 1)
+      else (result, j)) (0#w.bits, 0)
+    next (s.setReg dst result))
   | .pext dst src mask =>
     mask.interp s p (fun mask s =>
     let a := s.regs.get src
-    let (v, _) := Fin.foldl w.bits (fun (acc, k) m =>
-      if mask.getLsbD m.val then
-        (if a.getLsbD m.val then acc ||| (1#w.bits <<< k) else acc, k + 1)
-      else (acc, k)) (0#w.bits, 0)
-    next (s.setReg dst v))
+    let (result, _) := Fin.foldl w.bits (fun (result, j) i =>
+      if mask.getLsbD i.val then
+        (result ||| ((BitVec.ofBool (a.getLsbD i.val)).zeroExtend w.bits <<< j), j + 1)
+      else (result, j)) (0#w.bits, 0)
+    next (s.setReg dst result))
   | .jcc cc l =>
     if cc.interp s.status
     then jmp (label! l) s
