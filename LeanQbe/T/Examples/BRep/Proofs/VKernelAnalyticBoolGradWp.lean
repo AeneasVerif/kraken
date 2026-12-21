@@ -25,14 +25,12 @@ import Kraken.Separation
 import Init.Omega
 
 /-!
-# FrameCalc V2.10 Layer-1 Gradient & Point-in-Solid WP Proofs (`8`–`10`)
+# FrameCalc V2.10 Layer-1 Gradient WP Proof (`8`)
   (`BRep/Proofs/VKernelAnalyticBoolGradWp.lean`)
 
 `Γ`-parametric FrameCalc V2.10 (`framecalc.check true`, `framecalc.foldPk true`, `<= std3`,
-`0 sorry`, `0 maxHeartbeats`, `100%` `#assert_std3`, all decls `<= 450` lines) WP proofs for:
+`0 sorry`, `0 maxHeartbeats`, `100%` `#assert_std3`, all decls `<= 450` lines) WP proof for:
 8. `vkab_eval_surf_grad_wp`: exact sign + exact 128-bit outward gradient across all 5 surfaces.
-9. `vkab_classify_point_csg_wp`: exact non-recursive bottom-up CSG DAG point-in-solid classifier.
-10. `vkab_ray_classify_point_wp`: exact algebraic ray-casting parity & 128-bit transversality.
 -/
 
 set_option autoImplicit false

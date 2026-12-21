@@ -26,7 +26,7 @@ meta import LeanQbe.T.Examples.BRep.Src.HeaderElab
 
 100% pure-GPR (dual-arch `Amd64` + `Arm64` `byteSem` ready!), zero `malloc`, zero externs,
 zero exits, zero floats, zero recursion, zero `&local`/stack allocas, zero rodata,
-`<= 6` GPR args/fn Extended C0 engine (`25` functions: `18` public exports + `7` helpers)
+`<= 6` GPR args/fn Extended C0 engine (`26` functions: `18` public exports + `8` helpers)
 covering ALL 5 analytic surfaces (`Plane`, `Cylinder`, `Cone`, `Sphere`, `Torus`) and ALL
 regularized CSG Booleans `op ∈ {UNION, INTER, DIFF}`:
 * Layer 1 (Exact `i128` Arithmetic, Analytic Surface Validation, & Point-in-Solid Classification):
@@ -48,11 +48,12 @@ regularized CSG Booleans `op ∈ {UNION, INTER, DIFF}`:
   19. `brep_vkab_check_vertex_stars`
 * Layer 3 (Canonical `VkAnalyticShell`, Persistent `TopoName`, Watertightness, & STEP v3 Packer):
   20. `brep_vkab_emit_toponames`
-  21. `brep_vkab_check_shell_loops`
-  22. `brep_vkab_check_shell_watertight`
-  23. `brep_vkab_pack_step_v3_geom`
-  24. `brep_vkab_pack_step_v3_desc`
-  25. `brep_vkab_run_analytic_bool`
+  21. `brep_vkab_check_shell_he_loops`
+  22. `brep_vkab_check_shell_loops`
+  23. `brep_vkab_check_shell_watertight`
+  24. `brep_vkab_pack_step_v3_geom`
+  25. `brep_vkab_pack_step_v3_desc`
+  26. `brep_vkab_run_analytic_bool`
 -/
 
 set_option autoImplicit false
@@ -482,6 +483,7 @@ u64 brep_vkab_check_trim_dcel2d(const BrepVkabDcel2DView *view) {
   }
   const BrepDcel2DCycle *cycles = view->cycles;
   u64 sum_len = 0ULL;
+  u64 prev_rep = 0ULL;
   u64 c = 0ULL;
   while (c < nc) {
     u64 rep = (u64)cycles[c].rep_he;
@@ -490,6 +492,7 @@ u64 brep_vkab_check_trim_dcel2d(const BrepVkabDcel2DView *view) {
     if (rep >= nh || clen < 2ULL || clen > nh - sum_len || fid >= nf) {
       return BREP_ERR_CERT_FAIL;
     }
+    if (c > 0ULL && rep <= prev_rep) return BREP_ERR_CERT_FAIL;
     u64 cur = rep;
     u64 step = 0ULL;
     while (step < clen) {
@@ -499,6 +502,7 @@ u64 brep_vkab_check_trim_dcel2d(const BrepVkabDcel2DView *view) {
       step = step + 1ULL;
     }
     if (cur != rep) return BREP_ERR_CERT_FAIL;
+    prev_rep = rep;
     sum_len = sum_len + clen;
     c = c + 1ULL;
   }
@@ -523,6 +527,7 @@ u64 brep_vkab_detect_escalation(const BrepVkabSsiBranchIn *branches, u64 n_branc
     u64 fl = branches[b].flags;
     if (ord == 0ULL || ord > BREP_ATOTAL_MAX_JET_ORD) return BREP_ERR_DEGENERATE;
     if (ord >= 2ULL) mask = mask | BREP_VKAB_ESC_HIGHER_JET;
+    if ((fl & BREP_VKAB_BR_TANGENT) != 0ULL) mask = mask | BREP_VKAB_ESC_HIGHER_JET;
     if ((fl & BREP_VKAB_BR_CUSP) != 0ULL) mask = mask | BREP_VKAB_ESC_CUSP;
     if ((fl & BREP_VKAB_BR_COINCIDENT) != 0ULL) mask = mask | BREP_VKAB_ESC_COINCIDENT;
     b = b + 1ULL;
@@ -922,6 +927,10 @@ u64 brep_vkab_cad_escalate_regularize(const BrepVkabCadIn *inp, BrepVkabCadOut *
     u64 lo = (u64)adjs[a].low_cell;
     u64 op_c = (u64)adjs[a].open_cell;
     if (lo >= nc || op_c >= nc) return BREP_ERR_CERT_FAIL;
+    u64 lo_b = (u64)c3[lo].base_id;
+    if ((u64)base[lo_b].dim2 == 2ULL && (u64)c3[lo].is_section == 0ULL) {
+      return BREP_ERR_CERT_FAIL;
+    }
     u64 op_b = (u64)c3[op_c].base_id;
     if ((u64)base[op_b].dim2 != 2ULL || (u64)c3[op_c].is_section != 0ULL) {
       return BREP_ERR_CERT_FAIL;
@@ -1490,9 +1499,11 @@ u64 brep_vkab_run_analytic_bool(const BrepVkabPipelineCtx *ctx) {
   if (rc != BREP_OK) return rc;
   u64 esc = *ctx->out_esc_mask;
   if (esc == 0ULL) {
+    if ((u64)ctx->fast_in != 0ULL && ctx->fast_in->op != ctx->op) return BREP_ERR_CERT_FAIL;
     rc = brep_vkab_fast_build_cells_and_walls(ctx->fast_in, ctx->fast_out);
     if (rc != BREP_OK) return rc;
   } else {
+    if ((u64)ctx->cad_in != 0ULL && ctx->cad_in->op != ctx->op) return BREP_ERR_CERT_FAIL;
     rc = brep_vkab_cad_escalate_regularize(ctx->cad_in, ctx->cad_out);
     if (rc != BREP_OK) return rc;
     if (ctx->n_at_branches > 0ULL) {

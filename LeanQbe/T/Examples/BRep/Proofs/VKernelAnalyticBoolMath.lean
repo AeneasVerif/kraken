@@ -782,6 +782,669 @@ public theorem vkab_surf_grad_in_i128 {s : VkabSurfModel} {px py pz : Int}
           have hgz := vkab_int_mul_bound hlz hqz
           exact hglBound _ _ _ (by omega) (by omega) (by omega)
 
+/-- Exact `CReal³` (`Set3`) continuity and CSG DAG classification soundness (`vkabClassifyPointCsg`
+directly to Requicha's regularized `vkabSolidSet3`). -/
+private def vkabContAt (f : Pt3 → CReal) (p : Pt3) : Prop :=
+  ∀ ε : CReal, (0 : CReal) < ε →
+    ∃ δ : CReal, (0 : CReal) < δ ∧ ∀ q : Pt3, Ball p δ q →
+      -ε < f q - f p ∧ f q - f p < ε
+
+private theorem vkab_creal_sq_nonneg (x : CReal) : (0 : CReal) ≤ x * x := by
+  rcases CReal.le_total (0 : CReal) x with hx | hx
+  · exact CReal.mul_le_mul_of_nonneg_left hx hx |> fun h => by
+      simpa [CReal.mul_zero] using h
+  · have hnx : (0 : CReal) ≤ -x := by grind
+    have h := CReal.mul_le_mul_of_nonneg_left hnx hnx
+    have hEq : (-x) * (-x) = x * x := by grind
+    simpa [CReal.mul_zero, hEq] using h
+
+private theorem vkab_creal_abs_lt_of_sq_lt {a r : CReal} (hr : (0 : CReal) < r)
+    (hsq : a * a < r * r) : -r < a ∧ a < r := by
+  refine ⟨?_, ?_⟩
+  · apply Classical.byContradiction; intro hnot
+    have hle : a ≤ -r := by grind
+    have hna : r ≤ -a := by grind
+    have h1 := CReal.mul_le_mul_of_nonneg_left hna hr.1
+    have h2 := CReal.mul_le_mul_of_nonneg_right hna (CReal.le_trans hr.1 hna)
+    have h3 : r * r ≤ a * a := by
+      have hEq : (-a) * (-a) = a * a := by grind
+      exact hEq ▸ CReal.le_trans h1 h2
+    grind
+  · apply Classical.byContradiction; intro hnot
+    have hle : r ≤ a := by grind
+    have h1 := CReal.mul_le_mul_of_nonneg_left hle hr.1
+    have h2 := CReal.mul_le_mul_of_nonneg_right hle (CReal.le_trans hr.1 hle)
+    have h3 : r * r ≤ a * a := CReal.le_trans h1 h2
+    grind
+
+private theorem vkab_ball_coords_lt {p q : Pt3} {r : CReal} (hr : (0 : CReal) < r)
+    (hb : Ball p r q) :
+    (-r < q.1 - p.1 ∧ q.1 - p.1 < r) ∧
+    (-r < q.2.1 - p.2.1 ∧ q.2.1 - p.2.1 < r) ∧
+    (-r < q.2.2 - p.2.2 ∧ q.2.2 - p.2.2 < r) := by
+  unfold Ball distSq at hb
+  have hx := vkab_creal_sq_nonneg (p.1 - q.1)
+  have hy := vkab_creal_sq_nonneg (p.2.1 - q.2.1)
+  have hz := vkab_creal_sq_nonneg (p.2.2 - q.2.2)
+  have h1 := vkab_creal_abs_lt_of_sq_lt hr (show (p.1 - q.1) * (p.1 - q.1) < r * r by grind)
+  have h2 := vkab_creal_abs_lt_of_sq_lt hr (show (p.2.1 - q.2.1) * (p.2.1 - q.2.1) < r * r by grind)
+  have h3 := vkab_creal_abs_lt_of_sq_lt hr (show (p.2.2 - q.2.2) * (p.2.2 - q.2.2) < r * r by grind)
+  exact ⟨⟨by grind, by grind⟩, ⟨by grind, by grind⟩, ⟨by grind, by grind⟩⟩
+
+private theorem vkab_ball_mono {p q : Pt3} {r1 r2 : CReal} (hr1 : (0 : CReal) < r1)
+    (hle : r1 ≤ r2) (hb : Ball p r1 q) : Ball p r2 q := by
+  unfold Ball at hb ⊢
+  have h1 := CReal.mul_le_mul_of_nonneg_left hle hr1.1
+  have h2 := CReal.mul_le_mul_of_nonneg_right hle (CReal.le_trans hr1.1 hle)
+  have h3 : r1 * r1 ≤ r2 * r2 := CReal.le_trans h1 h2
+  grind
+
+private theorem vkab_min_pos {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
+    ∃ c : CReal, (0 : CReal) < c ∧ c ≤ a ∧ c ≤ b := by
+  rcases CReal.le_total a b with h | h
+  · exact ⟨a, ha, CReal.le_refl _, h⟩
+  · exact ⟨b, hb, h, CReal.le_refl _⟩
+
+private theorem vkab_inv_pos {a : CReal} (ha : (0 : CReal) < a) : (0 : CReal) < a⁻¹ := by
+  apply Classical.byContradiction; intro hnot
+  have hle : a⁻¹ ≤ (0 : CReal) := by grind
+  have h1 := CReal.mul_le_mul_of_nonneg_left hle ha.1
+  rw [CReal.mul_inv_cancel ha.2.symm, CReal.mul_zero] at h1
+  have h01 := vkab_zero_lt_one
+  grind
+
+private theorem vkab_mul_abs_lt {u v A B : CReal} (_hA : (0 : CReal) < A) (hB : (0 : CReal) < B)
+    (hu : -A < u ∧ u < A) (hv : -B ≤ v ∧ v ≤ B) :
+    -(A * B) < u * v ∧ u * v < A * B := by
+  have hAu : (0 : CReal) < A - u := by grind
+  have hAp : (0 : CReal) < A + u := by grind
+  have hBv : (0 : CReal) ≤ B - v := by grind
+  have hBp : (0 : CReal) ≤ B + v := by grind
+  have h1 : (0 : CReal) ≤ (A - u) * (B + v) := by
+    simpa [CReal.mul_zero] using CReal.mul_le_mul_of_nonneg_left hBp hAu.1
+  have h2 : (0 : CReal) ≤ (A + u) * (B - v) := by
+    simpa [CReal.mul_zero] using CReal.mul_le_mul_of_nonneg_left hBv hAp.1
+  have h3 : (0 : CReal) ≤ (A + u) * (B + v) := by
+    simpa [CReal.mul_zero] using CReal.mul_le_mul_of_nonneg_left hBp hAp.1
+  have h4 : (0 : CReal) ≤ (A - u) * (B - v) := by
+    simpa [CReal.mul_zero] using CReal.mul_le_mul_of_nonneg_left hBv hAu.1
+  have hId1 : (A - u) * (B + v) + (A + u) * (B - v) = (2 : CReal) * (A * B - u * v) := by grind
+  have hId2 : (A + u) * (B + v) + (A - u) * (B - v) = (2 : CReal) * (A * B + u * v) := by grind
+  have hPosSum1 : (0 : CReal) < (A - u) * (B + v) + (A + u) * (B - v) := by
+    rcases CReal.le_total (0 : CReal) v with hv0 | hv0
+    · have hBpPos : (0 : CReal) < B + v := by grind
+      have ht : (0 : CReal) < (A - u) * (B + v) := by
+        simpa [CReal.mul_zero] using vkab_mul_lt_left hBpPos hAu
+      grind
+    · have hBvPos : (0 : CReal) < B - v := by grind
+      have ht : (0 : CReal) < (A + u) * (B - v) := by
+        simpa [CReal.mul_zero] using vkab_mul_lt_left hBvPos hAp
+      grind
+  have hPosSum2 : (0 : CReal) < (A + u) * (B + v) + (A - u) * (B - v) := by
+    rcases CReal.le_total (0 : CReal) v with hv0 | hv0
+    · have hBpPos : (0 : CReal) < B + v := by grind
+      have ht : (0 : CReal) < (A + u) * (B + v) := by
+        simpa [CReal.mul_zero] using vkab_mul_lt_left hBpPos hAp
+      grind
+    · have hBvPos : (0 : CReal) < B - v := by grind
+      have ht : (0 : CReal) < (A - u) * (B - v) := by
+        simpa [CReal.mul_zero] using vkab_mul_lt_left hBvPos hAu
+      grind
+  have h2Pos : (0 : CReal) < (2 : CReal) := by have := vkab_zero_lt_one; grind
+  constructor
+  · rw [hId2] at hPosSum2; grind
+  · rw [hId1] at hPosSum1; grind
+
+private theorem vkab_contAt_const (c : CReal) (p : Pt3) : vkabContAt (fun _ => c) p := by
+  intro ε hε; refine ⟨(1 : CReal), vkab_zero_lt_one, fun _ _ => ?_⟩; grind
+
+private theorem vkab_contAt_x (p : Pt3) : vkabContAt (fun q => q.1) p := by
+  intro ε hε; exact ⟨ε, hε, fun q hq => (vkab_ball_coords_lt hε hq).1⟩
+
+private theorem vkab_contAt_y (p : Pt3) : vkabContAt (fun q => q.2.1) p := by
+  intro ε hε; exact ⟨ε, hε, fun q hq => (vkab_ball_coords_lt hε hq).2.1⟩
+
+private theorem vkab_contAt_z (p : Pt3) : vkabContAt (fun q => q.2.2) p := by
+  intro ε hε; exact ⟨ε, hε, fun q hq => (vkab_ball_coords_lt hε hq).2.2⟩
+
+private theorem vkab_contAt_add {f g : Pt3 → CReal} {p : Pt3}
+    (hf : vkabContAt f p) (hg : vkabContAt g p) : vkabContAt (fun q => f q + g q) p := by
+  intro ε hε
+  have h2 : (0 : CReal) < (2 : CReal) := by
+    have := vkab_zero_lt_one; grind
+  have hhalf : (0 : CReal) < ε * (2 : CReal)⁻¹ := by
+    simpa [CReal.mul_zero] using vkab_mul_lt_left (vkab_inv_pos h2) hε
+  obtain ⟨d1, hd1, h1⟩ := hf _ hhalf
+  obtain ⟨d2, hd2, h2'⟩ := hg _ hhalf
+  obtain ⟨d, hd, hle1, hle2⟩ := vkab_min_pos hd1 hd2
+  refine ⟨d, hd, fun q hq => ?_⟩
+  have ha := h1 q (vkab_ball_mono hd hle1 hq)
+  have hb := h2' q (vkab_ball_mono hd hle2 hq)
+  have hsum : ε * (2 : CReal)⁻¹ + ε * (2 : CReal)⁻¹ = ε := by
+    have hinv : (2 : CReal) * (2 : CReal)⁻¹ = 1 := CReal.mul_inv_cancel h2.2.symm
+    grind
+  grind
+
+private theorem vkab_contAt_sub {f g : Pt3 → CReal} {p : Pt3}
+    (hf : vkabContAt f p) (hg : vkabContAt g p) : vkabContAt (fun q => f q - g q) p := by
+  intro ε hε
+  have h2 : (0 : CReal) < (2 : CReal) := by have := vkab_zero_lt_one; grind
+  have hhalf : (0 : CReal) < ε * (2 : CReal)⁻¹ := by
+    simpa [CReal.mul_zero] using vkab_mul_lt_left (vkab_inv_pos h2) hε
+  obtain ⟨d1, hd1, h1⟩ := hf _ hhalf
+  obtain ⟨d2, hd2, h2'⟩ := hg _ hhalf
+  obtain ⟨d, hd, hle1, hle2⟩ := vkab_min_pos hd1 hd2
+  refine ⟨d, hd, fun q hq => ?_⟩
+  have ha := h1 q (vkab_ball_mono hd hle1 hq)
+  have hb := h2' q (vkab_ball_mono hd hle2 hq)
+  have hsum : ε * (2 : CReal)⁻¹ + ε * (2 : CReal)⁻¹ = ε := by
+    have hinv : (2 : CReal) * (2 : CReal)⁻¹ = 1 := CReal.mul_inv_cancel h2.2.symm
+    grind
+  grind
+
+private theorem vkab_contAt_mul {f g : Pt3 → CReal} {p : Pt3}
+    (hf : vkabContAt f p) (hg : vkabContAt g p) : vkabContAt (fun q => f q * g q) p := by
+  intro ε hε
+  let B : CReal := f p * f p + g p * g p + (1 : CReal)
+  have hfp2 := vkab_creal_sq_nonneg (f p)
+  have hgp2 := vkab_creal_sq_nonneg (g p)
+  have h01 := vkab_zero_lt_one
+  have hB1 : (1 : CReal) ≤ B := by dsimp only [B]; grind
+  have hBpos : (0 : CReal) < B := by grind
+  have h3Bpos : (0 : CReal) < (3 : CReal) * B := by grind
+  have hfpB : -B ≤ f p ∧ f p ≤ B := by
+    have h1 := vkab_creal_sq_nonneg (f p - 1)
+    have h2 := vkab_creal_sq_nonneg (f p + 1)
+    dsimp only [B]; constructor <;> grind
+  have hgpB : -B ≤ g p ∧ g p ≤ B := by
+    have h1 := vkab_creal_sq_nonneg (g p - 1)
+    have h2 := vkab_creal_sq_nonneg (g p + 1)
+    dsimp only [B]; constructor <;> grind
+  have heps1 : (0 : CReal) < ε * ((3 : CReal) * B)⁻¹ := by
+    simpa [CReal.mul_zero] using vkab_mul_lt_left (vkab_inv_pos h3Bpos) hε
+  obtain ⟨η, hηPos, hη1, hηE⟩ := vkab_min_pos h01 heps1
+  obtain ⟨d1, hd1, h1⟩ := hf η hηPos
+  obtain ⟨d2, hd2, h2⟩ := hg η hηPos
+  obtain ⟨d, hd, hle1, hle2⟩ := vkab_min_pos hd1 hd2
+  refine ⟨d, hd, fun q hq => ?_⟩
+  have ha := h1 q (vkab_ball_mono hd hle1 hq)
+  have hb := h2 q (vkab_ball_mono hd hle2 hq)
+  have hηB : η ≤ B := CReal.le_trans hη1 hB1
+  have hbB : -B ≤ g q - g p ∧ g q - g p ≤ B := ⟨by grind, by grind⟩
+  have hterm1 := vkab_mul_abs_lt hηPos hBpos ha hbB
+  have hterm2 := vkab_mul_abs_lt hηPos hBpos ha hgpB
+  have hterm3 := vkab_mul_abs_lt hηPos hBpos hb hfpB
+  have h3Bη : (3 : CReal) * (η * B) ≤ ε := by
+    have hinv : ((3 : CReal) * B) * ((3 : CReal) * B)⁻¹ = 1 :=
+      CReal.mul_inv_cancel h3Bpos.2.symm
+    have hmul := CReal.mul_le_mul_of_nonneg_left hηE h3Bpos.1
+    have hEq1 : (3 : CReal) * B * η = (3 : CReal) * (η * B) := by grind
+    have hEq2 : (3 : CReal) * B * (ε * ((3 : CReal) * B)⁻¹) = ε := by grind
+    rw [hEq1, hEq2] at hmul
+    exact hmul
+  have hDecomp : f q * g q - f p * g p =
+      (f q - f p) * (g q - g p) + (f q - f p) * g p + (g q - g p) * f p := by grind
+  rw [hDecomp]
+  have hLo : -((3 : CReal) * (η * B)) <
+      (f q - f p) * (g q - g p) + (f q - f p) * g p + (g q - g p) * f p := by grind
+  have hHi : (f q - f p) * (g q - g p) + (f q - f p) * g p + (g q - g p) * f p <
+      (3 : CReal) * (η * B) := by grind
+  exact ⟨by grind, by grind⟩
+
+private theorem vkab_surf_eval_real_cont (s : VkabSurfModel) (p : Pt3) :
+    vkabContAt (vkabSurfEvalReal s) p := by
+  have hdx : vkabContAt (fun q : Pt3 => q.1 - CReal.ofRat (s.cx : Rat)) p :=
+    vkab_contAt_sub (vkab_contAt_x p) (vkab_contAt_const _ p)
+  have hdy : vkabContAt (fun q : Pt3 => q.2.1 - CReal.ofRat (s.cy : Rat)) p :=
+    vkab_contAt_sub (vkab_contAt_y p) (vkab_contAt_const _ p)
+  have hdz : vkabContAt (fun q : Pt3 => q.2.2 - CReal.ofRat (s.cz : Rat)) p :=
+    vkab_contAt_sub (vkab_contAt_z p) (vkab_contAt_const _ p)
+  have hlx : vkabContAt (fun q : Pt3 =>
+      (q.1 - CReal.ofRat (s.cx : Rat)) * CReal.ofRat (s.ux : Rat) +
+      (q.2.1 - CReal.ofRat (s.cy : Rat)) * CReal.ofRat (s.uy : Rat) +
+      (q.2.2 - CReal.ofRat (s.cz : Rat)) * CReal.ofRat (s.uz : Rat)) p :=
+    vkab_contAt_add (vkab_contAt_add (vkab_contAt_mul hdx (vkab_contAt_const _ p))
+      (vkab_contAt_mul hdy (vkab_contAt_const _ p)))
+      (vkab_contAt_mul hdz (vkab_contAt_const _ p))
+  have hly : vkabContAt (fun q : Pt3 =>
+      (q.1 - CReal.ofRat (s.cx : Rat)) * CReal.ofRat (s.vx : Rat) +
+      (q.2.1 - CReal.ofRat (s.cy : Rat)) * CReal.ofRat (s.vy : Rat) +
+      (q.2.2 - CReal.ofRat (s.cz : Rat)) * CReal.ofRat (s.vz : Rat)) p :=
+    vkab_contAt_add (vkab_contAt_add (vkab_contAt_mul hdx (vkab_contAt_const _ p))
+      (vkab_contAt_mul hdy (vkab_contAt_const _ p)))
+      (vkab_contAt_mul hdz (vkab_contAt_const _ p))
+  have hlz : vkabContAt (fun q : Pt3 =>
+      (q.1 - CReal.ofRat (s.cx : Rat)) * CReal.ofRat (s.wx : Rat) +
+      (q.2.1 - CReal.ofRat (s.cy : Rat)) * CReal.ofRat (s.wy : Rat) +
+      (q.2.2 - CReal.ofRat (s.cz : Rat)) * CReal.ofRat (s.wz : Rat)) p :=
+    vkab_contAt_add (vkab_contAt_add (vkab_contAt_mul hdx (vkab_contAt_const _ p))
+      (vkab_contAt_mul hdy (vkab_contAt_const _ p)))
+      (vkab_contAt_mul hdz (vkab_contAt_const _ p))
+  have hrho2 := vkab_contAt_add (vkab_contAt_mul hlx hlx) (vkab_contAt_mul hly hly)
+  have hlz2 := vkab_contAt_mul hlz hlz
+  unfold vkabSurfEvalReal
+  by_cases h0 : s.kind = vkabSurfPlane
+  · simp only [h0, ↓reduceIte]; exact hlz
+  · simp only [h0, ↓reduceIte]
+    by_cases h1 : s.kind = vkabSurfCylinder
+    · simp only [h1, ↓reduceIte]; exact vkab_contAt_sub hrho2 (vkab_contAt_const _ p)
+    · simp only [h1, ↓reduceIte]
+      by_cases h2 : s.kind = vkabSurfCone
+      · simp only [h2, ↓reduceIte]
+        exact vkab_contAt_sub (vkab_contAt_mul (vkab_contAt_const _ p) hrho2)
+          (vkab_contAt_mul (vkab_contAt_const _ p) hlz2)
+      · simp only [h2, ↓reduceIte]
+        by_cases h3 : s.kind = vkabSurfSphere
+        · simp only [h3, ↓reduceIte]
+          exact vkab_contAt_sub (vkab_contAt_add hrho2 hlz2) (vkab_contAt_const _ p)
+        · simp only [h3, ↓reduceIte]
+          let sc := CReal.ofRat ((s.frameScale : Int) : Rat)
+          let sr1 := sc * CReal.ofRat (s.r1 : Rat)
+          let sr2 := sc * CReal.ofRat (s.r2 : Rat)
+          let sr1_2 := sr1 * sr1
+          let sr2_2 := sr2 * sr2
+          have hq := vkab_contAt_sub
+            (vkab_contAt_add (vkab_contAt_add hrho2 hlz2) (vkab_contAt_const sr1_2 p))
+            (vkab_contAt_const sr2_2 p)
+          exact vkab_contAt_sub (vkab_contAt_mul hq hq)
+            (vkab_contAt_mul (vkab_contAt_const (CReal.ofRat (4 : Int) * sr1_2) p) hrho2)
+
+private theorem vkab_contAt_neg_ball {f : Pt3 → CReal} {p : Pt3}
+    (hc : vkabContAt f p) (hlt : f p < (0 : CReal)) :
+    ∃ r : CReal, (0 : CReal) < r ∧ ∀ q : Pt3, Ball p r q → f q < (0 : CReal) := by
+  obtain ⟨r, hr, hq⟩ := hc (-f p) (by grind)
+  exact ⟨r, hr, fun q hb => by have := (hq q hb).2; grind⟩
+
+private theorem vkab_contAt_pos_ball {f : Pt3 → CReal} {p : Pt3}
+    (hc : vkabContAt f p) (hgt : (0 : CReal) < f p) :
+    ∃ r : CReal, (0 : CReal) < r ∧ ∀ q : Pt3, Ball p r q → (0 : CReal) < f q := by
+  obtain ⟨r, hr, hq⟩ := hc (f p) hgt
+  exact ⟨r, hr, fun q hb => by have := (hq q hb).1; grind⟩
+
+private theorem vkab_interior_inter {S T : Set3} {p : Pt3}
+    (hS : Interior S p) (hT : Interior T p) : Interior (fun q => S q ∧ T q) p := by
+  obtain ⟨r1, hr1, h1⟩ := hS
+  obtain ⟨r2, hr2, h2⟩ := hT
+  obtain ⟨r, hr, hle1, hle2⟩ := vkab_min_pos hr1 hr2
+  exact ⟨r, hr, fun q hq => ⟨h1 q (vkab_ball_mono hr hle1 hq), h2 q (vkab_ball_mono hr hle2 hq)⟩⟩
+
+private theorem vkab_interior_mono {S T : Set3} {p : Pt3}
+    (hS : Interior S p) (hSub : ∀ q, S q → T q) : Interior T p := by
+  obtain ⟨r, hr, h1⟩ := hS
+  exact ⟨r, hr, fun q hq => hSub q (h1 q hq)⟩
+
+private theorem vkab_ball_self {p : Pt3} {r : CReal} (hr : (0 : CReal) < r) : Ball p r p := by
+  unfold Ball distSq
+  have hpos : (0 : CReal) < r * r := by
+    simpa [CReal.mul_zero] using vkab_mul_lt_left hr hr
+  grind
+
+private theorem vkab_interior_implies_regularize {S : Set3} {p : Pt3}
+    (h : Interior S p) : Regularize S p := by
+  intro r hr; exact ⟨p, vkab_ball_self hr, h⟩
+
+private theorem vkab_interior_not_implies_not_regularize {S : Set3} {p : Pt3}
+    (h : Interior (fun q => ¬ S q) p) : ¬ Regularize S p := by
+  intro hReg
+  obtain ⟨r, hr, hOut⟩ := h
+  obtain ⟨q, hqBall, hqInt⟩ := hReg r hr
+  obtain ⟨r', hr', hIn⟩ := hqInt
+  exact hOut q hqBall (hIn q (vkab_ball_self hr'))
+
+private theorem vkab_csg_step_sound {surfs : List VkabSurfModel} {pt : VkabPt3Model}
+    {acc : List Int} {accSet : List Set3} {nd : VkabCsgNodeModel}
+    (hLen : acc.length = accSet.length)
+    (hNd : VkabCsgNodeValid surfs.length acc.length nd)
+    (hInv : ∀ (k : Nat) (hk : k < acc.length),
+      let v := acc[k]'hk
+      let S := accSet[k]'(hLen ▸ hk)
+      let p : Pt3 := (CReal.ofRat (pt.x : Rat), CReal.ofRat (pt.y : Rat), CReal.ofRat (pt.z : Rat))
+      (v = -1 ∨ v = 0 ∨ v = 1) ∧
+      (v = -1 → Interior S p) ∧
+      (v = 1 → Interior (fun q => ¬ S q) p)) :
+    let p : Pt3 := (CReal.ofRat (pt.x : Rat), CReal.ofRat (pt.y : Rat), CReal.ofRat (pt.z : Rat))
+    let v := vkabEvalCsgNodeStep surfs pt acc nd
+    let cur : Set3 :=
+      if nd.op = vkabCsgLeaf then
+        let s := surfs.getD nd.leftIdx default
+        let base := vkabSurfHalfSet3 s nd.rightIdx
+        if nd.hasSlab = 0 then base
+        else fun q =>
+          let ofI (z : Int) : CReal := CReal.ofRat (z : Rat)
+          let lz := (q.1 - ofI s.cx) * ofI s.wx + (q.2.1 - ofI s.cy) * ofI s.wy +
+            (q.2.2 - ofI s.cz) * ofI s.wz
+          base q ∧ ofI nd.zLo ≤ lz ∧ lz ≤ ofI nd.zHi
+      else if nd.op = vkabCsgUnion then
+        let sa := accSet.getD nd.leftIdx (fun _ => False)
+        let sb := accSet.getD nd.rightIdx (fun _ => False)
+        fun q => sa q ∨ sb q
+      else if nd.op = vkabCsgInter then
+        let sa := accSet.getD nd.leftIdx (fun _ => False)
+        let sb := accSet.getD nd.rightIdx (fun _ => False)
+        fun q => sa q ∧ sb q
+      else if nd.op = vkabCsgDiff then
+        let sa := accSet.getD nd.leftIdx (fun _ => False)
+        let sb := accSet.getD nd.rightIdx (fun _ => False)
+        fun q => sa q ∧ ¬ sb q
+      else
+        let sa := accSet.getD nd.leftIdx (fun _ => False)
+        fun q => ¬ sa q
+    (v = -1 ∨ v = 0 ∨ v = 1) ∧
+    (v = -1 → Interior cur p) ∧
+    (v = 1 → Interior (fun q => ¬ cur q) p) := by
+  dsimp only [vkabEvalCsgNodeStep, VkabCsgNodeValid] at hNd ⊢
+  let p : Pt3 := (CReal.ofRat (pt.x : Rat), CReal.ofRat (pt.y : Rat), CReal.ofRat (pt.z : Rat))
+  have hGet : ∀ (k : Nat) (hk : k < acc.length),
+      (acc.getD k 1 = -1 ∨ acc.getD k 1 = 0 ∨ acc.getD k 1 = 1) ∧
+      (acc.getD k 1 = -1 → Interior (accSet.getD k (fun _ => False)) p) ∧
+      (acc.getD k 1 = 1 → Interior (fun q => ¬ accSet.getD k (fun _ => False) q) p) := by
+    intro k hk
+    have hk' : k < accSet.length := hLen ▸ hk
+    have h1 : acc.getD k 1 = acc[k]'hk := by
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hk]; rfl
+    have h2 : accSet.getD k (fun _ => False) = accSet[k]'hk' := by
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hk']; rfl
+    rw [h1, h2]; exact hInv k hk
+  by_cases hLeaf : nd.op = vkabCsgLeaf
+  · simp only [hLeaf, ↓reduceIte] at hNd ⊢
+    let s := surfs.getD nd.leftIdx default
+    let base := vkabSurfEvalSign s pt.x pt.y pt.z nd.rightIdx
+    have hBaseSign := vkab_surf_eval_sign_exact_set3 s pt.x pt.y pt.z nd.rightIdx hNd.2.1
+    have hBaseRng : base = -1 ∨ base = 0 ∨ base = 1 := by
+      dsimp only [base, vkabSurfEvalSign, vkabIntSign]; split <;> split <;> (try split) <;> omega
+    have hBaseIn : base = -1 → Interior (vkabSurfHalfSet3 s nd.rightIdx) p := by
+      intro hb
+      have hHalf := hBaseSign.1 hb
+      have hCont := vkab_surf_eval_real_cont s p
+      dsimp only [vkabSurfHalfSet3] at hHalf ⊢
+      by_cases hi : nd.rightIdx = 0
+      · simp only [hi, ↓reduceIte] at hHalf ⊢
+        obtain ⟨r, hr, hq⟩ := vkab_contAt_neg_ball hCont (by grind)
+        exact ⟨r, hr, fun q hqb => (hq q hqb).1⟩
+      · simp only [hi, ↓reduceIte] at hHalf ⊢
+        obtain ⟨r, hr, hq⟩ := vkab_contAt_pos_ball hCont (by grind)
+        exact ⟨r, hr, fun q hqb => by
+          dsimp only [vkabSurfHalfSet3]; simp only [hi, ↓reduceIte]; exact (hq q hqb).1⟩
+    have hBaseOut : base = 1 → Interior (fun q => ¬ vkabSurfHalfSet3 s nd.rightIdx q) p := by
+      intro hb
+      have hNot := hBaseSign.2.2 hb
+      have hCont := vkab_surf_eval_real_cont s p
+      dsimp only [vkabSurfHalfSet3] at hNot ⊢
+      by_cases hi : nd.rightIdx = 0
+      · simp only [hi, ↓reduceIte] at hNot ⊢
+        obtain ⟨r, hr, hq⟩ := vkab_contAt_pos_ball hCont (by grind)
+        exact ⟨r, hr, fun q hqb hle => by have := hq q hqb; grind⟩
+      · simp only [hi, ↓reduceIte] at hNot ⊢
+        obtain ⟨r, hr, hq⟩ := vkab_contAt_neg_ball hCont (by grind)
+        exact ⟨r, hr, fun q hqb hle => by have := hq q hqb; grind⟩
+    by_cases hSl : nd.hasSlab = 0
+    · simp only [hSl, ↓reduceIte]
+      exact ⟨hBaseRng, hBaseIn, hBaseOut⟩
+    · simp only [hSl, ↓reduceIte]
+      let lzFn : Pt3 → CReal := fun q =>
+        (q.1 - CReal.ofRat (s.cx : Rat)) * CReal.ofRat (s.wx : Rat) +
+        (q.2.1 - CReal.ofRat (s.cy : Rat)) * CReal.ofRat (s.wy : Rat) +
+        (q.2.2 - CReal.ofRat (s.cz : Rat)) * CReal.ofRat (s.wz : Rat)
+      have hLzCont : vkabContAt lzFn p :=
+        vkab_contAt_add
+          (vkab_contAt_add
+            (vkab_contAt_mul (vkab_contAt_sub (vkab_contAt_x p) (vkab_contAt_const _ p))
+              (vkab_contAt_const _ p))
+            (vkab_contAt_mul (vkab_contAt_sub (vkab_contAt_y p) (vkab_contAt_const _ p))
+              (vkab_contAt_const _ p)))
+          (vkab_contAt_mul (vkab_contAt_sub (vkab_contAt_z p) (vkab_contAt_const _ p))
+            (vkab_contAt_const _ p))
+      let lzI := (vkabSurfLocalCoords s pt.x pt.y pt.z).2.2
+      have hLzEq : lzFn p = crI lzI := by
+        dsimp only [lzFn, lzI, vkabSurfLocalCoords, p]
+        change _ = crI _
+        simp only [← crI_sub, ← crI_mul, ← crI_add]
+      let slabS : Int :=
+        if lzI < nd.zLo ∨ nd.zHi < lzI then 1
+        else if lzI = nd.zLo ∨ lzI = nd.zHi then 0
+        else -1
+      have hSlRng : slabS = -1 ∨ slabS = 0 ∨ slabS = 1 := by
+        dsimp only [slabS]; split <;> (try split) <;> omega
+      have hSlIn : slabS = -1 →
+          Interior (fun q => CReal.ofRat (nd.zLo : Rat) ≤ lzFn q ∧
+            lzFn q ≤ CReal.ofRat (nd.zHi : Rat)) p := by
+        intro hs1
+        have hBet : nd.zLo < lzI ∧ lzI < nd.zHi := by
+          dsimp only [slabS] at hs1; split at hs1 <;> (try split at hs1) <;> omega
+        have hLoC := vkab_contAt_sub hLzCont (vkab_contAt_const (crI nd.zLo) p)
+        have hHiC := vkab_contAt_sub hLzCont (vkab_contAt_const (crI nd.zHi) p)
+        have hLoPos : (0 : CReal) < lzFn p - crI nd.zLo := by
+          rw [hLzEq, ← crI_sub]; exact (crI_lt_iff 0 _).mpr (by omega)
+        have hHiNeg : lzFn p - crI nd.zHi < (0 : CReal) := by
+          rw [hLzEq, ← crI_sub]; exact (crI_lt_iff _ 0).mpr (by omega)
+        obtain ⟨r1, hr1, hq1⟩ := vkab_contAt_pos_ball hLoC hLoPos
+        obtain ⟨r2, hr2, hq2⟩ := vkab_contAt_neg_ball hHiC hHiNeg
+        exact vkab_interior_inter ⟨r1, hr1, fun q hq => by have := hq1 q hq; grind⟩
+          ⟨r2, hr2, fun q hq => by have := hq2 q hq; grind⟩
+      have hSlOut : slabS = 1 →
+          Interior (fun q => ¬ (CReal.ofRat (nd.zLo : Rat) ≤ lzFn q ∧
+            lzFn q ≤ CReal.ofRat (nd.zHi : Rat))) p := by
+        intro hs1
+        have hOut : lzI < nd.zLo ∨ nd.zHi < lzI := by
+          dsimp only [slabS] at hs1; split at hs1 <;> (try split at hs1) <;> omega
+        rcases hOut with hLo | hHi
+        · have hLoC := vkab_contAt_sub hLzCont (vkab_contAt_const (crI nd.zLo) p)
+          have hNeg : lzFn p - crI nd.zLo < (0 : CReal) := by
+            rw [hLzEq, ← crI_sub]; exact (crI_lt_iff _ 0).mpr (by omega)
+          obtain ⟨r, hr, hq⟩ := vkab_contAt_neg_ball hLoC hNeg
+          exact ⟨r, hr, fun q hqb hIn => by have := hq q hqb; grind⟩
+        · have hHiC := vkab_contAt_sub hLzCont (vkab_contAt_const (crI nd.zHi) p)
+          have hPos : (0 : CReal) < lzFn p - crI nd.zHi := by
+            rw [hLzEq, ← crI_sub]; exact (crI_lt_iff 0 _).mpr (by omega)
+          obtain ⟨r, hr, hq⟩ := vkab_contAt_pos_ball hHiC hPos
+          exact ⟨r, hr, fun q hqb hIn => by have := hq q hqb; grind⟩
+      change ((if base < slabS then slabS else base) = -1 ∨
+              (if base < slabS then slabS else base) = 0 ∨
+              (if base < slabS then slabS else base) = 1) ∧
+        ((if base < slabS then slabS else base) = -1 →
+          Interior (fun q => vkabSurfHalfSet3 s nd.rightIdx q ∧
+            CReal.ofRat (nd.zLo : Rat) ≤ lzFn q ∧ lzFn q ≤ CReal.ofRat (nd.zHi : Rat)) p) ∧
+        ((if base < slabS then slabS else base) = 1 →
+          Interior (fun q => ¬ (vkabSurfHalfSet3 s nd.rightIdx q ∧
+            CReal.ofRat (nd.zLo : Rat) ≤ lzFn q ∧ lzFn q ≤ CReal.ofRat (nd.zHi : Rat))) p)
+      refine ⟨by split <;> omega, fun hIn => ?_, fun hOut => ?_⟩
+      · have hB1 : base = -1 := by split at hIn <;> omega
+        have hS1 : slabS = -1 := by split at hIn <;> omega
+        exact vkab_interior_inter (hBaseIn hB1) (hSlIn hS1)
+      · have hOr : base = 1 ∨ slabS = 1 := by split at hOut <;> omega
+        rcases hOr with hB1 | hS1
+        · exact vkab_interior_mono (hBaseOut hB1) (fun q hq h => hq h.1)
+        · exact vkab_interior_mono (hSlOut hS1) (fun q hq h => hq h.2)
+  · simp only [hLeaf, ↓reduceIte] at hNd ⊢
+    by_cases hU : nd.op = vkabCsgUnion
+    · simp only [hU, true_or, ↓reduceIte] at hNd ⊢
+      obtain ⟨hRa, hIa, hOa⟩ := hGet nd.leftIdx hNd.1
+      obtain ⟨hRb, hIb, hOb⟩ := hGet nd.rightIdx hNd.2
+      refine ⟨by split <;> omega, fun hIn => ?_, fun hOut => ?_⟩
+      · have hOr : acc.getD nd.leftIdx 1 = -1 ∨ acc.getD nd.rightIdx 1 = -1 := by
+          split at hIn <;> omega
+        rcases hOr with h1 | h2
+        · exact vkab_interior_mono (hIa h1) (fun _ h => Or.inl h)
+        · exact vkab_interior_mono (hIb h2) (fun _ h => Or.inr h)
+      · have hAnd : acc.getD nd.leftIdx 1 = 1 ∧ acc.getD nd.rightIdx 1 = 1 := by
+          split at hOut <;> omega
+        exact vkab_interior_mono (vkab_interior_inter (hOa hAnd.1) (hOb hAnd.2))
+          (fun _ ⟨ha, hb⟩ hor => hor.elim ha hb)
+    · simp only [hU, false_or, ↓reduceIte] at hNd ⊢
+      by_cases hI : nd.op = vkabCsgInter
+      · simp only [hI, true_or, ↓reduceIte] at hNd ⊢
+        obtain ⟨hRa, hIa, hOa⟩ := hGet nd.leftIdx hNd.1
+        obtain ⟨hRb, hIb, hOb⟩ := hGet nd.rightIdx hNd.2
+        refine ⟨by split <;> omega, fun hIn => ?_, fun hOut => ?_⟩
+        · have hAnd : acc.getD nd.leftIdx 1 = -1 ∧ acc.getD nd.rightIdx 1 = -1 := by
+            split at hIn <;> omega
+          exact vkab_interior_inter (hIa hAnd.1) (hIb hAnd.2)
+        · have hOr : acc.getD nd.leftIdx 1 = 1 ∨ acc.getD nd.rightIdx 1 = 1 := by
+            split at hOut <;> omega
+          rcases hOr with h1 | h2
+          · exact vkab_interior_mono (hOa h1) (fun _ h ha => h ha.1)
+          · exact vkab_interior_mono (hOb h2) (fun _ h ha => h ha.2)
+      · simp only [hI, false_or, ↓reduceIte] at hNd ⊢
+        by_cases hD : nd.op = vkabCsgDiff
+        · simp only [hD, ↓reduceIte] at hNd ⊢
+          obtain ⟨hRa, hIa, hOa⟩ := hGet nd.leftIdx hNd.1
+          obtain ⟨hRb, hIb, hOb⟩ := hGet nd.rightIdx hNd.2
+          refine ⟨by split <;> omega, fun hIn => ?_, fun hOut => ?_⟩
+          · have hAnd : acc.getD nd.leftIdx 1 = -1 ∧ acc.getD nd.rightIdx 1 = 1 := by
+              split at hIn <;> omega
+            exact vkab_interior_inter (hIa hAnd.1) (hOb hAnd.2)
+          · have hOr : acc.getD nd.leftIdx 1 = 1 ∨ acc.getD nd.rightIdx 1 = -1 := by
+              split at hOut <;> omega
+            rcases hOr with h1 | h2
+            · exact vkab_interior_mono (hOa h1) (fun _ h ha => h ha.1)
+            · exact vkab_interior_mono (hIb h2) (fun _ h ha => ha.2 h)
+        · simp only [hD, ↓reduceIte] at hNd ⊢
+          by_cases hC : nd.op = vkabCsgComp
+          · simp only [hC, ↓reduceIte] at hNd
+            obtain ⟨hRa, hIa, hOa⟩ := hGet nd.leftIdx hNd
+            refine ⟨by omega, fun hIn => hOa (by omega), fun hOut => ?_⟩
+            exact vkab_interior_mono (hIa (by omega)) (fun _ h hnot => hnot h)
+          · simp only [hC, ↓reduceIte] at hNd
+
+/-- Exact `CReal³` (`Set3`) soundness of `vkabClassifyPointCsg` directly against Requicha's
+regularized `vkabSolidSet3`: for any valid analytic CSG solid descriptor `sol` and integer point
+`pt`, `INSIDE (1)` implies `p ∈ vkabSolidSet3 sol` and `OUTSIDE (0)` implies `p ∉ vkabSolidSet3 sol`
+(proved via `vkab_surf_eval_sign_exact_set3` and polynomial continuity on `CReal³`). -/
+public theorem vkab_classify_point_csg_sound {sol : VkabSolidDescModel}
+    (hSol : VkabSolidDescValid sol) (pt : VkabPt3Model) :
+    let p : Pt3 := (CReal.ofRat (pt.x : Rat), CReal.ofRat (pt.y : Rat), CReal.ofRat (pt.z : Rat))
+    let cls := vkabClassifyPointCsg sol pt
+    (cls = vkabClassInside → vkabSolidSet3 sol p) ∧
+    (cls = vkabClassOutside → ¬ vkabSolidSet3 sol p) ∧
+    (cls = vkabClassInside ∨ cls = vkabClassOutside ∨ cls = vkabClassOnBoundary) := by
+  have hAux : ∀ (nodes : List VkabCsgNodeModel) (acc : List Int) (accSet : List Set3)
+      (hLen : acc.length = accSet.length),
+      (∀ (j : Nat) (hj : j < nodes.length),
+        VkabCsgNodeValid sol.surfs.length (acc.length + j) (nodes[j]'hj)) →
+      (∀ (k : Nat) (hk : k < acc.length),
+        let v := acc[k]'hk
+        let S := accSet[k]'(hLen ▸ hk)
+        let p : Pt3 :=
+          (CReal.ofRat (pt.x : Rat), CReal.ofRat (pt.y : Rat), CReal.ofRat (pt.z : Rat))
+        (v = -1 ∨ v = 0 ∨ v = 1) ∧
+        (v = -1 → Interior S p) ∧
+        (v = 1 → Interior (fun q => ¬ S q) p)) →
+      let outV := vkabEvalCsgAux sol.surfs pt nodes acc
+      let outS := vkabSolidRawSet3Aux sol.surfs nodes accSet
+      ∃ (hLV : outV.length = acc.length + nodes.length)
+        (hLS : outS.length = accSet.length + nodes.length),
+        ∀ (k : Nat) (hk : k < outV.length),
+          let v := outV[k]'hk
+          let S := outS[k]'(by omega)
+          let p : Pt3 :=
+            (CReal.ofRat (pt.x : Rat), CReal.ofRat (pt.y : Rat), CReal.ofRat (pt.z : Rat))
+          (v = -1 ∨ v = 0 ∨ v = 1) ∧
+          (v = -1 → Interior S p) ∧
+          (v = 1 → Interior (fun q => ¬ S q) p) := by
+    intro nodes; induction nodes with
+    | nil =>
+      intro acc accSet hLen _ hInv
+      exact ⟨by simp [vkabEvalCsgAux], by simp [vkabSolidRawSet3Aux], hInv⟩
+    | cons nd rest ih =>
+      intro acc accSet hLen hValid hInv
+      have hNd0 := hValid 0 (by simp)
+      simp only [Nat.add_zero, List.getElem_cons_zero] at hNd0
+      have hStep := vkab_csg_step_sound (surfs := sol.surfs) (pt := pt) hLen hNd0 hInv
+      let curS : Set3 :=
+        if nd.op = vkabCsgLeaf then
+          let s := sol.surfs.getD nd.leftIdx default
+          let base := vkabSurfHalfSet3 s nd.rightIdx
+          if nd.hasSlab = 0 then base
+          else fun q =>
+            let ofI (z : Int) : CReal := CReal.ofRat (z : Rat)
+            let lz := (q.1 - ofI s.cx) * ofI s.wx + (q.2.1 - ofI s.cy) * ofI s.wy +
+              (q.2.2 - ofI s.cz) * ofI s.wz
+            base q ∧ ofI nd.zLo ≤ lz ∧ lz ≤ ofI nd.zHi
+        else if nd.op = vkabCsgUnion then
+          let sa := accSet.getD nd.leftIdx (fun _ => False)
+          let sb := accSet.getD nd.rightIdx (fun _ => False)
+          fun q => sa q ∨ sb q
+        else if nd.op = vkabCsgInter then
+          let sa := accSet.getD nd.leftIdx (fun _ => False)
+          let sb := accSet.getD nd.rightIdx (fun _ => False)
+          fun q => sa q ∧ sb q
+        else if nd.op = vkabCsgDiff then
+          let sa := accSet.getD nd.leftIdx (fun _ => False)
+          let sb := accSet.getD nd.rightIdx (fun _ => False)
+          fun q => sa q ∧ ¬ sb q
+        else
+          let sa := accSet.getD nd.leftIdx (fun _ => False)
+          fun q => ¬ sa q
+      dsimp only [vkabEvalCsgAux, vkabSolidRawSet3Aux]
+      have hLen' : (acc ++ [vkabEvalCsgNodeStep sol.surfs pt acc nd]).length =
+          (accSet ++ [curS]).length := by simp [hLen]
+      have hValid' : ∀ (j : Nat) (hj : j < rest.length),
+          VkabCsgNodeValid sol.surfs.length
+            ((acc ++ [vkabEvalCsgNodeStep sol.surfs pt acc nd]).length + j) (rest[j]'hj) := by
+        intro j hj
+        have hv := hValid (j + 1) (by simp; omega)
+        simp only [List.length_append, List.length_singleton]
+        have hEq : acc.length + 1 + j = acc.length + (j + 1) := by omega
+        rw [hEq]; exact hv
+      have hInv' : ∀ (k : Nat) (hk : k < (acc ++ [vkabEvalCsgNodeStep sol.surfs pt acc nd]).length),
+          let v := (acc ++ [vkabEvalCsgNodeStep sol.surfs pt acc nd])[k]'hk
+          let S := (accSet ++ [curS])[k]'(hLen' ▸ hk)
+          let p : Pt3 :=
+            (CReal.ofRat (pt.x : Rat), CReal.ofRat (pt.y : Rat), CReal.ofRat (pt.z : Rat))
+          (v = -1 ∨ v = 0 ∨ v = 1) ∧
+          (v = -1 → Interior S p) ∧
+          (v = 1 → Interior (fun q => ¬ S q) p) := by
+        intro k hk
+        by_cases hlt : k < acc.length
+        · have hlt' : k < accSet.length := hLen ▸ hlt
+          simp only [List.getElem_append_left hlt, List.getElem_append_left hlt']
+          exact hInv k hlt
+        · have hEq : k = acc.length := by simp at hk; omega
+          subst hEq
+          simp only [List.getElem_append_right (Nat.le_refl _), Nat.sub_self,
+            List.getElem_cons_zero]
+          have hS : (accSet ++ [curS])[acc.length]'(by simp [hLen]) = curS := by
+            rw [List.getElem_append_right (by omega)]
+            simp [hLen]
+          rw [hS]
+          exact hStep
+      obtain ⟨hL1, hL2, hAll⟩ := ih (acc ++ [vkabEvalCsgNodeStep sol.surfs pt acc nd])
+        (accSet ++ [curS]) hLen' hValid' hInv'
+      dsimp only [curS] at hL2 hAll
+      refine ⟨by rw [hL1]; simp; omega, by rw [hL2]; simp; omega, hAll⟩
+  obtain ⟨_, _, hPos, _, hNodes⟩ := hSol
+  obtain ⟨hLV, hLS, hAll⟩ := hAux sol.nodes [] [] rfl
+    (fun j hj => by simpa using (hNodes j hj).1)
+    (fun k hk => by simp at hk)
+  have hIdxV : sol.nodes.length - 1 < (vkabEvalCsgAux sol.surfs pt sol.nodes []).length := by
+    simp [hLV]; omega
+  have hIdxS : sol.nodes.length - 1 < (vkabSolidRawSet3Aux sol.surfs sol.nodes []).length := by
+    simp [hLS]; omega
+  have hTop := hAll (sol.nodes.length - 1) hIdxV
+  have hGetV : (vkabEvalCsgAux sol.surfs pt sol.nodes []).getD (sol.nodes.length - 1) 1 =
+      (vkabEvalCsgAux sol.surfs pt sol.nodes [])[sol.nodes.length - 1]'hIdxV := by
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hIdxV]; rfl
+  have hGetS :
+      (vkabSolidRawSet3Aux sol.surfs sol.nodes []).getD (sol.nodes.length - 1) (fun _ => False) =
+      (vkabSolidRawSet3Aux sol.surfs sol.nodes [])[sol.nodes.length - 1]'hIdxS := by
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hIdxS]; rfl
+  dsimp only [vkabClassifyPointCsg, vkabSolidSet3]
+  rw [hGetV, hGetS]
+  refine ⟨fun hIn => ?_, fun hOut => ?_, ?_⟩
+  · have hNeg : (vkabEvalCsgAux sol.surfs pt sol.nodes [])[sol.nodes.length - 1]'hIdxV = -1 := by
+      rcases hTop.1 with h | h | h <;>
+        simp_all [vkabClassInside, vkabClassOutside, vkabClassOnBoundary]
+    exact vkab_interior_implies_regularize (hTop.2.1 hNeg)
+  · have hPosV : (vkabEvalCsgAux sol.surfs pt sol.nodes [])[sol.nodes.length - 1]'hIdxV = 1 := by
+      rcases hTop.1 with h | h | h <;>
+        simp_all [vkabClassInside, vkabClassOutside, vkabClassOnBoundary]
+    exact vkab_interior_not_implies_not_regularize (hTop.2.2 hPosV)
+  · split
+    · exact Or.inl rfl
+    · split
+      · exact Or.inr (Or.inl rfl)
+      · exact Or.inr (Or.inr rfl)
+
 /-! ## 3. Fast-Path Wall Cancellation, Escalation, `TopoName`, Watertightness, & `StepExportV3` -/
 
 /-- Exact Fast-Path coincident & internal wall cancellation theorem. -/
@@ -834,8 +1497,8 @@ public theorem vkab_fast_extract_bnd_append (cells : List QcsgCellModel)
 public theorem vkab_escalation_mask_zero_iff (brs : List VkabSsiBranchInModel)
     (vts : List VkabVertInModel) :
     vkabEscalationMask brs vts = 0 ↔
-      (∀ b ∈ brs, b.maxJetOrd < 2 ∧ (b.flags &&& vkabBrCusp) = 0 ∧
-        (b.flags &&& vkabBrCoincident) = 0) ∧
+      (∀ b ∈ brs, b.maxJetOrd < 2 ∧ (b.flags &&& vkabBrTangent) = 0 ∧
+        (b.flags &&& vkabBrCusp) = 0 ∧ (b.flags &&& vkabBrCoincident) = 0) ∧
       (∀ v ∈ vts, v.surfValence < 3) := by
   have hOrZero : ∀ a b : Nat, (a ||| b) = 0 ↔ a = 0 ∧ b = 0 := fun a b => by
     constructor
@@ -867,10 +1530,11 @@ public theorem vkab_escalation_mask_zero_iff (brs : List VkabSsiBranchInModel)
         · rintro ⟨h0, _, hrest⟩; exact ⟨h0, hrest⟩
   have hStepB : ∀ (init : Nat) (b : VkabSsiBranchInModel),
       (let a1 := if 2 ≤ b.maxJetOrd then init ||| vkabEscHigherJet else init
-       let a2 := if (b.flags &&& vkabBrCusp) ≠ 0 then a1 ||| vkabEscCusp else a1
+       let a1t := if (b.flags &&& vkabBrTangent) ≠ 0 then a1 ||| vkabEscHigherJet else a1
+       let a2 := if (b.flags &&& vkabBrCusp) ≠ 0 then a1t ||| vkabEscCusp else a1t
        if (b.flags &&& vkabBrCoincident) ≠ 0 then a2 ||| vkabEscCoincident else a2) = 0 ↔
-      init = 0 ∧ b.maxJetOrd < 2 ∧ (b.flags &&& vkabBrCusp) = 0 ∧
-        (b.flags &&& vkabBrCoincident) = 0 := by
+      init = 0 ∧ b.maxJetOrd < 2 ∧ (b.flags &&& vkabBrTangent) = 0 ∧
+        (b.flags &&& vkabBrCusp) = 0 ∧ (b.flags &&& vkabBrCoincident) = 0 := by
     intro init b; dsimp only
     constructor
     · intro h
@@ -884,19 +1548,24 @@ public theorem vkab_escalation_mask_zero_iff (brs : List VkabSsiBranchInModel)
           have h2 : (b.flags &&& vkabBrCusp) = 0 := Classical.byContradiction h2n
           split at h
           · exact absurd ((hOrZero _ _).mp h).2 (by decide)
-          · rename_i h1n
-            exact ⟨h, by omega, h2, h3⟩
-    · rintro ⟨h0, h1, h2, h3⟩
+          · rename_i htn
+            have ht : (b.flags &&& vkabBrTangent) = 0 := Classical.byContradiction htn
+            split at h
+            · exact absurd ((hOrZero _ _).mp h).2 (by decide)
+            · rename_i h1n
+              exact ⟨h, by omega, ht, h2, h3⟩
+    · rintro ⟨h0, h1, ht, h2, h3⟩
       have h1n : ¬ 2 ≤ b.maxJetOrd := by omega
-      simp only [h3, h2, h1n, ne_eq, not_true_eq_false, ↓reduceIte]
+      simp only [h3, h2, ht, h1n, ne_eq, not_true_eq_false, ↓reduceIte]
       exact h0
   have hFoldB : ∀ (bs : List VkabSsiBranchInModel) (init : Nat),
       bs.foldl (fun acc b =>
         let a1 := if 2 ≤ b.maxJetOrd then acc ||| vkabEscHigherJet else acc
-        let a2 := if (b.flags &&& vkabBrCusp) ≠ 0 then a1 ||| vkabEscCusp else a1
+        let a1t := if (b.flags &&& vkabBrTangent) ≠ 0 then a1 ||| vkabEscHigherJet else a1
+        let a2 := if (b.flags &&& vkabBrCusp) ≠ 0 then a1t ||| vkabEscCusp else a1t
         if (b.flags &&& vkabBrCoincident) ≠ 0 then a2 ||| vkabEscCoincident else a2) init = 0 ↔
-      init = 0 ∧ ∀ b ∈ bs, b.maxJetOrd < 2 ∧ (b.flags &&& vkabBrCusp) = 0 ∧
-        (b.flags &&& vkabBrCoincident) = 0 := by
+      init = 0 ∧ ∀ b ∈ bs, b.maxJetOrd < 2 ∧ (b.flags &&& vkabBrTangent) = 0 ∧
+        (b.flags &&& vkabBrCusp) = 0 ∧ (b.flags &&& vkabBrCoincident) = 0 := by
     intro bs; induction bs with
     | nil => intro init; simp
     | cons b rest ih =>
@@ -1032,6 +1701,7 @@ public theorem vkab_pack_step_v3_face_valid {fi cs coneMax : Nat}
 #assert_std3 vkab_surf_eval_raw_real_eq
 #assert_std3 vkab_surf_eval_sign_exact_set3
 #assert_std3 vkab_surf_grad_in_i128
+#assert_std3 vkab_classify_point_csg_sound
 #assert_std3 vkab_fast_wall_cancellation
 #assert_std3 vkab_fast_extract_bnd_len_le
 #assert_std3 vkab_fast_extract_bnd_append

@@ -155,10 +155,50 @@ private def VkabDcelCycAllOk (eu : Dcel2DEulerModel) (hes : List Dcel2DHeModel)
   ∀ (j : Nat) (_hj : j < lim) (hjL : j < cycs.length),
     let cy := cycs[j]'hjL
     cy.repHe < eu.nHe ∧ 2 ≤ cy.cycleLen ∧ cy.faceId < eu.nFaces ∧
+    (∀ (hp : 0 < j),
+      (cycs[j - 1]'(Nat.lt_trans (Nat.sub_lt hp Nat.zero_lt_one) hjL)).repHe < cy.repHe) ∧
     vkabDcelWalkNext hes cy.repHe cy.cycleLen = cy.repHe ∧
     ∀ step, step < cy.cycleLen →
       let cur := vkabDcelWalkNext hes cy.repHe step
       (hes.getD cur default).faceId = cy.faceId ∧ (0 < step → cy.repHe < cur)
+
+private theorem vkab_dcel_euler_iff {eu : Dcel2DEulerModel}
+    (hNvL : eu.nVerts ≤ vkabMaxCount) (hNhL : eu.nHe ≤ vkabMaxCount)
+    (hNfHi : eu.nFaces ≤ vkabMaxCount) (hNcmL : eu.nComponents ≤ eu.nVerts) :
+    (BitVec.ofNat 64 eu.nVerts + BitVec.ofNat 64 eu.nFaces =
+     (BitVec.ofNat 64 eu.nHe >>> (1 : Nat)) + 1#64 + BitVec.ofNat 64 eu.nComponents) ↔
+    eu.nVerts + eu.nFaces = eu.nHe / 2 + 1 + eu.nComponents := by
+  have h1 : (1#64 : BitVec 64).toNat = 1 := rfl
+  unfold vkabMaxCount at hNvL hNhL hNfHi
+  have hnvN := vkab_bv64_ofNat_toNat (n := eu.nVerts) (by omega)
+  have hnfN := vkab_bv64_ofNat_toNat (n := eu.nFaces) (by omega)
+  have hncmpN := vkab_bv64_ofNat_toNat (n := eu.nComponents) (by omega)
+  have hDiv := vkab_dcel_div2_eq eu.nHe (by omega)
+  constructor
+  · intro h; have := congrArg BitVec.toNat h
+    simp only [BitVec.toNat_add, hnvN, hnfN, hDiv, h1, hncmpN] at this; omega
+  · intro h; apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.toNat_add, hnvN, hnfN, hDiv, h1, hncmpN]; omega
+
+private theorem vkab_dcel_cyc_rel_iff {eu : Dcel2DEulerModel}
+    (hNvL : eu.nVerts ≤ vkabMaxCount) (hNfLo : 2 ≤ eu.nFaces)
+    (hNfHi : eu.nFaces ≤ vkabMaxCount) (hNcL : eu.nCycles ≤ vkabMaxCount)
+    (hNcmL : eu.nComponents ≤ eu.nVerts) :
+    (BitVec.ofNat 64 eu.nCycles =
+     BitVec.ofNat 64 eu.nFaces - 1#64 + BitVec.ofNat 64 eu.nComponents) ↔
+    eu.nCycles = eu.nFaces - 1 + eu.nComponents := by
+  have h1 : (1#64 : BitVec 64).toNat = 1 := rfl
+  unfold vkabMaxCount at hNvL hNfHi hNcL
+  have hnfN := vkab_bv64_ofNat_toNat (n := eu.nFaces) (by omega)
+  have hncN := vkab_bv64_ofNat_toNat (n := eu.nCycles) (by omega)
+  have hncmpN := vkab_bv64_ofNat_toNat (n := eu.nComponents) (by omega)
+  have hsub : (BitVec.ofNat 64 eu.nFaces - 1#64).toNat = eu.nFaces - 1 := by
+    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hnfN, h1]; omega)), hnfN]; rfl
+  constructor
+  · intro h; have := congrArg BitVec.toNat h
+    simp only [BitVec.toNat_add, hncN, hsub, hncmpN] at this; omega
+  · intro h; apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.toNat_add, hncN, hsub, hncmpN]; omega
 
 /-! ## 2. Function `11`: `brep_vkab_check_trim_dcel2d_wp` -/
 
@@ -235,44 +275,19 @@ public theorem vkab_check_trim_dcel2d_wp (Γ : Env) :
   rw [vkab_bv64_mod64 hnc64, h16k] at hNc16
   rw [vkab_bv64_mod64 hnv64, vkab_bv64_mod64 hncmp64] at hc
   have hNvP : 0 < eu.nVerts := by have : eu.nVerts ≠ 0 := fun h => hNv0 (by rw [h]; rfl); omega
-  have hNvL : eu.nVerts ≤ vkabMaxCount := by unfold vkabMaxCount; omega
   have hNhP : 0 < eu.nHe := by have : eu.nHe ≠ 0 := fun h => hNh0 (by rw [h]; rfl); omega
-  have hNhL : eu.nHe ≤ vkabMaxCount := by unfold vkabMaxCount; omega
-  have hNhE : eu.nHe % 2 = 0 := (vkab_dcel_even_iff eu.nHe hnh64).mp hNhEv
-  have hNfLo : 2 ≤ eu.nFaces := by omega
-  have hNfHi : eu.nFaces ≤ vkabMaxCount := by unfold vkabMaxCount; omega
   have hNcP : 0 < eu.nCycles := by have : eu.nCycles ≠ 0 := fun h => hNc0 (by rw [h]; rfl); omega
-  have hNcL : eu.nCycles ≤ vkabMaxCount := by unfold vkabMaxCount; omega
   have hNcmP : 0 < eu.nComponents := by
     have : eu.nComponents ≠ 0 := fun h => hNcm0 (by rw [h]; rfl); omega
-  have hNcmL : eu.nComponents ≤ eu.nVerts := by omega
+  have hNhE : eu.nHe % 2 = 0 := (vkab_dcel_even_iff eu.nHe hnh64).mp hNhEv
+  have ⟨hNvL, hNhL, hNfLo, hNfHi, hNcL, hNcmL⟩ : eu.nVerts ≤ vkabMaxCount ∧
+      eu.nHe ≤ vkabMaxCount ∧ 2 ≤ eu.nFaces ∧ eu.nFaces ≤ vkabMaxCount ∧
+      eu.nCycles ≤ vkabMaxCount ∧ eu.nComponents ≤ eu.nVerts := by
+    unfold vkabMaxCount; omega
+  have hEulEq := vkab_dcel_euler_iff hNvL hNhL hNfHi hNcmL
+  have hCycEq := vkab_dcel_cyc_rel_iff hNvL hNfLo hNfHi hNcL hNcmL
   clear cV cEu cHe cCy hNv0 hNv16 hNh0 hNh16 hNhEv hNf2 hNf16 hNc0 hNc16 hNcm0 hc
     hVNe hEuNe hHeNe hCyNe lnv lnh lnf lnc lncmp leuP
-  have hEulEq :
-      (BitVec.ofNat 64 eu.nVerts + BitVec.ofNat 64 eu.nFaces =
-       (BitVec.ofNat 64 eu.nHe >>> (1 : Nat)) + 1#64 + BitVec.ofNat 64 eu.nComponents) ↔
-      eu.nVerts + eu.nFaces = eu.nHe / 2 + 1 + eu.nComponents := by
-    have h1 : (1#64 : BitVec 64).toNat = 1 := rfl
-    have hDiv := vkab_dcel_div2_eq eu.nHe hnh64
-    unfold vkabMaxCount at hNvL hNhL hNfHi
-    constructor
-    · intro h; have := congrArg BitVec.toNat h
-      simp only [BitVec.toNat_add, hnvN, hnfN, hDiv, h1, hncmpN] at this; omega
-    · intro h; apply BitVec.eq_of_toNat_eq
-      simp only [BitVec.toNat_add, hnvN, hnfN, hDiv, h1, hncmpN]; omega
-  have hCycEq :
-      (BitVec.ofNat 64 eu.nCycles =
-       BitVec.ofNat 64 eu.nFaces - 1#64 + BitVec.ofNat 64 eu.nComponents) ↔
-      eu.nCycles = eu.nFaces - 1 + eu.nComponents := by
-    have h1 : (1#64 : BitVec 64).toNat = 1 := rfl
-    have hsub : (BitVec.ofNat 64 eu.nFaces - 1#64).toNat = eu.nFaces - 1 := by
-      rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hnfN, h1]; omega)), hnfN]; rfl
-    unfold vkabMaxCount at hNvL hNfHi hNcL
-    constructor
-    · intro h; have := congrArg BitVec.toNat h
-      simp only [BitVec.toNat_add, hncN, hsub, hncmpN] at this; omega
-    · intro h; apply BitVec.eq_of_toNat_eq
-      simp only [BitVec.toNat_add, hncN, hsub, hncmpN]; omega
   sym =>
   fsteps_nogrp; ftactic => apply vkab_wp_load64 lhCap
   fsteps_nogrp
@@ -291,10 +306,9 @@ public theorem vkab_check_trim_dcel2d_wp (Γ : Env) :
   rename_i hCapCy0 hEulBv
   rw [vkab_bv64_mod64 hHc64, vkab_bv64_mod64 hnh64] at hCapHe0
   rw [vkab_bv64_mod64 hCc64, vkab_bv64_mod64 hnc64] at hCapCy0
-  have hHeCapOk : eu.nHe ≤ heCap := by omega
-  have hCyCapOk : eu.nCycles ≤ cycCap := by omega
-  have hHeLen : hes.length = eu.nHe := hHeLenEq hHeCapOk
-  have hCyLen : cycs.length = eu.nCycles := hCyLenEq hCyCapOk
+  have ⟨hHeCapOk, hCyCapOk⟩ : eu.nHe ≤ heCap ∧ eu.nCycles ≤ cycCap := ⟨by omega, by omega⟩
+  have ⟨hHeLen, hCyLen⟩ : hes.length = eu.nHe ∧ cycs.length = eu.nCycles :=
+    ⟨hHeLenEq hHeCapOk, hCyLenEq hCyCapOk⟩
   have hEuler : eu.nVerts + eu.nFaces = eu.nHe / 2 + 1 + eu.nComponents := hEulEq.mp hEulBv
   have hCycRel : eu.nCycles = (eu.nFaces - 1) + eu.nComponents := hCycEq.mp hc
   clear hCapHe0 hCapCy0 hEulBv hc lhCap lcCap hHeLenEq hCyLenEq hF5 hHc64 hCc64 hHcN hCcN
@@ -457,13 +471,17 @@ public theorem vkab_check_trim_dcel2d_wp (Γ : Env) :
       fsteps_straight; apply vkab_wp_load64 lcyP; fsteps_straight
       clear lcyP
       floop_inv
-        (inv := fun (sumLen, c, ()) ml =>
+        (inv := fun (sumLen, prevRep, c, ()) ml =>
           m = ml ∧ c.toNat ≤ eu.nCycles ∧ sumLen.toNat ≤ eu.nHe ∧
           sumLen.toNat = (cycs.take c.toNat).foldl (fun a x => a + x.cycleLen) 0 ∧
+          (∀ (_hp : 0 < c.toNat),
+            prevRep.toNat = (cycs.getD (c.toNat - 1) default).repHe) ∧
           VkabDcelCycAllOk eu hes cycs c.toNat)
-        (μ := fun (_, c, ()) => eu.nCycles - c.toNat)
-      · fjump; exact ⟨rfl, Nat.zero_le _, Nat.zero_le _, rfl, fun _ hj _ => by simp at hj⟩
-      · rename_i ih2 hcLe hSumLe hSumEq hPrevCy
+        (μ := fun (_, _, c, ()) => eu.nCycles - c.toNat)
+      · fjump
+        exact ⟨rfl, Nat.zero_le _, Nat.zero_le _, rfl, fun hp => by simp at hp,
+          fun _ hj _ => by simp at hj⟩
+      · rename_i ih2 hcLe hSumLe hSumEq hPrevRepEq hPrevCy
         fsteps_straight; fguard => hc
         · have hcLt : c.toNat < eu.nCycles := by
             rw [BitVec.toNat_ofNat, vkab_bv64_mod64 hnc64] at hc; exact hc
@@ -511,87 +529,113 @@ public theorem vkab_check_trim_dcel2d_wp (Γ : Env) :
           have hFidLt : cy.faceId < eu.nFaces := by dsimp only [cy]; omega
           clear hc1f hc2f hc3f hc4f lcf lcr lcl hSubRem hcfZ
           fsteps_straight
-          floop_inv
-            (inv := fun (cur, step, ()) ml =>
-              m = ml ∧ step.toNat ≤ cy.cycleLen ∧
-              cur.toNat = vkabDcelWalkNext hes cy.repHe step.toNat ∧
-              ∀ k, k < step.toNat →
-                let ck := vkabDcelWalkNext hes cy.repHe k
-                (hes.getD ck default).faceId = cy.faceId ∧ (0 < k → cy.repHe < ck))
-            (μ := fun (_, step, ()) => cy.cycleLen - step.toNat)
-          · fjump; exact ⟨rfl, Nat.zero_le _, hcrZ, fun _ hk => by simp at hk⟩
-          · rename_i ih3 hStLe hCurEq hPrevSt
-            fsteps_straight; fguard => hc
-            · have hStLt : step.toNat < cy.cycleLen := by rw [hclZ] at hc; exact hc
-              have hSt1 := vkab_bv64_add1_toNat (x := step) (by omega)
-              have hCurLt : cur.toNat < hes.length := by
-                rw [hCurEq]; exact vkab_dcel_walk_lt (by omega) hAllNext step.toNat
-              obtain ⟨_, _, _, hCurNx32, _, hCurFc32, _, _, _, lCurNx, _, lCurFc⟩ :=
-                hHeA cur.toNat hCurLt
-              have hCurAddr := vkab_bv64_mul_off hePtr cur 32
-              rw [← hCurAddr] at lCurNx lCurFc
-              have hGdCur := vkab_dcel_he_getD hCurLt
-              clear hc hCurAddr
-              fsteps_straight; apply vkab_wp_load32 lCurFc; fsteps_straight; fguard => hcFc hcFcF
-              · fsteps_straight
-                have hNe : BitVec.setWidth 64 (BitVec.ofNat 32 (hes[cur.toNat]'hCurLt).faceId) ≠
-                    BitVec.setWidth 64 (BitVec.ofNat 32 cy.faceId) := by simpa using hcFc
-                exact hF6.val fun hv => hNe ((vkab_bv32_zext_eq_zext hCurFc32 hcf32).mpr (by
-                  have h1 := ((hv.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 c.toNat hcL).2.2.2.2
-                    step.toNat hStLt).1
-                  rw [← hCurEq, hGdCur] at h1; exact h1))
-              have hFcEq : (hes.getD (vkabDcelWalkNext hes cy.repHe step.toNat) default).faceId =
-                  cy.faceId := by
-                rw [← hCurEq, hGdCur]; exact (vkab_bv32_zext_eq_zext hCurFc32 hcf32).mp
-                  (by simpa using hcFcF)
-              clear hcFcF lCurFc
-              fsteps_straight
-              apply wp_join_group (ts := [])
-                (P := fun () ml => m = ml ∧ (0 < step.toNat → cy.repHe < cur.toNat))
-              · rintro _Jst ⟨⟩ _ ⟨rfl, hRepGt⟩
-                fsteps_straight; apply vkab_wp_load32 lCurNx
-                fsteps_straight; fjump
-                · omega
-                · refine ⟨rfl, by omega, ?_, fun k hk => ?_⟩
-                  · rw [hSt1]; unfold vkabDcelWalkNext
-                    rw [← hCurEq, hGdCur, vkab_bv32_zext64_toNat _ hCurNx32]
-                  · by_cases hks : k = step.toNat
-                    · subst hks; exact ⟨hFcEq, fun hp => by rw [← hCurEq]; exact hRepGt hp⟩
-                    · exact hPrevSt k (by omega)
-              · intro _Jst _hJst
-                fsteps_straight; fguard => hStPos0 hStPosF
-                · fsteps_straight; fguard => hcRep hcRepF
-                  · fsteps_straight; rw [hcrZ] at hcRep
-                    exact hF6.val fun hv => by
-                      have h1 := ((hv.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 c.toNat hcL).2.2.2.2
-                        step.toNat hStLt).2 hStPos0
-                      rw [← hCurEq] at h1; dsimp only [cy] at hcRep; omega
-                  · fsteps_straight; apply _hJst; rw [hcrZ] at hcRepF
-                    exact ⟨rfl, fun _ => by dsimp only [cy] at hcRepF ⊢; omega⟩
-                · fsteps_straight; apply _hJst; exact ⟨rfl, fun hp => by omega⟩
-            · have hStEq : step.toNat = cy.cycleLen := by rw [hclZ] at hc; omega
-              rw [hStEq] at hCurEq hPrevSt; clear hc
+          apply wp_join_group (ts := [])
+            (P := fun () ml => m = ml ∧
+              ∀ (hp : 0 < c.toNat),
+                (cycs[c.toNat - 1]'(Nat.lt_trans (Nat.sub_lt hp Nat.zero_lt_one) hcL)).repHe <
+                  cy.repHe)
+          · rintro _Jpr ⟨⟩ _ ⟨rfl, hRepMono⟩
+            fsteps_straight
+            floop_inv
+              (inv := fun (cur, step, ()) ml =>
+                m = ml ∧ step.toNat ≤ cy.cycleLen ∧
+                cur.toNat = vkabDcelWalkNext hes cy.repHe step.toNat ∧
+                ∀ k, k < step.toNat →
+                  let ck := vkabDcelWalkNext hes cy.repHe k
+                  (hes.getD ck default).faceId = cy.faceId ∧ (0 < k → cy.repHe < ck))
+              (μ := fun (_, step, ()) => cy.cycleLen - step.toNat)
+            · fjump; exact ⟨rfl, Nat.zero_le _, hcrZ, fun _ hk => by simp at hk⟩
+            · rename_i ih3 hStLe hCurEq hPrevSt
               fsteps_straight; fguard => hc
-              · fsteps_straight
-                have hNe : cur ≠ BitVec.setWidth 64 (BitVec.ofNat 32 cy.repHe) := by
-                  simpa using hc
-                exact hF6.val fun hv => hNe (by
-                  have h1 := (hv.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 c.toNat hcL).2.2.2.1
-                  apply BitVec.eq_of_toNat_eq; rw [hCurEq, hcrZ]; exact h1)
-              · fsteps_straight; fjump
-                · omega
-                · have hEqC : cur = BitVec.setWidth 64 (BitVec.ofNat 32 cy.repHe) := by
+              · have hStLt : step.toNat < cy.cycleLen := by rw [hclZ] at hc; exact hc
+                have hSt1 := vkab_bv64_add1_toNat (x := step) (by omega)
+                have hCurLt : cur.toNat < hes.length := by
+                  rw [hCurEq]; exact vkab_dcel_walk_lt (by omega) hAllNext step.toNat
+                obtain ⟨_, _, _, hCurNx32, _, hCurFc32, _, _, _, lCurNx, _, lCurFc⟩ :=
+                  hHeA cur.toNat hCurLt
+                have hCurAddr := vkab_bv64_mul_off hePtr cur 32
+                rw [← hCurAddr] at lCurNx lCurFc
+                have hGdCur := vkab_dcel_he_getD hCurLt
+                clear hc hCurAddr
+                fsteps_straight; apply vkab_wp_load32 lCurFc; fsteps_straight; fguard => hcFc hcFcF
+                · fsteps_straight
+                  have hNe : BitVec.setWidth 64 (BitVec.ofNat 32 (hes[cur.toNat]'hCurLt).faceId) ≠
+                      BitVec.setWidth 64 (BitVec.ofNat 32 cy.faceId) := by simpa using hcFc
+                  exact hF6.val fun hv => hNe ((vkab_bv32_zext_eq_zext hCurFc32 hcf32).mpr (by
+                    have h1 := ((hv.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 c.toNat hcL).2.2.2.2.2
+                      step.toNat hStLt).1
+                    rw [← hCurEq, hGdCur] at h1; exact h1))
+                have hFcEq : (hes.getD (vkabDcelWalkNext hes cy.repHe step.toNat) default).faceId =
+                    cy.faceId := by
+                  rw [← hCurEq, hGdCur]; exact (vkab_bv32_zext_eq_zext hCurFc32 hcf32).mp
+                    (by simpa using hcFcF)
+                clear hcFcF lCurFc
+                fsteps_straight
+                apply wp_join_group (ts := [])
+                  (P := fun () ml => m = ml ∧ (0 < step.toNat → cy.repHe < cur.toNat))
+                · rintro _Jst ⟨⟩ _ ⟨rfl, hRepGt⟩
+                  fsteps_straight; apply vkab_wp_load32 lCurNx
+                  fsteps_straight; fjump
+                  · omega
+                  · refine ⟨rfl, by omega, ?_, fun k hk => ?_⟩
+                    · rw [hSt1]; unfold vkabDcelWalkNext
+                      rw [← hCurEq, hGdCur, vkab_bv32_zext64_toNat _ hCurNx32]
+                    · by_cases hks : k = step.toNat
+                      · subst hks; exact ⟨hFcEq, fun hp => by rw [← hCurEq]; exact hRepGt hp⟩
+                      · exact hPrevSt k (by omega)
+                · intro _Jst _hJst
+                  fsteps_straight; fguard => hStPos0 hStPosF
+                  · fsteps_straight; fguard => hcRep hcRepF
+                    · fsteps_straight; rw [hcrZ] at hcRep
+                      exact hF6.val fun hv => by
+                        have h1 := ((hv.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 c.toNat hcL).2.2.2.2.2
+                          step.toNat hStLt).2 hStPos0
+                        rw [← hCurEq] at h1; dsimp only [cy] at hcRep; omega
+                    · fsteps_straight; apply _hJst; rw [hcrZ] at hcRepF
+                      exact ⟨rfl, fun _ => by dsimp only [cy] at hcRepF ⊢; omega⟩
+                  · fsteps_straight; apply _hJst; exact ⟨rfl, fun hp => by omega⟩
+              · have hStEq : step.toNat = cy.cycleLen := by rw [hclZ] at hc; omega
+                rw [hStEq] at hCurEq hPrevSt; clear hc
+                fsteps_straight; fguard => hc
+                · fsteps_straight
+                  have hNe : cur ≠ BitVec.setWidth 64 (BitVec.ofNat 32 cy.repHe) := by
                     simpa using hc
-                  have hWalkEnd : vkabDcelWalkNext hes cy.repHe cy.cycleLen = cy.repHe := by
-                    have := congrArg BitVec.toNat hEqC; rw [hCurEq, hcrZ] at this; exact this
-                  have hSumAdd : (sumLen + BitVec.setWidth 64 (BitVec.ofNat 32 cy.cycleLen)).toNat =
-                      sumLen.toNat + cy.cycleLen := by
-                    rw [BitVec.toNat_add, hclZ, Nat.mod_eq_of_lt (by omega)]
-                  refine ⟨rfl, by rw [hc1]; omega, by rw [hSumAdd]; omega, ?_, fun j hj hjL => ?_⟩
-                  · rw [hSumAdd, hSumEq, hc1]; exact vkab_dcel_cyc_fold_step cycs c.toNat hcL
-                  · by_cases hjc : j = c.toNat
-                    · subst hjc; exact ⟨hRepLt, hLenLo, hFidLt, hWalkEnd, hPrevSt⟩
-                    · exact hPrevCy j (by omega) hjL
+                  exact hF6.val fun hv => hNe (by
+                    have h1 := (hv.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 c.toNat hcL).2.2.2.2.1
+                    apply BitVec.eq_of_toNat_eq; rw [hCurEq, hcrZ]; exact h1)
+                · fsteps_straight; fjump
+                  · omega
+                  · have hEqC : cur = BitVec.setWidth 64 (BitVec.ofNat 32 cy.repHe) := by
+                      simpa using hc
+                    have hWalkEnd : vkabDcelWalkNext hes cy.repHe cy.cycleLen = cy.repHe := by
+                      have := congrArg BitVec.toNat hEqC; rw [hCurEq, hcrZ] at this; exact this
+                    have hSumAdd :
+                        (sumLen + BitVec.setWidth 64 (BitVec.ofNat 32 cy.cycleLen)).toNat =
+                        sumLen.toNat + cy.cycleLen := by
+                      rw [BitVec.toNat_add, hclZ, Nat.mod_eq_of_lt (by omega)]
+                    refine ⟨rfl, by rw [hc1]; omega, by rw [hSumAdd]; omega, ?_, ?_,
+                      fun j hj hjL => ?_⟩
+                    · rw [hSumAdd, hSumEq, hc1]; exact vkab_dcel_cyc_fold_step cycs c.toNat hcL
+                    · intro _; rw [hcrZ, show (c + 1).toNat = c.toNat + 1 from hc1,
+                        Nat.add_sub_cancel, List.getD_eq_getElem?_getD,
+                        List.getElem?_eq_getElem hcL]; rfl
+                    · by_cases hjc : j = c.toNat
+                      · subst hjc; exact ⟨hRepLt, hLenLo, hFidLt, hRepMono, hWalkEnd, hPrevSt⟩
+                      · exact hPrevCy j (by omega) hjL
+          · intro _Jpr _hJpr
+            fsteps_straight; fguard => hcPos hcZero
+            · have hPrevIdx : c.toNat - 1 < cycs.length := by omega
+              have hPrevGet : (cycs.getD (c.toNat - 1) default).repHe =
+                  (cycs[c.toNat - 1]'hPrevIdx).repHe := by
+                rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hPrevIdx]; rfl
+              fsteps_straight; fguard => hcLeP hcGtP
+              · fsteps_straight; rw [hcrZ, hPrevRepEq hcPos, hPrevGet] at hcLeP
+                exact hF6.val fun hv => by
+                  have h1 := (hv.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 c.toNat hcL).2.2.2.1 hcPos
+                  dsimp only [cy] at hcLeP; omega
+              · fsteps_straight; apply _hJpr; rw [hcrZ, hPrevRepEq hcPos, hPrevGet] at hcGtP
+                exact ⟨rfl, fun _ => by dsimp only [cy] at hcGtP ⊢; omega⟩
+            · fsteps_straight; apply _hJpr; exact ⟨rfl, fun hp => by omega⟩
         · have hcEq : c.toNat = eu.nCycles := by
             rw [BitVec.toNat_ofNat, vkab_bv64_mod64 hnc64] at hc; omega
           rw [hcEq, ← hCyLen, List.take_length] at hSumEq; clear hc

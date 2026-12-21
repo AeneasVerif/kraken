@@ -203,7 +203,7 @@ typedef struct {
   u64 face_id;   /* offset 8:  trimmed face id */
   i64 t_num;     /* offset 16: > 0 */
   u64 t_den;     /* offset 24: >= 1, <= 1024 */
-  i64 hit_x;     /* offset 32: exact integer hit coords when t_den == 1 (or scaled) */
+  i64 hit_x;     /* offset 32: exact unscaled integer hit coords (t_den*(hit_x - px) == t_num*dx) */
   i64 hit_y;     /* offset 40 */
   i64 hit_z;     /* offset 48 */
   u64 in_trim;   /* offset 56: 1 iff hit lies strictly inside trimmed face */
@@ -545,7 +545,7 @@ typedef struct {
 } BrepVkabStepV3Bufs;
 _Static_assert(sizeof(BrepVkabStepV3Bufs) == 176, \"BrepVkabStepV3Bufs 176B\");
 
-/* 160-byte top-level verified analytic Boolean pipeline context (1 GPR arg!). */
+/* 192-byte top-level verified analytic Boolean pipeline context (1 GPR arg!). */
 typedef struct {
   u64                       op;            /* offset 0:   0=UNION, 1=INTER, 2=DIFF */
   u64                       step_flags;    /* offset 8:   StepExportV3 flags (0..3) */

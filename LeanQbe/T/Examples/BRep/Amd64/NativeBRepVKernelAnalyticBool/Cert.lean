@@ -35,16 +35,16 @@ open LeanQbe.T.Examples.BRep.Build.VKernelAnalyticBool
   [cert04, cert05, cert06]
 
 @[expose] public noncomputable def g2 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert07, cert08, cert09]
+  [cert07, cert08]
 
 @[expose] public noncomputable def g3 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert10, cert11, cert12]
+  [cert09, cert10]
 
 @[expose] public noncomputable def g4 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert13, cert14, cert15]
+  [cert11, cert12, cert13, cert14]
 
 @[expose] public noncomputable def g5 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert16, cert17]
+  [cert15, cert16, cert17]
 
 @[expose] public noncomputable def brepVkAbX64Segs :
     List (SegChunks x64Target x64LegalTarget [] 0 4096) :=

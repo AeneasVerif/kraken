@@ -13,14 +13,14 @@ public import LeanQbe.T.Examples.BRep.Ref.VKernelAnalyticBool
 # Arch-Free `Spec.XFree` Separation-Logic Contracts for Stage V4a Analytic Boolean Engine
   (`BRep/Spec/VKernelAnalyticBool.lean`)
 
-Exit-insensitive (`Spec.XFree`) separation-logic contracts for all `25` pure-GPR dual-arch
+Exit-insensitive (`Spec.XFree`) separation-logic contracts for all `26` pure-GPR dual-arch
 (`Amd64` + `Arm64`) functions in `BRep/Src/VKernelAnalyticBool.lean`:
 * Layer 1 (`1`–`10`): exact `i128` arithmetic, 5-surface orthonormal validator, exact implicit
   sign & 128-bit gradient, bottom-up CSG DAG classifier, & algebraic ray-parity verifier.
 * Layer 2 (`11`–`19`): 2D trim DCEL validator, escalation detector, order-8 contact-jet
   comparator/validator/sorter, Fast-Path 3-cell complex & coincident-wall canceller, `2k`-sheet
   pinch decomposer, `T2b` 3D Collins CAD escalation & Requicha regularizer, & vertex-star balance.
-* Layer 3 (`20`–`25`): persistent `TopoName` emitter, capacity-guarded single-cycle loop &
+* Layer 3 (`20`–`26`): persistent `TopoName` emitter, capacity-guarded single-cycle loop &
   watertightness validators, `StepExportV3` geometry/scene packer, & top-level orchestrator.
 
 Strictly `[P-Spec]`-clean (`0` proofs/theorems, `0` `Proof.*` imports, `0` cross-`Spec` imports,
@@ -988,19 +988,23 @@ public structure VkabShellCaps where
    VkabWord64Slots (outPtr + 16#64) 1 ⋆ cell64 (outPtr + 24#64) (BitVec.ofNat 64 nSec) ⋆
    VkabU32x8Slots twPtr twCap) m
 
-/-- Bundled postcondition for `brep_vkab_fast_build_cells_and_walls`. -/
+/-- Bundled postcondition for `brep_vkab_fast_build_cells_and_walls` (preserves frame `R`). -/
 @[expose] public def VkabFastBuildPost (rc : BitVec 64) (outPtr cPtr poPtr bfPtr : BitVec 64)
     (solA solB : VkabSolidDescModel) (wits : List VkabCellWitnessModel)
-    (patches : List VkabPatchInModel) (op cCap pCap bCap : Nat) (m' : Mem 64) : Prop :=
+    (patches : List VkabPatchInModel) (op cCap pCap bCap : Nat) (R : Mem 64 → Prop)
+    (m' : Mem 64) : Prop :=
   (rc = BitVec.ofNat 64 vkabOk →
     let cells' := vkabFastBuildCells solA solB op wits
     let patches' := patches.map (vkabFastUpdatePatch cells')
     let bnd' := vkabFastExtractBnd cells' patches
-    ∃ R : Mem 64 → Prop,
-      (cell64 (outPtr + 48#64) (BitVec.ofNat 64 bnd'.length) ⋆
+    ∃ Q' : Mem 64 → Prop,
+      (cell64 outPtr cPtr ⋆ cell64 (outPtr + 8#64) (BitVec.ofNat 64 cCap) ⋆
+       cell64 (outPtr + 16#64) poPtr ⋆ cell64 (outPtr + 24#64) (BitVec.ofNat 64 pCap) ⋆
+       cell64 (outPtr + 32#64) bfPtr ⋆ cell64 (outPtr + 40#64) (BitVec.ofNat 64 bCap) ⋆
+       cell64 (outPtr + 48#64) (BitVec.ofNat 64 bnd'.length) ⋆
        cell64 (outPtr + 56#64) (BitVec.ofNat 64 (patches.length - bnd'.length)) ⋆
        VkabQcsgCellArrayAt cPtr cells' ⋆ VkabQcsgPatchArrayAt poPtr patches' ⋆
-       VkabQcsgOutFaceArrayAt bfPtr bnd' ⋆ R) m') ∧
+       VkabQcsgOutFaceArrayAt bfPtr bnd' ⋆ Q' ⋆ R) m') ∧
   ((wits.length > cCap ∨ patches.length > pCap ∨ patches.length > bCap) →
     rc ≠ BitVec.ofNat 64 vkabOk)
 
@@ -1085,7 +1089,7 @@ public structure VkabShellCaps where
   loadVal m i64 (p + 176#64) = some escOutP ∧
   loadVal m i64 (p + 184#64) = some topoCntP
 
-/-! ## 5. All `25` Arch-Free Exit-Insensitive `Spec` Function Contracts -/
+/-! ## 5. All `26` Arch-Free Exit-Insensitive `Spec` Function Contracts -/
 
 /-- 1. `brep_vkab_umul64_hi`: exact unsigned high 64 bits `floor((ua * ub) / 2^64)`. -/
 @[expose] public def vkabUmul64HiSpec : Spec [i64, i64] [i64] :=
@@ -1302,7 +1306,8 @@ public structure VkabShellCaps where
         ∀ (rc : BitVec 64) (m' : Mem 64),
           (rc = BitVec.ofNat 64 vkabOk ∨ rc = BitVec.ofNat 64 vkabErrDegenerate ∨
            rc = BitVec.ofNat 64 vkabErrCapacity ∨ rc = BitVec.ofNat 64 vkabErrCertFail) →
-          VkabFastBuildPost rc outPtr cPtr poPtr bfPtr solA solB wits patches op cCap pCap bCap m' →
+          VkabFastBuildPost rc outPtr cPtr poPtr bfPtr solA solB wits patches op cCap pCap bCap R
+            m' →
           Q (rc, ()) m')
 
 /-- 17. `brep_vkab_decompose_branch_pinches`: sort branch rings & emit `2k`-sheet manifold twins. -/
@@ -1328,9 +1333,11 @@ public structure VkabShellCaps where
               atotalSortAllBranchesAux secs brs = some secs' ∧
               let twins' := atotalDecomposeAllPinches cells brs secs'
               twins'.length ≤ twCap ∧
-              ∃ R' : Mem 64 → Prop,
-                (VkabJetSectorArrayAt sPtr secs' ⋆
-                 cell64 (outPtr + 16#64) (BitVec.ofNat 64 twins'.length) ⋆ R') m') →
+              (VkabJetSectorArrayAt sPtr secs' ⋆
+               cell64 outPtr twPtr ⋆ cell64 (outPtr + 8#64) (BitVec.ofNat 64 twCap) ⋆
+               cell64 (outPtr + 16#64) (BitVec.ofNat 64 twins'.length) ⋆
+               cell64 (outPtr + 24#64) (BitVec.ofNat 64 secs.length) ⋆
+               VkabU32x8Slots twPtr twCap ⋆ R) m') →
           Q (rc, ()) m')
 
 /-- 18. `brep_vkab_cad_escalate_regularize`: 3D Collins CAD escalation & Requicha regularizer. -/
@@ -1351,10 +1358,15 @@ public structure VkabShellCaps where
            rc = BitVec.ofNat 64 vkabErrCapacity ∨ rc = BitVec.ofNat 64 vkabErrCertFail) →
           ((wits.length > cCap ∨ sheets.length > bCap) → rc ≠ BitVec.ofNat 64 vkabOk) →
           (rc = BitVec.ofNat 64 vkabOk →
-            ∃ (nBnd nKill : Nat) (R' : Mem 64 → Prop),
+            ∃ nBnd nKill : Nat,
               nBnd ≤ sheets.length ∧ nKill ≤ wits.length ∧
-              (cell64 (outPtr + 32#64) (BitVec.ofNat 64 nBnd) ⋆
-               cell64 (outPtr + 40#64) (BitVec.ofNat 64 nKill) ⋆ R') m') →
+              (cell64 outPtr cPtr ⋆ cell64 (outPtr + 8#64) (BitVec.ofNat 64 cCap) ⋆
+               cell64 (outPtr + 16#64) bfPtr ⋆ cell64 (outPtr + 24#64) (BitVec.ofNat 64 bCap) ⋆
+               cell64 (outPtr + 32#64) (BitVec.ofNat 64 nBnd) ⋆
+               cell64 (outPtr + 40#64) (BitVec.ofNat 64 nKill) ⋆
+               VkabAtotalCell3Slots cPtr wits.length ⋆
+               VkabU32x8Slots bfPtr sheets.length ⋆
+               VkabWord64Slots scrPtr scrCap ⋆ R) m') →
           Q (rc, ()) m')
 
 /-- 19. `brep_vkab_check_vertex_stars`: triple/high-valence vertex-star link balance (`∂(∂C)=0`). -/
@@ -1435,7 +1447,7 @@ public structure VkabShellCaps where
       he.geomEdgeId < h.nEdges ∧ nx.geomEdgeId < h.nEdges ∧ he.sense ≤ 1 ∧ nx.sense ≤ 1 ∧
       vkabHeEndVert sh.edges he = vkabHeStartVert sh.edges nx)
 
-/-- 21a. `brep_vkab_check_shell_he_loops`: face/loop partition & single-cycle helper. -/
+/-- 21. `brep_vkab_check_shell_he_loops`: face/loop partition & single-cycle helper. -/
 @[expose] public def vkabCheckShellHeLoopsSpec : Spec [i64, i64] [i64] :=
   fun (hdrPtr, bufsPtr, ()) m Q _ =>
     ∃ (sh : VkabShellModel) (caps : VkabShellCaps),
@@ -1451,7 +1463,7 @@ public structure VkabShellCaps where
         (rc = BitVec.ofNat 64 vkabOk ↔ VkabShellFacesLoopsOk sh) →
         Q (rc, ()) m
 
-/-- 21b. `brep_vkab_check_shell_loops`: partition, `WR5` void & single-cycle check. -/
+/-- 22. `brep_vkab_check_shell_loops`: partition, `WR5` void & single-cycle check. -/
 @[expose] public def vkabCheckShellLoopsSpec : Spec [i64, i64] [i64] :=
   fun (hdrPtr, bufsPtr, ()) m Q _ =>
     ((hdrPtr = 0#64 ∨ bufsPtr = 0#64) ∧ Q (BitVec.ofNat 64 vkabErrCertFail, ()) m) ∨
@@ -1465,7 +1477,7 @@ public structure VkabShellCaps where
           (¬ VkabShellCapsFit sh.hdr caps → rc ≠ BitVec.ofNat 64 vkabOk) →
           Q (rc, ()) m)
 
-/-- 22. `brep_vkab_check_shell_watertight`: full post-production watertight & no-slit validator. -/
+/-- 23. `brep_vkab_check_shell_watertight`: full post-production watertight & no-slit validator. -/
 @[expose] public def vkabCheckShellWatertightSpec : Spec [i64, i64] [i64] :=
   fun (hdrPtr, bufsPtr, ()) m Q _ =>
     ((hdrPtr = 0#64 ∨ bufsPtr = 0#64) ∧ Q (BitVec.ofNat 64 vkabErrCertFail, ()) m) ∨
@@ -1479,7 +1491,7 @@ public structure VkabShellCaps where
           (¬ VkabShellCapsFit sh.hdr caps → rc ≠ BitVec.ofNat 64 vkabOk) →
           Q (rc, ()) m)
 
-/-- 23. `brep_vkab_pack_step_v3_geom`: pack vertices, B-spline pools, pcurves & edges. -/
+/-- 24. `brep_vkab_pack_step_v3_geom`: pack vertices, B-spline pools, pcurves & edges. -/
 @[expose] public def vkabPackStepV3GeomSpec : Spec [i64, i64, i64] [i64] :=
   fun (hdrPtr, bufsPtr, sbPtr, ()) m Q _ =>
     ∃ (sh : VkabShellModel) (srcCaps : VkabShellCaps)
@@ -1495,7 +1507,7 @@ public structure VkabShellCaps where
         (¬ fits → rc = BitVec.ofNat 64 vkabErrCapacity ∧ m' = m) →
         Q (rc, ()) m'
 
-/-- 24. `brep_vkab_pack_step_v3_desc`: pack verified watertight shell into `BrepStepV3Desc`. -/
+/-- 25. `brep_vkab_pack_step_v3_desc`: pack verified watertight shell into `BrepStepV3Desc`. -/
 @[expose] public def vkabPackStepV3DescSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
   fun (hdrPtr, bufsPtr, sbPtr, stepFlags, descPtr, ()) m Q _ =>
     ((hdrPtr = 0#64 ∨ bufsPtr = 0#64 ∨ sbPtr = 0#64 ∨ descPtr = 0#64) ∧
@@ -1546,7 +1558,7 @@ public structure VkabShellCaps where
         else Q (rcT, ()) m1)
       (fun _ _ _ _ => False)
 
-/-- 25. `brep_vkab_run_analytic_bool`: top-level 1-GPR-arg verified total Boolean orchestrator. -/
+/-- 26. `brep_vkab_run_analytic_bool`: top-level 1-GPR-arg verified total Boolean orchestrator. -/
 @[expose] public def vkabRunAnalyticBoolSpec : Spec [i64] [i64] :=
   fun (ctxPtr, ()) m Q _ =>
     (ctxPtr = 0#64 ∧ Q (BitVec.ofNat 64 vkabErrDegenerate, ()) m) ∨
@@ -1569,61 +1581,77 @@ public structure VkabShellCaps where
                   ssiBrP ssiVtP fastInP fastOutP cadInP cadOutP atBrP atSecP pinchOutP starP
                   linInP topoOutP shHdrP shBufsP stBufsP stDescP escOutP topoCntP m1 ∧
                 if esc = 0#64 then
-                  vkabFastBuildCellsAndWallsSpec (fastInP, fastOutP, ()) m1
-                    (fun (rcF, ()) m2 =>
-                      if rcF = BitVec.ofNat 64 vkabOk then
-                        VkabPipelineTailCont ctxPtr op stepFlags nSsiBr nSsiVt nAtBr topoCap
-                          ssiBrP ssiVtP fastInP fastOutP cadInP cadOutP atBrP atSecP pinchOutP starP
-                          linInP topoOutP shHdrP shBufsP stBufsP stDescP escOutP topoCntP Q m2
-                      else Q (rcF, ()) m2)
-                    (fun _ _ _ _ => False)
-                else
-                  vkabCadEscalateRegularizeSpec (cadInP, cadOutP, ()) m1
-                    (fun (rcC, ()) m2 =>
-                      if rcC = BitVec.ofNat 64 vkabOk then
-                        ∃ c3P nCells shP nSh : BitVec 64,
-                          loadVal m2 i64 cadOutP = some c3P ∧
-                          loadVal m2 i64 (cadInP + 40#64) = some nCells ∧
-                          loadVal m2 i64 (cadInP + 64#64) = some shP ∧
-                          loadVal m2 i64 (cadInP + 72#64) = some nSh ∧
-                          VkabPipelineCtxHdrAt ctxPtr op stepFlags nSsiBr nSsiVt nAtBr topoCap
+                  let fastCont :=
+                    vkabFastBuildCellsAndWallsSpec (fastInP, fastOutP, ()) m1
+                      (fun (rcF, ()) m2 =>
+                        if rcF = BitVec.ofNat 64 vkabOk then
+                          VkabPipelineTailCont ctxPtr op stepFlags nSsiBr nSsiVt nAtBr topoCap
                             ssiBrP ssiVtP fastInP fastOutP cadInP cadOutP atBrP atSecP pinchOutP
                             starP linInP topoOutP shHdrP shBufsP stBufsP stDescP escOutP topoCntP
-                            m2 ∧
-                          let afterPinch (m3 : Mem 64) : Prop :=
-                            loadVal m3 i64 cadOutP = some c3P ∧
-                            loadVal m3 i64 (cadInP + 40#64) = some nCells ∧
-                            loadVal m3 i64 (cadInP + 64#64) = some shP ∧
-                            loadVal m3 i64 (cadInP + 72#64) = some nSh ∧
+                            Q m2
+                        else Q (rcF, ()) m2)
+                      (fun _ _ _ _ => False)
+                  if fastInP = 0#64 then fastCont
+                  else
+                    ∃ fOp : BitVec 64, loadVal m1 i64 (fastInP + 64#64) = some fOp ∧
+                      if fOp ≠ BitVec.ofNat 64 op then
+                        Q (BitVec.ofNat 64 vkabErrCertFail, ()) m1
+                      else fastCont
+                else
+                  let cadCont :=
+                    vkabCadEscalateRegularizeSpec (cadInP, cadOutP, ()) m1
+                      (fun (rcC, ()) m2 =>
+                        if rcC = BitVec.ofNat 64 vkabOk then
+                          ∃ c3P nCells shP nSh : BitVec 64,
+                            loadVal m2 i64 cadOutP = some c3P ∧
+                            loadVal m2 i64 (cadInP + 40#64) = some nCells ∧
+                            loadVal m2 i64 (cadInP + 64#64) = some shP ∧
+                            loadVal m2 i64 (cadInP + 72#64) = some nSh ∧
                             VkabPipelineCtxHdrAt ctxPtr op stepFlags nSsiBr nSsiVt nAtBr topoCap
                               ssiBrP ssiVtP fastInP fastOutP cadInP cadOutP atBrP atSecP pinchOutP
                               starP linInP topoOutP shHdrP shBufsP stBufsP stDescP escOutP topoCntP
-                              m3 ∧
-                            if starP ≠ 0#64 ∧ nSh ≠ 0#64 then
-                              vkabCheckVertexStarsSpec (c3P, nCells, shP, nSh, starP, ()) m3
-                                (fun (rcS, ()) m4 =>
-                                  if rcS = BitVec.ofNat 64 vkabOk then
-                                    VkabPipelineTailCont ctxPtr op stepFlags nSsiBr nSsiVt nAtBr
-                                      topoCap ssiBrP ssiVtP fastInP fastOutP cadInP cadOutP atBrP
-                                      atSecP pinchOutP starP linInP topoOutP shHdrP shBufsP stBufsP
-                                      stDescP escOutP topoCntP Q m4
-                                  else Q (rcS, ()) m4)
-                                (fun _ _ _ _ => False)
+                              m2 ∧
+                            let afterPinch (m3 : Mem 64) : Prop :=
+                              loadVal m3 i64 cadOutP = some c3P ∧
+                              loadVal m3 i64 (cadInP + 40#64) = some nCells ∧
+                              loadVal m3 i64 (cadInP + 64#64) = some shP ∧
+                              loadVal m3 i64 (cadInP + 72#64) = some nSh ∧
+                              VkabPipelineCtxHdrAt ctxPtr op stepFlags nSsiBr nSsiVt nAtBr topoCap
+                                ssiBrP ssiVtP fastInP fastOutP cadInP cadOutP atBrP atSecP
+                                pinchOutP starP linInP topoOutP shHdrP shBufsP stBufsP stDescP
+                                escOutP topoCntP m3 ∧
+                              if starP ≠ 0#64 ∧ nSh ≠ 0#64 then
+                                vkabCheckVertexStarsSpec (c3P, nCells, shP, nSh, starP, ()) m3
+                                  (fun (rcS, ()) m4 =>
+                                    if rcS = BitVec.ofNat 64 vkabOk then
+                                      VkabPipelineTailCont ctxPtr op stepFlags nSsiBr nSsiVt nAtBr
+                                        topoCap ssiBrP ssiVtP fastInP fastOutP cadInP cadOutP
+                                        atBrP atSecP pinchOutP starP linInP topoOutP shHdrP
+                                        shBufsP stBufsP stDescP escOutP topoCntP Q m4
+                                    else Q (rcS, ()) m4)
+                                  (fun _ _ _ _ => False)
+                              else
+                                VkabPipelineTailCont ctxPtr op stepFlags nSsiBr nSsiVt nAtBr
+                                  topoCap ssiBrP ssiVtP fastInP fastOutP cadInP cadOutP atBrP
+                                  atSecP pinchOutP starP linInP topoOutP shHdrP shBufsP stBufsP
+                                  stDescP escOutP topoCntP Q m3
+                            if nAtBr = 0 then afterPinch m2
                             else
-                              VkabPipelineTailCont ctxPtr op stepFlags nSsiBr nSsiVt nAtBr topoCap
-                                ssiBrP ssiVtP fastInP fastOutP cadInP cadOutP atBrP atSecP pinchOutP
-                                starP linInP topoOutP shHdrP shBufsP stBufsP stDescP escOutP
-                                topoCntP Q m3
-                          if nAtBr = 0 then afterPinch m2
-                          else
-                            vkabDecomposeBranchPinchesSpec
-                              (c3P, nCells, atBrP, BitVec.ofNat 64 nAtBr, atSecP, pinchOutP, ()) m2
-                              (fun (rcP, ()) m3 =>
-                                if rcP = BitVec.ofNat 64 vkabOk then afterPinch m3
-                                else Q (rcP, ()) m3)
-                              (fun _ _ _ _ => False)
-                      else Q (rcC, ()) m2)
-                    (fun _ _ _ _ => False)
+                              vkabDecomposeBranchPinchesSpec
+                                (c3P, nCells, atBrP, BitVec.ofNat 64 nAtBr, atSecP, pinchOutP, ())
+                                m2
+                                (fun (rcP, ()) m3 =>
+                                  if rcP = BitVec.ofNat 64 vkabOk then afterPinch m3
+                                  else Q (rcP, ()) m3)
+                                (fun _ _ _ _ => False)
+                        else Q (rcC, ()) m2)
+                      (fun _ _ _ _ => False)
+                  if cadInP = 0#64 then cadCont
+                  else
+                    ∃ cOp : BitVec 64, loadVal m1 i64 (cadInP + 96#64) = some cOp ∧
+                      if cOp ≠ BitVec.ofNat 64 op then
+                        Q (BitVec.ofNat 64 vkabErrCertFail, ()) m1
+                      else cadCont
               else Q (rc0, ()) m1)
             (fun _ _ _ _ => False))))
 

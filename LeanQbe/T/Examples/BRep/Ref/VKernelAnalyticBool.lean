@@ -533,6 +533,8 @@ def VkabTrimDcel2DValid (eu : Dcel2DEulerModel) (hes : List Dcel2DHeModel)
   (∀ (c : Nat) (hc : c < cycles.length),
     let cy := cycles[c]'hc
     cy.repHe < eu.nHe ∧ 2 ≤ cy.cycleLen ∧ cy.faceId < eu.nFaces ∧
+    (∀ (hp : 0 < c),
+      (cycles[c - 1]'(Nat.lt_trans (Nat.sub_lt hp Nat.zero_lt_one) hc)).repHe < cy.repHe) ∧
     vkabDcelWalkNext hes cy.repHe cy.cycleLen = cy.repHe ∧
     ∀ step, step < cy.cycleLen →
       let cur := vkabDcelWalkNext hes cy.repHe step
@@ -559,7 +561,8 @@ def vkabEscalationMask (branches : List VkabSsiBranchInModel)
     (verts : List VkabVertInModel) : Nat :=
   let m1 := branches.foldl (fun acc b =>
     let a1 := if 2 ≤ b.maxJetOrd then acc ||| vkabEscHigherJet else acc
-    let a2 := if (b.flags &&& vkabBrCusp) ≠ 0 then a1 ||| vkabEscCusp else a1
+    let a1t := if (b.flags &&& vkabBrTangent) ≠ 0 then a1 ||| vkabEscHigherJet else a1
+    let a2 := if (b.flags &&& vkabBrCusp) ≠ 0 then a1t ||| vkabEscCusp else a1t
     if (b.flags &&& vkabBrCoincident) ≠ 0 then a2 ||| vkabEscCoincident else a2) 0
   verts.foldl (fun acc v =>
     if 3 ≤ v.surfValence then acc ||| vkabEscTripleVert else acc) m1

@@ -1588,6 +1588,30 @@ static void bench7_triple_vertex_and_dcel2d(void) {
     BrepVkabDcel2DView dv = { &eu, hes, 6ULL, cyc, 2ULL, 0ULL };
     check(leanqbe_brep_vkab_check_trim_dcel2d(&dv) == BREP_VKAB_OK,
           "Planar 2D UV trim DCEL (V=3,E=3,F=2,C=1) passes vkab_check_trim_dcel2d");
+
+    /* 7e. R1 duplicate-cycle negative test: 8-HE DCEL with 3 true cycles where cycles[] repeats
+     * {face_id=0, rep_he=0, cycle_len=2} 4 times (passes Euler + sum_len==8 + local walks, must
+     * be rejected fail-closed by strict prev_rep < rep with BREP_VKAB_ERR_CERT_FAIL = 6). */
+    BrepDcel2DEuler eu_dup = { 4ULL, 8ULL, 3ULL, 4ULL, 2ULL, 0ULL, 0ULL, 1ULL };
+    BrepDcel2DHe hes_dup[8] = {
+        { 0u, 1u, 2u, 1u, 1u, 0u, 0u, 1u },
+        { 1u, 0u, 3u, 0u, 0u, 0u, 1u, 1u },
+        { 1u, 0u, 0u, 3u, 3u, 1u, 0u, 1u },
+        { 0u, 1u, 1u, 2u, 2u, 1u, 1u, 1u },
+        { 2u, 3u, 5u, 5u, 7u, 2u, 2u, 1u },
+        { 3u, 2u, 4u, 6u, 4u, 2u, 2u, 1u },
+        { 2u, 3u, 7u, 7u, 5u, 2u, 3u, 1u },
+        { 3u, 2u, 6u, 4u, 6u, 2u, 3u, 1u }
+    };
+    BrepDcel2DCycle cyc_dup[4] = {
+        { 0u, 0u, 2u, 0u, 0u, 0u, 0u, 0u },
+        { 0u, 0u, 2u, 0u, 0u, 0u, 0u, 0u },
+        { 0u, 0u, 2u, 0u, 0u, 0u, 0u, 0u },
+        { 0u, 0u, 2u, 0u, 0u, 0u, 0u, 0u }
+    };
+    BrepVkabDcel2DView dv_dup = { &eu_dup, hes_dup, 8ULL, cyc_dup, 4ULL, 0ULL };
+    check(leanqbe_brep_vkab_check_trim_dcel2d(&dv_dup) == BREP_VKAB_ERR_CERT_FAIL,
+          "Negative: 8-HE DCEL with 4x repeated {face=0,rep=0,len=2} cycle -> ERR_CERT_FAIL (6)");
 }
 
 /* ============================================================================
@@ -1774,6 +1798,27 @@ static void bench8_pinches_guardpages_and_negatives(void) {
     check(leanqbe_brep_vkab_check_shell_watertight(&bad_vb.hdr, &bad_vb.src_bufs) ==
           BREP_VKAB_ERR_CERT_FAIL,
           "Negative: zero-length slit LINE edge -> check_shell_watertight ERR_CERT_FAIL (6)");
+
+    /* BR_TANGENT escalates to HIGHER_JET even at max_jet_ord == 1 */
+    BrepVkabSsiBranchIn tan_br = { 0ULL, 1ULL, BREP_VKAB_BR_TANGENT, 2ULL };
+    u64 tan_mask = 0ULL;
+    check(leanqbe_brep_vkab_detect_escalation(&tan_br, 1ULL, NULL, 0ULL, &tan_mask) ==
+          BREP_VKAB_OK && (tan_mask & BREP_VKAB_ESC_HIGHER_JET) != 0ULL,
+          "BR_TANGENT with max_jet_ord=1 escalates via BREP_VKAB_ESC_HIGHER_JET");
+
+    /* ctx->op != fast_in->op rejected fail-closed with ERR_CERT_FAIL (6) */
+    BrepVkabFastIn mis_fast;
+    memset(&mis_fast, 0, sizeof(mis_fast));
+    mis_fast.op = BREP_VKAB_OP_DIFF;
+    BrepVkabPipelineCtx mis_ctx;
+    memset(&mis_ctx, 0, sizeof(mis_ctx));
+    u64 mis_esc = 0ULL, mis_topo = 0ULL;
+    mis_ctx.op = BREP_VKAB_OP_UNION;
+    mis_ctx.fast_in = &mis_fast;
+    mis_ctx.out_esc_mask = &mis_esc;
+    mis_ctx.out_topo_cnt = &mis_topo;
+    check(leanqbe_brep_vkab_run_analytic_bool(&mis_ctx) == BREP_VKAB_ERR_CERT_FAIL,
+          "Negative: run_analytic_bool(ctx->op != fast_in->op) -> ERR_CERT_FAIL (6)");
 }
 
 int main(int argc, char **argv) {

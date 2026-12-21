@@ -16,7 +16,7 @@ meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAnalyticBool.Bounds
 
 /-!
-# `BRepVKernelAnalyticBool` AAPCS64 Arm64 Cert Batch `SBatch01` (`06..10`, `[10..18)`, `8` fns)
+# `BRepVKernelAnalyticBool` AAPCS64 Arm64 Cert Batch `SBatch01` (`07..10`, `[11..18)`, `7` fns)
 -/
 
 set_option autoImplicit false
@@ -26,10 +26,6 @@ namespace LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAnalyticBool
 open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbe.T.Examples.BRep.Build.VKernelAnalyticBool
 open scoped LeanQbe.T
-
-seg_cert! cert06 armTarget armLayout armLegalTarget armLabelClean fnSlice6
-  (hints := live) (ext := ext6) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
-  (pruneExt := true)
 
 seg_cert! cert07 armTarget armLayout armLegalTarget armLabelClean fnSlice7
   (hints := live) (ext := ext7) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)

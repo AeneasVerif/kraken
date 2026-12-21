@@ -1803,7 +1803,7 @@ public theorem vkab_run_analytic_bool_wp (Γ : Env)
   simp only [hEq1, ↓reduceIte] at h1
   obtain ⟨esc, lEscVal, hHdr1, hBranch⟩ := h1
   rcases hHdr1 with ⟨_, _, _, _, _, _,
-    _, _, _, _, _, _, lFastIn1, lFastOut1, lCadIn1, lCadOut1,
+    lOp1, _, _, _, _, _, lFastIn1, lFastOut1, lCadIn1, lCadOut1,
     _, _, _, _, _, _, _, _, _, _, _, _, lEsc1, _⟩
   fsteps_straight; apply vkab_wp_load64 lEsc1; fsteps_straight; apply vkab_wp_load64 lEscVal
   fsteps_straight
@@ -1860,120 +1860,220 @@ public theorem vkab_run_analytic_bool_wp (Γ : Env)
         exact hPostT _ hM0
   · intro _Jtail _hJtail; fsteps_straight; fguard => hEsc0 hEscNe0
     · simp only [hEsc0, ↓reduceIte] at hBranch
-      fsteps_straight; apply vkab_wp_load64 lFastIn1
-      fsteps_straight; apply vkab_wp_load64 lFastOut1
-      fsteps_straight; apply wp_call_of_spec; apply hFast; refine vkab_fast_mono hBranch ?_
-      rintro ⟨rcF, ⟨⟩⟩ m2 h2; fsteps_straight; fguard => hNeF hEqF
-      · simp only [hNeF, ↓reduceIte] at h2; exact h2
-      · simp only [hEqF, ↓reduceIte] at h2; fsteps_straight; fjump; exact h2
+      let fastCont :=
+        vkabFastBuildCellsAndWallsSpec (fastInP, fastOutP, ()) m1
+          (fun (rcF, ()) m2 =>
+            if rcF = BitVec.ofNat 64 vkabOk then
+              VkabPipelineTailCont ctxPtr op stepFlags nSsiBr nSsiVt nAtBr topoCap
+                ssiBrP ssiVtP fastInP fastOutP cadInP cadOutP atBrP atSecP pinchOutP starP
+                linInP topoOutP shHdrP shBufsP stBufsP stDescP escOutP topoCntP Q m2
+            else Q (rcF, ()) m2)
+          (fun _ _ _ _ => False)
+      apply wp_join_group (ts := []) (P := fun () mx => m1 = mx ∧ fastCont)
+      · rintro _Jfop ⟨⟩ _ ⟨rfl, hFastPre⟩
+        fsteps_straight; apply vkab_wp_load64 lFastIn1
+        fsteps_straight; apply vkab_wp_load64 lFastOut1
+        fsteps_straight; apply wp_call_of_spec; apply hFast; refine vkab_fast_mono hFastPre ?_
+        rintro ⟨rcF, ⟨⟩⟩ m2 h2; fsteps_straight; fguard => hNeF hEqF
+        · simp only [hNeF, ↓reduceIte] at h2; exact h2
+        · simp only [hEqF, ↓reduceIte] at h2; fsteps_straight; fjump; exact h2
+      · intro _Jfop _hJfop
+        fsteps_straight; apply vkab_wp_load64 lFastIn1; fsteps_straight; fguard => hFiNe hFiEq
+        · simp only [hFiNe, ↓reduceIte] at hBranch
+          obtain ⟨fOp, lfOp, hFopBr⟩ := hBranch
+          fsteps_straight; apply vkab_wp_load64 lFastIn1
+          fsteps_straight; apply vkab_wp_load64 lfOp
+          fsteps_straight; apply vkab_wp_load64 lOp1
+          fsteps_straight; fguard => hOpNe hOpEq
+          · split at hFopBr
+            · exact hFopBr
+            · exact absurd hOpNe (by assumption)
+          · split at hFopBr
+            · exact absurd hOpEq (by assumption)
+            · fsteps_straight; fjump; exact ⟨rfl, hFopBr⟩
+        · have hBranch' : fastCont := by
+            split at hBranch
+            · exact hBranch
+            · exact absurd hFiEq (by assumption)
+          fsteps_straight; fjump; exact ⟨rfl, hBranch'⟩
     · simp only [hEscNe0, ↓reduceIte] at hBranch
-      fsteps_straight; apply vkab_wp_load64 lCadIn1
-      fsteps_straight; apply vkab_wp_load64 lCadOut1
-      fsteps_straight; apply wp_call_of_spec; apply hCad; refine vkab_cad_mono hBranch ?_
-      rintro ⟨rcC, ⟨⟩⟩ m2 h2; fsteps_straight; fguard => hNeC hEqC
-      · simp only [hNeC, ↓reduceIte] at h2; exact h2
-      simp only [hEqC, ↓reduceIte] at h2
-      obtain ⟨c3P, nCells, shP, nSh, lc3_2, lnc_2, lsh_2, lnsh_2, hHdr2, hPinchCont⟩ := h2
-      let afterPinch (m3 : Mem 64) : Prop :=
-        loadVal m3 i64 cadOutP = some c3P ∧ loadVal m3 i64 (cadInP + 40#64) = some nCells ∧
-        loadVal m3 i64 (cadInP + 64#64) = some shP ∧ loadVal m3 i64 (cadInP + 72#64) = some nSh ∧
-        VkabPipelineCtxHdrAt ctxPtr op stepFlags nSsiBr nSsiVt nAtBr topoCap
-          ssiBrP ssiVtP fastInP fastOutP cadInP cadOutP atBrP atSecP pinchOutP starP
-          linInP topoOutP shHdrP shBufsP stBufsP stDescP escOutP topoCntP m3 ∧
-        if starP ≠ 0#64 ∧ nSh ≠ 0#64 then
-          vkabCheckVertexStarsSpec (c3P, nCells, shP, nSh, starP, ()) m3
-            (fun (rcS, ()) m4 =>
-              if rcS = 1#64 then
-                VkabPipelineTailCont ctxPtr op stepFlags nSsiBr nSsiVt nAtBr topoCap
-                  ssiBrP ssiVtP fastInP fastOutP cadInP cadOutP atBrP atSecP pinchOutP starP
-                  linInP topoOutP shHdrP shBufsP stBufsP stDescP escOutP topoCntP Q m4
-              else Q (rcS, ()) m4) (fun _ _ _ _ => False)
-        else
-          VkabPipelineTailCont ctxPtr op stepFlags nSsiBr nSsiVt nAtBr topoCap
+      let cadCont :=
+        vkabCadEscalateRegularizeSpec (cadInP, cadOutP, ()) m1
+          (fun (rcC, ()) m2 =>
+            if rcC = BitVec.ofNat 64 vkabOk then
+              ∃ c3P nCells shP nSh : BitVec 64,
+                loadVal m2 i64 cadOutP = some c3P ∧
+                loadVal m2 i64 (cadInP + 40#64) = some nCells ∧
+                loadVal m2 i64 (cadInP + 64#64) = some shP ∧
+                loadVal m2 i64 (cadInP + 72#64) = some nSh ∧
+                VkabPipelineCtxHdrAt ctxPtr op stepFlags nSsiBr nSsiVt nAtBr topoCap
+                  ssiBrP ssiVtP fastInP fastOutP cadInP cadOutP atBrP atSecP pinchOutP
+                  starP linInP topoOutP shHdrP shBufsP stBufsP stDescP escOutP topoCntP
+                  m2 ∧
+                let afterPinch (m3 : Mem 64) : Prop :=
+                  loadVal m3 i64 cadOutP = some c3P ∧
+                  loadVal m3 i64 (cadInP + 40#64) = some nCells ∧
+                  loadVal m3 i64 (cadInP + 64#64) = some shP ∧
+                  loadVal m3 i64 (cadInP + 72#64) = some nSh ∧
+                  VkabPipelineCtxHdrAt ctxPtr op stepFlags nSsiBr nSsiVt nAtBr topoCap
+                    ssiBrP ssiVtP fastInP fastOutP cadInP cadOutP atBrP atSecP pinchOutP
+                    starP linInP topoOutP shHdrP shBufsP stBufsP stDescP escOutP topoCntP
+                    m3 ∧
+                  if starP ≠ 0#64 ∧ nSh ≠ 0#64 then
+                    vkabCheckVertexStarsSpec (c3P, nCells, shP, nSh, starP, ()) m3
+                      (fun (rcS, ()) m4 =>
+                        if rcS = BitVec.ofNat 64 vkabOk then
+                          VkabPipelineTailCont ctxPtr op stepFlags nSsiBr nSsiVt nAtBr
+                            topoCap ssiBrP ssiVtP fastInP fastOutP cadInP cadOutP atBrP
+                            atSecP pinchOutP starP linInP topoOutP shHdrP shBufsP stBufsP
+                            stDescP escOutP topoCntP Q m4
+                        else Q (rcS, ()) m4)
+                      (fun _ _ _ _ => False)
+                  else
+                    VkabPipelineTailCont ctxPtr op stepFlags nSsiBr nSsiVt nAtBr topoCap
+                      ssiBrP ssiVtP fastInP fastOutP cadInP cadOutP atBrP atSecP pinchOutP
+                      starP linInP topoOutP shHdrP shBufsP stBufsP stDescP escOutP
+                      topoCntP Q m3
+                if nAtBr = 0 then afterPinch m2
+                else
+                  vkabDecomposeBranchPinchesSpec
+                    (c3P, nCells, atBrP, BitVec.ofNat 64 nAtBr, atSecP, pinchOutP, ()) m2
+                    (fun (rcP, ()) m3 =>
+                      if rcP = BitVec.ofNat 64 vkabOk then afterPinch m3
+                      else Q (rcP, ()) m3)
+                    (fun _ _ _ _ => False)
+            else Q (rcC, ()) m2)
+          (fun _ _ _ _ => False)
+      apply wp_join_group (ts := []) (P := fun () mx => m1 = mx ∧ cadCont)
+      · rintro _Jcop ⟨⟩ _ ⟨rfl, hCadPre⟩
+        fsteps_straight; apply vkab_wp_load64 lCadIn1
+        fsteps_straight; apply vkab_wp_load64 lCadOut1
+        fsteps_straight; apply wp_call_of_spec; apply hCad; refine vkab_cad_mono hCadPre ?_
+        rintro ⟨rcC, ⟨⟩⟩ m2 h2; fsteps_straight; fguard => hNeC hEqC
+        · simp only [hNeC, ↓reduceIte] at h2; exact h2
+        simp only [hEqC, ↓reduceIte] at h2
+        obtain ⟨c3P, nCells, shP, nSh, lc3_2, lnc_2, lsh_2, lnsh_2, hHdr2, hPinchCont⟩ := h2
+        let afterPinch (m3 : Mem 64) : Prop :=
+          loadVal m3 i64 cadOutP = some c3P ∧ loadVal m3 i64 (cadInP + 40#64) = some nCells ∧
+          loadVal m3 i64 (cadInP + 64#64) = some shP ∧ loadVal m3 i64 (cadInP + 72#64) = some nSh ∧
+          VkabPipelineCtxHdrAt ctxPtr op stepFlags nSsiBr nSsiVt nAtBr topoCap
             ssiBrP ssiVtP fastInP fastOutP cadInP cadOutP atBrP atSecP pinchOutP starP
-            linInP topoOutP shHdrP shBufsP stBufsP stDescP escOutP topoCntP Q m3
-      apply wp_join_group (ts := [i64]) (P := fun (_, ()) m3 => afterPinch m3)
-      · rintro _Jap ⟨_, ⟨⟩⟩ m3 ⟨lc3_3, lnc_3, lsh_3, lnsh_3, hHdr3, hStarCont⟩
-        rcases hHdr3 with ⟨_, _, _, _, _, _,
-          _, _, _, _, _, _, _, _, lCadIn3, lCadOut3, _, _, _, _, lStar3, _, _, _, _, _, _, _, _, _⟩
-        fsteps_straight
-        apply wp_join_group (ts := [i64]) (P := fun (_, ()) mT =>
-          VkabPipelineTailCont ctxPtr op stepFlags nSsiBr nSsiVt nAtBr topoCap
-            ssiBrP ssiVtP fastInP fastOutP cadInP cadOutP atBrP atSecP pinchOutP starP
-            linInP topoOutP shHdrP shBufsP stBufsP stDescP escOutP topoCntP Q mT)
-        · rintro _Jst ⟨_, ⟨⟩⟩ mT hT; fsteps_straight; fjump; exact hT
-        · intro _Jst _hJst
-          fsteps_straight; apply vkab_wp_load64 lStar3; fsteps_straight; fguard => hStNe hSt0
-          · fsteps_straight; apply vkab_wp_load64 lCadIn3
-            fsteps_straight; apply vkab_wp_load64 lnsh_3
-            fsteps_straight; fguard => hShPos hSh0
-            · have hShNe0 : nSh ≠ 0#64 := fun h => by rw [h] at hShPos; simp at hShPos
-              have hStar' : vkabCheckVertexStarsSpec (c3P, nCells, shP, nSh, starP, ()) m3
-                  (fun (rcS, ()) m4 =>
-                    if rcS = 1#64 then
-                      VkabPipelineTailCont ctxPtr op stepFlags nSsiBr nSsiVt nAtBr topoCap
-                        ssiBrP ssiVtP fastInP fastOutP cadInP cadOutP atBrP atSecP pinchOutP starP
-                        linInP topoOutP shHdrP shBufsP stBufsP stDescP escOutP topoCntP Q m4
-                    else Q (rcS, ()) m4) (fun _ _ _ _ => False) := by
-                split at hStarCont
-                · exact hStarCont
-                · exact absurd (And.intro hStNe hShNe0) (by assumption)
-              fsteps_straight; apply vkab_wp_load64 lCadOut3
-              fsteps_straight; apply vkab_wp_load64 lc3_3
-              fsteps_straight; apply vkab_wp_load64 lCadIn3
-              fsteps_straight; apply vkab_wp_load64 lnc_3
-              fsteps_straight; apply vkab_wp_load64 lCadIn3
-              fsteps_straight; apply vkab_wp_load64 lsh_3
-              fsteps_straight; apply vkab_wp_load64 lCadIn3
+            linInP topoOutP shHdrP shBufsP stBufsP stDescP escOutP topoCntP m3 ∧
+          if starP ≠ 0#64 ∧ nSh ≠ 0#64 then
+            vkabCheckVertexStarsSpec (c3P, nCells, shP, nSh, starP, ()) m3
+              (fun (rcS, ()) m4 =>
+                if rcS = 1#64 then
+                  VkabPipelineTailCont ctxPtr op stepFlags nSsiBr nSsiVt nAtBr topoCap
+                    ssiBrP ssiVtP fastInP fastOutP cadInP cadOutP atBrP atSecP pinchOutP starP
+                    linInP topoOutP shHdrP shBufsP stBufsP stDescP escOutP topoCntP Q m4
+                else Q (rcS, ()) m4) (fun _ _ _ _ => False)
+          else
+            VkabPipelineTailCont ctxPtr op stepFlags nSsiBr nSsiVt nAtBr topoCap
+              ssiBrP ssiVtP fastInP fastOutP cadInP cadOutP atBrP atSecP pinchOutP starP
+              linInP topoOutP shHdrP shBufsP stBufsP stDescP escOutP topoCntP Q m3
+        apply wp_join_group (ts := [i64]) (P := fun (_, ()) m3 => afterPinch m3)
+        · rintro _Jap ⟨_, ⟨⟩⟩ m3 ⟨lc3_3, lnc_3, lsh_3, lnsh_3, hHdr3, hStarCont⟩
+          rcases hHdr3 with ⟨_, _, _, _, _, _,
+            _, _, _, _, _, _, _, _, lCadIn3, lCadOut3, _, _, _, _, lStar3,
+            _, _, _, _, _, _, _, _, _⟩
+          fsteps_straight
+          apply wp_join_group (ts := [i64]) (P := fun (_, ()) mT =>
+            VkabPipelineTailCont ctxPtr op stepFlags nSsiBr nSsiVt nAtBr topoCap
+              ssiBrP ssiVtP fastInP fastOutP cadInP cadOutP atBrP atSecP pinchOutP starP
+              linInP topoOutP shHdrP shBufsP stBufsP stDescP escOutP topoCntP Q mT)
+          · rintro _Jst ⟨_, ⟨⟩⟩ mT hT; fsteps_straight; fjump; exact hT
+          · intro _Jst _hJst
+            fsteps_straight; apply vkab_wp_load64 lStar3; fsteps_straight; fguard => hStNe hSt0
+            · fsteps_straight; apply vkab_wp_load64 lCadIn3
               fsteps_straight; apply vkab_wp_load64 lnsh_3
-              fsteps_straight; apply vkab_wp_load64 lStar3; fsteps_straight
-              apply wp_call_of_spec; apply hStar; refine vkab_star_mono hStar' ?_
-              rintro ⟨rcS, ⟨⟩⟩ m4 h4; fsteps_straight; fguard => hNeS hEqS
-              · simp only [hNeS, ↓reduceIte] at h4; exact h4
-              · simp only [hEqS, ↓reduceIte] at h4; fsteps_straight; fjump; exact h4
-            · have hShEq0 : nSh = 0#64 := BitVec.eq_of_toNat_eq (by
-                have : (0#64 : BitVec 64).toNat = 0 := rfl; omega)
-              have hTail' : VkabPipelineTailCont ctxPtr op stepFlags nSsiBr nSsiVt nAtBr topoCap
+              fsteps_straight; fguard => hShPos hSh0
+              · have hShNe0 : nSh ≠ 0#64 := fun h => by rw [h] at hShPos; simp at hShPos
+                have hStar' : vkabCheckVertexStarsSpec (c3P, nCells, shP, nSh, starP, ()) m3
+                    (fun (rcS, ()) m4 =>
+                      if rcS = 1#64 then
+                        VkabPipelineTailCont ctxPtr op stepFlags nSsiBr nSsiVt nAtBr topoCap
+                          ssiBrP ssiVtP fastInP fastOutP cadInP cadOutP atBrP atSecP pinchOutP starP
+                          linInP topoOutP shHdrP shBufsP stBufsP stDescP escOutP topoCntP Q m4
+                      else Q (rcS, ()) m4) (fun _ _ _ _ => False) := by
+                  split at hStarCont
+                  · exact hStarCont
+                  · exact absurd (And.intro hStNe hShNe0) (by assumption)
+                fsteps_straight; apply vkab_wp_load64 lCadOut3
+                fsteps_straight; apply vkab_wp_load64 lc3_3
+                fsteps_straight; apply vkab_wp_load64 lCadIn3
+                fsteps_straight; apply vkab_wp_load64 lnc_3
+                fsteps_straight; apply vkab_wp_load64 lCadIn3
+                fsteps_straight; apply vkab_wp_load64 lsh_3
+                fsteps_straight; apply vkab_wp_load64 lCadIn3
+                fsteps_straight; apply vkab_wp_load64 lnsh_3
+                fsteps_straight; apply vkab_wp_load64 lStar3; fsteps_straight
+                apply wp_call_of_spec; apply hStar; refine vkab_star_mono hStar' ?_
+                rintro ⟨rcS, ⟨⟩⟩ m4 h4; fsteps_straight; fguard => hNeS hEqS
+                · simp only [hNeS, ↓reduceIte] at h4; exact h4
+                · simp only [hEqS, ↓reduceIte] at h4; fsteps_straight; fjump; exact h4
+              · have hShEq0 : nSh = 0#64 := BitVec.eq_of_toNat_eq (by
+                  have : (0#64 : BitVec 64).toNat = 0 := rfl; omega)
+                have hTail' : VkabPipelineTailCont ctxPtr op stepFlags nSsiBr nSsiVt nAtBr topoCap
+                    ssiBrP ssiVtP fastInP fastOutP cadInP cadOutP atBrP atSecP pinchOutP starP
+                    linInP topoOutP shHdrP shBufsP stBufsP stDescP escOutP topoCntP Q m3 := by
+                  split at hStarCont
+                  · rename_i hC; exact absurd hShEq0 hC.2
+                  · exact hStarCont
+                fsteps_straight; fjump; exact hTail'
+            · have hTail' : VkabPipelineTailCont ctxPtr op stepFlags nSsiBr nSsiVt nAtBr topoCap
                   ssiBrP ssiVtP fastInP fastOutP cadInP cadOutP atBrP atSecP pinchOutP starP
                   linInP topoOutP shHdrP shBufsP stBufsP stDescP escOutP topoCntP Q m3 := by
                 split at hStarCont
-                · rename_i hC; exact absurd hShEq0 hC.2
+                · rename_i hC; exact absurd hSt0 hC.1
                 · exact hStarCont
               fsteps_straight; fjump; exact hTail'
-          · have hTail' : VkabPipelineTailCont ctxPtr op stepFlags nSsiBr nSsiVt nAtBr topoCap
-                ssiBrP ssiVtP fastInP fastOutP cadInP cadOutP atBrP atSecP pinchOutP starP
-                linInP topoOutP shHdrP shBufsP stBufsP stDescP escOutP topoCntP Q m3 := by
-              split at hStarCont
-              · rename_i hC; exact absurd hSt0 hC.1
-              · exact hStarCont
-            fsteps_straight; fjump; exact hTail'
-      · intro _Jap _hJap
-        rcases hHdr2 with ⟨_, _, _, _, _, _,
-          _, _, _, _, _, _, _, _, lCadIn2, lCadOut2, lAtBr2, lNAtBr2, lAtSec2, lPinch2,
-          _, _, _, _, _, _, _, _, _, _⟩
-        fsteps_straight; apply vkab_wp_load64 lNAtBr2; fsteps_straight; fguard => hAtPos hAt0
-        · have hNe0 : nAtBr ≠ 0 := fun h => by
-            rw [vkab_bv64_ofNat_toNat hAt64] at hAtPos; omega
-          simp only [hNe0, ↓reduceIte] at hPinchCont
-          fsteps_straight; apply vkab_wp_load64 lCadOut2
-          fsteps_straight; apply vkab_wp_load64 lc3_2
-          fsteps_straight; apply vkab_wp_load64 lCadIn2
-          fsteps_straight; apply vkab_wp_load64 lnc_2
-          fsteps_straight; apply vkab_wp_load64 lAtBr2
-          fsteps_straight; apply vkab_wp_load64 lNAtBr2
-          fsteps_straight; apply vkab_wp_load64 lAtSec2
-          fsteps_straight; apply vkab_wp_load64 lPinch2
-          fsteps_straight; apply wp_call_of_spec; apply hPinch; refine vkab_pinch_mono hPinchCont ?_
-          rintro ⟨rcP, ⟨⟩⟩ m3 h3; fsteps_straight; fguard => hNeP hEqP
-          · simp only [hNeP, ↓reduceIte] at h3; exact h3
-          · simp only [hEqP, ↓reduceIte] at h3; fsteps_straight; fjump; exact h3
-        · have hEq0 : nAtBr = 0 := by
-            rw [vkab_bv64_ofNat_toNat hAt64] at hAt0; omega
-          have hPinch' : afterPinch m2 := by
-            split at hPinchCont
-            · exact hPinchCont
-            · exact absurd hEq0 (by assumption)
-          fsteps_straight; fjump; exact hPinch'
+        · intro _Jap _hJap
+          rcases hHdr2 with ⟨_, _, _, _, _, _,
+            _, _, _, _, _, _, _, _, lCadIn2, lCadOut2, lAtBr2, lNAtBr2, lAtSec2, lPinch2,
+            _, _, _, _, _, _, _, _, _, _⟩
+          fsteps_straight; apply vkab_wp_load64 lNAtBr2; fsteps_straight; fguard => hAtPos hAt0
+          · have hNe0 : nAtBr ≠ 0 := fun h => by
+              rw [vkab_bv64_ofNat_toNat hAt64] at hAtPos; omega
+            simp only [hNe0, ↓reduceIte] at hPinchCont
+            fsteps_straight; apply vkab_wp_load64 lCadOut2
+            fsteps_straight; apply vkab_wp_load64 lc3_2
+            fsteps_straight; apply vkab_wp_load64 lCadIn2
+            fsteps_straight; apply vkab_wp_load64 lnc_2
+            fsteps_straight; apply vkab_wp_load64 lAtBr2
+            fsteps_straight; apply vkab_wp_load64 lNAtBr2
+            fsteps_straight; apply vkab_wp_load64 lAtSec2
+            fsteps_straight; apply vkab_wp_load64 lPinch2
+            fsteps_straight; apply wp_call_of_spec; apply hPinch
+            refine vkab_pinch_mono hPinchCont ?_
+            rintro ⟨rcP, ⟨⟩⟩ m3 h3; fsteps_straight; fguard => hNeP hEqP
+            · simp only [hNeP, ↓reduceIte] at h3; exact h3
+            · simp only [hEqP, ↓reduceIte] at h3; fsteps_straight; fjump; exact h3
+          · have hEq0 : nAtBr = 0 := by
+              rw [vkab_bv64_ofNat_toNat hAt64] at hAt0; omega
+            have hPinch' : afterPinch m2 := by
+              split at hPinchCont
+              · exact hPinchCont
+              · exact absurd hEq0 (by assumption)
+            fsteps_straight; fjump; exact hPinch'
+      · intro _Jcop _hJcop
+        fsteps_straight; apply vkab_wp_load64 lCadIn1; fsteps_straight; fguard => hCiNe hCiEq
+        · simp only [hCiNe, ↓reduceIte] at hBranch
+          obtain ⟨cOp, lcOp, hCopBr⟩ := hBranch
+          fsteps_straight; apply vkab_wp_load64 lCadIn1
+          fsteps_straight; apply vkab_wp_load64 lcOp
+          fsteps_straight; apply vkab_wp_load64 lOp1
+          fsteps_straight; fguard => hOpNe hOpEq
+          · split at hCopBr
+            · exact hCopBr
+            · exact absurd hOpNe (by assumption)
+          · split at hCopBr
+            · exact absurd hOpEq (by assumption)
+            · fsteps_straight; fjump; exact ⟨rfl, hCopBr⟩
+        · have hBranch' : cadCont := by
+            split at hBranch
+            · exact hBranch
+            · exact absurd hCiEq (by assumption)
+          fsteps_straight; fjump; exact ⟨rfl, hBranch'⟩
 
 #assert_std3 vkab_run_analytic_bool_wp
 

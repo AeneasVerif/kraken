@@ -339,16 +339,47 @@ private theorem vkab_cad_unpack_out {outPtr cPtr bfPtr scrPtr : BitVec 64}
   have h1 := sep_iff.mpr ⟨mO, mR, huR, hdjR, sep_iff.mpr ⟨mOut, mScr, huO, hdjO, hC, hScrM⟩, rfl⟩
   fperm h1
 
-private theorem vkab_cad_finish_ok {outPtr : BitVec 64} {nOut killed : BitVec 64}
-    {P R : Mem 64 → Prop} {mR m : Mem 64} (hRm : R mR)
-    (hm : (cell64 (outPtr + 32#64) nOut ⋆ cell64 (outPtr + 40#64) killed ⋆ P ⋆ Eq mR) m) :
-    ∃ R' : Mem 64 → Prop,
-      (cell64 (outPtr + 32#64) (BitVec.ofNat 64 nOut.toNat) ⋆
-       cell64 (outPtr + 40#64) (BitVec.ofNat 64 killed.toNat) ⋆ R') m := by
-  refine ⟨P ⋆ R, ?_⟩
+private theorem vkab_cadCell3SlotsWithBase_weaken {base : BitVec 64} {nb n : Nat}
+    {P : Mem 64 → Prop} {m : Mem 64}
+    (hm : (VkabCadCell3SlotsWithBase base nb n ⋆ P) m) :
+    (VkabAtotalCell3Slots base n ⋆ P) m := by
+  induction n generalizing base P m with
+  | zero => exact hm
+  | succ k ih =>
+    simp only [VkabCadCell3SlotsWithBase, VkabAtotalCell3Slots] at hm ⊢
+    obtain ⟨m1, m2, hu, hdj, ⟨ws, hw, _, hArr⟩, h2⟩ := sep_iff.mp
+      (fperm% hm : (VkabCadCell3SlotWithBase base nb ⋆ _) m)
+    have h2' := ih (fperm% h2 : (VkabCadCell3SlotsWithBase (base + 64#64) nb k ⋆ P) m2)
+    have hSlot : VkabAtotalCell3Slot base m1 := ⟨ws, hw, hArr⟩
+    have hRes : (VkabAtotalCell3Slot base ⋆ (VkabAtotalCell3Slots (base + 64#64) k ⋆ P)) m :=
+      sep_iff.mpr ⟨m1, m2, hu, hdj, hSlot, h2'⟩
+    fperm hRes
+
+private theorem vkab_cad_finish_ok {outPtr cPtr bfPtr scrPtr : BitVec 64}
+    {cCap bCap nCells nSheets scrCap nb : Nat} {nOut killed : BitVec 64}
+    {R : Mem 64 → Prop} {mR m : Mem 64} (hRm : R mR)
+    (hm : (cell64 outPtr cPtr ⋆ cell64 (outPtr + 8#64) (BitVec.ofNat 64 cCap) ⋆
+           cell64 (outPtr + 16#64) bfPtr ⋆ cell64 (outPtr + 24#64) (BitVec.ofNat 64 bCap) ⋆
+           cell64 (outPtr + 32#64) nOut ⋆ cell64 (outPtr + 40#64) killed ⋆
+           VkabCadCell3SlotsWithBase cPtr nb nCells ⋆
+           VkabU32x8Slots bfPtr nSheets ⋆
+           VkabWord64Slots scrPtr scrCap ⋆ Eq mR) m) :
+    (cell64 outPtr cPtr ⋆ cell64 (outPtr + 8#64) (BitVec.ofNat 64 cCap) ⋆
+     cell64 (outPtr + 16#64) bfPtr ⋆ cell64 (outPtr + 24#64) (BitVec.ofNat 64 bCap) ⋆
+     cell64 (outPtr + 32#64) (BitVec.ofNat 64 nOut.toNat) ⋆
+     cell64 (outPtr + 40#64) (BitVec.ofNat 64 killed.toNat) ⋆
+     VkabAtotalCell3Slots cPtr nCells ⋆
+     VkabU32x8Slots bfPtr nSheets ⋆
+     VkabWord64Slots scrPtr scrCap ⋆ R) m := by
   rw [← vkab_bv64_eq_ofNat (n := nOut.toNat) rfl, ← vkab_bv64_eq_ofNat (n := killed.toNat) rfl]
-  have h1 := vkab_thaw_eq hRm (fperm% hm :
-    ((cell64 (outPtr + 32#64) nOut ⋆ cell64 (outPtr + 40#64) killed ⋆ P) ⋆ Eq mR) m)
+  have hW := vkab_cadCell3SlotsWithBase_weaken (fperm% hm :
+    (VkabCadCell3SlotsWithBase cPtr nb nCells ⋆ _) m)
+  have h1 := vkab_thaw_eq hRm (fperm% hW :
+    ((cell64 outPtr cPtr ⋆ cell64 (outPtr + 8#64) (BitVec.ofNat 64 cCap) ⋆
+      cell64 (outPtr + 16#64) bfPtr ⋆ cell64 (outPtr + 24#64) (BitVec.ofNat 64 bCap) ⋆
+      cell64 (outPtr + 32#64) nOut ⋆ cell64 (outPtr + 40#64) killed ⋆
+      VkabAtotalCell3Slots cPtr nCells ⋆ VkabU32x8Slots bfPtr nSheets ⋆
+      VkabWord64Slots scrPtr scrCap) ⋆ Eq mR) m)
   fperm h1
 
 private theorem vkab_cad_split_cell_slot {cPtr : BitVec 64} {idx n : Nat} (hlt : idx < n)
@@ -382,6 +413,43 @@ private theorem vkab_cad_cid_off (base : BitVec 64) {sf : Nat} {sumSt p : BitVec
       base + BitVec.ofNat 64 (64 * (sumSt.toNat + p.toNat)) := by
   rw [vkab_bv64_mul_off, hSfEq, BitVec.toNat_add, Nat.mod_eq_of_lt hLt]
 
+private theorem vkab_cad_adj_loads {cPtr basePtr : BitVec 64}
+    {base : List AtotalBaseCell2DModel} {nCells lo opC : Nat} {P : Mem 64 → Prop} {mA mR : Mem 64}
+    (hLo32 : lo < 2 ^ 32) (hOp32 : opC < 2 ^ 32) (hLoN : lo < nCells) (hOpN : opC < nCells)
+    (hBases : ∀ (i : Nat) (hi : i < base.length),
+      VkabAtotalBaseRoAt (basePtr + BitVec.ofNat 64 (32 * i)) (base[i]'hi) mR)
+    (hMemA : (VkabCadCell3SlotsWithBase cPtr base.length nCells ⋆ (P ⋆ Eq mR)) mA) :
+    ∃ (loB loSec opB opSec opKp : BitVec 32)
+      (hLoBL : loB.toNat < base.length) (hOpBL : opB.toNat < base.length),
+      loadVal mA i32 (cPtr + BitVec.setWidth 64 (BitVec.ofNat 32 lo) * 64#64 + 4#64) = some loB ∧
+      loadVal mA i32 (cPtr + BitVec.setWidth 64 (BitVec.ofNat 32 lo) * 64#64 + 12#64) =
+        some loSec ∧
+      loadVal mA i32 (basePtr + BitVec.setWidth 64 loB * 32#64 + 4#64) =
+        some (BitVec.ofNat 32 (base[loB.toNat]'hLoBL).dim2) ∧
+      loadVal mA i32 (cPtr + BitVec.setWidth 64 (BitVec.ofNat 32 opC) * 64#64 + 4#64) = some opB ∧
+      loadVal mA i32 (cPtr + BitVec.setWidth 64 (BitVec.ofNat 32 opC) * 64#64 + 12#64) =
+        some opSec ∧
+      loadVal mA i32 (cPtr + BitVec.setWidth 64 (BitVec.ofNat 32 opC) * 64#64 + 52#64) =
+        some opKp ∧
+      loadVal mA i32 (basePtr + BitVec.setWidth 64 opB * 32#64 + 4#64) =
+        some (BitVec.ofNat 32 (base[opB.toNat]'hOpBL).dim2) := by
+  obtain ⟨loB, hLoBLt, lLoB⟩ := vkab_cadCell3Slots_load (fld := 1) hLoN (by omega) hMemA
+  obtain ⟨loSec, _, lLoSec⟩ := vkab_cadCell3Slots_load (fld := 3) hLoN (by omega) hMemA
+  rw [← vkab_u32_mul_off cPtr _ 64 hLo32] at lLoB lLoSec
+  have hLoBL : loB.toNat < base.length := hLoBLt rfl
+  rcases hBases loB.toNat hLoBL with ⟨_, _, _, _, _, lLoBaseD2, _, _⟩
+  rw [← vkab_bv32_mul_off basePtr loB 32] at lLoBaseD2
+  obtain ⟨opB, hOpBLt, lOpB⟩ := vkab_cadCell3Slots_load (fld := 1) hOpN (by omega) hMemA
+  obtain ⟨opSec, _, lOpSec⟩ := vkab_cadCell3Slots_load (fld := 3) hOpN (by omega) hMemA
+  obtain ⟨opKp, _, lOpKp⟩ := vkab_cadCell3Slots_load (fld := 13) hOpN (by omega) hMemA
+  rw [← vkab_u32_mul_off cPtr _ 64 hOp32] at lOpB lOpSec lOpKp
+  have hOpBL : opB.toNat < base.length := hOpBLt rfl
+  rcases hBases opB.toNat hOpBL with ⟨_, _, _, _, _, lBaseD2, _, _⟩
+  rw [← vkab_bv32_mul_off basePtr opB 32] at lBaseD2
+  exact ⟨loB, loSec, opB, opSec, opKp, hLoBL, hOpBL, lLoB, lLoSec,
+    vkab_load32_of_eq (fperm% hMemA) lLoBaseD2, lOpB, lOpSec, lOpKp,
+    vkab_load32_of_eq (fperm% hMemA) lBaseD2⟩
+
 /-! ## 2. Function `18`: `brep_vkab_cad_escalate_regularize_wp` -/
 
 /-- 18. `brep_vkab_cad_escalate_regularize_wp` (3D Collins CAD escalation & regularization). -/
@@ -399,12 +467,13 @@ public theorem vkab_cad_escalate_regularize_wp (Γ : Env)
   have hHold : VkabHold (∀ (rc : BitVec 64) (m' : Mem 64),
       (rc = 1#64 ∨ rc = 3#64 ∨ rc = 5#64 ∨ rc = 6#64) →
       ((wits.length > cCap ∨ sheets.length > bCap) → rc ≠ 1#64) →
-      (rc = 1#64 → ∃ (nBnd nKill : Nat) (R' : Mem 64 → Prop),
-        nBnd ≤ sheets.length ∧ nKill ≤ wits.length ∧
-        (cell64 (outPtr + 32#64) (BitVec.ofNat 64 nBnd) ⋆
-         cell64 (outPtr + 40#64) (BitVec.ofNat 64 nKill) ⋆ R') m') →
-      Q (rc, ()) m') := ⟨hQ⟩
-  clear hQ
+      (rc = 1#64 → ∃ nBnd nKill : Nat, nBnd ≤ sheets.length ∧ nKill ≤ wits.length ∧
+        (cell64 outPtr cPtr ⋆ cell64 (outPtr + 8#64) (BitVec.ofNat 64 cCap) ⋆
+         cell64 (outPtr + 16#64) bfPtr ⋆ cell64 (outPtr + 24#64) (BitVec.ofNat 64 bCap) ⋆
+         cell64 (outPtr + 32#64) (BitVec.ofNat 64 nBnd) ⋆
+         cell64 (outPtr + 40#64) (BitVec.ofNat 64 nKill) ⋆ VkabAtotalCell3Slots cPtr wits.length ⋆
+         VkabU32x8Slots bfPtr sheets.length ⋆ VkabWord64Slots scrPtr scrCap ⋆ R) m') →
+      Q (rc, ()) m') := ⟨hQ⟩; clear hQ
   have hF3 : VkabHold (∀ mx, Q (3#64, ()) mx) := ⟨fun mx =>
     hHold.val 3#64 mx (Or.inr (Or.inl rfl)) (fun _ h => nomatch h) (fun h => nomatch h)⟩
   have hF5 : VkabHold (∀ mx, Q (5#64, ()) mx) := ⟨fun mx =>
@@ -653,32 +722,35 @@ public theorem vkab_cad_escalate_regularize_wp (Γ : Env)
               fsteps_straight; fguard => _ hOpLt; · exact hF6.val mA
               have hLoN := vkab_u32_lt_nat hLo32 (by omega) hLoLt
               have hOpN := vkab_u32_lt_nat hOp32 (by omega) hOpLt
-              obtain ⟨opB, hOpBLt, lOpB⟩ := vkab_cadCell3Slots_load (fld := 1) hOpN (by omega) hMemA
-              obtain ⟨opSec, _, lOpSec⟩ := vkab_cadCell3Slots_load (fld := 3) hOpN (by omega) hMemA
-              obtain ⟨opKp, _, lOpKp⟩ := vkab_cadCell3Slots_load (fld := 13) hOpN (by omega) hMemA
-              rw [← vkab_u32_mul_off cPtr _ 64 hOp32] at lOpB lOpSec lOpKp
-              rcases hBases opB.toNat (hOpBLt rfl) with ⟨_, _, _, _, _, lBaseD2, _, _⟩
-              rw [← vkab_bv32_mul_off basePtr opB 32] at lBaseD2
-              fsteps_straight; apply vkab_wp_load32 lOpB
-              fsteps_straight; apply vkab_wp_load32 (vkab_load32_of_eq (fperm% hMemA) lBaseD2)
-              fsteps_straight; fguard => _ _; · exact hF6.val mA
-              fsteps_straight; apply vkab_wp_load32 lOpSec; fsteps_straight; fguard => _ _
-              · exact hF6.val mA
-              apply wp_join_group (ts := [])
-                (P := fun () mx => (VkabCadCell3SlotsWithBase cPtr base.length wits.length ⋆
-                  RestHdr) mx)
-              · rintro _Jcl ⟨⟩ mA' hMemA'
-                fsteps_straight; fjump
-                · rw [show (a + 1).toNat = a.toNat + 1 from ha1]; omega
-                · exact ⟨by rw [show (a + 1).toNat = a.toNat + 1 from ha1]; omega, hMemA'⟩
-              · intro _Jcl _hJcl
-                fsteps_straight; apply vkab_wp_load32 lOpKp; fsteps_straight; fguard => _ _
-                · obtain ⟨stCl, hMemA'⟩ := vkab_cadCell3Slots_store_nonbase
-                    (fld := 14) hLoN (by omega) (by omega) 1#32 hMemA
-                  rw [← vkab_u32_mul_off cPtr _ 64 hLo32] at stCl hMemA'
-                  fsteps_straight; apply vkab_wp_store32_arg stCl; fsteps_straight; fjump
-                  exact hMemA'
-                · fsteps_straight; fjump; exact hMemA
+              obtain ⟨_, _, _, _, _, _, _, lLoB, lLoSec, lLoD2, lOpB, lOpSec, lOpKp, lOpD2⟩ :=
+                vkab_cad_adj_loads hLo32 hOp32 hLoN hOpN hBases (fperm% hMemA)
+              fsteps_straight; apply vkab_wp_load32 lLoB
+              apply wp_join_group (ts := []) (P := fun () mx => mA = mx)
+              · rintro _Jlo ⟨⟩ _ rfl
+                fsteps_straight; apply vkab_wp_load32 lOpB
+                fsteps_straight; apply vkab_wp_load32 lOpD2
+                fsteps_straight; fguard => _ _; · exact hF6.val mA
+                fsteps_straight; apply vkab_wp_load32 lOpSec
+                fsteps_straight; fguard => _ _; · exact hF6.val mA
+                apply wp_join_group (ts := []) (P := fun () mx =>
+                  (VkabCadCell3SlotsWithBase cPtr base.length wits.length ⋆ RestHdr) mx)
+                · rintro _Jcl ⟨⟩ mA' hMemA'; fsteps_straight; fjump
+                  · rw [show (a + 1).toNat = a.toNat + 1 from ha1]; omega
+                  · exact ⟨by rw [show (a + 1).toNat = a.toNat + 1 from ha1]; omega, hMemA'⟩
+                · intro _Jcl _hJcl; fsteps_straight; apply vkab_wp_load32 lOpKp
+                  fsteps_straight; fguard => _ _
+                  · obtain ⟨stCl, hMemA'⟩ := vkab_cadCell3Slots_store_nonbase
+                      (fld := 14) hLoN (by omega) (by omega) 1#32 hMemA
+                    rw [← vkab_u32_mul_off cPtr _ 64 hLo32] at stCl hMemA'
+                    fsteps_straight; apply vkab_wp_store32_arg stCl; fsteps_straight; fjump
+                    exact hMemA'
+                  · fsteps_straight; fjump; exact hMemA
+              · intro _Jlo _hJlo; fsteps_straight; apply vkab_wp_load32 lLoD2
+                fsteps_straight; fguard => _ _
+                · fsteps_straight; apply vkab_wp_load32 lLoSec; fsteps_straight; fguard => _ _
+                  · exact hF6.val mA
+                  · fsteps_straight; fjump; rfl
+                · fsteps_straight; fjump; rfl
             · fsteps_straight
               floop_inv
                 (inv := fun (killed, c, ()) mK =>
@@ -813,9 +885,9 @@ public theorem vkab_cad_escalate_regularize_wp (Γ : Env)
                         (fperm% hM1 : (VkabWord64Slots (outPtr + 40#64) 1 ⋆ _) _)
                       fsteps_straight; apply vkab_wp_store64 stBnd
                       fsteps_straight; apply vkab_wp_store64 stKil; fsteps_straight
-                      obtain ⟨Rfin, hFin⟩ := vkab_cad_finish_ok hRm (fperm% hM2)
+                      have hFin := vkab_cad_finish_ok hRm (fperm% hM2)
                       exact hHold.val 1#64 _ (Or.inl rfl) (fun h => by omega)
-                        (fun _ => ⟨nOut.toNat, killed.toNat, Rfin, by omega, hKilledBd, hFin⟩)
+                        (fun _ => ⟨nOut.toNat, killed.toNat, by omega, hKilledBd, hFin⟩)
     · intro _J2 _hJ2; fsteps_straight; fguard => hNshPos _
       · have := hShNe (vkab_nat_pos_of_bv_gt0 (by omega) hNshPos)
         fsteps_straight; apply vkab_wp_ld64_eq (fperm% hMem0) lShP

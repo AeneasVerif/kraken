@@ -16,7 +16,7 @@ meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelAnalyticBool.Bounds
 
 /-!
-# `BRepVKernelAnalyticBool` SysV x86-64 Cert Batch `SBatch00` (`00..05`, `[0..10)`, `10` fns)
+# `BRepVKernelAnalyticBool` SysV x86-64 Cert Batch `SBatch00` (`00..06`, `[0..11)`, `11` fns)
 -/
 
 set_option autoImplicit false
@@ -54,6 +54,11 @@ seg_cert! cert04 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice4
 set_option maxRecDepth 2048 in
 seg_cert! cert05 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice5
   (hints := live) (ext := ext5) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true) (staged := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert06 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice6
+  (hints := live) (ext := ext6) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
   (pruneExt := true) (staged := true)
 
 end LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelAnalyticBool

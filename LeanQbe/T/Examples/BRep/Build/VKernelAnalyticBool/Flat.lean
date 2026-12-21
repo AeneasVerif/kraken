@@ -80,7 +80,7 @@ run_cmd do
   let flatArr := flatConsts.toArray
   let fnArr := fnConsts.toArray
   let slices : Array (Nat × Nat) :=
-    #[(0, 5), (5, 6), (6, 7), (7, 8), (8, 9), (9, 10), (10, 14), (14, 15), (15, 16), (16, 17),
+    #[(0, 5), (5, 6), (6, 7), (7, 8), (8, 9), (9, 10), (10, 11), (11, 15), (15, 16), (16, 17),
       (17, 18), (18, 20), (20, 21), (21, 22), (22, 23), (23, 24), (24, 25), (25, 26)]
   liftCoreM do
     let nilFlatE := mkApp (Lean.mkConst ``List.nil [.zero]) flatTy

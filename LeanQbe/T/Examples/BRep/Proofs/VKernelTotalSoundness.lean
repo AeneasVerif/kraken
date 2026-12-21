@@ -40,8 +40,9 @@ meta import LeanQbe.T.Native.Std3Guard
   (`BRep/Proofs/VKernelTotalSoundness.lean`)
 
 Zero-Mathlib (`<= std3`, `0` `sorry`, `0` `admit`, `0` ISA imports, `0` `Flint.Proofs.RealGrind`,
-`0` `BRep.Proofs.CRealBridge`, `100%` `#assert_std3`) flagship end-to-end theorems directly
-composing all six verified layers of the curved analytic B-Rep Boolean kernel:
+`0` `BRep.Proofs.CRealBridge`, `100%` `#assert_std3`) flagship end-to-end theorems compositionally
+bundling all six verified layers (`V2 → V3 → T2a/T2b → V4a → V4b`) of the curved analytic B-Rep
+Boolean kernel (with explicit `V4a → V4b` packing bridge in `vkab_pack_to_stepv3_scene_valid`):
 * **Stage V2 (`VKernelAlgMath`)**: Sturm real-root isolation & algebraic real comparison;
 * **Stage V3 (`VKernelCurvedSsiMath`)**: exact rational chart parametrization across all `5`
   analytic surfaces, cleared bivariate SSI implicit curve exactness across all `25` ordered
@@ -492,12 +493,15 @@ public theorem vkab_pack_to_stepv3_scene_valid {sh : VkabShellModel} {stepFlags 
     exact ⟨by omega, hH.2.2.2.1, hOwn.1, hOwn.2, by omega, hH.2.1,
       hH.2.2.2.2.1, hH.2.2.2.2.2.1, hH.2.2.2.2.2.2.1, hH.2.2.2.2.2.2.2.1, hH.2.2.2.2.2.2.2.2⟩
 
-/-- **Flagship STEP v3 Export Soundness (`V4a + V4b`)**: For every watertight `VkabShellModel`
-packed via `vkabShellToStepV3Scene` (`brep_vkab_pack_step_v3_desc`), `StepExportV3`'s emitted
-AP214 Ed.3 / AP242 byte stream satisfies ISO-10303-21 framing, ASCII-sorted complex entities,
-`< 2^31` disjoint entity IDs, AIC 514 `WR5` hollow cavities with `BREP_WITH_VOIDS` +
-`ORIENTED_CLOSED_SHELL('',*,#c,.F.)`, and exact analytic face validity (right-handed frames,
-positive cylinder/sphere radii, exact cone semi-angle bounds, non-spindle torus `0 < r < R`)! -/
+/-- **Flagship STEP v3 Export Soundness (`V4a → V4b`)**: For every watertight `VkabShellModel`
+packed via `vkabShellToStepV3Scene` (`brep_vkab_pack_step_v3_desc`), proves:
+1. `StepV3SceneValid sc` (Stage V4b scene validity bridge);
+2. ISO-10303-21 `HEADER`/`ENDSEC`/`END-ISO-10303-21`, AP214 Ed.3 / AP242 schema, and `ABSR`/`SDR`
+   byte-stream framing (`stepV3ExportBytes sc`);
+3. `< 2^31` entity ID bound (`stepV3SdrId < 2^31`);
+4. AIC 514 `WR5` hollow-cavity validity (`StepV3Wr5Valid sc (stepV3CanonicalSolidEnv sc)`);
+5. Per-face analytic validity (non-collinear frames, positive cylinder/sphere radii, exact cone
+   semi-angle bounds, and non-spindle torus `0 < r < R`). -/
 public theorem vkab_boolean_step_valid {sh : VkabShellModel} {stepFlags : Nat}
     (hWt : VkabShellWatertight sh) (hFl : stepFlags ≤ stepV3MaxFlags)
     (hGeom : VkabShellStepGeomReady sh stepFlags) :
@@ -580,18 +584,20 @@ public theorem vkab_boolean_step_valid_cpi {sh : VkabShellModel} {stepFlags : Na
 
 /-! ## 3. Exact Requicha `Set3` Regularized Semantics, Totality, Watertightness, & `TopoName` -/
 
-/-- **Flagship Exact Requicha `Set3` Regularized Semantics (`V3 + T2a + T2b + V4a`)**:
-Unifies across ALL 5 analytic surfaces `{Plane, Cylinder, Cone, Sphere, Torus}` and ALL 3 Boolean
-operations `{UNION, INTER, DIFF}`:
+/-- **Flagship Exact Requicha `Set3` Regularized Semantics (Bundle: `V3 + T2a + T2b + V4a`)**:
+Compositionally bundles across ALL 5 analytic surfaces `{Plane, Cylinder, Cone, Sphere, Torus}`
+and ALL 3 Boolean operations `{UNION, INTER, DIFF}`:
 1. Exact zero-`sqrt` implicit sign over `CReal³` (`vkab_surf_eval_sign_exact_set3`);
-2. Exact rational chart & cleared bivariate SSI curve exactness across all `25` ordered surface
+2. Exact bottom-up CSG DAG point-in-solid classification against Requicha's regularized
+   `vkabSolidSet3` (`vkab_classify_point_csg_sound`);
+3. Exact rational chart & cleared bivariate SSI curve exactness across all `25` ordered surface
    pairs (`vkSsi_chart_on_surface`, `vkSsi_implicit_curve_exact`);
-3. Exact Fast-Path 3-cell `Set3` regularization (`qcsg_produce_bool_3cells_set3_exact`);
-4. Exact Total Collins CAD Escalation `Set3` regularization
-   (`analyticTotal_conditional_totality_set3`), eliminating all zero-measure tangency/coincident
-   and dangling artifacts! -/
+4. Exact Track T2a Fast-Path 3-cell `Set3` regularization (`qcsg_produce_bool_3cells_set3_exact`);
+5. Exact Track T2b Total Collins CAD Escalation `Set3` regularization
+   (`analyticTotal_conditional_totality_set3`). -/
 public theorem vkab_boolean_set3_sound
     {s : VkabSurfModel} {px py pz : Int} {inw : Nat} (hinw : inw ≤ 1)
+    {sol : VkabSolidDescModel} (hSol : VkabSolidDescValid sol) (pt : VkabPt3Model)
     {sa sb : VkSsiSurfModel} (hsa : VkSsiSurfValid sa) (hsb : VkSsiSurfValid sb)
     {fCells : List QcsgCellModel} {fOp : Nat} {fReg : Nat → Set3}
     (hFIn : QcsgCellsInputOk fCells fOp) (hFDisj : QssiCellsDisjoint fCells.length fReg)
@@ -619,6 +625,11 @@ public theorem vkab_boolean_set3_sound
      (sg = -1 → vkabSurfHalfSet3 s inw p ∧ vkabSurfEvalReal s p ≠ 0) ∧
      (sg = 0 → vkabSurfEvalReal s p = 0) ∧
      (sg = 1 → ¬ vkabSurfHalfSet3 s inw p)) ∧
+    (let pC : Pt3 := (CReal.ofRat (pt.x : Rat), CReal.ofRat (pt.y : Rat), CReal.ofRat (pt.z : Rat))
+     let cls := vkabClassifyPointCsg sol pt
+     (cls = vkabClassInside → vkabSolidSet3 sol pC) ∧
+     (cls = vkabClassOutside → ¬ vkabSolidSet3 sol pC) ∧
+     (cls = vkabClassInside ∨ cls = vkabClassOutside ∨ cls = vkabClassOnBoundary)) ∧
     (∀ u v : CReal,
       vkSsiImplicitReal sa (vkSsiChartPtReal sa u v) = (0 : CReal) ∧
       (vkSsiProjectEvalReal sa sb u v = (0 : CReal) ↔
@@ -635,23 +646,34 @@ public theorem vkab_boolean_set3_sound
     hSecDist hSortedRings hVertStars hCapF hCapT
   obtain ⟨res, hRun, hSet, _⟩ := hAt.2
   exact ⟨vkab_surf_eval_sign_exact_set3 s px py pz inw hinw,
+    vkab_classify_point_csg_sound hSol pt,
     fun u v => ⟨vkSsi_chart_on_surface sa hsa u v, vkSsi_implicit_curve_exact sa sb hsa hsb u v⟩,
     (qcsg_produce_bool_3cells_set3_exact hFIn hFDisj).2,
     ⟨res, hRun, hSet⟩⟩
 
-/-- **Flagship Watertight Cellular Topology Theorem (`V3 + T2a + T2b + V4a`)**:
-Composes `VkabWatertightCellular` (`∂C = 0`, exact opposite-sense twin involution on every closed
-shell, no-slit linear edges, AIC 514 `WR5` outer/void shell orientation, `2k`-sheet pinch twin
-involution), `d >= 3` triple-surface vertex-star link balance (`in_deg = out_deg` per surviving
-sheet), Fast-Path cellular pairing watertightness, and Stage V3 2D UV trim `Dcel2DAllOk` +
-planar Euler–Poincaré `V - E + F = 1 + C`! -/
+/-- **Flagship Watertight Cellular Topology (Bundle: `V3 + T2a + T2b + V4a`)**:
+Compositionally bundles:
+1. Stage V4a `VkabShellWatertight` exact degree-2 opposite-sense twin involution on every closed
+   shell, no-slit linear edges, and AIC 514 `WR5` outer/void shell orientation
+   (`vkab_shell_watertight_twin_involution`);
+2. Track T2b `2k`-sheet non-manifold pinch twin involution (`∀ brTwins ∈ pinchTwins,
+   AtotalPinchTwinsValid brTwins`);
+3. Stage V3 2D UV trim `Dcel2DAllOk` + planar Euler–Poincaré `V - E + F = 1 + C`
+   (`vkSsi_arrange_uv_dcel_all_ok`);
+4. Track T2b `d >= 3` triple-surface vertex-star link balance (`atotal_triple_vertex_star_balanced`,
+   even surviving degree & `in_deg = out_deg` per surviving sheet);
+5. Track T2a Fast-Path cellular pairing watertightness (`qcsg_cellular_pairing_watertight`:
+   `2 * pairs.length = qcsgSliceBndCount`, kept shared cells, fixed-point-free twin involution). -/
 public theorem vkab_boolean_watertight
     {sh : VkabShellModel} {pinchTwins : List (List AtotalPinchTwinModel)}
     (hCell : VkabWatertightCellular sh pinchTwins)
     {d : VkSsiArrangedDcel} (hd : VkSsiConstructedOk d)
     {cells : List AtotalCadCell3Model} {sheets : List AtotalSheetModel}
     {nBr vIdx : Nat} {vt : AtotalVertStarModel} {incids : List AtotalVertIncidModel}
-    (hStar : AtotalOneVertStarOk cells sheets nBr vt incids vIdx) :
+    (hStar : AtotalOneVertStarOk cells sheets nBr vt incids vIdx)
+    {fBr fSf fNc fNf : Nat} {fSlice : List QcsgSectorModel}
+    {fCells : List QcsgCellModel} {fPatches : List QcsgFacePatchModel}
+    (hFRing : QcsgDecomposeRingInputOk fBr fSf fNc fNf fSlice fCells fPatches) :
     (sh.hes.length = sh.edges.length * 2 ∧
      (∀ (h : Nat) (hh : h < sh.hes.length),
        let he := sh.hes[h]'hh
@@ -679,18 +701,31 @@ public theorem vkab_boolean_watertight
        ((List.range vt.incCount).filter (fun j => survFn j && decide (shFn j = sid) &&
          decide (dirFn j = 1))).length =
        ((List.range vt.incCount).filter (fun j => survFn j && decide (shFn j = sid) &&
-         decide (dirFn j = 0))).length) := by
+         decide (dirFn j = 0))).length) ∧
+    (let pairs := qcsgPairBoundarySectors fBr fSf fSlice fCells
+     2 * pairs.length = qcsgSliceBndCount fSlice fCells ∧
+     (∀ pr ∈ pairs, pr.branchId = fBr ∧
+       fSf ≤ pr.secA ∧ pr.secA < fSf + fSlice.length ∧
+       fSf ≤ pr.secB ∧ pr.secB < fSf + fSlice.length ∧
+       pr.secA ≠ pr.secB ∧ pr.sharedCell < fNc ∧ qcsgCellKept fCells pr.sharedCell = 1) ∧
+     (∀ idx j, qcsgTwinLookup pairs idx = some j →
+       j ≠ idx ∧ qcsgTwinLookup pairs j = some idx)) := by
   have hDcel := vkSsi_arrange_uv_dcel_all_ok d hd
   exact ⟨vkab_shell_watertight_twin_involution hCell.1, hCell.2,
-    ⟨hDcel.1, hDcel.2.1⟩, atotal_triple_vertex_star_balanced hStar⟩
+    ⟨hDcel.1, hDcel.2.1⟩, atotal_triple_vertex_star_balanced hStar,
+    qcsg_cellular_pairing_watertight hFRing⟩
 
-/-- **Flagship Conditional Geometric Totality Theorem (`T2a + T2b + V4a + V4b`)**:
-Proves exact Fast-Path vs Total CAD Escalation dispatch (`vkabEscalationMask = 0 ↔ transverse
-jet < 2 ∧ no cusp ∧ no coincident ∧ no triple-surface vertex`), Fast-Path totality
-(`qcsg_produce_total_of_wf`), Total CAD Escalation totality
-(`analyticTotal_conditional_totality_set3`), and anti-stub return-code completeness
-(`rc = BREP_OK ↔ valid ∧ fits_in_arena`) for both watertight shell validation and
-`StepExportV3` serialization! -/
+/-- **Flagship Conditional Geometric Totality (Bundle: `T2a + T2b + V4a + V4b`)**:
+Compositionally bundles:
+1. Stage V4a exact Fast-Path vs Total CAD Escalation dispatch (`vkabEscalationMask = 0 ↔
+   transverse jet < 2 ∧ no tangent ∧ no cusp ∧ no coincident ∧ no triple-surface vertex`);
+2. Stage V4a anti-stub return-code completeness for watertight shell validation
+   (`rcWt = BREP_OK ↔ VkabShellWatertight sh`);
+3. Stage V4b anti-stub return-code completeness for `StepExportV3` serialization
+   (`rcExp = 1#64 ↔ StepV3SceneValid sc ∧ cap ≤ stepV3MaxCap ∧ len ≤ cap`);
+4. Track T2a Fast-Path totality (`qcsg_produce_total_of_wf`);
+5. Track T2b Total Collins CAD Escalation totality (`analyticTotal_conditional_totality_set3`:
+   `AtotalPipelineAllOk` and `∃ res, atotalRunPipeline = some res ∧ SetEq3`). -/
 public theorem vkab_boolean_total_conditional
     {brs : List VkabSsiBranchInModel} {vts : List VkabVertInModel}
     {sh : VkabShellModel} {caps : VkabShellCaps} {rcWt : BitVec 64}
@@ -710,22 +745,51 @@ public theorem vkab_boolean_total_conditional
     (hFCells : QcsgCellsInputOk fCells fOp)
     (hFPatches : QcsgFacePatchesInputOk (qcsgProduceCells fOp fCells) fPatches fNs)
     (hFRing : QcsgDecomposeRingInputOk fBr fSf fNc fNf fSlice (qcsgProduceCells fOp fCells)
-      (fPatches.map (qcsgUpdateFacePatch (qcsgProduceCells fOp fCells)))) :
+      (fPatches.map (qcsgUpdateFacePatch (qcsgProduceCells fOp fCells))))
+    {base : List AtotalBaseCell2DModel} {cells : List AtotalCadCell3Model}
+    {adjs : List AtotalCadAdjModel} {sheets : List AtotalSheetModel}
+    {branches : List AtotalBranchModel} {sectors : List AtotalJetSectorModel}
+    {verts : List AtotalVertStarModel} {incids : List AtotalVertIncidModel}
+    {A B K : Set3} {cellRegion : Nat → Set3} {opCad capF capT : Nat}
+    (hopCad : opCad ≤ 2) (hCadWf : AtotalCadWf base cells adjs)
+    (hSem : AtotalCad3DSemantic base cells A B K cellRegion)
+    (hSheets : AtotalSheetsWf (atotalRegularizeBool3D base cells adjs opCad) sheets)
+    (hBrWf : AtotalBranchesWf branches sectors.length verts.length)
+    (hSecVal : ∀ i (hi : i < sectors.length), atotalJetValid (sectors[i]'hi))
+    (hSecDist : ∀ (b : Nat) (hb : b < branches.length),
+      let br := branches[b]'hb
+      AtotalJetsDistinct ((sectors.drop br.sectorFirst).take br.sectorDeg))
+    (hSortedRings : ∀ sectors', atotalSortAllBranchesAux sectors branches = some sectors' →
+      AtotalAllBranchRingsWf (atotalRegularizeBool3D base cells adjs opCad) branches sectors')
+    (hVertStars : AtotalVertStarsOk (atotalRegularizeBool3D base cells adjs opCad)
+      sheets branches.length verts incids)
+    (hCapF : sheets.length ≤ capF ∧ capF ≤ atotalMaxSheets)
+    (hCapT : sectors.length ≤ capT ∧ capT ≤ atotalMaxSectors) :
     (vkabEscalationMask brs vts = 0 ↔
-      (∀ b ∈ brs, b.maxJetOrd < 2 ∧ (b.flags &&& vkabBrCusp) = 0 ∧
-        (b.flags &&& vkabBrCoincident) = 0) ∧
+      (∀ b ∈ brs, b.maxJetOrd < 2 ∧ (b.flags &&& vkabBrTangent) = 0 ∧
+        (b.flags &&& vkabBrCusp) = 0 ∧ (b.flags &&& vkabBrCoincident) = 0) ∧
       (∀ v ∈ vts, v.surfValence < 3)) ∧
     (rcWt = BitVec.ofNat 64 vkabOk ↔ VkabShellWatertight sh) ∧
     (rcExp = 1#64 ↔ StepV3SceneValid sc ∧ cap ≤ stepV3MaxCap ∧
       (stepV3ExportBytes sc).length ≤ cap) ∧
     (QcsgCellsProducedOk (qcsgProduceCells fOp fCells) fOp ∧
      (qcsgExtractOutFaces (qcsgProduceCells fOp fCells) fPatches).length ≤ fPatches.length ∧
-     qcsgSliceBndCount fSlice (qcsgProduceCells fOp fCells) % 2 = 0) := by
+     qcsgSliceBndCount fSlice (qcsgProduceCells fOp fCells) % 2 = 0) ∧
+    (AtotalPipelineAllOk base cells adjs sheets branches sectors verts incids
+       opCad atotalCtxActive capF capT ∧
+     ∃ res : AtotalPipelineResult,
+       atotalRunPipeline base cells adjs sheets branches sectors opCad = some res ∧
+       SetEq3 (atotalKeptSolidSet3 base res.cells3 cellRegion)
+         (RegOp (atotalOpOfNat opCad) A B)) := by
   have hQ := qcsg_produce_total_of_wf (sa := default) (sb := default) hFCells hFPatches hFRing
+  have hAt := analyticTotal_conditional_totality_set3 hopCad hCadWf hSem hSheets hBrWf hSecVal
+    hSecDist hSortedRings hVertStars hCapF hCapT
+  obtain ⟨res, hRun, hSet, _⟩ := hAt.2
   exact ⟨vkab_escalation_mask_zero_iff brs vts,
     (vkab_check_shell_watertight_complete hWtRng hWtIff hWtFit).1,
     (brep_stepv3_export_complete hExpRng hExpOk hExpCap hExpFail).1,
-    ⟨hQ.2.1, hQ.2.2.1, hQ.2.2.2.2⟩⟩
+    ⟨hQ.2.1, hQ.2.2.1, hQ.2.2.2.2⟩,
+    ⟨hAt.1, res, hRun, hSet⟩⟩
 
 /-- **Flagship Persistent `TopoName` Uniqueness & `DIFF`/`WR5` Orientation Parity Theorem**:
 Every emitted `TopoName` entry preserves `(srcSolid, srcFace, patchId)`, computes exact orientation
@@ -752,19 +816,24 @@ public theorem vkab_boolean_toponame_sound {op : Nat}
 
 /-! ## 4. Grand Unified End-to-End Theorem (`V2 + V3 + T2a + T2b + V4a + V4b`) -/
 
-/-- **Grand Unified End-to-End Theorem (`vkernel_total_analytic_boolean_soundness`)**:
-Simultaneously certifies:
+/-- **Grand Unified End-to-End Compositional Theorem (`vkernel_total_analytic_boolean_soundness`)**:
+Compositionally bundles all six verified layers (`V2 → V3 → T2a/T2b → V4a → V4b`, with explicit
+`V4a → V4b` packing bridge `vkab_pack_to_stepv3_scene_valid`) into one theorem certifying:
 1. Closed whole-module `ModuleOk` for BOTH Stage V4a `NativeBRepVKernelAnalyticBool` (`26` C0 fns)
    AND Stage V4b `NativeBRepStepExportV3` (`33` C0 fns);
 2. Stage V2 exact algebraic real-root comparison (`vkAlg_algreal_cmp_exact`) &
-   Stage V3 exact cleared bivariate SSI curve exactness across all `25` ordered analytic surface
-   pairs (`vkSsi_implicit_curve_exact`);
-3. Exact Requicha `Set3` regularized Boolean semantics (`analyticTotal_conditional_totality_set3`)
-   and exact Fast-Path coincident/internal wall cancellation (`vkab_fast_wall_cancellation`);
-4. Watertight cellular topology (`VkabWatertightCellular`, `∂C = 0`, twin involution, `WR5`
-   cavities), persistent `TopoName` uniqueness, AND valid Stage V4b AP214 Ed.3 / AP242 curved &
-   hollow STEP v3 byte emission (`StepV3SceneValid` + `StepV3Wr5Valid`, with `CReal` cone bound
-   in `vkab_boolean_step_valid_cpi`)! -/
+   Stage V3 exact cleared bivariate SSI implicit curve exactness across all `25` ordered analytic
+   surface pairs (`vkSsi_implicit_curve_exact`);
+3. Exact Stage V4a CSG DAG point-in-solid `Set3` soundness (`vkab_classify_point_csg_sound`),
+   exact Track T2b Total Collins CAD Escalation Requicha `Set3` regularization
+   (`analyticTotal_conditional_totality_set3`), and exact Stage V4a Fast-Path coincident/internal
+   wall cancellation (`vkab_fast_wall_cancellation`);
+4. Exact Stage V4a watertight cellular topology (`vkab_shell_watertight_twin_involution`: degree-2
+   opposite-sense twin involution, no-slit linear edges, AIC 514 `WR5` outer/void cavity shells;
+   plus `∀ brTwins ∈ pinchTwins, AtotalPinchTwinsValid brTwins`), persistent `TopoName` global
+   uniqueness (`vkab_boolean_toponame_sound`), AND valid Stage V4b AP214 Ed.3 / AP242 curved &
+   hollow STEP v3 scene/WR5 validity (`StepV3SceneValid` + `StepV3Wr5Valid`, with `CReal` cone
+   `< cPi / 2` bound in `vkab_boolean_step_valid_cpi`). -/
 public theorem vkernel_total_analytic_boolean_soundness
     {pA pB g : List Int} {loA hiA loB hiB : VkAlgRat} {α β : CReal}
     (hA : vkAlgIsoBracket pA loA hiA α) (hB : vkAlgIsoBracket pB loB hiB β)
@@ -772,6 +841,27 @@ public theorem vkernel_total_analytic_boolean_soundness
     (hgCov : ∀ r : CReal, vkAlgEvalPoly1Real pA r = 0 → vkAlgEvalPoly1Real pB r = 0 →
       vkAlgEvalPoly1Real g r = 0)
     {sa sb : VkSsiSurfModel} (hsa : VkSsiSurfValid sa) (hsb : VkSsiSurfValid sb)
+    {sol : VkabSolidDescModel} (hSol : VkabSolidDescValid sol) (pt : VkabPt3Model)
+    (fastCells : List QcsgCellModel) (fastPatch : VkabPatchInModel)
+    {base : List AtotalBaseCell2DModel} {cells : List AtotalCadCell3Model}
+    {adjs : List AtotalCadAdjModel} {sheets : List AtotalSheetModel}
+    {branches : List AtotalBranchModel} {sectors : List AtotalJetSectorModel}
+    {verts : List AtotalVertStarModel} {incids : List AtotalVertIncidModel}
+    {A B K : Set3} {cellRegion : Nat → Set3} {opCad capF capT : Nat}
+    (hopCad : opCad ≤ 2) (hCadWf : AtotalCadWf base cells adjs)
+    (hSem : AtotalCad3DSemantic base cells A B K cellRegion)
+    (hSheets : AtotalSheetsWf (atotalRegularizeBool3D base cells adjs opCad) sheets)
+    (hBrWf : AtotalBranchesWf branches sectors.length verts.length)
+    (hSecVal : ∀ i (hi : i < sectors.length), atotalJetValid (sectors[i]'hi))
+    (hSecDist : ∀ (b : Nat) (hb : b < branches.length),
+      let br := branches[b]'hb
+      AtotalJetsDistinct ((sectors.drop br.sectorFirst).take br.sectorDeg))
+    (hSortedRings : ∀ sectors', atotalSortAllBranchesAux sectors branches = some sectors' →
+      AtotalAllBranchRingsWf (atotalRegularizeBool3D base cells adjs opCad) branches sectors')
+    (hVertStars : AtotalVertStarsOk (atotalRegularizeBool3D base cells adjs opCad)
+      sheets branches.length verts incids)
+    (hCapF : sheets.length ≤ capF ∧ capF ≤ atotalMaxSheets)
+    (hCapT : sectors.length ≤ capT ∧ capT ≤ atotalMaxSectors)
     {sh : VkabShellModel} {pinchTwins : List (List AtotalPinchTwinModel)} {stepFlags : Nat}
     (hCell : VkabWatertightCellular sh pinchTwins) (hFl : stepFlags ≤ stepV3MaxFlags)
     (hGeom : VkabShellStepGeomReady sh stepFlags)
@@ -787,6 +877,35 @@ public theorem vkernel_total_analytic_boolean_soundness
     (∀ u v : CReal,
       vkSsiProjectEvalReal sa sb u v = (0 : CReal) ↔
         vkSsiImplicitReal sb (vkSsiChartPtReal sa u v) = (0 : CReal)) ∧
+    (let pC : Pt3 := (CReal.ofRat (pt.x : Rat), CReal.ofRat (pt.y : Rat), CReal.ofRat (pt.z : Rat))
+     let cls := vkabClassifyPointCsg sol pt
+     (cls = vkabClassInside → vkabSolidSet3 sol pC) ∧
+     (cls = vkabClassOutside → ¬ vkabSolidSet3 sol pC) ∧
+     (cls = vkabClassInside ∨ cls = vkabClassOutside ∨ cls = vkabClassOnBoundary)) ∧
+    (∃ res : AtotalPipelineResult,
+      atotalRunPipeline base cells adjs sheets branches sectors opCad = some res ∧
+      SetEq3 (atotalKeptSolidSet3 base res.cells3 cellRegion) (RegOp (atotalOpOfNat opCad) A B)) ∧
+    (let q := vkabFastUpdatePatch fastCells fastPatch
+     let kp := (fastCells.getD fastPatch.cellPos default).kept
+     let kn := (fastCells.getD fastPatch.cellNeg default).kept
+     (kp = kn → q.onBoundary = 0 ∧ q.outOrient = 0) ∧
+     (fastPatch.coincSense ≠ 0 ∧ fastPatch.coincOwner = 1 → q.onBoundary = 0 ∧ q.outOrient = 0) ∧
+     (kp ≠ kn ∧ ¬ (fastPatch.coincSense ≠ 0 ∧ fastPatch.coincOwner = 1) →
+       q.onBoundary = 1 ∧ (q.outOrient = 1 ∨ q.outOrient = -1))) ∧
+    (sh.hes.length = sh.edges.length * 2 ∧
+     (∀ (h : Nat) (hh : h < sh.hes.length),
+       let he := sh.hes[h]'hh
+       let tw := sh.hes.getD he.twin default
+       he.twin < sh.hes.length ∧ he.twin ≠ h ∧
+       tw.twin = h ∧ tw.sense = 1 - he.sense ∧ tw.shellId = he.shellId) ∧
+     (∀ (e : Nat) (he : e < sh.edges.length),
+       (sh.edges[e]'he).curveKind = vkabCurveLine →
+       (sh.edges[e]'he).vStart ≠ (sh.edges[e]'he).vEnd) ∧
+     (∀ (solI : Nat) (hsol : solI < sh.solids.length),
+       let s := sh.solids[solI]'hsol
+       (sh.shells.getD s.shellStart default).isVoid = 0 ∧
+       ∀ k, 1 ≤ k → k < s.shellCnt → (sh.shells.getD (s.shellStart + k) default).isVoid = 1)) ∧
+    (∀ brTwins ∈ pinchTwins, AtotalPinchTwinsValid brTwins) ∧
     StepV3SceneValid (vkabShellToStepV3Scene sh stepFlags) ∧
     StepV3Wr5Valid (vkabShellToStepV3Scene sh stepFlags)
       (stepV3CanonicalSolidEnv (vkabShellToStepV3Scene sh stepFlags)) ∧
@@ -799,11 +918,19 @@ public theorem vkernel_total_analytic_boolean_soundness
           ((vkabEmitTopoNames opTopo srcs isVoids)[j]'hj).srcFace ∧
          ((vkabEmitTopoNames opTopo srcs isVoids)[i]'hi).patchId =
           ((vkabEmitTopoNames opTopo srcs isVoids)[j]'hj).patchId)) := by
+  have hAt := analyticTotal_conditional_totality_set3 hopCad hCadWf hSem hSheets hBrWf hSecVal
+    hSecDist hSortedRings hVertStars hCapF hCapT
+  obtain ⟨res, hRun, hSet, _⟩ := hAt.2
   have hStep := vkab_boolean_step_valid hCell.1 hFl hGeom
   have hTopo := vkab_boolean_toponame_sound (op := opTopo) hLin
   exact ⟨brepVKernelAnalyticBoolMod_ok, brepStepExportV3Mod_ok,
     vkAlg_algreal_cmp_exact hA hB hgA hgB hgCov,
     vkSsi_implicit_curve_exact sa sb hsa hsb,
+    vkab_classify_point_csg_sound hSol pt,
+    ⟨res, hRun, hSet⟩,
+    vkab_fast_wall_cancellation fastCells fastPatch,
+    vkab_shell_watertight_twin_involution hCell.1,
+    hCell.2,
     hStep.1, hStep.2.2.2.1, hTopo.2.2⟩
 
 /-! ## 5. 100% `#assert_std3` Compile-Time Axiom Guards -/

@@ -46,10 +46,13 @@
  *   2. `leanqbe_brep_vkab_eval_surf_sign(s, px, py, pz, inward)`:
  *      Fail-closed on `s == NULL`, `inward > 1`, out-of-range coords, or invalid `s`
  *      (returns `BREP_VKAB_EVAL_ERR = 2`). Otherwise returns exact sign `{-1, 0, +1}`.
+ *      Cone convention: `(cx, cy, cz)` is treated as the cone APEX with `tan(alpha) = r1 / r2`
+ *      (`r2^2 * (lx^2 + ly^2) - r1^2 * lz^2 = 0`; contrast `pack_step_v3_desc` below).
  *   3. `leanqbe_brep_vkab_eval_surf_grad(s, px, py, pz, out)`:
  *      Fail-closed on `s == NULL || out == NULL`, invalid `s`, or out-of-range coords
  *      (returns `3`). Non-NULL `out` must back writable 64-byte `BrepVkabGradOut` disjoint
- *      from `*s`. On `1`, writes exact 128-bit outward world gradient + sign + nonzero flag.
+ *      from `*s`. On `1`, writes exact 128-bit outward world gradient + sign + nonzero flag
+ *      (using the same cone apex & `tan(alpha) = r1 / r2` convention as `eval_surf_sign`).
  *   4. `leanqbe_brep_vkab_classify_point_csg(solid, pt, scratch, scratch_cap, out_class)`:
  *      Fail-closed on any NULL arg (returns `3`), invalid counts/DAG/coords (returns `3`),
  *      or `solid->n_nodes > scratch_cap` (returns `5`). Non-NULL `scratch` must back at
@@ -61,12 +64,14 @@
  *      `out` backs 96 writable bytes (`BrepVkabRayOut`: scratch grad + dot128 + class/cnt).
  *   6. `leanqbe_brep_vkab_check_trim_dcel2d(view)`:
  *      Fail-closed on NULL `view` or NULL backing arrays (returns `6`) or capacity overflow
- *      (returns `5`). Validates Stage V3 / Dcel2DCert twin involution, cycle partition, and
- *      planar Euler-Poincare `V - E + F = 1 + C` (`1` iff valid).
+ *      (returns `5`). Validates Stage V3 / Dcel2DCert twin involution, strictly increasing
+ *      canonical-minimum `rep_he` cycle partition (`prev_rep < rep`), and planar
+ *      Euler-Poincare `V - E + F = 1 + C` (`1` iff valid).
  *   7. `leanqbe_brep_vkab_detect_escalation(branches, n_branches, verts, n_verts, out_mask)`:
  *      Fail-closed on `out_mask == NULL`, NULL non-empty arrays, or count `> 16384`
  *      (returns `3`). Writes `0` for Fast-Path or nonzero bitmask (`1|2|4|8`) for CAD
- *      Escalation into `*out_mask` and returns `1`.
+ *      Escalation into `*out_mask` and returns `1` (`max_jet_ord >= 2` or
+ *      `BREP_VKAB_BR_TANGENT` sets `BREP_VKAB_ESC_HIGHER_JET (1)`).
  *   8. `leanqbe_brep_vkab_jet8_lt(a, b)`:
  *      Requires non-NULL readable 128-byte `BrepAtotalJetSector` pointers `a, b` with
  *      `jet_ord <= 8` and bounded jet terms. Returns `1` iff `a < b` in strict order, else `0`.
@@ -78,18 +83,25 @@
  *      capacities (`5`), or invalid witness/patch indices (`6`). Classifies 3-cells via CSG
  *      DAG, cancels internal & redundant coincident walls, and emits `BrepQcsgOutFace`s.
  *  11. `leanqbe_brep_vkab_decompose_branch_pinches(cells, n_cells, branches, n_br, secs, out)`:
- *      Fail-closed on NULL args (`6`), invalid ring/odd surviving parity (`6`), or
- *      `tot_twins > out->twins_cap` (`5`). Sorts each branch's `jet_ord <= 8` ring in-place
- *      and emits fixed-point-free manifold twin involutions for `2k`-sheet pinches.
+ *      `out->n_sectors` is a mandatory caller-supplied IN-field specifying the length of
+ *      `secs[]` (must satisfy `2 <= out->n_sectors <= len(secs)` and `<= 16384`; `out->n_twins`
+ *      is an OUT-field). Fail-closed on NULL args, out-of-range `out->n_sectors`, invalid ring,
+ *      or odd surviving parity (`6`), or `tot_twins > out->twins_cap` (`5`). Sorts each
+ *      branch's `jet_ord <= 8` ring in-place and emits fixed-point-free manifold twin
+ *      involutions for `2k`-sheet pinches.
  *  12. `leanqbe_brep_vkab_cad_escalate_regularize(inp, out)`:
- *      Fail-closed on NULL args (`3`), capacity overflow (`5`), or malformed CAD stack (`6`).
- *      Classifies open 3-cells, propagates Requicha closure to lower-dim cells (killing
- *      zero-measure tangent/dangling artifacts), and extracts surviving boundary sheets.
+ *      Fail-closed on NULL top-level `inp`/`out`, on-boundary witness point, or CSG eval error
+ *      (`3`), capacity overflow (`5`), or NULL sub-pointers (`inp->solid_a`, `inp->solid_b`,
+ *      `inp->base`, `inp->witnesses`, `inp->csg_scratch`, `out->cells3`, `out->bnd_faces`, or
+ *      NULL `adjs`/`sheets` when `n_adjs > 0`/`n_sheets > 0`), malformed CAD stack, or an open
+ *      3D cell passed as `adjs[a].low_cell` (`6`). Classifies open 3-cells, propagates Requicha
+ *      closure to lower-dim cells (killing zero-measure tangent/dangling artifacts), and
+ *      extracts surviving boundary sheets.
  *  13. `leanqbe_brep_vkab_check_vertex_stars(cells, n_cells, sheets, n_sheets, view)`:
  *      Fail-closed on NULL args or invalid/unbalanced vertex stars (`6`). Verifies `d >= 3`
  *      triple/high-valence vertex-star link-sphere balance (`in_deg == out_deg` per sheet).
  *  14. `leanqbe_brep_vkab_emit_toponames(lin, op, out, cap, out_cnt)`:
- *      Fail-closed on NULL args (`3`), `op > 2` (`3`), `n_entries > cap` (`5`), or duplicate
+ *      Fail-closed on NULL args (`6`), `op > 2` (`6`), `n_entries > cap` (`5`), or duplicate
  *      `(src_solid, src_face, patch_id)` (`6`). Writes `DIFF`/`WR5` parity-flipped names.
  *  15. `leanqbe_brep_vkab_check_shell_loops(hdr, bufs)`:
  *      Fail-closed on NULL args (`6`), capacity mismatch (`5`), or broken solid/shell/face/
@@ -102,11 +114,18 @@
  *      Fail-closed on NULL args (`6`), `step_flags > 3` (`6`), watertightness failure (`6`),
  *      or target capacity mismatch (`5`). Packs verified `VkAnalyticShell` directly into a
  *      Stage V4b `BrepStepV3Desc` (exact byte-for-byte ABI lock with `leanqbe_brep_stepv3_export`).
+ *      Cone convention: copies `(cx, cy, cz) * hdr->coord_scale` to `BrepStepV3Face.frame.orig`,
+ *      sets `r_major_s = face->cone_r_orig_s` (base radius at `frame.orig`), and sets
+ *      `r_minor_s = face->cone_semi_s` (semi-angle in `rad * scale`). For a truncated frustum
+ *      whose STEP origin differs from the apex, `BrepVkabSurf.(cx,cy,cz)` in the packed shell
+ *      must be the STEP origin matching `cone_r_orig_s` (whereas `eval_surf_sign` treats
+ *      `(cx,cy,cz)` as the cone apex with `tan(alpha) = r1 / r2`).
  *  18. `leanqbe_brep_vkab_run_analytic_bool(ctx)`:
  *      Top-level 1-GPR-arg verified total analytic Boolean orchestrator: dispatches
- *      `detect_escalation` -> Fast-Path OR Total CAD Escalation (+ optional pinch
+ *      `detect_escalation` -> Fast-Path (enforcing `fast_in->op == ctx->op`, else `6`) OR
+ *      Total CAD Escalation (enforcing `cad_in->op == ctx->op`, else `6`; plus optional pinch
  *      decomposition & vertex-star verification) -> optional `emit_toponames` ->
- *      `pack_step_v3_desc`. Fail-closed on NULL `ctx`, `op > 2`, or any stage error.
+ *      `pack_step_v3_desc`. Fail-closed on NULL `ctx`, `op > 2` (`3`), or any stage error.
  */
 #ifndef LEANQBE_BREP_VKERNEL_ANALYTIC_BOOL_PROTO_H
 #define LEANQBE_BREP_VKERNEL_ANALYTIC_BOOL_PROTO_H
@@ -275,7 +294,7 @@ typedef struct {
     uint64_t face_id;
     int64_t  t_num;
     uint64_t t_den;
-    int64_t  hit_x, hit_y, hit_z;
+    int64_t  hit_x, hit_y, hit_z; /* unscaled integer hit coords: t_den*(hit - p) == t_num*d */
     uint64_t in_trim;
 } BrepVkabRayHit;
 BREP_VKAB_STATIC_ASSERT(sizeof(BrepVkabRayHit) == 64, "BrepVkabRayHit must be 64 bytes");
@@ -368,8 +387,8 @@ BREP_VKAB_STATIC_ASSERT(sizeof(BrepVkabFastOut) == 64, "BrepVkabFastOut must be 
 typedef struct {
     BrepAtotalPinchTwin *twins;
     uint64_t             twins_cap;
-    uint64_t             n_twins;
-    uint64_t             n_sectors;
+    uint64_t             n_twins;   /* OUT: emitted manifold twin count */
+    uint64_t             n_sectors; /* IN:  caller-supplied len(secs[]) (2 <= n_sectors <= 16384) */
 } BrepVkabPinchOut;
 BREP_VKAB_STATIC_ASSERT(sizeof(BrepVkabPinchOut) == 32, "BrepVkabPinchOut must be 32 bytes");
 

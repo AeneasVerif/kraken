@@ -166,14 +166,17 @@ private theorem vkab_esc_br_fold_step (brs : List VkabSsiBranchInModel) (b : Nat
     let br := brs[b]'hb
     let acc := (brs.take b).foldl (fun acc x =>
       let a1 := if 2 ≤ x.maxJetOrd then acc ||| vkabEscHigherJet else acc
-      let a2 := if (x.flags &&& vkabBrCusp) ≠ 0 then a1 ||| vkabEscCusp else a1
+      let a1t := if (x.flags &&& vkabBrTangent) ≠ 0 then a1 ||| vkabEscHigherJet else a1
+      let a2 := if (x.flags &&& vkabBrCusp) ≠ 0 then a1t ||| vkabEscCusp else a1t
       if (x.flags &&& vkabBrCoincident) ≠ 0 then a2 ||| vkabEscCoincident else a2) 0
     let a1 := if 2 ≤ br.maxJetOrd then acc ||| vkabEscHigherJet else acc
-    let a2 := if (br.flags &&& vkabBrCusp) ≠ 0 then a1 ||| vkabEscCusp else a1
+    let a1t := if (br.flags &&& vkabBrTangent) ≠ 0 then a1 ||| vkabEscHigherJet else a1
+    let a2 := if (br.flags &&& vkabBrCusp) ≠ 0 then a1t ||| vkabEscCusp else a1t
     (if (br.flags &&& vkabBrCoincident) ≠ 0 then a2 ||| vkabEscCoincident else a2) =
     (brs.take (b + 1)).foldl (fun acc x =>
       let a1 := if 2 ≤ x.maxJetOrd then acc ||| vkabEscHigherJet else acc
-      let a2 := if (x.flags &&& vkabBrCusp) ≠ 0 then a1 ||| vkabEscCusp else a1
+      let a1t := if (x.flags &&& vkabBrTangent) ≠ 0 then a1 ||| vkabEscHigherJet else a1
+      let a2 := if (x.flags &&& vkabBrCusp) ≠ 0 then a1t ||| vkabEscCusp else a1t
       if (x.flags &&& vkabBrCoincident) ≠ 0 then a2 ||| vkabEscCoincident else a2) 0 := by
   rw [List.take_succ_eq_append_getElem hb, List.foldl_append, List.foldl_cons, List.foldl_nil]
 
@@ -268,7 +271,8 @@ public theorem vkab_detect_escalation_wp (Γ : Env) :
             · rintro _Jn2 ⟨⟩ _ rfl
               let stepBr : Nat → VkabSsiBranchInModel → Nat := fun acc x =>
                 let a1 := if 2 ≤ x.maxJetOrd then acc ||| vkabEscHigherJet else acc
-                let a2 := if (x.flags &&& vkabBrCusp) ≠ 0 then a1 ||| vkabEscCusp else a1
+                let a1t := if (x.flags &&& vkabBrTangent) ≠ 0 then a1 ||| vkabEscHigherJet else a1
+                let a2 := if (x.flags &&& vkabBrCusp) ≠ 0 then a1t ||| vkabEscCusp else a1t
                 if (x.flags &&& vkabBrCoincident) ≠ 0 then a2 ||| vkabEscCoincident else a2
               floop_inv
                 (inv := fun (msk, b, ()) ml =>
@@ -315,8 +319,10 @@ public theorem vkab_detect_escalation_wp (Γ : Env) :
                             let a0 := (brs.take b.toNat).foldl stepBr 0
                             let br := brs[b.toNat]'hbLt
                             let a1 := if 2 ≤ br.maxJetOrd then a0 ||| vkabEscHigherJet else a0
+                            let a1t := if (br.flags &&& vkabBrTangent) ≠ 0 then
+                              a1 ||| vkabEscHigherJet else a1
                             let a2 := if (br.flags &&& vkabBrCusp) ≠ 0 then
-                              a1 ||| vkabEscCusp else a1
+                              a1t ||| vkabEscCusp else a1t
                             let a3 := if (br.flags &&& vkabBrCoincident) ≠ 0 then
                               a2 ||| vkabEscCoincident else a2
                             apply wp_join_group (ts := [i64])
@@ -325,51 +331,70 @@ public theorem vkab_detect_escalation_wp (Γ : Env) :
                               sym =>
                                 fsteps_nogrp; ftactic =>
                                 apply wp_join_group (ts := [i64])
-                                  (P := fun (m2, ()) ml => m = ml ∧ m2 = BitVec.ofNat 64 a2)
-                                · rintro _J2 ⟨m2, ⟨⟩⟩ _ ⟨rfl, rfl⟩
+                                  (P := fun (m1t, ()) ml => m = ml ∧ m1t = BitVec.ofNat 64 a1t)
+                                · rintro _J1t ⟨m1t, ⟨⟩⟩ _ ⟨rfl, rfl⟩
                                   sym =>
                                     fsteps_nogrp; ftactic =>
                                     apply wp_join_group (ts := [i64])
-                                      (P := fun (m3, ()) ml => m = ml ∧ m3 = BitVec.ofNat 64 a3)
-                                    · rintro _J3 ⟨m3, ⟨⟩⟩ _ ⟨rfl, rfl⟩
+                                      (P := fun (m2, ()) ml => m = ml ∧ m2 = BitVec.ofNat 64 a2)
+                                    · rintro _J2 ⟨m2, ⟨⟩⟩ _ ⟨rfl, rfl⟩
+                                      sym =>
+                                        fsteps_nogrp; ftactic =>
+                                        apply wp_join_group (ts := [i64])
+                                          (P := fun (m3, ()) ml => m = ml ∧ m3 = BitVec.ofNat 64 a3)
+                                        · rintro _J3 ⟨m3, ⟨⟩⟩ _ ⟨rfl, rfl⟩
+                                          sym =>
+                                            fsteps_nogrp
+                                            · ftactic => omega
+                                            · ftactic =>
+                                                have hSt := vkab_esc_br_fold_step brs b.toNat hbLt
+                                                refine ⟨rfl, by omega, ?_, fun j hj hjL => ?_⟩
+                                                · rw [hb1]; exact congrArg (BitVec.ofNat 64) hSt
+                                                · by_cases hjb : j = b.toNat
+                                                  · subst hjb; exact ⟨hOrdLo, hOrdHi⟩
+                                                  · exact hPrev j (by omega) hjL
+                                        · intro _J3 _hJ3
+                                          sym =>
+                                            fsteps_nogrp
+                                            · ftactic =>
+                                                have hne : (br.flags &&& vkabBrCoincident) ≠ 0 :=
+                                                  (vkab_bv64_and_ne0_iff (k := 8) (by decide)).mp hc
+                                                exact ⟨rfl, by dsimp only [a3]
+                                                               simp only [hne]
+                                                               exact vkab_bv64_or_ofNat a2 4⟩
+                                            · ftactic =>
+                                                have hz : ¬ (br.flags &&& vkabBrCoincident) ≠ 0 :=
+                                                  fun h =>
+                                                    ((vkab_bv64_and_ne0_iff (k := 8)
+                                                      (by decide)).mpr h) hc
+                                                exact ⟨rfl, by dsimp only [a3]
+                                                               simp only [hz, ↓reduceIte]⟩
+                                    · intro _J2 _hJ2
                                       sym =>
                                         fsteps_nogrp
-                                        · ftactic => omega
                                         · ftactic =>
-                                            have hSt := vkab_esc_br_fold_step brs b.toNat hbLt
-                                            refine ⟨rfl, by omega, ?_, fun j hj hjL => ?_⟩
-                                            · rw [hb1]; exact congrArg (BitVec.ofNat 64) hSt
-                                            · by_cases hjb : j = b.toNat
-                                              · subst hjb; exact ⟨hOrdLo, hOrdHi⟩
-                                              · exact hPrev j (by omega) hjL
-                                    · intro _J3 _hJ3
-                                      sym =>
-                                        fsteps_nogrp
+                                            have hne : (br.flags &&& vkabBrCusp) ≠ 0 :=
+                                              (vkab_bv64_and_ne0_iff (k := 4) (by decide)).mp hc
+                                            exact ⟨rfl, by dsimp only [a2]; simp only [hne]
+                                                           exact vkab_bv64_or_ofNat a1t 2⟩
                                         · ftactic =>
-                                            have hne : (br.flags &&& vkabBrCoincident) ≠ 0 :=
-                                              (vkab_bv64_and_ne0_iff (k := 8) (by decide)).mp hc
-                                            exact ⟨rfl, by dsimp only [a3]
-                                                           simp only [hne]
-                                                           exact vkab_bv64_or_ofNat a2 4⟩
-                                        · ftactic =>
-                                            have hz : ¬ (br.flags &&& vkabBrCoincident) ≠ 0 :=
-                                              fun h =>
-                                                ((vkab_bv64_and_ne0_iff (k := 8) (by decide)).mpr h)
-                                                  hc
-                                            exact ⟨rfl, by dsimp only [a3]
-                                                           simp only [hz, ↓reduceIte]⟩
-                                · intro _J2 _hJ2
+                                            have hz : ¬ (br.flags &&& vkabBrCusp) ≠ 0 := fun h =>
+                                              ((vkab_bv64_and_ne0_iff (k := 4)
+                                                (by decide)).mpr h) hc
+                                            exact ⟨rfl, by
+                                              dsimp only [a2]; simp only [hz, ↓reduceIte]⟩
+                                · intro _J1t _hJ1t
                                   sym =>
                                     fsteps_nogrp
                                     · ftactic =>
-                                        have hne : (br.flags &&& vkabBrCusp) ≠ 0 :=
-                                          (vkab_bv64_and_ne0_iff (k := 4) (by decide)).mp hc
-                                        exact ⟨rfl, by dsimp only [a2]; simp only [hne]
-                                                       exact vkab_bv64_or_ofNat a1 2⟩
+                                        have hne : (br.flags &&& vkabBrTangent) ≠ 0 :=
+                                          (vkab_bv64_and_ne0_iff (k := 2) (by decide)).mp hc
+                                        exact ⟨rfl, by dsimp only [a1t]; simp only [hne]
+                                                       exact vkab_bv64_or_ofNat a1 1⟩
                                     · ftactic =>
-                                        have hz : ¬ (br.flags &&& vkabBrCusp) ≠ 0 := fun h =>
-                                          ((vkab_bv64_and_ne0_iff (k := 4) (by decide)).mpr h) hc
-                                        exact ⟨rfl, by dsimp only [a2]; simp only [hz, ↓reduceIte]⟩
+                                        have hz : ¬ (br.flags &&& vkabBrTangent) ≠ 0 := fun h =>
+                                          ((vkab_bv64_and_ne0_iff (k := 2) (by decide)).mpr h) hc
+                                        exact ⟨rfl, by dsimp only [a1t]; simp only [hz, ↓reduceIte]⟩
                             · intro _J1 _hJ1
                               sym =>
                                 fsteps_nogrp

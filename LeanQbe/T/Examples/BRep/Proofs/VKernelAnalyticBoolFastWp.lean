@@ -340,8 +340,8 @@ private theorem vkab_qcsgCellArrayAt_load_kept {base : BitVec 64} {cs : List Qcs
 private theorem vkab_fast_post_fail {rc : BitVec 64} (hne : rc ≠ BitVec.ofNat 64 vkabOk)
     {outPtr cPtr poPtr bfPtr : BitVec 64} {solA solB : VkabSolidDescModel}
     {wits : List VkabCellWitnessModel} {patches : List VkabPatchInModel}
-    {op cCap pCap bCap : Nat} {m' : Mem 64} :
-    VkabFastBuildPost rc outPtr cPtr poPtr bfPtr solA solB wits patches op cCap pCap bCap m' :=
+    {op cCap pCap bCap : Nat} {R : Mem 64 → Prop} {m' : Mem 64} :
+    VkabFastBuildPost rc outPtr cPtr poPtr bfPtr solA solB wits patches op cCap pCap bCap R m' :=
   ⟨fun h => absurd h hne, fun _ => hne⟩
 
 private theorem vkab_classifyPointCsg_le2 (sol : VkabSolidDescModel) (pt : VkabPt3Model) :
@@ -749,7 +749,7 @@ private theorem vkab_fast_finish_ok {outPtr cPtr poPtr bfPtr scrPtr : BitVec 64}
     let mF2 := storeMem mF1 i64 (outPtr + 56#64) canc
     storeOk m2 i64 (outPtr + 48#64) ∧ storeOk mF1 i64 (outPtr + 56#64) ∧
     VkabFastBuildPost 1#64 outPtr cPtr poPtr bfPtr solA solB wits patches op
-      cCap pCap bCap mF2 := by
+      cCap pCap bCap R mF2 := by
   have hOutSplit : VkabWord64Slots (outPtr + 48#64) 2 =
       (VkabWord64Slots (outPtr + 48#64) 1 ⋆ VkabWord64Slots (outPtr + 56#64) 1) := by
     have := vkab_word64Slots_append (outPtr + 48#64) 1 1
@@ -766,28 +766,21 @@ private theorem vkab_fast_finish_ok {outPtr cPtr poPtr bfPtr scrPtr : BitVec 64}
       (patches.length -
         (vkabFastExtractBnd (vkabFastBuildCells solA solB op wits) patches).length) :=
     vkab_bv64_eq_ofNat (by omega)
-  let Rfin := VkabWord64Slots (poPtr + BitVec.ofNat 64 (64 * patches.length)) 0 ⋆
+  let Qfin := VkabWord64Slots (poPtr + BitVec.ofNat 64 (64 * patches.length)) 0 ⋆
     VkabWord64Slots (bfPtr + BitVec.ofNat 64 (64 * outN.toNat))
       (8 * (patches.length - outN.toNat)) ⋆
-    cell64 outPtr cPtr ⋆ cell64 (outPtr + 8#64) (BitVec.ofNat 64 cCap) ⋆
-    cell64 (outPtr + 16#64) poPtr ⋆ cell64 (outPtr + 24#64) (BitVec.ofNat 64 pCap) ⋆
-    cell64 (outPtr + 32#64) bfPtr ⋆ cell64 (outPtr + 40#64) (BitVec.ofNat 64 bCap) ⋆
-    VkabWord64Slots scrPtr scrCap ⋆ R
+    VkabWord64Slots scrPtr scrCap
   have hFin := vkab_thaw_eq hRm (fperm% hmF2 :
-    ((cell64 (outPtr + 48#64) outN ⋆ cell64 (outPtr + 56#64) canc ⋆
+    ((cell64 outPtr cPtr ⋆ cell64 (outPtr + 8#64) (BitVec.ofNat 64 cCap) ⋆
+      cell64 (outPtr + 16#64) poPtr ⋆ cell64 (outPtr + 24#64) (BitVec.ofNat 64 pCap) ⋆
+      cell64 (outPtr + 32#64) bfPtr ⋆ cell64 (outPtr + 40#64) (BitVec.ofNat 64 bCap) ⋆
+      cell64 (outPtr + 48#64) outN ⋆ cell64 (outPtr + 56#64) canc ⋆
       VkabQcsgCellArrayAt cPtr (vkabFastBuildCells solA solB op wits) ⋆
       VkabQcsgPatchArrayAt poPtr
         (patches.map (vkabFastUpdatePatch (vkabFastBuildCells solA solB op wits))) ⋆
       VkabQcsgOutFaceArrayAt bfPtr
-        (vkabFastExtractBnd (vkabFastBuildCells solA solB op wits) patches) ⋆
-      (VkabWord64Slots (poPtr + BitVec.ofNat 64 (64 * patches.length)) 0 ⋆
-       VkabWord64Slots (bfPtr + BitVec.ofNat 64 (64 * outN.toNat))
-         (8 * (patches.length - outN.toNat)) ⋆
-       cell64 outPtr cPtr ⋆ cell64 (outPtr + 8#64) (BitVec.ofNat 64 cCap) ⋆
-       cell64 (outPtr + 16#64) poPtr ⋆ cell64 (outPtr + 24#64) (BitVec.ofNat 64 pCap) ⋆
-       cell64 (outPtr + 32#64) bfPtr ⋆ cell64 (outPtr + 40#64) (BitVec.ofNat 64 bCap) ⋆
-       VkabWord64Slots scrPtr scrCap)) ⋆ Eq mR) _)
-  exact ⟨Rfin, by rw [← hOutBv, ← hCncBv]; fperm hFin⟩
+        (vkabFastExtractBnd (vkabFastBuildCells solA solB op wits) patches) ⋆ Qfin) ⋆ Eq mR) _)
+  exact ⟨Qfin, by rw [← hOutBv, ← hCncBv]; fperm hFin⟩
 
 private theorem vkab_fast_next64 (p : BitVec 64) (i : Nat) :
     p + BitVec.ofNat 64 (64 * i) + BitVec.ofNat 64 (8 * 8) =
@@ -952,7 +945,7 @@ public theorem vkab_fast_build_cells_and_walls_wp (Γ : Env)
   dsimp only at hInNe hOutNe
   have hHold : VkabHold (∀ (rc : BitVec 64) (m' : Mem 64),
       (rc = 1#64 ∨ rc = 3#64 ∨ rc = 5#64 ∨ rc = 6#64) →
-      VkabFastBuildPost rc outPtr cPtr poPtr bfPtr solA solB wits patches op cCap pCap bCap m' →
+      VkabFastBuildPost rc outPtr cPtr poPtr bfPtr solA solB wits patches op cCap pCap bCap R m' →
       Q (rc, ()) m') := ⟨hQ⟩
   clear hQ
   have hF3 : VkabHold (∀ m', Q (3#64, ()) m') :=
@@ -1648,9 +1641,12 @@ public theorem vkab_decompose_branch_pinches_wp (Γ : Env)
       (rc = 1#64 → ∃ secs' : List AtotalJetSectorModel,
         atotalSortAllBranchesAux secs brs = some secs' ∧
         let twins' := atotalDecomposeAllPinches cells brs secs'
-        twins'.length ≤ twCap ∧ ∃ R' : Mem 64 → Prop,
-          (VkabJetSectorArrayAt sPtr secs' ⋆
-           cell64 (outPtr + 16#64) (BitVec.ofNat 64 twins'.length) ⋆ R') m') →
+        twins'.length ≤ twCap ∧
+        (VkabJetSectorArrayAt sPtr secs' ⋆
+         cell64 outPtr twPtr ⋆ cell64 (outPtr + 8#64) (BitVec.ofNat 64 twCap) ⋆
+         cell64 (outPtr + 16#64) (BitVec.ofNat 64 twins'.length) ⋆
+         cell64 (outPtr + 24#64) (BitVec.ofNat 64 secs.length) ⋆
+         VkabU32x8Slots twPtr twCap ⋆ R) m') →
       Q (rc, ()) m') := ⟨hQ⟩
   clear hQ
   have hF5 : VkabHold (∀ m', Q (5#64, ()) m') :=
@@ -2053,16 +2049,14 @@ public theorem vkab_decompose_branch_pinches_wp (Γ : Env)
         (fperm% hMemB : (VkabWord64Slots (outPtr + 16#64) 1 ⋆ _) ml)
       fsteps_straight; apply vkab_wp_store64 stTw; fsteps_straight
       have hTotBv := vkab_bv64_eq_ofNat hTwLen
-      let Rfin := VkabU32x8Slots twPtr twCap ⋆ cell64 outPtr twPtr ⋆
-        cell64 (outPtr + 8#64) (BitVec.ofNat 64 twCap) ⋆
-        cell64 (outPtr + 24#64) (BitVec.ofNat 64 secs.length) ⋆ R
       have hThaw := vkab_thaw_eq hRm (fperm% hmFin :
-        ((VkabJetSectorArrayAt sPtr secsCur ⋆ cell64 (outPtr + 16#64) totTw ⋆
-          (VkabU32x8Slots twPtr twCap ⋆ cell64 outPtr twPtr ⋆
-           cell64 (outPtr + 8#64) (BitVec.ofNat 64 twCap) ⋆
-           cell64 (outPtr + 24#64) (BitVec.ofNat 64 secs.length))) ⋆ Eq mR) _)
+        ((VkabJetSectorArrayAt sPtr secsCur ⋆
+          cell64 outPtr twPtr ⋆ cell64 (outPtr + 8#64) (BitVec.ofNat 64 twCap) ⋆
+          cell64 (outPtr + 16#64) totTw ⋆
+          cell64 (outPtr + 24#64) (BitVec.ofNat 64 secs.length) ⋆
+          VkabU32x8Slots twPtr twCap) ⋆ Eq mR) _)
       exact hHold.val 1#64 _ (Or.inl rfl) (fun _ =>
-        ⟨secsCur, hSortPrev, by omega, Rfin, by rw [← hTotBv]; fperm hThaw⟩)
+        ⟨secsCur, hSortPrev, by omega, by rw [← hTotBv]; fperm hThaw⟩)
 
 #assert_std3 vkab_decompose_branch_pinches_wp
 
