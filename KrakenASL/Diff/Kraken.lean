@@ -29,6 +29,8 @@ tag, for the harness's check of the known difference on tagged data addresses (G
 `lake exe kraken_asl_diff hwkind KIND SEED N` prints more such tests (tagged branches, misaligned
 SP, pairs straddling an unmapped chunk, CONSTRAINED UNPREDICTABLE shapes) for
 `translate/hw-session.py`, which checks in their inputs and judges hardware results.
+`lake exe kraken_asl_diff hwcfg CFG SEED N` prints tests with the spec's outcomes in other EL1
+configurations, for the session's `kvm` step (`hwCfgMain`).
 
 `lake exe kraken_asl_diff asm SEED COUNT` prints random instructions as Kraken's printer writes
 them, each with its address and the encoder's word, for `translate/check-encodings.py`, which
@@ -1137,12 +1139,141 @@ def hwKindMain (kind : String) (seed n : Nat) : IO UInt32 := do
       return 1
   return 0
 
+/-! ## Hardware tests under other EL1 configurations (`hwcfg`)
+
+`lake exe kraken_asl_diff hwcfg CFG SEED N` prints hardware tests for the `kvm` step of
+`translate/hw-session.py`, which runs them at EL0 in a small virtual machine whose EL1
+configuration is Linux's (`cal`) or differs from it in one control bit. Each line is as `hw`'s,
+with `spec` the spec's outcome from the witness in that configuration (`hwCfgState`), `specLinux`
+its outcome in Linux's (`witnessTbi`), and `cfg`. A spec fault names the exception and its
+syndrome's ISS (`runSpecIss`), so that an alignment fault can be told from a translation fault.
+
+- `cal`: Linux's configuration (`SCTLR_EL1.SA0` set, `TCR_EL1.TBI0` set): the first `N` tests of
+  `hw SEED`, which are the first `N` lines of the user-mode `main` data.
+- `align`: `SCTLR_EL1.A` set (outside `Inv.noAlignCheck`): `N` loads and stores per case of
+  `missp`, at any byte of the data memory, so most are misaligned.
+- `sa0`: `SCTLR_EL1.SA0` clear (outside `StackOK`): the `missp` tests (SP misaligned), each redrawn
+  unless the spec completes in this configuration.
+- `e0e`: `SCTLR_EL1.E0E` set (outside `Inv.littleEndian`): as `align`.
+- `tbi`: `TCR_EL1.TBI0` clear: the tagged loads and stores of `hwtag` and the tagged branches of
+  `hwkind tagbr`, with `addrTop`, the spec's `AddrTop` of the tagged address (the base register's
+  value or the branch target) in this configuration: 63, so the tag is part of the address. -/
+
+/-- `SCTLR_EL1` and `TCR_EL1` of the spec state of a configuration of `hwcfg`. -/
+def hwCfgRegs : String → Option (BitVec 64 × BitVec 64)
+  | "cal" => some (0x10, tbiTCR)
+  | "align" => some (0x12, tbiTCR)
+  | "sa0" => some (0x0, tbiTCR)
+  | "e0e" => some (0x1000010, tbiTCR)
+  | "tbi" => some (0x10, 0)
+  | _ => none
+
+/-- The witness with the given `SCTLR_EL1` and `TCR_EL1`. Test-only: no theorem is about it. -/
+def hwCfgState (sctlr tcr : BitVec 64) (s : MachineData) (pc : Int64) : St :=
+  { witnessCU witnessOracle s pc tcr with «_SCTLR_EL1» := sctlr }
+
+/-- `runSpec`, with the exception's syndrome (ISS) in a fault. -/
+def runSpecIss (e : Enc) (σ : St) (allOnes : Bool) (base : BitVec 64 := memBase) : Result :=
+  let pick := fun w => if allOnes then BitVec.allOnes w else 0
+  match (Arm.run e σ).eval pick (if allOnes then 1 else 0) with
+  | .ok (.ok ((), σ')) => .ok (specComps σ' base)
+  | .ok (.error (Exn.KrakenException x, _)) =>
+    .fault s!"exception {repr x.exc.exceptype} iss {hex x.exc.syndrome.iss.v}"
+  | .ok (.error (_, _)) => .fault "other exception"
+  | .error m => .specFail m
+
+/-- The spec's `AddrTop` of the EL0 address `a` in `σ`. -/
+def specAddrTop (σ : St) (a : BitVec 64) (instr : Bool) : String :=
+  match ((AddrTop ⟨64, a⟩ instr ⟨2, 0⟩).run σ).eval (fun w => (0 : BitVec w)) 0 with
+  | .ok (.ok (n, _)) => toString n
+  | _ => "?"
+
+/-- The `hwcfg` line of `t` in the configuration `cfg`. -/
+def hwCfgLine (cfg : String) (sctlr tcr : BitVec 64) (t : Test) (base : BitVec 64)
+    (target : Option Int64) (extra : String := "") : String :=
+  let p : Std.Rco Int64 := ⟨t.pc, t.pc + 4⟩
+  let σ := hwCfgState sctlr tcr t.s t.pc
+  let σl := witnessTbi t.s t.pc
+  let linux := s!"[{jsonComps (runSpecIss t.e σl false base)},{jsonComps (runSpecIss t.e σl true base)}]"
+  hwJson t (runKraken t.i t.s p false base) (runKraken t.i t.s p true base)
+    (runSpecIss t.e σ false base) (runSpecIss t.e σ true base)
+    (s!",\"kind\":\"kvm{cfg}\",\"cfg\":\"{cfg}\",\"specLinux\":{linux}" ++ extra) base target
+
+/-- The `hwcfg` mode. -/
+def hwCfgMain (cfg : String) (seed n : Nat) : IO UInt32 := do
+  let some (sctlr, tcr) := hwCfgRegs cfg
+    | IO.eprintln s!"hwcfg: unknown configuration {cfg} (cal, align, sa0, e0e, tbi)"
+      return 2
+  let mut g := mkStdGen seed
+  if cfg == "cal" then
+    -- as `hw`: the cases in turn, each retried until it has an encoding
+    let mut found := 0
+    while found < n do
+      let (t?, g') := (rndHwTest (found % 137)).run g
+      g := g'
+      let some t := t? | continue
+      found := found + 1
+      IO.println (hwCfgLine cfg sctlr tcr t memBase (hwTarget t))
+    return 0
+  -- (case, kind of draw): `rndHwTest`, `missp`, a tagged load or store, a tagged branch
+  let cases : List (Nat × String) := match cfg with
+    | "tbi" => hwTagCases.map (·, "tagdata") ++ (hwKindCases "tagbr").map (·, "tagbr")
+    | "sa0" => (hwKindCases "missp").map (·, "missp")
+    | _ => (hwKindCases "missp").map (·, "plain")
+  for (k, how) in cases do
+    let mut found := 0
+    let mut tries := 0
+    while found < n && tries < 100000 do
+      tries := tries + 1
+      let line? ← match how with
+        | "plain" => do
+          let (t?, g') := (rndHwTest k).run g
+          g := g'
+          pure (t?.map fun t => hwCfgLine cfg sctlr tcr t memBase (hwTarget t))
+        | "missp" => do
+          let (v?, g') := (rndHwKindTest "missp" k found).run g
+          g := g'
+          let some (t, base, target, _) := v? | pure none
+          let σ := hwCfgState sctlr tcr t.s t.pc
+          match runSpecIss t.e σ false base, runSpecIss t.e σ true base with
+          | .ok _, .ok _ => pure (some (hwCfgLine cfg sctlr tcr t base target))
+          | _, _ => pure none
+        | "tagdata" => do
+          let (t?, g') := (rndHwTest k).run g
+          g := g'
+          let some t := t? | pure none
+          let some x := hwTagReg? t | pure none
+          let v := (t.s.regs.getXReg x).toBitVec ||| BitVec.ofNat 64 (hwTag * 2 ^ 56)
+          let t := { t with s := { t.s with regs := t.s.regs.setXReg x v } }
+          let top := specAddrTop (hwCfgState sctlr tcr t.s t.pc) v false
+          pure (some (hwCfgLine cfg sctlr tcr t memBase (hwTarget t)
+            s!",\"tag\":{hwTag},\"tagReg\":{x.num},\"addrTop\":\"{top}\""))
+        | _ => do
+          let (v?, g') := (rndHwKindTest "tagbr" k found).run g
+          g := g'
+          let some (t, base, target, _) := v? | pure none
+          let some n := indirectReg t.e | pure none
+          let some x := xregs[n]? | pure none
+          let v := (t.s.regs.getXReg x).toBitVec
+          let top := specAddrTop (hwCfgState sctlr tcr t.s t.pc) v true
+          pure (some (hwCfgLine cfg sctlr tcr t base target
+            s!",\"tag\":{hwTag},\"tagReg\":{n},\"addrTop\":\"{top}\""))
+      let some line := line? | continue
+      found := found + 1
+      IO.println line
+    if found < n then
+      IO.eprintln s!"hwcfg {cfg}: case {k}: only {found} tests"
+      return 1
+  return 0
+
 end KrakenASL.Diff
 
 open KrakenASL KrakenASL.Diff in
 public def main (args : List String) : IO UInt32 := do
   if let "hwkind" :: kind :: r := args then
     return ← hwKindMain kind (r.getD 0 "1").toNat! (r.getD 1 "2").toNat!
+  if let "hwcfg" :: cfg :: r := args then
+    return ← hwCfgMain cfg (r.getD 0 "1").toNat! (r.getD 1 "2").toNat!
   let (hw, asm, rest) := match args with
     | "hw" :: r => (true, false, r)
     | "asm" :: r => (false, true, r)
