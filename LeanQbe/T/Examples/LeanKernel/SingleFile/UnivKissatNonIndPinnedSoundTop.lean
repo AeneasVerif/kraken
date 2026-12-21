@@ -33,11 +33,12 @@ declarations of `kissat10MkDecls 20 20` (`idx ∈ {3, 7, 8, 9}`: `UInt64`, `eval
      `SfStrictCtxWfMetaB43Discharged cfg Ψ`, `Std3DeclPolicy`, `LkDeclLevelsBound InBound8`,
      `TrEnvCastB7`, `EnvFreshAligned`, `CrMetaBaseWfB`, `GEnvModel`, and
      `DEnvModel ∧ DOneCtorProjSem` across all `idx ∈ {3, 7, 8, 9}`.
-2. **Pin 2 (Live `bvSolveVerifiedBin` Hit Bridge; pinned `lk_tc_accel_dispatch` lives in
-   `UnivKissatNonIndPinnedSoundDispatch`):**
+2. **Pin 2 (Live `bvSolveVerifiedBin` Hit Bridge parameterized by `hCb`; pinned fail-closed
+   miss-gate `lk_tc_accel_dispatch` lives in `UnivKissatNonIndPinnedSoundDispatch`):**
    - `sfKissatNonInd_pin2_bvSolve_hit_bridge`: specializes
-     `sfModeVAccelSoundPinned_bvSolve_selfClosed` to `idx ∈ {3, 7, 8, 9}` together with
-     `evalNativeBinRc = 20` and `bvSolveVerifiedBin` `ModuleOk` + `nativeBinRcSpecCore`.
+     `sfModeVAccelSoundPinned_bvSolve_selfClosed` (parameterized by `hCb`) to `idx ∈ {3, 7, 8, 9}`
+     together with `evalNativeBinRc = 20` and `bvSolveVerifiedBin` `ModuleOk` +
+     `nativeBinRcSpecCore`.
 3. **Pin 3 (`RoCallbackCodeAddrInj ro` → `CodeSpecAll` for `sfModeVNonIndPsi` & `sfCbOnlyRo`):**
    - `roCallbackCodeAddrInj_sfCbOnlyRo`:
      `RoCallbackCodeAddrInj ro → RoCallbackCodeAddrInj (sfCbOnlyRo ro)`.
@@ -307,10 +308,11 @@ theorem sfKissatNonInd_pin1_meta_all4 {idx : Nat} {decl : LkDecl}
 
 /-- **Pin 1 + 2 Live `bvSolveVerifiedBin` Hit Bridge on Kissat10 Non-Inductive Prefixes
 (`sfKissatNonInd_pin2_bvSolve_hit_bridge`):**
-specializes `sfModeVAccelSoundPinned_bvSolve_selfClosed` to any non-inductive Kissat10 prefix
-`idx ∈ {3, 7, 8, 9}` (discharging `EnvUsesOnlyDeclared` + `TcCastMeta InBound8` with LIVE
-`kissatPrefixOc idx ≠ False` automatically!), paired with unconditional
-`evalNativeBinRc = 20` on `bvSolveVerifiedBin` and `bvSolveVerifiedBin` `ModuleOk`! -/
+specializes `sfModeVAccelSoundPinned_bvSolve_selfClosed` (parameterized by the callback hit
+contract `hCb`) to any non-inductive Kissat10 prefix `idx ∈ {3, 7, 8, 9}` (discharging
+`EnvUsesOnlyDeclared` + `TcCastMeta InBound8` with LIVE `kissatPrefixOc idx ≠ False`
+automatically!), paired with unconditional `evalNativeBinRc = 20` on `bvSolveVerifiedBin` and
+`bvSolveVerifiedBin` `ModuleOk`! -/
 theorem sfKissatNonInd_pin2_bvSolve_hit_bridge
     {ns : Qbe3KernelNames} {C : NativeBinSyntaxCodec}
     {idx : Nat} {decl : LkDecl}
@@ -631,8 +633,8 @@ jointly discharges ALL 4 exact pins identified by `MR 117` across ALL 4 non-indu
 2. **Pin 1**: `EnvUsesOnlyDeclared`, `TcCastMeta InBound8`, live
    `kissatPrefixOc idx vNameString 0 0 1 0 0 ∧ kissatPrefixOc idx ≠ False`, and
    `SfStrictCtxWfMetaB43Discharged cfg Ψall` for all `idx ∈ {3, 7, 8, 9}`;
-3. **Pin 2**: unconditional `SfModeVAccelSoundPinned ro cfg Ψall` for every `cfg` (including LIVE
-   `cfg.base.hooks ≠ 0#64`!) across all `idx ∈ {3, 7, 8, 9}`;
+3. **Pin 2**: unconditional `SfModeVAccelSoundPinned ro cfg Ψall` (fail-closed miss-gate path) for
+   every `cfg` (including LIVE `cfg.base.hooks ≠ 0#64`!) across all `idx ∈ {3, 7, 8, 9}`;
 4. **Pin 4**: direct `0`-`hstepNoTc` `AddDeclPayloadCastB` on `sfModeVWireExtEnv` +
    `sfModeVNonIndPsi ... (sfCbOnlyRo ro)` + `sfKissatNonIndArenaExtFrame` +
    `SfScratchOwned (sfScratchOwn rt) [(216#64, st)]` across all `idx ∈ {3, 7, 8, 9}`! -/

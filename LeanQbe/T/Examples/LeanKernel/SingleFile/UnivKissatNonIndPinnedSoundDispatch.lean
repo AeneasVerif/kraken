@@ -22,14 +22,16 @@ Architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check tr
 
 - `sfKissatNonInd_pin2_modeVAccelPinned_all4`: unconditional
   `SfModeVAccelSoundPinned ro cfg (sfModeVNonIndPsi ... ro)` across `idx ∈ {3, 7, 8, 9}`
-  (including LIVE `cfg.base.hooks ≠ 0#64`!).
+  (including LIVE `cfg.base.hooks ≠ 0#64`!) covering the pinned fail-closed miss-gate path.
 - `SfPinnedHooksMem`, `SfLiveHooksFootprint`, `SfPinnedTcStateAt`: zero-structure root-fixed
-  TypeChecker state carrying `SfModeVAccelCbPinned ro cb cbCtx Fr.tcFr.mem`.
+  TypeChecker state carrying `SfModeVAccelCbPinned ro cb cbCtx Fr.tcFr.mem` (fail-closed miss-gate
+  callback-context precondition).
 - `sfPinned_accel_dispatch_spec`, `sfPinned_accel_dispatch_full_sound`,
   `sfPinned_accel_dispatch_master_sound`, & `sfKissatNonInd_pin2_accelDispatch_master_sound`:
   executes REAL compiled `lk_tc_accel_dispatch` in `725`-fn
   `sfMasterTcCbClosedEnv ro (sfModeVNonIndPsi ... ro)` across ALL 4 non-inductive declarations
-  `idx ∈ {3, 7, 8, 9}` with LIVE `hooks ≠ 0#64` and pinned `cb = pCb ∨ cb = pNbCb`!
+  `idx ∈ {3, 7, 8, 9}` with LIVE `hooks ≠ 0#64` and pinned `cb = pCb ∨ cb = pNbCb` (fail-closed
+  miss-gate path)!
 -/
 
 set_option autoImplicit false
@@ -149,8 +151,9 @@ public section
 (`sfKissatNonInd_pin2_modeVAccelPinned_all4`):**
 for ALL `idx ∈ {3, 7, 8, 9}`, ANY SingleFile module chain `(L1Mod, L2PlainMod, L2Mod, semL2Plain,
 semL2, ro)`, and ANY `cfg` (INCLUDING LIVE `cfg.base.hooks ≠ 0#64`!), discharges
-`SfModeVAccelSoundPinned ro cfg (sfModeVNonIndPsi ... ro)` directly from real compiled
-`lk_sf_mode_v_cb.body` and `lk_sf_native_bin_cb.body` (`0` `SfUnifiedCicMeta`!)! -/
+`SfModeVAccelSoundPinned ro cfg (sfModeVNonIndPsi ... ro)` along the pinned fail-closed miss-gate
+path directly from real compiled `lk_sf_mode_v_cb.body` and `lk_sf_native_bin_cb.body` (`0`
+`SfUnifiedCicMeta`!)! -/
 theorem sfKissatNonInd_pin2_modeVAccelPinned_all4
     {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 : Env → Env} {ro : RoState}
     {idx : Nat} {decl : LkDecl}
@@ -622,7 +625,8 @@ theorem sfPinned_accel_dispatch_master_sound {InBound bud env oc lkenv v okV}
 4 Non-Inductive Kissat10 Decls (`sfKissatNonInd_pin2_accelDispatch_master_sound`):**
 executes REAL compiled `lk_tc_accel_dispatch` directly inside
 `sfMasterTcCbClosedEnv ro (sfModeVNonIndPsi ... ro)` for ALL `idx ∈ {3, 7, 8, 9}`, supporting
-LIVE `cfg.base.hooks ≠ 0#64` with pinned `cb = pCb ∨ cb = pNbCb` (`0` `SfUnifiedCicMeta`!)! -/
+LIVE `cfg.base.hooks ≠ 0#64` with pinned `cb = pCb ∨ cb = pNbCb` under the fail-closed miss-gate
+callback-context precondition (`0` `SfUnifiedCicMeta`!)! -/
 theorem sfKissatNonInd_pin2_accelDispatch_master_sound
     {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 : Env → Env}
     (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2Mod semL2Plain semL2)

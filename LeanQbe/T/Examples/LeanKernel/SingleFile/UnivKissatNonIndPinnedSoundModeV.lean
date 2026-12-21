@@ -119,10 +119,12 @@ public section
 
 /-! ## 2. Pins 1 & 2: Pinned Mode-V / NativeBin Accel Soundness & Real-Compiled Discharge -/
 
-/-- **Pin 2 Callback-Address & Context Pin (`SfModeVAccelCbPinned`):**
+/-- **Pin 2 Callback-Address & Fail-Closed Miss-Gate Context Pin (`SfModeVAccelCbPinned`):**
 pins the accel hook callback pointer `cb` strictly to `ro.codeAddr "lk_sf_mode_v_cb" = some cb`
-OR `ro.codeAddr "lk_sf_native_bin_cb" = some cb`, together with the exact non-UB callback-context
-precondition (`cbCtx = 0#64` OR mapped `lkSfModeVCtxMem` / `lkSfNativeBinCtxMem` inside `Fcall`). -/
+OR `ro.codeAddr "lk_sf_native_bin_cb" = some cb`, together with the fail-closed miss-gate
+callback-context precondition (`cbCtx = 0#64` OR mapped `lkSfModeVCtxMem` / `lkSfNativeBinCtxMem`
+inside `Fcall` with a null or out-of-range gate field causing the compiled callback to fail closed
+to `0#64`). -/
 @[expose] def SfModeVAccelCbPinned (ro : RoState) (cb cbCtx : BitVec 64)
     (Fcall : Mem 64 → Prop) : Prop :=
   (ro.codeAddr "lk_sf_mode_v_cb" = some cb ∧
@@ -144,9 +146,10 @@ precondition (`cbCtx = 0#64` OR mapped `lkSfModeVCtxMem` / `lkSfNativeBinCtxMem`
 
 /-- **Pins 1 & 2 Non-Vacuous Pinned Mode-V Accel Soundness (`SfModeVAccelSoundPinned`):**
 exact pinned counterpart of `MR 67`'s `SfStrictModeVAccelSound` pinning `cb` to
-`ro.codeAddr "lk_sf_mode_v_cb"` or `ro.codeAddr "lk_sf_native_bin_cb"` (`SfModeVAccelCbPinned`),
-replacing vacuous `SfUnifiedCicMeta` with `EnvUsesOnlyDeclared env ∧ TcCastMeta` (which holds
-unconditionally on ALL 11 Kissat prefixes `k = 0..10` with LIVE `kissatPrefixOc k ≠ False`!)! -/
+`ro.codeAddr "lk_sf_mode_v_cb"` or `ro.codeAddr "lk_sf_native_bin_cb"` under the fail-closed
+miss-gate callback-context precondition (`SfModeVAccelCbPinned`), replacing vacuous
+`SfUnifiedCicMeta` with `EnvUsesOnlyDeclared env ∧ TcCastMeta` (which holds unconditionally on ALL
+11 Kissat prefixes `k = 0..10` with LIVE `kissatPrefixOc k ≠ False`!)! -/
 @[expose] def SfModeVAccelSoundPinned {InBound bud env oc lkenv v okV}
     (ro : RoState) (cfg : SfUnifiedTcCfg InBound bud env oc lkenv v okV)
     (Ψ : CodeSpecEnv) : Prop :=
@@ -300,8 +303,9 @@ private theorem sfModeVNonIndPsi_exec_nativeBin_cb_miss
 for ANY `(L1Mod, L2PlainMod, L2Mod, semL2Plain, semL2, ro)` and ANY `cfg` (including live
 `cfg.base.hooks ≠ 0#64` AND all 11 Kissat prefixes `k = 0..10` via `tcCastMeta_kissatPrefix`!)
 carrying `EnvUsesOnlyDeclared env ∧ TcCastMeta`, literal **`sfModeVNonIndPsi ... ro`** satisfies
-**`SfModeVAccelSoundPinned ro cfg (sfModeVNonIndPsi ... ro)`** directly through REAL COMPILED
-`lk_sf_mode_v_cb.body` and `lk_sf_native_bin_cb.body` (`0` mocks, `0` `SfUnifiedCicMeta`!)! -/
+**`SfModeVAccelSoundPinned ro cfg (sfModeVNonIndPsi ... ro)`** along the pinned fail-closed miss
+path directly through REAL COMPILED `lk_sf_mode_v_cb.body` and `lk_sf_native_bin_cb.body` (`0`
+mocks, `0` `SfUnifiedCicMeta`!)! -/
 theorem sfModeVAccelSoundPinned_of_modeVNonIndPsi
     {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 : Env → Env} {ro : RoState}
     {InBound bud env oc lkenv v okV}
@@ -492,9 +496,9 @@ theorem sfModeVAccelSoundPinned_of_modeVNonIndPsi
 /-- **Pin 1 + 2 Live `bvSolveVerifiedBin` Hit Bridge
 (`sfModeVAccelSoundPinned_bvSolve_selfClosed`):**
 lifts `MR 67`'s `sfStrict_modeV_bvSolveCb8_selfClosed` to `SfModeVAccelSoundPinned ro cfg Ψ`
-using `EnvUsesOnlyDeclared env ∧ TcCastMeta InBound8` (Pin 1, NO `SfUnifiedCicMeta`!) AND
-unconditional `bvSolveVerifiedBin` `ModuleOk` + `nativeBinRcSpecCore` via `MR 105`'s
-`bvSolve_universal_alignedSlabIndep`! -/
+(parameterized by the callback hit contract `hCb`) using `EnvUsesOnlyDeclared env ∧
+TcCastMeta InBound8` (Pin 1, NO `SfUnifiedCicMeta`!) AND unconditional `bvSolveVerifiedBin`
+`ModuleOk` + `nativeBinRcSpecCore` via `MR 105`'s `bvSolve_universal_alignedSlabIndep`! -/
 theorem sfModeVAccelSoundPinned_bvSolve_selfClosed
     {ns : Qbe3KernelNames} {C : NativeBinSyntaxCodec}
     {bud : VBudget} {env : SpecVEnv} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}

@@ -29,12 +29,15 @@ exact pins from `MR 117` non-vacuously across `idx ∈ {3, 7, 8, 9}`:
    `kissatPrefixOc idx vNameString 0 0 1 0 0 ∧ kissatPrefixOc idx ≠ False`, and
    `SfStrictCtxWfMetaB43Discharged` for ALL 4 non-inductive Kissat10 decls `idx ∈ {3, 7, 8, 9}`!
 2. **Pin 2 (LIVE `hooks ≠ 0#64` + Pinned `cb = pCb` AND `cb = pNbCb` on Concrete `Mem 64`):**
-   - Discharges `SfModeVAccelSoundPinned witBridgeRo (witKissatCfgModeV idx) Ψwit` across ALL 4
-     non-inductive Kissat10 decls `idx ∈ {3, 7, 8, 9}` with LIVE `hooks = sfuWitHooks ≠ 0#64`!
-   - Constructs concrete real-`Mem 64` states `m0_mv` (`cb = 0x800001C0#64 = lk_sf_mode_v_cb`)
-     and `m0_nb` (`cb = 0x800001D0#64 = lk_sf_native_bin_cb`) inhabiting `SfPinnedTcStateAt` with
-     `SfPinnedHooksMem witBridgeRo`, and executes REAL compiled `lk_tc_accel_dispatch` inside
-     `725`-fn `sfMasterTcCbClosedEnv witBridgeRo Ψwit` on BOTH pinned callbacks!
+   - Discharges `SfModeVAccelSoundPinned witBridgeRo (witKissatCfgModeV idx) Ψwit` (fail-closed
+     miss-gate path) across ALL 4 non-inductive Kissat10 decls `idx ∈ {3, 7, 8, 9}` with LIVE
+     `hooks = sfuWitHooks ≠ 0#64`!
+   - Constructs concrete real-`Mem 64` states `m0_mv` (explicitly exposing
+     `cell64 sfuWitHooks 0x800001C0#64` = `lk_sf_mode_v_cb`) and `m0_nb` (explicitly exposing
+     `cell64 sfuWitHooks 0x800001D0#64` = `lk_sf_native_bin_cb`) inhabiting `SfPinnedTcStateAt`
+     with `SfPinnedHooksMem witBridgeRo`, and executes REAL compiled `lk_tc_accel_dispatch` inside
+     `725`-fn `sfMasterTcCbClosedEnv witBridgeRo Ψwit` on `pSort0` (`Sort 0`, non-`.app` reject
+     branch) for BOTH pinned callbacks!
    - Witnesses `evalNativeBinRc = 20` + `bvSolveVerifiedBin` `ModuleOk` + `nativeBinRcSpecCore`!
 3. **Pin 3 (`RoCallbackCodeAddrInj witBridgeRo` → `CodeSpecAll Ψwit` & `sfCbOnlyRo`):**
    proves `RoCallbackCodeAddrInj witBridgeRo`, `CodeSpecAll Ψwit`,
@@ -466,12 +469,13 @@ new open structures, **ZERO** ISA imports, and `<= std3`:
 1. **Pin 1**: live `kissatPrefixOc idx vNameString 0 0 1 0 0 ∧ kissatPrefixOc idx ≠ False` +
    `EnvUsesOnlyDeclared` + `TcCastMeta InBound8` + `SfStrictCtxWfMetaB43Discharged` across ALL 4
    non-inductive Kissat10 declarations `idx ∈ {3, 7, 8, 9}`;
-2. **Pin 2**: `SfModeVAccelSoundPinned witBridgeRo (witKissatCfgModeV idx) Ψwit` with LIVE
-   `hooks = sfuWitHooks ≠ 0#64` across ALL 4 `idx ∈ {3, 7, 8, 9}`, PLUS real concrete `Mem 64`
-   execution of `725`-fn `sfMasterTcCbClosedEnv witBridgeRo Ψwit "lk_tc_accel_dispatch"` on BOTH
-   pinned callbacks (`cb = 0x800001C0#64 = lk_sf_mode_v_cb` AND
-   `cb = 0x800001D0#64 = lk_sf_native_bin_cb`), PLUS `evalNativeBinRc = 20` + `bvSolveVerifiedBin`
-   `ModuleOk`;
+2. **Pin 2**: `SfModeVAccelSoundPinned witBridgeRo (witKissatCfgModeV idx) Ψwit` (fail-closed
+   miss-gate path) with LIVE `hooks = sfuWitHooks ≠ 0#64` across ALL 4 `idx ∈ {3, 7, 8, 9}`, PLUS
+   concrete `Mem 64` states `m0_mv` (explicitly exposing `cell64 sfuWitHooks 0x800001C0#64` =
+   `lk_sf_mode_v_cb`) and `m0_nb` (explicitly exposing `cell64 sfuWitHooks 0x800001D0#64` =
+   `lk_sf_native_bin_cb`) executing `725`-fn `sfMasterTcCbClosedEnv witBridgeRo Ψwit
+   "lk_tc_accel_dispatch"` on `pSort0` (`Sort 0`, non-`.app` reject branch), PLUS
+   `evalNativeBinRc = 20` + `bvSolveVerifiedBin` `ModuleOk`;
 3. **Pin 3**: `RoCallbackCodeAddrInj witBridgeRo`, `CodeSpecAll Ψwit`,
    `CodeSpecAll (Ψmv (sfCbOnlyRo witBridgeRo))`, `SpecMono Ψwit`, and `CodeSpec.Conforms` on
    `sfCbOnlyRo witBridgeRo`;
@@ -510,6 +514,8 @@ theorem nv_kissat_nonInd_pinned_sound_zero_hyp :
         cfg.base.hooks ≠ 0#64 ∧
         witBridgeRo.codeAddr "lk_sf_mode_v_cb" = some 0x800001C0#64 ∧
         witBridgeRo.codeAddr "lk_sf_native_bin_cb" = some 0x800001D0#64 ∧
+        (∃ Rmv, (cell64 sfuWitHooks 0x800001C0#64 ⋆ Rmv) m0_mv) ∧
+        (∃ Rnb, (cell64 sfuWitHooks 0x800001D0#64 ⋆ Rnb) m0_nb) ∧
         SfPinnedTcStateAt cfg SfFVarStore.empty H0 R0 Fr0
           (SfPinnedHooksMem witBridgeRo cfg Fr0.tcFr.mem) .empty [] 100 m0_mv ∧
         SfPinnedTcStateAt cfg SfFVarStore.empty H0 R0 Fr0
@@ -604,8 +610,10 @@ theorem nv_kissat_nonInd_pinned_sound_zero_hyp :
   have mkPinnedMem : ∀ (cbNew : BitVec 64),
       (witBridgeRo.codeAddr "lk_sf_mode_v_cb" = some cbNew ∨
        witBridgeRo.codeAddr "lk_sf_native_bin_cb" = some cbNew) →
-      ∃ mPin : Mem 64, SfPinnedTcStateAt cfg SfFVarStore.empty H0 R0 Fr0
-        (SfPinnedHooksMem witBridgeRo cfg Fr0.tcFr.mem) .empty [] 100 mPin := by
+      ∃ mPin : Mem 64,
+        (∃ Rcb, (cell64 sfuWitHooks cbNew ⋆ Rcb) mPin) ∧
+        SfPinnedTcStateAt cfg SfFVarStore.empty H0 R0 Fr0
+          (SfPinnedHooksMem witBridgeRo cfg Fr0.tcFr.mem) .empty [] 100 mPin := by
     intro cbNew hBr
     obtain ⟨m1, hm1⟩ := cell64_swap_sep (vNew := cbNew)
       (by unfold lkAccelHooksMem at hmHook0; fperm hmHook0 :
@@ -624,10 +632,11 @@ theorem nv_kissat_nonInd_pinned_sound_zero_hyp :
       sep_mono (fun _ hx => Or.inr ⟨hHooksNe, cbNew, 0#64, ih0, wm0, hi0, mi0, rj0, hx,
         fun _ _ _ => hBr.elim (fun h => Or.inl ⟨h, Or.inl rfl⟩)
           (fun h => Or.inr ⟨h, Or.inl rfl⟩)⟩) hH2
-    exact ⟨m2, hFr0, dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, hdisjA, hSt, hcs, hfl, hcompat, hndV,
-      hch, hlp, hrlp, hng, hHeadEq0, by dsimp only [Fbase] at hPinH; fperm hPinH⟩
-  obtain ⟨m0_mv, hm0_mv⟩ := mkPinnedMem 0x800001C0#64 (Or.inl rfl)
-  obtain ⟨m0_nb, hm0_nb⟩ := mkPinnedMem 0x800001D0#64 (Or.inr rfl)
+    exact ⟨m2, ⟨_, by fperm hm2⟩, hFr0, dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, hdisjA, hSt, hcs,
+      hfl, hcompat, hndV, hch, hlp, hrlp, hng, hHeadEq0,
+      by dsimp only [Fbase] at hPinH; fperm hPinH⟩
+  obtain ⟨m0_mv, hCbMv, hm0_mv⟩ := mkPinnedMem 0x800001C0#64 (Or.inl rfl)
+  obtain ⟨m0_nb, hCbNb, hm0_nb⟩ := mkPinnedMem 0x800001D0#64 (Or.inr rfl)
   have hPinSoundV : SfModeVAccelSoundPinned witBridgeRo cfg Ψwit :=
     sfModeVAccelSoundPinned_of_modeVNonIndPsi cfg
       (wfStd3CastB7_kissatPrefix 20 0).usesOnlyDeclared hMeta.castMeta
@@ -729,7 +738,7 @@ theorem nv_kissat_nonInd_pinned_sound_zero_hyp :
   have hOc8 := (kissatPrefixOc_live_nonInd (idx := 8) rfl (fun _ _ _ _ h => by cases h)).1
   have hOc9 := (kissatPrefixOc_live_nonInd (idx := 9) rfl (fun _ _ _ _ h => by cases h)).1
   refine ⟨⟨fun idx decl hAt hNotInd => ?_, ⟨hOc3, hOc7, hOc8, hOc9⟩⟩,
-    ⟨⟨budC, oc, pSort0, pSort1, H0, m0_mv, m0_nb, hHooksNe, rfl, rfl,
+    ⟨⟨budC, oc, pSort0, pSort1, H0, m0_mv, m0_nb, hHooksNe, rfl, rfl, hCbMv, hCbNb,
       hm0_mv, hm0_nb, hExecMv, hExecNb⟩, hBv20, hBvMod⟩,
     ⟨hInj, hAll, hAllCb, hPsiM, sfCbOnlyRo_conforms Ψmv witBridgeRo⟩,
     ⟨hArena, hPin4Meta.2.1, hPin4Meta.2.2⟩⟩

@@ -23,7 +23,7 @@ meta import LeanQbe.T.Native.Std3Guard
 Architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
 `set_option autoImplicit false`, `0` `maxHeartbeats`, `<= std3`, `100%` direct `#assert_std3`,
 `0` `sorry`, `0` new open hypothesis structures) QBE/IR universal postcondition intersection core
-powering the Pin 3 (`CodeSpecAll`) discharge in `UnivKissatNonIndPinnedSoundModeV`:
+powering the Pin 3 (`CodeSpecAll`) discharge in `UnivKissatNonIndPinnedSoundPsi`:
 
 - `EnvAll`, `CodeSpecXMono`: universal non-empty postcondition conjunction and exit monotonicity.
 - `opCode_wp_all`, `func_wpRoInd_all`: full QBE opcode & `Func.wpRoInd` intersection theorems.
@@ -81,7 +81,7 @@ public section
     Ψ p as bs xs m Q X → Ψ p as bs xs m Q X'
 
 
-private theorem floatResultWp_all {ι : Type} [Nonempty ι] (f : Fmt)
+private theorem floatResultWp_all {ι : Type} (f : Fmt)
     (res : Float.Model.UnpackedFloat) {Ps : ι → BitVec f.width → Prop}
     (h : ∀ i, floatResultWp f res (Ps i)) :
     floatResultWp f res (fun r => ∀ i, Ps i r) := by
@@ -90,7 +90,7 @@ private theorem floatResultWp_all {ι : Type} [Nonempty ι] (f : Fmt)
   · intro i; have hi := h i; rw [hnan] at hi; exact hi
   · intro r hr i; have hi := h i; rw [hnan] at hi; exact hi r hr
 
-private theorem liftFloatRel1_all_clean {ι : Type} [Nonempty ι]
+private theorem liftFloatRel1_all_clean {ι : Type}
     (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
     ∀ (t : Ty) (a : Val t) (Ps : ι → Val t → Prop),
       (∀ i, liftFloatRel1 op t a (Ps i)) → liftFloatRel1 op t a (fun r => ∀ i, Ps i r) := by
@@ -106,7 +106,7 @@ private theorem liftFloatRel1_all_clean {ι : Type} [Nonempty ι]
       ihs a.1 _ h
     exact liftFloatRel1_mono op s a.1 _ _ (fun x hx => ihu a.2 _ hx) h1
 
-private theorem liftFloatRel2_all {ι : Type} [Nonempty ι]
+private theorem liftFloatRel2_all {ι : Type}
     (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat →
       Float.Model.UnpackedFloat) :
     ∀ (t : Ty) (a b : Val t) (Ps : ι → Val t → Prop),
@@ -121,7 +121,7 @@ private theorem liftFloatRel2_all {ι : Type} [Nonempty ι]
     have h1 := ihs a.1 b.1 _ h
     exact liftFloatRel2_mono op s a.1 b.1 _ _ (fun x hx => ihu a.2 b.2 _ hx) h1
 
-private theorem liftFloatRel3_all {ι : Type} [Nonempty ι]
+private theorem liftFloatRel3_all {ι : Type}
     (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat →
       Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
     ∀ (t : Ty) (a b c : Val t) (Ps : ι → Val t → Prop),
@@ -136,7 +136,7 @@ private theorem liftFloatRel3_all {ι : Type} [Nonempty ι]
     have h1 := ihs a.1 b.1 c.1 _ h
     exact liftFloatRel3_mono op s a.1 b.1 c.1 _ _ (fun x hx => ihu a.2 b.2 c.2 _ hx) h1
 
-private theorem convertFloat_all {ι : Type} [Nonempty ι] (f g : Fmt) (a : BitVec f.width)
+private theorem convertFloat_all {ι : Type} (f g : Fmt) (a : BitVec f.width)
     {Ps : ι → BitVec g.width → Prop} (h : ∀ i, convertFloat f g a (Ps i)) :
     convertFloat f g a (fun r => ∀ i, Ps i r) := by
   dsimp only [convertFloat] at h ⊢
@@ -146,7 +146,7 @@ private theorem convertFloat_all {ι : Type} [Nonempty ι] (f g : Fmt) (a : BitV
   | zero _ => intro i; have hi := h i; rw [hu] at hi; exact hi
   | infinity _ => intro i; have hi := h i; rw [hu] at hi; exact hi
 
-private theorem convertFloatTree_all {ι : Type} [Nonempty ι] :
+private theorem convertFloatTree_all {ι : Type} :
     ∀ (s d : Ty) (a : Val s) (Ps : ι → Val d → Prop),
       (∀ i, convertFloatTree s d a (Ps i)) → convertFloatTree s d a (fun r => ∀ i, Ps i r) := by
   intro s
