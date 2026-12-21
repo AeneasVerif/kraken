@@ -221,10 +221,9 @@ if command -v freecadcmd >/dev/null 2>&1; then
     "$BUILD_DIR/v5b_fillet_step/manifest.json"
 fi
 
-echo "=== 2q. Running Stage V5c Strict Verified-Only Dune 3D Host Suite + Binary Audit + Optional Freeform Plugin Archive ==="
-make -C "$BREP_ROOT/runtime" BUILD_DIR="$BUILD_DIR" X64_OBJ_DIR="$BUILD_DIR" libbrep_freeform_certified.a
+echo "=== 2q. Building Stage V5c Optional Certified Freeform NURBS Plugin Archive (libbrep_freeform_certified.a) ==="
+make -C "$BREP_ROOT/runtime" BUILD_DIR="$BUILD_DIR" VERIFIED_X64_OBJ_DIR="$BUILD_DIR" X64_OBJ_DIR="$BUILD_DIR" libbrep_freeform_certified.a
 ar t "$BUILD_DIR/libbrep_freeform_certified.a"
-make -C "$BREP_ROOT/adapters/dune3d" BUILD_DIR="$BUILD_DIR" X64_OBJ_DIR="$BUILD_DIR" strict_test
 
 echo "=== 2r. Emitting & running Stage V3 verified NativeBRepVKernelCurvedSsi x86-64 suite (8 exports / 30 fns, zero brep_exact_core.c) ==="
 VKSSI_S="$BUILD_DIR/verified_brep_vkssi_x64.S"
@@ -281,6 +280,61 @@ gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -DBREP_EXPECT_WE
   "$SCRIPT_DIR/verified_vkernel_analytic_bool_e2e_test.c" \
   -o "$BUILD_DIR/verified_vkernel_analytic_bool_weaklink_test"
 "$BUILD_DIR/verified_vkernel_analytic_bool_weaklink_test"
+
+echo "=== 2u. Building unified libvbrep.a & running Stage V5d 600-seed verified CSG fuzzer (-O3, ASan, TSan) ==="
+V5D_OBJS="$BUILD_DIR/v5d_x64_objs"
+mkdir -p "$V5D_OBJS" "$BUILD_DIR/v5d_fuzz_step"
+for f in "$PPROD_O" "$XFORM_O" "$MINKP_O" "$PBT_O" "$VKPOLY_O" "$VKALG_O" \
+         "$QCSG_O" "$ATOTAL_O" "$VKAB_O" "$VKHLR_O" "$VKF_O" \
+         "$STEP_EXP_O" "$STEPV3_O" "$STEP_VER_O" "$BSP3D_O" "$DCEL_O"; do
+  ln -sf "$f" "$V5D_OBJS/$(basename "$f")"
+done
+ln -sf "$VKSSI_O" "$V5D_OBJS/verified_brep_vkernel_curved_ssi_x64.o"
+SLVS2_S="$BUILD_DIR/verified_slvs2_krawczyk_x64.S"
+SLVS2_O="$V5D_OBJS/verified_slvs2_krawczyk_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitSlvs2Asm.lean --out "$SLVS2_S" --stats)
+gcc -c "$SLVS2_S" -o "$SLVS2_O"
+make -C "$BREP_ROOT/runtime" BUILD_DIR="$BUILD_DIR/v5d_rt" VERIFIED_X64_OBJ_DIR="$V5D_OBJS" libvbrep.a
+V5D_AUDIT="$BREP_ROOT/scripts/check_strict_verified_only.sh"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_STRICT_VERIFIED_ONLY -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_vkernel_csg_fuzzer.c" \
+  -Wl,--whole-archive "$BUILD_DIR/v5d_rt/libvbrep.a" -Wl,--no-whole-archive \
+  -o "$BUILD_DIR/verified_vkernel_csg_fuzzer" -lpthread -lm
+bash "$V5D_AUDIT" --expect-v5d --allow-no-slvs2 "$BUILD_DIR/verified_vkernel_csg_fuzzer"
+"$BUILD_DIR/verified_vkernel_csg_fuzzer" --seeds 600 --step-dir "$BUILD_DIR/v5d_fuzz_step"
+if command -v freecadcmd >/dev/null 2>&1; then
+  PYTHONDONTWRITEBYTECODE=1 freecadcmd "$SCRIPT_DIR/verify_minkowski_freecad.py" \
+    "$BUILD_DIR/v5d_fuzz_step/manifest.json"
+fi
+gcc -std=c11 -O1 -g -fsanitize=address,undefined,leak -Wall -Wextra -Werror \
+  -DBREP_STRICT_VERIFIED_ONLY -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_vkernel_csg_fuzzer.c" \
+  -Wl,--whole-archive "$BUILD_DIR/v5d_rt/libvbrep.a" -Wl,--no-whole-archive \
+  -o "$BUILD_DIR/verified_vkernel_csg_fuzzer_asan" -lpthread -lm
+ASAN_OPTIONS=detect_leaks=1 "$BUILD_DIR/verified_vkernel_csg_fuzzer_asan" --seeds 600
+gcc -std=c11 -O1 -g -fsanitize=thread -Wall -Wextra -Werror \
+  -DBREP_STRICT_VERIFIED_ONLY -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_vkernel_csg_fuzzer.c" \
+  -Wl,--whole-archive "$BUILD_DIR/v5d_rt/libvbrep.a" -Wl,--no-whole-archive \
+  -o "$BUILD_DIR/verified_vkernel_csg_fuzzer_tsan" -lpthread -lm
+"$BUILD_DIR/verified_vkernel_csg_fuzzer_tsan" --seeds 600 --threads 4
+
+echo "=== 2v. Running Stage V5d strict cutover cross-audits (Dune 3D, SolveSpace, pybrep_query, OSS corpus) ==="
+make -C "$BREP_ROOT/adapters/dune3d" BUILD_DIR="$BUILD_DIR/v5d_d3d" \
+  VERIFIED_X64_OBJ_DIR="$V5D_OBJS" strict_test strict_test_asan
+bash "$V5D_AUDIT" --expect-v5d --allow-no-slvs2 "$BUILD_DIR/v5d_d3d/strict_vkernel_standalone_test"
+make -C "$BREP_ROOT/adapters/solvespace" BUILD_DIR="$BUILD_DIR/v5d_slvs" \
+  VERIFIED_X64_OBJ_DIR="$V5D_OBJS" strict_test strict_test_asan
+bash "$V5D_AUDIT" --expect-v5d --forbid-solvespace-srf "$BUILD_DIR/v5d_slvs/strict_solvespace_vkernel_test"
+PY_STRICT_CACHE="$BUILD_DIR/v5d_pybrep_cache"
+mkdir -p "$PY_STRICT_CACHE"
+VERIFIED_X64_OBJ_DIR="$V5D_OBJS" PYBREP_CACHE_DIR="$PY_STRICT_CACHE" PYTHONDONTWRITEBYTECODE=1 \
+  python3 -B "$BREP_ROOT/Query/python/_build.py" --strict-verified-only --force
+bash "$V5D_AUDIT" --expect-v5d --allow-shared-lib "$PY_STRICT_CACHE/libpybrep_strict.so"
+VERIFIED_X64_OBJ_DIR="$V5D_OBJS" PYBREP_CACHE_DIR="$PY_STRICT_CACHE" PYTHONDONTWRITEBYTECODE=1 \
+  python3 -B "$BREP_ROOT/Query/python/test_pybrep_strict.py"
+VERIFIED_X64_OBJ_DIR="$V5D_OBJS" PYBREP_CACHE_DIR="$PY_STRICT_CACHE" PYTHONDONTWRITEBYTECODE=1 \
+  python3 -B "$SCRIPT_DIR/oss_corpus/test_oss_corpus.py"
 
 echo "=== 3. Running FreeCAD adapter + TNP test suite (live verified x86-64) ==="
 make -C "$BREP_ROOT/adapters/freecad" BUILD_DIR="$BUILD_DIR" X64_OBJ="$PURE_O" \
