@@ -57,17 +57,17 @@ namespace PlvRISCV
 @[simp] def plvU32 {w : Nat} (x : BitVec w) : BitVec w :=
   (x.setWidth 32).zeroExtend w
 
-/-- `Zmod.slu` (`sll` in `MkMachineWidth.v`). -/
+/-- `Zmod.slu` (`sll` in `MkMachineWidth.v`, unmasked shift left). -/
 @[simp] def plvSll {w : Nat} (x : BitVec w) (n : Int) : BitVec w :=
-  x <<< (n.toNat % w)
+  x <<< n.toNat
 
-/-- `Zmod.sru` (`srl` in `MkMachineWidth.v`). -/
+/-- `Zmod.sru` (`srl` in `MkMachineWidth.v`, unmasked logical shift right). -/
 @[simp] def plvSrl {w : Nat} (x : BitVec w) (n : Int) : BitVec w :=
-  x.ushiftRight (n.toNat % w)
+  x.ushiftRight n.toNat
 
-/-- `Zmod.srs` (`sra` in `MkMachineWidth.v`). -/
+/-- `Zmod.srs` (`sra` in `MkMachineWidth.v`, unmasked arithmetic shift right). -/
 @[simp] def plvSra {w : Nat} (x : BitVec w) (n : Int) : BitVec w :=
-  x.sshiftRight (n.toNat % w)
+  x.sshiftRight n.toNat
 
 /-- `regToShamt5` (`x mod 32`). -/
 @[simp] def regToShamt5 {w : Nat} (x : BitVec w) : Int :=
@@ -94,8 +94,9 @@ inductive PlvFault (w : Nat)
   deriving DecidableEq, Repr
 
 /-- Architectural machine state for `mit-plv/riscv-coq` (`w ∈ {32, 64}`).
-`regs 0` is always read as `0` and writes to `r ≤ 0` or `r ≥ 32` are ignored,
-matching `riscv-coq`'s `getRegister`/`setRegister` convention. -/
+`regs 0` is always read as `0`, and writes to `r = 0` (or outside `1..31`) leave `regs` unchanged.
+(In `Platform/Minimal.v`, out-of-range register indices `< 0` or `≥ 32` call `fail_hard`; decoded
+instructions always carry indices in `0..31`.) -/
 structure PlvState (w : Nat) where
   regs   : Int → BitVec w
   pc     : BitVec w

@@ -298,9 +298,12 @@ theorem riscvDivuSemi_eq (x y : BitVec 32) :
       exact beq_iff_eq.mpr (BitVec.eq_of_toNat_eq h0)
     rw [ite_eq_right_iff.mpr (fun h => absurd h hy0)]
     apply BitVec.eq_of_toNat_eq
+    have hfdiv : Int.fdiv (x.toNat : Int) (y.toNat : Int) = (x.toNat : Int) / (y.toNat : Int) :=
+      Int.fdiv_eq_ediv_of_nonneg _ (Int.natCast_nonneg _)
     have hdiv : (x.toNat : Int) / (y.toNat : Int) = ((x.toNat / y.toNat : Nat) : Int) :=
       (Int.natCast_ediv x.toNat y.toNat).symm
     simp only [Word.wrepr, Word.wunsigned, BitVec.toNat_ofInt, BitVec.toNat_udiv]
+    rw [hfdiv]
     change ((x.toNat : Int) / (y.toNat : Int) % ((2 ^ 32 : Nat) : Int)).toNat = x.toNat / y.toNat
     rw [hdiv, ← Int.natCast_emod, Int.toNat_natCast]
     have hlt : x.toNat / y.toNat < 2 ^ 32 := Nat.lt_of_le_of_lt (Nat.div_le_self _ _) x.isLt
@@ -371,9 +374,12 @@ theorem riscvRemuSemi_eq_of_ne_zero (x y : BitVec 32) (hy : y ≠ 0#32) :
   simp only [hyb, Bool.false_eq_true, ↓reduceIte]
   rw [ite_eq_right_iff.mpr (fun h => absurd h hy0)]
   apply BitVec.eq_of_toNat_eq
+  have hfmod : Int.fmod (x.toNat : Int) (y.toNat : Int) = (x.toNat : Int) % (y.toNat : Int) :=
+    Int.fmod_eq_emod_of_nonneg _ (Int.natCast_nonneg _)
   have hmod : (x.toNat : Int) % (y.toNat : Int) = ((x.toNat % y.toNat : Nat) : Int) :=
     (Int.natCast_emod x.toNat y.toNat).symm
   simp only [Word.wrepr, Word.wunsigned, BitVec.toNat_ofInt, BitVec.toNat_umod]
+  rw [hfmod]
   change ((x.toNat : Int) % (y.toNat : Int) % ((2 ^ 32 : Nat) : Int)).toNat = x.toNat % y.toNat
   rw [hmod, ← Int.natCast_emod, Int.toNat_natCast]
   have hlt : x.toNat % y.toNat < 2 ^ 32 := Nat.lt_of_le_of_lt (Nat.mod_le _ _) x.isLt

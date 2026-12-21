@@ -95,13 +95,13 @@ def wmulhs {ws : WSize} (x y : BitVec ws.bits) : BitVec ws.bits :=
 def wmulhsu {ws : WSize} (x y : BitVec ws.bits) : BitVec ws.bits :=
   highBits ws (wsigned x * wunsigned y)
 
-/-- Coq's `Z.div` (`p / 0 = 0`; Euclidean `Int.ediv` for `q > 0`). -/
+/-- Coq's `Z.div` (`p / 0 = 0`; floor division `Int.fdiv` for `q ≠ 0`). -/
 @[simp] def zDiv (p q : Int) : Int :=
-  if q = 0 then 0 else Int.ediv p q
+  if q = 0 then 0 else Int.fdiv p q
 
-/-- Coq's `Z.modulo` (`p mod 0 = 0`; Euclidean `Int.emod` for `q > 0`). -/
+/-- Coq's `Z.modulo` (`p mod 0 = 0`; floor modulo `Int.fmod` for `q ≠ 0`). -/
 @[simp] def zModulo (p q : Int) : Int :=
-  if q = 0 then 0 else Int.emod p q
+  if q = 0 then 0 else Int.fmod p q
 
 /-- Coq's `Z.quot` (`Z.quot p 0 = 0`; truncated-toward-zero `Int.tdiv`). -/
 @[simp] def zQuot (p q : Int) : Int :=

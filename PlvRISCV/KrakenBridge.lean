@@ -16,9 +16,10 @@ and `Kraken.RISCV` for both RV32IM (`w = 32`) and RV64IM (`w = 64`), and proves 
 counterexample witnesses for genuine semantic discrepancies:
 1. `ExecuteM64.v` (`Divw`, `Divuw`, `Remw`, `Remuw`): `riscv-coq` performs 64-bit division/rem
    on full 64-bit registers and only then calls `s32`, whereas RISC-V ISA & Kraken truncate inputs
-   to 32 bits before dividing.
-2. Alignment: `DefaultRiscvState` (`strictAlign = false`) matches Kraken `hasZicclsm = true`,
-   while `translate_with_alignment_check` (`strictAlign = true`) matches `hasZicclsm = false`.
+   to 32 bits before dividing. (We also prove conditional equivalence on canonical 32-bit inputs.)
+2. Alignment: `translate_with_alignment_check` (`strictAlign = true`) matches Kraken's strict
+   natural alignment, whereas `DefaultRiscvState` (`strictAlign = false`) allows unaligned
+   accesses (witnessed by `plv_default_unaligned_discrepancy`).
 3. `Lui`/`Auipc`: `riscv-coq` expects pre-shifted 32-bit immediates (`imm << 12`), whereas
    Kraken's `Operation.LUI`/`AUIPC` takes the unshifted 20-bit immediate and shifts left by 12.
 -/
@@ -31,7 +32,7 @@ open Kraken.RISCV
 
 /-! ## Configuration & State Relation -/
 
-@[simp, reducible] def plvCfg (xlen : Xlen) (_strictAlign : Bool := false) : Config :=
+@[simp, reducible] def plvCfg (xlen : Xlen) : Config :=
   { xlen := xlen
     hasM := true
     hasC := false }
@@ -116,7 +117,7 @@ def kExecOp [Kraken.Labels] (cfg : Config) (op : Operation) (p : Std.Rco Int64)
 
 /-! ## Arithmetic Equivalence Lemmas (`PlvRISCV` ↔ `Kraken.RISCV`) -/
 
-private theorem zToReg_eq_imm [Kraken.Labels] (w : Nat) (hw : w ≤ 64) (imm : Int64)
+theorem zToReg_eq_imm [Kraken.Labels] (w : Nat) (hw : w ≤ 64) (imm : Int64)
     (p : Std.Rco Int64) :
     zToReg w imm.toInt = ((ConstExpr.int64 imm).interp! p).toBitVec.setWidth w := by
   apply BitVec.eq_of_toNat_eq
@@ -142,6 +143,28 @@ private theorem zToReg_eq_imm [Kraken.Labels] (w : Nat) (hw : w ≤ 64) (imm : I
       rw [hpoww, ← Int.natCast_emod, Int.toNat_natCast]
   have hpoww : ((2 ^ w : Nat) : Int) = (2 : Int) ^ w := Int.natCast_pow 2 w
   rw [hpoww, ← h1]
+
+theorem StateRel.stepNormal {cfg : Config} {ps : PlvState cfg.bits} {ks : MachineData cfg.bits}
+    {pc : Int64} (h : StateRel cfg ps ks pc) :
+    StateRel cfg
+      { ps with pc := ps.nextPc, nextPc := ps.nextPc + zToReg cfg.bits 4 } ks (pc + 4) where
+  regs_eq := h.regs_eq
+  mem_eq := h.mem_eq
+  pc_eq := h.npc_eq
+  npc_eq := by
+    rw [h.npc_eq]
+    have h4 : (Int64.toBitVec 4).toNat = 4 := rfl
+    rcases cfg with ⟨xlen, _, _, _, _, _, _, _, _, _, _, _, _⟩
+    cases xlen
+    · apply BitVec.eq_of_toNat_eq
+      simp only [Config.bits, Xlen.bits, zToReg, BitVec.toNat_add, BitVec.toNat_setWidth,
+        Int64.toBitVec_add, BitVec.toNat_ofInt, h4]
+      omega
+    · apply BitVec.eq_of_toNat_eq
+      simp only [Config.bits, Xlen.bits, zToReg, BitVec.toNat_add, BitVec.toNat_setWidth,
+        Int64.toBitVec_add, BitVec.toNat_ofInt, h4]
+      omega
+  align_eq := h.align_eq
 
 private theorem plvHighBits_eq_extract (w : Nat) (_hw : 0 < w) (z : Int) :
     plvHighBits w z = (BitVec.ofInt (w + w) z).extractLsb' w w := by
@@ -349,266 +372,260 @@ private theorem plvRemu_eq_rvRemu {w : Nat} (x y : BitVec w) :
 
 /-! ## 1. RV32I / RV64I Base ALU, Shift, Immediate, Upper-Imm, Branch Equivalence -/
 
-theorem equiv_Add [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 rs2 : Reg)
-    (ps : PlvState (plvCfg xlen sa).bits) (ks : MachineData (plvCfg xlen sa).bits)
-    (pc : Int64) (hrel : StateRel (plvCfg xlen sa) ps ks pc) :
+theorem equiv_Add [Kraken.Labels] (xlen : Xlen) (rd rs1 rs2 : Reg)
+    (ps : PlvState (plvCfg xlen).bits) (ks : MachineData (plvCfg xlen).bits)
+    (pc : Int64) (hrel : StateRel (plvCfg xlen) ps ks pc) :
     ∃ ps', execute (.IInstruction (.Add (regToInt rd) (regToInt rs1) (regToInt rs2))) ps =
       .ok ((), ps') ∧
-    kExecOp (plvCfg xlen sa) (.ADD rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
-      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen sa) ps' st.data pc) := by
+    kExecOp (plvCfg xlen) (.ADD rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
+      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen) ps' st.data pc) := by
   refine ⟨_, rfl, ?_⟩
   dsimp only [kExecOp, Operation.interp]
   simp only [MachineData.setReg, Kraken.Effects.All, hrel.regs_eq]
   exact ⟨trivial, hrel.setReg rd _⟩
 
-theorem equiv_Sub [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 rs2 : Reg)
-    (ps : PlvState (plvCfg xlen sa).bits) (ks : MachineData (plvCfg xlen sa).bits)
-    (pc : Int64) (hrel : StateRel (plvCfg xlen sa) ps ks pc) :
+theorem equiv_Sub [Kraken.Labels] (xlen : Xlen) (rd rs1 rs2 : Reg)
+    (ps : PlvState (plvCfg xlen).bits) (ks : MachineData (plvCfg xlen).bits)
+    (pc : Int64) (hrel : StateRel (plvCfg xlen) ps ks pc) :
     ∃ ps', execute (.IInstruction (.Sub (regToInt rd) (regToInt rs1) (regToInt rs2))) ps =
       .ok ((), ps') ∧
-    kExecOp (plvCfg xlen sa) (.SUB rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
-      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen sa) ps' st.data pc) := by
+    kExecOp (plvCfg xlen) (.SUB rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
+      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen) ps' st.data pc) := by
   refine ⟨_, rfl, ?_⟩
   dsimp only [kExecOp, Operation.interp]
   simp only [MachineData.setReg, Kraken.Effects.All, hrel.regs_eq]
   exact ⟨trivial, hrel.setReg rd _⟩
 
-theorem equiv_Xor [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 rs2 : Reg)
-    (ps : PlvState (plvCfg xlen sa).bits) (ks : MachineData (plvCfg xlen sa).bits)
-    (pc : Int64) (hrel : StateRel (plvCfg xlen sa) ps ks pc) :
+theorem equiv_Xor [Kraken.Labels] (xlen : Xlen) (rd rs1 rs2 : Reg)
+    (ps : PlvState (plvCfg xlen).bits) (ks : MachineData (plvCfg xlen).bits)
+    (pc : Int64) (hrel : StateRel (plvCfg xlen) ps ks pc) :
     ∃ ps', execute (.IInstruction (.Xor (regToInt rd) (regToInt rs1) (regToInt rs2))) ps =
       .ok ((), ps') ∧
-    kExecOp (plvCfg xlen sa) (.XOR rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
-      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen sa) ps' st.data pc) := by
+    kExecOp (plvCfg xlen) (.XOR rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
+      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen) ps' st.data pc) := by
   refine ⟨_, rfl, ?_⟩
   dsimp only [kExecOp, Operation.interp]
   simp only [MachineData.setReg, Kraken.Effects.All, hrel.regs_eq]
   exact ⟨trivial, hrel.setReg rd _⟩
 
-theorem equiv_Or [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 rs2 : Reg)
-    (ps : PlvState (plvCfg xlen sa).bits) (ks : MachineData (plvCfg xlen sa).bits)
-    (pc : Int64) (hrel : StateRel (plvCfg xlen sa) ps ks pc) :
+theorem equiv_Or [Kraken.Labels] (xlen : Xlen) (rd rs1 rs2 : Reg)
+    (ps : PlvState (plvCfg xlen).bits) (ks : MachineData (plvCfg xlen).bits)
+    (pc : Int64) (hrel : StateRel (plvCfg xlen) ps ks pc) :
     ∃ ps', execute (.IInstruction (.Or (regToInt rd) (regToInt rs1) (regToInt rs2))) ps =
       .ok ((), ps') ∧
-    kExecOp (plvCfg xlen sa) (.OR rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
-      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen sa) ps' st.data pc) := by
+    kExecOp (plvCfg xlen) (.OR rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
+      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen) ps' st.data pc) := by
   refine ⟨_, rfl, ?_⟩
   dsimp only [kExecOp, Operation.interp]
   simp only [MachineData.setReg, Kraken.Effects.All, hrel.regs_eq]
   exact ⟨trivial, hrel.setReg rd _⟩
 
-theorem equiv_And [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 rs2 : Reg)
-    (ps : PlvState (plvCfg xlen sa).bits) (ks : MachineData (plvCfg xlen sa).bits)
-    (pc : Int64) (hrel : StateRel (plvCfg xlen sa) ps ks pc) :
+theorem equiv_And [Kraken.Labels] (xlen : Xlen) (rd rs1 rs2 : Reg)
+    (ps : PlvState (plvCfg xlen).bits) (ks : MachineData (plvCfg xlen).bits)
+    (pc : Int64) (hrel : StateRel (plvCfg xlen) ps ks pc) :
     ∃ ps', execute (.IInstruction (.And (regToInt rd) (regToInt rs1) (regToInt rs2))) ps =
       .ok ((), ps') ∧
-    kExecOp (plvCfg xlen sa) (.AND rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
-      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen sa) ps' st.data pc) := by
+    kExecOp (plvCfg xlen) (.AND rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
+      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen) ps' st.data pc) := by
   refine ⟨_, rfl, ?_⟩
   dsimp only [kExecOp, Operation.interp]
   simp only [MachineData.setReg, Kraken.Effects.All, hrel.regs_eq]
   exact ⟨trivial, hrel.setReg rd _⟩
 
-theorem equiv_Slt [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 rs2 : Reg)
-    (ps : PlvState (plvCfg xlen sa).bits) (ks : MachineData (plvCfg xlen sa).bits)
-    (pc : Int64) (hrel : StateRel (plvCfg xlen sa) ps ks pc) :
+theorem equiv_Slt [Kraken.Labels] (xlen : Xlen) (rd rs1 rs2 : Reg)
+    (ps : PlvState (plvCfg xlen).bits) (ks : MachineData (plvCfg xlen).bits)
+    (pc : Int64) (hrel : StateRel (plvCfg xlen) ps ks pc) :
     ∃ ps', execute (.IInstruction (.Slt (regToInt rd) (regToInt rs1) (regToInt rs2))) ps =
       .ok ((), ps') ∧
-    kExecOp (plvCfg xlen sa) (.SLT rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
-      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen sa) ps' st.data pc) := by
+    kExecOp (plvCfg xlen) (.SLT rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
+      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen) ps' st.data pc) := by
   refine ⟨_, rfl, ?_⟩
-  have h1 : zToReg (plvCfg xlen sa).bits 1 = 1#(plvCfg xlen sa).bits := by
+  have h1 : zToReg (plvCfg xlen).bits 1 = 1#(plvCfg xlen).bits := by
     cases xlen <;> rfl
   dsimp only [kExecOp, Operation.interp]
   simp only [MachineData.setReg, Kraken.Effects.All, hrel.regs_eq, h1]
   exact ⟨trivial, hrel.setReg rd _⟩
 
-theorem equiv_Sltu [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 rs2 : Reg)
-    (ps : PlvState (plvCfg xlen sa).bits) (ks : MachineData (plvCfg xlen sa).bits)
-    (pc : Int64) (hrel : StateRel (plvCfg xlen sa) ps ks pc) :
+theorem equiv_Sltu [Kraken.Labels] (xlen : Xlen) (rd rs1 rs2 : Reg)
+    (ps : PlvState (plvCfg xlen).bits) (ks : MachineData (plvCfg xlen).bits)
+    (pc : Int64) (hrel : StateRel (plvCfg xlen) ps ks pc) :
     ∃ ps', execute (.IInstruction (.Sltu (regToInt rd) (regToInt rs1) (regToInt rs2))) ps =
       .ok ((), ps') ∧
-    kExecOp (plvCfg xlen sa) (.SLTU rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
-      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen sa) ps' st.data pc) := by
+    kExecOp (plvCfg xlen) (.SLTU rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
+      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen) ps' st.data pc) := by
   refine ⟨_, rfl, ?_⟩
-  have h1 : zToReg (plvCfg xlen sa).bits 1 = 1#(plvCfg xlen sa).bits := by
+  have h1 : zToReg (plvCfg xlen).bits 1 = 1#(plvCfg xlen).bits := by
     cases xlen <;> rfl
   dsimp only [kExecOp, Operation.interp]
   simp only [MachineData.setReg, Kraken.Effects.All, hrel.regs_eq, h1]
   exact ⟨trivial, hrel.setReg rd _⟩
 
-theorem equiv_Sll [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 rs2 : Reg)
-    (ps : PlvState (plvCfg xlen sa).bits) (ks : MachineData (plvCfg xlen sa).bits)
-    (pc : Int64) (hrel : StateRel (plvCfg xlen sa) ps ks pc) :
+theorem equiv_Sll [Kraken.Labels] (xlen : Xlen) (rd rs1 rs2 : Reg)
+    (ps : PlvState (plvCfg xlen).bits) (ks : MachineData (plvCfg xlen).bits)
+    (pc : Int64) (hrel : StateRel (plvCfg xlen) ps ks pc) :
     ∃ ps', execute (.IInstruction (.Sll (regToInt rd) (regToInt rs1) (regToInt rs2))) ps =
       .ok ((), ps') ∧
-    kExecOp (plvCfg xlen sa) (.SLL rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
-      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen sa) ps' st.data pc) := by
+    kExecOp (plvCfg xlen) (.SLL rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
+      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen) ps' st.data pc) := by
   refine ⟨_, rfl, ?_⟩
-  have hmod : (ks.regs.get rs2).toNat % (plvCfg xlen sa).bits % (plvCfg xlen sa).bits =
-      (ks.regs.get rs2).toNat % (plvCfg xlen sa).bits := Nat.mod_mod _ _
   dsimp only [kExecOp, Operation.interp]
   simp only [MachineData.setReg, Kraken.Effects.All, hrel.regs_eq,
-    plvSll, regToShamt, Int.toNat_natCast, hmod]
+    plvSll, regToShamt, Int.toNat_natCast]
   exact ⟨trivial, hrel.setReg rd _⟩
 
-theorem equiv_Srl [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 rs2 : Reg)
-    (ps : PlvState (plvCfg xlen sa).bits) (ks : MachineData (plvCfg xlen sa).bits)
-    (pc : Int64) (hrel : StateRel (plvCfg xlen sa) ps ks pc) :
+theorem equiv_Srl [Kraken.Labels] (xlen : Xlen) (rd rs1 rs2 : Reg)
+    (ps : PlvState (plvCfg xlen).bits) (ks : MachineData (plvCfg xlen).bits)
+    (pc : Int64) (hrel : StateRel (plvCfg xlen) ps ks pc) :
     ∃ ps', execute (.IInstruction (.Srl (regToInt rd) (regToInt rs1) (regToInt rs2))) ps =
       .ok ((), ps') ∧
-    kExecOp (plvCfg xlen sa) (.SRL rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
-      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen sa) ps' st.data pc) := by
+    kExecOp (plvCfg xlen) (.SRL rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
+      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen) ps' st.data pc) := by
   refine ⟨_, rfl, ?_⟩
-  have hmod : (ks.regs.get rs2).toNat % (plvCfg xlen sa).bits % (plvCfg xlen sa).bits =
-      (ks.regs.get rs2).toNat % (plvCfg xlen sa).bits := Nat.mod_mod _ _
   dsimp only [kExecOp, Operation.interp]
   simp only [MachineData.setReg, Kraken.Effects.All, hrel.regs_eq,
-    plvSrl, regToShamt, Int.toNat_natCast, hmod]
+    plvSrl, regToShamt, Int.toNat_natCast]
   exact ⟨trivial, hrel.setReg rd _⟩
 
-theorem equiv_Sra [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 rs2 : Reg)
-    (ps : PlvState (plvCfg xlen sa).bits) (ks : MachineData (plvCfg xlen sa).bits)
-    (pc : Int64) (hrel : StateRel (plvCfg xlen sa) ps ks pc) :
+theorem equiv_Sra [Kraken.Labels] (xlen : Xlen) (rd rs1 rs2 : Reg)
+    (ps : PlvState (plvCfg xlen).bits) (ks : MachineData (plvCfg xlen).bits)
+    (pc : Int64) (hrel : StateRel (plvCfg xlen) ps ks pc) :
     ∃ ps', execute (.IInstruction (.Sra (regToInt rd) (regToInt rs1) (regToInt rs2))) ps =
       .ok ((), ps') ∧
-    kExecOp (plvCfg xlen sa) (.SRA rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
-      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen sa) ps' st.data pc) := by
+    kExecOp (plvCfg xlen) (.SRA rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
+      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen) ps' st.data pc) := by
   refine ⟨_, rfl, ?_⟩
-  have hmod : (ks.regs.get rs2).toNat % (plvCfg xlen sa).bits % (plvCfg xlen sa).bits =
-      (ks.regs.get rs2).toNat % (plvCfg xlen sa).bits := Nat.mod_mod _ _
   dsimp only [kExecOp, Operation.interp]
   simp only [MachineData.setReg, Kraken.Effects.All, hrel.regs_eq,
-    plvSra, regToShamt, Int.toNat_natCast, hmod]
+    plvSra, regToShamt, Int.toNat_natCast]
   exact ⟨trivial, hrel.setReg rd _⟩
 
-theorem equiv_Addi [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 : Reg) (imm : Int64)
-    (ps : PlvState (plvCfg xlen sa).bits) (ks : MachineData (plvCfg xlen sa).bits)
-    (pc : Int64) (hrel : StateRel (plvCfg xlen sa) ps ks pc) :
+theorem equiv_Addi [Kraken.Labels] (xlen : Xlen) (rd rs1 : Reg) (imm : Int64)
+    (ps : PlvState (plvCfg xlen).bits) (ks : MachineData (plvCfg xlen).bits)
+    (pc : Int64) (hrel : StateRel (plvCfg xlen) ps ks pc) :
     ∃ ps', execute (.IInstruction (.Addi (regToInt rd) (regToInt rs1) imm.toInt)) ps =
       .ok ((), ps') ∧
-    kExecOp (plvCfg xlen sa) (.ADDI rd rs1 (.int64 imm)) ⟨pc, pc + 4⟩ ks (pc + 4)
-      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen sa) ps' st.data pc) := by
+    kExecOp (plvCfg xlen) (.ADDI rd rs1 (.int64 imm)) ⟨pc, pc + 4⟩ ks (pc + 4)
+      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen) ps' st.data pc) := by
   refine ⟨_, rfl, ?_⟩
-  have hw : (plvCfg xlen sa).bits ≤ 64 := by cases xlen <;> simp
-  have himm := zToReg_eq_imm (plvCfg xlen sa).bits hw imm ⟨pc, pc + 4⟩
+  have hw : (plvCfg xlen).bits ≤ 64 := by cases xlen <;> simp
+  have himm := zToReg_eq_imm (plvCfg xlen).bits hw imm ⟨pc, pc + 4⟩
   dsimp only [kExecOp, Operation.interp]
   simp only [MachineData.setReg, Kraken.Effects.All, hrel.regs_eq,
     ← himm]
   exact ⟨trivial, hrel.setReg rd _⟩
 
-theorem equiv_Xori [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 : Reg) (imm : Int64)
-    (ps : PlvState (plvCfg xlen sa).bits) (ks : MachineData (plvCfg xlen sa).bits)
-    (pc : Int64) (hrel : StateRel (plvCfg xlen sa) ps ks pc) :
+theorem equiv_Xori [Kraken.Labels] (xlen : Xlen) (rd rs1 : Reg) (imm : Int64)
+    (ps : PlvState (plvCfg xlen).bits) (ks : MachineData (plvCfg xlen).bits)
+    (pc : Int64) (hrel : StateRel (plvCfg xlen) ps ks pc) :
     ∃ ps', execute (.IInstruction (.Xori (regToInt rd) (regToInt rs1) imm.toInt)) ps =
       .ok ((), ps') ∧
-    kExecOp (plvCfg xlen sa) (.XORI rd rs1 (.int64 imm)) ⟨pc, pc + 4⟩ ks (pc + 4)
-      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen sa) ps' st.data pc) := by
+    kExecOp (plvCfg xlen) (.XORI rd rs1 (.int64 imm)) ⟨pc, pc + 4⟩ ks (pc + 4)
+      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen) ps' st.data pc) := by
   refine ⟨_, rfl, ?_⟩
-  have hw : (plvCfg xlen sa).bits ≤ 64 := by cases xlen <;> simp
-  have himm := zToReg_eq_imm (plvCfg xlen sa).bits hw imm ⟨pc, pc + 4⟩
+  have hw : (plvCfg xlen).bits ≤ 64 := by cases xlen <;> simp
+  have himm := zToReg_eq_imm (plvCfg xlen).bits hw imm ⟨pc, pc + 4⟩
   dsimp only [kExecOp, Operation.interp]
   simp only [MachineData.setReg, Kraken.Effects.All, hrel.regs_eq,
     ← himm]
   exact ⟨trivial, hrel.setReg rd _⟩
 
-theorem equiv_Ori [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 : Reg) (imm : Int64)
-    (ps : PlvState (plvCfg xlen sa).bits) (ks : MachineData (plvCfg xlen sa).bits)
-    (pc : Int64) (hrel : StateRel (plvCfg xlen sa) ps ks pc) :
+theorem equiv_Ori [Kraken.Labels] (xlen : Xlen) (rd rs1 : Reg) (imm : Int64)
+    (ps : PlvState (plvCfg xlen).bits) (ks : MachineData (plvCfg xlen).bits)
+    (pc : Int64) (hrel : StateRel (plvCfg xlen) ps ks pc) :
     ∃ ps', execute (.IInstruction (.Ori (regToInt rd) (regToInt rs1) imm.toInt)) ps =
       .ok ((), ps') ∧
-    kExecOp (plvCfg xlen sa) (.ORI rd rs1 (.int64 imm)) ⟨pc, pc + 4⟩ ks (pc + 4)
-      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen sa) ps' st.data pc) := by
+    kExecOp (plvCfg xlen) (.ORI rd rs1 (.int64 imm)) ⟨pc, pc + 4⟩ ks (pc + 4)
+      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen) ps' st.data pc) := by
   refine ⟨_, rfl, ?_⟩
-  have hw : (plvCfg xlen sa).bits ≤ 64 := by cases xlen <;> simp
-  have himm := zToReg_eq_imm (plvCfg xlen sa).bits hw imm ⟨pc, pc + 4⟩
+  have hw : (plvCfg xlen).bits ≤ 64 := by cases xlen <;> simp
+  have himm := zToReg_eq_imm (plvCfg xlen).bits hw imm ⟨pc, pc + 4⟩
   dsimp only [kExecOp, Operation.interp]
   simp only [MachineData.setReg, Kraken.Effects.All, hrel.regs_eq,
     ← himm]
   exact ⟨trivial, hrel.setReg rd _⟩
 
-theorem equiv_Andi [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 : Reg) (imm : Int64)
-    (ps : PlvState (plvCfg xlen sa).bits) (ks : MachineData (plvCfg xlen sa).bits)
-    (pc : Int64) (hrel : StateRel (plvCfg xlen sa) ps ks pc) :
+theorem equiv_Andi [Kraken.Labels] (xlen : Xlen) (rd rs1 : Reg) (imm : Int64)
+    (ps : PlvState (plvCfg xlen).bits) (ks : MachineData (plvCfg xlen).bits)
+    (pc : Int64) (hrel : StateRel (plvCfg xlen) ps ks pc) :
     ∃ ps', execute (.IInstruction (.Andi (regToInt rd) (regToInt rs1) imm.toInt)) ps =
       .ok ((), ps') ∧
-    kExecOp (plvCfg xlen sa) (.ANDI rd rs1 (.int64 imm)) ⟨pc, pc + 4⟩ ks (pc + 4)
-      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen sa) ps' st.data pc) := by
+    kExecOp (plvCfg xlen) (.ANDI rd rs1 (.int64 imm)) ⟨pc, pc + 4⟩ ks (pc + 4)
+      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen) ps' st.data pc) := by
   refine ⟨_, rfl, ?_⟩
-  have hw : (plvCfg xlen sa).bits ≤ 64 := by cases xlen <;> simp
-  have himm := zToReg_eq_imm (plvCfg xlen sa).bits hw imm ⟨pc, pc + 4⟩
+  have hw : (plvCfg xlen).bits ≤ 64 := by cases xlen <;> simp
+  have himm := zToReg_eq_imm (plvCfg xlen).bits hw imm ⟨pc, pc + 4⟩
   dsimp only [kExecOp, Operation.interp]
   simp only [MachineData.setReg, Kraken.Effects.All, hrel.regs_eq,
     ← himm]
   exact ⟨trivial, hrel.setReg rd _⟩
 
-theorem equiv_Slli [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 : Reg) (shamt : Nat)
-    (hsh : shamt < (plvCfg xlen sa).bits)
-    (ps : PlvState (plvCfg xlen sa).bits) (ks : MachineData (plvCfg xlen sa).bits)
-    (pc : Int64) (hrel : StateRel (plvCfg xlen sa) ps ks pc) :
+theorem equiv_Slli [Kraken.Labels] (xlen : Xlen) (rd rs1 : Reg) (shamt : Nat)
+    (hsh : shamt < (plvCfg xlen).bits)
+    (ps : PlvState (plvCfg xlen).bits) (ks : MachineData (plvCfg xlen).bits)
+    (pc : Int64) (hrel : StateRel (plvCfg xlen) ps ks pc) :
     ∃ ps', execute (.IInstruction (.Slli (regToInt rd) (regToInt rs1) (shamt : Int))) ps =
       .ok ((), ps') ∧
-    kExecOp (plvCfg xlen sa) (.SLLI rd rs1 shamt) ⟨pc, pc + 4⟩ ks (pc + 4)
-      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen sa) ps' st.data pc) := by
+    kExecOp (plvCfg xlen) (.SLLI rd rs1 shamt) ⟨pc, pc + 4⟩ ks (pc + 4)
+      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen) ps' st.data pc) := by
   refine ⟨_, rfl, ?_⟩
   dsimp only [kExecOp, Operation.interp]
   simp only [MachineData.setReg, Kraken.Effects.All, hrel.regs_eq,
-    plvSll, Int.toNat_natCast, hsh, decide_true, Nat.mod_eq_of_lt hsh]
+    plvSll, Int.toNat_natCast, hsh, decide_true]
   exact ⟨trivial, hrel.setReg rd _⟩
 
-theorem equiv_Srli [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 : Reg) (shamt : Nat)
-    (hsh : shamt < (plvCfg xlen sa).bits)
-    (ps : PlvState (plvCfg xlen sa).bits) (ks : MachineData (plvCfg xlen sa).bits)
-    (pc : Int64) (hrel : StateRel (plvCfg xlen sa) ps ks pc) :
+theorem equiv_Srli [Kraken.Labels] (xlen : Xlen) (rd rs1 : Reg) (shamt : Nat)
+    (hsh : shamt < (plvCfg xlen).bits)
+    (ps : PlvState (plvCfg xlen).bits) (ks : MachineData (plvCfg xlen).bits)
+    (pc : Int64) (hrel : StateRel (plvCfg xlen) ps ks pc) :
     ∃ ps', execute (.IInstruction (.Srli (regToInt rd) (regToInt rs1) (shamt : Int))) ps =
       .ok ((), ps') ∧
-    kExecOp (plvCfg xlen sa) (.SRLI rd rs1 shamt) ⟨pc, pc + 4⟩ ks (pc + 4)
-      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen sa) ps' st.data pc) := by
+    kExecOp (plvCfg xlen) (.SRLI rd rs1 shamt) ⟨pc, pc + 4⟩ ks (pc + 4)
+      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen) ps' st.data pc) := by
   refine ⟨_, rfl, ?_⟩
   dsimp only [kExecOp, Operation.interp]
   simp only [MachineData.setReg, Kraken.Effects.All, hrel.regs_eq,
-    plvSrl, Int.toNat_natCast, hsh, decide_true, Nat.mod_eq_of_lt hsh]
+    plvSrl, Int.toNat_natCast, hsh, decide_true]
   exact ⟨trivial, hrel.setReg rd _⟩
 
-theorem equiv_Srai [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 : Reg) (shamt : Nat)
-    (hsh : shamt < (plvCfg xlen sa).bits)
-    (ps : PlvState (plvCfg xlen sa).bits) (ks : MachineData (plvCfg xlen sa).bits)
-    (pc : Int64) (hrel : StateRel (plvCfg xlen sa) ps ks pc) :
+theorem equiv_Srai [Kraken.Labels] (xlen : Xlen) (rd rs1 : Reg) (shamt : Nat)
+    (hsh : shamt < (plvCfg xlen).bits)
+    (ps : PlvState (plvCfg xlen).bits) (ks : MachineData (plvCfg xlen).bits)
+    (pc : Int64) (hrel : StateRel (plvCfg xlen) ps ks pc) :
     ∃ ps', execute (.IInstruction (.Srai (regToInt rd) (regToInt rs1) (shamt : Int))) ps =
       .ok ((), ps') ∧
-    kExecOp (plvCfg xlen sa) (.SRAI rd rs1 shamt) ⟨pc, pc + 4⟩ ks (pc + 4)
-      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen sa) ps' st.data pc) := by
+    kExecOp (plvCfg xlen) (.SRAI rd rs1 shamt) ⟨pc, pc + 4⟩ ks (pc + 4)
+      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen) ps' st.data pc) := by
   refine ⟨_, rfl, ?_⟩
   dsimp only [kExecOp, Operation.interp]
   simp only [MachineData.setReg, Kraken.Effects.All, hrel.regs_eq,
-    plvSra, Int.toNat_natCast, hsh, decide_true, Nat.mod_eq_of_lt hsh]
+    plvSra, Int.toNat_natCast, hsh, decide_true]
   exact ⟨trivial, hrel.setReg rd _⟩
 
 /-! ## 2. RV32M / RV64M Multiply & Divide Equivalence (`MUL`..`REMU`) -/
 
-theorem equiv_Mul [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 rs2 : Reg)
-    (ps : PlvState (plvCfg xlen sa).bits) (ks : MachineData (plvCfg xlen sa).bits)
-    (pc : Int64) (hrel : StateRel (plvCfg xlen sa) ps ks pc) :
+theorem equiv_Mul [Kraken.Labels] (xlen : Xlen) (rd rs1 rs2 : Reg)
+    (ps : PlvState (plvCfg xlen).bits) (ks : MachineData (plvCfg xlen).bits)
+    (pc : Int64) (hrel : StateRel (plvCfg xlen) ps ks pc) :
     ∃ ps', execute (.MInstruction (.Mul (regToInt rd) (regToInt rs1) (regToInt rs2))) ps =
       .ok ((), ps') ∧
-    kExecOp (plvCfg xlen sa) (.MUL rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
-      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen sa) ps' st.data pc) := by
+    kExecOp (plvCfg xlen) (.MUL rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
+      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen) ps' st.data pc) := by
   refine ⟨_, rfl, ?_⟩
   dsimp only [kExecOp, Operation.interp]
   simp only [MachineData.setReg, Kraken.Effects.All, hrel.regs_eq,
     plvCfg]
   exact ⟨trivial, hrel.setReg rd _⟩
 
-theorem equiv_Mulh [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 rs2 : Reg)
-    (ps : PlvState (plvCfg xlen sa).bits) (ks : MachineData (plvCfg xlen sa).bits)
-    (pc : Int64) (hrel : StateRel (plvCfg xlen sa) ps ks pc) :
+theorem equiv_Mulh [Kraken.Labels] (xlen : Xlen) (rd rs1 rs2 : Reg)
+    (ps : PlvState (plvCfg xlen).bits) (ks : MachineData (plvCfg xlen).bits)
+    (pc : Int64) (hrel : StateRel (plvCfg xlen) ps ks pc) :
     ∃ ps', execute (.MInstruction (.Mulh (regToInt rd) (regToInt rs1) (regToInt rs2))) ps =
       .ok ((), ps') ∧
-    kExecOp (plvCfg xlen sa) (.MULH rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
-      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen sa) ps' st.data pc) := by
+    kExecOp (plvCfg xlen) (.MULH rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
+      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen) ps' st.data pc) := by
   refine ⟨_, rfl, ?_⟩
-  have hw : 0 < (plvCfg xlen sa).bits := by cases xlen <;> simp
-  have hm : plvHighBits (plvCfg xlen sa).bits
+  have hw : 0 < (plvCfg xlen).bits := by cases xlen <;> simp
+  have hm : plvHighBits (plvCfg xlen).bits
       (regToZSigned (ks.regs.get rs1) * regToZSigned (ks.regs.get rs2)) =
       rvMulh (ks.regs.get rs1) (ks.regs.get rs2) := by
     rw [plvHighBits_eq_extract _ hw]
@@ -620,16 +637,16 @@ theorem equiv_Mulh [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 rs2 : Reg)
   rw [hm]
   exact ⟨trivial, hrel.setReg rd _⟩
 
-theorem equiv_Mulhsu [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 rs2 : Reg)
-    (ps : PlvState (plvCfg xlen sa).bits) (ks : MachineData (plvCfg xlen sa).bits)
-    (pc : Int64) (hrel : StateRel (plvCfg xlen sa) ps ks pc) :
+theorem equiv_Mulhsu [Kraken.Labels] (xlen : Xlen) (rd rs1 rs2 : Reg)
+    (ps : PlvState (plvCfg xlen).bits) (ks : MachineData (plvCfg xlen).bits)
+    (pc : Int64) (hrel : StateRel (plvCfg xlen) ps ks pc) :
     ∃ ps', execute (.MInstruction (.Mulhsu (regToInt rd) (regToInt rs1) (regToInt rs2))) ps =
       .ok ((), ps') ∧
-    kExecOp (plvCfg xlen sa) (.MULHSU rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
-      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen sa) ps' st.data pc) := by
+    kExecOp (plvCfg xlen) (.MULHSU rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
+      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen) ps' st.data pc) := by
   refine ⟨_, rfl, ?_⟩
-  have hw : 0 < (plvCfg xlen sa).bits := by cases xlen <;> simp
-  have hm : plvHighBits (plvCfg xlen sa).bits
+  have hw : 0 < (plvCfg xlen).bits := by cases xlen <;> simp
+  have hm : plvHighBits (plvCfg xlen).bits
       (regToZSigned (ks.regs.get rs1) * regToZUnsigned (ks.regs.get rs2)) =
       rvMulhsu (ks.regs.get rs1) (ks.regs.get rs2) := by
     rw [plvHighBits_eq_extract _ hw]
@@ -641,16 +658,16 @@ theorem equiv_Mulhsu [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 rs2 : Reg
   rw [hm]
   exact ⟨trivial, hrel.setReg rd _⟩
 
-theorem equiv_Mulhu [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 rs2 : Reg)
-    (ps : PlvState (plvCfg xlen sa).bits) (ks : MachineData (plvCfg xlen sa).bits)
-    (pc : Int64) (hrel : StateRel (plvCfg xlen sa) ps ks pc) :
+theorem equiv_Mulhu [Kraken.Labels] (xlen : Xlen) (rd rs1 rs2 : Reg)
+    (ps : PlvState (plvCfg xlen).bits) (ks : MachineData (plvCfg xlen).bits)
+    (pc : Int64) (hrel : StateRel (plvCfg xlen) ps ks pc) :
     ∃ ps', execute (.MInstruction (.Mulhu (regToInt rd) (regToInt rs1) (regToInt rs2))) ps =
       .ok ((), ps') ∧
-    kExecOp (plvCfg xlen sa) (.MULHU rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
-      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen sa) ps' st.data pc) := by
+    kExecOp (plvCfg xlen) (.MULHU rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
+      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen) ps' st.data pc) := by
   refine ⟨_, rfl, ?_⟩
-  have hw : 0 < (plvCfg xlen sa).bits := by cases xlen <;> simp
-  have hm : plvHighBits (plvCfg xlen sa).bits
+  have hw : 0 < (plvCfg xlen).bits := by cases xlen <;> simp
+  have hm : plvHighBits (plvCfg xlen).bits
       (regToZUnsigned (ks.regs.get rs1) * regToZUnsigned (ks.regs.get rs2)) =
       rvMulhu (ks.regs.get rs1) (ks.regs.get rs2) := by
     rw [plvHighBits_eq_extract _ hw]
@@ -662,28 +679,28 @@ theorem equiv_Mulhu [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 rs2 : Reg)
   rw [hm]
   exact ⟨trivial, hrel.setReg rd _⟩
 
-theorem equiv_Div [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 rs2 : Reg)
-    (ps : PlvState (plvCfg xlen sa).bits) (ks : MachineData (plvCfg xlen sa).bits)
-    (pc : Int64) (hrel : StateRel (plvCfg xlen sa) ps ks pc) :
+theorem equiv_Div [Kraken.Labels] (xlen : Xlen) (rd rs1 rs2 : Reg)
+    (ps : PlvState (plvCfg xlen).bits) (ks : MachineData (plvCfg xlen).bits)
+    (pc : Int64) (hrel : StateRel (plvCfg xlen) ps ks pc) :
     ∃ ps', execute (.MInstruction (.Div (regToInt rd) (regToInt rs1) (regToInt rs2))) ps =
       .ok ((), ps') ∧
-    kExecOp (plvCfg xlen sa) (.DIV rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
-      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen sa) ps' st.data pc) := by
+    kExecOp (plvCfg xlen) (.DIV rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
+      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen) ps' st.data pc) := by
   refine ⟨_, rfl, ?_⟩
-  have hw : 0 < (plvCfg xlen sa).bits := by cases xlen <;> simp
+  have hw : 0 < (plvCfg xlen).bits := by cases xlen <;> simp
   dsimp only [kExecOp, Operation.interp]
   simp only [MachineData.setReg, Kraken.Effects.All, hrel.regs_eq,
     plvCfg,
     plvDiv_eq_rvDiv hw]
   exact ⟨trivial, hrel.setReg rd _⟩
 
-theorem equiv_Divu [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 rs2 : Reg)
-    (ps : PlvState (plvCfg xlen sa).bits) (ks : MachineData (plvCfg xlen sa).bits)
-    (pc : Int64) (hrel : StateRel (plvCfg xlen sa) ps ks pc) :
+theorem equiv_Divu [Kraken.Labels] (xlen : Xlen) (rd rs1 rs2 : Reg)
+    (ps : PlvState (plvCfg xlen).bits) (ks : MachineData (plvCfg xlen).bits)
+    (pc : Int64) (hrel : StateRel (plvCfg xlen) ps ks pc) :
     ∃ ps', execute (.MInstruction (.Divu (regToInt rd) (regToInt rs1) (regToInt rs2))) ps =
       .ok ((), ps') ∧
-    kExecOp (plvCfg xlen sa) (.DIVU rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
-      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen sa) ps' st.data pc) := by
+    kExecOp (plvCfg xlen) (.DIVU rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
+      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen) ps' st.data pc) := by
   refine ⟨_, rfl, ?_⟩
   dsimp only [kExecOp, Operation.interp]
   simp only [MachineData.setReg, Kraken.Effects.All, hrel.regs_eq,
@@ -691,15 +708,15 @@ theorem equiv_Divu [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 rs2 : Reg)
     plvDivu_eq_rvDivu]
   exact ⟨trivial, hrel.setReg rd _⟩
 
-theorem equiv_Rem [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 rs2 : Reg)
-    (ps : PlvState (plvCfg xlen sa).bits) (ks : MachineData (plvCfg xlen sa).bits)
-    (pc : Int64) (hrel : StateRel (plvCfg xlen sa) ps ks pc) :
+theorem equiv_Rem [Kraken.Labels] (xlen : Xlen) (rd rs1 rs2 : Reg)
+    (ps : PlvState (plvCfg xlen).bits) (ks : MachineData (plvCfg xlen).bits)
+    (pc : Int64) (hrel : StateRel (plvCfg xlen) ps ks pc) :
     ∃ ps', execute (.MInstruction (.Rem (regToInt rd) (regToInt rs1) (regToInt rs2))) ps =
       .ok ((), ps') ∧
-    kExecOp (plvCfg xlen sa) (.REM rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
-      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen sa) ps' st.data pc) := by
+    kExecOp (plvCfg xlen) (.REM rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
+      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen) ps' st.data pc) := by
   refine ⟨_, rfl, ?_⟩
-  have hw : 0 < (plvCfg xlen sa).bits := by cases xlen <;> simp
+  have hw : 0 < (plvCfg xlen).bits := by cases xlen <;> simp
   dsimp only [kExecOp, Operation.interp]
   simp only [MachineData.setReg, Kraken.Effects.All, hrel.regs_eq,
     plvCfg,
@@ -708,13 +725,13 @@ theorem equiv_Rem [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 rs2 : Reg)
 
 /-- Unlike Jasmin (`wmod` where `a mod 0 = 0`), `mit-plv/riscv-coq` (`ExecuteM.v`) handles `Remu`
 division by zero identically to RISC-V ISA and Kraken (`if y == 0 then x else remu x y`)! -/
-theorem equiv_Remu [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 rs2 : Reg)
-    (ps : PlvState (plvCfg xlen sa).bits) (ks : MachineData (plvCfg xlen sa).bits)
-    (pc : Int64) (hrel : StateRel (plvCfg xlen sa) ps ks pc) :
+theorem equiv_Remu [Kraken.Labels] (xlen : Xlen) (rd rs1 rs2 : Reg)
+    (ps : PlvState (plvCfg xlen).bits) (ks : MachineData (plvCfg xlen).bits)
+    (pc : Int64) (hrel : StateRel (plvCfg xlen) ps ks pc) :
     ∃ ps', execute (.MInstruction (.Remu (regToInt rd) (regToInt rs1) (regToInt rs2))) ps =
       .ok ((), ps') ∧
-    kExecOp (plvCfg xlen sa) (.REMU rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
-      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen sa) ps' st.data pc) := by
+    kExecOp (plvCfg xlen) (.REMU rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
+      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg xlen) ps' st.data pc) := by
   refine ⟨_, rfl, ?_⟩
   dsimp only [kExecOp, Operation.interp]
   simp only [MachineData.setReg, Kraken.Effects.All, hrel.regs_eq,
@@ -724,13 +741,13 @@ theorem equiv_Remu [Kraken.Labels] (xlen : Xlen) (sa : Bool) (rd rs1 rs2 : Reg)
 
 /-! ## 3. RV64I / RV64M 32-bit Word Instructions (`ADDW`, `SUBW`, `MULW`, etc.) -/
 
-theorem equiv_Addw [Kraken.Labels] (sa : Bool) (rd rs1 rs2 : Reg)
+theorem equiv_Addw [Kraken.Labels] (rd rs1 rs2 : Reg)
     (ps : PlvState 64) (ks : MachineData 64)
-    (pc : Int64) (hrel : StateRel (plvCfg .RV64 sa) ps ks pc) :
+    (pc : Int64) (hrel : StateRel (plvCfg .RV64) ps ks pc) :
     ∃ ps', execute (.I64Instruction (.Addw (regToInt rd) (regToInt rs1) (regToInt rs2))) ps =
       .ok ((), ps') ∧
-    kExecOp (plvCfg .RV64 sa) (.ADDW rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
-      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg .RV64 sa) ps' st.data pc) := by
+    kExecOp (plvCfg .RV64) (.ADDW rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
+      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg .RV64) ps' st.data pc) := by
   refine ⟨_, rfl, ?_⟩
   have hadd : (ks.regs.get rs1 + ks.regs.get rs2).setWidth 32 =
       (ks.regs.get rs1).setWidth 32 + (ks.regs.get rs2).setWidth 32 := by
@@ -742,13 +759,13 @@ theorem equiv_Addw [Kraken.Labels] (sa : Bool) (rd rs1 rs2 : Reg)
     hrel.regs_eq, plvS32, hadd]
   exact ⟨trivial, hrel.setReg rd _⟩
 
-theorem equiv_Subw [Kraken.Labels] (sa : Bool) (rd rs1 rs2 : Reg)
+theorem equiv_Subw [Kraken.Labels] (rd rs1 rs2 : Reg)
     (ps : PlvState 64) (ks : MachineData 64)
-    (pc : Int64) (hrel : StateRel (plvCfg .RV64 sa) ps ks pc) :
+    (pc : Int64) (hrel : StateRel (plvCfg .RV64) ps ks pc) :
     ∃ ps', execute (.I64Instruction (.Subw (regToInt rd) (regToInt rs1) (regToInt rs2))) ps =
       .ok ((), ps') ∧
-    kExecOp (plvCfg .RV64 sa) (.SUBW rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
-      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg .RV64 sa) ps' st.data pc) := by
+    kExecOp (plvCfg .RV64) (.SUBW rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
+      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg .RV64) ps' st.data pc) := by
   refine ⟨_, rfl, ?_⟩
   have hsub : (ks.regs.get rs1 - ks.regs.get rs2).setWidth 32 =
       (ks.regs.get rs1).setWidth 32 - (ks.regs.get rs2).setWidth 32 := by
@@ -760,13 +777,13 @@ theorem equiv_Subw [Kraken.Labels] (sa : Bool) (rd rs1 rs2 : Reg)
     hrel.regs_eq, plvS32, hsub]
   exact ⟨trivial, hrel.setReg rd _⟩
 
-theorem equiv_Mulw [Kraken.Labels] (sa : Bool) (rd rs1 rs2 : Reg)
+theorem equiv_Mulw [Kraken.Labels] (rd rs1 rs2 : Reg)
     (ps : PlvState 64) (ks : MachineData 64)
-    (pc : Int64) (hrel : StateRel (plvCfg .RV64 sa) ps ks pc) :
+    (pc : Int64) (hrel : StateRel (plvCfg .RV64) ps ks pc) :
     ∃ ps', execute (.M64Instruction (.Mulw (regToInt rd) (regToInt rs1) (regToInt rs2))) ps =
       .ok ((), ps') ∧
-    kExecOp (plvCfg .RV64 sa) (.MULW rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
-      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg .RV64 sa) ps' st.data pc) := by
+    kExecOp (plvCfg .RV64) (.MULW rd rs1 rs2) ⟨pc, pc + 4⟩ ks (pc + 4)
+      (fun st => st.pc = pc + 4 ∧ StateRel (plvCfg .RV64) ps' st.data pc) := by
   refine ⟨_, rfl, ?_⟩
   have hmul : (ks.regs.get rs1 * ks.regs.get rs2).setWidth 32 =
       (ks.regs.get rs1).setWidth 32 * (ks.regs.get rs2).setWidth 32 := by
@@ -794,7 +811,7 @@ theorem plv_divw_discrepancy [Kraken.Labels] (p : Std.Rco Int64) (npc : Int64) :
     let ks : MachineData 64 := { regs := { X5 := 0x100000000#64, X6 := 2#64 } }
     (∃ ps', execute (.M64Instruction (.Divw 7 5 6)) ps = .ok ((), ps') ∧
       ps'.regs 7 = 0xFFFFFFFF80000000#64) ∧
-    kExecOp (plvCfg .RV64 false) (.DIVW .x7 .x5 .x6) p ks npc
+    kExecOp (plvCfg .RV64) (.DIVW .x7 .x5 .x6) p ks npc
       (fun st => st.data.regs.get .x7 = 0#64) ∧
     (0xFFFFFFFF80000000#64 : BitVec 64) ≠ 0#64 := by
   refine ⟨⟨_, rfl, ?_⟩, ?_, by decide⟩
@@ -813,7 +830,7 @@ theorem plv_divuw_discrepancy [Kraken.Labels] (p : Std.Rco Int64) (npc : Int64) 
     let ks : MachineData 64 := { regs := { X5 := 0x100000000#64, X6 := 2#64 } }
     (∃ ps', execute (.M64Instruction (.Divuw 7 5 6)) ps = .ok ((), ps') ∧
       ps'.regs 7 = 0xFFFFFFFF80000000#64) ∧
-    kExecOp (plvCfg .RV64 false) (.DIVUW .x7 .x5 .x6) p ks npc
+    kExecOp (plvCfg .RV64) (.DIVUW .x7 .x5 .x6) p ks npc
       (fun st => st.data.regs.get .x7 = 0#64) ∧
     (0xFFFFFFFF80000000#64 : BitVec 64) ≠ 0#64 := by
   refine ⟨⟨_, rfl, ?_⟩, ?_, by decide⟩
@@ -835,11 +852,11 @@ theorem plv_remw_remuw_discrepancy [Kraken.Labels] (p : Std.Rco Int64) (npc : In
     let ks : MachineData 64 := { regs := { X5 := 0x100000000#64, X6 := 3#64 } }
     (∃ ps', execute (.M64Instruction (.Remw 7 5 6)) ps = .ok ((), ps') ∧
       ps'.regs 7 = 1#64) ∧
-    kExecOp (plvCfg .RV64 false) (.REMW .x7 .x5 .x6) p ks npc
+    kExecOp (plvCfg .RV64) (.REMW .x7 .x5 .x6) p ks npc
       (fun st => st.data.regs.get .x7 = 0#64) ∧
     (∃ ps', execute (.M64Instruction (.Remuw 7 5 6)) ps = .ok ((), ps') ∧
       ps'.regs 7 = 1#64) ∧
-    kExecOp (plvCfg .RV64 false) (.REMUW .x7 .x5 .x6) p ks npc
+    kExecOp (plvCfg .RV64) (.REMUW .x7 .x5 .x6) p ks npc
       (fun st => st.data.regs.get .x7 = 0#64) := by
   refine ⟨⟨_, rfl, by decide⟩, ?_, ⟨_, rfl, by decide⟩, ?_⟩
   · dsimp only [kExecOp, Operation.interp]
