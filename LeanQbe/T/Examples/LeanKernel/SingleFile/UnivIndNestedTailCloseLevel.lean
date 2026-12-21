@@ -41,18 +41,19 @@ bypass of the `LkBaseWorld` obstruction on `lk_level_lparams_to_levels` and `lk_
    - `sfLevelLparamsToLevelsGen_nil_pres`: tagged-scalar `lparams` (`1#64`, covering `False`,
      `Nat`, `String`, `UInt64`, `ByteArray`) returns `1#64` with `0` allocations and exact
      unchanged memory `m`!
-   - `sfLevelLparamsToLevelsGen_singleton_pres`: 1-element `lparams = [nm]` (covering `Eq.{u}`)
-     allocates `Level.param nm` + `List.cons`, frees the temp array, and frames ALL disjoint
-     memory `F` (including live non-heap `st` & `kept`!), or cleanly rolls back on OOM!
+   - `sfLevelLparamsToLevelsGen_singleton_scalar_ok`: 1-element `lparams = [nm]` with tagged-scalar
+     `nm` (`isTaggedScalar nm = true`) allocates `Level.param nm` + `List.cons`, frees the temp
+     array, and frames ALL disjoint memory `F` (including live non-heap `st` & `kept`!), or cleanly
+     rolls back on OOM!
 2. **Upgraded Compiled Nested-Tail Environment (`lkIndNestedTailCloseExtraSpecs`,
-   `lkIndNestedTailCloseBaseEnv`, `lkIndNestedTailCloseEnv`) + Soundness:**
-   - Extends `lkFullBase0Env` / `lkFullLayer1Env` strictly via `envOr` (`0` mocks, `0` new C0
-     functions!) with `sfDecGenSpec`, `sfNgenDestroyGenSpec`, `lkLctxDestroyGenSpec`,
-     `lkIndObjVecDestroyGenSpec`, `lkIndObjVecPushOwnedGenSpec`, `lkIndObjVecPushBorrowedGenSpec`,
-     `lkListConsGenSpec`, `lkLevelMkParamGenSpec`, `sfLevelLparamsToLevelsGenSpec`,
-     `lkExprInstantiate1RcSpec` (`UnivAlgExprWpInst.lk_expr_instantiate1_rc_wp`), and
-     `lkNestedStateDestroyGenSpec`, proving EVERY upgraded compiled WP directly against its real
-     C0 AST body (`lkIndNestedTailCloseExtra_sound`)!
+   `lkIndNestedTailCloseEnv`) + Soundness:**
+   - Extends any `Γbase` strictly via `envOr` (`0` mocks, `0` new C0 functions!) with
+     `sfDecGenSpec`, `sfNgenDestroyGenSpec`, `lkLctxDestroyGenSpec`, `lkIndObjVecDestroyGenSpec`,
+     `lkIndObjVecPushOwnedGenSpec`, `lkIndObjVecPushBorrowedGenSpec`, `lkListConsGenSpec`,
+     `lkLevelMkParamGenSpec`, `sfLevelLparamsToLevelsGenSpec`, a caller-supplied `inst1Spec` for
+     `lk_expr_instantiate1`, and `lkNestedStateDestroyGenSpec`; `lkIndNestedTailCloseExtra_sound`
+     proves all `9` local upgraded WPs directly against their real C0 AST bodies (taking
+     `inst1Spec` as a parameter and relying on `FullWpL1Dec` for `sfNgenDestroyGenSpec`)!
 -/
 
 set_option framecalc.check true
@@ -588,10 +589,10 @@ theorem sfLevelLparamsToLevelsGen_nil_pres {rt lp0 : BitVec 64} {P : Mem 64 → 
   rw [ite_eq_left hSc] at hSpec ⊢
   exact ⟨hSpec, rfl, hP⟩
 
-/-- Singleton `lparams = [nm]` (`Eq.{u}`) exact-RC constructor for `sfLevelLparamsToLevelsGenSpec`
-under arbitrary live non-heap blocks (`st`, `kept`) with scalar `nm` (`nm = 1#64`) OR real heap
-`nm`: allocates `Level.param nm` + `List.cons`, frees temp array `raw`, and preserves ALL disjoint
-memory `F` (or cleanly returns `0#64` on any OOM with `F` intact)! -/
+/-- Singleton `lparams = [nm]` exact-RC constructor for `sfLevelLparamsToLevelsGenSpec` under
+arbitrary live non-heap blocks (`st`, `kept`) with tagged-scalar `nm` (`isTaggedScalar nm = true`):
+allocates `Level.param nm` + `List.cons`, frees temp array `raw`, and preserves ALL disjoint memory
+`F` (or cleanly returns `0#64` on any OOM with `F` intact)! -/
 theorem sfLevelLparamsToLevelsGen_singleton_scalar_ok {rt lp0 nm : BitVec 64}
     {regs : List RegionEntry} {live : AllocMap} {rm : LkRtMeta} {F : Mem 64 → Prop}
     {m : Mem 64} {Q : Post [i64]} {X : XPost}

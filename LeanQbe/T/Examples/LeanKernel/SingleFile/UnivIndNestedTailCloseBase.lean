@@ -40,10 +40,11 @@ non-heap `MultiHeapInv` blocks such as `st` and `kept`!) into the nested-inducti
      `rc = 1` `Name.str` (`lkMkCtorHdr 1 2 8`, fields `[1#64, s]`) and its fresh string `s` from
      either `del_cap = 16` or `del_cap = 0` (`del_stack: 0 → 16` growth), decrementing `liveObjs`
      by `2`.
-   - `SfOwnedLevelParamList` & `sfDecGen_levelParamList_fast16`: frees ANY freshly allocated
-     `Level.param` list (`entries.length ≤ 14`, scalar or shared-`rc > 1` param names!) under
-     arbitrary live non-heap blocks, freeing all `cons` and `Level.param` nodes and decrementing
-     every borrowed parameter name's RC by `1`!
+   - `SfOwnedLevelParamList` & `sfDecGen_levelParam_singleton_fast16`: frees a `1`-element
+     singleton `Level.param` list (`List.cons` + `Level.param`, with scalar or shared-`rc > 1`
+     param name via `SfParamNmDecStep`) on `del_cap = 16, del_len = 0` under arbitrary live
+     non-heap blocks, freeing both `cons` and `Level.param` nodes and stepping `nm` via
+     `SfParamNmDecStep`!
 2. **Real Compiled C0 Generalized WPs over `sfDecGenSpec` (`0` `LkTwoZoneInv`):**
    - `lkListConsGenSpec` / `lk_list_cons_gen_wp` (`lk_list_cons.body`)
    - `lkLevelMkParamGenSpec` / `lk_level_mk_param_gen_wp` (`lk_level_mk_param.body`)

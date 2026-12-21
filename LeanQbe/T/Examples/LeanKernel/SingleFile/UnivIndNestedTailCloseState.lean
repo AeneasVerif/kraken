@@ -35,20 +35,18 @@ pre-`lparams_to_levels` steps of `MR 104`'s `stateNew_postPfx`, and constructing
 2. **Exact `lkIndNestedPreK 1` Unwrap/Enter Lemmas & `stateNew_postPfx` Prefix Walk:**
    - `lkIndNestedPre1_unwrap/enter_mkNestedFresh`, `lkIndNestedPre1_unwrap/enter_ngenInit`,
      `lkIndNestedPre1_unwrap/enter_dec`, `lkIndNestedPre1_unwrap/enter_mkNested`.
-   - `SfPopulatedPreLvls320StateAt` & `lkNestedStateNew_walk_postPfx_to_lvls`: walks ALL of
-     `lk_ind_mk_nested_fresh_name` (`pfx = 0` OOM vacuously closed), `lk_ngen_init` (`pfx` RC
-     `1 → 2`), `cDec(rt, pfx)` (discharged directly via `lkDecNonFreeSpec` since `rc = 2 → 1`!),
-     `lk_ind_mk_nested_name` (`gn = 0` OOM vacuously closed), `mWr64 (st + 104) gn`, and
-     `mRd64 (st + 72) lps1` on `lkIndNestedPreK 1 Γext Ψ ro`, reducing `stateNew_postPfx` to
-     ONLY `lk_level_lparams_to_levels` + `lkNestedStateNewLoop`!
-3. **`SfNestedStateOwnedGen` Populated-`320`-B Teardown (`sfDecGenSpec` Under Live `kept`):**
+   - `lkNestedStateNew_walk_postPfx_to_lvls`: CPS postcondition-monotonicity & OOM-vacuity wrapper
+     stepping through the `6` pre-`lparams_to_levels` calls (`lk_ind_mk_nested_fresh_name`,
+     `lk_ngen_init`, `cDec`, `lk_ind_mk_nested_name`, `mWr64 (st + 104) gn`, `mRd64 (st + 72)`) on
+     `lkIndNestedPreK 1 Γext Ψ ro`, closing the `pfx = 0` and `gn = 0` OOM exits vacuously and
+     delegating the `lk_level_lparams_to_levels` + `lkNestedStateNewLoop` tail to `hTail`.
+3. **`SfNestedStateOwnedGen` & Populated-`320`-B Nil-`lvls` Teardown (`sfDecGenSpec`):**
    - `SfNestedStateOwnedGen`: `lkNestedStateAfterRollbackGen`-backed state ownership invariant.
-   - `sfNestedStateOwnedGen_of_populated320_nil` &
-     `sfNestedStateOwnedGen_of_populated320_singleton`: prove `lkNestedStateAfterRollbackGen`
-     frees populated `320`-B `LkNestedState` (live fresh `"_nested_fresh"` `ngPfx`, live fresh
-     `"_nested"` `gn`, `lvls = 1#64` OR singleton `Level.param` list for `Eq.{u}`!, empty
-     objvecs & `lctx`, and `320`-B `st`) under live non-heap `kept` blocks, restoring
-     `den.denEnv m' envPtr lkenv'`!
+   - `SfFreshAsciiNameMem` & `lkNestedStateDestroyGen_populated320_nil_ok`: proves real compiled
+     `lkNestedStateDestroyGenSpec (st, 0#32, ())` frees a populated `320`-B `LkNestedState` with
+     live fresh `"_nested_fresh"` `ngPfx`, live fresh `"_nested"` `gn`, scalar `lvls = 1#64` (nil
+     fast path covering `False`, `Nat`, `String`, `UInt64`, `ByteArray`), empty objvecs & `lctx`,
+     and `320`-B `st` under live non-heap `kept` blocks, restoring `den.denEnv m' envPtr lkenv`!
    - `lkNestedStateNewLoop_oom_vacuous`: proves EVERY OOM exit (`ok = 0#32 → r = 0#64`) inside
      `lkNestedStateNewLoop` is vacuously closed for ANY `fuel : Nat` and ANY `Γc`!
 -/
@@ -1213,16 +1211,13 @@ theorem lkNestedStateNewLoop_oom_vacuous {Γc : Env} {rt st : BitVec 64}
       exact ⟨Qt, hct, fun ⟨nxt, ⟨⟩⟩ m3 h3 =>
         lkNestedStateNewLoop_oom_vacuous (hQt (nxt, ()) m3 h3) hBase⟩
 
-/-- **Compiled `stateNew_postPfx` Prefix Walker (`lkNestedStateNew_walk_postPfx_to_lvls`)**:
-walks ALL `6` pre-`lparams_to_levels` steps of `MR 104`'s `stateNew_postPfx`
-on `lkIndNestedPreK 1 Γext Ψ ro`:
-1. `lk_ind_mk_nested_fresh_name(rt)` (`pfx = 0#64` OOM exit vacuously closed via `cCall0` mono!);
-2. `lk_ngen_init(st + 32, pfx)` (bumps `pfx` RC `1 → 2` and writes `pfx` into `st + 32`);
-3. `cDec(rt, pfx)` (discharged cleanly via `lkDecNonFreeSpec` since `pfx` has `rc = 2 → 1`!);
-4. `lk_ind_mk_nested_name(rt)` (`gn = 0#64` OOM exit vacuously closed via `cCall0` mono!);
-5. `mWr64 (st + 104) gn`;
-6. `mRd64 (st + 72) lps1`;
-handing control directly to the `lk_level_lparams_to_levels` + `lkNestedStateNewLoop` tail! -/
+/-- **CPS Postcondition-Monotonicity & OOM-Vacuity Wrapper
+(`lkNestedStateNew_walk_postPfx_to_lvls`)**:
+steps through the `6` pre-`lparams_to_levels` CPS combinators of `MR 104`'s `stateNew_postPfx` on
+`lkIndNestedPreK 1 Γext Ψ ro` (`lk_ind_mk_nested_fresh_name`, `lk_ngen_init`, `cDec`,
+`lk_ind_mk_nested_name`, `mWr64 (st + 104) gn`, `mRd64 (st + 72) lps1`), closing both the
+`pfx = 0#64` and `gn = 0#64` OOM exits vacuously (`0#64 ≠ 0#64 → _`) and handing control directly
+to the `lk_level_lparams_to_levels` + `lkNestedStateNewLoop` tail hypothesis `hTail`! -/
 theorem lkNestedStateNew_walk_postPfx_to_lvls {Γext : Env} {Ψ : RoState → CodeSpecEnv}
     {ro : RoState} {den : Env.InductiveCicBridge.LkHeapDen}
     {rt st envPtr declPtr : BitVec 64} {lkenv : LkEnv} {m1 : Mem 64} {Q0 : Post ty1}

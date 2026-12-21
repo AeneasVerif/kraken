@@ -48,12 +48,13 @@ composition of `MR 104`'s standalone non-nested walkers
      ro)`, proving `okR = false → errR ≠ 0#32` across EVERY SINGLE EXIT!
 3. **Reduced `SfNestedInner7TailBundle` & Headline `LkIndPhase1NestedWrapFaithful` Assembly:**
    - `SfNestedTailCloseReducedBundle`, `sfNestedInner7TailBundle_of_reduced`,
-     `sfNestedInner7_tailClose`, `lkIndPhase1NestedWrapFaithful_tailClose`: discharges `struct_ext`
-     (via `MR 76` `lkExprCheckStructuralSafeSpec_pres`), `checkUnif` error-nonzero
-     (`lkCheckUniformIndOccsSpec_err_nz`), all `6` pre-`lparams_to_levels` steps & OOM exits of
-     `stateNew_postPfx` (`lkNestedStateNew_walk_postPfx_to_lvls`), and all `elim_run_body`
-     error-nonzero exits + non-nested `replace_all_nested` dead-branch elimination
-     (`lkNestedRunSpec_err_nz_nonNested`), honestly isolating ONLY the remaining legacy-env leaves!
+     `sfNestedInner7_tailClose`, `lkIndPhase1NestedWrapFaithful_tailClose`: discharges `checkUnif`
+     error-nonzero (`lkCheckUniformIndOccsSpec_err_nz`), all `6` pre-`lparams_to_levels` CPS steps
+     & `pfx = 0` / `gn = 0` OOM exits of `stateNew_postPfx`
+     (`lkNestedStateNew_walk_postPfx_to_lvls`), and all `elim_run_body` error-nonzero exits +
+     non-nested `replace_all_nested` dead-branch elimination (`lkNestedRunSpec_err_nz_nonNested`),
+     retaining `struct_ext_safe`, `noNest_base`, `checkUnif_mem_pres`, `stateNew_lvls_tail`,
+     `elim_run_noHit`, and `elim_run_ok_post` in `SfNestedTailCloseReducedBundle`!
 -/
 
 set_option framecalc.check true
