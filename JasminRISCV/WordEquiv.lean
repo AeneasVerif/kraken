@@ -10,9 +10,9 @@ set_option relaxedAutoImplicit false
 /-!
 # Word-Level and Memory-Level Equivalence (`JasminRISCV.Word` ↔ `Kraken.RISCV`)
 
-Proves exact correspondence between Jasmin's Coq-style word/memory primitives and
-Kraken's `BitVec` / `Kraken.Mem` primitives, and proves counterexample witnesses
-for genuine semantic discrepancies (notably `REMU` on divisor `0`).
+Proves exact correspondence between Jasmin's Rocq-9 word/memory primitives and
+Kraken's `BitVec` / `Kraken.Mem` primitives (including unconditional `REMU` equivalence
+under Rocq 9.x `Z.mod_0_r`).
 -/
 
 @[expose] public section
@@ -283,7 +283,7 @@ theorem riscvMulhsuSemi_eq (x y : BitVec 32) :
   congr 1
   simp [Word.wsigned, Word.wunsigned, BitVec.ofInt_mul, BitVec.signExtend]
 
-/-! ## M-Extension Division & Remainder Equivalence (and `REMU` Discrepancy) -/
+/-! ## M-Extension Division & Remainder Equivalence (Unconditional, Including `REMU`) -/
 
 theorem riscvDivuSemi_eq (x y : BitVec 32) :
     riscvDivuSemi x y = rvDivu x y := by
@@ -361,42 +361,40 @@ theorem riscvRemSemi_eq (x y : BitVec 32) :
       dsimp only [WSize.bits]
       exact Int.bmod_eq_of_le (by omega) (by omega)
 
-/-- `REMU` agrees with Kraken when the divisor is non-zero. -/
-theorem riscvRemuSemi_eq_of_ne_zero (x y : BitVec 32) (hy : y ≠ 0#32) :
+/-- `REMU` agrees with Kraken unconditionally (including divisor `0`), because upstream Jasmin
+targets Rocq 9.0/9.3 where `Stdlib.ZArith.Z.mod_0_r` gives `a mod 0 = a` (discovered and
+verified by our Rocq back-translation equivalence proof `JasminRISCV/rocq/Equiv.v`). -/
+theorem riscvRemuSemi_eq (x y : BitVec 32) :
     riscvRemuSemi x y = rvRemu x y := by
   unfold riscvRemuSemi rvRemu Word.wmod Word.zModulo
-  have hyb : (y == 0#32) = false := beq_false_of_ne hy
-  have hy0 : Word.wunsigned y ≠ 0 := by
-    intro h
-    apply hy
-    have h0 : y.toNat = 0 := by simpa [Word.wunsigned] using h
-    exact BitVec.eq_of_toNat_eq h0
-  simp only [hyb, Bool.false_eq_true, ↓reduceIte]
-  rw [ite_eq_right_iff.mpr (fun h => absurd h hy0)]
-  apply BitVec.eq_of_toNat_eq
-  have hfmod : Int.fmod (x.toNat : Int) (y.toNat : Int) = (x.toNat : Int) % (y.toNat : Int) :=
-    Int.fmod_eq_emod_of_nonneg _ (Int.natCast_nonneg _)
-  have hmod : (x.toNat : Int) % (y.toNat : Int) = ((x.toNat % y.toNat : Nat) : Int) :=
-    (Int.natCast_emod x.toNat y.toNat).symm
-  simp only [Word.wrepr, Word.wunsigned, BitVec.toNat_ofInt, BitVec.toNat_umod]
-  rw [hfmod]
-  change ((x.toNat : Int) % (y.toNat : Int) % ((2 ^ 32 : Nat) : Int)).toNat = x.toNat % y.toNat
-  rw [hmod, ← Int.natCast_emod, Int.toNat_natCast]
-  have hlt : x.toNat % y.toNat < 2 ^ 32 := Nat.lt_of_le_of_lt (Nat.mod_le _ _) x.isLt
-  exact Nat.mod_eq_of_lt hlt
+  by_cases hy : y = 0#32
+  · subst hy
+    apply BitVec.eq_of_toNat_eq
+    simp [Word.wrepr, Word.wunsigned]
+  · have hyb : (y == 0#32) = false := beq_false_of_ne hy
+    have hy0 : Word.wunsigned y ≠ 0 := by
+      intro h
+      apply hy
+      have h0 : y.toNat = 0 := by simpa [Word.wunsigned] using h
+      exact BitVec.eq_of_toNat_eq h0
+    simp only [hyb, Bool.false_eq_true, ↓reduceIte]
+    rw [ite_eq_right_iff.mpr (fun h => absurd h hy0)]
+    apply BitVec.eq_of_toNat_eq
+    have hfmod : Int.fmod (x.toNat : Int) (y.toNat : Int) = (x.toNat : Int) % (y.toNat : Int) :=
+      Int.fmod_eq_emod_of_nonneg _ (Int.natCast_nonneg _)
+    have hmod : (x.toNat : Int) % (y.toNat : Int) = ((x.toNat % y.toNat : Nat) : Int) :=
+      (Int.natCast_emod x.toNat y.toNat).symm
+    simp only [Word.wrepr, Word.wunsigned, BitVec.toNat_ofInt, BitVec.toNat_umod]
+    rw [hfmod]
+    change ((x.toNat : Int) % (y.toNat : Int) % ((2 ^ 32 : Nat) : Int)).toNat = x.toNat % y.toNat
+    rw [hmod, ← Int.natCast_emod, Int.toNat_natCast]
+    have hlt : x.toNat % y.toNat < 2 ^ 32 := Nat.lt_of_le_of_lt (Nat.mod_le _ _) x.isLt
+    exact Nat.mod_eq_of_lt hlt
 
-/-- **Genuine Semantic Discrepancy #1 (`REMU` division by zero)**:
-In upstream jasmin-lang (`riscv_instr_decl.v:617`), `riscv_remu_semi` is `wmod wn wm`,
-which uses Coq's `Z.modulo`, where `a mod 0 = 0`.
-In RISC-V ISA (Unprivileged Spec §7.2 Table 7.1) and Kraken (`rvRemu`), `REMU(x, 0) = x`.
-Thus for every `x ≠ 0`, `riscvRemuSemi x 0 = 0 ≠ x = rvRemu x 0`. -/
-theorem riscvRemuSemi_div_zero_discrepancy (x : BitVec 32) (hx : x ≠ 0#32) :
-    riscvRemuSemi x 0#32 = 0#32 ∧ rvRemu x 0#32 = x ∧ riscvRemuSemi x 0#32 ≠ rvRemu x 0#32 := by
-  have h1 : riscvRemuSemi x 0#32 = 0#32 := by
-    simp [riscvRemuSemi, Word.wmod, Word.zModulo, Word.wrepr]
-  have h2 : rvRemu x 0#32 = x := by
-    simp [rvRemu]
-  exact ⟨h1, h2, by rw [h1, h2]; exact hx.symm⟩
+/-- Backward-compatible alias for `riscvRemuSemi_eq`. -/
+theorem riscvRemuSemi_eq_of_ne_zero (x y : BitVec 32) (_hy : y ≠ 0#32) :
+    riscvRemuSemi x y = rvRemu x y :=
+  riscvRemuSemi_eq x y
 
 /-! ## Memory Read/Write Correspondence (`CoreMem` ↔ `Kraken.Mem`) -/
 

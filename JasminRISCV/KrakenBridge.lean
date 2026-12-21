@@ -763,20 +763,19 @@ theorem equiv_REM [Kraken.Labels] (core : Riscv32Core) (hm : core.hasM = true)
   rw [hrel.regs_eq rs1, hrel.regs_eq rs2]
   exact ⟨trivial, hrel.setReg rd _⟩
 
-/-- `REMU` is equivalent when the divisor register is non-zero.
-When `rs2 = 0` and `rs1 ≠ 0`, Jasmin yields `0` whereas Kraken/RISC-V yields `rs1`
-(see `riscvRemuSemi_div_zero_discrepancy`). -/
-theorem equiv_REMU_of_ne_zero [Kraken.Labels] (core : Riscv32Core) (hm : core.hasM = true)
+/-- `REMU` is unconditionally equivalent to Kraken (including divisor `0`), since upstream Jasmin
+targets Rocq 9.x where `Z.modulo a 0 = a`. -/
+theorem equiv_REMU [Kraken.Labels] (core : Riscv32Core) (hm : core.hasM = true)
     (rd rs1 rs2 : Register) (js : AsmMem (Mem 32)) (ks : MachineData 32)
-    (p : Std.Rco Int64) (npc : Int64) (hrel : StateRel js ks) (hnz : js.asmReg rs2 ≠ 0#32) :
+    (p : Std.Rco Int64) (npc : Int64) (hrel : StateRel js ks) :
     ∃ js', evalOp core .REMU [.reg rd, .reg rs1, .reg rs2] js = .ok js' ∧
       kExecOp (krakenCfg core) (.REMU (toKrakenReg rd) (toKrakenReg rs1) (toKrakenReg rs2))
         p ks npc (fun st => st.pc = npc ∧ StateRel js' st.data) := by
   refine ⟨_, evalOp_rType32 core .REMU riscvRemuSemi core.hasM "REMU" "remu" .notDoit rfl hm
     rd rs1 rs2 js, ?_⟩
   dsimp only [kExecOp, Operation.interp]
-  simp only [MachineData.setReg, Kraken.Effects.All, krakenCfg, hm]
-  rw [riscvRemuSemi_eq_of_ne_zero _ _ hnz, hrel.regs_eq rs1, hrel.regs_eq rs2]
+  simp only [MachineData.setReg, Kraken.Effects.All, riscvRemuSemi_eq, krakenCfg, hm]
+  rw [hrel.regs_eq rs1, hrel.regs_eq rs2]
   exact ⟨trivial, hrel.setReg rd _⟩
 
 /-! ## 6. Loads & Stores (`LB`, `LH`, `LW`, `LBU`, `LHU`, `SB`, `SH`, `SW`) -/

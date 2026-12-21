@@ -11,11 +11,12 @@ set_option relaxedAutoImplicit false
 Faithful Lean 4 translation of the word-level operations from `proofs/lang/word.v` and
 `proofs/lang/waes.v` used by `riscv_instr_decl.v` and `riscv.v`.
 
-Important: Coq's `Z.modulo` and `Z.rem` behave differently at divisor `0`:
-- `Z.modulo a 0 = 0` (used by `wmod` / `riscv_remu_semi`)
+Important: Upstream Jasmin targets Rocq 9.0/9.3 (`default.nix:24-41`), where `Stdlib.ZArith`
+defines:
+- `Z.modulo a 0 = a` (`Z.mod_0_r`, used by `wmod` / `riscv_remu_semi`)
 - `Z.rem a 0 = a` (used by `wmodi` / `riscv_rem_semi`)
-- `Z.quot a (-1)` / `Z.div` match standard truncated/Euclidean division.
-We preserve these exact Coq semantics rather than papering over them.
+- `Z.div a 0 = 0`, `Z.quot a 0 = 0`, floor vs truncated-toward-zero division for `q ≠ 0`.
+We preserve these exact Rocq 9.x semantics (verified by `JasminRISCV/rocq/Equiv.v`).
 -/
 
 @[expose] public section
@@ -99,9 +100,10 @@ def wmulhsu {ws : WSize} (x y : BitVec ws.bits) : BitVec ws.bits :=
 @[simp] def zDiv (p q : Int) : Int :=
   if q = 0 then 0 else Int.fdiv p q
 
-/-- Coq's `Z.modulo` (`p mod 0 = 0`; floor modulo `Int.fmod` for `q ≠ 0`). -/
+/-- Rocq 9.x `Z.modulo` (`p mod 0 = p`, matching `Stdlib.ZArith.Z.mod_0_r` as used by
+upstream Jasmin on Rocq 9.0/9.3; floor modulo `Int.fmod` for `q ≠ 0`). -/
 @[simp] def zModulo (p q : Int) : Int :=
-  if q = 0 then 0 else Int.fmod p q
+  if q = 0 then p else Int.fmod p q
 
 /-- Coq's `Z.quot` (`Z.quot p 0 = 0`; truncated-toward-zero `Int.tdiv`). -/
 @[simp] def zQuot (p q : Int) : Int :=
@@ -120,7 +122,7 @@ def wdivi {ws : WSize} (p q : BitVec ws.bits) : BitVec ws.bits :=
   wrepr ws (zQuot (wsigned p) (wsigned q))
 
 /-- Unsigned word modulo (`wmod` in `word.v`).
-Note: `wmod p 0 = 0` because Coq's `Z.modulo p 0 = 0`! -/
+Note: `wmod p 0 = p` under Rocq 9.x `Stdlib.ZArith.Z.mod_0_r`. -/
 def wmod {ws : WSize} (p q : BitVec ws.bits) : BitVec ws.bits :=
   wrepr ws (zModulo (wunsigned p) (wunsigned q))
 
