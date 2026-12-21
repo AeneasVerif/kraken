@@ -3,10 +3,13 @@
 
 CC := gcc
 AR := ar
+REPO_ROOT := $(abspath $(CURDIR)/../../../../..)
 BUILD_DIR ?= /tmp/leanqbe_brep_build
 X64_OBJ_DIR ?= $(BUILD_DIR)
+VERIFIED_X64_OBJ_DIR ?=
+VBREP_OBJ_DIR := $(if $(strip $(VERIFIED_X64_OBJ_DIR)),$(VERIFIED_X64_OBJ_DIR),$(X64_OBJ_DIR))
 BEZIER_X64_OBJ ?= $(X64_OBJ_DIR)/verified_brep_bezier_cert_x64.o
-STEP_VERIFY_X64_OBJ ?= $(X64_OBJ_DIR)/verified_brep_step_verify_x64.o
+STEP_VERIFY_X64_OBJ ?= $(VBREP_OBJ_DIR)/verified_brep_step_verify_x64.o
 X64_LINK ?= 1
 CFLAGS := -std=c11 -O3 -Wall -Wextra -Werror -I.
 ifeq ($(X64_LINK),1)
@@ -15,12 +18,38 @@ endif
 FREEFORM_CERT_CFLAGS := -std=c11 -O3 -Wall -Wextra -Werror -I. \
   -DBREP_LINK_VERIFIED_X64 -DBREP_LINK_VERIFIED_X64_CERTS -DBREP_LINK_VERIFIED_X64_STEP_V2
 
-.PHONY: all libbrep_freeform_certified.a clean
+# Stage V5d Unified Verified-Only Static Library (`libvbrep.a`):
+# Bundles ALL 17 kernel-verified pure-GPR SysV x86-64 B-Rep `.o` images (`239`
+# exported `leanqbe_brep_*` symbols). Strictly EXCLUDES all unverified C11
+# producers (`brep_exact_core.o`, `brep_profiles.o`, `brep_minkowski.o`,
+# `brep_hlr.o`, `brep_freeform.o`) and optional `verified_brep_bezier_cert_x64.o`.
+VBREP_VERIFIED_OBJS := \
+  $(VBREP_OBJ_DIR)/verified_brep_profile_prod_x64.o \
+  $(VBREP_OBJ_DIR)/verified_brep_xform_prod_x64.o \
+  $(VBREP_OBJ_DIR)/verified_brep_minkowski_prod_x64.o \
+  $(VBREP_OBJ_DIR)/verified_brep_poly_bool_total_x64.o \
+  $(VBREP_OBJ_DIR)/verified_brep_vkernel_poly_x64.o \
+  $(VBREP_OBJ_DIR)/verified_brep_vkernel_alg_x64.o \
+  $(VBREP_OBJ_DIR)/verified_brep_vkernel_curved_ssi_x64.o \
+  $(VBREP_OBJ_DIR)/verified_brep_quadric_csg_prod_x64.o \
+  $(VBREP_OBJ_DIR)/verified_brep_analytic_total_x64.o \
+  $(VBREP_OBJ_DIR)/verified_brep_vkernel_analytic_bool_x64.o \
+  $(VBREP_OBJ_DIR)/verified_brep_vkernel_hlr_x64.o \
+  $(VBREP_OBJ_DIR)/verified_brep_vkernel_fillet_x64.o \
+  $(VBREP_OBJ_DIR)/verified_brep_step_export_x64.o \
+  $(VBREP_OBJ_DIR)/verified_brep_step_export_v3_x64.o \
+  $(VBREP_OBJ_DIR)/verified_brep_step_verify_x64.o \
+  $(VBREP_OBJ_DIR)/verified_brep_bsp3d_x64.o \
+  $(VBREP_OBJ_DIR)/verified_brep_dcel2d_x64.o
+
+.PHONY: all libbrep_freeform_certified.a libvbrep.a clean
 
 all: $(BUILD_DIR)/brep_exact_core.o $(BUILD_DIR)/brep_profiles.o $(BUILD_DIR)/brep_minkowski.o \
      $(BUILD_DIR)/brep_hlr.o $(BUILD_DIR)/brep_freeform.o
 
 libbrep_freeform_certified.a: $(BUILD_DIR)/libbrep_freeform_certified.a
+
+libvbrep.a: $(BUILD_DIR)/libvbrep.a
 
 $(BUILD_DIR)/brep_exact_core.o: brep_exact_core.c brep_exact_core.h brep_tier0_proto.h \
   brep_bsp3d_proto.h brep_bsp3d_fastpath.inc brep_poly_bool_total_proto.h \
@@ -73,8 +102,48 @@ $(BUILD_DIR)/freeform_certified/brep_freeform.o: brep_freeform.c brep_freeform.h
 	@mkdir -p $(BUILD_DIR)/freeform_certified
 	$(CC) $(FREEFORM_CERT_CFLAGS) -c -o $@ $<
 
+$(X64_OBJ_DIR)/verified_brep_bezier_cert_x64.o:
+	@mkdir -p $(@D)
+	@[ -f "$(REPO_ROOT)/.lake/build/lib/lean/scripts/EmitAsmCommon.olean" ] || (cd "$(REPO_ROOT)" && lake build EmitAsmCommon)
+	(cd "$(REPO_ROOT)" && lake env lean --run scripts/EmitBRepAsm.lean --targets bezier_cert --out-dir "$(X64_OBJ_DIR)")
+	$(CC) -c "$(X64_OBJ_DIR)/verified_brep_bezier_cert_x64.S" -o "$@"
+
 $(BUILD_DIR)/libbrep_freeform_certified.a: $(BUILD_DIR)/freeform_certified/brep_freeform.o \
   $(BEZIER_X64_OBJ) $(STEP_VERIFY_X64_OBJ)
+	@mkdir -p $(BUILD_DIR)
+	rm -f $@
+	$(AR) rcs $@ $^
+
+# Stage V5d Unified Verified-Only Static Library (`libvbrep.a`, 17 `.o` images, 239 syms)
+# Uses pre-emitted `.o` objects from `VERIFIED_X64_OBJ_DIR` (or `X64_OBJ_DIR`) if present;
+# emits any missing verified `.o` cleanly on demand via `scripts/Emit*.lean`.
+define VBREP_EMIT_RULE
+$(VBREP_OBJ_DIR)/$(1).o:
+	@mkdir -p $$(@D)
+	@[ -f "$(REPO_ROOT)/.lake/build/lib/lean/scripts/EmitAsmCommon.olean" ] || (cd "$(REPO_ROOT)" && lake build EmitAsmCommon)
+	(cd "$(REPO_ROOT)" && lake env lean --run $(2) --out "$(VBREP_OBJ_DIR)/$(1).S")
+	$(CC) -c "$(VBREP_OBJ_DIR)/$(1).S" -o "$$@"
+endef
+
+$(eval $(call VBREP_EMIT_RULE,verified_brep_profile_prod_x64,scripts/EmitProfileProdAsm.lean))
+$(eval $(call VBREP_EMIT_RULE,verified_brep_xform_prod_x64,scripts/EmitXformProdAsm.lean))
+$(eval $(call VBREP_EMIT_RULE,verified_brep_minkowski_prod_x64,scripts/EmitMinkowskiProdAsm.lean))
+$(eval $(call VBREP_EMIT_RULE,verified_brep_poly_bool_total_x64,scripts/EmitPolyBoolTotalAsm.lean))
+$(eval $(call VBREP_EMIT_RULE,verified_brep_vkernel_poly_x64,scripts/EmitVKernelPolyAsm.lean))
+$(eval $(call VBREP_EMIT_RULE,verified_brep_vkernel_alg_x64,scripts/EmitVKernelAlgAsm.lean))
+$(eval $(call VBREP_EMIT_RULE,verified_brep_vkernel_curved_ssi_x64,scripts/EmitVKernelCurvedSsiAsm.lean))
+$(eval $(call VBREP_EMIT_RULE,verified_brep_quadric_csg_prod_x64,scripts/EmitQuadricCsgProdAsm.lean))
+$(eval $(call VBREP_EMIT_RULE,verified_brep_analytic_total_x64,scripts/EmitAnalyticTotalAsm.lean))
+$(eval $(call VBREP_EMIT_RULE,verified_brep_vkernel_analytic_bool_x64,scripts/EmitVKernelAnalyticBoolAsm.lean))
+$(eval $(call VBREP_EMIT_RULE,verified_brep_vkernel_hlr_x64,scripts/EmitVKernelHlrAsm.lean))
+$(eval $(call VBREP_EMIT_RULE,verified_brep_vkernel_fillet_x64,scripts/EmitVKernelFilletAsm.lean))
+$(eval $(call VBREP_EMIT_RULE,verified_brep_step_export_x64,scripts/EmitStepVerifyAsm.lean --target step_export))
+$(eval $(call VBREP_EMIT_RULE,verified_brep_step_export_v3_x64,scripts/EmitStepExportV3Asm.lean))
+$(eval $(call VBREP_EMIT_RULE,verified_brep_step_verify_x64,scripts/EmitStepVerifyAsm.lean --target step_verify))
+$(eval $(call VBREP_EMIT_RULE,verified_brep_bsp3d_x64,scripts/EmitBRepCertsAsm.lean --target bsp3d))
+$(eval $(call VBREP_EMIT_RULE,verified_brep_dcel2d_x64,scripts/EmitBRepCertsAsm.lean --target dcel2d_cert))
+
+$(BUILD_DIR)/libvbrep.a: $(VBREP_VERIFIED_OBJS)
 	@mkdir -p $(BUILD_DIR)
 	rm -f $@
 	$(AR) rcs $@ $^
@@ -82,4 +151,5 @@ $(BUILD_DIR)/libbrep_freeform_certified.a: $(BUILD_DIR)/freeform_certified/brep_
 clean:
 	rm -f $(BUILD_DIR)/brep_exact_core.o $(BUILD_DIR)/brep_profiles.o $(BUILD_DIR)/brep_minkowski.o \
 	      $(BUILD_DIR)/brep_hlr.o $(BUILD_DIR)/brep_freeform.o \
-	      $(BUILD_DIR)/freeform_certified/brep_freeform.o $(BUILD_DIR)/libbrep_freeform_certified.a
+	      $(BUILD_DIR)/freeform_certified/brep_freeform.o $(BUILD_DIR)/libbrep_freeform_certified.a \
+	      $(BUILD_DIR)/libvbrep.a

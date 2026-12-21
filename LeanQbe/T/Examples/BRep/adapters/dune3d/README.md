@@ -9,14 +9,15 @@ exact algebraic B-Rep runtime (`brep_exact_core`, `brep_profiles`, `brep_minkows
 standalone headless benchmark adapter requiring no GTK4 dependencies.
 
 > **Trust Boundary:** This directory supports **two** zero-OpenCASCADE build modes:
-> 1. **Stage V1b/V5c Strict Verified-Only (`--strict-verified-only`, `-DBREP_STRICT_VERIFIED_ONLY`, `SolidModelStrictVerified`):**
+> 1. **Stage V1b/V5c/V5d Strict Verified-Only (`--strict-verified-only`, `-DBREP_STRICT_VERIFIED_ONLY`, `SolidModelStrictVerified`):**
 >    Links **ZERO OpenCASCADE** and **ZERO unverified C11 B-Rep producer files** — exclusively
->    `13` Lean-verified SysV x86-64 `.o` images (`175` exported verified `leanqbe_*` symbols =
->    `169` `leanqbe_brep_*` + `6` `leanqbe_slvs2_*`, audited fail-closed by
->    `../../scripts/check_strict_verified_only.sh --expect-v5c`): `NativeBRep{ProfileProd,XformProd,MinkowskiProd,Bsp3D,PolyBoolTotal,Dcel2D,VKernelPoly,VKernelAlg,VKernelHlr,VKernelFillet,StepExport,StepVerify}` + `NativeSlvs2Krawczyk`.
->    Only those `13` verified machine-code objects and their Lean theorems are inside the formal
->    soundness claim; the thin C++20 host adapter (`vkernel_strict{,_v5c}_host.hpp`,
->    `solid_model_vkernel_strict.{hpp,cpp}`) and `slvs2_solve_cert.{hpp,cpp}` perform quantization,
+>    `18` Lean-verified SysV x86-64 `.o` images (`libvbrep.a` = `17` B-Rep `.o`s / `239` `leanqbe_brep_*`
+>    symbols + `verified_slvs2_krawczyk_x64.o` = `6` `leanqbe_slvs2_*` symbols -> **`245` verified symbols**,
+>    audited fail-closed by `../../scripts/check_strict_verified_only.sh --expect-v5d`):
+>    `NativeBRep{ProfileProd,XformProd,MinkowskiProd,Bsp3D,PolyBoolTotal,Dcel2D,VKernelPoly,VKernelAlg,VKernelCurvedSsi,QuadricCsgProd,AnalyticTotal,VKernelAnalyticBool,VKernelHlr,VKernelFillet,StepExport,StepExportV3,StepVerify}` + `NativeSlvs2Krawczyk`.
+>    Only those `18` verified machine-code objects and their Lean theorems are inside the formal
+>    soundness claim; the thin C++20 host adapter (`vkernel_strict{,_v5c,_v5d_analytic,_v5d_bool}_host.hpp`,
+>    `solid_model_vkernel_strict{,_v5d}.{hpp,cpp}`) and `slvs2_solve_cert.{hpp,cpp}` perform quantization,
 >    ABI marshaling, SVG/DXF/fillet-STEP serialization (re-verified by `NativeBRepStepVerify --strict`),
 >    and UI display tessellation. Optional freeform NURBS is strictly isolated into
 >    `libbrep_freeform_certified.a` (`runtime/brep_freeform_certified_plugin.h`) and forbidden in strict binaries.
@@ -42,8 +43,8 @@ standalone headless benchmark adapter requiring no GTK4 dependencies.
 | `verified_brep/brep_adapter_common.hpp` | Apache-2.0 | Shared C++20 helpers for arbitrary `BrepNumField` lifecycle, ISO 10303-214 AP214 STEP root product-structure verification, and `TopoName`-stabilized `m_edges` (TNP R02). |
 | `verified_brep/solid_model_verified.{hpp,cpp}`, `verified_brep/solid_model_verified_internal.hpp`, `verified_brep/solid_model_verified_profiles.cpp`, `verified_brep/solid_model_verified_freeform.cpp`, `verified_brep/solid_model_verified_topo.cpp` | Apache-2.0 | Sole, 100% OCCT-free `SolidModelVerified : public SolidModel` backend implementing all 12 `SolidModel::create(...)` dispatchers (`GroupExtrude` incl. `EntityArc2D` + `EntityBezier2D`, `GroupLathe`, `GroupRevolve`, `GroupLinearArray`, `GroupPolarArray`, `GroupMirrorHV`, `GroupSolidModelOperation`, `GroupChamfer`, `GroupFillet`, `GroupPipe`, `GroupLoft`, `GroupSketch`), native `brep_hlr` 2D SVG/DXF projection export, binary STL, single- & multi-body AP214 STEP (`STEPExporter`), and honest fail-closed `STEPImporter`. |
 | `verified_brep/dune3d_verified_doc_test.cpp`, `verified_brep/dune3d_verified_doc_test_freeform.inc` | Apache-2.0 | Zero-OCCT end-to-end real `.d3ddoc` verification suite (Tests `1–20`, `97/97` checks under both `LC_ALL=C` and `LC_ALL=de_DE.utf8` + `LEANQBE_SLVS2_STRICT=1`, including live `SLVS2` `System::solve()` certification on algebraic, angular `ConstraintLinesAngle` crank-slider, & cyclic-coincident P0-1 regression sketches + `27/27` FreeCAD 1.1.3 strict STEP manifest) built inside Dune 3D's Meson graph. |
-| `verified_brep/vkernel_strict_host.hpp`, `verified_brep/vkernel_strict_v5c_host.hpp`, `verified_brep/solid_model_vkernel_strict.{hpp,cpp}` | Apache-2.0 | **Stage V1b/V5c Strict Verified-Only** (`-DBREP_STRICT_VERIFIED_ONLY`) thin C++20 host adapter + `SolidModelStrictVerified` backend driving **100% kernel-verified x86-64 machine code** (`13` `.o` images, `175` verified symbols, ZERO OCCT, ZERO unverified C11 B-Rep producer files compiled/linked), now including live verified `NativeBRepVKernelHlr` (`export_projections` SVG/DXF), `NativeBRepVKernelFillet` (`GroupFillet` 1-edge / 8-edge face-ring+4-sides / 12-edge inward all-edge box fillet + AP214/AP242 STEP), and `NativeBRepVKernelAlg` (`GroupPolarArray` `Q(cos 2pi/n)` cyclotomic polar frames on XY/YZ/ZX workplanes). |
-| `verified_brep/dune3d_strict_verified_doc_test.cpp`, `verified_brep/strict_vkernel_standalone_test.cpp` | Apache-2.0 | Stage V1b/V5c strict real `.d3ddoc` E2E test suite (live `SLVS2`, polyhedral extrude/faceted lathe & revolve/mirror/arrays + `n=5,6` XY & `n=7` YZ cyclotomic polar arrays/convex chamfer/1-, 8-, & 12-edge inward analytic `GroupFillet`/Booleans/2D HLR SVG+DXF incl. true CAD isometric/STEP AP214+AP242 + fail-closed checks + FreeCAD 1.1.3 strict STEP manifest with enforced `max_geom_tol`) and standalone zero-GTK4 `make strict_test` / `strict_test_asan` harness. |
+| `verified_brep/vkernel_strict_host.hpp`, `verified_brep/vkernel_strict_v5c_host.hpp`, `verified_brep/vkernel_strict_v5d_analytic_host.hpp`, `verified_brep/vkernel_strict_v5d_bool_host.hpp`, `verified_brep/solid_model_vkernel_strict.{hpp,cpp}`, `verified_brep/solid_model_vkernel_strict_v5d.{hpp,cpp}` | Apache-2.0 | **Stage V1b/V5c/V5d Strict Verified-Only** (`-DBREP_STRICT_VERIFIED_ONLY`) thin C++20 host adapter + `SolidModelStrictVerified` backend driving **100% kernel-verified x86-64 machine code** (`18` `.o` images via `libvbrep.a` + `verified_slvs2_krawczyk_x64.o`, `245` verified symbols, ZERO OCCT, ZERO unverified C11 B-Rep producer files compiled/linked): polyhedral B-Rep, curved analytic `GroupExtrude` (circles, arcs, multi-loop circular bores), curved analytic `GroupLathe`/`GroupRevolve` (Plane, Cylinder, Cone, Sphere, Torus), curved analytic Booleans (Box−Cylinder hole, coaxial Cylinder−Cylinder, Steinmetz Cyl∩Cyl, Viviani Sphere−Cylinder with 120 cubic B-splines + 240 PCURVEs, hollow `BREP_WITH_VOIDS` + AIC 514 `WR5`, tangent spheres CAD escalation), `StepExportV3` gated by `StepVerify --strict`, live `NativeBRepVKernelHlr` (`export_projections` SVG/DXF), `NativeBRepVKernelFillet` (1-, 8-, & 12-edge inward box fillets), and `NativeBRepVKernelAlg` (`Q(cos 2pi/n)` cyclotomic polar arrays). Freeform NURBS (`GroupLoft`, `GroupPipe`, `EntityBezier2D` extrude) and unsupported fillet subsets remain 100% fail-closed. |
+| `verified_brep/dune3d_strict_verified_doc_test.cpp`, `verified_brep/strict_vkernel_standalone_test.cpp` | Apache-2.0 | Stage V1b/V5c/V5d strict real `.d3ddoc` E2E test suite (`96/96` checks under both `LC_ALL=C` and `LC_ALL=de_DE.utf8` + `37/37` FreeCAD 1.1.3 `BRepCheck=OK + BOPCheck=OK` STEP manifest incl. AP214/AP242, `BREP_WITH_VOIDS`, Steinmetz, Viviani, and mixed multi-body assembly; plus `8/8` strict OSS `.d3ddoc` corpus STEP pass via `test/oss_corpus/dune3d_corpus_runner.cpp`) and standalone zero-GTK4 `make strict_test` / `strict_test_asan` harness (`73/73` checks, `26/26` FreeCAD 1.1.3 STEP pass, `0` ASan+UBSan+LSan findings). |
 | `dune3d_verified_brep.patch` | GPL-3.0-or-later | Minimal 10-file diff against pinned upstream Dune 3D commit `8f740a5e87e36f5bf8fe68d38216506c0feec7f1` removing `OpenCASCADE` and all 13 OCCT `.cpp` units, adding `-Dstrict_verified_only=true|false` (`meson_options.txt`), and hooking live verified `SLVS2` certification into `3rd_party/solvespace`. |
 | `build_dune3d.sh` | Apache-2.0 | Reproducible staging + Meson/Ninja builder for default zero-OCCT `dune3d` and Stage V1b `--strict-verified-only` (`dune3d` + `dune3d_strict_verified_doc_test` + automatic `BRep/scripts/check_strict_verified_only.sh` binary audit). |
 | `solid_model_verified.{hpp,cpp}`, `Makefile` | Apache-2.0 | Standalone headless benchmark adapter for `BRep/test/dune3d_verified_bench.cpp` (only needs `$DUNE3D_DIR/src/canvas/face.hpp`; invoked automatically by `BRep/test/run_tests.sh`). |
@@ -81,16 +82,27 @@ Upstream Dune 3D requires `meson >= 1.3.0`. On systems where distro Meson is abs
 - **Pinned upstream Dune 3D commit:** `8f740a5e87e36f5bf8fe68d38216506c0feec7f1`
   (`https://github.com/dune3d/dune3d.git`)
 
-### Stage V5c Strict Verified-Only Build (`--strict-verified-only`: 0 OCCT + 0 Unverified C11 B-Rep, 13 `.o` Images / 175 Verified Symbols!)
+### Stage V5d Strict Verified-Only Build (`--strict-verified-only`: 0 OCCT + 0 Unverified C11 B-Rep, 18 `.o` Images via `libvbrep.a` + SLVS2 / 245 Verified Symbols!)
 ```bash
-bash LeanQbe/T/Examples/BRep/adapters/dune3d/build_dune3d.sh --strict-verified-only
-# Automatically runs BRep/scripts/check_strict_verified_only.sh --expect-v5c on BOTH:
+VERIFIED_X64_OBJ_DIR=/path/to/v5d_x64_objs \
+  bash LeanQbe/T/Examples/BRep/adapters/dune3d/build_dune3d.sh --strict-verified-only
+# Automatically runs BRep/scripts/check_strict_verified_only.sh --expect-v5d on BOTH:
 #   $BUILD_DIR/dune3d_src/build_strict/dune3d
 #   $BUILD_DIR/dune3d_src/build_strict/dune3d_strict_verified_doc_test
-# (OCCT_LIBS=0, UNVERIFIED_BREP_SYMS=0, VERIFIED_LEANQBE_SYMS=175, STRICT_VERIFIED_ONLY_AUDIT: PASS)
+# (OCCT_LIBS=0, UNVERIFIED_BREP_SYMS=0, VERIFIED_LEANQBE_BREP_SYMS=239,
+#  VERIFIED_LEANQBE_SLVS2_SYMS=6, VERIFIED_LEANQBE_SYMS=245, STRICT_VERIFIED_ONLY_AUDIT: PASS)
 
-# Standalone headless CI check (no GTK4 or DUNE3D_DIR needed):
-make -C LeanQbe/T/Examples/BRep/adapters/dune3d X64_OBJ_DIR=/path/to/x64_objs strict_test strict_test_asan
+# Run strict real .d3ddoc E2E suite (LC_ALL=C & LC_ALL=de_DE.utf8, 96/96 PASS, 37/37 FreeCAD STEP):
+BUILD_DIR="${BUILD_DIR:-/tmp/leanqbe_dune3d_build}"
+LC_ALL=C "$BUILD_DIR/dune3d_src/build_strict/dune3d_strict_verified_doc_test" "$BUILD_DIR/strict_out_c"
+LC_ALL=de_DE.utf8 "$BUILD_DIR/dune3d_src/build_strict/dune3d_strict_verified_doc_test" "$BUILD_DIR/strict_out_de"
+PYTHONDONTWRITEBYTECODE=1 python3 -B \
+  LeanQbe/T/Examples/BRep/test/verify_minkowski_freecad.py \
+  "$BUILD_DIR/strict_out_c/manifest.json"
+
+# Standalone headless CI check (no GTK4 or DUNE3D_DIR needed; 73/73 PASS + ASan/UBSan/LSan 0 findings):
+make -C LeanQbe/T/Examples/BRep/adapters/dune3d \
+  VERIFIED_X64_OBJ_DIR=/path/to/v5d_x64_objs strict_test strict_test_asan
 ```
 
 ### Quick Build (default full-feature zero-OCCT mode)
@@ -203,7 +215,10 @@ See [`LICENSE`](LICENSE) in this directory:
   `verified_brep/dune3d_verified_doc_test_freeform.inc`,
   `verified_brep/vkernel_strict_host.hpp`,
   `verified_brep/vkernel_strict_v5c_host.hpp`,
+  `verified_brep/vkernel_strict_v5d_analytic_host.hpp`,
+  `verified_brep/vkernel_strict_v5d_bool_host.hpp`,
   `verified_brep/solid_model_vkernel_strict.{hpp,cpp}`,
+  `verified_brep/solid_model_vkernel_strict_v5d.{hpp,cpp}`,
   `verified_brep/strict_vkernel_standalone_test.cpp`,
   `verified_brep/dune3d_strict_verified_doc_test.cpp`, `build_dune3d.sh`,
   `Makefile`, `README.md`).

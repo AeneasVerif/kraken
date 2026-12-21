@@ -3,13 +3,15 @@
  * Released under Apache-2.0 license as described in the file LICENSE
  * (see adapters/dune3d/LICENSE for per-file license boundaries).
  *
- * Stage V1b/V5c Real Dune 3D Document E2E Verification Suite (`dune3d_strict_verified_doc_test.cpp`):
+ * Stage V1b/V5c/V5d Real Dune 3D Document E2E Verification Suite (`dune3d_strict_verified_doc_test.cpp`):
  * Compiled under `-DBREP_STRICT_VERIFIED_ONLY` with ZERO OpenCASCADE and ZERO
- * unverified C11 B-Rep producer code linked (`13` verified x86-64 `.o` images, `175` symbols)!
+ * unverified C11 B-Rep producer code linked (`18` verified x86-64 `.o` images via
+ * `libvbrep.a` + `verified_slvs2_krawczyk_x64.o`, `245` verified symbols)!
  */
 #include "document/constraint/all_constraints.hpp"
 #include "document/document.hpp"
 #include "document/entity/entity_arc2d.hpp"
+#include "document/entity/entity_bezier2d.hpp"
 #include "document/entity/entity_circle2d.hpp"
 #include "document/entity/entity_line2d.hpp"
 #include "document/entity/entity_line3d.hpp"
@@ -65,6 +67,7 @@ struct StepCase {
     int expected_solids = 1;
     int expected_faces = 0;
     double max_geom_tol = 1e-7;
+    int expected_shells = 0;
 };
 std::vector<StepCase> g_manifest;
 
@@ -98,10 +101,10 @@ void update_doc(Document &doc)
 }
 
 void record_step(const std::string &name, const fs::path &p, double vol, double tol = 1e-5,
-                 int solids = 1, int faces = 0, double max_geom_tol = 1e-7)
+                 int solids = 1, int faces = 0, double max_geom_tol = 1e-7, int shells = 0)
 {
     check(fs::exists(p) && fs::file_size(p) > 300, name + " STEP emitted (" + p.filename().string() + ")");
-    g_manifest.push_back({name, p.filename().string(), vol, tol, solids, faces, max_geom_tol});
+    g_manifest.push_back({name, p.filename().string(), vol, tol, solids, faces, max_geom_tol, shells});
 }
 
 void add_poly(Document &doc, const UUID &grp, const UUID &wp, const std::vector<glm::dvec2> &pts)
@@ -140,6 +143,7 @@ void write_manifest(const fs::path &out_dir)
             << "\", \"expected_volume\": " << e.expected_volume
             << ", \"rel_tol\": " << e.rel_tol << ", \"expected_solids\": " << e.expected_solids;
         if (e.expected_faces > 0) out << ", \"expected_faces\": " << e.expected_faces;
+        if (e.expected_shells > 0) out << ", \"expected_shells\": " << e.expected_shells;
         out << ", \"max_geom_tol\": " << e.max_geom_tol << "}" << ((i + 1 < g_manifest.size()) ? "," : "") << "\n";
     }
     out << "  ]\n}\n";
@@ -320,24 +324,28 @@ int main(int argc, char **argv)
         rev.m_angle = 90.0;
 
         update_doc(doc);
+        const double exp_wash360 = M_PI * (20.0 * 20.0 - 10.0 * 10.0) * 5.0; /* 1500 * pi = 4712.38898... */
         const auto *svl = dynamic_cast<const SolidModelStrictVerified *>(la.get_solid_model());
         if (!svl) dump_group_msgs(la);
-        check(svl && svl->has_valid_solid() && std::abs(svl->m_stats.volume - 3000.0) < 1e-4,
-              "S3a. GroupLathe 360-deg polygonal washer exact vol=3000");
+        check(svl && svl->has_valid_solid() && svl->m_has_analytic_acc
+                  && std::abs(svl->m_stats.volume - exp_wash360) < 1e-3,
+              "S3a. GroupLathe 360-deg curved analytic cylindrical washer exact vol=1500*pi");
         if (svl && svl->has_valid_solid()) {
             fs::path spl = out_dir / "v1b_s3a_lathe360.step";
             svl->export_step(spl);
-            record_step("v1b_s3a_lathe360", spl, 3000.0);
+            record_step("v1b_s3a_lathe360", spl, exp_wash360, 1e-5, 1, 0, 1e-6);
         }
 
+        const double exp_wash90 = 0.25 * exp_wash360; /* 375 * pi = 1178.09724... */
         const auto *svr = dynamic_cast<const SolidModelStrictVerified *>(rev.get_solid_model());
         if (!svr) dump_group_msgs(rev);
-        check(svr && svr->has_valid_solid() && std::abs(svr->m_stats.volume - 750.0) < 1e-4,
-              "S3b. GroupRevolve 90-deg partial exact vol=750");
+        check(svr && svr->has_valid_solid() && svr->m_has_analytic_acc
+                  && std::abs(svr->m_stats.volume - exp_wash90) < 1e-3,
+              "S3b. GroupRevolve 90-deg curved analytic washer sector exact vol=375*pi");
         if (svr && svr->has_valid_solid()) {
             fs::path spr = out_dir / "v1b_s3b_revolve90.step";
             svr->export_step(spr);
-            record_step("v1b_s3b_revolve90", spr, 750.0);
+            record_step("v1b_s3b_revolve90", spr, exp_wash90, 1e-5, 1, 0, 1e-6);
         }
     }
 
@@ -594,12 +602,16 @@ int main(int argc, char **argv)
         auto &fil_nb = doc.insert_group<GroupFillet>(UUID::random(), ex_l.m_uuid);
         fil_nb.m_radius = 1.0; fil_nb.m_edges = {0};
 
-        auto &sk_c = doc.insert_group<GroupSketch>(UUID::random(), fil_nb.m_uuid);
-        sk_c.m_body.emplace(); sk_c.m_body->m_name = "CurvedBody";
-        auto &ci = doc.add_entity<EntityCircle2D>(UUID::random());
-        ci.m_group = sk_c.m_uuid; ci.m_wrkpl = xy; ci.m_center = {0, 0}; ci.m_radius = 5.0;
-        auto &ex_c = doc.insert_group<GroupExtrude>(UUID::random(), sk_c.m_uuid);
-        ex_c.m_wrkpl = xy; ex_c.m_source_group = sk_c.m_uuid; ex_c.m_dvec = {0, 0, 10};
+        /* Stage V5d: Freeform EntityBezier2D spline extrude MUST still fail closed! */
+        auto &sk_bz = doc.insert_group<GroupSketch>(UUID::random(), fil_nb.m_uuid);
+        sk_bz.m_body.emplace(); sk_bz.m_body->m_name = "BezierSplineBody";
+        auto &bz = doc.add_entity<EntityBezier2D>(UUID::random());
+        bz.m_group = sk_bz.m_uuid; bz.m_wrkpl = xy;
+        bz.m_p1 = {0, 0}; bz.m_c1 = {3, 6}; bz.m_c2 = {7, 6}; bz.m_p2 = {10, 0};
+        auto &lbz = doc.add_entity<EntityLine2D>(UUID::random());
+        lbz.m_group = sk_bz.m_uuid; lbz.m_wrkpl = xy; lbz.m_p1 = {10, 0}; lbz.m_p2 = {0, 0};
+        auto &ex_bz = doc.insert_group<GroupExtrude>(UUID::random(), sk_bz.m_uuid);
+        ex_bz.m_wrkpl = xy; ex_bz.m_source_group = sk_bz.m_uuid; ex_bz.m_dvec = {0, 0, 10};
         update_doc(doc);
 
         check(fil_2e.get_solid_model() == nullptr && !fil_2e.m_local_operation_messages.empty()
@@ -609,11 +621,11 @@ int main(int argc, char **argv)
                   && fil_nb.get_solid_model() == nullptr && !fil_nb.m_local_operation_messages.empty(),
               "S7a. [P0-1/P0-2] GroupFillet fails closed on 2-edge, 4-edge-only, oversized 1/12-edge, & non-box");
         check(pip.get_solid_model() == nullptr && !pip.m_sweep_messages.empty(),
-              "S7b. GroupPipe fails closed with explicit Stage V5c diagnostic");
+              "S7b. GroupPipe fails closed with explicit Stage V5d diagnostic");
         check(lof.get_solid_model() == nullptr && !lof.m_loft_messages.empty(),
-              "S7c. GroupLoft fails closed with explicit Stage V5c diagnostic");
-        check(ex_c.get_solid_model() == nullptr && !ex_c.m_sweep_messages.empty(),
-              "S7d. Curved EntityCircle2D extrude fails closed with explicit diagnostic");
+              "S7c. GroupLoft fails closed with explicit Stage V5d diagnostic");
+        check(ex_bz.get_solid_model() == nullptr && !ex_bz.m_sweep_messages.empty(),
+              "S7d. Freeform EntityBezier2D spline extrude fails closed with explicit Stage V5d diagnostic");
 
         bool hlr_threw = false;
         try { SolidModel::export_projections(out_dir / "nope.svg", {}, {0, 0, 0}, glm::dquat(0, 0, 0, 0)); }
@@ -623,8 +635,8 @@ int main(int argc, char **argv)
               "S7f. STEPImporter::import_shapes fails closed cleanly");
     }
 
-    /* === S9: Stage V5c Live Verified GroupFillet (NativeBRepVKernelFillet: 1-edge, 4-top-edge, 12-edge) === */
-    std::cout << "\n=== S9: Stage V5c Verified GroupFillet (1-Edge, 4-Top-Edge, 12-Edge Rounded Box) ===\n";
+    /* === S9: Stage V5c Live Verified GroupFillet (NativeBRepVKernelFillet: 1-edge, 8-edge, 12-edge) === */
+    std::cout << "\n=== S9: Stage V5c Verified GroupFillet (1-Edge, 8-Edge, 12-Edge Inward Rounded Box) ===\n";
     {
         auto make_box_doc = [](Document &doc, GroupExtrude *&ex_out) {
             UUID xy = doc.get_reference_group().get_workplane_xy_uuid();
@@ -884,6 +896,397 @@ int main(int argc, char **argv)
             fs::path sp7 = out_dir / "v5c_s11c_polar7_yz_hept.step";
             sv7->export_step(sp7);
             record_step("v5c_s11c_polar7_yz_hept", sp7, 168.0, 1e-4, 7, 0, 2e-6);
+        }
+    }
+
+    /* === S12: Stage V5d Verified Curved Analytic GroupExtrude (Circle, Pipe, Stadium, Holed Plate) === */
+    std::cout << "\n=== S12: Stage V5d Verified Curved Analytic GroupExtrude (Circles, Arcs, Circular Bores) ===\n";
+    {
+        Document doc;
+        UUID xy = doc.get_reference_group().get_workplane_xy_uuid();
+        UUID sk1 = doc.get_groups_sorted().back()->m_uuid;
+        auto &ci1 = doc.add_entity<EntityCircle2D>(UUID::random());
+        ci1.m_group = sk1; ci1.m_wrkpl = xy; ci1.m_center = {0, 0}; ci1.m_radius = 10.0;
+        auto &ex_cyl = doc.insert_group<GroupExtrude>(UUID::random(), sk1);
+        ex_cyl.m_name = "CylExtrude"; ex_cyl.m_wrkpl = xy; ex_cyl.m_source_group = sk1; ex_cyl.m_dvec = {0, 0, 20};
+
+        /* S12b: Hollow circular pipe (concentric circles R=10, r=4, H=15) */
+        auto &sk2 = doc.insert_group<GroupSketch>(UUID::random(), ex_cyl.m_uuid);
+        sk2.m_body.emplace(); sk2.m_body->m_name = "PipeBody";
+        auto &c_out = doc.add_entity<EntityCircle2D>(UUID::random());
+        c_out.m_group = sk2.m_uuid; c_out.m_wrkpl = xy; c_out.m_center = {0, 0}; c_out.m_radius = 10.0;
+        auto &c_in = doc.add_entity<EntityCircle2D>(UUID::random());
+        c_in.m_group = sk2.m_uuid; c_in.m_wrkpl = xy; c_in.m_center = {0, 0}; c_in.m_radius = 4.0;
+        auto &ex_pipe = doc.insert_group<GroupExtrude>(UUID::random(), sk2.m_uuid);
+        ex_pipe.m_name = "PipeExtrude"; ex_pipe.m_wrkpl = xy; ex_pipe.m_source_group = sk2.m_uuid; ex_pipe.m_dvec = {0, 0, 15};
+
+        /* S12c: Mixed Line2D + Arc2D Stadium (20x10 + two R=5 semicircles, H=8) */
+        auto &sk3 = doc.insert_group<GroupSketch>(UUID::random(), ex_pipe.m_uuid);
+        sk3.m_body.emplace(); sk3.m_body->m_name = "StadiumBody";
+        auto &sl1 = doc.add_entity<EntityLine2D>(UUID::random());
+        sl1.m_group = sk3.m_uuid; sl1.m_wrkpl = xy; sl1.m_p1 = {-10, -5}; sl1.m_p2 = {10, -5};
+        auto &sa1 = doc.add_entity<EntityArc2D>(UUID::random());
+        sa1.m_group = sk3.m_uuid; sa1.m_wrkpl = xy; sa1.m_from = {10, -5}; sa1.m_to = {10, 5}; sa1.m_center = {10, 0};
+        auto &sl2 = doc.add_entity<EntityLine2D>(UUID::random());
+        sl2.m_group = sk3.m_uuid; sl2.m_wrkpl = xy; sl2.m_p1 = {10, 5}; sl2.m_p2 = {-10, 5};
+        auto &sa2 = doc.add_entity<EntityArc2D>(UUID::random());
+        sa2.m_group = sk3.m_uuid; sa2.m_wrkpl = xy; sa2.m_from = {-10, 5}; sa2.m_to = {-10, -5}; sa2.m_center = {-10, 0};
+        auto &ex_stad = doc.insert_group<GroupExtrude>(UUID::random(), sk3.m_uuid);
+        ex_stad.m_name = "StadiumExtrude"; ex_stad.m_wrkpl = xy; ex_stad.m_source_group = sk3.m_uuid; ex_stad.m_dvec = {0, 0, 8};
+
+        /* S12d: Rectangular plate [0,20]^2 with circular bore r=4 at (10,10), H=10 */
+        auto &sk4 = doc.insert_group<GroupSketch>(UUID::random(), ex_stad.m_uuid);
+        sk4.m_body.emplace(); sk4.m_body->m_name = "BorePlateBody";
+        add_rect(doc, sk4.m_uuid, xy, 0, 0, 20, 20);
+        auto &cbore = doc.add_entity<EntityCircle2D>(UUID::random());
+        cbore.m_group = sk4.m_uuid; cbore.m_wrkpl = xy; cbore.m_center = {10, 10}; cbore.m_radius = 4.0;
+        auto &ex_bp = doc.insert_group<GroupExtrude>(UUID::random(), sk4.m_uuid);
+        ex_bp.m_name = "BorePlateExtrude"; ex_bp.m_wrkpl = xy; ex_bp.m_source_group = sk4.m_uuid; ex_bp.m_dvec = {0, 0, 10};
+
+        update_doc(doc);
+
+        const auto *sv_cyl = dynamic_cast<const SolidModelStrictVerified *>(ex_cyl.get_solid_model());
+        if (!sv_cyl) dump_group_msgs(ex_cyl);
+        const double exp_cyl = M_PI * 100.0 * 20.0;
+        check(sv_cyl && sv_cyl->has_valid_solid() && sv_cyl->m_has_analytic_acc && sv_cyl->m_stats.n_tris > 0
+                  && std::abs(sv_cyl->m_stats.volume - exp_cyl) < 1e-3,
+              "S12a. GroupExtrude EntityCircle2D exact cylinder (R=10, H=20) + tessellation");
+        if (sv_cyl && sv_cyl->has_valid_solid()) {
+            fs::path sp = out_dir / "v5d_s12a_cyl.step";
+            sv_cyl->export_step(sp);
+            record_step("v5d_s12a_cyl", sp, exp_cyl, 1e-5, 1, 4, 1e-6);
+            fs::path sp242 = out_dir / "v5d_s12a_cyl_ap242.step";
+            sv_cyl->export_step_ap242(sp242);
+            record_step("v5d_s12a_cyl_ap242", sp242, exp_cyl, 1e-5, 1, 4, 1e-6);
+            fs::path stl = out_dir / "v5d_s12a_cyl.stl";
+            sv_cyl->export_stl(stl);
+            check(fs::exists(stl) && fs::file_size(stl) > 84, "S12a2. Curved analytic cylinder binary STL exported");
+        }
+
+        const auto *sv_pipe = dynamic_cast<const SolidModelStrictVerified *>(ex_pipe.get_solid_model());
+        if (!sv_pipe) dump_group_msgs(ex_pipe);
+        const double exp_pipe = M_PI * (100.0 - 16.0) * 15.0;
+        check(sv_pipe && sv_pipe->has_valid_solid() && sv_pipe->m_has_analytic_acc
+                  && std::abs(sv_pipe->m_stats.volume - exp_pipe) < 1e-3,
+              "S12b. GroupExtrude multi-loop hollow circular pipe (R=10, r=4, H=15)");
+        if (sv_pipe && sv_pipe->has_valid_solid()) {
+            fs::path sp = out_dir / "v5d_s12b_pipe.step";
+            sv_pipe->export_step(sp);
+            record_step("v5d_s12b_pipe", sp, exp_pipe, 1e-5, 1, 6, 1e-6);
+        }
+
+        const auto *sv_stad = dynamic_cast<const SolidModelStrictVerified *>(ex_stad.get_solid_model());
+        if (!sv_stad) dump_group_msgs(ex_stad);
+        const double exp_stad = (200.0 + M_PI * 25.0) * 8.0;
+        check(sv_stad && sv_stad->has_valid_solid() && sv_stad->m_has_analytic_acc
+                  && std::abs(sv_stad->m_stats.volume - exp_stad) < 1e-3,
+              "S12c. GroupExtrude mixed Line2D+Arc2D stadium");
+        if (sv_stad && sv_stad->has_valid_solid()) {
+            fs::path sp = out_dir / "v5d_s12c_stadium.step";
+            sv_stad->export_step(sp);
+            record_step("v5d_s12c_stadium", sp, exp_stad, 1e-5, 1, 6, 1e-6);
+        }
+
+        const auto *sv_bp = dynamic_cast<const SolidModelStrictVerified *>(ex_bp.get_solid_model());
+        if (!sv_bp) dump_group_msgs(ex_bp);
+        const double exp_bp = (400.0 - M_PI * 16.0) * 10.0;
+        check(sv_bp && sv_bp->has_valid_solid() && sv_bp->m_has_analytic_acc
+                  && std::abs(sv_bp->m_stats.volume - exp_bp) < 1e-3,
+              "S12d. GroupExtrude square plate with circular bore hole");
+        if (sv_bp && sv_bp->has_valid_solid()) {
+            fs::path sp = out_dir / "v5d_s12d_bore_plate.step";
+            sv_bp->export_step(sp);
+            record_step("v5d_s12d_bore_plate", sp, exp_bp, 1e-5, 1, 8, 1e-6);
+        }
+    }
+
+    /* === S13: Stage V5d Verified Curved Analytic GroupLathe & GroupRevolve (Cone, Sphere, Torus) === */
+    std::cout << "\n=== S13: Stage V5d Verified Curved Analytic GroupLathe/GroupRevolve (Cone, Sphere, Torus) ===\n";
+    {
+        Document doc;
+        UUID xz = doc.get_reference_group().get_workplane_zx_uuid();
+        UUID sk1 = doc.get_groups_sorted().back()->m_uuid;
+        /* In ZX workplane: u=+Z, v=+X -> profile (u=z, v=r)! */
+        auto &ax = doc.add_entity<EntityLine3D>(UUID::random());
+        ax.m_group = sk1; ax.m_p1 = {0, 0, 0}; ax.m_p2 = {0, 0, 20};
+        /* S13a: Cone frustum (z=0, r=10 -> z=12, r=4) */
+        add_poly(doc, sk1, xz, {{0, 0}, {0, 10}, {12, 4}, {12, 0}});
+        auto &la_frust = doc.insert_group<GroupLathe>(UUID::random(), sk1);
+        la_frust.m_name = "ConeFrustum"; la_frust.m_wrkpl = xz; la_frust.m_source_group = sk1;
+        la_frust.m_origin = {ax.m_uuid, 1}; la_frust.m_normal = ax.m_uuid;
+
+        /* S13b: Pointed cone (z=0, r=8 -> z=12, r=0) */
+        auto &sk_pc = doc.insert_group<GroupSketch>(UUID::random(), la_frust.m_uuid);
+        sk_pc.m_body.emplace(); sk_pc.m_body->m_name = "PointedConeBody";
+        add_poly(doc, sk_pc.m_uuid, xz, {{0, 0}, {0, 8}, {12, 0}});
+        auto &la_pc = doc.insert_group<GroupLathe>(UUID::random(), sk_pc.m_uuid);
+        la_pc.m_name = "PointedCone"; la_pc.m_wrkpl = xz; la_pc.m_source_group = sk_pc.m_uuid;
+        la_pc.m_origin = {ax.m_uuid, 1}; la_pc.m_normal = ax.m_uuid;
+
+        /* S13c: Full 360 Sphere R=10 (semicircle arc in r>=0: from (u=10, v=0) to (u=-10, v=0) CCW around (0,0) passes through (0,+10)!) */
+        auto &sk_sph = doc.insert_group<GroupSketch>(UUID::random(), la_pc.m_uuid);
+        sk_sph.m_body.emplace(); sk_sph.m_body->m_name = "SphereBody";
+        auto &sa_sp = doc.add_entity<EntityArc2D>(UUID::random());
+        sa_sp.m_group = sk_sph.m_uuid; sa_sp.m_wrkpl = xz;
+        sa_sp.m_from = {10, 0}; sa_sp.m_to = {-10, 0}; sa_sp.m_center = {0, 0};
+        auto &sl_sp = doc.add_entity<EntityLine2D>(UUID::random());
+        sl_sp.m_group = sk_sph.m_uuid; sl_sp.m_wrkpl = xz; sl_sp.m_p1 = {-10, 0}; sl_sp.m_p2 = {10, 0};
+        auto &la_sph = doc.insert_group<GroupLathe>(UUID::random(), sk_sph.m_uuid);
+        la_sph.m_name = "SphereLathe"; la_sph.m_wrkpl = xz; la_sph.m_source_group = sk_sph.m_uuid;
+        la_sph.m_origin = {ax.m_uuid, 1}; la_sph.m_normal = ax.m_uuid;
+
+        /* S13d: Full 360 Torus (R=15, r=4) via off-axis circle in ZX (u=0, v=15) */
+        auto &sk_tor = doc.insert_group<GroupSketch>(UUID::random(), la_sph.m_uuid);
+        sk_tor.m_body.emplace(); sk_tor.m_body->m_name = "TorusBody";
+        auto &ct = doc.add_entity<EntityCircle2D>(UUID::random());
+        ct.m_group = sk_tor.m_uuid; ct.m_wrkpl = xz; ct.m_center = {0, 15}; ct.m_radius = 4.0;
+        auto &la_tor = doc.insert_group<GroupLathe>(UUID::random(), sk_tor.m_uuid);
+        la_tor.m_name = "Torus360"; la_tor.m_wrkpl = xz; la_tor.m_source_group = sk_tor.m_uuid;
+        la_tor.m_origin = {ax.m_uuid, 1}; la_tor.m_normal = ax.m_uuid;
+
+        /* S13e: Partial 90-deg Torus Elbow */
+        auto &sk_t90 = doc.insert_group<GroupSketch>(UUID::random(), la_tor.m_uuid);
+        sk_t90.m_body.emplace(); sk_t90.m_body->m_name = "Torus90Body";
+        auto &ct90 = doc.add_entity<EntityCircle2D>(UUID::random());
+        ct90.m_group = sk_t90.m_uuid; ct90.m_wrkpl = xz; ct90.m_center = {0, 15}; ct90.m_radius = 4.0;
+        auto &rev_t90 = doc.insert_group<GroupRevolve>(UUID::random(), sk_t90.m_uuid);
+        rev_t90.m_name = "Torus90"; rev_t90.m_wrkpl = xz; rev_t90.m_source_group = sk_t90.m_uuid;
+        rev_t90.m_origin = {ax.m_uuid, 1}; rev_t90.m_normal = ax.m_uuid; rev_t90.m_angle = 90.0;
+
+        update_doc(doc);
+
+        auto check_rev = [&](IGroupSolidModel &g, const std::string &tag, double exp_v,
+                             int exp_f, double gtol) {
+            const auto *sv = dynamic_cast<const SolidModelStrictVerified *>(g.get_solid_model());
+            if (!sv) dump_group_msgs(dynamic_cast<const Group &>(g));
+            check(sv && sv->has_valid_solid() && sv->m_has_analytic_acc && sv->m_stats.n_tris > 0
+                      && std::abs(sv->m_stats.volume - exp_v) < 1e-2,
+                  tag + " exact curved analytic volume + tessellation");
+            if (sv && sv->has_valid_solid()) {
+                fs::path sp = out_dir / (tag + ".step");
+                sv->export_step(sp);
+                record_step(tag, sp, exp_v, 1e-5, 1, exp_f, gtol);
+            }
+        };
+        check_rev(la_frust, "v5d_s13a_cone_frustum", (M_PI * 12.0 / 3.0) * (100.0 + 40.0 + 16.0), 4, 1e-5);
+        check_rev(la_pc,    "v5d_s13b_cone_pointed", (M_PI / 3.0) * 64.0 * 12.0, 3, 1e-5);
+        check_rev(la_sph,   "v5d_s13c_sphere",       (4.0 / 3.0) * M_PI * 1000.0, 8, 1e-6);
+        const double v_tor = 2.0 * M_PI * M_PI * 15.0 * 16.0;
+        check_rev(la_tor,   "v5d_s13d_torus360",     v_tor, 4, 1e-6);
+        check_rev(rev_t90,  "v5d_s13e_torus90",      0.25 * v_tor, 4, 1e-6);
+    }
+
+    /* === S14: Stage V5d Verified Curved Analytic Booleans (Box-Cyl, Coaxial, Steinmetz, Viviani, BREP_WITH_VOIDS) === */
+    std::cout << "\n=== S14: Stage V5d Verified Curved Analytic Booleans & BREP_WITH_VOIDS ===\n";
+    {
+        Document doc;
+        UUID xy = doc.get_reference_group().get_workplane_xy_uuid();
+        UUID yz = doc.get_reference_group().get_workplane_yz_uuid();
+        UUID zx = doc.get_reference_group().get_workplane_zx_uuid();
+
+        /* Body 1: Polyhedral Box [-10,10]^3 */
+        UUID sk_box = doc.get_groups_sorted().back()->m_uuid;
+        add_rect(doc, sk_box, xy, -10, -10, 10, 10);
+        auto &ex_box = doc.insert_group<GroupExtrude>(UUID::random(), sk_box);
+        ex_box.m_name = "Box20"; ex_box.m_wrkpl = xy; ex_box.m_source_group = sk_box;
+        ex_box.m_dvec = {0, 0, 10}; ex_box.m_mode = GroupExtrude::Mode::OFFSET_SYMMETRIC;
+
+        /* Body 2: Cylinder R=3 along Z (z in [-12, 12]) */
+        auto &sk_c3 = doc.insert_group<GroupSketch>(UUID::random(), ex_box.m_uuid);
+        sk_c3.m_body.emplace(); sk_c3.m_body->m_name = "CylHoleTool";
+        auto &c3 = doc.add_entity<EntityCircle2D>(UUID::random());
+        c3.m_group = sk_c3.m_uuid; c3.m_wrkpl = xy; c3.m_center = {0, 0}; c3.m_radius = 3.0;
+        auto &ex_c3 = doc.insert_group<GroupExtrude>(UUID::random(), sk_c3.m_uuid);
+        ex_c3.m_name = "CylR3"; ex_c3.m_wrkpl = xy; ex_c3.m_source_group = sk_c3.m_uuid;
+        ex_c3.m_dvec = {0, 0, 12}; ex_c3.m_mode = GroupExtrude::Mode::OFFSET_SYMMETRIC;
+
+        /* S14a: GroupSolidModelOperation DIFF: Box[-10,10]^3 - Cyl(R=3) */
+        auto &bop_bh = doc.insert_group<GroupSolidModelOperation>(UUID::random(), ex_c3.m_uuid);
+        bop_bh.m_name = "BoxMinusCyl"; bop_bh.m_body.emplace(); bop_bh.m_body->m_name = "BoxHoleRes";
+        bop_bh.m_source_group_argument = ex_box.m_uuid; bop_bh.m_source_group_tool = ex_c3.m_uuid;
+        bop_bh.m_operation = IGroupSolidModel::Operation::DIFFERENCE;
+
+        /* S14b: Sequential DIFF on same body: Box [-10,10]^3 followed by circular cut */
+        auto &sk_seq1 = doc.insert_group<GroupSketch>(UUID::random(), bop_bh.m_uuid);
+        sk_seq1.m_body.emplace(); sk_seq1.m_body->m_name = "SeqBoxHole";
+        add_rect(doc, sk_seq1.m_uuid, xy, -10, -10, 10, 10);
+        auto &ex_sb = doc.insert_group<GroupExtrude>(UUID::random(), sk_seq1.m_uuid);
+        ex_sb.m_wrkpl = xy; ex_sb.m_source_group = sk_seq1.m_uuid;
+        ex_sb.m_dvec = {0, 0, 10}; ex_sb.m_mode = GroupExtrude::Mode::OFFSET_SYMMETRIC;
+        auto &sk_seq2 = doc.insert_group<GroupSketch>(UUID::random(), ex_sb.m_uuid);
+        sk_seq2.m_active_wrkpl = xy;
+        auto &cseq = doc.add_entity<EntityCircle2D>(UUID::random());
+        cseq.m_group = sk_seq2.m_uuid; cseq.m_wrkpl = xy; cseq.m_center = {0, 0}; cseq.m_radius = 3.0;
+        auto &ex_shole = doc.insert_group<GroupExtrude>(UUID::random(), sk_seq2.m_uuid);
+        ex_shole.m_name = "SeqHoleCut"; ex_shole.m_wrkpl = xy; ex_shole.m_source_group = sk_seq2.m_uuid;
+        ex_shole.m_dvec = {0, 0, 12}; ex_shole.m_mode = GroupExtrude::Mode::OFFSET_SYMMETRIC;
+        ex_shole.m_operation = IGroupSolidModel::Operation::DIFFERENCE;
+
+        /* S14c: Coaxial Cyl(R=10, H=20) - Cyl(r=6, z in [5,22]) blind bore cup */
+        auto &sk_co1 = doc.insert_group<GroupSketch>(UUID::random(), ex_shole.m_uuid);
+        sk_co1.m_body.emplace(); sk_co1.m_body->m_name = "CoaxOut";
+        auto &cc10 = doc.add_entity<EntityCircle2D>(UUID::random());
+        cc10.m_group = sk_co1.m_uuid; cc10.m_wrkpl = xy; cc10.m_center = {0, 0}; cc10.m_radius = 10.0;
+        auto &ex_co1 = doc.insert_group<GroupExtrude>(UUID::random(), sk_co1.m_uuid);
+        ex_co1.m_wrkpl = xy; ex_co1.m_source_group = sk_co1.m_uuid; ex_co1.m_dvec = {0, 0, 20};
+        auto &sk_co2 = doc.insert_group<GroupSketch>(UUID::random(), ex_co1.m_uuid);
+        sk_co2.m_body.emplace(); sk_co2.m_body->m_name = "CoaxIn";
+        auto &wp5 = doc.add_entity<EntityWorkplane>(UUID::random());
+        wp5.m_group = sk_co2.m_uuid; wp5.m_origin = {0, 0, 5}; wp5.m_normal = glm::quat_identity<double, glm::defaultp>();
+        sk_co2.m_active_wrkpl = wp5.m_uuid;
+        auto &cc6 = doc.add_entity<EntityCircle2D>(UUID::random());
+        cc6.m_group = sk_co2.m_uuid; cc6.m_wrkpl = wp5.m_uuid; cc6.m_center = {0, 0}; cc6.m_radius = 6.0;
+        auto &ex_co2 = doc.insert_group<GroupExtrude>(UUID::random(), sk_co2.m_uuid);
+        ex_co2.m_wrkpl = wp5.m_uuid; ex_co2.m_source_group = sk_co2.m_uuid; ex_co2.m_dvec = {0, 0, 17};
+        auto &bop_cup = doc.insert_group<GroupSolidModelOperation>(UUID::random(), ex_co2.m_uuid);
+        bop_cup.m_name = "CoaxCup"; bop_cup.m_body.emplace(); bop_cup.m_body->m_name = "CoaxCupRes";
+        bop_cup.m_source_group_argument = ex_co1.m_uuid; bop_cup.m_source_group_tool = ex_co2.m_uuid;
+        bop_cup.m_operation = IGroupSolidModel::Operation::DIFFERENCE;
+
+        /* S14d: Steinmetz Orthogonal Cyl(X, R=16) ∩ Cyl(Y, R=16) */
+        auto &sk_sx = doc.insert_group<GroupSketch>(UUID::random(), bop_cup.m_uuid);
+        sk_sx.m_body.emplace(); sk_sx.m_body->m_name = "SteinX";
+        auto &csx = doc.add_entity<EntityCircle2D>(UUID::random());
+        csx.m_group = sk_sx.m_uuid; csx.m_wrkpl = yz; csx.m_center = {0, 0}; csx.m_radius = 16.0;
+        auto &ex_sx = doc.insert_group<GroupExtrude>(UUID::random(), sk_sx.m_uuid);
+        ex_sx.m_wrkpl = yz; ex_sx.m_source_group = sk_sx.m_uuid;
+        ex_sx.m_dvec = {24, 0, 0}; ex_sx.m_mode = GroupExtrude::Mode::OFFSET_SYMMETRIC;
+
+        auto &sk_sy = doc.insert_group<GroupSketch>(UUID::random(), ex_sx.m_uuid);
+        sk_sy.m_body.emplace(); sk_sy.m_body->m_name = "SteinY";
+        auto &csy = doc.add_entity<EntityCircle2D>(UUID::random());
+        csy.m_group = sk_sy.m_uuid; csy.m_wrkpl = zx; csy.m_center = {0, 0}; csy.m_radius = 16.0;
+        auto &ex_sy = doc.insert_group<GroupExtrude>(UUID::random(), sk_sy.m_uuid);
+        ex_sy.m_wrkpl = zx; ex_sy.m_source_group = sk_sy.m_uuid;
+        ex_sy.m_dvec = {0, 24, 0}; ex_sy.m_mode = GroupExtrude::Mode::OFFSET_SYMMETRIC;
+
+        auto &bop_st = doc.insert_group<GroupSolidModelOperation>(UUID::random(), ex_sy.m_uuid);
+        bop_st.m_name = "SteinmetzInter"; bop_st.m_body.emplace(); bop_st.m_body->m_name = "SteinRes";
+        bop_st.m_source_group_argument = ex_sx.m_uuid; bop_st.m_source_group_tool = ex_sy.m_uuid;
+        bop_st.m_operation = IGroupSolidModel::Operation::INTERSECTION;
+
+        /* S14e: Viviani Quartic SSI: Sphere(R=10) - OffcenterCyl(x0=4, r=2) */
+        auto &sk_vs = doc.insert_group<GroupSketch>(UUID::random(), bop_st.m_uuid);
+        sk_vs.m_body.emplace(); sk_vs.m_body->m_name = "VivSph";
+        auto &ax_z = doc.add_entity<EntityLine3D>(UUID::random());
+        ax_z.m_group = sk_vs.m_uuid; ax_z.m_p1 = {0, 0, 0}; ax_z.m_p2 = {0, 0, 10};
+        auto &vs_a = doc.add_entity<EntityArc2D>(UUID::random());
+        vs_a.m_group = sk_vs.m_uuid; vs_a.m_wrkpl = zx; vs_a.m_from = {10, 0}; vs_a.m_to = {-10, 0}; vs_a.m_center = {0, 0};
+        auto &vs_l = doc.add_entity<EntityLine2D>(UUID::random());
+        vs_l.m_group = sk_vs.m_uuid; vs_l.m_wrkpl = zx; vs_l.m_p1 = {-10, 0}; vs_l.m_p2 = {10, 0};
+        auto &la_vs = doc.insert_group<GroupLathe>(UUID::random(), sk_vs.m_uuid);
+        la_vs.m_wrkpl = zx; la_vs.m_source_group = sk_vs.m_uuid; la_vs.m_origin = {ax_z.m_uuid, 1}; la_vs.m_normal = ax_z.m_uuid;
+
+        auto &sk_vc = doc.insert_group<GroupSketch>(UUID::random(), la_vs.m_uuid);
+        sk_vc.m_body.emplace(); sk_vc.m_body->m_name = "VivCyl";
+        auto &vc = doc.add_entity<EntityCircle2D>(UUID::random());
+        vc.m_group = sk_vc.m_uuid; vc.m_wrkpl = xy; vc.m_center = {4, 0}; vc.m_radius = 2.0;
+        auto &ex_vc = doc.insert_group<GroupExtrude>(UUID::random(), sk_vc.m_uuid);
+        ex_vc.m_wrkpl = xy; ex_vc.m_source_group = sk_vc.m_uuid;
+        ex_vc.m_dvec = {0, 0, 15}; ex_vc.m_mode = GroupExtrude::Mode::OFFSET_SYMMETRIC;
+
+        auto &bop_viv = doc.insert_group<GroupSolidModelOperation>(UUID::random(), ex_vc.m_uuid);
+        bop_viv.m_name = "VivianiDiff"; bop_viv.m_body.emplace(); bop_viv.m_body->m_name = "VivRes";
+        bop_viv.m_source_group_argument = la_vs.m_uuid; bop_viv.m_source_group_tool = ex_vc.m_uuid;
+        bop_viv.m_operation = IGroupSolidModel::Operation::DIFFERENCE;
+
+        /* S14f: Hollow BREP_WITH_VOIDS Cavity: Box([-10,10]^3) - Sphere(R=5) */
+        auto &sk_s5 = doc.insert_group<GroupSketch>(UUID::random(), bop_viv.m_uuid);
+        sk_s5.m_body.emplace(); sk_s5.m_body->m_name = "VoidSph5";
+        auto &s5_a = doc.add_entity<EntityArc2D>(UUID::random());
+        s5_a.m_group = sk_s5.m_uuid; s5_a.m_wrkpl = zx; s5_a.m_from = {5, 0}; s5_a.m_to = {-5, 0}; s5_a.m_center = {0, 0};
+        auto &s5_l = doc.add_entity<EntityLine2D>(UUID::random());
+        s5_l.m_group = sk_s5.m_uuid; s5_l.m_wrkpl = zx; s5_l.m_p1 = {-5, 0}; s5_l.m_p2 = {5, 0};
+        auto &la_s5 = doc.insert_group<GroupLathe>(UUID::random(), sk_s5.m_uuid);
+        la_s5.m_wrkpl = zx; la_s5.m_source_group = sk_s5.m_uuid; la_s5.m_origin = {ax_z.m_uuid, 1}; la_s5.m_normal = ax_z.m_uuid;
+
+        auto &bop_cav = doc.insert_group<GroupSolidModelOperation>(UUID::random(), la_s5.m_uuid);
+        bop_cav.m_name = "HollowCavity"; bop_cav.m_body.emplace(); bop_cav.m_body->m_name = "HollowCavRes";
+        bop_cav.m_source_group_argument = ex_box.m_uuid; bop_cav.m_source_group_tool = la_s5.m_uuid;
+        bop_cav.m_operation = IGroupSolidModel::Operation::DIFFERENCE;
+
+        /* Offset disjoint polyhedral box for mixed poly+analytic multi-body STEPExporter test */
+        auto &sk_db = doc.insert_group<GroupSketch>(UUID::random(), bop_cav.m_uuid);
+        sk_db.m_body.emplace(); sk_db.m_body->m_name = "DisjointPolyBox";
+        add_rect(doc, sk_db.m_uuid, xy, 20, 0, 30, 10);
+        auto &ex_db = doc.insert_group<GroupExtrude>(UUID::random(), sk_db.m_uuid);
+        ex_db.m_wrkpl = xy; ex_db.m_source_group = sk_db.m_uuid; ex_db.m_dvec = {0, 0, 10};
+
+        update_doc(doc);
+
+        const double exp_bh = 8000.0 - M_PI * 9.0 * 20.0;
+        const auto *sv_bh = dynamic_cast<const SolidModelStrictVerified *>(bop_bh.get_solid_model());
+        if (!sv_bh) dump_group_msgs(bop_bh);
+        check(sv_bh && sv_bh->has_valid_solid() && sv_bh->m_has_analytic_acc
+                  && std::abs(sv_bh->m_stats.volume - exp_bh) < 1e-2,
+              "S14a. GroupSolidModelOperation Box - Cyl through-hole exact vol");
+        if (sv_bh && sv_bh->has_valid_solid()) {
+            fs::path sp = out_dir / "v5d_s14a_box_minus_cyl.step";
+            sv_bh->export_step(sp);
+            record_step("v5d_s14a_box_minus_cyl", sp, exp_bh, 1e-5, 1, 8, 1e-6);
+        }
+
+        const auto *sv_sh = dynamic_cast<const SolidModelStrictVerified *>(ex_shole.get_solid_model());
+        if (!sv_sh) dump_group_msgs(ex_shole);
+        check(sv_sh && sv_sh->has_valid_solid() && sv_sh->m_has_analytic_acc
+                  && std::abs(sv_sh->m_stats.volume - exp_bh) < 1e-2,
+              "S14b. Sequential Box body + GroupExtrude circular DIFFERENCE hole exact vol");
+
+        const double exp_cup = M_PI * (100.0 * 20.0 - 36.0 * 15.0);
+        const auto *sv_cup = dynamic_cast<const SolidModelStrictVerified *>(bop_cup.get_solid_model());
+        if (!sv_cup) dump_group_msgs(bop_cup);
+        check(sv_cup && sv_cup->has_valid_solid() && sv_cup->m_has_analytic_acc
+                  && std::abs(sv_cup->m_stats.volume - exp_cup) < 1e-2,
+              "S14c. Coaxial Cylinder - Cylinder blind bore cup exact vol");
+        if (sv_cup && sv_cup->has_valid_solid()) {
+            fs::path sp = out_dir / "v5d_s14c_coax_cup.step";
+            sv_cup->export_step(sp);
+            record_step("v5d_s14c_coax_cup", sp, exp_cup, 1e-5, 1, 8, 1e-6);
+        }
+
+        const double exp_st = (16.0 / 3.0) * 4096.0;
+        const auto *sv_st = dynamic_cast<const SolidModelStrictVerified *>(bop_st.get_solid_model());
+        if (!sv_st) dump_group_msgs(bop_st);
+        check(sv_st && sv_st->has_valid_solid() && sv_st->m_has_analytic_acc
+                  && std::abs(sv_st->m_stats.volume - exp_st) < 1e-2,
+              "S14d. Steinmetz orthogonal Cyl(16) ∩ Cyl(16) exact ELLIPSE SSI");
+        if (sv_st && sv_st->has_valid_solid()) {
+            fs::path sp = out_dir / "v5d_s14d_steinmetz.step";
+            sv_st->export_step(sp);
+            record_step("v5d_s14d_steinmetz", sp, exp_st, 1e-5, 1, 4, 1e-6);
+        }
+
+        const auto *sv_viv = dynamic_cast<const SolidModelStrictVerified *>(bop_viv.get_solid_model());
+        if (!sv_viv) dump_group_msgs(bop_viv);
+        check(sv_viv && sv_viv->has_valid_solid() && sv_viv->m_has_analytic_acc
+                  && sv_viv->m_stats.n_faces == 4u && sv_viv->m_analytic_acc.pcurves.size() == 240u,
+              "S14e. Viviani quartic SSI Sphere(10) - OffcenterCyl(x0=4, r=2) (120 B-splines + 240 PCURVEs)");
+        if (sv_viv && sv_viv->has_valid_solid()) {
+            fs::path sp = out_dir / "v5d_s14e_viviani_ap242.step";
+            sv_viv->export_step_ap242(sp);
+            record_step("v5d_s14e_viviani_ap242", sp, sv_viv->m_stats.volume, 1e-4, 1, 4, 1e-6);
+        }
+
+        const double exp_cav = 8000.0 - (4.0 / 3.0) * M_PI * 125.0;
+        const auto *sv_cav = dynamic_cast<const SolidModelStrictVerified *>(bop_cav.get_solid_model());
+        if (!sv_cav) dump_group_msgs(bop_cav);
+        check(sv_cav && sv_cav->has_valid_solid() && sv_cav->m_has_analytic_acc
+                  && sv_cav->m_stats.n_shells == 2u && sv_cav->m_analytic_acc.shells[1].is_void == 1u
+                  && std::abs(sv_cav->m_stats.volume - exp_cav) < 1e-2,
+              "S14f. Hollow Box([-10,10]^3) - Sphere(5) BREP_WITH_VOIDS (WR5 .F.)");
+        if (sv_cav && sv_cav->has_valid_solid()) {
+            fs::path sp = out_dir / "v5d_s14f_brep_with_voids.step";
+            sv_cav->export_step(sp);
+            record_step("v5d_s14f_brep_with_voids", sp, exp_cav, 1e-5, 1, 14, 1e-6, 2);
+
+            if (ex_db.get_solid_model()) {
+                fs::path sp_mix = out_dir / "v5d_s14g_mixed_assy.step";
+                STEPExporter exp_mix("StrictV5dMixedAssy");
+                bop_cav.get_solid_model()->add_to_step_exporter(exp_mix, "HollowCavity");
+                ex_db.get_solid_model()->add_to_step_exporter(exp_mix, "PolyBox");
+                exp_mix.write(sp_mix);
+                record_step("v5d_s14g_mixed_assy", sp_mix, exp_cav + 1000.0, 1e-5, 2, 20, 1e-6, 3);
+            }
         }
     }
 

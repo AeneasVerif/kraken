@@ -3,11 +3,11 @@
  * Released under Apache-2.0 license as described in the file LICENSE
  * (see adapters/dune3d/LICENSE for per-file license boundaries).
  *
- * Standalone Stage V1b/V5c Strict Verified-Only Host Test Suite (`make strict_test`):
- * Tests `vkernel_strict_host.hpp` + `vkernel_strict_v5c_host.hpp` directly under
- * `-Wall -Wextra -Werror` and ASan+UBSan+LSan linked EXCLUSIVELY against the 12
- * verified B-Rep SysV x86-64 `.o` images (ZERO OpenCASCADE, ZERO `brep_exact_core.c`,
- * ZERO `brep_hlr.c`, ZERO `brep_minkowski.c`, ZERO `brep_freeform.c`, ZERO GTK4/Dune 3D!).
+ * Standalone Stage V1b/V5c/V5d Strict Verified-Only Host Test Suite (`make strict_test`):
+ * Tests `vkernel_strict_host.hpp` + `vkernel_strict_v5c_host.hpp` +
+ * `vkernel_strict_v5d_{analytic,bool}_host.hpp` directly under `-Wall -Wextra -Werror`
+ * and ASan+UBSan+LSan linked EXCLUSIVELY against ALL 17 verified B-Rep SysV x86-64
+ * `.o` images (`239` `leanqbe_brep_*` syms; ZERO OpenCASCADE, ZERO unverified C11!).
  */
 #include "verified_brep/vkernel_strict_host.hpp"
 
@@ -28,7 +28,7 @@ using namespace dune3d::vkstrict;
 namespace {
 int g_pass = 0, g_fail = 0;
 
-struct StepCase { std::string name, file; double vol; int solids; double max_geom_tol = 1e-7; };
+struct StepCase { std::string name, file; double vol; int solids; int shells = 0; double max_geom_tol = 1e-7; double rel_tol = 1e-5; };
 std::vector<StepCase> g_step_cases;
 
 void check(bool cond, const std::string &msg) {
@@ -54,7 +54,17 @@ void maybe_export(const fs::path &step_dir, const StrictShell &sh, const std::st
     std::string err;
     fs::path p = step_dir / (name + ".step");
     check(export_step_file(sh, p, BREP_STEP_FLAG_AP214, err), "STEP export " + name);
-    g_step_cases.push_back({name, p.filename().string(), vol, solids, max_geom_tol});
+    g_step_cases.push_back({name, p.filename().string(), vol, solids, 0, max_geom_tol, 1e-5});
+}
+
+void maybe_export_analytic(const fs::path &step_dir, const StrictAnalyticSolid &sol, const std::string &name,
+                           double vol, int solids = 1, int shells = 0, double max_geom_tol = 1e-6,
+                           double rel_tol = 1e-4, uint64_t flags = BREP_STEP_FLAG_AP214) {
+    if (step_dir.empty()) return;
+    std::string err;
+    fs::path p = step_dir / (name + ".step");
+    check(export_analytic_step_file(sol, p, flags, err), "V5d StepExportV3 export " + name + (err.empty() ? "" : (" [" + err + "]")));
+    g_step_cases.push_back({name, p.filename().string(), vol, solids, shells, max_geom_tol, rel_tol});
 }
 } // namespace
 
@@ -377,9 +387,9 @@ int main(int argc, char **argv)
                       && export_fillet_step_file(f4, pf4, BREP_STEP_FLAG_AP214, err)
                       && export_fillet_step_file(fr, pfr, BREP_STEP_FLAG_AP214, err),
                   "9f. [V5c] Exported all 3 filleted STEP files to --step-dir");
-            g_step_cases.push_back({"st_v5c_fillet1", pf1.filename().string(), 1669.699111843, 1, 1e-7});
-            g_step_cases.push_back({"st_v5c_fillet8edge", pf4.filename().string(), 1599.516202011, 1, 1e-7});
-            g_step_cases.push_back({"st_v5c_fillet12_inward", pfr.filename().string(), 1567.103216383, 1, 1e-7});
+            g_step_cases.push_back({"st_v5c_fillet1", pf1.filename().string(), 1669.699111843, 1, 0, 1e-7, 1e-5});
+            g_step_cases.push_back({"st_v5c_fillet8edge", pf4.filename().string(), 1599.516202011, 1, 0, 1e-7, 1e-5});
+            g_step_cases.push_back({"st_v5c_fillet12_inward", pfr.filename().string(), 1567.103216383, 1, 0, 1e-7, 1e-5});
         }
     }
 
@@ -431,6 +441,197 @@ int main(int argc, char **argv)
         }
     }
 
+    /* 11. Stage V5d: Verified Curved Analytic Extrude (Cylinder, Hollow Pipe, Stadium Line+Arc) */
+    {
+        const double o0[3] = {0, 0, 0}, ux[3] = {1, 0, 0}, vy[3] = {0, 1, 0}, wz[3] = {0, 0, 1};
+        StrictAnalyticSolid cyl, pipe, stad;
+        std::vector<uint8_t> b214, b242;
+        AnalyticLoop2D c10{true, false, 0.0, 0.0, 10.0, {}}, h4{true, true, 0.0, 0.0, 4.0, {}};
+        const double exp_cyl = kPiV5d * 100.0 * 20.0;
+        check(produce_analytic_extrude({c10}, o0, ux, vy, wz, 0.0, 20.0, cyl, err)
+                  && cyl.prim_kind == AnalyticPrimKind::CYLINDER
+                  && std::abs(cyl.exact_volume - exp_cyl) < 1e-4
+                  && export_analytic_step_bytes(cyl, BREP_STEP_FLAG_AP214, b214, err)
+                  && export_analytic_step_bytes(cyl, BREP_STEP_FLAG_AP242, b242, err),
+              "11a. [V5d] Analytic cylinder extrude (R=10, H=20) + StepExportV3 AP214/AP242 + StepVerify");
+        maybe_export_analytic(step_dir, cyl, "st_v5d_cyl", exp_cyl, 1, 1, 1e-6);
+
+        const double exp_pipe = kPiV5d * (100.0 - 16.0) * 15.0;
+        check(produce_analytic_extrude({c10, h4}, o0, ux, vy, wz, 0.0, 15.0, pipe, err)
+                  && pipe.prim_kind == AnalyticPrimKind::HOLLOW_CYL
+                  && std::abs(pipe.exact_volume - exp_pipe) < 1e-4
+                  && export_analytic_step_bytes(pipe, BREP_STEP_FLAG_AP214, b214, err),
+              "11b. [V5d] Analytic multi-loop hollow circular pipe (R=10, r=4, H=15) + StepExportV3");
+        maybe_export_analytic(step_dir, pipe, "st_v5d_hollow_pipe", exp_pipe, 1, 1, 1e-6);
+
+        /* Stadium slot (2 lines + 2 semicircles R=5, span=20, H=8 -> area = 20*10 + pi*25) */
+        AnalyticLoop2D st_lp{};
+        st_lp.is_circle = false; st_lp.is_hole = false;
+        st_lp.segs = {
+            {false, -10.0, -5.0,  10.0, -5.0,  0.0, 0.0, 0.0, true},
+            {true,   10.0, -5.0,  10.0,  5.0, 10.0, 0.0, 5.0, true},
+            {false,  10.0,  5.0, -10.0,  5.0,  0.0, 0.0, 0.0, true},
+            {true,  -10.0,  5.0, -10.0, -5.0,-10.0, 0.0, 5.0, true},
+        };
+        const double exp_stad = (200.0 + kPiV5d * 25.0) * 8.0;
+        check(produce_analytic_extrude({st_lp}, o0, ux, vy, wz, 0.0, 8.0, stad, err)
+                  && std::abs(stad.exact_volume - exp_stad) < 1e-4
+                  && export_analytic_step_bytes(stad, BREP_STEP_FLAG_AP214, b214, err),
+              "11c. [V5d] Analytic mixed line+arc stadium extrude + StepExportV3");
+        maybe_export_analytic(step_dir, stad, "st_v5d_stadium", exp_stad, 1, 1, 1e-6);
+    }
+
+    /* 12. Stage V5d: Verified Curved Analytic Revolve (Cone Frustum, Pointed Cone, Sphere, Torus, Partial 90) */
+    {
+        const double o0[3] = {0, 0, 0}, ux[3] = {1, 0, 0}, vy[3] = {0, 1, 0}, wz[3] = {0, 0, 1};
+        StrictAnalyticSolid frust, pcone, sph, tor, tor90;
+        std::vector<uint8_t> bytes;
+        AnalyticLoop2D frust_lp{};
+        frust_lp.segs = {
+            {false, 0, 0, 10, 0, 0,0,0,true}, {false, 10, 0, 4, 12, 0,0,0,true},
+            {false, 4, 12, 0, 12, 0,0,0,true}, {false, 0, 12, 0, 0, 0,0,0,true}
+        };
+        const double exp_frust = (kPiV5d * 12.0 / 3.0) * (100.0 + 40.0 + 16.0);
+        check(produce_analytic_revolve(frust_lp, o0, ux, vy, wz, 360.0, true, frust, err)
+                  && frust.prim_kind == AnalyticPrimKind::CONE
+                  && std::abs(frust.exact_volume - exp_frust) < 1e-4
+                  && export_analytic_step_bytes(frust, BREP_STEP_FLAG_AP214, bytes, err),
+              "12a. [V5d] Analytic cone frustum revolve (R=10->4, H=12) + StepExportV3");
+        maybe_export_analytic(step_dir, frust, "st_v5d_cone_frustum", exp_frust, 1, 1, 1e-5);
+
+        AnalyticLoop2D pcone_lp{};
+        pcone_lp.segs = {
+            {false, 0, 0, 8, 0, 0,0,0,true}, {false, 8, 0, 0, 12, 0,0,0,true}, {false, 0, 12, 0, 0, 0,0,0,true}
+        };
+        const double exp_pcone = (kPiV5d / 3.0) * 64.0 * 12.0;
+        check(produce_analytic_revolve(pcone_lp, o0, ux, vy, wz, 360.0, true, pcone, err)
+                  && std::abs(pcone.exact_volume - exp_pcone) < 1e-4
+                  && export_analytic_step_bytes(pcone, BREP_STEP_FLAG_AP214, bytes, err),
+              "12b. [V5d] Analytic pointed cone revolve (R=8, H=12) + StepExportV3");
+        maybe_export_analytic(step_dir, pcone, "st_v5d_cone_pointed", exp_pcone, 1, 1, 1e-5);
+
+        AnalyticLoop2D semi{};
+        semi.segs = {{true, 0, -10, 0, 10, 0, 0, 10, true}, {false, 0, 10, 0, -10, 0,0,0,true}};
+        const double exp_sph = (4.0 / 3.0) * kPiV5d * 1000.0;
+        check(produce_analytic_revolve(semi, o0, ux, vy, wz, 360.0, true, sph, err)
+                  && sph.prim_kind == AnalyticPrimKind::SPHERE
+                  && std::abs(sph.exact_volume - exp_sph) < 1e-4
+                  && export_analytic_step_bytes(sph, BREP_STEP_FLAG_AP214, bytes, err),
+              "12c. [V5d] Analytic 8-octant sphere revolve (R=10) + StepExportV3");
+        maybe_export_analytic(step_dir, sph, "st_v5d_sphere", exp_sph, 1, 1, 1e-6);
+
+        AnalyticLoop2D tor_lp{true, false, 15.0, 0.0, 4.0, {}};
+        const double exp_tor = 2.0 * kPiV5d * kPiV5d * 15.0 * 16.0;
+        check(produce_analytic_revolve(tor_lp, o0, ux, vy, wz, 360.0, true, tor, err)
+                  && tor.prim_kind == AnalyticPrimKind::TORUS
+                  && std::abs(tor.exact_volume - exp_tor) < 1e-3
+                  && export_analytic_step_bytes(tor, BREP_STEP_FLAG_AP214, bytes, err),
+              "12d. [V5d] Analytic full-360 torus revolve (R=15, r=4) + StepExportV3");
+        maybe_export_analytic(step_dir, tor, "st_v5d_torus360", exp_tor, 1, 1, 1e-6);
+
+        check(produce_analytic_revolve(tor_lp, o0, ux, vy, wz, 90.0, false, tor90, err)
+                  && std::abs(tor90.exact_volume - 0.25 * exp_tor) < 1e-3
+                  && export_analytic_step_bytes(tor90, BREP_STEP_FLAG_AP214, bytes, err),
+              "12e. [V5d] Analytic 90-deg partial torus elbow (R=15, r=4) + StepExportV3");
+        maybe_export_analytic(step_dir, tor90, "st_v5d_torus90", 0.25 * exp_tor, 1, 1, 1e-6);
+    }
+
+    /* 13. Stage V5d: Verified Curved Analytic Booleans (Box-Cyl, Coaxial, Steinmetz, Viviani, BREP_WITH_VOIDS, Tangent) */
+    {
+        const double o0[3] = {0, 0, 0}, ux[3] = {1, 0, 0}, vy[3] = {0, 1, 0}, wz[3] = {0, 0, 1};
+        StrictShell box_sh;
+        StrictAnalyticSolid box_an, hole_cyl, plate_holed;
+        check(make_box(-10, -10, -10, 10, 10, 10, 1, box_sh, err)
+                  && promote_box_shell_to_analytic(box_sh, box_an, err),
+              "13a. [V5d] Promoted polyhedral box [-10,10]^3 to StrictAnalyticSolid");
+        AnalyticLoop2D h3{true, false, 0.0, 0.0, 3.0, {}};
+        check(produce_analytic_extrude({h3}, o0, ux, vy, wz, -12.0, 12.0, hole_cyl, err)
+                  && analytic_boolean_op(box_an, hole_cyl, BREP_VKAB_OP_DIFF, plate_holed, err)
+                  && std::abs(plate_holed.exact_volume - (8000.0 - kPiV5d * 9.0 * 20.0)) < 1e-3,
+              "13b. [V5d] Box - Cylinder through-hole via live VKernelAnalyticBool");
+        maybe_export_analytic(step_dir, plate_holed, "st_v5d_box_minus_cyl", 8000.0 - kPiV5d * 9.0 * 20.0, 1, 1, 1e-6);
+
+        /* Coaxial Cylinder - Cylinder blind cup & stepped shaft union */
+        StrictAnalyticSolid c_out, c_in, cup, c_top, shaft;
+        AnalyticLoop2D c10{true, false, 0, 0, 10, {}}, c6{true, false, 0, 0, 6, {}};
+        check(produce_analytic_extrude({c10}, o0, ux, vy, wz, 0.0, 20.0, c_out, err)
+                  && produce_analytic_extrude({c6}, o0, ux, vy, wz, 5.0, 22.0, c_in, err)
+                  && analytic_boolean_op(c_out, c_in, BREP_VKAB_OP_DIFF, cup, err)
+                  && std::abs(cup.exact_volume - (kPiV5d * (100.0 * 20.0 - 36.0 * 15.0))) < 1e-3,
+              "13c. [V5d] Coaxial Cylinder - Cylinder blind bore cup");
+        maybe_export_analytic(step_dir, cup, "st_v5d_coax_cup", kPiV5d * (2000.0 - 540.0), 1, 1, 1e-6);
+
+        check(produce_analytic_extrude({c6}, o0, ux, vy, wz, 15.0, 30.0, c_top, err)
+                  && analytic_boolean_op(c_out, c_top, BREP_VKAB_OP_UNION, shaft, err)
+                  && std::abs(shaft.exact_volume - (kPiV5d * (100.0 * 20.0 + 36.0 * 10.0))) < 1e-3,
+              "13d. [V5d] Coaxial Cylinder U Cylinder stepped shaft");
+        maybe_export_analytic(step_dir, shaft, "st_v5d_coax_shaft", kPiV5d * 2360.0, 1, 1, 1e-6);
+
+        /* Steinmetz orthogonal equal-radius Cylinder(X, R=8) ∩ Cylinder(Y, R=8) */
+        StrictAnalyticSolid cx, cy, stein;
+        AnalyticLoop2D c8{true, false, 0, 0, 8, {}};
+        const double ny_u[3] = {0, 1, 0}, nz_v[3] = {0, 0, 1}, nx_w[3] = {1, 0, 0};
+        const double nz_u2[3] = {0, 0, 1}, nx_v2[3] = {1, 0, 0}, ny_w2[3] = {0, 1, 0};
+        const double exp_stein = (16.0 / 3.0) * 512.0;
+        check(produce_analytic_extrude({c8}, o0, ny_u, nz_v, nx_w, -15.0, 15.0, cx, err)
+                  && produce_analytic_extrude({c8}, o0, nz_u2, nx_v2, ny_w2, -15.0, 15.0, cy, err)
+                  && analytic_boolean_op(cx, cy, BREP_VKAB_OP_INTER, stein, err)
+                  && std::abs(stein.exact_volume - exp_stein) < 1e-3,
+              "13e. [V5d] Steinmetz orthogonal Cyl ∩ Cyl (ELLIPSE SSI + run_analytic_bool)");
+        maybe_export_analytic(step_dir, stein, "st_v5d_steinmetz", exp_stein, 1, 1, 1e-6);
+
+        StrictAnalyticSolid cx16, cy16, stein16;
+        AnalyticLoop2D c16{true, false, 0, 0, 16, {}};
+        const double exp_stein16 = (16.0 / 3.0) * 4096.0;
+        check(produce_analytic_extrude({c16}, o0, ny_u, nz_v, nx_w, -24.0, 24.0, cx16, err)
+                  && produce_analytic_extrude({c16}, o0, nz_u2, nx_v2, ny_w2, -24.0, 24.0, cy16, err)
+                  && analytic_boolean_op(cx16, cy16, BREP_VKAB_OP_INTER, stein16, err)
+                  && std::abs(stein16.exact_volume - exp_stein16) < 1e-2,
+              "13e2. [V5d] Steinmetz orthogonal Cyl(16) ∩ Cyl(16) (exact ELLIPSE SSI + run_analytic_bool)");
+        maybe_export_analytic(step_dir, stein16, "st_v5d_steinmetz16_ellipse", exp_stein16, 1, 1, 1e-6);
+
+        /* Coaxial Sphere(R=10) - Cylinder(r=6) & Off-center Viviani Sphere(R=10) - Cyl(x0=4, r=2) */
+        StrictAnalyticSolid sph10, cc6, sc_coax, coff, sc_viv;
+        AnalyticLoop2D semi10{};
+        semi10.segs = {{true, 0, -10, 0, 10, 0, 0, 10, true}, {false, 0, 10, 0, -10, 0,0,0,true}};
+        AnalyticLoop2D c2_off{true, false, 4.0, 0.0, 2.0, {}};
+        const double exp_coax = (4.0 / 3.0) * kPiV5d * 512.0;
+        check(produce_analytic_revolve(semi10, o0, ux, vy, wz, 360.0, true, sph10, err)
+                  && produce_analytic_extrude({c6}, o0, ux, vy, wz, -15.0, 15.0, cc6, err)
+                  && analytic_boolean_op(sph10, cc6, BREP_VKAB_OP_DIFF, sc_coax, err)
+                  && std::abs(sc_coax.exact_volume - exp_coax) < 1e-2,
+              "13f. [V5d] Coaxial Sphere(10) - Cylinder(6) circular bore");
+        maybe_export_analytic(step_dir, sc_coax, "st_v5d_sphere_minus_coax_cyl", exp_coax, 1, 1, 1e-6);
+
+        check(produce_analytic_extrude({c2_off}, o0, ux, vy, wz, -15.0, 15.0, coff, err)
+                  && analytic_boolean_op(sph10, coff, BREP_VKAB_OP_DIFF, sc_viv, err)
+                  && sc_viv.faces.size() == 4u && sc_viv.pcurves.size() == 240u,
+              "13g. [V5d] Viviani quartic SSI Sphere(10) - OffcenterCyl(x0=4, r=2) (120 cubic B-splines + 240 PCURVEs)");
+        maybe_export_analytic(step_dir, sc_viv, "st_v5d_viviani_diff", sc_viv.exact_volume, 1, 1, 1e-6, 1e-4, BREP_STEP_FLAG_AP242);
+
+        /* Hollow BREP_WITH_VOIDS cavity: Box([-10,10]^3) - Sphere(R=5) */
+        StrictAnalyticSolid sph5, hollow;
+        AnalyticLoop2D semi5{};
+        semi5.segs = {{true, 0, -5, 0, 5, 0, 0, 5, true}, {false, 0, 5, 0, -5, 0,0,0,true}};
+        const double exp_hol = 8000.0 - (4.0 / 3.0) * kPiV5d * 125.0;
+        check(produce_analytic_revolve(semi5, o0, ux, vy, wz, 360.0, true, sph5, err)
+                  && analytic_boolean_op(box_an, sph5, BREP_VKAB_OP_DIFF, hollow, err)
+                  && hollow.shells.size() == 2u && hollow.shells[1].is_void == 1u
+                  && std::abs(hollow.exact_volume - exp_hol) < 1e-3,
+              "13h. [V5d] Hollow Box([-10,10]^3) - Sphere(5) BREP_WITH_VOIDS (WR5 .F.)");
+        maybe_export_analytic(step_dir, hollow, "st_v5d_brep_with_voids", exp_hol, 1, 2, 1e-6);
+
+        /* External Tangent Spheres CAD Escalation + Requicha regularization */
+        StrictAnalyticSolid sp_l, sp_r, sp_u, sp_i_bad;
+        const double ol[3] = {-5, 0, 0}, or_[3] = {5, 0, 0};
+        check(produce_analytic_revolve(semi5, ol, ux, vy, wz, 360.0, true, sp_l, err)
+                  && produce_analytic_revolve(semi5, or_, ux, vy, wz, 360.0, true, sp_r, err)
+                  && !analytic_boolean_op(sp_l, sp_r, BREP_VKAB_OP_INTER, sp_i_bad, err)
+                  && analytic_boolean_op(sp_l, sp_r, BREP_VKAB_OP_UNION, sp_u, err)
+                  && sp_u.solids.size() == 2u,
+              "13i. [V5d] External tangent spheres CAD escalation (INTER empty regularized, UNION 2 solids)");
+    }
+
     if (!step_dir.empty()) {
         fs::path mp = step_dir / "manifest.json";
         std::ofstream mf(mp, std::ios::trunc);
@@ -438,8 +639,10 @@ int main(int argc, char **argv)
         for (size_t i = 0; i < g_step_cases.size(); i++) {
             const auto &c = g_step_cases[i];
             mf << "    {\"name\": \"" << c.name << "\", \"path\": \"" << c.file
-               << "\", \"expected_volume\": " << c.vol << ", \"rel_tol\": 1e-5, \"expected_solids\": "
-               << c.solids << ", \"max_geom_tol\": " << c.max_geom_tol << "}" << ((i + 1 < g_step_cases.size()) ? "," : "") << "\n";
+               << "\", \"expected_volume\": " << c.vol << ", \"rel_tol\": " << c.rel_tol
+               << ", \"expected_solids\": " << c.solids;
+            if (c.shells > 0) mf << ", \"expected_shells\": " << c.shells;
+            mf << ", \"max_geom_tol\": " << c.max_geom_tol << "}" << ((i + 1 < g_step_cases.size()) ? "," : "") << "\n";
         }
         mf << "  ]\n}\n";
     }

@@ -3,13 +3,14 @@
  * Released under Apache-2.0 license as described in the file LICENSE
  * (see adapters/dune3d/LICENSE for per-file license boundaries).
  *
- * Stage V1b/V5c Strict Verified-Only Dune 3D SolidModel Backend (`-DBREP_STRICT_VERIFIED_ONLY`):
- * Drives ALL supported CAD operations (polyhedral B-Rep, 2D analytical HLR,
- * analytic box fillets/rounding, and cyclotomic Q(cos 2pi/n) polar arrays)
- * exclusively through LeanQbe's 13 kernel-verified SysV x86-64 machine-code
- * objects (ZERO OCCT, ZERO unverified C11 B-Rep).
+ * Stage V1b/V5c/V5d Strict Verified-Only Dune 3D SolidModel Backend (`-DBREP_STRICT_VERIFIED_ONLY`):
+ * Drives ALL supported CAD operations (polyhedral B-Rep, curved analytic extrude/lathe/revolve/Booleans,
+ * 2D analytical HLR, analytic box fillets/rounding, cyclotomic Q(cos 2pi/n) polar arrays, and
+ * StepExportV3 + StepVerify --strict) exclusively through LeanQbe's 18 kernel-verified SysV x86-64
+ * machine-code objects (ZERO OCCT, ZERO unverified C11 B-Rep).
  */
 #include "solid_model_vkernel_strict.hpp"
+#include "solid_model_vkernel_strict_v5d.hpp"
 
 #include "canvas/color_palette.hpp"
 #include "document/document.hpp"
@@ -296,8 +297,13 @@ std::shared_ptr<SolidModelStrictVerified> finalize_strict_model(
     if (const SolidModel *last = SolidModel::get_last_solid_model(doc, group)) {
         const auto *lsv = dynamic_cast<const SolidModelStrictVerified *>(last);
         if (!lsv || !lsv->has_valid_solid()) { err = "predecessor solid invalid"; return nullptr; }
+        if (lsv->m_has_analytic_acc && lsv->m_analytic_acc.valid()) {
+            vkstrict::StrictAnalyticSolid feat_an;
+            if (!vkstrict::promote_box_shell_to_analytic(feat, feat_an, err)) return nullptr;
+            return v5d_detail::finalize_strict_analytic_model(doc, group, op, std::move(feat_an), t0, calls0, err);
+        }
         if (lsv->m_has_fillet || !lsv->m_has_acc || !lsv->m_shell_acc.valid()) {
-            err = "curved analytic filleted solid cannot feed polyhedral Boolean (planned Stage V3/V4)";
+            err = "curved VKernelFillet solid cannot feed polyhedral Boolean in Stage V5d";
             return nullptr;
         }
         if (!vkstrict::boolean_op(lsv->m_shell_acc, feat, op_to_bsp3d(op), acc, err)) return nullptr;
@@ -312,8 +318,8 @@ bool extract_replicate_source(const Document &doc, GroupReplicate &group, Strict
         if (group.m_sources == GroupReplicate::Sources::SINGLE) group.m_operation = sg->get_operation();
         const auto *sv = dynamic_cast<const SolidModelStrictVerified *>(sg->get_solid_model());
         if (!sv || !sv->has_valid_solid()) return vkstrict::fail(err, "source solid is empty");
-        if (sv->m_has_fillet || !sv->m_has_acc || !sv->m_shell_acc.valid())
-            return vkstrict::fail(err, "curved analytic filleted solid replicate unsupported in Stage V5c");
+        if (sv->m_has_fillet || sv->m_has_analytic_acc || !sv->m_has_acc || !sv->m_shell_acc.valid())
+            return vkstrict::fail(err, "curved analytic/filleted solid replicate unsupported in Stage V5d");
         out = (group.m_sources == GroupReplicate::Sources::SINGLE && sv->m_has_shell && sv->m_shell.valid()) ? sv->m_shell : sv->m_shell_acc;
         return true;
     }
@@ -321,8 +327,8 @@ bool extract_replicate_source(const Document &doc, GroupReplicate &group, Strict
     for (const auto *sg : group.get_source_groups_sorted(doc)) {
         const auto *sgs = dynamic_cast<const IGroupSolidModel *>(sg);
         const auto *sv = sgs ? dynamic_cast<const SolidModelStrictVerified *>(sgs->get_solid_model()) : nullptr;
-        if (sv && sv->m_has_fillet)
-            return vkstrict::fail(err, "curved analytic filleted solid in replicate range unsupported in Stage V5c");
+        if (sv && (sv->m_has_fillet || sv->m_has_analytic_acc))
+            return vkstrict::fail(err, "curved analytic/filleted solid in replicate range unsupported in Stage V5d");
         if (!sv || !sv->m_has_shell || !sv->m_shell.valid()) continue;
         if (!has) { acc = sv->m_shell; has = true; }
         else { StrictShell nxt; if (!vkstrict::boolean_op(acc, sv->m_shell, op_to_bsp3d(sgs->get_operation()), nxt, err)) return false; acc = std::move(nxt); }
@@ -331,14 +337,16 @@ bool extract_replicate_source(const Document &doc, GroupReplicate &group, Strict
     out = std::move(acc); return true;
 }
 
-std::string renumber_step_refs(const std::string &rhs, uint32_t offset) {
+std::string renumber_step_refs(const std::string &rhs, uint32_t offset, bool preserve_18 = false) {
     std::string out; out.reserve(rhs.size() + 32); bool in_str = false;
     for (size_t i = 0; i < rhs.size();) {
         if (rhs[i] == '\'') { in_str = !in_str; out.push_back(rhs[i++]); continue; }
         if (!in_str && rhs[i] == '#' && i + 1 < rhs.size() && std::isdigit((unsigned char)rhs[i + 1])) {
             size_t j = i + 1; uint32_t id = 0;
             while (j < rhs.size() && std::isdigit((unsigned char)rhs[j])) id = id * 10u + (uint32_t)(rhs[j++] - '0');
-            out.push_back('#'); out += std::to_string(id + offset); i = j; continue;
+            out.push_back('#');
+            out += std::to_string((preserve_18 && id == 18u) ? id : (id + offset));
+            i = j; continue;
         }
         out.push_back(rhs[i++]);
     }
@@ -605,6 +613,7 @@ void SolidModelStrictVerified::finish(const Document &doc, const Group &group, u
     auto body = group.find_body(doc).body;
     m_color = body.m_color ? *body.m_color : Preferences::get().canvas.appearance.get_color(ColorP::SOLID_MODEL);
     if (m_has_fillet) build_fillet_display_mesh_and_edges();
+    else if (m_has_analytic_acc) build_analytic_display_mesh_and_edges();
     else build_display_mesh_and_edges();
     m_stats.verified_x64_calls = vkstrict::total_x64_calls() - calls_before;
     std::ostringstream oss; oss.imbue(std::locale::classic());
@@ -636,14 +645,18 @@ void SolidModelStrictVerified::export_step(const std::filesystem::path &path) co
     std::string err;
     bool ok = has_valid_solid() && (m_has_fillet
         ? vkstrict::export_fillet_step_file(m_fillet_acc, path, BREP_STEP_FLAG_AP214, err)
-        : vkstrict::export_step_file(m_shell_acc, path, BREP_STEP_FLAG_AP214, err));
+        : m_has_analytic_acc
+            ? vkstrict::export_analytic_step_file(m_analytic_acc, path, BREP_STEP_FLAG_AP214, err)
+            : vkstrict::export_step_file(m_shell_acc, path, BREP_STEP_FLAG_AP214, err));
     if (!ok) throw std::runtime_error("SolidModelStrictVerified::export_step: " + err);
 }
 void SolidModelStrictVerified::export_step_ap242(const std::filesystem::path &path) const {
     std::string err;
     bool ok = has_valid_solid() && (m_has_fillet
         ? vkstrict::export_fillet_step_file(m_fillet_acc, path, BREP_STEP_FLAG_AP242, err)
-        : vkstrict::export_step_file(m_shell_acc, path, BREP_STEP_FLAG_AP242, err));
+        : m_has_analytic_acc
+            ? vkstrict::export_analytic_step_file(m_analytic_acc, path, BREP_STEP_FLAG_AP242, err)
+            : vkstrict::export_step_file(m_shell_acc, path, BREP_STEP_FLAG_AP242, err));
     if (!ok) throw std::runtime_error("SolidModelStrictVerified::export_step_ap242: " + err);
 }
 void SolidModelStrictVerified::add_to_step_exporter(STEPExporter &exporter, const char *name) const {
@@ -717,6 +730,13 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupE
     const double z0_d = std::min(off_z, off_z + dz), z1_d = std::max(off_z, off_z + dz);
     if (z1_d - z0_d < 1e-6) return err_msg(group.m_sweep_messages, "degenerate axial span");
 
+    bool has_curved = false, has_bezier = false;
+    v5d_detail::scan_paths_entity_kinds(paths, has_curved, has_bezier);
+    if (has_bezier)
+        return err_msg(group.m_sweep_messages, "Stage V5d strict verified-only mode does not support freeform BEZIER_2D contours (requires optional certified freeform plugin)");
+    if (has_curved)
+        return v5d_detail::create_analytic_extrude(doc, group, paths, wu, wv, wn, wrkpl.m_origin, off_u, off_v, z0_d, z1_d, t0, calls0);
+
     std::string err; std::vector<PolyLoop2D> loops;
     if (!extract_poly_loops(paths, [&](const glm::dvec2 &p) { return p + glm::dvec2(off_u, off_v); }, loops, err))
         return err_msg(group.m_sweep_messages, err);
@@ -746,85 +766,14 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupE
     return mod ? mod : err_msg(group.m_sweep_messages, err);
 }
 
-static std::shared_ptr<const SolidModel> create_circular_sweep_strict(
-        const Document &doc, GroupCircularSweep &group, double start_deg, double sweep_deg, bool full_360) {
-    group.m_sweep_messages.clear();
-    auto t0 = std::chrono::steady_clock::now(); const uint64_t calls0 = vkstrict::total_x64_calls();
-    if (!std::isfinite(start_deg) || !std::isfinite(sweep_deg)) return err_msg(group.m_sweep_messages, "non-finite revolve angle");
-    if (!full_360 && std::abs(sweep_deg) < 1e-6) return err_msg(group.m_sweep_messages, "zero revolve angle");
-    if (!full_360 && std::abs(sweep_deg) >= 360.0 - 1e-5) { full_360 = true; sweep_deg = 360.0; }
-    const glm::dvec3 axis_origin = doc.get_point(group.m_origin); auto odir = group.get_direction(doc);
-    if (!finite_v3(axis_origin) || !odir || !finite_v3(*odir) || glm::length(*odir) < 1e-9) return err_msg(group.m_sweep_messages, "invalid revolve axis");
-    glm::dvec3 axis_dir = glm::normalize(*odir);
-    const auto &wrkpl = doc.get_entity<EntityWorkplane>(group.m_wrkpl); const glm::dvec3 wn = glm::normalize(wrkpl.get_normal_vector());
-    if (!finite_v3(wrkpl.m_origin) || !finite_v3(wn) || std::abs(glm::dot(axis_dir, wn)) > 1e-6 || std::abs(glm::dot(axis_origin - wrkpl.m_origin, wn)) > 1e-5)
-        return err_msg(group.m_sweep_messages, "revolve axis not in sketch workplane");
-    auto paths = paths::Paths::from_document(doc, group.m_wrkpl, group.m_source_group);
-    if (paths.paths.empty()) return err_msg(group.m_sweep_messages, "empty revolve sketch");
-    if (!full_360 && sweep_deg < 0.0) { axis_dir = -axis_dir; sweep_deg = -sweep_deg; start_deg = -start_deg; }
-    glm::dvec3 r_dir = glm::normalize(glm::cross(wn, axis_dir)), t_dir = glm::normalize(glm::cross(axis_dir, r_dir));
-    auto proj_rz = [&](const glm::dvec2 &p2) { glm::dvec3 p3 = wrkpl.transform(p2) - axis_origin; return glm::dvec2{glm::dot(p3, r_dir), glm::dot(p3, axis_dir)}; };
-    std::string err; std::vector<PolyLoop2D> loops;
-    if (!extract_poly_loops(paths, proj_rz, loops, err)) return err_msg(group.m_sweep_messages, err);
-    double rmin = 1e30, rmax = -1e30;
-    for (const auto &lp : loops) for (const auto &p : lp.pts) { rmin = std::min(rmin, p.x); rmax = std::max(rmax, p.x); }
-    if (rmax <= 1e-6 && rmin < -1e-6) { r_dir = -r_dir; t_dir = -t_dir; if (!extract_poly_loops(paths, proj_rz, loops, err)) return err_msg(group.m_sweep_messages, err); }
-    else if (rmin < -1e-5 && rmax > 1e-5) return err_msg(group.m_sweep_messages, "revolve profile crosses axis");
-    if (!full_360 && std::abs(start_deg) > 1e-7) {
-        double rad = glm::radians(start_deg), c = std::cos(rad), s = std::sin(rad);
-        glm::dvec3 rr = glm::normalize(c * r_dir + s * t_dir), tr = glm::normalize(-s * r_dir + c * t_dir); r_dir = rr; t_dir = tr;
-    }
-    std::vector<double> vals = {axis_origin.x, axis_origin.y, axis_origin.z};
-    for (const auto &lp : loops) for (const auto &p : lp.pts) { vals.push_back(std::max(0.0, p.x)); vals.push_back(p.y); }
-    int64_t sd = vkstrict::choose_scale_den(vals, err); if (!sd) return err_msg(group.m_sweep_messages, err);
-    BrepProfRevolveParams rpar{full_360 ? 1ULL : 0ULL, 0ULL, 0LL, 1LL, uuid_tag64(group.m_uuid) ^ 0xCA90ULL, uuid_tag64(group.m_uuid) ^ 0xCA91ULL, 0ULL, 0ULL};
-    if (!full_360) {
-        rpar.q_quads = std::min<uint64_t>(3ULL, (uint64_t)std::floor((sweep_deg + 1e-7) / 90.0));
-        double rem = sweep_deg - 90.0 * (double)rpar.q_quads;
-        if (rem > 1e-5) {
-            double t = std::tan(rem * M_PI / 360.0), be = 1e30;
-            for (int64_t q = 2; q <= 16; q++) {
-                int64_t p = std::clamp((int64_t)std::llround(t * q), (int64_t)1, q - 1);
-                if (std::abs(t - (double)p / q) < be) { be = std::abs(t - (double)p / q); rpar.t_num = p; rpar.t_den = q; }
-            }
-        }
-    }
-    BrepXformMat3 fmat{}; bool frame_id = false;
-    if (!build_frame_xform_mat(r_dir, t_dir, axis_dir, axis_origin, sd, fmat, frame_id, err)) return err_msg(group.m_sweep_messages, err);
-    StrictShell feat; bool has_feat = false;
-    for (size_t i = 0; i < loops.size(); i++) {
-        if ((loops[i].depth % 2) != 0) continue;
-        std::vector<BrepProfLoop> plps; std::vector<BrepProfSeg> psegs;
-        if (!pack_island_prof_loops(loops, i, sd, true, plps, psegs, err)) return err_msg(group.m_sweep_messages, err);
-        StrictShell loc, wld;
-        if (!vkstrict::produce_revolve_planar(plps, psegs, rpar, sd, loc, err)) return err_msg(group.m_sweep_messages, err);
-        if (frame_id) wld = std::move(loc);
-        else {
-            int64_t eff_sd = vkstrict::compute_w1_scale_den(loc); BrepXformMat3 fm = fmat;
-            if (!eff_sd) return err_msg(group.m_sweep_messages, "revolve world transform scale overflow");
-            if (eff_sd > sd) {
-                int64_t m = eff_sd / sd;
-                __int128 tx = (__int128)fm.tx * m, ty = (__int128)fm.ty * m, tz = (__int128)fm.tz * m;
-                if (tx < -BREP_XFORM_COORD_BOUND || tx > BREP_XFORM_COORD_BOUND || ty < -BREP_XFORM_COORD_BOUND
-                    || ty > BREP_XFORM_COORD_BOUND || tz < -BREP_XFORM_COORD_BOUND || tz > BREP_XFORM_COORD_BOUND)
-                    return err_msg(group.m_sweep_messages, "revolve translation exceeds 2^18 bound");
-                fm.tx = (int64_t)tx; fm.ty = (int64_t)ty; fm.tz = (int64_t)tz;
-            }
-            if (!vkstrict::apply_xform_mat(loc, fm, wld, err)) return err_msg(group.m_sweep_messages, err);
-        }
-        if (!has_feat) { feat = std::move(wld); has_feat = true; }
-        else { StrictShell nxt; if (!vkstrict::boolean_op(feat, wld, BREP_BSP3D_OP_UNION, nxt, err)) return err_msg(group.m_sweep_messages, err); feat = std::move(nxt); }
-    }
-    auto mod = finalize_strict_model(doc, group, group.get_operation(), std::move(feat), t0, calls0, err);
-    return mod ? mod : err_msg(group.m_sweep_messages, err);
+std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupLathe &group) {
+    return v5d_detail::create_analytic_circular_sweep(doc, group, 0.0, 360.0, true);
 }
-
-std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupLathe &group) { return create_circular_sweep_strict(doc, group, 0.0, 360.0, true); }
 std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupRevolve &group) {
     double s = 0.0, sw = group.m_angle;
     if (group.m_mode == GroupRevolve::Mode::OFFSET || group.m_mode == GroupRevolve::Mode::OFFSET_SYMMETRIC)
         { s = group.m_angle * group.get_side_mul(GroupRevolve::Side::BOTTOM); sw = group.m_angle - s; }
-    return create_circular_sweep_strict(doc, group, s, sw, false);
+    return v5d_detail::create_analytic_circular_sweep(doc, group, s, sw, false);
 }
 
 std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupLinearArray &group) {
@@ -956,8 +905,8 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupC
     const double r1_d = group.m_radius, r2_d = group.m_radius2.value_or(r1_d);
     if (group.m_edges.empty() || !std::isfinite(r1_d) || !std::isfinite(r2_d) || r1_d <= 1e-6 || r2_d <= 1e-6 || !last || !last->has_valid_solid())
         return err_msg(group.m_local_operation_messages, "invalid chamfer inputs or missing predecessor");
-    if (last->m_has_fillet || !last->m_has_acc || !last->m_shell_acc.valid())
-        return err_msg(group.m_local_operation_messages, "chamfer on curved filleted solid unsupported in Stage V5c");
+    if (last->m_has_fillet || last->m_has_analytic_acc || !last->m_has_acc || !last->m_shell_acc.valid())
+        return err_msg(group.m_local_operation_messages, "chamfer on curved analytic/filleted solid unsupported in Stage V5d");
     std::string err;
     int64_t r_sd = vkstrict::choose_scale_den({r1_d, r2_d}, err), src_sd = vkstrict::compute_w1_scale_den(last->m_shell_acc);
     uint64_t tsd = (r_sd && src_sd) ? vkstrict::lcm_u64_capped((uint64_t)src_sd, (uint64_t)r_sd, VKPOLY_COORD_BOUND) : 0ULL;
@@ -1012,8 +961,12 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupS
     const auto *tool = gt ? dynamic_cast<const SolidModelStrictVerified *>(gt->get_solid_model()) : nullptr;
     if (!arg || !arg->has_valid_solid() || !tool || !tool->has_valid_solid())
         return err_msg(group.m_solid_model_messages, "argument or tool has no solid");
-    if (arg->m_has_fillet || tool->m_has_fillet || !arg->m_has_acc || !tool->m_has_acc)
-        return err_msg(group.m_solid_model_messages, "Boolean on curved filleted solid unsupported in Stage V5c (planned Stage V3/V4)");
+    if (arg->m_has_fillet || tool->m_has_fillet)
+        return err_msg(group.m_solid_model_messages, "Boolean on VKernelFillet solid unsupported in Stage V5d (fails closed)");
+    if (arg->m_has_analytic_acc || tool->m_has_analytic_acc)
+        return v5d_detail::create_analytic_boolean_op(doc, group, *arg, *tool, t0, calls0);
+    if (!arg->m_has_acc || !tool->m_has_acc)
+        return err_msg(group.m_solid_model_messages, "Boolean operand missing valid strict shell");
     std::string err; StrictShell res;
     if (!vkstrict::boolean_op(arg->m_shell_acc, tool->m_shell_acc, op_to_bsp3d(group.m_operation), res, err))
         return err_msg(group.m_solid_model_messages, err);
@@ -1038,8 +991,8 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupF
     const double r_d = group.m_radius;
     if (group.m_edges.empty() || !std::isfinite(r_d) || r_d <= 1e-6 || !last || !last->has_valid_solid())
         return err_msg(group.m_local_operation_messages, "invalid fillet inputs or missing predecessor");
-    if (last->m_has_fillet || !last->m_has_acc || !last->m_shell_acc.valid())
-        return err_msg(group.m_local_operation_messages, "GroupFillet in Stage V5c requires an unfilleted single axis-aligned box solid");
+    if (last->m_has_fillet || last->m_has_analytic_acc || !last->m_has_acc || !last->m_shell_acc.valid())
+        return err_msg(group.m_local_operation_messages, "GroupFillet in Stage V5d requires an unfilleted single axis-aligned box solid");
     const StrictShell &raw = last->m_shell_acc;
     if (raw.hdr.n_shells != 1ULL || raw.hdr.n_faces != 6ULL || raw.hdr.n_verts != 8ULL || raw.hdr.n_hes != 24ULL)
         return err_msg(group.m_local_operation_messages, "GroupFillet in Stage V5c covers single axis-aligned box solids only (non-box topology fails closed)");
@@ -1202,8 +1155,8 @@ bool SolidModelStrictVerified::project_models_hlr(std::vector<const SolidModel *
     for (const SolidModel *m : models) {
         const auto *sv = dynamic_cast<const SolidModelStrictVerified *>(m);
         if (!sv || !sv->has_valid_solid()) continue;
-        if (sv->m_has_fillet || !sv->m_has_acc || !sv->m_shell_acc.valid())
-            return vkstrict::fail(err, "HLR projection on curved filleted solid requires Stage V3/V4 curved silhouette integration");
+        if (sv->m_has_fillet || sv->m_has_analytic_acc || !sv->m_has_acc || !sv->m_shell_acc.valid())
+            return vkstrict::fail(err, "HLR projection on curved analytic/filleted solid unsupported in Stage V5d (fails closed)");
         shells.push_back(&sv->m_shell_acc);
     }
     if (shells.empty()) return vkstrict::fail(err, "no valid strict polyhedral solids to project");
@@ -1234,12 +1187,17 @@ void STEPExporter::write(const std::filesystem::path &path) const {
     if (m_impl->entries.empty()) throw std::runtime_error("STEPExporter::write: no valid solids");
     if (m_impl->entries.size() == 1) { m_impl->entries.front().model->export_step(path); return; }
     std::vector<std::string> body_lines; std::vector<uint32_t> solid_ids; uint32_t id_off = 100u;
+    bool any_v3 = false;
     for (const auto &ent : m_impl->entries) {
         const auto *sv = dynamic_cast<const SolidModelStrictVerified *>(ent.model);
         std::vector<uint8_t> bytes; std::string err;
+        const bool is_v3 = sv && sv->m_has_analytic_acc && !sv->m_has_fillet;
+        if (is_v3) any_v3 = true;
         bool ok = sv && sv->has_valid_solid() && (sv->m_has_fillet
             ? vkstrict::export_fillet_step_bytes(sv->m_fillet_acc, BREP_STEP_FLAG_AP214, bytes, err)
-            : vkstrict::export_step_bytes(sv->m_shell_acc, BREP_STEP_FLAG_AP214, bytes, err));
+            : is_v3
+                ? vkstrict::export_analytic_step_bytes(sv->m_analytic_acc, BREP_STEP_FLAG_AP214, bytes, err)
+                : vkstrict::export_step_bytes(sv->m_shell_acc, BREP_STEP_FLAG_AP214, bytes, err));
         if (!ok) throw std::runtime_error("STEPExporter::write: " + err);
         std::istringstream in(std::string(bytes.begin(), bytes.end()));
         uint32_t max_id = 0; bool in_data = false; std::string line;
@@ -1251,10 +1209,13 @@ void STEPExporter::write(const std::filesystem::path &path) const {
             auto eq = line.find('='); if (eq == std::string::npos) continue;
             uint32_t lid = (uint32_t)std::strtoul(line.c_str() + 1, nullptr, 10); max_id = std::max(max_id, lid);
             std::string rhs = line.substr(eq + 1);
-            if (lid <= 17u || rhs.rfind("ADVANCED_BREP_SHAPE_REPRESENTATION(", 0) == 0 || rhs.rfind("SHAPE_DEFINITION_REPRESENTATION(", 0) == 0) continue;
+            if (lid <= 17u || (is_v3 && lid == 18u && rhs.rfind("(GEOMETRIC_REPRESENTATION_CONTEXT(2)", 0) == 0)
+                || rhs.rfind("ADVANCED_BREP_SHAPE_REPRESENTATION(", 0) == 0
+                || rhs.rfind("SHAPE_DEFINITION_REPRESENTATION(", 0) == 0) continue;
             uint32_t nid = lid + id_off;
-            if (rhs.rfind("MANIFOLD_SOLID_BREP(", 0) == 0) solid_ids.push_back(nid);
-            body_lines.push_back("#" + std::to_string(nid) + "=" + renumber_step_refs(rhs, id_off));
+            if (rhs.rfind("MANIFOLD_SOLID_BREP(", 0) == 0 || rhs.rfind("BREP_WITH_VOIDS(", 0) == 0)
+                solid_ids.push_back(nid);
+            body_lines.push_back("#" + std::to_string(nid) + "=" + renumber_step_refs(rhs, id_off, is_v3));
         }
         id_off += max_id + 32u;
     }
@@ -1263,6 +1224,8 @@ void STEPExporter::write(const std::filesystem::path &path) const {
     uint64_t hlen = leanqbe_brep_step_emit_header(hdr.data(), hdr.size(), 0ULL);
     if (hlen == BREP_STEP_OVF || hlen > hdr.size()) throw std::runtime_error("STEPExporter::write: header emit failed");
     oss.write(reinterpret_cast<const char *>(hdr.data()), (std::streamsize)hlen);
+    if (any_v3)
+        oss << "#18=(GEOMETRIC_REPRESENTATION_CONTEXT(2)PARAMETRIC_REPRESENTATION_CONTEXT()REPRESENTATION_CONTEXT('2D SPACE',''));\n";
     for (const auto &ln : body_lines) oss << ln << "\n";
     uint32_t absr = id_off + 1u, sdr = id_off + 2u;
     oss << "#" << absr << "=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#17";

@@ -752,6 +752,7 @@ inline bool run_hlr_shells(const std::vector<const StrictShell *> &shells, const
                            const double u[3], const double v[3], const double d[3],
                            bool include_creases, bool include_hidden, HlrResult &out, std::string &err) {
     if (shells.empty()) return fail(err, "no shells provided to HLR");
+    if (!shells[0] || !shells[0]->valid()) return fail(err, "invalid shell in HLR list");
 
     double bmin[3] = {1e30, 1e30, 1e30}, bmax[3] = {-1e30, -1e30, -1e30};
     double min_edge_len = 1e30;

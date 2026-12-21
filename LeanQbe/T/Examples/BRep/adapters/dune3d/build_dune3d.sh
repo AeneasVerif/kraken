@@ -23,6 +23,10 @@ Environment variables (all optional):
                                8f740a5e87e36f5bf8fe68d38216506c0feec7f1.
   BUILD_DIR=/tmp/leanqbe_dune3d_build
                                Staging and Meson/Ninja build root.
+  VERIFIED_X64_OBJ_DIR=/path/to/objs
+                               Directory containing pre-emitted Stage V5d verified x86-64
+                               objects (`libvbrep.a` + `verified_slvs2_krawczyk_x64.o`, or
+                               all 18 `.o` images). Preferred over X64_OBJ_DIR when set.
   X64_OBJ_DIR=/path/to/objs    Directory containing pre-emitted verified x86-64 `.o`
                                images. If unset, emits them on demand via scripts/Emit*.lean.
   MESON_CMD="meson"            Meson command (auto-detected when unset).
@@ -30,10 +34,12 @@ Environment variables (all optional):
   BUILD_TYPE=debugoptimized    Meson buildtype (default: debugoptimized).
 
 Options:
-  --strict-verified-only       Stage V1b `-DBREP_STRICT_VERIFIED_ONLY` build:
+  --strict-verified-only       Stage V5d `-DBREP_STRICT_VERIFIED_ONLY` build:
                                0 OpenCASCADE libs AND 0 unverified C11 B-Rep producer
-                               files compiled/linked; runs check_strict_verified_only.sh
-                               audit on both `dune3d` and `dune3d_strict_verified_doc_test`.
+                               files compiled/linked (18 verified x86-64 `.o`s via
+                               `libvbrep.a` + `verified_slvs2_krawczyk_x64.o`, 245 syms);
+                               runs check_strict_verified_only.sh --expect-v5d on both
+                               `dune3d` and `dune3d_strict_verified_doc_test`.
   --clean                      Remove $BUILD_DIR/dune3d_src before staging.
   -h, --help                   Show this help message.
 EOF
@@ -113,7 +119,7 @@ echo "=== Using Meson: ${MESON_ARR[*]} ($("${MESON_ARR[@]}" --version)) ==="
 
 # --- 2. Obtain or emit kernel-verified SysV x86-64 object files ---
 if [ "$STRICT_VERIFIED_ONLY" -eq 1 ]; then
-  STRICT_OBJ_NAMES=(
+  STRICT_BREP_OBJ_NAMES=(
     verified_brep_profile_prod_x64.o
     verified_brep_xform_prod_x64.o
     verified_brep_minkowski_prod_x64.o
@@ -122,47 +128,46 @@ if [ "$STRICT_VERIFIED_ONLY" -eq 1 ]; then
     verified_brep_dcel2d_x64.o
     verified_brep_vkernel_poly_x64.o
     verified_brep_vkernel_alg_x64.o
+    verified_brep_vkernel_curved_ssi_x64.o
+    verified_brep_quadric_csg_prod_x64.o
+    verified_brep_analytic_total_x64.o
+    verified_brep_vkernel_analytic_bool_x64.o
     verified_brep_vkernel_hlr_x64.o
     verified_brep_vkernel_fillet_x64.o
     verified_brep_step_export_x64.o
+    verified_brep_step_export_v3_x64.o
     verified_brep_step_verify_x64.o
-    verified_slvs2_krawczyk_x64.o
   )
-  if [ -n "${X64_OBJ_DIR:-}" ]; then
-    OBJ_SRC="$X64_OBJ_DIR"
-    for f in "${STRICT_OBJ_NAMES[@]}"; do
-      if [ ! -f "$OBJ_SRC/$f" ]; then
-        echo "Error: --strict-verified-only requires $OBJ_SRC/$f" >&2
-        exit 1
-      fi
-    done
-    echo "=== Using all 13 pre-emitted Stage V5c strict verified x86-64 objects from $OBJ_SRC ==="
+  STRICT_SLVS2_OBJ="verified_slvs2_krawczyk_x64.o"
+  PRE_OBJ_DIR="${VERIFIED_X64_OBJ_DIR:-${X64_OBJ_DIR:-}}"
+  if [ -n "$PRE_OBJ_DIR" ]; then
+    OBJ_SRC="$PRE_OBJ_DIR"
+    if [ ! -f "$OBJ_SRC/$STRICT_SLVS2_OBJ" ]; then
+      echo "Error: --strict-verified-only requires $OBJ_SRC/$STRICT_SLVS2_OBJ" >&2
+      exit 1
+    fi
+    if [ -f "$OBJ_SRC/libvbrep.a" ]; then
+      echo "=== Using pre-built Stage V5d libvbrep.a + $STRICT_SLVS2_OBJ (18 verified objects) from $OBJ_SRC ==="
+    else
+      for f in "${STRICT_BREP_OBJ_NAMES[@]}"; do
+        if [ ! -f "$OBJ_SRC/$f" ]; then
+          echo "Error: --strict-verified-only requires $OBJ_SRC/$f (or $OBJ_SRC/libvbrep.a)" >&2
+          exit 1
+        fi
+      done
+      echo "=== Using all 18 pre-emitted Stage V5d strict verified x86-64 objects from $OBJ_SRC ==="
+    fi
   else
     OBJ_SRC="$BUILD_DIR/verified_x64_obj_strict"
     mkdir -p "$OBJ_SRC"
-    emit_if_missing() {
-      local base="$1"; shift
-      if [ ! -f "$OBJ_SRC/${base}.o" ]; then
-        [ -f "$REPO_ROOT/.lake/build/lib/lean/scripts/EmitAsmCommon.olean" ] || (cd "$REPO_ROOT" && lake build EmitAsmCommon)
-        (cd "$REPO_ROOT" && lake env lean --run "$@" --out "$OBJ_SRC/${base}.S")
-        gcc -c "$OBJ_SRC/${base}.S" -o "$OBJ_SRC/${base}.o"
-      fi
-    }
-    echo "=== Emitting all 13 Stage V5c strict verified SysV x86-64 objects ==="
-    emit_if_missing verified_brep_profile_prod_x64 scripts/EmitProfileProdAsm.lean
-    emit_if_missing verified_brep_xform_prod_x64 scripts/EmitXformProdAsm.lean
-    emit_if_missing verified_brep_minkowski_prod_x64 scripts/EmitMinkowskiProdAsm.lean
-    emit_if_missing verified_brep_bsp3d_x64 scripts/EmitBRepCertsAsm.lean --target bsp3d
-    emit_if_missing verified_brep_poly_bool_total_x64 scripts/EmitPolyBoolTotalAsm.lean
-    emit_if_missing verified_brep_dcel2d_x64 scripts/EmitBRepCertsAsm.lean --target dcel2d_cert
-    emit_if_missing verified_brep_vkernel_poly_x64 scripts/EmitVKernelPolyAsm.lean
-    emit_if_missing verified_brep_vkernel_alg_x64 scripts/EmitVKernelAlgAsm.lean
-    emit_if_missing verified_brep_vkernel_hlr_x64 scripts/EmitVKernelHlrAsm.lean
-    emit_if_missing verified_brep_vkernel_fillet_x64 scripts/EmitVKernelFilletAsm.lean
-    emit_if_missing verified_brep_step_export_x64 scripts/EmitStepVerifyAsm.lean --target step_export
-    emit_if_missing verified_brep_step_verify_x64 scripts/EmitStepVerifyAsm.lean --target step_verify
-    emit_if_missing verified_slvs2_krawczyk_x64 scripts/EmitSlvs2Asm.lean
-    echo "=== All 13 strict verified x86-64 objects ready in $OBJ_SRC ==="
+    echo "=== Emitting all 18 Stage V5d strict verified SysV x86-64 objects (libvbrep.a + SLVS2) ==="
+    BUILD_DIR="$OBJ_SRC" X64_OBJ_DIR="$OBJ_SRC" make -C "$BREP_ROOT/runtime" libvbrep.a
+    if [ ! -f "$OBJ_SRC/$STRICT_SLVS2_OBJ" ]; then
+      [ -f "$REPO_ROOT/.lake/build/lib/lean/scripts/EmitAsmCommon.olean" ] || (cd "$REPO_ROOT" && lake build EmitAsmCommon)
+      (cd "$REPO_ROOT" && lake env lean --run scripts/EmitSlvs2Asm.lean --out "$OBJ_SRC/verified_slvs2_krawczyk_x64.S")
+      gcc -c "$OBJ_SRC/verified_slvs2_krawczyk_x64.S" -o "$OBJ_SRC/$STRICT_SLVS2_OBJ"
+    fi
+    echo "=== All 18 strict verified x86-64 objects (libvbrep.a + SLVS2) ready in $OBJ_SRC ==="
   fi
 else
   if [ -n "${X64_OBJ_DIR:-}" ]; then
@@ -264,11 +269,16 @@ fi
 # --- 5. Stage verified_brep bridge and verified x86-64 objects ---
 DEST_VB="$STAGE_DIR/src/document/solid_model/verified_brep"
 if [ "$STRICT_VERIFIED_ONLY" -eq 1 ]; then
-  echo "=== Staging Stage V5c STRICT-VERIFIED-ONLY headers + adapter + 13 verified x86-64 objects (0 unverified C11 files!) ==="
+  echo "=== Staging Stage V5d STRICT-VERIFIED-ONLY headers + adapter + libvbrep.a + SLVS2 (18 verified objects, 0 unverified C11!) ==="
   rm -rf "$DEST_VB"
   mkdir -p "$DEST_VB"
   cp "$BREP_ROOT/runtime/brep_vkernel_poly_proto.h" "$DEST_VB/"
   cp "$BREP_ROOT/runtime/brep_vkernel_alg_proto.h" "$DEST_VB/"
+  cp "$BREP_ROOT/runtime/brep_vkernel_curved_ssi_proto.h" "$DEST_VB/"
+  cp "$BREP_ROOT/runtime/brep_quadric_csg_prod_proto.h" "$DEST_VB/"
+  cp "$BREP_ROOT/runtime/brep_analytic_total_proto.h" "$DEST_VB/"
+  cp "$BREP_ROOT/runtime/brep_vkernel_analytic_bool_proto.h" "$DEST_VB/"
+  cp "$BREP_ROOT/runtime/brep_step_export_v3_proto.h" "$DEST_VB/"
   cp "$BREP_ROOT/runtime/brep_vkernel_hlr_proto.h" "$DEST_VB/"
   cp "$BREP_ROOT/runtime/brep_vkernel_fillet_proto.h" "$DEST_VB/"
   cp "$BREP_ROOT/runtime/brep_profile_prod_proto.h" "$DEST_VB/"
@@ -279,12 +289,23 @@ if [ "$STRICT_VERIFIED_ONLY" -eq 1 ]; then
   cp "$BREP_ROOT/runtime/brep_step_v2_proto.h" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/vkernel_strict_host.hpp" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/vkernel_strict_v5c_host.hpp" "$DEST_VB/"
+  cp "$SCRIPT_DIR/verified_brep/vkernel_strict_v5d_analytic_host.hpp" "$DEST_VB/"
+  cp "$SCRIPT_DIR/verified_brep/vkernel_strict_v5d_bool_host.hpp" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/solid_model_vkernel_strict.hpp" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/solid_model_vkernel_strict.cpp" "$DEST_VB/"
+  cp "$SCRIPT_DIR/verified_brep/solid_model_vkernel_strict_v5d.hpp" "$DEST_VB/"
+  cp "$SCRIPT_DIR/verified_brep/solid_model_vkernel_strict_v5d.cpp" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/dune3d_strict_verified_doc_test.cpp" "$DEST_VB/"
-  for f in "${STRICT_OBJ_NAMES[@]}"; do
-    cp "$OBJ_SRC/$f" "$DEST_VB/$f"
-  done
+  if [ -f "$OBJ_SRC/libvbrep.a" ]; then
+    cp "$OBJ_SRC/libvbrep.a" "$DEST_VB/libvbrep.a"
+  else
+    STRICT_ARCHIVE_INPUTS=()
+    for f in "${STRICT_BREP_OBJ_NAMES[@]}"; do
+      STRICT_ARCHIVE_INPUTS+=("$OBJ_SRC/$f")
+    done
+    ar rcs "$DEST_VB/libvbrep.a" "${STRICT_ARCHIVE_INPUTS[@]}"
+  fi
+  cp "$OBJ_SRC/$STRICT_SLVS2_OBJ" "$DEST_VB/$STRICT_SLVS2_OBJ"
 else
   echo "=== Staging zero-OCCT runtime + verified_brep adapter + verified x86-64 objects ==="
   mkdir -p "$DEST_VB"
@@ -386,12 +407,12 @@ if [ "$STRICT_VERIFIED_ONLY" -eq 1 ]; then
   echo "=== Building strict verified-only dune3d and dune3d_strict_verified_doc_test (-j $JOBS) ==="
   ninja -C "$MESON_BUILD" -j "$JOBS" dune3d dune3d_strict_verified_doc_test
 
-  echo "=== Auditing strict binaries via scripts/check_strict_verified_only.sh --expect-v5c ==="
-  bash "$BREP_ROOT/scripts/check_strict_verified_only.sh" --expect-v5c "$MESON_BUILD/dune3d"
-  bash "$BREP_ROOT/scripts/check_strict_verified_only.sh" --expect-v5c "$MESON_BUILD/dune3d_strict_verified_doc_test"
+  echo "=== Auditing strict binaries via scripts/check_strict_verified_only.sh --expect-v5d ==="
+  bash "$BREP_ROOT/scripts/check_strict_verified_only.sh" --expect-v5d "$MESON_BUILD/dune3d"
+  bash "$BREP_ROOT/scripts/check_strict_verified_only.sh" --expect-v5d "$MESON_BUILD/dune3d_strict_verified_doc_test"
 
   echo ""
-  echo "=== STAGE V5c STRICT VERIFIED-ONLY BUILD & AUDIT COMPLETE ==="
+  echo "=== STAGE V5d STRICT VERIFIED-ONLY BUILD & AUDIT COMPLETE ==="
   echo "  Interactive GUI:         $MESON_BUILD/dune3d"
   echo "  Strict .d3ddoc E2E test: $MESON_BUILD/dune3d_strict_verified_doc_test"
 else
