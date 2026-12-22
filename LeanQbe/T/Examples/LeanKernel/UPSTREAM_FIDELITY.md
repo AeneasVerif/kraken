@@ -453,6 +453,22 @@
 | `src/kernel/environment.cpp:275-307` | Option-B full `<= std3` canonical-env/decl soundness & safety gates (`Eq`+`Eq.refl`, `Iff`+`Iff.intro`, `Nonempty`+`Nonempty.intro`, `Quot`+`Quot.mk`, safe-only defs, no `opaque`/`mutual`/shadowed `Quot*`), top-level drivers, and flagship 1-input baked-in `.rodata` entrypoint (`lk_sf_v2_check_single_file_std3`) | `lk_sf_v2_env_has_canon_eq`, `lk_sf_v2_env_has_canon_iff`, `lk_sf_v2_env_has_canon_nonempty`, `lk_sf_v2_env_has_canon_quot_types`, `lk_sf_v2_check_std3_decl`, `lk_sf_v2_check_decl_hooks`, `lk_sf_v2_check_decl`, `lk_sf_v2_check_decls_hooks`, `lk_sf_v2_check_decls`, `lk_sf_v2_check_file_from_empty`, `lk_sf_v2_check_decls_native`, `lk_sf_v2_check_file_native`, `lk_sf_v2_check_file_mode_v_with_jit`, `lk_sf_v2_check_file_mode_v`, `lk_sf_v2_run_arena_decoded`, `lk_sf_v2_check_arena_native`, `lk_sf_v2_check_single_file_std3` | `Adapted` | `[DIV-ALLOC]`, `[DIV-EXN]`, `[DIV-ACCEL]`, `[DIV-STD3-CACHE]` |
 
 
+#### `SingleFile/DecodeV3.lean` (4 fns) — Backwards-compatible `LKSF` v1 + v2 (`IndFlags`) single-file declaration decoder
+
+| Upstream File & Lines (`@ 6cb9bf8b09`) | Upstream Function / Role | LeanKernel Function(s) | Status | Divergence Tags |
+|---|---|---|---|---|
+| *(no upstream counterpart — untrusted `LKSF` v1/v2 binary declaration stream decoder with 1-byte Lean 4.38 `InductiveType` flags)* | Backwards-compatible `"LKSF"` v1 / `"LKS2"` v2 decoder validating 5-bit Lean 4.38 inductive flags (`(flags & ~0x1Fu) == 0`) into `lk_indtype_mk_flags`, O(1)-stack reverse cleanup (`leaked == 0` on OOM), while delegating all non-inductive tags and v1 streams to unchanged `SingleFile/Decode.lean` | `lk_sf_v3_free_obj_array_rev`, `lk_sf_v3_dec_indtype`, `lk_sf_v3_dec_decl_one`, `lk_sf_v3_decode_file` | `Adapted` | `[DIV-ALLOC]`, `[DIV-EXN]` |
+
+
+#### `SingleFile/KernelV3.lean` (18 fns) — Stage-3 single-file C0 kernel driver (`LKSF` v1/v2 `IndFlags`, `depth <= 512`, `(128, 256)` TC bounds, all V2 security gates intact)
+
+| Upstream File & Lines (`@ 6cb9bf8b09`) | Upstream Function / Role | LeanKernel Function(s) | Status | Divergence Tags |
+|---|---|---|---|---|
+| *(no upstream counterpart — Stage-3 runtime depth & `M = 0` hygiene guards)* | Iterative DFS `Expr` depth (`<= 512`, `LK_V3_GUARD_STK_CAP = 1536`) + zero-`.mdata` (`M = 0`), `ConstantVal`, and 7-kind `Declaration` pre-check guards reusing `lk_sf_v2_name_depth_ok` | `lk_sf_v3_expr_depth_no_mdata`, `lk_sf_v3_cval_depth_no_mdata`, `lk_sf_v3_decl_depth_no_mdata` | `Deviation` | `[DIV-ALLOC]`, `[DIV-EXN]` |
+| `src/kernel/environment.cpp:156-307` | Stage-3 `(128, 256)`-bounded TC allocator & `LkSfAddDeclOps` adapters reusing unchanged `lk_sf_v2_sync_ctx_env` / `lk_sf_v2_free_tc` / `lk_sf_v2_ad_add_inductive` | `lk_sf_v3_alloc_tc`, `lk_sf_v3_ad_check`, `lk_sf_v3_ad_ensure_sort`, `lk_sf_v3_ad_is_prop`, `lk_sf_v3_ad_is_def_eq` | `Adapted` | `[DIV-EXN]`, `[DIV-ALLOC]` |
+| `src/kernel/environment.cpp:275-307` | Stage-3 single-file drivers (`lk_sf_v3_decode_file`, `LK_SF_V3_MAX_EXPR_DEPTH = 512`, `(128, 256)` TC bounds, packed high-water budget probing, Mode-V + `.data.rel.ro` NativeBin via unchanged `lk_sf_v2_accel_cb` & `lk_sf_v2_check_std3_decl`, and flagship 1-input `lk_sf_v3_check_single_file_std3`) | `lk_sf_v3_check_decl_hooks`, `lk_sf_v3_check_decls_budget`, `lk_sf_v3_check_file_from_empty_budget`, `lk_sf_v3_alloc_accel_blk`, `lk_sf_v3_check_file_mode_v_with_jit`, `lk_sf_v3_check_file_mode_v_budget`, `lk_sf_v3_run_arena_decoded`, `lk_sf_v3_check_arena_native`, `lk_sf_v3_check_single_file_std3_budget`, `lk_sf_v3_check_single_file_std3` | `Adapted` | `[DIV-ALLOC]`, `[DIV-EXN]`, `[DIV-ACCEL]`, `[DIV-STD3-CACHE]` |
+
+
 #### `SingleFile/UnivKernelV2SmokeTest.lean` (6 fns) — Test-only `FastInterp.RB64` Kissat UNSAT `20` & budget-probe harness for `KernelV2`
 
 | Upstream File & Lines (`@ 6cb9bf8b09`) | Upstream Function / Role | LeanKernel Function(s) | Status | Divergence Tags |
