@@ -204,6 +204,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.KernelV2
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.KernelV3
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.KernelV3Budget
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.KernelV3HighFuel
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.KernelV3Opaque
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.KissatWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.MutationTest
