@@ -23,7 +23,7 @@ import Kraken.X64.Parser
 import Kraken.X64.PrintATT
 import Kraken.X64.Semantics
 
-open Lean Kraken.Fuzzer
+open Lean Kraken.Fuzzer Kraken.X64
 
 -- TODO Add memory, for now we only track and compare registers and flags.
 structure StateSummary where

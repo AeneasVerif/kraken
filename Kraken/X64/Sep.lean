@@ -6,6 +6,8 @@ public import Kraken.X64.Semantics
 
 public section
 
+namespace Kraken.X64
+
 open Kraken (require_access)
 open Std
 open Std.ExtHashMap
@@ -50,3 +52,5 @@ theorem rmw_sep (s : MachineData) (addr : BitVec 64) (w : Width) (op : w.type â†
     Mem.loadInt_sep bs addr w.bytes R s.dmem h_mem h_len (by cases w <;> decide)]
   congr 1; funext _; congr 1; funext _
   cases op (.ofInt w.bits (Int.ofBytes bs)) <;> rfl
+
+end Kraken.X64

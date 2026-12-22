@@ -4,6 +4,8 @@ public import Kraken.X64.Syntax
 
 @[expose] public section
 
+namespace Kraken.X64
+
 def ConstExpr.usedLabels : ConstExpr → List Label
   | .label l => [l]
   | .int64 _ | .after_current_instruction => []
@@ -88,3 +90,5 @@ def Directive.usedLabels : Directive → List Label
 def Program.usedLabels (p : Program) : List Label := p.flatMap Directive.usedLabels
 
 abbrev Program.LabelClosed (p : Program) : Prop := p.usedLabels ⊆ Kraken.Program.labels p
+
+end Kraken.X64

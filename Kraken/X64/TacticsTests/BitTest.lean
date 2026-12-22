@@ -6,6 +6,7 @@ import Kraken.X64.Parser
 import Kraken.X64.Sep
 
 open Kraken (WellFormedLayout)
+open Kraken.X64
 
 private def bitTestReg : Program := ⸨prog|
   btsq $1, %rax

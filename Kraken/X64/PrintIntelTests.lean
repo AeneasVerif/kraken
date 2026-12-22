@@ -5,7 +5,7 @@ meta import Kraken.X64.Parser
 import Kraken.X64.PrintIntel
 meta import Kraken.X64.PrintIntel
 
-open Lean Meta Kraken.X64.Parser
+open Lean Meta Kraken.X64 Kraken.X64.Parser
 
 #guard toString (ShiftCountExpr.cl) == "cl"
 #guard toString (ShiftCountExpr.imm8 (.int64 3)) == "3"

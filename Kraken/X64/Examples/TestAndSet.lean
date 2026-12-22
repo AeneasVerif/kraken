@@ -14,7 +14,7 @@ its read and its write. A load and then a store are two requests, with turns bet
 -/
 
 open Kraken (Labels)
-open Kraken.X64.Parser
+open Kraken.X64 Kraken.X64.Parser
 
 public section
 

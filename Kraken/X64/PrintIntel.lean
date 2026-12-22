@@ -9,6 +9,8 @@ This file prints Kraken-supported x64 assembly in Intel syntax.
 This is different from Parser.lean which expects AT&T syntax.
 -/
 
+namespace Kraken.X64
+
 instance : ToString Reg64 where
   toString r := match r with
   | .rax => "rax" | .rbx => "rbx" | .rcx => "rcx" | .rdx => "rdx"
@@ -305,3 +307,5 @@ instance : ToString Directive where
   | .nop none => ".nop"
   | .nop (some n) => s!".nop {n}"
   | .nops n => s!".nops {n}"
+
+end Kraken.X64

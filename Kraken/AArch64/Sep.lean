@@ -6,6 +6,8 @@ public import Kraken.SeparationMem
 
 public section
 
+namespace Kraken.AArch64
+
 open Kraken (require_access)
 open Std
 open Std.ExtHashMap
@@ -33,3 +35,5 @@ theorem load_sep (s : MachineData) (addr : BitVec 64) (w : MemWidth) (ret : w.ty
       require_access require_read_access addr (UInt64.ofNat w.bytes) (fun _ => ret (.ofInt w.bits (Int.ofBytes bs)) s) := by
   simp only [MachineData.load,
     Mem.loadInt_sep bs addr w.bytes R s.dmem h_mem h_len (by cases w <;> decide)]
+
+end Kraken.AArch64
