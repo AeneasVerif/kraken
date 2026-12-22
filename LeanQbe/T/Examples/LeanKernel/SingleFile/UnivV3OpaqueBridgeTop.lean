@@ -494,10 +494,17 @@ theorem lk_sf_v3o_all4_ad_mr149_compiled_stack_fuel_sound
     lk_sf_v3o_ad_is_def_eq_wp Γ hAlM sfStackBelowSpec_mono hFrM hAl hDe hMap hFree⟩
 
 /-- **Master `SimpleInductV3` (`MR 145`) × `MR 149` Arbitrary-Fuel Soundness Bridge:**
-plugs compiled **`SimpleInductV3.lk_sf_v3_alloc_tc_budget.body`** AND **ALL `5` compiled
+under the exact `MR 149` preconditions (`sfTcStackExt` framing, `.mdata` bound `M`, `noEta` /
+`lk_induct_val_has_eta = 0#32`, `rdCap`, `ndCap`, and parametric stack-only bound
+`hB : minFloor + (sfTcNonRecDepth + kStackBudget M rdCap ndCap 6 0) * stepCost ≤ maxB`, with `0`
+`fl` in `maxB`, instantiating to `8 MiB` for `M = 0, rdCap ≤ 128, ndCap ≤ 64, minFloor = 0,
+stepCost = 2048` via `sfTcStackFuel_8MiB_v3_stage3_bounds`) plus `v2EnvSub Γc Γ`, plugs compiled
+**`SimpleInductV3.lk_sf_v3_alloc_tc_budget.body`** AND **ALL `5` compiled
 `SimpleInductV3.lk_v2_ind_tc_{whnf,infer,check,ensure_sort,is_def_eq}.body`** directly onto
 `MR 149`'s `lkTcStackFuel_compiled_all7_sfCanonΓ2_and_withNb` for **EVERY `fl : Nat`**
-(including `65536`, `262144`, `2^64 - 1`, and unbounded `Nat`!) inside `8 MiB` `SfL2BudgetApi`! -/
+(including `65536`, `262144`, `2^64 - 1`, and unbounded `Nat`!), exporting
+`Γ.Has "lk_tc_*" (Γs ...)` for all `5` inductive TC entrypoints (`whnf`, `infer`, `check`,
+`ensure_sort`, `is_def_eq`)! -/
 theorem lk_v3_ind_all5_tc_mr149_compiled_stack_fuel_sound
     {Frame : Type} {InBound bud env oc lkenv v okV rt pool st tc invH M mdOf}
     (bins : List VerifiedNativeBin) (ro : RoState)
@@ -596,7 +603,7 @@ theorem lk_sf_v3o_ad_is_def_eq_discharges_add_decl_op (Γ : Env) (Ψ : CodeSpecE
 `lk_env_add_decl_safe_opaque_castB_sound`:**
 runs compiled `KernelV3Opaque.lk_sf_v3o_check_std3_decl.body` (`XPost := False`, `0` leaks) on an
 opaque declaration satisfying `LkDeclGuardOk maxDepth (.opaqueDecl ov)` (`M = 0`), proves acceptance
-(`rc_gate = 1#32`) yields `LkSafeOpaqueOk maxDepth ov`, and plugs directly into `MR 144`'s
+(`rcGate = 1#32`) yields `LkSafeOpaqueOk maxDepth ov`, and plugs directly into `MR 144`'s
 `lk_env_add_decl_safe_opaque_castB_sound` (preserving `WFStd3CastB` + `TrEnvCastB` + non-unfolding
 semantics!). -/
 theorem lk_sf_v3o_gate_and_add_decl_safe_opaque_castB_sound
