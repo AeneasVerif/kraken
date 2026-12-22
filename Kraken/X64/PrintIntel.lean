@@ -9,6 +9,8 @@ This file prints Kraken-supported x64 assembly in Intel syntax.
 This is different from Parser.lean which expects AT&T syntax.
 -/
 
+namespace Kraken.X64
+
 instance : ToString Reg64 where
   toString r := match r with
   | .rax => "rax" | .rbx => "rbx" | .rcx => "rcx" | .rdx => "rdx"
@@ -195,6 +197,9 @@ def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String := 
   | .bsf dst src => s!"bsf {dst}, {src.toStr addr_w}"
   | .bsr dst src => s!"bsr {dst}, {src.toStr addr_w}"
   | .popcnt dst src => s!"popcnt {dst}, {src.toStr addr_w}"
+  | .bt a b => s!"bt {a.toStr addr_w}, {b.toStr addr_w}"
+  | .bts dst src => s!"bts {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .btr dst src => s!"btr {dst.toStr addr_w}, {src.toStr addr_w}"
   | .btc dst src => s!"btc {dst.toStr addr_w}, {src.toStr addr_w}"
   | .xchg dst src => s!"xchg {dst.toStr addr_w}, {src}"
   | .rorx dst src imm => s!"rorx {dst}, {src.toStr addr_w}, {imm.toImmStr}"
@@ -291,6 +296,9 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
     s!"vpunpckh{unpackSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vperm2i128 dst a b imm =>
     s!"vperm2i128 {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm.toImmStr}"
+  | .pclmulqdq dst src imm => s!"pclmulqdq {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
+  | .vpclmulqdq dst a b imm =>
+    s!"vpclmulqdq {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm.toImmStr}"
 instance {w} : ToString (Operation w) where toString op := op.toStr
 
 instance : ToString Instr where
@@ -309,3 +317,5 @@ instance : ToString Directive where
   | .nop none => ".nop"
   | .nop (some n) => s!".nop {n}"
   | .nops n => s!".nops {n}"
+
+end Kraken.X64

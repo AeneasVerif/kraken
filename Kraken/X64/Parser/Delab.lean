@@ -667,9 +667,10 @@ private def delabOperation (aw : Width) (w? : Option Width) : X64DelabM (TSyntax
   | Operation.or   _ _ _ => delabBinOp "or"   aw w?
   | Operation.cmp  _ _ _ => delabBinOp "cmp"  aw w?
   | Operation.test _ _ _ => delabBinOp "test" aw w?
-  | Operation.btc  _ _ _ =>
-    if w? == some .W8 then failure
-    delabBinOp "btc" aw w?
+  | Operation.bt   _ _ _ => delabBinOp "bt"   aw w?
+  | Operation.bts  _ _ _ => delabBinOp "bts"  aw w?
+  | Operation.btr  _ _ _ => delabBinOp "btr"  aw w?
+  | Operation.btc  _ _ _ => delabBinOp "btc"  aw w?
   -- Carry-chain and bit-count/scan
   | Operation.adcx   _ _ _ => delabRmRegOp "adcx"   aw
   | Operation.adox   _ _ _ => delabRmRegOp "adox"   aw
@@ -995,9 +996,10 @@ private def delabAvxOperation (aw : Width) (w? : Option AvxWidth) : X64DelabM (T
     delabAvx3LaneOp "vpcmpeq" (← delabLaneSuffix nExpr [.W8, .W16, .W32, .W64]) aw
   | AvxOperation.vperm _ nExpr _ _ _ =>
     delabAvx3LaneOp "vperm" (← delabLaneSuffix nExpr [.W8, .W16, .W32, .W64]) aw
-  | AvxOperation.pshufd  _ _ _ _ => delabAvxImmOp (← `(x64_avx_imm_op| pshufd))  aw
-  | AvxOperation.palignr _ _ _ _ => delabAvxImmOp (← `(x64_avx_imm_op| palignr)) aw
-  | AvxOperation.pblendw _ _ _ _ => delabAvxImmOp (← `(x64_avx_imm_op| pblendw)) aw
+  | AvxOperation.pshufd    _ _ _ _ => delabAvxImmOp (← `(x64_avx_imm_op| pshufd))    aw
+  | AvxOperation.palignr   _ _ _ _ => delabAvxImmOp (← `(x64_avx_imm_op| palignr))   aw
+  | AvxOperation.pblendw   _ _ _ _ => delabAvxImmOp (← `(x64_avx_imm_op| pblendw))   aw
+  | AvxOperation.pclmulqdq _ _ _ _ => delabAvxImmOp (← `(x64_avx_imm_op| pclmulqdq)) aw
   | AvxOperation.vpror _ nExpr _ _ _ =>
     let op := mkSuffixed `x64_avx_lane_imm_op "vpror" (← delabLaneSuffix nExpr [.W32, .W64])
     let dst ← withNaryArg 2 (delabAvxRegOrMem aw)
@@ -1011,6 +1013,7 @@ private def delabAvxOperation (aw : Width) (w? : Option AvxWidth) : X64DelabM (T
   | AvxOperation.vpsrl _ nExpr _ _ _ => delabAvxShiftOp "vpsrl" nExpr aw
   | AvxOperation.vpternlogd _ _ _ _ _ => delabAvx3ImmOp (← `(x64_avx3_imm_op| vpternlogd)) aw
   | AvxOperation.vshufps    _ _ _ _ _ => delabAvx3ImmOp (← `(x64_avx3_imm_op| vshufps))    aw
+  | AvxOperation.vpclmulqdq _ _ _ _ _ => delabAvx3ImmOp (← `(x64_avx3_imm_op| vpclmulqdq)) aw
   | AvxOperation.vinserti64x4 _ _ _ _ _ =>
     unless w? == some .W512 do failure
     delabAvx3ImmOp (← `(x64_avx3_imm_op| vinserti64x4)) aw
@@ -1165,8 +1168,8 @@ def sizedUnexpander : Unexpander
 def delabProgram : Delab := do
   if ← getPPOption getPPExplicit then failure
   match ← getExpr with
-  | mkApp3 (.const ``List.cons _) (.const ``_root_.Directive _) _ _
-  | mkApp3 (.const ``List.cons _) (mkApp2 (.const ``Kraken.Directive _) (.const ``_root_.Instr _) _) _ _ =>
+  | mkApp3 (.const ``List.cons _) (.const ``Directive _) _ _
+  | mkApp3 (.const ``List.cons _) (mkApp2 (.const ``Kraken.Directive _) (.const ``Instr _) _) _ _ =>
     let (dirs, tail?) ← delabDirectiveListSpine
     let prog ← `(x64_prog| $dirs:x64_directive*)
     let listing ← annotateTermInfo (← `(⸨prog| $prog:x64_prog⸩))

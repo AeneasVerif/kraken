@@ -126,6 +126,9 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
   | .bsf d x => s!"bsf {rm aw x}, {reg d}"
   | .bsr d x => s!"bsr {rm aw x}, {reg d}"
   | .popcnt d x => s!"popcnt {rm aw x}, {reg d}"
+  | .bt a b => two "bt" (operand aw b) (rm aw a)
+  | .bts d x => two "bts" (operand aw x) (rm aw d)
+  | .btr d x => two "btr" (operand aw x) (rm aw d)
   | .btc d x => two "btc" (operand aw x) (rm aw d)
   | .xchg d x => two "xchg" (reg x) (rm aw d)
   | .rorx d x imm => s!"rorx ${const imm}, {rm aw x}, {reg d}"
@@ -201,12 +204,14 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .vpunpckl n d a b => s!"vpunpckl{unpackSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vpunpckh n d a b => s!"vpunpckh{unpackSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vperm2i128 d a b i => s!"vperm2i128 ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .pclmulqdq d x i => s!"pclmulqdq ${const i}, {avxRm aw x}, {avxRm aw d}"
+  | .vpclmulqdq d a b i => s!"vpclmulqdq ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
 
 def instr : Instr → String
   | .regular aw _ op => operation aw op
   | .avx aw _ op => avxOperation aw op
 
-def directive : _root_.Directive → String
+def directive : Directive → String
   | .instr i => instr i
   | .label l => s!"{l}:"
   | d@(.byteArray _) => toString d
@@ -220,5 +225,5 @@ def directive : _root_.Directive → String
 end Kraken.X64.ATT
 
 /-- Print a program in AT&T syntax, one directive per line. -/
-def Kraken.X64.toATT (p : _root_.Program) : String :=
+def Kraken.X64.toATT (p : Program) : String :=
   "\n".intercalate (p.map ATT.directive)

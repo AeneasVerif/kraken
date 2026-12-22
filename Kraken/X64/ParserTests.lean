@@ -13,14 +13,15 @@ import Kraken.X64.PrintATT
 meta import Kraken.X64.PrintATT
 
 section Tests
-open Lean Meta Kraken.X64.Parser
+open Lean Meta Kraken.X64 Kraken.X64.Parser
 
-open Instr Operand Reg Kraken
+open Instr Operand Reg
+open Kraken hiding Directive Label
 
 -- Test: Simple instruction
 /--
 info: ⸨prog|
-  addq %rax, %rbx⸩ : List _root_.Directive
+  addq %rax, %rbx⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| addq %rax, %rbx ⸩
@@ -28,7 +29,7 @@ info: ⸨prog|
 -- Test: Immediate operand
 /--
 info: ⸨prog|
-  movq $42, %rax⸩ : List _root_.Directive
+  movq $42, %rax⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| movq $42, %rax ⸩
@@ -36,21 +37,21 @@ info: ⸨prog|
 
 /--
 info: ⸨prog|
-  movq $0, %rax⸩ : List _root_.Directive
+  movq $0, %rax⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| movq $0, %rax ⸩
 
 /--
 info: ⸨prog|
-  pushq $0⸩ : List _root_.Directive
+  pushq $0⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| pushq $0x0 ⸩
 
 /--
 info: ⸨prog|
-  pushq $0⸩ : List _root_.Directive
+  pushq $0⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| pushq $0 ⸩
@@ -58,35 +59,35 @@ info: ⸨prog|
 -- Test: unsuffixed push and pop take their width from a register, else 64 bits
 /--
 info: ⸨prog|
-  pushw %ax⸩ : List _root_.Directive
+  pushw %ax⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| push %ax ⸩
 
 /--
 info: ⸨prog|
-  pushq $1⸩ : List _root_.Directive
+  pushq $1⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| push $1 ⸩
 
 /--
 info: ⸨prog|
-  pushq (%rax)⸩ : List _root_.Directive
+  pushq (%rax)⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| push (%rax) ⸩
 
 /--
 info: ⸨prog|
-  popw %ax⸩ : List _root_.Directive
+  popw %ax⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| pop %ax ⸩
 
 /--
 info: ⸨prog|
-  popq (%rax)⸩ : List _root_.Directive
+  popq (%rax)⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| pop (%rax) ⸩
@@ -94,7 +95,7 @@ info: ⸨prog|
 -- Test: Memory operand with displacement
 /--
 info: ⸨prog|
-  movq 8(%rsp), %rax⸩ : List _root_.Directive
+  movq 8(%rsp), %rax⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| movq 8(%rsp), %rax ⸩
@@ -103,7 +104,7 @@ info: ⸨prog|
 -- Test: Memory operand with index and scale
 /--
 info: ⸨prog|
-  movq (%rsi, %r15, 8), %rax⸩ : List _root_.Directive
+  movq (%rsi, %r15, 8), %rax⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| movq (%rsi, %r15, 8), %rax ⸩
@@ -112,14 +113,14 @@ info: ⸨prog|
 -- Test: a leading 0 marks an octal number, as in GNU as
 /--
 info: ⸨prog|
-  movq $27, %rax⸩ : List _root_.Directive
+  movq $27, %rax⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| movq $033, %rax ⸩
 
 /--
 info: ⸨prog|
-  movq -8(%rsi, %r15, 8), %rax⸩ : List _root_.Directive
+  movq -8(%rsi, %r15, 8), %rax⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| movq -010(%rsi, %r15, 010), %rax ⸩
@@ -127,49 +128,49 @@ info: ⸨prog|
 -- Test: movsx/movzx with a memory source, movslq and movsxd
 /--
 info: ⸨prog|
-  movsbw (%rax), %bx⸩ : List _root_.Directive
+  movsbw (%rax), %bx⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| movsbw (%rax), %bx ⸩
 
 /--
 info: ⸨prog|
-  movsbl (%rax), %ebx⸩ : List _root_.Directive
+  movsbl (%rax), %ebx⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| movsbl (%rax), %ebx ⸩
 
 /--
 info: ⸨prog|
-  movslq (%rax), %rbx⸩ : List _root_.Directive
+  movslq (%rax), %rbx⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| movslq (%rax), %rbx ⸩
 
 /--
 info: ⸨prog|
-  movsx %eax, %rbx⸩ : List _root_.Directive
+  movsx %eax, %rbx⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| movslq %eax, %rbx ⸩
 
 /--
 info: ⸨prog|
-  movslq (%rax), %rbx⸩ : List _root_.Directive
+  movslq (%rax), %rbx⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| movsxd (%rax), %rbx ⸩
 
 /--
 info: ⸨prog|
-  movsx %eax, %rbx⸩ : List _root_.Directive
+  movsx %eax, %rbx⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| movsxd %eax, %rbx ⸩
 
 /--
 info: ⸨prog|
-  movzbl (%rax), %ebx⸩ : List _root_.Directive
+  movzbl (%rax), %ebx⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| movzbl (%rax), %ebx ⸩
@@ -178,7 +179,7 @@ info: ⸨prog|
 /--
 info: ⸨prog|
   loop:
-  addq $1, %rcx⸩ : List _root_.Directive
+  addq $1, %rcx⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| loop: addq $1, %rcx ⸩
@@ -187,7 +188,7 @@ info: ⸨prog|
 -- Test: Conditional jump
 /--
 info: ⸨prog|
-  jnz loop⸩ : List _root_.Directive
+  jnz loop⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| jnz loop ⸩
@@ -199,63 +200,63 @@ info: ⸨prog|
 -- symbolic displacement.
 /--
 info: ⸨prog|
-  movq sym, %rax⸩ : List _root_.Directive
+  movq sym, %rax⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| movq sym, %rax ⸩
 
 /--
 info: ⸨prog|
-  movq $sym, %rax⸩ : List _root_.Directive
+  movq $sym, %rax⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| movq $sym, %rax ⸩
 
 /--
 info: ⸨prog|
-  movq $sym+8, %rax⸩ : List _root_.Directive
+  movq $sym+8, %rax⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| movq $sym+8, %rax ⸩
 
 /--
 info: ⸨prog|
-  movq sym(%rip), %rax⸩ : List _root_.Directive
+  movq sym(%rip), %rax⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| movq sym(%rip), %rax ⸩
 
 /--
 info: ⸨prog|
-  movq sym+8(%rip), %rax⸩ : List _root_.Directive
+  movq sym+8(%rip), %rax⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| movq sym+8(%rip), %rax ⸩
 
 /--
 info: ⸨prog|
-  movq sym(%rax), %rbx⸩ : List _root_.Directive
+  movq sym(%rax), %rbx⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| movq sym(%rax), %rbx ⸩
 
 /--
 info: ⸨prog|
-  movq sym-8(%rax, %rcx, 4), %rbx⸩ : List _root_.Directive
+  movq sym-8(%rax, %rcx, 4), %rbx⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| movq sym-8(%rax,%rcx,4), %rbx ⸩
 
 /--
 info: ⸨prog|
-  addq %rax, sym⸩ : List _root_.Directive
+  addq %rax, sym⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| addq %rax, sym ⸩
 
 /--
 info: ⸨prog|
-  movups sym(%rip), %xmm0⸩ : List _root_.Directive
+  movups sym(%rip), %xmm0⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| movups sym(%rip), %xmm0 ⸩
@@ -264,35 +265,35 @@ info: ⸨prog|
 -- RIP-relative offsets.
 /--
 info: ⸨prog|
-  lea sym(%rip), %rax⸩ : List _root_.Directive
+  lea sym(%rip), %rax⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| leaq sym(%rip), %rax ⸩
 
 /--
 info: ⸨prog|
-  lea sym(%rax), %rax⸩ : List _root_.Directive
+  lea sym(%rax), %rax⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| leaq sym(%rax), %rax ⸩
 
 /--
 info: ⸨prog|
-  jmp sym⸩ : List _root_.Directive
+  jmp sym⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| jmp sym ⸩
 
 /--
 info: ⸨prog|
-  call sym⸩ : List _root_.Directive
+  call sym⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| call sym ⸩
 
 /--
 info: ⸨prog|
-  movq 8(%rip), %rax⸩ : List _root_.Directive
+  movq 8(%rip), %rax⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| movq 8(%rip), %rax ⸩
@@ -301,14 +302,14 @@ info: ⸨prog|
 -- address (`as`: `mov 0x1,%rax`, `xor %rax,0x1`).
 /--
 info: ⸨prog|
-  movq 1, %rax⸩ : List _root_.Directive
+  movq 1, %rax⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| movq 1, %rax ⸩
 
 /--
 info: ⸨prog|
-  xorq %rax, 1⸩ : List _root_.Directive
+  xorq %rax, 1⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| xorq %rax, 1 ⸩
@@ -320,7 +321,7 @@ info: ⸨prog|
   loop:
   addq $1, %rax
   cmpq $10, %rax
-  jnz loop⸩ : List _root_.Directive
+  jnz loop⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog|
@@ -334,7 +335,7 @@ loop:
 -- Test: Negative immediate
 /--
 info: ⸨prog|
-  addq $-1, %rax⸩ : List _root_.Directive
+  addq $-1, %rax⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| addq $-1, %rax ⸩
@@ -342,7 +343,7 @@ info: ⸨prog|
 -- Test: Hex immediate
 /--
 info: ⸨prog|
-  movq $255, %rax⸩ : List _root_.Directive
+  movq $255, %rax⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| movq $0xff, %rax ⸩
@@ -350,7 +351,7 @@ info: ⸨prog|
 -- Test: mulx instruction
 /--
 info: ⸨prog|
-  mulx %r8, %r9, %r10⸩ : List _root_.Directive
+  mulx %r8, %r9, %r10⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| mulxq %r8, %r9, %r10 ⸩
@@ -358,7 +359,7 @@ info: ⸨prog|
 -- Test: xor for zeroing
 /--
 info: ⸨prog|
-  xorq %rax, %rax⸩ : List _root_.Directive
+  xorq %rax, %rax⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| xorq %rax, %rax ⸩
@@ -366,7 +367,7 @@ info: ⸨prog|
 -- Test: lea with complex addressing
 /--
 info: ⸨prog|
-  lea 16(%rbp, %rcx, 4), %rax⸩ : List _root_.Directive
+  lea 16(%rbp, %rcx, 4), %rax⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| leaq 16(%rbp, %rcx, 4), %rax ⸩
@@ -374,14 +375,14 @@ info: ⸨prog|
 -- Test: an index register with no base register
 /--
 info: ⸨prog|
-  lea (, %rax, 8), %rdx⸩ : List _root_.Directive
+  lea (, %rax, 8), %rdx⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| leaq (, %rax, 8), %rdx ⸩
 
 /--
 info: ⸨prog|
-  movq 16(, %rcx, 4), %rax⸩ : List _root_.Directive
+  movq 16(, %rcx, 4), %rax⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| movq 16(,%rcx,4), %rax ⸩
@@ -396,7 +397,7 @@ variable (i : Option AddrIndex) in
 
 /--
 info: ⸨prog|
-  lea 16(%ebp, %ecx, 4), %rax⸩ : List _root_.Directive
+  lea 16(%ebp, %ecx, 4), %rax⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| leaq 16(%ebp, %ecx, 4), %rax ⸩
@@ -405,42 +406,42 @@ section data_words
 
 /--
 info: ⸨prog|
-  .long end-start⸩ : List _root_.Directive
+  .long end-start⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| .long end - start ⸩
 
 /--
 info: ⸨prog|
-  .quad sym⸩ : List _root_.Directive
+  .quad sym⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| .quad sym ⸩
 
 /--
 info: ⸨prog|
-  .short 7⸩ : List _root_.Directive
+  .short 7⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| .short 7 ⸩
 
 /--
 info: ⸨prog|
-  .long sym+8⸩ : List _root_.Directive
+  .long sym+8⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| .long sym+8 ⸩
 
 /--
 info: ⸨prog|
-  .quad -1⸩ : List _root_.Directive
+  .quad -1⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| .quad -1 ⸩
 
 /--
 info: ⸨prog|
-  movq $b-a, %rax⸩ : List _root_.Directive
+  movq $b-a, %rax⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| movq $b-a, %rax ⸩
@@ -449,7 +450,7 @@ info: ⸨prog|
 /--
 info: ⸨prog|
   .longest:
-  nop⸩ : List _root_.Directive
+  nop⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog|
@@ -580,7 +581,7 @@ section syntax_cat_and_include
 info: ⸨prog|
   loop:
   addq $1, %rax
-  jnz loop⸩ : List _root_.Directive
+  jnz loop⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog|
@@ -591,7 +592,7 @@ info: ⸨prog|
 
 /--
 info: ⸨prog|
-  nop⸩ : List _root_.Directive
+  nop⸩ : List Directive
 -/
 #guard_msgs in
 #check include_x64 "Kraken/X64/Test/asm/test_nop.S"
@@ -614,7 +615,7 @@ theorem test_x64_tabs_antiquot :
 /--
 info: ⸨prog|
   aa.1.aa.1:
-  jmp .L.str.1.llvm.12345⸩ : List _root_.Directive
+  jmp .L.str.1.llvm.12345⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog|
@@ -626,10 +627,10 @@ info: ⸨prog|
 #guard_msgs in
 #check ⸨dir| addq $1, %rax ⸩
 
-/-- info: ⸨dir 1| addq $1, %rax ⸩ : Sized _root_.Directive -/
+/-- info: ⸨dir 1| addq $1, %rax ⸩ : Sized Directive -/
 #guard_msgs (whitespace := lax) in
 variable {p : Program} [l : Kraken.Layout p] in
-#check ({directive := ⸨dir| addq $1, %rax ⸩, size := l.size 1} : Sized _root_.Directive)
+#check ({directive := ⸨dir| addq $1, %rax ⸩, size := l.size 1} : Sized Directive)
 
 /--
 info: ⸨prog|
@@ -638,7 +639,12 @@ info: ⸨prog|
   bsf %eax, %ecx
   bsr %eax, %ecx
   popcnt %rax, %rbx
+  btq $3, %rax
+  btsq $3, %rax
+  btrq $3, %rax
   btcq $3, %rax
+  btb $3, %al
+  btcb $3, %al
   xchgq %rax, (%rsp)
   xchgq %rax, (%rsp)
   rorx $7, %rax, %rbx
@@ -648,7 +654,7 @@ info: ⸨prog|
   vmovaps %ymm0, %ymm1
   vmovdqa %ymm3, %ymm4
   vmovdqu (%rsp), %zmm6
-  vzeroupper⸩ : List _root_.Directive
+  vzeroupper⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog|
@@ -657,7 +663,12 @@ info: ⸨prog|
   bsf %eax, %ecx
   bsr %eax, %ecx
   popcnt %rax, %rbx
+  btq $3, %rax
+  btsq $3, %rax
+  btrq $3, %rax
   btcq $3, %rax
+  bt $3, %al
+  btcb $3, %al
   xchgq %rax, (%rsp)
   xchgq (%rsp), %rax
   rorx $7, %rax, %rbx
@@ -679,7 +690,7 @@ variable {w : Width} (r : Reg w) (q : Reg .W64) (r64 : Reg64) (v : AvxReg .W256)
 -- Test: an antiquoted register decides the width of its instruction, which may be a variable
 /--
 info: ⸨prog|
-  add $2, %❰r❱⸩ : List _root_.Directive
+  add $2, %❰r❱⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog| add $2, %❰r❱ ⸩
@@ -687,7 +698,7 @@ info: ⸨prog|
 -- Test: antiquoted and concrete registers unify
 /--
 info: ⸨prog|
-  movq %rax, %❰q❱⸩ : List _root_.Directive
+  movq %rax, %❰q❱⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog| mov %rax, %❰q❱ ⸩
@@ -711,7 +722,7 @@ but is expected to have type
 -- Test: in address positions, antiquotations denote `Reg64`
 /--
 info: ⸨prog|
-  movq 8(%❰r64❱, %rax, 4), %rcx⸩ : List _root_.Directive
+  movq 8(%❰r64❱, %rax, 4), %rcx⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog| mov 8(%❰r64❱, %rax, 4), %rcx ⸩
@@ -719,7 +730,7 @@ info: ⸨prog|
 -- Test: AVX registers
 /--
 info: ⸨prog|
-  vmovups (%rax), %❰v❱⸩ : List _root_.Directive
+  vmovups (%rax), %❰v❱⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog| vmovups (%rax), %❰v❱ ⸩
@@ -739,28 +750,28 @@ variable (o : Operand .W32) (rm : RegOrMem w) (av : AvxRegOrMem .W128) (rt : Rel
 
 /--
 info: ⸨prog|
-  addl ❰o❱, %eax⸩ : List _root_.Directive
+  addl ❰o❱, %eax⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog| add ❰o❱, %eax ⸩
 
 /--
 info: ⸨prog|
-  inc ❰rm❱⸩ : List _root_.Directive
+  inc ❰rm❱⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog| inc ❰rm❱ ⸩
 
 /--
 info: ⸨prog|
-  movaps ❰av❱, %xmm1⸩ : List _root_.Directive
+  movaps ❰av❱, %xmm1⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog| movaps ❰av❱, %xmm1 ⸩
 
 /--
 info: ⸨prog|
-  jmp ❰rt❱⸩ : List _root_.Directive
+  jmp ❰rt❱⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog| jmp ❰rt❱ ⸩
@@ -769,7 +780,7 @@ info: ⸨prog|
 info: ⸨prog|
   ❰Directive.instr i❱
   ❰d❱
-  ret⸩ : List _root_.Directive
+  ret⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog| ❰.instr i❱; ❰d❱; ret ⸩
@@ -777,7 +788,7 @@ info: ⸨prog|
 /--
 info: ⸨prog|
   foo:
-  ret⸩ : List _root_.Directive
+  ret⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog| ❰.label "foo"❱; ❰.instr <| .regular .W64 .W64 .ret❱ ⸩
@@ -788,70 +799,70 @@ variable (lbl : Kraken.Label)
 /--
 info: ⸨prog|
   ❰lbl❱:
-  ret⸩ : List _root_.Directive
+  ret⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog| ❰lbl❱: ret ⸩
 
 /--
 info: ⸨prog|
-  jz ❰lbl❱⸩ : List _root_.Directive
+  jz ❰lbl❱⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog| jz ❰lbl❱ ⸩
 
 /--
 info: ⸨prog|
-  movq $❰lbl❱, %rax⸩ : List _root_.Directive
+  movq $❰lbl❱, %rax⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog| movq $❰lbl❱, %rax ⸩
 
 /--
 info: ⸨prog|
-  movq $❰lbl❱+8, %rax⸩ : List _root_.Directive
+  movq $❰lbl❱+8, %rax⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog| movq $❰lbl❱+8, %rax ⸩
 
 /--
 info: ⸨prog|
-  movq $❰lbl❱-8, %rax⸩ : List _root_.Directive
+  movq $❰lbl❱-8, %rax⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog| movq $❰lbl❱-8, %rax ⸩
 
 /--
 info: ⸨prog|
-  lea ❰lbl❱(%rip), %rax⸩ : List _root_.Directive
+  lea ❰lbl❱(%rip), %rax⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog| leaq ❰lbl❱(%rip), %rax ⸩
 
 /--
 info: ⸨prog|
-  movq ❰lbl❱+8(%rip), %rax⸩ : List _root_.Directive
+  movq ❰lbl❱+8(%rip), %rax⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog| movq ❰lbl❱+8(%rip), %rax ⸩
 
 /--
 info: ⸨prog|
-  movq ❰lbl❱-8(%rax, %rcx, 4), %rdx⸩ : List _root_.Directive
+  movq ❰lbl❱-8(%rax, %rcx, 4), %rdx⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog| movq ❰lbl❱-8(%rax, %rcx, 4), %rdx ⸩
 
 /--
 info: ⸨prog|
-  movq ❰lbl❱+8, %rax⸩ : List _root_.Directive
+  movq ❰lbl❱+8, %rax⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog| movq ❰lbl❱+8, %rax ⸩
 
 /--
 info: ⸨prog|
-  .long ❰lbl❱-start⸩ : List _root_.Directive
+  .long ❰lbl❱-start⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog| .long ❰lbl❱ - start ⸩
@@ -862,7 +873,7 @@ error: Type mismatch
 has type
   Reg w
 but is expected to have type
-  Kraken.Label
+  Label
 -/
 #guard_msgs in
 #check ⸨prog| jz ❰r❱ ⸩
@@ -872,49 +883,49 @@ variable (imm : Int64) (ce : ConstExpr)
 
 /--
 info: ⸨prog|
-  movq $❰imm❱, %rax⸩ : List _root_.Directive
+  movq $❰imm❱, %rax⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog| mov $❰imm❱, %rax ⸩
 
 /--
 info: ⸨prog|
-  movq $❰imm❱, %rax⸩ : List _root_.Directive
+  movq $❰imm❱, %rax⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog| mov ❰imm❱, %rax ⸩
 
 /--
 info: ⸨prog|
-  movl $❰imm❱, %eax⸩ : List _root_.Directive
+  movl $❰imm❱, %eax⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog| mov ❰imm❱, %eax ⸩
 
 /--
 info: ⸨prog|
-  pushq $❰imm❱⸩ : List _root_.Directive
+  pushq $❰imm❱⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog| push ❰imm❱ ⸩
 
 /--
 info: ⸨prog|
-  movq ❰imm❱(%rsp), %rax⸩ : List _root_.Directive
+  movq ❰imm❱(%rsp), %rax⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog| movq ❰imm❱(%rsp), %rax ⸩
 
 /--
 info: ⸨prog|
-  movq ❰imm❱(%rip), %rax⸩ : List _root_.Directive
+  movq ❰imm❱(%rip), %rax⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog| movq ❰imm❱(%rip), %rax ⸩
 
 /--
 info: ⸨prog|
-  movq $❰ce❱, %rax⸩ : List _root_.Directive
+  movq $❰ce❱, %rax⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog| mov $❰ce❱, %rax ⸩
@@ -925,7 +936,7 @@ end antiquotations
 /--
 info: ⸨prog|
   cld
-  std⸩ : List _root_.Directive
+  std⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog|
@@ -936,7 +947,7 @@ std
 /--
 info: ⸨prog|
   cld
-  std⸩ : List _root_.Directive
+  std⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| cld; std ⸩
@@ -946,7 +957,7 @@ info: ⸨prog|
 info: ⸨prog|
   jrcxz l
   jecxz l
-  jcxz l⸩ : List _root_.Directive
+  jcxz l⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| jrcxz l; jecxz l; jcxz l ⸩
@@ -958,7 +969,7 @@ variable (lbl : Kraken.Label)
 info: ⸨prog|
   jrcxz ❰lbl❱
   jecxz ❰lbl❱
-  jcxz ❰lbl❱⸩ : List _root_.Directive
+  jcxz ❰lbl❱⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| jrcxz ❰lbl❱; jecxz ❰lbl❱; jcxz ❰lbl❱ ⸩
@@ -974,7 +985,7 @@ info: ⸨prog|
   loopnel l
   loopw l
   loopew l
-  loopnew l⸩ : List _root_.Directive
+  loopnew l⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| loop l; loope l; loopne l; loopl l; loopel l; loopnel l; loopw l; loopew l; loopnew l ⸩
@@ -987,7 +998,7 @@ info: ⸨prog|
   loopnel ❰lbl❱
   loopw ❰lbl❱
   loopew ❰lbl❱
-  loopnew ❰lbl❱⸩ : List _root_.Directive
+  loopnew ❰lbl❱⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| loop ❰lbl❱; loopl ❰lbl❱; loopel ❰lbl❱; loopnel ❰lbl❱; loopw ❰lbl❱; loopew ❰lbl❱; loopnew ❰lbl❱ ⸩
@@ -1039,7 +1050,7 @@ info: ⸨prog|
   rep movsb
   movsq
   addr32 rep stosl
-  addr32 stosw⸩ : List _root_.Directive
+  addr32 stosw⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog|
@@ -1169,6 +1180,11 @@ vpunpckhdq (%rax), %xmm7, %xmm8
 vpunpckhqdq %ymm9, %ymm10, %ymm11
 vperm2i128 $0x20, %ymm1, %ymm2, %ymm3
 vperm2i128 $0x31, (%rax), %ymm4, %ymm5
+pclmulqdq $0x00, %xmm1, %xmm2
+pclmulqdq $0x11, 16(%rsp), %xmm3
+vpclmulqdq $0x01, %xmm1, %xmm2, %xmm3
+vpclmulqdq $0x10, (%rax), %ymm4, %ymm5
+vpclmulqdq $0x11, %zmm6, %zmm7, %zmm31
 ⸩
   ].allM agreesWithCombinatorParser
 
@@ -1188,8 +1204,7 @@ vperm2i128 $0x31, (%rax), %ymm4, %ymm5
 /--
 info: ⸨prog|
   ❰Directive.instr
-      (avx Width.W64 AvxWidth.W256
-        (AvxOperation.sha256msg1 ↑(⸨reg| %xmm1 ⸩) ↑(⸨reg| %xmm2 ⸩)))❱⸩ : List _root_.Directive
+      (avx Width.W64 AvxWidth.W256 (AvxOperation.sha256msg1 ↑(⸨reg| %xmm1 ⸩) ↑(⸨reg| %xmm2 ⸩)))❱⸩ : List Directive
 -/
 #guard_msgs in
 #check ([.instr (.avx .W64 .W256 (.sha256msg1 (.avx (.xmm .mm1)) (.avx (.xmm .mm2))))] : Program)
@@ -1214,7 +1229,7 @@ info: ⸨prog|
   vpsrld $3, %xmm9, %xmm10
   vpternlogd $202, %zmm11, %zmm12, %zmm13
   vpermi2q %zmm10, %zmm11, %zmm12
-  vinserti64x4 $1, 32(%rsp), %zmm15, %zmm16⸩ : List _root_.Directive
+  vinserti64x4 $1, 32(%rsp), %zmm15, %zmm16⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog|
@@ -1235,7 +1250,7 @@ info: ⸨prog|
   vinserti64x4 $1, 32(%rsp), %zmm15, %zmm16
 ⸩
 
-variable (rest : List _root_.Directive) in
+variable (rest : List Directive) in
 /--
 info: ⸨prog|
     addq $1, %rax⸩ ++
@@ -1265,7 +1280,7 @@ info: ⸨prog|
   vpermw (%rsi), %ymm4, %ymm5
   vpermd %ymm10, %ymm11, %ymm12
   vpermd (%rsi), %ymm2, %ymm3
-  vpermq %zmm10, %zmm11, %zmm12⸩ : List _root_.Directive
+  vpermq %zmm10, %zmm11, %zmm12⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog|
@@ -1379,7 +1394,7 @@ info: ⸨prog|
   vpsrlq $1, %xmm6, %xmm7
   vmovdqa %ymm1, 32(%rsp)
   vpandn (%rax), %ymm3, %ymm4
-  vpxor %xmm0, %xmm1, %xmm2⸩ : List _root_.Directive
+  vpxor %xmm0, %xmm1, %xmm2⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog|
@@ -1439,7 +1454,7 @@ info: ⸨prog|
   pandn %xmm3, %xmm4
   pxor (%rax), %xmm1
   psllw (%rax), %xmm4
-  psrld $31, %xmm5⸩ : List _root_.Directive
+  psrld $31, %xmm5⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog|
@@ -1485,7 +1500,7 @@ info: ⸨prog|
   vpunpcklqdq %zmm6, %zmm7, %zmm8
   vpunpckhbw %xmm1, %xmm2, %xmm3
   vpunpckhdq 32(%rsp), %ymm9, %ymm10
-  vperm2i128 $49, (%rax), %ymm4, %ymm5⸩ : List _root_.Directive
+  vperm2i128 $49, (%rax), %ymm4, %ymm5⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog|
@@ -1501,6 +1516,40 @@ info: ⸨prog|
 ⸩
 
 end unpack
+
+section clmul
+
+#guard ⸨instr| pclmulqdq $0x10, (%rax), %xmm1 ⸩ =
+  Instr.avx .W64 .W128 (.pclmulqdq (.avx (.xmm .mm1))
+    (.mem { base := some (.reg .rax), idx := none, disp := .int64 0 }) (.int64 0x10))
+#guard ⸨instr| vpclmulqdq $0x01, %xmm1, %xmm2, %xmm3 ⸩ =
+  Instr.avx .W64 .W128 (.vpclmulqdq (.avx (.xmm .mm3)) (.avx (.xmm .mm2)) (.avx (.xmm .mm1)) (.int64 0x01))
+#guard ⸨instr| vpclmulqdq $0x11, (%rax), %zmm2, %zmm3 ⸩ =
+  Instr.avx .W64 .W512 (.vpclmulqdq (.avx (.zmm .mm3)) (.avx (.zmm .mm2))
+    (.mem { base := some (.reg .rax), idx := none, disp := .int64 0 }) (.int64 0x11))
+
+/-- error: type error: w128 != w256 -/
+#guard_msgs in
+#check ⸨prog| vpclmulqdq $0x00, %xmm1, %xmm2, %ymm3 ⸩
+
+/--
+info: ⸨prog|
+  pclmulqdq $0, %xmm1, %xmm2
+  pclmulqdq $17, 16(%rsp), %xmm3
+  vpclmulqdq $1, %xmm4, %xmm5, %xmm6
+  vpclmulqdq $16, (%rax), %ymm7, %ymm8
+  vpclmulqdq $17, %zmm9, %zmm10, %zmm31⸩ : List Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  pclmulqdq $0x00, %xmm1, %xmm2
+  pclmulqdq $0x11, 16(%rsp), %xmm3
+  vpclmulqdq $0x01, %xmm4, %xmm5, %xmm6
+  vpclmulqdq $0x10, (%rax), %ymm7, %ymm8
+  vpclmulqdq $0x11, %zmm9, %zmm10, %zmm31
+⸩
+
+end clmul
 
 section nop_and_align
 
@@ -1554,7 +1603,7 @@ info: ⸨prog|
   .align_lbl:
   .nop_lbl:
   .nops_lbl:
-  ret⸩ : List _root_.Directive
+  ret⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog|

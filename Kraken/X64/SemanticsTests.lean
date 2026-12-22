@@ -8,6 +8,7 @@ meta import Kraken.X64.Parser
 import Kraken.Tactics
 
 open Kraken (Labels)
+open Kraken.X64
 
 /-! Concrete-evaluation tests of semantics that the native asm tests can't observe. -/
 
@@ -16,6 +17,8 @@ private partial def accessChecks :
   | .done _ => some ([], [])
   | .require_read_access p ok => (accessChecks (ok ())).map fun (rs, ws) => ((p.lower.val, p.upper.val) :: rs, ws)
   | .require_write_access p ok => (accessChecks (ok ())).map fun (rs, ws) => (rs, (p.lower.val, p.upper.val) :: ws)
+  | .require_exec_access _ ok => accessChecks (ok ())
+  | @Kraken.Effects.undefined _ _ t cont => accessChecks (cont (t.from_hash 0))
   | _ => none
 
 /-- 64 bytes of data memory at `0x1000`. -/
@@ -222,7 +225,7 @@ private def at0x1010 {w} : AvxRegOrMem w := .mem { base := none, idx := none, di
   let a := 0x0f0e0d0c0b0a09080706050403020100#128
   let b := 0x1f1e1d1c1b1a19181716151413121110#128
   let idx := 0xff_e0_9f_80_7f_60_5f_40_3f_20_1f_10_0f_05_11_00#128
-  BitVec.permute2 8 idx a b == 0x1f_00_1f_00_1f_00_1f_00_1f_00_1f_10_0f_05_11_00#128
+  BitVec.permute2 (w := .W128) .W8 idx a b == 0x1f_00_1f_00_1f_00_1f_00_1f_00_1f_10_0f_05_11_00#128
 
 /-! A legacy SSE shift faults on a count in memory that is not 16-byte aligned, and the VEX form does not. -/
 
@@ -240,11 +243,11 @@ private def at0x1008 {w} : AvxRegOrMem w := .mem { base := none, idx := none, di
 #guard
   let a := 0x0f0e0d0c0b0a09080706050403020100#128
   let b := 0x1f1e1d1c1b1a19181716151413121110#128
-  BitVec.unpack 8 (high := false) a b == 0x17_07_16_06_15_05_14_04_13_03_12_02_11_01_10_00#128
+  BitVec.unpack (w := .W128) .W8 (high := false) a b == 0x17_07_16_06_15_05_14_04_13_03_12_02_11_01_10_00#128
 #guard
   let a := 0x33333333_22222222_11111111_00000000_77777777_66666666_55555555_44444444#256
   let b := 0xbbbbbbbb_aaaaaaaa_99999999_88888888_ffffffff_eeeeeeee_dddddddd_cccccccc#256
-  BitVec.unpack 32 (high := true) a b ==
+  BitVec.unpack (w := .W256) .W32 (high := true) a b ==
     0xbbbbbbbb_33333333_aaaaaaaa_22222222_ffffffff_77777777_eeeeeeee_66666666#256
 
 /-! `vperm2i128` picks each half of its result by two bits of the immediate, and zeroes it by a third. -/
@@ -292,6 +295,29 @@ private def at0x1008 {w} : AvxRegOrMem w := .mem { base := none, idx := none, di
   | .done ⟨s1, _⟩ =>
     s1.zmms.get (.zmm .mm0) ==
       (0x1f_10_11_1f_10_13_12_11_10_1f_1e_1d_15_13_11_10#128).zeroExtend 512
+  | _ => false
+
+/-! A carry-less product drops the carries: `(x + 1) ^ 2 = x ^ 2 + 1`, and `x ^ 63 * x ^ 63 = x ^ 126`. -/
+
+#guard BitVec.clmul 0b11#64 0b11#64 == 0b101#128 &&
+  BitVec.clmul (1#64 <<< 63) (1#64 <<< 63) == 1#128 <<< 126
+
+/-! In each 16-byte block, bit 0 of the immediate picks the quadword of the first factor, and bit 4 that of
+the second. -/
+
+#guard
+  let a := 0x0000000000000003_0000000000000002_0000000000000001_0000000000000008#256
+  let b := 0x0000000000000007_0000000000000006_0000000000000005_0000000000000004#256
+  BitVec.clmulQwords (w := .W256) a b 0x01#8 == 0x0000000000000000000000000000000a_00000000000000000000000000000004#256 &&
+  BitVec.clmulQwords (w := .W256) a b 0x10#8 == 0x0000000000000000000000000000000e_00000000000000000000000000000028#256
+
+/-! A legacy `pclmulqdq` faults on a memory operand that is not 16-byte aligned, and the VEX form does not. -/
+
+#guard match runAvx (w := .W128) (.pclmulqdq (.avx (.xmm .mm0)) at0x1008 (.int64 0)) with
+  | .gp_unaligned addr bytes => addr == 0x1008 && bytes == 16
+  | _ => false
+#guard match runAvx (w := .W128) (.vpclmulqdq (.avx (.xmm .mm0)) (.avx (.xmm .mm1)) at0x1008 (.int64 0)) with
+  | .require_read_access .. => true
   | _ => false
 
 section nop_and_align
@@ -386,3 +412,96 @@ a:
 b:
   leaq b - a(%rip), %rax
 "
+
+/-! Bit-test (`bt`, `bts`, `btr`, `btc`) accesses, flags, and MMIO ordering. -/
+
+private def runInstr (i : Instr) (st : MachineData := s) (p : Std.Rco Int64 := ⟨0, 1⟩) : Effects :=
+  let : Labels := ⟨fun _ => none⟩
+  i.interp st p (fun st => .done ⟨st, p.upper⟩) (fun _ _ => .unimplemented "jump")
+
+private def accesses (i : Instr) (st : MachineData := s) (p : Std.Rco Int64 := ⟨0, 1⟩) :=
+  accessChecks (runInstr i st p)
+
+#guard accesses ⸨instr| btl $37, 0x1008 ⸩ == some ([(0x1008, 0x100c)], [])
+#guard accesses ⸨instr| btw %cx, 0x1008 ⸩ { s with regs.rcx := 0xffff } ==
+  some ([(0x1006, 0x1008)], [])
+#guard accesses ⸨instr| btl %ecx, 0x1008 ⸩ { s with regs.rcx := 0xffffffff } ==
+  some ([(0x1004, 0x1008)], [])
+#guard accesses ⸨instr| btq %rcx, 0x1008 ⸩ { s with regs.rcx := 0xffffffffffffffff } ==
+  some ([(0x1000, 0x1008)], [])
+#guard accesses ⸨instr| btl %ecx, 0x1001 ⸩ { s with regs.rcx := 32 } ==
+  some ([(0x1005, 0x1009)], [])
+#guard accesses ⸨instr| btsl $0, 0x1008 ⸩ { dmem := (List.replicate 64 0xff).At 0x1000 } ==
+  some ([(0x1008, 0x100c)], [(0x1008, 0x100c)])
+#guard accesses ⸨instr| btrl $0, 0x1008 ⸩ == some ([(0x1008, 0x100c)], [(0x1008, 0x100c)])
+#guard accesses ⸨instr| btsl %ecx, 0x1008 ⸩ { s with regs.rcx := 32 } ==
+  some ([(0x100c, 0x1010)], [(0x100c, 0x1010)])
+#guard accesses ⸨instr| btrl %ecx, 0x1008 ⸩ { s with regs.rcx := 32 } ==
+  some ([(0x100c, 0x1010)], [(0x100c, 0x1010)])
+#guard accesses ⸨instr| btcl %ecx, 0x1008 ⸩ { s with regs.rcx := 32 } ==
+  some ([(0x100c, 0x1010)], [(0x100c, 0x1010)])
+
+#guard accesses ⸨instr| btq %rcx, (%rax) ⸩
+    { s with regs := { rax := 0x1000000000001000, rcx := 0x8000000000000000 } } ==
+  some ([(0x1000, 0x1008)], [])
+#guard accesses ⸨instr| btl %ecx, (%eax) ⸩
+    { wrapping with regs := { rax := 0x12340000fffffffc, rcx := 32 } } == some ([(0, 4)], [])
+#guard accesses ⸨instr| btl %ecx, (%eax) ⸩
+    { dmem := (List.replicate 4 0).At 0xfffffffc, regs := { rax := 0, rcx := 0xffffffff } } ==
+  some ([(0xfffffffc, 0x100000000)], [])
+#guard accesses ⸨instr| btq %rcx, (%eax) ⸩
+    { dmem := (List.replicate 8 0).At 0x20001000, regs := { rax := 0x1000, rcx := 0x900000000 } } ==
+  some ([(0x20001000, 0x20001008)], [])
+#guard accesses ⸨instr| btl %ecx, 4(%rip) ⸩ { s with regs.rcx := 32 } ⟨0x1000, 0x1004⟩ ==
+  some ([(0x100c, 0x1010)], [])
+#guard
+  let e := runInstr ⸨instr| btl $-1, 0x1008 ⸩ { dmem := ([0, 0, 0, 0x80] : List UInt8).At 0x1008 }
+  accessChecks e == some ([(0x1008, 0x100c)], []) &&
+  match e.run 0 with | .ok st => st.data.status.cf | .error _ => false
+
+private def hasBitTestFlags (i : Instr) (st : MachineData) (cf zf : Bool) : Bool :=
+  let st0 := { st with
+    status := { cf := !cf, pf := false, af := false, zf, sf := false, of := false }, df := true }
+  let e := runInstr i st0
+  match e.run 0, e.run 0xffffffffffffffff with
+  | .ok lo, .ok hi =>
+    lo.data.status == { cf, pf := false, af := false, zf, sf := false, of := false } &&
+    hi.data.status == { cf, pf := true, af := true, zf, sf := true, of := true } &&
+    lo.data.df && hi.data.df
+  | _, _ => false
+
+#guard hasBitTestFlags ⸨instr| btq $3, %rax ⸩ { regs.rax := 8 } (cf := true) (zf := false)
+#guard hasBitTestFlags ⸨instr| btq $0, %rax ⸩ { regs.rax := 8 } (cf := false) (zf := true)
+#guard hasBitTestFlags ⸨instr| btsq $3, %rax ⸩ { regs.rax := 8 } (cf := true) (zf := true)
+#guard hasBitTestFlags ⸨instr| btq $3, 0x1000 ⸩ { dmem := (8 : UInt64).At 0x1000 }
+  (cf := true) (zf := false)
+#guard hasBitTestFlags ⸨instr| btsq $3, 0x1000 ⸩ { dmem := (8 : UInt64).At 0x1000 }
+  (cf := true) (zf := true)
+#guard
+  let st : MachineData := { dmem := ([0x80] : List UInt8).At 0x1007, regs.rcx := 0x12ff }
+  accesses ⸨instr| btb %cl, 0x1008 ⸩ st == some ([(0x1007, 0x1008)], []) &&
+  hasBitTestFlags ⸨instr| btb %cl, 0x1008 ⸩ st (cf := true) (zf := false)
+#guard
+  let st : MachineData := { regs.rax := 0x123456789abcde00 }
+  hasBitTestFlags ⸨instr| btsb $3, %al ⸩ st (cf := false) (zf := false) &&
+  match (runInstr ⸨instr| btsb $3, %al ⸩ st).run 0 with
+  | .ok st' => st'.data.regs.rax == 0x123456789abcde08
+  | .error _ => false
+
+#guard Id.run do
+  let .require_exec_access _ okE := runInstr ⸨instr| btl %ecx, 0x2000 ⸩ { regs.rcx := 32 }
+    | return false
+  let .require_read_access _ ok := okE () | return false
+  let .nonmem_load _ addr 32 ret := ok () | return false
+  let .ok st := (ret 1#32 s.dmem).run 0 | return false
+  return addr == 0x2004 && st.data.dmem == s.dmem && st.data.status.cf
+#guard Id.run do
+  let .require_exec_access _ okE := runInstr ⸨instr| btsl %ecx, 0x2000 ⸩ { regs.rcx := 32 }
+    | return false
+  let .require_read_access _ okR := okE () | return false
+  let .nonmem_load _ rAddr 32 retR := okR () | return false
+  let .require_write_access _ okW := retR 0#32 s.dmem | return false
+  let .nonmem_store (bits := 32) dmem' wAddr v retW := okW () | return false
+  let .ok st := (retW wrapping.dmem).run 0 | return false
+  return rAddr == 0x2004 && dmem' == s.dmem && wAddr == 0x2004 && v == 1#32 &&
+    st.data.dmem == wrapping.dmem && !st.data.status.cf

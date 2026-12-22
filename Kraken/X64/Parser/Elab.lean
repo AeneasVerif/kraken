@@ -585,6 +585,9 @@ def elabBinOp : String → TermElabM Expr
   | "or"             => pure (mkConst ``Operation.or)
   | "cmp"            => pure (mkConst ``Operation.cmp)
   | "test"           => pure (mkConst ``Operation.test)
+  | "bt"             => pure (mkConst ``Operation.bt)
+  | "bts"            => pure (mkConst ``Operation.bts)
+  | "btr"            => pure (mkConst ``Operation.btr)
   | "btc"            => pure (mkConst ``Operation.btc)
   | stem             => throwError "invalid binary instruction mnemonic '{stem}'"
 
@@ -654,10 +657,11 @@ def elabBmi2ShiftOp : String → TermElabM Expr
 /-- The `AvxOperation` constructor of an `x64_avx_imm_op`. -/
 def elabAvxImmOp (stx : TSyntax `x64_avx_imm_op) : TermElabM Expr := withRef stx do
   match stx with
-  | `(x64_avx_imm_op| pshufd)  => pure (mkConst ``AvxOperation.pshufd)
-  | `(x64_avx_imm_op| palignr) => pure (mkConst ``AvxOperation.palignr)
-  | `(x64_avx_imm_op| pblendw) => pure (mkConst ``AvxOperation.pblendw)
-  | _                          => throwError "invalid AVX immediate mnemonic"
+  | `(x64_avx_imm_op| pshufd)    => pure (mkConst ``AvxOperation.pshufd)
+  | `(x64_avx_imm_op| palignr)   => pure (mkConst ``AvxOperation.palignr)
+  | `(x64_avx_imm_op| pblendw)   => pure (mkConst ``AvxOperation.pblendw)
+  | `(x64_avx_imm_op| pclmulqdq) => pure (mkConst ``AvxOperation.pclmulqdq)
+  | _                            => throwError "invalid AVX immediate mnemonic"
 
 /-- Split a lane-suffixed packed mnemonic into its `(stem, laneWidth)` pair. The suffix of an unpack
     mnemonic is the lane width, then that of a pair of lanes (`bw`, `wd`, `dq`, `qdq`). -/
@@ -720,6 +724,7 @@ def elabAvx3ImmOp (stx : TSyntax `x64_avx3_imm_op) : TermElabM Expr := withRef s
   match stx with
   | `(x64_avx3_imm_op| vpternlogd) => pure (mkConst ``AvxOperation.vpternlogd)
   | `(x64_avx3_imm_op| vshufps)    => pure (mkConst ``AvxOperation.vshufps)
+  | `(x64_avx3_imm_op| vpclmulqdq) => pure (mkConst ``AvxOperation.vpclmulqdq)
   | _                              => throwError "invalid AVX 3-operand immediate mnemonic"
 
 /-- Elaborate the destination and the two sources of a 3-operand `AvxOperation` into its arguments
@@ -1165,7 +1170,7 @@ def elabDirective (stx : TSyntax `x64_directive) : TermElabM Expr := withRef stx
     return mkApp3 (mkConst ``Kraken.Directive.nops) (mkConst ``Instr) (mkConst ``ConstExpr)
       (toExpr (getAsmNat bytes))
   | `(x64_directive| ❰ $t ❱ $[;]?) =>
-    elabAntiquot t (mkConst ``_root_.Directive)
+    elabAntiquot t (mkConst ``Directive)
   | _ => throwError "invalid assembly directive"
 
 /-- Elaborate an `x64_prog` syntax node into a `Lean.Expr` of type `Program` (`List Directive`). -/
@@ -1173,7 +1178,7 @@ def elabProgram (stx : TSyntax `x64_prog) : TermElabM Expr := withRef stx do
   match stx with
   | `(x64_prog| $dirs:x64_directive*) =>
     let dirExprs ← dirs.mapM elabDirective
-    mkListLit (mkConst ``_root_.Directive) dirExprs.toList
+    mkListLit (mkConst ``Directive) dirExprs.toList
   | _ => throwError "invalid assembly program"
 
 -- ============================================================================
@@ -1204,13 +1209,13 @@ def elabEmbedding (W : Type) [ToExpr W] (body : X64ElabM Expr) (expectedType? : 
 
 end
 
-private unsafe def parseMetaImpl (input : String) : MetaM _root_.Program := do
+private unsafe def parseMetaImpl (input : String) : MetaM Program := do
   let expr ← (elabX64 input).run'
-  evalExpr _root_.Program (mkConst ``_root_.Program) expr
+  evalExpr Program (mkConst ``Program) expr
 
 /-- Parse an X64 assembly string (with `# ...` line comments) into a Kraken `Program` in `MetaM`. -/
 @[implemented_by parseMetaImpl]
-public protected opaque Meta.parse (input : String) : MetaM _root_.Program
+public protected opaque Meta.parse (input : String) : MetaM Program
 
 /--
   Parse a Kraken X64 `Program` from a `String`.
@@ -1220,14 +1225,14 @@ public protected opaque Meta.parse (input : String) : MetaM _root_.Program
      · Function is not called concurrently.
      · Kraken.X64.Parser.Elab is ABI compatible with the current Lean runtime
    · Those of `evalExpr`
-     · `(mkConst ``_root_.Program) : Expr` reflects to `_root_.Program : Type`.
+     · `(mkConst ``Program) : Expr` reflects to `Program : Type`.
 -/
-private unsafe def parseImpl (input : String) : IO _root_.Program := do
+private unsafe def parseImpl (input : String) : IO Program := do
   let env ← getEnvironmentForElabModule `Kraken.X64.Parser.Elab
   (Meta.parse input).run'.toIO' { fileName := "<input>", fileMap := default } { env }
 
 /-- Parse an X64 assembly string (with `# ...` line comments) into a Kraken `Program`. -/
 @[implemented_by parseImpl]
-public opaque parse (input : String) : IO _root_.Program
+public opaque parse (input : String) : IO Program
 
 end Kraken.X64.Parser
