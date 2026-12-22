@@ -20,8 +20,8 @@ public meta import LeanQbe.T.Examples.Native.BvSolveInKernelBridge
 Verifies `BvDecideQbe.BvSolveRunExec.mkBvSolveInKernelWitness` and the opt-in option
 `bv_decide_qbe.inKernel` (`false` by default):
 1. Default `bv_decide_qbe.inKernel` is `false`.
-2. On real `UnitTest` BitVec UNSAT problems (`thm_a1`, `bv_add_comm_8`, `thm_a2`, `thm_a3`,
-   `thm_d6`), both direct `mkBvSolveInKernelWitness` and `solveBVProgArrayWithStats` under
+2. On `UnitTest` BitVec UNSAT problems (`thm_a1`, `thm_a2`, `thm_a3`, `thm_d6`) plus standalone
+   `bv_add_comm_8`, both direct `mkBvSolveInKernelWitness` and `solveBVProgArrayWithStats` under
    `bv_decide_qbe.inKernel = true` (including `tryDirectRunExec := true` and `2×` workspace
    doubling from `initWorkBytes := 1024`) mint `0` axioms (`axNm == .anonymous`, `0` `_native_obs`,
    `0` `_interp_obs`, `0` `_leanqbe.bv_solve.ax`).
@@ -34,7 +34,7 @@ Verifies `BvDecideQbe.BvSolveRunExec.mkBvSolveInKernelWitness` and the opt-in op
    vanilla-Lean-4-kernel-checked theorem (`Lean.addDecl`) whose `collectAxioms` is strictly
    `<= std3` (`[propext, Classical.choice, Quot.sound]`).
 5. End-to-end `bvDecideQbe'` goal elaboration under `bv_decide_qbe.inKernel = true` closes real
-   `thm_a1`, `bv_add_comm_8`, and `thm_a2` goals with `0` minted axioms and preserves SAT CEX
+   `thm_a1`, `e2e_bv_add_xor_8`, and `thm_a2` goals with `0` minted axioms and preserves SAT CEX
    decoding on `bv_add_sat_8`.
 -/
 
@@ -156,8 +156,8 @@ private def addReflectedExprDef (bv : BVLogicalExpr) : MetaM Name := do
   }
   return exprDef
 
-/-- Real `UnitTest` `BVLogicalExpr` fixtures (`thm_a1`, `bv_add_comm_8`, `thm_a2`, `thm_a3`,
-`thm_d6`). -/
+/-- `BVLogicalExpr` fixtures: `UnitTest` UNSAT problems (`thm_a1`, `thm_a2`, `thm_a3`, `thm_d6`)
+plus standalone `bv_add_comm_8`. -/
 private def bvThmA1 : BVLogicalExpr :=
   let x : BVExpr 32 := .var 0
   let y : BVExpr 32 := .var 1

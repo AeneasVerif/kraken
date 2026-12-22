@@ -33,18 +33,21 @@ import LeanQbe.T.Native.Qbe3WpElab
 meta import LeanQbe.T.Native.Qbe3WpElab
 
 /-!
-# `LeanQbeAttest`-Backed `bv_solve_bytes_buf` Dispatch (`BvDecideQbe.BvSolveRunExec`)
+# `LeanQbeAttest` & Opt-In In-Kernel `bv_solve_bytes_buf` Dispatch (`BvDecideQbe.BvSolveRunExec`)
 
-Routes default `bv_decide_qbe`, `bv_decide_qbe_upstream`, `bv_cut_qbe`, and `FFI.solveBVProg*`
-exclusively through `LeanQbe.Attest.probeExec` / `runExec` over `bvSolveBufProc` (`483`-fn closed
-Bucket-1A `bvSolveBufUnit`, `0` `.imm` args, `opsDet = true`):
+Routes `bv_decide_qbe`, `bv_decide_qbe_upstream`, `bv_cut_qbe`, and `FFI.solveBVProg*` over
+`bvSolveBufProc` (`483`-fn closed Bucket-1A `bvSolveBufUnit`, `0` `.imm` args, `opsDet = true`):
 - Zero `@[extern]` C FFI shims, zero `libkissat_qbe.so`, and zero `_leanqbe.bv_solve.ax` axioms.
-- Probing (`probeExec`, `0` axioms) extracts SAT models, timeout/OOM status, and `2×` workspace
-  doubling via minimal `ProbeSlices` (`3456 + 2 * (numAtoms + 1)` bytes).
-- Direct UNSAT goals (`tryDirectRunExec := true`) execute `runExec` once (`1×` solve, zero double
-  execution) and roll back via `saveState`/`restoreState` on non-UNSAT (`rc ≠ 20`), guaranteeing
-  strictly `0` axioms on SAT/CEGAR/timeout/OOM and zero minted observation axioms (`<= std3`)
-  via `Qbe3Wp` lifted by `BvSolveBridge.unsat_of_bv_solve_buf_packed` on UNSAT.
+- Probing (`LeanQbe.Attest.probeExec`, `0` axioms) extracts SAT models, timeout/OOM status, and
+  `2×` workspace doubling via minimal `ProbeSlices` (`3456 + 2 * (numAtoms + 1)` bytes).
+- **Default (`bv_decide_qbe.inKernel = false`):** routes UNSAT proofs through
+  `LeanQbe.Attest.probeExec` / `runExec` (`tryDirectRunExec := true` executes `runExec` once and
+  rolls back via `saveState`/`restoreState` on `rc ≠ 20`), lifted via
+  `BvSolveBridge.unsat_of_bv_solve_buf_packed` (`0` axioms on SAT/CEGAR/timeout/OOM).
+- **Opt-in (`bv_decide_qbe.inKernel = true`):** bypasses `LeanQbe.Attest.runExec` completely,
+  discovers `workCap` and confirms `rc == 20` via zero-axiom `probeBvSolveLoop`, and constructs a
+  zero-axiom (`0` `_native_obs`) `mkBvSolveInKernelWitness` discharging `evalNativeBinRc ... = 20`
+  by `Eq.refl` via `BvSolveInKernelBridge` (evaluated natively by the verified Kissat LeanKernel).
 -/
 
 set_option autoImplicit false
@@ -242,7 +245,9 @@ private def mkBvSolveRunExecWitness (words : Array Nat) (workCap : Nat)
     return (axName, ← buildPackedBvSolveUnsatProof words hPost reflectedExpr)
 
 /-- Probe loop over `bvSolveBufProc` via `LeanQbe.Attest.probeExec` (`0` axioms) with `2×`
-workspace doubling up to `clampedMax` and minimal `ProbeSlices` model/header readback. -/
+workspace doubling up to `clampedMax` and minimal `ProbeSlices` model/header readback. On UNSAT,
+builds `mkBvSolveInKernelWitness` (`0` `runExec`, `0` `_native_obs` axioms) when `inKernel = true`,
+otherwise `mkBvSolveRunExecWitness` (`LeanQbe.Attest.runExec`). -/
 private def probeBvSolveLoop (words : Array Nat) (progBA fuelBA : ByteArray)
     (numAtoms : Nat) (clampedMax clampedInit : UInt64) (cfg : ExecConfig := {})
     (inKernel : Bool := false) :
@@ -306,8 +311,10 @@ where
         else
           return { result := .workTooSmall, workBytesUsed := curNat, attempts := attempts }
 
-/-- `FFI.BvSolveRunExecHook` implementation routing `bv_solve_bytes_buf` exclusively through
-`LeanQbe.Attest.probeExec` / `runExec` (`0` axioms on non-UNSAT or probing). -/
+/-- `FFI.BvSolveRunExecHook` implementation for `bv_solve_bytes_buf`: routes default
+(`bv_decide_qbe.inKernel = false`) through `LeanQbe.Attest.probeExec` / `runExec`, and opt-in
+(`bv_decide_qbe.inKernel = true`) through zero-axiom `probeBvSolveLoop` +
+`mkBvSolveInKernelWitness` (bypassing `runExec` completely; `0` axioms on non-UNSAT/probing). -/
 def bvSolveRunExecProverHook : BvSolveRunExecHook :=
   fun words progBA initWorkBytes maxWorkBytes fuel tryDirectRunExec => do
     let clampedMax := min defaultMaxWorkBytes (max 1 maxWorkBytes)
