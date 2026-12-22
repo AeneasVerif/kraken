@@ -271,10 +271,10 @@ theorem lkSfV2TcX64_stackBudget_iff (rdCap ndCap : Nat) :
 /-- Exact tight `8 MiB` stack-decoupled budget bounds on the REAL compiled x86-64 Pass-1 Plain TC
 cert (`lkSfV2TcX64PlainBudgetApi`: `minFloor = 4_096`, `stepCost = 1_024`, `maxB = 3_670_016 ≤
 8_388_608`): proves `(rdCap = 64, ndCap = 237)` (`3_667_968 B`), exact saturating `(rdCap = 137,
-ndCap = 0)` (`3_670_016 B = maxB`), and `(rdCap = 128, ndCap = 29)` fit strictly inside `maxB` for
-ARBITRARY `fl : Nat`, proves strict tightness at `ndCap + 1` / `rdCap + 1`, and proves old
-fuel-coupled `MR 123`/`MR 131` exceeds `maxB` at `fl = 137` and exceeds `8 MiB` at `fl = 65536`
-and `fl = 2^64 - 1`. -/
+ndCap = 0)` (`3_670_016 B = maxB`), and `(rdCap = 128, ndCap = 29)` fit inside `maxB` (`≤ maxB`,
+`0 B` slack for Plain) for ARBITRARY `fl : Nat`, proves strict tightness at `ndCap + 1` /
+`rdCap + 1`, and proves old fuel-coupled `MR 123`/`MR 131` exceeds `maxB` at `fl = 137` and
+exceeds `8 MiB` at `fl = 65536` and `fl = 2^64 - 1`. -/
 theorem lkSfV2TcX64Plain_stackBudget_tight_8MiB :
     4096 + (sfTcNonRecDepth + kStackBudget 0 64 237 6 0) * 1024 = 3667968 ∧
     3667968 ≤ 3670016 ∧ 3670016 ≤ 8388608 ∧

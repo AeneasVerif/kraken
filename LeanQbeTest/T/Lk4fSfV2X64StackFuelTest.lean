@@ -42,10 +42,14 @@ Exports:
      compiled `8 MiB` x86-64 TC certs (`lkSfV2TcX64SccCert` at `(rdCap = 64, ndCap = 237)` and
      `lkSfV2TcX64PlainSccCert` at exact saturating `(rdCap = 137, ndCap = 0)`) with BOTH
      `[bvSolveVerifiedBin]` and `6`-solver `multi6VerifiedBins`, plus live `lk_env_is_quot_init`
-     and `lk_sf_tc_err_to_ad_err` execution;
+     and `lk_sf_tc_err_to_ad_err` execution, under the exact `sfTcStackExt` preconditions
+     (`sfTcGuardMem` framing, `.mdata` depth `M = 0`, vector-buffer disjointness, `noEta` /
+     `lk_induct_val_has_eta = 0#32`) and runtime stack guards (`maxRd.toNat - rd.toNat ≤ rdCap`,
+     `sfTcNatDepthRem nd ≤ ndCap`);
    - direct connection to real `1,345`-fn `lkSfV2KissatX64Img` on `Amd64.Native.byteSemRoRel8M`
      AND `8 MiB` `x64Target.FnSpecGen` for `[i32] lk_sf_v2_check_file_mode_v_with_jit` paired with
-     stack-decoupled arbitrary-fuel `7/7` `lk_tc_*` CIC soundness in `lkSfV2X64CanonΓ ro`!
+     stack-decoupled arbitrary-fuel `7/7` `lk_tc_*` CIC soundness in `lkSfV2X64CanonΓ ro`
+     (explicitly preserving `sfTcStackExt` / `noEta` / `ndCap` preconditions 1:1)!
 -/
 
 set_option autoImplicit false
@@ -64,6 +68,8 @@ open SingleFile.NativeBinCb SingleFile.NativeBinWpCore SingleFile.NativeBinWp
 open SingleFile.NativeBinMulti SingleFile.FullWpCanon SingleFile.FullWpL2Api
 open SingleFile.UnivArenaDriverWpPlain SingleFile.UnivArenaDriverWpExt
 open SingleFile.UnivAddDeclIndWp SingleFile.UnivTcEnvBridgeBase
+open SingleFile.UnivTcFullCicBase SingleFile.UnivTcFullCicCic SingleFile.UnivTcFullCicCic2
+open SingleFile.UnivTcFullCicCic3 SingleFile.UnivTcFullCicClose
 open SingleFile.UnivTcBudgetStepSoundBase SingleFile.UnivTcBudgetStepSoundScc
 open SingleFile.UnivTcBudgetStepSoundLift SingleFile.UnivTcBudgetStepSoundTop
 open SingleFile.UnivTcStackFuelSoundBase SingleFile.UnivTcStackFuelSoundTop
@@ -329,10 +335,14 @@ theorem lkSfV2KissatX64_v2Std3_stackFuel_shortSlab_spec_and_returns :
    x86-64 TC certs (`lkSfV2TcX64SccCert` at `(rdCap = 64, ndCap = 237)` and
    `lkSfV2TcX64PlainSccCert` at exact saturating `(rdCap = 137, ndCap = 0)`) across BOTH
    `[bvSolveVerifiedBin]` and `6`-solver `multi6VerifiedBins`, plus live `lk_env_is_quot_init`
-   and `lk_sf_tc_err_to_ad_err` execution!
+   and `lk_sf_tc_err_to_ad_err` execution, under the exact `sfTcStackExt` preconditions
+   (`sfTcGuardMem` framing, `.mdata` depth `M = 0`, vector-buffer disjointness, `noEta` /
+   `lk_induct_val_has_eta = 0#32`) and runtime stack guards (`maxRd.toNat - rd.toNat ≤ rdCap`,
+   `sfTcNatDepthRem nd ≤ ndCap`)!
 3. Connects directly to real `1,345`-fn `lkSfV2KissatX64Img` on `Amd64.Native.byteSemRoRel8M` AND
-   `8 MiB` `x64Target.FnSpecGen` for `[i32] lk_sf_v2_check_file_mode_v_with_jit` paired with
-   stack-decoupled arbitrary-fuel `7/7` `lk_tc_*` CIC soundness in `lkSfV2X64CanonΓ ro`! -/
+   `8 MiB` `x64Target.FnSpecGen` for `[i32] lk_sf_v2_check_file_mode_v_with_jit` paired directly
+   with stack-decoupled arbitrary-fuel `7/7` `lk_tc_*` CIC soundness in `lkSfV2X64CanonΓ ro`
+   (preserving `sfTcStackExt` / `noEta` / `ndCap` preconditions 1:1)! -/
 theorem lkSfV2X64StackFuel_zero_hyp_witness :
     let mEnv : Mem 64 := ([1, 0, 0, 0] : List UInt8).At (0x40000#64 + 32#64)
     let Γmv65k := sfStackBelowSpec 0x60000#64 64 237 0 (fun _ => 0)
@@ -445,7 +455,23 @@ theorem lkSfV2X64StackFuel_zero_hyp_witness :
        (x64Target.mach.labelAddr h "lk_sf_v2_check_file_mode_v_with_jit")
        (lkSfV2X64CanonΓ ro "lk_sf_v2_check_file_mode_v_with_jit"
          [i64, i64, i64, i64, i64, i64] [i32])
-       (lkSfV2AdX64Cert.bound "lk_sf_v2_check_file_mode_v_with_jit") 0) := by
+       (lkSfV2AdX64Cert.bound "lk_sf_v2_check_file_mode_v_with_jit") 0 ∧
+     (∀ {Frame : Type} {InBound bud env oc lkenv v okV rt pool st tc invH M mdOf}
+       {Ψ : CodeSpecEnv},
+       (∀ p as bs, SpecMono (Ψ p as bs)) →
+       CodeSpecLe Ψ (lkSfV2AccelCodeSpec lkSfV2X64CanonΓPlain ro) →
+       ∀ rdCap ndCap, (∀ e, mdOf e ≤ M) →
+       4194304 + (sfTcNonRecDepth + kStackBudget M rdCap ndCap 6 0) * 1024 ≤ 7864320 →
+       TcCastMeta InBound bud env oc lkenv →
+       TcLowerCicInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH M
+         (sfTcStackExt tc M mdOf (sfTcCompiledExtEnv Ψ)) →
+       TcLowerDeepInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH
+         (sfTcStackExt tc M mdOf (sfTcCompiledExtEnv Ψ)) →
+       TcLowerDefEqInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH
+         (sfTcStackExt tc M mdOf (sfTcCompiledExtEnv Ψ)) →
+       ∀ fl : Nat,
+         sfTcAll7StackCicIn InBound bud env oc lkenv v okV tc invH rdCap ndCap fl
+           (lkSfV2X64CanonΓ ro))) := by
   let mEnv : Mem 64 := ([1, 0, 0, 0] : List UInt8).At (0x40000#64 + 32#64)
   have hΨM : ∀ p as bs, SpecMono (sfBotCodeSpec p as bs) := fun _ _ _ _ _ _ _ _ _ h => h.elim
   have hΨLe : CodeSpecLe sfBotCodeSpec (lkSfV2X64StackΨ1b witRo) := fun _ _ _ _ _ _ _ h => h.elim
@@ -503,8 +529,8 @@ theorem lkSfV2X64StackFuel_zero_hyp_witness :
     have hlit : v2KissatLit.len < 2 ^ 63 := by decide
     rw [hsz, h2]
     exact Nat.lt_of_lt_of_eq (Nat.add_lt_add_left hlit (2 ^ 63)) (by decide)
-  have hModeV := (lkSfV2KissatX64_modeVWithJit_stackFuel_fnSpecGen_8M
-    (Int64.ofNat (2 ^ 63)) (by decide) hFit).1
+  have hModeV := lkSfV2KissatX64_modeVWithJit_stackFuel_fnSpecGen_8M
+    (Int64.ofNat (2 ^ 63)) (by decide) hFit
   exact ⟨⟨⟨hPl.1, hPl.2.2.2.1, hPl.2.2.2.2.1, hPl.2.2.2.2.2.1, hPl.2.2.2.2.2.2.2.2.2.1⟩,
       ⟨hMv.1, hMv.2.2.2.1, hMv.2.2.2.2.1, hMv.2.2.2.2.2.1, hMv.2.2.1,
        hMv.2.2.2.2.2.2.2.2.2.1, hMv.2.2.2.2.2.2.2.2.2.2⟩⟩,
