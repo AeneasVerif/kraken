@@ -954,6 +954,10 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Std3GateWpTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Std3GateWpWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV3NestedIndSem
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV3NestedIndWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV3OpaqueBridgeBudget
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV3OpaqueBridgeGate
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV3OpaqueBridgeTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV3OpaqueBridgeWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV3SafeOpaqueWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV3SafeOpaqueWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivWaveDCtxWfBind
