@@ -57,6 +57,8 @@ LIVE via `FastInterp.RB64`:
      `bs_kissat_evil_ba_wrapper`, invalid `LKSF` v2 flag bits, and inconsistent `has_eta` flags.
 -/
 
+set_option autoImplicit false
+
 namespace LeanQbeTest.T.Lk4fSfV3RepoKissatTest
 
 open LeanQbe.T

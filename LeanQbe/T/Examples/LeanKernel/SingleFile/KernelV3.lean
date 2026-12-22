@@ -42,14 +42,17 @@ of unchanged `SingleFile/DecodeV3.lean`, `SingleFile/SimpleInductV2.lean`, and
 1. **Backwards-Compatible `LKSF` v1 + v2 (`IndFlags`) Decoding:** routes decoding through
    `lk_sf_v3_decode_file` (`LKSF` v1 `"LKSF"` + v2 `"LKS2"` with 1-byte Lean 4.38 inductive flags
    passed to `lk_indtype_mk_flags` and checked by unchanged `lk_sf_v2_ad_add_inductive`).
-2. **Stage-3 Finite Stack-Safe Bounds (`depth <= 512`, `rec_depth <= 128`, `fuel <= 256`):**
+2. **Stage-3 Finite Stack-Safe Bounds (`depth <= 512`, `rec_depth <= 128`, default `fuel = 256`):**
    `LK_SF_V3_MAX_EXPR_DEPTH = 512ULL` (`LK_V3_GUARD_STK_CAP = 1536ULL`, `M = 0`),
-   `LK_SF_V3_MAX_REC_DEPTH = 128ULL`, `LK_SF_V3_FUEL = 256ULL`, plus optional packed budget cap
-   (`<= (128, 256)`) for exact `(fuel, rec_depth)` high-water mark measurement.
+   `LK_SF_V3_MAX_REC_DEPTH = 128ULL`, default `LK_SF_V3_FUEL = 256ULL`, plus optional `*_budget`
+   packed probe cap (`rec_depth <= 128`, `fuel <= LK_SF_V3_PROBE_MAX_FUEL = 65536ULL`) for exact
+   `(fuel, rec_depth)` high-water mark measurement.
 3. **Every V2 Security Gate Kept Intact:** reuses unchanged `lk_sf_v2_check_std3_decl`,
    `lk_sf_v2_accel_cb` (`evilBA` / `ByteArray.mk` pin + Mode-V + NativeBin), baked-in `.rodata`
    `mv_kissat` accessors, and `leaked == 0` arena teardown verification.
 -/
+
+set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.LeanKernel.SingleFile.KernelV3
 
@@ -83,7 +86,7 @@ c0_header! "lk_sf_v3.hpp" "
 
 #include \"lk_sf_v2_ind.hpp\"
 
-/* Stage-3 explicit finite stack-safe bounds (`depth <= 512`, `rec_depth <= 128`, `fuel <= 256`). */
+/* Stage-3 bounds: `depth <= 512`, `rec_depth <= 128`, default `fuel = 256`, probe `<= 65536`. */
 #define LK_SF_V3_MAX_REC_DEPTH  128ULL
 #define LK_SF_V3_FUEL           256ULL
 #define LK_SF_V3_PROBE_MAX_FUEL 65536ULL
@@ -257,7 +260,7 @@ extern \"C\" {
   u32 lk_sf_v2_tc_err_to_ad_err(u32 tc_err);
 }
 
-/* Enforces explicit finite Stage-3 TC budgets: `max_rec_depth in [1, 128]`, `fuel in [1, 256]`. */
+/* Stage-3 TC budgets: `rec_depth in [1, 128]`, default `fuel = 256`, probe cap `<= 65536`. */
 extern \"C\" LkTypeChecker * lk_sf_v3_alloc_tc(
     LkSfCtx *ctx, LkEnv *env, LkLocalCtx *lctx, u32 safety) {
   if ((u64)ctx == 0ULL || (u64)ctx->st == 0ULL) { return (LkTypeChecker *)0ULL; }
@@ -389,7 +392,7 @@ extern \"C\" {
 }
 
 /* Stage-3 single-decl checker: depth<=512 & M=0, unchanged `lk_sf_v2_check_std3_decl`,
-   explicit `(rec_depth <= 128, fuel <= 256)` via `lk_sf_v3_ad_*`, unchanged `SimpleInductV2`. */
+   default `fuel = 256`, `*_budget` probe cap `<= 65536` (`rec_depth <= 128`), `SimpleInductV2`. */
 extern \"C\" u32 lk_sf_v3_check_decl_hooks(
     LkRuntime *rt, BiPool *pool, LkTcState *st, u64 decl, u64 budget_packed,
     lean::AccelHooks *hooks) {
@@ -624,8 +627,8 @@ extern \"C\" u64 lk_sf_v3_check_arena_native(
   return rc;
 }
 
-/* Budgeted variant of `lk_sf_v3_check_single_file_std3`: clamps `(max_rec_depth, fuel)` to
-   `budget_packed = (rd << 32) | fl` (strictly `<= (128, 256)`) for exact high-water probing. */
+/* Budgeted variant of `lk_sf_v3_check_single_file_std3`: `budget_packed = (rd << 32) | fl` with
+   `rec_depth <= 128`, default `fuel = 256`, and `*_budget` probe cap `<= 65536`. */
 extern \"C\" u64 lk_sf_v3_check_single_file_std3_budget(
     u64 slab_ptr, u64 slab_len, u64 file_ptr, u64 file_len,
     u64 out_hits_ptr, u64 budget_packed) {

@@ -44,6 +44,8 @@ Standalone arch-free (`0` X64 / Arm64 imports, `<= std3`) V3 extension over unch
   `SingleFile/Decode.lean`.
 -/
 
+set_option autoImplicit false
+
 namespace LeanQbe.T.Examples.LeanKernel.SingleFile.DecodeV3
 
 open LeanQbe.T
