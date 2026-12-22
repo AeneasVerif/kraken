@@ -500,6 +500,13 @@
 | `src/kernel/environment.cpp:209-307` | Stage-3 budgeted TC callbacks (default `(128, 256)`, probe caps `(512, 262144)`), `<= std3` + safe `LK_DECL_OPAQUE` gate (`UnivV3SafeOpaqueWp.LkDeclStd3GateV3Ok`), and unified drivers routing inductives through `lk_sf_v3n_add_inductive_budget` | `lk_sf_v3o_alloc_tc`, `lk_sf_v3o_ad_check`, `lk_sf_v3o_ad_ensure_sort`, `lk_sf_v3o_ad_is_prop`, `lk_sf_v3o_ad_is_def_eq`, `lk_sf_v3o_check_std3_decl`, `lk_sf_v3o_check_decl_hooks`, `lk_sf_v3o_check_decls_budget`, `lk_sf_v3o_check_file_from_empty_budget`, `lk_sf_v3o_check_file_mode_v_with_jit`, `lk_sf_v3o_check_file_mode_v_budget`, `lk_sf_v3o_run_arena_decoded`, `lk_sf_v3o_check_arena_native`, `lk_sf_v3o_check_single_file_std3_budget`, `lk_sf_v3o_check_single_file_std3` | `Adapted` | `[DIV-ALLOC]`, `[DIV-EXN]`, `[DIV-ACCEL]`, `[DIV-STD3-CACHE]` |
 
 
+#### `SingleFile/KernelV3HighFuel.lean` (13 fns) — Stage-3 high-fuel (`<= 0x3FFFFFFF`) wrapper over `KernelV3Opaque` + `SimpleInductV3Nested`
+
+| Upstream File & Lines (`@ 6cb9bf8b09`) | Upstream Function / Role | LeanKernel Function(s) | Status | Divergence Tags |
+|---|---|---|---|---|
+| `src/kernel/environment.cpp:209-307` | High-fuel Stage-3 budgeted TC callbacks & drivers (default `(128, 256)`, probe caps `(512, 0x3FFFFFFF)`); reuses `lk_sf_v3o_decode_file`, `lk_sf_v3o_check_std3_decl`, and `lk_sf_v3n_add_inductive_budget` unchanged | `lk_sf_v3hf_alloc_tc`, `lk_sf_v3hf_ad_check`, `lk_sf_v3hf_ad_ensure_sort`, `lk_sf_v3hf_ad_is_prop`, `lk_sf_v3hf_ad_is_def_eq`, `lk_sf_v3hf_check_decl_hooks`, `lk_sf_v3hf_check_decls_budget`, `lk_sf_v3hf_check_file_from_empty_budget`, `lk_sf_v3hf_check_file_mode_v_budget`, `lk_sf_v3hf_run_arena_decoded`, `lk_sf_v3hf_check_arena_native`, `lk_sf_v3hf_check_single_file_std3_budget`, `lk_sf_v3hf_check_single_file_std3` | `Adapted` | `[DIV-ALLOC]`, `[DIV-EXN]`, `[DIV-FUEL]`, `[DIV-ACCEL]`, `[DIV-STD3-CACHE]` |
+
+
 #### `SingleFile/UnivKernelV2SmokeTest.lean` (6 fns) — Test-only `FastInterp.RB64` Kissat UNSAT `20` & budget-probe harness for `KernelV2`
 
 | Upstream File & Lines (`@ 6cb9bf8b09`) | Upstream Function / Role | LeanKernel Function(s) | Status | Divergence Tags |
