@@ -219,28 +219,31 @@ private theorem msReachClean_remScalar {cfg Ψ H R x A F d k m}
     (hx : isTaggedScalar x = true)
     (hm : SfTcMemSafeInvAtMemReachClean cfg Ψ H (rcAdd1 R x) A F d k m) :
     SfTcMemSafeInvAtMemReachClean cfg Ψ H R A F d k m := by
-  rcases hm with ⟨H0, ⟨mF, H_real, dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, nodes, hmF, hAF, hFr,
-    hSub, hdisj, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, ⟨addrs, hndA, hdomA, hacc⟩, hLive, hcsWf,
+  rcases hm with ⟨H0, ⟨mF, mExt, mEnv, H_real, dyn, cs, R_pin, R_ext, A_ext, ngPfx, ngIdx, pfxNm,
+    nodes, hmF, hAF, hFr, hmExt, hmEnv, hRaw, hSub, hdisjRE, hdisjRC, hdisjEC, hdisjBA,
+    hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, ⟨addrs, hndA, hdomA, hacc⟩, hLive, hcsWf,
     hfl, herr0, hd1, hd2, hd3, hlen, hch, hlp, hng, hngIdx, hmem⟩, rfl⟩
   have hrc' : LkRcInv H_real
-      (fun q => msLocRc dyn cs R_pin ngPfx q + rcFull cfg.R_env R q) := by
+      (fun q => (msLocRc dyn cs R_pin ngPfx q + R_ext q) + rcFull cfg.R_env R q) := by
     refine ⟨addrs, hndA, hdomA, fun p o hp => ?_⟩
     have hne : p ≠ x := fun h => by
       have hwx := (hwf x o (h ▸ hp)).2; rw [hx] at hwx; cases hwx
     simpa [rcFull, rcAdd1, hne] using hacc p o hp
   have hSub' : LkHeapStrictSub H0 H_real
-      (rcSupp (fun q => msLocRc dyn cs R_pin ngPfx q + rcFull cfg.R_env R q)) :=
+      (rcSupp (fun q => (msLocRc dyn cs R_pin ngPfx q + R_ext q) + rcFull cfg.R_env R q)) :=
     ⟨hSub.1, hSub.2.1, hSub.2.2.1, fun q o hr hqR =>
       hSub.2.2.2 q o (heapReach_mono_root (fun y hy => by
         unfold rcSupp rcFull at hy ⊢; unfold rcAdd1
         by_cases hyx : y = x <;> simp only [hyx, ↓reduceIte] <;> omega) q hr) hqR⟩
-  have hLive' : ∀ q, rcSupp (fun y => msLocRc dyn cs R_pin ngPfx y + rcFull cfg.R_env R y) q →
+  have hLive' : ∀ q,
+      rcSupp (fun y => (msLocRc dyn cs R_pin ngPfx y + R_ext y) + rcFull cfg.R_env R y) q →
       LkLiveObjAtH H_real q := fun q hq =>
     hLive q (by
       unfold rcSupp rcFull at hq ⊢; unfold rcAdd1
       by_cases hqx : q = x <;> simp only [hqx, ↓reduceIte] <;> omega)
-  exact ⟨H0, ⟨mF, H_real, dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, nodes, hmF, hAF, hFr, hSub',
-    hdisj, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc', hLive', hcsWf, hfl, herr0, hd1, hd2, hd3,
+  exact ⟨H0, ⟨mF, mExt, mEnv, H_real, dyn, cs, R_pin, R_ext, A_ext, ngPfx, ngIdx, pfxNm, nodes,
+    hmF, hAF, hFr, hmExt, hmEnv, hRaw, hSub', hdisjRE, hdisjRC, hdisjEC, hdisjBA,
+    hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc', hLive', hcsWf, hfl, herr0, hd1, hd2, hd3,
     hlen, hch, hlp, hng, hngIdx, hmem⟩, rfl⟩
 
 public section

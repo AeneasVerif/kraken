@@ -368,8 +368,8 @@ public section
 
 /-- Reusable `lkSfEnvFindLocalSpec` discharge over `SfTcMemSafeInvAtMemReach` (strict subheap `H`),
 reused by both Part 4 (`envFind_ok`) and Part 3 (`isDelta_ok`)! -/
-theorem msReach_envFindLocal_spec {cfg Ψ H R A F d k envP nm nmN m} {Q : Post [i64]}
-    (hm : SfTcMemSafeInvAtMemReach cfg Ψ H R A F d k m)
+theorem msReach_envFindLocal_spec {cfg rawBase extInv H R A F d k envP nm nmN m} {Q : Post [i64]}
+    (hm : SfTcMemSafeInvAtMemReachEx cfg rawBase extInv H R A F d k m)
     (henvP : ∃ R4, (cell64 (cfg.st + 16#64) envP ⋆ R4) m)
     (hnm : LiveNameIn H nm nmN)
     (hQ : ∀ ci, (ci ≠ 0#64 → ∃ cinfo, LiveCInfoIn H ci cinfo ∧ RcReachMs cfg.R_env R H ci ∧
@@ -377,27 +377,23 @@ theorem msReach_envFindLocal_spec {cfg Ψ H R A F d k envP nm nmN m} {Q : Post [
     lkSfEnvFindLocalSpec (cfg.pool, envP, nm, ()) m Q (fun _ _ _ _ => False) := by
   have hinv := msReach_to_liveHeapInv hm
   have hmpzB : LkHeapMpzBounded H := msReach_to_mpzBound hm
-  rcases hm with ⟨mF, H_real, dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, nodes, hmF, hAF, hFr, hSub,
-    hdisj, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen,
+  rcases hm with ⟨mF, mExt, mEnv, H_real, dyn, cs, R_pin, R_ext, A_ext, ngPfx, ngIdx, pfxNm, nodes,
+    hmF, hAF, hFr, hmExt, hmEnv, hRaw, hSub, hdisjRE, hdisjRC, hdisjEC, hdisjBA,
+    hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen,
     hch, hlp, hng, hngIdx, hmem⟩
+  let A_b := allocMapUnion rawBase (allocMapUnion A_ext cs.bufLive)
   obtain ⟨R4, hR4⟩ := henvP
-  unfold msRestMem at hmem
-  have henvEq : envP = cfg.envP :=
-    Option.some.inj ((loadVal_cell64 hR4).symm.trans (loadVal_cell64 (by fperm hmem)))
+  have henvEq : envP = cfg.envP := by
+    unfold msTcFixedMem at hmem
+    exact Option.some.inj ((loadVal_cell64 hR4).symm.trans (loadVal_cell64 (by fperm hmem)))
   subst henvEq
   let Fe : Mem 64 → Prop :=
-    LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty (allocMapUnion cs.bufLive A) ⋆
-    lkTypeCheckerMem cfg.tc cfg.st dyn.head dyn.numIdx cfg.pool cfg.defSafety
-      dyn.er dyn.lpP dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn
-      cfg.hooks cfg.natMax ⋆
-    cell64 cfg.st cfg.rt ⋆ cell64 (cfg.st + 8#64) cfg.pool ⋆
-    cell64 (cfg.st + 16#64) cfg.envP ⋆ lkNameGenMem (cfg.st + 24#64) ngPfx ngIdx ⋆
-    cs.mem cfg.st ⋆ cell64 (cfg.st + 208#64) (lkTcEnvVerTag cfg.envP cfg.envVer) ⋆
-    SfMemSafeHooksMem cfg Ψ ⋆ Eq mF
-  have hCovM : (lkEnvLiveMemVerCov H_real cfg.R_env cfg.envP cfg.envVer cfg.lkenv ⋆ Fe) m := by
-    dsimp only [Fe]; fperm hmem
+    LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty (allocMapUnion A_b A) ⋆
+    msTcFixedMem cfg dyn ngPfx ngIdx ⋆ cs.mem cfg.st ⋆ Eq mExt ⋆ Eq mF
+  have hCovM : (lkEnvLiveMemVerCov H_real cfg.R_env cfg.envP cfg.envVer cfg.lkenv ⋆ Fe) m :=
+    sep_mono (P := Eq mEnv) (fun _ h => h ▸ hmEnv) (by dsimp only [Fe, A_b]; fperm hmem)
   have hRsub : ∀ p, rcSupp cfg.R_env p →
-      rcSupp (fun q => msLocRc dyn cs R_pin ngPfx q + rcFull cfg.R_env R q) p := by
+      rcSupp (fun q => (msLocRc dyn cs R_pin ngPfx q + R_ext q) + rcFull cfg.R_env R q) p := by
     intro p hp; simp only [rcSupp, rcFull] at hp ⊢; omega
   have hEnvM : (lkEnvLiveMemCov H cfg.R_env cfg.envP cfg.lkenv ⋆ Fe) m :=
     sep_mono (fun _ h => lkEnvLiveMemCov_of_strictSub hSub hRsub h.1) hCovM
@@ -695,9 +691,9 @@ private theorem lkAppHeadConstAt_of_liveExpr_p4 {rt : BitVec 64} {H : LkHeapMap}
   | proj _ _ _ => rintro ⟨_, _, _, hc, _⟩; exact go hc (by decide) (by decide)
 
 private theorem msReachClean_recValMajorInduct_ok {cfg : SfTcMemSafeCfg}
-    {Ψ H R A F d k rvP m} {rv : LkRecursorVal} {Q : Post [i64]}
+    {rawBase extInv Ψ H R A F d k rvP m} {rv : LkRecursorVal} {Q : Post [i64]}
     (hMI : (sfMpzBoundLeCompiledEnv Ψ).Has "lk_rec_val_get_major_induct" lkRecValMajorInductSpec)
-    (hm : SfTcMemSafeInvAtMemReachClean cfg Ψ H R A F d k m)
+    (hm : SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R A F d k m)
     (hrv : rv.Realizes H LkPersistMap.empty rvP)
     (hQ : ∀ nmP nm, LiveNameIn H nmP nm → Q (nmP, ()) m) :
     (sfMpzBoundLeCompiledEnv Ψ) "lk_rec_val_get_major_induct" [i64] [i64] (rvP, ()) m Q
@@ -786,9 +782,9 @@ private theorem msReachClean_recValMajorInduct_ok {cfg : SfTcMemSafeCfg}
       rcases hep with ⟨_, _, _, _, hce, _⟩; exact hnonBind hce (by decide) (by decide)
 
 private theorem msReachClean_recValMajorIdx_ok {cfg : SfTcMemSafeCfg}
-    {Ψ H R A F d k rvP m} {rv : LkRecursorVal} {Q : Post [i64]}
+    {rawBase extInv Ψ H R A F d k rvP m} {rv : LkRecursorVal} {Q : Post [i64]}
     (hIdx : (sfMpzBoundLeCompiledEnv Ψ).Has "lk_rec_val_get_major_idx" lkRecValMajorIdxSpec)
-    (hm : SfTcMemSafeInvAtMemReachClean cfg Ψ H R A F d k m)
+    (hm : SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R A F d k m)
     (hrv : rv.Realizes H LkPersistMap.empty rvP)
     (hQ : ∀ idx : BitVec 64,
       (rv.numParams + rv.numMotives + rv.numMinors + rv.numIndices < 2 ^ 64 →
@@ -841,11 +837,12 @@ public section
 
 /-! ## 3. Complete Part 4/4 (`TcMsEnvOps`) Discharge (`41/41` Fields) -/
 
-/-- **Complete Part 4/4 (`TcMsEnvOps`, ALL `41/41` Fields)** on closed zero-mock
-`sfMpzBoundLeCompiledEnv Ψ` over `SfTcMemSafeInvAtMemReachClean cfg Ψ`! -/
-theorem sfMpzBoundLe_envOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv) :
+/-- **Parametric Part 4/4 (`TcMsEnvOps`, ALL `41/41` Fields)** on closed zero-mock
+`sfMpzBoundLeCompiledEnv Ψ` over `SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv`! -/
+theorem sfMpzBoundLe_envOps_compiled_rawExt (cfg : SfTcMemSafeCfg) (rawBase : AllocMap)
+    (extInv : LkHeapMap → (BitVec 64 → Nat) → AllocMap → Mem 64 → Prop) (Ψ : CodeSpecEnv) :
     TcMsEnvOps cfg.R_env cfg.rt cfg.pool cfg.st cfg.tc
-      (SfTcMemSafeInvAtMemReachClean cfg Ψ) (sfMpzBoundLeCompiledEnv Ψ) := by
+      (SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv) (sfMpzBoundLeCompiledEnv Ψ) := by
   have hC := sfAssemblyCore_compiledCalleeEnv Ψ
   have hW := sfAssemblyCore_whnfRecCompiledSpecs Ψ
   have hE := sfAssemblyCore_extraCompiledSpecs Ψ
@@ -861,17 +858,18 @@ theorem sfMpzBoundLe_envOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv) :
             ⟨cinfo, liveCInfoIn_mask_iff.mpr hlive, rcReachMs_mask_iff.mpr hRci,
               fun rv hEq => cfg.recArityLt _ rv (hEq ▸ hfind)⟩
       isQuotInit_ok := fun {H R A F d k envP m Q} hm henvP hQ => by
-        rcases hm with ⟨H0, ⟨mF, H_real, dyn, cs, _, ngPfx, ngIdx, _, _, _, _, _, _, _, _, _, _, _,
-          _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hmem⟩, rfl⟩
+        rcases hm with ⟨H0, ⟨mF, mExt, mEnv, H_real, dyn, cs, _, _, _, ngPfx, ngIdx, _, _, _, _, _,
+          _, hmEnv, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+          hmem⟩, rfl⟩
         apply sfMpzBoundLe_lift_asm hC.hLower.hQuot
         obtain ⟨R4, hR4⟩ := henvP
-        unfold msRestMem at hmem
-        have henvEq : envP = cfg.envP :=
-          Option.some.inj ((loadVal_cell64 hR4).symm.trans (loadVal_cell64 (by fperm hmem)))
+        have henvEq : envP = cfg.envP := by
+          unfold msTcFixedMem at hmem
+          exact Option.some.inj ((loadVal_cell64 hR4).symm.trans (loadVal_cell64 (by fperm hmem)))
         subst henvEq
-        obtain ⟨Fe, hCovM⟩ : ∃ Fe,
-            (lkEnvLiveMemVerCov H_real cfg.R_env cfg.envP cfg.envVer cfg.lkenv ⋆ Fe) m :=
-          ⟨_, by fperm hmem⟩
+        obtain ⟨Fe, hEqM⟩ : ∃ Fe, (Eq mEnv ⋆ Fe) m := ⟨_, by fperm hmem⟩
+        have hCovM : (lkEnvLiveMemVerCov H_real cfg.R_env cfg.envP cfg.envVer cfg.lkenv ⋆ Fe) m :=
+          sep_mono (fun _ h => h ▸ hmEnv) hEqM
         have hEnvM : (lkEnvLiveMem H_real cfg.envP cfg.lkenv ⋆ Fe) m :=
           sep_mono (fun _ h => lkEnvLiveMemCov_to_liveMem h.1) hCovM
         exact lkEnvLiveMem_to_isQuotInit hEnvM fun qi _ => hQ qi
@@ -1171,8 +1169,8 @@ theorem sfMpzBoundLe_envOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv) :
         apply sfMpzBoundLe_lift_full hNR.2.2.2.2.1
         have hTcPool : ∃ R0, (cell64 cfg.tc cfg.st ⋆ cell64 (cfg.st + 8#64) cfg.pool ⋆ R0) m := by
           rcases hm0 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-            _, _, _, _, _, _, _, _, _, hmem⟩
-          unfold msRestMem lkTypeCheckerMem at hmem; exact ⟨_, by fperm hmem⟩
+            _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hmem⟩
+          unfold msTcFixedMem lkTypeCheckerMem at hmem; exact ⟨_, by fperm hmem⟩
         exact lkAlg_getRecRuleFor_live (msReach_to_liveHeapInv hm0) (msReach_to_mpzBound hm0)
           hTcPool (lkRecursorValRealizes_mask_iff.mp hrv) (liveExprIn_mask_iff.mp hmaj)
           fun rP hrP _ => hQ rP fun hr0 =>
@@ -1219,6 +1217,13 @@ theorem sfMpzBoundLe_envOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv) :
           rw [ite_eq_right (by rw [hns]; decide)]
           exact ⟨hdr, Re, hhdr, hQ _⟩ }
 
+/-- **Complete Part 4/4 (`TcMsEnvOps`, ALL `36/36` Fields)** on closed zero-mock
+`sfMpzBoundLeCompiledEnv Ψ` over `SfTcMemSafeInvAtMemReachClean cfg Ψ`! -/
+theorem sfMpzBoundLe_envOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv) :
+    TcMsEnvOps cfg.R_env cfg.rt cfg.pool cfg.st cfg.tc
+      (SfTcMemSafeInvAtMemReachClean cfg Ψ) (sfMpzBoundLeCompiledEnv Ψ) :=
+  sfMpzBoundLe_envOps_compiled_rawExt cfg AllocMap.empty (sfDefaultHooksExtInv cfg Ψ) Ψ
+
 end
 
 -- Direct `#assert_std3` on 100% of public declarations!
@@ -1232,6 +1237,7 @@ end
 #assert_std3 lkRecursorValRealizes_mask_iff
 #assert_std3 liveCInfoIn_mask_iff
 #assert_std3 msReach_envFindLocal_spec
+#assert_std3 sfMpzBoundLe_envOps_compiled_rawExt
 #assert_std3 sfMpzBoundLe_envOps_compiled
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMpzBoundLePart4
