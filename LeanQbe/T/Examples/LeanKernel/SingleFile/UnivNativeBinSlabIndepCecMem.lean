@@ -607,10 +607,11 @@ private theorem zsCecInitPlacement_valid (wh : Bool) {q0 q1 q2 : BitVec 64} {s0 
         (by change _ < 3; split <;> omega)
         (by split <;> split <;> omega) p h1' h2'
 
-/-- Initial `CecCtxState` for any separated `zsCecInitCfg wh` placement `ρ`
-(`work_base = ρ.base 3 - 240#64`). -/
-private def zsCecInitPlacementState (wh : Bool) (ρ : Placement) (nOps : BitVec 32) : CecCtxState :=
-  { zsCecInitState 0#64 0#64 0#64 0 0 0 0#32 with
+/-- Initial `CecCtxState` for any separated `zsCecInitCfg wh` placement `ρ` over pre-existing prefix
+`s0` (`work_base = ρ.base 3 - 240#64`). -/
+private def zsCecInitPlacementState (s0 : CecCtxState) (wh : Bool) (ρ : Placement)
+    (nOps : BitVec 32) : CecCtxState :=
+  { s0 with
     work_base := ρ.base 3 - 240#64
     work_end := ρ.base 3 + BitVec.ofNat 64 (ρ.size 3)
     prob_ptr := ρ.base 0
@@ -619,22 +620,27 @@ private def zsCecInitPlacementState (wh : Bool) (ρ : Placement) (nOps : BitVec 
     hints_ptr := if wh then ρ.base 1 else 0#64
     hints_pos := if wh then ρ.base 1 + 8#64 else 0#64
     hints_end := if wh then ρ.base 1 + BitVec.ofNat 64 (ρ.size 1) else 0#64
-    n_ops := if wh then nOps else 0#32 }
+    vm_ctx := 0#64
+    wasm_fuel := 0#64
+    sat_fuel := 100000000#64
+    n_ops := if wh then nOps else 0#32
+    kitten_ok := 0#32
+    kitten_max_v := 0#32 }
 
-private theorem zsCecInitPlacementState_eq_init {q0 q1 q2 : BitVec 64} {s0 s1 workCap : Nat}
-    {nOps : BitVec 32} (h240 : 240 ≤ workCap) :
-    zsCecInitPlacementState (s1 != 0) (zsCecInitPlacement q0 q1 q2 s0 s1 workCap) nOps =
-      zsCecInitState q0 q1 q2 s0 s1 workCap nOps := by
+private theorem zsCecInitPlacementState_eq_init {s0 : CecCtxState} {q0 q1 q2 : BitVec 64}
+    {l0 l1 workCap : Nat} {nOps : BitVec 32} (h240 : 240 ≤ workCap) :
+    zsCecInitPlacementState s0 (l1 != 0) (zsCecInitPlacement q0 q1 q2 l0 l1 workCap) nOps =
+      zsCecInitStateOf s0 q0 q1 q2 l0 l1 workCap nOps := by
   have hwb : (q2 + 240#64) - 240#64 = q2 := BitVec.add_sub_cancel q2 240#64
   have hwe : (q2 + 240#64) + BitVec.ofNat 64 (workCap - 240) = q2 + BitVec.ofNat 64 workCap := by
     rw [show (240#64 : BitVec 64) = BitVec.ofNat 64 240 from rfl, ptr_add_ofNat_assoc,
       show 240 + (workCap - 240) = workCap by omega]
-  simp only [zsCecInitPlacementState, zsCecInitState, zsCecInitPlacement]
+  simp only [zsCecInitPlacementState, zsCecInitStateOf, zsCecInitPlacement]
   rw [hwb, hwe]
-  by_cases h0 : s1 = 0
+  by_cases h0 : l1 = 0
   · subst h0; rfl
-  · have hne : (s1 != 0) = true := by simp [h0]
-    have hbeq : (s1 == 0) = false := beq_false_of_ne h0
+  · have hne : (l1 != 0) = true := by simp [h0]
+    have hbeq : (l1 == 0) = false := beq_false_of_ne h0
     simp only [hne, hbeq, ↓reduceIte, Bool.false_eq_true]
 
 private theorem zs_toCecCtx_toBytes_eq_bytesOf (s : CecCtxState) :
@@ -673,7 +679,7 @@ private theorem zs_drop_append_exact {α : Type _} {xs ys : List α} {n : Nat} (
   rw [List.drop_append, h, Nat.sub_self, List.drop_zero,
     List.drop_of_length_le (by rw [h]; exact Nat.le_refl _), List.nil_append]
 
-private theorem zs_cecInit_memRel {wh : Bool} {ρa ρb : Placement}
+private theorem zs_cecInit_memRel {s0 : CecCtxState} {wh : Bool} {ρa ρb : Placement}
     (hvp : ZSValidPair (zsCecInitCfg wh) ρa ρb)
     (hsz2a : ρa.size 2 = 240)
     (hge240a : 240 < (ρa.base 3).toNat) (hge240b : 240 < (ρb.base 3).toNat)
@@ -682,14 +688,14 @@ private theorem zs_cecInit_memRel {wh : Bool} {ρa ρb : Placement}
     (hl0 : probBs.length = ρa.size 0) (hl1 : hintsBs.length = ρa.size 1)
     (hl3 : tailBs.length = ρa.size 3)
     (hma : (bytes (ρa.base 0) probBs ⋆ bytes (ρa.base 1) hintsBs ⋆
-      cecCtxMem (ρa.base 2) (zsCecInitPlacementState wh ρa nOps) ⋆
+      cecCtxMem (ρa.base 2) (zsCecInitPlacementState s0 wh ρa nOps) ⋆
       bytes (ρa.base 3) tailBs) ma)
     (hmb : (bytes (ρb.base 0) probBs ⋆ bytes (ρb.base 1) hintsBs ⋆
-      cecCtxMem (ρb.base 2) (zsCecInitPlacementState wh ρb nOps) ⋆
+      cecCtxMem (ρb.base 2) (zsCecInitPlacementState s0 wh ρb nOps) ⋆
       bytes (ρb.base 3) tailBs) mb) :
     ZSMemRel (zsCecInitCfg wh) ρa ρb ma mb := by
-  let sa := zsCecInitPlacementState wh ρa nOps
-  let sb := zsCecInitPlacementState wh ρb nOps
+  let sa := zsCecInitPlacementState s0 wh ρa nOps
+  let sb := zsCecInitPlacementState s0 wh ρb nOps
   have hnum4 : (zsCecInitCfg wh).numRegions = 4 := rfl
   have h0_lt : 0 < (zsCecInitCfg wh).numRegions := by rw [hnum4]; decide
   have h1_lt : 1 < (zsCecInitCfg wh).numRegions := by rw [hnum4]; decide
@@ -879,84 +885,82 @@ private theorem zs_cecInit_memRel {wh : Bool} {ρa ρb : Placement}
       subst hsd; cases hfr
     | _ + 4 => rw [hnum4] at hr; omega
 
-/-- Chains `cec_parse_problem` across `ρ₁ → ρm → ρ₂` on `zsCecInitCfg wh` and relates post-parse
-`CecModelInv` states and buffer bytes on both placements! -/
-public theorem zs_cecParseProblem_reloc {b0 b1 : ByteArray} {workCap : Nat}
-    {p0 p1 p2 : BitVec 64} {mJ₁ mJ₂ : Mem 64}
-    (hfit : b0.size + b1.size + workCap ≤ qbe3MaxBytes) (h240 : 240 ≤ workCap)
+/-- Chains `cec_parse_problem` across `ρ₁ → ρm → ρ₂` on `zsCecInitCfg wh` for arbitrary identical
+buffers `(probBs, hintsBs, workBs)` and arbitrary two valid 8B-aligned placements! -/
+public theorem zs_cecParseProblem_reloc_arb {probBs hintsBs workBs : List UInt8}
+    {s0 : CecCtxState} {q0 q1 q2 p0 p1 p2 : BitVec 64} {mJ₁ mJ₂ : Mem 64}
+    (hfit : probBs.length + hintsBs.length + workBs.length ≤ qbe3MaxBytes)
+    (h240 : 240 ≤ workBs.length)
     (hV3_1 : ZSValidPlacement zsScalar3Cfg
-      (zsCustom3Placement qbe3P0 (qbe3P1 b0) (qbe3P2 b0 b1) b0.size b1.size workCap))
-    (hV3_2 : ZSValidPlacement zsScalar3Cfg (zsCustom3Placement p0 p1 p2 b0.size b1.size workCap))
-    (hhintsOk : b1.size = 0 ∨
-      (8 ≤ b1.size ∧ (rd32At b1.data.toList 0).toBitVec = 843597123#32))
-    (hmJ₁ : let nOps := if b1.size = 0 then 0#32 else (rd32At b1.data.toList 4).toBitVec
-      let sJ₁ := zsCecInitState qbe3P0 (qbe3P1 b0) (qbe3P2 b0 b1) b0.size b1.size workCap nOps
-      (cecCtxMem (qbe3P2 b0 b1) sJ₁ ⋆
-        bytesMem (qbe3P2 b0 b1 + 240#64) (List.replicate (workCap - 240) 0) ⋆
-        bytesMem qbe3P0 b0.data.toList ⋆ bytesMem (qbe3P1 b0) b1.data.toList) mJ₁)
-    (hmJ₂ : let nOps := if b1.size = 0 then 0#32 else (rd32At b1.data.toList 4).toBitVec
-      let sJ₂ := zsCecInitState p0 p1 p2 b0.size b1.size workCap nOps
-      (cecCtxMem p2 sJ₂ ⋆ bytesMem (p2 + 240#64) (List.replicate (workCap - 240) 0) ⋆
-        bytesMem p0 b0.data.toList ⋆ bytesMem p1 b1.data.toList) mJ₂) :
-    let wh := b1.size != 0
-    let ρ₁ := zsCecInitPlacement qbe3P0 (qbe3P1 b0) (qbe3P2 b0 b1) b0.size b1.size workCap
-    let ρ₂ := zsCecInitPlacement p0 p1 p2 b0.size b1.size workCap
+      (zsCustom3Placement q0 q1 q2 probBs.length hintsBs.length workBs.length))
+    (hV3_2 : ZSValidPlacement zsScalar3Cfg
+      (zsCustom3Placement p0 p1 p2 probBs.length hintsBs.length workBs.length))
+    (hhintsOk : hintsBs.length = 0 ∨
+      (8 ≤ hintsBs.length ∧ (rd32At hintsBs 0).toBitVec = 843597123#32))
+    (hmJ₁ : let nOps := if hintsBs.length = 0 then 0#32 else (rd32At hintsBs 4).toBitVec
+      let sJ₁ := zsCecInitStateOf s0 q0 q1 q2 probBs.length hintsBs.length workBs.length nOps
+      (cecCtxMem q2 sJ₁ ⋆ bytesMem (q2 + 240#64) (workBs.drop 240) ⋆
+        bytesMem q0 probBs ⋆ bytesMem q1 hintsBs) mJ₁)
+    (hmJ₂ : let nOps := if hintsBs.length = 0 then 0#32 else (rd32At hintsBs 4).toBitVec
+      let sJ₂ := zsCecInitStateOf s0 p0 p1 p2 probBs.length hintsBs.length workBs.length nOps
+      (cecCtxMem p2 sJ₂ ⋆ bytesMem (p2 + 240#64) (workBs.drop 240) ⋆
+        bytesMem p0 probBs ⋆ bytesMem p1 hintsBs) mJ₂) :
+    let wh := hintsBs.length != 0
+    let ρ₁ := zsCecInitPlacement q0 q1 q2 probBs.length hintsBs.length workBs.length
+    let ρ₂ := zsCecInitPlacement p0 p1 p2 probBs.length hintsBs.length workBs.length
     ∃ (okP : Bool) (fp₁ fp₂ : Nat) (mP₁ mP₂ : Mem 64),
-      interpFn cecLinkedMod fp₁ zsCecFnParseProb (qbe3P2 b0 b1, ()) mJ₁ = .ok (okP, ()) mP₁ ∧
+      interpFn cecLinkedMod fp₁ zsCecFnParseProb (q2, ()) mJ₁ = .ok (okP, ()) mP₁ ∧
       interpFn cecLinkedMod fp₂ zsCecFnParseProb (p2, ()) mJ₂ = .ok (okP, ()) mP₂ ∧
       (∀ o < 240, (zsCecInitCtxDesc wh).isScalarByte o = true →
         mP₁.get? (ρ₁.base 2 + BitVec.ofNat 64 o) = mP₂.get? (ρ₂.base 2 + BitVec.ofNat 64 o)) ∧
-      (∀ o < workCap - 240,
+      (∀ o < workBs.length - 240,
         mP₁.get? (ρ₁.base 3 + BitVec.ofNat 64 o) = mP₂.get? (ρ₂.base 3 + BitVec.ofNat 64 o)) ∧
       (∀ (sP₁ sP₂ : CecCtxState) {bP₁ bP₂ : CecBufs} {R1 R2 : Mem 64 → Prop},
-        sP₁.work_base = qbe3P2 b0 b1 → sP₁.prob_ptr = qbe3P0 →
-        sP₁.prob_end = qbe3P0 + BitVec.ofNat 64 b0.size →
+        sP₁.work_base = q2 → sP₁.prob_ptr = q0 →
+        sP₁.prob_end = q0 + BitVec.ofNat 64 probBs.length →
         (cecArenaMem sP₁ bP₁ ⋆ R1) mP₁ →
         sP₂.work_base = p2 → sP₂.prob_ptr = p0 →
-        sP₂.prob_end = p0 + BitVec.ofNat 64 b0.size →
+        sP₂.prob_end = p0 + BitVec.ofNat 64 probBs.length →
         (cecArenaMem sP₂ bP₂ ⋆ R2) mP₂ →
         sP₁.pos_ptr.toNat - sP₁.prob_ptr.toNat = sP₂.pos_ptr.toNat - sP₂.prob_ptr.toNat ∧
         sP₁.prob_ptr.toNat ≤ sP₁.pos_ptr.toNat ∧ sP₁.pos_ptr.toNat ≤ sP₁.prob_end.toNat ∧
         sP₂.prob_ptr.toNat ≤ sP₂.pos_ptr.toNat) ∧
       (okP = true →
-        let nOps := if b1.size = 0 then 0#32 else (rd32At b1.data.toList 4).toBitVec
-        let sJ₁ := zsCecInitState qbe3P0 (qbe3P1 b0) (qbe3P2 b0 b1) b0.size b1.size workCap nOps
-        let sJ₂ := zsCecInitState p0 p1 p2 b0.size b1.size workCap nOps
+        let nOps := if hintsBs.length = 0 then 0#32 else (rd32At hintsBs 4).toBitVec
+        let sJ₁ := zsCecInitStateOf s0 q0 q1 q2 probBs.length hintsBs.length workBs.length nOps
+        let sJ₂ := zsCecInitStateOf s0 p0 p1 p2 probBs.length hintsBs.length workBs.length nOps
         ∃ sP₁ bP₁ orig₁ ng₁ outs₁ sP₂ bP₂ orig₂ ng₂ outs₂,
-          sP₁.work_base = qbe3P2 b0 b1 ∧ sP₁.work_end = sJ₁.work_end ∧
-          sP₁.prob_ptr = qbe3P0 ∧ sP₁.prob_end = sJ₁.prob_end ∧
+          sP₁.work_base = q2 ∧ sP₁.work_end = sJ₁.work_end ∧
+          sP₁.prob_ptr = q0 ∧ sP₁.prob_end = sJ₁.prob_end ∧
           sP₁.hints_ptr = sJ₁.hints_ptr ∧ sP₁.hints_pos = sJ₁.hints_pos ∧
           sP₁.hints_end = sJ₁.hints_end ∧ sP₁.n_ops = nOps ∧
-          sP₁.kissat_hdr = 0#64 ∧ sP₁.kitten_ok = 0#32 ∧ sP₁.kitten_max_v = 0#32 ∧
+          sP₁.kissat_hdr = s0.kissat_hdr ∧ sP₁.kitten_ok = 0#32 ∧ sP₁.kitten_max_v = 0#32 ∧
           sP₁.out_ok = 0#32 ∧ sP₁.cex_found = 0#32 ∧ sP₁.sat_fuel = 100000000#64 ∧
           sP₁.vm_ctx = 0#64 ∧ sP₁.wasm_fuel = 0#64 ∧
           CecModelInv sP₁ bP₁ orig₁ ng₁ outs₁ ∧
           SubstOk orig₁ ng₁ (bP₁.sub.map UInt32.ofBitVec).toArray sP₁.cur.toNat ∧
-          parseCecProb b0.data.toList = some ⟨orig₁, outs₁⟩ ∧
+          parseCecProb probBs = some ⟨orig₁, outs₁⟩ ∧
           sP₁.orig_len.toNat ≤ sP₁.new_cap.toNat ∧
-          (cecArenaMem sP₁ bP₁ ⋆ bytesMem qbe3P0 b0.data.toList ⋆
-            bytesMem (qbe3P1 b0) b1.data.toList) mP₁ ∧
+          (cecArenaMem sP₁ bP₁ ⋆ bytesMem q0 probBs ⋆ bytesMem q1 hintsBs) mP₁ ∧
           sP₂.work_base = p2 ∧ sP₂.work_end = sJ₂.work_end ∧
           sP₂.prob_ptr = p0 ∧ sP₂.prob_end = sJ₂.prob_end ∧
           sP₂.hints_ptr = sJ₂.hints_ptr ∧ sP₂.hints_pos = sJ₂.hints_pos ∧
           sP₂.hints_end = sJ₂.hints_end ∧ sP₂.n_ops = nOps ∧
-          sP₂.kissat_hdr = 0#64 ∧ sP₂.kitten_ok = 0#32 ∧ sP₂.kitten_max_v = 0#32 ∧
+          sP₂.kissat_hdr = s0.kissat_hdr ∧ sP₂.kitten_ok = 0#32 ∧ sP₂.kitten_max_v = 0#32 ∧
           sP₂.out_ok = 0#32 ∧ sP₂.cex_found = 0#32 ∧ sP₂.sat_fuel = 100000000#64 ∧
           sP₂.vm_ctx = 0#64 ∧ sP₂.wasm_fuel = 0#64 ∧
           CecModelInv sP₂ bP₂ orig₂ ng₂ outs₂ ∧
           SubstOk orig₂ ng₂ (bP₂.sub.map UInt32.ofBitVec).toArray sP₂.cur.toNat ∧
-          parseCecProb b0.data.toList = some ⟨orig₂, outs₂⟩ ∧
+          parseCecProb probBs = some ⟨orig₂, outs₂⟩ ∧
           sP₂.orig_len.toNat ≤ sP₂.new_cap.toNat ∧
-          (cecArenaMem sP₂ bP₂ ⋆ bytesMem p0 b0.data.toList ⋆
-            bytesMem p1 b1.data.toList) mP₂) := by
+          (cecArenaMem sP₂ bP₂ ⋆ bytesMem p0 probBs ⋆ bytesMem p1 hintsBs) mP₂) := by
   haveI : ModuleNoStackAlloc cecLinkedMod := ModuleNoStackAlloc.of_opsDet zs_cecLinkedMod_opsDet
-  let wh := b1.size != 0
-  let nOps := if b1.size = 0 then 0#32 else (rd32At b1.data.toList 4).toBitVec
-  let probBs := b0.data.toList
-  let hintsBs := b1.data.toList
-  let tailBs := List.replicate (workCap - 240) (0 : UInt8)
-  let ρ₁ := zsCecInitPlacement qbe3P0 (qbe3P1 b0) (qbe3P2 b0 b1) b0.size b1.size workCap
-  let ρ₂ := zsCecInitPlacement p0 p1 p2 b0.size b1.size workCap
+  let wh := hintsBs.length != 0
+  let nOps := if hintsBs.length = 0 then 0#32 else (rd32At hintsBs 4).toBitVec
+  let tailBs := workBs.drop 240
+  let workCap := workBs.length
+  let ρ₁ := zsCecInitPlacement q0 q1 q2 probBs.length hintsBs.length workCap
+  let ρ₂ := zsCecInitPlacement p0 p1 p2 probBs.length hintsBs.length workCap
   have hV₁ := zsCecInitPlacement_valid wh h240 hV3_1
   have hV₂ := zsCecInitPlacement_valid wh h240 hV3_2
   have hnum4 : (zsCecInitCfg wh).numRegions = 4 := rfl
@@ -972,15 +976,15 @@ public theorem zs_cecParseProblem_reloc {b0 b1 : ByteArray} {workCap : Nat}
     ZSGoodPair.exists_mid (by rw [hnum4]; decide) hV₁ hV₂ hsz12
   have hsz_1m : ∀ r < 4, ρ₁.size r = ρm.size r :=
     fun r hr => (hsz_m1 r (by rw [hnum4]; exact hr)).symm
-  have hlen0 : probBs.length = b0.size := Array.length_toList
-  have hlen1 : hintsBs.length = b1.size := Array.length_toList
-  have hlen3 : tailBs.length = workCap - 240 := List.length_replicate
-  have h8h : wh = true → 8 ≤ b1.size := by
+  have hlen0 : probBs.length = probBs.length := rfl
+  have hlen1 : hintsBs.length = hintsBs.length := rfl
+  have hlen3 : tailBs.length = workCap - 240 := List.length_drop
+  have h8h : wh = true → 8 ≤ hintsBs.length := by
     intro hw
     rcases hhintsOk with hz | ⟨h8, _⟩
     · simp [wh, hz] at hw
     · exact h8
-  let sJm := zsCecInitPlacementState wh ρm nOps
+  let sJm := zsCecInitPlacementState s0 wh ρm nOps
   obtain ⟨mJm, hmJm⟩ := zs_cec_mk_sep4 hVm (by rw [hnum4]; decide)
     (l0 := probBs) (l1 := hintsBs) (l2 := (toCecCtx sJm).toBytes) (l3 := tailBs)
     (by rw [← hsz_1m 0 (by decide)]; exact hlen0)
@@ -990,32 +994,29 @@ public theorem zs_cecParseProblem_reloc {b0 b1 : ByteArray} {workCap : Nat}
   have hmJm_ctx : (bytes (ρm.base 0) probBs ⋆ bytes (ρm.base 1) hintsBs ⋆
       cecCtxMem (ρm.base 2) sJm ⋆ bytes (ρm.base 3) tailBs) mJm := by
     rwa [cecCtxMem_eq_bytes]
-  have hfit_all : b0.size < 2 ^ 64 ∧ b1.size < 2 ^ 64 ∧ workCap < 2 ^ 64 := by
-    unfold qbe3MaxBytes at hfit; omega
+  have hfit_all : probBs.length < 2 ^ 64 ∧ hintsBs.length < 2 ^ 64 ∧ workCap < 2 ^ 64 := by
+    unfold qbe3MaxBytes at hfit; dsimp only [workCap]; omega
   have hmJ₁_b : (bytes (ρ₁.base 0) probBs ⋆ bytes (ρ₁.base 1) hintsBs ⋆
-      cecCtxMem (ρ₁.base 2) (zsCecInitPlacementState wh ρ₁ nOps) ⋆
+      cecCtxMem (ρ₁.base 2) (zsCecInitPlacementState s0 wh ρ₁ nOps) ⋆
       bytes (ρ₁.base 3) tailBs) mJ₁ := by
     dsimp only [ρ₁, wh]; rw [zsCecInitPlacementState_eq_init h240]
     dsimp only at hmJ₁
-    rw [bytesMem_eq_bytes _ _ (by rw [List.length_replicate]; omega),
-      bytesMem_eq_bytes _ _ (by change probBs.length ≤ 2 ^ 64; omega),
-      bytesMem_eq_bytes _ _ (by change hintsBs.length ≤ 2 ^ 64; omega)] at hmJ₁
+    rw [bytesMem_eq_bytes _ _ (by rw [List.length_drop]; omega),
+      bytesMem_eq_bytes _ _ (by omega), bytesMem_eq_bytes _ _ (by omega)] at hmJ₁
     fperm hmJ₁
   have hmJ₂_b : (bytes (ρ₂.base 0) probBs ⋆ bytes (ρ₂.base 1) hintsBs ⋆
-      cecCtxMem (ρ₂.base 2) (zsCecInitPlacementState wh ρ₂ nOps) ⋆
+      cecCtxMem (ρ₂.base 2) (zsCecInitPlacementState s0 wh ρ₂ nOps) ⋆
       bytes (ρ₂.base 3) tailBs) mJ₂ := by
     dsimp only [ρ₂, wh]; rw [zsCecInitPlacementState_eq_init h240]
     dsimp only at hmJ₂
-    rw [bytesMem_eq_bytes _ _ (by rw [List.length_replicate]; omega),
-      bytesMem_eq_bytes _ _ (by change probBs.length ≤ 2 ^ 64; omega),
-      bytesMem_eq_bytes _ _ (by change hintsBs.length ≤ 2 ^ 64; omega)] at hmJ₂
+    rw [bytesMem_eq_bytes _ _ (by rw [List.length_drop]; omega),
+      bytesMem_eq_bytes _ _ (by omega), bytesMem_eq_bytes _ _ (by omega)] at hmJ₂
     fperm hmJ₂
   have hge240_1 : 240 < (ρ₁.base 3).toNat := by
-    change 240 < (qbe3P2 b0 b1 + 240#64).toNat
-    have hf2 : (qbe3P2 b0 b1).toNat + workCap < 2 ^ 64 := hV3_1.fits 2 (by decide)
-    have hnn2 : qbe3P2 b0 b1 ≠ 0#64 := hV3_1.nonnull 2 (by decide)
-    have hpos2 : 0 < (qbe3P2 b0 b1).toNat :=
-      Nat.pos_of_ne_zero fun hz => hnn2 (BitVec.eq_of_toNat_eq hz)
+    change 240 < (q2 + 240#64).toNat
+    have hf2 : q2.toNat + workCap < 2 ^ 64 := hV3_1.fits 2 (by decide)
+    have hnn2 : q2 ≠ 0#64 := hV3_1.nonnull 2 (by decide)
+    have hpos2 : 0 < q2.toNat := Nat.pos_of_ne_zero fun hz => hnn2 (BitVec.eq_of_toNat_eq hz)
     rw [BitVec.toNat_add, show (240#64 : BitVec 64).toNat = 240 from rfl,
       Nat.mod_eq_of_lt (by omega)]; omega
   have hge240_2 : 240 < (ρ₂.base 3).toNat := by
@@ -1042,59 +1043,60 @@ public theorem zs_cecParseProblem_reloc {b0 b1 : ByteArray} {workCap : Nat}
     zs_cecLinked_row 31 _ rfl (List.mem_map_of_mem (zs_mem_cecCore_drv
       (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
         (List.mem_cons_of_mem _ List.mem_cons_self))))))
-  have hrun_spec : ∀ (q0 q1 q2 : BitVec 64) (mJ : Mem 64)
-      (hV3 : ZSValidPlacement zsScalar3Cfg (zsCustom3Placement q0 q1 q2 b0.size b1.size workCap))
-      (hmJ : let sJ := zsCecInitState q0 q1 q2 b0.size b1.size workCap nOps
-        (cecCtxMem q2 sJ ⋆ bytesMem (q2 + 240#64) tailBs ⋆
-          bytesMem q0 probBs ⋆ bytesMem q1 hintsBs) mJ),
-      let sJ := zsCecInitState q0 q1 q2 b0.size b1.size workCap nOps
+  have hrun_spec : ∀ (r0 r1 r2 : BitVec 64) (mJ : Mem 64)
+      (hV3 : ZSValidPlacement zsScalar3Cfg
+        (zsCustom3Placement r0 r1 r2 probBs.length hintsBs.length workCap))
+      (hmJ : let sJ := zsCecInitStateOf s0 r0 r1 r2 probBs.length hintsBs.length workCap nOps
+        (cecCtxMem r2 sJ ⋆ bytesMem (r2 + 240#64) tailBs ⋆
+          bytesMem r0 probBs ⋆ bytesMem r1 hintsBs) mJ),
+      let sJ := zsCecInitStateOf s0 r0 r1 r2 probBs.length hintsBs.length workCap nOps
       ∃ (okP : Bool) (fp : Nat) (mP : Mem 64),
-        interpFn cecLinkedMod fp zsCecFnParseProb (q2, ()) mJ = .ok (okP, ()) mP ∧
+        interpFn cecLinkedMod fp zsCecFnParseProb (r2, ()) mJ = .ok (okP, ()) mP ∧
         (okP = true → ∃ sP bP orig ng outs,
-          sP.work_base = q2 ∧ sP.work_end = sJ.work_end ∧
-          sP.prob_ptr = q0 ∧ sP.prob_end = sJ.prob_end ∧
+          sP.work_base = r2 ∧ sP.work_end = sJ.work_end ∧
+          sP.prob_ptr = r0 ∧ sP.prob_end = sJ.prob_end ∧
           sP.hints_ptr = sJ.hints_ptr ∧ sP.hints_pos = sJ.hints_pos ∧
           sP.hints_end = sJ.hints_end ∧ sP.n_ops = nOps ∧
-          sP.kissat_hdr = 0#64 ∧ sP.kitten_ok = 0#32 ∧ sP.kitten_max_v = 0#32 ∧
+          sP.kissat_hdr = s0.kissat_hdr ∧ sP.kitten_ok = 0#32 ∧ sP.kitten_max_v = 0#32 ∧
           sP.out_ok = 0#32 ∧ sP.cex_found = 0#32 ∧ sP.sat_fuel = 100000000#64 ∧
           sP.vm_ctx = 0#64 ∧ sP.wasm_fuel = 0#64 ∧
           CecModelInv sP bP orig ng outs ∧
           SubstOk orig ng (bP.sub.map UInt32.ofBitVec).toArray sP.cur.toNat ∧
           parseCecProb probBs = some ⟨orig, outs⟩ ∧
           sP.orig_len.toNat ≤ sP.new_cap.toNat ∧
-          (cecArenaMem sP bP ⋆ bytesMem q0 probBs ⋆ bytesMem q1 hintsBs) mP) := by
-    intro q0 q1 q2 mJ hV3 hmJ sJ
-    have hf0 : q0.toNat + b0.size < 2 ^ 64 := hV3.fits 0 (by decide)
-    have hf2 : q2.toNat + workCap < 2 ^ 64 := hV3.fits 2 (by decide)
-    have hpe : sJ.prob_end.toNat = q0.toNat + probBs.length := by
-      dsimp only [sJ, zsCecInitState]
+          (cecArenaMem sP bP ⋆ bytesMem r0 probBs ⋆ bytesMem r1 hintsBs) mP) := by
+    intro r0 r1 r2 mJ hV3 hmJ sJ
+    have hf0 : r0.toNat + probBs.length < 2 ^ 64 := hV3.fits 0 (by decide)
+    have hf2 : r2.toNat + workCap < 2 ^ 64 := hV3.fits 2 (by decide)
+    have hpe : sJ.prob_end.toNat = r0.toNat + probBs.length := by
+      dsimp only [sJ, zsCecInitStateOf]
       rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-        Nat.mod_eq_of_lt (by omega), hlen0]
-    have hwe : sJ.work_end.toNat = q2.toNat + 240 + tailBs.length := by
-      dsimp only [sJ, zsCecInitState]
+        Nat.mod_eq_of_lt (by omega)]
+    have hwe : sJ.work_end.toNat = r2.toNat + 240 + tailBs.length := by
+      dsimp only [sJ, zsCecInitStateOf]
       rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
         Nat.mod_eq_of_lt (by omega), hlen3]; omega
     let Qp : Post [.bool] := fun (okP, ()) mP =>
       okP = true → ∃ sP bP orig ng outs,
-        sP.work_base = q2 ∧ sP.work_end = sJ.work_end ∧
-        sP.prob_ptr = q0 ∧ sP.prob_end = sJ.prob_end ∧
+        sP.work_base = r2 ∧ sP.work_end = sJ.work_end ∧
+        sP.prob_ptr = r0 ∧ sP.prob_end = sJ.prob_end ∧
         sP.hints_ptr = sJ.hints_ptr ∧ sP.hints_pos = sJ.hints_pos ∧
         sP.hints_end = sJ.hints_end ∧ sP.n_ops = nOps ∧
-        sP.kissat_hdr = 0#64 ∧ sP.kitten_ok = 0#32 ∧ sP.kitten_max_v = 0#32 ∧
+        sP.kissat_hdr = s0.kissat_hdr ∧ sP.kitten_ok = 0#32 ∧ sP.kitten_max_v = 0#32 ∧
         sP.out_ok = 0#32 ∧ sP.cex_found = 0#32 ∧ sP.sat_fuel = 100000000#64 ∧
         sP.vm_ctx = 0#64 ∧ sP.wasm_fuel = 0#64 ∧
         CecModelInv sP bP orig ng outs ∧
         SubstOk orig ng (bP.sub.map UInt32.ofBitVec).toArray sP.cur.toNat ∧
         parseCecProb probBs = some ⟨orig, outs⟩ ∧
         sP.orig_len.toNat ≤ sP.new_cap.toNat ∧
-        (cecArenaMem sP bP ⋆ bytesMem q0 probBs ⋆ bytesMem q1 hintsBs) mP
-    have hmJ' : (cecCtxMem q2 sJ ⋆ bytesMem (q2 + 240#64) tailBs ⋆
-        bytesMem sJ.prob_ptr probBs ⋆ bytesMem q1 hintsBs) mJ := hmJ
+        (cecArenaMem sP bP ⋆ bytesMem r0 probBs ⋆ bytesMem r1 hintsBs) mP
+    have hmJ' : (cecCtxMem r2 sJ ⋆ bytesMem (r2 + 240#64) tailBs ⋆
+        bytesMem sJ.prob_ptr probBs ⋆ bytesMem r1 hintsBs) mJ := hmJ
     have hwp := cecLinked_uninl_moduleOk.ofModule.wp_mem hmem_pp
-      (hhas_pp (q2, ()) mJ Qp (fun _ _ _ _ => False)
-        ⟨sJ, tailBs, probBs, bytesMem q1 hintsBs, rfl, hV3.aligned 2 (by decide) rfl,
-          by change q2.toNat + 240 + tailBs.length = sJ.work_end.toNat; exact hwe.symm,
-          ⟨Nat.le_refl _, by dsimp only [sJ, zsCecInitState] at hpe ⊢; omega, hpe⟩, rfl, rfl,
+      (hhas_pp (r2, ()) mJ Qp (fun _ _ _ _ => False)
+        ⟨sJ, tailBs, probBs, bytesMem r1 hintsBs, rfl, hV3.aligned 2 (by decide) rfl,
+          by change r2.toNat + 240 + tailBs.length = sJ.work_end.toNat; exact hwe.symm,
+          ⟨Nat.le_refl _, by dsimp only [sJ, zsCecInitStateOf] at hpe ⊢; omega, hpe⟩, rfl, rfl,
           by fperm hmJ', fun ok s' b' m' hT _ => fun hok => by
             obtain ⟨hs', orig, ng, outs, hmi, hsok, hpr, hle, hma⟩ := hT hok
             refine ⟨s', b', orig, ng, outs, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
@@ -1102,16 +1104,15 @@ public theorem zs_cecParseProblem_reloc {b0 b1 : ByteArray} {workCap : Nat}
             all_goals
               rw [hs']
               try rfl
-            dsimp only [sJ, zsCecInitState]
-            by_cases h0 : b1.size = 0
+            dsimp only [sJ, zsCecInitStateOf]
+            by_cases h0 : hintsBs.length = 0
             · simp [nOps, h0]
             · simp [nOps, h0, beq_false_of_ne h0]
         ⟩)
     obtain ⟨fp, ⟨okP, ⟨⟩⟩, mP, hrp, hpost⟩ :=
       interpFn_terminates_of_wp cecLinked_uninl_moduleOk rfl hmem_pp hwp
     exact ⟨okP, fp, mP, hrp, hpost⟩
-  obtain ⟨okP₁, fp₁, mP₁, hrp₁, hpost₁⟩ :=
-    hrun_spec qbe3P0 (qbe3P1 b0) (qbe3P2 b0 b1) mJ₁ hV3_1 hmJ₁
+  obtain ⟨okP₁, fp₁, mP₁, hrp₁, hpost₁⟩ := hrun_spec q0 q1 q2 mJ₁ hV3_1 hmJ₁
   obtain ⟨okP₂, fp₂, mP₂, hrp₂, hpost₂⟩ := hrun_spec p0 p1 p2 mJ₂ hV3_2 hmJ₂
   -- No-UB on separated `mJm` via `zs_cecParseProblem_no_ub_of_sep`.
   have hne_m : ∀ f, interpFn cecLinkedMod f zsCecFnParseProb (ρm.base 2, ()) mJm ≠ .ub := by
@@ -1133,9 +1134,9 @@ public theorem zs_cecParseProblem_reloc {b0 b1 : ByteArray} {workCap : Nat}
     have hpe_tn : sJm.prob_end.toNat = sJm.prob_ptr.toNat + probBs.length := by
       dsimp only [sJm, zsCecInitPlacementState]
       have hf0 := hVm.fits 0 h0_lt
-      have hsz0_m : ρm.size 0 = b0.size := hsz_m1 0 h0_lt
+      have hsz0_m : ρm.size 0 = probBs.length := hsz_m1 0 h0_lt
       rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-        Nat.mod_eq_of_lt (by omega), hlen0, hsz0_m]
+        Nat.mod_eq_of_lt (by omega), hsz0_m]
     have hm_sep : (cecCtxMem (ρm.base 2) sJm ⋆ bytesMem (ρm.base 3) tailBs ⋆
         bytesMem sJm.prob_ptr probBs ⋆ bytesMem (ρm.base 1) hintsBs) mJm := by
       dsimp only [sJm, zsCecInitPlacementState]
@@ -1209,18 +1210,18 @@ public theorem zs_cecParseProblem_reloc {b0 b1 : ByteArray} {workCap : Nat}
     rw [hslot3] at hr1m hrm2
     rcases hr1m with ⟨_, o1, _, ho1, h1eq, hmeq1⟩
     rcases hrm2 with ⟨_, o2, _, ho2, hmeq2, h2eq⟩
-    have ho1' : o1 ≤ b0.size := ho1
-    have ho2' : o2 ≤ b0.size := by rw [hsz_m1 0 h0_lt] at ho2; exact ho2
+    have ho1' : o1 ≤ probBs.length := ho1
+    have ho2' : o2 ≤ probBs.length := by rw [hsz_m1 0 h0_lt] at ho2; exact ho2
     have ho_eq : o1 = o2 := hVm.add_ofNat_inj h0_lt (by rw [hsz_m1 0 h0_lt]; exact ho1')
       (by rw [hsz_m1 0 h0_lt]; exact ho2') (hmeq1.symm.trans hmeq2)
     subst ho_eq
-    have hf1_0 : qbe3P0.toNat + b0.size < 2 ^ 64 := hV3_1.fits 0 (by decide)
-    have hf2_0 : p0.toNat + b0.size < 2 ^ 64 := hV3_2.fits 0 (by decide)
-    have hp1_tn : sP₁.pos_ptr.toNat = qbe3P0.toNat + o1 := by
+    have hf1_0 : q0.toNat + probBs.length < 2 ^ 64 := hV3_1.fits 0 (by decide)
+    have hf2_0 : p0.toNat + probBs.length < 2 ^ 64 := hV3_2.fits 0 (by decide)
+    have hp1_tn : sP₁.pos_ptr.toNat = q0.toNat + o1 := by
       rw [h1eq]; exact hV₁.add_ofNat_toNat h0_lt ho1'
     have hp2_tn : sP₂.pos_ptr.toNat = p0.toNat + o1 := by
       rw [h2eq]; exact hV₂.add_ofNat_toNat h0_lt ho1'
-    have hpe1_tn : sP₁.prob_end.toNat = qbe3P0.toNat + b0.size := by
+    have hpe1_tn : sP₁.prob_end.toNat = q0.toNat + probBs.length := by
       rw [h1pe, BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
         Nat.mod_eq_of_lt (by omega)]
     rw [h1pp, h2pp, hp1_tn, hp2_tn, hpe1_tn]; omega
@@ -1234,6 +1235,94 @@ public theorem zs_cecParseProblem_reloc {b0 b1 : ByteArray} {workCap : Nat}
       a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20,
       a21, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17, c18, c19,
       c20, c21⟩
+
+/-- Chains `cec_parse_problem` across `ρ₁ → ρm → ρ₂` on `zsCecInitCfg wh` and relates post-parse
+`CecModelInv` states and buffer bytes on both placements! -/
+public theorem zs_cecParseProblem_reloc {b0 b1 : ByteArray} {workCap : Nat}
+    {p0 p1 p2 : BitVec 64} {mJ₁ mJ₂ : Mem 64}
+    (hfit : b0.size + b1.size + workCap ≤ qbe3MaxBytes) (h240 : 240 ≤ workCap)
+    (hV3_1 : ZSValidPlacement zsScalar3Cfg
+      (zsCustom3Placement qbe3P0 (qbe3P1 b0) (qbe3P2 b0 b1) b0.size b1.size workCap))
+    (hV3_2 : ZSValidPlacement zsScalar3Cfg (zsCustom3Placement p0 p1 p2 b0.size b1.size workCap))
+    (hhintsOk : b1.size = 0 ∨
+      (8 ≤ b1.size ∧ (rd32At b1.data.toList 0).toBitVec = 843597123#32))
+    (hmJ₁ : let nOps := if b1.size = 0 then 0#32 else (rd32At b1.data.toList 4).toBitVec
+      let sJ₁ := zsCecInitState qbe3P0 (qbe3P1 b0) (qbe3P2 b0 b1) b0.size b1.size workCap nOps
+      (cecCtxMem (qbe3P2 b0 b1) sJ₁ ⋆
+        bytesMem (qbe3P2 b0 b1 + 240#64) (List.replicate (workCap - 240) 0) ⋆
+        bytesMem qbe3P0 b0.data.toList ⋆ bytesMem (qbe3P1 b0) b1.data.toList) mJ₁)
+    (hmJ₂ : let nOps := if b1.size = 0 then 0#32 else (rd32At b1.data.toList 4).toBitVec
+      let sJ₂ := zsCecInitState p0 p1 p2 b0.size b1.size workCap nOps
+      (cecCtxMem p2 sJ₂ ⋆ bytesMem (p2 + 240#64) (List.replicate (workCap - 240) 0) ⋆
+        bytesMem p0 b0.data.toList ⋆ bytesMem p1 b1.data.toList) mJ₂) :
+    let wh := b1.size != 0
+    let ρ₁ := zsCecInitPlacement qbe3P0 (qbe3P1 b0) (qbe3P2 b0 b1) b0.size b1.size workCap
+    let ρ₂ := zsCecInitPlacement p0 p1 p2 b0.size b1.size workCap
+    ∃ (okP : Bool) (fp₁ fp₂ : Nat) (mP₁ mP₂ : Mem 64),
+      interpFn cecLinkedMod fp₁ zsCecFnParseProb (qbe3P2 b0 b1, ()) mJ₁ = .ok (okP, ()) mP₁ ∧
+      interpFn cecLinkedMod fp₂ zsCecFnParseProb (p2, ()) mJ₂ = .ok (okP, ()) mP₂ ∧
+      (∀ o < 240, (zsCecInitCtxDesc wh).isScalarByte o = true →
+        mP₁.get? (ρ₁.base 2 + BitVec.ofNat 64 o) = mP₂.get? (ρ₂.base 2 + BitVec.ofNat 64 o)) ∧
+      (∀ o < workCap - 240,
+        mP₁.get? (ρ₁.base 3 + BitVec.ofNat 64 o) = mP₂.get? (ρ₂.base 3 + BitVec.ofNat 64 o)) ∧
+      (∀ (sP₁ sP₂ : CecCtxState) {bP₁ bP₂ : CecBufs} {R1 R2 : Mem 64 → Prop},
+        sP₁.work_base = qbe3P2 b0 b1 → sP₁.prob_ptr = qbe3P0 →
+        sP₁.prob_end = qbe3P0 + BitVec.ofNat 64 b0.size →
+        (cecArenaMem sP₁ bP₁ ⋆ R1) mP₁ →
+        sP₂.work_base = p2 → sP₂.prob_ptr = p0 →
+        sP₂.prob_end = p0 + BitVec.ofNat 64 b0.size →
+        (cecArenaMem sP₂ bP₂ ⋆ R2) mP₂ →
+        sP₁.pos_ptr.toNat - sP₁.prob_ptr.toNat = sP₂.pos_ptr.toNat - sP₂.prob_ptr.toNat ∧
+        sP₁.prob_ptr.toNat ≤ sP₁.pos_ptr.toNat ∧ sP₁.pos_ptr.toNat ≤ sP₁.prob_end.toNat ∧
+        sP₂.prob_ptr.toNat ≤ sP₂.pos_ptr.toNat) ∧
+      (okP = true →
+        let nOps := if b1.size = 0 then 0#32 else (rd32At b1.data.toList 4).toBitVec
+        let sJ₁ := zsCecInitState qbe3P0 (qbe3P1 b0) (qbe3P2 b0 b1) b0.size b1.size workCap nOps
+        let sJ₂ := zsCecInitState p0 p1 p2 b0.size b1.size workCap nOps
+        ∃ sP₁ bP₁ orig₁ ng₁ outs₁ sP₂ bP₂ orig₂ ng₂ outs₂,
+          sP₁.work_base = qbe3P2 b0 b1 ∧ sP₁.work_end = sJ₁.work_end ∧
+          sP₁.prob_ptr = qbe3P0 ∧ sP₁.prob_end = sJ₁.prob_end ∧
+          sP₁.hints_ptr = sJ₁.hints_ptr ∧ sP₁.hints_pos = sJ₁.hints_pos ∧
+          sP₁.hints_end = sJ₁.hints_end ∧ sP₁.n_ops = nOps ∧
+          sP₁.kissat_hdr = 0#64 ∧ sP₁.kitten_ok = 0#32 ∧ sP₁.kitten_max_v = 0#32 ∧
+          sP₁.out_ok = 0#32 ∧ sP₁.cex_found = 0#32 ∧ sP₁.sat_fuel = 100000000#64 ∧
+          sP₁.vm_ctx = 0#64 ∧ sP₁.wasm_fuel = 0#64 ∧
+          CecModelInv sP₁ bP₁ orig₁ ng₁ outs₁ ∧
+          SubstOk orig₁ ng₁ (bP₁.sub.map UInt32.ofBitVec).toArray sP₁.cur.toNat ∧
+          parseCecProb b0.data.toList = some ⟨orig₁, outs₁⟩ ∧
+          sP₁.orig_len.toNat ≤ sP₁.new_cap.toNat ∧
+          (cecArenaMem sP₁ bP₁ ⋆ bytesMem qbe3P0 b0.data.toList ⋆
+            bytesMem (qbe3P1 b0) b1.data.toList) mP₁ ∧
+          sP₂.work_base = p2 ∧ sP₂.work_end = sJ₂.work_end ∧
+          sP₂.prob_ptr = p0 ∧ sP₂.prob_end = sJ₂.prob_end ∧
+          sP₂.hints_ptr = sJ₂.hints_ptr ∧ sP₂.hints_pos = sJ₂.hints_pos ∧
+          sP₂.hints_end = sJ₂.hints_end ∧ sP₂.n_ops = nOps ∧
+          sP₂.kissat_hdr = 0#64 ∧ sP₂.kitten_ok = 0#32 ∧ sP₂.kitten_max_v = 0#32 ∧
+          sP₂.out_ok = 0#32 ∧ sP₂.cex_found = 0#32 ∧ sP₂.sat_fuel = 100000000#64 ∧
+          sP₂.vm_ctx = 0#64 ∧ sP₂.wasm_fuel = 0#64 ∧
+          CecModelInv sP₂ bP₂ orig₂ ng₂ outs₂ ∧
+          SubstOk orig₂ ng₂ (bP₂.sub.map UInt32.ofBitVec).toArray sP₂.cur.toNat ∧
+          parseCecProb b0.data.toList = some ⟨orig₂, outs₂⟩ ∧
+          sP₂.orig_len.toNat ≤ sP₂.new_cap.toNat ∧
+          (cecArenaMem sP₂ bP₂ ⋆ bytesMem p0 b0.data.toList ⋆
+            bytesMem p1 b1.data.toList) mP₂) := by
+  have hl0 : b0.data.toList.length = b0.size := Array.length_toList
+  have hl1 : b1.data.toList.length = b1.size := Array.length_toList
+  have hl2 : (zeroByteArray workCap).data.toList.length = workCap := by
+    rw [zeroByteArray_data_toList, List.length_replicate]
+  have hdrop : (zeroByteArray workCap).data.toList.drop 240 = List.replicate (workCap - 240) 0 := by
+    rw [zeroByteArray_data_toList, List.drop_replicate]
+  let z0 : CecCtxState := zsCecInitState 0#64 0#64 0#64 0 0 0 0#32
+  simpa only [hl0, hl1, hl2, hdrop, z0, zsCecInitStateOf, zsCecInitState] using
+    zs_cecParseProblem_reloc_arb
+    (probBs := b0.data.toList) (hintsBs := b1.data.toList)
+    (workBs := (zeroByteArray workCap).data.toList) (s0 := z0)
+    (q0 := qbe3P0) (q1 := qbe3P1 b0) (q2 := qbe3P2 b0 b1)
+    (p0 := p0) (p1 := p1) (p2 := p2)
+    (by omega) (by omega) (by simpa only [hl0, hl1, hl2] using hV3_1)
+    (by simpa only [hl0, hl1, hl2] using hV3_2) (by simpa only [hl1] using hhintsOk)
+    (by simpa only [hl0, hl1, hl2, hdrop, z0, zsCecInitStateOf, zsCecInitState] using hmJ₁)
+    (by simpa only [hl0, hl1, hl2, hdrop, z0, zsCecInitStateOf, zsCecInitState] using hmJ₂)
 
 /-! ## 3. Post-Parse Outer 4/5-Region Placement, `ZSCecOuterInv`, & Run-Phase Relocation -/
 
@@ -1482,8 +1571,7 @@ public theorem zsCecOuterPlacement_valid (mode : ZSCecMode) (wh : Bool)
     dimacs_buf := ρ.base 3 + BitVec.ofNat 64 oDim
     sub_work := match mode with
       | .noKissat => ρ.base 3 + BitVec.ofNat 64 dataSz
-      | _ => ρ.base 4
-    kissat_hdr := 0#64 }
+      | _ => ρ.base 4 }
 
 public theorem zsCecOuterRelocState_dataLayout (mode : ZSCecMode) (wh : Bool)
     {s₁ : CecCtxState} {b₁ : CecBufs} {ρ : Placement} {dataSz : Nat}
@@ -1511,7 +1599,6 @@ public theorem zsCecOuterRelocState_eq_self (mode : ZSCecMode) (wh : Bool)
     (hhp : s.hints_ptr = if wh then q1 else 0#64)
     (hhpos : s.hints_pos = if wh then q1 + 8#64 else 0#64)
     (hhe : s.hints_end = if wh then q1 + BitVec.ofNat 64 s1 else 0#64)
-    (hkh : s.kissat_hdr = 0#64)
     (hdata_eq : dataSz = 8 * s.orig_len.toNat + 8 * s.new_cap.toNat + 4 * s.orig_len.toNat +
       b.subPad.length + 4 * s.ht_cap.toNat + 8 * s.n_out.toNat + 12 * s.new_cap.toNat +
       16 + s.dimacs_cap.toNat) :
@@ -1593,7 +1680,7 @@ public theorem zsCecOuterRelocState_eq_self (mode : ZSCecMode) (wh : Bool)
       simp only [CecCtxState.u64s, zsCecOuterRelocState, zsCecOuterPlacement] at hwe_eq ⊢
       rw [hwe_eq, hpos_eq, ← hpe, ← hpp, ← hhe, ← hhpos, ← hhp, ← hnew',
         ← hsub', ← hht', ← hout', ← hn2l', ← hl2n', ← hcone', ← hlits', ← hdim', ← hsubw',
-        ← horig', ← hkh, ← hwb])
+        ← horig', ← hwb])
   · rfl
 
 /-- Builds `CecSeparatedSafe` on any relocated `ρ` from `CecModelInv` on `s₁`. -/
@@ -1801,6 +1888,7 @@ public theorem zs_cecOuter_ctx_scalarBytes (mode : ZSCecMode) (wh : Bool)
 #assert_std3 zsCecDataLayout
 #assert_std3 zs_cecArenaData_eq_bytes
 #assert_std3 zsCecInitPlacement
+#assert_std3 zs_cecParseProblem_reloc_arb
 #assert_std3 zs_cecParseProblem_reloc
 #assert_std3 zsCecOuterMode
 #assert_std3 zsCecOuterPlacement
