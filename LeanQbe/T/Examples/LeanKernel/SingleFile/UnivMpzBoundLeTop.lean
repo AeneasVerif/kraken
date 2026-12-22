@@ -51,6 +51,7 @@ open LeanQbe.T hiding VEnv
 open LeanQbe.T.Std.Alloc.Spec
 open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 open LeanQbe.T.Examples.LeanKernel.Runtime.Spec
+open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsTwoZoneExt (LkExtFramed)
 open LeanQbe.T.Examples.LeanKernel.Core.Level
 open LeanQbe.T.Examples.LeanKernel.Core.Expr
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.Whnf
@@ -68,6 +69,8 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcTotalTermBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcTotalTermCore
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcTotalTermClose
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMpzBoundLeBase
+  (sfDefaultHooksExtInv sfDefaultHooksExtInv_mono sfDefaultHooksExtInv_framed)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMpzBoundLeReach
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMpzBoundLeEnv
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMpzBoundLePart1
@@ -103,23 +106,29 @@ public section
 
 /-! ## 1. Complete Part 3/4 (`TcMsExprOps`, ALL `56/56` Fields, ZERO Boundary Hypotheses!) -/
 
-/-- **Complete Part 3/4 (`TcMsExprOps`, ALL `56/56` Fields including `#153/153`
-`reduceNatBinop_checked_ok`)** over `SfTcMemSafeInvAtMemReachClean cfg Ψ` directly inside closed
-zero-mock `sfMpzBoundLeCompiledEnv Ψ` (parametric ONLY in Mode-V `hAcc`, vacuous for Plain mode
-`cfg.hooks = 0#64`; ZERO `hMaxLimb` boundary hypothesis!). -/
-theorem sfMpzBoundLe_exprOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv)
-    (hAcc : cfg.hooks ≠ 0#64 → SfMemSafeAccelReachErrZeroOk cfg Ψ) :
+/-- **Parametric Part 3/4 (`TcMsExprOps`, ALL `56/56` Fields including `#153/153`
+`reduceNatBinop_checked_ok`)** over `SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv` directly
+inside closed zero-mock `sfMpzBoundLeCompiledEnv Ψ`! -/
+theorem sfMpzBoundLe_exprOps_compiled_rawExt (cfg : SfTcMemSafeCfg) (rawBase : AllocMap)
+    (extInv : LkHeapMap → (BitVec 64 → Nat) → AllocMap → Mem 64 → Prop)
+    (extMono : ∀ {H0 H1 R0 A0 m0}, LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H1 →
+      extInv H0 R0 A0 m0 → extInv H1 R0 A0 m0)
+    (extFramed : ∀ {H0 R0 A0 m0}, extInv H0 R0 A0 m0 → LkExtFramed A0 (Eq m0))
+    (Ψ : CodeSpecEnv)
+    (hAcc : cfg.hooks ≠ 0#64 → SfMemSafeAccelReachExtOk cfg Ψ rawBase extInv) :
     TcMsExprOps cfg.R_env cfg.rt cfg.pool cfg.tc
-      (SfTcMemSafeInvAtMemReachClean cfg Ψ) (sfMpzBoundLeCompiledEnv Ψ) :=
+      (SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv) (sfMpzBoundLeCompiledEnv Ψ) :=
   { accelDispatch_ok := fun hm he hRe hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_accelDispatch_ok ⟨hm0, hAcc⟩ (liveExprIn_mask_iff.mp he)
-        (rcReachMs_mask_iff.mp hRe) fun r H' m' hst hm' hr =>
+      exact msReach_accelDispatch_ok ⟨hm0, hAcc⟩ (fun hle h => extMono hle h)
+        (fun h => extFramed h) (liveExprIn_mask_iff.mp he) (rcReachMs_mask_iff.mp hRe)
+        fun r H' m' hst hm' hr =>
           hQ r (lkHeapMaskTwoZone H') m' (msStep_mask hst) ⟨H', hm'.1, rfl⟩ fun hne =>
             let ⟨rE, hrE⟩ := hr hne; ⟨rE, liveExprIn_mask_iff.mpr hrE⟩
     unfoldDef_ok := fun hm he hRe hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_unfoldDef_ok hm0 (liveExprIn_mask_iff.mp he) (rcReachMs_mask_iff.mp hRe)
+      exact msReach_unfoldDef_ok hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+        (liveExprIn_mask_iff.mp he) (rcReachMs_mask_iff.mp hRe)
         fun r H' m' hst hm' hr =>
           hQ r (lkHeapMaskTwoZone H') m' (msStep_mask hst) ⟨H', hm', rfl⟩ fun hne =>
             let ⟨rE, hrE⟩ := hr hne; ⟨rE, liveExprIn_mask_iff.mpr hrE⟩
@@ -152,76 +161,90 @@ theorem sfMpzBoundLe_exprOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv)
         hQ r m' ⟨H0, hm', rfl⟩
     levelEquiv_ok := fun hm ha _ hb _ hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_levelEquiv_ok hm0 (liveLevelIn_mask_iff.mp ha) (liveLevelIn_mask_iff.mp hb)
+      exact msReach_levelEquiv_ok hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+        (liveLevelIn_mask_iff.mp ha) (liveLevelIn_mask_iff.mp hb)
         fun r H' m' hst hm' => hQ r (lkHeapMaskTwoZone H') m' (msStep_mask hst) ⟨H', hm', rfl⟩
     levelListEquiv_ok := fun hm ha _ hb _ hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_levelListEquiv_ok hm0 (liveLvlsIn_mask_iff.mp ha) (liveLvlsIn_mask_iff.mp hb)
+      exact msReach_levelListEquiv_ok hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+        (liveLvlsIn_mask_iff.mp ha) (liveLvlsIn_mask_iff.mp hb)
         fun r H' m' hst hm' => hQ r (lkHeapMaskTwoZone H') m' (msStep_mask hst) ⟨H', hm', rfl⟩
     checkLevel_ok := fun hm hu _ hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_checkLevel_ok hm0 (liveLevelIn_mask_iff.mp hu) fun r H' m' hext hm' =>
+      exact msReach_checkLevel_ok hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+        (liveLevelIn_mask_iff.mp hu) fun r H' m' hext hm' =>
         hQ r (lkHeapMaskTwoZone H') m' (lkHeapExt_mask hext) ⟨H', hm', rfl⟩
     levelMkSucc_ok := fun hm hu hdb hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_levelMkSucc_ok hm0 (liveLevelIn_mask_iff.mp hu) hdb
+      exact msReach_levelMkSucc_ok hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+        (liveLevelIn_mask_iff.mp hu) hdb
         fun r H' m' hst hm' hr =>
           hQ r (lkHeapMaskTwoZone H') m' (msStep_mask hst) ⟨H', hm', rfl⟩ fun hne =>
             let ⟨u', hu', hdb'⟩ := hr hne; ⟨u', liveLevelIn_mask_iff.mpr hu', hdb'⟩
     levelMkIMax_ok := fun hm hu hdbu _ hv hdbv _ hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_levelMkIMax_ok hm0 (liveLevelIn_mask_iff.mp hu) hdbu
+      exact msReach_levelMkIMax_ok hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+        (liveLevelIn_mask_iff.mp hu) hdbu
         (liveLevelIn_mask_iff.mp hv) hdbv fun r H' m' hst hm' hr =>
           hQ r (lkHeapMaskTwoZone H') m' (msStep_mask hst) ⟨H', hm', rfl⟩ fun hne =>
             let ⟨w, hw, hdbw⟩ := hr hne; ⟨w, liveLevelIn_mask_iff.mpr hw, hdbw⟩
     exprMkSort_ok := fun hm hu hdb hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_exprMkSort_ok hm0 (liveLevelIn_mask_iff.mp hu) hdb
+      exact msReach_exprMkSort_ok hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+        (liveLevelIn_mask_iff.mp hu) hdb
         fun r H' m' hst hm' hr =>
           hQ r (lkHeapMaskTwoZone H') m' (msStep_mask hst) ⟨H', hm', rfl⟩ fun hne =>
             let ⟨rE, hrE⟩ := hr hne; ⟨rE, liveExprIn_mask_iff.mpr hrE⟩
     exprMkApp_ok := fun hm hf ha hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_exprMkApp_ok hm0 (liveExprIn_mask_iff.mp hf) (liveExprIn_mask_iff.mp ha)
+      exact msReach_exprMkApp_ok hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+        (liveExprIn_mask_iff.mp hf) (liveExprIn_mask_iff.mp ha)
         fun r H' m' hst hm' hr =>
           hQ r (lkHeapMaskTwoZone H') m' (msStep_mask hst) ⟨H', hm', rfl⟩ fun hne =>
             let ⟨rE, hrE⟩ := hr hne; ⟨rE, liveExprIn_mask_iff.mpr hrE⟩
     exprMkConst_ok := fun hm hnm hus hdb hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_exprMkConst_ok hm0 (liveNameIn_mask_iff.mp hnm) (liveLvlsIn_mask_iff.mp hus)
+      exact msReach_exprMkConst_ok hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+        (liveNameIn_mask_iff.mp hnm) (liveLvlsIn_mask_iff.mp hus)
         hdb fun r H' m' hst hm' hr =>
           hQ r (lkHeapMaskTwoZone H') m' (msStep_mask hst) ⟨H', hm', rfl⟩ fun hne =>
             let ⟨rE, hrE⟩ := hr hne; ⟨rE, liveExprIn_mask_iff.mpr hrE⟩
     exprMkBVar_ok := fun hm hn hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_exprMkBVar_ok hm0 (liveNatIn_mask_iff.mp hn) fun r H' m' hst hm' hr =>
+      exact msReach_exprMkBVar_ok hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+        (liveNatIn_mask_iff.mp hn) fun r H' m' hst hm' hr =>
         hQ r (lkHeapMaskTwoZone H') m' (msStep_mask hst) ⟨H', hm', rfl⟩ fun hne =>
           let ⟨rE, hrE⟩ := hr hne; ⟨rE, liveExprIn_mask_iff.mpr hrE⟩
     exprMkLam_ok := fun hm hnm hd hb hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_exprMkLam_ok hm0 (liveNameIn_mask_iff.mp hnm) (liveExprIn_mask_iff.mp hd)
+      exact msReach_exprMkLam_ok hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+        (liveNameIn_mask_iff.mp hnm) (liveExprIn_mask_iff.mp hd)
         (liveExprIn_mask_iff.mp hb) fun r H' m' hst hm' hr =>
           hQ r (lkHeapMaskTwoZone H') m' (msStep_mask hst) ⟨H', hm', rfl⟩ fun hne =>
             let ⟨rE, hrE⟩ := hr hne; ⟨rE, liveExprIn_mask_iff.mpr hrE⟩
     exprMkProj_ok := fun hm hsn hidx hp hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_exprMkProj_ok hm0 (liveNameIn_mask_iff.mp hsn) (liveNatIn_mask_iff.mp hidx)
+      exact msReach_exprMkProj_ok hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+        (liveNameIn_mask_iff.mp hsn) (liveNatIn_mask_iff.mp hidx)
         (liveExprIn_mask_iff.mp hp) fun r H' m' hst hm' hr =>
           hQ r (lkHeapMaskTwoZone H') m' (msStep_mask hst) ⟨H', hm', rfl⟩ fun hne =>
             let ⟨rE, hrE⟩ := hr hne; ⟨rE, liveExprIn_mask_iff.mpr hrE⟩
     litMkNat_ok := fun hm hn hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_litMkNat_ok hm0 (liveNatIn_mask_iff.mp hn) fun r H' m' hst hm' hr =>
+      exact msReach_litMkNat_ok hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+        (liveNatIn_mask_iff.mp hn) fun r H' m' hst hm' hr =>
         hQ r (lkHeapMaskTwoZone H') m' (msStep_mask hst) ⟨H', hm', rfl⟩ fun hne =>
           let ⟨l, hl⟩ := hr hne; ⟨l, liveLitIn_mask_iff.mpr hl⟩
     exprMkLit_ok := fun hm hl hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_exprMkLit_ok hm0 (liveLitIn_mask_iff.mp hl) fun r H' m' hst hm' hr =>
+      exact msReach_exprMkLit_ok hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+        (liveLitIn_mask_iff.mp hl) fun r H' m' hst hm' hr =>
         hQ r (lkHeapMaskTwoZone H') m' (msStep_mask hst) ⟨H', hm', rfl⟩ fun hne =>
           let ⟨rE, hrE⟩ := hr hne; ⟨rE, liveExprIn_mask_iff.mpr hrE⟩
     litType_ok := fun hm hl _ hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_litType_ok hm0 (liveLitIn_mask_iff.mp hl) fun r H' m' hst hm' hr =>
+      exact msReach_litType_ok hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+        (liveLitIn_mask_iff.mp hl) fun r H' m' hst hm' hr =>
         hQ r (lkHeapMaskTwoZone H') m' (msStep_mask hst) ⟨H', hm', rfl⟩ fun hne =>
           let ⟨rE, hrE⟩ := hr hne; ⟨rE, liveExprIn_mask_iff.mpr hrE⟩
     litEq_ok := fun hm ha hb hQ => by
@@ -230,12 +253,14 @@ theorem sfMpzBoundLe_exprOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv)
         fun r m' hm' => hQ r m' ⟨H0, hm', rfl⟩
     mkDontCare_ok := fun hm hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_mkDontCare_ok hm0 fun r H' m' hst hm' hr =>
+      exact msReach_mkDontCare_ok hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+        fun r H' m' hst hm' hr =>
         hQ r (lkHeapMaskTwoZone H') m' (msStep_mask hst) ⟨H', hm', rfl⟩ fun hne =>
           let ⟨rE, hrE⟩ := hr hne; ⟨rE, liveExprIn_mask_iff.mpr hrE⟩
     instLParams_ok := fun hm he hRe hps hRps hvs hdb hRvs hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_instLParams_ok hm0 (liveExprIn_mask_iff.mp he) (rcReachMs_mask_iff.mp hRe)
+      exact msReach_instLParams_ok hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+        (liveExprIn_mask_iff.mp he) (rcReachMs_mask_iff.mp hRe)
         (liveLpsIn_mask_iff.mp hps) (rcReachMs_mask_iff.mp hRps)
         (liveLvlsIn_mask_iff.mp hvs) hdb (rcReachMs_mask_iff.mp hRvs)
         fun r H' m' hst hm' hr =>
@@ -243,13 +268,15 @@ theorem sfMpzBoundLe_exprOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv)
             let ⟨rE, hrE⟩ := hr hne; ⟨rE, liveExprIn_mask_iff.mpr hrE⟩
     inst1_ok := fun hm he hRe hs hRs hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_inst1_ok hm0 (liveExprIn_mask_iff.mp he) (rcReachMs_mask_iff.mp hRe)
+      exact msReach_inst1_ok hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+        (liveExprIn_mask_iff.mp he) (rcReachMs_mask_iff.mp hRe)
         (liveExprIn_mask_iff.mp hs) (rcReachMs_mask_iff.mp hRs) fun r H' m' hst hm' hr =>
           hQ r (lkHeapMaskTwoZone H') m' (msStep_mask hst) ⟨H', hm', rfl⟩ fun hne =>
             let ⟨rE, hrE, hsz⟩ := hr hne; ⟨rE, liveExprIn_mask_iff.mpr hrE, hsz⟩
     inst_buf_ok := fun hm hd hlen he hRe hptrs hsc hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_inst_buf_ok hm0 hd hlen (liveExprIn_mask_iff.mp he) (rcReachMs_mask_iff.mp hRe)
+      exact msReach_inst_buf_ok hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+        hd hlen (liveExprIn_mask_iff.mp he) (rcReachMs_mask_iff.mp hRe)
         (fun p hp => let ⟨aE, ha, hRa⟩ := hptrs p hp
           ⟨aE, liveExprIn_mask_iff.mp ha, rcReachMs_mask_iff.mp hRa⟩)
         hsc fun r H' m' hst hm' hr =>
@@ -257,8 +284,8 @@ theorem sfMpzBoundLe_exprOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv)
             let ⟨rE, hrE⟩ := hr hne; ⟨rE, liveExprIn_mask_iff.mpr hrE⟩
     instRev_buf_ok := fun hm hd hlen he hRe hptrs hsc hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_instRev_buf_ok hm0 hd hlen (liveExprIn_mask_iff.mp he)
-        (rcReachMs_mask_iff.mp hRe)
+      exact msReach_instRev_buf_ok hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+        hd hlen (liveExprIn_mask_iff.mp he) (rcReachMs_mask_iff.mp hRe)
         (fun p hp => let ⟨aE, ha, hRa⟩ := hptrs p hp
           ⟨aE, liveExprIn_mask_iff.mp ha, rcReachMs_mask_iff.mp hRa⟩)
         hsc fun r H' m' hst hm' hr =>
@@ -266,8 +293,8 @@ theorem sfMpzBoundLe_exprOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv)
             let ⟨rE, hrE⟩ := hr hne; ⟨rE, liveExprIn_mask_iff.mpr hrE⟩
     instRev_objVec_ok := fun htok hm he hRe hptrs hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_instRev_objVec_ok htok hm0 (liveExprIn_mask_iff.mp he)
-        (rcReachMs_mask_iff.mp hRe)
+      exact msReach_instRev_objVec_ok htok hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+        (liveExprIn_mask_iff.mp he) (rcReachMs_mask_iff.mp hRe)
         (fun p hp => let ⟨aE, ha, hRa⟩ := hptrs p hp
           ⟨aE, liveExprIn_mask_iff.mp ha, rcReachMs_mask_iff.mp hRa⟩)
         fun r H' m' hst hm' hr =>
@@ -275,13 +302,15 @@ theorem sfMpzBoundLe_exprOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv)
             let ⟨rE, hrE⟩ := hr hne; ⟨rE, liveExprIn_mask_iff.mpr hrE⟩
     cheapBeta_ok := fun hm he hRe hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_cheapBeta_ok hm0 (liveExprIn_mask_iff.mp he) (rcReachMs_mask_iff.mp hRe)
+      exact msReach_cheapBeta_ok hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+        (liveExprIn_mask_iff.mp he) (rcReachMs_mask_iff.mp hRe)
         fun r H' m' hst hm' hr =>
           hQ r (lkHeapMaskTwoZone H') m' (msStep_mask hst) ⟨H', hm', rfl⟩ fun hne =>
             let ⟨rE, hrE⟩ := hr hne; ⟨rE, liveExprIn_mask_iff.mpr hrE⟩
     applyRevArgs_ok := fun hm hd hlen hfn hptrs hc hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_applyRevArgs_ok hm0 hd hlen (liveExprIn_mask_iff.mp hfn)
+      exact msReach_applyRevArgs_ok hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+        hd hlen (liveExprIn_mask_iff.mp hfn)
         (fun p hp => let ⟨aE, ha, hRa⟩ := hptrs p hp
           ⟨aE, liveExprIn_mask_iff.mp ha, rcReachMs_mask_iff.mp hRa⟩)
         hc fun r H' m' hst hm' hr =>
@@ -289,7 +318,8 @@ theorem sfMpzBoundLe_exprOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv)
             let ⟨rE, hrE⟩ := hr hne; ⟨rE, liveExprIn_mask_iff.mpr hrE⟩
     mkAppSlice_buf_ok := fun hm hd hlen hfn hptrs hsc hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_mkAppSlice_buf_ok hm0 hd hlen (liveExprIn_mask_iff.mp hfn)
+      exact msReach_mkAppSlice_buf_ok hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+        hd hlen (liveExprIn_mask_iff.mp hfn)
         (fun p hp => let ⟨aE, ha, hRa⟩ := hptrs p hp
           ⟨aE, liveExprIn_mask_iff.mp ha, rcReachMs_mask_iff.mp hRa⟩)
         hsc fun r H' m' hst hm' hr =>
@@ -297,7 +327,8 @@ theorem sfMpzBoundLe_exprOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv)
             let ⟨rE, hrE⟩ := hr hne; ⟨rE, liveExprIn_mask_iff.mpr hrE⟩
     mkAppSlice_objVec_ok := fun htok hm hfn hptrs hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_mkAppSlice_objVec_ok htok hm0 (liveExprIn_mask_iff.mp hfn)
+      exact msReach_mkAppSlice_objVec_ok htok hm0 (fun hle h => extMono hle h)
+        (fun h => extFramed h) (liveExprIn_mask_iff.mp hfn)
         (fun p hp => let ⟨aE, ha, hRa⟩ := hptrs p hp
           ⟨aE, liveExprIn_mask_iff.mp ha, rcReachMs_mask_iff.mp hRa⟩)
         fun r H' m' hst hm' hr =>
@@ -326,7 +357,8 @@ theorem sfMpzBoundLe_exprOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv)
           ⟨n, liveNatIn_mask_iff.mpr hn, rcReachMs_mask_iff.mpr hRn⟩
     natSucc_ok := fun hm hv hRv hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_natSucc_ok hm0 (liveNatIn_mask_iff.mp hv) (rcReachMs_mask_iff.mp hRv)
+      exact msReach_natSucc_ok hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+        (liveNatIn_mask_iff.mp hv) (rcReachMs_mask_iff.mp hRv)
         fun r H' m' hst hbr =>
           hQ r (lkHeapMaskTwoZone H') m' (msStep_mask hst)
             (hbr.imp
@@ -337,7 +369,8 @@ theorem sfMpzBoundLe_exprOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv)
                   hCont ec (lkHeapMaskTwoZone H'') m'' (msStep_mask hst'') ⟨H'', hm'', rfl⟩⟩))
     reduceNatBinop_strict_ok := fun hm hv1 hRv1 hv2 hRv2 hSt hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_reduceNatBinop_strict_all_ok hm0
+      exact msReach_reduceNatBinop_strict_all_ok hm0 (fun hle h => extMono hle h)
+        (fun h => extFramed h)
         (liveNatIn_mask_iff.mp hv1) (rcReachMs_mask_iff.mp hRv1)
         (liveNatIn_mask_iff.mp hv2) (rcReachMs_mask_iff.mp hRv2) hSt
         fun r H' m' hst hm' hr =>
@@ -345,7 +378,8 @@ theorem sfMpzBoundLe_exprOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv)
             let ⟨rE, hrE, h234⟩ := hr hne; ⟨rE, liveExprIn_mask_iff.mpr hrE, h234⟩
     reduceNatBinop_checked_ok := fun hm hv1 hRv1 hv2 hRv2 h24 hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_reduceNatBinop_checked_compiled_ok hm0
+      exact msReach_reduceNatBinop_checked_compiled_ok hm0 (fun hle h => extMono hle h)
+        (fun h => extFramed h)
         (liveNatIn_mask_iff.mp hv1) (rcReachMs_mask_iff.mp hRv1)
         (liveNatIn_mask_iff.mp hv2) (rcReachMs_mask_iff.mp hRv2) h24
         fun r H' m' hst hbr =>
@@ -368,13 +402,15 @@ theorem sfMpzBoundLe_exprOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv)
       exact msReach_isNatZero_ok hm0 (liveExprIn_mask_iff.mp he) hQ
     isNatSucc_ok := fun hm he hRe hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_isNatSucc_ok hm0 (liveExprIn_mask_iff.mp he) (rcReachMs_mask_iff.mp hRe)
+      exact msReach_isNatSucc_ok hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+        (liveExprIn_mask_iff.mp he) (rcReachMs_mask_iff.mp hRe)
         fun r H' m' hst hm' hr =>
           hQ r (lkHeapMaskTwoZone H') m' (msStep_mask hst) ⟨H', hm', rfl⟩ fun hne =>
             let ⟨rE, hrE⟩ := hr hne; ⟨rE, liveExprIn_mask_iff.mpr hrE⟩
     natLitToCtor_ok := fun hm he hRe hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_natLitToCtor_ok hm0 (liveExprIn_mask_iff.mp he) (rcReachMs_mask_iff.mp hRe)
+      exact msReach_natLitToCtor_ok hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+        (liveExprIn_mask_iff.mp he) (rcReachMs_mask_iff.mp hRe)
         fun r H' m' hst hm' hr =>
           hQ r (lkHeapMaskTwoZone H') m' (msStep_mask hst) ⟨H', hm', rfl⟩ fun hne =>
             let ⟨rE, hrE⟩ := hr hne; ⟨rE, liveExprIn_mask_iff.mpr hrE⟩
@@ -383,7 +419,8 @@ theorem sfMpzBoundLe_exprOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv)
       exact msReach_isStrOfList_ok hm0 (liveExprIn_mask_iff.mp hs) hQ
     strLitToCtor_ok := fun hm he hRe hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
-      exact msReach_strLitToCtor_ok hm0 (liveExprIn_mask_iff.mp he) (rcReachMs_mask_iff.mp hRe)
+      exact msReach_strLitToCtor_ok hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+        (liveExprIn_mask_iff.mp he) (rcReachMs_mask_iff.mp hRe)
         fun r H' m' hst hm' hr =>
           hQ r (lkHeapMaskTwoZone H') m' (msStep_mask hst) ⟨H', hm', rfl⟩ fun hne =>
             let ⟨rE, hrE⟩ := hr hne; ⟨rE, liveExprIn_mask_iff.mpr hrE⟩
@@ -408,20 +445,49 @@ theorem sfMpzBoundLe_exprOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv)
       rcases hm with ⟨H0, hm0, rfl⟩
       exact msReach_nameEq_ok hm0 (liveNameIn_mask_iff.mp ha) (liveNameIn_mask_iff.mp hb) hQ }
 
+/-- **Complete Part 3/4 (`TcMsExprOps`, ALL `56/56` Fields including `#153/153`
+`reduceNatBinop_checked_ok`)** over `SfTcMemSafeInvAtMemReachClean cfg Ψ` directly inside closed
+zero-mock `sfMpzBoundLeCompiledEnv Ψ` (100% backwards-compatible specialization)! -/
+theorem sfMpzBoundLe_exprOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv)
+    (hAcc : cfg.hooks ≠ 0#64 → SfMemSafeAccelReachErrZeroOk cfg Ψ) :
+    TcMsExprOps cfg.R_env cfg.rt cfg.pool cfg.tc
+      (SfTcMemSafeInvAtMemReachClean cfg Ψ) (sfMpzBoundLeCompiledEnv Ψ) :=
+  sfMpzBoundLe_exprOps_compiled_rawExt cfg AllocMap.empty (sfDefaultHooksExtInv cfg Ψ)
+    (fun hle h => sfDefaultHooksExtInv_mono hle h) (fun h => sfDefaultHooksExtInv_framed h) Ψ
+    (fun hp => sfMemSafeAccelReachErrZeroOk_to_ext hp (hAcc hp))
+
 /-! ## 2. Unified `153/153` `TcMemSafeLower` & Closed `725`-Fn `Func.wpRoInd` Capstones -/
+
+/-- **Parametric `4/4`-Part `TcMemSafeLower` Assembly (ALL `153/153` Fields!)** over
+`SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv` inside closed zero-mock
+`sfMpzBoundLeCompiledEnv Ψ`! -/
+theorem sfMpzBoundLe_lowerOps_compiled_rawExt (cfg : SfTcMemSafeCfg) (rawBase : AllocMap)
+    (extInv : LkHeapMap → (BitVec 64 → Nat) → AllocMap → Mem 64 → Prop)
+    (extMono : ∀ {H0 H1 R0 A0 m0}, LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H1 →
+      extInv H0 R0 A0 m0 → extInv H1 R0 A0 m0)
+    (extFramed : ∀ {H0 R0 A0 m0}, extInv H0 R0 A0 m0 → LkExtFramed A0 (Eq m0))
+    (Ψ : CodeSpecEnv)
+    (hAcc : cfg.hooks ≠ 0#64 → SfMemSafeAccelReachExtOk cfg Ψ rawBase extInv) :
+    TcMemSafeLower cfg.R_env cfg.rt cfg.pool cfg.st cfg.tc cfg.M
+      (SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv) (sfMpzBoundLeCompiledEnv Ψ) :=
+  { inv := sfMpzBoundLe_invOps_compiled_rawExt cfg rawBase extInv
+      (fun hle h => extMono hle h) (fun h => extFramed h) Ψ
+    vl := sfMpzBoundLe_vecLctxOps_compiled_rawExt cfg rawBase extInv
+      (fun hle h => extMono hle h) (fun h => extFramed h) Ψ
+    expr := sfMpzBoundLe_exprOps_compiled_rawExt cfg rawBase extInv
+      (fun hle h => extMono hle h) (fun h => extFramed h) Ψ hAcc
+    env := sfMpzBoundLe_envOps_compiled_rawExt cfg rawBase extInv Ψ }
 
 /-- **Unified `4/4`-Part `TcMemSafeLower` Assembly (ALL `153/153` Fields!)** over reachable-only
 MPZ invariant `SfTcMemSafeInvAtMemReachClean cfg Ψ` inside closed zero-mock
-`sfMpzBoundLeCompiledEnv Ψ` (ZERO boundary hypotheses; parametric ONLY in Mode-V `hAcc`, vacuous
-for Plain mode `cfg.hooks = 0#64`)! -/
+`sfMpzBoundLeCompiledEnv Ψ` (100% backwards-compatible specialization)! -/
 theorem sfMpzBoundLe_lowerOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv)
     (hAcc : cfg.hooks ≠ 0#64 → SfMemSafeAccelReachErrZeroOk cfg Ψ) :
     TcMemSafeLower cfg.R_env cfg.rt cfg.pool cfg.st cfg.tc cfg.M
       (SfTcMemSafeInvAtMemReachClean cfg Ψ) (sfMpzBoundLeCompiledEnv Ψ) :=
-  { inv := sfMpzBoundLe_invOps_compiled cfg Ψ
-    vl := sfMpzBoundLe_vecLctxOps_compiled cfg Ψ
-    expr := sfMpzBoundLe_exprOps_compiled cfg Ψ hAcc
-    env := sfMpzBoundLe_envOps_compiled cfg Ψ }
+  sfMpzBoundLe_lowerOps_compiled_rawExt cfg AllocMap.empty (sfDefaultHooksExtInv cfg Ψ)
+    (fun hle h => sfDefaultHooksExtInv_mono hle h) (fun h => sfDefaultHooksExtInv_framed h) Ψ
+    (fun hp => sfMemSafeAccelReachErrZeroOk_to_ext hp (hAcc hp))
 
 /-- **Closed `Func.wp` Total Memory-Safety Induction Theorem (`lkTcFullMemSafe_reach_closed`)**:
 fires `lkTcFullMemSafe_ind` across ALL `153/153` fields over closed zero-mock
@@ -562,7 +628,9 @@ theorem sfMpzBoundLe_isProp_closed_wpRoInd {ro : RoState} {cfg : SfTcMemSafeCfg}
 end
 
 -- Direct `#assert_std3` on 100% of public declarations!
+#assert_std3 sfMpzBoundLe_exprOps_compiled_rawExt
 #assert_std3 sfMpzBoundLe_exprOps_compiled
+#assert_std3 sfMpzBoundLe_lowerOps_compiled_rawExt
 #assert_std3 sfMpzBoundLe_lowerOps_compiled
 #assert_std3 lkTcFullMemSafe_reach_closed
 #assert_std3 lkTcFullMemSafe_reach_plain

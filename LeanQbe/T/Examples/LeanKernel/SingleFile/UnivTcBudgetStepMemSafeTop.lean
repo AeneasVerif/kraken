@@ -54,6 +54,9 @@ namespace LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcBudgetStepMemSafeTop
 
 open LeanQbe.T LeanQbe.T.LinkRec LeanQbe.T.Native
 open LeanQbe.T.Rep (isTaggedScalar)
+open LeanQbe.T.Std.Alloc.Spec (AllocMap)
+open LeanQbe.T.Examples.LeanKernel.Runtime.Spec (LkHeapMap)
+open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsTwoZoneExt (LkExtFramed)
 open LeanQbe.T.Examples.LeanKernel.Runtime.Cert (lkRuntimeCertMod lkRuntimeCertSpecs)
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone
 open LeanQbe.T.Examples.LeanKernel.Env.Cert (lkEnvCertMod)
@@ -112,10 +115,13 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcTotalTermEnv
    msRestMem)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcMemSafeLowerTop
   (sfTcMemSafeInvalidOpEnv sfTcMemSafeCompiledEnv)
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMpzBoundLeBase
+  (msTcFixedMem sfDefaultHooksExtInv sfDefaultHooksExtInv_mono sfDefaultHooksExtInv_framed)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMpzBoundLePart3a
-  (SfMemSafeAccelReachErrZeroOk)
+  (SfMemSafeAccelReachErrZeroOk SfMemSafeAccelReachExtOk sfMemSafeAccelReachErrZeroOk_to_ext)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMpzBoundLeReach
-  (SfTcMemSafeInvAtMemReachClean msReach_to_liveHeapInv liveExprIn_mask_iff rcReachMs_mask_iff)
+  (SfTcMemSafeInvAtMemReachCleanEx SfTcMemSafeInvAtMemReachClean msReach_to_liveHeapInv
+   liveExprIn_mask_iff rcReachMs_mask_iff)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMpzBoundLeEnv
   (sfMpzBoundLeExtraSpecs sfMpzBoundLeCompiledEnv sfMpzBoundLeCompiledEnv_sound
    sfMsUnfoldCoreLe2Spec sfMsUnfoldDefLe2Spec sfMpzBoundLe_lift_asm)
@@ -883,21 +889,27 @@ private theorem msReach_unfoldCore_semAt
     {semL2 : Env → Env} {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
     (api : SfL2BudgetApi semL2 lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
       stepCost minFloor maxB semAt)
-    {cfg : SfTcMemSafeCfg} {Ψ : CodeSpecEnv} {Γ₀ : Env}
+    {cfg : SfTcMemSafeCfg} {rawBase : AllocMap}
+    {extInv : LkHeapMap → (BitVec 64 → Nat) → AllocMap → Mem 64 → Prop}
+    (extMono : ∀ {H0 H1 R0 A0 m0}, LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H1 →
+      extInv H0 R0 A0 m0 → extInv H1 R0 A0 m0)
+    (extFramed : ∀ {H0 R0 A0 m0}, extInv H0 R0 A0 m0 → LkExtFramed A0 (Eq m0))
+    {Ψ : CodeSpecEnv} {Γ₀ : Env}
     (hΓ₀ : Env.le (sfMpzBoundLeCompiledEnv Ψ) Γ₀)
-    (hAcc : cfg.hooks ≠ 0#64 → SfMemSafeAccelReachErrZeroOk cfg Ψ)
+    (hAcc : cfg.hooks ≠ 0#64 → SfMemSafeAccelReachExtOk cfg Ψ rawBase extInv)
     {k : Nat} (hk : minFloor + 3 * stepCost ≤ k) (hmb : k ≤ maxB)
     {H R A F d kf e eE m} {Q : Post t1}
-    (hm : SfTcMemSafeInvAtMemReachClean cfg Ψ H R A F d kf m)
+    (hm : SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R A F d kf m)
     (he : LiveExprIn H e eE) (hRe : RcReachMs cfg.R_env R H e)
     (hneApp : BitVec.ofNat 32 (lkExprTag eE) ≠ 5#32)
     (hQ : ∀ r H' m', MsStep cfg.R_env R H H' →
-      SfTcMemSafeInvAtMemReachClean cfg Ψ H'
+      SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H'
         (if r = 0#64 then R else rcAdd1 R r) A F d kf m' →
       (r ≠ 0#64 → ∃ rE, LiveExprIn H' r rE) → Q (r, ()) m') :
     semAt Γ₀ k "lk_tc_unfold_definition_core" t2 t1 (cfg.tc, e, ()) m Q
       (fun _ _ _ _ => False) := by
-  have hs := sfMpzBoundLe_lowerOps_compiled cfg Ψ hAcc
+  have hs := sfMpzBoundLe_lowerOps_compiled_rawExt cfg rawBase extInv
+    (fun hle h => extMono hle h) (fun h => extFramed h) Ψ hAcc
   obtain ⟨SUnfoldCore, hCoreHas, hLive⟩ :=
     sfMpzBoundLe_unfoldDef_elim (hs.expr.unfoldDef_ok hm he hRe hQ)
   rcases hm with ⟨Hraw, hmraw, rfl⟩
@@ -967,38 +979,44 @@ private theorem lkAppRevArgsMem_reach {rt : BitVec 64} {R_env R : BitVec 64 → 
       | forallE _ _ _ _ | letE _ _ _ _ _ | lit _ | mdata _ _ | proj _ _ _ =>
         simp [Core.ProofsCoreAlgReplace.lkExprAppNumArgs] at hlen
 
-private theorem sfTcInv_tcStRtHooks {cfg Ψ H R A F d k m}
-    (hm : SfTcMemSafeInvAtMemReachClean cfg Ψ H R A F d k m) :
+private theorem sfTcInv_tcStRtHooks {cfg rawBase extInv H R A F d k m}
+    (hm : SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R A F d k m) :
     ∃ R0, (cell64 cfg.tc cfg.st ⋆ cell64 cfg.st cfg.rt ⋆
       cell64 (cfg.tc + 104#64) cfg.hooks ⋆ R0) m := by
   rcases hm with ⟨_, hm0, _⟩
   rcases hm0 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-    _, _, _, _, _, _, hmem⟩
-  unfold msRestMem lkTypeCheckerMem at hmem
+    _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hmem⟩
+  unfold msTcFixedMem lkTypeCheckerMem at hmem
   exact ⟨_, by fperm hmem⟩
 
 private theorem msReach_unfoldAppSpine_semAt
     {semL2 : Env → Env} {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
     (api : SfL2BudgetApi semL2 lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
       stepCost minFloor maxB semAt)
-    {cfg : SfTcMemSafeCfg} {Ψ : CodeSpecEnv} {Γ₀ : Env}
+    {cfg : SfTcMemSafeCfg} {rawBase : AllocMap}
+    {extInv : LkHeapMap → (BitVec 64 → Nat) → AllocMap → Mem 64 → Prop}
+    (extMono : ∀ {H0 H1 R0 A0 m0}, LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H1 →
+      extInv H0 R0 A0 m0 → extInv H1 R0 A0 m0)
+    (extFramed : ∀ {H0 R0 A0 m0}, extInv H0 R0 A0 m0 → LkExtFramed A0 (Eq m0))
+    {Ψ : CodeSpecEnv} {Γ₀ : Env}
     (hΓ₀ : Env.le (sfMpzBoundLeCompiledEnv Ψ) Γ₀)
-    (hAcc : cfg.hooks ≠ 0#64 → SfMemSafeAccelReachErrZeroOk cfg Ψ)
+    (hAcc : cfg.hooks ≠ 0#64 → SfMemSafeAccelReachExtOk cfg Ψ rawBase extInv)
     {k : Nat} (hk : minFloor + 4 * stepCost ≤ k) (hmb : k ≤ maxB)
     {H R A F d kf e eE m} {Q : Post t1}
-    (hm : SfTcMemSafeInvAtMemReachClean cfg Ψ H R A F d kf m)
+    (hm : SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R A F d kf m)
     (he : LiveExprIn H e eE) (hRe : RcReachMs cfg.R_env R H e)
     (hQ : ∀ r H' m', MsStep cfg.R_env R H H' →
-      SfTcMemSafeInvAtMemReachClean cfg Ψ H'
+      SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H'
         (if r = 0#64 then R else rcAdd1 R r) A F d kf m' →
       (r ≠ 0#64 → ∃ rE, LiveExprIn H' r rE) → Q (r, ()) m') :
     semAt Γ₀ k "lk_sf_tc_unfold_app_spine" t2 t1 (cfg.tc, e, ()) m Q
       (fun _ _ _ _ => False) := by
-  have hs0 := sfMpzBoundLe_lowerOps_compiled cfg Ψ hAcc
+  have hs0 := sfMpzBoundLe_lowerOps_compiled_rawExt cfg rawBase extInv
+    (fun hle h => extMono hle h) (fun h => extFramed h) Ψ hAcc
   have hNonUnf := sfMpzBoundLe_lift_nonUnfold_externs api hΓ₀ (k := k - stepCost)
     (by omega) (by omega)
   have hs : TcMemSafeLower cfg.R_env cfg.rt cfg.pool cfg.st cfg.tc cfg.M
-      (SfTcMemSafeInvAtMemReachClean cfg Ψ)
+      (SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv)
       (fun nm as bs xs m0 Q0 X0 =>
         if nm = "lk_tc_unfold_definition" then True
         else semAt Γ₀ (k - stepCost) nm as bs xs m0 Q0 X0) :=
@@ -1018,7 +1036,9 @@ private theorem msReach_unfoldAppSpine_semAt
     (cfg.tc, e, ()) m Q _
     (lk_sf_tc_unfold_app_spine_cCall_wp (semAt Γ₀ (k - stepCost)) (by fperm hR0) ?_)
   refine hCall (by decide) (hs.expr.getAppFn_ok hm he hRe fun f0 hRf0 hf0 => ?_)
-  refine ⟨_, msReach_unfoldCore_semAt api hΓ₀ hAcc (k := k - stepCost) (by omega) (by omega)
+  refine ⟨_, msReach_unfoldCore_semAt api (rawBase := rawBase) (extInv := extInv)
+    (fun hle h => extMono hle h) (fun h => extFramed h)
+    hΓ₀ hAcc (k := k - stepCost) (by omega) (by omega)
     hm hf0 hRf0 (lkExprTag_getAppFn_ne_app eE) fun f H2 m2 hst2 hm2 hf2 => ?_,
     fun _ _ hp => hp⟩
   dsimp only
@@ -1056,7 +1076,7 @@ private theorem msReach_unfoldAppSpine_semAt
         UnivTcWhnfDeepWpBase.BufTok A data capB ptrs →
         (ret ≠ 0#64 → sz.toNat ≤ ptrs.length ∧
           ∀ p ∈ ptrs, ∃ aE, LiveExprIn H2 p aE ∧ RcReachMs cfg.R_env R H2 p) →
-        SfTcMemSafeInvAtMemReachClean cfg Ψ H2 (rcAdd1 R f)
+        SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H2 (rcAdd1 R f)
           (bufA A data capB) (bufF data capB ptrs F) d kf m4 →
         cont data sz ret m4 := by
       intro data sz capB ptrs ret m4 hd0 hlenB htok hret hm4
@@ -1117,11 +1137,10 @@ private theorem msReach_unfoldAppSpine_semAt
               cont raw n hd m5)
           (fun hd hdE ptrs m5 hlen _ _ _ hm5 revArgs' mSp' hrevLen hm5' hRevReach => by
             have hArrP : ∃ Rp, (array64 raw ptrs ⋆ Rp) m5 := by
-              rcases hm5 with ⟨mF, _, _, _, _, _, _, _, _, hmF, _, _, _, _, _, _, _, _, _, _, _,
-                _, _, _, _, _, _, _, _, _, _, _, _, hmem5⟩
+              rcases hm5 with ⟨mF, _, _, _, _, _, _, _, _, _, _, _, _, hmF, _, _, _, _, _, _, _,
+                _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hmem5⟩
               rw [bufF, ite_eq_right hraw0] at hmF
               unfold UnivTcWhnfDeepWpBase.u64VecMem at hmF
-              unfold msRestMem at hmem5
               have ⟨R5, h0⟩ : ∃ R5, (Eq mF ⋆ R5) m5 := ⟨_, by fperm hmem5⟩
               have h1 := sep_mono (fun _ heq => heq ▸ hmF) h0
               exact ⟨_, by fperm h1⟩
@@ -1154,19 +1173,25 @@ private theorem sfMpzBoundLe_semAt_unfoldDef_ok
     {semL2 : Env → Env} {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
     (api : SfL2BudgetApi semL2 lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
       stepCost minFloor maxB semAt)
-    {cfg : SfTcMemSafeCfg} {Ψ : CodeSpecEnv} {Γ₀ : Env}
+    {cfg : SfTcMemSafeCfg} {rawBase : AllocMap}
+    {extInv : LkHeapMap → (BitVec 64 → Nat) → AllocMap → Mem 64 → Prop}
+    (extMono : ∀ {H0 H1 R0 A0 m0}, LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H1 →
+      extInv H0 R0 A0 m0 → extInv H1 R0 A0 m0)
+    (extFramed : ∀ {H0 R0 A0 m0}, extInv H0 R0 A0 m0 → LkExtFramed A0 (Eq m0))
+    {Ψ : CodeSpecEnv} {Γ₀ : Env}
     (hΓ₀ : Env.le (sfMpzBoundLeCompiledEnv Ψ) Γ₀)
-    (hAcc : cfg.hooks ≠ 0#64 → SfMemSafeAccelReachErrZeroOk cfg Ψ)
+    (hAcc : cfg.hooks ≠ 0#64 → SfMemSafeAccelReachExtOk cfg Ψ rawBase extInv)
     {k : Nat} (hk : minFloor + tcMemSafeL2ExtDepth * stepCost ≤ k) (hmb : k ≤ maxB)
     {H R A F d kf e eE m} {Q : Post t1}
-    (hm : SfTcMemSafeInvAtMemReachClean cfg Ψ H R A F d kf m)
+    (hm : SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R A F d kf m)
     (he : LiveExprIn H e eE) (hRe : RcReachMs cfg.R_env R H e)
     (hQ : ∀ r H' m', MsStep cfg.R_env R H H' →
-      SfTcMemSafeInvAtMemReachClean cfg Ψ H'
+      SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H'
         (if r = 0#64 then R else rcAdd1 R r) A F d kf m' →
       (r ≠ 0#64 → ∃ rE, LiveExprIn H' r rE) → Q (r, ()) m') :
     semAt Γ₀ k "lk_tc_unfold_definition" t2 t1 (cfg.tc, e, ()) m Q (fun _ _ _ _ => False) := by
-  have hs0 := sfMpzBoundLe_lowerOps_compiled cfg Ψ hAcc
+  have hs0 := sfMpzBoundLe_lowerOps_compiled_rawExt cfg rawBase extInv
+    (fun hle h => extMono hle h) (fun h => extFramed h) Ψ hAcc
   have hNonUnf := sfMpzBoundLe_lift_nonUnfold_externs api hΓ₀ (k := k - stepCost)
     (by unfold tcMemSafeL2ExtDepth at hk; omega) (by omega)
   have hFnMem : { lk_sf_tc_unfold_definition with name := "lk_tc_unfold_definition" } ∈
@@ -1187,7 +1212,7 @@ private theorem sfMpzBoundLe_semAt_unfoldDef_ok
       (fun heq => by dsimp only at heq; rw [heq] at hne; cases hne) xs m0 k0 _ h,
       fun _ _ hp => hp⟩
   have hAfter : ∀ {H1 m1}, MsStep cfg.R_env R H H1 →
-      SfTcMemSafeInvAtMemReachClean cfg Ψ H1 R A F d kf m1 →
+      SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H1 R A F d kf m1 →
       cCall (semAt Γ₀ (k - stepCost)) "lk_obj_tag" t1 [i32] (e, ()) (fun (t, ()) m2 =>
         if t = 5#32 then
           cCall (semAt Γ₀ (k - stepCost)) "lk_sf_tc_unfold_app_spine" t2 t1 (cfg.tc, e, ()) Q m2
@@ -1202,7 +1227,8 @@ private theorem sfMpzBoundLe_semAt_unfoldDef_ok
     dsimp only
     by_cases ht5 : t = 5#32
     · rw [ite_eq_left ht5]
-      exact ⟨_, msReach_unfoldAppSpine_semAt api hΓ₀ hAcc (k := k - stepCost)
+      exact ⟨_, msReach_unfoldAppSpine_semAt api (rawBase := rawBase) (extInv := extInv)
+        (fun hle h => extMono hle h) (fun h => extFramed h) hΓ₀ hAcc (k := k - stepCost)
         (by unfold tcMemSafeL2ExtDepth at hk; omega) (by omega) hm1 he1 hRe1
         fun r H2 m2 hst2 hm2 hr => hQ r H2 m2 (msStep_trans_inv hs0.inv hm hst1 hst2) hm2 hr,
         fun _ _ hp => hp⟩
@@ -1222,7 +1248,9 @@ private theorem sfMpzBoundLe_semAt_unfoldDef_ok
         · obtain ⟨_, _, _, rfl⟩ := h11 rfl; simp [lkExprTag]
         · exact absurd rfl ht5
         · simp [lkExprTag]
-      exact ⟨_, msReach_unfoldCore_semAt api hΓ₀ hAcc (k := k - stepCost)
+      exact ⟨_, msReach_unfoldCore_semAt api (rawBase := rawBase) (extInv := extInv)
+        (fun hle h => extMono hle h) (fun h => extFramed h)
+        hΓ₀ hAcc (k := k - stepCost)
         (by unfold tcMemSafeL2ExtDepth at hk; omega) (by omega) hm1 he1 hRe1 hneApp
         fun r H2 m2 hst2 hm2 hr => hQ r H2 m2 (msStep_trans_inv hs0.inv hm hst1 hst2) hm2 hr,
         fun _ _ hp => hp⟩
@@ -1262,10 +1290,37 @@ public section
 
 /-! ## 4. Closed `TcMemSafeLower` on `semAt` & All-7 `semL2 Γ₀` Master Theorems -/
 
+/-- **Parametric `153/153` `TcMemSafeLower` Directly in `semAt Γ₀ (minFloor + 5 * stepCost)`:**
+lifts ALL `153/153` fields of `sfMpzBoundLe_lowerOps_compiled_rawExt` onto compiled Layer-2
+`semAt Γ₀ (minFloor + 5 * stepCost)` over caller's `(rawBase, extInv)`! -/
+theorem sfMpzBoundLe_lowerOps_semAt_rawExt
+    {semL2 : Env → Env} {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
+    (api : SfL2BudgetApi semL2 lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
+      stepCost minFloor maxB semAt)
+    (cfg : SfTcMemSafeCfg) (rawBase : AllocMap)
+    (extInv : LkHeapMap → (BitVec 64 → Nat) → AllocMap → Mem 64 → Prop)
+    (extMono : ∀ {H0 H1 R0 A0 m0}, LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H1 →
+      extInv H0 R0 A0 m0 → extInv H1 R0 A0 m0)
+    (extFramed : ∀ {H0 R0 A0 m0}, extInv H0 R0 A0 m0 → LkExtFramed A0 (Eq m0))
+    (Ψ : CodeSpecEnv) {Γ₀ : Env}
+    (hΓ₀ : Env.le (sfMpzBoundLeCompiledEnv Ψ) Γ₀)
+    (hAcc : cfg.hooks ≠ 0#64 → SfMemSafeAccelReachExtOk cfg Ψ rawBase extInv)
+    (hB : minFloor + tcMemSafeL2ExtDepth * stepCost ≤ maxB) :
+    TcMemSafeLower cfg.R_env cfg.rt cfg.pool cfg.st cfg.tc cfg.M
+      (SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv)
+      (semAt Γ₀ (minFloor + tcMemSafeL2ExtDepth * stepCost)) :=
+  tcMemSafeLower_map_env
+    (sfMpzBoundLe_lowerOps_compiled_rawExt cfg rawBase extInv
+      (fun hle h => extMono hle h) (fun h => extFramed h) Ψ hAcc)
+    (sfMpzBoundLe_lift_nonUnfold_externs api hΓ₀
+      (by unfold tcMemSafeL2ExtDepth; omega) hB)
+    (fun hm he hRe hQ =>
+      sfMpzBoundLe_semAt_unfoldDef_ok api (rawBase := rawBase) (extInv := extInv)
+        (fun hle h => extMono hle h) (fun h => extFramed h)
+        hΓ₀ hAcc (Nat.le_refl _) hB hm he hRe hQ)
+
 /-- **Closed `153/153` `TcMemSafeLower` Directly in `semAt Γ₀ (minFloor + 5 * stepCost)`:**
-lifts ALL `153/153` fields of `MR 115`'s `sfMpzBoundLe_lowerOps_compiled` (ZERO MPZ boundary
-hypotheses!) onto compiled Layer-2 `semAt Γ₀ (minFloor + 5 * stepCost)` for BOTH Plain mode and
-Mode-V! -/
+100% backwards-compatible specialization of `sfMpzBoundLe_lowerOps_semAt_rawExt`! -/
 theorem sfMpzBoundLe_lowerOps_semAt
     {semL2 : Env → Env} {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
     (api : SfL2BudgetApi semL2 lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
@@ -1277,27 +1332,28 @@ theorem sfMpzBoundLe_lowerOps_semAt
     TcMemSafeLower cfg.R_env cfg.rt cfg.pool cfg.st cfg.tc cfg.M
       (SfTcMemSafeInvAtMemReachClean cfg Ψ)
       (semAt Γ₀ (minFloor + tcMemSafeL2ExtDepth * stepCost)) :=
-  tcMemSafeLower_map_env (sfMpzBoundLe_lowerOps_compiled cfg Ψ hAcc)
-    (sfMpzBoundLe_lift_nonUnfold_externs api hΓ₀
-      (by unfold tcMemSafeL2ExtDepth; omega) hB)
-    (fun hm he hRe hQ =>
-      sfMpzBoundLe_semAt_unfoldDef_ok api hΓ₀ hAcc (Nat.le_refl _) hB hm he hRe hQ)
+  sfMpzBoundLe_lowerOps_semAt_rawExt api cfg AllocMap.empty (sfDefaultHooksExtInv cfg Ψ)
+    (fun hle h => sfDefaultHooksExtInv_mono hle h) (fun h => sfDefaultHooksExtInv_framed h)
+    Ψ hΓ₀ (fun hp => sfMemSafeAccelReachErrZeroOk_to_ext hp (hAcc hp)) hB
 
-/-- **Master Unified (Plain + Mode-V) `semAt` All-7 TC Entry Total Memory-Safety Theorem:**
-for ANY `api : SfL2BudgetApi semL2 lkSfTcEngineSccMod ...`, `Env.le (sfMpzBoundLeCompiledEnv Ψ) Γ₀`,
-and `fl` with `minFloor + tcMemSafeDagConst cfg.M * (fl + 1) * stepCost ≤ maxB`, ALL `7` top-level
-TC entry points hold directly in `semAt Γ₀ (minFloor + tcMemSafeDagConst cfg.M * (fl + 1) *
-stepCost)` with ZERO `Env.ofModuleRec` hypothesis and ZERO open structures! -/
-theorem sfMpzBoundLe_budgetApi_7entries_semAt
+/-- **Parametric `semAt` All-7 TC Entry Total Memory-Safety Theorem** over caller's
+`(rawBase, extInv)` directly in `semAt Γ₀ (minFloor + tcMemSafeDagConst cfg.M * (fl + 1) *
+stepCost)`! -/
+theorem sfMpzBoundLe_budgetApi_7entries_semAt_rawExt
     {semL2 : Env → Env} {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
     (api : SfL2BudgetApi semL2 lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
       stepCost minFloor maxB semAt)
-    (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv) {Γ₀ : Env}
+    (cfg : SfTcMemSafeCfg) (rawBase : AllocMap)
+    (extInv : LkHeapMap → (BitVec 64 → Nat) → AllocMap → Mem 64 → Prop)
+    (extMono : ∀ {H0 H1 R0 A0 m0}, LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H1 →
+      extInv H0 R0 A0 m0 → extInv H1 R0 A0 m0)
+    (extFramed : ∀ {H0 R0 A0 m0}, extInv H0 R0 A0 m0 → LkExtFramed A0 (Eq m0))
+    (Ψ : CodeSpecEnv) {Γ₀ : Env}
     (hΓ₀ : Env.le (sfMpzBoundLeCompiledEnv Ψ) Γ₀)
-    (hAcc : cfg.hooks ≠ 0#64 → SfMemSafeAccelReachErrZeroOk cfg Ψ)
+    (hAcc : cfg.hooks ≠ 0#64 → SfMemSafeAccelReachExtOk cfg Ψ rawBase extInv)
     {fl : Nat} (hB : minFloor + tcMemSafeDagConst cfg.M * (fl + 1) * stepCost ≤ maxB) :
     let Γ := semAt Γ₀ (minFloor + tcMemSafeDagConst cfg.M * (fl + 1) * stepCost)
-    let invMs := SfTcMemSafeInvAtMemReachClean cfg Ψ
+    let invMs := SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv
     (∀ {H R A F d k e lp eE lps m Q}, k ≤ fl →
       invMs H R A F d k m → LiveExprIn H e eE → RcReachMs cfg.R_env R H e →
       LiveLpsIn H lp lps → HeapReach H (rcSupp cfg.R_env) lp →
@@ -1351,17 +1407,13 @@ theorem sfMpzBoundLe_budgetApi_7entries_semAt
     have h3 := Nat.mul_le_mul_right stepCost h1
     omega
   exact lkTcFullMemSafe_budgetApi_semAt api lkTcFullRecMod_fns_sub_lkSfTcEngineSccMod
-    (sfMpzBoundLe_lowerOps_semAt api cfg Ψ hΓ₀ hAcc h5le) (Nat.le_refl _)
+    (sfMpzBoundLe_lowerOps_semAt_rawExt api cfg rawBase extInv
+      (fun hle h => extMono hle h) (fun h => extFramed h) Ψ hΓ₀ hAcc h5le) (Nat.le_refl _)
     (fun k hk _ ex _ xs m Q X h => api.hbmono Γ₀ _ k hk ex.name ex.as ex.rs xs m Q X h) hB
 
-/-- **Master Unified (Plain + Mode-V) `semL2 Γ₀` All-7 TC Entry Total Memory-Safety Theorem
-(`sfMpzBoundLe_budgetApi_7entries`):**
-for ANY `api : SfL2BudgetApi semL2 lkSfTcEngineSccMod ...`, `Env.le (sfMpzBoundLeCompiledEnv Ψ) Γ₀`,
-and `fl` with `minFloor + tcMemSafeDagConst cfg.M * (fl + 1) * stepCost ≤ maxB`, ALL `7` top-level
-TC entry points (`check`, `ensure_sort`, `is_prop`, `is_def_eq`, `whnf`, `infer`,
-`ensure_sort_core`) hold **DIRECTLY IN `semL2 Γ₀`** with ZERO `Env.ofModuleRec` hypothesis and
-ZERO open structures! -/
-theorem sfMpzBoundLe_budgetApi_7entries
+/-- **Master Unified (Plain + Mode-V) `semAt` All-7 TC Entry Total Memory-Safety Theorem:**
+100% backwards-compatible specialization of `sfMpzBoundLe_budgetApi_7entries_semAt_rawExt`! -/
+theorem sfMpzBoundLe_budgetApi_7entries_semAt
     {semL2 : Env → Env} {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
     (api : SfL2BudgetApi semL2 lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
       stepCost minFloor maxB semAt)
@@ -1369,7 +1421,75 @@ theorem sfMpzBoundLe_budgetApi_7entries
     (hΓ₀ : Env.le (sfMpzBoundLeCompiledEnv Ψ) Γ₀)
     (hAcc : cfg.hooks ≠ 0#64 → SfMemSafeAccelReachErrZeroOk cfg Ψ)
     {fl : Nat} (hB : minFloor + tcMemSafeDagConst cfg.M * (fl + 1) * stepCost ≤ maxB) :
+    let Γ := semAt Γ₀ (minFloor + tcMemSafeDagConst cfg.M * (fl + 1) * stepCost)
     let invMs := SfTcMemSafeInvAtMemReachClean cfg Ψ
+    (∀ {H R A F d k e lp eE lps m Q}, k ≤ fl →
+      invMs H R A F d k m → LiveExprIn H e eE → RcReachMs cfg.R_env R H e →
+      LiveLpsIn H lp lps → HeapReach H (rcSupp cfg.R_env) lp →
+      (∀ r H' m', MsStep cfg.R_env R H H' →
+        invMs H' (if r = 0#64 then R else rcAdd1 R r) A F d k m' →
+        (r ≠ 0#64 → ∃ rE, LiveExprIn H' r rE) → Q (r, ()) m') →
+      Γ "lk_tc_check" t3 t1 (cfg.tc, e, lp, ()) m Q (fun _ _ _ _ => False)) ∧
+    (∀ {H R A F d k e s eE m Q}, k ≤ fl →
+      invMs H R A F d k m → LiveExprIn H e eE → RcReachMs cfg.R_env R H e →
+      LkLiveObjAtH H s → (s = 0#64 ∨ RcReachMs cfg.R_env R H s) →
+      (∀ r H' m', MsStep cfg.R_env R H H' →
+        invMs H' (if r = 0#64 then R else rcAdd1 R r) A F d k m' →
+        (r ≠ 0#64 → ∃ uE, LiveExprIn H' r (.sort uE)) → Q (r, ()) m') →
+      Γ "lk_tc_ensure_sort" t3 t1 (cfg.tc, e, s, ()) m Q (fun _ _ _ _ => False)) ∧
+    (∀ {H R A F d k e eE m Q}, k ≤ fl →
+      invMs H R A F d k m → LiveExprIn H e eE → RcReachMs cfg.R_env R H e →
+      (∀ res H' m', MsStep cfg.R_env R H H' → invMs H' R A F d k m' →
+        (res ≠ 2#32 → ∃ k' < k, invMs H' R A F d k' m') → Q (res, ()) m') →
+      Γ "lk_tc_is_prop" t2 [i32] (cfg.tc, e, ()) m Q (fun _ _ _ _ => False)) ∧
+    (∀ {H R A F d k t s tE sE m Q}, k ≤ fl →
+      invMs H R A F d k m → LiveExprIn H t tE → RcReachMs cfg.R_env R H t →
+      LiveExprIn H s sE → RcReachMs cfg.R_env R H s →
+      (∀ res H' m', MsStep cfg.R_env R H H' → invMs H' R A F d k m' → Q (res, ()) m') →
+      Γ "lk_tc_is_def_eq" t3 [i32] (cfg.tc, t, s, ()) m Q (fun _ _ _ _ => False)) ∧
+    (∀ {H R A F d k e eE m Q}, k ≤ fl →
+      invMs H R A F d k m → LiveExprIn H e eE → RcReachMs cfg.R_env R H e →
+      (∀ r H' m', MsStep cfg.R_env R H H' →
+        invMs H' (if r = 0#64 then R else rcAdd1 R r) A F d k m' →
+        (r ≠ 0#64 → ∃ rE, LiveExprIn H' r rE) → Q (r, ()) m') →
+      Γ "lk_tc_whnf" t2 t1 (cfg.tc, e, ()) m Q (fun _ _ _ _ => False)) ∧
+    (∀ {H R A F d k e eE m Q}, k ≤ fl →
+      invMs H R A F d k m → LiveExprIn H e eE → RcReachMs cfg.R_env R H e →
+      (∀ r H' m', MsStep cfg.R_env R H H' →
+        invMs H' (if r = 0#64 then R else rcAdd1 R r) A F d k m' →
+        (r ≠ 0#64 → ∃ k' < k, invMs H' (rcAdd1 R r) A F d k' m' ∧
+          ∃ rE, LiveExprIn H' r rE) → Q (r, ()) m') →
+      Γ "lk_tc_infer" t2 t1 (cfg.tc, e, ()) m Q (fun _ _ _ _ => False)) ∧
+    (∀ {H R A F d k e s eE m Q}, k ≤ fl →
+      invMs H R A F d k m → LiveExprIn H e eE → RcReachMs cfg.R_env R H e →
+      LkLiveObjAtH H s → (s = 0#64 ∨ RcReachMs cfg.R_env R H s) →
+      (∀ r H' m', MsStep cfg.R_env R H H' →
+        invMs H' (if r = 0#64 then R else rcAdd1 R r) A F d k m' →
+        (r ≠ 0#64 → ∃ uE, LiveExprIn H' r (.sort uE)) → Q (r, ()) m') →
+      Γ "lk_tc_ensure_sort_core" t3 t1 (cfg.tc, e, s, ()) m Q (fun _ _ _ _ => False)) :=
+  sfMpzBoundLe_budgetApi_7entries_semAt_rawExt api cfg AllocMap.empty
+    (sfDefaultHooksExtInv cfg Ψ) (fun hle h => sfDefaultHooksExtInv_mono hle h)
+    (fun h => sfDefaultHooksExtInv_framed h) Ψ hΓ₀
+    (fun hp => sfMemSafeAccelReachErrZeroOk_to_ext hp (hAcc hp)) hB
+
+/-- **Parametric `semL2 Γ₀` All-7 TC Entry Total Memory-Safety Theorem
+(`sfMpzBoundLe_budgetApi_7entries_rawExt`):**
+for ANY `api`, `rawBase`, monotone framed `extInv`, `hΓ₀`, and `fl` within `maxB`, ALL `7`
+top-level TC entry points hold directly in `semL2 Γ₀` over `SfTcMemSafeInvAtMemReachCleanEx`! -/
+theorem sfMpzBoundLe_budgetApi_7entries_rawExt
+    {semL2 : Env → Env} {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
+    (api : SfL2BudgetApi semL2 lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
+      stepCost minFloor maxB semAt)
+    (cfg : SfTcMemSafeCfg) (rawBase : AllocMap)
+    (extInv : LkHeapMap → (BitVec 64 → Nat) → AllocMap → Mem 64 → Prop)
+    (extMono : ∀ {H0 H1 R0 A0 m0}, LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H1 →
+      extInv H0 R0 A0 m0 → extInv H1 R0 A0 m0)
+    (extFramed : ∀ {H0 R0 A0 m0}, extInv H0 R0 A0 m0 → LkExtFramed A0 (Eq m0))
+    (Ψ : CodeSpecEnv) {Γ₀ : Env}
+    (hΓ₀ : Env.le (sfMpzBoundLeCompiledEnv Ψ) Γ₀)
+    (hAcc : cfg.hooks ≠ 0#64 → SfMemSafeAccelReachExtOk cfg Ψ rawBase extInv)
+    {fl : Nat} (hB : minFloor + tcMemSafeDagConst cfg.M * (fl + 1) * stepCost ≤ maxB) :
+    let invMs := SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv
     (∀ {H R A F d k e lp eE lps m Q}, k ≤ fl →
       invMs H R A F d k m → LiveExprIn H e eE → RcReachMs cfg.R_env R H e →
       LiveLpsIn H lp lps → HeapReach H (rcSupp cfg.R_env) lp →
@@ -1423,16 +1543,137 @@ theorem sfMpzBoundLe_budgetApi_7entries
     have h3 := Nat.mul_le_mul_right stepCost h1
     omega
   exact lkTcFullMemSafe_budgetApi api lkTcFullRecMod_fns_sub_lkSfTcEngineSccMod
-    (sfMpzBoundLe_lowerOps_semAt api cfg Ψ hΓ₀ hAcc h5le) (Nat.le_refl _)
+    (sfMpzBoundLe_lowerOps_semAt_rawExt api cfg rawBase extInv
+      (fun hle h => extMono hle h) (fun h => extFramed h) Ψ hΓ₀ hAcc h5le) (Nat.le_refl _)
     (fun k hk _ ex _ xs m Q X h => api.hbmono Γ₀ _ k hk ex.name ex.as ex.rs xs m Q X h) hB
+
+/-- **Parametric Plain-Mode (`cfg.hooks = 0#64`, `0` `hAcc`) `semL2 Γ₀` All-7 TC Entry Theorem
+(`sfMpzBoundLe_budgetApi_plain_7entries_rawExt`)** over caller's `(rawBase, extInv)`! -/
+theorem sfMpzBoundLe_budgetApi_plain_7entries_rawExt
+    {semL2 : Env → Env} {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
+    (api : SfL2BudgetApi semL2 lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
+      stepCost minFloor maxB semAt)
+    (cfg : SfTcMemSafeCfg) (rawBase : AllocMap)
+    (extInv : LkHeapMap → (BitVec 64 → Nat) → AllocMap → Mem 64 → Prop)
+    (extMono : ∀ {H0 H1 R0 A0 m0}, LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H1 →
+      extInv H0 R0 A0 m0 → extInv H1 R0 A0 m0)
+    (extFramed : ∀ {H0 R0 A0 m0}, extInv H0 R0 A0 m0 → LkExtFramed A0 (Eq m0))
+    (Ψ : CodeSpecEnv) {Γ₀ : Env}
+    (hPlain : cfg.hooks = 0#64)
+    (hΓ₀ : Env.le (sfMpzBoundLeCompiledEnv Ψ) Γ₀)
+    {fl : Nat} (hB : minFloor + tcMemSafeDagConst cfg.M * (fl + 1) * stepCost ≤ maxB) :
+    let invMs := SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv
+    (∀ {H R A F d k e lp eE lps m Q}, k ≤ fl →
+      invMs H R A F d k m → LiveExprIn H e eE → RcReachMs cfg.R_env R H e →
+      LiveLpsIn H lp lps → HeapReach H (rcSupp cfg.R_env) lp →
+      (∀ r H' m', MsStep cfg.R_env R H H' →
+        invMs H' (if r = 0#64 then R else rcAdd1 R r) A F d k m' →
+        (r ≠ 0#64 → ∃ rE, LiveExprIn H' r rE) → Q (r, ()) m') →
+      semL2 Γ₀ "lk_tc_check" t3 t1 (cfg.tc, e, lp, ()) m Q (fun _ _ _ _ => False)) ∧
+    (∀ {H R A F d k e s eE m Q}, k ≤ fl →
+      invMs H R A F d k m → LiveExprIn H e eE → RcReachMs cfg.R_env R H e →
+      LkLiveObjAtH H s → (s = 0#64 ∨ RcReachMs cfg.R_env R H s) →
+      (∀ r H' m', MsStep cfg.R_env R H H' →
+        invMs H' (if r = 0#64 then R else rcAdd1 R r) A F d k m' →
+        (r ≠ 0#64 → ∃ uE, LiveExprIn H' r (.sort uE)) → Q (r, ()) m') →
+      semL2 Γ₀ "lk_tc_ensure_sort" t3 t1 (cfg.tc, e, s, ()) m Q (fun _ _ _ _ => False)) ∧
+    (∀ {H R A F d k e eE m Q}, k ≤ fl →
+      invMs H R A F d k m → LiveExprIn H e eE → RcReachMs cfg.R_env R H e →
+      (∀ res H' m', MsStep cfg.R_env R H H' → invMs H' R A F d k m' →
+        (res ≠ 2#32 → ∃ k' < k, invMs H' R A F d k' m') → Q (res, ()) m') →
+      semL2 Γ₀ "lk_tc_is_prop" t2 [i32] (cfg.tc, e, ()) m Q (fun _ _ _ _ => False)) ∧
+    (∀ {H R A F d k t s tE sE m Q}, k ≤ fl →
+      invMs H R A F d k m → LiveExprIn H t tE → RcReachMs cfg.R_env R H t →
+      LiveExprIn H s sE → RcReachMs cfg.R_env R H s →
+      (∀ res H' m', MsStep cfg.R_env R H H' → invMs H' R A F d k m' → Q (res, ()) m') →
+      semL2 Γ₀ "lk_tc_is_def_eq" t3 [i32] (cfg.tc, t, s, ()) m Q (fun _ _ _ _ => False)) ∧
+    (∀ {H R A F d k e eE m Q}, k ≤ fl →
+      invMs H R A F d k m → LiveExprIn H e eE → RcReachMs cfg.R_env R H e →
+      (∀ r H' m', MsStep cfg.R_env R H H' →
+        invMs H' (if r = 0#64 then R else rcAdd1 R r) A F d k m' →
+        (r ≠ 0#64 → ∃ rE, LiveExprIn H' r rE) → Q (r, ()) m') →
+      semL2 Γ₀ "lk_tc_whnf" t2 t1 (cfg.tc, e, ()) m Q (fun _ _ _ _ => False)) ∧
+    (∀ {H R A F d k e eE m Q}, k ≤ fl →
+      invMs H R A F d k m → LiveExprIn H e eE → RcReachMs cfg.R_env R H e →
+      (∀ r H' m', MsStep cfg.R_env R H H' →
+        invMs H' (if r = 0#64 then R else rcAdd1 R r) A F d k m' →
+        (r ≠ 0#64 → ∃ k' < k, invMs H' (rcAdd1 R r) A F d k' m' ∧
+          ∃ rE, LiveExprIn H' r rE) → Q (r, ()) m') →
+      semL2 Γ₀ "lk_tc_infer" t2 t1 (cfg.tc, e, ()) m Q (fun _ _ _ _ => False)) ∧
+    (∀ {H R A F d k e s eE m Q}, k ≤ fl →
+      invMs H R A F d k m → LiveExprIn H e eE → RcReachMs cfg.R_env R H e →
+      LkLiveObjAtH H s → (s = 0#64 ∨ RcReachMs cfg.R_env R H s) →
+      (∀ r H' m', MsStep cfg.R_env R H H' →
+        invMs H' (if r = 0#64 then R else rcAdd1 R r) A F d k m' →
+        (r ≠ 0#64 → ∃ uE, LiveExprIn H' r (.sort uE)) → Q (r, ()) m') →
+      semL2 Γ₀ "lk_tc_ensure_sort_core" t3 t1 (cfg.tc, e, s, ()) m Q (fun _ _ _ _ => False)) :=
+  sfMpzBoundLe_budgetApi_7entries_rawExt api cfg rawBase extInv
+    (fun hle h => extMono hle h) (fun h => extFramed h) Ψ hΓ₀ (fun h => absurd hPlain h) hB
+
+/-- **Master Unified (Plain + Mode-V) `semL2 Γ₀` All-7 TC Entry Total Memory-Safety Theorem
+(`sfMpzBoundLe_budgetApi_7entries`):**
+100% backwards-compatible specialization of `sfMpzBoundLe_budgetApi_7entries_rawExt`! -/
+theorem sfMpzBoundLe_budgetApi_7entries
+    {semL2 : Env → Env} {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
+    (api : SfL2BudgetApi semL2 lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
+      stepCost minFloor maxB semAt)
+    (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv) {Γ₀ : Env}
+    (hΓ₀ : Env.le (sfMpzBoundLeCompiledEnv Ψ) Γ₀)
+    (hAcc : cfg.hooks ≠ 0#64 → SfMemSafeAccelReachErrZeroOk cfg Ψ)
+    {fl : Nat} (hB : minFloor + tcMemSafeDagConst cfg.M * (fl + 1) * stepCost ≤ maxB) :
+    let invMs := SfTcMemSafeInvAtMemReachClean cfg Ψ
+    (∀ {H R A F d k e lp eE lps m Q}, k ≤ fl →
+      invMs H R A F d k m → LiveExprIn H e eE → RcReachMs cfg.R_env R H e →
+      LiveLpsIn H lp lps → HeapReach H (rcSupp cfg.R_env) lp →
+      (∀ r H' m', MsStep cfg.R_env R H H' →
+        invMs H' (if r = 0#64 then R else rcAdd1 R r) A F d k m' →
+        (r ≠ 0#64 → ∃ rE, LiveExprIn H' r rE) → Q (r, ()) m') →
+      semL2 Γ₀ "lk_tc_check" t3 t1 (cfg.tc, e, lp, ()) m Q (fun _ _ _ _ => False)) ∧
+    (∀ {H R A F d k e s eE m Q}, k ≤ fl →
+      invMs H R A F d k m → LiveExprIn H e eE → RcReachMs cfg.R_env R H e →
+      LkLiveObjAtH H s → (s = 0#64 ∨ RcReachMs cfg.R_env R H s) →
+      (∀ r H' m', MsStep cfg.R_env R H H' →
+        invMs H' (if r = 0#64 then R else rcAdd1 R r) A F d k m' →
+        (r ≠ 0#64 → ∃ uE, LiveExprIn H' r (.sort uE)) → Q (r, ()) m') →
+      semL2 Γ₀ "lk_tc_ensure_sort" t3 t1 (cfg.tc, e, s, ()) m Q (fun _ _ _ _ => False)) ∧
+    (∀ {H R A F d k e eE m Q}, k ≤ fl →
+      invMs H R A F d k m → LiveExprIn H e eE → RcReachMs cfg.R_env R H e →
+      (∀ res H' m', MsStep cfg.R_env R H H' → invMs H' R A F d k m' →
+        (res ≠ 2#32 → ∃ k' < k, invMs H' R A F d k' m') → Q (res, ()) m') →
+      semL2 Γ₀ "lk_tc_is_prop" t2 [i32] (cfg.tc, e, ()) m Q (fun _ _ _ _ => False)) ∧
+    (∀ {H R A F d k t s tE sE m Q}, k ≤ fl →
+      invMs H R A F d k m → LiveExprIn H t tE → RcReachMs cfg.R_env R H t →
+      LiveExprIn H s sE → RcReachMs cfg.R_env R H s →
+      (∀ res H' m', MsStep cfg.R_env R H H' → invMs H' R A F d k m' → Q (res, ()) m') →
+      semL2 Γ₀ "lk_tc_is_def_eq" t3 [i32] (cfg.tc, t, s, ()) m Q (fun _ _ _ _ => False)) ∧
+    (∀ {H R A F d k e eE m Q}, k ≤ fl →
+      invMs H R A F d k m → LiveExprIn H e eE → RcReachMs cfg.R_env R H e →
+      (∀ r H' m', MsStep cfg.R_env R H H' →
+        invMs H' (if r = 0#64 then R else rcAdd1 R r) A F d k m' →
+        (r ≠ 0#64 → ∃ rE, LiveExprIn H' r rE) → Q (r, ()) m') →
+      semL2 Γ₀ "lk_tc_whnf" t2 t1 (cfg.tc, e, ()) m Q (fun _ _ _ _ => False)) ∧
+    (∀ {H R A F d k e eE m Q}, k ≤ fl →
+      invMs H R A F d k m → LiveExprIn H e eE → RcReachMs cfg.R_env R H e →
+      (∀ r H' m', MsStep cfg.R_env R H H' →
+        invMs H' (if r = 0#64 then R else rcAdd1 R r) A F d k m' →
+        (r ≠ 0#64 → ∃ k' < k, invMs H' (rcAdd1 R r) A F d k' m' ∧
+          ∃ rE, LiveExprIn H' r rE) → Q (r, ()) m') →
+      semL2 Γ₀ "lk_tc_infer" t2 t1 (cfg.tc, e, ()) m Q (fun _ _ _ _ => False)) ∧
+    (∀ {H R A F d k e s eE m Q}, k ≤ fl →
+      invMs H R A F d k m → LiveExprIn H e eE → RcReachMs cfg.R_env R H e →
+      LkLiveObjAtH H s → (s = 0#64 ∨ RcReachMs cfg.R_env R H s) →
+      (∀ r H' m', MsStep cfg.R_env R H H' →
+        invMs H' (if r = 0#64 then R else rcAdd1 R r) A F d k m' →
+        (r ≠ 0#64 → ∃ uE, LiveExprIn H' r (.sort uE)) → Q (r, ()) m') →
+      semL2 Γ₀ "lk_tc_ensure_sort_core" t3 t1 (cfg.tc, e, s, ()) m Q (fun _ _ _ _ => False)) :=
+  sfMpzBoundLe_budgetApi_7entries_rawExt api cfg AllocMap.empty
+    (sfDefaultHooksExtInv cfg Ψ) (fun hle h => sfDefaultHooksExtInv_mono hle h)
+    (fun h => sfDefaultHooksExtInv_framed h) Ψ hΓ₀
+    (fun hp => sfMemSafeAccelReachErrZeroOk_to_ext hp (hAcc hp)) hB
 
 /-- **Master Plain-Mode (`cfg.hooks = 0#64`) `semL2 Γ₀` All-7 TC Entry Total Memory-Safety Theorem
 (`sfMpzBoundLe_budgetApi_plain_7entries`):**
-for ANY `api : SfL2BudgetApi semL2 lkSfTcEngineSccMod ...`, `Env.le (sfMpzBoundLeCompiledEnv Ψ) Γ₀`,
-and `fl` with `minFloor + tcMemSafeDagConst cfg.M * (fl + 1) * stepCost ≤ maxB`, ALL `7` top-level
-TC entry points (`check`, `ensure_sort`, `is_prop`, `is_def_eq`, `whnf`, `infer`,
-`ensure_sort_core`) hold **DIRECTLY IN `semL2 Γ₀`** with ZERO `hAcc`, ZERO `Env.ofModuleRec`,
-ZERO MPZ boundary hypotheses, and ZERO open structures! -/
+100% backwards-compatible specialization of `sfMpzBoundLe_budgetApi_plain_7entries_rawExt`! -/
 theorem sfMpzBoundLe_budgetApi_plain_7entries
     {semL2 : Env → Env} {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
     (api : SfL2BudgetApi semL2 lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
@@ -1486,14 +1727,20 @@ theorem sfMpzBoundLe_budgetApi_plain_7entries
         invMs H' (if r = 0#64 then R else rcAdd1 R r) A F d k m' →
         (r ≠ 0#64 → ∃ uE, LiveExprIn H' r (.sort uE)) → Q (r, ()) m') →
       semL2 Γ₀ "lk_tc_ensure_sort_core" t3 t1 (cfg.tc, e, s, ()) m Q (fun _ _ _ _ => False)) :=
-  sfMpzBoundLe_budgetApi_7entries api cfg Ψ hΓ₀ (fun h => absurd hPlain h) hB
+  sfMpzBoundLe_budgetApi_plain_7entries_rawExt api cfg AllocMap.empty
+    (sfDefaultHooksExtInv cfg Ψ) (fun hle h => sfDefaultHooksExtInv_mono hle h)
+    (fun h => sfDefaultHooksExtInv_framed h) Ψ hPlain hΓ₀ hB
 
 end
 
 -- 100% direct `#assert_std3` on EVERY public declaration:
 #assert_std3 sfMpzBoundLe_lift_nonUnfold_externs
+#assert_std3 sfMpzBoundLe_lowerOps_semAt_rawExt
 #assert_std3 sfMpzBoundLe_lowerOps_semAt
+#assert_std3 sfMpzBoundLe_budgetApi_7entries_semAt_rawExt
 #assert_std3 sfMpzBoundLe_budgetApi_7entries_semAt
+#assert_std3 sfMpzBoundLe_budgetApi_7entries_rawExt
+#assert_std3 sfMpzBoundLe_budgetApi_plain_7entries_rawExt
 #assert_std3 sfMpzBoundLe_budgetApi_7entries
 #assert_std3 sfMpzBoundLe_budgetApi_plain_7entries
 
