@@ -22,8 +22,6 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.WPLemmas
 import Kraken.Separation
 import Init.Data.Rat.Lemmas
-import Init.Grind.Ordered.Rat
-import Init.Omega
 
 /-!
 # Pure Complex Ball-Inclusion, Spatial, & Scratch Helpers for `acb` (`Flint/Proofs/AcbMath.lean`)
@@ -55,6 +53,67 @@ open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Spec
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext
 
+private local instance : Std.Associative (α := CReal) (· + ·) := ⟨CReal.add_assoc⟩
+private local instance : Std.Commutative (α := CReal) (· + ·) := ⟨CReal.add_comm⟩
+private local instance : Std.Associative (α := CReal) (· * ·) := ⟨CReal.mul_assoc⟩
+private local instance : Std.Commutative (α := CReal) (· * ·) := ⟨CReal.mul_comm⟩
+
+private theorem cr_half_mul_two : CReal.ofRat (1 / 2) * CReal.ofRat 2 = 1 := by
+  rw [← CReal.ofRat_mul, r_half_mul_two]; rfl
+
+private theorem cr_half_mul_add_self (x : CReal) : CReal.ofRat (1 / 2) * (x + x) = x := by
+  rw [CReal.mul_add, cr_half_add_half]
+
+private theorem cr_zero_div (x : CReal) : (0 : CReal) / x = 0 := by
+  rw [CReal.div_eq_mul_inv, CReal.zero_mul]
+
+private theorem cr_inv_neg {x : CReal} (hx : x ≠ 0) : (-x)⁻¹ = -x⁻¹ := by
+  have hnx : -x ≠ 0 := fun h0 => hx (by
+    have h := congrArg Neg.neg h0; rwa [CReal.neg_neg, CReal.neg_zero] at h)
+  have h1 : (-x) * (-x⁻¹) = 1 := by
+    rw [CReal.neg_mul, CReal.mul_neg, CReal.neg_neg, CReal.mul_inv_cancel hx]
+  have h2 := congrArg ((-x)⁻¹ * ·) h1
+  rw [← CReal.mul_assoc, CReal.inv_mul_cancel hnx, CReal.one_mul, CReal.mul_one] at h2
+  exact h2.symm
+
+private theorem cr_div_neg {a b : CReal} (hb : b ≠ 0) : a / (-b) = -(a / b) := by
+  rw [CReal.div_eq_mul_inv, CReal.div_eq_mul_inv, cr_inv_neg hb, CReal.mul_neg]
+
+private theorem cr_neg_div (a b : CReal) : (-a) / b = -(a / b) := by
+  rw [CReal.div_eq_mul_inv, CReal.div_eq_mul_inv, CReal.neg_mul]
+
+private theorem cr_inv_mul_eq {a b : CReal} (ha : a ≠ 0) (hb : b ≠ 0) :
+    (a * b)⁻¹ = a⁻¹ * b⁻¹ := by
+  have hab : a * b ≠ 0 := fun h0 =>
+    (CReal.mul_eq_zero_iff.mp h0).elim ha hb
+  have h1 : (a * b) * (a⁻¹ * b⁻¹) = 1 := by
+    rw [show a * b * (a⁻¹ * b⁻¹) = (a * a⁻¹) * (b * b⁻¹) by ac_rfl,
+      CReal.mul_inv_cancel ha, CReal.mul_inv_cancel hb, CReal.mul_one]
+  have h2 := congrArg ((a * b)⁻¹ * ·) h1
+  rw [← CReal.mul_assoc, CReal.inv_mul_cancel hab, CReal.one_mul, CReal.mul_one] at h2
+  exact h2.symm
+
+private theorem cr_one_div_div {a b : CReal} (ha : a ≠ 0) (hb : b ≠ 0) :
+    1 / (a / b) = b / a := by
+  rw [CReal.div_eq_mul_inv, CReal.div_eq_mul_inv, CReal.div_eq_mul_inv, CReal.one_mul]
+  have hbi : b⁻¹ ≠ 0 := fun h0 => by
+    have h := CReal.mul_inv_cancel hb; rw [h0, CReal.mul_zero] at h
+    exact CReal.one_ne_zero h.symm
+  rw [cr_inv_mul_eq ha hbi, CReal.inv_inv, CReal.mul_comm]
+
+private theorem cr_eq_div_of_mul_eq {a b c : CReal} (hb : b ≠ 0) (h : b * a = c) :
+    a = c / b := by
+  rw [CReal.div_eq_mul_inv, ← h, CReal.mul_comm b a, CReal.mul_assoc,
+    CReal.mul_inv_cancel hb, CReal.mul_one]
+
+private theorem cr_le_neg_of_neg_le {a b : CReal} (h : -a ≤ b) : -b ≤ a := by
+  have h1 := CReal.neg_le_neg h; rwa [CReal.neg_neg] at h1
+
+private theorem cr_sq_add_one_ne_zero (a : CReal) : (1 : CReal) + a * a ≠ 0 := by
+  have hpos : (0 : CReal) < 1 + a * a :=
+    cr_lt_of_lt_of_le CReal.zero_lt_one (cr_self_le_add (CReal.sq_nonneg a))
+  exact hpos.2.symm
+
 public section
 
 /-! ## 1. `ArbAt` / `AcbAt`, & Scratch Region Helpers -/
@@ -65,10 +124,14 @@ theorem acbCtxPtrs_sub_bounds {scrPtr : BitVec 64} {scrCap used : Nat}
     scrCap - used < 2 ^ 58 ∧
     0 < (scrPtr + BitVec.ofNat 64 used).toNat ∧
     (scrPtr + BitVec.ofNat 64 used).toNat + (scrCap - used) < 2 ^ 64 := by
+  have hused64 : used < 2 ^ 64 := Nat.lt_trans (Nat.lt_of_le_of_lt hle hcap) (by decide)
+  have hsum : scrPtr.toNat + used < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.add_le_add_left hle _) hfit
   have hadd : (scrPtr + BitVec.ofNat 64 used).toNat = scrPtr.toNat + used := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)]
-  exact ⟨by omega, by omega, by omega⟩
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hused64, Nat.mod_eq_of_lt hsum]
+  rw [hadd, Nat.add_assoc, Nat.add_sub_of_le hle]
+  exact ⟨Nat.lt_of_le_of_lt (Nat.sub_le scrCap used) hcap,
+    Nat.lt_of_lt_of_le hpos (Nat.le_add_right _ _), hfit⟩
 
 theorem arbAt_unpack {st : PoolState} {p : BitVec 64} {v : ArbVal}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (ArbAt st p v ⋆ R) m) :
@@ -305,10 +368,7 @@ theorem acbVal_contains_indet (w : CComplex) :
 
 theorem arbVal_contains_point_iff (q : Rat) (x : CReal) :
     (ArbVal.ball (RatBall.point q)).contains x ↔ x = CReal.ofRat q := by
-  simp only [ArbVal.contains, CReal.inBall, RatBall.point]
-  have h1 : q - 0 = q := by grind
-  have h2 : q + 0 = q := by grind
-  rw [h1, h2]
+  simp only [ArbVal.contains, CReal.inBall, RatBall.point, r_sub_zero, Rat.add_zero]
   exact ⟨fun ⟨hlo, hhi⟩ => CReal.le_antisymm hhi hlo,
          fun h => h ▸ ⟨CReal.le_refl _, CReal.le_refl _⟩⟩
 
@@ -347,18 +407,23 @@ theorem acbVal_disjoint_of_part {vx vy : AcbVal}
   · exact h2 w.2 ⟨hx.2, hy.2⟩
 
 theorem dyadicVal_one_neg1 : dyadicVal 1 (-1) = 1 / 2 := by
-  unfold dyadicVal; grind
+  unfold dyadicVal
+  simp only [show ¬ ((0 : Int) ≤ -1) by decide, ↓reduceIte,
+    show (-(-1 : Int)).toNat = 1 by decide, Rat.pow_one]
+  rfl
 
 theorem dyadicVal_one_pos1 : dyadicVal 1 1 = 2 := by
-  unfold dyadicVal; grind
+  unfold dyadicVal
+  simp only [show (0 : Int) ≤ 1 by decide, ↓reduceIte,
+    show (1 : Int).toNat = 1 by decide, Rat.pow_one, Rat.intCast_one, Rat.one_mul]
 
 theorem creal_mul_dyadic_neg1 (x : CReal) :
     x * CReal.ofRat (dyadicVal 1 (-1)) = CReal.ofRat (1 / 2) * x := by
-  rw [dyadicVal_one_neg1]; grind
+  rw [dyadicVal_one_neg1, CReal.mul_comm]
 
 theorem creal_mul_dyadic_pos1 (x : CReal) :
     x * CReal.ofRat (dyadicVal 1 1) = CReal.ofRat 2 * x := by
-  rw [dyadicVal_one_pos1]; grind
+  rw [dyadicVal_one_pos1, CReal.mul_comm]
 
 theorem bv64_sext32_neg1_toInt : (BitVec.signExtend 64 (-1 : BitVec 32)).toInt = -1 := by decide
 
@@ -397,10 +462,14 @@ theorem arb_fallback_mag_upper {v : ArbVal} {mv : ArfVal} {rv m1 m2 : Option Rat
       simp only [magAddOpt, magLe] at hm2
       refine ⟨b, rfl, fun x hx => ?_⟩
       simp only [ArbVal.contains, CReal.inBall] at hx
+      have hsym := r_abs_sym b.mid
       have hloRat : -R ≤ b.mid - b.rad := by
-        unfold Rat.abs at hm1; split at hm1 <;> grind
-      have hhiRat : b.mid + b.rad ≤ R := by
-        unfold Rat.abs at hm1; split at hm1 <;> grind
+        have h1 : -(s1 + b.rad) ≤ b.mid - b.rad := by
+          rw [Rat.neg_add, Rat.sub_eq_add_neg]
+          exact r_add_le (Rat.le_trans (Rat.neg_le_neg hm1) hsym.1) Rat.le_refl
+        exact Rat.le_trans (Rat.neg_le_neg hm2) h1
+      have hhiRat : b.mid + b.rad ≤ R :=
+        Rat.le_trans (r_add_le (Rat.le_trans hsym.2 hm1) Rat.le_refl) hm2
       have hlo := (CReal.ofRat_le_iff (-R) (b.mid - b.rad)).mpr hloRat
       have hhi := (CReal.ofRat_le_iff (b.mid + b.rad) R).mpr hhiRat
       rw [CReal.ofRat_neg] at hlo
@@ -409,10 +478,7 @@ theorem arb_fallback_mag_upper {v : ArbVal} {mv : ArfVal} {rv m1 m2 : Option Rat
 theorem arb_zero_mag_ball_contains {R : Rat} (hR : 0 ≤ R) {x : CReal}
     (hlo : -CReal.ofRat R ≤ x) (hhi : x ≤ CReal.ofRat R) :
     (ArbVal.ball ⟨0, R, hR⟩).contains x := by
-  simp only [ArbVal.contains, CReal.inBall]
-  have h1 : (0 : Rat) - R = -R := by grind
-  have h2 : (0 : Rat) + R = R := by grind
-  rw [h1, h2, CReal.ofRat_neg]
+  simp only [ArbVal.contains, CReal.inBall, r_zero_sub, Rat.zero_add, CReal.ofRat_neg]
   exact ⟨hlo, hhi⟩
 
 /-! ## 3. Pure Algebraic Complex Arithmetic & Square Root Soundness -/
@@ -429,19 +495,31 @@ theorem cComplex_normSq_pos {w : CComplex} (hw : w ≠ (0, 0)) :
 theorem cComplexInv_real_eq {a : CReal} (ha : a ≠ 0) :
     cComplexInv (a, 0) = (1 / a, 0) := by
   unfold cComplexInv
-  apply Prod.ext <;> dsimp only <;> grind
+  apply Prod.ext <;> dsimp only
+  · rw [CReal.mul_zero, CReal.add_zero, CReal.div_eq_mul_inv, CReal.div_eq_mul_inv,
+      CReal.one_mul, cr_inv_mul_eq ha ha, ← CReal.mul_assoc, CReal.mul_inv_cancel ha,
+      CReal.one_mul]
+  · rw [CReal.neg_zero, cr_zero_div]
 
 theorem cComplexDiv_real_eq {u : CComplex} {c : CReal} (hc : c ≠ 0) :
     cComplexDiv u (c, 0) = (u.1 / c, u.2 / c) := by
-  unfold cComplexDiv cComplexInv CComplex.cMul
-  apply Prod.ext <;> dsimp only <;> grind
+  unfold cComplexDiv
+  rw [cComplexInv_real_eq hc]
+  unfold CComplex.cMul
+  apply Prod.ext <;> dsimp only
+  · rw [CReal.mul_zero, CReal.sub_zero, CReal.div_eq_mul_inv, CReal.div_eq_mul_inv, CReal.one_mul]
+  · rw [CReal.mul_zero, CReal.zero_add, CReal.div_eq_mul_inv, CReal.div_eq_mul_inv, CReal.one_mul]
 
 theorem cComplexDiv_general_eq (u v : CComplex) :
     cComplexDiv u v =
       ((u.1 * v.1 + u.2 * v.2) / (v.1 * v.1 + v.2 * v.2),
        (u.2 * v.1 - u.1 * v.2) / (v.1 * v.1 + v.2 * v.2)) := by
   unfold cComplexDiv cComplexInv CComplex.cMul
-  apply Prod.ext <;> dsimp only <;> grind
+  apply Prod.ext <;> dsimp only
+  · simp only [CReal.div_eq_mul_inv, CReal.neg_mul, CReal.mul_neg, CReal.sub_eq_add_neg,
+      CReal.neg_neg, CReal.add_mul, CReal.mul_assoc]
+  · simp only [CReal.div_eq_mul_inv, CReal.neg_mul, CReal.mul_neg, CReal.sub_eq_add_neg,
+      CReal.add_mul, CReal.mul_assoc, CReal.add_comm]
 
 theorem cComplexPow_zero (z : CComplex) : cComplexPow z 0 = (1, 0) := rfl
 
@@ -464,18 +542,8 @@ theorem cSqrt_one : cSqrt 1 = 1 := by
   apply CReal.eq_of_sq_eq (cSqrt_nonneg 1) CReal.zero_lt_one.1
   rw [cSqrt_mul_self CReal.zero_lt_one.1, CReal.mul_one]
 
-theorem creal_inv_pos {x : CReal} (hx : (0 : CReal) < x) : (0 : CReal) < x⁻¹ := by
-  cases CReal.le_total 0 x⁻¹ with
-  | inl h =>
-    refine ⟨h, fun h0 => ?_⟩
-    have hc := CReal.mul_inv_cancel hx.2.symm
-    rw [← h0, CReal.mul_zero] at hc
-    exact CReal.one_ne_zero hc.symm
-  | inr h =>
-    have hm := CReal.mul_le_mul_of_nonneg_left h hx.1
-    rw [CReal.mul_inv_cancel hx.2.symm, CReal.mul_zero] at hm
-    exact absurd hm (fun hle =>
-      CReal.one_ne_zero (CReal.le_antisymm hle CReal.zero_lt_one.1))
+theorem creal_inv_pos {x : CReal} (hx : (0 : CReal) < x) : (0 : CReal) < x⁻¹ :=
+  cr_inv_pos hx
 
 theorem creal_div_pos {a b : CReal} (ha : (0 : CReal) < a) (hb : (0 : CReal) < b) :
     (0 : CReal) < a / b := by
@@ -488,9 +556,8 @@ theorem cSqrt_sq_of_nonneg {x : CReal} (hx : 0 ≤ x) : cSqrt (x * x) = x := by
   exact cSqrt_mul_self (CReal.sq_nonneg x)
 
 theorem cSqrt_sq_of_nonpos {x : CReal} (hx : x ≤ 0) : cSqrt (x * x) = -x := by
-  have hnn : 0 ≤ -x := by grind
-  apply CReal.eq_of_sq_eq (cSqrt_nonneg _) hnn
-  rw [cSqrt_mul_self (CReal.sq_nonneg x)]; grind
+  apply CReal.eq_of_sq_eq (cSqrt_nonneg _) (cr_neg_nonneg hx)
+  rw [cSqrt_mul_self (CReal.sq_nonneg x), CReal.neg_mul, CReal.mul_neg, CReal.neg_neg]
 
 theorem cSqrt_pos_of_pos {x : CReal} (hx : (0 : CReal) < x) : (0 : CReal) < cSqrt x := by
   refine ⟨cSqrt_nonneg x, fun h0 => ?_⟩
@@ -523,7 +590,7 @@ theorem cComplexAbs_ge_re (w : CComplex) : w.1 ≤ cComplexAbs w := by
   cases CReal.le_total 0 w.1 with
   | inl hnn =>
     have hsq : w.1 * w.1 ≤ cComplexAbs w * cComplexAbs w := by
-      rw [cComplexAbs_sq]; have := CReal.sq_nonneg w.2; grind
+      rw [cComplexAbs_sq]; exact cr_self_le_add (CReal.sq_nonneg w.2)
     have hle := cSqrt_le_of_nonneg_le_sq (CReal.sq_nonneg w.1) (cComplexAbs_nonneg w) hsq
     rwa [cSqrt_sq_of_nonneg hnn] at hle
   | inr hnp => exact CReal.le_trans hnp (cComplexAbs_nonneg w)
@@ -531,15 +598,18 @@ theorem cComplexAbs_ge_re (w : CComplex) : w.1 ≤ cComplexAbs w := by
 theorem cComplexAbs_ge_neg_re (w : CComplex) : -w.1 ≤ cComplexAbs w := by
   have h := cComplexAbs_ge_re (-w.1, w.2)
   have heq : cComplexAbs (-w.1, w.2) = cComplexAbs w := by
-    unfold cComplexAbs; congr 1; dsimp only; grind
+    unfold cComplexAbs; congr 1; dsimp only
+    rw [CReal.neg_mul, CReal.mul_neg, CReal.neg_neg]
   rwa [heq] at h
 
 theorem cComplexSqrt_zero : cComplexSqrt (0, 0) = (0, 0) := by
   unfold cComplexSqrt cComplexAbs
-  have h0 : (0 : CReal) * 0 + 0 * 0 = 0 := by grind
+  have h0 : (0 : CReal) * 0 + 0 * 0 = 0 := by rw [CReal.mul_zero, CReal.add_zero]
   have hr : cSqrt ((0 : CReal) * 0 + 0 * 0) = 0 := by rw [h0, cSqrt_zero]
-  have h1 : CReal.ofRat (1 / 2) * (cSqrt ((0 : CReal) * 0 + 0 * 0) + 0) = 0 := by rw [hr]; grind
-  have h2 : CReal.ofRat (1 / 2) * (cSqrt ((0 : CReal) * 0 + 0 * 0) - 0) = 0 := by rw [hr]; grind
+  have h1 : CReal.ofRat (1 / 2) * (cSqrt ((0 : CReal) * 0 + 0 * 0) + 0) = 0 := by
+    rw [hr, CReal.add_zero, CReal.mul_zero]
+  have h2 : CReal.ofRat (1 / 2) * (cSqrt ((0 : CReal) * 0 + 0 * 0) - 0) = 0 := by
+    rw [hr, CReal.sub_zero, CReal.mul_zero]
   dsimp only
   simp only [CReal.le_refl, ↓reduceIte]
   rw [h1, h2, cSqrt_zero]
@@ -547,10 +617,12 @@ theorem cComplexSqrt_zero : cComplexSqrt (0, 0) = (0, 0) := by
 theorem cComplexSqrt_real_pos {a : CReal} (ha : (0 : CReal) < a) :
     cComplexSqrt (a, 0) = (cSqrt a, 0) := by
   unfold cComplexSqrt cComplexAbs
-  have hsq : a * a + (0 : CReal) * 0 = a * a := by grind
+  have hsq : a * a + (0 : CReal) * 0 = a * a := by rw [CReal.mul_zero, CReal.add_zero]
   have hr : cSqrt (a * a + (0 : CReal) * 0) = a := by rw [hsq]; exact cSqrt_sq_of_nonneg ha.1
-  have h1 : CReal.ofRat (1 / 2) * (cSqrt (a * a + (0 : CReal) * 0) + a) = a := by rw [hr]; grind
-  have h2 : CReal.ofRat (1 / 2) * (cSqrt (a * a + (0 : CReal) * 0) - a) = 0 := by rw [hr]; grind
+  have h1 : CReal.ofRat (1 / 2) * (cSqrt (a * a + (0 : CReal) * 0) + a) = a := by
+    rw [hr, cr_half_mul_add_self]
+  have h2 : CReal.ofRat (1 / 2) * (cSqrt (a * a + (0 : CReal) * 0) - a) = 0 := by
+    rw [hr, CReal.sub_self, CReal.mul_zero]
   dsimp only
   simp only [CReal.le_refl, ↓reduceIte]
   rw [h1, h2, cSqrt_zero]
@@ -558,10 +630,12 @@ theorem cComplexSqrt_real_pos {a : CReal} (ha : (0 : CReal) < a) :
 theorem cComplexSqrt_real_neg {a : CReal} (ha : a < 0) :
     cComplexSqrt (a, 0) = (0, cSqrt (-a)) := by
   unfold cComplexSqrt cComplexAbs
-  have hsq : a * a + (0 : CReal) * 0 = a * a := by grind
+  have hsq : a * a + (0 : CReal) * 0 = a * a := by rw [CReal.mul_zero, CReal.add_zero]
   have hr : cSqrt (a * a + (0 : CReal) * 0) = -a := by rw [hsq]; exact cSqrt_sq_of_nonpos ha.1
-  have h1 : CReal.ofRat (1 / 2) * (cSqrt (a * a + (0 : CReal) * 0) + a) = 0 := by rw [hr]; grind
-  have h2 : CReal.ofRat (1 / 2) * (cSqrt (a * a + (0 : CReal) * 0) - a) = -a := by rw [hr]; grind
+  have h1 : CReal.ofRat (1 / 2) * (cSqrt (a * a + (0 : CReal) * 0) + a) = 0 := by
+    rw [hr, CReal.neg_add_cancel, CReal.mul_zero]
+  have h2 : CReal.ofRat (1 / 2) * (cSqrt (a * a + (0 : CReal) * 0) - a) = -a := by
+    rw [hr, CReal.sub_eq_add_neg, cr_half_mul_add_self]
   dsimp only
   simp only [CReal.le_refl, ↓reduceIte]
   rw [h1, h2, cSqrt_zero]
@@ -577,26 +651,37 @@ theorem cComplexSqrt_uv_prod (w : CComplex) :
   let u := cSqrt (CReal.ofRat (1 / 2) * (r + w.1))
   let v := cSqrt (CReal.ofRat (1 / 2) * (r - w.1))
   have hrp : 0 ≤ CReal.ofRat (1 / 2) * (r + w.1) := by
-    have := cComplexAbs_ge_neg_re w
-    have h1 : 0 ≤ r + w.1 := by grind
-    exact CReal.mul_nonneg ((CReal.ofRat_le_iff 0 (1 / 2)).mpr (by grind)) h1
-  have hrm : 0 ≤ CReal.ofRat (1 / 2) * (r - w.1) := by
-    have := cComplexAbs_ge_re w
-    have h1 : 0 ≤ r - w.1 := by grind
-    exact CReal.mul_nonneg ((CReal.ofRat_le_iff 0 (1 / 2)).mpr (by grind)) h1
+    have h1 : 0 ≤ r + w.1 := by
+      have h := CReal.add_le_add_right w.1 (cComplexAbs_ge_neg_re w)
+      rwa [CReal.neg_add_cancel] at h
+    exact CReal.mul_nonneg cr_ofRat_half_pos.1 h1
+  have hrm : 0 ≤ CReal.ofRat (1 / 2) * (r - w.1) :=
+    CReal.mul_nonneg cr_ofRat_half_pos.1 (CReal.sub_nonneg_iff.mpr (cComplexAbs_ge_re w))
   have hu2 : u * u = CReal.ofRat (1 / 2) * (r + w.1) := cSqrt_mul_self hrp
   have hv2 : v * v = CReal.ofRat (1 / 2) * (r - w.1) := cSqrt_mul_self hrm
   have hr2 : r * r = w.1 * w.1 + w.2 * w.2 := cComplexAbs_sq w
   have h2uv_nn : 0 ≤ CReal.ofRat 2 * u * v :=
-    CReal.mul_nonneg
-      (CReal.mul_nonneg ((CReal.ofRat_le_iff 0 2).mpr (by decide)) (cSqrt_nonneg _))
-      (cSqrt_nonneg _)
-  have h2uv_sq : (CReal.ofRat 2 * u * v) * (CReal.ofRat 2 * u * v) = w.2 * w.2 := by grind
+    CReal.mul_nonneg (CReal.mul_nonneg cr_ofRat_two_pos.1 (cSqrt_nonneg _)) (cSqrt_nonneg _)
+  have hdiff : (r + w.1) * (r - w.1) = w.2 * w.2 := by
+    rw [CReal.add_mul, CReal.mul_sub, CReal.mul_sub, hr2, CReal.sub_eq_add_neg,
+      CReal.sub_eq_add_neg,
+      show w.1 * w.1 + w.2 * w.2 + -(r * w.1) + (w.1 * r + -(w.1 * w.1)) =
+        w.2 * w.2 + (w.1 * w.1 + -(w.1 * w.1)) + (-(r * w.1) + r * w.1) by ac_rfl,
+      CReal.add_neg_cancel, CReal.neg_add_cancel, CReal.add_zero, CReal.add_zero]
+  have h2uv_sq : (CReal.ofRat 2 * u * v) * (CReal.ofRat 2 * u * v) = w.2 * w.2 := by
+    rw [show CReal.ofRat 2 * u * v * (CReal.ofRat 2 * u * v) =
+          (CReal.ofRat 2 * CReal.ofRat 2) * ((u * u) * (v * v)) by ac_rfl,
+      hu2, hv2,
+      show CReal.ofRat 2 * CReal.ofRat 2 *
+          (CReal.ofRat (1 / 2) * (r + w.1) * (CReal.ofRat (1 / 2) * (r - w.1))) =
+        (CReal.ofRat (1 / 2) * CReal.ofRat 2) * (CReal.ofRat (1 / 2) * CReal.ofRat 2) *
+          ((r + w.1) * (r - w.1)) by ac_rfl,
+      cr_half_mul_two, CReal.one_mul, CReal.one_mul, hdiff]
   constructor
   · intro him; exact CReal.eq_of_sq_eq h2uv_nn him h2uv_sq
   · intro him
-    have hnn : 0 ≤ -w.2 := by grind
-    exact CReal.eq_of_sq_eq h2uv_nn hnn (by grind)
+    refine CReal.eq_of_sq_eq h2uv_nn (cr_neg_nonneg him.1) ?_
+    rw [CReal.neg_mul, CReal.mul_neg, CReal.neg_neg]; exact h2uv_sq
 
 theorem cComplexSqrt_right_formula {w : CComplex}
     (hs : (0 : CReal) < CReal.ofRat (1 / 2) * (cComplexAbs w + w.1)) :
@@ -607,23 +692,21 @@ theorem cComplexSqrt_right_formula {w : CComplex}
   let v := cSqrt (CReal.ofRat (1 / 2) * (cComplexAbs w - w.1))
   have huPos : (0 : CReal) < u := cSqrt_pos_of_pos hs
   have h2uNe : CReal.ofRat 2 * u ≠ 0 := by
-    have h2 : (0 : CReal) < CReal.ofRat 2 := (CReal.ofRat_lt_iff 0 2).mpr (by decide)
-    exact (CReal.mul_lt_mul_of_pos_left huPos h2 |> fun h => by
+    exact (CReal.mul_lt_mul_of_pos_left huPos cr_ofRat_two_pos |> fun h => by
       rw [CReal.mul_zero] at h; exact h.2.symm)
   obtain ⟨hpos, hneg⟩ := cComplexSqrt_uv_prod w
   refine ⟨h2uNe, ?_⟩
   unfold cComplexSqrt; dsimp only
   by_cases him : 0 ≤ w.2
   · simp only [him, ↓reduceIte]
-    refine Prod.ext rfl ?_
-    have heq := hpos him
-    grind
+    exact Prod.ext rfl (cr_eq_div_of_mul_eq h2uNe (hpos him))
   · simp only [him, ↓reduceIte]
     refine Prod.ext rfl ?_
     have hlt : w.2 < 0 :=
       ⟨(CReal.le_total 0 w.2).resolve_left him, fun h0 => him (h0 ▸ CReal.le_refl 0)⟩
-    have heq := hneg hlt
-    grind
+    have hmul : (CReal.ofRat 2 * u) * (-v) = w.2 := by
+      rw [CReal.mul_neg, hneg hlt, CReal.neg_neg]
+    exact cr_eq_div_of_mul_eq h2uNe hmul
 
 theorem cComplexSqrt_imag_pos_formula {w : CComplex}
     (him : (0 : CReal) < w.2)
@@ -635,15 +718,15 @@ theorem cComplexSqrt_imag_pos_formula {w : CComplex}
   let v := cSqrt (CReal.ofRat (1 / 2) * (cComplexAbs w - w.1))
   have hvPos : (0 : CReal) < v := cSqrt_pos_of_pos hs
   have h2vNe : CReal.ofRat 2 * v ≠ 0 := by
-    have h2 : (0 : CReal) < CReal.ofRat 2 := (CReal.ofRat_lt_iff 0 2).mpr (by decide)
-    exact (CReal.mul_lt_mul_of_pos_left hvPos h2 |> fun h => by
+    exact (CReal.mul_lt_mul_of_pos_left hvPos cr_ofRat_two_pos |> fun h => by
       rw [CReal.mul_zero] at h; exact h.2.symm)
   have hprod := (cComplexSqrt_uv_prod w).1 him.1
   refine ⟨h2vNe, ?_⟩
   unfold cComplexSqrt; dsimp only
   simp only [him.1, ↓reduceIte]
   refine Prod.ext ?_ rfl
-  grind
+  exact cr_eq_div_of_mul_eq h2vNe
+    (by rw [show CReal.ofRat 2 * v * u = CReal.ofRat 2 * u * v by ac_rfl]; exact hprod)
 
 theorem cComplexSqrt_imag_neg_formula {w : CComplex}
     (him : w.2 < 0)
@@ -655,17 +738,22 @@ theorem cComplexSqrt_imag_neg_formula {w : CComplex}
   let v0 := cSqrt (CReal.ofRat (1 / 2) * (cComplexAbs w - w.1))
   have hvPos : (0 : CReal) < v0 := cSqrt_pos_of_pos hs
   have h2vNe : CReal.ofRat 2 * (-v0) ≠ 0 := by
-    have h2 : (0 : CReal) < CReal.ofRat 2 := (CReal.ofRat_lt_iff 0 2).mpr (by decide)
     have hp : (0 : CReal) < CReal.ofRat 2 * v0 := by
-      have := CReal.mul_lt_mul_of_pos_left hvPos h2; rwa [CReal.mul_zero] at this
-    intro h0; exact hp.2 (by grind)
+      have := CReal.mul_lt_mul_of_pos_left hvPos cr_ofRat_two_pos; rwa [CReal.mul_zero] at this
+    intro h0
+    rw [CReal.mul_neg] at h0
+    have h1 := congrArg Neg.neg h0; rw [CReal.neg_neg, CReal.neg_zero] at h1
+    exact hp.2 h1.symm
   have hprod := (cComplexSqrt_uv_prod w).2 him
   have hnle : ¬ (0 : CReal) ≤ w.2 := fun h => him.2 (CReal.le_antisymm him.1 h)
   refine ⟨h2vNe, ?_⟩
   unfold cComplexSqrt; dsimp only
   simp only [hnle, ↓reduceIte]
   refine Prod.ext ?_ rfl
-  grind
+  have hmul : (CReal.ofRat 2 * (-v0)) * u = w.2 := by
+    rw [CReal.mul_neg, CReal.neg_mul,
+      show CReal.ofRat 2 * v0 * u = CReal.ofRat 2 * u * v0 by ac_rfl, hprod, CReal.neg_neg]
+  exact cr_eq_div_of_mul_eq h2vNe hmul
 
 theorem cComplexSqrt_fallback_contains {w : CComplex} {R : Rat} (hR : 0 ≤ R)
     (hr : cComplexAbs w ≤ CReal.ofRat (R * R)) :
@@ -674,21 +762,22 @@ theorem cComplexSqrt_fallback_contains {w : CComplex} {R : Rat} (hR : 0 ≤ R)
   let u := cSqrt (CReal.ofRat (1 / 2) * (r + w.1))
   let v := cSqrt (CReal.ofRat (1 / 2) * (r - w.1))
   have hRcr : (0 : CReal) ≤ CReal.ofRat R := (CReal.ofRat_le_iff 0 R).mpr hR
-  have hhalf : (0 : CReal) ≤ CReal.ofRat (1 / 2) := (CReal.ofRat_le_iff 0 (1 / 2)).mpr (by grind)
+  have hhalf : (0 : CReal) ≤ CReal.ofRat (1 / 2) := cr_ofRat_half_pos.1
   have hre1 : w.1 ≤ r := cComplexAbs_ge_re w
   have hre2 : -w.1 ≤ r := cComplexAbs_ge_neg_re w
-  have hu_nn : 0 ≤ CReal.ofRat (1 / 2) * (r + w.1) :=
-    CReal.mul_nonneg hhalf (by grind)
+  have hrp_nn : 0 ≤ r + w.1 := by
+    have h := CReal.add_le_add_right w.1 hre2; rwa [CReal.neg_add_cancel] at h
+  have hu_nn : 0 ≤ CReal.ofRat (1 / 2) * (r + w.1) := CReal.mul_nonneg hhalf hrp_nn
   have hv_nn : 0 ≤ CReal.ofRat (1 / 2) * (r - w.1) :=
-    CReal.mul_nonneg hhalf (by grind)
+    CReal.mul_nonneg hhalf (CReal.sub_nonneg_iff.mpr hre1)
   have hu_le_r : CReal.ofRat (1 / 2) * (r + w.1) ≤ CReal.ofRat R * CReal.ofRat R := by
-    have h1 := CReal.mul_le_mul_of_nonneg_left (show r + w.1 ≤ r + r by grind) hhalf
-    have h2 : CReal.ofRat (1 / 2) * (r + r) = r := by grind
-    rw [h2] at h1; rw [← CReal.ofRat_mul]; exact CReal.le_trans h1 hr
+    have h1 := CReal.mul_le_mul_of_nonneg_left (CReal.add_le_add_left r hre1) hhalf
+    rw [cr_half_mul_add_self] at h1; rw [← CReal.ofRat_mul]; exact CReal.le_trans h1 hr
   have hv_le_r : CReal.ofRat (1 / 2) * (r - w.1) ≤ CReal.ofRat R * CReal.ofRat R := by
-    have h1 := CReal.mul_le_mul_of_nonneg_left (show r - w.1 ≤ r + r by grind) hhalf
-    have h2 : CReal.ofRat (1 / 2) * (r + r) = r := by grind
-    rw [h2] at h1; rw [← CReal.ofRat_mul]; exact CReal.le_trans h1 hr
+    have hrm_le : r - w.1 ≤ r + r := by
+      rw [CReal.sub_eq_add_neg]; exact CReal.add_le_add_left r hre2
+    have h1 := CReal.mul_le_mul_of_nonneg_left hrm_le hhalf
+    rw [cr_half_mul_add_self] at h1; rw [← CReal.ofRat_mul]; exact CReal.le_trans h1 hr
   have hu_le : u ≤ CReal.ofRat R := cSqrt_le_of_nonneg_le_sq hu_nn hRcr hu_le_r
   have hv_le : v ≤ CReal.ofRat R := cSqrt_le_of_nonneg_le_sq hv_nn hRcr hv_le_r
   have hu0 : 0 ≤ u := cSqrt_nonneg _
@@ -696,11 +785,12 @@ theorem cComplexSqrt_fallback_contains {w : CComplex} {R : Rat} (hR : 0 ≤ R)
   unfold cComplexSqrt; dsimp only
   by_cases him : 0 ≤ w.2
   · simp only [him, ↓reduceIte]
-    exact ⟨arb_zero_mag_ball_contains hR (by grind) hu_le,
-           arb_zero_mag_ball_contains hR (by grind) hv_le⟩
+    exact ⟨arb_zero_mag_ball_contains hR (cr_neg_le_of_nonneg hu0 hRcr) hu_le,
+           arb_zero_mag_ball_contains hR (cr_neg_le_of_nonneg hv0 hRcr) hv_le⟩
   · simp only [him, ↓reduceIte]
-    exact ⟨arb_zero_mag_ball_contains hR (by grind) hu_le,
-           arb_zero_mag_ball_contains hR (by grind) (by grind)⟩
+    exact ⟨arb_zero_mag_ball_contains hR (cr_neg_le_of_nonneg hu0 hRcr) hu_le,
+           arb_zero_mag_ball_contains hR (CReal.neg_le_neg hv_le)
+             (CReal.le_trans (CReal.neg_zero ▸ CReal.neg_le_neg hv0) hRcr)⟩
 
 /-! ## 4. `RealTransLaws` & Complex Transcendental Composition Lemmas -/
 
@@ -730,12 +820,12 @@ theorem cAtan_ge_neg_half_pi (hT : RealTransLaws) (x : CReal) :
     -(CReal.ofRat (1 / 2) * cPi) ≤ cAtan x := by
   have h := hT.cAtan_le_half_pi (-x)
   rw [hT.cAtan_neg] at h
-  grind
+  exact cr_le_neg_of_neg_le h
 
 theorem cAtan_nonpos (hT : RealTransLaws) {x : CReal} (hx : x ≤ 0) : cAtan x ≤ 0 := by
-  have h := hT.cAtan_nonneg (-x) (by grind)
+  have h := hT.cAtan_nonneg (-x) (cr_neg_nonneg hx)
   rw [hT.cAtan_neg] at h
-  grind
+  have h1 := CReal.neg_le_neg h; rwa [CReal.neg_neg, CReal.neg_zero] at h1
 
 theorem cComplexArg_zero : cComplexArg (0, 0) = 0 := by
   unfold cComplexArg; dsimp only
@@ -746,8 +836,7 @@ theorem cComplexArg_pos_real_zero_imag (hT : RealTransLaws) {a : CReal} (ha : (0
     cComplexArg (a, 0) = 0 := by
   unfold cComplexArg; dsimp only
   simp only [ha, ↓reduceIte]
-  have h0 : (0 : CReal) / a = 0 := by grind
-  rw [h0, hT.cAtan_zero]
+  rw [cr_zero_div, hT.cAtan_zero]
 
 theorem cComplexArg_pos_real {w : CComplex} (hre : (0 : CReal) < w.1) :
     cComplexArg w = cAtan (w.2 / w.1) := by
@@ -760,74 +849,77 @@ theorem cComplexArg_pos_imag (hT : RealTransLaws) {w : CComplex} (him : (0 : CRe
   by_cases h1 : (0 : CReal) < w.1
   · simp only [h1, ↓reduceIte]
     have hu : (0 : CReal) < w.1 / w.2 := creal_div_pos h1 him
-    have hinv_eq : 1 / (w.1 / w.2) = w.2 / w.1 := by
-      have h1ne : w.1 ≠ 0 := h1.2.symm
-      have h2ne : w.2 ≠ 0 := him.2.symm
-      grind
     have hsum := hT.cAtan_add_inv (w.1 / w.2) hu
-    rw [hinv_eq] at hsum; grind
+    rw [cr_one_div_div h1.2.symm him.2.symm] at hsum
+    rw [← hsum, CReal.sub_eq_add_neg, CReal.add_comm (cAtan (w.1 / w.2)), CReal.add_assoc,
+      CReal.add_neg_cancel, CReal.add_zero]
   · simp only [h1, ↓reduceIte]
     by_cases h2 : w.1 < 0
     · simp only [h2, him.1, ↓reduceIte]
-      have hu : (0 : CReal) < (-w.1) / w.2 := creal_div_pos (by grind) him
+      have hnw1 : (0 : CReal) < -w.1 := cr_neg_pos h2
+      have hu : (0 : CReal) < (-w.1) / w.2 := creal_div_pos hnw1 him
       have hsum := hT.cAtan_add_inv ((-w.1) / w.2) hu
-      have h1ne : w.1 ≠ 0 := h2.2
-      have h2ne : w.2 ≠ 0 := him.2.symm
-      have he1 : w.1 / w.2 = -((-w.1) / w.2) := by grind
-      have he2 : w.2 / w.1 = -(1 / ((-w.1) / w.2)) := by grind
-      rw [he1, he2, hT.cAtan_neg, hT.cAtan_neg]; grind
+      have he1 : w.1 / w.2 = -((-w.1) / w.2) := by rw [cr_neg_div, CReal.neg_neg]
+      have he2 : w.2 / w.1 = -(1 / ((-w.1) / w.2)) := by
+        rw [cr_one_div_div hnw1.2.symm him.2.symm, cr_div_neg h2.2, CReal.neg_neg]
+      rw [he1, he2, hT.cAtan_neg, hT.cAtan_neg, CReal.sub_eq_add_neg, CReal.neg_neg]
+      conv => lhs; arg 2; rw [← cr_half_add_half cPi]
+      rw [← hsum,
+        show -cAtan (1 / (-w.1 / w.2)) +
+            (cAtan (-w.1 / w.2) + cAtan (1 / (-w.1 / w.2)) +
+              (cAtan (-w.1 / w.2) + cAtan (1 / (-w.1 / w.2)))) =
+          cAtan (-w.1 / w.2) + cAtan (1 / (-w.1 / w.2)) + cAtan (-w.1 / w.2) +
+            (-cAtan (1 / (-w.1 / w.2)) + cAtan (1 / (-w.1 / w.2))) by ac_rfl,
+        CReal.neg_add_cancel, CReal.add_zero]
     · simp only [h2, him, ↓reduceIte]
       have hw10 : w.1 = 0 := by
         cases CReal.le_total 0 w.1 with
         | inl h => exact Classical.byContradiction fun hne => h1 ⟨h, Ne.symm hne⟩
         | inr h => exact Classical.byContradiction fun hne => h2 ⟨h, hne⟩
-      have hd0 : w.1 / w.2 = 0 := by rw [hw10]; grind
-      rw [hd0, hT.cAtan_zero]; grind
+      rw [hw10, cr_zero_div, hT.cAtan_zero, CReal.sub_zero]
 
 theorem cComplexArg_neg_imag (hT : RealTransLaws) {w : CComplex} (him : w.2 < 0) :
     cComplexArg w = -(CReal.ofRat (1 / 2) * cPi + cAtan (w.1 / w.2)) := by
-  have him' : (0 : CReal) < -w.2 := by grind
+  have him' : (0 : CReal) < -w.2 := cr_neg_pos him
   have hpos := cComplexArg_pos_imag hT (w := (w.1, -w.2)) him'
-  have hdiv : w.1 / (-w.2) = -(w.1 / w.2) := by grind
+  have hdiv : w.1 / (-w.2) = -(w.1 / w.2) := cr_div_neg him.2
   rw [hdiv, hT.cAtan_neg] at hpos
   have hconj : cComplexArg w = -cComplexArg (w.1, -w.2) := by
     unfold cComplexArg; dsimp only
     by_cases h1 : (0 : CReal) < w.1
     · simp only [h1, ↓reduceIte]
-      have hd : (-w.2) / w.1 = -(w.2 / w.1) := by grind
-      rw [hd, hT.cAtan_neg]; grind
+      rw [cr_neg_div, hT.cAtan_neg, CReal.neg_neg]
     · simp only [h1, ↓reduceIte]
       by_cases h2 : w.1 < 0
       · have hnle : ¬ (0 : CReal) ≤ w.2 := fun h => him.2 (CReal.le_antisymm him.1 h)
         simp only [h2, hnle, him'.1, ↓reduceIte]
-        have hd : (-w.2) / w.1 = -(w.2 / w.1) := by grind
-        rw [hd, hT.cAtan_neg]; grind
+        rw [cr_neg_div, hT.cAtan_neg, CReal.neg_add, CReal.neg_neg, CReal.sub_eq_add_neg]
       · have hnpos : ¬ (0 : CReal) < w.2 := fun h => him.2 (CReal.le_antisymm him.1 h.1)
         simp only [h2, hnpos, him, him', ↓reduceIte]
-  rw [hconj, hpos]; grind
+  rw [hconj, hpos, CReal.sub_eq_add_neg, CReal.neg_neg]
 
 theorem cComplexArg_neg_real_zero_imag (hT : RealTransLaws) {a : CReal} (ha : a < 0) :
     cComplexArg (a, 0) = cPi := by
   unfold cComplexArg; dsimp only
   have hnpos : ¬ (0 : CReal) < a := fun h => ha.2 (CReal.le_antisymm ha.1 h.1)
   simp only [hnpos, ha, CReal.le_refl, ↓reduceIte]
-  have h0 : (0 : CReal) / a = 0 := by grind
-  rw [h0, hT.cAtan_zero]; grind
+  rw [cr_zero_div, hT.cAtan_zero, CReal.zero_add]
 
 theorem cComplexArg_bounds (hT : RealTransLaws) (w : CComplex) :
     -cPi ≤ cComplexArg w ∧ cComplexArg w ≤ cPi := by
   have hpi := hT.cPi_nonneg
-  have hhalf_nn : (0 : CReal) ≤ CReal.ofRat (1 / 2) := (CReal.ofRat_le_iff 0 (1 / 2)).mpr (by grind)
-  have hhalf_le1 : CReal.ofRat (1 / 2) ≤ 1 := (CReal.ofRat_le_iff (1 / 2) 1).mpr (by grind)
-  have hhp_nn : 0 ≤ CReal.ofRat (1 / 2) * cPi := CReal.mul_nonneg hhalf_nn hpi
+  have hhalf_le1 : CReal.ofRat (1 / 2) ≤ 1 :=
+    (CReal.ofRat_le_iff (1 / 2) 1).mpr (by
+      have h := r_qle 1 2 1 1 rfl rfl rfl; rwa [r_div_one] at h)
+  have hhp_nn : 0 ≤ CReal.ofRat (1 / 2) * cPi := CReal.mul_nonneg cr_ofRat_half_pos.1 hpi
   have hhp_le : CReal.ofRat (1 / 2) * cPi ≤ cPi := by
     have := CReal.mul_le_mul_of_nonneg_right hhalf_le1 hpi; rwa [CReal.one_mul] at this
+  have hnhp_ge : -cPi ≤ -(CReal.ofRat (1 / 2) * cPi) := CReal.neg_le_neg hhp_le
   unfold cComplexArg
   by_cases h1 : (0 : CReal) < w.1
   · simp only [h1, ↓reduceIte]
-    have hlo := cAtan_ge_neg_half_pi hT (w.2 / w.1)
-    have hhi := hT.cAtan_le_half_pi (w.2 / w.1)
-    constructor <;> grind
+    exact ⟨CReal.le_trans hnhp_ge (cAtan_ge_neg_half_pi hT _),
+           CReal.le_trans (hT.cAtan_le_half_pi _) hhp_le⟩
   · simp only [h1, ↓reduceIte]
     by_cases h2 : w.1 < 0
     · simp only [h2, ↓reduceIte]
@@ -835,43 +927,54 @@ theorem cComplexArg_bounds (hT : RealTransLaws) (w : CComplex) :
       · simp only [h3, ↓reduceIte]
         have hq : w.2 / w.1 ≤ 0 := by
           have hinv : w.1⁻¹ ≤ 0 := by
-            have hpos := creal_inv_pos (show (0 : CReal) < -w.1 by grind)
-            have hneg : (-w.1)⁻¹ = -w.1⁻¹ := by have hne := h2.2; grind
-            rw [hneg] at hpos; grind
+            have hpos := creal_inv_pos (cr_neg_pos h2)
+            rw [cr_inv_neg h2.2] at hpos
+            have h := CReal.neg_le_neg hpos.1; rwa [CReal.neg_neg, CReal.neg_zero] at h
           rw [CReal.div_eq_mul_inv]
           have := CReal.mul_le_mul_of_nonneg_left hinv h3; rwa [CReal.mul_zero] at this
         have hlo := cAtan_ge_neg_half_pi hT (w.2 / w.1)
         have hhi := cAtan_nonpos hT hq
-        constructor <;> grind
+        exact ⟨CReal.le_trans (cr_neg_le_of_nonneg hhp_nn hpi)
+            (CReal.le_trans (by
+              have := CReal.add_le_add_right cPi hlo
+              rw [show -(CReal.ofRat (1 / 2) * cPi) + cPi = CReal.ofRat (1 / 2) * cPi by
+                conv => lhs; arg 2; rw [← cr_half_add_half cPi]
+                rw [← CReal.add_assoc, CReal.neg_add_cancel, CReal.zero_add]] at this
+              exact this) (CReal.le_refl _)),
+          by have := CReal.add_le_add_right cPi hhi; rwa [CReal.zero_add] at this⟩
       · simp only [h3, ↓reduceIte]
         have hlt2 : w.2 < 0 := ⟨(CReal.le_total 0 w.2).resolve_left h3,
           fun h0 => h3 (h0 ▸ CReal.le_refl 0)⟩
         have hq : 0 ≤ w.2 / w.1 := by
-          have hinv := (creal_inv_pos (show (0 : CReal) < -w.1 by grind)).1
-          have hnw2 : 0 ≤ -w.2 := by grind
-          have heq : w.2 / w.1 = (-w.2) * (-w.1)⁻¹ := by have hne := h2.2; grind
-          rw [heq]; exact CReal.mul_nonneg hnw2 hinv
+          have hinv := (creal_inv_pos (cr_neg_pos h2)).1
+          have heq : w.2 / w.1 = (-w.2) * (-w.1)⁻¹ := by
+            rw [CReal.div_eq_mul_inv, cr_inv_neg h2.2, CReal.neg_mul, CReal.mul_neg, CReal.neg_neg]
+          rw [heq]; exact CReal.mul_nonneg (cr_neg_nonneg hlt2.1) hinv
         have hlo := hT.cAtan_nonneg (w.2 / w.1) hq
         have hhi := hT.cAtan_le_half_pi (w.2 / w.1)
-        constructor <;> grind
+        exact ⟨by have := cr_sub_le_sub hlo (CReal.le_refl cPi); rwa [CReal.zero_sub] at this,
+          CReal.le_trans (cr_sub_le_sub hhi (CReal.le_refl cPi))
+            (CReal.le_trans (cr_sub_le_self hpi) hhp_le)⟩
     · simp only [h2, ↓reduceIte]
       by_cases h3 : (0 : CReal) < w.2
-      · simp only [h3, ↓reduceIte]; constructor <;> grind
+      · simp only [h3, ↓reduceIte]
+        exact ⟨cr_neg_le_of_nonneg hhp_nn hpi, hhp_le⟩
       · simp only [h3, ↓reduceIte]
         by_cases h4 : w.2 < 0
-        · simp only [h4, ↓reduceIte]; constructor <;> grind
-        · simp only [h4, ↓reduceIte]; constructor <;> grind
+        · simp only [h4, ↓reduceIte]
+          exact ⟨hnhp_ge, CReal.le_trans (CReal.neg_zero ▸ CReal.neg_le_neg hhp_nn) hpi⟩
+        · simp only [h4, ↓reduceIte]
+          exact ⟨CReal.neg_zero ▸ CReal.neg_le_neg hpi, hpi⟩
 
 theorem cComplexExp_real_eq (hT : RealTransLaws) (a : CReal) :
     cComplexExp (a, 0) = (cExp a, 0) := by
   unfold cComplexExp; dsimp only
-  rw [hT.cCos_zero, hT.cSin_zero]; apply Prod.ext <;> grind
+  rw [hT.cCos_zero, hT.cSin_zero, CReal.mul_one, CReal.mul_zero]
 
 theorem cComplexLog_real_pos_eq (hT : RealTransLaws) {a : CReal} (ha : (0 : CReal) < a) :
     cComplexLog (a, 0) = (cLog a, 0) := by
   unfold cComplexLog cComplexAbs; dsimp only
-  have hsq : a * a + (0 : CReal) * 0 = a * a := by grind
-  rw [hsq, cSqrt_sq_of_nonneg ha.1, cComplexArg_pos_real_zero_imag hT ha]
+  rw [CReal.mul_zero, CReal.add_zero, cSqrt_sq_of_nonneg ha.1, cComplexArg_pos_real_zero_imag hT ha]
 
 theorem cComplexLog_general_eq (hT : RealTransLaws) {w : CComplex} (hw : w ≠ (0, 0)) :
     cComplexLog w = (CReal.ofRat (1 / 2) * cLog (w.1 * w.1 + w.2 * w.2), cComplexArg w) := by
@@ -883,16 +986,14 @@ theorem cExp_ne_zero (hT : RealTransLaws) (x : CReal) : cExp x ≠ 0 := fun h0 =
   rw [h0, CReal.zero_mul] at h
   exact CReal.one_ne_zero h.symm
 
-theorem cExp_inv_eq_neg (hT : RealTransLaws) (x : CReal) : 1 / cExp x = cExp (-x) := by
-  have hne := cExp_ne_zero hT x
-  have h := hT.cExp_mul_neg x
-  grind
+theorem cExp_inv_eq_neg (hT : RealTransLaws) (x : CReal) : 1 / cExp x = cExp (-x) :=
+  (cr_eq_div_of_mul_eq (cExp_ne_zero hT x) (hT.cExp_mul_neg x)).symm
 
 theorem cComplexSin_real_eq (hT : RealTransLaws) (a : CReal) :
     cComplexSin (a, 0) = (cSin a, 0) := by
   unfold cComplexSin; dsimp only
-  rw [show -(0 : CReal) = 0 by grind, hT.cExp_zero]
-  apply Prod.ext <;> grind
+  rw [CReal.neg_zero, hT.cExp_zero, cr_half_mul_add_self, CReal.mul_one,
+    CReal.sub_self, CReal.mul_zero, CReal.mul_zero]
 
 theorem cComplexSin_general_eq (hT : RealTransLaws) (w : CComplex) :
     cComplexSin w =
@@ -903,8 +1004,8 @@ theorem cComplexSin_general_eq (hT : RealTransLaws) (w : CComplex) :
 theorem cComplexCos_real_eq (hT : RealTransLaws) (a : CReal) :
     cComplexCos (a, 0) = (cCos a, 0) := by
   unfold cComplexCos; dsimp only
-  rw [show -(0 : CReal) = 0 by grind, hT.cExp_zero]
-  apply Prod.ext <;> grind
+  rw [CReal.neg_zero, hT.cExp_zero, cr_half_mul_add_self, CReal.mul_one,
+    CReal.sub_self, CReal.mul_zero, CReal.mul_zero, CReal.neg_zero]
 
 theorem cComplexCos_general_eq (hT : RealTransLaws) (w : CComplex) :
     cComplexCos w =
@@ -916,22 +1017,45 @@ theorem cComplexAtan_real_eq (hT : RealTransLaws) (a : CReal) :
     cComplexAtan (a, 0) = (cAtan a, 0) := by
   unfold cComplexAtan cComplexLog cComplexAbs
   dsimp only
+  have hden : (1 : CReal) + a * a ≠ 0 := cr_sq_add_one_ne_zero a
   have hdiv : cComplexDiv (CComplex.cAdd (1, 0) (-0, a)) (CComplex.cSub (1, 0) (-0, a)) =
       ((1 - a * a) / (1 + a * a), (CReal.ofRat 2 * a) / (1 + a * a)) := by
     rw [cComplexDiv_general_eq]
     dsimp only [CComplex.cAdd, CComplex.cSub]
-    have hden : (1 : CReal) + a * a ≠ 0 := by
-      have ha2 := CReal.sq_nonneg a; have h1 := CReal.zero_lt_one; grind
-    apply Prod.ext <;> dsimp only <;> grind
+    simp only [CReal.neg_zero, CReal.add_zero, CReal.sub_zero, CReal.zero_add, CReal.zero_sub,
+      CReal.one_mul, CReal.mul_one, CReal.mul_neg, CReal.neg_mul, CReal.neg_neg]
+    apply Prod.ext <;> dsimp only
+    · rw [CReal.sub_eq_add_neg]
+    · rw [CReal.sub_eq_add_neg, CReal.neg_neg, cr_two_mul]
   rw [hdiv]
   have hnorm : ((1 - a * a) / (1 + a * a)) * ((1 - a * a) / (1 + a * a)) +
       ((CReal.ofRat 2 * a) / (1 + a * a)) * ((CReal.ofRat 2 * a) / (1 + a * a)) = 1 := by
-    have hden : (1 : CReal) + a * a ≠ 0 := by
-      have ha2 := CReal.sq_nonneg a; have h1 := CReal.zero_lt_one; grind
-    grind
+    have hnum : (1 - a * a) * (1 - a * a) + (CReal.ofRat 2 * a) * (CReal.ofRat 2 * a) =
+        (1 + a * a) * (1 + a * a) := by
+      have h2a : CReal.ofRat 2 * a = a + a := cr_two_mul a
+      rw [h2a]
+      simp only [CReal.sub_eq_add_neg, CReal.add_mul, CReal.mul_add, CReal.one_mul, CReal.mul_one,
+        CReal.neg_mul, CReal.mul_neg, CReal.neg_add, CReal.neg_neg]
+      rw [show (1 + -(a * a) + (-(a * a) + a * a * (a * a))) +
+            ((a * a + a * a) + (a * a + a * a)) =
+          (1 + a * a) + (a * a + a * a * (a * a)) +
+            (-(a * a) + a * a) + (-(a * a) + a * a) by ac_rfl,
+        CReal.neg_add_cancel, CReal.add_zero, CReal.add_zero]
+    simp only [CReal.div_eq_mul_inv]
+    rw [show (1 - a * a) * (1 + a * a)⁻¹ * ((1 - a * a) * (1 + a * a)⁻¹) +
+          CReal.ofRat 2 * a * (1 + a * a)⁻¹ * (CReal.ofRat 2 * a * (1 + a * a)⁻¹) =
+        ((1 - a * a) * (1 - a * a) + (CReal.ofRat 2 * a) * (CReal.ofRat 2 * a)) *
+          ((1 + a * a)⁻¹ * (1 + a * a)⁻¹) by
+      rw [CReal.add_mul]; congr 1 <;> ac_rfl]
+    rw [hnum,
+      show (1 + a * a) * (1 + a * a) * ((1 + a * a)⁻¹ * (1 + a * a)⁻¹) =
+        ((1 + a * a) * (1 + a * a)⁻¹) * ((1 + a * a) * (1 + a * a)⁻¹) by ac_rfl,
+      CReal.mul_inv_cancel hden, CReal.mul_one]
   dsimp only
   rw [hnorm, cSqrt_one, hT.cLog_one, hT.cAtan_double_arg]
-  apply Prod.ext <;> grind
+  apply Prod.ext <;> dsimp only
+  · rw [← CReal.mul_assoc, cr_half_mul_two, CReal.one_mul]
+  · rw [CReal.mul_zero, CReal.neg_zero]
 
 theorem cComplexAtan_domain_valid {w : CComplex} (h1 : w ≠ (0, 1)) (h2 : w ≠ (0, -1)) :
     let iz : CComplex := (-w.2, w.1)
@@ -942,11 +1066,21 @@ theorem cComplexAtan_domain_valid {w : CComplex} (h1 : w ≠ (0, 1)) (h2 : w ≠
   have hden : CComplex.cSub (1, 0) (-w.2, w.1) ≠ (0, 0) := fun heq => by
     have ha := congrArg Prod.fst heq; have hb := congrArg Prod.snd heq
     dsimp only [CComplex.cSub] at ha hb
-    exact h2 (Prod.ext (by grind) (by grind))
+    rw [CReal.zero_sub] at hb
+    have hw1 : w.1 = 0 := by
+      have h := congrArg Neg.neg hb; rwa [CReal.neg_neg, CReal.neg_zero] at h
+    have hw2 : w.2 = -1 := by
+      rw [CReal.sub_eq_add_neg, CReal.neg_neg] at ha
+      have h := congrArg (· + -1) ha
+      rwa [CReal.add_comm 1 w.2, CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero,
+        CReal.zero_add] at h
+    exact h2 (Prod.ext hw1 hw2)
   have hnum : CComplex.cAdd (1, 0) (-w.2, w.1) ≠ (0, 0) := fun heq => by
     have ha := congrArg Prod.fst heq; have hb := congrArg Prod.snd heq
     dsimp only [CComplex.cAdd] at ha hb
-    exact h1 (Prod.ext (by grind) (by grind))
+    rw [CReal.zero_add] at hb
+    have hw2 : w.2 = 1 := (CReal.sub_eq_zero_iff.mp (CReal.sub_eq_add_neg 1 w.2 ▸ ha)).symm
+    exact h1 (Prod.ext hb hw2)
   refine ⟨hden, fun hq => ?_⟩
   have hdiv : cComplexDiv (CComplex.cAdd (1, 0) (-w.2, w.1)) (CComplex.cSub (1, 0) (-w.2, w.1)) =
       CComplex.cDiv (CComplex.cAdd (1, 0) (-w.2, w.1)) (CComplex.cSub (1, 0) (-w.2, w.1)) := by
@@ -969,21 +1103,18 @@ theorem cComplexAtanh_real_eq (hT : RealTransLaws) {a : CReal}
     cComplexAtanh (a, 0) = (cAtanh a, 0) := by
   unfold cComplexAtanh cComplexLog cComplexAbs
   dsimp only
-  have h1ma : (0 : CReal) < 1 - a := by grind
-  have h1pa : (0 : CReal) < 1 + a := by grind
+  have h1ma : (0 : CReal) < 1 - a := cr_sub_pos hhi
+  have h1pa : (0 : CReal) < 1 + a := by
+    have h := cr_sub_pos hlo
+    rwa [CReal.sub_eq_add_neg, CReal.neg_neg, CReal.add_comm] at h
   have hq : cComplexDiv (CComplex.cAdd (1, 0) (a, 0)) (CComplex.cSub (1, 0) (a, 0)) =
       ((1 + a) / (1 - a), 0) := by
     dsimp only [CComplex.cAdd, CComplex.cSub]
-    rw [show (0 : CReal) + 0 = 0 by grind, show (0 : CReal) - 0 = 0 by grind,
-      cComplexDiv_real_eq h1ma.2.symm]
-    refine Prod.ext rfl ?_; dsimp only; grind
+    rw [CReal.add_zero, CReal.sub_zero, cComplexDiv_real_eq h1ma.2.symm, cr_zero_div]
   have hqPos : (0 : CReal) < (1 + a) / (1 - a) := creal_div_pos h1pa h1ma
   rw [hq]; dsimp only
-  have hsq : ((1 + a) / (1 - a)) * ((1 + a) / (1 - a)) + (0 : CReal) * 0 =
-      ((1 + a) / (1 - a)) * ((1 + a) / (1 - a)) := by grind
-  rw [hsq, cSqrt_sq_of_nonneg hqPos.1, cComplexArg_pos_real_zero_imag hT hqPos,
-    hT.cAtanh_eq_half_log a hlo hhi]
-  refine Prod.ext rfl ?_; grind
+  rw [CReal.mul_zero, CReal.add_zero, cSqrt_sq_of_nonneg hqPos.1,
+    cComplexArg_pos_real_zero_imag hT hqPos, hT.cAtanh_eq_half_log a hlo hhi, CReal.mul_zero]
 
 theorem cComplexAtanh_domain_valid {w : CComplex} (h1 : w ≠ (1, 0)) (h2 : w ≠ (-1, 0)) :
     let num : CComplex := CComplex.cAdd (1, 0) w
@@ -993,11 +1124,19 @@ theorem cComplexAtanh_domain_valid {w : CComplex} (h1 : w ≠ (1, 0)) (h2 : w �
   have hden : CComplex.cSub (1, 0) w ≠ (0, 0) := fun heq => by
     have ha := congrArg Prod.fst heq; have hb := congrArg Prod.snd heq
     dsimp only [CComplex.cSub] at ha hb
-    exact h1 (Prod.ext (by grind) (by grind))
+    rw [CReal.zero_sub] at hb
+    have hw2 : w.2 = 0 := by
+      have h := congrArg Neg.neg hb; rwa [CReal.neg_neg, CReal.neg_zero] at h
+    exact h1 (Prod.ext (CReal.sub_eq_zero_iff.mp ha).symm hw2)
   have hnum : CComplex.cAdd (1, 0) w ≠ (0, 0) := fun heq => by
     have ha := congrArg Prod.fst heq; have hb := congrArg Prod.snd heq
     dsimp only [CComplex.cAdd] at ha hb
-    exact h2 (Prod.ext (by grind) (by grind))
+    rw [CReal.zero_add] at hb
+    have hw1 : w.1 = -1 := by
+      have h := congrArg (· + -1) ha
+      rwa [CReal.add_comm 1 w.1, CReal.add_assoc, CReal.add_neg_cancel, CReal.add_zero,
+        CReal.zero_add] at h
+    exact h2 (Prod.ext hw1 hb)
   refine ⟨hden, fun hq => ?_⟩
   have hdiv : cComplexDiv (CComplex.cAdd (1, 0) w) (CComplex.cSub (1, 0) w) =
       CComplex.cDiv (CComplex.cAdd (1, 0) w) (CComplex.cSub (1, 0) w) := by
