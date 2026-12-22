@@ -72,8 +72,8 @@ def corpus : List String := [
   "jl foo", "jle foo", "jrcxz foo", "jecxz foo", "jcxz foo",
   "loop foo", "loope foo", "loopne foo", "loopl foo", "loopel foo", "loopnel foo",
   "loopw foo", "loopew foo", "loopnew foo",
-  "call foo", "call %rax",
-  "jmp %rax",
+  "call foo", "call %rax", "call *%rax", "call *(%rsp)", "call *foo(%rip)",
+  "jmp %rax", "jmp *%rax", "jmp *8(%rax)", "jmp *-8(%rsp)", "jmp *(,%rax,8)", "jmp *(%eax)", "jmp *4096", "jmp *sym",
   "jmp 8(%rax)", "call (%rsp)", "ret", "nop", "nop 5", "nopl (%rax)", "nopw 0(%rax,%rax,1)",
   "nop %eax", ".align 16", ".align 16, 0x90", ".nop", ".nop 4", ".nops 5", ".nops 0",
   "a:\nb: ret\n\nc:",
@@ -172,8 +172,8 @@ run_meta do
 
 -- Printed form is canonical AT&T.
 run_meta do
-  let p ← Meta.parse "movq %rax, -16(%rbp,%rcx,8)\nfoo: imul $3, 8(%eax), %ebx\njne foo\nnop"
-  assert! toATT p == "movq %rax, -16(%rbp,%rcx,8)\nfoo:\nimull $3, 8(%eax), %ebx\njne foo\nnop"
+  let p ← Meta.parse "movq %rax, -16(%rbp,%rcx,8)\nfoo: imul $3, 8(%eax), %ebx\njne foo\ncall %rax\njmp 8(%rax)\njmp *sym\nnop"
+  assert! toATT p == "movq %rax, -16(%rbp,%rcx,8)\nfoo:\nimull $3, 8(%eax), %ebx\njne foo\ncall *%rax\njmp *8(%rax)\njmp *sym\nnop"
 
 -- Every program in the hardware test corpus round-trips.
 run_meta do
