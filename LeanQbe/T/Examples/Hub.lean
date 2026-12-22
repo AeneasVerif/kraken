@@ -2089,6 +2089,11 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcZeroAlgDefEq
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcZeroAlgTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcZeroAlgWhnf
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcZeroAlgWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Std3GateWpBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Std3GateWpEnv
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Std3GateWpSc
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Std3GateWpTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Std3GateWpWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivWaveDCtxWfBind
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivWaveDCtxWfDefEq
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivWaveDCtxWfWhnf
