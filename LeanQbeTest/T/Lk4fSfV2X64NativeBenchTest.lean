@@ -45,8 +45,9 @@ Strictly X64-isolated `[M6]` leaf test (`0` `public import`s, `checkEnvNoArm`, `
    (`lkSfV2KissatX64Img`), confirming `nxValid`, `CodeImage.checkValid`, `roRelocs.length = 2`,
    and exact byte/offset identity against `v2KissatLit` and `v2KissatPack`.
 2. `mmap`s the exact `670,104 B` x86-64 machine-code bytes natively on x86-64 CPU, applies all
-   `.data.rel.ro` `roRelocs`, enforces W^X (`mprotect` RX `.text` + RO NX `.rodata`), allocates
-   an `8 MiB` arena slab + `8 B` `out_hits` + `16 MiB` thread stack (`>= 8 MiB`), and runs:
+   `.data.rel.ro` `roRelocs`, enforces W^X (`mprotect` RW -> RX; RO NX for any pages beyond
+   `rx_len`, with this `670,104 B` image's `.rodata` sharing the final 4 KiB page with tail
+   `.text`), allocates an `8 MiB` arena slab + `8 B` `out_hits` + `16 MiB` stack (`>= 8 MiB`):
    - TRUE 1-input `lk_sf_v2_check_single_file_std3` (baked-in `.rodata` `mv_kissat`, `0` side
      inputs!) on `bs_kissat` (`rc = 0, hits = 1`), genuine `std3` axioms (`bsPropextOk`,
      `bsChoiceOk`, `bsQuotSoundOk`, `rc = 0`), and `10` negative security exploits (ALL
