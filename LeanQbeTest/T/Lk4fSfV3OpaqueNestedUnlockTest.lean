@@ -50,11 +50,11 @@ meta import LeanQbe.T.Examples.LeanKernel.SingleFile.ConcreteWitnessesCodec
      `Claims.Core.Bitblast.parse_wordsToBytesLE` (`1,514d`, `93,474` exprs, `1.15 MB`),
      `Claims.Core.Bitblast.unsat_of_verifyBVExprWith` (`8,215d`, `1,401,217` exprs, `15.05 MB`).
 2. **Adversarial Safe-Opaque & Nested-Inductive Exploits (`rc != 0, hits = 0, leaked = 0`):**
-   - `unsafe opaque bad : False := ...` (`isUnsafe = 1`),
+   - `unsafe opaque badUnsafeOpq : True := True.intro` (`isUnsafe = 1`),
    - ill-typed `opaque bad : False := True.intro`,
    - `Quot.mk`/`Eq`/`Iff`/`Nonempty`/`False`-shadowing opaques,
    - non-unfolding opacity check (`opaque myZero : Nat := 0` cannot prove `Eq myZero 0` via `rfl`),
-   - negative self-occurrence inductive & spoofed non-positive `List` container attack,
+   - negative self-occurrence inductive & spoofed non-canonical `List` attack (missing `List.cons`),
    - plus `bs_kissat` (`rc = 0, hits = 1, leaked = 0`) and V2/V3 security regressions.
 3. **Dual Execution (`PrintC -O2` `-Wall -Wextra -Werror` up to `256 MiB` + `FastInterp.RB64`).**
 -/

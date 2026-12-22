@@ -1183,7 +1183,7 @@ extern \"C\" u32 lk_v3n_declare_and_check_recs(LkNestedIndSt *nst) {
     rj = rj - 1ULL;
     u64 node = lk_list_cons(rt, st->rules_arr[rj], rules0);
     st->rules_arr[rj] = 0ULL;
-    if (node == 0ULL) { rc = LK_V2_AD_OOM; break; }
+    if (node == 0ULL) { rules0 = lk_list_nil(); rc = LK_V2_AD_OOM; break; }
     rules0 = node;
   }
   if (rc != LK_V2_AD_OK) {
@@ -1260,7 +1260,7 @@ extern \"C\" u32 lk_v3n_declare_and_check_recs(LkNestedIndSt *nst) {
       u64 c2 = 0ULL;
       if (c1 != 0ULL) { lk_inc(f_tl); c2 = lk_expr_mk_app(rt, c1, f_tl); }
       lhs = (c2 != 0ULL) ? lk_expr_mk_app(rt, rp1, c2) : 0ULL;
-      if (lhs == 0ULL) { lk_dec(rt, rp1); }
+      if (c2 == 0ULL) { lk_dec(rt, rp1); }
     }
     rc = lk_v3n_check_one_lhs(st, lhs);
     if (f_tl != 0ULL) { lk_dec(rt, f_tl); }
