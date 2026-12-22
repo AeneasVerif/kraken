@@ -26,8 +26,10 @@ REGS = ["rax", "rbx", "rcx", "rdx", "rsi", "rdi", "rsp", "rbp",
 ZMMS = [f"zmm{i}" for i in range(32)]
 CPU_FLAGS = set(Path("/proc/cpuinfo").read_text().split()) if NATIVE_X64 else set()
 HAS_AVX512 = "avx512f" in CPU_FLAGS
+HAS_AVX512BW = "avx512bw" in CPU_FLAGS
+HAS_AVX512VBMI = "avx512vbmi" in CPU_FLAGS
 HAS_VPCLMULQDQ = "vpclmulqdq" in CPU_FLAGS
-REQUIRED_FEATURES = ("avx512f", "vpclmulqdq")
+REQUIRED_FEATURES = ("avx512f", "avx512bw", "avx512vbmi", "vpclmulqdq")
 VECTOR_BYTES = 64
 # Maps each flag to its bit in the EFLAGS register.
 FLAG_MAP = {"cf": 0, "pf": 2, "af": 4, "zf": 6, "sf": 7, "df": 10, "of": 11}

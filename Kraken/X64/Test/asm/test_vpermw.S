@@ -1,5 +1,5 @@
 # Test: vpermw permutes 16-bit lanes across xmm, ymm, and zmm (index masked by lane count)
-# Requires: avx512f
+# Requires: avx512f, avx512bw
 
 subq $0x90, %rsp
 movq $0x0003000200010000, %rcx
