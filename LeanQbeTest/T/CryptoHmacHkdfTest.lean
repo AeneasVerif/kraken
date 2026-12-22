@@ -517,6 +517,18 @@ private def runCmdChecked (cmd : String) (args : Array String) : IO String := do
       s!"{cmd} failed (exit {res.exitCode}):\nstdout:\n{res.stdout}\nstderr:\n{res.stderr}"
   return res.stdout
 
+private def pickSanClang : IO String := do
+  let appClang := ((← IO.appDir) / "clang").toString
+  for cc in ["/usr/bin/clang", "clang", appClang] do
+    try
+      let r ← IO.Process.output
+        { cmd := cc
+          args := #["-x", "c", "-std=c99", "-Wall", "-Wextra", "-Werror",
+            "-fsyntax-only", "/dev/null"] }
+      if r.exitCode == 0 then return cc
+    catch _ => pure ()
+  throw <| IO.userError "CryptoHmacHkdfTest: no working clang found"
+
 def runPrintCAsanUbsanTest : IO Unit := do
   let hdrStr ← match ppTHeader hmacHkdfMod with
     | .ok s => pure s
@@ -524,8 +536,7 @@ def runPrintCAsanUbsanTest : IO Unit := do
   let tuStr ← match ppTModule hmacHkdfMod with
     | .ok s => pure s
     | .error e => throw <| IO.userError s!"ppTModule failed: {e}"
-  let appClang := (← IO.appDir) / "clang"
-  let clangCmd := if (← appClang.pathExists) then appClang.toString else "clang"
+  let clangCmd ← pickSanClang
   let gccInc := (← runCmdChecked "cc" #["--print-file-name=include"]).trimAscii.toString
   let pid ← IO.Process.getPID
   let tmpDir : System.FilePath := s!"/tmp/leanqbe_hmac_hkdf_test_{pid}"
@@ -597,24 +608,32 @@ def runPrintCAsanUbsanTest : IO Unit := do
 #assert_std3 rfc5869_tc1_expand_dom_ok
 
 run_meta do
-  LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
-    [ ``hmacHkdfX64Real
-    , ``hmacHkdfArm64Real
-    , ``hmacHkdfDualReal
-    , ``dual_sha256Hash_specs
-    , ``dual_hmacSha256_specs
-    , ``dual_hmacSha256Verify_specs
-    , ``dual_hkdfExtract_specs
-    , ``dual_hkdfExpand_specs
-    , ``dualArch_x64_extract_to_arm64_expand
-    , ``dualArch_arm64_extract_to_x64_expand
-    , ``dualArch_x64_to_arm64_hmac_verify
-    , ``dualArch_arm64_to_x64_hmac_verify
-    , ``dualArch_x64_hmac_tamper_reject
-    , ``dualArch_arm64_hmac_tamper_reject
-    , ``dualArch_x64_consistent
-    , ``dualArch_arm64_consistent
-    , ``dualArch_x64_exists_returns
-    , ``dualArch_arm64_exists_returns ]
+  let env ← Lean.getEnv
+  for nm in
+      [ ``hmacHkdfX64Real
+      , ``hmacHkdfArm64Real
+      , ``hmacHkdfDualReal
+      , ``dual_sha256Hash_specs
+      , ``dual_hmacSha256_specs
+      , ``dual_hmacSha256Verify_specs
+      , ``dual_hkdfExtract_specs
+      , ``dual_hkdfExpand_specs
+      , ``dualArch_x64_extract_to_arm64_expand
+      , ``dualArch_arm64_extract_to_x64_expand
+      , ``dualArch_x64_to_arm64_hmac_verify
+      , ``dualArch_arm64_to_x64_hmac_verify
+      , ``dualArch_x64_hmac_tamper_reject
+      , ``dualArch_arm64_hmac_tamper_reject
+      , ``dualArch_x64_consistent
+      , ``dualArch_arm64_consistent
+      , ``dualArch_x64_exists_returns
+      , ``dualArch_arm64_exists_returns ] do
+    let axs := (← Lean.collectAxiomsCore nm).axioms
+    let badAx := axs.filter fun a => !LeanQbeTest.T.Common.AxiomAudit.allowedStdAxioms.contains a
+    if !badAx.isEmpty then
+      throwError "Declaration {nm} depends on disallowed axioms: {badAx.toList}"
+    let some ci := env.find? nm | throwError "Missing {nm}"
+    if ci.isUnsafe then
+      throwError "{nm} is unsafe"
 
 end LeanQbeTest.T.CryptoHmacHkdfTest
