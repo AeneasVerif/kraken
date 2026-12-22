@@ -985,7 +985,7 @@ info: ⸨prog|
   loopnel l
   loopw l
   loopew l
-  loopnew l⸩ : List _root_.Directive
+  loopnew l⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| loop l; loope l; loopne l; loopl l; loopel l; loopnel l; loopw l; loopew l; loopnew l ⸩
@@ -998,7 +998,7 @@ info: ⸨prog|
   loopnel ❰lbl❱
   loopw ❰lbl❱
   loopew ❰lbl❱
-  loopnew ❰lbl❱⸩ : List _root_.Directive
+  loopnew ❰lbl❱⸩ : List Directive
 -/
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| loop ❰lbl❱; loopl ❰lbl❱; loopel ❰lbl❱; loopnel ❰lbl❱; loopw ❰lbl❱; loopew ❰lbl❱; loopnew ❰lbl❱ ⸩
@@ -1497,7 +1497,7 @@ info: ⸨prog|
   .align_lbl:
   .nop_lbl:
   .nops_lbl:
-  ret⸩ : List _root_.Directive
+  ret⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog|
