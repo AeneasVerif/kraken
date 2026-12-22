@@ -46,8 +46,8 @@ Exercises ALL four pillars of `Lk4fSfV2MultiBinX64Emit` via a compile-time `#eva
    `multi5_universal_alignedSlabIndep` + `6/6` `multi6_universal_alignedSlabIndep_of_fdPairHyp`.
 4. **Live `Amd64.Native.byteSemRoRel8M` (`8 MiB`) Instantiation:**
    discharges ALL 2-pass hypotheses on `lkSfV2MultiBinX64_spec_byteSemRoRel8M` for
-   `lk_sf_v2_check_single_file_std3` (`v2Std3Abi0`, `slabLen = 0`, `rc = 15#64`,
-   `outs = #[encodeU64LE 0]`)!
+   `lk_sf_v2_check_single_file_std3` (`mbV2Std3Abi0`, `slabLen = 0`, `rc = 15#64`,
+   `outs = #[encodeU64LE 0]`) for any `lkSfV2MultiBinX64Built img` modulo `CecFdPairTailRelocHyp`!
 -/
 
 set_option autoImplicit false
@@ -213,7 +213,7 @@ private theorem witRo_codeAddrsNonNull : LkSfV2MultiBinCodeAddrsNonNull witRo :=
   exact ⟨⟨hc lkSfV2AllFnAddrSyms (by t_kernel_rfl), hc lkSfV2ExtraCodeSyms (by t_kernel_rfl)⟩,
     hc multi6EntrySyms (by t_kernel_rfl)⟩
 
-/-! ## 2. Live `Amd64.Native.byteSemRoRel8M` Instantiation (`v2Std3Abi0`, `slabLen = 0`) -/
+/-! ## 2. Live `Amd64.Native.byteSemRoRel8M` Instantiation (`mbV2Std3Abi0`, `slabLen = 0`) -/
 
 private def mbV2Std3Abi0 : NativeAbi :=
   NativeAbi.ofArgs #[.scratchPtr 0, .scratchLen 0, .ptr 0, .len 0, .scratchPtr 1]

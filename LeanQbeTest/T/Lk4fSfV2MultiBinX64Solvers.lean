@@ -652,6 +652,8 @@ theorem lkSfV2MultiSolver_codeSpecOk_multi6 {h : x64Target.mach.Host} {ro : RoSt
 
 end
 
+#assert_std3 mbCecFdWrapCert
+#assert_std3 mbCecFdWrapCert.exportedExt
 #assert_std3 lkSfV2MultiSolverTailFns
 #assert_std3 lkSfV2MultiSolverFns
 #assert_std3 lkSfV2MultiSolverTailNames
