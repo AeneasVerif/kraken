@@ -63,11 +63,11 @@ absolute address, through the `moffs` forms (`A0`-`A3`, GNU as's `movabs`). Not 
   a warning: an 8-bit operation's immediate up to 16 bits (`addb $65535, %al` is `04 ff`), a 16-bit
   one's up to 32 bits, an 8-bit shift count from -255. The encoder accepts only values that fit
   (`immOk`, `imm8Ok` in `Encodable.lean`);
-- by design, a displacement in [2^31, 2^32) of a memory operand with no base register (`lea
-  0x80000000, %edx`, into a 16- or 32-bit register), which GNU as accepts without a warning and
-  encodes as the 32-bit value it wraps to, sign-extended (`8d 14 25 00 00 00 80`), as at a 32-bit
-  address size above. The encoder accepts only a displacement that fits in 32 bits signed
-  (`AddrExpr.ok`).
+- by design, a displacement that does not fit in 32 bits signed but lies in [-2^32, 2^32), with
+  or without a base register (`lea 0x80000000, %edx`; `lea 0xffffffff(%r15), %esp`), which GNU as
+  accepts without a warning and encodes as the 32-bit value it wraps to, sign-extended (`8d 14 25
+  00 00 00 80`; `41 8d 67 ff`, that is `-1(%r15)`), as at a 32-bit address size above. The
+  encoder accepts only a displacement that fits in 32 bits signed (`AddrExpr.ok`).
 
 `bugfinders/KrakenSDM/tool/check-encodings.py` counts each of these apart.
 

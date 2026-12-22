@@ -235,12 +235,13 @@ def operands(text: str) -> list[str]:
 
 
 def wrapped_disp(text: str, nums: str) -> bool:
-    """Whether `text` has a memory operand whose displacement lies in [2^31, 2^32) and which has no
-    base register or names only 32-bit registers (a 32-bit address size). GNU as accepts these
-    silently, encoding the displacement as the 32-bit value it wraps to (`lea 0x80000000, %edx` is
-    `8d 14 25 00 00 00 80`, its displacement sign-extended); the encoder accepts only a displacement
-    that fits in 32 bits signed (`AddrExpr.ok`), so these are outside the claim, by design (GAPS.md,
-    the index). Only Kraken's fuzzer draws these (`--source fuzz`)."""
+    """Whether `text` has a memory operand whose displacement does not fit in 32 bits signed but lies
+    in [-2^32, 2^32), with any registers. GNU as accepts these silently, encoding the displacement
+    as the 32-bit value it wraps to (`lea 0x80000000, %edx` is `8d 14 25 00 00 00 80`, its
+    displacement sign-extended; `lea 0xffffffff(%r15), %esp` is `41 8d 67 ff`, which with a 64-bit
+    base is another address); the encoder accepts only a displacement that fits in 32 bits signed
+    (`AddrExpr.ok`), so these are outside the claim, by design (GAPS.md, the index). Only Kraken's
+    fuzzer draws these (`--source fuzz`)."""
     values = dict(d.split("=", 1) for d in nums.split(";") if d)
     for op in operands(text):
         m = re.fullmatch(r"\*?(-?\d+|C\d+)(?:\((%\w+)?(?:,(%\w+)(?:,\d+)?)?\))?", op)
@@ -250,9 +251,7 @@ def wrapped_disp(text: str, nums: str) -> bool:
             n = int(values.get(m.group(1), m.group(1)))
         except ValueError:
             continue
-        regs = [r for r in (m.group(2), m.group(3)) if r]
-        narrow = all(re.fullmatch(r"%e\w+|%r\d+d", r) for r in regs)
-        if (1 << 31) <= n < (1 << 32) and (m.group(2) is None or narrow):
+        if -(1 << 32) <= n < (1 << 32) and not -(1 << 31) <= n < (1 << 31):
             return True
     return False
 
@@ -324,7 +323,7 @@ def main(argv: list[str]) -> int:
                 # Anything else, including a shape the toolchain takes only with a `67`, is a gap:
                 # every instruction with a memory operand is encoded at a 32-bit address size too.
                 else:
-                    gaps.append(text)
+                    gaps.append(f"{text} with {nums}" if nums else text)
                 continue
             checked += 1
             # Under the definitions for a length `n`, the toolchain's bytes may have another length
