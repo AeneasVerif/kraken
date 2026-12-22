@@ -469,6 +469,21 @@
 | `src/kernel/environment.cpp:275-307` | Stage-3 single-file drivers (`lk_sf_v3_decode_file`, `LK_SF_V3_MAX_EXPR_DEPTH = 512`, default `fuel = 256`, `*_budget` probe cap `<= 65536` (`rec_depth <= 128`), Mode-V + `.data.rel.ro` NativeBin via unchanged `lk_sf_v2_accel_cb` & `lk_sf_v2_check_std3_decl`, and flagship 1-input `lk_sf_v3_check_single_file_std3`) | `lk_sf_v3_check_decl_hooks`, `lk_sf_v3_check_decls_budget`, `lk_sf_v3_check_file_from_empty_budget`, `lk_sf_v3_alloc_accel_blk`, `lk_sf_v3_check_file_mode_v_with_jit`, `lk_sf_v3_check_file_mode_v_budget`, `lk_sf_v3_run_arena_decoded`, `lk_sf_v3_check_arena_native`, `lk_sf_v3_check_single_file_std3_budget`, `lk_sf_v3_check_single_file_std3` | `Adapted` | `[DIV-ALLOC]`, `[DIV-EXN]`, `[DIV-ACCEL]`, `[DIV-STD3-CACHE]` |
 
 
+#### `SingleFile/SimpleInductV3.lean` (7 fns) — Stage-3 budget-propagating single non-nested Phase-1 inductive wrapper (reuses 27 unchanged V2 helpers/checkers, zero Layer-3a dependency)
+
+| Upstream File & Lines (`@ 6cb9bf8b09`) | Upstream Function / Role | LeanKernel Function(s) | Status | Divergence Tags |
+|---|---|---|---|---|
+| `src/kernel/environment.cpp:156-307` | Stage-3 budgeted TC allocator (`rec_depth in [1, 128]`, `fuel in [1, 65536]`, default `(128, 256)`) and `5` direct Layer-2 inductive TC wrappers propagating `st->tc_ctx` budgets | `lk_sf_v3_alloc_tc_budget`, `lk_v2_ind_tc_whnf`, `lk_v2_ind_tc_infer`, `lk_v2_ind_tc_check`, `lk_v2_ind_tc_ensure_sort`, `lk_v2_ind_tc_is_def_eq` | `Adapted` | `[DIV-EXN]`, `[DIV-ALLOC]` |
+| `src/kernel/inductive.cpp:244-874` | Stage-3 `LkSfAddIndCb` single safe non-nested Phase-1 inductive entrypoint propagating `parent->max_rec_depth` and `parent->fuel` (preserving all V2 soundness checks, 1-byte `LKSF v2` `IndFlags`, atomic rollback & clean-cache update) | `lk_sf_v3_add_inductive_budget` | `Adapted` | `[DIV-EXN]`, `[DIV-ALLOC]`, `[DIV-STD3-CACHE]` |
+
+
+#### `SingleFile/KernelV3Budget.lean` (9 fns) — Stage-3 full budget-propagating single-file kernel driver routing `add_inductive_fn` through `lk_sf_v3_add_inductive_budget`
+
+| Upstream File & Lines (`@ 6cb9bf8b09`) | Upstream Function / Role | LeanKernel Function(s) | Status | Divergence Tags |
+|---|---|---|---|---|
+| `src/kernel/environment.cpp:275-307` | Stage-3 budgeted single-file drivers propagating `budget_packed` (`rec_depth <= 128`, default `fuel = 256`, probe cap `<= 65536`) through BOTH normal decls AND `lk_sf_v3_add_inductive_budget` (preserving `LKSF` v1/v2 `IndFlags`, `depth <= 512`, `M = 0`, `<= std3`, Mode-V + `.data.rel.ro` NativeBin, and `leaked == 0` arena teardown) | `lk_sf_v3b_check_decl_hooks`, `lk_sf_v3b_check_decls_budget`, `lk_sf_v3b_check_file_from_empty_budget`, `lk_sf_v3b_check_file_mode_v_with_jit`, `lk_sf_v3b_check_file_mode_v_budget`, `lk_sf_v3b_run_arena_decoded`, `lk_sf_v3b_check_arena_native`, `lk_sf_v3b_check_single_file_std3_budget`, `lk_sf_v3b_check_single_file_std3` | `Adapted` | `[DIV-ALLOC]`, `[DIV-EXN]`, `[DIV-ACCEL]`, `[DIV-STD3-CACHE]` |
+
+
 #### `SingleFile/UnivKernelV2SmokeTest.lean` (6 fns) — Test-only `FastInterp.RB64` Kissat UNSAT `20` & budget-probe harness for `KernelV2`
 
 | Upstream File & Lines (`@ 6cb9bf8b09`) | Upstream Function / Role | LeanKernel Function(s) | Status | Divergence Tags |
