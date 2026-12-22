@@ -380,6 +380,22 @@ private meta def verifyRelRoObjTools (dir : System.FilePath) (stem : String)
     requireSub s!"{stem}/readelf -rW" relOut pat
   pure objPath
 
+private meta def findLldFlags : MetaM (List String) := do
+  let appBin := (← IO.appDir).toString
+  let cands :=
+    [ s!"{appBin}/ld.lld"
+    , "/google/src/head/depot/google3/third_party/crosstool/v18/stable/installs/llvm/bin/ld.lld"
+    , "ld.lld" ]
+  for c in cands do
+    try
+      let res ← IO.Process.output { cmd := c, args := #["--version"] }
+      if res.exitCode == 0 then
+        return match (System.FilePath.mk c).parent with
+          | some d => ["-fuse-ld=lld", s!"-B{d}"]
+          | none => ["-fuse-ld=lld"]
+    catch _ => pure ()
+  return []
+
 private meta def verifyRelRoLinkExec (dir : System.FilePath) (objPath : System.FilePath)
     (pieFlags : List String) (tag : String) : MetaM Unit := do
   let cSrc := String.intercalate "\n"
@@ -409,7 +425,8 @@ private meta def verifyRelRoLinkExec (dir : System.FilePath) (objPath : System.F
   let cPath := dir / s!"main_{tag}.c"
   let exePath := dir / s!"app_{tag}.exe"
   IO.FS.writeFile cPath cSrc
-  let _ ← runCmd (["cc", "-fuse-ld=lld"] ++ pieFlags ++ ["-O1", cPath.toString,
+  let ldFlags ← findLldFlags
+  let _ ← runCmd (["cc"] ++ ldFlags ++ pieFlags ++ ["-O1", cPath.toString,
     objPath.toString, "-o", exePath.toString])
   let dynOut ← runCmd ["readelf", "-d", exePath.toString]
   if strContains dynOut "TEXTREL" then
