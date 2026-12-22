@@ -27,8 +27,8 @@ and model soundness for Phase-2 `List`/`Array`-nested non-mutual inductives — 
    `v3ElimNestedDecl_wfStd3CastB_model_and_consistent`) reusing `Spec/ModelIndWType`,
    `Spec/ModelIndAdd`, and `Spec/ModelCast` with `0` edits to `Spec/`.
 3. Concrete `0`-hyp (`isForall = false`) witnesses for `Array`-nested `MiniSyntax` (`Lean.Syntax`
-   shape) and `List`-nested `MiniLkSyntax` (`LkSyntax` shape) over
-   `False + List.{u} + Array.{u} + payload carriers`.
+   shape) and `List`-nested `MiniLkSyntax` (`LkSyntax` shape) over `v3BaseEnv` (`False + 4 Type-0`
+   payload carriers); `v3ListIndDecl`/`v3ArrayIndDecl` are standalone canonical reference specs.
 -/
 
 set_option autoImplicit false
@@ -60,7 +60,8 @@ public section
 @[expose] def v3NameArray : VName := VName.mkStr1 "Array"
 @[expose] def v3NameArrayMk : VName := VName.mkStr2 "Array" "mk"
 
-/-- Canonical `List.{u} (α : Sort (u + 1)) : Sort (u + 1)` inductive declaration. -/
+/-- Standalone canonical reference spec for `List.{u} (α : Sort (u + 1)) : Sort (u + 1)`
+(not inserted into `v3BaseEnv`). -/
 @[expose] def v3ListIndDecl : VInductDecl :=
   { uvars := 1, params := [.sort (.succ (.param 0))], level := .succ (.param 0)
   , largeElim := true, isK := false
@@ -69,7 +70,8 @@ public section
       , { name := vNameListCons, fields := [.bvar 0, .app (.const vNameList [.param 0]) (.bvar 1)]
         , fieldSorts := [.succ (.param 0), .succ (.param 0)], indices := [] } ] }] }
 
-/-- Canonical `Array.{u} (α : Sort (u + 1)) : Sort (u + 1)` structure wrapping `List.{u} α`. -/
+/-- Standalone canonical reference spec for `Array.{u} (α : Sort (u + 1)) : Sort (u + 1)` wrapping
+`List.{u} α` (not inserted into `v3BaseEnv`). -/
 @[expose] def v3ArrayIndDecl : VInductDecl :=
   { uvars := 1, params := [.sort (.succ (.param 0))], level := .succ (.param 0)
   , largeElim := true, isK := false
@@ -787,7 +789,7 @@ theorem v3ElimNestedDecl_wfStd3CastB_model_and_consistent
     wfStd3CastB_model_exists_cast boundedHierarchy8 hwf'
   exact ⟨hwfb, hwf', ⟨M, hM, hSub, hHooks, hDef, h1c⟩, wfStd3CastB_consistent_bounded hwf' hFalse'⟩
 
-/-! ## 4. Concrete Base Environment (`False + List.{u} + Array.{u} + Payload Carriers`) -/
+/-! ## 4. Concrete Base Environment (`False + 4 Payload Carriers`) -/
 
 @[expose] def v3TagName (tag : Nat) (bs : List UInt8) : VName := .str (.num .anonymous tag) bs
 @[expose] def v3NameMiniSourceInfo : VName := v3TagName 1 [83, 73]

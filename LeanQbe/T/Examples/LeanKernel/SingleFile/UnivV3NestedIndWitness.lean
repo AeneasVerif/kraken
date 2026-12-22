@@ -548,21 +548,56 @@ theorem v3CombinedSyntaxEnv_wfStd3CastB_and_consistent :
 
 /-- **Master `0`-Hyp (`isForall = false`) Witness for Stage-3 Phase-2 `List`/`Array`-Nested
 Inductives**: simultaneously proves hook detection, translation (`nmut ≤ 3`), per-field
-restoration round-trips, standalone `MiniSyntax` (`Lean.Syntax`) and `MiniLkSyntax` (`LkSyntax`)
-`WFStd3CastB` + `EnvModel` + `Sort 0..8` consistency, AND their combined coexistence in
-`v3CombinedSyntaxEnv` — with ZERO hypotheses (`isForall = false`), ZERO ISA imports, and
-`<= std3`. -/
+restoration round-trips, ctor/recursor name restoration, standalone `MiniSyntax` (`Lean.Syntax`)
+and `MiniLkSyntax` (`LkSyntax`) `WFStd3CastB` + `EnvModel` + `Sort 0..8` consistency, AND their
+combined coexistence in `v3CombinedSyntaxEnv` — with ZERO hypotheses (`isForall = false`), ZERO
+ISA imports, and `<= std3`. -/
 theorem nv_univV3NestedInd_zero_hyp :
-    (v3HookNeedsArray v3MiniSyntaxRawDecl vNameList v3NameArray .zero = true ∧
+    (v3MiniSyntaxAuxDecl.types.length = 3 ∧
+      v3HookNeedsArray v3MiniSyntaxRawDecl vNameList v3NameArray .zero = true ∧
       v3HookNeedsList v3MiniSyntaxRawDecl vNameList v3NameArray .zero = false ∧
       v3HookTranslateDecl v3MiniSyntaxRawDecl vNameList v3NameArray
         v3NameMiniSyntaxListAux v3NameMiniSyntaxArrAux .zero = v3MiniSyntaxAuxDecl ∧
-      v3MiniSyntaxAuxDecl.types.length = 3) ∧
-    (v3HookNeedsArray v3MiniLkSyntaxRawDecl vNameList v3NameArray .zero = false ∧
+      (∀ (F : VExpr),
+        F ∈ [VExpr.const v3NameMiniSourceInfo [], VExpr.const v3NameMiniName [],
+          v3ContainerApp v3NameArray .zero (.const v3NameMiniSyntax []),
+          VExpr.const v3NameMiniString [], VExpr.const v3NameMiniPreresolved []] →
+        v3RestoreExpr v3MiniSyntaxRawDecl v3NameMiniSyntax vNameList v3NameArray
+          v3NameMiniSyntaxListAux v3NameMiniSyntaxArrAux .zero true false
+          (v3ElimField v3MiniSyntaxRawDecl v3NameMiniSyntax vNameList v3NameArray
+            v3NameMiniSyntaxListAux v3NameMiniSyntaxArrAux .zero true false 0 F) = F) ∧
+      v3RestoreCtorName vNameList v3NameArray v3NameMiniSyntaxListAux v3NameMiniSyntaxArrAux
+        (v3NameMiniSyntaxArrAux.appendStr "mk") = v3NameArrayMk ∧
+      v3RestoreCtorName vNameList v3NameArray v3NameMiniSyntaxListAux v3NameMiniSyntaxArrAux
+        (v3NameMiniSyntaxListAux.appendStr "nil") = vNameList.appendStr "nil" ∧
+      v3RestoreCtorName vNameList v3NameArray v3NameMiniSyntaxListAux v3NameMiniSyntaxArrAux
+        (v3NameMiniSyntaxListAux.appendStr "cons") = vNameList.appendStr "cons" ∧
+      v3RestoreCtorName vNameList v3NameArray v3NameMiniSyntaxListAux v3NameMiniSyntaxArrAux
+        (v3NameMiniSyntax.appendStr "node") = v3NameMiniSyntax.appendStr "node" ∧
+      v3RestoreRecName v3NameMiniSyntax 0 = v3NameMiniSyntax.mkRec ∧
+      v3RestoreRecName v3NameMiniSyntax 1 = v3NameMiniSyntax.appendStr "rec_1" ∧
+      v3RestoreRecName v3NameMiniSyntax 2 = v3NameMiniSyntax.appendStr "rec_2") ∧
+    (v3MiniLkSyntaxAuxDecl.types.length = 2 ∧
+      v3HookNeedsArray v3MiniLkSyntaxRawDecl vNameList v3NameArray .zero = false ∧
       v3HookNeedsList v3MiniLkSyntaxRawDecl vNameList v3NameArray .zero = true ∧
       v3HookTranslateDecl v3MiniLkSyntaxRawDecl vNameList v3NameArray
         v3NameMiniLkSyntaxListAux v3NameMiniLkSyntaxArrAux .zero = v3MiniLkSyntaxAuxDecl ∧
-      v3MiniLkSyntaxAuxDecl.types.length = 2) ∧
+      (∀ (F : VExpr),
+        F ∈ [VExpr.const v3NameMiniSourceInfo [], VExpr.const v3NameMiniName [],
+          v3ContainerApp vNameList .zero (.const v3NameMiniLkSyntax []),
+          VExpr.const v3NameMiniString [], VExpr.const v3NameMiniPreresolved []] →
+        v3RestoreExpr v3MiniLkSyntaxRawDecl v3NameMiniLkSyntax vNameList v3NameArray
+          v3NameMiniLkSyntaxListAux v3NameMiniLkSyntaxArrAux .zero false true
+          (v3ElimField v3MiniLkSyntaxRawDecl v3NameMiniLkSyntax vNameList v3NameArray
+            v3NameMiniLkSyntaxListAux v3NameMiniLkSyntaxArrAux .zero false true 0 F) = F) ∧
+      v3RestoreCtorName vNameList v3NameArray v3NameMiniLkSyntaxListAux v3NameMiniLkSyntaxArrAux
+        (v3NameMiniLkSyntaxListAux.appendStr "nil") = vNameList.appendStr "nil" ∧
+      v3RestoreCtorName vNameList v3NameArray v3NameMiniLkSyntaxListAux v3NameMiniLkSyntaxArrAux
+        (v3NameMiniLkSyntaxListAux.appendStr "cons") = vNameList.appendStr "cons" ∧
+      v3RestoreCtorName vNameList v3NameArray v3NameMiniLkSyntaxListAux v3NameMiniLkSyntaxArrAux
+        (v3NameMiniLkSyntax.appendStr "node") = v3NameMiniLkSyntax.appendStr "node" ∧
+      v3RestoreRecName v3NameMiniLkSyntax 0 = v3NameMiniLkSyntax.mkRec ∧
+      v3RestoreRecName v3NameMiniLkSyntax 1 = v3NameMiniLkSyntax.appendStr "rec_1") ∧
     (∃ ocS,
       let budS := addInductBudget (InBound := fun k => k ≤ 8) v3BaseBud v3MiniSyntaxAuxDecl
         (fun _ => True)
@@ -596,11 +631,10 @@ theorem nv_univV3NestedInd_zero_hyp :
         OneCtorProjSem boundedHierarchy8 v3CombinedSyntaxBud v3CombinedSyntaxEnv M ocC) ∧
       ¬ ∃ t, HasTypeCastB (fun k => k ≤ 8) v3CombinedSyntaxBud v3CombinedSyntaxEnv ocC 0
         (fun _ => 0) [] t (.const stdFalseName [])) := by
-  have ⟨hSA, hSL, hSTr, _⟩ := v3MiniSyntax_hook_detect_and_restore
-  have ⟨hLA, hLL, hLTr, _⟩ := v3MiniLkSyntax_hook_detect_and_restore
   have ⟨hSLen, ocS, _, hwfS, hModS, hConsS⟩ := v3MiniSyntax_wfStd3CastB_and_consistent_zero_hyp
   have ⟨hLLen, ocL, _, hwfL, hModL, hConsL⟩ := v3MiniLkSyntax_wfStd3CastB_and_consistent_zero_hyp
-  exact ⟨⟨hSA, hSL, hSTr, hSLen⟩, ⟨hLA, hLL, hLTr, hLLen⟩,
+  exact ⟨⟨hSLen, v3MiniSyntax_hook_detect_and_restore⟩,
+    ⟨hLLen, v3MiniLkSyntax_hook_detect_and_restore⟩,
     ⟨ocS, hwfS, hModS, hConsS⟩, ⟨ocL, hwfL, hModL, hConsL⟩,
     v3CombinedSyntaxEnv_wfStd3CastB_and_consistent⟩
 
