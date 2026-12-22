@@ -195,11 +195,12 @@ theorem wit_sfV2Std3GateEnv_has_both_zero_hyp :
 Constructs a concrete finite `Mem 64` (`1,664` bytes at `0x100000#64`) hosting a valid
 `LkRuntime` (`MultiHeapInv` + `lkRtMetaMem`) and a valid `LkEnv` (`LkDecodeEnvData.empty`,
 `sfSafeEnvInv`), and fires **BOTH REAL COMPILED V2 GATES** directly inside
-`sfV2Std3GateEnv witV2GateRo witV2GateΨ` (`0` mocks, `0` `Env.override`, `XPost := False`,
-`0` leaks):
-1. `lk_sf_v2_decl_depth_no_mdata(rt, 9#64, 64#64)` (`LkDeclGuardOk 64 .quotDecl`, `M = 0`),
+`sfV2Std3GateEnv witV2GateRo witV2GateΨ` (`0` mocks, `0` `Env.override`, `XPost := False`):
+1. `lk_sf_v2_decl_depth_no_mdata(rt, 9#64, 64#64)` (`LkDeclGuardOk 64 .quotDecl`, `M = 0`,
+   exact `lkDecodeModel.inv` preservation, `0` leaks),
 2. `lk_sf_v2_check_std3_decl(rt, 0#64, envRaw, 9#64)` (`LkDeclStd3GateOk`, `sfSafeEnvInv`,
-   `PreservesRoots`, `LkHeapLeOn`),
+   `PreservesRoots`, `LkHeapLeOn`, tracked `lkDecReachSpec` `extra : Bag` inside
+   `lkDecodeModel.inv`, matching `UnivV2Std3GateWpTop`),
 3. Null-guard rejections (`decl = 0#64`) on both gates returning exact `0#32` and unchanged `m0`. -/
 theorem wit_v2_both_gates_exec_zero_hyp :
     ∃ (rt envRaw : BitVec 64) (ed : LkDecodeEnvData) (st : DecodeSt) (m : Mem 64),
@@ -322,6 +323,7 @@ safe non-`Quot*` declarations and rejection of unsafe/partial/opaque/mutual decl
 theorem wit_v2_gate_soundness_properties_zero_hyp :
     (∀ f ∈ sfV2Std3GateFns, f ∈ lkSfV2AdLayerMod.fns) ∧
     (∃ d : LkDecl, LkDeclGuardOk 64 d ∧
+      LkDeclStd3GateOk LkHeapMap.empty LkDecodeEnvData.empty d ∧
       ∀ e ∈ lkDeclAllExprs d, lkMDataDepth e = 0 ∧ LkExprEmptyMData e ∧
         roExprNamesDepthOk (lkExprToRo e)) ∧
     (∀ ov, ¬ LkDeclStd3GateOk LkHeapMap.empty LkDecodeEnvData.empty (.opaqueDecl ov)) ∧
@@ -338,10 +340,13 @@ theorem wit_v2_gate_soundness_properties_zero_hyp :
     dsimp only [LkDeclGuardOk, LkCValGuardOk, LkExprGuardOk, lkNameDepth, d, ty]
     exact ⟨by decide,
       ⟨by decide, (fun _ h => by cases h), by decide, by decide, by decide, by decide⟩, by decide⟩
+  have hStd3Ok : LkDeclStd3GateOk LkHeapMap.empty LkDecodeEnvData.empty d :=
+    ⟨(fun h => by cases h), (fun h => by cases h),
+     (fun h => by cases h), (fun h => by cases h)⟩
   have hRej :=
     lkDeclStd3GateOk_rejects_unsafe (H := LkHeapMap.empty) (envD := LkDecodeEnvData.empty)
   exact ⟨sfV2Std3GateFns_subset_adLayer,
-    ⟨d, hOk, fun e he => let ⟨h1, h2, h3⟩ := lkDeclGuardOk_no_mdata_all hOk e he
+    ⟨d, hOk, hStd3Ok, fun e he => let ⟨h1, h2, h3⟩ := lkDeclGuardOk_no_mdata_all hOk e he
       ⟨h1, h2, h3 (by decide)⟩⟩,
     hRej.1, hRej.2.1, hRej.2.2.1, hRej.2.2.2,
     trEnvCastB_empty rfl (fun _ _ h => h)⟩
