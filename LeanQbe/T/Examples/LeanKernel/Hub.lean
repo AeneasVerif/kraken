@@ -961,6 +961,8 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV3OpaqueBridgeTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV3OpaqueBridgeWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV3SafeOpaqueWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV3SafeOpaqueWp
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV4Mutual2IndSem
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV4Mutual2IndWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivWaveDCtxWfBind
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivWaveDCtxWfDefEq
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivWaveDCtxWfWhnf
