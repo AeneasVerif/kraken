@@ -27,7 +27,7 @@ exercising on concrete `Mem 64`:
    "bv_solve_trig"]`, including baked-in `2,018`-byte `mv_kissat`).
 2. All `4` compiled PIC accessors (`lk_sf_v2_native_bin_table_ptr`,
    `lk_sf_v2_native_bin_table_count`, `lk_sf_v2_builtin_mv_ptr`, `lk_sf_v2_builtin_mv_len`) under
-   `Func.wpRoInd v2WitRo Env.empty v2WitPsi`.
+   `Func.wpRoInd v2WitRo v2WitEmptyEnv v2WitPsi`.
 3. Baked-in `mv_kissat` decode (`lk_sf_decode_mode_v_blob_builtin_mv_ro_wp`) on concrete
    `v2WitMemDec` inhabiting `lkDecodeModel.inv` + `sfModeVSpecMem` (`np = 12`, `"evalNativeBinRc"`,
    `"NativeBinWp"`, `"ByteArray.mk"` pin handle, `SfModeVBlobSafeMeta`).

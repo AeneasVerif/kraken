@@ -27,14 +27,11 @@ meta import LeanQbe.T.Native.Std3Guard
 
 `0` ISA imports, `framecalc.check true`, `autoImplicit false`, `XPost := False`, `#assert_std3`,
 `0` `sorry`/`axiom`/`unsafe`/`maxHeartbeats`, `0` new `structure`/`inductive`/`class`/`abbrev`:
-1. Framed-RO disjointness specs (`lkSfV2RoDisjSpec`) + `T.FnSpec` → `T.FnSpecRo` lifters.
-2. Compiled QBE WPs (`Func.wpRoInd`) for `lk_sf_v2_run_arena_decoded`,
-   `lk_sf_v2_check_arena_native`, and `lk_sf_v2_check_single_file_std3`.
-3. Full-freeing (`ZERO SfTcStateFrameOk`, policy-free) total memory safety + universal `CastB`
+1. Full-freeing (`ZERO SfTcStateFrameOk`, policy-free) total memory safety + universal `CastB`
    soundness for `lk_sf_v2_check_file_from_empty`, `lk_sf_v2_check_file_mode_v_with_jit` (keeping
    explicit `jit_exec_fn` slot), `lk_sf_v2_check_arena_native`, and TRUE 1-input
    `lk_sf_v2_check_single_file_std3` reading baked-in `.rodata` `mv_kissat`.
-4. Exact 5-arg 1-input `NativeAbi` (`lkSfV2SingleFileStd3Abi`) and `ArenaSpecLiftNoWrap` matching
+2. Exact 5-arg 1-input `NativeAbi` (`lkSfV2SingleFileStd3Abi`) and `ArenaSpecLiftNoWrap` matching
    `byteSemRoRel8M`'s `x64_spec_byteSemRoRel8M_of_roBuild` (`[i64, i64, i64, i64, i64] → [i64]`,
    writing `hits` to `out_hits_ptr`).
 -/
@@ -472,10 +469,11 @@ private theorem v2t_arena_modeV_cont {ro : RoState}
       (hpG.2 ab 88 abCap habNePins habF)
       (by dsimp only [rts5] at hmGOpt ⊢; fperm hmGOpt) hQ
 
+/-! ## 1. Total Safety & Universal Soundness of V2 Top-Level Drivers -/
+
 /-- Unified single-pass total safety (`XPost := False`, `0` leaks, writing `hits` to `outHits`)
 + policy-free universal `∀ bs : List UInt8` `CastB` soundness for `lk_sf_v2_check_arena_native`
 (covering plain `mvPtr = 0`, caller-supplied mutable `mvBs`, AND baked-in `.rodata` `mvBs`!). -/
-
 theorem lkSfV2CheckArenaNative_total_safe_and_sound {ro : RoState}
     {S_declIn S_declOut : Spec [i64, i64, i64, i64, i32, i64] [i32]} {DeclPre : LkDecl → Prop}
     {EnvInv : DecodeSt → BitVec 64 → LkDecodeEnvData → Prop}
@@ -1058,7 +1056,7 @@ theorem lk_sf_v2_check_single_file_std3_total_safe_and_sound
       hStepMvSafe pTbl blk rsl ev roH pm cw cs pins np pes mvM haTbl)
     (fun _ => hStepMvSound) (by rw [sep_emp]; fperm hm0) hQ
 
-/-! ## 5. 5-Arg 1-Input `NativeAbi` & Exact `ArenaSpecLiftNoWrap` (`byteSemRoRel8M`) -/
+/-! ## 2. 5-Arg 1-Input `NativeAbi` & Exact `ArenaSpecLiftNoWrap` (`byteSemRoRel8M`) -/
 
 /-- Canonical exported symbol name for the 1-input V2 `<= std3` native entrypoint. -/
 @[expose] def lkSfV2SingleFileStd3EntrySym : String := "lk_sf_v2_check_single_file_std3"

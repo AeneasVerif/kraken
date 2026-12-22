@@ -29,13 +29,11 @@ meta import LeanQbe.T.Native.Std3Guard
 1. Framed-RO disjointness specs (`lkSfV2RoDisjSpec`) + `T.FnSpec` → `T.FnSpecRo` lifters.
 2. Compiled QBE WPs (`Func.wpRoInd`) for `lk_sf_v2_run_arena_decoded`,
    `lk_sf_v2_check_arena_native`, and `lk_sf_v2_check_single_file_std3`.
-3. Full-freeing (`ZERO SfTcStateFrameOk`, policy-free) total memory safety + universal `CastB`
-   soundness for `lk_sf_v2_check_file_from_empty`, `lk_sf_v2_check_file_mode_v_with_jit` (keeping
-   explicit `jit_exec_fn` slot), `lk_sf_v2_check_arena_native`, and TRUE 1-input
-   `lk_sf_v2_check_single_file_std3` reading baked-in `.rodata` `mv_kissat`.
-4. Exact 5-arg 1-input `NativeAbi` (`lkSfV2SingleFileStd3Abi`) and `ArenaSpecLiftNoWrap` matching
-   `byteSemRoRel8M`'s `x64_spec_byteSemRoRel8M_of_roBuild` (`[i64, i64, i64, i64, i64] → [i64]`,
-   writing `hits` to `out_hits_ptr`).
+3. Full-freeing policy-free `CastB` soundness extensions (`ZERO SfTcStateFrameOk`) for
+   `lk_sf_v2_check_decls_hooks`, `lk_sf_v2_check_file_from_empty`, and
+   `lk_sf_v2_check_file_mode_v_with_jit`.
+4. Arena Stage-1 RO-disjoint init & teardown helpers (`lkSfV2ArenaStage1RoDisj`, `lkSfV2FreeArrAb`,
+   `lkSfV2FreeAbRtDestroy`, `lkSfV2OptRawArray64MemBase`).
 -/
 
 namespace LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2DriverWpTopBase
@@ -1009,7 +1007,8 @@ theorem lkSfV2CheckFileModeVWithJitSpec_castB_sound_ext {ro : RoState}
   · rw [ite_eq_right hoh] at h5 ⊢; rcases h5 with ⟨hits, oldO, Rh, hm5, hk6⟩
     exact ⟨hits, oldO, Rh, hm5, fun m6 hm6 => hDone m6 (hk6 m6 hm6)⟩
 
-/-! ## 4. Single-Pass Total Safety + Universal `∀ bs` Soundness for Arena & 1-Input `std3` -/
+/-! ## 4. Arena Stage-1 RO-Disjoint Setup & Teardown Helpers (`lkSfV2ArenaStage1RoDisj`,
+`lkSfV2FreeArrAb`) -/
 
 theorem lkSfV2ArenaStage1RoDisj {ro : RoState}
     {S_decFile : Spec [i64, i64, i64, i64, i64] [i32]} {S_decMv : Spec [i64, i64, i64] [i32]}
