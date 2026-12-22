@@ -1,24 +1,71 @@
 # Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
 # Released under Apache 2.0 license as described in the file LICENSE.
 #
-# Usage: make SOLVESPACE_DIR=/path/to/solvespace [X64_OBJ=/tmp/.../verified_brep_pure_gpr_full_x64.o]
+# Usage:
+#   make SOLVESPACE_DIR=/path/to/solvespace [X64_OBJ=/tmp/.../verified_brep_pure_gpr_full_x64.o]
+#   make strict_test VERIFIED_X64_OBJ_DIR=/tmp/v5d_x64_objs [BUILD_DIR=/tmp/...]
+#   make strict_test_asan VERIFIED_X64_OBJ_DIR=/tmp/v5d_x64_objs [BUILD_DIR=/tmp/...]
 
 CC := gcc
 CXX := g++
 BREP_ROOT := ../..
 RUNTIME_DIR := $(BREP_ROOT)/runtime
+SLVS_RT_DIR := $(BREP_ROOT)/../NumOpt/Slvs/runtime
 TEST_DIR := $(BREP_ROOT)/test
 BUILD_DIR ?= /tmp/leanqbe_brep_build
+X64_OBJ_DIR ?= $(BUILD_DIR)
+VERIFIED_X64_OBJ_DIR ?= $(X64_OBJ_DIR)
 X64_OBJ ?= $(BUILD_DIR)/verified_brep_pure_gpr_full_x64.o
 BSP3D_OBJ ?=
 STEP_EXPORT_OBJ ?= $(BUILD_DIR)/verified_brep_step_export_x64.o
 STEP_VERIFY_OBJ ?= $(BUILD_DIR)/verified_brep_step_verify_x64.o
 X64_LINK ?= 1
 SOLVESPACE_DIR ?=
+EXTRA_CXXFLAGS ?=
+EXTRA_LDFLAGS ?=
 
-ifeq ($(filter r05_r08_test,$(MAKECMDGOALS)),)
+STRICT_VERIFIED_OBJS := \
+	$(VERIFIED_X64_OBJ_DIR)/verified_brep_profile_prod_x64.o \
+	$(VERIFIED_X64_OBJ_DIR)/verified_brep_xform_prod_x64.o \
+	$(VERIFIED_X64_OBJ_DIR)/verified_brep_minkowski_prod_x64.o \
+	$(VERIFIED_X64_OBJ_DIR)/verified_brep_bsp3d_x64.o \
+	$(VERIFIED_X64_OBJ_DIR)/verified_brep_poly_bool_total_x64.o \
+	$(VERIFIED_X64_OBJ_DIR)/verified_brep_dcel2d_x64.o \
+	$(VERIFIED_X64_OBJ_DIR)/verified_brep_quadric_csg_prod_x64.o \
+	$(VERIFIED_X64_OBJ_DIR)/verified_brep_analytic_total_x64.o \
+	$(VERIFIED_X64_OBJ_DIR)/verified_brep_vkernel_poly_x64.o \
+	$(VERIFIED_X64_OBJ_DIR)/verified_brep_vkernel_alg_x64.o \
+	$(VERIFIED_X64_OBJ_DIR)/verified_brep_vkernel_curved_ssi_x64.o \
+	$(VERIFIED_X64_OBJ_DIR)/verified_brep_vkernel_analytic_bool_x64.o \
+	$(VERIFIED_X64_OBJ_DIR)/verified_brep_vkernel_hlr_x64.o \
+	$(VERIFIED_X64_OBJ_DIR)/verified_brep_vkernel_fillet_x64.o \
+	$(VERIFIED_X64_OBJ_DIR)/verified_brep_step_export_x64.o \
+	$(VERIFIED_X64_OBJ_DIR)/verified_brep_step_export_v3_x64.o \
+	$(VERIFIED_X64_OBJ_DIR)/verified_brep_step_verify_x64.o \
+	$(VERIFIED_X64_OBJ_DIR)/verified_slvs2_krawczyk_x64.o
+
+STRICT_HEADERS := \
+	vkernel_strict_core.hpp \
+	vkernel_strict_hlr_fillet.hpp \
+	vkernel_strict_analytic.hpp \
+	vkernel_strict_analytic_bools.hpp \
+	$(RUNTIME_DIR)/brep_vkernel_poly_proto.h \
+	$(RUNTIME_DIR)/brep_vkernel_alg_proto.h \
+	$(RUNTIME_DIR)/brep_vkernel_curved_ssi_proto.h \
+	$(RUNTIME_DIR)/brep_vkernel_analytic_bool_proto.h \
+	$(RUNTIME_DIR)/brep_vkernel_hlr_proto.h \
+	$(RUNTIME_DIR)/brep_vkernel_fillet_proto.h \
+	$(RUNTIME_DIR)/brep_step_export_v3_proto.h \
+	$(SLVS_RT_DIR)/slvs2_trig_abi.h
+
+STRICT_CXXFLAGS := -std=c++17 -O3 -Wall -Wextra -Werror -DBREP_STRICT_VERIFIED_ONLY \
+	-I. -I$(RUNTIME_DIR) -I$(SLVS_RT_DIR) $(EXTRA_CXXFLAGS)
+STRICT_ASAN_CXXFLAGS := -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined,leak \
+	-DBREP_STRICT_VERIFIED_ONLY -I. -I$(RUNTIME_DIR) -I$(SLVS_RT_DIR) $(EXTRA_CXXFLAGS)
+
+ifeq ($(filter r05_r08_test strict_test strict_test_asan clean,$(MAKECMDGOALS)),)
 ifeq ($(strip $(SOLVESPACE_DIR)),)
-$(error SOLVESPACE_DIR must point to a local SolveSpace checkout containing src/)
+$(error SOLVESPACE_DIR must point to a local SolveSpace checkout containing src/ (or run 'make strict_test'))
 endif
 endif
 
@@ -49,9 +96,28 @@ SS_SRCS := util.cpp polygon.cpp mesh.cpp bsp.cpp \
 
 SS_OBJS := $(patsubst %.cpp,$(OBJDIR)/%.o,$(SS_SRCS))
 
+.PHONY: all r05_r08_test strict_test strict_test_asan clean
+
 all: $(BUILD_DIR)/srf_ab_benchmark
 
 r05_r08_test: $(BUILD_DIR)/solvespace_r05_r08_test
+
+$(BUILD_DIR)/strict_solvespace_vkernel_test: strict_solvespace_vkernel_test.cpp $(STRICT_HEADERS) $(STRICT_VERIFIED_OBJS)
+	@mkdir -p $(BUILD_DIR)
+	$(CXX) $(STRICT_CXXFLAGS) -o $@ strict_solvespace_vkernel_test.cpp $(STRICT_VERIFIED_OBJS) $(EXTRA_LDFLAGS) -lm
+
+strict_test: $(BUILD_DIR)/strict_solvespace_vkernel_test
+	bash check_solvespace_strict_audit.sh $(BUILD_DIR)/strict_solvespace_vkernel_test
+	LC_ALL=C $(BUILD_DIR)/strict_solvespace_vkernel_test --step-dir $(BUILD_DIR)/strict_step_c
+	LC_ALL=de_DE.utf8 $(BUILD_DIR)/strict_solvespace_vkernel_test --step-dir $(BUILD_DIR)/strict_step_de
+
+$(BUILD_DIR)/strict_solvespace_vkernel_test_asan: strict_solvespace_vkernel_test.cpp $(STRICT_HEADERS) $(STRICT_VERIFIED_OBJS)
+	@mkdir -p $(BUILD_DIR)
+	$(CXX) $(STRICT_ASAN_CXXFLAGS) -o $@ strict_solvespace_vkernel_test.cpp $(STRICT_VERIFIED_OBJS) $(EXTRA_LDFLAGS) -lm
+
+strict_test_asan: $(BUILD_DIR)/strict_solvespace_vkernel_test_asan
+	bash check_solvespace_strict_audit.sh $(BUILD_DIR)/strict_solvespace_vkernel_test_asan
+	ASAN_OPTIONS=detect_leaks=1 LC_ALL=C $(BUILD_DIR)/strict_solvespace_vkernel_test_asan --step-dir $(BUILD_DIR)/strict_step_asan
 
 $(OBJDIR)/%.o: $(SS)/%.cpp
 	@mkdir -p $(dir $@)
@@ -94,4 +160,5 @@ $(BUILD_DIR)/solvespace_r05_r08_test: $(OBJDIR)/brep_exact_core.o $(OBJDIR)/cag_
 	$(CXX) $(STANDALONE_CXXFLAGS) $^ -o $@ -lm
 
 clean:
-	rm -rf $(OBJDIR) $(BUILD_DIR)/srf_ab_benchmark $(BUILD_DIR)/solvespace_r05_r08_test
+	rm -rf $(OBJDIR) $(BUILD_DIR)/srf_ab_benchmark $(BUILD_DIR)/solvespace_r05_r08_test \
+	       $(BUILD_DIR)/strict_solvespace_vkernel_test $(BUILD_DIR)/strict_solvespace_vkernel_test_asan

@@ -227,7 +227,7 @@ private theorem encodeNonBranchPacket_len_eq_priv
             dsimp only at h1 h2
             exact withRipEst_ok_len_invariant (prefetch_body_len_eq .t1 a) h1 h2
           | t2 | nta => cases h1
-      | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | nopalign _ _
+      | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | cwd | nopalign _ _
       | bsr _ _ | btc _ _ | xchg _ _ =>
         delta encodeNonBranchPacket at h1; cases h1
 
@@ -544,7 +544,7 @@ private theorem encodeNonBranchPacket_ok_zero_of_ok
     | W8 | W16 | W32 => delta encodeNonBranchPacket at h; cases h
     | W64 =>
       cases op with
-      | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | nopalign _ _
+      | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | cwd | nopalign _ _
       | bsr _ _ | btc _ _ | xchg _ _ =>
         delta encodeNonBranchPacket at h; cases h
       | add _ _ | or _ _ | adc _ _ | sbb _ _ | and _ _ | sub _ _ | xor _ _ | cmp _ _ =>
@@ -890,7 +890,7 @@ private theorem encodeNonBranchPacket_sound_priv
       | nop len =>
         delta encodeNonBranchPacket at h
         exact guard_w64_cps h fun hw64 h => by subst hw64; exact encodeNop_sound tail h
-      | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | nopalign _ _
+      | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | cwd | nopalign _ _
       | bsr _ _ | btc _ _ | xchg _ _ =>
         delta encodeNonBranchPacket at h; cases h
 
