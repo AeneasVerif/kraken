@@ -480,6 +480,7 @@ public import LeanQbe.T.Native.AbiCleanCommon
 public import LeanQbe.T.Native.Arena
 public import LeanQbe.T.Native.ByteSemCommon
 public import LeanQbe.T.Native.ByteSemRoCommon
+public import LeanQbe.T.Native.ByteSemRoStack
 public import LeanQbe.T.Native.CertBridge
 public import LeanQbe.T.Native.CtMem
 public import LeanQbe.T.Native.CtSemCommon

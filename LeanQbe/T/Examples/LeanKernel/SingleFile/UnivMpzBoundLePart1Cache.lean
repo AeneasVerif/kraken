@@ -1069,41 +1069,73 @@ private theorem ms_bufLive_swap_pset {H R_pin st cs R m} (slot : SfPsetSlot) (ps
        by intro x hx; simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
           rcases hx with rfl | rfl | rfl | rfl | rfl | rfl <;> exact Ne.symm ‹_›⟩
 
-private theorem ms_allocMapUnion_swap_left {b1 b2 A : AllocMap} {oldB newB : BitVec 64}
-    {oldC newC : Nat} (hdisj : ∀ p, b1 p = none ∨ A p = none) (hAnew : A newB = none)
+private theorem ms_allocMapUnion_swap_cs {rawBase A_ext b1 b2 A : AllocMap}
+    {oldB newB : BitVec 64} {oldC newC : Nat}
+    (hdisjRB : ∀ p, rawBase p = none ∨ b1 p = none)
+    (hdisjEB : ∀ p, A_ext p = none ∨ b1 p = none)
+    (hdisjBA : ∀ p, allocMapUnion rawBase (allocMapUnion A_ext b1) p = none ∨ A p = none)
+    (hNotIn : allocMapUnion (allocMapUnion rawBase (allocMapUnion A_ext b1)) A newB = none)
     (hold : oldB ≠ 0#64 → b1 oldB = some oldC)
     (hswap : b2 = if oldB = 0#64 then AllocMap.insert b1 newB newC
       else (AllocMap.insert b1 newB newC).erase oldB) :
-    (∀ p, b2 p = none ∨ A p = none) ∧
-    allocMapUnion b2 A =
-      if oldB = 0#64 then AllocMap.insert (allocMapUnion b1 A) newB newC
-      else (AllocMap.insert (allocMapUnion b1 A) newB newC).erase oldB := by
-  have hAold : oldB ≠ 0#64 → A oldB = none := fun h => by
-    rcases hdisj oldB with hb | ha
-    · rw [hold h] at hb; cases hb
-    · exact ha
-  subst hswap
-  constructor
-  · intro p; by_cases hp : p = newB
-    · subst hp; exact Or.inr hAnew
+    (∀ p, rawBase p = none ∨ b2 p = none) ∧
+    (∀ p, A_ext p = none ∨ b2 p = none) ∧
+    (∀ p, allocMapUnion rawBase (allocMapUnion A_ext b2) p = none ∨ A p = none) ∧
+    allocMapUnion (allocMapUnion rawBase (allocMapUnion A_ext b2)) A =
+      if oldB = 0#64 then
+        AllocMap.insert (allocMapUnion (allocMapUnion rawBase (allocMapUnion A_ext b1)) A) newB newC
+      else (AllocMap.insert (allocMapUnion (allocMapUnion rawBase (allocMapUnion A_ext b1)) A)
+        newB newC).erase oldB := by
+  have hNewAll : rawBase newB = none ∧ A_ext newB = none ∧ b1 newB = none ∧ A newB = none := by
+    rw [allocMapUnion_none_iff, allocMapUnion_none_iff, allocMapUnion_none_iff] at hNotIn
+    exact ⟨hNotIn.1.1, hNotIn.1.2.1, hNotIn.1.2.2, hNotIn.2⟩
+  have hOldOut : oldB ≠ 0#64 →
+      rawBase oldB = none ∧ A_ext oldB = none ∧ A oldB = none := fun h => by
+    have hb := hold h
+    refine ⟨?_, ?_, ?_⟩
+    · rcases hdisjRB oldB with h1 | h1; exact h1; rw [hb] at h1; cases h1
+    · rcases hdisjEB oldB with h1 | h1; exact h1; rw [hb] at h1; cases h1
+    · rcases hdisjBA oldB with h1 | h1
+      · rw [allocMapUnion_none_iff, allocMapUnion_none_iff] at h1; rw [hb] at h1; cases h1.2.2
+      · exact h1
+  have hDisjKeep : ∀ {X : AllocMap}, (∀ p, X p = none ∨ b1 p = none) → X newB = none →
+      ∀ p, X p = none ∨ b2 p = none := fun {X} hX hXnew p => by
+    subst hswap
+    by_cases hp : p = newB
+    · subst hp; exact Or.inl hXnew
     · by_cases hpo : p = oldB
       · subst hpo; by_cases ho0 : p = 0#64
-        · rw [ite_eq_left ho0, AllocMap.insert_ne _ hp]; exact hdisj p
-        · rw [ite_eq_right ho0]; left; simp [AllocMap.erase]
+        · rw [ite_eq_left ho0, AllocMap.insert_ne _ hp]; exact hX p
+        · rw [ite_eq_right ho0]; right; simp [AllocMap.erase]
       · by_cases ho0 : oldB = 0#64
-        · rw [ite_eq_left ho0, AllocMap.insert_ne _ hp]; exact hdisj p
-        · rw [ite_eq_right ho0, AllocMap.erase_ne _ hpo, AllocMap.insert_ne _ hp]; exact hdisj p
-  · funext p; unfold allocMapUnion
+        · rw [ite_eq_left ho0, AllocMap.insert_ne _ hp]; exact hX p
+        · rw [ite_eq_right ho0, AllocMap.erase_ne _ hpo, AllocMap.insert_ne _ hp]; exact hX p
+  have hdisjRB2 := hDisjKeep hdisjRB hNewAll.1
+  have hdisjEB2 := hDisjKeep hdisjEB hNewAll.2.1
+  have hdisjB1A : ∀ p, b1 p = none ∨ A p = none := fun p => by
+    rcases hdisjBA p with h1 | h1
+    · rw [allocMapUnion_none_iff, allocMapUnion_none_iff] at h1; exact Or.inl h1.2.2
+    · exact Or.inr h1
+  have hdisjB2A : ∀ p, b2 p = none ∨ A p = none := by
+    intro p; exact (hDisjKeep (fun q => (hdisjB1A q).symm) hNewAll.2.2.2 p).symm
+  refine ⟨hdisjRB2, hdisjEB2, fun p => ?_, ?_⟩
+  · rcases hdisjBA p with h1 | h1
+    · rw [allocMapUnion_none_iff, allocMapUnion_none_iff] at h1
+      rcases hdisjB2A p with hb2 | ha
+      · left; rw [allocMapUnion_none_iff, allocMapUnion_none_iff]; exact ⟨h1.1, h1.2.1, hb2⟩
+      · exact Or.inr ha
+    · exact Or.inr h1
+  · subst hswap; funext p; unfold allocMapUnion
     by_cases ho0 : oldB = 0#64
     · rw [ite_eq_left ho0, ite_eq_left ho0]
       by_cases hp : p = newB
-      · subst hp; simp [AllocMap.insert]
+      · subst hp; simp [AllocMap.insert, hNewAll.1, hNewAll.2.1]
       · simp [AllocMap.insert, hp]
     · rw [ite_eq_right ho0, ite_eq_right ho0]
       by_cases hpo : p = oldB
-      · subst hpo; simp [AllocMap.erase, hAold ho0]
+      · subst hpo; obtain ⟨h1, h2, h3⟩ := hOldOut ho0; simp [AllocMap.erase, h1, h2, h3]
       · by_cases hp : p = newB
-        · subst hp; simp [AllocMap.erase, AllocMap.insert, hpo]
+        · subst hp; simp [AllocMap.erase, AllocMap.insert, hpo, hNewAll.1, hNewAll.2.1]
         · simp [AllocMap.erase, AllocMap.insert, hpo, hp]
 
 private theorem ms_inc_objs_step {addrs : List (BitVec 64)} {H : LkHeapMap} {p : BitVec 64}
@@ -1358,34 +1390,29 @@ private theorem lkHeapMpzBoundWfOnReach_mono_roots {H : LkHeapMap} {r1 r2 : BitV
 public section
 
 /-- Exact-RC `lk_expr_map_find` on `SfTcMemSafeInvAtMemReach` (`lkExprMapFindRcLeSpec`). -/
-theorem msReach_mapFind_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : SfCacheSlot}
-    {e eE m} {Q : Post [i64]} (hm : SfTcMemSafeInvAtMemReach cfg Ψ H R A F d k m)
+theorem msReach_mapFind_spec {cfg : SfTcMemSafeCfg} {rawBase extInv H R A F d k}
+    {slot : SfCacheSlot} {e eE m} {Q : Post [i64]}
+    (hm : SfTcMemSafeInvAtMemReachEx cfg rawBase extInv H R A F d k m)
     (he : LiveExprIn H e eE)
-    (hQ : ∀ hit m', SfTcMemSafeInvAtMemReach cfg Ψ H R A F d k m' →
+    (hQ : ∀ hit m', SfTcMemSafeInvAtMemReachEx cfg rawBase extInv H R A F d k m' →
       (hit ≠ 0#64 → hit ≠ 2#64 → ∃ rE, LiveExprIn H hit rE) → Q (hit, ()) m') :
     lkExprMapFindRcLeSpec (cfg.rt, cfg.pool, slot.addr cfg.st, e, ()) m Q
       (fun _ _ _ _ => False) := by
-  rcases hm with ⟨mF, H_real, dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, lctxNodes, hmF, hAF, hFr, hSub,
-    hdisj, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen,
+  rcases hm with ⟨mF, mExt, mEnv, H_real, dyn, cs, R_pin, R_ext, A_ext, ngPfx, ngIdx, pfxNm,
+    lctxNodes, hmF, hAF, hFr, hmExt, hmEnv, hRaw, hSub, hdisjRE, hdisjRC, hdisjEC, hdisjBA,
+    hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen,
     hch, hlp, hng, hngIdx, hmem⟩
+  let A_base := allocMapUnion rawBase (allocMapUnion A_ext cs.bufLive)
   obtain ⟨hmsW, _, hmsS⟩ := ms_getMap_wf slot hcsWf; let ms := sfGetMap cs slot
   let TcTail : Mem 64 → Prop :=
-    lkTypeCheckerMem cfg.tc cfg.st dyn.head dyn.numIdx cfg.pool cfg.defSafety
-      dyn.er dyn.lpP dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn
-      cfg.hooks cfg.natMax ⋆
-    cell64 cfg.st cfg.rt ⋆ cell64 (cfg.st + 8#64) cfg.pool ⋆
-    cell64 (cfg.st + 16#64) cfg.envP ⋆ lkNameGenMem (cfg.st + 24#64) ngPfx ngIdx ⋆
-    sfRestMapMem cs slot cfg.st ⋆ cell64 (cfg.st + 208#64) (lkTcEnvVerTag cfg.envP cfg.envVer) ⋆
-    lkEnvLiveMemVerCov H_real cfg.R_env cfg.envP cfg.envVer cfg.lkenv ⋆ SfMemSafeHooksMem cfg Ψ ⋆
-    Eq mF
-  have hmFocus : (LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty (allocMapUnion cs.bufLive A) ⋆
+    msTcFixedMem cfg dyn ngPfx ngIdx ⋆ sfRestMapMem cs slot cfg.st ⋆ Eq mEnv ⋆ Eq mExt ⋆ Eq mF
+  have hmFocus : (LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty (allocMapUnion A_base A) ⋆
       (ms.mem (slot.addr cfg.st) ⋆ TcTail)) m := by
-    unfold msRestMem at hmem
     have h1 := sfTcCaches_map_focus slot (by fperm hmem : (cs.mem cfg.st ⋆ _) m)
     dsimp only [TcTail, ms]; fperm h1
   rcases sep_pure_l.mp hmFocus with ⟨_, hmFocus1⟩
   obtain ⟨w0, hmW0⟩ := lkZoneCore_unpack (by fperm hmFocus1 :
-    (LkZoneCoreInv cfg.rt H_real [] LkHeapMap.empty 0 (allocMapUnion cs.bufLive A) 0 ⋆
+    (LkZoneCoreInv cfg.rt H_real [] LkHeapMap.empty 0 (allocMapUnion A_base A) 0 ⋆
      (LkPersistMem LkPersistMap.empty ⋆ ms.mem (slot.addr cfg.st) ⋆ TcTail)) m)
   let Ftail : Mem 64 → Prop :=
     lkDelStackMem w0.rm [] w0.dsRest w0.dsCapBytes ⋆ lkHeapObjsMem LkHeapMap.empty [] ⋆
@@ -1409,13 +1436,13 @@ theorem msReach_mapFind_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : SfC
       ∃ kE vE, LiveExprIn H ent.key kE ∧ LiveExprIn H ent.val vE := fun ent hmE hsE => by
     obtain ⟨kE, vE, hk, hv⟩ := hmsS ent hmE hsE
     obtain ⟨hkPos, hvPos⟩ := sfMapSlotRc_pos_of_mem hmE hsE
-    have hkR : HeapReach H_real (rcSupp (fun q => msLocRc dyn cs R_pin ngPfx q +
+    have hkR : HeapReach H_real (rcSupp (fun q => (msLocRc dyn cs R_pin ngPfx q + R_ext q) +
         rcFull cfg.R_env R q)) ent.key :=
       TwoZoneReach.root (by
         have h1 := hkPos (liveExprIn_ne_zero hk)
         have h2 := sfTcCachesMapRc_ge_slot cs slot ent.key
         unfold rcSupp msLocRc; dsimp only [ms] at h1 ⊢; omega)
-    have hvR : HeapReach H_real (rcSupp (fun q => msLocRc dyn cs R_pin ngPfx q +
+    have hvR : HeapReach H_real (rcSupp (fun q => (msLocRc dyn cs R_pin ngPfx q + R_ext q) +
         rcFull cfg.R_env R q)) ent.val :=
       TwoZoneReach.root (by
         have h1 := hvPos (liveExprIn_ne_zero hv)
@@ -1432,69 +1459,72 @@ theorem msReach_mapFind_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : SfC
       have hex : ∃ ke, LiveExprIn (lkExprSubHeap H) ent.key ke := ⟨kE, lkExprSubHeap_liveExpr hk⟩
       dsimp only [keyOf]; rw [dite_eq_left hex]; exact Classical.choose_spec hex⟩,
     fun ret regs' m' _ hm' hret => ?_⟩
-  have hmInv' : SfTcMemSafeInvAtMemReach cfg Ψ H R A F d k m' := by
+  have hmInv' : SfTcMemSafeInvAtMemReachEx cfg rawBase extInv H R A F d k m' := by
     have h1 := sep_mono_r (fun _ hx => by subst hx; exact hmR) hm'
-    let w' : LkZoneCoreData cfg.rt H_real [] LkHeapMap.empty 0 (allocMapUnion cs.bufLive A) 0 :=
+    let w' : LkZoneCoreData cfg.rt H_real [] LkHeapMap.empty 0 (allocMapUnion A_base A) 0 :=
       { w0 with regs := regs' }
     have hcore' := lkZoneCore_pack w'
       (F := LkPersistMem LkPersistMap.empty ⋆ ms.mem (slot.addr cfg.st) ⋆ TcTail)
       (by dsimp only [LkZoneCoreData.mem, w', Ftail] at h1 ⊢; unfold SfMapState.mem; fperm h1)
-    have hmExt' : (LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty (allocMapUnion cs.bufLive A) ⋆
+    have hmExt' : (LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty (allocMapUnion A_base A) ⋆
         (ms.mem (slot.addr cfg.st) ⋆ TcTail)) m' :=
       sep_pure_l.mpr ⟨fun _ => Or.inr rfl, (by fperm hcore')⟩
     have h3 := sfTcCaches_map_unfocus slot (by dsimp only [TcTail] at hmExt'; fperm hmExt')
     have hsetEq : sfSetMap cs slot ms = cs := by cases slot <;> rfl
     rw [hsetEq] at h3
-    exact ⟨mF, H_real, dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, lctxNodes, hmF, hAF, hFr, hSub, hdisj,
+    exact ⟨mF, mExt, mEnv, H_real, dyn, cs, R_pin, R_ext, A_ext, ngPfx, ngIdx, pfxNm, lctxNodes,
+      hmF, hAF, hFr, hmExt, hmEnv, hRaw, hSub, hdisjRE, hdisjRC, hdisjEC, hdisjBA,
       hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen, hch,
-      hlp, hng, hngIdx, by unfold msRestMem; fperm h3⟩
+      hlp, hng, hngIdx, by fperm h3⟩
   refine hQ ret m' hmInv' fun h0 h2 => ?_
   rcases hret with rfl | rfl | ⟨ent, hmE, hsE, _, _, rfl⟩
   · exact absurd rfl h0
   · exact absurd rfl h2
   · obtain ⟨_, vE, _, hv⟩ := hEntInH ent hmE hsE; exact ⟨vE, hv⟩
 
-/-- Exact-RC `lk_expr_map_insert` on `SfTcMemSafeInvAtMemReach`
+/-- Exact-RC `lk_expr_map_insert` on `SfTcMemSafeInvAtMemReachEx`
 (`lkExprMapInsertRcLeSpec lkDecExtCoreSpec`). -/
-theorem msReach_mapInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : SfCacheSlot}
-    {kE kEE vVal vEE m} {Q : Post [i32]} (hm : SfTcMemSafeInvAtMemReach cfg Ψ H R A F d k m)
+theorem msReach_mapInsert_spec {cfg : SfTcMemSafeCfg} {rawBase extInv H R A F d k}
+    {slot : SfCacheSlot} {kE kEE vVal vEE m} {Q : Post [i32]}
+    (hm : SfTcMemSafeInvAtMemReachEx cfg rawBase extInv H R A F d k m)
+    (extMono : ∀ {H0 H1 R0 A0 m0}, LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H1 →
+      extInv H0 R0 A0 m0 → extInv H1 R0 A0 m0)
+    (extFramed : ∀ {H0 R0 A0 m0}, extInv H0 R0 A0 m0 → LkExtFramed A0 (Eq m0))
     (hkLive : LiveExprIn H kE kEE) (hvLive : LiveExprIn H vVal vEE)
-    (hQ : ∀ r H' m', MsStep cfg.R_env R H H' → SfTcMemSafeInvAtMemReach cfg Ψ H' R A F d k m' →
-      Q (r, ()) m') :
+    (hQ : ∀ r H' m', MsStep cfg.R_env R H H' →
+      SfTcMemSafeInvAtMemReachEx cfg rawBase extInv H' R A F d k m' → Q (r, ()) m') :
     lkExprMapInsertRcLeSpec lkDecExtCoreSpec
       (cfg.rt, cfg.pool, slot.addr cfg.st, kE, vVal, ()) m Q (fun _ _ _ _ => False) := by
-  rcases hm with ⟨mF, H_real, dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, lctxNodes, hmF, hAF, hFr, hSub,
-    hdisj, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen,
+  rcases hm with ⟨mF, mExt, mEnv, H_real, dyn, cs, R_pin, R_ext, A_ext, ngPfx, ngIdx, pfxNm,
+    lctxNodes, hmF, hAF, hFr, hmExt, hmEnv, hRaw, hSub, hdisjRE, hdisjRC, hdisjEC, hdisjBA,
+    hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen,
     hch, hlp, hng, hngIdx, hmem⟩
+  let extOf (b : AllocMap) : AllocMap :=
+    allocMapUnion (allocMapUnion rawBase (allocMapUnion A_ext b)) A
   have hkLiveR : LiveExprIn H_real kE kEE := liveExprIn_mono (lkHeapStrictSub_le hSub) hkLive
   have hvLiveR : LiveExprIn H_real vVal vEE := liveExprIn_mono (lkHeapStrictSub_le hSub) hvLive
   obtain ⟨hmsW, hmsZ, hmsS⟩ := ms_getMap_wf slot hcsWf; let ms := sfGetMap cs slot
-  let Ftc : Mem 64 → Prop :=
-    lkTypeCheckerMem cfg.tc cfg.st dyn.head dyn.numIdx cfg.pool cfg.defSafety
-      dyn.er dyn.lpP dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn
-      cfg.hooks cfg.natMax ⋆
-    cell64 cfg.st cfg.rt ⋆ cell64 (cfg.st + 8#64) cfg.pool ⋆
-    cell64 (cfg.st + 16#64) cfg.envP ⋆ lkNameGenMem (cfg.st + 24#64) ngPfx ngIdx ⋆
-    cell64 (cfg.st + 208#64) (lkTcEnvVerTag cfg.envP cfg.envVer) ⋆
-    lkEnvLiveMemVerCov H_real cfg.R_env cfg.envP cfg.envVer cfg.lkenv ⋆ SfMemSafeHooksMem cfg Ψ ⋆
-    Eq mF
+  let Ftc : Mem 64 → Prop := msTcFixedMem cfg dyn ngPfx ngIdx ⋆ Eq mEnv ⋆ Eq mExt ⋆ Eq mF
   let TcTail : Mem 64 → Prop := sfRestMapMem cs slot cfg.st ⋆ Ftc
   have hcsMem : (cs.mem cfg.st ⋆
-      (LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty (allocMapUnion cs.bufLive A) ⋆ Ftc)) m := by
-    unfold msRestMem at hmem; dsimp only [Ftc]; fperm hmem
-  have hmFocus : (LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty (allocMapUnion cs.bufLive A) ⋆
+      (LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty (extOf cs.bufLive) ⋆ Ftc)) m := by
+    dsimp only [Ftc, extOf]; fperm hmem
+  have hmFocus : (LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty (extOf cs.bufLive) ⋆
       (ms.mem (slot.addr cfg.st) ⋆ TcTail)) m := by
     have h1 := sfTcCaches_map_focus slot hcsMem; dsimp only [TcTail, ms]; fperm h1
   rcases sep_pure_l.mp hmFocus with ⟨_, hmFocus1⟩
   obtain ⟨w0, hmW0⟩ := lkZoneCore_unpack (by fperm hmFocus1 :
-    (LkZoneCoreInv cfg.rt H_real [] LkHeapMap.empty 0 (allocMapUnion cs.bufLive A) 0 ⋆
+    (LkZoneCoreInv cfg.rt H_real [] LkHeapMap.empty 0 (extOf cs.bufLive) 0 ⋆
      (LkPersistMem LkPersistMap.empty ⋆ ms.mem (slot.addr cfg.st) ⋆ TcTail)) m)
   have hpayWf : ∀ p o, H_real p = some o → o.pay.Wf o.hdr o.cap :=
     fun p o hp => (w0.objWf p o (Or.inl hp)).2.2.2.2.2.1
   have hAfter : ∀ (msA : SfMapState) (mA : Mem 64)
       (wA : LkZoneCoreData cfg.rt H_real [] LkHeapMap.empty 0
-        (allocMapUnion (sfSetMap cs slot msA).bufLive A) 0),
-      (∀ p, (sfSetMap cs slot msA).bufLive p = none ∨ A p = none) →
+        (extOf (sfSetMap cs slot msA).bufLive) 0),
+      (∀ p, rawBase p = none ∨ (sfSetMap cs slot msA).bufLive p = none) →
+      (∀ p, A_ext p = none ∨ (sfSetMap cs slot msA).bufLive p = none) →
+      (∀ p, allocMapUnion rawBase (allocMapUnion A_ext (sfSetMap cs slot msA).bufLive) p = none ∨
+        A p = none) →
       sfTcCachesMapRc (sfSetMap cs slot msA) = sfTcCachesMapRc cs →
       SfMemSafeCachesWf H_real R_pin (sfSetMap cs slot msA) →
       msA.entries ≠ 0#64 → msA.cap ≠ 0#64 → msA.len.toNat < msA.cap.toNat →
@@ -1504,7 +1534,7 @@ theorem msReach_mapInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : S
        msA.mem (slot.addr cfg.st) ⋆ TcTail) mA →
       lkExprMapInsertAfterRcLeSpec lkDecExtCoreSpec cfg.rt cfg.pool (slot.addr cfg.st)
         kE vVal mA Q := by
-    intro msA mA wA hdisjA hrcEqA hcsA hneA hcapA hlenLt hmA
+    intro msA mA wA hdisjRCA hdisjECA hdisjBAA hrcEqA hcsA hneA hcapA hlenLt hmA
     let csA := sfSetMap cs slot msA
     obtain ⟨hmsAW, hmsAZ, hmsAS⟩ := ms_getMap_wf slot hcsA
     have hmsEq : sfGetMap csA slot = msA := by cases slot <;> rfl
@@ -1526,11 +1556,11 @@ theorem msReach_mapInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : S
         let hw := wA.objWf p o (Or.inl hp)
         ⟨hw.1, hw.2.1, hw.2.2.1, hw.2.2.2.1, hw.2.2.2.2.1, hw.2.2.2.2.2.1, hcsSz p o hp,
          hw.2.2.2.2.2.2⟩⟩
-    have hLocEq : (fun p => msLocRc dyn csA R_pin ngPfx p + rcFull cfg.R_env R p) =
-        fun p => msLocRc dyn cs R_pin ngPfx p + rcFull cfg.R_env R p := by
+    have hLocEq : (fun p => (msLocRc dyn csA R_pin ngPfx p + R_ext p) + rcFull cfg.R_env R p) =
+        fun p => (msLocRc dyn cs R_pin ngPfx p + R_ext p) + rcFull cfg.R_env R p := by
       funext p; simp only [msLocRc, csA, hrcEqA]
     have hSubA : LkHeapStrictSub H H_real
-        (rcSupp (fun q => msLocRc dyn csA R_pin ngPfx q + rcFull cfg.R_env R q)) := by
+        (rcSupp (fun q => (msLocRc dyn csA R_pin ngPfx q + R_ext q) + rcFull cfg.R_env R q)) := by
       rw [hLocEq]; exact hSub
     let keyOf : BitVec 64 → LkExpr := open Classical in fun p =>
       if h : ∃ ke, LiveExprIn (lkExprSubHeap H) p ke then Classical.choose h else .bvar 0
@@ -1538,7 +1568,7 @@ theorem msReach_mapInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : S
         LiveExprIn (lkExprSubHeap H) e.key (keyOf e.key) := fun e he hs _ => by
       obtain ⟨ke, _, hkeR, _⟩ := hmsAS e he hs
       obtain ⟨hkPos, _⟩ := sfMapSlotRc_pos_of_mem he hs
-      have hkR : HeapReach H_real (rcSupp (fun q => msLocRc dyn csA R_pin ngPfx q +
+      have hkR : HeapReach H_real (rcSupp (fun q => (msLocRc dyn csA R_pin ngPfx q + R_ext q) +
           rcFull cfg.R_env R q)) e.key :=
         TwoZoneReach.root (by
           have h1 := hkPos (liveExprIn_ne_zero hkeR)
@@ -1549,20 +1579,20 @@ theorem msReach_mapInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : S
       dsimp only [keyOf]; rw [dite_eq_left hex]; exact Classical.choose_spec hex
     have mkExt : ∀ (regs' : List RegionEntry) (m' : Mem 64),
         (MultiHeapInv cfg.rt regs' wA.live ⋆ Eq mR) m' →
-        (LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty (allocMapUnion csA.bufLive A) ⋆
+        (LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty (extOf csA.bufLive) ⋆
          (msA.mem (slot.addr cfg.st) ⋆ TcTail)) m' := fun regs' m' hm' => by
       have h2 := sep_mono_r (fun _ hx => by subst hx; exact hmR) hm'
-      let wA' : LkZoneCoreData cfg.rt H_real [] LkHeapMap.empty 0 (allocMapUnion csA.bufLive A) 0 :=
+      let wA' : LkZoneCoreData cfg.rt H_real [] LkHeapMap.empty 0 (extOf csA.bufLive) 0 :=
         { wA with regs := regs' }
       have hcore := lkZoneCore_pack wA'
         (F := LkPersistMem LkPersistMap.empty ⋆ msA.mem (slot.addr cfg.st) ⋆ TcTail)
         (by dsimp only [LkZoneCoreData.mem, wA', FtailA] at h2 ⊢; unfold SfMapState.mem; fperm h2)
       exact sep_pure_l.mpr ⟨fun _ => Or.inr rfl, (by fperm hcore)⟩
     have hStA : LkAlgHeapInvLe cfg.M H_real
-        (fun p => msLocRc dyn csA R_pin ngPfx p + rcFull cfg.R_env R p) := by
+        (fun p => (msLocRc dyn csA R_pin ngPfx p + R_ext p) + rcFull cfg.R_env R p) := by
       rw [hLocEq]; exact ⟨hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive⟩
-    have hLiveA : ∀ p, rcSupp (fun q => msLocRc dyn csA R_pin ngPfx q + rcFull cfg.R_env R q) p →
-        LkLiveObjAtH H_real p := hStA.2.2.2.2.2.2.2
+    have hLiveA : ∀ p, rcSupp (fun q => (msLocRc dyn csA R_pin ngPfx q + R_ext q) +
+        rcFull cfg.R_env R q) p → LkLiveObjAtH H_real p := hStA.2.2.2.2.2.2.2
     refine ⟨cfg.M, lkExprSubHeap H, H_real, keyOf, kEE, wA.regs, wA.live, wA.rm, wA.addrs,
       msA.entries, msA.cap, msA.len, msA.es, msA.allocCap, FtailA, mR, hwfA, hcapA, hneA,
       (hmsAW.2.2.2 hneA).1, (hmsAW.2.2.2 hneA).2.1, sep_iff.mpr ⟨mMH, mR, huA, hdA, hmMH, rfl⟩,
@@ -1571,21 +1601,22 @@ theorem msReach_mapInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : S
         have hExt' := mkExt regs' m' hm'
         have hmCs := sfTcCaches_map_unfocus slot (by dsimp only [TcTail] at hExt'; fperm hExt')
         exact hQ 2#32 H m' (msStep_refl _ _ _)
-          ⟨mF, H_real, dyn, csA, R_pin, ngPfx, ngIdx, pfxNm, lctxNodes, hmF, hAF, hFr, hSubA,
-           hdisjA, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, by simpa [msLocRc] using hStA.2.2.2.2.2.2.1,
+          ⟨mF, mExt, mEnv, H_real, dyn, csA, R_pin, R_ext, A_ext, ngPfx, ngIdx, pfxNm, lctxNodes,
+           hmF, hAF, hFr, hmExt, hmEnv, hRaw, hSubA, hdisjRE, hdisjRCA, hdisjECA, hdisjBAA,
+           hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, by simpa [msLocRc] using hStA.2.2.2.2.2.2.1,
            by simpa [msLocRc] using hLiveA, hcsA, hfl, herr0, hd1, hd2, hd3, hlen, hch, hlp, hng,
-           hngIdx, by unfold msRestMem; dsimp only [Ftc, csA] at hmCs ⊢; fperm hmCs⟩,
+           hngIdx, by dsimp only [Ftc, csA, extOf] at hmCs ⊢; fperm hmCs⟩,
       fun dst hdst regs' m2 hst0 _ hm2 => ?_,
       fun dst hdst regs' m2 hstNe hkh _ _ hm2 => ?_⟩
     · have hm2Ext := mkExt regs' m2 hm2
       refine lkAlgLe_inc hStA (liveExprIn_liveObjAtH hkLiveR) hm2Ext fun m3 hle1 hSt1 hm3 => ?_
       refine ⟨LkTwoZoneExtInv cfg.rt (H_real.incAtN kE 1) LkPersistMap.empty
-          (allocMapUnion csA.bufLive A) ⋆ TcTail,
+          (extOf csA.bufLive) ⋆ TcTail,
         by unfold SfMapState.mem at hm3; fperm hm3,
         lkAlgLe_inc hSt1 (liveExprIn_liveObjAtH (liveExprIn_mono hle1 hvLiveR)) hm3
           fun m4 hle12 hSt2 hm4 => ?_⟩
       let H2 := (H_real.incAtN kE 1).incAtN vVal 1; have hle2 := hle1.trans hle12
-      refine ⟨LkTwoZoneExtInv cfg.rt H2 LkPersistMap.empty (allocMapUnion csA.bufLive A) ⋆ TcTail,
+      refine ⟨LkTwoZoneExtInv cfg.rt H2 LkPersistMap.empty (extOf csA.bufLive) ⋆ TcTail,
         by unfold SfMapState.mem at hm4; fperm hm4, fun m5 hm5 => ?_⟩
       let msNew : SfMapState :=
         { msA with len := msA.len + 1#64,
@@ -1626,38 +1657,38 @@ theorem msReach_mapInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : S
           cases slot <;> rfl
         rw [hlenIgn]
         exact sfTcCaches_mapRc_update_empty csA slot hdst hst0 kE vVal _ (fun _ => by rw [hmsEq])
-      have hSt2Eq : rcAdd1 (rcAdd1 (fun p => msLocRc dyn csA R_pin ngPfx p + rcFull cfg.R_env R p)
-          kE) vVal = fun p => msLocRc dyn csNew R_pin ngPfx p + rcFull cfg.R_env R p := by
+      have hSt2Eq : rcAdd1 (rcAdd1 (fun p => (msLocRc dyn csA R_pin ngPfx p + R_ext p) +
+            rcFull cfg.R_env R p) kE) vVal =
+          fun p => (msLocRc dyn csNew R_pin ngPfx p + R_ext p) + rcFull cfg.R_env R p := by
         funext p; simp only [msLocRc]; rw [hrcNewEq]; simp only [rcAdd1]; omega
       have hB2Raw := lkHeapMpzBoundWfOnReach_of_incAtN_pair hSubA hwf hnd hpayWf hmpzLe
         (liveExprIn_liveObjAtH hkLive) (liveExprIn_liveObjAtH hvLive)
       have hB2 : LkHeapMpzBoundWfOnReach H2
-          (rcSupp (fun q => msLocRc dyn csNew R_pin ngPfx q + rcFull cfg.R_env R q)) :=
+          (rcSupp (fun q => (msLocRc dyn csNew R_pin ngPfx q + R_ext q) +
+            rcFull cfg.R_env R q)) :=
         lkHeapMpzBoundWfOnReach_mono_roots hB2Raw fun q hq => by
           rw [← hSt2Eq] at hq
           by_cases hqv : q = vVal
           · exact Or.inr (Or.inr hqv)
           · by_cases hqk : q = kE
             · exact Or.inr (Or.inl hqk)
-            · left; unfold rcSupp rcAdd1 at hq; simp only [hqv, hqk, ↓reduceIte] at hq
-              exact hq
+            · left; unfold rcSupp rcAdd1 at hq; simp only [hqv, hqk, ↓reduceIte] at hq; exact hq
       let H2_sub := lkHeapReachPart H2
-        (rcSupp (fun q => msLocRc dyn csNew R_pin ngPfx q + rcFull cfg.R_env R q))
-      have hSub2 : LkHeapStrictSub H2_sub H2
-          (rcSupp (fun q => msLocRc dyn csNew R_pin ngPfx q + rcFull cfg.R_env R q)) :=
-        lkHeapReachPart_strictSub hB2
+        (rcSupp (fun q => (msLocRc dyn csNew R_pin ngPfx q + R_ext q) + rcFull cfg.R_env R q))
+      have hSub2 := lkHeapReachPart_strictSub hB2
       have hst2 : MsStep cfg.R_env R H H2_sub :=
         lkHeapStrictSub_msStep hSubA hle2.to_on fun q hq => by
           rw [← hSt2Eq]; unfold rcSupp at hq ⊢; unfold rcAdd1; dsimp only; split <;> split <;> omega
-      have hm5Cs : (LkTwoZoneExtInv cfg.rt H2 LkPersistMap.empty (allocMapUnion csNew.bufLive A) ⋆
-          msRestMem cfg Ψ H_real dyn csNew ngPfx ngIdx (Eq mF)) m5 := by
+      have hm5Cs : (LkTwoZoneExtInv cfg.rt H2 LkPersistMap.empty (extOf csNew.bufLive) ⋆
+          (msTcFixedMem cfg dyn ngPfx ngIdx ⋆ csNew.mem cfg.st ⋆ Eq mEnv ⋆ Eq mExt ⋆ Eq mF))
+          m5 := by
         rw [hblNew]
         have h1 := sfTcCaches_map_unfocus slot (by
           unfold SfMapState.mem; dsimp only [msNew]; dsimp only [TcTail] at hm5; fperm hm5 :
           (msNew.mem (slot.addr cfg.st) ⋆ sfRestMapMem cs slot cfg.st ⋆
-            (LkTwoZoneExtInv cfg.rt H2 LkPersistMap.empty (allocMapUnion csA.bufLive A) ⋆ Ftc)) m5)
-        unfold msRestMem; dsimp only [csNew, Ftc] at h1 ⊢; fperm h1
-      have hLiveNew0 : ∀ p, rcSupp (fun q => msLocRc dyn csNew R_pin ngPfx q +
+            (LkTwoZoneExtInv cfg.rt H2 LkPersistMap.empty (extOf csA.bufLive) ⋆ Ftc)) m5)
+        dsimp only [csNew, Ftc, extOf] at h1 ⊢; fperm h1
+      have hLiveNew0 : ∀ p, rcSupp (fun q => (msLocRc dyn csNew R_pin ngPfx q + R_ext q) +
           rcFull cfg.R_env R q) p → LkLiveObjAtH H_real p := fun p hp => by
         rw [← hSt2Eq] at hp; by_cases hpv : p = vVal
         · subst hpv; exact liveExprIn_liveObjAtH hvLiveR
@@ -1665,12 +1696,14 @@ theorem msReach_mapInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : S
           · subst hpk; exact liveExprIn_liveObjAtH hkLiveR
           · exact hLiveA p (by simp only [rcSupp, rcAdd1, hpv, hpk, ↓reduceIte] at hp ⊢; omega)
       exact hQ 1#32 H2_sub m5 hst2
-        (msReach_repack_le (cs := csNew) hmF hAF hFr (hblNew.symm ▸ hdisjA) hnd hLiveNew0 hcsNew0
-          hfl herr0 hlen hch hlp hng hngIdx hle2.to_on (hSt2Eq ▸ hSt2) hSub2 hm5Cs)
+        (msReachEx_repack_le extMono (cs := csNew) hmF hAF hFr hmExt hmEnv hRaw hdisjRE
+          (hblNew.symm ▸ hdisjRCA) (hblNew.symm ▸ hdisjECA) (hblNew.symm ▸ hdisjBAA)
+          hnd hLiveNew0 hcsNew0 hfl herr0 hlen hch hlp hng hngIdx hle2.to_on
+          (hSt2Eq ▸ hSt2) hSub2 hm5Cs)
     · have hm2Ext := mkExt regs' m2 hm2
       refine lkAlgLe_inc hStA (liveExprIn_liveObjAtH hvLiveR) hm2Ext fun m3 hle1 hSt1 hm3 => ?_
       let H1 := H_real.incAtN vVal 1
-      refine ⟨LkTwoZoneExtInv cfg.rt H1 LkPersistMap.empty (allocMapUnion csA.bufLive A) ⋆ TcTail,
+      refine ⟨LkTwoZoneExtInv cfg.rt H1 LkPersistMap.empty (extOf csA.bufLive) ⋆ TcTail,
         by unfold SfMapState.mem at hm3; fperm hm3, fun m4 hm4 => ?_⟩
       let ent := msA.es[dst]'hdst
       let msUpd : SfMapState := { msA with es := msA.es.set dst { ent with val := vVal } }
@@ -1710,15 +1743,17 @@ theorem msReach_mapInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : S
         rw [heq1]
         exact (sfTcCaches_mapRc_update_overwrite csA slot hdst hstNe vVal
           (fun _ => by rw [hmsEq])).symm
-      have hSt1Eq : rcAdd1 (fun p => msLocRc dyn csA R_pin ngPfx p + rcFull cfg.R_env R p) vVal =
-          fun p => msLocRc dyn csUpd R_pin ngPfx p + rcFull cfg.R_env (rcAdd1 R ent.val) p := by
+      have hSt1Eq : rcAdd1 (fun p => (msLocRc dyn csA R_pin ngPfx p + R_ext p) +
+            rcFull cfg.R_env R p) vVal =
+          fun p => (msLocRc dyn csUpd R_pin ngPfx p + R_ext p) +
+            rcFull cfg.R_env (rcAdd1 R ent.val) p := by
         funext p; have h1p := congrFun hrcUpdEq p
         by_cases hpv : p = vVal <;> by_cases hpe : p = ent.val <;>
           simp only [msLocRc, rcFull, rcAdd1, hpv, hpe, ↓reduceIte] at h1p ⊢ <;> omega
       have hB1Raw := lkHeapMpzBoundWfOnReach_of_incAtN hSubA hwf hpayWf hmpzLe
         (liveExprIn_liveObjAtH hvLive)
       have hB1 : LkHeapMpzBoundWfOnReach H1
-          (rcSupp (fun q => msLocRc dyn csUpd R_pin ngPfx q +
+          (rcSupp (fun q => (msLocRc dyn csUpd R_pin ngPfx q + R_ext q) +
             rcFull cfg.R_env (rcAdd1 R ent.val) q)) :=
         lkHeapMpzBoundWfOnReach_mono_roots hB1Raw fun q hq => by
           rw [← hSt1Eq] at hq
@@ -1726,32 +1761,35 @@ theorem msReach_mapInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : S
           · exact Or.inr hqv
           · left; unfold rcSupp rcAdd1 at hq; simp only [hqv, ↓reduceIte] at hq; exact hq
       let H1_sub := lkHeapReachPart H1
-        (rcSupp (fun q => msLocRc dyn csUpd R_pin ngPfx q +
+        (rcSupp (fun q => (msLocRc dyn csUpd R_pin ngPfx q + R_ext q) +
           rcFull cfg.R_env (rcAdd1 R ent.val) q))
-      have hSub1 : LkHeapStrictSub H1_sub H1
-          (rcSupp (fun q => msLocRc dyn csUpd R_pin ngPfx q +
-            rcFull cfg.R_env (rcAdd1 R ent.val) q)) :=
-        lkHeapReachPart_strictSub hB1
+      have hSub1 := lkHeapReachPart_strictSub hB1
       have hst1 : MsStep cfg.R_env R H H1_sub :=
         lkHeapStrictSub_msStep hSubA hle1.to_on fun q hq => by
           rw [← hSt1Eq]; unfold rcSupp at hq ⊢; unfold rcAdd1; dsimp only; split <;> omega
-      have hm4Cs : (LkTwoZoneExtInv cfg.rt H1 LkPersistMap.empty (allocMapUnion csUpd.bufLive A) ⋆
-          msRestMem cfg Ψ H_real dyn csUpd ngPfx ngIdx (Eq mF)) m4 := by
+      have hm4Cs : (LkTwoZoneExtInv cfg.rt H1 LkPersistMap.empty (extOf csUpd.bufLive) ⋆
+          (msTcFixedMem cfg dyn ngPfx ngIdx ⋆ csUpd.mem cfg.st ⋆ Eq mEnv ⋆ Eq mExt ⋆ Eq mF))
+          m4 := by
         rw [hblUpd]
         have h1 := sfTcCaches_map_unfocus slot (by
           unfold SfMapState.mem; dsimp only [msUpd, ent]; dsimp only [TcTail] at hm4; fperm hm4 :
           (msUpd.mem (slot.addr cfg.st) ⋆ sfRestMapMem cs slot cfg.st ⋆
-            (LkTwoZoneExtInv cfg.rt H1 LkPersistMap.empty (allocMapUnion csA.bufLive A) ⋆ Ftc)) m4)
-        unfold msRestMem; dsimp only [csUpd, Ftc] at h1 ⊢; fperm h1
-      have hLiveUpd0 : ∀ p, rcSupp (fun q => msLocRc dyn csUpd R_pin ngPfx q +
+            (LkTwoZoneExtInv cfg.rt H1 LkPersistMap.empty (extOf csA.bufLive) ⋆ Ftc)) m4)
+        dsimp only [csUpd, Ftc, extOf] at h1 ⊢; fperm h1
+      have hLiveUpd0 : ∀ p, rcSupp (fun q => (msLocRc dyn csUpd R_pin ngPfx q + R_ext q) +
           rcFull cfg.R_env (rcAdd1 R ent.val) q) p → LkLiveObjAtH H_real p := fun p hp => by
         rw [← hSt1Eq] at hp; by_cases hpv : p = vVal
         · subst hpv; exact liveExprIn_liveObjAtH hvLiveR
         · exact hLiveA p (by simp only [rcSupp, rcAdd1, hpv, ↓reduceIte] at hp ⊢; omega)
-      have hInv4 := msReach_repack_le (cs := csUpd) (R := rcAdd1 R ent.val) (R' := rcAdd1 R ent.val)
-        hmF hAF hFr (hblUpd.symm ▸ hdisjA) hnd hLiveUpd0 hcsUpd0 hfl herr0 hlen hch hlp hng hngIdx
+      have hInv4 : SfTcMemSafeInvAtMemReachEx cfg rawBase extInv H1_sub (rcAdd1 R ent.val)
+          A F d k m4 :=
+        msReachEx_repack_le (extInv := extInv) (fun hle h => extMono hle h) (cs := csUpd)
+          (R := rcAdd1 R ent.val) (R' := rcAdd1 R ent.val) hmF hAF hFr hmExt hmEnv hRaw hdisjRE
+        (hblUpd.symm ▸ hdisjRCA) (hblUpd.symm ▸ hdisjECA) (hblUpd.symm ▸ hdisjBAA)
+        hnd hLiveUpd0 hcsUpd0 hfl herr0 hlen hch hlp hng hngIdx
         hle1.to_on (hSt1Eq ▸ hSt1) hSub1 hm4Cs
-      refine msReach_lk_dec_spec hInv4 fun _ H2 m5 hst2 hInv5 =>
+      refine msReach_lk_dec_spec hInv4 (fun hle h => extMono hle h) (fun h => extFramed h)
+        fun _ H2 m5 hst2 hInv5 =>
         hQ 0#32 H2 m5 (fun p o hr hp => by
           obtain ⟨o1, ho1, h1p, h1t, h1o, h1c⟩ := hst1 p o hr hp
           have hr1 := heapReach_mono_leOn_sub (heapClosed_reach H _) hst1
@@ -1770,10 +1808,14 @@ theorem msReach_mapInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : S
   have hOldDisj : ms.entries ≠ 0#64 →
       ms.entries ∉ w0.addrs ∧ (0 < w0.rm.delCap → ms.entries ≠ w0.rm.delStack) ∧
       (∀ q o lc, H_real q = some o → o.pay.mpzBuf? = some (ms.entries, lc) → False) ∧
-      allocMapUnion cs.bufLive A ms.entries = some ms.allocCap := fun hne => by
+      extOf cs.bufLive ms.entries = some ms.allocCap := fun hne => by
     have hbl := ms_bufLive_get_map slot hcsWf hcsMem hne
-    have hblU : allocMapUnion cs.bufLive A ms.entries = some ms.allocCap := by
-      unfold allocMapUnion; rw [hbl]
+    have hrb0 : rawBase ms.entries = none := by
+      rcases hdisjRC ms.entries with h1 | h1; exact h1; rw [hbl] at h1; cases h1
+    have hae0 : A_ext ms.entries = none := by
+      rcases hdisjEC ms.entries with h1 | h1; exact h1; rw [hbl] at h1; cases h1
+    have hblU : extOf cs.bufLive ms.entries = some ms.allocCap := by
+      dsimp only [extOf]; unfold allocMapUnion; rw [hrb0, hae0, hbl]
     have hreg : (region ms.entries ms.allocCap ⋆ w0.mem ⋆
         (lkExprMapHdrMem (slot.addr cfg.st) ms.entries ms.cap ms.len ⋆
          LkPersistMem LkPersistMap.empty ⋆ TcTail)) m := by
@@ -1803,16 +1845,17 @@ theorem msReach_mapInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : S
       have hm1Full := lkZoneCore_pack w0
         (F := LkPersistMem LkPersistMap.empty ⋆ ms.mem (slot.addr cfg.st) ⋆ TcTail)
         (by dsimp only [LkZoneCoreData.mem, RReh] at hm1 ⊢; unfold SfMapState.mem; fperm hm1)
-      have hmExt1 : (LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty (allocMapUnion cs.bufLive A) ⋆
+      have hmExt1 : (LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty (extOf cs.bufLive) ⋆
           (ms.mem (slot.addr cfg.st) ⋆ TcTail)) m1 :=
         sep_pure_l.mpr ⟨fun _ => Or.inr rfl, (by fperm hm1Full)⟩
       have hmCs1 := sfTcCaches_map_unfocus slot (by dsimp only [TcTail] at hmExt1; fperm hmExt1)
       have hsetEq : sfSetMap cs slot ms = cs := by cases slot <;> rfl
       rw [hsetEq] at hmCs1
       exact hQ 2#32 H m1 (msStep_refl _ _ _)
-        ⟨mF, H_real, dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, lctxNodes, hmF, hAF, hFr, hSub, hdisj,
+        ⟨mF, mExt, mEnv, H_real, dyn, cs, R_pin, R_ext, A_ext, ngPfx, ngIdx, pfxNm, lctxNodes,
+         hmF, hAF, hFr, hmExt, hmEnv, hRaw, hSub, hdisjRE, hdisjRC, hdisjEC, hdisjBA,
          hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen,
-         hch, hlp, hng, hngIdx, by unfold msRestMem; dsimp only [Ftc] at hmCs1; fperm hmCs1⟩
+         hch, hlp, hng, hngIdx, by dsimp only [Ftc, extOf] at hmCs1 ⊢; fperm hmCs1⟩
     · simp only [show (1#64 : BitVec 64) ≠ 0#64 by decide, ↓reduceIte]
       let ms1 : SfMapState := ⟨ne, newCap, ms.len, newEs, newAllocCap⟩
       have hncPos : 0 < newCap.toNat := Nat.pos_of_ne_zero fun h => hnc0 (BitVec.eq_of_toNat_eq h)
@@ -1829,17 +1872,16 @@ theorem msReach_mapInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : S
         obtain ⟨_, e0, he0, hs0, hk0, hv0, _⟩ := (hmemNew e.key e.val e.keyHash).mp
           ⟨e, he, hs1, rfl, rfl, rfl⟩
         rw [← hk0, ← hv0]; exact hmsS e0 he0 (by rw [hs0]; decide)
-      have hNotInU : allocMapUnion cs.bufLive A ne = none := by
-        cases h : allocMapUnion cs.bufLive A ne with
+      have hNotInU : extOf cs.bufLive ne = none := by
+        cases h : extOf cs.bufLive ne with
         | none => rfl | some c => rw [w0.extra ne c h] at hnone; cases hnone
       have hNotInCs : cs.bufLive ne = none := by
-        cases h : cs.bufLive ne with
-        | none => rfl | some c => unfold allocMapUnion at hNotInU; rw [h] at hNotInU; cases hNotInU
-      have hNotInA : A ne = none := by
-        unfold allocMapUnion at hNotInU; rw [hNotInCs] at hNotInU; exact hNotInU
+        dsimp only [extOf] at hNotInU
+        rw [allocMapUnion_none_iff, allocMapUnion_none_iff, allocMapUnion_none_iff] at hNotInU
+        exact hNotInU.1.2.2
       have hbl1 := ms_bufLive_swap_map slot ms1 hcsWf hcsMem hne0 hNotInCs
-      obtain ⟨hdisj1, hblU1⟩ := ms_allocMapUnion_swap_left hdisj hNotInA
-        (fun h => ms_bufLive_get_map slot hcsWf hcsMem h) hbl1
+      obtain ⟨hdisjRC1, hdisjEC1, hdisjBA1, hblU1⟩ := ms_allocMapUnion_swap_cs hdisjRC hdisjEC
+        hdisjBA hNotInU (fun h => ms_bufLive_get_map slot hcsWf hcsMem h) hbl1
       have hrc1 : sfTcCachesMapRc (sfSetMap cs slot ms1) = sfTcCachesMapRc cs := by
         have hEqEs : ∀ q, sfMapSlotRc newEs q = sfMapSlotRc ms.es q := fun q => by
           rw [hrcNew q]; by_cases h0 : ms.entries = 0#64
@@ -1852,8 +1894,8 @@ theorem msReach_mapInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : S
         (by unfold SfMapState.mem; dsimp only [ms1, RReh] at hm1 ⊢; fperm hm1)
       let w1 := lkZoneCore_cast_ext_ms hblU1.symm w1Raw
       obtain ⟨hR1, hL1, hRm1, hA1, hDs1, hDc1⟩ := lkZoneCore_cast_ext_fields_ms hblU1.symm w1Raw
-      refine hAfter ms1 m1 w1 hdisj1 hrc1 (ms_wf_setMap slot ms1 hcsWf hW1 hstNew hS1) hne0 hnc0
-        hlenLt ?_
+      refine hAfter ms1 m1 w1 hdisjRC1 hdisjEC1 hdisjBA1 hrc1
+        (ms_wf_setMap slot ms1 hcsWf hW1 hstNew hS1) hne0 hnc0 hlenLt ?_
       rw [hR1, hL1, hRm1, hA1, hDs1, hDc1]
       dsimp only [w1Raw, lkZoneCore_swap_ext, RReh] at hm1 ⊢
       unfold SfMapState.mem; dsimp only [ms1]; fperm hm1
@@ -1880,43 +1922,37 @@ theorem msReach_mapInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : S
             Nat.mod_eq_of_lt (by omega)]
         omega
       have hsetEq : sfSetMap cs slot ms = cs := by cases slot <;> rfl
-      have hbl0 : allocMapUnion cs.bufLive A = allocMapUnion (sfSetMap cs slot ms).bufLive A := by
-        rw [hsetEq]
+      have hbl0 : extOf cs.bufLive = extOf (sfSetMap cs slot ms).bufLive := by rw [hsetEq]
       let w0' := lkZoneCore_cast_ext_ms hbl0 w0
       obtain ⟨hR0, hL0, hRm0, hA0, hDs0, hDc0⟩ := lkZoneCore_cast_ext_fields_ms hbl0 w0
-      refine hAfter ms m w0' (hsetEq.symm ▸ hdisj) (by rw [hsetEq]) (hsetEq.symm ▸ hcsWf) hne0 hc0
-        hlenLt ?_
+      refine hAfter ms m w0' (hsetEq.symm ▸ hdisjRC) (hsetEq.symm ▸ hdisjEC)
+        (hsetEq.symm ▸ hdisjBA) (by rw [hsetEq]) (hsetEq.symm ▸ hcsWf) hne0 hc0 hlenLt ?_
       rw [hR0, hL0, hRm0, hA0, hDs0, hDc0]; exact hmUnp0
 
-/-- Exact-RC `lk_expr_pset_contains` on `SfTcMemSafeInvAtMemReach`
+/-- Exact-RC `lk_expr_pset_contains` on `SfTcMemSafeInvAtMemReachEx`
 (`lkExprPsetContainsRcLeSpec`). -/
-theorem msReach_psetContains_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : SfPsetSlot}
-    {a aE b bE m} {Q : Post [i32]} (hm : SfTcMemSafeInvAtMemReach cfg Ψ H R A F d k m)
+theorem msReach_psetContains_spec {cfg : SfTcMemSafeCfg} {rawBase extInv H R A F d k}
+    {slot : SfPsetSlot} {a aE b bE m} {Q : Post [i32]}
+    (hm : SfTcMemSafeInvAtMemReachEx cfg rawBase extInv H R A F d k m)
     (ha : LiveExprIn H a aE) (hb : LiveExprIn H b bE)
-    (hQ : ∀ r m', SfTcMemSafeInvAtMemReach cfg Ψ H R A F d k m' → Q (r, ()) m') :
+    (hQ : ∀ r m', SfTcMemSafeInvAtMemReachEx cfg rawBase extInv H R A F d k m' → Q (r, ()) m') :
     lkExprPsetContainsRcLeSpec (cfg.rt, cfg.pool, slot.addr cfg.st, a, b, ()) m Q
       (fun _ _ _ _ => False) := by
-  rcases hm with ⟨mF, H_real, dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, lctxNodes, hmF, hAF, hFr, hSub,
-    hdisj, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen,
+  rcases hm with ⟨mF, mExt, mEnv, H_real, dyn, cs, R_pin, R_ext, A_ext, ngPfx, ngIdx, pfxNm,
+    lctxNodes, hmF, hAF, hFr, hmExt, hmEnv, hRaw, hSub, hdisjRE, hdisjRC, hdisjEC, hdisjBA,
+    hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen,
     hch, hlp, hng, hngIdx, hmem⟩
+  let A_base := allocMapUnion rawBase (allocMapUnion A_ext cs.bufLive)
   obtain ⟨hpsW, _, hpsS, hpsR⟩ := ms_getPset_wf slot hcsWf; let ps := sfGetPset cs slot
   let TcTail : Mem 64 → Prop :=
-    lkTypeCheckerMem cfg.tc cfg.st dyn.head dyn.numIdx cfg.pool cfg.defSafety
-      dyn.er dyn.lpP dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn
-      cfg.hooks cfg.natMax ⋆
-    cell64 cfg.st cfg.rt ⋆ cell64 (cfg.st + 8#64) cfg.pool ⋆
-    cell64 (cfg.st + 16#64) cfg.envP ⋆ lkNameGenMem (cfg.st + 24#64) ngPfx ngIdx ⋆
-    sfRestPsetMem cs slot cfg.st ⋆ cell64 (cfg.st + 208#64) (lkTcEnvVerTag cfg.envP cfg.envVer) ⋆
-    lkEnvLiveMemVerCov H_real cfg.R_env cfg.envP cfg.envVer cfg.lkenv ⋆ SfMemSafeHooksMem cfg Ψ ⋆
-    Eq mF
-  have hmFocus : (LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty (allocMapUnion cs.bufLive A) ⋆
+    msTcFixedMem cfg dyn ngPfx ngIdx ⋆ sfRestPsetMem cs slot cfg.st ⋆ Eq mEnv ⋆ Eq mExt ⋆ Eq mF
+  have hmFocus : (LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty (allocMapUnion A_base A) ⋆
       (ps.mem (slot.addr cfg.st) ⋆ TcTail)) m := by
-    unfold msRestMem at hmem
     have h1 := sfTcCaches_pset_focus slot (by fperm hmem : (cs.mem cfg.st ⋆ _) m)
     dsimp only [TcTail, ps]; fperm h1
   rcases sep_pure_l.mp hmFocus with ⟨_, hmFocus1⟩
   obtain ⟨w0, hmW0⟩ := lkZoneCore_unpack (by fperm hmFocus1 :
-    (LkZoneCoreInv cfg.rt H_real [] LkHeapMap.empty 0 (allocMapUnion cs.bufLive A) 0 ⋆
+    (LkZoneCoreInv cfg.rt H_real [] LkHeapMap.empty 0 (allocMapUnion A_base A) 0 ⋆
      (LkPersistMem LkPersistMap.empty ⋆ ps.mem (slot.addr cfg.st) ⋆ TcTail)) m)
   let Ftail : Mem 64 → Prop :=
     lkDelStackMem w0.rm [] w0.dsRest w0.dsCapBytes ⋆ lkHeapObjsMem LkHeapMap.empty [] ⋆
@@ -1939,7 +1975,7 @@ theorem msReach_psetContains_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot 
   let exprOf : BitVec 64 → LkExpr := open Classical in fun p =>
     if h : ∃ e, LiveExprIn (lkExprSubHeap H) p e then Classical.choose h else .bvar 0
   have hPinToTot : ∀ p, HeapReach H_real (rcSupp R_pin) p →
-      HeapReach H_real (rcSupp (fun q => msLocRc dyn cs R_pin ngPfx q +
+      HeapReach H_real (rcSupp (fun q => (msLocRc dyn cs R_pin ngPfx q + R_ext q) +
         rcFull cfg.R_env R q)) p := fun p hp =>
     heapReach_mono_root (fun q hq => by unfold rcSupp at hq ⊢; unfold msLocRc; dsimp only; omega)
       p hp
@@ -1958,55 +1994,54 @@ theorem msReach_psetContains_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot 
       exact ⟨Classical.choose_spec h1, Classical.choose_spec h2⟩⟩,
     fun r regs' m' _ hm' _ => ?_⟩
   have h1 := sep_mono_r (fun _ hx => by subst hx; exact hmR) hm'
-  let w' : LkZoneCoreData cfg.rt H_real [] LkHeapMap.empty 0 (allocMapUnion cs.bufLive A) 0 :=
+  let w' : LkZoneCoreData cfg.rt H_real [] LkHeapMap.empty 0 (allocMapUnion A_base A) 0 :=
     { w0 with regs := regs' }
   have hcore' := lkZoneCore_pack w'
     (F := LkPersistMem LkPersistMap.empty ⋆ ps.mem (slot.addr cfg.st) ⋆ TcTail)
     (by dsimp only [LkZoneCoreData.mem, w', Ftail] at h1 ⊢; unfold SfPsetState.mem; fperm h1)
-  have hmExt' : (LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty (allocMapUnion cs.bufLive A) ⋆
+  have hmExt' : (LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty (allocMapUnion A_base A) ⋆
       (ps.mem (slot.addr cfg.st) ⋆ TcTail)) m' :=
     sep_pure_l.mpr ⟨fun _ => Or.inr rfl, (by fperm hcore')⟩
   have h3 := sfTcCaches_pset_unfocus slot (by dsimp only [TcTail] at hmExt'; fperm hmExt')
   have hsetEq : sfSetPset cs slot ps = cs := by cases slot <;> rfl
   rw [hsetEq] at h3
-  exact hQ r m' ⟨mF, H_real, dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, lctxNodes, hmF, hAF, hFr, hSub,
-    hdisj, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen,
-    hch, hlp, hng, hngIdx, by unfold msRestMem; fperm h3⟩
+  exact hQ r m' ⟨mF, mExt, mEnv, H_real, dyn, cs, R_pin, R_ext, A_ext, ngPfx, ngIdx, pfxNm,
+    lctxNodes, hmF, hAF, hFr, hmExt, hmEnv, hRaw, hSub, hdisjRE, hdisjRC, hdisjEC, hdisjBA,
+    hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen,
+    hch, hlp, hng, hngIdx, by fperm h3⟩
 
-/-- Exact-RC `lk_expr_pset_insert` on `SfTcMemSafeInvAtMemReach`
+/-- Exact-RC `lk_expr_pset_insert` on `SfTcMemSafeInvAtMemReachEx`
 (`lkExprPsetInsertRcLeSpec`). -/
-theorem msReach_psetInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : SfPsetSlot}
-    {a aE b bE m} {Q : Post [i32]} (hm : SfTcMemSafeInvAtMemReach cfg Ψ H R A F d k m)
+theorem msReach_psetInsert_spec {cfg : SfTcMemSafeCfg} {rawBase extInv H R A F d k}
+    {slot : SfPsetSlot} {a aE b bE m} {Q : Post [i32]}
+    (hm : SfTcMemSafeInvAtMemReachEx cfg rawBase extInv H R A F d k m)
+    (extMono : ∀ {H0 H1 R0 A0 m0}, LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H1 →
+      extInv H0 R0 A0 m0 → extInv H1 R0 A0 m0)
     (haLive : LiveExprIn H a aE) (hbLive : LiveExprIn H b bE)
-    (hQ : ∀ r H' m', MsStep cfg.R_env R H H' → SfTcMemSafeInvAtMemReach cfg Ψ H' R A F d k m' →
-      Q (r, ()) m') :
+    (hQ : ∀ r H' m', MsStep cfg.R_env R H H' →
+      SfTcMemSafeInvAtMemReachEx cfg rawBase extInv H' R A F d k m' → Q (r, ()) m') :
     lkExprPsetInsertRcLeSpec (cfg.rt, cfg.pool, slot.addr cfg.st, a, b, ()) m Q
       (fun _ _ _ _ => False) := by
-  rcases hm with ⟨mF, H_real, dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, lctxNodes, hmF, hAF, hFr, hSub,
-    hdisj, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen,
+  rcases hm with ⟨mF, mExt, mEnv, H_real, dyn, cs, R_pin, R_ext, A_ext, ngPfx, ngIdx, pfxNm,
+    lctxNodes, hmF, hAF, hFr, hmExt, hmEnv, hRaw, hSub, hdisjRE, hdisjRC, hdisjEC, hdisjBA,
+    hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen,
     hch, hlp, hng, hngIdx, hmem⟩
+  let extOf (b : AllocMap) : AllocMap :=
+    allocMapUnion (allocMapUnion rawBase (allocMapUnion A_ext b)) A
   have haLiveR : LiveExprIn H_real a aE := liveExprIn_mono (lkHeapStrictSub_le hSub) haLive
   have hbLiveR : LiveExprIn H_real b bE := liveExprIn_mono (lkHeapStrictSub_le hSub) hbLive
   obtain ⟨hpsW, hpsZ, hpsS, hpsR⟩ := ms_getPset_wf slot hcsWf; let ps := sfGetPset cs slot
-  let Ftc : Mem 64 → Prop :=
-    lkTypeCheckerMem cfg.tc cfg.st dyn.head dyn.numIdx cfg.pool cfg.defSafety
-      dyn.er dyn.lpP dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn
-      cfg.hooks cfg.natMax ⋆
-    cell64 cfg.st cfg.rt ⋆ cell64 (cfg.st + 8#64) cfg.pool ⋆
-    cell64 (cfg.st + 16#64) cfg.envP ⋆ lkNameGenMem (cfg.st + 24#64) ngPfx ngIdx ⋆
-    cell64 (cfg.st + 208#64) (lkTcEnvVerTag cfg.envP cfg.envVer) ⋆
-    lkEnvLiveMemVerCov H_real cfg.R_env cfg.envP cfg.envVer cfg.lkenv ⋆ SfMemSafeHooksMem cfg Ψ ⋆
-    Eq mF
+  let Ftc : Mem 64 → Prop := msTcFixedMem cfg dyn ngPfx ngIdx ⋆ Eq mEnv ⋆ Eq mExt ⋆ Eq mF
   let TcTail : Mem 64 → Prop := sfRestPsetMem cs slot cfg.st ⋆ Ftc
   have hcsMem : (cs.mem cfg.st ⋆
-      (LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty (allocMapUnion cs.bufLive A) ⋆ Ftc)) m := by
-    unfold msRestMem at hmem; dsimp only [Ftc]; fperm hmem
-  have hmFocus : (LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty (allocMapUnion cs.bufLive A) ⋆
+      (LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty (extOf cs.bufLive) ⋆ Ftc)) m := by
+    dsimp only [Ftc, extOf]; fperm hmem
+  have hmFocus : (LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty (extOf cs.bufLive) ⋆
       (ps.mem (slot.addr cfg.st) ⋆ TcTail)) m := by
     have h1 := sfTcCaches_pset_focus slot hcsMem; dsimp only [TcTail, ps]; fperm h1
   rcases sep_pure_l.mp hmFocus with ⟨_, hmFocus1⟩
   obtain ⟨w0, hmW0⟩ := lkZoneCore_unpack (by fperm hmFocus1 :
-    (LkZoneCoreInv cfg.rt H_real [] LkHeapMap.empty 0 (allocMapUnion cs.bufLive A) 0 ⋆
+    (LkZoneCoreInv cfg.rt H_real [] LkHeapMap.empty 0 (extOf cs.bufLive) 0 ⋆
      (LkPersistMem LkPersistMap.empty ⋆ ps.mem (slot.addr cfg.st) ⋆ TcTail)) m)
   let Ftail : Mem 64 → Prop :=
     lkDelStackMem w0.rm [] w0.dsRest w0.dsCapBytes ⋆ lkHeapObjsMem LkHeapMap.empty [] ⋆
@@ -2032,10 +2067,14 @@ theorem msReach_psetInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : 
   have hOldDisj : ps.entries ≠ 0#64 →
       ps.entries ∉ w0.addrs ∧ (0 < w0.rm.delCap → ps.entries ≠ w0.rm.delStack) ∧
       (∀ q o lc, H_real q = some o → o.pay.mpzBuf? = some (ps.entries, lc) → False) ∧
-      allocMapUnion cs.bufLive A ps.entries = some ps.allocCap := fun hne => by
+      extOf cs.bufLive ps.entries = some ps.allocCap := fun hne => by
     have hbl := ms_bufLive_get_pset slot hcsWf hcsMem hne
-    have hblU : allocMapUnion cs.bufLive A ps.entries = some ps.allocCap := by
-      unfold allocMapUnion; rw [hbl]
+    have hrb0 : rawBase ps.entries = none := by
+      rcases hdisjRC ps.entries with h1 | h1; exact h1; rw [hbl] at h1; cases h1
+    have hae0 : A_ext ps.entries = none := by
+      rcases hdisjEC ps.entries with h1 | h1; exact h1; rw [hbl] at h1; cases h1
+    have hblU : extOf cs.bufLive ps.entries = some ps.allocCap := by
+      dsimp only [extOf]; unfold allocMapUnion; rw [hrb0, hae0, hbl]
     have hreg : (region ps.entries ps.allocCap ⋆ w0.mem ⋆
         (lkExprPsetHdrMem (slot.addr cfg.st) ps.entries ps.cap ps.len ⋆
          LkPersistMem LkPersistMap.empty ⋆ TcTail)) m := by
@@ -2051,7 +2090,7 @@ theorem msReach_psetInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : 
   let exprOf : BitVec 64 → LkExpr := open Classical in fun p =>
     if h : ∃ e, LiveExprIn (lkExprSubHeap H) p e then Classical.choose h else .bvar 0
   have hPinToTot : ∀ p, HeapReach H_real (rcSupp R_pin) p →
-      HeapReach H_real (rcSupp (fun q => msLocRc dyn cs R_pin ngPfx q +
+      HeapReach H_real (rcSupp (fun q => (msLocRc dyn cs R_pin ngPfx q + R_ext q) +
         rcFull cfg.R_env R q)) p := fun p hp =>
     heapReach_mono_root (fun q hq => by unfold rcSupp at hq ⊢; unfold msLocRc; dsimp only; omega)
       p hp
@@ -2078,21 +2117,22 @@ theorem msReach_psetInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : 
     fun r regs' m' _ _ hm' => ?_,
     fun regs1 live1 entries1 cap1 es1 allocCap1 m1 hSt => ?_⟩
   · have h1 := sep_mono (fun _ hx => by subst hx; exact hmObj) (by fperm hm' : (Eq mObj ⋆ _) m')
-    let w' : LkZoneCoreData cfg.rt H_real [] LkHeapMap.empty 0 (allocMapUnion cs.bufLive A) 0 :=
+    let w' : LkZoneCoreData cfg.rt H_real [] LkHeapMap.empty 0 (extOf cs.bufLive) 0 :=
       { w0 with regs := regs' }
     have hcore' := lkZoneCore_pack w'
       (F := LkPersistMem LkPersistMap.empty ⋆ ps.mem (slot.addr cfg.st) ⋆ TcTail)
       (by dsimp only [LkZoneCoreData.mem, w', Ftail] at h1 ⊢; unfold SfPsetState.mem; fperm h1)
-    have hmExt' : (LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty (allocMapUnion cs.bufLive A) ⋆
+    have hmExt' : (LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty (extOf cs.bufLive) ⋆
         (ps.mem (slot.addr cfg.st) ⋆ TcTail)) m' :=
       sep_pure_l.mpr ⟨fun _ => Or.inr rfl, (by fperm hcore')⟩
     have hmCs := sfTcCaches_pset_unfocus slot (by dsimp only [TcTail] at hmExt'; fperm hmExt')
     have hsetEq : sfSetPset cs slot ps = cs := by cases slot <;> rfl
     rw [hsetEq] at hmCs
     exact hQ r H m' (msStep_refl _ _ _)
-      ⟨mF, H_real, dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, lctxNodes, hmF, hAF, hFr, hSub, hdisj,
+      ⟨mF, mExt, mEnv, H_real, dyn, cs, R_pin, R_ext, A_ext, ngPfx, ngIdx, pfxNm, lctxNodes,
+       hmF, hAF, hFr, hmExt, hmEnv, hRaw, hSub, hdisjRE, hdisjRC, hdisjEC, hdisjBA,
        hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen, hch,
-       hlp, hng, hngIdx, by unfold msRestMem; dsimp only [Ftc] at hmCs; fperm hmCs⟩
+       hlp, hng, hngIdx, by dsimp only [Ftc, extOf] at hmCs ⊢; fperm hmCs⟩
   · rcases hSt with
       ⟨_, he1, hc1, hes1, hcapLt1, hle1, hfit1, hlive1, hcnt1, hmem1, hnoReh, hReh, hm1⟩
     let ps1 : SfPsetState := ⟨entries1, cap1, ps.len, es1, allocCap1⟩
@@ -2100,10 +2140,13 @@ theorem msReach_psetInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : 
     have hcap1Pos : 0 < cap1.toNat := Nat.pos_of_ne_zero fun h0 => hc1 (BitVec.eq_of_toNat_eq h0)
     have hm1Full := sep_mono (fun _ hx => by subst hx; exact hmObj)
       (by fperm hm1 : (Eq mObj ⋆ _) m1)
-    have hsubAndW : ps.len.toNat < cap1.toNat ∧ (∀ p, cs1.bufLive p = none ∨ A p = none) ∧
+    have hsubAndW : ps.len.toNat < cap1.toNat ∧
+        (∀ p, rawBase p = none ∨ cs1.bufLive p = none) ∧
+        (∀ p, A_ext p = none ∨ cs1.bufLive p = none) ∧
+        (∀ p, allocMapUnion rawBase (allocMapUnion A_ext cs1.bufLive) p = none ∨ A p = none) ∧
         SfPsetState01 es1 ∧
         (∀ e ∈ es1, e.state ≠ 0#64 → ∃ e0 ∈ ps.es, e0.state ≠ 0#64 ∧ e0.a = e.a ∧ e0.b = e.b) ∧
-        ∃ (w1 : LkZoneCoreData cfg.rt H_real [] LkHeapMap.empty 0 (allocMapUnion cs1.bufLive A) 0),
+        ∃ (w1 : LkZoneCoreData cfg.rt H_real [] LkHeapMap.empty 0 (extOf cs1.bufLive) 0),
           w1.regs = regs1 ∧ w1.live = live1 ∧
           (MultiHeapInv cfg.rt regs1 live1 ⋆ lkRtMetaMem cfg.rt w1.rm ⋆
            lkDelStackMem w1.rm [] w1.dsRest w1.dsCapBytes ⋆ lkHeapObjsMem H_real w1.addrs ⋆
@@ -2117,18 +2160,16 @@ theorem msReach_psetInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : 
           obtain ⟨_, e0, he0, hs0, ha0, hb0, _, _⟩ := (hmem1 e.a e.b e.ha e.hb).mp
             ⟨e, he, hs1, rfl, rfl, rfl, rfl⟩
           exact ⟨e0, he0, by rw [hs0]; decide, ha0, hb0⟩
-        have hNotInU : allocMapUnion cs.bufLive A entries1 = none := by
-          cases h : allocMapUnion cs.bufLive A entries1 with
+        have hNotInU : extOf cs.bufLive entries1 = none := by
+          cases h : extOf cs.bufLive entries1 with
           | none => rfl | some c => rw [w0.extra entries1 c h] at hnone1; cases hnone1
         have hNotInCs : cs.bufLive entries1 = none := by
-          cases h : cs.bufLive entries1 with
-          | none => rfl
-          | some c => unfold allocMapUnion at hNotInU; rw [h] at hNotInU; cases hNotInU
-        have hNotInA : A entries1 = none := by
-          unfold allocMapUnion at hNotInU; rw [hNotInCs] at hNotInU; exact hNotInU
+          dsimp only [extOf] at hNotInU
+          rw [allocMapUnion_none_iff, allocMapUnion_none_iff, allocMapUnion_none_iff] at hNotInU
+          exact hNotInU.1.2.2
         have hbl1 := ms_bufLive_swap_pset slot ps1 hcsWf hcsMem he1 hNotInCs
-        obtain ⟨hdisj1, hblU1⟩ := ms_allocMapUnion_swap_left hdisj hNotInA
-          (fun h => ms_bufLive_get_pset slot hcsWf hcsMem h) hbl1
+        obtain ⟨hdisjRC1, hdisjEC1, hdisjBA1, hblU1⟩ := ms_allocMapUnion_swap_cs hdisjRC hdisjEC
+          hdisjBA hNotInU (fun h => ms_bufLive_get_pset slot hcsWf hcsMem h) hbl1
         have hlive1Eq : live1 =
             (if ps.entries = 0#64 then w0.live.insert entries1 allocCap1
              else (w0.live.insert entries1 allocCap1).erase ps.entries) := by
@@ -2139,7 +2180,8 @@ theorem msReach_psetInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : 
               unfold SfPsetState.mem; dsimp only [ps1]; fperm hm1Full)
         let w1 := lkZoneCore_cast_ext_ms hblU1.symm w1Raw
         obtain ⟨hR1, hL1, hRm1, hA1, hDs1, hDc1⟩ := lkZoneCore_cast_ext_fields_ms hblU1.symm w1Raw
-        refine ⟨hlenLt1, hdisj1, hst1, hsub1, w1, hR1, hL1.trans hlive1Eq.symm, ?_⟩
+        refine ⟨hlenLt1, hdisjRC1, hdisjEC1, hdisjBA1, hst1, hsub1, w1, hR1,
+          hL1.trans hlive1Eq.symm, ?_⟩
         rw [hRm1, hA1, hDs1, hDc1]
         dsimp only [w1Raw, lkZoneCore_swap_ext, Ftail] at hm1Full ⊢
         unfold SfPsetState.mem; dsimp only [ps1]; fperm hm1Full
@@ -2164,17 +2206,17 @@ theorem msReach_psetInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : 
         have hAllocEq : allocCap1 = ps.allocCap :=
           Option.some.inj (hlive1.symm.trans (w0.extra _ _ (hOldDisj he1).2.2.2))
         have hblEq : cs1.bufLive = cs.bufLive := sfTcCaches_bufLive_same_pset rfl hAllocEq
-        have hblUEq : allocMapUnion cs1.bufLive A = allocMapUnion cs.bufLive A := by rw [hblEq]
-        let w1Raw : LkZoneCoreData cfg.rt H_real [] LkHeapMap.empty 0 (allocMapUnion cs.bufLive A)
+        have hblUEq : extOf cs1.bufLive = extOf cs.bufLive := by rw [hblEq]
+        let w1Raw : LkZoneCoreData cfg.rt H_real [] LkHeapMap.empty 0 (extOf cs.bufLive)
             0 := { w0 with regs := regs1 }
         let w1 := lkZoneCore_cast_ext_ms hblUEq.symm w1Raw
         obtain ⟨hR1, hL1, hRm1, hA1, hDs1, hDc1⟩ := lkZoneCore_cast_ext_fields_ms hblUEq.symm w1Raw
-        refine ⟨hlenLt1, hblEq.symm ▸ hdisj, hpsZ, (fun e he hs => ⟨e, he, hs, rfl, rfl⟩), w1,
-          hR1, hL1, ?_⟩
+        refine ⟨hlenLt1, hblEq.symm ▸ hdisjRC, hblEq.symm ▸ hdisjEC, hblEq.symm ▸ hdisjBA,
+          hpsZ, (fun e he hs => ⟨e, he, hs, rfl, rfl⟩), w1, hR1, hL1, ?_⟩
         rw [hRm1, hA1, hDs1, hDc1]
         dsimp only [w1Raw, Ftail] at hm1Full ⊢
         unfold SfPsetState.mem; dsimp only [ps1]; fperm hm1Full
-    obtain ⟨hlenLt1, hdisj1, hst1, hsub1, w1, hw1R, hw1L, hm1W⟩ := hsubAndW
+    obtain ⟨hlenLt1, hdisjRC1, hdisjEC1, hdisjBA1, hst1, hsub1, w1, hw1R, hw1L, hm1W⟩ := hsubAndW
     have hc1Pos : 0 < cap1.toNat := Nat.pos_of_ne_zero fun h => hc1 (BitVec.eq_of_toNat_eq h)
     have hW1 : ps1.Wf :=
       ⟨Nat.le_of_lt hlenLt1, ⟨fun h => absurd h he1, fun h => absurd h hc1⟩,
@@ -2201,16 +2243,17 @@ theorem msReach_psetInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : 
     refine ⟨?_, ?_⟩
     · have hmCs1 := sfTcCaches_pset_unfocus slot (by dsimp only [TcTail] at hPack0 ⊢; fperm hPack0)
       have hSub10 : LkHeapStrictSub H H_real
-          (rcSupp (fun q => msLocRc dyn cs1 R_pin ngPfx q + rcFull cfg.R_env R q)) := by
-        have hEq : (fun q => msLocRc dyn cs1 R_pin ngPfx q + rcFull cfg.R_env R q) =
-            fun q => msLocRc dyn cs R_pin ngPfx q + rcFull cfg.R_env R q := by
+          (rcSupp (fun q => (msLocRc dyn cs1 R_pin ngPfx q + R_ext q) + rcFull cfg.R_env R q)) := by
+        have hEq : (fun q => (msLocRc dyn cs1 R_pin ngPfx q + R_ext q) + rcFull cfg.R_env R q) =
+            fun q => (msLocRc dyn cs R_pin ngPfx q + R_ext q) + rcFull cfg.R_env R q := by
           funext q; simp only [msLocRc, cs1, hMapRcSet]
         rw [hEq]; exact hSub
       exact hQ 2#32 H m1 (msStep_refl _ _ _)
-        ⟨mF, H_real, dyn, cs1, R_pin, ngPfx, ngIdx, pfxNm, lctxNodes, hmF, hAF, hFr, hSub10,
-         hdisj1, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, by unfold msLocRc; rw [hMapRcSet]; exact hrc,
+        ⟨mF, mExt, mEnv, H_real, dyn, cs1, R_pin, R_ext, A_ext, ngPfx, ngIdx, pfxNm, lctxNodes,
+         hmF, hAF, hFr, hmExt, hmEnv, hRaw, hSub10, hdisjRE, hdisjRC1, hdisjEC1, hdisjBA1,
+         hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, by unfold msLocRc; rw [hMapRcSet]; exact hrc,
          by unfold msLocRc; rw [hMapRcSet]; exact hLive, hcs1, hfl, herr0, hd1, hd2, hd3, hlen,
-         hch, hlp, hng, hngIdx, by unfold msRestMem; dsimp only [Ftc] at hmCs1; fperm hmCs1⟩
+         hch, hlp, hng, hngIdx, by dsimp only [Ftc, extOf] at hmCs1 ⊢; fperm hmCs1⟩
     · let pC := lkExprPsetCanonPair a b (lkDataHash aE.data) (lkDataHash bE.data)
       have hpC : (∃ e1, LiveExprIn H pC.1 e1) ∧ (∃ e2, LiveExprIn H pC.2.1 e2) := by
         dsimp only [pC, lkExprPsetCanonPair]; split
@@ -2314,18 +2357,20 @@ theorem msReach_psetInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : 
       have hcsNew : SfMemSafeCachesWf H2 R_pin' csNew := by
         have hcsEq : csNew = sfSetPset cs1 slot psNew := by cases slot <;> rfl
         rw [hcsEq]; exact ms_wf_setPset slot psNew hcs1_2' hWNew hZNew hSNew hRNew
-      have hrcEq2 : (fun q => msLocRc dyn csNew R_pin' ngPfx q + rcFull cfg.R_env R q) =
-          rcAdd1 (rcAdd1 (fun q => msLocRc dyn cs R_pin ngPfx q + rcFull cfg.R_env R q)
+      have hrcEq2 : (fun q => (msLocRc dyn csNew R_pin' ngPfx q + R_ext q) + rcFull cfg.R_env R q) =
+          rcAdd1 (rcAdd1 (fun q => (msLocRc dyn cs R_pin ngPfx q + R_ext q) + rcFull cfg.R_env R q)
             pC.1) pC.2.1 := by
         funext q; simp only [msLocRc, csNew, hMapRcSet, R_pin', rcAdd1, rcUnit]
         by_cases h1 : q = pC.1 <;> by_cases h2 : q = pC.2.1 <;>
           simp only [h1, h2, ↓reduceIte] <;> omega
-      have hrc2 : LkRcInv H2 (fun q => msLocRc dyn csNew R_pin' ngPfx q + rcFull cfg.R_env R q) :=
-        by rw [hrcEq2]; exact lkRcInv_inc (lkRcInv_inc hrc pC.1) pC.2.1
+      have hrc2 : LkRcInv H2 (fun q => (msLocRc dyn csNew R_pin' ngPfx q + R_ext q) +
+          rcFull cfg.R_env R q) := by
+        rw [hrcEq2]; exact lkRcInv_inc (lkRcInv_inc hrc pC.1) pC.2.1
       have hup2 : ∀ q, LkLiveObjAtH H_real q → LkLiveObjAtH H2 q := fun q hq =>
         lkLiveObjAtH_mono_on (S := fun _ => True) hle2.to_on trivial hq
       have hLive2 : ∀ p,
-          rcSupp (fun q => msLocRc dyn csNew R_pin' ngPfx q + rcFull cfg.R_env R q) p →
+          rcSupp (fun q => (msLocRc dyn csNew R_pin' ngPfx q + R_ext q) +
+            rcFull cfg.R_env R q) p →
           LkLiveObjAtH H2 p := fun p hp => by
         rw [hrcEq2] at hp; by_cases h2 : p = pC.2.1
         · subst h2; exact hup2 _ (liveExprIn_liveObjAtH h2LiveR)
@@ -2336,7 +2381,8 @@ theorem msReach_psetInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : 
       have hB2Raw := lkHeapMpzBoundWfOnReach_of_incAtN_pair hSub hwf hnd hpayWf hmpzLe
         (liveExprIn_liveObjAtH h1Live) (liveExprIn_liveObjAtH h2Live)
       have hB2 : LkHeapMpzBoundWfOnReach H2
-          (rcSupp (fun q => msLocRc dyn csNew R_pin' ngPfx q + rcFull cfg.R_env R q)) :=
+          (rcSupp (fun q => (msLocRc dyn csNew R_pin' ngPfx q + R_ext q) +
+            rcFull cfg.R_env R q)) :=
         lkHeapMpzBoundWfOnReach_mono_roots hB2Raw fun q hq => by
           rw [hrcEq2] at hq
           by_cases hq2 : q = pC.2.1
@@ -2345,9 +2391,10 @@ theorem msReach_psetInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : 
             · exact Or.inr (Or.inl hq1)
             · left; unfold rcSupp rcAdd1 at hq; simp only [hq2, hq1, ↓reduceIte] at hq; exact hq
       let H2_sub := lkHeapReachPart H2
-        (rcSupp (fun q => msLocRc dyn csNew R_pin' ngPfx q + rcFull cfg.R_env R q))
+        (rcSupp (fun q => (msLocRc dyn csNew R_pin' ngPfx q + R_ext q) + rcFull cfg.R_env R q))
       have hSub2 : LkHeapStrictSub H2_sub H2
-          (rcSupp (fun q => msLocRc dyn csNew R_pin' ngPfx q + rcFull cfg.R_env R q)) :=
+          (rcSupp (fun q => (msLocRc dyn csNew R_pin' ngPfx q + R_ext q) +
+            rcFull cfg.R_env R q)) :=
         lkHeapReachPart_strictSub hB2
       have hst2 : MsStep cfg.R_env R H H2_sub :=
         lkHeapStrictSub_msStep hSub hle2.to_on fun q hq => by
@@ -2360,10 +2407,6 @@ theorem msReach_psetInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : 
       have hmCs4 := sfTcCaches_pset_unfocus slot (by dsimp only [TcTail] at hPack4; fperm hPack4)
       have hLiveEnv0 : ∀ q, rcSupp cfg.R_env q → LkLiveObjAtH H_real q := fun q hq =>
         hLive q (by simp only [rcSupp, rcFull] at hq ⊢; omega)
-      have hmEnv4 := sep_mono
-        (P := lkEnvLiveMemVerCov H_real cfg.R_env cfg.envP cfg.envVer cfg.lkenv)
-        (fun _ he => lkEnvLiveMemVerCov_mono_on hnd hLiveEnv0 hle2.to_on he)
-        (by dsimp only [Ftc] at hmCs4; fperm hmCs4)
       have hfpEnv : LiveFootprint H_real (HeapReach H_real (rcSupp cfg.R_env)) :=
         liveFootprint_reach hnd hLiveEnv0
       have hlp2 : dyn.lpP = 0#64 ∨ (∃ lps, LiveLpsIn H2 dyn.lpP lps ∧
@@ -2374,12 +2417,15 @@ theorem msReach_psetInsert_spec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k} {slot : 
         · exact Or.inr ⟨lps, liveLpsIn_mono hle2 hlps, Or.inr (heapReach_of_heapLeOn
             ⟨hfpEnv.2, hfpEnv.1⟩ hle2.to_on (fun _ h => TwoZoneReach.root h) _ hR)⟩
       exact hQ 1#32 H2_sub m4 hst2
-        ⟨mF, H2, dyn, csNew, R_pin', ngPfx, ngIdx, pfxNm, lctxNodes, hmF, hAF, hFr, hSub2,
-         hblNew.symm ▸ hdisj1, hwf2, hnd2, hmd2, hmpz2, hmpzLe2, hcsSz2,
+        ⟨mF, mExt, mEnv, H2, dyn, csNew, R_pin', R_ext, A_ext, ngPfx, ngIdx, pfxNm, lctxNodes,
+         hmF, hAF, hFr, extMono hle2.to_on hmExt,
+         lkEnvLiveMemVerCov_mono_on hnd hLiveEnv0 hle2.to_on hmEnv, hRaw, hSub2, hdisjRE,
+         hblNew.symm ▸ hdisjRC1, hblNew.symm ▸ hdisjEC1, hblNew.symm ▸ hdisjBA1,
+         hwf2, hnd2, hmd2, hmpz2, hmpzLe2, hcsSz2,
          by simpa [msLocRc] using hrc2, by simpa [msLocRc] using hLive2, hcsNew, hfl, herr0,
          hup2 _ hd1, hup2 _ hd2, hup2 _ hd3, hlen,
          liveLctxChainMemSafe_mono_on hle2.to_on (fun _ _ _ _ => trivial) trivial hch,
-         hlp2, liveNameIn_mono hle2 hng, hngIdx, by unfold msRestMem; fperm hmEnv4⟩
+         hlp2, liveNameIn_mono hle2 hng, hngIdx, by dsimp only [Ftc, extOf] at hmCs4 ⊢; fperm hmCs4⟩
 
 end
 

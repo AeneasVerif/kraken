@@ -11,29 +11,34 @@ import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Amd64.Isa
-meta import LeanQbe.T.Examples.NumOpt.Amd64.DualShard.Bounds
+meta import LeanQbe.T.MainHints
+meta import LeanQbe.T.Examples.NumOpt.Amd64.DualShard.Flat
 
-/-! # DualShard Amd64 Cert Shard `S0` (`cert00..cert02`: `iv64` + `iv_dot4_and_norm_f64`) -/
+/-!
+# DualShard Amd64 Cert Batch `S0` (`cert00..cert03`, `[0..24)`, `24` fns)
+-/
 
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.NumOpt.Amd64.DualShard
 
 open LeanQbe.T LeanQbe.T.Amd64
+open scoped LeanQbe.T
 
-open scoped LeanQbe.T in
 seg_cert! cert00 x64Target x64Layout x64LegalTarget x64LabelClean
-  fnSlice0 (hints := hints0) (ext := ext0)
+  fnSlice0 (hints := live) (ext := ext0)
   (chunkSize := 1) (maxBound := 4096) (pruneExt := true)
 
-open scoped LeanQbe.T in
 seg_cert! cert01 x64Target x64Layout x64LegalTarget x64LabelClean
-  fnSlice1 (hints := hints1) (ext := ext1)
+  fnSlice1 (hints := live) (ext := ext1)
   (chunkSize := 1) (maxBound := 4096) (pruneExt := true) (staged := true)
 
-open scoped LeanQbe.T in
 seg_cert! cert02 x64Target x64Layout x64LegalTarget x64LabelClean
-  fnSlice2 (hints := hints2) (ext := ext2)
+  fnSlice2 (hints := live) (ext := ext2)
+  (chunkSize := 1) (maxBound := 4096) (pruneExt := true) (staged := true)
+
+seg_cert! cert03 x64Target x64Layout x64LegalTarget x64LabelClean
+  fnSlice3 (hints := live) (ext := ext3)
   (chunkSize := 1) (maxBound := 4096) (pruneExt := true) (staged := true)
 
 end LeanQbe.T.Examples.NumOpt.Amd64.DualShard
