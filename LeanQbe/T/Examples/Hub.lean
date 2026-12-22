@@ -1842,7 +1842,9 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecCheck
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecCheckBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecFd
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecFdBuild
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecFdCfg
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecFdPrep
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecInit
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecKissat
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecKissatFail
@@ -1867,6 +1869,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepKis
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepKissatPhases
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepLockstep
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepMem
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepMulti6
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepOp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepSimple
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolicyEnforceWpAll
@@ -2089,6 +2092,14 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcZeroAlgDefEq
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcZeroAlgTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcZeroAlgWhnf
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcZeroAlgWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2AccelSoundBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2AccelSoundCb
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2AccelSoundL2Lift
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2AccelSoundModeVWp
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2AccelSoundNb5
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2AccelSoundNb5Recog
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2AccelSoundTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2AccelSoundWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndExtractBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndExtractChecks
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndExtractMono
@@ -2107,6 +2118,11 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndSoundRec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndSoundSem
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndSoundTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndSoundWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Std3GateWpBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Std3GateWpEnv
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Std3GateWpSc
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Std3GateWpTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Std3GateWpWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivWaveDCtxWfBind
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivWaveDCtxWfDefEq
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivWaveDCtxWfWhnf
@@ -2249,6 +2265,7 @@ public import LeanQbe.T.Examples.Native.AriscaWasmShipped
 public import LeanQbe.T.Examples.Native.AriscaWasmShippedDet
 public import LeanQbe.T.Examples.Native.BvDecideUnitsDet
 public import LeanQbe.T.Examples.Native.BvSolve
+public import LeanQbe.T.Examples.Native.BvSolveInKernelBridge
 public import LeanQbe.T.Examples.Native.BvWordsEncode
 public import LeanQbe.T.Examples.Native.CecCircuit
 public import LeanQbe.T.Examples.Native.CecFrontDoorProc
