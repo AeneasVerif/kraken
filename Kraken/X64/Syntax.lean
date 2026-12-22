@@ -243,6 +243,7 @@ inductive Operation (w : Width)
   | imul (_ : Option (Dst w)) (src1 : RegOrMem w) (src2 : Operand w)
   | div  (src : RegOrMem w)
   | idiv (src : RegOrMem w)
+  | cwd -- {_ : 16 <= w.bits}
   -- Bitwise
   | test (a : RegOrMem w) (b : Operand w)
   | and  (_ : Dst w) (src : Operand w)
@@ -358,6 +359,7 @@ end
   | .nop a => (57, [.nat a])
   | .nopalign a b => (58, [.nat a, .optNat b])
   | .prefetch a b => (59, [.prf a, .addr b])
+  | .cwd => (60, [])
 
 private noncomputable def Operation.decoders {w : Width} :
     List (List (OpField w) → Option (Operation w)) := [
@@ -420,7 +422,8 @@ private noncomputable def Operation.decoders {w : Width} :
   fun | [] => some (.ret) | _ => none,
   fun | [.nat a] => some (.nop a) | _ => none,
   fun | [.nat a, .optNat b] => some (.nopalign a b) | _ => none,
-  fun | [.prf a, .addr b] => some (.prefetch a b) | _ => none
+  fun | [.prf a, .addr b] => some (.prefetch a b) | _ => none,
+  fun | [] => some (.cwd) | _ => none
 ]
 
 private noncomputable def Operation.decode {w : Width} (p : Nat × List (OpField w)) :
