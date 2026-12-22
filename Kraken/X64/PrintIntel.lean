@@ -141,6 +141,12 @@ instance : ToString PrefetchLevel where toString
 /-- The width letter Intel syntax gives a string instruction. -/
 def stringSuffix : Width → String | .W8 => "b" | .W16 => "w" | .W32 => "d" | .W64 => "q"
 
+/-- The mnemonic of `cbw`/`cwde`/`cdqe` at operand width `w`. -/
+def cbwName : Width → String | .W16 => "cbw" | .W32 => "cwde" | _ => "cdqe"
+
+/-- The mnemonic of `cwd`/`cdq`/`cqo` at operand width `w`. -/
+def cwdName : Width → String | .W16 => "cwd" | .W32 => "cdq" | _ => "cqo"
+
 /-- The prefixes of a string instruction: `addr32` for 32-bit addressing, which its implicit
     operands cannot show, then `rep` when repeated. -/
 def stringPrefix (addr_w : Width) (rep : Bool) : String :=
@@ -153,6 +159,8 @@ def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String := 
     let m := if w == .W64 && w' == .W32 then "movsxd" else "movsx"
     s!"{m} {dst.toStr addr_w}, {src.toStr addr_w}"
   | .movzx dst src => s!"movzx {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .cbw => cbwName w
+  | .cwd => cwdName w
   | .push src => s!"push {src.toStr addr_w}"
   | .pop dst => s!"pop {dst.toStr addr_w}"
   | .movs rep => s!"{stringPrefix addr_w rep}movs{stringSuffix w}"
