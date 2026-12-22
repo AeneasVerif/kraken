@@ -464,8 +464,8 @@ theorem leanTcQuickIsDefEqSpec_g {tc rd maxRd rt t s : BitVec 64} {nd : BitVec 3
                                 · rw [ite_eq_right h9t] at h6 ⊢; exact hQ _ m6 hg6 h6
                         · rw [ite_eq_right htk] at h6 ⊢; exact hQ _ m6 hg6 h6
 
-/-! ## 2. `DefEq` Extended Specs (`app`, `binding`, `eta_expand_iota`, `try_eta_exp`,
-`try_eta_struct`, `is_unit_like`, `lazy_delta_*`, `is_def_eq_core`) -/
+/-! ## 2. `DefEq` Extended Specs Part 1 (`app`, `binding`, `eta_expand_iota`, `try_eta_exp`,
+`try_eta_struct`, `is_unit_like`) -/
 
 theorem leanTcIsDefEqAppSpec_g {tc rd maxRd rt t s : BitVec 64} {nd : BitVec 32} {M : Nat}
     {mdOf : BitVec 64 → Nat} {Γ₁ Γ₂ : Env} {m : Mem 64} {Q1 Q2 : Post tExpB} {X1 X2 : XPost}

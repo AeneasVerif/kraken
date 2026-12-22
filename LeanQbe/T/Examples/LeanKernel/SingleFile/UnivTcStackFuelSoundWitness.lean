@@ -19,16 +19,20 @@ Witness (`SingleFile/UnivTcStackFuelSoundWitness`)
 
 Architecture-free (`0` ISA imports `#eval` guard, `0` `@[extern]`, `0` `unsafe`, `0`
 `maxHeartbeats`, `<= std3`, `100%` direct `#assert_std3`, `0` `sorry`, `0` open structures)
-`isForall = false` witness over REAL `554`-fn `lkSfRtLiveMod` + Tarjan-SCC `witBudL2Mod` (`155` fns)
+`isForall = false` witness over REAL `592`-fn `lkSfRtLiveMod` + Tarjan-SCC `witBudL2Mod` (`136` fns)
 + `0`-axiom **`8 MiB` (`8_388_608` B, `stepCost = 2048` B) `SfL2BudgetApi`**:
 - Instantiates **`fl = 65536`** AND **`fl = 2^64 - 1` (`18446744073709551615`)** with
   **`max_rec_depth = 64`**, **`M = 0`**, and `ndCap ∈ {0, 64, 256}` strictly inside **`8 MiB`**
   (`3,444,736 B ≤ 8,388,608 B` at `ndCap = 0`, `4,493,312 B ≤ 8,388,608 B` at `ndCap = 64`,
   `7,639,040 B ≤ 8,388,608 B` at `ndCap = 256`), whereas the old coupled bound required
-  `3,495,305,216 B > 8 MiB` (`416x` overflow) at `fl = 65536`!
+  `3,489,714,176 B > 8 MiB` (`26 * 65537 * 2048`, `416x` overflow) at `fl = 65536`!
+- Uses `sfStackBelowSpec` (carrying `sfTcStackExt`: `sfTcGuardMem` framing, `.mdata` bound `M = 0`,
+  vector-buffer disjointness, `noEta` / `lk_induct_val_has_eta = 0#32`, plus runtime guards
+  `maxRd.toNat - rd.toNat ≤ 64` and `sfTcNatDepthRem nd ≤ 64`).
 - Realizes ALL `4/4` `lk_sf_ad_{check,ensure_sort,is_prop,is_def_eq}` callbacks in
   `sfCanonΓWithNb` & `sf3bAdCodeWithNb` (`[bvSolveVerifiedBin]`) at **`fl = 65536`** AND
-  **`fl = 2^64 - 1`** inside the exact `8 MiB` `SfL2BudgetApi` (`0` hypotheses!).
+  **`fl = 2^64 - 1`** (`rdCap = 64`, `ndCap = 64`) inside the exact `8 MiB` `SfL2BudgetApi`
+  (`0` hypotheses!).
 - Executes live compiled `lk_env_is_quot_init` and `lk_sf_tc_err_to_ad_err` (`14#32 ↦ 16#32`)
   directly inside the `8 MiB` stack-budgeted semantics (`0` hypotheses!).
 -/
@@ -64,7 +68,7 @@ attribute [local irreducible] sfCanonΓL1 sfCanonΓ1b sfCanonΓ2 sfCanonΓ3aPre 
 public section
 
 /-- Concrete `0`-axiom `2 KiB`-frame (`stepCost = 2048` B) budget-indexed Layer-2 semantics over
-REAL `155`-fn `lkSfTcEngineSccMod`, stepping at byte granularity `k / 2048`. -/
+REAL `136`-fn `lkSfTcEngineSccMod`, stepping at byte granularity `k / 2048`. -/
 @[expose] def witStackSemAt (Γ₀ : Env) (k : Nat) : Env :=
   witBudSemAt Γ₀ (k / 2048)
 
@@ -192,11 +196,14 @@ public section
 /-- **Master `0`-Hypothesis (`isForall = false`!) Wave-E6 Stack-Decoupled `65536`-Fuel / `64`-Depth
 / `8 MiB` Witness:**
 concretely instantiates **`fuel = 65536`** AND **`fuel = 2^64 - 1` (`18446744073709551615`)** with
-**`max_rec_depth = 64`**, **`M = 0`**, and **`stepCost = 2048` B** strictly inside **`8_388_608` B
-(`8 MiB`)** `SfL2BudgetApi` over REAL `554`-fn `lkSfRtLiveMod` + `155`-fn `lkSfTcEngineSccMod`,
-executing live compiled `lk_env_is_quot_init` and `lk_sf_tc_err_to_ad_err` (`14#32 ↦ 16#32`) and
-realizing ALL `4/4` `lk_sf_ad_*` callbacks in `sfCanonΓWithNb` & `sf3bAdCodeWithNb`
-(`[bvSolveVerifiedBin]`) at BOTH `fl = 65536` AND `fl = 2^64 - 1` with `0` hypotheses! -/
+**`max_rec_depth = 64`**, **`ndCap = 64`** (`sfTcNatDepthRem nd ≤ 64`), **`M = 0`**, and
+**`stepCost = 2048` B** strictly inside **`8_388_608` B (`8 MiB`)** `SfL2BudgetApi` over REAL
+`592`-fn `lkSfRtLiveMod` + `136`-fn `lkSfTcEngineSccMod` (under `sfTcStackExt`: `sfTcGuardMem`
+framing, `.mdata` bound `M = 0`, vector-buffer disjointness, `noEta` /
+`lk_induct_val_has_eta = 0#32`), executing live compiled `lk_env_is_quot_init` and
+`lk_sf_tc_err_to_ad_err` (`14#32 ↦ 16#32`) and realizing ALL `4/4` `lk_sf_ad_*` callbacks in
+`sfCanonΓWithNb` & `sf3bAdCodeWithNb` (`[bvSolveVerifiedBin]`) at BOTH `fl = 65536` AND
+`fl = 2^64 - 1` with `0` hypotheses! -/
 theorem nv_univTcStackFuelSound_zero_hyp :
     let mEnv : Mem 64 := ([1, 0, 0, 0] : List UInt8).At (0x40000#64 + 32#64)
     let Γ65k := sfStackBelowSpec 0x60000#64 64 64 0 (fun _ => 0)

@@ -23,12 +23,15 @@ Architecture-free (`0` ISA imports `#eval` guard, `0` `@[extern]`, `0` `unsafe`,
 `0` new open hypothesis structures) master stack-only lifting theorem
 `lkTcFullRecEnv_stack_le_semAt`:
 
-For **ANY** dynamic derivation depth `N : Nat` (e.g. `kBudget M 65536 6 0 = 1,703,950` or
-`kBudget M (2^64 - 1) 6 0`), **ANY** reachable function `fn ∈ lkTcFullRecMod.fns` (`64` functions,
-including all `7` top-level `lk_tc_*` entries), and **ANY** `SfL2BudgetApi`, lifts
-`lkTcFullRecEnv (sfTcStackExt tc M mdOf Γext) N` directly into
+For **ANY** dynamic derivation depth `N : Nat` (e.g. `kBudget 0 65536 6 0 = 1,703,949`,
+`kBudget 0 65536 6 0 + 1 = 1,703,950`, or `kBudget 0 (2^64 - 1) 6 0`), **ANY** reachable function
+`fn ∈ lkTcFullRecMod.fns` (`64` functions, including all `7` top-level `lk_tc_*` entries), and
+**ANY** `SfL2BudgetApi`, lifts `lkTcFullRecEnv (sfTcStackExt tc M mdOf Γext) N` directly into
 `semAt Γ₀ (B_ext + kStackBudget M (maxRd.toNat - rd.toNat) (sfTcNatDepthRem nd)
   (sfTcStackRank fn.name) md * stepCost)`
+under the `sfTcStackExt` preconditions (`sfTcGuardMem` framing of `tc + {48, 56, 76}`, `.mdata`
+bound `M`, vector-buffer disjointness, `noEta` / `lk_induct_val_has_eta = 0#32`) and runtime
+`ScopedRecDepth` / `ScopedNatDepth` bounds (`maxRd.toNat - rd.toNat`, `sfTcNatDepthRem nd`),
 with **ZERO dependence on `N` or `fl` in the `SfL2BudgetApi` budget bound**!
 -/
 
@@ -700,9 +703,11 @@ public section
 /-- **Master Stack-Only Re-Indexing Theorem (`lkTcFullRecEnv_stack_le_semAt`):**
 outer strong induction on **ARBITRARY** dynamic derivation depth `N : Nat`, lifting every reachable
 function `fn ∈ lkTcFullRecMod.fns` (`64` functions, including all `7` `lk_tc_*` entries) from
-`lkTcFullRecEnv (sfTcStackExt tc M mdOf Γext) N` into `semAt Γ₀
-(B_ext + kStackBudget ... * stepCost)`
-with **ZERO dependence on `N` or `fl` in the `SfL2BudgetApi` stack budget**! -/
+`lkTcFullRecEnv (sfTcStackExt tc M mdOf Γext) N` (under `sfTcStackExt`: `sfTcGuardMem` framing,
+`.mdata` bound `M`, vector-buffer disjointness, `noEta` / `lk_induct_val_has_eta = 0#32`, plus
+runtime `maxRd.toNat - rd.toNat` and `sfTcNatDepthRem nd`) into
+`semAt Γ₀ (B_ext + kStackBudget ... * stepCost)` with **ZERO dependence on `N` or `fl` in the
+`SfL2BudgetApi` stack budget**! -/
 theorem lkTcFullRecEnv_stack_le_semAt
     {semL2 : Env → Env} {extSigs : List SigEntry} {stepCost minFloor maxB : Nat}
     {semAt : Env → Nat → Env}

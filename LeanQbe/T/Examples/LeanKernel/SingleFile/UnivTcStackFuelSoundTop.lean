@@ -18,9 +18,11 @@ meta import LeanQbe.T.Native.Std3Guard
 Architecture-free (`0` ISA imports `#eval` guard, `0` `@[extern]`, `0` `unsafe`, `0`
 `maxHeartbeats`, `<= std3`, `100%` direct `#assert_std3` on ALL public declarations, `0` `sorry`,
 `0` new open hypothesis structures) capstone decoupling physical call-stack depth (`rdCap`, `ndCap`,
-e.g. `max_rec_depth = 64` inside `8 MiB` `SfL2BudgetApi`) from **ARBITRARY dynamic fuel `fl : Nat`**
-(`65536`, `2^64 - 1`, or unbounded `∀ fl : Nat`!) across ALL `7/7` compiled TypeChecker entry points
-(`lk_tc_{whnf,infer,is_def_eq,check,ensure_sort_core,ensure_sort,is_prop}`) AND ALL `4/4`
+e.g. `max_rec_depth = 64` and `sfTcNatDepthRem nd ≤ ndCap` inside `8 MiB` `SfL2BudgetApi`) from
+**ARBITRARY dynamic fuel `fl : Nat`** (`65536`, `2^64 - 1`, or unbounded `∀ fl : Nat`!) under the
+`sfTcStackExt` preconditions (`sfTcGuardMem` framing, `.mdata` bound `M`, vector-buffer
+disjointness, `noEta` / `lk_induct_val_has_eta = 0#32`) across ALL `7/7` compiled TypeChecker entry
+points (`lk_tc_{whnf,infer,is_def_eq,check,ensure_sort_core,ensure_sort,is_prop}`) AND ALL `4/4`
 declaration-checker callbacks (`lk_sf_ad_{check,ensure_sort,is_prop,is_def_eq}`) in `semL2 Γ₀`,
 `sfCanonΓ2`, `sfCanonΓ3bPre`, `sfCanonΓWithNb`, `sf3bAdCode`, and `sf3bAdCodeWithNb`!
 -/
@@ -361,8 +363,11 @@ theorem lkTcStackFuel_le_sfCanonΓWithNb {L1Mod L2PlainMod L2Mod : Module} {semL
 
 /-- **Direct Stack-Decoupled Arbitrary-Fuel `7/7` CIC Soundness in `semL2 Γ₀`:**
 for **EVERY `fl : Nat`** (`65536`, `2^64 - 1`, UNBOUNDED `Nat`!!), ALL `7` compiled TypeChecker
-entry points hold in `semL2 Γ₀` (at `X := ⊥`) whenever ONLY the physical stack bound
-`B_ext + kStackBudget M rdCap ndCap 6 0 * stepCost ≤ maxB` holds (`0` `fl` in `maxB`!). -/
+entry points hold in `semL2 Γ₀` (at `X := ⊥`) under `sfTcStackExt` (`sfTcGuardMem` framing,
+`.mdata` bound `M`, vector-buffer disjointness, `noEta` / `lk_induct_val_has_eta = 0#32`) and
+runtime guards (`maxRd.toNat - rd.toNat ≤ rdCap`, `sfTcNatDepthRem nd ≤ ndCap`) whenever the
+physical stack bound `B_ext + kStackBudget M rdCap ndCap 6 0 * stepCost ≤ maxB` holds (`0` `fl` in
+`maxB`!). -/
 theorem lkTcStackFuel_all7_semL2
     {Frame : Type} {InBound bud env oc lkenv v okV rt pool st tc invH M mdOf}
     {Γ₀ Γext : Env} {B_ext rdCap ndCap : Nat} (hFloor : minFloor ≤ B_ext) (hmd : ∀ e, mdOf e ≤ M)
@@ -399,7 +404,9 @@ variable {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 : Env → Env}
 include deps api hL2Sub
 
 /-- **Master `7/7` Compiled `lk_tc_*` Stack-Decoupled Arbitrary-Fuel CIC Soundness in `sfCanonΓ2`
-& `sfCanonΓWithNb`:** under ONLY the physical stack bound
+& `sfCanonΓWithNb`:** under `sfTcStackExt` (`sfTcGuardMem` framing, `.mdata` bound `M`,
+vector-buffer disjointness, `noEta` / `lk_induct_val_has_eta = 0#32`), runtime guards
+(`maxRd.toNat - rd.toNat ≤ rdCap`, `sfTcNatDepthRem nd ≤ ndCap`), and physical stack bound
 `minFloor + (sfTcNonRecDepth + kStackBudget M rdCap ndCap 6 0) * stepCost ≤ maxB` (`0` `fl` in
 `maxB`!), proves ALL `7` compiled TypeChecker entry points for **EVERY `fl : Nat`** (`65536`,
 `2^64 - 1`, UNBOUNDED `Nat`!) directly in BOTH `sfCanonΓ2` AND Pass-2 `sfCanonΓWithNb`! -/
@@ -452,7 +459,10 @@ theorem lkTcStackFuel_compiled_all7_sfCanonΓ2_and_withNb
 /-- **Complete `4/4` `lk_sf_ad_*` Stack-Decoupled Arbitrary-Fuel Realization in `sfCanonΓ3bPre`
 & `sf3bAdCode`:** for **ANY** dynamic fuel `fl : Nat` (`65536`, `2^64 - 1`, UNBOUNDED!), lifts
 ALL `4` real compiled `lk_sf_ad_{check,ensure_sort,is_prop,is_def_eq}` callbacks directly into
-`sfCanonΓ3bPre` & `sf3bAdCode` under ONLY the physical stack bound
+`sfCanonΓ3bPre` & `sf3bAdCode` (with `sfStackBelowSpec` carrying `sfTcStackExt` — `sfTcGuardMem`
+framing, `.mdata` bound `M`, vector-buffer disjointness, `noEta` / `lk_induct_val_has_eta = 0#32` —
+and runtime bounds `maxRd.toNat - rd.toNat ≤ rdCap`, `sfTcNatDepthRem nd ≤ ndCap`) under the
+physical stack bound
 `minFloor + (sfTcNonRecDepth + kStackBudget M rdCap ndCap 6 0) * stepCost ≤ maxB`! -/
 theorem sfStackFuel_all4_ad_in_sf3bAdCode (modeV : Bool) (ro : RoState)
     (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
@@ -648,7 +658,9 @@ theorem sfStackFuel_all4_ad_in_sf3bAdCode (modeV : Bool) (ro : RoState)
 /-- **Pass-2 `WithNb` `4/4` `lk_sf_ad_*` Stack-Decoupled Arbitrary-Fuel CIC Soundness in
 `sfCanonΓWithNb` & `sf3bAdCodeWithNb`:** jointly wires `lkTcFullCicH_ind` CIC soundness for
 **ARBITRARY `fl : Nat`** (`65536`, `2^64 - 1`, UNBOUNDED!) into ALL `4` compiled `lk_sf_ad_*`
-callbacks under ONLY the physical stack bound
+callbacks under `sfTcStackExt` (`sfTcGuardMem` framing, `.mdata` bound `M`, vector-buffer
+disjointness, `noEta` / `lk_induct_val_has_eta = 0#32`), runtime guards
+(`maxRd.toNat - rd.toNat ≤ rdCap`, `sfTcNatDepthRem nd ≤ ndCap`), and physical stack bound
 `minFloor + (sfTcNonRecDepth + kStackBudget M rdCap ndCap 6 0) * stepCost ≤ maxB`! -/
 theorem sfStackFuel_all4_ad_cic_sound_in_withNb
     {Frame : Type} {InBound bud env oc lkenv v okV rt pool st tc invH M mdOf}
