@@ -147,6 +147,18 @@ An instruction with a memory operand also has a `67` form, at Kraken's `aw = .W3
 - Add the arm to `Instr.proved`, and the cases to `proved_matches` and `proved_of_encodable`.
 - Draw the address size with `rndAw` in `rndInstr` (`Diff.lean`).
 
+### When `scope_total` fails
+
+`scope_total` (`Proofs/Scope.lean`) fails when some instruction is neither in `Instr.inScope` nor in
+the ledger `Instr.knownGap` (`Scope.lean`); `knownGap_not_inScope` fails when one is in both. This
+happens when Kraken adds a constructor or an operand shape, or when `Instr.inScope` changes. First
+list the new constructor in `Operation.memOperands` and `Operation.mem32?` (or the `AvxOperation`
+ones; they have no catch-all arm, so the build names it). Then either bring the shape into scope
+(the steps above), or add it to the ledger with its reason: a line in `Instr.knownGap`, or an arm in
+one of its predicates, whose docstring says whether the shape has no encoding, is a gap (with its
+`GAPS.md` entry; the constructor is then `.partial` if the toolchain encodes the shape), or is out
+by design. The failing case of `knownGap_reg64` and its siblings names the constructor.
+
 ### Rules for proofs
 
 - No `sorry`, new axioms, `native_decide` or `bv_decide`; `KrakenSDM/Axioms.lean` checks.

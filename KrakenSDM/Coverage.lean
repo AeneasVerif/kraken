@@ -45,18 +45,43 @@ elab "check_coverage " t:ident " for " i:ident : command => do
   unless names == ctors do
     throwError "{tN} lists {names}, but {iN} has constructors {ctors}"
 
-/-- `check_witnesses t "why"` fails with the message `why`, naming them, unless the list of
-constructor names `t` (`missingWitnesses`, `badWitnesses`) reduces to the empty list. -/
-elab "check_witnesses " t:ident msg:str : command => do
-  let tN ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo t
-  let names ← liftTermElabM do
-    let e ← Meta.reduce (mkConst tN) (skipTypes := false)
-    let some (_, es) := e.listLit? | throwError "{tN} does not reduce to a list literal"
-    es.mapM fun n => do
-      let some (.lit (.strVal s)) := n.find? (·.isStringLit) | throwError "an entry of {tN} is not a name"
-      return s
-  unless names.isEmpty do
-    throwError "{msg.getString}: {names}"
+/-- `check_witnesses ws for t₁ t₂` fails, naming them, unless every constructor that the coverage
+tables `t₁` (`Operation`) and `t₂` (`AvxOperation`) label `.proved` or `.partial` is the
+constructor of some instruction in the list `ws` (`provedWitnesses`). A readable error message
+only: `witnesses_ok` is the kernel's check of the same and more. -/
+elab "check_witnesses " ws:ident " for " t1:ident t2:ident : command => do
+  let wsN ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo ws
+  let t1N ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo t1
+  let t2N ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo t2
+  let missing ← liftTermElabM do
+    -- The constructor names of the witnesses, as `regular.add`, `avx.vpand`.
+    let mut seen : List String := []
+    let mut rest ← Meta.whnf (mkConst wsN)
+    while rest.isAppOfArity ``List.cons 3 do
+      let i ← Meta.whnf rest.appFn!.appArg!
+      let op ← Meta.whnf i.appArg!
+      let some k := i.getAppFn.constName? | throwError "a witness is not a constructor term"
+      let some c := op.getAppFn.constName? | throwError "a witness's operation is not a constructor term"
+      seen := s!"{k.componentsRev.head!}.{c.componentsRev.head!}" :: seen
+      rest ← Meta.whnf rest.appArg!
+    let mut missing : Array String := #[]
+    for (tN, kind) in [(t1N, "regular"), (t2N, "avx")] do
+      let e ← Meta.reduce (mkConst tN) (skipTypes := false)
+      let some (_, es) := e.listLit? | throwError "{tN} does not reduce to a list literal"
+      for p in es do
+        let p ← Meta.whnf p
+        let args := p.getAppArgs
+        unless args.size == 4 do throwError "an entry of {tN} is not a pair"
+        let some (.lit (.strVal n)) := args[2]!.find? (·.isStringLit)
+          | throwError "an entry of {tN} does not start with a name literal"
+        let c ← Meta.whnf args[3]!
+        let claims := c.isConstOf `KrakenSDM.Spec.Coverage.proved ||
+          c.isConstOf `KrakenSDM.Spec.Coverage.«partial»
+        if claims && !seen.contains s!"{kind}.{n}" then missing := missing.push n
+    return missing
+  unless missing.isEmpty do
+    throwError "labelled `.proved` or `.partial` in the coverage tables, but without a witness in \
+      `provedWitnesses`: {missing}; add one, or label the constructor `.tested`"
 
 @[expose] public section
 
@@ -67,7 +92,8 @@ inductive Coverage
   /-- Every shape of this constructor that the toolchain encodes in 64-bit mode is in scope
   (`Instr.inScope`), and every instruction of it that the encoder accepts is in `Instr.proved`, so
   has `MatchesSDM` and `Placeable`. Shapes with no encoding (a byte-lane `psll`, `vpand` on a zmm
-  register: no such instruction, the assembler rejects them) do not count against it.
+  register: no such instruction, the assembler rejects them; `Instr.knownGap`) do not count
+  against it.
   The differential test fails if it places an instruction of a `.proved` constructor that
   `Instr.proved` does not cover (`OVERCLAIMED`); for instructions outside `Instr.excluded` this is
   also a theorem, `proved_of_encodable`. The build checks that the label is not empty: some
@@ -75,8 +101,11 @@ inductive Coverage
   `Instr.proved` (`witnesses_ok`). -/
   | proved
   /-- Proved where in scope, as for `.proved`, but some shapes the toolchain encodes are out of
-  scope, for a reason recorded in `GAPS.md` (for `xchg`, a memory operand: GAP-3). Checked like
-  `.proved`: the differential test (`OVERCLAIMED`), `proved_of_encodable` and a witness. -/
+  scope: a gap in `Instr.knownGap` (`Scope.lean`) with its `GAPS.md` entry (for `xchg`, a memory
+  operand: GAP-3). Checked like `.proved`: the differential test (`OVERCLAIMED`),
+  `proved_of_encodable` and a witness. Both labels count only the shapes Kraken's parser produces:
+  the `addr32` shapes it never writes are out of scope by design (`Instr.knownGap`), and would
+  otherwise make every constructor `.partial`. -/
   | «partial»
   /-- Some, or none, of the encoder's instructions for this constructor are proved; all are
   encoded and run by the differential test. -/
@@ -696,20 +725,18 @@ def missingWitnesses : List Name :=
     | some (n, c) => if c.claimsProof && !witnessedAvx k then some n else none
     | none => none)
 
-/-- The constructors of the witnesses that are not in scope, encodable and proved. -/
+/-- The constructors of the witnesses that are not in scope, encodable and proved: if
+`witnesses_ok` fails, `#eval badWitnesses` names them. -/
 def badWitnesses : List Name :=
   (provedWitnesses.filter (!witnessOk ·)).filterMap fun
     | .regular _ _ op => (opCoverage[op.ctorIdx]?).map (·.1)
     | .avx _ _ op => (avxCoverage[op.ctorIdx]?).map (·.1)
 
-check_witnesses missingWitnesses "labelled `.proved` or `.partial` in `opCoverage` or `avxCoverage`, but \
-  without a witness in `provedWitnesses`; add one, or label the constructor `.tested`"
-check_witnesses badWitnesses "a witness in `provedWitnesses` is not in scope, encodable and in \
-  `Instr.proved`; replace it, or label the constructor `.tested`"
+check_witnesses provedWitnesses for opCoverage avxCoverage
 
 /-- Every label that claims a proof has a witness, and every witness is in scope, encodable and in
-`Instr.proved`, checked by the kernel. If this fails, `#eval provedWitnesses.filter (!witnessOk ·)`
-and `#eval missingWitnesses` name the culprits. -/
+`Instr.proved`, checked by the kernel. If this fails, `#eval badWitnesses` names the constructors
+of the bad witnesses (`check_witnesses` above names the missing ones). -/
 theorem witnesses_ok : (provedWitnesses.all witnessOk && missingWitnesses.isEmpty) = true := by
   decide +kernel
 

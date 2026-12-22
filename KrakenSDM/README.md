@@ -73,7 +73,17 @@ absolute address, through the `moffs` forms (`A0`-`A3`, GNU as's `movabs`). Not 
   address size above. The encoder accepts only a displacement that fits in 32 bits signed
   (`AddrExpr.ok`).
 
-`tool/check-encodings.py` counts each of these apart. Every place the claim is weaker than
+`tool/check-encodings.py` counts each of these apart.
+
+**The complement of the claim is a ledger the build checks.** `Instr.knownGap` (`Scope.lean`)
+lists the instructions outside `Instr.inScope`, one commented line per reason, each marked as having
+no encoding at all, as a gap (`GAPS.md`), or as excluded by design (encodable, but from text Kraken
+never writes, such as the `addr32` shapes above). `scope_total` and `knownGap_not_inScope`
+(`Proofs/Scope.lean`) prove that it is exactly the complement of the scope, so a new constructor or
+operand shape left out of scope without a reason breaks the build. So the headline covers every
+instruction outside `Instr.knownGap` and `Instr.excluded`, for every value of its constants that an
+assembler accepts. Which values those are (`Instr.isEncodable`) is not proved: it is checked against
+GNU as by `tool/check-encodings.py`. Every place the claim is weaker than
 "Kraken's semantics equal the SDM's" is listed in the index at the top of `GAPS.md`.
 
 The proof (`Proofs/Headline.lean`) splits on whether `i` has an encoding: if not, both conjuncts
