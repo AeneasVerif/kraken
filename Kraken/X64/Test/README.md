@@ -28,7 +28,7 @@ Note: Always consult the [Intel SDM](https://intel.github.io/SDM/sdm.html) to id
 
 Under Intel SDE, or natively on a host with AVX-512F, the runner compares all of `zmm0` to `zmm31`; native execution on other hosts compares `ymm0` to `ymm15`.
 
-A test that needs optional CPU features (`avx512f`, `vpclmulqdq`) lists them in one or more `# Requires:` comment lines (comma-separated):
+A test that needs optional CPU features (`avx512f`, `avx512bw`, `avx512vbmi`, `vpclmulqdq`) lists them in one or more `# Requires:` comment lines (comma-separated):
 ```
 # Requires: avx512f, vpclmulqdq
 ```
@@ -124,16 +124,19 @@ $ python3 Kraken/X64/Test/fuzz_x64.py --only lea,addr32
 seed 42: no assemblable instruction has a mnemonic starting with addr32
 ```
 
-### AVX-512, VPCLMULQDQ, and Intel SDE: `--avx512`, `--no-vpclmulqdq`, `--sde`
+### AVX-512, AVX512BW, AVX512_VBMI, VPCLMULQDQ, and Intel SDE: `--avx512`, `--avx512bw`, `--avx512vbmi`, `--no-vpclmulqdq`, `--sde`
 
-By default `fuzz_x64.py` excludes AVX-512 instructions, includes VPCLMULQDQ instructions, and runs
-generated binaries natively. Pass `--avx512` to include AVX-512 instructions in the pool and seed
-all 512 bits of `zmm0..31`, `--no-vpclmulqdq` to exclude VPCLMULQDQ-gated instructions (256/512-bit
-and EVEX `vpclmulqdq`) on hosts without it, and `--sde` to execute binaries under Intel SDE
-(`tool/sde/sde64 -gnr`, after `bash tool/get-sde.sh`):
+By default `fuzz_x64.py` excludes AVX-512, AVX512BW, and AVX512_VBMI instructions, includes
+VPCLMULQDQ instructions, and runs generated binaries natively. Pass `--avx512` to include AVX-512
+instructions in the pool and seed all 512 bits of `zmm0..31`, `--avx512bw` to include AVX512BW
+instructions such as `vpermw` and `vpermi2w` (implies `--avx512`), `--avx512vbmi` to include
+AVX512_VBMI instructions such as `vpermb` and `vpermi2b` (implies `--avx512bw` and `--avx512`),
+`--no-vpclmulqdq` to exclude VPCLMULQDQ-gated instructions (256/512-bit and EVEX `vpclmulqdq`) on
+hosts without it, and `--sde` to execute binaries under Intel SDE (`tool/sde/sde64 -gnr`, after
+`bash tool/get-sde.sh`):
 
 ```bash
-python3 Kraken/X64/Test/fuzz_x64.py --avx512 --sde --batches 3 --batch-size 100 --seed 1
+python3 Kraken/X64/Test/fuzz_x64.py --avx512 --avx512bw --avx512vbmi --sde --batches 3 --batch-size 100 --seed 1
 ```
 
 ### Generator CLI

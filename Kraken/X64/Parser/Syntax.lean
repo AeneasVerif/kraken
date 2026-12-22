@@ -413,6 +413,8 @@ syntax &"pclmulqdq" : x64_avx_imm_op
 declare_syntax_cat x64_avx_lane_op (behavior := both)
 /-- Add packed integers (SSE2). -/
 syntax_affixed (suffixes := avx_bwdq) "padd" : x64_avx_lane_op
+/-- Compare packed integers for equality (SSE2/SSE4.1). -/
+syntax_affixed (suffixes := avx_bwdq) "pcmpeq" : x64_avx_lane_op
 /-- Unpack and interleave the low-order elements of the destination and the source (SSE2). -/
 syntax_affixed (suffixes := avx_unpack) "punpckl" : x64_avx_lane_op
 /-- Unpack and interleave the high-order elements of the destination and the source (SSE2). -/
@@ -422,6 +424,10 @@ syntax_affixed (suffixes := avx_unpack) "punpckh" : x64_avx_lane_op
 declare_syntax_cat x64_avx3_lane_op (behavior := both)
 /-- Add packed integers. -/
 syntax_affixed (suffixes := avx_bwdq) "vpadd" : x64_avx3_lane_op
+/-- Compare packed integers for equality (AVX/AVX2). -/
+syntax_affixed (suffixes := avx_bwdq) "vpcmpeq" : x64_avx3_lane_op
+/-- Permute packed integers across lanes using index vector `src1` (AVX2/AVX-512). -/
+syntax_affixed (suffixes := avx_bwdq) "vperm" : x64_avx3_lane_op
 /-- Permute packed integers from two tables, overwriting the indices. -/
 syntax_affixed (suffixes := avx_bwdq) "vpermi2" : x64_avx3_lane_op
 /-- Unpack and interleave the low-order elements of the two sources, within each 16-byte block. -/
@@ -473,6 +479,13 @@ syntax &"vinserti64x4" : x64_avx3_imm_op
 syntax &"vperm2i128" : x64_avx3_imm_op
 /-- Carry-less multiplication of one quadword of each source, within each 16-byte block. -/
 syntax &"vpclmulqdq" : x64_avx3_imm_op
+
+/-- Legacy SSE2 32/64-bit transfer mnemonics (`movd`, `movq`). -/
+declare_syntax_cat x64_mov_gp_op (behavior := both)
+/-- Move doubleword between XMM and 32-bit GPR/memory (preserving upper YMM/ZMM bits). -/
+syntax &"movd" : x64_mov_gp_op
+/-- Move quadword between XMM and 64-bit GPR/memory (preserving upper YMM/ZMM bits). -/
+syntax &"movq" : x64_mov_gp_op
 
 /-- VEX 32/64-bit transfer mnemonics (`vmovd`, `vmovq`). -/
 declare_syntax_cat x64_vmov_gp_op (behavior := both)
@@ -613,6 +626,8 @@ syntax withPosition(x64_avx_lane_imm_op ppSpace lineEq x64_imm ", " lineEq x64_a
 syntax withPosition(x64_sse_shift_op ppSpace lineEq x64_avx_shift_count ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx_shift_op ppSpace lineEq x64_avx_shift_count ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx3_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
+syntax (priority := low) withPosition(x64_mov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_operand) : x64_instr
+syntax (priority := low) withPosition(x64_mov_gp_op ppSpace lineEq x64_operand ", " lineEq x64_avx_reg) : x64_instr
 syntax (priority := low) withPosition(x64_vmov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_avx_reg) : x64_instr
 syntax withPosition(x64_vmov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_operand) : x64_instr
 syntax withPosition(x64_vmov_gp_op ppSpace lineEq x64_operand ", " lineEq x64_avx_reg) : x64_instr
