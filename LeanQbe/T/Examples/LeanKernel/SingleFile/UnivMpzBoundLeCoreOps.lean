@@ -824,17 +824,18 @@ theorem lkAlgLe_split_multiHeap_sub {rt : BitVec 64} {H H_real : LkHeapMap}
 
 /-! ## 2. Zero-Reproof Read-Only `SfTcMemSafeInvAtMemReach` Lifts (`exprEqv`, `hasLooseBVar`) -/
 
-/-- Unconditional `TcMsExprOps.exprEqv_ok` over `SfTcMemSafeInvAtMemReach` directly from
+/-- Unconditional `TcMsExprOps.exprEqv_ok` over `SfTcMemSafeInvAtMemReachEx` directly from
 `sfAssemblyCore_compiledCalleeEnv.hExprEqvHeap` on strict subheap `H ⊆ H_real`! -/
-theorem msReach_exprEqv_ok {cfg Ψ H R A F d k a aE b bE m} {Q : Post [i32]}
-    (hm : SfTcMemSafeInvAtMemReach cfg Ψ H R A F d k m)
+theorem msReach_exprEqv_ok {cfg rawBase extInv Ψ H R A F d k a aE b bE m} {Q : Post [i32]}
+    (hm : SfTcMemSafeInvAtMemReachEx cfg rawBase extInv H R A F d k m)
     (ha : LiveExprIn H a aE) (hb : LiveExprIn H b bE)
-    (hQ : ∀ r m', SfTcMemSafeInvAtMemReach cfg Ψ H R A F d k m' → Q (r, ()) m') :
+    (hQ : ∀ r m', SfTcMemSafeInvAtMemReachEx cfg rawBase extInv H R A F d k m' → Q (r, ()) m') :
     sfTcTotalTermCompiledEnv Ψ "lk_expr_eqv" [i64, i64, i64, i64] [i32]
       (cfg.rt, cfg.pool, a, b, ()) m Q (fun _ _ _ _ => False) := by
   apply sfMs_lift_asm (sfAssemblyCore_compiledCalleeEnv Ψ).hExprEqvHeap
-  rcases hm with ⟨mF, H_real, dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, nodes, hmF, hAF, hFr, hSub,
-    hdisj, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen,
+  rcases hm with ⟨mF, mExt, mEnv, H_real, dyn, cs, R_pin, R_ext, A_ext, ngPfx, ngIdx, pfxNm, nodes,
+    hmF, hAF, hFr, hmExt, hmEnv, hRaw, hSub, hdisjRE, hdisjRC, hdisjEC, hdisjBA,
+    hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen,
     hch, hlp, hng, hngIdx, hmem⟩
   let H_ab := lkHeapReachPart H (fun q => q = a ∨ q = b)
   have hSubAbH : ∀ p o, H_ab p = some o → H p = some o := fun p o hp => by
@@ -900,8 +901,9 @@ theorem msReach_exprEqv_ok {cfg Ψ H R A F d k a aE b bE m} {Q : Post [i32]}
       (fun q o _ hq => ⟨o, hSubAbR q o hq, rfl, rfl, rfl, rfl⟩) he)⟩
   refine ⟨cfg.M, H_ab, addrsH, Fsub, aE, bE, regs, live, mR, hndH, hdomH, hwfH, hwfOH, htcSub,
     hmMH, hmSub, haAb, hbAb, fun res regs' m' _ hm' _ => ?_⟩
-  exact hQ res m' ⟨mF, H_real, dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, nodes, hmF, hAF, hFr, hSub,
-    hdisj, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen,
+  exact hQ res m' ⟨mF, mExt, mEnv, H_real, dyn, cs, R_pin, R_ext, A_ext, ngPfx, ngIdx, pfxNm, nodes,
+    hmF, hAF, hFr, hmExt, hmEnv, hRaw, hSub, hdisjRE, hdisjRC, hdisjEC, hdisjBA,
+    hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen,
     hch, hlp, hng, hngIdx, hRep regs' m' hm'⟩
 
 /-! ## 3. Compiled C0 WP #1: `lk_nat_lit_to_ctor` over `LkAlgHeapInvLe` -/
@@ -1542,14 +1544,15 @@ theorem lkTwoZoneExt_level_norm_lt_sub {rt pool a b : BitVec 64} {H_sub H_real :
     lkHeapObjsMem_to_levelMemAt hdomH hwfOH hmSub hb,
     fun res regs' m' _ hm' hr => hQ res m' (hRep regs' m' hm') hr⟩
 
-/-- Zero-reproof `lk_expr_has_loose_bvar` lift on `SfTcMemSafeInvAtMemReach`. -/
-theorem msReach_hasLooseBVar_spec {cfg Ψ H R A F d k e eE idx m} {Q : Post [i32]}
-    (hm : SfTcMemSafeInvAtMemReach cfg Ψ H R A F d k m)
+/-- Zero-reproof `lk_expr_has_loose_bvar` lift on `SfTcMemSafeInvAtMemReachEx`. -/
+theorem msReach_hasLooseBVar_spec {cfg rawBase extInv H R A F d k e eE idx m} {Q : Post [i32]}
+    (hm : SfTcMemSafeInvAtMemReachEx cfg rawBase extInv H R A F d k m)
     (he : LiveExprIn H e eE)
-    (hQ : ∀ r m', SfTcMemSafeInvAtMemReach cfg Ψ H R A F d k m' → Q (r, ()) m') :
+    (hQ : ∀ r m', SfTcMemSafeInvAtMemReachEx cfg rawBase extInv H R A F d k m' → Q (r, ()) m') :
     lkExprHasLooseBVarHeapSpec (cfg.rt, e, idx, ()) m Q (fun _ _ _ _ => False) := by
-  rcases hm with ⟨mF, H_real, dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, nodes, hmF, hAF, hFr, hSub,
-    hdisj, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen,
+  rcases hm with ⟨mF, mExt, mEnv, H_real, dyn, cs, R_pin, R_ext, A_ext, ngPfx, ngIdx, pfxNm, nodes,
+    hmF, hAF, hFr, hmExt, hmEnv, hRaw, hSub, hdisjRE, hdisjRC, hdisjEC, hdisjBA,
+    hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen,
     hch, hlp, hng, hngIdx, hmem⟩
   let H_e := lkHeapReachPart H (Eq e)
   have hSubEH : ∀ p o, H_e p = some o → H p = some o := fun p o hp => by
@@ -1603,8 +1606,9 @@ theorem msReach_hasLooseBVar_spec {cfg Ψ H R A F d k e eE idx m} {Q : Post [i32
       (fun q o _ hq => ⟨o, hSubER q o hq, rfl, rfl, rfl, rfl⟩) hex)⟩
   refine ⟨cfg.M, H_e, addrsH, Fsub, eE, regs, live, mR, hndH, hdomH, hwfH, hwfOH, htcE,
     hmMH, hmSub, heE, fun res regs' m' _ hm' _ => ?_⟩
-  exact hQ res m' ⟨mF, H_real, dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, nodes, hmF, hAF, hFr, hSub,
-    hdisj, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen,
+  exact hQ res m' ⟨mF, mExt, mEnv, H_real, dyn, cs, R_pin, R_ext, A_ext, ngPfx, ngIdx, pfxNm, nodes,
+    hmF, hAF, hFr, hmExt, hmEnv, hRaw, hSub, hdisjRE, hdisjRC, hdisjEC, hdisjBA,
+    hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen,
     hch, hlp, hng, hngIdx, hRep regs' m' hm'⟩
 
 end

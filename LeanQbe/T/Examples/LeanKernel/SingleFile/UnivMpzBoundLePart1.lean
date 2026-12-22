@@ -169,34 +169,38 @@ private theorem ms_bufA_comm {A : AllocMap} {d1 d2 : BitVec 64} {c1 c2 : Nat}
       · subst q2; simp [AllocMap.insert, q1]
       · simp [AllocMap.insert, q1, q2]
 
-private theorem msReachClean_inv_lparams {cfg : SfTcMemSafeCfg} {Ψ H R A F d k lp lps m}
-    (hm : SfTcMemSafeInvAtMemReachClean cfg Ψ H R A F d k m)
+private theorem msReachClean_inv_lparams {cfg : SfTcMemSafeCfg}
+    {rawBase extInv H R A F d k lp lps m}
+    (hm : SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R A F d k m)
     (hlp : LiveLpsIn H lp lps) (hRlp : HeapReach H (rcSupp cfg.R_env) lp) :
     ∃ prevLp R1, (cell64 (cfg.tc + 40#64) prevLp ⋆ R1) m ∧
       (∀ m1, (cell64 (cfg.tc + 40#64) lp ⋆ R1) m1 →
-        SfTcMemSafeInvAtMemReachClean cfg Ψ H R A F d k m1) ∧
+        SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R A F d k m1) ∧
       (∀ H' R' k' m2, MsStep cfg.R_env R H H' →
-        SfTcMemSafeInvAtMemReachClean cfg Ψ H' R' A F d k' m2 →
+        SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H' R' A F d k' m2 →
         ∃ curLp R2, (cell64 (cfg.tc + 40#64) curLp ⋆ R2) m2 ∧
           ∀ m3, (cell64 (cfg.tc + 40#64) prevLp ⋆ R2) m3 →
-            SfTcMemSafeInvAtMemReachClean cfg Ψ H' R' A F d k' m3) := by
-  rcases hm with ⟨H0, ⟨mF, H_real, dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, nodes, hmF, hAF, hFr, hSub,
-    hdisj, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen,
+            SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H' R' A F d k' m3) := by
+  rcases hm with ⟨H0, ⟨mF, mExt, mEnv, H_real, dyn, cs, R_pin, R_ext, A_ext, ngPfx, ngIdx, pfxNm,
+    nodes, hmF, hAF, hFr, hmExt, hmEnv, hRaw, hSub, hdisjRE, hdisjRC, hdisjEC, hdisjBA,
+    hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen,
     hch, hlp0, hng, hngIdx, hmem⟩, rfl⟩
   have hlp0Raw : LiveLpsIn H0 lp lps := liveLpsIn_mask_iff.mp hlp
   have hRlp0 : HeapReach H0 (rcSupp cfg.R_env) lp := heapReach_mask_iff.mp hRlp
   have hlpR : LiveLpsIn H_real lp lps := liveLpsIn_mono (lkHeapStrictSub_le hSub) hlp0Raw
   have hRlpR : HeapReach H_real (rcSupp cfg.R_env) lp :=
     heapReach_mono_le_sub (lkHeapStrictSub_le hSub) lp hRlp0
-  unfold msRestMem lkTypeCheckerMem at hmem
+  unfold msTcFixedMem lkTypeCheckerMem at hmem
   refine ⟨dyn.lpP, _, by fperm hmem, fun m1 hm1 => ?_, ?_⟩
-  · exact ⟨H0, ⟨mF, H_real, { dyn with lpP := lp }, cs, R_pin, ngPfx, ngIdx, pfxNm, nodes, hmF,
-      hAF, hFr, hSub, hdisj, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0,
+  · exact ⟨H0, ⟨mF, mExt, mEnv, H_real, { dyn with lpP := lp }, cs, R_pin, R_ext, A_ext, ngPfx,
+      ngIdx, pfxNm, nodes, hmF, hAF, hFr, hmExt, hmEnv, hRaw, hSub, hdisjRE, hdisjRC, hdisjEC,
+      hdisjBA, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0,
       hd1, hd2, hd3, hlen, hch, Or.inr ⟨lps, hlpR, Or.inr hRlpR⟩, hng, hngIdx,
-      by unfold msRestMem lkTypeCheckerMem; fperm hm1⟩, rfl⟩
+      by unfold msTcFixedMem lkTypeCheckerMem; fperm hm1⟩, rfl⟩
   · intro H' R' k' m2 hst hm2
-    rcases hm2 with ⟨H0', ⟨mF2, H_real2, dyn2, cs2, Rp2, ngP2, ngI2, pfx2, nds2, hmF2, hAF2, hFr2,
-      hSub2, hdj2, hwf2, hnd2, hmd2, hmpz2, hmpzLe2, hcsSz2, hrc2, hLive2, hcsWf2, hfl2, herr2,
+    rcases hm2 with ⟨H0', ⟨mF2, mExt2, mEnv2, H_real2, dyn2, cs2, Rp2, Re2, Ae2, ngP2, ngI2, pfx2,
+      nds2, hmF2, hAF2, hFr2, hmExt2, hmEnv2, hRaw2, hSub2, hdjRE2, hdjRC2, hdjEC2, hdjBA2,
+      hwf2, hnd2, hmd2, hmpz2, hmpzLe2, hcsSz2, hrc2, hLive2, hcsWf2, hfl2, herr2,
       hd12, hd22, hd32, hlen2, hch2, _, hng2, hngI2, hmem2⟩, rfl⟩
     have hleEnv : LkHeapLeOn (HeapReach (lkHeapMaskTwoZone H0) (rcSupp cfg.R_env))
         (lkHeapMaskTwoZone H0) (lkHeapMaskTwoZone H0') :=
@@ -211,7 +215,7 @@ private theorem msReachClean_inv_lparams {cfg : SfTcMemSafeCfg} {Ψ H R A F d k 
         | cons _ _ =>
           rcases hlps0 with ⟨_, _, hc, _, _⟩; rw [h1] at hc; exact absurd hc.2.1 (by decide)
       · have hEnvSubTot : ∀ q, rcSupp cfg.R_env q →
-            rcSupp (fun x => msLocRc dyn cs R_pin ngPfx x + rcFull cfg.R_env R x) q :=
+            rcSupp (fun x => (msLocRc dyn cs R_pin ngPfx x + R_ext x) + rcFull cfg.R_env R x) q :=
           fun q hq => by unfold rcSupp at hq ⊢; unfold rcFull; dsimp only; omega
         have hLeRev : LkHeapLeOn (HeapReach H_real (rcSupp cfg.R_env)) H_real H0 :=
           fun p o hr hp => ⟨o, hSub.2.2.2 p o (heapReach_mono_root hEnvSubTot p hr) hp,
@@ -234,42 +238,45 @@ private theorem msReachClean_inv_lparams {cfg : SfTcMemSafeCfg} {Ψ H R A F d k 
           liveLpsIn_mono (lkHeapStrictSub_le hSub2) (liveLpsIn_mask_iff.mp hlps0'_m),
           Or.inr (heapReach_mono_le_sub (lkHeapStrictSub_le hSub2) _
             (heapReach_mask_iff.mp hR0'_m))⟩
-    unfold msRestMem lkTypeCheckerMem at hmem2
+    unfold msTcFixedMem lkTypeCheckerMem at hmem2
     refine ⟨dyn2.lpP, _, by fperm hmem2, fun m3 hm3 =>
-      ⟨H0', ⟨mF2, H_real2, { dyn2 with lpP := dyn.lpP }, cs2, Rp2, ngP2, ngI2, pfx2, nds2, hmF2,
-        hAF2, hFr2, hSub2, hdj2, hwf2, hnd2, hmd2, hmpz2, hmpzLe2, hcsSz2, hrc2, hLive2, hcsWf2,
+      ⟨H0', ⟨mF2, mExt2, mEnv2, H_real2, { dyn2 with lpP := dyn.lpP }, cs2, Rp2, Re2, Ae2, ngP2,
+        ngI2, pfx2, nds2, hmF2, hAF2, hFr2, hmExt2, hmEnv2, hRaw2, hSub2, hdjRE2, hdjRC2, hdjEC2,
+        hdjBA2, hwf2, hnd2, hmd2, hmpz2, hmpzLe2, hcsSz2, hrc2, hLive2, hcsWf2,
         hfl2, herr2, hd12, hd22, hd32, hlen2, hch2, hlpPrev', hng2, hngI2,
-        by unfold msRestMem lkTypeCheckerMem; fperm hm3⟩, rfl⟩⟩
+        by unfold msTcFixedMem lkTypeCheckerMem; fperm hm3⟩, rfl⟩⟩
 
-private theorem msReachClean_inv_lctx_save {cfg : SfTcMemSafeCfg} {Ψ H R A F d k m}
-    (hm : SfTcMemSafeInvAtMemReachClean cfg Ψ H R A F d k m) :
+private theorem msReachClean_inv_lctx_save {cfg : SfTcMemSafeCfg} {rawBase extInv H R A F d k m}
+    (hm : SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R A F d k m) :
     ∃ sh sn R1, (cell64 (cfg.tc + 8#64) sh ⋆ cell64 (cfg.tc + 16#64) sn ⋆ R1) m ∧
       LiveLctxMemSafe H sh ∧
       (∀ H' R' d' k' m', MsStep cfg.R_env (rcAdd1 (fun _ => 0) sh) H H' →
-        SfTcMemSafeInvAtMemReachClean cfg Ψ H' (rcAdd1 R' sh) A F d' k' m' →
+        SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H' (rcAdd1 R' sh) A F d' k' m' →
         ∃ cur oldN R2, (cell64 (cfg.tc + 8#64) cur ⋆ cell64 (cfg.tc + 16#64) oldN ⋆ R2) m' ∧
           ∀ m'', (cell64 (cfg.tc + 8#64) sh ⋆ cell64 (cfg.tc + 16#64) sn ⋆ R2) m'' →
-            SfTcMemSafeInvAtMemReachClean cfg Ψ H' (rcAdd1 R' cur) A F d k' m'') := by
-  rcases hm with ⟨H0, ⟨_, H_real, dyn, cs, R_pin, ngPfx, _, _, nodes, _, _, _, hSub, _, _, _, _, _,
-    _, _, _, _, _, _, _, _, _, _, hlen, hch, _, _, _, hmem⟩, rfl⟩
-  have hLeRev : LkHeapLeOn (HeapReach H_real (rcSupp (fun x => msLocRc dyn cs R_pin ngPfx x +
-      rcFull cfg.R_env R x))) H_real H0 :=
+            SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H' (rcAdd1 R' cur) A F d k'
+              m'') := by
+  rcases hm with ⟨H0, ⟨_, _, _, H_real, dyn, cs, R_pin, R_ext, _, ngPfx, _, _, nodes, _, _, _, _, _,
+    _, hSub, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hlen, hch, _, _, _, hmem⟩, rfl⟩
+  have hLeRev : LkHeapLeOn (HeapReach H_real (rcSupp (fun x => (msLocRc dyn cs R_pin ngPfx x +
+      R_ext x) + rcFull cfg.R_env R x))) H_real H0 :=
     fun p o hr hp => ⟨o, hSub.2.2.2 p o hr hp, rfl, rfl, rfl, rfl⟩
   have hchH0 : LiveLctxChainMemSafe H0 nodes dyn.head := by
-    have hrHead : HeapReach H_real (rcSupp (fun x => msLocRc dyn cs R_pin ngPfx x +
+    have hrHead : HeapReach H_real (rcSupp (fun x => (msLocRc dyn cs R_pin ngPfx x + R_ext x) +
         rcFull cfg.R_env R x)) dyn.head :=
       TwoZoneReach.root (by unfold rcSupp msLocRc rcUnit; simp; omega)
     exact liveLctxChainMemSafe_mono_on hLeRev (heapClosed_reach H_real _) hrHead hch
   have hchMask : LiveLctxChainMemSafe (lkHeapMaskTwoZone H0) nodes dyn.head :=
     liveLctxChainMemSafe_mask_iff.mpr hchH0
-  unfold msRestMem lkTypeCheckerMem lkLocalCtxMem at hmem
+  unfold msTcFixedMem lkTypeCheckerMem lkLocalCtxMem at hmem
   rw [BitVec.add_assoc, show (8#64 : BitVec 64) + 8#64 = 16#64 by decide] at hmem
   refine ⟨dyn.head, dyn.numIdx, _, by fperm hmem, ⟨nodes, hchMask⟩, ?_⟩
   intro H' R' d' k' m' hst hm'
-  rcases hm' with ⟨H0', ⟨mF', H_real', dyn', cs', R_pin', ngPfx', ngIdx', pfxNm', _, hmF', hAF',
-    hFr', hSub', hdisj', hwf', hnd', hmd', hmpz', hmpzLe', hcsSz', hrc', hLive', hcsWf', hfl',
+  rcases hm' with ⟨H0', ⟨mF', mExt', mEnv', H_real', dyn', cs', R_pin', R_ext', A_ext', ngPfx',
+    ngIdx', pfxNm', _, hmF', hAF', hFr', hmExt', hmEnv', hRaw', hSub', hdjRE', hdjRC', hdjEC',
+    hdjBA', hwf', hnd', hmd', hmpz', hmpzLe', hcsSz', hrc', hLive', hcsWf', hfl',
     herr0', hd1', hd2', hd3', _, _, hlp', hng', hngIdx', hmem'⟩, rfl⟩
-  unfold msRestMem lkTypeCheckerMem lkLocalCtxMem at hmem'
+  unfold msTcFixedMem lkTypeCheckerMem lkLocalCtxMem at hmem'
   rw [BitVec.add_assoc, show (8#64 : BitVec 64) + 8#64 = 16#64 by decide] at hmem'
   refine ⟨dyn'.head, dyn'.numIdx, _, by fperm hmem', fun m'' hm'' => ?_⟩
   have hSsh : HeapReach (lkHeapMaskTwoZone H0)
@@ -281,34 +288,38 @@ private theorem msReachClean_inv_lctx_save {cfg : SfTcMemSafeCfg} {Ψ H R A F d 
     liveLctxChainMemSafe_mono_on (lkHeapStrictSub_le hSub').to_on (fun _ _ _ _ => trivial) trivial
       (liveLctxChainMemSafe_mask_iff.mp hchMask')
   let dyn'' : SfTcDyn := { dyn' with head := dyn.head, numIdx := dyn.numIdx }
-  have hRcEq : (fun p => msLocRc dyn'' cs' R_pin' ngPfx' p +
+  have hRcEq : (fun p => (msLocRc dyn'' cs' R_pin' ngPfx' p + R_ext' p) +
         rcFull cfg.R_env (rcAdd1 R' dyn'.head) p) =
-      fun p => msLocRc dyn' cs' R_pin' ngPfx' p + rcFull cfg.R_env (rcAdd1 R' dyn.head) p := by
+      fun p => (msLocRc dyn' cs' R_pin' ngPfx' p + R_ext' p) +
+        rcFull cfg.R_env (rcAdd1 R' dyn.head) p := by
     funext p; dsimp only [msLocRc, dyn'', diagRc]
     by_cases h1 : p = dyn.head <;> by_cases h2 : p = dyn'.head <;>
       simp only [rcUnit, rcFull, rcAdd1, h1, h2, ↓reduceIte] <;> omega
-  exact ⟨H0', ⟨mF', H_real', dyn'', cs', R_pin', ngPfx', ngIdx', pfxNm', nodes, hmF', hAF', hFr',
-    by rw [hRcEq]; exact hSub', hdisj', hwf', hnd', hmd', hmpz', hmpzLe', hcsSz',
+  exact ⟨H0', ⟨mF', mExt', mEnv', H_real', dyn'', cs', R_pin', R_ext', A_ext', ngPfx', ngIdx',
+    pfxNm', nodes, hmF', hAF', hFr', hmExt', hmEnv', hRaw', by rw [hRcEq]; exact hSub',
+    hdjRE', hdjRC', hdjEC', hdjBA', hwf', hnd', hmd', hmpz', hmpzLe', hcsSz',
     by rw [hRcEq]; exact hrc', by rw [hRcEq]; exact hLive', hcsWf', hfl', herr0', hd1', hd2', hd3',
     hlen, hch', hlp', hng', hngIdx',
-    by unfold msRestMem lkTypeCheckerMem lkLocalCtxMem; dsimp only [dyn'']
+    by unfold msTcFixedMem lkTypeCheckerMem lkLocalCtxMem; dsimp only [dyn'']
        rw [BitVec.add_assoc, show (8#64 : BitVec 64) + 8#64 = 16#64 by decide]; fperm hm''⟩, rfl⟩
 
-private theorem msReachClean_inv_objVec_wr64 {cfg : SfTcMemSafeCfg} {Ψ H R A_base F_base A F data
-    sz cap capB ptrs d k m} (o : BitVec 64)
+private theorem msReachClean_inv_objVec_wr64 {cfg : SfTcMemSafeCfg} {rawBase extInv H R A_base
+    F_base A F data sz cap capB ptrs d k m} (o : BitVec 64)
     (htok : ObjVecTok A_base F_base data sz cap capB ptrs A F) (hlt : sz.toNat < cap.toNat)
-    (hm : SfTcMemSafeInvAtMemReachClean cfg Ψ H R A F d k m) :
+    (hm : SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R A F d k m) :
     ∃ old R1, (cell64 (data + sz * 8#64) old ⋆ R1) m ∧
       ∀ m', (cell64 (data + sz * 8#64) o ⋆ R1) m' →
         ∃ A' F', ObjVecTok A_base F_base data (sz + 1#64) cap capB (ptrs ++ [o]) A' F' ∧
-          SfTcMemSafeInvAtMemReachClean cfg Ψ H R A' F' d k m' := by
+          SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R A' F' d k m' := by
   rcases htok with ⟨hsz, hleCap, hcapMax, h0, hne⟩
   have hdata0 : data ≠ 0#64 := fun h => by
     have ⟨_, hcap0, _⟩ := h0 h; rw [hcap0] at hlt; simp at hlt
   obtain ⟨hcap0, hNone, hcapB, hcapB64, hcap16, rfl, rfl⟩ := hne hdata0
-  rcases hm with ⟨H0, ⟨mVF, H_real, dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, nodes, hVF, hAF, hFr,
-    hSub, hdisj, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3,
+  rcases hm with ⟨H0, ⟨mVF, mExt, mEnv, H_real, dyn, cs, R_pin, R_ext, A_ext, ngPfx, ngIdx, pfxNm,
+    nodes, hVF, hAF, hFr, hmExt, hmEnv, hRaw, hSub, hdisjRE, hdisjRC, hdisjEC, hdisjBA,
+    hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3,
     hlen, hch, hlp, hng, hngIdx, hmem⟩, rfl⟩
+  let A_b := allocMapUnion rawBase (allocMapUnion A_ext cs.bufLive)
   have hmulEq : data + sz * 8#64 = data + BitVec.ofNat 64 (8 * ptrs.length) := by
     congr 1; apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_mul, show (8#64 : BitVec 64).toNat = 8 from rfl, BitVec.toNat_ofNat,
@@ -321,18 +332,10 @@ private theorem msReachClean_inv_objVec_wr64 {cfg : SfTcMemSafeCfg} {Ψ H R A_ba
       Nat.mod_eq_of_lt (by omega)]
     omega
   let CoreP : Mem 64 → Prop :=
-    LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty
-        (allocMapUnion cs.bufLive (A_base.insert data capB)) ⋆
-      lkTypeCheckerMem cfg.tc cfg.st dyn.head dyn.numIdx cfg.pool cfg.defSafety
-        dyn.er dyn.lpP dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad dyn.d1 dyn.d2 dyn.dn
-        cfg.hooks cfg.natMax ⋆
-      cell64 cfg.st cfg.rt ⋆ cell64 (cfg.st + 8#64) cfg.pool ⋆
-      cell64 (cfg.st + 16#64) cfg.envP ⋆ lkNameGenMem (cfg.st + 24#64) ngPfx ngIdx ⋆
-      cs.mem cfg.st ⋆ cell64 (cfg.st + 208#64) (lkTcEnvVerTag cfg.envP cfg.envVer) ⋆
-      lkEnvLiveMemVerCov H_real cfg.R_env cfg.envP cfg.envVer cfg.lkenv ⋆
-      SfMemSafeHooksMem cfg Ψ
+    LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty (allocMapUnion A_b (A_base.insert data capB)) ⋆
+      msTcFixedMem cfg dyn ngPfx ngIdx ⋆ cs.mem cfg.st ⋆ Eq mEnv ⋆ Eq mExt
   obtain ⟨mCore, mVF', hmEq0, hdCV, hmCore, rfl⟩ := sep_iff.mp (by
-    unfold msRestMem at hmem; dsimp only [CoreP]; fperm hmem : (CoreP ⋆ Eq mVF) m)
+    dsimp only [CoreP, A_b]; fperm hmem : (CoreP ⋆ Eq mVF) m)
   have hVFsp : (region (data + BitVec.ofNat 64 (8 * ptrs.length)) 8 ⋆
       (region (data + BitVec.ofNat 64 (8 * ptrs.length) + 8#64) (capB - 8 * ptrs.length - 8) ⋆
        array64 data ptrs ⋆ F_base)) mVF := by
@@ -380,21 +383,22 @@ private theorem msReachClean_inv_objVec_wr64 {cfg : SfTcMemSafeCfg} {Ψ H R A_ba
   refine ⟨A_base.insert data capB, u64VecMem data capB (ptrs ++ [o]) ⋆ F_base,
     ⟨by simp [hsz1], by omega, hcapMax, fun h => absurd h hdata0,
      fun _ => ⟨hcap0, hNone, hcapB, hcapB64, hcap16, rfl, rfl⟩⟩,
-    H0, ⟨mVFNew, H_real, dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, nodes, hVFNew, hAFNew,
-     allocFramedIn_to_extFramed hAFNew, hSub, hdisj, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc,
+    H0, ⟨mVFNew, mExt, mEnv, H_real, dyn, cs, R_pin, R_ext, A_ext, ngPfx, ngIdx, pfxNm, nodes,
+     hVFNew, hAFNew, allocFramedIn_to_extFramed hAFNew, hmExt, hmEnv, hRaw, hSub,
+     hdisjRE, hdisjRC, hdisjEC, hdisjBA, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc,
      hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen, hch, hlp, hng, hngIdx, ?_⟩, rfl⟩
   have hFull : (CoreP ⋆ Eq mVFNew) m' := sep_iff.mpr ⟨mCore, mVFNew, hmEq', hdC', hmCore, rfl⟩
-  unfold msRestMem; dsimp only [CoreP] at hFull; fperm hFull
+  dsimp only [CoreP, A_b] at hFull; fperm hFull
 
-private theorem msReachClean_inv_objVec_swap {cfg : SfTcMemSafeCfg} {Ψ H R A0 F0 A1 F1 A2 F2 d1 s1
-    c1 b1 p1 d2 s2 c2 b2 p2 d k m}
+private theorem msReachClean_inv_objVec_swap {cfg : SfTcMemSafeCfg} {rawBase extInv H R A0 F0 A1 F1
+    A2 F2 d1 s1 c1 b1 p1 d2 s2 c2 b2 p2 d k m}
     (ht1 : ObjVecTok A0 F0 d1 s1 c1 b1 p1 A1 F1)
     (ht2 : ObjVecTok A1 F1 d2 s2 c2 b2 p2 A2 F2)
-    (hm : SfTcMemSafeInvAtMemReachClean cfg Ψ H R A2 F2 d k m) :
+    (hm : SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R A2 F2 d k m) :
     ∃ A1' F1' A2' F2',
       ObjVecTok A0 F0 d2 s2 c2 b2 p2 A1' F1' ∧
       ObjVecTok A1' F1' d1 s1 c1 b1 p1 A2' F2' ∧
-      SfTcMemSafeInvAtMemReachClean cfg Ψ H R A2' F2' d k m := by
+      SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R A2' F2' d k m := by
   by_cases h1 : d1 = 0#64
   · obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := ht1.2.2.2.1 h1
     exact ⟨A2, F2, A2, F2, ht2,
@@ -422,18 +426,20 @@ private theorem msReachClean_inv_objVec_swap {cfg : SfTcMemSafeCfg} {Ψ H R A0 F
          fun _ => ⟨hc2, hN20, hb2, hb2_64, hb2_16, rfl, rfl⟩⟩,
         ⟨ht1.1, ht1.2.1, ht1.2.2.1, fun h => absurd h h1,
          fun _ => ⟨hc1, hN12, hb1, hb1_64, hb1_16, rfl, rfl⟩⟩, ?_⟩
-      rcases hm with ⟨H0, ⟨mF, H_real, dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, nodes, hF, hAF, hFr,
-        hSub, hdisj, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2,
+      rcases hm with ⟨H0, ⟨mF, mExt, mEnv, H_real, dyn, cs, R_pin, R_ext, A_ext, ngPfx, ngIdx,
+        pfxNm, nodes, hF, hAF, hFr, hmExt, hmEnv, hRaw, hSub, hdisjRE, hdisjRC, hdisjEC, hdisjBA,
+        hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2,
         hd3, hlen, hch, hlp, hng, hngIdx, hmem⟩, rfl⟩
-      rw [hAeq] at hAF hFr hdisj hmem
-      exact ⟨H0, ⟨mF, H_real, dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, nodes, by fperm hF, hAF, hFr,
-        hSub, hdisj, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2,
+      rw [hAeq] at hAF hFr hdisjBA hmem
+      exact ⟨H0, ⟨mF, mExt, mEnv, H_real, dyn, cs, R_pin, R_ext, A_ext, ngPfx, ngIdx, pfxNm, nodes,
+        by fperm hF, hAF, hFr, hmExt, hmEnv, hRaw, hSub, hdisjRE, hdisjRC, hdisjEC, hdisjBA,
+        hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2,
         hd3, hlen, hch, hlp, hng, hngIdx, hmem⟩, rfl⟩
 
-private theorem msReachClean_ctorGet_expr_ok {cfg : SfTcMemSafeCfg} {Ψ H R A F d k e eE i m}
-    {Q : Post [i64]}
+private theorem msReachClean_ctorGet_expr_ok {cfg : SfTcMemSafeCfg} {rawBase extInv Ψ H R A F d k
+    e eE i m} {Q : Post [i64]}
     (hSpec : (sfMpzBoundLeCompiledEnv Ψ).Has "lk_ctor_get" lkCtorGetSpec)
-    (hm : SfTcMemSafeInvAtMemReachClean cfg Ψ H R A F d k m)
+    (hm : SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R A F d k m)
     (he : LiveExprIn H e eE) (_hRe : RcReachMs cfg.R_env R H e)
     (hi : (i = 0#32 ∧ (∃ uE, eE = .sort uE)) ∨ (i = 0#32 ∧ (∃ l, eE = .lit l)) ∨
       (i = 0#32 ∧ (∃ f a, eE = .app f a)) ∨ (i = 1#32 ∧ (∃ f a, eE = .app f a)) ∨
@@ -584,105 +590,115 @@ private theorem msReachClean_ctorGet_expr_ok {cfg : SfTcMemSafeCfg} {Ψ H R A F 
          (by rintro _ _ _ he; cases he) (by rintro _ _ _ _ he; cases he)
          (by rintro _ _ _ _ he; cases he) (by rintro _ _ _ _ he; cases he)))
 
-private theorem msReachClean_inv_ptrs {cfg : SfTcMemSafeCfg} {Ψ H R A F d k m}
-    (hm : SfTcMemSafeInvAtMemReachClean cfg Ψ H R A F d k m) :
+private theorem msReachClean_inv_ptrs {cfg : SfTcMemSafeCfg} {rawBase extInv H R A F d k m}
+    (hm : SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R A F d k m) :
     (∃ R1, (cell64 cfg.tc cfg.st ⋆ R1) m) ∧ (∃ R2, (cell64 cfg.st cfg.rt ⋆ R2) m) ∧
     (∃ R3, (cell64 (cfg.st + 8#64) cfg.pool ⋆ R3) m) ∧
     (∃ envP R4, (cell64 (cfg.st + 16#64) envP ⋆ R4) m ∧ envP ≠ 0#64) := by
   rcases hm with ⟨_, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-    _, _, _, _, _, _, _, _, _, hmem⟩, _⟩
-  unfold msRestMem lkTypeCheckerMem at hmem
+    _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hmem⟩, _⟩
+  unfold msTcFixedMem lkTypeCheckerMem at hmem
   exact ⟨⟨_, by fperm hmem⟩, ⟨_, by fperm hmem⟩, ⟨_, by fperm hmem⟩,
     ⟨cfg.envP, _, by fperm hmem, cfg.envPNe⟩⟩
 
-private theorem msReachClean_inv_natDepth {cfg : SfTcMemSafeCfg} {Ψ H R A F d k m}
-    (hm : SfTcMemSafeInvAtMemReachClean cfg Ψ H R A F d k m) :
+private theorem msReachClean_inv_natDepth {cfg : SfTcMemSafeCfg} {rawBase extInv H R A F d k m}
+    (hm : SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R A F d k m) :
     ∃ nd R1, (cell (t := i32) (cfg.tc + 76#64) nd ⋆ R1) m ∧
       ∀ nd' m', (cell (t := i32) (cfg.tc + 76#64) nd' ⋆ R1) m' →
-        SfTcMemSafeInvAtMemReachClean cfg Ψ H R A F d k m' := by
-  rcases hm with ⟨H0, ⟨mF, H_real, dyn, cs, Rp, ngP, ngI, pfx, nds, hmF, hAF, hFr, hSub,
-    hdj, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3,
+        SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R A F d k m' := by
+  rcases hm with ⟨H0, ⟨mF, mExt, mEnv, H_real, dyn, cs, Rp, Re, Ae, ngP, ngI, pfx, nds, hmF, hAF,
+    hFr, hmExt, hmEnv, hRaw, hSub, hdjRE, hdjRC, hdjEC, hdjBA,
+    hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3,
     hlen, hch, hlp, hng, hngI, hmem⟩, rfl⟩
   have h76 : cfg.tc + 72#64 + 4#64 = cfg.tc + 76#64 := by rw [BitVec.add_assoc]; rfl
-  unfold msRestMem lkTypeCheckerMem lkKernelDiagMem at hmem; rw [h76] at hmem
+  unfold msTcFixedMem lkTypeCheckerMem lkKernelDiagMem at hmem; rw [h76] at hmem
   refine ⟨dyn.pad, _, by fperm hmem, fun nd' m' hm' =>
-    ⟨H0, ⟨mF, H_real, { dyn with pad := nd' }, cs, Rp, ngP, ngI, pfx, nds, hmF, hAF, hFr,
-     hSub, hdj, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2,
+    ⟨H0, ⟨mF, mExt, mEnv, H_real, { dyn with pad := nd' }, cs, Rp, Re, Ae, ngP, ngI, pfx, nds,
+     hmF, hAF, hFr, hmExt, hmEnv, hRaw, hSub, hdjRE, hdjRC, hdjEC, hdjBA,
+     hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2,
      hd3, hlen, hch, hlp, hng, hngI, ?_⟩, rfl⟩⟩
-  unfold msRestMem lkTypeCheckerMem lkKernelDiagMem; rw [h76]; fperm hm'
+  unfold msTcFixedMem lkTypeCheckerMem lkKernelDiagMem; rw [h76]; fperm hm'
 
-private theorem msReachClean_inv_eager {cfg : SfTcMemSafeCfg} {Ψ H R A F d k m}
-    (hm : SfTcMemSafeInvAtMemReachClean cfg Ψ H R A F d k m) :
+private theorem msReachClean_inv_eager {cfg : SfTcMemSafeCfg} {rawBase extInv H R A F d k m}
+    (hm : SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R A F d k m) :
     ∃ v R1, (cell (t := i32) (cfg.tc + 36#64) v ⋆ R1) m ∧
       ∀ v' m', (cell (t := i32) (cfg.tc + 36#64) v' ⋆ R1) m' →
-        SfTcMemSafeInvAtMemReachClean cfg Ψ H R A F d k m' := by
-  rcases hm with ⟨H0, ⟨mF, H_real, dyn, cs, Rp, ngP, ngI, pfx, nds, hmF, hAF, hFr, hSub, hdj,
+        SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R A F d k m' := by
+  rcases hm with ⟨H0, ⟨mF, mExt, mEnv, H_real, dyn, cs, Rp, Re, Ae, ngP, ngI, pfx, nds, hmF, hAF,
+    hFr, hmExt, hmEnv, hRaw, hSub, hdjRE, hdjRC, hdjEC, hdjBA,
     hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen,
     hch, hlp, hng, hngI, hmem⟩, rfl⟩
-  unfold msRestMem lkTypeCheckerMem at hmem
+  unfold msTcFixedMem lkTypeCheckerMem at hmem
   refine ⟨dyn.er, _, by fperm hmem, fun v m' hm' =>
-    ⟨H0, ⟨mF, H_real, { dyn with er := v }, cs, Rp, ngP, ngI, pfx, nds, hmF, hAF, hFr, hSub,
-     hdj, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3,
-     hlen, hch, hlp, hng, hngI, by unfold msRestMem lkTypeCheckerMem; fperm hm'⟩, rfl⟩⟩
+    ⟨H0, ⟨mF, mExt, mEnv, H_real, { dyn with er := v }, cs, Rp, Re, Ae, ngP, ngI, pfx, nds, hmF,
+     hAF, hFr, hmExt, hmEnv, hRaw, hSub, hdjRE, hdjRC, hdjEC, hdjBA,
+     hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3,
+     hlen, hch, hlp, hng, hngI, by unfold msTcFixedMem lkTypeCheckerMem; fperm hm'⟩, rfl⟩⟩
 
-private theorem msReachClean_inv_fuel {cfg : SfTcMemSafeCfg} {Ψ H R A F d k m}
-    (hm : SfTcMemSafeInvAtMemReachClean cfg Ψ H R A F d k m) :
+private theorem msReachClean_inv_fuel {cfg : SfTcMemSafeCfg} {rawBase extInv H R A F d k m}
+    (hm : SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R A F d k m) :
     ∃ fl R1, (cell64 (cfg.tc + 64#64) fl ⋆ R1) m ∧ fl.toNat ≤ k ∧
       (fl ≠ 0#64 → ∀ m', (cell64 (cfg.tc + 64#64) (fl - 1#64) ⋆ R1) m' →
-        SfTcMemSafeInvAtMemReachClean cfg Ψ H R A F d (fl.toNat - 1) m') := by
-  rcases hm with ⟨H0, ⟨mF, H_real, dyn, cs, Rp, ngP, ngI, pfx, nds, hmF, hAF, hFr, hSub, hdj,
+        SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R A F d (fl.toNat - 1) m') := by
+  rcases hm with ⟨H0, ⟨mF, mExt, mEnv, H_real, dyn, cs, Rp, Re, Ae, ngP, ngI, pfx, nds, hmF, hAF,
+    hFr, hmExt, hmEnv, hRaw, hSub, hdjRE, hdjRC, hdjEC, hdjBA,
     hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen,
     hch, hlp, hng, hngI, hmem⟩, rfl⟩
-  unfold msRestMem lkTypeCheckerMem at hmem
+  unfold msTcFixedMem lkTypeCheckerMem at hmem
   refine ⟨dyn.fl, _, by fperm hmem, hfl, fun hne m' hm' => ?_⟩
   have hflPos : 1 ≤ dyn.fl.toNat := Nat.pos_of_ne_zero fun h => hne (BitVec.eq_of_toNat_eq h)
   have hflSub : (dyn.fl - 1#64).toNat = dyn.fl.toNat - 1 := by
     rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; exact hflPos)]; rfl
-  exact ⟨H0, ⟨mF, H_real, { dyn with fl := dyn.fl - 1#64 }, cs, Rp, ngP, ngI, pfx, nds, hmF,
-    hAF, hFr, hSub, hdj, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf,
+  exact ⟨H0, ⟨mF, mExt, mEnv, H_real, { dyn with fl := dyn.fl - 1#64 }, cs, Rp, Re, Ae, ngP, ngI,
+    pfx, nds, hmF, hAF, hFr, hmExt, hmEnv, hRaw, hSub, hdjRE, hdjRC, hdjEC, hdjBA,
+    hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf,
     by rw [hflSub]; exact Nat.le_refl _, herr0, hd1, hd2, hd3, hlen, hch, hlp, hng, hngI,
-    by unfold msRestMem lkTypeCheckerMem; fperm hm'⟩, rfl⟩
+    by unfold msTcFixedMem lkTypeCheckerMem; fperm hm'⟩, rfl⟩
 
-private theorem msReachClean_inv_rec {cfg : SfTcMemSafeCfg} {Ψ H R A F d k m}
-    (hm : SfTcMemSafeInvAtMemReachClean cfg Ψ H R A F d k m) :
+private theorem msReachClean_inv_rec {cfg : SfTcMemSafeCfg} {rawBase extInv H R A F d k m}
+    (hm : SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R A F d k m) :
     ∃ recD maxRecD fl R1,
       (cell64 (cfg.tc + 48#64) recD ⋆ cell64 (cfg.tc + 56#64) maxRecD ⋆
        cell64 (cfg.tc + 64#64) fl ⋆ R1) m ∧ fl.toNat ≤ k ∧
       (recD.ult maxRecD = true → fl ≠ 0#64 → ∀ m',
         (cell64 (cfg.tc + 48#64) (recD + 1#64) ⋆ cell64 (cfg.tc + 56#64) maxRecD ⋆
          cell64 (cfg.tc + 64#64) (fl - 1#64) ⋆ R1) m' →
-        SfTcMemSafeInvAtMemReachClean cfg Ψ H R A F d (fl.toNat - 1) m') := by
-  rcases hm with ⟨H0, ⟨mF, H_real, dyn, cs, Rp, ngP, ngI, pfx, nds, hmF, hAF, hFr, hSub, hdj,
+        SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R A F d (fl.toNat - 1) m') := by
+  rcases hm with ⟨H0, ⟨mF, mExt, mEnv, H_real, dyn, cs, Rp, Re, Ae, ngP, ngI, pfx, nds, hmF, hAF,
+    hFr, hmExt, hmEnv, hRaw, hSub, hdjRE, hdjRC, hdjEC, hdjBA,
     hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen,
     hch, hlp, hng, hngI, hmem⟩, rfl⟩
-  unfold msRestMem lkTypeCheckerMem at hmem
+  unfold msTcFixedMem lkTypeCheckerMem at hmem
   refine ⟨dyn.recD, dyn.maxRecD, dyn.fl, _, by fperm hmem, hfl, fun _ hne m' hm' => ?_⟩
   have hflPos : 1 ≤ dyn.fl.toNat := Nat.pos_of_ne_zero fun h => hne (BitVec.eq_of_toNat_eq h)
   have hflSub : (dyn.fl - 1#64).toNat = dyn.fl.toNat - 1 := by
     rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; exact hflPos)]; rfl
-  exact ⟨H0, ⟨mF, H_real, { dyn with recD := dyn.recD + 1#64, fl := dyn.fl - 1#64 }, cs, Rp,
-    ngP, ngI, pfx, nds, hmF, hAF, hFr, hSub, hdj, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc,
-    hLive, hcsWf, by rw [hflSub]; exact Nat.le_refl _, herr0, hd1, hd2, hd3, hlen, hch, hlp,
-    hng, hngI, by unfold msRestMem lkTypeCheckerMem; fperm hm'⟩, rfl⟩
+  exact ⟨H0, ⟨mF, mExt, mEnv, H_real, { dyn with recD := dyn.recD + 1#64, fl := dyn.fl - 1#64 },
+    cs, Rp, Re, Ae, ngP, ngI, pfx, nds, hmF, hAF, hFr, hmExt, hmEnv, hRaw, hSub, hdjRE, hdjRC,
+    hdjEC, hdjBA, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf,
+    by rw [hflSub]; exact Nat.le_refl _, herr0, hd1, hd2, hd3, hlen, hch, hlp,
+    hng, hngI, by unfold msTcFixedMem lkTypeCheckerMem; fperm hm'⟩, rfl⟩
 
-private theorem msReachClean_inv_rec_exit {cfg : SfTcMemSafeCfg} {Ψ H R A F d k m}
-    (hm : SfTcMemSafeInvAtMemReachClean cfg Ψ H R A F d k m) :
+private theorem msReachClean_inv_rec_exit {cfg : SfTcMemSafeCfg} {rawBase extInv H R A F d k m}
+    (hm : SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R A F d k m) :
     ∃ recD R1, (cell64 (cfg.tc + 48#64) recD ⋆ R1) m ∧
       ∀ m', (cell64 (cfg.tc + 48#64) (recD - 1#64) ⋆ R1) m' →
-        SfTcMemSafeInvAtMemReachClean cfg Ψ H R A F d k m' := by
-  rcases hm with ⟨H0, ⟨mF, H_real, dyn, cs, Rp, ngP, ngI, pfx, nds, hmF, hAF, hFr, hSub,
-    hdj, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3,
+        SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R A F d k m' := by
+  rcases hm with ⟨H0, ⟨mF, mExt, mEnv, H_real, dyn, cs, Rp, Re, Ae, ngP, ngI, pfx, nds, hmF, hAF,
+    hFr, hmExt, hmEnv, hRaw, hSub, hdjRE, hdjRC, hdjEC, hdjBA,
+    hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3,
     hlen, hch, hlp, hng, hngI, hmem⟩, rfl⟩
-  unfold msRestMem lkTypeCheckerMem at hmem
+  unfold msTcFixedMem lkTypeCheckerMem at hmem
   exact ⟨dyn.recD, _, by fperm hmem, fun m' hm' =>
-    ⟨H0, ⟨mF, H_real, { dyn with recD := dyn.recD - 1#64 }, cs, Rp, ngP, ngI, pfx, nds, hmF,
-     hAF, hFr, hSub, hdj, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0,
+    ⟨H0, ⟨mF, mExt, mEnv, H_real, { dyn with recD := dyn.recD - 1#64 }, cs, Rp, Re, Ae, ngP, ngI,
+     pfx, nds, hmF, hAF, hFr, hmExt, hmEnv, hRaw, hSub, hdjRE, hdjRC, hdjEC, hdjBA,
+     hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0,
      hd1, hd2, hd3, hlen, hch, hlp, hng, hngI,
-     by unfold msRestMem lkTypeCheckerMem; fperm hm'⟩, rfl⟩⟩
+     by unfold msTcFixedMem lkTypeCheckerMem; fperm hm'⟩, rfl⟩⟩
 
-private theorem msReachClean_tag_expr_ok {cfg : SfTcMemSafeCfg} {Ψ H R A F d k e eE m}
-    {Q : Post [i32]} (hTag : (sfMpzBoundLeCompiledEnv Ψ).Has "lk_obj_tag" lkObjTagSpec)
-    (hm : SfTcMemSafeInvAtMemReachClean cfg Ψ H R A F d k m) (he : LiveExprIn H e eE)
+private theorem msReachClean_tag_expr_ok {cfg : SfTcMemSafeCfg} {rawBase extInv Ψ H R A F d k e eE
+    m} {Q : Post [i32]} (hTag : (sfMpzBoundLeCompiledEnv Ψ).Has "lk_obj_tag" lkObjTagSpec)
+    (hm : SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R A F d k m) (he : LiveExprIn H e eE)
     (hQ : ∀ t : BitVec 32,
       (t = 0#32 → ∃ idx, eE = .bvar idx) → (t = 1#32 → ∃ nm, eE = .fvar nm) →
       (t = 2#32 → ∃ nm, eE = .mvar nm) → (t = 3#32 → ∃ u, eE = .sort u) →
@@ -740,9 +756,9 @@ private theorem msReachClean_tag_expr_ok {cfg : SfTcMemSafeCfg} {Ψ H R A F d k 
         | forallE _ _ _ _ | lit _ | mdata _ _ | proj _ _ _ =>
           exact Or.inl (bv8_sw32_disj11_ms (by simp [ht, lkExprTag])))⟩)
 
-private theorem msReachClean_tag_lit_ok {cfg : SfTcMemSafeCfg} {Ψ H R A F d k l lit m}
-    {Q : Post [i32]} (hTag : (sfMpzBoundLeCompiledEnv Ψ).Has "lk_obj_tag" lkObjTagSpec)
-    (hm : SfTcMemSafeInvAtMemReachClean cfg Ψ H R A F d k m) (hl : LiveLitIn H l lit)
+private theorem msReachClean_tag_lit_ok {cfg : SfTcMemSafeCfg} {rawBase extInv Ψ H R A F d k l lit
+    m} {Q : Post [i32]} (hTag : (sfMpzBoundLeCompiledEnv Ψ).Has "lk_obj_tag" lkObjTagSpec)
+    (hm : SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R A F d k m) (hl : LiveLitIn H l lit)
     (hQ : ∀ t : BitVec 32,
       (t = 0#32 → ∃ n, lit = .natVal n) → (t = 1#32 → ∃ s, lit = .strVal s) → Q (t, ()) m) :
     (sfMpzBoundLeCompiledEnv Ψ) "lk_obj_tag" [i64] [i32] (l, ()) m Q (fun _ _ _ _ => False) := by
@@ -769,13 +785,14 @@ private theorem msReachClean_tag_lit_ok {cfg : SfTcMemSafeCfg} {Ψ H R A F d k l
       · cases hp)
 
 private theorem msReachClean_inv_buf_swap {cfg : SfTcMemSafeCfg}
-    {Ψ H R A F d1 c1 p1 d2 c2 p2 d k m}
+    {rawBase extInv H R A F d1 c1 p1 d2 c2 p2 d k m}
     (ht1 : BufTok A d1 c1 p1) (ht2 : BufTok (bufA A d1 c1) d2 c2 p2)
-    (hm : SfTcMemSafeInvAtMemReachClean cfg Ψ H R (bufA (bufA A d1 c1) d2 c2)
+    (hm : SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R (bufA (bufA A d1 c1) d2 c2)
       (bufF d2 c2 p2 (bufF d1 c1 p1 F)) d k m) :
-    SfTcMemSafeInvAtMemReachClean cfg Ψ H R (bufA (bufA A d2 c2) d1 c1)
+    SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R (bufA (bufA A d2 c2) d1 c1)
       (bufF d1 c1 p1 (bufF d2 c2 p2 F)) d k m := by
-  rcases hm with ⟨H0, ⟨mF, H_real, dyn, cs, Rp, ngP, ngI, pfx, nds, hF, hAF, hFr, hSub, hdj,
+  rcases hm with ⟨H0, ⟨mF, mExt, mEnv, H_real, dyn, cs, Rp, Re, Ae, ngP, ngI, pfx, nds, hF, hAF,
+    hFr, hmExt, hmEnv, hRaw, hSub, hdjRE, hdjRC, hdjEC, hdjBA,
     hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen,
     hch, hlp, hng, hngI, hmem⟩, rfl⟩
   have hAeq := ms_bufA_comm ht1 ht2
@@ -787,8 +804,9 @@ private theorem msReachClean_inv_buf_swap {cfg : SfTcMemSafeCfg}
     · exact hF
     · exact hF
     · fperm hF
-  rw [hAeq] at hAF hFr hdj hmem
-  exact ⟨H0, ⟨mF, H_real, dyn, cs, Rp, ngP, ngI, pfx, nds, hF', hAF, hFr, hSub, hdj, hwf,
+  rw [hAeq] at hAF hFr hdjBA hmem
+  exact ⟨H0, ⟨mF, mExt, mEnv, H_real, dyn, cs, Rp, Re, Ae, ngP, ngI, pfx, nds, hF', hAF, hFr,
+    hmExt, hmEnv, hRaw, hSub, hdjRE, hdjRC, hdjEC, hdjBA, hwf,
     hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen, hch,
     hlp, hng, hngI, hmem⟩, rfl⟩
 
@@ -799,11 +817,16 @@ local macro "mem_extra_idx" n:num : tactic =>
 
 public section
 
-/-- **Complete Part 1/4 (`TcMsInvOps`, ALL `41/41` Fields)** on closed zero-mock
-`sfMpzBoundLeCompiledEnv Ψ` over `SfTcMemSafeInvAtMemReachClean cfg Ψ`! -/
-theorem sfMpzBoundLe_invOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv) :
+/-- **Parametric Part 1/4 (`TcMsInvOps`, ALL `41/41` Fields)** on closed zero-mock
+`sfMpzBoundLeCompiledEnv Ψ` over `SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv`! -/
+theorem sfMpzBoundLe_invOps_compiled_rawExt (cfg : SfTcMemSafeCfg) (rawBase : AllocMap)
+    (extInv : LkHeapMap → (BitVec 64 → Nat) → AllocMap → Mem 64 → Prop)
+    (extMono : ∀ {H0 H1 R0 A0 m0}, LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H1 →
+      extInv H0 R0 A0 m0 → extInv H1 R0 A0 m0)
+    (extFramed : ∀ {H0 R0 A0 m0}, extInv H0 R0 A0 m0 → LkExtFramed A0 (Eq m0))
+    (Ψ : CodeSpecEnv) :
     TcMsInvOps cfg.R_env cfg.rt cfg.pool cfg.st cfg.tc cfg.M
-      (SfTcMemSafeInvAtMemReachClean cfg Ψ) (sfMpzBoundLeCompiledEnv Ψ) := by
+      (SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv) (sfMpzBoundLeCompiledEnv Ψ) := by
   have hC := sfAssemblyCore_compiledCalleeEnv Ψ
   have hMapFind : (sfMpzBoundLeCompiledEnv Ψ).Has "lk_expr_map_find" lkExprMapFindRcLeSpec :=
     sfMpzBoundLe_lift_extra (by mem_extra_idx 32)
@@ -839,8 +862,8 @@ theorem sfMpzBoundLe_invOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv) :
         rcases hm with ⟨H0, hm0, rfl⟩; exact lkHeapMaskTwoZone_wf (msReach_to_heapWf hm0)
       inv_noDangling := fun hm => msReachClean_to_noDangling hm
       inv_live_R := fun {H R A F d k m q} hm hq => by
-        rcases hm with ⟨H0, ⟨_, H_real, dyn, cs, R_pin, ngPfx, _, _, _, _, _, _, hSub, _, _, _,
-          _, _, _, _, _, hLive, _⟩, rfl⟩
+        rcases hm with ⟨H0, ⟨_, _, _, H_real, dyn, cs, R_pin, R_ext, _, ngPfx, _, _, _, _, _, _,
+          _, _, _, hSub, _, _, _, _, _, _, _, _, _, _, _, hLive, _⟩, rfl⟩
         have hLiveR : LkLiveObjAtH H_real q := hLive q (by
           unfold rcSupp at hq ⊢; dsimp only; omega)
         rcases hLiveR with h0 | hsc | ⟨o, ho⟩
@@ -850,51 +873,51 @@ theorem sfMpzBoundLe_invOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv) :
             unfold rcSupp at hq ⊢; dsimp only; omega)) ho
           exact lkLiveObjAtH_mask_iff.mpr (Or.inr (Or.inr ⟨o, ho0⟩))
       inv_mdata_le := fun hm he => by
-        rcases hm with ⟨_, ⟨_, _, _, _, _, _, _, _, _, _, _, _, hSub, _, _, _, hmd, _⟩, rfl⟩
+        rcases hm with ⟨_, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hSub,
+          _, _, _, _, _, _, hmd, _⟩, rfl⟩
         exact (hmd _ _ (liveExprIn_mono (lkHeapStrictSub_le hSub) (liveExprIn_mask_iff.mp he))).1
       inv_ptrs := fun hm => msReachClean_inv_ptrs hm
       inv_err := fun hm => by
-        rcases hm with ⟨_, ⟨_, _, dyn, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-          _, _, _, _, _, _, _, _, _, _, hmem⟩, _⟩
-        unfold msRestMem lkTypeCheckerMem lkKernelDiagMem at hmem; exact ⟨dyn.err, _, by fperm hmem⟩
+        rcases hm with ⟨_, ⟨_, _, _, _, dyn, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+          _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hmem⟩, _⟩
+        unfold msTcFixedMem lkTypeCheckerMem lkKernelDiagMem at hmem
+        exact ⟨dyn.err, _, by fperm hmem⟩
       inv_natDepth := fun hm => msReachClean_inv_natDepth hm
       inv_defSafety := fun hm => by
-        rcases hm with ⟨_, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-          _, _, _, _, _, _, _, _, _, _, _, hmem⟩, _⟩
-        unfold msRestMem lkTypeCheckerMem at hmem; exact ⟨cfg.defSafety, _, by fperm hmem⟩
+        rcases hm with ⟨_, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+          _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hmem⟩, _⟩
+        unfold msTcFixedMem lkTypeCheckerMem at hmem; exact ⟨cfg.defSafety, _, by fperm hmem⟩
       inv_natMax := fun hm => by
-        rcases hm with ⟨_, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-          _, _, _, _, _, _, _, _, _, _, hmem⟩, _⟩
-        unfold msRestMem lkTypeCheckerMem at hmem
+        rcases hm with ⟨_, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+          _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hmem⟩, _⟩
+        unfold msTcFixedMem lkTypeCheckerMem at hmem
         exact ⟨cfg.natMax, _, by fperm hmem, cfg.natMaxLt⟩
       inv_hooks := fun hm => by
-        rcases hm with ⟨_, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-          _, _, _, _, _, _, _, _, _, _, hmem⟩, _⟩
-        unfold msRestMem lkTypeCheckerMem at hmem; exact ⟨cfg.hooks, _, by fperm hmem⟩
+        rcases hm with ⟨_, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+          _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hmem⟩, _⟩
+        unfold msTcFixedMem lkTypeCheckerMem at hmem; exact ⟨cfg.hooks, _, by fperm hmem⟩
       inv_eager := fun hm => msReachClean_inv_eager hm
       inv_lparams := fun hm hlp hRlp => msReachClean_inv_lparams hm hlp hRlp
       inv_fuel := fun hm => msReachClean_inv_fuel hm
       inv_rec := fun hm => msReachClean_inv_rec hm
       inv_rec_exit := fun hm => msReachClean_inv_rec_exit hm
       inv_lctx_le := fun hm => by
-        rcases hm with ⟨_, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-          _, _, _, _, _, rfl, hch, _, _, _, _⟩, _⟩
+        rcases hm with ⟨_, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+          _, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl, hch, _, _, _, _⟩, _⟩
         exact liveLctxChainMemSafe_len_le hch
       inv_lctx_save := fun hm => msReachClean_inv_lctx_save hm
       inv_bufF_rd64 := fun hm hd0 i hi => by
-        rcases hm with ⟨_, ⟨mVF, _, _, _, _, _, _, _, _, hVF, _, _, _, _, _, _, _, _, _, _, _,
-          _, _, _, _, _, _, _, _, _, _, _, _, hmem⟩, _⟩
+        rcases hm with ⟨_, ⟨mVF, _, _, _, _, _, _, _, _, _, _, _, _, hVF, _, _, _, _, _, _, _, _, _,
+          _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hmem⟩, _⟩
         rw [bufF, ite_eq_right hd0] at hVF
-        unfold msRestMem at hmem
         have h1 := sep_mono (P := Eq mVF) (fun _ h => h ▸ hVF) (by fperm hmem)
         unfold u64VecMem at h1; exact array64_frame_rd64 (by fperm h1) i hi
       inv_objVec_rd64 := fun {H R A_base F_base A F data sz cap capB ptrs d k m} htok hm i hi => by
-        rcases hm with ⟨_, ⟨mVF, _, _, _, _, _, _, _, _, hVF, _, _, _, _, _, _, _, _, _, _, _, _,
-          _, _, _, _, _, _, _, _, _, _, _, hmem⟩, _⟩
+        rcases hm with ⟨_, ⟨mVF, _, _, _, _, _, _, _, _, _, _, _, _, hVF, _, _, _, _, _, _, _, _, _,
+          _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hmem⟩, _⟩
         by_cases hd0 : data = 0#64
         · have ⟨_, _, _, hp0, _⟩ := htok.2.2.2.1 hd0; rw [hp0] at hi; cases hi
         · obtain ⟨_, _, _, _, _, _, rfl⟩ := htok.2.2.2.2 hd0
-          unfold msRestMem at hmem
           have h1 := sep_mono (P := Eq mVF) (fun _ h => h ▸ hVF) (by fperm hmem)
           unfold u64VecMem at h1; exact array64_frame_rd64 (by fperm h1) i hi
       inv_objVec_wr64 := fun o htok hlt hm => msReachClean_inv_objVec_wr64 o htok hlt hm
@@ -907,8 +930,9 @@ theorem sfMpzBoundLe_invOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv) :
       inc_ok := fun hm ho hQ => by
         rcases hm with ⟨H0, hm0, rfl⟩
         exact sfMpzBoundLe_lift_asm hC.hRtCore.inc_has _ _ _ _
-          (msReach_lk_inc_spec hm0 (lkLiveObjAtH_mask_iff.mp ho) fun H0' m' hext hm0' =>
-            hQ (lkHeapMaskTwoZone H0') m' (lkHeapExt_mask hext) ⟨H0', hm0', rfl⟩)
+          (msReach_lk_inc_spec hm0 (fun hle h => extMono hle h) (lkLiveObjAtH_mask_iff.mp ho)
+            fun H0' m' hext hm0' =>
+              hQ (lkHeapMaskTwoZone H0') m' (lkHeapExt_mask hext) ⟨H0', hm0', rfl⟩)
       dec_scalar_ok := fun hm hQ =>
         sfMpzBoundLe_lift_asm hC.hDecExt _ _ _ _
           (Or.inl (Or.inr (by
@@ -918,13 +942,14 @@ theorem sfMpzBoundLe_invOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv) :
       dec_ok := fun hm hQ => by
         rcases hm with ⟨H0, hm0, rfl⟩
         exact sfMpzBoundLe_lift_asm hC.hDecExt _ _ _ _
-          (msReach_lk_dec_spec hm0 fun r H0' m' hst hm0' =>
-            hQ (r, ()) (lkHeapMaskTwoZone H0') m' (msStep_mask hst) ⟨H0', hm0', rfl⟩)
+          (msReach_lk_dec_spec hm0 (fun hle h => extMono hle h) (fun h => extFramed h)
+            fun r H0' m' hst hm0' =>
+              hQ (r, ()) (lkHeapMaskTwoZone H0') m' (msStep_mask hst) ⟨H0', hm0', rfl⟩)
       setErr_ok := fun hm hc he1 he2 hnm hQ => by
         rcases hm with ⟨H0, hm0, rfl⟩
         exact sfMpzBoundLe_lift_asm hC.hLower.hSetErr _ _ _ _
-          (msReach_setErr_spec hm0 hc (lkLiveObjAtH_mask_iff.mp he1) (lkLiveObjAtH_mask_iff.mp he2)
-            (lkLiveObjAtH_mask_iff.mp hnm) fun H0' m' hext hm0' =>
+          (msReach_setErr_spec hm0 (fun hle h => extMono hle h) hc (lkLiveObjAtH_mask_iff.mp he1)
+            (lkLiveObjAtH_mask_iff.mp he2) (lkLiveObjAtH_mask_iff.mp hnm) fun H0' m' hext hm0' =>
               hQ (lkHeapMaskTwoZone H0') m' (lkHeapExt_mask hext) ⟨H0', hm0', rfl⟩)
       syncEnv_ok := fun hm hQ => by
         rcases hm with ⟨H0, hm0, rfl⟩
@@ -997,8 +1022,9 @@ theorem sfMpzBoundLe_invOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv) :
       mapInsert_ok := fun hm hmp hk _ hv _ hQ => by
         rcases hm with ⟨H0, hm0, rfl⟩
         obtain ⟨slot, rfl⟩ := hMapSlot hmp
-        exact hMapIns _ _ _ _ (msReach_mapInsert_spec hm0 (liveExprIn_mask_iff.mp hk)
-          (liveExprIn_mask_iff.mp hv) fun r H0' m' hst hm0' =>
+        exact hMapIns _ _ _ _ (msReach_mapInsert_spec hm0 (fun hle h => extMono hle h)
+          (fun h => extFramed h) (liveExprIn_mask_iff.mp hk) (liveExprIn_mask_iff.mp hv)
+          fun r H0' m' hst hm0' =>
             hQ r (lkHeapMaskTwoZone H0') m' (msStep_mask hst) ⟨H0', hm0', rfl⟩)
       psetContains_ok := fun hm hps ha hb hQ => by
         rcases hm with ⟨H0, hm0, rfl⟩
@@ -1008,13 +1034,22 @@ theorem sfMpzBoundLe_invOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv) :
       psetInsert_ok := fun hm hps ha _ hb _ hQ => by
         rcases hm with ⟨H0, hm0, rfl⟩
         obtain ⟨slot, rfl⟩ := hPsetSlot hps
-        exact hPsetIns _ _ _ _ (msReach_psetInsert_spec hm0 (liveExprIn_mask_iff.mp ha)
-          (liveExprIn_mask_iff.mp hb) fun r H0' m' hst hm0' =>
+        exact hPsetIns _ _ _ _ (msReach_psetInsert_spec hm0 (fun hle h => extMono hle h)
+          (liveExprIn_mask_iff.mp ha) (liveExprIn_mask_iff.mp hb) fun r H0' m' hst hm0' =>
             hQ r (lkHeapMaskTwoZone H0') m' (msStep_mask hst) ⟨H0', hm0', rfl⟩) }
+
+/-- **Complete Part 1/4 (`TcMsInvOps`, ALL `41/41` Fields)** on closed zero-mock
+`sfMpzBoundLeCompiledEnv Ψ` over `SfTcMemSafeInvAtMemReachClean cfg Ψ`! -/
+theorem sfMpzBoundLe_invOps_compiled (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv) :
+    TcMsInvOps cfg.R_env cfg.rt cfg.pool cfg.st cfg.tc cfg.M
+      (SfTcMemSafeInvAtMemReachClean cfg Ψ) (sfMpzBoundLeCompiledEnv Ψ) :=
+  sfMpzBoundLe_invOps_compiled_rawExt cfg AllocMap.empty (sfDefaultHooksExtInv cfg Ψ)
+    (fun hle h => sfDefaultHooksExtInv_mono hle h) (fun h => sfDefaultHooksExtInv_framed h) Ψ
 
 end
 
 -- Direct `#assert_std3` on 100% of public declarations!
+#assert_std3 sfMpzBoundLe_invOps_compiled_rawExt
 #assert_std3 sfMpzBoundLe_invOps_compiled
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMpzBoundLePart1
