@@ -52,7 +52,7 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 Strictly X64-isolated (`checkEnvNoArm`), `0` `public import`s, `<= std3`, `0` `sorry`, `0`
 `unsafe`, `0` `maxHeartbeats`:
 Materializes the EXACT `byteSemRoRel8M`-certified `1,494`-fn `KernelV3Budget` + 6-solver x86-64
-`RoCodeImage` (`729,296 B`), maps it natively onto the x86-64 CPU via `W^X` `mmap`/`mprotect` +
+`RoCodeImage` (`~729 KB`), maps it natively onto the x86-64 CPU via `W^X` `mmap`/`mprotect` +
 `12` `.data.rel.ro` relocations + `16 MiB` stack `pthread`, and executes NATIVELY on:
 1. ALL **7/7 real 8-to-501-decl repo closures** at `(rec_depth = 64, fuel = 65536)` with
    Native x86-64 vs `PrintC -O2` vs `FastInterp.RB64` latency comparison (`rc = 0, leaked = 0`);

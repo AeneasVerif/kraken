@@ -27,8 +27,10 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 Strictly X64-isolated (`checkEnvNoArm`), `0` `public import`s, `<= std3`, `0` `sorry`, `0`
 `unsafe`, `0` `maxHeartbeats`: proves the `0`-hypothesis (`isForall = false`) master theorem
 `lkSfV3BudgetMultiBinX64_zero_hyp_witness` certifying ALL 4 pillars of the closed `1,494`-fn
-`KernelV3Budget` + 6-solver `8 MiB` x86-64 image, including a live `Amd64.Native.byteSemRoRel8M`
-instantiation on `lk_sf_v3b_check_single_file_std3_budget`.
+`KernelV3Budget` + 6-solver `8 MiB` x86-64 image: Pillar 3's `5/6` universal slab-independence is
+unconditional, while the `6/6` universal clause and Pillar 4's live `Amd64.Native.byteSemRoRel8M`
+`img.Spec` instantiation on `lk_sf_v3b_check_single_file_std3_budget` are conditional on
+`CecFdPairTailRelocHyp` (matching `Lk4fSfV2MultiBinX64Test`).
 -/
 
 set_option autoImplicit false
@@ -432,7 +434,9 @@ private theorem v3b_shortSlab_spec_byteSemRoRel8M
 
 /-- **Compile-Time `#eval`-Verified `0`-Hypothesis (`isForall = false`) V3-Budget Multi-Binary
 `8 MiB` X64 Master Witness (`<= std3`, `0` Arm64 imports, `0` `public import`s):**
-jointly certifies all 4 pillars across the `1,494`-fn `KernelV3Budget` + 6-solver x86-64 stream! -/
+jointly certifies all 4 pillars across the `1,494`-fn `KernelV3Budget` + 6-solver x86-64 stream
+(Pillar 3's `5/6` universal slab-independence is unconditional; the `6/6` universal clause and
+Pillar 4's live `byteSemRoRel8M` `img.Spec` clause are conditional on `CecFdPairTailRelocHyp`). -/
 theorem lkSfV3BudgetMultiBinX64_zero_hyp_witness :
     -- 1. `1,494`-fn stream (`895` V3-budget + `599` 6-solver), `71` exports, `6`-entry table:
     (lkSfV3BudgetMultiBinRoExports.length = 71 ∧ lkSfV3BudgetMultiBinRoExports.Nodup ∧

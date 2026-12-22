@@ -289,7 +289,7 @@ private def v3GuardNamesLit : List String := by_elab
 private def v3GuardCbBndLit (nm : Sym) : Nat :=
   if v3GuardNamesLit.contains nm then 2048 else 8257536
 
-private theorem v3GuardCb_bound_le_lit (g : Fn) (_hg : g ∈ lkSfV3GuardCbMod.fns) :
+private theorem v3GuardCb_bound_le_lit (g : Fn) :
     lkSfV3GuardCbX64Cert.bound g.name ≤ v3GuardCbBndLit g.name := by
   unfold v3GuardCbBndLit
   by_cases h : v3GuardNamesLit.contains g.name = true
@@ -2190,7 +2190,7 @@ theorem lkSfV3BudgetMultiBinX64_fnSpecGen_8M
             (Nat.le_trans (lkSfV3IndEntryX64Cert.bound_le_max k.name) hb) hfitB
         · rw [← hnm, ← ha, ← hr]
           exact (hGuardCbSpec k hk).mono_bound
-            (Nat.le_trans (v3GuardCb_bound_le_lit k hk) (hnm ▸ hb)) hfitB
+            (Nat.le_trans (v3GuardCb_bound_le_lit k) (hnm ▸ hb)) hfitB
         · rw [← hnm, ← ha, ← hr]; exact (hPost68Spec k hk).mono_bound (hnm ▸ hb) hfitB)
       (v3_extEq (List.nodup_append.mp v3ExtEntry_nodup).1)
       (v3_extDisj v3ExtEntry_nodup) hf
