@@ -60,12 +60,14 @@ repo theorem closures from `LeanQbe` live through `KernelV3` (`lk_sf_v3_check_si
 3. **Suite 2 — Live `KernelV3` `LKSF v2` Closure Sweep Across Real Kissat-Using `LeanQbe` Files:**
    - Exports `18` real theorem/definition closures spanning `Claims.Core.Bitblast`,
      `SingleFile.KissatWitness`, `Bitblast.Proofs.BVProgInitBridge`, `Kissat.Spec.Core`,
-     `Native.BvSolveInKernelBridge`, `Native.NativeBvSolveProc`, `SingleFile.NativeBinCb`, and
-     `Bitblast.Ref.BVProgInit` to `LKSF v2` (`"LKS2"` with exact Lean 4.38 `IndFlags`).
+     `Native.BvSolveInKernelBridge` (transitively closing `Native.NativeBvSolveProc`),
+     `SingleFile.NativeBinCb`, and `Bitblast.Ref.BVProgInit` to `LKSF v2` (`"LKS2"` with exact
+     Lean 4.38 `IndFlags`).
    - Measures exact `rc`, `hits`, `decl_count`, `max_expr_depth`, `(fuel, rec_depth)` HWM on passes,
-     and bisects first failing declaration + classifies exact remaining Stage-3/4 blockers
-     (`nested_inductive`, `opaque`, `fuel_exhausted`, `deep_recursion`, `oom`, `multi_bin`,
-     `ind_err`, `type_mismatch`, `gate_or_other`).
+     and bisects first failing declaration + classifies exact remaining Stage-3/4 blockers via
+     `classifyStageBlocker` (`fuel_exhausted`, `deep_recursion`, `oom`, `opaque_decl`,
+     `non_std3_axiom`, `axiom_rc*`, `nested_inductive`, `mutual_inductive`, `induct_rc*`,
+     `mutual_def_rc*`, `type_or_def_mismatch(*)`, `<decodeKernelErr>`).
 -/
 
 set_option autoImplicit false
@@ -1197,6 +1199,8 @@ private def runSuite1InKernelCircuits (prog : FastInterp.Prog) (memNb4 medNb4 me
   IO.println s!"  [nb4 {bundleClaims.length}-thm bundle] bytes={bundleBA.size} decls={bundleDecls} \
     max_depth={bundleDepth} rc={rB.rc} hits={rB.hits} leaked={rB.leaked} \
     single_hwm=(fuel={bFl}, rec_depth={bRd}) {rB.elapsedMs}ms"
+  if bundleClaims.length != 10 then
+    throw (IO.userError s!"expected 10 bundle claims, got {bundleClaims.length}")
   if rB.rc != 0 || rB.hits != bundleClaims.length || rB.leaked != 0 ||
       bundleDecls != 9 + bundleClaims.length then
     throw (IO.userError

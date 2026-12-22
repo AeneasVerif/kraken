@@ -35,10 +35,10 @@ footprint directly against default `bv_decide_qbe.inKernel = false`:
      workspace-doubling retry (`initWork := 1024`) on a 16-bit prefix adder.
    - Measures exact wall-clock time (`inKernel = true` vs `inKernel = false`) on identical inputs.
 2. **End-to-End Tactic Goal Sweep (`bvDecideQbe'` + `+uf` CEGAR + `bvCutQbe`):**
-   - Real Lean `BitVec` / `UInt32` / `Bool` propositions (`8..64`-bit), preprocessing-only goals,
+   - Real Lean `BitVec` / `UInt32` / `Bool` propositions (`6..64`-bit), preprocessing-only goals,
      multi-round `+uf` CEGAR congruence goals, `bvCutQbe` cutpoint goals, and `fuel = 1` timeout.
    - Abstracts ONLY the `hrc := Eq.refl (UInt64.ofNat 20)` subterms inside every synthesized
-     end-to-end proof into local `(hrc_i : evalNativeBinRc ... = 20)` hypotheses and kernel-checks
+     proof into local `(hrc_i : evalNativeBinRc ... = 20)` hypotheses and kernel-checks
      EVERY resulting theorem via `Lean.addDecl`.
 3. **SAT Counterexample Rejection Sweep (`5` SAT goals/circuits):**
    - End-to-end `bvDecideQbe'` SAT goals + mutated non-equivalent adders (`bvClaBugCarry`,
@@ -288,7 +288,7 @@ private def reflectedBenchCases : List ReflectedCase :=
     , expr := bvNotEq (.bin x4 .mul (.bin y4 .add z4))
         (.bin (.bin x4 .mul y4) .add (.bin x4 .mul z4)) }
   , { name := "sub_twos_comp_32", bits := 32
-    , expr := bvNotEq (bvSub x32 y32) (.bin x32 .add (.bin (.un .not y32) .add (.const 1#32))) }
+    , expr := bvNotEq (bvSub (.bin x32 .add y32) y32) x32 }
   , { name := "unit_d6_multi_var_4", bits := 4
     , expr :=
         let h0 : BVLogicalExpr := .literal (.bin x4 .ult (.const 2#4))
