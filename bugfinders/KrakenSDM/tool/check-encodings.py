@@ -386,7 +386,9 @@ def main(argv: list[str]) -> int:
         print("FAIL", f)
     for g in gaps[:limit and limit // 2]:
         print("NOT COVERED", g)
-    return 1 if failures else 0
+    # A gap fails too: an instruction the toolchain assembles and the encoder rejects is one the
+    # theorems silently say nothing about (`Instr.isEncodable` has no ledger; `Scope.lean`).
+    return 1 if failures or gaps else 0
 
 
 if __name__ == "__main__":

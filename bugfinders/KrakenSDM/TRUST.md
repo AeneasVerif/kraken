@@ -10,7 +10,8 @@ The trusted base of the headline is exactly the import closure of
 `bugfinders/KrakenSDMChallenge.lean`, the challenge `lake comparator` judges the proof against
 (`README.md`, "Checking the headline independently"); no file under `Proofs/` is in it. Its modules:
 
-- `bugfinders/KrakenSDMChallenge.lean`: the headline, stated with `sorry`;
+- `bugfinders/KrakenSDMChallenge.lean`: the headline and the ledger's two theorems, stated with `sorry`;
+- `bugfinders/KrakenSDM/Scope.lean`: the ledger `Instr.knownGap`, everything the headline leaves out;
 - `bugfinders/KrakenSDM/Statement.lean`, `Features.lean`: the statement (below);
 - `bugfinders/KrakenSDM/Encodable.lean`, `Encode.lean`: the encoder and its scope (below);
 - `bugfinders/KrakenSDM/Env.lean`, `Isa.lean`: the machine and the language the spec is written in

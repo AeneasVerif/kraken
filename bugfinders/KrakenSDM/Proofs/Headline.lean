@@ -2,6 +2,8 @@ module
 
 public import KrakenSDM.Proofs.Coverage
 public import KrakenSDM.Proofs.InstrEqns
+-- The ledger's theorems, which the challenge states alongside the headline.
+public import KrakenSDM.Proofs.Scope
 
 /-!
 # The headline

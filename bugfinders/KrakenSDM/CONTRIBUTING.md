@@ -50,8 +50,10 @@ semantics agree with the spec model, and it forces the new constructor to be cla
    until the two agree. That file is the independent copy a reader checks the proof against, so
    updating it is the deliberate step that makes a change to what is claimed visible. A change to a
    definition the statement uses needs no edit there (both sides import it), but changes the trusted
-   base (`TRUST.md`, "The trusted base"). The challenge must import only `KrakenSDM.Statement`,
-   never a proof file, and nothing may import the challenge.
+   base (`TRUST.md`, "The trusted base"). The challenge must import only `KrakenSDM.Statement` and
+   `KrakenSDM.Scope`, never a proof file, and nothing may import the challenge. The same holds for
+   the ledger's theorems `scope_total` and `knownGap_not_inScope`, which the challenge states too:
+   a change to `Instr.knownGap` is a change to what is claimed.
 
 ## Connecting an instruction after its Kraken version lands
 

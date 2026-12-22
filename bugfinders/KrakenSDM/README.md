@@ -90,10 +90,11 @@ hold vacuously (`matches_of_no_encoding`); if so, `proved_of_encodable` shows th
 
 A reader need not trust the proof files (`Proofs/`, about 70): `lake comparator` (built into Lean's
 toolchain) checks the proof against a statement written apart from it.
-`bugfinders/KrakenSDMChallenge.lean` states `kraken_matches_sdm` with `sorry` and imports only
-`KrakenSDM.Statement`; `bugfinders/KrakenSDM/comparator.json` names it as the challenge and
+`bugfinders/KrakenSDMChallenge.lean` states `kraken_matches_sdm`, and the ledger's `scope_total`
+and `knownGap_not_inScope`, with `sorry`, and imports only `KrakenSDM.Statement` and
+`KrakenSDM.Scope`; `bugfinders/KrakenSDM/comparator.json` names it as the challenge and
 `KrakenSDM.Proofs.Headline` as the solution. Comparator builds and exports both in a `bwrap` sandbox
-and accepts only if the theorem has the same statement in both, every constant the statement uses
+and accepts only if each theorem has the same statement in both, every constant the statement uses
 (transitively: `MatchesSDM`, `Spec.step`, the generated forms, Kraken's `Instr.interp`, `encode`,
 ...) is identical in both, the proof uses only `propext`, `Classical.choice` and `Quot.sound`, and
 the kernel accepts the exported proof. `--paranoid` also runs the independent kernels bundled with
@@ -106,10 +107,10 @@ lake comparator --config bugfinders/KrakenSDM/comparator.json --paranoid   # als
 ```
 
 What a reader must still trust is the challenge's import closure:
-`bugfinders/KrakenSDMChallenge.lean` itself, `Statement.lean` and the modules it imports (listed in
-`TRUST.md`, "The trusted base"), the Lean toolchain, and the spec at the pinned commit. CI runs
-`lake comparator` (about 5 minutes after the build; the solution's export is about 380 MB, 15 600
-declarations).
+`bugfinders/KrakenSDMChallenge.lean` itself, `Statement.lean`, `Scope.lean` and the modules they
+import (listed in `TRUST.md`, "The trusted base"), the Lean toolchain, and the spec at the pinned
+commit. CI runs `lake comparator` (about 5 minutes after the build; the solution's export is about
+380 MB, 15 600 declarations).
 
 `--paranoid` takes about 50 minutes and is not run in CI. At the last check, Lean's kernel,
 `leanchecker-paranoid` (4 minutes), `lean4lean` (40 minutes, single-threaded; most of it on
