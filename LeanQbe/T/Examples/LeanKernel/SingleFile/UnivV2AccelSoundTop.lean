@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2AccelSoundCb
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2AccelSoundL2Lift
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcBudgetStepSoundTop
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -39,9 +40,10 @@ on `SfL2BudgetApi`!)** to ALL `4` compiled V2 TC adapters:
    - `lk_sf_v2_ad_ensure_sort_cic_sound_M0_fl128` → `∃ u', HasTypeCastB ... (.sort u')`
    - `lk_sf_v2_ad_is_prop_cic_sound_M0_fl128` → `HasTypeCastB ... (.sort .zero)`
    - `lk_sf_v2_ad_is_def_eq_cic_sound_M0_fl128` → `IsDefEqCastB`
-   - `sfV2Accel_all4_ad_master_sound_M0_fl128` (unified capstone combining all `4` adapters +
-     unified `lk_sf_v2_accel_cb` `SfStrictModeVAccelSound` + `lk_tc_accel_dispatch` + unconditional
-     `bvSolveVerifiedBin` `ModuleOk`!).
+   - `sfV2Accel_all4_ad_master_sound_M0_fl128` (unified capstone combining `SfStrictModeVAccelSound
+     cfg Ψ`, live `lk_tc_accel_dispatch` in `sfFullCompiledTcEnv Ψ` & `sfMasterTcCbClosedEnv ro Ψ`,
+     unconditional `bvSolveVerifiedBin` `ModuleOk`, `sfTcAll7CicIn`, and ALL `4/4` V2 TC adapters in
+     `sfV2CanonΓAd` & `sfV2AdCode` with LIVE `Ψ ≤ sfV2CanonΨ1b` binding `"lk_sf_v2_accel_cb"`!).
 -/
 
 set_option autoImplicit false
@@ -80,7 +82,7 @@ open SingleFile.UnivTcBudgetStepSoundBase SingleFile.UnivTcBudgetStepSoundLift
 open SingleFile.UnivTcBudgetStepSoundTop
 open SingleFile.UnivV2AccelSoundBase SingleFile.UnivV2AccelSoundNb5Recog
 open SingleFile.UnivV2AccelSoundNb5 SingleFile.UnivV2AccelSoundModeVWp
-open SingleFile.UnivV2AccelSoundCb
+open SingleFile.UnivV2AccelSoundCb SingleFile.UnivV2AccelSoundL2Lift
 open scoped LeanQbe.T.FC
 
 -- Strict architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
@@ -97,7 +99,7 @@ local macro "mlistT" : tactic =>
 local macro "mcoreT" : tactic =>
   `(tactic| exact lkTcFullRecMod_mem_core (by dsimp only [lkTcCoreRecFns]; mlistT))
 
-attribute [local irreducible] sfCanonΓL1 sfCanonΓ1b sfCanonΓ2 kBudget
+attribute [local irreducible] sfCanonΓL1 sfV2CanonΓ1bOf sfV2CanonΓ2Of kBudget
 
 private abbrev t1 : List Ty := [i64]
 private abbrev t2 : List Ty := [i64, i64]
@@ -541,25 +543,26 @@ theorem sfV2CbAllocTcSpec_mono : SpecMono sfV2CbAllocTcSpec :=
   lkSfV2AllocTcSpec_mono (lkSfSyncCtxEnvSpec_mono v2ClearSpec_mono)
     v2MallocSpec_mono v2TcInitSpec_mono
 
-/-- V2 Pass-2 environment extending `sfCanonΓ2` with the `4` `lkSfV2SyncSrc_fns` helpers. -/
+/-- V2 Pass-2 environment extending LIVE `sfV2CanonΓ2` (`hooks = lk_sf_v2_accel_cb`) with the `4`
+`lkSfV2SyncSrc_fns` helpers. -/
 @[expose] def sfV2CanonΓSync (L1Mod L2PlainMod L2Mod : Module) (semL2Plain semL2 : Env → Env)
-    (modeV : Bool) (ro : RoState) : Env :=
+    (Ψexec : CodeSpecEnv) (ro : RoState) : Env :=
   foldFnEnv ro sfBotCodeSpec
-    (sfCanonΓ2 L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro) lkSfV2SyncSrc_fns
+    (sfV2CanonΓ2 L1Mod L2PlainMod L2Mod semL2Plain semL2 Ψexec ro) lkSfV2SyncSrc_fns
 
 /-- V2 Pass-2 environment extending `sfV2CanonΓSync` with ALL `4` `lkSfV2AdCbSrc_fns` adapters. -/
 @[expose] def sfV2CanonΓAd (L1Mod L2PlainMod L2Mod : Module) (semL2Plain semL2 : Env → Env)
-    (modeV : Bool) (ro : RoState) : Env :=
+    (Ψexec : CodeSpecEnv) (ro : RoState) : Env :=
   foldFnEnv ro sfBotCodeSpec
-    (sfV2CanonΓSync L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro) lkSfV2AdCbSrc_fns
+    (sfV2CanonΓSync L1Mod L2PlainMod L2Mod semL2Plain semL2 Ψexec ro) lkSfV2AdCbSrc_fns
 
 /-- Indirect-call `CodeSpecEnv` binding `ro.codeAddr f.name = some p` for `f ∈ lkSfV2AdCbSrc_fns`
 directly to `sfV2CanonΓAd`! -/
 @[expose] def sfV2AdCode (L1Mod L2PlainMod L2Mod : Module) (semL2Plain semL2 : Env → Env)
-    (modeV : Bool) (ro : RoState) : CodeSpecEnv :=
+    (Ψexec : CodeSpecEnv) (ro : RoState) : CodeSpecEnv :=
   fun p as bs xs m Q X =>
     ∃ f ∈ lkSfV2AdCbSrc_fns, ro.codeAddr f.name = some p ∧
-      sfV2CanonΓAd L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro f.name as bs xs m Q X
+      sfV2CanonΓAd L1Mod L2PlainMod L2Mod semL2Plain semL2 Ψexec ro f.name as bs xs m Q X
 
 /-- Pure `RoState` address-binding predicate for ALL `4` compiled `lk_sf_v2_ad_*` adapters (`0`
 open structures!). -/
@@ -597,21 +600,24 @@ variable {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 : Env → Env}
 include deps api hL2Sub
 
 /-- Realize ALL `4/4` `lkSfV2SyncSrc_fns` (`lk_sf_v2_{tc_err_to_ad_err,sync_ctx_env,alloc_tc,
-free_tc}`) in `sfV2CanonΓSync` directly over `MR 123` (`sfTcCompiledLiftCore`)! -/
-theorem sfV2CanonΓSync_has_v2_helpers (modeV : Bool) (ro : RoState)
+free_tc}`) in `sfV2CanonΓSync` directly over `MR 123` (`sfV2TcCompiledLiftCore`) with LIVE
+`Ψ ≤ sfV2CanonΨ1b` binding `"lk_sf_v2_accel_cb"`! -/
+theorem sfV2CanonΓSync_has_v2_helpers (Ψexec : CodeSpecEnv) (ro : RoState)
     (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
     {Ψ : CodeSpecEnv} (hΨM : ∀ p as bs, SpecMono (Ψ p as bs))
-    (hΨLe : CodeSpecLe Ψ (sfCanonΨ1b L1Mod L2PlainMod semL2Plain modeV ro))
+    (hΨLe : CodeSpecLe Ψ (sfV2CanonΨ1b L1Mod L2PlainMod semL2Plain Ψexec ro))
     (hB4 : minFloor + 4 * stepCost ≤ maxB) :
-    let ΓS := sfV2CanonΓSync L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro
+    let ΓS := sfV2CanonΓSync L1Mod L2PlainMod L2Mod semL2Plain semL2 Ψexec ro
     ΓS.Has "lk_sf_v2_tc_err_to_ad_err" lkSfTcErrToAdErrSpec ∧
     ΓS.Has "lk_sf_v2_sync_ctx_env" (lkSfSyncCtxEnvSpec lkTcStateClearCachesSpec) ∧
     ΓS.Has "lk_sf_v2_alloc_tc" sfV2CbAllocTcSpec ∧
     ΓS.Has "lk_sf_v2_free_tc" sfCbFreeTcSpec := by
-  have hCal := (sfTcCompiledLiftCore deps api hL2Sub modeV ro hL1Le hΨM hΨLe).2.2 hB4
+  have hCal := (sfV2TcCompiledLiftCore deps api hL2Sub
+    (sfV2CanonΨ1b L1Mod L2PlainMod semL2Plain Ψexec ro) ro hL1Le hΨM hΨLe).2.2 hB4
   have hLive := v2LiveCert_has_6 (Ψ := Ψ)
-  let Γ2 := sfCanonΓ2 L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro
-  have hxf2 : EnvXFree Γ2 := by unfold Γ2 sfCanonΓ2; exact extendSemEnv_xFree _ _ _
+  let Γ2 := sfV2CanonΓ2 L1Mod L2PlainMod L2Mod semL2Plain semL2 Ψexec ro
+  have hxf2 : EnvXFree Γ2 := by
+    unfold Γ2 sfV2CanonΓ2 sfV2CanonΓ2Of; exact extendSemEnv_xFree _ _ _
   have hClr : Γ2.Has "lk_tc_state_clear_caches" lkTcStateClearCachesSpec :=
     fun xs m Q X hs => hCal.1 xs m Q X (hLive.1 xs m Q _ hs)
   have hMal : Γ2.Has "c0_mheap_malloc" c0MheapMallocSpec :=
@@ -633,7 +639,7 @@ theorem sfV2CanonΓSync_has_v2_helpers (modeV : Bool) (ro : RoState)
       (∀ xs m Q, S xs m Q (fun _ _ _ _ => False) →
         Func.wp (foldFnEnv ro sfBotCodeSpec Γ2 pre) f.body xs m Q (fun _ _ _ _ => False)) →
       (∀ xs m Q X1 X2, S xs m Q X1 → S xs m Q X2) →
-      (sfV2CanonΓSync L1Mod L2PlainMod L2Mod semL2Plain semL2 modeV ro).Has f.name S := by
+      (sfV2CanonΓSync L1Mod L2PlainMod L2Mod semL2Plain semL2 Ψexec ro).Has f.name S := by
     intro pre post f S hEq hnin hwp hX; unfold sfV2CanonΓSync; rw [hEq]
     exact foldFnEnv_has_of_funcWp_split hxf2 hnin hwp hX
   let p1 := [lk_sf_v2_tc_err_to_ad_err]
@@ -666,16 +672,16 @@ theorem sfV2CanonΓSync_has_v2_helpers (modeV : Bool) (ro : RoState)
 /-- **Complete `4/4` V2 `lk_sf_v2_ad_*` Budget-Stepped Realization at `M = 0, fl = 128`:**
 under `minFloor + 26 * 129 * stepCost ≤ maxB` on `SfL2BudgetApi`, lifts ALL `4/4` real compiled
 `lk_sf_v2_ad_{check,ensure_sort,is_prop,is_def_eq}` callbacks directly into `sfV2CanonΓAd` AND
-indirect `sfV2AdCode` with LIVE `Ψ ≤ sfCanonΨ1b ... true ro` (`0` open structures!)! -/
-theorem sfV2BudgetStep_all4_ad_in_sfV2AdCode_M0_fl128 (ro : RoState)
+indirect `sfV2AdCode` with LIVE `Ψ ≤ sfV2CanonΨ1b ... Ψexec ro` binding `"lk_sf_v2_accel_cb"`! -/
+theorem sfV2BudgetStep_all4_ad_in_sfV2AdCode_M0_fl128 (Ψexec : CodeSpecEnv) (ro : RoState)
     (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
     {Ψ : CodeSpecEnv} (hΨM : ∀ p as bs, SpecMono (Ψ p as bs))
-    (hΨLe : CodeSpecLe Ψ (sfCanonΨ1b L1Mod L2PlainMod semL2Plain true ro))
+    (hΨLe : CodeSpecLe Ψ (sfV2CanonΨ1b L1Mod L2PlainMod semL2Plain Ψexec ro))
     (hB : minFloor + 26 * 129 * stepCost ≤ maxB)
     {pChk pES pIP pDE : BitVec 64} (hAd : SfV2AdOpsRoMatch ro pChk pES pIP pDE) :
     let K := kBudget 0 128 6 0 + 1
-    sfV2Ad4SpecsAt (sfV2CanonΓAd L1Mod L2PlainMod L2Mod semL2Plain semL2 true ro)
-      (sfV2AdCode L1Mod L2PlainMod L2Mod semL2Plain semL2 true ro) pChk pES pIP pDE
+    sfV2Ad4SpecsAt (sfV2CanonΓAd L1Mod L2PlainMod L2Mod semL2Plain semL2 Ψexec ro)
+      (sfV2AdCode L1Mod L2PlainMod L2Mod semL2Plain semL2 Ψexec ro) pChk pES pIP pDE
       (fun xs m Q _ => lkTcFullRecBelow (sfTcCompiledExtEnv Ψ) K "lk_tc_check" t3 t1 xs m Q
         (fun _ _ _ _ => False))
       (fun xs m Q _ => lkTcFullRecBelow (sfTcCompiledExtEnv Ψ) K "lk_tc_ensure_sort" t3 t1 xs m Q
@@ -684,9 +690,9 @@ theorem sfV2BudgetStep_all4_ad_in_sfV2AdCode_M0_fl128 (ro : RoState)
         (fun _ _ _ _ => False))
       (fun xs m Q _ => lkTcFullRecBelow (sfTcCompiledExtEnv Ψ) K "lk_tc_is_def_eq" t3 [i32] xs m Q
         (fun _ _ _ _ => False)) := by
-  have hCb := sfV2CanonΓSync_has_v2_helpers deps api hL2Sub true ro hL1Le hΨM hΨLe
+  have hCb := sfV2CanonΓSync_has_v2_helpers deps api hL2Sub Ψexec ro hL1Le hΨM hΨLe
     (v2Budget_4_le_M0_fl128 hB)
-  let ΓS := sfV2CanonΓSync L1Mod L2PlainMod L2Mod semL2Plain semL2 true ro
+  let ΓS := sfV2CanonΓSync L1Mod L2PlainMod L2Mod semL2Plain semL2 Ψexec ro
   have hxfS : EnvXFree ΓS := by unfold ΓS sfV2CanonΓSync; exact foldFnEnv_xFree _ _ _ _
   have hL2toS : ∀ {fn : Fn}, fn ∈ lkTcFullRecMod.fns → fn.name ∉ lkSfV2SyncSrc_fns.map Fn.name →
       ΓS.Has fn.name
@@ -695,7 +701,7 @@ theorem sfV2BudgetStep_all4_ad_in_sfV2AdCode_M0_fl128 (ro : RoState)
     intro fn hfn hnin xs m Q X hbelow
     obtain ⟨j, hj, hrec⟩ := (lkTcFullRecBelow_iff (sfTcCompiledExtEnv Ψ) _ _ _ _ _ _ _ _).mp hbelow
     unfold ΓS sfV2CanonΓSync; rw [foldFnEnv_eq_of_not_mem hnin]
-    exact lkTcFullRecEnv_compiled_le_sfCanonΓ2 deps api hL2Sub true ro hL1Le hΨM hΨLe
+    exact lkTcFullRecEnv_compiled_le_sfV2CanonΓ2 deps api hL2Sub Ψexec ro hL1Le hΨM hΨLe
       (v2Budget_k_le_M0_fl128 hB hj) hfn hrec
   have hPre : ∀ (pre : List Fn) {nm as bs} {S : Spec as bs}, nm ∉ pre.map Fn.name →
       ΓS.Has nm S → (foldFnEnv ro sfBotCodeSpec ΓS pre).Has nm S := by
@@ -706,7 +712,7 @@ theorem sfV2BudgetStep_all4_ad_in_sfV2AdCode_M0_fl128 (ro : RoState)
       (∀ xs m Q, S xs m Q (fun _ _ _ _ => False) →
         Func.wp (foldFnEnv ro sfBotCodeSpec ΓS pre) f.body xs m Q (fun _ _ _ _ => False)) →
       (∀ xs m Q X1 X2, S xs m Q X1 → S xs m Q X2) →
-      (sfV2CanonΓAd L1Mod L2PlainMod L2Mod semL2Plain semL2 true ro).Has f.name S := by
+      (sfV2CanonΓAd L1Mod L2PlainMod L2Mod semL2Plain semL2 Ψexec ro).Has f.name S := by
     intro pre post f S hEq hnin hwp hX; unfold sfV2CanonΓAd; rw [hEq]
     exact foldFnEnv_has_of_funcWp_split hxfS hnin hwp hX
   let Γr : Env := fun g a b xs m Q _ => lkTcFullRecBelow (sfTcCompiledExtEnv Ψ)
@@ -762,9 +768,9 @@ theorem sfV2BudgetStep_all4_ad_in_sfV2AdCode_M0_fl128 (ro : RoState)
       (hPre p3 (by decide) hCb.1) (hPre p3 (by decide) hCb.2.2.2) xs m Q _ hs)
     (fun _ _ _ _ _ h => h)
   have hCode : ∀ (f : Fn), f ∈ lkSfV2AdCbSrc_fns → ∀ {p S}, ro.codeAddr f.name = some p →
-      (sfV2CanonΓAd L1Mod L2PlainMod L2Mod semL2Plain semL2 true ro).Has f.name S →
+      (sfV2CanonΓAd L1Mod L2PlainMod L2Mod semL2Plain semL2 Ψexec ro).Has f.name S →
       ∀ xs m Q X, S xs m Q X →
-        sfV2AdCode L1Mod L2PlainMod L2Mod semL2Plain semL2 true ro p f.as f.rs xs m Q X :=
+        sfV2AdCode L1Mod L2PlainMod L2Mod semL2Plain semL2 Ψexec ro p f.as f.rs xs m Q X :=
     fun f hf {_ _} hp hHas xs m Q X hs => ⟨f, hf, hp, hHas xs m Q X hs⟩
   exact ⟨⟨hChk, hEs, hIp, hDeq⟩,
     hCode lk_sf_v2_ad_check (by rw [v2Ad_names_eq]; simp) hAd.1 hChk,
@@ -774,12 +780,14 @@ theorem sfV2BudgetStep_all4_ad_in_sfV2AdCode_M0_fl128 (ro : RoState)
 
 /-- **Unified `7/7` TC + `4/4` V2 Adapter CIC Soundness at `M = 0, fl = 128` (`MR 123`):**
 combines `sfTcAll7CicIn` at `M = 0, fl = 128` with ALL `4/4` compiled `lk_sf_v2_ad_*` adapters in
-`sfV2CanonΓAd` & `sfV2AdCode` under `minFloor + 26 * 129 * stepCost ≤ maxB`! -/
+`sfV2CanonΓAd` & `sfV2AdCode` under `minFloor + 26 * 129 * stepCost ≤ maxB` and LIVE
+`Ψ ≤ sfV2CanonΨ1b` binding `"lk_sf_v2_accel_cb"`! -/
 theorem sfV2BudgetStep_all7_and_all4_ad_cic_sound_M0_fl128
     {Frame : Type} {InBound bud env oc lkenv v okV rt pool st tc invH}
-    (ro : RoState) (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
+    (Ψexec : CodeSpecEnv) (ro : RoState)
+    (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
     {Ψ : CodeSpecEnv} (hΨM : ∀ p as bs, SpecMono (Ψ p as bs))
-    (hΨLe : CodeSpecLe Ψ (sfCanonΨ1b L1Mod L2PlainMod semL2Plain true ro))
+    (hΨLe : CodeSpecLe Ψ (sfV2CanonΨ1b L1Mod L2PlainMod semL2Plain Ψexec ro))
     (hB : minFloor + 26 * 129 * stepCost ≤ maxB)
     (hmE : TcCastMeta InBound bud env oc lkenv)
     (hs : TcLowerCicInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH 0
@@ -793,11 +801,11 @@ theorem sfV2BudgetStep_all7_and_all4_ad_cic_sound_M0_fl128
     let Γrec : Env := fun g a b xs m Q _ =>
       lkTcFullRecBelow (sfTcCompiledExtEnv Ψ) K g a b xs m Q (fun _ _ _ _ => False)
     sfTcAll7CicIn InBound bud env oc lkenv v okV tc invH 128 Γrec ∧
-    sfV2Ad4SpecsAt (sfV2CanonΓAd L1Mod L2PlainMod L2Mod semL2Plain semL2 true ro)
-      (sfV2AdCode L1Mod L2PlainMod L2Mod semL2Plain semL2 true ro) pChk pES pIP pDE
+    sfV2Ad4SpecsAt (sfV2CanonΓAd L1Mod L2PlainMod L2Mod semL2Plain semL2 Ψexec ro)
+      (sfV2AdCode L1Mod L2PlainMod L2Mod semL2Plain semL2 Ψexec ro) pChk pES pIP pDE
       (Γrec "lk_tc_check" t3 t1) (Γrec "lk_tc_ensure_sort" t3 t1)
       (Γrec "lk_tc_is_prop" t2 [i32]) (Γrec "lk_tc_is_def_eq" t3 [i32]) := by
-  have hAd4 := sfV2BudgetStep_all4_ad_in_sfV2AdCode_M0_fl128 deps api hL2Sub ro hL1Le
+  have hAd4 := sfV2BudgetStep_all4_ad_in_sfV2AdCode_M0_fl128 deps api hL2Sub Ψexec ro hL1Le
     hΨM hΨLe hB hAd
   -- Directly derive `sfTcAll7CicIn` without requiring V1 `SfAdOpsRoMatch`:
   have hfull := lkTcFullCicH_ind hmE hs hdI hdE 128
@@ -863,9 +871,10 @@ whenever compiled `lk_sf_v2_ad_check` runs in `sfV2CanonΓAd` (and indirectly vi
 `eE` and `r` (giving `HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v [] e' ty'`)! -/
 theorem lk_sf_v2_ad_check_cic_sound_M0_fl128
     {Frame : Type} {bud env oc lkenv v okV rt pool st}
-    (ro : RoState) (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
+    (Ψexec : CodeSpecEnv) (ro : RoState)
+    (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
     {Ψ : CodeSpecEnv} (hΨM : ∀ p as bs, SpecMono (Ψ p as bs))
-    (hΨLe : CodeSpecLe Ψ (sfCanonΨ1b L1Mod L2PlainMod semL2Plain true ro))
+    (hΨLe : CodeSpecLe Ψ (sfV2CanonΨ1b L1Mod L2PlainMod semL2Plain Ψexec ro))
     (hB : minFloor + 26 * 129 * stepCost ≤ maxB)
     (hmE : TcCastMeta (fun k => k ≤ 8) bud env oc lkenv)
     {pChk pES pIP pDE : BitVec 64} (hAd : SfV2AdOpsRoMatch ro pChk pES pIP pDE)
@@ -895,13 +904,13 @@ theorem lk_sf_v2_ad_check_cic_sound_M0_fl128
               let err := if r = 0#64 ∧ e0 = 0#32 then 13#32 else e0
               sfWriteOptU32 outErr err m2 (fun m3 =>
                 lkCps sfCbFreeTcSpec (tc, ()) (fun () m4 => Q (r, ()) m4) m3)) m) :
-    sfV2CanonΓAd L1Mod L2PlainMod L2Mod semL2Plain semL2 true ro
+    sfV2CanonΓAd L1Mod L2PlainMod L2Mod semL2Plain semL2 Ψexec ro
       "lk_sf_v2_ad_check" [i64, i64, i32, i64, i64, i64] [i64]
       (ctx, envP, safety, e, lp, outErr, ()) m Q X ∧
-    sfV2AdCode L1Mod L2PlainMod L2Mod semL2Plain semL2 true ro
+    sfV2AdCode L1Mod L2PlainMod L2Mod semL2Plain semL2 Ψexec ro
       pChk [i64, i64, i32, i64, i64, i64] [i64]
       (ctx, envP, safety, e, lp, outErr, ()) m Q X := by
-  have hAd4 := sfV2BudgetStep_all4_ad_in_sfV2AdCode_M0_fl128 deps api hL2Sub ro hL1Le
+  have hAd4 := sfV2BudgetStep_all4_ad_in_sfV2AdCode_M0_fl128 deps api hL2Sub Ψexec ro hL1Le
     hΨM hΨLe hB hAd
   have hSpec : lkSfAdExprCbSpec sfV2CbAllocTcSpec
       (fun xs m0 Q0 _ => lkTcFullRecBelow (sfTcCompiledExtEnv Ψ) (kBudget 0 128 6 0 + 1)
@@ -914,7 +923,7 @@ theorem lk_sf_v2_ad_check_cic_sound_M0_fl128
     rw [ite_eq_right htc] at h1 ⊢
     rcases h1 with ⟨k, hk, hinv, hPost⟩
     obtain ⟨hs, hdI, hdE⟩ := hTriad tc
-    have h7 := (sfV2BudgetStep_all7_and_all4_ad_cic_sound_M0_fl128 deps api hL2Sub ro hL1Le
+    have h7 := (sfV2BudgetStep_all7_and_all4_ad_cic_sound_M0_fl128 deps api hL2Sub Ψexec ro hL1Le
       hΨM hΨLe hB hmE hs hdI hdE hAd).1
     have hChk := h7.2.2.2.1 (X := fun _ _ _ _ => False) hk hv hinv hfp hSe hde hdlp rfl hLvlB
     exact v2LkTcFullRecBelow_core_mono (fn := lk_tc_check) (by dsimp only [lkTcCoreRecFns]; mlistT)
@@ -930,9 +939,10 @@ whenever compiled `lk_sf_v2_ad_ensure_sort` returns `r ≠ 0#64` with LIVE
 `HasTypeCastB ... x' (.sort u')`! -/
 theorem lk_sf_v2_ad_ensure_sort_cic_sound_M0_fl128
     {Frame : Type} {bud env oc lkenv v okV rt pool st}
-    (ro : RoState) (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
+    (Ψexec : CodeSpecEnv) (ro : RoState)
+    (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
     {Ψ : CodeSpecEnv} (hΨM : ∀ p as bs, SpecMono (Ψ p as bs))
-    (hΨLe : CodeSpecLe Ψ (sfCanonΨ1b L1Mod L2PlainMod semL2Plain true ro))
+    (hΨLe : CodeSpecLe Ψ (sfV2CanonΨ1b L1Mod L2PlainMod semL2Plain Ψexec ro))
     (hB : minFloor + 26 * 129 * stepCost ≤ maxB)
     (hmE : TcCastMeta (fun k => k ≤ 8) bud env oc lkenv)
     {pChk pES pIP pDE : BitVec 64} (hAd : SfV2AdOpsRoMatch ro pChk pES pIP pDE)
@@ -967,13 +977,13 @@ theorem lk_sf_v2_ad_ensure_sort_cic_sound_M0_fl128
               let err := if r = 0#64 ∧ e0 = 0#32 then 7#32 else e0
               sfWriteOptU32 outErr err m2 (fun m3 =>
                 lkCps sfCbFreeTcSpec (tc, ()) (fun () m4 => Q (r, ()) m4) m3)) m) :
-    sfV2CanonΓAd L1Mod L2PlainMod L2Mod semL2Plain semL2 true ro
+    sfV2CanonΓAd L1Mod L2PlainMod L2Mod semL2Plain semL2 Ψexec ro
       "lk_sf_v2_ad_ensure_sort" [i64, i64, i32, i64, i64, i64] [i64]
       (ctx, envP, safety, e, s, outErr, ()) m Q X ∧
-    sfV2AdCode L1Mod L2PlainMod L2Mod semL2Plain semL2 true ro
+    sfV2AdCode L1Mod L2PlainMod L2Mod semL2Plain semL2 Ψexec ro
       pES [i64, i64, i32, i64, i64, i64] [i64]
       (ctx, envP, safety, e, s, outErr, ()) m Q X := by
-  have hAd4 := sfV2BudgetStep_all4_ad_in_sfV2AdCode_M0_fl128 deps api hL2Sub ro hL1Le
+  have hAd4 := sfV2BudgetStep_all4_ad_in_sfV2AdCode_M0_fl128 deps api hL2Sub Ψexec ro hL1Le
     hΨM hΨLe hB hAd
   have hSpec : lkSfAdExprCbSpec sfV2CbAllocTcSpec
       (fun xs m0 Q0 _ => lkTcFullRecBelow (sfTcCompiledExtEnv Ψ) (kBudget 0 128 6 0 + 1)
@@ -986,7 +996,7 @@ theorem lk_sf_v2_ad_ensure_sort_cic_sound_M0_fl128
     rw [ite_eq_right htc] at h1 ⊢
     rcases h1 with ⟨k, hk, hinv, hPost⟩
     obtain ⟨hs, hdI, hdE⟩ := hTriad tc
-    have h7 := (sfV2BudgetStep_all7_and_all4_ad_cic_sound_M0_fl128 deps api hL2Sub ro hL1Le
+    have h7 := (sfV2BudgetStep_all7_and_all4_ad_cic_sound_M0_fl128 deps api hL2Sub Ψexec ro hL1Le
       hΨM hΨLe hB hmE hs hdI hdE hAd).1
     have hEs := (h7.2.2.2.2.1 (X := fun _ _ _ _ => False) hk hv hinv hfp hSe hSs hd hBw hx heT).2
     exact v2LkTcFullRecBelow_core_mono (fn := lk_tc_ensure_sort)
@@ -1002,9 +1012,10 @@ whenever compiled `lk_sf_v2_ad_is_prop` returns `1#32` with LIVE `hooks = lk_sf_
 `∃ e', TrExprS env lkenv lps .empty eE e' ∧ HasTypeCastB ... e' (.sort .zero)`! -/
 theorem lk_sf_v2_ad_is_prop_cic_sound_M0_fl128
     {Frame : Type} {bud env oc lkenv v okV rt pool st}
-    (ro : RoState) (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
+    (Ψexec : CodeSpecEnv) (ro : RoState)
+    (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
     {Ψ : CodeSpecEnv} (hΨM : ∀ p as bs, SpecMono (Ψ p as bs))
-    (hΨLe : CodeSpecLe Ψ (sfCanonΨ1b L1Mod L2PlainMod semL2Plain true ro))
+    (hΨLe : CodeSpecLe Ψ (sfV2CanonΨ1b L1Mod L2PlainMod semL2Plain Ψexec ro))
     (hB : minFloor + 26 * 129 * stepCost ≤ maxB)
     (hmE : TcCastMeta (fun k => k ≤ 8) bud env oc lkenv)
     {pChk pES pIP pDE : BitVec 64} (hAd : SfV2AdOpsRoMatch ro pChk pES pIP pDE)
@@ -1039,13 +1050,13 @@ theorem lk_sf_v2_ad_is_prop_cic_sound_M0_fl128
             else sfWriteOptU32 outErr 0#32 m2 (fun m3 =>
               lkCps sfCbFreeTcSpec (tc, ())
                 (fun () m4 => Q (if res = 1#32 then 1#32 else 0#32, ()) m4) m3)) m) :
-    sfV2CanonΓAd L1Mod L2PlainMod L2Mod semL2Plain semL2 true ro
+    sfV2CanonΓAd L1Mod L2PlainMod L2Mod semL2Plain semL2 Ψexec ro
       "lk_sf_v2_ad_is_prop" [i64, i64, i32, i64, i64] [i32]
       (ctx, envP, safety, e, outErr, ()) m Q X ∧
-    sfV2AdCode L1Mod L2PlainMod L2Mod semL2Plain semL2 true ro
+    sfV2AdCode L1Mod L2PlainMod L2Mod semL2Plain semL2 Ψexec ro
       pIP [i64, i64, i32, i64, i64] [i32]
       (ctx, envP, safety, e, outErr, ()) m Q X := by
-  have hAd4 := sfV2BudgetStep_all4_ad_in_sfV2AdCode_M0_fl128 deps api hL2Sub ro hL1Le
+  have hAd4 := sfV2BudgetStep_all4_ad_in_sfV2AdCode_M0_fl128 deps api hL2Sub Ψexec ro hL1Le
     hΨM hΨLe hB hAd
   have hSpec : lkSfAdIsPropSpec sfV2CbAllocTcSpec
       (fun xs m0 Q0 _ => lkTcFullRecBelow (sfTcCompiledExtEnv Ψ) (kBudget 0 128 6 0 + 1)
@@ -1058,7 +1069,7 @@ theorem lk_sf_v2_ad_is_prop_cic_sound_M0_fl128
     rw [ite_eq_right htc] at h1 ⊢
     rcases h1 with ⟨k, hk, hinv, hPost⟩
     obtain ⟨hs, hdI, hdE⟩ := hTriad tc
-    have h7 := (sfV2BudgetStep_all7_and_all4_ad_cic_sound_M0_fl128 deps api hL2Sub ro hL1Le
+    have h7 := (sfV2BudgetStep_all7_and_all4_ad_cic_sound_M0_fl128 deps api hL2Sub Ψexec ro hL1Le
       hΨM hΨLe hB hmE hs hdI hdE hAd).1
     have hIp := h7.2.2.2.2.2 (X := fun _ _ _ _ => False) hk hv hinv hfp hSe hde hlc hpre
     exact v2LkTcFullRecBelow_core_mono (fn := lk_tc_is_prop)
@@ -1073,9 +1084,10 @@ whenever compiled `lk_sf_v2_ad_is_def_eq` returns `1#32` with LIVE `hooks = lk_s
 `IsDefEqCastB (fun k => k ≤ 8) bud env oc lps.length v [] t' s' A`! -/
 theorem lk_sf_v2_ad_is_def_eq_cic_sound_M0_fl128
     {Frame : Type} {bud env oc lkenv v okV rt pool st}
-    (ro : RoState) (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
+    (Ψexec : CodeSpecEnv) (ro : RoState)
+    (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
     {Ψ : CodeSpecEnv} (hΨM : ∀ p as bs, SpecMono (Ψ p as bs))
-    (hΨLe : CodeSpecLe Ψ (sfCanonΨ1b L1Mod L2PlainMod semL2Plain true ro))
+    (hΨLe : CodeSpecLe Ψ (sfV2CanonΨ1b L1Mod L2PlainMod semL2Plain Ψexec ro))
     (hB : minFloor + 26 * 129 * stepCost ≤ maxB)
     (hmE : TcCastMeta (fun k => k ≤ 8) bud env oc lkenv)
     {pChk pES pIP pDE : BitVec 64} (hAd : SfV2AdOpsRoMatch ro pChk pES pIP pDE)
@@ -1111,13 +1123,13 @@ theorem lk_sf_v2_ad_is_def_eq_cic_sound_M0_fl128
             else sfWriteOptU32 outErr 0#32 m2 (fun m3 =>
               lkCps sfCbFreeTcSpec (tc, ())
                 (fun () m4 => Q (if res = 1#32 then 1#32 else 0#32, ()) m4) m3)) m) :
-    sfV2CanonΓAd L1Mod L2PlainMod L2Mod semL2Plain semL2 true ro
+    sfV2CanonΓAd L1Mod L2PlainMod L2Mod semL2Plain semL2 Ψexec ro
       "lk_sf_v2_ad_is_def_eq" [i64, i64, i32, i64, i64, i64] [i32]
       (ctx, envP, safety, t, s, outErr, ()) m Q X ∧
-    sfV2AdCode L1Mod L2PlainMod L2Mod semL2Plain semL2 true ro
+    sfV2AdCode L1Mod L2PlainMod L2Mod semL2Plain semL2 Ψexec ro
       pDE [i64, i64, i32, i64, i64, i64] [i32]
       (ctx, envP, safety, t, s, outErr, ()) m Q X := by
-  have hAd4 := sfV2BudgetStep_all4_ad_in_sfV2AdCode_M0_fl128 deps api hL2Sub ro hL1Le
+  have hAd4 := sfV2BudgetStep_all4_ad_in_sfV2AdCode_M0_fl128 deps api hL2Sub Ψexec ro hL1Le
     hΨM hΨLe hB hAd
   have hSpec : lkSfAdIsDefEqSpec sfV2CbAllocTcSpec
       (fun xs m0 Q0 _ => lkTcFullRecBelow (sfTcCompiledExtEnv Ψ) (kBudget 0 128 6 0 + 1)
@@ -1130,7 +1142,7 @@ theorem lk_sf_v2_ad_is_def_eq_cic_sound_M0_fl128
     rw [ite_eq_right htc] at h1 ⊢
     rcases h1 with ⟨k, hk, hinv, hPost⟩
     obtain ⟨hs, hdI, hdE⟩ := hTriad tc
-    have h7 := (sfV2BudgetStep_all7_and_all4_ad_cic_sound_M0_fl128 deps api hL2Sub ro hL1Le
+    have h7 := (sfV2BudgetStep_all7_and_all4_ad_cic_sound_M0_fl128 deps api hL2Sub Ψexec ro hL1Le
       hΨM hΨLe hB hmE hs hdI hdE hAd).1
     have hDeq := h7.2.2.1 (X := fun _ _ _ _ => False) hk hv hinv hfp hSt hSs hdt hds hlcT hlcS
       hcohT hcohS htrT htrS hp
@@ -1143,14 +1155,16 @@ theorem lk_sf_v2_ad_is_def_eq_cic_sound_M0_fl128
 
 /-- **Capstone S2-E Master Soundness Theorem (`sfV2Accel_all4_ad_master_sound_M0_fl128`, ZERO Open
 Structures!):**
-unifies:
+unifies all `5` deliverables:
 1. Unified V2 `lk_sf_v2_accel_cb` (`4-arg NativeBin` + `5-arg NativeBin` + `Mode-V CoreVm/JIT`)
-   → `SfStrictModeVAccelSound cfg Ψ` + unconditional `bvSolveVerifiedBin` `ModuleOk`,
-2. `MR 123` (`SfL2BudgetApi` at `M = 0, fl = 128`, `minFloor + 26 * 129 * stepCost ≤ maxB`)
-   → ALL `7/7` compiled TypeChecker entry points (`sfTcAll7CicIn`) AND ALL `4/4` compiled V2 TC
-   adapters (`lk_sf_v2_ad_{check,ensure_sort,is_prop,is_def_eq}` in `sfV2CanonΓAd` & `sfV2AdCode`)
-   with explicit `(64, 128)` budget clamping (`lkSfV2ClampMrd_bounds` & `lkSfV2ClampFuel_bounds`)!
--/
+   → `SfStrictModeVAccelSound cfg Ψ`,
+2. Live `lk_tc_accel_dispatch` soundness in `sfFullCompiledTcEnv Ψ` & `sfMasterTcCbClosedEnv ro Ψ`,
+3. Unconditional `bvSolveVerifiedBin` `ModuleOk` + `nativeBinRcSpecCore`,
+4. `MR 123` (`SfL2BudgetApi` at `M = 0, fl = 128`, `minFloor + 26 * 129 * stepCost ≤ maxB`,
+   LIVE `Ψ ≤ sfV2CanonΨ1b` binding `"lk_sf_v2_accel_cb"`) → ALL `7/7` compiled TypeChecker entry
+   points (`sfTcAll7CicIn`),
+5. ALL `4/4` compiled V2 TC adapters (`lk_sf_v2_ad_{check,ensure_sort,is_prop,is_def_eq}` in
+   `sfV2CanonΓAd` & `sfV2AdCode`) with explicit `(64, 128)` budget clamping! -/
 theorem sfV2Accel_all4_ad_master_sound_M0_fl128
     {Frame : Type} {nsQ : Qbe3KernelNames} {C : NativeBinSyntaxCodec}
     {evalWpName wpHeadName : LkName} {nsL : LkAccelNames}
@@ -1160,10 +1174,11 @@ theorem sfV2Accel_all4_ad_master_sound_M0_fl128
     {vEvalWp : Nat → Nat → Nat → VExpr → VExpr}
     {vResOkPair vPairNat : Nat → Nat → VExpr} {vResPairTy vPairTy : VExpr}
     {execRel : Nat → Nat → Nat → Nat → Nat → Prop}
-    (ro : RoState) (cfg : SfUnifiedTcCfg (fun k => k ≤ 8) bud env oc lkenv v okV)
+    (Ψexec : CodeSpecEnv) (ro : RoState)
+    (cfg : SfUnifiedTcCfg (fun k => k ≤ 8) bud env oc lkenv v okV)
     (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
     {Ψ : CodeSpecEnv} (hΨM : ∀ p as bs, SpecMono (Ψ p as bs))
-    (hΨLe : CodeSpecLe Ψ (sfCanonΨ1b L1Mod L2PlainMod semL2Plain true ro))
+    (hΨLe : CodeSpecLe Ψ (sfV2CanonΨ1b L1Mod L2PlainMod semL2Plain Ψexec ro))
     (hB : minFloor + 26 * 129 * stepCost ≤ maxB)
     (hmE : TcCastMeta (fun k => k ≤ 8) bud env oc lkenv)
     (hpin4 : LkEnvPinnedForNativeBins nsQ C [bvSolveVerifiedBin]
@@ -1217,21 +1232,36 @@ theorem sfV2Accel_all4_ad_master_sound_M0_fl128
     let Γrec : Env := fun g a b xs m Q _ =>
       lkTcFullRecBelow (sfTcCompiledExtEnv Ψ) K g a b xs m Q (fun _ _ _ _ => False)
     SfStrictModeVAccelSound cfg Ψ ∧
+    (∀ {fvSt H R Fr Δ lps k e e' Aty m} {Q : Post [i64]},
+      okV lps → SfStrictTcInvHAt cfg Ψ fvSt H R Fr Δ lps k m →
+      denVOfHC (fun k => k ≤ 8) bud env oc lkenv lps v H Δ e e' →
+      HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx e' Aty →
+      (∀ ar H' m', LkHeapLeOn (sfRcReach cfg H R) H H' →
+        SfStrictTcInvHAt cfg Ψ fvSt H'
+          (if ar = 0#64 then R else UnivTcWhnfDeepWpBase.rcAdd1 R ar) Fr Δ lps k m' →
+        (ar ≠ 0#64 → ∃ r', denVOfHC (fun k => k ≤ 8) bud env oc lkenv lps v H' Δ ar r' ∧
+          IsDefEqCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx e' r' Aty) →
+        Q (ar, ()) m') →
+      sfFullCompiledTcEnv Ψ "lk_tc_accel_dispatch" [i64, i64] [i64] (cfg.base.tc, e, ()) m Q
+        (fun _ _ _ _ => False) ∧
+      sfMasterTcCbClosedEnv ro Ψ "lk_tc_accel_dispatch" [i64, i64] [i64] (cfg.base.tc, e, ()) m Q
+        (fun _ _ _ _ => False)) ∧
     (∀ (body : Func qbe3Sig [i64]),
       (⟨bvSolveVerifiedBin.fn, qbe3Sig, [i64], body⟩ : Fn) ∈ bvSolveVerifiedBin.unit.mod.fns →
       ∃ Γ : Env, ModuleOk Γ bvSolveVerifiedBin.unit.mod ∧
         ∀ xs m Q X, nativeBinRcSpecCore bvSolveVerifiedBin xs m Q X →
           Func.wp Γ body xs m Q X) ∧
     sfTcAll7CicIn (fun k => k ≤ 8) bud env oc lkenv v okV cfg.base.tc invH 128 Γrec ∧
-    sfV2Ad4SpecsAt (sfV2CanonΓAd L1Mod L2PlainMod L2Mod semL2Plain semL2 true ro)
-      (sfV2AdCode L1Mod L2PlainMod L2Mod semL2Plain semL2 true ro) pChk pES pIP pDE
+    sfV2Ad4SpecsAt (sfV2CanonΓAd L1Mod L2PlainMod L2Mod semL2Plain semL2 Ψexec ro)
+      (sfV2AdCode L1Mod L2PlainMod L2Mod semL2Plain semL2 Ψexec ro) pChk pES pIP pDE
       (Γrec "lk_tc_check" t3 t1) (Γrec "lk_tc_ensure_sort" t3 t1)
       (Γrec "lk_tc_is_prop" t2 [i32]) (Γrec "lk_tc_is_def_eq" t3 [i32]) :=
   let ⟨hAcc, hBv⟩ := sfV2Accel_strictModeVAccelSound cfg hmE hpin4 hfaith4 hPF5 hFMv hExecSound
     hResTyWf hPairTyWf hCb
-  let ⟨h7, h4⟩ := sfV2BudgetStep_all7_and_all4_ad_cic_sound_M0_fl128 deps api hL2Sub ro hL1Le
+  let ⟨h7, h4⟩ := sfV2BudgetStep_all7_and_all4_ad_cic_sound_M0_fl128 deps api hL2Sub Ψexec ro hL1Le
     hΨM hΨLe hB hmE hs hdI hdE hAd
-  ⟨hAcc, hBv, h7, h4⟩
+  ⟨hAcc, fun hv hm hd heT hQ => sfV2Accel_tcAccelDispatch_sound hΨM hv hAcc hm hd heT hQ,
+   hBv, h7, h4⟩
 
 end
 end

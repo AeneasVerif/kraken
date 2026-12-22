@@ -247,76 +247,96 @@ theorem trExprS_v2Nb5ExpectedType_inv {env : SpecVEnv} {lkenv : LkEnv}
     C.tr_nat _ _ _ _ ha4]
   rfl
 
+/-- Exact byte-level symbol match corresponding to `lk_sf_v2_nb5_table_find` (`KernelV2.lean`):
+`symBs` matches either the last `.`-delimited segment of `bin.triggerName` (e.g. `bin.fn` for
+canonical entries like `bvSolveVerifiedBin`) or the full `bin.triggerName`! -/
+@[expose] def V2SymMatchesBin (symBs : List UInt8) (bin : VerifiedNativeBin) : Prop :=
+  let trigBs := bin.triggerName.toUTF8.data.toList
+  let lastSeg := match trigBs.reverse.takeWhile (· != 46) with
+    | [] => trigBs
+    | seg => seg.reverse
+  symBs = lastSeg ∨ symBs = trigBs
+
 /-- Zero-structure bounded (`Sort 0..8`) semantic pinning & faithfulness predicate for V2 5-arg
-`lk_sf_v2_native_bin5_cb` (pinning `ByteArray.mk`, `evalWpName`, `wpHeadName`, and `bins`). -/
+`lk_sf_v2_native_bin5_cb` (pinning `ByteArray.mk`, `evalWpName`, `wpHeadName`, and `bins`, with
+`symBs` guarded by `V2SymMatchesBin symBs bin` matching `lk_sf_v2_nb5_table_find`!). -/
 @[expose] def V2Nb5EnvPinnedFaithfulB8 (ns : Qbe3KernelNames) (C : NativeBinSyntaxCodec)
     (evalWpName wpHeadName : LkName) (bins : List VerifiedNativeBin)
     (bud : VBudget) (env : SpecVEnv) (lkenv : LkEnv) : Prop :=
   WFStd3B (fun k => k ≤ 8) bud env ∧
   VEnvFaithfulQbe3.{10} (fun k => k ≤ 8) ns C.base bud env ∧
   (∃ ci : LkConstInfo, lkenv.find? lkV2BaMkName = some ci) ∧
-  (∀ bin ∈ bins, ∀ (symBs : List UInt8) (b0 b1 : ByteArray) (workCap : Nat),
-    IsDefEqB (fun k => k ≤ 8) bud env 0 (fun _ => 0) []
-      (vV2Nb5ExpectedType wpHeadName C symBs b0 b1 workCap)
-      (vMkQbe3WpSingletonApp ns C.base bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap))
-      (.sort .zero)) ∧
-  (∀ bin ∈ bins, ∀ (symBs : List UInt8) (b0 b1 : ByteArray) (workCap : Nat)
-    (hwp : Qbe3WpSingleton bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap)) (h' : VExpr),
-    HasTypeB (fun k => k ≤ 8) bud env 0 (fun _ => 0) [] h'
-      (vV2Nb5ExpectedType wpHeadName C symBs b0 b1 workCap) →
-    ∀ (U : Nat) (v : Nat → Nat),
-      IsDefEqB (fun k => k ≤ 8) bud env U v []
-        (vV2Nb5TriggerExpr evalWpName C symBs b0 b1 workCap h')
-        (vV2Nb5OutExpr (evalNativeBinRc bin.unit.mod bin.fn b0 b1 workCap hwp))
-        vV2Nb5OutType) ∧
-  (∀ bin ∈ bins, ∀ (symBs : List UInt8) (b0 b1 : ByteArray) (workCap : Nat)
-    (hwp : Qbe3WpSingleton bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap)) (h : LkExpr),
-    lkExprIsGround h = true →
-    lkTrSpecGateB8 bud env lkenv h (lkV2Nb5ExpectedType wpHeadName C symBs b0 b1 workCap) →
-    LkDefEqRel lkenv
-      (lkV2Nb5TriggerExpr evalWpName C symBs b0 b1 workCap h)
-      (lkV2Nb5OutExpr (evalNativeBinRc bin.unit.mod bin.fn b0 b1 workCap hwp)))
+  (∀ bin ∈ bins, ∀ (symBs : List UInt8), V2SymMatchesBin symBs bin →
+    ∀ (b0 b1 : ByteArray) (workCap : Nat) (h' : VExpr),
+      HasTypeB (fun k => k ≤ 8) bud env 0 (fun _ => 0) [] h'
+        (vV2Nb5ExpectedType wpHeadName C symBs b0 b1 workCap) →
+      ∃ hq : VExpr, HasTypeB (fun k => k ≤ 8) bud env 0 (fun _ => 0) [] hq
+        (vMkQbe3WpSingletonApp ns C.base bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap))) ∧
+  (∀ bin ∈ bins, ∀ (symBs : List UInt8), V2SymMatchesBin symBs bin →
+    ∀ (b0 b1 : ByteArray) (workCap : Nat)
+      (hwp : Qbe3WpSingleton bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap)) (h' : VExpr),
+      HasTypeB (fun k => k ≤ 8) bud env 0 (fun _ => 0) [] h'
+        (vV2Nb5ExpectedType wpHeadName C symBs b0 b1 workCap) →
+      ∀ (U : Nat) (v : Nat → Nat),
+        IsDefEqB (fun k => k ≤ 8) bud env U v []
+          (vV2Nb5TriggerExpr evalWpName C symBs b0 b1 workCap h')
+          (vV2Nb5OutExpr (evalNativeBinRc bin.unit.mod bin.fn b0 b1 workCap hwp))
+          vV2Nb5OutType) ∧
+  (∀ bin ∈ bins, ∀ (symBs : List UInt8), V2SymMatchesBin symBs bin →
+    ∀ (b0 b1 : ByteArray) (workCap : Nat)
+      (hwp : Qbe3WpSingleton bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap)) (h : LkExpr),
+      lkExprIsGround h = true →
+      lkTrSpecGateB8 bud env lkenv h (lkV2Nb5ExpectedType wpHeadName C symBs b0 b1 workCap) →
+      LkDefEqRel lkenv
+        (lkV2Nb5TriggerExpr evalWpName C symBs b0 b1 workCap h)
+        (lkV2Nb5OutExpr (evalNativeBinRc bin.unit.mod bin.fn b0 b1 workCap hwp)))
 
 /-- Zero-structure unbounded semantic pinning & faithfulness predicate for V2 5-arg
-`lk_sf_v2_native_bin5_cb` (parametric ONLY in `OmegaInaccessible`). -/
+`lk_sf_v2_native_bin5_cb` (parametric ONLY in `OmegaInaccessible`, with `symBs` guarded by
+`V2SymMatchesBin symBs bin` matching `lk_sf_v2_nb5_table_find`!). -/
 @[expose] def V2Nb5EnvPinnedFaithfulUnbounded.{u} (ns : Qbe3KernelNames) (C : NativeBinSyntaxCodec)
     (evalWpName wpHeadName : LkName) (bins : List VerifiedNativeBin)
     (env : SpecVEnv) (lkenv : LkEnv) : Prop :=
   WFStd3StdHooks env ∧
   VEnvFaithfulQbe3.{u} (fun _ => True) ns C.base VBudget.top env ∧
   (∃ ci : LkConstInfo, lkenv.find? lkV2BaMkName = some ci) ∧
-  (∀ bin ∈ bins, ∀ (symBs : List UInt8) (b0 b1 : ByteArray) (workCap : Nat),
-    IsDefEqB (fun _ => True) VBudget.top env 0 (fun _ => 0) []
-      (vV2Nb5ExpectedType wpHeadName C symBs b0 b1 workCap)
-      (vMkQbe3WpSingletonApp ns C.base bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap))
-      (.sort .zero)) ∧
-  (∀ bin ∈ bins, ∀ (symBs : List UInt8) (b0 b1 : ByteArray) (workCap : Nat)
-    (hwp : Qbe3WpSingleton bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap)) (h' : VExpr),
-    HasTypeB (fun _ => True) VBudget.top env 0 (fun _ => 0) [] h'
-      (vV2Nb5ExpectedType wpHeadName C symBs b0 b1 workCap) →
-    ∀ (U : Nat) (v : Nat → Nat),
-      IsDefEqB (fun _ => True) VBudget.top env U v []
-        (vV2Nb5TriggerExpr evalWpName C symBs b0 b1 workCap h')
-        (vV2Nb5OutExpr (evalNativeBinRc bin.unit.mod bin.fn b0 b1 workCap hwp))
-        vV2Nb5OutType) ∧
-  (∀ bin ∈ bins, ∀ (symBs : List UInt8) (b0 b1 : ByteArray) (workCap : Nat)
-    (hwp : Qbe3WpSingleton bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap)) (h : LkExpr),
-    lkExprIsGround h = true →
-    lkTrSpecGate env lkenv h (lkV2Nb5ExpectedType wpHeadName C symBs b0 b1 workCap) →
-    LkDefEqRel lkenv
-      (lkV2Nb5TriggerExpr evalWpName C symBs b0 b1 workCap h)
-      (lkV2Nb5OutExpr (evalNativeBinRc bin.unit.mod bin.fn b0 b1 workCap hwp)))
+  (∀ bin ∈ bins, ∀ (symBs : List UInt8), V2SymMatchesBin symBs bin →
+    ∀ (b0 b1 : ByteArray) (workCap : Nat) (h' : VExpr),
+      HasTypeB (fun _ => True) VBudget.top env 0 (fun _ => 0) [] h'
+        (vV2Nb5ExpectedType wpHeadName C symBs b0 b1 workCap) →
+      ∃ hq : VExpr, HasTypeB (fun _ => True) VBudget.top env 0 (fun _ => 0) [] hq
+        (vMkQbe3WpSingletonApp ns C.base bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap))) ∧
+  (∀ bin ∈ bins, ∀ (symBs : List UInt8), V2SymMatchesBin symBs bin →
+    ∀ (b0 b1 : ByteArray) (workCap : Nat)
+      (hwp : Qbe3WpSingleton bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap)) (h' : VExpr),
+      HasTypeB (fun _ => True) VBudget.top env 0 (fun _ => 0) [] h'
+        (vV2Nb5ExpectedType wpHeadName C symBs b0 b1 workCap) →
+      ∀ (U : Nat) (v : Nat → Nat),
+        IsDefEqB (fun _ => True) VBudget.top env U v []
+          (vV2Nb5TriggerExpr evalWpName C symBs b0 b1 workCap h')
+          (vV2Nb5OutExpr (evalNativeBinRc bin.unit.mod bin.fn b0 b1 workCap hwp))
+          vV2Nb5OutType) ∧
+  (∀ bin ∈ bins, ∀ (symBs : List UInt8), V2SymMatchesBin symBs bin →
+    ∀ (b0 b1 : ByteArray) (workCap : Nat)
+      (hwp : Qbe3WpSingleton bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap)) (h : LkExpr),
+      lkExprIsGround h = true →
+      lkTrSpecGate env lkenv h (lkV2Nb5ExpectedType wpHeadName C symBs b0 b1 workCap) →
+      LkDefEqRel lkenv
+        (lkV2Nb5TriggerExpr evalWpName C symBs b0 b1 workCap h)
+        (lkV2Nb5OutExpr (evalNativeBinRc bin.unit.mod bin.fn b0 b1 workCap hwp)))
 
 /-- **5-Arg V2 NativeBin Semantic Soundness (`Sort 0..8`, `0` Extra Hypotheses Beyond `std3`):**
-whenever the Pass-1 Plain proof-gate accepts `h : lkV2Nb5ExpectedType ...` and execution produces
-`rc = evalNativeBinRc ...`, both Layer-1A `IsDefEqB (fun k => k ≤ 8)` and `LkDefEqRel lkenv` hold
-between the 5-arg trigger and `NatLit rc`! -/
+whenever `symBs` matches `bin` (`V2SymMatchesBin`), the Pass-1 Plain proof-gate accepts
+`h : lkV2Nb5ExpectedType ...`, and execution produces `rc = evalNativeBinRc ...`, both Layer-1A
+`IsDefEqB (fun k => k ≤ 8)` and `LkDefEqRel lkenv` hold between the 5-arg trigger and `NatLit rc`!
+-/
 theorem v2Nb5_cb_sound_bounded8
     {ns : Qbe3KernelNames} {C : NativeBinSyntaxCodec} {evalWpName wpHeadName : LkName}
     {bins : List VerifiedNativeBin} {bud : VBudget} {env : SpecVEnv} {lkenv : LkEnv}
     (hPF : V2Nb5EnvPinnedFaithfulB8 ns C evalWpName wpHeadName bins bud env lkenv)
     {bin : VerifiedNativeBin} (hbin : bin ∈ bins)
-    {symBs : List UInt8} {b0 b1 : ByteArray} {workCap : Nat} {h : LkExpr} {rc : UInt64}
+    {symBs : List UInt8} (hSym : V2SymMatchesBin symBs bin)
+    {b0 b1 : ByteArray} {workCap : Nat} {h : LkExpr} {rc : UInt64}
     (hgate : lkQbe3ProofGateB8 bud env lkenv true h
       (lkV2Nb5ExpectedType wpHeadName C symBs b0 b1 workCap))
     (hrc_exec : ∀ hwpSem : Qbe3WpSingleton bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap),
@@ -330,21 +350,19 @@ theorem v2Nb5_cb_sound_bounded8
       LkDefEqRel lkenv
         (lkV2Nb5TriggerExpr evalWpName C symBs b0 b1 workCap h)
         (lkV2Nb5OutExpr rc) := by
-  obtain ⟨hwf, hfaithBase, _, hExpEq, hVDef, hLkDef⟩ := hPF
+  obtain ⟨hwf, hfaithBase, _, hExpImp, hVDef, hLkDef⟩ := hPF
   have hwfMod : ModuleWf bin.unit.mod := moduleWf_of_moduleOk bin.unit.modOk
   have htrGate := hgate.2
   obtain ⟨_, h', ty', htrH, htrTy, htyB, hstd3⟩ := hgate
   rw [trExprS_v2Nb5ExpectedType_inv htrTy] at htyB
-  have htyQbe : HasTypeB (fun k => k ≤ 8) bud env 0 (fun _ => 0) [] h'
-      (vMkQbe3WpSingletonApp ns C.base bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap)) :=
-    IsDefEqB.defeq (by simp [VLevel.eval]) (hExpEq bin hbin symBs b0 b1 workCap) htyB
+  obtain ⟨hq, htyQbe⟩ := hExpImp bin hbin symBs hSym b0 b1 workCap h' htyB
   have hwpSem := v2Qbe3WpSingleton_of_hasTypeB boundedHierarchy8 hwf hfaithBase hwfMod htyQbe
   have hrcEq : rc = evalNativeBinRc bin.unit.mod bin.fn b0 b1 workCap hwpSem := hrc_exec hwpSem
   refine ⟨hwpSem, h', hrcEq, htrH, fun U v => ?_, ?_⟩
   · rw [hrcEq]
-    exact hVDef bin hbin symBs b0 b1 workCap hwpSem h' htyB U v
+    exact hVDef bin hbin symBs hSym b0 b1 workCap hwpSem h' htyB U v
   · rw [hrcEq]
-    exact hLkDef bin hbin symBs b0 b1 workCap hwpSem h hstd3.1 htrGate
+    exact hLkDef bin hbin symBs hSym b0 b1 workCap hwpSem h hstd3.1 htrGate
 
 /-- **5-Arg V2 NativeBin Unbounded Semantic Soundness** (parametric ONLY in
 `OmegaInaccessible`). -/
@@ -353,7 +371,8 @@ theorem v2Nb5_cb_sound_unbounded.{u} (H : OmegaInaccessible.{u})
     {bins : List VerifiedNativeBin} {env : SpecVEnv} {lkenv : LkEnv}
     (hPF : V2Nb5EnvPinnedFaithfulUnbounded.{u} ns C evalWpName wpHeadName bins env lkenv)
     {bin : VerifiedNativeBin} (hbin : bin ∈ bins)
-    {symBs : List UInt8} {b0 b1 : ByteArray} {workCap : Nat} {h : LkExpr} {rc : UInt64}
+    {symBs : List UInt8} (hSym : V2SymMatchesBin symBs bin)
+    {b0 b1 : ByteArray} {workCap : Nat} {h : LkExpr} {rc : UInt64}
     (hgate : lkQbe3ProofGate env lkenv true h
       (lkV2Nb5ExpectedType wpHeadName C symBs b0 b1 workCap))
     (hrc_exec : ∀ hwpSem : Qbe3WpSingleton bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap),
@@ -367,24 +386,22 @@ theorem v2Nb5_cb_sound_unbounded.{u} (H : OmegaInaccessible.{u})
       LkDefEqRel lkenv
         (lkV2Nb5TriggerExpr evalWpName C symBs b0 b1 workCap h)
         (lkV2Nb5OutExpr rc) := by
-  obtain ⟨hwf, hfaithBase, _, hExpEq, hVDef, hLkDef⟩ := hPF
+  obtain ⟨hwf, hfaithBase, _, hExpImp, hVDef, hLkDef⟩ := hPF
   have hwfMod : ModuleWf bin.unit.mod := moduleWf_of_moduleOk bin.unit.modOk
   have htrGate := hgate.2
   obtain ⟨_, h', ty', htrH, htrTy, hty, hstd3⟩ := hgate
   have htyB : HasTypeB (fun _ => True) VBudget.top env 0 (fun _ => 0) [] h' ty' :=
     isDefEq_to_isDefEqB_unbounded hty
   rw [trExprS_v2Nb5ExpectedType_inv htrTy] at htyB
-  have htyQbe : HasTypeB (fun _ => True) VBudget.top env 0 (fun _ => 0) [] h'
-      (vMkQbe3WpSingletonApp ns C.base bin.unit.mod bin.fn b0 b1 (zeroByteArray workCap)) :=
-    IsDefEqB.defeq trivial (hExpEq bin hbin symBs b0 b1 workCap) htyB
+  obtain ⟨hq, htyQbe⟩ := hExpImp bin hbin symBs hSym b0 b1 workCap h' htyB
   have hwpSem := v2Qbe3WpSingleton_of_hasTypeB H (wfStd3StdHooks_to_wfStd3B_top hwf).2
     hfaithBase hwfMod htyQbe
   have hrcEq : rc = evalNativeBinRc bin.unit.mod bin.fn b0 b1 workCap hwpSem := hrc_exec hwpSem
   refine ⟨hwpSem, h', hrcEq, htrH, fun U v => ?_, ?_⟩
   · rw [hrcEq]
-    exact hVDef bin hbin symBs b0 b1 workCap hwpSem h' htyB U v
+    exact hVDef bin hbin symBs hSym b0 b1 workCap hwpSem h' htyB U v
   · rw [hrcEq]
-    exact hLkDef bin hbin symBs b0 b1 workCap hwpSem h hstd3.1 htrGate
+    exact hLkDef bin hbin symBs hSym b0 b1 workCap hwpSem h hstd3.1 htrGate
 
 /-! ## 2. Mode-V (`CoreVm` + Parametric `JitWpBackend` / `JitWpX64`) Semantic Soundness -/
 
@@ -462,12 +479,16 @@ theorem v2ModeVJitExecSound_of_jitWpEmitC0 (B : JitWpBackend) :
   WFStd3B (fun k => k ≤ 8) bud env ∧
   LkEnvPinnedForLqb0 ns lkenv ∧
   VEnvFaithfulLqb0 (fun k => k ≤ 8) ns bud env ∧
-  (∀ (prog inBuf scrLen fuel rc outBuf : Nat) (h' : VExpr),
+  (∀ (prog inBuf scrLen fuel rc outBuf : Nat) (h' ty' : VExpr),
+    TrExprS env lkenv [] .empty (lkMkCallSafeWithinType ns prog inBuf scrLen fuel) ty' →
+    HasTypeB (fun k => k ≤ 8) bud env 0 (fun _ => 0) [] h' ty' →
     runSafeLqb0 prog inBuf scrLen fuel = .ok (rc, outBuf) →
     ∀ (U : Nat) (v : Nat → Nat),
       IsDefEqB (fun k => k ≤ 8) bud env U v []
         (vRunSafeWp prog inBuf scrLen fuel h') (vResOkPair rc outBuf) vResPairTy) ∧
-  (∀ (prog inBuf scrLen : Nat) (hsafe : CallSafe prog inBuf scrLen) (h' : VExpr),
+  (∀ (prog inBuf scrLen : Nat) (hsafe : CallSafe prog inBuf scrLen) (h' ty' : VExpr),
+    TrExprS env lkenv [] .empty (lkMkCallSafeType ns prog inBuf scrLen) ty' →
+    HasTypeB (fun k => k ≤ 8) bud env 0 (fun _ => 0) [] h' ty' →
     ∀ (U : Nat) (v : Nat → Nat),
       IsDefEqB (fun k => k ≤ 8) bud env U v []
         (vEvalWp prog inBuf scrLen h')
@@ -521,7 +542,7 @@ theorem v2ModeV_runSafeLqb0Wp_sound_bounded8
       evalFuelFree_eq_soundOutcome hPow (fun _ hQ => runSafeLqb0_sound hQ hrun)
     have hrcOut : p = (rc, outBuf) := hpEq.trans heqEval.symm
     subst hrcOut
-    refine ⟨hsafeW, h', rfl, htrH, hVRun prog inBuf scrLen fuel rc outBuf h' hrun, ?_⟩
+    refine ⟨hsafeW, h', rfl, htrH, hVRun prog inBuf scrLen fuel rc outBuf h' ty' htrTy hty hrun, ?_⟩
     exact LkDefEqRel.whnfL (hpin.runSafeLqb0Wp_reduces prog inBuf scrLen fuel rc outBuf h
       hstd3.1 hrun) (.refl _)
 
@@ -562,7 +583,7 @@ theorem v2ModeV_evalWpLqb0_sound_bounded8
   have hrc2 : outBuf = (evalFuelFree prog inBuf scrLen hPow).2 := congrArg Prod.snd heqEval
   refine ⟨hsafe, h', heqEval, htrH, fun U v => ?_, ?_⟩
   · rw [hrc1, hrc2]
-    exact hVEval prog inBuf scrLen hsafe h' U v
+    exact hVEval prog inBuf scrLen hsafe h' ty' htrTy hty U v
   · rw [hrc1, hrc2]
     exact hpin.evalWpLqb0_defEq prog inBuf scrLen hPow h hstd3.1
 
@@ -1057,6 +1078,7 @@ end
 #assert_std3 lkV2Nb5TriggerExpr_isGround
 #assert_std3 lkV2Nb5ExpectedType_isGround
 #assert_std3 trExprS_v2Nb5ExpectedType_inv
+#assert_std3 V2SymMatchesBin
 #assert_std3 V2Nb5EnvPinnedFaithfulB8
 #assert_std3 V2Nb5EnvPinnedFaithfulUnbounded
 #assert_std3 v2Nb5_cb_sound_bounded8

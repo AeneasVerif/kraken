@@ -1155,7 +1155,8 @@ theorem v2Nb5_cb_sound_bvSolve_bounded8
     {ns : Qbe3KernelNames} {C : NativeBinSyntaxCodec} {evalWpName wpHeadName : LkName}
     {bud : VBudget} {env : SpecVEnv} {lkenv : LkEnv}
     (hPF : V2Nb5EnvPinnedFaithfulB8 ns C evalWpName wpHeadName [bvSolveVerifiedBin] bud env lkenv)
-    {symBs : List UInt8} {b0 b1 : ByteArray} {workCap : Nat} {h : LkExpr} {rc : UInt64}
+    {symBs : List UInt8} (hSym : V2SymMatchesBin symBs bvSolveVerifiedBin)
+    {b0 b1 : ByteArray} {workCap : Nat} {h : LkExpr} {rc : UInt64}
     (hfit : b0.size + b1.size + workCap ≤ qbe3MaxBytes)
     (hgate : lkQbe3ProofGateB8 bud env lkenv true h
       (lkV2Nb5ExpectedType wpHeadName C symBs b0 b1 workCap))
@@ -1172,7 +1173,7 @@ theorem v2Nb5_cb_sound_bvSolve_bounded8
         (lkV2Nb5OutExpr rc) := by
   have _ := bvSolve_universal_qbe3WpSingleton b0 b1 workCap hfit
   have ⟨rcSl, hSl⟩ := bvSolve_universal_alignedSlabIndep_uncond b0 b1 workCap hfit
-  refine v2Nb5_cb_sound_bounded8 hPF List.mem_cons_self hgate fun hwpSem => ?_
+  refine v2Nb5_cb_sound_bounded8 hPF List.mem_cons_self hSym hgate fun hwpSem => ?_
   exact (hrcMatch rcSl hSl).trans (evalNativeBinRc_eq_of_alignedSlabIndep hSl hwpSem).symm
 
 /-- **Compiled 5-Arg `lk_sf_v2_native_bin5_cb` Functional `DefEq` Soundness on
@@ -1201,6 +1202,7 @@ theorem lk_sf_v2_native_bin5_cb_defEq_sound (ro : RoState) (Γ : Env) (Ψ : Code
       (fun (r, ()) m' =>
         (r ≠ 0#64 → ∃ (symBs : List UInt8) (b0 b1 : ByteArray) (workCap : Nat) (h : LkExpr)
             (rc : UInt64),
+          V2SymMatchesBin symBs bvSolveVerifiedBin ∧
           eE = lkV2Nb5TriggerExpr evalWpName C symBs b0 b1 workCap h ∧
           b0.size + b1.size + workCap ≤ qbe3MaxBytes ∧
           lkQbe3ProofGateB8 bud env lkenv true h
@@ -1220,9 +1222,9 @@ theorem lk_sf_v2_native_bin5_cb_defEq_sound (ro : RoState) (Γ : Env) (Ψ : Code
   refine lkSfV2NativeBin5CbSpec_mono hRcM hBaM hStM hPnM hCpM hRbM _ _ _ _ _ _ hSpec ?_
   rintro ⟨r, ⟨⟩⟩ m' ⟨hHit, hQ⟩
   refine hQ fun hr => ?_
-  obtain ⟨symBs, b0, b1, workCap, h, rc, heE, hfit, hgate, hrcMatch⟩ := hHit hr
+  obtain ⟨symBs, b0, b1, workCap, h, rc, hSym, heE, hfit, hgate, hrcMatch⟩ := hHit hr
   obtain ⟨_, h', _, htrH, hVDef, hLkDef⟩ :=
-    v2Nb5_cb_sound_bvSolve_bounded8 hPF hfit hgate hrcMatch
+    v2Nb5_cb_sound_bvSolve_bounded8 hPF hSym hfit hgate hrcMatch
   exact ⟨symBs, b0, b1, workCap, h, h', rc, heE, htrH, hVDef, heE ▸ hLkDef⟩
 
 /-- **Compiled 4-Arg Fallback `lk_sf_v2_native_bin_cb` Functional `DefEq` Soundness on

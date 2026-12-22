@@ -21,9 +21,10 @@ meta import LeanQbe.T.Native.Std3Guard
 
 Architecture-free (`0` ISA imports `#eval` guard, `0` `@[extern]`, `0` `unsafe`, `0`
 `maxHeartbeats`, `<= std3`, `100%` direct `#assert_std3`, `0` `sorry`, `0` open structures)
-compile-time `#eval`-verified `0`-hypothesis (`isForall = false`) witness over real `554`-fn
+compile-time `#eval`-verified `0`-hypothesis (`isForall = false`) witness over real `592`-fn
 `lkSfRtLiveMod`, Tarjan-SCC `witBudL2Mod`, `0`-axiom `SfL2BudgetApi` at `M = 0, fl = 128`
-(`maxB = 26 * 129 = 3354`), real compiled `lk_sf_v2_is_ba_mk_name`, `lk_sf_v2_accel_cb`,
+(`maxB = 26 * 129 = 3354`), LIVE non-vacuous `sfV2CanonΨ1b` at `ro.codeAddr "lk_sf_v2_accel_cb" =
+some 0x80000240#64`, real compiled `lk_sf_v2_is_ba_mk_name`, `lk_sf_v2_accel_cb`,
 `lk_sf_v2_tc_err_to_ad_err`, `bvSolveVerifiedBin`, and ALL `4/4` compiled V2 TC adapters
 `lk_sf_v2_ad_{check,ensure_sort,is_prop,is_def_eq}` in `sfV2CanonΓAd` & `sfV2AdCode`!
 -/
@@ -47,7 +48,8 @@ open SingleFile.UnivTcBudgetStepSoundLift SingleFile.UnivTcBudgetStepSoundTop
 open SingleFile.UnivTcBudgetStepSoundWitness
 open SingleFile.UnivV2AccelSoundBase SingleFile.UnivV2AccelSoundNb5Recog
 open SingleFile.UnivV2AccelSoundNb5 SingleFile.UnivV2AccelSoundModeVWp
-open SingleFile.UnivV2AccelSoundCb SingleFile.UnivV2AccelSoundTop
+open SingleFile.UnivV2AccelSoundCb SingleFile.UnivV2AccelSoundL2Lift
+open SingleFile.UnivV2AccelSoundTop
 open scoped LeanQbe.T.FC
 
 -- Strict architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
@@ -59,23 +61,35 @@ open scoped LeanQbe.T.FC
   if !arch.isEmpty then
     throwError "SingleFile.UnivV2AccelSoundWitness leaked arch imports: {arch.toList}"
 
-attribute [local irreducible] sfCanonΓL1 sfCanonΓ1b sfCanonΓ2 sfV2CanonΓSync sfV2CanonΓAd kBudget
+attribute [local irreducible] sfCanonΓL1 sfV2CanonΓ1bOf sfV2CanonΓ2Of sfV2CanonΓSync sfV2CanonΓAd
+  kBudget
 
 public section
 
-/-- Concrete `RoState` binding ALL `4` compiled `lk_sf_v2_ad_*` adapters to distinct non-zero
-code pointers. -/
+/-- Concrete `RoState` binding ALL `4` compiled `lk_sf_v2_ad_*` adapters AND LIVE
+`"lk_sf_v2_accel_cb"` (`0x80000240#64`, distinct from V1 `"lk_sf_mode_v_cb"` which is `none`!)
+to distinct non-zero code pointers. -/
 @[expose] def witV2Ro : RoState :=
   { addr := fun _ => none, mem := ∅, codeAddr := fun
     | "lk_sf_v2_ad_check" => some 0x80000200#64
     | "lk_sf_v2_ad_ensure_sort" => some 0x80000210#64
     | "lk_sf_v2_ad_is_prop" => some 0x80000220#64
     | "lk_sf_v2_ad_is_def_eq" => some 0x80000230#64
+    | "lk_sf_v2_accel_cb" => some 0x80000240#64
     | _ => none }
 
 /-- Concrete `0`-axiom Layer-2 semantics at the exact `MR 123` `M = 0, fl = 128` budget ceiling
 `26 * 129 = 3354`. -/
 @[expose] def witV2SemL2 (Γ₀ : Env) : Env := witBudSemAt Γ₀ (26 * 129)
+
+/-- Concrete Pass-1 V2 indirect execution table (`CoreVm` + `[bvSolveVerifiedBin]`). -/
+@[expose] def witV2ExecΨ : CodeSpecEnv :=
+  sfV2ExecCodeSpec lkSfRtLiveMod [bvSolveVerifiedBin] sfBotCodeSpec witV2Ro
+
+/-- Concrete LIVE Pass-2 V2 indirect hook table binding `witV2Ro.codeAddr "lk_sf_v2_accel_cb" =
+some 0x80000240#64` directly to real compiled `lk_sf_v2_accel_cb` (NON-VACUOUS, NOT `⊥`!). -/
+@[expose] def witV2LiveΨ : CodeSpecEnv :=
+  sfV2CanonΨ1b lkSfRtLiveMod witBudL2Mod witV2SemL2 witV2ExecΨ witV2Ro
 
 /-- Concrete `66`-byte in-memory `ByteArray.mk` string payload at base `0x60028#64`
 (`s1 = 0x60020#64` `"mk\0"` with `sz = 3`, `s0 = 0x60040#64` `"ByteArray\0"` with `sz = 10`). -/
@@ -417,20 +431,26 @@ public section
 /-- **Master `0`-Hypothesis (`isForall = false`!) Wave-E6 V2 Accel & Live-Hook TC Witness:**
 concretely instantiates with **ZERO hypotheses**:
 1. Exact `MR 123` `M = 0, fl = 128` budget ceiling (`sfTcSoundBudgetC 0 = 26`, `26 * 129 = 3354`).
-2. V2 clamp bounds (`lkSfV2ClampMrd 0 = 64`, `lkSfV2ClampFuel 999 = 128`).
-3. Unconditional `bvSolveVerifiedBin` `AlignedSlabIndep` + `ModuleOk` WP singleton.
-4. Real compiled `lk_sf_v2_is_ba_mk_name` rejecting non-pointer `1#64 ↦ 0#32`.
-5. Real compiled `lk_sf_v2_accel_cb` returning `0#64` on null-guard inputs.
+2. V2 clamp bounds (`lkSfV2ClampMrd 0 = 64`, `lkSfV2ClampFuel 0 = 128`, `lkSfV2ClampFuel 1 = 1`,
+   `lkSfV2ClampFuel 999 = 128`).
+3. Unconditional `bvSolveVerifiedBin` `NativeBinAlignedSlabIndep` + `Qbe3WpSingleton` + `ModuleOk`
+   and `V2SymMatchesBin "bv_solve_bytes_buf".toUTF8.data.toList bvSolveVerifiedBin`.
+4. Real compiled `lk_sf_v2_is_ba_mk_name` accepting real `"ByteArray.mk"` memory (`0x60000#64 ↦
+   1#32`) AND rejecting non-pointer scalar (`1#64 ↦ 0#32`).
+5. LIVE non-vacuity of `witV2LiveΨ = sfV2CanonΨ1b ...` at `ro.codeAddr "lk_sf_v2_accel_cb" =
+   some 0x80000240#64` (while V1 `sfCanonΨ1b` is uninhabited at `0x80000240#64`!).
 6. Real compiled `lk_sf_v2_tc_err_to_ad_err` (`14#32 ↦ 16#32`) in `sfV2CanonΓSync`.
 7. ALL `4/4` real compiled V2 adapters `lk_sf_v2_ad_{check,ensure_sort,is_prop,is_def_eq}` realized
-   in `sfV2CanonΓAd` AND `sfV2AdCode` at `M = 0, fl = 128` over `0`-axiom `SfL2BudgetApi`! -/
+   in `sfV2CanonΓAd` AND `sfV2AdCode` with LIVE `witV2LiveΨ` at `M = 0, fl = 128` over `0`-axiom
+   `SfL2BudgetApi`! -/
 theorem nv_univV2AccelSound_zero_hyp :
-    let Γrec : Env := fun g a b xs m Q _ => lkTcFullRecBelow (sfTcCompiledExtEnv sfBotCodeSpec)
+    let Γrec : Env := fun g a b xs m Q _ => lkTcFullRecBelow (sfTcCompiledExtEnv witV2LiveΨ)
       (kBudget 0 128 6 0 + 1) g a b xs m Q (fun _ _ _ _ => False)
     sfTcSoundBudgetC 0 = 26 ∧
     sfTcNonRecDepth + kBudget 0 128 6 0 ≤ 26 * 129 ∧
     lkSfV2ClampMrd 0 = 64 ∧ lkSfV2ClampMrd 999 = 64 ∧
     lkSfV2ClampFuel 0 = 128 ∧ lkSfV2ClampFuel 1 = 1 ∧ lkSfV2ClampFuel 999 = 128 ∧
+    V2SymMatchesBin "bv_solve_bytes_buf".toUTF8.data.toList bvSolveVerifiedBin ∧
     (∃ rc, NativeBinAlignedSlabIndep bvSolveVerifiedBin ByteArray.empty ByteArray.empty 4096 rc) ∧
     Qbe3WpSingleton bvSolveVerifiedBin.unit.mod bvSolveVerifiedBin.fn
       ByteArray.empty ByteArray.empty (zeroByteArray 4096) ∧
@@ -445,49 +465,52 @@ theorem nv_univV2AccelSound_zero_hyp :
       (fun _ _ _ _ => False) ∧
     Func.wpRoInd witV2Ro witV2BaMkEnv sfBotCodeSpec lk_sf_v2_is_ba_mk_name.body
       (1#64, ()) ∅ (fun (r, ()) m' => r = 0#32 ∧ m' = ∅) (fun _ _ _ _ => False) ∧
-    Func.wpRoInd witV2Ro (fun _ _ _ _ _ _ _ => False) sfBotCodeSpec lk_sf_v2_accel_cb.body
-      (0#64, 0#64, 0#64, 0#64, ()) ∅ (fun (r, ()) m' => r = 0#64 ∧ m' = ∅)
-      (fun _ _ _ _ => False) ∧
-    sfV2CanonΓSync lkSfRtLiveMod witBudL2Mod witBudL2Mod witV2SemL2 witV2SemL2 true witV2Ro
+    witV2LiveΨ 0x80000240#64 [i64, i64, i64, i64] [i64] (0#64, 0#64, 0#64, 0#64, ()) ∅
+      (fun (r, ()) m' => r = 0#64 ∧ m' = ∅) (fun _ _ _ _ => False) ∧
+    ¬ sfCanonΨ1b lkSfRtLiveMod witBudL2Mod witV2SemL2 true witV2Ro
+      0x80000240#64 [i64, i64, i64, i64] [i64] (0#64, 0#64, 0#64, 0#64, ()) ∅
+      (fun (r, ()) m' => r = 0#64 ∧ m' = ∅) (fun _ _ _ _ => False) ∧
+    sfV2CanonΓSync lkSfRtLiveMod witBudL2Mod witBudL2Mod witV2SemL2 witV2SemL2 witV2ExecΨ witV2Ro
       "lk_sf_v2_tc_err_to_ad_err" [i32] [i32] (14#32, ()) ∅
       (fun (r, ()) m' => r = 16#32 ∧ m' = ∅) (fun _ _ _ _ => False) ∧
     sfV2Ad4SpecsAt
-      (sfV2CanonΓAd lkSfRtLiveMod witBudL2Mod witBudL2Mod witV2SemL2 witV2SemL2 true witV2Ro)
-      (sfV2AdCode lkSfRtLiveMod witBudL2Mod witBudL2Mod witV2SemL2 witV2SemL2 true witV2Ro)
+      (sfV2CanonΓAd lkSfRtLiveMod witBudL2Mod witBudL2Mod witV2SemL2 witV2SemL2 witV2ExecΨ witV2Ro)
+      (sfV2AdCode lkSfRtLiveMod witBudL2Mod witBudL2Mod witV2SemL2 witV2SemL2 witV2ExecΨ witV2Ro)
       0x80000200#64 0x80000210#64 0x80000220#64 0x80000230#64
       (Γrec "lk_tc_check" [i64, i64, i64] [i64])
       (Γrec "lk_tc_ensure_sort" [i64, i64, i64] [i64])
       (Γrec "lk_tc_is_prop" [i64, i64] [i32])
       (Γrec "lk_tc_is_def_eq" [i64, i64, i64] [i32]) := by
-  have hΨM : ∀ p as bs, SpecMono (sfBotCodeSpec p as bs) := fun _ _ _ _ _ _ _ _ _ h => h.elim
-  have hΨLe : CodeSpecLe sfBotCodeSpec
-      (sfCanonΨ1b lkSfRtLiveMod witBudL2Mod witV2SemL2 true witV2Ro) :=
-    fun _ _ _ _ _ _ _ h => h.elim
+  have hΨM : ∀ p as bs, SpecMono (witV2LiveΨ p as bs) :=
+    sfV2CanonΨ1b_mono lkSfRtLiveMod witBudL2Mod witV2SemL2 witV2ExecΨ witV2Ro
+  have hΨLe : CodeSpecLe witV2LiveΨ
+      (sfV2CanonΨ1b lkSfRtLiveMod witBudL2Mod witV2SemL2 witV2ExecΨ witV2Ro) :=
+    fun _ _ _ _ _ _ _ h => h
   have hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod witV2Ro) (sfCanonΓL1 lkSfRtLiveMod witV2Ro) :=
     fun _ _ _ _ _ _ _ h => h
-  have hSync := sfV2CanonΓSync_has_v2_helpers witV2Deps witV2Api witV2_l2Sub true witV2Ro hL1Le
-    hΨM hΨLe (by decide)
-  have hAd4 := sfV2BudgetStep_all4_ad_in_sfV2AdCode_M0_fl128 witV2Deps witV2Api witV2_l2Sub witV2Ro
-    hL1Le hΨM hΨLe (by decide) (⟨rfl, rfl, rfl, rfl⟩ :
+  have hSync := sfV2CanonΓSync_has_v2_helpers witV2Deps witV2Api witV2_l2Sub witV2ExecΨ witV2Ro
+    hL1Le hΨM hΨLe (by decide)
+  have hAd4 := sfV2BudgetStep_all4_ad_in_sfV2AdCode_M0_fl128 witV2Deps witV2Api witV2_l2Sub
+    witV2ExecΨ witV2Ro hL1Le hΨM hΨLe (by decide) (⟨rfl, rfl, rfl, rfl⟩ :
       SfV2AdOpsRoMatch witV2Ro 0x80000200#64 0x80000210#64 0x80000220#64 0x80000230#64)
-  have hAccNull : Func.wpRoInd witV2Ro (fun _ _ _ _ _ _ _ => False) sfBotCodeSpec
-      lk_sf_v2_accel_cb.body (0#64, 0#64, 0#64, 0#64, ()) ∅
-      (fun (r, ()) m' => r = 0#64 ∧ m' = ∅) (fun _ _ _ _ => False) :=
-    lk_sf_v2_accel_cb_wp witV2Ro (fun _ _ _ _ _ _ _ => False) sfBotCodeSpec
-      (S_nb4 := fun _ _ _ _ => False) (S_nb5 := fun _ _ _ _ => False)
-      (S_mv := fun _ _ _ _ => False)
-      (fun _ _ _ _ _ _ h _ => h.elim) (fun _ _ _ _ _ _ h _ => h.elim)
-      (fun _ _ _ _ _ _ h _ => h.elim)
-      (fun _ _ _ _ h => h.elim) (fun _ _ _ _ h => h.elim) (fun _ _ _ _ h => h.elim)
-      _ _ _ _ (by dsimp only [lkSfV2AccelCbSpec]; simp only [true_or, ↓reduceIte, and_self])
+  have hLiveHit : witV2LiveΨ 0x80000240#64 [i64, i64, i64, i64] [i64]
+      (0#64, 0#64, 0#64, 0#64, ()) ∅ (fun (r, ()) m' => r = 0#64 ∧ m' = ∅)
+      (fun _ _ _ _ => False) :=
+    sfV2CanonΨ1b_nonvacuous_null lkSfRtLiveMod witBudL2Mod witV2SemL2 witV2ExecΨ witV2Ro rfl
+  have hV1Miss : ¬ sfCanonΨ1b lkSfRtLiveMod witBudL2Mod witV2SemL2 true witV2Ro
+      0x80000240#64 [i64, i64, i64, i64] [i64] (0#64, 0#64, 0#64, 0#64, ()) ∅
+      (fun (r, ()) m' => r = 0#64 ∧ m' = ∅) (fun _ _ _ _ => False) := by
+    rintro ⟨_, _, hAddr, _⟩; dsimp only [witV2Ro] at hAddr; cases hAddr
   have hStep : sfTcNonRecDepth + kBudget 0 128 6 0 ≤ 26 * 129 := by
     have h := sfTcSound_steps_le_C 0 128 6 (by decide)
     rw [sfTcSoundBudgetC_zero] at h; omega
   exact ⟨sfTcSoundBudgetC_zero, hStep, by decide, by decide, by decide, by decide, by decide,
+    Or.inl (by dsimp only [bvSolveVerifiedBin]; decide),
     bvSolve_universal_alignedSlabIndep_uncond ByteArray.empty ByteArray.empty 4096 (by decide),
     bvSolve_universal_qbe3WpSingleton ByteArray.empty ByteArray.empty 4096 (by decide),
     (fun _ hmem => nativeBinRcSpecCore_of_alignedSlabIndep bvSolveVerifiedBin
-      bvSolve_universal_alignedSlabIndep hmem), witV2_is_ba_mk_hit, witV2_is_ba_mk_miss, hAccNull,
+      bvSolve_universal_alignedSlabIndep hmem), witV2_is_ba_mk_hit, witV2_is_ba_mk_miss,
+    hLiveHit, hV1Miss,
     hSync.1 (14#32, ()) ∅ (fun (r, ()) m' => r = 16#32 ∧ m' = ∅) (fun _ _ _ _ => False)
       ⟨by decide, rfl⟩,
     hAd4⟩
@@ -502,6 +525,8 @@ end
 
 #assert_std3 witV2Ro
 #assert_std3 witV2SemL2
+#assert_std3 witV2ExecΨ
+#assert_std3 witV2LiveΨ
 #assert_std3 witV2BaMkBytes
 #assert_std3 witV2BaMkEnv
 #assert_std3 nv_univV2AccelSound_zero_hyp

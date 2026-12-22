@@ -90,6 +90,7 @@ disjunction of all `4` valid acceleration hits of `lk_sf_v2_accel_cb` (4-arg Nat
       TrExprS env lkenv lps Δ (lkMkEvalNativeBinRcApp C bvSolveVerifiedBin b0 b1 workCap h)
         (vMkEvalNativeBinRcApp C bvSolveVerifiedBin b0 b1 workCap h'))) ∨
   (∃ (symBs : List UInt8) (b0 b1 : ByteArray) (workCap : Nat) (h : LkExpr) (rc : UInt64),
+    V2SymMatchesBin symBs bvSolveVerifiedBin ∧
     eE = lkV2Nb5TriggerExpr evalWpName C symBs b0 b1 workCap h ∧
     b0.size + b1.size + workCap ≤ qbe3MaxBytes ∧
     lkQbe3ProofGateB8 bud env lkenv true h
@@ -175,9 +176,9 @@ theorem lk_sf_v2_accel_cb_defEq_sound (ro : RoState) (Γ : Env) (Ψ : CodeSpecEn
           (evalNativeBinRc_eq_of_alignedSlabIndep hSl hwpSem).symm) hhWf
     exact ⟨C.lkUInt64 rc, vMkEvalNativeBinRcApp C bvSolveVerifiedBin b0 b1 workCap h',
       C.vUInt64 rc, C.vUInt64Type, hdefB, heEq ▸ hLkDef⟩
-  · obtain ⟨symBs, b0, b1, workCap, h, rc, heEq, hfit, hgate, hrcMatch, _, _, _, _, _⟩ := h5
+  · obtain ⟨symBs, b0, b1, workCap, h, rc, hSym, heEq, hfit, hgate, hrcMatch, _, _, _, _, _⟩ := h5
     obtain ⟨_, h', _, _, hdefB, hLkDef⟩ :=
-      v2Nb5_cb_sound_bvSolve_bounded8 hPF5 hfit hgate hrcMatch
+      v2Nb5_cb_sound_bvSolve_bounded8 hPF5 hSym hfit hgate hrcMatch
     exact ⟨lkV2Nb5OutExpr rc, vV2Nb5TriggerExpr evalWpName C symBs b0 b1 workCap h',
       vV2Nb5OutExpr rc, vV2Nb5OutType, hdefB, heEq ▸ hLkDef⟩
   · obtain ⟨prog, inBuf, scrLen, fuel, rc, outBuf, h, heEq, hgate, hEx, _, _, _, _, _⟩ := hMv2
@@ -291,9 +292,10 @@ theorem sfV2Accel_strictModeVAccelSound
         (fun hwpSem => (hrcMatch rcSl hSl).trans
           (evalNativeBinRc_eq_of_alignedSlabIndep hSl hwpSem).symm) hhWf
     exact hLift C.vUInt64Type_wf hdefB (heEq ▸ htrApp h' htrH) hrLive hlcR hcohR htrR
-  · obtain ⟨symBs, b0, b1, workCap, h, rc, heEq, hfit, hgate, hrcMatch, hrLive, hlcR, hcohR,
+  · obtain ⟨symBs, b0, b1, workCap, h, rc, hSym, heEq, hfit, hgate, hrcMatch, hrLive, hlcR, hcohR,
       htrR, htrApp⟩ := h5
-    obtain ⟨_, h', _, htrH, hdefB, _⟩ := v2Nb5_cb_sound_bvSolve_bounded8 hPF5 hfit hgate hrcMatch
+    obtain ⟨_, h', _, htrH, hdefB, _⟩ :=
+      v2Nb5_cb_sound_bvSolve_bounded8 hPF5 hSym hfit hgate hrcMatch
     have hNatTyWf : vV2Nb5OutType.WF 0 0 := by
       refine ⟨?_, trivial⟩
       intro _ hm; cases hm
