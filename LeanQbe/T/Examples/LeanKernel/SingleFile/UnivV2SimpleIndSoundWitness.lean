@@ -26,17 +26,20 @@ functions of `lkSfV2SimpleIndMod`:
 1. **Exact `MR 123` Pass-1 Plain Budget (`M = 0, fl = 128`, `26 * 129 = 3354`)**;
 2. **Live Compiled `lk_sf_v2_tc_err_to_ad_err` (`1/32`)** (`14#32 ↦ 16#32`) and **Live Compiled
    `lk_sf_v2_ad_add_inductive` (`32/32`)** in `sfV2IndCanonΓ` on concrete `Mem 64` (exercising the
-   null-`rt` `rc = 13#32` error path writing `13#32` to `*out_err`);
+   null-`tc_ctx` (`tc_ctx = 0#64`) `rc = 13#32` error path writing `13#32` to `*out_err`);
 3. **Regime A (Large-Elim `False : Prop`, `recUvars = 1`)**: `AddDeclCastB`, `WFStd3CastB`, and
    `TrEnvCastB` via `v2Ind_direct_wfStd3CastB_trEnvCastB`;
 4. **Regime B (`Prop`-Impredicative `PBool : Prop`, `¬ CanLargeElim`, `rv.rules = []`)**:
    `AddDeclCastB`, `WFStd3CastB`, and **literal `TrEnvCastB` with empty `rec` rules** via
    `v2Ind_direct_wfStd3CastB_trEnvCastB`;
 5. **Regime C (`Prop`-Impredicative `False : Prop`, `CanLargeElim`, `rv.rules = []`)**:
-   `AddDeclCastB`, `WFStd3CastB`, `SemHierarchy` `Model`, and `HasTypeCastB` for `False.rec` via
+   `AddDeclCastB`, `WFStd3CastB`, `SemHierarchy` `Model`, `witFalseEnvC` (`rv.rules = []`,
+   `rv.k = false`), and `HasTypeCastB` for `False.rec` at `u = 0` via
    `v2Ind_smallElim_emptyRules_wfStd3CastB_model_sound`;
 6. **End-to-End `Sort 0..8` Consistency**: `lk_sf_v2_ad_add_inductive_wfStd3CastB_consistent_sort8`
-   (`0` inhabitants of `False`, `<= std3`) + honest `Box.{u}` obstruction!
+   instantiated on explicit `witFalse_wfb7` + error-path `hExec0` (`rc = 0 → InductWFB` extraction
+   deferred to `S2-C2`, matching `UnivV2SimpleIndSoundTop`; `0` inhabitants of `False`, `<= std3`)
+   + honest `Box.{u}` obstruction!
 -/
 
 set_option autoImplicit false
@@ -694,7 +697,10 @@ private theorem witFalse_regimeC_sound :
         OneCtorProjSem H budSub' env' M' oc') ∧
     (∃ rv : LkRecursorVal,
       witFalseEnvC.find? (vNameToLkName canonFalseDecl.types[0].name.mkRec) = some (.recInfo rv) ∧
-      rv.rules = [] ∧ rv.k = false) := by
+      rv.rules = [] ∧ rv.k = false ∧
+      HasTypeCastB (fun k => k ≤ 8) budSub' env' oc' 0 (fun _ => 0) []
+        (.const canonFalseDecl.types[0].name.mkRec [.zero])
+        ((canonFalseDecl.recTypeExpr 0 canonFalseDecl.types[0]).instL [.zero])) := by
   have hTr0 : TrEnvCastB (fun k => k ≤ 8) VBudget.empty VBudget.empty Spec.VEnv.empty
       (fun _ _ _ _ _ _ => False) {} := trEnvCastB_empty rfl (fun _ _ h => h)
   have hInd : ∃ iv : LkInductiveVal, witFalseEnvC.find? witFalseLkIt.name = some (.inductInfo iv) ∧
@@ -742,8 +748,11 @@ private theorem witFalse_regimeC_sound :
   have hS := v2Ind_smallElim_emptyRules_wfStd3CastB_model_sound (lkenv' := witFalseEnvC)
     (lkIt := witFalseLkIt) hTr0 rfl rfl witFalse_wfb8 witFalse_std rfl hInd
     (fun _ _ _ h => by cases h) hRec
-  obtain ⟨rv, hrv, hrr, hrk, _⟩ := hS.2.2.2.2.2.2
-  exact ⟨hS.1, hS.2.1, hS.2.2.2.1, ⟨rv, hrv, hrr, hrk⟩⟩
+  obtain ⟨rv, hrv, hrr, hrk, _, hTy⟩ := hS.2.2.2.2.2.2
+  have hOkRec : (addInductBudget (InBound := fun k => k ≤ 8) VBudget.empty canonFalseDecl
+      (fun _ => True)).okConst canonFalseDecl.types[0].name.mkRec [0] := by
+    simp [addInductBudget, canonFalseDecl, VInductDecl.indNames, elimUnivOfRec]
+  exact ⟨hS.1, hS.2.1, hS.2.2.2.1, ⟨rv, hrv, hrr, hrk, hTy (fun _ => 0) hOkRec⟩⟩
 
 public section
 
@@ -751,12 +760,15 @@ public section
 concretely instantiates `MR 123` Pass-1 Plain at **`M = 0, fl = 128`** (`maxB = 3354`) over real
 `554`-fn `lkSfRtLiveMod` + Tarjan-SCC `155`-fn `witV2L2Mod` + `32/32`-fn `lkSfV2SimpleIndMod`,
 executes compiled `lk_sf_v2_tc_err_to_ad_err` (`14#32 ↦ 16#32`) and compiled
-**`lk_sf_v2_ad_add_inductive`** (`tc_ctx = 0#64` writing `13#32` to `0x50000#64` in live `Mem 64`),
-instantiates ALL 3 `WFStd3CastB`-preservation regimes (**Regime A** Large-Elim `False`,
-**Regime B** `Prop`-impredicative `PBool` with `¬ CanLargeElim` and `rv.rules = []`, and
-**Regime C** `Prop`-impredicative `False` with `rv.rules = []` + `SemHierarchy` `Model`),
-verifies end-to-end **`Sort 0..8` consistency** (`0` inhabitants of `False`), and witnesses the
-sharp `Box.{u}` obstruction — all with **`0` hypotheses** (`isForall = false`)! -/
+**`lk_sf_v2_ad_add_inductive`** (`tc_ctx = 0#64` writing `13#32` to `0x50000#64` in live `Mem 64`)
+via `lk_sf_v2_ad_add_inductive_wfStd3CastB_consistent_sort8` instantiated on explicit
+`witFalse_wfb7` + error-path `hExec0` (`rc = 0 → InductWFB` extraction deferred to `S2-C2`,
+matching `UnivV2SimpleIndSoundTop`), instantiates ALL 3 `WFStd3CastB`-preservation regimes
+(**Regime A** Large-Elim `False`, **Regime B** `Prop`-impredicative `PBool` with `¬ CanLargeElim`
+and `rv.rules = []`, and **Regime C** `Prop`-impredicative `False` with `witFalseEnvC`,
+`rv.rules = []`, `rv.k = false`, `SemHierarchy` `Model`, and `HasTypeCastB` for `False.rec` at
+`u = 0`), verifies end-to-end **`Sort 0..8` consistency** (`0` inhabitants of `False`), and
+witnesses the sharp `Box.{u}` obstruction — all with **`0` hypotheses** (`isForall = false`)! -/
 theorem nv_univV2SimpleIndSound_zero_hyp :
     let mErr0 : Mem 64 := ([0, 0, 0, 0] : List UInt8).At 0x50000#64
     let Γcan := sfV2IndCanonΓ lkSfRtLiveMod witV2L2Mod witV2SemL2 witV2Ro
@@ -790,6 +802,14 @@ theorem nv_univV2SimpleIndSound_zero_hyp :
       ∃ M' : ConstInterp H,
         EnvModel H budFalse (canonFalseDecl.addInduct Spec.VEnv.empty) M' ∧
         HasAllStdHooks H (canonFalseDecl.addInduct Spec.VEnv.empty) M') ∧
+    (∃ rv : LkRecursorVal,
+      witFalseEnvC.find? (vNameToLkName canonFalseDecl.types[0].name.mkRec) =
+        some (.recInfo rv) ∧
+      rv.rules = [] ∧ rv.k = false ∧
+      HasTypeCastB (fun k => k ≤ 8) budFalse
+        (canonFalseDecl.addInduct Spec.VEnv.empty) ocFalse 0 (fun _ => 0) []
+        (.const canonFalseDecl.types[0].name.mkRec [.zero])
+        ((canonFalseDecl.recTypeExpr 0 canonFalseDecl.types[0]).instL [.zero])) ∧
     ¬ v2PolyEtaBoxDecl.CanLargeElim := by
   let mErr0 : Mem 64 := ([0, 0, 0, 0] : List UInt8).At 0x50000#64
   have hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod witV2Ro) (sfCanonΓL1 lkSfRtLiveMod witV2Ro) :=
@@ -823,6 +843,7 @@ theorem nv_univV2SimpleIndSound_zero_hyp :
       ⟨by decide, rfl⟩,
     hCons, hRegA.2.2.1, hRegB.2.2.1,
     fun H => let ⟨M', h1, _, h3, _, _⟩ := hRegC.2.2.1 H; ⟨M', h1, h3⟩,
+    hRegC.2.2.2,
     v2Ind_obstruct_polyEtaBox_vs_canLargeElim.2⟩
 
 end
