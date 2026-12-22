@@ -39,7 +39,7 @@ def RelRegOrMem.usedLabels : RelRegOrMem → List Label
   | .mem a => a.usedLabels
 
 def Operation.usedLabels {w} : Operation w → List Label
-  | .mov d o | .add d o | .adc d o | .sub d o | .sbb d o | .and d o | .or d o | .xor d o
+  | .mov d o | .movbe d o | .add d o | .adc d o | .sub d o | .sbb d o | .and d o | .or d o | .xor d o
   | .cmp d o | .test d o | .bt d o | .bts d o | .btr d o | .btc d o => d.usedLabels ++ o.usedLabels
   | .movsx d m | .movzx d m => d.usedLabels ++ m.usedLabels
   | .push o => o.usedLabels

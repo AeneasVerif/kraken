@@ -474,6 +474,10 @@ set_option maxHeartbeats 1000000
   (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) : Effects :=
   match (generalizing := false) (motive := Operation w → Effects) i with
   | .mov dst src => src.interp s p (fun val s => s.set dst val p next)
+  | .movbe dst src =>
+    src.interp s p (fun val s =>
+      let swapped := BitVec.ofLanes w .W8 fun i => val.lane 8 (w.bytes - 1 - i)
+      s.set dst swapped p next)
   | .movsx dst src => src.interp s p (fun val s => s.set dst (val.signExtend _) p next)
   | .movzx dst src => src.interp s p (fun val s => s.set dst (val.zeroExtend _) p next)
   | .cbw =>

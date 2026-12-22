@@ -665,7 +665,8 @@ private def delabOperation (aw : Width) (w? : Option Width) : X64DelabM (TSyntax
   | Operation.adc  _ _ _ => delabBinOp "adc"  aw w?
   | Operation.sub  _ _ _ => delabBinOp "sub"  aw w?
   | Operation.sbb  _ _ _ => delabBinOp "sbb"  aw w?
-  | Operation.mov  _ _ _ => delabBinOp "mov"  aw w?
+  | Operation.mov   _ _ _ => delabBinOp "mov"   aw w?
+  | Operation.movbe _ _ _ => delabBinOp "movbe" aw w?
   | Operation.xor  _ _ _ => delabBinOp "xor"  aw w?
   | Operation.and  _ _ _ => delabBinOp "and"  aw w?
   | Operation.or   _ _ _ => delabBinOp "or"   aw w?

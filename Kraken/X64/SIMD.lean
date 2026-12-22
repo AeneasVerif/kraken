@@ -26,6 +26,39 @@ def Tuple.get {α : Type} : {n : Nat} → Tuple α n → Fin n → α
   | _ + 2, (a, _), ⟨0, _⟩ => a
   | _ + 2, (_, t), ⟨i + 1, h⟩ => Tuple.get t ⟨i, Nat.lt_of_succ_lt_succ h⟩
 
+/-- A scalar or vector register width. -/
+inductive AnyWidth | W8 | W16 | W32 | W64 | W128 | W256 | W512
+  deriving Repr, DecidableEq
+
+@[simp, reducible] def AnyWidth.bits : AnyWidth → Nat
+  | W8 => 8 | W16 => 16 | W32 => 32 | W64 => 64 | W128 => 128 | W256 => 256 | W512 => 512
+
+/-- A scalar width as an `AnyWidth`. -/
+@[simp, reducible] def Width.toAnyWidth : Width → AnyWidth
+  | .W8 => .W8 | .W16 => .W16 | .W32 => .W32 | .W64 => .W64
+
+/-- A vector width as an `AnyWidth`. -/
+@[simp, reducible] def AvxWidth.toAnyWidth : AvxWidth → AnyWidth
+  | .W128 => .W128 | .W256 => .W256 | .W512 => .W512
+
+instance : Coe Width AnyWidth := ⟨Width.toAnyWidth⟩
+instance : Coe AvxWidth AnyWidth := ⟨AvxWidth.toAnyWidth⟩
+
+@[simp, grind =] theorem Width.toAnyWidth_bits (w : Width) : w.toAnyWidth.bits = w.bits := by
+  cases w <;> rfl
+
+@[simp, grind =] theorem AvxWidth.toAnyWidth_bits (w : AvxWidth) : w.toAnyWidth.bits = w.bits := by
+  cases w <;> rfl
+
+instance {w : Width} : Coe (BitVec w.toAnyWidth.bits) (BitVec w.bits) :=
+  ⟨BitVec.cast w.toAnyWidth_bits⟩
+
+instance {w : AvxWidth} : Coe (BitVec w.toAnyWidth.bits) (BitVec w.bits) :=
+  ⟨BitVec.cast w.toAnyWidth_bits⟩
+
+@[grind .] theorem Width.bits_ge_8 (w : Width) : 8 ≤ w.bits := by
+  cases w <;> decide
+
 /-- The widths a vector register can be cut into. -/
 inductive LaneWidth | W8 | W16 | W32 | W64 | W128 | W256
   deriving Repr, DecidableEq
@@ -44,10 +77,10 @@ inductive LaneWidth | W8 | W16 | W32 | W64 | W128 | W256
     w.toLaneWidth.bits < simdW.bits := by
   cases w <;> cases simdW <;> decide
 
-theorem LaneWidth.bits_mul_div (laneW : LaneWidth) (simdW : AvxWidth)
-    (h : laneW.bits ≤ simdW.bits) :
-    laneW.bits * (simdW.bits / laneW.bits) = simdW.bits := by
-  cases laneW <;> cases simdW <;> simp_all
+theorem LaneWidth.bits_mul_div (laneW : LaneWidth) (w : AnyWidth)
+    (h : laneW.bits ≤ w.bits) :
+    laneW.bits * (w.bits / laneW.bits) = w.bits := by
+  cases laneW <;> cases w <;> simp_all
 
 /-- A vector of `simdW` bits unpacked into lanes of `laneW` bits, from the lowest lane up.
 
@@ -117,17 +150,18 @@ def _root_.BitVec.toLanes (laneW : LaneWidth) {simdW : AvxWidth} (x : BitVec sim
     (h : laneW.bits < simdW.bits := by grind) : Lanes laneW simdW :=
   Lanes.ofFn laneW simdW (fun i => x.extractLsb' (laneW.bits * i) laneW.bits) h
 
-/-- The vector of `simdW` bits whose lane `i` of `laneW` bits is `f i`. -/
-@[irreducible] def _root_.BitVec.ofLanes (simdW : AvxWidth) (laneW : LaneWidth)
-    (f : Fin (simdW.bits / laneW.bits) → BitVec laneW.bits)
-    (h : laneW.bits ≤ simdW.bits := by grind) : BitVec simdW.bits :=
-  BitVec.cast (by simp [LaneWidth.bits_mul_div laneW simdW h]) <|
-    BitVec.flattenList ((List.finRange (simdW.bits / laneW.bits)).map f).reverse
+/-- The bitvector of `w` bits whose lane `i` of `laneW` bits is `f i`. -/
+@[irreducible] def _root_.BitVec.ofLanes (w : AnyWidth) (laneW : LaneWidth)
+    (f : Fin (w.bits / laneW.bits) → BitVec laneW.bits)
+    (h : laneW.bits ≤ w.bits := by grind) : BitVec w.bits :=
+  BitVec.cast (by simp [LaneWidth.bits_mul_div laneW w h]) <|
+    BitVec.flattenList ((List.finRange (w.bits / laneW.bits)).map f).reverse
 
 /-- The vector with the given lanes. -/
 def Lanes.toBitVec {laneW : LaneWidth} {simdW : AvxWidth} (l : Lanes laneW simdW) :
     BitVec simdW.bits :=
-  BitVec.ofLanes simdW laneW l.get (Nat.le_of_lt l.bits_lt)
+  BitVec.ofLanes simdW laneW (fun i => l.get (i.cast (by rw [AvxWidth.toAnyWidth_bits])))
+    (by rw [AvxWidth.toAnyWidth_bits]; exact Nat.le_of_lt l.bits_lt)
 
 /-- The four dwords of an xmm register's value, from the lowest up. -/
 def _root_.BitVec.toBitVec32x4 (x : BitVec 128) : Lanes .W32 .W128 := x.toLanes .W32
@@ -220,7 +254,7 @@ def _root_.BitVec.permute2 {w : AvxWidth} (laneW : LaneWidth) (idx a b : BitVec 
   BitVec.ofLanes w laneW (fun j =>
     let index := (idx.lane c j).toNat
     let table := if index &&& tableBit == 0 then a else b
-    table.lane c (index &&& laneMask)) h
+    table.lane c (index &&& laneMask))
 
 /-- Lanes of `laneW` bits of `a` and `b` interleaved, within each 16-byte block: those of the
 block's low half, or of its high half if `high`. Each lane of `a` is followed by the same lane of
@@ -231,7 +265,7 @@ def _root_.BitVec.unpack {w : AvxWidth} (laneW : LaneWidth) (high : Bool) (a b :
   let half := 64 / c
   BitVec.ofLanes w laneW (fun ⟨i, _⟩ =>
     let source := if i % 2 == 0 then a else b
-    source.lane c (2 * half * (i / (2 * half)) + (if high then half else 0) + i % (2 * half) / 2)) h
+    source.lane c (2 * half * (i / (2 * half)) + (if high then half else 0) + i % (2 * half) / 2))
 
 /-- Each 128-bit half picked by four bits of `imm`, the low four for the low half.
 

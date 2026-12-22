@@ -580,6 +580,7 @@ def elabBinOp : String → TermElabM Expr
   | "sub"            => pure (mkConst ``Operation.sub)
   | "sbb"            => pure (mkConst ``Operation.sbb)
   | "mov" | "movabs" => pure (mkConst ``Operation.mov)
+  | "movbe"          => pure (mkConst ``Operation.movbe)
   | "xor"            => pure (mkConst ``Operation.xor)
   | "and"            => pure (mkConst ``Operation.and)
   | "or"             => pure (mkConst ``Operation.or)

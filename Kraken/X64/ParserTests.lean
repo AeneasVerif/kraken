@@ -676,6 +676,12 @@ info: ⸨prog|
   cdq
   cqo
   cqo
+  movbew (%rsp), %ax
+  movbew %ax, (%rsp)
+  movbel (%rsp), %eax
+  movbel %eax, (%rsp)
+  movbeq (%rsp), %rax
+  movbeq %rax, (%rsp)
   vmovaps %ymm0, %ymm1
   vmovdqa %ymm3, %ymm4
   vmovdqu (%rsp), %zmm6
@@ -725,6 +731,12 @@ info: ⸨prog|
   cltd
   cqo
   cqto
+  movbe (%rsp), %ax
+  movbew %ax, (%rsp)
+  movbe (%rsp), %eax
+  movbel %eax, (%rsp)
+  movbe (%rsp), %rax
+  movbeq %rax, (%rsp)
   vmovaps %ymm0, %ymm1
   vmovdqa %ymm3, %ymm4
   vmovdqu (%rsp), %zmm6
