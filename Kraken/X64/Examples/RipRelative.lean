@@ -7,7 +7,7 @@ meta import Kraken.X64.Semantics
 public import Kraken.X64.Sep
 
 open Kraken (WellFormedLayout Labels label! label?_eq_some_addrOf)
-open Kraken.X64.Parser
+open Kraken.X64 Kraken.X64.Parser
 
 public section
 

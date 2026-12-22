@@ -5,7 +5,7 @@ public import Kraken.X64.OmniSemantics
 import Kraken.X64.Parser
 
 open Kraken (WellFormedLayout)
-open Kraken.X64.Parser
+open Kraken.X64 Kraken.X64.Parser
 
 public section
 

@@ -6,6 +6,7 @@ import Kraken.X64.Parser
 import Kraken.X64.Semantics
 
 open Kraken (Layout WellFormedLayout)
+open Kraken.X64
 open Kraken.X64.Parser
 
 private def kprologueTestProgram : Program := []

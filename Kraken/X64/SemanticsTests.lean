@@ -8,6 +8,7 @@ meta import Kraken.X64.Parser
 import Kraken.Tactics
 
 open Kraken (Labels)
+open Kraken.X64
 
 /-! Concrete-evaluation tests of semantics that the native asm tests can't observe. -/
 
