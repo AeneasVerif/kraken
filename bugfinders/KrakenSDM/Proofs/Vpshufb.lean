@@ -5,6 +5,8 @@ public import KrakenSDM.Proofs.Shuffle
 public import KrakenSDM.Coverage
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # AVX `vpshufb`
 

@@ -4,6 +4,8 @@ public import KrakenSDM.Proofs.Imul
 public import KrakenSDM.Proofs.BitCount
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # `div` and `idiv`
 

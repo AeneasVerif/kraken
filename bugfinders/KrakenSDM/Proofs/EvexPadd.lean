@@ -5,6 +5,8 @@ public import KrakenSDM.Proofs.Vpermi2
 public import KrakenSDM.Proofs.MaskedMemE
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # AVX-512 `vpaddb`, `vpaddw` and `vpaddq` (EVEX)
 

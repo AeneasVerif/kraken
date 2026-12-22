@@ -4,6 +4,8 @@ public import KrakenSDM.Proofs.Vpshufb
 public import KrakenSDM.Proofs.SseInt
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # VEX `vpadd` (byte, word, qword lanes), `vpand`, `vpandn`, `vpor` and `vpxor`
 

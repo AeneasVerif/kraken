@@ -2,6 +2,8 @@ module
 
 public import KrakenSDM.Proofs.Vpshufb
 
+open Kraken.X64
+
 /-!
 # The spec's unpack loops
 

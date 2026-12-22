@@ -9,6 +9,8 @@ public import KrakenSDM.Proofs.Address
 public import KrakenSDM.Proofs.Glue
 public import KrakenSDM.Proofs.Alu
 
+open Kraken.X64
+
 /-!
 # Two-operand ALU operations with register operands
 

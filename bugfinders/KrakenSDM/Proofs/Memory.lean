@@ -4,6 +4,8 @@ public import KrakenSDM.Statement
 public import KrakenSDM.Proofs.Operands
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # Memory and instruction fetch (layer L2)
 

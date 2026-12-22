@@ -5,6 +5,8 @@ public import KrakenSDM.Proofs.AddImm
 public import KrakenSDM.Proofs.Nop
 public import KrakenSDM.Proofs.Bswap
 
+open Kraken.X64
+
 /-!
 # `xchg`
 

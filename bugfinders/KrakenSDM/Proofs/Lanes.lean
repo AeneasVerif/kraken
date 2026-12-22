@@ -2,6 +2,8 @@ module
 
 public import Kraken.X64.SIMD
 
+open Kraken.X64
+
 /-!
 # Kraken's lane helpers
 

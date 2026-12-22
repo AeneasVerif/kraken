@@ -2,6 +2,8 @@ module
 
 public import Kraken.X64.Syntax
 
+open Kraken.X64
+
 /-!
 # Processor features an instruction assumes
 
@@ -43,7 +45,7 @@ def Features.all : Features := { avx512 := true, sha := true, adx := true, bmi2 
 /-- The features a vector instruction needs. Legacy SSE needs none (`Inv` already assumes SSE).
 Every VEX or EVEX instruction needs AVX-512, VEX ones included: Kraken clears a register's bits up
 to 511 on a VEX write, which the spec does only with `XCR0.ZMM_Hi256` and `XCR0.Hi16_ZMM` set. -/
-def _root_.AvxOperation.features {w} : AvxOperation w → Features
+def _root_.Kraken.X64.AvxOperation.features {w} : AvxOperation w → Features
   | .movups .. | .movaps .. | .subps .. | .addps .. | .movdqu .. | .movdqa .. | .padd .. | .pshufb ..
   | .pshufd .. | .palignr .. | .pblendw .. | .psll .. | .psrl .. => {}
   | .pand .. | .pandn .. | .por .. | .pxor .. => {}
@@ -59,7 +61,7 @@ def _root_.AvxOperation.features {w} : AvxOperation w → Features
   | .vpunpckl .. | .vpunpckh .. | .vperm2i128 .. => { avx512 := true }
 
 /-- The processor features instruction `i` assumes. -/
-def _root_.Instr.features : Instr → Features
+def _root_.Kraken.X64.Instr.features : Instr → Features
   | .regular _ _ (.adcx ..) | .regular _ _ (.adox ..) => { adx := true }
   | .regular _ _ (.mulx ..) | .regular _ _ (.rorx ..) | .regular _ _ (.shlx ..) | .regular _ _ (.shrx ..)
   | .regular _ _ (.sarx ..) => { bmi2 := true }

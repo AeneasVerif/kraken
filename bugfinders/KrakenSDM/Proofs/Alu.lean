@@ -7,6 +7,8 @@ public import KrakenSDM.Proofs.InstrEqns
 public import Lean
 public meta import Lean
 
+open Kraken.X64
+
 /-!
 # Two-operand ALU operations
 

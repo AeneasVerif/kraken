@@ -5,6 +5,8 @@ public import KrakenSDM.Proofs.DecodeEvex
 public import KrakenSDM.Proofs.MaskedMem
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # AVX-512 `vmovdqu32` and `vmovdqa32` (EVEX)
 
@@ -315,7 +317,7 @@ structure EvexMovForm (f : FormName) (mem : Bool) : Prop where
   memory : f.encoding.memory = mem
   w0 : (f.encoding.vex.getD { L := none, W := none, z := none }).W.getD false = false
 
-theorem _root_.RegMm.num_lt32 (r : RegMm) : r.num < 32 := by cases r <;> decide
+theorem _root_.Kraken.X64.RegMm.num_lt32 (r : RegMm) : r.num < 32 := by cases r <;> decide
 
 /-- What `encode` gives for an EVEX move between registers (`EvexMov.rows`): the destination in
 `ModRM.reg` (`rrLoad`) or in `ModRM.r/m` (`rrStore`), laid out as `decodeForm_run_evex` needs. -/
@@ -665,15 +667,15 @@ theorem evexMovLoad_step (aw : AvxWidth) (align : Bool) (d : RegMm) (σ : St) (h
       run_pure, Outcome.bind, Outcome.bind_assoc] <;> rfl
 
 /-- The number of 32-bit elements of an `aw`-bit vector. -/
-def _root_.AvxWidth.elems : AvxWidth → Nat | .W128 => 4 | .W256 => 8 | .W512 => 16
+def _root_.Kraken.X64.AvxWidth.elems : AvxWidth → Nat | .W128 => 4 | .W256 => 8 | .W512 => 16
 
-theorem _root_.AvxWidth.elems_cases (aw : AvxWidth) : aw.elems = 4 ∨ aw.elems = 8 ∨ aw.elems = 16 := by
+theorem _root_.Kraken.X64.AvxWidth.elems_cases (aw : AvxWidth) : aw.elems = 4 ∨ aw.elems = 8 ∨ aw.elems = 16 := by
   cases aw <;> simp [AvxWidth.elems]
 
-theorem _root_.AvxWidth.bits_elems (aw : AvxWidth) : aw.bits = 8 * (4 * aw.elems) := by cases aw <;> rfl
-theorem _root_.AvxWidth.bytes_elems (aw : AvxWidth) : aw.bytes = 4 * aw.elems := by cases aw <;> rfl
-theorem _root_.AvxWidth.bits_int (aw : AvxWidth) : (aw.bits : Int) = ((4 * aw.elems : Nat) : Int) * 8 := by cases aw <;> rfl
-theorem _root_.AvxWidth.bits_int' (aw : AvxWidth) : (aw.bits : Int) = ((aw.bytes : Nat) : Int) * 8 := by cases aw <;> rfl
+theorem _root_.Kraken.X64.AvxWidth.bits_elems (aw : AvxWidth) : aw.bits = 8 * (4 * aw.elems) := by cases aw <;> rfl
+theorem _root_.Kraken.X64.AvxWidth.bytes_elems (aw : AvxWidth) : aw.bytes = 4 * aw.elems := by cases aw <;> rfl
+theorem _root_.Kraken.X64.AvxWidth.bits_int (aw : AvxWidth) : (aw.bits : Int) = ((4 * aw.elems : Nat) : Int) * 8 := by cases aw <;> rfl
+theorem _root_.Kraken.X64.AvxWidth.bits_int' (aw : AvxWidth) : (aw.bits : Int) = ((aw.bytes : Nat) : Int) * 8 := by cases aw <;> rfl
 
 /-- `vmovdqa32`'s alignment check passes on an aligned address (and `vmovdqu32` has none). -/
 theorem evexAlign_det (align : Bool) (aw : AvxWidth) (σ : St) (h : Inv σ) (seg : Segment) (hseg : NullData seg)

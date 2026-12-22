@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Proofs.Jcc
 public import KrakenSDM.Proofs.String
 
+open Kraken.X64
+
 /-!
 # `jrcxz` and `jecxz`
 

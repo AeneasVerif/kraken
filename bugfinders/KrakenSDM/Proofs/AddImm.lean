@@ -2,6 +2,8 @@ module
 
 public import KrakenSDM.Proofs.Jcc
 
+open Kraken.X64
+
 /-!
 # `op r, imm`
 

@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Coverage
 public import KrakenSDM.Proofs.EvexPaddd
 
+open Kraken.X64
+
 /-!
 # `vshufps`
 

@@ -6,6 +6,8 @@ public import KrakenSDM.Proofs.AddImm
 public import KrakenSDM.Proofs.AddMem
 public import KrakenSDM.Proofs.Add8
 import all Kraken.Mem
+
+open Kraken.X64
 open KrakenSDM KrakenSDM.Spec
 @[expose] public section
 namespace KrakenSDM.Spec

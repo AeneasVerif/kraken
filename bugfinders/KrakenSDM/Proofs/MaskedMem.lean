@@ -1,6 +1,8 @@
 module
 public import KrakenSDM.Proofs.Xmm
 import all Kraken.Mem
+
+open Kraken.X64
 open KrakenSDM KrakenSDM.Spec
 /-!
 # EVEX masked vector memory accesses without a mask

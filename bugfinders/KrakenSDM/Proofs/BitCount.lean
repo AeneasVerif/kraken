@@ -4,6 +4,8 @@ public import KrakenSDM.Proofs.Adx
 public import KrakenSDM.Proofs.Cmov
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # `tzcnt`, `lzcnt`, `popcnt`, `bsr`, `bsf`
 

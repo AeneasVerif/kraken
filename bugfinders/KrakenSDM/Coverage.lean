@@ -4,6 +4,8 @@ public import KrakenSDM.Encodable
 public import Lean
 public meta import Lean
 
+open Kraken.X64
+
 /-!
 # What is covered
 
@@ -191,7 +193,7 @@ check_coverage opCoverage for Operation
 check_coverage avxCoverage for AvxOperation
 
 /-- An instruction's entry in the coverage table. -/
-def _root_.Instr.coverage : Instr → Coverage
+def _root_.Kraken.X64.Instr.coverage : Instr → Coverage
   | .regular _ _ op => ((opCoverage[op.ctorIdx]?).map (·.2)).getD .unmapped
   | .avx _ _ op => ((avxCoverage[op.ctorIdx]?).map (·.2)).getD .unmapped
 
@@ -574,7 +576,7 @@ none (an absolute address, or an index alone), with or without an index, or `rip
   scope, and AVX-512 `vinserti64x4` (EVEX, zmm) with a ymm register or 256-bit memory operand in
   scope as the inserted half, any constant as the immediate; from memory also at a 32-bit address size (`67` before the VEX/EVEX prefix), every operand
   `AddrExpr.inScope32` admits. -/
-def _root_.Instr.proved : Instr → Bool
+def _root_.Kraken.X64.Instr.proved : Instr → Bool
   | .regular .W64 w op => opProved w op
   | .avx .W64 w op => avxProved w op
   | .regular .W32 _ (.movs rep) | .regular .W32 _ (.stos rep) => !rep

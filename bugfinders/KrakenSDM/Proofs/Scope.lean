@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Scope
 import KrakenSDM.Proofs.InstrEqns
 
+open Kraken.X64
+
 /-!
 # The scope ledger is the complement of the scope
 

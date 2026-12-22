@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Statement
 public import KrakenSDM.Lemmas
 
+open Kraken.X64
+
 /-!
 # Bridging lemmas: Kraken's vocabulary and the spec model's
 

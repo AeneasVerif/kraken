@@ -6,6 +6,8 @@ public import KrakenSDM.Proofs.SseImm
 public import KrakenSDM.Proofs.EvexTern
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # `shlx`, `shrx`, `sarx`
 

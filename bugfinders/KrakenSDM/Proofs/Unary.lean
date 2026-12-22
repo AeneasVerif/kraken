@@ -5,6 +5,8 @@ public import KrakenSDM.Proofs.UnaryForms
 public import KrakenSDM.Proofs.Placeable
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # One-operand ALU operations: `inc`, `dec`, `neg`, `not`
 

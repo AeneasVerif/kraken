@@ -2,6 +2,8 @@ module
 
 public import KrakenSDM.Proofs.DecodeRun
 
+open Kraken.X64
+
 /-!
 # Form glue (layer L3)
 

@@ -2,6 +2,8 @@ module
 
 public import KrakenSDM.Proofs.Memory
 
+open Kraken.X64
+
 /-!
 # Decoding an encoder's bytes
 

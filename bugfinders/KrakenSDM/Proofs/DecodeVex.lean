@@ -2,6 +2,8 @@ module
 
 public import KrakenSDM.Proofs.Xmm
 
+open Kraken.X64
+
 /-!
 # The spec's decoder on the encoder's VEX encodings
 

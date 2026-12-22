@@ -2,6 +2,8 @@ module
 
 public import KrakenSDM.Encodable
 
+open Kraken.X64
+
 /-!
 # What is out of scope, and why
 
@@ -26,7 +28,7 @@ namespace KrakenSDM.Spec
 /-- The memory operands of an operation whose memory operands `Instr.inScope` checks at a 64-bit
 address size. No catch-all arm: a new constructor must be listed. `imul`'s destination is left
 out: only a register destination has an encoding, and `Instr.inScope` does not look at it. -/
-def _root_.Operation.memOperands {w} : Operation w → List AddrExpr
+def _root_.Kraken.X64.Operation.memOperands {w} : Operation w → List AddrExpr
   | .mov d s | .add d s | .adc d s | .sub d s | .sbb d s | .cmp d s | .test d s | .and d s | .or d s
   | .xor d s | .bt d s | .bts d s | .btr d s | .btc d s => d.mem?.toList ++ s.mem?.toList
   | .movsx d s | .movzx d s => d.mem?.toList ++ s.mem?.toList
@@ -43,7 +45,7 @@ def _root_.Operation.memOperands {w} : Operation w → List AddrExpr
   | .movs _ | .stos _ | .bswap _ | .cld | .std | .jcc _ _ | .jrcxz _ | .loop _ _ | .ret | .nop => []
 
 /-- The memory operands of a vector operation, as `Operation.memOperands`. -/
-def _root_.AvxOperation.memOperands {w} : AvxOperation w → List AddrExpr
+def _root_.Kraken.X64.AvxOperation.memOperands {w} : AvxOperation w → List AddrExpr
   | .movups d s | .vmovups d s | .movaps d s | .vmovaps d s | .vmovdqa d s | .subps d s | .addps d s
   | .movdqu d s | .movdqa d s | .padd _ d s | .pshufb d s | .pand d s | .pandn d s | .por d s
   | .pxor d s | .punpckl _ d s | .punpckh _ d s | .pshufd d s _ | .palignr d s _ | .pblendw d s _
@@ -61,7 +63,7 @@ def _root_.AvxOperation.memOperands {w} : AvxOperation w → List AddrExpr
 
 /-- The memory operand a `67` prefix (a 32-bit address size) applies to: the one the operation's
 encoding puts in `ModRM.r/m` (`rows32`), if it has one. No catch-all arm. -/
-def _root_.Operation.mem32? {w} : Operation w → Option AddrExpr
+def _root_.Kraken.X64.Operation.mem32? {w} : Operation w → Option AddrExpr
   | .mov d s | .add d s | .adc d s | .sub d s | .sbb d s | .cmp d s | .test d s | .and d s | .or d s
   | .xor d s | .bt d s | .bts d s | .btr d s | .btc d s => memOf? d s
   | .movsx d s | .movzx d s => movxMem? d s
@@ -78,7 +80,7 @@ def _root_.Operation.mem32? {w} : Operation w → Option AddrExpr
   | .movs _ | .stos _ | .bswap _ | .cld | .std | .jcc _ _ | .jrcxz _ | .loop _ _ | .ret | .nop => none
 
 /-- The memory operand a `67` prefix applies to, as `Operation.mem32?`. -/
-def _root_.AvxOperation.mem32? {w} : AvxOperation w → Option AddrExpr
+def _root_.Kraken.X64.AvxOperation.mem32? {w} : AvxOperation w → Option AddrExpr
   | .movups d s | .vmovups d s | .movaps d s | .vmovaps d s | .vmovdqa d s | .subps d s | .addps d s
   | .movdqu d s | .movdqa d s | .padd _ d s | .pshufb d s | .pand d s | .pandn d s | .por d s
   | .pxor d s | .punpckl _ d s | .punpckh _ d s | .pshufd d s _ | .palignr d s _ | .pblendw d s _
@@ -110,13 +112,13 @@ Each reason is one of three kinds, said in its docstring:
 
 /-- **Gap** (GAP-3). `xchg` with a memory operand: it locks implicitly, and the spec's locked access
 is not connected to Kraken's atomic `rmw` yet. The toolchain encodes it, so `xchg` is `.partial`. -/
-def _root_.Operation.lockedXchg {w} : Operation w → Bool
+def _root_.Kraken.X64.Operation.lockedXchg {w} : Operation w → Bool
   | .xchg (.mem _) _ => true
   | _ => false
 
 /-- **Gap** (GAPS.md, index, "Not mapped"). `prefetch` (kraken#336): the spec's `PREFETCHh` forms
 are not translated yet, so it has no encoder rows (`.unmapped`). -/
-def _root_.Operation.unmapped {w} : Operation w → Bool
+def _root_.Kraken.X64.Operation.unmapped {w} : Operation w → Bool
   | .prefetch _ _ => true
   | _ => false
 
@@ -124,13 +126,13 @@ def _root_.Operation.unmapped {w} : Operation w → Bool
 the packed shifts (`psllb`, `vpsrlb`: no such mnemonic; the spec's AVX10.2 byte shifts are EVEX
 only, and the toolchain rejects them), and `vpror` at byte and word lanes (AVX-512 has `vprord` and
 `vprorq` only). -/
-def _root_.AvxOperation.noLane {w} : AvxOperation w → Bool
+def _root_.Kraken.X64.AvxOperation.noLane {w} : AvxOperation w → Bool
   | .psll .W8 _ _ | .psrl .W8 _ _ | .vpsll .W8 _ _ _ | .vpsrl .W8 _ _ _ => true
   | .vpror .W8 _ _ _ | .vpror .W16 _ _ _ => true
   | _ => false
 
 /-- **No encoding** (GAPS.md, index, "Not mapped"). `vperm2i128` other than on ymm registers. -/
-def _root_.AvxOperation.noWidth : (w : AvxWidth) → AvxOperation w → Bool
+def _root_.Kraken.X64.AvxOperation.noWidth : (w : AvxWidth) → AvxOperation w → Bool
   | .W128, .vperm2i128 .. | .W512, .vperm2i128 .. => true
   | _, _ => false
 
@@ -140,7 +142,7 @@ def ripIndexed (ms : List AddrExpr) : Bool := ms.any (!·.inScope)
 
 /-- A string operation, `jrcxz` or `loop*`: the address size picks the registers they use
 (`RSI`/`ESI`, `RCX`/`ECX`, ...), so they have a `67` form without a memory operand. -/
-def _root_.Operation.usesAddrSize {w} : Operation w → Bool
+def _root_.Kraken.X64.Operation.usesAddrSize {w} : Operation w → Bool
   | .movs _ | .stos _ | .jrcxz _ | .loop _ _ => true
   | _ => false
 
@@ -174,7 +176,7 @@ def addrGap (ms : List AddrExpr) (usesAddrSize : Bool) (m32 : Option AddrExpr) :
 /-- The instructions outside `Instr.inScope`, by reason: exactly the complement of the scope
 (`scope_total`, `knownGap_not_inScope`, `Proofs/Scope.lean`). `Instr.excluded` is not here: those
 instructions are in scope, and the headline leaves them out by its hypothesis. -/
-def _root_.Instr.knownGap : Instr → Bool
+def _root_.Kraken.X64.Instr.knownGap : Instr → Bool
   | .regular aw _ op =>
     op.lockedXchg ||                                        -- gap: GAP-3
     op.unmapped ||                                          -- gap: `prefetch`

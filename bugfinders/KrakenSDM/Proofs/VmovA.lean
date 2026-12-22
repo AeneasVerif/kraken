@@ -4,6 +4,8 @@ public import KrakenSDM.Proofs.EvexMov
 public import KrakenSDM.Coverage
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # AVX `vmovaps` and `vmovdqa` (VEX)
 

@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Proofs.EvexMov
 public import KrakenSDM.Proofs.Vmovd
 
+open Kraken.X64
+
 /-!
 # `vmovd` and `vmovq` with EVEX (`xmm16` to `xmm31`)
 

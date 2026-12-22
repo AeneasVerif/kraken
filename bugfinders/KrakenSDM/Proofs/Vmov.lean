@@ -5,6 +5,8 @@ public import KrakenSDM.Proofs.SseImm
 public import KrakenSDM.Proofs.AddMem
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # `vmovdqu` and `vmovups`
 

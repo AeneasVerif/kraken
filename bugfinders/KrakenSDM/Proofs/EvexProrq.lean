@@ -5,6 +5,8 @@ public import KrakenSDM.Proofs.MaskedMemN
 public import KrakenSDM.Proofs.Placeable
 public import KrakenSDM.Coverage
 
+open Kraken.X64
+
 /-!
 # AVX-512 `vprorq` (EVEX)
 

@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Lemmas
 public import Kraken.X64.Semantics
 
+open Kraken.X64
+
 /-!
 # The floating-point environment against Lean's `Float32` and Kraken's `sseBinOp`
 

@@ -2,6 +2,8 @@ module
 
 public import KrakenSDM.Proofs.Add
 
+open Kraken.X64
+
 /-!
 # Memory operands (layer L2)
 

@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Proofs.ShiftSpec
 public import KrakenSDM.Proofs.Vpunpck
 
+open Kraken.X64
+
 /-!
 # AVX `vpsll` and `vpsrl` (VEX)
 

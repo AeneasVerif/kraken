@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Proofs.Pop
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # `movs` and `stos`
 

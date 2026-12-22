@@ -4,6 +4,8 @@ public import KrakenSDM.Proofs.Cmov
 public import KrakenSDM.Proofs.AddMem
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # `mov`
 

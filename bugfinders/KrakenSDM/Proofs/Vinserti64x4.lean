@@ -5,6 +5,8 @@ public import KrakenSDM.Proofs.Vpaddd
 public import KrakenSDM.Proofs.Vpshufb
 public import KrakenSDM.Proofs.Vpermi2
 
+open Kraken.X64
+
 /-!
 # AVX-512 `vinserti64x4` (EVEX)
 

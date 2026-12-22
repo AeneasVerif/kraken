@@ -4,6 +4,8 @@ public import KrakenSDM.Coverage
 public import KrakenSDM.Proofs.Vpermi2
 public import KrakenSDM.Proofs.Vpshufb
 
+open Kraken.X64
+
 /-!
 # AVX-512 `vpermi2b` and `vpermi2w` (EVEX)
 

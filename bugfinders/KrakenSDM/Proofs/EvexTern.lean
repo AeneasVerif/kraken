@@ -2,6 +2,8 @@ module
 
 public import KrakenSDM.Proofs.EvexMov
 
+open Kraken.X64
+
 /-!
 # AVX-512 `vpternlogd` (EVEX)
 

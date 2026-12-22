@@ -2,6 +2,8 @@ module
 
 public import KrakenSDM.Proofs.Movx
 
+open Kraken.X64
+
 /-!
 # `lea`
 

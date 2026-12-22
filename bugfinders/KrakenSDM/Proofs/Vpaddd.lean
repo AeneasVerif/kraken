@@ -4,6 +4,8 @@ public import KrakenSDM.Proofs.Vmovd
 public import KrakenSDM.Proofs.Sse
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # `vpaddd`
 

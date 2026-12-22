@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Proofs.Cmpish
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # `cmp` and `test`
 

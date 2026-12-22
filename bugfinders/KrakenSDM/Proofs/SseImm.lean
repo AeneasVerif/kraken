@@ -4,6 +4,8 @@ public import KrakenSDM.Proofs.Sse
 public import KrakenSDM.Proofs.AddImm
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # `palignr` and `pblendw`
 

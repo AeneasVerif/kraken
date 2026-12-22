@@ -4,6 +4,8 @@ public import KrakenSDM.Proofs.Witness
 public import KrakenSDM.Coverage
 public import Kraken.X64.PrintATT
 
+open Kraken.X64
+
 /-!
 # Differential testing: Kraken against the generated model of Intel's spec
 
@@ -912,7 +914,7 @@ def AddrExpr.ofInstr : Instr → Option AddrExpr
   | _ => none
 
 /-- The address size of `i`. -/
-def _root_.Instr.addrWidth : Instr → Width
+def _root_.Kraken.X64.Instr.addrWidth : Instr → Width
   | .regular aw _ _ | .avx aw _ _ => aw
 
 /-- Point a memory operand into the data memory, most of the time: choose the base register's
@@ -1239,12 +1241,12 @@ def place (i : Instr) (sl : Slots) (choice : Nat) :
 lane width or shift count the encoder does not know yet: not mapped to the spec, like the
 constructors `avxCoverage` lists as `.unmapped`. The encoder knows every lane width of them now
 (bytes of the shifts and bytes and words of `vpror` have no encoding, so are not in scope). -/
-def _root_.Instr.laneUnmapped : Instr → Bool
+def _root_.Kraken.X64.Instr.laneUnmapped : Instr → Bool
   | _ => false
 
 /-- Not mapped to the spec: its constructor (`.unmapped`, `.noSpec`, `.directive`), or its lane width
 (`Instr.laneUnmapped`). -/
-def _root_.Instr.notMapped (i : Instr) : Bool :=
+def _root_.Kraken.X64.Instr.notMapped (i : Instr) : Bool :=
   i.coverage == .unmapped || i.coverage == .noSpec || i.coverage == .directive || i.laneUnmapped
 
 def oneTest (st : Stats) (maxNotes : Nat) (src : Source := ownSource) (k : Nat := 0) : R Stats := do

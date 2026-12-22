@@ -2,6 +2,8 @@ module
 
 public import KrakenSDM.Proofs.EvexPsrld
 
+open Kraken.X64
+
 /-!
 # The spec's packed logical shifts at every lane width
 

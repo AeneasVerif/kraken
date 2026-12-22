@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Proofs.Xmm
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # `paddd`, `movdqa`, `movaps`, `movups` and `movdqu`
 

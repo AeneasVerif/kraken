@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Proofs.Mov
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # `mov` between the accumulator and a 64-bit absolute address (`moffs`)
 

@@ -1,6 +1,8 @@
 module
 public import KrakenSDM.Proofs.MaskedMem
 import all Kraken.Mem
+
+open Kraken.X64
 open KrakenSDM KrakenSDM.Spec
 /-!
 # EVEX masked vector loads without a mask, at any element size

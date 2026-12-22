@@ -5,6 +5,8 @@ public import KrakenSDM.Proofs.Vmov
 public import KrakenSDM.Proofs.Placeable
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # `mulx`
 

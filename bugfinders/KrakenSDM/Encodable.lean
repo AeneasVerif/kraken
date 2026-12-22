@@ -2,6 +2,8 @@ module
 
 public import KrakenSDM.Encode
 
+open Kraken.X64
+
 /-!
 # Which instructions have an encoding
 
@@ -25,47 +27,47 @@ namespace KrakenSDM.Spec
 
 /-- `r` can only be named with a REX prefix: `spl`, `bpl`, `sil`, `dil`, and `r8`..`r15` at any
 width. -/
-def _root_.Reg.needsRex {w} : Reg w → Bool
+def _root_.Kraken.X64.Reg.needsRex {w} : Reg w → Bool
   | .low r .W8 => 4 ≤ r.num
   | .low r _ => 8 ≤ r.num
   | _ => false
 
 /-- `ah`, `bh`, `ch` and `dh`, which cannot be named in an instruction with a REX prefix. -/
-def _root_.Reg.isHigh {w} : Reg w → Bool
+def _root_.Kraken.X64.Reg.isHigh {w} : Reg w → Bool
   | .low _ _ => false
   | _ => true
 
 /-- The memory operands in scope: every memory operand x86-64 can encode, that is, a base register
 with or without an index, no base (an absolute address, or an index alone) with or without an
 index, or `rip` without an index. `rip` with an index has no encoding at all. -/
-def _root_.AddrExpr.inScope (m : AddrExpr) : Bool :=
+def _root_.Kraken.X64.AddrExpr.inScope (m : AddrExpr) : Bool :=
   match m.base, m.idx with
   | some .rip, some _ => false
   | _, _ => true
 
 /-- An assembler accepts the memory operand: the index is not `rsp`, and the displacement's value
 fits in 32 bits (for `rip`, its value is already relative to the end of the instruction). -/
-def _root_.AddrExpr.ok (val : Val) (m : AddrExpr) : Bool :=
+def _root_.Kraken.X64.AddrExpr.ok (val : Val) (m : AddrExpr) : Bool :=
   m.idx.all (·.reg != .rsp) && fitsSigned 32 (val m.disp).toInt
 
 /-- The memory operand names `r8`..`r15` as base or index, which takes a REX prefix. -/
-def _root_.AddrExpr.needsRex (m : AddrExpr) : Bool :=
+def _root_.Kraken.X64.AddrExpr.needsRex (m : AddrExpr) : Bool :=
   (match m.base with | some (.reg b) => 8 ≤ b.num | _ => false) || m.idx.any (8 ≤ ·.reg.num)
 
-def _root_.RegOrMem.inScope {w} : RegOrMem w → Bool | .reg _ => true | .mem m => m.inScope
-def _root_.RegOrMem.ok {w} (val : Val) : RegOrMem w → Bool | .reg _ => true | .mem m => m.ok val
-def _root_.RegOrMem.needsRex {w} : RegOrMem w → Bool | .reg r => r.needsRex | .mem m => m.needsRex
-def _root_.RegOrMem.isHigh {w} : RegOrMem w → Bool | .reg r => r.isHigh | .mem _ => false
+def _root_.Kraken.X64.RegOrMem.inScope {w} : RegOrMem w → Bool | .reg _ => true | .mem m => m.inScope
+def _root_.Kraken.X64.RegOrMem.ok {w} (val : Val) : RegOrMem w → Bool | .reg _ => true | .mem m => m.ok val
+def _root_.Kraken.X64.RegOrMem.needsRex {w} : RegOrMem w → Bool | .reg r => r.needsRex | .mem m => m.needsRex
+def _root_.Kraken.X64.RegOrMem.isHigh {w} : RegOrMem w → Bool | .reg r => r.isHigh | .mem _ => false
 
-def _root_.RelRegOrMem.inScope : RelRegOrMem → Bool | .mem m => m.inScope | _ => true
+def _root_.Kraken.X64.RelRegOrMem.inScope : RelRegOrMem → Bool | .mem m => m.inScope | _ => true
 /-- A relative target is a 32-bit offset from the end of the instruction. -/
-def _root_.RelRegOrMem.ok (val : Val) : RelRegOrMem → Bool
+def _root_.Kraken.X64.RelRegOrMem.ok (val : Val) : RelRegOrMem → Bool
   | .rel c => fitsSigned 32 (val c).toInt
   | .reg _ => true
   | .mem m => m.ok val
 
-def _root_.AvxRegOrMem.inScope {w} : AvxRegOrMem w → Bool | .avx _ => true | .mem m => m.inScope
-def _root_.AvxShiftCount.inScope : AvxShiftCount → Bool | .imm8 _ => true | .regOrMem r => r.inScope
+def _root_.Kraken.X64.AvxRegOrMem.inScope {w} : AvxRegOrMem w → Bool | .avx _ => true | .mem m => m.inScope
+def _root_.Kraken.X64.AvxShiftCount.inScope : AvxShiftCount → Bool | .imm8 _ => true | .regOrMem r => r.inScope
 
 /-- The lane widths of the packed logical shifts (`psll`, `psrl`, `vpsll`, `vpsrl`): words,
 doublewords and quadwords (`pshiftForms`). -/
@@ -92,7 +94,7 @@ def immOk (w : Width) (v : Int64) : Bool :=
 operands as above; and at a 32-bit one (`addr32`), `movs`, `stos`, `jecxz` and `loop*`, and the instructions whose
 proofs cover it with a memory operand naming a register (`AddrExpr.inScope32`). These are encoded and run by the differential test; only those in
 `Instr.proved` (`Coverage.lean`) have theorems. -/
-def _root_.Instr.inScope : Instr → Bool
+def _root_.Kraken.X64.Instr.inScope : Instr → Bool
   | .regular .W64 _ (.add dst src) | .regular .W64 _ (.sub dst src) | .regular .W64 _ (.adc dst src)
   | .regular .W64 _ (.sbb dst src) | .regular .W64 _ (.and dst src) | .regular .W64 _ (.or dst src)
   | .regular .W64 _ (.xor dst src) | .regular .W64 _ (.cmp dst src) =>
@@ -357,7 +359,7 @@ def sseImmOk (val : Val) (dst : AvxDst .W128) (src : AvxRegOrMem .W128) (c : Con
 /-- An assembler accepts `i`, with its constants valued by `val`. A `jcc` target is the constant
 `relTo l`, the label's offset from the end of the instruction. Meaningful for instructions in
 scope. -/
-def _root_.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
+def _root_.Kraken.X64.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   match i with
   | .regular .W64 w (.add dst (.regOrMem src)) | .regular .W64 w (.sub dst (.regOrMem src))
   | .regular .W64 w (.adc dst (.regOrMem src)) | .regular .W64 w (.sbb dst (.regOrMem src))

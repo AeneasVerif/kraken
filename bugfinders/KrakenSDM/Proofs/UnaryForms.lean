@@ -2,6 +2,8 @@ module
 
 public import KrakenSDM.Proofs.Alu
 
+open Kraken.X64
+
 /-!
 # The forms of the one-operand operations
 

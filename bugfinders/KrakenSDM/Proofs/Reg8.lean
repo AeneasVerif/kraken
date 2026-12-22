@@ -2,6 +2,8 @@ module
 
 public import KrakenSDM.Proofs.AddImm
 
+open Kraken.X64
+
 /-!
 # 8-bit registers
 

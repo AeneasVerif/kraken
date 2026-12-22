@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Proofs.Shift
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # `shld` and `shrd`
 

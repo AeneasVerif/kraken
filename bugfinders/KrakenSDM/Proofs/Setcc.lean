@@ -6,6 +6,8 @@ public import KrakenSDM.Proofs.Jcc
 public import KrakenSDM.Proofs.Encodable
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # `setcc`
 

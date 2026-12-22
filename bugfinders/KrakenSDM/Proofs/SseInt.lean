@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Proofs.Vpaddd
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # `paddb`, `paddw`, `paddq`, `pand`, `pandn`, `por` and `pxor`
 

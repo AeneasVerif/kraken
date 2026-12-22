@@ -5,6 +5,8 @@ public import KrakenSDM.Proofs.Glue
 public import KrakenSDM.Proofs.AddrExpr
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # Two-operand ALU operations with a memory operand
 

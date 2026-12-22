@@ -4,6 +4,8 @@ public import KrakenSDM.Proofs.Headline
 public import KrakenSDM.Proofs.Scope
 public import KrakenSDM.Coverage
 
+open Kraken.X64
+
 /-!
 # Axioms
 

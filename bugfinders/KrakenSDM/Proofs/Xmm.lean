@@ -4,6 +4,8 @@ public import KrakenSDM.Proofs.Pop
 public import KrakenSDM.Proofs.Lanes
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # Vector registers and 16-byte memory operands
 

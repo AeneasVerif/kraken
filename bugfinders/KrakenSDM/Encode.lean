@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Generated.Code
 public import Kraken.X64.Semantics
 
+open Kraken.X64
+
 /-!
 # From a Kraken instruction to a spec form
 
@@ -39,20 +41,20 @@ operand naming a register (`AddrExpr.inScope32`).
 
 namespace KrakenSDM.Spec
 
-def _root_.Reg64.num : Reg64 → Nat
+def _root_.Kraken.X64.Reg64.num : Reg64 → Nat
   | .rax => 0 | .rcx => 1 | .rdx => 2 | .rbx => 3 | .rsp => 4 | .rbp => 5 | .rsi => 6 | .rdi => 7
   | .r8 => 8 | .r9 => 9 | .r10 => 10 | .r11 => 11 | .r12 => 12 | .r13 => 13 | .r14 => 14 | .r15 => 15
 
-def _root_.Reg64.all : Array Reg64 :=
+def _root_.Kraken.X64.Reg64.all : Array Reg64 :=
   #[.rax, .rcx, .rdx, .rbx, .rsp, .rbp, .rsi, .rdi, .r8, .r9, .r10, .r11, .r12, .r13, .r14, .r15]
 
-def _root_.RegMm.all : Array RegMm :=
+def _root_.Kraken.X64.RegMm.all : Array RegMm :=
   #[.mm0, .mm1, .mm2, .mm3, .mm4, .mm5, .mm6, .mm7, .mm8, .mm9, .mm10, .mm11, .mm12, .mm13, .mm14,
     .mm15, .mm16, .mm17, .mm18, .mm19, .mm20, .mm21, .mm22, .mm23, .mm24, .mm25, .mm26, .mm27,
     .mm28, .mm29, .mm30, .mm31]
 
 /-- A vector register's number: `mm0`..`mm31` are declared in order. -/
-def _root_.RegMm.num (r : RegMm) : Nat := r.ctorIdx
+def _root_.Kraken.X64.RegMm.num (r : RegMm) : Nat := r.ctorIdx
 
 /-- A register's number, whether it needs a REX prefix, and whether it forbids one. -/
 def regNum {w} : Reg w → Nat × Bool × Bool
@@ -311,16 +313,16 @@ def memFieldsN (val : Val) (wide : Bool) (n : Nat) (m : AddrExpr) : Option (Nat 
 def isMem {w} : RegOrMem w → Bool | .mem _ => true | .reg _ => false
 
 /-- The operand's memory operand, if it is one. -/
-def _root_.RegOrMem.mem? {w} : RegOrMem w → Option AddrExpr | .mem m => some m | .reg _ => none
+def _root_.Kraken.X64.RegOrMem.mem? {w} : RegOrMem w → Option AddrExpr | .mem m => some m | .reg _ => none
 
 /-- The vector operand's memory operand, if it is one. -/
-def _root_.AvxRegOrMem.mem? {w} : AvxRegOrMem w → Option AddrExpr | .mem m => some m | .avx _ => none
+def _root_.Kraken.X64.AvxRegOrMem.mem? {w} : AvxRegOrMem w → Option AddrExpr | .mem m => some m | .avx _ => none
 
 /-- The operand's memory operand, if it is one. -/
-def _root_.Operand.mem? {w} : Operand w → Option AddrExpr | .regOrMem rm => rm.mem? | .imm _ => none
+def _root_.Kraken.X64.Operand.mem? {w} : Operand w → Option AddrExpr | .regOrMem rm => rm.mem? | .imm _ => none
 
 /-- The branch target's memory operand, if it is one. -/
-def _root_.RelRegOrMem.mem? : RelRegOrMem → Option AddrExpr | .mem m => some m | _ => none
+def _root_.Kraken.X64.RelRegOrMem.mem? : RelRegOrMem → Option AddrExpr | .mem m => some m | _ => none
 /-- The memory operand of a two-operand instruction `op dst, src` (`add`, `cmp`, `test`, ...), the
 one its rows put in `ModRM.r/m`; none with two memory operands, which have no rows. -/
 def memOf? {w} : RegOrMem w → Operand w → Option AddrExpr
@@ -338,7 +340,7 @@ register (with or without an index) or an index alone, as the assembler's `addr3
 `(%eax)` and `(,%eax,4)` do. A `rip`-relative operand (`%eip`) and an absolute address are left
 out: Kraken's parser never produces them at a 32-bit address size, nor does its printer print them
 with `addr32`, so only an `Instr` built directly reaches them. -/
-def _root_.AddrExpr.inScope32 (m : AddrExpr) : Bool :=
+def _root_.Kraken.X64.AddrExpr.inScope32 (m : AddrExpr) : Bool :=
   match m.base, m.idx with
   | some (.reg _), _ | none, some _ => true
   | _, _ => false
@@ -362,7 +364,7 @@ def avxMem3? {w} : AvxDst w → AvxRegOrMem w → AvxRegOrMem w → Option AddrE
   | _, _, _ => none
 
 /-- The memory operand of a shift count: an xmm/m128 count's, if it is memory. -/
-def _root_.AvxShiftCount.mem? : AvxShiftCount → Option AddrExpr
+def _root_.Kraken.X64.AvxShiftCount.mem? : AvxShiftCount → Option AddrExpr
   | .regOrMem r => r.mem?
   | .imm8 _ => none
 
@@ -1412,12 +1414,12 @@ def psRows (rr rm : FormName) : (aw : AvxWidth) → AvxDst aw → AvxRegOrMem aw
     if d.num < 16 then s.toList.map fun s => row0 form [.reg d.num false false, s] else []
   | _, _, _ => []
 
-def _root_.CondCode.nibble : CondCode → Nat
+def _root_.Kraken.X64.CondCode.nibble : CondCode → Nat
   | .o => 0 | .no => 1 | .c => 2 | .nc => 3 | .z => 4 | .nz => 5 | .be => 6 | .a => 7
   | .s => 8 | .ns => 9 | .p => 10 | .np => 11 | .l => 12 | .ge => 13 | .le => 14 | .g => 15
 
 /-- The spec's `CMOVcc` form, with a memory source (`mem`) or a register one. -/
-def _root_.CondCode.cmovForm : CondCode → Bool → FormName
+def _root_.Kraken.X64.CondCode.cmovForm : CondCode → Bool → FormName
   | .o, mem => if mem then .CMOVO_GPRv_MEMv else .CMOVO_GPRv_GPRv
   | .no, mem => if mem then .CMOVNO_GPRv_MEMv else .CMOVNO_GPRv_GPRv
   | .c, mem => if mem then .CMOVB_GPRv_MEMv else .CMOVB_GPRv_GPRv
@@ -1436,7 +1438,7 @@ def _root_.CondCode.cmovForm : CondCode → Bool → FormName
   | .g, mem => if mem then .CMOVNLE_GPRv_MEMv else .CMOVNLE_GPRv_GPRv
 
 /-- The spec's `SETcc` form, with a memory destination (`mem`) or a register one. -/
-def _root_.CondCode.setForm : CondCode → Bool → FormName
+def _root_.Kraken.X64.CondCode.setForm : CondCode → Bool → FormName
   | .o, mem => if mem then .SETO_MEMb else .SETO_GPR8
   | .no, mem => if mem then .SETNO_MEMb else .SETNO_GPR8
   | .c, mem => if mem then .SETB_MEMb else .SETB_GPR8
@@ -1455,14 +1457,14 @@ def _root_.CondCode.setForm : CondCode → Bool → FormName
   | .g, mem => if mem then .SETNLE_MEMb else .SETNLE_GPR8
 
 /-- The spec's `Jcc rel8` form. -/
-def _root_.CondCode.jccForm8 : CondCode → FormName
+def _root_.Kraken.X64.CondCode.jccForm8 : CondCode → FormName
   | .o => .JO_RELBRb_0 | .no => .JNO_RELBRb_0 | .c => .JB_RELBRb_0 | .nc => .JNB_RELBRb_0
   | .z => .JZ_RELBRb_0 | .nz => .JNZ_RELBRb_0 | .be => .JBE_RELBRb_0 | .a => .JNBE_RELBRb_0
   | .s => .JS_RELBRb_0 | .ns => .JNS_RELBRb_0 | .p => .JP_RELBRb_0 | .np => .JNP_RELBRb_0
   | .l => .JL_RELBRb_0 | .ge => .JNL_RELBRb_0 | .le => .JLE_RELBRb_0 | .g => .JNLE_RELBRb_0
 
 /-- The spec's `Jcc rel32` form. -/
-def _root_.CondCode.jccForm32 : CondCode → FormName
+def _root_.Kraken.X64.CondCode.jccForm32 : CondCode → FormName
   | .o => .JO_RELBRd_0 | .no => .JNO_RELBRd_0 | .c => .JB_RELBRd_0 | .nc => .JNB_RELBRd_0
   | .z => .JZ_RELBRd_0 | .nz => .JNZ_RELBRd_0 | .be => .JBE_RELBRd_0 | .a => .JNBE_RELBRd_0
   | .s => .JS_RELBRd_0 | .ns => .JNS_RELBRd_0 | .p => .JP_RELBRd_0 | .np => .JNP_RELBRd_0
@@ -1627,7 +1629,7 @@ def btRows (op : BtOp) (val : Val) (w : Width) (dst : Dst w) (src : Operand w) :
     else []
 
 /-- The accumulator `al`, `ax`, `eax` or `rax`. -/
-def _root_.Reg.isAcc {w} : Reg w → Bool
+def _root_.Kraken.X64.Reg.isAcc {w} : Reg w → Bool
   | .low .rax _ => true
   | _ => false
 
@@ -1740,7 +1742,7 @@ def relTo (l : Label) : ConstExpr := .sub (.label l) .after_current_instruction
 
 /-- Whether `op` is a VEX or EVEX instruction (Kraken's `v` constructors), which has no legacy
 encoding: its rows are `vexRow`s. -/
-def _root_.AvxOperation.vex {w} : AvxOperation w → Bool
+def _root_.Kraken.X64.AvxOperation.vex {w} : AvxOperation w → Bool
   | .vmovups .. | .vmovdqu .. | .vmovIn .. | .vmovOut .. | .vmovq .. | .vzeroupper | .vmovdqu32 ..
   | .vmovdqa32 .. | .vpadd .. | .vpror .. | .vpsrl .. | .vpternlogd .. | .vmovaps .. | .vmovdqa ..
   | .vpshufb .. | .vshufps .. | .vpermi2 .. | .vinserti64x4 .. | .vpsll .. | .vpand .. | .vpandn ..
@@ -1749,12 +1751,12 @@ def _root_.AvxOperation.vex {w} : AvxOperation w → Bool
 
 /-- Whether `op` is a VEX instruction (`mulx`, `rorx`, `shlx`, `shrx`, `sarx`), which has no legacy
 encoding: its rows are `vexRow`s. -/
-def _root_.Operation.vex {w} : Operation w → Bool
+def _root_.Kraken.X64.Operation.vex {w} : Operation w → Bool
   | .mulx .. | .rorx .. | .shlx .. | .shrx .. | .sarx .. => true
   | _ => false
 
 /-- Whether `i` is encoded with legacy prefixes (not VEX or EVEX). -/
-def _root_.Instr.legacy : Instr → Bool
+def _root_.Kraken.X64.Instr.legacy : Instr → Bool
   | .avx _ _ op => !op.vex
   | .regular _ _ op => !op.vex
 

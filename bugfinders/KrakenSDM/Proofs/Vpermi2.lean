@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Coverage
 public import KrakenSDM.Proofs.EvexPaddd
 
+open Kraken.X64
+
 /-!
 # AVX-512 `vpermi2d` and `vpermi2q` (EVEX)
 

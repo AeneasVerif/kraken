@@ -2,6 +2,8 @@ module
 
 public import KrakenSDM.Proofs.Reg8
 
+open Kraken.X64
+
 /-!
 # 8-bit `op r8, r8` and `op r8, imm8`
 

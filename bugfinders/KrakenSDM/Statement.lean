@@ -4,6 +4,8 @@ public import KrakenSDM.Encodable
 public import KrakenSDM.Features
 public import Kraken.X64.OmniSemantics
 
+open Kraken.X64
+
 /-!
 # What `KrakenSDM` proves
 
@@ -42,10 +44,10 @@ export Kraken (Labels label? label!)
 open Spec
 
 /-- A Kraken register's slot in the spec's register file. -/
-def _root_.Reg64.fin (r : Reg64) : Fin 32 := ⟨r.num, by cases r <;> decide⟩
+def _root_.Kraken.X64.Reg64.fin (r : Reg64) : Fin 32 := ⟨r.num, by cases r <;> decide⟩
 
 /-- A Kraken vector register's slot in the spec's register file. -/
-def _root_.RegMm.fin (r : RegMm) : Fin 32 :=
+def _root_.Kraken.X64.RegMm.fin (r : RegMm) : Fin 32 :=
   ⟨r.num, by cases r <;> decide⟩
 
 /-- Kraken's status flags as bits of `RFLAGS` (SDM Volume 1, section 3.4.3). -/
@@ -319,7 +321,7 @@ them. Each entry needs a comment naming its `GAPS.md` entry and the Kraken issue
 it, and review by a person. (While an instruction is being connected, its constructor may be listed
 here on a working branch until its proof exists, `CONTRIBUTING.md`; such an entry does not land.) Removing an entry makes the headline stronger, and the build then fails
 until that instruction's proof exists. -/
-def _root_.Instr.excluded : Instr → Bool
+def _root_.Kraken.X64.Instr.excluded : Instr → Bool
   -- `rep movs` and `rep stos` at a 32-bit address size (`addr32`): with a zero count, processors
   -- differ in which registers they clear, and Kraken's one joint choice does not include the
   -- outcome of older Intel processors (RCX's upper half only). GAP-14, AeneasVerif/kraken#252.

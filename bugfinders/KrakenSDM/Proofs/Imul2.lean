@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Proofs.Imul
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # Two- and three-operand `imul`
 

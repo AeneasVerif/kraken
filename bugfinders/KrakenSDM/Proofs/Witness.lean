@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Statement
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # The hypotheses can be met
 

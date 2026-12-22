@@ -5,6 +5,8 @@ public import KrakenSDM.Proofs.Movx
 public import KrakenSDM.Proofs.Flag
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # `adcx` and `adox`
 

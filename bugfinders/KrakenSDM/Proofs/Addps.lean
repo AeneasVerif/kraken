@@ -4,6 +4,8 @@ public import KrakenSDM.Proofs.Fp
 public import KrakenSDM.Proofs.Xmm
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # `addps` and `subps`
 

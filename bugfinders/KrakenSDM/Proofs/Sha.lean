@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Proofs.Shuffle
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # `sha256msg1`, `sha256msg2` and `sha256rnds2`
 

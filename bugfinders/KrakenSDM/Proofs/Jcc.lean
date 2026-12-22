@@ -2,6 +2,8 @@ module
 
 public import KrakenSDM.Proofs.Placeable
 
+open Kraken.X64
+
 /-!
 # `jcc`
 

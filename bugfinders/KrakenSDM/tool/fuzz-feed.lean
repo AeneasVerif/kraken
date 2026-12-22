@@ -7,6 +7,8 @@ meta import KrakenRunnerX64
 meta import Kraken.X64.Parser
 meta import Kraken.X64.PrintATT
 
+open Kraken.X64
+
 /-! The differential test and the encoder check (`kraken_sdm_diff`,
 `bugfinders/KrakenSDM/Diff.lean`) on instructions from Kraken's own fuzzer: the `Gen` instances of
 `KrakenRunnerX64.lean`, built with `gen_ctors%` (`Kraken/Fuzzer.lean`), which draw every constructor

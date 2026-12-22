@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Proofs.Add
 public import KrakenSDM.Proofs.Encodable
 
+open Kraken.X64
+
 /-!
 # The proved theorems are not vacuous
 

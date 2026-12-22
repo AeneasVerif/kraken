@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Statement
 public import KrakenSDM.Lemmas
 
+open Kraken.X64
+
 /-!
 # Operands (layer L2): general-purpose registers
 

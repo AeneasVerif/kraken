@@ -2,6 +2,8 @@ module
 
 public import KrakenSDM.Proofs.MemFieldsN
 
+open Kraken.X64
+
 /-!
 # The encoder covers exactly the encodable instructions
 
@@ -1309,6 +1311,7 @@ theorem imul_encodable (w : Width) (dst : Option (Dst w)) (src1 : RegOrMem w) (s
   all_goals first
     | rfl
     | (simp [RegOrMem.ok, Bool.and_comm, Bool.and_left_comm]; done)
+    | (cases immOk w (val c) <;> cases m.inScope <;> simp; done)
 
 theorem movx_encodable (sx : Bool) (w w' : Width) (dst : Dst w) (src : RegOrMem w') (val : Val)
     (mk : Dst w → RegOrMem w' → Operation w) (hrows : ∀ v, rows (.regular .W64 w (mk dst src)) v = movxRows sx w w' dst src)

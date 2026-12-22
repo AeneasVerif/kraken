@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Statement
 public import KrakenSDM.Scope
 
+open Kraken.X64
+
 /-!
 # The KrakenSDM headline, as a challenge for `lake comparator`
 

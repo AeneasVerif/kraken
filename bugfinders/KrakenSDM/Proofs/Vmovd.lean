@@ -6,6 +6,8 @@ public import KrakenSDM.Proofs.Mov
 public import KrakenSDM.Proofs.Mulx
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # `vmovd` and `vmovq`
 

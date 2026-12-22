@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Coverage
 public import KrakenSDM.Proofs.Vshufps
 
+open Kraken.X64
+
 /-!
 # `vperm2i128`
 

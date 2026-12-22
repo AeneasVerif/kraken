@@ -6,6 +6,8 @@ public import KrakenSDM.Proofs.Vpermi2
 public import KrakenSDM.Coverage
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # AVX `vpunpckl` and `vpunpckh`
 

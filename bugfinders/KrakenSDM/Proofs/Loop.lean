@@ -2,6 +2,8 @@ module
 
 public import KrakenSDM.Proofs.Jrcxz
 
+open Kraken.X64
+
 /-!
 # `loop`, `loope` and `loopne`
 

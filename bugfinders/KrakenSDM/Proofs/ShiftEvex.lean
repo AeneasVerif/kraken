@@ -5,6 +5,8 @@ public import KrakenSDM.Proofs.Vpunpck
 public import KrakenSDM.Proofs.MaskedMemN
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # AVX-512 `vpsll` and `vpsrl` (EVEX)
 

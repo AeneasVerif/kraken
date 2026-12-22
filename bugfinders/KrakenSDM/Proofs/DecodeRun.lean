@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Proofs.Decode
 public import KrakenSDM.Proofs.MemFieldsN
 
+open Kraken.X64
+
 /-!
 # The spec's decoder on an encoder's bytes
 
@@ -1832,7 +1834,7 @@ theorem psShift_rows_ok (l : Bool) (val : Val) (n : Width) (aw : AvxWidth) (dst 
 
 /-- A legacy-encoded instruction with 64-bit addresses: every one but the `67`-prefixed string
 instructions and the VEX and EVEX ones (`Instr.legacy`). -/
-def _root_.Instr.addr64 : Instr → Bool
+def _root_.Kraken.X64.Instr.addr64 : Instr → Bool
   | .regular .W64 _ op => !op.vex
   | .avx .W64 _ op => !op.vex
   | _ => false

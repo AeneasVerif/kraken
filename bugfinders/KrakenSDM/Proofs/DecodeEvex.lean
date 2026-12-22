@@ -1,5 +1,7 @@
 module
 public import KrakenSDM.Proofs.DecodeVex
+
+open Kraken.X64
 open KrakenSDM KrakenSDM.Spec
 /-!
 # The EVEX prefix decoder

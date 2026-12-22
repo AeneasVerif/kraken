@@ -5,6 +5,8 @@ public import KrakenSDM.Proofs.InstrEqns
 -- The ledger's theorems, which the challenge states alongside the headline.
 public import KrakenSDM.Proofs.Scope
 
+open Kraken.X64
+
 /-!
 # The headline
 

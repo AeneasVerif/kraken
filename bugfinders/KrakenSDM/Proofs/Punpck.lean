@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Proofs.Unpack
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # SSE2 `punpckl` and `punpckh`
 

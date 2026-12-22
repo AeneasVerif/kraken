@@ -2,6 +2,8 @@ module
 
 import KrakenSDM.Diff
 
+open Kraken.X64
+
 /-! `lake exe kraken_sdm_diff [seed] [count]`: run the differential test and print a report.
 `lake exe kraken_sdm_diff encodings [seed] [count]`: print random instructions and their encodings.
 `lake exe kraken_sdm_diff hw [seed] [count]`: print random tests for `hw-diff.py`.

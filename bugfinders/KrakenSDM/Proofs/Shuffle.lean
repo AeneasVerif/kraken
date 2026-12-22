@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Proofs.SseImm
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # `pshufd` and `pshufb`
 

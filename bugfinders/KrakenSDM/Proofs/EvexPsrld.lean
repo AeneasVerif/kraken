@@ -3,6 +3,8 @@ module
 public import KrakenSDM.Proofs.EvexTern
 public import KrakenSDM.Proofs.Vpsrld
 
+open Kraken.X64
+
 /-!
 # AVX-512 `vpsrld` by an immediate (EVEX)
 

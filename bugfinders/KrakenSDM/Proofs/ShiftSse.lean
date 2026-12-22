@@ -5,6 +5,8 @@ public import KrakenSDM.Proofs.Punpck
 public import KrakenSDM.Proofs.SseImm
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # SSE2 `psll` and `psrl`
 

@@ -2,6 +2,8 @@ module
 
 public import KrakenSDM.Proofs.Operands
 
+open Kraken.X64
+
 /-!
 # Addressing (layer L2)
 

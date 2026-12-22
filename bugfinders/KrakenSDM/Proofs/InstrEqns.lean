@@ -2,6 +2,8 @@ module
 
 public import KrakenSDM.Encodable
 
+open Kraken.X64
+
 /-!
 # The simp set `instr_eqns`
 

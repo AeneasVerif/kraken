@@ -6,6 +6,8 @@ public import KrakenSDM.Proofs.BitCount
 public import KrakenSDM.Proofs.SseImm
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # `bt`, `bts`, `btr`, `btc`
 

@@ -4,6 +4,8 @@ public import KrakenSDM.Proofs.Jcc
 public import KrakenSDM.Proofs.Pop
 import all Kraken.Mem
 
+open Kraken.X64
+
 /-!
 # Near branches: `jmp`, `call` and `ret`
 

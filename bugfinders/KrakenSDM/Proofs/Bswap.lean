@@ -2,6 +2,8 @@ module
 
 public import KrakenSDM.Proofs.Pop
 
+open Kraken.X64
+
 /-!
 # `bswap`
 
