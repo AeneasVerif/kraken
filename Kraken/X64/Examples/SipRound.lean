@@ -75,33 +75,9 @@ abbrev sipBlockFinalize : Program := sipBlock ++ sipFinalize
 theorem sipRound_correct [WellFormedLayout sipRound] :
     FragmentSpec sipRound (fun _ => True) fun s s' =>
       stateOf s' = sipRoundSpec (stateOf s) ∧ s'.regs.rsi = s.regs.rsi := by
-  -- TODO: teach `kstep` to step immediate `rolq` without manual zeta-unfolding.
   intro s _
   kprologue sipRound with s
   sym => kstep; tactic =>
-  simp (config := { zetaDelta := true }) only [Kraken.Effects.All, beq_iff_eq, Nat.reduceEqDiff,
-    ↓reduceIte]
-  intro _
-  sym => kstep; tactic =>
-  simp (config := { zetaDelta := true }) only [Kraken.Effects.All, beq_iff_eq, Nat.reduceEqDiff,
-    ↓reduceIte]
-  intro _
-  sym => kstep; tactic =>
-  simp (config := { zetaDelta := true }) only [Kraken.Effects.All, beq_iff_eq, Nat.reduceEqDiff,
-    ↓reduceIte]
-  intro _
-  sym => kstep; tactic =>
-  simp (config := { zetaDelta := true }) only [Kraken.Effects.All, beq_iff_eq, Nat.reduceEqDiff,
-    ↓reduceIte]
-  intro _
-  sym => kstep; tactic =>
-  simp (config := { zetaDelta := true }) only [Kraken.Effects.All, beq_iff_eq, Nat.reduceEqDiff,
-    ↓reduceIte]
-  intro _
-  sym => kstep; tactic =>
-  simp (config := { zetaDelta := true }) only [Kraken.Effects.All, beq_iff_eq, Nat.reduceEqDiff,
-    ↓reduceIte]
-  intro _
   refine .done _ ⟨rfl, ?_, rfl⟩
   simp (config := { zetaDelta := true }) only [stateOf, sipRoundSpec, BitVec.ofNat_toNat,
     BitVec.setWidth_eq]
