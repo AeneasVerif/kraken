@@ -25,30 +25,37 @@ import Kraken.Separation
 # Stage-4 V3 Nested-Inductive `0`-Hypothesis Compiled C0 + `MR 141`/`MR 154` Witness
 
 Arch-free (`0` ISA imports), `<= std3`, **`0`-hypothesis (`isForall = false`)** MetaM-verified
-witness **`nv_univV3NestedIndWp_zero_hyp`** executing the REAL compiled C++0 bodies of
-`SimpleInductV3Nested.lean` (`MR 151`) under `XPost := False` and `0` leaks, coupled directly to
-`MR 154` (`8 MiB` stack decoupling) and `MR 141` (`MiniSyntax`/`MiniLkSyntax`/`v3CombinedSyntaxEnv`
-`WFStd3CastB` + `EnvModel boundedHierarchy8` + `Sort 0..8` consistency):
+witness **`nv_univV3NestedIndWp_zero_hyp`** executing ALL `7` compiled C++0 `.body` functions of
+`SimpleInductV3Nested.lean` (`MR 151`) under `XPost := False` in their respective closed concrete
+callee environments (`witV3nGateEnv`, `witV3nClsEnv`, `witV3nDestroyEnv`, `witV3nTopEnv`) on
+concrete disjoint-cell heaps (`witMemOf`), conjunctively packaged alongside `MR 154` (`8 MiB`
+stack decoupling), `53`-fn `lkSfV3NestedIndMod` certification, and `MR 141`'s
+`nv_univV3NestedInd_zero_hyp` (`MiniSyntax`/`MiniLkSyntax`/`v3CombinedSyntaxEnv` `WFStd3CastB` +
+`EnvModel boundedHierarchy8` + `Sort 0..8` consistency):
 
-1. Compiled `lk_v3n_is_type_param.body`: accepts `Sort (.succ (.param u))` (`1#32`) and rejects
-   `Sort .zero` (`0#32`) with `m' = m`.
-2. Compiled `lk_v3n_is_c1_bvar.body`: accepts `List.{u} #0` (`1#32`) and rejects `List.{u} #1`
-   (`0#32`) with `m' = m`.
-3. Compiled `lk_v3n_env_has_canon_list.body` & `lk_v3n_env_has_canon_array.body`: accept canonical
-   `List.{u}` / `Array.{u}` (`1#32`, `m' = m`) and reject spoofed unsafe `List`/`Array` or
-   missing `List` (`0#32`, `m' = m`).
-4. Compiled `lk_v3n_classify_field.body`: executes ALL `6` classification outcomes (`0`=non-rec,
-   `1`=direct-rec, `2`=`Array I`, `3`=`List I`, `4`=negative/non-positive rejected, `5`=OOM) while
-   releasing the WHNF handle via `lk_dec` (`0` leaks).
-5. Compiled `lk_v3n_destroy.body`: executes commit (`do_rollback = 0`, `0` erases) and atomic LIFO
-   rollback (`do_rollback = 1`, reverses `[0x40000, 0x40100]`) draining all `18` extension handles
-   + base state to `leaked = 0`.
-6. Compiled `lk_sf_v3n_add_inductive_budget.body`: executes Phase-1 fast-path (`rc = 0`),
-   `c0_mheap_malloc` OOM (`rc = 15`, `*out_err = 15`), full nested-fallback commit (`rc = 0`,
-   clamped `mrd = 128`, `fuel = 65536`, clean-block marked, `destroy(0)`), and full nested-fallback
-   atomic rollback (`rc = 13`, `destroy(1)`, `*out_err = 13`) — `0` leaks on every path.
-7. `MR 154` `8 MiB` budget decoupling + `53`-fn `lkSfV3NestedIndMod` packaging + `MR 141`
-   `MiniSyntax`/`MiniLkSyntax`/`v3CombinedSyntaxEnv` `WFStd3CastB` + `Sort 0..8` consistency.
+1. Compiled `lk_v3n_is_type_param.body` (in `witV3nGateEnv true`): accepts
+   `Sort (.succ (.param u))` (`1#32`) and rejects `Sort .zero` (`0#32`) with `m' = m`.
+2. Compiled `lk_v3n_is_c1_bvar.body` (in `witV3nGateEnv true`): accepts `List.{u} #0` (`1#32`)
+   and rejects `List.{u} #1` (`0#32`) with `m' = m`.
+3. Compiled `lk_v3n_env_has_canon_list.body` & `lk_v3n_env_has_canon_array.body` (in
+   `witV3nGateEnv`): accept canonical `List.{u}` / `Array.{u}` (`1#32`, `m' = m`) and reject
+   spoofed unsafe `List`/`Array` or missing `List` (`0#32`, `m' = m`).
+4. Compiled `lk_v3n_classify_field.body` (in `witV3nClsEnv`): executes ALL `6` classification
+   outcomes (`0`=non-rec, `1`=direct-rec, `2`=`Array I`, `3`=`List I`, `4`=negative/non-positive
+   rejected, `5`=OOM) while enforcing `lk_dec(0x30000, 0x90000)` on every path (`0` leaks).
+5. Compiled `lk_v3n_destroy.body` (in stateful `witV3nDestroyEnv` via
+   `lk_v3n_destroy_atomic_rollback_zero_leak`): starting from `witV3nDestroyCellsOf 11 []`
+   (`leaked = 11 = 6 + 5`, `erased = []`), commit (`do_rollback = 0`) derives
+   `m' = witMemOf (witV3nDestroyCellsOf 0 [])` (`leaked = 0`, `0` erases) and atomic LIFO rollback
+   (`do_rollback = 1`) derives `m' = witMemOf (witV3nDestroyCellsOf 0 [0x40100#64, 0x40000#64])`
+   (`leaked = 0`, exact `[0x40000#64, 0x40100#64].reverse` erase trace).
+6. Compiled `lk_sf_v3n_add_inductive_budget.body` (in `witV3nTopEnv`): executes Phase-1 fast-path
+   (`rc = 0`), `c0_mheap_malloc` OOM (`rc = 15`, `*out_err = 15`), full nested-fallback commit
+   (`rc = 0`, clamped `mrd = 128`, `fuel = 65536`, clean-block marked, `destroy(0)`), and full
+   nested-fallback atomic rollback (`rc = 13`, `destroy(1)`, `*out_err = 13`).
+7. Conjunctively packaged `MR 154` `8 MiB` budget decoupling + `53`-fn `lkSfV3NestedIndMod`
+   packaging + `MR 141` `nv_univV3NestedInd_zero_hyp` (`MiniSyntax`/`MiniLkSyntax`/
+   `v3CombinedSyntaxEnv` `WFStd3CastB` + `Sort 0..8` consistency).
 -/
 
 set_option autoImplicit false
@@ -77,7 +84,6 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext
     throwError "UnivV3NestedIndWpWitness must be arch-free, found ISA imports: {arch}"
 
 /-! ## 1. Reusable Concrete Disjoint-Cell Heap Engine -/
-
 private theorem at_disj_of_lt {a1 a2 : BitVec 64} {bs1 bs2 : List UInt8}
     (h1 : a1.toNat + bs1.length ≤ a2.toNat) (h2 : a2.toNat + bs2.length < 2 ^ 64) :
     (bs1.At a1).inter (bs2.At a2) = ∅ := by
@@ -94,11 +100,9 @@ private theorem at_disj_of_lt {a1 a2 : BitVec 64} {bs1 bs2 : List UInt8}
       rw [he2, BitVec.toNat_add, BitVec.toNat_ofNat]; omega
     omega
   · exact Std.ExtHashMap.getElem?_eq_none hm
-
 private theorem sep_union_of_inter_empty {P Q : Mem 64 → Prop} {m1 m2 : Mem 64}
     (hd : m1.inter m2 = ∅) (h1 : P m1) (h2 : Q m2) : (P ⋆ Q) (m1.union m2) :=
   sep_iff.mpr ⟨m1, m2, rfl, hd, h1, h2⟩
-
 private theorem inter_union_right_empty {m1 m2 m3 : Mem 64}
     (h12 : m1.inter m2 = ∅) (h13 : m1.inter m3 = ∅) :
     m1.inter (m2.union m3) = ∅ := by
@@ -113,7 +117,6 @@ private theorem inter_union_right_empty {m1 m2 m3 : Mem 64}
     · have hc : k ∈ m1.inter m3 := Std.ExtHashMap.mem_inter_iff.mpr ⟨h.1, h3⟩
       rw [h13] at hc; exact Std.ExtHashMap.not_mem_empty hc
   · exact Std.ExtHashMap.getElem?_eq_none hm
-
 private theorem inter_comm_empty {m1 m2 : Mem 64} (h : m1.inter m2 = ∅) :
     m2.inter m1 = ∅ := by
   apply Std.ExtHashMap.ext_getElem?; intro k
@@ -160,7 +163,6 @@ public section
   (a, LeanObjHdr.bytesRep.toBytes (lkMkCtorHdr tag numObjs scSz))
 
 end
-
 private theorem witDisjPair_inter {a1 a2 : BitVec 64} {bs1 bs2 : List UInt8}
     (h : witDisjPair a1 bs1.length a2 bs2.length = true) :
     (bs1.At a1).inter (bs2.At a2) = ∅ := by
@@ -168,7 +170,6 @@ private theorem witDisjPair_inter {a1 a2 : BitVec 64} {bs1 bs2 : List UInt8}
   rcases Bool.or_eq_true_iff.mp h with h1 | h2
   · obtain ⟨hl, hh⟩ := of_decide_eq_true h1; exact at_disj_of_lt hl hh
   · obtain ⟨hl, hh⟩ := of_decide_eq_true h2; exact inter_comm_empty (at_disj_of_lt hl hh)
-
 private theorem witMemDisj_head_inter {a : BitVec 64} {bs : List UInt8}
     {rest : List (BitVec 64 × List UInt8)}
     (hall : rest.all (fun kv => witDisjPair a bs.length kv.1 kv.2.length) = true) :
@@ -180,7 +181,6 @@ private theorem witMemDisj_head_inter {a : BitVec 64} {bs : List UInt8}
   | cons hd tl ih =>
     simp only [List.all_cons, Bool.and_eq_true] at hall
     exact inter_union_right_empty (witDisjPair_inter hall.1) (ih hall.2)
-
 private theorem witMemOf_sep_update {xs : List (BitVec 64 × List UInt8)}
     (hd : witMemDisj xs = true) (j : Nat) (hj : j < xs.length) :
     ∃ F : Mem 64 → Prop,
@@ -232,35 +232,30 @@ private theorem witMemOf_sep_update {xs : List (BitVec 64 × List UInt8)}
         obtain ⟨m1, m2, rfl, _, rfl, hm2⟩ := sep_iff.mp hm''
         have h2 := hEq' m2 hm2
         subst h2; rfl
-
 private theorem witMemOf_cell64 {xs : List (BitVec 64 × List UInt8)}
     (hd : witMemDisj xs = true) (j : Nat) (hj : j < xs.length) {a v : BitVec 64}
     (hEntry : xs[j] = witU64 a v) :
     ∃ F, (cell64 a v ⋆ F) (witMemOf xs) := by
   obtain ⟨F, hF, _⟩ := witMemOf_sep_update hd j hj
   rw [hEntry] at hF; exact ⟨F, hF⟩
-
 private theorem witMemOf_cell32 {xs : List (BitVec 64 × List UInt8)}
     (hd : witMemDisj xs = true) (j : Nat) (hj : j < xs.length) {a : BitVec 64} {v : BitVec 32}
     (hEntry : xs[j] = witU32 a v) :
     ∃ F, (cell (t := i32) a v ⋆ F) (witMemOf xs) := by
   obtain ⟨F, hF, _⟩ := witMemOf_sep_update hd j hj
   rw [hEntry] at hF; exact ⟨F, hF⟩
-
 private theorem witMemOf_cell8 {xs : List (BitVec 64 × List UInt8)}
     (hd : witMemDisj xs = true) (j : Nat) (hj : j < xs.length) {a : BitVec 64} {v : BitVec 8}
     (hEntry : xs[j] = witU8 a v) :
     ∃ F, (cell (t := i8) a v ⋆ F) (witMemOf xs) := by
   obtain ⟨F, hF, _⟩ := witMemOf_sep_update hd j hj
   rw [hEntry] at hF; exact ⟨F, hF⟩
-
 private theorem witMemOf_hdr {xs : List (BitVec 64 × List UInt8)}
     (hd : witMemDisj xs = true) (j : Nat) (hj : j < xs.length) {a : BitVec 64}
     {tag numObjs scSz : Nat} (hEntry : xs[j] = witHdr a tag numObjs scSz) :
     ∃ F, (LeanObjHdr.bytesRep.atPtr a (lkMkCtorHdr tag numObjs scSz) ⋆ F) (witMemOf xs) := by
   obtain ⟨F, hF, _⟩ := witMemOf_sep_update hd j hj
   rw [hEntry] at hF; exact ⟨F, hF⟩
-
 private theorem witMemOf_wr64 {xs : List (BitVec 64 × List UInt8)}
     (hd : witMemDisj xs = true) (j : Nat) (hj : j < xs.length) {a v0 v1 : BitVec 64}
     (hEntry : xs[j] = witU64 a v0) {K : Mem 64 → Prop}
@@ -277,7 +272,6 @@ private theorem witMemOf_wr64 {xs : List (BitVec 64 × List UInt8)}
   have hmEq : m' = witMemOf (xs.set j (witU64 a v1)) := by
     rw [← hSetEq]; exact hEq' m' (by rw [hEntry]; exact hm')
   exact hmEq ▸ hK hD'
-
 private theorem witMemOf_wr32 {xs : List (BitVec 64 × List UInt8)}
     (hd : witMemDisj xs = true) (j : Nat) (hj : j < xs.length) {a : BitVec 64} {v0 v1 : BitVec 32}
     (hEntry : xs[j] = witU32 a v0) {K : Mem 64 → Prop}
@@ -455,35 +449,55 @@ public section
   , witU64 0x20040#64 0x80000#64, witU32 0x200A4#64 0#32
   , witU64 (0x20000#64 + 5016#64) 0x81000#64, witU64 (0x20000#64 + 5024#64) 0x82000#64 ]
 
-/-- Concrete closed environment for compiled `lk_v3n_destroy`: validates every `lk_env_erase`
-targets `(0x30000, 0x30100, 0x30200, nm)`, every `lk_dec` targets non-null handle at `0x30000`,
-and `lk_v2_ind_destroy` receives `(0x20000, 0#32)`. -/
-@[expose] def witV3nDestroyEnv : Env := fun f as bs xs m Q _ =>
-  if h1 : f = "lk_env_erase" ∧ as = [i64, i64, i64, i64] ∧ bs = [i32] then
-    let a : Tup Val [i64, i64, i64, i64] := cast (by rw [h1.2.1]) xs
-    a.1 = 0x30000#64 ∧ a.2.1 = 0x30100#64 ∧ a.2.2.1 = 0x30200#64 ∧
-      Q (cast (by rw [h1.2.2]) (1#32, ())) m
-  else if h2 : f = "lk_dec" ∧ as = [i64, i64] ∧ bs = [i32] then
-    let a : Tup Val [i64, i64] := cast (by rw [h2.2.1]) xs
-    a.1 = 0x30000#64 ∧ a.2.1 ≠ 0#64 ∧ Q (cast (by rw [h2.2.2]) (0#32, ())) m
-  else if h3 : f = "lk_v2_ind_destroy" ∧ as = [i64, i32] ∧ bs = [] then
-    let a : Tup Val [i64, i32] := cast (by rw [h3.2.1]) xs
-    a.1 = 0x20000#64 ∧ a.2.1 = 0#32 ∧ Q (cast (by rw [h3.2.2]) ()) m
-  else False
-
 /-- Concrete `18` extension handle values drained by `lk_v3n_destroy` (`6` non-null + `12` null). -/
 @[expose] def witV3nExtVals : List (BitVec 64) :=
   [ 0x50000#64, 0x50010#64, 0#64, 0#64, 0#64, 0#64
   , 0x50020#64, 0#64, 0x50030#64, 0#64, 0#64, 0#64
   , 0#64, 0#64, 0#64, 0#64, 0x50040#64, 0x50050#64 ]
 
-/-- Concrete `LkNestedIndSt` cells for `lk_v3n_destroy` at `nst = 0x20000#64` with `n_added = 2`
-(`added = [0x40000#64, 0x40100#64]`) and `witV3nExtVals`. -/
-@[expose] def witV3nDestroyCells : List (BitVec 64 × List UInt8) :=
+/-- Concrete `LkNestedIndSt` cells at `nst = 0x20000#64` (`n_added = 2`,
+`added = [0x40000#64, 0x40100#64]`, `18` extension slots = `witV3nExtVals`) plus `4` stateful
+resource-accounting cells at `0x38000#64..0x38018#64` storing
+`(leaked, erased.length, erased[0], erased[1])`. -/
+@[expose] def witV3nDestroyCellsOf (leaked : Nat) (erased : List (BitVec 64)) :
+    List (BitVec 64 × List UInt8) :=
   [ witU64 0x20000#64 0x30000#64, witU64 0x20008#64 0x30100#64
   , witU64 0x20010#64 0x30200#64, witU64 (0x20000#64 + 256#64) 2#64
   , witU64 (0x20000#64 + 1040#64) 0x40000#64, witU64 (0x20000#64 + 1048#64) 0x40100#64 ] ++
-  (v3nExtHandleOffsets.zip witV3nExtVals).map (fun kv => witU64 (0x20000#64 + kv.1) kv.2)
+  (v3nExtHandleOffsets.zip witV3nExtVals).map (fun kv => witU64 (0x20000#64 + kv.1) kv.2) ++
+  [ witU64 0x38000#64 (BitVec.ofNat 64 leaked)
+  , witU64 0x38008#64 (BitVec.ofNat 64 erased.length)
+  , witU64 0x38010#64 (erased.getD 0 0#64)
+  , witU64 0x38018#64 (erased.getD 1 0#64) ]
+
+/-- Stateful concrete closed environment for compiled `lk_v3n_destroy`:
+- `lk_env_erase(0x30000, 0x30100, 0x30200, nm)` appends `nm` into the concrete erase log at
+  `0x38008#64..0x38018#64` (`erased ↦ erased ++ [nm]`, `erased.length < 2`);
+- `lk_dec(0x30000, p)` (`p ≠ 0#64`) decrements the concrete live-allocation counter at `0x38000#64`
+  (`leaked + 1 ↦ leaked`);
+- `lk_v2_ind_destroy(0x20000, 0#32)` drains the remaining `5` base allocations at `0x38000#64`
+  (`5 ↦ 0`). -/
+@[expose] def witV3nDestroyEnv : Env := fun f as bs xs m Q _ =>
+  if h1 : f = "lk_env_erase" ∧ as = [i64, i64, i64, i64] ∧ bs = [i32] then
+    let a : Tup Val [i64, i64, i64, i64] := cast (by rw [h1.2.1]) xs
+    a.1 = 0x30000#64 ∧ a.2.1 = 0x30100#64 ∧ a.2.2.1 = 0x30200#64 ∧
+      ∃ (leaked : Nat) (erased : List (BitVec 64)),
+        erased.length < 2 ∧ m = witMemOf (witV3nDestroyCellsOf leaked erased) ∧
+        Q (cast (by rw [h1.2.2]) (1#32, ()))
+          (witMemOf (witV3nDestroyCellsOf leaked (erased ++ [a.2.2.2.1])))
+  else if h2 : f = "lk_dec" ∧ as = [i64, i64] ∧ bs = [i32] then
+    let a : Tup Val [i64, i64] := cast (by rw [h2.2.1]) xs
+    a.1 = 0x30000#64 ∧ a.2.1 ≠ 0#64 ∧
+      ∃ (leaked : Nat) (erased : List (BitVec 64)),
+        m = witMemOf (witV3nDestroyCellsOf (leaked + 1) erased) ∧
+        Q (cast (by rw [h2.2.2]) (0#32, ())) (witMemOf (witV3nDestroyCellsOf leaked erased))
+  else if h3 : f = "lk_v2_ind_destroy" ∧ as = [i64, i32] ∧ bs = [] then
+    let a : Tup Val [i64, i32] := cast (by rw [h3.2.1]) xs
+    a.1 = 0x20000#64 ∧ a.2.1 = 0#32 ∧
+      ∃ (erased : List (BitVec 64)),
+        m = witMemOf (witV3nDestroyCellsOf 5 erased) ∧
+        Q (cast (by rw [h3.2.2]) ()) (witMemOf (witV3nDestroyCellsOf 0 erased))
+  else False
 
 /-- Concrete closed environment for compiled `lk_sf_v3n_add_inductive_budget`:
 - `rc0` controls Phase-1 `lk_sf_v3_add_inductive_budget` (`0#32` fast-path vs `13#32` fallback)
@@ -584,7 +598,6 @@ and `lk_v2_ind_destroy` receives `(0x20000, 0#32)`. -/
 end
 
 /-! ## 3. Private Concrete Execution Proofs for All `7` Compiled C++0 Functions -/
-
 private theorem wit_is_scalar_step {listOk : Bool} {p : BitVec 64} {m : Mem 64}
     {Q : Post [i32]} {X : XPost} {k : Tup Val [i32] → Expr Val Cont [i32]}
     (hk : wp (witV3nGateEnv listOk) Q X
@@ -594,7 +607,6 @@ private theorem wit_is_scalar_step {listOk : Bool} {p : BitVec 64} {m : Mem 64}
   apply wp_call_of_spec
   dsimp only [witV3nGateEnv, vals, Arg.val]; rw [dite_eq_left ⟨rfl, rfl, rfl⟩]
   exact hk
-
 private theorem wit_obj_tag_step {listOk : Bool} {xs : List (BitVec 64 × List UInt8)}
     (hd : witMemDisj xs = true) (j : Nat) (hj : j < xs.length) {p : BitVec 64}
     {tag numObjs scSz : Nat} (hE : xs[j] = witHdr p tag numObjs scSz)
@@ -609,7 +621,6 @@ private theorem wit_obj_tag_step {listOk : Bool} {xs : List (BitVec 64 × List U
   dsimp only [cast_eq, lkObjTagSpec]; rw [ite_eq_right (by simp [hns])]
   obtain ⟨F, hF⟩ := witMemOf_hdr hd j hj hE
   exact ⟨lkMkCtorHdr tag numObjs scSz, F, hF, by simpa [lkMkCtorHdr] using hk⟩
-
 private theorem wit_ctor_get_step {listOk : Bool} {xs : List (BitVec 64 × List UInt8)}
     (hd : witMemDisj xs = true) (j : Nat) (hj : j < xs.length) {p a v : BitVec 64}
     {idx : BitVec 32} (hAddr : p + 8#64 + (idx.setWidth 64 <<< 3) = a)
@@ -625,7 +636,6 @@ private theorem wit_ctor_get_step {listOk : Bool} {xs : List (BitVec 64 × List 
   dsimp only [cast_eq, lkCtorGetSpec]
   obtain ⟨F, hF⟩ := witMemOf_cell64 hd j hj hE
   exact ⟨v, F, hAddr ▸ hF, hk⟩
-
 private theorem wit_ctor_u8_step {listOk : Bool} {xs : List (BitVec 64 × List UInt8)}
     (hd : witMemDisj xs = true) (j : Nat) (hj : j < xs.length) {p a : BitVec 64}
     {off : BitVec 32} {v : BitVec 8} (hAddr : p + 8#64 + off.setWidth 64 = a)
@@ -650,7 +660,6 @@ local macro "witGateCall" : tactic =>
     repeat (rw [dite_eq_right (by decide)])
     rw [dite_eq_left ⟨rfl, rfl, rfl⟩]
     dsimp only [cast_eq]))
-
 private theorem wit_v3n_is_type_param_accept :
     Func.wp (witV3nGateEnv true) lk_v3n_is_type_param.body
       (0x1000#64, 0x10000#64, 0x10900#64, ()) (witMemOf witV3nSmallCells)
@@ -664,7 +673,6 @@ private theorem wit_v3n_is_type_param_accept :
   refine wit_obj_tag_step hd 4 (by decide) rfl (by decide) ?_; c0_hsteps
   refine wit_ctor_get_step hd 5 (by decide) (by decide) rfl ?_; c0_hsteps
   witGateCall; rw [ite_eq_left ⟨rfl, rfl⟩]; c0_hsteps; exact ⟨rfl, rfl⟩
-
 private theorem wit_v3n_is_type_param_reject :
     Func.wp (witV3nGateEnv true) lk_v3n_is_type_param.body
       (0x1000#64, 0x10040#64, 0x10900#64, ()) (witMemOf witV3nSmallCells)
@@ -675,7 +683,6 @@ private theorem wit_v3n_is_type_param_reject :
   refine wit_obj_tag_step hd 2 (by decide) rfl (by decide) ?_; c0_hsteps
   refine wit_ctor_get_step hd 3 (by decide) (by decide) rfl ?_; c0_hsteps
   refine wit_is_scalar_step ?_; rw [ite_eq_left (by decide)]; c0_hsteps; exact ⟨rfl, rfl⟩
-
 private theorem wit_v3n_is_c1_bvar_exec (bv : BitVec 64) (rc : BitVec 32)
     (hrc : (if bv = 0#64 then 1#32 else 0#32) = rc) :
     Func.wp (witV3nGateEnv true) lk_v3n_is_c1_bvar.body
@@ -694,7 +701,6 @@ private theorem wit_v3n_is_c1_bvar_exec (bv : BitVec 64) (rc : BitVec 32)
     witGateCall; rw [ite_eq_left ⟨rfl, rfl, rfl, rfl, rfl⟩]; c0_hsteps; exact ⟨rfl, rfl⟩
   · rw [ite_eq_right (fun h => h0 h.2)]; rw [ite_eq_right h0] at hrc; subst hrc
     c0_hsteps; exact ⟨rfl, rfl⟩
-
 private theorem wit_v3n_canon_list_exec (isu : BitVec 8)
     (hIsu : isu = 0#8 ∨ isu = 1#8) :
     Func.wp (witV3nGateEnv true) lk_v3n_env_has_canon_list.body
@@ -807,7 +813,6 @@ private theorem wit_v3n_canon_list_exec (isu : BitVec 8)
     refine wit_ctor_get_step hd 1 (by decide) (by decide) rfl ?_; c0_hsteps
     refine wit_is_scalar_step ?_; rw [ite_eq_right (by decide)]; c0_hsteps
     refine wit_ctor_u8_step hd 8 (by decide) (by decide) rfl ?_; c0_hsteps; simp
-
 private theorem wit_v3n_canon_array_exec (listOk : Bool) (isu : BitVec 8)
     (hIsu : isu = 0#8 ∨ isu = 1#8) :
     Func.wp (witV3nGateEnv listOk) lk_v3n_env_has_canon_array.body
@@ -924,7 +929,6 @@ private theorem wit_v3n_canon_array_exec (listOk : Bool) (isu : BitVec 8)
       refine wit_is_scalar_step ?_
       rw [ite_eq_right (by decide : isTaggedScalar 0x14100#64 ≠ true)]; c0_hsteps
       refine wit_ctor_u8_step hd 8 (by decide) (by decide) rfl ?_; c0_hsteps; simp
-
 private theorem wit_v3n_classify_exec (ho ea el prc isr want : BitVec 32)
     (hWant : (if ho = 2#32 then 5#32
       else if ho = 0#32 then 0#32
@@ -1006,45 +1010,73 @@ private theorem wit_v3n_classify_exec (ho ea el prc isr want : BitVec 32)
   refine ⟨0#32, F3, hF3, ?_⟩
   dsimp only; rw [ite_eq_right (by decide : ¬ ((0#32 : BitVec 32) ≠ 0#32))]
   subst hWant; exact ⟨rfl, rfl⟩
-
+private theorem witV3nDestroyCellsOf_disj (leaked : Nat) (erased : List (BitVec 64)) :
+    witMemDisj (witV3nDestroyCellsOf leaked erased) = true := by
+  have hLen : ∀ v : BitVec 64, (scalarToBytes i64 v).length = 8 := fun v => by
+    simp [scalarToBytes]; rfl
+  simp only [witV3nDestroyCellsOf, v3nExtHandleOffsets, witV3nExtVals, List.zip, List.zipWith,
+    List.map, List.cons_append, List.nil_append, witU64, witMemDisj, List.all_cons, List.all_nil,
+    hLen]
+  decide
 private theorem wit_v3n_destroy_exec (doRb : BitVec 32) :
     Func.wp witV3nDestroyEnv lk_v3n_destroy.body (0x20000#64, doRb, ())
-      (witMemOf witV3nDestroyCells)
-      (fun _ m' => m' = witMemOf witV3nDestroyCells)
+      (witMemOf (witV3nDestroyCellsOf 11 []))
+      (fun _ m' => m' = witMemOf (witV3nDestroyCellsOf 0
+        (if doRb ≠ 0#32 then [0x40100#64, 0x40000#64] else [])))
       (fun _ _ _ _ => False) := by
-  have hd : witMemDisj witV3nDestroyCells = true := by decide
+  have hLen28 : ∀ l e, (witV3nDestroyCellsOf l e).length = 28 := fun l e => by
+    simp [witV3nDestroyCellsOf, v3nExtHandleOffsets, witV3nExtVals]
+  have hInvEq :
+      (if doRb ≠ 0#32 then [0x40000#64, 0x40100#64].reverse else []) =
+      (if doRb ≠ 0#32 then [0x40100#64, 0x40000#64] else []) := by
+    by_cases h : doRb ≠ 0#32 <;> simp [h]
+  rw [← hInvEq]
   refine lk_v3n_destroy_atomic_rollback_zero_leak (v2EnvSub_refl _)
     (added := [0x40000#64, 0x40100#64]) (extVals := witV3nExtVals) (baseLive := 5)
-    (Q := fun _ _ m' => m' = witMemOf witV3nDestroyCells)
+    (Inv := fun leaked erased m' => m' = witMemOf (witV3nDestroyCellsOf leaked erased))
     (by decide) rfl
-    (witMemOf_cell64 hd 0 (by decide) rfl)
-    (witMemOf_cell64 hd 1 (by decide) rfl)
-    (witMemOf_cell64 hd 2 (by decide) rfl)
-    (witMemOf_cell64 hd 3 (by decide) rfl)
-    (fun j hj => by
+    (fun l e _ hm => by
+      subst hm
+      exact witMemOf_cell64 (witV3nDestroyCellsOf_disj l e) 0 (by rw [hLen28]; decide) rfl)
+    (fun l e _ hm => by
+      subst hm
+      exact witMemOf_cell64 (witV3nDestroyCellsOf_disj l e) 1 (by rw [hLen28]; decide) rfl)
+    (fun l e _ hm => by
+      subst hm
+      exact witMemOf_cell64 (witV3nDestroyCellsOf_disj l e) 2 (by rw [hLen28]; decide) rfl)
+    (fun l e _ hm => by
+      subst hm
+      exact witMemOf_cell64 (witV3nDestroyCellsOf_disj l e) 3 (by rw [hLen28]; decide) rfl)
+    (fun l e _ hm j hj => by
+      subst hm
       match j, hj with
-      | 0, _ => exact witMemOf_cell64 hd 4 (by decide) rfl
-      | 1, _ => exact witMemOf_cell64 hd 5 (by decide) rfl)
-    (fun j hj => by
-      have hidx : 6 + j < witV3nDestroyCells.length := by change 6 + j < 24; omega
-      have hEq : witV3nDestroyCells[6 + j]'hidx =
+      | 0, _ =>
+        exact witMemOf_cell64 (witV3nDestroyCellsOf_disj l e) 4 (by rw [hLen28]; decide) rfl
+      | 1, _ =>
+        exact witMemOf_cell64 (witV3nDestroyCellsOf_disj l e) 5 (by rw [hLen28]; decide) rfl)
+    (fun l e _ hm j hj => by
+      subst hm
+      have hidx : 6 + j < (witV3nDestroyCellsOf l e).length := by rw [hLen28]; omega
+      have hEq : (witV3nDestroyCellsOf l e)[6 + j]'hidx =
           witU64 (0x20000#64 + v3nExtHandleOffsets[j]'(by change j < 18; exact hj))
             (witV3nExtVals[j]'(by change j < 18; exact hj)) := by
         match j, hj with
         | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ | 8, _
         | 9, _ | 10, _ | 11, _ | 12, _ | 13, _ | 14, _ | 15, _ | 16, _ | 17, _ => rfl
         | _ + 18, h => omega
-      exact witMemOf_cell64 hd (6 + j) hidx hEq)
-    (fun nm k hk => v2Call_intro (by
-      dsimp only [witV3nDestroyEnv]; rw [dite_eq_left ⟨rfl, rfl, rfl⟩]; exact ⟨rfl, rfl, rfl, hk⟩))
-    (fun p k hp hk => v2Call_intro (by
+      exact witMemOf_cell64 (witV3nDestroyCellsOf_disj l e) (6 + j) hidx hEq)
+    (fun l e nm _ k hlt hm hk => v2Call_intro (by
+      dsimp only [witV3nDestroyEnv]; rw [dite_eq_left ⟨rfl, rfl, rfl⟩]
+      exact ⟨rfl, rfl, rfl, l, e, hlt, hm, hk _ rfl⟩))
+    (fun l e p _ k hp hm hk => v2Call_intro (by
       dsimp only [witV3nDestroyEnv]
-      rw [dite_eq_right (by decide), dite_eq_left ⟨rfl, rfl, rfl⟩]; exact ⟨rfl, hp, hk⟩))
-    (fun k hk => v2Call_intro (by
+      rw [dite_eq_right (by decide), dite_eq_left ⟨rfl, rfl, rfl⟩]
+      exact ⟨rfl, hp, l, e, hm, hk _ rfl⟩))
+    (fun e _ k hm hk => v2Call_intro (by
       dsimp only [witV3nDestroyEnv]
       rw [dite_eq_right (by decide), dite_eq_right (by decide), dite_eq_left ⟨rfl, rfl, rfl⟩]
-      exact ⟨rfl, rfl, hk⟩))
-    ⟨rfl, rfl⟩
+      exact ⟨rfl, rfl, e, hm, hk _ rfl⟩))
+    rfl
 
 private theorem wit_v3n_top_fast_ok :
     Func.wp (witV3nTopEnv 0#32 0x20000#64 0#32) lk_sf_v3n_add_inductive_budget.body
@@ -1274,12 +1306,14 @@ public section
 
 /-- **Master `0`-Hypothesis (`isForall = false`), Arch-Free (`0` ISA Imports), `<= std3`
 Stage-4 V3 Nested-Inductive WP Witness**:
-executes ALL `7` compiled C++0 bodies (`lk_v3n_is_type_param`, `lk_v3n_is_c1_bvar`,
+executes ALL `7` compiled C++0 `.body` functions (`lk_v3n_is_type_param`, `lk_v3n_is_c1_bvar`,
 `lk_v3n_env_has_canon_list`, `lk_v3n_env_has_canon_array`, `lk_v3n_classify_field`,
-`lk_v3n_destroy`, `lk_sf_v3n_add_inductive_budget`) under `XPost := False` and `0` leaks,
-coupled to `MR 154` `8 MiB` stack decoupling, `53`-function `lkSfV3NestedIndMod` packaging,
-and `MR 141` `MiniSyntax`/`MiniLkSyntax`/`v3CombinedSyntaxEnv` `WFStd3CastB` +
-`EnvModel boundedHierarchy8` + `Sort 0..8` consistency! -/
+`lk_v3n_destroy`, `lk_sf_v3n_add_inductive_budget`) with `XPost := False` under their respective
+closed concrete callee environments (`witV3nGateEnv`, `witV3nClsEnv`, `witV3nDestroyEnv`,
+`witV3nTopEnv`) on concrete disjoint-cell heaps (`witMemOf`), conjunctively packaged alongside
+`MR 154` `8 MiB` stack decoupling, `53`-function `lkSfV3NestedIndMod` packaging, and `MR 141`'s
+`nv_univV3NestedInd_zero_hyp` (`MiniSyntax`/`MiniLkSyntax`/`v3CombinedSyntaxEnv` `WFStd3CastB` +
+`EnvModel boundedHierarchy8` + `Sort 0..8` consistency). -/
 theorem nv_univV3NestedIndWp_zero_hyp :
     -- 1. Compiled `lk_v3n_is_type_param` & `lk_v3n_is_c1_bvar` (`X := False`, `m' = m`)
     (Func.wp (witV3nGateEnv true) lk_v3n_is_type_param.body
@@ -1336,13 +1370,16 @@ theorem nv_univV3NestedIndWp_zero_hyp :
      Func.wp (witV3nClsEnv 2#32 0#32 0#32 0#32 0#32) lk_v3n_classify_field.body
         (0x20000#64, 0x88000#64, ()) (witMemOf witV3nClsCells)
         (fun r m' => r = (5#32, ()) ∧ m' = witMemOf witV3nClsCells) (fun _ _ _ _ => False)) ∧
-    -- 4. Compiled `lk_v3n_destroy`: commit (`0` erases) & LIFO atomic rollback (`leaked = 0`)
+    -- 4. Compiled `lk_v3n_destroy` (stateful `witV3nDestroyEnv`): commit (`leaked=0, erased=[]`)
+    --    & atomic LIFO rollback (`leaked=0, erased=[0x40100#64, 0x40000#64]`)
     (Func.wp witV3nDestroyEnv lk_v3n_destroy.body (0x20000#64, 0#32, ())
-        (witMemOf witV3nDestroyCells)
-        (fun _ m' => m' = witMemOf witV3nDestroyCells) (fun _ _ _ _ => False) ∧
+        (witMemOf (witV3nDestroyCellsOf 11 []))
+        (fun _ m' => m' = witMemOf (witV3nDestroyCellsOf 0 []))
+        (fun _ _ _ _ => False) ∧
      Func.wp witV3nDestroyEnv lk_v3n_destroy.body (0x20000#64, 1#32, ())
-        (witMemOf witV3nDestroyCells)
-        (fun _ m' => m' = witMemOf witV3nDestroyCells) (fun _ _ _ _ => False)) ∧
+        (witMemOf (witV3nDestroyCellsOf 11 []))
+        (fun _ m' => m' = witMemOf (witV3nDestroyCellsOf 0 [0x40100#64, 0x40000#64]))
+        (fun _ _ _ _ => False)) ∧
     -- 5. Compiled `lk_sf_v3n_add_inductive_budget`: fast-path, OOM, commit & rollback (`0` leaks)
     (Func.wp (witV3nTopEnv 0#32 0x20000#64 0#32) lk_sf_v3n_add_inductive_budget.body
         (0x10000#64, 0x30000#64, 0x30100#64, 0x30200#64, 0x50000#64, 0x18000#64, ())
@@ -1426,7 +1463,7 @@ theorem nv_univV3NestedIndWp_zero_hyp :
       wit_v3n_classify_exec 1#32 0#32 1#32 0#32 0#32 3#32 (by decide),
       wit_v3n_classify_exec 1#32 0#32 0#32 13#32 0#32 4#32 (by decide),
       wit_v3n_classify_exec 2#32 0#32 0#32 0#32 0#32 5#32 (by decide)⟩,
-    ⟨wit_v3n_destroy_exec 0#32, wit_v3n_destroy_exec 1#32⟩,
+    ⟨by simpa using wit_v3n_destroy_exec 0#32, by simpa using wit_v3n_destroy_exec 1#32⟩,
     ⟨wit_v3n_top_fast_ok, wit_v3n_top_oom,
       wit_v3n_top_pipeline_exec 0#32, wit_v3n_top_pipeline_exec 13#32⟩,
     ⟨hMod.1, hMod.2.2.1, hBnd.2.2.2.2.2.1, by decide, by decide⟩,
@@ -1453,9 +1490,9 @@ end
 #assert_std3 witV3nCanonArrayCells
 #assert_std3 witV3nClsEnv
 #assert_std3 witV3nClsCells
-#assert_std3 witV3nDestroyEnv
 #assert_std3 witV3nExtVals
-#assert_std3 witV3nDestroyCells
+#assert_std3 witV3nDestroyCellsOf
+#assert_std3 witV3nDestroyEnv
 #assert_std3 witV3nTopEnv
 #assert_std3 witV3nTopCells
 #assert_std3 nv_univV3NestedIndWp_zero_hyp

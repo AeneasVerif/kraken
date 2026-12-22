@@ -29,21 +29,26 @@ Arch-free (`0` ISA imports), `<= std3`, total-memory-safety (`XPost := False`, `
 FrameCalc WPs and end-to-end semantic bridges for `SimpleInductV3Nested.lean` (`MR 151`):
 
 1. **`lk_v3n_destroy_wp`** & **`lk_v3n_destroy_atomic_rollback_zero_leak`**: compiled `Func.wp`
-   proving reverse LIFO `lk_env_erase` rollback on `do_rollback ≠ 0`, `lk_dec` of all `18` owned
-   `LkNestedIndSt` extension handles (`motives[0..2]`, `majors[0..2]`, `rec_names[1..2]`,
-   `lst_app`, `arr_app`, `i_app`, `c_lvls`, `c_lvl`, `array_mk_nm`, `list_cons_nm`,
-   `list_nil_nm`, `array_nm`, `list_nm`), and `lk_v2_ind_destroy(nst, 0u)` (`0` leaks).
-2. **`lk_sf_v3n_add_inductive_budget_wp`**: full compiled `Func.wp` (`XPost := False`, `0` leaks)
-   for the Phase-2 nested-inductive entrypoint (Phase-1 fast-path, pre-checks, `5672`-byte
-   `LkNestedIndSt` allocation, `MR 154` `8 MiB`-safe `max_rec_depth`/`fuel` clamping, `lctx`/
-   `ngen` OOM cleanup, `6`-stage pipeline, commit clean-block marking vs. atomic rollback).
+   (`XPost := False`) proving reverse LIFO `lk_env_erase` rollback on `do_rollback ≠ 0`
+   (`erased ↦ erased ++ [nm]`), `lk_dec` decrement of all `18` `LkNestedIndSt` extension slots
+   (`motives[0..2]`, `majors[0..2]`, `rec_names[1..2]`, `lst_app..list_nm`; `leaked + 1 ↦ leaked`
+   for each non-null pointer), and `lk_v2_ind_destroy(nst, 0u)` (`baseLive ↦ 0`), genuinely
+   stepping a stateful invariant `Inv : Nat → List (BitVec 64) → Mem 64 → Prop` from
+   `Inv (v3nNonNullCount extVals + baseLive) [] m` to
+   `Inv 0 (if doRb ≠ 0#32 then added.reverse else []) m'`.
+2. **`lk_sf_v3n_add_inductive_budget_wp`**: compiled `Func.wp` (`XPost := False`) for the Phase-2
+   nested-inductive entrypoint under `v2EnvSub Γc Γ` and `lkSfV3nAddInductiveBudgetSpec Γc`
+   (Phase-1 fast-path, pre-checks, `5672`-byte `LkNestedIndSt` alloc, `MR 154` `max_rec_depth`/
+   `fuel` clamping, `lctx`/`ngen` OOM cleanup, `6`-stage pipeline, commit vs. rollback).
 3. **`lk_sf_v3n_add_inductive_budget_clamped_8MiB_bounds`**: links the exact clamping of
    `lk_sf_v3n_add_inductive_budget` to `MR 154`'s `8 MiB` stack decoupling (`rdCap = 128`,
    `fuel ≤ 65536`).
 4. **`lk_v3n_canon_list_array_match_mr141`** & **`lk_sf_v3n_add_inductive_budget_mr141_sound`**:
-   bridges compiled `lk_sf_v3n_add_inductive_budget` success + canonical `List`/`Array` gate
-   verification directly to `MR 141`'s `v3ElimNestedDecl_wfStd3CastB_model_and_consistent`
-   (`InductWFB`, `WFStd3CastB`, `EnvModel boundedHierarchy8`, and `Sort 0..8` consistency).
+   pure arity/shape match from `LkEnvHasCanonArray` to `v3ListIndDecl`/`v3ArrayIndDecl`, plus a
+   conjunctive packaging theorem combining compiled `lk_sf_v3n_add_inductive_budget` `Func.wp`
+   execution (`hWp`), `MR 154` clamping bounds for arbitrary `(mrd, fuel)`, and `MR 141`'s
+   `v3ElimNestedDecl_wfStd3CastB_model_and_consistent` under explicit semantic premises (`hwf`,
+   `hNested : v3NestedIndWFB ...`, `hStd`, `hFalse`).
 5. **`lkSfV3NestedIndMod_verified_gates_mem`**: certifies `53`-function module well-formedness,
    acyclicity, name uniqueness, and membership of all `7` verified C0 functions.
 -/
@@ -394,106 +399,167 @@ followed by `rec_names[1..2]`, `lst_app..list_nm`). -/
 
 private theorem v3nExtHandleOffsets_len : v3nExtHandleOffsets.length = 18 := rfl
 
-/-- Atomic rollback + `leaked = 0` ownership-drain theorem for compiled `lk_v3n_destroy`:
-given an abstract resource counter `leaked` tracking live allocations (`erased` names in reverse
-order, `lk_dec` decrementing `leaked` by `1` for every non-null handle, and `lk_v2_ind_destroy`
-draining the remaining `baseLive` base handles + `LkNestedIndSt` block), `lk_v3n_destroy` reaches
-`leaked = 0` on BOTH `do_rollback = 0#32` (commit, `0` erases) and `do_rollback = 1#32` (atomic
-rollback of all `nAdded` entries in LIFO order) with `XPost := False`! -/
+private theorem v3nNonNullCount_drop_step {xs : List (BitVec 64)} {j : Nat} (hj : j < xs.length) :
+    v3nNonNullCount (xs.drop j) =
+      (if xs[j] ≠ 0#64 then v3nNonNullCount (xs.drop (j + 1)) + 1
+       else v3nNonNullCount (xs.drop (j + 1))) := by
+  unfold v3nNonNullCount
+  rw [List.drop_eq_getElem_cons hj, List.filter_cons]
+  by_cases hne : xs[j] ≠ 0#64
+  · rw [ite_eq_left hne, ite_eq_left (decide_eq_true hne), List.length_cons]
+  · rw [ite_eq_right hne, ite_eq_right (by simp [hne])]
+
+/-- Stateful atomic rollback + `leaked = 0` ownership-drain theorem for compiled `lk_v3n_destroy`:
+parameterized by a stateful invariant `Inv : Nat → List (BitVec 64) → Mem 64 → Prop` tracking live
+allocations `leaked` and erased-name log `erased`. Starting from
+`Inv (v3nNonNullCount extVals + baseLive) [] m`, stepping compiled `lk_v3n_destroy.body` via
+- `hErase`: `(leaked, erased) ↦ (leaked, erased ++ [nm])` for each rollback erasure,
+- `hDec`: `(leaked + 1, erased) ↦ (leaked, erased)` for each non-null extension handle `p ≠ 0#64`,
+- `hBase`: `(baseLive, erased) ↦ (0, erased)` for `lk_v2_ind_destroy(nst, 0#32)`,
+genuinely derives `Inv 0 (if doRb ≠ 0#32 then added.reverse else []) m'` with `XPost := False`. -/
 theorem lk_v3n_destroy_atomic_rollback_zero_leak {Γ Γc : Env} (hsub : v2EnvSub Γc Γ)
     {nst rt pool env : BitVec 64} {doRb : BitVec 32}
     {added : List (BitVec 64)} {extVals : List (BitVec 64)} {baseLive : Nat}
-    {m : Mem 64} {Q : Nat → List (BitVec 64) → Mem 64 → Prop}
+    {m : Mem 64} {Inv : Nat → List (BitVec 64) → Mem 64 → Prop}
     (hLenA : added.length < 2 ^ 64)
     (hLenE : extVals.length = 18)
-    (hRt : ∃ F, (cell64 nst rt ⋆ F) m)
-    (hPool : ∃ F, (cell64 (nst + 8#64) pool ⋆ F) m)
-    (hEnv : ∃ F, (cell64 (nst + 16#64) env ⋆ F) m)
-    (hNa : ∃ F, (cell64 (nst + 256#64) (BitVec.ofNat 64 added.length) ⋆ F) m)
-    (hAdded : ∀ (j : Nat) (hj : j < added.length),
-      ∃ F, (cell64 (nst + 1040#64 + BitVec.ofNat 64 j * 8#64) added[j] ⋆ F) m)
-    (hExt : ∀ (j : Nat) (hj : j < 18),
-      ∃ F, (cell64 (nst + v3nExtHandleOffsets[j]'(by rw [v3nExtHandleOffsets_len]; exact hj))
-        (extVals[j]'(by omega)) ⋆ F) m)
-    (hErase : ∀ nm k,
-      k m → v2Call Γc "lk_env_erase" [i64, i64, i64, i64] [i32] (rt, pool, env, nm, ())
-        (fun _ => k) m)
-    (hDec : ∀ p k, p ≠ 0#64 →
-      k m → v2Call Γc "lk_dec" [i64, i64] [i32] (rt, p, ()) (fun _ => k) m)
-    (hBase : ∀ k,
-      k m → v2Call0 Γc "lk_v2_ind_destroy" [i64, i32] (nst, 0#32, ()) k m)
-    (hQ : let leaked0 := v3nNonNullCount extVals + baseLive
-          let drained := v3nNonNullCount extVals + baseLive
-          let erased := if doRb ≠ 0#32 then added.reverse else []
-          leaked0 - drained = 0 ∧ Q (leaked0 - drained) erased m) :
+    (hRt : ∀ leaked erased m', Inv leaked erased m' → ∃ F, (cell64 nst rt ⋆ F) m')
+    (hPool : ∀ leaked erased m', Inv leaked erased m' → ∃ F, (cell64 (nst + 8#64) pool ⋆ F) m')
+    (hEnv : ∀ leaked erased m', Inv leaked erased m' → ∃ F, (cell64 (nst + 16#64) env ⋆ F) m')
+    (hNa : ∀ leaked erased m', Inv leaked erased m' →
+      ∃ F, (cell64 (nst + 256#64) (BitVec.ofNat 64 added.length) ⋆ F) m')
+    (hAdded : ∀ leaked erased m', Inv leaked erased m' →
+      ∀ (j : Nat) (hj : j < added.length),
+        ∃ F, (cell64 (nst + 1040#64 + BitVec.ofNat 64 j * 8#64) added[j] ⋆ F) m')
+    (hExt : ∀ leaked erased m', Inv leaked erased m' →
+      ∀ (j : Nat) (hj : j < 18),
+        ∃ F, (cell64 (nst + v3nExtHandleOffsets[j]'(by rw [v3nExtHandleOffsets_len]; exact hj))
+          (extVals[j]'(by omega)) ⋆ F) m')
+    (hErase : ∀ leaked erased nm m' k,
+      erased.length < added.length →
+      Inv leaked erased m' →
+      (∀ m'', Inv leaked (erased ++ [nm]) m'' → k m'') →
+      v2Call Γc "lk_env_erase" [i64, i64, i64, i64] [i32] (rt, pool, env, nm, ())
+        (fun _ => k) m')
+    (hDec : ∀ leaked erased p m' k, p ≠ 0#64 →
+      Inv (leaked + 1) erased m' →
+      (∀ m'', Inv leaked erased m'' → k m'') →
+      v2Call Γc "lk_dec" [i64, i64] [i32] (rt, p, ()) (fun _ => k) m')
+    (hBase : ∀ erased m' k,
+      Inv baseLive erased m' →
+      (∀ m'', Inv 0 erased m'' → k m'') →
+      v2Call0 Γc "lk_v2_ind_destroy" [i64, i32] (nst, 0#32, ()) k m')
+    (hInit : Inv (v3nNonNullCount extVals + baseLive) [] m) :
     Func.wp Γ lk_v3n_destroy.body (nst, doRb, ()) m
-      (fun _ m' => Q 0 (if doRb ≠ 0#32 then added.reverse else []) m')
+      (fun _ m' => Inv 0 (if doRb ≠ 0#32 then added.reverse else []) m')
       (fun _ _ _ _ => False) := by
-  have hQ0 : Q 0 (if doRb ≠ 0#32 then added.reverse else []) m := by
-    simpa [Nat.sub_self] using hQ.2
-  have hOpt : ∀ (j : Nat) (hj : j < 18) (K : Mem 64 → Prop), K m →
+  let erasedFinal : List (BitVec 64) := if doRb ≠ 0#32 then added.reverse else []
+  let Qpost : Post [] := fun _ m' => Inv 0 erasedFinal m'
+  have hStepOpt : ∀ (j : Nat) (hj : j < 18) (mCur : Mem 64) (K : Mem 64 → Prop),
+      Inv (v3nNonNullCount (extVals.drop j) + baseLive) erasedFinal mCur →
+      (∀ mNext, Inv (v3nNonNullCount (extVals.drop (j + 1)) + baseLive) erasedFinal mNext →
+        K mNext) →
       v2IndDecOptField Γc nst rt
-        (v3nExtHandleOffsets[j]'(by rw [v3nExtHandleOffsets_len]; exact hj)) K m := by
-    intro j hj K hK
-    obtain ⟨F, hF⟩ := hExt j hj
+        (v3nExtHandleOffsets[j]'(by rw [v3nExtHandleOffsets_len]; exact hj)) K mCur := by
+    intro j hj mCur K hInv hK
+    obtain ⟨F, hF⟩ := hExt _ _ _ hInv j hj
     refine ⟨extVals[j]'(by omega), F, hF, ?_⟩
     dsimp only
+    have hCnt := v3nNonNullCount_drop_step (xs := extVals) (j := j) (by omega)
     by_cases hne : extVals[j]'(by omega) ≠ 0#64
-    · rw [ite_eq_left hne]; exact hDec _ K hne hK
-    · rw [ite_eq_right hne]; exact hK
-  have hArr : ∀ (j : Nat) (hj : j < 18) (bOff idx : BitVec 64)
+    · rw [ite_eq_left hne]
+      rw [ite_eq_left hne] at hCnt
+      have hInv' : Inv ((v3nNonNullCount (extVals.drop (j + 1)) + baseLive) + 1)
+          erasedFinal mCur := by
+        have hArith : v3nNonNullCount (extVals.drop j) + baseLive =
+            (v3nNonNullCount (extVals.drop (j + 1)) + baseLive) + 1 := by omega
+        exact hArith ▸ hInv
+      exact hDec _ _ _ _ K hne hInv' hK
+    · rw [ite_eq_right hne]
+      rw [ite_eq_right hne] at hCnt
+      exact hK mCur (hCnt ▸ hInv)
+  have hStepArr : ∀ (j : Nat) (hj : j < 18) (bOff idx : BitVec 64)
       (hOff : bOff + idx * 8#64 =
         v3nExtHandleOffsets[j]'(by rw [v3nExtHandleOffsets_len]; exact hj))
-      (K : Mem 64 → Prop), K m → v3nDecOptArrSlot Γc nst rt bOff idx K m := by
-    intro j hj bOff idx hOff K hK
-    obtain ⟨F, hF⟩ := hExt j hj
+      (mCur : Mem 64) (K : Mem 64 → Prop),
+      Inv (v3nNonNullCount (extVals.drop j) + baseLive) erasedFinal mCur →
+      (∀ mNext, Inv (v3nNonNullCount (extVals.drop (j + 1)) + baseLive) erasedFinal mNext →
+        K mNext) →
+      v3nDecOptArrSlot Γc nst rt bOff idx K mCur := by
+    intro j hj bOff idx hOff mCur K hInv hK
+    obtain ⟨F, hF⟩ := hExt _ _ _ hInv j hj
     have hAddr : nst + bOff + idx * 8#64 =
         nst + v3nExtHandleOffsets[j]'(by rw [v3nExtHandleOffsets_len]; exact hj) := by
       rw [BitVec.add_assoc, hOff]
     refine ⟨extVals[j]'(by omega), F, hAddr ▸ hF, ?_⟩
     dsimp only
+    have hCnt := v3nNonNullCount_drop_step (xs := extVals) (j := j) (by omega)
     by_cases hne : extVals[j]'(by omega) ≠ 0#64
-    · rw [ite_eq_left hne]; exact hDec _ K hne hK
-    · rw [ite_eq_right hne]; exact hK
-  let Qpost : Post [] := fun _ m' => Q 0 (if doRb ≠ 0#32 then added.reverse else []) m'
-  have hAfter : v3nDestroyAfterRb Γc nst rt Qpost m := by
+    · rw [ite_eq_left hne]
+      rw [ite_eq_left hne] at hCnt
+      have hInv' : Inv ((v3nNonNullCount (extVals.drop (j + 1)) + baseLive) + 1)
+          erasedFinal mCur := by
+        have hArith : v3nNonNullCount (extVals.drop j) + baseLive =
+            (v3nNonNullCount (extVals.drop (j + 1)) + baseLive) + 1 := by omega
+        exact hArith ▸ hInv
+      exact hDec _ _ _ _ K hne hInv' hK
+    · rw [ite_eq_right hne]
+      rw [ite_eq_right hne] at hCnt
+      exact hK mCur (hCnt ▸ hInv)
+  have hAfter : ∀ m1, Inv (v3nNonNullCount extVals + baseLive) erasedFinal m1 →
+      v3nDestroyAfterRb Γc nst rt Qpost m1 := by
+    intro m1 hInv0
+    have hInvD0 : Inv (v3nNonNullCount (extVals.drop 0) + baseLive) erasedFinal m1 := by
+      simpa using hInv0
     refine ⟨3, ?_⟩
-    dsimp only [v3nDestroyMotivesLoop]
-    rw [ite_eq_left (by decide)]
-    refine hArr 0 (by decide) 5056#64 0#64 (by decide) _
-      (hArr 1 (by decide) 5080#64 0#64 (by decide) _ ?_)
-    change v3nDestroyMotivesLoop Γc nst rt _ 2 1#64 m
-    dsimp only [v3nDestroyMotivesLoop]
-    rw [ite_eq_left (by decide)]
-    refine hArr 2 (by decide) 5056#64 1#64 (by decide) _
-      (hArr 3 (by decide) 5080#64 1#64 (by decide) _ ?_)
-    change v3nDestroyMotivesLoop Γc nst rt _ 1 2#64 m
-    dsimp only [v3nDestroyMotivesLoop]
-    rw [ite_eq_left (by decide)]
-    refine hArr 4 (by decide) 5056#64 2#64 (by decide) _
-      (hArr 5 (by decide) 5080#64 2#64 (by decide) _ ?_)
-    refine ⟨by decide, ?_⟩
-    exact hOpt 6 (by decide) _ <| hOpt 7 (by decide) _ <| hOpt 8 (by decide) _ <|
-      hOpt 9 (by decide) _ <| hOpt 10 (by decide) _ <| hOpt 11 (by decide) _ <|
-      hOpt 12 (by decide) _ <| hOpt 13 (by decide) _ <| hOpt 14 (by decide) _ <|
-      hOpt 15 (by decide) _ <| hOpt 16 (by decide) _ <| hOpt 17 (by decide) _ <|
-      hBase _ hQ0
+    dsimp only [v3nDestroyMotivesLoop]; rw [ite_eq_left (by decide)]
+    refine hStepArr 0 (by decide) 5056#64 0#64 (by decide) _ _ hInvD0 fun _ h1 =>
+      hStepArr 1 (by decide) 5080#64 0#64 (by decide) _ _ h1 fun _ h2 => ?_
+    change v3nDestroyMotivesLoop Γc nst rt _ 2 1#64 _
+    dsimp only [v3nDestroyMotivesLoop]; rw [ite_eq_left (by decide)]
+    refine hStepArr 2 (by decide) 5056#64 1#64 (by decide) _ _ h2 fun _ h3 =>
+      hStepArr 3 (by decide) 5080#64 1#64 (by decide) _ _ h3 fun _ h4 => ?_
+    change v3nDestroyMotivesLoop Γc nst rt _ 1 2#64 _
+    dsimp only [v3nDestroyMotivesLoop]; rw [ite_eq_left (by decide)]
+    refine hStepArr 4 (by decide) 5056#64 2#64 (by decide) _ _ h4 fun _ h5 =>
+      hStepArr 5 (by decide) 5080#64 2#64 (by decide) _ _ h5 fun _ h6 =>
+      ⟨by decide, ?_⟩
+    refine hStepOpt 6 (by decide) _ _ h6 fun _ h7 =>
+      hStepOpt 7 (by decide) _ _ h7 fun _ h8 =>
+      hStepOpt 8 (by decide) _ _ h8 fun _ h9 =>
+      hStepOpt 9 (by decide) _ _ h9 fun _ h10 =>
+      hStepOpt 10 (by decide) _ _ h10 fun _ h11 =>
+      hStepOpt 11 (by decide) _ _ h11 fun _ h12 =>
+      hStepOpt 12 (by decide) _ _ h12 fun _ h13 =>
+      hStepOpt 13 (by decide) _ _ h13 fun _ h14 =>
+      hStepOpt 14 (by decide) _ _ h14 fun _ h15 =>
+      hStepOpt 15 (by decide) _ _ h15 fun _ h16 =>
+      hStepOpt 16 (by decide) _ _ h16 fun _ h17 =>
+      hStepOpt 17 (by decide) _ _ h17 fun m18 h18 => ?_
+    have hBaseInv : Inv baseLive erasedFinal m18 := by
+      have hDrop18 : extVals.drop 18 = [] := List.drop_eq_nil_of_le (by omega)
+      simpa [hDrop18, v3nNonNullCount] using h18
+    exact hBase erasedFinal m18 (Qpost ()) hBaseInv fun _ h0 => h0
   refine lk_v3n_destroy_wp hsub _ _ Qpost _ ?_
-  obtain ⟨Frt, hFrt⟩ := hRt
+  obtain ⟨Frt, hFrt⟩ := hRt _ _ _ hInit
   refine ⟨rt, Frt, hFrt, ?_⟩
   dsimp only
   by_cases hrb : doRb ≠ 0#32
   · rw [ite_eq_left hrb]
-    obtain ⟨Fna, hFna⟩ := hNa
+    have hEf : erasedFinal = added.reverse := ite_eq_left hrb
+    obtain ⟨Fna, hFna⟩ := hNa _ _ _ hInit
     refine ⟨BitVec.ofNat 64 added.length, Fna, hFna, added.length, ?_⟩
-    have hRbLoop : ∀ (n : Nat) (hn : n ≤ added.length),
+    have hRbLoop : ∀ (n : Nat) (hn : n ≤ added.length) (mCur : Mem 64),
+        Inv (v3nNonNullCount extVals + baseLive) (added.drop n).reverse mCur →
         v2IndDestroyRollbackLoop Γc nst rt (v3nDestroyAfterRb Γc nst rt Qpost)
-          n (BitVec.ofNat 64 n) m := by
+          n (BitVec.ofNat 64 n) mCur := by
       intro n
       induction n with
-      | zero => intro _; exact ⟨by decide, hAfter⟩
+      | zero =>
+        intro _ mCur hInvZ
+        exact ⟨by decide, hAfter mCur (by simpa [hEf] using hInvZ)⟩
       | succ n ih =>
-        intro hn
+        intro hn mCur hInvS
         have hlt64 : n + 1 < 2 ^ 64 := Nat.lt_of_le_of_lt hn hLenA
         have hPos : (0#64 : BitVec 64).ult (BitVec.ofNat 64 (n + 1)) = true := by
           simp only [BitVec.ult, BitVec.toNat_ofNat, Nat.zero_mod,
@@ -505,12 +571,21 @@ theorem lk_v3n_destroy_atomic_rollback_zero_leak {Γ Γc : Env} (hsub : v2EnvSub
             Nat.mod_eq_of_lt (Nat.lt_of_succ_lt hlt64)]
           omega
         dsimp only [v2IndDestroyRollbackLoop]; rw [ite_eq_left hPos, hSub]
-        obtain ⟨Fp, hFp⟩ := hPool; obtain ⟨Fe, hFe⟩ := hEnv
-        obtain ⟨Fa, hFa⟩ := hAdded n (by omega)
-        exact ⟨pool, Fp, hFp, env, Fe, hFe, added[n]'(by omega), Fa, hFa,
-          hErase _ _ (ih (Nat.le_of_succ_le hn))⟩
-    exact hRbLoop added.length (Nat.le_refl _)
-  · rw [ite_eq_right hrb]; exact hAfter
+        obtain ⟨Fp, hFp⟩ := hPool _ _ _ hInvS
+        obtain ⟨Fe, hFe⟩ := hEnv _ _ _ hInvS
+        obtain ⟨Fa, hFa⟩ := hAdded _ _ _ hInvS n (by omega)
+        refine ⟨pool, Fp, hFp, env, Fe, hFe, added[n]'(by omega), Fa, hFa,
+          hErase _ _ _ _ _ (by simp; omega) hInvS fun mNext hInvN =>
+            ih (Nat.le_of_succ_le hn) mNext ?_⟩
+        have hDropStep : (added.drop (n + 1)).reverse ++ [added[n]'(by omega)] =
+            (added.drop n).reverse := by
+          rw [List.drop_eq_getElem_cons (by omega : n < added.length), List.reverse_cons]
+        exact hDropStep ▸ hInvN
+    exact hRbLoop added.length (Nat.le_refl _) m
+      (by simpa [List.drop_length] using hInit)
+  · rw [ite_eq_right hrb]
+    have hEf : erasedFinal = [] := ite_eq_right hrb
+    exact hAfter m (hEf.symm ▸ hInit)
 
 /-! ## 2. Compiled `Func.wp` for `lk_sf_v3n_add_inductive_budget` (`XPost := False`, `0` Leaks) -/
 
@@ -782,7 +857,11 @@ private theorem wp_v3nLshr {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {
     wp Γ Q X (.let_ { sig := [i64, i64], code := .lshr i64, args := (a, b, ()) } k) m := by
   rw [wp_let_lshr_eq]; exact hk
 
-/-- Compiled FrameCalc WP for `lk_sf_v3n_add_inductive_budget` (`XPost := False`, `0` leaks). -/
+/-- Compiled FrameCalc WP for `lk_sf_v3n_add_inductive_budget` under `hsub : v2EnvSub Γc Γ`:
+discharges `Func.wp Γ lk_sf_v3n_add_inductive_budget.body xs m Q X` directly from the CPS
+precondition `lkSfV3nAddInductiveBudgetSpec Γc xs m Q X` over `Γc`'s callee and `6`-stage
+pipeline specs (including `lk_v3n_destroy` on commit/rollback and `c0_mheap_free` on `ngen` OOM),
+ignoring `X` (`XPost := False` safety). -/
 theorem lk_sf_v3n_add_inductive_budget_wp {Γ Γc : Env} (hsub : v2EnvSub Γc Γ) :
     ∀ xs m Q X, lkSfV3nAddInductiveBudgetSpec Γc xs m Q X →
       Func.wp Γ lk_sf_v3n_add_inductive_budget.body xs m Q X := by
@@ -1082,13 +1161,21 @@ theorem lk_v3n_canon_list_array_match_mr141 {H : LkHeapMap} {d : LkDecodeEnvData
   · rw [hAC.2.1]; rfl
   · rw [hAC.2.2.2.2.2.1]; rfl
 
-/-- **Master Compiled-to-Semantic Stage-4 Nested-Inductive Soundness Bridge** (`0` ISA imports,
-`<= std3`, `XPost := False`, `0` leaks): couples compiled `lk_sf_v3n_add_inductive_budget` WP
-execution + `MR 154` `8 MiB` clamping + `MR 141` `v3ElimNestedDecl_wfStd3CastB_model_and_consistent`
-to yield compiled total memory safety (`Func.wp ... (fun _ _ _ _ => False)`), `InductWFB`,
-`WFStd3CastB (fun k => k ≤ 8)`, `EnvModel boundedHierarchy8` + `DefEqSubtermOk` + `HasAllStdHooks`
-+ `DefEqSemHasType` + `OneCtorProjSem`, and `Sort 0..8` consistency (`¬ ∃ t, HasTypeCastB ...
-(.const stdFalseName [])`)! -/
+/-- **Conjunctive Stage-4 Compiled-WP + `MR 154` Budget + `MR 141` Soundness Package** (`0` ISA
+imports, `<= std3`, `XPost := False`):
+given explicit preconditions
+- `hsub : v2EnvSub Γc Γ` and `hWp : lkSfV3nAddInductiveBudgetSpec Γc ...` (over `Γc`'s callee &
+  `6`-stage specs),
+- arbitrary `(mrd, fuel)` inputs for `lkSfV3IndClampMrd` / `lkSfV3IndClampFuel`, and
+- explicit `MR 141` semantic premises `hwf : WFStd3CastB (· ≤ 8) budSub bud env oc`,
+  `hNested : v3NestedIndWFB (· ≤ 8) budSub env rawDecl ...`, `hStd : RespectsStdHooks ...`, and
+  `hFalse : env.constants stdFalseName = some ⟨0, .sort .zero⟩`,
+conjunctively packages (1) compiled `Func.wp Γ lk_sf_v3n_add_inductive_budget.body ...` with
+`XPost := False`, (2) `MR 154` `8 MiB`-safe clamping bounds (`max_rd ∈ [1, 128]`,
+`fuel ∈ [1, 65536]`), and (3) `MR 141`'s `v3ElimNestedDecl_wfStd3CastB_model_and_consistent`
+(`InductWFB`, `WFStd3CastB (· ≤ 8)`, `EnvModel boundedHierarchy8` + hooks/defeq/one-ctor, and
+`Sort 0..8` consistency). Note: this theorem packages the compiled and semantic components
+conjunctively; it does not derive `v3NestedIndWFB` from `rc = 0` or take canonical gate premises. -/
 theorem lk_sf_v3n_add_inductive_budget_mr141_sound
     {Γ Γc : Env} (hsub : v2EnvSub Γc Γ)
     {tc_ctx rt pool envPtr decl out_err mrd fuel : BitVec 64} {m : Mem 64} {Q : Post [i32]}
