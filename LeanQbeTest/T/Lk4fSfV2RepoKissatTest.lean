@@ -41,7 +41,8 @@ Standalone arch-free `[M6]` leaf test (`0` `public import`s, `0` X64/Arm64 impor
 BitVec circuits BEFORE Stage-3 full-repo upgrades:
 
 1. **Reusable `Lean.Environment → LKSF ByteArray` Dependency-Closure Exporter & Exact Phase-1
-   `KernelV2` Compatibility Profiler** (`exportClosureToLksf`, `profileClosure`):
+   `KernelV2` Compatibility Profiler** (`exportClosureToLksf`, `profileUnits`,
+   `profileUnitsCached`):
    - Exact `LKSF` wire format (`magic = "LKSF"`, decl tags `0..6`, expr/level/name DAG interning).
    - Topological `ConstantInfo` dependency closure with optional `stripMData : Bool := true`.
    - Exact Phase-1 `KernelV2` compatibility profile (decl kinds, `.mdata` count, max expr/name depth
@@ -56,7 +57,7 @@ BitVec circuits BEFORE Stage-3 full-repo upgrades:
    `Bitblast`):**
    - Encodes real multi-gate/multi-clause UNSAT & SAT BitVec circuits (from `UnitTest`,
      `AcMulTest`, and `AdderCircuits`: bitwise absorption, carry-split add, add comm/assoc, 4-bit
-     mul comm, 8-bit Ripple-Carry Adder vs `+`, 8-bit Carry-Lookahead vs Ripple-Carry Adder,
+     mul comm, 8-bit Ripple-Carry Adder vs `+`, 4-bit Carry-Lookahead vs Ripple-Carry Adder,
      multi-predicate `ult`/`xor`, plus mutated-adder SAT counterexamples) into `BVP1` payloads and
      runs **`lk_sf_v2_check_single_file_std3`** LIVE on both 4-arg `.data.rel.ro` (`nb4`) and
      5-arg (`nb5`) `evalNativeBinRc` ABIs + combined 9-theorem single-file stream (`hits = 9`).
@@ -1092,7 +1093,7 @@ private def nb4UnivNames (extraThms : List String) : List SfNameEnc :=
 private def nb4UnivLevels : List SfLevelEnc :=
   [.zero, .succ 0, .param 25]
 
-/-- Base expression table (`0..51`) for universal `nb4` prelude (independent of any `BVProg`!). -/
+/-- Base expression table (`0..57`) for universal `nb4` prelude (independent of any `BVProg`!). -/
 private def nb4UnivPreludeExprs : List SfExprEnc :=
   [ .sort 0, .sort 1, .const 2 [], .forallE 19 2 2           -- 0..3: Prop, Type, Nat, Nat→Nat
   , .const 5 [], .forallE 27 2 4, .const 6 [], .const 7 []   -- 4..7: BA, Nat→BA, BA.mk, U64
