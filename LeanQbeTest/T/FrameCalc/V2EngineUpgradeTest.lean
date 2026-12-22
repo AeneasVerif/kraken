@@ -540,14 +540,22 @@ meta section
 open Lean Meta Elab Command in
 #eval show CommandElabM Unit from do
   let env ← getEnv
-  let onNm := mkPrivateName env ``d2_compact_steps_on_test ++ `_proof_1_1
-  let offNm := mkPrivateName env ``d2_compact_steps_off_test ++ `_proof_1_1
-  let some ciOn := env.find? onNm | throwError "missing {onNm}"
-  let some ciOff := env.find? offNm | throwError "missing {offNm}"
-  let some vOn := ciOn.value? (allowOpaque := true) | throwError "no value on"
-  let some vOff := ciOff.value? (allowOpaque := true) | throwError "no value off"
-  let objsOn ← (ShareCommon.shareCommon vOn).numObjs
-  let objsOff ← (ShareCommon.shareCommon vOff).numObjs
+  let findProofSize (base : Name) : CommandElabM Nat := do
+    let pbase := if isPrivateName base then base else mkPrivateName env base
+    let mut best := 0
+    for (nm, ci) in env.constants.map₂.toList do
+      if (toString nm).startsWith (toString pbase ++ "._proof") then
+        if let some v := ci.value? (allowOpaque := true) then
+          best := max best (← (ShareCommon.shareCommon v).numObjs)
+    if best == 0 then
+      if let some ci := env.find? pbase then
+        if let some v := ci.value? (allowOpaque := true) then
+          best ← (ShareCommon.shareCommon v).numObjs
+    return best
+  let objsOn ← findProofSize ``d2_compact_steps_on_test
+  let objsOff ← findProofSize ``d2_compact_steps_off_test
+  if objsOn == 0 || objsOff == 0 then
+    throwError "missing compactSteps proof constants: on={objsOn} off={objsOff}"
   unless objsOn < objsOff && objsOn < 2200 do
     throwError "compactSteps regression: on={objsOn} objs vs off={objsOff} objs"
 end

@@ -391,7 +391,7 @@ private def stageCollatzSweepMod : Module :=
       diffParity6 dbS "collatz_sweep_fi" bsSw ByteArray.empty 0 100000 (some 1)
   | _, _ => false
 
--- Suite 2: LRAT (`stageLratMod`, `op130 = 24/24`, accept `1` & reject `0`)
+-- Suite 2: LRAT (`stageLratMod`, `op130 = 25/25`, accept `1` & reject `0`)
 private def stageLratMod : Module :=
   let m0 := lratBytesModule
   fiPrepassPar (policyToInlPlan InlinePolicy.b5 m0) m0
@@ -404,10 +404,10 @@ private def stageLratMod : Module :=
     let prfOk := toBA nvLratAcceptBytes
     let prfBad := toBA nvLratRejectBytes
     coreStaticGate db &&
-      db.cRb.op130Std == 24 &&
+      db.cRb.op130Std == 25 &&
       db.cRb.stdSubops.getD 0 0 == 2 &&
       db.cRb.stdSubops.getD 2 0 == 9 &&
-      db.cRb.stdSubops.getD 3 0 == 7 &&
+      db.cRb.stdSubops.getD 3 0 == 8 &&
       db.cRb.stdSubops.getD 6 0 == 6 &&
       db.cRb.coldOp255 == 0 && db.cRb.superSkipDead > 0 &&
       db.cRb.amodeWords > 0 &&

@@ -578,8 +578,8 @@ theorem checkedOpt_grow_slowpath_succeeds (Γ : Env) (vmCtx memBase fuel : BitVe
       · simpa [WMemWidth.memTy, (by decide : ((65536#32 : BitVec 32).setWidth 64 +
           BitVec.ofNat 64 0) = 65536#64)] using hld32
       · dsimp only [emitLoadCast, SVal.ofArg]
-        rw [lowerSeq.eq_1]
-        simp only [popArgsAux, popExpectS, Bind.bind, Option.bind]
+        rw [lowerSeq.eq_def]
+        dsimp only [popArgsAux, popExpectS, Option.bind]
         rw [wp_ret_]; exact ⟨rfl, hmGrown⟩
     · wasm_wp_let; rw [wp_jnz_]
       refine ⟨fun h => by simp at h, fun _ => ?_⟩
@@ -677,7 +677,7 @@ theorem checkedOpt_localCopy_coalesce_ok (Γ : Env) (vmCtx memBase fuel : BitVec
       rw [lowerSeq_simple_step (hi := rfl)]
       simp only [hLen, ↓reduceIte]
       dsimp only [lowerSimpleInstr]
-      try simp only [getLocal, getLocalWithOrigin, setLocal, Bind.bind, Option.bind,
+      try simp only [getLocal, getLocalWithOrigin, setLocal, Option.bind,
         clearStkOrigin, CheckedBnd.copyOnSet, CheckedBnd.lookupLocal, lookupLocalAux,
         invalidateLocalAux, CheckedBnd.recordLocal, recordLocalAux, beq_self_eq_true,
         show (0 == 1) = false by decide, Bool.false_eq_true, show 0 < 4 by decide, ↓reduceIte])
@@ -693,7 +693,7 @@ theorem checkedOpt_localCopy_coalesce_ok (Γ : Env) (vmCtx memBase fuel : BitVec
     simp only [hLen, ↓reduceIte]; dsimp only [lowerSimpleInstr]
     simp only [popExpectS, emitBinOp]
     wasm_wp_let
-    rw [lowerSeq.eq_1]; simp only [popArgsAux, popExpectS, Bind.bind, Option.bind]
+    rw [lowerSeq.eq_def]; dsimp only [popArgsAux, popExpectS, Option.bind]
     rw [wp_ret_]; exact ⟨rfl, rfl, hm⟩
   · wasm_wp_let; rw [wp_jnz_]
     refine ⟨fun _ => by rw [wp_jump_]; exact hjOk () mem rfl, fun h => by simp at h⟩
@@ -745,7 +745,7 @@ theorem checkedOpt_localCopy_exceeds_oob_traps (Γ : Env) (vmCtx memBase fuel : 
       rw [lowerSeq_simple_step (hi := rfl)]
       simp only [hLen, ↓reduceIte]
       dsimp only [lowerSimpleInstr]
-      try simp only [getLocal, getLocalWithOrigin, setLocal, Bind.bind, Option.bind,
+      try simp only [getLocal, getLocalWithOrigin, setLocal, Option.bind,
         clearStkOrigin, CheckedBnd.copyOnSet, CheckedBnd.lookupLocal, lookupLocalAux,
         invalidateLocalAux, CheckedBnd.recordLocal, recordLocalAux, beq_self_eq_true,
         show (0 == 1) = false by decide, Bool.false_eq_true, show 0 < 4 by decide, ↓reduceIte])
@@ -830,7 +830,7 @@ theorem checkedOpt_localCopy_overwrite_oob_traps (Γ : Env) (vmCtx memBase fuel 
       rw [lowerSeq_simple_step (hi := rfl)]
       simp only [hLen, ↓reduceIte]
       dsimp only [lowerSimpleInstr]
-      try simp only [getLocal, getLocalWithOrigin, setLocal, Bind.bind, Option.bind,
+      try simp only [getLocal, getLocalWithOrigin, setLocal, Option.bind,
         clearStkOrigin, CheckedBnd.copyOnSet, CheckedBnd.lookupLocal, lookupLocalAux,
         invalidateLocalAux, CheckedBnd.recordLocal, recordLocalAux, beq_self_eq_true,
         show (0 == 1) = false by decide, Bool.false_eq_true, show 0 < 4 by decide, ↓reduceIte])
@@ -850,7 +850,7 @@ theorem checkedOpt_localCopy_overwrite_oob_traps (Γ : Env) (vmCtx memBase fuel 
       rw [lowerSeq_simple_step (hi := rfl)]
       simp only [hLen, ↓reduceIte]
       dsimp only [lowerSimpleInstr]
-      try simp only [getLocal, getLocalWithOrigin, setLocal, Bind.bind, Option.bind,
+      try simp only [getLocal, getLocalWithOrigin, setLocal, Option.bind,
         clearStkOrigin, CheckedBnd.copyOnSet, CheckedBnd.lookupLocal, lookupLocalAux,
         CheckedBnd.invalidate, invalidateLocalAux, beq_self_eq_true,
         show (0 == 1) = false by decide, show (2 == 1) = false by decide,

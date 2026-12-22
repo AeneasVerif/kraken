@@ -1413,6 +1413,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.KernelV2
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.KernelV3
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.KernelV3Budget
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.KissatWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.MutationTest
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinCb
@@ -1421,6 +1422,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinSpec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinWpCore
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.SimpleInductV2
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.SimpleInductV3
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpDet
@@ -1844,7 +1846,9 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecCheck
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecCheckBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecFd
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecFdBuild
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecFdCfg
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecFdPrep
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecInit
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecKissat
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecKissatFail
@@ -1869,6 +1873,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepKis
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepKissatPhases
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepLockstep
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepMem
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepMulti6
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepOp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepSimple
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolicyEnforceWpAll
@@ -2130,6 +2135,11 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2DriverWpRo
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2DriverWpTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2DriverWpTopBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2DriverWpWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitNb5
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitNb5Env
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndExtractBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndExtractChecks
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndExtractMono
@@ -2155,6 +2165,8 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Std3GateWpTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Std3GateWpWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV3NestedIndSem
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV3NestedIndWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV3SafeOpaqueWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV3SafeOpaqueWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivWaveDCtxWfBind
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivWaveDCtxWfDefEq
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivWaveDCtxWfWhnf

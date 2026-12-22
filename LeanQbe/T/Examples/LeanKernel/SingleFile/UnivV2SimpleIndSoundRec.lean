@@ -57,34 +57,35 @@ public section
 
 /-- Pass 5a index-extraction loop in `lk_v2_ind_declare_rec`. -/
 @[expose] def v2IndDeclRecIdxLoop (Γc : Env) (st rt : BitVec 64)
-    (onDone : BitVec 64 → BitVec 32 → Mem 64 → Prop) :
+    (onDone : BitVec 64 → BitVec 64 → BitVec 32 → Mem 64 → Prop) :
     Nat → BitVec 64 → BitVec 64 → BitVec 64 → Mem 64 → Prop
-  | 0, cur, _, _, m =>
+  | 0, cur, _, idx_k, m =>
       v2Call1 Γc "lk_obj_tag" [i64] i32 (cur, ()) (fun tag m1 =>
-        tag ≠ 7#32 ∧ onDone cur 0#32 m1) m
+        tag ≠ 7#32 ∧ onDone cur idx_k 0#32 m1) m
   | k + 1, cur, i, idx_k, m =>
       v2Call1 Γc "lk_obj_tag" [i64] i32 (cur, ()) (fun tag m1 =>
-        if tag ≠ 7#32 then onDone cur 0#32 m1
+        if tag ≠ 7#32 then onDone cur idx_k 0#32 m1
         else
           let afterArg : BitVec 64 → BitVec 64 → Mem 64 → Prop := fun idx_k' arg_fv m2 =>
             v2Call1 Γc "lk_ctor_get" [i64, i32] i64 (cur, 2#32, ()) (fun bd m3 =>
               v2Call1 Γc "lk_expr_instantiate1" [i64, i64, i64] i64 (rt, bd, arg_fv, ())
                 (fun inst m4 =>
                   v2Call Γc "lk_dec" [i64, i64] [i32] (rt, cur, ()) (fun _ m5 =>
-                    if inst = 0#64 then onDone 0#64 15#32 m5
+                    if inst = 0#64 then onDone 0#64 idx_k' 15#32 m5
                     else v2Call1 Γc "lk_v2_ind_tc_whnf" [i64, i64] i64 (st, inst, ())
                       (fun cur2 m6 =>
                       v2Call Γc "lk_dec" [i64, i64] [i32] (rt, inst, ()) (fun _ m7 =>
-                        if cur2 = 0#64 then v2Rd32 (st + 164#64) (fun te => onDone 0#64 te) m7
+                        if cur2 = 0#64 then
+                          v2Rd32 (st + 164#64) (fun te => onDone 0#64 idx_k' te) m7
                         else v2IndDeclRecIdxLoop Γc st rt onDone k cur2 (i + 1#64) idx_k' m7) m6)
                       m5) m4) m3) m2
           v2Rd64 (st + 48#64) (fun np m2 =>
             if i.ult np = true then
               v2Rd64 (st + 272#64 + i * 8#64) (fun pi => afterArg idx_k pi) m2
             else v2Rd64 (st + 216#64) (fun ni m3 =>
-              if idx_k.ult ni = false then onDone cur 13#32 m3
+              if idx_k.ult ni = false then onDone cur idx_k 13#32 m3
               else v2Call1 Γc "lk_v2_ind_mk_local_for" [i64, i64] i64 (st, cur, ()) (fun ifv m4 =>
-                if ifv = 0#64 then onDone cur 15#32 m4
+                if ifv = 0#64 then onDone cur idx_k 15#32 m4
                 else v2Wr64 (st + 400#64 + idx_k * 8#64) ifv
                   (v2Wr64 (st + 224#64) (idx_k + 1#64) (afterArg (idx_k + 1#64) ifv)) m4) m3) m2)
             m1) m
@@ -389,21 +390,23 @@ public section
 
 /-- Post-Pass-5a motive & minors setup in `lk_v2_ind_declare_rec`. -/
 @[expose] def v2IndDeclRecAfterIdx (Γc : Env) (st rt : BitVec 64) (Q : Post [i32])
-    (cur : BitVec 64) (rc : BitVec 32) (m : Mem 64) : Prop :=
+    (cur idx_k : BitVec 64) (rc : BitVec 32) (m : Mem 64) : Prop :=
   v2IndDecOpt Γc rt cur (fun m1 =>
     if rc ≠ 0#32 then Q (rc, ()) m1
-    else v2Rd64 (st + 104#64) (fun ic1 =>
-      v2Call0 Γc "lk_inc" [i64] (ic1, ()) fun m2 =>
-        v2Rd64 (st + 104#64) (fun ic2 =>
-          v2Rd64 (st + 48#64) fun np =>
-            v2Call1 Γc "lk_v2_ind_mk_app_n" [i64, i64, i64, i64] i64
-              (rt, ic2, np, st + 272#64, ()) (fun mty0 m3 =>
-                let onMty := v2IndDeclRecMotive Γc st rt Q
-                if mty0 ≠ 0#64 then
-                  v2Rd64 (st + 216#64) (fun ni =>
-                    v2Call1 Γc "lk_v2_ind_mk_app_n" [i64, i64, i64, i64] i64
-                      (rt, mty0, ni, st + 400#64, ()) onMty) m3
-                else onMty 0#64 m3)) m2) m1) m
+    else v2Rd64 (st + 216#64) (fun ni m1' =>
+      if idx_k ≠ ni then Q (13#32, ()) m1'
+      else v2Rd64 (st + 104#64) (fun ic1 =>
+        v2Call0 Γc "lk_inc" [i64] (ic1, ()) fun m2 =>
+          v2Rd64 (st + 104#64) (fun ic2 =>
+            v2Rd64 (st + 48#64) fun np =>
+              v2Call1 Γc "lk_v2_ind_mk_app_n" [i64, i64, i64, i64] i64
+                (rt, ic2, np, st + 272#64, ()) (fun mty0 m3 =>
+                  let onMty := v2IndDeclRecMotive Γc st rt Q
+                  if mty0 ≠ 0#64 then
+                    v2Rd64 (st + 216#64) (fun ni =>
+                      v2Call1 Γc "lk_v2_ind_mk_app_n" [i64, i64, i64, i64] i64
+                        (rt, mty0, ni, st + 400#64, ()) onMty) m3
+                  else onMty 0#64 m3)) m2) m1') m1) m
 
 /-- CPS spec for `lk_v2_ind_declare_rec(st)`. -/
 @[expose] def v2IndDeclareRecSpec (Γc : Env) : Spec [i64] [i32] :=
@@ -679,29 +682,31 @@ private theorem wp_v2DecHalves {Γ Γc : Env} {rs : List Ty} {Q : Post rs} {X : 
         rw [ite_eq_right hnb] at h; exact hD1 () m h)
 
 private theorem v2IndDeclRecIdxLoop_step {Γc : Env} {st rt : BitVec 64}
-    {onDone : BitVec 64 → BitVec 32 → Mem 64 → Prop} {k : Nat} {cur i idx_k : BitVec 64}
+    {onDone : BitVec 64 → BitVec 64 → BitVec 32 → Mem 64 → Prop} {k : Nat}
+    {cur i idx_k : BitVec 64}
     {m : Mem 64} (h : v2IndDeclRecIdxLoop Γc st rt onDone k cur i idx_k m) :
     v2Call1 Γc "lk_obj_tag" [i64] i32 (cur, ()) (fun tag m1 =>
-      (tag ≠ 7#32 ∧ onDone cur 0#32 m1) ∨
+      (tag ≠ 7#32 ∧ onDone cur idx_k 0#32 m1) ∨
       (∃ k', k' < k ∧ tag = 7#32 ∧
         let afterArg : BitVec 64 → BitVec 64 → Mem 64 → Prop := fun idx_k' arg_fv m2 =>
           v2Call1 Γc "lk_ctor_get" [i64, i32] i64 (cur, 2#32, ()) (fun bd m3 =>
             v2Call1 Γc "lk_expr_instantiate1" [i64, i64, i64] i64 (rt, bd, arg_fv, ())
               (fun inst m4 =>
                 v2Call Γc "lk_dec" [i64, i64] [i32] (rt, cur, ()) (fun _ m5 =>
-                  if inst = 0#64 then onDone 0#64 15#32 m5
+                  if inst = 0#64 then onDone 0#64 idx_k' 15#32 m5
                   else v2Call1 Γc "lk_v2_ind_tc_whnf" [i64, i64] i64 (st, inst, ()) (fun cur2 m6 =>
                     v2Call Γc "lk_dec" [i64, i64] [i32] (rt, inst, ()) (fun _ m7 =>
-                      if cur2 = 0#64 then v2Rd32 (st + 164#64) (fun te => onDone 0#64 te) m7
+                      if cur2 = 0#64 then
+                        v2Rd32 (st + 164#64) (fun te => onDone 0#64 idx_k' te) m7
                       else v2IndDeclRecIdxLoop Γc st rt onDone k' cur2 (i + 1#64) idx_k' m7) m6)
                     m5) m4) m3) m2
         v2Rd64 (st + 48#64) (fun np m2 =>
           if i.ult np = true then
             v2Rd64 (st + 272#64 + i * 8#64) (fun pi => afterArg idx_k pi) m2
           else v2Rd64 (st + 216#64) (fun ni m3 =>
-            if idx_k.ult ni = false then onDone cur 13#32 m3
+            if idx_k.ult ni = false then onDone cur idx_k 13#32 m3
             else v2Call1 Γc "lk_v2_ind_mk_local_for" [i64, i64] i64 (st, cur, ()) (fun ifv m4 =>
-              if ifv = 0#64 then onDone cur 15#32 m4
+              if ifv = 0#64 then onDone cur idx_k 15#32 m4
               else v2Wr64 (st + 400#64 + idx_k * 8#64) ifv
                 (v2Wr64 (st + 224#64) (idx_k + 1#64) (afterArg (idx_k + 1#64) ifv)) m4) m3) m2)
           m1)) m := by
@@ -870,15 +875,15 @@ private def v2IndDeclRecNonParam (Γc : Env) (st : BitVec 64)
         v2Rd64 (st + 96#64) (fun lvls2 => onLps lps2 lvls2) m2)) m1) mN
 
 private def v2IndDeclRecIdxAfterArg (Γc : Env) (st rt cur i : BitVec 64)
-    (onAfterIdx : BitVec 64 → BitVec 32 → Mem 64 → Prop) (ki'' : Nat)
+    (onAfterIdx : BitVec 64 → BitVec 64 → BitVec 32 → Mem 64 → Prop) (ki'' : Nat)
     (idx_k' arg_fv : BitVec 64) (m2' : Mem 64) : Prop :=
   v2Call1 Γc "lk_ctor_get" [i64, i32] i64 (cur, 2#32, ()) (fun bd m3' =>
     v2Call1 Γc "lk_expr_instantiate1" [i64, i64, i64] i64 (rt, bd, arg_fv, ()) (fun inst m4' =>
       v2Call Γc "lk_dec" [i64, i64] [i32] (rt, cur, ()) (fun _ m5' =>
-        if inst = 0#64 then onAfterIdx 0#64 15#32 m5'
+        if inst = 0#64 then onAfterIdx 0#64 idx_k' 15#32 m5'
         else v2Call1 Γc "lk_v2_ind_tc_whnf" [i64, i64] i64 (st, inst, ()) (fun cur2 m6' =>
           v2Call Γc "lk_dec" [i64, i64] [i32] (rt, inst, ()) (fun _ m7' =>
-            if cur2 = 0#64 then v2Rd32 (st + 164#64) (fun te => onAfterIdx 0#64 te) m7'
+            if cur2 = 0#64 then v2Rd32 (st + 164#64) (fun te => onAfterIdx 0#64 idx_k' te) m7'
             else v2IndDeclRecIdxLoop Γc st rt onAfterIdx ki'' cur2 (i + 1#64) idx_k' m7') m6')
           m5') m4') m3') m2'
 
@@ -899,13 +904,16 @@ public theorem lk_v2_ind_declare_rec_wp {Γ Γc : Env} (hsub : v2EnvSub Γc Γ) 
   rcases hcur0 with ⟨ki, hki⟩
   let onAfterIdx := v2IndDeclRecAfterIdx Γc st rt Q
   refine wp_join_group (ts := [i64, i64, i64, i32])
-    (fun r m2 => onAfterIdx r.1 r.2.2.2.1 m2) ?_ ?_
-  · rintro _ ⟨cur, _, _, rc, ⟨⟩⟩ m2 hAI
+    (fun r m2 => onAfterIdx r.1 r.2.2.1 r.2.2.2.1 m2) ?_ ?_
+  · rintro _ ⟨cur, _, idx_k, rc, ⟨⟩⟩ m2 hAI
     dsimp only [onAfterIdx, v2IndDeclRecAfterIdx] at hAI
     refine wp_v2DecOpt hsub hAI fun m3 h3 => wp_v2Ne32 (fun hrn => by
         have hrn' : rc ≠ 0#32 := hrn; rw [ite_eq_left hrn'] at h3; exact h3) fun hr0 => ?_
     have hr0' : rc = 0#32 := hr0; rw [ite_eq_right (Classical.not_not.mpr hr0')] at h3
-    refine wp_v2Rd64_off h3 fun ic1 h4 => wp_v2Call0 hsub h4 fun m4 h5 =>
+    refine wp_v2Rd64_off h3 fun ni hni => wp_v2Ne64v (fun hkn => by
+        have hkn' : idx_k ≠ ni := hkn; rw [ite_eq_left hkn'] at hni; exact hni) fun hke => ?_
+    have hke' : idx_k = ni := hke; rw [ite_eq_right (Classical.not_not.mpr hke')] at hni
+    refine wp_v2Rd64_off hni fun ic1 h4 => wp_v2Call0 hsub h4 fun m4 h5 =>
       wp_v2Rd64_off h5 fun ic2 h6 => wp_v2Rd64_off h6 fun np h7 =>
         wp_v2Add <| wp_v2Call1 hsub h7 fun mty0 m5 hmty0 => ?_
     refine wp_join_group (ts := [i64]) (fun r m6 => v2IndDeclRecMotive Γc st rt Q r.1 m6) ?_ ?_
