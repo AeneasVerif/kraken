@@ -4,6 +4,7 @@ import Kraken.X64.Semantics
 meta import Kraken.X64.Semantics
 import Kraken.X64.OmniSemantics
 import Kraken.X64.Parser
+meta import Kraken.X64.Parser
 import Kraken.Tactics
 
 open Kraken (Labels)
@@ -16,6 +17,8 @@ private partial def accessChecks :
   | .done _ => some ([], [])
   | .require_read_access p ok => (accessChecks (ok ())).map fun (rs, ws) => ((p.lower.val, p.upper.val) :: rs, ws)
   | .require_write_access p ok => (accessChecks (ok ())).map fun (rs, ws) => (rs, (p.lower.val, p.upper.val) :: ws)
+  | .require_exec_access _ ok => accessChecks (ok ())
+  | @Kraken.Effects.undefined _ _ t cont => accessChecks (cont (t.from_hash 0))
   | _ => none
 
 /-- 64 bytes of data memory at `0x1000`. -/
@@ -265,3 +268,189 @@ private def at0x1008 {w} : AvxRegOrMem w := .mem { base := none, idx := none, di
 #guard match runAvx (w := .W128) (.vpunpckl .W8 (.avx (.xmm .mm0)) (.avx (.xmm .mm1)) at0x1008) with
   | .require_read_access .. => true
   | _ => false
+
+section nop_and_align
+
+private def nopAlignProg : Program := ⸨prog|
+  .align 16
+  .align 16, 0x90
+  .nop
+  .nop 4
+  .nops 5
+  .nops 0
+  nop
+  nopl (%rax)
+⸩
+
+example [l : Kraken.Layout nopAlignProg] :
+    l.size 0 = l.alignSize 0 ∧
+    l.size 1 = l.alignSize 1 ∧
+    l.size 2 = l.instrSize 2 ∧
+    l.size 3 = l.instrSize 3 ∧
+    l.size 4 = 5 ∧
+    l.size 5 = 0 ∧
+    l.size 6 = l.instrSize 6 ∧
+    l.size 7 = l.instrSize 7 :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.align 16 none) s ⟨0, 0⟩ (fun st => .done ⟨st, 0⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .done _ => true
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.align 0 none) s ⟨0, 8⟩ (fun st => .done ⟨st, 8⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .done _ => true
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.align 16 none) s ⟨0, 8⟩ (fun st => .done ⟨st, 8⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .unimplemented _ => true
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.align 16 (some 0x90)) s ⟨0, 8⟩ (fun st => .done ⟨st, 8⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .require_exec_access p ok => p == ⟨0, 8⟩ && match ok () with | .done _ => true | _ => false
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.align 16 (some 0)) s ⟨0, 0⟩ (fun st => .done ⟨st, 0⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .done _ => true
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.align 16 (some 0)) s ⟨0, 8⟩ (fun st => .done ⟨st, 8⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .unimplemented _ => true
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.nop none) s ⟨0, 1⟩ (fun st => .done ⟨st, 1⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .require_exec_access p ok => p == ⟨0, 1⟩ && match ok () with | .done _ => true | _ => false
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.nop (some 4)) s ⟨0, 4⟩ (fun st => .done ⟨st, 4⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .require_exec_access p ok => p == ⟨0, 4⟩ && match ok () with | .done _ => true | _ => false
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.nops 0) s ⟨0, 0⟩ (fun st => .done ⟨st, 0⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .done _ => true
+  | _ => false
+#guard match (letI : Labels := ⟨fun _ => none⟩
+    Directive.interp (.nops 5) s ⟨0, 5⟩ (fun st => .done ⟨st, 5⟩) (fun _ _ => .unimplemented "jmp")) with
+  | .require_exec_access p ok => p == ⟨0, 5⟩ && match ok () with | .done _ => true | _ => false
+  | _ => false
+
+private def nopExecProg : Program := ⸨prog|
+  .align 0
+  .align 16, 0x90
+  .nop
+  .nop 4
+  .nops 5
+  .nops 0
+  nop
+  nopl (%rax)
+⸩
+
+example [Kraken.WellFormedLayout nopExecProg] :
+    FragmentSpec nopExecProg (fun _ => True) (fun s s' => s' = s) := by
+  intro s _
+  kprologue nopExecProg with s
+  sym => kstep; tactic =>
+  exact Eventually.done _ ⟨rfl, rfl⟩
+
+end nop_and_align
+
+#eval repr <$> Kraken.X64.Parser.Meta.parse "
+  jmp b
+a:
+  .long 0
+b:
+  leaq b - a(%rip), %rax
+"
+
+/-! Bit-test (`bt`, `bts`, `btr`, `btc`) accesses, flags, and MMIO ordering. -/
+
+private def runInstr (i : Instr) (st : MachineData := s) (p : Std.Rco Int64 := ⟨0, 1⟩) : Effects :=
+  let : Labels := ⟨fun _ => none⟩
+  i.interp st p (fun st => .done ⟨st, p.upper⟩) (fun _ _ => .unimplemented "jump")
+
+private def accesses (i : Instr) (st : MachineData := s) (p : Std.Rco Int64 := ⟨0, 1⟩) :=
+  accessChecks (runInstr i st p)
+
+#guard accesses ⸨instr| btl $37, 0x1008 ⸩ == some ([(0x1008, 0x100c)], [])
+#guard accesses ⸨instr| btw %cx, 0x1008 ⸩ { s with regs.rcx := 0xffff } ==
+  some ([(0x1006, 0x1008)], [])
+#guard accesses ⸨instr| btl %ecx, 0x1008 ⸩ { s with regs.rcx := 0xffffffff } ==
+  some ([(0x1004, 0x1008)], [])
+#guard accesses ⸨instr| btq %rcx, 0x1008 ⸩ { s with regs.rcx := 0xffffffffffffffff } ==
+  some ([(0x1000, 0x1008)], [])
+#guard accesses ⸨instr| btl %ecx, 0x1001 ⸩ { s with regs.rcx := 32 } ==
+  some ([(0x1005, 0x1009)], [])
+#guard accesses ⸨instr| btsl $0, 0x1008 ⸩ { dmem := (List.replicate 64 0xff).At 0x1000 } ==
+  some ([(0x1008, 0x100c)], [(0x1008, 0x100c)])
+#guard accesses ⸨instr| btrl $0, 0x1008 ⸩ == some ([(0x1008, 0x100c)], [(0x1008, 0x100c)])
+#guard accesses ⸨instr| btsl %ecx, 0x1008 ⸩ { s with regs.rcx := 32 } ==
+  some ([(0x100c, 0x1010)], [(0x100c, 0x1010)])
+#guard accesses ⸨instr| btrl %ecx, 0x1008 ⸩ { s with regs.rcx := 32 } ==
+  some ([(0x100c, 0x1010)], [(0x100c, 0x1010)])
+#guard accesses ⸨instr| btcl %ecx, 0x1008 ⸩ { s with regs.rcx := 32 } ==
+  some ([(0x100c, 0x1010)], [(0x100c, 0x1010)])
+
+#guard accesses ⸨instr| btq %rcx, (%rax) ⸩
+    { s with regs := { rax := 0x1000000000001000, rcx := 0x8000000000000000 } } ==
+  some ([(0x1000, 0x1008)], [])
+#guard accesses ⸨instr| btl %ecx, (%eax) ⸩
+    { wrapping with regs := { rax := 0x12340000fffffffc, rcx := 32 } } == some ([(0, 4)], [])
+#guard accesses ⸨instr| btl %ecx, (%eax) ⸩
+    { dmem := (List.replicate 4 0).At 0xfffffffc, regs := { rax := 0, rcx := 0xffffffff } } ==
+  some ([(0xfffffffc, 0x100000000)], [])
+#guard accesses ⸨instr| btq %rcx, (%eax) ⸩
+    { dmem := (List.replicate 8 0).At 0x20001000, regs := { rax := 0x1000, rcx := 0x900000000 } } ==
+  some ([(0x20001000, 0x20001008)], [])
+#guard accesses ⸨instr| btl %ecx, 4(%rip) ⸩ { s with regs.rcx := 32 } ⟨0x1000, 0x1004⟩ ==
+  some ([(0x100c, 0x1010)], [])
+#guard
+  let e := runInstr ⸨instr| btl $-1, 0x1008 ⸩ { dmem := ([0, 0, 0, 0x80] : List UInt8).At 0x1008 }
+  accessChecks e == some ([(0x1008, 0x100c)], []) &&
+  match e.run 0 with | .ok st => st.data.status.cf | .error _ => false
+
+private def hasBitTestFlags (i : Instr) (st : MachineData) (cf zf : Bool) : Bool :=
+  let st0 := { st with
+    status := { cf := !cf, pf := false, af := false, zf, sf := false, of := false }, df := true }
+  let e := runInstr i st0
+  match e.run 0, e.run 0xffffffffffffffff with
+  | .ok lo, .ok hi =>
+    lo.data.status == { cf, pf := false, af := false, zf, sf := false, of := false } &&
+    hi.data.status == { cf, pf := true, af := true, zf, sf := true, of := true } &&
+    lo.data.df && hi.data.df
+  | _, _ => false
+
+#guard hasBitTestFlags ⸨instr| btq $3, %rax ⸩ { regs.rax := 8 } (cf := true) (zf := false)
+#guard hasBitTestFlags ⸨instr| btq $0, %rax ⸩ { regs.rax := 8 } (cf := false) (zf := true)
+#guard hasBitTestFlags ⸨instr| btsq $3, %rax ⸩ { regs.rax := 8 } (cf := true) (zf := true)
+#guard hasBitTestFlags ⸨instr| btq $3, 0x1000 ⸩ { dmem := (8 : UInt64).At 0x1000 }
+  (cf := true) (zf := false)
+#guard hasBitTestFlags ⸨instr| btsq $3, 0x1000 ⸩ { dmem := (8 : UInt64).At 0x1000 }
+  (cf := true) (zf := true)
+#guard
+  let st : MachineData := { dmem := ([0x80] : List UInt8).At 0x1007, regs.rcx := 0x12ff }
+  accesses ⸨instr| btb %cl, 0x1008 ⸩ st == some ([(0x1007, 0x1008)], []) &&
+  hasBitTestFlags ⸨instr| btb %cl, 0x1008 ⸩ st (cf := true) (zf := false)
+#guard
+  let st : MachineData := { regs.rax := 0x123456789abcde00 }
+  hasBitTestFlags ⸨instr| btsb $3, %al ⸩ st (cf := false) (zf := false) &&
+  match (runInstr ⸨instr| btsb $3, %al ⸩ st).run 0 with
+  | .ok st' => st'.data.regs.rax == 0x123456789abcde08
+  | .error _ => false
+
+#guard Id.run do
+  let .require_exec_access _ okE := runInstr ⸨instr| btl %ecx, 0x2000 ⸩ { regs.rcx := 32 }
+    | return false
+  let .require_read_access _ ok := okE () | return false
+  let .nonmem_load _ addr 32 ret := ok () | return false
+  let .ok st := (ret 1#32 s.dmem).run 0 | return false
+  return addr == 0x2004 && st.data.dmem == s.dmem && st.data.status.cf
+#guard Id.run do
+  let .require_exec_access _ okE := runInstr ⸨instr| btsl %ecx, 0x2000 ⸩ { regs.rcx := 32 }
+    | return false
+  let .require_read_access _ okR := okE () | return false
+  let .nonmem_load _ rAddr 32 retR := okR () | return false
+  let .require_write_access _ okW := retR 0#32 s.dmem | return false
+  let .nonmem_store (bits := 32) dmem' wAddr v retW := okW () | return false
+  let .ok st := (retW wrapping.dmem).run 0 | return false
+  return rAddr == 0x2004 && dmem' == s.dmem && wAddr == 0x2004 && v == 1#32 &&
+    st.data.dmem == wrapping.dmem && !st.data.status.cf

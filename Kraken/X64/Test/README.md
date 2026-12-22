@@ -124,6 +124,16 @@ $ python3 Kraken/X64/Test/fuzz_x64.py --only lea,addr32
 seed 42: no assemblable instruction has a mnemonic starting with addr32
 ```
 
+### AVX-512 and Intel SDE: `--avx512`, `--sde`
+
+By default `fuzz_x64.py` excludes AVX-512 instructions and runs generated binaries natively. Pass
+`--avx512` to include AVX-512 instructions in the pool and seed all 512 bits of `zmm0..31`, and
+`--sde` to execute binaries under Intel SDE (`tool/sde/sde64 -gnr`, after `bash tool/get-sde.sh`):
+
+```bash
+python3 Kraken/X64/Test/fuzz_x64.py --avx512 --sde --batches 3 --batch-size 100 --seed 1
+```
+
 ### Generator CLI
 
 The Python driver uses two runner commands, which can also be called directly. Both read JSON from

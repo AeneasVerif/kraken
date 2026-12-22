@@ -36,7 +36,7 @@ def constRaw : ConstExpr → String
   | .int64 i => toString i
   | .pg_hi21 e => s!":pg_hi21:{constRaw e}"
   | .lo12 e => s!":lo12:{constRaw e}"
-  | .before_current_instruction | .after_current_instruction => "."
+  | .after_current_instruction => "."
   | .add a b => s!"({constRaw a} + {constRaw b})"
   | .sub a b => s!"({constRaw a} - {constRaw b})"
 
@@ -201,6 +201,9 @@ def operation {w} (op : Operation w) : String :=
   | .TBNZ r b t => three "tbnz" (regOrZr r) s!"#{b}" (const t)
   | .NOP => "nop"
   | .PRFM op a => two "prfm" (toString op) (addr a)
+  | .DMB op => s!"dmb {op}"
+  | .DSB op => s!"dsb {op}"
+  | .ISB => "isb"
 
 def instr (i : Instr) : String := operation i.operation
 
@@ -215,6 +218,11 @@ def directive : Directive → String
   | .label l => s!"{l}:"
   | .byteArray bs => ".byte " ++ ", ".intercalate (bs.toList.map toString)
   | .word n e => s!"{dataWordDirective n} {constRaw e}"
+  | .align a none => s!".align {a}"
+  | .align a (some p) => s!".align {a}, {p}"
+  | .nop none => ".nop"
+  | .nop (some n) => s!".nop {n}"
+  | .nops n => s!".nops {n}"
 
 end Kraken.AArch64.Print
 

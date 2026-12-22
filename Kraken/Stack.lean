@@ -33,7 +33,7 @@ theorem Owned.intro {n : Nat} {a : BitVec 64} {bs : List UInt8} {R : Mem 64 → 
     (h : m =⋆ Eq (bs.At a) ⋆ R) (hl : bs.length = n) : m =⋆ Owned n a ⋆ R :=
   sep_mono (fun _ hx => ⟨bs, hl, hx⟩) (fun _ h => h) h
 
-@[simp] theorem Owned.zero (a : BitVec 64) : Owned 0 a = emp := by
+@[simp, grind =] theorem Owned.zero (a : BitVec 64) : Owned 0 a = emp := by
   ext m; simp [Owned, emp, List.At]
 
 theorem Owned.split (i j : Nat) (a : BitVec 64) (h : i + j ≤ 2 ^ 64) :

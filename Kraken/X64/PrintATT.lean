@@ -21,12 +21,14 @@ def reg {w} (r : Reg w) : String := "%" ++ r.toStr
 
 def avxReg {w} (r : AvxReg w) : String := "%" ++ toString r
 
-def const : ConstExpr → String
+private def constAux (paren : Bool) : ConstExpr → String
   | .label l => l
   | .int64 i => toString i
-  | .add a b => s!"{const a}+{const b}"
-  | .sub a b => s!"{const a}-{const b}"
+  | .add a b => let s := s!"{constAux true a}+{constAux true b}"; if paren then s!"({s})" else s
+  | .sub a b => let s := s!"{constAux true a}-{constAux true b}"; if paren then s!"({s})" else s
   | e => toString e
+
+def const (e : ConstExpr) : String := constAux false e
 
 def addr (aw : Width) (a : AddrExpr) : String :=
   let disp := match a.base, a.disp with
@@ -124,6 +126,9 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
   | .bsf d x => s!"bsf {rm aw x}, {reg d}"
   | .bsr d x => s!"bsr {rm aw x}, {reg d}"
   | .popcnt d x => s!"popcnt {rm aw x}, {reg d}"
+  | .bt a b => two "bt" (operand aw b) (rm aw a)
+  | .bts d x => two "bts" (operand aw x) (rm aw d)
+  | .btr d x => two "btr" (operand aw x) (rm aw d)
   | .btc d x => two "btc" (operand aw x) (rm aw d)
   | .xchg d x => two "xchg" (reg x) (rm aw d)
   | .rorx d x imm => s!"rorx ${const imm}, {rm aw x}, {reg d}"
@@ -134,13 +139,13 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
   | .std => "std"
   | .jcc cc l => s!"j{cc} {l}"
   | .jrcxz l => match aw with | .W16 => s!"jcxz {l}" | .W32 => s!"jecxz {l}" | _ => s!"jrcxz {l}"
+  | .loop cond l =>
+    let sfx := match aw with | .W16 => "w" | .W32 => "l" | _ => ""
+    s!"loop{cond.elim "" toString}{sfx} {l}"
   | .jmp t => s!"jmp {target aw t}"
   | .call t => s!"call {target aw t}"
   | .ret => "ret"
-  | .nop 1 => "nop"
-  | .nop n => s!"nop {n}"
-  | .nopalign a none => s!".align {a}"
-  | .nopalign a (some p) => s!".align {a}, {p}"
+  | .nop => "nop"
   | .prefetch h a => s!"prefetch{h} {addr aw a}"
 
 def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
@@ -204,6 +209,11 @@ def directive : Directive → String
   | .label l => s!"{l}:"
   | d@(.byteArray _) => toString d
   | .word n e => s!"{dataWordDirective n} {const e}"
+  | .align a none => s!".align {a}"
+  | .align a (some p) => s!".align {a}, {p}"
+  | .nop none => ".nop"
+  | .nop (some n) => s!".nop {n}"
+  | .nops n => s!".nops {n}"
 
 end Kraken.X64.ATT
 

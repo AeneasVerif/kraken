@@ -387,6 +387,22 @@ def parsePrefetchOp (s : String) : Option PrefetchOp :=
   | "pstl3keep" => some .pstl3keep | "pstl3strm" => some .pstl3strm
   | _           => none
 
+def parseBarrierOp (s : String) : Option BarrierOp :=
+  match s.toLower with
+  | "sy" => some .sy
+  | "st" => some .st
+  | "ld" => some .ld
+  | "ish" => some .ish
+  | "ishst" => some .ishst
+  | "ishld" => some .ishld
+  | "nsh" => some .nsh
+  | "nshst" => some .nshst
+  | "nshld" => some .nshld
+  | "osh" => some .osh
+  | "oshst" => some .oshst
+  | "oshld" => some .oshld
+  | _ => none
+
 /-- Check whether a bit vector value has at most one non-zero 16-bit halfword (`MOVZ`). -/
 def tryMovz (w : RegWidth) (val : BitVec w.bits) : Option (Int64 × MovShift w) :=
   let n := val.toNat
@@ -741,6 +757,13 @@ def elabPrefetchOp (stx : TSyntax `aarch64_prfop) : TermElabM Expr := withRef st
     return ← elabAntiquot t (mkConst ``PrefetchOp)
   let (_, sfx) ← splitSuffixed stx
   let some op := parsePrefetchOp sfx | throwError "invalid prefetch operation '{sfx}'"
+  return toExpr op
+
+def elabBarrierOp (stx : TSyntax `aarch64_barrier) : TermElabM Expr := withRef stx do
+  if let `(aarch64_barrier| ❰ $t ❱) := stx then
+    return ← elabAntiquot t (mkConst ``BarrierOp)
+  let (_, sfx) ← splitSuffixed stx
+  let some op := parseBarrierOp sfx | throwError "invalid barrier option '{sfx}'"
   return toExpr op
 
 -- ============================================================================
@@ -1700,6 +1723,14 @@ def elabInstr (stx : TSyntax `aarch64_instr) : AArch64ElabM Expr := withRef stx 
     let prfop ← elabPrefetchOp prf
     let addr ← elabPrfmMem m
     mkInstr (mkApp2 (mkConst ``Operation.PRFM) prfop addr)
+  | `(aarch64_instr| dmb $op:aarch64_barrier) =>
+    setOperandWidth (toExpr RegWidth.W64)
+    mkInstr (mkApp (mkConst ``Operation.DMB) (← elabBarrierOp op))
+  | `(aarch64_instr| dsb $op:aarch64_barrier) =>
+    setOperandWidth (toExpr RegWidth.W64)
+    mkInstr (mkApp (mkConst ``Operation.DSB) (← elabBarrierOp op))
+  | `(aarch64_instr| isb) =>
+    mkClosedInstr .ISB
   | _ => throwError "invalid instruction syntax"
 where
   /-- A 64-bit instruction without operands to infer widths from. -/
@@ -1718,6 +1749,18 @@ def elabDirective (stx : TSyntax `aarch64_directive) : TermElabM Expr := withRef
   | `(aarch64_directive| $ins:aarch64_instr) =>
     let ins ← ins.raw.replaceM resolveRegOrConstChoice
     return mkApp3 (mkConst ``Kraken.Directive.instr) (mkConst ``Instr) (mkConst ``ConstExpr) (← (elabInstr ⟨ins⟩).run')
+  | `(aarch64_directive| .align $align:num $[, $pad?:num]?) =>
+    return mkApp4 (mkConst ``Kraken.Directive.align) (mkConst ``Instr) (mkConst ``ConstExpr)
+      (toExpr (getAsmNat align)) (toExpr (pad?.map getAsmNat))
+  | `(aarch64_directive| .nop) =>
+    return mkApp3 (mkConst ``Kraken.Directive.nop) (mkConst ``Instr) (mkConst ``ConstExpr)
+      (toExpr (none : Option Nat))
+  | `(aarch64_directive| .nop $sz:num) =>
+    return mkApp3 (mkConst ``Kraken.Directive.nop) (mkConst ``Instr) (mkConst ``ConstExpr)
+      (toExpr (some (getAsmNat sz)))
+  | `(aarch64_directive| .nops $bytes:num) =>
+    return mkApp3 (mkConst ``Kraken.Directive.nops) (mkConst ``Instr) (mkConst ``ConstExpr)
+      (toExpr (getAsmNat bytes))
   | `(aarch64_directive| ❰ $t:term ❱) =>
     elabAntiquot t (mkConst ``Directive)
   | _ => throwError "invalid assembly directive"
@@ -1742,9 +1785,10 @@ private def replaceAArch64Comments (input : String) : String :=
     if code.startsWith "#" then (line.take (line.length - code.length)).toString ++ "--" ++ (code.drop 1).toString
     else line
 
-/-- Parse and elaborate an AArch64 assembly string into a `Lean.Expr` representing a Kraken `Program`. -/
+/-- Parse and elaborate an AArch64 assembly string into a `Lean.Expr` representing a Kraken `Program`.
+    Tabs are read as spaces (see `replaceTabs`). -/
 public def elabAArch64 (input : String) : TermElabM Expr :=
-  elabCategory `aarch64_prog elabProgram (replaceAArch64Comments input)
+  elabCategory `aarch64_prog elabProgram (replaceTabs (replaceAArch64Comments input))
 
 -- ============================================================================
 -- Standalone Embeddings (`⸨instr|`, `⸨mem|`, `⸨reg|`, `⸨const|`, `⸨cc|`)

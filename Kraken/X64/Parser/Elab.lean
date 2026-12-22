@@ -585,6 +585,9 @@ def elabBinOp : String → TermElabM Expr
   | "or"             => pure (mkConst ``Operation.or)
   | "cmp"            => pure (mkConst ``Operation.cmp)
   | "test"           => pure (mkConst ``Operation.test)
+  | "bt"             => pure (mkConst ``Operation.bt)
+  | "bts"            => pure (mkConst ``Operation.bts)
+  | "btr"            => pure (mkConst ``Operation.btr)
   | "btc"            => pure (mkConst ``Operation.btc)
   | stem             => throwError "invalid binary instruction mnemonic '{stem}'"
 
@@ -777,8 +780,6 @@ def evalPrefetchOp (stx : TSyntax `x64_prefetch_op) : TermElabM PrefetchLevel :=
     mnemonic is split at most once and any operand disagreeing with the suffix is reported against it. -/
 def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
   match stx with
-  | `(x64_instr| .align $align:num $[, $pad?:num]?) =>
-    mkClosedInstr (.nopalign (getAsmNat align) (pad?.map getAsmNat))
   | `(x64_instr| $op:x64_bin_op $src:x64_operand, $dst:x64_operand) =>
     let (stem, width?) ← splitWidthSuffixed op
     mkRegularInstr (width? := width?) do
@@ -1055,9 +1056,9 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
       let mk := mkConst ``Operation.jmp
       let target ← elabRelTarget target
       mkAppWidth mk #[target]
-  | `(x64_instr| nop) =>
-    mkClosedInstr (.nop 1)
-  | `(x64_instr| nop $sz:num) => mkClosedInstr (.nop (getAsmNat sz))
+  | `(x64_instr| nop)
+  | `(x64_instr| $_op:x64_nop_op $_arg:x64_reg_or_mem) =>
+    mkClosedInstr .nop
   | `(x64_instr| $op:x64_prefetch_op $m:x64_mem) =>
     let hint ← evalPrefetchOp op
     mkRegularInstr (width? := some .W64) do
@@ -1066,6 +1067,8 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
   | `(x64_instr| jrcxz $lbl:x64_ident) => elabJrcxz .W64 lbl
   | `(x64_instr| jecxz $lbl:x64_ident) => elabJrcxz .W32 lbl
   | `(x64_instr| jcxz $lbl:x64_ident) => elabJrcxz .W16 lbl
+  | `(x64_instr| $op:x64_loop_op $lbl:x64_ident) => elabLoop op none lbl
+  | `(x64_instr| addr32 $op:x64_loop_op $lbl:x64_ident) => elabLoop op (some .W32) lbl
   | `(x64_instr| $op:x64_jcc_op $lbl:x64_ident) =>
     mkRegularInstr (width? := some .W64) do
       let mk := mkConst ``Operation.jcc
@@ -1080,6 +1083,25 @@ where
     let target ← elabIdent lbl
     pure (mkApp3 (mkConst ``Instr.regular) (toExpr aw) (toExpr Width.W64)
       (mkApp2 (mkConst ``Operation.jrcxz) (toExpr Width.W64) target))
+  /-- `loop*` fixes the operation width to `.W64` and takes the address width from its suffix or `addr32`. -/
+  elabLoop (op : TSyntax `x64_loop_op) (awOverride? : Option Width) (lbl : TSyntax `x64_ident) :
+      TermElabM Expr := do
+    let (stem, sfx) ← splitSuffixed op
+    let aw ← match awOverride?, sfx with
+      | some aw, "" | some aw, "q" => pure aw
+      | some _, sfx => throwErrorAt op "cannot combine addr32 with '{sfx}' suffix"
+      | none, "" | none, "q" => pure .W64
+      | none, "l" => pure .W32
+      | none, "w" => pure .W16
+      | none, sfx => throwErrorAt op "invalid loop suffix '{sfx}'"
+    let cond : Option ZfCond ← match stem with
+      | "loop" => pure none
+      | "loope" | "loopz" => pure (some .e)
+      | "loopne" | "loopnz" => pure (some .ne)
+      | _ => throwErrorAt op "invalid loop mnemonic '{stem}'"
+    let target ← elabIdent lbl
+    pure (mkApp3 (mkConst ``Instr.regular) (toExpr aw) (toExpr Width.W64)
+      (mkApp3 (mkConst ``Operation.loop) (toExpr Width.W64) (toExpr cond) target))
   /-- A string move or store at the address width `aw`, its width named by its suffix. -/
   elabStringInstr (op : TSyntax `x64_string_op) (rep : Bool) (aw : Width) : TermElabM Expr := do
     let (stem, some w) ← splitWidthSuffixed op | throwErrorAt op "missing width suffix"
@@ -1110,6 +1132,19 @@ def elabDirective (stx : TSyntax `x64_directive) : TermElabM Expr := withRef stx
   | `(x64_directive| .short $c:x64_const $[;]?) => word 2 c
   | `(x64_directive| .long $c:x64_const $[;]?) => word 4 c
   | `(x64_directive| .quad $c:x64_const $[;]?) => word 8 c
+  | `(x64_directive| .align $align:num $[, $pad?:num]? $[;]?) =>
+    return mkApp4 (mkConst ``Kraken.Directive.align) (mkConst ``Instr) (mkConst ``ConstExpr)
+      (toExpr (getAsmNat align)) (toExpr (pad?.map getAsmNat))
+  | `(x64_directive| .nop ;)
+  | `(x64_directive| .nop) =>
+    return mkApp3 (mkConst ``Kraken.Directive.nop) (mkConst ``Instr) (mkConst ``ConstExpr)
+      (toExpr (none : Option Nat))
+  | `(x64_directive| .nop $sz:num $[;]?) =>
+    return mkApp3 (mkConst ``Kraken.Directive.nop) (mkConst ``Instr) (mkConst ``ConstExpr)
+      (toExpr (some (getAsmNat sz)))
+  | `(x64_directive| .nops $bytes:num $[;]?) =>
+    return mkApp3 (mkConst ``Kraken.Directive.nops) (mkConst ``Instr) (mkConst ``ConstExpr)
+      (toExpr (getAsmNat bytes))
   | `(x64_directive| ❰ $t ❱ $[;]?) =>
     elabAntiquot t (mkConst ``Directive)
   | _ => throwError "invalid assembly directive"
@@ -1127,9 +1162,9 @@ def elabProgram (stx : TSyntax `x64_prog) : TermElabM Expr := withRef stx do
 -- ============================================================================
 
 /-- Parse and elaborate an X64 assembly string (with `# ...` line comments) into a `Lean.Expr`
-    representing a Kraken `Program`. -/
+    representing a Kraken `Program`. Tabs are read as spaces (see `replaceTabs`). -/
 public def elabX64 (s : String) : TermElabM Expr :=
-  elabCategory `x64_prog elabProgram (replaceLineComments "#" s)
+  elabCategory `x64_prog elabProgram (replaceTabs (replaceLineComments "#" s))
 
 -- ============================================================================
 -- Standalone Embeddings (`⸨instr|`, `⸨operand|`, `⸨mem|`, `⸨reg|`, `⸨const|`)
