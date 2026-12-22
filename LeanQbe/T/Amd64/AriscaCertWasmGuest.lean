@@ -113,7 +113,7 @@ private theorem guestX64_fn309_ne_nil :
   simp [h] at hl
 
 theorem guestX64_entry_bound_val :
-    guestX64CertScc.bound "arisca_wasm_solve_aig" = 6352 := by
+    guestX64CertScc.bound "arisca_wasm_solve_aig" = 6272 := by
   have hg7 : AriscaCertWasmGuestG7.seg ∈ guestX64Segs := by
     dsimp only [guestX64Segs, guestX64Groups, List.map, GuestGroup.seg,
       AriscaCertWasmGuestG7.group]
