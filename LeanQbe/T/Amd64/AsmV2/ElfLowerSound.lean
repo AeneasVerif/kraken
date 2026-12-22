@@ -1579,7 +1579,7 @@ private theorem encodeNonBranchPacket_patchRipRel (sym : String) (d32 : BitVec 3
       cases hint with | t0 | t1 => exact pmMem | t2 | nta => exact po_err
     | nop len =>
       dsimp only [encodeNonBranchPacket]; exact po_guard (encodeNopPacket_patchRipRel d32 len pkt)
-    | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | nopalign _ _
+    | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | cwd | nopalign _ _
     | bsr _ _ | btc _ _ | xchg _ _ => exact po_err
 
 private theorem encodePacket_patchPktRipRel {pkt : EncPacket} {r3 : BitVec 3} {d0 : BitVec 32}
