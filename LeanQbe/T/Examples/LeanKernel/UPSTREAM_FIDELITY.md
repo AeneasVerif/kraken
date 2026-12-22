@@ -507,6 +507,28 @@
 | `src/kernel/environment.cpp:209-307` | High-fuel Stage-3 budgeted TC callbacks & drivers (default `(128, 256)`, probe caps `(512, 0x3FFFFFFF)`); reuses `lk_sf_v3o_decode_file`, `lk_sf_v3o_check_std3_decl`, and `lk_sf_v3n_add_inductive_budget` unchanged | `lk_sf_v3hf_alloc_tc`, `lk_sf_v3hf_ad_check`, `lk_sf_v3hf_ad_ensure_sort`, `lk_sf_v3hf_ad_is_prop`, `lk_sf_v3hf_ad_is_def_eq`, `lk_sf_v3hf_check_decl_hooks`, `lk_sf_v3hf_check_decls_budget`, `lk_sf_v3hf_check_file_from_empty_budget`, `lk_sf_v3hf_check_file_mode_v_budget`, `lk_sf_v3hf_run_arena_decoded`, `lk_sf_v3hf_check_arena_native`, `lk_sf_v3hf_check_single_file_std3_budget`, `lk_sf_v3hf_check_single_file_std3` | `Adapted` | `[DIV-ALLOC]`, `[DIV-EXN]`, `[DIV-FUEL]`, `[DIV-ACCEL]`, `[DIV-STD3-CACHE]` |
 
 
+#### `SingleFile/SimpleInductV4Core.lean` (17 fns) — Stage-4 big single (`np<=32`, `ctors<=80`, `fields<=192`) & 2-type mutual core
+
+| Upstream File & Lines (`@ 6cb9bf8b09`) | Upstream Function / Role | LeanKernel Function(s) | Status | Divergence Tags |
+|---|---|---|---|---|
+| `src/kernel/inductive.cpp:193-607` | High-fuel TC wrappers (`(512, 0x3FFFFFFF)`), mutual occ/positivity/rec-arg, Steps 1-4 (types/flags/ctors/induct+ctor decls) | `lk_sf_v4_ind_alloc_tc_budget`, `lk_v4_ind_tc_whnf`, `lk_v4_ind_tc_infer`, `lk_v4_ind_tc_check`, `lk_v4_ind_tc_ensure_sort`, `lk_v4_ind_tc_is_def_eq`, `lk_v4_ind_mk_local_for`, `lk_v4_ind_has_any_occ`, `lk_v4_ind_is_valid_app_i`, `lk_v4_ind_check_positivity`, `lk_v4_ind_is_rec_arg`, `lk_v4_ind_destroy`, `lk_v4_ind_add_const`, `lk_v4_ind_check_types`, `lk_v4_ind_check_flags_and_elim`, `lk_v4_ind_check_ctors`, `lk_v4_ind_declare_ind_ctors` | `Adapted` | `[DIV-ALLOC]`, `[DIV-EXN]`, `[DIV-FUEL]` |
+
+
+#### `SingleFile/SimpleInductV4.lean` (8 fns) — Stage-4 mutual recursor builders, self-checks, & entrypoints
+
+| Upstream File & Lines (`@ 6cb9bf8b09`) | Upstream Function / Role | LeanKernel Function(s) | Status | Divergence Tags |
+|---|---|---|---|---|
+| `src/kernel/inductive.cpp:623-874` | Mutual minor/rule builders, `I_0.rec`/`I_1.rec` decl & defensive TC checks, `big`/`mut2`/unified dispatch (delegating small/nested to `lk_sf_v3n_add_inductive_budget`) | `lk_v4_ind_build_minor`, `lk_v4_ind_build_rule`, `lk_v4_ind_declare_recs`, `lk_v4_ind_check_recs`, `lk_v4_ind_run_core`, `lk_sf_v4_add_big_inductive_budget`, `lk_sf_v4_add_mut2_inductive_budget`, `lk_sf_v4_add_inductive_budget` | `Adapted` | `[DIV-ALLOC]`, `[DIV-EXN]`, `[DIV-FUEL]`, `[DIV-STD3-CACHE]` |
+
+
+#### `SingleFile/KernelV4.lean` (9 fns) — Stage-4 single-file kernel wiring `SimpleInductV4` + `64M`-expr decoder over `KernelV3HighFuel`
+
+| Upstream File & Lines (`@ 6cb9bf8b09`) | Upstream Function / Role | LeanKernel Function(s) | Status | Divergence Tags |
+|---|---|---|---|---|
+| `src/kernel/declaration.cpp:1-250` | Large-closure `LKSF` v1/v2 decoder (`<= 4,194,304` names/levels/decls, `<= 67,108,864` exprs) | `lk_sf_v4_decode_file` | `Deviation` | `[DIV-ALLOC]`, `[DIV-EXN]` |
+| `src/kernel/environment.cpp:209-307` | Stage-4 drivers reusing `lk_sf_v3hf_ad_*` / `lk_sf_v3o_check_std3_decl` / Mode-V and routing inductives through `lk_sf_v4_add_inductive_budget` | `lk_sf_v4_check_decl_hooks`, `lk_sf_v4_check_decls_budget`, `lk_sf_v4_check_file_from_empty_budget`, `lk_sf_v4_check_file_mode_v_budget`, `lk_sf_v4_run_arena_decoded`, `lk_sf_v4_check_arena_native`, `lk_sf_v4_check_single_file_std3_budget`, `lk_sf_v4_check_single_file_std3` | `Adapted` | `[DIV-ALLOC]`, `[DIV-EXN]`, `[DIV-FUEL]`, `[DIV-ACCEL]`, `[DIV-STD3-CACHE]` |
+
+
 #### `SingleFile/UnivKernelV2SmokeTest.lean` (6 fns) — Test-only `FastInterp.RB64` Kissat UNSAT `20` & budget-probe harness for `KernelV2`
 
 | Upstream File & Lines (`@ 6cb9bf8b09`) | Upstream Function / Role | LeanKernel Function(s) | Status | Divergence Tags |
