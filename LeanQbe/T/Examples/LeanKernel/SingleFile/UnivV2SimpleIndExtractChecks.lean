@@ -403,8 +403,8 @@ theorem v2Ind_isValidApp_extract {vd : VInductDecl} {vIt : VInductType} {c : VIn
 
 /-! ## 2. `LevelWF`, `WFB → WF`, `SynthClosed`, & `HasTypeCastB → HasTypeB` Bridges -/
 
-/-- Every expression in a `VEnv.IsDefEq` derivation in a closed environment is `LevelWF U`. -/
-theorem v2Ind_isDefEq_levelWF {env : Spec.VEnv} {U : Nat} (hcl : env.Closed)
+/-- Every expression in a `VEnv.IsDefEq` derivation is `LevelWF U`. -/
+theorem v2Ind_isDefEq_levelWF {env : Spec.VEnv} {U : Nat}
     {Γ : List VExpr} {e1 e2 A : VExpr} (h : env.IsDefEq U Γ e1 e2 A) :
     e1.LevelWF U ∧ e2.LevelWF U := by
   induction h with
@@ -422,8 +422,7 @@ theorem v2Ind_isDefEq_levelWF {env : Spec.VEnv} {U : Nat} (hcl : env.Closed)
   | eta _ _ ihf ihA =>
     exact ⟨⟨ihA.1, ⟨VExpr.levelWF_liftN ihf.1, trivial⟩⟩, ihf.1⟩
   | proofIrrel _ _ _ _ ih1 ih2 => exact ⟨ih1.1, ih2.1⟩
-  | extra hdf _ hls =>
-    have hclD := hcl.2 _ hdf
+  | extra _ _ hls =>
     exact ⟨VExpr.levelWF_instL _ hls, VExpr.levelWF_instL _ hls⟩
 
 /-- Convert bounded `VTelescopeWFB` (at any valuation `v`) directly to unbounded `VTelescopeWF`. -/
@@ -474,7 +473,7 @@ theorem v2Ind_synthClosed_of_telescopes {env : Spec.VEnv} {vd : VInductDecl}
     | @cons Γ0 A _ rest hA _ ih =>
       intro i hi
       cases i with
-      | zero => exact ⟨(v2Ind_isDefEq_levelWF hcl0 hA).1, (isDefEq_closedN hcl0 hA).1⟩
+      | zero => exact ⟨(v2Ind_isDefEq_levelWF hA).1, (isDefEq_closedN hcl0 hA).1⟩
       | succ k =>
         have h1 := ih k (Nat.lt_of_succ_lt_succ hi)
         simpa [List.length_cons, Nat.add_assoc, Nat.add_comm 1] using h1
@@ -543,7 +542,7 @@ theorem v2Ind_synthClosed_of_telescopes {env : Spec.VEnv} {vd : VInductDecl}
       | @cons fi0 Γ0 F Fs u us hu _ hF _ _ ih =>
         refine ⟨fun k hk => ?_, fun k hk => ?_⟩
         · cases k with
-          | zero => exact ⟨(v2Ind_isDefEq_levelWF hIndCl hF).1, (isDefEq_closedN hIndCl hF).1⟩
+          | zero => exact ⟨(v2Ind_isDefEq_levelWF hF).1, (isDefEq_closedN hIndCl hF).1⟩
           | succ j =>
             have h1 := ih.1 j (Nat.lt_of_succ_lt_succ hk)
             simpa [List.length_cons, Nat.add_assoc, Nat.add_comm 1] using h1
@@ -558,7 +557,7 @@ theorem v2Ind_synthClosed_of_telescopes {env : Spec.VEnv} {vd : VInductDecl}
       | nil => intro _ hm; cases hm
       | cons harg _ ih =>
         intro a ha; rcases List.mem_cons.mp ha with rfl | ha'
-        · exact ⟨(v2Ind_isDefEq_levelWF hIndCl harg).1, (isDefEq_closedN hIndCl harg).1⟩
+        · exact ⟨(v2Ind_isDefEq_levelWF harg).1, (isDefEq_closedN hIndCl harg).1⟩
         · exact ih a ha'
     obtain ⟨h1, h2⟩ := hCFParts hCF
     refine ⟨fun k hk => by simpa [List.length_reverse, VInductDecl.numParams] using h1 k hk, h2,

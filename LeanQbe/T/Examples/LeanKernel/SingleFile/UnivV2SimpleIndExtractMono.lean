@@ -24,10 +24,11 @@ polymorphic `Box.{u}`) to `InductWFB`:
      `v2DeclMono decl us` satisfies literal `InductWFB InBound bud env (v2DeclMono decl us)
      (fun ws => ws = [])`.
 2. **Exact `H.Val` Interpretation Equalities**:
-   - `v2DeclMono_indFamilyX_eq`, `v2DeclMono_addIndTypesInterp_eq`,
-     `v2DeclMono_addCtorsInterp_eq`, and `v2DeclMono_addInductInterp_rec_eq` (using
-     `propNode_subsingleton_of_canLargeElimSem` on the `Prop` branch and leaf `recValidNode` on
-     the `Type` branch).
+   - `v2DeclMono_indFamilyX_eq`, `v2DeclMono_addIndTypesInterp_eq`, and
+     `v2DeclMono_addCtorsInterp_eq` here; the recursor equality
+     `v2DeclMono_addInductInterp_rec_eq` (using `propNode_subsingleton_of_canLargeElimSem` on the
+     `Prop` branch and leaf `recValidNode` on the `Type` branch) lives in
+     `UnivV2SimpleIndExtractMonoRec.lean`.
 -/
 
 set_option autoImplicit false

@@ -20,7 +20,7 @@ meta import LeanQbe.T.Native.Std3Guard
 Architecture-free (`0` ISA imports `#eval` guard, `0` `@[extern]`, `0` `unsafe`, `0`
 `maxHeartbeats`, `<= std3`, `100%` direct `#assert_std3`, `0` `sorry`, `0` open structures)
 compile-time `#eval`-verified **`isForall = false`** witness exercising `UnivV2SimpleIndExtractTop`
-over real `554`-fn `lkSfRtLiveMod` + Tarjan-SCC `155`-fn `witV2L2Mod` + `0`-axiom `SfL2BudgetApi`
+over real `592`-fn `lkSfRtLiveMod` + Tarjan-SCC `136`-fn `witV2L2Mod` + `0`-axiom `SfL2BudgetApi`
 at **`M = 0, fl = 128`** (`maxB = sfTcSoundBudgetC 0 * (128 + 1) = 3354`) + all `32/32` compiled
 functions of `lkSfV2SimpleIndMod`:
 
@@ -872,7 +872,7 @@ public section
 
 /-- **Master `0`-Hypothesis (`isForall = false`!) True `0`-`hwfb` Extraction Witness**:
 1. Instantiates `MR 123` Pass-1 Plain `SfL2BudgetApi` at **`M = 0, fl = 128`** (`maxB = 3354`) over
-   real `554`-fn `lkSfRtLiveMod` + `155`-fn `witV2L2Mod` + `32/32`-fn `lkSfV2SimpleIndMod`;
+   real `592`-fn `lkSfRtLiveMod` + `136`-fn `witV2L2Mod` + `32/32`-fn `lkSfV2SimpleIndMod`;
 2. Executes live compiled **`lk_sf_v2_ad_add_inductive`** (`32/32`) in `sfV2IndCanonΓ` via
    `lk_sf_v2_ad_add_inductive_univ_extract_consistent_sort8_m0_fl128` (ZERO `hwfb`, ZERO `hExec`
    cheat!) over `envF`/`witFalseEnvA` on concrete `Mem 64`;
