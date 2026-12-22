@@ -2126,6 +2126,11 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2DriverWpRo
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2DriverWpTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2DriverWpTopBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2DriverWpWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitNb5
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitNb5Env
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndExtractBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndExtractChecks
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndExtractMono
