@@ -61,7 +61,23 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV4Mutual2IndSem
 
 public section
 
-/-! ## 1. Witness 1: `MiniSigTrie` / `MiniSigTrieList` (`np = 0, ni = 0, ctors = 1 + 2`) -/
+/-! ## 1. Witness 1: `MiniSigTrie` / `MiniSigTrieList` (`np = 0, ni = (0, 0), ctors = 1 + 2`) -/
+
+/-- Standalone `InductWFB` + `WFStd3CastB` + 5-part `EnvModel boundedHierarchy8` + `HasTypeCastB`
+& `HasTypeB` `Sort 0..8` `False`-consistency bundle for adding `decl` to `v3BaseEnv`. -/
+@[expose] def v4Mut2BaseWitnessOk (decl : VInductDecl) : Prop :=
+  let bud' := addInductBudget (InBound := fun k => k ≤ 8) v3BaseBud decl (fun _ => True)
+  let env' := decl.addInduct v3BaseEnv
+  ∃ oc',
+    InductWFB (fun k => k ≤ 8) v3BaseBud v3BaseEnv decl (fun _ => True) ∧
+    WFStd3CastB (fun k => k ≤ 8) bud' bud' env' oc' ∧
+    (∃ M : ConstInterp boundedHierarchy8,
+      EnvModel boundedHierarchy8 bud' env' M ∧ DefEqSubtermOk boundedHierarchy8 bud' env' M ∧
+      HasAllStdHooks boundedHierarchy8 env' M ∧ DefEqSemHasType boundedHierarchy8 bud' env' M ∧
+      OneCtorProjSem boundedHierarchy8 bud' env' M oc') ∧
+    (¬ ∃ t, HasTypeCastB (fun k => k ≤ 8) bud' env' oc' 0 (fun _ => 0) [] t
+      (.const stdFalseName [])) ∧
+    (¬ ∃ t, HasTypeB (fun k => k ≤ 8) bud' env' 0 (fun _ => 0) [] t (.const stdFalseName []))
 
 /-- Fresh tag-30 name for `MiniSigTrie` (`LeanQbe.T.SigTrie` shape). -/
 @[expose] def v4NameMiniSigTrie : VName := v3TagName 30 [77, 83, 84]
@@ -173,23 +189,10 @@ theorem v4MiniSigTrie_specOk {bud : VBudget} {env : Spec.VEnv}
 /-- Concrete `0`-hyp (`isForall = false`) soundness & consistency witness for
 `MiniSigTrie` / `MiniSigTrieList` over `v3BaseEnv`. -/
 theorem v4MiniSigTrie_wfStd3CastB_and_consistent_zero_hyp :
-    let bud' := addInductBudget (InBound := fun k => k ≤ 8) v3BaseBud v4MiniSigTrieDecl
-      (fun _ => True)
-    let env' := v4MiniSigTrieDecl.addInduct v3BaseEnv
     v4MiniSigTrieDecl.types.length = 2 ∧ v4MiniSigTrieDecl.numParams = 0 ∧
     v4MiniSigTrieType.indices.length = 0 ∧ v4MiniSigTrieListType.indices.length = 0 ∧
     v4MiniSigTrieType.ctors.length = 1 ∧ v4MiniSigTrieListType.ctors.length = 2 ∧
-    ∃ oc',
-      InductWFB (fun k => k ≤ 8) v3BaseBud v3BaseEnv v4MiniSigTrieDecl (fun _ => True) ∧
-      WFStd3CastB (fun k => k ≤ 8) bud' bud' env' oc' ∧
-      (∃ M : ConstInterp boundedHierarchy8,
-        EnvModel boundedHierarchy8 bud' env' M ∧ DefEqSubtermOk boundedHierarchy8 bud' env' M ∧
-        HasAllStdHooks boundedHierarchy8 env' M ∧ DefEqSemHasType boundedHierarchy8 bud' env' M ∧
-        OneCtorProjSem boundedHierarchy8 bud' env' M oc') ∧
-      (¬ ∃ t, HasTypeCastB (fun k => k ≤ 8) bud' env' oc' 0 (fun _ => 0) [] t
-        (.const stdFalseName [])) ∧
-      (¬ ∃ t, HasTypeB (fun k => k ≤ 8) bud' env' 0 (fun _ => 0) [] t
-        (.const stdFalseName [])) := by
+    v4Mut2BaseWitnessOk v4MiniSigTrieDecl := by
   obtain ⟨_, hwfBase, hFalseB, _, hNm, hStr, _, _, hOkNm, hOkStr, _⟩ := v3BaseEnv_wfStd3CastB
   have hFresh : ∀ nm ∈ v4MiniSigTrieDecl.allDeclaredNames, v3BaseEnv.constants nm = none :=
     fun nm hm => (v4MiniSigTrie_roots nm hm).elim
@@ -200,7 +203,7 @@ theorem v4MiniSigTrie_wfStd3CastB_and_consistent_zero_hyp :
     v4Mut2Ind_wfStd3CastB_model_and_consistent hwfBase hSpec v4MiniSigTrie_respectsStdHooks hFalseB
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, _, hwfb, hwf', hMod, hConsC, hConsB⟩
 
-/-! ## 3. Witness 2: Indexed `MiniExpr` / `MiniBlocks` (`np = 1, ni = (0, 1), ctors = 2 + 2`) -/
+/-! ## 2. Witness 2: Indexed `MiniExpr` / `MiniBlocks` (`np = 1, ni = (0, 1), ctors = 2 + 2`) -/
 
 /-- Fresh tag-32 name for `MiniExpr` (`Expr` / `TFlat` shape, `np = 1, ni_0 = 0`). -/
 @[expose] def v4NameMiniExpr : VName := v3TagName 32 [77, 69, 120, 112]
@@ -377,22 +380,9 @@ theorem v4MiniExprBlocks_specOk {bud : VBudget} {env : Spec.VEnv}
 /-- Concrete `0`-hyp (`isForall = false`) soundness & consistency witness for indexed parametric
 `MiniExpr` / `MiniBlocks` over `v3BaseEnv`. -/
 theorem v4MiniExprBlocks_wfStd3CastB_and_consistent_zero_hyp :
-    let bud' := addInductBudget (InBound := fun k => k ≤ 8) v3BaseBud v4MiniExprBlocksDecl
-      (fun _ => True)
-    let env' := v4MiniExprBlocksDecl.addInduct v3BaseEnv
     v4MiniExprBlocksDecl.types.length = 2 ∧ v4MiniExprBlocksDecl.numParams = 1 ∧
     v4MiniExprType.indices.length = 0 ∧ v4MiniBlocksType.indices.length = 1 ∧
-    ∃ oc',
-      InductWFB (fun k => k ≤ 8) v3BaseBud v3BaseEnv v4MiniExprBlocksDecl (fun _ => True) ∧
-      WFStd3CastB (fun k => k ≤ 8) bud' bud' env' oc' ∧
-      (∃ M : ConstInterp boundedHierarchy8,
-        EnvModel boundedHierarchy8 bud' env' M ∧ DefEqSubtermOk boundedHierarchy8 bud' env' M ∧
-        HasAllStdHooks boundedHierarchy8 env' M ∧ DefEqSemHasType boundedHierarchy8 bud' env' M ∧
-        OneCtorProjSem boundedHierarchy8 bud' env' M oc') ∧
-      (¬ ∃ t, HasTypeCastB (fun k => k ≤ 8) bud' env' oc' 0 (fun _ => 0) [] t
-        (.const stdFalseName [])) ∧
-      (¬ ∃ t, HasTypeB (fun k => k ≤ 8) bud' env' 0 (fun _ => 0) [] t
-        (.const stdFalseName [])) := by
+    v4Mut2BaseWitnessOk v4MiniExprBlocksDecl := by
   obtain ⟨_, hwfBase, hFalseB, hSI, hNm, hStr, _, hOkSI, hOkNm, hOkStr, _⟩ := v3BaseEnv_wfStd3CastB
   obtain ⟨hMk, hOkMk⟩ := v4BaseEnv_miniNameMk_lookup
   have hFresh : ∀ nm ∈ v4MiniExprBlocksDecl.allDeclaredNames, v3BaseEnv.constants nm = none :=
@@ -405,7 +395,7 @@ theorem v4MiniExprBlocks_wfStd3CastB_and_consistent_zero_hyp :
       hFalseB
   exact ⟨rfl, rfl, rfl, rfl, _, hwfb, hwf', hMod, hConsC, hConsB⟩
 
-/-! ## 4. Witness 3: Impredicative `Prop` Mutual `MiniWf` / `MiniWfB` (`Wf` / `WfB` Shape) -/
+/-! ## 3. Witness 3: Impredicative `Prop` Mutual `MiniWf` / `MiniWfB` (`Wf` / `WfB` Shape) -/
 
 /-- Fresh tag-34 name for `MiniWf` (`LeanQbe.T.Wf` shape, `Prop`, `largeElim = false`). -/
 @[expose] def v4NameMiniWf : VName := v3TagName 34 [77, 87, 102]
@@ -581,7 +571,7 @@ theorem v4MiniWf_specOk {bud : VBudget} {env : Spec.VEnv}
             trivial, Or.inr (fun _ => rfl), h0, hConsF2 v, Or.inr (by simp [hPC2]), trivial⟩,
           .cons (hConsIdx v) .nil⟩
 
-/-! ## 5. Combined Multi-Mutual Environment & Master `0`-Hyp Witness -/
+/-! ## 4. Combined Multi-Mutual Environment & Master `0`-Hyp Witness -/
 
 /-- Combined environment containing `False + 4 carriers` AND all three 2-type mutual families
 simultaneously: `MiniSigTrie`/`MiniSigTrieList` + `MiniExpr`/`MiniBlocks` + `MiniWf`/`MiniWfB`. -/
@@ -694,11 +684,15 @@ theorem v4CombinedMut2Env_wfStd3CastB_and_consistent :
     hLe3.1 _ _ hEB0, hLe3.1 _ _ hEB1, hWf0, hWf1⟩
 
 /-- **Master Stage-4 `0`-Hypothesis (`isForall = false`, `<= std3`) 2-Type Mutual Witness**:
-packages the negative-occurrence rejection gate, individual `MiniSigTrie`/`MiniSigTrieList` and
-indexed `MiniExpr`/`MiniBlocks` witnesses, AND the combined 3-family coexistence environment
-(`MiniSigTrie`/`MiniSigTrieList` + `MiniExpr`/`MiniBlocks` + `MiniWf`/`MiniWfB`) with full
-`WFStd3CastB (fun k => k ≤ 8)`, 5-part `EnvModel boundedHierarchy8`, and unconditional `Sort 0..8`
-`HasTypeCastB` + `HasTypeB` `False`-consistency. -/
+packages (1) the negative-occurrence rejection gate (`v4Mut2Ind_rejects_neg_mutual`),
+(2) the full standalone `MiniSigTrie`/`MiniSigTrieList` and indexed `MiniExpr`/`MiniBlocks`
+shape + `InductWFB`/`WFStd3CastB`/`EnvModel boundedHierarchy8`/consistency witnesses,
+(3) the `MiniWf`/`MiniWfB` `Prop`-mutual shape equalities (`types.length = 2`, `numParams = 1`,
+`level = .zero`, `largeElim = false`, `isK = false`), and
+(4) the combined 3-family coexistence environment (`v4CombinedMut2Env`) with full
+`WFStd3CastB (fun k => k ≤ 8)`, 5-part `EnvModel boundedHierarchy8`, unconditional `Sort 0..8`
+`HasTypeCastB` + `HasTypeB` `False`-consistency, and all `6` live mutual type formers
+(`MiniSigTrie`, `MiniSigTrieList`, `MiniExpr`, `MiniBlocks`, `MiniWf`, `MiniWfB`). -/
 theorem nv_univV4Mutual2Ind_zero_hyp :
     (v4Mut2HasOcc v4NegAType v4NegBType (.forallE (.const v4NameNegB []) (.sort .zero)) = true ∧
       v4Mut2NegMutualDecl.parseRecField 0 (.forallE (.const v4NameNegB []) (.sort .zero)) = none ∧
@@ -711,9 +705,11 @@ theorem nv_univV4Mutual2Ind_zero_hyp :
             .zero .zero 0 false okInd)) ∧
     (v4MiniSigTrieDecl.types.length = 2 ∧ v4MiniSigTrieDecl.numParams = 0 ∧
       v4MiniSigTrieType.indices.length = 0 ∧ v4MiniSigTrieListType.indices.length = 0 ∧
-      v4MiniSigTrieType.ctors.length = 1 ∧ v4MiniSigTrieListType.ctors.length = 2) ∧
+      v4MiniSigTrieType.ctors.length = 1 ∧ v4MiniSigTrieListType.ctors.length = 2 ∧
+      v4Mut2BaseWitnessOk v4MiniSigTrieDecl) ∧
     (v4MiniExprBlocksDecl.types.length = 2 ∧ v4MiniExprBlocksDecl.numParams = 1 ∧
-      v4MiniExprType.indices.length = 0 ∧ v4MiniBlocksType.indices.length = 1) ∧
+      v4MiniExprType.indices.length = 0 ∧ v4MiniBlocksType.indices.length = 1 ∧
+      v4Mut2BaseWitnessOk v4MiniExprBlocksDecl) ∧
     (v4MiniWfDecl.types.length = 2 ∧ v4MiniWfDecl.numParams = 1 ∧
       v4MiniWfDecl.level = .zero ∧ v4MiniWfDecl.largeElim = false ∧ v4MiniWfDecl.isK = false) ∧
     (∃ ocC,
@@ -739,16 +735,14 @@ theorem nv_univV4Mutual2Ind_zero_hyp :
       v4CombinedMut2Env.constants v4NameMiniWf =
         some ⟨0, v4MiniWfDecl.indTypeExpr v4MiniWfType⟩ ∧
       v4CombinedMut2Env.constants v4NameMiniWfB =
-        some ⟨0, v4MiniWfDecl.indTypeExpr v4MiniWfBType⟩) := by
-  have ⟨hS1, hS2, hS3, hS4, hS5, hS6, _⟩ := v4MiniSigTrie_wfStd3CastB_and_consistent_zero_hyp
-  have ⟨hE1, hE2, hE3, hE4, _⟩ := v4MiniExprBlocks_wfStd3CastB_and_consistent_zero_hyp
-  exact ⟨v4Mut2Ind_rejects_neg_mutual, ⟨hS1, hS2, hS3, hS4, hS5, hS6⟩,
-    ⟨hE1, hE2, hE3, hE4⟩, ⟨rfl, rfl, rfl, rfl, rfl⟩,
+        some ⟨0, v4MiniWfDecl.indTypeExpr v4MiniWfBType⟩) :=
+  ⟨v4Mut2Ind_rejects_neg_mutual, v4MiniSigTrie_wfStd3CastB_and_consistent_zero_hyp,
+    v4MiniExprBlocks_wfStd3CastB_and_consistent_zero_hyp, ⟨rfl, rfl, rfl, rfl, rfl⟩,
     v4CombinedMut2Env_wfStd3CastB_and_consistent⟩
 
 end
 
-/-! ## 6. Compile-Time `isForall = false` & `100%` Direct `#assert_std3` Guards -/
+/-! ## 5. Compile-Time `isForall = false` & `100%` Direct `#assert_std3` Guards -/
 
 #eval show Lean.MetaM Unit from do
   for nm in [``nv_univV4Mutual2Ind_zero_hyp, ``v4CombinedMut2Env_wfStd3CastB_and_consistent,
@@ -758,6 +752,7 @@ end
     if ci.type.isForall || (← Lean.Meta.whnf ci.type).isForall then
       throwError "{nm} must be 0-hypothesis (isForall = false), got: {ci.type}"
 
+#assert_std3 v4Mut2BaseWitnessOk
 #assert_std3 v4NameMiniSigTrie
 #assert_std3 v4NameMiniSigTrieList
 #assert_std3 v4MiniSigTrieType
