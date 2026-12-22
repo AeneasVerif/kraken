@@ -477,6 +477,7 @@ globs = [
   "Kraken.X64.Examples.Memcpy",
   "Kraken.X64.Examples.Memory",
   "Kraken.X64.Examples.RipRelative",
+  "Kraken.X64.Examples.SafeIdiv",
   "Kraken.X64.Examples.Straightline",
   "Kraken.X64.LabelSet",
   "Kraken.X64.Monotonicity",
