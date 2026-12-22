@@ -4,47 +4,53 @@ public import Kraken.RISCV.Syntax
 public meta import Kraken.RISCV.Syntax
 public import Kraken.Effects
 public import Kraken.Layout
+public meta import Kraken.ToBytes
+public meta import Kraken.Mem
+public meta import Kraken.Layout
 
 public import Kraken.Mem
-
 public section
 
-structure Regs (w : Nat) where
-  X0 : BitVec w := 0
-  X1 : BitVec w := 0
-  X2 : BitVec w := 0
-  X3 : BitVec w := 0
-  X4 : BitVec w := 0
-  X5 : BitVec w := 0
-  X6 : BitVec w := 0
-  X7 : BitVec w := 0
-  X8 : BitVec w := 0
-  X9 : BitVec w := 0
-  X10 : BitVec w := 0
-  X11 : BitVec w := 0
-  X12 : BitVec w := 0
-  X13 : BitVec w := 0
-  X14 : BitVec w := 0
-  X15 : BitVec w := 0
-  X16 : BitVec w := 0
-  X17 : BitVec w := 0
-  X18 : BitVec w := 0
-  X19 : BitVec w := 0
-  X20 : BitVec w := 0
-  X21 : BitVec w := 0
-  X22 : BitVec w := 0
-  X23 : BitVec w := 0
-  X24 : BitVec w := 0
-  X25 : BitVec w := 0
-  X26 : BitVec w := 0
-  X27 : BitVec w := 0
-  X28 : BitVec w := 0
-  X29 : BitVec w := 0
-  X30 : BitVec w := 0
-  X31 : BitVec w := 0
+open Kraken.Effects
+open RISCV
+open Kraken (NondetSupportingType require_access)
 
-def Regs.readReg {w} (regs : Regs w) (reg : RISCV.XReg) : BitVec w := match reg with
-  | .X0 => 0
+structure Regs where
+  X0 : BitVec 64 := 0
+  X1 : BitVec 64 := 0
+  X2 : BitVec 64 := 0
+  X3 : BitVec 64 := 0
+  X4 : BitVec 64 := 0
+  X5 : BitVec 64 := 0
+  X6 : BitVec 64 := 0
+  X7 : BitVec 64 := 0
+  X8 : BitVec 64 := 0
+  X9 : BitVec 64 := 0
+  X10 : BitVec 64 := 0
+  X11 : BitVec 64 := 0
+  X12 : BitVec 64 := 0
+  X13 : BitVec 64 := 0
+  X14 : BitVec 64 := 0
+  X15 : BitVec 64 := 0
+  X16 : BitVec 64 := 0
+  X17 : BitVec 64 := 0
+  X18 : BitVec 64 := 0
+  X19 : BitVec 64 := 0
+  X20 : BitVec 64 := 0
+  X21 : BitVec 64 := 0
+  X22 : BitVec 64 := 0
+  X23 : BitVec 64 := 0
+  X24 : BitVec 64 := 0
+  X25 : BitVec 64 := 0
+  X26 : BitVec 64 := 0
+  X27 : BitVec 64 := 0
+  X28 : BitVec 64 := 0
+  X29 : BitVec 64 := 0
+  X30 : BitVec 64 := 0
+  X31 : BitVec 64 := 0
+
+def Regs.readReg (regs : Regs) (reg : RISCV.XReg) : BitVec 64 := match reg with
+  | .X0 => 0 -- TODO: comment
   | .X1 => regs.X1
   | .X2 => regs.X2
   | .X3 => regs.X3
@@ -77,8 +83,8 @@ def Regs.readReg {w} (regs : Regs w) (reg : RISCV.XReg) : BitVec w := match reg 
   | .X30 => regs.X30
   | .X31 => regs.X31
 
-def Regs.writeReg {w} (regs : Regs w) (dst : RISCV.XReg) (val : BitVec w) : Regs w := match dst with
-  | .X0 => regs
+def Regs.writeReg (regs : Regs) (dst : RISCV.XReg) (val : BitVec 64) : Regs := match dst with
+  | .X0 => regs -- TODO: figure out what happens when you try to write to the zero register
   | .X1 => { regs with X1 := val }
   | .X2 => { regs with X2 := val }
   | .X3 => { regs with X3 := val }
@@ -112,9 +118,9 @@ def Regs.writeReg {w} (regs : Regs w) (dst : RISCV.XReg) (val : BitVec w) : Regs
   | .X31 => { regs with X31 := val }
 
 -- Will need to parameterize this when we add RV32 capabilities
-structure MachineData (w : Nat) where
-  regs : Regs w := {}
-  dmem : Mem w := ∅
+structure MachineData where
+  regs : Regs := {}
+  dmem : Mem 64 := ∅
 
 #check BitVec.ofInt
 #check Kraken.Effects
@@ -122,20 +128,40 @@ structure MachineData (w : Nat) where
 #check Kraken.MachineState
 
 
-def Kraken.MachineState.setReg {w} (state : Kraken.MachineState (MachineData w)) (dst : RISCV.XReg) (v : BitVec w) (next : Kraken.MachineState (MachineData w) -> Effects (MachineData w)): Effects (MachineData w) :=
-  next { state with data.regs := Regs.writeReg (state.data.regs) dst v }
+abbrev RiscVState := Kraken.MachineState MachineData
+
+def Kraken.MachineState.setReg (state : RiscVState)
+  (dst : RISCV.XReg) (v : BitVec 64): RiscVState :=
+  { state with data.regs := Regs.writeReg (state.data.regs) dst v }
+
+abbrev Effects := Kraken.Effects MachineData
+
+-- TOOD: the range calculation wraps around at 64 bits -- figure out what to do
+-- for rv32 at some point
+def MachineData.load
+  (s : MachineData) (w: RISCV.Width) (addr : BitVec 64)
+  (ret : w.type → MachineData → Effects): Effects :=
+  require_access require_read_access addr (UInt64.ofNat w.bytes) (fun _unit =>
+    match Mem.loadInt s.dmem addr w.bytes with
+    | .some i => ret (.ofInt _ i) s
+    | .none => nonmem_load s.dmem addr w.bits (fun v dmem => ret v { s with dmem }))
 
 #check Kraken.Effects
+#print Kraken.AddressBound
+#print Fin
 
-def interp {w} (op : RISCV.Operation) (state : Kraken.MachineState (MachineData w)) (next : Kraken.MachineState (MachineData w) -> Kraken.Effects (MachineData w)) (jump : Int64 -> Kraken.MachineState (MachineData w) -> Kraken.Effects (MachineData w)) : Kraken.Effects (MachineData w) :=
+def interp (op : RISCV.Operation) (state : Kraken.MachineState MachineData)
+  (next : Kraken.MachineState MachineData -> Kraken.Effects MachineData)
+  (jump : Int64 -> Kraken.MachineState MachineData -> Kraken.Effects MachineData) : Effects :=
   match op with
   -- Arithmetic
     | .ADD dst src1 src2 =>
       let result := state.data.regs.readReg src1 + state.data.regs.readReg src2
-      state.setReg dst result next
+      let newState := state.setReg dst result
+      next newState
     | .ADDI dst src imm =>
       let result := state.data.regs.readReg src + imm
-      state.setReg dst result next
+      next (state.setReg dst result)
   -- Branching
     | .BEQ rs1 rs2 off =>
       if state.data.regs.readReg rs1 = state.data.regs.readReg rs2 then
@@ -151,93 +177,116 @@ def interp {w} (op : RISCV.Operation) (state : Kraken.MachineState (MachineData 
         next state
   -- Memory
     | .LW dst off base =>
-      let start_addr := state.data.regs.readReg base + BitVec.ofInt w off
-      match Mem.loadInt state.data.dmem start_addr 4 with
-        | some v => sorry
-        | none => sorry
+      let start_addr := state.data.regs.readReg base + BitVec.signExtend 64 off
+      state.data.load .W32 start_addr (fun (v: RISCV.Width.W32.type) data =>
+      let state := { state with data }
+      let state := state.setReg dst (v.setWidth 64)
+      next state)
 
-
-#check BitVec.signExtend
 #eval Int.ofBytes ([0, 0, 0, 128] : List UInt8)
   --| TODO: model the rest of the instructions...
 
 
-def step {w} (op : RISCV.Operation) (state : Kraken.MachineState (MachineData w)) : Kraken.Effects (MachineData w) :=
+def step (op : RISCV.Operation) (state : Kraken.MachineState (MachineData)) : Kraken.Effects (MachineData) :=
   interp op state (fun state => .done { state with pc := state.pc + 4 } ) (fun offset state => .done { state with pc := offset })
 
 
 -- TESTING
-def demoMem : Mem 32 := ([42, 0, 0, 0] : List UInt8).At 0x1008
+def demoMem : Mem 64 := ([42, 0, 0, 0] : List UInt8).At 0x1000
 def demoMem2 : Mem 64 := ([0, 0, 0, 128] : List UInt8).At 0x1008
 
--- TODO:
--- Update the rest of the returns to be Effects in Option
--- Figure out what to return
--- Update the messages to be a some wrapper
---
-/-- info: (42, 4100)-/
+/-- info: some (12, 4100) -/
 #guard_msgs in
 #eval
-  let initialState : Kraken.MachineState (MachineData 32) :=
-    { pc := 0x1000, data := { regs := { X1 := 0x1000 }, dmem := demoMem } }
-  let afterLoad := step (.LW .X3 8 .X1) initialState
-  -- TODO: Add in nonmem_load case?
-  match afterLoad with
-  | .done s => some (s.data.regs.X3, s.pc)
-  | _ => none
-
-/-- info: (12, 4100) -/
-#guard_msgs in
-#eval
-  let initialState : Kraken.MachineState (MachineData 32) :=
+  let initialState : Kraken.MachineState (MachineData) :=
     { pc := 0x1000, data := { regs := { X1 := 7, X2 := 5 }, dmem := demoMem } }
 
   let afterAdd := step (.ADD .X3 .X2 .X1) initialState
   match afterAdd with
-  | .done s => some (s.data.regs.X3, s.pc)
+  | .done s => some (s.data.regs.X3.toNat, s.pc)
   | _ => none
 
-/-- info: (0, 4100) -/
+/-- info: some (0, 4100) -/
 #guard_msgs in
 #eval
-  let initialState : Kraken.MachineState (MachineData 32) :=
+  let initialState : Kraken.MachineState (MachineData) :=
   { pc := 0x1000, data :=  { regs := { X1 := 7, X2 := 5 }, dmem := demoMem } }
   let afterAdd := step (.ADD .X0 .X2 .X1) initialState
   match afterAdd with
-  | .done s => some (s.data.regs.X0, s.pc)
+  | .done s => some (s.data.regs.X0.toNat, s.pc)
   | _ => none
 
-/-- info: (7, 5, 4100) -/
+#print Std.Rco
+#print Kraken.AddressBound
+/-- info: some (7, 5, 4100) -/
 #guard_msgs in
 #eval
-  let initialState : Kraken.MachineState (MachineData 32) :=
+  let initialState : Kraken.MachineState (MachineData) :=
 
   { pc := 0x1000, data :=  { regs := { X1 := 7, X2 := 5 }, dmem := demoMem } }
   let afterBranch := step (.BEQ .X0 .X2 8) initialState
-  (afterBranch.regs.X1.toNat, afterBranch.regs.X2.toNat, afterBranch.pc.toNat)
+  match afterBranch with
+  | .done s => some (s.data.regs.X1.toNat, s.data.regs.X2.toNat, s.pc)
+  | _ => none
 
-/-- info: (7, 7, 4104) -/
+/-- info: some (7, 7, 4104) -/
 #guard_msgs in
 #eval
-  let initialState : MachineState 32 :=
-    { regs := { X1 := 7, X2 := 7 }, pc := 0x1000 }
+  let initialState : Kraken.MachineState (MachineData) :=
+   { pc := 0x1000, data :=  {  regs := { X1 := 7, X2 := 7 }, dmem := demoMem } }
   let afterBranch := step (.BEQ .X1 .X2 8) initialState
-  (afterBranch.regs.X1.toNat, afterBranch.regs.X2.toNat, afterBranch.pc.toNat)
+  match afterBranch with
+  | .done s => some (s.data.regs.X1.toNat, s.data.regs.X2.toNat, s.pc)
+  | _ => none
 
-/-- info: (5, 7, 4104) -/
+
+/-- info: some (5, 7, 4104) -/
 #guard_msgs in
 #eval
-  let initialState : MachineState 32 :=
-    { regs := { X1 := 5, X2 := 7 }, pc := 0x1000 }
+  let initialState : Kraken.MachineState MachineData :=
+  { pc := 0x1000, data :=  {  regs := { X1 := 5, X2 := 7 }, dmem := demoMem } }
   let afterBranch := step (.BNE .X1 .X2 8) initialState
-  (afterBranch.regs.X1.toNat, afterBranch.regs.X2.toNat, afterBranch.pc.toNat)
+  match afterBranch with
+  | .done s => some (s.data.regs.X1.toNat, s.data.regs.X2.toNat, s.pc)
+  | _ => none
 
-/ -- info: .. -/
+
+/-- info: some (2147483648, 4100)-/
 #guard_msgs in
 #eval
-  let initialState : MachineState 64 :=
-    { regs := { X1 := 0x1000 }, pc := 0x1000, mem := demoMem2 }
+  let initialState : Kraken.MachineState (MachineData) :=
+    { pc := 0x1000, data := { regs := { X1 := 0x1000 }, dmem := demoMem2 } }
   let afterLoad := step (.LW .X3 8 .X1) initialState
   match afterLoad with
-    | .done state => (state.regs.X3.toNat, state.pc.toNat)
-    | .needValue =>
+  | .done s => some (s.data.regs.X3.toNat, s.pc)
+  | .require_read_access span ok =>
+    if span.lower.val == 0x1008 && span.upper.val == 0x100C then
+      let result := ok ()
+      match result with
+        | .done s => some (s.data.regs.X3.toNat, s.pc)
+        | _ => none
+    else
+      none
+  | _ => none
+
+
+/-- info: some (42, 4100)-/
+#guard_msgs in
+#eval
+  let initialState : Kraken.MachineState MachineData :=
+  { pc := 0x1000, data :=  {  regs := { X1 := 0x1000}, dmem := demoMem } }
+  let afterLoad := step (.LW .X3 0 .X1) initialState
+  match afterLoad with
+  | .done s => some (s.data.regs.X3.toNat, s.pc)
+  | .require_read_access span ok =>
+    if span.lower.val == 0x1000 && span.upper.val == 0x1004 then
+      let result := ok ()
+      match result with
+        | .done s => some (s.data.regs.X3.toNat, s.pc)
+        | _ => none
+    else
+      none
+  | _ => none
+
+
+-- TODO: Test nonmemload with missing datamem
