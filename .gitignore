@@ -7,7 +7,7 @@
 asm-tests/test
 __pycache__/
 *.orig
-/tool/sdm
-/tool/sdm-download.*
-/KrakenSDM/Generated
+/bugfinders/KrakenSDM/tool/sdm
+/bugfinders/KrakenSDM/tool/sdm-download.*
+/bugfinders/KrakenSDM/Generated
 __pycache__/
