@@ -1388,6 +1388,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.ByteSemBridge
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.ConcreteWitnesses
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.ConcreteWitnessesCodec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Decode
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.DecodeV3
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpBadHdr
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpCanon
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpDecode
@@ -1411,6 +1412,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpPlain
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.FullWpTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.Kernel
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.KernelV2
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.KernelV3
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.KissatWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.MutationTest
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinCb
