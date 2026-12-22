@@ -21,12 +21,10 @@ predicate `V2Nb5EnvPinnedFaithfulB8` on `[bvSolveVerifiedBin]`:
 
 - Constructs `v2KissatQbe3Names`, `v2KissatNbCodec`, `envV2Nb5Kissat`, `budV2Nb5Kissat8`, and
   `lkenvV2Nb5Kissat` extending `envQbe3Witness` (`WFStd3B (fun k => k ≤ 8)`).
-- Proves `nv_envV2Nb5Kissat_wfStd3B8`, `nv_envV2Nb5Kissat_faithfulQbe3`,
-  `nv_v2Nb5EnvPinnedFaithfulB8_kissat`, and positive proof-gate habitation
-  `nv_v2Nb5_kissat_proofGate` (`lkQbe3ProofGateB8`).
-- Feeds them directly into `MR 129`'s `v2Nb5_cb_sound_bvSolve_bounded8`
-  (`v2Nb5_kissat_bvSolve_sound_20`) to return **`evalNativeBinRc = 20#64`** with both Layer-1A
-  `IsDefEqB (fun k => k ≤ 8)` and `LkDefEqRel`!
+- Proves `nv_envV2Nb5Kissat_wfStd3B8_ext`, `nv_envV2Nb5Kissat_wfStd3B8`, and shared typing/lookup
+  helpers consumed by `UnivV2KissatPosWitNb5` (which proves `nv_envV2Nb5Kissat_faithfulQbe3`,
+  `nv_v2Nb5EnvPinnedFaithfulB8_kissat`, `nv_v2Nb5_kissat_proofGate`, and
+  `v2Nb5_kissat_bvSolve_sound_20`).
 -/
 
 set_option autoImplicit false

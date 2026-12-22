@@ -28,16 +28,18 @@ Architecture-free (`0` ISA imports `#eval` guard, `0` `@[extern]`, `0` `unsafe`,
 1. **Live Compiled `hits = 1#64` Witness & `lk_sf_v2_check_single_file_std3` WP:**
    - `v2_accel_hits_1_wp_witness`: live `Mem 64` `Func.wpRoInd` execution of compiled
      `lk_cpp0_try_reduce_accel` transitioning `lkAccelHooksMem ... hits=0#64` to **`hits = 1#64`**
-     on a concrete ground `NatLit 20` hit paired with `bvSolveVerifiedBin = 20#64`!
+     with callback `Ψ` returning a concrete ground `tag = 9` (`other = 1`, `data = 0`) heap object
+     `outPtr` paired with `evalNativeBinRc = 20`!
    - `lk_sf_v2_check_single_file_std3_wp`: exact compiled `Func.wpRoInd` wiring `.rodata`
      `lk_sf_v2_builtin_mv_len` (`2018#64`) + `lk_sf_v2_builtin_mv_ptr` directly into
      `lk_sf_v2_check_arena_native`.
 2. **Unified 10-Decl Prefix Chain (`k = 0..10`, `MR 105` + `MR 129`):**
-   - `v2_kissat10_posWit_top_bundle`: unites `bs_kissat` decode + V2 `M = 0` depth `≤ 8 ≤ 64` +
+   - `v2_kissat10_posWit_top_bundle`: unites `bs_kissat` decode + V2 `M = 0` depth `≤ 12 ≤ 64` +
      `<= std3`, baked-in `mv_kissat` (`2,018` B, `"ByteArray.mk"` pin, `V2SymMatchesBin`),
      positively-inhabited `V2Nb5EnvPinnedFaithfulB8` + `MR 129` `v2Nb5_cb_sound_bvSolve_bounded8`
-     (`= 20#64`), the full `k = 0..10` prefix chain yielding `WFStd3CastB (fun k => k ≤ 8)` +
-     `¬ ∃ t, HasTypeCastB ... False` + `HasTypeCastB ... kissat_unsat_ok`, and **`hits = 1#64`**!
+     (`= 20`), and the full `k = 0..10` prefix chain yielding `WFStd3CastB (fun k => k ≤ 8)` +
+     `¬ ∃ t, HasTypeCastB ... False` + `HasTypeCastB ... kissat_unsat_ok` (paired with
+     `v2_accel_hits_1_wp_witness` for compiled `hits = 1#64`!).
 -/
 
 set_option autoImplicit false
@@ -93,8 +95,9 @@ private theorem hdr_at_bytes (p : BitVec 64) (h : LeanObjHdr) :
 
 /-- **Live Compiled C0 `hits = 1#64` Witness (`lk_cpp0_try_reduce_accel`):**
 on concrete `Mem 64` with `lkAccelHooksMem ... hits=0#64`, ground `.app` trigger `e`, and callback
-`Ψ` returning a ground `NatLit 20` expression paired with `bvSolveVerifiedBin = 20#64`, compiled
-`lk_cpp0_try_reduce_accel.body` transitions **`hits = 0#64 → 1#64`** (`misses = 0`, `rej = 0`)! -/
+`Ψ` returning a concrete ground `tag = 9` (`other = 1`, `data = 0`) heap object `outPtr` paired
+with `evalNativeBinRc = 20`, compiled `lk_cpp0_try_reduce_accel.body` transitions
+**`hits = 0#64 → 1#64`** (`misses = 0`, `rej = 0`)! -/
 theorem v2_accel_hits_1_wp_witness :
     let hooks : BitVec 64 := 0x10000#64
     let cb : BitVec 64 := 0x20000#64
@@ -106,7 +109,7 @@ theorem v2_accel_hits_1_wp_witness :
     let aHdr : LeanObjHdr := { rc := 1#32, csSz := 0#16, other := 0#8, tag := 9#8 }
     let rHdr : LeanObjHdr := { rc := 1#32, csSz := 0#16, other := 1#8, tag := 9#8 }
     let Ψ : CodeSpecEnv := fun p as bs _ m Q _ =>
-      p = cb ∧ ∃ (_ : [i64, i64, i64, i64] = as) (hb : [i64] = bs), (hb ▸ Q) (outPtr, ()) m
+      p = cb ∧ [i64, i64, i64, i64] = as ∧ ∃ (hb : [i64] = bs), (hb ▸ Q) (outPtr, ()) m
     let Γ : Env := fun g as bs xs m Q X =>
       (g = "lk_is_scalar" ∧ ∃ (ha : [i64] = as) (hb : [i32] = bs),
         lkIsScalarSpec (ha ▸ xs) m (hb ▸ Q) X) ∨
@@ -288,9 +291,9 @@ theorem lk_sf_v2_check_single_file_std3_wp (ro : RoState) (Γ : Env) (Ψ : CodeS
 /-- **Unified `bs_kissat` 10-Decl Prefix Chain & `WFStd3CastB` Consistency Theorem (`0` hyps!):**
 combines `bs_kissat` decode + V2 `M = 0` depth `≤ 12 ≤ 64` + `std3`-only checks, baked-in `.rodata`
 `mv_kissat` (`2,018` B, `"ByteArray.mk"` pin, `V2SymMatchesBin`), positively-inhabited
-`V2Nb5EnvPinnedFaithfulB8` + `MR 129` `v2Nb5_cb_sound_bvSolve_bounded8` (`= 20#64`), the full
+`V2Nb5EnvPinnedFaithfulB8` + `MR 129` `v2Nb5_cb_sound_bvSolve_bounded8` (`= 20`), and the full
 `k = 0..10` prefix chain yielding `WFStd3CastB (fun k => k ≤ 8)` + `¬ ∃ t, HasTypeCastB ... False`
-+ `HasTypeCastB ... kissat_unsat_ok`, and live compiled **`hits = 1#64`**! -/
++ `HasTypeCastB ... kissat_unsat_ok` (see `v2_accel_hits_1_wp_witness` for `hits = 1#64`)! -/
 theorem v2_kissat10_posWit_top_bundle :
     (sfDecodeFilePure bs_kissat = some bs_kissat_decls ∧
       bs_kissat_decls.length = 10 ∧

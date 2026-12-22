@@ -1061,7 +1061,7 @@ private theorem vLevel_eval_eq_of_wf0 : ∀ {l : VLevel}, l.WF 0 → ∀ (v1 v2 
       simp [VLevel.eval, vLevel_eval_eq_of_wf0 ha v1 v2, vLevel_eval_eq_of_wf0 hb v1 v2]
   | .param _, h, _, _ => absurd h (Nat.not_lt_zero _)
 
-private theorem isDefEqB_of_U0 {bud : VBudget} {env : Spec.VEnv} (_hcl : env.Closed)
+private theorem isDefEqB_of_U0 {bud : VBudget} {env : Spec.VEnv}
     {v0 : Nat → Nat} {Γ : List VExpr} {e1 e2 A : VExpr}
     (h : IsDefEqB (fun k => k ≤ 8) bud env 0 v0 Γ e1 e2 A)
     (hΓ : ∀ T ∈ Γ, T.LevelWF 0) (U : Nat) (v : Nat → Nat) :
@@ -1293,8 +1293,7 @@ theorem nv_envV2Nb5Kissat_faithfulQbe3 :
         (v2KissatQbe3Codec.vSym bvSolveVerifiedBin.fn) (.const vNameBool []) :=
       appDF_nd (appDF_nd (hasTypeB_const0 hC.2.2.2.2.2.2.2.1.1 hC.2.2.2.2.2.2.2.1.2) (hBt _))
         (v2_vNatProp_ty hExt.2.1 hExt.2.2 _ [])
-    have hTyU :=
-      (isDefEqB_of_U0 nv_envV2Nb5Kissat_wfStd3B8.closed hty (fun _ h => nomatch h) U v).2.2.2
+    have hTyU := (isDefEqB_of_U0 hty (fun _ h => nomatch h) U v).2.2.2
     have hOutEq : evalQbe3Wp bvSolveVerifiedBin.unit.mod bvSolveVerifiedBin.fn
         kissatUnsatBA kissatFuelBA (zeroByteArray 8192) hwp = qbe3OutKissat20 := rfl
     rw [hOutEq]
@@ -1373,8 +1372,7 @@ theorem nv_v2Nb5EnvPinnedFaithfulB8_kissat :
       appDF_nd (appDF_nd (hasTypeB_const0 hC.2.2.2.2.2.2.2.1.1 hC.2.2.2.2.2.2.2.1.2)
         (hasTypeB_const0 hC.2.2.2.2.2.1.1 hC.2.2.2.2.2.1.2))
         (v2_vNatProp_ty hExt.2.1 hExt.2.2 8192 [])
-    have hTyU :=
-      (isDefEqB_of_U0 nv_envV2Nb5Kissat_wfStd3B8.closed hty (fun _ h => nomatch h) U v).2.2.2
+    have hTyU := (isDefEqB_of_U0 hty (fun _ h => nomatch h) U v).2.2.2
     have hSCl : (trStrLit symBs).ClosedN 0 := by
       have hxs : ∀ cps : List Nat,
           (cps.foldr (fun cp acc =>

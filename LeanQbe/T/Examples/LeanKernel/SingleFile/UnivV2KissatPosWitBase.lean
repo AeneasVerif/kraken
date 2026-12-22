@@ -35,8 +35,8 @@ non-vacuity capstone (`S2-G`):
      `v2DeclNoUnsafeOpaqueMutual` matching `KernelV2.lean` (`lk_sf_v2_decl_depth_no_mdata` &
      `lk_sf_v2_check_std3_decl`).
    - Proves `bs_kissat` decodes via both `decodeLksfStream` and `sfDecodeFilePure` to the exact
-     `10` `LkDecl`s (`bs_kissat_decls`), ALL passing `v2DeclDepthNoMdata d 8 = true` (hence
-     `depth ≤ 8 ≤ 64`, `M = 0`) and `v2CheckStd3DeclPure d = true` (`0` custom axioms, `0`
+     `10` `LkDecl`s (`bs_kissat_decls`), ALL passing `v2DeclDepthNoMdata d 12 = true` (hence
+     `depth ≤ 12 ≤ 64`, `M = 0`) and `v2CheckStd3DeclPure d = true` (`0` custom axioms, `0`
      unsafe/opaque/mutual), plus parity on `kissat10MkDecls`.
 2. **Compiled C0 V2 `.rodata` Accessor WPs (`lk_sf_v2_builtin_mv_*` &
    `lk_sf_v2_native_bin_table_*`):**
@@ -47,7 +47,7 @@ non-vacuity capstone (`S2-G`):
      `evalWpName = evalNativeBinRc`, `csHead = NativeBinWp`), exact `.rodata` packing
      (`mkLkSfV2BuiltinMvRodataDefs mv_kissat`), and
      `V2SymMatchesBin "bv_solve_bytes_buf".toUTF8.data.toList bvSolveVerifiedBin`
-     (fed into `UnivV2KissatPosWitTop`'s positively-inhabited `V2Nb5EnvPinnedFaithfulB8`).
+     (fed into `UnivV2KissatPosWitNb5`'s positively-inhabited `V2Nb5EnvPinnedFaithfulB8`).
 -/
 
 set_option autoImplicit false
@@ -212,9 +212,10 @@ private theorem v2_not_quot_str2 {s1 s2 : String} (h : s1 ≠ "Quot") :
 
 /-- **Exact `bs_kissat` Decoding & All-10-Decl V2 Guard + `<= std3` Safety Theorem (`<= std3`):**
 `bs_kissat` decodes via both `decodeLksfStream` and `sfDecodeFilePure` to the exact `10`
-declarations `bs_kissat_decls`, EVERY ONE of which passes `v2DeclDepthNoMdata d 8 = true`
-(hence `v2DeclDepthNoMdata d 64 = true`, `M = 0`, depth `≤ 8 ≤ 64`), `v2CheckStd3DeclPure d = true`,
-`v2DeclZeroCustomAxioms d = true`, and `v2DeclNoUnsafeOpaqueMutual d = true`! -/
+declarations `bs_kissat_decls`, EVERY ONE of which passes `v2DeclDepthNoMdata d 12 = true`
+(hence `v2DeclDepthNoMdata d 64 = true`, `M = 0`, depth `≤ 12 ≤ 64`),
+`v2CheckStd3DeclPure d = true`, `v2DeclZeroCustomAxioms d = true`, and
+`v2DeclNoUnsafeOpaqueMutual d = true`! -/
 theorem bs_kissat_v2_decode_and_guards :
     decodeLksfStream bs_kissat = some bs_kissat_decls ∧
     sfDecodeFilePure bs_kissat = some bs_kissat_decls ∧

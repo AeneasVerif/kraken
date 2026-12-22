@@ -784,11 +784,9 @@ private theorem v2_single_file_std3_hbodySpec_param (L1fns adPreFns preStd3 : Li
     (l2PNames l2Names : List Sym) (semP sem2 : Env → Env) (hPreN : (preStd3.map Fn.name).Nodup)
     (hMemLen : lk_sf_v2_builtin_mv_len ∈ preStd3) (hMemPtr : lk_sf_v2_builtin_mv_ptr ∈ preStd3)
     (hMemArena : lk_sf_v2_check_arena_native ∈ preStd3)
-    (ro : RoState) (hconf : RoConformsAt lkSfV2KissatMod ro) (_ : LkSfV2CodeAddrsNonNull ro)
-    (ins : NativeInputs) (_ : v2SingleFileSmallSlabDom ins = true)
-    (inBufs scrBufs : List (BitVec 64 × List UInt8)) (_ : ArenaMatchesInputs inBufs ins)
+    (ro : RoState) (hconf : RoConformsAt lkSfV2KissatMod ro)
+    (ins : NativeInputs) (inBufs scrBufs : List (BitVec 64 × List UInt8))
     (hscr : ArenaMatchesScratch scrBufs (v2SingleFileAbi 8).scratch)
-    (_ : ArenaNoWrap inBufs) (_ : ArenaNoWrap scrBufs)
     (m : Mem 64) (hm : (arenaMem inBufs ⋆ arenaMem scrBufs) m) (hdisj : ro.mem.inter m = ∅) :
     v2X64ΓP L1fns adPreFns (preStd3 ++ [lk_sf_v2_check_single_file_std3]) l2PNames l2Names
       semP sem2 (lkSfCoreVmCodeSpec (v2X64ΓpL1P L1fns)) ro
@@ -896,14 +894,14 @@ private theorem lkSfV2KissatX64_singleFileStd3_spec_8M :
     (fun ro hc hA f hf => h2p ro hc hA f (List.mem_map.mpr ⟨f, hf, rfl⟩)) h2nbp hsp hcbpCore hacp
     h1 h1b (fun ro hc hA f hf => h2 ro hc hA f (List.mem_map.mpr ⟨f, hf, rfl⟩)) h2nb hpre hpostCore
     bvSolve_universal_alignedSlabIndep (by decide) lk_sf_v2_check_single_file_std3.body hmemFn
-    rfl (fun _ h => h) (fun ro hc hA ins hd inB scrB hin hscr hnwi hnws m hm hdisj => by
+    rfl (fun _ h => h) (fun ro hc _ ins _ inB scrB _ hscr _ _ m hm hdisj => by
       dsimp only [v2X64ΓCore, v2X64Γ]; rw [hSplitLast]
       exact v2_single_file_std3_hbodySpec_param lkSfRtLiveMod.fns lkSfV2AdPre_fns preStd3
         v2L2PN v2L2N v2SemP v2Sem2 hPreN
         (hMemAcc _ (by dsimp only [lkSfV2NbRoAccessor_fns]; simp))
         (hMemAcc _ (by dsimp only [lkSfV2NbRoAccessor_fns]; simp))
         (List.mem_append_right _ (by dsimp only [entryPre12]; simp))
-        ro hc hA ins hd inB scrB hin hscr hnwi hnws m hm hdisj)
+        ro hc ins inB scrB hscr m hm hdisj)
 
 /-! ## 4. Flagship `0`-Hypothesis (`isForall = false`) X64 Coupling Theorem -/
 /-- **Flagship `0`-Hypothesis (`isForall = false`) V2 X64 `JitWpX64` Coupling & Dual-Entrypoint

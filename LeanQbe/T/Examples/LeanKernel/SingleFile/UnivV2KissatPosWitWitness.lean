@@ -140,15 +140,19 @@ theorem nv_univV2KissatPosWit_zero_hyp :
       HasTypeCastB (fun k => k ≤ 8) budKissat10 envKissat10 ocKissat10 0 (fun _ => 0) []
         (.const vNameKissatUnsatOk [])
         (vThmTy kissatSymNat kissatUnsatProgNat kissatFuelNat kissatWorkCap 20)) ∧
-    -- (5) Live compiled `hits = 1#64` witness on `lk_cpp0_try_reduce_accel` + `MR 124`/`129`/`130`
+    -- (5) Live compiled `hits = 0#64 → 1#64` (`lk_cpp0_try_reduce_accel`) + `MR 124`/`129`/`130`
     ((∃ (m0 : Mem 64),
         let hooks : BitVec 64 := 0x10000#64
         let cb : BitVec 64 := 0x20000#64
         let cbCtx : BitVec 64 := 0x30000#64
         let ePtr : BitVec 64 := 0x10030#64
+        let argPtr : BitVec 64 := 0x10050#64
         let outPtr : BitVec 64 := 0x10060#64
+        let eHdr : LeanObjHdr := { rc := 1#32, csSz := 0#16, other := 2#8, tag := 5#8 }
+        let aHdr : LeanObjHdr := { rc := 1#32, csSz := 0#16, other := 0#8, tag := 9#8 }
+        let rHdr : LeanObjHdr := { rc := 1#32, csSz := 0#16, other := 1#8, tag := 9#8 }
         let Ψ : CodeSpecEnv := fun p as bs _ m Q _ =>
-          p = cb ∧ ∃ (_ : [i64, i64, i64, i64] = as) (hb : [i64] = bs), (hb ▸ Q) (outPtr, ()) m
+          p = cb ∧ [i64, i64, i64, i64] = as ∧ ∃ (hb : [i64] = bs), (hb ▸ Q) (outPtr, ()) m
         let Γ : Env := fun g as bs xs m Q X =>
           (g = "lk_is_scalar" ∧ ∃ (ha : [i64] = as) (hb : [i32] = bs),
             lkIsScalarSpec (ha ▸ xs) m (hb ▸ Q) X) ∨
@@ -160,6 +164,12 @@ theorem nv_univV2KissatPosWit_zero_hyp :
             lkCtorGetSpec (ha ▸ xs) m (hb ▸ Q) X) ∨
           (g = "lk_dec" ∧ ∃ (ha : [i64, i64] = as) (hb : [i32] = bs),
             lkDecCoreSpec (ha ▸ xs) m (hb ▸ Q) X)
+        (lkAccelHooksMem hooks cb cbCtx 0#32 1#32 0#64 0#64 0#64 ⋆
+         LeanObjHdr.bytesRep.atPtr ePtr eHdr ⋆ cell64 (ePtr + 8#64) 0#64 ⋆
+         cell64 (ePtr + 16#64) argPtr ⋆ cell64 (ePtr + 24#64) 0#64 ⋆
+         LeanObjHdr.bytesRep.atPtr argPtr aHdr ⋆ cell64 (argPtr + 8#64) 0#64 ⋆
+         LeanObjHdr.bytesRep.atPtr outPtr rHdr ⋆ cell64 (outPtr + 8#64) 0#64 ⋆
+         cell64 (outPtr + 16#64) 0#64) m0 ∧
         Func.wpRoInd RoState.empty Γ Ψ lk_cpp0_try_reduce_accel.body
           (0x5000#64, 0x6000#64, hooks, ePtr, ()) m0
           (fun (r, ()) m3 =>
@@ -176,7 +186,7 @@ theorem nv_univV2KissatPosWit_zero_hyp :
   obtain ⟨hMvLen, hSym, ⟨blob, hDec, _, hEval, hCs, hPlen, hBaPin, _⟩, _⟩ :=
     mv_kissat_v2_rodata_and_pins
   obtain ⟨_, _, ⟨hPF, hSound20⟩, hChain⟩ := v2_kissat10_posWit_top_bundle
-  obtain ⟨m0, _, hHits1⟩ := v2_accel_hits_1_wp_witness
+  obtain ⟨m0, hm0, hHits1⟩ := v2_accel_hits_1_wp_witness
   obtain ⟨hC0, hK, hMrd0, _, hFl0, _⟩ := nv_univV2AccelSound_zero_hyp
   obtain ⟨⟨hMono124, _⟩, _⟩ := nv_kissat10_hookStep_master_zero_hyp
   obtain ⟨hC0Ind, _⟩ := nv_univV2SimpleIndSound_zero_hyp.{0}
@@ -184,7 +194,7 @@ theorem nv_univV2KissatPosWit_zero_hyp :
     ⟨hMvLen, hSym, ⟨blob, hDec, hEval, hCs, hPlen, hBaPin⟩⟩,
     ⟨hPF, nv_v2Nb5_kissat_proofGate, hSound20⟩,
     hChain,
-    ⟨⟨m0, hHits1⟩, ⟨hC0, hK, hMrd0, hFl0⟩, ⟨hMono124, by rw [hC0Ind]⟩⟩⟩
+    ⟨⟨m0, hm0, hHits1⟩, ⟨hC0, hK, hMrd0, hFl0⟩, ⟨hMono124, by rw [hC0Ind]⟩⟩⟩
 
 end
 
