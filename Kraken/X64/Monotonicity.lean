@@ -101,25 +101,34 @@ theorem RelRegOrMem.interp_mono [AddressSize] (o : RelRegOrMem)
   | reg => rfl
   | mem a => simp only [RelRegOrMem.interp, AddrExpr.interp_mono hL a hb]
 
+theorem MachineData.bitTest_mono {w} [AddressSize] (s : MachineData) (dst : RegOrMem w)
+    (src : Operand w) (hd : ∀ l ∈ dst.usedLabels, (L₁.label? l).isSome)
+    (hs : ∀ l ∈ src.usedLabels, (L₁.label? l).isSome) (p : Std.Rco Int64)
+    (update : Option (w.type → w.type → w.type)) (next : MachineData → Effects) :
+    @MachineData.bitTest w L₁ _ s dst src p update next =
+      @MachineData.bitTest w L₂ _ s dst src p update next := by
+  cases dst with
+  | reg => simp only [MachineData.bitTest, Operand.interp_mono hL src hs]
+  | mem a =>
+    simp only [MachineData.bitTest, Operand.interp_mono hL src hs, AddrExpr.interp_mono hL a hd]
+
 theorem Operation.interp_mono [address_size : AddressSize] {w} (i : Operation w)
     (hb : ∀ l ∈ i.usedLabels, (L₁.label? l).isSome) (p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) :
     @Operation.interp L₁ _ w i p s next jmp = @Operation.interp L₂ _ w i p s next jmp := by
   cases i <;> (try cases ‹Option (Dst w)›)
-  case btc dst src =>
-    cases dst <;> cases src <;> (try cases ‹RegOrMem w›) <;>
+  case xchg dst src =>
+    cases dst <;>
       simp (disch := exact fun (l : Label) hl => hb l (by
-        simp [Operation.usedLabels, RegOrMem.usedLabels] at hl ⊢ <;>
-          first | exact hl | exact .inl hl | exact .inr hl)) only
-        [Operation.interp, Operand.interp_mono hL, RegOrMem.interp_mono hL,
-         MachineData.set_mono hL, AddrExpr.interp_mono hL]
+        simpa [Operation.usedLabels, RegOrMem.usedLabels] using hl)) only
+        [Operation.interp, AddrExpr.interp_mono hL]
   all_goals
     simp (disch := first
         | exact fun (l : Label) hl => hb l (by simp [Operation.usedLabels, hl])
         | exact hb _ List.mem_cons_self) only
       [Operation.interp, Labels.label!_mono hL, ConstExpr.interp!_mono hL, RegOrMem.interp_mono hL,
-       Operand.interp_mono hL, MachineData.set_mono hL, AddrExpr.interp_mono hL,
-       ShiftCountExpr.interpMasked_mono hL, RelRegOrMem.interp_mono hL]
+       Operand.interp_mono hL, MachineData.set_mono hL, MachineData.bitTest_mono hL,
+       AddrExpr.interp_mono hL, ShiftCountExpr.interpMasked_mono hL, RelRegOrMem.interp_mono hL]
 
 theorem AvxOperation.interp_mono [address_size : AddressSize] {w} (i : AvxOperation w)
     (hb : ∀ l ∈ i.usedLabels, (L₁.label? l).isSome) (p : Std.Rco Int64) (s : MachineData)

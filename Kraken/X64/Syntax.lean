@@ -165,6 +165,9 @@ attribute [coe] Operand.imm
 abbrev Operand.reg {w} (r : Reg w) : Operand w := regOrMem (.reg r)
 abbrev Operand.mem {w} (m : AddrExpr) : Operand w := regOrMem (.mem m)
 
+inductive ZfCond | e | ne
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
 inductive CondCode | o | no | c | nc | z | nz | be | a | s | ns | p | np | l | ge | le | g
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 abbrev CondCode.e := CondCode.z
@@ -237,6 +240,9 @@ inductive Operation (w : Width)
   | bsf (_ : Reg w) (src : RegOrMem w)
   | bsr (_ : Reg w) (src : RegOrMem w)
   | popcnt (_ : Reg w) (src : RegOrMem w)
+  | bt (a : RegOrMem w) (b : Operand w)
+  | bts (_ : Dst w) (src : Operand w)
+  | btr (_ : Dst w) (src : Operand w)
   | btc (_ : Dst w) (src : Operand w)
   | xchg (_ : Dst w) (src : Reg w)
   | rorx (_ : Reg w) (src : RegOrMem w) (imm : ConstExpr)
@@ -249,6 +255,7 @@ inductive Operation (w : Width)
   -- Control flow
   | jcc (cc : CondCode) (target : Label)
   | jrcxz (target : Label)
+  | loop (cond : Option ZfCond) (target : Label)
   | jmp (target : RelRegOrMem)
   | call (target : RelRegOrMem)
   | ret
