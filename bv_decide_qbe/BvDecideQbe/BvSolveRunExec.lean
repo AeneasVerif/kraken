@@ -33,18 +33,21 @@ import LeanQbe.T.Native.Qbe3WpElab
 meta import LeanQbe.T.Native.Qbe3WpElab
 
 /-!
-# `LeanQbeAttest`-Backed `bv_solve_bytes_buf` Dispatch (`BvDecideQbe.BvSolveRunExec`)
+# `LeanQbeAttest` & Opt-In In-Kernel `bv_solve_bytes_buf` Dispatch (`BvDecideQbe.BvSolveRunExec`)
 
-Routes default `bv_decide_qbe`, `bv_decide_qbe_upstream`, `bv_cut_qbe`, and `FFI.solveBVProg*`
-exclusively through `LeanQbe.Attest.probeExec` / `runExec` over `bvSolveBufProc` (`483`-fn closed
-Bucket-1A `bvSolveBufUnit`, `0` `.imm` args, `opsDet = true`):
+Routes `bv_decide_qbe`, `bv_decide_qbe_upstream`, `bv_cut_qbe`, and `FFI.solveBVProg*` over
+`bvSolveBufProc` (`483`-fn closed Bucket-1A `bvSolveBufUnit`, `0` `.imm` args, `opsDet = true`):
 - Zero `@[extern]` C FFI shims, zero `libkissat_qbe.so`, and zero `_leanqbe.bv_solve.ax` axioms.
-- Probing (`probeExec`, `0` axioms) extracts SAT models, timeout/OOM status, and `2×` workspace
-  doubling via minimal `ProbeSlices` (`3456 + 2 * (numAtoms + 1)` bytes).
-- Direct UNSAT goals (`tryDirectRunExec := true`) execute `runExec` once (`1×` solve, zero double
-  execution) and roll back via `saveState`/`restoreState` on non-UNSAT (`rc ≠ 20`), guaranteeing
-  strictly `0` axioms on SAT/CEGAR/timeout/OOM and zero minted observation axioms (`<= std3`)
-  via `Qbe3Wp` lifted by `BvSolveBridge.unsat_of_bv_solve_buf_packed` on UNSAT.
+- Probing (`LeanQbe.Attest.probeExec`, `0` axioms) extracts SAT models, timeout/OOM status, and
+  `2×` workspace doubling via minimal `ProbeSlices` (`3456 + 2 * (numAtoms + 1)` bytes).
+- **Default (`bv_decide_qbe.inKernel = false`):** routes UNSAT proofs through
+  `LeanQbe.Attest.probeExec` / `runExec` (`tryDirectRunExec := true` executes `runExec` once and
+  rolls back via `saveState`/`restoreState` on `rc ≠ 20`), lifted via
+  `BvSolveBridge.unsat_of_bv_solve_buf_packed` (`0` axioms on SAT/CEGAR/timeout/OOM).
+- **Opt-in (`bv_decide_qbe.inKernel = true`):** bypasses `LeanQbe.Attest.runExec` completely,
+  discovers `workCap` and confirms `rc == 20` via zero-axiom `probeBvSolveLoop`, and constructs a
+  zero-axiom (`0` `_native_obs`) `mkBvSolveInKernelWitness` discharging `evalNativeBinRc ... = 20`
+  by `Eq.refl` via `BvSolveInKernelBridge` (evaluated natively by the verified Kissat LeanKernel).
 -/
 
 set_option autoImplicit false
@@ -67,6 +70,25 @@ open LeanQbe.T.Native
 open LeanQbe.T.Examples.Native.NativeBvSolveProc
 open BvDecideQbe
 open BvDecideQbe.BvSolveBridge
+
+/-- Constant name of `BvSolveInKernelBridge.bvSolve_qbe3WpSingleton_of_packed_len` (referenced by
+name so default `bv_decide_qbe` avoids importing `SingleFile.Kernel` `.olean`s). -/
+@[expose] def bvSolveQbe3WpPackedLenName : Name :=
+  `LeanQbe.T.Examples.Native.BvSolveInKernelBridge.bvSolve_qbe3WpSingleton_of_packed_len
+
+/-- Constant name of `BvSolveInKernelBridge.bvSolveBufPost_packed_of_evalNativeBinRc_eq_20`
+(referenced by name so default `bv_decide_qbe` avoids importing `SingleFile.Kernel` `.olean`s). -/
+@[expose] def bvSolveBufPostInKernelPackedName : Name :=
+  `LeanQbe.T.Examples.Native.BvSolveInKernelBridge.bvSolveBufPost_packed_of_evalNativeBinRc_eq_20
+
+/-- Opt-in zero-axiom in-kernel-reduction mode for `bv_decide_qbe` (`false` by default). When
+enabled, `bv_solve_bytes_buf` UNSAT proofs bypass `LeanQbe.Attest.runExec` and discharge via
+`evalNativeBinRc ... = 20` (`Eq.refl`, evaluated natively in-kernel by the verified Kissat-enabled
+LeanKernel) with ZERO minted `_native_obs` axioms. -/
+register_option bv_decide_qbe.inKernel : Bool := {
+  defValue := false
+  descr := "Discharge `bv_decide_qbe` UNSAT proofs via zero-axiom in-kernel `evalNativeBinRc`."
+}
 
 /-- Whether the physical host has a registered `@[native_realization]` for `bvSolveBufUnit`
 (`bvSolveRealX64` on Linux x86-64, `bvSolveRealArm64` on Linux AArch64). -/
@@ -120,12 +142,34 @@ private def findAttestObsAxiom (hPost : Expr) : Name :=
     let s := c.toString
     (s.splitOn "_interp_obs").length > 1 || (s.splitOn "_native_obs").length > 1).getD .anonymous
 
-/-- Close `reflectedExpr.Unsat` in `O(1)` proof AST size from `runExec`'s `bvSolveBufPost` proof
-and `FastParse.parsePackedWords`. -/
+/-- Extract the second `SizedBytes` input (`sbCfg`) from either a `LeanQbe.Attest.runExec`
+`NativeProc.post` proof or a `BvSolveInKernelBridge` `bvSolveBufPost` proof. -/
+private def extractBvSolveSbCfg (hPost : Expr) : MetaM Expr := do
+  let hPostTy := (← inferType hPost).consumeMData
+  let insE? : Option Expr :=
+    match hPostTy with
+    | .app (.app (.const ``bvSolveBufPost _) insE) _ => some insE
+    | .app (.app (.const ``LeanQbe.T.Examples.Native.BvSolve.bvSolvePost _) insE) _ => some insE
+    | _ => none
+  match insE? with
+  | none =>
+    return (← Tier1.PostKit.destructNativePost hPost 2).inSbs[1]!
+  | some insE =>
+    let_expr sizedInputs inArrE := insE.consumeMData
+      | throwError "BvSolveRunExec: expected sizedInputs in bvSolveBufPost, got{indentExpr insE}"
+    let inListE ← match inArrE.consumeMData with
+      | .app (.app (.const ``List.toArray _) _) l => pure l
+      | .app (.app (.const ``Array.mk _) _) l => pure l
+      | other =>
+        throwError "BvSolveRunExec: expected List.toArray/Array.mk in inputs{indentExpr other}"
+    let (inSbs, _) ← Tier1.PostKit.unpackListPrefix "input(s)" inListE 2
+    return inSbs[1]!
+
+/-- Close `reflectedExpr.Unsat` in `O(1)` proof AST size from `runExec`'s or
+`BvSolveInKernelBridge`'s `bvSolveBufPost` proof and `FastParse.parsePackedWords`. -/
 def buildPackedBvSolveUnsatProof (words : Array Nat) (hPost : Expr)
     (reflectedExpr : Expr) : MetaM Expr := do
-  let parts ← Tier1.PostKit.destructNativePost hPost 2
-  let sbCfg := parts.inSbs[1]!
+  let sbCfg ← extractBvSolveSbCfg hPost
   let wc := words.size
   let pk := packU32WordsArray words
   let n := pk + Nat.shiftLeft 1 (32 * wc)
@@ -140,6 +184,49 @@ def buildPackedBvSolveUnsatProof (words : Array Nat) (hPost : Expr)
   let hn := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Nat []) nE
   return mkAppN (mkConst ``unsat_of_bv_solve_buf_packed [])
     #[wcE, pkE, nE, sbCfg, reflectedExpr, hPost, hparse, hbound, hn]
+
+/-- Construct a zero-axiom (`0` `LeanQbe.Attest.runExec`, `0` `_native_obs` axioms) `UnsatWitness`
+for a `BVP1` word stream verified UNSAT at workspace capacity `workCap` with `fuelBA`. Builds
+`hwp` via `bvSolve_qbe3WpSingleton_of_packed_len` (`O(1)` `Eq.refl` without decoding either
+`ByteArray`), `hrc := Eq.refl (UInt64.ofNat 20)` (evaluated natively in-kernel by the verified
+Kissat-enabled LeanKernel), and applies `bvSolveBufPost_packed_of_evalNativeBinRc_eq_20` into
+`buildPackedBvSolveUnsatProof`. -/
+def mkBvSolveInKernelWitness (words : Array Nat) (workCap : Nat)
+    (fuelBA : ByteArray) : UnsatWitness :=
+  mkAttestedWitness words fun reflectedExpr _ => do
+    let env ← getEnv
+    unless env.contains bvSolveQbe3WpPackedLenName &&
+        env.contains bvSolveBufPostInKernelPackedName do
+      throwError "bv_decide_qbe: `bv_decide_qbe.inKernel` requires \
+        `import LeanQbe.T.Examples.Native.BvSolveInKernelBridge`"
+    let wc := words.size
+    let progBytes := 4 * wc
+    let cfgBytes := fuelBA.size
+    if progBytes + cfgBytes + workCap > qbe3MaxBytes then
+      throwError "bv_decide_qbe: inKernel arena size {progBytes + cfgBytes + workCap} \
+        exceeds qbe3MaxBytes ({qbe3MaxBytes})"
+    let pk := packU32WordsArray words
+    if Nat.shiftRight pk (32 * wc) != 0 then
+      throwError "bv_decide_qbe: inKernel packed words overflow 32 * {wc} bits"
+    let n := pk + Nat.shiftLeft 1 (32 * wc)
+    let cfgNat := encodeByteArray fuelBA
+    let wcE := mkRawNatLit wc
+    let progBytesE := mkRawNatLit progBytes
+    let cfgBytesE := mkRawNatLit cfgBytes
+    let nE := mkRawNatLit n
+    let cfgNatE := mkRawNatLit cfgNat
+    let workCapE := mkRawNatLit workCap
+    let sbCfg := Tier1.PostKit.mkSbLit fuelBA
+    let reflNat1 := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Nat []) (mkRawNatLit 1)
+    let reflBoolTrue :=
+      mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool []) (mkConst ``Bool.true [])
+    let hwp := mkAppN (mkConst bvSolveQbe3WpPackedLenName [])
+      #[progBytesE, cfgBytesE, nE, cfgNatE, workCapE, reflNat1, reflNat1, reflBoolTrue]
+    let hrc := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``UInt64 [])
+      (mkApp (mkConst ``UInt64.ofNat []) (mkRawNatLit 20))
+    let hPost := mkAppN (mkConst bvSolveBufPostInKernelPackedName [])
+      #[wcE, nE, cfgNatE, sbCfg, workCapE, hwp, hrc, reflNat1]
+    return (.anonymous, ← buildPackedBvSolveUnsatProof words hPost reflectedExpr)
 
 private def mkPreAttestedBvSolveWitness (words : Array Nat) (hPost : Expr) : UnsatWitness :=
   mkAttestedWitness words fun reflectedExpr _ => do
@@ -158,9 +245,12 @@ private def mkBvSolveRunExecWitness (words : Array Nat) (workCap : Nat)
     return (axName, ← buildPackedBvSolveUnsatProof words hPost reflectedExpr)
 
 /-- Probe loop over `bvSolveBufProc` via `LeanQbe.Attest.probeExec` (`0` axioms) with `2×`
-workspace doubling up to `clampedMax` and minimal `ProbeSlices` model/header readback. -/
+workspace doubling up to `clampedMax` and minimal `ProbeSlices` model/header readback. On UNSAT,
+builds `mkBvSolveInKernelWitness` (`0` `runExec`, `0` `_native_obs` axioms) when `inKernel = true`,
+otherwise `mkBvSolveRunExecWitness` (`LeanQbe.Attest.runExec`). -/
 private def probeBvSolveLoop (words : Array Nat) (progBA fuelBA : ByteArray)
-    (numAtoms : Nat) (clampedMax clampedInit : UInt64) (cfg : ExecConfig := {}) :
+    (numAtoms : Nat) (clampedMax clampedInit : UInt64) (cfg : ExecConfig := {})
+    (inKernel : Bool := false) :
     MetaM SolveOutcome :=
   go 32 clampedInit 1
 where
@@ -182,8 +272,13 @@ where
           pure (decodeBvWorkSlice progBA slice curNat res.rc)
       match rawRes with
       | .unsat =>
+        let wit :=
+          if inKernel then
+            mkBvSolveInKernelWitness words curNat fuelBA
+          else
+            mkBvSolveRunExecWitness words curNat progBA fuelBA cfg
         return {
-          result := .unsat (mkBvSolveRunExecWitness words curNat progBA fuelBA cfg)
+          result := .unsat wit
           workBytesUsed := curNat
           attempts := attempts
         }
@@ -216,8 +311,10 @@ where
         else
           return { result := .workTooSmall, workBytesUsed := curNat, attempts := attempts }
 
-/-- `FFI.BvSolveRunExecHook` implementation routing `bv_solve_bytes_buf` exclusively through
-`LeanQbe.Attest.probeExec` / `runExec` (`0` axioms on non-UNSAT or probing). -/
+/-- `FFI.BvSolveRunExecHook` implementation for `bv_solve_bytes_buf`: routes default
+(`bv_decide_qbe.inKernel = false`) through `LeanQbe.Attest.probeExec` / `runExec`, and opt-in
+(`bv_decide_qbe.inKernel = true`) through zero-axiom `probeBvSolveLoop` +
+`mkBvSolveInKernelWitness` (bypassing `runExec` completely; `0` axioms on non-UNSAT/probing). -/
 def bvSolveRunExecProverHook : BvSolveRunExecHook :=
   fun words progBA initWorkBytes maxWorkBytes fuel tryDirectRunExec => do
     let clampedMax := min defaultMaxWorkBytes (max 1 maxWorkBytes)
@@ -232,8 +329,9 @@ def bvSolveRunExecProverHook : BvSolveRunExecHook :=
     if pol == .kernelOnly then
       return { result := .unknown, workBytesUsed := clampedInit.toNat, attempts := 1 }
     warmBvSolveAttestStd3
+    let inKernel := bv_decide_qbe.inKernel.get (← getOptions)
     let fuelBA := encodeU64LE fuel
-    if tryDirectRunExec && clampedInit.toNat >= m6HdrTotalBytes then
+    if !inKernel && tryDirectRunExec && clampedInit.toNat >= m6HdrTotalBytes then
       let saved ← saveState
       let procE := mkApp (mkConst ``bvSolveBufProc) (mkNatLit clampedInit.toNat)
       let (res, hPost) ← withAttestHeartbeats <|
@@ -245,7 +343,7 @@ def bvSolveRunExecProverHook : BvSolveRunExecHook :=
           attempts := 1
         }
       restoreState saved
-    probeBvSolveLoop words progBA fuelBA numAtoms clampedMax clampedInit {}
+    probeBvSolveLoop words progBA fuelBA numAtoms clampedMax clampedInit {} inKernel
 
 initialize setBvSolveRunExecHook (some bvSolveRunExecProverHook)
 

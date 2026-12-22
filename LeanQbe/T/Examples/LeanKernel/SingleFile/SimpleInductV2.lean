@@ -1439,6 +1439,7 @@ extern \"C\" u32 lk_v2_ind_declare_rec(LkSimpleIndSt *st) {
   }
   if (cur != 0ULL) { lk_dec(rt, cur); }
   if (rc != LK_V2_AD_OK) { return rc; }
+  if (idx_k != st->nindices) { return LK_V2_AD_OTHER; }
   lk_inc(st->ind_const);
   u64 mty0 = lk_v2_ind_mk_app_n(rt, st->ind_const, st->nparams, st->params);
   u64 mty = (mty0 != 0ULL) ? lk_v2_ind_mk_app_n(rt, mty0, st->nindices, st->indices) : 0ULL;
