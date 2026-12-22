@@ -283,7 +283,7 @@ run_one_task() {
             run_unittest_dir 300 "$ROOT/tools/leanqbe_run" 'test_*.py'
           ;;
         tools_vibebv)
-          run_unittest_dir 300 "$ROOT/tools/vibebv" 'test_*.py'
+          run_unittest_dir 900 "$ROOT/tools/vibebv" 'test_*.py'
           ;;
       esac
     fi

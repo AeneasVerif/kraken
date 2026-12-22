@@ -39,7 +39,7 @@ open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native
 extends `opClean` by rejecting `div`/`idiv`, indirect `jmp`, memory-indirect `call`, and non-label
 rel targets (while allowing register-indirect `call *%reg`, gated by `ctCheckProgInd`). -/
 @[expose] public def ctOpClean {w : Width} : Operation w → Bool
-  | .cld | .std | .movs _ | .stos _ | .div _ | .idiv _
+  | .cld | .std | .cwd | .movs _ | .stos _ | .div _ | .idiv _
   | .bsr .. | .btc .. | .xchg .. => false
   | .jmp (.reg _) | .jmp (.mem _) | .call (.mem _) => false
   | .call (.reg _) => true
