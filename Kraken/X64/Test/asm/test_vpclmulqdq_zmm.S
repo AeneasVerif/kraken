@@ -1,6 +1,6 @@
 # Test: vpclmulqdq multiplies, carry-less, one quadword of each source within each of the four 16-byte
 # blocks of a zmm register
-# Requires: avx512f
+# Requires: avx512f, vpclmulqdq
 
 subq $0x80, %rsp
 movq $0xffffffffffffffff, %rax

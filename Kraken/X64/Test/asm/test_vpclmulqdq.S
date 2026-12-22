@@ -1,5 +1,6 @@
 # Test: vpclmulqdq multiplies, carry-less, the quadword of the first source that bit 0 of the immediate
 # picks by the quadword of the second source that bit 4 picks, within each 16-byte block
+# Requires: vpclmulqdq
 
 subq $0x40, %rsp
 movq $0xffffffffffffffff, %rax
