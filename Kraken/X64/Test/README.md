@@ -28,11 +28,11 @@ Note: Always consult the [Intel SDM](https://intel.github.io/SDM/sdm.html) to id
 
 Under Intel SDE, or natively on a host with AVX-512F, the runner compares all of `zmm0` to `zmm31`; native execution on other hosts compares `ymm0` to `ymm15`.
 
-A test that needs AVX-512 says so on one of its comment lines:
+A test that needs optional CPU features (`avx512f`, `vpclmulqdq`) lists them in one or more `# Requires:` comment lines (comma-separated):
 ```
-# Requires: avx512f
+# Requires: avx512f, vpclmulqdq
 ```
-On hosts without AVX-512F, native execution is skipped and the test still runs under Intel SDE (skipping altogether only with `--skip-sde`).
+On hosts missing any listed feature in `/proc/cpuinfo`, native execution is skipped and the test still runs under Intel SDE (skipping altogether only with `--skip-sde`).
 
 ## Running Tests
 
@@ -122,6 +122,18 @@ status 2. `addr32` is not part of any mnemonic, so it matches nothing:
 ```
 $ python3 Kraken/X64/Test/fuzz_x64.py --only lea,addr32
 seed 42: no assemblable instruction has a mnemonic starting with addr32
+```
+
+### AVX-512, VPCLMULQDQ, and Intel SDE: `--avx512`, `--no-vpclmulqdq`, `--sde`
+
+By default `fuzz_x64.py` excludes AVX-512 instructions, includes VPCLMULQDQ instructions, and runs
+generated binaries natively. Pass `--avx512` to include AVX-512 instructions in the pool and seed
+all 512 bits of `zmm0..31`, `--no-vpclmulqdq` to exclude VPCLMULQDQ-gated instructions (256/512-bit
+and EVEX `vpclmulqdq`) on hosts without it, and `--sde` to execute binaries under Intel SDE
+(`tool/sde/sde64 -gnr`, after `bash tool/get-sde.sh`):
+
+```bash
+python3 Kraken/X64/Test/fuzz_x64.py --avx512 --sde --batches 3 --batch-size 100 --seed 1
 ```
 
 ### Generator CLI

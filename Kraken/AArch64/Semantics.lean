@@ -3,6 +3,8 @@ module
 public import Kraken.AArch64.Syntax
 meta import Kraken.AArch64.Syntax
 import Kraken.Attribute
+public import Kraken.BitVec
+meta import Kraken.BitVec
 public import Kraken.Effects
 meta import Kraken.Effects
 public import Kraken.Mem
@@ -12,17 +14,15 @@ meta import Lean.Elab.Deriving.ToExpr
 
 @[expose] public section
 
+namespace Kraken.AArch64
+
 -- injective coercions only
 attribute [-instance] BitVec.instNatCast
 attribute [-instance] BitVec.instIntCast
 instance : Coe Bool Nat where coe := Bool.toNat
 
-@[kstep] def BitVec.unsigned {w} (x : BitVec w) : Int := x.toNat
-@[kstep] def BitVec.signed {w} (x : BitVec w) : Int := x.toInt
-@[kstep] def BitVec.take {w} (x : BitVec w) (n : Nat) : BitVec n := x.extractLsb' 0 n
-@[kstep] def BitVec.drop {w} (x : BitVec w) (n : Nat) : BitVec (w - n) := x.extractLsb' n (w-n)
-
 attribute [kstep]
+  BitVec.unsigned
   BitVec.ofInt_add
   BitVec.ofInt_toInt
   BitVec.signed
@@ -199,7 +199,6 @@ open Kraken (Labels label!)
 @[kstep] def ConstExpr.interp! [Labels] : ConstExpr → Std.Rco Int64 → Int64
   | .label l, _ => label! l
   | .int64 i, _ => i
-  | .before_current_instruction, r => r.lower
   | .after_current_instruction, r => r.upper
   | .add e1 e2, p => e1.interp! p + e2.interp! p
   | .sub e1 e2, p => e1.interp! p - e2.interp! p
@@ -217,7 +216,7 @@ open Kraken (Labels label!)
   | .int64 imm => p.lower + imm
   | _ => target.interp! p
 
-@[kstep] def BitVec.apply_extend (v : BitVec 64) (ext : Extend) :=
+@[kstep] def _root_.BitVec.apply_extend (v : BitVec 64) (ext : Extend) :=
   let extended := match ext.type with
                | .UXTB => (v.take MemWidth.W8.bits).unsigned
                | .SXTB => (v.take MemWidth.W8.bits).signed
@@ -235,7 +234,7 @@ open Kraken (Labels label!)
                  | .E4 => extended <<< 4
   shifted
 
-@[kstep] def BitVec.apply_mem_extend (v : BitVec 64) (ext : MemExtend) :=
+@[kstep] def _root_.BitVec.apply_mem_extend (v : BitVec 64) (ext : MemExtend) :=
   let extended := match ext.type with
                | .UXTW => (v.take MemWidth.W32.bits).unsigned
                | .SXTW => (v.take MemWidth.W32.bits).signed
@@ -907,6 +906,9 @@ set_option maxHeartbeats 1000000
       next s
   | .NOP => next s
   | .PRFM _ _ => next s
+  -- A barrier orders a thread's accesses as other observers see them (`DMB`, `DSB`) or
+  -- refetches its instructions (`ISB`); on one thread it does nothing, like `PRFM`.
+  | .DMB _ | .DSB _ | .ISB => next s
 
 @[kstep] def Instr.interp [Labels]
   (i : Instr) (s : MachineData) (p : Std.Rco Int64)
@@ -923,8 +925,20 @@ set_option maxHeartbeats 1000000
   | .byteArray bs =>
     if bs.isEmpty then next s
     else .unimplemented s!"Unimplemented: execution reached data block at {p.1}"
-  | .word 0 _ => next s
-  | .word _ _ => .unimplemented s!"Unimplemented: execution reached data word at {p.1}"
+  | .word bytes _ =>
+    if bytes == 0 then next s
+    else .unimplemented s!"Unimplemented: execution reached data word at {p.1}"
+  | .align alignment pad =>
+    -- See comments in the X64 version
+    if alignment == 0 then next s
+    else if p.lower == p.upper then next s
+    else match pad with
+      | none => .unimplemented s!"Unimplemented: execution reached alignment padding with unspecified fill byte at {p.1}"
+      | some _ => .unimplemented s!"Unimplemented: execution reached non-nop alignment padding at {p.1}"
+  | .nop _ => require_exec_access p (fun _ => next s)
+  | .nops bytes =>
+    if bytes == 0 then next s
+    else require_exec_access p (fun _ => next s)
 
 def Directives.interp [Labels]
   (ds : List (Kraken.Sized Directive)) (s : MachineData) (pc : Int64)
@@ -939,15 +953,18 @@ open Kraken (Layout WellFormedLayout)
 
 theorem inert_of_size_zero {prog : Program} [layout : Layout prog] [Labels] {i : Nat} {d : Directive}
     (hd : prog[i]? = some d) (hz : layout.size i = 0) (s : MachineData) (p : Std.Rco Int64)
+    (hp : p.lower = p.upper)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) :
     d.interp s p next jmp = next s := by
   unfold Kraken.Layout.size at hz
   rw [hd] at hz
   cases d with
-  | instr _ => exact absurd hz (Nat.ne_of_gt (layout.instrSize_pos i))
+  | instr _ | nop _ => exact absurd hz (Nat.ne_of_gt (layout.instrSize_pos i))
   | label _ => rfl
   | byteArray bs => simp [Directive.interp, ByteArray.isEmpty, show bs.size = 0 from hz]
   | word bytes _ => simp [Directive.interp, show bytes = 0 from hz]
+  | align _ _ => simp [Directive.interp, hp]
+  | nops bytes => simp [Directive.interp, show bytes = 0 from hz]
 
 def Executable.directivesFromLabel (e : Executable) (l : Label) : List (Kraken.Sized Directive) :=
   e.program.dropWhile (·.directive != .label l)
@@ -971,8 +988,16 @@ def Program.fakeLayout (prog : Program) : Executable :=
     start := h.toInt64<<<16
     instrSize i := match prog[i]? with
       | some (.instr instr) => instr.fakeSize
+      | some (.nop (some sz)) => max 4 (((sz + 3) / 4) * 4)
       | _ => 4
-    instrSize_pos i := by grind [Instr.fakeSize]
+    instrSize_pos i := by
+      split
+      · unfold Instr.fakeSize; omega
+      · omega
+      · omega
+    alignSize i := match prog[i]? with
+      | some (.align a _) => if a == 0 then 0 else ((hash (h, i)).toNat % a) * 4
+      | _ => 0
   }
   layout.apply prog
 
@@ -1020,3 +1045,5 @@ abbrev eval (prog : Program) [layout : Layout prog] := Executable.eval prog.toEx
     | some v => .ok (v, s.1.regs.SP)
     | none => .error "Memory store failed"
   )
+
+end Kraken.AArch64

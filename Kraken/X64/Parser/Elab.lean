@@ -585,6 +585,9 @@ def elabBinOp : String → TermElabM Expr
   | "or"             => pure (mkConst ``Operation.or)
   | "cmp"            => pure (mkConst ``Operation.cmp)
   | "test"           => pure (mkConst ``Operation.test)
+  | "bt"             => pure (mkConst ``Operation.bt)
+  | "bts"            => pure (mkConst ``Operation.bts)
+  | "btr"            => pure (mkConst ``Operation.btr)
   | "btc"            => pure (mkConst ``Operation.btc)
   | stem             => throwError "invalid binary instruction mnemonic '{stem}'"
 
@@ -654,10 +657,11 @@ def elabBmi2ShiftOp : String → TermElabM Expr
 /-- The `AvxOperation` constructor of an `x64_avx_imm_op`. -/
 def elabAvxImmOp (stx : TSyntax `x64_avx_imm_op) : TermElabM Expr := withRef stx do
   match stx with
-  | `(x64_avx_imm_op| pshufd)  => pure (mkConst ``AvxOperation.pshufd)
-  | `(x64_avx_imm_op| palignr) => pure (mkConst ``AvxOperation.palignr)
-  | `(x64_avx_imm_op| pblendw) => pure (mkConst ``AvxOperation.pblendw)
-  | _                          => throwError "invalid AVX immediate mnemonic"
+  | `(x64_avx_imm_op| pshufd)    => pure (mkConst ``AvxOperation.pshufd)
+  | `(x64_avx_imm_op| palignr)   => pure (mkConst ``AvxOperation.palignr)
+  | `(x64_avx_imm_op| pblendw)   => pure (mkConst ``AvxOperation.pblendw)
+  | `(x64_avx_imm_op| pclmulqdq) => pure (mkConst ``AvxOperation.pclmulqdq)
+  | _                            => throwError "invalid AVX immediate mnemonic"
 
 /-- Split a lane-suffixed packed mnemonic into its `(stem, laneWidth)` pair. The suffix of an unpack
     mnemonic is the lane width, then that of a pair of lanes (`bw`, `wd`, `dq`, `qdq`). -/
@@ -717,6 +721,7 @@ def elabAvx3ImmOp (stx : TSyntax `x64_avx3_imm_op) : TermElabM Expr := withRef s
   match stx with
   | `(x64_avx3_imm_op| vpternlogd) => pure (mkConst ``AvxOperation.vpternlogd)
   | `(x64_avx3_imm_op| vshufps)    => pure (mkConst ``AvxOperation.vshufps)
+  | `(x64_avx3_imm_op| vpclmulqdq) => pure (mkConst ``AvxOperation.vpclmulqdq)
   | _                              => throwError "invalid AVX 3-operand immediate mnemonic"
 
 /-- Elaborate the destination and the two sources of a 3-operand `AvxOperation` into its arguments
@@ -777,8 +782,6 @@ def evalPrefetchOp (stx : TSyntax `x64_prefetch_op) : TermElabM PrefetchLevel :=
     mnemonic is split at most once and any operand disagreeing with the suffix is reported against it. -/
 def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
   match stx with
-  | `(x64_instr| .align $align:num $[, $pad?:num]?) =>
-    mkClosedInstr (.nopalign (getAsmNat align) (pad?.map getAsmNat))
   | `(x64_instr| $op:x64_bin_op $src:x64_operand, $dst:x64_operand) =>
     let (stem, width?) ← splitWidthSuffixed op
     mkRegularInstr (width? := width?) do
@@ -1055,9 +1058,9 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
       let mk := mkConst ``Operation.jmp
       let target ← elabRelTarget target
       mkAppWidth mk #[target]
-  | `(x64_instr| nop) =>
-    mkClosedInstr (.nop 1)
-  | `(x64_instr| nop $sz:num) => mkClosedInstr (.nop (getAsmNat sz))
+  | `(x64_instr| nop)
+  | `(x64_instr| $_op:x64_nop_op $_arg:x64_reg_or_mem) =>
+    mkClosedInstr .nop
   | `(x64_instr| $op:x64_prefetch_op $m:x64_mem) =>
     let hint ← evalPrefetchOp op
     mkRegularInstr (width? := some .W64) do
@@ -1066,6 +1069,8 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
   | `(x64_instr| jrcxz $lbl:x64_ident) => elabJrcxz .W64 lbl
   | `(x64_instr| jecxz $lbl:x64_ident) => elabJrcxz .W32 lbl
   | `(x64_instr| jcxz $lbl:x64_ident) => elabJrcxz .W16 lbl
+  | `(x64_instr| $op:x64_loop_op $lbl:x64_ident) => elabLoop op none lbl
+  | `(x64_instr| addr32 $op:x64_loop_op $lbl:x64_ident) => elabLoop op (some .W32) lbl
   | `(x64_instr| $op:x64_jcc_op $lbl:x64_ident) =>
     mkRegularInstr (width? := some .W64) do
       let mk := mkConst ``Operation.jcc
@@ -1080,6 +1085,25 @@ where
     let target ← elabIdent lbl
     pure (mkApp3 (mkConst ``Instr.regular) (toExpr aw) (toExpr Width.W64)
       (mkApp2 (mkConst ``Operation.jrcxz) (toExpr Width.W64) target))
+  /-- `loop*` fixes the operation width to `.W64` and takes the address width from its suffix or `addr32`. -/
+  elabLoop (op : TSyntax `x64_loop_op) (awOverride? : Option Width) (lbl : TSyntax `x64_ident) :
+      TermElabM Expr := do
+    let (stem, sfx) ← splitSuffixed op
+    let aw ← match awOverride?, sfx with
+      | some aw, "" | some aw, "q" => pure aw
+      | some _, sfx => throwErrorAt op "cannot combine addr32 with '{sfx}' suffix"
+      | none, "" | none, "q" => pure .W64
+      | none, "l" => pure .W32
+      | none, "w" => pure .W16
+      | none, sfx => throwErrorAt op "invalid loop suffix '{sfx}'"
+    let cond : Option ZfCond ← match stem with
+      | "loop" => pure none
+      | "loope" | "loopz" => pure (some .e)
+      | "loopne" | "loopnz" => pure (some .ne)
+      | _ => throwErrorAt op "invalid loop mnemonic '{stem}'"
+    let target ← elabIdent lbl
+    pure (mkApp3 (mkConst ``Instr.regular) (toExpr aw) (toExpr Width.W64)
+      (mkApp3 (mkConst ``Operation.loop) (toExpr Width.W64) (toExpr cond) target))
   /-- A string move or store at the address width `aw`, its width named by its suffix. -/
   elabStringInstr (op : TSyntax `x64_string_op) (rep : Bool) (aw : Width) : TermElabM Expr := do
     let (stem, some w) ← splitWidthSuffixed op | throwErrorAt op "missing width suffix"
@@ -1110,8 +1134,21 @@ def elabDirective (stx : TSyntax `x64_directive) : TermElabM Expr := withRef stx
   | `(x64_directive| .short $c:x64_const $[;]?) => word 2 c
   | `(x64_directive| .long $c:x64_const $[;]?) => word 4 c
   | `(x64_directive| .quad $c:x64_const $[;]?) => word 8 c
+  | `(x64_directive| .align $align:num $[, $pad?:num]? $[;]?) =>
+    return mkApp4 (mkConst ``Kraken.Directive.align) (mkConst ``Instr) (mkConst ``ConstExpr)
+      (toExpr (getAsmNat align)) (toExpr (pad?.map getAsmNat))
+  | `(x64_directive| .nop ;)
+  | `(x64_directive| .nop) =>
+    return mkApp3 (mkConst ``Kraken.Directive.nop) (mkConst ``Instr) (mkConst ``ConstExpr)
+      (toExpr (none : Option Nat))
+  | `(x64_directive| .nop $sz:num $[;]?) =>
+    return mkApp3 (mkConst ``Kraken.Directive.nop) (mkConst ``Instr) (mkConst ``ConstExpr)
+      (toExpr (some (getAsmNat sz)))
+  | `(x64_directive| .nops $bytes:num $[;]?) =>
+    return mkApp3 (mkConst ``Kraken.Directive.nops) (mkConst ``Instr) (mkConst ``ConstExpr)
+      (toExpr (getAsmNat bytes))
   | `(x64_directive| ❰ $t ❱ $[;]?) =>
-    elabAntiquot t (mkConst ``_root_.Directive)
+    elabAntiquot t (mkConst ``Directive)
   | _ => throwError "invalid assembly directive"
 
 /-- Elaborate an `x64_prog` syntax node into a `Lean.Expr` of type `Program` (`List Directive`). -/
@@ -1119,7 +1156,7 @@ def elabProgram (stx : TSyntax `x64_prog) : TermElabM Expr := withRef stx do
   match stx with
   | `(x64_prog| $dirs:x64_directive*) =>
     let dirExprs ← dirs.mapM elabDirective
-    mkListLit (mkConst ``_root_.Directive) dirExprs.toList
+    mkListLit (mkConst ``Directive) dirExprs.toList
   | _ => throwError "invalid assembly program"
 
 -- ============================================================================
@@ -1127,9 +1164,9 @@ def elabProgram (stx : TSyntax `x64_prog) : TermElabM Expr := withRef stx do
 -- ============================================================================
 
 /-- Parse and elaborate an X64 assembly string (with `# ...` line comments) into a `Lean.Expr`
-    representing a Kraken `Program`. -/
+    representing a Kraken `Program`. Tabs are read as spaces (see `replaceTabs`). -/
 public def elabX64 (s : String) : TermElabM Expr :=
-  elabCategory `x64_prog elabProgram (replaceLineComments "#" s)
+  elabCategory `x64_prog elabProgram (replaceTabs (replaceLineComments "#" s))
 
 -- ============================================================================
 -- Standalone Embeddings (`⸨instr|`, `⸨operand|`, `⸨mem|`, `⸨reg|`, `⸨const|`)
@@ -1150,13 +1187,13 @@ def elabEmbedding (W : Type) [ToExpr W] (body : X64ElabM Expr) (expectedType? : 
 
 end
 
-private unsafe def parseMetaImpl (input : String) : MetaM _root_.Program := do
+private unsafe def parseMetaImpl (input : String) : MetaM Program := do
   let expr ← (elabX64 input).run'
-  evalExpr _root_.Program (mkConst ``_root_.Program) expr
+  evalExpr Program (mkConst ``Program) expr
 
 /-- Parse an X64 assembly string (with `# ...` line comments) into a Kraken `Program` in `MetaM`. -/
 @[implemented_by parseMetaImpl]
-public protected opaque Meta.parse (input : String) : MetaM _root_.Program
+public protected opaque Meta.parse (input : String) : MetaM Program
 
 /--
   Parse a Kraken X64 `Program` from a `String`.
@@ -1166,14 +1203,14 @@ public protected opaque Meta.parse (input : String) : MetaM _root_.Program
      · Function is not called concurrently.
      · Kraken.X64.Parser.Elab is ABI compatible with the current Lean runtime
    · Those of `evalExpr`
-     · `(mkConst ``_root_.Program) : Expr` reflects to `_root_.Program : Type`.
+     · `(mkConst ``Program) : Expr` reflects to `Program : Type`.
 -/
-private unsafe def parseImpl (input : String) : IO _root_.Program := do
+private unsafe def parseImpl (input : String) : IO Program := do
   let env ← getEnvironmentForElabModule `Kraken.X64.Parser.Elab
   (Meta.parse input).run'.toIO' { fileName := "<input>", fileMap := default } { env }
 
 /-- Parse an X64 assembly string (with `# ...` line comments) into a Kraken `Program`. -/
 @[implemented_by parseImpl]
-public opaque parse (input : String) : IO _root_.Program
+public opaque parse (input : String) : IO Program
 
 end Kraken.X64.Parser

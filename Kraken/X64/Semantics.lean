@@ -6,8 +6,8 @@ meta import Kraken.Effects
 public import Kraken.Layout
 public import Kraken.Mem
 meta import Kraken.Mem
-public import Kraken.X64.BitVec
-meta import Kraken.X64.BitVec
+public import Kraken.BitVec
+meta import Kraken.BitVec
 public import Kraken.X64.Sha256
 public import Kraken.X64.Syntax
 meta import Kraken.X64.Syntax
@@ -17,22 +17,20 @@ meta import Lean.Elab.Deriving.ToExpr
 
 @[expose] public section
 
+namespace Kraken.X64
+
 -- injective coercions only
 attribute [-instance] BitVec.instNatCast
 attribute [-instance] BitVec.instIntCast
 instance : Coe Bool Nat where coe := Bool.toNat
 
-namespace BitVec
-def unsigned {w} (x : BitVec w) : Int := x.toNat
-def signed {w} (x : BitVec w) : Int := x.toInt
-end BitVec
 attribute [kstep]
   BitVec.extractLsb'
   BitVec.ofInt_add
   BitVec.ofInt_toInt
   BitVec.signed
   BitVec.truncate
-def BitVec.replaceLow {w n} (old : BitVec w) (new : BitVec n) : BitVec w :=
+def _root_.BitVec.replaceLow {w n} (old : BitVec w) (new : BitVec n) : BitVec w :=
   (BitVec.append (old.drop n) new).setWidth _
 
 namespace Reg
@@ -188,13 +186,13 @@ def RegZmms.setLegacy (s : RegZmms) {w} (r : AvxReg w) (v : w.type) : RegZmms :=
   | .xmm r => s.set512 r ((s.get512 r).replaceLow v)
 
 @[kstep]
-def BitVec.toAddressSize [address_size: AddressSize] (w: BitVec 64): BitVec address_size.address_size.bits :=
+def _root_.BitVec.toAddressSize [address_size: AddressSize] (w: BitVec 64): BitVec address_size.address_size.bits :=
   w.take address_size.address_size.bits
 
-def BitVec.toFloat32 (v : BitVec 32) : Float32 :=
+def _root_.BitVec.toFloat32 (v : BitVec 32) : Float32 :=
   Float32.ofBits (UInt32.ofBitVec v)
 
-def Float32.toBitVec (f : Float32) : BitVec 32 :=
+def _root_.Float32.toBitVec (f : Float32) : BitVec 32 :=
   UInt32.toBitVec (Float32.toBits f)
 
 /-- An SSE single-precision operation on one lane: a NaN operand propagates (quieted, the first
@@ -288,6 +286,10 @@ def MachineData.store (s : MachineData) (addr : BitVec 64) {w : Width} (v : w.ty
         ret { s with dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }
     | .none => nonmem_store s.dmem addr v (fun dmem' => ret { s with dmem := dmem' }))
 
+def MachineData.rmw (s : MachineData) (addr : BitVec 64) (w : Width) (op : w.type → Option w.type)
+    (ret : w.type → MachineData → Effects) : Effects :=
+  Kraken.Effects.rmw s.dmem addr w.bits w.bytes op (fun v dmem => ret v { s with dmem })
+
 def MachineData.storeAvx (s : MachineData) (addr : BitVec 64) {w : AvxWidth} (v : w.type) (ret: MachineData → Effects) (checkAlign : Bool := false) : Effects :=
   if checkAlign && !(isAligned w.bytes addr) then
     .gp_unaligned addr w.bytes
@@ -302,7 +304,6 @@ open Kraken (Labels label!)
 @[kstep] def ConstExpr.interp! [Labels] : ConstExpr → Std.Rco _root_.Int64 → _root_.Int64
   | .label l, _ => label! l
   | .int64 i, _ => i
-  | .before_current_instruction, r => r.lower
   | .after_current_instruction, r => r.upper
   | .add e1 e2, p => e1.interp! p + e2.interp! p
   | .sub e1 e2, p => e1.interp! p - e2.interp! p
@@ -437,6 +438,35 @@ def MachineData.repString [address_size : AddressSize]
     undefined fun clear : Bool =>
       next (if clear then (Reg64.rcx :: rs).foldl (fun s r => s.stepString r 0) s else s)
   else repeatString step count s next
+
+@[kstep] def MachineData.bitTest {w} [Labels] [address_size : AddressSize]
+    (s : MachineData) (dst : RegOrMem w) (src : Operand w) (p : Std.Rco Int64)
+    (update : Option (w.type → w.type → w.type)) (next : MachineData → Effects) : Effects :=
+  src.interp s p (fun b s =>
+  let bitIdx := b.toNat % w.bits
+  (fun (finish : Bool → MachineData → Effects) =>
+    match dst with
+    | .reg r =>
+      let val := s.regs.get r
+      let cf := val.getLsbD bitIdx
+      match update with
+      | none => finish cf s
+      | some f =>
+        let v := f val (BitVec.ofNat w.bits 1 <<< bitIdx)
+        finish cf (s.setReg r v)
+    | .mem a =>
+      let effAddr := match src with
+        | .regOrMem (.reg _) =>
+          let wordOff := b.toInt / w.bits * w.bytes
+          (a.interp s.regs p + BitVec.ofInt address_size.address_size.bits wordOff).zeroExtend 64
+        | _ => (a.interp s.regs p).zeroExtend 64
+      s.load effAddr w (fun val s =>
+        let cf := val.getLsbD bitIdx
+        match update with
+        | none => finish cf s
+        | some f => s.store effAddr (f val (BitVec.ofNat w.bits 1 <<< bitIdx)) (finish cf)))
+    (fun cf s => undefined (fun (status : StatusFlags) =>
+      next { s with status := { status with cf, zf := s.status.zf } })))
 
 set_option maxHeartbeats 1000000
 @[kstep] def Operation.interp [Labels] [address_size : AddressSize]
@@ -775,27 +805,20 @@ set_option maxHeartbeats 1000000
     let v := a.cpop
     let zf := a == 0
     next { (s.setReg dst v) with status := { cf := false, pf := false, af := false, zf, sf := false, of := false } })
-  | .btc dst src =>
-    src.interp s p (fun b s =>
-    let toggle (a : w.type) (bitIdx : Nat) (setDst : w.type → (MachineData → Effects) → Effects) :=
-      let cf := a.getLsbD bitIdx
-      let v := a ^^^ (BitVec.ofNat w.bits 1 <<< bitIdx)
-      undefined (fun (status : StatusFlags) =>
-      setDst v (fun s => next { s with status := { status with cf, zf := s.status.zf } }))
-    match dst, src with
-    | .mem a, .regOrMem (.reg _) =>
-      let wordOff := b.toInt.fdiv w.bits * w.bytes
-      let effAddr := (a.interp s.regs p + BitVec.ofInt address_size.address_size.bits wordOff).zeroExtend 64
-      s.load effAddr w (fun val s =>
-        toggle val (b.toInt.fmod w.bits).toNat (fun v ret => s.store effAddr v ret))
-    | _, _ =>
-      dst.interp s p (fun a s =>
-        toggle a (b.toNat % w.bits) (fun v ret => s.set dst v p ret)))
+  | .bt a b => s.bitTest a b p none next
+  | .bts dst src => s.bitTest dst src p (some (· ||| ·)) next
+  | .btr dst src => s.bitTest dst src p (some (fun a m => a &&& ~~~m)) next
+  | .btc dst src => s.bitTest dst src p (some (· ^^^ ·)) next
   | .xchg dst src =>
-    dst.interp s p (fun a s =>
-    let b := s.regs.get src
-    s.set dst b p (fun s =>
-    next (s.setReg src a)))
+    match dst with
+    | .reg r =>
+      let a := s.regs.get r
+      let b := s.regs.get src
+      next ((s.setReg r b).setReg src a)
+    -- with a memory operand `xchg` is atomic (it locks the bus without a `lock` prefix)
+    | .mem m =>
+      s.rmw ((m.interp s.regs p).zeroExtend _) w (fun _ => some (s.regs.get src))
+        (fun old s => next (s.setReg src old))
   | .rorx dst src imm =>
     src.interp s p (fun a s =>
     let count := ((imm.interp! p).toBitVec.take 8).toNat &&& (match w with | .W64 => 0x3f | _ => 0x1f)
@@ -825,6 +848,17 @@ set_option maxHeartbeats 1000000
     if s.regs.get c == 0
     then jmp (label! l) s
     else next s
+  | .loop cond l =>
+    let c := Reg.low .rcx address_size.address_size
+    let count := s.regs.get c - 1
+    let s := s.setReg c count
+    let zfMatches := match cond with
+      | none => true
+      | some .e => s.status.zf
+      | some .ne => !s.status.zf
+    if count != 0 && zfMatches
+    then jmp (label! l) s
+    else next s
   | .jmp tgt =>
     tgt.interp s p (fun a s =>
     jmp (.ofBitVec a) s)
@@ -838,7 +872,7 @@ set_option maxHeartbeats 1000000
     jmp (.ofBitVec ra) { s with regs := s.regs.set64 .rsp (rsp + 8) })
   | .cld => next { s with df := false }
   | .std => next { s with df := true }
-  | nop _ | nopalign _ _ => next s
+  | .nop => next s
   | .prefetch _ _ => next s
 
 -- AVX Operations Interpreter
@@ -906,11 +940,11 @@ match i with
   | .punpckl n dst src =>
     src.interp s p (checkAlign := true) (fun a s =>
     dst.interp s p (fun b s =>
-      s.setAvxLegacy dst (BitVec.unpack n.bits (high := false) b a) p next))
+      s.setAvxLegacy dst (BitVec.unpack n.toLaneWidth (high := false) b a) p next))
   | .punpckh n dst src =>
     src.interp s p (checkAlign := true) (fun a s =>
     dst.interp s p (fun b s =>
-      s.setAvxLegacy dst (BitVec.unpack n.bits (high := true) b a) p next))
+      s.setAvxLegacy dst (BitVec.unpack n.toLaneWidth (high := true) b a) p next))
   | .pshufd dst src imm =>
     src.interp s p (checkAlign := true) (fun a s =>
       s.setAvxLegacy dst (a.shuffleDwords ((imm.interp! p).toBitVec.take 8)) p next)
@@ -971,13 +1005,13 @@ match i with
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
     dst.interp s p (fun idx s =>
-      s.setAvx dst (BitVec.permute2 n.bits idx a b) p next)))
+      s.setAvx dst (BitVec.permute2 n.toLaneWidth idx a b) p next)))
   -- Bit 0 of the immediate picks which 256-bit half of the first source is replaced.
   | .vinserti64x4 dst src1 src2 imm =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       let half := ((imm.interp! p).toBitVec.take 8).toNat % 2
-      s.setAvx dst (BitVec.ofLanes _ 256 fun i => if i == half then b else a.lane 256 i) p next))
+      s.setAvx dst (BitVec.ofLanes .W512 .W256 fun ⟨i, _⟩ => if i == half then b else a.lane 256 i) p next))
   | .vpsll n dst src count =>
     count.interp s p (fun c s =>
     src.interp s p (fun a s =>
@@ -1005,15 +1039,23 @@ match i with
   | .vpunpckl n dst src1 src2 =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
-      s.setAvx dst (BitVec.unpack n.bits (high := false) a b) p next))
+      s.setAvx dst (BitVec.unpack n.toLaneWidth (high := false) a b) p next))
   | .vpunpckh n dst src1 src2 =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
-      s.setAvx dst (BitVec.unpack n.bits (high := true) a b) p next))
+      s.setAvx dst (BitVec.unpack n.toLaneWidth (high := true) a b) p next))
   | .vperm2i128 dst src1 src2 imm =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       s.setAvx dst (a.permute2Halves b ((imm.interp! p).toBitVec.take 8)) p next))
+  | .pclmulqdq dst src imm =>
+    src.interp s p (checkAlign := true) (fun b s =>
+    dst.interp s p (fun a s =>
+      s.setAvxLegacy dst (a.clmulQwords b ((imm.interp! p).toBitVec.take 8)) p next))
+  | .vpclmulqdq dst src1 src2 imm =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst (a.clmulQwords b ((imm.interp! p).toBitVec.take 8)) p next))
 
 @[kstep]
 def Instr.interp [Labels]
@@ -1036,8 +1078,30 @@ def Instr.interp [Labels]
   | .byteArray bs =>
     if bs.isEmpty then next s
     else .unimplemented s!"Unimplemented: execution reached data block at {p.1}"
-  | .word 0 _ => next s
-  | .word _ _ => .unimplemented s!"Unimplemented: execution reached data word at {p.1}"
+  | .word bytes _ =>
+    if bytes == 0 then next s
+    else .unimplemented s!"Unimplemented: execution reached data word at {p.1}"
+  | .align alignment pad =>
+    if alignment == 0 then next s
+    else if p.lower == p.upper then next s
+    else match pad with
+      | none =>
+        /- "If it is omitted, the padding bytes are normally zero. However, on most
+        systems, if the section is marked as containing code and the fill value
+        is omitted, the space is filled with no-op instructions."
+        (https://sourceware.org/binutils/docs-2.46/as/Align.html)
+
+        We conservatively abort execution here. -/
+        .unimplemented s!"Unimplemented: execution reached alignment padding with unspecified fill byte at {p.1}"
+      | some b =>
+        if b == 0x90 then
+          require_exec_access p (fun _ => next s)
+        else
+          .unimplemented s!"Unimplemented: execution reached non-nop alignment padding at {p.1}"
+  | .nop _ => require_exec_access p (fun _ => next s)
+  | .nops bytes =>
+    if bytes == 0 then next s
+    else require_exec_access p (fun _ => next s)
 
 def Directives.interp [Labels]
   (ds : List (Kraken.Sized Directive)) (s : MachineData) (pc : Int64)
@@ -1052,15 +1116,18 @@ open Kraken (Layout WellFormedLayout)
 
 theorem inert_of_size_zero {prog : Program} [layout : Layout prog] [Labels] {i : Nat} {d : Directive}
     (hd : prog[i]? = some d) (hz : layout.size i = 0) (s : MachineData) (p : Std.Rco Int64)
+    (hp : p.lower = p.upper)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) :
     d.interp s p next jmp = next s := by
   unfold Kraken.Layout.size at hz
   rw [hd] at hz
   cases d with
-  | instr _ => exact absurd hz (Nat.ne_of_gt (layout.instrSize_pos i))
+  | instr _ | nop _ => exact absurd hz (Nat.ne_of_gt (layout.instrSize_pos i))
   | label _ => rfl
   | byteArray bs => simp [Directive.interp, ByteArray.isEmpty, show bs.size = 0 from hz]
   | word bytes _ => simp [Directive.interp, show bytes = 0 from hz]
+  | align _ _ => simp [Directive.interp, hp]
+  | nops bytes => simp [Directive.interp, show bytes = 0 from hz]
 
 def Executable.directivesFromLabel (e : Executable) (l : Label) : List (Kraken.Sized Directive) :=
   e.program.dropWhile (·.directive != .label l)
@@ -1077,9 +1144,7 @@ partial def Executable.eval (e : Executable) (s : MachineState) (until_ : Machin
     eval e s' until_
 
 def Instr.fakeSize (hashOfProgram : UInt64) (i : Instr) : Nat :=
-  match i with
-  | .regular _ _ (.nop sz) => max 1 sz
-  | i => 1 + (hash (hashOfProgram, i) % 15).toNat
+  1 + (hash (hashOfProgram, i) % 15).toNat
 
 def Directive.fakeSize (hashOfProgram : UInt64) (d : Directive) : Nat :=
   match d with
@@ -1087,6 +1152,10 @@ def Directive.fakeSize (hashOfProgram : UInt64) (d : Directive) : Nat :=
   | .byteArray arr => arr.size
   | .instr instr => instr.fakeSize hashOfProgram
   | .word bytes _ => bytes
+  | .align a _ => if a == 0 then 0 else (hash (hashOfProgram, d)).toNat % a
+  | .nop none => 1
+  | .nop (some sz) => max 1 sz
+  | .nops bytes => bytes
 
 
 def Program.fakeLayout (prog : Program) : Executable :=
@@ -1095,11 +1164,16 @@ def Program.fakeLayout (prog : Program) : Executable :=
     start := h.toInt64<<<16
     instrSize i := match prog[i]? with
       | some (.instr instr) => instr.fakeSize h
+      | some (.nop (some sz)) => max 1 sz
       | _ => 1
     instrSize_pos i := by
       split
-      · unfold Instr.fakeSize; split <;> omega
+      · unfold Instr.fakeSize; omega
       · omega
+      · omega
+    alignSize i := match prog[i]? with
+      | some d@(.align _ _) => d.fakeSize h
+      | _ => 0
   }
   layout.apply prog
 
@@ -1117,3 +1191,5 @@ abbrev eval (prog : Program) [layout : Layout prog] := Executable.eval prog.toEx
   let start := label! "main"
   let data : MachineData := { dmem := Mem.storeInt {} 0x100 8 0x1337, regs := {rsp := 0x100} }
   (Executable.eval exe {data, pc := start} (fun st => st.pc = 0x1337)).bind (fun s => .ok s.1.regs.rax)
+
+end Kraken.X64

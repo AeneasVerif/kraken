@@ -21,7 +21,7 @@ import Kraken.AArch64.Semantics
 import Kraken.Fuzzer
 meta import Kraken.Fuzzer
 
-open Lean Kraken.Fuzzer
+open Lean Kraken.Fuzzer Kraken.AArch64
 
 structure StateSummary where
   regs : List (String × UInt64)
@@ -120,6 +120,7 @@ instance : Gen ExtRegExpr := ⟨gen_ctors% ExtRegExpr⟩
 instance : Gen MemExtRegExpr := ⟨gen_ctors% MemExtRegExpr⟩
 instance : Gen CondCode := ⟨gen_ctors% CondCode⟩
 instance : Gen PrefetchOp := ⟨gen_ctors% PrefetchOp⟩
+instance : Gen BarrierOp := ⟨gen_ctors% BarrierOp⟩
 
 -- Bit positions, bitfield bounds and condition flags are in 0..63.
 instance : Gen Nat := ⟨oneOf #[nextNat 16, nextNat 32, nextNat 64]⟩
@@ -138,7 +139,7 @@ instance : Gen UnscaledAddrExpr := ⟨oneOf #[gen_ctors% UnscaledAddrExpr,
   return { base := .SP, imm := .int64 (.ofInt ((← nextNat 512) - 256)) }]⟩
 instance : Gen LitAddrExpr := ⟨gen_ctors% LitAddrExpr⟩
 instance : Gen LitPoolExpr := ⟨gen_ctors% LitPoolExpr⟩
-instance : Gen _root_.Literal := ⟨gen_ctors% _root_.Literal⟩
+instance : Gen Kraken.AArch64.Literal := ⟨gen_ctors% Kraken.AArch64.Literal⟩
 instance : Gen AddrOrLit := ⟨gen_ctors% AddrOrLit⟩
 instance : Gen ExtOrImmReg := ⟨gen_ctors% ExtOrImmReg⟩
 instance : Gen Instr := ⟨gen_ctors% Operation⟩

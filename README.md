@@ -14,6 +14,11 @@ we continue to scale up.
 
 Kraken is a joint project between the Lean FRO, Google, and INRIA.
 
+## Contributing
+
+If you'd like to help out, read [CONTRIBUTING.md](CONTRIBUTING.md) -- note that
+pull requests are disabled by default.
+
 ## Why Kraken
 
 You'd think writing semantics for an assembly language is easy. Think again.
@@ -84,11 +89,20 @@ immediate goals are (as of Dec 2026):
 - reference examples that highlight our libraries for capturing ABI requirements
 - support for reading/writing to bss/data segments.
 
+We do not ensure that our parser agrees with any particular assembler's parser;
+our priority is the correctness of assembly *printed* by Kraken.
+
 ## X64 model scope
 
-The x64 model is intended for verifying sequential software
+The x64 model is intended for verifying software
 that performs computations using common registers and memory.
-Operating-systems and concurrency features currently out of scope.
+Operating-system features are currently out of scope.
+Concurrency is coming into scope
+([tracking issue](https://github.com/AeneasVerif/kraken/issues/353)):
+instructions that are atomic on hardware are to be atomic in the model
+for memory the program does not own.
+Weak-memory models are to consume Kraken's effects rather than be part of
+the sequential semantics.
 
 Included
 - 64-bit mode, including 32-bit and smaller operations available in this mode

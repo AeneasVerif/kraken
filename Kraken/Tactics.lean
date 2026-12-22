@@ -19,11 +19,15 @@ attribute [ksimp]
   BitVec.ofInt_toInt
   BitVec.ofNat_uInt64ToNat
   BitVec.setWidth_eq
+  ite_false
+  ite_true
   Nat.shiftRight_zero
   UInt64.sub_add_cancel
   UInt64.toBitVec_ofNat
   UInt64.toBitVec_sub
   UInt64.toNat_toBitVec
+  ite_false
+  ite_true
 
 end
 
@@ -233,6 +237,30 @@ def kbeta: DSimproc := fun e => do
   else
     return .rfl
 
+/-- Inline the `let`s of a `let` telescope whose type is `Nat` and whose value is a literal, such as
+an immediate shift count, so that the conditions that test them can be decided. -/
+partial def kzetaNatLit : DSimproc := fun e => do
+  let .letE .. := e | return .rfl
+  go e #[] #[] false
+where
+  go (e : Expr) (fvars subst : Array Expr) (modified : Bool) : DSimpM Result := do
+    match e with
+    | .letE n t v b nd =>
+      let t ← instantiateRevS t subst
+      let v' ← instantiateRevS v subst
+      let v ← if !(modified && v.hasLooseBVars) then pure v' else
+        match ← Sym.DSimp.dsimp v' with
+        | .rfl _ => pure v'
+        | .step v'' _ => pure v''
+      if t.isConstOf ``Nat && (v.nat?.isSome || v.rawNatLit?.isSome) then
+        go b fvars (subst.push v) true
+      else
+        withLetDeclS n t v (nondep := nd) fun x => go b (fvars.push x) (subst.push x) modified
+    | _ =>
+      unless modified do return .rfl
+      let e ← instantiateRevS e subst
+      return .step (← mkLetFVars (generalizeNondepLet := false) (usedLetOnly := false) fvars e)
+
 def kdsimpProj : DSimproc := fun e => do
   let f := e.getAppFn
   let .const declName _ := f | return .rfl
@@ -413,7 +441,9 @@ partial def evalSymKStep : Grind.GrindTactic :=
     let goalT ← goal.withContext do instantiateMVars (← goal.mvarId.getType)
     let_expr gimmickId goalT' := goalT | return none
     let_expr Eventually _ trans post state := goalT' | return none
-    unless trans.isAppOfArity `step1 1 do return none
+    -- Each architecture's `step1` has a `step_at` lemma in the same namespace.
+    let .const (.str ns "step1") _ := trans.getAppFn | return none
+    unless trans.getAppNumArgs == 1 do return none
     let exe := trans.getArg! 0
     let_expr Kraken.Layout.apply _ _ p _ := exe | return none
     let_expr Kraken.MachineState.mk _ s pc := state | return none
@@ -431,7 +461,7 @@ partial def evalSymKStep : Grind.GrindTactic :=
       let getElemExpr ← mkAppM ``GetElem?.getElem? #[p, mkNatLit k]
       let hdType ← mkEq getElemExpr someD
       let hdProof ← mkExpectedTypeHint (← mkEqRefl someD) hdType
-      let stepFn ← mkAppOptM `step_at
+      let stepFn ← mkAppOptM (.str ns "step_at")
         #[some p, none, some (mkNatLit k), some d, some hdProof, some post, some s]
       let .forallE _ hType _ _ ← inferType stepFn | throwError "kstep: unexpected step_at type"
       let hType' ← Grind.liftSymM <| Sym.preprocessExpr hType
@@ -440,8 +470,9 @@ partial def evalSymKStep : Grind.GrindTactic :=
       return { goal with mvarId := mvarNew.mvarId! }
     some <$> insertGimmick goal
 
-  -- MAIN LOOP
-  let rec go (goal: Grind.Goal): Grind.GrindTacticM (Grind.Goal × List Grind.Goal) := do
+  -- Normalize the goal: STEP 1 (dsimp, unfolding the `kstep` set) and STEP 2 (simp with the
+  -- `ksimp` set). Returns whether STEP 2 made progress.
+  let normalize (goal : Grind.Goal) : Grind.GrindTacticM (Bool × Grind.Goal) := do
     -- STEP 1: dsimp
     let goal ← goal.withContext do
       let mvarId ← goal.mvarId.replaceTargetDefEq (← Grind.liftGrindM <|
@@ -453,7 +484,8 @@ partial def evalSymKStep : Grind.GrindTactic :=
         Sym.dsimp
           (config := { maxSteps := 1000000 })
           (methods := {
-            pre := klog >> evalGround >> kdsimpDecls >> kdsimpMatch >> kdsimpProj >> kbeta })
+            pre := klog >> evalGround >> kdsimpDecls >> kdsimpMatch >> kdsimpProj >> kbeta
+            post := kzetaNatLit })
           (← mvarId.getType))
       introsIf ({ goal with mvarId })
 
@@ -469,6 +501,11 @@ partial def evalSymKStep : Grind.GrindTactic :=
         | .noProgress => pure (false, goal)
         | .goal mvarId => pure (true, { goal with mvarId })
         | .closed => throwError "unexpected"
+    pure (keepGoingSimp, goal)
+
+  -- MAIN LOOP
+  let rec go (goal: Grind.Goal): Grind.GrindTacticM (Grind.Goal × List Grind.Goal) := do
+    let (keepGoingSimp, goal) ← normalize goal
     if config.debug then
       goal.withContext do
         let t ← goal.mvarId.getType
@@ -561,6 +598,8 @@ partial def evalSymKStep : Grind.GrindTactic :=
           if let some g := starGoal then
             let solved ← solveIfNotAlready g
             if not solved then
+              -- As below: normalize the main goal before returning it.
+              let (_, goal) ← normalize goal
               return (goal, subGoals)
 
           -- Then, we repeatedly visit subgoals until we make no progress.
@@ -581,6 +620,12 @@ partial def evalSymKStep : Grind.GrindTactic :=
             let t ← mvarId.mvarId.getType
             logInfo m!"Unsolved goal: {t}"
           if unsolvedGoals.length > 0 then
+            -- Normalize the main goal before returning it: the spec lemma's right-hand side (for
+            -- example `require_access …` at a load or a store) is otherwise left at the head of
+            -- the effects, and the next term elaborated against the goal (`exact`, `refine`,
+            -- `have`, …) puts the goal in weak head normal form at default transparency for
+            -- implicit lambdas, which evaluates the access's address over the layout.
+            let (_, goal) ← normalize goal
             return (goal, unsolvedGoals)
 
           pure (true, goal)

@@ -90,7 +90,7 @@ open Term hiding mkConst  -- `mkConst` is the pure `Lean.mkConst`, not the envir
 
 /-- Re-tag a register with another width, for operations whose source register is narrower than their
     width index (`sxtb Xd, Wn` is `SBFM Xd, Xn, #0, #7`). -/
-def _root_.RegOrZr.withWidth {w' : RegWidth} : RegOrZr w' → (w : RegWidth) → RegOrZr w
+def _root_.Kraken.AArch64.RegOrZr.withWidth {w' : RegWidth} : RegOrZr w' → (w : RegWidth) → RegOrZr w
   | .low r _, w => .low r w
 
 end
@@ -386,6 +386,22 @@ def parsePrefetchOp (s : String) : Option PrefetchOp :=
   | "pstl2keep" => some .pstl2keep | "pstl2strm" => some .pstl2strm
   | "pstl3keep" => some .pstl3keep | "pstl3strm" => some .pstl3strm
   | _           => none
+
+def parseBarrierOp (s : String) : Option BarrierOp :=
+  match s.toLower with
+  | "sy" => some .sy
+  | "st" => some .st
+  | "ld" => some .ld
+  | "ish" => some .ish
+  | "ishst" => some .ishst
+  | "ishld" => some .ishld
+  | "nsh" => some .nsh
+  | "nshst" => some .nshst
+  | "nshld" => some .nshld
+  | "osh" => some .osh
+  | "oshst" => some .oshst
+  | "oshld" => some .oshld
+  | _ => none
 
 /-- Check whether a bit vector value has at most one non-zero 16-bit halfword (`MOVZ`). -/
 def tryMovz (w : RegWidth) (val : BitVec w.bits) : Option (Int64 × MovShift w) :=
@@ -741,6 +757,13 @@ def elabPrefetchOp (stx : TSyntax `aarch64_prfop) : TermElabM Expr := withRef st
     return ← elabAntiquot t (mkConst ``PrefetchOp)
   let (_, sfx) ← splitSuffixed stx
   let some op := parsePrefetchOp sfx | throwError "invalid prefetch operation '{sfx}'"
+  return toExpr op
+
+def elabBarrierOp (stx : TSyntax `aarch64_barrier) : TermElabM Expr := withRef stx do
+  if let `(aarch64_barrier| ❰ $t ❱) := stx then
+    return ← elabAntiquot t (mkConst ``BarrierOp)
+  let (_, sfx) ← splitSuffixed stx
+  let some op := parseBarrierOp sfx | throwError "invalid barrier option '{sfx}'"
   return toExpr op
 
 -- ============================================================================
@@ -1119,7 +1142,7 @@ def elabLit (op : MemOp) (stx : TSyntax `aarch64_lit) : TermElabM Expr := withRe
     let expr ← elabConst c (checkLiteralPoolImmediate (op.width?.getD .W64))
     return mkApp (mkConst ``Literal.pool) (mkApp (mkConst ``LitPoolExpr.mk) expr)
   | `(aarch64_lit| $lbl:aarch64_ident) =>
-    return toExpr (_root_.Literal.addr { label := ← getAsmIdent lbl })
+    return toExpr (Literal.addr { label := ← getAsmIdent lbl })
   | _ => throwError "invalid literal operand"
 
 /-- Elaborate a load `op` of `rt` from a PC-relative literal into the `Expr` of the operation. -/
@@ -1700,6 +1723,14 @@ def elabInstr (stx : TSyntax `aarch64_instr) : AArch64ElabM Expr := withRef stx 
     let prfop ← elabPrefetchOp prf
     let addr ← elabPrfmMem m
     mkInstr (mkApp2 (mkConst ``Operation.PRFM) prfop addr)
+  | `(aarch64_instr| dmb $op:aarch64_barrier) =>
+    setOperandWidth (toExpr RegWidth.W64)
+    mkInstr (mkApp (mkConst ``Operation.DMB) (← elabBarrierOp op))
+  | `(aarch64_instr| dsb $op:aarch64_barrier) =>
+    setOperandWidth (toExpr RegWidth.W64)
+    mkInstr (mkApp (mkConst ``Operation.DSB) (← elabBarrierOp op))
+  | `(aarch64_instr| isb) =>
+    mkClosedInstr .ISB
   | _ => throwError "invalid instruction syntax"
 where
   /-- A 64-bit instruction without operands to infer widths from. -/
@@ -1718,8 +1749,20 @@ def elabDirective (stx : TSyntax `aarch64_directive) : TermElabM Expr := withRef
   | `(aarch64_directive| $ins:aarch64_instr) =>
     let ins ← ins.raw.replaceM resolveRegOrConstChoice
     return mkApp3 (mkConst ``Kraken.Directive.instr) (mkConst ``Instr) (mkConst ``ConstExpr) (← (elabInstr ⟨ins⟩).run')
+  | `(aarch64_directive| .align $align:num $[, $pad?:num]?) =>
+    return mkApp4 (mkConst ``Kraken.Directive.align) (mkConst ``Instr) (mkConst ``ConstExpr)
+      (toExpr (getAsmNat align)) (toExpr (pad?.map getAsmNat))
+  | `(aarch64_directive| .nop) =>
+    return mkApp3 (mkConst ``Kraken.Directive.nop) (mkConst ``Instr) (mkConst ``ConstExpr)
+      (toExpr (none : Option Nat))
+  | `(aarch64_directive| .nop $sz:num) =>
+    return mkApp3 (mkConst ``Kraken.Directive.nop) (mkConst ``Instr) (mkConst ``ConstExpr)
+      (toExpr (some (getAsmNat sz)))
+  | `(aarch64_directive| .nops $bytes:num) =>
+    return mkApp3 (mkConst ``Kraken.Directive.nops) (mkConst ``Instr) (mkConst ``ConstExpr)
+      (toExpr (getAsmNat bytes))
   | `(aarch64_directive| ❰ $t:term ❱) =>
-    elabAntiquot t (mkConst ``_root_.Directive)
+    elabAntiquot t (mkConst ``Directive)
   | _ => throwError "invalid assembly directive"
 
 /-- Elaborate an `aarch64_prog` syntax node into a `Lean.Expr` of type `Program` (`List Directive`). -/
@@ -1727,7 +1770,7 @@ def elabProgram (stx : TSyntax `aarch64_prog) : TermElabM Expr := withRef stx do
   match stx with
   | `(aarch64_prog| $dirs:aarch64_directive*) =>
     let dirExprs ← dirs.mapM elabDirective
-    mkListLit (mkConst ``_root_.Directive) dirExprs.toList
+    mkListLit (mkConst ``Directive) dirExprs.toList
   | _ => throwError "invalid assembly program"
 
 -- ============================================================================
@@ -1742,9 +1785,10 @@ private def replaceAArch64Comments (input : String) : String :=
     if code.startsWith "#" then (line.take (line.length - code.length)).toString ++ "--" ++ (code.drop 1).toString
     else line
 
-/-- Parse and elaborate an AArch64 assembly string into a `Lean.Expr` representing a Kraken `Program`. -/
+/-- Parse and elaborate an AArch64 assembly string into a `Lean.Expr` representing a Kraken `Program`.
+    Tabs are read as spaces (see `replaceTabs`). -/
 public def elabAArch64 (input : String) : TermElabM Expr :=
-  elabCategory `aarch64_prog elabProgram (replaceAArch64Comments input)
+  elabCategory `aarch64_prog elabProgram (replaceTabs (replaceAArch64Comments input))
 
 -- ============================================================================
 -- Standalone Embeddings (`⸨instr|`, `⸨mem|`, `⸨reg|`, `⸨const|`, `⸨cc|`)
@@ -1801,13 +1845,13 @@ def elabEmbedding (body : AArch64ElabM Expr) (expectedType? : Option Expr) (widt
 
 end
 
-private unsafe def parseMetaImpl (input : String) : MetaM _root_.Program := do
+private unsafe def parseMetaImpl (input : String) : MetaM Program := do
   let expr ← (elabAArch64 input).run'
-  evalExpr _root_.Program (mkConst ``_root_.Program) expr
+  evalExpr Program (mkConst ``Program) expr
 
 /-- Parse an AArch64 assembly string into a Kraken `Program` in `MetaM`. -/
 @[implemented_by parseMetaImpl]
-public protected opaque Meta.parse (input : String) : MetaM _root_.Program
+public protected opaque Meta.parse (input : String) : MetaM Program
 
 /--
   Parse a Kraken AArch64 `Program` from a `String`.
@@ -1817,14 +1861,14 @@ public protected opaque Meta.parse (input : String) : MetaM _root_.Program
      · Function is not called concurrently.
      · Kraken.AArch64.Parser.Elab is ABI compatible with the current Lean runtime
    · Those of `evalExpr`
-     · `(mkConst ``_root_.Program) : Expr` reflects to `_root_.Program : Type`.
+     · `(mkConst ``Program) : Expr` reflects to `Program : Type`.
 -/
-private unsafe def parseImpl (input : String) : IO _root_.Program := do
+private unsafe def parseImpl (input : String) : IO Program := do
   let env ← getEnvironmentForElabModule `Kraken.AArch64.Parser.Elab
   (Meta.parse input).run'.toIO' { fileName := "<input>", fileMap := default } { env }
 
 /-- Parse an AArch64 assembly string into a Kraken `Program`. -/
 @[implemented_by parseImpl]
-public opaque parse (input : String) : IO _root_.Program
+public opaque parse (input : String) : IO Program
 
 end Kraken.AArch64.Parser
