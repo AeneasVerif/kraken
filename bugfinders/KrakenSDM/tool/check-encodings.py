@@ -201,16 +201,21 @@ def truncated_imm(text: str, nums: str, code: bytes) -> bool:
     neither signed nor unsigned. GNU as does this without a warning for an 8-bit operation's
     immediate up to 16 bits (`addb $65535, %al` is `04 ff`), a 16-bit one's up to 32 bits, and an
     8-bit shift count from -255; the encoder accepts only values that fit (`immOk`, `imm8Ok`), so
-    these are outside the claim, by design (GAPS.md, the index). Only Kraken's fuzzer draws
-    these (`--source fuzz`)."""
+    these are outside the claim, by design (GAPS.md, the index). Kraken's fuzzer draws these
+    (`--source fuzz`), and the differential test's generator does too, as a difference of labels:
+    `nums` holds the values at length 0 (`encodingLines`), so an immediate that depends on the
+    instruction's end (`__e`) is `n` plus or minus the length of `code` there."""
     m = re.search(r"\$(-?\d+|C\d+)", text)
     if not m:
         return False
     values = dict(d.split("=", 1) for d in nums.split(";") if d)
-    n = int(values.get(m.group(1), m.group(1)))
-    for k in (1, 2, 4):
-        if len(code) >= k and int.from_bytes(code[-k:], "little") == n % (1 << (8 * k)):
-            return not -(1 << (8 * k - 1)) <= n < (1 << (8 * k))
+    n0 = int(values.get(m.group(1), m.group(1)))
+    for n in dict.fromkeys((n0, n0 + len(code), n0 - len(code))):
+        for k in (1, 2, 4):
+            if len(code) >= k and int.from_bytes(code[-k:], "little") == n % (1 << (8 * k)):
+                if not -(1 << (8 * k - 1)) <= n < (1 << (8 * k)):
+                    return True
+                break
     return False
 
 
