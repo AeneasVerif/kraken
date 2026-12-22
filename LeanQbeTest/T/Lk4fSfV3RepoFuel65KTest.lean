@@ -44,10 +44,13 @@ across all 7 real repo closures:
 6. `Bitblast.Ref.BVProg.parseWords`
 7. `Bitblast.Ref.Aig.Wf`
 
-Measures exact `(rc, leaked, decls, bytes, ms, exact_fuel_HWM, exact_rec_depth_HWM)` via both
-compiled C99 (`PrintC.ppTModule lkSfV3FullMod` + `cc -O2`, 64 MiB slab) and live `FastInterp.RB64`
-(flat `ByteArray` linear-memory VM with adaptive slab up to 64 MiB), asserting 100% parity and
-prefix-bisecting any closure that hits a blocker beyond `fuel = 65536`.
+Measures exact `(rc, leaked, decls, bytes, ms, exact_fuel_HWM, exact_rec_depth_HWM)` via:
+- Compiled C99 (`PrintC.ppTModule lkSfV3FullMod` + `cc -O2`, 64 MiB slab): runs all 7 closures,
+  binary-searches and tight-verifies exact `(fuel_HWM, rec_depth_HWM)` on passing closures, and
+  prefix-bisects any blocked closure;
+- Live `FastInterp.RB64` (`AVM.run` over `Mem 64`, `512 KiB` / `3 MiB` slab selected at `40 KB`):
+  verifies 100% `(rc, leaked)` parity across all 7 closures and re-verifies exact HWM pass on
+  passing closures (`<= 40 KB`).
 -/
 
 set_option autoImplicit false
