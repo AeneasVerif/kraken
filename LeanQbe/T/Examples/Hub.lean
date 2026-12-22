@@ -2097,6 +2097,11 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2AccelSoundNb5
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2AccelSoundNb5Recog
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2AccelSoundTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2AccelSoundWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitNb5
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitNb5Env
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndSoundBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndSoundBuild
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndSoundChecks
