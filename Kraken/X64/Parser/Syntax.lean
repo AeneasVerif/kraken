@@ -462,6 +462,8 @@ declare_syntax_cat x64_avx_lane_op (behavior := both)
 syntax_affixed (suffixes := avx_bwdq) "padd" : x64_avx_lane_op
 /-- Compare packed integers for equality (SSE2/SSE4.1). -/
 syntax_affixed (suffixes := avx_bwdq) "pcmpeq" : x64_avx_lane_op
+/-- Compare packed signed integers for greater-than (SSE2/SSE4.2). -/
+syntax_affixed (suffixes := avx_bwdq) "pcmpgt" : x64_avx_lane_op
 /-- Unpack and interleave the low-order elements of the destination and the source (SSE2). -/
 syntax_affixed (suffixes := avx_unpack) "punpckl" : x64_avx_lane_op
 /-- Unpack and interleave the high-order elements of the destination and the source (SSE2). -/
@@ -473,6 +475,8 @@ declare_syntax_cat x64_avx3_lane_op (behavior := both)
 syntax_affixed (suffixes := avx_bwdq) "vpadd" : x64_avx3_lane_op
 /-- Compare packed integers for equality (AVX/AVX2). -/
 syntax_affixed (suffixes := avx_bwdq) "vpcmpeq" : x64_avx3_lane_op
+/-- Compare packed signed integers for greater-than (AVX/AVX2). -/
+syntax_affixed (suffixes := avx_bwdq) "vpcmpgt" : x64_avx3_lane_op
 /-- Permute packed integers across lanes using index vector `src1` (AVX2/AVX-512). -/
 syntax_affixed (suffixes := avx_bwdq) "vperm" : x64_avx3_lane_op
 /-- Permute packed integers from two tables, overwriting the indices. -/

@@ -437,6 +437,15 @@ def CondCode.interp (cc : CondCode) (s : StatusFlags) : Bool := match cc with
   | .l  => s.sf != s.of | .ge => s.sf == s.of
   | .le => (s.sf != s.of) || s.zf | .g  => !s.zf && (s.sf == s.of)
 
+@[kstep]
+def PcmpCondCode.interp {n} (cc : PcmpCondCode) (x y : BitVec n) : Bool := match cc with
+  | .eq  => x == y
+  | .lt  => x.slt y
+  | .le  => x.sle y
+  | .neq => !(x == y)
+  | .nlt => !(x.slt y)
+  | .nle => !(x.sle y)
+
 @[kstep] def ShiftCountExpr.interp [Labels] (c : ShiftCountExpr) (s : MachineData) (p : Std.Rco Int64) := match c with
   | .cl => s.regs.rcx.toBitVec.take 8
   | .imm8 v => (v.interp! p).toBitVec.take _
@@ -1159,17 +1168,19 @@ match i with
   ------------------------------------------------------------------------------
   -- Integer comparison operations
   ------------------------------------------------------------------------------
-  | .pcmpeq n dst src =>
+  | .pcmp cc n dst src =>
     src.interp s p (checkAlign := true) (fun a s =>
     dst.interp s p (fun b s =>
       s.setAvxLegacy dst
-        (BitVec.packedBinOp n.toLaneWidth (fun x y => if x == y then BitVec.allOnes _ else 0) b a)
+        (BitVec.packedBinOp n.toLaneWidth
+          (fun x y => if cc.interp x y then BitVec.allOnes _ else 0) b a)
         p next))
-  | .vpcmpeq n dst src1 src2 =>
+  | .vpcmp cc n dst src1 src2 =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       s.setAvx dst
-        (BitVec.packedBinOp n.toLaneWidth (fun x y => if x == y then BitVec.allOnes _ else 0) a b)
+        (BitVec.packedBinOp n.toLaneWidth
+          (fun x y => if cc.interp x y then BitVec.allOnes _ else 0) a b)
         p next))
 
   ------------------------------------------------------------------------------

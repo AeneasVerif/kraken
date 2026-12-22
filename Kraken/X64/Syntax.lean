@@ -184,6 +184,10 @@ abbrev CondCode.ne := CondCode.nz
 abbrev CondCode.b := CondCode.c
 abbrev CondCode.ae := CondCode.nc
 
+inductive PcmpCondCode | eq | lt | le | neq | nlt | nle
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+abbrev PcmpCondCode.gt := PcmpCondCode.nle
+
 inductive ShiftCountExpr | cl | imm8 (v : ConstExpr)
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 
@@ -395,8 +399,8 @@ inductive AvxOperation (w : AvxWidth)
   ------------------------------------------------------------------------------
   -- Integer comparison operations
   ------------------------------------------------------------------------------
-  | pcmpeq (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w)
-  | vpcmpeq (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | pcmp (cc : PcmpCondCode) (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w)
+  | vpcmp (cc : PcmpCondCode) (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
 
   ------------------------------------------------------------------------------
   -- Logical operations

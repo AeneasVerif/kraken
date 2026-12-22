@@ -1339,11 +1339,19 @@ info: ⸨prog|
   pcmpeqd %xmm7, %xmm8
   pcmpeqd 16(%rsp), %xmm9
   pcmpeqq %xmm1, %xmm2
+  pcmpgtb %xmm7, %xmm8
+  pcmpgtw 16(%rsp), %xmm9
+  pcmpgtd %xmm7, %xmm8
+  pcmpgtq %xmm1, %xmm2
   vpcmpeqb %ymm7, %ymm8, %ymm9
   vpcmpeqw (%rax), %xmm1, %xmm2
   vpcmpeqd %ymm7, %ymm8, %ymm9
   vpcmpeqd (%rax), %xmm1, %xmm2
   vpcmpeqq %ymm3, %ymm4, %ymm5
+  vpcmpgtb %ymm7, %ymm8, %ymm9
+  vpcmpgtw (%rax), %xmm1, %xmm2
+  vpcmpgtd %ymm7, %ymm8, %ymm9
+  vpcmpgtq %ymm3, %ymm4, %ymm5
   vpermb %xmm1, %xmm2, %xmm3
   vpermw (%rsi), %ymm4, %ymm5
   vpermd %ymm10, %ymm11, %ymm12
@@ -1362,11 +1370,19 @@ info: ⸨prog|
   pcmpeqd %xmm7, %xmm8
   pcmpeqd 16(%rsp), %xmm9
   pcmpeqq %xmm1, %xmm2
+  pcmpgtb %xmm7, %xmm8
+  pcmpgtw 16(%rsp), %xmm9
+  pcmpgtd %xmm7, %xmm8
+  pcmpgtq %xmm1, %xmm2
   vpcmpeqb %ymm7, %ymm8, %ymm9
   vpcmpeqw (%rax), %xmm1, %xmm2
   vpcmpeqd %ymm7, %ymm8, %ymm9
   vpcmpeqd (%rax), %xmm1, %xmm2
   vpcmpeqq %ymm3, %ymm4, %ymm5
+  vpcmpgtb %ymm7, %ymm8, %ymm9
+  vpcmpgtw (%rax), %xmm1, %xmm2
+  vpcmpgtd %ymm7, %ymm8, %ymm9
+  vpcmpgtq %ymm3, %ymm4, %ymm5
   vpermb %xmm1, %xmm2, %xmm3
   vpermw (%rsi), %ymm4, %ymm5
   vpermd %ymm10, %ymm11, %ymm12
@@ -1498,17 +1514,25 @@ section packed_lanes
 #guard ⸨instr| movq %xmm2, %rax ⸩ =
   Instr.avx .W64 .W128 (.movFromAvx .W64 (.reg (.low .rax .W64)) (.xmm .mm2))
 #guard ⸨instr| pcmpeqb %xmm1, %xmm2 ⸩ =
-  Instr.avx .W64 .W128 (.pcmpeq .W8 (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
+  Instr.avx .W64 .W128 (.pcmp .eq .W8 (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
 #guard ⸨instr| pcmpeqw %xmm1, %xmm2 ⸩ =
-  Instr.avx .W64 .W128 (.pcmpeq .W16 (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
+  Instr.avx .W64 .W128 (.pcmp .eq .W16 (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
 #guard ⸨instr| pcmpeqd %xmm1, %xmm2 ⸩ =
-  Instr.avx .W64 .W128 (.pcmpeq .W32 (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
+  Instr.avx .W64 .W128 (.pcmp .eq .W32 (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
 #guard ⸨instr| pcmpeqq %xmm1, %xmm2 ⸩ =
-  Instr.avx .W64 .W128 (.pcmpeq .W64 (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
+  Instr.avx .W64 .W128 (.pcmp .eq .W64 (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
+#guard ⸨instr| pcmpgtb %xmm1, %xmm2 ⸩ =
+  Instr.avx .W64 .W128 (.pcmp .gt .W8 (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
+#guard ⸨instr| pcmpgtq %xmm1, %xmm2 ⸩ =
+  Instr.avx .W64 .W128 (.pcmp .gt .W64 (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
 #guard ⸨instr| vpcmpeqb %ymm1, %ymm2, %ymm3 ⸩ =
-  Instr.avx .W64 .W256 (.vpcmpeq .W8 (.avx (.ymm .mm3)) (.avx (.ymm .mm2)) (.avx (.ymm .mm1)))
+  Instr.avx .W64 .W256 (.vpcmp .eq .W8 (.avx (.ymm .mm3)) (.avx (.ymm .mm2)) (.avx (.ymm .mm1)))
 #guard ⸨instr| vpcmpeqq %xmm1, %xmm2, %xmm3 ⸩ =
-  Instr.avx .W64 .W128 (.vpcmpeq .W64 (.avx (.xmm .mm3)) (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
+  Instr.avx .W64 .W128 (.vpcmp .eq .W64 (.avx (.xmm .mm3)) (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
+#guard ⸨instr| vpcmpgtb %ymm1, %ymm2, %ymm3 ⸩ =
+  Instr.avx .W64 .W256 (.vpcmp .gt .W8 (.avx (.ymm .mm3)) (.avx (.ymm .mm2)) (.avx (.ymm .mm1)))
+#guard ⸨instr| vpcmpgtq %xmm1, %xmm2, %xmm3 ⸩ =
+  Instr.avx .W64 .W128 (.vpcmp .gt .W64 (.avx (.xmm .mm3)) (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
 #guard ⸨instr| vpermb %xmm1, %xmm2, %xmm3 ⸩ =
   Instr.avx .W64 .W128 (.vperm .W8 (.avx (.xmm .mm3)) (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
 #guard ⸨instr| vpermq %zmm1, %zmm2, %zmm3 ⸩ =

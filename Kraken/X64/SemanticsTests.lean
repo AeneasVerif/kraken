@@ -269,16 +269,22 @@ private def at0x1008 {w} : AvxRegOrMem w := .mem { base := none, idx := none, di
   | .require_read_access .. => true
   | _ => false
 
-/-! Legacy `pcmpeq*` faults on unaligned memory, whereas `vpcmpeq*` does not. -/
+/-! Legacy `pcmp*` faults on unaligned memory, whereas `vpcmp*` does not. -/
 
-#guard [Width.W8, .W16, .W32, .W64].all fun n =>
-  match runAvx (w := .W128) (.pcmpeq n (.avx (.xmm .mm0)) at0x1008) with
+#guard [PcmpCondCode.eq, .gt].all fun cc => [Width.W8, .W16, .W32, .W64].all fun n =>
+  match runAvx (w := .W128) (.pcmp cc n (.avx (.xmm .mm0)) at0x1008) with
   | .gp_unaligned addr bytes => addr == 0x1008 && bytes == 16
   | _ => false
-#guard [Width.W8, .W16, .W32, .W64].all fun n =>
-  match runAvx (w := .W128) (.vpcmpeq n (.avx (.xmm .mm0)) (.avx (.xmm .mm1)) at0x1008) with
+#guard [PcmpCondCode.eq, .gt].all fun cc => [Width.W8, .W16, .W32, .W64].all fun n =>
+  match runAvx (w := .W128) (.vpcmp cc n (.avx (.xmm .mm0)) (.avx (.xmm .mm1)) at0x1008) with
   | .require_read_access .. => true
   | _ => false
+
+#guard
+  let all := [PcmpCondCode.eq, .lt, .le, .neq, .nlt, .nle]
+  all.map (·.interp 0x7f#8 0x80#8) == [false, false, false, true, true, true] &&
+  all.map (·.interp 0x80#8 0x7f#8) == [false, true, true, true, false, false] &&
+  all.map (·.interp 0x80#8 0x80#8) == [true, false, true, false, true, false]
 
 /-! `vpermb` picks bytes by the low bits of each index byte and clears bits above the operation width. -/
 
