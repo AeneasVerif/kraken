@@ -7,6 +7,8 @@ meta import Lean.Elab.Deriving.ToExpr
 
 @[expose] public section
 
+namespace Kraken.X64
+
 inductive Width | W8 | W16 | W32 | W64 deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 
 instance : ToString Width where
@@ -411,3 +413,5 @@ namespace Reg
 @[match_pattern] abbrev r14b := low .r14 .W8
 @[match_pattern] abbrev r15b := low .r15 .W8
 end Reg
+
+end Kraken.X64

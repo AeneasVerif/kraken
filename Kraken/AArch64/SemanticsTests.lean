@@ -7,6 +7,7 @@ import Kraken.AArch64.Parser
 import Kraken.Tactics
 
 open Kraken (Labels)
+open Kraken.AArch64
 
 /-! `interp!` and `B_cond` resolve labels through the `Labels` instance. -/
 
