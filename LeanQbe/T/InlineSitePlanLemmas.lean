@@ -1130,32 +1130,68 @@ private theorem lookupCallee_filterMap_lookupFnByName (cands : List Fn) :
             simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
             exact lookupCallee_filterMap_lookupFnByName cands xs f as bs
 
-mutual
-private def siteTreeOfCallHints {rs : List Ty} (g : Sym × InlineHint → Option Sym) :
-    Expr (fun _ => Unit) (fun _ => Unit) rs → SiteTree
-  | .let_ _ k => siteTreeOfCallHints g (k (Tup.units _))
-  | .roAddr _ k => siteTreeOfCallHints g (k ())
-  | .fnAddr _ k => siteTreeOfCallHints g (k ())
-  | .load _ _ k => siteTreeOfCallHints g (k ())
-  | .store _ _ k => siteTreeOfCallHints g k
-  | .call f (bs := bs) (hint := h) _ k =>
-      .call (g (f, h)) (siteTreeOfCallHints g (k (Tup.units bs)))
-  | .callTable _ (bs := bs) _ _ k => siteTreeOfCallHints g (k (Tup.units bs))
-  | .callInd _ (bs := bs) _ k => siteTreeOfCallHints g (k (Tup.units bs))
-  | .stackalloc _ _ (ts := ts) body k =>
-      .stackalloc (siteTreeOfCallHints g (body () ()))
-        (siteTreeOfCallHints g (k (Tup.units ts)))
-  | .jnz _ t e => .jnz (siteTreeOfCallHints g t) (siteTreeOfCallHints g e)
-  | .jump _ _ | .ret _ | .exit _ _ | .hlt => .empty
-  | .group (sig := sig) bodies k =>
-      .group (siteTreesOfBlockHints g (bodies (Tup.units sig)))
-        (siteTreeOfCallHints g (k (Tup.units sig)))
+private noncomputable def siteTreeOfCallHints {rs : List Ty} (g : Sym × InlineHint → Option Sym) :
+    Expr (fun _ => Unit) (fun _ => Unit) rs → SiteTree :=
+  @Expr.rec (fun _ => Unit) (fun _ => Unit) rs (fun _ => SiteTree) (fun _ _ => List SiteTree)
+    (fun _ _ ih => ih (Tup.units _)) (fun _ _ ih => ih ())
+    (fun _ _ ih => ih ()) (fun _ _ _ ih => ih ()) (fun _ _ _ ih => ih)
+    (fun f _ _ _ _ h ih => .call (g (f, h)) (ih (Tup.units _)))
+    (fun _ _ _ _ _ _ ih => ih (Tup.units _))
+    (fun _ _ _ _ _ ih => ih (Tup.units _))
+    (fun _ _ _ _ _ ihb ihk => .stackalloc (ihb () ()) (ihk (Tup.units _)))
+    (fun _ _ _ t e => .jnz t e) (fun _ _ => .empty) (fun _ => .empty)
+    (fun _ _ _ => .empty) .empty
+    (fun _ _ b k => .group (b (Tup.units _)) (k (Tup.units _)))
+    [] (fun _ _ b s => b (Tup.units _) :: s)
 
-private def siteTreesOfBlockHints {rs : List Ty} (g : Sym × InlineHint → Option Sym) :
-    {sig : List (List Ty)} → Blocks (fun _ => Unit) (fun _ => Unit) rs sig → List SiteTree
-  | _, .nil => []
-  | _, .cons b bs => siteTreeOfCallHints g (b (Tup.units _)) :: siteTreesOfBlockHints g bs
-end
+private noncomputable def siteTreesOfBlockHints {rs : List Ty}
+    (g : Sym × InlineHint → Option Sym) :
+    {sig : List (List Ty)} → Blocks (fun _ => Unit) (fun _ => Unit) rs sig → List SiteTree :=
+  @Blocks.rec (fun _ => Unit) (fun _ => Unit) rs (fun _ => SiteTree) (fun _ _ => List SiteTree)
+    (fun _ _ ih => ih (Tup.units _)) (fun _ _ ih => ih ())
+    (fun _ _ ih => ih ()) (fun _ _ _ ih => ih ()) (fun _ _ _ ih => ih)
+    (fun f _ _ _ _ h ih => .call (g (f, h)) (ih (Tup.units _)))
+    (fun _ _ _ _ _ _ ih => ih (Tup.units _))
+    (fun _ _ _ _ _ ih => ih (Tup.units _))
+    (fun _ _ _ _ _ ihb ihk => .stackalloc (ihb () ()) (ihk (Tup.units _)))
+    (fun _ _ _ t e => .jnz t e) (fun _ _ => .empty) (fun _ => .empty)
+    (fun _ _ _ => .empty) .empty
+    (fun _ _ b k => .group (b (Tup.units _)) (k (Tup.units _)))
+    [] (fun _ _ b s => b (Tup.units _) :: s)
+
+private theorem siteTreeOfCallHints_call {rs as bs : List Ty} (g : Sym × InlineHint → Option Sym)
+    (f : Sym) (h : InlineHint) (args : Tup (Arg (fun _ => Unit)) as)
+    (k : Tup (fun _ => Unit) bs → Expr (fun _ => Unit) (fun _ => Unit) rs) :
+    siteTreeOfCallHints g (.call f (hint := h) args k) =
+      .call (g (f, h)) (siteTreeOfCallHints g (k (Tup.units bs))) := rfl
+
+private theorem siteTreeOfCallHints_stackalloc {rs ts : List Ty}
+    (g : Sym × InlineHint → Option Sym) (size align : Nat)
+    (body : Unit → Unit → Expr (fun _ => Unit) (fun _ => Unit) rs)
+    (k : Tup (fun _ => Unit) ts → Expr (fun _ => Unit) (fun _ => Unit) rs) :
+    siteTreeOfCallHints g (.stackalloc size align body k) =
+      .stackalloc (siteTreeOfCallHints g (body () ()))
+        (siteTreeOfCallHints g (k (Tup.units ts))) := rfl
+
+private theorem siteTreeOfCallHints_jnz {rs : List Ty} (g : Sym × InlineHint → Option Sym)
+    (c : Arg (fun _ => Unit) .bool) (t e : Expr (fun _ => Unit) (fun _ => Unit) rs) :
+    siteTreeOfCallHints g (.jnz c t e) =
+      .jnz (siteTreeOfCallHints g t) (siteTreeOfCallHints g e) := rfl
+
+private theorem siteTreeOfCallHints_group {rs : List Ty} {sig : List (List Ty)}
+    (g : Sym × InlineHint → Option Sym)
+    (bodies : Tup (fun _ => Unit) sig → Blocks (fun _ => Unit) (fun _ => Unit) rs sig)
+    (k : Tup (fun _ => Unit) sig → Expr (fun _ => Unit) (fun _ => Unit) rs) :
+    siteTreeOfCallHints g (.group bodies k) =
+      .group (siteTreesOfBlockHints g (bodies (Tup.units sig)))
+        (siteTreeOfCallHints g (k (Tup.units sig))) := rfl
+
+private theorem siteTreesOfBlockHints_cons {rs ts : List Ty} {sig : List (List Ty)}
+    (g : Sym × InlineHint → Option Sym)
+    (b : Tup (fun _ => Unit) ts → Expr (fun _ => Unit) (fun _ => Unit) rs)
+    (bs : Blocks (fun _ => Unit) (fun _ => Unit) rs sig) :
+    siteTreesOfBlockHints g (.cons b bs) =
+      siteTreeOfCallHints g (b (Tup.units ts)) :: siteTreesOfBlockHints g bs := rfl
 
 private theorem siteTreeAt_siteTreesOfBlockHints (g : Sym × InlineHint → Option Sym)
     {rs : List Ty} :
@@ -1177,7 +1213,7 @@ private theorem splitSiteBlocks_map_callHints (g : Sym × InlineHint → Option 
   | _, .nil, _, _ => rfl
   | _, .cons b bs, hbi, tl => by
       simp only [blocksCallSiteHints, List.map_append, List.append_assoc, splitSiteBlocks,
-        siteTreesOfBlockHints]
+        siteTreesOfBlockHints_cons]
       have h0 : splitSiteExpr ((exprCallSiteHints (b (Tup.units _))).map g ++
           ((blocksCallSiteHints bs).map g ++ tl)) (b (Tup.units _)) =
           (siteTreeOfCallHints g (b (Tup.units _)), (blocksCallSiteHints bs).map g ++ tl) :=
@@ -1205,25 +1241,25 @@ private theorem splitSiteExpr_map_callHints (g : Sym × InlineHint → Option Sy
   | call f args k ih =>
       intro tail
       simp only [exprCallSiteHints, List.map_cons, List.cons_append, splitSiteExpr,
-        siteTreeOfCallHints]
+        siteTreeOfCallHints_call]
       rw [ih (Tup.units _) tail]
   | callTable _ _ _ _ ih => intro tail; exact ih (Tup.units _) tail
   | callInd _ _ _ ih => intro tail; exact ih (Tup.units _) tail
   | stackalloc _ _ _ _ ihb ihk =>
       intro tail
       simp only [exprCallSiteHints, List.map_append, List.append_assoc, splitSiteExpr,
-        siteTreeOfCallHints]
+        siteTreeOfCallHints_stackalloc]
       rw [ihb () () _, ihk (Tup.units _) tail]
   | jnz c t e iht ihe =>
       intro tail
       simp only [exprCallSiteHints, List.map_append, List.append_assoc, splitSiteExpr,
-        siteTreeOfCallHints]
+        siteTreeOfCallHints_jnz]
       rw [iht _, ihe _]
   | jump _ _ | ret _ | exit _ _ | hlt => intro tail; rfl
   | @group sig bodies k ihb ihk =>
       intro tail
       simp only [exprCallSiteHints, List.map_append, List.append_assoc, splitSiteExpr,
-        siteTreeOfCallHints]
+        siteTreeOfCallHints_group]
       rw [splitSiteBlocks_map_callHints g (bodies (Tup.units sig))
             (fun i tl => ihb (Tup.units sig) i (Tup.units _) tl) _,
         ihk (Tup.units sig) tail]
@@ -1381,12 +1417,14 @@ private theorem inlineExprSiteTree_eq_inlineExpr_of_wf
                   congr 1
                   exact funext hk
   | jnz _ _ _ iht ihe =>
-      dsimp only [siteTreeOfCallHints, inlineExprSiteTree, inlineExpr]
+      rw [siteTreeOfCallHints_jnz]
+      dsimp only [inlineExprSiteTree, inlineExpr]
       rw [iht (fun p hp => hlook p (List.mem_append_left _ hp)),
         ihe (fun p hp => hlook p (List.mem_append_right _ hp))]
   | jump _ _ | ret _ | exit _ _ | hlt => rfl
   | @group _ _ sig b₁ b₂ _ _ _ _ ihb ihk =>
-      dsimp only [siteTreeOfCallHints, inlineExprSiteTree, inlineExpr]
+      rw [siteTreeOfCallHints_group]
+      dsimp only [inlineExprSiteTree, inlineExpr]
       congr 1
       · funext Js
         exact blocks_eq_of_get fun i xs => by
