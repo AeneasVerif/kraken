@@ -42,9 +42,10 @@ native-acceleration callbacks and live-hook Pass-2 Mode-V TypeChecker adapters:
    - `SfV2AccelExtInv` matches `extInv : LkHeapMap → (BitVec 64 → Nat) → AllocMap → Mem 64 → Prop`
      with pinned `lkAccelHooksMem hooks pAccelCb actx 0#32 1#32 hits misses rej`, proving both
      `sfV2AccelExtInv_mono` and `sfV2AccelExtInv_framed`!
-3. **Parametric V2 JIT / CoreVM Executor Contract (`SfV2JitExecSafe` & `sfV2JitExecSafe_corevm`):**
-   - Supports BOTH `lk_sf_corevm_exec_cb` (unconditionally discharged via
-     `lkSfCoreVmExecCb_total_safe`) AND any safe `jit_exec_fn` contract matching `JitWpX64`!
+3. **Parametric V2 JIT / CoreVM Executor Contract (`SfV2JitExecSafe`):**
+   - Architecture-free contract supporting BOTH `lk_sf_corevm_exec_cb` (unconditionally discharged
+     in `UnivV2AccelTcSafeCbCoreVm` via `lkSfCoreVmExecCbExt_total_safe_reach` &
+     `sfV2JitExecSafe_corevm`) AND any safe `jit_exec_fn` contract matching `JitWpX64`!
 4. **Core V2 `SimpleInductV2` Helper WPs (`lk_sf_v2_tc_err_to_ad_err_wp`,
    `lk_sf_v2_sync_ctx_env_wp`, `lk_sf_v2_alloc_tc_wp`, `lk_sf_v2_free_tc_wp`):**
    - Explicit `(64, 128)` budget clamping in `lkSfV2AllocTcSpec` (`lk_sf_v2_clamp_mrd`,

@@ -27,7 +27,10 @@ meta import LeanQbe.T.Native.Std3Guard
 `set_option autoImplicit false`, `XPost := False`, `<= std3`, `100%` direct `#assert_std3`,
 `0` `sorry`, `0` custom axioms, `0` `unsafe`, `0` `maxHeartbeats`, **ZERO** new
 `structure`/`inductive`/`class`/`abbrev .*Hyp` declarations!) FrameCalc `Func.wpRoInd` proofs for
-ALL `10` V2 NativeBin callback & 5-arg helper functions in `lkSfV2NbCbSrc_fns` (`KernelV2.lean`).
+the first `6` of the `10` V2 NativeBin callback & 5-arg helper functions in `lkSfV2NbCbSrc_fns`
+(`lk_sf_v2_nb_verify_exp_ty`, `lk_sf_v2_nb_check_proof`, `lk_sf_v2_nb_cb_gates`,
+`lk_sf_v2_native_bin_cb`, `lk_sf_v2_is_ba_mk_name`, `lk_sf_v2_nb5_table_find`; remaining `4` in
+`UnivV2AccelTcSafeNb5Wp2.lean`).
 -/
 
 set_option autoImplicit false

@@ -40,10 +40,14 @@ meta import LeanQbe.T.Native.Std3Guard
      `extFramed := sfV2AccelExtInv_framed`, exposing `envData.mem st envP`)
    - `lkCpp0TryReduceAccelGated_v2_reachExtEnv_ok`
    - `lkTcAccelDispatch_v2_reachExtEnv_ok`
-3. **Direct MR 128 `SfMemSafeAccelReachExtOk` Bridge (`sfMemSafeAccelReachExtOk_v2Ext_of_cb`):**
-   - Proves MR 128's exact `SfMemSafeAccelReachExtOk cfg Ψ rawBase (SfV2AccelExtInv ...)` for any
-     non-null `hooks` callback preserving `SfV2AccelExtInv` (ready to plug straight into
-     `UnivV2AccelTcSafeTopBridge.lkSfV2Ad{Check,EnsureSort,IsProp,IsDefEq}_budgetApi_rawExt`)!
+3. **Direct MR 128 `SfMemSafeAccelReachExtOk` Miss-Only Bridge
+   (`sfMemSafeAccelReachExtOk_v2Ext_of_cb`):**
+   - Takes `hCbMiss` (zero-side-effect miss-only callback over `SfV2AccelExtInv`) to discharge
+     MR 128's `SfMemSafeAccelReachExtOk cfg Ψ rawBase (SfV2AccelExtInv ...)` for direct plug-in
+     into `UnivV2AccelTcSafeTopBridge.lkSfV2Ad{Check,EnsureSort,IsProp,IsDefEq}_budgetApi_rawExt`.
+   - Live hit/miss `lk_sf_v2_accel_cb` goes through `SfV2MemSafeAccelReachExtEnvOk` /
+     `lkCpp0TryReduceAccelGated_v2_reachExtEnv_ok` (5-arg `lk_sf_v2_native_bin5_cb` total safety
+     and env-exposing MR 128 plug-in land in immediate follow-up `S2-D-Plug`).
 -/
 
 set_option autoImplicit false
@@ -1313,13 +1317,14 @@ theorem lkTcAccelDispatch_v2_reachExtEnv_ok (ro : RoState) (bins : List Verified
 
 /-! ## 3. Direct MR 128 `SfMemSafeAccelReachExtOk` Bridge over `SfV2AccelExtInv` -/
 
-/-- **Direct MR 128 `SfMemSafeAccelReachExtOk` Bridge over `SfV2AccelExtInv`
+/-- **Direct MR 128 `SfMemSafeAccelReachExtOk` Miss-Only Bridge over `SfV2AccelExtInv`
 (`sfMemSafeAccelReachExtOk_v2Ext_of_cb`):**
-proves MR 128's exact `SfMemSafeAccelReachExtOk cfg Ψ rawBase (SfV2AccelExtInv ...)` for any
-pinned non-null hook `hooks = cfg.hooks ≠ 0#64` whose `Ψ pAccelCb` cleanly returns `0#64`
-preserving `LkTwoZoneExtInv` and `SfV2AccelExtInv` (plugs directly into
-`UnivV2AccelTcSafeTopBridge.lkSfV2Ad{Check,EnsureSort,IsProp,IsDefEq}_budgetApi_rawExt` with
-`hooks ≠ 0#64`!). -/
+takes `hCbMiss` (a zero-side-effect miss-only `Ψ pAccelCb` callback over `SfV2AccelExtInv`) to
+discharge MR 128's `SfMemSafeAccelReachExtOk cfg Ψ rawBase (SfV2AccelExtInv ...)` for direct
+plug-in into `UnivV2AccelTcSafeTopBridge.lkSfV2Ad{Check,EnsureSort,IsProp,IsDefEq}_budgetApi_rawExt`
+with `hooks ≠ 0#64`. Live hit/miss `lk_sf_v2_accel_cb` goes through `SfV2MemSafeAccelReachExtEnvOk`
+/ `lkCpp0TryReduceAccelGated_v2_reachExtEnv_ok` (5-arg `lk_sf_v2_native_bin5_cb` total safety and
+env-exposing MR 128 plug-in land in immediate follow-up `S2-D-Plug`). -/
 theorem sfMemSafeAccelReachExtOk_v2Ext_of_cb (ro : RoState) (bins : List VerifiedNativeBin)
     (cfg : SfTcMemSafeCfg) (Ψ : CodeSpecEnv) (rawBase : AllocMap)
     {pAccelCb actx tcSt hkCfg mvTrig mctx nbTrig nbCtx pins np tbl singH

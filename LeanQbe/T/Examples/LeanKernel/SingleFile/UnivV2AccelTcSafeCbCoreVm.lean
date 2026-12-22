@@ -20,7 +20,7 @@ meta import LeanQbe.T.Native.Std3Guard
 `set_option autoImplicit false`, `XPost := False`, `<= std3`, `100%` direct `#assert_std3`,
 `0` `sorry`, `0` custom axioms, `0` `unsafe`, `0` `maxHeartbeats`, **ZERO** new
 `structure`/`inductive`/`class`/`abbrev .*Hyp` declarations!) unconditional CoreVM discharge of
-`SfV2JitExecSafe` (`lkSfCoreVmExecCb_total_safe_reach` & `sfV2JitExecSafe_corevm`) for real
+`SfV2JitExecSafe` (`lkSfCoreVmExecCbExt_total_safe_reach` & `sfV2JitExecSafe_corevm`) for real
 compiled `lk_sf_corevm_exec_cb` in `sfCanonΓL1 lkSfRtLiveMod ro`, preserving BOTH
 `LkDecodePreservesReach` AND `SfV2NewMpzOnly` with `0` leaks on every path!
 -/

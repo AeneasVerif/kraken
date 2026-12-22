@@ -39,9 +39,10 @@ bridges for V2 native acceleration:
    - `lkDecodeInv_nat_from_u64_reachMpz` & `lkDecodeInv_nat_from_sized_bytes_reachMpz`.
    - `lkDecodeInv_dec_fresh_mpz_eqH` (dropping a scalar or fresh 0-child MPZ via
      `lkDecExtUncondSpec` restores `H` identically!).
-3. **Unconditional CoreVM Discharge of `SfV2JitExecSafe` (`sfV2JitExecSafe_corevm`):**
-   - Proves real compiled `lk_sf_corevm_exec_cb` in `sfCanonΓL1 lkSfRtLiveMod ro` satisfies
-     `SfV2JitExecSafe` (both `LkDecodePreservesReach` AND `SfV2NewMpzOnly`!).
+3. **Extended CoreVM Spec & Canonical L1 Lifts (`lkSfCoreVmExecCbExtSpec`,
+   `sfCanonΓL1_has_dec_ext_uncond`, `sfCanonΓL1_has_corevm_exec_cb_ext`):**
+   - Packages the `lk_dec` and `lk_sf_corevm_exec_cb` Layer-1 lifts feeding
+     `UnivV2AccelTcSafeCbCoreVm`'s unconditional CoreVM discharge (`sfV2JitExecSafe_corevm`).
 -/
 
 set_option autoImplicit false

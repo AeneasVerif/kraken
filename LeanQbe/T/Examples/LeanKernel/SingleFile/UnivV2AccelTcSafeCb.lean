@@ -31,24 +31,22 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Wave-E6 V2 Unified Accelerator Callback & Live `lk_tc_accel_dispatch` Total Safety
-(`SingleFile/UnivV2AccelTcSafeCb`)
+# Wave-E6 V2 Mode-V & 4-Arg NativeBin Callback Capstones (`SingleFile/UnivV2AccelTcSafeCb`)
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
 `set_option autoImplicit false`, `XPost := False`, `<= std3`, `100%` direct `#assert_std3`,
 `0` `sorry`, `0` custom axioms, `0` `unsafe`, `0` `maxHeartbeats`, **ZERO** new
 `structure`/`inductive`/`class`/`abbrev .*Hyp` declarations!) total memory-safety proofs for:
 
-1. **V2 Mode-V Callback (`lkSfV2ModeVCb_total_safe`)** over `SfV2AccelCtxInv` supporting BOTH
+1. **Environment Depth Preservation (`sfV2EnvDepthOk_preserve`)** across denotation-preserving
+   decode steps.
+2. **V2 Mode-V Callback (`lkSfV2ModeVCb_total_safe`)** over `SfV2AccelCtxInv` supporting BOTH
    `CoreVM` AND any verified `JitWpX64` safe executor.
-2. **V2 4-Arg NativeBin Callback (`lkSfV2NativeBinCb_total_safe`)** on `[bvSolveVerifiedBin]`
+3. **V2 4-Arg NativeBin Callback (`lkSfV2NativeBinCb_total_safe`)** on `[bvSolveVerifiedBin]`
    over `SfV2AccelCtxInv` (`nbCtx = nbTrig + 56#64`) reusing MR 116 + MR 119 + Kissat!
-3. **Unified `lk_sf_v2_accel_cb` (`lkSfV2AccelCb_total_safe`)** composing 4-arg NB → 5-arg NB →
-   Mode-V/JIT inside `sfV2AccelCbEnv ro Ψ Γbase` over `SfV2AccelCtxInv`.
-4. **Live-Hook `lk_cpp0_try_reduce_accel_gated` & `lk_tc_accel_dispatch` over `SfV2AccelExtInv`:**
-   - `SfV2MemSafeAccelReachExtEnvOk`, `lkCpp0TryReduceAccelGated_v2_reachExtEnv_ok`,
-     `lkTcAccelDispatch_v2_reachExtEnv_ok`, AND direct MR 128 `SfMemSafeAccelReachExtOk` bridge
-     `sfMemSafeAccelReachExtOk_v2Ext_of_cb`!
+
+Unified `lk_sf_v2_accel_cb` and live-hook `lk_tc_accel_dispatch` live in
+`UnivV2AccelTcSafeDispatch`.
 -/
 
 set_option autoImplicit false
@@ -338,7 +336,6 @@ private theorem cb_modeV_postCheckProof
     {m4 : Mem 64} {Q : Post [i64]}
     (hrt0 : rt ≠ 0#64) (henv0 : envP ≠ 0#64) (hpm0 : pm ≠ 0#64)
     (hroNz : kind' = 2#32 → roH ≠ 0#64) (hbg1 : envData1.bag = envData.bag)
-    (hSlot1 : mctx + 64#64 ≠ 0#64) (hSlot2 : mctx + 72#64 ≠ 0#64)
     (hJitExec : ∀ (pN' iN' sL' : BitVec 64) (nP nI : Nat) (stJ : DecodeSt) (rootsJ : Bag)
         (F_exec : Mem 64 → Prop) (m0 : Mem 64) (K : Post [i32]),
       rt ≠ 0#64 → lkDecodeModel.den stJ pN' (.nat nP) → lkDecodeModel.den stJ iN' (.nat nI) →
@@ -494,7 +491,7 @@ private theorem cb_modeV_postCheckProof
        cell64 (mctx + 48#64) cs ⋆ cell64 (mctx + 80#64) u10 ⋆ cell64 (mctx + 88#64) u11 ⋆
        cell64 (mctx + 96#64) u12 ⋆ univPinArrayMem pins pes ⋆ F_nb ⋆ F)) m4 := by
     unfold lkSfModeVCtxMem lkSfWpTriggerMem at hm4; framecalc using hm4
-  refine lkSfV2ModeVRunJit_total_safe hrt0 hSlot1 hSlot2
+  refine lkSfV2ModeVRunJit_total_safe
     (fun m0 K hm0 hK => hJitExec pN iN sL progNat inBufNat st' _ _ m0 K
       hrt0 hpDen' hiDen' hm0 hK)
     (fun hk2 => let ⟨h1, h2, h3⟩ := hrEInfo hk2
@@ -948,7 +945,6 @@ theorem lkSfV2ModeVCb_total_safe {L1Mod L2PlainMod L2Mod : Module}
     (hMkLit : Γbase.Has "lk_cpp0_mk_nat_lit_expr" lkCpp0MkNatLitExprReachSpec)
     (hMkRes : Γbase.Has "lk_cpp0_mk_res_ok_pair_expr" lkDecMkResOkSpec)
     (hMkProd : Γbase.Has "lk_cpp0_mk_prod_nat_nat_expr" lkDecMkProdSpec)
-    (hSlot1 : mctx + 64#64 ≠ 0#64) (hSlot2 : mctx + 72#64 ≠ 0#64)
     (hJitExec : ∀ (pN iN sL : BitVec 64) (nP nI : Nat) (stJ : DecodeSt) (rootsJ : Bag)
         (F_exec : Mem 64 → Prop) (m0 : Mem 64) (K : Post [i32]),
       rt ≠ 0#64 → lkDecodeModel.den stJ pN (.nat nP) → lkDecodeModel.den stJ iN (.nat nI) →
@@ -1295,7 +1291,7 @@ theorem lkSfV2ModeVCb_total_safe {L1Mod L2PlainMod L2Mod : Module}
     (F := lkSfHookCfgMem hkCfg rsl ev pins np ⋆ univPinArrayMem pins pes ⋆ F_nb ⋆ F)
     (by rw [hbg1, ← hBagEq0]; framecalc using hm3)
     fun prfOk werr' st' ex' mvTc' mvEnv' m4 hprR' hEnvS' hMvSafe' hPrfOk hm4 =>
-      cb_modeV_postCheckProof hrt0 henv0 hpm0 hroNz hbg1 hSlot1 hSlot2 hJitExec hDen0 hRoots0
+      cb_modeV_postCheckProof hrt0 henv0 hpm0 hroNz hbg1 hJitExec hDen0 hRoots0
         hMvMeta hEnvStep1 hEnvDep1
         (hprR'.1.mono (fun _ h => h) fun q hq => by
           rcases hq with h | h | ⟨_, h⟩ | h

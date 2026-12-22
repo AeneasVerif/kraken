@@ -28,18 +28,22 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Wave-E6 V2 TC Adapters Direct MR 128 `SfL2BudgetApi` Bridge
+# Wave-E6 V2 TC Adapters MR 128 `SfL2BudgetApi` Bridge Helpers
 (`SingleFile/UnivV2AccelTcSafeTopBridgeBase`)
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
 `set_option autoImplicit false`, `XPost := False`, `<= std3`, `100%` direct `#assert_std3`,
 `0` `sorry`, `0` custom axioms, `0` `unsafe`, `0` `maxHeartbeats`, **ZERO** new
-`structure`/`inductive`/`class`/`abbrev .*Hyp` declarations!) direct plug-in of MR 128's
-`sfMpzBoundLe_budgetApi_7entries_rawExt` (`SfL2BudgetApi`, `fl = 128`) into ALL `4` V2 TC
-adapters (`lk_sf_v2_ad_check`, `lk_sf_v2_ad_ensure_sort`, `lk_sf_v2_ad_is_prop`,
-`lk_sf_v2_ad_is_def_eq`) over `sfV2AdTcEnv ro Ψ semL2 Γ₀` with **ZERO temporary TC hypotheses**
-and **ZERO open structures**, framing `SfV2AccelExtInv` (`extMono := sfV2AccelExtInv_mono`,
-`extFramed := sfV2AccelExtInv_framed`)!
+`structure`/`inductive`/`class`/`abbrev .*Hyp` declarations!) `14` bridge helper lemmas and
+definitions feeding `UnivV2AccelTcSafeTopBridge`:
+
+1. **Spatial / Framing Helpers (`sfV2AdBridge_tcMem_to_region120`,
+   `sfV2AdBridge_writeOptU32_step`, `sfV2AdBridge_extFramed_pre`).**
+2. **Extended Lifecycle Core WPs (`lkTcClearErrExtCoreSpec`/`_mono`/`lk_tc_clear_err_extCore_wp`,
+   `lkTcDestroyExtCoreSpec`/`_mono`/`lk_tc_destroy_extCore_wp`, `sfV2AdBridge_tcInit_mono`,
+   `sfV2AdBridge_extSem_has_lifecycle`).**
+3. **Adapter Pre-Invariant & MR 128 Reach-Clean Entry (`SfV2AdPreInv`, `sfV2AdMkCfg`,
+   `sfV2AdBridge_allocTc_to_reachCleanEx`).**
 -/
 
 set_option autoImplicit false

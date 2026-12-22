@@ -31,22 +31,19 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Wave-E6 V2 Proof Gates & Mode-V / 4-Arg NativeBin Callback Capstones
-(`SingleFile/UnivV2AccelTcSafeCbGates`)
+# Wave-E6 V2 Pass-1 `(64, 128)` Proof Gates (`SingleFile/UnivV2AccelTcSafeCbGates`)
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
 `set_option autoImplicit false`, `XPost := False`, `<= std3`, `100%` direct `#assert_std3`,
 `0` `sorry`, `0` custom axioms, `0` `unsafe`, `0` `maxHeartbeats`, **ZERO** new
-`structure`/`inductive`/`class`/`abbrev .*Hyp` declarations!) total memory-safety proofs for:
+`structure`/`inductive`/`class`/`abbrev .*Hyp` declarations!) total memory-safety proofs for the
+`4` shared Pass-1 `(64, 128)` proof-gate lemmas (used by `UnivV2AccelTcSafeCb`):
 
-1. **Shared Pass-1 `(64, 128)` Proof Gates (`lkSfV2ModeVCheckProofSpec_total_safe`,
-   `lkSfV2NbVerifyExpTySpec_total_safe`, `lkSfV2NbMkExpectedType_7w_total_safe`,
-   `lkSfV2NbCheckProofSpec_total_safe`).**
-2. **Complete V2 Mode-V Callback (`lkSfV2ModeVCb_total_safe`)** over `SfV2AccelCtxInv` supporting
-   BOTH `CoreVM` AND any verified `JitWpX64` safe executor.
-3. **Complete V2 4-Arg NativeBin Callback (`lkSfV2NativeBinCb_total_safe`)** on
-   `[bvSolveVerifiedBin]` over `SfV2AccelCtxInv` (`nbCtx = nbTrig + 56#64`, faithful to
-   `KernelV2.lean:1705,1719`), reusing MR 116 + MR 119 + Kissat unconditional!
+1. `lkSfV2ModeVCheckProofSpec_total_safe` (Mode-V proof gate over `SfTcCoreTotalSafe` +
+   `SfDeqAfterChkSafe`).
+2. `lkSfV2NbVerifyExpTySpec_total_safe` (NativeBin expected-type verification gate).
+3. `lkSfV2NbMkExpectedType_7w_total_safe` (7-word `LkSfNativeBinTrig` expected-type builder).
+4. `lkSfV2NbCheckProofSpec_total_safe` (4-arg NativeBin proof gate).
 -/
 
 set_option autoImplicit false

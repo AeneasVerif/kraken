@@ -24,7 +24,7 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Wave-E6 V2 Mode-V & 4-Arg NativeBin Callback Total Memory Safety
+# Wave-E6 V2 Mode-V `run_jit` & Trigger Preservation Helpers
 (`SingleFile/UnivV2AccelTcSafeCbModes`)
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
@@ -32,22 +32,15 @@ meta import LeanQbe.T.Native.Std3Guard
 `0` `sorry`, `0` custom axioms, `0` `unsafe`, `0` `maxHeartbeats`, **ZERO** new
 `structure`/`inductive`/`class`/`abbrev .*Hyp` declarations!) total memory-safety proofs for:
 
-1. **Parametric V2 Mode-V `run_jit` (`lkSfV2ModeVRunJit_total_safe`,
+1. **Trigger Adjacent-Cell Preservation (`lkSfNbRecognizeTriggerRealSpec_pres_cell64`):**
+   - Preserves `cell64 (nbTrig + 56#64) tcSt` (first word of `nbCtx = nbTrig + 56#64`) across
+     `lkSfNbRecognizeTriggerRealSpec` for 4-arg NativeBin recognition in `UnivV2AccelTcSafeCb`.
+2. **Parametric V2 Mode-V `run_jit` (`lkSfV2ModeVRunJit_total_safe`,
    `lkSfV2ModeVRunJit_corevm_total_safe`, `lkSfV2ModeVRunJit_of_jitExecSafe`):**
    - Supports BOTH `lk_sf_corevm_exec_cb` (via `lkSfCoreVmExecCb_total_safe` or
      `sfV2JitExecSafe_corevm`) AND any verified `JitWpX64` safe executor!
-2. **V2 Pass-1 `(64, 128)` Proof Gates (`lkSfV2ModeVCheckProofSpec_total_safe`,
-   `lkSfV2NbVerifyExpTySpec_total_safe`, `lkSfV2NbCheckProofSpec_total_safe`):**
-   - Shared `v2_proofGatePostExp_total_safe` over `SfTcCoreTotalSafe` + `SfDeqAfterChkSafe`!
-3. **Complete V2 Mode-V Callback (`lkSfV2ModeVCb_total_safe`):**
-   - Reuses MR 119's `lkRoRecognizeWpTrigger_mObj_rooted_total_safe`,
-     `lkSfCheckExprStd3_decode_total_safe`, `lkSfVerifyEnvPinned_snapEnv_total_safe`, over
-     `SfV2AccelCtxInv`!
-4. **Complete V2 4-Arg NativeBin Callback (`lkSfV2NativeBinCb_total_safe`):**
-   - Reuses MR 116 + MR 119's `lkSfNbRecognizeTrigger_decode_rooted_total_safe`,
-     `lkSfNbRunBin_decode_mem_total_safe`, and Kissat's unconditional
-     `bvSolve_universal_qbe3WpSingleton` + `bvSolve_universal_alignedSlabIndep_uncond` over
-     `SfV2AccelCtxInv` (`nbCtx = nbTrig + 56#64` matching `KernelV2.lean:1705,1719`)!
+   - Proof-gate lemmas live in `UnivV2AccelTcSafeCbGates`; full Mode-V and 4-arg NativeBin
+     callbacks live in `UnivV2AccelTcSafeCb`.
 -/
 
 set_option autoImplicit false
@@ -766,7 +759,6 @@ theorem lkSfV2ModeVRunJit_total_safe {Ψ : CodeSpecEnv}
     {rt wctx cbCtx trBuf pN iN sL pExec a1 a2 rH pH : BitVec 64} {kind : BitVec 32}
     {rE pE : LkExpr}
     {st : DecodeSt} {roots : Bag} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]}
-    (hrt0 : rt ≠ 0#64) (hSlot1 : cbCtx + 64#64 ≠ 0#64) (hSlot2 : cbCtx + 72#64 ≠ 0#64)
     (hJitExec : ∀ (m0 : Mem 64) (K : Post [i32]),
       (lkDecodeModel.inv rt st roots ⋆
        cell64 (cbCtx + 64#64) 0#64 ⋆ cell64 (cbCtx + 72#64) 0#64 ⋆
@@ -814,7 +806,6 @@ theorem lkSfV2ModeVRunJit_total_safe {Ψ : CodeSpecEnv}
       else Q (res, ()) m') :
     lkCps (lkSfModeVRunJitSpec Ψ lkDecReachSpec lkDecMkResOkSpec lkDecMkProdSpec)
       (rt, wctx, cbCtx, kind, ()) Q m := by
-  have _ := hrt0; have _ := hSlot1; have _ := hSlot2
   refine ⟨trBuf, pN, iN, sL, pExec, a1, a2, _, by framecalc using hm, fun m1 hm1 => ?_⟩
   let F_exec : Mem 64 → Prop :=
     cell64 (cbCtx + 16#64) trBuf ⋆ cell64 (cbCtx + 24#64) rH ⋆
@@ -972,7 +963,7 @@ theorem lkSfV2ModeVRunJit_corevm_total_safe {L1Mod : Module} {ro : RoState}
       else Q (res, ()) m') :
     lkCps (lkSfModeVRunJitSpec (sfCoreVmCodeSpec (sfCanonΓL1 L1Mod) ro)
       lkDecReachSpec lkDecMkResOkSpec lkDecMkProdSpec) (rt, wctx, cbCtx, kind, ()) Q m := by
-  refine lkSfV2ModeVRunJit_total_safe hrt0 hSlot1 hSlot2 (fun m0 K hm0 hK => ?_)
+  refine lkSfV2ModeVRunJit_total_safe (fun m0 K hm0 hK => ?_)
     hrHDen hpDen hpR hpGnd hm hOut
   refine ⟨rfl, rfl, hExecAddr,
     hL1Le _ _ _ _ _ _ _ (sfCanonΓL1_has_corevm_exec_cb ro hndRt _ m0 _ _ ?_)⟩
@@ -1065,7 +1056,7 @@ theorem lkSfV2ModeVRunJit_of_jitExecSafe {Ψ : CodeSpecEnv}
       else Q (res, ()) m') :
     lkCps (lkSfModeVRunJitSpec Ψ lkDecReachSpec lkDecMkResOkSpec lkDecMkProdSpec)
       (rt, wctx, cbCtx, kind, ()) Q m :=
-  lkSfV2ModeVRunJit_total_safe hrt0 hSlot1 hSlot2
+  lkSfV2ModeVRunJit_total_safe
     (fun m0 K hm0 hK =>
       hJitSafe pN iN sL (cbCtx + 64#64) (cbCtx + 72#64) nProg nIn st roots _ m0 K
         hrt0 hSlot1 hSlot2 hFr hProg hIn hm0 fun ret rcN bufN st' ex' m' hpr _ hR hB hm' =>
