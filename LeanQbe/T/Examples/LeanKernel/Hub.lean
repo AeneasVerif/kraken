@@ -206,6 +206,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.KernelV3
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.KernelV3Budget
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.KernelV3HighFuel
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.KernelV3Opaque
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.KernelV4
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.KissatWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.MutationTest
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinCb
@@ -216,6 +217,8 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinWpCore
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.SimpleInductV2
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.SimpleInductV3
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.SimpleInductV3Nested
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.SimpleInductV4
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.SimpleInductV4Core
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpDet
