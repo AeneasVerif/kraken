@@ -484,6 +484,22 @@
 | `src/kernel/environment.cpp:275-307` | Stage-3 budgeted single-file drivers propagating `budget_packed` (`rec_depth <= 128`, default `fuel = 256`, probe cap `<= 65536`) through BOTH normal decls AND `lk_sf_v3_add_inductive_budget` (preserving `LKSF` v1/v2 `IndFlags`, `depth <= 512`, `M = 0`, `<= std3`, Mode-V + `.data.rel.ro` NativeBin, and `leaked == 0` arena teardown) | `lk_sf_v3b_check_decl_hooks`, `lk_sf_v3b_check_decls_budget`, `lk_sf_v3b_check_file_from_empty_budget`, `lk_sf_v3b_check_file_mode_v_with_jit`, `lk_sf_v3b_check_file_mode_v_budget`, `lk_sf_v3b_run_arena_decoded`, `lk_sf_v3b_check_arena_native`, `lk_sf_v3b_check_single_file_std3_budget`, `lk_sf_v3b_check_single_file_std3` | `Adapted` | `[DIV-ALLOC]`, `[DIV-EXN]`, `[DIV-ACCEL]`, `[DIV-STD3-CACHE]` |
 
 
+#### `SingleFile/SimpleInductV3Nested.lean` (19 fns) — Stage-3 safe `List`/`Array`-nested single-inductive handler (extends `SimpleInductV3`, zero Layer-3a dependency)
+
+| Upstream File & Lines (`@ 6cb9bf8b09`) | Upstream Function / Role | LeanKernel Function(s) | Status | Divergence Tags |
+|---|---|---|---|---|
+| `src/kernel/inductive.cpp:880-1180` | Canonical `List`/`Array` verification, nested container setup, strict field classification (`non-rec`/`direct-rec`/`Array I`/`List I`), ctor validation, and `InductiveVal`/`ConstructorVal` registration (`numNested` = 1 or 2) | `lk_v3n_is_type_param`, `lk_v3n_is_c1_bvar`, `lk_v3n_env_has_canon_list`, `lk_v3n_env_has_canon_array`, `lk_v3n_init_containers`, `lk_v3n_classify_field`, `lk_v3n_check_ctors`, `lk_v3n_declare_ind_ctors` | `Adapted` | `[DIV-EXN]`, `[DIV-ALLOC]` |
+| `src/kernel/inductive.cpp:1181-1356` | Restored multi-motive recursor (`I.rec`, `I.rec_1`, `I.rec_2`) minor/rule builders, defensive TC type & reduction self-checks, atomic rollback, and Stage-3 budgeted entrypoint | `lk_v3n_mk_rec_pre`, `lk_v3n_wrap_rhs`, `lk_v3n_build_ctor_minor`, `lk_v3n_build_aux_minors`, `lk_v3n_build_ctor_rule`, `lk_v3n_build_aux_rules`, `lk_v3n_add_one_rec`, `lk_v3n_check_one_lhs`, `lk_v3n_declare_and_check_recs`, `lk_v3n_destroy`, `lk_sf_v3n_add_inductive_budget` | `Adapted` | `[DIV-EXN]`, `[DIV-ALLOC]`, `[DIV-STD3-CACHE]` |
+
+
+#### `SingleFile/KernelV3Opaque.lean` (17 fns) — Stage-3 safe-opaque (`LK_DECL_OPAQUE`) + `List`/`Array`-nested single-file kernel driver
+
+| Upstream File & Lines (`@ 6cb9bf8b09`) | Upstream Function / Role | LeanKernel Function(s) | Status | Divergence Tags |
+|---|---|---|---|---|
+| `src/kernel/declaration.cpp:1-250` | Large-closure `LKSF` v1/v2 (`"LKS2"` + `IndFlags` + `LK_DECL_OPAQUE`) decoder (`<= 262144` names/levels/decls, `<= 2097152` exprs, reverse teardown) | `lk_sf_v3o_dec_decl_one`, `lk_sf_v3o_decode_file` | `Deviation` | `[DIV-ALLOC]`, `[DIV-EXN]` |
+| `src/kernel/environment.cpp:209-307` | Stage-3 budgeted TC callbacks (default `(128, 256)`, probe caps `(512, 262144)`), `<= std3` + safe `LK_DECL_OPAQUE` gate (`UnivV3SafeOpaqueWp.LkDeclStd3GateV3Ok`), and unified drivers routing inductives through `lk_sf_v3n_add_inductive_budget` | `lk_sf_v3o_alloc_tc`, `lk_sf_v3o_ad_check`, `lk_sf_v3o_ad_ensure_sort`, `lk_sf_v3o_ad_is_prop`, `lk_sf_v3o_ad_is_def_eq`, `lk_sf_v3o_check_std3_decl`, `lk_sf_v3o_check_decl_hooks`, `lk_sf_v3o_check_decls_budget`, `lk_sf_v3o_check_file_from_empty_budget`, `lk_sf_v3o_check_file_mode_v_with_jit`, `lk_sf_v3o_check_file_mode_v_budget`, `lk_sf_v3o_run_arena_decoded`, `lk_sf_v3o_check_arena_native`, `lk_sf_v3o_check_single_file_std3_budget`, `lk_sf_v3o_check_single_file_std3` | `Adapted` | `[DIV-ALLOC]`, `[DIV-EXN]`, `[DIV-ACCEL]`, `[DIV-STD3-CACHE]` |
+
+
 #### `SingleFile/UnivKernelV2SmokeTest.lean` (6 fns) — Test-only `FastInterp.RB64` Kissat UNSAT `20` & budget-probe harness for `KernelV2`
 
 | Upstream File & Lines (`@ 6cb9bf8b09`) | Upstream Function / Role | LeanKernel Function(s) | Status | Divergence Tags |
