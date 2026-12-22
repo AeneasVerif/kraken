@@ -30,8 +30,8 @@ meta import LeanQbe.T.Native.Std3Guard
    preserves `WFStd3CastB`, `TrEnvCastB`, `EnvFreshAligned`, `EnvModel` (both via
    `wfStd3CastB_addSafeOpaque` and `envModel_addSafeOpaque_sound`), AND `Sort 0..8` consistency
    (`¬ ∃ t, HasTypeCastB ... False` and `¬ ∃ t, HasTypeB ... False`)!
-2. `LkDeclStd3GateV3Ok` accepts both safe opaques while rejecting unsafe (`isUnsafe = true`) and
-   `Quot`-shadowing opaques.
+2. `LkDeclStd3GateV3Ok` accepts all three safe opaques (`M = 0` on type and value) while rejecting
+   unsafe (`isUnsafe = true`) and `Quot`-shadowing opaques.
 3. Real compiled V2 callbacks `lk_sf_v2_ad_check.body`, `lk_sf_v2_ad_ensure_sort.body`, and
    `lk_sf_v2_ad_is_def_eq.body` execute safely (`XPost := False`) on concrete finite `Mem 64`!
 -/
@@ -159,6 +159,11 @@ public section
 @[expose] def witBud3 : VBudget :=
   budSafeOpaque witBud2 witStrAppendVName (fun _ => True)
 
+@[expose] def witLkEnv3 : LkEnv :=
+  ⟨(witStrAppendOv.toConstantVal.name, .opaqueInfo witStrAppendOv) ::
+    (witStringOv.toConstantVal.name, .opaqueInfo witStringOv) ::
+    (witIdPropOv.toConstantVal.name, .opaqueInfo witIdPropOv) :: witFalseEnvA.constants, false, 0⟩
+
 private theorem lkName_str1_ne {a b : String} (h : a ≠ b) : lkStrName1 a ≠ lkStrName1 b :=
   fun heq => VName.mkStr1_ne_of_ne h (congrArg lkNameToVName heq)
 
@@ -243,23 +248,30 @@ proves end-to-end with ZERO open hypotheses that extending `False : Prop` sequen
 1. `opaque idProp : Prop → Prop := fun p => p`
 2. `opaque String : Type 0 := Prop`
 3. `opaque String.Internal.append : String → String → String := fun s _ => s`
-(all accepted by `LkDeclStd3GateV3Ok` with `M = 0`, while unsafe / `Quot`-shadowing opaques are
-rejected) preserves `WFStd3CastB`, `TrEnvCastB`, `EnvModel` (both via `wfStd3CastB_addSafeOpaque`
-and direct `Spec/ModelQuot.lean: envModel_addThmOrOpaq`), AND `Sort 0..8` consistency
-(`¬ ∃ t, HasTypeCastB ... False` and `¬ ∃ t, HasTypeB ... False`)! -/
+(all three accepted by `LkDeclStd3GateV3Ok` with `M = 0` on type and value, while unsafe /
+`Quot`-shadowing opaques are rejected) preserves `WFStd3CastB`, `TrEnvCastB`, `EnvFreshAligned`,
+`EnvModel` (both via `wfStd3CastB_addSafeOpaque` and direct `envModel_addThmOrOpaq`), AND
+`Sort 0..8` consistency (`¬ ∃ t, HasTypeCastB ... False` and `¬ ∃ t, HasTypeB ... False`)! -/
 theorem wit_v3_safe_opaque_soundness_zero_hyp :
     LkDeclStd3GateV3Ok 16 (fun _ => none) LkDecodeEnvData.empty (.opaqueDecl witIdPropOv) ∧
+    LkDeclStd3GateV3Ok 16 (fun _ => none) LkDecodeEnvData.empty (.opaqueDecl witStringOv) ∧
     LkDeclStd3GateV3Ok 16 (fun _ => none) LkDecodeEnvData.empty (.opaqueDecl witStrAppendOv) ∧
     ¬ LkDeclStd3GateV3Ok 16 (fun _ => none) LkDecodeEnvData.empty
         (.opaqueDecl { witStrAppendOv with isUnsafe := true }) ∧
     ¬ LkDeclStd3GateV3Ok 16 (fun _ => none) LkDecodeEnvData.empty
         (.opaqueDecl { witIdPropOv with
           toConstantVal := { witIdPropOv.toConstantVal with name := lkStrName1 "Quot" } }) ∧
+    (lkMDataDepth witIdPropOv.toConstantVal.type = 0 ∧
+     lkMDataDepth witIdPropOv.value = 0) ∧
+    (lkMDataDepth witStringOv.toConstantVal.type = 0 ∧
+     lkMDataDepth witStringOv.value = 0) ∧
     (lkMDataDepth witStrAppendOv.toConstantVal.type = 0 ∧
      lkMDataDepth witStrAppendOv.value = 0) ∧
     WFStd3CastB (fun k => k ≤ 8) witBud1 witBud1 witEnv1 witBaseOc ∧
     WFStd3CastB (fun k => k ≤ 8) witBud2 witBud2 witEnv2 witBaseOc ∧
     WFStd3CastB (fun k => k ≤ 8) witBud3 witBud3 witEnv3 witBaseOc ∧
+    TrEnvCastB (fun k => k ≤ 8) witBud3 witBud3 witEnv3 witBaseOc witLkEnv3 ∧
+    EnvFreshAligned witLkEnv3 witEnv3 ∧
     (∃ M3, EnvModel boundedHierarchy8 witBud3 witEnv3 M3) ∧
     (¬ ∃ t, HasTypeCastB (fun k => k ≤ 8) witBud3 witEnv3 witBaseOc 0 (fun _ => 0) [] t
       (.const stdFalseName [])) ∧
@@ -365,7 +377,7 @@ theorem wit_v3_safe_opaque_soundness_zero_hyp :
       change witStrAppendVVal.hasConst (fun n => (witEnv2.constants n).isNone) = false
       simp [witStrAppendVVal, VExpr.hasConst, hStrConst'])
     (fun us hl hok => isDefEqB_to_castB (hVal3B us hl hok))
-  obtain ⟨_, hWf3, _, _, ⟨M3, hM3⟩, hCons3Cast⟩ := hStep3
+  obtain ⟨_, hWf3, hTr3, hAl3, ⟨M3, hM3⟩, hCons3Cast⟩ := hStep3
   -- 4. Also exercise `envModel_addSafeOpaque_sound` (`envModel_addThmOrOpaq`) for `HasTypeB`
   obtain ⟨hCl2, hUses2, _, M2, hM2, _, hHooks2, _, _⟩ :=
     wfStd3CastB_model_exists_cast boundedHierarchy8 hWf2
@@ -399,11 +411,13 @@ theorem wit_v3_safe_opaque_soundness_zero_hyp :
   have hCons3B := hEM3.2.2 hEnv2F hCanF2
   have hRej := lkDeclStd3GateV3Ok_rejects_unsafe (maxDepth := 16)
     (H := fun _ => none) (envD := LkDecodeEnvData.empty)
-  have hM0 := lkSafeOpaqueOk_no_mdata witStrAppend_safeOk
-  exact ⟨witIdProp_safeOk, witStrAppend_safeOk,
+  have hM0_1 := lkSafeOpaqueOk_no_mdata witIdProp_safeOk
+  have hM0_2 := lkSafeOpaqueOk_no_mdata witString_safeOk
+  have hM0_3 := lkSafeOpaqueOk_no_mdata witStrAppend_safeOk
+  exact ⟨witIdProp_safeOk, witString_safeOk, witStrAppend_safeOk,
     hRej.1 _ rfl, hRej.2.1 _ (fun h => h.1 rfl),
-    ⟨hM0.1, hM0.2.2.1⟩, hWf1, hWf2, hWf3, ⟨M3, hM3⟩,
-    hCons3Cast hEnv2F, hCons3B⟩
+    ⟨hM0_1.1, hM0_1.2.2.1⟩, ⟨hM0_2.1, hM0_2.2.2.1⟩, ⟨hM0_3.1, hM0_3.2.2.1⟩,
+    hWf1, hWf2, hWf3, hTr3, hAl3, ⟨M3, hM3⟩, hCons3Cast hEnv2F, hCons3B⟩
 
 /-! ## 3. Concrete `0`-Hypothesis (`isForall = false`) V2 Callback Execution Witness -/
 
@@ -508,6 +522,7 @@ end
 #assert_std3 witBud2
 #assert_std3 witEnv3
 #assert_std3 witBud3
+#assert_std3 witLkEnv3
 #assert_std3 wit_v3_safe_opaque_soundness_zero_hyp
 #assert_std3 witV2CbEnv
 #assert_std3 wit_v3_safe_opaque_v2_callbacks_zero_hyp
