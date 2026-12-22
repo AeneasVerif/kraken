@@ -153,9 +153,10 @@ def genSeed (avx512 : Bool := false) : GenM String := do
   -- otherwise see only zeros.
   return s!"{movabs}\nmovq {r}, -16(%rsp)\nmovq {r}, -8(%rsp)\nmovups -16(%rsp), %xmm{← nextNat 16}"
 
--- APX is always excluded; AVX-512 is excluded by default because native hosts may lack it,
--- and enabled when `--avx512` is passed to `--generate`.
-def fuzzConfig (avx512 : Bool := false) : FuzzConfig MachineData StatusFlags StateSummary where
+-- APX is always excluded; AVX-512 is excluded by default because native hosts may lack it
+-- (enabled with `--avx512`), while VPCLMULQDQ is included by default (excluded with `--no-vpclmulqdq`).
+def fuzzConfig (avx512 : Bool := false) (vpclmulqdq : Bool := true) :
+    FuzzConfig MachineData StatusFlags StateSummary where
   initData := initData
   getStatus := (·.status)
   setStatus s status := { s with status }
@@ -171,16 +172,22 @@ def fuzzConfig (avx512 : Bool := false) : FuzzConfig MachineData StatusFlags Sta
   genInstr := Kraken.X64.ATT.instr <$> gen
   runAssembler path := IO.Process.output {
     cmd := "as",
-    args := #[if avx512 then "-march=+noapx_f" else "-march=+noapx_f+noavx512f", "-o", "/dev/null", path.toString]
+    args := #[
+      "-march=+noapx_f" ++ (if avx512 then "" else "+noavx512f")
+        ++ (if vpclmulqdq then "" else "+novpclmulqdq"),
+      "-o", "/dev/null", path.toString
+    ]
   }
   genSeed := genSeed avx512
   defineAllFlagsInstr := "addq %rax, %rax"
 
 public def main (args : List String) : IO UInt32 := do
-  let (avx512, args) := match args with
-    | "--avx512" :: rest => (true, rest)
-    | _ => (false, args)
-  if let some code ← (fuzzConfig avx512).handleCli? args then return code
+  let rec parseFlags (avx512 vpclmulqdq : Bool) : List String → Bool × Bool × List String
+    | "--avx512" :: rest => parseFlags true vpclmulqdq rest
+    | "--no-vpclmulqdq" :: rest => parseFlags avx512 false rest
+    | rest => (avx512, vpclmulqdq, rest)
+  let (avx512, vpclmulqdq, args) := parseFlags false true args
+  if let some code ← (fuzzConfig avx512 vpclmulqdq).handleCli? args then return code
 
   if args.isEmpty then return 1
 

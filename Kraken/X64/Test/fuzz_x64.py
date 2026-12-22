@@ -13,6 +13,8 @@ if __name__ == "__main__":
     p = make_parser(__doc__)
     p.add_argument("--avx512", action="store_true",
                    help="include AVX-512 instructions in the pool and seed zmm0..31")
+    p.add_argument("--no-vpclmulqdq", action="store_true",
+                   help="exclude VPCLMULQDQ instructions from the pool (256/512-bit and EVEX vpclmulqdq)")
     p.add_argument("--sde", action="store_true",
                    help="run generated binaries under Intel SDE (tool/sde/sde64 -gnr)")
     args = p.parse_args()
@@ -23,9 +25,14 @@ if __name__ == "__main__":
     else:
         if args.avx512 and not asm_tests.HAS_AVX512:
             sys.exit("Host CPU lacks AVX-512F; pass --sde to run AVX-512 fuzzing under Intel SDE.")
+        if not args.no_vpclmulqdq and not asm_tests.HAS_VPCLMULQDQ:
+            sys.exit("Host CPU lacks VPCLMULQDQ; pass --no-vpclmulqdq or --sde.")
         emu_cmd = ()
+    generate_args = tuple(
+        flag for enabled, flag in ((args.avx512, "--avx512"), (args.no_vpclmulqdq, "--no-vpclmulqdq")) if enabled
+    )
     sys.exit(run_fuzzer(
         asm_tests, as_cmd=["as"], ld_cmd=["ld"], emu_cmd=emu_cmd,
-        generate_args=("--avx512",) if args.avx512 else (),
+        generate_args=generate_args,
         args=args,
     ))
