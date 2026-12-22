@@ -34,13 +34,181 @@ open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open LeanQbe.T.FC.Ext
-open LeanQbe.T.C0Grind
 open LeanQbe.T.Std.BigNum
 open LeanQbe.T.Std.BigNum.Proofs
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Src.FmpzMpoly
 open LeanQbe.T.Examples.Flint.Spec
-open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext
+
+/-! ## 0. Zero-Solver Arithmetic, Logic & Bundled-Frame Helpers -/
+
+private theorem sh_sub_add_sub {a b c : Nat} (hab : a ≤ b) (hbc : b ≤ c) :
+    (b - a) + (c - b) = c - a := by
+  have h : a + ((b - a) + (c - b)) = a + (c - a) := by
+    rw [← Nat.add_assoc, Nat.add_sub_of_le hab, Nat.add_sub_of_le hbc,
+      Nat.add_sub_of_le (Nat.le_trans hab hbc)]
+  exact Nat.add_left_cancel h
+
+private theorem sh_sub2_lt {n : Nat} (h : 1 < n) : n - 2 < n - 1 :=
+  Nat.sub_lt_sub_left h (by decide)
+
+private theorem sh_sub2_lt_self {n : Nat} (h : 1 < n) : n - 2 < n :=
+  Nat.lt_trans (sh_sub2_lt h) (Nat.sub_lt (Nat.lt_trans (by decide) h) (by decide))
+
+private theorem sh_sub1_sub1 (n : Nat) : n - 1 - 1 = n - 2 := by
+  rw [Nat.sub_sub]
+
+private theorem sh_lt_of_add_eq {a b c : Nat} (h : a + b = c) :
+    a ≤ c := h ▸ Nat.le_add_right a b
+
+private theorem sh_mul8_le64_56 {a b : Nat} (h : a ≤ b) (hb : b < 2 ^ 56) : 8 * a ≤ 2 ^ 64 :=
+  Nat.le_trans (Nat.mul_le_mul_left 8 (Nat.le_of_lt (Nat.lt_of_le_of_lt h hb))) (by decide)
+
+private theorem sh_lt64_of_le_lt56 {a b c : Nat} (h1 : a ≤ b) (h2 : b ≤ c) (hc : c < 2 ^ 56) :
+    a < 2 ^ 64 :=
+  fk_lt64_56 (Nat.lt_of_le_of_lt (Nat.le_trans h1 h2) hc)
+
+private theorem sh_le_of_add_le {a b c : Nat} (h : a + b ≤ c) : a ≤ c :=
+  Nat.le_trans (Nat.le_add_right a b) h
+
+private theorem sh_le_sub_of_add_le {a b c : Nat} (h : a + b ≤ c) : b ≤ c - a := by
+  rw [Nat.add_comm] at h; exact Nat.le_sub_of_add_le h
+
+private theorem sh_add_sub_add_cancel {a b c : Nat} (h : a ≤ b) :
+    a + (b - a + c) = b + c := by
+  rw [← Nat.add_assoc, Nat.add_sub_of_le h]
+
+private theorem sh_add_mul4_eq {a b c : Nat} (h : a + b = c) :
+    4 * a + 4 * b = 4 * c := by
+  rw [← Nat.mul_add, h]
+
+private theorem sh_merge_k_le {left mid right i j : Nat}
+    (hli : left ≤ i) (him : i ≤ mid) (hmj : mid ≤ j) (hjr : j ≤ right) :
+    left + (i - left) + (j - mid) ≤ right := by
+  rw [Nat.add_sub_of_le hli]
+  have h1 : i + (j - mid) ≤ mid + (j - mid) := Nat.add_le_add_right him _
+  rw [Nat.add_sub_of_le hmj] at h1
+  exact Nat.le_trans h1 hjr
+
+private theorem sh_merge_k_lt_left {left mid right i j : Nat}
+    (hli : left ≤ i) (hi : i < mid) (hmj : mid ≤ j) (hjr : j ≤ right) :
+    left + (i - left) + (j - mid) < right := by
+  rw [Nat.add_sub_of_le hli]
+  have h1 : i + (j - mid) < mid + (j - mid) := Nat.add_lt_add_right hi _
+  rw [Nat.add_sub_of_le hmj] at h1
+  exact Nat.lt_of_lt_of_le h1 hjr
+
+private theorem sh_merge_k_lt_right {left mid right i j : Nat}
+    (hli : left ≤ i) (him : i ≤ mid) (hmj : mid ≤ j) (hj : j < right) :
+    left + (i - left) + (j - mid) < right := by
+  rw [Nat.add_sub_of_le hli]
+  have h1 : i + (j - mid) ≤ mid + (j - mid) := Nat.add_le_add_right him _
+  rw [Nat.add_sub_of_le hmj] at h1
+  exact Nat.lt_of_le_of_lt h1 hj
+
+private theorem sh_merge_k_succ_left {left mid i j : Nat} (hli : left ≤ i) :
+    left + (i - left) + (j - mid) + 1 = left + (i + 1 - left) + (j - mid) := by
+  rw [Nat.add_sub_of_le hli, Nat.add_sub_of_le (Nat.le_trans hli (Nat.le_succ i)),
+    Nat.add_right_comm]
+
+private theorem sh_merge_k_succ_right {left mid i j : Nat} (hmj : mid ≤ j) :
+    left + (i - left) + (j - mid) + 1 = left + (i - left) + (j + 1 - mid) := by
+  rw [Nat.add_assoc, ← Nat.sub_add_comm hmj]
+
+private theorem sh_int_merge_left {a b c d e s : Int}
+    (h1 : b = c + d) (h2 : a + b + e = s) : (a + c) + d + e = s := by
+  rw [Int.add_assoc a c d, ← h1]; exact h2
+
+private theorem sh_int_merge_right {a b c d e s : Int}
+    (h1 : e = c + d) (h2 : a + b + e = s) : (a + c) + b + d = s := by
+  rw [h1] at h2
+  rw [Int.add_right_comm a c b, Int.add_assoc (a + b) c d]; exact h2
+
+private theorem sh_int_cancel_zero {a b c d s : Int}
+    (h : (a + b) + (c + d) = s) (hz : b + c = 0) : a + d = s := by
+  rw [Int.add_assoc, ← Int.add_assoc b c d, hz, Int.zero_add] at h; exact h
+
+private theorem sh_int_cancel_skip {a d s : Int}
+    (h : (a + 0) + (0 + d) = s) : a + d = s := by
+  rw [Int.add_zero, Int.zero_add] at h; exact h
+
+private theorem sh_int_upd_hit {a b c d s : Int}
+    (h : (a + b) + (c + d) = s) : (a + (b + c)) + d = s := by
+  rw [Int.add_assoc a (b + c) d, Int.add_assoc b c d, ← Int.add_assoc a b]; exact h
+
+private theorem sh_int_upd_skip {a d s : Int}
+    (h : (a + 0) + (0 + d) = s) : (a + 0) + d = s := by
+  rw [Int.zero_add] at h; exact h
+
+private theorem sh_align8_ge (n : Nat) : n ≤ ((n + 7) / 8) * 8 := by
+  have hmod : (n + 7) % 8 ≤ 7 := Nat.le_of_lt_succ (Nat.mod_lt (n + 7) (by decide))
+  have hle : n + 7 ≤ 8 * ((n + 7) / 8) + 7 := by
+    have h := Nat.add_le_add_left hmod (8 * ((n + 7) / 8))
+    rwa [Nat.div_add_mod] at h
+  rw [Nat.mul_comm]; exact Nat.le_of_add_le_add_right hle
+
+private theorem sh_align8_mul4_le64 {m : Nat} (h : 4 * m < 2 ^ 64) :
+    ((4 * m + 7) / 8) * 8 ≤ 2 ^ 64 := by
+  have hm : m < 2 ^ 62 := Nat.lt_of_mul_lt_mul_left (a := 4) (by exact h)
+  have h1 : 4 * (m + 1) ≤ 2 ^ 64 := Nat.mul_le_mul_left 4 (Nat.succ_le_of_lt hm)
+  have h2 : 4 * m + 7 ≤ 2 ^ 64 + 3 := by
+    rw [show 4 * m + 7 = 4 * (m + 1) + 3 by rw [Nat.mul_add, Nat.mul_one, Nat.add_assoc]]
+    exact Nat.add_le_add_right h1 3
+  exact Nat.le_trans (Nat.mul_le_mul_right 8 (Nat.div_le_div_right h2)) (by decide)
+
+private theorem sh_conserves_alloc_te {A B C D E F : Prop}
+    (h1 : D ↔ A) (h2 : E ↔ B ∨ C) (h3 : F ↔ D ∨ E) :
+    ((A ∨ B) ∨ C) ↔ F := by
+  constructor
+  · rintro ((ha | hb) | hc)
+    · exact h3.mpr (Or.inl (h1.mpr ha))
+    · exact h3.mpr (Or.inr (h2.mpr (Or.inl hb)))
+    · exact h3.mpr (Or.inr (h2.mpr (Or.inr hc)))
+  · intro hf
+    rcases h3.mp hf with hd | he
+    · exact Or.inl (Or.inl (h1.mp hd))
+    · rcases h2.mp he with hb | hc
+      · exact Or.inl (Or.inr hb)
+      · exact Or.inr hc
+
+private def SortPackRest (ctx pool arena p cPtr ePtr lenBv : BitVec 64)
+    (st : PoolState) (alloc nv : Nat) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool st ⋆
+  cell64 p cPtr ⋆ cell64 (p + 8#64) ePtr ⋆ cell64 (p + 16#64) lenBv ⋆
+  cell64 (p + 24#64) (BitVec.ofNat 64 alloc) ⋆ cell64 (p + 32#64) (BitVec.ofNat 64 nv) ⋆ R
+
+private theorem sort_pack_join_ctx {ctx pool arena p cPtr ePtr lenBv : BitVec 64}
+    {st : PoolState} {ar : ArenaState} {len alloc nv : Nat}
+    {pCs cTail : List (BitVec 64)} {pEs eTail : List (BitVec 32)}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hpCsLen : pCs.length = len) (hpEsLen : pEs.length = len * nv)
+    (hm : (FlintArenaAt arena ar ⋆ (array64 cPtr pCs ⋆
+      array64 (cPtr + BitVec.ofNat 64 (8 * len)) cTail ⋆
+      array (t := i32) ePtr pEs ⋆
+      array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (len * nv))) eTail ⋆
+      SortPackRest ctx pool arena p cPtr ePtr lenBv st alloc nv R)) m) :
+    (cell64 p cPtr ⋆ cell64 (p + 8#64) ePtr ⋆ cell64 (p + 16#64) lenBv ⋆
+      cell64 (p + 24#64) (BitVec.ofNat 64 alloc) ⋆ cell64 (p + 32#64) (BitVec.ofNat 64 nv) ⋆
+      array64 cPtr (pCs ++ cTail) ⋆ array (t := i32) ePtr (pEs ++ eTail) ⋆
+      (MpolyCtxPtrs ctx pool arena st ar ⋆ R)) m := by
+  have hC : (array64 cPtr (pCs ++ cTail) ⋆
+      (FlintArenaAt arena ar ⋆ array (t := i32) ePtr pEs ⋆
+       array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (len * nv))) eTail ⋆
+       SortPackRest ctx pool arena p cPtr ePtr lenBv st alloc nv R)) m := by
+    rw [array64_append, hpCsLen]; fperm hm
+  have hE : (array (t := i32) ePtr (pEs ++ eTail) ⋆
+      (FlintArenaAt arena ar ⋆ array64 cPtr (pCs ++ cTail) ⋆
+       SortPackRest ctx pool arena p cPtr ePtr lenBv st alloc nv R)) m := by
+    rw [array_append, hpEsLen]
+    change (array (t := i32) ePtr pEs ⋆
+      array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (len * nv))) eTail ⋆ _) m
+    fperm hC
+  unfold SortPackRest at hE
+  have hCtx := mpolyCtxPtrs_pack (fperm% hE :
+    (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool st ⋆ FlintArenaAt arena ar ⋆
+      _) m)
+  fperm hCtx
 
 public section
 
@@ -48,17 +216,22 @@ public section
 
 @[expose] def MpolySliceWeakSorted (ts : List MpolyTerm) (lo hi : Nat) : Prop :=
   ∀ u v, lo ≤ u → (huv : u < v) → v < hi → (hv : v < ts.length) →
-    mpolyExpCmp (ts[u]'(by omega)).exp (ts[v]'hv).exp ≠ .lt
+    mpolyExpCmp (ts[u]'(Nat.lt_trans huv hv)).exp (ts[v]'hv).exp ≠ .lt
 
 @[expose] def MpolyRunsSorted (ts : List MpolyTerm) (w : Nat) : Prop :=
   ∀ b, MpolySliceWeakSorted ts (b * w) (min ((b + 1) * w) ts.length)
 
 theorem mpolyRunsSorted_one (ts : List MpolyTerm) : MpolyRunsSorted ts 1 := by
-  intro b u v hu huv hv _; omega
+  intro b u v hu huv hv _
+  rw [Nat.mul_one] at hu hv
+  have hlt : b + 1 < b + 1 :=
+    Nat.lt_of_le_of_lt (Nat.succ_le_of_lt (Nat.lt_of_le_of_lt hu huv))
+      (Nat.lt_of_lt_of_le hv (Nat.min_le_left _ _))
+  exact absurd hlt (Nat.lt_irrefl _)
 
 theorem mpolySliceWeakSorted_empty (ts : List MpolyTerm) (lo : Nat) :
-    MpolySliceWeakSorted ts lo lo := by
-  intro u v hu huv hv _; omega
+    MpolySliceWeakSorted ts lo lo :=
+  fun _ _ hu huv hv _ => absurd (Nat.lt_trans (Nat.lt_of_le_of_lt hu huv) hv) (Nat.lt_irrefl _)
 
 theorem mpolyExpCmp_ge_of_ne_lt {a b : MpolyExp} (h : mpolyExpCmp a b ≠ .lt) :
     mpolyExpCmp a b = .gt ∨ mpolyExpCmp a b = .eq := by
@@ -74,20 +247,27 @@ theorem mpolyExpCmp_ne_lt_of_ge {a b : MpolyExp}
 theorem mpolySliceWeakSorted_set_append {ts : List MpolyTerm} {lo k : Nat} {t : MpolyTerm}
     (hk : k < ts.length) (hlo : lo ≤ k)
     (hws : MpolySliceWeakSorted ts lo k)
-    (hlast : lo < k → mpolyExpCmp (ts[k - 1]'(by omega)).exp t.exp ≠ .lt) :
+    (hlast : lo < k → mpolyExpCmp (ts[k - 1]'(Nat.lt_of_le_of_lt (Nat.sub_le k 1) hk)).exp
+      t.exp ≠ .lt) :
     MpolySliceWeakSorted (ts.set k t) lo (k + 1) := by
+  let _ := hlo
   intro u v hu huv hv hvlen
   by_cases hvk : v < k
-  · rw [List.getElem_set_ne (by omega), List.getElem_set_ne (by omega)]
-    exact hws u v hu huv hvk (by omega)
-  · have hveq : v = k := by omega
+  · have huk : u < k := Nat.lt_trans huv hvk
+    rw [List.getElem_set_ne (Nat.ne_of_gt huk), List.getElem_set_ne (Nat.ne_of_gt hvk)]
+    exact hws u v hu huv hvk (Nat.lt_trans hvk hk)
+  · have hveq : v = k := Nat.le_antisymm (Nat.le_of_lt_succ hv) (Nat.le_of_not_lt hvk)
+    have huk : u < k := hveq ▸ huv
     simp only [hveq, List.getElem_set_self]
-    rw [List.getElem_set_ne (by omega)]
-    have hlok : lo < k := by omega
-    by_cases huk : u = k - 1
-    · simp only [huk]; exact hlast hlok
-    · exact mpolyExpCmp_ne_lt_of_ge (mpolyExpCmp_ge_trans
-        (mpolyExpCmp_ge_of_ne_lt (hws u (k - 1) hu (by omega) (by omega) (by omega)))
+    rw [List.getElem_set_ne (Nat.ne_of_gt huk)]
+    have hlok : lo < k := Nat.lt_of_le_of_lt hu huk
+    by_cases huk1 : u = k - 1
+    · simp only [huk1]; exact hlast hlok
+    · have hkpos : 0 < k := Nat.lt_of_le_of_lt (Nat.zero_le lo) hlok
+      exact mpolyExpCmp_ne_lt_of_ge (mpolyExpCmp_ge_trans
+        (mpolyExpCmp_ge_of_ne_lt (hws u (k - 1) hu
+          (Nat.lt_of_le_of_ne (Nat.le_sub_one_of_lt huk) huk1)
+          (Nat.sub_lt hkpos (by decide)) (Nat.lt_of_le_of_lt (Nat.sub_le k 1) hk)))
         (mpolyExpCmp_ge_of_ne_lt (hlast hlok)))
 
 theorem mpolySliceWeakSorted_take_eq {ts1 ts2 : List MpolyTerm} {lo hi : Nat}
@@ -95,17 +275,21 @@ theorem mpolySliceWeakSorted_take_eq {ts1 ts2 : List MpolyTerm} {lo hi : Nat}
     (hws : MpolySliceWeakSorted ts1 lo hi) :
     MpolySliceWeakSorted ts2 lo hi := by
   intro u v hu huv hv hv2
-  have h1u : ts1[u]'(by omega) = ts2[u]'(by omega) := by
+  have huHi : u < hi := Nat.lt_trans huv hv
+  have hu1 : u < ts1.length := Nat.lt_of_lt_of_le huHi hhi
+  have hv1 : v < ts1.length := Nat.lt_of_lt_of_le hv hhi
+  have hu2 : u < ts2.length := Nat.lt_trans huv hv2
+  have h1u : ts1[u]'hu1 = ts2[u]'hu2 := by
     have h := congrArg (·[u]?) heq
-    rw [List.getElem?_take_of_lt (by omega), List.getElem?_take_of_lt (by omega),
-      List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega)] at h
+    rw [List.getElem?_take_of_lt huHi, List.getElem?_take_of_lt huHi,
+      List.getElem?_eq_getElem hu1, List.getElem?_eq_getElem hu2] at h
     exact Option.some.inj h
-  have h1v : ts1[v]'(by omega) = ts2[v]'hv2 := by
+  have h1v : ts1[v]'hv1 = ts2[v]'hv2 := by
     have h := congrArg (·[v]?) heq
-    rw [List.getElem?_take_of_lt (by omega), List.getElem?_take_of_lt (by omega),
-      List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem hv2] at h
+    rw [List.getElem?_take_of_lt hv, List.getElem?_take_of_lt hv,
+      List.getElem?_eq_getElem hv1, List.getElem?_eq_getElem hv2] at h
     exact Option.some.inj h
-  rw [← h1u, ← h1v]; exact hws u v hu huv hv (by omega)
+  rw [← h1u, ← h1v]; exact hws u v hu huv hv hv1
 
 theorem list_extract_empty {α : Type} (xs : List α) (i : Nat) :
     xs.extract i i = [] := by simp [List.extract]
@@ -114,17 +298,18 @@ theorem list_extract_split {α : Type} (xs : List α) {a b c : Nat}
     (hab : a ≤ b) (hbc : b ≤ c) :
     xs.extract a b ++ xs.extract b c = xs.extract a c := by
   simp only [List.extract]
-  have h1 : b - a + (c - b) = c - a := by omega
-  have h2 : (xs.drop a).drop (b - a) = xs.drop b := by rw [List.drop_drop]; congr 1; omega
+  have h1 : b - a + (c - b) = c - a := sh_sub_add_sub hab hbc
+  have h2 : (xs.drop a).drop (b - a) = xs.drop b := by
+    rw [List.drop_drop, Nat.add_sub_of_le hab]
   rw [← h1, List.take_add, h2]
 
 theorem list_extract_succ_left {α : Type} {xs : List α} {a b : Nat}
     (hab : a < b) (hb : b ≤ xs.length) :
-    xs.extract a b = (xs[a]'(by omega)) :: xs.extract (a + 1) b := by
+    xs.extract a b = (xs[a]'(Nat.lt_of_lt_of_le hab hb)) :: xs.extract (a + 1) b := by
   rw [(list_extract_split xs (Nat.le_succ a) hab).symm]
-  have h2 : xs.extract a (a + 1) = [xs[a]'(by omega)] := by
+  have h2 : xs.extract a (a + 1) = [xs[a]'(Nat.lt_of_lt_of_le hab hb)] := by
     simp only [List.extract, Nat.add_sub_cancel_left]
-    rw [List.drop_eq_getElem_cons (by omega)]; rfl
+    rw [List.drop_eq_getElem_cons (Nat.lt_of_lt_of_le hab hb)]; rfl
   rw [h2, List.singleton_append]
 
 theorem list_extract_set_append {α : Type} {xs : List α} {lo k : Nat} {v : α}
@@ -135,9 +320,10 @@ theorem list_extract_set_append {α : Type} {xs : List α} {lo k : Nat} {v : α}
     apply List.ext_getElem (by simp [List.extract, List.length_set])
     intro idx hi1 _
     simp only [List.extract, List.getElem_take, List.getElem_drop]
-    have hne : k ≠ lo + idx := by
-      simp only [List.extract, List.length_take, List.length_drop, List.length_set] at hi1
-      omega
+    simp only [List.extract, List.length_take, List.length_drop, List.length_set] at hi1
+    have hlt : idx < k - lo := Nat.lt_of_lt_of_le hi1 (Nat.min_le_left _ _)
+    have hne : k ≠ lo + idx := Nat.ne_of_gt (by
+      have h := Nat.add_lt_add_left hlt lo; rwa [Nat.add_sub_of_le hlo] at h)
     simp [List.getElem_set_ne hne]
   have h3 : (xs.set k v).extract k (k + 1) = [v] := by
     simp only [List.extract, Nat.add_sub_cancel_left]
@@ -150,14 +336,15 @@ theorem list_take_set_of_le {α : Type} {xs : List α} {n k : Nat} {v : α}
   apply List.ext_getElem (by simp)
   intro i hi1 _
   simp only [List.getElem_take]
-  have hi : i < n := by simp only [List.length_take, List.length_set] at hi1; omega
-  have hne : k ≠ i := by omega
-  simp [List.getElem_set_ne hne]
+  simp only [List.length_take, List.length_set] at hi1
+  have hi : i < n := Nat.lt_of_lt_of_le hi1 (Nat.min_le_left _ _)
+  simp [List.getElem_set_ne (Nat.ne_of_gt (Nat.lt_of_lt_of_le hi hnk))]
 
 theorem mpolyTermsCoeffAt_extract_step {ts : List MpolyTerm} {a b : Nat}
     (hab : a < b) (hb : b ≤ ts.length) (e : MpolyExp) :
     mpolyTermsCoeffAt (ts.extract a b) e =
-      (if (ts[a]'(by omega)).exp = e then (ts[a]'(by omega)).coeff else 0) +
+      (if (ts[a]'(Nat.lt_of_lt_of_le hab hb)).exp = e
+       then (ts[a]'(Nat.lt_of_lt_of_le hab hb)).coeff else 0) +
       mpolyTermsCoeffAt (ts.extract (a + 1) b) e := by
   rw [list_extract_succ_left hab hb, mpolyTermsCoeffAt_cons]
 
@@ -178,7 +365,8 @@ theorem list_length_pos_of_ne_nil {α : Type} {l : List α} (h : l ≠ []) : 0 <
   | cons _ _ => exact Nat.zero_lt_succ _
 
 theorem list_dropLast_append_last {α : Type} : ∀ {l : List α} (h : l ≠ []),
-    l.dropLast ++ [l[l.length - 1]'(Nat.sub_lt (list_length_pos_of_ne_nil h) (by omega))] = l
+    l.dropLast ++
+      [l[l.length - 1]'(Nat.sub_lt (list_length_pos_of_ne_nil h) (Nat.zero_lt_one))] = l
   | [], h => absurd rfl h
   | [_], _ => rfl
   | a :: b :: rest, _ => by
@@ -199,17 +387,19 @@ theorem list_mem_set_or {α : Type} : ∀ {xs : List α} {k : Nat} {v u : α},
 
 theorem mpolyTermsSorted_getElem_lt : ∀ {ts : List MpolyTerm},
     mpolyTermsSorted ts → ∀ i j, (hij : i < j) → (hj : j < ts.length) →
-      mpolyExpCmp (ts[i]'(by omega)).exp (ts[j]'hj).exp = .gt
-  | [], _, _, _, _, hj => by simp at hj
-  | a :: rest, hs, 0, j + 1, _, hj =>
-    mpolyTermsSorted_head_gt hs (rest[j]'(by simp at hj; omega)) (List.getElem_mem _)
-  | _ :: rest, hs, i + 1, j + 1, hij, hj =>
-    mpolyTermsSorted_getElem_lt (mpolyTermsSorted_tail hs) i j (by omega) (by simp at hj; omega)
+      mpolyExpCmp (ts[i]'(Nat.lt_trans hij hj)).exp (ts[j]'hj).exp = .gt
+  | [], _, _, _, _, hj => absurd hj (Nat.not_lt_zero _)
+  | _ :: rest, hs, 0, j + 1, _, hj =>
+    mpolyTermsSorted_head_gt hs (rest[j]'(Nat.lt_of_succ_lt_succ hj)) (List.getElem_mem _)
+  | _ :: _, hs, i + 1, j + 1, hij, hj =>
+    mpolyTermsSorted_getElem_lt (mpolyTermsSorted_tail hs) i j
+      (Nat.lt_of_succ_lt_succ hij) (Nat.lt_of_succ_lt_succ hj)
 
 theorem mpolyIsCanonical_append_term {nv : Nat} {ts : List MpolyTerm} {t : MpolyTerm}
     (hcan : mpolyIsCanonical ⟨nv, ts⟩) (htNz : t.coeff ≠ 0) (htLen : t.exp.length = nv)
     (hgt : ∀ hne : ts ≠ [],
-      mpolyExpCmp (ts[ts.length - 1]'(Nat.sub_lt (list_length_pos_of_ne_nil hne) (by omega))).exp
+      mpolyExpCmp
+        (ts[ts.length - 1]'(Nat.sub_lt (list_length_pos_of_ne_nil hne) Nat.zero_lt_one)).exp
         t.exp = .gt) :
     mpolyIsCanonical ⟨nv, ts ++ [t]⟩ := by
   refine ⟨?_, ?_⟩
@@ -219,8 +409,9 @@ theorem mpolyIsCanonical_append_term {nv : Nat} {ts : List MpolyTerm} {t : Mpoly
     · simp only [List.mem_singleton] at h2; subst h2; exact ⟨htNz, htLen⟩
   · have hsort : ∀ (l : List MpolyTerm), mpolyTermsSorted l →
         (∀ hne : l ≠ [],
-          mpolyExpCmp (l[l.length - 1]'(Nat.sub_lt (list_length_pos_of_ne_nil hne)
-            (by omega))).exp t.exp = .gt) →
+          mpolyExpCmp
+            (l[l.length - 1]'(Nat.sub_lt (list_length_pos_of_ne_nil hne) Nat.zero_lt_one)).exp
+            t.exp = .gt) →
         mpolyTermsSorted (l ++ [t]) := by
       intro l
       induction l with
@@ -252,21 +443,23 @@ theorem mpolyIsCanonical_dropLast {nv : Nat} {ts : List MpolyTerm}
 
 theorem mpolyIsCanonical_replaceLast {nv : Nat} {ts : List MpolyTerm}
     {c' : Int} (hne : ts ≠ []) (hcan : mpolyIsCanonical ⟨nv, ts⟩) (hcNz : c' ≠ 0) :
-    let last := ts[ts.length - 1]'(Nat.sub_lt (list_length_pos_of_ne_nil hne) (by omega))
+    let last := ts[ts.length - 1]'(Nat.sub_lt (list_length_pos_of_ne_nil hne) Nat.zero_lt_one)
     mpolyIsCanonical ⟨nv, ts.dropLast ++ [⟨c', last.exp⟩]⟩ := by
   intro last
   have hlastMem : last ∈ ts := List.getElem_mem _
-  refine mpolyIsCanonical_append_term (mpolyIsCanonical_dropLast hcan) hcNz (hcan.1 last hlastMem).2
-    (fun hdlNe => ?_)
+  refine mpolyIsCanonical_append_term (mpolyIsCanonical_dropLast hcan) hcNz
+    (hcan.1 last hlastMem).2 (fun hdlNe => ?_)
   have hlenPos : 1 < ts.length := by
     have hdlPos := list_length_pos_of_ne_nil hdlNe
-    rw [List.length_dropLast] at hdlPos; omega
-  have hdlElem : ts.dropLast[ts.dropLast.length - 1]'(Nat.sub_lt (list_length_pos_of_ne_nil hdlNe)
-      (by omega)) = ts[ts.length - 2]'(by omega) := by
-    rw [List.getElem_dropLast]; congr 1; rw [List.length_dropLast]; omega
+    rw [List.length_dropLast] at hdlPos
+    exact Nat.lt_of_sub_pos hdlPos
+  have hdlElem :
+      ts.dropLast[ts.dropLast.length - 1]'(Nat.sub_lt (list_length_pos_of_ne_nil hdlNe)
+        Nat.zero_lt_one) = ts[ts.length - 2]'(sh_sub2_lt_self hlenPos) := by
+    rw [List.getElem_dropLast]; congr 1; rw [List.length_dropLast, sh_sub1_sub1]
   rw [hdlElem]
-  have hsortTs : mpolyTermsSorted ts := hcan.2
-  exact mpolyTermsSorted_getElem_lt hsortTs (ts.length - 2) (ts.length - 1) (by omega) (by omega)
+  exact mpolyTermsSorted_getElem_lt hcan.2 (ts.length - 2) (ts.length - 1)
+    (sh_sub2_lt hlenPos) (Nat.sub_lt (list_length_pos_of_ne_nil hne) Nat.zero_lt_one)
 
 theorem mpolyEncodeExps_set_row {nv : Nat} {ts : List MpolyTerm} {k : Nat} {t : MpolyTerm}
     (hlen : ∀ u ∈ ts, u.exp.length = nv) (hk : k < ts.length) :
@@ -277,26 +470,8 @@ theorem mpolyEncodeExps_set_row {nv : Nat} {ts : List MpolyTerm} {k : Nat} {t : 
     rw [List.append_assoc, List.singleton_append, ← List.drop_eq_getElem_cons hk,
       List.take_append_drop]
   have hset : ts.set k t = ts.take k ++ [t] ++ ts.drop (k + 1) := by
-    apply List.ext_getElem
-    · simp only [List.length_set, List.length_append, List.length_take_of_le (Nat.le_of_lt hk),
-        List.length_singleton, List.length_drop]; omega
-    · intro i hi1 _
-      by_cases hik : i < k
-      · rw [List.getElem_set_ne (by omega)]
-        rw [List.getElem_append_left (by simp [List.length_take_of_le (Nat.le_of_lt hk)]; omega)]
-        rw [List.getElem_append_left (by simp [List.length_take_of_le (Nat.le_of_lt hk)]; omega)]
-        simp
-      · by_cases hiek : i = k
-        · subst hiek; rw [List.getElem_set_self]
-          rw [List.getElem_append_left (by simp [List.length_take_of_le (Nat.le_of_lt hk)])]
-          rw [List.getElem_append_right (by simp [List.length_take_of_le (Nat.le_of_lt hk)])]
-          simp [List.length_take_of_le (Nat.le_of_lt hk)]
-        · rw [List.getElem_set_ne (by omega)]
-          rw [List.getElem_append_right
-            (by simp [List.length_take_of_le (Nat.le_of_lt hk)]; omega)]
-          simp only [List.length_append, List.length_take_of_le (Nat.le_of_lt hk),
-            List.length_singleton, List.getElem_drop]
-          congr 1; omega
+    simp only [List.set_eq_take_append_cons_drop, hk, ↓reduceIte, List.append_assoc,
+      List.singleton_append]
   have hprefLen : (mpolyEncodeExps (ts.take k)).length = k * nv := by
     rw [mpolyEncodeExps_length (fun u hu => hlen u (List.mem_of_mem_take hu)),
       List.length_take_of_le (Nat.le_of_lt hk)]
@@ -337,14 +512,15 @@ theorem mpolyDecodeDummyTerms_props (nv : Nat) : ∀ n es,
     have hnil : es = [] := List.eq_nil_of_length_eq_zero (by simpa using hlen)
     subst hnil; exact ⟨rfl, (fun _ h => by cases h), (fun _ h => by cases h), rfl⟩
   | k + 1, es, hlen => by
-    have hnvLe : nv ≤ es.length := by rw [hlen, Nat.add_mul, Nat.one_mul]; omega
+    have hnvLe : nv ≤ es.length := by
+      rw [hlen, Nat.add_mul, Nat.one_mul]; exact Nat.le_add_left nv (k * nv)
     have hdropLen : (es.drop nv).length = k * nv := by
-      rw [List.length_drop, hlen, Nat.add_mul, Nat.one_mul]; omega
+      rw [List.length_drop, hlen, Nat.add_mul, Nat.one_mul, Nat.add_sub_cancel]
     obtain ⟨ihLen, ihE, ihU, ihEnc⟩ := mpolyDecodeDummyTerms_props nv k (es.drop nv) hdropLen
     refine ⟨by simp [mpolyDecodeDummyTerms, ihLen], fun t ht => ?_, fun t ht => ?_, ?_⟩
     · simp only [mpolyDecodeDummyTerms, List.mem_cons] at ht
       rcases ht with rfl | hr
-      · simp; omega
+      · rw [List.length_map, List.length_take_of_le hnvLe]
       · exact ihE t hr
     · simp only [mpolyDecodeDummyTerms, List.mem_cons] at ht
       rcases ht with rfl | hr
@@ -364,9 +540,8 @@ theorem mpoly_sort_exps_repack {ePtr : BitVec 64} {nv : Nat}
          ((mpolyEncodeExps ts).drop (k * nv + nv))) ⋆ R) m) :
     (array (t := i32) ePtr (mpolyEncodeExps (ts.set k t)) ⋆ R) m := by
   have hencLen : (mpolyEncodeExps ts).length = ts.length * nv := mpolyEncodeExps_length hlenE
-  have hsum : k * nv + nv = (k + 1) * nv := by rw [Nat.add_mul, Nat.one_mul]
   have hbound : k * nv + nv ≤ (mpolyEncodeExps ts).length := by
-    rw [hencLen, hsum]; exact Nat.mul_le_mul_right nv hk
+    rw [hencLen]; exact fk_row_le hk
   have hrep := array32_slice_repack (a := ePtr) (xs := mpolyEncodeExps ts)
     (ys := t.exp.map (BitVec.ofNat 32)) (off := k * nv) (len := nv) hbound (by simp [htLen])
   have h1 : ((array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (k * nv)))
@@ -385,44 +560,38 @@ theorem mpoly_sort_focus_expCopy {dstE srcE : BitVec 64} {nv len : Nat} {k idx :
     (hm : (array (t := i32) dstE (mpolyEncodeExps dTs) ⋆
       array (t := i32) srcE (mpolyEncodeExps srcTs) ⋆ R) m)
     (hCont : ∀ m',
-      (array (t := i32) dstE (mpolyEncodeExps (dTs.set k.toNat (srcTs[idx.toNat]'(by omega)))) ⋆
+      (array (t := i32) dstE
+        (mpolyEncodeExps (dTs.set k.toNat (srcTs[idx.toNat]'(hsLen.symm ▸ hidx)))) ⋆
       array (t := i32) srcE (mpolyEncodeExps srcTs) ⋆ R) m' → Q () m') :
     mpolyExpCopyDisjSpec
       (dstE + k * BitVec.ofNat 64 nv * (4 : BitVec 64),
        srcE + idx * BitVec.ofNat 64 nv * (4 : BitVec 64),
        BitVec.ofNat 64 nv, ()) m Q X := by
-  have hnvNat : (BitVec.ofNat 64 nv).toNat = nv := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnvLt]
-  have hsumK : k.toNat * nv + nv = (k.toNat + 1) * nv := by rw [Nat.add_mul, Nat.one_mul]
-  have hsumI : idx.toNat * nv + nv = (idx.toNat + 1) * nv := by rw [Nat.add_mul, Nat.one_mul]
-  have hbK : (k.toNat + 1) * nv ≤ len * nv := Nat.mul_le_mul_right nv hk
-  have hbI : (idx.toNat + 1) * nv ≤ len * nv := Nat.mul_le_mul_right nv hidx
+  let _ := hnvGt0
+  have hnvNat : (BitVec.ofNat 64 nv).toNat = nv := fk_ofNat64 hnvLt
+  have hbK : k.toNat * nv + nv ≤ len * nv := fk_row_le hk
+  have hbI : idx.toNat * nv + nv ≤ len * nv := fk_row_le hidx
   have hlenD : (mpolyEncodeExps dTs).length = len * nv := by rw [mpolyEncodeExps_length hdE, hdLen]
   have hlenS : (mpolyEncodeExps srcTs).length = len * nv := by
     rw [mpolyEncodeExps_length hsE, hsLen]
-  have hptrK : dstE + k * BitVec.ofNat 64 nv * (4 : BitVec 64) =
-      dstE + BitVec.ofNat 64 (4 * (k.toNat * nv)) := by
-    congr 1; apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_mul, BitVec.toNat_mul, hnvNat, show (4 : BitVec 64).toNat = 4 from rfl,
-      BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : k.toNat * nv < 2 ^ 64), Nat.mul_comm]
-  have hptrI : srcE + idx * BitVec.ofNat 64 nv * (4 : BitVec 64) =
-      srcE + BitVec.ofNat 64 (4 * (idx.toNat * nv)) := by
-    congr 1; apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_mul, BitVec.toNat_mul, hnvNat, show (4 : BitVec 64).toNat = 4 from rfl,
-      BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : idx.toNat * nv < 2 ^ 64), Nat.mul_comm]
+  have hptrK := fk_row_ptr (e := dstE) hnvNat hk hbytesLt
+  have hptrI := fk_row_ptr (e := srcE) hnvNat hidx hbytesLt
   have hFocD := array32_slice_focus (a := dstE) (xs := mpolyEncodeExps dTs)
-    (off := k.toNat * nv) (len := nv) (by rw [hlenD]; omega)
+    (off := k.toNat * nv) (len := nv) (hlenD.symm ▸ hbK)
   have hFocS := array32_slice_focus (a := srcE) (xs := mpolyEncodeExps srcTs)
-    (off := idx.toNat * nv) (len := nv) (by rw [hlenS]; omega)
+    (off := idx.toNat * nv) (len := nv) (hlenS.symm ▸ hbI)
+  have hidxS : idx.toNat < srcTs.length := hsLen.symm ▸ hidx
   have hrowS : ((mpolyEncodeExps srcTs).drop (idx.toNat * nv)).take nv =
-      (srcTs[idx.toNat]'(by omega)).exp.map (BitVec.ofNat 32) := by
-    have h := mpolyEncodeExps_row (eTail := []) hsE idx.toNat (by omega); simpa using h
+      (srcTs[idx.toNat]'hidxS).exp.map (BitVec.ofNat 32) := by
+    have h := mpolyEncodeExps_row (eTail := []) hsE idx.toNat hidxS; simpa using h
   have hmF := hm; rw [hFocD, hFocS] at hmF
   rw [hptrK, hptrI]
   refine ⟨((mpolyEncodeExps dTs).drop (k.toNat * nv)).take nv,
     ((mpolyEncodeExps srcTs).drop (idx.toNat * nv)).take nv, _,
-    by rw [List.length_take_of_le (by rw [List.length_drop, hlenD]; omega), hnvNat],
-    by rw [List.length_take_of_le (by rw [List.length_drop, hlenS]; omega), hnvNat], fperm% hmF, ?_⟩
+    by rw [List.length_take_of_le (by rw [List.length_drop, hlenD]; exact sh_le_sub_of_add_le hbK),
+         hnvNat],
+    by rw [List.length_take_of_le (by rw [List.length_drop, hlenS]; exact sh_le_sub_of_add_le hbI),
+         hnvNat], fperm% hmF, ?_⟩
   intro m' hm'
   have hm1 : ((array (t := i32) (srcE + BitVec.ofNat 64 (4 * (idx.toNat * nv)))
         (((mpolyEncodeExps srcTs).drop (idx.toNat * nv)).take nv) ⋆
@@ -435,12 +604,12 @@ theorem mpoly_sort_focus_expCopy {dstE srcE : BitVec 64} {nv len : Nat} {k idx :
         array (t := i32) (dstE + BitVec.ofNat 64 (4 * (k.toNat * nv + nv)))
           ((mpolyEncodeExps dTs).drop (k.toNat * nv + nv))) ⋆ R)) m' := fperm% hm'
   rw [← hFocS, hrowS] at hm1
-  have hm2 : (array (t :=
-        i32) dstE (mpolyEncodeExps (dTs.set k.toNat (srcTs[idx.toNat]'(by omega)))) ⋆
+  have hm2 : (array (t := i32) dstE
+        (mpolyEncodeExps (dTs.set k.toNat (srcTs[idx.toNat]'hidxS))) ⋆
       (array (t := i32) srcE (mpolyEncodeExps srcTs) ⋆ R)) m' :=
     mpoly_sort_exps_repack (m := m') (ePtr := dstE) (nv := nv) (ts := dTs)
-      (k := k.toNat) (t := srcTs[idx.toNat]'(by omega)) hdE (hsE _ (List.getElem_mem _))
-      (by omega) (fperm% hm1)
+      (k := k.toNat) (t := srcTs[idx.toNat]'hidxS) hdE (hsE _ (List.getElem_mem _))
+      (hdLen.symm ▸ hk) (fperm% hm1)
   exact hCont m' (fperm% hm2)
 
 theorem mpoly_sort_encode_nv0 {dTs : List MpolyTerm} {k : Nat} {t : MpolyTerm}
@@ -513,36 +682,23 @@ theorem mpoly_sort_combine_pack_fail {ctx pool arena p cPtr ePtr tc te : BitVec 
     storeOk m i64 (arena + 8#64) ∧
     (MpolyCtxPtrs ctx pool arena st ar ⋆ WithDom (FmpzMpolySlotCapNv p nv alloc) dP ⋆ R)
       (storeMem m i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)) := by
-  have hlenNvLe : len * nv ≤ alloc * nv := Nat.mul_le_mul_right nv (by omega)
+  have hlenLe : len ≤ alloc := sh_lt_of_add_eq hal
+  have hlenNvLe : len * nv ≤ alloc * nv := Nat.mul_le_mul_right nv hlenLe
+  have hmB : (FlintArenaAt arena arF ⋆ array64 tc tcCs ⋆ array (t := i32) te teEs ⋆
+      MemDom ar.retired ⋆ (array64 cPtr pCs ⋆
+      array64 (cPtr + BitVec.ofNat 64 (8 * len)) cTail ⋆
+      array (t := i32) ePtr pEs ⋆
+      array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (len * nv))) eTail ⋆
+      SortPackRest ctx pool arena p cPtr ePtr (BitVec.ofNat 64 len) st alloc nv R)) m := by
+    unfold SortPackRest; fperm hm
   obtain ⟨hstTop, hmRel⟩ := mpoly_sort_release_frame (arena := arena) (tc := tc) (te := te)
-    (cs := tcCs) (es := teEs) (m := m) hwfF hExtF (by rw [htcCsLen]; omega)
-    (by rw [hteEsLen]; omega) (by rw [htcCsLen, hteEsLen]; exact hConsF) (fperm% hm)
+    (cs := tcCs) (es := teEs) (m := m) hwfF hExtF
+    (by rw [htcCsLen]; exact sh_mul8_le64_56 hlenLe hlt)
+    (by rw [hteEsLen]; exact Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 4 hlenNvLe)
+          hesBytesLt))
+    (by rw [htcCsLen, hteEsLen]; exact hConsF) hmB
+  have hCtx := sort_pack_join_ctx hpCsLen hpEsLen hmRel
   let mRel := storeMem m i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)
-  have hmRel' : (FlintArenaAt arena ar ⋆ cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
-      BiPool.At pool st ⋆ cell64 p cPtr ⋆ cell64 (p + 8#64) ePtr ⋆
-      cell64 (p + 16#64) (BitVec.ofNat 64 len) ⋆ cell64 (p + 24#64) (BitVec.ofNat 64 alloc) ⋆
-      cell64 (p + 32#64) (BitVec.ofNat 64 nv) ⋆ array64 cPtr pCs ⋆
-      array64 (cPtr + BitVec.ofNat 64 (8 * len)) cTail ⋆ array (t := i32) ePtr pEs ⋆
-      array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (len * nv))) eTail ⋆ R) mRel := by
-    dsimp only [mRel]; fperm hmRel
-  have hCJoin : (array64 cPtr (pCs ++ cTail) ⋆
-      (FlintArenaAt arena ar ⋆ cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
-       BiPool.At pool st ⋆ cell64 p cPtr ⋆ cell64 (p + 8#64) ePtr ⋆
-       cell64 (p + 16#64) (BitVec.ofNat 64 len) ⋆ cell64 (p + 24#64) (BitVec.ofNat 64 alloc) ⋆
-       cell64 (p + 32#64) (BitVec.ofNat 64 nv) ⋆ array (t := i32) ePtr pEs ⋆
-       array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (len * nv))) eTail ⋆ R)) mRel := by
-    rw [array64_append, hpCsLen]; fperm hmRel'
-  have hEJoin : (array (t := i32) ePtr (pEs ++ eTail) ⋆
-      (FlintArenaAt arena ar ⋆ cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
-       BiPool.At pool st ⋆ cell64 p cPtr ⋆ cell64 (p + 8#64) ePtr ⋆
-       cell64 (p + 16#64) (BitVec.ofNat 64 len) ⋆ cell64 (p + 24#64) (BitVec.ofNat 64 alloc) ⋆
-       cell64 (p + 32#64) (BitVec.ofNat 64 nv) ⋆ array64 cPtr (pCs ++ cTail) ⋆ R)) mRel := by
-    rw [array_append, hpEsLen]; change (array (t := i32) ePtr pEs ⋆
-      array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (len * nv))) eTail ⋆ _) mRel
-    fperm hCJoin
-  have hCtx := mpolyCtxPtrs_pack (fperm% hEJoin :
-    (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool st ⋆ FlintArenaAt arena ar ⋆
-      _) mRel)
   have hBuf : (WithDom (FmpzMpolyBufAt p nv len (pCs ++ cTail) (pEs ++ eTail)) dP ⋆
       (MpolyCtxPtrs ctx pool arena st ar ⋆ R)) mRel :=
     fmpzMpolyBufAt_withDom_pack (p := p) (cPtr := cPtr) (ePtr := ePtr)
@@ -551,10 +707,9 @@ theorem mpoly_sort_combine_pack_fail {ctx pool arena p cPtr ePtr tc te : BitVec 
       (by rw [List.length_append, hpEsLen, het, List.length_append, hpCsLen, Nat.add_mul])
       (by intro k; rw [hD k]; simp only [List.length_append, hpCsLen, hal, hpEsLen, het,
             ← Nat.add_mul])
-      (by simp only [List.length_append, hpCsLen, hal]; fperm hCtx)
+      (by simp only [List.length_append, hpCsLen, hal]; exact hCtx)
   have hSl := withDom_mono_pred (P' := FmpzMpolySlotCapNv p nv alloc)
     (fun _ hb => ⟨len, pCs ++ cTail, pEs ++ eTail, by simp [hpCsLen, hal], hb⟩) hBuf
-  dsimp only [mRel] at hSl
   exact ⟨hstTop, fperm% hSl⟩
 
 theorem mpoly_sort_combine_pack_ok {ctx pool arena p cPtr ePtr tc te : BitVec 64}
@@ -592,62 +747,48 @@ theorem mpoly_sort_combine_pack_ok {ctx pool arena p cPtr ePtr tc te : BitVec 64
     (MpolyCtxPtrs ctx pool arena st ar ⋆
      WithDom (FmpzMpolyAtCap st p (mpolyCanon P) alloc) dP ⋆ R)
       (storeMem (storeMem m i64 (p + 16#64) out) i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)) := by
+  have hlenLe : P.terms.length ≤ alloc := sh_lt_of_add_eq hal
   have hlenNvLe : P.terms.length * P.nvars ≤ alloc * P.nvars :=
-    Nat.mul_le_mul_right P.nvars (by omega)
+    Nat.mul_le_mul_right P.nvars hlenLe
   obtain ⟨hstL, hm1⟩ := store_cell64 (m := m) out
     (fperm% hm : (cell64 (p + 16#64) (BitVec.ofNat 64 P.terms.length) ⋆ _) m)
+  have hm1B : (FlintArenaAt arena arF ⋆ array64 tc tcCs ⋆ array (t := i32) te teEs ⋆
+      MemDom ar.retired ⋆ (array64 cPtr pCs ⋆
+      array64 (cPtr + BitVec.ofNat 64 (8 * P.terms.length)) cTail ⋆
+      array (t := i32) ePtr pEs ⋆
+      array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (P.terms.length * P.nvars))) eTail ⋆
+      SortPackRest ctx pool arena p cPtr ePtr out st alloc P.nvars R))
+      (storeMem m i64 (p + 16#64) out) := by
+    unfold SortPackRest; fperm hm1
   obtain ⟨hstTop, hmRel⟩ := mpoly_sort_release_frame (arena := arena) (tc := tc) (te := te)
     (cs := tcCs) (es := teEs) (m := storeMem m i64 (p + 16#64) out) hwfF hExtF
-    (by rw [htcCsLen]; omega) (by rw [hteEsLen]; omega)
-    (by rw [htcCsLen, hteEsLen]; exact hConsF) (fperm% hm1)
+    (by rw [htcCsLen]; exact sh_mul8_le64_56 hlenLe hlt)
+    (by rw [hteEsLen]; exact Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 4 hlenNvLe)
+          hesBytesLt))
+    (by rw [htcCsLen, hteEsLen]; exact hConsF) hm1B
+  have hCtx := sort_pack_join_ctx hpCsLen hpEsLen hmRel
   let mRel := storeMem (storeMem m i64 (p + 16#64) out) i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)
-  have hmRel' : (FlintArenaAt arena ar ⋆ cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
-      BiPool.At pool st ⋆ cell64 p cPtr ⋆ cell64 (p + 8#64) ePtr ⋆ cell64 (p + 16#64) out ⋆
-      cell64 (p + 24#64) (BitVec.ofNat 64 alloc) ⋆ cell64 (p + 32#64) (BitVec.ofNat 64 P.nvars) ⋆
-      array64 cPtr pCs ⋆ array64 (cPtr + BitVec.ofNat 64 (8 * P.terms.length)) cTail ⋆
-      array (t := i32) ePtr pEs ⋆
-      array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (P.terms.length * P.nvars))) eTail ⋆ R) mRel :=
-        by
-    dsimp only [mRel]; fperm hmRel
-  have hCJoin : (array64 cPtr (pCs ++ cTail) ⋆
-      (FlintArenaAt arena ar ⋆ cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
-       BiPool.At pool st ⋆ cell64 p cPtr ⋆ cell64 (p + 8#64) ePtr ⋆ cell64 (p + 16#64) out ⋆
-       cell64 (p + 24#64) (BitVec.ofNat 64 alloc) ⋆ cell64 (p + 32#64) (BitVec.ofNat 64 P.nvars) ⋆
-       array (t := i32) ePtr pEs ⋆
-       array (t :=
-             i32) (ePtr + BitVec.ofNat 64 (4 * (P.terms.length * P.nvars))) eTail ⋆ R)) mRel := by
-    rw [array64_append, hpCsLen]; fperm hmRel'
-  have hEJoin : (array (t := i32) ePtr (pEs ++ eTail) ⋆
-      (FlintArenaAt arena ar ⋆ cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
-       BiPool.At pool st ⋆ cell64 p cPtr ⋆ cell64 (p + 8#64) ePtr ⋆ cell64 (p + 16#64) out ⋆
-       cell64 (p + 24#64) (BitVec.ofNat 64 alloc) ⋆ cell64 (p + 32#64) (BitVec.ofNat 64 P.nvars) ⋆
-       array64 cPtr (pCs ++ cTail) ⋆ R)) mRel := by
-    rw [array_append, hpEsLen]; change (array (t := i32) ePtr pEs ⋆
-      array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (P.terms.length * P.nvars))) eTail ⋆ _) mRel
-    fperm hCJoin
-  have hCtx := mpolyCtxPtrs_pack (fperm% hEJoin :
-    (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool st ⋆ FlintArenaAt arena ar ⋆
-      _) mRel)
   have hcsSp : pCs ++ cTail = pCs.take out.toNat ++ (pCs.drop out.toNat ++ cTail) := by
     rw [← List.append_assoc, List.take_append_drop]
   have hesSp : pEs ++ eTail =
       mpolyEncodeExps outTs ++ (pEs.drop (out.toNat * P.nvars) ++ eTail) := by
     rw [← hpEsPref, ← List.append_assoc, List.take_append_drop]
   have houtBv : out = BitVec.ofNat 64 outTs.length := by
-    apply BitVec.eq_of_toNat_eq; rw [houtLen, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    apply BitVec.eq_of_toNat_eq
+    rw [houtLen, fk_ofNat64 (sh_lt64_of_le_lt56 houtLe hlenLe hlt)]
   have hpack : (WithDom (FmpzMpolyAtCap st p (mpolyCanon P) alloc) dP ⋆
       (MpolyCtxPtrs ctx pool arena st ar ⋆ R)) mRel := by
     rw [← hcanonEq]
     refine fmpzMpolyAtCap_withDom_pack (p := p) (cPtr := cPtr) (ePtr := ePtr)
       (hs := pCs.take out.toNat) (cTail := pCs.drop out.toNat ++ cTail)
       (eTail := pEs.drop (out.toNat * P.nvars) ++ eTail)
-      hcanOut hu32Out hnvLt (by rw [List.length_take_of_le (by omega), houtLen])
-      (by simp [hpCsLen]; omega) hlt
+      hcanOut hu32Out hnvLt (by rw [List.length_take_of_le (hpCsLen.symm ▸ houtLe), houtLen])
+      (by rw [List.length_take_of_le (hpCsLen.symm ▸ houtLe), List.length_append,
+            List.length_drop, hpCsLen, ← Nat.add_assoc, Nat.add_sub_of_le houtLe, hal]) hlt
       (by rw [List.length_append, List.length_drop, het, hpEsLen, List.length_append,
             List.length_drop, hpCsLen, Nat.add_mul, Nat.sub_mul])
       hdenOut hD ?_
-    rw [← houtBv, ← hcsSp, ← hesSp]; fperm hCtx
-  dsimp only [mRel] at hpack
+    rw [← houtBv, ← hcsSp, ← hesSp]; exact hCtx
   exact ⟨hstL, hstTop, fperm% hpack⟩
 
 theorem mpoly_sort_combine_wp_len01 {st : PoolState} {ar : ArenaState}
@@ -747,10 +888,14 @@ theorem mpoly_sort_combine_wp_len01 {st : PoolState} {ar : ArenaState}
     BigIntListDenotes st (dstCs.take k) ((dstTs.take k).map (·.coeff)) ∧
     MpolySliceWeakSorted dstTs left k ∧
     (∀ (hl : left < k) (hkLen : k ≤ dstTs.length),
-      (∀ (hi : i < mid) (hiLen : i < srcTs.length),
-        mpolyExpCmp (dstTs[k - 1]'(by omega)).exp (srcTs[i]'hiLen).exp ≠ .lt) ∧
-      (∀ (hj : j < right) (hjLen : j < srcTs.length),
-        mpolyExpCmp (dstTs[k - 1]'(by omega)).exp (srcTs[j]'hjLen).exp ≠ .lt)) ∧
+      (i < mid → ∀ (hiLen : i < srcTs.length),
+        mpolyExpCmp (dstTs[k - 1]'(Nat.lt_of_lt_of_le
+          (Nat.sub_lt (Nat.lt_of_le_of_lt (Nat.zero_le left) hl) Nat.zero_lt_one) hkLen)).exp
+          (srcTs[i]'hiLen).exp ≠ .lt) ∧
+      (j < right → ∀ (hjLen : j < srcTs.length),
+        mpolyExpCmp (dstTs[k - 1]'(Nat.lt_of_lt_of_le
+          (Nat.sub_lt (Nat.lt_of_le_of_lt (Nat.zero_le left) hl) Nat.zero_lt_one) hkLen)).exp
+          (srcTs[j]'hjLen).exp ≠ .lt)) ∧
     (∀ e, mpolyTermsCoeffAt (dstTs.extract left k) e +
           mpolyTermsCoeffAt (srcTs.extract i mid) e +
           mpolyTermsCoeffAt (srcTs.extract j right) e =
@@ -765,40 +910,55 @@ theorem mpolyMerge_step_left {st : PoolState} {nv len left mid right i j k : Nat
     (hsrcU : mpolyExpsU32 srcTs) (hsrcDen : BigIntListDenotes st srcCs (srcTs.map (·.coeff)))
     (hwsL : MpolySliceWeakSorted srcTs left mid) (hi : i < mid)
     (hgeJ : ∀ hj : j < right,
-      mpolyExpCmp (srcTs[i]'(by omega)).exp (srcTs[j]'(by omega)).exp ≠ .lt)
+      mpolyExpCmp (srcTs[i]'(hsrcLen.symm ▸ Nat.lt_of_lt_of_le hi hmid)).exp
+        (srcTs[j]'(hsrcLen.symm ▸ Nat.lt_of_lt_of_le hj hright)).exp ≠ .lt)
     (hinv : MpolyMergeInv st nv len left mid right srcTs dstC dstE i j k dstTs dstCs m)
-    (hm' : (array64 dstC (dstCs.set k (srcCs[i]'(by omega))) ⋆
-      array (t := i32) dstE (mpolyEncodeExps (dstTs.set k (srcTs[i]'(by omega))))) m') :
+    (hm' : (array64 dstC (dstCs.set k (srcCs[i]'(hsrcCsLen.symm ▸ Nat.lt_of_lt_of_le hi hmid))) ⋆
+      array (t := i32) dstE
+        (mpolyEncodeExps (dstTs.set k (srcTs[i]'(hsrcLen.symm ▸ Nat.lt_of_lt_of_le hi hmid)))))
+      m') :
     MpolyMergeInv st nv len left mid right srcTs dstC dstE (i + 1) j (k + 1)
-      (dstTs.set k (srcTs[i]'(by omega))) (dstCs.set k (srcCs[i]'(by omega))) m' ∧
-    (dstTs.set k (srcTs[i]'(by omega))).take left = dstTs.take left ∧
-    (dstCs.set k (srcCs[i]'(by omega))).take left = dstCs.take left := by
+      (dstTs.set k (srcTs[i]'(hsrcLen.symm ▸ Nat.lt_of_lt_of_le hi hmid)))
+      (dstCs.set k (srcCs[i]'(hsrcCsLen.symm ▸ Nat.lt_of_lt_of_le hi hmid))) m' ∧
+    (dstTs.set k (srcTs[i]'(hsrcLen.symm ▸ Nat.lt_of_lt_of_le hi hmid))).take left =
+      dstTs.take left ∧
+    (dstCs.set k (srcCs[i]'(hsrcCsLen.symm ▸ Nat.lt_of_lt_of_le hi hmid))).take left =
+      dstCs.take left := by
   rcases hinv with ⟨hli, him, hmj, hjr, hkEq, hdLen, hdCsLen, hdE, hdU, hdDen, hws, hlast, hcoeff,
         _⟩
-  let ti := srcTs[i]'(by omega); let ci := srcCs[i]'(by omega)
+  have hiLen : i < len := Nat.lt_of_lt_of_le hi hmid
+  have hiS : i < srcTs.length := hsrcLen.symm ▸ hiLen
+  have hiC : i < srcCs.length := hsrcCsLen.symm ▸ hiLen
+  have hlk : left ≤ k := hkEq.symm ▸ Nat.le_trans (Nat.le_add_right left _) (Nat.le_add_right _ _)
+  have hkLtR : k < right := hkEq.symm ▸ sh_merge_k_lt_left hli hi hmj hjr
+  have hkLtLen : k < len := Nat.lt_of_lt_of_le hkLtR hright
+  have hkD : k < dstTs.length := hdLen.symm ▸ hkLtLen
+  have hkC : k < dstCs.length := hdCsLen.symm ▸ hkLtLen
+  let ti := srcTs[i]'hiS; let ci := srcCs[i]'hiC
   have htiMem : ti ∈ srcTs := List.getElem_mem _
   have hdci : BigInt.Denotes st ci ti.coeff := by
-    have h := BigIntListDenotes.getElem hsrcDen i (by omega) (by simp; omega)
+    have h := BigIntListDenotes.getElem hsrcDen i hiC (by rw [List.length_map]; exact hiS)
     simpa [List.getElem_map] using h
-  refine ⟨⟨by omega, by omega, hmj, hjr, by omega, by simp [hdLen], by simp [hdCsLen], ?_, ?_,
-      ?_, ?_, ?_, ?_, hm'⟩, list_take_set_of_le (by omega), list_take_set_of_le (by omega)⟩
+  refine ⟨⟨Nat.le_trans hli (Nat.le_succ i), Nat.succ_le_of_lt hi, hmj, hjr,
+      hkEq ▸ sh_merge_k_succ_left hli, by simp [hdLen], by simp [hdCsLen], ?_, ?_,
+      ?_, ?_, ?_, ?_, hm'⟩, list_take_set_of_le hlk, list_take_set_of_le hlk⟩
   · intro u hu; exact (list_mem_set_or hu).elim (hdE u) (fun r => r ▸ hsrcE ti htiMem)
   · intro u hu; exact (list_mem_set_or hu).elim (hdU u) (fun r => r ▸ hsrcU ti htiMem)
-  · rw [List.take_succ_eq_append_getElem (by simp [hdCsLen]; omega),
-      List.take_succ_eq_append_getElem (by simp [hdLen]; omega),
+  · rw [List.take_succ_eq_append_getElem (by rw [List.length_set]; exact hkC),
+      List.take_succ_eq_append_getElem (by rw [List.length_set]; exact hkD),
       List.map_append, List.map_cons, List.map_nil, List.getElem_set_self, List.getElem_set_self,
       list_take_set_of_le (Nat.le_refl k), list_take_set_of_le (Nat.le_refl k)]
     exact BigIntListDenotes.append hdDen ⟨hdci, trivial⟩
-  · exact mpolySliceWeakSorted_set_append (by omega) (by omega) hws
-      (fun hlk => (hlast hlk (by omega)).1 hi (by omega))
+  · exact mpolySliceWeakSorted_set_append hkD hlk hws
+      (fun hlk' => (hlast hlk' (Nat.le_of_lt hkD)).1 hi hiS)
   · intro _ _; refine ⟨fun hi1 _ => ?_, fun hj1 _ => ?_⟩
     · simp only [Nat.add_sub_cancel, List.getElem_set_self]
-      exact hwsL i (i + 1) hli (Nat.lt_succ_self i) hi1 (by omega)
+      exact hwsL i (i + 1) hli (Nat.lt_succ_self i) hi1 (hsrcLen.symm ▸ Nat.lt_of_lt_of_le hi1 hmid)
     · simp only [Nat.add_sub_cancel, List.getElem_set_self]; exact hgeJ hj1
   · intro e
-    rw [list_extract_set_append (by omega) (by omega), mpolyTermsCoeffAt_append_singleton]
-    have h1 := mpolyTermsCoeffAt_extract_step (ts := srcTs) hi (by omega) e
-    have h2 := hcoeff e; dsimp only [ti] at *; omega
+    rw [list_extract_set_append hlk hkD, mpolyTermsCoeffAt_append_singleton]
+    have h1 := mpolyTermsCoeffAt_extract_step (ts := srcTs) hi (hsrcLen.symm ▸ hmid) e
+    exact sh_int_merge_left h1 (hcoeff e)
 
 theorem mpolyMerge_step_right {st : PoolState} {nv len left mid right i j k : Nat}
     {srcTs dstTs : List MpolyTerm} {srcCs dstCs : List (BitVec 64)} {dstC dstE : BitVec 64}
@@ -808,40 +968,56 @@ theorem mpolyMerge_step_right {st : PoolState} {nv len left mid right i j k : Na
     (hsrcU : mpolyExpsU32 srcTs) (hsrcDen : BigIntListDenotes st srcCs (srcTs.map (·.coeff)))
     (hwsR : MpolySliceWeakSorted srcTs mid right) (hj : j < right)
     (hgeI : ∀ hi : i < mid,
-      mpolyExpCmp (srcTs[j]'(by omega)).exp (srcTs[i]'(by omega)).exp ≠ .lt)
+      mpolyExpCmp (srcTs[j]'(hsrcLen.symm ▸ Nat.lt_of_lt_of_le hj hright)).exp
+        (srcTs[i]'(hsrcLen.symm ▸ Nat.lt_of_lt_of_le hi hmid)).exp ≠ .lt)
     (hinv : MpolyMergeInv st nv len left mid right srcTs dstC dstE i j k dstTs dstCs m)
-    (hm' : (array64 dstC (dstCs.set k (srcCs[j]'(by omega))) ⋆
-      array (t := i32) dstE (mpolyEncodeExps (dstTs.set k (srcTs[j]'(by omega))))) m') :
+    (hm' : (array64 dstC (dstCs.set k (srcCs[j]'(hsrcCsLen.symm ▸ Nat.lt_of_lt_of_le hj hright))) ⋆
+      array (t := i32) dstE
+        (mpolyEncodeExps (dstTs.set k (srcTs[j]'(hsrcLen.symm ▸ Nat.lt_of_lt_of_le hj hright)))))
+      m') :
     MpolyMergeInv st nv len left mid right srcTs dstC dstE i (j + 1) (k + 1)
-      (dstTs.set k (srcTs[j]'(by omega))) (dstCs.set k (srcCs[j]'(by omega))) m' ∧
-    (dstTs.set k (srcTs[j]'(by omega))).take left = dstTs.take left ∧
-    (dstCs.set k (srcCs[j]'(by omega))).take left = dstCs.take left := by
+      (dstTs.set k (srcTs[j]'(hsrcLen.symm ▸ Nat.lt_of_lt_of_le hj hright)))
+      (dstCs.set k (srcCs[j]'(hsrcCsLen.symm ▸ Nat.lt_of_lt_of_le hj hright))) m' ∧
+    (dstTs.set k (srcTs[j]'(hsrcLen.symm ▸ Nat.lt_of_lt_of_le hj hright))).take left =
+      dstTs.take left ∧
+    (dstCs.set k (srcCs[j]'(hsrcCsLen.symm ▸ Nat.lt_of_lt_of_le hj hright))).take left =
+      dstCs.take left := by
   rcases hinv with ⟨hli, him, hmj, hjr, hkEq, hdLen, hdCsLen, hdE, hdU, hdDen, hws, hlast, hcoeff,
         _⟩
-  let tj := srcTs[j]'(by omega); let cj := srcCs[j]'(by omega)
+  have hjLen : j < len := Nat.lt_of_lt_of_le hj hright
+  have hjS : j < srcTs.length := hsrcLen.symm ▸ hjLen
+  have hjC : j < srcCs.length := hsrcCsLen.symm ▸ hjLen
+  have hlk : left ≤ k := hkEq.symm ▸ Nat.le_trans (Nat.le_add_right left _) (Nat.le_add_right _ _)
+  have hkLtR : k < right := hkEq.symm ▸ sh_merge_k_lt_right hli him hmj hj
+  have hkLtLen : k < len := Nat.lt_of_lt_of_le hkLtR hright
+  have hkD : k < dstTs.length := hdLen.symm ▸ hkLtLen
+  have hkC : k < dstCs.length := hdCsLen.symm ▸ hkLtLen
+  let tj := srcTs[j]'hjS; let cj := srcCs[j]'hjC
   have htjMem : tj ∈ srcTs := List.getElem_mem _
   have hdcj : BigInt.Denotes st cj tj.coeff := by
-    have h := BigIntListDenotes.getElem hsrcDen j (by omega) (by simp; omega)
+    have h := BigIntListDenotes.getElem hsrcDen j hjC (by rw [List.length_map]; exact hjS)
     simpa [List.getElem_map] using h
-  refine ⟨⟨hli, him, by omega, by omega, by omega, by simp [hdLen], by simp [hdCsLen], ?_, ?_,
-      ?_, ?_, ?_, ?_, hm'⟩, list_take_set_of_le (by omega), list_take_set_of_le (by omega)⟩
+  refine ⟨⟨hli, him, Nat.le_trans hmj (Nat.le_succ j), Nat.succ_le_of_lt hj,
+      hkEq ▸ sh_merge_k_succ_right hmj, by simp [hdLen], by simp [hdCsLen], ?_, ?_,
+      ?_, ?_, ?_, ?_, hm'⟩, list_take_set_of_le hlk, list_take_set_of_le hlk⟩
   · intro u hu; exact (list_mem_set_or hu).elim (hdE u) (fun r => r ▸ hsrcE tj htjMem)
   · intro u hu; exact (list_mem_set_or hu).elim (hdU u) (fun r => r ▸ hsrcU tj htjMem)
-  · rw [List.take_succ_eq_append_getElem (by simp [hdCsLen]; omega),
-      List.take_succ_eq_append_getElem (by simp [hdLen]; omega),
+  · rw [List.take_succ_eq_append_getElem (by rw [List.length_set]; exact hkC),
+      List.take_succ_eq_append_getElem (by rw [List.length_set]; exact hkD),
       List.map_append, List.map_cons, List.map_nil, List.getElem_set_self, List.getElem_set_self,
       list_take_set_of_le (Nat.le_refl k), list_take_set_of_le (Nat.le_refl k)]
     exact BigIntListDenotes.append hdDen ⟨hdcj, trivial⟩
-  · exact mpolySliceWeakSorted_set_append (by omega) (by omega) hws
-      (fun hlk => (hlast hlk (by omega)).2 hj (by omega))
+  · exact mpolySliceWeakSorted_set_append hkD hlk hws
+      (fun hlk' => (hlast hlk' (Nat.le_of_lt hkD)).2 hj hjS)
   · intro _ _; refine ⟨fun hi1 _ => ?_, fun hj1 _ => ?_⟩
     · simp only [Nat.add_sub_cancel, List.getElem_set_self]; exact hgeI hi1
     · simp only [Nat.add_sub_cancel, List.getElem_set_self]
-      exact hwsR j (j + 1) hmj (Nat.lt_succ_self j) hj1 (by omega)
+      exact hwsR j (j + 1) hmj (Nat.lt_succ_self j) hj1
+        (hsrcLen.symm ▸ Nat.lt_of_lt_of_le hj1 hright)
   · intro e
-    rw [list_extract_set_append (by omega) (by omega), mpolyTermsCoeffAt_append_singleton]
-    have h1 := mpolyTermsCoeffAt_extract_step (ts := srcTs) hj (by omega) e
-    have h2 := hcoeff e; dsimp only [tj] at *; omega
+    rw [list_extract_set_append hlk hkD, mpolyTermsCoeffAt_append_singleton]
+    have h1 := mpolyTermsCoeffAt_extract_step (ts := srcTs) hj (hsrcLen.symm ▸ hright) e
+    exact sh_int_merge_right h1 (hcoeff e)
 
 theorem mpoly_combine_exp_repack_inplace {ePtr : BitVec 64} {nv len out idx : Nat}
     {outTs srcTs : List MpolyTerm} {pEs : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -860,28 +1036,35 @@ theorem mpoly_combine_exp_repack_inplace {ePtr : BitVec 64} {nv len out idx : Na
         (pEs.drop (idx * nv + nv)) ⋆ R) m) :
     ∃ pEs' : List (BitVec 32),
       pEs'.length = len * nv ∧
-      pEs'.take ((out + 1) * nv) = mpolyEncodeExps (outTs ++ [srcTs[idx]'(by omega)]) ∧
+      pEs'.take ((out + 1) * nv) = mpolyEncodeExps (outTs ++ [srcTs[idx]'(hsrcLen.symm ▸ hidxLt)]) ∧
       pEs'.drop ((idx + 1) * nv) = (mpolyEncodeExps srcTs).drop ((idx + 1) * nv) ∧
       (array (t := i32) ePtr pEs' ⋆ R) m := by
   have hsumO : out * nv + nv = (out + 1) * nv := by rw [Nat.add_mul, Nat.one_mul]
   have hsumI : idx * nv + nv = (idx + 1) * nv := by rw [Nat.add_mul, Nat.one_mul]
-  have hoffLe : out * nv + nv ≤ idx * nv := by rw [hsumO]; exact Nat.mul_le_mul_right nv hoLtI
-  have hbI : (idx + 1) * nv ≤ len * nv := Nat.mul_le_mul_right nv hidxLt
+  have hoffLe : out * nv + nv ≤ idx * nv := hsumO.symm ▸ Nat.mul_le_mul_right nv hoLtI
+  have hbI : idx * nv + nv ≤ len * nv := fk_row_le hidxLt
+  have hbO : out * nv + nv ≤ len * nv := Nat.le_trans hoffLe (sh_le_of_add_le hbI)
+  have htakeLeO : out * nv ≤ pEs.length := hpEsLen.symm ▸ sh_le_of_add_le hbO
   let row := (pEs.drop (idx * nv)).take nv
   have hrowLen : row.length = nv :=
-    List.length_take_of_le (by rw [List.length_drop, hpEsLen]; omega)
-  have hrowTi : row = (srcTs[idx]'(by omega)).exp.map (BitVec.ofNat 32) := by
+    List.length_take_of_le (by rw [List.length_drop, hpEsLen]; exact sh_le_sub_of_add_le hbI)
+  have hidxS : idx < srcTs.length := hsrcLen.symm ▸ hidxLt
+  have hrowTi : row = (srcTs[idx]'hidxS).exp.map (BitVec.ofNat 32) := by
     dsimp only [row]; rw [hdE]
-    have h := mpolyEncodeExps_row (eTail := []) hsrcE idx (by omega); simpa using h
+    have h := mpolyEncodeExps_row (eTail := []) hsrcE idx hidxS; simpa using h
   let pEs' := pEs.take (out * nv) ++ row ++ pEs.drop (out * nv + nv)
   have hpEs'Len : pEs'.length = len * nv := by
-    dsimp only [pEs']; rw [List.length_append, List.length_append,
-      List.length_take_of_le (by omega), List.length_drop, hpEsLen, hrowLen]; omega
+    dsimp only [pEs']
+    rw [List.length_append, List.length_append, List.length_take_of_le htakeLeO,
+      List.length_drop, hpEsLen, hrowLen, Nat.add_sub_of_le hbO]
   have hRep := array32_slice_repack (a := ePtr) (xs := pEs) (ys := row)
-    (off := out * nv) (len := nv) (by rw [hpEsLen]; omega) hrowLen
+    (off := out * nv) (len := nv) (hpEsLen.symm ▸ hbO) hrowLen
+  have hSubOff : idx * nv - (out * nv + nv) + nv ≤ (pEs.drop (out * nv + nv)).length := by
+    rw [List.length_drop, hpEsLen]
+    have h := Nat.sub_le_sub_right hbI (out * nv + nv)
+    rwa [Nat.sub_add_comm hoffLe] at h
   have hSub := array32_slice_focus (a := ePtr + BitVec.ofNat 64 (4 * (out * nv + nv)))
-    (xs := pEs.drop (out * nv + nv)) (off := idx * nv - (out * nv + nv)) (len := nv)
-    (by rw [List.length_drop, hpEsLen]; omega)
+    (xs := pEs.drop (out * nv + nv)) (off := idx * nv - (out * nv + nv)) (len := nv) hSubOff
   have hSubSimp :
       array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (out * nv + nv))) (pEs.drop (out * nv + nv)) =
       array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (idx * nv))) row ⋆
@@ -890,17 +1073,19 @@ theorem mpoly_combine_exp_repack_inplace {ePtr : BitVec 64} {nv len out idx : Na
        array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (idx * nv + nv)))
         (pEs.drop (idx * nv + nv))) := by
     rw [hSub, List.drop_drop, List.drop_drop]
-    have ha1 : out * nv + nv + (idx * nv - (out * nv + nv)) = idx * nv := by omega
+    have ha1 : out * nv + nv + (idx * nv - (out * nv + nv)) = idx * nv :=
+      Nat.add_sub_of_le hoffLe
+    have ha1' : out * nv + nv + (idx * nv - (out * nv + nv) + nv) = idx * nv + nv :=
+      sh_add_sub_add_cancel hoffLe
     have ha2 : ePtr + BitVec.ofNat 64 (4 * (out * nv + nv)) +
         BitVec.ofNat 64 (4 * (idx * nv - (out * nv + nv))) =
         ePtr + BitVec.ofNat 64 (4 * (idx * nv)) := by
-      rw [BitVec.add_assoc, ← BitVec.ofNat_add]; congr 2; omega
+      rw [BitVec.add_assoc, ← BitVec.ofNat_add, sh_add_mul4_eq ha1]
     have ha3 : ePtr + BitVec.ofNat 64 (4 * (out * nv + nv)) +
         BitVec.ofNat 64 (4 * (idx * nv - (out * nv + nv) + nv)) =
         ePtr + BitVec.ofNat 64 (4 * (idx * nv + nv)) := by
-      rw [BitVec.add_assoc, ← BitVec.ofNat_add]; congr 2; omega
-    rw [ha1, ha2, ha3, show out * nv + nv + (idx * nv - (out * nv + nv) + nv) = idx * nv + nv by
-      omega]
+      rw [BitVec.add_assoc, ← BitVec.ofNat_add, sh_add_mul4_eq ha1']
+    rw [ha1, ha2, ha3, ha1']
   have hmA : ((array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (out * nv))) row ⋆
       (array (t := i32) ePtr (pEs.take (out * nv)) ⋆
        (array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (idx * nv))) row ⋆
@@ -912,17 +1097,16 @@ theorem mpoly_combine_exp_repack_inplace {ePtr : BitVec 64} {nv len out idx : Na
   refine ⟨pEs', hpEs'Len, ?_, ?_, hmA⟩
   · dsimp only [pEs']
     rw [← hsumO, List.take_left' (by
-      rw [List.length_append, List.length_take_of_le (by omega), hrowLen]),
+      rw [List.length_append, List.length_take_of_le htakeLeO, hrowLen]),
       hpEsPref, hrowTi, mpolyEncodeExps_append]
     simp [mpolyEncodeExps]
   · dsimp only [pEs']
+    have hprefEq : (pEs.take (out * nv) ++ row).length = out * nv + nv := by
+      rw [List.length_append, List.length_take_of_le htakeLeO, hrowLen]
     have hprefLe : (pEs.take (out * nv) ++ row).length ≤ (idx + 1) * nv := by
-      have h1 : (out + 1) * nv ≤ (idx + 1) * nv := Nat.mul_le_mul_right nv (by omega)
-      rw [List.length_append, List.length_take_of_le (by omega), hrowLen]; omega
+      rw [hprefEq, hsumO]; exact Nat.mul_le_mul_right nv (Nat.le_of_lt (Nat.succ_lt_succ hoLtI))
     rw [List.drop_append, List.drop_eq_nil_of_le hprefLe, List.nil_append, List.drop_drop,
-      show out * nv + nv + ((idx + 1) * nv - (pEs.take (out * nv) ++ row).length) =
-        (idx + 1) * nv by
-        rw [List.length_append, List.length_take_of_le (by omega), hrowLen]; omega]
+      hprefEq, Nat.add_sub_of_le (hprefEq ▸ hprefLe)]
     have h1 := congrArg (List.drop nv) hdE
     simp only [List.drop_drop, hsumI] at h1; exact h1
 
@@ -942,23 +1126,24 @@ theorem mpoly_combine_exp_repack_disj {ePtr te : BitVec 64} {nv len out idx : Na
         ((mpolyEncodeExps srcTs).drop (idx * nv + nv)) ⋆ R) m) :
     ∃ pEs' : List (BitVec 32),
       pEs'.length = len * nv ∧
-      pEs'.take ((out + 1) * nv) = mpolyEncodeExps (outTs ++ [srcTs[idx]'(by omega)]) ∧
+      pEs'.take ((out + 1) * nv) = mpolyEncodeExps (outTs ++ [srcTs[idx]'(hsrcLen.symm ▸ hidxLt)]) ∧
       (array (t := i32) ePtr pEs' ⋆ array (t := i32) te (mpolyEncodeExps srcTs) ⋆ R) m := by
   have hsumO : out * nv + nv = (out + 1) * nv := by rw [Nat.add_mul, Nat.one_mul]
-  have hsumI : idx * nv + nv = (idx + 1) * nv := by rw [Nat.add_mul, Nat.one_mul]
   have hsrcEsLen : (mpolyEncodeExps srcTs).length = len * nv := by
     rw [mpolyEncodeExps_length hsrcE, hsrcLen]
-  have hbO : (out + 1) * nv ≤ len * nv := Nat.mul_le_mul_right nv (by omega)
-  have hbI : (idx + 1) * nv ≤ len * nv := Nat.mul_le_mul_right nv hidxLt
+  have hbO : out * nv + nv ≤ len * nv := fk_row_le (Nat.lt_of_le_of_lt hoLeI hidxLt)
+  have hbI : idx * nv + nv ≤ len * nv := fk_row_le hidxLt
+  have htakeLeO : out * nv ≤ pEs.length := hpEsLen.symm ▸ sh_le_of_add_le hbO
   let row := ((mpolyEncodeExps srcTs).drop (idx * nv)).take nv
   have hrowLen : row.length = nv :=
-    List.length_take_of_le (by rw [List.length_drop, hsrcEsLen]; omega)
-  have hrowTi : row = (srcTs[idx]'(by omega)).exp.map (BitVec.ofNat 32) := by
-    have h := mpolyEncodeExps_row (eTail := []) hsrcE idx (by omega); simpa using h
+    List.length_take_of_le (by rw [List.length_drop, hsrcEsLen]; exact sh_le_sub_of_add_le hbI)
+  have hidxS : idx < srcTs.length := hsrcLen.symm ▸ hidxLt
+  have hrowTi : row = (srcTs[idx]'hidxS).exp.map (BitVec.ofNat 32) := by
+    have h := mpolyEncodeExps_row (eTail := []) hsrcE idx hidxS; simpa using h
   have hFocS := array32_slice_focus (a := te) (xs := mpolyEncodeExps srcTs)
-    (off := idx * nv) (len := nv) (by rw [hsrcEsLen]; omega)
+    (off := idx * nv) (len := nv) (hsrcEsLen.symm ▸ hbI)
   have hRepP := array32_slice_repack (a := ePtr) (xs := pEs) (ys := row)
-    (off := out * nv) (len := nv) (by rw [hpEsLen]; omega) hrowLen
+    (off := out * nv) (len := nv) (hpEsLen.symm ▸ hbO) hrowLen
   have hmA : ((array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (out * nv))) row ⋆
       (array (t := i32) ePtr (pEs.take (out * nv)) ⋆
        array (t := i32) (ePtr + BitVec.ofNat 64 (4 * (out * nv + nv)))
@@ -970,10 +1155,11 @@ theorem mpoly_combine_exp_repack_disj {ePtr te : BitVec 64} {nv len out idx : Na
   rw [hRepP, ← hFocS] at hmA
   let pEs' := pEs.take (out * nv) ++ row ++ pEs.drop (out * nv + nv)
   refine ⟨pEs', by dsimp only [pEs']; rw [List.length_append, List.length_append,
-      List.length_take_of_le (by omega), List.length_drop, hpEsLen, hrowLen]; omega, ?_, fperm% hmA⟩
+      List.length_take_of_le htakeLeO, List.length_drop, hpEsLen, hrowLen,
+      Nat.add_sub_of_le hbO], ?_, fperm% hmA⟩
   dsimp only [pEs']
   rw [← hsumO, List.take_left' (by
-    rw [List.length_append, List.length_take_of_le (by omega), hrowLen]),
+    rw [List.length_append, List.length_take_of_le htakeLeO, hrowLen]),
     hpEsPref, hrowTi, mpolyEncodeExps_append]
   simp [mpolyEncodeExps]
 
@@ -987,8 +1173,10 @@ theorem mpoly_combine_cancel_pure {st stl1 : PoolState} {nv len out idx : Nat}
     (hcoeffInv : ∀ e, mpolyTermsCoeffAt outTs e + mpolyTermsCoeffAt (srcTs.drop idx) e =
       mpolyTermsCoeffAt srcTs e)
     (hsrcSorted : MpolySliceWeakSorted srcTs 0 len)
-    (hexpEq : (outTs[out - 1]'(by omega)).exp = (srcTs[idx]'(by omega)).exp)
-    (hsum0 : (outTs[out - 1]'(by omega)).coeff + (srcTs[idx]'(by omega)).coeff = 0) :
+    (hexpEq : (outTs[out - 1]'(houtLen.symm ▸ Nat.sub_lt hoPos Nat.zero_lt_one)).exp =
+      (srcTs[idx]'(hsrcLen.symm ▸ hidxLt)).exp)
+    (hsum0 : (outTs[out - 1]'(houtLen.symm ▸ Nat.sub_lt hoPos Nat.zero_lt_one)).coeff +
+      (srcTs[idx]'(hsrcLen.symm ▸ hidxLt)).coeff = 0) :
     outTs.dropLast.length = out - 1 ∧
     mpolyIsCanonical ⟨nv, outTs.dropLast⟩ ∧
     mpolyExpsU32 outTs.dropLast ∧
@@ -997,13 +1185,18 @@ theorem mpoly_combine_cancel_pure {st stl1 : PoolState} {nv len out idx : Nat}
     (∀ e, mpolyTermsCoeffAt outTs.dropLast e + mpolyTermsCoeffAt (srcTs.drop (idx + 1)) e =
       mpolyTermsCoeffAt srcTs e) ∧
     (∀ (ho1 : 0 < out - 1) (hi1 : idx + 1 < len),
-      mpolyExpCmp (outTs.dropLast[out - 1 - 1]'(by rw [List.length_dropLast, houtLen]; omega)).exp
-        (srcTs[idx + 1]'(by omega)).exp ≠ .lt) := by
-  have houtNe : outTs ≠ [] := by intro h; rw [h] at houtLen; simp at houtLen; omega
-  have houtSplit : outTs = outTs.dropLast ++ [outTs[out - 1]'(by omega)] := by
+      mpolyExpCmp
+        (outTs.dropLast[out - 1 - 1]'(by
+          rw [List.length_dropLast, houtLen]; exact Nat.sub_lt ho1 Nat.zero_lt_one)).exp
+        (srcTs[idx + 1]'(hsrcLen.symm ▸ hi1)).exp ≠ .lt) := by
+  let _ := hpCsLen
+  have houtNe : outTs ≠ [] := List.ne_nil_of_length_pos (houtLen.symm ▸ hoPos)
+  have hidxS : idx < srcTs.length := hsrcLen.symm ▸ hidxLt
+  have houtM1 : out - 1 < outTs.length := houtLen.symm ▸ Nat.sub_lt hoPos Nat.zero_lt_one
+  have houtSplit : outTs = outTs.dropLast ++ [outTs[out - 1]'houtM1] := by
     have h := list_dropLast_append_last houtNe; simpa [houtLen] using h.symm
-  have hsrcDrop : srcTs.drop idx = (srcTs[idx]'(by omega)) :: srcTs.drop (idx + 1) :=
-    List.drop_eq_getElem_cons (by omega)
+  have hsrcDrop : srcTs.drop idx = (srcTs[idx]'hidxS) :: srcTs.drop (idx + 1) :=
+    List.drop_eq_getElem_cons hidxS
   refine ⟨by rw [List.length_dropLast, houtLen], mpolyIsCanonical_dropLast hcanOut,
     fun u hu => hu32Out u (List.dropLast_subset outTs hu), ?_, ?_, ?_, ?_⟩
   · have h1 := BigIntListDenotes.take (out - 1) (BigIntListDenotes.mono hExtL1 hdenOut)
@@ -1021,20 +1214,22 @@ theorem mpoly_combine_cancel_pure {st stl1 : PoolState} {nv len out idx : Nat}
   · intro e; have hc := hcoeffInv e
     rw [houtSplit, hsrcDrop, mpolyTermsCoeffAt_append_singleton, mpolyTermsCoeffAt_cons,
       hexpEq] at hc
-    by_cases he : (srcTs[idx]'(by omega)).exp = e
-    · simp only [he, ↓reduceIte] at hc; omega
-    · simp only [he, ↓reduceIte] at hc; omega
+    by_cases he : (srcTs[idx]'hidxS).exp = e
+    · simp only [he, ↓reduceIte] at hc; exact sh_int_cancel_zero hc hsum0
+    · simp only [he, ↓reduceIte] at hc; exact sh_int_cancel_skip hc
   · intro ho1 hi1
-    have hsortOut : mpolyTermsSorted outTs := hcanOut.2
-    have hlt2 := mpolyTermsSorted_getElem_lt hsortOut (outTs.length - 2) (outTs.length - 1)
-      (by omega) (by omega)
-    have hge2 := hsrcSorted idx (idx + 1) (Nat.zero_le _) (Nat.lt_succ_self _) hi1 (by omega)
-    have h1 : (outTs.dropLast[out - 1 - 1]'(by rw [List.length_dropLast, houtLen]; omega)).exp =
-        (outTs[outTs.length - 2]'(by omega)).exp := by
-      rw [List.getElem_dropLast]; congr 2; omega
+    have hgt1 : 1 < outTs.length := houtLen.symm ▸ Nat.lt_of_sub_pos ho1
+    have hlt2 := mpolyTermsSorted_getElem_lt hcanOut.2 (outTs.length - 2) (outTs.length - 1)
+      (sh_sub2_lt hgt1) (Nat.sub_lt (houtLen.symm ▸ hoPos) Nat.zero_lt_one)
+    have hge2 := hsrcSorted idx (idx + 1) (Nat.zero_le _) (Nat.lt_succ_self _) hi1
+      (hsrcLen.symm ▸ hi1)
+    have h1 : (outTs.dropLast[out - 1 - 1]'(by
+        rw [List.length_dropLast, houtLen]; exact Nat.sub_lt ho1 Nat.zero_lt_one)).exp =
+        (outTs[outTs.length - 2]'(sh_sub2_lt_self hgt1)).exp := by
+      rw [List.getElem_dropLast]; congr 2; rw [houtLen, sh_sub1_sub1]
     rw [h1]
-    have h2 : mpolyExpCmp (outTs[outTs.length - 2]'(by omega)).exp
-        (srcTs[idx]'(by omega)).exp = .gt := by
+    have h2 : mpolyExpCmp (outTs[outTs.length - 2]'(sh_sub2_lt_self hgt1)).exp
+        (srcTs[idx]'hidxS).exp = .gt := by
       rw [← hexpEq]; simpa [houtLen] using hlt2
     rw [mpolyExpCmp_gt_ge_trans h2 (mpolyExpCmp_ge_of_ne_lt hge2)]; decide
 
@@ -1049,13 +1244,17 @@ theorem mpoly_combine_update_pure {st stl1 : PoolState} {nv len out idx : Nat}
     (hcoeffInv : ∀ e, mpolyTermsCoeffAt outTs e + mpolyTermsCoeffAt (srcTs.drop idx) e =
       mpolyTermsCoeffAt srcTs e)
     (hsrcSorted : MpolySliceWeakSorted srcTs 0 len)
-    (hexpEq : (outTs[out - 1]'(by omega)).exp = (srcTs[idx]'(by omega)).exp)
+    (hexpEq : (outTs[out - 1]'(houtLen.symm ▸ Nat.sub_lt hoPos Nat.zero_lt_one)).exp =
+      (srcTs[idx]'(hsrcLen.symm ▸ hidxLt)).exp)
     (hds : BigInt.Denotes stl1 sH
-      ((outTs[out - 1]'(by omega)).coeff + (srcTs[idx]'(by omega)).coeff))
-    (hsumNz : (outTs[out - 1]'(by omega)).coeff + (srcTs[idx]'(by omega)).coeff ≠ 0) :
+      ((outTs[out - 1]'(houtLen.symm ▸ Nat.sub_lt hoPos Nat.zero_lt_one)).coeff +
+        (srcTs[idx]'(hsrcLen.symm ▸ hidxLt)).coeff))
+    (hsumNz : (outTs[out - 1]'(houtLen.symm ▸ Nat.sub_lt hoPos Nat.zero_lt_one)).coeff +
+      (srcTs[idx]'(hsrcLen.symm ▸ hidxLt)).coeff ≠ 0) :
     let tNew : MpolyTerm :=
-      ⟨(outTs[out - 1]'(by omega)).coeff + (srcTs[idx]'(by omega)).coeff,
-       (outTs[out - 1]'(by omega)).exp⟩
+      ⟨(outTs[out - 1]'(houtLen.symm ▸ Nat.sub_lt hoPos Nat.zero_lt_one)).coeff +
+        (srcTs[idx]'(hsrcLen.symm ▸ hidxLt)).coeff,
+       (outTs[out - 1]'(houtLen.symm ▸ Nat.sub_lt hoPos Nat.zero_lt_one)).exp⟩
     let outTs' := outTs.dropLast ++ [tNew]
     outTs'.length = out ∧
     mpolyIsCanonical ⟨nv, outTs'⟩ ∧ mpolyExpsU32 outTs' ∧
@@ -1065,29 +1264,35 @@ theorem mpoly_combine_update_pure {st stl1 : PoolState} {nv len out idx : Nat}
       mpolyTermsCoeffAt srcTs e) ∧
     (∀ (hi1 : idx + 1 < len),
       mpolyExpCmp (outTs'[out - 1]'(by simp [outTs', List.length_dropLast, houtLen])).exp
-        (srcTs[idx + 1]'(by omega)).exp ≠ .lt) := by
-  have houtNe : outTs ≠ [] := by intro h; rw [h] at houtLen; simp at houtLen; omega
-  have houtSplit : outTs = outTs.dropLast ++ [outTs[out - 1]'(by omega)] := by
+        (srcTs[idx + 1]'(hsrcLen.symm ▸ hi1)).exp ≠ .lt) := by
+  let _ := hpCsLen
+  have houtNe : outTs ≠ [] := List.ne_nil_of_length_pos (houtLen.symm ▸ hoPos)
+  have hidxS : idx < srcTs.length := hsrcLen.symm ▸ hidxLt
+  have houtM1 : out - 1 < outTs.length := houtLen.symm ▸ Nat.sub_lt hoPos Nat.zero_lt_one
+  have houtSplit : outTs = outTs.dropLast ++ [outTs[out - 1]'houtM1] := by
     have h := list_dropLast_append_last houtNe; simpa [houtLen] using h.symm
-  have hsrcDrop : srcTs.drop idx = (srcTs[idx]'(by omega)) :: srcTs.drop (idx + 1) :=
-    List.drop_eq_getElem_cons (by omega)
+  have hsrcDrop : srcTs.drop idx = (srcTs[idx]'hidxS) :: srcTs.drop (idx + 1) :=
+    List.drop_eq_getElem_cons hidxS
   let tNew : MpolyTerm :=
-    ⟨(outTs[out - 1]'(by omega)).coeff + (srcTs[idx]'(by omega)).coeff,
-     (outTs[out - 1]'(by omega)).exp⟩
+    ⟨(outTs[out - 1]'houtM1).coeff + (srcTs[idx]'hidxS).coeff, (outTs[out - 1]'houtM1).exp⟩
   dsimp only
-  refine ⟨by simp [List.length_dropLast, houtLen]; omega,
+  refine ⟨by rw [List.length_append, List.length_dropLast, List.length_singleton, houtLen,
+      Nat.sub_add_cancel hoPos],
     by simpa [houtLen] using mpolyIsCanonical_replaceLast houtNe hcanOut hsumNz, ?_, ?_, ?_, ?_, ?_⟩
   · intro u hu
     rcases List.mem_append.mp hu with h1 | h2
     · exact hu32Out u (List.dropLast_subset outTs h1)
     · simp only [List.mem_singleton] at h2; subst h2
-      exact hu32Out (outTs[out - 1]'(by omega)) (List.getElem_mem _)
+      exact hu32Out (outTs[out - 1]'houtM1) (List.getElem_mem _)
   · have hpref0 := BigIntListDenotes.take (out - 1) (BigIntListDenotes.mono hExtL1 hdenOut)
     rw [List.take_take, Nat.min_eq_left (Nat.sub_le _ _), ← List.map_take,
       show outTs.take (out - 1) = outTs.dropLast by rw [List.dropLast_eq_take, houtLen]] at hpref0
     have htk : (pCs.set (out - 1) sH).take out = pCs.take (out - 1) ++ [sH] := by
-      have h := List.take_succ_eq_append_getElem (l := pCs.set (out - 1) sH) (i := out - 1)
-        (by simp [hpCsLen]; omega)
+      have houtP : out - 1 < (pCs.set (out - 1) sH).length := by
+        rw [List.length_set, hpCsLen]
+        exact Nat.lt_of_lt_of_le (Nat.sub_lt hoPos Nat.zero_lt_one)
+          (Nat.le_of_lt (Nat.lt_of_le_of_lt _hoLe hidxLt))
+      have h := List.take_succ_eq_append_getElem (l := pCs.set (out - 1) sH) (i := out - 1) houtP
       rw [Nat.sub_add_cancel hoPos, List.getElem_set_self, list_take_set_of_le (Nat.le_refl _)] at h
       exact h
     rw [htk, show (outTs.dropLast ++ [tNew]).map (·.coeff) =
@@ -1101,14 +1306,15 @@ theorem mpoly_combine_update_pure {st stl1 : PoolState} {nv len out idx : Nat}
     rw [houtSplit, hsrcDrop, mpolyTermsCoeffAt_append_singleton, mpolyTermsCoeffAt_cons,
       hexpEq] at hc
     rw [mpolyTermsCoeffAt_append_singleton, hexpEq]
-    by_cases he : (srcTs[idx]'(by omega)).exp = e
-    · simp only [he, ↓reduceIte] at hc ⊢; omega
-    · simp only [he, ↓reduceIte] at hc ⊢; omega
+    by_cases he : (srcTs[idx]'hidxS).exp = e
+    · simp only [he, ↓reduceIte] at hc ⊢; exact sh_int_upd_hit hc
+    · simp only [he, ↓reduceIte] at hc ⊢; exact sh_int_upd_skip hc
   · intro hi1
-    have hge2 := hsrcSorted idx (idx + 1) (Nat.zero_le _) (Nat.lt_succ_self _) hi1 (by omega)
+    have hge2 := hsrcSorted idx (idx + 1) (Nat.zero_le _) (Nat.lt_succ_self _) hi1
+      (hsrcLen.symm ▸ hi1)
     have h1 : ((outTs.dropLast ++ [tNew])[out - 1]'(by
-        simp [List.length_dropLast, houtLen])).exp = (srcTs[idx]'(by omega)).exp := by
-      rw [List.getElem_append_right (by rw [List.length_dropLast, houtLen]; omega)]
+        simp [List.length_dropLast, houtLen])).exp = (srcTs[idx]'hidxS).exp := by
+      rw [List.getElem_append_right (by rw [List.length_dropLast, houtLen]; exact Nat.le_refl _)]
       simp [List.length_dropLast, houtLen, tNew, hexpEq]
     rw [h1]; exact hge2
 
@@ -1132,19 +1338,21 @@ theorem mpoly_sort_alloc_te_pack {arena tc te : BitVec 64} {ar : ArenaState}
   let ar1 := ar.clearRetired.bump (8 * len)
   let teReq := 4 * (len * nv)
   let teAl := ((teReq + 7) / 8) * 8
-  have hpadSum : teReq + (teAl - teReq) = teAl := by dsimp [teAl]; omega
+  have hge : teReq ≤ teAl := sh_align8_ge teReq
+  have hteAlLe : teAl ≤ 2 ^ 64 := sh_align8_mul4_le64 hteReqLt
+  have hpadSum : teReq + (teAl - teReq) = teAl := Nat.add_sub_of_le hge
   have hsp : region te teAl =
       region te teReq ⋆ region (te + BitVec.ofNat 64 teReq) (teAl - teReq) := by
     simpa [hpadSum] using region_split (a := te) (n1 := teReq) (n2 := teAl - teReq)
-      (by dsimp [teAl, teReq]; omega)
+      (hpadSum.symm ▸ hteAlLe)
   have hmSp := hm; rw [hsp] at hmSp
-  have hAbsPad := arena_absorb_region (by dsimp [teAl, teReq]; omega : teAl - teReq ≤ 2 ^ 64)
+  have hAbsPad := arena_absorb_region (Nat.le_trans (Nat.sub_le teAl teReq) hteAlLe)
     (fperm% hmSp : (FlintArenaAt arena (ar1.bump teAl) ⋆
       region (te + BitVec.ofNat 64 teReq) (teAl - teReq) ⋆ _) m)
   let ar2 := (ar1.bump teAl).retire (inRange (te + BitVec.ofNat 64 teReq) (teAl - teReq))
   have hwf2 : ar2.Wf := ArenaState.Wf.retire hwf2b
   have hExt12 : ar1.Extends ar2 := ArenaState.Extends.trans hExt12b (ArenaState.Extends.retire _ _)
-  obtain ⟨teWs, hteWsLen, hmA⟩ := region_to_array32_sep (n := len * nv) (by omega)
+  obtain ⟨teWs, hteWsLen, hmA⟩ := region_to_array32_sep (n := len * nv) (Nat.le_of_lt hteReqLt)
     (fperm% hAbsPad : (region te (4 * (len * nv)) ⋆ _) m)
   have hCons02 : ar.clearRetired.Conserves ar2 (fun _ => False)
       (fun k => inRange tc (8 * len) k ∨ inRange te (4 * (len * nv)) k) := by
@@ -1157,12 +1365,13 @@ theorem mpoly_sort_alloc_te_pack {arena tc te : BitVec 64} {ar : ArenaState}
         rw [hteEq]; simp [ar2, ar1, ArenaState.clearRetired, ArenaState.retire, ArenaState.bump,
           ArenaState.Delta]
       have hadd := inRange_add_iff (a := te) (k := k) (n1 := teReq) (n2 := teAl - teReq)
-        (by dsimp [teAl, teReq]; omega)
+        (hpadSum.symm ▸ hteAlLe)
       rw [hpadSum] at hadd; exact h1.trans hadd
     have hdlt02 := ArenaState.Delta.trans hExt1 hExt12 hwf2 k
     dsimp only [ar2, ar1, ArenaState.clearRetired, ArenaState.retire, ArenaState.bump, teReq]
       at hdlt1 hdlt12 hdlt02 ⊢
-    grind
+    simp only [false_or] at hdlt1 hdlt12 hdlt02 ⊢
+    exact sh_conserves_alloc_te hdlt1 hdlt12 hdlt02
   exact ⟨ar2, teWs, hwf2, ArenaState.Extends.trans hExt1 hExt12, hteWsLen, hCons02, fperm% hmA⟩
 
 @[expose] def MpolySortTail (ctx pool arena p cPtr ePtr : BitVec 64)
