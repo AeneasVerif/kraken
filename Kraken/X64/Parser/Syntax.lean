@@ -173,6 +173,14 @@ syntax x64_avx_reg : x64_avx_operand
 syntax x64_mem     : x64_avx_operand
 syntax "❰" term "❱" : x64_avx_operand
 
+/-- X64 AVX register, general-purpose register, or memory operand (usable by `*broadcast*`, `vmvIn`
+and `vmovq`). -/
+declare_syntax_cat x64_avx_rrm_operand
+syntax x64_avx_reg : x64_avx_rrm_operand
+syntax (priority := low) x64_reg : x64_avx_rrm_operand
+syntax x64_mem     : x64_avx_rrm_operand
+syntax "❰" term "❱" : x64_avx_rrm_operand
+
 /-- X64 packed shift count operand (`$imm`, or an xmm register or memory). -/
 declare_syntax_cat x64_avx_shift_count
 syntax x64_imm : x64_avx_shift_count
@@ -500,6 +508,24 @@ syntax &"vmovd" : x64_vmov_gp_op
 /-- Move quadword between XMM and 64-bit GPR/memory or XMM (zeroing upper bits). -/
 syntax &"vmovq" : x64_vmov_gp_op
 
+/-- Broadcast packed integer scalar mnemonics (`src, dst`). -/
+declare_syntax_cat x64_vpbroadcast_op (behavior := both)
+/-- Broadcast a byte, word, doubleword, or quadword from XMM, GPR, or memory (AVX2/AVX-512). -/
+syntax_affixed (suffixes := avx_bwdq) "vpbroadcast" : x64_vpbroadcast_op
+
+/-- Broadcast 128-bit or 256-bit integer memory chunk mnemonics (`src, dst`). -/
+declare_syntax_cat x64_vbroadcasti_op (behavior := both)
+/-- Broadcast 128 bits of integer data from memory to YMM register (AVX2). -/
+syntax &"vbroadcasti128" : x64_vbroadcasti_op
+/-- Broadcast 128 bits (four 32-bit elements) from memory to YMM/ZMM register (AVX-512). -/
+syntax &"vbroadcasti32x4" : x64_vbroadcasti_op
+/-- Broadcast 128 bits (two 64-bit elements) from memory to YMM/ZMM register (AVX-512). -/
+syntax &"vbroadcasti64x2" : x64_vbroadcasti_op
+/-- Broadcast 256 bits (eight 32-bit elements) from memory to ZMM register (AVX-512). -/
+syntax &"vbroadcasti32x8" : x64_vbroadcasti_op
+/-- Broadcast 256 bits (four 64-bit elements) from memory to ZMM register (AVX-512). -/
+syntax &"vbroadcasti64x4" : x64_vbroadcasti_op
+
 /-- Exchange register/memory with register (`xchg*`) mnemonics. -/
 declare_syntax_cat x64_xchg_op (behavior := both)
 /-- Exchange register/memory with register. -/
@@ -651,6 +677,8 @@ syntax (priority := low) withPosition(x64_vmov_gp_op ppSpace lineEq x64_avx_reg 
 syntax withPosition(x64_vmov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_operand) : x64_instr
 syntax withPosition(x64_vmov_gp_op ppSpace lineEq x64_operand ", " lineEq x64_avx_reg) : x64_instr
 syntax &"vzeroupper" : x64_instr
+syntax withPosition(x64_vpbroadcast_op ppSpace lineEq x64_avx_rrm_operand ", " lineEq x64_avx_reg) : x64_instr
+syntax withPosition(x64_vbroadcasti_op ppSpace lineEq x64_mem ", " lineEq x64_avx_reg) : x64_instr
 syntax withPosition(x64_xchg_op ppSpace lineEq x64_operand ", " lineEq x64_operand) : x64_instr
 syntax withPosition(x64_rorx_op ppSpace lineEq x64_operand ", " lineEq x64_operand ", " lineEq x64_reg) : x64_instr
 syntax withPosition(x64_reg_rm_reg_op ppSpace lineEq x64_reg ", " lineEq x64_operand ", " lineEq x64_reg) : x64_instr

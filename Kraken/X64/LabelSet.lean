@@ -21,6 +21,10 @@ def AvxRegOrMem.usedLabels {w} : AvxRegOrMem w → List Label
   | .avx _ => []
   | .mem a => a.usedLabels
 
+def AvxRegOrRegOrMem.usedLabels {w} : AvxRegOrRegOrMem w → List Label
+  | .avx _ | .reg _ => []
+  | .mem a => a.usedLabels
+
 def Operand.usedLabels {w} : Operand w → List Label
   | .regOrMem o => o.usedLabels
   | .imm c => c.usedLabels
@@ -78,6 +82,8 @@ def AvxOperation.usedLabels {w} : AvxOperation w → List Label
   | .vpsll _ d m c | .vpsrl _ d m c => d.usedLabels ++ m.usedLabels ++ c.usedLabels
   | .movToAvx _ _ m | .vmovIn _ _ m => m.usedLabels
   | .movFromAvx _ d _ | .vmovOut _ d _ => d.usedLabels
+  | .vpbroadcast _ _ m => m.usedLabels
+  | .vbroadcasti128 _ _ a | .vbroadcasti256 _ _ a => a.usedLabels
   | .vmovq _ _ | .vzeroupper => []
 
 def Instr.usedLabels : Instr → List Label

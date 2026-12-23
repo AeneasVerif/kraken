@@ -332,6 +332,14 @@ match o with
   | .avx r => ret (s.zmms.get r) s
   | .mem a => s.loadAvx ((a.interp s.regs p).zeroExtend _) w ret checkAlign
 
+def AvxRegOrRegOrMem.interp {w} [Labels] [AddressSize]
+  (o : AvxRegOrRegOrMem w) (s : MachineData) (p : Std.Rco Int64)
+  (ret : w.type → MachineData → Effects) : Effects :=
+match o with
+  | .avx r => ret ((s.zmms.get r).take w.bits) s
+  | .reg r => ret ((s.regs.get r).take w.bits) s
+  | .mem a => s.load ((a.interp s.regs p).zeroExtend _) w ret
+
 @[kstep]
 def MachineData.setReg (s : MachineData) {w} (r : Reg w) (v : w.type) : MachineData :=
   { s with regs := s.regs.set r v }
@@ -942,6 +950,12 @@ set_option maxHeartbeats 1000000
   | .nop => next s
   | .prefetch _ _ => next s
 
+def interpBroadcast {w : AvxWidth} {m : Nat} (n : LaneWidth)
+    (dst : AvxReg w) (load : (BitVec m → MachineData → Effects) → Effects)
+    (next : MachineData → Effects)
+    (hm : m = n.bits := by grind) (h : n.bits ≤ w.bits := by grind) : Effects :=
+  load (fun a s => next (s.setAvxReg dst (BitVec.broadcast n (a.cast hm) h)))
+
 -- AVX Operations Interpreter
 def AvxOperation.interp [Labels] [address_size : AddressSize]
   {w} (i : AvxOperation w) (p : Std.Rco Int64) (s : MachineData)
@@ -1145,6 +1159,11 @@ match i with
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       s.setAvx dst (a.clmulQwords b ((imm.interp! p).toBitVec.take 8)) p next))
+  | .vpbroadcast n dst src => interpBroadcast n.toLaneWidth dst (src.interp s p) next
+  | .vbroadcasti128 _ dst src =>
+    interpBroadcast .W128 dst (s.loadAvx ((src.interp s.regs p).zeroExtend _) .W128) next
+  | .vbroadcasti256 _ dst src =>
+    interpBroadcast .W256 dst (s.loadAvx ((src.interp s.regs p).zeroExtend _) .W256) next
 
 @[kstep]
 def Instr.interp [Labels]

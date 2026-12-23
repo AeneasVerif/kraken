@@ -1211,6 +1211,17 @@ pclmulqdq $0x11, 16(%rsp), %xmm3
 vpclmulqdq $0x01, %xmm1, %xmm2, %xmm3
 vpclmulqdq $0x10, (%rax), %ymm4, %ymm5
 vpclmulqdq $0x11, %zmm6, %zmm7, %zmm31
+vpbroadcastb %xmm1, %xmm2
+vpbroadcastw (%rax), %ymm3
+vpbroadcastd %eax, %ymm4
+vpbroadcastq %rax, %zmm5
+vbroadcasti128 (%rsp), %ymm6
+vbroadcasti32x4 16(%rax), %ymm7
+vbroadcasti32x4 (%rsp), %zmm8
+vbroadcasti64x2 (%rax), %ymm9
+vbroadcasti64x2 32(%rsp), %zmm10
+vbroadcasti32x8 (%rax), %zmm11
+vbroadcasti64x4 64(%rsp), %zmm12
 ⸩
   ].allM agreesWithCombinatorParser
 
@@ -1576,6 +1587,114 @@ info: ⸨prog|
 ⸩
 
 end clmul
+
+section broadcast
+
+#guard ⸨instr| vpbroadcastb %xmm1, %ymm2 ⸩ =
+  Instr.avx .W64 .W256 (.vpbroadcast .W8 (.ymm .mm2) (.avx (.xmm .mm1)))
+#guard ⸨instr| vpbroadcastb %eax, %zmm3 ⸩ =
+  Instr.avx .W64 .W512 (.vpbroadcast .W8 (.zmm .mm3) (.reg (.low .rax .W32)))
+#guard ⸨instr| vpbroadcastw (%rax), %xmm4 ⸩ =
+  Instr.avx .W64 .W128 (.vpbroadcast .W16 (.xmm .mm4)
+    (.mem { base := some (.reg .rax), idx := none, disp := .int64 0 }))
+#guard ⸨instr| vpbroadcastq %rax, %zmm5 ⸩ =
+  Instr.avx .W64 .W512 (.vpbroadcast .W64 (.zmm .mm5) (.reg (.low .rax .W64)))
+#guard ⸨instr| vbroadcasti128 16(%rsp), %ymm6 ⸩ =
+  Instr.avx .W64 .W256 (.vbroadcasti128 none (.ymm .mm6)
+    { base := some (.reg .rsp), idx := none, disp := .int64 16 })
+#guard ⸨instr| vbroadcasti32x4 (%rax), %zmm7 ⸩ =
+  Instr.avx .W64 .W512 (.vbroadcasti128 (some .W32) (.zmm .mm7)
+    { base := some (.reg .rax), idx := none, disp := .int64 0 })
+#guard ⸨instr| vbroadcasti64x2 (%rax), %ymm8 ⸩ =
+  Instr.avx .W64 .W256 (.vbroadcasti128 (some .W64) (.ymm .mm8)
+    { base := some (.reg .rax), idx := none, disp := .int64 0 })
+#guard ⸨instr| vbroadcasti32x8 (%rax), %zmm9 ⸩ =
+  Instr.avx .W64 .W512 (.vbroadcasti256 .W32 (.zmm .mm9)
+    { base := some (.reg .rax), idx := none, disp := .int64 0 })
+#guard ⸨instr| vbroadcasti64x4 32(%rsp), %zmm10 ⸩ =
+  Instr.avx .W64 .W512 (.vbroadcasti256 .W64 (.zmm .mm10)
+    { base := some (.reg .rsp), idx := none, disp := .int64 32 })
+
+/-- error: type error: w128 != w256 -/
+#guard_msgs in
+#check ⸨prog| vpbroadcastb %ymm1, %ymm2 ⸩
+
+/-- error: type error: w32 != w8 -/
+#guard_msgs in
+#check ⸨prog| vpbroadcastb %al, %ymm2 ⸩
+
+/-- error: type error: w32 != w64 -/
+#guard_msgs in
+#check ⸨prog| vpbroadcastd %rax, %ymm2 ⸩
+
+/-- error: type error: w64 != w32 -/
+#guard_msgs in
+#check ⸨prog| vpbroadcastq %eax, %ymm2 ⸩
+
+/-- error: type error: w256 != w128 -/
+#guard_msgs in
+#check ⸨prog| vbroadcasti128 (%rax), %xmm0 ⸩
+
+/-- error: type error: w256 != w512 -/
+#guard_msgs in
+#check ⸨prog| vbroadcasti128 (%rax), %zmm0 ⸩
+
+/-- error: type error: w512 != w256 -/
+#guard_msgs in
+#check ⸨prog| vbroadcasti32x8 (%rax), %ymm0 ⸩
+
+/-- error: type error: w512 != w256 -/
+#guard_msgs in
+#check ⸨prog| vbroadcasti64x4 (%rax), %ymm0 ⸩
+
+/--
+info: ⸨prog|
+  vpbroadcastb %xmm1, %xmm2
+  vpbroadcastb %eax, %ymm3
+  vpbroadcastw (%rax), %ymm4
+  vpbroadcastd %edx, %zmm5
+  vpbroadcastq %rax, %zmm6
+  vpbroadcastq 8(%rsp), %zmm31
+  vbroadcasti128 (%rsp), %ymm7
+  vbroadcasti32x4 16(%rax), %ymm8
+  vbroadcasti32x4 (%rsp), %zmm9
+  vbroadcasti64x2 (%rax), %ymm10
+  vbroadcasti64x2 32(%rsp), %zmm11
+  vbroadcasti32x8 (%rax), %zmm12
+  vbroadcasti64x4 64(%rsp), %zmm13⸩ : List Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  vpbroadcastb %xmm1, %xmm2
+  vpbroadcastb %eax, %ymm3
+  vpbroadcastw (%rax), %ymm4
+  vpbroadcastd %edx, %zmm5
+  vpbroadcastq %rax, %zmm6
+  vpbroadcastq 8(%rsp), %zmm31
+  vbroadcasti128 (%rsp), %ymm7
+  vbroadcasti32x4 16(%rax), %ymm8
+  vbroadcasti32x4 (%rsp), %zmm9
+  vbroadcasti64x2 (%rax), %ymm10
+  vbroadcasti64x2 32(%rsp), %zmm11
+  vbroadcasti32x8 (%rax), %zmm12
+  vbroadcasti64x4 64(%rsp), %zmm13
+⸩
+
+/--
+info: fun r g s =>
+  ⸨prog|
+    vpbroadcastd %❰r❱, %ymm0
+    vpbroadcastd %❰g❱, %ymm1
+    vpbroadcastw ❰s❱, %xmm2⸩ : AvxReg AvxWidth.W128 → Reg Width.W32 → BroadcastSrc Width.W16 → List Directive
+-/
+#guard_msgs in
+#check fun (r : AvxReg .W128) (g : Reg .W32) (s : BroadcastSrc .W16) => ⸨prog|
+  vpbroadcastd %❰r❱, %ymm0
+  vpbroadcastd %❰g❱, %ymm1
+  vpbroadcastw ❰s❱, %xmm2
+⸩
+
+end broadcast
 
 section nop_and_align
 

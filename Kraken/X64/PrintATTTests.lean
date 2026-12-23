@@ -135,6 +135,13 @@ def corpus : List String := [
   "vperm2i128 $0x20, %ymm1, %ymm2, %ymm3", "vperm2i128 $0x31, (%rax), %ymm4, %ymm5",
   "pclmulqdq $0x00, %xmm1, %xmm2", "pclmulqdq $0x11, 16(%rsp), %xmm3", "vpclmulqdq $0x01, %xmm1, %xmm2, %xmm3",
   "vpclmulqdq $0x10, (%rax), %ymm4, %ymm5", "vpclmulqdq $0x11, %zmm6, %zmm7, %zmm31",
+  "vpbroadcastb %xmm1, %xmm2", "vpbroadcastb %eax, %ymm3", "vpbroadcastb (%rax), %zmm4",
+  "vpbroadcastw %xmm5, %ymm6", "vpbroadcastw %ecx, %zmm7", "vpbroadcastw 2(%rsp), %xmm8",
+  "vpbroadcastd %xmm0, %zmm1", "vpbroadcastd %edx, %ymm2", "vpbroadcastd (%rax), %xmm3",
+  "vpbroadcastq %xmm4, %ymm5", "vpbroadcastq %rax, %zmm6", "vpbroadcastq 8(%rsp), %zmm31",
+  "vbroadcasti128 (%rsp), %ymm1", "vbroadcasti32x4 (%rax), %ymm2", "vbroadcasti32x4 16(%rsp), %zmm3",
+  "vbroadcasti64x2 (%rax), %ymm4", "vbroadcasti64x2 16(%rsp), %zmm5",
+  "vbroadcasti32x8 (%rax), %zmm6", "vbroadcasti64x4 32(%rsp), %zmm31",
   -- data words: a label, a difference of labels, a literal
   ".short sym", "a:\nb:\n  .short b - a", ".short 7",
   ".long sym", "a:\nb:\n  .long b-a", ".long -1",

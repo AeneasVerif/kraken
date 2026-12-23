@@ -456,6 +456,26 @@ def delabAvxRegOrMem (aw : Width) : X64DelabM (TSyntax `x64_avx_operand) :=
       let t ← delab
       annotateStx (← `(x64_avx_operand| ❰ $t ❱)))
 
+/-- Delaborate an `AvxRegOrRegOrMem w` into an `x64_avx_rrm_operand`, falling back to `❰t❱` for open
+terms. -/
+def delabAvxRegOrRegOrMem (aw : Width) : X64DelabM (TSyntax `x64_avx_rrm_operand) :=
+  tryX64Delab
+    (do
+      match_expr ← getExpr with
+      | AvxRegOrRegOrMem.avx _ _ =>
+        let r ← withAppArg delabAvxReg
+        annotateStx (← `(x64_avx_rrm_operand| $r:x64_avx_reg))
+      | AvxRegOrRegOrMem.reg _ _ =>
+        let r ← withAppArg delabReg
+        annotateStx (← `(x64_avx_rrm_operand| $r:x64_reg))
+      | AvxRegOrRegOrMem.mem _ _ =>
+        let m ← withAppArg (delabMem aw)
+        annotateStx (← `(x64_avx_rrm_operand| $m:x64_mem))
+      | _ => failure)
+    (do
+      let t ← delab
+      annotateStx (← `(x64_avx_rrm_operand| ❰ $t ❱)))
+
 /-- Delaborate a `ShiftCountExpr` into an `x64_shift_count`. -/
 def delabShiftCount : DelabM (TSyntax `x64_shift_count) := do
   match_expr ← getExpr with
@@ -1065,6 +1085,35 @@ private def delabAvxOperation (aw : Width) (w? : Option AvxWidth) : X64DelabM (T
   | AvxOperation.vzeroupper _ =>
     unless w? == some .W128 do failure
     `(x64_instr| vzeroupper)
+  | AvxOperation.vpbroadcast _ nExpr _ _ =>
+    let op := mkSuffixed `x64_vpbroadcast_op "vpbroadcast" (← delabLaneSuffix nExpr
+      [.W8, .W16, .W32, .W64])
+    let dst ← withNaryArg 2 delabAvxReg
+    let src ← withNaryArg 3 (delabAvxRegOrRegOrMem aw)
+    `(x64_instr| $op:x64_vpbroadcast_op $src:x64_avx_rrm_operand, $dst:x64_avx_reg)
+  | AvxOperation.vbroadcasti128 _ mExpr _ _ =>
+    let op ← match_expr mExpr with
+      | Option.none _ =>
+        unless w? == some .W256 do failure
+        `(x64_vbroadcasti_op| vbroadcasti128)
+      | Option.some _ nExpr =>
+        match evalWidth? nExpr with
+        | some .W32 => `(x64_vbroadcasti_op| vbroadcasti32x4)
+        | some .W64 => `(x64_vbroadcasti_op| vbroadcasti64x2)
+        | _         => failure
+      | _ => failure
+    let dst ← withNaryArg 2 delabAvxReg
+    let src ← withNaryArg 3 (delabMem aw)
+    `(x64_instr| $op:x64_vbroadcasti_op $src:x64_mem, $dst:x64_avx_reg)
+  | AvxOperation.vbroadcasti256 _ mExpr _ _ =>
+    unless w? == some .W512 do failure
+    let op ← match evalWidth? mExpr with
+      | some .W32 => `(x64_vbroadcasti_op| vbroadcasti32x8)
+      | some .W64 => `(x64_vbroadcasti_op| vbroadcasti64x4)
+      | _         => failure
+    let dst ← withNaryArg 2 delabAvxReg
+    let src ← withNaryArg 3 (delabMem aw)
+    `(x64_instr| $op:x64_vbroadcasti_op $src:x64_mem, $dst:x64_avx_reg)
   | _ => failure
 
 /-- Delaborate an `Instr` into an `x64_instr`. Fails for open or non-canonical instructions so the enclosing

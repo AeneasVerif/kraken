@@ -49,6 +49,10 @@ theorem LaneWidth.bits_mul_div (laneW : LaneWidth) (simdW : AvxWidth)
     laneW.bits * (simdW.bits / laneW.bits) = simdW.bits := by
   cases laneW <;> cases simdW <;> simp_all
 
+@[grind =, simp] theorem Width.toLaneWidth_bits (w : Width) :
+    w.toLaneWidth.bits = w.bits := by
+  cases w <;> rfl
+
 /-- A vector of `simdW` bits unpacked into lanes of `laneW` bits, from the lowest lane up.
 
 The lanes must be narrower than the vector: the other combinations have no values. -/
@@ -266,5 +270,13 @@ def _root_.BitVec.clmulQwords {w : AvxWidth} (a b : BitVec w.bits) (imm : BitVec
     if imm.getLsbD 4 then hi else lo
   BitVec.ofLanes w .W128 fun block =>
     BitVec.clmul (pickA (a.lane 128 block)) (pickB (b.lane 128 block))
+
+/-- Unmasked broadcast copies `w / n` n-bit values in `src` to `dst`.
+
+Here we simply compute the pure value to be stored in `dst`.
+-/
+def _root_.BitVec.broadcast {w : AvxWidth} (n : LaneWidth) (a : BitVec n.bits)
+  (h : n.bits ≤ w.bits := by grind) : BitVec w.bits :=
+  BitVec.ofLanes w n (fun _ => a) h
 
 end Kraken.X64

@@ -53,6 +53,11 @@ def avxRm {w} (aw : Width) : AvxRegOrMem w → String
   | .avx r => avxReg r
   | .mem a => addr aw a
 
+def avxRrm {w} (aw : Width) : AvxRegOrRegOrMem w → String
+  | .avx r => avxReg r
+  | .reg r => reg r
+  | .mem a => addr aw a
+
 def operand {w} (aw : Width) : Operand w → String
   | .regOrMem x => rm aw x
   | .imm e => "$" ++ const e
@@ -214,6 +219,9 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .vperm2i128 d a b i => s!"vperm2i128 ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .pclmulqdq d x i => s!"pclmulqdq ${const i}, {avxRm aw x}, {avxRm aw d}"
   | .vpclmulqdq d a b i => s!"vpclmulqdq ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vpbroadcast n d x => s!"vpbroadcast{laneSuffix n} {avxRrm aw x}, {avxReg d}"
+  | .vbroadcasti128 m d x => s!"{vbroadcasti128Name m} {addr aw x}, {avxReg d}"
+  | .vbroadcasti256 m d x => s!"{vbroadcasti256Name m} {addr aw x}, {avxReg d}"
 
 def instr : Instr → String
   | .regular aw _ op => operation aw op

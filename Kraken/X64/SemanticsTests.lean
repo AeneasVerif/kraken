@@ -320,6 +320,46 @@ the second. -/
   | .require_read_access .. => true
   | _ => false
 
+/-! `BitVec.broadcast` repeats a scalar or 128/256-bit lane across the destination vector. -/
+
+#guard BitVec.broadcast (w := .W128) .W8 0xab#8 == 0xabababab_abababab_abababab_abababab#128
+#guard BitVec.broadcast (w := .W256) .W32 0xdeadbeef#32 ==
+  0xdeadbeef_deadbeef_deadbeef_deadbeef_deadbeef_deadbeef_deadbeef_deadbeef#256
+#guard BitVec.broadcast (w := .W256) .W128 0x0f0e0d0c0b0a09080706050403020100#128 ==
+  0x0f0e0d0c0b0a09080706050403020100_0f0e0d0c0b0a09080706050403020100#256
+#guard BitVec.broadcast (w := .W512) .W256
+    0x1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100#256 ==
+  0x1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100_1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100#512
+
+/-! `vpbroadcast*` and `vbroadcasti*` load the exact source width without alignment faults and clear
+bits above the destination width. -/
+
+private def addr0x1001 : AddrExpr := { base := none, idx := none, disp := .int64 0x1001 }
+
+#guard accessChecks (runAvx (w := .W256) (.vpbroadcast .W8 (.ymm .mm0) (.mem addr0x1001))) ==
+  some ([(0x1001, 0x1002)], [])
+#guard accessChecks (runAvx (w := .W256) (.vpbroadcast .W16 (.ymm .mm0) (.mem addr0x1001))) ==
+  some ([(0x1001, 0x1003)], [])
+#guard accessChecks (runAvx (w := .W512) (.vpbroadcast .W32 (.zmm .mm0) (.mem addr0x1001))) ==
+  some ([(0x1001, 0x1005)], [])
+#guard accessChecks (runAvx (w := .W512) (.vpbroadcast .W64 (.zmm .mm0) (.mem addr0x1001))) ==
+  some ([(0x1001, 0x1009)], [])
+#guard accessChecks (runAvx (w := .W256) (.vbroadcasti128 none (.ymm .mm0) addr0x1001)) ==
+  some ([(0x1001, 0x1011)], [])
+#guard accessChecks (runAvx (w := .W512) (.vbroadcasti128 (some .W32) (.zmm .mm0) addr0x1001)) ==
+  some ([(0x1001, 0x1011)], [])
+#guard accessChecks (runAvx (w := .W512) (.vbroadcasti256 .W64 (.zmm .mm0) addr0x1001)) ==
+  some ([(0x1001, 0x1021)], [])
+
+#guard
+  let : Labels := ⟨fun _ => none⟩
+  let : AddressSize := ⟨.W64⟩
+  let s0 := (s.setAvxReg (.zmm .mm0) (BitVec.allOnes 512)).setReg (.low .rax .W32) 0x123456ab#32
+  match (AvxOperation.vpbroadcast (w := .W128) .W8 (.xmm .mm0) (.reg (.low .rax .W32))).interp
+      ⟨0, 1⟩ s0 (fun s => .done ⟨s, 1⟩) with
+  | .done ⟨s1, _⟩ =>
+    s1.zmms.get (.zmm .mm0) == (0xabababab_abababab_abababab_abababab#128).zeroExtend 512
+  | _ => false
 section nop_and_align
 
 private def nopAlignProg : Program := ⸨prog|

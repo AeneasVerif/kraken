@@ -441,6 +441,39 @@ def elabAvxRegOrMem (stx : TSyntax `x64_avx_operand) : X64ElabM Expr := withRef 
   | `(x64_avx_operand| ❰ $t ❱) => elabAntiquot t (← mkAppWidth (mkConst ``AvxRegOrMem))
   | _ => throwError "expected AVX register or memory operand"
 
+/-- The GPR width accepted by `AvxRegOrRegOrMem n`: 64 bits for `W64`, 32 bits otherwise. -/
+def avxRrmRegWidth : Width → Width
+  | .W64 => .W64
+  | _    => .W32
+
+/-- Elaborate an `x64_avx_rrm_operand` into an `Expr` of type `AvxRegOrRegOrMem n`. -/
+def elabAvxRegOrRegOrMem (n : Width) (stx : TSyntax `x64_avx_rrm_operand) : X64ElabM Expr :=
+  withRef stx do match stx with
+  | `(x64_avx_rrm_operand| $r:x64_avx_reg) =>
+    match r with
+    | `(x64_avx_reg| %❰ $t ❱) =>
+      -- `%❰t❱` parses as `x64_avx_reg` (higher priority than `x64_reg`), so accept either
+      -- `AvxReg .W128` or `Reg (avxRrmRegWidth n)`.
+      let s ← (Term.saveState : TermElabM _)
+      try
+        let e ← withAvxOperandWidth .W128 (elabAvxReg r)
+        pure (mkApp2 (mkConst ``AvxRegOrRegOrMem.avx) (toExpr n) e)
+      catch _ =>
+        s.restore
+        let (e, _) ← withOperandWidth (some (avxRrmRegWidth n)) (elabReg (← `(x64_reg| %❰ $t ❱)))
+        pure (mkApp2 (mkConst ``AvxRegOrRegOrMem.reg) (toExpr n) e)
+    | _ =>
+      let e ← withAvxOperandWidth .W128 (elabAvxReg r)
+      pure (mkApp2 (mkConst ``AvxRegOrRegOrMem.avx) (toExpr n) e)
+  | `(x64_avx_rrm_operand| $r:x64_reg) =>
+    let (e, _) ← withOperandWidth (some (avxRrmRegWidth n)) (elabReg r)
+    pure (mkApp2 (mkConst ``AvxRegOrRegOrMem.reg) (toExpr n) e)
+  | `(x64_avx_rrm_operand| $m:x64_mem) =>
+    pure (mkApp2 (mkConst ``AvxRegOrRegOrMem.mem) (toExpr n) (← elabMem m))
+  | `(x64_avx_rrm_operand| ❰ $t ❱) =>
+    elabAntiquot t (mkApp (mkConst ``AvxRegOrRegOrMem) (toExpr n))
+  | _ => throwError "expected XMM register, general-purpose register, or memory operand"
+
 /-- Elaborate a relative branch target (`RelRegOrMem`) from an `x64_target`. -/
 def elabRelTarget (stx : TSyntax `x64_target) : X64ElabM Expr := withRef stx do
   match stx with
@@ -1003,6 +1036,40 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
       mkAppWidth (mkConst ``AvxOperation.vmovIn) #[toExpr n, dst, src]
   | `(x64_instr| vzeroupper) =>
     pure (toExpr (Instr.avx .W64 .W128 .vzeroupper))
+  | `(x64_instr| $op:x64_vpbroadcast_op $src:x64_avx_rrm_operand, $dst:x64_avx_reg) =>
+    let (_, n) ← splitLaneSuffixed op
+    mkAvxInstr do
+      let src ← elabAvxRegOrRegOrMem n src
+      let dst ← elabAvxReg dst
+      mkAppWidth (mkConst ``AvxOperation.vpbroadcast) #[toExpr n, dst, src]
+  | `(x64_instr| $op:x64_vbroadcasti_op $src:x64_mem, $dst:x64_avx_reg) =>
+    match op with
+    | `(x64_vbroadcasti_op| vbroadcasti128) =>
+      mkAvxInstr (width? := some .W256) do
+        let src ← elabMem src
+        let dst ← elabAvxReg dst
+        mkAppWidth (mkConst ``AvxOperation.vbroadcasti128) #[toExpr (none : Option Width), dst, src]
+    | `(x64_vbroadcasti_op| vbroadcasti32x4) =>
+      mkAvxInstr do
+        let src ← elabMem src
+        let dst ← elabAvxReg dst
+        mkAppWidth (mkConst ``AvxOperation.vbroadcasti128) #[toExpr (some Width.W32), dst, src]
+    | `(x64_vbroadcasti_op| vbroadcasti64x2) =>
+      mkAvxInstr do
+        let src ← elabMem src
+        let dst ← elabAvxReg dst
+        mkAppWidth (mkConst ``AvxOperation.vbroadcasti128) #[toExpr (some Width.W64), dst, src]
+    | `(x64_vbroadcasti_op| vbroadcasti32x8) =>
+      mkAvxInstr (width? := some .W512) do
+        let src ← elabMem src
+        let dst ← elabAvxReg dst
+        mkAppWidth (mkConst ``AvxOperation.vbroadcasti256) #[toExpr Width.W32, dst, src]
+    | `(x64_vbroadcasti_op| vbroadcasti64x4) =>
+      mkAvxInstr (width? := some .W512) do
+        let src ← elabMem src
+        let dst ← elabAvxReg dst
+        mkAppWidth (mkConst ``AvxOperation.vbroadcasti256) #[toExpr Width.W64, dst, src]
+    | _ => throwErrorAt op "invalid vector broadcast mnemonic"
   | `(x64_instr| $op:x64_xchg_op $op1:x64_operand, $op2:x64_operand) =>
     let width? ← evalSuffixWidth? op
     mkRegularInstr (width? := width?) do
