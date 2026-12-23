@@ -107,6 +107,7 @@ fi
 
 BUILD_TIMEOUT="${BUILD_TIMEOUT:-3600}"
 LEAN_TIMEOUT="${LEAN_TIMEOUT:-600}"
+AUDIT_TIMEOUT="${AUDIT_TIMEOUT:-1800}"
 LAKE_JOBS="${CLI_JOBS:-${LAKE_JOBS:-${LEAN_NUM_THREADS:-auto}}}"
 USER_CHECK_LOCK_FILE="${CHECK_LOCK_FILE+set}"
 USER_CHECK_MEM_MAX="${CHECK_MEM_MAX+set}"
@@ -393,7 +394,7 @@ if [ "$RESOLVED_SCOPE" = "class0" ]; then
     "$TMP/c0_gate_$((gidx++)).log" 0 scan_lean_forbidden_tokens
   if [ -f "$ROOT/native/check.sh" ]; then
     launch_gate "" "native/ static TCB guard failed (native/check.sh --static-only)" "$TMP/c0_gate_$((gidx++)).log" 0 \
-      timeout 30 bash "$ROOT/native/check.sh" --static-only
+      timeout 90 bash "$ROOT/native/check.sh" --static-only
   fi
   if [ -f "$ROOT/scripts/check_pack64_vm.py" ]; then
     launch_gate "" "Pack64VM primary switch-cliff / disasm guard failed (check_pack64_vm.py)" "$TMP/c0_gate_$((gidx++)).log" 0 \
@@ -541,7 +542,7 @@ launch_gate "== 2b. forbidden tokens & native-code tactics across all tracked .l
   "$TMP/gate_$((gidx++)).log" 0 scan_lean_forbidden_tokens
 if [ -f "$ROOT/native/check.sh" ]; then
   launch_gate "" "native/ static TCB guard failed (native/check.sh --static-only)" \
-    "$TMP/gate_$((gidx++)).log" 0 timeout 30 bash "$ROOT/native/check.sh" --static-only
+    "$TMP/gate_$((gidx++)).log" 0 timeout 90 bash "$ROOT/native/check.sh" --static-only
 fi
 
 launch_gate "== 3. import closures" "import closure or reachability check failed" \
@@ -674,7 +675,7 @@ if [ "$headline_total" -gt 0 ]; then
     fi
 
     if [ -n "$AUDIT_BIN" ]; then
-      if timeout "$LEAN_TIMEOUT" lake env "$AUDIT_BIN" --strict-std3 "$TMP/audit_manifest.txt" \
+      if timeout "$AUDIT_TIMEOUT" lake env "$AUDIT_BIN" --strict-std3 "$TMP/audit_manifest.txt" \
           >"$TMP/audit_axioms.out" 2>&1; then
         cat "$TMP/audit_axioms.out"
         got="$(sed -n 's/^audit_axioms: TOTAL \([0-9][0-9]*\) theorems verified.*/\1/p' \

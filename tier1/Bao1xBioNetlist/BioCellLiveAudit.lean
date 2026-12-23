@@ -16,7 +16,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioCells
 /-!
 # Opt-in Live Exhaustive Companion Cell Auditor (`bio_cell_audit`)
 
-Milestone M2 Tier-1 audit executable: reads the SHA-256-pinned non-public companion models
+Milestone M2 Tier-1 audit executable: reads the SHA-256-pinned public companion models
 (`stdcells_rtl.v`, `mbdff.v`, `oss_replacements.v`) live from `$BAOCHIP_BIO_NETLIST_DIR` via
 S0's fail-closed `BioNetlistLocate.readBioCompanion`, parses every cell model directly from the
 Verilog source, and exhaustively compares all **`130`** BIO leaf cell types (plus helper
@@ -38,7 +38,7 @@ Verilog source, and exhaustively compares all **`130`** BIO leaf cell types (plu
   strictly on `(clkAct = false, CDN = false, curQ = true)`.
 - **`2` blackboxes (`CM7AAB_DW_640`, `bioram1kx32`):** verifies `CM7AAB_DW_640`'s `108` ports
   (names, directions, bit widths) against `oss_replacements.v` and verifies `bioram1kx32`'s `15`
-  ports against `bio_netlist_redacted.v`.
+  ports against `bio-labeled-redacted.v`.
 -/
 
 set_option autoImplicit false
@@ -693,7 +693,7 @@ def runLiveAudit (verbose : Bool := false) : IO UInt32 := do
   let nlBytes  ← BioNetlistLocate.readBioNetlist true
   IO.println s!"[M2] SHA-256 verified: stdcells_rtl.v ({stdBytes.size} B), \
 mbdff.v ({mbBytes.size} B), oss_replacements.v ({ossBytes.size} B), \
-bio_netlist_redacted.v ({nlBytes.size} B)"
+bio-labeled-redacted.v ({nlBytes.size} B)"
   let neededStd : Std.HashSet String :=
     (bioCombEntries.map Prod.fst ++ bioSeqPrimEntries.map Prod.fst ++
       bioHelperSeqPrimEntries.map Prod.fst ++ ["SDFKCNQD", "SDFKCND", "SDFKSNQD", "SDFKSND"]).foldl

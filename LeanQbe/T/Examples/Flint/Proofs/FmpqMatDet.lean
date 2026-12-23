@@ -16,7 +16,6 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
-import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.WPLemmas
@@ -24,8 +23,6 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 import Init.Data.Rat.Lemmas
-import Init.Grind.Ordered.Rat
-import Init.Omega
 
 /-!
 # Exact Determinant WP Proof (`fmpq_mat_det`) via Gaussian Elimination
@@ -53,13 +50,107 @@ open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open LeanQbe.T.FC.Ext
-open LeanQbe.T.C0Grind
 open LeanQbe.T.Std.BigNum
 open LeanQbe.T.Std.BigNum.Proofs
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Src.FmpqMat
 open LeanQbe.T.Examples.Flint.Spec
-open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext
+
+/-! ## 0. Direct Arithmetic & Bundled-Frame Micro-Helpers -/
+
+private theorem fm_n_lt64 {n : Nat} (hn : n ≤ 0x00FFFFFF) : n < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt hn (by decide)
+
+private theorem fm_ofNat_le24 {n : Nat} (hn : n ≤ 0x00FFFFFF) : (BitVec.ofNat 64 n).toNat = n :=
+  fk_ofNat64 (fm_n_lt64 hn)
+
+private theorem fm_nn_lt48 {n : Nat} (hn : n ≤ 0x00FFFFFF) : n * n < 2 ^ 48 :=
+  Nat.lt_of_le_of_lt (Nat.mul_le_mul hn hn) (by decide)
+
+private theorem fm_nn_lt64 {n : Nat} (hn : n ≤ 0x00FFFFFF) : n * n < 2 ^ 64 :=
+  Nat.lt_trans (fm_nn_lt48 hn) (by decide)
+
+private theorem fm_16_le64 {k : Nat} (hk : k < 2 ^ 48) : 16 * k ≤ 2 ^ 64 :=
+  Nat.le_of_lt (Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left hk (by decide)) (by decide))
+
+private theorem fm_16_lt64 {k : Nat} (hk : k < 2 ^ 48) : 16 * k < 2 ^ 64 :=
+  Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left hk (by decide)) (by decide)
+
+private theorem fm_add1_lt48 {x : BitVec 64} {m : Nat} (hx : x.toNat < m) (hm : m < 2 ^ 48) :
+    (x + 1#64).toNat = x.toNat + 1 :=
+  fk_add1_tn (Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hx) hm) (by decide))
+
+private theorem fm_add1_le24 {x : BitVec 64} {n : Nat} (hx : x.toNat < n) (hn : n ≤ 0x00FFFFFF) :
+    (x + 1#64).toNat = x.toNat + 1 :=
+  fm_add1_lt48 hx (Nat.lt_of_le_of_lt hn (by decide))
+
+private theorem nat_row_col_lt {n r c : Nat} (hr : r < n) (hc : c < n) : r * n + c < n * n := by
+  have h1 : (r + 1) * n ≤ n * n := Nat.mul_le_mul_right n hr
+  rw [Nat.add_mul, Nat.one_mul] at h1
+  exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hc (r * n)) h1
+
+private theorem nat_row_col_lt_row {n r1 r2 c1 c2 : Nat} (hr : r1 < r2) (hc1 : c1 < n) :
+    r1 * n + c1 < r2 * n + c2 := by
+  have h1 : (r1 + 1) * n ≤ r2 * n := Nat.mul_le_mul_right n hr
+  rw [Nat.add_mul, Nat.one_mul] at h1
+  exact Nat.lt_of_lt_of_le (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hc1 (r1 * n)) h1)
+    (Nat.le_add_right _ _)
+
+private theorem nat_row_col_inj {n r1 r2 c1 c2 : Nat} (hc1 : c1 < n) (hc2 : c2 < n)
+    (h : r1 * n + c1 = r2 * n + c2) : r1 = r2 ∧ c1 = c2 := by
+  have hr : r1 = r2 := by
+    rcases Nat.lt_trichotomy r1 r2 with h1 | h1 | h1
+    · exact absurd h (Nat.ne_of_lt (nat_row_col_lt_row h1 hc1))
+    · exact h1
+    · exact absurd h.symm (Nat.ne_of_lt (nat_row_col_lt_row h1 hc2))
+  subst hr; exact ⟨rfl, Nat.add_left_cancel h⟩
+
+private theorem fm_idx_bv {n : Nat} {r c : BitVec 64}
+    (hn : (BitVec.ofNat 64 n).toNat = n) (hnn : n * n < 2 ^ 48)
+    (hr : r.toNat < n) (hc : c.toNat < n) :
+    (r * BitVec.ofNat 64 n + c).toNat = r.toNat * n + c.toNat := by
+  have hrm : r.toNat * n < 2 ^ 64 :=
+    Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.mul_le_mul_right n (Nat.le_of_lt hr)) hnn) (by decide)
+  have hrc : r.toNat * n + c.toNat < 2 ^ 64 :=
+    Nat.lt_trans (Nat.lt_trans (nat_row_col_lt hr hc) hnn) (by decide)
+  rw [BitVec.toNat_add, BitVec.toNat_mul, hn, Nat.mod_eq_of_lt hrm, Nat.mod_eq_of_lt hrc]
+
+private theorem fm_ptr_rc {mPtr r c : BitVec 64} {n : Nat}
+    (hn : (BitVec.ofNat 64 n).toNat = n) (hnn : n * n < 2 ^ 48)
+    (hr : r.toNat < n) (hc : c.toNat < n) :
+    mPtr + (r * BitVec.ofNat 64 n + c) * (16 : BitVec 64) =
+      mPtr + BitVec.ofNat 64 (16 * (r.toNat * n + c.toNat)) := by
+  change mPtr + (r * BitVec.ofNat 64 n + c) * 16#64 = _
+  rw [bv64_ptr_add_mul16, fm_idx_bv hn hnn hr hc]
+
+private theorem fm_add_sub_lt {a b c : Nat} (_hab : a < b) (hbc : c < b - a) : a + c < b :=
+  Nat.add_comm c a ▸ Nat.lt_sub_iff_add_lt.mp hbc
+
+private theorem fm_sub_add_cancel {a b : Nat} (h : a ≤ b) : a + (b - a) = b := by
+  rw [Nat.add_comm, Nat.sub_add_cancel h]
+
+private theorem fm_lt_of_le_sub {a b c : Nat} (hab : a ≤ b) (hbc : b < c) : b - a < c - a :=
+  Nat.sub_lt_sub_right hab hbc
+
+private theorem fm_sub_ne_zero {a b : Nat} (h : a < b) : b - a ≠ 0 :=
+  Nat.ne_of_gt (Nat.sub_pos_of_lt h)
+
+private theorem fm_lt_succ_iff_of_ne {c k : Nat} (hne : c ≠ k) : c < k ↔ c < k + 1 :=
+  ⟨Nat.lt_succ_of_lt, fun h => fk_lt_succ_ne h hne⟩
+
+/-- Bundled static tail frame carried across `fmpq_mat_det` copy, elimination, and finish phases. -/
+private def DetTail (ctx pool arena det mat : BitVec 64) (ar ar4 : ArenaState) (M : FmpqMat)
+    (R : Mem 64 → Prop) (st : PoolState) : Mem 64 → Prop :=
+  BigRat.Slot det ⋆ FmpqMatAt st mat M ⋆ cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
+    FlintArenaAt arena ar4 ⋆ MemDom ar.retired ⋆ R
+
+private theorem DetTail.mono {ctx pool arena det mat : BitVec 64} {ar ar4 : ArenaState}
+    {M : FmpqMat} {R : Mem 64 → Prop} {st st' : PoolState} {m : Mem 64}
+    (hExt : st.Extends st') (h : DetTail ctx pool arena det mat ar ar4 M R st m) :
+    DetTail ctx pool arena det mat ar ar4 M R st' m := by
+  unfold DetTail at h ⊢
+  fsep_apply [FmpqMatAt.mono hExt] at h; fperm h
 
 public section
 
@@ -68,27 +159,6 @@ public section
 /-- Trailing `(n - col) × (n - col)` submatrix starting at `(col, col)` of a flat row-major list. -/
 def detSubMat (xs : List Rat) (n col i j : Nat) : Rat :=
   xs.getD ((col + i) * n + (col + j)) 0
-
-private theorem nat_row_col_lt {n r c : Nat} (hr : r < n) (hc : c < n) : r * n + c < n * n := by
-  have h1 : (r + 1) * n ≤ n * n := Nat.mul_le_mul_right n hr
-  rw [Nat.add_mul, Nat.one_mul] at h1; omega
-
-private theorem nat_row_col_inj {n r1 r2 c1 c2 : Nat} (hc1 : c1 < n) (hc2 : c2 < n)
-    (h : r1 * n + c1 = r2 * n + c2) : r1 = r2 ∧ c1 = c2 := by
-  have hlt : ∀ a b, a < b → a * n + c1 < b * n + c2 := by
-    intro a b hab
-    have h1 : (a + 1) * n ≤ b * n := Nat.mul_le_mul_right n hab
-    rw [Nat.add_mul, Nat.one_mul] at h1; omega
-  have hr : r1 = r2 := by
-    by_cases h1 : r1 < r2
-    · exact absurd h (Nat.ne_of_lt (hlt r1 r2 h1))
-    · by_cases h2 : r2 < r1
-      · have h3 : r2 * n + c2 < r1 * n + c1 := by
-          have ha : (r2 + 1) * n ≤ r1 * n := Nat.mul_le_mul_right n h2
-          rw [Nat.add_mul, Nat.one_mul] at ha; omega
-        exact absurd h.symm (Nat.ne_of_lt h3)
-      · omega
-  subst hr; exact ⟨rfl, by omega⟩
 
 theorem detC_ofRat_eq_qMatDetFn (n : Nat) (A : Nat → Nat → Rat) :
     detC n (fun i j => CComplex.ofRat (A i j)) = CComplex.ofRat (qMatDetFn n A) := by
@@ -163,23 +233,26 @@ theorem qMatDetFn_expand_zero_col0 {m : Nat} {A : Nat → Nat → Rat}
   have hC : detC (m + 1) (fun i j => CComplex.ofRat (A i j)) =
       CComplex.ofRat (A 0 0) * detC m (fun i j => CComplex.ofRat (matMinor A 0 0 i j)) := by
     simp only [detC]
-    rw [cSum_single _ (idx := 0) (by omega)]
+    rw [cSum_single _ (idx := 0) (Nat.succ_pos m)]
     · have hs0 : cSign 0 = 1 := rfl
       have hmin : detC m (matMinor (fun i j => CComplex.ofRat (A i j)) 0 0) =
           detC m (fun i j => CComplex.ofRat (matMinor A 0 0 i j)) :=
         detC_congr fun i j _ _ => by unfold matMinor; simp only [Nat.not_lt_zero, ↓reduceIte]
-      rw [hs0, hmin]; grind
+      rw [hs0, hmin]
+      change CComplex.cMul (CComplex.cMul CComplex.one (CComplex.ofRat (A 0 0))) _ = _
+      rw [CComplex.one_cMul]; rfl
     · intro j hj hne
       cases m with
-      | zero => omega
+      | zero => exact absurd (Nat.lt_one_iff.mp hj) hne
       | succ m' =>
         have hsub : detC (m' + 1) (matMinor (fun i j => CComplex.ofRat (A i j)) 0 j) = 0 := by
-          apply detC_zero_col0 (by omega)
+          apply detC_zero_col0 (Nat.succ_pos m')
           intro i hi; unfold matMinor
-          have hjpos : 0 < j := by omega
+          have hjpos : 0 < j := Nat.pos_of_ne_zero hne
           simp only [Nat.not_lt_zero, ↓reduceIte, hjpos]
-          rw [hcol (i + 1) (by omega) (by omega)]; rfl
-        rw [hsub]; grind
+          rw [hcol (i + 1) (Nat.succ_pos i) (Nat.succ_lt_succ hi)]; rfl
+        rw [hsub]
+        exact CComplex.cMul_zero _
   rw [detC_ofRat_eq_qMatDetFn, detC_ofRat_eq_qMatDetFn, ← CComplex.ofRat_mul_grind] at hC
   exact CReal.ofRat_inj.mp (congrArg Prod.fst hC)
 
@@ -187,21 +260,23 @@ theorem qMatDet_one {M : FmpqMat} (hr : M.rows = 1) (hc : M.cols = 1) (hwf : M.W
     qMatDet M = M.entries[0]'(by rw [hwf, hr, hc]; decide) := by
   have hlen : M.entries.length = 1 := by rw [hwf, hr, hc]
   unfold qMatDet; rw [hr]; simp only [qMatDetFn, polyRatSum, Nat.zero_mod, ↓reduceIte]
-  have h0 : M.get 0 0 = M.entries[0]'(by omega) := by
+  have h0 : M.get 0 0 = M.entries[0]'(hlen ▸ Nat.zero_lt_one) := by
     unfold FmpqMat.get; simp only [Nat.zero_mul, Nat.add_zero]
-    exact list_getD_lt (by omega)
-  rw [h0]; grind
+    exact list_getD_lt (hlen ▸ Nat.zero_lt_one)
+  rw [h0, Rat.zero_add, Rat.one_mul, Rat.mul_one]
 
 private theorem list_getD_set {α : Type} [Inhabited α] (xs : List α) (i j : Nat) (v d : α)
     (hi : i < xs.length) :
     (xs.set i v).getD j d = if j = i then v else xs.getD j d := by
   by_cases hj : j < xs.length
-  · rw [list_getD_lt (by simp [hj]), list_getD_lt hj]
+  · rw [list_getD_lt (by rw [List.length_set]; exact hj), list_getD_lt hj]
     by_cases hji : j = i
     · subst hji; simp [List.getElem_set_self]
     · simp [hji, List.getElem_set_ne (Ne.symm hji)]
-  · have hne : j ≠ i := by omega
-    rw [list_getD_eq_zero_of_le (by simp; omega), list_getD_eq_zero_of_le (by omega)]
+  · have hge := Nat.le_of_not_lt hj
+    have hne : j ≠ i := Nat.ne_of_gt (Nat.lt_of_lt_of_le hi hge)
+    rw [list_getD_eq_zero_of_le (by rw [List.length_set]; exact hge),
+      list_getD_eq_zero_of_le hge]
     simp [hne]
 
 private theorem det_swap_preserves {n col piv : Nat} {xs xs' : List Rat}
@@ -216,23 +291,25 @@ private theorem det_swap_preserves {n col piv : Nat} {xs xs' : List Rat}
       qMatDetFn (n - col) (swapRows (detSubMat xs n col) 0 (piv - col)) := by
     apply qMatDetFn_congr; intro i j hi hj
     unfold detSubMat swapRows
-    rw [hswap (col + i) (col + j) (by omega) (by omega)]
+    rw [hswap (col + i) (col + j) (fm_add_sub_lt hcol hi) (fm_add_sub_lt hcol hj)]
     by_cases hi0 : i = 0
     · subst hi0
-      have hc1 : col ≤ col + j ∧ col + 0 = col := by omega
+      have hc1 : col ≤ col + j ∧ col + 0 = col := ⟨Nat.le_add_right col j, Nat.add_zero col⟩
       simp only [hc1, and_self, ↓reduceIte]
-      rw [show col + (piv - col) = piv by omega]
+      rw [fm_sub_add_cancel (Nat.le_of_lt hpiv)]
     · by_cases hiP : i = piv - col
       · subst hiP
-        have hrEq : col + (piv - col) = piv := by omega
-        have hne : piv ≠ col := by omega
-        have hle : col ≤ col + j := by omega
+        have hrEq : col + (piv - col) = piv := fm_sub_add_cancel (Nat.le_of_lt hpiv)
+        have hne : piv ≠ col := Nat.ne_of_gt hpiv
+        have hle : col ≤ col + j := Nat.le_add_right col j
         simp only [hi0, hrEq, hne, hle, and_false, and_self, ↓reduceIte, Nat.add_zero]
-      · have hne1 : col + i ≠ col := by omega
-        have hne2 : col + i ≠ piv := by omega
+      · have hne1 : col + i ≠ col :=
+          fun h => hi0 (Nat.add_left_cancel (h.trans (Nat.add_zero col).symm))
+        have hne2 : col + i ≠ piv := fun h => hiP (Nat.eq_sub_of_add_eq (Nat.add_comm i col ▸ h))
         simp only [hi0, hiP, hne1, hne2, and_false, ↓reduceIte]
   rw [hEq]
-  exact qMatDetFn_swap_rows (by omega) (by omega) (by omega) (detSubMat xs n col)
+  exact qMatDetFn_swap_rows (Nat.sub_pos_of_lt hcol) (fm_lt_of_le_sub (Nat.le_of_lt hpiv) hpivLt)
+    (Ne.symm (fm_sub_ne_zero hpiv)) (detSubMat xs n col)
 
 private theorem det_elim_row_preserves {n col row : Nat} {xs xs' : List Rat} {qPiv qEl : Rat}
     (hcol : col < n) (hrowGt : col < row) (hrowLt : row < n)
@@ -252,39 +329,46 @@ private theorem det_elim_row_preserves {n col row : Nat} {xs xs' : List Rat} {qP
           by
     apply qMatDetFn_congr; intro i j hi hj
     unfold detSubMat replaceRow
-    rw [hstep (col + i) (col + j) (by omega) (by omega)]
+    rw [hstep (col + i) (col + j) (fm_add_sub_lt hcol hi) (fm_add_sub_lt hcol hj)]
     by_cases hir : i = row - col
     · subst hir
-      have hrEq : col + (row - col) = row := by omega
+      have hrEq : col + (row - col) = row := fm_sub_add_cancel (Nat.le_of_lt hrowGt)
       simp only [↓reduceIte, hrEq]
       by_cases hj0 : j = 0
       · subst hj0
         simp only [Nat.add_zero, and_self, ↓reduceIte]
-        rw [hpivEq, helEq]; grind
-      · have hne : col + j ≠ col := by omega
-        have hge : col + 1 ≤ col + j := by omega
-        simp only [hne, hge, and_false, and_true, ↓reduceIte, Nat.add_zero]; grind
-    · have hne : col + i ≠ row := by omega
+        rw [hpivEq, helEq, Rat.neg_mul, Rat.div_mul_cancel hpivNe, Rat.add_neg_cancel]
+      · have hne : col + j ≠ col :=
+          fun h => hj0 (Nat.add_left_cancel (h.trans (Nat.add_zero col).symm))
+        have hge : col + 1 ≤ col + j := Nat.add_le_add_left (Nat.pos_of_ne_zero hj0) col
+        simp only [hne, hge, and_false, and_true, ↓reduceIte, Nat.add_zero]
+        rw [Rat.neg_mul, ← Rat.sub_eq_add_neg]
+    · have hne : col + i ≠ row := fun h => hir (Nat.eq_sub_of_add_eq (Nat.add_comm i col ▸ h))
       simp only [hir, hne, false_and, ↓reduceIte]
   rw [hEq]
-  exact qMatDetFn_add_row_mul (by omega) (by omega) (by omega) (-(qEl / qPiv)) (detSubMat xs n col)
+  exact qMatDetFn_add_row_mul (Nat.sub_pos_of_lt hcol)
+    (fm_lt_of_le_sub (Nat.le_of_lt hrowGt) hrowLt)
+    (Ne.symm (fm_sub_ne_zero hrowGt)) (-(qEl / qPiv)) (detSubMat xs n col)
 
 private theorem det_col_step_expand {n col : Nat} {xs : List Rat}
     (hcol : col < n)
     (hzeros : ∀ r, r < n → col + 1 ≤ r → xs.getD (r * n + col) 0 = 0) :
     qMatDetFn (n - col) (detSubMat xs n col) =
       xs.getD (col * n + col) 0 * qMatDetFn (n - (col + 1)) (detSubMat xs n (col + 1)) := by
-  have hsub : n - col = (n - (col + 1)) + 1 := by omega
+  have hsub : n - col = (n - (col + 1)) + 1 := by
+    rw [Nat.sub_add_eq]; exact (Nat.sub_add_cancel (Nat.sub_pos_of_lt hcol)).symm
   rw [hsub, qMatDetFn_expand_zero_col0]
   · rw [show detSubMat xs n col 0 0 = xs.getD (col * n + col) 0 from by
       unfold detSubMat; simp]
     congr 1
     apply qMatDetFn_congr; intro i j hi hj
     unfold matMinor detSubMat; simp only [Nat.not_lt_zero, ↓reduceIte]
-    rw [show col + 1 + i = col + (i + 1) by omega, show col + 1 + j = col + (j + 1) by omega]
+    rw [Nat.add_right_comm col 1 i, Nat.add_assoc col i 1,
+      Nat.add_right_comm col 1 j, Nat.add_assoc col j 1]
   · intro i hi1 hiLt
     unfold detSubMat; rw [Nat.add_zero]
-    exact hzeros (col + i) (by omega) (by omega)
+    rw [← hsub] at hiLt
+    exact hzeros (col + i) (fm_add_sub_lt hcol hiLt) (Nat.add_le_add_left hi1 col)
 
 /-! ## 2. 4-Region Mark/Release Cleanup & Two-Entry `BigRat` Swap Helper -/
 
@@ -308,54 +392,60 @@ private theorem fmpq_mat_det_release4 {arena : BitVec 64} {ar ar1 ar2 ar3 ar4 : 
     (FlintArenaAt arena ar ⋆ R) (storeMem m i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)) := by
   have htop4 : ar4.top = ar.top + d1 + d2 + d3 + d4 := by
     rw [h4, h3, h2, h1]; simp [ArenaState.bump, ArenaState.clearRetired, Nat.add_assoc]
+  have htop4' : ar4.top = ar.top + (d1 + d2 + d3 + d4) := by
+    rw [htop4, Nat.add_assoc, Nat.add_assoc, Nat.add_assoc, Nat.add_assoc, Nat.add_assoc]
   have hbuf4 : ar4.bufPtr = ar.bufPtr := by rw [h4, h3, h2, h1]; rfl
   have hcap4 : ar4.cap = ar.cap := by rw [h4, h3, h2, h1]; rfl
   have hret4 : ar4.retired = fun _ => False := by rw [h4, h3, h2, h1]; rfl
+  have har4Lt : ar4.top < 2 ^ 58 := Nat.lt_of_le_of_lt hwf4.1 hwf4.2.1
+  have hsumLt : d1 + d2 + d3 + d4 < 2 ^ 64 :=
+    Nat.lt_trans (Nat.lt_of_le_of_lt (htop4' ▸ Nat.le_add_left _ ar.top) har4Lt) (by decide)
+  have hfit : d1 + d2 + d3 + d4 ≤ 2 ^ 64 := Nat.le_of_lt hsumLt
+  have hfit3 : d1 + d2 + d3 ≤ 2 ^ 64 := Nat.le_trans (Nat.le_add_right _ d4) hfit
+  have hfit2 : d1 + d2 ≤ 2 ^ 64 := Nat.le_trans (Nat.le_add_right _ d3) hfit3
   have hm12 := memDom_merge (fperm% hm : (MemDom (inRange mPtr d1) ⋆ MemDom (inRange acc d2) ⋆ _) m)
   have hm123 := memDom_merge (fperm% hm12 :
     (MemDom (fun k => inRange mPtr d1 k ∨ inRange acc d2 k) ⋆ MemDom (inRange fac d3) ⋆ _) m)
   have hm1234 := memDom_merge (fperm% hm123 :
     (MemDom (fun k => (inRange mPtr d1 k ∨ inRange acc d2 k) ∨ inRange fac d3 k) ⋆
      MemDom (inRange prod d4) ⋆ _) m)
-  have hfit : d1 + d2 + d3 + d4 ≤ 2 ^ 64 := by
-    have := hwf4.1; have := hwf4.2.1; omega
   have hcov : ∀ k,
       (((inRange mPtr d1 k ∨ inRange acc d2 k) ∨ inRange fac d3 k) ∨ inRange prod d4 k) ∨
         ar4.retired k ↔
       inRange (ar.bufPtr + BitVec.ofNat 64 ar.top) (ar4.top - ar.top) k := by
     intro k
-    rw [hret4, htop4, show ar.top + d1 + d2 + d3 + d4 - ar.top = (d1 + d2 + d3) + d4 by omega]
-    rw [inRange_add_iff hfit, inRange_add_iff (by omega : d1 + d2 + d3 ≤ 2 ^ 64),
-      inRange_add_iff (by omega : d1 + d2 ≤ 2 ^ 64)]
+    rw [hret4, htop4', Nat.add_sub_cancel_left]
+    rw [inRange_add_iff hfit, inRange_add_iff hfit3, inRange_add_iff hfit2]
     have hp1 : ar.bufPtr + BitVec.ofNat 64 ar.top + BitVec.ofNat 64 d1 =
         ar.bufPtr + BitVec.ofNat 64 (ar.top + d1) := by
       rw [BitVec.add_assoc, ← BitVec.ofNat_add]
     have hp2 : ar.bufPtr + BitVec.ofNat 64 ar.top + BitVec.ofNat 64 (d1 + d2) =
         ar.bufPtr + BitVec.ofNat 64 (ar.top + d1 + d2) := by
-      rw [BitVec.add_assoc, ← BitVec.ofNat_add]; congr 2; omega
+      rw [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.add_assoc]
     have hp3 : ar.bufPtr + BitVec.ofNat 64 ar.top + BitVec.ofNat 64 (d1 + d2 + d3) =
         ar.bufPtr + BitVec.ofNat 64 (ar.top + d1 + d2 + d3) := by
-      rw [BitVec.add_assoc, ← BitVec.ofNat_add]; congr 2; omega
+      rw [BitVec.add_assoc, ← BitVec.ofNat_add, ← Nat.add_assoc, ← Nat.add_assoc]
     rw [hp1, hp2, hp3]
     have e1 : inRange mPtr d1 k ↔ inRange (ar.bufPtr + BitVec.ofNat 64 ar.top) d1 k := by
       by_cases h : d1 = 0
       · subst h; simp [inRange_zero]
-      · rw [hmP (by omega)]
+      · rw [hmP (Nat.pos_of_ne_zero h)]
     have e2 : inRange acc d2 k ↔ inRange (ar.bufPtr + BitVec.ofNat 64 (ar.top + d1)) d2 k := by
       by_cases h : d2 = 0
       · subst h; simp [inRange_zero]
-      · rw [hacc (by omega)]
+      · rw [hacc (Nat.pos_of_ne_zero h)]
     have e3 : inRange fac d3 k ↔ inRange (ar.bufPtr + BitVec.ofNat 64 (ar.top + d1 + d2)) d3 k := by
       by_cases h : d3 = 0
       · subst h; simp [inRange_zero]
-      · rw [hfac (by omega)]
+      · rw [hfac (Nat.pos_of_ne_zero h)]
     have e4 : inRange prod d4 k ↔
       inRange (ar.bufPtr + BitVec.ofNat 64 (ar.top + d1 + d2 + d3)) d4 k := by
       by_cases h : d4 = 0
       · subst h; simp [inRange_zero]
-      · rw [hprod (by omega)]
-    grind
-  exact arena_release_frame (ar0 := ar) hwf4 hbuf4 hcap4 (by omega) hcov (fperm% hm1234)
+      · rw [hprod (Nat.pos_of_ne_zero h)]
+    rw [e1, e2, e3, e4, or_false]
+  exact arena_release_frame (ar0 := ar) hwf4 hbuf4 hcap4 (htop4' ▸ Nat.le_add_right ar.top _)
+    hcov (fperm% hm1234)
 
 private theorem fmpq_mat_det_swap_cells {st : PoolState} {pA pB : BitVec 64} {qA qB : Rat}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -408,10 +498,12 @@ private theorem bigRatArrayAt_focus2_to_slotsAt {st1 st2 : PoolState} {p : BitVe
       BigRatArrayAt st2 (p + BitVec.ofNat 64 (16 * (j + 1))) (xs.drop (j + 1)) ⋆ R) m) :
     (BigRatSlotsAt p xs.length ⋆ R) m := by
   fsep_apply! [bigRatArrayAt_to_slotsAt_sep] at hm
-  have l1 : (xs.take i).length = i := List.length_take_of_le (by omega)
+  have hi_le : i ≤ xs.length := Nat.le_of_lt (Nat.lt_trans hij hj)
+  have l1 : (xs.take i).length = i := List.length_take_of_le hi_le
   have l2 : ((xs.drop (i + 1)).take (j - (i + 1))).length = j - (i + 1) := by
-    simp only [List.length_take, List.length_drop]; omega
-  have l3 : (xs.drop (j + 1)).length = xs.length - (j + 1) := by simp
+    rw [List.length_take, List.length_drop]
+    exact Nat.min_eq_left (Nat.sub_le_sub_right (Nat.le_of_lt hj) (i + 1))
+  have l3 : (xs.drop (j + 1)).length = xs.length - (j + 1) := List.length_drop
   rw [l1, l2, l3] at hm
   have hS1 : (BigRatSlotsAt p i ⋆ BigRat.Slot (p + BitVec.ofNat 64 (16 * i))) =
       BigRatSlotsAt p (i + 1) := by
@@ -419,14 +511,14 @@ private theorem bigRatArrayAt_focus2_to_slotsAt {st1 st2 : PoolState} {p : BitVe
   have hS2 : (BigRatSlotsAt p (i + 1) ⋆
       BigRatSlotsAt (p + BitVec.ofNat 64 (16 * (i + 1))) (j - (i + 1))) =
       BigRatSlotsAt p j := by
-    rw [← bigRatSlotsAt_add, show i + 1 + (j - (i + 1)) = j by omega]
+    rw [← bigRatSlotsAt_add, fm_sub_add_cancel hij]
   have hS3 : (BigRatSlotsAt p j ⋆ BigRat.Slot (p + BitVec.ofNat 64 (16 * j))) =
       BigRatSlotsAt p (j + 1) := by
     rw [bigRatSlotsAt_add]; simp only [BigRatSlotsAt, sep_emp]
   have hS4 : (BigRatSlotsAt p (j + 1) ⋆
       BigRatSlotsAt (p + BitVec.ofNat 64 (16 * (j + 1))) (xs.length - (j + 1))) =
       BigRatSlotsAt p xs.length := by
-    rw [← bigRatSlotsAt_add, show j + 1 + (xs.length - (j + 1)) = xs.length by omega]
+    rw [← bigRatSlotsAt_add, fm_sub_add_cancel hj]
   fsep_apply [hS1, hS2, hS3, hS4] at hm
   fperm hm
 
@@ -493,12 +585,8 @@ private theorem fmpq_mat_det_swap_wp {Γ : Env}
           (Expr.let_ (Op.mk (OpCode.xor i64) (Arg.var negSign, Arg.imm 1, ())) fun p_26 =>
           Expr.jump Jdone (Arg.var p_26.fst, ()))) Blocks.nil) fun Js =>
         Expr.jump Js.fst (Arg.var col, ())) mp := by
-  have hnNat : (BitVec.ofNat 64 n).toNat = n := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hnnLt : n * n < 2 ^ 48 := by
-    have h1 : n * n ≤ 0x00FFFFFF * 0x00FFFFFF := Nat.mul_le_mul hnLe hnLe
-    have h2 : 0x00FFFFFF * 0x00FFFFFF < 2 ^ 48 := by decide
-    omega
+  have hnNat : (BitVec.ofNat 64 n).toNat = n := fm_ofNat_le24 hnLe
+  have hnnLt : n * n < 2 ^ 48 := fm_nn_lt48 hnLe
   fwhile_vars (μ := fun k => n - k.toNat)
     (inv := fun k mk =>
       ∃ mValsK : List Rat,
@@ -515,103 +603,77 @@ private theorem fmpq_mat_det_swap_wp {Γ : Env}
     · rw [hnNat] at hklt
       let iA := col.toNat * n + k.toNat
       let iB := piv.toNat * n + k.toNat
-      have hABlt : iA < iB := by
-        have h1 : (col.toNat + 1) * n ≤ piv.toNat * n := Nat.mul_le_mul_right n hpivGt
-        rw [Nat.add_mul, Nat.one_mul] at h1; dsimp [iA, iB]; omega
+      have hABlt : iA < iB := nat_row_col_lt_row hpivGt hklt
       have hiALt : iA < n * n := nat_row_col_lt hcolLt hklt
       have hiBLt : iB < n * n := nat_row_col_lt hpivLt hklt
-      have hiABv : (col * BitVec.ofNat 64 n + k).toNat = iA := by
-        have hm1 : col.toNat * n < 2 ^ 48 := by
-          have := Nat.mul_le_mul_right n (by omega : col.toNat ≤ n); omega
-        rw [BitVec.toNat_add, BitVec.toNat_mul, hnNat, Nat.mod_eq_of_lt (by omega),
-          Nat.mod_eq_of_lt (by omega)]
-      have hiBBv : (piv * BitVec.ofNat 64 n + k).toNat = iB := by
-        have hm1 : piv.toNat * n < 2 ^ 48 := by
-          have := Nat.mul_le_mul_right n (by omega : piv.toNat ≤ n); omega
-        rw [BitVec.toNat_add, BitVec.toNat_mul, hnNat, Nat.mod_eq_of_lt (by omega),
-          Nat.mod_eq_of_lt (by omega)]
-      have hptrA : mPtr + (col * BitVec.ofNat 64 n + k) * (16 : BitVec 64) =
-          mPtr + BitVec.ofNat 64 (16 * iA) := by
-        change mPtr + (col * BitVec.ofNat 64 n + k) * 16#64 = _
-        rw [bv64_ptr_add_mul16, hiABv]
-      have hptrB : mPtr + (piv * BitVec.ofNat 64 n + k) * (16 : BitVec 64) =
-          mPtr + BitVec.ofNat 64 (16 * iB) := by
-        change mPtr + (piv * BitVec.ofNat 64 n + k) * 16#64 = _
-        rw [bv64_ptr_add_mul16, hiBBv]
-      have hmFoc := bigRatArrayAt_focus2 (i := iA) (j := iB) hABlt (by omega) hmk
+      have hiALtK : iA < mValsK.length := hmLenK.symm ▸ hiALt
+      have hiBLtK : iB < mValsK.length := hmLenK.symm ▸ hiBLt
+      have hptrA := fm_ptr_rc (mPtr := mPtr) hnNat hnnLt hcolLt hklt
+      have hptrB := fm_ptr_rc (mPtr := mPtr) hnNat hnnLt hpivLt hklt
+      have hmFoc := bigRatArrayAt_focus2 (i := iA) (j := iB) hABlt hiBLtK hmk
       obtain ⟨tn, td, bn, bd, l1, l2, l3, s1, l4, s2, s3, s4, hmSwapped⟩ :=
         fmpq_mat_det_swap_cells hmFoc
       have hmUnf := bigRatArrayAt_unfocus2 (xs := mValsK) (i := iA) (j := iB)
-        (qi := mValsK[iB]'(by omega)) (qj := mValsK[iA]'(by omega))
-        hABlt (by omega) hmSwapped
-      have hk1 : (k + 1#64).toNat = k.toNat + 1 := by
-        rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-          Nat.mod_eq_of_lt (by omega)]
-      have hqAEq : mValsK[iA]'(by omega) = mVals.getD iA 0 := by
-        rw [← list_getD_lt (by omega : iA < mValsK.length)]
+        (qi := mValsK[iB]'hiBLtK) (qj := mValsK[iA]'hiALtK) hABlt hiBLtK hmSwapped
+      rw [← hptrA] at l1 l2 s1 s2 l4 s3 s4 hmUnf
+      rw [← hptrB] at l3 l4 s3 s4 hmUnf
+      have hk1 : (k + 1#64).toNat = k.toNat + 1 := fm_add1_le24 hklt hnLe
+      have hqAEq : mValsK[iA]'hiALtK = mVals.getD iA 0 := by
+        rw [← list_getD_lt hiALtK]
         have h := hSwInv col.toNat k.toNat hcolLt hklt
         simp only [Nat.lt_irrefl, false_and, and_false, ↓reduceIte] at h; exact h
-      have hqBEq : mValsK[iB]'(by omega) = mVals.getD iB 0 := by
-        rw [← list_getD_lt (by omega : iB < mValsK.length)]
+      have hqBEq : mValsK[iB]'hiBLtK = mVals.getD iB 0 := by
+        rw [← list_getD_lt hiBLtK]
         have h := hSwInv piv.toNat k.toNat hpivLt hklt
         simp only [Nat.lt_irrefl, false_and, and_false, ↓reduceIte] at h; exact h
-      fsteps_straight; rw [hptrA]; refine wp_ld l1 ?_; fsteps_straight; rw [hptrA]
-      refine wp_ld l2 ?_; fsteps_straight; rw [hptrA, hptrB]; refine wp_ld l3 ?_
-      refine wp_st s1 ?_; fsteps_straight; rw [hptrA, hptrB]; refine wp_ld l4 ?_
-      refine wp_st s2 ?_; fsteps_straight; rw [hptrB]; refine wp_st s3 ?_
-      fsteps_straight; rw [hptrB]; refine wp_st s4 ?_; fsteps_straight
-      refine hBack (k + 1#64) _ (by omega)
-        ⟨(mValsK.set iA (mValsK[iB]'(by omega))).set iB (mValsK[iA]'(by omega)),
-         by omega, by omega, by simp [hmLenK], ?_, fperm% hmUnf⟩
+      fsteps_straight; refine wp_ld l1 ?_; fsteps_straight
+      refine wp_ld l2 ?_; fsteps_straight; refine wp_ld l3 ?_
+      refine wp_st s1 ?_; fsteps_straight; refine wp_ld l4 ?_
+      refine wp_st s2 ?_; fsteps_straight; refine wp_st s3 ?_
+      fsteps_straight; refine wp_st s4 ?_; fsteps_straight
+      refine hBack (k + 1#64) _ (hk1 ▸ fk_sub_dec' hklt)
+        ⟨(mValsK.set iA (mValsK[iB]'hiBLtK)).set iB (mValsK[iA]'hiALtK),
+         hk1 ▸ Nat.le_succ_of_le hkGe, hk1 ▸ Nat.succ_le_of_lt hklt, by simp [hmLenK],
+         ?_, fperm% hmUnf⟩
       intro r c hr hc; rw [hk1]
-      rw [list_getD_set _ iB (r * n + c) _ _ (by simp [hmLenK]; exact hiBLt),
-        list_getD_set _ iA (r * n + c) _ _ (by omega)]
+      rw [list_getD_set _ iB (r * n + c) _ _ (by rw [List.length_set]; exact hiBLtK),
+        list_getD_set _ iA (r * n + c) _ _ hiALtK]
       by_cases hB : r = piv.toNat ∧ c = k.toNat
       · rcases hB with ⟨rfl, rfl⟩
-        have hne : piv.toNat ≠ col.toNat := by omega
-        have hle : col.toNat ≤ k.toNat := hkGe
-        have hlt : k.toNat < k.toNat + 1 := Nat.lt_succ_self _
-        simp only [show piv.toNat * n + k.toNat = iB from rfl, hqAEq, hne, hle, hlt,
-          and_false, and_self, ↓reduceIte]; rfl
-      · have hneB : r * n + c ≠ iB := fun heq =>
-          hB (nat_row_col_inj hc hklt heq)
+        have hne : piv.toNat ≠ col.toNat := Nat.ne_of_gt hpivGt
+        simp only [show piv.toNat * n + k.toNat = iB from rfl, hqAEq, hne, hkGe,
+          Nat.lt_succ_self _, and_false, and_self, ↓reduceIte]; rfl
+      · have hneB : r * n + c ≠ iB := fun heq => hB (nat_row_col_inj hc hklt heq)
         simp only [hneB, ↓reduceIte]
         by_cases hA : r = col.toNat ∧ c = k.toNat
         · rcases hA with ⟨rfl, rfl⟩
-          have hle : col.toNat ≤ k.toNat := hkGe
-          have hlt : k.toNat < k.toNat + 1 := Nat.lt_succ_self _
-          simp only [show col.toNat * n + k.toNat = iA from rfl, hqBEq, hle, hlt,
-            and_self, ↓reduceIte]; rfl
-        · have hneA : r * n + c ≠ iA := fun heq =>
-            hA (nat_row_col_inj hc hklt heq)
+          simp only [show col.toNat * n + k.toNat = iA from rfl, hqBEq, hkGe,
+            Nat.lt_succ_self _, and_self, ↓reduceIte]; rfl
+        · have hneA : r * n + c ≠ iA := fun heq => hA (nat_row_col_inj hc hklt heq)
           simp only [hneA, ↓reduceIte]
           rw [hSwInv r c hr hc]
           have hiff1 : (col.toNat ≤ c ∧ c < k.toNat ∧ r = col.toNat) ↔
-              (col.toNat ≤ c ∧ c < k.toNat + 1 ∧ r = col.toNat) := by
-            constructor
-            · exact fun h => ⟨h.1, by omega, h.2.2⟩
-            · intro h
-              have hck : c ≠ k.toNat := fun he => hA ⟨h.2.2, he⟩
-              exact ⟨h.1, by omega, h.2.2⟩
+              (col.toNat ≤ c ∧ c < k.toNat + 1 ∧ r = col.toNat) :=
+            ⟨fun h => ⟨h.1, Nat.lt_succ_of_lt h.2.1, h.2.2⟩,
+             fun h => ⟨h.1, fk_lt_succ_ne h.2.1 (fun he => hA ⟨h.2.2, he⟩), h.2.2⟩⟩
           have hiff2 : (col.toNat ≤ c ∧ c < k.toNat ∧ r = piv.toNat) ↔
-              (col.toNat ≤ c ∧ c < k.toNat + 1 ∧ r = piv.toNat) := by
-            constructor
-            · exact fun h => ⟨h.1, by omega, h.2.2⟩
-            · intro h
-              have hck : c ≠ k.toNat := fun he => hB ⟨h.2.2, he⟩
-              exact ⟨h.1, by omega, h.2.2⟩
+              (col.toNat ≤ c ∧ c < k.toNat + 1 ∧ r = piv.toNat) :=
+            ⟨fun h => ⟨h.1, Nat.lt_succ_of_lt h.2.1, h.2.2⟩,
+             fun h => ⟨h.1, fk_lt_succ_ne h.2.1 (fun he => hB ⟨h.2.2, he⟩), h.2.2⟩⟩
           simp only [hiff1, hiff2]
     · rw [hnNat] at hkge
-      have hkN : k.toNat = n := by omega
+      have hkN : k.toNat = n := Nat.le_antisymm hkLe hkge
       rw [hkN] at hSwInv
       fsteps_straight
       refine hDone mValsK mk hmLenK (fun r c hr hc => ?_) hmk
       have h := hSwInv r c hr hc
       simpa [hc] using h
   · fsteps_straight
-    refine hJ col mp ⟨mVals, Nat.le_refl _, by omega, hmLen, fun r c hr hc => ?_, hmp⟩
-    have h1 : ¬ (col.toNat ≤ c ∧ c < col.toNat ∧ r = col.toNat) := by omega
-    have h2 : ¬ (col.toNat ≤ c ∧ c < col.toNat ∧ r = piv.toNat) := by omega
+    refine hJ col mp ⟨mVals, Nat.le_refl _, Nat.le_of_lt hcolLt, hmLen, fun r c _ _ => ?_, hmp⟩
+    have h1 : ¬ (col.toNat ≤ c ∧ c < col.toNat ∧ r = col.toNat) :=
+      fun h => Nat.not_lt_of_ge h.1 h.2.1
+    have h2 : ¬ (col.toNat ≤ c ∧ c < col.toNat ∧ r = piv.toNat) :=
+      fun h => Nat.not_lt_of_ge h.1 h.2.1
     simp only [h1, h2, ↓reduceIte]
 
 /-- Inner `k`-loop (`for k = col + 1 .. n - 1`) subtracting `fac * m[col, k]` from `m[row, k]`. -/
@@ -687,12 +749,8 @@ private theorem fmpq_mat_det_elim_k_wp {Γ : Env}
             (Expr.jump JsNext.fst ()))
           (Expr.jump Jdone ())) Blocks.nil) fun Js =>
         Expr.jump Js.fst (Arg.var (col + 1#64), ())) m0 := by
-  have hnNat : (BitVec.ofNat 64 n).toNat = n := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hnnLt : n * n < 2 ^ 48 := by
-    have h1 : n * n ≤ 0x00FFFFFF * 0x00FFFFFF := Nat.mul_le_mul hnLe hnLe
-    have h2 : 0x00FFFFFF * 0x00FFFFFF < 2 ^ 48 := by decide
-    omega
+  have hnNat : (BitVec.ofNat 64 n).toNat = n := fm_ofNat_le24 hnLe
+  have hnnLt : n * n < 2 ^ 48 := fm_nn_lt48 hnLe
   fwhile_vars (μ := fun k => n - k.toNat)
     (inv := fun k mk =>
       ∃ (stK : PoolState) (mVals : List Rat),
@@ -709,42 +767,23 @@ private theorem fmpq_mat_det_elim_k_wp {Γ : Env}
     · rw [hnNat] at hklt
       let iA := col.toNat * n + k.toNat
       let iB := row.toNat * n + k.toNat
-      have hABlt : iA < iB := by
-        have h1 : (col.toNat + 1) * n ≤ row.toNat * n := Nat.mul_le_mul_right n hrowGt
-        rw [Nat.add_mul, Nat.one_mul] at h1; dsimp [iA, iB]; omega
-      have hiBLt : iB < n * n := nat_row_col_lt hrowLt hklt
-      have hidxA : (col * BitVec.ofNat 64 n + k).toNat = iA := by
-        have hm1 : col.toNat * n < 2 ^ 48 := by
-          have := Nat.mul_le_mul_right n (by omega : col.toNat ≤ n); omega
-        rw [BitVec.toNat_add, BitVec.toNat_mul, hnNat, Nat.mod_eq_of_lt (by omega),
-          Nat.mod_eq_of_lt (by omega)]
-      have hidxB : (row * BitVec.ofNat 64 n + k).toNat = iB := by
-        have hm1 : row.toNat * n < 2 ^ 48 := by
-          have := Nat.mul_le_mul_right n (by omega : row.toNat ≤ n); omega
-        rw [BitVec.toNat_add, BitVec.toNat_mul, hnNat, Nat.mod_eq_of_lt (by omega),
-          Nat.mod_eq_of_lt (by omega)]
-      have hptrA : mPtr + (col * BitVec.ofNat 64 n + k) * (16 : BitVec 64) =
-          mPtr + BitVec.ofNat 64 (16 * iA) := by
-        change mPtr + (col * BitVec.ofNat 64 n + k) * 16#64 = _
-        rw [bv64_ptr_add_mul16, hidxA]
-      have hptrB : mPtr + (row * BitVec.ofNat 64 n + k) * (16 : BitVec 64) =
-          mPtr + BitVec.ofNat 64 (16 * iB) := by
-        change mPtr + (row * BitVec.ofNat 64 n + k) * 16#64 = _
-        rw [bv64_ptr_add_mul16, hidxB]
-      have hk1 : (k + 1#64).toNat = k.toNat + 1 := by
-        rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-          Nat.mod_eq_of_lt (by omega)]
-      have hmFoc := bigRatArrayAt_focus2 (i := iA) (j := iB) hABlt (by omega)
+      have hABlt : iA < iB := nat_row_col_lt_row hrowGt hklt
+      have hiALt : iA < mVals.length := hlenK.symm ▸ nat_row_col_lt hcolLt hklt
+      have hiBLt : iB < mVals.length := hlenK.symm ▸ nat_row_col_lt hrowLt hklt
+      have hptrA := fm_ptr_rc (mPtr := mPtr) hnNat hnnLt hcolLt hklt
+      have hptrB := fm_ptr_rc (mPtr := mPtr) hnNat hnnLt hrowLt hklt
+      have hk1 : (k + 1#64).toNat = k.toNat + 1 := fm_add1_le24 hklt hnLe
+      have hmFoc := bigRatArrayAt_focus2 (i := iA) (j := iB) hABlt hiBLt
         (fperm% hmk : (BigRatArrayAt stK mPtr mVals ⋆ _) mk)
       dsimp only at hmFoc
-      let qPk := mVals[iA]'(by omega)
-      let qRk := mVals[iB]'(by omega)
+      let qPk := mVals[iA]'hiALt
+      let qRk := mVals[iB]'hiBLt
       have hqPkEq : qPk = mVals0.getD iA 0 := by
-        dsimp only [qPk]; rw [← list_getD_lt (by omega : iA < mVals.length)]
+        dsimp only [qPk]; rw [← list_getD_lt hiALt]
         have h := hInvK col.toNat k.toNat hcolLt hklt
         simp only [Nat.lt_irrefl, and_false, ↓reduceIte] at h; exact h
       have hqRkEq : qRk = mVals0.getD iB 0 := by
-        dsimp only [qRk]; rw [← list_getD_lt (by omega : iB < mVals.length)]
+        dsimp only [qRk]; rw [← list_getD_lt hiBLt]
         have h := hInvK row.toNat k.toNat hrowLt hklt
         simp only [Nat.lt_irrefl, and_false, ↓reduceIte] at h; exact h
       have hNextInv : ∀ r c, r < n → c < n →
@@ -753,41 +792,39 @@ private theorem fmpq_mat_det_elim_k_wp {Γ : Env}
               mVals0.getD (r * n + c) 0 - qFac * mVals0.getD (col.toNat * n + c) 0
             else mVals0.getD (r * n + c) 0 := by
         intro r c hr hc
-        rw [list_getD_set _ iB (r * n + c) _ _ (by omega)]
+        rw [list_getD_set _ iB (r * n + c) _ _ hiBLt]
         by_cases hEq : r = row.toNat ∧ c = k.toNat
         · rcases hEq with ⟨rfl, rfl⟩
-          have hlt : k.toNat < k.toNat + 1 := Nat.lt_succ_self _
-          simp only [show row.toNat * n + k.toNat = iB from rfl, hqRkEq, hqPkEq, hkle1, hlt,
-            and_self, ↓reduceIte]; rfl
+          simp only [show row.toNat * n + k.toNat = iB from rfl, hqRkEq, hqPkEq, hkle1,
+            Nat.lt_succ_self _, and_self, ↓reduceIte]; rfl
         · have hne : r * n + c ≠ iB := fun heq => hEq (nat_row_col_inj hc hklt heq)
           simp only [hne, ↓reduceIte]
           rw [hInvK r c hr hc]
           have hiff : (r = row.toNat ∧ col.toNat + 1 ≤ c ∧ c < k.toNat) ↔
-              (r = row.toNat ∧ col.toNat + 1 ≤ c ∧ c < k.toNat + 1) := by
-            constructor
-            · exact fun h => ⟨h.1, h.2.1, by omega⟩
-            · intro h
-              have hck : c ≠ k.toNat := fun he => hEq ⟨h.1, he⟩
-              exact ⟨h.1, h.2.1, by omega⟩
+              (r = row.toNat ∧ col.toNat + 1 ≤ c ∧ c < k.toNat + 1) :=
+            ⟨fun h => ⟨h.1, h.2.1, Nat.lt_succ_of_lt h.2.2⟩,
+             fun h => ⟨h.1, h.2.1, fk_lt_succ_ne h.2.2 (fun he => hEq ⟨h.1, he⟩)⟩⟩
           simp only [hiff]
       obtain ⟨pkn, pkd, hdpkn, _, hmCPk⟩ := bigRat_atRat_unpack
         (fperm% hmFoc : (BigRat.AtRat stK (mPtr + BitVec.ofNat 64 (16 * iA)) qPk ⋆ _) mk)
-      have hldPkN : loadVal mk i64 (mPtr + BitVec.ofNat 64 (16 * iA)) = some pkn :=
-        loadVal_cell64 (fperm% hmCPk)
-      fsteps_straight; rw [hptrA]
+      have hldPkN : loadVal mk i64 (mPtr + (col * BitVec.ofNat 64 n + k) * (16 : BitVec 64)) =
+          some pkn := by
+        rw [hptrA]; exact loadVal_cell64 (fperm% hmCPk)
+      fsteps_straight
       refine wp_join_state0 (α := Unit) (fun _ mN =>
         ∃ (stN : PoolState), stN.Wf ∧ st.Extends stN ∧
         (BiPool.At pool stN ⋆ BigRatArrayAt stN mPtr (mVals.set iB (qRk - qFac * qPk)) ⋆
          BigRat.AtRat stN fac qFac ⋆ BigRat.Slot prod ⋆ R) mN)
         (fun _ _ mN ⟨stN, hwfN, hExtN, hmN⟩ => by
           fsteps_straight
-          refine hBack (k + 1#64) mN (by omega)
-            ⟨stN, mVals.set iB (qRk - qFac * qPk), hwfN, hExtN, by omega, by omega,
+          refine hBack (k + 1#64) mN (hk1 ▸ fk_sub_dec' hklt)
+            ⟨stN, mVals.set iB (qRk - qFac * qPk), hwfN, hExtN,
+             hk1 ▸ Nat.le_succ_of_le hkle1, hk1 ▸ Nat.succ_le_of_lt hklt,
              by simp [hlenK], by rw [hk1]; exact hNextInv, hmN⟩)
         (fun Jnext hJnext => ?_)
       refine wp_ld hldPkN ?_
       fbranch hpkNz hpk0
-      · fsteps_straight; rw [hptrB]
+      · fsteps_straight
         refine wp_join_state0 (α := Unit) (fun _ mF =>
           ∃ (stF : PoolState), stF.Wf ∧ st.Extends stF ∧
           (BiPool.At pool stF ⋆ BigRatSlotsAt mPtr (n * n) ⋆
@@ -807,19 +844,21 @@ private theorem fmpq_mat_det_elim_k_wp {Γ : Env}
           intro stX mX qB' P0 hExtKX hmX
           fsep_apply! [BigRatArrayAt.mono hExtKX] at hmX
           have u2 := bigRatArrayAt_unfocus2 (xs := mVals) (m := mX) (i := iA) (j := iB)
-            (qi := qPk) (qj := qB') (R := P0) hABlt (by omega) (fperm% hmX)
+            (qi := qPk) (qj := qB') (R := P0) hABlt hiBLt (fperm% hmX)
           dsimp only [qPk] at u2
           rwa [List.set_getElem_self] at u2
         obtain ⟨h1, h2, h3, hmMulPre⟩ := bigRatBinPre_disjoint
           (fperm% hmFoc :
             (BigRat.Slot prod ⋆ BigRat.AtRat stK fac qFac ⋆
              BigRat.AtRat stK (mPtr + BitVec.ofNat 64 (16 * iA)) qPk ⋆ _) mk)
+        rw [← hptrA] at hmMulPre
         refine wp_call_spec hBrMul ?_; dsimp only [vals, Arg.val]
         refine ⟨stK, qFac, qPk, _, hwfK, fperm% hmMulPre, ?_⟩
         dsimp only; intro rc1 st1 m1 hrc1 hwf1 hExtK1
         have hExt01 := PoolState.Extends.trans hExtK hExtK1
         constructor
         · intro hrc1Eq hm1; subst hrc1Eq
+          rw [hptrA] at hm1
           have hm1Post := bigRatBinPost_disjoint h1 h2 h3
             (fperm% hm1 : (BigRatBinPost st1 prod fac _ qFac qPk (qFac * qPk) ⋆ _) m1)
           fsep_apply [BigRat.AtRat.mono hExtK1] at hm1Post
@@ -827,6 +866,7 @@ private theorem fmpq_mat_det_elim_k_wp {Γ : Env}
             (fperm% hm1Post :
               (BigRat.AtRat st1 (mPtr + BitVec.ofNat 64 (16 * iB)) qRk ⋆
                BigRat.AtRat st1 prod (qFac * qPk) ⋆ _) m1)
+          rw [← hptrB] at hmSubPre
           fguard
           refine wp_call_spec hBrSub ?_; dsimp only [vals, Arg.val]
           refine ⟨st1, qRk, qFac * qPk, _, hwf1, fperm% hmSubPre, ?_⟩
@@ -835,6 +875,7 @@ private theorem fmpq_mat_det_elim_k_wp {Γ : Env}
           have hExt02 := PoolState.Extends.trans hExt01 hExt12
           constructor
           · intro hrc2Eq hm2; subst hrc2Eq
+            rw [hptrB] at hm2
             have hm2Post := bigRatBinPost_inplace_l hneRP
               (fperm% hm2 : (BigRatBinPost st2 _ _ prod qRk (qFac * qPk) _ ⋆ _) m2)
             fsep_apply! [BigRat.AtRat.mono hExt12] at hm2Post
@@ -846,20 +887,22 @@ private theorem fmpq_mat_det_elim_k_wp {Γ : Env}
             fguard; fsteps_straight
             exact hJnext () m2 ⟨st2, hwf2, hExt02, fperm% hm2Arr⟩
           · intro hrc2Eq hm2; subst hrc2Eq
+            rw [hptrB] at hm2
             have hm2Fail := bigRatBinFail_inplace_l hneRP
               (fperm% hm2 : (BigRatBinFail st2 _ _ prod qRk (qFac * qPk) ⋆ _) m2)
             fsep_apply! [bigRat_atRat_to_slot_sep] at hm2Fail
             have hm2Slots := bigRatArrayAt_focus2_to_slotsAt (xs := mVals) (m := m2) (i := iA)
-              (j := iB) hABlt (by omega) (fperm% hm2Fail)
+              (j := iB) hABlt hiBLt (fperm% hm2Fail)
             rw [hlenK] at hm2Slots
             fguard; fsteps_straight
             exact hJf () m2 ⟨st2, hwf2, hExt02, fperm% hm2Slots⟩
         · intro hrc1Eq hm1; subst hrc1Eq
+          rw [hptrA] at hm1
           have hm1Fail := bigRatBinFail_disjoint h1 h2 h3
             (fperm% hm1 : (BigRatBinFail st1 prod fac _ qFac qPk ⋆ _) m1)
           fsep_apply! [bigRat_atRat_to_slot_sep] at hm1Fail
           have hm1Slots := bigRatArrayAt_focus2_to_slotsAt (xs := mVals) (m := m1) (i := iA)
-            (j := iB) hABlt (by omega) (fperm% hm1Fail)
+            (j := iB) hABlt hiBLt (fperm% hm1Fail)
           rw [hlenK] at hm1Slots
           fguard; fsteps_straight
           exact hJf () m1 ⟨st1, hwf1, hExt01, fperm% hm1Slots⟩
@@ -867,10 +910,10 @@ private theorem fmpq_mat_det_elim_k_wp {Γ : Env}
           ((BigInt.Denotes.eq_one_iff hdpkn).mp hpk0)
         fsteps_straight
         refine hJnext () mk ⟨stK, hwfK, hExtK, ?_⟩
-        rw [show qRk - qFac * qPk = qRk from by rw [hpkZero]; grind, List.set_getElem_self]
+        rw [hpkZero, Rat.mul_zero, r_sub_zero, List.set_getElem_self]
         exact hmk
     · rw [hnNat] at hkge
-      have hkEq : k.toNat = n := by omega
+      have hkEq : k.toNat = n := Nat.le_antisymm hkle2 hkge
       rw [hkEq] at hInvK
       have hmSlot := bigRat_atRat_to_slot_sep
         (fperm% hmk : (BigRat.AtRat stK fac qFac ⋆ _) mk)
@@ -878,12 +921,13 @@ private theorem fmpq_mat_det_elim_k_wp {Γ : Env}
       refine hDone stK mk mVals hwfK hExtK hlenK (fun r c hr hc => ?_) (fperm% hmSlot)
       have h := hInvK r c hr hc; simpa [hc] using h
   · fsteps_straight
-    have hc1 : (col + 1#64).toNat = col.toNat + 1 := by
-      rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
-    refine hJ (col + 1#64) m0 ⟨st0, mVals0, hwf0, hExt0, by omega, by omega, hmLen,
-      fun r c hr hc => ?_, hm0⟩
+    have hc1 : (col + 1#64).toNat = col.toNat + 1 := fm_add1_le24 hcolLt hnLe
+    refine hJ (col + 1#64) m0 ⟨st0, mVals0, hwf0, hExt0, hc1 ▸ Nat.le_refl _,
+      hc1 ▸ Nat.succ_le_of_lt hcolLt, hmLen, fun r c _ _ => ?_, hm0⟩
     rw [hc1]
-    simp only [show ¬ (r = row.toNat ∧ col.toNat + 1 ≤ c ∧ c < col.toNat + 1) by omega, ↓reduceIte]
+    have hnot : ¬ (r = row.toNat ∧ col.toNat + 1 ≤ c ∧ c < col.toNat + 1) :=
+      fun h => Nat.not_lt_of_ge h.2.1 h.2.2
+    simp only [hnot, ↓reduceIte]
 
 /-- Final sign-negation, copy `det = acc`, and 4-region arena release for `fmpq_mat_det`. -/
 private theorem fmpq_mat_det_finish_wp {Γ : Env}
@@ -903,9 +947,7 @@ private theorem fmpq_mat_det_finish_wp {Γ : Env}
     (hdetEq : (if negSign = 0#64 then (1 : Rat) else -1) * qAcc = qMatDet M)
     (hml : (BiPool.At pool stL ⋆ BigRatSlotsAt mPtr (M.rows * M.rows) ⋆
       BigRat.AtRat stL acc qAcc ⋆ BigRat.Slot fac ⋆ BigRat.Slot prod ⋆
-      BigRat.Slot det ⋆ FmpqMatAt stL mat M ⋆
-      cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
-      FlintArenaAt arena ar4 ⋆ MemDom ar.retired ⋆ R) ml)
+      DetTail ctx pool arena det mat ar ar4 M R stL) ml)
     (hQ : ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (m' : Mem 64),
       (rc = 0#64 ∨ rc = 1#64) → st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' →
       (rc = 1#64 → (FlintPolyCtxPtrs ctx pool arena st' ar' ⋆ BigRat.AtRat st' det (qMatDet M) ⋆
@@ -937,19 +979,15 @@ private theorem fmpq_mat_det_finish_wp {Γ : Env}
               (Expr.ret (Arg.imm 0, ())))
             (Expr.store (t := i64) (Arg.var p_5.fst) (Arg.var acc) (Expr.jump Js.fst ())))
           (Expr.jump Js.fst ())) ml := by
-  have hnnLt : M.rows * M.rows < 2 ^ 48 := by
-    have h1 : M.rows * M.rows ≤ 0x00FFFFFF * 0x00FFFFFF := Nat.mul_le_mul hnLe hnLe
-    have h2 : 0x00FFFFFF * 0x00FFFFFF < 2 ^ 48 := by decide
-    omega
+  have h16Le : 16 * (M.rows * M.rows) ≤ 2 ^ 64 := fm_16_le64 (fm_nn_lt48 hnLe)
   refine wp_join_state0 (α := Unit) (fun _ mf =>
     ∃ stF : PoolState, stF.Wf ∧ st.Extends stF ∧
     (BiPool.At pool stF ⋆ BigRatSlotsAt mPtr (M.rows * M.rows) ⋆
      BigRat.AtRat stF acc (qMatDet M) ⋆ BigRat.Slot fac ⋆ BigRat.Slot prod ⋆
-     BigRat.Slot det ⋆ FmpqMatAt stF mat M ⋆
-     cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
-     FlintArenaAt arena ar4 ⋆ MemDom ar.retired ⋆ R) mf)
+     DetTail ctx pool arena det mat ar ar4 M R stF) mf)
     (fun _ _ mf ⟨stF, hwfF, hExtF, hmf⟩ => ?_) (fun Jf hJf => ?_)
-  · obtain ⟨an, ad, hdan, hdad, hmAcc⟩ := bigRat_atRat_unpack
+  · unfold DetTail at hmf
+    obtain ⟨an, ad, hdan, hdad, hmAcc⟩ := bigRat_atRat_unpack
       (fperm% hmf : (BigRat.AtRat stF acc (qMatDet M) ⋆ _) mf)
     have hldN : loadVal mf i64 acc = some an := loadVal_cell64 (fperm% hmAcc)
     have hmS : (BigRat.Slot det ⋆
@@ -977,7 +1015,7 @@ private theorem fmpq_mat_det_finish_wp {Γ : Env}
       (fperm% hdetAt :
         (cell64 acc an ⋆ cell64 (acc + 8#64) ad ⋆ _)
           (storeMem (storeMem mf i64 det an) i64 (det + 8#64) ad))
-    have d1 := bigRatSlotsAt_to_memDom_sep (by omega : 16 * (M.rows * M.rows) ≤ 2 ^ 64)
+    have d1 := bigRatSlotsAt_to_memDom_sep h16Le
       (fperm% haccAt :
         (BigRatSlotsAt mPtr (M.rows * M.rows) ⋆ _)
           (storeMem (storeMem mf i64 det an) i64 (det + 8#64) ad))
@@ -1004,7 +1042,8 @@ private theorem fmpq_mat_det_finish_wp {Γ : Env}
     · have hneg1 : negSign = 1#64 := hnegBit.resolve_left hnegNz
       have hdetNeg : -qAcc = qMatDet M := by
         rw [hneg1] at hdetEq; simp only [show (1#64 : BitVec 64) = 0#64 ↔ False by decide,
-          ↓reduceIte] at hdetEq; grind
+          ↓reduceIte, Rat.neg_mul, Rat.one_mul] at hdetEq
+        exact hdetEq
       obtain ⟨an, ad, hdan, hdad, hmAcc⟩ := bigRat_atRat_unpack
         (fperm% hml : (BigRat.AtRat stL acc qAcc ⋆ _) ml)
       have hldAN : loadVal ml i64 acc = some an := loadVal_cell64 (fperm% hmAcc)
@@ -1014,11 +1053,14 @@ private theorem fmpq_mat_det_finish_wp {Γ : Env}
       dsimp only; intro nn st2 m2 hwf2 hExtL2 hnnRes hm2
       have hExt02 := PoolState.Extends.trans hExtL hExtL2
       fbranch hnn0 hnnOk
-      · fsep_apply [FmpqMatAt.mono hExtL2] at hm2
+      · have hm2T : (DetTail ctx pool arena det mat ar ar4 M R st2 ⋆ _) m2 :=
+          sep_mono (fun _ h => DetTail.mono hExtL2 h)
+            (fperm% hm2 : (DetTail ctx pool arena det mat ar ar4 M R stL ⋆ _) m2)
+        unfold DetTail at hm2T
         have haccSlot : (BigRat.Slot acc ⋆ _) m2 :=
           bigRat_atRat_to_slot_sep (bigRat_atRat_pack (st := stL) (q := qAcc) (m := m2) hdan hdad
-            (fperm% hm2 : (cell64 acc an ⋆ cell64 (acc + 8#64) ad ⋆ _) m2))
-        have d1 := bigRatSlotsAt_to_memDom_sep (by omega : 16 * (M.rows * M.rows) ≤ 2 ^ 64)
+            (fperm% hm2T : (cell64 acc an ⋆ cell64 (acc + 8#64) ad ⋆ _) m2))
+        have d1 := bigRatSlotsAt_to_memDom_sep h16Le
           (fperm% haccSlot : (BigRatSlotsAt mPtr (M.rows * M.rows) ⋆ _) m2)
         have d2 := bigRatSlot_to_memDom_sep (fperm% d1 : (BigRat.Slot acc ⋆ _) m2)
         have d3 := bigRatSlot_to_memDom_sep (fperm% d2 : (BigRat.Slot fac ⋆ _) m2)
@@ -1042,9 +1084,12 @@ private theorem fmpq_mat_det_finish_wp {Γ : Env}
         obtain ⟨hokS, hm3⟩ := store_cell64 nn (fperm% hm2 : (cell64 acc an ⋆ _) m2)
         have haccNeg := bigRat_atRat_pack (st := st2) (q := qMatDet M)
           (m := storeMem m2 i64 acc nn) hnnDen hadDen (fperm% hm3)
-        fsep_apply [FmpqMatAt.mono hExtL2] at haccNeg
+        have haccNegT : (DetTail ctx pool arena det mat ar ar4 M R st2 ⋆ _)
+            (storeMem m2 i64 acc nn) :=
+          sep_mono (fun _ h => DetTail.mono hExtL2 h)
+            (fperm% haccNeg : (DetTail ctx pool arena det mat ar ar4 M R stL ⋆ _) _)
         refine wp_st hokS ?_; fsteps_straight
-        exact hJf () _ ⟨st2, hwf2, hExt02, fperm% haccNeg⟩
+        exact hJf () _ ⟨st2, hwf2, hExt02, fperm% haccNegT⟩
     · have hdetSame : qAcc = qMatDet M := by rw [hneg0] at hdetEq; simp at hdetEq; exact hdetEq
       fsteps_straight; rw [hdetSame] at hml
       exact hJf () ml ⟨stL, hwfL, hExtL, hml⟩
@@ -1056,12 +1101,13 @@ private theorem fmpq_mat_det_elim_rows_wp {Γ : Env}
     (hBrSub : Γ.Has "br_sub" brSubOomAliasSpec)
     (hBrMul : Γ.Has "br_mul" brMulOomAliasSpec)
     (hBrDiv : Γ.Has "br_div" brDivOomAliasSpec)
-    {pool arena savedTop mPtr fac prod col : BitVec 64}
+    {pool arena savedTop mPtr fac prod col pivPtr : BitVec 64}
     {st stM : PoolState} {n : Nat} {mVals1 : List Rat} {qPiv : Rat}
     {R : Mem 64 → Prop} {mM : Mem 64} {Q : Post [i64]} {X : XPost}
     {Jcol : Cont [i64, i64]} {negSign1 : BitVec 64}
     (hwfM : stM.Wf) (hExt0M : st.Extends stM)
     (hnLe : n ≤ 0x00FFFFFF) (hcolLt : col.toNat < n)
+    (hpivPtr : pivPtr = mPtr + BitVec.ofNat 64 (16 * (col.toNat * n + col.toNat)))
     (hmLen1 : mVals1.length = n * n) (hpivNz : qPiv ≠ 0)
     (hpivEq : mVals1.getD (col.toNat * n + col.toNat) 0 = qPiv)
     (hFail : ∀ (stF : PoolState) (mF : Mem 64), stF.Wf → st.Extends stF →
@@ -1099,8 +1145,7 @@ private theorem fmpq_mat_det_elim_rows_wp {Γ : Env}
             fun p_6 =>
           Expr.jnz (Arg.var p_6.fst)
             (Expr.call (as := [i64, i64, i64, i64]) (bs := [i64]) "br_div"
-              (Arg.var pool, Arg.var fac, Arg.var p_4.fst,
-                Arg.var (mPtr + BitVec.ofNat 64 (16 * (col.toNat * n + col.toNat))), ()) fun p_7 =>
+              (Arg.var pool, Arg.var fac, Arg.var p_4.fst, Arg.var pivPtr, ()) fun p_7 =>
             Expr.let_ (Op.mk (OpCode.cmp CmpOp.eq i64 Ty.bool rfl) (Arg.var p_7.fst, Arg.imm 0, ()))
               fun p_8 =>
             Expr.jnz (Arg.var p_8.fst)
@@ -1171,14 +1216,9 @@ private theorem fmpq_mat_det_elim_rows_wp {Γ : Env}
           (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var col, Arg.imm 1, ())) fun p_28 =>
           Expr.jump Jcol (Arg.var negSign1, Arg.var p_28.fst, ()))) Blocks.nil) fun JsR =>
         Expr.jump JsR.fst (Arg.var p_0.fst, ())) mM := by
-  have hnNat : (BitVec.ofNat 64 n).toNat = n := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hnnLt : n * n < 2 ^ 48 := by
-    have h1 : n * n ≤ 0x00FFFFFF * 0x00FFFFFF := Nat.mul_le_mul hnLe hnLe
-    have h2 : 0x00FFFFFF * 0x00FFFFFF < 2 ^ 48 := by decide
-    omega
-  have hcol1 : (col + 1#64).toNat = col.toNat + 1 := by
-    rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
+  have hnNat : (BitVec.ofNat 64 n).toNat = n := fm_ofNat_le24 hnLe
+  have hnnLt : n * n < 2 ^ 48 := fm_nn_lt48 hnLe
+  have hcol1 : (col + 1#64).toNat = col.toNat + 1 := fm_add1_le24 hcolLt hnLe
   let iP := col.toNat * n + col.toNat
   fsteps_straight
   fwhile_vars (μ := fun row => n - row.toNat)
@@ -1195,25 +1235,13 @@ private theorem fmpq_mat_det_elim_rows_wp {Γ : Env}
   · rintro ⟨stR, mValsR, hwfR, hExtR, hrowGe, hrowLe, hmLenR, hpivREq, hzerosR, hdetREq, hmr⟩
     fbranch hrowLt hrowGeN
     · rw [hnNat] at hrowLt
-      have hrowGt : col.toNat < row.toNat := by omega
+      have hrowGt : col.toNat < row.toNat := hrowGe
       let iE := row.toNat * n + col.toNat
-      have hCRlt : iP < iE := by
-        have h1 : (col.toNat + 1) * n ≤ row.toNat * n := Nat.mul_le_mul_right n hrowGt
-        rw [Nat.add_mul, Nat.one_mul] at h1; dsimp [iP, iE]; omega
-      have hrowBv : (row * BitVec.ofNat 64 n + col).toNat = iE := by
-        have hm1 : row.toNat * n < 2 ^ 48 := by
-          have := Nat.mul_le_mul_right n (by omega : row.toNat ≤ n); omega
-        rw [BitVec.toNat_add, BitVec.toNat_mul, hnNat, Nat.mod_eq_of_lt (by omega),
-          Nat.mod_eq_of_lt (by omega)]
-      have hptrEl : mPtr + (row * BitVec.ofNat 64 n + col) * (16 : BitVec 64) =
-          mPtr + BitVec.ofNat 64 (16 * iE) := by
-        change mPtr + (row * BitVec.ofNat 64 n + col) * 16#64 = _
-        rw [bv64_ptr_add_mul16, hrowBv]
-      have hrow1 : (row + 1#64).toNat = row.toNat + 1 := by
-        rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-          Nat.mod_eq_of_lt (by omega)]
-      have hiPLt : iP < mValsR.length := by rw [hmLenR]; exact nat_row_col_lt hcolLt hcolLt
-      have hiELt : iE < mValsR.length := by rw [hmLenR]; exact nat_row_col_lt hrowLt hcolLt
+      have hCRlt : iP < iE := nat_row_col_lt_row hrowGt hcolLt
+      have hptrEl := fm_ptr_rc (mPtr := mPtr) hnNat hnnLt hrowLt hcolLt
+      have hrow1 : (row + 1#64).toNat = row.toNat + 1 := fm_add1_le24 hrowLt hnLe
+      have hiPLt : iP < mValsR.length := hmLenR.symm ▸ nat_row_col_lt hcolLt hcolLt
+      have hiELt : iE < mValsR.length := hmLenR.symm ▸ nat_row_col_lt hrowLt hcolLt
       let qEl := mValsR[iE]'hiELt
       have hpivRElem : mValsR[iP]'hiPLt = qPiv := by rwa [← list_getD_lt hiPLt]
       have helREq : mValsR.getD (row.toNat * n + col.toNat) 0 = qEl := list_getD_lt hiELt
@@ -1222,9 +1250,10 @@ private theorem fmpq_mat_det_elim_rows_wp {Γ : Env}
       dsimp only at hmFoc2
       obtain ⟨eln, _, hdeln, _, hmCEl⟩ := bigRat_atRat_unpack
         (fperm% hmFoc2 : (BigRat.AtRat stR (mPtr + BitVec.ofNat 64 (16 * iE)) qEl ⋆ _) mr)
-      have hldElN : loadVal mr i64 (mPtr + BitVec.ofNat 64 (16 * iE)) = some eln :=
-        loadVal_cell64 (fperm% hmCEl)
-      fsteps_straight; rw [hptrEl]
+      have hldElN : loadVal mr i64 (mPtr + (row * BitVec.ofNat 64 n + col) * (16 : BitVec 64)) =
+          some eln := by
+        rw [hptrEl]; exact loadVal_cell64 (fperm% hmCEl)
+      fsteps_straight
       refine wp_join_state0 (α := Unit) (fun _ mrN =>
         ∃ (stN : PoolState) (mValsN : List Rat),
           stN.Wf ∧ st.Extends stN ∧ mValsN.length = n * n ∧
@@ -1237,8 +1266,9 @@ private theorem fmpq_mat_det_elim_rows_wp {Γ : Env}
            BigRat.Slot fac ⋆ BigRat.Slot prod ⋆ R) mrN)
         (fun _ _ mrN ⟨stN, mValsN, hwfN, hExtN, hmLenN, hpivNEq, hzerosN, hdetNEq, hmrN⟩ => by
           fsteps_straight
-          exact hBack (row + 1#64) mrN (by omega)
-            ⟨stN, mValsN, hwfN, hExtN, by omega, by omega, hmLenN, hpivNEq,
+          exact hBack (row + 1#64) mrN (hrow1 ▸ fk_sub_dec' hrowLt)
+            ⟨stN, mValsN, hwfN, hExtN, hrow1 ▸ Nat.le_succ_of_le hrowGe,
+             hrow1 ▸ Nat.succ_le_of_lt hrowLt, hmLenN, hpivNEq,
              by rw [hrow1]; exact hzerosN, hdetNEq, hmrN⟩)
         (fun Jr hJr => ?_)
       refine wp_ld hldElN ?_
@@ -1247,6 +1277,7 @@ private theorem fmpq_mat_det_elim_rows_wp {Γ : Env}
           (fperm% hmFoc2 :
             (BigRat.Slot fac ⋆ BigRat.AtRat stR (mPtr + BitVec.ofNat 64 (16 * iE)) qEl ⋆
              BigRat.AtRat stR (mPtr + BitVec.ofNat 64 (16 * iP)) (mValsR[iP]'hiPLt) ⋆ _) mr)
+        rw [← hptrEl, ← hpivPtr] at hmDivPre
         refine wp_call_spec hBrDiv ?_; dsimp only [vals, Arg.val]
         refine ⟨stR, qEl, mValsR[iP]'hiPLt,
           BigRatArrayAt stR mPtr (mValsR.take iP) ⋆
@@ -1258,6 +1289,7 @@ private theorem fmpq_mat_det_elim_rows_wp {Γ : Env}
         have hExt0D := PoolState.Extends.trans hExtR hExtRD
         constructor
         · intro hrcD1 _ hmD; subst hrcD1
+          rw [hptrEl, hpivPtr] at hmD
           have hmDPost := bigRatBinPost_disjoint h1 h2 h3
             (fperm% hmD : (BigRatBinPost stD fac _ _ qEl _ (qEl / mValsR[iP]'hiPLt) ⋆ _) mD)
           have hDivEq : qEl / mValsR[iP]'hiPLt = qEl / qPiv := by rw [hpivRElem]
@@ -1277,6 +1309,7 @@ private theorem fmpq_mat_det_elim_rows_wp {Γ : Env}
             (R := BiPool.At pool stD ⋆ BigRat.AtRat stD fac (qEl / qPiv) ⋆ BigRat.Slot prod ⋆ R)
             hCRlt hiELt (fperm% hmEl0)
           rw [List.set_getElem_self] at u2
+          rw [← hptrEl] at hokE1 hokE2 u2
           fguard; refine wp_st_imm hokE1 ?_; fsteps_straight
           refine wp_st_imm hokE2 ?_; fsteps_straight
           refine fmpq_mat_det_elim_k_wp hBrMul hBrSub (st := stD)
@@ -1299,16 +1332,16 @@ private theorem fmpq_mat_det_elim_rows_wp {Γ : Env}
               list_getD_set _ iE (col.toNat * n + c) _ _ hiELt]
             by_cases hE : r = row.toNat ∧ c = col.toNat
             · rcases hE with ⟨rfl, rfl⟩
-              have hnot : ¬ (col.toNat + 1 ≤ col.toNat) := by omega
+              have hnot : ¬ (col.toNat + 1 ≤ col.toNat) := Nat.not_succ_le_self _
               simp only [hnot, show row.toNat * n + col.toNat = iE from rfl, and_self, and_false,
                 ↓reduceIte]
             · have hne : r * n + c ≠ iE := fun heq => hE (nat_row_col_inj hc hcolLt heq)
               have hneC : col.toNat * n + c ≠ iE := fun heq =>
-                let ⟨h1, _⟩ := nat_row_col_inj hc hcolLt heq; by omega
+                Nat.ne_of_lt hrowGt (nat_row_col_inj hc hcolLt heq).1
               simp only [hE, hne, hneC, ↓reduceIte]
           have hpivK : mValsK.getD iP 0 = qPiv := by
             have h := hstep col.toNat col.toNat hcolLt hcolLt
-            simp only [show col.toNat ≠ row.toNat by omega, false_and, ↓reduceIte] at h
+            simp only [Nat.ne_of_lt hrowGt, false_and, ↓reduceIte] at h
             rw [h]; exact hpivREq
           have hzerosK : ∀ r, r < n → col.toNat + 1 ≤ r → r < row.toNat + 1 →
               mValsK.getD (r * n + col.toNat) 0 = 0 := by
@@ -1317,13 +1350,14 @@ private theorem fmpq_mat_det_elim_rows_wp {Γ : Env}
             by_cases hrr : r = row.toNat
             · subst hrr; simp
             · simp only [hrr, false_and, ↓reduceIte]
-              exact hzerosR r hr hr1 (by omega)
+              exact hzerosR r hr hr1 (fk_lt_succ_ne hr2 hrr)
           have hdetK : qMatDetFn (n - col.toNat) (detSubMat mValsK n col.toNat) =
               qMatDetFn (n - col.toNat) (detSubMat mVals1 n col.toNat) := by
             rw [← hdetREq]
             exact det_elim_row_preserves hcolLt hrowGt hrowLt hpivNz hpivREq helREq hstep
           exact hJr () mK ⟨stK, mValsK, hwfK, hExt0K, hmLenK, hpivK, hzerosK, hdetK, hmK⟩
         · intro hrcD0 hmD; subst hrcD0
+          rw [hptrEl, hpivPtr] at hmD
           have hmDFail := bigRatBinFail_disjoint h1 h2 h3
             (fperm% hmD : (BigRatBinFail stD fac _ _ _ _ ⋆ _) mD)
           fsep_apply! [bigRat_atRat_to_slot_sep] at hmDFail
@@ -1338,17 +1372,18 @@ private theorem fmpq_mat_det_elim_rows_wp {Γ : Env}
         intro r hr hr1 hr2
         by_cases hrr : r = row.toNat
         · subst hrr; rw [helREq]; exact helZero
-        · exact hzerosR r hr hr1 (by omega)
+        · exact hzerosR r hr hr1 (fk_lt_succ_ne hr2 hrr)
     · rw [hnNat] at hrowGeN
-      have hrowN : row.toNat = n := by omega
+      have hrowN : row.toNat = n := Nat.le_antisymm hrowLe hrowGeN
       rw [hrowN] at hzerosR
       have hexp := det_col_step_expand hcolLt (fun r hr hge => hzerosR r hr hge hr)
       rw [hpivREq] at hexp
       fsteps_straight
       exact hDone stR mValsR mr hwfR hExtR hmLenR (by rw [← hdetREq, hexp]) hmr
   · fsteps_straight
-    refine hJ (col + 1#64) mM ⟨stM, mVals1, hwfM, hExt0M, by omega, by omega, hmLen1, hpivEq,
-      fun r _ hr1 hr2 => by omega, rfl, hmM⟩
+    refine hJ (col + 1#64) mM ⟨stM, mVals1, hwfM, hExt0M, hcol1 ▸ Nat.le_refl _,
+      hcol1 ▸ Nat.succ_le_of_lt hcolLt, hmLen1, hpivEq,
+      fun r _ hr1 hr2 => absurd (hcol1 ▸ hr2) (Nat.not_lt_of_ge hr1), rfl, hmM⟩
 
 /-! ## 5. Shared Memory Helpers & Full `fmpq_mat_det_wp` (`fmpqMatDetSpec`) -/
 
@@ -1432,36 +1467,34 @@ theorem bigRatArrayAt_unfocus_mono {stL stX : PoolState} {p : BitVec 64} {xs : L
     (fperm% hm)
   rwa [List.set_getElem_self] at u1
 
-private theorem fmpq_mat_det_singular_mem {ctx pool arena det mPtr acc fac prod : BitVec 64}
-    {stL : PoolState} {ar ar1 ar2 ar3 ar4 : ArenaState} {n : Nat} {mVals : List Rat} {qAcc : Rat}
-    {P : Mem 64 → Prop} {mp : Mem 64}
-    (hwf4 : ar4.Wf) (hnLe : n ≤ 0x00FFFFFF) (hmLen : mVals.length = n * n)
-    (h1 : ar1 = ar.clearRetired.bump (16 * (n * n))) (h2 : ar2 = ar1.bump 16)
+private theorem fmpq_mat_det_singular_mem {ctx pool arena det mat mPtr acc fac prod : BitVec 64}
+    {stL : PoolState} {ar ar1 ar2 ar3 ar4 : ArenaState} {M : FmpqMat}
+    {mVals : List Rat} {qAcc : Rat}
+    {R : Mem 64 → Prop} {mp : Mem 64}
+    (hwf4 : ar4.Wf) (hnLe : M.rows ≤ 0x00FFFFFF) (hmLen : mVals.length = M.rows * M.rows)
+    (h1 : ar1 = ar.clearRetired.bump (16 * (M.rows * M.rows))) (h2 : ar2 = ar1.bump 16)
     (h3 : ar3 = ar2.bump 16) (h4 : ar4 = ar3.bump 16)
     (hmPtrEq : mPtr = ar.bufPtr + BitVec.ofNat 64 ar.top)
-    (haccEq : acc = ar.bufPtr + BitVec.ofNat 64 (ar.top + 16 * (n * n)))
-    (hfacEq : fac = ar.bufPtr + BitVec.ofNat 64 (ar.top + 16 * (n * n) + 16))
-    (hprodEq : prod = ar.bufPtr + BitVec.ofNat 64 (ar.top + 16 * (n * n) + 16 + 16))
+    (haccEq : acc = ar.bufPtr + BitVec.ofNat 64 (ar.top + 16 * (M.rows * M.rows)))
+    (hfacEq : fac = ar.bufPtr + BitVec.ofNat 64 (ar.top + 16 * (M.rows * M.rows) + 16))
+    (hprodEq : prod = ar.bufPtr + BitVec.ofNat 64 (ar.top + 16 * (M.rows * M.rows) + 16 + 16))
     (hm : (BiPool.At pool stL ⋆ BigRatArrayAt stL mPtr mVals ⋆
            BigRat.AtRat stL acc qAcc ⋆ BigRat.Slot fac ⋆ BigRat.Slot prod ⋆
-           BigRat.Slot det ⋆ cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
-           FlintArenaAt arena ar4 ⋆ MemDom ar.retired ⋆ P) mp) :
+           DetTail ctx pool arena det mat ar ar4 M R stL) mp) :
     storeOk mp i64 det ∧
     storeOk (storeMem mp i64 det 1#64) i64 (det + 8#64) ∧
     storeOk (storeMem (storeMem mp i64 det 1#64) i64 (det + 8#64) 3#64) i64 (arena + 8#64) ∧
-    (FlintPolyCtxPtrs ctx pool arena stL ar ⋆ BigRat.AtRat stL det (0 : Rat) ⋆ P)
+    (FlintPolyCtxPtrs ctx pool arena stL ar ⋆ BigRat.AtRat stL det (0 : Rat) ⋆
+      FmpqMatAt stL mat M ⋆ R)
       (storeMem (storeMem (storeMem mp i64 det 1#64) i64 (det + 8#64) 3#64)
         i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)) := by
-  have hnnLt : n * n < 2 ^ 48 := by
-    have hle := Nat.mul_le_mul hnLe hnLe
-    have hlt : 0x00FFFFFF * 0x00FFFFFF < 2 ^ 48 := by decide
-    omega
+  unfold DetTail at hm
   obtain ⟨hokD1, hokD2, hmDet⟩ := bigRat_slot_store (hn := 1#64) (hd := 3#64)
     (fperm% hm : (BigRat.Slot det ⋆ _) mp)
   have hdet0 := bigRat_atRat_pack (st := stL) (q := (0 : Rat))
     (m := storeMem (storeMem mp i64 det 1#64) i64 (det + 8#64) 3#64)
     (BigInt.Denotes.zero stL) (BigInt.Denotes.one stL) hmDet
-  have d1 := bigRatArrayAt_to_memDom_sep (by rw [hmLen]; omega)
+  have d1 := bigRatArrayAt_to_memDom_sep (hmLen ▸ fm_16_le64 (fm_nn_lt48 hnLe))
     (fperm% hdet0 :
       (BigRatArrayAt stL mPtr mVals ⋆
         _) (storeMem (storeMem mp i64 det 1#64) i64 (det + 8#64) 3#64))
@@ -1475,7 +1508,7 @@ private theorem fmpq_mat_det_singular_mem {ctx pool arena det mPtr acc fac prod 
     (m := storeMem (storeMem mp i64 det 1#64) i64 (det + 8#64) 3#64)
     hwf4 h1 h2 h3 h4 (fun _ => hmPtrEq) (fun _ => haccEq) (fun _ => hfacEq) (fun _ => hprodEq)
     (fperm% d2 :
-      (FlintArenaAt arena ar4 ⋆ MemDom (inRange mPtr (16 * (n * n))) ⋆
+      (FlintArenaAt arena ar4 ⋆ MemDom (inRange mPtr (16 * (M.rows * M.rows))) ⋆
        MemDom (inRange acc 16) ⋆ MemDom (inRange fac 16) ⋆ MemDom (inRange prod 16) ⋆
        MemDom ar.retired ⋆ _) (storeMem (storeMem mp i64 det 1#64) i64 (det + 8#64) 3#64))
   have hctxAt := fm_ctxPtrs_pack
@@ -1500,45 +1533,57 @@ private theorem fmpq_mat_det_oom4_mem {ctx pool arena mPtr acc fac prod : BitVec
     storeOk m4 i64 (arena + 8#64) ∧
     (FlintPolyCtxPtrs ctx pool arena st ar ⋆ P)
       (storeMem m4 i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)) := by
-  have htop4 : ar.top + d1 + d2 + d3 + d4 < 2 ^ 58 := by
-    have := hwf4.1; have := hwf4.2.1; rw [h4, h3, h2, h1] at *
-    simp [ArenaState.bump, ArenaState.clearRetired] at *; omega
-  rw [region_eq_memDom (by omega : d1 ≤ 2 ^ 64), region_eq_memDom (by omega : d2 ≤ 2 ^ 64),
-    region_eq_memDom (by omega : d3 ≤ 2 ^ 64), region_eq_memDom (by omega : d4 ≤ 2 ^ 64)] at hm
+  have htop4 : ar.top + d1 + d2 + d3 + d4 < 2 ^ 64 := by
+    have hlt := Nat.lt_trans (Nat.lt_of_le_of_lt hwf4.1 hwf4.2.1) (by decide : 2 ^ 58 < 2 ^ 64)
+    rw [h4, h3, h2, h1] at hlt
+    simpa [ArenaState.bump, ArenaState.clearRetired, Nat.add_assoc] using hlt
+  have hle4 : d4 ≤ 2 ^ 64 := Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left d4 _) htop4)
+  have h3lt : ar.top + d1 + d2 + d3 < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.le_add_right _ d4) htop4
+  have hle3 : d3 ≤ 2 ^ 64 := Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left d3 _) h3lt)
+  have h2lt : ar.top + d1 + d2 < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_add_right _ d3) h3lt
+  have hle2 : d2 ≤ 2 ^ 64 := Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left d2 _) h2lt)
+  have h1lt : ar.top + d1 < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_add_right _ d2) h2lt
+  have hle1 : d1 ≤ 2 ^ 64 := Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left d1 _) h1lt)
+  rw [region_eq_memDom hle1, region_eq_memDom hle2, region_eq_memDom hle3,
+    region_eq_memDom hle4] at hm
   obtain ⟨hokRel, hmRel⟩ := fmpq_mat_det_release4 (mPtr := mPtr) (acc := acc) (fac := fac)
     (prod := prod) (m := m4) hwf4 h1 h2 h3 h4
-    (fun h => if h0 : mPtr = 0#64 then absurd (hd1Z h0) (by omega) else hd1Nz h0)
-    (fun h => if h0 : acc = 0#64 then absurd (hd2Z h0) (by omega) else by rw [hd2Nz h0, h1]; rfl)
-    (fun h => if h0 : fac = 0#64 then absurd (hd3Z h0) (by omega) else by
+    (fun h => if h0 : mPtr = 0#64 then absurd (hd1Z h0) (Nat.ne_of_gt h) else hd1Nz h0)
+    (fun h => if h0 : acc = 0#64 then absurd (hd2Z h0) (Nat.ne_of_gt h)
+      else by rw [hd2Nz h0, h1]; rfl)
+    (fun h => if h0 : fac = 0#64 then absurd (hd3Z h0) (Nat.ne_of_gt h) else by
       rw [hd3Nz h0, h2, h1]; simp [ArenaState.bump, ArenaState.clearRetired, Nat.add_assoc])
-    (fun h => if h0 : prod = 0#64 then absurd (hd4Z h0) (by omega) else by
+    (fun h => if h0 : prod = 0#64 then absurd (hd4Z h0) (Nat.ne_of_gt h) else by
       rw [hd4Nz h0, h3, h2, h1]; simp [ArenaState.bump, ArenaState.clearRetired, Nat.add_assoc])
     (fperm% hm)
   have hctxAt := fm_ctxPtrs_pack
     (m := storeMem m4 i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)) (fperm% hmRel)
   exact ⟨hokRel, fperm% hctxAt⟩
 
-private theorem fmpq_mat_det_oom_loop_mem {ctx pool arena mPtr acc fac prod : BitVec 64}
-    {stF : PoolState} {ar ar1 ar2 ar3 ar4 : ArenaState} {n : Nat}
-    {P : Mem 64 → Prop} {mF : Mem 64} (hwf4 : ar4.Wf) (hnnLt : n * n < 2 ^ 48)
-    (h1 : ar1 = ar.clearRetired.bump (16 * (n * n))) (h2 : ar2 = ar1.bump 16)
+private theorem fmpq_mat_det_oom_loop_mem {ctx pool arena det mat mPtr acc fac prod : BitVec 64}
+    {stF : PoolState} {ar ar1 ar2 ar3 ar4 : ArenaState} {M : FmpqMat}
+    {R : Mem 64 → Prop} {mF : Mem 64} (hwf4 : ar4.Wf) (hnnLt : M.rows * M.rows < 2 ^ 48)
+    (h1 : ar1 = ar.clearRetired.bump (16 * (M.rows * M.rows))) (h2 : ar2 = ar1.bump 16)
     (h3 : ar3 = ar2.bump 16) (h4 : ar4 = ar3.bump 16)
     (hmPtrEq : mPtr = ar.bufPtr + BitVec.ofNat 64 ar.top)
-    (haccEq : acc = ar.bufPtr + BitVec.ofNat 64 (ar.top + 16 * (n * n)))
-    (hfacEq : fac = ar.bufPtr + BitVec.ofNat 64 (ar.top + 16 * (n * n) + 16))
-    (hprodEq : prod = ar.bufPtr + BitVec.ofNat 64 (ar.top + 16 * (n * n) + 16 + 16))
-    (hm : (BiPool.At pool stF ⋆ BigRatSlotsAt mPtr (n * n) ⋆ BigRat.Slot acc ⋆ BigRat.Slot fac ⋆
-      BigRat.Slot prod ⋆ cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
-      FlintArenaAt arena ar4 ⋆ MemDom ar.retired ⋆ P) mF) :
+    (haccEq : acc = ar.bufPtr + BitVec.ofNat 64 (ar.top + 16 * (M.rows * M.rows)))
+    (hfacEq : fac = ar.bufPtr + BitVec.ofNat 64 (ar.top + 16 * (M.rows * M.rows) + 16))
+    (hprodEq : prod = ar.bufPtr + BitVec.ofNat 64 (ar.top + 16 * (M.rows * M.rows) + 16 + 16))
+    (hm : (BiPool.At pool stF ⋆ BigRatSlotsAt mPtr (M.rows * M.rows) ⋆ BigRat.Slot acc ⋆
+      BigRat.Slot fac ⋆ BigRat.Slot prod ⋆ DetTail ctx pool arena det mat ar ar4 M R stF) mF) :
     storeOk mF i64 (arena + 8#64) ∧
-    (FlintPolyCtxPtrs ctx pool arena stF ar ⋆ P)
+    (FlintPolyCtxPtrs ctx pool arena stF ar ⋆ BigRat.Slot det ⋆ FmpqMatAt stF mat M ⋆ R)
       (storeMem mF i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)) := by
-  have d1 := bigRatSlotsAt_to_memDom_sep (by omega : 16 * (n * n) ≤ 2 ^ 64)
-    (fperm% hm : (BigRatSlotsAt mPtr (n * n) ⋆ _) mF)
-  fsep_apply! [bigRatSlot_to_memDom_sep] at d1
+  unfold DetTail at hm
+  have d1 := bigRatSlotsAt_to_memDom_sep (fm_16_le64 hnnLt)
+    (fperm% hm : (BigRatSlotsAt mPtr (M.rows * M.rows) ⋆ _) mF)
+  have d2 := bigRatSlot_to_memDom_sep (fperm% d1 : (BigRat.Slot acc ⋆ _) mF)
+  have d3 := bigRatSlot_to_memDom_sep (fperm% d2 : (BigRat.Slot fac ⋆ _) mF)
+  have d4 := bigRatSlot_to_memDom_sep (fperm% d3 : (BigRat.Slot prod ⋆ _) mF)
   obtain ⟨hokRel, hmRel⟩ := fmpq_mat_det_release4 (mPtr := mPtr) (acc := acc) (fac := fac)
     (prod := prod) (m := mF) hwf4 h1 h2 h3 h4
-    (fun _ => hmPtrEq) (fun _ => haccEq) (fun _ => hfacEq) (fun _ => hprodEq) (fperm% d1)
+    (fun _ => hmPtrEq) (fun _ => haccEq) (fun _ => hfacEq) (fun _ => hprodEq) (fperm% d4)
   have hctxAt := fm_ctxPtrs_pack
     (m := storeMem mF i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)) (fperm% hmRel)
   exact ⟨hokRel, fperm% hctxAt⟩
@@ -1552,22 +1597,25 @@ private theorem fmpq_mat_det_copy_step_mem {st : PoolState} {mPtr mat i : BitVec
     ∃ eMatI en eMatI1 ed1,
       loadVal mi i64 mat = some eMatI ∧
       loadVal mi i64 (eMatI + i * (16 : BitVec 64)) = some en ∧
-      storeOk mi i64 (mPtr + BitVec.ofNat 64 (16 * i.toNat)) ∧
-      loadVal (storeMem mi i64 (mPtr + BitVec.ofNat 64 (16 * i.toNat)) en) i64 mat = some eMatI1 ∧
-      loadVal (storeMem mi i64 (mPtr + BitVec.ofNat 64 (16 * i.toNat)) en)
+      storeOk mi i64 (mPtr + i * (16 : BitVec 64)) ∧
+      loadVal (storeMem mi i64 (mPtr + i * (16 : BitVec 64)) en) i64 mat = some eMatI1 ∧
+      loadVal (storeMem mi i64 (mPtr + i * (16 : BitVec 64)) en)
         i64 (eMatI1 + i * (16 : BitVec 64) + 8#64) = some ed1 ∧
-      storeOk (storeMem mi i64 (mPtr + BitVec.ofNat 64 (16 * i.toNat)) en)
-        i64 (mPtr + BitVec.ofNat 64 (16 * i.toNat) + 8#64) ∧
+      storeOk (storeMem mi i64 (mPtr + i * (16 : BitVec 64)) en)
+        i64 (mPtr + i * (16 : BitVec 64) + 8#64) ∧
       (BigRatArrayAt st mPtr (M.entries.take (i.toNat + 1)) ⋆
        BigRatSlotsAt (mPtr + BitVec.ofNat 64 (16 * (i.toNat + 1))) (cnt - (i.toNat + 1)) ⋆
        FmpqMatAt st mat M ⋆ P)
-        (storeMem (storeMem mi i64 (mPtr + BitVec.ofNat 64 (16 * i.toNat)) en)
-          i64 (mPtr + BitVec.ofNat 64 (16 * i.toNat) + 8#64) ed1) := by
-  have hiLen : i.toNat < M.entries.length := by omega
+        (storeMem (storeMem mi i64 (mPtr + i * (16 : BitVec 64)) en)
+          i64 (mPtr + i * (16 : BitVec 64) + 8#64) ed1) := by
+  have hiLen : i.toNat < M.entries.length := hMlen.symm ▸ hilt
+  have hsub : cnt - i.toNat = 1 + (cnt - (i.toNat + 1)) := by
+    rw [Nat.add_comm, Nat.sub_add_eq]
+    exact (Nat.sub_add_cancel (Nat.sub_pos_of_lt hilt)).symm
   have hsp : BigRatSlotsAt (mPtr + BitVec.ofNat 64 (16 * i.toNat)) (cnt - i.toNat) =
       (BigRat.Slot (mPtr + BitVec.ofNat 64 (16 * i.toNat)) ⋆
        BigRatSlotsAt (mPtr + BitVec.ofNat 64 (16 * (i.toNat + 1))) (cnt - (i.toNat + 1))) := by
-    rw [show cnt - i.toNat = 1 + (cnt - (i.toNat + 1)) by omega, bigRatSlotsAt_add]
+    rw [hsub, bigRatSlotsAt_add]
     simp only [BigRatSlotsAt, sep_emp, Nat.mul_one]
     congr 2; rw [BitVec.add_assoc, ← BitVec.ofNat_add]; congr 2
   rw [hsp] at hm
@@ -1575,12 +1623,16 @@ private theorem fmpq_mat_det_copy_step_mem {st : PoolState} {mPtr mat i : BitVec
     fmpq_mat_copy_entry_mem (dst := mPtr + BitVec.ofNat 64 (16 * i.toNat)) (i := i) hiLen
       (fperm% hm :
         (BigRat.Slot (mPtr + BitVec.ofNat 64 (16 * i.toNat)) ⋆ FmpqMatAt st mat M ⋆ _) mi)
+  have hptrM : mPtr + i * (16 : BitVec 64) = mPtr + BitVec.ofNat 64 (16 * i.toNat) :=
+    bv64_ptr_add_mul16 mPtr i
+  rw [← hptrM] at ok1 l3 l4 ok2
   refine ⟨eMatI, en, eMatI1, ed1, l1, l2, ok1, l3, l4, ok2, ?_⟩
   have htake : M.entries.take (i.toNat + 1) =
       M.entries.take i.toNat ++ [M.entries[i.toNat]'hiLen] :=
     List.take_succ_eq_append_getElem hiLen
-  have htLen : (M.entries.take i.toNat).length = i.toNat := List.length_take_of_le (by omega)
-  rw [htake, bigRatArrayAt_append, htLen]; simp only [BigRatArrayAt, sep_emp]
+  have htLen : (M.entries.take i.toNat).length = i.toNat :=
+    List.length_take_of_le (Nat.le_of_lt hiLen)
+  rw [htake, bigRatArrayAt_append, htLen, hptrM]; simp only [BigRatArrayAt, sep_emp]
   fperm hbr
 
 private theorem fmpq_mat_det_align16_mul {k : Nat} (hkPos : 0 < k) (hkLt : k < 2 ^ 48) :
@@ -1588,14 +1640,18 @@ private theorem fmpq_mat_det_align16_mul {k : Nat} (hkPos : 0 < k) (hkLt : k < 2
       else (BitVec.ofNat 64 k * (16 : BitVec 64)).toNat) + 7) / 8) * 8 = 16 * k := by
   have hb : (BitVec.ofNat 64 k * (16 : BitVec 64)).toNat = 16 * k := by
     rw [BitVec.toNat_mul, BitVec.toNat_ofNat, show (16 : BitVec 64).toNat = 16 from rfl,
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-  rw [hb]; split <;> omega
+      Nat.mod_eq_of_lt (Nat.lt_trans hkLt (by decide)), Nat.mul_comm,
+      Nat.mod_eq_of_lt (fm_16_lt64 hkLt)]
+  rw [hb]; simp only [Nat.ne_of_gt (Nat.mul_pos (by decide : 0 < 16) hkPos), ↓reduceIte]
+  rw [show 16 * k = 8 * (2 * k) by rw [← Nat.mul_assoc],
+    Nat.mul_add_div (by decide : 0 < 8), show 7 / 8 = 0 from rfl, Nat.add_zero,
+    Nat.mul_comm (2 * k) 8, ← Nat.mul_assoc]
 
 private theorem fmpq_mat_det_regions4_to_slots {mPtr acc fac prod : BitVec 64} {cnt : Nat}
     {P : Mem 64 → Prop} {m4 : Mem 64} (hcntLt : cnt < 2 ^ 48)
     (hm : (region mPtr (16 * cnt) ⋆ region acc 16 ⋆ region fac 16 ⋆ region prod 16 ⋆ P) m4) :
     (BigRatSlotsAt mPtr cnt ⋆ BigRat.Slot acc ⋆ BigRat.Slot fac ⋆ BigRat.Slot prod ⋆ P) m4 := by
-  have hmMS := region_to_bigRatSlotsAt_sep (n := cnt) (by omega)
+  have hmMS := region_to_bigRatSlotsAt_sep (n := cnt) (fm_16_le64 hcntLt)
     (fperm% hm : (region mPtr (16 * cnt) ⋆ _) m4)
   have hmAccS := region_to_bigRatSlotsAt_sep (n := 1) (by decide)
     (fperm% hmMS : (region acc 16 ⋆ _) m4)
@@ -1619,54 +1675,59 @@ private theorem fmpq_mat_det_piv_load_num {stL : PoolState} {mPtr piv col : BitV
         (BigRat.ofRat (mVals[piv.toNat * n + col.toNat]'(by
           rw [hmLen]; exact nat_row_col_lt hpivLt hcolLt))).num ∧
       loadVal mp i64 (mPtr + (piv * BitVec.ofNat 64 n + col) * (16 : BitVec 64)) = some pn := by
-  have hnNat : (BitVec.ofNat 64 n).toNat = n := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hidxBv : (piv * BitVec.ofNat 64 n + col).toNat = piv.toNat * n + col.toNat := by
-    have hm1 : piv.toNat * n < 2 ^ 48 := by
-      have := Nat.mul_le_mul_right n (by omega : piv.toNat ≤ n); omega
-    rw [BitVec.toNat_add, BitVec.toNat_mul, hnNat, Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)]
+  have hnNat : (BitVec.ofNat 64 n).toNat = n := fk_ofNat64 (Nat.lt_trans hnLt (by decide))
   have hmFoc := bigRatArrayAt_focus (i := piv.toNat * n + col.toNat)
     (by rw [hmLen]; exact nat_row_col_lt hpivLt hcolLt) hm
   obtain ⟨pn, _, hdpn, _, hmCP⟩ := bigRat_atRat_unpack hmFoc
   refine ⟨pn, hdpn, ?_⟩
-  change loadVal mp i64 (mPtr + (piv * BitVec.ofNat 64 n + col) * 16#64) = some pn
-  rw [bv64_ptr_add_mul16, hidxBv]; exact loadVal_cell64 (fperm% hmCP)
+  rw [fm_ptr_rc (mPtr := mPtr) hnNat hnnLt hpivLt hcolLt]
+  exact loadVal_cell64 (fperm% hmCP)
 
-private theorem fmpq_mat_det_mul_ok_mem {stL stM : PoolState} {mPtr acc mat : BitVec 64}
-    {mVals1 : List Rat} {qAcc qPiv : Rat} {M : FmpqMat} {i : Nat} {P : Mem 64 → Prop} {mM : Mem 64}
+private theorem fmpq_mat_det_mul_ok_mem {stL stM : PoolState}
+    {ctx pool arena det mat mPtr acc : BitVec 64} {ar ar4 : ArenaState}
+    {mVals1 : List Rat} {qAcc qPiv : Rat} {M : FmpqMat} {i : Nat}
+    {R P : Mem 64 → Prop} {mM : Mem 64}
     (hExtLM : stL.Extends stM) (hi : i < mVals1.length)
     (hneAP : acc ≠ mPtr + BitVec.ofNat 64 (16 * i)) (hqEq : qPiv = mVals1[i]'hi)
     (hmM : (BigRatBinPost stM acc acc (mPtr + BitVec.ofNat 64 (16 * i)) qAcc qPiv (qAcc * qPiv) ⋆
       BigRatArrayAt stL mPtr (mVals1.take i) ⋆
       BigRatArrayAt stL (mPtr + BitVec.ofNat 64 (16 * (i + 1))) (mVals1.drop (i + 1)) ⋆
-      FmpqMatAt stL mat M ⋆ P) mM) :
+      DetTail ctx pool arena det mat ar ar4 M R stL ⋆ P) mM) :
     (BigRatArrayAt stM mPtr mVals1 ⋆ BigRat.AtRat stM acc (qAcc * qPiv) ⋆
-      FmpqMatAt stM mat M ⋆ P) mM := by
+      DetTail ctx pool arena det mat ar ar4 M R stM ⋆ P) mM := by
   subst hqEq
   have hmPost := bigRatBinPost_inplace_l (m := mM) hneAP (fperm% hmM)
   have hmM0 := bigRatArrayAt_unfocus_mono (p := mPtr) (m := mM)
-    (P0 := BigRat.AtRat stM acc (qAcc * mVals1[i]'hi) ⋆ FmpqMatAt stL mat M ⋆ P)
+    (P0 := BigRat.AtRat stM acc (qAcc * mVals1[i]'hi) ⋆
+      DetTail ctx pool arena det mat ar ar4 M R stL ⋆ P)
     hExtLM hi (fperm% hmPost)
-  fsep_apply [FmpqMatAt.mono hExtLM] at hmM0
-  fperm hmM0
+  have hmM1 : (DetTail ctx pool arena det mat ar ar4 M R stM ⋆ _) mM :=
+    sep_mono (fun _ h => DetTail.mono hExtLM h)
+      (fperm% hmM0 : (DetTail ctx pool arena det mat ar ar4 M R stL ⋆ _) mM)
+  fperm hmM1
 
-private theorem fmpq_mat_det_mul_fail_mem {stL stM : PoolState} {mPtr acc mat : BitVec 64}
-    {mVals1 : List Rat} {qAcc qPiv : Rat} {M : FmpqMat} {i : Nat} {P : Mem 64 → Prop} {mM : Mem 64}
+private theorem fmpq_mat_det_mul_fail_mem {stL stM : PoolState}
+    {ctx pool arena det mat mPtr acc : BitVec 64} {ar ar4 : ArenaState}
+    {mVals1 : List Rat} {qAcc qPiv : Rat} {M : FmpqMat} {i : Nat}
+    {R P : Mem 64 → Prop} {mM : Mem 64}
     (hExtLM : stL.Extends stM) (hi : i < mVals1.length)
     (hneAP : acc ≠ mPtr + BitVec.ofNat 64 (16 * i)) (hqEq : qPiv = mVals1[i]'hi)
     (hmM : (BigRatBinFail stM acc acc (mPtr + BitVec.ofNat 64 (16 * i)) qAcc qPiv ⋆
       BigRatArrayAt stL mPtr (mVals1.take i) ⋆
       BigRatArrayAt stL (mPtr + BitVec.ofNat 64 (16 * (i + 1))) (mVals1.drop (i + 1)) ⋆
-      FmpqMatAt stL mat M ⋆ P) mM) :
-    (BigRatSlotsAt mPtr mVals1.length ⋆ BigRat.Slot acc ⋆ FmpqMatAt stM mat M ⋆ P) mM := by
+      DetTail ctx pool arena det mat ar ar4 M R stL ⋆ P) mM) :
+    (BigRatSlotsAt mPtr mVals1.length ⋆ BigRat.Slot acc ⋆
+      DetTail ctx pool arena det mat ar ar4 M R stM ⋆ P) mM := by
   subst hqEq
   have hmFail := bigRatBinFail_inplace_l (m := mM) hneAP (fperm% hmM)
   have hmM0 := bigRatArrayAt_unfocus_mono (p := mPtr) (m := mM)
-    (P0 := BigRat.Slot acc ⋆ FmpqMatAt stL mat M ⋆ P)
+    (P0 := BigRat.Slot acc ⋆ DetTail ctx pool arena det mat ar ar4 M R stL ⋆ P)
     hExtLM hi (fperm% hmFail)
-  fsep_apply [FmpqMatAt.mono hExtLM, bigRatArrayAt_to_slotsAt_sep] at hmM0
-  fperm hmM0
+  fsep_apply [bigRatArrayAt_to_slotsAt_sep] at hmM0
+  have hmM1 : (DetTail ctx pool arena det mat ar ar4 M R stM ⋆ _) mM :=
+    sep_mono (fun _ h => DetTail.mono hExtLM h)
+      (fperm% hmM0 : (DetTail ctx pool arena det mat ar ar4 M R stL ⋆ _) mM)
+  fperm hmM1
 
 /-- Explicit-pointer Gaussian-elimination determinant WP core (`FlintPolyCtxPtrs`-preserving). -/
 private theorem fmpq_mat_det_ptrs_wp (Γ : Env)
@@ -1691,8 +1752,8 @@ private theorem fmpq_mat_det_ptrs_wp (Γ : Env)
   obtain ⟨eMat, hMwf, hltM, hmM⟩ := fmpqMatAt_unpack (fperm% hmP : (FmpqMatAt st mat M ⋆ _) m)
   have hctxFlat := fm_ctxPtrs_unpack (fperm% hmM : (FlintPolyCtxPtrs ctx pool arena st ar ⋆ _) m)
   have hnLt : M.rows < 2 ^ 28 := fm_qMat_rows_lt_of_sq hsq hltM
-  have hnNat : (BitVec.ofNat 64 M.rows).toNat = M.rows := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hnNat : (BitVec.ofNat 64 M.rows).toNat = M.rows :=
+    fk_ofNat64 (Nat.lt_trans hnLt (by decide))
   have hldR : loadVal m i64 (mat + 8#64) = some (BitVec.ofNat 64 M.rows) :=
     loadVal_cell64 (fperm% hctxFlat)
   have hldC : loadVal m i64 (mat + 16#64) = some (BitVec.ofNat 64 M.cols) :=
@@ -1730,27 +1791,24 @@ private theorem fmpq_mat_det_ptrs_wp (Γ : Env)
     exact (hQ 0#64 st ar m (Or.inl rfl) hwf (PoolState.Extends.refl st) harWf
       (ArenaState.Extends.refl ar)).2 rfl hm
   have hnLe : M.rows ≤ 0x00FFFFFF := by rw [hnNat] at hnSmall; exact hnSmall
-  have hnGe2 : 2 ≤ M.rows := by
-    have hne0 : M.rows ≠ 0 := fun h => hnNz (by rw [h]; rfl)
-    have hne1 : M.rows ≠ 1 := fun h => hnNe1 (by rw [h]; rfl)
-    omega
-  have hnnPos : 0 < M.rows * M.rows := Nat.mul_pos (by omega) (by omega)
-  have hnnLt : M.rows * M.rows < 2 ^ 48 := by
-    have h1 := Nat.mul_le_mul hnLe hnLe
-    have h2 : 0x00FFFFFF * 0x00FFFFFF < 2 ^ 48 := by decide
-    omega
+  have hnPos : 0 < M.rows := Nat.pos_of_ne_zero (fun h => hnNz (by rw [h]; rfl))
+  have hnnPos : 0 < M.rows * M.rows := Nat.mul_pos hnPos hnPos
+  have hnnLt : M.rows * M.rows < 2 ^ 48 := fm_nn_lt48 hnLe
   have hcntEq : BitVec.ofNat 64 M.rows * BitVec.ofNat 64 M.rows =
       BitVec.ofNat 64 (M.rows * M.rows) := (BitVec.ofNat_mul ..).symm
-  have hcntNat : (BitVec.ofNat 64 (M.rows * M.rows)).toNat = M.rows * M.rows := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hcntNat : (BitVec.ofNat 64 M.rows * BitVec.ofNat 64 M.rows).toNat = M.rows * M.rows := by
+    rw [hcntEq, fk_ofNat64 (fm_nn_lt64 hnLe)]
   have hldPool : loadVal m i64 ctx = some pool := loadVal_cell64 (fperm% hctxFlat)
   have hldArena : loadVal m i64 (ctx + 8#64) = some arena := loadVal_cell64 (fperm% hctxFlat)
   have hldTop : loadVal m i64 (arena + 8#64) = some (BitVec.ofNat 64 ar.top) :=
     loadVal_cell64 (fperm% [FlintArenaAt] hctxFlat)
   fsteps_straight; refine wp_ld hldArena ?_; fsteps_straight; refine wp_ld hldPool ?_
   fsteps_straight; refine wp_ld hldTop ?_; fsteps_straight
-  rw [hcntEq]
-  have hal1 := fmpq_mat_det_align16_mul hnnPos hnnLt
+  have hal1 : (((if (BitVec.ofNat 64 M.rows * BitVec.ofNat 64 M.rows * (16 : BitVec 64)).toNat = 0
+      then 8
+      else (BitVec.ofNat 64 M.rows * BitVec.ofNat 64 M.rows * (16 : BitVec 64)).toNat) + 7) / 8) *
+      8 = 16 * (M.rows * M.rows) := by
+    rw [hcntEq]; exact fmpq_mat_det_align16_mul hnnPos hnnLt
   have hal16 : (((if (16 : BitVec 64).toNat = 0 then 8 else (16 : BitVec 64).toNat) + 7) / 8) * 8 =
       16 := by decide
   have hmCtx := fm_ctxPtrs_unpack (fperm% hmP : (FlintPolyCtxPtrs ctx pool arena st ar ⋆ _) m)
@@ -1806,20 +1864,22 @@ private theorem fmpq_mat_det_ptrs_wp (Γ : Env)
     simp [ArenaState.bump, ArenaState.clearRetired, Nat.add_assoc]
   have hmProdS := fmpq_mat_det_regions4_to_slots (mPtr := mPtr) (acc := acc) (fac := fac)
     (prod := prod) (cnt := M.rows * M.rows) (m4 := m4) hnnLt (fperm% hmS4)
+  have hmProdSB : (BiPool.At pool st ⋆ BigRatSlotsAt mPtr (M.rows * M.rows) ⋆
+      BigRat.Slot acc ⋆ BigRat.Slot fac ⋆ BigRat.Slot prod ⋆
+      DetTail ctx pool arena det mat ar ar4 M R st) m4 := by
+    unfold DetTail; fperm hmProdS
   have hOomLoop : ∀ (stF : PoolState) (mF : Mem 64), stF.Wf → st.Extends stF →
       (BiPool.At pool stF ⋆ BigRatSlotsAt mPtr (M.rows * M.rows) ⋆
        BigRat.Slot acc ⋆ BigRat.Slot fac ⋆ BigRat.Slot prod ⋆
-       BigRat.Slot det ⋆ FmpqMatAt stF mat M ⋆
-       cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
-       FlintArenaAt arena ar4 ⋆ MemDom ar.retired ⋆ R) mF →
+       DetTail ctx pool arena det mat ar ar4 M R stF) mF →
       wp Γ Q X
         (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var arena, Arg.imm 8, ())) fun p =>
          Expr.store (t := i64) (Arg.var (BitVec.ofNat 64 ar.top)) (Arg.var p.fst)
            (Expr.ret (Arg.imm 0, ()))) mF := by
     intro stF mF hwfF hExtF hmF
     obtain ⟨hokRel, hctxAt⟩ := fmpq_mat_det_oom_loop_mem (ctx := ctx) (pool := pool)
-      (arena := arena) (stF := stF) (P := BigRat.Slot det ⋆ FmpqMatAt stF mat M ⋆ R) (mF := mF)
-      hwf4 hnnLt har1Eq har2Eq har3Eq har4Eq hmPtrEq haccEq hfacEq hprodEq (fperm% hmF)
+      (arena := arena) (det := det) (mat := mat) (M := M) (stF := stF) (R := R) (mF := mF)
+      hwf4 hnnLt har1Eq har2Eq har3Eq har4Eq hmPtrEq haccEq hfacEq hprodEq hmF
     exact wp_ret_store_off hokRel <|
       (hQ 0#64 stF ar _ (Or.inl rfl) hwfF hExtF harWf (ArenaState.Extends.refl ar)).2 rfl
         (fperm% hctxAt)
@@ -1831,28 +1891,23 @@ private theorem fmpq_mat_det_ptrs_wp (Γ : Env)
       (BiPool.At pool st ⋆ BigRatArrayAt st mPtr (M.entries.take i.toNat) ⋆
        BigRatSlotsAt (mPtr + BitVec.ofNat 64 (16 * i.toNat)) (M.rows * M.rows - i.toNat) ⋆
        BigRat.Slot acc ⋆ BigRat.Slot fac ⋆ BigRat.Slot prod ⋆
-       BigRat.Slot det ⋆ FmpqMatAt st mat M ⋆
-       cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
-       FlintArenaAt arena ar4 ⋆ MemDom ar.retired ⋆ R) mi)
+       DetTail ctx pool arena det mat ar ar4 M R st) mi)
   · rintro ⟨hile, hmi⟩
     fbranch hilt hige
     · rw [hcntNat] at hilt
+      unfold DetTail at hmi
       obtain ⟨eMatI, en, eMatI1, ed1, l1, l2, ok1, l3, l4, ok2, hbr⟩ :=
         fmpq_mat_det_copy_step_mem (st := st) (mPtr := mPtr) (mat := mat) (i := i) (mi := mi)
           hMlen hilt (fperm% hmi)
-      have hi1 : (i + 1#64).toNat = i.toNat + 1 := by
-        rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-          Nat.mod_eq_of_lt (by omega)]
-      have hptrM : mPtr + i * (16 : BitVec 64) = mPtr + BitVec.ofNat 64 (16 * i.toNat) :=
-        bv64_ptr_add_mul16 mPtr i
+      have hi1 : (i + 1#64).toNat = i.toNat + 1 := fm_add1_lt48 hilt hnnLt
       fsteps_straight; refine wp_ld l1 ?_; fsteps_straight; refine wp_ld l2 ?_
-      fsteps_straight; rw [hptrM]; refine wp_st ok1 ?_; fsteps_straight; refine wp_ld l3 ?_
-      fsteps_straight; refine wp_ld l4 ?_; fsteps_straight; rw [hptrM]; refine wp_st ok2 ?_
+      fsteps_straight; refine wp_st ok1 ?_; fsteps_straight; refine wp_ld l3 ?_
+      fsteps_straight; refine wp_ld l4 ?_; fsteps_straight; refine wp_st ok2 ?_
       fsteps_straight
-      refine hBack (i + 1#64) _ (by omega) ⟨by omega, ?_⟩
-      rw [hi1]; fperm hbr
+      refine hBack (i + 1#64) _ (hi1 ▸ fk_sub_dec' hilt) ⟨hi1 ▸ Nat.succ_le_of_lt hilt, ?_⟩
+      rw [hi1]; unfold DetTail; fperm hbr
     · rw [hcntNat] at hige
-      have hiEq : i.toNat = M.rows * M.rows := by omega
+      have hiEq : i.toNat = M.rows * M.rows := Nat.le_antisymm hile hige
       rw [hiEq, Nat.sub_self, List.take_of_length_le (by rw [hMlen]; exact Nat.le_refl _)] at hmi
       simp only [BigRatSlotsAt, sep_emp] at hmi
       obtain ⟨hokA1, hokA2, hmiAcc⟩ := bigRat_slot_store (hn := 3#64) (hd := 3#64)
@@ -1872,9 +1927,7 @@ private theorem fmpq_mat_det_ptrs_wp (Γ : Env)
               qMatDetFn (M.rows - col.toNat) (detSubMat mVals M.rows col.toNat) = qMatDet M ∧
             (BiPool.At pool stL ⋆ BigRatArrayAt stL mPtr mVals ⋆
              BigRat.AtRat stL acc qAcc ⋆ BigRat.Slot fac ⋆ BigRat.Slot prod ⋆
-             BigRat.Slot det ⋆ FmpqMatAt stL mat M ⋆
-             cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
-             FlintArenaAt arena ar4 ⋆ MemDom ar.retired ⋆ R) ml)
+             DetTail ctx pool arena det mat ar ar4 M R stL) ml)
       · rintro ⟨stL, mVals, qAcc, hwfL, hExtL, hnegBit, hcolLe, hmLen, hDetInv, hml⟩
         fbranch hcolLt hcolGe
         · rw [hnNat] at hcolLt
@@ -1900,15 +1953,16 @@ private theorem fmpq_mat_det_ptrs_wp (Γ : Env)
                 have hdetZero : qMatDet M = 0 := by
                   have hsub0 : qMatDetFn (M.rows - col.toNat) (detSubMat mVals M.rows col.toNat) =
                     0 := by
-                    apply qMatDetFn_zero_col0 (by omega)
+                    apply qMatDetFn_zero_col0 (Nat.sub_pos_of_lt hcolLt)
                     intro r hr; unfold detSubMat; rw [Nat.add_zero]
-                    rw [list_getD_lt (by rw [hmLen]; exact nat_row_col_lt (by omega) hcolLt)]
-                    exact hzerosP (col.toNat + r) (by omega) (by omega) (by omega)
-                  rw [← hDetInv, hsub0]; grind
+                    have hcr : col.toNat + r < M.rows := fm_add_sub_lt hcolLt hr
+                    rw [list_getD_lt (by rw [hmLen]; exact nat_row_col_lt hcr hcolLt)]
+                    exact hzerosP (col.toNat + r) hcr (Nat.le_add_right _ r) (hpivN.symm ▸ hcr)
+                  rw [← hDetInv, hsub0, Rat.mul_zero]
                 obtain ⟨hokD1, hokD2, hokRel, hmSing⟩ := fmpq_mat_det_singular_mem
-                  (ctx := ctx) (pool := pool) (arena := arena) (det := det) (stL := stL)
-                  (qAcc := qAcc) (mp := mp) (P := FmpqMatAt stL mat M ⋆ R) hwf4 hnLe hmLen
-                  har1Eq har2Eq har3Eq har4Eq hmPtrEq haccEq hfacEq hprodEq (fperm% hml)
+                  (ctx := ctx) (pool := pool) (arena := arena) (det := det) (mat := mat)
+                  (stL := stL) (M := M) (qAcc := qAcc) (mp := mp) (R := R) hwf4 hnLe hmLen
+                  har1Eq har2Eq har3Eq har4Eq hmPtrEq haccEq hfacEq hprodEq hml
                 rw [← hdetZero] at hmSing
                 refine wp_st_imm hokD1 ?_; fsteps_straight; refine wp_st_imm hokD2 ?_
                 exact wp_ret_store_off hokRel <|
@@ -1921,7 +1975,7 @@ private theorem fmpq_mat_det_ptrs_wp (Γ : Env)
                 have hpivNz : mVals.getD (piv.toNat * M.rows + col.toNat) 0 ≠ 0 := by
                   rw [list_getD_lt (by rw [hmLen]; exact nat_row_col_lt hpivLt hcolLt)]
                   rcases hPivExit with hEqN | ⟨_, hnz⟩
-                  · omega
+                  · exact absurd hEqN (Nat.ne_of_lt hpivLt)
                   · exact hnz
                 -- Step B: Join after optional row swap (`negSign1`, `mVals1`)
                 fjoin_vars (inv := fun negSign1 mSw =>
@@ -1933,23 +1987,12 @@ private theorem fmpq_mat_det_ptrs_wp (Γ : Env)
                       qMatDet M ∧
                     (BiPool.At pool stL ⋆ BigRatArrayAt stL mPtr mVals1 ⋆
                      BigRat.AtRat stL acc qAcc ⋆ BigRat.Slot fac ⋆ BigRat.Slot prod ⋆
-                     BigRat.Slot det ⋆ FmpqMatAt stL mat M ⋆
-                     cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
-                     FlintArenaAt arena ar4 ⋆ MemDom ar.retired ⋆ R) mSw)
+                     DetTail ctx pool arena det mat ar ar4 M R stL) mSw)
                 · rintro ⟨mVals1, hnegBit1, hmLen1, hpivElNz, hDetInv1, hmSw⟩
                   -- Step C: `br_mul(pool, acc, acc, &m[col * n + col])`
-                  have hdiagIdx : col.toNat * M.rows + col.toNat < mVals1.length := by
-                    rw [hmLen1]; exact nat_row_col_lt hcolLt hcolLt
-                  have hdiagBv : (col * BitVec.ofNat 64 M.rows + col).toNat =
-                      col.toNat * M.rows + col.toNat := by
-                    have hm1 : col.toNat * M.rows < 2 ^ 48 := by
-                      have := Nat.mul_le_mul_right M.rows (by omega : col.toNat ≤ M.rows); omega
-                    rw [BitVec.toNat_add, BitVec.toNat_mul, hnNat, Nat.mod_eq_of_lt (by omega),
-                      Nat.mod_eq_of_lt (by omega)]
-                  have hptrPiv : mPtr + (col * BitVec.ofNat 64 M.rows + col) * (16 : BitVec 64) =
-                      mPtr + BitVec.ofNat 64 (16 * (col.toNat * M.rows + col.toNat)) := by
-                    change mPtr + (col * BitVec.ofNat 64 M.rows + col) * 16#64 = _
-                    rw [bv64_ptr_add_mul16, hdiagBv]
+                  have hdiagIdx : col.toNat * M.rows + col.toNat < mVals1.length :=
+                    hmLen1.symm ▸ nat_row_col_lt hcolLt hcolLt
+                  have hptrPiv := fm_ptr_rc (mPtr := mPtr) hnNat hnnLt hcolLt hcolLt
                   let qPiv := mVals1[col.toNat * M.rows + col.toNat]'hdiagIdx
                   have hqPivGetD : mVals1.getD (col.toNat * M.rows + col.toNat) 0 = qPiv :=
                     list_getD_lt hdiagIdx
@@ -1962,54 +2005,62 @@ private theorem fmpq_mat_det_ptrs_wp (Γ : Env)
                        BigRat.AtRat stL
                          (mPtr + BitVec.ofNat 64 (16 * (col.toNat * M.rows + col.toNat)))
                          qPiv ⋆ _) mSw)
-                  fsteps_straight; rw [hptrPiv]
+                  rw [← hptrPiv] at hmMulPre
+                  fsteps_straight
                   refine wp_call_spec hBrMul ?_; dsimp only [vals, Arg.val]
                   refine ⟨stL, qAcc, qPiv, _, hwfL, fperm% hmMulPre, ?_⟩
                   dsimp only; intro rcM stM mM hrcM hwfM hExtLM
                   have hExt0M := PoolState.Extends.trans hExtL hExtLM
                   constructor
                   · intro hrc1 hmM; subst hrc1
-                    have hmM' := fmpq_mat_det_mul_ok_mem (mat := mat) (M := M) (qAcc := qAcc)
-                      (qPiv := qPiv) (mM := mM) hExtLM hdiagIdx hneAP rfl (fperm% hmM)
+                    rw [hptrPiv] at hmM
+                    have hmM' := fmpq_mat_det_mul_ok_mem (ctx := ctx) (pool := pool)
+                      (arena := arena) (det := det) (mat := mat) (ar := ar) (ar4 := ar4)
+                      (M := M) (qAcc := qAcc) (qPiv := qPiv) (R := R) (mM := mM)
+                      hExtLM hdiagIdx hneAP rfl (fperm% hmM)
                     fguard
-                    have hcol1 : (col + 1#64).toNat = col.toNat + 1 := by
-                      rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                        Nat.mod_eq_of_lt (by omega)]
+                    have hcol1 : (col + 1#64).toNat = col.toNat + 1 := fm_add1_le24 hcolLt hnLe
                     refine fmpq_mat_det_elim_rows_wp hBrSub hBrMul hBrDiv
                       (st := stM) (savedTop := BitVec.ofNat 64 ar.top) (n := M.rows)
                       (mVals1 := mVals1) (qPiv := qPiv) (negSign1 := negSign1)
-                      (R := BigRat.AtRat stM acc (qAcc * qPiv) ⋆ BigRat.Slot det ⋆
-                        FmpqMatAt stM mat M ⋆ cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
-                        FlintArenaAt arena ar4 ⋆ MemDom ar.retired ⋆ R)
-                      hwfM (PoolState.Extends.refl stM) hnLe hcolLt hmLen1 hqPivNz hqPivGetD
+                      (R := BigRat.AtRat stM acc (qAcc * qPiv) ⋆
+                        DetTail ctx pool arena det mat ar ar4 M R stM)
+                      hwfM (PoolState.Extends.refl stM) hnLe hcolLt hptrPiv hmLen1 hqPivNz hqPivGetD
                       (fun stF mF hwfF hExtMF hmF => by
                         have hExt0F := PoolState.Extends.trans hExt0M hExtMF
-                        fsep_apply [bigRat_atRat_to_slot_sep, FmpqMatAt.mono hExtMF] at hmF
-                        exact hOomLoop stF mF hwfF hExt0F (fperm% hmF))
+                        fsep_apply [bigRat_atRat_to_slot_sep] at hmF
+                        have hmFT : (DetTail ctx pool arena det mat ar ar4 M R stF ⋆ _) mF :=
+                          sep_mono (fun _ h => DetTail.mono hExtMF h)
+                            (fperm% hmF : (DetTail ctx pool arena det mat ar ar4 M R stM ⋆ _) mF)
+                        exact hOomLoop stF mF hwfF hExt0F (fperm% hmFT))
                       (fun stR mValsR mr hwfR hExtMR hmLenR hexp hmr => by
                         have hExt0R := PoolState.Extends.trans hExt0M hExtMR
-                        fsep_apply [BigRat.AtRat.mono hExtMR, FmpqMatAt.mono hExtMR] at hmr
-                        have hdetNext : (if negSign1 =
-                          0#64 then (1 : Rat) else -1) * (qAcc * qPiv) *
-                            qMatDetFn (M.rows - (col.toNat + 1)) (detSubMat mValsR M.rows (col.toNat
-                              + 1)) =
-                            qMatDet M := by
-                          rw [← hDetInv1, hexp]; grind
-                        exact hBackCol negSign1 (col + 1#64) mr (by omega)
-                          ⟨stR, mValsR, qAcc * qPiv, hwfR, hExt0R, hnegBit1, by omega, hmLenR,
-                           by rw [hcol1]; exact hdetNext, fperm% hmr⟩)
+                        fsep_apply [BigRat.AtRat.mono hExtMR] at hmr
+                        have hmrT : (DetTail ctx pool arena det mat ar ar4 M R stR ⋆ _) mr :=
+                          sep_mono (fun _ h => DetTail.mono hExtMR h)
+                            (fperm% hmr : (DetTail ctx pool arena det mat ar ar4 M R stM ⋆ _) mr)
+                        have hdetNext : (if negSign1 = 0#64 then (1 : Rat) else -1) *
+                            (qAcc * qPiv) *
+                            qMatDetFn (M.rows - (col.toNat + 1))
+                              (detSubMat mValsR M.rows (col.toNat + 1)) = qMatDet M := by
+                          rw [← hDetInv1, hexp, Rat.mul_assoc, Rat.mul_assoc, Rat.mul_assoc]
+                        exact hBackCol negSign1 (col + 1#64) mr (hcol1 ▸ fk_sub_dec' hcolLt)
+                          ⟨stR, mValsR, qAcc * qPiv, hwfR, hExt0R, hnegBit1,
+                           hcol1 ▸ Nat.succ_le_of_lt hcolLt, hmLenR,
+                           by rw [hcol1]; exact hdetNext, fperm% hmrT⟩)
                       (fperm% hmM')
                   · intro hrc0 hmM; subst hrc0
-                    have hmMSlots := fmpq_mat_det_mul_fail_mem (mat := mat) (M := M) (qAcc := qAcc)
-                      (qPiv := qPiv) (mM := mM) hExtLM hdiagIdx hneAP rfl (fperm% hmM)
+                    rw [hptrPiv] at hmM
+                    have hmMSlots := fmpq_mat_det_mul_fail_mem (ctx := ctx) (pool := pool)
+                      (arena := arena) (det := det) (mat := mat) (ar := ar) (ar4 := ar4)
+                      (M := M) (qAcc := qAcc) (qPiv := qPiv) (R := R) (mM := mM)
+                      hExtLM hdiagIdx hneAP rfl (fperm% hmM)
                     rw [hmLen1] at hmMSlots
                     fguard; exact hOomLoop stM mM hwfM hExt0M (fperm% hmMSlots)
                 · -- Optional row swap via `fmpq_mat_det_swap_wp`
                   fbranch hpivNeCol hpivEqCol
-                  · have hpivGt : col.toNat < piv.toNat := by
-                      have hne : piv.toNat ≠ col.toNat :=
-                        fun h => hpivNeCol (BitVec.eq_of_toNat_eq h)
-                      omega
+                  · have hpivGt : col.toNat < piv.toNat :=
+                      Nat.lt_of_le_of_ne hpivGe (fun h => hpivNeCol (BitVec.eq_of_toNat_eq h.symm))
                     dsimp only
                     refine fmpq_mat_det_swap_wp (negSign := negSign) (Jdone := J) (n := M.rows)
                       hnLe hcolLt hpivGt hpivLt hmLen
@@ -2027,7 +2078,8 @@ private theorem fmpq_mat_det_ptrs_wp (Γ : Env)
                       rw [h]; exact hpivNz
                     refine hJ (negSign ^^^ 1#64) mk ⟨mValsK, hnegBit', hmLenK, hpivK, ?_,
                       fperm% hmk⟩
-                    rw [hsgnFlip, hdetSw, ← hDetInv]; grind
+                    rw [hsgnFlip, hdetSw, ← hDetInv, Rat.neg_mul, Rat.neg_mul, Rat.mul_neg,
+                      Rat.neg_neg]
                   · subst hpivEqCol
                     fsteps_straight
                     exact hJ negSign mp ⟨mVals, hnegBit, hmLen, hpivNz, hDetInv, hml⟩
@@ -2041,27 +2093,27 @@ private theorem fmpq_mat_det_ptrs_wp (Γ : Env)
                 · have hq0 : mVals[piv.toNat * M.rows + col.toNat]'(by
                       rw [hmLen]; exact nat_row_col_lt hpivLt hcolLt) = 0 :=
                     (bigRat_ofRat_num_eq_zero_iff _).mp ((BigInt.Denotes.eq_one_iff hdpn).mp hpn0)
-                  have hp1 : (piv + 1#64).toNat = piv.toNat + 1 := by
-                    rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                      Nat.mod_eq_of_lt (by omega)]
+                  have hp1 : (piv + 1#64).toNat = piv.toNat + 1 := fm_add1_le24 hpivLt hnLe
                   fsteps_straight
-                  refine hBack (piv + 1#64) mp (by omega) ⟨rfl, by omega, by omega,
+                  refine hBack (piv + 1#64) mp (hp1 ▸ fk_sub_dec' hpivLt)
+                    ⟨rfl, hp1 ▸ Nat.le_succ_of_le hpivGe, hp1 ▸ Nat.succ_le_of_lt hpivLt,
                     fun r hr hr1 hr2 => ?_⟩
                   rw [hp1] at hr2
                   by_cases hrp : r = piv.toNat
                   · subst hrp; exact hq0
-                  · exact hzerosP r hr hr1 (by omega)
+                  · exact hzerosP r hr hr1 (fk_lt_succ_ne hr2 hrp)
                 · have hqNz : mVals[piv.toNat * M.rows + col.toNat]'(by
                       rw [hmLen]; exact nat_row_col_lt hpivLt hcolLt) ≠ 0 := fun h0 =>
                     hpnNz ((BigInt.Denotes.eq_one_iff hdpn).mpr ((bigRat_ofRat_num_eq_zero_iff
                       _).mpr h0))
                   fsteps_straight; exact hJp () mp ⟨rfl, Or.inr ⟨hpivLt, hqNz⟩⟩
               · rw [hnNat] at hpivGeN
-                fsteps_straight; exact hJp () mp ⟨rfl, Or.inl (by omega)⟩
+                fsteps_straight; exact hJp () mp ⟨rfl, Or.inl (Nat.le_antisymm hpivLe hpivGeN)⟩
           · fsteps_straight
-            exact hJ col ml ⟨rfl, Nat.le_refl _, by omega, fun r _ h1 h2 => by omega⟩
+            exact hJ col ml ⟨rfl, Nat.le_refl _, Nat.le_of_lt hcolLt,
+              fun _ _ h1 h2 => absurd h2 (Nat.not_lt_of_ge h1)⟩
         · rw [hnNat] at hcolGe
-          have hcolN : col.toNat = M.rows := by omega
+          have hcolN : col.toNat = M.rows := Nat.le_antisymm hcolLe hcolGe
           rw [hcolN, Nat.sub_self] at hDetInv
           simp only [qMatDetFn, Rat.mul_one] at hDetInv
           have hmSlots := bigRatArrayAt_to_slotsAt_sep
@@ -2081,7 +2133,7 @@ private theorem fmpq_mat_det_ptrs_wp (Γ : Env)
     refine hJ 0#64 m4 ⟨Nat.zero_le _, ?_⟩
     simp only [BitVec.toNat_ofNat, Nat.zero_mod, List.take_zero, BigRatArrayAt, Nat.mul_zero,
       BitVec.add_zero, Nat.sub_zero, sep_emp]
-    fperm hmProdS
+    fperm hmProdSB
 
 /-- Exact Gaussian-elimination determinant WP soundness (`fmpq_mat_det`). -/
 theorem fmpq_mat_det_wp (Γ : Env)
