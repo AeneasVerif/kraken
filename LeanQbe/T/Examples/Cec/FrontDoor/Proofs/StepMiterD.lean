@@ -14,6 +14,8 @@ import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.TailrecLoop
 import LeanQbe.T.Logic.Arith
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # WP Soundness Proof for `fd_emit_latch_pairs` (`Proofs/StepMiterD.lean`)
@@ -648,49 +650,56 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
           rw [hNextEq] at hm
           exact hm
 
-/-- FrameCalc V2 WP soundness for `fd_emit_latch_pairs`. -/
-public theorem fd_emit_latch_pairs_wp (Γ : Env)
+/-- Separated-arena FrameCalc V2 WP soundness for `fd_emit_latch_pairs` (independent of `work_cap`
+and `ctxPtr` contiguity). -/
+public theorem fd_emit_latch_pairs_sep_wp (Γ : Env)
     (hRd32 : Γ.Has "fd_rd32" fdRd32Spec)
     (hWr32 : Γ.Has "fd_wr32" fdWr32Spec)
     (hRG : Γ.Has "fd_remap_gold_lit" fdRemapGoldLitSpec)
-    (hRI : Γ.Has "fd_remap_impl_lit" fdRemapImplLitSpec) :
-    ∀ xs m Q X, fdEmitLatchPairsSpec xs m Q X → Func.wp Γ fd_emit_latch_pairs_body xs m Q X := by
-  rintro ⟨cx, ⟨⟩⟩ m Q X
-    ⟨s, aig0Bs, aig1Bs, rmapBs, cec2Bs, lnxt0, out0, lnxt1, out1, hdr0, hdr1, rm,
-      p, g0, g1, R, hInit, hLn0Eq, hLn1Eq, hG0Wf, hG1Wf,
-      hg0I, hg0L, hg0O, hg0A, hg1I, hg1L, hg1O, hg1A, hProb, hTakeP, hm, hQ⟩
-  rcases hInit with ⟨⟨hM0Max, hM0Sum⟩, ⟨hM1Max, hM1Sum⟩, t2⟩
-  have hRmap := t2.1
-  have hIEq := t2.2.1
-  have hOBd := t2.2.2.2.1
-  have t6 := t2.2.2.2.2
-  have hM0 := t6.1
-  have hI0 := t6.2.1
-  have hL0 := t6.2.2.1
-  have hO0 := t6.2.2.2.1
-  have hA0 := t6.2.2.2.2.1
-  have t11 := t6.2.2.2.2.2
-  have hM1 := t11.1
-  have hL1 := t11.2.2.1
-  have hA1 := t11.2.2.2.2.1
-  have t17 := t11.2.2.2.2.2.2
-  have hNM := t17.1
-  have hNPiM := t17.2.2.1
-  have hNGM := t17.2.2.2.1
-  have hNOM := t17.2.2.2.2.1
-  have hMaxN := t17.2.2.2.2.2.2.1
-  have hCecLen := t17.2.2.2.2.2.2.2.1
-  have hCecBs := t17.2.2.2.2.2.2.2.2.1
-  have t26 := t17.2.2.2.2.2.2.2.2.2
-  have hL0Len := t26.2.2.1
-  have hL1Len := t26.2.2.2.2.1
-  have hLay := t26.2.2.2.2.2.2
-  have hRmLen := hLay.2.2.1
-  have hRmNw := hLay.2.2.2.2.2.2.2.1
-  clear t2 t6 t11 t17 t26 hLay
+    (hRI : Γ.Has "fd_remap_impl_lit" fdRemapImplLitSpec)
+    (cx : BitVec 64) (m : Mem 64) (Q : Post []) (X : XPost)
+    (s : FdCtxState) (rmapBs cec2Bs : List UInt8) (lnxt0 lnxt1 : List (BitVec 32))
+    (hdr0 hdr1 : AigerHdr) (rm : RMap) (p : CecProb) (g0 g1 : AigerSeq) (Rtail : Mem 64 → Prop)
+    (_hM0Max : hdr0.M ≤ aigerMaxM) (hM0Sum : hdr0.M = hdr0.I + hdr0.L + hdr0.A)
+    (hM1Max : hdr1.M ≤ aigerMaxM) (hM1Sum : hdr1.M = hdr1.I + hdr1.L + hdr1.A)
+    (hRmap : parseRMap rmapBs hdr0.I hdr0.L hdr1.L = some rm)
+    (hIEq : hdr0.I = hdr1.I) (hOBd : hdr0.O ≤ fdCecMaxOutNat)
+    (hM0 : s.M0.toNat = hdr0.M) (hI0 : s.I0.toNat = hdr0.I) (hL0 : s.L0.toNat = hdr0.L)
+    (hO0 : s.O0.toNat = hdr0.O) (hA0 : s.A0.toNat = hdr0.A)
+    (hM1 : s.M1.toNat = hdr1.M) (hL1 : s.L1.toNat = hdr1.L) (hA1 : s.A1.toNat = hdr1.A)
+    (hNM : s.n_mapped.toNat = fdNMapped rm)
+    (hNPiM : s.n_pi_m.toNat = hdr0.I + hdr0.L + rm.nFree)
+    (hNGM : s.n_gates_m.toNat = hdr0.A + hdr1.A)
+    (hNOM : s.n_out_m.toNat = (if hdr0.O + fdNMapped rm = 0 then 1 else hdr0.O + fdNMapped rm))
+    (hMaxN : s.n_pi_m.toNat + 1 + s.n_gates_m.toNat < fdCecMaxNodesNat)
+    (hCecLen : s.cec2_len.toNat = 20 + 8 * s.n_gates_m.toNat + 8 * s.n_out_m.toNat)
+    (hCecBs : cec2Bs.length = s.cec2_len.toNat)
+    (hL0Len : lnxt0.length = hdr0.L) (hL1Len : lnxt1.length = hdr1.L)
+    (hRmLen : s.rmap_len.toNat = rmapBs.length)
+    (hRmNw : s.rmap_len ≠ 0#64 → s.rmap_ptr ≠ 0#64 ∧ s.rmap_ptr.toNat + s.rmap_len.toNat < 2 ^ 64)
+    (hLn0Eq : lnxt0 = g0.latchNext.toList.map UInt32.toBitVec)
+    (hLn1Eq : lnxt1 = g1.latchNext.toList.map UInt32.toBitVec)
+    (hG0Wf : g0.Wf) (hG1Wf : g1.Wf)
+    (hg0I : g0.I = hdr0.I) (hg0L : g0.L = hdr0.L) (hg0O : g0.O = hdr0.O) (hg0A : g0.A = hdr0.A)
+    (hg1I : g1.I = hdr1.I) (hg1L : g1.L = hdr1.L) (_hg1O : g1.O = hdr1.O) (hg1A : g1.A = hdr1.A)
+    (hProb : buildStepMiterProb g0 g1 rm = some p)
+    (hTakeP : cec2Bs.take (20 + 8 * s.n_gates_m.toNat + 8 * hdr0.O) =
+      (encodeCecProbOf p).take (20 + 8 * s.n_gates_m.toNat + 8 * hdr0.O))
+    (hm0 : (Eq ((toFdCtx s).At cx) ⋆ bytesMem s.rmap_ptr rmapBs ⋆ bytesMem s.work_ptr cec2Bs ⋆
+      array (t := i32) s.pi_val (fdPiValList rm s.I0.toNat) ⋆
+      array (t := i32) s.remap1_latch (fdRemap1LatchList s.I0.toNat s.L0.toNat rm) ⋆
+      array (t := i32) s.lnxt0 lnxt0 ⋆ array (t := i32) s.lnxt1 lnxt1 ⋆ Rtail) m)
+    (hQ : ∀ (cec2Bs' : List UInt8) m',
+      cec2Bs' = encodeCecProbOf p →
+      (Eq ((toFdCtx s).At cx) ⋆ bytesMem s.rmap_ptr rmapBs ⋆ bytesMem s.work_ptr cec2Bs' ⋆
+        array (t := i32) s.pi_val (fdPiValList rm hdr0.I) ⋆
+        array (t := i32) s.remap1_latch (fdRemap1LatchList hdr0.I hdr0.L rm) ⋆
+        array (t := i32) s.lnxt0 lnxt0 ⋆ array (t := i32) s.lnxt1 lnxt1 ⋆ Rtail) m' →
+      Q () m') :
+    Func.wp Γ fd_emit_latch_pairs_body (cx, ()) m Q X := by
   have hg0M : g0.M = hdr0.M := by unfold AigerSeq.M; rw [hg0I, hg0L, hg0A, hM0Sum]
   have hg1M : g1.M = hdr1.M := by unfold AigerSeq.M; rw [hg1I, hg1L, hg1A, hM1Sum]
-  unfold aigerMaxM at hM0Max hM1Max
+  unfold aigerMaxM at hM1Max
   have hRmWf := parseRMap_wf hRmap
   have hRmSz' := hRmWf.entries_sz
   have hMapLeL1 : fdNMapped rm ≤ s.L1.toNat := by
@@ -705,15 +714,6 @@ public theorem fd_emit_latch_pairs_wp (Γ : Env)
   have hEncLen : (encodeCecProbOf p).length = cec2Bs.length := by
     rw [hEnc.1, hCecBs, hCecLen, hNGM, hNOM, hg0A, hg1A, hg0O]
   obtain ⟨baseOff, hBaseDef⟩ : ∃ bo, bo = 20 + 8 * s.n_gates_m.toNat + 8 * hdr0.O := ⟨_, rfl⟩
-  obtain ⟨Rtail, hFr⟩ := fdArenaMem_frame_latch s cx rmapBs
-    (fdPiValList rm hdr0.I) (fdRemap1LatchList hdr0.I hdr0.L rm)
-    lnxt0 out0 lnxt1 out1 R
-  have hm0 : (Eq ((toFdCtx s).At cx) ⋆ bytesMem s.rmap_ptr rmapBs ⋆ bytesMem s.work_ptr cec2Bs ⋆
-      array (t := i32) s.pi_val (fdPiValList rm s.I0.toNat) ⋆
-      array (t := i32) s.remap1_latch (fdRemap1LatchList s.I0.toNat s.L0.toNat rm) ⋆
-      array (t := i32) s.lnxt0 lnxt0 ⋆ array (t := i32) s.lnxt1 lnxt1 ⋆ Rtail) m := by
-    rw [hFr cec2Bs hCecBs, ← hI0, ← hL0] at hm; exact hm
-  clear hm
   sym =>
     fsteps_nogrp
     · tactic =>
@@ -757,7 +757,6 @@ public theorem fd_emit_latch_pairs_wp (Γ : Env)
             rw [hNextEq] at hmBack
             refine hQ _ _ rfl ?_
             rw [hI0, hL0] at hmBack
-            rw [hFr (encodeCecProbOf p) (hEncLen.trans hCecBs)]
             fperm hmBack
     · tactic =>
         have hSumNz := fd_latch_sumnz_facts ‹¬ s.O0 + s.n_mapped = 0#32› hO0 hNM
@@ -778,6 +777,46 @@ public theorem fd_emit_latch_pairs_wp (Γ : Env)
             intro mPost hmPost
             refine hQ _ _ rfl ?_
             rw [hI0, hL0] at hmPost
-            exact (hFr (encodeCecProbOf p) (hEncLen.trans hCecBs)).symm ▸ hmPost
+            exact hmPost
+
+/-- FrameCalc V2 WP soundness for `fd_emit_latch_pairs`. -/
+public theorem fd_emit_latch_pairs_wp (Γ : Env)
+    (hRd32 : Γ.Has "fd_rd32" fdRd32Spec)
+    (hWr32 : Γ.Has "fd_wr32" fdWr32Spec)
+    (hRG : Γ.Has "fd_remap_gold_lit" fdRemapGoldLitSpec)
+    (hRI : Γ.Has "fd_remap_impl_lit" fdRemapImplLitSpec) :
+    ∀ xs m Q X, fdEmitLatchPairsSpec xs m Q X → Func.wp Γ fd_emit_latch_pairs_body xs m Q X := by
+  rintro ⟨cx, ⟨⟩⟩ m Q X
+    ⟨s, aig0Bs, aig1Bs, rmapBs, cec2Bs, lnxt0, out0, lnxt1, out1, hdr0, hdr1, rm,
+      p, g0, g1, R, hInit, hLn0Eq, hLn1Eq, hG0Wf, hG1Wf,
+      hg0I, hg0L, hg0O, hg0A, hg1I, hg1L, hg1O, hg1A, hProb, hTakeP, hm, hQ⟩
+  rcases hInit with ⟨⟨hM0Max, hM0Sum⟩, ⟨hM1Max, hM1Sum⟩, t2⟩
+  have t6 := t2.2.2.2.2
+  have t11 := t6.2.2.2.2.2
+  have t17 := t11.2.2.2.2.2.2
+  have hCecBs := t17.2.2.2.2.2.2.2.2.1
+  have t26 := t17.2.2.2.2.2.2.2.2.2
+  have hLay := t26.2.2.2.2.2.2
+  have hRmWf := parseRMap_wf t2.1
+  have hEnc := buildStepMiterProb_encode_eq hProb hG0Wf.ands_sz.symm hG1Wf.ands_sz.symm
+    (hg1L ▸ hRmWf.entries_sz)
+  have hEncLen : (encodeCecProbOf p).length = cec2Bs.length := by
+    rw [hEnc.1, hCecBs, t17.2.2.2.2.2.2.2.1, t17.2.2.2.1, t17.2.2.2.2.1, hg0A, hg1A, hg0O]
+  obtain ⟨Rtail, hFr⟩ := fdArenaMem_frame_latch s cx rmapBs
+    (fdPiValList rm hdr0.I) (fdRemap1LatchList hdr0.I hdr0.L rm)
+    lnxt0 out0 lnxt1 out1 R
+  refine fd_emit_latch_pairs_sep_wp Γ hRd32 hWr32 hRG hRI cx m Q X s rmapBs cec2Bs lnxt0 lnxt1
+    hdr0 hdr1 rm p g0 g1 Rtail hM0Max hM0Sum hM1Max hM1Sum t2.1 t2.2.1 t2.2.2.2.1
+    t6.1 t6.2.1 t6.2.2.1 t6.2.2.2.1 t6.2.2.2.2.1 t11.1 t11.2.2.1 t11.2.2.2.2.1
+    t17.1 t17.2.2.1 t17.2.2.2.1 t17.2.2.2.2.1 t17.2.2.2.2.2.2.1 t17.2.2.2.2.2.2.2.1
+    hCecBs t26.2.2.1 t26.2.2.2.2.1 hLay.2.2.1 hLay.2.2.2.2.2.2.2.1
+    hLn0Eq hLn1Eq hG0Wf hG1Wf hg0I hg0L hg0O hg0A hg1I hg1L hg1O hg1A hProb hTakeP ?_ ?_
+  · rw [hFr cec2Bs hCecBs, ← t6.2.1, ← t6.2.2.1] at hm; exact hm
+  · intro cec2Bs' m' heq hm'
+    subst heq
+    exact hQ (encodeCecProbOf p) m' rfl
+      ((hFr (encodeCecProbOf p) (hEncLen.trans hCecBs)).symm ▸ hm')
+
+#assert_std3 fd_emit_latch_pairs_sep_wp
 
 end LeanQbe.T.Examples.Cec.FrontDoor.Proofs
