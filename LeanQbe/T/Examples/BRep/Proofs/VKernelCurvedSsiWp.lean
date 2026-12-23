@@ -11,11 +11,16 @@ public import LeanQbe.T.Native.ExecConfig
 import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiWpBase
 import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiBigIntWp
 import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiPoly2Wp
+import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiPoly2MulWp
 import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiProjWp
 import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiProj2Wp
+import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiJetDerivWp
 import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiJetWp
 import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDecompWp
 import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDcelWp
+import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDcelSortWp
+import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDcelCycleWp
+import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDcelRayWp
 import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDcel2Wp
 import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Native.Std3Guard

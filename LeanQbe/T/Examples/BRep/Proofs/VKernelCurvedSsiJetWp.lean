@@ -27,18 +27,18 @@ set_option framecalc.check true
 set_option framecalc.foldPk true
 
 /-!
-# Stage V3 Layer 2 Jet WP Proofs (`VKernelCurvedSsiJetWp`, `2` Fns)
+# Stage V3 Layer 2 Curvature-Jet WP Proof (`VKernelCurvedSsiJetWp`, `1` Fn)
 
-Proves WP specifications for the Layer 2 exact homogeneous derivative and 2nd-order
-curvature-jet evaluators:
-- `brep_vkssi_eval_deriv_hom_wp` (fn 13, internal)
-- `brep_vkssi_eval_poly2_jet_wp` (fn 14, EXPORT)
+Proves the Tier-1 full functional WP specification for the Layer 2 exact 2nd-order curvature-jet
+evaluator:
+- `brep_vkssi_eval_poly2_jet_wp` (fn 14, EXPORT: exact `vkSsiEvalPoly2JetRef` + tangent orthog)
 -/
 
 namespace LeanQbe.T.Examples.BRep.Proofs
 
 open LeanQbe.T
 open LeanQbe.T.Examples.BRep.Ref
+open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.BRep.Src.VKernelCurvedSsi
 open LeanQbe.T.Examples.BRep.Spec
 
@@ -69,52 +69,6 @@ private theorem vkSsi_jet_join_step {tmpPtr : BitVec 64} {k n : Nat} {F : Mem 64
       VkSsiWordSlots ((tmpPtr + BitVec.ofNat 64 (32 * k)) + BitVec.ofNat 64 (8 * 4)) n ⋆ F) m := by
     rw [vkSsi_bv64_add_ofNat, show 32 * k + 8 * 4 = 32 * (k + 1) by omega]; exact hm
   exact vkSsiWordSlots_join_sep h0
-
-private theorem vkSsi_jet_split10 {tmpPtr : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
-    (hm : (VkSsiWordSlots (tmpPtr + 192#64) 40 ⋆ F) m) :
-    (VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 6)) ⋆
-     VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 7)) ⋆
-     VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 8)) ⋆
-     VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 9)) ⋆
-     VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 10)) ⋆
-     VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 11)) ⋆
-     VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 12)) ⋆
-     VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 13)) ⋆
-     VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 14)) ⋆
-     VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 15)) ⋆ F) m := by
-  have h1 := vkSsi_jet_split_step (k := 6) (n := 36) hm
-  have h2 := vkSsi_jet_split_step (k := 7) (n := 32) (fperm% h1)
-  have h3 := vkSsi_jet_split_step (k := 8) (n := 28) (fperm% h2)
-  have h4 := vkSsi_jet_split_step (k := 9) (n := 24) (fperm% h3)
-  have h5 := vkSsi_jet_split_step (k := 10) (n := 20) (fperm% h4)
-  have h6 := vkSsi_jet_split_step (k := 11) (n := 16) (fperm% h5)
-  have h7 := vkSsi_jet_split_step (k := 12) (n := 12) (fperm% h6)
-  have h8 := vkSsi_jet_split_step (k := 13) (n := 8) (fperm% h7)
-  have h9 := vkSsi_jet_split_step (k := 14) (n := 4) (fperm% h8)
-  exact fperm% [VkSsiNumSlot] h9
-
-private theorem vkSsi_jet_join10 {tmpPtr : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
-    (hm : (VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 6)) ⋆
-     VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 7)) ⋆
-     VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 8)) ⋆
-     VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 9)) ⋆
-     VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 10)) ⋆
-     VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 11)) ⋆
-     VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 12)) ⋆
-     VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 13)) ⋆
-     VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 14)) ⋆
-     VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 15)) ⋆ F) m) :
-    (VkSsiWordSlots (tmpPtr + 192#64) 40 ⋆ F) m := by
-  have h9 := vkSsi_jet_join_step (k := 14) (n := 4) (fperm% [VkSsiNumSlot] hm)
-  have h8 := vkSsi_jet_join_step (k := 13) (n := 8) (fperm% h9)
-  have h7 := vkSsi_jet_join_step (k := 12) (n := 12) (fperm% h8)
-  have h6 := vkSsi_jet_join_step (k := 11) (n := 16) (fperm% h7)
-  have h5 := vkSsi_jet_join_step (k := 10) (n := 20) (fperm% h6)
-  have h4 := vkSsi_jet_join_step (k := 9) (n := 24) (fperm% h5)
-  have h3 := vkSsi_jet_join_step (k := 8) (n := 28) (fperm% h4)
-  have h2 := vkSsi_jet_join_step (k := 7) (n := 32) (fperm% h3)
-  have h1 := vkSsi_jet_join_step (k := 6) (n := 36) (fperm% h2)
-  exact fperm% h1
 
 private theorem vkSsi_jet_split6 {tmpPtr : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
     (hm : (VkSsiWordSlots tmpPtr 64 ⋆ F) m) :
@@ -178,134 +132,6 @@ private theorem vkSsi_jet_slot (p : BitVec 64) (n : VkAlgNumModel) {F : Mem 64 �
     {m : Mem 64} (hm : (VkSsiNumAt p n ⋆ F) m) : (VkSsiNumSlot p ⋆ F) m :=
   vkSsiNumAt_to_slot_sep hm
 
-private theorem vkSsi_jet_wp_store_arr0 {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost}
-    {m : Mem 64} {p : BitVec 64} {vArg : Arg Val i64} {ws : List (BitVec 64)}
-    {F : Mem 64 → Prop} {k : Expr Val Cont rs}
-    (h0 : 0 < ws.length) (hm : (array64 p ws ⋆ F) m)
-    (hk : ∀ m', (array64 p (ws.set 0 vArg.val) ⋆ F) m' → wp Γ Q X k m') :
-    wp Γ Q X (Expr.store vArg (Arg.var p) k) m := by
-  obtain ⟨ok, hm'⟩ := store_array64 vArg.val (i := 0) h0 hm
-  simp only [Nat.mul_zero, BitVec.add_zero] at ok hm'
-  exact ⟨ok, hk _ hm'⟩
-
-private theorem vkSsi_jet_wp_store_arr {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost}
-    {m : Mem 64} {p off : BitVec 64} {vArg : Arg Val i64} {ws : List (BitVec 64)} {i : Nat}
-    {F : Mem 64 → Prop} {k : Expr Val Cont rs}
-    (hi : i < ws.length) (hoff : off = BitVec.ofNat 64 (8 * i))
-    (hm : (array64 p ws ⋆ F) m)
-    (hk : ∀ m', (array64 p (ws.set i vArg.val) ⋆ F) m' → wp Γ Q X k m') :
-    wp Γ Q X (Expr.store vArg (Arg.var (p + off)) k) m := by
-  subst hoff
-  obtain ⟨ok, hm'⟩ := store_array64 vArg.val hi hm
-  exact ⟨ok, hk _ hm'⟩
-
-private theorem vkSsi_jet_num_zero_inArena {st : VkAlgArenaState} :
-    VkSsiNumInArena st ⟨0, 0, 0, 0⟩ :=
-  ⟨Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _,
-   fun _ => rfl, fun _ h => by dsimp only at h; omega, fun h => by dsimp only at h; omega⟩
-
-private theorem vkSsi_wp_zero_num4 {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost}
-    {m : Mem 64} {p : BitVec 64} {F : Mem 64 → Prop} {k : Expr Val Cont rs}
-    (hm : (VkSsiNumSlot p ⋆ F) m)
-    (hk : ∀ m', (VkSsiNumAt p ⟨0, 0, 0, 0⟩ ⋆ F) m' → wp Γ Q X k m') :
-    wp Γ Q X
-      (Expr.store (t := i64) (Arg.imm 0) (Arg.var p)
-        (Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                     args := (Arg.var p, Arg.imm 8, ()) } fun p1 =>
-         Expr.store (t := i64) (Arg.imm 0) (Arg.var p1.fst)
-           (Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                        args := (Arg.var p, Arg.imm 16, ()) } fun p2 =>
-            Expr.store (t := i64) (Arg.imm 0) (Arg.var p2.fst)
-              (Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                           args := (Arg.var p, Arg.imm 24, ()) } fun p3 =>
-               Expr.store (t := i64) (Arg.imm 0) (Arg.var p3.fst) k)))) m := by
-  obtain ⟨m1, m2, hu, hdj, ⟨ws, hlen, ha⟩, hF⟩ := sep_iff.mp hm
-  have hA : (array64 p ws ⋆ F) m := sep_iff.mpr ⟨m1, m2, hu, hdj, ha, hF⟩
-  obtain ⟨ok0, mS1⟩ := store_array64 (0 : BitVec 64) (i := 0) (by omega) hA
-  simp only [Nat.mul_zero, BitVec.add_zero] at ok0 mS1
-  refine ⟨ok0, ?_⟩
-  apply vkSsi_wp_add64
-  obtain ⟨ok1, mS2⟩ := store_array64 (0 : BitVec 64) (i := 1) (by simp [hlen]) mS1
-  refine ⟨ok1, ?_⟩
-  apply vkSsi_wp_add64
-  obtain ⟨ok2, mS3⟩ := store_array64 (0 : BitVec 64) (i := 2) (by simp [hlen]) mS2
-  refine ⟨ok2, ?_⟩
-  apply vkSsi_wp_add64
-  obtain ⟨ok3, mS4⟩ := store_array64 (0 : BitVec 64) (i := 3) (by simp [hlen]) mS3
-  refine ⟨ok3, hk _ ?_⟩
-  have hEq : (((ws.set 0 0).set 1 0).set 2 0).set 3 0 = vkSsiNumWords ⟨0, 0, 0, 0⟩ := by
-    match ws, hlen with | [_, _, _, _], _ => rfl
-  rw [hEq] at mS4
-  obtain ⟨ma, mb, hua, hdja, haa, hba⟩ := sep_iff.mp mS4
-  exact sep_iff.mpr ⟨ma, mb, hua, hdja, ⟨by decide, by decide, by decide, by decide, haa⟩, hba⟩
-
-private theorem vkSsi_wp_zero_tmp_idx {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost}
-    {m : Mem 64} {tmpPtr : BitVec 64} {idx : Nat} {F : Mem 64 → Prop} {k : Expr Val Cont rs}
-    (hidx : idx < 16)
-    (hm : (VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * idx)) ⋆ F) m)
-    (hk : ∀ m', (VkSsiNumAt (tmpPtr + BitVec.ofNat 64 (32 * idx)) ⟨0, 0, 0, 0⟩ ⋆ F) m' →
-      wp Γ Q X k m') :
-    wp Γ Q X
-      (Expr.let_ { sig := [i32], code := OpCode.sext 32 64,
-                   args := (Arg.imm (BitVec.ofNat 32 idx), ()) } fun a0 =>
-       Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
-                   args := (Arg.var a0.fst, Arg.imm 32, ()) } fun b0 =>
-       Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                   args := (Arg.var tmpPtr, Arg.var b0.fst, ()) } fun c0 =>
-       Expr.store (t := i64) (Arg.imm 0) (Arg.var c0.fst)
-         (Expr.let_ { sig := [i32], code := OpCode.sext 32 64,
-                      args := (Arg.imm (BitVec.ofNat 32 idx), ()) } fun a1 =>
-          Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
-                      args := (Arg.var a1.fst, Arg.imm 32, ()) } fun b1 =>
-          Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                      args := (Arg.var tmpPtr, Arg.var b1.fst, ()) } fun c1 =>
-          Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                      args := (Arg.var c1.fst, Arg.imm 8, ()) } fun d1 =>
-          Expr.store (t := i64) (Arg.imm 0) (Arg.var d1.fst)
-            (Expr.let_ { sig := [i32], code := OpCode.sext 32 64,
-                         args := (Arg.imm (BitVec.ofNat 32 idx), ()) } fun a2 =>
-             Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
-                         args := (Arg.var a2.fst, Arg.imm 32, ()) } fun b2 =>
-             Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                         args := (Arg.var tmpPtr, Arg.var b2.fst, ()) } fun c2 =>
-             Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                         args := (Arg.var c2.fst, Arg.imm 16, ()) } fun d2 =>
-             Expr.store (t := i64) (Arg.imm 0) (Arg.var d2.fst)
-               (Expr.let_ { sig := [i32], code := OpCode.sext 32 64,
-                            args := (Arg.imm (BitVec.ofNat 32 idx), ()) } fun a3 =>
-                Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
-                            args := (Arg.var a3.fst, Arg.imm 32, ()) } fun b3 =>
-                Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                            args := (Arg.var tmpPtr, Arg.var b3.fst, ()) } fun c3 =>
-                Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                            args := (Arg.var c3.fst, Arg.imm 24, ()) } fun d3 =>
-                Expr.store (t := i64) (Arg.imm 0) (Arg.var d3.fst) k)))) m := by
-  let p := tmpPtr + BitVec.ofNat 64 (32 * idx)
-  obtain ⟨m1, m2, hu, hdj, ⟨ws, hlen, ha⟩, hF⟩ := sep_iff.mp hm
-  have hA : (array64 p ws ⋆ F) m := sep_iff.mpr ⟨m1, m2, hu, hdj, ha, hF⟩
-  apply vkSsi_wp_sext32; apply vkSsi_wp_mul64; apply vkSsi_wp_add64
-  dsimp only [Arg.val]; rw [vkSsi_jet_sext_mul32 idx hidx]
-  obtain ⟨ok0, mS1⟩ := store_array64 (0 : BitVec 64) (i := 0) (by omega) hA
-  simp only [Nat.mul_zero, BitVec.add_zero] at ok0 mS1
-  refine ⟨ok0, ?_⟩
-  apply vkSsi_wp_sext32; apply vkSsi_wp_mul64; apply vkSsi_wp_add64; apply vkSsi_wp_add64
-  dsimp only [Arg.val]; rw [vkSsi_jet_sext_mul32 idx hidx]
-  obtain ⟨ok1, mS2⟩ := store_array64 (0 : BitVec 64) (i := 1) (by simp [hlen]) mS1
-  refine ⟨ok1, ?_⟩
-  apply vkSsi_wp_sext32; apply vkSsi_wp_mul64; apply vkSsi_wp_add64; apply vkSsi_wp_add64
-  dsimp only [Arg.val]; rw [vkSsi_jet_sext_mul32 idx hidx]
-  obtain ⟨ok2, mS3⟩ := store_array64 (0 : BitVec 64) (i := 2) (by simp [hlen]) mS2
-  refine ⟨ok2, ?_⟩
-  apply vkSsi_wp_sext32; apply vkSsi_wp_mul64; apply vkSsi_wp_add64; apply vkSsi_wp_add64
-  dsimp only [Arg.val]; rw [vkSsi_jet_sext_mul32 idx hidx]
-  obtain ⟨ok3, mS4⟩ := store_array64 (0 : BitVec 64) (i := 3) (by simp [hlen]) mS3
-  refine ⟨ok3, hk _ ?_⟩
-  have hEq : (((ws.set 0 0).set 1 0).set 2 0).set 3 0 = vkSsiNumWords ⟨0, 0, 0, 0⟩ := by
-    match ws, hlen with | [_, _, _, _], _ => rfl
-  rw [hEq] at mS4
-  obtain ⟨ma, mb, hua, hdja, haa, hba⟩ := sep_iff.mp mS4
-  exact sep_iff.mpr ⟨ma, mb, hua, hdja, ⟨by decide, by decide, by decide, by decide, haa⟩, hba⟩
-
 private theorem vkSsi_wp_tmp_addr {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost}
     {m : Mem 64} {tmpPtr : BitVec 64} {idx : Nat}
     {k : Tup Val [i64] → Expr Val Cont rs}
@@ -321,112 +147,13 @@ private theorem vkSsi_wp_tmp_addr {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : X
   apply vkSsi_wp_sext32; apply vkSsi_wp_mul64; apply vkSsi_wp_add64
   dsimp only [Arg.val]; rw [vkSsi_jet_sext_mul32 idx hidx]; exact hk
 
-private theorem vkSsi_wp_copy_t12_out {Γ : Env} {Q : Cont [i64]} {X : XPost}
-    {m : Mem 64} {tmpPtr outPtr : BitVec 64} {n : VkAlgNumModel} {F : Mem 64 → Prop}
-    (hm : (VkSsiNumSlot outPtr ⋆ (VkSsiNumAt (tmpPtr + BitVec.ofNat 64 (32 * 12)) n ⋆ F)) m)
-    (hDone : ∀ m',
-      (VkSsiNumAt outPtr ⟨n.off, n.len, n.neg, 0⟩ ⋆
-       VkSsiNumAt (tmpPtr + BitVec.ofNat 64 (32 * 12)) n ⋆ F) m' → Q (1#64, ()) m') :
-    wp Γ Q X
-      (Expr.let_ { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 12, ()) } fun a0 =>
-       Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
-                   args := (Arg.var a0.fst, Arg.imm 32, ()) } fun b0 =>
-       Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                   args := (Arg.var tmpPtr, Arg.var b0.fst, ()) } fun c0 =>
-       Expr.load i64 (Arg.var c0.fst) fun v0 =>
-       Expr.store (Arg.var v0) (Arg.var outPtr)
-         (Expr.let_ { sig := [i32], code := OpCode.sext 32 64,
-                      args := (Arg.imm 12, ()) } fun a1 =>
-          Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
-                      args := (Arg.var a1.fst, Arg.imm 32, ()) } fun b1 =>
-          Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                      args := (Arg.var tmpPtr, Arg.var b1.fst, ()) } fun c1 =>
-          Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                      args := (Arg.var c1.fst, Arg.imm 8, ()) } fun d1 =>
-          Expr.load i64 (Arg.var d1.fst) fun v1 =>
-          Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                      args := (Arg.var outPtr, Arg.imm 8, ()) } fun o1 =>
-          Expr.store (Arg.var v1) (Arg.var o1.fst)
-            (Expr.let_ { sig := [i32], code := OpCode.sext 32 64,
-                         args := (Arg.imm 12, ()) } fun a2 =>
-             Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
-                         args := (Arg.var a2.fst, Arg.imm 32, ()) } fun b2 =>
-             Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                         args := (Arg.var tmpPtr, Arg.var b2.fst, ()) } fun c2 =>
-             Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                         args := (Arg.var c2.fst, Arg.imm 16, ()) } fun d2 =>
-             Expr.load i64 (Arg.var d2.fst) fun v2 =>
-             Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                         args := (Arg.var outPtr, Arg.imm 16, ()) } fun o2 =>
-             Expr.store (Arg.var v2) (Arg.var o2.fst)
-               (Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                            args := (Arg.var outPtr, Arg.imm 24, ()) } fun o3 =>
-                Expr.store (t := i64) (Arg.imm 0) (Arg.var o3.fst)
-                  (Expr.ret (Arg.imm 1, ())))))) m := by
-  have hRo0 := vkSsiNumAt_to_ro (fperm% hm)
-  obtain ⟨mO, mFO, huO, hdjO, ⟨wsO, hlenO, haO⟩, hFO⟩ := sep_iff.mp hm
-  have hAO : (array64 outPtr wsO ⋆ (VkSsiNumAt (tmpPtr + BitVec.ofNat 64 (32 * 12)) n ⋆ F)) m :=
-    sep_iff.mpr ⟨mO, mFO, huO, hdjO, haO, hFO⟩
-  apply vkSsi_wp_tmp_addr (idx := 12) (by decide)
-  apply vkSsi_wp_load64 hRo0.2.2.2.2.1
-  apply vkSsi_jet_wp_store_arr0 (by omega) hAO; intro m1 hm1
-  have hRo1 := vkSsiNumAt_to_ro (fperm% hm1)
-  apply vkSsi_wp_tmp_addr (idx := 12) (by decide)
-  apply vkSsi_wp_add64; apply vkSsi_wp_load64 hRo1.2.2.2.2.2.1
-  apply vkSsi_wp_add64; dsimp only [Arg.val]
-  apply vkSsi_jet_wp_store_arr (i := 1) (off := 8#64) (by simp [hlenO]) (by decide) hm1
-  intro m2 hm2
-  have hRo2 := vkSsiNumAt_to_ro (fperm% hm2)
-  apply vkSsi_wp_tmp_addr (idx := 12) (by decide)
-  apply vkSsi_wp_add64; apply vkSsi_wp_load64 hRo2.2.2.2.2.2.2.1
-  apply vkSsi_wp_add64; dsimp only [Arg.val]
-  apply vkSsi_jet_wp_store_arr (i := 2) (off := 16#64) (by simp [hlenO]) (by decide) hm2
-  intro m3 hm3
-  apply vkSsi_wp_add64; dsimp only [Arg.val]
-  apply vkSsi_jet_wp_store_arr (i := 3) (off := 24#64) (by simp [hlenO]) (by decide) hm3
-  intro m4 hm4
-  dsimp only [Arg.val] at hm4
-  have hEqO : (((wsO.set 0 (BitVec.ofNat 64 n.off)).set 1 (BitVec.ofNat 64 n.len)).set 2
-      (BitVec.ofNat 64 n.neg)).set 3 0 = vkSsiNumWords ⟨n.off, n.len, n.neg, 0⟩ := by
-    match wsO, hlenO with | [_, _, _, _], _ => rfl
-  rw [hEqO] at hm4
-  obtain ⟨ma, mb, hua, hdja, haa, hba⟩ := sep_iff.mp hm4
-  have hOut : (VkSsiNumAt outPtr ⟨n.off, n.len, n.neg, 0⟩ ⋆
-      (VkSsiNumAt (tmpPtr + BitVec.ofNat 64 (32 * 12)) n ⋆ F)) m4 :=
-    sep_iff.mpr ⟨ma, mb, hua, hdja, ⟨hRo0.1, hRo0.2.1, hRo0.2.2.1, by simp, haa⟩, hba⟩
-  apply vkSsi_wp_ret1
-  exact hDone m4 (fperm% hOut)
-
-private theorem vkSsi_wp_bi_from_slot {Γ : Env} {Q : Cont [i64]} {X : XPost}
-    {arenaPtr limbsPtr tmpPtr outPtr : BitVec 64} {vArg : Arg Val i64}
-    {st : VkAlgArenaState} {F : Mem 64 → Prop} {m : Mem 64}
-    {kCont : Tup Val [i64] → Expr Val Cont [i64]}
-    (hFrom : Γ.Has "brep_vkssi_bi_from_i64" brepVkSsiBiFromI64Spec)
-    (hm : (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr st ⋆ VkSsiNumSlot outPtr ⋆ F) m)
-    (hCap : Q (5#64, ()) m)
-    (hNext : ∀ st' m' {res}, st'.Wf → st.Extends st' → VkSsiNumInArena st' res →
-      (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr st' ⋆ VkSsiNumAt outPtr res ⋆ F) m' →
-      wp Γ Q X (kCont (1#64, ())) m') :
-    wp Γ Q X
-      (Expr.call (as := [i64, i64, i64]) (bs := [i64]) "brep_vkssi_bi_from_i64"
-        (Arg.var arenaPtr, vArg, Arg.var outPtr, ())
-        fun p => Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ne i64 Ty.bool rfl,
-                             args := (Arg.var p.fst, Arg.imm 1, ()) } fun b =>
-          Expr.jnz (Arg.var b.fst) (Expr.ret (Arg.var p.fst, ())) (kCont p)) m := by
-  apply wp_call_of_spec; apply hFrom
-  dsimp only [vals, Arg.val, brepVkSsiBiFromI64Spec]
-  refine ⟨limbsPtr, tmpPtr, st, F, hm, fun rc st' m' hrc hwf' hext' hOk hC => ?_⟩
-  apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-  · intro hne
-    rcases hrc with rfl | rfl
-    · simp [CmpOp.evalBits] at hne
-    · obtain ⟨_, rfl⟩ := hC rfl; apply vkSsi_wp_ret1; exact hCap
-  intro heq
-  simp only [CmpOp.evalBits, Arg.val] at heq
-  have hrc1 : rc = 1#64 := Classical.byContradiction (of_decide_eq_false heq)
-  subst hrc1
-  obtain ⟨res, hIn, _, hm'⟩ := hOk rfl
-  exact hNext st' m' hwf' hext' hIn hm'
+private theorem vkSsi_jet_ofInt_toInt {z : Int} (h : vkSsiInI64 z) :
+    (BitVec.ofInt 64 z).toInt = z := by
+  unfold vkSsiInI64 at h
+  rw [BitVec.toInt_ofInt]
+  have h1 : (2 ^ (64 - 1) : Int) = 2 ^ 63 := by decide
+  have h2 : (2 ^ 64 : Int) = 2 * 2 ^ 63 := by decide
+  rw [Int.bmod_eq_of_le (by omega) (by omega)]
 
 private theorem vkSsi_wp_bi_mul_to {Γ : Env} {Q : Cont [i64]} {X : XPost}
     {arenaPtr limbsPtr tmpPtr aPtr bPtr outPtr : BitVec 64}
@@ -438,6 +165,7 @@ private theorem vkSsi_wp_bi_mul_to {Γ : Env} {Q : Cont [i64]} {X : XPost}
     (hInB : VkSsiNumInArena st nb) (hRoB : VkSsiNumRoAt bPtr nb m)
     (hCap : Q (5#64, ()) m)
     (hNext : ∀ st' m' {res}, st'.Wf → st.Extends st' → VkSsiNumInArena st' res →
+      vkAlgNumVal st'.limbs res = vkAlgNumVal st.limbs na * vkAlgNumVal st.limbs nb →
       (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr st' ⋆ VkSsiNumAt outPtr res ⋆ F) m' →
       wp Γ Q X (kCont (1#64, ())) m') :
     wp Γ Q X
@@ -459,28 +187,8 @@ private theorem vkSsi_wp_bi_mul_to {Γ : Env} {Q : Cont [i64]} {X : XPost}
   simp only [CmpOp.evalBits, Arg.val] at heq
   have hrc1 : rc = 1#64 := Classical.byContradiction (of_decide_eq_false heq)
   subst hrc1
-  obtain ⟨res, hIn, hm'⟩ := hOk rfl
-  exact hNext st' m' hwf' hext' hIn hm'
-
-private theorem vkSsi_wp_bi_mul_inplace {Γ : Env} {Q : Cont [i64]} {X : XPost}
-    {arenaPtr limbsPtr tmpPtr aPtr bPtr : BitVec 64}
-    {na nb : VkAlgNumModel} {st : VkAlgArenaState} {F : Mem 64 → Prop} {m : Mem 64}
-    {kCont : Tup Val [i64] → Expr Val Cont [i64]}
-    (hMul : Γ.Has "brep_vkssi_bi_mul" brepVkSsiBiMulSpec)
-    (hm : (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr st ⋆ VkSsiNumAt aPtr na ⋆ F) m)
-    (hInA : VkSsiNumInArena st na) (hInB : VkSsiNumInArena st nb) (hRoB : VkSsiNumRoAt bPtr nb m)
-    (hCap : Q (5#64, ()) m)
-    (hNext : ∀ st' m' {res}, st'.Wf → st.Extends st' → VkSsiNumInArena st' res →
-      (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr st' ⋆ VkSsiNumAt aPtr res ⋆ F) m' →
-      wp Γ Q X (kCont (1#64, ())) m') :
-    wp Γ Q X
-      (Expr.call (as := [i64, i64, i64, i64]) (bs := [i64]) "brep_vkssi_bi_mul"
-        (Arg.var arenaPtr, Arg.var aPtr, Arg.var bPtr, Arg.var aPtr, ())
-        fun p => Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ne i64 Ty.bool rfl,
-                             args := (Arg.var p.fst, Arg.imm 1, ()) } fun b =>
-          Expr.jnz (Arg.var b.fst) (Expr.ret (Arg.var p.fst, ())) (kCont p)) m :=
-  vkSsi_wp_bi_mul_to hMul (fperm% (vkSsiNumAt_to_slot_sep (fperm% hm)))
-    hInA (vkSsiNumAt_to_ro (fperm% hm)) hInB hRoB hCap hNext
+  obtain ⟨res, hIn, hVal, hm'⟩ := hOk rfl
+  exact hNext st' m' hwf' hext' hIn hVal hm'
 
 private theorem vkSsi_wp_bi_add_inplace {Γ : Env} {Q : Cont [i64]} {X : XPost}
     {arenaPtr limbsPtr tmpPtr aPtr bPtr : BitVec 64} {subArg : Arg Val i64}
@@ -491,6 +199,9 @@ private theorem vkSsi_wp_bi_add_inplace {Γ : Env} {Q : Cont [i64]} {X : XPost}
     (hInA : VkSsiNumInArena st na) (hInB : VkSsiNumInArena st nb) (hRoB : VkSsiNumRoAt bPtr nb m)
     (hCap : Q (5#64, ()) m)
     (hNext : ∀ st' m' {res}, st'.Wf → st.Extends st' → VkSsiNumInArena st' res →
+      vkAlgNumVal st'.limbs res =
+        (if subArg.val = 0#64 then vkAlgNumVal st.limbs na + vkAlgNumVal st.limbs nb
+         else vkAlgNumVal st.limbs na - vkAlgNumVal st.limbs nb) →
       (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr st' ⋆ VkSsiNumAt aPtr res ⋆ F) m' →
       wp Γ Q X (kCont (1#64, ())) m') :
     wp Γ Q X
@@ -515,28 +226,35 @@ private theorem vkSsi_wp_bi_add_inplace {Γ : Env} {Q : Cont [i64]} {X : XPost}
   simp only [CmpOp.evalBits, Arg.val] at heq
   have hrc1 : rc = 1#64 := Classical.byContradiction (of_decide_eq_false heq)
   subst hrc1
-  obtain ⟨res, hIn, hm'⟩ := hOk rfl
-  exact hNext st' m' hwf' hext' hIn hm'
+  obtain ⟨res, hIn, hVal, hm'⟩ := hOk rfl
+  exact hNext st' m' hwf' hext' hIn hVal hm'
 
-private theorem vkSsi_jet_pt2Ro_lift {p : BitVec 64} {mR m : Mem 64} {F : Mem 64 → Prop}
-    (hm : (Eq mR ⋆ F) m) (hRo : VkSsiPt2RatRoAt p mR) : VkSsiPt2RatRoAt p m := by
-  obtain ⟨un, vn, ud, vd, l0, l1, l2, l3⟩ := hRo
-  exact ⟨un, vn, ud, vd, loadVal_frame hm l0, loadVal_frame hm l1,
+private theorem vkSsi_jet_pt2Ro_lift {p : BitVec 64} {pt : VkSsiPt2RatModel}
+    {mR m : Mem 64} {F : Mem 64 → Prop}
+    (hm : (Eq mR ⋆ F) m) (hRo : VkSsiPt2RatRoAt p pt mR) : VkSsiPt2RatRoAt p pt m := by
+  obtain ⟨c1, c2, c3, c4, l0, l1, l2, l3⟩ := hRo
+  exact ⟨c1, c2, c3, c4, loadVal_frame hm l0, loadVal_frame hm l1,
     loadVal_frame hm l2, loadVal_frame hm l3⟩
 
 private theorem vkSsi_wp_eval_deriv_call {Γ : Env} {Q : Cont [i64]} {X : XPost}
     {arenaPtr fPtr ptPtr limbsPtr tmpPtr outPtr : BitVec 64}
+    {lenU lenV : Nat} {poly : VkAlgPoly2} {pt : VkSsiPt2RatModel}
     {ouArg ovArg : Arg Val i64} {st : VkAlgArenaState} {mR m : Mem 64} {F : Mem 64 → Prop}
     {kCont : Tup Val [i64] → Expr Val Cont [i64]}
     (hEval : Γ.Has "brep_vkssi_eval_deriv_hom" brepVkSsiEvalDerivHomSpec)
     (hou : ouArg.val.toNat ≤ 2) (hov : ovArg.val.toNat ≤ 2)
-    (hPolyR : VkSsiPoly2RoAt fPtr st mR) (hPtR : VkSsiPt2RatRoAt ptPtr mR)
+    (hudPos : 0 < pt.uDen) (hudB : pt.uDen < 2 ^ 63)
+    (hvdPos : 0 < pt.vDen) (hvdB : pt.vDen < 2 ^ 63)
+    (hPolyR : VkSsiPoly2RoAt fPtr st lenU lenV poly mR) (hPtR : VkSsiPt2RatRoAt ptPtr pt mR)
     (hm : (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr st ⋆ VkSsiNumSlot outPtr ⋆
       VkSsiWordSlots (tmpPtr + 192#64) 40 ⋆ Eq mR ⋆ F) m)
     (hCap : ∀ st' m', st'.Wf → st.Extends st' →
       (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr st' ⋆ VkSsiNumSlot outPtr ⋆
        VkSsiWordSlots (tmpPtr + 192#64) 40 ⋆ Eq mR ⋆ F) m' → Q (5#64, ()) m')
     (hNext : ∀ st' m' {res}, st'.Wf → st.Extends st' → VkSsiNumInArena st' res →
+      vkAlgNumVal st'.limbs res =
+        vkSsiEvalDerivHomInt poly lenU lenV pt.uNum (pt.uDen : Int) pt.vNum (pt.vDen : Int)
+          ouArg.val.toNat ovArg.val.toNat →
       (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr st' ⋆ VkSsiNumAt outPtr res ⋆
        VkSsiWordSlots (tmpPtr + 192#64) 40 ⋆ Eq mR ⋆ F) m' →
       wp Γ Q X (kCont (1#64, ())) m') :
@@ -549,7 +267,8 @@ private theorem vkSsi_wp_eval_deriv_call {Γ : Env} {Q : Cont [i64]} {X : XPost}
           Expr.jnz (Arg.var b.fst) (Expr.ret (Arg.var p.fst, ())) (kCont p)) m := by
   apply wp_call_of_spec; apply hEval
   dsimp only [vals, Arg.val, brepVkSsiEvalDerivHomSpec]
-  refine ⟨limbsPtr, tmpPtr, st, Eq mR ⋆ F, hou, hov, fperm% hm,
+  refine ⟨limbsPtr, tmpPtr, lenU, lenV, poly, pt, st, Eq mR ⋆ F,
+    hou, hov, hudPos, hudB, hvdPos, hvdB, fperm% hm,
     fun _ hmR => ⟨vkSsiPoly2RoAt_lift (fperm% hmR) hPolyR,
       vkSsi_jet_pt2Ro_lift (fperm% hmR) hPtR⟩,
     fun rc st' m' hrc hwf' hext' hOk hC => ?_⟩
@@ -562,575 +281,35 @@ private theorem vkSsi_wp_eval_deriv_call {Γ : Env} {Q : Cont [i64]} {X : XPost}
   simp only [CmpOp.evalBits, Arg.val] at heq
   have hrc1 : rc = 1#64 := Classical.byContradiction (of_decide_eq_false heq)
   subst hrc1
-  obtain ⟨res, hIn, hm'⟩ := hOk rfl
-  exact hNext st' m' hwf' hext' hIn (fperm% hm')
-
-/-! ## 2. `brep_vkssi_eval_deriv_hom` Helpers & WP Proof (fn 13) -/
-
-private def VkSsiJetPt69 (tmpPtr : BitVec 64) (n6 n7 n8 n9 : VkAlgNumModel)
-    (mR : Mem 64) : Mem 64 → Prop :=
-  VkSsiNumAt (tmpPtr + BitVec.ofNat 64 (32 * 6)) n6 ⋆
-  VkSsiNumAt (tmpPtr + BitVec.ofNat 64 (32 * 7)) n7 ⋆
-  VkSsiNumAt (tmpPtr + BitVec.ofNat 64 (32 * 8)) n8 ⋆
-  VkSsiNumAt (tmpPtr + BitVec.ofNat 64 (32 * 9)) n9 ⋆ Eq mR
-
-private theorem vkSsiJetPt69_ro6 {tmpPtr : BitVec 64} {n6 n7 n8 n9 : VkAlgNumModel}
-    {mR m : Mem 64} {F : Mem 64 → Prop}
-    (hm : (VkSsiJetPt69 tmpPtr n6 n7 n8 n9 mR ⋆ F) m) :
-    VkSsiNumRoAt (tmpPtr + BitVec.ofNat 64 (32 * 6)) n6 m :=
-  vkSsiNumAt_to_ro (fperm% [VkSsiJetPt69] hm)
-
-private theorem vkSsiJetPt69_ro7 {tmpPtr : BitVec 64} {n6 n7 n8 n9 : VkAlgNumModel}
-    {mR m : Mem 64} {F : Mem 64 → Prop}
-    (hm : (VkSsiJetPt69 tmpPtr n6 n7 n8 n9 mR ⋆ F) m) :
-    VkSsiNumRoAt (tmpPtr + BitVec.ofNat 64 (32 * 7)) n7 m :=
-  vkSsiNumAt_to_ro (fperm% [VkSsiJetPt69] hm)
-
-private theorem vkSsiJetPt69_ro8 {tmpPtr : BitVec 64} {n6 n7 n8 n9 : VkAlgNumModel}
-    {mR m : Mem 64} {F : Mem 64 → Prop}
-    (hm : (VkSsiJetPt69 tmpPtr n6 n7 n8 n9 mR ⋆ F) m) :
-    VkSsiNumRoAt (tmpPtr + BitVec.ofNat 64 (32 * 8)) n8 m :=
-  vkSsiNumAt_to_ro (fperm% [VkSsiJetPt69] hm)
-
-private theorem vkSsiJetPt69_ro9 {tmpPtr : BitVec 64} {n6 n7 n8 n9 : VkAlgNumModel}
-    {mR m : Mem 64} {F : Mem 64 → Prop}
-    (hm : (VkSsiJetPt69 tmpPtr n6 n7 n8 n9 mR ⋆ F) m) :
-    VkSsiNumRoAt (tmpPtr + BitVec.ofNat 64 (32 * 9)) n9 m :=
-  vkSsiNumAt_to_ro (fperm% [VkSsiJetPt69] hm)
-
-private theorem vkSsiJetPt69_load {tmpPtr : BitVec 64} {n6 n7 n8 n9 : VkAlgNumModel}
-    {mR m : Mem 64} {F : Mem 64 → Prop} {t : Ty} {addr : BitVec 64} {v : Val t}
-    (hm : (VkSsiJetPt69 tmpPtr n6 n7 n8 n9 mR ⋆ F) m) (hLd : loadVal mR t addr = some v) :
-    loadVal m t addr = some v :=
-  loadVal_frame (fperm% [VkSsiJetPt69] hm) hLd
-
-private theorem vkSsiJetPt69_cell_lift {tmpPtr cPtr : BitVec 64} {n6 n7 n8 n9 nc : VkAlgNumModel}
-    {mR m : Mem 64} {F : Mem 64 → Prop}
-    (hm : (VkSsiJetPt69 tmpPtr n6 n7 n8 n9 mR ⋆ F) m) (hRo : VkSsiNumRoAt cPtr nc mR) :
-    VkSsiNumRoAt cPtr nc m :=
-  vkSsiNumRoAt_lift (fperm% [VkSsiJetPt69] hm) hRo
-
-private theorem vkSsiJetPt69_close10 {tmpPtr : BitVec 64}
-    {n6 n7 n8 n9 n12 n13 : VkAlgNumModel} {mR m : Mem 64} {F : Mem 64 → Prop}
-    (hm : (VkSsiJetPt69 tmpPtr n6 n7 n8 n9 mR ⋆
-      VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 10)) ⋆
-      VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 11)) ⋆
-      VkSsiNumAt (tmpPtr + BitVec.ofNat 64 (32 * 12)) n12 ⋆
-      VkSsiNumAt (tmpPtr + BitVec.ofNat 64 (32 * 13)) n13 ⋆
-      VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 14)) ⋆
-      VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 15)) ⋆ F) m) :
-    (VkSsiWordSlots (tmpPtr + 192#64) 40 ⋆ Eq mR ⋆ F) m := by
-  have h1 := vkSsi_jet_slot (tmpPtr + BitVec.ofNat 64 (32 * 6)) n6 (fperm% [VkSsiJetPt69] hm)
-  have h2 := vkSsi_jet_slot (tmpPtr + BitVec.ofNat 64 (32 * 7)) n7 (fperm% h1)
-  have h3 := vkSsi_jet_slot (tmpPtr + BitVec.ofNat 64 (32 * 8)) n8 (fperm% h2)
-  have h4 := vkSsi_jet_slot (tmpPtr + BitVec.ofNat 64 (32 * 9)) n9 (fperm% h3)
-  have h5 := vkSsi_jet_slot (tmpPtr + BitVec.ofNat 64 (32 * 12)) n12 (fperm% h4)
-  have h6 := vkSsi_jet_slot (tmpPtr + BitVec.ofNat 64 (32 * 13)) n13 (fperm% h5)
-  exact fperm% (vkSsi_jet_join10 (fperm% h6))
-
-private theorem vkSsiJet_slot2 (p1 p2 : BitVec 64) (n1 n2 : VkAlgNumModel)
-    {m : Mem 64} {F : Mem 64 → Prop}
-    (hm : (VkSsiNumAt p1 n1 ⋆ VkSsiNumAt p2 n2 ⋆ F) m) :
-    (VkSsiNumSlot p1 ⋆ VkSsiNumSlot p2 ⋆ F) m :=
-  fperm% (vkSsi_jet_slot p2 n2 (fperm% (vkSsi_jet_slot p1 n1 (fperm% hm))))
-
-private theorem vkSsi_wp_deriv_factor {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost}
-    {m : Mem 64} {ordBv idxBv : BitVec 64}
-    {k : Tup Val [i64] → Expr Val Cont rs}
-    (hk : ∀ f : BitVec 64, wp Γ Q X (k (f, ())) m) :
-    wp Γ Q X
-      (Expr.group (sig := [[i64]])
-        (fun _ => Blocks.cons (fun p1 =>
-          Expr.group (sig := [[i64]])
-            (fun _ => Blocks.cons k Blocks.nil)
-            (fun Js2 =>
-              Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-                          args := (Arg.var ordBv, Arg.imm 2, ()) } fun b2 =>
-                Expr.jnz (Arg.var b2.fst)
-                  (Expr.let_ { sig := [i64, i64], code := OpCode.sub i64,
-                               args := (Arg.var idxBv, Arg.imm 1, ()) } fun d =>
-                    Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
-                                args := (Arg.var idxBv, Arg.var d.fst, ()) } fun pr =>
-                      Expr.jump Js2.1 (Arg.var pr.fst, ()))
-                  (Expr.jump Js2.1 (Arg.var p1.fst, ())))) Blocks.nil)
-        (fun Js1 =>
-          Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-                      args := (Arg.var ordBv, Arg.imm 1, ()) } fun b1 =>
-            Expr.jnz (Arg.var b1.fst)
-              (Expr.jump Js1.1 (Arg.var idxBv, ()))
-              (Expr.jump Js1.1 (Arg.imm 1, ())))) m := by
-  apply wp_join_group (ts := [i64]) (P := fun _ ml => ml = m)
-  · rintro _ ⟨f1, ⟨⟩⟩ ml1 rfl; apply vkSsi_wp_blk
-    apply wp_join_group (ts := [i64]) (P := fun _ ml => ml = ml1)
-    · rintro _ ⟨f2, ⟨⟩⟩ ml2 rfl; apply vkSsi_wp_blk; exact hk f2
-    · intro J2 hJ2; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-      · intro _; apply vkSsi_wp_sub64; apply vkSsi_wp_mul64
-        apply vkSsi_wp_jump; exact hJ2 _ ml1 rfl
-      · intro _; apply vkSsi_wp_jump; exact hJ2 _ ml1 rfl
-  · intro J1 hJ1; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-    · intro _; apply vkSsi_wp_jump; exact hJ1 _ m rfl
-    · intro _; apply vkSsi_wp_jump; exact hJ1 _ m rfl
-
-private theorem vkSsi_wp_deriv_k_loop {Γ : Env} {Q : Cont [i64]} {X : XPost}
-    {arenaPtr limbsPtr tmpPtr outPtr rc0 : BitVec 64} {denIdx : Nat}
-    {s5 s0 : VkAlgArenaState} {n6 n7 n8 n9 n12_0 n13 nDen : VkAlgNumModel}
-    {limBv : BitVec 64} {mR m0 : Mem 64}
-    {kCont : Tup Val [i64, i64] → Expr Val Cont [i64]}
-    (hMul : Γ.Has "brep_vkssi_bi_mul" brepVkSsiBiMulSpec)
-    (hDenIdx : denIdx < 16) (hLimLt : limBv.toNat < 2 ^ 64)
-    (hRoDen : ∀ m' F, (VkSsiJetPt69 tmpPtr n6 n7 n8 n9 mR ⋆ F) m' →
-      VkSsiNumRoAt (tmpPtr + BitVec.ofNat 64 (32 * denIdx)) nDen m')
-    (hInDen5 : VkSsiNumInArena s5 nDen) (hw5 : s5.Wf)
-    (hw0 : s0.Wf) (he0 : s5.Extends s0) (hIn12_0 : VkSsiNumInArena s0 n12_0)
-    (hm0 : (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr s0 ⋆ VkSsiNumSlot outPtr ⋆
-      VkSsiJetPt69 tmpPtr n6 n7 n8 n9 mR ⋆
-      VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 10)) ⋆
-      VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 11)) ⋆
-      VkSsiNumAt (tmpPtr + BitVec.ofNat 64 (32 * 12)) n12_0 ⋆
-      VkSsiNumAt (tmpPtr + BitVec.ofNat 64 (32 * 13)) n13 ⋆
-      VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 14)) ⋆
-      VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 15))) m0)
-    (hCap : ∀ sX mX n12X, sX.Wf → s5.Extends sX →
-      (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr sX ⋆ VkSsiNumSlot outPtr ⋆
-       VkSsiJetPt69 tmpPtr n6 n7 n8 n9 mR ⋆
-       VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 10)) ⋆
-       VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 11)) ⋆
-       VkSsiNumAt (tmpPtr + BitVec.ofNat 64 (32 * 12)) n12X ⋆
-       VkSsiNumAt (tmpPtr + BitVec.ofNat 64 (32 * 13)) n13 ⋆
-       VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 14)) ⋆
-       VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 15))) mX → Q (5#64, ()) mX)
-    (hDone : ∀ sK mK n12K rcK kBv, sK.Wf → s5.Extends sK → VkSsiNumInArena sK n12K →
-      (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr sK ⋆ VkSsiNumSlot outPtr ⋆
-       VkSsiJetPt69 tmpPtr n6 n7 n8 n9 mR ⋆
-       VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 10)) ⋆
-       VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 11)) ⋆
-       VkSsiNumAt (tmpPtr + BitVec.ofNat 64 (32 * 12)) n12K ⋆
-       VkSsiNumAt (tmpPtr + BitVec.ofNat 64 (32 * 13)) n13 ⋆
-       VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 14)) ⋆
-       VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 15))) mK →
-      wp Γ Q X (kCont (rcK, kBv, ())) mK) :
-    wp Γ Q X
-      (Expr.group (sig := [[i64, i64]])
-        (fun Js => Blocks.cons (fun p =>
-          Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ult i64 Ty.bool rfl,
-                      args := (Arg.var p.2.1, Arg.var limBv, ()) } fun b =>
-            Expr.jnz (Arg.var b.fst)
-              (Expr.let_ { sig := [i32], code := OpCode.sext 32 64,
-                           args := (Arg.imm (12#32), ()) } fun s1 =>
-                Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
-                            args := (Arg.var s1.fst, Arg.imm 32, ()) } fun o1 =>
-                  Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                              args := (Arg.var tmpPtr, Arg.var o1.fst, ()) } fun a1 =>
-                    Expr.let_ { sig := [i32], code := OpCode.sext 32 64,
-                                args := (Arg.imm (BitVec.ofNat 32 denIdx), ()) } fun s2 =>
-                      Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
-                                  args := (Arg.var s2.fst, Arg.imm 32, ()) } fun o2 =>
-                        Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                                    args := (Arg.var tmpPtr, Arg.var o2.fst, ()) } fun a2 =>
-                          Expr.let_ { sig := [i32], code := OpCode.sext 32 64,
-                                      args := (Arg.imm (12#32), ()) } fun s3 =>
-                            Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
-                                        args := (Arg.var s3.fst, Arg.imm 32, ()) } fun o3 =>
-                              Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                                          args := (Arg.var tmpPtr, Arg.var o3.fst, ()) } fun a3 =>
-                                Expr.call (as := [i64, i64, i64, i64]) (bs := [i64])
-                                  "brep_vkssi_bi_mul"
-                                  (Arg.var arenaPtr, Arg.var a1.fst, Arg.var a2.fst,
-                                   Arg.var a3.fst, ()) fun rc =>
-                                  Expr.let_ { sig := [i64, i64],
-                                              code := OpCode.cmp CmpOp.ne i64 Ty.bool rfl,
-                                              args := (Arg.var rc.fst, Arg.imm 1, ()) } fun b2 =>
-                                    Expr.jnz (Arg.var b2.fst) (Expr.ret (Arg.var rc.fst, ()))
-                                      (Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                                                   args := (Arg.var p.2.1, Arg.imm 1, ()) }
-                                         fun k1 =>
-                                        Expr.jump Js.1 (Arg.var rc.fst, Arg.var k1.fst, ())))
-              (kCont p)) Blocks.nil)
-        (fun Js => Expr.jump Js.1 (Arg.var rc0, Arg.imm 0, ()))) m0 := by
-  let KInv (kBv : BitVec 64) (mlK : Mem 64) : Prop :=
-    kBv.toNat ≤ limBv.toNat ∧
-    ∃ (sK : VkAlgArenaState) (n12K : VkAlgNumModel),
-      sK.Wf ∧ s5.Extends sK ∧ VkSsiNumInArena sK n12K ∧
-      (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr sK ⋆ VkSsiNumSlot outPtr ⋆
-       VkSsiJetPt69 tmpPtr n6 n7 n8 n9 mR ⋆
-       VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 10)) ⋆
-       VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 11)) ⋆
-       VkSsiNumAt (tmpPtr + BitVec.ofNat 64 (32 * 12)) n12K ⋆
-       VkSsiNumAt (tmpPtr + BitVec.ofNat 64 (32 * 13)) n13 ⋆
-       VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 14)) ⋆
-       VkSsiNumSlot (tmpPtr + BitVec.ofNat 64 (32 * 15))) mlK
-  floop_inv (inv := fun (rcK, kBv, ()) mlK => KInv kBv mlK)
-    (μ := fun (_, kBv, ()) => limBv.toNat - kBv.toNat)
-  · fjump; exact ⟨Nat.zero_le _, s0, n12_0, hw0, he0, hIn12_0, hm0⟩
-  rename_i mlK ihK hkLe sK n12K hwK heK hIn12K hmK
-  apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-  · intro hKLt
-    have hkLt : kBv.toNat < limBv.toNat := by
-      simp only [CmpOp.evalBits, Arg.val] at hKLt; exact vkSsi_ult_true hKLt
-    apply vkSsi_wp_tmp_addr (idx := 12) (by decide)
-    apply vkSsi_wp_tmp_addr (idx := denIdx) hDenIdx
-    apply vkSsi_wp_tmp_addr (idx := 12) (by decide)
-    apply vkSsi_wp_bi_mul_inplace (arenaPtr := arenaPtr) (limbsPtr := limbsPtr)
-      (tmpPtr := tmpPtr) (aPtr := tmpPtr + BitVec.ofNat 64 (32 * 12))
-      (bPtr := tmpPtr + BitVec.ofNat 64 (32 * denIdx)) (st := sK) hMul (fperm% hmK) hIn12K
-      (vkSsiNumInArena_extends hw5 hwK heK hInDen5) (hRoDen _ _ (fperm% hmK))
-      (hCap sK mlK n12K hwK heK hmK)
-    intro sK' mK' n12K' hwK' heK' hIn12K' hmK'
-    have hk1 := vkSsi_bv64_add1_toNat (x := kBv) (by omega)
-    apply vkSsi_wp_add64; apply vkSsi_wp_jump
-    exact ihK (1#64, kBv + 1#64, ()) mK' (by dsimp only; omega)
-      ⟨by dsimp only; omega, sK', n12K', hwK', vkSsiArenaExtends_trans heK heK',
-       hIn12K', fperm% hmK'⟩
-  · intro _; exact hDone sK mlK n12K rcK kBv hwK heK hIn12K hmK
-
-/-- 13. [Tier 2] `brep_vkssi_eval_deriv_hom` exact homogeneous derivative evaluator WP. -/
-public theorem brep_vkssi_eval_deriv_hom_wp (Γ : Env)
-    (hFromI64 : Γ.Has "brep_vkssi_bi_from_i64" brepVkSsiBiFromI64Spec)
-    (hAddSub : Γ.Has "brep_vkssi_bi_add_sub" brepVkSsiBiAddSubSpec)
-    (hMul : Γ.Has "brep_vkssi_bi_mul" brepVkSsiBiMulSpec) :
-    ∀ xs m Q X, brepVkSsiEvalDerivHomSpec xs m Q X →
-      Func.wp Γ brep_vkssi_eval_deriv_hom.body xs m Q X := by
-  dsimp [brep_vkssi_eval_deriv_hom]
-  rintro ⟨arenaPtr, fPtr, ptPtr, ordUBv, ordVBv, outPtr, ⟨⟩⟩ m Q X
-    ⟨limbsPtr, tmpPtr, st, R, houLe, hovLe, hm0, hRoR, hQ⟩
-  obtain ⟨mA, mR, hu, hdj, hA, hRm⟩ := sep_iff.mp hm0
-  have hmEq : (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr st ⋆ VkSsiNumSlot outPtr ⋆
-      VkSsiWordSlots (tmpPtr + 192#64) 40 ⋆ Eq mR) m :=
-    fperm% (sep_iff.mpr ⟨mA, mR, hu, hdj, hA, rfl⟩ : ((_ ⋆ _) ⋆ Eq mR) m)
-  obtain ⟨hwf0, _⟩ := vkSsiArenaLimbsAt_open
-    (fperm% hmEq : (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr st ⋆ _) m)
-  obtain ⟨hPolyR, hPtR⟩ := hRoR mR hRm
-  obtain ⟨cPtr, lenU, lenV, strideU, grid, hLuLe, hSuLe, hLvLe, hGLen,
-    hLdC, hLdLu, hLdLv, hLdSu, hGrid⟩ := hPolyR
-  obtain ⟨unBv, vnBv, udBv, vdBv, hLdUn, hLdUd, hLdVn, hLdVd⟩ := hPtR
-  let t6 := tmpPtr + BitVec.ofNat 64 (32 * 6)
-  let t7 := tmpPtr + BitVec.ofNat 64 (32 * 7)
-  let t8 := tmpPtr + BitVec.ofNat 64 (32 * 8)
-  let t9 := tmpPtr + BitVec.ofNat 64 (32 * 9)
-  let t10 := tmpPtr + BitVec.ofNat 64 (32 * 10)
-  let t11 := tmpPtr + BitVec.ofNat 64 (32 * 11)
-  let t12 := tmpPtr + BitVec.ofNat 64 (32 * 12)
-  let t13 := tmpPtr + BitVec.ofNat 64 (32 * 13)
-  let t14 := tmpPtr + BitVec.ofNat 64 (32 * 14)
-  let t15 := tmpPtr + BitVec.ofNat 64 (32 * 15)
-  have hCapSlots : ∀ (stX : VkAlgArenaState) (mX : Mem 64), stX.Wf → st.Extends stX →
-      (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr stX ⋆ VkSsiNumSlot outPtr ⋆
-       VkSsiNumSlot t6 ⋆ VkSsiNumSlot t7 ⋆ VkSsiNumSlot t8 ⋆ VkSsiNumSlot t9 ⋆
-       VkSsiNumSlot t10 ⋆ VkSsiNumSlot t11 ⋆ VkSsiNumSlot t12 ⋆ VkSsiNumSlot t13 ⋆
-       VkSsiNumSlot t14 ⋆ VkSsiNumSlot t15 ⋆ Eq mR) mX → Q (5#64, ()) mX := by
-    intro stX mX hwfX hextX hmX
-    have hJ := vkSsi_jet_join10 (fperm% hmX)
-    exact hQ 5#64 stX mX (Or.inr rfl) hwfX hextX (fun hc => by cases hc)
-      (fun _ => vkSsi_sep_eq_to_pred hRm (fperm% hJ))
-  have hTr := @vkSsiArenaExtends_trans
-  have hExtN := @vkSsiNumInArena_extends
-  let bFrom := @vkSsi_wp_bi_from_slot Γ Q X arenaPtr limbsPtr tmpPtr
-  let bMul := @vkSsi_wp_bi_mul_to Γ Q X arenaPtr limbsPtr tmpPtr
-  let bMulI := @vkSsi_wp_bi_mul_inplace Γ Q X arenaPtr limbsPtr tmpPtr
-  let bAddI := @vkSsi_wp_bi_add_inplace Γ Q X arenaPtr limbsPtr tmpPtr
-  unfold Func.wp brep_vkssi_eval_deriv_hom_body
-  apply vkSsi_wp_zero_num4 (fperm% hmEq); intro m1 hm1
-  have hEq1 : (Eq mR ⋆ _) m1 := fperm% hm1
-  have hEarlyOk : Q (1#64, ()) m1 :=
-    hQ 1#64 st m1 (Or.inl rfl) hwf0 (vkSsiArenaExtends_refl st)
-      (fun _ => ⟨⟨0, 0, 0, 0⟩, vkSsi_jet_num_zero_inArena,
-        vkSsi_sep_eq_to_pred hRm (fperm% hm1)⟩) (fun hc => by cases hc)
-  apply vkSsi_wp_add64; apply vkSsi_wp_load64 (loadVal_frame hEq1 hLdLu)
-  apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; apply vkSsi_wp_ret1; exact hEarlyOk
-  intro _
-  apply vkSsi_wp_add64; apply vkSsi_wp_load64 (loadVal_frame hEq1 hLdLv)
-  apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; apply vkSsi_wp_ret1; exact hEarlyOk
-  intro _
-  have hSp10 := vkSsi_jet_split10 (fperm% hm1)
-  have hOutSl : (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr st ⋆ VkSsiNumSlot outPtr ⋆
-      VkSsiNumSlot t6 ⋆ VkSsiNumSlot t7 ⋆ VkSsiNumSlot t8 ⋆ VkSsiNumSlot t9 ⋆
-      VkSsiNumSlot t10 ⋆ VkSsiNumSlot t11 ⋆ VkSsiNumSlot t12 ⋆ VkSsiNumSlot t13 ⋆
-      VkSsiNumSlot t14 ⋆ VkSsiNumSlot t15 ⋆ Eq mR) m1 :=
-    fperm% (vkSsiNumAt_to_slot_sep (fperm% hSp10))
-  have hLdTmp1 : loadVal m1 i64 (arenaPtr + (24 : BitVec 64)) = some tmpPtr := by
-    obtain ⟨_, hAr1⟩ := vkSsiArenaLimbsAt_open (fperm% hOutSl : (VkSsiArenaLimbsAt _ _ _ _ ⋆ _) m1)
-    exact (vkSsiArenaHdr_loads (fperm% hAr1 : (array64 arenaPtr _ ⋆ _) m1)).2.2.2
-  apply vkSsi_wp_add64; apply vkSsi_wp_load64 hLdTmp1
-  apply vkSsi_wp_load64 (loadVal_frame hEq1 hLdUn)
-  apply vkSsi_wp_tmp_addr (idx := 6) (by decide)
-  apply bFrom (outPtr := t6) (st := st) hFromI64 (fperm% hOutSl)
-    (hCapSlots st m1 hwf0 (vkSsiArenaExtends_refl st) hOutSl)
-  intro s1 m2 n6 hw1 he1 hIn6 h2
-  have hCap1 : Q (5#64, ()) m2 :=
-    hCapSlots s1 m2 hw1 he1 (fperm% (vkSsi_jet_slot t6 n6 (fperm% h2)))
-  apply vkSsi_wp_add64; apply vkSsi_wp_load64 (loadVal_frame (fperm% h2) hLdUd)
-  apply vkSsi_wp_tmp_addr (idx := 7) (by decide)
-  apply bFrom (outPtr := t7) (st := s1) hFromI64 (fperm% h2) hCap1
-  intro s2 m3 n7 hw2 he2 hIn7 h3; have he02 := hTr he1 he2
-  have hIn6_2 := hExtN hw1 hw2 he2 hIn6
-  have hCap2 : Q (5#64, ()) m3 := hCapSlots s2 m3 hw2 he02
-    (fperm% (vkSsiJet_slot2 t6 t7 n6 n7 (fperm% h3)))
-  apply vkSsi_wp_add64; apply vkSsi_wp_load64 (loadVal_frame (fperm% h3) hLdVn)
-  apply vkSsi_wp_tmp_addr (idx := 8) (by decide)
-  apply bFrom (outPtr := t8) (st := s2) hFromI64 (fperm% h3) hCap2
-  intro s3 m4 n8 hw3 he3 hIn8 h4; have he03 := hTr he02 he3
-  have hIn6_3 := hExtN hw2 hw3 he3 hIn6_2; have hIn7_3 := hExtN hw2 hw3 he3 hIn7
-  have hCap3 : Q (5#64, ()) m4 := hCapSlots s3 m4 hw3 he03
-    (fperm% (vkSsi_jet_slot t8 n8 (fperm% (vkSsiJet_slot2 t6 t7 n6 n7 (fperm% h4)))))
-  apply vkSsi_wp_add64; apply vkSsi_wp_load64 (loadVal_frame (fperm% h4) hLdVd)
-  apply vkSsi_wp_tmp_addr (idx := 9) (by decide)
-  apply bFrom (outPtr := t9) (st := s3) hFromI64 (fperm% h4) hCap3
-  intro s4 m5 n9 hw4 he4 hIn9 h5; have he04 := hTr he03 he4
-  have hIn6_4 := hExtN hw3 hw4 he4 hIn6_3; have hIn7_4 := hExtN hw3 hw4 he4 hIn7_3
-  have hIn8_4 := hExtN hw3 hw4 he4 hIn8
-  apply vkSsi_wp_zero_tmp_idx (idx := 12) (by decide) (fperm% h5); intro m6 h6
-  have h6Pt : (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr s4 ⋆ VkSsiNumSlot outPtr ⋆
-      VkSsiJetPt69 tmpPtr n6 n7 n8 n9 mR ⋆ VkSsiNumSlot t10 ⋆ VkSsiNumSlot t11 ⋆
-      VkSsiNumAt t12 ⟨0, 0, 0, 0⟩ ⋆ VkSsiNumSlot t13 ⋆ VkSsiNumSlot t14 ⋆
-      VkSsiNumSlot t15) m6 := fperm% [VkSsiJetPt69] h6
-  have hCap4 : Q (5#64, ()) m6 := by
-    have h6' := vkSsi_jet_slot t12 ⟨0, 0, 0, 0⟩ (fperm% h6)
-    have h6'' := vkSsiJet_slot2 t6 t7 n6 n7 (fperm% h6')
-    have h6''' := vkSsiJet_slot2 t8 t9 n8 n9 (fperm% h6'')
-    exact hCapSlots s4 m6 hw4 he04 (fperm% h6''')
-  apply vkSsi_wp_tmp_addr (idx := 13) (by decide)
-  apply bFrom (outPtr := t13) (st := s4) hFromI64 (fperm% h6Pt) hCap4
-  intro s5 m7 n13_0 hw5 he5 hIn13 h7; have he05 := hTr he04 he5
-  have hIn6_5 := hExtN hw4 hw5 he5 hIn6_4; have hIn7_5 := hExtN hw4 hw5 he5 hIn7_4
-  have hIn8_5 := hExtN hw4 hw5 he5 hIn8_4; have hIn9_5 := hExtN hw4 hw5 he5 hIn9
-  apply vkSsi_wp_add64; apply vkSsi_wp_load64 (vkSsiJetPt69_load (fperm% h7) hLdSu)
-  apply vkSsi_wp_add64; apply vkSsi_wp_load64 (vkSsiJetPt69_load (fperm% h7) hLdLv)
-  let JInv (jBv : BitVec 64) (ml : Mem 64) : Prop :=
-    jBv.toNat ≤ lenV ∧
-    ∃ (sJ : VkAlgArenaState) (n12 n13 : VkAlgNumModel),
-      sJ.Wf ∧ s5.Extends sJ ∧
-      VkSsiNumInArena sJ n12 ∧ VkSsiNumInArena sJ n13 ∧
-      (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr sJ ⋆ VkSsiNumSlot outPtr ⋆
-       VkSsiJetPt69 tmpPtr n6 n7 n8 n9 mR ⋆
-       VkSsiNumSlot t10 ⋆ VkSsiNumSlot t11 ⋆ VkSsiNumAt t12 n12 ⋆ VkSsiNumAt t13 n13 ⋆
-       VkSsiNumSlot t14 ⋆ VkSsiNumSlot t15) ml
-  have hCapJ : ∀ (sX : VkAlgArenaState) (mX : Mem 64) (n12X n13X : VkAlgNumModel),
-      sX.Wf → s5.Extends sX →
-      (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr sX ⋆ VkSsiNumSlot outPtr ⋆
-       VkSsiJetPt69 tmpPtr n6 n7 n8 n9 mR ⋆
-       VkSsiNumSlot t10 ⋆ VkSsiNumSlot t11 ⋆ VkSsiNumAt t12 n12X ⋆ VkSsiNumAt t13 n13X ⋆
-       VkSsiNumSlot t14 ⋆ VkSsiNumSlot t15) mX → Q (5#64, ()) mX := by
-    intro sX mX n12X n13X hwX heX hmX
-    have hCl := vkSsiJetPt69_close10 (fperm% hmX)
-    exact hQ 5#64 sX mX (Or.inr rfl) hwX (hTr he05 heX) (fun hc => by cases hc)
-      (fun _ => vkSsi_sep_eq_to_pred hRm (fperm% hCl))
-  floop_inv (inv := fun (_rcBv, jBv, ()) ml => JInv jBv ml) (μ := fun (_, jBv, ()) => jBv.toNat)
-  · fjump
-    refine ⟨by rw [vkSsi_bv64_ofNat_toNat (by unfold vkAlgMaxBivLen at *; omega)]
-               exact Nat.le_refl _,
-      s5, ⟨0, 0, 0, 0⟩, n13_0, hw5, vkSsiArenaExtends_refl s5, vkSsi_jet_num_zero_inArena,
-      hIn13, fperm% h7⟩
-  rename_i _rcJ jBv ml ihJ hjLe sJ n12J n13J hwJ heJ hIn12J hIn13J hmJ
-  apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-  · intro hJGt
-    have hjGt : ordVBv.toNat < jBv.toNat := by
-      simp only [CmpOp.evalBits, Arg.val] at hJGt; exact vkSsi_ult_true hJGt
-    have hjSub : (jBv - (1 : BitVec 64)).toNat = jBv.toNat - 1 := by
-      rw [BitVec.toNat_sub, show (1 : BitVec 64).toNat = 1 from rfl]; omega
-    apply vkSsi_wp_sub64
-    apply vkSsi_wp_deriv_factor; intro fj
-    apply vkSsi_wp_zero_tmp_idx (idx := 10) (by decide) (fperm% hmJ); intro mJ1 hmJ1
-    have hCapJ1 : Q (5#64, ()) mJ1 := hCapJ sJ mJ1 n12J n13J hwJ heJ
-      (fperm% (vkSsi_jet_slot t10 ⟨0, 0, 0, 0⟩ (fperm% hmJ1)))
-    apply vkSsi_wp_tmp_addr (idx := 11) (by decide)
-    apply bFrom (outPtr := t11) (st := sJ) hFromI64 (fperm% hmJ1) hCapJ1
-    intro sJ1 mJ2 n11_1 hwJ1 heJ1 hIn11_1 hmJ2
-    have he5J1 := hTr heJ heJ1
-    apply vkSsi_wp_add64; apply vkSsi_wp_load64 (vkSsiJetPt69_load (fperm% hmJ2) hLdLu)
-    let IInv (iBv : BitVec 64) (mlI : Mem 64) : Prop :=
-      iBv.toNat ≤ lenU ∧
-      ∃ (sI : VkAlgArenaState) (n10 n11 : VkAlgNumModel),
-        sI.Wf ∧ sJ1.Extends sI ∧
-        VkSsiNumInArena sI n10 ∧ VkSsiNumInArena sI n11 ∧
-        (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr sI ⋆ VkSsiNumSlot outPtr ⋆
-         VkSsiJetPt69 tmpPtr n6 n7 n8 n9 mR ⋆
-         VkSsiNumAt t10 n10 ⋆ VkSsiNumAt t11 n11 ⋆ VkSsiNumAt t12 n12J ⋆ VkSsiNumAt t13 n13J ⋆
-         VkSsiNumSlot t14 ⋆ VkSsiNumSlot t15) mlI
-    have hCapI : ∀ (sX : VkAlgArenaState) (mX : Mem 64) (n10X n11X : VkAlgNumModel),
-        sX.Wf → sJ1.Extends sX →
-        (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr sX ⋆ VkSsiNumSlot outPtr ⋆
-         VkSsiJetPt69 tmpPtr n6 n7 n8 n9 mR ⋆
-         VkSsiNumAt t10 n10X ⋆ VkSsiNumAt t11 n11X ⋆ VkSsiNumAt t12 n12J ⋆
-         VkSsiNumAt t13 n13J ⋆ VkSsiNumSlot t14 ⋆ VkSsiNumSlot t15) mX →
-        Q (5#64, ()) mX := by
-      intro sX mX n10X n11X hwX heX hmX
-      exact hCapJ sX mX n12J n13J hwX (hTr he5J1 heX)
-        (fperm% (vkSsiJet_slot2 t10 t11 n10X n11X (fperm% hmX)))
-    floop_inv (inv := fun (_rcI, iBv, ()) mlI => IInv iBv mlI)
-      (μ := fun (_, iBv, ()) => iBv.toNat)
-    · fjump
-      refine ⟨by rw [vkSsi_bv64_ofNat_toNat (by unfold vkAlgMaxBivLen at *; omega)]
-                 exact Nat.le_refl _,
-        sJ1, ⟨0, 0, 0, 0⟩, n11_1, hwJ1, vkSsiArenaExtends_refl sJ1,
-        vkSsi_jet_num_zero_inArena, hIn11_1, fperm% hmJ2⟩
-    rename_i _rcI iBv mlI ihI hiLe sI n10I n11I hwI heI hIn10I hIn11I hmI
-    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-    · intro hIGt
-      have hiGt : ordUBv.toNat < iBv.toNat := by
-        simp only [CmpOp.evalBits, Arg.val] at hIGt; exact vkSsi_ult_true hIGt
-      have hiSub : (iBv - (1 : BitVec 64)).toNat = iBv.toNat - 1 := by
-        rw [BitVec.toNat_sub, show (1 : BitVec 64).toNat = 1 from rfl]; omega
-      have he5I := hTr he5J1 heI
-      apply vkSsi_wp_sub64
-      apply vkSsi_wp_tmp_addr (idx := 10) (by decide)
-      apply vkSsi_wp_tmp_addr (idx := 6) (by decide)
-      apply vkSsi_wp_tmp_addr (idx := 10) (by decide)
-      apply bMulI (aPtr := t10) (bPtr := t6) (st := sI) hMul (fperm% hmI) hIn10I
-        (hExtN hw5 hwI he5I hIn6_5) (vkSsiJetPt69_ro6 (fperm% hmI))
-        (hCapI sI mlI n10I n11I hwI heI hmI)
-      intro sI1 mI1 n10_2 hwI1 heI1 hIn10_2 hmI1; have heJI1 := hTr heI heI1
-      have hIdxLt : (jBv.toNat - 1) * strideU + (iBv.toNat - 1) < grid.length := by
-        rw [hGLen]; unfold vkAlgMaxBivLen at *
-        have h1 : (jBv.toNat - 1) * strideU + strideU = jBv.toNat * strideU := by
-          rw [← Nat.succ_mul, show (jBv.toNat - 1).succ = jBv.toNat by omega]
-        have h2 : jBv.toNat * strideU ≤ 13 * strideU := Nat.mul_le_mul_right strideU (by omega)
-        omega
-      obtain ⟨hCellIn0, hCellRo0⟩ := hGrid _ hIdxLt
-      have hCellIn := hExtN hwf0 hwI1 (hTr he05 (hTr he5J1 heJI1)) hCellIn0
-      have hCellAddr : cPtr + ((jBv - (1 : BitVec 64)) * BitVec.ofNat 64 strideU +
-          (iBv - (1 : BitVec 64))) * (32 : BitVec 64) =
-          cPtr + BitVec.ofNat 64 (32 * ((jBv.toNat - 1) * strideU + (iBv.toNat - 1))) := by
-        congr 1; apply BitVec.eq_of_toNat_eq; unfold vkAlgMaxBivLen at *
-        rw [BitVec.toNat_mul, BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat,
-          BitVec.toNat_ofNat, hjSub, hiSub, show (32 : BitVec 64).toNat = 32 from rfl,
-          Nat.mod_eq_of_lt (by omega : strideU < 2 ^ 64),
-          Nat.mod_eq_of_lt (by omega : (jBv.toNat - 1) * strideU < 2 ^ 64),
-          Nat.mod_eq_of_lt (by omega : (jBv.toNat - 1) * strideU + (iBv.toNat - 1) < 2 ^ 64),
-          Nat.mod_eq_of_lt (by omega : ((jBv.toNat - 1) * strideU + (iBv.toNat - 1)) * 32 < 2 ^ 64),
-          Nat.mod_eq_of_lt (by omega : 32 * ((jBv.toNat - 1) * strideU + (iBv.toNat - 1)) < 2 ^ 64)]
-        omega
-      have hCellRo : VkSsiNumRoAt
-          (cPtr + ((jBv - (1 : BitVec 64)) * BitVec.ofNat 64 strideU +
-            (iBv - (1 : BitVec 64))) * (32 : BitVec 64))
-          grid[(jBv.toNat - 1) * strideU + (iBv.toNat - 1)] mR :=
-        hCellAddr.symm ▸ hCellRo0
-      apply wp_join_group (ts := [i64]) (P := fun _ mAfterIf =>
-        ∃ (sA : VkAlgArenaState) (n10A : VkAlgNumModel),
-          sA.Wf ∧ sI1.Extends sA ∧ VkSsiNumInArena sA n10A ∧
-          (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr sA ⋆ VkSsiNumSlot outPtr ⋆
-           VkSsiJetPt69 tmpPtr n6 n7 n8 n9 mR ⋆
-           VkSsiNumAt t10 n10A ⋆ VkSsiNumAt t11 n11I ⋆ VkSsiNumAt t12 n12J ⋆
-           VkSsiNumAt t13 n13J ⋆ VkSsiNumSlot t14 ⋆ VkSsiNumSlot t15) mAfterIf)
-      · rintro _ ⟨_rcA, ⟨⟩⟩ mA ⟨sA, n10A, hwA, heA, hIn10A, hmA⟩
-        apply vkSsi_wp_blk; have heJIA := hTr heJI1 heA
-        apply vkSsi_wp_tmp_addr (idx := 11) (by decide)
-        apply vkSsi_wp_tmp_addr (idx := 7) (by decide)
-        apply vkSsi_wp_tmp_addr (idx := 11) (by decide)
-        apply bMulI (aPtr := t11) (bPtr := t7) (st := sA) hMul (fperm% hmA)
-          (hExtN hwI hwA (hTr heI1 heA) hIn11I)
-          (hExtN hw5 hwA (hTr he5J1 heJIA) hIn7_5)
-          (vkSsiJetPt69_ro7 (fperm% hmA)) (hCapI sA mA n10A n11I hwA heJIA hmA)
-        intro sI2 mI2 n11_2 hwI2 heI2 hIn11_2 hmI2; apply vkSsi_wp_jump
-        exact ihI (1#64, iBv - (1 : BitVec 64), ()) mI2 (by dsimp only; omega)
-          ⟨by dsimp only; omega, sI2, n10A, n11_2, hwI2, hTr heJIA heI2,
-           hExtN hwA hwI2 heI2 hIn10A, hIn11_2, fperm% hmI2⟩
-      · intro Jif hJif
-        apply vkSsi_wp_load64 (vkSsiJetPt69_load (fperm% hmI1) hLdC)
-        apply vkSsi_wp_mul64; apply vkSsi_wp_add64; apply vkSsi_wp_mul64; apply vkSsi_wp_add64
-        apply vkSsi_wp_add64
-        apply vkSsi_wp_load64 (vkSsiJetPt69_load (fperm% hmI1) hCellRo.2.2.2.2.2.1)
-        apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-        · intro _
-          apply vkSsi_wp_deriv_factor; intro fi
-          apply vkSsi_wp_mul64; apply vkSsi_wp_tmp_addr (idx := 15) (by decide)
-          apply bFrom (outPtr := t15) (st := sI1) hFromI64 (fperm% hmI1)
-            (hCapI sI1 mI1 n10_2 n11I hwI1 heJI1 (fperm% hmI1))
-          intro sB1 mB1 n15 hwB1 heB1 hIn15 hmB1
-          have hCapB1 : Q (5#64, ()) mB1 := hCapI sB1 mB1 n10_2 n11I hwB1
-            (hTr heJI1 heB1) (fperm% (vkSsi_jet_slot t15 n15 (fperm% hmB1)))
-          apply vkSsi_wp_load64 (vkSsiJetPt69_load (fperm% hmB1) hLdC)
-          apply vkSsi_wp_mul64; apply vkSsi_wp_add64
-          apply vkSsi_wp_mul64; apply vkSsi_wp_add64
-          apply vkSsi_wp_tmp_addr (idx := 15) (by decide)
-          apply vkSsi_wp_tmp_addr (idx := 14) (by decide)
-          apply bMul (outPtr := t14) (st := sB1) hMul (fperm% hmB1)
-            (hExtN hwI1 hwB1 heB1 hCellIn) (vkSsiJetPt69_cell_lift (fperm% hmB1) hCellRo)
-            hIn15 (vkSsiNumAt_to_ro (fperm% hmB1)) hCapB1
-          intro sB2 mB2 n14_1 hwB2 heB2 hIn14_1 hmB2; have heB12 := hTr heB1 heB2
-          have hCapB2 : Q (5#64, ()) mB2 := hCapI sB2 mB2 n10_2 n11I hwB2 (hTr heJI1 heB12)
-            (fperm% (vkSsiJet_slot2 t14 t15 n14_1 n15 (fperm% hmB2)))
-          apply vkSsi_wp_tmp_addr (idx := 14) (by decide)
-          apply vkSsi_wp_tmp_addr (idx := 11) (by decide)
-          apply vkSsi_wp_tmp_addr (idx := 14) (by decide)
-          apply bMulI (aPtr := t14) (bPtr := t11) (st := sB2) hMul (fperm% hmB2) hIn14_1
-            (hExtN hwI hwB2 (hTr heI1 heB12) hIn11I) (vkSsiNumAt_to_ro (fperm% hmB2)) hCapB2
-          intro sB3 mB3 n14_2 hwB3 heB3 hIn14_2 hmB3; have heB13 := hTr heB12 heB3
-          have hCapB3 : Q (5#64, ()) mB3 := hCapI sB3 mB3 n10_2 n11I hwB3 (hTr heJI1 heB13)
-            (fperm% (vkSsiJet_slot2 t14 t15 n14_2 n15 (fperm% hmB3)))
-          apply vkSsi_wp_tmp_addr (idx := 10) (by decide)
-          apply vkSsi_wp_tmp_addr (idx := 14) (by decide)
-          apply vkSsi_wp_tmp_addr (idx := 10) (by decide)
-          apply bAddI (aPtr := t10) (bPtr := t14) (st := sB3) hAddSub (fperm% hmB3)
-            (hExtN hwI1 hwB3 heB13 hIn10_2) hIn14_2 (vkSsiNumAt_to_ro (fperm% hmB3)) hCapB3
-          intro sB4 mB4 n10_3 hwB4 heB4 hIn10_3 hmB4; apply vkSsi_wp_jump
-          exact hJif (1#64, ()) mB4 ⟨sB4, n10_3, hwB4, hTr heB13 heB4, hIn10_3,
-            fperm% (vkSsiJet_slot2 t14 t15 n14_2 n15 (fperm% hmB4))⟩
-        · intro _; apply vkSsi_wp_jump
-          exact hJif _ mI1 ⟨sI1, n10_2, hwI1, vkSsiArenaExtends_refl sI1, hIn10_2, fperm% hmI1⟩
-    intro _
-    have he5I := hTr he5J1 heI
-    apply vkSsi_wp_tmp_addr (idx := 12) (by decide)
-    apply vkSsi_wp_tmp_addr (idx := 8) (by decide)
-    apply vkSsi_wp_tmp_addr (idx := 12) (by decide)
-    apply bMulI (aPtr := t12) (bPtr := t8) (st := sI) hMul (fperm% hmI)
-      (hExtN hwJ hwI (hTr heJ1 heI) hIn12J)
-      (hExtN hw5 hwI he5I hIn8_5) (vkSsiJetPt69_ro8 (fperm% hmI))
-      (hCapI sI mlI n10I n11I hwI heI hmI)
-    intro sO1 mO1 n12_O1 hwO1 heO1 hIn12_O1 hmO1; have heIO1 := hTr heI heO1
-    apply vkSsi_wp_tmp_addr (idx := 10) (by decide)
-    apply vkSsi_wp_tmp_addr (idx := 13) (by decide)
-    apply vkSsi_wp_tmp_addr (idx := 14) (by decide)
-    apply bMul (outPtr := t14) (st := sO1) hMul (fperm% hmO1)
-      (hExtN hwI hwO1 heO1 hIn10I) (vkSsiNumAt_to_ro (fperm% hmO1))
-      (hExtN hwJ hwO1 (hTr heJ1 heIO1) hIn13J) (vkSsiNumAt_to_ro (fperm% hmO1))
-      (hCapJ sO1 mO1 n12_O1 n13J hwO1 (hTr he5J1 heIO1)
-        (fperm% (vkSsiJet_slot2 t10 t11 n10I n11I (fperm% hmO1))))
-    intro sO2 mO2 n14_O2 hwO2 heO2 hIn14_O2 hmO2; have heIO2 := hTr heIO1 heO2
-    have hCapO2 : Q (5#64, ()) mO2 := hCapJ sO2 mO2 n12_O1 n13J hwO2 (hTr he5J1 heIO2)
-      (fperm% (vkSsi_jet_slot t14 n14_O2 (fperm% (vkSsiJet_slot2 t10 t11 n10I n11I (fperm% hmO2)))))
-    apply vkSsi_wp_tmp_addr (idx := 12) (by decide)
-    apply vkSsi_wp_tmp_addr (idx := 14) (by decide)
-    apply vkSsi_wp_tmp_addr (idx := 12) (by decide)
-    apply bAddI (aPtr := t12) (bPtr := t14) (st := sO2) hAddSub (fperm% hmO2)
-      (hExtN hwO1 hwO2 heO2 hIn12_O1) hIn14_O2 (vkSsiNumAt_to_ro (fperm% hmO2)) hCapO2
-    intro sO3 mO3 n12_O3 hwO3 heO3 hIn12_O3 hmO3; have heIO3 := hTr heIO2 heO3
-    have hCapO3 : Q (5#64, ()) mO3 := hCapJ sO3 mO3 n12_O3 n13J hwO3 (hTr he5J1 heIO3)
-      (fperm% (vkSsi_jet_slot t14 n14_O2 (fperm% (vkSsiJet_slot2 t10 t11 n10I n11I (fperm% hmO3)))))
-    apply vkSsi_wp_tmp_addr (idx := 13) (by decide)
-    apply vkSsi_wp_tmp_addr (idx := 9) (by decide)
-    apply vkSsi_wp_tmp_addr (idx := 13) (by decide)
-    apply bMulI (aPtr := t13) (bPtr := t9) (st := sO3) hMul (fperm% hmO3)
-      (hExtN hwJ hwO3 (hTr heJ1 heIO3) hIn13J)
-      (hExtN hw5 hwO3 (hTr he5J1 heIO3) hIn9_5) (vkSsiJetPt69_ro9 (fperm% hmO3)) hCapO3
-    intro sO4 mO4 n13_O4 hwO4 heO4 hIn13_O4 hmO4; apply vkSsi_wp_jump
-    exact ihJ (1#64, jBv - (1 : BitVec 64), ()) mO4 (by dsimp only; omega)
-      ⟨by dsimp only; omega, sO4, n12_O3, n13_O4, hwO4, hTr he5J1 (hTr heIO3 heO4),
-       hExtN hwO3 hwO4 heO4 hIn12_O3, hIn13_O4,
-       fperm% (vkSsi_jet_slot t14 n14_O2 (fperm% (vkSsiJet_slot2 t10 t11 n10I n11I (fperm% hmO4))))⟩
-  intro _; dsimp only
-  apply vkSsi_wp_deriv_k_loop (denIdx := 7) (nDen := n7) (limBv := ordUBv) hMul (by decide)
-    (by omega) (fun _ _ hm => vkSsiJetPt69_ro7 hm) hIn7_5 hw5 hwJ heJ hIn12J hmJ
-    (fun sX mX n12X => hCapJ sX mX n12X n13J)
-  intro sKu mKu n12Ku _rcKu _kuBv hwKu heKu hIn12Ku hmKu; dsimp only
-  apply vkSsi_wp_deriv_k_loop (denIdx := 9) (nDen := n9) (limBv := ordVBv) hMul (by decide)
-    (by omega) (fun _ _ hm => vkSsiJetPt69_ro9 hm) hIn9_5 hw5 hwKu heKu hIn12Ku hmKu
-    (fun sX mX n12X => hCapJ sX mX n12X n13J)
-  intro sKv mKv n12Kv _rcKv _kvBv hwKv heKv hIn12Kv hmKv
-  apply vkSsi_wp_copy_t12_out (tmpPtr := tmpPtr) (outPtr := outPtr) (n := n12Kv) (fperm% hmKv)
-  intro mFin hmFin
-  have hCl := vkSsiJetPt69_close10 (fperm% hmFin)
-  exact hQ 1#64 sKv mFin (Or.inl rfl) hwKv (hTr he05 heKv)
-    (fun _ => ⟨⟨n12Kv.off, n12Kv.len, n12Kv.neg, 0⟩, hIn12Kv,
-      vkSsi_sep_eq_to_pred hRm (fperm% hCl)⟩) (fun hc => by cases hc)
+  obtain ⟨res, hIn, hVal, _, hm'⟩ := hOk rfl
+  exact hNext st' m' hwf' hext' hIn hVal (fperm% hm')
 
 /-! ## 3. `brep_vkssi_eval_poly2_jet` Helpers & WP Proof (fn 14, EXPORT) -/
 
+private theorem vkSsi_jet_sgn_of_num {limbs : List Nat} {n : VkAlgNumModel}
+    (hwf : VkAlgNumWf limbs n) :
+    (n.len = 0 → vkAlgIntSign (vkAlgNumVal limbs n) = 0) ∧
+    (n.len ≠ 0 → n.neg = 1 → vkAlgIntSign (vkAlgNumVal limbs n) = -1) ∧
+    (n.len ≠ 0 → n.neg ≠ 1 → vkAlgIntSign (vkAlgNumVal limbs n) = 1) := by
+  have hne := (vkSsiNumVal_ne_zero_iff hwf).mpr
+  have hneg := hwf.2.2.1
+  refine ⟨fun h0 => by rw [vkSsiNumVal_zero_of_len_zero limbs n h0]; rfl,
+    fun hnz h1 => ?_, fun hnz h0 => ?_⟩
+  · have hv := hne hnz
+    unfold vkAlgNumVal at hv ⊢; simp only [h1, ↓reduceIte] at hv ⊢
+    unfold vkAlgIntSign; split <;> (try split) <;> omega
+  · have hv := hne hnz
+    have hneg0 : n.neg = 0 := by omega
+    unfold vkAlgNumVal at hv ⊢
+    simp only [hneg0, show (0 : Nat) ≠ 1 by decide, ↓reduceIte] at hv ⊢
+    unfold vkAlgIntSign; split <;> (try split) <;> omega
+
 private theorem vkSsi_wp_num_sgn {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost}
-    {m : Mem 64} {tmpPtr : BitVec 64} {idx : Nat} {n : VkAlgNumModel}
+    {m : Mem 64} {tmpPtr : BitVec 64} {idx : Nat} {st : VkAlgArenaState} {n : VkAlgNumModel}
     {F : Mem 64 → Prop} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hidx : idx < 16)
+    (hidx : idx < 16) (hIn : VkSsiNumInArena st n)
     (hm : (VkSsiNumAt (tmpPtr + BitVec.ofNat 64 (32 * idx)) n ⋆ F) m)
-    (hk : ∀ v : BitVec 64, (v = 0#64 ↔ n.len = 0) → wp Γ Q X (k (v, ())) m) :
+    (hk : wp Γ Q X (k (BitVec.ofInt 64 (vkAlgIntSign (vkAlgNumVal st.limbs n)), ())) m) :
     wp Γ Q X
       (Expr.group (fun _ => Blocks.cons k Blocks.nil) fun Js =>
         Expr.let_ { sig := [i32], code := OpCode.sext 32 64,
@@ -1163,8 +342,10 @@ private theorem vkSsi_wp_num_sgn {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XP
               (Expr.jump Js2.fst (Arg.imm (-1 : BitVec 64), ()))
               (Expr.jump Js2.fst (Arg.imm (1 : BitVec 64), ())))) m := by
   have hRo := vkSsiNumAt_to_ro hm
-  apply wp_join_group (ts := [i64]) (P := fun (v, ()) ml => ml = m ∧ (v = 0#64 ↔ n.len = 0))
-  · rintro _ ⟨v, ⟨⟩⟩ _ ⟨rfl, hiff⟩; apply vkSsi_wp_blk; exact hk v hiff
+  have hSgn := vkSsi_jet_sgn_of_num hIn.2
+  apply wp_join_group (ts := [i64]) (P := fun (v, ()) ml =>
+    ml = m ∧ v = BitVec.ofInt 64 (vkAlgIntSign (vkAlgNumVal st.limbs n)))
+  · rintro _ ⟨v, ⟨⟩⟩ _ ⟨rfl, rfl⟩; apply vkSsi_wp_blk; exact hk
   · intro Js hJs
     apply vkSsi_wp_tmp_addr hidx; apply vkSsi_wp_add64
     apply vkSsi_wp_load64 hRo.2.2.2.2.2.1; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
@@ -1173,39 +354,54 @@ private theorem vkSsi_wp_num_sgn {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XP
       have h0 : n.len = 0 := by
         have h := congrArg BitVec.toNat (of_decide_eq_true heq)
         rwa [vkSsi_bv64_ofNat_toNat hRo.2.1] at h
-      apply vkSsi_wp_jump; exact hJs (0#64, ()) m ⟨rfl, ⟨fun _ => h0, fun _ => rfl⟩⟩
+      apply vkSsi_wp_jump; exact hJs (0#64, ()) m ⟨rfl, by rw [hSgn.1 h0]; rfl⟩
     intro hne
     simp only [CmpOp.evalBits, Arg.val] at hne
     have hpos : n.len ≠ 0 := fun h0 => by rw [h0] at hne; exact of_decide_eq_false hne rfl
-    apply wp_join_group (ts := [i64]) (P := fun (v, ()) ml => ml = m ∧ (v = 0#64 ↔ n.len = 0))
-    · rintro _ ⟨v, ⟨⟩⟩ ml ⟨rfl, hiff⟩
-      apply vkSsi_wp_blk; apply vkSsi_wp_jump; exact hJs (v, ()) ml ⟨rfl, hiff⟩
+    apply wp_join_group (ts := [i64]) (P := fun (v, ()) ml =>
+      ml = m ∧ v = BitVec.ofInt 64 (vkAlgIntSign (vkAlgNumVal st.limbs n)))
+    · rintro _ ⟨v, ⟨⟩⟩ ml ⟨rfl, hv⟩
+      apply vkSsi_wp_blk; apply vkSsi_wp_jump; exact hJs (v, ()) ml ⟨rfl, hv⟩
     · intro Js2 hJs2
       apply vkSsi_wp_tmp_addr hidx; apply vkSsi_wp_add64
       apply vkSsi_wp_load64 hRo.2.2.2.2.2.2.1; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-      · intro _; apply vkSsi_wp_jump
-        exact hJs2 (-1#64, ()) m ⟨rfl, ⟨fun hc => absurd hc (by decide), fun hc => absurd hc hpos⟩⟩
-      · intro _; apply vkSsi_wp_jump
-        exact hJs2 (1#64, ()) m ⟨rfl, ⟨fun hc => absurd hc (by decide), fun hc => absurd hc hpos⟩⟩
+      · intro h1
+        have hn1 : n.neg = 1 := by
+          simp only [CmpOp.evalBits, Arg.val] at h1
+          have h := congrArg BitVec.toNat (of_decide_eq_true h1)
+          rwa [vkSsi_bv64_ofNat_toNat hRo.2.2.1] at h
+        apply vkSsi_wp_jump; exact hJs2 (-1#64, ()) m ⟨rfl, by rw [hSgn.2.1 hpos hn1]; decide⟩
+      · intro hne1
+        have hnNe1 : n.neg ≠ 1 := fun h1 => by
+          simp only [CmpOp.evalBits, Arg.val] at hne1
+          rw [h1] at hne1; exact of_decide_eq_false hne1 rfl
+        apply vkSsi_wp_jump; exact hJs2 (1#64, ()) m ⟨rfl, by rw [hSgn.2.2 hpos hnNe1]; rfl⟩
 
 private theorem vkSsi_jet_load_limb {arenaPtr limbsPtr tmpPtr : BitVec 64}
     {st : VkAlgArenaState} {idx : Nat} {F : Mem 64 → Prop} {m : Mem 64}
     (hidx : idx < st.len)
     (hm : (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr st ⋆ F) m) :
-    ∃ v : BitVec 64, loadVal m i64 (limbsPtr + BitVec.ofNat 64 (8 * idx)) = some v := by
+    loadVal m i64 (limbsPtr + BitVec.ofNat 64 (8 * idx)) =
+      some (BitVec.ofNat 64 (st.limbs.getD idx 0)) := by
   obtain ⟨hwf, hAr⟩ := vkSsiArenaLimbsAt_open hm
   obtain ⟨mL, mR, hu, hdj, ⟨_, hArr⟩, hF⟩ :=
     sep_iff.mp (fperm% hAr : (VkSsiU64ArrayAt limbsPtr st.limbs ⋆ _) m)
   have h1 : (array64 limbsPtr (st.limbs.map (BitVec.ofNat 64)) ⋆ _) m :=
     sep_iff.mpr ⟨mL, mR, hu, hdj, hArr, hF⟩
-  have hlt : idx < (st.limbs.map (BitVec.ofNat 64)).length := by
-    rw [List.length_map, hwf.2.2.1]; have := hwf.1; omega
-  exact ⟨_, loadVal_array64 hlt h1⟩
+  have hlt0 : idx < st.limbs.length := by rw [hwf.2.2.1]; have := hwf.1; omega
+  have hlt : idx < (st.limbs.map (BitVec.ofNat 64)).length := by rwa [List.length_map]
+  have hLd := loadVal_array64 hlt h1
+  rw [List.getElem_map] at hLd
+  have hGd : st.limbs.getD idx 0 = st.limbs[idx]'hlt0 := by
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt0, Option.getD_some]
+  rwa [hGd]
 
 private theorem vkSsi_wp_jet_store8 {Γ : Env} {Q : Cont [i64]} {X : XPost}
     {m : Mem 64} {jetPtr : BitVec 64} {v0 v1 v2 v3 v4 v5 v6 v7 : Arg Val i64}
     {F : Mem 64 → Prop} (hm : (VkSsiWordSlots jetPtr 8 ⋆ F) m)
-    (hDone : ∀ m', (VkSsiWordSlots jetPtr 8 ⋆ F) m' → Q (1#64, ()) m') :
+    (hDone : ∀ m', (array64 jetPtr
+      [v0.val, v1.val, v2.val, v3.val, v4.val, v5.val, v6.val, v7.val] ⋆ F) m' →
+      Q (1#64, ()) m') :
     wp Γ Q X
       (Expr.store v0 (Arg.var jetPtr)
         (Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
@@ -1229,23 +425,34 @@ private theorem vkSsi_wp_jet_store8 {Γ : Env} {Q : Cont [i64]} {X : XPost}
                           (Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
                                        args := (Arg.var jetPtr, Arg.imm 56, ()) } fun p7 =>
                            Expr.store v7 (Arg.var p7.fst) (Expr.ret (Arg.imm 1, ())))))))))) m := by
-  obtain ⟨ok0, m1⟩ := vkSsiWordSlots_store v0.val (i := 0) (by decide) hm
-  simp only [Nat.mul_zero, BitVec.add_zero] at ok0 m1; refine ⟨ok0, ?_⟩
-  apply vkSsi_wp_add64
-  obtain ⟨ok1, m2⟩ := vkSsiWordSlots_store v1.val (i := 1) (by decide) m1; refine ⟨ok1, ?_⟩
-  apply vkSsi_wp_add64
-  obtain ⟨ok2, m3⟩ := vkSsiWordSlots_store v2.val (i := 2) (by decide) m2; refine ⟨ok2, ?_⟩
-  apply vkSsi_wp_add64
-  obtain ⟨ok3, m4⟩ := vkSsiWordSlots_store v3.val (i := 3) (by decide) m3; refine ⟨ok3, ?_⟩
-  apply vkSsi_wp_add64
-  obtain ⟨ok4, m5⟩ := vkSsiWordSlots_store v4.val (i := 4) (by decide) m4; refine ⟨ok4, ?_⟩
-  apply vkSsi_wp_add64
-  obtain ⟨ok5, m6⟩ := vkSsiWordSlots_store v5.val (i := 5) (by decide) m5; refine ⟨ok5, ?_⟩
-  apply vkSsi_wp_add64
-  obtain ⟨ok6, m7⟩ := vkSsiWordSlots_store v6.val (i := 6) (by decide) m6; refine ⟨ok6, ?_⟩
-  apply vkSsi_wp_add64
-  obtain ⟨ok7, m8⟩ := vkSsiWordSlots_store v7.val (i := 7) (by decide) m7; refine ⟨ok7, ?_⟩
-  apply vkSsi_wp_ret1; exact hDone _ m8
+  obtain ⟨m1, m2, hu, hdj, ⟨ws, hlen, ha⟩, hF⟩ := sep_iff.mp hm
+  match ws, hlen, ha with
+  | [_, _, _, _, _, _, _, _], _, ha =>
+    have hA : (array64 jetPtr _ ⋆ F) m := sep_iff.mpr ⟨m1, m2, hu, hdj, ha, hF⟩
+    obtain ⟨ok0, m1⟩ := store_array64 v0.val (i := 0) (by simp) hA
+    simp only [Nat.mul_zero, BitVec.add_zero, List.set_cons_zero] at ok0 m1; refine ⟨ok0, ?_⟩
+    apply vkSsi_wp_add64
+    obtain ⟨ok1, m2⟩ := store_array64 v1.val (i := 1) (by simp) m1
+    simp only [List.set_cons_succ, List.set_cons_zero] at ok1 m2; refine ⟨ok1, ?_⟩
+    apply vkSsi_wp_add64
+    obtain ⟨ok2, m3⟩ := store_array64 v2.val (i := 2) (by simp) m2
+    simp only [List.set_cons_succ, List.set_cons_zero] at ok2 m3; refine ⟨ok2, ?_⟩
+    apply vkSsi_wp_add64
+    obtain ⟨ok3, m4⟩ := store_array64 v3.val (i := 3) (by simp) m3
+    simp only [List.set_cons_succ, List.set_cons_zero] at ok3 m4; refine ⟨ok3, ?_⟩
+    apply vkSsi_wp_add64
+    obtain ⟨ok4, m5⟩ := store_array64 v4.val (i := 4) (by simp) m4
+    simp only [List.set_cons_succ, List.set_cons_zero] at ok4 m5; refine ⟨ok4, ?_⟩
+    apply vkSsi_wp_add64
+    obtain ⟨ok5, m6⟩ := store_array64 v5.val (i := 5) (by simp) m5
+    simp only [List.set_cons_succ, List.set_cons_zero] at ok5 m6; refine ⟨ok5, ?_⟩
+    apply vkSsi_wp_add64
+    obtain ⟨ok6, m7⟩ := store_array64 v6.val (i := 6) (by simp) m6
+    simp only [List.set_cons_succ, List.set_cons_zero] at ok6 m7; refine ⟨ok6, ?_⟩
+    apply vkSsi_wp_add64
+    obtain ⟨ok7, m8⟩ := store_array64 v7.val (i := 7) (by simp) m7
+    simp only [List.set_cons_succ, List.set_cons_zero] at ok7 m8; refine ⟨ok7, ?_⟩
+    apply vkSsi_wp_ret1; exact hDone _ m8
 
 private theorem vkSsi_wp_udiv64 {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost} {m : Mem 64}
     {a b : BitVec 64} {k : Tup Val [i64] → Expr Val Cont rs}
@@ -1253,7 +460,8 @@ private theorem vkSsi_wp_udiv64 {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPo
     wp Γ Q X (Expr.let_ { sig := [i64, i64], code := OpCode.udiv 64,
                           args := (Arg.var a, Arg.var b, ()) } k) m := ⟨hb, hk⟩
 
-private theorem vkSsi_gcd_rem_lt {a b : BitVec 64} (hb : b ≠ 0#64) :
+private theorem vkSsi_gcd_rem_eq {a b : BitVec 64} (hb : b ≠ 0#64) :
+    (a - (a / b) * b).toNat = a.toNat % b.toNat ∧
     (a - (a / b) * b).toNat < b.toNat := by
   have hbPos : 0 < b.toNat := by
     cases Nat.eq_zero_or_pos b.toNat with
@@ -1263,17 +471,19 @@ private theorem vkSsi_gcd_rem_lt {a b : BitVec 64} (hb : b ≠ 0#64) :
   have hqb : (a.toNat / b.toNat) * b.toNat ≤ a.toNat := Nat.div_mul_le_self _ _
   have hmul : ((a / b) * b).toNat = (a.toNat / b.toNat) * b.toNat := by
     rw [BitVec.toNat_mul, hq, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hqb a.isLt)]
-  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (hmul ▸ hqb)), hmul, Nat.mul_comm]
+  have hsub : (a - (a / b) * b).toNat = a.toNat - (a.toNat / b.toNat) * b.toNat := by
+    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (hmul ▸ hqb)), hmul]
   have hdm := Nat.div_add_mod a.toNat b.toNat
   have hlt := Nat.mod_lt a.toNat hbPos
-  omega
+  rw [Nat.mul_comm] at hdm
+  exact ⟨by omega, by omega⟩
 
 private theorem vkSsi_wp_jet_load_lim_idx {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost}
     {m : Mem 64} {arenaPtr limbsPtr tmpPtr idxBv : BitVec 64} {st : VkAlgArenaState}
     {F : Mem 64 → Prop} {k : Val i64 → Expr Val Cont rs}
     (hLt : idxBv.toNat < st.len) (hwf : st.Wf)
     (hm : (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr st ⋆ F) m)
-    (hk : ∀ v : BitVec 64, wp Γ Q X (k v) m) :
+    (hk : wp Γ Q X (k (BitVec.ofNat 64 (st.limbs.getD idxBv.toNat 0))) m) :
     wp Γ Q X
       (Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
                    args := (Arg.var idxBv, Arg.imm 8, ()) } fun byOff =>
@@ -1281,14 +491,14 @@ private theorem vkSsi_wp_jet_load_lim_idx {Γ : Env} {rs : List Ty} {Q : Cont rs
                    args := (Arg.var limbsPtr, Arg.var byOff.fst, ()) } fun addr =>
        Expr.load i64 (Arg.var addr.fst) k) m := by
   have hCapB : st.len ≤ vkAlgMaxCount := by have := hwf.1; have := hwf.2.1; omega
-  obtain ⟨v, hLd⟩ := vkSsi_jet_load_limb (idx := idxBv.toNat) hLt hm
+  have hLd := vkSsi_jet_load_limb (idx := idxBv.toNat) hLt hm
   have hAddr : limbsPtr + idxBv * (8 : BitVec 64) =
       limbsPtr + BitVec.ofNat 64 (8 * idxBv.toNat) := by
     congr 1; apply BitVec.eq_of_toNat_eq; unfold vkAlgMaxCount at *
     rw [BitVec.toNat_mul, BitVec.toNat_ofNat, show (8 : BitVec 64).toNat = 8 from rfl,
       Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
   apply vkSsi_wp_mul64; apply vkSsi_wp_add64; dsimp only [Arg.val]; rw [hAddr]
-  exact vkSsi_wp_load64 hLd (hk v)
+  exact vkSsi_wp_load64 hLd hk
 
 private theorem vkSsi_jet_off_add_toNat {off : Nat} {kBv : BitVec 64} {lim : Nat}
     (hSum : off + kBv.toNat < lim) (hLim : lim ≤ vkAlgMaxCount) :
@@ -1327,8 +537,555 @@ private theorem vkSsi_jet_off_add1_toNat {off : Nat} {kBv : BitVec 64} {lim : Na
   rw [show (1 : BitVec 64) = 1#64 from rfl,
     vkSsi_bv64_add1_toNat (by rw [h0]; unfold vkAlgMaxCount at *; omega), h0]
 
-set_option maxRecDepth 2048 in
-/-- 14. [Tier 2, EXPORT] `brep_vkssi_eval_poly2_jet` exact 2nd-order curvature-jet eval WP. -/
+private theorem vkSsi_jet_coord_ok {z : Int} (hz : vkSsiInI64 z)
+    (hOk : CmpOp.evalBits CmpOp.ugt (BitVec.ofInt 64 z + (65536 : BitVec 64))
+      (131072 : BitVec 64) = false) : vkSsiCoordOk z := by
+  have hle := vkSsi_ugt_false hOk
+  rw [show (131072 : BitVec 64).toNat = 131072 from rfl] at hle
+  unfold vkSsiInI64 at hz; unfold vkSsiCoordOk vkSsiMaxCoord
+  have hAdd : (BitVec.ofInt 64 z + (65536 : BitVec 64)).toNat =
+      ((z + 65536) % (2 ^ 64 : Int)).toNat := by
+    have h64 : (65536 : BitVec 64) = BitVec.ofInt 64 65536 := by decide
+    rw [h64, ← BitVec.ofInt_add, BitVec.toNat_ofInt]; rfl
+  rw [hAdd] at hle; omega
+
+private theorem vkSsi_jet_shl32_or {hi lo : Nat}
+    (hhi : hi < vkAlgLimbBase) (hlo : lo < vkAlgLimbBase) :
+    ((BitVec.ofNat 64 hi <<< (32 : Nat)) ||| BitVec.ofNat 64 lo).toNat =
+      hi * vkAlgLimbBase + lo := by
+  unfold vkAlgLimbBase at *
+  have h2_32 : (2 ^ 32 : Nat) = 4294967296 := by omega
+  have h2_32_pos : 0 < (2 ^ 32 : Nat) := Nat.pow_pos (by decide : 0 < 2)
+  have h2_64 : (2 ^ 64 : Nat) = 2 ^ 32 * 2 ^ 32 := by rw [← Nat.pow_add]
+  have hProdLt : hi * 2 ^ 32 < 2 ^ 64 := by
+    rw [h2_64]; exact Nat.mul_lt_mul_of_pos_right (by omega) h2_32_pos
+  have hSumLt : hi * 2 ^ 32 + lo < 2 ^ 64 := by
+    have h1 : hi * 2 ^ 32 + lo < hi * 2 ^ 32 + 2 ^ 32 := Nat.add_lt_add_left (by omega) _
+    have h2 : hi * 2 ^ 32 + 2 ^ 32 ≤ 2 ^ 64 := by
+      rw [← Nat.succ_mul, h2_64]; exact Nat.mul_le_mul_right _ (by omega)
+    exact Nat.lt_of_lt_of_le h1 h2
+  have hshl : (BitVec.ofNat 64 hi <<< (32 : Nat)) = BitVec.ofNat 64 (hi * 2 ^ 32) := by
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.shiftLeft_eq,
+      Nat.mod_eq_of_lt (by omega : hi < 2 ^ 64), Nat.mod_eq_of_lt hProdLt]
+  have hEq : (BitVec.ofNat 64 (hi * 2 ^ 32) ||| BitVec.ofNat 64 lo) =
+      BitVec.ofNat 64 (hi * 2 ^ 32 + lo) := by
+    apply BitVec.eq_of_getLsbD_eq; intro i hiLt
+    simp only [BitVec.getLsbD_or, BitVec.getLsbD_ofNat, hiLt, decide_true, Bool.true_and,
+      Nat.testBit_eq_decide_div_mod_eq]
+    by_cases hlt : i < 32
+    · have hPow : 2 ^ 32 = 2 ^ i * 2 ^ (32 - i) := by rw [← Nat.pow_add]; congr 1; omega
+      have hPow2 : 2 ^ (32 - i) = 2 * 2 ^ (31 - i) := by
+        rw [show 32 - i = (31 - i) + 1 by omega, Nat.pow_succ, Nat.mul_comm]
+      have hPos : 0 < 2 ^ i := Nat.pow_pos (by decide)
+      have hRe : hi * (2 ^ i * (2 * 2 ^ (31 - i))) = 2 ^ i * (2 * (hi * 2 ^ (31 - i))) := by
+        rw [Nat.mul_left_comm hi (2 ^ i), Nat.mul_left_comm hi 2]
+      have hDiv1 : hi * 2 ^ 32 / 2 ^ i = 2 * (hi * 2 ^ (31 - i)) := by
+        rw [hPow, hPow2, hRe]; exact Nat.mul_div_right _ hPos
+      have hDiv2 : (hi * 2 ^ 32 + lo) / 2 ^ i = 2 * (hi * 2 ^ (31 - i)) + lo / 2 ^ i := by
+        rw [hPow, hPow2, hRe, Nat.mul_add_div hPos]
+      rw [hDiv1, hDiv2, Nat.mul_mod_right, Nat.mul_add_mod]; simp
+    · have hPow : 2 ^ i = 2 ^ 32 * 2 ^ (i - 32) := by rw [← Nat.pow_add]; congr 1; omega
+      have hLo0 : lo / 2 ^ i = 0 := Nat.div_eq_of_lt
+        (Nat.lt_of_lt_of_le (by omega : lo < 2 ^ 32)
+          (Nat.pow_le_pow_right (by decide) (by omega)))
+      have hDiv2 : (hi * 2 ^ 32 + lo) / 2 ^ i = hi / 2 ^ (i - 32) := by
+        rw [hPow, ← Nat.div_div_eq_div_mul, Nat.mul_comm hi (2 ^ 32),
+          Nat.mul_add_div h2_32_pos, Nat.div_eq_of_lt (by omega : lo < 2 ^ 32), Nat.add_zero]
+      have hDiv1 : hi * 2 ^ 32 / 2 ^ i = hi / 2 ^ (i - 32) := by
+        rw [hPow, ← Nat.div_div_eq_div_mul, Nat.mul_div_cancel _ h2_32_pos]
+      rw [hLo0, hDiv1, hDiv2]; simp
+  rw [hshl, hEq, vkSsi_bv64_ofNat_toNat hSumLt, h2_32]
+
+private theorem vkSsi_jet_strip_natAbs {limbs : List Nat} {n : VkAlgNumModel} {k0 : Nat}
+    (hwf : VkAlgNumWf limbs n) (hk0 : k0 ≤ n.len)
+    (hz : ∀ j, j < k0 → limbs.getD (n.off + j) 0 = 0)
+    (hr : 1 ≤ n.len - k0 ∧ n.len - k0 ≤ 2) :
+    let lo := limbs.getD (n.off + k0) 0
+    let hi := if n.len - k0 = 2 then limbs.getD (n.off + k0 + 1) 0 else 0
+    lo < vkAlgLimbBase ∧ hi < vkAlgLimbBase ∧
+    (vkAlgNumVal limbs n).natAbs = vkAlgLimbBase ^ k0 * (hi * vkAlgLimbBase + lo) := by
+  have hloB : limbs.getD (n.off + k0) 0 < vkAlgLimbBase := hwf.2.2.2.2.1 k0 (by omega)
+  have hhiB : (if n.len - k0 = 2 then limbs.getD (n.off + k0 + 1) 0 else 0) < vkAlgLimbBase := by
+    split
+    · rename_i h2
+      have h := hwf.2.2.2.2.1 (k0 + 1) (by omega)
+      rwa [show n.off + (k0 + 1) = n.off + k0 + 1 by omega] at h
+    · unfold vkAlgLimbBase; decide
+  refine ⟨hloB, hhiB, ?_⟩
+  have hAbs : (vkAlgNumVal limbs n).natAbs = vkAlgLimbsVal (vkAlgNumSlice limbs n) := by
+    unfold vkAlgNumVal; split <;> simp
+  rw [hAbs]
+  have hSliceLen := vkAlgNumSlice_length hwf.1 hwf.2.1
+  let tail := (vkAlgNumSlice limbs n).drop k0
+  have hSplit : vkAlgNumSlice limbs n = List.replicate k0 0 ++ tail := by
+    apply List.ext_getElem (by simp [tail, hSliceLen]; omega)
+    intro j hj1 hj2
+    by_cases hjk : j < k0
+    · rw [List.getElem_append_left (by simp [hjk]), List.getElem_replicate]
+      have hgd := vkAlgNumSlice_getD hwf.1 hwf.2.1 (by omega : j < n.len)
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj1, Option.getD_some] at hgd
+      rw [hgd, hz j hjk]
+    · rw [List.getElem_append_right (by simp; omega)]
+      simp [tail, List.getElem_drop, Nat.add_sub_cancel' (by omega : k0 ≤ j)]
+  have hRepPow : ∀ (k : Nat) (xs : List Nat),
+      vkAlgLimbsVal (List.replicate k 0 ++ xs) = vkAlgLimbBase ^ k * vkAlgLimbsVal xs := by
+    intro k; induction k with
+    | zero => intro xs; simp [Nat.one_mul]
+    | succ k' ih =>
+      intro xs
+      rw [List.replicate_succ, List.cons_append, vkAlgLimbsVal, ih, Nat.zero_add,
+        Nat.pow_succ, Nat.mul_comm (vkAlgLimbBase ^ k') vkAlgLimbBase, Nat.mul_assoc]
+  rw [hSplit, hRepPow]
+  congr 1
+  have hTailLen : tail.length = n.len - k0 := by simp [tail, hSliceLen]
+  have hTailGet : ∀ t (ht : t < tail.length), tail[t]'ht = limbs.getD (n.off + k0 + t) 0 := by
+    intro t ht
+    have hkt : k0 + t < (vkAlgNumSlice limbs n).length := by rw [hSliceLen]; omega
+    have hgd := vkAlgNumSlice_getD hwf.1 hwf.2.1 (by omega : k0 + t < n.len)
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hkt, Option.getD_some] at hgd
+    simp only [tail, List.getElem_drop, hgd, Nat.add_assoc]
+  by_cases h2 : n.len - k0 = 2
+  · simp only [h2, ↓reduceIte]
+    have hEq2 : tail = [limbs.getD (n.off + k0) 0, limbs.getD (n.off + k0 + 1) 0] := by
+      apply List.ext_getElem (by simp [hTailLen, h2])
+      intro t ht1 _
+      cases t with
+      | zero => simpa using hTailGet 0 ht1
+      | succ t' => cases t' with
+        | zero => simpa using hTailGet 1 ht1
+        | succ _ => simp [hTailLen, h2] at ht1; omega
+    rw [hEq2]; simp [vkAlgLimbsVal, Nat.mul_comm, Nat.add_comm]
+  · have h1 : n.len - k0 = 1 := by omega
+    simp only [h2, ↓reduceIte, Nat.zero_mul, Nat.zero_add]
+    have hEq1 : tail = [limbs.getD (n.off + k0) 0] := by
+      apply List.ext_getElem (by simp [hTailLen, h1])
+      intro t ht1 _
+      cases t with
+      | zero => simpa using hTailGet 0 ht1
+      | succ _ => simp [hTailLen, h1] at ht1
+    rw [hEq1]; simp [vkAlgLimbsVal]
+
+private theorem vkSsi_jet_gcd_cancel (k0 vx vy : Nat) :
+    (vkAlgLimbBase ^ k0 * vx) / Nat.gcd (vkAlgLimbBase ^ k0 * vx) (vkAlgLimbBase ^ k0 * vy) =
+      vx / Nat.gcd vx vy ∧
+    (vkAlgLimbBase ^ k0 * vy) / Nat.gcd (vkAlgLimbBase ^ k0 * vx) (vkAlgLimbBase ^ k0 * vy) =
+      vy / Nat.gcd vx vy := by
+  have hPowPos : 0 < vkAlgLimbBase ^ k0 := Nat.pow_pos (by unfold vkAlgLimbBase; decide)
+  rw [Nat.gcd_mul_left, Nat.mul_div_mul_left _ _ hPowPos, Nat.mul_div_mul_left _ _ hPowPos]
+  exact ⟨rfl, rfl⟩
+
+private theorem vkSsi_jet_tan_mul_ok {n : Nat} {s : Int}
+    (hn : n ≤ 1048576) (hs : -1 ≤ s ∧ s ≤ 1) :
+    -1048576 ≤ s * (n : Int) ∧ s * (n : Int) ≤ 1048576 := by
+  have h : s = -1 ∨ s = 0 ∨ s = 1 := by omega
+  rcases h with rfl | rfl | rfl <;> omega
+
+private theorem vkSsi_jet_ofInt_nat_eq {x : BitVec 64} {n : Nat}
+    (hx : x.toNat = n) (hB : n ≤ 1048576) :
+    x = BitVec.ofInt 64 (n : Int) := by
+  apply BitVec.eq_of_toNat_eq; rw [hx, BitVec.toNat_ofInt]
+  have hlt : (n : Int) < ((2 ^ 64 : Nat) : Int) := by omega
+  rw [Int.emod_eq_of_lt (Int.natCast_nonneg _) hlt]; rfl
+
+private theorem vkSsi_wp_jet_nks_sgn {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost}
+    {m : Mem 64} {tmpPtr : BitVec 64} {st : VkAlgArenaState} {n : VkAlgNumModel}
+    {val : Int} {F : Mem 64 → Prop} {k : Tup Val [i64] → Expr Val Cont rs}
+    (hIn : VkSsiNumInArena st n) (hVal : vkAlgNumVal st.limbs n = val)
+    (hm : (VkSsiNumAt (tmpPtr + BitVec.ofNat 64 (32 * 7)) n ⋆ F) m)
+    (hk : wp Γ Q X (k (BitVec.ofInt 64 (vkAlgIntSign (-val)), ())) m) :
+    wp Γ Q X
+      (Expr.group (fun _ => Blocks.cons k Blocks.nil) fun Js =>
+        Expr.let_ { sig := [i32], code := OpCode.sext 32 64,
+                    args := (Arg.imm (7#32), ()) } fun a =>
+        Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
+                    args := (Arg.var a.fst, Arg.imm 32, ()) } fun b =>
+        Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
+                    args := (Arg.var tmpPtr, Arg.var b.fst, ()) } fun c =>
+        Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
+                    args := (Arg.var c.fst, Arg.imm 8, ()) } fun d =>
+        Expr.load i64 (Arg.var d.fst) fun ld =>
+        Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
+                    args := (Arg.var ld, Arg.imm 0, ()) } fun cmp =>
+        Expr.jnz (Arg.var cmp.fst) (Expr.jump Js.fst (Arg.imm (0 : BitVec 64), ()))
+          (Expr.group (fun _ =>
+              Blocks.cons (fun (p : Tup Val [i64]) => Expr.jump Js.fst (Arg.var p.fst, ()))
+                Blocks.nil) fun Js2 =>
+            Expr.let_ { sig := [i32], code := OpCode.sext 32 64,
+                        args := (Arg.imm (7#32), ()) } fun a2 =>
+            Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
+                        args := (Arg.var a2.fst, Arg.imm 32, ()) } fun b2 =>
+            Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
+                        args := (Arg.var tmpPtr, Arg.var b2.fst, ()) } fun c2 =>
+            Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
+                        args := (Arg.var c2.fst, Arg.imm 16, ()) } fun d2 =>
+            Expr.load i64 (Arg.var d2.fst) fun ld2 =>
+            Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
+                        args := (Arg.var ld2, Arg.imm 1, ()) } fun cmp2 =>
+            Expr.jnz (Arg.var cmp2.fst)
+              (Expr.jump Js2.fst (Arg.imm (1 : BitVec 64), ()))
+              (Expr.let_ { sig := [i64], code := OpCode.neg i64,
+                           args := (Arg.imm (1 : BitVec 64), ()) } fun neg1 =>
+                Expr.jump Js2.fst (Arg.var neg1.fst, ())))) m := by
+  have hRo := vkSsiNumAt_to_ro hm
+  have hSgn := vkSsi_jet_sgn_of_num hIn.2
+  have hNegSign : vkAlgIntSign (-val) = -vkAlgIntSign val := by
+    unfold vkAlgIntSign; split <;> (try split) <;> (try split) <;> (try split) <;> omega
+  apply wp_join_group (ts := [i64]) (P := fun (v, ()) ml =>
+    ml = m ∧ v = BitVec.ofInt 64 (vkAlgIntSign (-val)))
+  · rintro _ ⟨v, ⟨⟩⟩ _ ⟨rfl, rfl⟩; apply vkSsi_wp_blk; exact hk
+  · intro Js hJs
+    apply vkSsi_wp_tmp_addr (idx := 7) (by decide); apply vkSsi_wp_add64
+    apply vkSsi_wp_load64 hRo.2.2.2.2.2.1; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
+    · intro h7z
+      have hl0 : n.len = 0 := by
+        simp only [CmpOp.evalBits, Arg.val] at h7z
+        have h := congrArg BitVec.toNat (of_decide_eq_true h7z)
+        rwa [vkSsi_bv64_ofNat_toNat hRo.2.1, show (0 : BitVec 64).toNat = 0 from rfl] at h
+      apply vkSsi_wp_jump
+      exact hJs _ m ⟨rfl, by rw [hNegSign, ← hVal, hSgn.1 hl0]; rfl⟩
+    intro h7nz
+    have hlnz : n.len ≠ 0 := fun h0 => by
+      simp only [CmpOp.evalBits, Arg.val, h0] at h7nz; exact of_decide_eq_false h7nz rfl
+    apply wp_join_group (ts := [i64]) (P := fun (v, ()) ml =>
+      ml = m ∧ v = BitVec.ofInt 64 (vkAlgIntSign (-val)))
+    · rintro _ ⟨v, ⟨⟩⟩ ml ⟨rfl, hv⟩
+      apply vkSsi_wp_blk; apply vkSsi_wp_jump; exact hJs _ ml ⟨rfl, hv⟩
+    · intro Js2 hJs2
+      apply vkSsi_wp_tmp_addr (idx := 7) (by decide); apply vkSsi_wp_add64
+      apply vkSsi_wp_load64 hRo.2.2.2.2.2.2.1; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
+      · intro h7neg
+        have hn1 : n.neg = 1 := by
+          simp only [CmpOp.evalBits, Arg.val] at h7neg
+          have h := congrArg BitVec.toNat (of_decide_eq_true h7neg)
+          rwa [vkSsi_bv64_ofNat_toNat hRo.2.2.1, show (1 : BitVec 64).toNat = 1 from rfl] at h
+        apply vkSsi_wp_jump
+        exact hJs2 _ m ⟨rfl, by rw [hNegSign, ← hVal, hSgn.2.1 hlnz hn1]; rfl⟩
+      · intro h7pos
+        have hne1 : n.neg ≠ 1 := fun h1 => by
+          simp only [CmpOp.evalBits, Arg.val, h1] at h7pos; exact of_decide_eq_false h7pos rfl
+        apply vkSsi_wp_neg64; apply vkSsi_wp_jump
+        exact hJs2 _ m ⟨rfl, by rw [hNegSign, ← hVal, hSgn.2.2 hlnz hne1]; decide⟩
+
+private theorem vkSsi_wp_jet_fl0 {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost}
+    {m : Mem 64} {f0 : Int} {k : Tup Val [i64] → Expr Val Cont rs}
+    (hk : wp Γ Q X (k (BitVec.ofNat 64 (if vkAlgIntSign f0 = 0 then 1 else 0), ())) m) :
+    wp Γ Q X
+      (Expr.group (fun _ => Blocks.cons k Blocks.nil) fun Jfl0 =>
+        Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
+                    args := (Arg.var (BitVec.ofInt 64 (vkAlgIntSign f0)), Arg.imm 0, ()) } fun b =>
+        Expr.jnz (Arg.var b.fst) (Expr.jump Jfl0.fst (Arg.imm 1, ()))
+          (Expr.jump Jfl0.fst (Arg.imm 0, ()))) m := by
+  apply wp_join_group (ts := [i64]) (P := fun (fl0Bv, ()) ml =>
+    ml = m ∧ fl0Bv = BitVec.ofNat 64 (if vkAlgIntSign f0 = 0 then 1 else 0))
+  · rintro _ ⟨v, ⟨⟩⟩ _ ⟨rfl, rfl⟩; apply vkSsi_wp_blk; exact hk
+  · intro Jfl0 hJfl0; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
+    · intro hFs0
+      have h0 : vkAlgIntSign f0 = 0 := by
+        simp only [CmpOp.evalBits, Arg.val] at hFs0
+        have h := congrArg BitVec.toInt (of_decide_eq_true hFs0)
+        have hsb : -1 ≤ vkAlgIntSign f0 ∧ vkAlgIntSign f0 ≤ 1 := by
+          unfold vkAlgIntSign; split <;> (try split) <;> omega
+        rw [vkSsi_jet_ofInt_toInt ⟨by omega, by omega⟩,
+          show (0 : BitVec 64).toInt = 0 by decide] at h; exact h
+      apply vkSsi_wp_jump; exact hJfl0 _ m ⟨rfl, by simp [h0]⟩
+    · intro hFsNe
+      have hne : vkAlgIntSign f0 ≠ 0 := fun h0 => by
+        simp only [CmpOp.evalBits, Arg.val, h0] at hFsNe; exact of_decide_eq_false hFsNe rfl
+      apply vkSsi_wp_jump; exact hJfl0 _ m ⟨rfl, by simp [hne]⟩
+
+private theorem vkSsi_wp_jet_ty_sign {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost}
+    {m : Mem 64} {monoBv vyBv : BitVec 64} {mono : Int} {vyNat : Nat}
+    {k : Tup Val [i64] → Expr Val Cont rs}
+    (hMonoBv : monoBv = BitVec.ofInt 64 mono) (hMonoBnd : -1 ≤ mono ∧ mono ≤ 1)
+    (hVyBv : vyBv = BitVec.ofInt 64 (vyNat : Int))
+    (hk : wp Γ Q X (k (BitVec.ofInt 64 (mono * (vyNat : Int)), ())) m) :
+    wp Γ Q X
+      (Expr.group (fun _ => Blocks.cons k Blocks.nil) fun Jty =>
+        Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.slt i64 Ty.bool rfl,
+                    args := (Arg.var monoBv, Arg.imm 0, ()) } fun b1 =>
+        Expr.jnz (Arg.var b1.fst)
+          (Expr.let_ { sig := [i64], code := OpCode.neg i64, args := (Arg.var vyBv, ()) } fun ny =>
+            Expr.jump Jty.fst (Arg.var ny.fst, ()))
+          (Expr.group (fun _ =>
+              Blocks.cons (fun (p : Tup Val [i64]) => Expr.jump Jty.fst (Arg.var p.fst, ()))
+                Blocks.nil) fun Jty2 =>
+            Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.sgt i64 Ty.bool rfl,
+                        args := (Arg.var monoBv, Arg.imm 0, ()) } fun b2 =>
+            Expr.jnz (Arg.var b2.fst) (Expr.jump Jty2.fst (Arg.var vyBv, ()))
+              (Expr.jump Jty2.fst (Arg.imm 0, ())))) m := by
+  apply wp_join_group (ts := [i64]) (P := fun (ty1, ()) ml =>
+    ml = m ∧ ty1 = BitVec.ofInt 64 (mono * (vyNat : Int)))
+  · rintro _ ⟨v, ⟨⟩⟩ _ ⟨rfl, rfl⟩; apply vkSsi_wp_blk; exact hk
+  · intro Jty hJty; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
+    · intro hMLt
+      have hMNeg : mono = -1 := by
+        simp only [CmpOp.evalBits, Arg.val, hMonoBv] at hMLt
+        have h := of_decide_eq_true hMLt
+        rw [vkSsi_jet_ofInt_toInt ⟨by omega, by omega⟩,
+          show (0 : BitVec 64).toInt = 0 by decide] at h; omega
+      apply vkSsi_wp_neg64; apply vkSsi_wp_jump
+      exact hJty _ m ⟨rfl, by dsimp only [Arg.val]; rw [hMNeg, hVyBv, ← BitVec.ofInt_neg]; simp⟩
+    intro hMGe
+    have hMNonNeg : 0 ≤ mono := by
+      simp only [CmpOp.evalBits, Arg.val, hMonoBv] at hMGe
+      have h : ¬ (BitVec.ofInt 64 mono).toInt < (0 : BitVec 64).toInt := of_decide_eq_false hMGe
+      rw [vkSsi_jet_ofInt_toInt ⟨by omega, by omega⟩,
+        show (0 : BitVec 64).toInt = 0 by decide] at h; omega
+    apply wp_join_group (ts := [i64]) (P := fun (ty2, ()) ml =>
+      ml = m ∧ ty2 = BitVec.ofInt 64 (mono * (vyNat : Int)))
+    · rintro _ ⟨v, ⟨⟩⟩ ml ⟨rfl, hv⟩; apply vkSsi_wp_blk; apply vkSsi_wp_jump
+      exact hJty _ ml ⟨rfl, hv⟩
+    · intro Jty2 hJty2; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
+      · intro hMGt
+        have hMPos : mono = 1 := by
+          simp only [CmpOp.evalBits, Arg.val, hMonoBv] at hMGt
+          have h := of_decide_eq_true hMGt
+          rw [vkSsi_jet_ofInt_toInt ⟨by omega, by omega⟩,
+            show (0 : BitVec 64).toInt = 0 by decide] at h; omega
+        apply vkSsi_wp_jump; exact hJty2 _ m ⟨rfl, by rw [hMPos, Int.one_mul]; exact hVyBv⟩
+      · intro hMLe
+        have hMZero : mono = 0 := by
+          simp only [CmpOp.evalBits, Arg.val, hMonoBv] at hMLe
+          have h : ¬ (0 : BitVec 64).toInt < (BitVec.ofInt 64 mono).toInt := of_decide_eq_false hMLe
+          rw [vkSsi_jet_ofInt_toInt ⟨by omega, by omega⟩,
+            show (0 : BitVec 64).toInt = 0 by decide] at h; omega
+        apply vkSsi_wp_jump; exact hJty2 _ m ⟨rfl, by rw [hMZero, Int.zero_mul]; rfl⟩
+
+private theorem vkSsi_wp_jet_lim_hi {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost}
+    {m : Mem 64} {arenaPtr limbsPtr tmpPtr rBv bBv k0Bv : BitVec 64}
+    {st : VkAlgArenaState} {n : VkAlgNumModel} {F : Mem 64 → Prop}
+    {k : Tup Val [i64] → Expr Val Cont rs}
+    (hwf : st.Wf) (hLen : st.len ≤ vkAlgMaxCount) (hIn : VkSsiNumInArena st n)
+    (hN64 : n.len < 2 ^ 64) (hR : rBv = BitVec.ofNat 64 (n.len - k0Bv.toNat))
+    (hB : bBv = BitVec.ofNat 64 n.off + k0Bv)
+    (hm : (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr st ⋆ F) m)
+    (hk : wp Γ Q X (k (BitVec.ofNat 64 (if n.len - k0Bv.toNat = 2 then
+      st.limbs.getD (n.off + k0Bv.toNat + 1) 0 else 0), ())) m) :
+    wp Γ Q X
+      (Expr.group (fun _ => Blocks.cons k Blocks.nil) fun Jh =>
+        Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
+                    args := (Arg.var rBv, Arg.imm 2, ()) } fun cmp =>
+        Expr.jnz (Arg.var cmp.fst)
+          (Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
+                       args := (Arg.var bBv, Arg.imm 1, ()) } fun b1 =>
+            Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
+                        args := (Arg.var b1.fst, Arg.imm 8, ()) } fun o =>
+            Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
+                        args := (Arg.var limbsPtr, Arg.var o.fst, ()) } fun a =>
+            Expr.load i64 (Arg.var a.fst) fun ld => Expr.jump Jh.fst (Arg.var ld, ()))
+          (Expr.jump Jh.fst (Arg.imm 0, ()))) m := by
+  apply wp_join_group (ts := [i64]) (P := fun (hBv, ()) ml =>
+    ml = m ∧ hBv = BitVec.ofNat 64 (if n.len - k0Bv.toNat = 2 then
+      st.limbs.getD (n.off + k0Bv.toNat + 1) 0 else 0))
+  · rintro _ ⟨v, ⟨⟩⟩ _ ⟨rfl, rfl⟩; apply vkSsi_wp_blk; exact hk
+  · intro Jh hJh; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
+    · intro hR2
+      have hr2 := vkSsi_jet_r_eq2 (by omega) hR hR2
+      have hB1 := vkSsi_jet_off_add1_toNat (off := n.off) (kBv := k0Bv)
+        (by have := hIn.1; omega) hLen
+      apply vkSsi_wp_add64; rw [hB]
+      apply vkSsi_wp_jet_load_lim_idx (by dsimp only [Arg.val]; rw [hB1]; have := hIn.1; omega)
+        hwf hm
+      apply vkSsi_wp_jump; exact hJh _ m ⟨rfl, by dsimp only [Arg.val]; rw [hB1, hr2]; rfl⟩
+    · intro hRNe2
+      have hrNe2 : n.len - k0Bv.toNat ≠ 2 := fun h2 => by
+        simp only [CmpOp.evalBits, Arg.val] at hRNe2
+        have hNe := of_decide_eq_false hRNe2; rw [hR, h2] at hNe; exact hNe rfl
+      apply vkSsi_wp_jump; exact hJh _ m ⟨rfl, by simp [hrNe2]⟩
+
+private theorem vkSsi_wp_jet_gcd_core {Γ : Env} {Q : Cont [i64]} {X : XPost}
+    {m : Mem 64} {vxInit vyInit : BitVec 64} {k0 : Nat} {fv fu : Int}
+    {k : Val i64 → Val i64 → Expr Val Cont [i64]}
+    (hvxNe : vxInit ≠ 0#64)
+    (hStripX : fv.natAbs = vkAlgLimbBase ^ k0 * vxInit.toNat)
+    (hStripY : fu.natAbs = vkAlgLimbBase ^ k0 * vyInit.toNat)
+    (hFail6 : Q (6#64, ()) m)
+    (hk : ∀ vx1 vy1 : BitVec 64,
+      vx1.toNat = fv.natAbs / Nat.gcd fv.natAbs fu.natAbs →
+      vy1.toNat = fu.natAbs / Nat.gcd fv.natAbs fu.natAbs →
+      vx1.toNat ≤ vkSsiMaxTan.toNat → vy1.toNat ≤ vkSsiMaxTan.toNat →
+      wp Γ Q X (k vx1 vy1) m) :
+    wp Γ Q X
+      (Expr.group (sig := [[i64, i64]])
+        (fun Js => Blocks.cons (fun p =>
+          Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ne i64 Ty.bool rfl,
+                      args := (Arg.var p.2.1, Arg.imm 0, ()) } fun b =>
+          Expr.jnz (Arg.var b.fst)
+            (Expr.let_ { sig := [i64, i64], code := OpCode.udiv 64,
+                         args := (Arg.var p.fst, Arg.var p.2.1, ()) } fun gq =>
+              Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
+                          args := (Arg.var gq.fst, Arg.var p.2.1, ()) } fun pr =>
+              Expr.let_ { sig := [i64, i64], code := OpCode.sub i64,
+                          args := (Arg.var p.fst, Arg.var pr.fst, ()) } fun gr =>
+              Expr.jump Js.1 (Arg.var p.2.1, Arg.var gr.fst, ()))
+            (Expr.let_ { sig := [i64, i64], code := OpCode.udiv 64,
+                         args := (Arg.var vxInit, Arg.var p.fst, ()) } fun vx1 =>
+              Expr.let_ { sig := [i64, i64], code := OpCode.udiv 64,
+                          args := (Arg.var vyInit, Arg.var p.fst, ()) } fun vy1 =>
+              Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ugt i64 Ty.bool rfl,
+                          args := (Arg.var vx1.fst, Arg.imm 1048576, ()) } fun bx =>
+              Expr.jnz (Arg.var bx.fst) (Expr.ret (Arg.imm 6, ()))
+                (Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ugt i64 Ty.bool rfl,
+                             args := (Arg.var vy1.fst, Arg.imm 1048576, ()) } fun by_ =>
+                  Expr.jnz (Arg.var by_.fst) (Expr.ret (Arg.imm 6, ()))
+                    (k vx1.fst vy1.fst)))) Blocks.nil)
+        (fun Js => Expr.jump Js.1 (Arg.var vxInit, Arg.var vyInit, ()))) m := by
+  floop_inv (inv := fun (gaBv, gbBv, ()) ml =>
+      ml = m ∧ gaBv ≠ 0#64 ∧
+      Nat.gcd gaBv.toNat gbBv.toNat = Nat.gcd vxInit.toNat vyInit.toNat)
+    (μ := fun (_, gbBv, ()) => gbBv.toNat)
+  · fjump; exact ⟨rfl, hvxNe, rfl⟩
+  rename_i ihG hgaNe hGcdInv
+  apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
+  · intro hGbNe
+    simp only [CmpOp.evalBits, Arg.val] at hGbNe
+    have hgbNe : gbBv ≠ 0#64 := of_decide_eq_true hGbNe
+    have hRem := vkSsi_gcd_rem_eq (a := gaBv) hgbNe
+    apply vkSsi_wp_udiv64 hgbNe; apply vkSsi_wp_mul64; apply vkSsi_wp_sub64; apply vkSsi_wp_jump
+    exact ihG (gbBv, gaBv - (gaBv / gbBv) * gbBv, ()) m (by dsimp only; exact hRem.2)
+      ⟨rfl, hgbNe, by dsimp only; rw [hRem.1, Nat.gcd_comm, ← Nat.gcd_rec, Nat.gcd_comm, hGcdInv]⟩
+  intro hGb0
+  have hgb0 : gbBv.toNat = 0 := by
+    simp only [CmpOp.evalBits, Arg.val] at hGb0
+    have h := congrArg BitVec.toNat (Classical.byContradiction (of_decide_eq_false hGb0))
+    rwa [show (0 : BitVec 64).toNat = 0 from rfl] at h
+  rw [hgb0, Nat.gcd_zero_right] at hGcdInv
+  apply vkSsi_wp_udiv64 hgaNe; apply vkSsi_wp_udiv64 hgaNe
+  apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; exact hFail6
+  intro hVxLe
+  apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; exact hFail6
+  intro hVyLe
+  have hVxB : (vxInit / gaBv).toNat ≤ vkSsiMaxTan.toNat :=
+    vkSsi_ugt_false (by simpa [CmpOp.evalBits] using hVxLe)
+  have hVyB : (vyInit / gaBv).toNat ≤ vkSsiMaxTan.toNat :=
+    vkSsi_ugt_false (by simpa [CmpOp.evalBits] using hVyLe)
+  have hCancel := vkSsi_jet_gcd_cancel k0 vxInit.toNat vyInit.toNat
+  rw [← hStripX, ← hStripY] at hCancel
+  exact hk (vxInit / gaBv) (vyInit / gaBv)
+    (by rw [BitVec.toNat_udiv, hGcdInv]; exact hCancel.1.symm)
+    (by rw [BitVec.toNat_udiv, hGcdInv]; exact hCancel.2.symm) hVxB hVyB
+
+private theorem vkSsi_wp_jet_k0_loop {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost}
+    {m : Mem 64} {arenaPtr limbsPtr tmpPtr : BitVec 64} {st : VkAlgArenaState}
+    {n2 n1 : VkAlgNumModel} {F : Mem 64 → Prop} {k : Tup Val [i64] → Expr Val Cont rs}
+    (hwf : st.Wf) (hLen : st.len ≤ vkAlgMaxCount)
+    (hIn2 : VkSsiNumInArena st n2) (hIn1 : VkSsiNumInArena st n1)
+    (hL2_64 : n2.len < 2 ^ 64) (hL1_64 : n1.len < 2 ^ 64)
+    (hm : (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr st ⋆ F) m)
+    (hk : ∀ k0Bv : BitVec 64, k0Bv.toNat ≤ n2.len → k0Bv.toNat ≤ n1.len →
+      (∀ j, j < k0Bv.toNat →
+        st.limbs.getD (n2.off + j) 0 = 0 ∧ st.limbs.getD (n1.off + j) 0 = 0) →
+      wp Γ Q X (k (k0Bv, ())) m) :
+    wp Γ Q X
+      (Expr.group (sig := [[i64]])
+        (fun Js => Blocks.cons (fun p =>
+          Expr.group (sig := [[]])
+            (fun _ => Blocks.cons (fun _ => k p) Blocks.nil)
+            (fun Jex =>
+              Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ult i64 Ty.bool rfl,
+                          args := (Arg.var p.fst, Arg.var (BitVec.ofNat 64 n2.len), ()) } fun b1 =>
+              Expr.jnz (Arg.var b1.fst)
+                (Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ult i64 Ty.bool rfl,
+                             args := (Arg.var p.fst, Arg.var (BitVec.ofNat 64 n1.len), ()) }
+                   fun b2 =>
+                 Expr.jnz (Arg.var b2.fst)
+                   (Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
+                                args := (Arg.var (BitVec.ofNat 64 n2.off), Arg.var p.fst, ()) }
+                      fun ox =>
+                    Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
+                                args := (Arg.var ox.fst, Arg.imm 8, ()) } fun mo =>
+                    Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
+                                args := (Arg.var limbsPtr, Arg.var mo.fst, ()) } fun ax =>
+                    Expr.load i64 (Arg.var ax.fst) fun lx =>
+                    Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
+                                args := (Arg.var lx, Arg.imm 0, ()) } fun b3 =>
+                    Expr.jnz (Arg.var b3.fst)
+                      (Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
+                                   args := (Arg.var (BitVec.ofNat 64 n1.off), Arg.var p.fst, ()) }
+                         fun oy =>
+                       Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
+                                   args := (Arg.var oy.fst, Arg.imm 8, ()) } fun my =>
+                       Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
+                                   args := (Arg.var limbsPtr, Arg.var my.fst, ()) } fun ay =>
+                       Expr.load i64 (Arg.var ay.fst) fun ly =>
+                       Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
+                                   args := (Arg.var ly, Arg.imm 0, ()) } fun b4 =>
+                       Expr.jnz (Arg.var b4.fst)
+                         (Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
+                                      args := (Arg.var p.fst, Arg.imm 1, ()) } fun kn =>
+                          Expr.jump Js.1 (Arg.var kn.fst, ()))
+                         (Expr.jump Jex.1 ()))
+                      (Expr.jump Jex.1 ()))
+                   (Expr.jump Jex.1 ()))
+                (Expr.jump Jex.1 ()))) Blocks.nil)
+        (fun Js => Expr.jump Js.1 (Arg.imm 0, ()))) m := by
+  floop_inv
+    (inv := fun (k0Bv, ()) ml =>
+      ml = m ∧ k0Bv.toNat ≤ n2.len ∧ k0Bv.toNat ≤ n1.len ∧
+      ∀ j, j < k0Bv.toNat →
+        st.limbs.getD (n2.off + j) 0 = 0 ∧ st.limbs.getD (n1.off + j) 0 = 0)
+    (μ := fun (k0Bv, ()) => n2.len - k0Bv.toNat)
+  · fjump; exact ⟨rfl, Nat.zero_le _, Nat.zero_le _, fun _ h => by cases h⟩
+  rename_i ihT hk2Le hk1Le hk0Z
+  apply wp_join_group (ts := []) (P := fun () ml => ml = m)
+  · rintro _ ⟨⟩ m rfl; apply vkSsi_wp_blk; exact hk k0Bv hk2Le hk1Le hk0Z
+  · intro Jex hJex
+    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
+    · intro hK2Lt
+      have hk2Lt : k0Bv.toNat < n2.len := by
+        simp only [CmpOp.evalBits, Arg.val] at hK2Lt
+        have h := vkSsi_ult_true hK2Lt; rwa [vkSsi_bv64_ofNat_toNat hL2_64] at h
+      apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
+      · intro hK1Lt
+        have hk1Lt : k0Bv.toNat < n1.len := by
+          simp only [CmpOp.evalBits, Arg.val] at hK1Lt
+          have h := vkSsi_ult_true hK1Lt; rwa [vkSsi_bv64_ofNat_toNat hL1_64] at h
+        have hBxN := vkSsi_jet_off_add_toNat (off := n2.off) (kBv := k0Bv)
+          (by have := hIn2.1; omega) hLen
+        have hByN := vkSsi_jet_off_add_toNat (off := n1.off) (kBv := k0Bv)
+          (by have := hIn1.1; omega) hLen
+        apply vkSsi_wp_add64
+        apply vkSsi_wp_jet_load_lim_idx
+          (by dsimp only [Arg.val]; rw [hBxN]; have := hIn2.1; omega) hwf hm
+        apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
+        · intro hLx0
+          have hlx0 : st.limbs.getD (n2.off + k0Bv.toNat) 0 = 0 := by
+            simp only [CmpOp.evalBits, Arg.val] at hLx0
+            have h := congrArg BitVec.toNat (of_decide_eq_true hLx0)
+            have hlt : st.limbs.getD (n2.off + k0Bv.toNat) 0 < vkAlgLimbBase :=
+              hIn2.2.2.2.2.2.1 k0Bv.toNat hk2Lt
+            rw [hBxN, vkSsi_bv64_ofNat_toNat (by unfold vkAlgLimbBase at hlt; omega),
+              show (0 : BitVec 64).toNat = 0 from rfl] at h; exact h
+          apply vkSsi_wp_add64
+          apply vkSsi_wp_jet_load_lim_idx
+            (by dsimp only [Arg.val]; rw [hByN]; have := hIn1.1; omega) hwf hm
+          apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
+          · intro hLy0
+            have hly0 : st.limbs.getD (n1.off + k0Bv.toNat) 0 = 0 := by
+              simp only [CmpOp.evalBits, Arg.val] at hLy0
+              have h := congrArg BitVec.toNat (of_decide_eq_true hLy0)
+              have hlt : st.limbs.getD (n1.off + k0Bv.toNat) 0 < vkAlgLimbBase :=
+                hIn1.2.2.2.2.2.1 k0Bv.toNat hk1Lt
+              rw [hByN, vkSsi_bv64_ofNat_toNat (by unfold vkAlgLimbBase at hlt; omega),
+                show (0 : BitVec 64).toNat = 0 from rfl] at h; exact h
+            have hkAdd1 : (k0Bv + 1#64).toNat = k0Bv.toNat + 1 :=
+              vkSsi_bv64_add1_toNat (x := k0Bv) (by omega)
+            apply vkSsi_wp_add64; apply vkSsi_wp_jump
+            exact ihT (k0Bv + 1#64, ()) m (by dsimp only [Arg.val]; rw [hkAdd1]; omega)
+              ⟨rfl, by dsimp only [Arg.val]; rw [hkAdd1]; omega,
+               by dsimp only [Arg.val]; rw [hkAdd1]; omega,
+               fun j hj => by
+                 dsimp only [Arg.val] at hj; rw [hkAdd1] at hj
+                 by_cases hjeq : j = k0Bv.toNat
+                 · subst hjeq; exact ⟨hlx0, hly0⟩
+                 · exact hk0Z j (by omega)⟩
+          · intro _; apply vkSsi_wp_jump; exact hJex () m rfl
+        · intro _; apply vkSsi_wp_jump; exact hJex () m rfl
+      · intro _; apply vkSsi_wp_jump; exact hJex () m rfl
+    · intro _; apply vkSsi_wp_jump; exact hJex () m rfl
+
+/-- 14. [Tier 1, EXPORT] `brep_vkssi_eval_poly2_jet` exact 2nd-order curvature-jet eval WP. -/
 public theorem brep_vkssi_eval_poly2_jet_wp (Γ : Env)
     (hEval : Γ.Has "brep_vkssi_eval_deriv_hom" brepVkSsiEvalDerivHomSpec)
     (hAddSub : Γ.Has "brep_vkssi_bi_add_sub" brepVkSsiBiAddSubSpec)
@@ -1337,17 +1094,14 @@ public theorem brep_vkssi_eval_poly2_jet_wp (Γ : Env)
       Func.wp Γ brep_vkssi_eval_poly2_jet.body xs m Q X := by
   dsimp [brep_vkssi_eval_poly2_jet]
   rintro ⟨arenaPtr, fPtr, ptPtr, jetPtr, ⟨⟩⟩ m Q X
-    (⟨hNull, hQ3⟩ | ⟨_, _, _, _, limbsPtr, tmpPtr, st, R, _, _, hm0, hRoR, hQ⟩)
-  · unfold Func.wp brep_vkssi_eval_poly2_jet_body
-    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; apply vkSsi_wp_ret1; exact hQ3
-    intro h1
-    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; apply vkSsi_wp_ret1; exact hQ3
-    intro h2
-    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; apply vkSsi_wp_ret1; exact hQ3
-    intro h3
-    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; apply vkSsi_wp_ret1; exact hQ3
-    intro h4
-    exfalso; simp only [CmpOp.evalBits, Arg.val] at h1 h2 h3 h4
+    (⟨hNull, hQ3⟩ | ⟨_, _, _, _, limbsPtr, tmpPtr, lenU, lenV, poly, pt, st, R,
+      _, _, hm0, hRoR, hQ⟩)
+  · change wp Γ Q X (brep_vkssi_eval_poly2_jet_body Val Cont (arenaPtr, fPtr, ptPtr, jetPtr, ())) m
+    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; exact hQ3
+    intro h1; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; exact hQ3
+    intro h2; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; exact hQ3
+    intro h3; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; exact hQ3
+    intro h4; exfalso; simp only [CmpOp.evalBits, Arg.val] at h1 h2 h3 h4
     rcases hNull with rfl | rfl | rfl | rfl <;>
       first | exact of_decide_eq_false h1 rfl | exact of_decide_eq_false h2 rfl
             | exact of_decide_eq_false h3 rfl | exact of_decide_eq_false h4 rfl
@@ -1359,60 +1113,70 @@ public theorem brep_vkssi_eval_poly2_jet_wp (Γ : Env)
     obtain ⟨hLdLim, _, _, hLdTmp⟩ :=
       vkSsiArenaHdr_loads (fperm% hArOpen : (array64 arenaPtr _ ⋆ _) m)
     obtain ⟨hPolyR, hPtR⟩ := hRoR mR hRm
-    have ⟨cPtr, lenU, lenV, strideU, grid, _, _, _, _, hLdC, hLdLu, hLdLv, hLdSu, _⟩ := hPolyR
-    have ⟨unBv, vnBv, udBv, vdBv, hLdUn, hLdUd, hLdVn, hLdVd⟩ := hPtR
-    have hFail3 : Q (3#64, ()) m :=
-      hQ 3#64 st m (Or.inr (Or.inl rfl)) hwf0 (vkSsiArenaExtends_refl st) hm0
-    have hFail6 : Q (6#64, ()) m :=
-      hQ 6#64 st m (Or.inr (Or.inr (Or.inr rfl))) hwf0 (vkSsiArenaExtends_refl st) hm0
+    have ⟨cPtr, strideU, grid, _, _, _, _, _, _, hLdC, hLdLu, hLdLv, hLdSu, _⟩ := hPolyR
+    have ⟨hunI, hud64, hvnI, hvd64, hLdUn, hLdUd, hLdVn, hLdVd⟩ := hPtR
+    have hFail3 := hQ 3#64 st m (Or.inr (Or.inl rfl)) hwf0 (vkSsiArenaExtends_refl st)
+      (fun hc => by cases hc) (fun _ => hm0)
+    have hFail6 := hQ 6#64 st m (Or.inr (Or.inr (Or.inr rfl))) hwf0 (vkSsiArenaExtends_refl st)
+      (fun hc => by cases hc) (fun _ => hm0)
     have hEqM : (Eq mR ⋆ _) m := fperm% hmEq
-    unfold Func.wp brep_vkssi_eval_poly2_jet_body
-    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; apply vkSsi_wp_ret1; exact hFail3
-    intro _; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; apply vkSsi_wp_ret1; exact hFail3
-    intro _; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; apply vkSsi_wp_ret1; exact hFail3
-    intro _; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; apply vkSsi_wp_ret1; exact hFail3
+    change wp Γ Q X (brep_vkssi_eval_poly2_jet_body Val Cont (arenaPtr, fPtr, ptPtr, jetPtr, ())) m
+    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · (intro _; exact hFail3)
+    intro _; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · (intro _; exact hFail3)
+    intro _; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · (intro _; exact hFail3)
+    intro _; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · (intro _; exact hFail3)
     intro _; apply vkSsi_wp_load64 hLdLim
-    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; apply vkSsi_wp_ret1; exact hFail3
+    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; exact hFail3
     intro _; apply vkSsi_wp_add64; apply vkSsi_wp_load64 hLdTmp
-    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; apply vkSsi_wp_ret1; exact hFail3
+    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; exact hFail3
     intro _; apply vkSsi_wp_load64 (loadVal_frame hEqM hLdC)
-    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; apply vkSsi_wp_ret1; exact hFail3
+    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; exact hFail3
     intro _; apply vkSsi_wp_add64; apply vkSsi_wp_load64 (loadVal_frame hEqM hLdLu)
-    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; apply vkSsi_wp_ret1; exact hFail6
+    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · (intro _; exact hFail6)
     intro _; apply vkSsi_wp_add64; apply vkSsi_wp_load64 (loadVal_frame hEqM hLdLv)
-    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; apply vkSsi_wp_ret1; exact hFail6
+    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · (intro _; exact hFail6)
     intro _; apply vkSsi_wp_add64; apply vkSsi_wp_load64 (loadVal_frame hEqM hLdSu)
-    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; apply vkSsi_wp_ret1; exact hFail6
+    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · (intro _; exact hFail6)
     intro _; apply vkSsi_wp_add64; apply vkSsi_wp_load64 (loadVal_frame hEqM hLdLu)
     apply vkSsi_wp_add64; apply vkSsi_wp_load64 (loadVal_frame hEqM hLdSu)
-    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; apply vkSsi_wp_ret1; exact hFail6
+    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · (intro _; exact hFail6)
     intro _; apply vkSsi_wp_add64; apply vkSsi_wp_load64 (loadVal_frame hEqM hLdUd)
-    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; apply vkSsi_wp_ret1; exact hFail3
-    intro _; apply vkSsi_wp_add64; apply vkSsi_wp_load64 (loadVal_frame hEqM hLdVd)
-    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; apply vkSsi_wp_ret1; exact hFail3
-    intro _; apply vkSsi_wp_add64; apply vkSsi_wp_load64 (loadVal_frame hEqM hLdUd)
-    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; apply vkSsi_wp_ret1; exact hFail3
-    intro _; apply vkSsi_wp_add64; apply vkSsi_wp_load64 (loadVal_frame hEqM hLdVd)
-    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; apply vkSsi_wp_ret1; exact hFail3
-    intro _; apply vkSsi_wp_load64 (loadVal_frame hEqM hLdUn); apply vkSsi_wp_add64
-    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; apply vkSsi_wp_ret1; exact hFail3
-    intro _; apply vkSsi_wp_add64; apply vkSsi_wp_load64 (loadVal_frame hEqM hLdVn)
-    apply vkSsi_wp_add64
-    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; apply vkSsi_wp_ret1; exact hFail3
-    intro _
+    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; exact hFail3
+    intro hUdNe0
+    have hudPos : 1 ≤ pt.uDen := Nat.pos_of_ne_zero fun h0 => by
+      simp only [CmpOp.evalBits, Arg.val] at hUdNe0
+      exact of_decide_eq_false hUdNe0 (by rw [h0]; rfl)
+    apply vkSsi_wp_add64; apply vkSsi_wp_load64 (loadVal_frame hEqM hLdVd)
+    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; exact hFail3
+    intro hVdNe0
+    have hvdPos : 1 ≤ pt.vDen := Nat.pos_of_ne_zero fun h0 => by
+      simp only [CmpOp.evalBits, Arg.val] at hVdNe0
+      exact of_decide_eq_false hVdNe0 (by rw [h0]; rfl)
+    apply vkSsi_wp_add64; apply vkSsi_wp_load64 (loadVal_frame hEqM hLdUd)
+    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; exact hFail3
+    intro hUdLe
+    have hudLeMax : pt.uDen ≤ vkSsiMaxCoordNat := by
+      have h := vkSsi_ugt_false (by simpa [CmpOp.evalBits] using hUdLe)
+      rwa [vkSsi_bv64_ofNat_toNat hud64] at h
+    apply vkSsi_wp_add64; apply vkSsi_wp_load64 (loadVal_frame hEqM hLdVd)
+    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; exact hFail3
+    intro hVdLe
+    have hvdLeMax : pt.vDen ≤ vkSsiMaxCoordNat := by
+      have h := vkSsi_ugt_false (by simpa [CmpOp.evalBits] using hVdLe)
+      rwa [vkSsi_bv64_ofNat_toNat hvd64] at h
+    apply vkSsi_wp_load64 (loadVal_frame hEqM hLdUn); apply vkSsi_wp_add64
+    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; exact hFail3
+    intro hUnOk; have hunCoord := vkSsi_jet_coord_ok hunI (by simpa [CmpOp.evalBits] using hUnOk)
+    apply vkSsi_wp_add64; apply vkSsi_wp_load64 (loadVal_frame hEqM hLdVn); apply vkSsi_wp_add64
+    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; exact hFail3
+    intro hVnOk; have hvnCoord := vkSsi_jet_coord_ok hvnI (by simpa [CmpOp.evalBits] using hVnOk)
     have hSp6 := vkSsi_jet_split6 (fperm% [VkSsiArenaAt] hmEq)
-    let t0 := tmpPtr + BitVec.ofNat 64 (32 * 0)
-    let t1 := tmpPtr + BitVec.ofNat 64 (32 * 1)
-    let t2 := tmpPtr + BitVec.ofNat 64 (32 * 2)
-    let t3 := tmpPtr + BitVec.ofNat 64 (32 * 3)
-    let t4 := tmpPtr + BitVec.ofNat 64 (32 * 4)
-    let t5 := tmpPtr + BitVec.ofNat 64 (32 * 5)
-    let t6 := tmpPtr + BitVec.ofNat 64 (32 * 6)
-    let t7 := tmpPtr + BitVec.ofNat 64 (32 * 7)
+    let t0 := tmpPtr + BitVec.ofNat 64 (32 * 0); let t1 := tmpPtr + BitVec.ofNat 64 (32 * 1)
+    let t2 := tmpPtr + BitVec.ofNat 64 (32 * 2); let t3 := tmpPtr + BitVec.ofNat 64 (32 * 3)
+    let t4 := tmpPtr + BitVec.ofNat 64 (32 * 4); let t5 := tmpPtr + BitVec.ofNat 64 (32 * 5)
+    let t6 := tmpPtr + BitVec.ofNat 64 (32 * 6); let t7 := tmpPtr + BitVec.ofNat 64 (32 * 7)
     let t8 := tmpPtr + BitVec.ofNat 64 (32 * 8)
-    have hToSlot := @vkSsiNumAt_to_slot_sep
-    have hTr := @vkSsiArenaExtends_trans
-    have hExtN := @vkSsiNumInArena_extends
+    have hTr := @vkSsiArenaExtends_trans; have hExtN := @vkSsiNumInArena_extends
     have hExtP := @vkSsiPoly2RoAt_extends
     let eDeriv := @vkSsi_wp_eval_deriv_call Γ Q X arenaPtr fPtr ptPtr limbsPtr tmpPtr
     let bMul := @vkSsi_wp_bi_mul_to Γ Q X arenaPtr limbsPtr tmpPtr
@@ -1421,115 +1185,120 @@ public theorem brep_vkssi_eval_poly2_jet_wp (Γ : Env)
         (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr stX ⋆ VkSsiWordSlots jetPtr 8 ⋆
          VkSsiNumSlot t0 ⋆ VkSsiNumSlot t1 ⋆ VkSsiNumSlot t2 ⋆
          VkSsiNumSlot t3 ⋆ VkSsiNumSlot t4 ⋆ VkSsiNumSlot t5 ⋆
-         VkSsiWordSlots (tmpPtr + 192#64) 40 ⋆ Eq mR) mX → Q (5#64, ()) mX := by
-      intro stX mX hwfX hextX hmX
-      have hJ := vkSsi_jet_join6 (fperm% hmX)
-      exact hQ 5#64 stX mX (Or.inr (Or.inr (Or.inl rfl))) hwfX hextX
-        (vkSsi_sep_eq_to_pred hRm (fperm% [VkSsiArenaAt] hJ))
-    -- 6 eval_deriv_hom calls
+         VkSsiWordSlots (tmpPtr + 192#64) 40 ⋆ Eq mR) mX → Q (5#64, ()) mX :=
+      fun stX mX hwfX hextX hmX =>
+      hQ 5#64 stX mX (Or.inr (Or.inr (Or.inl rfl))) hwfX hextX (fun hc => by cases hc)
+        (fun _ => vkSsi_sep_eq_to_pred hRm (fperm% [VkSsiArenaAt] (vkSsi_jet_join6 (fperm% hmX))))
+    have hud63 : pt.uDen < 2 ^ 63 := by unfold vkSsiMaxCoordNat at hudLeMax; omega
+    have hvd63 : pt.vDen < 2 ^ 63 := by unfold vkSsiMaxCoordNat at hvdLeMax; omega
     apply vkSsi_wp_add64; apply vkSsi_wp_load64 hLdTmp
     apply vkSsi_wp_tmp_addr (idx := 0) (by decide)
-    apply eDeriv (outPtr := t0) (st := st) (mR := mR) hEval (by decide) (by decide) hPolyR hPtR
-      (fperm% hSp6) (fun s' m' hw' he' h' => hCap6 s' m' hw' he' (fperm% h'))
-    intro s1 m1 n0 hw1 he1 hIn0 h1
+    apply eDeriv (outPtr := t0) (st := st) (mR := mR) hEval (by decide) (by decide)
+      hudPos hud63 hvdPos hvd63 hPolyR hPtR (fperm% hSp6)
+      (fun s' m' hw' he' h' => hCap6 s' m' hw' he' (fperm% h'))
+    intro s1 m1 n0 hw1 he1 hIn0 hV0 h1
     apply vkSsi_wp_tmp_addr (idx := 1) (by decide)
     apply eDeriv (outPtr := t1) (st := s1) (mR := mR) hEval (by decide) (by decide)
-      (hExtP hwf0 hw1 he1 hPolyR) hPtR (fperm% h1)
+      hudPos hud63 hvdPos hvd63 (hExtP hwf0 hw1 he1 hPolyR) hPtR (fperm% h1)
       (fun s' m' hw' he' h' =>
         hCap6 s' m' hw' (hTr he1 he') (fperm% (vkSsi_jet_slot t0 n0 (fperm% h'))))
-    intro s2 m2 n1 hw2 he2 hIn1 h2; have he02 := hTr he1 he2
+    intro s2 m2 n1 hw2 he2 hIn1 hV1 h2; have he02 := hTr he1 he2
     apply vkSsi_wp_tmp_addr (idx := 2) (by decide)
     apply eDeriv (outPtr := t2) (st := s2) (mR := mR) hEval (by decide) (by decide)
-      (hExtP hwf0 hw2 he02 hPolyR) hPtR (fperm% h2)
+      hudPos hud63 hvdPos hvd63 (hExtP hwf0 hw2 he02 hPolyR) hPtR (fperm% h2)
       (fun s' m' hw' he' h' => hCap6 s' m' hw' (hTr he02 he')
         (fperm% (vkSsi_jet_slot t1 n1 (fperm% (vkSsi_jet_slot t0 n0 (fperm% h'))))))
-    intro s3 m3 n2 hw3 he3 hIn2 h3; have he03 := hTr he02 he3
+    intro s3 m3 n2 hw3 he3 hIn2 hV2 h3; have he03 := hTr he02 he3
     apply vkSsi_wp_tmp_addr (idx := 3) (by decide)
     apply eDeriv (outPtr := t3) (st := s3) (mR := mR) hEval (by decide) (by decide)
-      (hExtP hwf0 hw3 he03 hPolyR) hPtR (fperm% h3)
+      hudPos hud63 hvdPos hvd63 (hExtP hwf0 hw3 he03 hPolyR) hPtR (fperm% h3)
       (fun s' m' hw' he' h' => hCap6 s' m' hw' (hTr he03 he')
         (fperm% (vkSsi_jet_slot t2 n2 (fperm% (vkSsi_jet_slot t1 n1
           (fperm% (vkSsi_jet_slot t0 n0 (fperm% h'))))))))
-    intro s4 m4 n3 hw4 he4 hIn3 h4; have he04 := hTr he03 he4
+    intro s4 m4 n3 hw4 he4 hIn3 hV3 h4; have he04 := hTr he03 he4
     apply vkSsi_wp_tmp_addr (idx := 4) (by decide)
     apply eDeriv (outPtr := t4) (st := s4) (mR := mR) hEval (by decide) (by decide)
-      (hExtP hwf0 hw4 he04 hPolyR) hPtR (fperm% h4)
+      hudPos hud63 hvdPos hvd63 (hExtP hwf0 hw4 he04 hPolyR) hPtR (fperm% h4)
       (fun s' m' hw' he' h' => hCap6 s' m' hw' (hTr he04 he')
         (fperm% (vkSsi_jet_slot t3 n3 (fperm% (vkSsi_jet_slot t2 n2
           (fperm% (vkSsi_jet_slot t1 n1 (fperm% (vkSsi_jet_slot t0 n0 (fperm% h'))))))))))
-    intro s5 m5 n4 hw5 he5 hIn4 h5; have he05 := hTr he04 he5
+    intro s5 m5 n4 hw5 he5 hIn4 hV4 h5; have he05 := hTr he04 he5
     apply vkSsi_wp_tmp_addr (idx := 5) (by decide)
     apply eDeriv (outPtr := t5) (st := s5) (mR := mR) hEval (by decide) (by decide)
-      (hExtP hwf0 hw5 he05 hPolyR) hPtR (fperm% h5)
+      hudPos hud63 hvdPos hvd63 (hExtP hwf0 hw5 he05 hPolyR) hPtR (fperm% h5)
       (fun s' m' hw' he' h' => hCap6 s' m' hw' (hTr he05 he')
         (fperm% (vkSsi_jet_slot t4 n4 (fperm% (vkSsi_jet_slot t3 n3 (fperm% (vkSsi_jet_slot t2 n2
           (fperm% (vkSsi_jet_slot t1 n1 (fperm% (vkSsi_jet_slot t0 n0 (fperm% h'))))))))))))
-    intro s6 m6 n5 hw6 he6 hIn5 h6; have he06 := hTr he05 he6
-    have hIn1_6 := hExtN hw2 hw6 (hTr he3 (hTr he4 (hTr he5 he6))) hIn1
-    have hIn2_6 := hExtN hw3 hw6 (hTr he4 (hTr he5 he6)) hIn2
-    have hIn3_6 := hExtN hw4 hw6 (hTr he5 he6) hIn3
+    intro s6 m6 n5 hw6 he6 hIn5 hV5 h6; have he06 := hTr he05 he6
+    have he16 := hTr he2 (hTr he3 (hTr he4 (hTr he5 he6)))
+    have he26 := hTr he3 (hTr he4 (hTr he5 he6)); have he36 := hTr he4 (hTr he5 he6)
+    have hIn0_6 := hExtN hw1 hw6 he16 hIn0; have hIn1_6 := hExtN hw2 hw6 he26 hIn1
+    have hIn2_6 := hExtN hw3 hw6 he36 hIn2; have hIn3_6 := hExtN hw4 hw6 (hTr he5 he6) hIn3
     have hIn4_6 := hExtN hw5 hw6 he6 hIn4
-    -- fs, fus, fvs, mono
-    apply vkSsi_wp_num_sgn (idx := 0) (by decide) (fperm% h6); intro fsBv _
-    apply vkSsi_wp_num_sgn (idx := 1) (by decide) (fperm% h6); intro fusBv _
-    apply vkSsi_wp_num_sgn (idx := 2) (by decide) (fperm% h6); intro fvsBv hfvsIff
+    let ev := vkSsiEvalDerivHomInt poly lenU lenV pt.uNum (pt.uDen : Int) pt.vNum (pt.vDen : Int)
+    let f0 := ev 0 0; let fu := ev 1 0; let fv := ev 0 1
+    let fuu := ev 2 0; let fuv := ev 1 1; let fvv := ev 0 2
+    have hV0_6 : vkAlgNumVal s6.limbs n0 = f0 := (vkSsiNumVal_extends hw1 hw6 he16 hIn0).trans hV0
+    have hV1_6 : vkAlgNumVal s6.limbs n1 = fu := (vkSsiNumVal_extends hw2 hw6 he26 hIn1).trans hV1
+    have hV2_6 : vkAlgNumVal s6.limbs n2 = fv := (vkSsiNumVal_extends hw3 hw6 he36 hIn2).trans hV2
+    have hV3_6 : vkAlgNumVal s6.limbs n3 = fuu :=
+      (vkSsiNumVal_extends hw4 hw6 (hTr he5 he6) hIn3).trans hV3
+    have hV4_6 : vkAlgNumVal s6.limbs n4 = fuv := (vkSsiNumVal_extends hw5 hw6 he6 hIn4).trans hV4
+    apply vkSsi_wp_num_sgn (idx := 0) (by decide) hIn0_6 (fperm% h6)
+    apply vkSsi_wp_num_sgn (idx := 1) (by decide) hIn1_6 (fperm% h6)
+    apply vkSsi_wp_num_sgn (idx := 2) (by decide) hIn2_6 (fperm% h6)
     apply vkSsi_wp_mul64; apply vkSsi_wp_neg64
-    -- 9 bi_mul/bi_add_sub calls on t[6..8]
     have hSp7 := vkSsi_jet_split_t678 (fperm% h6)
     have hCap9 : ∀ (sX : VkAlgArenaState) (mX : Mem 64), sX.Wf → s6.Extends sX →
         (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr sX ⋆ VkSsiWordSlots jetPtr 8 ⋆
          VkSsiNumAt t0 n0 ⋆ VkSsiNumAt t1 n1 ⋆ VkSsiNumAt t2 n2 ⋆
          VkSsiNumAt t3 n3 ⋆ VkSsiNumAt t4 n4 ⋆ VkSsiNumAt t5 n5 ⋆
          VkSsiNumSlot t6 ⋆ VkSsiNumSlot t7 ⋆ VkSsiNumSlot t8 ⋆
-         VkSsiWordSlots (tmpPtr + 288#64) 28 ⋆ Eq mR) mX → Q (5#64, ()) mX := by
-      intro sX mX hwX heX hmX
-      have hJ7 := vkSsi_jet_join_t678 (fperm% hmX)
-      exact hCap6 sX mX hwX (hTr he06 heX)
-        (fperm% (vkSsi_jet_slot t5 n5 (fperm% (vkSsi_jet_slot t4 n4 (fperm% (vkSsi_jet_slot t3 n3
-          (fperm% (vkSsi_jet_slot t2 n2 (fperm% (vkSsi_jet_slot t1 n1
-            (fperm% (vkSsi_jet_slot t0 n0 (fperm% hJ7)))))))))))))
+         VkSsiWordSlots (tmpPtr + 288#64) 28 ⋆ Eq mR) mX → Q (5#64, ()) mX :=
+      fun sX mX hwX heX hmX =>
+        hCap6 sX mX hwX (hTr he06 heX) (fperm% (vkSsi_jet_slot t5 n5 (fperm% (vkSsi_jet_slot t4 n4
+          (fperm% (vkSsi_jet_slot t3 n3 (fperm% (vkSsi_jet_slot t2 n2 (fperm% (vkSsi_jet_slot t1 n1
+            (fperm% (vkSsi_jet_slot t0 n0 (fperm% (vkSsi_jet_join_t678 (fperm% hmX)))))))))))))))
     apply vkSsi_wp_tmp_addr (idx := 2) (by decide); apply vkSsi_wp_tmp_addr (idx := 2) (by decide)
     apply vkSsi_wp_tmp_addr (idx := 6) (by decide)
     apply bMul (outPtr := t6) (st := s6) hMul (fperm% hSp7) hIn2_6 (vkSsiNumAt_to_ro (fperm% hSp7))
       hIn2_6 (vkSsiNumAt_to_ro (fperm% hSp7))
       (hCap9 s6 m6 hw6 (vkSsiArenaExtends_refl s6) (fperm% hSp7))
-    intro s7 m7 n6_7 hw7 he7 hIn6_7 h7
+    intro s7 m7 n6_7 hw7 he7 hIn6_7 hV6_7 h7
     apply vkSsi_wp_tmp_addr (idx := 3) (by decide); apply vkSsi_wp_tmp_addr (idx := 6) (by decide)
     apply vkSsi_wp_tmp_addr (idx := 7) (by decide)
     apply bMul (outPtr := t7) (st := s7) hMul (fperm% h7) (hExtN hw6 hw7 he7 hIn3_6)
       (vkSsiNumAt_to_ro (fperm% h7)) hIn6_7 (vkSsiNumAt_to_ro (fperm% h7))
       (hCap9 s7 m7 hw7 he7 (fperm% (vkSsi_jet_slot t6 n6_7 (fperm% h7))))
-    intro s8 m8 n7_8 hw8 he8 hIn7_8 h8; have he68 := hTr he7 he8
+    intro s8 m8 n7_8 hw8 he8 hIn7_8 hV7_8 h8; have he68 := hTr he7 he8
     have h8s := vkSsi_jet_slot t6 n6_7 (fperm% h8)
     apply vkSsi_wp_tmp_addr (idx := 1) (by decide); apply vkSsi_wp_tmp_addr (idx := 2) (by decide)
     apply vkSsi_wp_tmp_addr (idx := 6) (by decide)
     apply bMul (outPtr := t6) (st := s8) hMul (fperm% h8s) (hExtN hw6 hw8 he68 hIn1_6)
-      (vkSsiNumAt_to_ro (fperm% h8s)) (hExtN hw6 hw8 he68 hIn2_6)
-      (vkSsiNumAt_to_ro (fperm% h8s))
+      (vkSsiNumAt_to_ro (fperm% h8s)) (hExtN hw6 hw8 he68 hIn2_6) (vkSsiNumAt_to_ro (fperm% h8s))
       (hCap9 s8 m8 hw8 he68 (fperm% (vkSsi_jet_slot t7 n7_8 (fperm% h8s))))
-    intro s9 m9 n6_9 hw9 he9 hIn6_9 h9; have he69 := hTr he68 he9
+    intro s9 m9 n6_9 hw9 he9 hIn6_9 hV6_9 h9; have he69 := hTr he68 he9
     apply vkSsi_wp_tmp_addr (idx := 4) (by decide); apply vkSsi_wp_tmp_addr (idx := 6) (by decide)
     apply vkSsi_wp_tmp_addr (idx := 8) (by decide)
     apply bMul (outPtr := t8) (st := s9) hMul (fperm% h9) (hExtN hw6 hw9 he69 hIn4_6)
       (vkSsiNumAt_to_ro (fperm% h9)) hIn6_9 (vkSsiNumAt_to_ro (fperm% h9))
       (hCap9 s9 m9 hw9 he69
         (fperm% (vkSsi_jet_slot t7 n7_8 (fperm% (vkSsi_jet_slot t6 n6_9 (fperm% h9))))))
-    intro s10 m10 n8_10 hw10 he10 hIn8_10 h10; have he610 := hTr he69 he10
+    intro s10 m10 n8_10 hw10 he10 hIn8_10 hV8_10 h10; have he610 := hTr he69 he10
     apply vkSsi_wp_tmp_addr (idx := 8) (by decide); apply vkSsi_wp_tmp_addr (idx := 8) (by decide)
     apply vkSsi_wp_tmp_addr (idx := 8) (by decide)
     apply bAddI (aPtr := t8) (bPtr := t8) (st := s10) hAddSub (fperm% h10) hIn8_10 hIn8_10
       (vkSsiNumAt_to_ro (fperm% h10))
       (hCap9 s10 m10 hw10 he610 (fperm% (vkSsi_jet_slot t8 n8_10 (fperm%
         (vkSsi_jet_slot t7 n7_8 (fperm% (vkSsi_jet_slot t6 n6_9 (fperm% h10))))))))
-    intro s11 m11 n8_11 hw11 he11 hIn8_11 h11; have he611 := hTr he610 he11
+    intro s11 m11 n8_11 hw11 he11 hIn8_11 hV8_11 h11; have he611 := hTr he610 he11
     apply vkSsi_wp_tmp_addr (idx := 7) (by decide); apply vkSsi_wp_tmp_addr (idx := 8) (by decide)
     apply vkSsi_wp_tmp_addr (idx := 7) (by decide)
     apply bAddI (aPtr := t7) (bPtr := t8) (st := s11) hAddSub (fperm% h11)
-      (hExtN hw8 hw11 (hTr he9 (hTr he10 he11)) hIn7_8) hIn8_11
-      (vkSsiNumAt_to_ro (fperm% h11))
+      (hExtN hw8 hw11 (hTr he9 (hTr he10 he11)) hIn7_8) hIn8_11 (vkSsiNumAt_to_ro (fperm% h11))
       (hCap9 s11 m11 hw11 he611 (fperm% (vkSsi_jet_slot t8 n8_11 (fperm%
         (vkSsi_jet_slot t7 n7_8 (fperm% (vkSsi_jet_slot t6 n6_9 (fperm% h11))))))))
-    intro s12 m12 n7_12 hw12 he12 hIn7_12 h12; have he612 := hTr he611 he12
+    intro s12 m12 n7_12 hw12 he12 hIn7_12 hV7_12 h12; have he612 := hTr he611 he12
     have h12s := vkSsi_jet_slot t6 n6_9 (fperm% h12)
     apply vkSsi_wp_tmp_addr (idx := 1) (by decide); apply vkSsi_wp_tmp_addr (idx := 1) (by decide)
     apply vkSsi_wp_tmp_addr (idx := 6) (by decide)
@@ -1538,7 +1307,7 @@ public theorem brep_vkssi_eval_poly2_jet_wp (Γ : Env)
       (vkSsiNumAt_to_ro (fperm% h12s))
       (hCap9 s12 m12 hw12 he612
         (fperm% (vkSsi_jet_slot t8 n8_11 (fperm% (vkSsi_jet_slot t7 n7_12 (fperm% h12s))))))
-    intro s13 m13 n6_13 hw13 he13 hIn6_13 h13; have he613 := hTr he612 he13
+    intro s13 m13 n6_13 hw13 he13 hIn6_13 hV6_13 h13; have he613 := hTr he612 he13
     have h13s := vkSsi_jet_slot t8 n8_11 (fperm% h13)
     apply vkSsi_wp_tmp_addr (idx := 5) (by decide); apply vkSsi_wp_tmp_addr (idx := 6) (by decide)
     apply vkSsi_wp_tmp_addr (idx := 8) (by decide)
@@ -1546,228 +1315,223 @@ public theorem brep_vkssi_eval_poly2_jet_wp (Γ : Env)
       (vkSsiNumAt_to_ro (fperm% h13s)) hIn6_13 (vkSsiNumAt_to_ro (fperm% h13s))
       (hCap9 s13 m13 hw13 he613
         (fperm% (vkSsi_jet_slot t7 n7_12 (fperm% (vkSsi_jet_slot t6 n6_13 (fperm% h13s))))))
-    intro s14 m14 n8_14 hw14 he14 hIn8_14 h14; have he614 := hTr he613 he14
+    intro s14 m14 n8_14 hw14 he14 hIn8_14 hV8_14 h14; have he614 := hTr he613 he14
     apply vkSsi_wp_tmp_addr (idx := 7) (by decide); apply vkSsi_wp_tmp_addr (idx := 8) (by decide)
     apply vkSsi_wp_tmp_addr (idx := 7) (by decide)
     apply bAddI (aPtr := t7) (bPtr := t8) (st := s14) hAddSub (fperm% h14)
-      (hExtN hw12 hw14 (hTr he13 he14) hIn7_12) hIn8_14
-      (vkSsiNumAt_to_ro (fperm% h14))
+      (hExtN hw12 hw14 (hTr he13 he14) hIn7_12) hIn8_14 (vkSsiNumAt_to_ro (fperm% h14))
       (hCap9 s14 m14 hw14 he614 (fperm% (vkSsi_jet_slot t8 n8_14 (fperm%
         (vkSsi_jet_slot t7 n7_12 (fperm% (vkSsi_jet_slot t6 n6_13 (fperm% h14))))))))
-    intro s15 m15 n7_15 hw15 he15 hIn7_15 h15; have he615 := hTr he614 he15
-    have hIn1_15 := hExtN hw6 hw15 he615 hIn1_6
-    have hIn2_15 := hExtN hw6 hw15 he615 hIn2_6
+    intro s15 m15 n7_15 hw15 he15 hIn7_15 hV7_15 h15; have he615 := hTr he614 he15
+    have hIn1_15 := hExtN hw6 hw15 he615 hIn1_6; have hIn2_15 := hExtN hw6 hw15 he615 hIn2_6
+    have hV1_15 : vkAlgNumVal s15.limbs n1 = fu :=
+      (vkSsiNumVal_extends hw6 hw15 he615 hIn1_6).trans hV1_6
+    have hV2_15 : vkAlgNumVal s15.limbs n2 = fv :=
+      (vkSsiNumVal_extends hw6 hw15 he615 hIn2_6).trans hV2_6
+    have hCurvVal :
+        vkAlgNumVal s15.limbs n7_15 = fuu * fv * fv - 2 * fuv * fu * fv + fvv * fu * fu := by
+      dsimp only [Arg.val] at hV8_11 hV7_12 hV7_15
+      simp only [show (0 : BitVec 64) = 0#64 from rfl, show (1 : BitVec 64) ≠ 0#64 by decide,
+        ↓reduceIte] at hV8_11 hV7_12 hV7_15
+      rw [hV7_15, vkSsiNumVal_extends hw12 hw14 (hTr he13 he14) hIn7_12, hV7_12,
+        vkSsiNumVal_extends hw8 hw11 (hTr he9 (hTr he10 he11)) hIn7_8, hV7_8,
+        vkSsiNumVal_extends hw6 hw7 he7 hIn3_6, hV3_6, hV6_7, hV2_6, hV8_11, hV8_10,
+        vkSsiNumVal_extends hw6 hw9 he69 hIn4_6, hV4_6, hV6_9,
+        vkSsiNumVal_extends hw6 hw8 he68 hIn1_6, hV1_6,
+        vkSsiNumVal_extends hw6 hw8 he68 hIn2_6, hV2_6,
+        hV8_14, vkSsiNumVal_extends hw6 hw13 he613 hIn5, hV5, hV6_13,
+        vkSsiNumVal_extends hw6 hw12 he612 hIn1_6, hV1_6]
+      grind
     have hRo1 := vkSsiNumAt_to_ro (fperm% h15 : (VkSsiNumAt t1 n1 ⋆ _) m15)
     have hRo2 := vkSsiNumAt_to_ro (fperm% h15 : (VkSsiNumAt t2 n2 ⋆ _) m15)
-    have hRo7 := vkSsiNumAt_to_ro (fperm% h15 : (VkSsiNumAt t7 n7_15 ⋆ _) m15)
-    apply wp_join_group (ts := [i64]) (P := fun _ ml => ml = m15)
-    · rintro _ ⟨nksBv, ⟨⟩⟩ m15 rfl; apply vkSsi_wp_blk
-      apply vkSsi_wp_mul64
-      apply wp_join_group (ts := [i64]) (P := fun _ ml => ml = m15)
-      · rintro _ ⟨fl0Bv, ⟨⟩⟩ m15 rfl; apply vkSsi_wp_blk
-        have hDoneM15 : (VkSsiWordSlots jetPtr 8 ⋆ (VkSsiArenaAt arenaPtr limbsPtr tmpPtr s15 ⋆
-            Eq mR)) m15 := by
-          have hJ7 := vkSsi_jet_join_t678 (fperm% (vkSsi_jet_slot t8 n8_14 (fperm%
-            (vkSsi_jet_slot t7 n7_15 (fperm% (vkSsi_jet_slot t6 n6_13 (fperm% h15)))))))
-          have hJ6 := vkSsi_jet_join6 (fperm% (vkSsi_jet_slot t5 n5 (fperm% (vkSsi_jet_slot t4 n4
-            (fperm% (vkSsi_jet_slot t3 n3 (fperm% (vkSsi_jet_slot t2 n2
-              (fperm% (vkSsi_jet_slot t1 n1 (fperm% (vkSsi_jet_slot t0 n0 (fperm% hJ7)))))))))))))
-          exact fperm% [VkSsiArenaAt] hJ6
-        apply wp_join_group (ts := [i64, i64, i64]) (P := fun _ ml => ml = m15)
-        · rintro _ ⟨_, _, _, ⟨⟩⟩ m15 rfl; apply vkSsi_wp_blk
-          apply vkSsi_wp_jet_store8 hDoneM15
-          intro mFin hmFin
-          exact hQ 1#64 s15 mFin (Or.inl rfl) hw15 (hTr he06 he615)
-            (vkSsi_sep_eq_to_pred hRm (fperm% hmFin))
-        · intro Jreg hJreg
+    let jet := vkSsiEvalPoly2JetRef poly lenU lenV pt
+    have hMonoBv : -(BitVec.ofInt 64 (vkAlgIntSign fu) * BitVec.ofInt 64 (vkAlgIntSign fv)) =
+        BitVec.ofInt 64 (vkSsiMonoSign fu fv) := by
+      unfold vkSsiMonoSign; rw [← BitVec.ofInt_mul, ← BitVec.ofInt_neg]
+    have hMonoBnd : -1 ≤ vkSsiMonoSign fu fv ∧ vkSsiMonoSign fu fv ≤ 1 := by
+      unfold vkSsiMonoSign vkAlgIntSign
+      split <;> (try split) <;> (try split) <;> (try split) <;> omega
+    apply vkSsi_wp_jet_nks_sgn hIn7_15 hCurvVal (fperm% h15)
+    apply vkSsi_wp_mul64
+    rw [hV0_6]
+    apply vkSsi_wp_jet_fl0 (f0 := f0)
+    have hDoneM15 : (VkSsiWordSlots jetPtr 8 ⋆ (VkSsiArenaAt arenaPtr limbsPtr tmpPtr s15 ⋆
+        Eq mR)) m15 := by
+      have hJ7 := vkSsi_jet_join_t678 (fperm% (vkSsi_jet_slot t8 n8_14 (fperm%
+        (vkSsi_jet_slot t7 n7_15 (fperm% (vkSsi_jet_slot t6 n6_13 (fperm% h15)))))))
+      exact fperm% [VkSsiArenaAt] (vkSsi_jet_join6 (fperm% (vkSsi_jet_slot t5 n5 (fperm%
+        (vkSsi_jet_slot t4 n4 (fperm% (vkSsi_jet_slot t3 n3 (fperm% (vkSsi_jet_slot t2 n2
+          (fperm% (vkSsi_jet_slot t1 n1 (fperm% (vkSsi_jet_slot t0 n0 (fperm% hJ7))))))))))))))
+    apply wp_join_group (ts := [i64, i64, i64]) (P := fun (txBv, tyBv, flBv, ()) ml =>
+      ml = m15 ∧ txBv = BitVec.ofInt 64 jet.tanX ∧ tyBv = BitVec.ofInt 64 jet.tanY ∧
+      flBv = BitVec.ofNat 64 jet.flags ∧
+      (fv ≠ 0 → jet.tanX ≤ vkSsiMaxTan ∧ vkSsiTanOk jet.tanY))
+    · rintro _ ⟨txBv, tyBv, flBv, ⟨⟩⟩ m15 ⟨rfl, hTxEq, hTyEq, hFlEq, hTanBnd⟩; apply vkSsi_wp_blk
+      apply vkSsi_wp_jet_store8 hDoneM15
+      intro mFin hmFin
+      have hOrth := vkSsi_jetRef_tangent_orthog poly lenU lenV pt
+      have hWords : [BitVec.ofInt 64 (vkAlgIntSign f0),
+          BitVec.ofInt 64 (vkAlgIntSign (vkAlgNumVal s6.limbs n1)),
+          BitVec.ofInt 64 (vkAlgIntSign (vkAlgNumVal s6.limbs n2)),
+          -(BitVec.ofInt 64 (vkAlgIntSign (vkAlgNumVal s6.limbs n1)) *
+            BitVec.ofInt 64 (vkAlgIntSign (vkAlgNumVal s6.limbs n2))),
+          txBv, tyBv,
+          BitVec.ofInt 64 (vkAlgIntSign (-(fuu * fv * fv - 2 * fuv * fu * fv + fvv * fu * fu))) *
+            BitVec.ofInt 64 (vkAlgIntSign (vkAlgNumVal s6.limbs n2)),
+          flBv] = vkSsiJetOutWords jet := by
+        rw [hV1_6, hV2_6, hMonoBv, hTxEq, hTyEq, hFlEq, ← BitVec.ofInt_mul]
+        rfl
+      dsimp only [Arg.val] at hmFin; rw [hWords] at hmFin
+      exact hQ 1#64 s15 mFin (Or.inl rfl) hw15 (hTr he06 he615)
+        (fun _ => ⟨hudPos, hudLeMax, hvdPos, hvdLeMax, hunCoord, hvnCoord, hOrth.1,
+          fun hfv => ⟨(hOrth.2 hfv).1, (hTanBnd hfv).1, (hTanBnd hfv).2, (hOrth.2 hfv).2⟩,
+          vkSsi_sep_eq_to_pred hRm (fperm% [VkSsiJetOutAt] hmFin)⟩) (fun hc => absurd rfl hc)
+    · intro Jreg hJreg
+      apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
+      · intro hFvsNe
+        have hfvNe : fv ≠ 0 := by
+          intro h0; simp only [CmpOp.evalBits, Arg.val, hV2_6, h0, vkAlgIntSign] at hFvsNe
+          exact absurd hFvsNe (by decide)
+        have hfvsNe0 : vkAlgIntSign fv ≠ 0 := by
+          unfold vkAlgIntSign; split <;> (try split) <;> omega
+        have hL2Pos : 1 ≤ n2.len := Nat.pos_of_ne_zero
+          ((vkSsiNumVal_ne_zero_iff hIn2_15.2).mp (by rwa [hV2_15]))
+        have hFail6 : Q (6#64, ()) m15 :=
+          hQ 6#64 s15 m15 (Or.inr (Or.inr (Or.inr rfl))) hw15 (hTr he06 he615)
+            (fun hc => by cases hc) (fun _ => vkSsi_sep_eq_to_pred hRm (fperm% hDoneM15))
+        apply vkSsi_wp_or64; apply vkSsi_wp_tmp_addr (idx := 2) (by decide)
+        apply vkSsi_wp_add64; apply vkSsi_wp_load64 hRo2.2.2.2.2.2.1
+        apply vkSsi_wp_tmp_addr (idx := 1) (by decide)
+        apply vkSsi_wp_add64; apply vkSsi_wp_load64 hRo1.2.2.2.2.2.1
+        let g := Nat.gcd fv.natAbs fu.natAbs
+        apply wp_join_group (ts := [i64, i64]) (P := fun (vxBv, vyBv, ()) ml =>
+          ml = m15 ∧ vxBv.toNat = fv.natAbs / g ∧ vyBv.toNat = fu.natAbs / g ∧
+          vxBv.toNat ≤ vkSsiMaxTan.toNat ∧ vyBv.toNat ≤ vkSsiMaxTan.toNat)
+        · rintro _ ⟨vx0, vy0, ⟨⟩⟩ m15 ⟨rfl, hVxEq, hVyEq, hVxB, hVyB⟩; apply vkSsi_wp_blk
+          have hMaxTanN : vkSsiMaxTan.toNat = 1048576 := by decide
+          rw [hVxEq, hMaxTanN] at hVxB; rw [hVyEq, hMaxTanN] at hVyB
+          have hVxBv := vkSsi_jet_ofInt_nat_eq hVxEq hVxB
+          have hVyBv := vkSsi_jet_ofInt_nat_eq hVyEq hVyB
+          apply vkSsi_wp_jet_ty_sign (mono := vkSsiMonoSign fu fv)
+            (by rw [hV1_6, hV2_6]; exact hMonoBv) hMonoBnd hVyBv
+          have hfvNe' : ev 0 1 ≠ 0 := hfvNe
+          have hfvsNe' : vkAlgIntSign (ev 0 1) ≠ 0 := hfvsNe0
+          apply vkSsi_wp_jump; refine hJreg _ m15 ⟨rfl, ?_, ?_, ?_, ?_⟩
+          · dsimp only [Arg.val, jet, vkSsiEvalPoly2JetRef, ev] at hfvNe' ⊢
+            simp only [hfvNe', ↓reduceIte]; exact hVxBv
+          · dsimp only [Arg.val, jet, vkSsiEvalPoly2JetRef, ev] at hfvNe' ⊢
+            simp only [hfvNe', ↓reduceIte]; rfl
+          · dsimp only [Arg.val, jet, vkSsiEvalPoly2JetRef, ev, f0] at hfvsNe' ⊢
+            simp only [hfvsNe', ne_eq, not_false_eq_true, ↓reduceIte]
+            by_cases hfs0 : vkAlgIntSign (ev 0 0) = 0 <;>
+              simp only [ev, hfs0, ↓reduceIte] <;> decide
+          · intro _
+            dsimp only [jet, vkSsiEvalPoly2JetRef, ev] at hfvNe' ⊢
+            simp only [hfvNe', ↓reduceIte]
+            dsimp only [g, fv, fu, ev] at hVxB hVyB hMonoBnd
+            unfold vkSsiTanOk vkSsiMaxTan
+            exact ⟨by omega, vkSsi_jet_tan_mul_ok hVyB hMonoBnd⟩
+        · intro Jvx0 hJvx0
+          obtain ⟨_, hAr15⟩ := vkSsiArenaLimbsAt_open
+            (fperm% h15 : (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr s15 ⋆ _) m15)
+          obtain ⟨hLdLim15, _, _, _⟩ :=
+            vkSsiArenaHdr_loads (fperm% hAr15 : (array64 arenaPtr _ ⋆ _) m15)
           apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-          · intro hFvsNe
-            have hL2Pos : 1 ≤ n2.len := by
-              simp only [CmpOp.evalBits, Arg.val] at hFvsNe
-              have hne0 : fvsBv ≠ 0#64 := of_decide_eq_true hFvsNe
-              have : n2.len ≠ 0 := fun h0 => hne0 (hfvsIff.mpr h0)
-              omega
-            have hFail6 : Q (6#64, ()) m15 :=
-              hQ 6#64 s15 m15 (Or.inr (Or.inr (Or.inr rfl))) hw15 (hTr he06 he615)
-                (vkSsi_sep_eq_to_pred hRm (fperm% hDoneM15))
-            apply vkSsi_wp_or64; apply vkSsi_wp_tmp_addr (idx := 2) (by decide)
-            apply vkSsi_wp_add64; apply vkSsi_wp_load64 hRo2.2.2.2.2.2.1
-            apply vkSsi_wp_tmp_addr (idx := 1) (by decide)
-            apply vkSsi_wp_add64; apply vkSsi_wp_load64 hRo1.2.2.2.2.2.1
-            apply wp_join_group (ts := [i64, i64]) (P := fun _ ml => ml = m15)
-            · rintro _ ⟨vx0, vy0, ⟨⟩⟩ m15 rfl; apply vkSsi_wp_blk
-              apply wp_join_group (ts := [i64]) (P := fun _ ml => ml = m15)
-              · rintro _ ⟨ty1, ⟨⟩⟩ m15 rfl; apply vkSsi_wp_blk
-                apply vkSsi_wp_jump; exact hJreg _ m15 rfl
-              · intro Jty hJty
-                apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-                · intro _; apply vkSsi_wp_neg64; apply vkSsi_wp_jump; exact hJty _ m15 rfl
-                intro _
-                apply wp_join_group (ts := [i64]) (P := fun _ ml => ml = m15)
-                · rintro _ ⟨ty2, ⟨⟩⟩ m15 rfl; apply vkSsi_wp_blk
-                  apply vkSsi_wp_jump; exact hJty _ m15 rfl
-                · intro Jty2 hJty2
-                  apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-                  · intro _; apply vkSsi_wp_jump; exact hJty2 _ m15 rfl
-                  · intro _; apply vkSsi_wp_jump; exact hJty2 _ m15 rfl
-            · intro Jvx0 hJvx0
-              obtain ⟨_, hAr15⟩ := vkSsiArenaLimbsAt_open
-                (fperm% h15 : (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr s15 ⋆ _) m15)
-              obtain ⟨hLdLim15, _, _, _⟩ :=
-                vkSsiArenaHdr_loads (fperm% hAr15 : (array64 arenaPtr _ ⋆ _) m15)
-              apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-              · intro _
-                have hLen15 : s15.len ≤ vkAlgMaxCount := by have := hw15.1; have := hw15.2.1; omega
-                apply vkSsi_wp_load64 hLdLim15
-                apply vkSsi_wp_tmp_addr (idx := 2) (by decide); apply vkSsi_wp_load64 hRo2.2.2.2.2.1
-                apply vkSsi_wp_tmp_addr (idx := 1) (by decide); apply vkSsi_wp_load64 hRo1.2.2.2.2.1
-                floop_inv
-                  (inv := fun (k0Bv, ()) ml =>
-                    ml = m15 ∧ k0Bv.toNat ≤ n2.len ∧ k0Bv.toNat ≤ n1.len)
-                  (μ := fun (k0Bv, ()) => n2.len - k0Bv.toNat)
-                · fjump; exact ⟨rfl, Nat.zero_le _, Nat.zero_le _⟩
-                rename_i ihT hk2Le hk1Le
-                apply wp_join_group (ts := []) (P := fun () ml => ml = m15)
-                · rintro _ ⟨⟩ m15 rfl; apply vkSsi_wp_blk
-                  have hRxEq := vkSsi_jet_len_sub_eq hRo2.2.1 hk2Le
-                  have hRyEq := vkSsi_jet_len_sub_eq hRo1.2.1 hk1Le
-                  apply vkSsi_wp_sub64; apply vkSsi_wp_sub64; apply vkSsi_wp_sub64
-                  apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-                  · intro _; apply vkSsi_wp_ret1; exact hFail6
-                  intro hRxOk
-                  have hRxBnd : 1 ≤ n2.len - k0Bv.toNat ∧ n2.len - k0Bv.toNat ≤ 2 := by
-                    simp only [CmpOp.evalBits, Arg.val] at hRxOk; rw [hRxEq] at hRxOk
-                    exact vkSsi_jet_r_bounds (by have := hRo2.2.1; omega) hRxOk
-                  apply vkSsi_wp_sub64; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-                  · intro _; apply vkSsi_wp_ret1; exact hFail6
-                  intro hRyOk
-                  have hRyBnd : 1 ≤ n1.len - k0Bv.toNat ∧ n1.len - k0Bv.toNat ≤ 2 := by
-                    simp only [CmpOp.evalBits, Arg.val] at hRyOk; rw [hRyEq] at hRyOk
-                    exact vkSsi_jet_r_bounds (by have := hRo1.2.1; omega) hRyOk
-                  have hBxN := vkSsi_jet_off_add_toNat (off := n2.off) (kBv := k0Bv)
-                    (by have := hIn2_15.1; omega) hLen15
-                  have hByN := vkSsi_jet_off_add_toNat (off := n1.off) (kBv := k0Bv)
-                    (by have := hIn1_15.1; omega) hLen15
-                  apply vkSsi_wp_add64; apply vkSsi_wp_add64
-                  apply wp_join_group (ts := [i64]) (P := fun _ ml => ml = m15)
-                  · rintro _ ⟨hxBv, ⟨⟩⟩ m15 rfl; apply vkSsi_wp_blk
-                    apply wp_join_group (ts := [i64]) (P := fun _ ml => ml = m15)
-                    · rintro _ ⟨hyBv, ⟨⟩⟩ m15 rfl; apply vkSsi_wp_blk
-                      apply vkSsi_wp_shl64
-                      apply vkSsi_wp_jet_load_lim_idx
-                        (by dsimp only [Arg.val]; rw [hBxN]; have := hIn2_15.1; omega)
-                        hw15 (fperm% h15); intro _
-                      apply vkSsi_wp_or64; apply vkSsi_wp_shl64
-                      apply vkSsi_wp_jet_load_lim_idx
-                        (by dsimp only [Arg.val]; rw [hByN]; have := hIn1_15.1; omega)
-                        hw15 (fperm% h15); intro _
-                      apply vkSsi_wp_or64; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-                      · intro _; apply vkSsi_wp_ret1; exact hFail6
-                      intro hVxNe0; simp only [CmpOp.evalBits, Arg.val] at hVxNe0
-                      have hvxNe := of_decide_eq_false hVxNe0
-                      apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-                      · intro _; apply vkSsi_wp_ret1; exact hFail6
-                      intro _
-                      floop_inv (inv := fun (gaBv, gbBv, ()) ml => ml = m15 ∧ gaBv ≠ 0#64)
-                        (μ := fun (_, gbBv, ()) => gbBv.toNat)
-                      · fjump; exact ⟨rfl, hvxNe⟩
-                      rename_i ihG hgaNe
-                      apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-                      · intro hGbNe; simp only [CmpOp.evalBits, Arg.val] at hGbNe
-                        have hgbNe := of_decide_eq_true hGbNe
-                        apply vkSsi_wp_udiv64 hgbNe; apply vkSsi_wp_mul64; apply vkSsi_wp_sub64
-                        apply vkSsi_wp_jump
-                        exact ihG (gbBv, gaBv - (gaBv / gbBv) * gbBv, ()) m15
-                          (by dsimp only; exact vkSsi_gcd_rem_lt hgbNe) ⟨rfl, hgbNe⟩
-                      intro _
-                      apply vkSsi_wp_udiv64 hgaNe; apply vkSsi_wp_udiv64 hgaNe
-                      apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-                      · intro _; apply vkSsi_wp_ret1; exact hFail6
-                      intro _; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-                      · intro _; apply vkSsi_wp_ret1; exact hFail6
-                      intro _; apply vkSsi_wp_jump; exact hJvx0 _ m15 rfl
-                    · intro Jhy hJhy
-                      apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-                      · intro hRy2
-                        have hry2 := vkSsi_jet_r_eq2 (by have := hRo1.2.1; omega) hRyEq hRy2
-                        have hBy1 := vkSsi_jet_off_add1_toNat (off := n1.off) (kBv := k0Bv)
-                          (by have := hIn1_15.1; omega) hLen15
-                        apply vkSsi_wp_add64
-                        apply vkSsi_wp_jet_load_lim_idx
-                          (by dsimp only [Arg.val]; rw [hBy1]; have := hIn1_15.1; omega)
-                          hw15 (fperm% h15); intro _
-                        apply vkSsi_wp_jump; exact hJhy _ m15 rfl
-                      · intro _; apply vkSsi_wp_jump; exact hJhy _ m15 rfl
-                  · intro Jhx hJhx
-                    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-                    · intro hRx2
-                      have hrx2 := vkSsi_jet_r_eq2 (by have := hRo2.2.1; omega) hRxEq hRx2
-                      have hBx1 := vkSsi_jet_off_add1_toNat (off := n2.off) (kBv := k0Bv)
-                        (by have := hIn2_15.1; omega) hLen15
-                      apply vkSsi_wp_add64
-                      apply vkSsi_wp_jet_load_lim_idx
-                        (by dsimp only [Arg.val]; rw [hBx1]; have := hIn2_15.1; omega)
-                        hw15 (fperm% h15); intro _
-                      apply vkSsi_wp_jump; exact hJhx _ m15 rfl
-                    · intro _; apply vkSsi_wp_jump; exact hJhx _ m15 rfl
-                · intro Jk0ex hJk0ex
-                  apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-                  · intro hK2Lt
-                    have hk2Lt : k0Bv.toNat < n2.len := by
-                      simp only [CmpOp.evalBits, Arg.val] at hK2Lt
-                      have h := vkSsi_ult_true hK2Lt; rwa [vkSsi_bv64_ofNat_toNat hRo2.2.1] at h
-                    apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-                    · intro hK1Lt
-                      have hk1Lt : k0Bv.toNat < n1.len := by
-                        simp only [CmpOp.evalBits, Arg.val] at hK1Lt
-                        have h := vkSsi_ult_true hK1Lt; rwa [vkSsi_bv64_ofNat_toNat hRo1.2.1] at h
-                      have hBxN := vkSsi_jet_off_add_toNat (off := n2.off) (kBv := k0Bv)
-                        (by have := hIn2_15.1; omega) hLen15
-                      have hByN := vkSsi_jet_off_add_toNat (off := n1.off) (kBv := k0Bv)
-                        (by have := hIn1_15.1; omega) hLen15
-                      apply vkSsi_wp_add64
-                      apply vkSsi_wp_jet_load_lim_idx
-                        (by dsimp only [Arg.val]; rw [hBxN]; have := hIn2_15.1; omega)
-                        hw15 (fperm% h15); intro _
-                      apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-                      · intro _
-                        apply vkSsi_wp_add64
-                        apply vkSsi_wp_jet_load_lim_idx
-                          (by dsimp only [Arg.val]; rw [hByN]; have := hIn1_15.1; omega)
-                          hw15 (fperm% h15); intro _
-                        apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-                        · intro _
-                          have hkAdd1 : (k0Bv + 1#64).toNat = k0Bv.toNat + 1 :=
-                            vkSsi_bv64_add1_toNat (x := k0Bv) (by have := hRo2.2.1; omega)
-                          apply vkSsi_wp_add64; apply vkSsi_wp_jump
-                          exact ihT (k0Bv + 1#64, ()) m15
-                            (by dsimp only [Arg.val]; rw [hkAdd1]; omega)
-                            ⟨rfl, by dsimp only [Arg.val]; rw [hkAdd1]; omega,
-                                  by dsimp only [Arg.val]; rw [hkAdd1]; omega⟩
-                        · intro _; apply vkSsi_wp_jump; exact hJk0ex () m15 rfl
-                      · intro _; apply vkSsi_wp_jump; exact hJk0ex () m15 rfl
-                    · intro _; apply vkSsi_wp_jump; exact hJk0ex () m15 rfl
-                  · intro _; apply vkSsi_wp_jump; exact hJk0ex () m15 rfl
-              · intro _; apply vkSsi_wp_jump; exact hJvx0 _ m15 rfl
-          · intro _; apply vkSsi_wp_jump; exact hJreg _ m15 rfl
-      · intro Jfl0 hJfl0
-        apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-        · intro _; apply vkSsi_wp_jump; exact hJfl0 _ m15 rfl
-        · intro _; apply vkSsi_wp_jump; exact hJfl0 _ m15 rfl
-    · intro Jnks hJnks
-      apply vkSsi_wp_tmp_addr (idx := 7) (by decide); apply vkSsi_wp_add64
-      apply vkSsi_wp_load64 hRo7.2.2.2.2.2.1; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-      · intro _; apply vkSsi_wp_jump; exact hJnks _ m15 rfl
-      intro _
-      apply wp_join_group (ts := [i64]) (P := fun _ ml => ml = m15)
-      · rintro _ ⟨v, ⟨⟩⟩ m15 rfl; apply vkSsi_wp_blk; apply vkSsi_wp_jump; exact hJnks _ m15 rfl
-      · intro Jnks2 hJnks2
-        apply vkSsi_wp_tmp_addr (idx := 7) (by decide); apply vkSsi_wp_add64
-        apply vkSsi_wp_load64 hRo7.2.2.2.2.2.2.1; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-        · intro _; apply vkSsi_wp_jump; exact hJnks2 _ m15 rfl
-        · intro _; apply vkSsi_wp_neg64; apply vkSsi_wp_jump; exact hJnks2 _ m15 rfl
+          · intro _
+            have hLen15 : s15.len ≤ vkAlgMaxCount := by have := hw15.1; have := hw15.2.1; omega
+            apply vkSsi_wp_load64 hLdLim15
+            apply vkSsi_wp_tmp_addr (idx := 2) (by decide); apply vkSsi_wp_load64 hRo2.2.2.2.2.1
+            apply vkSsi_wp_tmp_addr (idx := 1) (by decide); apply vkSsi_wp_load64 hRo1.2.2.2.2.1
+            apply vkSsi_wp_jet_k0_loop hw15 hLen15 hIn2_15 hIn1_15 hRo2.2.1 hRo1.2.1 (fperm% h15)
+            intro k0Bv hk2Le hk1Le hk0Z
+            have hRxEq := vkSsi_jet_len_sub_eq hRo2.2.1 hk2Le
+            have hRyEq := vkSsi_jet_len_sub_eq hRo1.2.1 hk1Le
+            apply vkSsi_wp_sub64; apply vkSsi_wp_sub64; apply vkSsi_wp_sub64
+            apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; exact hFail6
+            intro hRxOk
+            have hRxBnd : 1 ≤ n2.len - k0Bv.toNat ∧ n2.len - k0Bv.toNat ≤ 2 := by
+              simp only [CmpOp.evalBits, Arg.val] at hRxOk; rw [hRxEq] at hRxOk
+              exact vkSsi_jet_r_bounds (by have := hRo2.2.1; omega) hRxOk
+            apply vkSsi_wp_sub64; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; exact hFail6
+            intro hRyOk
+            have hRyBnd : 1 ≤ n1.len - k0Bv.toNat ∧ n1.len - k0Bv.toNat ≤ 2 := by
+              simp only [CmpOp.evalBits, Arg.val] at hRyOk; rw [hRyEq] at hRyOk
+              exact vkSsi_jet_r_bounds (by have := hRo1.2.1; omega) hRyOk
+            have hBxN := vkSsi_jet_off_add_toNat (off := n2.off) (kBv := k0Bv)
+              (by have := hIn2_15.1; omega) hLen15
+            have hByN := vkSsi_jet_off_add_toNat (off := n1.off) (kBv := k0Bv)
+              (by have := hIn1_15.1; omega) hLen15
+            have hStripX := vkSsi_jet_strip_natAbs hIn2_15.2 hk2Le
+              (fun j hj => (hk0Z j hj).1) hRxBnd
+            have hStripY := vkSsi_jet_strip_natAbs hIn1_15.2 hk1Le
+              (fun j hj => (hk0Z j hj).2) hRyBnd
+            rw [hV2_15] at hStripX; rw [hV1_15] at hStripY
+            apply vkSsi_wp_add64; apply vkSsi_wp_add64
+            apply vkSsi_wp_jet_lim_hi hw15 hLen15 hIn2_15 hRo2.2.1 hRxEq rfl (fperm% h15)
+            apply vkSsi_wp_jet_lim_hi hw15 hLen15 hIn1_15 hRo1.2.1 hRyEq rfl (fperm% h15)
+            apply vkSsi_wp_shl64
+            apply vkSsi_wp_jet_load_lim_idx
+              (by dsimp only [Arg.val]; rw [hBxN]; have := hIn2_15.1; omega) hw15 (fperm% h15)
+            apply vkSsi_wp_or64; apply vkSsi_wp_shl64
+            apply vkSsi_wp_jet_load_lim_idx
+              (by dsimp only [Arg.val]; rw [hByN]; have := hIn1_15.1; omega) hw15 (fperm% h15)
+            apply vkSsi_wp_or64; apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; exact hFail6
+            intro hVxNe0
+            simp only [CmpOp.evalBits, Arg.val] at hVxNe0
+            have hvxNe := of_decide_eq_false hVxNe0
+            apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz; · intro _; exact hFail6
+            intro _
+            dsimp only [Arg.val] at hvxNe ⊢; rw [hBxN] at hvxNe; rw [hBxN, hByN]
+            have hVxNat := vkSsi_jet_shl32_or hStripX.2.1 hStripX.1
+            have hVyNat := vkSsi_jet_shl32_or hStripY.2.1 hStripY.1
+            dsimp only at hStripX hStripY
+            rw [← hVxNat] at hStripX; rw [← hVyNat] at hStripY
+            have hSh32 : (32 : BitVec 64).toNat % 64 = 32 := by decide
+            rw [hSh32] at hvxNe ⊢
+            exact vkSsi_wp_jet_gcd_core (k := fun a b => Expr.jump Jvx0 (Arg.var a, Arg.var b, ()))
+              hvxNe hStripX.2.2 hStripY.2.2 hFail6 fun vx1 vy1 hv1 hv2 hb1 hb2 =>
+                hJvx0 _ m15 ⟨rfl, hv1, hv2, hb1, hb2⟩
+          · intro hLy0
+            have hly0 : n1.len = 0 := by
+              simp only [CmpOp.evalBits, Arg.val] at hLy0
+              have h := congrArg BitVec.toNat (Classical.byContradiction (of_decide_eq_false hLy0))
+              rwa [vkSsi_bv64_ofNat_toNat hRo1.2.1, show (0 : BitVec 64).toNat = 0 from rfl] at h
+            have hfu0 : fu = 0 := by
+              rw [← hV1_15, vkSsiNumVal_zero_of_len_zero _ _ hly0]
+            have hfvPos : 0 < fv.natAbs := Int.natAbs_pos.mpr hfvNe
+            apply vkSsi_wp_jump
+            exact hJvx0 _ m15 ⟨rfl,
+              by dsimp only [g]; rw [hfu0, Int.natAbs_zero, Nat.gcd_zero_right,
+                   Nat.div_self hfvPos]; rfl,
+              by dsimp only [g]; rw [hfu0, Int.natAbs_zero, Nat.zero_div]; rfl,
+              by unfold vkSsiMaxTan; decide, by unfold vkSsiMaxTan; decide⟩
+      · intro hFvsEq0
+        have hfv0 : fv = 0 := by
+          simp only [CmpOp.evalBits, Arg.val, hV2_6] at hFvsEq0
+          have h := Classical.byContradiction (of_decide_eq_false hFvsEq0)
+          have hs0 : vkAlgIntSign fv = 0 := by
+            have h' := congrArg BitVec.toInt h
+            have hsb : -1 ≤ vkAlgIntSign fv ∧ vkAlgIntSign fv ≤ 1 := by
+              unfold vkAlgIntSign; split <;> (try split) <;> omega
+            rw [vkSsi_jet_ofInt_toInt ⟨by omega, by omega⟩,
+              show (0 : BitVec 64).toInt = 0 by decide] at h'; exact h'
+          unfold vkAlgIntSign at hs0
+          split at hs0
+          · omega
+          · split at hs0 <;> omega
+        have hfv0' : vkSsiEvalDerivHomInt poly lenU lenV pt.uNum (pt.uDen : Int)
+            pt.vNum (pt.vDen : Int) 0 1 = 0 := hfv0
+        apply vkSsi_wp_jump
+        refine hJreg _ m15 ⟨rfl, ?_, ?_, ?_, fun h => absurd hfv0 h⟩
+        · dsimp only [jet, vkSsiEvalPoly2JetRef]; simp only [hfv0', ↓reduceIte]; rfl
+        · dsimp only [jet, vkSsiEvalPoly2JetRef]; simp only [hfv0', ↓reduceIte]; rfl
+        · dsimp only [jet, vkSsiEvalPoly2JetRef]
+          have hSgn0 : vkAlgIntSign (vkSsiEvalDerivHomInt poly lenU lenV pt.uNum
+              (pt.uDen : Int) pt.vNum (pt.vDen : Int) 0 1) = 0 := by
+            rw [hfv0']; rfl
+          simp only [hSgn0, ne_eq, not_true_eq_false, ↓reduceIte, Nat.add_zero]
+          rfl
 
-#assert_std3 brep_vkssi_eval_deriv_hom_wp
 #assert_std3 brep_vkssi_eval_poly2_jet_wp
 
 end LeanQbe.T.Examples.BRep.Proofs

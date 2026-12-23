@@ -25,16 +25,10 @@ import Init.Omega
 /-!
 # Exact Analytic Surface Validation & SSI Projection Algebra (`VKernelCurvedSsiProjWp`)
 
-FrameCalc V2.10 (`framecalc.check true`, `framecalc.foldPk true`, `<= std3`, `0 sorry`) WP proofs
-for Layer 2 projection functions (fns 9, 10a, 10b, 11a, 11b, 12):
-- `brep_vkssi_check_surf_wp` (**Tier 1 [EXPORT]**: exact `rc = 1 ↔ VkSsiSurfValid s`!)
-- `brep_vkssi_build_local_chart_wp` (Tier 2: builds rational `(1,1,2)`/`(1,1,2)²` local chart
-  `polys[4..7]`)
-- `brep_vkssi_build_chart_polys_wp` (Tier 2: transforms to global homogeneous `(X,Y,Z,W)`)
-- `brep_vkssi_eval_local_lin_wp` (Tier 2: evaluates shifted local frame `(L1,L2,L3)`)
-- `brep_vkssi_eval_implicit_poly_wp` (Tier 2: evaluates exact cleared implicit curve across all
-  5 surface kinds)
-- `brep_vkssi_project_pair_to_chart_wp` (Tier 2 [EXPORT]: full 25-pair SSI projection producer)
+FrameCalc V2.10 (`framecalc.check true`, `framecalc.foldPk true`, `<= std3`, `0 sorry`) Tier-1
+WP proof for `brep_vkssi_check_surf_wp` (`rc = 1 ↔ VkSsiSurfValid s`), plus the exact value-tracked
+`VkSsiProjScrSlotsAt` 12-slot algebra & `VkSsiPoly2RawAt` / `vkSsiScr_wp_*` combinators powering
+all 5 Tier-1 SSI projection producer proofs in `VKernelCurvedSsiProj2Wp`.
 -/
 
 set_option autoImplicit false
@@ -47,19 +41,43 @@ open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open LeanQbe.T.Examples.BRep.Ref
+open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.BRep.Src.VKernelCurvedSsi
 open LeanQbe.T.Examples.BRep.Spec
 open scoped LeanQbe.T.FC
 
 /-! ## 1. Exact `i64` Overflow-Free Coordinate/Frame Arithmetic Helpers (for Tier-1 `check_surf`) -/
 
-private theorem vkSsi_ofInt_toInt {z : Int} (h : vkSsiInI64 z) :
+public theorem vkSsi_ofInt_toInt {z : Int} (h : vkSsiInI64 z) :
     (BitVec.ofInt 64 z).toInt = z := by
   unfold vkSsiInI64 at h
   rw [BitVec.toInt_ofInt]
   have h1 : (2 ^ (64 - 1) : Int) = 2 ^ 63 := by decide
   have h2 : (2 ^ 64 : Int) = 2 * 2 ^ 63 := by decide
   rw [Int.bmod_eq_of_le (by omega) (by omega)]
+
+public theorem vkSsi_ofInt_neg_toInt {z : Int} (hn : vkSsiInI64 (-z)) :
+    (-BitVec.ofInt 64 z).toInt = -z := by
+  rw [← BitVec.ofInt_neg, vkSsi_ofInt_toInt hn]
+
+public theorem vkSsi_ofInt_add_toInt {a b : Int} (hab : vkSsiInI64 (a + b)) :
+    (BitVec.ofInt 64 a + BitVec.ofInt 64 b).toInt = a + b := by
+  rw [← BitVec.ofInt_add, vkSsi_ofInt_toInt hab]
+
+public theorem vkSsi_ofInt_sub_toInt {a b : Int} (hab : vkSsiInI64 (a - b)) :
+    (BitVec.ofInt 64 a - BitVec.ofInt 64 b).toInt = a - b := by
+  rw [BitVec.sub_eq_add_neg, ← BitVec.ofInt_neg, ← BitVec.ofInt_add,
+    show a + -b = a - b by omega, vkSsi_ofInt_toInt hab]
+
+public theorem vkSsi_ofInt_mul_toInt {a b : Int} (hab : vkSsiInI64 (a * b)) :
+    (BitVec.ofInt 64 a * BitVec.ofInt 64 b).toInt = a * b := by
+  rw [← BitVec.ofInt_mul, vkSsi_ofInt_toInt hab]
+
+public theorem vkSsi_ofNat_toInt {n : Nat} (hn : n < 2 ^ 63) :
+    (BitVec.ofNat 64 n).toInt = (n : Int) := by
+  have hEq : BitVec.ofNat 64 n = BitVec.ofInt 64 (n : Int) := by
+    apply BitVec.eq_of_toNat_eq; simp
+  rw [hEq, vkSsi_ofInt_toInt ⟨by omega, by omega⟩]
 
 private theorem vkSsi_coord_ugt_iff {z : Int} (hz : vkSsiInI64 z) :
     ((131072#64 : BitVec 64).ult (BitVec.ofInt 64 z + 65536#64) = false) ↔ vkSsiCoordOk z := by
@@ -665,16 +683,28 @@ private theorem vkSsi_foldr_range_split_slots (base : BitVec 64) (stride : Nat) 
     exact vkSsi_foldr_sep_uncarve (k := k) hnd (by simp) (fun _ _ _ => rfl)
       (by rw [herase]; exact fperm% h1)
 
-public theorem vkSsiProjScrMaskAt_to_at {scrPtr : BitVec 64} {st : VkAlgArenaState}
-    {mask : Nat → Bool} {F : Mem 64 → Prop} {m : Mem 64}
-    (hm : (VkSsiProjScrMaskAt scrPtr st mask ⋆ F) m) :
+public abbrev vkSsiScrSlotPred (numsPtr polysPtr : BitVec 64) (st : VkAlgArenaState)
+    (slots : Nat → Option (Nat × Nat × VkAlgPoly2)) (k : Nat) : Mem 64 → Prop :=
+  match slots k with
+  | some (lu, lv, poly) =>
+      VkSsiPoly2BufAt (polysPtr + BitVec.ofNat 64 (32 * k))
+        (numsPtr + BitVec.ofNat 64 (32 * (169 * k))) 13 st lu lv poly
+  | none =>
+      VkSsiPoly2BufSlot (polysPtr + BitVec.ofNat 64 (32 * k))
+        (numsPtr + BitVec.ofNat 64 (32 * (169 * k))) 13
+
+public abbrev vkSsiScrSet (slots : Nat → Option (Nat × Nat × VkAlgPoly2))
+    (k : Nat) (v : Option (Nat × Nat × VkAlgPoly2)) : Nat → Option (Nat × Nat × VkAlgPoly2) :=
+  fun i => if i = k then v else slots i
+
+public theorem vkSsiProjScrSlotsAt_to_at {scrPtr : BitVec 64} {st : VkAlgArenaState}
+    {slots : Nat → Option (Nat × Nat × VkAlgPoly2)} {F : Mem 64 → Prop} {m : Mem 64}
+    (hm : (VkSsiProjScrSlotsAt scrPtr st slots ⋆ F) m) :
     (VkSsiProjScrAt scrPtr ⋆ F) m := by
   obtain ⟨mS, mF, hu, hdj, ⟨numsPtr, polysPtr, nCap, pCap, hnLo, hnHi, hpLo, hpHi, hS⟩, hF⟩ :=
     sep_iff.mp hm
-  have h1 : ((List.range 12).foldr (fun k acc =>
-      let pK := polysPtr + BitVec.ofNat 64 (32 * k)
-      let cK := numsPtr + BitVec.ofNat 64 (32 * (169 * k))
-      (if mask k then VkSsiPoly2BufAt pK cK 13 st else VkSsiPoly2BufSlot pK cK 13) ⋆ acc) emp ⋆
+  have h1 : ((List.range 12).foldr (fun k acc => vkSsiScrSlotPred numsPtr polysPtr st slots k ⋆ acc)
+      emp ⋆
       (array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
        VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
        VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F)) m :=
@@ -685,12 +715,16 @@ public theorem vkSsiProjScrMaskAt_to_at {scrPtr : BitVec 64} {st : VkAlgArenaSta
     (fun k _ m1 h1 => by
       have hslot : VkSsiPoly2BufSlot (polysPtr + BitVec.ofNat 64 (32 * k))
           (numsPtr + BitVec.ofNat 64 (32 * (169 * k))) 13 m1 := by
-        by_cases hmk : mask k = true
-        · simp only [hmk, ite_true] at h1
+        dsimp only [vkSsiScrSlotPred] at h1
+        cases hsk : slots k with
+        | none => simpa [hsk] using h1
+        | some v =>
+          rcases v with ⟨lu, lv, poly⟩
+          simp only [hsk] at h1
           have h2 : (VkSsiPoly2BufAt (polysPtr + BitVec.ofNat 64 (32 * k))
-              (numsPtr + BitVec.ofNat 64 (32 * (169 * k))) 13 st ⋆ emp) m1 := by rwa [sep_emp]
+              (numsPtr + BitVec.ofNat 64 (32 * (169 * k))) 13 st lu lv poly ⋆ emp) m1 := by
+            rwa [sep_emp]
           have h3 := vkSsiPoly2BufAt_to_slot h2; rwa [sep_emp] at h3
-        · simpa [hmk] using h1
       have hsp := vkSsi_poly2Slot_split_words hslot
       rwa [show 32 * k = 8 * (4 * k) by omega, show 32 * (169 * k) = 8 * (676 * k) by omega,
         show 4 * 169 = 676 by decide] at hsp) h1
@@ -737,38 +771,34 @@ public theorem vkSsiProjScrMaskAt_to_at {scrPtr : BitVec 64} {st : VkAlgArenaSta
   exact sep_iff.mpr ⟨m1', m2', hu', hdj',
     ⟨numsPtr, polysPtr, nCap, pCap, hnLo, hnHi, hpLo, hpHi, h1'⟩, h2'⟩
 
-public theorem vkSsiProjScrMaskAt_extends {scrPtr : BitVec 64} {s1 s2 : VkAlgArenaState}
-    {mask : Nat → Bool} {F : Mem 64 → Prop} {m : Mem 64}
+public theorem vkSsiProjScrSlotsAt_extends {scrPtr : BitVec 64} {s1 s2 : VkAlgArenaState}
+    {slots : Nat → Option (Nat × Nat × VkAlgPoly2)} {F : Mem 64 → Prop} {m : Mem 64}
     (h1 : s1.Wf) (h2 : s2.Wf) (hext : s1.Extends s2)
-    (hm : (VkSsiProjScrMaskAt scrPtr s1 mask ⋆ F) m) :
-    (VkSsiProjScrMaskAt scrPtr s2 mask ⋆ F) m := by
+    (hm : (VkSsiProjScrSlotsAt scrPtr s1 slots ⋆ F) m) :
+    (VkSsiProjScrSlotsAt scrPtr s2 slots ⋆ F) m := by
   obtain ⟨mS, mF, hu, hdj, ⟨numsPtr, polysPtr, nCap, pCap, hnLo, hnHi, hpLo, hpHi, hS⟩, hF⟩ :=
     sep_iff.mp hm
-  have h0 : ((List.range 12).foldr (fun k acc =>
-      let pK := polysPtr + BitVec.ofNat 64 (32 * k)
-      let cK := numsPtr + BitVec.ofNat 64 (32 * (169 * k))
-      (if mask k then VkSsiPoly2BufAt pK cK 13 s1 else VkSsiPoly2BufSlot pK cK 13) ⋆ acc) emp ⋆
+  have h0 : ((List.range 12).foldr (fun k acc => vkSsiScrSlotPred numsPtr polysPtr s1 slots k ⋆ acc)
+      emp ⋆
       (array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
        VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
        VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F)) m :=
     fperm% (sep_iff.mpr ⟨mS, mF, hu, hdj, hS, hF⟩ : ((_ ⋆ _) ⋆ F) m)
   have h1' := vkSsi_foldr_sep_imp
-    (g := fun k =>
-      let pK := polysPtr + BitVec.ofNat 64 (32 * k)
-      let cK := numsPtr + BitVec.ofNat 64 (32 * (169 * k))
-      if mask k then VkSsiPoly2BufAt pK cK 13 s2 else VkSsiPoly2BufSlot pK cK 13)
+    (g := fun k => vkSsiScrSlotPred numsPtr polysPtr s2 slots k)
     (fun k _ m1 h => by
-      by_cases hmk : mask k = true
-      · simp only [hmk, ite_true] at h ⊢
+      dsimp only [vkSsiScrSlotPred] at h ⊢
+      cases hsk : slots k with
+      | none => simpa [hsk] using h
+      | some v =>
+        rcases v with ⟨lu, lv, poly⟩
+        simp only [hsk] at h ⊢
         have h' : (VkSsiPoly2BufAt (polysPtr + BitVec.ofNat 64 (32 * k))
-            (numsPtr + BitVec.ofNat 64 (32 * (169 * k))) 13 s1 ⋆ emp) m1 := by rwa [sep_emp]
-        have h'' := vkSsiPoly2BufAt_extends h1 h2 hext h'; rwa [sep_emp] at h''
-      · simpa [hmk] using h) h0
+            (numsPtr + BitVec.ofNat 64 (32 * (169 * k))) 13 s1 lu lv poly ⋆ emp) m1 := by
+          rwa [sep_emp]
+        have h'' := vkSsiPoly2BufAt_extends h1 h2 hext h'; rwa [sep_emp] at h'') h0
   have hFin : ((array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
-      (List.range 12).foldr (fun k acc =>
-        let pK := polysPtr + BitVec.ofNat 64 (32 * k)
-        let cK := numsPtr + BitVec.ofNat 64 (32 * (169 * k))
-        (if mask k then VkSsiPoly2BufAt pK cK 13 s2 else VkSsiPoly2BufSlot pK cK 13) ⋆ acc) emp ⋆
+      (List.range 12).foldr (fun k acc => vkSsiScrSlotPred numsPtr polysPtr s2 slots k ⋆ acc) emp ⋆
       VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
       VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12))) ⋆ F) m :=
     fperm% h1'
@@ -776,43 +806,40 @@ public theorem vkSsiProjScrMaskAt_extends {scrPtr : BitVec 64} {s1 s2 : VkAlgAre
   exact sep_iff.mpr ⟨m1', m2', hu', hdj',
     ⟨numsPtr, polysPtr, nCap, pCap, hnLo, hnHi, hpLo, hpHi, hA'⟩, hB'⟩
 
-public theorem vkSsiProjScrMaskAt_weaken {scrPtr : BitVec 64} {st : VkAlgArenaState}
-    {m1 m2 : Nat → Bool} {F : Mem 64 → Prop} {m : Mem 64}
-    (hsub : ∀ k, k < 12 → m2 k = true → m1 k = true)
-    (hm : (VkSsiProjScrMaskAt scrPtr st m1 ⋆ F) m) :
-    (VkSsiProjScrMaskAt scrPtr st m2 ⋆ F) m := by
+public theorem vkSsiProjScrSlotsAt_weaken {scrPtr : BitVec 64} {st : VkAlgArenaState}
+    {s1 s2 : Nat → Option (Nat × Nat × VkAlgPoly2)} {F : Mem 64 → Prop} {m : Mem 64}
+    (hsub : ∀ k, k < 12 → ∀ v, s2 k = some v → s1 k = some v)
+    (hm : (VkSsiProjScrSlotsAt scrPtr st s1 ⋆ F) m) :
+    (VkSsiProjScrSlotsAt scrPtr st s2 ⋆ F) m := by
   obtain ⟨mS, mF, hu, hdj, ⟨numsPtr, polysPtr, nCap, pCap, hnLo, hnHi, hpLo, hpHi, hS⟩, hF⟩ :=
     sep_iff.mp hm
-  have h0 : ((List.range 12).foldr (fun k acc =>
-      let pK := polysPtr + BitVec.ofNat 64 (32 * k)
-      let cK := numsPtr + BitVec.ofNat 64 (32 * (169 * k))
-      (if m1 k then VkSsiPoly2BufAt pK cK 13 st else VkSsiPoly2BufSlot pK cK 13) ⋆ acc) emp ⋆
+  have h0 : ((List.range 12).foldr (fun k acc => vkSsiScrSlotPred numsPtr polysPtr st s1 k ⋆ acc)
+      emp ⋆
       (array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
        VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
        VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F)) m :=
     fperm% (sep_iff.mpr ⟨mS, mF, hu, hdj, hS, hF⟩ : ((_ ⋆ _) ⋆ F) m)
   have h1' := vkSsi_foldr_sep_imp
-    (g := fun k =>
-      let pK := polysPtr + BitVec.ofNat 64 (32 * k)
-      let cK := numsPtr + BitVec.ofNat 64 (32 * (169 * k))
-      if m2 k then VkSsiPoly2BufAt pK cK 13 st else VkSsiPoly2BufSlot pK cK 13)
+    (g := fun k => vkSsiScrSlotPred numsPtr polysPtr st s2 k)
     (fun k hk mx hx => by
       have hkl : k < 12 := List.mem_range.mp hk
-      cases h2v : m2 k
-      · simp only [Bool.false_eq_true, ite_false]
-        cases h1v : m1 k
-        · simpa [h1v] using hx
-        · simp only [h1v, ite_true] at hx
+      dsimp only [vkSsiScrSlotPred] at hx ⊢
+      cases h2v : s2 k with
+      | none =>
+        cases h1v : s1 k with
+        | none => simpa [h1v] using hx
+        | some v =>
+          rcases v with ⟨lu, lv, poly⟩
+          simp only [h1v] at hx
           have h' : (VkSsiPoly2BufAt (polysPtr + BitVec.ofNat 64 (32 * k))
-              (numsPtr + BitVec.ofNat 64 (32 * (169 * k))) 13 st ⋆ emp) mx := by rwa [sep_emp]
+              (numsPtr + BitVec.ofNat 64 (32 * (169 * k))) 13 st lu lv poly ⋆ emp) mx := by
+            rwa [sep_emp]
           have h'' := vkSsiPoly2BufAt_to_slot h'; rwa [sep_emp] at h''
-      · have h1v := hsub k hkl h2v
-        simp only [h1v, ite_true] at hx; exact hx) h0
+      | some v =>
+        have h1v := hsub k hkl v h2v
+        simp only [h1v] at hx; exact hx) h0
   have hFin : ((array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
-      (List.range 12).foldr (fun k acc =>
-        let pK := polysPtr + BitVec.ofNat 64 (32 * k)
-        let cK := numsPtr + BitVec.ofNat 64 (32 * (169 * k))
-        (if m2 k then VkSsiPoly2BufAt pK cK 13 st else VkSsiPoly2BufSlot pK cK 13) ⋆ acc) emp ⋆
+      (List.range 12).foldr (fun k acc => vkSsiScrSlotPred numsPtr polysPtr st s2 k ⋆ acc) emp ⋆
       VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
       VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12))) ⋆ F) m :=
     fperm% h1'
@@ -820,26 +847,21 @@ public theorem vkSsiProjScrMaskAt_weaken {scrPtr : BitVec 64} {st : VkAlgArenaSt
   exact sep_iff.mpr ⟨m1', m2', hu', hdj',
     ⟨numsPtr, polysPtr, nCap, pCap, hnLo, hnHi, hpLo, hpHi, hA'⟩, hB'⟩
 
-public theorem vkSsiProjScrMaskAt_load_polys {scrPtr : BitVec 64} {st : VkAlgArenaState}
-    {mask : Nat → Bool} {F : Mem 64 → Prop} {m : Mem 64}
-    (hm : (VkSsiProjScrMaskAt scrPtr st mask ⋆ F) m) :
+public theorem vkSsiProjScrSlotsAt_load_polys {scrPtr : BitVec 64} {st : VkAlgArenaState}
+    {slots : Nat → Option (Nat × Nat × VkAlgPoly2)} {F : Mem 64 → Prop} {m : Mem 64}
+    (hm : (VkSsiProjScrSlotsAt scrPtr st slots ⋆ F) m) :
     ∃ (numsPtr polysPtr : BitVec 64) (nCap pCap : Nat),
       2048 ≤ nCap ∧ nCap ≤ vkAlgMaxCount ∧ 12 ≤ pCap ∧ pCap ≤ vkAlgMaxCount ∧
       loadVal m i64 (scrPtr + (16 : BitVec 64)) = some polysPtr ∧
       (array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
-       (List.range 12).foldr (fun k acc =>
-         let pK := polysPtr + BitVec.ofNat 64 (32 * k)
-         let cK := numsPtr + BitVec.ofNat 64 (32 * (169 * k))
-         (if mask k then VkSsiPoly2BufAt pK cK 13 st else VkSsiPoly2BufSlot pK cK 13) ⋆ acc) emp ⋆
+       (List.range 12).foldr (fun k acc => vkSsiScrSlotPred numsPtr polysPtr st slots k ⋆ acc)
+         emp ⋆
        VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
        VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F) m := by
   obtain ⟨mS, mF, hu, hdj, ⟨numsPtr, polysPtr, nCap, pCap, hnLo, hnHi, hpLo, hpHi, hS⟩, hF⟩ :=
     sep_iff.mp hm
   have hOpen : (array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
-      (List.range 12).foldr (fun k acc =>
-        let pK := polysPtr + BitVec.ofNat 64 (32 * k)
-        let cK := numsPtr + BitVec.ofNat 64 (32 * (169 * k))
-        (if mask k then VkSsiPoly2BufAt pK cK 13 st else VkSsiPoly2BufSlot pK cK 13) ⋆ acc) emp ⋆
+      (List.range 12).foldr (fun k acc => vkSsiScrSlotPred numsPtr polysPtr st slots k ⋆ acc) emp ⋆
       VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
       VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F) m :=
     fperm% (sep_iff.mpr ⟨mS, mF, hu, hdj, hS, hF⟩ : ((_ ⋆ _) ⋆ F) m)
@@ -848,23 +870,15 @@ public theorem vkSsiProjScrMaskAt_load_polys {scrPtr : BitVec 64} {st : VkAlgAre
   exact ⟨numsPtr, polysPtr, nCap, pCap, hnLo, hnHi, hpLo, hpHi, hld, hOpen⟩
 
 public theorem vkSsiProjScr_carve_slot {scrPtr numsPtr polysPtr : BitVec 64} {nCap pCap k : Nat}
-    {st : VkAlgArenaState} {mask : Nat → Bool} {F : Mem 64 → Prop} {m : Mem 64}
-    (hk : k < 12)
+    {st : VkAlgArenaState} {slots : Nat → Option (Nat × Nat × VkAlgPoly2)}
+    {F : Mem 64 → Prop} {m : Mem 64} (hk : k < 12)
     (hm : (array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
-      (List.range 12).foldr (fun i acc =>
-        let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-        let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-        (if mask i then VkSsiPoly2BufAt pI cI 13 st else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
+      (List.range 12).foldr (fun i acc => vkSsiScrSlotPred numsPtr polysPtr st slots i ⋆ acc) emp ⋆
       VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
       VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F) m) :
-    ((if mask k then VkSsiPoly2BufAt (polysPtr + BitVec.ofNat 64 (32 * k))
-        (numsPtr + BitVec.ofNat 64 (32 * (169 * k))) 13 st
-      else VkSsiPoly2BufSlot (polysPtr + BitVec.ofNat 64 (32 * k))
-        (numsPtr + BitVec.ofNat 64 (32 * (169 * k))) 13) ⋆
-     ((List.range 12).erase k).foldr (fun i acc =>
-        let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-        let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-        (if mask i then VkSsiPoly2BufAt pI cI 13 st else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
+    (vkSsiScrSlotPred numsPtr polysPtr st slots k ⋆
+     ((List.range 12).erase k).foldr
+       (fun i acc => vkSsiScrSlotPred numsPtr polysPtr st slots i ⋆ acc) emp ⋆
      array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
      VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
      VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F) m := by
@@ -872,35 +886,23 @@ public theorem vkSsiProjScr_carve_slot {scrPtr numsPtr polysPtr : BitVec 64} {nC
   exact fperm% h1
 
 public theorem vkSsiProjScr_uncarve_slot {scrPtr numsPtr polysPtr : BitVec 64} {nCap pCap k : Nat}
-    {s1 s2 : VkAlgArenaState} {mask mask' : Nat → Bool} {F : Mem 64 → Prop} {m : Mem 64}
+    {s1 s2 : VkAlgArenaState} {slots slots' : Nat → Option (Nat × Nat × VkAlgPoly2)}
+    {F : Mem 64 → Prop} {m : Mem 64}
     (hk : k < 12) (h1 : s1.Wf) (h2 : s2.Wf) (hext : s1.Extends s2)
-    (hmk : ∀ i, i < 12 → i ≠ k → mask' i = mask i)
-    (hm : ((if mask' k then VkSsiPoly2BufAt (polysPtr + BitVec.ofNat 64 (32 * k))
-        (numsPtr + BitVec.ofNat 64 (32 * (169 * k))) 13 s2
-      else VkSsiPoly2BufSlot (polysPtr + BitVec.ofNat 64 (32 * k))
-        (numsPtr + BitVec.ofNat 64 (32 * (169 * k))) 13) ⋆
-     ((List.range 12).erase k).foldr (fun i acc =>
-        let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-        let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-        (if mask i then VkSsiPoly2BufAt pI cI 13 s1 else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
+    (hmk : ∀ i, i < 12 → i ≠ k → slots' i = slots i)
+    (hm : (vkSsiScrSlotPred numsPtr polysPtr s2 slots' k ⋆
+     ((List.range 12).erase k).foldr
+       (fun i acc => vkSsiScrSlotPred numsPtr polysPtr s1 slots i ⋆ acc) emp ⋆
      array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
      VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
      VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F) m) :
     (array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
-     (List.range 12).foldr (fun i acc =>
-        let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-        let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-        (if mask' i then VkSsiPoly2BufAt pI cI 13 s2 else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
+     (List.range 12).foldr (fun i acc => vkSsiScrSlotPred numsPtr polysPtr s2 slots' i ⋆ acc) emp ⋆
      VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
      VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F) m := by
-  have hExtRest : (((List.range 12).erase k).foldr (fun i acc =>
-      let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-      let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-      (if mask' i then VkSsiPoly2BufAt pI cI 13 s2 else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
-      ((if mask' k then VkSsiPoly2BufAt (polysPtr + BitVec.ofNat 64 (32 * k))
-          (numsPtr + BitVec.ofNat 64 (32 * (169 * k))) 13 s2
-        else VkSsiPoly2BufSlot (polysPtr + BitVec.ofNat 64 (32 * k))
-          (numsPtr + BitVec.ofNat 64 (32 * (169 * k))) 13) ⋆
+  have hExtRest : (((List.range 12).erase k).foldr
+      (fun i acc => vkSsiScrSlotPred numsPtr polysPtr s2 slots' i ⋆ acc) emp ⋆
+      (vkSsiScrSlotPred numsPtr polysPtr s2 slots' k ⋆
        array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
        VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
        VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F)) m :=
@@ -908,64 +910,61 @@ public theorem vkSsiProjScr_uncarve_slot {scrPtr numsPtr polysPtr : BitVec 64} {
       have hiMem := List.mem_of_mem_erase hi
       have hne : i ≠ k := fun heq => by
         subst heq; exact List.Nodup.not_mem_erase List.nodup_range hi
+      dsimp only [vkSsiScrSlotPred] at h ⊢
       rw [hmk i (List.mem_range.mp hiMem) hne]
-      by_cases hmi : mask i = true
-      · simp only [hmi, ite_true] at h ⊢
+      cases hsi : slots i with
+      | none => simpa [hsi] using h
+      | some v =>
+        rcases v with ⟨lu, lv, poly⟩
+        simp only [hsi] at h ⊢
         have h' : (VkSsiPoly2BufAt (polysPtr + BitVec.ofNat 64 (32 * i))
-            (numsPtr + BitVec.ofNat 64 (32 * (169 * i))) 13 s1 ⋆ emp) m1 := by rwa [sep_emp]
-        have h'' := vkSsiPoly2BufAt_extends h1 h2 hext h'; rwa [sep_emp] at h''
-      · simpa [hmi] using h) (fperm% hm)
+            (numsPtr + BitVec.ofNat 64 (32 * (169 * i))) 13 s1 lu lv poly ⋆ emp) m1 := by
+          rwa [sep_emp]
+        have h'' := vkSsiPoly2BufAt_extends h1 h2 hext h'; rwa [sep_emp] at h'') (fperm% hm)
   have hUnc := vkSsi_foldr_sep_uncarve (k := k) List.nodup_range (List.mem_range.mpr hk)
     (fun _ _ _ => rfl) (fperm% hExtRest)
   exact fperm% hUnc
 
-public theorem vkSsiProjScr_ro_at {scrPtr numsPtr polysPtr : BitVec 64} {nCap pCap k : Nat}
-    {st : VkAlgArenaState} {mask : Nat → Bool} {F : Mem 64 → Prop} {m : Mem 64}
-    (hk : k < 12) (hmk : mask k = true) (hwf : st.Wf)
+public theorem vkSsiProjScr_ro_at {scrPtr numsPtr polysPtr : BitVec 64} {nCap pCap k lu lv : Nat}
+    {poly : VkAlgPoly2} {st : VkAlgArenaState}
+    {slots : Nat → Option (Nat × Nat × VkAlgPoly2)} {F : Mem 64 → Prop} {m : Mem 64}
+    (hk : k < 12) (hsk : slots k = some (lu, lv, poly)) (hwf : st.Wf)
     (hm : (array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
-      (List.range 12).foldr (fun i acc =>
-        let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-        let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-        (if mask i then VkSsiPoly2BufAt pI cI 13 st else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
+      (List.range 12).foldr (fun i acc => vkSsiScrSlotPred numsPtr polysPtr st slots i ⋆ acc) emp ⋆
       VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
       VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F) m) :
-    VkSsiPoly2RoAt (polysPtr + BitVec.ofNat 64 (32 * k)) st m := by
+    VkSsiPoly2RoAt (polysPtr + BitVec.ofNat 64 (32 * k)) st lu lv poly m := by
   have hC := vkSsiProjScr_carve_slot hk hm
-  simp only [hmk, ite_true] at hC
+  dsimp only [vkSsiScrSlotPred] at hC
+  rw [hsk] at hC
   exact vkSsiPoly2BufAt_to_ro hwf (fperm% hC)
 
-public theorem vkSsiProjScr_ro_at_erased {numsPtr polysPtr : BitVec 64} {kd ks : Nat}
-    {st : VkAlgArenaState} {mask : Nat → Bool} {F : Mem 64 → Prop} {m : Mem 64}
-    (hks : ks < 12) (hne : ks ≠ kd) (hmks : mask ks = true) (hwf : st.Wf)
-    (hm : (((List.range 12).erase kd).foldr (fun i acc =>
-        let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-        let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-        (if mask i then VkSsiPoly2BufAt pI cI 13 st else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
-      F) m) :
-    VkSsiPoly2RoAt (polysPtr + BitVec.ofNat 64 (32 * ks)) st m := by
+public theorem vkSsiProjScr_ro_at_erased {numsPtr polysPtr : BitVec 64} {kd ks lu lv : Nat}
+    {poly : VkAlgPoly2} {st : VkAlgArenaState}
+    {slots : Nat → Option (Nat × Nat × VkAlgPoly2)} {F : Mem 64 → Prop} {m : Mem 64}
+    (hks : ks < 12) (hne : ks ≠ kd) (hsks : slots ks = some (lu, lv, poly)) (hwf : st.Wf)
+    (hm : (((List.range 12).erase kd).foldr
+      (fun i acc => vkSsiScrSlotPred numsPtr polysPtr st slots i ⋆ acc) emp ⋆ F) m) :
+    VkSsiPoly2RoAt (polysPtr + BitVec.ofNat 64 (32 * ks)) st lu lv poly m := by
   have hmem : ks ∈ (List.range 12).erase kd :=
     (List.mem_erase_of_ne hne).mpr (List.mem_range.mpr hks)
   have hC := vkSsi_foldr_sep_carve hmem hm
-  simp only [hmks, ite_true] at hC
+  dsimp only [vkSsiScrSlotPred] at hC
+  rw [hsks] at hC
   exact vkSsiPoly2BufAt_to_ro hwf (fperm% hC)
 
 public theorem vkSsiProjScr_close_open {scrPtr numsPtr polysPtr : BitVec 64} {nCap pCap : Nat}
-    {st : VkAlgArenaState} {mask : Nat → Bool} {F : Mem 64 → Prop} {m : Mem 64}
+    {st : VkAlgArenaState} {slots : Nat → Option (Nat × Nat × VkAlgPoly2)}
+    {F : Mem 64 → Prop} {m : Mem 64}
     (hnLo : 2048 ≤ nCap) (hnHi : nCap ≤ vkAlgMaxCount)
     (hpLo : 12 ≤ pCap) (hpHi : pCap ≤ vkAlgMaxCount)
     (hm : (array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
-      (List.range 12).foldr (fun i acc =>
-        let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-        let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-        (if mask i then VkSsiPoly2BufAt pI cI 13 st else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
+      (List.range 12).foldr (fun i acc => vkSsiScrSlotPred numsPtr polysPtr st slots i ⋆ acc) emp ⋆
       VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
       VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F) m) :
-    (VkSsiProjScrMaskAt scrPtr st mask ⋆ F) m := by
+    (VkSsiProjScrSlotsAt scrPtr st slots ⋆ F) m := by
   have h1 : ((array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
-      (List.range 12).foldr (fun i acc =>
-        let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-        let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-        (if mask i then VkSsiPoly2BufAt pI cI 13 st else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
+      (List.range 12).foldr (fun i acc => vkSsiScrSlotPred numsPtr polysPtr st slots i ⋆ acc) emp ⋆
       VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
       VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12))) ⋆ F) m :=
     fperm% hm
@@ -973,95 +972,65 @@ public theorem vkSsiProjScr_close_open {scrPtr numsPtr polysPtr : BitVec 64} {nC
   exact sep_iff.mpr ⟨m1, m2, hu, hdj,
     ⟨numsPtr, polysPtr, nCap, pCap, hnLo, hnHi, hpLo, hpHi, hA⟩, hB⟩
 
-/-- O(1) helper: `rc = brep_vkssi_poly2_zero(&polys[k], 13); if (rc != 1) return rc;`. -/
-public theorem vkSsiScr_wp_zero {Γ : Env} {Q : Cont [i64]} {X : XPost}
-    {arenaPtr limbsPtr tmpPtr scrPtr numsPtr polysPtr : BitVec 64} {nCap pCap k : Nat}
-    {st : VkAlgArenaState} {mask : Nat → Bool} {F : Mem 64 → Prop} {m : Mem 64}
-    {kCont : Tup Val [i64] → Expr Val Cont [i64]}
-    (hZero : Γ.Has "brep_vkssi_poly2_zero" brepVkSsiPoly2ZeroSpec)
-    (hk : k < 12) (hwf : st.Wf)
-    (hm : (VkSsiArenaAt arenaPtr limbsPtr tmpPtr st ⋆
-      array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
-      (List.range 12).foldr (fun i acc =>
-        let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-        let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-        (if mask i then VkSsiPoly2BufAt pI cI 13 st else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
-      VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
-      VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F) m)
-    (hNext : ∀ m',
-      (VkSsiArenaAt arenaPtr limbsPtr tmpPtr st ⋆
-       array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
-       (List.range 12).foldr (fun i acc =>
-         let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-         let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-         (if (if i = k then true else mask i) then VkSsiPoly2BufAt pI cI 13 st
-          else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
-       VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
-       VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F) m' →
-      wp Γ Q X (kCont (1#64, ())) m') :
-    wp Γ Q X
-      (Expr.call (as := [i64, i64]) (bs := [i64]) "brep_vkssi_poly2_zero"
-        (Arg.var (polysPtr + BitVec.ofNat 64 (32 * k)), Arg.imm 13, ())
-        fun p => Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ne i64 Ty.bool rfl,
-                             args := (Arg.var p.fst, Arg.imm 1, ()) } fun b =>
-          Expr.jnz (Arg.var b.fst) (Expr.ret (Arg.var p.fst, ())) (kCont p)) m := by
-  have hCarve := vkSsiProjScr_carve_slot hk (fperm% hm)
-  have hSlot : (VkSsiPoly2BufSlot (polysPtr + BitVec.ofNat 64 (32 * k))
-      (numsPtr + BitVec.ofNat 64 (32 * (169 * k))) 13 ⋆
-      (((List.range 12).erase k).foldr (fun i acc =>
-        let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-        let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-        (if mask i then VkSsiPoly2BufAt pI cI 13 st else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
-       array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
-       VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
-       VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆
-       VkSsiArenaAt arenaPtr limbsPtr tmpPtr st ⋆ F)) m := by
-    cases hmk : mask k
-    · simp only [hmk, Bool.false_eq_true, ite_false] at hCarve; exact fperm% hCarve
-    · simp only [hmk, ite_true] at hCarve; exact vkSsiPoly2BufAt_to_slot (fperm% hCarve)
-  apply wp_call_of_spec; apply hZero
-  dsimp only [vals, Arg.val, brepVkSsiPoly2ZeroSpec]
-  refine ⟨numsPtr + BitVec.ofNat 64 (32 * (169 * k)), st, _, by decide, hwf,
-    by rw [show (13 : BitVec 64).toNat = 13 from rfl]; exact hSlot, fun m' hm' => ?_⟩
-  rw [show (13 : BitVec 64).toNat = 13 from rfl] at hm'
-  apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
-  · intro h; simp [CmpOp.evalBits] at h
-  intro _
-  have hUnc := vkSsiProjScr_uncarve_slot (k := k) (mask := mask)
-    (F := VkSsiArenaAt arenaPtr limbsPtr tmpPtr st ⋆ F)
-    (mask' := fun i => if i = k then true else mask i)
-    hk hwf hwf (vkSsiArenaExtends_refl st) (fun i _ hne => by simp [hne])
-    (by simp only [↓reduceIte]; exact fperm% hm')
-  exact hNext m' (fperm% hUnc)
+/-! ### Raw 13×13 Polynomial Builder (`VkSsiPoly2RawAt`) for `build_local_chart` -/
 
-/-- O(1) helper: `rc = bi_from_i64(arena, val, &polys[k].c[idx]); if (rc != 1) return rc;`. -/
-public theorem vkSsiScr_wp_set_i64 {Γ : Env} {Q : Cont [i64]} {X : XPost}
-    {arenaPtr limbsPtr tmpPtr scrPtr numsPtr polysPtr valBv : BitVec 64} {nCap pCap k idx : Nat}
-    {st : VkAlgArenaState} {mask : Nat → Bool} {F : Mem 64 → Prop} {m : Mem 64}
-    {kCont : Tup Val [i64] → Expr Val Cont [i64]}
+/-- Pure `lv × lu` `VkAlgPoly2` constructed from a flat `13`-stride integer table `vals`. -/
+@[expose] public def vkSsiValsToPoly2 (lu lv : Nat) (vals : Nat → Int) : VkAlgPoly2 :=
+  (List.range lv).map fun j => (List.range lu).map fun i => vals (j * 13 + i)
+
+/-- Writable 13×13 `BrepVkAlgPoly2` in intermediate state (before `len_u`/`len_v` are committed),
+tracking exact `vkAlgNumVal` of all `169` cells and zero-length at zero entries. -/
+@[expose] public def VkSsiPoly2RawAt (p cPtr : BitVec 64) (st : VkAlgArenaState)
+    (vals : Nat → Int) : Mem 64 → Prop :=
+  fun m =>
+    ∃ (oldLu oldLv : BitVec 64) (grid : List VkAlgNumModel),
+      grid.length = 169 ∧
+      (∀ n ∈ grid, VkSsiNumInArena st n) ∧
+      (∀ idx, idx < 169 →
+        vkAlgNumVal st.limbs (grid.getD idx default) = vals idx ∧
+        (vals idx = 0 → (grid.getD idx default).len = 0)) ∧
+      (array64 p [cPtr, oldLu, oldLv, BitVec.ofNat 64 13] ⋆
+       array64 cPtr (grid.flatMap vkSsiNumWords)) m
+
+public theorem vkSsiPoly2BufAt_zero_to_raw {p cPtr : BitVec 64} {st : VkAlgArenaState}
+    {F : Mem 64 → Prop} {m : Mem 64}
+    (hm : (VkSsiPoly2BufAt p cPtr 13 st 0 0 [] ⋆ F) m) :
+    (VkSsiPoly2RawAt p cPtr st (fun _ => 0) ⋆ F) m := by
+  obtain ⟨m1, m2, hu, hdj, ⟨grid, _, _, _, hgl, hin, hzero, _, ha⟩, hF⟩ := sep_iff.mp hm
+  refine sep_iff.mpr ⟨m1, m2, hu, hdj, ⟨0#64, 0#64, grid, hgl, hin, fun idx hidx => ?_, ha⟩, hF⟩
+  have hdiv : idx / 13 < vkAlgMaxBivLen := by unfold vkAlgMaxBivLen; omega
+  have hmod : idx % 13 < 13 := Nat.mod_lt idx (by decide)
+  have hdecomp : idx / 13 * 13 + idx % 13 = idx := by omega
+  have hz := hzero (idx / 13) hdiv (idx % 13) hmod (Or.inl (Nat.zero_le _))
+  rw [hdecomp] at hz
+  exact ⟨vkSsiNumVal_zero_of_len_zero st.limbs _ hz, fun _ => hz⟩
+
+public theorem vkSsiPoly2RawAt_to_slot {p cPtr : BitVec 64} {st : VkAlgArenaState}
+    {vals : Nat → Int} {F : Mem 64 → Prop} {m : Mem 64}
+    (hm : (VkSsiPoly2RawAt p cPtr st vals ⋆ F) m) :
+    (VkSsiPoly2BufSlot p cPtr 13 ⋆ F) m := by
+  obtain ⟨m1, m2, hu, hdj, ⟨oldLu, oldLv, grid, hgl, _, _, ha⟩, hF⟩ := sep_iff.mp hm
+  obtain ⟨mH, mC, hu1, hdj1, hH, hC⟩ := sep_iff.mp ha
+  exact sep_iff.mpr ⟨m1, m2, hu, hdj, ⟨oldLu, oldLv, by decide,
+    sep_iff.mpr ⟨mH, mC, hu1, hdj1, hH,
+      ⟨grid.flatMap vkSsiNumWords, by rw [vkSsi_flatMap_numWords_length, hgl]; rfl, hC⟩⟩⟩, hF⟩
+
+/-- O(1) helper: `rc = bi_from_i64(arena, vArg, &p->c[idx]); if (rc != 1) return rc;` on
+`VkSsiPoly2RawAt`, updating exact cell table `vals` at `idx` to `vArg.val.toInt`. -/
+public theorem vkSsiRaw_wp_set_arg {Γ : Env} {Q : Cont [i64]} {X : XPost}
+    {arenaPtr limbsPtr tmpPtr p cPtr : BitVec 64} {vArg : Arg Val i64}
+    {idx : Nat} {st : VkAlgArenaState} {vals : Nat → Int}
+    {F : Mem 64 → Prop} {m : Mem 64} {kCont : Tup Val [i64] → Expr Val Cont [i64]}
     (hFromI64 : Γ.Has "brep_vkssi_bi_from_i64" brepVkSsiBiFromI64Spec)
-    (hk : k < 12) (hmk : mask k = true) (hidx : idx < 169) (hwf : st.Wf)
-    (hm : (VkSsiArenaAt arenaPtr limbsPtr tmpPtr st ⋆
-      array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
-      (List.range 12).foldr (fun i acc =>
-        let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-        let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-        (if mask i then VkSsiPoly2BufAt pI cI 13 st else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
-      VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
-      VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F) m)
+    (hidx : idx < 169) (hwf : st.Wf)
+    (hm : (VkSsiArenaAt arenaPtr limbsPtr tmpPtr st ⋆ VkSsiPoly2RawAt p cPtr st vals ⋆ F) m)
     (hCap : Q (5#64, ()) m)
     (hNext : ∀ st' m', st'.Wf → st.Extends st' →
       (VkSsiArenaAt arenaPtr limbsPtr tmpPtr st' ⋆
-       array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
-       (List.range 12).foldr (fun i acc =>
-         let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-         let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-         (if mask i then VkSsiPoly2BufAt pI cI 13 st' else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
-       VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
-       VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F) m' →
+       VkSsiPoly2RawAt p cPtr st' (fun k => if k = idx then vArg.val.toInt else vals k) ⋆ F) m' →
       wp Γ Q X (kCont (1#64, ())) m') :
     wp Γ Q X
-      (Expr.load i64 (Arg.var (polysPtr + BitVec.ofNat 64 (32 * k))) fun cLd =>
+      (Expr.load i64 (Arg.var p) fun cLd =>
         Expr.let_ { sig := [i32], code := OpCode.sext 32 64,
                     args := (Arg.imm (BitVec.ofNat 32 idx), ()) } fun eIdx =>
           Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
@@ -1069,22 +1038,19 @@ public theorem vkSsiScr_wp_set_i64 {Γ : Env} {Q : Cont [i64]} {X : XPost}
             Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
                         args := (Arg.var cLd, Arg.var off.fst, ()) } fun cellP =>
               Expr.call (as := [i64, i64, i64]) (bs := [i64]) "brep_vkssi_bi_from_i64"
-                (Arg.var arenaPtr, Arg.var valBv, Arg.var cellP.fst, ())
-                fun p => Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ne i64 Ty.bool rfl,
-                                     args := (Arg.var p.fst, Arg.imm 1, ()) } fun b =>
-                  Expr.jnz (Arg.var b.fst) (Expr.ret (Arg.var p.fst, ())) (kCont p)) m := by
-  have hCarve := vkSsiProjScr_carve_slot hk (fperm% hm)
-  simp only [hmk, ite_true] at hCarve
-  obtain ⟨mP, mRest, huP, hdjP, ⟨lu, lv, grid, hlu, hsu, hlv, hgl, hin, hPArr⟩, hRest⟩ :=
-    sep_iff.mp (fperm% hCarve : (VkSsiPoly2BufAt (polysPtr + BitVec.ofNat 64 (32 * k))
-      (numsPtr + BitVec.ofNat 64 (32 * (169 * k))) 13 st ⋆ _) m)
-  have hOpenP : (array64 (polysPtr + BitVec.ofNat 64 (32 * k))
-      [numsPtr + BitVec.ofNat 64 (32 * (169 * k)), BitVec.ofNat 64 lu,
-       BitVec.ofNat 64 lv, BitVec.ofNat 64 13] ⋆
-      (array64 (numsPtr + BitVec.ofNat 64 (32 * (169 * k))) (grid.flatMap vkSsiNumWords) ⋆
-       Eq mRest)) m :=
-    fperm% (sep_iff.mpr ⟨mP, mRest, huP, hdjP, hPArr, rfl⟩ : ((_ ⋆ _) ⋆ Eq mRest) m)
-  have hldC := (vkSsi_poly2_hdr_loads hOpenP).1
+                (Arg.var arenaPtr, vArg, Arg.var cellP.fst, ())
+                fun rcP => Expr.let_ { sig := [i64, i64],
+                                       code := OpCode.cmp CmpOp.ne i64 Ty.bool rfl,
+                                       args := (Arg.var rcP.fst, Arg.imm 1, ()) } fun b =>
+                  Expr.jnz (Arg.var b.fst) (Expr.ret (Arg.var rcP.fst, ())) (kCont rcP)) m := by
+  obtain ⟨mP, mRest, huP, hdjP, ⟨oldLu, oldLv, grid, hgl, hin, hvals, hPArr⟩, hRest⟩ :=
+    sep_iff.mp (fperm% hm : (VkSsiPoly2RawAt p cPtr st vals ⋆ _) m)
+  have hOpenFull : (array64 cPtr (grid.flatMap vkSsiNumWords) ⋆
+      (array64 p [cPtr, oldLu, oldLv, BitVec.ofNat 64 13] ⋆
+       VkSsiArenaAt arenaPtr limbsPtr tmpPtr st ⋆ F)) m :=
+    fperm% (sep_iff.mpr ⟨mP, mRest, huP, hdjP, hPArr, hRest⟩ : ((_ ⋆ _) ⋆ _) m)
+  have hldC : loadVal m i64 p = some cPtr := by
+    simpa using loadVal_array64 (i := 0) (by simp) (fperm% hOpenFull : (array64 p _ ⋆ _) m)
   apply vkSsi_wp_load64 hldC
   apply vkSsi_wp_sext32; apply vkSsi_wp_mul64; apply vkSsi_wp_add64
   have hSext : BitVec.signExtend 64 (BitVec.ofNat 32 idx) * (32 : BitVec 64) =
@@ -1097,26 +1063,10 @@ public theorem vkSsiScr_wp_set_i64 {Γ : Env} {Q : Cont [i64]} {X : XPost}
       simp [Nat.mod_eq_of_lt (by omega : idx < 2 ^ 32), Nat.mod_eq_of_lt (by omega : idx < 2 ^ 64)]
     rw [BitVec.toNat_mul, hse, show (32 : BitVec 64).toNat = 32 from rfl,
       Nat.mod_eq_of_lt (by omega), vkSsi_bv64_ofNat_toNat (by omega), Nat.mul_comm]
-  have hOpenFull : (array64 (numsPtr + BitVec.ofNat 64 (32 * (169 * k)))
-      (grid.flatMap vkSsiNumWords) ⋆
-      (array64 (polysPtr + BitVec.ofNat 64 (32 * k))
-        [numsPtr + BitVec.ofNat 64 (32 * (169 * k)), BitVec.ofNat 64 lu,
-         BitVec.ofNat 64 lv, BitVec.ofNat 64 13] ⋆
-       VkSsiArenaAt arenaPtr limbsPtr tmpPtr st ⋆
-       ((List.range 12).erase k).foldr (fun i acc =>
-         let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-         let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-         (if mask i then VkSsiPoly2BufAt pI cI 13 st else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
-       array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
-       VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
-       VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F)) m := by
-    have hEq := vkSsi_sep_eq_to_pred hRest (fperm% hOpenP)
-    exact fperm% hEq
-  have hCell := vkSsiNumGrid_carve (idx := idx) hwf
-    (by unfold vkAlgMaxBivLen at hgl; omega) hin hOpenFull
+  have hCell := vkSsiNumGrid_carve (idx := idx) hwf (by omega) hin hOpenFull
   have hSlot := vkSsiNumAt_to_slot_sep hCell
   apply wp_call_of_spec; apply hFromI64
-  dsimp only [vals, Arg.val, brepVkSsiBiFromI64Spec]
+  dsimp only [LeanQbe.T.vals, Arg.val, brepVkSsiBiFromI64Spec]
   rw [hSext]
   refine ⟨limbsPtr, tmpPtr, st, _, fperm% [VkSsiArenaAt] hSlot,
     fun rc st' m' hrc hwf' hext' hOk hCapE => ?_⟩
@@ -1129,85 +1079,68 @@ public theorem vkSsiScr_wp_set_i64 {Γ : Env} {Q : Cont [i64]} {X : XPost}
   simp only [CmpOp.evalBits, Arg.val] at heq
   have hrc1 : rc = 1#64 := Classical.byContradiction (of_decide_eq_false heq)
   subst hrc1
-  obtain ⟨res, hResIn, _, hm'⟩ := hOk rfl
-  have hUncG := vkSsiNumGrid_uncarve (idx := idx) (by unfold vkAlgMaxBivLen at hgl; omega)
-    (fperm% hm')
-  have hBuf' : (VkSsiPoly2BufAt (polysPtr + BitVec.ofNat 64 (32 * k))
-      (numsPtr + BitVec.ofNat 64 (32 * (169 * k))) 13 st' ⋆
-      (VkSsiArenaAt arenaPtr limbsPtr tmpPtr st' ⋆
-       ((List.range 12).erase k).foldr (fun i acc =>
-         let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-         let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-         (if mask i then VkSsiPoly2BufAt pI cI 13 st else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
-       array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
-       VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
-       VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F)) m' := by
-    have hPair : ((array64 (polysPtr + BitVec.ofNat 64 (32 * k))
-        [numsPtr + BitVec.ofNat 64 (32 * (169 * k)), BitVec.ofNat 64 lu,
-         BitVec.ofNat 64 lv, BitVec.ofNat 64 13] ⋆
-        array64 (numsPtr + BitVec.ofNat 64 (32 * (169 * k)))
-          ((grid.set idx res).flatMap vkSsiNumWords)) ⋆
-        (VkSsiArenaAt arenaPtr limbsPtr tmpPtr st' ⋆
-         ((List.range 12).erase k).foldr (fun i acc =>
-           let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-           let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-           (if mask i then VkSsiPoly2BufAt pI cI 13 st else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
-         array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
-         VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
-         VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F)) m' :=
-      fperm% [VkSsiArenaAt] hUncG
-    obtain ⟨m1', m2', hu1', hdj1', h1', h2'⟩ := sep_iff.mp hPair
-    refine sep_iff.mpr ⟨m1', m2', hu1', hdj1', ⟨lu, lv, grid.set idx res, hlu, hsu, hlv,
-      by simp [hgl], fun n hn => ?_, h1'⟩, h2'⟩
-    obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hn
-    by_cases hji : j = idx
-    · subst hji; rw [List.getElem_set_self]; exact hResIn
-    · rw [List.getElem_set_ne (Ne.symm hji)]
-      exact vkSsiNumInArena_extends hwf hwf' hext' (hin _ (List.getElem_mem (by simp at hj; omega)))
-  have hUncS := vkSsiProjScr_uncarve_slot (k := k) (mask' := mask) hk hwf hwf' hext'
-    (fun _ _ _ => rfl) (by simp only [hmk, ite_true]; exact fperm% hBuf')
-  exact hNext st' m' hwf' hext' (fperm% hUncS)
+  obtain ⟨res, hResIn, hResVal, hm'⟩ := hOk rfl
+  have hUncG := vkSsiNumGrid_uncarve (idx := idx) (by omega) (fperm% hm')
+  have hPair : ((array64 p [cPtr, oldLu, oldLv, BitVec.ofNat 64 13] ⋆
+      array64 cPtr ((grid.set idx res).flatMap vkSsiNumWords)) ⋆
+      (VkSsiArenaAt arenaPtr limbsPtr tmpPtr st' ⋆ F)) m' :=
+    fperm% [VkSsiArenaAt] hUncG
+  obtain ⟨m1', m2', hu1', hdj1', h1', h2'⟩ := sep_iff.mp hPair
+  have hRaw' : (VkSsiArenaAt arenaPtr limbsPtr tmpPtr st' ⋆
+      VkSsiPoly2RawAt p cPtr st' (fun k => if k = idx then vArg.val.toInt else vals k) ⋆ F) m' := by
+    refine fperm% (sep_iff.mpr ⟨m1', m2', hu1', hdj1',
+      ⟨oldLu, oldLv, grid.set idx res, by simp [hgl], fun n hn => ?_, fun k hk => ?_, h1'⟩,
+      h2'⟩ : (VkSsiPoly2RawAt _ _ _ _ ⋆ _) m')
+    · obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hn
+      by_cases hji : j = idx
+      · subst hji; rw [List.getElem_set_self]; exact hResIn
+      · rw [List.getElem_set_ne (Ne.symm hji)]
+        exact vkSsiNumInArena_extends hwf hwf' hext'
+          (hin _ (List.getElem_mem (by simp at hj; omega)))
+    · by_cases hki : k = idx
+      · subst hki
+        have hgd : (grid.set k res).getD k default = res := by
+          rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp [hgl, hk]),
+            Option.getD_some, List.getElem_set_self]
+        simp only [↓reduceIte, hgd]
+        refine ⟨hResVal, fun hz => ?_⟩
+        exact Classical.byContradiction fun hne =>
+          ((vkSsiNumVal_ne_zero_iff hResIn.2).mpr hne) (hResVal.trans hz)
+      · have hgd : (grid.set idx res).getD k default = grid[k]'(by omega) := by
+          rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp [hgl, hk]),
+            Option.getD_some, List.getElem_set_ne (Ne.symm hki)]
+        have hgd0 : grid.getD k default = grid[k]'(by omega) := by
+          rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega), Option.getD_some]
+        simp only [hki, ↓reduceIte, hgd]
+        have hv0 := hvals k hk
+        rw [hgd0] at hv0
+        exact ⟨(vkSsiNumVal_extends hwf hwf' hext'
+          (hin _ (List.getElem_mem (by omega)))).trans hv0.1, hv0.2⟩
+  exact hNext st' m' hwf' hext' hRaw'
 
-/-- O(1) helper: `polys[k].len_u = lu; polys[k].len_v = lv;`. -/
-public theorem vkSsiScr_wp_set_dims {Γ : Env} {Q : Cont [i64]} {X : XPost}
-    {scrPtr numsPtr polysPtr : BitVec 64} {nCap pCap k lu lv : Nat}
-    {st : VkAlgArenaState} {mask : Nat → Bool} {F : Mem 64 → Prop} {m : Mem 64}
-    {kCont : Expr Val Cont [i64]}
-    (hk : k < 12) (hmk : mask k = true) (hlu : lu ≤ 13) (hlv : lv ≤ 13) (hwf : st.Wf)
-    (hm : (array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
-      (List.range 12).foldr (fun i acc =>
-        let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-        let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-        (if mask i then VkSsiPoly2BufAt pI cI 13 st else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
-      VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
-      VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F) m)
-    (hNext : ∀ m',
-      (array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
-       (List.range 12).foldr (fun i acc =>
-         let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-         let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-         (if mask i then VkSsiPoly2BufAt pI cI 13 st else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
-       VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
-       VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F) m' →
+/-- O(1) helper: `p->len_u = lu; p->len_v = lv;` closing `VkSsiPoly2RawAt` into exact
+`VkSsiPoly2BufAt p cPtr 13 st lu lv (vkSsiValsToPoly2 lu lv vals)`. -/
+public theorem vkSsiRaw_wp_set_dims {Γ : Env} {Q : Cont [i64]} {X : XPost}
+    {p cPtr : BitVec 64} {lu lv : Nat} {st : VkAlgArenaState} {vals : Nat → Int}
+    {F : Mem 64 → Prop} {m : Mem 64} {kCont : Expr Val Cont [i64]}
+    (hlu : lu ≤ 13) (hlv : lv ≤ 13)
+    (hzero : ∀ j, j < 13 → ∀ i, i < 13 → (lv ≤ j ∨ lu ≤ i) → vals (j * 13 + i) = 0)
+    (hm : (VkSsiPoly2RawAt p cPtr st vals ⋆ F) m)
+    (hNext : ∀ m', (VkSsiPoly2BufAt p cPtr 13 st lu lv (vkSsiValsToPoly2 lu lv vals) ⋆ F) m' →
       wp Γ Q X kCont m') :
     wp Γ Q X
       (Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                   args := (Arg.var (polysPtr + BitVec.ofNat 64 (32 * k)), Arg.imm 8, ()) }
+                   args := (Arg.var p, Arg.imm 8, ()) }
         fun p1 => Expr.store (t := i64) (Arg.imm (BitVec.ofNat 64 lu)) (Arg.var p1.fst)
           (Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
-                       args := (Arg.var (polysPtr + BitVec.ofNat 64 (32 * k)), Arg.imm 16, ()) }
+                       args := (Arg.var p, Arg.imm 16, ()) }
             fun p2 => Expr.store (t := i64) (Arg.imm (BitVec.ofNat 64 lv)) (Arg.var p2.fst) kCont))
       m := by
-  have hCarve := vkSsiProjScr_carve_slot hk hm
-  simp only [hmk, ite_true] at hCarve
-  obtain ⟨mP, mRest, huP, hdjP, ⟨lu0, lv0, grid, _, hsu, _, hgl, hin, hPArr⟩, hRest⟩ :=
-    sep_iff.mp (fperm% hCarve : (VkSsiPoly2BufAt _ _ 13 st ⋆ _) m)
-  have hOpen : (array64 (polysPtr + BitVec.ofNat 64 (32 * k))
-      [numsPtr + BitVec.ofNat 64 (32 * (169 * k)), BitVec.ofNat 64 lu0,
-       BitVec.ofNat 64 lv0, BitVec.ofNat 64 13] ⋆
-      (array64 (numsPtr + BitVec.ofNat 64 (32 * (169 * k))) (grid.flatMap vkSsiNumWords) ⋆
-       Eq mRest)) m :=
-    fperm% (sep_iff.mpr ⟨mP, mRest, huP, hdjP, hPArr, rfl⟩ : ((_ ⋆ _) ⋆ Eq mRest) m)
+  obtain ⟨mP, mRest, huP, hdjP, ⟨oldLu, oldLv, grid, hgl, hin, hvals, hPArr⟩, hRest⟩ :=
+    sep_iff.mp hm
+  have hOpen : (array64 p [cPtr, oldLu, oldLv, BitVec.ofNat 64 13] ⋆
+      (array64 cPtr (grid.flatMap vkSsiNumWords) ⋆ F)) m :=
+    fperm% (sep_iff.mpr ⟨mP, mRest, huP, hdjP, hPArr, hRest⟩ : ((_ ⋆ _) ⋆ F) m)
   apply vkSsi_wp_add64
   obtain ⟨ok1, hm1⟩ := store_array64 (BitVec.ofNat 64 lu) (i := 1) (by simp) hOpen
   simp only [List.set_cons_succ, List.set_cons_zero] at ok1 hm1
@@ -1216,61 +1149,111 @@ public theorem vkSsiScr_wp_set_dims {Γ : Env} {Q : Cont [i64]} {X : XPost}
   obtain ⟨ok2, hm2⟩ := store_array64 (BitVec.ofNat 64 lv) (i := 2) (by simp) hm1
   simp only [List.set_cons_succ, List.set_cons_zero] at ok2 hm2
   refine ⟨ok2, ?_⟩
-  have hm2' := vkSsi_sep_eq_to_pred hRest (fperm% hm2)
-  have hPair : ((array64 (polysPtr + BitVec.ofNat 64 (32 * k))
-      [numsPtr + BitVec.ofNat 64 (32 * (169 * k)), BitVec.ofNat 64 lu,
-       BitVec.ofNat 64 lv, BitVec.ofNat 64 13] ⋆
-      array64 (numsPtr + BitVec.ofNat 64 (32 * (169 * k))) (grid.flatMap vkSsiNumWords)) ⋆
-      (((List.range 12).erase k).foldr (fun i acc =>
-        let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-        let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-        (if mask i then VkSsiPoly2BufAt pI cI 13 st else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
-      array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
-      VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
-      VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F)) _ :=
-    fperm% hm2'
+  have hPair : ((array64 p [cPtr, BitVec.ofNat 64 lu, BitVec.ofNat 64 lv, BitVec.ofNat 64 13] ⋆
+      array64 cPtr (grid.flatMap vkSsiNumWords)) ⋆ F) _ := fperm% hm2
   obtain ⟨m1', m2', hu1', hdj1', h1', h2'⟩ := sep_iff.mp hPair
-  have hBuf' : (VkSsiPoly2BufAt (polysPtr + BitVec.ofNat 64 (32 * k))
-      (numsPtr + BitVec.ofNat 64 (32 * (169 * k))) 13 st ⋆ _) _ :=
-    sep_iff.mpr ⟨m1', m2', hu1', hdj1', ⟨lu, lv, grid, hlu, hsu, hlv, hgl, hin, h1'⟩, h2'⟩
-  have hUnc := vkSsiProjScr_uncarve_slot (k := k) (mask' := mask) hk hwf hwf
-    (vkSsiArenaExtends_refl st) (fun _ _ _ => rfl)
-    (by simp only [hmk, ite_true]; exact fperm% hBuf')
-  exact hNext _ hUnc
+  have hPolyEq : vkSsiValsToPoly2 lu lv vals = vkSsiGridToPoly2 st.limbs lu lv 13 grid := by
+    unfold vkSsiValsToPoly2 vkSsiGridToPoly2
+    apply List.map_congr_left; intro j hj; rw [List.mem_range] at hj
+    apply List.map_congr_left; intro i hi; rw [List.mem_range] at hi
+    exact (hvals (j * 13 + i) (by omega)).1.symm
+  exact hNext _ (sep_iff.mpr ⟨m1', m2', hu1', hdj1',
+    ⟨grid, hlu, by decide, hlv, hgl, hin,
+     fun j hj i hi hor => (hvals (j * 13 + i) (by unfold vkAlgMaxBivLen at hj; omega)).2
+       (hzero j hj i hi hor),
+     hPolyEq, h1'⟩, h2'⟩)
 
-/-- O(1) helper: `rc = poly2_add_scale(arena, &polys[kd], &polys[ks], scale, flip)`. -/
+/-- O(1) helper: `rc = brep_vkssi_poly2_zero(&polys[k], 13); if (rc != 1) return rc;`. -/
+public theorem vkSsiScr_wp_zero {Γ : Env} {Q : Cont [i64]} {X : XPost}
+    {arenaPtr limbsPtr tmpPtr scrPtr numsPtr polysPtr : BitVec 64} {nCap pCap k : Nat}
+    {st : VkAlgArenaState} {slots : Nat → Option (Nat × Nat × VkAlgPoly2)}
+    {F : Mem 64 → Prop} {m : Mem 64} {kCont : Tup Val [i64] → Expr Val Cont [i64]}
+    (hZero : Γ.Has "brep_vkssi_poly2_zero" brepVkSsiPoly2ZeroSpec)
+    (hk : k < 12) (hwf : st.Wf)
+    (hm : (VkSsiArenaAt arenaPtr limbsPtr tmpPtr st ⋆
+      array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
+      (List.range 12).foldr (fun i acc => vkSsiScrSlotPred numsPtr polysPtr st slots i ⋆ acc) emp ⋆
+      VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
+      VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F) m)
+    (hNext : ∀ m',
+      (VkSsiArenaAt arenaPtr limbsPtr tmpPtr st ⋆
+       array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
+       (List.range 12).foldr (fun i acc =>
+         vkSsiScrSlotPred numsPtr polysPtr st (vkSsiScrSet slots k (some (0, 0, []))) i ⋆ acc)
+         emp ⋆
+       VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
+       VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F) m' →
+      wp Γ Q X (kCont (1#64, ())) m') :
+    wp Γ Q X
+      (Expr.call (as := [i64, i64]) (bs := [i64]) "brep_vkssi_poly2_zero"
+        (Arg.var (polysPtr + BitVec.ofNat 64 (32 * k)), Arg.imm 13, ())
+        fun p => Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ne i64 Ty.bool rfl,
+                             args := (Arg.var p.fst, Arg.imm 1, ()) } fun b =>
+          Expr.jnz (Arg.var b.fst) (Expr.ret (Arg.var p.fst, ())) (kCont p)) m := by
+  have hCarve := vkSsiProjScr_carve_slot hk (fperm% hm)
+  have hSlot : (VkSsiPoly2BufSlot (polysPtr + BitVec.ofNat 64 (32 * k))
+      (numsPtr + BitVec.ofNat 64 (32 * (169 * k))) 13 ⋆
+      (((List.range 12).erase k).foldr
+        (fun i acc => vkSsiScrSlotPred numsPtr polysPtr st slots i ⋆ acc) emp ⋆
+       array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
+       VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
+       VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆
+       VkSsiArenaAt arenaPtr limbsPtr tmpPtr st ⋆ F)) m := by
+    dsimp only [vkSsiScrSlotPred] at hCarve
+    cases hsk : slots k with
+    | none => simp only [hsk] at hCarve; exact fperm% hCarve
+    | some v =>
+      rcases v with ⟨lu, lv, poly⟩; simp only [hsk] at hCarve
+      exact vkSsiPoly2BufAt_to_slot (fperm% hCarve)
+  apply wp_call_of_spec; apply hZero
+  dsimp only [vals, Arg.val, brepVkSsiPoly2ZeroSpec]
+  refine ⟨numsPtr + BitVec.ofNat 64 (32 * (169 * k)), st, _, by decide, hwf,
+    by rw [show (13 : BitVec 64).toNat = 13 from rfl]; exact hSlot, fun m' hm' _ => ?_⟩
+  rw [show (13 : BitVec 64).toNat = 13 from rfl] at hm'
+  apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
+  · intro h; simp [CmpOp.evalBits] at h
+  intro _
+  have hUnc := vkSsiProjScr_uncarve_slot (k := k) (slots := slots)
+    (F := VkSsiArenaAt arenaPtr limbsPtr tmpPtr st ⋆ F)
+    (slots' := vkSsiScrSet slots k (some (0, 0, [])))
+    hk hwf hwf (vkSsiArenaExtends_refl st) (fun i _ hne => by simp [vkSsiScrSet, hne])
+    (by simp only [vkSsiScrSlotPred, vkSsiScrSet, ↓reduceIte]; exact fperm% hm')
+  exact hNext m' (fperm% hUnc)
+
+/-- O(1) helper: `rc = poly2_add_scale(arena, &polys[kd], &polys[ks], scale, flip)` tracking
+exact `vkAlgEvalPoly2Real` linear combination. -/
 public theorem vkSsiScr_wp_add_scale {Γ : Env} {Q : Cont [i64]} {X : XPost}
     {arenaPtr limbsPtr tmpPtr scrPtr numsPtr polysPtr scaleBv flipBv : BitVec 64}
-    {nCap pCap kd ks : Nat} {st : VkAlgArenaState} {mask : Nat → Bool}
+    {nCap pCap kd ks luD lvD luS lvS : Nat} {polyD polyS : VkAlgPoly2}
+    {st : VkAlgArenaState} {slots : Nat → Option (Nat × Nat × VkAlgPoly2)}
     {F : Mem 64 → Prop} {m : Mem 64} {kCont : Tup Val [i64] → Expr Val Cont [i64]}
     (hAddScale : Γ.Has "brep_vkssi_poly2_add_scale" brepVkSsiPoly2AddScaleSpec)
     (hkd : kd < 12) (hks : ks < 12) (hne : ks ≠ kd)
-    (hmkd : mask kd = true) (hmks : mask ks = true) (hwf : st.Wf)
+    (hskd : slots kd = some (luD, lvD, polyD)) (hsks : slots ks = some (luS, lvS, polyS))
+    (hwf : st.Wf)
     (hm : (VkSsiArenaAt arenaPtr limbsPtr tmpPtr st ⋆
       array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
-      (List.range 12).foldr (fun i acc =>
-        let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-        let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-        (if mask i then VkSsiPoly2BufAt pI cI 13 st else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
+      (List.range 12).foldr (fun i acc => vkSsiScrSlotPred numsPtr polysPtr st slots i ⋆ acc) emp ⋆
       VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
       VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F) m)
     (hCap : ∀ st' m', st'.Wf → st.Extends st' →
       (VkSsiArenaAt arenaPtr limbsPtr tmpPtr st' ⋆
        array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
        (List.range 12).foldr (fun i acc =>
-         let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-         let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-         (if mask i then VkSsiPoly2BufAt pI cI 13 st' else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
+         vkSsiScrSlotPred numsPtr polysPtr st' (vkSsiScrSet slots kd none) i ⋆ acc) emp ⋆
        VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
        VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F) m' →
       Q (5#64, ()) m')
-    (hNext : ∀ st' m', st'.Wf → st.Extends st' →
+    (hNext : ∀ st' luD' lvD' polyD' m', st'.Wf → st.Extends st' →
+      (∀ u v : CReal, vkAlgEvalPoly2Real polyD' u v =
+        vkAlgEvalPoly2Real polyD u v +
+          CReal.ofRat (((if flipBv = 0#64 then scaleBv.toInt else -scaleBv.toInt) : Int) : Rat) *
+            vkAlgEvalPoly2Real polyS u v) →
       (VkSsiArenaAt arenaPtr limbsPtr tmpPtr st' ⋆
        array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
        (List.range 12).foldr (fun i acc =>
-         let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-         let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-         (if mask i then VkSsiPoly2BufAt pI cI 13 st' else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
+         vkSsiScrSlotPred numsPtr polysPtr st' (vkSsiScrSet slots kd (some (luD', lvD', polyD'))) i
+           ⋆ acc) emp ⋆
        VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
        VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F) m' →
       wp Γ Q X (kCont (1#64, ())) m') :
@@ -1282,45 +1265,53 @@ public theorem vkSsiScr_wp_add_scale {Γ : Env} {Q : Cont [i64]} {X : XPost}
                              args := (Arg.var p.fst, Arg.imm 1, ()) } fun b =>
           Expr.jnz (Arg.var b.fst) (Expr.ret (Arg.var p.fst, ())) (kCont p)) m := by
   have hCarve := vkSsiProjScr_carve_slot hkd (fperm% hm)
-  simp only [hmkd, ite_true] at hCarve
+  dsimp only [vkSsiScrSlotPred] at hCarve; rw [hskd] at hCarve
   apply wp_call_of_spec; apply hAddScale
   dsimp only [vals, Arg.val, brepVkSsiPoly2AddScaleSpec]
-  refine ⟨limbsPtr, tmpPtr, numsPtr + BitVec.ofNat 64 (32 * (169 * kd)), 13, st, _,
-    fperm% hCarve, fun mR hmR => vkSsiProjScr_ro_at_erased hks hne hmks hwf (fperm% hmR),
-    fun rc st' m' hrc hwf' hext' hm' => ?_⟩
-  have hUnc := vkSsiProjScr_uncarve_slot (k := kd) (mask' := mask) hkd hwf hwf' hext'
-    (fun _ _ _ => rfl) (by simp only [hmkd, ite_true]; exact fperm% hm')
+  refine ⟨limbsPtr, tmpPtr, numsPtr + BitVec.ofNat 64 (32 * (169 * kd)), 13,
+    luD, lvD, luS, lvS, polyD, polyS, st, _,
+    fperm% hCarve, fun mR hmR => vkSsiProjScr_ro_at_erased hks hne hsks hwf (fperm% hmR),
+    fun rc st' m' hrc hwf' hext' hOk hCapE => ?_⟩
   apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
   · intro hne1
     rcases hrc with rfl | rfl
     · simp [CmpOp.evalBits] at hne1
-    · apply vkSsi_wp_ret1; exact hCap st' m' hwf' hext' (fperm% hUnc)
+    · have hUnc := vkSsiProjScr_uncarve_slot (k := kd) (slots := slots)
+        (F := VkSsiArenaAt arenaPtr limbsPtr tmpPtr st' ⋆ F)
+        (slots' := vkSsiScrSet slots kd none)
+        hkd hwf hwf' hext' (fun i _ hne => by simp [vkSsiScrSet, hne])
+        (by simp only [vkSsiScrSlotPred, vkSsiScrSet, ↓reduceIte]; exact fperm% (hCapE rfl))
+      apply vkSsi_wp_ret1; exact hCap st' m' hwf' hext' (fperm% hUnc)
   intro heq1
   simp only [CmpOp.evalBits, Arg.val] at heq1
   have hrc1 : rc = 1#64 := Classical.byContradiction (of_decide_eq_false heq1)
   subst hrc1
-  exact hNext st' m' hwf' hext' (fperm% hUnc)
+  obtain ⟨luD', lvD', polyD', _, hEval', hm'⟩ := hOk rfl
+  have hUnc := vkSsiProjScr_uncarve_slot (k := kd) (slots := slots)
+    (F := VkSsiArenaAt arenaPtr limbsPtr tmpPtr st' ⋆ F)
+    (slots' := vkSsiScrSet slots kd (some (luD', lvD', polyD')))
+    hkd hwf hwf' hext' (fun i _ hne => by simp [vkSsiScrSet, hne])
+    (by simp only [vkSsiScrSlotPred, vkSsiScrSet, ↓reduceIte]; exact fperm% hm')
+  exact hNext st' luD' lvD' polyD' m' hwf' hext' hEval' (fperm% hUnc)
 
-/-- O(1) helper: `rc = brep_vkssi_poly2_trim(&polys[k]); if (rc != 1) return rc;`. -/
+/-- O(1) helper: `rc = brep_vkssi_poly2_trim(&polys[k]); if (rc != 1) return rc;` preserving
+exact `vkAlgEvalPoly2Real`. -/
 public theorem vkSsiScr_wp_trim {Γ : Env} {Q : Cont [i64]} {X : XPost}
-    {scrPtr numsPtr polysPtr : BitVec 64} {nCap pCap k : Nat}
-    {st : VkAlgArenaState} {mask : Nat → Bool} {F : Mem 64 → Prop} {m : Mem 64}
-    {kCont : Tup Val [i64] → Expr Val Cont [i64]}
+    {scrPtr numsPtr polysPtr : BitVec 64} {nCap pCap k lu lv : Nat} {poly : VkAlgPoly2}
+    {st : VkAlgArenaState} {slots : Nat → Option (Nat × Nat × VkAlgPoly2)}
+    {F : Mem 64 → Prop} {m : Mem 64} {kCont : Tup Val [i64] → Expr Val Cont [i64]}
     (hTrim : Γ.Has "brep_vkssi_poly2_trim" brepVkSsiPoly2TrimSpec)
-    (hk : k < 12) (hmk : mask k = true) (hwf : st.Wf)
+    (hk : k < 12) (hsk : slots k = some (lu, lv, poly)) (hwf : st.Wf)
     (hm : (array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
-      (List.range 12).foldr (fun i acc =>
-        let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-        let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-        (if mask i then VkSsiPoly2BufAt pI cI 13 st else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
+      (List.range 12).foldr (fun i acc => vkSsiScrSlotPred numsPtr polysPtr st slots i ⋆ acc) emp ⋆
       VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
       VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F) m)
-    (hNext : ∀ m',
+    (hNext : ∀ lu' lv' poly' m', VkSsiPoly2Trimmed lu' lv' poly' →
+      (∀ u v : CReal, vkAlgEvalPoly2Real poly' u v = vkAlgEvalPoly2Real poly u v) →
       (array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
        (List.range 12).foldr (fun i acc =>
-         let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-         let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-         (if mask i then VkSsiPoly2BufAt pI cI 13 st else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
+         vkSsiScrSlotPred numsPtr polysPtr st (vkSsiScrSet slots k (some (lu', lv', poly'))) i
+           ⋆ acc) emp ⋆
        VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
        VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F) m' →
       wp Γ Q X (kCont (1#64, ())) m') :
@@ -1331,52 +1322,53 @@ public theorem vkSsiScr_wp_trim {Γ : Env} {Q : Cont [i64]} {X : XPost}
                              args := (Arg.var p.fst, Arg.imm 1, ()) } fun b =>
           Expr.jnz (Arg.var b.fst) (Expr.ret (Arg.var p.fst, ())) (kCont p)) m := by
   have hCarve := vkSsiProjScr_carve_slot hk hm
-  simp only [hmk, ite_true] at hCarve
+  dsimp only [vkSsiScrSlotPred] at hCarve; rw [hsk] at hCarve
   apply wp_call_of_spec; apply hTrim
   dsimp only [vals, Arg.val, brepVkSsiPoly2TrimSpec]
-  refine ⟨numsPtr + BitVec.ofNat 64 (32 * (169 * k)), 13, st, _, fperm% hCarve, fun m' hm' => ?_⟩
+  refine ⟨numsPtr + BitVec.ofNat 64 (32 * (169 * k)), 13, lu, lv, poly, st, _, hwf,
+    fperm% hCarve, fun lu' lv' poly' m' hTr _ hEv hm' => ?_⟩
   apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
   · intro h; simp [CmpOp.evalBits] at h
   intro _
-  have hUnc := vkSsiProjScr_uncarve_slot (k := k) (mask' := mask) hk hwf hwf
-    (vkSsiArenaExtends_refl st) (fun _ _ _ => rfl) (by simp only [hmk, ite_true]; exact fperm% hm')
-  exact hNext m' hUnc
+  have hUnc := vkSsiProjScr_uncarve_slot (k := k) (slots := slots)
+    (slots' := vkSsiScrSet slots k (some (lu', lv', poly')))
+    hk hwf hwf (vkSsiArenaExtends_refl st) (fun i _ hne => by simp [vkSsiScrSet, hne])
+    (by simp only [vkSsiScrSlotPred, vkSsiScrSet, ↓reduceIte]; exact fperm% hm')
+  exact hNext lu' lv' poly' m' hTr hEv hUnc
 
-/-- O(1) helper: `rc = poly2_mul(arena, &polys[ka], &polys[kb], &polys[ko])` (allows `ka = kb`). -/
+/-- O(1) helper: `rc = poly2_mul(arena, &polys[ka], &polys[kb], &polys[ko])` (allows `ka = kb`),
+tracking exact `vkAlgEvalPoly2Real` product. -/
 public theorem vkSsiScr_wp_mul {Γ : Env} {Q : Cont [i64]} {X : XPost}
     {arenaPtr limbsPtr tmpPtr scrPtr numsPtr polysPtr : BitVec 64}
-    {nCap pCap ka kb ko : Nat} {st : VkAlgArenaState} {mask : Nat → Bool}
+    {nCap pCap ka kb ko luA lvA luB lvB : Nat} {polyA polyB : VkAlgPoly2}
+    {st : VkAlgArenaState} {slots : Nat → Option (Nat × Nat × VkAlgPoly2)}
     {F : Mem 64 → Prop} {m : Mem 64} {kCont : Tup Val [i64] → Expr Val Cont [i64]}
     (hMul : Γ.Has "brep_vkssi_poly2_mul" brepVkSsiPoly2MulSpec)
     (hka : ka < 12) (hkb : kb < 12) (hko : ko < 12) (hnea : ka ≠ ko) (hneb : kb ≠ ko)
-    (hmka : mask ka = true) (hmkb : mask kb = true) (hwf : st.Wf)
+    (hska : slots ka = some (luA, lvA, polyA)) (hskb : slots kb = some (luB, lvB, polyB))
+    (hwf : st.Wf)
     (hm : (VkSsiArenaAt arenaPtr limbsPtr tmpPtr st ⋆
       array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
-      (List.range 12).foldr (fun i acc =>
-        let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-        let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-        (if mask i then VkSsiPoly2BufAt pI cI 13 st else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
+      (List.range 12).foldr (fun i acc => vkSsiScrSlotPred numsPtr polysPtr st slots i ⋆ acc) emp ⋆
       VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
       VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F) m)
     (hCap : ∀ st' m', st'.Wf → st.Extends st' →
       (VkSsiArenaAt arenaPtr limbsPtr tmpPtr st' ⋆
        array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
        (List.range 12).foldr (fun i acc =>
-         let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-         let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-         (if (if i = ko then false else mask i) then VkSsiPoly2BufAt pI cI 13 st'
-          else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
+         vkSsiScrSlotPred numsPtr polysPtr st' (vkSsiScrSet slots ko none) i ⋆ acc) emp ⋆
        VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
        VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F) m' →
       Q (5#64, ()) m')
-    (hNext : ∀ st' m', st'.Wf → st.Extends st' →
+    (hNext : ∀ st' luO lvO polyO m', st'.Wf → st.Extends st' →
+      VkSsiPoly2Trimmed luO lvO polyO →
+      (∀ u v : CReal, vkAlgEvalPoly2Real polyO u v =
+        vkAlgEvalPoly2Real polyA u v * vkAlgEvalPoly2Real polyB u v) →
       (VkSsiArenaAt arenaPtr limbsPtr tmpPtr st' ⋆
        array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
        (List.range 12).foldr (fun i acc =>
-         let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-         let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-         (if (if i = ko then true else mask i) then VkSsiPoly2BufAt pI cI 13 st'
-          else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
+         vkSsiScrSlotPred numsPtr polysPtr st' (vkSsiScrSet slots ko (some (luO, lvO, polyO))) i
+           ⋆ acc) emp ⋆
        VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
        VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆ F) m' →
       wp Γ Q X (kCont (1#64, ())) m') :
@@ -1391,58 +1383,69 @@ public theorem vkSsiScr_wp_mul {Γ : Env} {Q : Cont [i64]} {X : XPost}
   have hCarve := vkSsiProjScr_carve_slot hko (fperm% hm)
   have hSlot : (VkSsiPoly2BufSlot (polysPtr + BitVec.ofNat 64 (32 * ko))
       (numsPtr + BitVec.ofNat 64 (32 * (169 * ko))) 13 ⋆
-      (((List.range 12).erase ko).foldr (fun i acc =>
-        let pI := polysPtr + BitVec.ofNat 64 (32 * i)
-        let cI := numsPtr + BitVec.ofNat 64 (32 * (169 * i))
-        (if mask i then VkSsiPoly2BufAt pI cI 13 st else VkSsiPoly2BufSlot pI cI 13) ⋆ acc) emp ⋆
+      (((List.range 12).erase ko).foldr
+        (fun i acc => vkSsiScrSlotPred numsPtr polysPtr st slots i ⋆ acc) emp ⋆
        array64 scrPtr [numsPtr, BitVec.ofNat 64 nCap, polysPtr, BitVec.ofNat 64 pCap] ⋆
        VkSsiWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2028)) (4 * (nCap - 2028)) ⋆
        VkSsiWordSlots (polysPtr + BitVec.ofNat 64 (32 * 12)) (4 * (pCap - 12)) ⋆
        VkSsiArenaAt arenaPtr limbsPtr tmpPtr st ⋆ F)) m := by
-    cases hmko : mask ko
-    · simp only [hmko, Bool.false_eq_true, ite_false] at hCarve; exact fperm% hCarve
-    · simp only [hmko, ite_true] at hCarve; exact vkSsiPoly2BufAt_to_slot (fperm% hCarve)
+    dsimp only [vkSsiScrSlotPred] at hCarve
+    cases hsko : slots ko with
+    | none => simp only [hsko] at hCarve; exact fperm% hCarve
+    | some v =>
+      rcases v with ⟨lu, lv, poly⟩; simp only [hsko] at hCarve
+      exact vkSsiPoly2BufAt_to_slot (fperm% hCarve)
   apply wp_call_of_spec; apply hMul
   dsimp only [vals, Arg.val, brepVkSsiPoly2MulSpec]
-  refine ⟨limbsPtr, tmpPtr, numsPtr + BitVec.ofNat 64 (32 * (169 * ko)), 13, st, _,
+  refine ⟨limbsPtr, tmpPtr, numsPtr + BitVec.ofNat 64 (32 * (169 * ko)), 13,
+    luA, lvA, luB, lvB, polyA, polyB, st, _,
     fperm% hSlot, fun mR hmR =>
-      ⟨vkSsiProjScr_ro_at_erased hka hnea hmka hwf (fperm% hmR),
-       vkSsiProjScr_ro_at_erased hkb hneb hmkb hwf (fperm% hmR)⟩,
+      ⟨vkSsiProjScr_ro_at_erased hka hnea hska hwf (fperm% hmR),
+       vkSsiProjScr_ro_at_erased hkb hneb hskb hwf (fperm% hmR)⟩,
     fun rc st' m' hrc hwf' hext' hOk hCapE => ?_⟩
   apply vkSsi_wp_cmp64; apply vkSsi_wp_jnz
   · intro hne1
     rcases hrc with rfl | rfl
     · simp [CmpOp.evalBits] at hne1
-    · have hUnc := vkSsiProjScr_uncarve_slot (k := ko) (mask := mask)
+    · have hUnc := vkSsiProjScr_uncarve_slot (k := ko) (slots := slots)
         (F := VkSsiArenaAt arenaPtr limbsPtr tmpPtr st' ⋆ F)
-        (mask' := fun i => if i = ko then false else mask i)
-        hko hwf hwf' hext' (fun i _ hne => by simp [hne])
-        (by simp only [↓reduceIte, Bool.false_eq_true]; exact fperm% (hCapE rfl))
+        (slots' := vkSsiScrSet slots ko none)
+        hko hwf hwf' hext' (fun i _ hne => by simp [vkSsiScrSet, hne])
+        (by simp only [vkSsiScrSlotPred, vkSsiScrSet, ↓reduceIte]; exact fperm% (hCapE rfl))
       apply vkSsi_wp_ret1; exact hCap st' m' hwf' hext' (fperm% hUnc)
   intro heq1
   simp only [CmpOp.evalBits, Arg.val] at heq1
   have hrc1 : rc = 1#64 := Classical.byContradiction (of_decide_eq_false heq1)
   subst hrc1
-  have hUnc := vkSsiProjScr_uncarve_slot (k := ko) (mask := mask)
+  obtain ⟨luO, lvO, polyO, hTrO, hEvO, hm'⟩ := hOk rfl
+  have hUnc := vkSsiProjScr_uncarve_slot (k := ko) (slots := slots)
     (F := VkSsiArenaAt arenaPtr limbsPtr tmpPtr st' ⋆ F)
-    (mask' := fun i => if i = ko then true else mask i)
-    hko hwf hwf' hext' (fun i _ hne => by simp [hne])
-    (by simp only [↓reduceIte]; exact fperm% (hOk rfl))
-  exact hNext st' m' hwf' hext' (fperm% hUnc)
+    (slots' := vkSsiScrSet slots ko (some (luO, lvO, polyO)))
+    hko hwf hwf' hext' (fun i _ hne => by simp [vkSsiScrSet, hne])
+    (by simp only [vkSsiScrSlotPred, vkSsiScrSet, ↓reduceIte]; exact fperm% hm')
+  exact hNext st' luO lvO polyO m' hwf' hext' hTrO hEvO (fperm% hUnc)
 
+#assert_std3 vkSsi_ofInt_toInt
+#assert_std3 vkSsi_ofInt_neg_toInt
+#assert_std3 vkSsi_ofInt_add_toInt
+#assert_std3 vkSsi_ofInt_sub_toInt
+#assert_std3 vkSsi_ofInt_mul_toInt
+#assert_std3 vkSsi_ofNat_toInt
 #assert_std3 brep_vkssi_check_surf_wp
-#assert_std3 vkSsiProjScrMaskAt_to_at
-#assert_std3 vkSsiProjScrMaskAt_extends
-#assert_std3 vkSsiProjScrMaskAt_weaken
-#assert_std3 vkSsiProjScrMaskAt_load_polys
+#assert_std3 vkSsiProjScrSlotsAt_to_at
+#assert_std3 vkSsiProjScrSlotsAt_extends
+#assert_std3 vkSsiProjScrSlotsAt_weaken
+#assert_std3 vkSsiProjScrSlotsAt_load_polys
 #assert_std3 vkSsiProjScr_carve_slot
 #assert_std3 vkSsiProjScr_uncarve_slot
 #assert_std3 vkSsiProjScr_ro_at
 #assert_std3 vkSsiProjScr_ro_at_erased
 #assert_std3 vkSsiProjScr_close_open
+#assert_std3 vkSsiPoly2BufAt_zero_to_raw
+#assert_std3 vkSsiPoly2RawAt_to_slot
+#assert_std3 vkSsiRaw_wp_set_arg
+#assert_std3 vkSsiRaw_wp_set_dims
 #assert_std3 vkSsiScr_wp_zero
-#assert_std3 vkSsiScr_wp_set_i64
-#assert_std3 vkSsiScr_wp_set_dims
 #assert_std3 vkSsiScr_wp_add_scale
 #assert_std3 vkSsiScr_wp_trim
 #assert_std3 vkSsiScr_wp_mul

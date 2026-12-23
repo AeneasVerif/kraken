@@ -25,11 +25,11 @@ import Init.Omega
 # Exact `VkBigInt` Add/Sub & Schoolbook Mul WP Proofs (`VKernelCurvedSsiBigIntWp`)
 
 FrameCalc V2.10 (`framecalc.check true`, `framecalc.foldPk true`, `<= std3`, `0 sorry`)
-Tier-2 WP proofs for the two remaining `VkBigInt` micro-kernel helpers (fns 3–4):
-- `brep_vkssi_bi_add_sub_wp` (signed add/sub with aliasing allowed, monotonic arena extension,
-  canonical trimmed `VkSsiNumInArena` output)
-- `brep_vkssi_bi_mul_wp` (schoolbook base-`2^32` multiply with exact carry bound `< 2^32`,
-  monotonic arena extension, canonical trimmed `VkSsiNumInArena` output)
+Tier-1 full functional WP proofs for the two remaining `VkBigInt` micro-kernel helpers (fns 3–4):
+- `brep_vkssi_bi_add_sub_wp` (exact signed `vkAlgNumVal` add/sub with aliasing allowed, monotonic
+  arena extension, canonical trimmed `VkSsiNumInArena` output)
+- `brep_vkssi_bi_mul_wp` (exact schoolbook base-`2^32` product `vkAlgNumVal = va * vb` with carry
+  bound `< 2^32`, monotonic arena extension, canonical trimmed `VkSsiNumInArena` output)
 -/
 
 set_option autoImplicit false
@@ -393,9 +393,671 @@ private theorem vkSsi_bi_cond_bv {rlBv v : BitVec 64} {n : Nat}
     vkSsi_eq_false hNe (BitVec.eq_of_toNat_eq (by simp [hz]))
   simp [hNz, hv]
 
+/-! ### 1b. Exact Limb-Slice Value Algebra for Tier-1 `bi_add_sub` & `bi_mul` -/
+
+private def vkSsiSliceVal (ls : List Nat) (off len : Nat) : Nat :=
+  vkAlgLimbsVal ((ls.drop off).take len)
+
+private theorem vkSsiSliceVal_eq_num (ls : List Nat) (n : VkAlgNumModel) :
+    vkSsiSliceVal ls n.off n.len = vkAlgLimbsVal (vkAlgNumSlice ls n) := rfl
+
+private theorem vkSsiSliceVal_zero (ls : List Nat) (off : Nat) :
+    vkSsiSliceVal ls off 0 = 0 := rfl
+
+private theorem vkSsi_take_drop_succ {ls : List Nat} {off len : Nat}
+    (h : off + len < ls.length) :
+    (ls.drop off).take (len + 1) = (ls.drop off).take len ++ [ls.getD (off + len) 0] := by
+  have hlt : len < (ls.drop off).length := by simp; omega
+  rw [List.take_succ_eq_append_getElem hlt, List.getElem_drop,
+    vkSsi_limb_getD_eq_getElem h]
+
+private theorem vkSsiSliceVal_succ {ls : List Nat} {off len : Nat}
+    (h : off + len < ls.length) :
+    vkSsiSliceVal ls off (len + 1) =
+      vkSsiSliceVal ls off len + vkAlgLimbBase ^ len * ls.getD (off + len) 0 := by
+  unfold vkSsiSliceVal
+  rw [vkSsi_take_drop_succ h, vkAlgLimbsVal_snoc, List.length_take, List.length_drop,
+    Nat.min_eq_left (by omega)]
+
+private theorem vkSsiSliceVal_ext {ls1 ls2 : List Nat} {off len : Nat}
+    (h1 : off + len ≤ ls1.length) (h2 : off + len ≤ ls2.length)
+    (heq : ∀ k, k < len → ls1.getD (off + k) 0 = ls2.getD (off + k) 0) :
+    vkSsiSliceVal ls1 off len = vkSsiSliceVal ls2 off len := by
+  induction len with
+  | zero => rfl
+  | succ k ih =>
+    rw [vkSsiSliceVal_succ (by omega), vkSsiSliceVal_succ (by omega),
+      ih (by omega) (by omega) (fun j hj => heq j (by omega)), heq k (by omega)]
+
+private theorem vkSsiSliceVal_set_succ {ls : List Nat} {off i v : Nat}
+    (h : off + i < ls.length) :
+    vkSsiSliceVal (ls.set (off + i) v) off (i + 1) =
+      vkSsiSliceVal ls off i + vkAlgLimbBase ^ i * v := by
+  rw [vkSsiSliceVal_succ (by simp; omega), vkSsi_list_getD_set_self h]
+  congr 1
+  exact vkSsiSliceVal_ext (by simp; omega) (by omega)
+    (fun k hk => vkSsi_list_getD_set_ne (by omega) (by omega))
+
+private theorem vkSsiSliceVal_set_at {ls : List Nat} {off len k v : Nat}
+    (hk : k < len) (h : off + len ≤ ls.length) :
+    vkSsiSliceVal (ls.set (off + k) v) off len + vkAlgLimbBase ^ k * ls.getD (off + k) 0 =
+      vkSsiSliceVal ls off len + vkAlgLimbBase ^ k * v := by
+  induction len with
+  | zero => cases hk
+  | succ m ih =>
+    rw [vkSsiSliceVal_succ (by simp; omega), vkSsiSliceVal_succ (by omega)]
+    by_cases hkm : k = m
+    · subst hkm
+      rw [vkSsi_list_getD_set_self (by omega)]
+      have hpre := vkSsiSliceVal_ext (ls1 := ls.set (off + k) v) (ls2 := ls) (off := off)
+        (len := k) (by simp; omega) (by omega)
+        (fun j hj => vkSsi_list_getD_set_ne (by omega) (by omega))
+      rw [hpre]; omega
+    · rw [vkSsi_list_getD_set_ne (by omega) (by omega)]
+      have hih := ih (by omega) (by omega)
+      omega
+
+private theorem vkSsi_numTake_succ {ls : List Nat} {off len i : Nat}
+    (h : off + len ≤ ls.length) :
+    vkAlgLimbsVal (((ls.drop off).take len).take (i + 1)) =
+      vkAlgLimbsVal (((ls.drop off).take len).take i) +
+      vkAlgLimbBase ^ i * (if i < len then ls.getD (off + i) 0 else 0) := by
+  by_cases hi : i < len
+  · have hlt : i < ((ls.drop off).take len).length := by
+      rw [List.length_take, List.length_drop]; omega
+    rw [List.take_succ_eq_append_getElem hlt, vkAlgLimbsVal_snoc, List.length_take,
+      Nat.min_eq_left (by omega), List.getElem_take, List.getElem_drop,
+      vkSsi_limb_getD_eq_getElem (by omega)]
+    simp only [hi, ↓reduceIte]
+  · have hge : ((ls.drop off).take len).length ≤ i := by
+      rw [List.length_take, List.length_drop]; omega
+    rw [List.take_of_length_le (by omega), List.take_of_length_le hge,
+      ite_eq_right (fun hc => absurd hc hi), Nat.mul_zero, Nat.add_zero]
+
+private theorem vkSsiSliceVal_all_zero {ls : List Nat} {off n : Nat}
+    (h : off + n ≤ ls.length) (hz : ∀ k, k < n → ls.getD (off + k) 0 = 0) :
+    vkSsiSliceVal ls off n = 0 := by
+  induction n with
+  | zero => rfl
+  | succ k ih =>
+    rw [vkSsiSliceVal_succ (by omega), ih (by omega) (fun j hj => hz j (by omega)),
+      hz k (by omega), Nat.mul_zero, Nat.add_zero]
+
+private theorem vkSsiSliceVal_trim_zero {ls : List Nat} {off rl : Nat}
+    (hrl : 0 < rl) (h : off + rl ≤ ls.length) (hz : ls.getD (off + rl - 1) 0 = 0) :
+    vkSsiSliceVal ls off (rl - 1) = vkSsiSliceVal ls off rl := by
+  have h1 : rl = (rl - 1) + 1 := by omega
+  conv => rhs; rw [h1]
+  rw [vkSsiSliceVal_succ (by omega), show off + (rl - 1) = off + rl - 1 by omega, hz,
+    Nat.mul_zero, Nat.add_zero]
+
+private theorem vkSsiSliceVal_lt_pow {ls : List Nat} {off len : Nat}
+    (h : off + len ≤ ls.length) (hb : ∀ k, k < len → ls.getD (off + k) 0 < vkAlgLimbBase) :
+    vkSsiSliceVal ls off len < vkAlgLimbBase ^ len := by
+  unfold vkSsiSliceVal
+  have hlen : ((ls.drop off).take len).length = len := by
+    rw [List.length_take, List.length_drop, Nat.min_eq_left (by omega)]
+  have h1 := vkAlgLimbsVal_lt_pow ((ls.drop off).take len) fun w hw => by
+    obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem hw
+    have hk' : k < len := by omega
+    rw [List.getElem_take, List.getElem_drop, ← vkSsi_limb_getD_eq_getElem (by omega)]
+    exact hb k hk'
+  rwa [hlen] at h1
+
+private theorem vkSsi_bi_mul_step_val {ls : List Nat} {off len wa wb old carry i j baseVal : Nat}
+    (h : off + len ≤ ls.length) (hij : i + j < len)
+    (hold : old = ls.getD (off + (i + j)) 0)
+    (hIH : vkSsiSliceVal ls off len + vkAlgLimbBase ^ (i + j) * carry = baseVal) :
+    let prod := wa * wb
+    let acc := old + prod % vkAlgLimbBase + carry
+    let carry' := prod / vkAlgLimbBase + acc / vkAlgLimbBase
+    vkSsiSliceVal (ls.set (off + (i + j)) (acc % vkAlgLimbBase)) off len +
+        vkAlgLimbBase ^ (i + j + 1) * carry' =
+      baseVal + vkAlgLimbBase ^ i * wa * (vkAlgLimbBase ^ j * wb) := by
+  intro prod acc carry'
+  have hB : 0 < vkAlgLimbBase := by unfold vkAlgLimbBase; decide
+  have hdivP : vkAlgLimbBase * (prod / vkAlgLimbBase) + prod % vkAlgLimbBase = prod :=
+    Nat.div_add_mod prod vkAlgLimbBase
+  have hdivA : vkAlgLimbBase * (acc / vkAlgLimbBase) + acc % vkAlgLimbBase = acc :=
+    Nat.div_add_mod acc vkAlgLimbBase
+  have hCore : acc % vkAlgLimbBase + vkAlgLimbBase * carry' = old + carry + prod := by
+    dsimp only [carry', acc] at hdivA ⊢
+    rw [Nat.mul_add]
+    omega
+  have hSet := vkSsiSliceVal_set_at (ls := ls) (off := off) (len := len) (k := i + j)
+    (v := acc % vkAlgLimbBase) hij h
+  rw [← hold] at hSet
+  have hPow1 : vkAlgLimbBase ^ (i + j + 1) = vkAlgLimbBase ^ (i + j) * vkAlgLimbBase :=
+    Nat.pow_succ _ _
+  have hPow2 : vkAlgLimbBase ^ (i + j) = vkAlgLimbBase ^ i * vkAlgLimbBase ^ j :=
+    Nat.pow_add _ _ _
+  have hMulCore : vkAlgLimbBase ^ (i + j) * (acc % vkAlgLimbBase) +
+      vkAlgLimbBase ^ (i + j + 1) * carry' =
+      vkAlgLimbBase ^ (i + j) * old + vkAlgLimbBase ^ (i + j) * carry +
+      vkAlgLimbBase ^ (i + j) * prod := by
+    rw [hPow1, Nat.mul_assoc, ← Nat.mul_add, hCore, Nat.mul_add, Nat.mul_add]
+  have hProdTerm : vkAlgLimbBase ^ (i + j) * prod =
+      vkAlgLimbBase ^ i * wa * (vkAlgLimbBase ^ j * wb) := by
+    rw [hPow2]; dsimp only [prod]
+    calc vkAlgLimbBase ^ i * vkAlgLimbBase ^ j * (wa * wb)
+        = vkAlgLimbBase ^ i * (vkAlgLimbBase ^ j * wa * wb) := by
+          rw [Nat.mul_assoc, Nat.mul_assoc]
+      _ = vkAlgLimbBase ^ i * (wa * vkAlgLimbBase ^ j * wb) := by
+          rw [Nat.mul_comm (vkAlgLimbBase ^ j) wa]
+      _ = vkAlgLimbBase ^ i * wa * (vkAlgLimbBase ^ j * wb) := by
+          rw [Nat.mul_assoc, Nat.mul_assoc]
+  omega
+
+private theorem vkSsi_numVal_of_committed {ls : List Nat} {off rlen neg mag : Nat}
+    (hMag : vkSsiSliceVal ls off rlen = mag) :
+    let res : VkAlgNumModel :=
+      ⟨if rlen = 0 then 0 else off, rlen, if rlen = 0 then 0 else neg, 0⟩
+    vkAlgNumVal ls res = if neg = 1 then -(mag : Int) else (mag : Int) := by
+  dsimp only [vkAlgNumVal]
+  by_cases hr0 : rlen = 0
+  · subst hr0
+    simp only [↓reduceIte, vkAlgNumSlice, List.take_zero, vkAlgLimbsVal]
+    rw [vkSsiSliceVal_zero] at hMag; subst hMag
+    split <;> simp
+  · simp only [hr0, ↓reduceIte]
+    change (if neg = 1 then -(vkSsiSliceVal ls off rlen : Int)
+      else (vkSsiSliceVal ls off rlen : Int)) = _
+    rw [hMag]
+
+private theorem vkSsi_intSign_ofInt_toInt (z : Int) :
+    (BitVec.ofInt 64 (vkAlgIntSign z)).toInt = vkAlgIntSign z := by
+  have hB : -2 ^ 63 ≤ vkAlgIntSign z ∧ vkAlgIntSign z < 2 ^ 63 := by
+    unfold vkAlgIntSign; split <;> (try split) <;> omega
+  have h1 : (2 ^ (64 - 1) : Int) = 2 ^ 63 := by decide
+  have h2 : (2 ^ 64 : Int) = 2 * 2 ^ 63 := by decide
+  rw [BitVec.toInt_ofInt, Int.bmod_eq_of_le (by omega) (by omega)]
+
+private theorem vkSsi_len_le_of_limbsVal_lt {st : VkAlgArenaState} {x y : VkAlgNumModel}
+    (hx : VkSsiNumInArena st x) (hy : VkSsiNumInArena st y)
+    (hlt : vkAlgLimbsVal (vkAlgNumSlice st.limbs x) < vkAlgLimbsVal (vkAlgNumSlice st.limbs y)) :
+    x.len ≤ y.len := by
+  refine Classical.byContradiction fun hgt => ?_
+  have h1 : y.len < x.len := by omega
+  have hSla := vkAlgNumSlice_length hx.2.1 hx.2.2.1
+  have hSlb := vkAlgNumSlice_length hy.2.1 hy.2.2.1
+  have hTopX : 0 < (vkAlgNumSlice st.limbs x).getD ((vkAlgNumSlice st.limbs x).length - 1) 0 := by
+    rw [hSla, vkAlgNumSlice_getD hx.2.1 hx.2.2.1 (by omega)]
+    have ht := hx.2.2.2.2.2.2 (by omega)
+    rwa [show x.off + (x.len - 1) = x.off + x.len - 1 by omega]
+  have hgtVal := vkSsiLimbsVal_lt_of_len_lt (vkSsi_slice_all_lt_base hy.2) hTopX (by omega)
+  omega
+
+private theorem vkSsi_bi_diff_sign_eq0 {aNeg nb : Nat} {flipBv : BitVec 64} {magA magB : Nat}
+    {vb : Int} (haNeg : aNeg ≤ 1) (hnbLe1 : nb ≤ 1) (hNe : aNeg ≠ nb) (hEq : magA = magB)
+    (hnbVal : (if nb = 1 then -(magB : Int) else (magB : Int)) =
+      if flipBv = 0#64 then vb else -vb) :
+    (0 : Int) = if flipBv = 0#64 then (if aNeg = 1 then -(magA : Int) else (magA : Int)) + vb
+      else (if aNeg = 1 then -(magA : Int) else (magA : Int)) - vb := by
+  rw [hEq] at *
+  by_cases ha1 : aNeg = 1 <;> by_cases hfl : flipBv = 0#64
+  · have hnb0 : nb ≠ 1 := by omega
+    simp only [ha1, hnb0, hfl, ↓reduceIte] at hnbVal ⊢; omega
+  · have hnb0 : nb ≠ 1 := by omega
+    simp only [ha1, hnb0, hfl, ↓reduceIte] at hnbVal ⊢; omega
+  · have hnb1 : nb = 1 := by omega
+    simp only [ha1, hnb1, hfl, ↓reduceIte] at hnbVal ⊢; omega
+  · have hnb1 : nb = 1 := by omega
+    simp only [ha1, hnb1, hfl, ↓reduceIte] at hnbVal ⊢; omega
+
+private theorem vkSsi_bi_diff_sign_lt {aNeg nb : Nat} {flipBv : BitVec 64} {magA magB : Nat}
+    {vb : Int} (haNeg : aNeg ≤ 1) (hnbLe1 : nb ≤ 1) (hNe : aNeg ≠ nb) (hAB : magA < magB)
+    (hnbVal : (if nb = 1 then -(magB : Int) else (magB : Int)) =
+      if flipBv = 0#64 then vb else -vb) :
+    (if nb = 1 then -((magB - magA : Nat) : Int) else ((magB - magA : Nat) : Int)) =
+      if flipBv = 0#64 then (if aNeg = 1 then -(magA : Int) else (magA : Int)) + vb
+      else (if aNeg = 1 then -(magA : Int) else (magA : Int)) - vb := by
+  by_cases ha1 : aNeg = 1 <;> by_cases hfl : flipBv = 0#64
+  · have hnb0 : nb ≠ 1 := by omega
+    simp only [ha1, hnb0, hfl, ↓reduceIte] at hnbVal ⊢; omega
+  · have hnb0 : nb ≠ 1 := by omega
+    simp only [ha1, hnb0, hfl, ↓reduceIte] at hnbVal ⊢; omega
+  · have hnb1 : nb = 1 := by omega
+    simp only [ha1, hnb1, hfl, ↓reduceIte] at hnbVal ⊢; omega
+  · have hnb1 : nb = 1 := by omega
+    simp only [ha1, hnb1, hfl, ↓reduceIte] at hnbVal ⊢; omega
+
+private theorem vkSsi_bi_diff_sign_gt {aNeg nb : Nat} {flipBv : BitVec 64} {magA magB : Nat}
+    {vb : Int} (haNeg : aNeg ≤ 1) (hnbLe1 : nb ≤ 1) (hNe : aNeg ≠ nb) (hBA : magB < magA)
+    (hnbVal : (if nb = 1 then -(magB : Int) else (magB : Int)) =
+      if flipBv = 0#64 then vb else -vb) :
+    (if aNeg = 1 then -((magA - magB : Nat) : Int) else ((magA - magB : Nat) : Int)) =
+      if flipBv = 0#64 then (if aNeg = 1 then -(magA : Int) else (magA : Int)) + vb
+      else (if aNeg = 1 then -(magA : Int) else (magA : Int)) - vb := by
+  by_cases ha1 : aNeg = 1 <;> by_cases hfl : flipBv = 0#64
+  · have hnb0 : nb ≠ 1 := by omega
+    simp only [ha1, hnb0, hfl, ↓reduceIte] at hnbVal ⊢; omega
+  · have hnb0 : nb ≠ 1 := by omega
+    simp only [ha1, hnb0, hfl, ↓reduceIte] at hnbVal ⊢; omega
+  · have hnb1 : nb = 1 := by omega
+    simp only [ha1, hnb1, hfl, ↓reduceIte] at hnbVal ⊢; omega
+  · have hnb1 : nb = 1 := by omega
+    simp only [ha1, hnb1, hfl, ↓reduceIte] at hnbVal ⊢; omega
+
+private theorem vkSsi_bi_cmp_sgn_lt {magA magB : Nat}
+    (h : (BitVec.ofInt 64 (vkAlgIntSign ((magA : Int) - (magB : Int)))).slt
+      (0 : BitVec 64) = true) :
+    magA < magB := by
+  rw [BitVec.slt_iff_toInt_lt, vkSsi_intSign_ofInt_toInt,
+    show (0 : BitVec 64).toInt = 0 by decide] at h
+  unfold vkAlgIntSign at h; split at h
+  · omega
+  · split at h <;> omega
+
+private theorem vkSsi_bi_cmp_sgn_gt {magA magB : Nat}
+    (hNe : vkAlgIntSign ((magA : Int) - (magB : Int)) ≠ 0)
+    (h : (BitVec.ofInt 64 (vkAlgIntSign ((magA : Int) - (magB : Int)))).slt
+      (0 : BitVec 64) = false) :
+    magB < magA := by
+  have hnt : ¬ (BitVec.ofInt 64 (vkAlgIntSign ((magA : Int) - (magB : Int)))).slt
+      (0 : BitVec 64) = true := by rw [h]; decide
+  rw [BitVec.slt_iff_toInt_lt, vkSsi_intSign_ofInt_toInt,
+    show (0 : BitVec 64).toInt = 0 by decide] at hnt
+  unfold vkAlgIntSign at hnt hNe; split at hnt
+  · omega
+  · split at hnt
+    · omega
+    · exfalso; simp_all
+
+private theorem vkSsi_bi_sub_finish_val {st : VkAlgArenaState} {ls : List Nat}
+    {bo bl so sl bor : Nat} (hlsLen : ls.length = st.cap) (hstL : st.limbs.length = st.cap)
+    (_hstLen : st.len ≤ st.cap) (hroom : st.len + bl ≤ st.cap)
+    (_hboLe : bo + bl ≤ st.len) (_hsoLe : so + sl ≤ st.len) (hslLeBl : sl ≤ bl) (hborLe : bor ≤ 1)
+    (hnew : ∀ k, k < bl → ls.getD (st.len + k) 0 < vkAlgLimbBase)
+    (hSmlLtBig : vkSsiSliceVal st.limbs so sl < vkSsiSliceVal st.limbs bo bl)
+    (hSubInv : vkSsiSliceVal ls st.len bl +
+        vkAlgLimbsVal (((st.limbs.drop so).take sl).take bl) =
+      vkAlgLimbsVal (((st.limbs.drop bo).take bl).take bl) + vkAlgLimbBase ^ bl * bor) :
+    vkSsiSliceVal ls st.len bl = vkSsiSliceVal st.limbs bo bl - vkSsiSliceVal st.limbs so sl := by
+  have hTakeBig : ((st.limbs.drop bo).take bl).take bl = (st.limbs.drop bo).take bl :=
+    List.take_of_length_le (by rw [List.length_take, List.length_drop]; omega)
+  have hTakeSml : ((st.limbs.drop so).take sl).take bl = (st.limbs.drop so).take sl :=
+    List.take_of_length_le (by rw [List.length_take, List.length_drop]; omega)
+  rw [hTakeBig, hTakeSml] at hSubInv
+  have hResLt := vkSsiSliceVal_lt_pow (ls := ls) (off := st.len) (len := bl) (by omega) hnew
+  change vkSsiSliceVal ls st.len bl + vkSsiSliceVal st.limbs so sl =
+    vkSsiSliceVal st.limbs bo bl + vkAlgLimbBase ^ bl * bor at hSubInv
+  have hBor0 : bor = 0 := by
+    by_cases hb0 : bor = 0
+    · exact hb0
+    · have hb1 : bor = 1 := by omega
+      rw [hb1, Nat.mul_one] at hSubInv; omega
+  rw [hBor0, Nat.mul_zero, Nat.add_zero] at hSubInv; omega
+
+private theorem vkSsi_bi_add_step_alg {ls : List Nat} {st : VkAlgArenaState} {a b : VkAlgNumModel}
+    {waBv wbBv carryBv iBv : BitVec 64}
+    (hlsLen : ls.length = st.cap) (hstL : st.limbs.length = st.cap) (hstLen : st.len ≤ st.cap)
+    (hidx : st.len + iBv.toNat < st.cap) (haOff : a.off + a.len ≤ st.len)
+    (hbOff : b.off + b.len ≤ st.len) (hwaLt : waBv.toNat < vkAlgLimbBase)
+    (hwbLt : wbBv.toNat < vkAlgLimbBase) (hcLe : carryBv.toNat ≤ 1)
+    (hwaVal : waBv.toNat = if iBv.toNat < a.len then st.limbs.getD (a.off + iBv.toNat) 0 else 0)
+    (hwbVal : wbBv.toNat = if iBv.toNat < b.len then st.limbs.getD (b.off + iBv.toNat) 0 else 0)
+    (hValL : vkSsiSliceVal ls st.len iBv.toNat + vkAlgLimbBase ^ iBv.toNat * carryBv.toNat =
+      vkAlgLimbsVal ((vkAlgNumSlice st.limbs a).take iBv.toNat) +
+      vkAlgLimbsVal ((vkAlgNumSlice st.limbs b).take iBv.toNat)) :
+    let sBv := waBv + wbBv + carryBv
+    (sBv &&& 0xFFFFFFFF#64).toNat < vkAlgLimbBase ∧
+    (sBv >>> 32#64).toNat ≤ 1 ∧
+    vkSsiSliceVal (ls.set (st.len + iBv.toNat) (sBv &&& 0xFFFFFFFF#64).toNat)
+        st.len (iBv.toNat + 1) +
+      vkAlgLimbBase ^ (iBv.toNat + 1) * (sBv >>> 32#64).toNat =
+      vkAlgLimbsVal ((vkAlgNumSlice st.limbs a).take (iBv.toNat + 1)) +
+      vkAlgLimbsVal ((vkAlgNumSlice st.limbs b).take (iBv.toNat + 1)) := by
+  intro sBv
+  have hS1 := vkSsi_bv64_add_toNat (a := waBv) (b := wbBv) (by unfold vkAlgLimbBase at *; omega)
+  have hS2 := vkSsi_bv64_add_toNat (a := waBv + wbBv) (b := carryBv)
+    (by unfold vkAlgLimbBase at *; omega)
+  have hSTo : (waBv + wbBv + carryBv).toNat = waBv.toNat + wbBv.toNat + carryBv.toNat :=
+    hS2.trans (by rw [hS1])
+  have hMask := vkSsi_bv64_mask32_toNat (waBv + wbBv + carryBv)
+  have hShr := vkSsi_bv64_shr32_toNat (waBv + wbBv + carryBv)
+  refine ⟨by rw [hMask]; exact Nat.mod_lt _ (by unfold vkAlgLimbBase; decide),
+    by rw [hShr, hSTo]; unfold vkAlgLimbBase at *; omega, ?_⟩
+  unfold vkAlgNumSlice at hValL ⊢
+  dsimp only [sBv]
+  rw [vkSsiSliceVal_set_succ (by omega), hMask, hShr,
+    vkSsi_numTake_succ (by omega), vkSsi_numTake_succ (by omega),
+    ← hwaVal, ← hwbVal, Nat.pow_succ, Nat.mul_assoc]
+  have hdm := Nat.div_add_mod (waBv + wbBv + carryBv).toNat vkAlgLimbBase
+  have hMulS : vkAlgLimbBase ^ iBv.toNat * ((waBv + wbBv + carryBv).toNat % vkAlgLimbBase) +
+      vkAlgLimbBase ^ iBv.toNat *
+        (vkAlgLimbBase * ((waBv + wbBv + carryBv).toNat / vkAlgLimbBase)) =
+      vkAlgLimbBase ^ iBv.toNat * (waBv + wbBv + carryBv).toNat := by
+    rw [← Nat.mul_add, Nat.add_comm, hdm]
+  rw [hSTo, Nat.mul_add, Nat.mul_add] at hMulS
+  rw [hSTo]; omega
+
+private theorem vkSsi_bi_same_sign_val {ls' : List Nat} {st : VkAlgArenaState}
+    {a b : VkAlgNumModel} {flipBv nbBv : BitVec 64} {rlen : Nat}
+    (hNegEq : a.neg = nbBv.toNat)
+    (hnbVal : (if nbBv.toNat = 1 then -(vkAlgLimbsVal (vkAlgNumSlice st.limbs b) : Int)
+      else (vkAlgLimbsVal (vkAlgNumSlice st.limbs b) : Int)) =
+      if flipBv = 0#64 then vkAlgNumVal st.limbs b else -vkAlgNumVal st.limbs b)
+    (hMagC : vkSsiSliceVal ls' st.len rlen =
+      vkAlgLimbsVal (vkAlgNumSlice st.limbs a) + vkAlgLimbsVal (vkAlgNumSlice st.limbs b)) :
+    vkAlgNumVal ls' ⟨st.len, rlen, a.neg, 0⟩ =
+      if flipBv = 0#64 then vkAlgNumVal st.limbs a + vkAlgNumVal st.limbs b
+      else vkAlgNumVal st.limbs a - vkAlgNumVal st.limbs b := by
+  have h1 : vkAlgNumVal ls' ⟨st.len, rlen, a.neg, 0⟩ =
+      if a.neg = 1 then
+        -((vkAlgLimbsVal (vkAlgNumSlice st.limbs a) +
+           vkAlgLimbsVal (vkAlgNumSlice st.limbs b) : Nat) : Int)
+      else
+        ((vkAlgLimbsVal (vkAlgNumSlice st.limbs a) +
+          vkAlgLimbsVal (vkAlgNumSlice st.limbs b) : Nat) : Int) := by
+    unfold vkAlgNumVal
+    change (if a.neg = 1 then -(vkSsiSliceVal ls' st.len rlen : Int)
+      else (vkSsiSliceVal ls' st.len rlen : Int)) = _
+    rw [hMagC]
+  rw [h1]; unfold vkAlgNumVal at hnbVal ⊢; dsimp only at hnbVal ⊢; rw [← hNegEq] at hnbVal
+  by_cases hneg1 : a.neg = 1 <;> by_cases hfl : flipBv = 0#64 <;>
+    simp only [hneg1, hfl, ↓reduceIte] at hnbVal ⊢ <;> omega
+
+private theorem vkSsi_bi_add_top_pos {ls : List Nat} {st : VkAlgArenaState}
+    {waBv wbBv carryBv iBv mlenBv : BitVec 64} {aLen bLen : Nat}
+    (hlsLen : ls.length = st.cap) (hroom : st.len + mlenBv.toNat ≤ st.cap)
+    (hLast : iBv.toNat + 1 = mlenBv.toNat) (hmlen : mlenBv.toNat = max aLen bLen)
+    (hwaLt : waBv.toNat < vkAlgLimbBase) (hwbLt : wbBv.toNat < vkAlgLimbBase)
+    (hcLe : carryBv.toNat ≤ 1)
+    (hwaTop : iBv.toNat + 1 = aLen → 0 < waBv.toNat)
+    (hwbTop : iBv.toNat + 1 = bLen → 0 < wbBv.toNat)
+    (hC0 : ((waBv + wbBv + carryBv) >>> 32#64).toNat = 0) :
+    0 < (ls.set (st.len + iBv.toNat) ((waBv + wbBv + carryBv) &&& 0xFFFFFFFF#64).toNat).getD
+      (st.len + mlenBv.toNat - 1) 0 := by
+  have hS1 := vkSsi_bv64_add_toNat (a := waBv) (b := wbBv) (by unfold vkAlgLimbBase at *; omega)
+  have hS2 := vkSsi_bv64_add_toNat (a := waBv + wbBv) (b := carryBv)
+    (by unfold vkAlgLimbBase at *; omega)
+  have hSTo : (waBv + wbBv + carryBv).toNat = waBv.toNat + wbBv.toNat + carryBv.toNat :=
+    hS2.trans (by rw [hS1])
+  have hPosSum : 0 < (waBv + wbBv + carryBv).toNat := by
+    by_cases hA : aLen = mlenBv.toNat
+    · have := hwaTop (by omega); omega
+    · have := hwbTop (by omega); omega
+  rw [show st.len + mlenBv.toNat - 1 = st.len + iBv.toNat by omega,
+    vkSsi_list_getD_set_self (by omega), vkSsi_bv64_mask32_toNat]
+  rw [vkSsi_bv64_shr32_toNat] at hC0
+  rw [Nat.mod_eq_of_lt (by unfold vkAlgLimbBase at *; omega)]; exact hPosSum
+
+private theorem vkSsi_bi_sub_step_ge_alg {ls : List Nat} {st : VkAlgArenaState}
+    {boBv blBv soBv slBv waBv wbBv borBv iBv : BitVec 64}
+    (hlsLen : ls.length = st.cap) (hstL : st.limbs.length = st.cap) (hstLen : st.len ≤ st.cap)
+    (hidx : st.len + iBv.toNat < st.cap) (hboLe : boBv.toNat + blBv.toNat ≤ st.len)
+    (hsoLe : soBv.toNat + slBv.toNat ≤ st.len) (hiLt : iBv.toNat < blBv.toNat)
+    (hwaLt : waBv.toNat < vkAlgLimbBase) (hwbLt : wbBv.toNat < vkAlgLimbBase)
+    (hborLe : borBv.toNat ≤ 1) (hGeN : (wbBv + borBv).toNat ≤ waBv.toNat)
+    (hwaEq : waBv.toNat = st.limbs.getD (boBv.toNat + iBv.toNat) 0)
+    (hwbEq : wbBv.toNat =
+      if iBv.toNat < slBv.toNat then st.limbs.getD (soBv.toNat + iBv.toNat) 0 else 0)
+    (hSubInv : vkSsiSliceVal ls st.len iBv.toNat +
+        vkAlgLimbsVal (((st.limbs.drop soBv.toNat).take slBv.toNat).take iBv.toNat) =
+      vkAlgLimbsVal (((st.limbs.drop boBv.toNat).take blBv.toNat).take iBv.toNat) +
+      vkAlgLimbBase ^ iBv.toNat * borBv.toNat) :
+    (waBv - (wbBv + borBv)).toNat < vkAlgLimbBase ∧
+    vkSsiSliceVal (ls.set (st.len + iBv.toNat) (waBv - (wbBv + borBv)).toNat)
+        st.len (iBv.toNat + 1) +
+      vkAlgLimbsVal (((st.limbs.drop soBv.toNat).take slBv.toNat).take (iBv.toNat + 1)) =
+      vkAlgLimbsVal (((st.limbs.drop boBv.toNat).take blBv.toNat).take (iBv.toNat + 1)) +
+      vkAlgLimbBase ^ (iBv.toNat + 1) * (0 : BitVec 64).toNat := by
+  have hSubV := vkSsi_bv64_add_toNat (a := wbBv) (b := borBv) (by unfold vkAlgLimbBase at *; omega)
+  have hDiffEq : (waBv - (wbBv + borBv)).toNat = waBv.toNat - (wbBv.toNat + borBv.toNat) := by
+    rw [vkSsi_bv64_sub_toNat hGeN, hSubV]
+  refine ⟨by omega, ?_⟩
+  rw [vkSsiSliceVal_set_succ (by omega), vkSsi_numTake_succ (by omega),
+    vkSsi_numTake_succ (by omega), ← hwaEq, ← hwbEq, hDiffEq,
+    show (0 : BitVec 64).toNat = 0 from rfl, Nat.mul_zero, Nat.add_zero]
+  simp only [hiLt, ↓reduceIte]
+  have hstep : vkAlgLimbBase ^ iBv.toNat * (waBv.toNat - (wbBv.toNat + borBv.toNat)) +
+      vkAlgLimbBase ^ iBv.toNat * wbBv.toNat + vkAlgLimbBase ^ iBv.toNat * borBv.toNat =
+      vkAlgLimbBase ^ iBv.toNat * waBv.toNat := by
+    rw [← Nat.mul_add, ← Nat.mul_add]; congr 1; omega
+  omega
+
+private theorem vkSsi_bi_sub_step_lt_alg {ls : List Nat} {st : VkAlgArenaState}
+    {boBv blBv soBv slBv waBv wbBv borBv iBv : BitVec 64}
+    (hlsLen : ls.length = st.cap) (hstL : st.limbs.length = st.cap) (hstLen : st.len ≤ st.cap)
+    (hidx : st.len + iBv.toNat < st.cap) (hboLe : boBv.toNat + blBv.toNat ≤ st.len)
+    (hsoLe : soBv.toNat + slBv.toNat ≤ st.len) (hiLt : iBv.toNat < blBv.toNat)
+    (hwaLt : waBv.toNat < vkAlgLimbBase) (hwbLt : wbBv.toNat < vkAlgLimbBase)
+    (hborLe : borBv.toNat ≤ 1) (hwaLtS : waBv.toNat < (wbBv + borBv).toNat)
+    (hwaEq : waBv.toNat = st.limbs.getD (boBv.toNat + iBv.toNat) 0)
+    (hwbEq : wbBv.toNat =
+      if iBv.toNat < slBv.toNat then st.limbs.getD (soBv.toNat + iBv.toNat) 0 else 0)
+    (hSubInv : vkSsiSliceVal ls st.len iBv.toNat +
+        vkAlgLimbsVal (((st.limbs.drop soBv.toNat).take slBv.toNat).take iBv.toNat) =
+      vkAlgLimbsVal (((st.limbs.drop boBv.toNat).take blBv.toNat).take iBv.toNat) +
+      vkAlgLimbBase ^ iBv.toNat * borBv.toNat) :
+    (waBv + (4294967296 : BitVec 64) - (wbBv + borBv)).toNat < vkAlgLimbBase ∧
+    vkSsiSliceVal (ls.set (st.len + iBv.toNat)
+        (waBv + (4294967296 : BitVec 64) - (wbBv + borBv)).toNat)
+        st.len (iBv.toNat + 1) +
+      vkAlgLimbsVal (((st.limbs.drop soBv.toNat).take slBv.toNat).take (iBv.toNat + 1)) =
+      vkAlgLimbsVal (((st.limbs.drop boBv.toNat).take blBv.toNat).take (iBv.toNat + 1)) +
+      vkAlgLimbBase ^ (iBv.toNat + 1) * (1 : BitVec 64).toNat := by
+  have hSubV := vkSsi_bv64_add_toNat (a := wbBv) (b := borBv) (by unfold vkAlgLimbBase at *; omega)
+  have hAddB : (waBv + (4294967296 : BitVec 64)).toNat = waBv.toNat + vkAlgLimbBase := by
+    rw [vkSsi_bv64_add_toNat
+      (by unfold vkAlgLimbBase at *; change waBv.toNat + 4294967296 < _; omega)]; rfl
+  have hDiffEq : (waBv + (4294967296 : BitVec 64) - (wbBv + borBv)).toNat =
+      waBv.toNat + vkAlgLimbBase - (wbBv.toNat + borBv.toNat) := by
+    rw [vkSsi_bv64_sub_toNat (by rw [hAddB, hSubV]; unfold vkAlgLimbBase at *; omega), hAddB, hSubV]
+  refine ⟨by rw [hDiffEq]; unfold vkAlgLimbBase at *; omega, ?_⟩
+  rw [vkSsiSliceVal_set_succ (by omega), vkSsi_numTake_succ (by omega),
+    vkSsi_numTake_succ (by omega), ← hwaEq, ← hwbEq, hDiffEq,
+    show (1 : BitVec 64).toNat = 1 from rfl, Nat.mul_one, Nat.pow_succ]
+  simp only [hiLt, ↓reduceIte]
+  have hleSub : wbBv.toNat + borBv.toNat ≤ waBv.toNat + vkAlgLimbBase := by
+    have h1 : wbBv.toNat + 1 ≤ vkAlgLimbBase := hwbLt
+    have h2 : wbBv.toNat + borBv.toNat ≤ vkAlgLimbBase :=
+      Nat.le_trans (Nat.add_le_add_left hborLe wbBv.toNat) h1
+    exact Nat.le_trans h2 (Nat.le_add_left vkAlgLimbBase waBv.toNat)
+  have hstep : vkAlgLimbBase ^ iBv.toNat *
+        (waBv.toNat + vkAlgLimbBase - (wbBv.toNat + borBv.toNat)) +
+      vkAlgLimbBase ^ iBv.toNat * wbBv.toNat + vkAlgLimbBase ^ iBv.toNat * borBv.toNat =
+      vkAlgLimbBase ^ iBv.toNat * waBv.toNat + vkAlgLimbBase ^ iBv.toNat * vkAlgLimbBase := by
+    rw [← Nat.mul_add, ← Nat.mul_add, ← Nat.mul_add]
+    exact congrArg (vkAlgLimbBase ^ iBv.toNat * ·)
+      (by rw [Nat.add_assoc]; exact Nat.sub_add_cancel hleSub)
+  omega
+
+private theorem vkSsi_bi_load_or_zero_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {limbsPtr iBv : BitVec 64} {st : VkAlgArenaState} {ls : List Nat} {n : VkAlgNumModel}
+    {F : Mem 64 → Prop} {ml : Mem 64} {J : Cont [i64]}
+    (hIn : VkSsiNumInArena st n) (hnPos : 0 < n.len)
+    (hnO64 : n.off < 2 ^ 64) (hnL64 : n.len < 2 ^ 64)
+    (hlsLen : ls.length = st.cap) (hstLen : st.len ≤ st.cap) (hstCap : st.cap ≤ vkAlgMaxCount)
+    (hpre : ∀ k, k < st.len → ls.getD k 0 = st.limbs.getD k 0)
+    (hm : (VkSsiU64ArrayAt limbsPtr ls ⋆ F) ml)
+    (hJ : ∀ v : BitVec 64, v.toNat < vkAlgLimbBase →
+      v.toNat = (if iBv.toNat < n.len then st.limbs.getD (n.off + iBv.toNat) 0 else 0) →
+      (iBv.toNat + 1 = n.len → 0 < v.toNat) → J (v, ()) ml) :
+    wp Γ Q X
+      (Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ult i64 Ty.bool rfl,
+                   args := (Arg.var iBv, Arg.var (BitVec.ofNat 64 n.len), ()) } fun b =>
+       Expr.jnz (Arg.var b.fst)
+         (Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
+                      args := (Arg.var (BitVec.ofNat 64 n.off), Arg.var iBv, ()) } fun a1 =>
+          Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
+                      args := (Arg.var a1.fst, Arg.imm 8, ()) } fun a2 =>
+          Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
+                      args := (Arg.var limbsPtr, Arg.var a2.fst, ()) } fun a3 =>
+          Expr.load i64 (Arg.var a3.fst) fun w => Expr.jump J (Arg.var w, ()))
+         (Expr.jump J (Arg.imm 0, ()))) ml := by
+  have hnOEq := vkSsi_bv64_ofNat_toNat hnO64; have hnLEq := vkSsi_bv64_ofNat_toNat hnL64
+  have hnOff := hIn.1
+  dsimp only [wp_let, wp_jnz, wp_jump, wp_load, Op.wp, OpCode.wp, lift2, liftCmp,
+    CmpOp.evalBits, vals, Arg.val]
+  constructor
+  · intro hILt
+    have hiLt : iBv.toNat < n.len := by simpa [hnLEq] using vkSsi_ult_true hILt
+    obtain ⟨v, hld, hvEq, hvLt⟩ := vkSsi_bi_load_pre (offBv := BitVec.ofNat 64 n.off) (iBv := iBv)
+      hlsLen hstLen hstCap (by rw [hnOEq]; omega) hpre
+      (by rw [hnOEq]; exact hIn.2.2.2.2.2.1 _ hiLt) hm
+    refine ⟨v, hld, hJ v hvLt (by simp [hiLt, hvEq, hnOEq]) fun hEq => ?_⟩
+    have h2 := hIn.2.2.2.2.2.2 hnPos
+    rw [show n.off + n.len - 1 = n.off + iBv.toNat by omega] at h2; rw [hnOEq] at hvEq; omega
+  · intro hIGe
+    have hge := vkSsi_ult_false hIGe; rw [hnLEq] at hge
+    exact hJ 0#64 (by unfold vkAlgLimbBase; decide)
+      (by simp [show ¬ iBv.toNat < n.len by omega]) (fun _ => by omega)
+
+private theorem vkSsi_bi_mul_sign_val (na nb mA mB : Nat) (ha : na ≤ 1) (hb : nb ≤ 1) :
+    (if (BitVec.ofNat 64 na ^^^ BitVec.ofNat 64 nb).toNat = 1 then
+      -((mA * mB : Nat) : Int) else ((mA * mB : Nat) : Int)) =
+    (if na = 1 then -(mA : Int) else (mA : Int)) *
+    (if nb = 1 then -(mB : Int) else (mB : Int)) := by
+  rcases Nat.le_one_iff_eq_zero_or_eq_one.mp ha with rfl | rfl <;>
+    rcases Nat.le_one_iff_eq_zero_or_eq_one.mp hb with rfl | rfl <;>
+    simp [Int.natCast_mul, Int.mul_neg, Int.neg_mul, Int.neg_neg]
+
+private theorem vkSsi_bi_trim_commit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {arenaPtr limbsPtr tmpPtr outPtr rnBv initRlBv : BitVec 64}
+    {st : VkAlgArenaState} {ls : List Nat} {F : Mem 64 → Prop} {ml : Mem 64}
+    {targetMag : Nat} {targetVal : Int}
+    (hwf : st.Wf) (hlsLen : ls.length = st.cap) (hroom : st.len + initRlBv.toNat ≤ st.cap)
+    (hrnLe1 : rnBv.toNat ≤ 1)
+    (hpre : ∀ k, k < st.len → ls.getD k 0 = st.limbs.getD k 0)
+    (hnew : ∀ k, k < initRlBv.toNat → ls.getD (st.len + k) 0 < vkAlgLimbBase)
+    (hMagInit : vkSsiSliceVal ls st.len initRlBv.toNat = targetMag)
+    (hSignVal : (if rnBv.toNat = 1 then -(targetMag : Int) else (targetMag : Int)) = targetVal)
+    (hm : (array64 arenaPtr
+        [limbsPtr, BitVec.ofNat 64 st.len, BitVec.ofNat 64 st.cap, tmpPtr] ⋆
+      (VkSsiU64ArrayAt limbsPtr ls ⋆ (VkSsiNumSlot outPtr ⋆ F))) ml)
+    (hDone : ∀ (st' : VkAlgArenaState) (res : VkAlgNumModel) (m' : Mem 64),
+      st'.Wf → st.Extends st' → VkSsiNumInArena st' res →
+      vkAlgNumVal st'.limbs res = targetVal →
+      (VkSsiArenaLimbsAt arenaPtr limbsPtr tmpPtr st' ⋆ VkSsiNumAt outPtr res ⋆ F) m' →
+      Q (1#64, ()) m') :
+    wp Γ Q X
+      (Expr.group (sig := [[i64]]) (fun Js => Blocks.cons (fun p =>
+        Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
+          Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
+                      args := (Arg.var (BitVec.ofNat 64 st.len), Arg.var p.fst, ()) } fun nl =>
+          Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
+                      args := (Arg.var arenaPtr, Arg.imm 8, ()) } fun ap =>
+          Expr.store (t := i64) (Arg.var nl.fst) (Arg.var ap.fst)
+            (Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun po =>
+              Expr.store (t := i64) (Arg.var po.fst) (Arg.var outPtr)
+                (Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
+                             args := (Arg.var outPtr, Arg.imm 8, ()) } fun op1 =>
+                 Expr.store (t := i64) (Arg.var p.fst) (Arg.var op1.fst)
+                   (Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun pn =>
+                     Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
+                                 args := (Arg.var outPtr, Arg.imm 16, ()) } fun op2 =>
+                     Expr.store (t := i64) (Arg.var pn.fst) (Arg.var op2.fst)
+                       (Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
+                                    args := (Arg.var outPtr, Arg.imm 24, ()) } fun op3 =>
+                        Expr.store (t := i64) (Arg.imm 0) (Arg.var op3.fst)
+                          (Expr.ret (Arg.imm 1, ())))) Blocks.nil)
+                     (fun Jn =>
+                       Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
+                                   args := (Arg.var p.fst, Arg.imm 0, ()) } fun b =>
+                       Expr.jnz (Arg.var b.fst) (Expr.jump Jn.fst (Arg.imm 0, ()))
+                         (Expr.jump Jn.fst (Arg.var rnBv, ())))))) Blocks.nil)
+              (fun Jo =>
+                Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
+                            args := (Arg.var p.fst, Arg.imm 0, ()) } fun b =>
+                Expr.jnz (Arg.var b.fst) (Expr.jump Jo.fst (Arg.imm 0, ()))
+                  (Expr.jump Jo.fst (Arg.var (BitVec.ofNat 64 st.len), ()))))) Blocks.nil)
+          (fun Je =>
+            Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ugt i64 Ty.bool rfl,
+                        args := (Arg.var p.fst, Arg.imm 0, ()) } fun b1 =>
+            Expr.jnz (Arg.var b1.fst)
+              (Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
+                           args := (Arg.var (BitVec.ofNat 64 st.len), Arg.var p.fst, ()) } fun s1 =>
+               Expr.let_ { sig := [i64, i64], code := OpCode.sub i64,
+                           args := (Arg.var s1.fst, Arg.imm 1, ()) } fun s2 =>
+               Expr.let_ { sig := [i64, i64], code := OpCode.mul i64,
+                           args := (Arg.var s2.fst, Arg.imm 8, ()) } fun s3 =>
+               Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
+                           args := (Arg.var limbsPtr, Arg.var s3.fst, ()) } fun s4 =>
+               Expr.load i64 (Arg.var s4.fst) fun w =>
+               Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
+                           args := (Arg.var w, Arg.imm 0, ()) } fun b2 =>
+               Expr.jnz (Arg.var b2.fst)
+                 (Expr.let_ { sig := [i64, i64], code := OpCode.sub i64,
+                              args := (Arg.var p.fst, Arg.imm 1, ()) } fun r1 =>
+                  Expr.jump Js.fst (Arg.var r1.fst, ()))
+                 (Expr.jump Je.fst ()))
+              (Expr.jump Je.fst ()))) Blocks.nil)
+        (fun Js => Expr.jump Js.fst (Arg.var initRlBv, ()))) ml := by
+  have hstCap := hwf.2.1
+  floop_inv
+    (inv := fun (rlBv, ()) mlT =>
+      mlT = ml ∧ rlBv.toNat ≤ initRlBv.toNat ∧ vkSsiSliceVal ls st.len rlBv.toNat = targetMag)
+    (μ := fun (rlBv, ()) => rlBv.toNat)
+  · fjump; exact ⟨rfl, Nat.le_refl _, hMagInit⟩
+  rename_i ihT hrLe hMagT
+  apply wp_join_group (ts := []) (P := fun () mlE =>
+    mlE = ml ∧ (0 < rlBv.toNat → 0 < ls.getD (st.len + rlBv.toNat - 1) 0))
+  · rintro _Je ⟨⟩ mlE ⟨rfl, hTop⟩
+    obtain ⟨hwf', hext'⟩ := vkSsi_arena_commit_wf (rlen := rlBv.toNat)
+      hwf hlsLen (by omega) hpre (fun k hk => hnew k (by omega))
+    have hInRes := vkSsi_bi_numInArena_committed (neg := rnBv.toNat)
+      hlsLen (by omega) hrnLe1 (fun k hk => hnew k (by omega)) hTop
+    let res : VkAlgNumModel :=
+      ⟨if rlBv.toNat = 0 then 0 else st.len, rlBv.toNat,
+       if rlBv.toNat = 0 then 0 else rnBv.toNat, 0⟩
+    have hValRes : vkAlgNumVal ls res = targetVal :=
+      (vkSsi_numVal_of_committed hMagT).trans hSignVal
+    simp only [Blocks.get]; dsimp only [wp_let, Op.wp, OpCode.wp, lift2, vals, Arg.val]
+    apply vkSsi_wp_store_arena_len hwf' hstCap (by omega) hm; intro m1 hm1
+    obtain ⟨w0, w1, w2, w3, hOpen⟩ :=
+      vkSsi_numSlot_open (fperm% hm1 : (VkSsiNumSlot outPtr ⋆ _) m1)
+    apply wp_join_group (ts := [i64]) (P := fun (offBv, ()) mlO =>
+      mlO = m1 ∧ offBv = BitVec.ofNat 64 res.off)
+    · rintro _Jo ⟨offBv, ⟨⟩⟩ mlO ⟨rfl, rfl⟩
+      simp only [Blocks.get]; apply vkSsi_wp_store_num_off hOpen; intro m2 hm2
+      dsimp only [wp_let, Op.wp, OpCode.wp, lift2, vals, Arg.val]
+      apply vkSsi_wp_store_num_len hm2; intro m3 hm3
+      apply wp_join_group (ts := [i64]) (P := fun (negBv, ()) mlN =>
+        mlN = m3 ∧ negBv = BitVec.ofNat 64 res.neg)
+      · rintro _Jn ⟨negBv, ⟨⟩⟩ mlN ⟨rfl, rfl⟩
+        simp only [Blocks.get]; apply vkSsi_wp_store_num_neg_pad0_ret1 res
+          ⟨by dsimp [res]; split <;> (unfold vkAlgMaxCount at *; omega),
+           by dsimp [res]; unfold vkAlgMaxCount at *; omega,
+           by dsimp [res]; split <;> omega, rfl⟩ (by simp [res]) hm3
+        intro m5 hm5
+        exact hDone ⟨ls, st.len + rlBv.toNat, st.cap⟩ res m5 hwf' hext' hInRes hValRes (fperm% hm5)
+      · intro Jn hJn
+        dsimp only [wp, Op.wp, OpCode.wp, liftCmp, CmpOp.evalBits, vals, Arg.val]
+        obtain ⟨h0, h1⟩ := vkSsi_bi_cond_bv (rlBv := rlBv) (v := rnBv)
+          (by rw [BitVec.ofNat_toNat, BitVec.setWidth_eq])
+        exact ⟨fun h => hJn _ m3 ⟨rfl, h0 h⟩, fun h => hJn _ m3 ⟨rfl, h1 h⟩⟩
+    · intro Jo hJo
+      dsimp only [wp, Op.wp, OpCode.wp, liftCmp, CmpOp.evalBits, vals, Arg.val]
+      obtain ⟨h0, h1⟩ := vkSsi_bi_cond_bv (rlBv := rlBv) (v := BitVec.ofNat 64 st.len) rfl
+      exact ⟨fun h => hJo _ m1 ⟨rfl, h0 h⟩, fun h => hJo _ m1 ⟨rfl, h1 h⟩⟩
+  · intro Je hJe
+    dsimp only [wp_let, wp_jnz, wp_jump, wp_load, Op.wp, OpCode.wp, lift2, liftCmp,
+      CmpOp.evalBits, vals, Arg.val]
+    refine ⟨fun hRlPos => ?_, fun hRl0 => by
+      have := vkSsi_ult_false hRl0; simp at this; exact hJe () ml ⟨rfl, fun h => by omega⟩⟩
+    have hrlPos : 0 < rlBv.toNat := vkSsi_ult_true hRlPos
+    have hld := vkSsi_bi_trim_top_load hlsLen hstCap (by omega) hrlPos
+      (fperm% hm : (VkSsiU64ArrayAt limbsPtr ls ⋆ _) ml)
+    have hrlSub := vkSsi_bv64_sub1_toNat hrlPos
+    refine ⟨_, hld, fun hTop0 => ?_,
+      fun hNe => hJe () ml ⟨rfl, fun _ => vkSsi_bi_trim_elem_pos (by omega)
+        (by rw [show st.len + rlBv.toNat - 1 = st.len + (rlBv.toNat - 1) by omega]
+            exact hnew _ (by omega)) hNe⟩⟩
+    have hTopZero : ls.getD (st.len + rlBv.toNat - 1) 0 = 0 := by
+      rw [vkSsi_limb_getD_eq_getElem (by omega)]
+      have hbnd : ls[st.len + rlBv.toNat - 1]'(by omega) < vkAlgLimbBase := by
+        rw [← vkSsi_limb_getD_eq_getElem (by omega),
+          show st.len + rlBv.toNat - 1 = st.len + (rlBv.toNat - 1) by omega]
+        exact hnew _ (by omega)
+      exact vkSsi_zero_of_ofNat_eq_zero (by unfold vkAlgLimbBase at hbnd; omega) hTop0
+    exact ihT (rlBv - 1#64, ()) ml (by dsimp only; omega)
+      ⟨rfl, by dsimp only; omega, by
+        dsimp only; rw [hrlSub, vkSsiSliceVal_trim_zero hrlPos (by omega) hTopZero, hMagT]⟩
+
 /-! ## 2. `brep_vkssi_bi_add_sub` WP Proof (fn 3) -/
 
-/-- 3. [Tier 2] `brep_vkssi_bi_add_sub` signed addition/subtraction WP (aliasing allowed). -/
+/-- 3. [Tier 1] `brep_vkssi_bi_add_sub` exact signed addition/subtraction WP (aliasing allowed). -/
 public theorem brep_vkssi_bi_add_sub_wp (Γ : Env)
     (hCmp : Γ.Has "brep_vkssi_bi_cmp_mag" brepVkSsiBiCmpMagSpec) :
     ∀ xs m Q X, brepVkSsiBiAddSubSpec xs m Q X →
@@ -418,11 +1080,15 @@ public theorem brep_vkssi_bi_add_sub_wp (Γ : Env)
   have haOEq := vkSsi_bv64_ofNat_toNat haO64; have haLEq := vkSsi_bv64_ofNat_toNat haL64
   have haNEq := vkSsi_bv64_ofNat_toNat haN64; have hbOEq := vkSsi_bv64_ofNat_toNat hbO64
   have hbLEq := vkSsi_bv64_ofNat_toNat hbL64; have hbNEq := vkSsi_bv64_ofNat_toNat hbN64
+  let va := vkAlgNumVal st.limbs a; let vb := vkAlgNumVal st.limbs b
+  let target : Int := if flipBv = 0#64 then va + vb else va - vb
   unfold Func.wp brep_vkssi_bi_add_sub_body
-  dsimp only [wp_let, wp_jnz, wp_load, Op.wp, OpCode.wp, lift2, liftCmp, CmpOp.evalBits, vals,
-    Arg.val]
+  dsimp only [wp_let, wp_jnz, wp_load, Op.wp, OpCode.wp, lift2, liftCmp,
+    CmpOp.evalBits, vals, Arg.val]
   refine ⟨_, hla0, _, hla1, _, hla2, _, hlb0, _, hlb1, _, hlb2, ?_, ?_⟩
-  · intro _
+  · intro hLb0
+    have hvb0 : vb = 0 :=
+      (vkAlgNumVal_eq_zero_iff hInB.2).mpr (vkSsi_zero_of_ofNat_eq_zero hbL64 hLb0)
     obtain ⟨w0, w1, w2, w3, hOpen⟩ := vkSsi_numSlot_open (fperm% hm0 : (VkSsiNumSlot outPtr ⋆ _) m)
     apply vkSsi_wp_store_num_off hOpen; intro m1 hm1
     dsimp only [wp_let, Op.wp, OpCode.wp, lift2, vals, Arg.val]
@@ -431,23 +1097,29 @@ public theorem brep_vkssi_bi_add_sub_wp (Γ : Env)
       ml = m2 ∧ rnegBv = BitVec.ofNat 64 a.neg)
     · rintro _J ⟨rnegBv, ⟨⟩⟩ ml ⟨rfl, rfl⟩
       simp only [Blocks.get]; apply vkSsi_wp_store_num_neg_pad0_ret1 ⟨a.off, a.len, a.neg, 0⟩
-        ⟨haO64, haL64, haN64, rfl⟩ rfl hm2
-      intro m4 hm4
+        ⟨haO64, haL64, haN64, rfl⟩ rfl hm2; intro m4 hm4
       exact hQ 1#64 st m4 (Or.inl rfl) hwf (vkSsiArenaExtends_refl st)
-        (fun _ => ⟨⟨a.off, a.len, a.neg, 0⟩, hInA, fperm% hm4⟩) (fun hc => by cases hc)
-    · intro J hJ
-      dsimp only [wp, Op.wp, OpCode.wp, liftCmp, CmpOp.evalBits, vals, Arg.val]
-      exact ⟨fun hLa0 => hJ _ m2 ⟨rfl, by
-          simp [hInA.2.2.2.2.1 (vkSsi_zero_of_ofNat_eq_zero haL64 hLa0)]⟩,
+        (fun _ => ⟨⟨a.off, a.len, a.neg, 0⟩, hInA,
+          by change va = target; dsimp only [target]; rw [hvb0]; split <;> omega, fperm% hm4⟩)
+        (fun hc => by cases hc)
+    · intro J hJ; dsimp only [wp, Op.wp, OpCode.wp, liftCmp, CmpOp.evalBits, vals, Arg.val]
+      exact ⟨fun hLa0 => hJ _ m2
+          ⟨rfl, by simp [hInA.2.2.2.2.1 (vkSsi_zero_of_ofNat_eq_zero haL64 hLa0)]⟩,
         fun _ => hJ _ m2 ⟨rfl, rfl⟩⟩
   · intro hLbNe
     have hbPos : 0 < b.len := vkSsi_pos_of_ofNat_ne_zero hbL64 hLbNe
-    apply wp_join_group (ts := [i64]) (P := fun (nbBv, ()) ml => ml = m ∧ nbBv.toNat ≤ 1)
-    · rintro _Jnb ⟨nbBv, ⟨⟩⟩ ml ⟨rfl, hnbLe1⟩
+    apply wp_join_group (ts := [i64]) (P := fun (nbBv, ()) ml =>
+      ml = m ∧ nbBv.toNat ≤ 1 ∧
+      (if nbBv.toNat = 1 then -(vkAlgLimbsVal (vkAlgNumSlice st.limbs b) : Int)
+       else (vkAlgLimbsVal (vkAlgNumSlice st.limbs b) : Int)) =
+        if flipBv = 0#64 then vb else -vb)
+    · rintro _Jnb ⟨nbBv, ⟨⟩⟩ ml ⟨rfl, hnbLe1, hnbVal⟩
       simp only [Blocks.get]; dsimp only [wp_let, wp_jnz, wp_load,
         Op.wp, OpCode.wp, lift2, liftCmp, CmpOp.evalBits, vals, Arg.val]
       constructor
-      · intro _
+      · intro hLa0
+        have haZero : a.len = 0 := vkSsi_zero_of_ofNat_eq_zero haL64 hLa0
+        have hva0 : va = 0 := (vkAlgNumVal_eq_zero_iff hInA.2).mpr haZero
         let resB : VkAlgNumModel := ⟨b.off, b.len, nbBv.toNat, 0⟩
         have hInResB : VkSsiNumInArena st resB :=
           ⟨hbOff, hInB.2.1, hInB.2.2.1, hnbLe1, fun h => by dsimp [resB] at h; omega,
@@ -456,13 +1128,20 @@ public theorem brep_vkssi_bi_add_sub_wp (Γ : Env)
           rfl rfl (by simp [resB]) (fperm% hm0 : (VkSsiNumSlot outPtr ⋆ _) ml)
         intro m4 hm4
         exact hQ 1#64 st m4 (Or.inl rfl) hwf (vkSsiArenaExtends_refl st)
-          (fun _ => ⟨resB, hInResB, fperm% hm4⟩) (fun hc => by cases hc)
+          (fun _ => ⟨resB, hInResB, by
+            change (if nbBv.toNat = 1 then -(vkAlgLimbsVal (vkAlgNumSlice st.limbs b) : Int)
+              else (vkAlgLimbsVal (vkAlgNumSlice st.limbs b) : Int)) = target
+            rw [hnbVal]; dsimp only [target]; rw [hva0]; split <;> omega, fperm% hm4⟩)
+          (fun hc => by cases hc)
       · -- Both a.len > 0 and b.len > 0
         intro hLaNe
         have haPos : 0 < a.len := vkSsi_pos_of_ofNat_ne_zero haL64 hLaNe
         refine ⟨_, hALen, _, hAL, ?_, ?_⟩
         · -- Branch 3: na == nb -> magnitude addition
-          intro _
+          intro hSameNeg
+          have hNegEq : a.neg = nbBv.toNat := by
+            have h := congrArg BitVec.toNat (of_decide_eq_true hSameNeg)
+            rwa [haNEq] at h
           apply wp_join_group (ts := [i64]) (P := fun (mlenBv, ()) ml1 =>
             ml1 = ml ∧ mlenBv.toNat = max a.len b.len)
           · rintro _Jm ⟨mlenBv, ⟨⟩⟩ ml1 ⟨rfl, hmlenEq⟩
@@ -472,8 +1151,8 @@ public theorem brep_vkssi_bi_add_sub_wp (Γ : Env)
               vkSsi_bv64_add1_toNat (by unfold vkAlgMaxCount at *; omega)
             simp only [Blocks.get]; dsimp only [wp_let, wp_jnz, wp_ret, wp_load,
               Op.wp, OpCode.wp, lift2, liftCmp, CmpOp.evalBits, vals, Arg.val]
-            refine ⟨_, hACap, fun _ => hCapOk, fun _ =>
-              ⟨_, hACap, fun _ => hCapOk, fun hNeedOk => ?_⟩⟩
+            refine ⟨_, hACap, fun _ => hCapOk, fun _ => ⟨_, hACap, fun _ => hCapOk,
+              fun hNeedOk => ?_⟩⟩
             have hRoom : st.len + (mlenBv.toNat + 1) ≤ st.cap := by
               have h := vkSsi_bi_room_of_ugt_false hstLen hstCap hNeedOk; omega
             floop_inv
@@ -484,37 +1163,36 @@ public theorem brep_vkssi_bi_add_sub_wp (Γ : Env)
                   (∀ k, k < iBv.toNat → ls.getD (st.len + k) 0 < vkAlgLimbBase) ∧
                   (iBv.toNat = mlenBv.toNat → carryBv.toNat = 0 →
                     0 < ls.getD (st.len + mlenBv.toNat - 1) 0) ∧
+                  vkSsiSliceVal ls st.len iBv.toNat + vkAlgLimbBase ^ iBv.toNat * carryBv.toNat =
+                    vkAlgLimbsVal ((vkAlgNumSlice st.limbs a).take iBv.toNat) +
+                    vkAlgLimbsVal ((vkAlgNumSlice st.limbs b).take iBv.toNat) ∧
                   (array64 arenaPtr
                     [limbsPtr, BitVec.ofNat 64 st.len, BitVec.ofNat 64 st.cap, tmpPtr] ⋆
                    (VkSsiU64ArrayAt limbsPtr ls ⋆ (VkSsiNumSlot outPtr ⋆ R))) mlL)
               (μ := fun (_, iBv, ()) => mlenBv.toNat - iBv.toNat)
             · fjump
               exact ⟨st.limbs, Nat.zero_le _, Nat.zero_le _, hstL, fun _ _ => rfl,
-                fun _ hk => by simp at hk, fun _ => by omega, fperm% hmOpen⟩
-            rename_i mlL ihA ls hiLe hcLe hlsLen hpre hnew htop hmL
+                fun _ hk => by simp at hk, fun _ => by omega,
+                by simp [vkSsiSliceVal_zero, vkAlgLimbsVal], fperm% hmOpen⟩
+            rename_i mlL ihA ls hiLe hcLe hlsLen hpre hnew htop hValL hmL
             constructor
             · intro hILt
               have hiLt : iBv.toNat < mlenBv.toNat := vkSsi_ult_true hILt
               apply wp_join_group (ts := [i64]) (P := fun (waBv, ()) mlWa =>
                 mlWa = mlL ∧ waBv.toNat < vkAlgLimbBase ∧
+                waBv.toNat =
+                  (if iBv.toNat < a.len then st.limbs.getD (a.off + iBv.toNat) 0 else 0) ∧
                 (iBv.toNat + 1 = a.len → 0 < waBv.toNat))
-              · rintro _Jwa ⟨waBv, ⟨⟩⟩ mlWa ⟨rfl, hwaLt, hwaTop⟩
+              · rintro _Jwa ⟨waBv, ⟨⟩⟩ mlWa ⟨rfl, hwaLt, hwaVal, hwaTop⟩
                 apply wp_join_group (ts := [i64]) (P := fun (wbBv, ()) mlWb =>
                   mlWb = mlWa ∧ wbBv.toNat < vkAlgLimbBase ∧
+                  wbBv.toNat =
+                    (if iBv.toNat < b.len then st.limbs.getD (b.off + iBv.toNat) 0 else 0) ∧
                   (iBv.toNat + 1 = b.len → 0 < wbBv.toNat))
-                · rintro _Jwb ⟨wbBv, ⟨⟩⟩ mlWb ⟨rfl, hwbLt, hwbTop⟩
-                  have hS1 := vkSsi_bv64_add_toNat (a := waBv) (b := wbBv)
-                    (by unfold vkAlgLimbBase at *; omega)
-                  have hS2 := vkSsi_bv64_add_toNat (a := waBv + wbBv) (b := carryBv)
-                    (by unfold vkAlgLimbBase at *; omega)
+                · rintro _Jwb ⟨wbBv, ⟨⟩⟩ mlWb ⟨rfl, hwbLt, hwbVal, hwbTop⟩
                   let sBv := waBv + wbBv + carryBv
-                  have hSTo : sBv.toNat = waBv.toNat + wbBv.toNat + carryBv.toNat :=
-                    hS2.trans (by rw [hS1])
-                  have hMask := vkSsi_bv64_mask32_toNat sBv; have hShr := vkSsi_bv64_shr32_toNat sBv
-                  have hLoLt : (sBv &&& 0xFFFFFFFF#64).toNat < vkAlgLimbBase := by
-                    rw [hMask]; exact Nat.mod_lt _ (by unfold vkAlgLimbBase; decide)
-                  have hHiLe1 : (sBv >>> 32#64).toNat ≤ 1 := by
-                    rw [hShr, hSTo]; unfold vkAlgLimbBase at *; omega
+                  obtain ⟨hLoLt, hHiLe1, hAddVal'⟩ := vkSsi_bi_add_step_alg hlsLen hstL hstLen
+                    (by omega) haOff hbOff hwaLt hwbLt hcLe hwaVal hwbVal hValL
                   obtain ⟨okSt, hmSt⟩ := vkSsiU64ArrayAt_store (i := st.len + iBv.toNat)
                     (v := (sBv &&& 0xFFFFFFFF#64).toNat) (by omega)
                     (by unfold vkAlgLimbBase at hLoLt; omega)
@@ -526,76 +1204,52 @@ public theorem brep_vkssi_bi_add_sub_wp (Γ : Env)
                   have hi1 := vkSsi_bv64_add1_toNat (x := iBv) (by unfold vkAlgMaxCount at *; omega)
                   obtain ⟨hL', hP', hN'⟩ := vkSsi_limbs_set_prefix hlsLen (by omega) hLoLt hpre hnew
                   simp only [Blocks.get]
-                  dsimp only [wp_let, wp_store, wp_jump, Op.wp, OpCode.wp, lift2, vals,
-                    Arg.val]
+                  dsimp only [wp_let, wp_store, wp_jump, Op.wp, OpCode.wp, lift2, vals, Arg.val]
                   rw [hAddr]
                   refine ⟨okSt, ihA (sBv >>> 32#64, iBv + 1#64, ()) _ (by dsimp only; omega)
                     ⟨ls.set (st.len + iBv.toNat) (sBv &&& 0xFFFFFFFF#64).toNat,
                      by dsimp only; omega, by dsimp only; exact hHiLe1, hL', hP',
-                     by dsimp only; rwa [hi1], fun hLast hC0 => by
-                       dsimp only at hLast hC0
-                       rw [show st.len + mlenBv.toNat - 1 = st.len + iBv.toNat by omega,
-                         vkSsi_list_getD_set_self (by omega), hMask]
-                       have hPosSum : 0 < sBv.toNat := by
-                         by_cases hA : a.len = mlenBv.toNat
-                         · have := hwaTop (by omega); omega
-                         · have := hwbTop (by omega); omega
-                       rw [hShr] at hC0
-                       rw [Nat.mod_eq_of_lt (by unfold vkAlgLimbBase at *; omega)]; exact hPosSum,
-                     fperm% hmSt⟩⟩
+                     by dsimp only; rwa [hi1], fun hLast hC0 =>
+                       vkSsi_bi_add_top_pos hlsLen (by omega) (by dsimp only at hLast; omega)
+                         hmlenEq hwaLt hwbLt hcLe hwaTop hwbTop hC0,
+                     by dsimp only; rwa [hi1], fperm% hmSt⟩⟩
                 · intro Jwb hJwb
-                  dsimp only [wp_let, wp_jnz, wp_jump, wp_load,
-                    Op.wp, OpCode.wp, lift2, liftCmp, CmpOp.evalBits, vals, Arg.val]
-                  constructor
-                  · intro hILtB
-                    have hiLtB : iBv.toNat < b.len := by simpa [hbLEq] using vkSsi_ult_true hILtB
-                    obtain ⟨v, hld, hvEq, hvLt⟩ := vkSsi_bi_load_pre
-                      (offBv := BitVec.ofNat 64 b.off) (iBv := iBv) hlsLen hstLen hstCap
-                      (by rw [hbOEq]; omega) hpre (by rw [hbOEq]; exact hInB.2.2.2.2.2.1 _ hiLtB)
-                      (fperm% hmL : (VkSsiU64ArrayAt limbsPtr ls ⋆ _) mlWa)
-                    refine ⟨v, hld, hJwb _ mlWa ⟨rfl, hvLt, fun hEqB => ?_⟩⟩
-                    have h2 := hInB.2.2.2.2.2.2 hbPos
-                    rw [show b.off + b.len - 1 = b.off + iBv.toNat by omega] at h2
-                    rw [hbOEq] at hvEq; omega
-                  · intro hIGeB
-                    have := vkSsi_ult_false hIGeB; rw [hbLEq] at this
-                    exact hJwb _ mlWa ⟨rfl, by unfold vkAlgLimbBase; decide, fun _ => by omega⟩
+                  exact vkSsi_bi_load_or_zero_wp hInB hbPos hbO64 hbL64 hlsLen hstLen hstCap hpre
+                    (fperm% hmL : (VkSsiU64ArrayAt limbsPtr ls ⋆ _) mlWa)
+                    (fun v h1 h2 h3 => hJwb (v, ()) mlWa ⟨rfl, h1, h2, h3⟩)
               · intro Jwa hJwa
-                dsimp only [wp_let, wp_jnz, wp_jump, wp_load,
-                  Op.wp, OpCode.wp, lift2, liftCmp, CmpOp.evalBits, vals, Arg.val]
-                constructor
-                · intro hILtA
-                  have hiLtA : iBv.toNat < a.len := by simpa [haLEq] using vkSsi_ult_true hILtA
-                  obtain ⟨v, hld, hvEq, hvLt⟩ := vkSsi_bi_load_pre
-                    (offBv := BitVec.ofNat 64 a.off) (iBv := iBv) hlsLen hstLen hstCap
-                    (by rw [haOEq]; omega) hpre (by rw [haOEq]; exact hInA.2.2.2.2.2.1 _ hiLtA)
-                    (fperm% hmL : (VkSsiU64ArrayAt limbsPtr ls ⋆ _) mlL)
-                  refine ⟨v, hld, hJwa _ mlL ⟨rfl, hvLt, fun hEqA => ?_⟩⟩
-                  have h2 := hInA.2.2.2.2.2.2 haPos
-                  rw [show a.off + a.len - 1 = a.off + iBv.toNat by omega] at h2
-                  rw [haOEq] at hvEq; omega
-                · intro hIGeA
-                  have := vkSsi_ult_false hIGeA; rw [haLEq] at this
-                  exact hJwa _ mlL ⟨rfl, by unfold vkAlgLimbBase; decide, fun _ => by omega⟩
+                exact vkSsi_bi_load_or_zero_wp hInA haPos haO64 haL64 hlsLen hstLen hstCap hpre
+                  (fperm% hmL : (VkSsiU64ArrayAt limbsPtr ls ⋆ _) mlL)
+                  (fun v h1 h2 h3 => hJwa (v, ()) mlL ⟨rfl, h1, h2, h3⟩)
             · intro hIGe
               have hiEq : iBv.toNat = mlenBv.toNat := by
                 dsimp only [Arg.val, liftCmp, CmpOp.evalBits] at hIGe
                 have := vkSsi_ult_false hIGe; omega
+              rw [hiEq,
+                List.take_of_length_le (by rw [vkAlgNumSlice_length hInA.2.1 hInA.2.2.1]; omega),
+                List.take_of_length_le (by rw [vkAlgNumSlice_length hInB.2.1 hInB.2.2.1]; omega)]
+                at hValL
               apply wp_join_group (ts := [i64]) (P := fun (rlenBv, ()) mlC =>
                 ∃ ls' : List Nat,
                   rlenBv.toNat ≤ mlenBv.toNat + 1 ∧ 0 < rlenBv.toNat ∧ ls'.length = st.cap ∧
                   (∀ k, k < st.len → ls'.getD k 0 = st.limbs.getD k 0) ∧
                   (∀ k, k < rlenBv.toNat → ls'.getD (st.len + k) 0 < vkAlgLimbBase) ∧
                   0 < ls'.getD (st.len + rlenBv.toNat - 1) 0 ∧
+                  vkSsiSliceVal ls' st.len rlenBv.toNat =
+                    vkAlgLimbsVal (vkAlgNumSlice st.limbs a) +
+                    vkAlgLimbsVal (vkAlgNumSlice st.limbs b) ∧
                   (array64 arenaPtr
                     [limbsPtr, BitVec.ofNat 64 st.len, BitVec.ofNat 64 st.cap, tmpPtr] ⋆
                    (VkSsiU64ArrayAt limbsPtr ls' ⋆ (VkSsiNumSlot outPtr ⋆ R))) mlC)
-              · rintro _Jc ⟨rlenBv, ⟨⟩⟩ mlC ⟨ls', hrLe, hrPos, hlsLen', hpre', hnew', htop', hmC⟩
+              · rintro _Jc ⟨rlenBv, ⟨⟩⟩ mlC
+                  ⟨ls', hrLe, hrPos, hlsLen', hpre', hnew', htop', hMagC, hmC⟩
                 obtain ⟨hwf', hext'⟩ := vkSsi_arena_commit_wf hwf hlsLen' (by omega) hpre' hnew'
                 let res : VkAlgNumModel := ⟨st.len, rlenBv.toNat, a.neg, 0⟩
                 have hInRes : VkSsiNumInArena ⟨ls', st.len + rlenBv.toNat, st.cap⟩ res :=
                   ⟨by dsimp [res]; omega, by dsimp [res]; omega, by dsimp [res]; omega, haNeg,
                    fun h => by dsimp [res] at h; omega, hnew', fun _ => htop'⟩
+                have hValRes : vkAlgNumVal ls' res = target :=
+                  vkSsi_bi_same_sign_val hNegEq hnbVal hMagC
                 simp only [Blocks.get]; dsimp only [wp_let, Op.wp, OpCode.wp, lift2, vals, Arg.val]
                 apply vkSsi_wp_store_arena_len hwf' hstCap (by omega) hmC; intro m1 hm1
                 apply vkSsi_wp_store_num_all4_ret1 res
@@ -604,7 +1258,7 @@ public theorem brep_vkssi_bi_add_sub_wp (Γ : Env)
                   rfl (by simp [res]) rfl (fperm% hm1 : (VkSsiNumSlot outPtr ⋆ _) m1)
                 intro m5 hm5
                 exact hQ 1#64 ⟨ls', st.len + rlenBv.toNat, st.cap⟩ m5 (Or.inl rfl) hwf' hext'
-                  (fun _ => ⟨res, hInRes, fperm% hm5⟩) (fun hc => by cases hc)
+                  (fun _ => ⟨res, hInRes, hValRes, fperm% hm5⟩) (fun hc => by cases hc)
               · intro Jc hJc
                 dsimp only [wp_let, wp_jnz, wp_jump, wp_store,
                   Op.wp, OpCode.wp, lift2, liftCmp, CmpOp.evalBits, vals, Arg.val]
@@ -627,19 +1281,24 @@ public theorem brep_vkssi_bi_add_sub_wp (Γ : Env)
                     by rw [hneedEq]; exact hN', by
                       rw [show st.len + (mlenBv + (1 : BitVec 64)).toNat - 1 =
                           st.len + mlenBv.toNat by omega, vkSsi_list_getD_set_self (by omega)]
-                      exact hcPos, fperm% hmSt⟩⟩
+                      exact hcPos, by
+                      rw [hneedEq, vkSsiSliceVal_set_succ (by omega)]; exact hValL,
+                    fperm% hmSt⟩⟩
                 · intro hC0
+                  have hc0 : carryBv.toNat = 0 := by simp [vkSsi_ne_false hC0]
+                  rw [hc0, Nat.mul_zero, Nat.add_zero] at hValL
                   exact hJc _ mlL ⟨ls, by omega, hmlenPos, hlsLen, hpre,
-                    fun k hk => hnew k (by omega), htop hiEq (by simp [vkSsi_ne_false hC0]), hmL⟩
-          · intro Jm hJm
-            dsimp only [wp, Op.wp, OpCode.wp, liftCmp, CmpOp.evalBits, vals, Arg.val]
+                    fun k hk => hnew k (by omega), htop hiEq hc0, hValL, hmL⟩
+          · intro Jm hJm; dsimp only [wp, Op.wp, OpCode.wp, liftCmp, CmpOp.evalBits, vals, Arg.val]
             exact ⟨fun hGe => hJm _ ml ⟨rfl, by
                 simp only [BitVec.ule, decide_eq_true_eq, haLEq, hbLEq] at hGe; rw [haLEq]; omega⟩,
               fun hLt => hJm _ ml ⟨rfl, by
                 simp only [BitVec.ule, decide_eq_false_iff_not, haLEq, hbLEq] at hLt
                 rw [hbLEq]; omega⟩⟩
         · -- Branch 4: na != nb -> compare magnitudes & subtract
-          intro _
+          intro hDiffNeg
+          have hNegNe : a.neg ≠ nbBv.toNat := fun heq =>
+            of_decide_eq_false hDiffNeg (BitVec.eq_of_toNat_eq (by rw [haNEq, heq]))
           apply wp_call_of_spec; apply hCmp
           dsimp only [vals, Arg.val, brepVkSsiBiCmpMagSpec]
           refine ⟨st.limbs,
@@ -651,25 +1310,49 @@ public theorem brep_vkssi_bi_add_sub_wp (Γ : Env)
             ⟨by rw [hbOEq]; exact hInB.2.1, by rw [hbOEq, hbLEq]; exact hInB.2.2.1,
              Nat.zero_le 1, fun _ => rfl, by rw [hbOEq, hbLEq]; exact hInB.2.2.2.2.2.1,
              by rw [hbOEq, hbLEq]; exact hInB.2.2.2.2.2.2⟩, ?_⟩
-          dsimp only [wp_let, wp_jnz,
-            Op.wp, OpCode.wp, liftCmp, CmpOp.evalBits, vals, Arg.val]
+          let magA := vkAlgLimbsVal (vkAlgNumSlice st.limbs a)
+          let magB := vkAlgLimbsVal (vkAlgNumSlice st.limbs b)
+          have hSlaEq : vkAlgNumSlice st.limbs ⟨(BitVec.ofNat 64 a.off).toNat,
+              (BitVec.ofNat 64 a.len).toNat, 0, 0⟩ = vkAlgNumSlice st.limbs a := by
+            unfold vkAlgNumSlice; rw [haOEq, haLEq]
+          have hSlbEq : vkAlgNumSlice st.limbs ⟨(BitVec.ofNat 64 b.off).toNat,
+              (BitVec.ofNat 64 b.len).toNat, 0, 0⟩ = vkAlgNumSlice st.limbs b := by
+            unfold vkAlgNumSlice; rw [hbOEq, hbLEq]
+          rw [hSlaEq, hSlbEq]
+          dsimp only [wp_let, wp_jnz, Op.wp, OpCode.wp, liftCmp, CmpOp.evalBits, vals, Arg.val]
           constructor
-          · intro _
-            simp only [wp_store]
-            apply vkSsi_store_num_zero_cont (fperm% hm0 : (VkSsiNumSlot outPtr ⋆ _) ml)
+          · intro hCmp0
+            have hSgn0 : vkAlgIntSign ((magA : Int) - (magB : Int)) = 0 := by
+              have h := congrArg BitVec.toInt (of_decide_eq_true hCmp0)
+              rw [vkSsi_intSign_ofInt_toInt, show (0 : BitVec 64).toInt = 0 by decide] at h; exact h
+            have hMagEq : magA = magB := by
+              unfold vkAlgIntSign at hSgn0; split at hSgn0 <;> (try split at hSgn0) <;> omega
+            simp only [wp_store]; apply vkSsi_store_num_zero_cont (fperm% hm0)
             intro m' hm'
             exact hQ 1#64 st m' (Or.inl rfl) hwf (vkSsiArenaExtends_refl st)
-              (fun _ => ⟨⟨0, 0, 0, 0⟩, vkSsiNumInArena_zero st, fperm% hm'⟩)
+              (fun _ => ⟨⟨0, 0, 0, 0⟩, vkSsiNumInArena_zero st, by
+                change (0 : Int) = target; dsimp only [target, va]; unfold vkAlgNumVal
+                exact vkSsi_bi_diff_sign_eq0 haNeg hnbLe1 hNegNe hMagEq hnbVal, fperm% hm'⟩)
               (fun hc => by cases hc)
-          · intro _
+          · intro hCmpNe0
+            have hSgnNe0 : vkAlgIntSign ((magA : Int) - (magB : Int)) ≠ 0 := fun h0 =>
+              of_decide_eq_false hCmpNe0 (by rw [h0]; rfl)
             apply wp_join_group (ts := [i64, i64, i64, i64, i64])
               (P := fun (boBv, blBv, soBv, slBv, rnBv, ()) ml1 =>
-                ml1 = ml ∧ rnBv.toNat ≤ 1 ∧
+                ml1 = ml ∧ rnBv.toNat ≤ 1 ∧ slBv.toNat ≤ blBv.toNat ∧
                 boBv.toNat + blBv.toNat ≤ st.len ∧ soBv.toNat + slBv.toNat ≤ st.len ∧
                 (∀ k, k < blBv.toNat → st.limbs.getD (boBv.toNat + k) 0 < vkAlgLimbBase) ∧
-                (∀ k, k < slBv.toNat → st.limbs.getD (soBv.toNat + k) 0 < vkAlgLimbBase))
+                (∀ k, k < slBv.toNat → st.limbs.getD (soBv.toNat + k) 0 < vkAlgLimbBase) ∧
+                vkSsiSliceVal st.limbs soBv.toNat slBv.toNat <
+                  vkSsiSliceVal st.limbs boBv.toNat blBv.toNat ∧
+                (if rnBv.toNat = 1 then
+                    -((vkSsiSliceVal st.limbs boBv.toNat blBv.toNat -
+                       vkSsiSliceVal st.limbs soBv.toNat slBv.toNat : Nat) : Int)
+                 else
+                    ((vkSsiSliceVal st.limbs boBv.toNat blBv.toNat -
+                      vkSsiSliceVal st.limbs soBv.toNat slBv.toNat : Nat) : Int)) = target)
             · rintro _Js ⟨boBv, blBv, soBv, slBv, rnBv, ⟨⟩⟩ ml1
-                ⟨rfl, hrnLe1, hboLe, hsoLe, hboB, hsoB⟩
+                ⟨rfl, hrnLe1, hslLeBl, hboLe, hsoLe, hboB, hsoB, hSmlLtBig, hSignTarget⟩
               simp only [Blocks.get]; dsimp only [wp_let, wp_jnz, wp_ret, wp_load,
                 Op.wp, OpCode.wp, lift2, liftCmp, CmpOp.evalBits, vals, Arg.val]
               refine ⟨_, hACap, fun _ => hCapOk, fun _ =>
@@ -681,54 +1364,65 @@ public theorem brep_vkssi_bi_add_sub_wp (Γ : Env)
                     iBv.toNat ≤ blBv.toNat ∧ borBv.toNat ≤ 1 ∧ ls.length = st.cap ∧
                     (∀ k, k < st.len → ls.getD k 0 = st.limbs.getD k 0) ∧
                     (∀ k, k < iBv.toNat → ls.getD (st.len + k) 0 < vkAlgLimbBase) ∧
+                    vkSsiSliceVal ls st.len iBv.toNat +
+                      vkAlgLimbsVal (((st.limbs.drop soBv.toNat).take slBv.toNat).take iBv.toNat) =
+                      vkAlgLimbsVal (((st.limbs.drop boBv.toNat).take blBv.toNat).take iBv.toNat) +
+                      vkAlgLimbBase ^ iBv.toNat * borBv.toNat ∧
                     (array64 arenaPtr
                       [limbsPtr, BitVec.ofNat 64 st.len, BitVec.ofNat 64 st.cap, tmpPtr] ⋆
                      (VkSsiU64ArrayAt limbsPtr ls ⋆ (VkSsiNumSlot outPtr ⋆ R))) mlL)
                 (μ := fun (_, iBv, ()) => blBv.toNat - iBv.toNat)
               · fjump
                 exact ⟨st.limbs, Nat.zero_le _, Nat.zero_le _, hstL, fun _ _ => rfl,
-                  fun _ hk => by simp at hk, fperm% hmOpen⟩
-              rename_i mlL ihS ls hiLe hborLe hlsLen hpre hnew hmL
+                  fun _ hk => by simp at hk, by simp [vkSsiSliceVal_zero, vkAlgLimbsVal],
+                  fperm% hmOpen⟩
+              rename_i mlL ihS ls hiLe hborLe hlsLen hpre hnew hSubInv hmL
               constructor
               · intro hILt
                 have hiLt : iBv.toNat < blBv.toNat := vkSsi_ult_true hILt
-                obtain ⟨waBv, hldA, _, hwaLt⟩ := vkSsi_bi_load_pre (offBv := boBv) (iBv := iBv)
+                obtain ⟨waBv, hldA, hwaEq, hwaLt⟩ := vkSsi_bi_load_pre (offBv := boBv) (iBv := iBv)
                   hlsLen hstLen hstCap (by omega) hpre (hboB _ hiLt)
                   (fperm% hmL : (VkSsiU64ArrayAt limbsPtr ls ⋆ _) mlL)
                 dsimp only [wp_let, wp_load, Op.wp, OpCode.wp, lift2, vals, Arg.val]
                 refine ⟨waBv, hldA, ?_⟩
                 apply wp_join_group (ts := [i64]) (P := fun (wbBv, ()) mlWb =>
-                  mlWb = mlL ∧ wbBv.toNat < vkAlgLimbBase)
-                · rintro _Jwb ⟨wbBv, ⟨⟩⟩ mlWb ⟨rfl, hwbLt⟩
-                  have hSubV := vkSsi_bv64_add_toNat (a := wbBv) (b := borBv)
-                    (by unfold vkAlgLimbBase at *; omega)
+                  mlWb = mlL ∧ wbBv.toNat < vkAlgLimbBase ∧
+                  wbBv.toNat =
+                    if iBv.toNat < slBv.toNat then st.limbs.getD (soBv.toNat + iBv.toNat) 0 else 0)
+                · rintro _Jwb ⟨wbBv, ⟨⟩⟩ mlWb ⟨rfl, hwbLt, hwbEq⟩
                   have hAddrSt := vkSsi_u64_addr_add limbsPtr (BitVec.ofNat 64 st.len) iBv
                     (by rw [hStLenEq]; unfold vkAlgMaxCount at *; omega)
                   rw [hStLenEq] at hAddrSt
-                  have hi1 := vkSsi_bv64_add1_toNat (x := iBv)
-                    (by unfold vkAlgMaxCount at *; omega)
+                  have hi1 := vkSsi_bv64_add1_toNat (x := iBv) (by unfold vkAlgMaxCount at *; omega)
                   apply wp_join_group (ts := [i64]) (P := fun (bor'Bv, ()) mlB =>
                     ∃ ls' : List Nat,
                       bor'Bv.toNat ≤ 1 ∧ ls'.length = st.cap ∧
                       (∀ k, k < st.len → ls'.getD k 0 = st.limbs.getD k 0) ∧
                       (∀ k, k < iBv.toNat + 1 → ls'.getD (st.len + k) 0 < vkAlgLimbBase) ∧
+                      vkSsiSliceVal ls' st.len (iBv.toNat + 1) +
+                        vkAlgLimbsVal
+                          (((st.limbs.drop soBv.toNat).take slBv.toNat).take (iBv.toNat + 1)) =
+                        vkAlgLimbsVal
+                          (((st.limbs.drop boBv.toNat).take blBv.toNat).take (iBv.toNat + 1)) +
+                        vkAlgLimbBase ^ (iBv.toNat + 1) * bor'Bv.toNat ∧
                       (array64 arenaPtr
                         [limbsPtr, BitVec.ofNat 64 st.len, BitVec.ofNat 64 st.cap, tmpPtr] ⋆
                        (VkSsiU64ArrayAt limbsPtr ls' ⋆ (VkSsiNumSlot outPtr ⋆ R))) mlB)
-                  · rintro _Jb ⟨bor'Bv, ⟨⟩⟩ mlB ⟨ls', hbor', hlsLen', hpre', hnew', hmB⟩
+                  · rintro _Jb ⟨bor'Bv, ⟨⟩⟩ mlB ⟨ls', hbor', hlsLen', hpre', hnew', hSub', hmB⟩
                     simp only [Blocks.get]
                     dsimp only [wp_let, wp_jump, Op.wp, OpCode.wp, lift2, vals, Arg.val]
                     exact ihS (bor'Bv, iBv + 1#64, ()) mlB (by dsimp only; omega)
                       ⟨ls', by dsimp only; omega, by dsimp only; exact hbor', hlsLen',
-                       hpre', by dsimp only; rwa [hi1], hmB⟩
+                       hpre', by dsimp only; rwa [hi1], by dsimp only; rwa [hi1], hmB⟩
                   · intro Jb hJb
                     dsimp only [wp_let, wp_jnz, wp_store, wp_jump,
                       Op.wp, OpCode.wp, lift2, liftCmp, CmpOp.evalBits, vals, Arg.val]
                     constructor
                     · intro hGe
-                      have hDiffLt : (waBv - (wbBv + borBv)).toNat < vkAlgLimbBase := by
-                        simp only [BitVec.ule, decide_eq_true_eq] at hGe
-                        rw [vkSsi_bv64_sub_toNat hGe]; omega
+                      obtain ⟨hDiffLt, hSub'⟩ := vkSsi_bi_sub_step_ge_alg hlsLen hstL hstLen
+                        (by omega) hboLe hsoLe hiLt hwaLt hwbLt hborLe
+                        (by simp only [BitVec.ule, decide_eq_true_eq] at hGe; exact hGe)
+                        hwaEq hwbEq hSubInv
                       obtain ⟨okSt, hmSt⟩ := vkSsiU64ArrayAt_store (i := st.len + iBv.toNat)
                         (v := (waBv - (wbBv + borBv)).toNat) (by omega)
                         (by unfold vkAlgLimbBase at hDiffLt; omega)
@@ -736,20 +1430,12 @@ public theorem brep_vkssi_bi_add_sub_wp (Γ : Env)
                       rw [BitVec.ofNat_toNat, BitVec.setWidth_eq] at hmSt; rw [hAddrSt]
                       obtain ⟨hL', hP', hN'⟩ :=
                         vkSsi_limbs_set_prefix hlsLen (by omega) hDiffLt hpre hnew
-                      exact ⟨okSt, hJb _ _ ⟨_, by decide, hL', hP', hN', fperm% hmSt⟩⟩
+                      exact ⟨okSt, hJb _ _ ⟨_, by decide, hL', hP', hN', hSub', fperm% hmSt⟩⟩
                     · intro hLt
-                      have hwaLtS : waBv.toNat < (wbBv + borBv).toNat := by
-                        simp only [BitVec.ule, decide_eq_false_iff_not] at hLt; omega
-                      have hAddB : (waBv + (4294967296 : BitVec 64)).toNat =
-                          waBv.toNat + vkAlgLimbBase := by
-                        rw [vkSsi_bv64_add_toNat
-                          (by unfold vkAlgLimbBase at *; change waBv.toNat + 4294967296 < _; omega)]
-                        rfl
-                      have hDiffLt :
-                          (waBv + (4294967296 : BitVec 64) - (wbBv + borBv)).toNat <
-                          vkAlgLimbBase := by
-                        rw [vkSsi_bv64_sub_toNat (by omega), hAddB]
-                        unfold vkAlgLimbBase at *; omega
+                      obtain ⟨hDiffLt, hSub'⟩ := vkSsi_bi_sub_step_lt_alg hlsLen hstL hstLen
+                        (by omega) hboLe hsoLe hiLt hwaLt hwbLt hborLe
+                        (by simp only [BitVec.ule, decide_eq_false_iff_not] at hLt; omega)
+                        hwaEq hwbEq hSubInv
                       obtain ⟨okSt, hmSt⟩ := vkSsiU64ArrayAt_store (i := st.len + iBv.toNat)
                         (v := (waBv + (4294967296 : BitVec 64) - (wbBv + borBv)).toNat) (by omega)
                         (by unfold vkAlgLimbBase at hDiffLt; omega)
@@ -757,98 +1443,74 @@ public theorem brep_vkssi_bi_add_sub_wp (Γ : Env)
                       rw [BitVec.ofNat_toNat, BitVec.setWidth_eq] at hmSt; rw [hAddrSt]
                       obtain ⟨hL', hP', hN'⟩ :=
                         vkSsi_limbs_set_prefix hlsLen (by omega) hDiffLt hpre hnew
-                      exact ⟨okSt, hJb _ _ ⟨_, by decide, hL', hP', hN', fperm% hmSt⟩⟩
+                      exact ⟨okSt, hJb _ _ ⟨_, by decide, hL', hP', hN', hSub', fperm% hmSt⟩⟩
                 · intro Jwb hJwb
                   dsimp only [wp_let, wp_jnz, wp_jump, wp_load, Op.wp, OpCode.wp, lift2, liftCmp,
                     CmpOp.evalBits, vals, Arg.val]
-                  refine ⟨fun hILtS => ?_,
-                    fun _ => hJwb _ mlL ⟨rfl, by unfold vkAlgLimbBase; decide⟩⟩
-                  obtain ⟨wbBv, hldB, _, hwbLt⟩ := vkSsi_bi_load_pre (offBv := soBv) (iBv := iBv)
-                    hlsLen hstLen hstCap (by have := vkSsi_ult_true hILtS; omega) hpre
-                    (hsoB _ (vkSsi_ult_true hILtS))
+                  refine ⟨fun hILtS => ?_, fun hIGeS => hJwb _ mlL
+                    ⟨rfl, by unfold vkAlgLimbBase; decide, by
+                      have := vkSsi_ult_false hIGeS
+                      simp [show ¬ iBv.toNat < slBv.toNat by omega]⟩⟩
+                  have hiLtS : iBv.toNat < slBv.toNat := vkSsi_ult_true hILtS
+                  obtain ⟨wbBv, hldB, hwbEq, hwbLt⟩ :=
+                    vkSsi_bi_load_pre (offBv := soBv) (iBv := iBv)
+                    hlsLen hstLen hstCap (by omega) hpre (hsoB _ hiLtS)
                     (fperm% hmL : (VkSsiU64ArrayAt limbsPtr ls ⋆ _) mlL)
-                  exact ⟨wbBv, hldB, hJwb _ mlL ⟨rfl, hwbLt⟩⟩
+                  exact ⟨wbBv, hldB, hJwb _ mlL ⟨rfl, hwbLt, by simp [hiLtS, hwbEq]⟩⟩
               · intro hIGe
                 have hiEq : iBv.toNat = blBv.toNat := by
                   dsimp only [Arg.val, liftCmp, CmpOp.evalBits] at hIGe
                   have := vkSsi_ult_false hIGe; omega
-                floop_inv (inv := fun (rlBv, ()) mlT => mlT = mlL ∧ rlBv.toNat ≤ blBv.toNat)
-                  (μ := fun (rlBv, ()) => rlBv.toNat)
-                · fjump; exact ⟨rfl, Nat.le_refl _⟩
-                rename_i ihT hrLe
-                apply wp_join_group (ts := []) (P := fun () mlE =>
-                  mlE = mlL ∧ (0 < rlBv.toNat → 0 < ls.getD (st.len + rlBv.toNat - 1) 0))
-                · rintro _Je ⟨⟩ mlE ⟨rfl, hTop⟩
-                  obtain ⟨hwf', hext'⟩ := vkSsi_arena_commit_wf (rlen := rlBv.toNat)
-                    hwf hlsLen (by omega) hpre (fun k hk => hnew k (by omega))
-                  have hInRes := vkSsi_bi_numInArena_committed (neg := rnBv.toNat)
-                    hlsLen (by omega) hrnLe1 (fun k hk => hnew k (by omega)) hTop
-                  let res : VkAlgNumModel :=
-                    ⟨if rlBv.toNat = 0 then 0 else st.len, rlBv.toNat,
-                     if rlBv.toNat = 0 then 0 else rnBv.toNat, 0⟩
-                  simp only [Blocks.get]
-                  dsimp only [wp_let, Op.wp, OpCode.wp, lift2, vals, Arg.val]
-                  apply vkSsi_wp_store_arena_len hwf' hstCap (by omega) hmL; intro m1 hm1
-                  obtain ⟨w0, w1, w2, w3, hOpen⟩ :=
-                    vkSsi_numSlot_open (fperm% hm1 : (VkSsiNumSlot outPtr ⋆ _) m1)
-                  apply wp_join_group (ts := [i64]) (P := fun (offBv, ()) mlO =>
-                    mlO = m1 ∧ offBv = BitVec.ofNat 64 res.off)
-                  · rintro _Jo ⟨offBv, ⟨⟩⟩ mlO ⟨rfl, rfl⟩
-                    simp only [Blocks.get]; apply vkSsi_wp_store_num_off hOpen; intro m2 hm2
-                    dsimp only [wp_let, Op.wp, OpCode.wp, lift2, vals, Arg.val]
-                    apply vkSsi_wp_store_num_len hm2; intro m3 hm3
-                    apply wp_join_group (ts := [i64]) (P := fun (negBv, ()) mlN =>
-                      mlN = m3 ∧ negBv = BitVec.ofNat 64 res.neg)
-                    · rintro _Jn ⟨negBv, ⟨⟩⟩ mlN ⟨rfl, rfl⟩
-                      simp only [Blocks.get]; apply vkSsi_wp_store_num_neg_pad0_ret1 res
-                        ⟨by dsimp [res]; split <;> (unfold vkAlgMaxCount at *; omega),
-                         by dsimp [res]; unfold vkAlgMaxCount at *; omega,
-                         by dsimp [res]; split <;> omega, rfl⟩ (by simp [res]) hm3
-                      intro m5 hm5
-                      exact hQ 1#64 ⟨ls, st.len + rlBv.toNat, st.cap⟩ m5 (Or.inl rfl) hwf' hext'
-                        (fun _ => ⟨res, hInRes, fperm% hm5⟩) (fun hc => by cases hc)
-                    · intro Jn hJn
-                      dsimp only [wp, Op.wp, OpCode.wp, liftCmp, CmpOp.evalBits, vals, Arg.val]
-                      obtain ⟨h0, h1⟩ := vkSsi_bi_cond_bv (rlBv := rlBv) (v := rnBv)
-                        (by rw [BitVec.ofNat_toNat, BitVec.setWidth_eq])
-                      exact ⟨fun h => hJn _ m3 ⟨rfl, h0 h⟩, fun h => hJn _ m3 ⟨rfl, h1 h⟩⟩
-                  · intro Jo hJo
-                    dsimp only [wp, Op.wp, OpCode.wp, liftCmp, CmpOp.evalBits, vals, Arg.val]
-                    obtain ⟨h0, h1⟩ :=
-                      vkSsi_bi_cond_bv (rlBv := rlBv) (v := BitVec.ofNat 64 st.len) rfl
-                    exact ⟨fun h => hJo _ m1 ⟨rfl, h0 h⟩, fun h => hJo _ m1 ⟨rfl, h1 h⟩⟩
-                · intro Je hJe
-                  dsimp only [wp_let, wp_jnz, wp_jump, wp_load, Op.wp, OpCode.wp, lift2, liftCmp,
-                    CmpOp.evalBits, vals, Arg.val]
-                  refine ⟨fun hRlPos => ?_, fun hRl0 => by
-                    have := vkSsi_ult_false hRl0; simp at this
-                    exact hJe () mlL ⟨rfl, fun h => by omega⟩⟩
-                  have hrlPos : 0 < rlBv.toNat := vkSsi_ult_true hRlPos
-                  have hld := vkSsi_bi_trim_top_load hlsLen hstCap (by omega) hrlPos
-                    (fperm% hmL : (VkSsiU64ArrayAt limbsPtr ls ⋆ _) mlL)
-                  have hrlSub := vkSsi_bv64_sub1_toNat hrlPos
-                  refine ⟨_, hld, fun _ => ihT (rlBv - 1#64, ()) mlL (by dsimp only; omega)
-                      ⟨rfl, by dsimp only; omega⟩,
-                    fun hNe => hJe () mlL ⟨rfl, fun _ => vkSsi_bi_trim_elem_pos (by omega)
-                      (by rw [show st.len + rlBv.toNat - 1 = st.len + (rlBv.toNat - 1) by omega]
-                          exact hnew _ (by omega)) hNe⟩⟩
+                rw [hiEq] at hSubInv
+                have hMagDiff := vkSsi_bi_sub_finish_val hlsLen hstL hstLen hRoom hboLe hsoLe
+                  hslLeBl hborLe (fun k hk => hnew k (by omega)) hSmlLtBig hSubInv
+                exact vkSsi_bi_trim_commit_wp hwf hlsLen hRoom hrnLe1 hpre
+                  (fun k hk => hnew k (by omega)) hMagDiff hSignTarget hmL
+                  (fun st' res m' hwf' hext' hInRes hValRes hm' =>
+                    hQ 1#64 st' m' (Or.inl rfl) hwf' hext'
+                      (fun _ => ⟨res, hInRes, hValRes, hm'⟩) (fun hc => by cases hc))
             · intro Js hJs
               dsimp only [wp, Op.wp, OpCode.wp, liftCmp, CmpOp.evalBits, vals, Arg.val]
-              exact ⟨fun _ => hJs _ ml ⟨rfl, hnbLe1, by rw [hbOEq, hbLEq]; exact hbOff,
-                  by rw [haOEq, haLEq]; exact haOff, by rw [hbOEq, hbLEq]; exact hInB.2.2.2.2.2.1,
-                  by rw [haOEq, haLEq]; exact hInA.2.2.2.2.2.1⟩,
-                fun _ => hJs _ ml ⟨rfl, by rw [haNEq]; exact haNeg,
+              constructor
+              · intro hLt
+                have hAB : magA < magB := vkSsi_bi_cmp_sgn_lt hLt
+                have hLenLe : a.len ≤ b.len := vkSsi_len_le_of_limbsVal_lt hInA hInB hAB
+                refine hJs _ ml ⟨rfl, hnbLe1, by rw [haLEq, hbLEq]; exact hLenLe,
+                  by rw [hbOEq, hbLEq]; exact hbOff, by rw [haOEq, haLEq]; exact haOff,
+                  by rw [hbOEq, hbLEq]; exact hInB.2.2.2.2.2.1,
+                  by rw [haOEq, haLEq]; exact hInA.2.2.2.2.2.1,
+                  by rw [hbOEq, hbLEq, haOEq, haLEq]; exact hAB, ?_⟩
+                rw [hbOEq, hbLEq, haOEq, haLEq]
+                exact vkSsi_bi_diff_sign_lt haNeg hnbLe1 hNegNe hAB hnbVal
+              · intro hGe
+                have hBA : magB < magA := vkSsi_bi_cmp_sgn_gt hSgnNe0 hGe
+                have hLenLe : b.len ≤ a.len := vkSsi_len_le_of_limbsVal_lt hInB hInA hBA
+                refine hJs _ ml ⟨rfl, by rw [haNEq]; exact haNeg,
+                  by rw [hbLEq, haLEq]; exact hLenLe,
                   by rw [haOEq, haLEq]; exact haOff, by rw [hbOEq, hbLEq]; exact hbOff,
                   by rw [haOEq, haLEq]; exact hInA.2.2.2.2.2.1,
-                  by rw [hbOEq, hbLEq]; exact hInB.2.2.2.2.2.1⟩⟩
+                  by rw [hbOEq, hbLEq]; exact hInB.2.2.2.2.2.1,
+                  by rw [haOEq, haLEq, hbOEq, hbLEq]; exact hBA, ?_⟩
+                rw [haOEq, haLEq, hbOEq, hbLEq, haNEq]
+                exact vkSsi_bi_diff_sign_gt haNeg hnbLe1 hNegNe hBA hnbVal
     · intro Jnb hJnb
       dsimp only [wp, Op.wp, OpCode.wp, lift2, liftCmp, CmpOp.evalBits, vals, Arg.val]
-      exact ⟨fun _ => hJnb _ m ⟨rfl, vkSsi_xor1_le1 hbNeg⟩,
-        fun _ => hJnb _ m ⟨rfl, by rw [hbNEq]; exact hbNeg⟩⟩
+      constructor
+      · intro hFlNe
+        have hFlNe0 : flipBv ≠ 0#64 := of_decide_eq_true hFlNe
+        refine hJnb _ m ⟨rfl, vkSsi_xor1_le1 hbNeg, ?_⟩
+        simp only [hFlNe0, ↓reduceIte]; dsimp only [vb]; unfold vkAlgNumVal
+        rcases Nat.le_one_iff_eq_zero_or_eq_one.mp hbNeg with hb0 | hb1
+        · rw [hb0]; simp
+        · rw [hb1]; simp
+      · intro hFl0
+        have hFlEq0 : flipBv = 0#64 := vkSsi_ne_false hFl0
+        refine hJnb _ m ⟨rfl, by rw [hbNEq]; exact hbNeg, ?_⟩
+        rw [hFlEq0, hbNEq]; simp [vb, vkAlgNumVal]
 
 /-! ## 3. `brep_vkssi_bi_mul` WP Proof (fn 4) -/
 
-/-- 4. [Tier 2] `brep_vkssi_bi_mul` schoolbook base-`2^32` multiply WP (aliasing allowed). -/
+/-- 4. [Tier 1] `brep_vkssi_bi_mul` exact schoolbook base-`2^32` multiply WP (aliasing allowed). -/
 public theorem brep_vkssi_bi_mul_wp (Γ : Env) :
     ∀ xs m Q X, brepVkSsiBiMulSpec xs m Q X →
       Func.wp Γ brep_vkssi_bi_mul.body xs m Q X := by
@@ -875,17 +1537,25 @@ public theorem brep_vkssi_bi_mul_wp (Γ : Env) :
   unfold Func.wp brep_vkssi_bi_mul_body
   dsimp only [wp_let, wp_load, Op.wp, OpCode.wp, lift2, vals, Arg.val]
   refine ⟨_, hla0, _, hla1, _, hla2, _, hlb0, _, hlb1, _, hlb2, ?_⟩
-  apply wp_join_group (ts := []) (P := fun () ml => ml = m)
-  · rintro _Jz ⟨⟩ ml rfl
+  apply wp_join_group (ts := []) (P := fun () ml =>
+    ml = m ∧ vkAlgNumVal st.limbs a * vkAlgNumVal st.limbs b = 0)
+  · rintro _Jz ⟨⟩ ml ⟨rfl, hProd0⟩
     simp only [Blocks.get]
     dsimp only [wp_let, wp_store, wp_ret, Op.wp, OpCode.wp, lift2, vals, Arg.val]
     apply vkSsi_store_num_zero_cont (fperm% hm0 : (VkSsiNumSlot outPtr ⋆ _) ml); intro m' hm'
     exact hQ 1#64 st m' (Or.inl rfl) hwf (vkSsiArenaExtends_refl st)
-      (fun _ => ⟨⟨0, 0, 0, 0⟩, vkSsiNumInArena_zero st, fperm% hm'⟩) (fun hc => by cases hc)
+      (fun _ => ⟨⟨0, 0, 0, 0⟩, vkSsiNumInArena_zero st,
+        by change (0 : Int) = _; exact hProd0.symm, fperm% hm'⟩)
+      (fun hc => by cases hc)
   · intro Jz hJz
     dsimp only [wp_let, wp_jnz, wp_jump, wp_ret, wp_load,
       Op.wp, OpCode.wp, lift2, liftCmp, CmpOp.evalBits, vals, Arg.val]
-    refine ⟨fun _ => hJz () m rfl, fun _ => ⟨fun _ => hJz () m rfl, fun _ => ?_⟩⟩
+    refine ⟨fun hLa0 => hJz () m ⟨rfl, by
+        rw [(vkAlgNumVal_eq_zero_iff hInA.2).mpr (vkSsi_zero_of_ofNat_eq_zero haL64 hLa0),
+          Int.zero_mul]⟩,
+      fun _ => ⟨fun hLb0 => hJz () m ⟨rfl, by
+          rw [(vkAlgNumVal_eq_zero_iff hInB.2).mpr (vkSsi_zero_of_ofNat_eq_zero hbL64 hLb0),
+            Int.mul_zero]⟩, fun _ => ?_⟩⟩
     refine ⟨_, hALen, _, hACap, fun _ => hCapOk, fun _ =>
       ⟨_, hACap, fun _ => hCapOk, fun hRoomOk => ⟨_, hAL, ?_⟩⟩⟩
     have hRoom : st.len + (a.len + b.len) ≤ st.cap := by
@@ -927,6 +1597,7 @@ public theorem brep_vkssi_bi_mul_wp (Γ : Env) :
     · intro hKGe
       have hkEq : kBv.toNat = a.len + b.len := by
         dsimp only [Arg.val] at hKGe; have := vkSsi_ult_false hKGe; rw [hNeedEq] at this; omega
+      let magB := vkAlgLimbsVal (vkAlgNumSlice st.limbs b)
       floop_inv
         (inv := fun (iBv, ()) mlI =>
           ∃ ls : List Nat,
@@ -934,6 +1605,8 @@ public theorem brep_vkssi_bi_mul_wp (Γ : Env) :
             (∀ t, t < st.len → ls.getD t 0 = st.limbs.getD t 0) ∧
             (∀ t, t < a.len + b.len → ls.getD (st.len + t) 0 < vkAlgLimbBase) ∧
             (∀ t, iBv.toNat + b.len ≤ t → t < a.len + b.len → ls.getD (st.len + t) 0 = 0) ∧
+            vkSsiSliceVal ls st.len (a.len + b.len) =
+              vkAlgLimbsVal ((vkAlgNumSlice st.limbs a).take iBv.toNat) * magB ∧
             (array64 arenaPtr
               [limbsPtr, BitVec.ofNat 64 st.len, BitVec.ofNat 64 st.cap, tmpPtr] ⋆
              (VkSsiU64ArrayAt limbsPtr ls ⋆ (VkSsiNumSlot outPtr ⋆ R))) mlI)
@@ -941,17 +1614,22 @@ public theorem brep_vkssi_bi_mul_wp (Γ : Env) :
       · fjump
         exact ⟨lsZ, Nat.zero_le _, hlsZLen, hpreZ,
           fun t ht => by rw [hzeroZ t (by omega)]; unfold vkAlgLimbBase; decide,
-          fun t _ ht => hzeroZ t (by omega), hmZ⟩
-      rename_i mlI ihI lsI hiLe hlsILen hpreI hbndI htailI hmI
+          fun t _ ht => hzeroZ t (by omega),
+          by rw [vkSsiSliceVal_all_zero (by omega) (fun t ht => hzeroZ t (by omega))]
+             simp [vkAlgLimbsVal],
+          hmZ⟩
+      rename_i mlI ihI lsI hiLe hlsILen hpreI hbndI htailI hValI hmI
       constructor
       · intro hILt
         have hiLt : iBv.toNat < a.len := by simpa [haLEq] using vkSsi_ult_true hILt
-        obtain ⟨waBv, hldA, _, hwaLt⟩ := vkSsi_bi_load_pre
+        obtain ⟨waBv, hldA, hwaEq, hwaLt⟩ := vkSsi_bi_load_pre
           (offBv := BitVec.ofNat 64 a.off) (iBv := iBv) hlsILen hstLen hstCap
           (by rw [haOEq]; omega) hpreI (by rw [haOEq]; exact hInA.2.2.2.2.2.1 _ hiLt)
           (fperm% hmI : (VkSsiU64ArrayAt limbsPtr lsI ⋆ _) mlI)
+        rw [haOEq] at hwaEq
         have hBaseI : (BitVec.ofNat 64 st.len + iBv).toNat = st.len + iBv.toNat := by
           rw [vkSsi_bv64_add_toNat (by rw [hStLenEq]; unfold vkAlgMaxCount at *; omega), hStLenEq]
+        let baseVal := vkAlgLimbsVal ((vkAlgNumSlice st.limbs a).take iBv.toNat) * magB
         dsimp only [wp_let, wp_load, Op.wp, OpCode.wp, lift2, vals, Arg.val]
         refine ⟨waBv, hldA, ?_⟩
         floop_inv
@@ -961,21 +1639,27 @@ public theorem brep_vkssi_bi_mul_wp (Γ : Env) :
               (∀ t, t < st.len → ls.getD t 0 = st.limbs.getD t 0) ∧
               (∀ t, t < a.len + b.len → ls.getD (st.len + t) 0 < vkAlgLimbBase) ∧
               (∀ t, iBv.toNat + b.len ≤ t → t < a.len + b.len → ls.getD (st.len + t) 0 = 0) ∧
+              vkSsiSliceVal ls st.len (a.len + b.len) +
+                vkAlgLimbBase ^ (iBv.toNat + jBv.toNat) * carryBv.toNat =
+                baseVal + vkAlgLimbBase ^ iBv.toNat * waBv.toNat *
+                  vkAlgLimbsVal ((vkAlgNumSlice st.limbs b).take jBv.toNat) ∧
               (array64 arenaPtr
                 [limbsPtr, BitVec.ofNat 64 st.len, BitVec.ofNat 64 st.cap, tmpPtr] ⋆
                (VkSsiU64ArrayAt limbsPtr ls ⋆ (VkSsiNumSlot outPtr ⋆ R))) mlJ)
           (μ := fun (_, jBv, ()) => b.len - jBv.toNat)
         · fjump
           exact ⟨lsI, Nat.zero_le _, by unfold vkAlgLimbBase; decide,
-            hlsILen, hpreI, hbndI, htailI, hmI⟩
-        rename_i mlJ ihJ lsJ hjLe hcLt hlsJLen hpreJ hbndJ htailJ hmJ
+            hlsILen, hpreI, hbndI, htailI,
+            by simp [vkAlgLimbsVal, hValI, baseVal], hmI⟩
+        rename_i mlJ ihJ lsJ hjLe hcLt hlsJLen hpreJ hbndJ htailJ hValJ hmJ
         constructor
         · intro hJLt
           have hjLt : jBv.toNat < b.len := by simpa [hbLEq] using vkSsi_ult_true hJLt
-          obtain ⟨wbBv, hldB, _, hwbLt⟩ := vkSsi_bi_load_pre
+          obtain ⟨wbBv, hldB, hwbEq, hwbLt⟩ := vkSsi_bi_load_pre
             (offBv := BitVec.ofNat 64 b.off) (iBv := jBv) hlsJLen hstLen hstCap
             (by rw [hbOEq]; omega) hpreJ (by rw [hbOEq]; exact hInB.2.2.2.2.2.1 _ hjLt)
             (fperm% hmJ : (VkSsiU64ArrayAt limbsPtr lsJ ⋆ _) mlJ)
+          rw [hbOEq] at hwbEq
           have hldC := vkSsiU64ArrayAt_load (i := st.len + iBv.toNat + jBv.toNat) (by omega)
             (fperm% hmJ : (VkSsiU64ArrayAt limbsPtr lsJ ⋆ _) mlJ)
           have hAddrC := vkSsi_u64_addr_add limbsPtr (BitVec.ofNat 64 st.len + iBv) jBv
@@ -1006,11 +1690,13 @@ public theorem brep_vkssi_bi_mul_wp (Γ : Env) :
           have hAccHi := vkSsi_bv64_shr32_toNat accBv
           have hLoLt : (accBv &&& 0xFFFFFFFF#64).toNat < vkAlgLimbBase := by
             rw [hAccLo]; exact Nat.mod_lt _ (by unfold vkAlgLimbBase; decide)
-          have hCNextEq : ((prodBv >>> 32#64) + (accBv >>> 32#64)).toNat < vkAlgLimbBase := by
+          have hCNextVal : ((prodBv >>> 32#64) + (accBv >>> 32#64)).toNat =
+              (waBv.toNat * wbBv.toNat) / vkAlgLimbBase + accBv.toNat / vkAlgLimbBase := by
             rw [vkSsi_bv64_add_toNat
               (by rw [hProdHi, hAccHi, hProdEq, hAccEq]; unfold vkAlgLimbBase at *; omega),
-              hProdHi, hAccHi, hProdEq, hAccEq]
-            exact hCarryNext
+              hProdHi, hAccHi, hProdEq]
+          have hCNextEq : ((prodBv >>> 32#64) + (accBv >>> 32#64)).toNat < vkAlgLimbBase := by
+            rw [hCNextVal, hAccEq]; exact hCarryNext
           obtain ⟨okSt, hmSt⟩ := vkSsiU64ArrayAt_store (i := st.len + iBv.toNat + jBv.toNat)
             (v := (accBv &&& 0xFFFFFFFF#64).toNat) (by omega)
             (by unfold vkAlgLimbBase at hLoLt; omega)
@@ -1030,8 +1716,27 @@ public theorem brep_vkssi_bi_mul_wp (Γ : Env) :
                · rw [vkSsi_list_getD_set_ne (by omega) hte]; exact hbndJ t ht,
              fun t ht1 ht2 => by
                rw [vkSsi_list_getD_set_ne (by omega) (by omega)]; exact htailJ t ht1 ht2,
+             by
+               dsimp only
+               rw [hj1, hAccLo, hCNextVal, hAccEq,
+                 show st.len + iBv.toNat + jBv.toNat = st.len + (iBv.toNat + jBv.toNat) by omega,
+                 show iBv.toNat + (jBv.toNat + 1) = iBv.toNat + jBv.toNat + 1 by omega]
+               have hstep := vkSsi_bi_mul_step_val (ls := lsJ) (off := st.len)
+                 (len := a.len + b.len) (wa := waBv.toNat) (wb := wbBv.toNat)
+                 (old := oldBv.toNat) (carry := carryBv.toNat) (i := iBv.toNat) (j := jBv.toNat)
+                 (baseVal := baseVal + vkAlgLimbBase ^ iBv.toNat * waBv.toNat *
+                   vkAlgLimbsVal ((vkAlgNumSlice st.limbs b).take jBv.toNat))
+                 (by omega) (by omega)
+                 (by rw [holdToNat, vkSsi_limb_getD_eq_getElem (by omega)]
+                     congr 1; omega) hValJ
+               dsimp only at hstep
+               unfold vkAlgNumSlice at hstep ⊢
+               rw [hstep, vkSsi_numTake_succ (by omega), ← hwbEq, Nat.mul_add, Nat.add_assoc]
+               simp only [hjLt, ↓reduceIte],
              fperm% hmSt⟩⟩
-        · intro _
+        · intro hJGe
+          have hjEq : jBv.toNat = b.len := by
+            have h := vkSsi_ult_false hJGe; dsimp only [Arg.val] at h; rw [hbLEq] at h; omega
           have hldTop := vkSsiU64ArrayAt_load (i := st.len + iBv.toNat + b.len) (by omega)
             (fperm% hmJ : (VkSsiU64ArrayAt limbsPtr lsJ ⋆ _) mlJ)
           have hAddrTop := vkSsi_u64_addr_add limbsPtr (BitVec.ofNat 64 st.len + iBv)
@@ -1061,77 +1766,41 @@ public theorem brep_vkssi_bi_mul_wp (Γ : Env) :
              fun t ht1 ht2 => by
                dsimp only at ht1
                rw [vkSsi_list_getD_set_ne (by omega) (by omega)]; exact htailJ t (by omega) ht2,
+             by
+               dsimp only
+               rw [hi1, show st.len + iBv.toNat + b.len = st.len + (iBv.toNat + b.len) by omega]
+               have hSet := vkSsiSliceVal_set_at (ls := lsJ) (off := st.len) (len := a.len + b.len)
+                 (k := iBv.toNat + b.len) (v := carryBv.toNat) (by omega) (by omega)
+               have hZ0 := htailJ (iBv.toNat + b.len) (Nat.le_refl _) (by omega)
+               rw [hZ0, Nat.mul_zero, Nat.add_zero] at hSet
+               rw [hjEq, List.take_of_length_le
+                 (by rw [vkAlgNumSlice_length hInB.2.1 hInB.2.2.1]; exact Nat.le_refl _)] at hValJ
+               rw [hSet, hValJ]
+               dsimp only [baseVal]; unfold vkAlgNumSlice
+               rw [vkSsi_numTake_succ (by omega), ← hwaEq, Nat.add_mul]
+               simp only [hiLt, ↓reduceIte]; rfl,
              fperm% hmSt⟩⟩
       · -- Exit outer i loop: trim & commit
-        intro _
-        floop_inv
-          (inv := fun (rlBv, ()) mlT => mlT = mlI ∧ rlBv.toNat ≤ a.len + b.len)
-          (μ := fun (rlBv, ()) => rlBv.toNat)
-        · fjump; exact ⟨rfl, by rw [hNeedEq]; exact Nat.le_refl _⟩
-        rename_i ihT hrLe
-        apply wp_join_group (ts := []) (P := fun () mlE =>
-          mlE = mlI ∧ (0 < rlBv.toNat → 0 < lsI.getD (st.len + rlBv.toNat - 1) 0))
-        · rintro _Je ⟨⟩ mlE ⟨rfl, hTop⟩
-          let rnBv := BitVec.ofNat 64 a.neg ^^^ BitVec.ofNat 64 b.neg
-          obtain ⟨hwf', hext'⟩ := vkSsi_arena_commit_wf (rlen := rlBv.toNat)
-            hwf hlsILen (by omega) hpreI (fun k hk => hbndI k (by omega))
-          have hInRes := vkSsi_bi_numInArena_committed (neg := rnBv.toNat)
-            hlsILen (by omega) (vkSsi_xor_le1 haNeg hbNeg)
-            (fun k hk => hbndI k (by omega)) hTop
-          let res : VkAlgNumModel :=
-            ⟨if rlBv.toNat = 0 then 0 else st.len, rlBv.toNat,
-             if rlBv.toNat = 0 then 0 else rnBv.toNat, 0⟩
-          simp only [Blocks.get]; dsimp only [wp_let, Op.wp, OpCode.wp, lift2, vals, Arg.val]
-          apply vkSsi_wp_store_arena_len hwf' hstCap (by omega) hmI; intro m1 hm1
-          obtain ⟨w0, w1, w2, w3, hOpen⟩ :=
-            vkSsi_numSlot_open (fperm% hm1 : (VkSsiNumSlot outPtr ⋆ _) m1)
-          apply wp_join_group (ts := [i64]) (P := fun (offBv, ()) mlO =>
-            mlO = m1 ∧ offBv = BitVec.ofNat 64 res.off)
-          · rintro _Jo ⟨offBv, ⟨⟩⟩ mlO ⟨rfl, rfl⟩
-            simp only [Blocks.get]; apply vkSsi_wp_store_num_off hOpen; intro m2 hm2
-            dsimp only [wp_let, Op.wp, OpCode.wp, lift2, vals, Arg.val]
-            apply vkSsi_wp_store_num_len hm2; intro m3 hm3
-            apply wp_join_group (ts := [i64]) (P := fun (negBv, ()) mlN =>
-              mlN = m3 ∧ negBv = BitVec.ofNat 64 res.neg)
-            · rintro _Jn ⟨negBv, ⟨⟩⟩ mlN ⟨rfl, rfl⟩
-              simp only [Blocks.get]; apply vkSsi_wp_store_num_neg_pad0_ret1 res
-                ⟨by dsimp [res]; split <;> (unfold vkAlgMaxCount at *; omega),
-                 by dsimp [res]; unfold vkAlgMaxCount at *; omega,
-                 by dsimp [res]; split <;> omega, rfl⟩ (by simp [res]) hm3
-              intro m5 hm5
-              exact hQ 1#64 ⟨lsI, st.len + rlBv.toNat, st.cap⟩ m5 (Or.inl rfl) hwf' hext'
-                (fun _ => ⟨res, hInRes, fperm% hm5⟩) (fun hc => by cases hc)
-            · intro Jn hJn
-              dsimp only [wp, Op.wp, OpCode.wp, lift2, liftCmp, CmpOp.evalBits, vals, Arg.val]
-              obtain ⟨h0, h1⟩ := vkSsi_bi_cond_bv (rlBv := rlBv) (v := rnBv)
-                (by rw [BitVec.ofNat_toNat, BitVec.setWidth_eq])
-              exact ⟨fun h => hJn _ m3 ⟨rfl, h0 h⟩, fun h => hJn _ m3 ⟨rfl, h1 h⟩⟩
-          · intro Jo hJo
-            dsimp only [wp, Op.wp, OpCode.wp, liftCmp, CmpOp.evalBits, vals, Arg.val]
-            exact ⟨fun h0 => hJo _ m1 ⟨rfl, by simp [res, of_decide_eq_true h0]⟩,
-              fun hNe => hJo _ m1 ⟨rfl, by
-                have hNz : rlBv.toNat ≠ 0 := fun hz =>
-                  vkSsi_eq_false hNe (BitVec.eq_of_toNat_eq (by simp [hz]))
-                simp [res, hNz]⟩⟩
-        · intro Je hJe
-          dsimp only [wp_let, wp_jnz, wp_jump, wp_load,
-            Op.wp, OpCode.wp, lift2, liftCmp, CmpOp.evalBits, vals, Arg.val]
-          constructor
-          · intro hRlPos
-            have hrlPos : 0 < rlBv.toNat := vkSsi_ult_true hRlPos
-            have hld := vkSsi_bi_trim_top_load hlsILen hstCap (by omega) hrlPos
-              (fperm% hmI : (VkSsiU64ArrayAt limbsPtr lsI ⋆ _) mlI)
-            have hrlSub := vkSsi_bv64_sub1_toNat hrlPos
-            refine ⟨_, hld,
-              fun _ => ihT (rlBv - 1#64, ()) mlI (by dsimp only; omega) ⟨rfl, by dsimp only; omega⟩,
-              fun hNe => hJe () mlI ⟨rfl, fun _ =>
-                vkSsi_bi_trim_elem_pos (by omega)
-                  (by rw [show st.len + rlBv.toNat - 1 = st.len + (rlBv.toNat - 1) by omega]
-                      exact hbndI _ (by omega)) hNe⟩⟩
-          · intro hRl0
-            have hrlZ : rlBv.toNat = 0 := by
-              have := vkSsi_ult_false hRl0; simp at this; exact this
-            exact hJe () mlI ⟨rfl, fun h => by omega⟩
+        intro hIGe
+        have hiEq : iBv.toNat = a.len := by
+          have h := vkSsi_ult_false hIGe; dsimp only [Arg.val] at h; rw [haLEq] at h; omega
+        rw [hiEq, List.take_of_length_le
+          (by rw [vkAlgNumSlice_length hInA.2.1 hInA.2.2.1]; exact Nat.le_refl _)] at hValI
+        let rnBv := BitVec.ofNat 64 a.neg ^^^ BitVec.ofNat 64 b.neg
+        have hSignMul : (if rnBv.toNat = 1 then
+            -((vkAlgLimbsVal (vkAlgNumSlice st.limbs a) * magB : Nat) : Int)
+            else ((vkAlgLimbsVal (vkAlgNumSlice st.limbs a) * magB : Nat) : Int)) =
+            vkAlgNumVal st.limbs a * vkAlgNumVal st.limbs b :=
+          vkSsi_bi_mul_sign_val a.neg b.neg (vkAlgLimbsVal (vkAlgNumSlice st.limbs a)) magB
+            haNeg hbNeg
+        exact vkSsi_bi_trim_commit_wp (rnBv := rnBv)
+          (initRlBv := BitVec.ofNat 64 a.len + BitVec.ofNat 64 b.len)
+          hwf hlsILen (by rw [hNeedEq]; exact hRoom) (vkSsi_xor_le1 haNeg hbNeg) hpreI
+          (fun k hk => hbndI k (by rw [hNeedEq] at hk; exact hk))
+          (by rw [hNeedEq]; exact hValI) hSignMul hmI
+          (fun st' res m' hwf' hext' hInRes hValRes hm' =>
+            hQ 1#64 st' m' (Or.inl rfl) hwf' hext'
+              (fun _ => ⟨res, hInRes, hValRes, hm'⟩) (fun hc => by cases hc))
 
 #assert_std3 brep_vkssi_bi_add_sub_wp
 #assert_std3 brep_vkssi_bi_mul_wp

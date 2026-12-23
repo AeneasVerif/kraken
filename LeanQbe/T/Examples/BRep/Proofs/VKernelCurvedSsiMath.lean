@@ -1104,7 +1104,8 @@ every arc `e = fiber[r]` immediately above an open region belonging to ambient f
 - if `e.downOrient = 1`, `amb = some e.downFaceId` (hit the enclosing CCW outer boundary!),
 - if `e.downOrient = 0`, jumping to `topRank = max(r, topRankOfCyc e.downCyc)` lands on an arc
   whose strictly-above region belongs to the EXACT SAME ambient face `amb` (sibling hole jump)! -/
-public def VkSsiFiberAmbientOk (fiber : List VkSsiFiberArcEntry) (topRankOfCyc : Nat → Nat)
+@[expose] public def VkSsiFiberAmbientOk (fiber : List VkSsiFiberArcEntry)
+    (topRankOfCyc : Nat → Nat)
     (ambientAbove : Nat → Option Nat) : Prop :=
   (∀ r, r + 1 = fiber.length → ambientAbove r = none) ∧
   (∀ r (hr : r + 1 < fiber.length),
@@ -1171,6 +1172,1046 @@ public theorem vkSsi_vertical_ray_hole_nesting_exact (fiber : List VkSsiFiberArc
   · intro ranks r idx hlt
     unfold vkSsiLoopRayCrossCount
     simp [hlt]
+
+/-! ## 5. Exact Bivariate Polynomial Grid, Derivative, Jet, UF, & Ray-Climb Bridges -/
+
+/-- Exact finite sum `∑_{k=0}^{n-1} f k` over `CReal` (bivariate polynomial helper). -/
+public noncomputable def vkSsiSumReal : Nat → (Nat → CReal) → CReal
+  | 0, _ => (0 : CReal)
+  | n + 1, f => vkSsiSumReal n f + f n
+
+public theorem vkSsiSumReal_congr {n : Nat} {f g : Nat → CReal}
+    (h : ∀ k, k < n → f k = g k) : vkSsiSumReal n f = vkSsiSumReal n g := by
+  induction n with
+  | zero => rfl
+  | succ k ih =>
+    simp only [vkSsiSumReal, ih (fun i hi => h i (by omega)), h k (by omega)]
+
+public theorem vkSsiSumReal_zero (n : Nat) :
+    vkSsiSumReal n (fun _ => (0 : CReal)) = (0 : CReal) := by
+  induction n with
+  | zero => rfl
+  | succ k ih => simp only [vkSsiSumReal, ih, CReal.add_zero]
+
+public theorem vkSsiSumReal_add (n : Nat) (f g : Nat → CReal) :
+    vkSsiSumReal n (fun k => f k + g k) = vkSsiSumReal n f + vkSsiSumReal n g := by
+  induction n with
+  | zero => simp only [vkSsiSumReal, CReal.add_zero]
+  | succ k ih => simp only [vkSsiSumReal, ih]; grind
+
+public theorem vkSsiSumReal_mul_left (n : Nat) (c : CReal) (f : Nat → CReal) :
+    vkSsiSumReal n (fun k => c * f k) = c * vkSsiSumReal n f := by
+  induction n with
+  | zero => simp only [vkSsiSumReal, CReal.mul_zero]
+  | succ k ih => simp only [vkSsiSumReal, ih, CReal.mul_add]
+
+public theorem vkSsiSumReal_mul_right (n : Nat) (f : Nat → CReal) (c : CReal) :
+    vkSsiSumReal n (fun k => f k * c) = vkSsiSumReal n f * c := by
+  induction n with
+  | zero => simp only [vkSsiSumReal, CReal.zero_mul]
+  | succ k ih => simp only [vkSsiSumReal, ih, CReal.add_mul]
+
+public theorem vkSsiSumReal_succ_shift (n : Nat) (f : Nat → CReal) :
+    vkSsiSumReal (n + 1) f = f 0 + vkSsiSumReal n (fun k => f (k + 1)) := by
+  induction n with
+  | zero => simp only [vkSsiSumReal, CReal.zero_add, CReal.add_zero]
+  | succ k ih =>
+    change vkSsiSumReal (k + 1) f + f (k + 1) =
+      f 0 + (vkSsiSumReal k (fun j => f (j + 1)) + f (k + 1))
+    rw [ih, CReal.add_assoc]
+
+public theorem vkSsiSumReal_extend_zero {m n : Nat} (hle : m ≤ n) (f : Nat → CReal)
+    (hz : ∀ k, m ≤ k → k < n → f k = (0 : CReal)) :
+    vkSsiSumReal n f = vkSsiSumReal m f := by
+  induction n with
+  | zero =>
+    have hm : m = 0 := by omega
+    rw [hm]
+  | succ k ih =>
+    by_cases hmk : m ≤ k
+    · simp only [vkSsiSumReal, hz k hmk (by omega), CReal.add_zero]
+      exact ih hmk (fun i hi1 hi2 => hz i hi1 (by omega))
+    · have hm : m = k + 1 := by omega
+      rw [hm]
+
+public theorem vkSsiSumReal_swap (m n : Nat) (f : Nat → Nat → CReal) :
+    vkSsiSumReal m (fun i => vkSsiSumReal n (fun j => f i j)) =
+      vkSsiSumReal n (fun j => vkSsiSumReal m (fun i => f i j)) := by
+  induction m with
+  | zero => simp only [vkSsiSumReal]; exact (vkSsiSumReal_zero n).symm
+  | succ k ih =>
+    simp only [vkSsiSumReal, ih, vkSsiSumReal_add]
+
+public theorem vkSsi_realPow_add (x : CReal) (a b : Nat) :
+    vkAlgRealPow x (a + b) = vkAlgRealPow x a * vkAlgRealPow x b := by
+  induction a with
+  | zero => simp only [Nat.zero_add, vkAlgRealPow, CReal.one_mul]
+  | succ k ih => simp only [Nat.succ_add, vkAlgRealPow, ih, CReal.mul_assoc]
+
+public theorem vkSsi_realPow_ofInt (z : Int) (n : Nat) :
+    CReal.ofRat (((z ^ n : Int) : Rat)) = vkAlgRealPow (CReal.ofRat (z : Rat)) n := by
+  induction n with
+  | zero => simp only [Int.pow_zero, vkAlgRealPow]; rfl
+  | succ k ih =>
+    rw [Int.pow_succ, vkAlg_ofInt_mul, ih, vkAlgRealPow, CReal.mul_comm]
+
+public theorem vkSsi_evalPoly1Real_eq_sum (cs : List Int) (u : CReal) :
+    vkAlgEvalPoly1Real cs u =
+      vkSsiSumReal cs.length fun i => CReal.ofRat (cs.getD i 0 : Rat) * vkAlgRealPow u i := by
+  induction cs with
+  | nil => simp [vkAlgEvalPoly1Real, vkSsiSumReal]
+  | cons c rest ih =>
+    simp only [vkAlgEvalPoly1Real, List.length_cons, ih]
+    rw [vkSsiSumReal_succ_shift, ← vkSsiSumReal_mul_left]
+    simp only [List.getD_cons_zero, List.getD_cons_succ, vkAlgRealPow, CReal.mul_one]
+    congr 1
+    apply vkSsiSumReal_congr
+    intro k _; grind
+
+public theorem vkSsi_evalPoly2Real_eq_doubleSum (f : VkAlgPoly2) (u v : CReal) :
+    vkAlgEvalPoly2Real f u v =
+      vkSsiSumReal f.length fun j =>
+        vkAlgEvalPoly1Real (f.getD j []) u * vkAlgRealPow v j := by
+  induction f with
+  | nil => simp [vkAlgEvalPoly2Real, vkSsiSumReal]
+  | cons row rest ih =>
+    simp only [vkAlgEvalPoly2Real, List.length_cons, ih]
+    rw [vkSsiSumReal_succ_shift, ← vkSsiSumReal_mul_left]
+    simp only [List.getD_cons_zero, List.getD_cons_succ, vkAlgRealPow, CReal.mul_one]
+    congr 1
+    apply vkSsiSumReal_congr
+    intro k _; grind
+
+private theorem vkSsi_ofRat_zero : CReal.ofRat ((0 : Int) : Rat) = (0 : CReal) := rfl
+private theorem vkSsi_ofRat_one : CReal.ofRat ((1 : Int) : Rat) = (1 : CReal) := rfl
+
+public theorem vkSsi_evalPoly2Real_eq_gridSum (f : VkAlgPoly2) {lenU lenV : Nat}
+    (hlenV : f.length ≤ lenV) (hlenU : ∀ row ∈ f, row.length ≤ lenU) (u v : CReal) :
+    vkAlgEvalPoly2Real f u v =
+      vkSsiSumReal lenV fun j =>
+        (vkSsiSumReal lenU fun i =>
+          CReal.ofRat (vkSsiPoly2Coeff f j i : Rat) * vkAlgRealPow u i) *
+        vkAlgRealPow v j := by
+  rw [vkSsi_evalPoly2Real_eq_doubleSum]
+  symm
+  rw [vkSsiSumReal_extend_zero hlenV _ (fun j hj1 _ => by
+    have hnil : f.getD j [] = [] := by
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega)]; rfl
+    have h0 : vkSsiSumReal lenU (fun i =>
+        CReal.ofRat (vkSsiPoly2Coeff f j i : Rat) * vkAlgRealPow u i) = (0 : CReal) := by
+      have hc : ∀ i, i < lenU →
+          CReal.ofRat (vkSsiPoly2Coeff f j i : Rat) * vkAlgRealPow u i = (0 : CReal) := by
+        intro i _; unfold vkSsiPoly2Coeff
+        rw [hnil, List.getD_nil, vkSsi_ofRat_zero, CReal.zero_mul]
+      rw [vkSsiSumReal_congr hc, vkSsiSumReal_zero]
+    rw [h0, CReal.zero_mul])]
+  apply vkSsiSumReal_congr
+  intro j hj
+  congr 1
+  have hrow : f.getD j [] = f[j]'hj := by
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj, Option.getD_some]
+  have hrl : (f.getD j []).length ≤ lenU := by rw [hrow]; exact hlenU _ (List.getElem_mem hj)
+  rw [vkSsi_evalPoly1Real_eq_sum]
+  exact vkSsiSumReal_extend_zero hrl
+    (fun i => CReal.ofRat (vkSsiPoly2Coeff f j i : Rat) * vkAlgRealPow u i)
+    (fun i hi1 _ => by
+      unfold vkSsiPoly2Coeff
+      have h0 : (f.getD j []).getD i 0 = 0 := by
+        rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega)]; rfl
+      rw [h0, vkSsi_ofRat_zero, CReal.zero_mul])
+
+private def vkSsiPoly2MaxRowLen (p : VkAlgPoly2) : Nat :=
+  p.foldl (fun acc r => max acc r.length) 0
+
+private theorem vkSsiPoly2MaxRowLen_ge (p : VkAlgPoly2) :
+    ∀ r ∈ p, r.length ≤ vkSsiPoly2MaxRowLen p := by
+  have hge : ∀ (l : VkAlgPoly2) (x : Nat), x ≤ l.foldl (fun acc z => max acc z.length) x := by
+    intro l; induction l with
+    | nil => intro x; exact Nat.le_refl x
+    | cons b ts iht =>
+      intro x; simp only [List.foldl_cons]
+      exact Nat.le_trans (Nat.le_max_left x b.length) (iht _)
+  have haux : ∀ (l : VkAlgPoly2) (init : Nat),
+      ∀ r ∈ l, r.length ≤ l.foldl (fun acc z => max acc z.length) init := by
+    intro l; induction l with
+    | nil => intro _ _ hr; cases hr
+    | cons a t ih =>
+      intro init r hr; simp only [List.foldl_cons]
+      rcases List.mem_cons.mp hr with rfl | ht
+      · exact Nat.le_trans (Nat.le_max_right init r.length) (hge t _)
+      · exact ih _ r ht
+  exact haux p 0
+
+public theorem vkSsi_evalPoly2Real_ext {f g : VkAlgPoly2}
+    (h : ∀ j i, vkSsiPoly2Coeff f j i = vkSsiPoly2Coeff g j i) (u v : CReal) :
+    vkAlgEvalPoly2Real f u v = vkAlgEvalPoly2Real g u v := by
+  let lv := max f.length g.length
+  let lu := max (vkSsiPoly2MaxRowLen f) (vkSsiPoly2MaxRowLen g)
+  rw [vkSsi_evalPoly2Real_eq_gridSum f (lenU := lu) (lenV := lv) (Nat.le_max_left _ _)
+      (fun r hr => Nat.le_trans (vkSsiPoly2MaxRowLen_ge f r hr) (Nat.le_max_left _ _)) u v,
+    vkSsi_evalPoly2Real_eq_gridSum g (lenU := lu) (lenV := lv) (Nat.le_max_right _ _)
+      (fun r hr => Nat.le_trans (vkSsiPoly2MaxRowLen_ge g r hr) (Nat.le_max_right _ _)) u v]
+  apply vkSsiSumReal_congr; intro j _
+  congr 1; apply vkSsiSumReal_congr; intro i _
+  rw [h j i]
+
+public theorem vkSsi_evalPoly2Real_add_scale {f g h : VkAlgPoly2} {s : Int}
+    (hc : ∀ j i, vkSsiPoly2Coeff h j i = vkSsiPoly2Coeff f j i + s * vkSsiPoly2Coeff g j i)
+    (u v : CReal) :
+    vkAlgEvalPoly2Real h u v =
+      vkAlgEvalPoly2Real f u v + CReal.ofRat (s : Rat) * vkAlgEvalPoly2Real g u v := by
+  let lv := max (max f.length g.length) h.length
+  let lu := max (max (vkSsiPoly2MaxRowLen f) (vkSsiPoly2MaxRowLen g)) (vkSsiPoly2MaxRowLen h)
+  rw [vkSsi_evalPoly2Real_eq_gridSum h (lenU := lu) (lenV := lv) (Nat.le_max_right _ _)
+      (fun r hr => Nat.le_trans (vkSsiPoly2MaxRowLen_ge h r hr) (Nat.le_max_right _ _)) u v,
+    vkSsi_evalPoly2Real_eq_gridSum f (lenU := lu) (lenV := lv)
+      (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_max_left _ _))
+      (fun r hr => Nat.le_trans (vkSsiPoly2MaxRowLen_ge f r hr)
+        (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_max_left _ _))) u v,
+    vkSsi_evalPoly2Real_eq_gridSum g (lenU := lu) (lenV := lv)
+      (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_max_left _ _))
+      (fun r hr => Nat.le_trans (vkSsiPoly2MaxRowLen_ge g r hr)
+        (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_max_left _ _))) u v]
+  rw [← vkSsiSumReal_mul_left, ← vkSsiSumReal_add]
+  apply vkSsiSumReal_congr; intro j _
+  have hrow : (vkSsiSumReal lu fun i =>
+      CReal.ofRat (vkSsiPoly2Coeff h j i : Rat) * vkAlgRealPow u i) =
+      (vkSsiSumReal lu fun i =>
+        CReal.ofRat (vkSsiPoly2Coeff f j i : Rat) * vkAlgRealPow u i) +
+      CReal.ofRat (s : Rat) *
+      (vkSsiSumReal lu fun i =>
+        CReal.ofRat (vkSsiPoly2Coeff g j i : Rat) * vkAlgRealPow u i) := by
+    rw [← vkSsiSumReal_mul_left, ← vkSsiSumReal_add]
+    apply vkSsiSumReal_congr; intro i _
+    rw [hc j i, vkAlg_ofInt_add, vkAlg_ofInt_mul]; grind
+  rw [hrow]; grind
+
+/-- Exact integer convolution sum for bivariate polynomial product `a * b` at `(j, i)`. -/
+@[expose] public def vkSsiPoly2MulCoeff (a b : VkAlgPoly2) (aLu aLv bLu bLv j i : Nat) : Int :=
+  (List.range aLv).foldl (fun accJ ja =>
+    accJ + (List.range aLu).foldl (fun accI ia =>
+      accI + (List.range bLv).foldl (fun accJb jb =>
+        accJb + (List.range bLu).foldl (fun accIb ib =>
+          if ja + jb = j ∧ ia + ib = i then
+            accIb + vkSsiPoly2Coeff a ja ia * vkSsiPoly2Coeff b jb ib
+          else accIb) 0) 0) 0) 0
+
+private theorem vkSsi_foldl_range_ofInt (n : Nat) (f : Nat → Int) :
+    CReal.ofRat ((((List.range n).foldl (fun acc k => acc + f k) 0 : Int) : Rat)) =
+      vkSsiSumReal n (fun k => CReal.ofRat (f k : Rat)) := by
+  have hgen : ∀ (n : Nat) (init : Int),
+      CReal.ofRat ((((List.range n).foldl (fun acc k => acc + f k) init : Int) : Rat)) =
+        CReal.ofRat (init : Rat) + vkSsiSumReal n (fun k => CReal.ofRat (f k : Rat)) := by
+    intro n; induction n with
+    | zero => intro init; simp [vkSsiSumReal, CReal.add_zero]
+    | succ k ih =>
+      intro init
+      rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil,
+        vkAlg_ofInt_add, ih, vkSsiSumReal, CReal.add_assoc]
+  have h := hgen n 0
+  rwa [vkSsi_ofRat_zero, CReal.zero_add] at h
+
+public theorem vkSsi_evalPoly2Real_mul {a b h : VkAlgPoly2} {aLu aLv bLu bLv hLu hLv : Nat}
+    (haV : a.length ≤ aLv) (haU : ∀ r ∈ a, r.length ≤ aLu)
+    (hbV : b.length ≤ bLv) (hbU : ∀ r ∈ b, r.length ≤ bLu)
+    (hhV : h.length ≤ hLv) (hhU : ∀ r ∈ h, r.length ≤ hLu)
+    (hLuB : ∀ ia ib, ia < aLu → ib < bLu → ia + ib < hLu)
+    (hLvB : ∀ ja jb, ja < aLv → jb < bLv → ja + jb < hLv)
+    (hCoeff : ∀ j i, j < hLv → i < hLu →
+      vkSsiPoly2Coeff h j i = vkSsiPoly2MulCoeff a b aLu aLv bLu bLv j i)
+    (u v : CReal) :
+    vkAlgEvalPoly2Real h u v = vkAlgEvalPoly2Real a u v * vkAlgEvalPoly2Real b u v := by
+  have hSumDirac : ∀ (N k : Nat) (val : CReal), k < N →
+      vkSsiSumReal N (fun x => if x = k then val else (0 : CReal)) = val := by
+    intro N; induction N with
+    | zero => intro _ _ hk; cases hk
+    | succ m ih =>
+      intro k val hk
+      simp only [vkSsiSumReal]
+      by_cases hkm : k = m
+      · subst hkm
+        simp only [↓reduceIte]
+        have h0 : vkSsiSumReal k (fun x => if x = k then val else (0 : CReal)) = (0 : CReal) := by
+          rw [vkSsiSumReal_congr (g := fun _ => (0 : CReal))
+                (fun x hx => by simp [Nat.ne_of_lt hx]),
+            vkSsiSumReal_zero]
+        rw [h0, CReal.zero_add]
+      · rw [ite_eq_right (fun h => absurd h (Ne.symm hkm)), CReal.add_zero]
+        exact ih k val (by omega)
+  have hFoldIte : ∀ (n : Nat) (p : Nat → Prop) [DecidablePred p] (g : Nat → Int),
+      (List.range n).foldl (fun acc k => if p k then acc + g k else acc) 0 =
+      (List.range n).foldl (fun acc k => acc + if p k then g k else 0) 0 := by
+    intro n p _ g
+    have hgen : ∀ (n : Nat) (init : Int),
+        (List.range n).foldl (fun acc k => if p k then acc + g k else acc) init =
+        (List.range n).foldl (fun acc k => acc + if p k then g k else 0) init := by
+      intro n; induction n with
+      | zero => intro _; rfl
+      | succ k ih =>
+        intro init
+        rw [List.range_succ, List.foldl_append, List.foldl_append,
+          List.foldl_cons, List.foldl_nil, List.foldl_cons, List.foldl_nil, ih]
+        split <;> simp
+    exact hgen n 0
+  rw [vkSsi_evalPoly2Real_eq_gridSum h hhV hhU u v,
+    vkSsi_evalPoly2Real_eq_gridSum a haV haU u v,
+    vkSsi_evalPoly2Real_eq_gridSum b hbV hbU u v]
+  have hLhs : (vkSsiSumReal hLv fun j =>
+      (vkSsiSumReal hLu fun i =>
+        CReal.ofRat (vkSsiPoly2Coeff h j i : Rat) * vkAlgRealPow u i) * vkAlgRealPow v j) =
+      vkSsiSumReal hLv fun j => vkSsiSumReal hLu fun i =>
+        vkSsiSumReal aLv fun ja => vkSsiSumReal aLu fun ia =>
+          vkSsiSumReal bLv fun jb => vkSsiSumReal bLu fun ib =>
+            if ja + jb = j ∧ ia + ib = i then
+              (CReal.ofRat (vkSsiPoly2Coeff a ja ia : Rat) * vkAlgRealPow u ia *
+                vkAlgRealPow v ja) *
+              (CReal.ofRat (vkSsiPoly2Coeff b jb ib : Rat) * vkAlgRealPow u ib *
+                vkAlgRealPow v jb)
+            else (0 : CReal) := by
+    apply vkSsiSumReal_congr; intro j hj
+    rw [← vkSsiSumReal_mul_right]
+    apply vkSsiSumReal_congr; intro i hi
+    rw [hCoeff j i hj hi]
+    unfold vkSsiPoly2MulCoeff
+    rw [vkSsi_foldl_range_ofInt, ← vkSsiSumReal_mul_right, ← vkSsiSumReal_mul_right]
+    apply vkSsiSumReal_congr; intro ja _
+    rw [vkSsi_foldl_range_ofInt, ← vkSsiSumReal_mul_right, ← vkSsiSumReal_mul_right]
+    apply vkSsiSumReal_congr; intro ia _
+    rw [vkSsi_foldl_range_ofInt, ← vkSsiSumReal_mul_right, ← vkSsiSumReal_mul_right]
+    apply vkSsiSumReal_congr; intro jb _
+    rw [hFoldIte, vkSsi_foldl_range_ofInt, ← vkSsiSumReal_mul_right, ← vkSsiSumReal_mul_right]
+    apply vkSsiSumReal_congr; intro ib _
+    split
+    · rename_i hEq
+      rcases hEq with ⟨rfl, rfl⟩
+      rw [vkAlg_ofInt_mul, vkSsi_realPow_add, vkSsi_realPow_add]; grind
+    · rw [vkSsi_ofRat_zero, CReal.zero_mul, CReal.zero_mul]
+  rw [hLhs]
+  have hSwap1 : (vkSsiSumReal hLv fun j => vkSsiSumReal hLu fun i =>
+      vkSsiSumReal aLv fun ja => vkSsiSumReal aLu fun ia =>
+        vkSsiSumReal bLv fun jb => vkSsiSumReal bLu fun ib =>
+          if ja + jb = j ∧ ia + ib = i then
+            (CReal.ofRat (vkSsiPoly2Coeff a ja ia : Rat) * vkAlgRealPow u ia *
+              vkAlgRealPow v ja) *
+            (CReal.ofRat (vkSsiPoly2Coeff b jb ib : Rat) * vkAlgRealPow u ib *
+              vkAlgRealPow v jb)
+          else (0 : CReal)) =
+      vkSsiSumReal aLv fun ja => vkSsiSumReal hLv fun j => vkSsiSumReal hLu fun i =>
+        vkSsiSumReal aLu fun ia => vkSsiSumReal bLv fun jb => vkSsiSumReal bLu fun ib =>
+          if ja + jb = j ∧ ia + ib = i then
+            (CReal.ofRat (vkSsiPoly2Coeff a ja ia : Rat) * vkAlgRealPow u ia *
+              vkAlgRealPow v ja) *
+            (CReal.ofRat (vkSsiPoly2Coeff b jb ib : Rat) * vkAlgRealPow u ib *
+              vkAlgRealPow v jb)
+          else (0 : CReal) := by
+    rw [vkSsiSumReal_congr (fun j _ => vkSsiSumReal_swap hLu aLv _), vkSsiSumReal_swap hLv aLv]
+  rw [hSwap1]
+  have hPush : ∀ ja, ja < aLv →
+      (vkSsiSumReal hLv fun j => vkSsiSumReal hLu fun i =>
+        vkSsiSumReal aLu fun ia => vkSsiSumReal bLv fun jb => vkSsiSumReal bLu fun ib =>
+          if ja + jb = j ∧ ia + ib = i then
+            (CReal.ofRat (vkSsiPoly2Coeff a ja ia : Rat) * vkAlgRealPow u ia *
+              vkAlgRealPow v ja) *
+            (CReal.ofRat (vkSsiPoly2Coeff b jb ib : Rat) * vkAlgRealPow u ib *
+              vkAlgRealPow v jb)
+          else (0 : CReal)) =
+      (vkSsiSumReal aLu fun ia =>
+        CReal.ofRat (vkSsiPoly2Coeff a ja ia : Rat) * vkAlgRealPow u ia) * vkAlgRealPow v ja *
+      (vkSsiSumReal bLv fun jb =>
+        (vkSsiSumReal bLu fun ib =>
+          CReal.ofRat (vkSsiPoly2Coeff b jb ib : Rat) * vkAlgRealPow u ib) *
+        vkAlgRealPow v jb) := by
+    intro ja hja
+    have h1 : ∀ j, (vkSsiSumReal hLu fun i => vkSsiSumReal aLu fun ia =>
+        vkSsiSumReal bLv fun jb => vkSsiSumReal bLu fun ib =>
+          if ja + jb = j ∧ ia + ib = i then
+            (CReal.ofRat (vkSsiPoly2Coeff a ja ia : Rat) * vkAlgRealPow u ia *
+              vkAlgRealPow v ja) *
+            (CReal.ofRat (vkSsiPoly2Coeff b jb ib : Rat) * vkAlgRealPow u ib *
+              vkAlgRealPow v jb)
+          else (0 : CReal)) =
+        vkSsiSumReal aLu fun ia => vkSsiSumReal bLv fun jb => vkSsiSumReal bLu fun ib =>
+          if ja + jb = j then
+            (CReal.ofRat (vkSsiPoly2Coeff a ja ia : Rat) * vkAlgRealPow u ia *
+              vkAlgRealPow v ja) *
+            (CReal.ofRat (vkSsiPoly2Coeff b jb ib : Rat) * vkAlgRealPow u ib *
+              vkAlgRealPow v jb)
+          else (0 : CReal) := by
+      intro j
+      rw [vkSsiSumReal_swap hLu aLu]
+      apply vkSsiSumReal_congr; intro ia hia
+      rw [vkSsiSumReal_swap hLu bLv]
+      apply vkSsiSumReal_congr; intro jb _
+      rw [vkSsiSumReal_swap hLu bLu]
+      apply vkSsiSumReal_congr; intro ib hib
+      by_cases hje : ja + jb = j
+      · simp only [hje, true_and, ↓reduceIte]
+        let term : CReal :=
+          (CReal.ofRat (vkSsiPoly2Coeff a ja ia : Rat) * vkAlgRealPow u ia *
+            vkAlgRealPow v ja) *
+          (CReal.ofRat (vkSsiPoly2Coeff b jb ib : Rat) * vkAlgRealPow u ib *
+            vkAlgRealPow v jb)
+        change (vkSsiSumReal hLu fun i => if ia + ib = i then term else (0 : CReal)) = term
+        calc (vkSsiSumReal hLu fun i => if ia + ib = i then term else (0 : CReal))
+            = (vkSsiSumReal hLu fun i => if i = ia + ib then term else (0 : CReal)) :=
+              vkSsiSumReal_congr (fun i _ => by split <;> split <;> first | rfl | omega)
+          _ = term := hSumDirac hLu (ia + ib) term (hLuB ia ib hia hib)
+      · simp only [hje, false_and, ↓reduceIte, vkSsiSumReal_zero]
+    rw [vkSsiSumReal_congr (fun j _ => h1 j), vkSsiSumReal_swap hLv aLu]
+    rw [← vkSsiSumReal_mul_right, ← vkSsiSumReal_mul_right]
+    apply vkSsiSumReal_congr; intro ia _
+    rw [vkSsiSumReal_swap hLv bLv, ← vkSsiSumReal_mul_left]
+    apply vkSsiSumReal_congr; intro jb hjb
+    rw [vkSsiSumReal_swap hLv bLu, ← vkSsiSumReal_mul_right, ← vkSsiSumReal_mul_left]
+    apply vkSsiSumReal_congr; intro ib _
+    let term : CReal :=
+      (CReal.ofRat (vkSsiPoly2Coeff a ja ia : Rat) * vkAlgRealPow u ia *
+        vkAlgRealPow v ja) *
+      (CReal.ofRat (vkSsiPoly2Coeff b jb ib : Rat) * vkAlgRealPow u ib *
+        vkAlgRealPow v jb)
+    have h2 : (vkSsiSumReal hLv fun j => if ja + jb = j then term else (0 : CReal)) = term :=
+      calc (vkSsiSumReal hLv fun j => if ja + jb = j then term else (0 : CReal))
+          = (vkSsiSumReal hLv fun j => if j = ja + jb then term else (0 : CReal)) :=
+            vkSsiSumReal_congr (fun j _ => by split <;> split <;> first | rfl | omega)
+        _ = term := hSumDirac hLv (ja + jb) term (hLvB ja jb hja hjb)
+    change (vkSsiSumReal hLv fun j => if ja + jb = j then term else (0 : CReal)) = _
+    rw [h2]
+  rw [vkSsiSumReal_congr hPush, vkSsiSumReal_mul_right]
+
+public theorem vkSsi_evalImplicitOfHomReal_chart (sa sb : VkSsiSurfModel) (u v : CReal) :
+    let ch := vkSsiChartHomReal sa u v
+    vkSsiEvalImplicitOfHomReal sb ch.1 ch.2.1 ch.2.2.1 ch.2.2.2 =
+      vkSsiProjectEvalReal sa sb u v := rfl
+
+/-! ### 5b. Exact Homogeneous Partial Derivative & Curvature-Jet Theorems -/
+
+private theorem vkSsi_poly1Deriv_coeff (cs : List Int) (k : Nat) :
+    (vkAlgPoly1Deriv cs).getD k 0 = ((k + 1 : Nat) : Int) * cs.getD (k + 1) 0 := by
+  have hNormGetD : ∀ (l : List Int) (i : Nat), (vkAlgPoly1Norm l).getD i 0 = l.getD i 0 := by
+    intro l
+    have hrev : ∀ (xs : List Int),
+        ∀ i, (xs.dropWhile (· == 0)).reverse.getD i 0 = xs.reverse.getD i 0 := by
+      intro xs; induction xs with
+      | nil => intro _; rfl
+      | cons a rest ih =>
+        intro i
+        by_cases ha : a = 0
+        · subst ha
+          have hdw : ((0 : Int) :: rest).dropWhile (· == 0) = rest.dropWhile (· == 0) := by
+            simp [List.dropWhile]
+          rw [hdw, ih i, List.reverse_cons]
+          by_cases hi : i < rest.reverse.length
+          · rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD,
+              List.getElem?_append_left hi]
+          · have h1 : rest.reverse.getD i 0 = 0 := by
+              rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega)]; rfl
+            rw [h1, List.getD_eq_getElem?_getD]
+            by_cases heq : i = rest.reverse.length
+            · subst heq; rw [List.getElem?_append_right (Nat.le_refl _)]; simp
+            · rw [List.getElem?_eq_none (by simp [List.length_reverse] at hi heq ⊢; omega)]; rfl
+        · have hne : (a == (0 : Int)) = false := by simp [ha]
+          have hdw : (a :: rest).dropWhile (· == 0) = a :: rest := by
+            simp [List.dropWhile, hne]
+          rw [hdw]
+    intro i; unfold vkAlgPoly1Norm
+    rw [hrev l.reverse i, List.reverse_reverse]
+  have hAuxGetD : ∀ (idx : Nat) (xs : List Int) (k : Nat),
+      (vkAlgPoly1DerivAux idx xs).getD k 0 = ((idx + k : Nat) : Int) * xs.getD k 0 := by
+    intro idx xs; induction xs generalizing idx with
+    | nil => intro k; simp [vkAlgPoly1DerivAux]
+    | cons a rest ih =>
+      intro k; cases k with
+      | zero => simp [vkAlgPoly1DerivAux]
+      | succ k' =>
+        simp only [vkAlgPoly1DerivAux, List.getD_cons_succ, ih]
+        rw [show idx + 1 + k' = idx + (k' + 1) by omega]
+  cases cs with
+  | nil => simp [vkAlgPoly1Deriv]
+  | cons _ rest =>
+    unfold vkAlgPoly1Deriv
+    rw [hNormGetD, hAuxGetD 1 rest k]
+    simp only [List.getD_cons_succ, show 1 + k = k + 1 by omega]
+
+private theorem vkSsi_poly2DerivV_coeff (f : VkAlgPoly2) (j i : Nat) :
+    vkSsiPoly2Coeff (vkAlgPoly2DerivV f) j i =
+      ((j + 1 : Nat) : Int) * vkSsiPoly2Coeff f (j + 1) i := by
+  have hScaleGetD : ∀ (s : Int) (row : List Int) (i : Nat),
+      (vkAlgPoly1Scale s row).getD i 0 = s * row.getD i 0 := by
+    intro s row; induction row with
+    | nil => intro _; simp [vkAlgPoly1Scale]
+    | cons a t ih =>
+      intro i; cases i with
+      | zero => simp [vkAlgPoly1Scale]
+      | succ i' =>
+        simp only [vkAlgPoly1Scale, List.map_cons, List.getD_cons_succ]
+        exact ih i'
+  have hAux : ∀ (idx : Nat) (xs : VkAlgPoly2) (j i : Nat),
+      vkSsiPoly2Coeff (vkAlgPoly2DerivVAux idx xs) j i =
+        ((idx + j : Nat) : Int) * vkSsiPoly2Coeff xs j i := by
+    intro idx xs; induction xs generalizing idx with
+    | nil => intro _ _; simp [vkAlgPoly2DerivVAux, vkSsiPoly2Coeff]
+    | cons r rest ih =>
+      intro j i; cases j with
+      | zero =>
+        simp only [vkAlgPoly2DerivVAux, vkSsiPoly2Coeff, List.getD_cons_zero, Nat.add_zero]
+        exact hScaleGetD _ _ _
+      | succ j' =>
+        simp only [vkAlgPoly2DerivVAux, vkSsiPoly2Coeff, List.getD_cons_succ]
+        rw [← vkSsiPoly2Coeff, ih, show idx + 1 + j' = idx + (j' + 1) by omega]; rfl
+  cases f with
+  | nil => simp [vkAlgPoly2DerivV, vkSsiPoly2Coeff]
+  | cons _ rest =>
+    unfold vkAlgPoly2DerivV
+    rw [hAux 1 rest j i]
+    simp only [vkSsiPoly2Coeff, List.getD_cons_succ, show 1 + j = j + 1 by omega]
+
+private theorem vkSsi_poly2DerivU_coeff (f : VkAlgPoly2) (j i : Nat) :
+    vkSsiPoly2Coeff (vkAlgPoly2DerivU f) j i =
+      ((i + 1 : Nat) : Int) * vkSsiPoly2Coeff f j (i + 1) := by
+  induction f generalizing j with
+  | nil => simp [vkAlgPoly2DerivU, vkSsiPoly2Coeff]
+  | cons row rest ih =>
+    cases j with
+    | zero =>
+      simp only [vkAlgPoly2DerivU, List.map_cons, vkSsiPoly2Coeff, List.getD_cons_zero]
+      exact vkSsi_poly1Deriv_coeff row i
+    | succ j' =>
+      simp only [vkAlgPoly2DerivU, List.map_cons, vkSsiPoly2Coeff, List.getD_cons_succ]
+      exact ih j'
+
+private theorem vkSsi_poly2Partial_coeff (f : VkAlgPoly2) {ou ov : Nat}
+    (hou : ou ≤ 2) (hov : ov ≤ 2) (j i : Nat) :
+    vkSsiPoly2Coeff (vkSsiPoly2Partial f ou ov) j i =
+      vkSsiPoly2Coeff f (j + ov) (i + ou) *
+        ((vkSsiFallFact (i + ou) ou * vkSsiFallFact (j + ov) ov : Nat) : Int) := by
+  unfold vkSsiPoly2Partial
+  have hU : ∀ (g : VkAlgPoly2) (ou : Nat), ou ≤ 2 → ∀ j i,
+      vkSsiPoly2Coeff (vkSsiPoly2DerivUN ou g) j i =
+        vkSsiPoly2Coeff g j (i + ou) * ((vkSsiFallFact (i + ou) ou : Nat) : Int) := by
+    intro g ou hou j i
+    have houC : ou = 0 ∨ ou = 1 ∨ ou = 2 := by omega
+    rcases houC with rfl | rfl | rfl
+    · simp [vkSsiPoly2DerivUN, vkSsiFallFact]
+    · simp only [vkSsiPoly2DerivUN, vkSsi_poly2DerivU_coeff, vkSsiFallFact, ↓reduceIte]
+      exact Int.mul_comm _ _
+    · simp only [vkSsiPoly2DerivUN, vkSsi_poly2DerivU_coeff, vkSsiFallFact,
+        show (2 : Nat) ≠ 1 by decide, ↓reduceIte]
+      have h1 : i + 1 + 1 = i + 2 := by omega
+      have h2 : i + 2 - 1 = i + 1 := by omega
+      rw [h1, h2, Int.natCast_mul]; grind
+  have hV : ∀ (g : VkAlgPoly2) (ov : Nat), ov ≤ 2 → ∀ j i,
+      vkSsiPoly2Coeff (vkSsiPoly2DerivVN ov g) j i =
+        vkSsiPoly2Coeff g (j + ov) i * ((vkSsiFallFact (j + ov) ov : Nat) : Int) := by
+    intro g ov hov j i
+    have hovC : ov = 0 ∨ ov = 1 ∨ ov = 2 := by omega
+    rcases hovC with rfl | rfl | rfl
+    · simp [vkSsiPoly2DerivVN, vkSsiFallFact]
+    · simp only [vkSsiPoly2DerivVN, vkSsi_poly2DerivV_coeff, vkSsiFallFact, ↓reduceIte]
+      exact Int.mul_comm _ _
+    · simp only [vkSsiPoly2DerivVN, vkSsi_poly2DerivV_coeff, vkSsiFallFact,
+        show (2 : Nat) ≠ 1 by decide, ↓reduceIte]
+      have h1 : j + 1 + 1 = j + 2 := by omega
+      have h2 : j + 2 - 1 = j + 1 := by omega
+      rw [h1, h2, Int.natCast_mul]; grind
+  rw [hU _ ou hou j i, hV _ ov hov j (i + ou), Int.natCast_mul]; grind
+
+private theorem vkSsi_evalDerivHomRow_real (f : VkAlgPoly2) (lenU : Nat) (un ud : Int)
+    (ou ov j : Nat) :
+    ∀ k, k ≤ lenU →
+      let (acc, upow) := vkSsiEvalDerivHomRow f lenU un ud ou ov j k
+      CReal.ofRat (upow : Rat) = vkAlgRealPow (CReal.ofRat (ud : Rat)) k ∧
+      CReal.ofRat (acc : Rat) =
+        vkSsiSumReal k fun t =>
+          CReal.ofRat (vkSsiPoly2Coeff f j (lenU - k + t) *
+            ((vkSsiFallFact (lenU - k + t) ou * vkSsiFallFact j ov : Nat) : Int) : Rat) *
+          vkAlgRealPow (CReal.ofRat (un : Rat)) t *
+          vkAlgRealPow (CReal.ofRat (ud : Rat)) (k - 1 - t) := by
+  intro k; induction k with
+  | zero => intro _; exact ⟨vkSsi_ofRat_one, vkSsi_ofRat_zero⟩
+  | succ m ih =>
+    intro hle
+    obtain ⟨hUp, hAcc⟩ := ih (by omega)
+    simp only [vkSsiEvalDerivHomRow]
+    constructor
+    · rw [vkAlg_ofInt_mul, hUp, vkAlgRealPow, CReal.mul_comm]
+    · rw [vkAlg_ofInt_add, vkAlg_ofInt_mul, vkAlg_ofInt_mul, hAcc, hUp]
+      rw [vkSsiSumReal_succ_shift, ← vkSsiSumReal_mul_right]
+      have h0 : lenU - (m + 1) + 0 = lenU - 1 - m := by omega
+      have h1 : m + 1 - 1 - 0 = m := by omega
+      rw [h0, h1, vkAlgRealPow, CReal.mul_one, CReal.add_comm]
+      congr 1
+      · rw [Rat.intCast_mul]
+      · apply vkSsiSumReal_congr; intro t ht
+        have h2 : lenU - (m + 1) + (t + 1) = lenU - m + t := by omega
+        have h3 : m + 1 - 1 - (t + 1) = m - 1 - t := by omega
+        rw [h2, h3, vkAlgRealPow]; grind
+
+private theorem vkSsi_evalDerivHomOuter_real (f : VkAlgPoly2) (lenU lenV : Nat)
+    (un ud vn vd : Int) (ou ov : Nat) :
+    ∀ k, k ≤ lenV →
+      let (acc, vpow) := vkSsiEvalDerivHomOuter f lenU lenV un ud vn vd ou ov k
+      CReal.ofRat (vpow : Rat) = vkAlgRealPow (CReal.ofRat (vd : Rat)) k ∧
+      CReal.ofRat (acc : Rat) =
+        vkSsiSumReal k fun t =>
+          CReal.ofRat ((vkSsiEvalDerivHomRow f lenU un ud ou ov (lenV - k + t) (lenU - ou)).1 :
+            Rat) *
+          vkAlgRealPow (CReal.ofRat (vn : Rat)) t *
+          vkAlgRealPow (CReal.ofRat (vd : Rat)) (k - 1 - t) := by
+  intro k; induction k with
+  | zero => intro _; exact ⟨vkSsi_ofRat_one, vkSsi_ofRat_zero⟩
+  | succ m ih =>
+    intro hle
+    obtain ⟨hVp, hAcc⟩ := ih (by omega)
+    simp only [vkSsiEvalDerivHomOuter]
+    constructor
+    · rw [vkAlg_ofInt_mul, hVp, vkAlgRealPow, CReal.mul_comm]
+    · rw [vkAlg_ofInt_add, vkAlg_ofInt_mul, vkAlg_ofInt_mul, hAcc, hVp]
+      rw [vkSsiSumReal_succ_shift, ← vkSsiSumReal_mul_right]
+      have h0 : lenV - (m + 1) + 0 = lenV - 1 - m := by omega
+      have h1 : m + 1 - 1 - 0 = m := by omega
+      rw [h0, h1, vkAlgRealPow, CReal.mul_one, CReal.add_comm]
+      congr 1
+      apply vkSsiSumReal_congr; intro t ht
+      have h2 : lenV - (m + 1) + (t + 1) = lenV - m + t := by omega
+      have h3 : m + 1 - 1 - (t + 1) = m - 1 - t := by omega
+      rw [h2, h3, vkAlgRealPow]; grind
+
+private theorem vkSsi_realPow_div (a b : CReal) (hb : b ≠ (0 : CReal)) (k : Nat) :
+    vkAlgRealPow (a / b) k * vkAlgRealPow b k = vkAlgRealPow a k := by
+  induction k with
+  | zero => simp [vkAlgRealPow, CReal.mul_one]
+  | succ m ih =>
+    simp only [vkAlgRealPow]
+    have h1 : (a / b * vkAlgRealPow (a / b) m) * (b * vkAlgRealPow b m) =
+        (a / b * b) * (vkAlgRealPow (a / b) m * vkAlgRealPow b m) := by grind
+    rw [h1, ih]; grind
+
+private theorem vkSsi_dropWhile_len_le {α : Type} (p : α → Bool) (xs : List α) :
+    (xs.dropWhile p).length ≤ xs.length := by
+  induction xs with
+  | nil => exact Nat.le_refl 0
+  | cons a t ih =>
+    simp only [List.dropWhile, List.length_cons]
+    cases p a
+    · exact Nat.le_refl _
+    · exact Nat.le_trans ih (Nat.le_succ _)
+
+/-- Exact real evaluation identity for `vkSsiEvalDerivHomInt`:
+`vkSsiEvalDerivHomInt f lenU lenV un ud vn vd ou ov =
+  u_d^{lenU - 1} * v_d^{lenV - 1} * (∂^{ou+ov} F / ∂u^{ou} ∂v^{ov})(u_n/u_d, v_n/v_d)`! -/
+public theorem vkSsi_evalDerivHomInt_eq_real (f : VkAlgPoly2) (lenU lenV : Nat)
+    (hlenV : f.length = lenV) (hlenU : ∀ row ∈ f, row.length = lenU)
+    (un ud vn vd : Int) (hud : 0 < ud) (hvd : 0 < vd)
+    (ou ov : Nat) (hou : ou ≤ 2) (hov : ov ≤ 2) :
+    CReal.ofRat (vkSsiEvalDerivHomInt f lenU lenV un ud vn vd ou ov : Rat) =
+      vkAlgRealPow (CReal.ofRat (ud : Rat)) (lenU - 1) *
+      vkAlgRealPow (CReal.ofRat (vd : Rat)) (lenV - 1) *
+      vkAlgEvalPoly2Real (vkSsiPoly2Partial f ou ov)
+        (CReal.ofRat (un : Rat) / CReal.ofRat (ud : Rat))
+        (CReal.ofRat (vn : Rat) / CReal.ofRat (vd : Rat)) := by
+  have hPartLen : (vkSsiPoly2Partial f ou ov).length ≤ lenV - ov ∧
+      ∀ row ∈ vkSsiPoly2Partial f ou ov, row.length ≤ lenU - ou := by
+    have hDerivVLen : ∀ (g : VkAlgPoly2) (n : Nat),
+        (vkSsiPoly2DerivVN n g).length ≤ g.length - n ∧
+        (∀ r ∈ vkSsiPoly2DerivVN n g, ∃ r0 ∈ g, r.length = r0.length) := by
+      intro g n; induction n generalizing g with
+      | zero => exact ⟨by simp [vkSsiPoly2DerivVN], fun r hr => ⟨r, hr, rfl⟩⟩
+      | succ k ih =>
+        obtain ⟨hl, hr⟩ := ih g
+        have hAuxL : ∀ (idx : Nat) (xs : VkAlgPoly2),
+            (vkAlgPoly2DerivVAux idx xs).length = xs.length := by
+          intro idx xs; induction xs generalizing idx with
+          | nil => rfl | cons _ t ihx => simp [vkAlgPoly2DerivVAux, ihx]
+        have hAuxR : ∀ (idx : Nat) (xs : VkAlgPoly2) (r : List Int),
+            r ∈ vkAlgPoly2DerivVAux idx xs → ∃ r0 ∈ xs, r.length = r0.length := by
+          intro idx xs; induction xs generalizing idx with
+          | nil => intro _ hc; cases hc
+          | cons a t ihx =>
+            intro r hmem
+            simp only [vkAlgPoly2DerivVAux, List.mem_cons] at hmem
+            rcases hmem with rfl | ht
+            · exact ⟨a, List.mem_cons_self .., by simp [vkAlgPoly1Scale]⟩
+            · obtain ⟨r0, hr0, hlen⟩ := ihx (idx + 1) r ht
+              exact ⟨r0, List.mem_cons_of_mem a hr0, hlen⟩
+        cases hcur : vkSsiPoly2DerivVN k g with
+        | nil =>
+          simp only [vkSsiPoly2DerivVN, hcur, vkAlgPoly2DerivV, List.length_nil]
+          exact ⟨Nat.zero_le _, fun _ hc => by cases hc⟩
+        | cons a t =>
+          simp only [vkSsiPoly2DerivVN, hcur, vkAlgPoly2DerivV, hAuxL]
+          rw [hcur, List.length_cons] at hl
+          refine ⟨by omega, fun r hmem => ?_⟩
+          obtain ⟨r0, hr0, hlen0⟩ := hAuxR 1 t r hmem
+          obtain ⟨r1, hr1, hlen1⟩ := hr r0 (by rw [hcur]; exact List.mem_cons_of_mem a hr0)
+          exact ⟨r1, hr1, hlen0.trans hlen1⟩
+    have hDerivULen : ∀ (g : VkAlgPoly2) (n M : Nat),
+        (∀ r ∈ g, r.length ≤ M) →
+        (vkSsiPoly2DerivUN n g).length = g.length ∧
+        (∀ r ∈ vkSsiPoly2DerivUN n g, r.length ≤ M - n) := by
+      intro g n; induction n with
+      | zero => intro M hM; exact ⟨rfl, fun r hr => by simpa using hM r hr⟩
+      | succ k ih =>
+        intro M hM
+        obtain ⟨hl, hr⟩ := ih M hM
+        have hNormLen : ∀ l : List Int, (vkAlgPoly1Norm l).length ≤ l.length := by
+          intro l; unfold vkAlgPoly1Norm
+          calc (l.reverse.dropWhile (· == 0)).reverse.length
+              = (l.reverse.dropWhile (· == 0)).length := List.length_reverse
+            _ ≤ l.reverse.length := vkSsi_dropWhile_len_le _ l.reverse
+            _ = l.length := List.length_reverse
+        have hAuxLen : ∀ (idx : Nat) (xs : List Int),
+            (vkAlgPoly1DerivAux idx xs).length = xs.length := by
+          intro idx xs; induction xs generalizing idx with
+          | nil => rfl | cons _ t ihx => simp [vkAlgPoly1DerivAux, ihx]
+        refine ⟨by simp [vkSsiPoly2DerivUN, vkAlgPoly2DerivU, hl], fun r hmem => ?_⟩
+        simp only [vkSsiPoly2DerivUN, vkAlgPoly2DerivU, List.mem_map] at hmem
+        obtain ⟨r0, hr0, rfl⟩ := hmem
+        have hle0 := hr r0 hr0
+        cases r0 with
+        | nil => simp [vkAlgPoly1Deriv]
+        | cons _ t =>
+          unfold vkAlgPoly1Deriv; dsimp only
+          have h1 := hNormLen (vkAlgPoly1DerivAux 1 t)
+          rw [hAuxLen] at h1
+          simp only [List.length_cons] at hle0
+          omega
+    obtain ⟨hvl, hvr⟩ := hDerivVLen f ov
+    obtain ⟨hul, hur⟩ := hDerivULen (vkSsiPoly2DerivVN ov f) ou lenU
+      (fun r hr => let ⟨r0, hr0, hlen⟩ := hvr r hr; by rw [hlen, hlenU r0 hr0]; exact Nat.le_refl _)
+    refine ⟨?_, hur⟩
+    unfold vkSsiPoly2Partial; rw [hul, ← hlenV]; exact hvl
+  unfold vkSsiEvalDerivHomInt
+  by_cases hEarly : lenU ≤ ou ∨ lenV ≤ ov
+  · simp only [hEarly, ↓reduceIte]
+    have hZero : vkAlgEvalPoly2Real (vkSsiPoly2Partial f ou ov)
+        (CReal.ofRat (un : Rat) / CReal.ofRat (ud : Rat))
+        (CReal.ofRat (vn : Rat) / CReal.ofRat (vd : Rat)) = (0 : CReal) := by
+      rw [vkSsi_evalPoly2Real_eq_gridSum _ hPartLen.1 hPartLen.2]
+      rcases hEarly with hu | hv
+      · have h0 : lenU - ou = 0 := by omega
+        rw [h0]
+        have hz : ∀ j, j < lenV - ov →
+            (vkSsiSumReal 0 fun i =>
+              CReal.ofRat (vkSsiPoly2Coeff (vkSsiPoly2Partial f ou ov) j i : Rat) *
+              vkAlgRealPow (CReal.ofRat (un : Rat) / CReal.ofRat (ud : Rat)) i) *
+            vkAlgRealPow (CReal.ofRat (vn : Rat) / CReal.ofRat (vd : Rat)) j = (0 : CReal) := by
+          intro j _; simp [vkSsiSumReal, CReal.zero_mul]
+        rw [vkSsiSumReal_congr hz, vkSsiSumReal_zero]
+      · have h0 : lenV - ov = 0 := by omega
+        rw [h0]; rfl
+    rw [hZero, CReal.mul_zero]; exact vkSsi_ofRat_zero
+  · simp only [hEarly, ↓reduceIte]
+    have huLt : ou < lenU := by omega
+    have hvLt : ov < lenV := by omega
+    have hudNe : CReal.ofRat (ud : Rat) ≠ (0 : CReal) := vkAlg_ofInt_ne_zero (by omega)
+    have hvdNe : CReal.ofRat (vd : Rat) ≠ (0 : CReal) := vkAlg_ofInt_ne_zero (by omega)
+    rw [vkAlg_ofInt_mul, vkAlg_ofInt_mul, vkSsi_realPow_ofInt, vkSsi_realPow_ofInt]
+    rw [(vkSsi_evalDerivHomOuter_real f lenU lenV un ud vn vd ou ov (lenV - ov)
+      (by omega)).2]
+    rw [vkSsi_evalPoly2Real_eq_gridSum _ hPartLen.1 hPartLen.2]
+    rw [← vkSsiSumReal_mul_left, ← vkSsiSumReal_mul_right, ← vkSsiSumReal_mul_right]
+    apply vkSsiSumReal_congr; intro t ht
+    rw [show lenV - (lenV - ov) + t = t + ov by omega]
+    rw [(vkSsi_evalDerivHomRow_real f lenU un ud ou ov (t + ov) (lenU - ou) (by omega)).2]
+    rw [← vkSsiSumReal_mul_right, ← vkSsiSumReal_mul_right, ← vkSsiSumReal_mul_right,
+      ← vkSsiSumReal_mul_right, ← vkSsiSumReal_mul_right, ← vkSsiSumReal_mul_left]
+    apply vkSsiSumReal_congr; intro s hs
+    rw [show lenU - (lenU - ou) + s = s + ou by omega, vkSsi_poly2Partial_coeff f hou hov t s]
+    have hPowU : vkAlgRealPow (CReal.ofRat (ud : Rat)) (lenU - 1) =
+        vkAlgRealPow (CReal.ofRat (ud : Rat)) s *
+        (vkAlgRealPow (CReal.ofRat (ud : Rat)) (lenU - ou - 1 - s) *
+         vkAlgRealPow (CReal.ofRat (ud : Rat)) ou) := by
+      rw [← vkSsi_realPow_add, ← vkSsi_realPow_add]; congr 1; omega
+    have hPowV : vkAlgRealPow (CReal.ofRat (vd : Rat)) (lenV - 1) =
+        vkAlgRealPow (CReal.ofRat (vd : Rat)) t *
+        (vkAlgRealPow (CReal.ofRat (vd : Rat)) (lenV - ov - 1 - t) *
+         vkAlgRealPow (CReal.ofRat (vd : Rat)) ov) := by
+      rw [← vkSsi_realPow_add, ← vkSsi_realPow_add]; congr 1; omega
+    have hDivU := vkSsi_realPow_div (CReal.ofRat (un : Rat)) (CReal.ofRat (ud : Rat)) hudNe s
+    have hDivV := vkSsi_realPow_div (CReal.ofRat (vn : Rat)) (CReal.ofRat (vd : Rat)) hvdNe t
+    rw [hPowU, hPowV]
+    grind
+
+private theorem vkSsi_gcd_div_gcd (a b : Nat) (h : 0 < Nat.gcd a b) :
+    Nat.gcd (a / Nat.gcd a b) (b / Nat.gcd a b) = 1 := by
+  let g := Nat.gcd a b
+  let d := Nat.gcd (a / g) (b / g)
+  have hd1 : d * g ∣ a := by
+    have h1 : d ∣ a / g := Nat.gcd_dvd_left _ _
+    rcases h1 with ⟨k, hk⟩
+    refine ⟨k, ?_⟩
+    calc a = (a / g) * g := (Nat.div_mul_cancel (Nat.gcd_dvd_left a b)).symm
+      _ = d * k * g := by rw [hk]
+      _ = d * g * k := by rw [Nat.mul_assoc, Nat.mul_comm k g, ← Nat.mul_assoc]
+  have hd2 : d * g ∣ b := by
+    have h1 : d ∣ b / g := Nat.gcd_dvd_right _ _
+    rcases h1 with ⟨k, hk⟩
+    refine ⟨k, ?_⟩
+    calc b = (b / g) * g := (Nat.div_mul_cancel (Nat.gcd_dvd_right a b)).symm
+      _ = d * k * g := by rw [hk]
+      _ = d * g * k := by rw [Nat.mul_assoc, Nat.mul_comm k g, ← Nat.mul_assoc]
+  have hdg : d * g ∣ g := Nat.dvd_gcd hd1 hd2
+  have hle : d * g ≤ g := Nat.le_of_dvd h hdg
+  have hdPos : 0 < d := by
+    by_cases ha : a / g = 0
+    · have hb : b / g ≠ 0 := by
+        intro hb0
+        have ha0 : a = 0 := by rw [← Nat.div_mul_cancel (Nat.gcd_dvd_left a b), ha, Nat.zero_mul]
+        have hb0' : b = 0 := by rw [← Nat.div_mul_cancel (Nat.gcd_dvd_right a b), hb0, Nat.zero_mul]
+        have hg0 : g = 0 := by simp [g, ha0, hb0']
+        omega
+      exact Nat.gcd_pos_of_pos_right _ (Nat.pos_of_ne_zero hb)
+    · exact Nat.gcd_pos_of_pos_left _ (Nat.pos_of_ne_zero ha)
+  have hdLe1 : d ≤ 1 := Classical.byContradiction fun hgt => by
+    have : 2 * g ≤ d * g := Nat.mul_le_mul_right g (by omega)
+    omega
+  change d = 1; omega
+
+/-- Exact tangent-orthogonality and coprimality theorem for `vkSsiEvalPoly2JetRef`:
+`Fu * tanX + Fv * tanY = 0` unconditionally, and when `Fv ≠ 0`, `tanX ≥ 1` and
+`gcd(|tanX|, |tanY|) = 1`! -/
+public theorem vkSsi_jetRef_tangent_orthog (f : VkAlgPoly2) (lenU lenV : Nat)
+    (pt : VkSsiPt2RatModel) :
+    let un := pt.uNum; let ud : Int := (pt.uDen : Int)
+    let vn := pt.vNum; let vd : Int := (pt.vDen : Int)
+    let fu := vkSsiEvalDerivHomInt f lenU lenV un ud vn vd 1 0
+    let fv := vkSsiEvalDerivHomInt f lenU lenV un ud vn vd 0 1
+    let jet := vkSsiEvalPoly2JetRef f lenU lenV pt
+    fu * jet.tanX + fv * jet.tanY = 0 ∧
+    (fv ≠ 0 → 1 ≤ jet.tanX ∧ Nat.gcd jet.tanX.natAbs jet.tanY.natAbs = 1) := by
+  dsimp only [vkSsiEvalPoly2JetRef]
+  generalize vkSsiEvalDerivHomInt f lenU lenV
+    pt.uNum (pt.uDen : Int) pt.vNum (pt.vDen : Int) 1 0 = fu
+  generalize vkSsiEvalDerivHomInt f lenU lenV
+    pt.uNum (pt.uDen : Int) pt.vNum (pt.vDen : Int) 0 1 = fv
+  by_cases hfv : fv = 0
+  · simp [hfv]
+  · simp only [hfv, ↓reduceIte]
+    have hfvPos : 0 < fv.natAbs := Int.natAbs_pos.mpr hfv
+    let g := Nat.gcd fv.natAbs fu.natAbs
+    have hgPos : 0 < g := Nat.gcd_pos_of_pos_left fu.natAbs hfvPos
+    have hgdX : g ∣ fv.natAbs := Nat.gcd_dvd_left _ _
+    have hgdY : g ∣ fu.natAbs := Nat.gcd_dvd_right _ _
+    have hgx : (fv.natAbs / g) * g = fv.natAbs := Nat.div_mul_cancel hgdX
+    have hgy : (fu.natAbs / g) * g = fu.natAbs := Nat.div_mul_cancel hgdY
+    have htxPos : 1 ≤ fv.natAbs / g :=
+      Nat.pos_of_ne_zero fun h0 => by rw [h0, Nat.zero_mul] at hgx; omega
+    have hMag : fu.natAbs * (fv.natAbs / g) = fv.natAbs * (fu.natAbs / g) := by
+      have h1 : fu.natAbs * (fv.natAbs / g) * g = fv.natAbs * (fu.natAbs / g) * g := by
+        calc fu.natAbs * (fv.natAbs / g) * g
+            = fu.natAbs * ((fv.natAbs / g) * g) := Nat.mul_assoc ..
+          _ = fu.natAbs * fv.natAbs := by rw [hgx]
+          _ = fv.natAbs * fu.natAbs := Nat.mul_comm ..
+          _ = fv.natAbs * ((fu.natAbs / g) * g) := by rw [hgy]
+          _ = fv.natAbs * (fu.natAbs / g) * g := (Nat.mul_assoc ..).symm
+      exact Nat.eq_of_mul_eq_mul_right hgPos h1
+    have hGcd1 : Nat.gcd (fv.natAbs / g) (fu.natAbs / g) = 1 :=
+      vkSsi_gcd_div_gcd fv.natAbs fu.natAbs hgPos
+    have hIntEq : ∀ z : Int, z = vkAlgIntSign z * (z.natAbs : Int) := by
+      intro z; unfold vkAlgIntSign; split <;> (try split) <;> omega
+    constructor
+    · have hfuE := hIntEq fu
+      have hfvE := hIntEq fv
+      have hMagI : (fu.natAbs : Int) * ((fv.natAbs / g : Nat) : Int) =
+          (fv.natAbs : Int) * ((fu.natAbs / g : Nat) : Int) := by exact_mod_cast hMag
+      have hSq : vkAlgIntSign fv * vkAlgIntSign fv = 1 := by
+        unfold vkAlgIntSign; split <;> (try split) <;> omega
+      unfold vkSsiMonoSign
+      have hL1 : fu * ((fv.natAbs / g : Nat) : Int) =
+          vkAlgIntSign fu * ((fu.natAbs : Int) * ((fv.natAbs / g : Nat) : Int)) := by
+        calc fu * ((fv.natAbs / g : Nat) : Int)
+            = (vkAlgIntSign fu * (fu.natAbs : Int)) * ((fv.natAbs / g : Nat) : Int) := by
+              rw [← hfuE]
+          _ = vkAlgIntSign fu * ((fu.natAbs : Int) * ((fv.natAbs / g : Nat) : Int)) :=
+              Int.mul_assoc ..
+      have hL2 : fv * (-(vkAlgIntSign fu * vkAlgIntSign fv) * ((fu.natAbs / g : Nat) : Int)) =
+          -(vkAlgIntSign fu * (vkAlgIntSign fv * vkAlgIntSign fv) *
+            ((fv.natAbs : Int) * ((fu.natAbs / g : Nat) : Int))) := by
+        have hf' : fv = vkAlgIntSign fv * (fv.natAbs : Int) := hfvE
+        calc fv * (-(vkAlgIntSign fu * vkAlgIntSign fv) * ((fu.natAbs / g : Nat) : Int))
+            = (vkAlgIntSign fv * (fv.natAbs : Int)) *
+                (-(vkAlgIntSign fu * vkAlgIntSign fv) * ((fu.natAbs / g : Nat) : Int)) := by
+              rw [← hf']
+          _ = -(vkAlgIntSign fu * (vkAlgIntSign fv * vkAlgIntSign fv) *
+                ((fv.natAbs : Int) * ((fu.natAbs / g : Nat) : Int))) := by grind
+      change fu * ((fv.natAbs / g : Nat) : Int) +
+          fv * (-(vkAlgIntSign fu * vkAlgIntSign fv) * ((fu.natAbs / g : Nat) : Int)) = 0
+      rw [hL1, hL2, hSq, hMagI]; grind
+    · intro _
+      refine ⟨Int.ofNat_le.mpr htxPos, ?_⟩
+      by_cases hfu : fu = 0
+      · simp [hfu, vkSsiMonoSign, vkAlgIntSign, Nat.div_self hfvPos]
+      · have hMonoAbs : (vkSsiMonoSign fu fv).natAbs = 1 := by
+          unfold vkSsiMonoSign vkAlgIntSign
+          by_cases huN : fu < 0 <;> by_cases hvN : fv < 0 <;> simp [huN, hvN]
+          · have hvP : 0 < fv := by omega
+            simp [hvP]
+          · have huP : 0 < fu := by omega
+            simp [huP]
+          · have huP : 0 < fu := by omega
+            have hvP : 0 < fv := by omega
+            simp [huP, hvP]
+        change Nat.gcd ((fv.natAbs / g : Nat) : Int).natAbs
+          (vkSsiMonoSign fu fv * ((fu.natAbs / g : Nat) : Int)).natAbs = 1
+        rw [Int.natAbs_natCast, Int.natAbs_mul, hMonoAbs, Nat.one_mul, Int.natAbs_natCast]
+        exact hGcd1
+
+/-! ### 5c. Union-Find Forest & DCEL Ray-Climb Theorems -/
+
+public theorem vkSsiUfFindAux_lt {parent : List Nat} {nv : Nat} :
+    ∀ fuel cur, cur < nv → vkSsiUfFindAux parent nv fuel cur < nv
+  | 0, _, h => h
+  | fuel + 1, cur, h => by
+    unfold vkSsiUfFindAux; dsimp only
+    split
+    · exact h
+    · rename_i hne
+      exact vkSsiUfFindAux_lt fuel _ (by omega)
+
+public theorem vkSsiUfRoot_lt {parent : List Nat} {nv x : Nat} (hnv : 0 < nv) :
+    vkSsiUfRoot parent nv x < nv := by
+  unfold vkSsiUfRoot; split
+  · exact hnv
+  · exact vkSsiUfFindAux_lt nv x (by omega)
+
+private theorem vkSsiUfFindAux_fix_of_forest {parent : List Nat} {nv : Nat}
+    (hf : VkSsiUfForest parent nv) :
+    ∀ fuel cur, cur < nv → cur ≤ fuel →
+      let r := vkSsiUfFindAux parent nv fuel cur
+      r < nv ∧ parent.getD r nv = r := by
+  intro fuel; induction fuel with
+  | zero =>
+    intro cur hlt hle
+    have h0 : cur = 0 := by omega
+    subst h0
+    have hp := hf.2 0 hlt
+    exact ⟨hlt, by unfold vkSsiUfFindAux; omega⟩
+  | succ k ih =>
+    intro cur hlt hle
+    unfold vkSsiUfFindAux; dsimp only
+    have hp := hf.2 cur hlt
+    by_cases heq : parent.getD cur nv = cur
+    · split
+      · exact ⟨hlt, heq⟩
+      · rename_i hnc; exact absurd (Or.inl heq) hnc
+    · have hltP : parent.getD cur nv < cur := by omega
+      have hcond : ¬ (parent.getD cur nv = cur ∨ nv ≤ parent.getD cur nv) := by omega
+      simp only [hcond, ↓reduceIte]
+      exact ih (parent.getD cur nv) (by omega) (by omega)
+
+public theorem vkSsiUfRoot_fix_of_forest {parent : List Nat} {nv x : Nat}
+    (hf : VkSsiUfForest parent nv) (hx : x < nv) :
+    let r := vkSsiUfRoot parent nv x
+    r < nv ∧ parent.getD r nv = r ∧ vkSsiUfRoot parent nv r = r := by
+  have hnot : ¬ nv ≤ x := by omega
+  have h1 := vkSsiUfFindAux_fix_of_forest hf nv x hx (by omega)
+  dsimp only [vkSsiUfRoot]
+  simp only [hnot, ↓reduceIte]
+  refine ⟨h1.1, h1.2, ?_⟩
+  have hnot2 : ¬ nv ≤ vkSsiUfFindAux parent nv nv x := by omega
+  simp only [hnot2, ↓reduceIte]
+  cases nv with
+  | zero => omega
+  | succ m =>
+    rw [vkSsiUfFindAux]; dsimp only
+    split
+    · rfl
+    · rename_i hnc; exact absurd (Or.inl h1.2) hnc
+
+public theorem vkSsiUfForest_link {parent : List Nat} {nv r1 r2 : Nat}
+    (hf : VkSsiUfForest parent nv) (_hr1 : r1 < nv) (hr2 : r2 < nv) (hlt : r1 < r2) :
+    VkSsiUfForest (parent.set r2 r1) nv := by
+  refine ⟨by simp [hf.1], fun i hi => ?_⟩
+  by_cases hir : i = r2
+  · subst hir
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp; have := hf.1; omega),
+      Option.getD_some, List.getElem_set_self]; omega
+  · rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp; have := hf.1; omega),
+      Option.getD_some, List.getElem_set_ne (Ne.symm hir)]
+    have h0 := hf.2 i hi
+    rwa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by have := hf.1; omega),
+      Option.getD_some] at h0
+
+public theorem vkSsiRatLtB_iff (n1 : Int) (d1 : Nat) (n2 : Int) (d2 : Nat) :
+    vkSsiRatLtB n1 d1 n2 d2 = true ↔ vkSsiRatLt n1 d1 n2 d2 := by
+  unfold vkSsiRatLtB vkSsiRatLt; simp
+
+public theorem vkSsiRightAngleLtB_iff (tx1 ty1 k1 tx2 ty2 k2 : Int) :
+    vkSsiRightAngleLtB tx1 ty1 k1 tx2 ty2 k2 = true ↔
+      vkSsiRightAngleLt tx1 ty1 k1 tx2 ty2 k2 := by
+  unfold vkSsiRightAngleLtB vkSsiRightAngleLt; simp
+
+private theorem vkSsiRayClimbStep_sound (arcs : List VkSsiArcModel)
+    (cycles : List Dcel2DCycleModel) (heCyc : List Nat) (slab minA : Nat) :
+    ∀ fuel curA fid,
+      vkSsiRayClimbStep arcs cycles heCyc slab minA fuel curA = some fid →
+      fid = 0 ∨ ∃ (cUp : Nat) (hUp : cUp < cycles.length),
+        (cycles[cUp]'hUp).orient = 1 ∧ (cycles[cUp]'hUp).faceId = fid := by
+  intro fuel; induction fuel with
+  | zero => intro _ _ h; simp [vkSsiRayClimbStep] at h
+  | succ k ih =>
+    intro curA fid h
+    unfold vkSsiRayClimbStep at h
+    cases hna : vkSsiRayNextAboveAux arcs slab curA minA arcs.length with
+    | none => rw [hna] at h; simp at h
+    | some opt =>
+      rw [hna] at h
+      cases opt with
+      | none => simp at h; exact Or.inl h.symm
+      | some bestA =>
+        dsimp only at h
+        split at h
+        · rename_i hUp
+          split at h
+          · rename_i hori
+            simp only [Option.some.injEq] at h
+            exact Or.inr ⟨_, hUp, hori, h⟩
+          · exact ih _ fid h
+        · simp at h
+
+/-- Exact soundness of `vkSsiRayClimbCwRef`: whenever it returns `some fid`, either `fid = 0`
+(unbounded outer face) or `fid = cycles[cUp].faceId` for an enclosing CCW cycle `cUp` with
+`cycles[cUp].orient = 1`! -/
+public theorem vkSsiRayClimbCwRef_sound (arcs : List VkSsiArcModel) (c : Nat)
+    (cycles : List Dcel2DCycleModel) (heCyc : List Nat) (fid : Nat)
+    (h : vkSsiRayClimbCwRef arcs c cycles heCyc = some fid) :
+    fid = 0 ∨ ∃ (cUp : Nat) (hUp : cUp < cycles.length),
+      (cycles[cUp]'hUp).orient = 1 ∧ (cycles[cUp]'hUp).faceId = fid := by
+  unfold vkSsiRayClimbCwRef at h
+  cases hs : vkSsiRayFindSeedAux arcs heCyc c arcs.length with
+  | none => rw [hs] at h; simp at h
+  | some seedA =>
+    rw [hs] at h; dsimp only at h
+    exact vkSsiRayClimbStep_sound arcs cycles heCyc _ _ arcs.length _ fid h
+
+#assert_std3 vkSsiSumReal
+#assert_std3 vkSsiSumReal_congr
+#assert_std3 vkSsiSumReal_zero
+#assert_std3 vkSsiSumReal_add
+#assert_std3 vkSsiSumReal_mul_left
+#assert_std3 vkSsiSumReal_mul_right
+#assert_std3 vkSsiSumReal_succ_shift
+#assert_std3 vkSsiSumReal_extend_zero
+#assert_std3 vkSsiSumReal_swap
+#assert_std3 vkSsi_realPow_add
+#assert_std3 vkSsi_realPow_ofInt
+#assert_std3 vkSsi_evalPoly1Real_eq_sum
+#assert_std3 vkSsi_evalPoly2Real_eq_doubleSum
+#assert_std3 vkSsi_evalPoly2Real_eq_gridSum
+#assert_std3 vkSsi_evalPoly2Real_ext
+#assert_std3 vkSsi_evalPoly2Real_add_scale
+#assert_std3 vkSsiPoly2MulCoeff
+#assert_std3 vkSsi_evalPoly2Real_mul
+#assert_std3 vkSsi_evalImplicitOfHomReal_chart
+#assert_std3 vkSsi_evalDerivHomInt_eq_real
+#assert_std3 vkSsi_jetRef_tangent_orthog
+#assert_std3 vkSsiUfFindAux_lt
+#assert_std3 vkSsiUfRoot_lt
+#assert_std3 vkSsiUfRoot_fix_of_forest
+#assert_std3 vkSsiUfForest_link
+#assert_std3 vkSsiRatLtB_iff
+#assert_std3 vkSsiRightAngleLtB_iff
+#assert_std3 vkSsiRayClimbCwRef_sound
 
 #assert_std3 vkSsi_chart_den_pos
 #assert_std3 vkSsi_localCoords_chartPt
