@@ -477,7 +477,7 @@ set_option maxHeartbeats 1000000
   | .movsx dst src => src.interp s p (fun val s => s.set dst (val.signExtend _) p next)
   | .movzx dst src => src.interp s p (fun val s => s.set dst (val.zeroExtend _) p next)
   | .cbw =>
-    let a := (s.regs.get (.low .rax w)).take (w.bits / 2)
+    let a := (s.regs.get64 .rax).take (w.bits / 2)
     next (s.setReg (.low .rax w) (a.signExtend _))
   | .cwd =>
     let a := s.regs.get (.low .rax w)
