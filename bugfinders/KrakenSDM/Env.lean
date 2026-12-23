@@ -649,6 +649,8 @@ def «cond_CPUID(ADX)» (_ : Instruction_Context) : M Bool := do return !(← CP
 def «cond_CPUID(SHA)» (_ : Instruction_Context) : M Bool := do return !(← CPUID_SHA)
 /-- `CPUID(BMI2)`: #UD when the processor lacks the BMI2 extensions. -/
 def «cond_CPUID(BMI2)» (_ : Instruction_Context) : M Bool := do return !(← CPUID_BMI2)
+/-- `CPUID(BMI1)`: #UD when the processor lacks the BMI1 extensions. -/
+def «cond_CPUID(BMI1)» (_ : Instruction_Context) : M Bool := do return !(← CPUID_BMI1)
 
 /-! VEX forms (SDM Volume 2, section 2.8, exception class tables). -/
 

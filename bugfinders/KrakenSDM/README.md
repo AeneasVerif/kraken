@@ -12,7 +12,9 @@ Optional: Kraken builds without it.
 > listed in `GAPS.md`, with the upstream issues they led to.
 >
 > What that means for trusting it: Lean's kernel checks every proof, and `lake comparator` checks
-> the headline against `bugfinders/KrakenSDMChallenge.lean` (below), so the proofs need no review.
+> the headline against `bugfinders/KrakenSDMChallenge.lean` (below), so the proofs need no review
+> (what a reviewer of a KrakenSDM diff should read instead: `CONTRIBUTING.md`, "Reviewing a pull
+> request that touches KrakenSDM").
 > What they prove is only as good as the parts that are trusted and machine-written: the statement
 > (`Statement.lean`), the encoder (`Encode.lean`, `Encodable.lean`), the environment and the
 > translator (`TRUST.md`), and the scope (`Instr.inScope`; the theorem says nothing outside it). A

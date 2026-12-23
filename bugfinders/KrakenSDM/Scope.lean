@@ -36,7 +36,8 @@ def _root_.Kraken.X64.Operation.memOperands {w} : Operation w → List AddrExpr
   | .pop d | .setcc _ d | .inc d | .dec d | .neg d | .not d | .mul d | .imul1 d | .div d | .idiv d
   | .xchg d _ => d.mem?.toList
   | .cmovcc _ _ s | .adcx _ s | .adox _ s | .mulx _ _ s | .tzcnt _ s | .lzcnt _ s | .bsf _ s
-  | .bsr _ s | .popcnt _ s | .rorx _ s _ | .shlx _ s _ | .shrx _ s _ | .sarx _ s _ => s.mem?.toList
+  | .bsr _ s | .popcnt _ s | .rorx _ s _ | .shlx _ s _ | .shrx _ s _ | .sarx _ s _ | .andn _ _ s
+  | .bextr _ s _ | .blsi _ s | .blsmsk _ s | .blsr _ s | .bzhi _ s _ | .pdep _ _ s | .pext _ _ s => s.mem?.toList
   | .imul _ s1 s2 => s1.mem?.toList ++ s2.mem?.toList
   | .shl d _ | .shr d _ | .sar d _ | .rol d _ | .ror d _ | .rcl d _ | .rcr d _ | .shld d _ _
   | .shrd d _ _ => d.mem?.toList
@@ -72,7 +73,8 @@ def _root_.Kraken.X64.Operation.mem32? {w} : Operation w → Option AddrExpr
   | .pop d | .setcc _ d | .inc d | .dec d | .neg d | .not d | .mul d | .imul1 d | .div d | .idiv d
   | .xchg d _ => d.mem?
   | .cmovcc _ _ s | .adcx _ s | .adox _ s | .mulx _ _ s | .tzcnt _ s | .lzcnt _ s | .bsf _ s
-  | .bsr _ s | .popcnt _ s | .rorx _ s _ | .shlx _ s _ | .shrx _ s _ | .sarx _ s _ => s.mem?
+  | .bsr _ s | .popcnt _ s | .rorx _ s _ | .shlx _ s _ | .shrx _ s _ | .sarx _ s _ | .andn _ _ s
+  | .bextr _ s _ | .blsi _ s | .blsmsk _ s | .blsr _ s | .bzhi _ s _ | .pdep _ _ s | .pext _ _ s => s.mem?
   | .imul _ s1 s2 => memOf? s1 s2
   | .shl d _ | .shr d _ | .sar d _ | .rol d _ | .ror d _ | .rcl d _ | .rcr d _ | .shld d _ _
   | .shrd d _ _ => d.mem?

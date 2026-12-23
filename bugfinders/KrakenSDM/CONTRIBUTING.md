@@ -1,8 +1,62 @@
 # Working with KrakenSDM
 
-Two guides: checking a Kraken change that adds or changes an x64 instruction, and connecting such
-an instruction to Intel's spec once the Kraken change has landed. Both are written for a person or
-an agent. Commands run from the repository root, after the build steps in `README.md`.
+Three guides: reviewing a pull request that touches KrakenSDM, checking a Kraken change that adds
+or changes an x64 instruction, and connecting such an instruction to Intel's spec once the Kraken
+change has landed. The first is for a person; the others are written for a person or an agent.
+Commands run from the repository root, after the build steps in `README.md`.
+
+## Reviewing a pull request that touches KrakenSDM
+
+Most often this is a Kraken change that renames, generalizes or adds an instruction and carries
+KrakenSDM along. The proofs need no reading: Lean checks them. What needs a person is whether the
+pull request makes the claim smaller, and that shows in a few small files.
+
+1. **The KrakenSDM check is green.** The `KrakenSDM` workflow runs on pull requests that change
+   `bugfinders/KrakenSDM/`. (One that changes only `Kraken/` is checked by the nightly run instead,
+   which opens an issue; it does not block the pull request.) Green means that every theorem is
+   proved against the pull request's Kraken from Lean's standard axioms only (`Axioms.lean`,
+   `lake comparator`), with no raised limits (`check-limits.py`); that the headline and the scope
+   ledger are still the statements in `bugfinders/KrakenSDMChallenge.lean`; and that the
+   differential test and the encoder check pass on fixed seeds. Nothing under `Proofs/` needs
+   review beyond that. The proofs cover every instruction in scope; the two tests are samples, and
+   see only what their seeds draw.
+2. **What left the claim.** Read the diff of these files, in this order. In most pull requests the
+   first two have no diff and the others a few lines:
+   ```sh
+   git diff main... -- bugfinders/KrakenSDMChallenge.lean \
+     bugfinders/KrakenSDM/{Statement,Scope,Coverage,Encodable,Features,Env,Isa}.lean \
+     bugfinders/KrakenSDM/translate bugfinders/KrakenSDM/interim
+   ```
+   - `bugfinders/KrakenSDMChallenge.lean` and `Statement.lean`: the statement itself. A diff here
+     is a new assumption (`Inv`, `Rel`, `SoundFor`), an instruction left without a theorem
+     (`Instr.excluded`), or one claimed sound only (`imprecise`). It is rare, and needs a `GAPS.md`
+     entry with evidence and a person's agreement.
+   - `Scope.lean` (`Instr.knownGap` and its parts): the shapes no theorem covers, by name. The
+     build proves the list exact (`scope_total`), so every shape that leaves the claim shows up
+     here. A new arm of `unmapped` is an instruction that exists and is not proved yet: ask
+     whether that is acceptable for now, and whether a follow-up is planned. A new arm of
+     `noLane` or `noWidth` is a shape with no encoding: ask whether it is true that no such
+     instruction exists.
+   - `Coverage.lean` (`opCoverage`, `avxCoverage`): one label for each constructor. A label that
+     goes down (`.proved` to `.partial`, `.tested` or `.unmapped`) is coverage lost, and should
+     match the change in `Scope.lean`.
+   - `Encodable.lean` (`inScope`, `isEncodable`): what the encoder accepts; the headline says
+     nothing elsewhere. A narrowing of `inScope` must appear in `Scope.lean` too. A narrowing of
+     `isEncodable` is checked against the assembler, on the instructions the tests draw:
+     `check-encodings.py` fails if the assembler encodes an instruction the encoder rejects, unless
+     `Scope.lean` lists it as not connected yet (`unmapped`), and then it is counted as left out.
+   - `Features.lean`: the processor features an instruction assumes. More features is a weaker
+     theorem.
+   - `Env.lean`, `Isa.lean`, `translate/` and `interim/`: the spec model, that is the hand-written
+     environment, the translator and its list of forms. A rename on Kraken's side should not touch
+     them; `TRUST.md` says what each is trusted for.
+3. **The checks themselves.** `tool/`, `Axioms.lean`, `comparator.json` and
+   `.github/workflows/kraken_sdm.yml`: a change to these changes what a green run means.
+4. **The rest is mechanical.** `Encode.lean` (the rows are checked against GNU as on every run),
+   `Diff.lean` (the test generator) and `Proofs/`.
+5. **The prose says the same.** `GAPS.md` (its index lists every mechanism by which the claim is
+   less than "Kraken equals the SDM"), `RATCHET.md` ("Not proved, and why") and `TRUST.md` should
+   agree with step 2. Where they differ, the Lean is right and the prose needs fixing.
 
 ## Checking a Kraken PR that adds an instruction
 

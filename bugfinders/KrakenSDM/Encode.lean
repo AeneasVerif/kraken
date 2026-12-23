@@ -770,6 +770,52 @@ def shiftxRows (op : ShiftX) (w : Width) (d : Reg w) (src : RegOrMem w) (cnt : R
   if w == .W32 || w == .W64 then [vexRow (shiftxForm op (w == .W64) (isMem src)) (regNum cnt).1 [.ofReg d, .ofRm src]]
   else []
 
+/-- The BMI1 and BMI2 operations with a register in `ModRM.reg`, one in `VEX.vvvv` and a register
+or memory operand in `ModRM.r/m`: `andn`, `bextr`, `bzhi`, `pdep`, `pext`. -/
+inductive Bmi3 where
+  | andn | bextr | bzhi | pdep | pext
+  deriving DecidableEq, Repr
+
+/-- The form of `op` at 64 bits (`q`) or 32, from memory (`m`) or not. -/
+def bmi3Form : Bmi3 → (q m : Bool) → FormName
+  | .andn, false, false => .ANDN_GPR32d_GPR32d_GPR32d_1 | .andn, false, true => .ANDN_GPR32d_GPR32d_MEMd_1
+  | .andn, true, false => .ANDN_GPR64q_GPR64q_GPR64q | .andn, true, true => .ANDN_GPR64q_GPR64q_MEMq
+  | .bextr, false, false => .BEXTR_GPR32d_GPR32d_GPR32d_1 | .bextr, false, true => .BEXTR_GPR32d_MEMd_GPR32d_1
+  | .bextr, true, false => .BEXTR_GPR64q_GPR64q_GPR64q | .bextr, true, true => .BEXTR_GPR64q_MEMq_GPR64q
+  | .bzhi, false, false => .BZHI_GPR32d_GPR32d_GPR32d_1 | .bzhi, false, true => .BZHI_GPR32d_MEMd_GPR32d_1
+  | .bzhi, true, false => .BZHI_GPR64q_GPR64q_GPR64q | .bzhi, true, true => .BZHI_GPR64q_MEMq_GPR64q
+  | .pdep, false, false => .PDEP_GPR32d_GPR32d_GPR32d_1 | .pdep, false, true => .PDEP_GPR32d_GPR32d_MEMd_1
+  | .pdep, true, false => .PDEP_GPR64q_GPR64q_GPR64q | .pdep, true, true => .PDEP_GPR64q_GPR64q_MEMq
+  | .pext, false, false => .PEXT_GPR32d_GPR32d_GPR32d_1 | .pext, false, true => .PEXT_GPR32d_GPR32d_MEMd_1
+  | .pext, true, false => .PEXT_GPR64q_GPR64q_GPR64q | .pext, true, true => .PEXT_GPR64q_GPR64q_MEMq
+
+/-- The row for `andn d, v, src` (`VEX.LZ.0F38.W0/W1 F2 /r`), `bextr d, src, v` (`F7`), `bzhi d, src, v`
+(`F5`), `pdep d, v, src` (`VEX.LZ.F2.0F38 F5 /r`) and `pext d, v, src` (`F3`), at 32 and 64 bits
+(`VEX.W`): `d` in `ModRM.reg`, `src` in `ModRM.r/m`, `v` in `VEX.vvvv`. -/
+def bmi3Rows (op : Bmi3) (w : Width) (d : Reg w) (src : RegOrMem w) (v : Reg w) : List Row :=
+  if w == .W32 || w == .W64 then [vexRow (bmi3Form op (w == .W64) (isMem src)) (regNum v).1 [.ofReg d, .ofRm src]]
+  else []
+
+/-- The BMI1 operations on the lowest set bit: `blsi`, `blsmsk`, `blsr`. -/
+inductive Bls where
+  | blsi | blsmsk | blsr
+  deriving DecidableEq, Repr
+
+/-- The form of `op` at 64 bits (`q`) or 32, from memory (`m`) or not. -/
+def blsForm : Bls → (q m : Bool) → FormName
+  | .blsi, false, false => .BLSI_GPR32d_GPR32d_1 | .blsi, false, true => .BLSI_GPR32d_MEMd_1
+  | .blsi, true, false => .BLSI_GPR64q_GPR64q | .blsi, true, true => .BLSI_GPR64q_MEMq
+  | .blsmsk, false, false => .BLSMSK_GPR32d_GPR32d_1 | .blsmsk, false, true => .BLSMSK_GPR32d_MEMd_1
+  | .blsmsk, true, false => .BLSMSK_GPR64q_GPR64q | .blsmsk, true, true => .BLSMSK_GPR64q_MEMq
+  | .blsr, false, false => .BLSR_GPR32d_GPR32d_1 | .blsr, false, true => .BLSR_GPR32d_MEMd_1
+  | .blsr, true, false => .BLSR_GPR64q_GPR64q | .blsr, true, true => .BLSR_GPR64q_MEMq
+
+/-- The row for `blsi d, src` (`VEX.LZ.0F38.W0/W1 F3 /3`), `blsmsk` (`/2`) and `blsr` (`/1`), at 32
+and 64 bits (`VEX.W`): `d` in `VEX.vvvv`, `src` in `ModRM.r/m`, the `/digit` in `ModRM.reg`. -/
+def blsRows (op : Bls) (w : Width) (d : Reg w) (src : RegOrMem w) : List Row :=
+  if w == .W32 || w == .W64 then [vexRow (blsForm op (w == .W64) (isMem src)) (regNum d).1 [.ofRm src]]
+  else []
+
 /-- The `RORX` form at 64 bits (`q`) or 32, from memory (`m`) or not. -/
 def rorxForm (q m : Bool) : FormName :=
   match q, m with
@@ -1800,10 +1846,11 @@ def _root_.Kraken.X64.AvxOperation.vex {w} : AvxOperation w → Bool
   | .vpclmulqdq .. => true
   | _ => false
 
-/-- Whether `op` is a VEX instruction (`mulx`, `rorx`, `shlx`, `shrx`, `sarx`), which has no legacy
-encoding: its rows are `vexRow`s. -/
+/-- Whether `op` is a VEX instruction (`mulx`, `rorx`, `shlx`, `shrx`, `sarx`, and the BMI1 and
+BMI2 bit operations), which has no legacy encoding: its rows are `vexRow`s. -/
 def _root_.Kraken.X64.Operation.vex {w} : Operation w → Bool
   | .mulx .. | .rorx .. | .shlx .. | .shrx .. | .sarx .. => true
+  | .andn .. | .bextr .. | .blsi .. | .blsmsk .. | .blsr .. | .bzhi .. | .pdep .. | .pext .. => true
   | _ => false
 
 /-- Whether `i` is encoded with legacy prefixes (not VEX or EVEX). -/
@@ -2337,6 +2384,14 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .regular .W64 w (.shrx d src cnt) => shiftxRows .shrx w d src cnt
   | .regular .W64 w (.sarx d src cnt) => shiftxRows .sarx w d src cnt
   | .regular .W64 w (.rorx d src c) => rorxRows val w d src c
+  | .regular .W64 w (.andn d v src) => bmi3Rows .andn w d src v
+  | .regular .W64 w (.bextr d src v) => bmi3Rows .bextr w d src v
+  | .regular .W64 w (.bzhi d src v) => bmi3Rows .bzhi w d src v
+  | .regular .W64 w (.pdep d v src) => bmi3Rows .pdep w d src v
+  | .regular .W64 w (.pext d v src) => bmi3Rows .pext w d src v
+  | .regular .W64 w (.blsi d src) => blsRows .blsi w d src
+  | .regular .W64 w (.blsmsk d src) => blsRows .blsmsk w d src
+  | .regular .W64 w (.blsr d src) => blsRows .blsr w d src
   | .regular .W64 w (.imul dst src1 src2) => imulRows val w dst src1 src2
   | .regular .W64 w (.mov dst src) => movRows val w dst src
   | .regular .W64 w (.movsx (w' := w') dst src) => movxRows true w w' dst src
@@ -2435,6 +2490,14 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .regular .W32 w (.shrx d src cnt) => rows32 src.mem? (shiftxRows .shrx w d src cnt)
   | .regular .W32 w (.sarx d src cnt) => rows32 src.mem? (shiftxRows .sarx w d src cnt)
   | .regular .W32 w (.rorx d src c) => rows32 src.mem? (rorxRows val w d src c)
+  | .regular .W32 w (.andn d v src) => rows32 src.mem? (bmi3Rows .andn w d src v)
+  | .regular .W32 w (.bextr d src v) => rows32 src.mem? (bmi3Rows .bextr w d src v)
+  | .regular .W32 w (.bzhi d src v) => rows32 src.mem? (bmi3Rows .bzhi w d src v)
+  | .regular .W32 w (.pdep d v src) => rows32 src.mem? (bmi3Rows .pdep w d src v)
+  | .regular .W32 w (.pext d v src) => rows32 src.mem? (bmi3Rows .pext w d src v)
+  | .regular .W32 w (.blsi d src) => rows32 src.mem? (blsRows .blsi w d src)
+  | .regular .W32 w (.blsmsk d src) => rows32 src.mem? (blsRows .blsmsk w d src)
+  | .regular .W32 w (.blsr d src) => rows32 src.mem? (blsRows .blsr w d src)
   | .avx .W32 aw (.vmovups dst src) => rows32 (avxMem? dst src) (vmovupsRows aw dst src)
   | .avx .W32 aw (.vmovaps dst src) => rows32 (avxMem? dst src) (vmovapsRows aw dst src)
   | .avx .W32 aw (.vmovdqa dst src) => rows32 (avxMem? dst src) (vmovdqaRows aw dst src)
