@@ -937,6 +937,11 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitNb5
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitNb5Env
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PinDynCb
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PinDynKissat
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PinDynSem
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PinDynTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PinDynWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndExtractBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndExtractChecks
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndExtractMono
