@@ -1661,7 +1661,7 @@ info: ⸨prog|
   vbroadcasti64x2 (%rax), %ymm10
   vbroadcasti64x2 32(%rsp), %zmm11
   vbroadcasti32x8 (%rax), %zmm12
-  vbroadcasti64x4 64(%rsp), %zmm13⸩ : List _root_.Directive
+  vbroadcasti64x4 64(%rsp), %zmm13⸩ : List Directive
 -/
 #guard_msgs in
 #check ⸨prog|
@@ -1685,7 +1685,7 @@ info: fun r g s =>
   ⸨prog|
     vpbroadcastd %❰r❱, %ymm0
     vpbroadcastd %❰g❱, %ymm1
-    vpbroadcastw ❰s❱, %xmm2⸩ : AvxReg AvxWidth.W128 → Reg Width.W32 → BroadcastSrc Width.W16 → List _root_.Directive
+    vpbroadcastw ❰s❱, %xmm2⸩ : AvxReg AvxWidth.W128 → Reg Width.W32 → BroadcastSrc Width.W16 → List Directive
 -/
 #guard_msgs in
 #check fun (r : AvxReg .W128) (g : Reg .W32) (s : BroadcastSrc .W16) => ⸨prog|
