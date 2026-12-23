@@ -174,7 +174,7 @@ jobs:
           body=$(printf '%s\n\n%s\n\n%s\n' \
             "KrakenASL's nightly run failed on main at ${GITHUB_SHA::9}: $RUN_URL" \
             "Commits since the last passing nightly run: $since" \
-            "See bugfinders/KrakenASL/README.md (\"Running it\") to reproduce the failure locally.")
+            "See bugfinders/KrakenASL/README.md (\"Building\", \"Testing\") to reproduce the failure locally.")
           if [[ -n $open ]]; then
             gh issue comment "$open" --body "$body"
           else

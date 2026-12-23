@@ -17,16 +17,45 @@ generates `Generated/`, which the proofs are checked against.
 > push; a failing nightly run opens an issue labelled `kraken-asl-nightly`.
 >
 > What that means for trusting it: Lean's kernel checks every proof of the theorems stated in
-> `Statement.lean`, and CI checks that they depend on Lean's standard axioms only (no `sorry`,
-> `native_decide` or new axiom), so the proofs need no review. What they prove is only as good as
-> the parts that are trusted and machine-written (`TRUST.md`): the statement (`Statement.lean`),
-> the encoder (`Encode.lean`), the environment and the step glue (`Asl/Env.lean`, `Step.lean`),
-> the translator (`translate/ocaml/lower.ml`, `Asl/Runtime.lean`, and the replacement and
-> interface ASL in `translate/asl/`), and the scope (`Instr.inScope`; the theorems say nothing
-> outside it). A passing run means "no disagreement found" for the instructions in scope, not that
-> Kraken's AArch64 semantics are correct.
+> `Statement.lean`, the build checks that they depend on Lean's standard axioms only (no `sorry`,
+> `native_decide` or new axiom; `Axioms.lean`), and `lake comparator` checks the headline against
+> `bugfinders/KrakenASLChallenge.lean` (below), so the proofs need no review. What they prove is
+> only as good as the parts that are trusted and machine-written (`TRUST.md`): the statement
+> (`Statement.lean`), the encoder (`Encode.lean`), the environment and the step glue
+> (`Asl/Env.lean`, `Step.lean`), the translator (`translate/ocaml/lower.ml`, `Asl/Runtime.lean`, and
+> the replacement and interface ASL in `translate/asl/`), and the scope (`Instr.inScope`, with its
+> complement listed in `Scope.lean`; the theorems say nothing outside it). A passing run means "no
+> disagreement found" for the instructions in scope, not that Kraken's AArch64 semantics are
+> correct.
 
-## What is proved
+- `Statement.lean`: what is proved, in one file; start with its header. Read with `TRUST.md` (what
+  is hand-written rather than translated, and the trusted base), `GAPS.md` (what the statement
+  assumes away: fetch, tagged addresses, profiling, ...) and `RATCHET.md` (what is in scope, the
+  lists of exceptions, and disagreement with hardware).
+- `Proofs/Headline.lean`: the headline theorems (below); the other files in `Proofs/` are one per
+  instruction family.
+- `Encode.lean`: the encoder, its scope `Instr.inScope` and `Instr.isEncodable`, which is what the
+  headline covers; `Step.lean`: one step of the spec. The two trusted definitions the statement
+  rests on.
+- `Scope.lean`: the ledger `Instr.knownGap`, everything outside the scope, with a reason each.
+- `Coverage.lean`: every Kraken AArch64 constructor and how far it is covered, each with a witness
+  that the headline is not vacuous for it (`witnesses_ok`).
+- `Axioms.lean`: the build fails if a headline theorem depends on anything beyond Lean's standard
+  axioms (`propext`, `Classical.choice`, `Quot.sound`).
+- `bugfinders/KrakenASLChallenge.lean` and `bugfinders/KrakenASL/comparator.json`: the headline
+  stated apart from its proof, for `lake comparator` (below, "Checking the headline independently").
+- `CONTRIBUTING.md`: how to check a Kraken change that adds an instruction, and how to connect a
+  new instruction to the spec and prove it.
+- `ASL_FINDINGS.md`: what was found, in Kraken, in Arm's release and in the tools.
+
+## What is claimed
+
+```lean
+theorem kraken_matches_asl (i : Instr) (h : i.excluded = false) : MatchesASL i
+```
+
+Every Kraken AArch64 instruction outside a short exclusion list (`Instr.excluded`,
+`Statement.lean`) agrees with Arm's spec. All terms are defined in `Statement.lean`.
 
 For every instruction in scope, and every machine-code encoding of it:
 
@@ -46,18 +75,35 @@ implementation choices the spec constrains only by an assertion, ...) are tabula
 "The environment, clause by clause" there.
 
 In scope are 137 instruction classes (138 with `HINT`, below; `encoderClasses_count`): the integer
-data-processing instructions, the branches, and
-the single-register loads and stores with an immediate offset (all widths and the unscaled forms),
-the same loads and stores with a register offset, `LDR`/`LDRSW` from a label, `PRFM`, the
-general-register pairs (`LDP`, `STP`, `LDPSW`), the barriers `DMB`, `DSB` and `ISB`, and `NOP` (whose
-word is also proved under the generic hint class `HINT`, which Arm's XML also matches to it).
-[`RATCHET.md`](RATCHET.md) has the table. No instruction is
-listed as imprecise. Excluded are branches and `ADR`/`ADRP` whose target is in a form Kraken's
-parser never produces, which assemblers read differently (finding 16), and the loads and stores
-the spec leaves CONSTRAINED UNPREDICTABLE (`Instr.unpredictable`, proved to make Kraken unsound by
-`unpredictable_justified`).
+data-processing instructions, the branches, and the single-register loads and stores with an
+immediate offset (all widths and the unscaled forms), the same loads and stores with a register
+offset, `LDR`/`LDRSW` from a label, `PRFM`, the general-register pairs (`LDP`, `STP`, `LDPSW`), the
+barriers `DMB`, `DSB` and `ISB`, and `NOP` (whose word is also proved under the generic hint class
+`HINT`, which Arm's XML also matches to it). [`RATCHET.md`](RATCHET.md) has the table. No
+instruction is listed as imprecise. Excluded are branches and `ADR`/`ADRP` whose target is in a form
+Kraken's parser never produces, which assemblers read differently (finding 16), and the loads and
+stores the spec leaves CONSTRAINED UNPREDICTABLE (`Instr.unpredictable`, proved to make Kraken
+unsound by `unpredictable_justified`).
 
-## Assumptions at a glance
+**The theorem is vacuous outside the encoder's scope, so read it with the scope.** `MatchesASL i`
+quantifies over the encodings of `i`, so it holds for an instruction with no encoding: one outside
+`Instr.inScope`, or one whose operands no assembler accepts (`Instr.isEncodable`, `Encode.lean`).
+`scope_encoded` proves that the two describe the encoder exactly, and `Coverage.lean` that every
+Kraken constructor has an instruction in scope, encodable and not excluded.
+
+**The complement of the claim is a ledger the build checks.** `Instr.knownGap` (`Scope.lean`)
+lists the instructions outside `Instr.inScope`, one commented line per reason, each marked as having
+no encoding at all (GNU as and clang reject Kraken's text), as a gap (`GAPS.md`; none at present),
+or as out by design (`ldr x0, =imm`, which is not one instruction). `scope_total` and
+`knownGap_not_inScope` (`Proofs/Scope.lean`) prove that it is exactly the complement of the scope,
+so a new constructor or operand shape left out of scope without a reason breaks the build. So the
+headline covers every instruction outside `Instr.knownGap` and `Instr.excluded`, for every value of
+its constants that an assembler accepts. Which values those are (`Instr.isEncodable`) is not
+proved: it is checked against GNU as and clang by `translate/check-encodings.py`, which fails on an
+instruction an assembler accepts and the encoder rejects unless it falls in a named category
+(`RATCHET.md`, "Assembler forms with no encoding").
+
+### Assumptions at a glance
 
 Every condition the theorems place on the processor, the OS and Kraken's state, in brief. The
 table "The environment, clause by clause" in [`Statement.lean`](Statement.lean) and
@@ -78,7 +124,7 @@ table "The environment, clause by clause" in [`Statement.lean`](Statement.lean) 
 - **`StackOK`** (completeness only): SP is 16-byte aligned, or the OS makes accesses through a
   misaligned SP fault (`GAPS.md`, "Stack alignment").
 
-## How Kraken fared
+### How Kraken fared
 
 No disagreement has been found in what an in-scope instruction computes (results, flags,
 addresses, writeback). The findings against Kraken are at the edges
@@ -106,20 +152,59 @@ tools):
 The memory model mirrors Kraken's flat byte map, so the proofs cannot catch a mistake the two
 share; it follows Kraken issue #353.
 
-## Reading it
+### Checking the headline independently
 
-1. [`Statement.lean`](Statement.lean): the theorems and every definition they use. Start with its
-   header.
-2. [`RATCHET.md`](RATCHET.md): what is in scope, and the rules for the lists of exceptions.
-3. [`GAPS.md`](GAPS.md): what the statement assumes away (fetch, tagged addresses, profiling, ...).
-4. [`TRUST.md`](TRUST.md): what is hand-written and trusted, and why it is believed.
-5. `Encode.lean` (the encoder) and `Step.lean` (one step of the spec): the two trusted definitions
-   the statement rests on.
+A reader need not trust the proof files (`Proofs/`): `lake comparator` (built into Lean's
+toolchain) checks the proof against a statement written apart from it.
+`bugfinders/KrakenASLChallenge.lean` states the headline theorems of `Statement.lean`
+(`kraken_matches_asl`, `kraken_sound`, `kraken_complete`, `scope_encoded`, `decode_covered`,
+`decode_unique_of_ne_nop`, `witness_ok`, `witness_tbi_ok`, `unpredictable_justified`) and the
+ledger's `scope_total` and `knownGap_not_inScope`, with `sorry`, and imports only
+`KrakenASL.Statement` and `KrakenASL.Scope`; `bugfinders/KrakenASL/comparator.json` names it as the
+challenge and `KrakenASL.Proofs.Headline` as the solution. Comparator builds and exports both in a
+`bwrap` sandbox and accepts only if each theorem has the same statement in both, every constant the
+statement uses (transitively: `MatchesASL`, `step`, the generated spec, Kraken's semantics,
+`encode`, ...) is identical in both, the proof uses only `propext`, `Classical.choice` and
+`Quot.sound`, and the kernel accepts the exported proof.
 
-`Proofs/Headline.lean` has the headline theorems; the other files in `Proofs/` are one per
-instruction family.
+```sh
+opam exec -- python3 bugfinders/KrakenASL/translate/prepare.py   # outside the sandbox
+lake comparator --config bugfinders/KrakenASL/comparator.json    # needs bwrap (`apt-get install bubblewrap`)
+```
 
-## Evidence besides the proofs
+What a reader must still trust is the challenge's import closure:
+`bugfinders/KrakenASLChallenge.lean` itself, `Statement.lean`, `Scope.lean` and the modules they
+import (listed in `TRUST.md`, "The trusted base"), the Lean toolchain, the translator, and Arm's
+release at the pinned version. CI runs `lake comparator` after the build.
+
+## Building
+
+From the repository root, on Linux with Python 3.12, git and OCaml (`translate/README.md`,
+"Running it"):
+
+```sh
+opam exec -- python3 bugfinders/KrakenASL/translate/prepare.py   # fetch Arm's release, translate it into Generated/ (never committed)
+lake build KrakenASL kraken_asl_run kraken_asl_diff              # the proofs, Axioms.lean, and the tests' executables
+```
+
+## Testing
+
+```sh
+lake exe kraken_asl_diff 1 3000                                        # Kraken against the translated spec
+python3 bugfinders/KrakenASL/translate/check-encodings.py --seed 1     # the encoder against GNU as and clang
+opam exec -- python3 bugfinders/KrakenASL/translate/difftest.py --seed 1 --per-class 5 --step   # the translation against aslref
+python3 bugfinders/KrakenASL/translate/hw-diff.py --qemu --seed 1 --count 800 --min-per-class 4   # against QEMU
+python3 bugfinders/KrakenASL/translate/check-scope.py --self-test      # no catch-all arm in Scope.lean
+python3 bugfinders/KrakenASL/translate/check-limits.py --self-test     # no raised maxHeartbeats, maxRecDepth
+python3 bugfinders/KrakenASL/translate/negative-controls.py            # each assumption is needed (RATCHET.md)
+```
+
+CI runs these (but the negative controls), with several seeds, and the rest of the evidence below
+(`.github/workflows/kraken_asl.yml`): nightly on main and on demand, and on pull requests that
+change KrakenASL. A failing nightly run opens or updates one issue labelled `kraken-asl-nightly`,
+and the next passing run closes it.
+
+The evidence besides the proofs:
 
 | Check | What it compares | In the nightly CI run |
 |---|---|---|
@@ -134,11 +219,42 @@ Kraken faults); the run fails if that changes. QEMU is not evidence about real p
 disagreement seen only under QEMU never changes the theorems or the lists of exceptions, but the
 CI step fails on any disagreement, so that it is investigated.
 
-## Running it
+## Running on hardware
 
-    opam exec -- python3 bugfinders/KrakenASL/translate/prepare.py        # fetch, translate (see translate/README.md)
-    lake build KrakenASL kraken_asl_run kraken_asl_diff
-    lake exe kraken_asl_diff 1 3000
-    python3 bugfinders/KrakenASL/translate/check-encodings.py --seed 1
-    opam exec -- python3 bugfinders/KrakenASL/translate/difftest.py --seed 1 --per-class 5 --step
-    python3 bugfinders/KrakenASL/translate/hw-diff.py --qemu --seed 1 --count 800 --min-per-class 4
+`translate/hw-session.sh` runs a fixed, checked-in set of hardware tests (`hwtests/`) on an
+AArch64 Linux machine, and judges the results back here against both Kraken and the spec
+(`translate/README.md`, "Running on hardware", for the steps on a Steam Frame and on an Apple
+silicon Mac under Lima; "The `kvm` step" for EL0 under other EL1 configurations). The reports of
+the sessions so far are in `hwresults/`.
+
+```sh
+bash bugfinders/KrakenASL/translate/hw-session.sh preflight    # on the machine: what is present or missing
+bash bugfinders/KrakenASL/translate/hw-session.sh run          # on the machine: prints the tarball's path
+bash bugfinders/KrakenASL/translate/hw-session.sh judge results-<host>-<time>.tar.gz   # back here
+```
+
+## Differences from KrakenSDM
+
+KrakenASL follows KrakenSDM's structure (`bugfinders/KrakenSDM/`): the statement in one file, the
+ledger `Instr.knownGap` with `scope_total`, the coverage table with witnesses, `Axioms.lean`, the
+challenge for `lake comparator`, and the same rules for proofs. It differs where the architecture or
+the spec does:
+
+- **No `Placeable`.** Every A64 instruction is 4 bytes, so there is no length to fix. The headline
+  is `MatchesASL i` alone, and `scope_encoded` is an iff: the encoder produces an encoding exactly
+  when `Instr.inScope` and `Instr.isEncodable` hold.
+- **Features are in the spec's state.** Arm's spec asks which features are implemented through the
+  state (`oracle_IsFeatureImplemented`), so the theorems hold for every combination of features,
+  constrained only by `Inv` where needed (`Inv.hcxEl2`, a rule of Arm's feature model, checked
+  against `Features.json` by `translate/featrule.py`). KrakenSDM has a `Features` structure and
+  `Instr.features` instead.
+- **Decoding is part of the claim.** `decode_covered` proves that an encoder's word decodes only to
+  classes proved for it, and `decode_unique_of_ne_nop` that it has a single class but for `NOP`,
+  whose word is also the generic hint `HINT`'s, so it is proved under both.
+- **No `Instr.proved`.** An instruction is proved exactly when it is in scope, encodable and not
+  excluded; `kraken_matches_asl` splits on its constructor directly.
+- **More theorems.** `witness_ok` and `witness_tbi_ok` show the hypotheses can be met (the second
+  with top-byte-ignore on, as on Linux), and `unpredictable_justified` that each CONSTRAINED
+  UNPREDICTABLE exclusion is needed: Kraken is unsound there.
+- **Arm's release is not committed.** `translate/prepare.py` downloads it and checks its SHA-256;
+  `Generated/` is never committed.
