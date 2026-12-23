@@ -7,6 +7,25 @@ Arm's ASL to Lean and proves, instruction by instruction, that the two agree.
 Arm's text is not in this repository: `translate/prepare.py` downloads the pinned release and
 generates `Generated/`, which the proofs are checked against.
 
+> [!IMPORTANT]
+> **A bug finder, and an exception to Kraken's usual rigor**
+> ([`bugfinders/README.md`](../README.md)). Almost all of KrakenASL was written by an AI assistant
+> and has not been reviewed line by line by a person. Nothing in Kraken depends on it, and it is
+> not a precedent for unreviewed code elsewhere in Kraken. Its purpose is to find disagreements
+> between Kraken's semantics, Arm's spec and hardware; its findings are listed in
+> `ASL_FINDINGS.md`. It runs nightly in CI (`.github/workflows/kraken_asl.yml`), not on every
+> push; a failing nightly run opens an issue labelled `kraken-asl-nightly`.
+>
+> What that means for trusting it: Lean's kernel checks every proof of the theorems stated in
+> `Statement.lean`, and CI checks that they depend on Lean's standard axioms only (no `sorry`,
+> `native_decide` or new axiom), so the proofs need no review. What they prove is only as good as
+> the parts that are trusted and machine-written (`TRUST.md`): the statement (`Statement.lean`),
+> the encoder (`Encode.lean`), the environment and the step glue (`Asl/Env.lean`, `Step.lean`),
+> the translator (`translate/ocaml/lower.ml`, `Asl/Runtime.lean`, and the replacement and
+> interface ASL in `translate/asl/`), and the scope (`Instr.inScope`; the theorems say nothing
+> outside it). A passing run means "no disagreement found" for the instructions in scope, not that
+> Kraken's AArch64 semantics are correct.
+
 ## What is proved
 
 For every instruction in scope, and every machine-code encoding of it:
@@ -101,7 +120,7 @@ instruction family.
 
 ## Evidence besides the proofs
 
-| Check | What it compares | In CI |
+| Check | What it compares | In the nightly CI run |
 |---|---|---|
 | `translate/difftest.py` | the translated spec against Arm's reference interpreter (`aslref`), per class and through `step` | yes |
 | `translate/check-encodings.py` | the encoder against GNU as and clang, on Kraken's printed text | yes |
