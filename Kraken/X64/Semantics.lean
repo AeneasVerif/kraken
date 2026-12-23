@@ -1022,6 +1022,10 @@ match i with
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       s.setAvx dst (a.shuffleDwordPairs b ((imm.interp! p).toBitVec.take 8)) p next))
+  | .vshufi _ dst src1 src2 imm =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst (a.shuffleBlocks b ((imm.interp! p).toBitVec.take 8)) p next))
   -- The destination holds the indices, and is then overwritten.
   | .vpermi2 n dst src1 src2 =>
     src2.interp s p (fun b s =>

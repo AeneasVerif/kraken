@@ -245,6 +245,16 @@ def _root_.BitVec.permute2Halves (a b : BitVec 256) (imm : BitVec 8) : BitVec 25
       | 0 => a0 | 1 => a1 | 2 => b0 | _ => b1
   .ofBitVec128x2 (pick (imm.extractLsb' 0 4), pick (imm.extractLsb' 4 4))
 
+/-- Each 128-bit block picked by a field of `imm`, the lowest field for the lowest block.
+
+The low half of the result comes from the blocks of `a`, the high half from those of `b`. A field
+has one bit on ymm and two on zmm. There is no xmm form; on xmm this gives the block of `b`. -/
+def _root_.BitVec.shuffleBlocks {w : AvxWidth} (a b : BitVec w.bits) (imm : BitVec 8) : BitVec w.bits :=
+  let blocks := w.bits / 128
+  BitVec.ofLanes w .W128 fun ⟨j, _⟩ =>
+    let source := if j < blocks / 2 then a else b
+    source.lane 128 ((imm.toNat >>> (Nat.log2 blocks * j)) % blocks)
+
 /-- The carry-less product of `a` and `b`, their product as polynomials over GF(2).
 
 This follows the textbook multiplication algorithm where a is shifted and

@@ -899,6 +899,11 @@ private def delabUnpackSuffix (nExpr : Expr) : DelabM String := do
   let some n := evalWidth? nExpr | failure
   return match n with | .W8 => "bw" | .W16 => "wd" | .W32 => "dq" | .W64 => "qdq"
 
+/-- The suffix of a 128-bit block shuffle mnemonic for the lane width `nExpr`. -/
+private def delabBlockSuffix (nExpr : Expr) : DelabM String := do
+  let some n := evalWidth? nExpr | failure
+  match n with | .W32 => return "32x4" | .W64 => return "64x2" | _ => failure
+
 private def delabAvxLaneOp (stem sfx : String) (aw : Width) : X64DelabM (TSyntax `x64_instr) := do
   let op := mkSuffixed `x64_avx_lane_op stem sfx
   let dst ← withNaryArg 2 (delabAvxRegOrMem aw)
@@ -1019,6 +1024,7 @@ private def delabAvxOperation (aw : Width) (w? : Option AvxWidth) : X64DelabM (T
   | AvxOperation.vpternlog _ nExpr _ _ _ _ =>
     delabAvx3LaneImmOp "vpternlog" (← delabLaneSuffix nExpr [.W32, .W64]) aw
   | AvxOperation.vshufps    _ _ _ _ _ => delabAvx3ImmOp (← `(x64_avx3_imm_op| vshufps))    aw
+  | AvxOperation.vshufi _ nExpr _ _ _ _ => delabAvx3LaneImmOp "vshufi" (← delabBlockSuffix nExpr) aw
   | AvxOperation.vpclmulqdq _ _ _ _ _ => delabAvx3ImmOp (← `(x64_avx3_imm_op| vpclmulqdq)) aw
   | AvxOperation.vinserti64x4 _ _ _ _ _ =>
     unless w? == some .W512 do failure

@@ -665,15 +665,16 @@ def elabAvxImmOp (stx : TSyntax `x64_avx_imm_op) : TermElabM Expr := withRef stx
   | _                            => throwError "invalid AVX immediate mnemonic"
 
 /-- Split a lane-suffixed packed mnemonic into its `(stem, laneWidth)` pair. The suffix of an unpack
-    mnemonic is the lane width, then that of a pair of lanes (`bw`, `wd`, `dq`, `qdq`). -/
+    mnemonic is the lane width, then that of a pair of lanes (`bw`, `wd`, `dq`, `qdq`); that of a
+    block shuffle is the lane width, then the lane count of a 128-bit block (`32x4`, `64x2`). -/
 def splitLaneSuffixed (stx : Syntax) : TermElabM (String × Width) := withRef stx do
   let (stem, sfx) ← splitSuffixed stx
   match sfx with
-  | "b" | "bw"  => return (stem, .W8)
-  | "w" | "wd"  => return (stem, .W16)
-  | "d" | "dq"  => return (stem, .W32)
-  | "q" | "qdq" => return (stem, .W64)
-  | sfx => throwError "invalid lane width suffix '{sfx}'"
+  | "b" | "bw"           => return (stem, .W8)
+  | "w" | "wd"           => return (stem, .W16)
+  | "d" | "dq" | "32x4"  => return (stem, .W32)
+  | "q" | "qdq" | "64x2" => return (stem, .W64)
+  | sfx                  => throwError "invalid lane width suffix '{sfx}'"
 
 /-- The `AvxOperation` constructor for the stem of an `x64_avx_lane_op`. -/
 def elabAvxLaneOp : String → TermElabM Expr
@@ -701,6 +702,7 @@ def elabAvxLaneImmOp : String → TermElabM Expr
 /-- The `AvxOperation` constructor for the stem of an `x64_avx3_lane_imm_op`. -/
 def elabAvx3LaneImmOp : String → TermElabM Expr
   | "vpternlog" => pure (mkConst ``AvxOperation.vpternlog)
+  | "vshufi"    => pure (mkConst ``AvxOperation.vshufi)
   | stem        => throwError "invalid packed 3-operand immediate mnemonic '{stem}'"
 
 /-- The `AvxOperation` constructor for the stem of an `x64_sse_shift_op`. -/

@@ -66,7 +66,7 @@ def _root_.Kraken.X64.AvxOperation.features {w} : AvxOperation w → Features
   -- Not mapped yet (`.unmapped`): legacy SSE as the other legacy forms, VEX/EVEX as every VEX or
   -- EVEX instruction. Their own `CPUID` features come with their rows.
   | .movToAvx .. | .movFromAvx .. | .pcmpeq .. | .gf2p8mulb .. => {}
-  | .vpcmpeq .. | .vgf2p8mulb .. => { avx512 := true }
+  | .vpcmpeq .. | .vgf2p8mulb .. | .vshufi .. => { avx512 := true }
 
 /-- The processor features instruction `i` assumes. -/
 def _root_.Kraken.X64.Instr.features : Instr → Features
