@@ -28,7 +28,7 @@ theorem getLsbD_packedBinOp (c : Nat) (hc : 0 < c) (op : BitVec c → BitVec c �
       (BitVec.lanesBinOp c op a b).getLsbD j =
         (decide (j < w) && (op (a.extractLsb' (c * (j / c)) c) (b.extractLsb' (c * (j / c)) c)).getLsbD (j % c)) := by
   intro k w hw a b j
-  rw [BitVec.lanesBinOp, BitVec.ofLanes, getLsbD_laneFold w c hc]
+  rw [BitVec.lanesBinOp, BitVec.ofLaneFn, getLsbD_laneFold w c hc]
   subst hw
   simp only [BitVec.lane, Nat.mul_div_cancel_left _ hc]
   by_cases h : j < c * k <;> simp [h]
@@ -119,8 +119,8 @@ theorem interp_vpaddd_rr128 [Labels] (d a b : RegMm) (st : MachineData) (p : Std
     (post : MachineState → Prop) :
     (Kraken.run (.avx .W64 .W128 (.vpadd .W32 (.avx (.xmm d)) (.avx (.xmm a)) (.avx (.xmm b)))) st p).All post ↔
       post ⟨st.setAvxReg (.xmm d)
-        (BitVec.lanesBinOp 32 (· + ·) (st.zmms.get (.xmm a)) (st.zmms.get (.xmm b))), p.upper⟩ :=
-  Iff.rfl
+        (BitVec.lanesBinOp 32 (· + ·) (st.zmms.get (.xmm a)) (st.zmms.get (.xmm b))), p.upper⟩ := by
+  rw [lanesBinOp_eq_packedBinOp32]; exact Iff.rfl
 
 /-- Kraken's `vpaddd xmm, xmm, xmm` matches Intel's spec, for `xmm0` to `xmm15`: both add the four
 dword lanes, and clear bits 128 and up of the destination. -/
@@ -203,8 +203,8 @@ theorem interp_vpaddd_rr256 [Labels] (d a b : RegMm) (st : MachineData) (p : Std
     (post : MachineState → Prop) :
     (Kraken.run (.avx .W64 .W256 (.vpadd .W32 (.avx (.ymm d)) (.avx (.ymm a)) (.avx (.ymm b)))) st p).All post ↔
       post ⟨st.setAvxReg (.ymm d)
-        (BitVec.lanesBinOp 32 (· + ·) (st.zmms.get (.ymm a)) (st.zmms.get (.ymm b))), p.upper⟩ :=
-  Iff.rfl
+        (BitVec.lanesBinOp 32 (· + ·) (st.zmms.get (.ymm a)) (st.zmms.get (.ymm b))), p.upper⟩ := by
+  rw [lanesBinOp_eq_packedBinOp32]; exact Iff.rfl
 
 /-- Kraken's `vpaddd ymm, ymm, ymm` matches Intel's spec, for `ymm0` to `ymm15`: both add the eight
 dword lanes, and clear bits 256 and up of the destination. -/
@@ -376,6 +376,7 @@ theorem interp_vpaddd_m128 [Labels] (aw : Width) (d a : RegMm) (m : AddrExpr) (s
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some i ∧
         post ⟨st.setAvxReg (.xmm d) (BitVec.lanesBinOp 32 (· + ·) (st.zmms.get (.xmm a)) (BitVec.ofInt 128 i)),
           p.upper⟩ := by
+  simp only [lanesBinOp_eq_packedBinOp32]
   simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, Bool.false_and,
     Bool.false_eq_true, ite_false]
@@ -525,6 +526,7 @@ theorem interp_vpaddd_m256 [Labels] (aw : Width) (d a : RegMm) (m : AddrExpr) (s
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 32 = some i ∧
         post ⟨st.setAvxReg (.ymm d) (BitVec.lanesBinOp 32 (· + ·) (st.zmms.get (.ymm a)) (BitVec.ofInt 256 i)),
           p.upper⟩ := by
+  simp only [lanesBinOp_eq_packedBinOp32]
   simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, Bool.false_and,
     Bool.false_eq_true, ite_false]

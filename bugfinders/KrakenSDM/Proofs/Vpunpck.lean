@@ -58,7 +58,7 @@ def unpLm (high : Bool) : Int → Int → Bits → Bits → Bits → Bits → In
 
 theorem unpL_aw (high : Bool) (n : Width) (aw : AvxWidth) (σ : St) (x y : BitVec aw.bits) :
     (unpL high (n.bits : Int) (aw.bits : Int) ⟨aw.bits, x⟩ ⟨aw.bits, y⟩).run σ =
-      .ok (⟨aw.bits, BitVec.unpack n.bits high x y⟩, σ) := by
+      .ok (⟨aw.bits, BitVec.unpack n.toLaneWidth high x y⟩, σ) := by
   cases high
   · exact Instr_UNPCKL_lanes_aw n aw σ x y
   · exact Instr_UNPCKH_lanes_aw n aw σ x y
@@ -66,7 +66,7 @@ theorem unpL_aw (high : Bool) (n : Width) (aw : AvxWidth) (σ : St) (x y : BitVe
 theorem unpLm_aw (high : Bool) (n : Width) (aw : AvxWidth) (σ : St) (old : Bits) (x y : BitVec aw.bits)
     (c : Instruction_Context) (md : Bits) :
     (unpLm high (n.bits : Int) (aw.bits : Int) old (Isa.All_Ones 64) ⟨aw.bits, x⟩ ⟨aw.bits, y⟩ c md).run σ =
-      .ok (⟨aw.bits, BitVec.unpack n.bits high x y⟩, σ) := by
+      .ok (⟨aw.bits, BitVec.unpack n.toLaneWidth high x y⟩, σ) := by
   cases high
   · exact Instr_UNPCKL_lanes_m_aw n aw σ old x y c md
   · exact Instr_UNPCKH_lanes_m_aw n aw σ old x y c md
@@ -231,7 +231,7 @@ theorem unp_rows_mEA {ad : Width} (had : AddrW ad) (high : Bool) (n : Width) (aw
 theorem interp_unp_rr [Labels] (high : Bool) (n : Width) {aw : AvxWidth} (d a b : AvxReg aw) (st : MachineData)
     (p : Std.Rco Int64) (post : MachineState → Prop) :
     (Kraken.run (.avx .W64 aw (unpOp high n (.avx d) (.avx a) (.avx b))) st p).All post ↔
-      post ⟨st.setAvxReg d (BitVec.unpack n.bits high (st.zmms.get a) (st.zmms.get b)), p.upper⟩ := by
+      post ⟨st.setAvxReg d (BitVec.unpack n.toLaneWidth high (st.zmms.get a) (st.zmms.get b)), p.upper⟩ := by
   cases high <;> exact Iff.rfl
 
 /-! ### VEX -/
@@ -260,7 +260,7 @@ theorem unpVexRR_run (high : Bool) (n : Width) (aw : AvxWidth) (d a b : RegMm) (
     (hpp : dc.context.vex_pp = Isa.bv 2 1) (hl : dc.context.lock_prefix_present = false)
     (hvex : dc.context.vex_prefix_present = true) (nip : BitVec 64) (hip : dc.ip = ⟨64, nip⟩) :
     (step (unpVexRR high n aw dst src1 src2 dc)).run σ =
-      .ok ((), vexPost d ((BitVec.unpack n.bits high ((σ.zmm a.fin).setWidth aw.bits)
+      .ok ((), vexPost d ((BitVec.unpack n.toLaneWidth high ((σ.zmm a.fin).setWidth aw.bits)
         ((σ.zmm b.fin).setWidth aw.bits)).setWidth 512) σ nip) := by
   have hτ := Inv_resetStep σ h
   have hvτ : VexOn (resetStep σ) := hv
@@ -351,7 +351,7 @@ theorem unp_rr_matchesV (high : Bool) (n : Width) (aw : AvxWidth) (hw : aw ≠ .
     (by subst hdc; simp only [Enc.decodeV, ctxV, hpp]) (by subst hdc; rfl) (by subst hdc; rfl) p.upper.toBitVec
     (by subst hdc; rw [← hu]; rfl)
   rw [hrel.zmm, hrel.zmm, zmms_get, zmms_get] at hstep
-  generalize hw' : BitVec.unpack n.bits high (s₀.zmms.get a) (s₀.zmms.get b) = w at hstep
+  generalize hw' : BitVec.unpack n.toLaneWidth high (s₀.zmms.get a) (s₀.zmms.get b) = w at hstep
   obtain ⟨hV, hk⟩ := zmms_set aw d w s₀.zmms
   have hr := vex_rel d w s₀ σ p.upper _ hinv hrel _ hV hk
   have hrun : Sdm.runAtV e p.lower.toBitVec σ = .ok ((), vexPost d.base (w.setWidth 512) σ p.upper.toBitVec) := by
@@ -421,7 +421,7 @@ theorem unpEvexRRB_run (high : Bool) (n : Width) (aw : AvxWidth) (d a b : RegMm)
     (haaa : dc.context.evex_aaa = Isa.bv 3 0) (hl : dc.context.lock_prefix_present = false)
     (he : dc.context.evex_prefix_present = true) (nip : BitVec 64) (hip : dc.ip = ⟨64, nip⟩) :
     (step (unpEvexRRB high n aw dst src1 src2 dc)).run σ =
-      .ok ((), vexPost d ((BitVec.unpack n.bits high ((σ.zmm a.fin).setWidth aw.bits)
+      .ok ((), vexPost d ((BitVec.unpack n.toLaneWidth high ((σ.zmm a.fin).setWidth aw.bits)
         ((σ.zmm b.fin).setWidth aw.bits)).setWidth 512) σ nip) := by
   have hτ := Inv_resetStep σ h
   have hvτ : VexOn (resetStep σ) := hv
@@ -449,7 +449,7 @@ theorem unpEvexRRD_run (high : Bool) (n : Width) (aw : AvxWidth) (d a b : RegMm)
     (hw : dc.context.rex_w = Isa.bv 1 (unpW n).toNat)
     (he : dc.context.evex_prefix_present = true) (nip : BitVec 64) (hip : dc.ip = ⟨64, nip⟩) :
     (step (unpEvexRRD high n aw dst src1 src2 dc)).run σ =
-      .ok ((), vexPost d ((BitVec.unpack n.bits high ((σ.zmm a.fin).setWidth aw.bits)
+      .ok ((), vexPost d ((BitVec.unpack n.toLaneWidth high ((σ.zmm a.fin).setWidth aw.bits)
         ((σ.zmm b.fin).setWidth aw.bits)).setWidth 512) σ nip) := by
   have hτ := Inv_resetStep σ h
   have hvτ : VexOn (resetStep σ) := hv
@@ -478,7 +478,7 @@ theorem unpEvexRR_run (high : Bool) (n : Width) (aw : AvxWidth) (d a b : RegMm) 
     (hw : dc.context.rex_w = Isa.bv 1 (unpW n).toNat)
     (he : dc.context.evex_prefix_present = true) (nip : BitVec 64) (hip : dc.ip = ⟨64, nip⟩) :
     (step (unpEvexRR high n aw dst src1 src2 dc)).run σ =
-      .ok ((), vexPost d ((BitVec.unpack n.bits high ((σ.zmm a.fin).setWidth aw.bits)
+      .ok ((), vexPost d ((BitVec.unpack n.toLaneWidth high ((σ.zmm a.fin).setWidth aw.bits)
         ((σ.zmm b.fin).setWidth aw.bits)).setWidth 512) σ nip) := by
   cases n
   · exact unpEvexRRB_run high .W8 aw d a b σ h hv dc dst src1 src2 hd ha hb2 hpp hb haaa hl he nip hip
@@ -563,7 +563,7 @@ theorem unp_rr_matchesE (high : Bool) (n : Width) (aw : AvxWidth) (d a b : AvxRe
     (by subst hdc; simp only [Enc.decodeE, ctxE, hW]) (by subst hdc; rfl) p.upper.toBitVec
     (by subst hdc; rw [← hu]; rfl)
   rw [hrel.zmm, hrel.zmm, zmms_get, zmms_get] at hstep
-  generalize hw : BitVec.unpack n.bits high (s₀.zmms.get a) (s₀.zmms.get b) = w at hstep
+  generalize hw : BitVec.unpack n.toLaneWidth high (s₀.zmms.get a) (s₀.zmms.get b) = w at hstep
   obtain ⟨hV, hk⟩ := zmms_set aw d w s₀.zmms
   have hr := vex_rel d w s₀ σ p.upper _ hinv hrel _ hV hk
   have hrun : Sdm.runAtE e p.lower.toBitVec σ = .ok ((), vexPost d.base (w.setWidth 512) σ p.upper.toBitVec) := by
@@ -580,7 +580,7 @@ theorem interp_unp_mem [Labels] (high : Bool) (n : Width) (ad : Width) {aw : Avx
     (post : MachineState → Prop) :
     (Kraken.run (.avx ad aw (unpOp high n (.avx d) (.avx a) (.mem m))) st p).All post ↔
       ∃ i, Mem.loadInt st.dmem (memAddrA ad st.regs.get64 p.upper.toBitVec m dp) aw.bytes = some i ∧
-        post ⟨st.setAvxReg d (BitVec.unpack n.bits high (st.zmms.get a) (BitVec.ofInt aw.bits i)), p.upper⟩ := by
+        post ⟨st.setAvxReg d (BitVec.unpack n.toLaneWidth high (st.zmms.get a) (BitVec.ofInt aw.bits i)), p.upper⟩ := by
   cases high <;>
   · simp only [unpOp, Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp,
       MachineData.setAvx, Kraken.Effects.All]
@@ -678,7 +678,7 @@ theorem unpVexMem_step (high : Bool) (n : Width) (aw : AvxWidth) (a : RegMm) (σ
 theorem unpVexMemTail_run (high : Bool) (n : Width) (aw : AvxWidth) (d : RegMm) (σ : St) (h : Inv σ) (hv : VexOn σ)
     (dst : Bits) (hd : Isa.Unsigned dst = (d.num : Int)) (nip : BitVec 64) (x v : BitVec aw.bits) :
     (unpVexMemTail high n aw dst nip ⟨aw.bits, x⟩ ⟨aw.bits, v⟩).run (resetStep σ) =
-      .ok ((), vexPost d ((BitVec.unpack n.bits high x v).setWidth 512) σ nip) := by
+      .ok ((), vexPost d ((BitVec.unpack n.toLaneWidth high x v).setWidth 512) σ nip) := by
   simp only [unpVexMemTail, run_bind, Outcome.bind, run_Next_IP_write, unpL_aw]
   rw [show ({ resetStep σ with nextIp := nip } : St) = popStart σ nip from rfl,
     wrW_run aw _ (popStart_inv σ _ h) hv d dst hd]
@@ -733,7 +733,7 @@ theorem unp_mem_matchesVA {ad : Width} (had : AddrW ad) (high : Bool) (n : Width
       exact Logical_Mem_Read_faultW aw ⟨s₀, p.lower⟩ _ (Inv_resetStep σ hinv) (Rel_resetStep _ σ hrel) seg hseg A _
         (by simp [hl])
   | some i =>
-    generalize hw' : BitVec.unpack n.bits high (s₀.zmms.get a) (BitVec.ofInt aw.bits i) = w
+    generalize hw' : BitVec.unpack n.toLaneWidth high (s₀.zmms.get a) (BitVec.ofInt aw.bits i) = w
     obtain ⟨hV, hk⟩ := zmms_set aw d w s₀.zmms
     have hr := vex_rel d w s₀ σ p.upper _ hinv hrel _ hV hk
     refine ⟨True, false, fun _ => vexPost d.base (w.setWidth 512) σ p.upper.toBitVec,
@@ -914,7 +914,7 @@ theorem unpEvexMemTail_run (high : Bool) (n : Width) (aw : AvxWidth) (d : RegMm)
     (dst : Bits) (hd : Isa.Unsigned dst = (d.num : Int)) (dc : Decode) (nip : BitVec 64) (old : Bits)
     (x v : BitVec aw.bits) :
     (unpEvexMemTail high n aw dst old ⟨aw.bits, x⟩ dc nip ⟨aw.bits, v⟩).run (resetStep σ) =
-      .ok ((), vexPost d ((BitVec.unpack n.bits high x v).setWidth 512) σ nip) := by
+      .ok ((), vexPost d ((BitVec.unpack n.toLaneWidth high x v).setWidth 512) σ nip) := by
   simp only [unpEvexMemTail, run_bind, Outcome.bind, run_Next_IP_write, unpLm_aw]
   rw [show ({ resetStep σ with nextIp := nip } : St) = popStart σ nip from rfl,
     wrW_run aw _ (popStart_inv σ _ h) hv d dst hd]
@@ -1031,7 +1031,7 @@ theorem unp_mem_matchesEA {ad : Width} (had : AddrW ad) (high : Bool) (n : Width
       exact Logical_Mem_Read_faultW aw ⟨s₀, p.lower⟩ _ (Inv_resetStep σ hinv) (Rel_resetStep _ σ hrel) seg hseg A _
         (by simp [hl])
   | some i =>
-    generalize hw : BitVec.unpack n.bits high (s₀.zmms.get a) (BitVec.ofInt aw.bits i) = w
+    generalize hw : BitVec.unpack n.toLaneWidth high (s₀.zmms.get a) (BitVec.ofInt aw.bits i) = w
     obtain ⟨hV, hk⟩ := zmms_set aw d w s₀.zmms
     have hr := vex_rel d w s₀ σ p.upper _ hinv hrel _ hV hk
     refine ⟨True, false, fun _ => vexPost d.base (w.setWidth 512) σ p.upper.toBitVec,

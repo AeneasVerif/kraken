@@ -82,7 +82,7 @@ as a symbol `C{n}` that `check-encodings.py` defines after the instruction, as i
 `rndInstr`'s: GNU as range-checks an immediate it knows when it parses the instruction more
 strictly than one it does not (`TRUST.md`, the encoder check), and a symbol is also what tells an
 indirect branch to an absolute address from a direct branch to a literal offset, which Kraken's
-printer writes alike (`jmp 16`, GAP-10). With `literal`, only memory displacements get a slot, and
+printer wrote alike (`jmp 16`) before GAP-10 was fixed. With `literal`, only memory displacements get a slot, and
 immediates stay literals (`--literal-imms`). A direct branch's literal offset `v` becomes a label `L0`
 at `v` past the end of the instruction (`relTo`), as Kraken's parser produces, so that its target
 does not depend on the length the assembler picks. -/

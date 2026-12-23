@@ -40,37 +40,6 @@ theorem forIn_pure_yield_M {α β : Type} (h : Nat → α) (F : α → β → β
     rw [List.map_cons, List.forIn_cons, List.foldl_cons, ← forIn_pure_yield_M h F l (F (h i) b)]
     rfl
 
-theorem divmod_split (c : Nat) (hc : 0 < c) (b : Nat) : ∃ q r, r < c ∧ b = c * q + r ∧ b / c = q ∧ b % c = r :=
-  ⟨b / c, b % c, Nat.mod_lt _ hc, (Nat.div_add_mod b c).symm, rfl, rfl⟩
-
-theorem getLsbD_laneFold (w c : Nat) (hc : 0 < c) (f : Nat → BitVec c) : ∀ (n b : Nat),
-    ((List.range n).foldl (fun acc i => acc ||| ((f i).setWidth w <<< (c * i))) 0#w).getLsbD b =
-      (decide (b < w) && decide (b < c * n) && (f (b / c)).getLsbD (b % c))
-  | 0, b => by simp
-  | n + 1, b => by
-    rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil, BitVec.getLsbD_or,
-      getLsbD_laneFold w c hc f n b]
-    simp only [BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth]
-    obtain ⟨q, r, hr, rfl, hq, hm⟩ := divmod_split c hc b
-    rw [hq, hm]
-    rcases Nat.lt_trichotomy q n with h | rfl | h
-    · have h1 : c * q + r < c * n := by
-        have := Nat.mul_le_mul_left c (show q + 1 ≤ n by omega); rw [Nat.mul_add] at this; omega
-      have h2 : c * q + r < c * (n + 1) := by rw [Nat.mul_add]; omega
-      simp [h1, h2]
-    · have h1 : ¬ c * q + r < c * q := by omega
-      have h2 : c * q + r < c * (q + 1) := by rw [Nat.mul_add]; omega
-      have h3 : c * q + r - c * q = r := by omega
-      by_cases hw : c * q + r < w
-      · simp [h1, h2, h3, hr, hw, show r < w by omega]
-      · simp [hw]
-    · have h0 := Nat.mul_le_mul_left c (show n + 1 ≤ q by omega)
-      have h1 : ¬ c * q + r < c * n := by rw [Nat.mul_add] at h0; omega
-      have h2 : ¬ c * q + r < c * (n + 1) := by omega
-      have h3 : ¬ c * q + r - c * n < c := by rw [Nat.mul_add] at h0; omega
-      simp only [h1, h2, decide_false, Bool.and_false, Bool.false_and, Bool.false_or]
-      rw [BitVec.getLsbD_of_ge _ _ (by omega)]; simp
-
 theorem getLsbD_sliceFold (w c : Nat) (hc : 0 < c) (ci : Int) (hci : ci = (c : Int)) (r : Int → Bits) : ∀ (n : Nat),
     ∃ v : BitVec w, (List.range n).foldl (fun s (i : Nat) => Isa.setSlice s (((0 : Int) + i) * ci) ci (r ((0 : Int) + i)))
         (⟨w, 0#w⟩ : Bits) = ⟨w, v⟩ ∧
@@ -146,14 +115,19 @@ theorem foldl_or_congr {w : Nat} (f g : Nat → BitVec w) : ∀ (l : List Nat) (
     exact foldl_or_congr f g l _ (fun j hj => h j (by simp [hj]))
 
 theorem alignBytes_128 (hi lo : BitVec 128) (imm : BitVec 8) :
-    hi.alignBytes lo imm = BitVec.ofLanes 128 8 (fun i => palignrLane hi lo (i + imm.toNat)) := by
-  unfold BitVec.alignBytes BitVec.ofLanes
-  apply foldl_or_congr (fun i => _) (fun i => _)
-  intro i hi'
-  simp only [List.mem_range] at hi'
-  have h1 : i % 16 = i := Nat.mod_eq_of_lt (by omega)
-  have h2 : i / 16 = 0 := Nat.div_eq_of_lt (by omega)
+    hi.alignBytes lo imm = BitVec.ofLaneFn 128 8 (fun i => palignrLane hi lo (i + imm.toNat)) := by
+  unfold BitVec.alignBytes
+  apply ofLanes_eq_ofLaneFn
+  rintro ⟨i, hi'⟩
+  have hi16 : i < 16 := hi'
+  have h1 : i % 16 = i := Nat.mod_eq_of_lt hi16
+  have h2 : i / 16 = 0 := Nat.div_eq_of_lt hi16
   simp only [palignrLane, h1, h2, Nat.mul_zero, Nat.zero_add]
+
+theorem blendWords_128 (x y : BitVec 128) (imm : BitVec 8) :
+    x.blendWords y imm =
+      BitVec.ofLaneFn 128 16 (fun i => if imm.getLsbD (i % 8) then y.lane 16 i else x.lane 16 i) :=
+  ofLanes_eq_ofLaneFn _ _ _ _ _ fun ⟨_, _⟩ => rfl
 
 
 theorem slice_full (x : BitVec 128) : Sliceable.slice (⟨128, x⟩ : Bits) (0 * 128) 128 = ⟨128, x⟩ := by
@@ -194,7 +168,7 @@ theorem Instr_PALIGNR_run (σ : St) (x y : BitVec 128) (imm : BitVec 8) :
   rw [show Isa.Zero 128 = (⟨128, 0#128⟩ : Bits) from rfl]
   rw [hv]
   have hs : Isa.setSlice ({ w := 128, v := 0#128 } : Bits) (0 * 128) 128 ⟨128, v⟩ = ⟨128, x.alignBytes y imm⟩ := by
-    rw [Isa.setSlice_mk]
+    rw [Isa.setSlice_mk, alignBytes_128]
     congr 1
     apply BitVec.eq_of_getLsbD_eq
     intro b hb128
@@ -204,7 +178,7 @@ theorem Instr_PALIGNR_run (σ : St) (x y : BitVec 128) (imm : BitVec 8) :
     rw [show (BitVec.setWidth 128 (BitVec.setWidth (Int.toNat 128) v)).getLsbD b = v.getLsbD b by
       simp only [BitVec.getLsbD_setWidth, hb128, decide_true, Bool.true_and]
       rw [show decide (b < Int.toNat 128) = true from decide_eq_true hb128, Bool.true_and]]
-    rw [hb, alignBytes_128, BitVec.ofLanes, getLsbD_laneFold 128 8 (by decide)]
+    rw [hb, BitVec.ofLaneFn, getLsbD_laneFold 128 8 (by decide)]
     simp only [hb128, decide_true, Bool.true_and]
     rw [palignr_lane' x y _ _ (slice_full x) (slice_full y) _ (b / 8 + imm.toNat) (by simp [Isa.Unsigned])]
   change Outcome.ok (Isa.setSlice ⟨128, 0#128⟩ (0 * 128) 128 ⟨128, v⟩, σ) = _
@@ -261,7 +235,7 @@ theorem Instr_BLEND_run (σ : St) (x y : BitVec 128) (imm : BitVec 8) :
   rw [show Isa.Zero 128 = (⟨128, 0#128⟩ : Bits) from rfl]
   rw [hv]
   have hs : Isa.setSlice ({ w := 128, v := 0#128 } : Bits) (0 * 128) 128 ⟨128, v⟩ = ⟨128, x.blendWords y imm⟩ := by
-    rw [Isa.setSlice_mk]
+    rw [Isa.setSlice_mk, blendWords_128]
     congr 1
     apply BitVec.eq_of_getLsbD_eq
     intro b hb128
@@ -271,7 +245,7 @@ theorem Instr_BLEND_run (σ : St) (x y : BitVec 128) (imm : BitVec 8) :
     rw [show (BitVec.setWidth 128 (BitVec.setWidth (Int.toNat 128) v)).getLsbD b = v.getLsbD b by
       simp only [BitVec.getLsbD_setWidth, hb128, decide_true, Bool.true_and]
       rw [show decide (b < Int.toNat 128) = true from decide_eq_true hb128, Bool.true_and]]
-    rw [hb, BitVec.blendWords, BitVec.ofLanes, getLsbD_laneFold 128 16 (by decide)]
+    rw [hb, BitVec.ofLaneFn, getLsbD_laneFold 128 16 (by decide)]
     simp only [hb128, decide_true, Bool.true_and, show 128 / 16 = 8 from rfl, show 16 * 8 = 128 from rfl]
     rw [blend_lane x y imm _ (b / 16) rfl, Nat.mod_eq_of_lt (show b / 16 < 8 by omega)]
   change Outcome.ok (Isa.setSlice ⟨128, 0#128⟩ (0 * 128) 128 ⟨128, v⟩, σ) = _
@@ -425,7 +399,8 @@ theorem sseImmRR_run (bad : Instruction_Context → Bool) (lanes : Int → Int �
 theorem encode_sseImm_rr (rr mem : FormName)
     (hrr : rr = .PALIGNR_XMMdq_XMMdq_IMMb ∧ mem = .PALIGNR_XMMdq_MEMdq_IMMb ∨
       rr = .PBLENDW_XMMdq_XMMdq_IMMb ∧ mem = .PBLENDW_XMMdq_MEMdq_IMMb ∨
-      rr = .PSHUFD_XMMdq_XMMdq_IMMb ∧ mem = .PSHUFD_XMMdq_MEMdq_IMMb)
+      rr = .PSHUFD_XMMdq_XMMdq_IMMb ∧ mem = .PSHUFD_XMMdq_MEMdq_IMMb ∨
+      rr = .PCLMULQDQ_XMMdq_XMMdq_IMMb ∧ mem = .PCLMULQDQ_XMMdq_MEMdq_IMMb)
     (i : Instr) (d s : RegMm) (c : ConstExpr) (choice : Nat) (val : Val) (e : Enc)
     (hrows : rows i val = sseImmRows rr mem val .W128 (.avx (.xmm d)) (.avx (.xmm s)) c)
     (he : encode i choice val = some e) :
@@ -443,7 +418,7 @@ theorem encode_sseImm_rr (rr mem : FormName)
       List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at hr
   subst hr
   refine ⟨v, rfl, hd, hs, ?_⟩
-  rcases hrr with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+  rcases hrr with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
   · simp [Row.encode, row0, formRow, FormName.opcodeBytes, FormName.digits, FormEncoding.sizeFor,
       form_encoding, escOf, Place.apply, Fields.finish, Fields.rex?, List.foldlM] at hm
     subst hm
@@ -542,7 +517,8 @@ theorem encode_sseImm_mA {aw : Width} (haw : AddrW aw) {w : AvxWidth} (op : AvxO
     (rr mem : FormName)
     (hrr : rr = .PALIGNR_XMMdq_XMMdq_IMMb ∧ mem = .PALIGNR_XMMdq_MEMdq_IMMb ∨
       rr = .PBLENDW_XMMdq_XMMdq_IMMb ∧ mem = .PBLENDW_XMMdq_MEMdq_IMMb ∨
-      rr = .PSHUFD_XMMdq_XMMdq_IMMb ∧ mem = .PSHUFD_XMMdq_MEMdq_IMMb)
+      rr = .PSHUFD_XMMdq_XMMdq_IMMb ∧ mem = .PSHUFD_XMMdq_MEMdq_IMMb ∨
+      rr = .PCLMULQDQ_XMMdq_XMMdq_IMMb ∧ mem = .PCLMULQDQ_XMMdq_MEMdq_IMMb)
     (d : RegMm) (m : AddrExpr) (c : ConstExpr) (choice : Nat) (val : Val) (e : Enc)
     (hrows : ∀ val, rows (.avx .W64 w op) val = sseImmRows rr mem val .W128 (.avx (.xmm d)) (.mem m) c)
     (he : encode (.avx aw w op) choice val = some e) :
@@ -564,11 +540,11 @@ theorem encode_sseImm_mA {aw : Width} (haw : AddrW aw) {w : AvxWidth} (op : AvxO
   subst hr
   have hosz : ((row0 mem [.reg d.num false false, .rmMem m, .imm (leBytes 1 (v.toInt % 256).toNat)]).withAsz a).base =
       { opcode := mem.opcodeBytes, osz := true, rexW := false, asz := a } := by
-    rcases hrr with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rfl
+    rcases hrr with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rfl
   obtain ⟨hform, -, -, md, rm, b, x, tail, hmf, hfl, pre, hpre, hb, h15⟩ :=
     encode_mem_rowA val wide _ _ _ _ a hosz (FormName.opcodeBytes_length _) (.reg d.num false false) trivial m
       (leBytes 1 (v.toInt % 256).toNat) (by cases a <;> simp [leBytes])
-      (Or.inr (by rcases hrr with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+      (Or.inr (by rcases hrr with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
         simp [Row.withAsz, row0, formRow, FormName.digits, form_encoding])) e hm
   exact ⟨v, rfl, hd, hform, by simp [hfl], by simp [hfl], wide, md, rm, b, x, tail, hmf, by simp [hfl, Place.regBits],
     by simp [hfl, Place.regBits], by simp [hfl], by simp [hfl], pre, hpre, hb, h15⟩

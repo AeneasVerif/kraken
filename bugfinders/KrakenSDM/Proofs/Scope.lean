@@ -57,13 +57,15 @@ theorem knownGap_reg32 (w : Width) (op : Operation w) :
 
 /-- The simp call that closes `knownGap_avx64` once the operation is split. -/
 local macro "kg_avx64" : tactic => `(tactic|
-  simp [Instr.knownGap, addrGap, AvxOperation.noLane, AvxOperation.noWidth, shiftLane, ripIndexed,
+  simp [Instr.knownGap, addrGap, AvxOperation.unmapped, AvxOperation.noLane, AvxOperation.noWidth,
+    shiftLane, ripIndexed,
     AvxOperation.memOperands, instr_eqns, List.any_append, notInScope_rm, notInScope_avx, notInScope_cnt, Bool.not_and,
     Bool.or_assoc])
 
 /-- The simp call that closes `knownGap_avx32` once the operation is split. -/
 local macro "kg_avx32" : tactic => `(tactic|
-  simp [Instr.knownGap, addrGap, addr32NoMem_or_noReg, AvxOperation.noLane, AvxOperation.noWidth, shiftLane,
+  simp [Instr.knownGap, addrGap, addr32NoMem_or_noReg, AvxOperation.unmapped, AvxOperation.noLane,
+    AvxOperation.noWidth, shiftLane,
     AvxOperation.mem32?, instr_eqns, memInScope32_none])
 
 /-- The ledger at a 64-bit address size, for vector operations. -/

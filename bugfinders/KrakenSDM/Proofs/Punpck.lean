@@ -54,7 +54,8 @@ def unpckLanes (high : Bool) (element_size register_size : Int) (src1 src2 : Bit
   | true => Instr_UNPCKH_lanes element_size register_size src1 src2
 
 theorem unpckLanes_run (high : Bool) (n : Width) (σ : St) (x y : BitVec 128) :
-    (unpckLanes high (n.bits : Int) 128 ⟨128, x⟩ ⟨128, y⟩).run σ = .ok (⟨128, BitVec.unpack n.bits high x y⟩, σ) := by
+    (unpckLanes high (n.bits : Int) 128 ⟨128, x⟩ ⟨128, y⟩).run σ =
+      .ok (⟨128, BitVec.unpack n.toLaneWidth high x y⟩, σ) := by
   cases high
   · exact Instr_UNPCKL_lanes_aw n .W128 σ x y
   · exact Instr_UNPCKH_lanes_aw n .W128 σ x y
@@ -126,7 +127,7 @@ theorem interp_punpck_rr [Labels] (high : Bool) (n : Width) (d s : RegMm) (st : 
     (post : MachineState → Prop) :
     (Kraken.run (.avx .W64 .W128 (punpckOp high n (.avx (.xmm d)) (.avx (.xmm s)))) st p).All post ↔
       post ⟨st.setAvxLegacyReg (.xmm d)
-        (BitVec.unpack n.bits high (st.zmms.get (.xmm d)) (st.zmms.get (.xmm s))), p.upper⟩ := by
+        (BitVec.unpack n.toLaneWidth high (st.zmms.get (.xmm d)) (st.zmms.get (.xmm s))), p.upper⟩ := by
   cases high <;> exact Iff.rfl
 
 /-- Kraken's `punpckl n xmm, m128`/`punpckh n xmm, m128`: the address must be 16-byte aligned and the
@@ -137,7 +138,7 @@ theorem interp_punpck_rm [Labels] (high : Bool) (n : Width) (aw : Width) (d : Re
       (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0 ∧
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some i ∧
         post ⟨st.setAvxLegacyReg (.xmm d)
-          (BitVec.unpack n.bits high (st.zmms.get (.xmm d)) (BitVec.ofInt 128 i)), p.upper⟩ := by
+          (BitVec.unpack n.toLaneWidth high (st.zmms.get (.xmm d)) (BitVec.ofInt 128 i)), p.upper⟩ := by
   cases high <;>
   · simp only [punpckOp, Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Kraken.Effects.All]
     simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, isAligned]
@@ -158,7 +159,7 @@ theorem PUNPCK_RR_run (high : Bool) (n : Width) (d s : RegMm) (hd : d.num < 16) 
     (hrm : e.fields.modrm = some (3, d.num % 8, s.num % 8)) (hR : e.fields.rexR = d.num / 8)
     (hB : e.fields.rexB = s.num / 8) :
     (step (FormName.run (punpckForm high n false) (e.decode pc σ.ds))).run σ =
-      .ok ((), xmmPost d (BitVec.unpack n.bits high ((σ.zmm d.fin).setWidth 128) ((σ.zmm s.fin).setWidth 128))
+      .ok ((), xmmPost d (BitVec.unpack n.toLaneWidth high ((σ.zmm d.fin).setWidth 128) ((σ.zmm s.fin).setWidth 128))
         σ (pc + BitVec.ofNat 64 e.ipOffset)) := by
   have hdr : (e.decode pc σ.ds).context.rex_r4 ++ (e.decode pc σ.ds).context.rex_r3 ++ (e.decode pc σ.ds).reg =
       xidx d.num := by
@@ -236,7 +237,7 @@ theorem PUNPCK_M_step (high : Bool) (n : Width) (d : RegMm) (hd : d.num < 16) (�
 theorem punpckMemTail_run (high : Bool) (n : Width) (d : RegMm) (hd : d.num < 16) (σ : St) (h : Inv σ)
     (nip : BitVec 64) (x v : BitVec 128) :
     (punpckMemTail high n d nip ⟨128, x⟩ ⟨128, v⟩).run (resetStep σ) =
-      .ok ((), xmmPost d (BitVec.unpack n.bits high x v) σ nip) := by
+      .ok ((), xmmPost d (BitVec.unpack n.toLaneWidth high x v) σ nip) := by
   simp only [punpckMemTail, run_bind, Outcome.bind, run_Next_IP_write, unpckLanes_run]
   rw [show ({ resetStep σ with nextIp := nip } : St) = popStart σ nip from rfl, Write_XMM_run _ (popStart_inv σ _ h) d hd]
   simp only [Outcome.bind, run_Branch_Taken]
@@ -305,7 +306,7 @@ theorem punpck_rr_matches (high : Bool) (n : Width) (d s : RegMm) :
   have hrep0 : e.fields.rep = none := by
     rw [encode_rep he (by cases high <;> rfl), hf, (punpckForm_ok high n false).2]; rfl
   have hu : p.lower.toBitVec + BitVec.ofNat 64 e.ipOffset = p.upper.toBitVec := by rw [hplaced.len, hlen]
-  generalize hv : BitVec.unpack n.bits high (s₀.zmms.get (.xmm d)) (s₀.zmms.get (.xmm s)) = v
+  generalize hv : BitVec.unpack n.toLaneWidth high (s₀.zmms.get (.xmm d)) (s₀.zmms.get (.xmm s)) = v
   have hr := xmm_rel d v s₀ σ p.upper _ hinv hrel
   have hrun : Sdm.runAt e p.lower.toBitVec σ = .ok ((), xmmPost d v σ p.upper.toBitVec) := by
     simp only [Sdm.runAt, hf, ← hu, ← hv, RegZmms.get_xmm, ← hrel.zmm]
@@ -350,7 +351,7 @@ theorem punpck_m_matches (high : Bool) (n : Width) {aw : Width} (haw : AddrW aw)
     · rw [hK]; simp [hl]
     · simp [hl]
   | some i =>
-    generalize hv : BitVec.unpack n.bits high (s₀.zmms.get (.xmm d)) (BitVec.ofInt 128 i) = v
+    generalize hv : BitVec.unpack n.toLaneWidth high (s₀.zmms.get (.xmm d)) (BitVec.ofInt 128 i) = v
     have hr := xmm_rel d v s₀ σ p.upper _ hinv hrel
     refine ⟨A.toNat % 16 = 0, false, fun _ => xmmPost d v σ p.upper.toBitVec,
       fun _ => ⟨s₀.setAvxLegacyReg (.xmm d) v, p.upper⟩, fun post => ?_, fun hQ P => hfault P ?_,

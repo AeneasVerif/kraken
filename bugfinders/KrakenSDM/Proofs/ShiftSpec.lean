@@ -82,7 +82,7 @@ theorem shift_fold (left : Bool) (e k : Nat) (he : 0 < e) (x : BitVec (k * e)) (
   congr 1
   apply BitVec.eq_of_getLsbD_eq
   intro j hj
-  rw [hb, BitVec.lanesMap, BitVec.ofLanes, getLsbD_laneFold (k * e) e he]
+  rw [hb, BitVec.lanesMap, BitVec.ofLaneFn, getLsbD_laneFold (k * e) e he]
   have hj' : j < e * k := by rw [Nat.mul_comm]; exact hj
   simp only [hj, decide_true, Bool.true_and, hj', show j < e * (k * e / e) by rw [Nat.mul_div_cancel _ he]; exact hj']
   rw [Sliceable.slice_mk, show (((j / e : Nat) : Int) * (e : Int)).toNat = e * (j / e) by

@@ -64,7 +64,7 @@ theorem Instr_PRORD_m_ones (σ : St) (k : Nat) (hk : k ≤ 64) (old : Bits) (x :
   congr 3
   apply BitVec.eq_of_getLsbD_eq
   intro j hj
-  rw [hb, BitVec.lanesMap, BitVec.ofLanes, getLsbD_laneFold (k * 32) 32 (by decide)]
+  rw [hb, BitVec.lanesMap, BitVec.ofLaneFn, getLsbD_laneFold (k * 32) 32 (by decide)]
   simp only [hj, decide_true, Bool.true_and, show j < 32 * k by omega, show j < 32 * (k * 32 / 32) by omega]
   rw [hs, prord_lane _ _ (Nat.mod_lt _ (by decide))]
   simp only [Isa.Shift_Right_Logical, Isa.Shift_Left_Logical, checked_eq, Logic.or, Bits.or, Bits.same, BitVec.lane,

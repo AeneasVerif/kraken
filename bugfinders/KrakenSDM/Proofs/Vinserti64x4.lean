@@ -25,7 +25,13 @@ namespace KrakenSDM.Spec
 
 /-- Kraken's `vinserti64x4` result: 256-bit lane `imm mod 2` of `a` replaced by `b`. -/
 def insLanes (a : BitVec 512) (b : BitVec 256) (imm : BitVec 8) : BitVec 512 :=
-  BitVec.ofLanes 512 256 fun i => if i == imm.toNat % 2 then b else a.lane 256 i
+  BitVec.ofLaneFn 512 256 fun i => if i == imm.toNat % 2 then b else a.lane 256 i
+
+/-- `insLanes` is Kraken's term (`ofLanes`). -/
+theorem insLanes_eq (a : BitVec 512) (b : BitVec 256) (imm : BitVec 8) :
+    insLanes a b imm = BitVec.ofLanes .W512 .W256 fun ⟨i, _⟩ => if i == imm.toNat % 2 then b else a.lane 256 i :=
+  (ofLanes_eq_ofLaneFn .W512 .W256 (fun ⟨i, _⟩ => if i == imm.toNat % 2 then b else a.lane 256 i) (by decide)
+    (fun i => if i == imm.toNat % 2 then b else a.lane 256 i) fun ⟨_, _⟩ => rfl).symm
 
 /-- A loop whose every iteration returns `.yield (g i b)` and leaves the state alone. -/
 theorem forIn_ok {β} (σ : St) (g : Int → β → β) :
@@ -69,7 +75,7 @@ theorem Instr_INSERTP_m_ones (σ : St) (old : Bits) (a : BitVec 512) (b : BitVec
     unfold insLanes
     apply BitVec.eq_of_getLsbD_eq
     intro j hj
-    rw [hb, BitVec.ofLanes, getLsbD_laneFold 512 256 (by decide), hrw]
+    rw [hb, BitVec.ofLaneFn, getLsbD_laneFold 512 256 (by decide), hrw]
     have hm64 : j % 64 < 64 := Nat.mod_lt _ (by decide)
     have hm256 : j % 256 < 256 := Nat.mod_lt _ (by decide)
     have hc : (IsaEq.eq (((j / 64 : Nat) : Int) / 4) ((imm.toNat % 2 : Nat) : Int) = true) =
@@ -122,7 +128,7 @@ theorem interp_ins_rr [Labels] (d a : AvxReg .W512) (b : AvxReg .W256) (c : Cons
     (p : Std.Rco Int64) {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.avx .W64 .W512 (.vinserti64x4 (.avx d) (.avx a) (.avx b) c)) st p).All post ↔
       post ⟨st.setAvxReg d (insLanes (st.zmms.get a) (st.zmms.get b) (v.toBitVec.take 8)), p.upper⟩ := by
-  rw [← hv]; exact Iff.rfl
+  rw [← hv, insLanes_eq]; exact Iff.rfl
 
 /-! ## Between registers -/
 
@@ -428,6 +434,7 @@ theorem interp_ins_mem [Labels] (ad : Width) (d a : AvxReg .W512) (m : AddrExpr)
         post ⟨st.setAvxReg d (insLanes (st.zmms.get a) (BitVec.ofInt AvxWidth.W256.bits i) (v.toBitVec.take 8)),
           p.upper⟩ := by
   rw [← hv]
+  simp only [insLanes_eq]
   simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, Bool.false_and,
     Bool.false_eq_true, ite_false]
@@ -509,7 +516,7 @@ theorem ins_mem_placeable (d a : AvxReg .W512) (m : AddrExpr) (c : ConstExpr) :
 
 /-- Every `vinserti64x4` shape `insProved` admits: zmm registers, and a ymm register or a memory
 operand in scope as the 256-bit source. -/
-theorem vinserti64x4_proved (w : AvxWidth) (dst : AvxDst w) (a : AvxRegOrMem w) (b : AvxRegOrMem .W256)
+theorem vinserti64x4_proved (w : AvxWidth) (dst : AvxDst .W512) (a : AvxRegOrMem .W512) (b : AvxRegOrMem .W256)
     (c : ConstExpr) (h : insProved w dst a b = true) :
     MatchesSDM (.avx .W64 w (.vinserti64x4 dst a b c)) ∧ Placeable (.avx .W64 w (.vinserti64x4 dst a b c)) := by
   cases w <;> rcases dst with d | md <;> rcases a with x | ma <;> rcases b with y | mb <;>
@@ -519,7 +526,7 @@ theorem vinserti64x4_proved (w : AvxWidth) (dst : AvxDst w) (a : AvxRegOrMem w) 
 
 /-- `vinserti64x4` at a 32-bit address size: with a memory source in scope there (`avxMemIns?`), the
 zmm row at 64 bits with a `67`; every other shape has no rows. -/
-theorem vinserti64x4_32_proved (w : AvxWidth) (dst : AvxDst w) (a : AvxRegOrMem w) (b : AvxRegOrMem .W256)
+theorem vinserti64x4_32_proved (w : AvxWidth) (dst : AvxDst .W512) (a : AvxRegOrMem .W512) (b : AvxRegOrMem .W256)
     (c : ConstExpr) :
     MatchesSDM (.avx .W32 w (.vinserti64x4 dst a b c)) ∧ Placeable (.avx .W32 w (.vinserti64x4 dst a b c)) := by
   refine avx32_of_mem _ (avxMemIns? dst a b) (fun _ => rfl) fun m hm hs => ?_

@@ -83,11 +83,11 @@ def assemble(text: str, tmp: Path, pc: int, defs: str, numbers: bool = False) ->
 
 def gas_syntax(text: str) -> str:
     """`text` as GNU as wants it: an indirect `jmp` or `call` operand (a register or memory, so one
-    with a `%`) takes a `*`, which Kraken's printer leaves out (GAP-10). This script checks the
-    encoder, not the printer, so it adds it. An indirect operand without registers (an
-    absolute address) is a symbol `C{n}` here (`withSymbols`), where a direct target is a label
-    `L{n}`."""
-    m = re.fullmatch(r"(jmp|call) (.*%.*|C\d+)", text)
+    with a `%`) takes a `*`. Kraken's printer writes it (GAP-10, closed); this adds it to lines that
+    lack it, so that the check depends on the encoder, not the printer. An indirect operand without
+    registers (an absolute address) is a symbol `C{n}` here (`withSymbols`), where a direct target
+    is a label `L{n}`."""
+    m = re.fullmatch(r"(jmp|call) ([^*].*%.*|C\d+)", text)
     if m:
         return f"{m.group(1)} *{m.group(2)}"
     return evex_vmovdqa(text)

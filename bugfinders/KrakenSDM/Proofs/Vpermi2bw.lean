@@ -29,6 +29,12 @@ namespace KrakenSDM.Spec
 /-- The element size of `vpermi2w` (`q`) or `vpermi2b`. -/
 def bwC (q : Bool) : Nat := if q then 16 else 8
 
+/-- Kraken's `permute2` at the element size `bwC q`. -/
+theorem permute2N_bwC (q : Bool) {aw : AvxWidth} (idx a b : BitVec aw.bits) :
+    BitVec.permute2N (bwC q) idx a b =
+      BitVec.permute2 (if q then .W16 else .W8) idx a b (by cases q <;> cases aw <;> decide) := by
+  rw [permute2_eq_N]; cases q <;> rfl
+
 /-- Kraken's `vpermi2w` (`q`) or `vpermi2b`. -/
 def bwOp (q : Bool) {aw : AvxWidth} (d : AvxDst aw) (a b : AvxRegOrMem aw) : AvxOperation aw :=
   match q with
@@ -47,7 +53,7 @@ def bwFormM (q : Bool) (aw : AvxWidth) : FormName := (bwForms q).evexRM aw
 theorem Instr_PERMI2_m_bw (q : Bool) (aw : AvxWidth) (σ : St) (idx a b : BitVec aw.bits) (c : Instruction_Context)
     (md : Bits) :
     (Instr_PERMI2_m (bwC q : Int) (aw.bits : Int) ⟨aw.bits, idx⟩ (Isa.All_Ones 64) ⟨aw.bits, a⟩ ⟨aw.bits, b⟩ c md).run σ =
-      .ok (⟨aw.bits, BitVec.permute2 (bwC q) idx a b⟩, σ) := by
+      .ok (⟨aw.bits, BitVec.permute2N (bwC q) idx a b⟩, σ) := by
   cases q <;> cases aw
   · exact Instr_PERMI2_m_run σ 8 16 4 (by decide) rfl (by decide) idx a b c md
   · exact Instr_PERMI2_m_run σ 8 32 5 (by decide) rfl (by decide) idx a b c md
@@ -86,7 +92,7 @@ theorem evexBwRR_run (q : Bool) (aw : AvxWidth) (d a b : RegMm) (σ : St) (h : I
     (hl : dc.context.lock_prefix_present = false) (hw : dc.context.rex_w = Isa.bv 1 q.toNat)
     (he : dc.context.evex_prefix_present = true) (nip : BitVec 64) (hip : dc.ip = ⟨64, nip⟩) :
     (step (evexBwRR q aw dst src1 src2 dc)).run σ =
-      .ok ((), vexPost d ((BitVec.permute2 (bwC q) ((σ.zmm d.fin).setWidth aw.bits) ((σ.zmm a.fin).setWidth aw.bits)
+      .ok ((), vexPost d ((BitVec.permute2N (bwC q) ((σ.zmm d.fin).setWidth aw.bits) ((σ.zmm a.fin).setWidth aw.bits)
         ((σ.zmm b.fin).setWidth aw.bits)).setWidth 512) σ nip) := by
   have hτ := Inv_resetStep σ h
   have hvτ : VexOn (resetStep σ) := hv
@@ -161,8 +167,8 @@ theorem encode_bw_rr (q : Bool) (aw : AvxWidth) (d a b : AvxReg aw) (choice : Na
 theorem interp_bw_rr [Labels] (q : Bool) {aw : AvxWidth} (d a b : AvxReg aw) (st : MachineData)
     (p : Std.Rco Int64) (post : MachineState → Prop) :
     (Kraken.run (.avx .W64 aw (bwOp q (.avx d) (.avx a) (.avx b))) st p).All post ↔
-      post ⟨st.setAvxReg d (BitVec.permute2 (bwC q) (st.zmms.get d) (st.zmms.get a) (st.zmms.get b)), p.upper⟩ := by
-  cases q <;> exact Iff.rfl
+      post ⟨st.setAvxReg d (BitVec.permute2N (bwC q) (st.zmms.get d) (st.zmms.get a) (st.zmms.get b)), p.upper⟩ := by
+  rw [permute2N_bwC]; cases q <;> exact Iff.rfl
 
 /-- Kraken's `vpermi2b`/`vpermi2w` on registers matches Intel's spec, for all 32 registers at every
 vector length: each lane of the result is the lane of `src2 ++ src1` its index names, and both clear
@@ -188,7 +194,7 @@ theorem bw_rr_matches (q : Bool) (aw : AvxWidth) (d a b : AvxReg aw) :
     (by subst hdc; simp only [Enc.decodeE, ctxE, hW]) (by subst hdc; rfl) p.upper.toBitVec
     (by subst hdc; rw [← hu]; rfl)
   rw [hrel.zmm, hrel.zmm, hrel.zmm, zmms_get, zmms_get, zmms_get] at hstep
-  generalize hw : BitVec.permute2 (bwC q) (s₀.zmms.get d) (s₀.zmms.get a) (s₀.zmms.get b) = w at hstep
+  generalize hw : BitVec.permute2N (bwC q) (s₀.zmms.get d) (s₀.zmms.get a) (s₀.zmms.get b) = w at hstep
   obtain ⟨hV, hk⟩ := zmms_set aw d w s₀.zmms
   have hr := vex_rel d w s₀ σ p.upper _ hinv hrel _ hV hk
   have hrun : Sdm.runAtE e p.lower.toBitVec σ = .ok ((), vexPost d.base (w.setWidth 512) σ p.upper.toBitVec) := by
@@ -264,7 +270,7 @@ theorem evexBwMem_step (q : Bool) (aw : AvxWidth) (d a : RegMm) (σ : St) (h : I
 theorem evexBwMemTail_run (q : Bool) (aw : AvxWidth) (d : RegMm) (σ : St) (h : Inv σ) (hv : VexOn σ) (dst : Bits)
     (hd : Isa.Unsigned dst = (d.num : Int)) (dc : Decode) (nip : BitVec 64) (x y v : BitVec aw.bits) :
     (evexBwMemTail q aw dst ⟨aw.bits, x⟩ ⟨aw.bits, y⟩ dc nip ⟨aw.bits, v⟩).run (resetStep σ) =
-      .ok ((), vexPost d ((BitVec.permute2 (bwC q) x y v).setWidth 512) σ nip) := by
+      .ok ((), vexPost d ((BitVec.permute2N (bwC q) x y v).setWidth 512) σ nip) := by
   simp only [evexBwMemTail, run_bind, Outcome.bind, run_Next_IP_write, Instr_PERMI2_m_bw]
   rw [show ({ resetStep σ with nextIp := nip } : St) = popStart σ nip from rfl,
     wrW_run aw _ (popStart_inv σ _ h) hv d dst hd]
@@ -356,8 +362,9 @@ theorem interp_bw_mem [Labels] (q : Bool) (ad : Width) {aw : AvxWidth} (d a : Av
     (st : MachineData) (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.avx ad aw (bwOp q (.avx d) (.avx a) (.mem m))) st p).All post ↔
       ∃ i, Mem.loadInt st.dmem (memAddrA ad st.regs.get64 p.upper.toBitVec m dp) aw.bytes = some i ∧
-        post ⟨st.setAvxReg d (BitVec.permute2 (bwC q) (st.zmms.get d) (st.zmms.get a) (BitVec.ofInt aw.bits i)),
+        post ⟨st.setAvxReg d (BitVec.permute2N (bwC q) (st.zmms.get d) (st.zmms.get a) (BitVec.ofInt aw.bits i)),
           p.upper⟩ := by
+  simp only [permute2N_bwC]
   cases q <;>
   · simp only [bwOp, Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp,
       MachineData.setAvx, Kraken.Effects.All]
@@ -411,7 +418,7 @@ theorem bw_mem_matchesA {ad : Width} (had : AddrW ad) (q : Bool) (aw : AvxWidth)
       exact Logical_Mem_Read_faultW aw ⟨s₀, p.lower⟩ _ (Inv_resetStep σ hinv) (Rel_resetStep _ σ hrel) seg hseg
         A _ (by simp [hl])
   | some i =>
-    generalize hw : BitVec.permute2 (bwC q) (s₀.zmms.get d) (s₀.zmms.get a) (BitVec.ofInt aw.bits i) = w
+    generalize hw : BitVec.permute2N (bwC q) (s₀.zmms.get d) (s₀.zmms.get a) (BitVec.ofInt aw.bits i) = w
     obtain ⟨hV, hk⟩ := zmms_set aw d w s₀.zmms
     have hr := vex_rel d w s₀ σ p.upper _ hinv hrel _ hV hk
     refine ⟨True, false, fun _ => vexPost d.base (w.setWidth 512) σ p.upper.toBitVec,

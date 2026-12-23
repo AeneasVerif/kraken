@@ -2166,6 +2166,10 @@ theorem Avx3Forms.vshufps_ok : Avx3Forms.vshufps.Ok :=
   ⟨fun aw _ _ h => (by cases aw <;> cases h <;> exact ⟨rfl, rfl⟩), fun aw => (by cases aw <;> rfl),
     fun aw => (by cases aw <;> rfl)⟩
 
+theorem Avx3Forms.vpclmulqdq_ok : Avx3Forms.vpclmulqdq.Ok :=
+  ⟨fun aw _ _ h => (by cases aw <;> cases h <;> exact ⟨rfl, rfl⟩), fun aw => (by cases aw <;> rfl),
+    fun aw => (by cases aw <;> rfl)⟩
+
 theorem Avx3Forms.vpermi2d_ok : Avx3Forms.vpermi2d.Ok :=
   ⟨fun _ _ _ h => (by cases h), fun aw => (by cases aw <;> rfl), fun aw => (by cases aw <;> rfl)⟩
 
@@ -2177,6 +2181,11 @@ theorem Avx3Forms.vpermi2w_ok : Avx3Forms.vpermi2w.Ok :=
 
 theorem Avx3Forms.vpermi2b_ok : Avx3Forms.vpermi2b.Ok :=
   ⟨fun _ _ _ h => (by cases h), fun aw => (by cases aw <;> rfl), fun aw => (by cases aw <;> rfl)⟩
+
+theorem vpermForms_ok (n : Width) : (vpermForms n).Ok := by
+  cases n <;>
+    exact ⟨fun aw _ _ h => (by cases aw <;> cases h <;> exact ⟨rfl, rfl⟩), fun aw => (by cases aw <;> rfl),
+      fun aw => (by cases aw <;> rfl)⟩
 
 theorem vpunpckForms_ok (high : Bool) (n : Width) : (vpunpckForms high n).Ok := by
   cases high <;> cases n <;>
@@ -2312,6 +2321,48 @@ theorem vex3_encodable (F : Vex3Forms) (hF : F.Ok) (aw : AvxWidth) (dst : AvxDst
     (encodings i val).isEmpty = !(i.inScope && i.isEncodable val) := by
   rw [encodings_isEmpty, hrows, hs, he, vex3Rows_any F hF]
 
+theorem Vex3Forms.vpcmpeq_ok (n : Width) : (Vex3Forms.vpcmpeq n).Ok := by
+  cases n <;> exact ⟨rfl, rfl, rfl, rfl⟩
+
+/-- The SSE2 rows of `movd`/`movq` into an xmm register (`movToAvxRows`). -/
+theorem movToAvx_encodable (aw : AvxWidth) (n : Width) (d : AvxReg aw) (src : RegOrMem n) (val : Val) :
+    (encodings (.avx .W64 aw (.movToAvx n d src)) val).isEmpty =
+      !((Instr.avx .W64 aw (.movToAvx n d src)).inScope &&
+        (Instr.avx .W64 aw (.movToAvx n d src)).isEncodable val) := by
+  rw [encodings_isEmpty, show rows (.avx .W64 _ (.movToAvx n d src)) val = movToAvxRows _ n d src from rfl,
+    show (Instr.avx .W64 _ (.movToAvx n d src)).inScope = src.inScope from rfl,
+    show (Instr.avx .W64 aw (.movToAvx n d src)).isEncodable val = sseMovGprOk val aw n d src by cases aw <;> rfl]
+  rcases d with d | d | d <;> rcases src with (⟨r⟩ | _ | _ | _ | _) | m <;> (try cases n) <;>
+    simp only [movToAvxRows, sseMovGprOk, RegOrMem.inScope] <;> (try rfl)
+  all_goals by_cases hd : d.num < 16 <;> simp only [hd, ite_true, ite_false, decide_true, decide_false,
+    List.any_nil, List.any_cons, Bool.or_false, Bool.not_true, Bool.not_false, Bool.true_and,
+    Bool.false_and, Bool.and_false]
+  all_goals first
+    | rw [row0_encode_isSome val _ _ (by simp [Place.disjoint, Place.usesR, Place.usesB])]
+    | rw [row_encode_isSome val _ _ _ (by simp [Place.disjoint, Place.usesR, Place.usesB])]
+    | rw [row0_withRep_encode_isSome val _ _ _ (by simp [Place.disjoint, Place.usesR, Place.usesB])]
+  all_goals simp only [rexInfo, List.foldlM, RexInfo.add, Place.info]
+  all_goals first | rfl | (cases m.inScope <;> cases m.ok val <;> simp) | simp
+
+/-- The SSE2 rows of `movd`/`movq` out of an xmm register (`movFromAvxRows`). -/
+theorem movFromAvx_encodable (aw : AvxWidth) (n : Width) (dst : Dst n) (s : AvxReg aw) (val : Val) :
+    (encodings (.avx .W64 aw (.movFromAvx n dst s)) val).isEmpty =
+      !((Instr.avx .W64 aw (.movFromAvx n dst s)).inScope &&
+        (Instr.avx .W64 aw (.movFromAvx n dst s)).isEncodable val) := by
+  rw [encodings_isEmpty, show rows (.avx .W64 _ (.movFromAvx n dst s)) val = movFromAvxRows _ n dst s from rfl,
+    show (Instr.avx .W64 _ (.movFromAvx n dst s)).inScope = dst.inScope from rfl,
+    show (Instr.avx .W64 aw (.movFromAvx n dst s)).isEncodable val = sseMovGprOk val aw n s dst by cases aw <;> rfl]
+  rcases s with s | s | s <;> rcases dst with (⟨r⟩ | _ | _ | _ | _) | m <;> (try cases n) <;>
+    simp only [movFromAvxRows, sseMovGprOk, RegOrMem.inScope] <;> (try rfl)
+  all_goals by_cases hs : s.num < 16 <;> simp only [hs, ite_true, ite_false, decide_true, decide_false,
+    List.any_nil, List.any_cons, Bool.or_false, Bool.not_true, Bool.not_false, Bool.true_and,
+    Bool.false_and, Bool.and_false]
+  all_goals first
+    | rw [row0_encode_isSome val _ _ (by simp [Place.disjoint, Place.usesR, Place.usesB])]
+    | rw [row_encode_isSome val _ _ _ (by simp [Place.disjoint, Place.usesR, Place.usesB])]
+  all_goals simp only [rexInfo, List.foldlM, RexInfo.add, Place.info]
+  all_goals first | rfl | (cases m.inScope <;> cases m.ok val <;> simp) | simp
+
 theorem vpermi2w_encodable (aw : AvxWidth) (dst : AvxDst aw) (a b : AvxRegOrMem aw) (val : Val) :
     (encodings (.avx .W64 aw (.vpermi2 .W16 dst a b)) val).isEmpty =
       !((Instr.avx .W64 aw (.vpermi2 .W16 dst a b)).inScope && (Instr.avx .W64 aw (.vpermi2 .W16 dst a b)).isEncodable val) := by
@@ -2319,6 +2370,20 @@ theorem vpermi2w_encodable (aw : AvxWidth) (dst : AvxDst aw) (a b : AvxRegOrMem 
     show (Instr.avx .W64 aw (.vpermi2 .W16 dst a b)).inScope = (dst.inScope && a.inScope && b.inScope) from rfl,
     show (Instr.avx .W64 aw (.vpermi2 .W16 dst a b)).isEncodable val = vpadddOk val aw dst a b by cases aw <;> rfl,
     avx3Rows_any _ Avx3Forms.vpermi2w_ok _ (.inl rfl)]
+
+/-- `vperm`: `avx3Rows` of `vpermForms n` at the vector lengths it has (`permWidth`), none
+elsewhere. -/
+theorem vperm_encodable (n : Width) (aw : AvxWidth) (dst : AvxDst aw) (a b : AvxRegOrMem aw) (val : Val) :
+    (encodings (.avx .W64 aw (.vperm n dst a b)) val).isEmpty =
+      !((Instr.avx .W64 aw (.vperm n dst a b)).inScope && (Instr.avx .W64 aw (.vperm n dst a b)).isEncodable val) := by
+  rw [encodings_isEmpty, show rows (.avx .W64 aw (.vperm n dst a b)) val = vpermRows n aw dst a b from rfl,
+    show (Instr.avx .W64 aw (.vperm n dst a b)).inScope =
+      (permWidth n aw && dst.inScope && a.inScope && b.inScope) from rfl,
+    show (Instr.avx .W64 aw (.vperm n dst a b)).isEncodable val = vpadddOk val aw dst a b by cases aw <;> rfl,
+    vpermRows]
+  cases permWidth n aw
+  · rfl
+  · rw [if_pos rfl, avx3Rows_any _ (vpermForms_ok n) _ (.inl rfl), Bool.true_and]
 
 theorem vpermi2b_encodable (aw : AvxWidth) (dst : AvxDst aw) (a b : AvxRegOrMem aw) (val : Val) :
     (encodings (.avx .W64 aw (.vpermi2 .W8 dst a b)) val).isEmpty =
@@ -2368,6 +2433,26 @@ theorem vshufps_encodable (aw : AvxWidth) (dst : AvxDst aw) (a b : AvxRegOrMem a
     rcases dst with d | md <;> rcases a with x | ma <;> rcases b with y | mb <;>
       simp [vpadddOk, vpternlogdOk, ← hi]
 
+theorem vpclmulqdq_encodable (aw : AvxWidth) (dst : AvxDst aw) (a b : AvxRegOrMem aw) (c : ConstExpr) (val : Val) :
+    (encodings (.avx .W64 aw (.vpclmulqdq dst a b c)) val).isEmpty =
+      !((Instr.avx .W64 aw (.vpclmulqdq dst a b c)).inScope &&
+        (Instr.avx .W64 aw (.vpclmulqdq dst a b c)).isEncodable val) := by
+  rw [encodings_isEmpty, show rows (.avx .W64 aw (.vpclmulqdq dst a b c)) val = vpclmulqdqRows val aw dst a b c from rfl,
+    show (Instr.avx .W64 aw (.vpclmulqdq dst a b c)).inScope = (dst.inScope && a.inScope && b.inScope) from rfl,
+    show (Instr.avx .W64 aw (.vpclmulqdq dst a b c)).isEncodable val = vpternlogdOk val aw dst a b c by cases aw <;> rfl]
+  have hi := imm8Place_isSome val c
+  simp only [vpclmulqdqRows]
+  cases hp : imm8Place val c with
+  | none =>
+    rw [hp] at hi
+    rcases dst with d | md <;> rcases a with x | ma <;> rcases b with y | mb <;> simp [vpternlogdOk, ← hi]
+  | some ip =>
+    rw [hp] at hi
+    obtain ⟨bs, rfl⟩ := imm8Place_imm hp
+    rw [avx3Rows_any _ Avx3Forms.vpclmulqdq_ok _ (.inr ⟨bs, rfl⟩)]
+    rcases dst with d | md <;> rcases a with x | ma <;> rcases b with y | mb <;>
+      simp [vpadddOk, vpternlogdOk, ← hi]
+
 theorem vperm2i128_encodable (dst : AvxDst .W256) (a b : AvxRegOrMem .W256) (c : ConstExpr) (val : Val) :
     (encodings (.avx .W64 .W256 (.vperm2i128 dst a b c)) val).isEmpty =
       !((Instr.avx .W64 .W256 (.vperm2i128 dst a b c)).inScope &&
@@ -2401,7 +2486,7 @@ theorem vperm2i128_encodable (dst : AvxDst .W256) (a b : AvxRegOrMem .W256) (c :
       simp only [List.cons_append, List.nil_append] at this
       by_cases hd : d.num < 16 <;> by_cases hx : x.num < 16 <;> simp [hd, hx, this, ← hi]
 
-theorem vinserti64x4_encodable (aw : AvxWidth) (dst : AvxDst aw) (a : AvxRegOrMem aw) (b : AvxRegOrMem .W256)
+theorem vinserti64x4_encodable (aw : AvxWidth) (dst : AvxDst .W512) (a : AvxRegOrMem .W512) (b : AvxRegOrMem .W256)
     (c : ConstExpr) (val : Val) :
     (encodings (.avx .W64 aw (.vinserti64x4 dst a b c)) val).isEmpty =
       !((Instr.avx .W64 aw (.vinserti64x4 dst a b c)).inScope &&
@@ -3245,6 +3330,14 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
       case vmovdqa => exact vmovdqa_encodable _ _ _ _
       case vmovIn => exact vmovIn_encodable _ _ _ _ _
       case vmovOut => exact vmovOut_encodable _ _ _ _ _
+      case movToAvx => exact movToAvx_encodable _ _ _ _ _
+      case movFromAvx => exact movFromAvx_encodable _ _ _ _ _
+      case pcmpeq n dst src =>
+        cases n <;>
+        exact ps_encodable _ _ w dst src val (.avx .W64 w (.pcmpeq _ dst src)) rfl
+          (by rcases w with _ | _ | _ <;> rcases dst with (d | d | d) | md <;> rfl)
+      case vpcmpeq n dst a b =>
+        exact vex3_encodable _ (Vex3Forms.vpcmpeq_ok n) w dst a b val _ rfl rfl (by cases w <;> rfl)
       case vmovq => exact vmovq_encodable _ _ _ _
       case vpadd n _ _ _ => exact vpadd_encodable n _ _ _ _ _
       case vpsrl n _ _ c => exact vpsrl_encodable _ _ _ _ _ _
@@ -3269,6 +3362,7 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
         case W16 => exact vpermi2w_encodable _ _ _ _ _
         case W32 => exact vpermi2d_encodable _ _ _ _ _
         case W64 => exact vpermi2q_encodable _ _ _ _ _
+      case vperm => exact vperm_encodable _ _ _ _ _ _
       case vpunpckl => exact vpunpckl_encodable _ _ _ _ _ _
       case vpunpckh => exact vpunpckh_encodable _ _ _ _ _ _
       case vperm2i128 => cases w <;> first | exact vperm2i128_encodable _ _ _ _ _ | rfl
@@ -3277,8 +3371,9 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
       case vinserti64x4 => exact vinserti64x4_encodable _ _ _ _ _ _
       case vpror n _ _ _ =>
         cases n <;> first | exact vprord_encodable _ _ _ _ _ | exact vprorq_encodable _ _ _ _ _ | rfl
-      case palignr dst src c | pblendw dst src c | pshufd dst src c =>
+      case palignr dst src c | pblendw dst src c | pshufd dst src c | pclmulqdq dst src c =>
         exact sseImm_encodable _ _ w dst src c val _ rfl (by cases w <;> first | rfl | exact Bool.and_false _)
+      case vpclmulqdq => exact vpclmulqdq_encodable _ _ _ _ _ _
       all_goals rfl
     case W32 =>
       cases op
@@ -3411,6 +3506,13 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
         exact encodings32_isEmpty _ (.avx .W64 w (.pshufd dst src c)) (avxMem? dst src) val rfl rfl (by cases w <;> rfl)
           (inScope_of_avxMem32 dst src)
           (sseImm_encodable _ _ w dst src c val _ rfl (by cases w <;> first | rfl | exact Bool.and_false _))
+      case pclmulqdq dst src c =>
+        exact encodings32_isEmpty _ (.avx .W64 w (.pclmulqdq dst src c)) (avxMem? dst src) val rfl rfl
+          (by cases w <;> rfl) (inScope_of_avxMem32 dst src)
+          (sseImm_encodable _ _ w dst src c val _ rfl (by cases w <;> first | rfl | exact Bool.and_false _))
+      case vpclmulqdq dst a b c =>
+        exact encodings32_isEmpty _ (.avx .W64 w (.vpclmulqdq dst a b c)) (avxMem3? dst a b) val rfl rfl
+          (by cases w <;> rfl) (inScope_of_avxMem3 dst a b) (vpclmulqdq_encodable _ _ _ _ _ _)
       case vpadd n dst a b =>
         exact encodings32_isEmpty _ (.avx .W64 w (.vpadd n dst a b)) (avxMem3? dst a b) val rfl rfl
           (by cases w <;> rfl) (inScope_of_avxMem3 dst a b) (vpadd_encodable _ _ _ _ _ _)
@@ -3453,6 +3555,19 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
         case W8 =>
           exact encodings32_isEmpty _ (.avx .W64 w (.vpermi2 .W8 dst a b)) (avxMem3? dst a b) val rfl rfl
             (by cases w <;> rfl) (inScope_of_avxMem3 dst a b) (vpermi2b_encodable _ _ _ _ _)
+      case vperm n dst a b =>
+        have hs : (Instr.avx .W32 w (.vperm n dst a b)).inScope =
+            (permWidth n w && memInScope32 (avxMem3? dst a b)) := rfl
+        cases hp : permWidth n w
+        · rw [encodings_isEmpty, hs, hp, show rows (.avx .W32 w (.vperm n dst a b)) val =
+            rows32 (avxMem3? dst a b) (vpermRows n w dst a b) from rfl, vpermRows, hp]
+          simp [rows32_nil]
+        · exact encodings32_isEmpty _ (.avx .W64 w (.vperm n dst a b)) (avxMem3? dst a b) val rfl
+            (by rw [hs, hp, Bool.true_and]) (by cases w <;> rfl)
+            (fun h => by
+              show (permWidth n w && dst.inScope && a.inScope && b.inScope) = true
+              rw [hp, Bool.true_and]; exact inScope_of_avxMem3 dst a b h)
+            (vperm_encodable _ _ _ _ _ _)
       case vpunpckl n dst a b =>
         exact encodings32_isEmpty _ (.avx .W64 w (.vpunpckl n dst a b)) (avxMem3? dst a b) val rfl rfl
           (by cases w <;> rfl) (inScope_of_avxMem3 dst a b) (vpunpckl_encodable _ _ _ _ _ _)
@@ -3519,6 +3634,42 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
       case vmovOut n dst s =>
         exact encodings32_isEmpty _ (.avx .W64 w (.vmovOut n dst s)) dst.mem? val rfl rfl (by cases w <;> rfl)
           (inScope_of_memInScope32 dst) (vmovOut_encodable _ _ _ _ _)
+      case movToAvx n d src =>
+        exact encodings32_isEmpty _ (.avx .W64 w (.movToAvx n d src)) src.mem? val rfl rfl (by cases w <;> rfl)
+          (inScope_of_memInScope32 src) (movToAvx_encodable _ _ _ _ _)
+      case movFromAvx n dst s =>
+        exact encodings32_isEmpty _ (.avx .W64 w (.movFromAvx n dst s)) dst.mem? val rfl rfl (by cases w <;> rfl)
+          (inScope_of_memInScope32 dst) (movFromAvx_encodable _ _ _ _ _)
+      case pcmpeq n dst src =>
+        cases n
+        case W8 =>
+          exact encodings32_isEmpty _ (.avx .W64 w (.pcmpeq .W8 dst src)) (avxMem? dst src) val rfl rfl
+            (by cases w <;> rcases dst with (_ | _ | _) | _ <;> rcases src with (_ | _ | _) | _ <;> rfl)
+            (inScope_of_avxMem32 dst src)
+            (ps_encodable _ _ w dst src val _ rfl
+              (by rcases w with _ | _ | _ <;> rcases dst with (d | d | d) | md <;> rfl))
+        case W16 =>
+          exact encodings32_isEmpty _ (.avx .W64 w (.pcmpeq .W16 dst src)) (avxMem? dst src) val rfl rfl
+            (by cases w <;> rcases dst with (_ | _ | _) | _ <;> rcases src with (_ | _ | _) | _ <;> rfl)
+            (inScope_of_avxMem32 dst src)
+            (ps_encodable _ _ w dst src val _ rfl
+              (by rcases w with _ | _ | _ <;> rcases dst with (d | d | d) | md <;> rfl))
+        case W32 =>
+          exact encodings32_isEmpty _ (.avx .W64 w (.pcmpeq .W32 dst src)) (avxMem? dst src) val rfl rfl
+            (by cases w <;> rcases dst with (_ | _ | _) | _ <;> rcases src with (_ | _ | _) | _ <;> rfl)
+            (inScope_of_avxMem32 dst src)
+            (ps_encodable _ _ w dst src val _ rfl
+              (by rcases w with _ | _ | _ <;> rcases dst with (d | d | d) | md <;> rfl))
+        case W64 =>
+          exact encodings32_isEmpty _ (.avx .W64 w (.pcmpeq .W64 dst src)) (avxMem? dst src) val rfl rfl
+            (by cases w <;> rcases dst with (_ | _ | _) | _ <;> rcases src with (_ | _ | _) | _ <;> rfl)
+            (inScope_of_avxMem32 dst src)
+            (ps_encodable _ _ w dst src val _ rfl
+              (by rcases w with _ | _ | _ <;> rcases dst with (d | d | d) | md <;> rfl))
+      case vpcmpeq n dst a b =>
+        exact encodings32_isEmpty _ (.avx .W64 w (.vpcmpeq n dst a b)) (avxMem3? dst a b) val rfl rfl
+          (by cases w <;> rfl) (inScope_of_avxMem3 dst a b)
+          (vex3_encodable _ (Vex3Forms.vpcmpeq_ok n) w dst a b val _ rfl rfl (by cases w <;> rfl))
       all_goals rfl
     all_goals rfl
 

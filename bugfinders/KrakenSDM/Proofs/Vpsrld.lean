@@ -52,7 +52,7 @@ theorem Instr_PSRL_run_k (σ : St) (k : Nat) (x : BitVec (k * 32)) (c : BitVec 8
   congr 3
   apply BitVec.eq_of_getLsbD_eq
   intro j hj
-  rw [hb, BitVec.lanesMap, BitVec.ofLanes, getLsbD_laneFold (k * 32) 32 (by decide)]
+  rw [hb, BitVec.lanesMap, BitVec.ofLaneFn, getLsbD_laneFold (k * 32) 32 (by decide)]
   simp only [hj, decide_true, Bool.true_and, show j < 32 * k by omega, show j < 32 * (k * 32 / 32) by omega]
   rw [hs]
   simp only [Isa.Shift_Right_Logical, checked_eq, Int.toNat_natCast, BitVec.lane, psrlLane]
@@ -134,7 +134,7 @@ theorem interp_vpsrld128 [Labels] (d s : RegMm) (c : ConstExpr) (st : MachineDat
     (Kraken.run (.avx .W64 .W128 (.vpsrl .W32 (.avx (.xmm d)) (.avx (.xmm s)) (.imm8 c))) st p).All post ↔
       post ⟨st.setAvxReg (.xmm d)
         ((st.zmms.get (.xmm s)).lanesMap 32 (psrlLane (v.toBitVec.take 8).toNat)), p.upper⟩ := by
-  rw [← hv]; exact Iff.rfl
+  rw [← hv, lanesMap_eq_mapLanes32]; exact Iff.rfl
 
 /-- Kraken's `vpsrld xmm, xmm, imm8` matches Intel's spec, for `xmm0` to `xmm15` and every constant that
 fits a byte: both shift each dword right by the immediate's low byte (to zero from 32 up), and clear
@@ -223,7 +223,7 @@ theorem interp_vpsrld256 [Labels] (d s : RegMm) (c : ConstExpr) (st : MachineDat
     (Kraken.run (.avx .W64 .W256 (.vpsrl .W32 (.avx (.ymm d)) (.avx (.ymm s)) (.imm8 c))) st p).All post ↔
       post ⟨st.setAvxReg (.ymm d)
         ((st.zmms.get (.ymm s)).lanesMap 32 (psrlLane (v.toBitVec.take 8).toNat)), p.upper⟩ := by
-  rw [← hv]; exact Iff.rfl
+  rw [← hv, lanesMap_eq_mapLanes32]; exact Iff.rfl
 
 /-- Kraken's `vpsrld ymm, ymm, imm8` matches Intel's spec, for `ymm0` to `ymm15` and every constant that
 fits a byte: both shift each dword right by the immediate's low byte (to zero from 32 up), and clear

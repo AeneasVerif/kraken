@@ -84,10 +84,10 @@ theorem shufb_elem (w : Nat) (x y : BitVec w) (l n : Nat) (hn : n < 16) :
     rw [show ((I : Int) * 8).toNat = 8 * I by omega, decide_eq_true (by omega : 8 * I + j < 128), Bool.true_and]
     congr 1; omega
 
-/-- A spec loop that sets byte `i` of a 128-bit zero to `E i`, for `i < 16`, is `BitVec.ofLanes`. -/
+/-- A spec loop that sets byte `i` of a 128-bit zero to `E i`, for `i < 16`, is `BitVec.ofLaneFn`. -/
 theorem lane_of (E : Nat → Bits) (f : Nat → BitVec 8) (h : ∀ n < 16, (E n).v.setWidth 8 = f n) :
     (List.range 16).foldl (fun s (i : Nat) => Isa.setSlice s (((0 : Int) + i) * 8) 8 (E i)) (Isa.Zero 128) =
-      ⟨128, BitVec.ofLanes 128 8 f⟩ := by
+      ⟨128, BitVec.ofLaneFn 128 8 f⟩ := by
   have hf : (fun s (i : Nat) => Isa.setSlice s (((0 : Int) + i) * 8) 8 (E i)) =
       (fun s (i : Nat) => Isa.setSlice s (((0 : Int) + i) * 8) 8 ((fun z : Int => E z.toNat) ((0 : Int) + i))) := by
     funext s i; simp only [Int.zero_add, Int.toNat_natCast]
@@ -95,11 +95,11 @@ theorem lane_of (E : Nat → Bits) (f : Nat → BitVec 8) (h : ∀ n < 16, (E n)
   exact sliceFold_ofLanes (fun z => E z.toNat) f (fun n hn => by simp only [Int.toNat_natCast]; exact h n hn)
 
 /-- A spec loop that sets lane `l` of 128 bits of a `k * 128`-bit zero to bytes `16 * l` to
-`16 * l + 15` of `F` is `BitVec.ofLanes` of `F`. -/
+`16 * l + 15` of `F` is `BitVec.ofLaneFn` of `F`. -/
 theorem outer_of (k : Nat) (R : Nat → Bits) (F : Nat → BitVec 8)
-    (h : ∀ l < k, R l = ⟨128, BitVec.ofLanes 128 8 (fun n => F (16 * l + n))⟩) :
+    (h : ∀ l < k, R l = ⟨128, BitVec.ofLaneFn 128 8 (fun n => F (16 * l + n))⟩) :
     (List.range k).foldl (fun s (i : Nat) => Isa.setSlice s (((0 : Int) + i) * 128) 128 (R i))
-      (Isa.Zero ((k * 128 : Nat) : Int)) = ⟨k * 128, BitVec.ofLanes (k * 128) 8 F⟩ := by
+      (Isa.Zero ((k * 128 : Nat) : Int)) = ⟨k * 128, BitVec.ofLaneFn (k * 128) 8 F⟩ := by
   have hz : Isa.Zero ((k * 128 : Nat) : Int) = ⟨k * 128, 0#(k * 128)⟩ := by simp only [Isa.Zero, Int.toNat_natCast]; rfl
   have hf : (fun s (i : Nat) => Isa.setSlice s (((0 : Int) + i) * 128) 128 (R i)) =
       (fun s (i : Nat) => Isa.setSlice s (((0 : Int) + i) * 128) 128 ((fun z : Int => R z.toNat) ((0 : Int) + i))) := by
@@ -108,11 +108,11 @@ theorem outer_of (k : Nat) (R : Nat → Bits) (F : Nat → BitVec 8)
   rw [hz, hf, hv]
   congr 1
   apply BitVec.eq_of_getLsbD_eq; intro b hb'
-  rw [hb, BitVec.ofLanes, getLsbD_laneFold (k * 128) 8 (by decide)]
+  rw [hb, BitVec.ofLaneFn, getLsbD_laneFold (k * 128) 8 (by decide)]
   simp only [Int.toNat_natCast]
   rw [h (b / 128) (by omega)]
   dsimp only
-  rw [BitVec.setWidth_eq, BitVec.ofLanes, getLsbD_laneFold 128 8 (by decide),
+  rw [BitVec.setWidth_eq, BitVec.ofLaneFn, getLsbD_laneFold 128 8 (by decide),
     show 16 * (b / 128) + b % 128 / 8 = b / 8 by omega, show b % 128 % 8 = b % 8 by omega]
   simp only [hb', show b < 128 * k by omega, show b % 128 < 128 by omega,
     show b < 8 * (k * 128 / 8) by omega, decide_true, Bool.true_and]
@@ -122,7 +122,7 @@ theorem bind_pure_M {α β : Type} (x : α) (f : α → M β) : ((pure x : M α)
 /-- The spec's `SHUFB` loop at any multiple of 128 bits is Kraken's `shuffleBytes`. -/
 theorem Instr_SHUFB_run_k (σ : St) (k : Nat) (x y : BitVec (k * 128)) :
     (Instr_SHUFB_lanes 8 ((k * 128 : Nat) : Int) ⟨k * 128, x⟩ ⟨k * 128, y⟩).run σ =
-      .ok (⟨k * 128, x.shuffleBytes y⟩, σ) := by
+      .ok (⟨k * 128, x.shuffleBytesN y⟩, σ) := by
   have hp2 : ∀ (c : Prop) [Decidable c] (s : Bits) (a b : Int) (X Y : Bits),
       (if c then (pure (ForInStep.yield (Isa.setSlice s a b X)) : M (ForInStep Bits))
         else pure (ForInStep.yield (Isa.setSlice s a b Y))) =
@@ -149,7 +149,7 @@ up to 512 bits. -/
 theorem Instr_SHUFB_m_run_k (σ : St) (k : Nat) (hk4 : k ≤ 4) (old : Bits) (x y : BitVec (k * 128))
     (c : Instruction_Context) (md : Bits) :
     (Instr_SHUFB_lanes_m 8 ((k * 128 : Nat) : Int) old (Isa.All_Ones 64) ⟨k * 128, x⟩ ⟨k * 128, y⟩ c md).run σ =
-      .ok (⟨k * 128, x.shuffleBytes y⟩, σ) := by
+      .ok (⟨k * 128, x.shuffleBytesN y⟩, σ) := by
   have hp2 : ∀ (c : Prop) [Decidable c] (s : Bits) (a b : Int) (X Y : Bits),
       (if c then (pure (ForInStep.yield (Isa.setSlice s a b X)) : M (ForInStep Bits))
         else pure (ForInStep.yield (Isa.setSlice s a b Y))) =
@@ -178,6 +178,7 @@ theorem Instr_SHUFB_m_run_k (σ : St) (k : Nat) (hk4 : k ≤ 4) (old : Bits) (x 
 
 theorem Instr_SHUFB_aw (aw : AvxWidth) (σ : St) (x y : BitVec aw.bits) :
     (Instr_SHUFB_lanes 8 (aw.bits : Int) ⟨aw.bits, x⟩ ⟨aw.bits, y⟩).run σ = .ok (⟨aw.bits, x.shuffleBytes y⟩, σ) := by
+  rw [shuffleBytes_eq_N]
   cases aw
   · exact Instr_SHUFB_run_k σ 1 x y
   · exact Instr_SHUFB_run_k σ 2 x y
@@ -187,6 +188,7 @@ theorem Instr_SHUFB_m_aw (aw : AvxWidth) (σ : St) (old : Bits) (x y : BitVec aw
     (md : Bits) :
     (Instr_SHUFB_lanes_m 8 (aw.bits : Int) old (Isa.All_Ones 64) ⟨aw.bits, x⟩ ⟨aw.bits, y⟩ c md).run σ =
       .ok (⟨aw.bits, x.shuffleBytes y⟩, σ) := by
+  rw [shuffleBytes_eq_N]
   cases aw
   · exact Instr_SHUFB_m_run_k σ 1 (by decide) old x y c md
   · exact Instr_SHUFB_m_run_k σ 2 (by decide) old x y c md

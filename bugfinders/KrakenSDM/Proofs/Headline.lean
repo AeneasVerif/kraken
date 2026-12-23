@@ -122,7 +122,7 @@ theorem prord_of (w : AvxWidth) (dst : AvxDst w) (src : AvxRegOrMem w) (c : Cons
     (h : (dst.inScope && src.inScope && vprordOk val w dst src c) = true) : prordProved w dst src = true := by
   rcases dst with _ | _ <;> rcases src with _ | _ <;> simp_all [vprordOk, prordProved, AvxRegOrMem.inScope]
 
-theorem ins_of (w : AvxWidth) (dst : AvxDst w) (a : AvxRegOrMem w) (b : AvxRegOrMem .W256) (c : ConstExpr)
+theorem ins_of (w : AvxWidth) (dst : AvxDst .W512) (a : AvxRegOrMem .W512) (b : AvxRegOrMem .W256) (c : ConstExpr)
     (val : Val) (h : (dst.inScope && a.inScope && b.inScope && vinserti64x4Ok val w dst a b c) = true) :
     insProved w dst a b = true := by
   cases w <;> rcases dst with _ | _ <;> rcases a with _ | _ <;> rcases b with _ | _ <;>
@@ -133,6 +133,14 @@ theorem vpaddd_of (w : AvxWidth) (dst : AvxDst w) (a b : AvxRegOrMem w) (val : V
     vpadddProved w dst a b = true := by
   rcases dst with _ | _ <;> rcases a with _ | _ <;> rcases b with _ | _ <;>
     simp_all [vpadddOk, vpadddProved, AvxRegOrMem.inScope]
+
+/-- `vperm`: as `vpaddd`, at the vector lengths it has (`permWidth`). -/
+theorem vperm_of (n : Width) (w : AvxWidth) (dst : AvxDst w) (a b : AvxRegOrMem w) (val : Val)
+    (h : (permWidth n w && dst.inScope && a.inScope && b.inScope && vpadddOk val w dst a b) = true) :
+    (permWidth n w && vpadddProved w dst a b) = true := by
+  simp only [Bool.and_eq_true] at h ⊢
+  obtain ⟨⟨⟨⟨hp, hd⟩, ha⟩, hb⟩, hok⟩ := h
+  exact ⟨hp, vpaddd_of w dst a b val (by simp only [Bool.and_eq_true]; exact ⟨⟨⟨hd, ha⟩, hb⟩, hok⟩)⟩
 
 theorem vex3_of (w : AvxWidth) (dst : AvxDst w) (a b : AvxRegOrMem w) (val : Val)
     (h : (dst.inScope && a.inScope && b.inScope && vex3Ok val w dst a b) = true) :
@@ -159,6 +167,16 @@ theorem vmovOut_of (n : Width) (dst : Dst n) (s : AvxReg .W128) (val : Val)
     (h : (dst.inScope && vmovGprOk val .W128 n s dst) = true) : vmovOutProved n dst s = true := by
   cases s <;> rcases dst with (⟨r⟩ | _ | _ | _ | _) | m <;> (try cases n) <;>
     simp_all (config := {decide := true}) [vmovGprOk, vmovOutProved, RegOrMem.inScope]
+
+theorem sseMovIn_of (n : Width) (d : AvxReg .W128) (src : RegOrMem n) (val : Val)
+    (h : (src.inScope && sseMovGprOk val .W128 n d src) = true) : sseMovInProved n d src = true := by
+  cases d <;> rcases src with (⟨r⟩ | _ | _ | _ | _) | m <;> (try cases n) <;>
+    simp_all (config := {decide := true}) [sseMovGprOk, sseMovInProved, RegOrMem.inScope]
+
+theorem sseMovOut_of (n : Width) (dst : Dst n) (s : AvxReg .W128) (val : Val)
+    (h : (dst.inScope && sseMovGprOk val .W128 n s dst) = true) : sseMovOutProved n dst s = true := by
+  cases s <;> rcases dst with (⟨r⟩ | _ | _ | _ | _) | m <;> (try cases n) <;>
+    simp_all (config := {decide := true}) [sseMovGprOk, sseMovOutProved, RegOrMem.inScope]
 
 /-- `xmmShape`, at the one vector length the legacy SSE instructions have. -/
 def xmmShapeAt : (w : AvxWidth) → AvxDst w → AvxRegOrMem w → Bool
@@ -312,6 +330,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       case vpror n _ _ _ =>
         cases n <;> first | exact absurd h Bool.false_ne_true | exact (Bool.false_ne_true hx.symm).elim | exact scope_of h
       case vpermi2 => exact scope_of h
+      case vperm => exact scope_of h
       case vperm2i128 => cases w <;> first | exact absurd h Bool.false_ne_true | exact scope_of h
       case punpckl | punpckh | vpunpckl | vpunpckh => exact scope_of h
       case vpsrl | vpsll => exact scope_of h
@@ -319,6 +338,8 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       case vmovIn | vmovOut => exact scope_of h
       case vinserti64x4 => exact scope_of h
       case vmovaps | vmovdqa => exact scope_of h
+      case pclmulqdq | vpclmulqdq => exact scope_of h
+      case movToAvx | movFromAvx | pcmpeq | vpcmpeq => exact scope_of h
       all_goals exact absurd h Bool.false_ne_true
     case W64 =>
       cases op
@@ -336,12 +357,13 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
           have hs := psOk_of .W128 dst src (by rcases dst with (d | d | d) | md <;> rfl) h
           exact (by rcases dst with (d | d | d) | m <;> rcases src with (s | s | s) | m' <;> exact hs)
         all_goals exact (not_encodable (by rcases dst with (d | d | d) | md <;> rfl) h).elim
-      case palignr dst src c | pblendw dst src c | pshufd dst src c =>
+      case palignr dst src c | pblendw dst src c | pshufd dst src c | pclmulqdq dst src c =>
         have hs := sseImm_of w dst src c (by cases w <;> first | rfl | exact Bool.and_false _) h
         exact ofShape hs w dst src
       case movdqa dst src | movaps dst src | movups dst src | movdqu dst src =>
         have hs := movOk_of w dst src (by rcases w with _ | _ | _ <;> rcases dst with (d | d | d) | md <;> rfl) h
         exact ofShape hs w dst src
+      case vpclmulqdq dst a b c => cases w <;> exact tern_of _ dst a b c val h
       case vmovdqu dst src => cases w <;> exact evexMov_of _ dst src val h
       case vmovaps dst src | vmovdqa dst src => cases w <;> exact evexMov_of _ dst src val h
       case vmovups dst src | vmovdqu32 dst src | vmovdqa32 dst src => cases w <;> exact evexMov_of _ dst src val h
@@ -353,6 +375,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       case vpadd _ dst a b => cases w <;> exact vpaddd_of _ dst a b val h
       case vpshufb dst a b => cases w <;> exact vpaddd_of _ dst a b val h
       case vpermi2 n dst a b => cases n <;> cases w <;> exact vpaddd_of _ dst a b val h
+      case vperm n dst a b => cases w <;> exact vperm_of n _ dst a b val h
       case vperm2i128 dst a b c => cases w <;> first | exact absurd h Bool.false_ne_true | exact vperm2i128_of dst a b c val h
       case punpckl n dst src | punpckh n dst src =>
         have hs := psOk_of w dst src (by rcases w with _ | _ | _ <;> rcases dst with (d | d | d) | md <;> rfl) h
@@ -379,7 +402,25 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
         rcases d with d | d | d <;> rcases s with s | s | s
         all_goals first | rfl | exact (not_encodable rfl h).elim
       case vzeroupper => cases w <;> rfl
-      case vinserti64x4 dst a b c => cases w <;> exact ins_of _ dst a b c val h
+      case vinserti64x4 dst a b c =>
+        cases w
+        case W128 => exact ins_of .W128 dst a b c val h
+        case W256 => exact ins_of .W256 dst a b c val h
+        case W512 => exact ins_of .W512 dst a b c val h
+      case vpcmpeq _ dst a b => cases w <;> exact vex3_of _ dst a b val h
+      case pcmpeq _ dst src =>
+        have hs := psOk_of w dst src (by rcases w with _ | _ | _ <;> rcases dst with (d | d | d) | md <;> rfl) h
+        exact ofShape hs w dst src
+      case movToAvx n d src =>
+        cases w
+        case W128 => exact sseMovIn_of n d src val h
+        all_goals rcases d with _ | d | d <;> cases n <;> rcases src with _ | _ <;>
+          exact (not_encodable rfl h).elim
+      case movFromAvx n dst s =>
+        cases w
+        case W128 => exact sseMovOut_of n dst s val h
+        all_goals rcases s with _ | s | s <;> cases n <;> rcases dst with _ | _ <;>
+          exact (not_encodable rfl h).elim
       all_goals exact absurd h Bool.false_ne_true
     all_goals exact absurd h Bool.false_ne_true
 

@@ -97,7 +97,7 @@ theorem Instr_PERM2x128_run (σ : St) (x y : BitVec 256) (imm : BitVec 8) :
   simp only [run_pure, Outcome.bind]
   congr 3
   apply BitVec.eq_of_getLsbD_eq; intro j hj
-  rw [hb, permute2Halves_pick2, ofBitVec128x2_eq, BitVec.ofLanes, getLsbD_laneFold 256 128 (by decide)]
+  rw [hb, permute2Halves_pick2, ofBitVec128x2_eq, BitVec.ofLaneFn, getLsbD_laneFold 256 128 (by decide)]
   have hq : j / 128 < 2 := by omega
   rw [p2r_eq x y imm _ hq]
   simp only [hj, decide_true, Bool.true_and]

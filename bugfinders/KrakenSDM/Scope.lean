@@ -50,15 +50,16 @@ def _root_.Kraken.X64.AvxOperation.memOperands {w} : AvxOperation w → List Add
   | .movdqu d s | .movdqa d s | .padd _ d s | .pshufb d s | .pand d s | .pandn d s | .por d s
   | .pxor d s | .punpckl _ d s | .punpckh _ d s | .pshufd d s _ | .palignr d s _ | .pblendw d s _
   | .vmovdqu d s | .sha256rnds2 d s | .sha256msg1 d s | .sha256msg2 d s | .vmovdqu32 d s
-  | .vmovdqa32 d s | .vpror _ d s _ => d.mem?.toList ++ s.mem?.toList
+  | .vmovdqa32 d s | .vpror _ d s _ | .pcmpeq _ d s | .pclmulqdq d s _ => d.mem?.toList ++ s.mem?.toList
   | .vpadd _ d a b | .vpternlogd d a b _ | .vpshufb d a b | .vshufps d a b _ | .vpermi2 _ d a b
   | .vpand d a b | .vpandn d a b | .vpor d a b | .vpxor d a b | .vpunpckl _ d a b
-  | .vpunpckh _ d a b | .vperm2i128 d a b _ => d.mem?.toList ++ a.mem?.toList ++ b.mem?.toList
+  | .vpunpckh _ d a b | .vperm2i128 d a b _ | .vpcmpeq _ d a b | .vperm _ d a b
+  | .vpclmulqdq d a b _ => d.mem?.toList ++ a.mem?.toList ++ b.mem?.toList
   | .vinserti64x4 d a b _ => d.mem?.toList ++ a.mem?.toList ++ b.mem?.toList
   | .psll _ d c | .psrl _ d c => c.mem?.toList ++ d.mem?.toList
   | .vpsll _ d s c | .vpsrl _ d s c => c.mem?.toList ++ d.mem?.toList ++ s.mem?.toList
-  | .vmovIn _ _ s => s.mem?.toList
-  | .vmovOut _ d _ => d.mem?.toList
+  | .vmovIn _ _ s | .movToAvx _ _ s => s.mem?.toList
+  | .vmovOut _ d _ | .movFromAvx _ d _ => d.mem?.toList
   | .vmovq _ _ | .vzeroupper => []
 
 /-- The memory operand a `67` prefix (a 32-bit address size) applies to: the one the operation's
@@ -85,15 +86,16 @@ def _root_.Kraken.X64.AvxOperation.mem32? {w} : AvxOperation w → Option AddrEx
   | .movdqu d s | .movdqa d s | .padd _ d s | .pshufb d s | .pand d s | .pandn d s | .por d s
   | .pxor d s | .punpckl _ d s | .punpckh _ d s | .pshufd d s _ | .palignr d s _ | .pblendw d s _
   | .vmovdqu d s | .sha256rnds2 d s | .sha256msg1 d s | .sha256msg2 d s | .vmovdqu32 d s
-  | .vmovdqa32 d s | .vpror _ d s _ => avxMem? d s
+  | .vmovdqa32 d s | .vpror _ d s _ | .pcmpeq _ d s | .pclmulqdq d s _ => avxMem? d s
   | .vpadd _ d a b | .vpternlogd d a b _ | .vpshufb d a b | .vshufps d a b _ | .vpermi2 _ d a b
   | .vpand d a b | .vpandn d a b | .vpor d a b | .vpxor d a b | .vpunpckl _ d a b
-  | .vpunpckh _ d a b | .vperm2i128 d a b _ => avxMem3? d a b
+  | .vpunpckh _ d a b | .vperm2i128 d a b _ | .vpcmpeq _ d a b | .vperm _ d a b
+  | .vpclmulqdq d a b _ => avxMem3? d a b
   | .vinserti64x4 d a b _ => avxMemIns? d a b
   | .psll _ d c | .psrl _ d c => psShiftMem? d c
   | .vpsll _ d s c | .vpsrl _ d s c => vshiftMem? d s c
-  | .vmovIn _ _ s => s.mem?
-  | .vmovOut _ d _ => d.mem?
+  | .vmovIn _ _ s | .movToAvx _ _ s => s.mem?
+  | .vmovOut _ d _ | .movFromAvx _ d _ => d.mem?
   | .vmovq _ _ | .vzeroupper => none
 
 /-! ## The ledger
@@ -122,6 +124,11 @@ def _root_.Kraken.X64.Operation.unmapped {w} : Operation w → Bool
   | .prefetch _ _ => true
   | _ => false
 
+/-- **Gap** (GAPS.md, index, "Not mapped"). Vector constructors whose spec forms are not connected
+yet, so they have no encoder rows (`.unmapped`): none at present. -/
+def _root_.Kraken.X64.AvxOperation.unmapped {w} : AvxOperation w → Bool
+  | _ => false
+
 /-- **No encoding** (GAPS.md, index, "Not mapped"). Lane widths with no instruction: byte lanes of
 the packed shifts (`psllb`, `vpsrlb`: no such mnemonic; the spec's AVX10.2 byte shifts are EVEX
 only, and the toolchain rejects them), and `vpror` at byte and word lanes (AVX-512 has `vprord` and
@@ -131,9 +138,12 @@ def _root_.Kraken.X64.AvxOperation.noLane {w} : AvxOperation w → Bool
   | .vpror .W8 _ _ _ | .vpror .W16 _ _ _ => true
   | _ => false
 
-/-- **No encoding** (GAPS.md, index, "Not mapped"). `vperm2i128` other than on ymm registers. -/
+/-- **No encoding** (GAPS.md, index, "Not mapped"). `vperm2i128` other than on ymm registers, and
+`vperm` at doubleword and quadword lanes on xmm registers (`permWidth`: `vpermd` and `vpermq` have
+no xmm form). -/
 def _root_.Kraken.X64.AvxOperation.noWidth : (w : AvxWidth) → AvxOperation w → Bool
   | .W128, .vperm2i128 .. | .W512, .vperm2i128 .. => true
+  | w, .vperm n .. => !permWidth n w
   | _, _ => false
 
 /-- **No encoding** (`AddrExpr.inScope`). At a 64-bit address size, a memory operand with `rip` as
@@ -182,8 +192,9 @@ def _root_.Kraken.X64.Instr.knownGap : Instr → Bool
     op.unmapped ||                                          -- gap: `prefetch`
     addrGap op.memOperands op.usesAddrSize op.mem32? aw     -- by address size, above
   | .avx aw w op =>
+    op.unmapped ||                                          -- gap: kraken#393, #395
     op.noLane ||                                            -- no encoding: byte lanes, `vprorb/w`
-    op.noWidth w ||                                         -- no encoding: `vperm2i128` on xmm/zmm
+    op.noWidth w ||                                         -- no encoding: `vperm2i128`, `vpermd/q` on xmm
     addrGap op.memOperands false op.mem32? aw               -- by address size, above
 
 end KrakenSDM.Spec

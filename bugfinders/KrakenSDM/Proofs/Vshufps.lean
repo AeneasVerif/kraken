@@ -126,13 +126,13 @@ theorem extract_imm (imm : BitVec 8) (d : Nat) : (imm.extractLsb' (2 * d) 2).toN
 
 /-- #321's `shuffleDwordPairs` is the earlier per-dword form. -/
 theorem shuffleDwordPairs_eq_lanes {w : Nat} (h : w % 128 = 0) (a b : BitVec w) (imm : BitVec 8) :
-    a.shuffleDwordPairs b imm = BitVec.ofLanes w 32 fun i =>
+    a.shuffleDwordPairsN b imm = BitVec.ofLaneFn w 32 fun i =>
       let pick := 4 * (i / 4) + (imm.toNat >>> (2 * (i % 4))) % 4
       if i % 4 < 2 then a.lane 32 pick else b.lane 32 pick := by
   apply BitVec.eq_of_getLsbD_eq
   intro j hj
-  unfold BitVec.shuffleDwordPairs
-  rw [BitVec.ofLanes, BitVec.ofLanes, getLsbD_laneFold w 128 (by decide), getLsbD_laneFold w 32 (by decide)]
+  unfold BitVec.shuffleDwordPairsN
+  rw [BitVec.ofLaneFn, BitVec.ofLaneFn, getLsbD_laneFold w 128 (by decide), getLsbD_laneFold w 32 (by decide)]
   simp only [hj, decide_true, Bool.true_and, show j < 128 * (w / 128) by omega, show j < 32 * (w / 32) by omega]
   rw [getLsbD_ofBitVec32x4 _ _ _ _ _ (Nat.mod_lt _ (by decide))]
   have hd : j % 128 / 32 = j / 32 % 4 := by omega
@@ -151,7 +151,7 @@ theorem shuffleDwordPairs_eq_lanes {w : Nat} (h : w % 128 = 0) (a b : BitVec w) 
 theorem shufp_fold (k : Nat) (x y : BitVec (k * 128)) (imm : BitVec 8) :
     (List.range k).foldl (fun s (lane : Nat) => Isa.setSlice s (((0 : Int) + (lane : Int)) * 128) 128
       (shufpLane x y imm ((0 : Int) + (lane : Int)))) (⟨k * 128, 0#(k * 128)⟩ : Bits) =
-      ⟨k * 128, x.shuffleDwordPairs y imm⟩ := by
+      ⟨k * 128, x.shuffleDwordPairsN y imm⟩ := by
   obtain ⟨v, hv, hb⟩ := getLsbD_sliceFold (k * 128) 128 (by decide) 128 rfl (shufpLane x y imm) k
   rw [hv]
   congr 1
@@ -162,7 +162,7 @@ theorem shufp_fold (k : Nat) (x y : BitVec (k * 128)) (imm : BitVec 8) :
   rw [hu]
   simp only [hbk, show b < 128 * k by omega, decide_true, Bool.true_and, BitVec.setWidth_eq,
     hub (b % 128) (Nat.mod_lt _ (by decide))]
-  rw [shuffleDwordPairs_eq_lanes (Nat.mul_mod_left k 128), BitVec.ofLanes,
+  rw [shuffleDwordPairs_eq_lanes (Nat.mul_mod_left k 128), BitVec.ofLaneFn,
     getLsbD_laneFold (k * 128) 32 (by decide)]
   simp only [hbk, show b < 32 * (k * 128 / 32) by omega, decide_true, Bool.true_and, shufpsElem]
   rw [show b % 128 / 32 = b / 32 % 4 by omega, show b / 32 / 4 = b / 128 by omega,
@@ -171,7 +171,7 @@ theorem shufp_fold (k : Nat) (x y : BitVec (k * 128)) (imm : BitVec 8) :
 
 theorem Instr_SHUFP_lanes_run (σ : St) (k : Nat) (x y : BitVec (k * 128)) (imm : BitVec 8) :
     (Instr_SHUFP_lanes 32 ((k * 128 : Nat) : Int) ⟨k * 128, x⟩ ⟨k * 128, y⟩ ⟨8, imm⟩).run σ =
-      .ok (⟨k * 128, x.shuffleDwordPairs y imm⟩, σ) := by
+      .ok (⟨k * 128, x.shuffleDwordPairsN y imm⟩, σ) := by
   have hd : Isa.div ((k * 128 : Nat) : Int) 128 = .ok (k : Int) := by
     simp only [Isa.div]; rw [ite_eq_left (by omega)]; congr 1; omega
   have hd4 : Isa.div 128 32 = .ok 4 := rfl
@@ -205,7 +205,7 @@ theorem Instr_SHUFP_lanes_run (σ : St) (k : Nat) (x y : BitVec (k * 128)) (imm 
 theorem Instr_SHUFP_lanes_m_ones (σ : St) (k : Nat) (hk : k ≤ 16) (old : Bits) (x y : BitVec (k * 128))
     (imm : BitVec 8) (c : Instruction_Context) (md : Bits) :
     (Instr_SHUFP_lanes_m 32 ((k * 128 : Nat) : Int) old (Isa.All_Ones 64) ⟨k * 128, x⟩ ⟨k * 128, y⟩ ⟨8, imm⟩ c md).run σ =
-      .ok (⟨k * 128, x.shuffleDwordPairs y imm⟩, σ) := by
+      .ok (⟨k * 128, x.shuffleDwordPairsN y imm⟩, σ) := by
   have hd : Isa.div ((k * 128 : Nat) : Int) 128 = .ok (k : Int) := by
     simp only [Isa.div]; rw [ite_eq_left (by omega)]; congr 1; omega
   have hd4 : Isa.div 128 32 = .ok 4 := rfl
@@ -249,6 +249,7 @@ theorem Instr_SHUFP_lanes_m_aw (aw : AvxWidth) (σ : St) (old : Bits) (x y : Bit
     (c : Instruction_Context) (md : Bits) :
     (Instr_SHUFP_lanes_m 32 (aw.bits : Int) old (Isa.All_Ones 64) ⟨aw.bits, x⟩ ⟨aw.bits, y⟩ ⟨8, imm⟩ c md).run σ =
       .ok (⟨aw.bits, x.shuffleDwordPairs y imm⟩, σ) := by
+  rw [shuffleDwordPairs_eq_N]
   cases aw
   · exact Instr_SHUFP_lanes_m_ones σ 1 (by decide) old x y imm c md
   · exact Instr_SHUFP_lanes_m_ones σ 2 (by decide) old x y imm c md
@@ -719,6 +720,7 @@ theorem shufps_mem_placeableE (aw : AvxWidth) (d a : AvxReg aw) (m : AddrExpr) (
 theorem Instr_SHUFP_lanes_aw (aw : AvxWidth) (σ : St) (x y : BitVec aw.bits) (imm : BitVec 8) :
     (Instr_SHUFP_lanes 32 (aw.bits : Int) ⟨aw.bits, x⟩ ⟨aw.bits, y⟩ ⟨8, imm⟩).run σ =
       .ok (⟨aw.bits, x.shuffleDwordPairs y imm⟩, σ) := by
+  rw [shuffleDwordPairs_eq_N]
   cases aw
   · exact Instr_SHUFP_lanes_run σ 1 x y imm
   · exact Instr_SHUFP_lanes_run σ 2 x y imm

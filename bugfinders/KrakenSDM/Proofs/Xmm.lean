@@ -234,7 +234,7 @@ theorem packedBinOp_128_32 (op : BitVec 32 → BitVec 32 → BitVec 32) (x y : B
       BitVec.setWidth 128 ((BitVec.setWidth 96 ((BitVec.setWidth 64 ((op (x.extractLsb' 96 32) (y.extractLsb' 96 32)).append
         (op (x.extractLsb' 64 32) (y.extractLsb' 64 32)))).append (op (x.extractLsb' 32 32) (y.extractLsb' 32 32)))).append
         (op (x.extractLsb' 0 32) (y.extractLsb' 0 32))) := by
-  simp only [BitVec.lanesBinOp, BitVec.ofLanes, BitVec.lane, Nat.reduceDiv, List.range_succ, List.range_zero,
+  simp only [BitVec.lanesBinOp, BitVec.ofLaneFn, BitVec.lane, Nat.reduceDiv, List.range_succ, List.range_zero,
     List.nil_append, List.cons_append, List.foldl_cons, List.foldl_nil, Nat.reduceMul]
   apply BitVec.eq_of_getLsbD_eq
   intro i hi

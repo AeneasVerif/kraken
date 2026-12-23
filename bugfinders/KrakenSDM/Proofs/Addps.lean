@@ -257,7 +257,7 @@ theorem interp_ps_rr [Labels] (h : PsOp k f op rr rm) (d s : RegMm) (st : Machin
     (Kraken.run (.avx .W64 .W128 (k (.avx (.xmm d)) (.avx (.xmm s)))) st p).All post ↔
       post ⟨st.setAvxLegacyReg (.xmm d)
         (BitVec.lanesBinOp 32 (sseBinOp f) (st.zmms.get (.xmm d)) (st.zmms.get (.xmm s))), p.upper⟩ := by
-  cases h <;> exact Iff.rfl
+  rw [lanesBinOp_eq_packedBinOp32]; cases h <;> exact Iff.rfl
 
 /-- Kraken's `addps xmm, m128` and `subps xmm, m128`: the address must be 16-byte aligned and the
 load must succeed. -/
@@ -268,6 +268,7 @@ theorem interp_ps_rm [Labels] (aw : Width) (h : PsOp k f op rr rm) (d : RegMm) (
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some i ∧
         post ⟨st.setAvxLegacyReg (.xmm d)
           (BitVec.lanesBinOp 32 (sseBinOp f) (st.zmms.get (.xmm d)) (BitVec.ofInt 128 i)), p.upper⟩ := by
+  simp only [lanesBinOp_eq_packedBinOp32]
   cases h
   all_goals
     simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Kraken.Effects.All]

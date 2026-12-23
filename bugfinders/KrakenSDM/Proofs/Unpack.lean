@@ -8,10 +8,10 @@ open Kraken.X64
 # The spec's unpack loops
 
 The spec's `UNPCKL`/`UNPCKH` lane loops (`Instr_UNPCKL_lanes`, `Instr_UNPCKH_lanes`) at elements of
-`c` bits (8, 16, 32 or 64) and any multiple of 128 bits are Kraken's `BitVec.unpack c false`/`true`
-(`Instr_UNPCKL_run_k`, `Instr_UNPCKH_run_k`): in each 16-byte block, the elements of the low (or
-high) half of `x` and `y` interleaved, those of `x` in the even lanes. With `k0` the masked loops of
-the EVEX forms are the same (`Instr_UNPCKL_m_run_k`, `Instr_UNPCKH_m_run_k`). The `_aw` forms state
+`c` bits (8, 16, 32 or 64) and any multiple of 128 bits are `BitVec.unpackN c false`/`true`, Kraken's
+`BitVec.unpack` at any width (`unpack_eq_N`) (`Instr_UNPCKL_run_k`, `Instr_UNPCKH_run_k`): in each
+16-byte block, the elements of the low (or high) half of `x` and `y` interleaved, those of `x` in
+the even lanes. With `k0` the masked loops of the EVEX forms are the same (`Instr_UNPCKL_m_run_k`, `Instr_UNPCKH_m_run_k`). The `_aw` forms state
 them at a Kraken `Width` and `AvxWidth`.
 -/
 
@@ -64,11 +64,11 @@ theorem isEven_nat (n : Nat) : Isa.Is_Even (n : Int) = (n % 2 == 0) := by
   · simp [h]; omega
 
 /-- A spec loop that sets lane `i` of `c` bits of a 128-bit zero to `E i`, for `i < 2 * h`
-(`c * h = 64`), is `BitVec.ofLanes`. -/
+(`c * h = 64`), is `BitVec.ofLaneFn`. -/
 theorem lane_of_c (c h : Nat) (hch : c * h = 64) (E : Nat → Bits) (f : Nat → BitVec c)
     (hE : ∀ n < 2 * h, (E n).v.setWidth c = f n) :
     (List.range (2 * h)).foldl (fun s (i : Nat) => Isa.setSlice s (((0 : Int) + i) * (c : Int)) (c : Int) (E i))
-      (Isa.Zero 128) = ⟨128, BitVec.ofLanes 128 c f⟩ := by
+      (Isa.Zero 128) = ⟨128, BitVec.ofLaneFn 128 c f⟩ := by
   have hc := c_pos hch
   have h2 := c_two_h hch
   have hz : Isa.Zero 128 = ⟨128, 0#128⟩ := rfl
@@ -80,16 +80,16 @@ theorem lane_of_c (c h : Nat) (hch : c * h = 64) (E : Nat → Bits) (f : Nat →
   congr 1
   apply BitVec.eq_of_getLsbD_eq; intro b hb'
   have h128 : 128 / c = 2 * h := Nat.div_eq_of_eq_mul_left hc (by rw [Nat.mul_comm]; exact h2.symm)
-  rw [hb, BitVec.ofLanes, h128, getLsbD_laneFold 128 c hc]
+  rw [hb, BitVec.ofLaneFn, h128, getLsbD_laneFold 128 c hc]
   simp only [Int.toNat_natCast]
   rw [hE (b / c) (Nat.div_lt_of_lt_mul (by omega))]
 
 /-- A spec loop that sets lane `l` of 128 bits of a `k * 128`-bit zero to lanes `2 * h * l` to
-`2 * h * l + 2 * h - 1` of `c` bits of `F` is `BitVec.ofLanes` of `F`. -/
+`2 * h * l + 2 * h - 1` of `c` bits of `F` is `BitVec.ofLaneFn` of `F`. -/
 theorem outer_of_c (c h : Nat) (hch : c * h = 64) (k : Nat) (R : Nat → Bits) (F : Nat → BitVec c)
-    (hR : ∀ l < k, R l = ⟨128, BitVec.ofLanes 128 c (fun n => F (2 * h * l + n))⟩) :
+    (hR : ∀ l < k, R l = ⟨128, BitVec.ofLaneFn 128 c (fun n => F (2 * h * l + n))⟩) :
     (List.range k).foldl (fun s (i : Nat) => Isa.setSlice s (((0 : Int) + i) * 128) 128 (R i))
-      (Isa.Zero ((k * 128 : Nat) : Int)) = ⟨k * 128, BitVec.ofLanes (k * 128) c F⟩ := by
+      (Isa.Zero ((k * 128 : Nat) : Int)) = ⟨k * 128, BitVec.ofLaneFn (k * 128) c F⟩ := by
   have hc := c_pos hch
   have h2 := c_two_h hch
   have hz : Isa.Zero ((k * 128 : Nat) : Int) = ⟨k * 128, 0#(k * 128)⟩ := by simp only [Isa.Zero, Int.toNat_natCast]; rfl
@@ -103,11 +103,11 @@ theorem outer_of_c (c h : Nat) (hch : c * h = 64) (k : Nat) (R : Nat → Bits) (
   have hck : c * (2 * h * k) = k * 128 := by rw [← Nat.mul_assoc, h2, Nat.mul_comm]
   have hkc : k * 128 / c = 2 * h * k := Nat.div_eq_of_eq_mul_left hc (by rw [Nat.mul_comm _ c, ← hck])
   have h128 : 128 / c = 2 * h := Nat.div_eq_of_eq_mul_left hc (by rw [Nat.mul_comm]; exact h2.symm)
-  rw [hb, BitVec.ofLanes, hkc, getLsbD_laneFold (k * 128) c hc]
+  rw [hb, BitVec.ofLaneFn, hkc, getLsbD_laneFold (k * 128) c hc]
   simp only [Int.toNat_natCast]
   rw [hR (b / 128) (by omega)]
   dsimp only
-  rw [BitVec.setWidth_eq, BitVec.ofLanes, h128, getLsbD_laneFold 128 c hc]
+  rw [BitVec.setWidth_eq, BitVec.ofLaneFn, h128, getLsbD_laneFold 128 c hc]
   have e1 : 2 * h * (b / 128) + b % 128 / c = b / c := by
     have hb2 : b = c * (2 * h * (b / 128)) + b % 128 := by
       rw [← Nat.mul_assoc, h2]; exact (Nat.div_add_mod b 128).symm
@@ -122,9 +122,9 @@ def unpackLane (c h : Nat) (high : Bool) {w : Nat} (x y : BitVec w) (i : Nat) : 
   (if i % 2 == 0 then x else y).lane c (2 * h * (i / (2 * h)) + (if high then h else 0) + i % (2 * h) / 2)
 
 theorem unpack_eq (c h : Nat) (hch : c * h = 64) (high : Bool) {w : Nat} (x y : BitVec w) :
-    BitVec.unpack c high x y = BitVec.ofLanes w c (unpackLane c h high x y) := by
+    BitVec.unpackN c high x y = BitVec.ofLaneFn w c (unpackLane c h high x y) := by
   have h64 : 64 / c = h := Nat.div_eq_of_eq_mul_left (c_pos hch) (by rw [Nat.mul_comm]; exact hch.symm)
-  simp only [BitVec.unpack, h64]
+  simp only [BitVec.unpackN, h64]
   rfl
 
 theorem slice_lane (c h : Nat) (hch : c * h = 64) {w : Nat} (x : BitVec w) (l j : Nat) (hj : j < 2 * h) :
@@ -187,7 +187,7 @@ theorem mask_k0 (h l n : Nat) (hb : 2 * h * l + n < 64) :
 Kraken's `unpack c false`. -/
 theorem Instr_UNPCKL_run_k (σ : St) (k c h : Nat) (hch : c * h = 64) (x y : BitVec (k * 128)) :
     (Instr_UNPCKL_lanes (c : Int) ((k * 128 : Nat) : Int) ⟨k * 128, x⟩ ⟨k * 128, y⟩).run σ =
-      .ok (⟨k * 128, BitVec.unpack c false x y⟩, σ) := by
+      .ok (⟨k * 128, BitVec.unpackN c false x y⟩, σ) := by
   simp only [Instr_UNPCKL_lanes, div_k128, div_128 hch, intRange_nat,
     forIn_map_M, div_nat_two, lift_ok_bind_M, forIn_range_yield_M, bind_pure_M]
   rw [outer_of_c c h hch k _ (unpackLane c h false x y) ?h, unpack_eq c h hch]
@@ -200,7 +200,7 @@ theorem Instr_UNPCKL_run_k (σ : St) (k c h : Nat) (hch : c * h = 64) (x y : Bit
 /-- The spec's `UNPCKH` loop is Kraken's `unpack c true`. -/
 theorem Instr_UNPCKH_run_k (σ : St) (k c h : Nat) (hch : c * h = 64) (x y : BitVec (k * 128)) :
     (Instr_UNPCKH_lanes (c : Int) ((k * 128 : Nat) : Int) ⟨k * 128, x⟩ ⟨k * 128, y⟩).run σ =
-      .ok (⟨k * 128, BitVec.unpack c true x y⟩, σ) := by
+      .ok (⟨k * 128, BitVec.unpackN c true x y⟩, σ) := by
   simp only [Instr_UNPCKH_lanes, div_k128, div_128 hch, intRange_nat,
     forIn_map_M, div_nat_two, div_2h, lift_ok_bind_M, forIn_range_yield_M, bind_pure_M]
   rw [outer_of_c c h hch k _ (unpackLane c h true x y) ?h, unpack_eq c h hch]
@@ -214,7 +214,7 @@ theorem Instr_UNPCKH_run_k (σ : St) (k c h : Nat) (hch : c * h = 64) (x y : Bit
 theorem Instr_UNPCKL_m_run_k (σ : St) (k c h : Nat) (hch : c * h = 64) (hk : k * (2 * h) ≤ 64) (old : Bits)
     (x y : BitVec (k * 128)) (ctx : Instruction_Context) (md : Bits) :
     (Instr_UNPCKL_lanes_m (c : Int) ((k * 128 : Nat) : Int) old (Isa.All_Ones 64) ⟨k * 128, x⟩ ⟨k * 128, y⟩ ctx md).run σ =
-      .ok (⟨k * 128, BitVec.unpack c false x y⟩, σ) := by
+      .ok (⟨k * 128, BitVec.unpackN c false x y⟩, σ) := by
   simp only [Instr_UNPCKL_lanes_m, div_k128, div_128 hch, intRange_nat,
     forIn_map_M, div_nat_two, lift_ok_bind_M, hp2_M, forIn_range_yield_M, bind_pure_M]
   rw [outer_of_c c h hch k _ (unpackLane c h false x y) ?h, unpack_eq c h hch]
@@ -233,7 +233,7 @@ theorem Instr_UNPCKL_m_run_k (σ : St) (k c h : Nat) (hch : c * h = 64) (hk : k 
 theorem Instr_UNPCKH_m_run_k (σ : St) (k c h : Nat) (hch : c * h = 64) (hk : k * (2 * h) ≤ 64) (old : Bits)
     (x y : BitVec (k * 128)) (ctx : Instruction_Context) (md : Bits) :
     (Instr_UNPCKH_lanes_m (c : Int) ((k * 128 : Nat) : Int) old (Isa.All_Ones 64) ⟨k * 128, x⟩ ⟨k * 128, y⟩ ctx md).run σ =
-      .ok (⟨k * 128, BitVec.unpack c true x y⟩, σ) := by
+      .ok (⟨k * 128, BitVec.unpackN c true x y⟩, σ) := by
   simp only [Instr_UNPCKH_lanes_m, div_k128, div_128 hch, intRange_nat,
     forIn_map_M, div_nat_two, div_2h, lift_ok_bind_M, hp2_M, forIn_range_yield_M, bind_pure_M]
   rw [outer_of_c c h hch k _ (unpackLane c h true x y) ?h, unpack_eq c h hch]
@@ -258,7 +258,8 @@ theorem widthHalf_k (n : Width) (k : Nat) (hk : k ≤ 4) : k * (2 * widthHalf n)
 
 theorem Instr_UNPCKL_lanes_aw (n : Width) (aw : AvxWidth) (σ : St) (x y : BitVec aw.bits) :
     (Instr_UNPCKL_lanes (n.bits : Int) (aw.bits : Int) ⟨aw.bits, x⟩ ⟨aw.bits, y⟩).run σ =
-      .ok (⟨aw.bits, BitVec.unpack n.bits false x y⟩, σ) := by
+      .ok (⟨aw.bits, BitVec.unpack n.toLaneWidth false x y⟩, σ) := by
+  rw [unpack_eq_N, Width.toLaneWidth_bits']
   cases aw
   · exact Instr_UNPCKL_run_k σ 1 n.bits _ (widthHalf_spec n) x y
   · exact Instr_UNPCKL_run_k σ 2 n.bits _ (widthHalf_spec n) x y
@@ -266,7 +267,8 @@ theorem Instr_UNPCKL_lanes_aw (n : Width) (aw : AvxWidth) (σ : St) (x y : BitVe
 
 theorem Instr_UNPCKH_lanes_aw (n : Width) (aw : AvxWidth) (σ : St) (x y : BitVec aw.bits) :
     (Instr_UNPCKH_lanes (n.bits : Int) (aw.bits : Int) ⟨aw.bits, x⟩ ⟨aw.bits, y⟩).run σ =
-      .ok (⟨aw.bits, BitVec.unpack n.bits true x y⟩, σ) := by
+      .ok (⟨aw.bits, BitVec.unpack n.toLaneWidth true x y⟩, σ) := by
+  rw [unpack_eq_N, Width.toLaneWidth_bits']
   cases aw
   · exact Instr_UNPCKH_run_k σ 1 n.bits _ (widthHalf_spec n) x y
   · exact Instr_UNPCKH_run_k σ 2 n.bits _ (widthHalf_spec n) x y
@@ -275,7 +277,8 @@ theorem Instr_UNPCKH_lanes_aw (n : Width) (aw : AvxWidth) (σ : St) (x y : BitVe
 theorem Instr_UNPCKL_lanes_m_aw (n : Width) (aw : AvxWidth) (σ : St) (old : Bits) (x y : BitVec aw.bits)
     (c : Instruction_Context) (md : Bits) :
     (Instr_UNPCKL_lanes_m (n.bits : Int) (aw.bits : Int) old (Isa.All_Ones 64) ⟨aw.bits, x⟩ ⟨aw.bits, y⟩ c md).run σ =
-      .ok (⟨aw.bits, BitVec.unpack n.bits false x y⟩, σ) := by
+      .ok (⟨aw.bits, BitVec.unpack n.toLaneWidth false x y⟩, σ) := by
+  rw [unpack_eq_N, Width.toLaneWidth_bits']
   cases aw
   · exact Instr_UNPCKL_m_run_k σ 1 n.bits _ (widthHalf_spec n) (widthHalf_k n 1 (by decide)) old x y c md
   · exact Instr_UNPCKL_m_run_k σ 2 n.bits _ (widthHalf_spec n) (widthHalf_k n 2 (by decide)) old x y c md
@@ -284,7 +287,8 @@ theorem Instr_UNPCKL_lanes_m_aw (n : Width) (aw : AvxWidth) (σ : St) (old : Bit
 theorem Instr_UNPCKH_lanes_m_aw (n : Width) (aw : AvxWidth) (σ : St) (old : Bits) (x y : BitVec aw.bits)
     (c : Instruction_Context) (md : Bits) :
     (Instr_UNPCKH_lanes_m (n.bits : Int) (aw.bits : Int) old (Isa.All_Ones 64) ⟨aw.bits, x⟩ ⟨aw.bits, y⟩ c md).run σ =
-      .ok (⟨aw.bits, BitVec.unpack n.bits true x y⟩, σ) := by
+      .ok (⟨aw.bits, BitVec.unpack n.toLaneWidth true x y⟩, σ) := by
+  rw [unpack_eq_N, Width.toLaneWidth_bits']
   cases aw
   · exact Instr_UNPCKH_m_run_k σ 1 n.bits _ (widthHalf_spec n) (widthHalf_k n 1 (by decide)) old x y c md
   · exact Instr_UNPCKH_m_run_k σ 2 n.bits _ (widthHalf_spec n) (widthHalf_k n 2 (by decide)) old x y c md

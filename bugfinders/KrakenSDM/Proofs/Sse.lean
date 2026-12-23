@@ -47,8 +47,8 @@ namespace KrakenSDM.Spec
 theorem interp_paddd_rr [Labels] (d s : RegMm) (st : MachineData) (p : Std.Rco Int64) (post : MachineState → Prop) :
     (Kraken.run (.avx .W64 .W128 (.padd .W32 (.avx (.xmm d)) (.avx (.xmm s)))) st p).All post ↔
       post ⟨st.setAvxLegacyReg (.xmm d)
-        (BitVec.lanesBinOp 32 (· + ·) (st.zmms.get (.xmm d)) (st.zmms.get (.xmm s))), p.upper⟩ :=
-  Iff.rfl
+        (BitVec.lanesBinOp 32 (· + ·) (st.zmms.get (.xmm d)) (st.zmms.get (.xmm s))), p.upper⟩ := by
+  rw [lanesBinOp_eq_packedBinOp32]; exact Iff.rfl
 
 /-- Kraken's `paddd xmm, m128`: the address must be 16-byte aligned and the load must succeed. -/
 theorem interp_paddd_rm [Labels] (aw : Width) (d : RegMm) (m : AddrExpr) (st : MachineData) (p : Std.Rco Int64)
@@ -58,6 +58,7 @@ theorem interp_paddd_rm [Labels] (aw : Width) (d : RegMm) (m : AddrExpr) (st : M
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some i ∧
         post ⟨st.setAvxLegacyReg (.xmm d)
           (BitVec.lanesBinOp 32 (· + ·) (st.zmms.get (.xmm d)) (BitVec.ofInt 128 i)), p.upper⟩ := by
+  simp only [lanesBinOp_eq_packedBinOp32]
   simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Kraken.Effects.All]
   simp only [interp_addrA hd, MachineData.loadAvx, isAligned, zeroExtend_memAddr]
   by_cases hal : (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0

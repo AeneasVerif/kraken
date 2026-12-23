@@ -57,19 +57,19 @@ theorem lane32_eq (x : BitVec 128) (i : Nat) : x.lane 32 i = (x >>> (32 * i)).se
   simp [BitVec.lane, BitVec.getLsbD_ushiftRight, hj]
 
 theorem ofLanes_congr (w c : Nat) (f g : Nat → BitVec c) (h : ∀ i < w / c, f i = g i) :
-    BitVec.ofLanes w c f = BitVec.ofLanes w c g := by
-  unfold BitVec.ofLanes
+    BitVec.ofLaneFn w c f = BitVec.ofLaneFn w c g := by
+  unfold BitVec.ofLaneFn
   exact foldl_or_congr (fun i => _) (fun i => _) _ _ fun i hi => by rw [h i (List.mem_range.mp hi)]
 
 /-- Four dwords set from the top down in a 128-bit zero. -/
 theorem setSlice4 (a b c d : BitVec 32) :
     Isa.setSlice (Isa.setSlice (Isa.setSlice (Isa.setSlice (Isa.Zero 128) 96 32 ⟨32, a⟩) 64 32 ⟨32, b⟩) 32 32
-      ⟨32, c⟩) 0 32 ⟨32, d⟩ = ⟨128, BitVec.ofLanes 128 32 fun | 0 => d | 1 => c | 2 => b | _ => a⟩ := by
+      ⟨32, c⟩) 0 32 ⟨32, d⟩ = ⟨128, BitVec.ofLaneFn 128 32 fun | 0 => d | 1 => c | 2 => b | _ => a⟩ := by
   simp only [Isa.Zero, Isa.setSlice_mk]
   congr 1
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
-  rw [BitVec.ofLanes, getLsbD_laneFold 128 32 (by decide)]
+  rw [BitVec.ofLaneFn, getLsbD_laneFold 128 32 (by decide)]
   obtain ⟨k, j, hj, rfl⟩ : ∃ k j, j < 32 ∧ i = 32 * k + j := ⟨i / 32, i % 32, Nat.mod_lt _ (by omega), by omega⟩
   have hk : (32 * k + j) / 32 = k := by omega
   have hm : (32 * k + j) % 32 = j := by omega
@@ -86,30 +86,10 @@ theorem setSlice4 (a b c d : BitVec 32) :
 theorem toBitVec32x4_lanes (x : BitVec 128) :
     x.toBitVec32x4 = (x.lane 32 0, x.lane 32 1, x.lane 32 2, x.lane 32 3) := rfl
 
-/-- Kraken's `ofBitVec32x4` is `ofLanes` over the four dwords, lowest first. -/
-theorem ofBitVec32x4_ofLanes4 (a b c d : BitVec 32) :
-    BitVec.ofBitVec32x4 (a, b, c, d) = BitVec.ofLanes 128 32 fun | 0 => a | 1 => b | 2 => c | _ => d := by
-  rw [ofBitVec32x4_eq]
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  rw [BitVec.ofLanes, getLsbD_laneFold 128 32 (by decide)]
-  simp only [BitVec.getLsbD_append]
-  obtain ⟨k, j, hj, rfl⟩ : ∃ k j, j < 32 ∧ i = 32 * k + j := ⟨i / 32, i % 32, Nat.mod_lt _ (by omega), by omega⟩
-  have hk : (32 * k + j) / 32 = k := by omega
-  have hm : (32 * k + j) % 32 = j := by omega
-  rw [hk, hm]
-  obtain _|_|_|_|k := k
-  all_goals try omega
-  all_goals simp only [show 32 * 0 + j = j by omega, show 32 * (0 + 1) + j = j + 32 by omega,
-    show 32 * (0 + 1 + 1) + j = j + 64 by omega, show 32 * (0 + 1 + 1 + 1) + j = j + 96 by omega]
-  all_goals simp (config := {decide := true}) [hj, show j < 128 by omega, show j + 32 < 128 by omega,
-    show j + 64 < 128 by omega, show j + 96 < 128 by omega]
-  all_goals (try congr 1) <;> (try omega)
-
 /-- `ofBitVec32x4_ofLanes4` for any argument: Kraken's terms build the tuple with types (`Tuple`,
 `Lanes`) that `simp` does not unfold, so the rewrite is stated on a variable. -/
 theorem ofBitVec32x4_ofLanes (l : Lanes .W32 .W128) :
-    BitVec.ofBitVec32x4 l = BitVec.ofLanes 128 32 fun | 0 => l.1 | 1 => l.2.1 | 2 => l.2.2.1 | _ => l.2.2.2 := by
+    BitVec.ofBitVec32x4 l = BitVec.ofLaneFn 128 32 fun | 0 => l.1 | 1 => l.2.1 | 2 => l.2.2.1 | _ => l.2.2.2 := by
   obtain ⟨a, b, c, d⟩ := l
   exact ofBitVec32x4_ofLanes4 a b c d
 
