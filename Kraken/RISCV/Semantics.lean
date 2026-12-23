@@ -161,7 +161,7 @@ def interp (op : Kraken.RISCV.Operation) (state : Kraken.MachineState MachineDat
       let newState := state.setReg dst result
       next newState
     | .ADDI dst src imm =>
-      let result := state.data.regs.readReg src + imm
+      let result := state.data.regs.readReg src + BitVec.signExtend 64 imm
       next (state.setReg dst result)
   -- Branching
     | .BEQ rs1 rs2 off =>

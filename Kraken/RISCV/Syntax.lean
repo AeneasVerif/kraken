@@ -24,8 +24,7 @@ inductive XReg
 inductive Operation
   -- Arithmetic
   | ADD (dst : XReg) (src1 : XReg) (src2 : XReg) : Operation
-  | ADDI (dst : XReg) (src : XReg) (imm : Nat) : Operation
-    -- TODO: same
+  | ADDI (dst : XReg) (src : XReg) (imm : BitVec 12) : Operation
 
   -- Branching
   | BEQ (rs1 : XReg) (rs2 :XReg) (off : Nat) : Operation
