@@ -605,12 +605,13 @@ private def mkMultiBinSiliconHarnessC : String :=
   "  run_arena_case(\"bs_kissat_cic\", g_bs_kissat_cic, sizeof(g_bs_kissat_cic), 1, 0);\n" ++
   "  run_arena_case(\"bs_cec_cic\", g_bs_cec_cic, sizeof(g_bs_cec_cic), 1, 0);\n" ++
   "  run_arena_case(\"bs_arisca_cic\", g_bs_arisca_cic, sizeof(g_bs_arisca_cic), 1, 0);\n" ++
-  "  run_arena_case(\"bs_kissat_plain_rej\", g_bs_kissat, sizeof(g_bs_kissat), 0, -1);\n" ++
+  "  run_arena_case(\"bs_kissat_plain_ok\", g_bs_kissat, sizeof(g_bs_kissat), 1, 0);\n" ++
   "  run_arena_case(\"bs_cec_plain_rej\", g_bs_cec, sizeof(g_bs_cec), 0, -1);\n" ++
   "  run_arena_case(\"bs_arisca_plain_rej\", g_bs_arisca, sizeof(g_bs_arisca), 0, -1);\n" ++
   "  run_arena_case(\"bs_kissat_bad_hdr\", g_bs_kissat_bad_hdr,\n" ++
   "      sizeof(g_bs_kissat_bad_hdr), 0, 13);\n" ++
-  "  run_arena_case(\"bs_kissat_sorry\", g_bs_kissat_sorry, sizeof(g_bs_kissat_sorry), 0, -1);\n" ++
+  "  run_arena_case(\"bs_kissat_sorry_v1_plain\", g_bs_kissat_sorry,\n" ++
+  "      sizeof(g_bs_kissat_sorry), 1, 0);\n" ++
   "  run_arena_case(\"bs_kissat_sat_forged\", g_bs_kissat_sat_forged,\n" ++
   "      sizeof(g_bs_kissat_sat_forged), 0, -1);\n" ++
   "  run_arena_case(\"bs_kissat_unpinned\", g_bs_kissat_unpinned,\n" ++

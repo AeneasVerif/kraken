@@ -315,10 +315,10 @@ theorem mv_kissat_cic_length_2018 : mv_kissat_cic.length = 2018 := by
   have h8 : ∀ x, (sfPu64 x).length = 8 := fun _ => rfl
   have hEl : (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap8K
       20 20).length = (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat
-      kissatWorkCap 0 20).length := by simp [kwBaseExprs]
+      kissatWorkCap 20 20).length := by simp [kwBaseExprs]
   simp only [List.length_append, h8, hEl]
   rw [kwExprEnc_len_wc_stub_eq "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat
-    kissatWorkCap8K kissatWorkCap 20 0 20]
+    kissatWorkCap8K kissatWorkCap 20 20 20]
 
 /-- Expected `LkExpr` type of `NativeBinWp.mk_bv_unsat` pinned at `workCap`. -/
 @[expose] def kwPinWpCtorType (workCap : Nat) : LkExpr :=
@@ -478,10 +478,10 @@ theorem mv_kissat_blob_decode_exact (workCap stubRet : Nat) (hw : workCap < 2 ^ 
     have h8 : ∀ x, (sfPu64 x).length = 8 := fun _ => rfl
     have hEl : (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat workCap
         stubRet 20).length = (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat
-        kissatWorkCap 0 20).length := by simp [kwBaseExprs]
+        kissatWorkCap 20 20).length := by simp [kwBaseExprs]
     simp only [List.length_append, h8, hEl]
     rw [kwExprEnc_len_wc_stub_eq "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat
-      workCap kissatWorkCap stubRet 0 20]
+      workCap kissatWorkCap stubRet 20 20]
   have hLenLe : blobBytes.length ≤ 16777216 := by rw [hlen]; decide
   have hHdr : decodeU64LE blobBytes = 2018 := by
     have h0 := decodeU64LE_kwEncLkmvBlob (kwBaseNames "mk_bv_unsat" "kissat_unsat_ok")
@@ -564,12 +564,13 @@ theorem mv_kissat_cic_64k_decode_exact :
     decodeLkmvBlob mv_kissat_cic_64k = some (kwPinBlob kissatWorkCap 20) :=
   mv_kissat_blob_decode_exact kissatWorkCap 20 (by decide) (by decide)
 
-/-- Exact decode characterization for baked-in `mv_kissat` (`65536, 0`, `2,018` B). -/
+/-- Exact decode characterization for baked-in `mv_kissat` (`65536, 20`, `2,018` B,
+CIC-faithful and identical to `mv_kissat_cic_64k`). -/
 theorem mv_kissat_decode_exact :
     mv_kissat.length = 2018 ∧
     decodeU64LE mv_kissat = 2018 ∧
-    decodeLkmvBlob mv_kissat = some (kwPinBlob kissatWorkCap 0) :=
-  mv_kissat_blob_decode_exact kissatWorkCap 0 (by decide) (by decide)
+    decodeLkmvBlob mv_kissat = some (kwPinBlob kissatWorkCap 20) :=
+  mv_kissat_blob_decode_exact kissatWorkCap 20 (by decide) (by decide)
 
 /-- Exact `LkConstInfo`-level pin entry match mirroring `lk_ro_check_pin_entry` /
 `roCheckPinEntryPure` (`pinKind ∈ 0..5`). -/

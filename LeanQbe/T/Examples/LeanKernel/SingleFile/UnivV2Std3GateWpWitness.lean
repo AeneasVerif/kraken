@@ -341,8 +341,10 @@ theorem wit_v2_gate_soundness_properties_zero_hyp :
     exact ⟨by decide,
       ⟨by decide, (fun _ h => by cases h), by decide, by decide, by decide, by decide⟩, by decide⟩
   have hStd3Ok : LkDeclStd3GateOk LkHeapMap.empty LkDecodeEnvData.empty d :=
-    ⟨(fun h => by cases h), (fun h => by cases h),
-     (fun h => by cases h), (fun h => by cases h)⟩
+    ⟨⟨(fun h => by cases h), (fun h => by cases h),
+      (fun h => by cases h), (fun h => by cases h)⟩,
+     ⟨(fun h => by cases h), (fun h => by cases h),
+      (fun h => by cases h), (fun h => by cases h)⟩⟩
   have hRej :=
     lkDeclStd3GateOk_rejects_unsafe (H := LkHeapMap.empty) (envD := LkDecodeEnvData.empty)
   exact ⟨sfV2Std3GateFns_subset_adLayer,

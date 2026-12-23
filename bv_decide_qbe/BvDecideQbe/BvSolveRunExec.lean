@@ -81,6 +81,25 @@ name so default `bv_decide_qbe` avoids importing `SingleFile.Kernel` `.olean`s).
 @[expose] def bvSolveBufPostInKernelPackedName : Name :=
   `LeanQbe.T.Examples.Native.BvSolveInKernelBridge.bvSolveBufPost_packed_of_evalNativeBinRc_eq_20
 
+/-- Constant name of `BvSolveInKernelTrig4.bvSolveBufPost_packed_of_evalNativeBinRc4_eq_20`
+(preferred 4-arg trigger matching `lk_sf_v2_native_bin_cb`, `rfl`-aligned with 6-arg
+`evalNativeBinRc`; referenced by name so default `bv_decide_qbe` stays lean). -/
+@[expose] def bvSolveBufPostInKernelTrig4PackedName : Name :=
+  `LeanQbe.T.Examples.Native.BvSolveInKernelTrig4.bvSolveBufPost_packed_of_evalNativeBinRc4_eq_20
+
+/-- Constant name of `BvSolveInKernelTrig4.unsat_of_evalNativeBinRc4_eq_20_packed`. -/
+@[expose] def bvSolveUnsatInKernelTrig4PackedName : Name :=
+  `LeanQbe.T.Examples.Native.BvSolveInKernelTrig4.unsat_of_evalNativeBinRc4_eq_20_packed
+
+/-- Constant name of `LeanQbe.Native.evalNativeBinRc.bv_solve_bytes_buf` (4-arg `.data.rel.ro`
+trigger recognized by `lk_sf_v2_native_bin_cb`). -/
+@[expose] def bvSolveEvalNativeBinRc4Name : Name :=
+  `LeanQbe.Native.evalNativeBinRc.bv_solve_bytes_buf
+
+/-- Constant name of `LeanQbe.T.Native.Qbe3WpSingleton`. -/
+@[expose] def qbe3WpSingletonName : Name :=
+  `LeanQbe.T.Native.Qbe3WpSingleton
+
 /-- Opt-in zero-axiom in-kernel-reduction mode for `bv_decide_qbe` (`false` by default). When
 enabled, `bv_solve_bytes_buf` UNSAT proofs bypass `LeanQbe.Attest.runExec` and discharge via
 `evalNativeBinRc ... = 20` (`Eq.refl`, evaluated natively in-kernel by the verified Kissat-enabled
@@ -185,20 +204,53 @@ def buildPackedBvSolveUnsatProof (words : Array Nat) (hPost : Expr)
   return mkAppN (mkConst ``unsat_of_bv_solve_buf_packed [])
     #[wcE, pkE, nE, sbCfg, reflectedExpr, hPost, hparse, hbound, hn]
 
-/-- Construct a zero-axiom (`0` `LeanQbe.Attest.runExec`, `0` `_native_obs` axioms) `UnsatWitness`
-for a `BVP1` word stream verified UNSAT at workspace capacity `workCap` with `fuelBA`. Builds
-`hwp` via `bvSolve_qbe3WpSingleton_of_packed_len` (`O(1)` `Eq.refl` without decoding either
-`ByteArray`), `hrc := Eq.refl (UInt64.ofNat 20)` (evaluated natively in-kernel by the verified
-Kissat-enabled LeanKernel), and applies `bvSolveBufPost_packed_of_evalNativeBinRc_eq_20` into
+/-- Hoist a ground `Qbe3WpSingleton bvSolveBufUnit.mod "bv_solve_bytes_buf" (decodeByteArray n)
+(decodeByteArray cfgNat) (zeroByteArray workCap)` proof (closed in `O(1)` by
+`bvSolve_qbe3WpSingleton_of_packed_len`) into a top-level `thmDecl`, returning its bare
+`.const hwpNm []` so `lk_sf_v2_native_bin_cb` hits `lk_env_const_proof_fastpath` (`~200 ns`). -/
+def hoistBvSolveInKernelHwp (progBytes cfgBytes n cfgNat workCap : Nat) : MetaM Expr := do
+  let progBytesE := mkRawNatLit progBytes
+  let cfgBytesE := mkRawNatLit cfgBytes
+  let nE := mkRawNatLit n
+  let cfgNatE := mkRawNatLit cfgNat
+  let workCapE := mkRawNatLit workCap
+  let reflNat1 := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Nat []) (mkRawNatLit 1)
+  let reflBoolTrue :=
+    mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool []) (mkConst ``Bool.true [])
+  let hwpVal := mkAppN (mkConst bvSolveQbe3WpPackedLenName [])
+    #[progBytesE, cfgBytesE, nE, cfgNatE, workCapE, reflNat1, reflNat1, reflBoolTrue]
+  let modE := mkApp (mkConst ``LeanQbe.T.Native.QbeUnit.mod []) (mkConst ``bvSolveBufUnit [])
+  let fnSymE := mkStrLit "bv_solve_bytes_buf"
+  let b0E := mkApp (mkConst ``decodeByteArray []) nE
+  let b1E := mkApp (mkConst ``decodeByteArray []) cfgNatE
+  let b2E := mkApp (mkConst ``zeroByteArray []) workCapE
+  let hwpTy := mkAppN (mkConst qbe3WpSingletonName []) #[modE, fnSymE, b0E, b1E, b2E]
+  let hwpNm ← Lean.mkAuxDeclName `_bv_solve_inKernel_hwp
+  Lean.addDecl <| .thmDecl {
+    name := hwpNm
+    levelParams := []
+    type := hwpTy
+    value := hwpVal
+  }
+  return mkConst hwpNm []
+
+/-- Construct a zero-postulate (`0` `LeanQbe.Attest.runExec`, `0` `_native_obs`) `UnsatWitness`
+for a `BVP1` word stream verified UNSAT at workspace capacity `workCap` with `fuelBA`. Hoists
+`hwp` via `hoistBvSolveInKernelHwp` (`O(1)` `Eq.refl` via `bvSolve_qbe3WpSingleton_of_packed_len`,
+hitting `lk_env_const_proof_fastpath` in `~200 ns`), uses `hrc := Eq.refl (UInt64.ofNat 20)`, and
+applies 4-arg `BvSolveInKernelTrig4.bvSolveBufPost_packed_of_evalNativeBinRc4_eq_20` (when
+`BvSolveInKernelTrig4` is imported; otherwise 6-arg `BvSolveInKernelBridge`) into
 `buildPackedBvSolveUnsatProof`. -/
 def mkBvSolveInKernelWitness (words : Array Nat) (workCap : Nat)
     (fuelBA : ByteArray) : UnsatWitness :=
   mkAttestedWitness words fun reflectedExpr _ => do
     let env ← getEnv
-    unless env.contains bvSolveQbe3WpPackedLenName &&
-        env.contains bvSolveBufPostInKernelPackedName do
+    let hasTrig4 := env.contains bvSolveBufPostInKernelTrig4PackedName
+    let hasBridge := env.contains bvSolveBufPostInKernelPackedName
+    unless env.contains bvSolveQbe3WpPackedLenName && (hasTrig4 || hasBridge) do
       throwError "bv_decide_qbe: `bv_decide_qbe.inKernel` requires \
-        `import LeanQbe.T.Examples.Native.BvSolveInKernelBridge`"
+        `import LeanQbe.T.Examples.Native.BvSolveInKernelTrig4` \
+        (or `LeanQbe.T.Examples.Native.BvSolveInKernelBridge`)"
     let wc := words.size
     let progBytes := 4 * wc
     let cfgBytes := fuelBA.size
@@ -211,20 +263,18 @@ def mkBvSolveInKernelWitness (words : Array Nat) (workCap : Nat)
     let n := pk + Nat.shiftLeft 1 (32 * wc)
     let cfgNat := encodeByteArray fuelBA
     let wcE := mkRawNatLit wc
-    let progBytesE := mkRawNatLit progBytes
-    let cfgBytesE := mkRawNatLit cfgBytes
     let nE := mkRawNatLit n
     let cfgNatE := mkRawNatLit cfgNat
     let workCapE := mkRawNatLit workCap
     let sbCfg := Tier1.PostKit.mkSbLit fuelBA
     let reflNat1 := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Nat []) (mkRawNatLit 1)
-    let reflBoolTrue :=
-      mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool []) (mkConst ``Bool.true [])
-    let hwp := mkAppN (mkConst bvSolveQbe3WpPackedLenName [])
-      #[progBytesE, cfgBytesE, nE, cfgNatE, workCapE, reflNat1, reflNat1, reflBoolTrue]
+    let hwp ← hoistBvSolveInKernelHwp progBytes cfgBytes n cfgNat workCap
     let hrc := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``UInt64 [])
       (mkApp (mkConst ``UInt64.ofNat []) (mkRawNatLit 20))
-    let hPost := mkAppN (mkConst bvSolveBufPostInKernelPackedName [])
+    let postNm :=
+      if hasTrig4 then bvSolveBufPostInKernelTrig4PackedName
+      else bvSolveBufPostInKernelPackedName
+    let hPost := mkAppN (mkConst postNm [])
       #[wcE, nE, cfgNatE, sbCfg, workCapE, hwp, hrc, reflNat1]
     return (.anonymous, ← buildPackedBvSolveUnsatProof words hPost reflectedExpr)
 

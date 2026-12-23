@@ -668,15 +668,17 @@ return `0#64` or a live `LkConstInfo` reachable from `envData.bag`!). -/
         v2HeapInv H' (if r = 0#64 then R else rcAdd1 R r) →
         (r ≠ 0#64 → LkInductiveVal.Realizes H' LkPersistMap.empty
           { toConstantVal := cv, numParams := np, numIndices := ni, all := allN, ctors := ctorsN,
-            numNested := 0, isRec := false, isUnsafe := false } r) →
+            numNested := 0, isRec := false, isUnsafe := false } r ∧
+          ∃ eo, H' r = some eo ∧ eo.hdr.rc = 1#32) →
         (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' → Q (r, ()) m'
 
 /-- `lk_induct_val_finish(rt, o, nnested, flags)` over `v2HeapInv` + `LkTwoZoneExtInv` (handles
-`o = 0#64` cleanly!). -/
+`o = 0#64` cleanly; requires unique `rc = 1` on non-null `o` for safe in-place finish!). -/
 @[expose] def v2InductValFinishSpec : Spec [i64, i64, i64, i32] [i64] :=
   fun (rt, o, nnP, _flags, ()) m Q _ =>
     ∃ (H : LkHeapMap) (ext : AllocMap) (R : Bag) (nn : Nat) (F : Mem 64 → Prop),
-      (o = 0#64 ∨ ∃ iv : LkInductiveVal, LkInductiveVal.Realizes H LkPersistMap.empty iv o) ∧
+      (o = 0#64 ∨ ∃ iv : LkInductiveVal, LkInductiveVal.Realizes H LkPersistMap.empty iv o ∧
+        ∃ eo, H o = some eo ∧ eo.hdr.rc = 1#32) ∧
       v2HeapInv H (bagAdd (v2BagOfOptPtr o) (rcAdd1 R nnP)) ∧
       LkExtFramed ext F ∧ LiveNatIn H nnP nn ∧
       (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m ∧
@@ -699,14 +701,17 @@ return `0#64` or a live `LkConstInfo` reachable from `envData.bag`!). -/
         LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
         v2HeapInv H' (if r = 0#64 then R else rcAdd1 R r) →
         (r ≠ 0#64 → LkConstructorVal.Realizes H' LkPersistMap.empty
-          ⟨cv, indN, cidx, np, nf, false⟩ r) →
+          ⟨cv, indN, cidx, np, nf, false⟩ r ∧
+          ∃ eo, H' r = some eo ∧ eo.hdr.rc = 1#32) →
         (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' → Q (r, ()) m'
 
-/-- `lk_ctor_val_set_unsafe(o, isu)` over `v2HeapInv` + `LkTwoZoneExtInv`. -/
+/-- `lk_ctor_val_set_unsafe(o, isu)` over `v2HeapInv` + `LkTwoZoneExtInv` (requires unique
+`rc = 1` on non-null `o` for safe in-place flag mutation!). -/
 @[expose] def v2CtorValSetUnsafeSpec : Spec [i64, i32] [i64] :=
   fun (o, _isu, ()) m Q _ =>
     ∃ (rt : BitVec 64) (H : LkHeapMap) (ext : AllocMap) (R : Bag) (F : Mem 64 → Prop),
-      (o = 0#64 ∨ ∃ cv : LkConstructorVal, LkConstructorVal.Realizes H LkPersistMap.empty cv o) ∧
+      (o = 0#64 ∨ ∃ cv : LkConstructorVal, LkConstructorVal.Realizes H LkPersistMap.empty cv o ∧
+        ∃ eo, H o = some eo ∧ eo.hdr.rc = 1#32) ∧
       v2HeapInv H (bagAdd (v2BagOfOptPtr o) R) ∧ LkExtFramed ext F ∧
       (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m ∧
       ∀ (H' : LkHeapMap) (m' : Mem 64),
@@ -742,16 +747,19 @@ return `0#64` or a live `LkConstInfo` reachable from `envData.bag`!). -/
         LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
         v2HeapInv H' (if r = 0#64 then R else rcAdd1 R r) →
         (r ≠ 0#64 → LkRecursorVal.Realizes H' LkPersistMap.empty
-          ⟨cv, allN, np, ni, nm, 0, [], false, false⟩ r) →
+          ⟨cv, allN, np, ni, nm, 0, [], false, false⟩ r ∧
+          ∃ eo, H' r = some eo ∧ eo.hdr.rc = 1#32) →
         (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' → Q (r, ()) m'
 
-/-- `lk_rec_val_finish(rt, o, nmin, rules, flags)` over `v2HeapInv` + `LkTwoZoneExtInv`. -/
+/-- `lk_rec_val_finish(rt, o, nmin, rules, flags)` over `v2HeapInv` + `LkTwoZoneExtInv` (requires
+unique `rc = 1` on non-null `o` for safe in-place finish!). -/
 @[expose] def v2RecValFinishSpec : Spec [i64, i64, i64, i64, i32] [i64] :=
   fun (rt, o, nminP, rulesP, _flags, ()) m Q _ =>
     ∃ (H : LkHeapMap) (ext : AllocMap) (R : Bag) (nmin : Nat) (rulesV : List LkRecursorRule)
       (F : Mem 64 → Prop),
       (o = 0#64 ∨ ∃ rv : LkRecursorVal, LkRecursorVal.Realizes H LkPersistMap.empty rv o ∧
-        rv.numParams + rv.numMotives + nmin + rv.numIndices < 2 ^ 64) ∧
+        rv.numParams + rv.numMotives + nmin + rv.numIndices < 2 ^ 64 ∧
+        ∃ eo, H o = some eo ∧ eo.hdr.rc = 1#32) ∧
       v2HeapInv H (bagAdd (v2BagOfOptPtr o) (rcAdd1 (rcAdd1 R nminP) rulesP)) ∧
       LkExtFramed ext F ∧ LiveNatIn H nminP nmin ∧
       LkListRealizes H LkPersistMap.empty (LkRecursorRule.Realizes H LkPersistMap.empty)

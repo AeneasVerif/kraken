@@ -750,7 +750,7 @@ private def bs_kissat_evil_ba_wrapper : List UInt8 :=
   let names := kwBaseNames "mk_bv_unsat" "kissat_unsat_ok" ++
     [.str 0 "evilBA", .str 0 "evil_20_eq_10"]
   let baseExprs :=
-    kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 0 20
+    kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 20 20
   let extra : List KwExprEnc :=
     [ .base (.lam 17 2 31), .base (.const 26 []), .base (.litNatBig kissatSatProgNat)
     , .base (.app 85 86), .base (.app 62 87), .base (.app 88 33), .base (.app 89 34)

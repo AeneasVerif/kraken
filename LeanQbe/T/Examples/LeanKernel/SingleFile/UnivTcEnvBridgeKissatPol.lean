@@ -556,7 +556,7 @@ theorem sfKissat10_maxLevel_le7 :
       d ≠ .quotDecl) := by
   obtain ⟨hLen, h5, h6, h7, hMono⟩ :=
     mkNativeBinDecls_levels_le_aux "bv_solve_bytes_buf" "mk_bv_unsat" "kissat_unsat_ok"
-      kissatUnsatProgNat kissatFuelNat kissatWorkCap 0 20
+      kissatUnsatProgNat kissatFuelNat kissatWorkCap 20 20
   refine ⟨sfDecodeFilePure_bs_kissat.1, hLen, fun d hd => ?_⟩
   have h5d : sfCheckDeclLevelsLeBool 5 5 d = true := List.all_eq_true.mp h5 d hd
   have h6d : sfCheckDeclLevelsLeBool 6 6 d = true := List.all_eq_true.mp h6 d hd
