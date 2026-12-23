@@ -11,8 +11,8 @@ open Kraken.AArch64
 
 `opCoverage`: every constructor of Kraken's `Operation`, with how far `KrakenASL` covers it. The
 build checks that the table lists exactly the constructors, in order, so a constructor added to
-Kraken breaks the build until it is classified here. Every label claims a proof, so each needs a
-witness: an instruction of that constructor that is in scope, encodable and not excluded
+Kraken breaks the build until it is classified here. Every label but `.gap` claims a proof, so
+each needs a witness: an instruction of that constructor that is in scope, encodable and not excluded
 (`provedWitnesses`, `witnesses_ok`), for which `kraken_matches_asl` is therefore not vacuous.
 
 Unlike KrakenSDM's, this table has no `Instr.proved` behind it: in `KrakenASL` an instruction is
@@ -46,7 +46,7 @@ elab "check_coverage " t:ident " for " i:ident : command => do
     throwError "{tN} lists {names}, but {iN} has constructors {ctors}"
 
 /-- `check_witnesses ws for t` fails, naming them, unless every constructor that the coverage
-table `t` lists is the constructor of some instruction in the list `ws` (`provedWitnesses`). A
+table `t` lists, but those labelled `.gap`, is the constructor of some instruction in the list `ws` (`provedWitnesses`). A
 readable error message only: `witnesses_ok` is the kernel's check of the same and more. -/
 elab "check_witnesses " ws:ident " for " t:ident : command => do
   let wsN ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo ws
@@ -65,6 +65,8 @@ elab "check_witnesses " ws:ident " for " t:ident : command => do
     let mut missing : Array String := #[]
     for p in es do
       let p ← Meta.whnf p
+      -- `.gap` claims nothing, so needs no witness (`missingWitnesses`).
+      if (← Meta.whnf p.getAppArgs[3]!).isConstOf `KrakenASL.Coverage.gap then continue
       let some (.lit (.strVal n)) := p.getAppArgs[2]!.find? (·.isStringLit)
         | throwError "an entry of {tN} does not start with a name literal"
       if !seen.contains n then missing := missing.push n
@@ -88,6 +90,10 @@ inductive Coverage
   /-- As `.proved` where in scope, but some shape an assembler encodes from Kraken's text is out of
   scope, with its reason in `Instr.knownGap` (`Scope.lean`). Checked like `.proved`. -/
   | «partial»
+  /-- No shape of this constructor is in scope yet: each is in `Instr.knownGap` as a gap, with its
+  `GAPS.md` entry (`CONTRIBUTING.md`, "Checking a Kraken PR that adds an instruction"). Nothing is
+  claimed for it, so it needs no witness. None at present. -/
+  | gap
   deriving DecidableEq, Repr
 
 /-- Each constructor of Kraken's `Operation`, in declaration order, with its coverage. -/
@@ -128,7 +134,7 @@ def _root_.Kraken.AArch64.Instr.coverage (i : Instr) : Option Coverage :=
 
 /-! ## Witnesses for the labels
 
-Every label in `opCoverage` is a claim the build checks: the constructor has an instruction that
+Every label in `opCoverage` but `.gap` is a claim the build checks: the constructor has an instruction that
 the encoder accepts and that is not excluded, so `kraken_matches_asl` says something about it.
 Without this, a constructor that `Instr.inScope` dropped, or whose every shape `Instr.isEncodable`
 rejected, would be covered only vacuously. -/
@@ -190,10 +196,12 @@ def witnessOk (i : Instr) : Bool := i.inScope && i.isEncodable witnessVal && !i.
 /-- Some witness has constructor number `k`. -/
 def witnessed (k : Nat) : Bool := provedWitnesses.any (·.operation.ctorIdx == k)
 
-/-- The constructors in the table without a witness. -/
+/-- The constructors in the table without a witness, but those labelled `.gap`. -/
 def missingWitnesses : List Name :=
   (List.range opCoverage.length).filterMap fun k =>
-    if witnessed k then none else (opCoverage[k]?).map (·.1)
+    match opCoverage[k]? with
+    | some (n, c) => if c == .gap || witnessed k then none else some n
+    | none => none
 
 /-- The constructors of the witnesses that are not in scope, encodable and not excluded: if
 `witnesses_ok` fails, reducing this names them. -/
