@@ -537,6 +537,13 @@
 | `src/kernel/environment.cpp:209-307` | Deep-DAG TC callbacks (default `(128, 256)`, probe caps `(4096, 0x3FFFFFFF)`) & drivers reusing `lk_sf_v4_decode_file`, `lk_sf_v3o_check_std3_decl`, `lk_sf_v4_add_inductive_budget`, and Mode-V | `lk_sf_v4d_alloc_tc`, `lk_sf_v4d_ad_check`, `lk_sf_v4d_ad_ensure_sort`, `lk_sf_v4d_ad_is_prop`, `lk_sf_v4d_ad_is_def_eq`, `lk_sf_v4d_check_decl_hooks`, `lk_sf_v4d_check_decls_budget`, `lk_sf_v4d_check_file_from_empty_budget`, `lk_sf_v4d_check_file_mode_v_budget`, `lk_sf_v4d_run_arena_decoded`, `lk_sf_v4d_check_arena_native`, `lk_sf_v4d_check_single_file_std3_budget`, `lk_sf_v4d_check_single_file_std3` | `Adapted` | `[DIV-ALLOC]`, `[DIV-EXN]`, `[DIV-FUEL]`, `[DIV-ACCEL]`, `[DIV-STD3-CACHE]` |
 
 
+#### `SingleFile/KernelV4Repo.lean` (9 fns)
+
+| Upstream | Role | Function(s) | Status | Tags |
+|---|---|---|---|---|
+| `environment.cpp:209` | Safe-opaque `std3Clean` + drivers | `lk_sf_v4r_mark_safe_opaque_clean`, `lk_sf_v4r_check_decl_hooks`, `lk_sf_v4r_check_decls_budget`, `lk_sf_v4r_check_file_from_empty_budget`, `lk_sf_v4r_check_file_mode_v_budget`, `lk_sf_v4r_run_arena_decoded`, `lk_sf_v4r_check_arena`, `lk_sf_v4r_check_single_file_std3_budget`, `lk_sf_v4r_check_single_file_std3` | `Adapted` | `[DIV-ALLOC]`, `[DIV-EXN]`, `[DIV-FUEL]`, `[DIV-ACCEL]`, `[DIV-STD3-CACHE]` |
+
+
 #### `SingleFile/UnivKernelV2SmokeTest.lean` (6 fns) — Test-only `FastInterp.RB64` Kissat UNSAT `20` & budget-probe harness for `KernelV2`
 
 | Upstream File & Lines (`@ 6cb9bf8b09`) | Upstream Function / Role | LeanKernel Function(s) | Status | Divergence Tags |
