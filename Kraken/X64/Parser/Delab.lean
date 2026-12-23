@@ -456,7 +456,8 @@ def delabAvxRegOrMem (aw : Width) : X64DelabM (TSyntax `x64_avx_operand) :=
       let t ← delab
       annotateStx (← `(x64_avx_operand| ❰ $t ❱)))
 
-/-- Delaborate an `AvxRegOrRegOrMem w` into an `x64_avx_rrm_operand`, falling back to `❰t❱` for open terms. -/
+/-- Delaborate an `AvxRegOrRegOrMem w` into an `x64_avx_rrm_operand`, falling back to `❰t❱` for open
+terms. -/
 def delabAvxRegOrRegOrMem (aw : Width) : X64DelabM (TSyntax `x64_avx_rrm_operand) :=
   tryX64Delab
     (do
@@ -1085,7 +1086,8 @@ private def delabAvxOperation (aw : Width) (w? : Option AvxWidth) : X64DelabM (T
     unless w? == some .W128 do failure
     `(x64_instr| vzeroupper)
   | AvxOperation.vpbroadcast _ nExpr _ _ =>
-    let op := mkSuffixed `x64_vpbroadcast_op "vpbroadcast" (← delabLaneSuffix nExpr [.W8, .W16, .W32, .W64])
+    let op := mkSuffixed `x64_vpbroadcast_op "vpbroadcast" (← delabLaneSuffix nExpr
+      [.W8, .W16, .W32, .W64])
     let dst ← withNaryArg 2 delabAvxReg
     let src ← withNaryArg 3 (delabAvxRegOrRegOrMem aw)
     `(x64_instr| $op:x64_vpbroadcast_op $src:x64_avx_rrm_operand, $dst:x64_avx_reg)

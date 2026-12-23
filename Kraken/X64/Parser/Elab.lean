@@ -447,8 +447,8 @@ def avxRrmRegWidth : Width → Width
   | _    => .W32
 
 /-- Elaborate an `x64_avx_rrm_operand` into an `Expr` of type `AvxRegOrRegOrMem n`. -/
-def elabAvxRegOrRegOrMem (n : Width) (stx : TSyntax `x64_avx_rrm_operand) : X64ElabM Expr := withRef stx do
-  match stx with
+def elabAvxRegOrRegOrMem (n : Width) (stx : TSyntax `x64_avx_rrm_operand) : X64ElabM Expr :=
+  withRef stx do match stx with
   | `(x64_avx_rrm_operand| $r:x64_avx_reg) =>
     match r with
     | `(x64_avx_reg| %❰ $t ❱) =>

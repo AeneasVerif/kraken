@@ -173,7 +173,8 @@ syntax x64_avx_reg : x64_avx_operand
 syntax x64_mem     : x64_avx_operand
 syntax "❰" term "❱" : x64_avx_operand
 
-/-- X64 AVX register, general-purpose register, or memory operand (used by `vpbroadcast*`). -/
+/-- X64 AVX register, general-purpose register, or memory operand (usable by `*broadcast*`, `vmvIn`
+and `vmovq`). -/
 declare_syntax_cat x64_avx_rrm_operand
 syntax x64_avx_reg : x64_avx_rrm_operand
 syntax (priority := low) x64_reg : x64_avx_rrm_operand
