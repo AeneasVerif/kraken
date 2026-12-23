@@ -32,9 +32,9 @@ def serve (lock : BitVec 64) : Thread → Option (BitVec 64 × Thread)
   | .require_read_access _ k | .require_write_access _ k | .require_exec_access _ k =>
     serve lock (k ())
   | .nonmem_load dmem addr 8 k =>
-    if addr = LOCK_ADDR then some (lock, k (Int.toBytes 8 lock.toInt) dmem) else none
+    if addr = LOCK_ADDR then some (lock, k (lock.toBytes 8) dmem) else none
   | .nonmem_store dmem addr bs k =>
-    if addr = LOCK_ADDR && bs.length == 8 then some (.ofInt 64 (Int.ofBytes bs), k dmem) else none
+    if addr = LOCK_ADDR && bs.length == 8 then some (.ofBytes 64 bs, k dmem) else none
   | .nonmem_rmw dmem addr 64 op k =>
     if addr = LOCK_ADDR then some ((op lock).getD lock, k lock dmem) else none
   | _ => none

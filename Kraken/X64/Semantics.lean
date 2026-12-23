@@ -259,7 +259,7 @@ def MachineData.loadBytes
 def MachineData.load
   (s : MachineData) (addr : BitVec 64) (w : Width)
   (ret : w.type → MachineData → Effects) : Effects :=
-  s.loadBytes addr w.bytes (fun bs s => ret (.ofInt _ (Int.ofBytes bs)) s)
+  s.loadBytes addr w.bytes (fun bs s => ret (.ofBytes _ bs) s)
 
 -- Alternatively, we could define this in terms of BitVecs without %:
 -- (addr &&& BitVec.ofNat 64 (bytes - 1)) == 0#64
@@ -276,7 +276,7 @@ def MachineData.loadAvx
   if checkAlign && !(isAligned w.bytes addr) then
     .gp_unaligned addr w.bytes
   else
-    s.loadBytes addr w.bytes (fun bs s => ret (.ofInt _ (Int.ofBytes bs)) s)
+    s.loadBytes addr w.bytes (fun bs s => ret (.ofBytes _ bs) s)
 
 def MachineData.storeBytes
   (s : MachineData) (addr : BitVec 64) (bs : List UInt8)
@@ -284,7 +284,7 @@ def MachineData.storeBytes
   Kraken.Effects.storeBytes s.dmem addr bs (fun dmem => ret { s with dmem })
 
 def MachineData.store (s : MachineData) (addr : BitVec 64) {w : Width} (v : w.type) (ret : MachineData → Effects) : Effects :=
-  s.storeBytes addr (Int.toBytes w.bytes v.toInt) ret
+  s.storeBytes addr (v.toBytes w.bytes) ret
 
 def MachineData.rmw (s : MachineData) (addr : BitVec 64) (w : Width) (op : w.type → Option w.type)
     (ret : w.type → MachineData → Effects) : Effects :=
@@ -294,7 +294,7 @@ def MachineData.storeAvx (s : MachineData) (addr : BitVec 64) {w : AvxWidth} (v 
   if checkAlign && !(isAligned w.bytes addr) then
     .gp_unaligned addr w.bytes
   else
-    s.storeBytes addr (Int.toBytes w.bytes v.toInt) ret
+    s.storeBytes addr (v.toBytes w.bytes) ret
 
 open Kraken (Labels label!)
 @[kstep] def ConstExpr.interp! [Labels] : ConstExpr → Std.Rco _root_.Int64 → _root_.Int64

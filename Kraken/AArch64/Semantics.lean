@@ -188,7 +188,7 @@ def MachineData.loadBytes
 def MachineData.load
   (s : MachineData) (addr : BitVec 64) (w : MemWidth)
   (ret : w.type → MachineData → Effects) : Effects :=
-  s.loadBytes addr w.bytes (fun bs s => ret (.ofInt _ (Int.ofBytes bs)) s)
+  s.loadBytes addr w.bytes (fun bs s => ret (.ofBytes _ bs) s)
 
 def MachineData.storeBytes
   (s : MachineData) (addr : BitVec 64) (bs : List UInt8)
@@ -196,7 +196,7 @@ def MachineData.storeBytes
   Kraken.Effects.storeBytes s.dmem addr bs (fun dmem => ret { s with dmem })
 
 def MachineData.store (s : MachineData) (addr : BitVec 64) {w : MemWidth} (v : w.type) (ret : MachineData → Effects) : Effects :=
-  s.storeBytes addr (Int.toBytes w.bytes v.toInt) ret
+  s.storeBytes addr (v.toBytes w.bytes) ret
 
 open Kraken (Labels label!)
 @[kstep] def ConstExpr.interp! [Labels] : ConstExpr → Std.Rco Int64 → Int64
