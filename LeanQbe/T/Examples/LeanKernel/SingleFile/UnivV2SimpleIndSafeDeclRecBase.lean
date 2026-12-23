@@ -215,7 +215,8 @@ theorem v2_dr_rec_val_mk_step {Γ : Env}
       LkHeapLeOn (HeapReach H (rcSupp (bagAdd td.bag (bagAdd ed.bag
         (bagAdd (v2BagOfOptPtr lh) rest))))) H H' →
       (r ≠ 0#64 → LkRecursorVal.Realizes H' LkPersistMap.empty
-        ⟨cv, allN, np, ni, nm, 0, [], false, false⟩ r) →
+        ⟨cv, allN, np, ni, nm, 0, [], false, false⟩ r ∧
+        ∃ eo, H' r = some eo ∧ eo.hdr.rc = 1#32) →
       v2IndTcPre st rt pool envRaw stRaw lh ln te H' ext ed td lctxN
         (bagAdd (v2BagOfOptPtr r) rest) F m' → Q (r, ()) m') :
     Γ "lk_rec_val_mk" [i64, i64, i64, i64, i64, i64] [i64]
@@ -261,7 +262,8 @@ theorem v2_dr_rec_val_finish_step {Γ : Env}
     (hRvFin : Γ.Has "lk_rec_val_finish" v2RecValFinishSpec)
     (hNminSc : isTaggedScalar nminP = true) (hRulesNe : rulesP ≠ 0#64)
     (hoOk : o = 0#64 ∨ ∃ rv : LkRecursorVal, LkRecursorVal.Realizes H LkPersistMap.empty rv o ∧
-      rv.numParams + rv.numMotives + nmin + rv.numIndices < 2 ^ 64)
+      rv.numParams + rv.numMotives + nmin + rv.numIndices < 2 ^ 64 ∧
+      ∃ eo, H o = some eo ∧ eo.hdr.rc = 1#32)
     (hPre : v2IndTcPre st rt pool envRaw stRaw lh ln te H ext ed td lctxN
       (bagAdd (v2BagOfOptPtr o) (bagAdd (v2BagOfOptPtr rulesP) rest)) F m)
     (hNmin : LiveNatIn H nminP nmin)
@@ -1414,10 +1416,11 @@ theorem v2_dr_pass5d_wp {Γ : Env} {Q : Post [i32]}
                         v2_di_liveNat_lkBox nMin1 (by omega)
                       have hrv0Ok : rv0 = 0#64 ∨ ∃ rv : LkRecursorVal,
                           LkRecursorVal.Realizes H6 LkPersistMap.empty rv rv0 ∧
-                          rv.numParams + rv.numMotives + nMin1.toNat + rv.numIndices < 2 ^ 64 := by
+                          rv.numParams + rv.numMotives + nMin1.toNat + rv.numIndices < 2 ^ 64 ∧
+                          ∃ eo, H6 rv0 = some eo ∧ eo.hdr.rc = 1#32 := by
                         by_cases h0 : rv0 = 0#64
                         · exact Or.inl h0
-                        · exact Or.inr ⟨_, hrv0L h0, by dsimp; omega⟩
+                        · exact Or.inr ⟨_, (hrv0L h0).1, by dsimp; omega, (hrv0L h0).2⟩
                       apply wp_call_of_spec; dsimp only [vals, Arg.val]
                       refine v2_dr_rec_val_finish_step hRvFin (v2_di_isTaggedScalar_lkBox nMin1)
                         hRulesNe hrv0Ok hTc6 hNminBox hRules6 fun rval H7 m7 hle67 hrvalL hTc7 => ?_
