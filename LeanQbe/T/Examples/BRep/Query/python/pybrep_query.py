@@ -63,6 +63,9 @@ cyclotomic_frame = _sb.cyclotomic_frame
 sturm_count_i64 = _sb.sturm_count_i64
 vkssi_project_cyl_pair = _sb.vkssi_project_cyl_pair
 vkab_check_pinch_and_escalation = _sb.vkab_check_pinch_and_escalation
+vkcad3d_check_convex_containment = _sb.vkcad3d_check_convex_containment
+vkcad3d_check_2d_loop_simple = _sb.vkcad3d_check_2d_loop_simple
+vkcad3d_run_tangent_cad_demo = _sb.vkcad3d_run_tangent_cad_demo
 reject_freeform = _sb.reject_freeform
 
 NumberLike = Union[int, float, Fraction, Decimal, str]

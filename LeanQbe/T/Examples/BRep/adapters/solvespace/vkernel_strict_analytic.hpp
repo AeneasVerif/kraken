@@ -922,6 +922,35 @@ inline bool validate_analytic_cap_loops(const std::vector<AnalyticLoop2D> &raw_l
         pts2[i] = {static_cast<int64_t>(std::llround((cap_uv[i].first - uc) * sc)),
                    static_cast<int64_t>(std::llround((cap_uv[i].second - vc) * sc))};
     }
+    /* Wave G5: Verify 2D cap loop simplicity, orientation, & hole nesting LIVE via kernel-verified
+     * `leanqbe_brep_vkcad3d_check_2d_loop_simple` (fail-closed on any self-intersection or escaped hole!). */
+    if (cap_lps.size() <= BREP_VKCAD3D_MAX_LOOPS2D && cap_uv.size() <= BREP_VKCAD3D_MAX_SEGS2D) {
+        double psc = 8192.0 / std::max({umax - umin, vmax - vmin, 1e-9});
+        std::vector<BrepVkcad3dLoop2D> clps;
+        std::vector<BrepVkcad3dSeg2D>  csegs;
+        bool quant_ok = true;
+        for (size_t li = 0; li < cap_lps.size() && quant_ok; li++) {
+            const uint64_t st = cap_lps[li].start, cnt = cap_lps[li].count;
+            uint64_t seg_st = csegs.size();
+            for (uint64_t k = 0; k < cnt; k++) {
+                uint64_t i0 = st + k, i1 = st + ((k + 1ULL) % cnt);
+                int64_t x0 = static_cast<int64_t>(std::llround((cap_uv[static_cast<size_t>(i0)].first - uc) * psc));
+                int64_t y0 = static_cast<int64_t>(std::llround((cap_uv[static_cast<size_t>(i0)].second - vc) * psc));
+                int64_t x1 = static_cast<int64_t>(std::llround((cap_uv[static_cast<size_t>(i1)].first - uc) * psc));
+                int64_t y1 = static_cast<int64_t>(std::llround((cap_uv[static_cast<size_t>(i1)].second - vc) * psc));
+                if (x0 == x1 && y0 == y1) { quant_ok = false; break; }
+                csegs.push_back({BREP_VKCAD3D_SEG_LINE, li, x0, y0, x1, y1, 0, 0, 0, 1ULL});
+            }
+            clps.push_back({seg_st, cnt, (li > 0) ? 1ULL : 0ULL, 0ULL});
+        }
+        if (quant_ok) {
+            count_x64();
+            if (leanqbe_brep_vkcad3d_check_2d_loop_simple(
+                    clps.data(), clps.size(), csegs.data(), csegs.size(), 1ULL) != BREP_VKCAD3D_OK) {
+                return fail(err, "analytic cap rejected fail-closed by verified vkcad3d_check_2d_loop_simple");
+            }
+        }
+    }
     std::vector<VkPolyTri2> cap_tris;
     int64_t cap_a2 = 0;
     if (!earclip_face_2d(pts2, cap_lps, cap_tris, cap_a2) || cap_a2 <= 0) {

@@ -226,6 +226,7 @@ STRICT_VERIFIED_X64_STEMS: tuple[str, ...] = (
     "verified_brep_quadric_csg_prod_x64",
     "verified_brep_analytic_total_x64",
     "verified_brep_vkernel_analytic_bool_x64",
+    "verified_brep_vkernel_cad3d_x64",
     "verified_brep_vkernel_fillet_x64",
     "verified_brep_vkernel_hlr_x64",
     "verified_brep_step_export_x64",
@@ -247,6 +248,7 @@ STRICT_REQUIRED_BREP_FAMILIES: tuple[str, ...] = (
     "leanqbe_brep_qcsg_",
     "leanqbe_brep_atotal_",
     "leanqbe_brep_vkab_",
+    "leanqbe_brep_vkcad3d_",
     "leanqbe_brep_vkfillet_",
     "leanqbe_brep_vkhlr_",
     "leanqbe_brep_step_",
@@ -257,7 +259,7 @@ STRICT_REQUIRED_BREP_FAMILIES: tuple[str, ...] = (
 _STRICT_ALLOWED_IMG_BASE_RE = re.compile(
     r"^brep_(profile_prod|xform_prod|minkowski_prod|bsp3d|poly_bool_total|dcel2d_cert|"
     r"vkernel_poly|vkernel_alg|vkernel_curved_ssi|quadric_csg_prod|analytic_total|"
-    r"vkernel_analytic_bool|vkernel_fillet|vkernel_hlr|step_export|step_export_v3|"
+    r"vkernel_analytic_bool|vkernel_cad3d|vkernel_fillet|vkernel_hlr|step_export|step_export_v3|"
     r"step_verify)_img_base$"
 )
 _STRICT_FORBIDDEN_BREP_RE = re.compile(
@@ -1319,7 +1321,7 @@ def audit_strict_library(
     )
     verified_slvs2_syms = sum(1 for s in def_text_syms if s.startswith("leanqbe_slvs2_"))
     verified_total = verified_brep_syms + verified_slvs2_syms
-    min_expected = 245 if require_slvs2 else 239
+    min_expected = 261 if require_slvs2 else 255
 
     report = {
         "target": str(path),
@@ -1371,11 +1373,11 @@ def resolve_strict_x64_inputs(
             h_inputs = objs if all(p.is_file() for p in objs) else [full_a]
             return full_a, objs if all(p.is_file() for p in objs) else [], _hash_files("strict_full_a", h_inputs)
         if all(p.is_file() for p in objs):
-            return None, objs, _hash_files("strict_18_objs", objs)
+            return None, objs, _hash_files("strict_19_objs", objs)
 
     raise FileNotFoundError(
         "Strict verified x86-64 objects not found. Set VERIFIED_X64_OBJ_DIR to a directory "
-        "containing libvbrep_full.a or all 18 verified_*_x64.o objects."
+        "containing libvbrep_full.a or all 19 verified_*_x64.o objects."
     )
 
 
@@ -1419,12 +1421,13 @@ def ensure_strict_bridge_library(
         BREP_RUNTIME_DIR / "brep_vkernel_alg_proto.h",
         BREP_RUNTIME_DIR / "brep_vkernel_curved_ssi_proto.h",
         BREP_RUNTIME_DIR / "brep_vkernel_analytic_bool_proto.h",
+        BREP_RUNTIME_DIR / "brep_vkernel_cad3d_proto.h",
         BREP_RUNTIME_DIR / "brep_vkernel_fillet_proto.h",
         BREP_RUNTIME_DIR / "brep_vkernel_hlr_proto.h",
         BREP_RUNTIME_DIR / "brep_step_v2_proto.h",
         BREP_RUNTIME_DIR / "brep_step_export_v3_proto.h",
     ]
-    strict_hash = _hash_files(f"pybrep_strict_v1_{obj_hash}", strict_sources)
+    strict_hash = _hash_files(f"pybrep_strict_v2_{obj_hash}", strict_sources)
     hashed_so = cache_dir / f"libpybrep_strict_{strict_hash}.so"
     canonical_so = Path(out_path).expanduser().resolve() if out_path is not None else (cache_dir / "libpybrep_strict.so")
     if out_path is not None:

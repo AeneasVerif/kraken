@@ -131,9 +131,11 @@
  *      Fail-closed on NULL `a`/`b`, invalid bounds/frame, `eps < 0 || eps > 16384`,
  *      or non-convex `a->kind not in {BOX, CYLINDER, SPHERE}` (`3`). Returns `1`
  *      iff exact closed-form `B + eps-margin subset int(A)` holds, else `3`.
- *      Caller precondition for `Set3` soundness on curved primitives
- *      (`CYLINDER`, `SPHERE`): orthonormal frame `(u, v, w)` scaled by
- *      `frame_scale` (`vkCad3dPrimFrameOrtho`).
+ *      Caller preconditions for `Set3` soundness (`vkCad3d_check_convex_containment_sound`):
+ *      `haOrtho` (`a->kind == SPHERE` has orthonormal frame `(u, v, w)` scaled by
+ *      `frame_scale`, `vkCad3dPrimFrameOrtho a`; note `a->kind == CYLINDER` is
+ *      already checked at runtime) and `hbOrtho` (every non-`BOX` `b` in
+ *      `{CYLINDER, CONE, SPHERE, TORUS}` has `vkCad3dPrimFrameOrtho b`).
  *  15. `leanqbe_brep_vkcad3d_promote_poly_to_pbt(inp, out)`:
  *      Fail-closed on NULL pointers (`3`), invalid counts/indices or out-of-range
  *      loop walk (`brep_vkcad3d_promote_loop_verts` checks `cur < nh` and

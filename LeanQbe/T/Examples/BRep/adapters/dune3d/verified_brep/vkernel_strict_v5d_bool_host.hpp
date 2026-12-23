@@ -1431,6 +1431,62 @@ inline bool handle_tangent_spheres(const StrictAnalyticSolid &a, const StrictAna
         count_x64();
         if (leanqbe_brep_atotal_check_cad3d_wf(base, 3ULL, c3, 13ULL, adjs, 6ULL) != BREP_OK)
             return fail(err, "AnalyticTotal check_cad3d_wf failed");
+        /* Wave G5: Also run live constructive 3D Collins CAD pipeline (`vkcad3d_build_and_regularize`)
+         * when the tangent spheres are axis-aligned on the exact integer grid! */
+        int64_t ax_g = (int64_t)std::llround(a.orig[0] * gd), ay_g = (int64_t)std::llround(a.orig[1] * gd);
+        int64_t bx_g = (int64_t)std::llround(b.orig[0] * gd), by_g = (int64_t)std::llround(b.orig[1] * gd);
+        int64_t tx_g = (int64_t)std::llround(tx * gd);
+        if (ay_g == by_g && za_g == zb_g && ax_g != bx_g
+            && uabs_i64(ax_g) <= 8000ULL && uabs_i64(bx_g) <= 8000ULL
+            && uabs_i64(ay_g) + (uint64_t)std::max(ra_g, rb_g) <= 8000ULL
+            && uabs_i64(za_g) + (uint64_t)std::max(ra_g, rb_g) <= 8000ULL) {
+            bool a_left = (ax_g < bx_g);
+            int64_t xlo = a_left ? ax_g : bx_g, rlo = a_left ? ra_g : rb_g;
+            int64_t xhi = a_left ? bx_g : ax_g, rhi = a_left ? rb_g : ra_g;
+            int64_t y_lo[2] = {ay_g - rlo, ay_g + rlo};
+            int64_t y_hi[2] = {ay_g - rhi, ay_g + rhi};
+            int64_t y_mid[1] = {ay_g};
+            BrepVkcad3dFiber2DIn fibs[3] = {
+                {2LL * xlo, 1ULL, y_lo,  2ULL},
+                {2LL * tx_g, 0ULL, y_mid, 1ULL},
+                {2LL * xhi, 1ULL, y_hi,  2ULL},
+            };
+            BrepVkcad3dZRoot zr_lo[2]  = {{za_g - rlo, 0ULL}, {za_g + rlo, 0ULL}};
+            BrepVkcad3dZRoot zr_mid[1] = {{tz_g, 0ULL}};
+            BrepVkcad3dZRoot zr_hi[2]  = {{za_g - rhi, 0ULL}, {za_g + rhi, 0ULL}};
+            BrepVkcad3dZRoot zr_emp[1] = {{0LL, 0ULL}};
+            BrepVkcad3dZStackIn zs[13]{};
+            for (int zi = 0; zi < 13; zi++) {
+                if (zi == 2)       { zs[zi] = {zr_lo,  2ULL}; }
+                else if (zi == 6)  { zs[zi] = {zr_mid, 1ULL}; }
+                else if (zi == 10) { zs[zi] = {zr_hi,  2ULL}; }
+                else               { zs[zi] = {zr_emp, 0ULL}; }
+            }
+            BrepVkcad3dRatEvent evs[64]{};
+            BrepVkcad3dProjInfo ptmp{};
+            BrepVkcad3dEventBuf ev_buf{evs, 64ULL, 0ULL, &ptmp, 0ULL, 0ULL};
+            BrepAtotalBaseCell2D b2[32]{};
+            BrepVkcad3dBaseSample2D sm[32]{};
+            BrepAtotalCadCell3 kc3[64]{};
+            int64_t kscr[32]{};
+            BrepVkcad3dRatPt3 kpt{};
+            int64_t ksgn[2]{};
+            BrepVkcad3dLiftCtx lctx{&sa, &sb, b2, sm, 0ULL, zs, kc3, 64ULL, kscr, 32ULL, &kpt, ksgn, 0ULL, 0ULL};
+            BrepAtotalCadAdj kadjs[128]{};
+            BrepAtotalSheet  ksh[64]{};
+            BrepVkcad3dAdjSheetOut aso{kadjs, 128ULL, 0ULL, ksh, 64ULL, 0ULL, nullptr, 0ULL, nullptr, 0ULL, 0ULL, 0ULL};
+            BrepVkcad3dRegIn krin{};
+            BrepAtotalBndFace kbnd[64]{};
+            BrepAtotalPinchTwin ktw[32]{};
+            BrepVkcad3dRegOut krout{kbnd, 64ULL, 0ULL, ktw, 32ULL, 0ULL, 0ULL, 0ULL};
+            BrepVkcad3dPipelineCtx pctx{fibs, 3ULL, &lctx, &aso, &krin, &krout, sm, 32ULL, 0ULL, 0ULL,
+                                        op, &ev_buf, nullptr, 0ULL, BREP_VKCAD3D_CTX_ACTIVE, 0ULL};
+            count_x64();
+            if (leanqbe_brep_vkcad3d_build_and_regularize(&pctx) != BREP_VKCAD3D_OK
+                || (op == BREP_VKAB_OP_INTER && (krout.n_killed_low == 0ULL || krout.n_bnd != 0ULL))) {
+                return fail(err, "VKernelCad3D build_and_regularize tangent CAD verification failed");
+            }
+        }
         if (op == BREP_VKAB_OP_INTER && cout.n_bnd_faces == 0ULL)
             return fail(err, "external tangent spheres intersection has zero 3D interior (Requicha regularized empty)");
     }

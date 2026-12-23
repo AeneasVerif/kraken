@@ -815,6 +815,56 @@ int main(int argc, char **argv)
             check(!produce_analytic_revolve(pinch_lp, o0, ux, vy, wz, 360.0, true, dummy, err),
                   "14p. [R3 P1] Isolated axis pinch-point vertex {(0,0)->(10,0)->(10,20)->(5,20)->(0,0)} fails closed");
         }
+
+        /* 15. Wave G5: Direct Live VKernelCad3D Host-Glue & Constructive CAD Verification */
+        {
+            /* 15a. Direct check_convex_containment with exact orthonormal frames (haOrtho + hbOrtho). */
+            BrepVkcad3dPrimDesc p_box{}, p_sph{}, p_cyl{}, p_touch{};
+            p_box.kind = BREP_VKCAD3D_PRIM_BOX; p_box.frame_scale = 1ULL;
+            p_box.ux = 1; p_box.vy = 1; p_box.wz = 1;
+            p_box.bmin_x = -20; p_box.bmin_y = -20; p_box.bmin_z = -20;
+            p_box.bmax_x =  20; p_box.bmax_y =  20; p_box.bmax_z =  20;
+            p_sph.kind = BREP_VKCAD3D_PRIM_SPHERE; p_sph.frame_scale = 1ULL;
+            p_sph.ux = 1; p_sph.vy = 1; p_sph.wz = 1;
+            p_sph.r1 = 15; p_sph.bmin_x = -15; p_sph.bmax_x = 15;
+            p_sph.bmin_y = -15; p_sph.bmax_y = 15; p_sph.bmin_z = -15; p_sph.bmax_z = 15;
+            p_cyl.kind = BREP_VKCAD3D_PRIM_CYLINDER; p_cyl.frame_scale = 1ULL;
+            p_cyl.ux = 1; p_cyl.vy = 1; p_cyl.wz = 1;
+            p_cyl.r1 = 5; p_cyl.z0 = -5; p_cyl.z1 = 5;
+            p_cyl.bmin_x = -5; p_cyl.bmax_x = 5; p_cyl.bmin_y = -5; p_cyl.bmax_y = 5;
+            p_cyl.bmin_z = -5; p_cyl.bmax_z = 5;
+            p_touch = p_sph; p_touch.cx = 5; p_touch.bmin_x = -10; p_touch.bmax_x = 20;
+            count_x64(3ULL);
+            check(leanqbe_brep_vkcad3d_check_convex_containment(&p_box, &p_sph, 1) == BREP_VKCAD3D_OK
+                      && leanqbe_brep_vkcad3d_check_convex_containment(&p_sph, &p_cyl, 1) == BREP_VKCAD3D_OK
+                      && leanqbe_brep_vkcad3d_check_convex_containment(&p_box, &p_touch, 0) == BREP_VKCAD3D_ERR_DEGENERATE,
+                  "15a. [Wave G5] Live vkcad3d_check_convex_containment (Box>Sph, Sph>Cyl, touching fail-closed)");
+
+            /* 15b. Direct check_2d_loop_simple (concentric circles + bowtie rejection). */
+            BrepVkcad3dLoop2D clp[2] = {{0ULL, 1ULL, 0ULL, 0ULL}, {1ULL, 1ULL, 1ULL, 0ULL}};
+            BrepVkcad3dSeg2D  csg[2] = {
+                {BREP_VKCAD3D_SEG_CIRCLE, 0ULL, 20, 0, 20, 0, 0, 0, 20, 1ULL},
+                {BREP_VKCAD3D_SEG_CIRCLE, 1ULL,  5, 0,  5, 0, 0, 0,  5, 0ULL},
+            };
+            BrepVkcad3dLoop2D blp[1] = {{0ULL, 4ULL, 0ULL, 0ULL}};
+            BrepVkcad3dSeg2D  bsg[4] = {
+                {BREP_VKCAD3D_SEG_LINE, 0ULL,  0,  0, 10, 10, 0, 0, 0, 1ULL},
+                {BREP_VKCAD3D_SEG_LINE, 0ULL, 10, 10, 10,  0, 0, 0, 0, 1ULL},
+                {BREP_VKCAD3D_SEG_LINE, 0ULL, 10,  0,  0, 10, 0, 0, 0, 1ULL},
+                {BREP_VKCAD3D_SEG_LINE, 0ULL,  0, 10,  0,  0, 0, 0, 0, 1ULL},
+            };
+            count_x64(2ULL);
+            check(leanqbe_brep_vkcad3d_check_2d_loop_simple(clp, 2ULL, csg, 2ULL, 1ULL) == BREP_VKCAD3D_OK
+                      && leanqbe_brep_vkcad3d_check_2d_loop_simple(blp, 1ULL, bsg, 4ULL, 0ULL) == BREP_VKCAD3D_ERR_CERT_FAIL,
+                  "15b. [Wave G5] Live vkcad3d_check_2d_loop_simple (concentric circles OK, bowtie fail-closed)");
+
+            /* 15c. Polyhedral Boolean on holed shell exercises live vkcad3d_promote_poly_to_pbt! */
+            StrictShell sub_b, holed_diff;
+            check(make_box(0, 0, 0, 5, 10, 10, 1, sub_b, err)
+                      && boolean_op(holed, sub_b, BREP_BSP3D_OP_DIFF, holed_diff, err)
+                      && std::abs(shell_signed_volume(holed_diff) - 420.0) < 1e-6,
+                  "15c. [Wave G5] Multi-loop holed prism DIFF via live vkcad3d_promote_poly_to_pbt exact vol=420");
+        }
     }
 
     if (!step_dir.empty()) {

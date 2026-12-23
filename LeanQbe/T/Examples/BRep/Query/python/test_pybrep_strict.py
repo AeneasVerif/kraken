@@ -92,9 +92,9 @@ class TestStrictVerifiedPyBrep(unittest.TestCase):
         self.assertEqual(audit["occt_libs"], 0)
         self.assertEqual(audit["unverified_brep_syms"], 0)
         self.assertEqual(audit["missing_families"], [])
-        self.assertGreaterEqual(audit["verified_brep_syms"], 239)
+        self.assertGreaterEqual(audit["verified_brep_syms"], 255)
         self.assertEqual(audit["verified_slvs2_syms"], 6)
-        self.assertGreaterEqual(audit["verified_total_syms"], 245)
+        self.assertGreaterEqual(audit["verified_total_syms"], 261)
 
         info = pq.backend_info()
         self.assertTrue(info["strict_verified_only"])
@@ -169,12 +169,49 @@ class TestStrictVerifiedPyBrep(unittest.TestCase):
             self.assertAlmostEqual(fr["sin_val"], math.sin(2.0 * math.pi / n_fold), places=6)
         self.assertEqual(pq.sturm_count_i64([-2, 0, 1], (1, 1), (2, 1)), 1)
 
-        # 9-12. VKernelCurvedSsi + QuadricCsgProd + AnalyticTotal + VKernelAnalyticBool
+        # 9-13. VKernelCurvedSsi + QuadricCsgProd + AnalyticTotal + VKernelAnalyticBool + VKernelCad3D
         ssi = pq.vkssi_project_cyl_pair(16, 16)
         self.assertGreater(ssi["deg_u"] + ssi["deg_v"], 0)
         pinch = pq.vkab_check_pinch_and_escalation(2)
         self.assertGreater(pinch["escalation_mask"], 0)
         self.assertEqual(pinch["n_twins"], 4)
+
+        # Live VKernelCad3D host-glue & constructive 3D Collins CAD checks
+        self.assertTrue(pq.vkcad3d_check_convex_containment(0, (-20, -20, -20, 20, 20, 20), 3, (0, 0, 0, 10, 0, 0), 1))
+        self.assertFalse(pq.vkcad3d_check_convex_containment(0, (-20, -20, -20, 20, 20, 20), 3, (10, 0, 0, 10, 0, 0), 0))
+        self.assertFalse(pq.vkcad3d_check_convex_containment(4, (0, 0, 0, 20, 5, 0), 3, (0, 0, 0, 2, 0, 0), 0))
+        self.assertTrue(
+            pq.vkcad3d_check_2d_loop_simple(
+                [(0, 1, 0), (1, 1, 1)],
+                [(2, 0, 20, 0, 20, 0, 0, 0, 20, 1), (2, 1, 5, 0, 5, 0, 0, 0, 5, 0)],
+                require_pos_area=True,
+            )
+        )
+        self.assertFalse(
+            pq.vkcad3d_check_2d_loop_simple(
+                [(0, 4, 0)],
+                [
+                    (0, 0, 0, 0, 10, 10, 0, 0, 0, 1),
+                    (0, 0, 10, 10, 10, 0, 0, 0, 0, 1),
+                    (0, 0, 10, 0, 0, 10, 0, 0, 0, 1),
+                    (0, 0, 0, 10, 0, 0, 0, 0, 0, 1),
+                ],
+                require_pos_area=False,
+            )
+        )
+        # Self-intersecting bowtie extruded holed poly must fail closed via live vkcad3d_check_2d_loop_simple
+        with self.assertRaises(ValueError):
+            pq.Solid.make_extruded_holed_poly([([(0, 0), (10, 10), (10, 0), (0, 10)], False)], 0, 10)
+        # Constructive 3D Collins CAD pipeline kills 0D tangent artifact on INTER
+        cad_res = pq.vkcad3d_run_tangent_cad_demo(1)
+        self.assertEqual(cad_res["n_base"], 13)
+        self.assertEqual(cad_res["n_cells"], 23)
+        self.assertEqual(cad_res["n_bnd"], 0)
+        self.assertGreater(cad_res["n_killed_low"], 0)
+        # Multi-loop holed poly Boolean exercises live vkcad3d_promote_poly_to_pbt
+        h_cut = holed.cut(pq.Solid.make_box(0, 0, 0, 5, 10, 10))
+        self.assertAlmostEqual(h_cut.stats().exact_vol, 420.0, places=5)
+        h_cut.close()
 
         sph = pq.Solid.make_sphere(0, 0, 0, 8)
         self.assertAlmostEqual(sph.stats().exact_vol, (4.0 / 3.0) * math.pi * 512.0, places=3)
@@ -241,9 +278,10 @@ class TestStrictVerifiedPyBrep(unittest.TestCase):
         self.assertAlmostEqual(near.values[0], 3.0, places=9)
         self.assertAlmostEqual(near.values[1], 4.0, places=9)
 
-        # Confirm EVERY SINGLE ONE of the 18 verified x86-64 families executed live!
+        # Confirm EVERY SINGLE ONE of the 19 verified x86-64 families executed live!
         stats = pq.verified_x64_stats()
         self.assertTrue(stats["strict_verified_only"])
+        self.assertEqual(len(stats["per_family"]), 19)
         self.assertGreater(stats["total_calls"], 0)
         for fam, cnt in stats["per_family"].items():
             self.assertGreater(cnt, 0, f"Verified family '{fam}' had 0 live calls!")

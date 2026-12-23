@@ -268,126 +268,159 @@ static int s_poly_to_bsp(const PybsPolyShell *p, BrepBsp3DNode **out_nodes, uint
     return 0;
 }
 
-static BrepPbtNum s_pbt_push_i64(BrepPbtArena *a, int64_t v) {
-    BrepPbtNum r = { a->len, 0ULL, 0ULL, 0ULL };
-    if (v == 0LL) return r;
-    uint64_t mag = s_uabs64(v);
-    r.neg = (v < 0LL) ? 1ULL : 0ULL;
-    r.off = a->len;
-    a->limbs[a->len++] = mag & 0xFFFFFFFFULL;
-    r.len = 1ULL;
-    if ((mag >> 32) != 0ULL) {
-        a->limbs[a->len++] = (mag >> 32) & 0xFFFFFFFFULL;
-        r.len = 2ULL;
-    }
-    return r;
-}
-
+/* Wave G5: Verified `VkPolyShell + Bsp3D -> BrepPbtArena` promoter via live x86-64
+ * `leanqbe_brep_vkcad3d_promote_poly_to_pbt` (replaces unverified C11 limb/BSP/face packing!). */
 static int s_promote_shell_pbt(const PybsPolyShell *sh, const BrepBsp3DNode *bnodes,
                                uint64_t n_nodes, uint64_t solid_id, BrepPbtCtx *ctx,
                                BrepPbtHomPlane *planes, uint64_t *n_planes_io, uint64_t pl_cap,
                                BrepPbtBspNode *pbt_nodes, BrepPbtPoly *pbt_polys,
                                uint64_t poly_cap, uint64_t *n_polys_out) {
-    BrepPbtArena *ar = ctx->arena;
-    for (uint64_t i = 0; i < n_nodes; i++) {
-        if (bnodes[i].is_leaf == 1ULL) {
-            pbt_nodes[i] = (BrepPbtBspNode){ 1ULL, bnodes[i].solid, 0ULL, 0ULL, 0ULL, 0, 0, 0 };
-        } else {
-            if (*n_planes_io >= pl_cap || ar->len + 16ULL >= ar->cap) return 0;
-            uint64_t pid = (*n_planes_io)++;
-            planes[pid].a = s_pbt_push_i64(ar, bnodes[i].a);
-            planes[pid].b = s_pbt_push_i64(ar, bnodes[i].b);
-            planes[pid].c = s_pbt_push_i64(ar, bnodes[i].c);
-            planes[pid].d = s_pbt_push_i64(ar, bnodes[i].d);
-            pbt_nodes[i] = (BrepPbtBspNode){
-                0ULL, 0ULL, pid, bnodes[i].child_neg, bnodes[i].child_pos, 0, 0, 0
-            };
-        }
-    }
-    uint64_t np = 0ULL;
+    if (!sh || !bnodes || n_nodes == 0ULL || n_nodes > BREP_VKCAD3D_MAX_POLY || solid_id > 1ULL) return 0;
+    _Static_assert(sizeof(BrepVkcad3dPolyVert) == sizeof(VkPolyVert), "PolyVert ABI");
+    _Static_assert(sizeof(BrepVkcad3dPolySurf) == sizeof(VkPolySurf), "PolySurf ABI");
+    _Static_assert(sizeof(BrepVkcad3dPolyFace) == sizeof(VkPolyFace), "PolyFace ABI");
+    _Static_assert(sizeof(BrepVkcad3dPolyLoop) == sizeof(VkPolyLoop), "PolyLoop ABI");
+    _Static_assert(sizeof(BrepVkcad3dPolyHe) == sizeof(VkPolyHe), "PolyHe ABI");
+    _Static_assert(sizeof(BrepVkcad3dBspNode) == sizeof(BrepBsp3DNode), "BspNode ABI");
+    _Static_assert(sizeof(BrepVkcad3dPbtHomPt) == sizeof(BrepPbtHomPt), "PbtHomPt ABI");
+    _Static_assert(sizeof(BrepVkcad3dPbtPlane) == sizeof(BrepPbtHomPlane), "PbtPlane ABI");
+    _Static_assert(sizeof(BrepVkcad3dPbtBspNode) == sizeof(BrepPbtBspNode), "PbtBspNode ABI");
+    _Static_assert(sizeof(BrepVkcad3dPbtPoly) == sizeof(BrepPbtPoly), "PbtPoly ABI");
+
+    int all_single = 1;
     for (uint64_t f = 0; f < sh->hdr.n_faces; f++) {
-        const VkPolySurf *sf = &sh->surfs[sh->faces[f].surf_id];
-        int64_t pa = sf->p0, pb = sf->p1, pc = sf->p2, pd = sf->p3;
-        if (sf->orient < 0LL) { pa = -pa; pb = -pb; pc = -pc; pd = -pd; }
-        uint64_t pid = *n_planes_io;
-        for (uint64_t i = 0; i < n_nodes; i++) {
-            if (bnodes[i].is_leaf == 0ULL && bnodes[i].a == pa && bnodes[i].b == pb &&
-                bnodes[i].c == pc && bnodes[i].d == pd) {
-                pid = pbt_nodes[i].plane_id;
-                break;
-            }
-        }
-        if (pid == *n_planes_io) {
-            if (*n_planes_io >= pl_cap || ar->len + 16ULL >= ar->cap) return 0;
-            planes[pid].a = s_pbt_push_i64(ar, pa);
-            planes[pid].b = s_pbt_push_i64(ar, pb);
-            planes[pid].c = s_pbt_push_i64(ar, pc);
-            planes[pid].d = s_pbt_push_i64(ar, pd);
-            (*n_planes_io)++;
-        }
-        if (sh->faces[f].n_loops == 1ULL) {
-            const VkPolyLoop *lp = &sh->loops[sh->faces[f].first_loop];
-            if (np >= poly_cap || ctx->v_len + lp->n_hes >= ctx->v_cap ||
-                ar->len + 8ULL * lp->n_hes >= ar->cap) return 0;
-            uint64_t vs = ctx->v_len;
-            uint64_t cur = lp->first_he;
-            for (uint64_t k = 0; k < lp->n_hes; k++) {
-                const VkPolyVert *v = &sh->verts[sh->hes[cur].v0];
-                ctx->verts[ctx->v_len].x = s_pbt_push_i64(ar, v->x);
-                ctx->verts[ctx->v_len].y = s_pbt_push_i64(ar, v->y);
-                ctx->verts[ctx->v_len].z = s_pbt_push_i64(ar, v->z);
-                ctx->verts[ctx->v_len].w = s_pbt_push_i64(ar, v->w);
-                ctx->v_len++;
-                cur = sh->hes[cur].next;
-            }
-            pbt_polys[np++] = (BrepPbtPoly){ pid, vs, lp->n_hes, solid_id, f, 0ULL, 0ULL, 0ULL };
+        if (sh->faces[f].n_loops != 1ULL) { all_single = 0; break; }
+    }
+
+    uint64_t ef_cap = all_single ? sh->hdr.n_faces : (sh->hdr.n_faces + sh->hdr.n_hes + 64ULL);
+    uint64_t eh_cap = all_single ? sh->hdr.n_hes : (sh->hdr.n_hes * 4ULL + 128ULL);
+    if (ef_cap > BREP_VKCAD3D_MAX_POLY) ef_cap = BREP_VKCAD3D_MAX_POLY;
+
+    BrepVkcad3dPolyVert   *cv = (BrepVkcad3dPolyVert *)calloc((size_t)sh->hdr.n_verts, sizeof(BrepVkcad3dPolyVert));
+    BrepVkcad3dPolySurf   *cs = (BrepVkcad3dPolySurf *)calloc((size_t)sh->hdr.n_surfs, sizeof(BrepVkcad3dPolySurf));
+    BrepVkcad3dPolyFace   *cf = (BrepVkcad3dPolyFace *)calloc((size_t)ef_cap, sizeof(BrepVkcad3dPolyFace));
+    BrepVkcad3dPolyLoop   *cl = (BrepVkcad3dPolyLoop *)calloc((size_t)ef_cap, sizeof(BrepVkcad3dPolyLoop));
+    BrepVkcad3dPolyHe     *ch = (BrepVkcad3dPolyHe *)calloc((size_t)eh_cap, sizeof(BrepVkcad3dPolyHe));
+    BrepVkcad3dBspNode    *cb = (BrepVkcad3dBspNode *)calloc((size_t)n_nodes, sizeof(BrepVkcad3dBspNode));
+    uint64_t              *ofid = (uint64_t *)calloc((size_t)ef_cap, sizeof(uint64_t));
+    BrepVkcad3dPbtHomPt   *cpv = (BrepVkcad3dPbtHomPt *)calloc((size_t)ctx->v_cap, sizeof(BrepVkcad3dPbtHomPt));
+    BrepVkcad3dPbtPlane   *cpl = (BrepVkcad3dPbtPlane *)calloc((size_t)pl_cap, sizeof(BrepVkcad3dPbtPlane));
+    BrepVkcad3dPbtBspNode *cpn = (BrepVkcad3dPbtBspNode *)calloc((size_t)n_nodes, sizeof(BrepVkcad3dPbtBspNode));
+    BrepVkcad3dPbtPoly    *cpp = (BrepVkcad3dPbtPoly *)calloc((size_t)poly_cap, sizeof(BrepVkcad3dPbtPoly));
+    int ok = 0;
+
+    if (cv && cs && cf && cl && ch && cb && ofid && cpv && cpl && cpn && cpp) {
+        memcpy(cv, sh->verts, (size_t)sh->hdr.n_verts * sizeof(BrepVkcad3dPolyVert));
+        memcpy(cs, sh->surfs, (size_t)sh->hdr.n_surfs * sizeof(BrepVkcad3dPolySurf));
+        memcpy(cb, bnodes, (size_t)n_nodes * sizeof(BrepVkcad3dBspNode));
+        uint64_t nf = 0ULL, nl = 0ULL, nh = 0ULL;
+        int prep_ok = 1;
+        if (all_single) {
+            nf = sh->hdr.n_faces; nl = sh->hdr.n_loops; nh = sh->hdr.n_hes;
+            memcpy(cf, sh->faces, (size_t)nf * sizeof(BrepVkcad3dPolyFace));
+            memcpy(cl, sh->loops, (size_t)nl * sizeof(BrepVkcad3dPolyLoop));
+            memcpy(ch, sh->hes, (size_t)nh * sizeof(BrepVkcad3dPolyHe));
         } else {
-            /* Multi-loop holed face -> verified Eberly bridge+earclip into convex triangles */
-            uint64_t tot_pts = 0ULL;
-            for (uint64_t lk = 0; lk < sh->faces[f].n_loops; lk++)
-                tot_pts += sh->loops[sh->faces[f].first_loop + lk].n_hes;
-            if (tot_pts > 512ULL || sh->faces[f].n_loops > 32ULL) return 0;
-            VkPolyPt2 pts2[512]; VkPolyLoop2 lps2[32]; uint64_t vmap[512];
-            uint64_t ring[1024], ho[32], hr[32]; VkPolyTri2 tris[1024];
-            uint64_t idx = 0ULL;
-            int64_t aa = (pa < 0 ? -pa : pa), ab = (pb < 0 ? -pb : pb), ac = (pc < 0 ? -pc : pc);
-            uint64_t proj = (ac >= aa && ac >= ab) ? (pc > 0 ? 0ULL : 1ULL)
-                          : (ab >= aa && ab > ac)  ? (pb > 0 ? 2ULL : 3ULL)
-                                                   : (pa > 0 ? 4ULL : 5ULL);
-            static const int ku[6] = { 0, 1, 2, 0, 1, 2 }, kv[6] = { 1, 0, 0, 2, 2, 1 };
-            for (uint64_t lk = 0; lk < sh->faces[f].n_loops; lk++) {
-                const VkPolyLoop *lp = &sh->loops[sh->faces[f].first_loop + lk];
-                lps2[lk] = (VkPolyLoop2){ idx, lp->n_hes };
-                uint64_t cur = lp->first_he;
-                for (uint64_t k = 0; k < lp->n_hes; k++, cur = sh->hes[cur].next) {
-                    const VkPolyVert *v = &sh->verts[sh->hes[cur].v0];
-                    int64_t c3[3] = { v->x, v->y, v->z };
-                    pts2[idx] = (VkPolyPt2){ c3[ku[proj]], c3[kv[proj]] };
-                    vmap[idx++] = sh->hes[cur].v0;
+            for (uint64_t f = 0; f < sh->hdr.n_faces && prep_ok; f++) {
+                const VkPolyFace *fc = &sh->faces[f];
+                if (fc->n_loops == 1ULL) {
+                    const VkPolyLoop *lp = &sh->loops[fc->first_loop];
+                    if (nf >= ef_cap || nl >= ef_cap || nh + lp->n_hes > eh_cap) { prep_ok = 0; break; }
+                    uint64_t fhe = nh, cur = lp->first_he;
+                    for (uint64_t k = 0; k < lp->n_hes; k++, cur = sh->hes[cur].next) {
+                        uint64_t nxt = fhe + ((k + 1ULL < lp->n_hes) ? (k + 1ULL) : 0ULL);
+                        uint64_t prv = fhe + ((k == 0ULL) ? (lp->n_hes - 1ULL) : (k - 1ULL));
+                        ch[nh++] = (BrepVkcad3dPolyHe){ sh->hes[cur].v0, sh->hes[cur].v1, 0ULL, nxt, prv, nl };
+                    }
+                    cl[nl] = (BrepVkcad3dPolyLoop){ nf, fhe, lp->n_hes, 0ULL };
+                    cf[nf] = (BrepVkcad3dPolyFace){ fc->surf_id, nl, 1ULL, fc->topo_tag };
+                    ofid[nf] = f;
+                    nf++; nl++;
+                } else {
+                    const VkPolySurf *sf = &sh->surfs[fc->surf_id];
+                    int64_t pa = sf->p0, pb = sf->p1, pc = sf->p2;
+                    if (sf->orient < 0LL) { pa = -pa; pb = -pb; pc = -pc; }
+                    uint64_t tot_pts = 0ULL;
+                    for (uint64_t lk = 0; lk < fc->n_loops; lk++) tot_pts += sh->loops[fc->first_loop + lk].n_hes;
+                    if (tot_pts > 512ULL || fc->n_loops > 32ULL) { prep_ok = 0; break; }
+                    VkPolyPt2 pts2[512]; VkPolyLoop2 lps2[32]; uint64_t vmap[512];
+                    uint64_t ring[1024], ho[32], hr[32]; VkPolyTri2 tris[1024];
+                    uint64_t idx = 0ULL;
+                    int64_t aa = (pa < 0 ? -pa : pa), ab = (pb < 0 ? -pb : pb), ac = (pc < 0 ? -pc : pc);
+                    uint64_t proj = (ac >= aa && ac >= ab) ? (pc > 0 ? 0ULL : 1ULL)
+                                  : (ab >= aa && ab > ac)  ? (pb > 0 ? 2ULL : 3ULL)
+                                                           : (pa > 0 ? 4ULL : 5ULL);
+                    static const int ku[6] = { 0, 1, 2, 0, 1, 2 }, kv[6] = { 1, 0, 0, 2, 2, 1 };
+                    for (uint64_t lk = 0; lk < fc->n_loops; lk++) {
+                        const VkPolyLoop *lp = &sh->loops[fc->first_loop + lk];
+                        lps2[lk] = (VkPolyLoop2){ idx, lp->n_hes };
+                        uint64_t cur = lp->first_he;
+                        for (uint64_t k = 0; k < lp->n_hes; k++, cur = sh->hes[cur].next) {
+                            const VkPolyVert *v = &sh->verts[sh->hes[cur].v0];
+                            int64_t c3[3] = { v->x, v->y, v->z };
+                            pts2[idx] = (VkPolyPt2){ c3[ku[proj]], c3[kv[proj]] };
+                            vmap[idx++] = sh->hes[cur].v0;
+                        }
+                    }
+                    VkPolyEarOut eo = { ring, 1024ULL, ho, hr, 32ULL, tris, 1024ULL, 0ULL, 0LL, 0ULL };
+                    s_bump(PYBS_FAM_VKERNEL_POLY);
+                    if (leanqbe_brep_vk_bridge_and_earclip_face(pts2, idx, lps2, fc->n_loops, &eo) != BREP_OK) {
+                        prep_ok = 0; break;
+                    }
+                    for (uint64_t t = 0; t < eo.n_tris; t++) {
+                        if (nf >= ef_cap || nl >= ef_cap || nh + 3ULL > eh_cap) { prep_ok = 0; break; }
+                        uint64_t fhe = nh;
+                        uint64_t v0 = vmap[tris[t].i0], v1 = vmap[tris[t].i1], v2 = vmap[tris[t].i2];
+                        ch[nh++] = (BrepVkcad3dPolyHe){ v0, v1, 0ULL, fhe + 1ULL, fhe + 2ULL, nl };
+                        ch[nh++] = (BrepVkcad3dPolyHe){ v1, v2, 0ULL, fhe + 2ULL, fhe + 0ULL, nl };
+                        ch[nh++] = (BrepVkcad3dPolyHe){ v2, v0, 0ULL, fhe + 0ULL, fhe + 1ULL, nl };
+                        cl[nl] = (BrepVkcad3dPolyLoop){ nf, fhe, 3ULL, 0ULL };
+                        cf[nf] = (BrepVkcad3dPolyFace){ fc->surf_id, nl, 1ULL, fc->topo_tag };
+                        ofid[nf] = f;
+                        nf++; nl++;
+                    }
                 }
             }
-            VkPolyEarOut eo = { ring, 1024ULL, ho, hr, 32ULL, tris, 1024ULL, 0ULL, 0LL, 0ULL };
-            s_bump(PYBS_FAM_VKERNEL_POLY);
-            if (leanqbe_brep_vk_bridge_and_earclip_face(pts2, idx, lps2, sh->faces[f].n_loops, &eo) != BREP_OK)
-                return 0;
-            for (uint64_t t = 0; t < eo.n_tris; t++) {
-                if (np >= poly_cap || ctx->v_len + 3ULL >= ctx->v_cap || ar->len + 24ULL >= ar->cap) return 0;
-                uint64_t vs = ctx->v_len;
-                uint64_t tvs[3] = { vmap[tris[t].i0], vmap[tris[t].i1], vmap[tris[t].i2] };
-                for (int c = 0; c < 3; c++) {
-                    const VkPolyVert *v = &sh->verts[tvs[c]];
-                    ctx->verts[ctx->v_len].x = s_pbt_push_i64(ar, v->x);
-                    ctx->verts[ctx->v_len].y = s_pbt_push_i64(ar, v->y);
-                    ctx->verts[ctx->v_len].z = s_pbt_push_i64(ar, v->z);
-                    ctx->verts[ctx->v_len].w = s_pbt_push_i64(ar, v->w);
-                    ctx->v_len++;
+        }
+        if (prep_ok && nf > 0ULL && nf <= poly_cap) {
+            uint64_t init_vlen = ctx->v_len, init_plen = *n_planes_io;
+            if (init_vlen > 0ULL) memcpy(cpv, ctx->verts, (size_t)init_vlen * sizeof(BrepVkcad3dPbtHomPt));
+            if (init_plen > 0ULL) memcpy(cpl, planes, (size_t)init_plen * sizeof(BrepVkcad3dPbtPlane));
+            BrepVkcad3dPolyHdr chdr = { sh->hdr.n_verts, sh->hdr.n_surfs, nf, nl, nh,
+                                        sh->hdr.scale_den, sh->hdr.n_shells, sh->hdr.flags };
+            BrepVkcad3dPolyBufs cbufs = { cv, sh->hdr.n_verts, cs, sh->hdr.n_surfs,
+                                          cf, ef_cap, cl, ef_cap, ch, eh_cap };
+            BrepVkcad3dPromoteIn inp = { &chdr, &cbufs, cb, n_nodes, solid_id, 0ULL };
+            BrepVkcad3dPbtNum ar_tmp, eval_dummy;
+            BrepVkcad3dPbtPoly poly_dummy;
+            memset(&ar_tmp, 0, sizeof(ar_tmp)); memset(&eval_dummy, 0, sizeof(eval_dummy));
+            memset(&poly_dummy, 0, sizeof(poly_dummy));
+            BrepVkcad3dPbtArena car = { ctx->arena->limbs, ctx->arena->len, ctx->arena->cap, &ar_tmp };
+            BrepVkcad3dPbtCtx cpctx = { &car, cpv, init_vlen, ctx->v_cap, &eval_dummy, 1ULL, &poly_dummy, 0ULL };
+            BrepVkcad3dPromoteOut out = { &cpctx, cpl, pl_cap, init_plen, cpn, n_nodes, cpp, poly_cap, 0ULL, 0ULL };
+            s_bump(PYBS_FAM_VKERNEL_CAD3D);
+            if (leanqbe_brep_vkcad3d_promote_poly_to_pbt(&inp, &out) == BREP_VKCAD3D_OK) {
+                ctx->arena->len = car.len;
+                if (cpctx.v_len > init_vlen) {
+                    memcpy(ctx->verts + init_vlen, cpv + init_vlen,
+                           (size_t)(cpctx.v_len - init_vlen) * sizeof(BrepPbtHomPt));
                 }
-                pbt_polys[np++] = (BrepPbtPoly){ pid, vs, 3ULL, solid_id, f, 0ULL, 0ULL, 0ULL };
+                ctx->v_len = cpctx.v_len;
+                if (out.n_planes > 0ULL) memcpy(planes, cpl, (size_t)out.n_planes * sizeof(BrepPbtHomPlane));
+                *n_planes_io = out.n_planes;
+                memcpy(pbt_nodes, cpn, (size_t)n_nodes * sizeof(BrepPbtBspNode));
+                if (out.n_polys > 0ULL) memcpy(pbt_polys, cpp, (size_t)out.n_polys * sizeof(BrepPbtPoly));
+                if (!all_single) {
+                    for (uint64_t i = 0; i < out.n_polys; i++) pbt_polys[i].face_id = ofid[i];
+                }
+                *n_polys_out = out.n_polys;
+                ok = 1;
             }
         }
     }
-    *n_polys_out = np;
-    return 1;
+    free(cv); free(cs); free(cf); free(cl); free(ch); free(cb); free(ofid);
+    free(cpv); free(cpl); free(cpn); free(cpp);
+    return ok;
 }
 
 static int s_run_poly_xform(const PybsPolyShell *in, const BrepXformMat3 *mat,

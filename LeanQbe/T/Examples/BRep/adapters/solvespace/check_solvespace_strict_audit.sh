@@ -7,14 +7,14 @@
 # `-DBREP_STRICT_VERIFIED_ONLY` ELF executables:
 #   1. Requires unstripped ELF EXEC/DYN with non-empty `.symtab`.
 #   2. Enforces OCCT_LIBS=0 (ldd + readelf -d + static symbols).
-#   3. Enforces UNVERIFIED_BREP_SYMS=0 (ZERO `^brep_` except the 17 strict
+#   3. Enforces UNVERIFIED_BREP_SYMS=0 (ZERO `^brep_` except the 18 strict
 #      verified `*_img_base` labels, ZERO `^c11_`, ZERO `brep_exact_core`,
 #      ZERO `brep_freeform_`/`brep_hlr_`/`brep_minkowski_`/`bezier_cert`,
 #      ZERO legacy `CagBridge`/`CagMakeBox`/`CagExportToSShell`).
 #   4. Enforces UNVERIFIED_SRF_BOOL_SYMS=0 (ZERO upstream `src/srf/` B-Rep
 #      Boolean / extrusion / revolution / SSI / raycast / merge symbols!).
-#   5. Requires ALL 18 verified LeanQbe x86-64 families live-linked in defined
-#      text symbols (`T`/`t`/`W`, >= 245 with SLVS2, >= 239 without).
+#   5. Requires ALL 19 verified LeanQbe x86-64 families live-linked in defined
+#      text symbols (`T`/`t`/`W`, >= 261 with SLVS2, >= 255 without).
 set -euo pipefail
 
 usage() {
@@ -79,9 +79,9 @@ fi
 
 if [ -z "$MIN_VERIFIED" ]; then
   if [ "$REQUIRE_SLVS2" -eq 1 ]; then
-    MIN_VERIFIED=245
+    MIN_VERIFIED=261
   else
-    MIN_VERIFIED=239
+    MIN_VERIFIED=255
   fi
 fi
 
@@ -126,7 +126,7 @@ DEF_TEXT_SYMS="$(printf '%s\n' "$NM_ALL" | awk '
   }
 ')"
 
-ALLOWED_IMG_BASE_RE='^brep_(profile_prod|xform_prod|minkowski_prod|bsp3d|poly_bool_total|dcel2d_cert|quadric_csg_prod|analytic_total|vkernel_poly|vkernel_alg|vkernel_curved_ssi|vkernel_analytic_bool|vkernel_hlr|vkernel_fillet|step_export|step_export_v3|step_verify)_img_base$'
+ALLOWED_IMG_BASE_RE='^brep_(profile_prod|xform_prod|minkowski_prod|bsp3d|poly_bool_total|dcel2d_cert|quadric_csg_prod|analytic_total|vkernel_poly|vkernel_alg|vkernel_curved_ssi|vkernel_analytic_bool|vkernel_cad3d|vkernel_hlr|vkernel_fillet|step_export|step_export_v3|step_verify)_img_base$'
 FORBIDDEN_BREP_RE='^(brep_|c11_)|SolidModelVerified|brep_freeform_|brep_hlr_|brep_minkowski_|brep_exact_core|^leanqbe_brep_(bezier|helix|lathe)_|^brep_(bezier_cert|pure_gpr_full|exact_rat)_img_base$|CagMakeBox|CagBooleanExecAndCertify|CagExportToSShell|CagImportFromSShell|CagMakeExtrudeFromLoopSet|CagMakeInvoluteGear|CagMakeR06|CagMakeR07|CagMakeR08|RatPoly::'
 FORBIDDEN_SRF_BOOL_RE='SShell::MakeFrom(Boolean|UnionOf|DifferenceOf|IntersectionOf|AssemblyOf|ExtrusionOf|RevolutionOf|HelicalRevolutionOf|TransformationOf)|SShell::(MergeCoincidentSurfaces|ClassifyRegion|ClassifyEdge|AllPointsIntersecting|MakeIntersectionCurvesAgainst|CopyCurvesSplitAgainst|CopySurfacesTrimAgainst)|SSurface::(IntersectAgainst|MarchIntersection|AddExactIntersectionCurve|FromExtrusionOf|FromRevolutionOf|MakeCopyTrimAgainst|TriangulateInto)|SBspUv::'
 FORBIDDEN_STATIC_OCCT_RE='(^|[^A-Za-z0-9_])(TopoDS_|BRepAlgo|BRepPrim|BRepBuilderAPI|BRepOffsetAPI|BRepFilletAPI|BRepTools|STEPControl_|STEPCAFControl_|Standard_Transient|gp_Pnt|gp_Vec|HLRBRep_)'
@@ -166,6 +166,7 @@ REQUIRED_FAMILIES=(
   "leanqbe_brep_qcsg_"
   "leanqbe_brep_atotal_"
   "leanqbe_brep_vkab_"
+  "leanqbe_brep_vkcad3d_"
   "leanqbe_brep_vkhlr_"
   "leanqbe_brep_vkfillet_"
   "leanqbe_brep_prof_"
