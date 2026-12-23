@@ -27,6 +27,9 @@ file under `Proofs/` is in it. Its modules:
   `Kraken.Attribute`: the semantics being validated, trusted as Kraken's own definition;
 - Lean's `Init`, `Std` and `Lean` (the last only for metaprogramming).
 
+`Coverage.lean` (the per-constructor table and its witnesses) and `Axioms.lean` are not in it:
+they check the development, and define nothing the statement uses.
+
 `comparator.json` names the theorems compared and the axioms allowed (Lean's three standard ones),
 so it is trusted too. Comparator checks that every constant the statements use is identical in the
 challenge and in the proof's environment, so this list is what a reader has to read.

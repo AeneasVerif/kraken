@@ -13,6 +13,8 @@ catch-all arms before; this file keeps those definitions and checks, case by cas
 meaning did not change.
 -/
 
+public section
+
 namespace KrakenASL.Proofs
 
 /-- `memShiftS` as it was, with catch-all arms. -/
