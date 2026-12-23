@@ -275,7 +275,7 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .vperm n dst a b =>
     s!"vperm{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vpror n dst src imm => s!"vpror{laneSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
-  | .vpternlogd dst b c imm => s!"vpternlogd {dst.toStr addr_w}, {b.toStr addr_w}, {c.toStr addr_w}, {imm.toImmStr}"
+  | .vpternlog n dst b c imm => s!"vpternlog{laneSuffix n} {dst.toStr addr_w}, {b.toStr addr_w}, {c.toStr addr_w}, {imm.toImmStr}"
   | .vpshufb dst a b => s!"vpshufb {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vshufps dst a b imm => s!"vshufps {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm.toImmStr}"
   | .vpermi2 n dst a b =>

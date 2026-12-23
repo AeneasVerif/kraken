@@ -263,14 +263,14 @@ theorem imm8Place_some (val : Val) (c : ConstExpr) (i : Place) (h : imm8Place va
 
 /-- What `encode` gives for `vpternlogd` on registers: `src2` in `EVEX.vvvv`, the immediate byte last. -/
 theorem encode_tern_rr (aw : AvxWidth) (d a b : AvxReg aw) (c : ConstExpr) (choice : Nat) (val : Val) (e : Enc)
-    (he : encode (.avx .W64 aw (.vpternlogd (.avx d) (.avx a) (.avx b) c)) choice val = some e) :
+    (he : encode (.avx .W64 aw (.vpternlog .W32 (.avx d) (.avx a) (.avx b) c)) choice val = some e) :
     ∃ v, val c = v ∧ e.form = ternFormRR aw ∧ EvexLayout e ∧ e.evexF.vvvv = a.base.num ∧
       e.fields.rexW = false ∧ e.fields.rexX = 0 ∧ e.fields.modrm = some (3, d.base.num % 8, b.base.num % 8) ∧
       e.fields.rexR = d.base.num / 8 ∧ e.fields.rexB = b.base.num / 8 ∧
       e.bytes.drop e.ipOffset = leBytes 1 (v.toInt % 256).toNat ∧ e.bytes.length ≤ 15 ∧
       e.ipOffset ≤ e.bytes.length ∧ e.evexF.pp = 1 := by
   obtain ⟨r, hr, wide, hm⟩ := mem_encodings (mem_of_encode he)
-  have hrows : rows (.avx .W64 aw (.vpternlogd (.avx d) (.avx a) (.avx b) c)) val =
+  have hrows : rows (.avx .W64 aw (.vpternlog .W32 (.avx d) (.avx a) (.avx b) c)) val =
       vpternlogdRows val aw (.avx d) (.avx a) (.avx b) c := rfl
   rw [hrows] at hr
   simp only [vpternlogdRows] at hr
@@ -297,7 +297,7 @@ theorem encode_tern_rr (aw : AvxWidth) (d a b : AvxReg aw) (c : ConstExpr) (choi
 /-- Kraken's `vpternlogd` on registers. -/
 theorem interp_tern_rr [Labels] {aw : AvxWidth} (d a b : AvxReg aw) (c : ConstExpr) (st : MachineData)
     (p : Std.Rco Int64) {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
-    (Kraken.run (.avx .W64 aw (.vpternlogd (.avx d) (.avx a) (.avx b) c)) st p).All post ↔
+    (Kraken.run (.avx .W64 aw (.vpternlog .W32 (.avx d) (.avx a) (.avx b) c)) st p).All post ↔
       post ⟨st.setAvxReg d (BitVec.ternaryLogic (st.zmms.get d) (st.zmms.get a)
         (st.zmms.get b) (v.toBitVec.take 8)), p.upper⟩ := by
   rw [← hv]; exact Iff.rfl
@@ -311,7 +311,7 @@ theorem zmms_get (aw : AvxWidth) (r : AvxReg aw) (z : RegZmms) : (z.get512 r.bas
 length and any constant that fits a byte: bit `j` of the result is bit `4·a_j + 2·b_j + c_j` of the
 immediate, and both clear the destination above the vector length. -/
 theorem tern_rr_matches (aw : AvxWidth) (d a b : AvxReg aw) (c : ConstExpr) :
-    MatchesSDM (.avx .W64 aw (.vpternlogd (.avx d) (.avx a) (.avx b) c)) := by
+    MatchesSDM (.avx .W64 aw (.vpternlog .W32 (.avx d) (.avx a) (.avx b) c)) := by
   refine matches_of_stepEvex _ _ (vex_feature _ rfl)
     (fun p choice e he => by obtain ⟨-, -, -, hl, -⟩ := encode_tern_rr aw d a b c choice _ e he; exact hl)
     fun p choice e he s₀ σ ⟨hinv, hrel, hplaced⟩ hv => ⟨?_⟩
@@ -443,7 +443,7 @@ theorem ternFormM_run (aw : AvxWidth) (dc : Decode) : FormName.run (ternFormM aw
 
 /-- What `encode` gives for `vpternlogd` with a memory source. -/
 theorem encode_tern_memA {ad : Width} (had : AddrW ad) (aw : AvxWidth) (d a : AvxReg aw) (m : AddrExpr) (c : ConstExpr) (choice : Nat) (val : Val)
-    (e : Enc) (he : encode (.avx ad aw (.vpternlogd (.avx d) (.avx a) (.mem m) c)) choice val = some e) :
+    (e : Enc) (he : encode (.avx ad aw (.vpternlog .W32 (.avx d) (.avx a) (.mem m) c)) choice val = some e) :
     ∃ v, val c = v ∧ e.form = ternFormM aw ∧ EvexLayoutA e ∧ e.fields.asz = (ad == .W32) ∧ e.evexF.vvvv = a.base.num ∧ e.evexF.pp = 1 ∧
       e.fields.rexW = false ∧
     ∃ wide md rm b x tail, memFieldsN val wide aw.bytes m = some (md, rm, b, x, tail) ∧
@@ -453,7 +453,7 @@ theorem encode_tern_memA {ad : Width} (had : AddrW ad) (aw : AvxWidth) (d a : Av
   obtain ⟨r, hr, wide, hm⟩ := mem_encodings (mem_of_encode he)
   replace hr : r ∈ (vpternlogdRows val aw (.avx d) (.avx a) (.mem m) c).map (·.withAsz (ad == .W32)) := by
     rcases had with rfl | rfl
-    · have h32 : rows (.avx .W32 aw (.vpternlogd (.avx d) (.avx a) (.mem m) c)) val = rows32 (some m) (vpternlogdRows val aw (.avx d) (.avx a) (.mem m) c) := rfl
+    · have h32 : rows (.avx .W32 aw (.vpternlog .W32 (.avx d) (.avx a) (.mem m) c)) val = rows32 (some m) (vpternlogdRows val aw (.avx d) (.avx a) (.mem m) c) := rfl
       rw [h32] at hr; unfold rows32 at hr
       split at hr
       · exact hr
@@ -496,7 +496,7 @@ theorem encode_tern_memA {ad : Width} (had : AddrW ad) (aw : AvxWidth) (d a : Av
 /-- Kraken's `vpternlogd` with a memory source: the load must succeed. -/
 theorem interp_tern_mem [Labels] (ad : Width) {aw : AvxWidth} (d a : AvxReg aw) (m : AddrExpr) (c : ConstExpr) (st : MachineData)
     (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.interp! p = dp) {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
-    (Kraken.run (.avx ad aw (.vpternlogd (.avx d) (.avx a) (.mem m) c)) st p).All post ↔
+    (Kraken.run (.avx ad aw (.vpternlog .W32 (.avx d) (.avx a) (.mem m) c)) st p).All post ↔
       ∃ i, Mem.loadInt st.dmem (memAddrA ad st.regs.get64 p.upper.toBitVec m dp) aw.bytes = some i ∧
         post ⟨st.setAvxReg d (BitVec.ternaryLogic (st.zmms.get d) (st.zmms.get a)
           (BitVec.ofInt aw.bits i) (v.toBitVec.take 8)), p.upper⟩ := by
@@ -514,7 +514,7 @@ length, every memory operand in scope and any constant that fits a byte: both fa
 is not mapped, with no alignment check; otherwise both compute the bitwise function the immediate
 encodes. -/
 theorem tern_mem_matchesA {ad : Width} (had : AddrW ad) (aw : AvxWidth) (d a : AvxReg aw) (m : AddrExpr) (c : ConstExpr) :
-    MatchesSDM (.avx ad aw (.vpternlogd (.avx d) (.avx a) (.mem m) c)) := by
+    MatchesSDM (.avx ad aw (.vpternlog .W32 (.avx d) (.avx a) (.mem m) c)) := by
   refine matches_of_faultEvexA _ _ (vex_feature _ rfl)
     (fun p choice e he => by obtain ⟨-, -, -, hl, -⟩ := encode_tern_memA had aw d a m c choice _ e he; exact hl)
     fun p choice e he s₀ σ ⟨hinv, hrel, hplaced⟩ hv => ⟨?_⟩
@@ -583,7 +583,7 @@ theorem tern_mem_matchesA {ad : Width} (had : AddrW ad) (aw : AvxWidth) (d a : A
       exact (hm'.bind_det (Outcome.det_of_eq ht)).all P
 
 theorem tern_mem_matches (aw : AvxWidth) (d a : AvxReg aw) (m : AddrExpr) (c : ConstExpr) :
-    MatchesSDM (.avx .W64 aw (.vpternlogd (.avx d) (.avx a) (.mem m) c)) :=
+    MatchesSDM (.avx .W64 aw (.vpternlog .W32 (.avx d) (.avx a) (.mem m) c)) :=
   tern_mem_matchesA (.inr rfl) aw d a m c
 
 
@@ -611,12 +611,12 @@ theorem evexImm_placeable (i : Instr) (c : ConstExpr) (F : FormName) (n : Nat) (
   placeable_of_row i _ (evexImm_row i c F n ps hrows)
 
 theorem tern_rr_placeable (aw : AvxWidth) (d a b : AvxReg aw) (c : ConstExpr) :
-    Placeable (.avx .W64 aw (.vpternlogd (.avx d) (.avx a) (.avx b) c)) :=
+    Placeable (.avx .W64 aw (.vpternlog .W32 (.avx d) (.avx a) (.avx b) c)) :=
   evexImm_placeable _ c (ternFormRR aw) a.base.num [.reg d.base.num false false, .rmReg b.base.num false false]
     fun _ => rfl
 
 theorem tern_mem_placeable (aw : AvxWidth) (d a : AvxReg aw) (m : AddrExpr) (c : ConstExpr) :
-    Placeable (.avx .W64 aw (.vpternlogd (.avx d) (.avx a) (.mem m) c)) :=
+    Placeable (.avx .W64 aw (.vpternlog .W32 (.avx d) (.avx a) (.mem m) c)) :=
   evexImm_placeable _ c (ternFormM aw) a.base.num [.reg d.base.num false false, .evexMem (ternFormM aw) m]
     fun _ => rfl
 

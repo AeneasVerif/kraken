@@ -162,10 +162,10 @@ def opCoverage : List (Name × Coverage) :=
 def avxCoverage : List (Name × Coverage) :=
   [(`movups, .proved), (`vmovups, .proved), (`movaps, .proved),
    (`vmovaps, .proved), (`vmovdqa, .proved), (`subps, .proved),
-   -- `padd`, `vpadd`, `vpror`, the shifts and `vpermi2` (kraken#349, #350, #352) take the lane width.
-   -- `padd`, `vpadd` and `vpermi2` are encoded and proved at every lane width; the shifts (`psll`,
-   -- `psrl`, `vpsll`, `vpsrl`) at word, doubleword and quadword lanes, and `vpror` at doubleword and
-   -- quadword lanes.
+   -- `padd`, `vpadd`, `vpror`, the shifts and `vpermi2` (kraken#349, #350, #352), and `vpternlog`,
+   -- take the lane width. `padd`, `vpadd` and `vpermi2` are encoded and proved at every lane width;
+   -- the shifts (`psll`, `psrl`, `vpsll`, `vpsrl`) at word, doubleword and quadword lanes; `vpror`
+   -- at doubleword and quadword lanes; `vpternlog` at doubleword lanes only (`.partial`).
    (`addps, .proved), (`movdqu, .proved), (`movdqa, .proved),
    -- Legacy `movd`/`movq` and `pcmpeq` (kraken#395).
    (`movToAvx, .proved), (`movFromAvx, .proved),
@@ -187,7 +187,7 @@ def avxCoverage : List (Name × Coverage) :=
    -- `vpcmpeq` (kraken#395, VEX only). `vperm` (kraken#395): encoded and proved at every lane width
    -- (`vpermd`/`vpermq` have no xmm form).
    (`vpcmpeq, .proved), (`vperm, .proved), (`vpror, .proved),
-   (`vpternlogd, .proved), (`vpshufb, .proved), (`vshufps, .proved),
+   (`vpternlog, .partial), (`vpshufb, .proved), (`vshufps, .proved),
    (`vpermi2, .proved), (`vinserti64x4, .proved),
    (`vpsll, .proved), (`vpsrl, .proved),
    -- AVX2 bitwise operations (kraken#350): VEX only, proved.
@@ -434,7 +434,7 @@ def avxProved : (w : AvxWidth) → AvxOperation w → Bool
   | w, .vmovdqu dst src => evexMovProved w dst src
   | w, .vmovdqu32 dst src | w, .vmovdqa32 dst src | w, .vmovups dst src => evexMovProved w dst src
   | w, .vmovaps dst src | w, .vmovdqa dst src => evexMovProved w dst src
-  | w, .vpternlogd dst a b _ => ternProved w dst a b
+  | w, .vpternlog .W32 dst a b _ => ternProved w dst a b
   | w, .vshufps dst a b _ => ternProved w dst a b
   | w, .vpclmulqdq dst a b _ => ternProved w dst a b
   | w, .vpshufb dst a b | w, .vpermi2 _ dst a b => vpadddProved w dst a b
@@ -661,7 +661,7 @@ def _root_.Kraken.X64.Instr.proved : Instr → Bool
   | .avx .W32 _ (.pshufb dst src) | .avx .W32 _ (.palignr dst src _) | .avx .W32 _ (.pblendw dst src _)
   | .avx .W32 _ (.pshufd dst src _) => memInScope32 (avxMem? dst src)
   | .avx .W32 _ (.vpadd _ dst a b) => memInScope32 (avxMem3? dst a b)
-  | .avx .W32 _ (.vpternlogd dst a b _) => memInScope32 (avxMem3? dst a b)
+  | .avx .W32 _ (.vpternlog .W32 dst a b _) => memInScope32 (avxMem3? dst a b)
   | .avx .W32 _ (.vpand dst a b) | .avx .W32 _ (.vpandn dst a b) | .avx .W32 _ (.vpor dst a b)
   | .avx .W32 _ (.vpxor dst a b) | .avx .W32 _ (.vpcmpeq _ dst a b) => memInScope32 (avxMem3? dst a b)
   | .avx .W32 _ (.vpermi2 _ dst a b) => memInScope32 (avxMem3? dst a b)
@@ -731,7 +731,7 @@ def provedWitnesses : List Instr :=
    v (.vmovOut .W32 (.reg (.low .rax .W32)) (.xmm .mm0)), v (.vmovq (.xmm .mm0) (.xmm .mm1)),
    v .vzeroupper, v (.sha256rnds2 x0 x1), v (.sha256msg1 x0 x1), v (.sha256msg2 x0 x1),
    v (.vmovdqu32 x0 x1), v (.vmovdqa32 x0 x1), v (.vpadd .W32 x0 x1 x2), v (.vpror .W32 x0 x1 k),
-   v (.vpternlogd x0 x1 x2 k), v (.vpshufb x0 x1 x2), v (.vshufps x0 x1 x2 k),
+   v (.vpternlog .W32 x0 x1 x2 k), v (.vpshufb x0 x1 x2), v (.vshufps x0 x1 x2 k),
    v (.vpermi2 .W32 x0 x1 x2), v (.vperm .W8 x0 x1 x2),
    .avx .W64 .W512 (.vinserti64x4 (.avx (.zmm .mm0)) (.avx (.zmm .mm1)) (.avx (.ymm .mm2)) k),
    v (.vpsll .W32 x0 x1 (.imm8 k)), v (.vpsrl .W32 x0 x1 (.imm8 k)),

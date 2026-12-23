@@ -69,7 +69,7 @@ def AvxOperation.usedLabels {w} : AvxOperation w → List Label
   | .vpand d m₁ m₂ | .vpandn d m₁ m₂ | .vpor d m₁ m₂ | .vpxor d m₁ m₂
   | .vpunpckl _ d m₁ m₂ | .vpunpckh _ d m₁ m₂ =>
     d.usedLabels ++ m₁.usedLabels ++ m₂.usedLabels
-  | .vpternlogd d m₁ m₂ i | .vshufps d m₁ m₂ i | .vinserti64x4 d m₁ m₂ i | .vperm2i128 d m₁ m₂ i
+  | .vpternlog _ d m₁ m₂ i | .vshufps d m₁ m₂ i | .vinserti64x4 d m₁ m₂ i | .vperm2i128 d m₁ m₂ i
   | .vpclmulqdq d m₁ m₂ i =>
     d.usedLabels ++ m₁.usedLabels ++ m₂.usedLabels ++ i.usedLabels
   | .psll _ d c | .psrl _ d c => d.usedLabels ++ c.usedLabels

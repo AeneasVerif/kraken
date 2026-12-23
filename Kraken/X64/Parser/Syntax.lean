@@ -440,6 +440,12 @@ declare_syntax_cat x64_avx_lane_imm_op (behavior := both)
 /-- Rotate packed data right by immediate count (AVX-512). -/
 syntax_affixed (suffixes := avx_dq) "vpror" : x64_avx_lane_imm_op
 
+/-- Lane-suffixed AVX 3-operand vector instruction mnemonics taking an 8-bit immediate
+    (`$imm, src2, src1, dst`). -/
+declare_syntax_cat x64_avx3_lane_imm_op (behavior := both)
+/-- Bitwise ternary logic, from a truth table (AVX-512). -/
+syntax_affixed (suffixes := avx_dq) "vpternlog" : x64_avx3_lane_imm_op
+
 /-- SSE packed shift mnemonics (`count, dst`). -/
 declare_syntax_cat x64_sse_shift_op (behavior := both)
 /-- Shift packed data left logical (SSE2). -/
@@ -469,8 +475,6 @@ syntax &"vpxor" : x64_avx3_op
 
 /-- AVX 3-operand vector instruction mnemonics taking an 8-bit immediate (`$imm, src2, src1, dst`). -/
 declare_syntax_cat x64_avx3_imm_op (behavior := both)
-/-- Bitwise ternary logic, from a truth table. -/
-syntax &"vpternlogd" : x64_avx3_imm_op
 /-- Shuffle packed single-precision values from two sources. -/
 syntax &"vshufps" : x64_avx3_imm_op
 /-- Insert 256 bits of packed quadwords into one half of the first source. -/
@@ -626,6 +630,7 @@ syntax withPosition(x64_avx_lane_imm_op ppSpace lineEq x64_imm ", " lineEq x64_a
 syntax withPosition(x64_sse_shift_op ppSpace lineEq x64_avx_shift_count ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx_shift_op ppSpace lineEq x64_avx_shift_count ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx3_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
+syntax withPosition(x64_avx3_lane_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax (priority := low) withPosition(x64_mov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_operand) : x64_instr
 syntax (priority := low) withPosition(x64_mov_gp_op ppSpace lineEq x64_operand ", " lineEq x64_avx_reg) : x64_instr
 syntax (priority := low) withPosition(x64_vmov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_avx_reg) : x64_instr

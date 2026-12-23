@@ -697,6 +697,11 @@ def elabAvxLaneImmOp : String → TermElabM Expr
   | "vpror" => pure (mkConst ``AvxOperation.vpror)
   | stem    => throwError "invalid packed immediate mnemonic '{stem}'"
 
+/-- The `AvxOperation` constructor for the stem of an `x64_avx3_lane_imm_op`. -/
+def elabAvx3LaneImmOp : String → TermElabM Expr
+  | "vpternlog" => pure (mkConst ``AvxOperation.vpternlog)
+  | stem        => throwError "invalid packed 3-operand immediate mnemonic '{stem}'"
+
 /-- The `AvxOperation` constructor for the stem of an `x64_sse_shift_op`. -/
 def elabSseShiftOp : String → TermElabM Expr
   | "psll" => pure (mkConst ``AvxOperation.psll)
@@ -722,7 +727,6 @@ def elabAvx3Op (stx : TSyntax `x64_avx3_op) : TermElabM Expr := withRef stx do
 /-- The `AvxOperation` constructor of an `x64_avx3_imm_op`. -/
 def elabAvx3ImmOp (stx : TSyntax `x64_avx3_imm_op) : TermElabM Expr := withRef stx do
   match stx with
-  | `(x64_avx3_imm_op| vpternlogd) => pure (mkConst ``AvxOperation.vpternlogd)
   | `(x64_avx3_imm_op| vshufps)    => pure (mkConst ``AvxOperation.vshufps)
   | `(x64_avx3_imm_op| vpclmulqdq) => pure (mkConst ``AvxOperation.vpclmulqdq)
   | _                              => throwError "invalid AVX 3-operand immediate mnemonic"
@@ -958,6 +962,12 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
   | `(x64_instr| $op:x64_avx3_imm_op $imm:x64_imm, $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
     mkAvxInstr do
       mkAvx3ImmOp (← elabAvx3ImmOp op) imm src2 src1 dst
+  | `(x64_instr| $op:x64_avx3_lane_imm_op $imm:x64_imm, $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
+    let (stem, n) ← splitLaneSuffixed op
+    mkAvxInstr do
+      let mk ← elabAvx3LaneImmOp stem
+      let imm ← elabImm imm
+      mkAppWidth mk ((#[toExpr n] ++ (← elabAvx3Operands src2 src1 dst)).push imm)
   | `(x64_instr| $op:x64_mov_gp_op $src:x64_avx_reg, $dst:x64_operand) =>
     let n ← evalMovGpWidth op
     mkAvxInstr (width? := some .W128) do

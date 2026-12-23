@@ -732,7 +732,7 @@ where
       if (← rndBool) then
         let op := AvxOperation.vpadd .W32 (.avx d) (.avx a) src
         return .avx (← rndAwSse op) aw op
-      let op := AvxOperation.vpternlogd (.avx d) (.avx a) src (← rndConst (Int64.ofNat (← rnd 256)))
+      let op := AvxOperation.vpternlog .W32 (.avx d) (.avx a) src (← rndConst (Int64.ofNat (← rnd 256)))
       return .avx (← rndAwSse op) aw op
     | _ =>
       if (← rndBool) then
@@ -926,7 +926,7 @@ def AddrExpr.ofInstr : Instr → Option AddrExpr
   | .avx _ _ (.vpor _ _ (.mem m)) | .avx _ _ (.vpxor _ _ (.mem m))
   | .avx _ _ (.vmovdqu32 _ (.mem m)) | .avx _ _ (.vmovdqu32 (.mem m) _)
   | .avx _ _ (.vmovdqa32 _ (.mem m)) | .avx _ _ (.vmovdqa32 (.mem m) _)
-  | .avx _ _ (.vpternlogd _ _ (.mem m) _) | .avx _ _ (.vpror _ _ (.mem m) _) | .avx _ _ (.vpsrl _ _ (.mem m) _)
+  | .avx _ _ (.vpternlog _ _ _ (.mem m) _) | .avx _ _ (.vpror _ _ (.mem m) _) | .avx _ _ (.vpsrl _ _ (.mem m) _)
   | .avx _ _ (.vpsll _ _ (.mem m) _)
   | .avx _ _ (.vpsrl _ _ _ (.regOrMem (.mem m))) | .avx _ _ (.vpsll _ _ _ (.regOrMem (.mem m)))
   | .avx _ _ (.psll _ _ (.regOrMem (.mem m))) | .avx _ _ (.psrl _ _ (.regOrMem (.mem m)))
@@ -1501,7 +1501,7 @@ def withSymbols (sl : Slots) (i : Instr) : Instr :=
   | .avx aw w (.psrl n d c) => .avx aw w (.psrl n d (scnt c))
   | .avx aw w (.vmovdqu32 d s) => .avx aw w (.vmovdqu32 (avxRm d) (avxRm s))
   | .avx aw w (.vmovdqa32 d s) => .avx aw w (.vmovdqa32 (avxRm d) (avxRm s))
-  | .avx aw w (.vpternlogd d a b c) => .avx aw w (.vpternlogd d a (avxRm b) (f c))
+  | .avx aw w (.vpternlog n d a b c) => .avx aw w (.vpternlog n d a (avxRm b) (f c))
   | .avx aw w (.vpror n d s c) => .avx aw w (.vpror n d (avxRm s) (f c))
   | .avx aw w (.vpshufb d a b) => .avx aw w (.vpshufb d a (avxRm b))
   | .avx aw w (.vshufps d a b c) => .avx aw w (.vshufps d a (avxRm b) (f c))
