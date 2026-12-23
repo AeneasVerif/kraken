@@ -4,6 +4,38 @@ The theorems (`Statement.lean`, proved in `Proofs/`) are about Lean definitions.
 definitions a reader must trust to mean what they say, because they are written by hand rather than
 translated from Arm's files. Everything else is either generated from Arm's files or proved.
 
+## The trusted base
+
+The trusted base of the headline is exactly the import closure of
+`bugfinders/KrakenASLChallenge.lean`, the challenge `lake comparator` judges the proof against
+(`bugfinders/KrakenASL/comparator.json`; `README.md`, "Checking the headline independently"); no
+file under `Proofs/` is in it. Its modules:
+
+- `bugfinders/KrakenASLChallenge.lean`: the headline theorems and the ledger's two theorems, stated
+  with `sorry`;
+- `bugfinders/KrakenASL/Scope.lean`: the ledger `Instr.knownGap`, everything the headline leaves
+  out (below);
+- `bugfinders/KrakenASL/Statement.lean`: the statement (below);
+- `bugfinders/KrakenASL/Encode.lean`: the encoder and its scope (below);
+- `bugfinders/KrakenASL/Step.lean`, `Asl/Env.lean`, `Asl/Runtime.lean`: the step glue, the spec's
+  monad and memory, and ASL's values (below);
+- `bugfinders/KrakenASL/Generated/Spec.lean`, `Generated/Encodings.lean`: the spec model, from the
+  translator and Arm's files at the pinned release (below);
+- Kraken: `Kraken.AArch64.OmniSemantics`, `Kraken.AArch64.Semantics`, `Kraken.AArch64.Syntax`,
+  `Kraken.AArch64.Monotonicity`, `Kraken.AArch64.LabelSet`, `Kraken.OmniSemantics`, `Kraken.Mem`,
+  `Kraken.Effects`, `Kraken.BitVec`, `Kraken.Layout`, `Kraken.ToBytes`, `Kraken.ForLean`,
+  `Kraken.Attribute`: the semantics being validated, trusted as Kraken's own definition;
+- Lean's `Init`, `Std` and `Lean` (the last only for metaprogramming).
+
+`comparator.json` names the theorems compared and the axioms allowed (Lean's three standard ones),
+so it is trusted too. Comparator checks that every constant the statements use is identical in the
+challenge and in the proof's environment, so this list is what a reader has to read.
+
+`Scope.lean` is trusted only for its stated reasons: which instructions it lists is proved
+(`knownGap_eq`, `Proofs/Scope.lean`: the ledger is exactly the complement of `Instr.inScope`), so
+a reader trusts that each reason (no encoding, by design) is true, not that the list is complete.
+The "no encoding" reasons are checked against GNU as and clang (`translate/check-encodings.py`).
+
 ## Generated, trusted through the translator
 
 - `Generated/Spec.lean`: Arm's ASL (the A64 instruction classes in `translate/roots.txt` and
@@ -29,8 +61,10 @@ translated from Arm's files. Everything else is either generated from Arm's file
 | `translate/extra-roots.txt` | spec functions the replacements call (slice roots that are not classes) | a missing one fails `aslref`'s type-check |
 | `translate/cuts.txt` | functions cut from the slice (a model failure if reached) | a proof cannot rely on a cut function |
 | `Step.lean` | one instruction: check the word against its class, run, advance the PC | short; reviewed |
-| `Encode.lean` | the encoder (`encode`), its scope (`Instr.inScope`) and which constants fit (`Instr.isEncodable`): Kraken's instruction to Arm's class and 32-bit word | the proofs force each word to behave as Kraken says the instruction does; `decode_unique` checks the word against every encoding in Arm's XML; `scope_encoded` ties `encode` to the scope; CI compares the words with GNU as and clang on Kraken's own printed text, for every class (`translate/check-encodings.py`, below) |
-| `Statement.lean` | `Low`, `MemLow`, `Inv` (with `AddrTopOK`, `NoGcs`, `NoAlignCheck`, `LittleEndian`, `NoPointerCheck`, `NoTagCheckFaults`, `NoSpe`, `NoBrbe`, `ScaGranuleOK`, `Devpage2OK`, `St.fixed`), `bit`, `bits64`, `Rel`, `Kraken.run`, `Setting`, `SoundFor`, `SoundWrtASL`, `StackAlignChecked`, `StackOK`, `CompleteSetting`, `CompleteFor`, `CompleteWrtASL`, `MatchesASL`, `imprecise`, `Instr.excluded` (with `ConstExpr.parserForm`, `Instr.unpredictable`, `sameReg`, `sameZr`, `AddrExpr.wback`), `ScopeEncoded`, `DecodeUnique`, `Satisfiable`, `SatisfiableTBI`, `UnpredictableJustified` (with `IsUndefined`) | the statement; reviewed |
+| `Encode.lean` | the encoder (`encode`), its scope (`Instr.inScope`) and which constants fit (`Instr.isEncodable`): Kraken's instruction to Arm's class and 32-bit word | the proofs force each word to behave as Kraken says the instruction does; `decode_covered` and `decode_unique_of_ne_nop` check the word against every encoding in Arm's XML; `scope_encoded` ties `encode` to the scope; CI compares the words with GNU as and clang on Kraken's own printed text, for every class (`translate/check-encodings.py`, below) |
+| `Scope.lean` | the ledger of what is out of scope (`Instr.knownGap`, with `Literal.pooled`, `AddrOff.singleGap`, `AddrOrLit.loadGap`, `AddrOff.prfmWriteback`, `AddrOff.pairRegister`, `ExtOrImmReg.addSubGap`), each entry with its reason | which instructions it lists is proved (`scope_total`, `knownGap_not_inScope`); its reasons are reviewed, and the "no encoding" ones checked against GNU as and clang (`translate/check-encodings.py`); no catch-all arm (`translate/check-scope.py`) |
+| `bugfinders/KrakenASLChallenge.lean`, `comparator.json` | the headline theorems and the ledger's two theorems with `sorry`, and which theorems `lake comparator` compares with which axioms | reviewed; comparator rejects a proof whose statement or definitions differ |
+| `Statement.lean` | `Low`, `MemLow`, `Inv` (with `AddrTopOK`, `NoGcs`, `NoAlignCheck`, `LittleEndian`, `NoPointerCheck`, `NoTagCheckFaults`, `NoSpe`, `NoBrbe`, `ScaGranuleOK`, `Devpage2OK`, `St.fixed`), `bit`, `bits64`, `Rel`, `Kraken.run`, `Setting`, `SoundFor`, `SoundWrtASL`, `StackAlignChecked`, `StackOK`, `CompleteSetting`, `CompleteFor`, `CompleteWrtASL`, `MatchesASL`, `imprecise`, `Instr.excluded` (with `ConstExpr.parserForm`, `Instr.unpredictable`, `sameReg`, `sameZr`, `AddrExpr.wback`), `ScopeEncoded`, `DecodeCovered`, `DecodeUniqueExceptNop`, `Satisfiable`, `SatisfiableTBI`, `UnpredictableJustified` (with `IsUndefined`) | the statement; reviewed |
 
 **Memory and tagged addresses.** The memory replacement takes Kraken's `dmem` as the memory the
 process can access, keyed by the full 64-bit address. On Linux top-byte-ignore is on for EL0, so
