@@ -886,9 +886,9 @@ theorem vmovq_proved (d s : AvxReg .W128) (h : avxProved .W128 (.vmovq d s)) :
 
 /-- Every EVEX `vpternlogd` shape `avxProved` admits, at every vector length. -/
 theorem tern_proved (w : AvxWidth) (dst : AvxDst w) (a b : AvxRegOrMem w) (c : ConstExpr)
-    (h : avxProved w (.vpternlogd dst a b c)) :
-    MatchesSDM (.avx .W64 w (.vpternlogd dst a b c)) ∧ Placeable (.avx .W64 w (.vpternlogd dst a b c)) := by
-  rw [show avxProved w (.vpternlogd dst a b c) = ternProved w dst a b by cases w <;> rfl] at h
+    (h : avxProved w (.vpternlog .W32 dst a b c)) :
+    MatchesSDM (.avx .W64 w (.vpternlog .W32 dst a b c)) ∧ Placeable (.avx .W64 w (.vpternlog .W32 dst a b c)) := by
+  rw [show avxProved w (.vpternlog .W32 dst a b c) = ternProved w dst a b by cases w <;> rfl] at h
   rcases dst with d | md <;> rcases a with a | ma <;> rcases b with b | mb <;>
     simp only [ternProved, Bool.false_eq_true] at h
   · exact ⟨tern_rr_matches w d a b c, tern_rr_placeable w d a b c⟩
@@ -906,11 +906,11 @@ theorem prord_proved (w : AvxWidth) (dst : AvxDst w) (src : AvxRegOrMem w) (c : 
 /-- `vpternlogd` at a 32-bit address size: with a memory source in scope there (`avxMem3?`), the EVEX
 row at 64 bits with a `67`; otherwise none. -/
 theorem tern32_proved (w : AvxWidth) (dst : AvxDst w) (a b : AvxRegOrMem w) (c : ConstExpr) :
-    MatchesSDM (.avx .W32 w (.vpternlogd dst a b c)) ∧ Placeable (.avx .W32 w (.vpternlogd dst a b c)) := by
+    MatchesSDM (.avx .W32 w (.vpternlog .W32 dst a b c)) ∧ Placeable (.avx .W32 w (.vpternlog .W32 dst a b c)) := by
   refine avx32_of_mem _ (avxMem3? dst a b) (fun _ => rfl) fun m hm hs => ?_
   rcases dst with d | md <;> rcases a with x | ma <;> rcases b with y | mb <;> cases hm
   exact ⟨tern_mem_matchesA (.inl rfl) w d x m c,
-    placeable_of_row32 _ (.avx .W64 w (.vpternlogd (.avx d) (.avx x) (.mem m) c)) (some m) _ (fun _ => rfl) rfl
+    placeable_of_row32 _ (.avx .W64 w (.vpternlog .W32 (.avx d) (.avx x) (.mem m) c)) (some m) _ (fun _ => rfl) rfl
       (fun _ => by cases w <;> rfl) (inScope_of_avxMem3 (.avx d) (.avx x) (.mem m))
       (evexImm_row _ c (ternFormM w) x.base.num [.reg d.base.num false false, .evexMem (ternFormM w) m] fun _ => rfl)⟩
 
@@ -1171,7 +1171,10 @@ theorem proved_matches_avx32 (w : AvxWidth) (op : AvxOperation w) (h : (Instr.av
     case W8 => exact vpaddN32_proved .W8 (.inl rfl) _ _ _ _
     case W16 => exact vpaddN32_proved .W16 (.inr (.inl rfl)) _ _ _ _
     case W64 => exact vpaddN32_proved .W64 (.inr (.inr rfl)) _ _ _ _
-  case vpternlogd => exact tern32_proved _ _ _ _ _
+  case vpternlog n _ _ _ _ =>
+    cases n
+    case W32 => exact tern32_proved _ _ _ _ _
+    all_goals exact absurd h Bool.false_ne_true
   case vpand => exact vex3_32_proved VexBin.vpand_ok (fun w d a m _ hV => vex3Rows_m_nil _ w d a m hV) _ _ _ _
   case vpandn => exact vex3_32_proved VexBin.vpandn_ok (fun w d a m _ hV => vex3Rows_m_nil _ w d a m hV) _ _ _ _
   case vpor => exact vex3_32_proved VexBin.vpor_ok (fun w d a m _ hV => vex3Rows_m_nil _ w d a m hV) _ _ _ _
@@ -1291,7 +1294,10 @@ theorem proved_matches_avx64 (w : AvxWidth) (op : AvxOperation w) (h : (Instr.av
   case vmovdqa dst src => exact vmova_all_proved .dqa _ _ _ (by first | exact h | (cases w <;> exact h))
   case vmovdqu32 dst src => exact ecopy_proved .dqu (.inl rfl) _ _ _ h
   case vmovdqa32 dst src => exact ecopy_proved .dqa (.inr rfl) _ _ _ h
-  case vpternlogd dst a b c => exact tern_proved _ dst a b c h
+  case vpternlog n dst a b c =>
+    cases n
+    case W32 => exact tern_proved _ dst a b c h
+    all_goals exact absurd h Bool.false_ne_true
   case vpand dst a b => exact vex3_proved VexBin.vpand_ok _ dst a b h
   case vpandn dst a b => exact vex3_proved VexBin.vpandn_ok _ dst a b h
   case vpor dst a b => exact vex3_proved VexBin.vpor_ok _ dst a b h
@@ -1318,7 +1324,10 @@ theorem proved_matches_avx64 (w : AvxWidth) (op : AvxOperation w) (h : (Instr.av
        case vmovdqa dst src => exact vmova_all_proved .dqa _ _ _ (by first | exact h | (cases w <;> exact h))
        case vmovdqu32 dst src => exact ecopy_proved .dqu (.inl rfl) _ _ _ h
        case vmovdqa32 dst src => exact ecopy_proved .dqa (.inr rfl) _ _ _ h
-       case vpternlogd dst a b c => exact tern_proved _ dst a b c h
+       case vpternlog n dst a b c =>
+         cases n
+         case W32 => exact tern_proved _ dst a b c h
+         all_goals exact absurd h Bool.false_ne_true
        case vpand dst a b => exact vex3_proved VexBin.vpand_ok _ dst a b h
        case vpandn dst a b => exact vex3_proved VexBin.vpandn_ok _ dst a b h
        case vpor dst a b => exact vex3_proved VexBin.vpor_ok _ dst a b h

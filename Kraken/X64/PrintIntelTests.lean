@@ -51,7 +51,7 @@ open Lean Meta Kraken.X64 Kraken.X64.Parser
   "vpsrld xmm10, xmm9, 3"
 #guard (AvxOperation.vpsll .W64 (w := .W256) (.avx (.ymm .mm10)) (.avx (.ymm .mm9)) (.imm8 (.label "L"))).toStr ==
   "vpsllq ymm10, ymm9, OFFSET L"
-#guard (AvxOperation.vpternlogd (w := .W512) (.avx (.zmm .mm13)) (.avx (.zmm .mm12)) (.avx (.zmm .mm11))
+#guard (AvxOperation.vpternlog .W32 (w := .W512) (.avx (.zmm .mm13)) (.avx (.zmm .mm12)) (.avx (.zmm .mm11))
   (.label "L")).toStr == "vpternlogd zmm13, zmm12, zmm11, OFFSET L"
 #guard (AvxOperation.vshufps (w := .W512) (.avx (.zmm .mm7)) (.avx (.zmm .mm6)) (.avx (.zmm .mm5))
   (.label "L")).toStr == "vshufps zmm7, zmm6, zmm5, OFFSET L"
@@ -83,6 +83,7 @@ run_meta do
     ("vpsrld $L, %xmm9, %xmm10", "vpsrld xmm10, xmm9, OFFSET L"),
     ("vpsllq $L, %ymm9, %ymm10", "vpsllq ymm10, ymm9, OFFSET L"),
     ("vpternlogd $L, %zmm11, %zmm12, %zmm13", "vpternlogd zmm13, zmm12, zmm11, OFFSET L"),
+    ("vpternlogq $L, %ymm11, %ymm12, %ymm13", "vpternlogq ymm13, ymm12, ymm11, OFFSET L"),
     ("vshufps $L, %zmm5, %zmm6, %zmm7", "vshufps zmm7, zmm6, zmm5, OFFSET L"),
     ("vinserti64x4 $L, %ymm14, %zmm15, %zmm16", "vinserti64x4 zmm16, zmm15, ymm14, OFFSET L"),
     ("vpclmulqdq $L, %zmm5, %zmm6, %zmm7", "vpclmulqdq zmm7, zmm6, zmm5, OFFSET L")
