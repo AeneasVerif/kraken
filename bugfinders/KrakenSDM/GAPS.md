@@ -228,24 +228,38 @@ Each of these is counted apart by `check-encodings.py`, and drawn only by Kraken
   `XCR0`) is off.
 - **Kraken:** does not record which features an instruction needs.
 - **Workaround:** the proposed tag, prototyped on our side: `Instr.features` (`Features.lean`) gives
-  the features each instruction needs (`avx512` for every VEX and EVEX instruction, `sha` for
-  `sha256*`, `adx` for `adcx` and `adox`, `bmi2` for `mulx`, `bmi1` for `tzcnt`, `lzcnt` for
-  `lzcnt`, none for the other legacy and SSE ones).
-  `Inv σ F` assumes a feature's state only when `F` has it (`Inv.avx512`: `CR4.OSXSAVE` and `XCR0`
-  bits 0, 1, 2, 5, 6, 7; `Inv.sha`: `CPUID.SHA`; `Inv.adx`: `CPUID.ADX`; `Inv.bmi2`: `CPUID.BMI2`;
-  `Inv.bmi1`: `CPUID.BMI1`; `Inv.lzcnt`: `CPUID.LZCNT`), and `MatchesSDM i` holds for every
-  `F ≥ i.features`.
+  the features each instruction needs.
+  - `avx512`: every VEX and EVEX vector instruction.
+  - `sha`: `sha256*`.
+  - `adx`: `adcx` and `adox`.
+  - `bmi2`: `mulx`, `rorx`, `shlx`, `shrx`, `sarx`, `bzhi`, `pdep` and `pext`.
+  - `bmi1`: `tzcnt`, `andn`, `bextr`, `blsi`, `blsmsk` and `blsr`.
+  - `lzcnt`: `lzcnt`.
+  - None: the other legacy and SSE instructions.
+- **What the features assume:** `Inv σ F` assumes a feature's state only when `F` has it, and
+  `MatchesSDM i` holds for every `F ≥ i.features`.
+  - `Inv.avx512`: `CR4.OSXSAVE` and `XCR0` bits 0, 1, 2, 5, 6, 7.
+  - `Inv.sha`: `CPUID.SHA`.
+  - `Inv.adx`: `CPUID.ADX`.
+  - `Inv.bmi2`: `CPUID.BMI2`.
+  - `Inv.bmi1`: `CPUID.BMI1`.
+  - `Inv.lzcnt`: `CPUID.LZCNT`.
+  - `Inv.sse`, assumed for every instruction: `CR4.OSFXSR` set, `CR0.EM` and `CR0.TS` clear.
+
   A step keeps the state these clauses read (`St.fixed`), so a proof without features gives one for
   every `F` (`MatchesSDM.ofBase`).
-  SSE is assumed for every instruction (`Inv.sse`: `CR4.OSFXSR` set, `CR0.EM` and `CR0.TS` clear).
-  A feature the spec records only as a form's `cpuid-group`, with no `CPUID(…)` exception condition,
-  has no field: the forms do not raise on it, so there is nothing to assume (AVX2 for `vperm2i128`
-  and the VEX.256 unpacks, AVX512BW for EVEX `vpunpck{l,h}{bw,wd}`, `vpermi2w` and the EVEX
-  word-lane shifts `vpsllw`/`vpsrlw`, AVX512_VBMI for `vpermi2b`, PCLMULQDQ for `pclmulqdq`, and
-  PCLMULQDQ, VPCLMULQDQ, AVX512F and AVX512VL for `vpclmulqdq`); `avx512` covers their OS enablement
-  as for every VEX and EVEX instruction; likewise AVX512BW for the EVEX `vpaddb` and `vpaddw`, and
-  AVX2 for the VEX `vpadd*`, `vpand`, `vpandn`, `vpor`, `vpxor` and `vpcmpeq*` on ymm; SSE4.1 for
-  `pcmpeqq`.
+- **Features with no field:** a feature the spec records only as a form's `cpuid-group`, with no
+  `CPUID(…)` exception condition, has no field: the forms do not raise on it, so there is nothing to
+  assume.
+  `avx512` covers their OS enablement as for every VEX and EVEX vector instruction.
+  - AVX2: `vperm2i128`, the VEX.256 unpacks, and the VEX `vpadd*`, `vpand`, `vpandn`, `vpor`,
+    `vpxor` and `vpcmpeq*` on ymm.
+  - AVX512BW: the EVEX `vpunpck{l,h}{bw,wd}`, `vpermi2w`, the EVEX word-lane shifts
+    `vpsllw`/`vpsrlw`, and the EVEX `vpaddb` and `vpaddw`.
+  - AVX512_VBMI: `vpermi2b`.
+  - PCLMULQDQ: `pclmulqdq`.
+  - PCLMULQDQ, VPCLMULQDQ, AVX512F and AVX512VL: `vpclmulqdq`.
+  - SSE4.1: `pcmpeqq`.
 - **Proposed Kraken change:** tag instructions with their required features, so a proof states what
   hardware it assumes.
   `Instr.features` then becomes Kraken's tag.
