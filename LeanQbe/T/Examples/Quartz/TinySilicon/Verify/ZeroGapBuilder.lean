@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Cec.Netlist.SiliconAlign
 public import LeanQbe.T.Examples.Cec.Netlist.NativeWitnessEmit
 public import LeanQbe.T.Examples.Cec.Netlist.RMapBijectivity
 public import LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge
+public import LeanQbe.T.Examples.Cec.Netlist.LatchPhaseReduction
 public import LeanQbe.T.Examples.Cec.ElabAigNative.Emit
 public import LeanQbe.T.Examples.Cec.VerilogSpanNative.SiliconEmit
 public import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ModEmit
@@ -53,6 +54,7 @@ open LeanQbe.T.Examples.Cec.Netlist
 open LeanQbe.T.Examples.Cec.Netlist.SiliconAlign
 open LeanQbe.T.Examples.Cec.Netlist.NativeWitnessEmit
 open LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge
+open LeanQbe.T.Examples.Cec.Netlist.LatchPhaseReduction
 open LeanQbe.T.Examples.Cec.ElabAigNative
 open LeanQbe.T.Examples.Cec.VerilogSpanNative
 open LeanQbe.T.Examples.Quartz
@@ -227,8 +229,10 @@ structure PostPnrZeroGapBundle where
   emapBA      : ByteArray
   vspWire     : VerilogSpanWire
   vspBA       : ByteArray
-  piKeysMsb   : Array (String × Nat)
-  poKeysMsb   : Array (String × Nat)
+  piKeysMsb         : Array (String × Nat)
+  poKeysMsb         : Array (String × Nat)
+  latchReport?      : Option LatchRfAuditReport := none
+  latchEnImpPoSpecs : Array (String × Nat × Nat) := #[]
 
 /-- Build the complete Zero-Gap witness bundle directly from raw post-P&R Verilog bytes
 (`nlBytes`), a `CellLib` (`sg13g2Lib` or `gf180Lib`), a flattened `ModWordPkg`, and the named
@@ -242,16 +246,24 @@ def buildPostPnrZeroGapBundle
     (bankLayout? : Option (Nat × Nat) := none)
     (invGoldMask : Nat := 0)
     (connOutW? : Option Nat := none)
-    (cutBb : Bool := false) : Except String PostPnrZeroGapBundle := do
+    (cutBb : Bool := false)
+    (latchCfg? : Option LatchRfAuditCfg := none) : Except String PostPnrZeroGapBundle := do
   let connOutW := connOutW?.getD outW
   if connOutW > outW then
     .error s!"buildPostPnrZeroGapBundle: connOutW {connOutW} > outW {outW}"
   let src := String.fromUTF8! nlBytes
   let design ← parseDesign src
-  let topMod0 ←
+  let topModRaw ←
     match design.modules.find? (fun m => m.name == topModName) with
     | some m => .ok m
     | none => .error s!"buildPostPnrZeroGapBundle: module `{topModName}` not found"
+  let (topMod0, latchReport?, latchImpPortSet) ←
+    match latchCfg? with
+    | none => .ok (topModRaw, none, ({} : Std.HashSet String))
+    | some lcfg =>
+      let lres ← auditAndRewriteLatchRf topModRaw lib lcfg
+      let s := lres.enImpPorts.foldl (fun acc nm => acc.insert nm) ({} : Std.HashSet String)
+      .ok (lres.rewrittenMod, some lres.report, s)
   let (topMod, _) ← if cutBb then cutBlackboxes topMod0 lib else .ok (topMod0, [])
   let (nlElab, _) ← elaborateModule topMod lib
   let (piKeysMsb, poKeysMsb) := collectPortBitKeysMsb topMod
@@ -265,8 +277,12 @@ def buildPostPnrZeroGapBundle
   for k in piKeysMsb do
     implPiToGoldPi := implPiToGoldPi.push (inMap.get? k)
   let mut implPoMap : Std.HashMap (String × Nat) Nat := {}
+  let mut latchEnImpPoSpecs : Array (String × Nat × Nat) := #[]
   for j in [0:poKeysMsb.size] do
-    implPoMap := implPoMap.insert poKeysMsb[j]! j
+    let key := poKeysMsb[j]!
+    implPoMap := implPoMap.insert key j
+    if latchImpPortSet.contains key.1 then
+      latchEnImpPoSpecs := latchEnImpPoSpecs.push (key.1, key.2, j)
   let mut goldPoToImplPo : Array (Option Nat) := Array.replicate connOutW none
   let mut poMap : Array Nat := Array.replicate connOutW 0
   for (key, gIdx) in outMap.toList do
@@ -289,6 +305,9 @@ def buildPostPnrZeroGapBundle
     if connOutW == outW then gGoldFull
     else { gGoldFull with O := connOutW, outs := poIdx.map fun idx => gGoldFull.outs.getD idx 0 }
   let (gImplRaw, elabWire) ← emitElabAigWitness nlElab
+  for (pNm, _, poIdx) in latchEnImpPoSpecs do
+    if elabWire.poLits.getD poIdx 0 == 0 then
+      .error s!"buildPostPnrZeroGapBundle: latch imp PO `{pNm}` folded to constant 0!"
   let elabBA := fastEncodeElabAigWireBA elabWire
   let gImpl ← remapImplAigerToGoldIo gImplRaw inW connOutW implPiToGoldPi goldPoToImplPo piKeysMsb 0
   let (origProb, _, _) ← fastBuildStepMiterProb gGold gImpl rm
@@ -299,7 +318,8 @@ def buildPostPnrZeroGapBundle
   let pkgBA := encodeModWordPkgBA pkg
   .ok
     { nlBytes, nlElab, rm, pkgBA, gGold, gImplRaw, gImpl, origProb, origCec2BA
-    , mww1BA, elabWire, elabBA, emap, emapBA, vspWire, vspBA, piKeysMsb, poKeysMsb }
+    , mww1BA, elabWire, elabBA, emap, emapBA, vspWire, vspBA, piKeysMsb, poKeysMsb
+    , latchReport?, latchEnImpPoSpecs }
 
 /-! ## 3. Pure Tier-0 Sanity Check (`<= std3`) -/
 
