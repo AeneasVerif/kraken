@@ -1,0 +1,187 @@
+name: KrakenASL
+
+# Validation of Kraken's AArch64 semantics against Arm's ASL
+# (`bugfinders/KrakenASL/README.md`): the proofs, their axioms, and the differential tests.
+# Fixed seeds, so a run is reproducible. A bug finder, not part of Kraken's checked core: it runs
+# nightly on main (and on demand), not on every push, and on pull requests only when they change
+# KrakenASL itself. A failing nightly run opens (or updates) one issue labelled
+# `kraken-asl-nightly`; the next passing run closes it.
+
+on:
+  schedule:
+    - cron: "47 3 * * *"   # nightly; offset from KrakenSDM's 03:17
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "bugfinders/KrakenASL/**"
+      - ".github/workflows/kraken_asl.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  krakenasl:
+    name: KrakenASL (Arm's ASL; proofs and differential tests)
+    runs-on: ubuntu-latest
+    # Fail a step on any failing command, including inside a pipeline.
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: 5.4.1
+      # Versions pinned in bugfinders/KrakenASL/translate/prepare.py.
+      - name: OCaml dependencies of herdtools7's asllib
+        run: opam install -y dune menhir zarith
+      - name: Install AArch64 cross-assembler and QEMU
+        run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user qemu-system-arm
+      # Fetches Arm's release (SHA-256 checked) and herdtools7 at the pinned commit into
+      # bugfinders/KrakenASL/.cache/, which is not committed; generates
+      # bugfinders/KrakenASL/Generated/.
+      - name: Translate Arm's ASL
+        run: opam exec -- python3 bugfinders/KrakenASL/translate/prepare.py
+      # Every field read or written through a register-family type, and its position in each
+      # member register, against the pinned report (ASL_FINDINGS.md, finding 3).
+      - name: Register-family fields
+        run: opam exec -- python3 bugfinders/KrakenASL/translate/famcheck.py
+      # Arm's recursion limit on ELUsingAArch32 is pinned (no other limit in the slice), and
+      # aslref stops at our replacement's limit lowered to 2 but runs at 3 (ASL_FINDINGS.md,
+      # finding 22).
+      - name: Recursion limits
+        run: opam exec -- python3 bugfinders/KrakenASL/translate/check-recurselimit.py
+      # The one rule of Arm's feature model the statement assumes (Inv.hcxEl2) is still in
+      # Features.json; the self-test shows the check fails without it.
+      - name: Feature rule
+        run: python3 bugfinders/KrakenASL/translate/featrule.py --self-test
+      - uses: leanprover/lean-action@v1
+        with:
+          build-args: "KrakenASL kraken_asl_run kraken_asl_diff"
+      - name: Headline axioms
+        run: |
+          printf 'import KrakenASL.Proofs.Headline\n' > /tmp/axioms.lean
+          for t in kraken_matches_asl kraken_sound kraken_complete scope_encoded decode_covered \
+                   decode_unique_of_ne_nop witness_ok witness_tbi_ok unpredictable_justified \
+                   unpredictable_unsound; do
+            printf '#print axioms KrakenASL.%s\n' "$t" >> /tmp/axioms.lean
+          done
+          lake env lean /tmp/axioms.lean | tee /tmp/axioms.txt
+          # Exactly ten results, each on the standard axioms only. (Not `! grep`: bash -e ignores it.)
+          test "$(grep -c -E "depends on axioms: \[propext, Classical.choice, Quot.sound\]$" /tmp/axioms.txt)" = 10
+          test "$(wc -l < /tmp/axioms.txt)" = 10
+      # The theorem that the register-family mismatches in famcheck-expected.txt are never selected.
+      - name: Register-family theorem axioms
+        run: |
+          printf 'import KrakenASL.Proofs.Family\n#print axioms KrakenASL.Proofs.sctlr_elx_inv\n' \
+            > /tmp/famaxioms.lean
+          lake env lean /tmp/famaxioms.lean | tee /tmp/famaxioms.txt
+          test "$(grep -c -E "depends on axioms: \[propext, Classical.choice, Quot.sound\]$" /tmp/famaxioms.txt)" = 1
+          test "$(wc -l < /tmp/famaxioms.txt)" = 1
+      # The theorems that ELUsingAArch32's recursion limit is never reached (ASL_FINDINGS.md,
+      # findings 9 and 22).
+      - name: Recursion-limit theorem axioms
+        run: |
+          printf 'import KrakenASL.Proofs.RecLimit\n' > /tmp/recaxioms.lean
+          for t in unroll_indep with_indep ELUsingAArch32_rec_ge; do
+            printf '#print axioms KrakenASL.Proofs.%s\n' "$t" >> /tmp/recaxioms.lean
+          done
+          lake env lean /tmp/recaxioms.lean | tee /tmp/recaxioms.txt
+          test "$(grep -c -E "depends on axioms: \[propext, Classical.choice, Quot.sound\]$" /tmp/recaxioms.txt)" = 3
+          test "$(wc -l < /tmp/recaxioms.txt)" = 3
+      # Several seeds: a single seed missed a lowering bug (ASL_FINDINGS.md, finding 15).
+      - name: Translation against aslref (class functions, then through the step glue)
+        run: |
+          for seed in 1 2 3; do
+            opam exec -- python3 bugfinders/KrakenASL/translate/difftest.py --seed "$seed" --per-class 5
+            opam exec -- python3 bugfinders/KrakenASL/translate/difftest.py --seed "$seed" --per-class 5 --step
+          done
+          # NOP's word under both classes Arm's XML gives it (instr_nop and the generic instr_hint).
+          opam exec -- python3 bugfinders/KrakenASL/translate/difftest.py --per-class 5 --word d503201f
+          opam exec -- python3 bugfinders/KrakenASL/translate/difftest.py --per-class 5 --word d503201f --step
+          # Fixed configurations that nest ELUsingAArch32 2 and 3 deep (its recurselimit is 3).
+          for config in depth2 depth3; do
+            opam exec -- python3 bugfinders/KrakenASL/translate/difftest.py --config "$config" --per-class 2
+            opam exec -- python3 bugfinders/KrakenASL/translate/difftest.py --config "$config" --per-class 2 --step
+          done
+      # The encoder is trusted: compare its words with real assemblers, on Kraken's own printed text.
+      - name: Encoder against GNU as and clang
+        run: |
+          for seed in 1 2 3; do python3 bugfinders/KrakenASL/translate/check-encodings.py --seed "$seed" --count 4000; done
+      # The per-function NR lemmas are what the generator makes; the exclusions read from Arm's
+      # constraints pass the format audits and agree with the disassemblers.
+      - name: Generated NR lemmas, and decode constraints against disassemblers
+        run: |
+          python3 bugfinders/KrakenASL/translate/gen-noretired.py --check
+          python3 bugfinders/KrakenASL/translate/check-constraints.py
+      - name: Kraken against the spec
+        run: |
+          for seed in 1 2 3; do lake exe kraken_asl_diff "$seed" 2000; done
+      # Fails on any disagreement. QEMU is not evidence about real processors, so a disagreement
+      # seen only here is investigated and recorded (ASL_FINDINGS.md); it never changes the
+      # theorems or the lists of exceptions (RATCHET.md, "Disagreement with hardware").
+      - name: Kraken and the spec against QEMU
+        run: |
+          for seed in 1 2 3; do
+            python3 bugfinders/KrakenASL/translate/hw-diff.py --qemu --seed "$seed" --count 800 --min-per-class 4
+          done
+      # The checked-in hardware test data must be what the generator makes, and the session
+      # tooling (build, run, package, judge) must work end to end; under QEMU, about 30 s.
+      - name: Hardware test data and session tooling (under QEMU)
+        run: |
+          bash bugfinders/KrakenASL/translate/hw-session.sh check
+          bash bugfinders/KrakenASL/translate/hw-session.sh selftest
+      # The kvm step's guest, run under QEMU's system emulator (TCG) instead of a hypervisor, and
+      # judged: checks the guest and the configurations TCG implements (not SP alignment).
+      - name: The kvm step's guest under QEMU (TCG)
+        run: |
+          python3 bugfinders/KrakenASL/translate/hw-session.py kvm --out /tmp/kvm-tcg.tar.gz \
+            --vmm "python3 bugfinders/KrakenASL/translate/kvm/qemu-vmm.py qemu-system-aarch64"
+          python3 bugfinders/KrakenASL/translate/hw-session.py judge /tmp/kvm-tcg.tar.gz
+
+  # Nightly only: report a failure in one issue, and close it when a later run passes.
+  report:
+    name: Report the nightly result
+    needs: krakenasl
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      LABEL: kraken-asl-nightly
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open or update the issue on failure, close it on success
+        shell: bash
+        env:
+          RESULT: ${{ needs.krakenasl.result }}
+        run: |
+          open=$(gh issue list --label "$LABEL" --state open --json number --jq '.[0].number // empty')
+          if [[ $RESULT == success ]]; then
+            if [[ -n $open ]]; then
+              gh issue close "$open" --comment "Passing again at ${GITHUB_SHA::9}: $RUN_URL"
+            fi
+            exit 0
+          fi
+          # A cancelled or skipped run says nothing about KrakenASL.
+          [[ $RESULT == failure ]] || exit 0
+          last=$(gh run list --workflow kraken_asl.yml --branch main --event schedule --status success \
+                   --limit 1 --json headSha --jq '.[0].headSha // empty')
+          if [[ -n $last ]]; then
+            since="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/${last::9}...${GITHUB_SHA::9}"
+          else
+            since="(no passing nightly run recorded)"
+          fi
+          body=$(printf '%s\n\n%s\n\n%s\n' \
+            "KrakenASL's nightly run failed on main at ${GITHUB_SHA::9}: $RUN_URL" \
+            "Commits since the last passing nightly run: $since" \
+            "See bugfinders/KrakenASL/README.md (\"Running it\") to reproduce the failure locally.")
+          if [[ -n $open ]]; then
+            gh issue comment "$open" --body "$body"
+          else
+            gh label create "$LABEL" --color B60205 --description "KrakenASL nightly run failed" 2>/dev/null || true
+            gh issue create --title "KrakenASL nightly run failing" --label "$LABEL" --body "$body"
+          fi
