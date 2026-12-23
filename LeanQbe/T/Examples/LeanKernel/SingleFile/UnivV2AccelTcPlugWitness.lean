@@ -528,7 +528,9 @@ private theorem pw_ext_block (H : LkHeapMap) (pSort pCi : BitVec 64)
       hMWf, (fun _ h => by cases h), (fun _ h => by cases h),
       hMWf, (fun _ h => by cases h), (fun _ h => by cases h),
       hPWf, (fun _ h => by cases h), (fun _ h => by cases h), (fun _ h => by cases h),
-      hPWf, (fun _ h => by cases h), (fun _ h => by cases h), (fun _ h => by cases h)⟩
+      hPWf, (fun _ h => by cases h), (fun _ h => by cases h), (fun _ h => by cases h),
+      UnivTcCicUnifiedWpBase.sfCachesSlabRcWf_empty
+        rfl rfl rfl rfl rfl rfl rfl rfl rfl⟩
   have hCsBuf : allocMapUnion sfuWitEmptyCaches.bufLive AllocMap.empty = AllocMap.empty := by
     funext q; simp [allocMapUnion, SfTcCaches.bufLive, sfuWitEmptyCaches,
       UnivTcCicUnifiedWpWitness.sfuWitEmptyMap, UnivTcCicUnifiedWpWitness.sfuWitEmptyPset,
@@ -1084,7 +1086,8 @@ private theorem pw_alloc_4regs :
       w6, s6, (fun e he hst => let ⟨_, _, hk, _⟩ := m6 e he hst; False.elim (hNoEmpty hk)),
       (fun e he hst => let ⟨_, _, hk, _⟩ := m6 e he hst; False.elim (hNoEmpty hk)),
       w7, s7, (fun e he hst => let ⟨_, _, hk⟩ := m7 e he hst; False.elim (hNoEmpty hk)),
-      (fun e he hst => let ⟨_, _, hk⟩ := m7 e he hst; False.elim (hNoEmpty hk))⟩
+      (fun e he hst => let ⟨_, _, hk⟩ := m7 e he hst; False.elim (hNoEmpty hk)),
+      UnivTcCicUnifiedWpBase.sfCachesSlabRcWf_of_bufLive_empty hCsBufNone w6 w7⟩
   let mR1 := (List.replicate 33500 0).At 0x20000#64
   let mR2 := (List.replicate 33500 0).At 0x30000#64
   let mR3 := (List.replicate 33500 0).At 0x40000#64
@@ -1832,7 +1835,7 @@ private theorem pw_build_state :
     refine ⟨H_sub, ⟨∅, mExt, mE, H_sub, dyn0, cs, R_pin, R_ext, AllocMap.empty, 1#64,
       0#64, .anonymous, [],
       emp_iff.mpr rfl, (fun _ _ h => by simp [AllocMap.empty] at h), lkExtFramed_empty (Eq ∅),
-        hPlugExt, hE,
+        hPlugExt, ⟨hE, trivial, trivial⟩,
       (fun _ _ h => by simp [AllocMap.empty] at h),
       (by simp only [hLocEq]; exact hSubSelf),
       (fun _ => Or.inl rfl), (fun _ => Or.inl rfl), (fun _ => Or.inl rfl), (fun _ => Or.inr rfl),

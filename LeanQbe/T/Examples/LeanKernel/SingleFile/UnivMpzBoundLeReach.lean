@@ -636,9 +636,11 @@ theorem lkHeapExt_mask {H H' : LkHeapMap} (hext : LkHeapExt H H') :
       exact hext.2 p o0 o1 n hHp hHp' hrc
 
 theorem sfTcMemSafeInvAtMem_to_reachClean {cfg Ψ H R A F d k m}
-    (hm : SfTcMemSafeInvAtMem cfg Ψ H R A F d k m) :
+    (hm : SfTcMemSafeInvAtMem cfg Ψ H R A F d k m)
+    (hEP : ∀ m0, cfg.envMemPin m0 := by intro _; exact trivial)
+    (hHP : ∀ H0, cfg.heapEnvPin H0 := by intro _; exact trivial) :
     SfTcMemSafeInvAtMemReachClean cfg Ψ (lkHeapMaskTwoZone H) R A F d k m :=
-  ⟨H, sfTcMemSafeInvAtMem_to_reach hm, rfl⟩
+  ⟨H, sfTcMemSafeInvAtMem_to_reach hm hEP hHP, rfl⟩
 
 /-! ## 2. Strict-Subheap Projections & Basic Combinators -/
 
@@ -1274,7 +1276,7 @@ theorem msReach_setErr_spec {cfg rawBase extInv H R A F d k c e1 e2 nm m} {Q : P
               ↓reduceIte] at hx1 ⊢; omega)
       exact hQ HsubA ma hExtS ⟨mF, mExt, mEnv, Ha, dynA, cs, R_pin, R_ext, A_ext, ngPfx, ngIdx,
         pfxNm, lctxNodes, hmF, hAF, hFr, extMono hExtR.1.to_on hmExt,
-        lkEnvLiveMemVerCov_mono_on hnd hLiveEnv hEnvLe hmEnv, hRaw,
+        sfEnvCovPinned_mono_on hnd hLiveEnv hEnvLe hmEnv, hRaw,
         hSubA, hdisjRE, hdisjRC, hdisjEC, hdisjBA,
         hLeA.1, hLeA.2.1, hLeA.2.2.1, hLeA.2.2.2.1, hLeA.2.2.2.2.1,
         hLeA.2.2.2.2.2.1, hLeA.2.2.2.2.2.2.1, hLeA.2.2.2.2.2.2.2, hcsA, hfl,
@@ -1469,7 +1471,7 @@ theorem msReach_syncEnv_spec {cfg rawBase extInv H R A F d k m} {Q : Post []} {X
   obtain ⟨mE, mR, hu, hd, hEqE, hmR⟩ := sep_iff.mp h1
   subst hEqE
   obtain ⟨⟨hne, entries, cap, len, tomb, ver, upGen, qi, tl, slots,
-    _, _, _, _, _, _, hmE⟩, hUpVer, _⟩ := lkEnvLiveMemVerCov_to_ver hmEnv
+    _, _, _, _, _, _, hmE⟩, hUpVer, _⟩ := lkEnvLiveMemVerCov_to_ver hmEnv.1
   have hveq : ver = cfg.envVer := upCell64_det ⟨_, by fperm hmE⟩ hUpVer; subst hveq
   have hE' : (cell64 (cfg.envP + 40#64) cfg.envVer ⋆
       (lkEnvStructMem cfg.envP entries cap len tomb qi tl ⋆

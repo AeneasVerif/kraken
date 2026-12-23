@@ -50,7 +50,7 @@ meta import LeanQbe.T.Native.Std3Guard
      `lk_ngen_init_kernel_fresh`;
    - `2` `v2HeapInv` env mutators:
      `lk_env_erase`, `lk_env_update_clean_induct_block`.
-   Leaves ONLY the exact `3` remaining plain parameters (plus `hExit`, dropped by `P4-CacheWf`):
+   Leaves ONLY the exact `3` remaining plain parameters (`0` cache-exit bridge hypotheses!):
    - `1` `P4-CacheWf` obligation (`lk_tc_state_clear_caches`);
    - `2` provably refutable MR 159 specs (`→ False`, ZERO edits to `UnivV2SimpleIndSafeSpecs.lean`):
      `lk_lctx_mk_cdecl_fresh` (`ngIdx = 0xFFFFFFFF#64` wrap,
@@ -177,13 +177,12 @@ theorem lk_sf_v2_ad_add_inductive_wired83_total_safe
     (hL1 : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) Γ₀)
     (hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
     (hB : minFloor + tcMemSafeDagConst 0 * (128 + 1) * stepCost ≤ maxB)
-    (hExit : v2Mr128CacheExitBridge rt pool)
     (hMkCd : Γ₀.Has "lk_lctx_mk_cdecl_fresh" v2LctxMkCdeclFreshSpec)
     (hEnvAdd : Γ₀.Has "lk_env_add_const" v2EnvAddConstSpec)
     (hTcClrC : (semL2 Γ₀).Has "lk_tc_state_clear_caches" v2TcClearCachesSpec) :
     (sfV2SimpleIndEnv ro Ψ (extendSemEnv (lkSfTcEngineSccMod.fns.map Fn.name) semL2 Γ₀)).Has
       "lk_sf_v2_ad_add_inductive" (lkSfV2AdAddInductiveSpec rt pool) :=
-  lk_sf_v2_ad_add_inductive_total_safe api ro Ψ rt pool hΓ₀ hB hExit
+  lk_sf_v2_ad_add_inductive_total_safe api ro Ψ rt pool hΓ₀ hB
     (v2SimpleIndL12ExternsOk_wired83 api ro Ψ hΓ₀ hL1 hnd hB hMkCd hEnvAdd hTcClrC)
 
 /-! ## 2. Compile-Time `#eval`-Verified `0`-Hypothesis (`isForall = false`) Master Witness -/
