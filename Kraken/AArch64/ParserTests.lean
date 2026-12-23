@@ -1225,6 +1225,202 @@ info: ⸨prog|
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| ldr x1, [x0, #:lo12:main] ⸩
 
+-- Test: `:lo12:` keeps the shift written, as in GNU as
+/--
+info: ⸨prog|
+  add x1, x1, :lo12:main, lsl #12
+  add x1, x1, :lo12:main⸩ : List Directive
+-/
+#guard_msgs (whitespace := lax) in
+#check ⸨prog|
+  add x1, x1, :lo12:main, lsl #12
+  add x1, x1, :lo12:main, lsl #0 ⸩
+
+-- Test: GOT load (`:got:` is the address of the GOT entry, of which `adrp` takes the page)
+/--
+info: ⸨prog|
+  adrp x0, :got:foo
+  ldr x0, [x0, :got_lo12:foo]
+  ldr x1, :got:foo⸩ : List Directive
+-/
+#guard_msgs (whitespace := lax) in
+#check ⸨prog|
+  adrp x0, :got:foo
+  ldr x0, [x0, #:got_lo12:foo]
+  ldr x1, #:got:foo ⸩
+
+#guard ⸨instr| adrp x0, :got:foo ⸩ == ⟨.W64, .ADRP .X0 (.got_entry .got "foo")⟩
+#guard ⸨instr| ldr x0, [x0, :got_lo12:foo] ⸩ ==
+  ⟨.W64, .LDR .X0 (.addr { base := .X0, off := .imm { imm := .got_entry_lo12 .got "foo", index := none } })⟩
+#guard ⸨instr| ldr w1, :got:foo ⸩ == ⟨.W32, .LDR .W1 (.lit (.got_entry .got "foo"))⟩
+#guard ⸨instr| ldrsw x1, :got:foo ⸩ == ⟨.W64, .LDRSW .X1 (.lit (.got_entry .got "foo"))⟩
+
+-- Test: local-exec TLS, with an addend (`:tprel_hi12:` is always shifted with `lsl #12`)
+/--
+info: ⸨prog|
+  add x0, x1, :tprel_hi12:tv, lsl #12
+  add x0, x1, :tprel_hi12:tv, lsl #12
+  add x0, x1, :tprel_hi12:tv, lsl #12
+  add x0, x0, :tprel_lo12_nc:tv
+  add x0, x0, :tprel_lo12_nc:tv, lsl #12
+  add w0, w0, :tprel_hi12:arr+12, lsl #12
+  add w0, w0, :tprel_lo12_nc:arr-4
+  ldr w0, [x0, :tprel_lo12_nc:arr+8]
+  ldrb w0, [x0, :tprel_lo12_nc:tv]⸩ : List Directive
+-/
+#guard_msgs (whitespace := lax) in
+#check ⸨prog|
+  add x0, x1, #:tprel_hi12:tv, lsl #12
+  add x0, x1, :tprel_hi12:tv
+  add x0, x1, :tprel_hi12:tv, lsl #0
+  add x0, x0, #:tprel_lo12_nc:tv
+  add x0, x0, :tprel_lo12_nc:tv, lsl #12
+  add w0, w0, :tprel_hi12:arr + 12
+  add w0, w0, :tprel_lo12_nc:arr-4
+  ldr w0, [x0, #:tprel_lo12_nc:arr+8]
+  ldrb w0, [x0, :tprel_lo12_nc:tv] ⸩
+
+#guard ⸨instr| add x0, x1, :tprel_hi12:tv ⸩ ==
+  ⟨.W64, .ADD_e .X0 .X1 (.imm { imm := .tprel_hi12 "tv" 0, shift := .S12 })⟩
+-- GNU as cannot shift `:tprel_hi12:` by 0, so this is not shown as an operand.
+/-- info: ↑{ imm := ⸨const| :tprel_hi12:tv ⸩, shift := ImmShift.S0 } : ExtOrImmReg -/
+#guard_msgs in
+#check ExtOrImmReg.imm { imm := .tprel_hi12 "tv" 0, shift := .S0 }
+#guard ⸨instr| add x0, x0, :tprel_lo12_nc:arr+0x10 ⸩ ==
+  ⟨.W64, .ADD_e .X0 .X0 (.imm { imm := .tprel_lo12_nc "arr" 16, shift := .S0 })⟩
+
+-- Test: initial-exec TLS
+/--
+info: ⸨prog|
+  adrp x0, :gottprel:tv
+  ldr x0, [x0, :gottprel_lo12:tv]
+  ldr x0, :gottprel:tv⸩ : List Directive
+-/
+#guard_msgs (whitespace := lax) in
+#check ⸨prog|
+  adrp x0, :gottprel:tv
+  ldr x0, [x0, #:gottprel_lo12:tv]
+  ldr x0, :gottprel:tv ⸩
+
+-- Test: TLS descriptor call sequences, of the small and the tiny code models
+/--
+info: ⸨prog|
+  adrp x0, :tlsdesc:tv
+  ldr x1, [x0, :tlsdesc_lo12:tv]
+  add x0, x0, :tlsdesc_lo12:tv
+  blr x1
+  ldr x1, :tlsdesc:tv
+  adr x0, :tlsdesc:tv
+  blr x1⸩ : List Directive
+-/
+#guard_msgs (whitespace := lax) in
+#check ⸨prog|
+  adrp x0, :tlsdesc:tv
+  ldr x1, [x0, #:tlsdesc_lo12:tv]
+  add x0, x0, :tlsdesc_lo12:tv
+  blr x1
+  ldr x1, :tlsdesc:tv
+  adr x0, :tlsdesc:tv
+  blr x1 ⸩
+
+#guard ⸨instr| adr x0, :tlsdesc:tv ⸩ == ⟨.W64, .ADR .X0 (.got_entry .tlsdesc "tv")⟩
+#guard ⸨instr| add x0, x0, :tlsdesc_lo12:tv ⸩ ==
+  ⟨.W64, .ADD_e .X0 .X0 (.imm { imm := .got_entry_lo12 .tlsdesc "tv", shift := .S0 })⟩
+#guard ⸨instr| add x0, x0, :tlsdesc_lo12:tv, lsl #12 ⸩ ==
+  ⟨.W64, .ADD_e .X0 .X0 (.imm { imm := .got_entry_lo12 .tlsdesc "tv", shift := .S12 })⟩
+
+-- Test: `.tlsdesccall`, which marks the call for linker relaxation, is dropped with the directives
+#guard Kraken.Parser.stripDirectives "\t.tlsdesccall\ttv\n\tblr\tx1" == "\tblr\tx1"
+#guard Kraken.Parser.stripDirectives "\t.tlsdesccall tv // note: marker\n.L1:\n\tblr x1" == ".L1:\n\tblr x1"
+
+-- Test: relocation operators applied to an antiquoted label
+/--
+info: fun lbl =>
+  ⸨prog|
+    adrp x0, :got:❰lbl❱
+    ldr x1, :tlsdesc:❰lbl❱
+    add x0, x0, :tprel_hi12:❰lbl❱+8, lsl #12⸩ : String → List Directive
+-/
+#guard_msgs in
+#check fun (lbl : String) => ⸨prog|
+  adrp x0, :got:❰lbl❱
+  ldr x1, :tlsdesc:❰lbl❱
+  add x0, x0, :tprel_hi12:❰lbl❱+8 ⸩
+
+-- Test: a symbolic addend, and a GOT entry's low bits on a 4-byte load, have no assembly syntax
+/-- info: fun a => ConstExpr.tprel_hi12 "tv" a : Int64 → ConstExpr -/
+#guard_msgs in
+#check fun (a : Int64) => ConstExpr.tprel_hi12 "tv" a
+
+/-- info: fun a => ⸨instr| add x0, x1, ❰ConstExpr.tprel_lo12_nc "tv" a❱ ⸩ : Int64 → Instr -/
+#guard_msgs in
+#check fun (a : Int64) => (⟨.W64, .ADD_e .X0 .X1 (.imm { imm := .tprel_lo12_nc "tv" a, shift := .S0 })⟩ : Instr)
+
+/--
+info: fun a =>
+  { operation_size := RegWidth.W64,
+    operation :=
+      Operation.ADD_e RegOrSp.X0 RegOrSp.X1
+        ↑{ imm := ConstExpr.tprel_hi12 "tv" a, shift := ImmShift.S12 } } : Int64 → Instr
+-/
+#guard_msgs in
+#check fun (a : Int64) => (⟨.W64, .ADD_e .X0 .X1 (.imm { imm := .tprel_hi12 "tv" a, shift := .S12 })⟩ : Instr)
+
+/-- info: ⸨instr| ldr w0, ❰⸨mem| [x0, :got_lo12:sym] ⸩❱ ⸩ : Instr -/
+#guard_msgs in
+#check (⟨.W32, .LDR .W0 (.addr { base := .X0, off := .imm { imm := .got_entry_lo12 .got "sym", index := none } })⟩ : Instr)
+
+-- Test: a GOT or TLS operator as a branch target (GNU as encodes it with a literal-load relocation)
+/-- error: a GOT or TLS relocation operator cannot be a branch target -/
+#guard_msgs in
+#check ⸨prog| b :got:foo ⸩
+
+/-- error: a GOT or TLS relocation operator cannot be a branch target -/
+#guard_msgs in
+#check ⸨prog| bl #:gottprel:tv ⸩
+
+/-- error: a GOT or TLS relocation operator cannot be a branch target -/
+#guard_msgs in
+#check ⸨prog| b.eq :tlsdesc:tv ⸩
+
+/-- error: a GOT or TLS relocation operator cannot be a branch target -/
+#guard_msgs in
+#check ⸨prog| cbz x0, :got:foo ⸩
+
+/-- error: a GOT or TLS relocation operator cannot be a branch target -/
+#guard_msgs in
+#check ⸨prog| cbnz w0, :tprel_lo12_nc:tv ⸩
+
+/-- error: a GOT or TLS relocation operator cannot be a branch target -/
+#guard_msgs in
+#check ⸨prog| tbz x0, #1, :got:foo ⸩
+
+/-- error: a GOT or TLS relocation operator cannot be a branch target -/
+#guard_msgs in
+#check ⸨prog| tbnz x0, #1, :tprel_hi12:tv ⸩
+
+-- Test: an AST branch to a GOT operator delaborates to an antiquotation, which elaborates back
+/-- info: ⸨instr| b ❰⸨const| :got:foo ⸩❱ ⸩ : Instr -/
+#guard_msgs in
+#check (⟨.W64, .B (.got_entry .got "foo")⟩ : Instr)
+#guard ⸨instr| b ❰⸨const| :got:foo ⸩❱ ⸩ == ⟨.W64, .B (.got_entry .got "foo")⟩
+
+-- Test: a literal load takes a zero addend only, as GNU as does for the GOT relocations
+#guard ⸨instr| ldr x0, :got:foo+0 ⸩ == ⟨.W64, .LDR .X0 (.lit (.got_entry .got "foo"))⟩
+
+/-- error: an addend is only supported on :tprel_hi12: and :tprel_lo12_nc: -/
+#guard_msgs in
+#check ⸨prog| ldr x0, :got:foo+8 ⸩
+
+-- Test: a standalone constant takes every relocation operator
+/-- info: ⸨const| :got:foo ⸩ : ConstExpr -/
+#guard_msgs in
+#check ⸨const| :got:foo ⸩
+
+/-- info: ⸨const| :tprel_lo12_nc:tv-8 ⸩ : ConstExpr -/
+#guard_msgs in
+#check ⸨const| :tprel_lo12_nc:tv-8 ⸩
+
 -- ============================================================================
 -- 10. Control Flow Instructions (B, B.cond, BL, BLR, BR, RET, CBZ, CBNZ, TBZ, TBNZ)
 -- ============================================================================
@@ -1369,6 +1565,87 @@ info: ⸨prog|
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| nop ⸩
 
+-- Test: BTI landing pads and PAC hints
+theorem test_bti_pac_hints :
+  ⸨prog|
+    bti
+    bti c
+    bti j
+    bti jc
+    paciasp
+    pacibsp
+    autiasp
+    autibsp
+  ⸩ = [.BTI none, .BTI (some .C), .BTI (some .J), .BTI (some .JC), .PACISP .A, .PACISP .B, .AUTISP .A,
+    .AUTISP .B].map (fun op => Directive.instr ⟨.W64, op⟩) := rfl
+
+/-- info: ⸨prog|
+  bti
+  bti jc
+  pacibsp⸩ : List Directive -/
+#guard_msgs (whitespace := lax) in
+#check ([.instr ⟨.W64, .BTI none⟩, .instr ⟨.W64, .BTI (some .JC)⟩, .instr ⟨.W64, .PACISP .B⟩] : List Directive)
+
+-- Test: authenticated returns
+theorem test_retaa_retab :
+  ⸨prog|
+    retaa
+    retab
+  ⸩ = [Directive.instr ⟨.W64, .RETA .A⟩, .instr ⟨.W64, .RETA .B⟩] := rfl
+
+/-- info: ⸨prog|
+  retab⸩ : List Directive -/
+#guard_msgs (whitespace := lax) in
+#check ([.instr ⟨.W64, .RETA .B⟩] : List Directive)
+
+-- Test: MRS from TPIDR_EL0
+theorem test_mrs_tpidr_el0 :
+  ⸨prog|
+    mrs x0, tpidr_el0
+    mrs xzr, tpidr_el0
+  ⸩ = [Directive.instr ⟨.W64, .MRS .X0 .TPIDR_EL0⟩, .instr ⟨.W64, .MRS .XZR .TPIDR_EL0⟩] := rfl
+
+-- System register names are case-insensitive: Clang writes `TPIDR_EL0`.
+theorem test_mrs_tpidr_el0_case :
+  ⸨prog|
+    mrs x0, TPIDR_EL0
+    mrs x1, Tpidr_El0
+  ⸩ = [Directive.instr ⟨.W64, .MRS .X0 .TPIDR_EL0⟩, .instr ⟨.W64, .MRS .X1 .TPIDR_EL0⟩] := rfl
+
+/-- info: ⸨prog|
+  mrs x0, tpidr_el0⸩ : List Directive -/
+#guard_msgs (whitespace := lax) in
+#check ([.instr ⟨.W64, .MRS .X0 .TPIDR_EL0⟩] : List Directive)
+
+/-- error: unknown system register tpidr_el1 -/
+#guard_msgs in
+#check ⸨prog| mrs x0, tpidr_el1 ⸩
+
+/-- error: expected w64 register, got w32 -/
+#guard_msgs in
+#check ⸨prog| mrs w0, tpidr_el0 ⸩
+
+-- Test: BRK and UDF with their 16-bit immediates
+theorem test_brk_udf :
+  ⸨prog|
+    brk #0x3e8
+    udf #0
+    udf 65535
+  ⸩ = [Directive.instr ⟨.W64, .BRK 1000⟩, .instr ⟨.W64, .UDF 0⟩, .instr ⟨.W64, .UDF 65535⟩] := rfl
+
+/-- error: brk immediate 65536 out of range [0, 65535] -/
+#guard_msgs in
+#check ⸨prog| brk #65536 ⸩
+
+/-- info: ⸨prog|
+  brk #1000⸩ : List Directive -/
+#guard_msgs (whitespace := lax) in
+#check ([.instr ⟨.W64, .BRK 1000⟩] : List Directive)
+
+-- An antiquoted immediate is a `BitVec 16`, so it cannot leave the range either.
+theorem test_brk_antiquot (i : BitVec 16) :
+  ⸨prog| brk #❰ i ❱ ⸩ = [Directive.instr ⟨.W64, .BRK i⟩] := rfl
+
 -- Test: Label definition with instruction on a single line
 /--
 info: ⸨prog|
@@ -1499,13 +1776,44 @@ local elab "elabAArch64% " s:str : term => elabAArch64 s.getString
 #guard_msgs in
 #check ⸨prog| add x0, x1, #10, lsl #1 ⸩
 
-/-- error: relocation modifiers and labels cannot be shifted with lsl in immediate operands -/
+/-- error: only integers and relocation operators can be shifted with lsl in immediate operands -/
 #guard_msgs in
-#check ⸨prog| add x1, x1, :lo12:main, lsl #12 ⸩
+#check ⸨prog| add x1, x1, main, lsl #12 ⸩
 
-/-- error: relocation modifiers and labels cannot be shifted with lsl in immediate operands -/
+-- A relocation operator keeps its meaning on any instruction (GNU as accepts fewer); only the GOT entry
+-- operators name a literal.
+#guard ⸨instr| adr x0, :lo12:foo ⸩ == ⟨.W64, .ADR .X0 (.lo12 (.label "foo"))⟩
+#guard ⸨instr| ldr x0, [x0, :tprel_hi12:tv] ⸩ ==
+  ⟨.W64, .LDR .X0 (.addr { base := .X0, off := .imm { imm := .tprel_hi12 "tv" 0, index := none } })⟩
+
+/-- error: a literal load takes only :got:, :gottprel: or :tlsdesc:, not :tprel_lo12_nc: -/
 #guard_msgs in
-#check ⸨prog| add x1, x1, :lo12:main, lsl #0 ⸩
+#check ⸨prog| ldr x0, :tprel_lo12_nc:tv ⸩
+
+-- The GOT entry relocations of loads and stores always scale by 8 (LP64), whatever the access size.
+/-- error: :got_lo12: requires an 8-byte access -/
+#guard_msgs in
+#check ⸨prog| ldr w0, [x0, :got_lo12:foo] ⸩
+
+/-- error: :gottprel_lo12: requires an 8-byte access -/
+#guard_msgs in
+#check ⸨prog| ldrsw x0, [x0, :gottprel_lo12:tv] ⸩
+
+/-- error: :tlsdesc_lo12: requires an 8-byte access -/
+#guard_msgs in
+#check ⸨prog| ldrb w1, [x0, :tlsdesc_lo12:tv] ⸩
+
+/-- error: an addend is only supported on :tprel_hi12: and :tprel_lo12_nc: -/
+#guard_msgs in
+#check ⸨prog| adrp x0, :got:foo+8 ⸩
+
+/-- error: an addend is only supported on :tprel_hi12: and :tprel_lo12_nc: -/
+#guard_msgs in
+#check ⸨prog| add x0, x0, :lo12:main+8 ⸩
+
+/-- error: unknown relocation modifier: tprel_lo12 -/
+#guard_msgs in
+#check ⸨prog| add x1, x1, :tprel_lo12:tv ⸩
 
 /-- error: tbz bit position 32 out of range [0, 31] for 32-bit instruction -/
 #guard_msgs in
@@ -2094,7 +2402,7 @@ info: ⸨prog|
   ldur x0, [x1, ❰c❱]
 ⸩
 
-/-- error: relocation modifiers and labels cannot be shifted with lsl in immediate operands -/
+/-- error: only integers and relocation operators can be shifted with lsl in immediate operands -/
 #guard_msgs in
 #check ⸨prog| add x0, x1, ❰c❱, lsl #12 ⸩
 

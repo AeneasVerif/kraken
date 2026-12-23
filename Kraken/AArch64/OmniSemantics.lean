@@ -16,6 +16,8 @@ open Kraken (Layout WellFormedLayout Labels label?_isSome_of_mem
   labels_append_left_subset labels_append_right_subset)
 open scoped Kraken.CallSpec
 
+variable [PACFunction] [SymbolResolver]
+
 def step1 (e : Executable) (s : MachineState) (post : @Post MachineState) : Prop :=
   (Executable.step e s .done).All post
 

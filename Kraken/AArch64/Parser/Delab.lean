@@ -112,6 +112,25 @@ private def evalImmShift? (e : Expr) : Option ImmShift :=
   | ImmShift.S12 => some .S12
   | _            => none
 
+private def gotEntryName? (e : Expr) : Option String :=
+  match_expr e with
+  | GotEntry.got => some "got" | GotEntry.gottprel => some "gottprel"
+  | GotEntry.tlsdesc => some "tlsdesc"
+  | _ => none
+
+/-- The relocation operator (`pg_hi21`, `got_lo12`, ...) of the `ConstExpr` `e`, if it is one, with the
+    position of its label argument and its addend (`ConstExpr.tprel_hi12`, `ConstExpr.tprel_lo12_nc`),
+    which must be a literal. -/
+private def relocOperator? (e : Expr) : Option (String × Nat × Option Int) :=
+  match_expr e with
+  | ConstExpr.pg_hi21 inner => if inner.isAppOfArity ``ConstExpr.label 1 then some ("pg_hi21", 0, none) else none
+  | ConstExpr.lo12 inner => if inner.isAppOfArity ``ConstExpr.label 1 then some ("lo12", 0, none) else none
+  | ConstExpr.got_entry entry _ => (·, 1, none) <$> gotEntryName? entry
+  | ConstExpr.got_entry_lo12 entry _ => (· ++ "_lo12", 1, none) <$> gotEntryName? entry
+  | ConstExpr.tprel_hi12 _ a => (("tprel_hi12", 0, some ·)) <$> evalInt64? a
+  | ConstExpr.tprel_lo12_nc _ a => (("tprel_lo12_nc", 0, some ·)) <$> evalInt64? a
+  | _ => none
+
 private def evalMovShift? (e : Expr) : Option Nat :=
   match_expr e with
   | MovShift.LSL0 _  => some 0
@@ -212,6 +231,14 @@ def delabImmNat : DelabM (TSyntax `aarch64_imm) := do
     let t ← delab
     annotateStx (← `(aarch64_imm| #❰ $t ❱))
 
+/-- Delaborate a `BitVec n` expression into an `aarch64_imm`, falling back to `#❰t❱` for open terms. -/
+def delabImmBitVec : DelabM (TSyntax `aarch64_imm) := do
+  if let some ⟨_, v⟩ ← getBitVecValue? (← getExpr) then
+    annotateStx (← mkImmInt v.toNat)
+  else
+    let t ← delab
+    annotateStx (← `(aarch64_imm| #❰ $t ❱))
+
 /-- Delaborate an `Int64` expression into an `aarch64_imm`, falling back to `#❰t❱` for open terms. -/
 def delabImm64 : DelabM (TSyntax `aarch64_imm) := do
   if let some i := evalInt64? (← getExpr) then
@@ -240,21 +267,31 @@ def delabConstExpr : DelabM (TSyntax `aarch64_const) := do
         catch _ =>
           let t ← withAppArg delab
           `(aarch64_const| ❰ $t ❱)
-      | ConstExpr.pg_hi21 inner =>
-        unless inner.isAppOfArity ``ConstExpr.label 1 do failure
-        let modId := mkIdentStx "pg_hi21"
-        let lbl ← withAppArg (withAppArg delabLabel)
-        `(aarch64_const| : $modId:aarch64_ident : $lbl:aarch64_label)
-      | ConstExpr.lo12 inner =>
-        unless inner.isAppOfArity ``ConstExpr.label 1 do failure
-        let modId := mkIdentStx "lo12"
-        let lbl ← withAppArg (withAppArg delabLabel)
-        `(aarch64_const| : $modId:aarch64_ident : $lbl:aarch64_label)
-      | _ => failure
+      | _ =>
+        let some (op, lblIdx, addend?) := relocOperator? (← getExpr) | failure
+        let modId := mkIdentStx op
+        let lbl ← withNaryArg lblIdx do
+          if (← getExpr).isAppOfArity ``ConstExpr.label 1 then withAppArg delabLabel else delabLabel
+        let addend? : Option (TSyntax `aarch64_addend) ← match addend? with
+          | some i =>
+            if i > 0 then some <$> `(aarch64_addend| +$(Syntax.mkNumLit (toString i.toNat)):num)
+            else if i < 0 then some <$> `(aarch64_addend| -$(Syntax.mkNumLit (toString (-i).toNat)):num)
+            else pure none
+          | none => pure none
+        `(aarch64_const| : $modId:aarch64_ident : $lbl:aarch64_label $[$addend?]?)
     annotateStx stx
   catch _ =>
     let t ← delab
     annotateStx (← `(aarch64_const| ❰ $t ❱))
+
+/-- Delaborate a branch target, antiquoting a GOT or TLS operator, which `elabBranchTarget` rejects
+    unquoted. -/
+private def delabBranchTarget : DelabM (TSyntax `aarch64_const) := do
+  if [``ConstExpr.got_entry, ``ConstExpr.got_entry_lo12, ``ConstExpr.tprel_hi12,
+      ``ConstExpr.tprel_lo12_nc].any (← getExpr).isAppOf then
+    let t ← delab
+    annotateStx (← `(aarch64_const| ❰ $t ❱))
+  else delabConstExpr
 
 private def condCodeSuffix : CondCode → String
   | .EQ => "eq" | .NE => "ne" | .CS => "cs" | .CC => "cc"
@@ -276,6 +313,13 @@ def delabBarrierOp : DelabM (TSyntax `aarch64_barrier) := do
   else
     let t ← delab
     annotateStx (← `(aarch64_barrier| ❰ $t ❱))
+
+def delabSysReg : DelabM (TSyntax `aarch64_sysreg) := do
+  match_expr ← getExpr with
+  | SysReg.TPIDR_EL0 => annotateStx (← `(aarch64_sysreg| $(mkIdentStx "tpidr_el0"):aarch64_ident))
+  | _ =>
+    let t ← delab
+    annotateStx (← `(aarch64_sysreg| ❰ $t ❱))
 
 def delabPrefetchOp : DelabM (TSyntax `aarch64_prfop) := do
   if let some op := evalPrefetchOp? (← getExpr) then
@@ -414,14 +458,17 @@ def delabExtOrImm : DelabM (TSyntax `aarch64_src) := do
   let stx ← match_expr ← getExpr with
     | ExtOrImmReg.imm immExpr =>
       match_expr immExpr with
-      | ImmExpr.mk _ shiftExpr =>
+      | ImmExpr.mk immArg shiftExpr =>
         match evalImmShift? shiftExpr with
         | some .S0 =>
+          -- GNU as always shifts `:tprel_hi12:`, so this has no assembly syntax.
+          if immArg.isAppOf ``ConstExpr.tprel_hi12 then failure
           let c ← withAppArg (withNaryArg 0 delabConstExpr)
           `(aarch64_src| $c:aarch64_const)
         | some .S12 =>
-          let imm ← withAppArg (withNaryArg 0 delabImmConst)
-          let c ← `(aarch64_const| $imm:aarch64_imm)
+          let c ← withAppArg (withNaryArg 0 do
+            if (relocOperator? (← getExpr)).isSome then delabConstExpr
+            else `(aarch64_const| $(← delabImmConst):aarch64_imm))
           let mod ← mkModifier "" "" "lsl" (← mkImmInt 12)
           `(aarch64_src| $c:aarch64_const, $mod:aarch64_modifier)
         | none => failure
@@ -486,6 +533,8 @@ def delabScaledAddr (scale? : Option Nat) (allowIndexed : Bool := true) :
                 if let some v := evalConstInt64? immExpr then
                   let some scale := scale? | failure
                   unless v ≥ 0 && v % scale == 0 do failure
+                -- `elabRelocation` requires an 8-byte access for a GOT entry's low 12 bits.
+                if immExpr.isAppOf ``ConstExpr.got_entry_lo12 && !scale?.all (· == 8) then failure
                 let off ← withNaryArg 1 (withAppArg (withNaryArg 0 delabConstExpr))
                 `(aarch64_mem| [$base:aarch64_reg, $off:aarch64_const])
             | Option.some _ idxExpr =>
@@ -592,6 +641,11 @@ def delabAddrOrLit (scale? : Option Nat) : DelabM (TSyntax `aarch64_load_src) :=
           let id ← withAppArg (withAppArg (withAppArg delabIdent))
           annotateStx (← `(aarch64_lit| $id:aarch64_ident))
         | _ => failure
+      | Literal.got_entry entry _ =>
+        let some op := gotEntryName? entry | failure
+        let modId := mkIdentStx op
+        let lbl ← withAppArg (withAppArg delabLabel)
+        annotateStx (← `(aarch64_lit| : $modId:aarch64_ident : $lbl:aarch64_label))
       | Literal.pool poolLitExpr =>
         match_expr poolLitExpr with
         | LitPoolExpr.mk _ =>
@@ -847,7 +901,7 @@ private def delabLogicBitOp (w? : Option RegWidth) : DelabM (TSyntax `aarch64_in
   | Operation.MOVN _ _ _ shiftExpr => delabMovw "n" w? shiftExpr
   | _ => failure
 
-/-- Delaborate a conditional, addressing, branch or `nop` `Operation` constructor. -/
+/-- Delaborate a conditional, addressing, branch or miscellaneous `Operation` constructor. -/
 private def delabCondBranchOp (w? : Option RegWidth) : DelabM (TSyntax `aarch64_instr) := do
   match_expr ← getExpr with
   -- Conditional select & compare
@@ -869,15 +923,15 @@ private def delabCondBranchOp (w? : Option RegWidth) : DelabM (TSyntax `aarch64_
     let target ← withNaryArg 1 delabConstExpr
     `(aarch64_instr| adrp $rd:aarch64_reg, $target:aarch64_const)
   | Operation.B _ =>
-    let target ← withNaryArg 0 delabConstExpr
+    let target ← withNaryArg 0 delabBranchTarget
     `(aarch64_instr| b $target:aarch64_const)
   | Operation.BL _ =>
-    let target ← withNaryArg 0 delabConstExpr
+    let target ← withNaryArg 0 delabBranchTarget
     `(aarch64_instr| bl $target:aarch64_const)
   | Operation.B_cond ccExpr _ =>
     let some cc := evalCondCode? ccExpr | failure
     let op := mkSuffixed `aarch64_bcond_op "b." (condCodeSuffix cc)
-    let target ← withNaryArg 1 delabConstExpr
+    let target ← withNaryArg 1 delabBranchTarget
     `(aarch64_instr| $op:aarch64_bcond_op $target:aarch64_const)
   | Operation.BR _ =>
     let rn ← withNaryArg 0 delabRegOrZr
@@ -891,27 +945,32 @@ private def delabCondBranchOp (w? : Option RegWidth) : DelabM (TSyntax `aarch64_
     else
       let rn ← withNaryArg 0 delabRegOrZr
       `(aarch64_instr| ret $rn:aarch64_reg)
+  | Operation.RETA kExpr =>
+    match_expr kExpr with
+    | PACKey.A => `(aarch64_instr| retaa)
+    | PACKey.B => `(aarch64_instr| retab)
+    | _ => failure
   | Operation.CBZ _ _ _ =>
     let op := mkSuffixed `aarch64_cbz_op "cb" "z"
     let rt ← withNaryArg 1 delabRegOrZr
-    let target ← withNaryArg 2 delabConstExpr
+    let target ← withNaryArg 2 delabBranchTarget
     `(aarch64_instr| $op:aarch64_cbz_op $rt:aarch64_reg, $target:aarch64_const)
   | Operation.CBNZ _ _ _ =>
     let op := mkSuffixed `aarch64_cbz_op "cb" "nz"
     let rt ← withNaryArg 1 delabRegOrZr
-    let target ← withNaryArg 2 delabConstExpr
+    let target ← withNaryArg 2 delabBranchTarget
     `(aarch64_instr| $op:aarch64_cbz_op $rt:aarch64_reg, $target:aarch64_const)
   | Operation.TBZ _ _ _ _ =>
     let op := mkSuffixed `aarch64_tbz_op "tb" "z"
     let rt ← withNaryArg 1 delabRegOrZr
     let bit ← withNaryArg 2 delabImmNat
-    let target ← withNaryArg 3 delabConstExpr
+    let target ← withNaryArg 3 delabBranchTarget
     `(aarch64_instr| $op:aarch64_tbz_op $rt:aarch64_reg, $bit:aarch64_imm, $target:aarch64_const)
   | Operation.TBNZ _ _ _ _ =>
     let op := mkSuffixed `aarch64_tbz_op "tb" "nz"
     let rt ← withNaryArg 1 delabRegOrZr
     let bit ← withNaryArg 2 delabImmNat
-    let target ← withNaryArg 3 delabConstExpr
+    let target ← withNaryArg 3 delabBranchTarget
     `(aarch64_instr| $op:aarch64_tbz_op $rt:aarch64_reg, $bit:aarch64_imm, $target:aarch64_const)
   | Operation.NOP _ =>
     unless w? == some .W64 do failure
@@ -929,6 +988,37 @@ private def delabCondBranchOp (w? : Option RegWidth) : DelabM (TSyntax `aarch64_
   | Operation.ISB =>
     unless w? == some .W64 do failure
     `(aarch64_instr| isb)
+  | Operation.BTI tExpr =>
+    match_expr tExpr with
+    | Option.none _ => `(aarch64_instr| bti)
+    | Option.some _ t =>
+      let t ← match_expr t with
+        | BTITargets.C  => `(aarch64_bti_targets| c)
+        | BTITargets.J  => `(aarch64_bti_targets| j)
+        | BTITargets.JC => `(aarch64_bti_targets| jc)
+        | _ => failure
+      `(aarch64_instr| bti $t:aarch64_bti_targets)
+    | _ => failure
+  | Operation.PACISP kExpr =>
+    match_expr kExpr with
+    | PACKey.A => `(aarch64_instr| paciasp)
+    | PACKey.B => `(aarch64_instr| pacibsp)
+    | _ => failure
+  | Operation.AUTISP kExpr =>
+    match_expr kExpr with
+    | PACKey.A => `(aarch64_instr| autiasp)
+    | PACKey.B => `(aarch64_instr| autibsp)
+    | _ => failure
+  | Operation.MRS _ _ =>
+    let rt ← withNaryArg 0 delabRegOrZr
+    let r ← withNaryArg 1 delabSysReg
+    `(aarch64_instr| mrs $rt:aarch64_reg, $r:aarch64_sysreg)
+  | Operation.BRK _ =>
+    let i ← withNaryArg 0 delabImmBitVec
+    `(aarch64_instr| brk $i:aarch64_imm)
+  | Operation.UDF _ =>
+    let i ← withNaryArg 0 delabImmBitVec
+    `(aarch64_instr| udf $i:aarch64_imm)
   | _ => failure
 
 /-- Delaborate an `Operation w` inside `Instr.mk w op` into an `aarch64_instr`. -/
@@ -1133,12 +1223,12 @@ private def isConcreteConstExpr (e : Expr) : Bool :=
   match_expr e with
   | ConstExpr.int64 i => (evalInt64? i).isSome
   | ConstExpr.label lbl => if let .lit (.strVal s) := lbl then isAsmIdent s && !isRegName s else false
-  | ConstExpr.pg_hi21 inner => inner.isAppOfArity ``ConstExpr.label 1
-  | ConstExpr.lo12 inner => inner.isAppOfArity ``ConstExpr.label 1
-  | _ => false
+  | _ => (relocOperator? e).isSome
 
 /-- `⸨const| ... ⸩` for a `ConstExpr` written in `aarch64_const`. -/
-@[app_delab ConstExpr.int64, app_delab ConstExpr.label, app_delab ConstExpr.pg_hi21, app_delab ConstExpr.lo12]
+@[app_delab ConstExpr.int64, app_delab ConstExpr.label, app_delab ConstExpr.pg_hi21, app_delab ConstExpr.lo12,
+  app_delab ConstExpr.got_entry, app_delab ConstExpr.got_entry_lo12, app_delab ConstExpr.tprel_hi12,
+  app_delab ConstExpr.tprel_lo12_nc]
 def delabConstExprEmbedding : Delab := do
   if ← getPPOption getPPExplicit then failure
   unless isConcreteConstExpr (← getExpr) do failure

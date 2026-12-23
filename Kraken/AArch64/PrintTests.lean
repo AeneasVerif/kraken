@@ -32,6 +32,8 @@ def corpus : List String := [
   "ldrh w0, [x1, #6]", "ldurh w0, [x1, #-6]", "strh w0, [x1, #8]", "sturh w0, [x1, #-8]",
   "ldrsh w0, [x1, #6]", "ldrsh x0, [x1, #6]", "ldursh x0, [x1, #-6]",
   "ldrsw x0, [x1, #8]", "ldrsw x0, sym", "ldursw x0, [x1, #-8]", "ldpsw x0, x1, [sp, #8]",
+  "str x0, [x1, x2, sxtx #3]", "str w0, [x1, w2, sxtw]", "strb w0, [x1], #1", "strh w0, [x1, #-2]!",
+  "ldrsw x0, [x1, x2]", "ldrsh x0, [x1], #-2", "ldpsw x0, x1, [x2, #8]!", "stp w0, w1, [x2], #-8",
   -- arithmetic (extended, immediate, shifted)
   "add x0, x1, #42", "add x0, x1, #42, lsl #12", "add sp, sp, #16", "add x0, x0, :lo12:sym",
   "add x0, x1, w2, uxtw #2", "add sp, x1, x2", "add x0, x1, x2, sxtx #3",
@@ -64,10 +66,19 @@ def corpus : List String := [
   "ccmp x0, x1, #4, eq", "ccmp x0, #10, #2, ne", "ccmn w0, w1, #0, hs", "ccmn w0, #1, #0, lo",
   -- addressing, control flow, misc
   "adr x0, main", "adr x1, #4096", "adrp x0, main", "adrp x0, :pg_hi21:main",
-  "b main", "b #16", "b.eq loop", "b.nv exit", "bl foo", "blr x16", "br x30", "ret", "ret x19",
+  "adrp x0, :got:foo", "ldr x0, [x0, :got_lo12:foo]", "str x1, [x0, :got_lo12:foo]", "ldr w0, :got:foo",
+  "add x0, x1, :tprel_hi12:tv, lsl #12", "add w0, w0, :tprel_lo12_nc:tv",
+  "add x0, x1, :tprel_hi12:arr+12, lsl #12", "add x0, x0, :tprel_lo12_nc:arr-4, lsl #12",
+  "ldrh w0, [x0, :tprel_lo12_nc:arr+2]", "add x0, x1, :lo12:main, lsl #12",
+  "adrp x0, :gottprel:tv", "ldr x0, [x0, :gottprel_lo12:tv]", "ldrsw x0, :gottprel:tv",
+  "adrp x0, :tlsdesc:tv", "ldr x1, [x0, :tlsdesc_lo12:tv]", "add x0, x0, :tlsdesc_lo12:tv",
+  "adr x0, :tlsdesc:tv", "ldr x1, :tlsdesc:tv", "prfm pldl1keep, [x0, :got_lo12:foo]",
+  "b main", "b #16", "b.eq loop", "b.nv exit", "bl foo", "blr x16", "br x30", "ret", "ret x19", "retaa", "retab",
   "cbz x0, target", "cbnz w1, loop", "tbz x2, #5, label", "tbnz w3, #31, exit",
   "nop", ".align 4", ".align 4, 0", ".nop", ".nop 4", ".nops 8", ".nops 0",
-  "dmb sy", "dmb ishld", "dsb ish", "dsb oshst", "isb",
+  "dmb sy", "dmb ishld", "dsb ish", "dsb oshst", "isb", "brk #0", "brk #1000", "udf #65535",
+  "bti", "bti c", "bti j", "bti jc", "paciasp", "pacibsp", "autiasp", "autibsp",
+  "mrs x0, tpidr_el0", "mrs xzr, tpidr_el0",
   "prfm pldl1keep, [sp]", "prfm pldl2strm, [x1, #64]", "prfm plil3keep, [x0, :lo12:sym]",
   "prfm pstl1keep, [x0, x2, lsl #3]", "prfm pstl2strm, [x0, x2, sxtx #0]",
   "prfm pldl3strm, [x0, w2, uxtw #3]", "prfm plil1strm, [x0, w2, sxtw #3]",
@@ -82,6 +93,27 @@ def corpus : List String := [
 run_meta do
   let p ← Meta.parse "ldr x0, [sp, #0]\nfoo: cmp x1, x2\nbne foo\nret lr"
   assert! print p == "ldr x0, [sp]\nfoo:\nsubs xzr, x1, x2\nb.ne foo\nret"
+
+-- System register names parse in any case (Clang writes `TPIDR_EL0`) and print in lower case.
+run_meta do
+  assert! print (← Meta.parse "mrs x0, TPIDR_EL0") == "mrs x0, tpidr_el0"
+
+-- `:tprel_hi12:` prints `lsl #12` even under shift `S0`, which GNU as cannot express.
+#guard print [.instr ⟨.W64, .ADD_e .X0 .X1 (.imm { imm := .tprel_hi12 "tv" 0, shift := .S0 })⟩] ==
+  "add x0, x1, :tprel_hi12:tv, lsl #12"
+
+-- `stripDirectives` keeps a label written with a space before its colon, even `.tlsdesccall :`, and
+-- drops the directive `.tlsdesccall` whatever its comment.
+run_meta do
+  let p ← Meta.parse (stripDirectives ".Ltarget :\nnop\n.tlsdesccall tv // note: marker\nb .Ltarget")
+  assert! print p == ".Ltarget:\nnop\nb .Ltarget"
+#guard stripDirectives ".quad 42 // note: value" == ".quad 42 // note: value"
+run_meta do
+  let p ← Meta.parse (stripDirectives "b .tlsdesccall\n.tlsdesccall :\nnop")
+  assert! print p == "b .tlsdesccall\n.tlsdesccall:\nnop"
+
+-- A GOT entry branch target prints with `#`, as GNU as requires for `b`, `bl` and `b.cond`.
+#guard print [.instr ⟨.W64, .B_cond .EQ (.got_entry .got "v")⟩] == "b.eq #:got:v"
 
 -- Every program in the hardware test corpus round-trips.
 run_meta do

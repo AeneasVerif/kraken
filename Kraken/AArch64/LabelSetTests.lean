@@ -24,7 +24,7 @@ example : jumpProgram.usedLabels = ["done"] := rfl
 example : ¬ danglingProgram.usedLabels ⊆ Kraken.Program.labels danglingProgram := by decide
 
 -- A proof about a program with no unbound labels lifts to that program followed by more code.
-example [layout : WellFormedLayout (jumpProgram ++ otherProgram)] (s : MachineData) :
+example [PACFunction] [SymbolResolver] [layout : WellFormedLayout (jumpProgram ++ otherProgram)] (s : MachineData) :
     Eventually (step1 (jumpProgram ++ otherProgram).toExecutable)
       (fun s' => s'.1.regs.X0 = 42) ⟨s, layout.start⟩ := by
   refine Eventually.append_left jumpProgram otherProgram (by decide) _ _ ?_
@@ -34,7 +34,7 @@ example [layout : WellFormedLayout (jumpProgram ++ otherProgram)] (s : MachineDa
   exact .done _ rfl
 
 -- A proof about a program with no unbound labels lifts to that program preceded by more code.
-example [layout : WellFormedLayout (otherProgram ++ jumpProgram)] (s : MachineData) :
+example [PACFunction] [SymbolResolver] [layout : WellFormedLayout (otherProgram ++ jumpProgram)] (s : MachineData) :
     Eventually (step1 (otherProgram ++ jumpProgram).toExecutable)
       (fun s' => s'.1.regs.X0 = 42) ⟨s, (layout.drop otherProgram).start⟩ := by
   refine Eventually.append_right otherProgram jumpProgram (by decide) _ _ ?_
@@ -44,4 +44,20 @@ example [layout : WellFormedLayout (otherProgram ++ jumpProgram)] (s : MachineDa
   exact .done _ rfl
 
 example : Program.usedLabels ⸨prog| prfm plil1keep, [x0, :lo12:sym] ⸩ = ["sym"] := rfl
+-- The symbols of the GOT and TLS operators get their values from the `SymbolResolver`, not the
+-- program layout.
+example : Program.usedLabels ⸨prog|
+    adrp x0, :tlsdesc:tv
+    ldr x1, [x0, :tlsdesc_lo12:tv]
+    add x0, x0, :tlsdesc_lo12:tv
+    ldr x2, :got:g
+    add x3, x3, :tprel_hi12:tv
+    blr x1 ⸩ = [] := rfl
+example : Program.usedSymbols ⸨prog|
+    adrp x0, :tlsdesc:tv
+    ldr x1, [x0, :tlsdesc_lo12:tv]
+    ldr x2, :got:g
+    add x3, x3, :tprel_hi12:tv+8
+    add x3, x3, :lo12:sym ⸩ =
+    [(.gotEntry .tlsdesc, "tv"), (.gotEntry .tlsdesc, "tv"), (.gotEntry .got, "g"), (.tprel, "tv")] := rfl
 example : Program.usedLabels ⸨prog| prfm pldl1keep, [sp, #64] ⸩ = [] := rfl

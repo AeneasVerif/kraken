@@ -13,6 +13,8 @@ public section
 
 namespace Examples.AArch64.Memory
 
+variable [PACFunction] [SymbolResolver]
+
 def heapTwoSlots : Program := ⸨prog|
   str x0, [x2]
   str x1, [x2, #8]

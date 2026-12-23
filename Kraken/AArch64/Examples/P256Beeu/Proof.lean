@@ -22,6 +22,8 @@ open Std.ExtHashMap
 
 namespace Examples.P256Beeu
 
+-- Each theorem binds `[PACFunction] [SymbolResolver]` itself: a section `variable` would also be
+-- included in theorems that do not mention it.
 @[expose] public def prologue : Program := (beeu_mod_inverse_vartime.drop 1).take 26
 @[expose] public def mainLoop : Program := (beeu_mod_inverse_vartime.drop 27).take 96
 @[expose] public def postLoop : Program := (beeu_mod_inverse_vartime.drop 123).take 29
@@ -109,7 +111,7 @@ theorem addrOf_take (p₁ p₂ : Program) [l : Layout (p₁ ++ p₂)] {i : Nat} 
   refine congrArg (l.start + Int64.ofNat ·) (congrArg List.sum (List.ext_getElem? fun j => ?_))
   grind [Layout.size_take]
 
-theorem step_fragment {p sub : Program} [layout : WellFormedLayout p]
+theorem step_fragment [PACFunction] [SymbolResolver] {p sub : Program} [layout : WellFormedLayout p]
     {k : Nat} (k' : Nat) {Pre : MachineData → Prop} {Post : MachineData → MachineData → Prop}
     {s : MachineData} {Q : MachineState → Prop}
     (hs : ∀ [WellFormedLayout sub], FragmentSpec sub Pre Post)
@@ -587,9 +589,9 @@ theorem checkSPAlignment_ok (base : RegOrSp .W64) (off : AddrOff) (s : MachineDa
   · simp [AddrExpr.checkSPAlignment, Reg64s.getRegOrSp, RegOrSp.base, Reg64s.getRegOrSp64,
       BitVec.take, h_align rfl]
 
-theorem step_stp64 {p : Program} [WellFormedLayout p]
+theorem step_stp64 [PACFunction] [SymbolResolver] {p : Program} [WellFormedLayout p]
     {k : Nat} {r1 r2 : XReg} {base : RegOrSp .W64} {off : Int64} {idx : Option Index}
-    {regs : Reg64s} {status : StatusFlags} {dmem : DataMem}
+    {regs : Reg64s} {status : StatusFlags} {tpidrEL0 : UInt64} {pauth : Option PAuth} {dmem : DataMem}
     {R : DataMem → Prop} {post : MachineState → Prop}
     (addr : BitVec 64)
     (h_dir : p[k]? = some (.instr ⟨.W64, .STP r1 r2 ⟨base, .imm ⟨.int64 off, idx⟩⟩⟩))
@@ -600,9 +602,9 @@ theorem step_stp64 {p : Program} [WellFormedLayout p]
     (h_cont : ∀ dmem',
       (dmem' =⋆ PairAt (regs.getXReg r1) (regs.getXReg r2) addr ⋆ R) →
       Eventually (step1 p.toExecutable) post
-        ⟨⟨match idx with | some _ => regs.setRegOrSp base addr | none => regs, status, dmem'⟩,
+        ⟨⟨match idx with | some _ => regs.setRegOrSp base addr | none => regs, status, tpidrEL0, pauth, dmem'⟩,
           p.toExecutable.addrOf (k + 1)⟩) :
-    Eventually (step1 p.toExecutable) post ⟨⟨regs, status, dmem⟩, p.toExecutable.addrOf k⟩ := by
+    Eventually (step1 p.toExecutable) post ⟨⟨regs, status, tpidrEL0, pauth, dmem⟩, p.toExecutable.addrOf k⟩ := by
   refine step_at h_dir ?_
   rw [show (16 : Nat) = 8 + 8 from rfl, Owned.split 8 8 addr (by decide), sep_assoc] at h_mem
   obtain ⟨bs1, hl1, h_mem⟩ := Owned.elim h_mem
@@ -613,7 +615,7 @@ theorem step_stp64 {p : Program} [WellFormedLayout p]
   rw [sep_comm_l] at h2
   have hst2 := Mem.storeInt_sep (addr + 8#64) 8 bs2 _ _ ⟨h2, hl2⟩ (regs.getXReg r2).toBitVec.toInt
   dsimp only [Directive.interp, Instr.interp, Operation.interp, Kraken.Effects.All]
-  rw [checkSPAlignment_ok base _ ⟨regs, status, dmem⟩ _ h_align]
+  rw [checkSPAlignment_ok base _ ⟨regs, status, tpidrEL0, pauth, dmem⟩ _ h_align]
   rcases idx with _ | (_ | _)
   case some.Post => exact (h_idx rfl).elim
   all_goals
@@ -625,9 +627,9 @@ theorem step_stp64 {p : Program} [WellFormedLayout p]
     rw [store_sep _ (addr + 8#64) .W64 _ _ bs2 _ h2 hl2, Kraken.Effects.All_require_write_access]
     exact h_cont _ (by dsimp only [PairAt, UInt64.At, UInt64.toBytes]; rwa [sep_assoc, sep_comm_l])
 
-theorem step_ldp64 {p : Program} [WellFormedLayout p]
+theorem step_ldp64 [PACFunction] [SymbolResolver] {p : Program} [WellFormedLayout p]
     {k : Nat} {r1 r2 : XReg} {base : RegOrSp .W64} {off : Int64} {idx : Option Index}
-    {regs : Reg64s} {status : StatusFlags} {dmem : DataMem}
+    {regs : Reg64s} {status : StatusFlags} {tpidrEL0 : UInt64} {pauth : Option PAuth} {dmem : DataMem}
     {w1 w2 : UInt64} {R : DataMem → Prop} {post : MachineState → Prop}
     (addr : BitVec 64)
     (h_dir : p[k]? = some (.instr ⟨.W64, .LDP r1 r2 ⟨base, .imm ⟨.int64 off, idx⟩⟩⟩))
@@ -642,16 +644,16 @@ theorem step_ldp64 {p : Program} [WellFormedLayout p]
         | some _ => regs.setRegOrSp base (addr + BitVec.ofInt 64 off.toInt)
         | none => regs
       Eventually (step1 p.toExecutable) post
-        ⟨⟨(regs'.setXReg r1 w1.toBitVec).setXReg r2 w2.toBitVec, status, dmem⟩,
+        ⟨⟨(regs'.setXReg r1 w1.toBitVec).setXReg r2 w2.toBitVec, status, tpidrEL0, pauth, dmem⟩,
           p.toExecutable.addrOf (k + 1)⟩) :
-    Eventually (step1 p.toExecutable) post ⟨⟨regs, status, dmem⟩, p.toExecutable.addrOf k⟩ := by
+    Eventually (step1 p.toExecutable) post ⟨⟨regs, status, tpidrEL0, pauth, dmem⟩, p.toExecutable.addrOf k⟩ := by
   refine step_at h_dir ?_
   dsimp only [PairAt, UInt64.At] at h_mem
   rw [sep_assoc] at h_mem
   have h2 := h_mem
   rw [sep_comm_l] at h2
   dsimp only [Directive.interp, Instr.interp, Operation.interp, Kraken.Effects.All]
-  rw [checkSPAlignment_ok base _ ⟨regs, status, dmem⟩ _ h_align]
+  rw [checkSPAlignment_ok base _ ⟨regs, status, tpidrEL0, pauth, dmem⟩ _ h_align]
   rcases idx with _ | (_ | _)
   case some.Pre => exact (h_idx rfl).elim
   all_goals
@@ -664,7 +666,7 @@ theorem step_ldp64 {p : Program} [WellFormedLayout p]
     simpa [MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64,
       UInt64.toBytes, BitVec.ofInt_ofBytes_toBytes 64 8 rfl, Kraken.Effects.All] using h_cont
 
-public theorem prologue_correct [WellFormedLayout prologue]
+public theorem prologue_correct [PACFunction] [SymbolResolver] [WellFormedLayout prologue]
     (a_bs n_bs : List UInt8) (R : DataMem → Prop)
     (h_a_len : a_bs.length = 32) (h_n_len : n_bs.length = 32) :
     FragmentSpec prologue
@@ -678,7 +680,7 @@ public theorem prologue_correct [WellFormedLayout prologue]
         beeuN s'.regs = Int.ofBytes n_bs ∧ beeuX s'.regs = 1 ∧ beeuY s'.regs = 0 ∧
         (s'.dmem =⋆ StackFrame s.regs sp' ⋆
           (Eq (a_bs.At s.regs.X1.toBitVec) ⋆ Eq (n_bs.At s.regs.X2.toBitVec) ⋆ R))) := by
-  rintro ⟨r₀, status, dmem⟩ ⟨hal, hm⟩
+  rintro ⟨r₀, status, tpidrEL0, pauth, dmem⟩ ⟨hal, hm⟩
   dsimp only at hal hm ⊢
   rw [start_eq_addrOf_zero prologue]
   rw [Reserve, show BitVec.ofNat 64 112 = 112#64 from rfl] at hm
@@ -717,7 +719,7 @@ public theorem prologue_correct [WellFormedLayout prologue]
     by dsimp +zetaDelta only [beeuA]; simpa using hn_val, hn_val, ?_, ?_, hsf⟩ <;>
     (dsimp +zetaDelta only [beeuX, beeuY, val320, val256]; simp [UInt64.toNat_ofNat])
 
-theorem condAdd_correct (side : Side) [WellFormedLayout side.condAdd] :
+theorem condAdd_correct [PACFunction] [SymbolResolver] (side : Side) [WellFormedLayout side.condAdd] :
     FragmentSpec side.condAdd
       (fun s => s.regs.X14 = 0 ∧ beeuN s.regs % 2 = 1 ∧
         side.v s.regs + beeuN s.regs < 2 ^ 320)
@@ -758,7 +760,7 @@ theorem condAdd_correct (side : Side) [WellFormedLayout side.condAdd] :
       dsimp +zetaDelta only
       simp [add0Carry, adcCarry, adcWord])
 
-theorem shift1_correct (side : Side) [WellFormedLayout side.shift1] :
+theorem shift1_correct [PACFunction] [SymbolResolver] (side : Side) [WellFormedLayout side.shift1] :
     FragmentSpec side.shift1
       (fun s => 0 < s.regs.X13.toNat ∧ side.v s.regs % 2 = 0)
       (fun s s' =>
@@ -787,7 +789,7 @@ theorem shift1_correct (side : Side) [WellFormedLayout side.shift1] :
       dsimp +zetaDelta only [extr1]
       simp [hlsr])
 
-theorem shiftLoop_correct (side : Side) [WellFormedLayout side.shiftLoop] :
+theorem shiftLoop_correct [PACFunction] [SymbolResolver] (side : Side) [WellFormedLayout side.shiftLoop] :
     FragmentSpec side.shiftLoop
       (fun s => 0 < s.regs.X13.toNat ∧ s.regs.X14 = 0 ∧ beeuN s.regs % 2 = 1 ∧
         side.v s.regs + beeuN s.regs < 2 ^ 320)
@@ -834,8 +836,8 @@ theorem shiftLoop_correct (side : Side) [WellFormedLayout side.shiftLoop] :
     ?_ (fun _ h => h)
   rintro i ⟨st, pc⟩ ⟨rfl, hcore, hu, hou, hov, hx14, hi_pos, hi_le, hx13, hvn', hmod, hbnd⟩
   dsimp only at hcore hu hou hov hx14 hx13 hvn' hmod hbnd
-  have hcond := @condAdd_correct side
-  have hsh1 := @shift1_correct side
+  have hcond := @condAdd_correct _ _ side
+  have hsh1 := @shift1_correct _ _ side
   cases side <;> (
     refine step_at rfl ?_
     dsimp only [Directive.interp, Kraken.Effects.All]
@@ -865,7 +867,7 @@ theorem shiftLoop_correct (side : Side) [WellFormedLayout side.shiftLoop] :
         by dsimp only; omega, hmod', hbnd'⟩
         (by omega) (fun _ h => h)))
 
-theorem shift256_correct (side : Side) [WellFormedLayout side.shift256] :
+theorem shift256_correct [PACFunction] [SymbolResolver] (side : Side) [WellFormedLayout side.shift256] :
     FragmentSpec side.shift256
       (fun s => s.regs.X13.toBitVec = ctzClamped (side.u0 s.regs) ∧
         ctzClamped (side.u0 s.regs) ≠ 0#64)
@@ -892,7 +894,7 @@ theorem shift256_correct (side : Side) [WellFormedLayout side.shift256] :
         BitVec.shiftLeft_zero, hk, hx13]
       exact shift256_spec _ _ _ _ hnz)
 
-theorem shiftPhase_correct (side : Side) [WellFormedLayout side.shiftPhase] :
+theorem shiftPhase_correct [PACFunction] [SymbolResolver] (side : Side) [WellFormedLayout side.shiftPhase] :
     FragmentSpec side.shiftPhase
       (fun s => s.regs.X15.toBitVec = (side.u0 s.regs).toBitVec.reverse ∧
         beeuN s.regs % 2 = 1 ∧ side.v s.regs < 2 ^ 319)
@@ -903,8 +905,8 @@ theorem shiftPhase_correct (side : Side) [WellFormedLayout side.shiftPhase] :
           (side.u s'.regs) (side.v s'.regs) k) := by
   rintro s ⟨hx15, hN_odd, hv_lt⟩
   have hN_lt : beeuN s.regs < 2 ^ 256 := val256_lt _ _ _ _
-  have h256 := @shift256_correct side
-  have hloop := @shiftLoop_correct side
+  have h256 := @shift256_correct _ _ side
+  have hloop := @shiftLoop_correct _ _ side
   generalize hu0 : side.u0 s.regs = u0 at hx15
   cases side <;> (
     rw [start_eq_addrOf_zero]
@@ -948,7 +950,7 @@ theorem shiftPhase_correct (side : Side) [WellFormedLayout side.shiftPhase] :
         by rwa [hx13_2, hc2.n, hv2] at hbnd,
         hv_lt', fun _ => hk_pos, fun hev => hpar (hu3 ▸ hev)⟩)
 
-theorem update_correct [WellFormedLayout mainLoop] :
+theorem update_correct [PACFunction] [SymbolResolver] [WellFormedLayout mainLoop] :
     CallSpec mainLoop (some ".Lbeeu_update_B_X_or_A_Y") (mainLoop.toExecutable.addrOf 0)
       (fun s => beeuX s.regs + beeuY s.regs < 2 ^ 320)
       (fun s s' =>
@@ -995,7 +997,7 @@ theorem update_correct [WellFormedLayout mainLoop] :
       dsimp +zetaDelta only
       simp [add0Carry, adcCarry, adcWord]
 
-public theorem mainLoop_correct [WellFormedLayout mainLoop] (a n : Int)
+public theorem mainLoop_correct [PACFunction] [SymbolResolver] [WellFormedLayout mainLoop] (a n : Int)
     (h_a_nn : 0 ≤ a) (h_a_le : a ≤ n) (h_n_pos : 0 < n) (h_n_odd : n % 2 = 1) :
     FragmentSpec mainLoop
       (fun s => beeuB s.regs = a ∧ beeuA s.regs = n ∧ beeuN s.regs = n ∧
@@ -1090,7 +1092,7 @@ public theorem mainLoop_correct [WellFormedLayout mainLoop] (a n : Int)
       ⟨hpc₃, ((hcore.trans { hc1 with }).trans { hc2 with }).trans hc3, rfl, hI'⟩
       (hv ▸ hlt) (fun _ h => h)
 
-theorem reductionLoop_correct [WellFormedLayout reductionLoop] :
+theorem reductionLoop_correct [PACFunction] [SymbolResolver] [WellFormedLayout reductionLoop] :
     FragmentSpec reductionLoop
       (fun s => s.regs.X14 = 0 ∧ 0 < beeuN s.regs)
       (fun s s' =>
@@ -1136,7 +1138,7 @@ theorem reductionLoop_correct [WellFormedLayout reductionLoop] :
       BitVec.shiftLeft_zero, UInt64.toNat_toBitVec, hc, Bool.false_eq_true, ↓reduceIte,
       UInt64.ofBitVec_toBitVec]
 
-public theorem postLoop_correct [WellFormedLayout postLoop]
+public theorem postLoop_correct [PACFunction] [SymbolResolver] [WellFormedLayout postLoop]
     (r₀ : Reg64s) (out_bs : List UInt8) (R : DataMem → Prop)
     (h_align : r₀.SP.toBitVec % 16#64 = 0#64) (h_out_len : out_bs.length = 32) :
     FragmentSpec postLoop
@@ -1169,7 +1171,7 @@ public theorem postLoop_correct [WellFormedLayout postLoop]
     dsimp only [Kraken.Effects.All]
     refine step_fragment 17 reductionLoop_correct rfl rfl (of_decide_eq_true rfl) (by decide)
       ⟨UInt64.eq_of_toBitVec_eq (by dsimp +zetaDelta only at hz ⊢; simpa using hz), h_n_pos⟩ ?_
-    rintro ⟨regs, status, dmem⟩ ⟨⟨hd1, hsp1, hx29_1, hn1⟩, hY1⟩
+    rintro ⟨regs, status, tpidrEL0, pauth, dmem⟩ ⟨⟨hd1, hsp1, hx29_1, hn1⟩, hY1⟩
     dsimp only [beeuN, beeuY] at hd1 hsp1 hx29_1 hn1 hY1
     have hlt : val320 regs.X8 regs.X9 regs.X10 regs.X11 regs.X12 <
         val256 regs.X0 regs.X1 regs.X2 regs.X30 := by
@@ -1222,7 +1224,7 @@ public theorem postLoop_correct [WellFormedLayout postLoop]
     rw [ite_eq_right hA]
     exact ⟨by dsimp +zetaDelta only; simp, rfl⟩
 
-public theorem finish_correct [WellFormedLayout finish] (t : MachineData) (ra : Int64)
+public theorem finish_correct [PACFunction] [SymbolResolver] [WellFormedLayout finish] (t : MachineData) (ra : Int64)
     (h_align : t.regs.SP.toBitVec % 16#64 = 0#64) (h_lr : t.regs.X30.toBitVec = ra.toBitVec) :
     CallSpec finish none ra
       (fun s => s.regs.X29.toBitVec = t.regs.SP.toBitVec - 112#64 ∧
@@ -1230,7 +1232,7 @@ public theorem finish_correct [WellFormedLayout finish] (t : MachineData) (ra : 
       (fun s s' =>
         s'.dmem = s.dmem ∧ s'.regs.X0.toBitVec = s.regs.X0.toBitVec ∧
         s'.regs.SP.toBitVec = t.regs.SP.toBitVec ∧ AAPCS64.SavedRegs t s') := by
-  rintro ⟨regs, status, dmem⟩ ⟨h_x29, R, h_mem⟩
+  rintro ⟨regs, status, tpidrEL0, pauth, dmem⟩ ⟨h_x29, R, h_mem⟩
   dsimp only [StackFrame] at h_x29 h_mem ⊢
   rw [start_eq_addrOf_zero finish]
   generalize hsp' : t.regs.SP.toBitVec - 112#64 = sp' at h_x29 h_mem

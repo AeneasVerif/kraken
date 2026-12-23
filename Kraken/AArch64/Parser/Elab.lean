@@ -690,6 +690,14 @@ def elabImmNat (stx : TSyntax `aarch64_imm) (check : Nat → Except String Unit 
   ofExcept (check n)
   return toExpr n
 
+/-- Elaborate an `aarch64_imm` into an `Expr` of type `BitVec n`, checking that a concrete value fits
+    in `n` bits (`what` names the immediate in the error). -/
+def elabImmBitVec (n : Nat) (what : String) (stx : TSyntax `aarch64_imm) : TermElabM Expr := withRef stx do
+  if let `(aarch64_imm| #❰ $t ❱) := stx then return ← elabAntiquot t (mkApp (mkConst ``BitVec) (toExpr n))
+  let v ← evalImmNat stx
+  ofExcept (checkRange s!"{what} immediate" v (0...=2^n-1))
+  return toExpr (BitVec.ofNat n v)
+
 /-- Elaborate an `aarch64_imm` into an `Expr` of type `Int64`, validating concrete values with `check`. -/
 def elabImm64 (stx : TSyntax `aarch64_imm) (check : Int64 → Except String Unit := fun _ => .ok ()) :
     TermElabM Expr := withRef stx do
@@ -711,28 +719,71 @@ def elabLabel (stx : TSyntax `aarch64_label) : TermElabM Expr := withRef stx do
   | `(aarch64_label| $id:aarch64_ident) => return toExpr (← getAsmIdent id)
   | _                                   => throwError "expected label"
 
-/-- The `ConstExpr` constructor of a relocation modifier (`pg_hi21`, `lo12`). -/
-def elabRelocation (stx : TSyntax `aarch64_ident) : TermElabM Expr := withRef stx do
-  match (← getAsmIdent stx).toLower with
-  | "pg_hi21" => pure (mkConst ``ConstExpr.pg_hi21)
-  | "lo12"    => pure (mkConst ``ConstExpr.lo12)
-  | name      => throwError "unknown relocation modifier: {name}"
+/-- Evaluate an `aarch64_addend` into an `Int64`. -/
+def evalAddend (stx : TSyntax `aarch64_addend) : TermElabM Int64 := withRef stx do
+  match stx with
+  | `(aarch64_addend| +$n:num) => _root_.Int64.ofIntNoOverflow (getAsmNat n)
+  | `(aarch64_addend| -$n:num) => _root_.Int64.ofIntNoOverflow (-(getAsmNat n))
+  | _ => throwError "expected addend"
 
-/-- Elaborate an `aarch64_const` into an `Expr` of type `ConstExpr`, validating integer immediates with
-    `check` (symbols, relocations and antiquoted constants `❰t❱` are left to the assembler). An immediate,
-    including an antiquoted one, is an integer constant (see `elabImmConst`). -/
-def elabConst (stx : TSyntax `aarch64_const) (check : Int64 → Except String Unit := fun _ => .ok ()) :
+/-- The `ConstExpr` of the relocation operator `stx` applied to the label `lbl` (an `Expr` of type
+    `Label`) plus `addend`, as the offset of a load or store of `scale?` bytes if it is one. Only the
+    TPREL operators take an addend (AAELF64 `TPREL(S+A)`; the GOT relocations need a zero addend). A
+    GOT entry is 8 bytes (LP64) and its `_lo12` load/store relocations always scale by 8, so they need
+    an 8-byte access. -/
+def elabRelocation (stx : TSyntax `aarch64_ident) (lbl : Expr) (addend : Int64) (scale? : Option Nat) :
     TermElabM Expr := withRef stx do
+  let name := (← getAsmIdent stx).toLower
+  let noAddend := unless addend == 0 do
+    throwError "an addend is only supported on :tprel_hi12: and :tprel_lo12_nc:"
+  let entry : GotEntry := match name with
+    | "got" | "got_lo12" => .got
+    | "gottprel" | "gottprel_lo12" => .gottprel
+    | _ => .tlsdesc
+  match name with
+  | "pg_hi21" | "lo12" =>
+    noAddend
+    let c := if name == "lo12" then ``ConstExpr.lo12 else ``ConstExpr.pg_hi21
+    return mkApp (mkConst c) (mkApp (mkConst ``ConstExpr.label) lbl)
+  | "got" | "gottprel" | "tlsdesc" =>
+    noAddend
+    return mkApp2 (mkConst ``ConstExpr.got_entry) (toExpr entry) lbl
+  | "got_lo12" | "gottprel_lo12" | "tlsdesc_lo12" =>
+    noAddend
+    unless scale?.all (· == 8) do throwError ":{name}: requires an 8-byte access"
+    return mkApp2 (mkConst ``ConstExpr.got_entry_lo12) (toExpr entry) lbl
+  | "tprel_hi12" => return mkApp2 (mkConst ``ConstExpr.tprel_hi12) lbl (toExpr addend)
+  | "tprel_lo12_nc" => return mkApp2 (mkConst ``ConstExpr.tprel_lo12_nc) lbl (toExpr addend)
+  | _ => throwError "unknown relocation modifier: {name}"
+
+/-- Elaborate an `aarch64_const` into an `Expr` of type `ConstExpr`, validating integer immediates
+    with `check` (symbols, relocations and antiquoted constants `❰t❱` are left to the assembler). An
+    immediate, including an antiquoted one, is an integer constant (see `elabImmConst`). `scale?` is the
+    access size of a load or store whose offset this is. -/
+def elabConst (stx : TSyntax `aarch64_const) (check : Int64 → Except String Unit := fun _ => .ok ())
+    (scale? : Option Nat := none) : TermElabM Expr := withRef stx do
   match stx with
   | `(aarch64_const| ❰ $t ❱) =>
     elabAntiquot t (mkConst ``ConstExpr)
   | `(aarch64_const| $i:aarch64_imm) =>
     elabImmConst i check
-  | `(aarch64_const| $[#]? : $modifier:aarch64_ident : $sym:aarch64_label) =>
-    return mkApp (← elabRelocation modifier) (mkApp (mkConst ``ConstExpr.label) (← elabLabel sym))
+  | `(aarch64_const| $[#]? : $modifier:aarch64_ident : $sym:aarch64_label $[$addend?]?) =>
+    elabRelocation modifier (← elabLabel sym) ((← addend?.mapM evalAddend).getD 0) scale?
   | `(aarch64_const| $id:aarch64_ident) =>
     return toExpr (ConstExpr.label (← getAsmIdent id))
   | _ => throwError "invalid constant expression"
+
+/-- Elaborate the target of a branch, rejecting a GOT or TLS operator unless antiquoted. GNU as encodes
+    a GOT entry operator there with a literal-load relocation, which retargets `b`/`bl` and overwrites
+    the bit number of `tbz`/`tbnz`. For `b.cond`, `cbz` and `cbnz` the linked branch does reach the GOT
+    slot; rejecting them is a scope choice. -/
+def elabBranchTarget (stx : TSyntax `aarch64_const) (check : Int64 → Except String Unit) :
+    TermElabM Expr := withRef stx do
+  let e ← elabConst stx check
+  if !(stx matches `(aarch64_const| ❰ $_ ❱)) && [``ConstExpr.got_entry, ``ConstExpr.got_entry_lo12,
+      ``ConstExpr.tprel_hi12, ``ConstExpr.tprel_lo12_nc].any e.isAppOf then
+    throwError "a GOT or TLS relocation operator cannot be a branch target"
+  return e
 
 /-- The `ConstExpr` of an omitted immediate offset. -/
 def zeroOffset : Expr := toExpr (ConstExpr.int64 0)
@@ -882,14 +933,17 @@ def evalArithSrc (stx : TSyntax `aarch64_src) (sp : Bool) : TermElabM ArithSrc :
   | _ => throwError "invalid source operand"
 
 /-- Elaborate the immediate source (`#imm{, lsl #0|12}`) of an add/subtract into an `Expr` of type
-    `ExtOrImmReg`. -/
+    `ExtOrImmReg`. A relocation operator keeps the shift written (`lsl #0` by default), except that GNU as
+    always encodes `:tprel_hi12:`, bits [23:12] of an offset, with `lsl #12`. -/
 def elabArithImm (c : TSyntax `aarch64_const) (shift? : Option Modifier) : TermElabM Expr := do
-  unless shift?.isNone || c matches `(aarch64_const| $_:aarch64_imm) do
-    throwErrorAt c "relocation modifiers and labels cannot be shifted with lsl in immediate operands"
+  unless shift?.isNone || c matches `(aarch64_const| $_:aarch64_imm)
+      || c matches `(aarch64_const| $[#]? : $_:aarch64_ident : $_:aarch64_label $[$_]?) do
+    throwErrorAt c "only integers and relocation operators can be shifted with lsl in immediate operands"
   let imm ← elabConst c checkArithmeticImmediate
   let shift ← match shift? with
     | some m => evalImmShift m
     | none   => pure .S0
+  let shift := if imm.isAppOf ``ConstExpr.tprel_hi12 then .S12 else shift
   return mkApp (mkConst ``ExtOrImmReg.imm) (mkApp2 (mkConst ``ImmExpr.mk) imm (toExpr shift))
 
 /-- Elaborate the extended-register source (`Rm{, extend #amount}`) of an add/subtract into an `Expr` of
@@ -1022,7 +1076,8 @@ def elabIndexedOffset (stx : TSyntax `aarch64_const) (mode : String) : TermElabM
     that are not concrete integers (symbols, relocations, antiquotations) are assumed to be scaled. -/
 def elabScaledOffset (op : MemOp) (stx : TSyntax `aarch64_const) (allowUnscaled := true) :
     AArch64ElabM (Expr × Bool) := withRef stx do
-  let `(aarch64_const| $i:aarch64_imm) := stx | return (← elabConst stx, false)
+  let `(aarch64_const| $i:aarch64_imm) := stx
+    | return (← elabConst stx (scale? := op.scale?), false)
   if i matches `(aarch64_imm| #❰ $_ ❱) then return (← elabImmConst i, false)
   let v ← evalImm64 i
   let (w, scale) ← op.evalSizes
@@ -1143,12 +1198,31 @@ def elabLit (op : MemOp) (stx : TSyntax `aarch64_lit) : TermElabM Expr := withRe
     return mkApp (mkConst ``Literal.pool) (mkApp (mkConst ``LitPoolExpr.mk) expr)
   | `(aarch64_lit| $lbl:aarch64_ident) =>
     return toExpr (Literal.addr { label := ← getAsmIdent lbl })
+  | `(aarch64_lit| $[#]? : $m:aarch64_ident : $sym:aarch64_label $[$addend?]?) => withRef m do
+    let entry ← match (← getAsmIdent m).toLower with
+      | "got" => pure GotEntry.got
+      | "gottprel" => pure .gottprel
+      | "tlsdesc" => pure .tlsdesc
+      | name => throwError "a literal load takes only :got:, :gottprel: or :tlsdesc:, not :{name}:"
+    unless ((← addend?.mapM evalAddend).getD 0) == 0 do
+      throwError "an addend is only supported on :tprel_hi12: and :tprel_lo12_nc:"
+    return mkApp2 (mkConst ``Literal.got_entry) (toExpr entry) (← elabLabel sym)
   | _ => throwError "invalid literal operand"
 
 /-- Elaborate a load `op` of `rt` from a PC-relative literal into the `Expr` of the operation. -/
 def elabLitAccess (op : MemOp) (rt : Expr) (stx : TSyntax `aarch64_lit) : TermElabM Expr := withRef stx do
   unless op.literal do throwError "literal operands are only supported by ldr and ldrsw"
   return mkApp2 op.scaled rt (mkApp (mkConst ``AddrOrLit.lit) (← elabLit op stx))
+
+/-- Elaborate a system register operand into an `Expr` of type `SysReg`. -/
+def elabSysReg (stx : TSyntax `aarch64_sysreg) : TermElabM Expr := withRef stx do
+  match stx with
+  | `(aarch64_sysreg| $id:aarch64_ident) =>
+    match (← getAsmIdent id).toLower with
+    | "tpidr_el0" => return toExpr SysReg.TPIDR_EL0
+    | name => throwError "unknown system register {name}"
+  | `(aarch64_sysreg| ❰ $t ❱) => elabAntiquot t (mkConst ``SysReg)
+  | _ => throwError "invalid system register"
 
 -- ============================================================================
 -- Mnemonic Category Elaborators
@@ -1694,7 +1768,7 @@ def elabInstr (stx : TSyntax `aarch64_instr) : AArch64ElabM Expr := withRef stx 
   | `(aarch64_instr| $op:aarch64_b_op $target:aarch64_const) =>
     let mk ← elabBOp op
     setOperandWidth (toExpr RegWidth.W64)
-    mkInstr (mkApp mk (← elabConst target checkBOffset))
+    mkInstr (mkApp mk (← elabBranchTarget target checkBOffset))
   | `(aarch64_instr| $op:aarch64_br_op $rn:aarch64_reg) =>
     let mk ← elabBrOp op
     setOperandWidth (toExpr RegWidth.W64)
@@ -1703,19 +1777,21 @@ def elabInstr (stx : TSyntax `aarch64_instr) : AArch64ElabM Expr := withRef stx 
     setOperandWidth (toExpr RegWidth.W64)
     let rn := (← rn?.mapM elabRegOrZr).getD (toExpr RegOrZr.X30)
     mkInstr (mkApp (mkConst ``Operation.RET) rn)
+  | `(aarch64_instr| retaa) => mkClosedInstr (.RETA .A)
+  | `(aarch64_instr| retab) => mkClosedInstr (.RETA .B)
   | `(aarch64_instr| $op:aarch64_cbz_op $rt:aarch64_reg, $target:aarch64_const) =>
     let (name, mk) ← elabCbzOp op
     let rt ← elabRegOrZr rt
-    mkInstr (← mkAppWidth mk #[rt, ← elabConst target (checkCbzOffset name)])
+    mkInstr (← mkAppWidth mk #[rt, ← elabBranchTarget target (checkCbzOffset name)])
   | `(aarch64_instr| $op:aarch64_tbz_op $rt:aarch64_reg, $bit:aarch64_imm, $target:aarch64_const) =>
     let (name, mk) ← elabTbzOp op
     let rt ← elabRegOrZr rt
     let bit ← elabImmNat bit (checkTbzBitPosition name (← evalBoundsWidth))
-    mkInstr (← mkAppWidth mk #[rt, bit, ← elabConst target (checkTbzOffset name)])
+    mkInstr (← mkAppWidth mk #[rt, bit, ← elabBranchTarget target (checkTbzOffset name)])
   | `(aarch64_instr| $op:aarch64_bcond_op $target:aarch64_const) =>
     let cond ← evalCond op
     setOperandWidth (toExpr RegWidth.W64)
-    mkInstr (mkApp2 (mkConst ``Operation.B_cond) (toExpr cond) (← elabConst target checkBCondOffset))
+    mkInstr (mkApp2 (mkConst ``Operation.B_cond) (toExpr cond) (← elabBranchTarget target checkBCondOffset))
   | `(aarch64_instr| nop) =>
     mkClosedInstr .NOP
   | `(aarch64_instr| prfm $prf:aarch64_prfop, $m:aarch64_mem) =>
@@ -1731,6 +1807,26 @@ def elabInstr (stx : TSyntax `aarch64_instr) : AArch64ElabM Expr := withRef stx 
     mkInstr (mkApp (mkConst ``Operation.DSB) (← elabBarrierOp op))
   | `(aarch64_instr| isb) =>
     mkClosedInstr .ISB
+  | `(aarch64_instr| bti $[$t?:aarch64_bti_targets]?) =>
+    mkClosedInstr (.BTI (← t?.mapM fun t => match t with
+      | `(aarch64_bti_targets| c)  => pure .C
+      | `(aarch64_bti_targets| j)  => pure .J
+      | `(aarch64_bti_targets| jc) => pure .JC
+      | _ => throwError "invalid bti targets"))
+  | `(aarch64_instr| paciasp) => mkClosedInstr (.PACISP .A)
+  | `(aarch64_instr| pacibsp) => mkClosedInstr (.PACISP .B)
+  | `(aarch64_instr| autiasp) => mkClosedInstr (.AUTISP .A)
+  | `(aarch64_instr| autibsp) => mkClosedInstr (.AUTISP .B)
+  | `(aarch64_instr| mrs $rt:aarch64_reg, $r:aarch64_sysreg) =>
+    setOperandWidth (toExpr RegWidth.W64)
+    let rt ← elabRegOrZr rt
+    mkInstr (mkApp2 (mkConst ``Operation.MRS) rt (← elabSysReg r))
+  | `(aarch64_instr| brk $i:aarch64_imm) =>
+    setOperandWidth (toExpr RegWidth.W64)
+    mkInstr (mkApp (mkConst ``Operation.BRK) (← elabImmBitVec 16 "brk" i))
+  | `(aarch64_instr| udf $i:aarch64_imm) =>
+    setOperandWidth (toExpr RegWidth.W64)
+    mkInstr (mkApp (mkConst ``Operation.UDF) (← elabImmBitVec 16 "udf" i))
   | _ => throwError "invalid instruction syntax"
 where
   /-- A 64-bit instruction without operands to infer widths from. -/

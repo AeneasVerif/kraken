@@ -6,9 +6,12 @@ public import Kraken.AArch64.Stack
 # Procedures under the AArch64 calling convention (AAPCS64)
 
 TODO: SIMD/FP registers (the bottom 64 bits of `v8`–`v15`, i.e. `d8`–`d15`, are callee-saved,
-along with `FPCR` control bits), pointer authentication (PAC) / BTI, stack arguments beyond
-`x0`–`x7`, and platform-specific `x18` handling (reserved on platforms such as Windows, Darwin,
-and Android; otherwise caller-saved per AAPCS64 §6.1.1).
+along with `FPCR` control bits), pointer authentication (PAC) / BTI, and platform-specific `x18`
+handling (reserved on platforms such as Windows, Darwin, and Android; otherwise caller-saved per
+AAPCS64 §6.1.1).
+
+A caller's stack arguments go in the memory frame `R` of `Call`, and come back in that of `Ret`
+(see `CallConv.AAPCS64StackArg`).
 
 Reference: Procedure Call Standard for the Arm 64-bit Architecture (AAPCS64, 2026Q3),
 https://github.com/ARM-software/abi-aa/blob/2026Q3/aapcs64/aapcs64.rst

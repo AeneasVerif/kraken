@@ -57,11 +57,16 @@ syntax "#"? aarch64_int : aarch64_imm
 /-- Antiquotation of an integer immediate (`Nat` or `Int64`, as the operand requires). -/
 syntax "#" "❰" term "❱" : aarch64_imm
 
-/-- AArch64 constant expression: integer immediate, relocation modifier applied to a label
-    (`:lo12:sym`, `#:pg_hi21:sym`), or symbol. -/
+/-- Addend of a relocation operator (`+12`, `-8`). -/
+declare_syntax_cat aarch64_addend
+syntax "+" num : aarch64_addend
+syntax "-" num : aarch64_addend
+
+/-- AArch64 constant expression: integer immediate, relocation operator applied to a label and an
+    optional addend (`:lo12:sym`, `#:pg_hi21:sym`, `:got:sym`, `:tprel_lo12_nc:sym+12`), or symbol. -/
 declare_syntax_cat aarch64_const
 syntax aarch64_imm : aarch64_const
-syntax "#"? ":" aarch64_ident ":" aarch64_label : aarch64_const
+syntax "#"? ":" aarch64_ident ":" aarch64_label (aarch64_addend)? : aarch64_const
 syntax aarch64_ident : aarch64_const
 /-- Antiquotation of a constant expression (`ConstExpr`, into which a `Label` is coerced). Where a
     register may also stand (a flexible source, `[Xn, ❰t❱]`), the parse is ambiguous and the elaborator
@@ -110,10 +115,11 @@ syntax "[" aarch64_reg ", " aarch64_reg (", " aarch64_modifier)? "]" : aarch64_m
 /-- Antiquotation of a memory operand (`AddrExpr`, or `UnscaledAddrExpr` for `ldur`/`stur`). -/
 syntax "❰" term "❱" : aarch64_mem
 
-/-- PC-relative load source: literal pool constant (`=expr`) or label. -/
+/-- PC-relative load source: literal pool constant (`=expr`), label, or GOT entry (`:got:sym`). -/
 declare_syntax_cat aarch64_lit
 syntax "=" aarch64_const : aarch64_lit
 syntax aarch64_ident : aarch64_lit
+syntax "#"? ":" aarch64_ident ":" aarch64_label (aarch64_addend)? : aarch64_lit
 
 /-- Load source operand: memory address or PC-relative literal. -/
 declare_syntax_cat aarch64_load_src
@@ -193,6 +199,22 @@ declare_affixes barrier_op
 declare_syntax_cat aarch64_barrier (behavior := both)
 syntax_affixed (suffixes := barrier_op) : aarch64_barrier
 syntax "❰" term "❱" : aarch64_barrier
+
+/-- Branch types accepted by a `bti` landing pad. -/
+declare_syntax_cat aarch64_bti_targets (behavior := both)
+/-- Calls: compatible with BTYPE 00, 01 and 10 (`blr`, and `br x16` or `br x17`). -/
+syntax &"c" : aarch64_bti_targets
+/-- Jumps: compatible with BTYPE 00, 01 and 11 (`br`). -/
+syntax &"j" : aarch64_bti_targets
+/-- Calls and jumps: compatible with every BTYPE. -/
+syntax &"jc" : aarch64_bti_targets
+
+/-- System register operand of `mrs`. -/
+declare_syntax_cat aarch64_sysreg (behavior := both)
+/-- A system register name, in any case (GNU `as` accepts both `tpidr_el0` and `TPIDR_EL0`). -/
+syntax aarch64_ident : aarch64_sysreg
+/-- Antiquotation of a system register (`SysReg`). -/
+syntax "❰" term "❱" : aarch64_sysreg
 
 -- ============================================================================
 -- Instruction Suffix Sets & Mnemonic Categories
@@ -489,6 +511,10 @@ syntax withPosition(aarch64_adr_op ppSpace lineEq aarch64_reg ", " lineEq aarch6
 syntax withPosition(aarch64_b_op ppSpace lineEq aarch64_const) : aarch64_instr
 syntax withPosition(aarch64_br_op ppSpace lineEq aarch64_reg) : aarch64_instr
 syntax withPosition(&"ret" (ppSpace lineEq aarch64_reg)?) : aarch64_instr
+/-- Return to `x30` authenticated with key A, `sp` as modifier. -/
+syntax &"retaa" : aarch64_instr
+/-- Return to `x30` authenticated with key B, `sp` as modifier. -/
+syntax &"retab" : aarch64_instr
 syntax withPosition(aarch64_cbz_op ppSpace lineEq aarch64_reg ", " lineEq aarch64_const) : aarch64_instr
 syntax withPosition(aarch64_tbz_op ppSpace lineEq aarch64_reg ", " lineEq aarch64_imm ", " lineEq aarch64_const) : aarch64_instr
 syntax withPosition(aarch64_bcond_op ppSpace lineEq aarch64_const) : aarch64_instr
@@ -497,6 +523,22 @@ syntax withPosition(&"prfm" ppSpace lineEq aarch64_prfop ", " lineEq aarch64_mem
 syntax withPosition(&"dmb" ppSpace lineEq aarch64_barrier) : aarch64_instr
 syntax withPosition(&"dsb" ppSpace lineEq aarch64_barrier) : aarch64_instr
 syntax &"isb" : aarch64_instr
+/-- Branch target identification landing pad (a `nop` where BTI is not enforced). -/
+syntax withPosition(&"bti" (ppSpace lineEq aarch64_bti_targets)?) : aarch64_instr
+/-- Sign `x30` with key A, `sp` as modifier. -/
+syntax &"paciasp" : aarch64_instr
+/-- Sign `x30` with key B, `sp` as modifier. -/
+syntax &"pacibsp" : aarch64_instr
+/-- Authenticate `x30` with key A, `sp` as modifier. -/
+syntax &"autiasp" : aarch64_instr
+/-- Authenticate `x30` with key B, `sp` as modifier. -/
+syntax &"autibsp" : aarch64_instr
+/-- Move from system register (`Xt ← sysreg`). -/
+syntax withPosition(&"mrs" ppSpace lineEq aarch64_reg ", " lineEq aarch64_sysreg) : aarch64_instr
+/-- Breakpoint: generates a Breakpoint Instruction exception (`#imm16`). -/
+syntax withPosition(&"brk" ppSpace lineEq aarch64_imm) : aarch64_instr
+/-- Permanently undefined: generates an Undefined Instruction exception (`#imm16`). -/
+syntax withPosition(&"udf" ppSpace lineEq aarch64_imm) : aarch64_instr
 
 /-- AArch64 directive (label declaration, instruction, alignment, nop directive, or Lean term antiquotation). -/
 declare_syntax_cat aarch64_directive (behavior := both)

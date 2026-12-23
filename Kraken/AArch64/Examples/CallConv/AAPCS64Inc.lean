@@ -35,7 +35,7 @@ aapcs64_caller:
   ldp x29, x30, [sp], #16
   ret⸩
 
-variable [WellFormedLayout prog]
+variable [WellFormedLayout prog] [PACFunction] [SymbolResolver]
 
 /-- The specification of an increment procedure at `entry` that needs `d` bytes of stack. -/
 abbrev IncSpec (d : Nat) (entry : Label)
@@ -57,7 +57,7 @@ theorem inc_spec : IncSpec 0 "aapcs64_inc" := by
   · simp (config := { zetaDelta := true }) only [BitVec.extractLsb'_eq_self, harg]
     rfl
 
-omit [WellFormedLayout prog] in
+omit [WellFormedLayout prog] [PACFunction] [SymbolResolver] in
 private theorem reserve16_eq (r : BitVec 64) :
     Reserve 16 r = Owned 8 (r - 16) ⋆ Owned 8 (r - 8) := by
   rw [Reserve, show (16 : Nat) = 8 + 8 from rfl, Owned.split 8 8 _ (by omega)]

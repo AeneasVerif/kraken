@@ -11,6 +11,8 @@ public section
 
 namespace Examples.AArch64.ControlFlow
 
+variable [PACFunction] [SymbolResolver]
+
 def cbnzNotTaken : Program := ⸨prog|
 start:
   mov x0, #1

@@ -26,6 +26,8 @@ public section
 
 namespace Examples.P256Beeu
 
+variable [PACFunction] [SymbolResolver]
+
 /-- End-to-end functional correctness of BoringSSL's `beeu_mod_inverse_vartime` under AAPCS64.
 
 Given a valid AAPCS64 call with 112 bytes of reserved stack, pointers in `x0`, `x1`, `x2` to

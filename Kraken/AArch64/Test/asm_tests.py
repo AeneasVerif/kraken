@@ -21,6 +21,9 @@ KRAKEN_RUNNER = KRAKEN_RUNNER_AARCH64
 REGS = [f"x{i}" for i in range(31)] + ["sp"]
 FLAG_MAP = {"n": 31, "z": 30, "c": 29, "v": 28}
 TIMEOUT_SECONDS = 50
+# The CPU qemu emulates: one without FEAT_PAuth, like Kraken's initial state (`MachineData.pauth = none`).
+# Named explicitly, so that the tests do not depend on which CPU qemu picks by default.
+QEMU_CPU = "cortex-a57"
 # Kraken's initial sp and its stack mapping [STACK - STACK_SIZE, STACK), filled with 0xff
 # (`stackLocation` in KrakenRunnerAArch64.lean; `stackSize` and `initStack` in Kraken/Fuzzer.lean).
 STACK = 0xcafe200
@@ -48,7 +51,7 @@ def generate_random_regs(rng: random.Random) -> Dict[str, int]:
 
 def reset_state() -> str:
     """Assembly that sets up Kraken's initial state (`initData` in KrakenRunnerAArch64.lean): sp = STACK,
-    nzcv = 0, the stack filled with 0xff, and all other GPRs zero."""
+    nzcv = 0, tpidr_el0 = 0, the stack filled with 0xff, and all other GPRs zero."""
     zero_gprs = "\n    ".join(f"mov x{i}, #0" for i in range(31))
     return f"""
     ldr x0, ={STACK}
@@ -60,6 +63,7 @@ def reset_state() -> str:
     subs x2, x2, #1
     b.ne 1b
     msr nzcv, xzr
+    msr tpidr_el0, xzr
     {zero_gprs}
 """
 
@@ -203,7 +207,7 @@ def compile_test_binary(asm_path: Path, tmp_dir: Path) -> Tuple[Optional[Path], 
 def run_real_aarch64_qemu(bin_file: Path, qemu_bin: str, init_regs: Dict[str, int]) -> Tuple[Optional[ExecutionState], Optional[str]]:
     raw_input = struct.pack("<31Q", *[init_regs[f"x{i}"] for i in range(31)])
     try:
-        res = subprocess.run([qemu_bin, str(bin_file)], input=raw_input, check=True, capture_output=True, timeout=TIMEOUT_SECONDS)
+        res = subprocess.run([qemu_bin, "-cpu", QEMU_CPU, str(bin_file)], input=raw_input, check=True, capture_output=True, timeout=TIMEOUT_SECONDS)
         return parse_raw_state(res.stdout), None
     except subprocess.CalledProcessError as e:
         err = (e.stderr or b"").decode(errors="replace").strip()

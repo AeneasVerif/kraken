@@ -97,10 +97,15 @@ public def replaceTabs (input : String) : String := Id.run do
   return out
 
 /-- Drop assembler directives (lines starting with `.`, other than labels such as `.LBB0_1:`), which
-    Kraken does not model, so that compiler-generated `.S` files can be parsed as-is. -/
+    Kraken does not model, so that compiler-generated `.S` files can be parsed as-is. The directive
+    `.tlsdesccall` is dropped even with a colon in its comment, but not the label
+    `.tlsdesccall :`. -/
 public def stripDirectives (content : String) : String :=
   "\n".intercalate <| content.splitOn "\n" |>.filter fun line =>
     let line := line.trimAsciiStart.toString
-    !line.startsWith "." || line.any (· == ':')
+    let (word, rest) := line.toList.span (!·.isWhitespace)
+    let tlsdesccall :=
+      String.ofList word == ".tlsdesccall" && (rest.dropWhile Char.isWhitespace).head? != some ':'
+    !line.startsWith "." || (line.any (· == ':') && !tlsdesccall)
 
 end Kraken.Parser

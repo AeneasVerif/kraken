@@ -9,6 +9,8 @@ open Kraken (Layout WellFormedLayout)
 open Kraken.AArch64
 open Kraken.AArch64.Parser
 
+variable [PACFunction] [SymbolResolver]
+
 private def kprologueTestProgram : Program := []
 private def kprologueOtherProgram : Program := ⸨prog| mov x0, #1 ⸩
 private def kstepLabelProgram : Program := ⸨prog|
