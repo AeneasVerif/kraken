@@ -68,7 +68,7 @@ open LeanQbe.T.Std.BigNum.Proofs
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Src.QqbarRoots
 open LeanQbe.T.Examples.Flint.Spec
-open LeanQbe.T.Examples.Flint.Proofs
+open LeanQbe.T.Examples.Flint.Proofs hiding wp_ld wp_st
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.NumFieldPrim
 open LeanQbe.T.Examples.BRep.Spec

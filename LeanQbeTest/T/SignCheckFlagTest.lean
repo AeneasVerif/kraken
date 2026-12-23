@@ -56,7 +56,7 @@ private meta def isFlagConsumerDir : Directive → Bool
 private meta def isFlagPreservingDir : Directive → Bool
   | .instr (.regular _ _ op) => match op with
     | .mov _ _ | .movsx _ _ | .movzx _ _ | .lea _ _
-    | .push _ | .pop _ | .not _ | .bswap _
+    | .push _ | .pop _ | .not _ | .bswap _ | .cwd
     | .nop _ | .nopalign _ _ | .prefetch _ _
     | .mulx _ _ _ | .shlx _ _ _ | .shrx _ _ _ | .sarx _ _ _ | .rorx _ _ _ => true
     | _ => false
