@@ -19,17 +19,28 @@ in `Encode.lean`; `encode_ne_nil_iff` proves they describe the encoder exactly),
 for the others. `witness_ok` proves its hypotheses can always be met, and `witness_tbi_ok` that
 they can be met with top-byte-ignore on, as on Linux.
 
-## Three lists, each meant to shrink
+## Four lists
+
+The scope grows; the other three are meant to shrink.
 
 | List | Meaning | Entry needs | Removing an entry |
 | --- | --- | --- | --- |
 | `Instr.inScope` (grows) | the encoder covers this shape | an encoder case and a proof | n/a: adding a shape makes the build fail until it is proved |
 | `imprecise` | Kraken leaves undefined, or does not implement, something the spec defines; soundness only | a comment naming what, and the Kraken change that closes it | the build fails until the completeness proof exists |
 | `Instr.excluded` | Kraken is unsound for it, or the encoder's word is not an assembler's for Kraken's text; no theorem | a `GAPS.md` entry, a Kraken issue, review by a person | the build fails until the proof exists |
+| `Instr.knownGap` (`Scope.lean`) | outside `Instr.inScope`: no encoding (GNU as and clang reject Kraken's text), out by design (not one instruction), or a gap; no theorem | a line with its reason; a gap also a `GAPS.md` entry; a "no encoding" reason is checked against the assemblers (`translate/check-encodings.py`) | bring the shape into scope: an encoder case and a proof, and `knownGap_eq` fails until the line goes |
 
-Because `kraken_matches_asl` is proved by cases on `Instr.inScope`, widening the scope without a
-proof breaks the build. A shape can only leave the headline by being listed in `excluded`, which is
-visible in review.
+Because `kraken_matches_asl` is proved by cases on the constructor of every instruction in
+`Instr.inScope`, widening the scope without a proof breaks the build. Narrowing it breaks
+`knownGap_eq` (`Proofs/Scope.lean`: the ledger is exactly `!inScope`) until the shape is in the
+ledger with its reason. A new Kraken constructor breaks the build at `Instr.knownGap` and at
+`opCoverage` (`Coverage.lean`) until it is classified, and a new constructor of an operand type the
+scope looks inside breaks it at the ledger's helpers (`Scope.lean`); neither has a catch-all arm
+(`translate/check-scope.py`). So a shape leaves the headline only by being listed in `excluded` or
+in `Instr.knownGap`, both visible in review. The build does not see which constants
+`Instr.isEncodable` accepts: that is checked against the assemblers (below, "Assembler forms with no
+encoding"), and the witnesses of `Coverage.lean` show that no constructor is left with no encodable
+instruction.
 
 ## CONSTRAINED UNPREDICTABLE
 
@@ -122,35 +133,38 @@ register, and a load pair with two equal destinations; Kraken issue #396). For e
 the encoder encodes,
 `unpredictable_justified` proves Kraken unsound (it completes where an allowed choice makes the spec
 raise Undefined Instruction), so the exclusion is no wider than it must be (`GAPS.md`).
-Outside Kraken's syntax, and so out of scope: `PRFM` with writeback (Kraken's parser rejects it,
-and the spec has no such form), `PRFM` from a label and `PRFUM` (Kraken has no such operation). Kraken's
-`ldr x, =imm` (`Literal.pool`, which `LDRSW` takes too) is not one instruction (the assembler
-places the constant in a pool) and stays out of scope, for `LDR` and `LDRSW` alike.
+Out of scope, with their reasons in the ledger `Instr.knownGap` (`Scope.lean`): `PRFM` with
+writeback (Kraken's parser rejects it, and the spec has no such form), and `LDP`, `STP` and `LDPSW`
+with a register offset (A64 has no such form; Kraken's parser never builds it). Not in Kraken's
+syntax at all: `PRFM` from a label and `PRFUM` (Kraken has no such operation). Kraken's
+`ldr x, =imm` (`Literal.pool`, which `LDRSW` takes too) is not one instruction (the assembler places
+the constant in a pool) and stays out of scope, for `LDR` and `LDRSW` alike.
 
-Assembler forms with no encoding (the headline holds vacuously for them; coverage, not soundness):
-an add/subtract immediate of 4096 or more without an explicit `LSL #12`, or a negative one, which
-GNU as and clang rewrite (to the shifted form, or to the opposite operation); move-wide, `ADR` and
-`ADRP` operands that are defined absolute symbols rather than literals are accepted by GNU as but
-encoded here by value, as for every other constant. An `LDR`/`STR` (or byte/halfword/signed) offset that is negative, not a
-multiple of the access size, or too large for the scaled field has no unsigned-offset encoding;
-assemblers encode it as `LDUR`/`STUR` when it fits 9 signed bits (Kraken's parser makes it
-`LDUR`/`STUR` itself, which is in scope). An unscaled offset outside `-256` to `255` has no
-encoding. Kraken's extended-register operand carries its
-register's width, which the spec does not read; the encoder accepts the widths GNU as accepts
-(`extRegFits`: `W` at 32 bits, either at 64 bits), so `add x0, x1, x2, uxtb` and
-`add x0, x1, w2, uxtx` are encoded, confirmed by GNU as alone (clang rejects them).
-A branch target that is not a multiple of 4 from the instruction, or out of the field's reach, has no
-encoding either; GNU ld accepts both (it drops the low bits, or routes a far `B`/`BL` through a
-veneer). Kraken's syntax also admits shapes no assembler accepts in its printed text, which
-`Instr.isEncodable` rejects whatever the constants: an `X` register extended in a 32-bit
-add/subtract, an add/subtract (shifted register) by `ROR`, and an index register whose width does
-not match its extension or whose shift is neither `#0` nor the access size's log2 (Kraken's parser
-rejects all three; `ASL_FINDINGS.md`, "Kraken candidates found by reading"); so do operands Kraken
-holds as numbers outside their fields (a shift amount, a `TBZ` bit, a `CCMP` immediate or flags, a
-bitfield position). `translate/check-encodings.py` reports the unencoded instructions an assembler
-accepts by category, computed from the instruction (`unencodedWhy`), and fails on one outside the
-categories above (unsigned offsets the assembler makes unscaled, misaligned or far targets,
-add/subtract immediates it rewrites).
+### Assembler forms with no encoding
+
+The headline holds vacuously for these; they are about coverage, not soundness. An add/subtract
+immediate of 4096 or more without an explicit `LSL #12`, or a negative one, which GNU as and clang
+rewrite (to the shifted form, or to the opposite operation); move-wide, `ADR` and `ADRP` operands
+that are defined absolute symbols rather than literals are accepted by GNU as but encoded here by
+value, as for every other constant. An `LDR`/`STR` (or byte/halfword/signed) offset that is
+negative, not a multiple of the access size, or too large for the scaled field has no
+unsigned-offset encoding; assemblers encode it as `LDUR`/`STUR` when it fits 9 signed bits (Kraken's
+parser makes it `LDUR`/`STUR` itself, which is in scope). An unscaled offset outside `-256` to `255`
+has no encoding. Kraken's extended-register operand carries its register's width, which the spec
+does not read; the encoder accepts the widths GNU as accepts (`extRegFits`: `W` at 32 bits, either
+at 64 bits), so `add x0, x1, x2, uxtb` and `add x0, x1, w2, uxtx` are encoded, confirmed by GNU as
+alone (clang rejects them). A branch target that is not a multiple of 4 from the instruction, or out
+of the field's reach, has no encoding either; GNU ld accepts both (it drops the low bits, or routes
+a far `B`/`BL` through a veneer). Kraken's syntax also admits shapes no assembler accepts in its
+printed text, which `Instr.isEncodable` rejects whatever the constants: an `X` register extended in
+a 32-bit add/subtract, an add/subtract (shifted register) by `ROR`, and an index register whose
+width does not match its extension or whose shift is neither `#0` nor the access size's log2
+(Kraken's parser rejects all three; `ASL_FINDINGS.md`, "Kraken candidates found by reading"); so do
+operands Kraken holds as numbers outside their fields (a shift amount, a `TBZ` bit, a `CCMP`
+immediate or flags, a bitfield position). `translate/check-encodings.py` reports the unencoded
+instructions an assembler accepts by category, computed from the instruction (`unencodedWhy`), and
+fails on one outside the categories above (unsigned offsets the assembler makes unscaled, misaligned
+or far targets, add/subtract immediates it rewrites).
 
 A branch, `ADR` or `ADRP` target that is not a form Kraken's parser produces (a literal, a label,
 and for `ADRP` `:pg_hi21:` of a label: `ConstExpr.parserForm`) is encoded with Kraken's reading, an
