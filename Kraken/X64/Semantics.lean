@@ -332,6 +332,14 @@ match o with
   | .avx r => ret (s.zmms.get r) s
   | .mem a => s.loadAvx ((a.interp s.regs p).zeroExtend _) w ret checkAlign
 
+def AvxRegOrRegOrMem.interp {w} [Labels] [AddressSize]
+  (o : AvxRegOrRegOrMem w) (s : MachineData) (p : Std.Rco Int64)
+  (ret : w.type → MachineData → Effects) : Effects :=
+match o with
+  | .avx r => ret ((s.zmms.get r).take w.bits) s
+  | .reg r => ret ((s.regs.get r).take w.bits) s
+  | .mem a => s.load ((a.interp s.regs p).zeroExtend _) w ret
+
 @[kstep]
 def MachineData.setReg (s : MachineData) {w} (r : Reg w) (v : w.type) : MachineData :=
   { s with regs := s.regs.set r v }
@@ -1145,6 +1153,9 @@ match i with
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       s.setAvx dst (a.clmulQwords b ((imm.interp! p).toBitVec.take 8)) p next))
+  | .vpbroadcast n dst src =>
+    src.interp s p (fun a s =>
+      s.setAvx dst a.computeBroadcast p next)
 
 @[kstep]
 def Instr.interp [Labels]

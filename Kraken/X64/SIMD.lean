@@ -267,4 +267,12 @@ def _root_.BitVec.clmulQwords {w : AvxWidth} (a b : BitVec w.bits) (imm : BitVec
   BitVec.ofLanes w .W128 fun block =>
     BitVec.clmul (pickA (a.lane 128 block)) (pickB (b.lane 128 block))
 
+/-- Unmasked broadcast copies `w / n` n-bit values in `src` to `dst`.
+
+Here we simply compute the pure value to be stored in `dst`.
+-/
+def _root_.BitVec.computeBroadcast {w : AvxWidth} {n : Width} (a : BitVec n.bits) : BitVec w.bits :=
+  let lns := Lanes.ofFn n.toLaneWidth w (fun _ => a.cast (by cases n <;> rfl))
+  lns.toBitVec
+
 end Kraken.X64

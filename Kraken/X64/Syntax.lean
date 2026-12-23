@@ -158,6 +158,23 @@ instance {w} : Coe (AvxReg w) (AvxRegOrMem w) where coe := .avx
 attribute [coe] AvxRegOrMem.avx
 abbrev AvxDst := AvxRegOrMem
 
+inductive AvxRegOrRegOrMem (w : Width) -- `element_size` in VPBROADCAST* documentation
+  | avx (r : AvxReg .W128)
+  | reg (r : Reg (match w with | .W64 => .W64 | _ => .W32)) -- only supported `element_size` + GPR
+                                                            -- combinations for `AvxRegOrRegOrMem`
+                                                            -- parameterized instructions
+  | mem (_ : AddrExpr)
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+instance {w} : Coe AddrExpr (AvxRegOrRegOrMem w) where coe := AvxRegOrRegOrMem.mem
+attribute [coe] AvxRegOrRegOrMem.mem
+instance {w} : Coe (Reg (match w with | .W64 => .W64 | _ => .W32)) (AvxRegOrRegOrMem w)
+  where coe := .reg
+attribute [coe] AvxRegOrRegOrMem.reg
+instance {w} : Coe (AvxReg .W128) (AvxRegOrRegOrMem w) where coe := .avx
+attribute [coe] AvxRegOrRegOrMem.avx
+abbrev BroadcastSrc := AvxRegOrRegOrMem
+abbrev S2vMovSrc := AvxRegOrRegOrMem
+
 inductive Operand w | regOrMem (_ : RegOrMem w) | imm (v : ConstExpr)
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 instance {w} : Coe (RegOrMem w) (Operand w) where coe := .regOrMem
@@ -307,9 +324,9 @@ inductive AvxOperation (w : AvxWidth)
   -- VEX moves, which clear every bit above what they write
   | vmovdqu (_ : AvxDst w) (src : AvxRegOrMem w)
   -- `vmovd` when `n` is 32 bits, `vmovq` when it is 64
-  | vmovIn (n : Width) (_ : AvxReg w) (src : RegOrMem n)
+  | vmovIn (n : Width) (_ : AvxReg w) (src : RegOrMem n) -- TODO: Support `AvxRegOrRegOrMem`
   | vmovOut (n : Width) (_ : Dst n) (src : AvxReg w)
-  | vmovq (_ : AvxReg w) (src : AvxReg w)
+  | vmovq (_ : AvxReg w) (src : AvxReg w) -- TODO: Support `AvxRegOrRegOrMem`
   | vzeroupper
   -- SHA extensions
   | sha256rnds2 (_ : AvxDst .W128) (src : AvxRegOrMem .W128)  -- reads xmm0 implicitly
@@ -341,6 +358,11 @@ inductive AvxOperation (w : AvxWidth)
   -- Carry-less multiplication
   | pclmulqdq (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
   | vpclmulqdq (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (imm : ConstExpr)
+  -- AVX2 broadcast operations
+  --
+  -- TODO: Amend to support `VBROADCASTI32X2`, `VBROADCASTI128`, `VBROADCASTI32X8`,
+  -- `VBROADCASTI64X4`
+  | vpbroadcast (n : Width) (_ : AvxDst w) (src : BroadcastSrc n) -- `n` is `element_size` in docs
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 inductive Instr
