@@ -21,27 +21,29 @@ Strictly X64-isolated (`checkEnvNoArm`, `0` Arm64 imports), leaf test (`0` `publ
 **ZERO new `structure`/`inductive`/`class`/`abbrev .*Hyp`**, and compile-time `MetaM` guard
 verifying BOTH raw `ci.type.isForall = false` AND `(← Lean.Meta.whnf ci.type).isForall = false`:
 
-1. **Real Compiled `8 MiB` x86-64 `lk_tc_state_clear_caches` & `84 / 86` `SimpleInductV2`:**
-   - `lkSfV2X64_tc_state_clear_caches_v2_wired`: discharges `v2TcClearCachesSpec` on BOTH
+1. **Unified Public X64 Master (`lkSfV2CacheDriverPlugX64_master`):**
+   bundles all `5` real compiled `8 MiB` x86-64 theorems (proved via private `cpX64_*` lemmas):
+   - `cpX64_tc_state_clear_caches_v2_wired`: discharges `v2TcClearCachesSpec` on BOTH
      `lkSfV2TcX64PlainSccCert.sem` and `lkSfV2TcX64SccCert.sem` AND directly inside real
      `1,345`-fn `lkSfV2X64CanonΓ ro` (`0` hypotheses!).
-   - `lkSfV2X64_ad_add_inductive_wired84_total_safe`: instantiates
+   - `cpX64_ad_add_inductive_wired84_total_safe`: instantiates
      `lk_sf_v2_ad_add_inductive_wired84_total_safe` (`84 / 86` = `97.7%`, **ZERO `hTcClrC`**!)
      directly onto `lkSfV2TcX64PlainBudgetApi` (`M = 0, fl = 128`, `0` budget hyps).
-2. **Real Compiled `8 MiB` x86-64 `0`-`hCacheWfBridge` Plain & Mode-V `4`-Adapter Plug-In:**
-   - `lkSfV2X64_ad4_plain_uncond`: discharges ALL `4` Plain (`hooks = 0#64`) V2 TC adapters over
-     `v2AdPlainRunMem` directly into `lkSfV2X64CanonΓ ro` & `lkSfV2AdCodeSpec` (arbitrary
-     non-empty `LkEnv`, unsynced `td.envVer` synced via MR 168 `v2TcClearCaches_of_ext2`,
-     **ZERO `hCacheWfBridge`**!).
-   - `lkSfV2X64_ad4_mvPlug_live_uncond`: discharges ALL `4` Mode-V (`hooks = blk + 400#64`) live
-     hit/miss V2 TC adapters over `v2AdMvPlugRunMem` directly into `lkSfV2AdCodeSpec` via MR 172's
-     `lkSfV2Ad4_budgetApi_v2Plug_live` + MR 168's dual-cache exit bridge (**ZERO
-     `hCacheWfBridge`**, **ZERO `hCbMiss`**, **ZERO `hNb5Safe`**!).
-3. **Direct `Amd64.Native.byteSemRoRel8M` (`8 MiB`) Coupling on `lkSfV2KissatX64Img`:**
-   - `lkSfV2KissatX64_v2Std3_cacheDriverPlug_byteSemRoRel8M`: couples MR 168 + MR 177 + MR 172/179
-     directly onto `lkSfV2KissatX64_v2Std3_spec_byteSemRoRel8M_dom`.
-4. **Compile-Time `#eval`-Verified `0`-Hypothesis (`isForall = false` Raw & `Meta.whnf`) X64
-   Master Witness (`lkSfV2CacheDriverPlugX64_zero_hyp_witness`).**
+   - `cpX64_ad4_plain_uncond`: discharges ALL `4` Plain (`hooks = 0#64`) V2 TC adapters over
+     `v2AdPlainRunMem` directly into `lkSfV2X64CanonΓ ro` & `lkSfV2AdCodeSpec` under the
+     satisfiable extern-restricted Layer-1/1b hypothesis `hΓ1bExt` (arbitrary non-empty `LkEnv`,
+     unsynced `td.envVer` synced via MR 168 `v2TcClearCaches_of_ext2`, **ZERO `hCacheWfBridge`**!).
+   - `cpX64_ad4_mvPlug_live_uncond`: discharges ALL `4` Mode-V (`hooks = blk + 400#64`) live
+     hit/miss V2 TC adapters over `v2AdMvPlugRunMem` directly into `lkSfV2AdCodeSpec` under the
+     satisfiable extern-restricted `hΓ1bExt` via MR 172's `lkSfV2Ad4_budgetApi_v2Plug_live` +
+     MR 168's dual-cache exit bridge (**ZERO `hCacheWfBridge`**, **ZERO `hCbMiss`**, **ZERO
+     `hNb5Safe`**!).
+   - `cpX64_v2Std3_cacheDriverPlug_byteSemRoRel8M`: couples MR 168 + MR 177 + MR 172/179 directly
+     onto `lkSfV2KissatX64_v2Std3_spec_byteSemRoRel8M_dom` (`Amd64.Native.byteSemRoRel8M`).
+2. **Compile-Time `#eval`-Verified `0`-Hypothesis (`isForall = false` Raw & `Meta.whnf`) X64
+   Master Witness (`lkSfV2CacheDriverPlugX64_zero_hyp_witness`)** including explicit non-vacuity
+   of `hΓ1bExt` (all `5` Layer-2 `sfMpzBoundLeExtraSpecs` functions excluded from
+   `lkSfTcEngineSccMod.externs`, and `115 / 115` externs present in `cpX64_canonΓ1b`).
 -/
 
 set_option autoImplicit false
@@ -357,6 +359,343 @@ private theorem cpX64_tcClear_mem_engine :
       rfl⟩)
   exact List.mem_map.mpr ⟨lk_tc_state_clear_caches, h, rfl⟩
 
+private theorem cpX64_env_sccStep_eq_restrict (M : Module) (Γ Γext : Env) :
+    Env.sccStep M Γ Γext = Env.sccStep M Γ (Env.restrict Γext (M.externs.map Extern.sig)) := by
+  funext f as bs xs m Q X; apply propext; simp [Env.sccStep, Env.restrict]
+
+private theorem cpX64_env_semScc_eq_restrict (M : Module) (Γext : Env) :
+    Env.semScc M Γext = Env.semScc M (Env.restrict Γext (M.externs.map Extern.sig)) := by
+  unfold Env.semScc; congr 1; funext Γ f as bs xs m Q X
+  dsimp only [Env.sccOp]; rw [cpX64_env_sccStep_eq_restrict]
+
+private theorem cpX64_budget_sccStep_eq_restrict (BM : BudgetModule) (Γ Γext : Env) :
+    BudgetEnv.sccStep BM Γ Γext = BudgetEnv.sccStep BM Γ (Env.restrict Γext BM.extSigs) := by
+  funext f as bs xs m Q X; apply propext; simp [BudgetEnv.sccStep, Env.restrict]
+
+private theorem cpX64_budget_semScc_eq_restrict (BM : BudgetModule) (Γext : Env) :
+    BudgetEnv.semScc BM Γext = BudgetEnv.semScc BM (Env.restrict Γext BM.extSigs) := by
+  unfold BudgetEnv.semScc; congr 1; funext G sb f as bs xs m Q X
+  dsimp only [BudgetEnv.sccOp, BudgetEnv.mkSccOp, BudgetEnv.callSlot, BudgetEnv.tailSlot,
+    ParamEnv.const]
+  apply propext
+  refine exists_congr fun bfn => and_congr_right fun _ => and_congr_right fun _ =>
+    exists_congr fun _ => exists_congr fun _ => and_congr_right fun _ =>
+    and_congr_right fun _ => ?_
+  rw [cpX64_budget_sccStep_eq_restrict]; exact Iff.rfl
+
+private theorem cpX64_chunkTables_sem_eq_restrict {T : Target} {lt : LegalTarget}
+    {tables : List CallTable} {exits : List Sym} {nX : Nat}
+    (extSigs : List SigEntry) (c : ChunkTables T lt tables exits nX) (Γ₀ : Env) :
+    c.sem extSigs Γ₀ = c.sem extSigs (Env.restrict Γ₀ extSigs) := by
+  cases c with
+  | legacy lc _ =>
+    cases lc with
+    | acyc _ =>
+      dsimp only [ChunkTables.sem, Chunk.sem]
+      rw [cpX64_env_sccStep_eq_restrict, cpX64_env_semScc_eq_restrict, externsOfSigs_map_sig]
+    | recBudgetSCC _ _ _ _ _ _ =>
+      dsimp only [ChunkTables.sem, Chunk.sem]
+      rw [cpX64_budget_sccStep_eq_restrict, cpX64_budget_semScc_eq_restrict]
+      simp only [BudgetModule.extSigs, externsOfSigs_map_sig]
+  | acyc _ =>
+    dsimp only [ChunkTables.sem]
+    rw [cpX64_env_sccStep_eq_restrict, cpX64_env_semScc_eq_restrict, externsOfSigs_map_sig]
+  | recBudgetSCC _ _ _ _ _ _ =>
+    dsimp only [ChunkTables.sem]
+    rw [cpX64_budget_sccStep_eq_restrict, cpX64_budget_semScc_eq_restrict]
+    simp only [BudgetModule.extSigs, externsOfSigs_map_sig]
+
+private theorem cpX64_tcX64SccCert_sem_mono_ext {Γ₁ Γ₂ : Env}
+    (hExt : ∀ f ∈ lkSfTcEngineSccMod.externs.map Extern.name,
+      ∀ as bs xs m Q X, Γ₁ f as bs xs m Q X → Γ₂ f as bs xs m Q X) :
+    Env.le (lkSfV2TcX64SccCert.sem Γ₁) (lkSfV2TcX64SccCert.sem Γ₂) := by
+  have hRes : Env.le (Env.restrict Γ₁ lkSfV2TcX64ExtSigs) (Env.restrict Γ₂ lkSfV2TcX64ExtSigs) := by
+    rintro f as bs xs m Q X ⟨hmem, h1⟩
+    have hf : f ∈ lkSfTcEngineSccMod.externs.map Extern.name := by
+      obtain ⟨e, he, hsig⟩ := List.mem_map.mp hmem
+      have hnm : e.name = f := congrArg Prod.fst hsig
+      exact hnm ▸ List.mem_map_of_mem he
+    exact ⟨hmem, hExt f hf as bs xs m Q X h1⟩
+  have hne : lkSfV2TcX64SccCert.chunks ≠ [] := by
+    intro hnil
+    have hf := lkSfV2TcX64SccCert.fns_eq
+    rw [hnil] at hf
+    have hmem := (cpX64_tcNames_iff "lk_tc_state_clear_caches").mpr cpX64_tcClear_mem_engine
+    rw [hf] at hmem; simp [sccChunksFnsTables] at hmem
+  cases hcs : lkSfV2TcX64SccCert.chunks with
+  | nil => exact absurd hcs hne
+  | cons c rest =>
+    dsimp only [LinkedCertSccTables.sem]
+    rw [hcs]
+    dsimp only [semChunksTables]
+    refine semChunksTables_mono rest (c.fns.map Fn.sig ++ lkSfV2TcX64ExtSigs) ?_
+    rw [cpX64_chunkTables_sem_eq_restrict lkSfV2TcX64ExtSigs c Γ₁,
+        cpX64_chunkTables_sem_eq_restrict lkSfV2TcX64ExtSigs c Γ₂]
+    exact chunkTables_sem_mono lkSfV2TcX64ExtSigs c hRes
+
+private def cpX64_exprCallsIn (S : Sym → Prop) {rs : List Ty} (e : Expr Val Cont rs) : Prop :=
+  @Expr.rec Val Cont rs (fun _ => Prop) (fun _ _ => Prop)
+    (fun {_} _ _ ih => ∀ r, ih r)
+    (fun _ _ ih => ∀ p, ih p)
+    (fun _ _ ih => ∀ p, ih p)
+    (fun _ _ _ ih => ∀ v, ih v)
+    (fun {_} _ _ _ ih => ih)
+    (fun f {_ _} _ _ _ ih => S f ∧ ∀ r, ih r)
+    (fun _ {_ _} _ _ _ _ => False)
+    (fun _ {_ _} _ _ _ => False)
+    (fun _ _ {_} _ _ ihb ihk => (∀ p r, ihb p r) ∧ ∀ r, ihk r)
+    (fun _ _ _ iht ihe => iht ∧ ihe)
+    (fun {_} _ _ => True)
+    (fun _ => True)
+    (fun _ {_} _ => True)
+    True
+    (fun {_} _ _ ihb ihk => (∀ Js, ihb Js) ∧ ∀ Js, ihk Js)
+    True
+    (fun {_ _} _ _ ihb ihs => (∀ xs, ihb xs) ∧ ihs)
+    e
+
+private def cpX64_blocksCallsIn (S : Sym → Prop) {rs : List Ty} {sig : List (List Ty)}
+    (bs : Blocks Val Cont rs sig) : Prop :=
+  @Blocks.rec Val Cont rs (fun _ => Prop) (fun _ _ => Prop)
+    (fun {_} _ _ ih => ∀ r, ih r)
+    (fun _ _ ih => ∀ p, ih p)
+    (fun _ _ ih => ∀ p, ih p)
+    (fun _ _ _ ih => ∀ v, ih v)
+    (fun {_} _ _ _ ih => ih)
+    (fun f {_ _} _ _ _ ih => S f ∧ ∀ r, ih r)
+    (fun _ {_ _} _ _ _ _ => False)
+    (fun _ {_ _} _ _ _ => False)
+    (fun _ _ {_} _ _ ihb ihk => (∀ p r, ihb p r) ∧ ∀ r, ihk r)
+    (fun _ _ _ iht ihe => iht ∧ ihe)
+    (fun {_} _ _ => True)
+    (fun _ => True)
+    (fun _ {_} _ => True)
+    True
+    (fun {_} _ _ ihb ihk => (∀ Js, ihb Js) ∧ ∀ Js, ihk Js)
+    True
+    (fun {_ _} _ _ ihb ihs => (∀ xs, ihb xs) ∧ ihs)
+    sig bs
+
+private theorem cpX64_blocksCallsIn_get {S : Sym → Prop} {rs : List Ty} :
+    ∀ {sig : List (List Ty)} {bs : Blocks Val Cont rs sig} {as : List Ty} (i : Member as sig),
+      cpX64_blocksCallsIn S bs → ∀ xs, cpX64_exprCallsIn S (bs.get i xs)
+  | _ :: _, .cons _ _, _, .here, h, xs => h.1 xs
+  | _ :: _, .cons _ _, _, .there j, h, xs => cpX64_blocksCallsIn_get j h.2 xs
+
+private theorem cpX64_wpRoInd_callsIn_le {ro : RoState} {S : Sym → Prop}
+    {Γ₁ Γ₂ : Env} {Ψ₁ Ψ₂ : CodeSpecEnv}
+    (hle : ∀ g, S g → ∀ a b xs m Q X, Γ₁ g a b xs m Q X → Γ₂ g a b xs m Q X)
+    {rs : List Ty} (e : Expr Val Cont rs) (hc : cpX64_exprCallsIn S e) :
+    ∀ {Q : Post rs} {X : XPost} {m : Mem 64},
+      wpRoInd ro Γ₁ Ψ₁ Q X e m → wpRoInd ro Γ₂ Ψ₂ Q X e m := by
+  induction e using Expr.induct with
+  | let_ op k ih =>
+    intro Q X m h; exact Op.wp_mono (fun r => ih r (hc r)) h
+  | roAddr _ k ih =>
+    intro Q X m ⟨p, hp, h⟩; exact ⟨p, hp, ih p (hc p) h⟩
+  | fnAddr _ k ih =>
+    intro Q X m ⟨p, hp, h⟩; exact ⟨p, hp, ih p (hc p) h⟩
+  | load _ _ k ih =>
+    intro Q X m ⟨v, hv, h⟩; exact ⟨v, hv, ih v (hc v) h⟩
+  | store _ _ _ ih =>
+    intro Q X m ⟨hs, h⟩; exact ⟨hs, ih hc h⟩
+  | call f _ k ih =>
+    intro Q X m ⟨P, E, hcall, hk, he⟩
+    exact ⟨P, E, hle f hc.1 _ _ _ _ _ _ hcall, fun r m' hp => ih r (hc.2 r) (hk r m' hp), he⟩
+  | callTable _ _ _ _ _ => exact False.elim hc
+  | callInd _ _ _ _ => exact False.elim hc
+  | stackalloc _ _ _ _ ihb ihk =>
+    intro Q X m ⟨hok, h⟩
+    refine ⟨hok, fun p bs hal hlen hd mall hm done hdone =>
+      ihb p done (hc.1 p done) (h p bs hal hlen hd mall hm done
+        fun res mout ⟨m', hm', hk⟩ => hdone res mout ⟨m', hm', ihk res (hc.2 res) hk⟩)⟩
+  | jnz _ _ _ iht ihe =>
+    intro Q X m ⟨h1, h2⟩; exact ⟨fun h => iht hc.1 (h1 h), fun h => ihe hc.2 (h2 h)⟩
+  | jump _ _ => intro _ _ _ h; exact h
+  | ret _ => intro _ _ _ h; exact h
+  | hlt => intro _ _ _ h; exact h
+  | exit _ _ => intro _ _ _ h; exact h
+  | group bodies k ihb ihk =>
+    intro Q X m h Js hcl
+    refine ihk Js (hc.2 Js) (h Js ?_)
+    rw [closedRoInd_iff] at hcl ⊢
+    exact fun i xs m' hb =>
+      hcl i xs m' (ihb Js i xs (cpX64_blocksCallsIn_get i (hc.1 Js) xs) hb)
+
+private def cpX64_fnsCallsIn (S : Sym → Prop) : List Fn → Prop
+  | [] => True
+  | f :: fs =>
+    (∀ xs, cpX64_exprCallsIn S (f.body Val Cont xs)) ∧
+    cpX64_fnsCallsIn (fun g => g = f.name ∨ S g) fs
+
+private theorem cpX64_foldFnEnv_callsIn_le {ro : RoState} {Ψ₁ Ψ₂ : CodeSpecEnv} :
+    ∀ (fs : List Fn) {S : Sym → Prop} {Γ₁ Γ₂ : Env},
+      (∀ g, S g → ∀ a b xs m Q X, Γ₁ g a b xs m Q X → Γ₂ g a b xs m Q X) →
+      cpX64_fnsCallsIn S fs →
+      ∀ g, (g ∈ fs.map Fn.name ∨ S g) → ∀ a b xs m Q X,
+        foldFnEnv ro Ψ₁ Γ₁ fs g a b xs m Q X → foldFnEnv ro Ψ₂ Γ₂ fs g a b xs m Q X
+  | [], _, _, _, hle, _, g, hg, a, b, xs, m, Q, _, h => by
+    dsimp only [foldFnEnv] at h ⊢
+    exact hle g (hg.resolve_left (by simp)) a b xs m Q (fun _ _ _ _ => False) h
+  | f :: fs, S, Γ₁, Γ₂, hle, ⟨hf, hfs⟩, g, hg, a, b, xs, m, Q, X, h => by
+    have hstep : ∀ g', (g' = f.name ∨ S g') → ∀ a b xs m Q X,
+        extendFnEnv ro Ψ₁ Γ₁ f g' a b xs m Q X → extendFnEnv ro Ψ₂ Γ₂ f g' a b xs m Q X := by
+      intro g' hg' a b xs m Q _ h1
+      dsimp only [extendFnEnv] at h1 ⊢
+      by_cases hnm : g' = f.name
+      · rw [ite_eq_left hnm] at h1 ⊢
+        rcases h1 with ⟨ha, hr, hwp⟩
+        exact ⟨ha, hr, cpX64_wpRoInd_callsIn_le hle (f.body Val Cont (ha ▸ xs)) (hf (ha ▸ xs)) hwp⟩
+      · rw [ite_eq_right hnm] at h1 ⊢
+        exact hle g' (hg'.resolve_left hnm) a b xs m Q (fun _ _ _ _ => False) h1
+    have hg' : g ∈ fs.map Fn.name ∨ (g = f.name ∨ S g) := by
+      rcases hg with hmem | hS
+      · simp only [List.map_cons, List.mem_cons] at hmem
+        rcases hmem with rfl | htl
+        · exact Or.inr (Or.inl rfl)
+        · exact Or.inl htl
+      · exact Or.inr (Or.inr hS)
+    exact cpX64_foldFnEnv_callsIn_le fs hstep hfs g hg' a b xs m Q X h
+
+private theorem cpX64_tcOwn_mem_engine {f : Fn}
+    (hf : f ∈ TypeChecker.Engine.lkTcEngineOwn_fns)
+    (hne1 : f.name ≠ "lk_tc_set_err") (hne2 : f.name ≠ "lk_tc_unfold_definition") :
+    f.name ∈ lkSfTcEngineSccMod.fns.map Fn.name := by
+  have h1 : f ∈ lkSfTcEngine_fns :=
+    List.mem_cons_of_mem _ (List.mem_map.mpr ⟨f, List.mem_filter.mpr ⟨hf, by simp [hne1]⟩,
+      by simp [hne2]⟩)
+  exact List.mem_map.mpr ⟨f, h1, rfl⟩
+
+private theorem cpX64_tcExt_mem_of_contains (nm : Sym)
+    (hc : (lkSfTcEngineSccMod.externs.map Extern.name).contains nm = true) :
+    nm ∈ lkSfTcEngineSccMod.externs.map Extern.name :=
+  List.contains_iff_mem.mp hc
+
+local macro "cpInS" : tactic =>
+  `(tactic| repeat first
+    | exact trivial
+    | intro _
+    | refine And.intro ?_ ?_
+    | exact Or.inl rfl
+    | exact Or.inl (by assumption)
+    | exact Or.inr (by assumption)
+    | apply Or.inr)
+
+private theorem cpX64_adTc_callsIn :
+    cpX64_fnsCallsIn
+      (fun g => g ∈ lkSfTcEngineSccMod.fns.map Fn.name ∨
+        g ∈ lkSfTcEngineSccMod.externs.map Extern.name)
+      lkSfV2AdTc_fns := by
+  have hClr : "lk_tc_state_clear_caches" ∈ lkSfTcEngineSccMod.fns.map Fn.name :=
+    cpX64_tcClear_mem_engine
+  have hInit : "lk_tc_init" ∈ lkSfTcEngineSccMod.fns.map Fn.name :=
+    cpX64_tcOwn_mem_engine (f := TypeChecker.State.lk_tc_init)
+      (by simp [TypeChecker.Engine.lkTcEngineOwn_fns, lkTcState_fns, lkTcStateSrc_fns])
+      (by decide) (by decide)
+  have hDest : "lk_tc_destroy" ∈ lkSfTcEngineSccMod.fns.map Fn.name :=
+    cpX64_tcOwn_mem_engine (f := TypeChecker.State.lk_tc_destroy)
+      (by simp [TypeChecker.Engine.lkTcEngineOwn_fns, lkTcState_fns, lkTcStateSrc_fns])
+      (by decide) (by decide)
+  have hChk : "lk_tc_check" ∈ lkSfTcEngineSccMod.fns.map Fn.name :=
+    cpX64_tcOwn_mem_engine (f := TypeChecker.Infer.lk_tc_check)
+      (by simp [TypeChecker.Engine.lkTcEngineOwn_fns, TypeChecker.Infer.lkTcInfer_fns,
+        TypeChecker.Infer.lkTcInferSrc_fns])
+      (by decide) (by decide)
+  have hES : "lk_tc_ensure_sort" ∈ lkSfTcEngineSccMod.fns.map Fn.name :=
+    cpX64_tcOwn_mem_engine (f := TypeChecker.Whnf.lk_tc_ensure_sort)
+      (by simp [TypeChecker.Engine.lkTcEngineOwn_fns, TypeChecker.Whnf.lkTcWhnf_fns,
+        TypeChecker.Whnf.lkTcWhnfSrc_fns])
+      (by decide) (by decide)
+  have hIP : "lk_tc_is_prop" ∈ lkSfTcEngineSccMod.fns.map Fn.name :=
+    cpX64_tcOwn_mem_engine (f := TypeChecker.Whnf.lk_tc_is_prop)
+      (by simp [TypeChecker.Engine.lkTcEngineOwn_fns, TypeChecker.Whnf.lkTcWhnf_fns,
+        TypeChecker.Whnf.lkTcWhnfSrc_fns])
+      (by decide) (by decide)
+  have hDE : "lk_tc_is_def_eq" ∈ lkSfTcEngineSccMod.fns.map Fn.name :=
+    cpX64_tcOwn_mem_engine (f := TypeChecker.DefEq.lk_tc_is_def_eq)
+      (by simp [TypeChecker.Engine.lkTcEngineOwn_fns, TypeChecker.DefEq.lkTcDefEq_fns,
+        TypeChecker.DefEq.lkTcDefEqSrc_fns])
+      (by decide) (by decide)
+  have hMal : "c0_mheap_malloc" ∈ lkSfTcEngineSccMod.externs.map Extern.name :=
+    cpX64_tcExt_mem_of_contains "c0_mheap_malloc" (by decide)
+  have hFree : "c0_mheap_free" ∈ lkSfTcEngineSccMod.externs.map Extern.name :=
+    cpX64_tcExt_mem_of_contains "c0_mheap_free" (by decide)
+  have hInc : "lk_inc" ∈ lkSfTcEngineSccMod.externs.map Extern.name :=
+    cpX64_tcExt_mem_of_contains "lk_inc" (by decide)
+  dsimp only [lkSfV2AdTc_fns, lkSfV2SyncSrc_fns, lkSfV2AdCbSrc_fns, List.cons_append,
+    List.nil_append, cpX64_fnsCallsIn]
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+  · intro xs; unfold lk_sf_v2_tc_err_to_ad_err lk_sf_v2_tc_err_to_ad_err_body
+    dsimp only [cpX64_exprCallsIn, cpX64_blocksCallsIn]; cpInS
+  · intro xs; unfold lk_sf_v2_sync_ctx_env lk_sf_v2_sync_ctx_env_body
+    dsimp only [cpX64_exprCallsIn, cpX64_blocksCallsIn]; cpInS
+  · intro xs; unfold lk_sf_v2_alloc_tc lk_sf_v2_alloc_tc_body
+    dsimp only [cpX64_exprCallsIn, cpX64_blocksCallsIn]; cpInS
+  · intro xs; unfold lk_sf_v2_free_tc lk_sf_v2_free_tc_body
+    dsimp only [cpX64_exprCallsIn, cpX64_blocksCallsIn]; cpInS
+  · intro xs; unfold lk_sf_v2_ad_check lk_sf_v2_ad_check_body
+    dsimp only [cpX64_exprCallsIn, cpX64_blocksCallsIn]; cpInS
+  · intro xs; unfold lk_sf_v2_ad_ensure_sort lk_sf_v2_ad_ensure_sort_body
+    dsimp only [cpX64_exprCallsIn, cpX64_blocksCallsIn]; cpInS
+  · intro xs; unfold lk_sf_v2_ad_is_prop lk_sf_v2_ad_is_prop_body
+    dsimp only [cpX64_exprCallsIn, cpX64_blocksCallsIn]; cpInS
+  · intro xs; unfold lk_sf_v2_ad_is_def_eq lk_sf_v2_ad_is_def_eq_body
+    dsimp only [cpX64_exprCallsIn, cpX64_blocksCallsIn]; cpInS
+
+private def cpX64_envOr (Γ₁ Γ₂ : Env) : Env :=
+  fun f a b xs m Q X => Γ₁ f a b xs m Q X ∨ Γ₂ f a b xs m Q X
+
+private theorem cpX64_sfV2AdTcEnv_le_canon_of_ext (ro : RoState) (Ψ : CodeSpecEnv)
+    (hΓ1bExt : ∀ fn ∈ lkSfTcEngineSccMod.externs.map Extern.name,
+      ∀ as bs xs m Q X,
+        sfMpzBoundLeCompiledEnv Ψ fn as bs xs m Q X →
+        cpX64_canonΓ1b ro fn as bs xs m Q X) :
+    let Γ₀ := cpX64_envOr (sfMpzBoundLeCompiledEnv Ψ) (cpX64_canonΓ1b ro)
+    ∀ g ∈ lkSfV2AdTc_fns.map Fn.name, ∀ a b xs m Q X,
+      sfV2AdTcEnv ro Ψ (fun G => lkSfV2TcX64SccCert.sem G) Γ₀ g a b xs m Q X →
+      sfV2AdTcEnv ro Ψ (fun G => lkSfV2TcX64SccCert.sem G) (cpX64_canonΓ1b ro) g a b xs m Q X := by
+  intro Γ₀ g hg a b xs m Q X h
+  have hΓ₀Ext : ∀ f ∈ lkSfTcEngineSccMod.externs.map Extern.name,
+      ∀ as bs xs m Q X, Γ₀ f as bs xs m Q X → cpX64_canonΓ1b ro f as bs xs m Q X :=
+    fun f hf as bs xs m Q X h0 => h0.elim (hΓ1bExt f hf as bs xs m Q X) id
+  have hSemLe := cpX64_tcX64SccCert_sem_mono_ext hΓ₀Ext
+  have hBase : ∀ f,
+      (f ∈ lkSfTcEngineSccMod.fns.map Fn.name ∨ f ∈ lkSfTcEngineSccMod.externs.map Extern.name) →
+      ∀ as bs xs m Q X,
+        extendSemEnv (lkSfTcEngineSccMod.fns.map Fn.name)
+          (fun G => lkSfV2TcX64SccCert.sem G) Γ₀ f as bs xs m Q X →
+        extendSemEnv (lkSfTcEngineSccMod.fns.map Fn.name)
+          (fun G => lkSfV2TcX64SccCert.sem G) (cpX64_canonΓ1b ro) f as bs xs m Q X := by
+    intro f hf as bs xs m Q _ h1
+    dsimp only [extendSemEnv] at h1 ⊢
+    by_cases hm : f ∈ lkSfTcEngineSccMod.fns.map Fn.name
+    · rw [ite_eq_left hm] at h1 ⊢
+      exact hSemLe f as bs xs m Q (fun _ _ _ _ => False) h1
+    · rw [ite_eq_right hm] at h1 ⊢
+      exact hΓ₀Ext f (hf.resolve_left hm) as bs xs m Q (fun _ _ _ _ => False) h1
+  exact cpX64_foldFnEnv_callsIn_le lkSfV2AdTc_fns hBase cpX64_adTc_callsIn g (Or.inl hg)
+    a b xs m Q X h
+
+private theorem cpX64_ext_nonvacuous_disj :
+    ("lk_tc_level_list_equiv" ∉ lkSfTcEngineSccMod.externs.map Extern.name ∧
+     "lk_tc_check_level" ∉ lkSfTcEngineSccMod.externs.map Extern.name ∧
+     "lk_tc_unfold_definition_core" ∉ lkSfTcEngineSccMod.externs.map Extern.name ∧
+     "lk_tc_unfold_definition" ∉ lkSfTcEngineSccMod.externs.map Extern.name ∧
+     "lk_tc_is_nat_succ" ∉ lkSfTcEngineSccMod.externs.map Extern.name) ∧
+    (∀ nm ∈ lkSfTcEngineSccMod.externs.map Extern.name,
+      nm ∈ lkSfRtLiveNames ∨ nm ∈ lkSfAccHookMod.fns.map Fn.name) := by
+  have hNot : ∀ nm, (lkSfTcEngineSccMod.externs.map Extern.name).contains nm = false →
+      nm ∉ lkSfTcEngineSccMod.externs.map Extern.name := fun nm hc hm => by
+    rw [List.contains_iff_mem.mpr hm] at hc; cases hc
+  have hSub : (lkSfTcEngineSccMod.externs.map Extern.name).all
+      (fun nm => lkSfRtLiveNames.contains nm ||
+        (lkSfAccHookMod.fns.map Fn.name).contains nm) = true := by t_kernel_rfl
+  refine ⟨⟨hNot _ (by decide), hNot _ (by decide), hNot _ (by decide),
+    hNot _ (by decide), hNot _ (by decide)⟩, fun nm hnm => ?_⟩
+  have h1 := List.all_eq_true.mp hSub nm hnm
+  simp only [Bool.or_eq_true, List.contains_iff_mem] at h1
+  exact h1
+
 private theorem cpX64_l1_le_canonΓ1b (ro : RoState) :
     Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (cpX64_canonΓ1b ro) := by
   have hnd := lkSfV2KissatAllX64_namesNodup
@@ -555,7 +894,10 @@ private theorem cpX64_ad_add_inductive_wired84_total_safe
 
 private theorem cpX64_ad4_plain_uncond
     (ro : RoState) (Ψ : CodeSpecEnv)
-    (hΓ1b : Env.le (sfMpzBoundLeCompiledEnv Ψ) (cpX64_canonΓ1b ro))
+    (hΓ1bExt : ∀ fn ∈ lkSfTcEngineSccMod.externs.map Extern.name,
+      ∀ as bs xs m Q X,
+        sfMpzBoundLeCompiledEnv Ψ fn as bs xs m Q X →
+        cpX64_canonΓ1b ro fn as bs xs m Q X)
     {rt envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI : BitVec 64}
     {F_out : Mem 64 → Prop}
     (hAd : SfV2AdOpsRoMatch ro pChk pES pIP pDE) :
@@ -628,10 +970,14 @@ private theorem cpX64_ad4_plain_uncond
         (ctxRaw, envRaw, safety, t, s, opsRaw + 48#64, ()) m Q (fun _ _ _ _ => False) ∧
       ΨAd pDE [i64, i64, i32, i64, i64, i64] [i32]
         (ctxRaw, envRaw, safety, t, s, opsRaw + 48#64, ()) m Q (fun _ _ _ _ => False)) := by
-  have h4 := v2AdPlain_4adapters_uncond (rt := rt) (envRaw := envRaw) (stRaw := stRaw)
+  let Γ₀ := cpX64_envOr (sfMpzBoundLeCompiledEnv Ψ) (cpX64_canonΓ1b ro)
+  have h4 := v2AdPlain_4adapters_uncond (Γ₀ := Γ₀) (rt := rt) (envRaw := envRaw) (stRaw := stRaw)
     (ctxRaw := ctxRaw) (opsRaw := opsRaw) (pChk := pChk) (pES := pES) (pIP := pIP) (pDE := pDE)
-    (pAI := pAI) (F_out := F_out) lkSfV2TcX64BudgetApi ro Ψ hΓ1b (cpX64_l1_le_canonΓ1b ro)
+    (pAI := pAI) (F_out := F_out) lkSfV2TcX64BudgetApi ro Ψ
+    (fun _ _ _ _ _ _ _ h => Or.inl h)
+    (fun _ _ _ _ _ _ _ h => Or.inr (cpX64_l1_le_canonΓ1b ro _ _ _ _ _ _ _ h))
     cpX64_rtLive_nodup (lkSfV2TcX64_budget_fl128_ok (Nat.le_refl 128))
+  have hTr := cpX64_sfV2AdTcEnv_le_canon_of_ext ro Ψ hΓ1bExt
   obtain ⟨_, hLeΓ, hLeCode⟩ := cpX64_adTcEnv_le_kissatCanonΓ_and_adCode ro Ψ
   have hM1 : lk_sf_v2_ad_check ∈ lkSfV2AdCbSrc_fns := by
     dsimp only [lkSfV2AdCbSrc_fns]; exact List.mem_cons_self
@@ -644,24 +990,33 @@ private theorem cpX64_ad4_plain_uncond
     dsimp only [lkSfV2AdCbSrc_fns]
     exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
       List.mem_cons_self))
+  have hInAd : ∀ f ∈ lkSfV2AdCbSrc_fns, f.name ∈ lkSfV2AdTc_fns.map Fn.name := fun f hf =>
+    List.mem_map_of_mem (List.mem_append_right _ hf)
   exact ⟨fun he hre hlp hrlp hRun hCont =>
-      let h := h4.1 he hre hlp hrlp hRun hCont
+      let h := hTr "lk_sf_v2_ad_check" (hInAd lk_sf_v2_ad_check hM1) _ _ _ _ _ _
+        (h4.1 he hre hlp hrlp hRun hCont)
       ⟨hLeΓ _ _ _ _ _ _ _ h, hLeCode lk_sf_v2_ad_check hM1 hAd.1 _ _ _ _ h⟩,
     fun hse hrse hoe hRun hCont =>
-      let h := h4.2.1 hse hrse hoe hRun hCont
+      let h := hTr "lk_sf_v2_ad_ensure_sort" (hInAd lk_sf_v2_ad_ensure_sort hM2) _ _ _ _ _ _
+        (h4.2.1 hse hrse hoe hRun hCont)
       ⟨hLeΓ _ _ _ _ _ _ _ h, hLeCode lk_sf_v2_ad_ensure_sort hM2 hAd.2.1 _ _ _ _ h⟩,
     fun hty hrty hRun hCont =>
-      let h := h4.2.2.1 hty hrty hRun hCont
+      let h := hTr "lk_sf_v2_ad_is_prop" (hInAd lk_sf_v2_ad_is_prop hM3) _ _ _ _ _ _
+        (h4.2.2.1 hty hrty hRun hCont)
       ⟨hLeΓ _ _ _ _ _ _ _ h, hLeCode lk_sf_v2_ad_is_prop hM3 hAd.2.2.1 _ _ _ _ h⟩,
     fun ht hrt hs hrs hRun hCont =>
-      let h := h4.2.2.2 ht hrt hs hrs hRun hCont
+      let h := hTr "lk_sf_v2_ad_is_def_eq" (hInAd lk_sf_v2_ad_is_def_eq hM4) _ _ _ _ _ _
+        (h4.2.2.2 ht hrt hs hrs hRun hCont)
       ⟨hLeΓ _ _ _ _ _ _ _ h, hLeCode lk_sf_v2_ad_is_def_eq hM4 hAd.2.2.2 _ _ _ _ h⟩⟩
 
 private theorem cpX64_ad4_mvPlug_live_uncond
     (ro : RoState) (Ψ_inner Ψ_tc : CodeSpecEnv) (Γbase : Env) {Γ₀_in : Env}
     (hxb : EnvXFree Γbase) (hΨM : ∀ p a b, SpecMono (Ψ_inner p a b))
     (hΓ₀_in : Env.le (sfMpzBoundLeCompiledEnv Ψ_inner) Γ₀_in)
-    (hΓ1b : Env.le (sfMpzBoundLeCompiledEnv Ψ_tc) (cpX64_canonΓ1b ro))
+    (hΓ1bExt : ∀ fn ∈ lkSfTcEngineSccMod.externs.map Extern.name,
+      ∀ as bs xs m Q X,
+        sfMpzBoundLeCompiledEnv Ψ_tc fn as bs xs m Q X →
+        cpX64_canonΓ1b ro fn as bs xs m Q X)
     (hΨNb : ∀ p a b xs m Q X, lkSfNativeBinsCodeSpec ro [bvSolveVerifiedBin] p a b xs m Q X →
       Ψ_inner p a b xs m Q X)
     (hIp : Γbase.Has "lk_ro_is_ptr" lkRoIsPtrSpec)
@@ -853,7 +1208,11 @@ private theorem cpX64_ad4_mvPlug_live_uncond
     · intro hg; subst hg
       rw [ite_eq_left (by decide : "lk_sf_v2_ad_is_def_eq" = lk_sf_v2_ad_is_def_eq.name)] at h
       exact ⟨h.1.symm, h.2.1.symm⟩
-  exact v2AdTc4Safe_of_v2Plug_live_uncond (rt := rt) (blk := blk) (envRaw := envRaw)
+  let Γ₀ := cpX64_envOr (sfMpzBoundLeCompiledEnv Ψ_tc) (cpX64_canonΓ1b ro)
+  have hTr := cpX64_sfV2AdTcEnv_le_canon_of_ext ro Ψ_tc hΓ1bExt
+  have hInAd : ∀ f ∈ lkSfV2AdCbSrc_fns, f.name ∈ lkSfV2AdTc_fns.map Fn.name := fun f hf =>
+    List.mem_map_of_mem (List.mem_append_right _ hf)
+  exact v2AdTc4Safe_of_v2Plug_live_uncond (Γ₀ := Γ₀) (rt := rt) (blk := blk) (envRaw := envRaw)
     (envVer := envVer) (stRaw := stRaw) (ctxRaw := ctxRaw) (opsRaw := opsRaw) (pChk := pChk)
     (pES := pES) (pIP := pIP) (pDE := pDE) (pAI := pAI) (pCb := pCb) (pExec := pExec)
     (nbTbl := nbTbl) (pins := pins) (np := np) (rsl := rsl) (ev := ev) (roH := roH) (pm := pm)
@@ -863,21 +1222,31 @@ private theorem cpX64_ad4_mvPlug_live_uncond
     lkSfV2TcX64BudgetApi ro Ψ_inner Ψ_tc
     (lkSfV2AdCodeSpec lkSfV2X64CanonΓPlain lkSfV2X64CanonΓPre
       (lkSfCoreVmCodeSpec lkSfV2X64CanonΓPlain) ro)
-    Γbase hxb hΨM hΓ₀_in hΓ1b hΨNb hIp hTg hGt hGd hEn hNu hSl hSc hRec hNe hS3 hPi hFp hMal
-    hFree hInit hTd hChk hDeq hCkM hDqM hIsSc hInc hDec hNat hNil hApp hMc hMkLit hMkRes hMkProd
-    (lkSfV2TcX64_budget_fl128_ok (Nat.le_refl 128)) hCb0 hCb hRoGnd hPmGnd hJitExec
+    Γbase hxb hΨM hΓ₀_in (fun _ _ _ _ _ _ _ h => Or.inl h) hΨNb hIp hTg hGt hGd hEn hNu hSl hSc
+    hRec hNe hS3 hPi hFp hMal hFree hInit hTd hChk hDeq hCkM hDqM hIsSc hInc hDec hNat hNil hApp
+    hMc hMkLit hMkRes hMkProd (lkSfV2TcX64_budget_fl128_ok (Nat.le_refl 128)) hCb0 hCb hRoGnd
+    hPmGnd hJitExec
     (fun {_ _ _ _ _ _ _ X} hCase h => by
-      have hW : sfV2AdTcEnv ro Ψ_tc (fun G => lkSfV2TcX64SccCert.sem G) (cpX64_canonΓ1b ro)
-          _ _ _ _ _ _ X :=
-        foldFnEnv_xFree _ _ _ _ _ _ _ _ _ _ _ X h
       rcases hCase with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-      · obtain ⟨ha, hr⟩ := (hSig h).1 rfl; subst ha hr
+      · have hC := hTr "lk_sf_v2_ad_check" (hInAd lk_sf_v2_ad_check hM1) _ _ _ _ _ _ h
+        have hW : sfV2AdTcEnv ro Ψ_tc (fun G => lkSfV2TcX64SccCert.sem G) (cpX64_canonΓ1b ro)
+            _ _ _ _ _ _ X := foldFnEnv_xFree _ _ _ _ _ _ _ _ _ _ _ X hC
+        obtain ⟨ha, hr⟩ := (hSig hC).1 rfl; subst ha hr
         exact hLeCode lk_sf_v2_ad_check hM1 hAd.1 _ _ _ _ hW
-      · obtain ⟨ha, hr⟩ := (hSig h).2.1 rfl; subst ha hr
+      · have hC := hTr "lk_sf_v2_ad_ensure_sort" (hInAd lk_sf_v2_ad_ensure_sort hM2) _ _ _ _ _ _ h
+        have hW : sfV2AdTcEnv ro Ψ_tc (fun G => lkSfV2TcX64SccCert.sem G) (cpX64_canonΓ1b ro)
+            _ _ _ _ _ _ X := foldFnEnv_xFree _ _ _ _ _ _ _ _ _ _ _ X hC
+        obtain ⟨ha, hr⟩ := (hSig hC).2.1 rfl; subst ha hr
         exact hLeCode lk_sf_v2_ad_ensure_sort hM2 hAd.2.1 _ _ _ _ hW
-      · obtain ⟨ha, hr⟩ := (hSig h).2.2.1 rfl; subst ha hr
+      · have hC := hTr "lk_sf_v2_ad_is_prop" (hInAd lk_sf_v2_ad_is_prop hM3) _ _ _ _ _ _ h
+        have hW : sfV2AdTcEnv ro Ψ_tc (fun G => lkSfV2TcX64SccCert.sem G) (cpX64_canonΓ1b ro)
+            _ _ _ _ _ _ X := foldFnEnv_xFree _ _ _ _ _ _ _ _ _ _ _ X hC
+        obtain ⟨ha, hr⟩ := (hSig hC).2.2.1 rfl; subst ha hr
         exact hLeCode lk_sf_v2_ad_is_prop hM3 hAd.2.2.1 _ _ _ _ hW
-      · obtain ⟨ha, hr⟩ := (hSig h).2.2.2 rfl; subst ha hr
+      · have hC := hTr "lk_sf_v2_ad_is_def_eq" (hInAd lk_sf_v2_ad_is_def_eq hM4) _ _ _ _ _ _ h
+        have hW : sfV2AdTcEnv ro Ψ_tc (fun G => lkSfV2TcX64SccCert.sem G) (cpX64_canonΓ1b ro)
+            _ _ _ _ _ _ X := foldFnEnv_xFree _ _ _ _ _ _ _ _ _ _ _ X hC
+        obtain ⟨ha, hr⟩ := (hSig hC).2.2.2 rfl; subst ha hr
         exact hLeCode lk_sf_v2_ad_is_def_eq hM4 hAd.2.2.2 _ _ _ _ hW)
 
 /-! ## 3. Direct `Amd64.Native.byteSemRoRel8M` Coupling on `lkSfV2KissatX64Img` -/
@@ -961,7 +1330,10 @@ theorem lkSfV2CacheDriverPlugX64_master :
     (∀ (ro : RoState) (Ψ : CodeSpecEnv)
       (rt envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI : BitVec 64)
       (F_out : Mem 64 → Prop),
-      Env.le (sfMpzBoundLeCompiledEnv Ψ) (cpX64_canonΓ1b ro) →
+      (∀ fn ∈ lkSfTcEngineSccMod.externs.map Extern.name,
+        ∀ as bs xs m Q X,
+          sfMpzBoundLeCompiledEnv Ψ fn as bs xs m Q X →
+          cpX64_canonΓ1b ro fn as bs xs m Q X) →
       SfV2AdOpsRoMatch ro pChk pES pIP pDE →
       let ΨAd := lkSfV2AdCodeSpec lkSfV2X64CanonΓPlain lkSfV2X64CanonΓPre
         (lkSfCoreVmCodeSpec lkSfV2X64CanonΓPlain) ro
@@ -1036,7 +1408,10 @@ theorem lkSfV2CacheDriverPlugX64_master :
     (∀ (ro : RoState) (Ψ_inner Ψ_tc : CodeSpecEnv) (Γbase Γ₀_in : Env),
       EnvXFree Γbase → (∀ p a b, SpecMono (Ψ_inner p a b)) →
       Env.le (sfMpzBoundLeCompiledEnv Ψ_inner) Γ₀_in →
-      Env.le (sfMpzBoundLeCompiledEnv Ψ_tc) (cpX64_canonΓ1b ro) →
+      (∀ fn ∈ lkSfTcEngineSccMod.externs.map Extern.name,
+        ∀ as bs xs m Q X,
+          sfMpzBoundLeCompiledEnv Ψ_tc fn as bs xs m Q X →
+          cpX64_canonΓ1b ro fn as bs xs m Q X) →
       (∀ p a b xs m Q X, lkSfNativeBinsCodeSpec ro [bvSolveVerifiedBin] p a b xs m Q X →
         Ψ_inner p a b xs m Q X) →
       Γbase.Has "lk_ro_is_ptr" lkRoIsPtrSpec →
@@ -1245,8 +1620,12 @@ jointly certifies with `0` hypotheses on real `1,345`-fn `lkSfV2KissatX64Img`:
 2. Arch-free `lk_sf_v2_cache_driver_plug_zero_hyp` (`84 / 86` wired + MR 168
    `v2Mr128CacheExitBridge_holds` + `lk_tc_state_clear_caches`!),
 3. Live `cpX64_adTcEnv_le_kissatCanonΓ_and_adCode` + `lkSfV2KissatX64Img` size check at
-   `baseAddr = 2^63`, AND
-4. `WFStd3CastB` empty-env consistency! -/
+   `baseAddr = 2^63`,
+4. Explicit non-vacuity of `hΓ1bExt` (`lk_tc_level_list_equiv`, `lk_tc_check_level`,
+   `lk_tc_unfold_definition_core`, `lk_tc_unfold_definition`, `lk_tc_is_nat_succ` all excluded
+   from `lkSfTcEngineSccMod.externs`, and all `115` externs in `lkSfRtLiveMod ∪ lkSfAccHookMod`),
+   AND
+5. `WFStd3CastB` empty-env consistency! -/
 theorem lkSfV2CacheDriverPlugX64_zero_hyp_witness :
     (let baseAddr : Int64 := Int64.ofNat (2 ^ 63)
      let ro := lkSfV2KissatX64Img.roStateAtWith baseAddr (fun _ => none)
@@ -1265,6 +1644,13 @@ theorem lkSfV2CacheDriverPlugX64_zero_hyp_witness :
      Env.le (sfV2AdTcEnv ro lkSfBotCodeSpec (fun G => lkSfV2TcX64SccCert.sem G)
        (cpX64_canonΓ1b ro)) (lkSfV2X64CanonΓ ro) ∧
      lkSfV2KissatX64Img.text.size = v2KissatLit.len) ∧
+    (("lk_tc_level_list_equiv" ∉ lkSfTcEngineSccMod.externs.map Extern.name ∧
+      "lk_tc_check_level" ∉ lkSfTcEngineSccMod.externs.map Extern.name ∧
+      "lk_tc_unfold_definition_core" ∉ lkSfTcEngineSccMod.externs.map Extern.name ∧
+      "lk_tc_unfold_definition" ∉ lkSfTcEngineSccMod.externs.map Extern.name ∧
+      "lk_tc_is_nat_succ" ∉ lkSfTcEngineSccMod.externs.map Extern.name) ∧
+     (∀ nm ∈ lkSfTcEngineSccMod.externs.map Extern.name,
+       nm ∈ lkSfRtLiveNames ∨ nm ∈ lkSfAccHookMod.fns.map Fn.name)) ∧
     WFStd3CastB (fun k => k ≤ 8) VBudget.empty VBudget.empty Spec.VEnv.empty
       (fun _ _ _ _ _ _ => False) := by
   let ro := lkSfV2KissatX64Img.roStateAtWith (Int64.ofNat (2 ^ 63)) (fun _ => none)
@@ -1275,6 +1661,7 @@ theorem lkSfV2CacheDriverPlugX64_zero_hyp_witness :
   exact ⟨⟨hClr.2, hClrBoth.1, hClrBoth.2⟩,
     ⟨hArch.2.2.2.1, hArch.1, hArch.2.1⟩,
     ⟨hAdLe.2.1, lkSfV2KissatX64Img_size_eq.1⟩,
+    cpX64_ext_nonvacuous_disj,
     WFStd3CastB.empty rfl (fun _ _ h => h)⟩
 
 #eval show Lean.Meta.MetaM Unit from do

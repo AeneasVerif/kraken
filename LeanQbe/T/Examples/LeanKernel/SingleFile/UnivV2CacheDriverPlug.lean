@@ -33,7 +33,7 @@ meta import LeanQbe.T.Native.Std3Guard
      **`lk_sf_v2_ad_add_inductive_wired84_total_safe`** (eliminating `hTcClrC` completely; ONLY
      `hMkCd` & `hEnvAdd` remain!).
 2. **Unconditional `0`-`hCacheWfBridge` Plain-Mode (`hooks = 0#64`) V2 TC Adapter Safety:**
-   - `v2AdPlainRunMem`, `v2AdPlain_4adapters_uncond`, and `v2AdTc4PlainSafe_uncond`: discharges
+   - `v2AdPlainRunMem` and `v2AdPlain_4adapters_uncond`: discharges
      ALL `4` real compiled V2 TC adapters (`lk_sf_v2_ad_{check,ensure_sort,is_prop,is_def_eq}`)
      in `sfV2AdTcEnv ro Ψ semL2 Γ₀` for arbitrary non-empty `LkEnv` AND unsynced `td.envVer`
      (syncing via MR 168's `v2TcClearCaches_of_ext2` + MR 159/168's `v2PlainTc5_enter_rawExt` +
@@ -2182,14 +2182,12 @@ theorem v2AdTc4Safe_of_v2Plug_live_uncond
 
 /-- **Unified Mode-V + `84 / 86` `SimpleInductV2` Total-Safety Package
 (`v2AddDeclMvSafe_of_v2Plug_and_ind_uncond`, ZERO `hCacheWfBridge`, ZERO `hTcClrC`!):**
-simultaneously exposes:
-1. ALL `4` Plain (`hooks = 0#64`) V2 TC adapters over `v2AdPlainRunMem` (arbitrary non-empty
-   `LkEnv`, unsynced `td.envVer` synced via MR 168's `v2TcClearCaches_of_ext2`),
-2. ALL `4` Mode-V (`hooks = blk + 400#64`) live hit/miss V2 TC adapters over `v2AdMvPlugRunMem`
+exposes a 2-tuple combining:
+1. ALL `4` Mode-V (`hooks = blk + 400#64`) live hit/miss V2 TC adapters over `v2AdMvPlugRunMem`
    (via MR 172's `lkSfV2Ad4_budgetApi_v2Plug_live` + MR 168's dual-cache exit bridge), AND
-3. `84 / 86` (`97.7%`) wired `lk_sf_v2_ad_add_inductive_wired84_total_safe` (leaving ONLY the
+2. `84 / 86` (`97.7%`) wired `lk_sf_v2_ad_add_inductive_wired84_total_safe` (leaving ONLY the
    `2` refutable MR 159 specs `hMkCd`, `hEnvAdd`) — with **ZERO `hCacheWfBridge`** and
-   **ZERO `hTcClrC`**! -/
+   **ZERO `hTcClrC`** (Plain `4`-adapters is exposed separately by `v2AdPlain_4adapters_uncond`). -/
 theorem v2AddDeclMvSafe_of_v2Plug_and_ind_uncond
     {semL2 : Env → Env} {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
     (api : SfL2BudgetApi semL2 lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
@@ -2370,7 +2368,8 @@ jointly certifies with `0` hypotheses:
 2. L2 compiled `lk_tc_state_clear_caches` (`v2TcClearCachesSpec`, `84th / 86` obligation!)
    directly in `sfBudgetWitSemL2 1024 sfBudgetWitM0PlainMaxB (sfCanonΓL1 lkSfRtLiveMod v2WitRo)`;
 3. Full `v2Mr128CacheExitBridge` (`0` cache-exit hypotheses!) at concrete `(rt, pool)`; AND
-4. All `26` wired obligations + `2` refutations from `lk_sf_v2_capstone_wire_ind2_zero_hyp`! -/
+4. Projects `lk_name_append_after` and `lk_env_update_clean_induct_block` (`2` wired obligations
+   from `lk_sf_v2_capstone_wire_ind2_zero_hyp`)! -/
 theorem lk_sf_v2_cache_driver_plug_zero_hyp :
     (sfCanonΓL1 lkSfRtLiveMod v2WitRo).Has "lk_expr_map_clear" lkExprMapClearExtSpec ∧
     (sfCanonΓL1 lkSfRtLiveMod v2WitRo).Has "lk_expr_pset_clear" lkExprPsetClearExtSpec ∧
