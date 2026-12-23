@@ -469,6 +469,9 @@ set_option maxHeartbeats 1000000
   {w} (i : Operation w) (p : Std.Rco Int64) (s : MachineData)
   (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) : Effects :=
   match (generalizing := false) (motive := Operation w → Effects) i with
+  ------------------------------------------------------------------------------
+  -- Integer data transfer
+  ------------------------------------------------------------------------------
   | .mov dst src => src.interp s p (fun val s => s.set dst val p next)
   | .movbe dst src =>
     match dst, src with
@@ -487,6 +490,35 @@ set_option maxHeartbeats 1000000
   | .cwd =>
     let a := s.regs.get (.low .rax w)
     next (s.setReg (.low .rdx w) (BitVec.fill w.bits a.msb))
+  | .cmovcc cc dst src =>
+    src.interp s p (fun src s =>
+    let v := if cc.interp s.status then src else s.regs.get dst
+    next (s.setReg dst v))
+  | .bswap dst =>
+    let a := s.regs.get dst
+    match (generalizing := false) (motive := Width → Effects) w with
+    | .W32 =>
+      let v := a.take 8 ++ a.extractLsb' 8 8 ++ a.extractLsb' 16 8 ++ a.drop 24
+      next (s.setReg dst (v.setWidth _))
+    | .W64 =>
+      let v := a.take 8 ++ a.extractLsb' 8 8 ++ a.extractLsb' 16 8 ++ a.extractLsb' 24 8
+            ++ a.extractLsb' 32 8 ++ a.extractLsb' 40 8 ++ a.extractLsb' 48 8 ++ a.drop 56
+      next (s.setReg dst (v.setWidth _))
+    | _ => undefined (fun v => next (s.setReg dst v))
+  | .xchg dst src =>
+    match dst with
+    | .reg r =>
+      let a := s.regs.get r
+      let b := s.regs.get src
+      next ((s.setReg r b).setReg src a)
+    -- with a memory operand `xchg` is atomic (it locks the bus without a `lock` prefix)
+    | .mem m =>
+      s.rmw ((m.interp s.regs p).zeroExtend _) w (fun _ => some (s.regs.get src))
+        (fun old s => next (s.setReg src old))
+
+  ------------------------------------------------------------------------------
+  -- Stack management
+  ------------------------------------------------------------------------------
   | .push src =>
     src.interp s p (fun v s =>
     let rsp := s.regs.get64 .rsp - w.bytesv
@@ -496,6 +528,10 @@ set_option maxHeartbeats 1000000
     s.load rsp w (fun val s =>
     let s := { s with regs := s.regs.set64 .rsp (rsp + w.bytesv) }
     s.set dst val p next)
+
+  ------------------------------------------------------------------------------
+  -- String operations
+  ------------------------------------------------------------------------------
   -- The pointers move up when the direction flag is clear and down when it is set.
   | .movs rep =>
     let delta : Int := if s.df then -w.bytes else w.bytes
@@ -512,14 +548,10 @@ set_option maxHeartbeats 1000000
       next (s.stepString .rdi delta))
     if rep then MachineData.repString step [.rdi] s next
     else step s next
-  | .setcc cc dst =>
-    s.set dst (cc.interp s.status) p next
-  | .cmovcc cc dst src =>
-    src.interp s p (fun src s =>
-    let v := if cc.interp s.status then src else s.regs.get dst
-    next (s.setReg dst v))
--- Arithmetic
-  | .lea dst src => next (s.setReg dst ((src.interp s.regs p).zeroExtend _))
+
+  ------------------------------------------------------------------------------
+  -- Integer binary arithmetic
+  ------------------------------------------------------------------------------
   | .add dst src =>
     src.interp s p (fun a s =>
     dst.interp s p (fun b s =>
@@ -594,15 +626,10 @@ set_option maxHeartbeats 1000000
       af := (v.take 4).unsigned != (b.take 4).unsigned - (a.take 4).unsigned - c,
       of := v.signed != b.signed - a.signed - c }
     { s with status }.set dst v p next))
-  | .cmp a b =>
-    a.interp s p (fun a s =>
-    b.interp s p (fun b s =>
-    let v := a - b
-    let status := .from_result v {
-      cf := v.unsigned != a.unsigned - b.unsigned
-      af := (v.take 4).unsigned != (a.take 4).unsigned - (b.take 4).unsigned,
-      of := v.signed != a.signed - b.signed }
-    next { s with status }))
+
+  ------------------------------------------------------------------------------
+  -- Integer multiply and divide
+  ------------------------------------------------------------------------------
   | .mul src =>
     let a := s.regs.get (Reg.low .rax w)
     src.interp s p (fun b s =>
@@ -668,7 +695,19 @@ set_option maxHeartbeats 1000000
       | .W8 => s.setReg (.low .rax .W16) (BitVec.ofInt 8 r ++ BitVec.ofInt 8 q)
       | _ => (s.setReg (.low .rax w) (.ofInt _ q)).setReg (.low .rdx w) (.ofInt _ r)
     undefined (λ (status : StatusFlags) => next { s with status }))
--- Bitwise
+
+  ------------------------------------------------------------------------------
+  -- Integer comparison operations
+  ------------------------------------------------------------------------------
+  | .cmp a b =>
+    a.interp s p (fun a s =>
+    b.interp s p (fun b s =>
+    let v := a - b
+    let status := .from_result v {
+      cf := v.unsigned != a.unsigned - b.unsigned
+      af := (v.take 4).unsigned != (a.take 4).unsigned - (b.take 4).unsigned,
+      of := v.signed != a.signed - b.signed }
+    next { s with status }))
   | .test a b =>
     a.interp s p (fun a s =>
     b.interp s p (fun b s =>
@@ -676,6 +715,10 @@ set_option maxHeartbeats 1000000
     undefined (fun af =>
     let status := .from_result v { cf := false, af, of := false}
     next { s with status})))
+
+  ------------------------------------------------------------------------------
+  -- Logical operations
+  ------------------------------------------------------------------------------
   | .and dst src | .or dst src | .xor dst src =>
     dst.interp s p (fun a s =>
     src.interp s p (fun b s =>
@@ -687,6 +730,16 @@ set_option maxHeartbeats 1000000
     dst.interp s p (fun a s =>
     let v := ~~~a
     s.set dst v p next)
+  | .andn dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    let v := ~~~(s.regs.get src1) &&& b
+    undefined (fun (status : StatusFlags) =>
+    next { (s.setReg dst v) with
+      status := { status with cf := false, zf := v == 0, sf := v.msb, of := false } }))
+
+  ------------------------------------------------------------------------------
+  -- Integer shift operations
+  ------------------------------------------------------------------------------
   | .shl dst count =>
     dst.interp s p (fun a s =>
     let count := count.interpMasked s p w
@@ -715,6 +768,19 @@ set_option maxHeartbeats 1000000
     undefined (λ af =>
     (λ setof => if count == 1 then setof false else undefined setof) (λ of =>
     { s with status := .from_result v { s.status with cf, af, of } }.set dst v p next)))
+  | .shld dst src count =>
+    dst.interp s p (fun a s =>
+    src.interp s p (fun b s =>
+    let count := count.interpMasked s p w
+    if count == 0 then s.set dst a p next else
+    let v := (((a.append b) <<< count).drop w.bits).setWidth _
+    (λ setstatus => if count > w.bits then undefined setstatus else
+      let cf := (a <<< (count-1)).msb
+      undefined (λ af =>
+      (λ setof => if count == 1 then setof (v.msb != a.msb) else undefined setof) (λ of =>
+      setstatus (.from_result v { cf, af, of})))) (λ status =>
+    (λ setv => if count > w.bits then undefined setv else setv v) (λ v =>
+    { s with status }.set dst v p next))))
   | .shrd dst src count =>
     dst.interp s p (fun a s =>
     src.interp s p (fun b s =>
@@ -729,19 +795,25 @@ set_option maxHeartbeats 1000000
     -- The result is undefined if the count exceeds the operand size (only possible for 16 bits).
     (λ setv => if count > w.bits then undefined setv else setv v) (λ v =>
     { s with status }.set dst v p next))))
-  | .shld dst src count =>
-    dst.interp s p (fun a s =>
-    src.interp s p (fun b s =>
-    let count := count.interpMasked s p w
-    if count == 0 then s.set dst a p next else
-    let v := (((a.append b) <<< count).drop w.bits).setWidth _
-    (λ setstatus => if count > w.bits then undefined setstatus else
-      let cf := (a <<< (count-1)).msb
-      undefined (λ af =>
-      (λ setof => if count == 1 then setof (v.msb != a.msb) else undefined setof) (λ of =>
-      setstatus (.from_result v { cf, af, of})))) (λ status =>
-    (λ setv => if count > w.bits then undefined setv else setv v) (λ v =>
-    { s with status }.set dst v p next))))
+  | .shlx dst src cnt =>
+    src.interp s p (fun a s =>
+    let count := (s.regs.get cnt).toNat &&& (match w with | .W64 => 0x3f | _ => 0x1f)
+    let v := a <<< count
+    next (s.setReg dst v))
+  | .shrx dst src cnt =>
+    src.interp s p (fun a s =>
+    let count := (s.regs.get cnt).toNat &&& (match w with | .W64 => 0x3f | _ => 0x1f)
+    let v := a.ushiftRight count
+    next (s.setReg dst v))
+  | .sarx dst src cnt =>
+    src.interp s p (fun a s =>
+    let count := (s.regs.get cnt).toNat &&& (match w with | .W64 => 0x3f | _ => 0x1f)
+    let v := a.sshiftRight count
+    next (s.setReg dst v))
+
+  ------------------------------------------------------------------------------
+  -- Integer rotate operations
+  ------------------------------------------------------------------------------
   | .rol dst count =>
     dst.interp s p (fun a s =>
     let count := count.interpMasked s p w
@@ -758,14 +830,6 @@ set_option maxHeartbeats 1000000
     let cf := v.msb
     (λ setof => if count == 1 then setof (v.msb != a.msb) else undefined setof) (λ of =>
     { s with status := { s.status with cf, of } }.set dst v p next))
-  | .rcr dst count =>
-    dst.interp s p (fun a s =>
-    let count := count.interpMasked s p w
-    if count == 0 then s.set dst a p next else
-    let t := (BitVec.ofBool s.status.cf ++ a).rotateRight count
-    let (cf, v) := (t.msb, t.take w.bits)
-    (λ setof => if count == 1 then setof (v.msb != a.msb) else undefined setof) (λ of =>
-    { s with status := { s.status with cf, of } }.set dst v p next))
   | .rcl dst count =>
     dst.interp s p (fun a s =>
     let count := count.interpMasked s p w
@@ -774,17 +838,23 @@ set_option maxHeartbeats 1000000
     let (cf, v) := (t.msb, t.take w.bits)
     (λ setof => if count == 1 then setof (v.msb != a.msb) else undefined setof) (λ of =>
     { s with status := { s.status with cf, of } }.set dst v p next))
-  | .bswap dst =>
-    let a := s.regs.get dst
-    match (generalizing := false) (motive := Width → Effects) w with
-    | .W32 =>
-      let v := a.take 8 ++ a.extractLsb' 8 8 ++ a.extractLsb' 16 8 ++ a.drop 24
-      next (s.setReg dst (v.setWidth _))
-    | .W64 =>
-      let v := a.take 8 ++ a.extractLsb' 8 8 ++ a.extractLsb' 16 8 ++ a.extractLsb' 24 8
-            ++ a.extractLsb' 32 8 ++ a.extractLsb' 40 8 ++ a.extractLsb' 48 8 ++ a.drop 56
-      next (s.setReg dst (v.setWidth _))
-    | _ => undefined (fun v => next (s.setReg dst v))
+  | .rcr dst count =>
+    dst.interp s p (fun a s =>
+    let count := count.interpMasked s p w
+    if count == 0 then s.set dst a p next else
+    let t := (BitVec.ofBool s.status.cf ++ a).rotateRight count
+    let (cf, v) := (t.msb, t.take w.bits)
+    (λ setof => if count == 1 then setof (v.msb != a.msb) else undefined setof) (λ of =>
+    { s with status := { s.status with cf, of } }.set dst v p next))
+  | .rorx dst src imm =>
+    src.interp s p (fun a s =>
+    let count := ((imm.interp! p).toBitVec.take 8).toNat &&& (match w with | .W64 => 0x3f | _ => 0x1f)
+    let v := a.rotateRight count
+    next (s.setReg dst v))
+
+  ------------------------------------------------------------------------------
+  -- Integer bit operations
+  ------------------------------------------------------------------------------
   | .tzcnt dst src =>
     src.interp s p (fun a s =>
     let v := a.ctz
@@ -820,42 +890,6 @@ set_option maxHeartbeats 1000000
   | .bts dst src => s.bitTest dst src p (some (· ||| ·)) next
   | .btr dst src => s.bitTest dst src p (some (fun a m => a &&& ~~~m)) next
   | .btc dst src => s.bitTest dst src p (some (· ^^^ ·)) next
-  | .xchg dst src =>
-    match dst with
-    | .reg r =>
-      let a := s.regs.get r
-      let b := s.regs.get src
-      next ((s.setReg r b).setReg src a)
-    -- with a memory operand `xchg` is atomic (it locks the bus without a `lock` prefix)
-    | .mem m =>
-      s.rmw ((m.interp s.regs p).zeroExtend _) w (fun _ => some (s.regs.get src))
-        (fun old s => next (s.setReg src old))
-  | .rorx dst src imm =>
-    src.interp s p (fun a s =>
-    let count := ((imm.interp! p).toBitVec.take 8).toNat &&& (match w with | .W64 => 0x3f | _ => 0x1f)
-    let v := a.rotateRight count
-    next (s.setReg dst v))
-  | .shlx dst src cnt =>
-    src.interp s p (fun a s =>
-    let count := (s.regs.get cnt).toNat &&& (match w with | .W64 => 0x3f | _ => 0x1f)
-    let v := a <<< count
-    next (s.setReg dst v))
-  | .shrx dst src cnt =>
-    src.interp s p (fun a s =>
-    let count := (s.regs.get cnt).toNat &&& (match w with | .W64 => 0x3f | _ => 0x1f)
-    let v := a.ushiftRight count
-    next (s.setReg dst v))
-  | .sarx dst src cnt =>
-    src.interp s p (fun a s =>
-    let count := (s.regs.get cnt).toNat &&& (match w with | .W64 => 0x3f | _ => 0x1f)
-    let v := a.sshiftRight count
-    next (s.setReg dst v))
-  | .andn dst src1 src2 =>
-    src2.interp s p (fun b s =>
-    let v := ~~~(s.regs.get src1) &&& b
-    undefined (fun (status : StatusFlags) =>
-    next { (s.setReg dst v) with
-      status := { status with cf := false, zf := v == 0, sf := v.msb, of := false } }))
   | .bextr dst src ctrl =>
     src.interp s p (fun a s =>
     let c := s.regs.get ctrl
@@ -917,6 +951,18 @@ set_option maxHeartbeats 1000000
         (result ||| ((BitVec.ofBool (a.getLsbD i.val)).zeroExtend w.bits <<< j), j + 1)
       else (result, j)) (0#w.bits, 0)
     next (s.setReg dst result))
+
+  ------------------------------------------------------------------------------
+  -- Flag control (RFLAGS)
+  ------------------------------------------------------------------------------
+  | .setcc cc dst =>
+    s.set dst (cc.interp s.status) p next
+  | .cld => next { s with df := false }
+  | .std => next { s with df := true }
+
+  ------------------------------------------------------------------------------
+  -- Control Transfer
+  ------------------------------------------------------------------------------
   | .jcc cc l =>
     if cc.interp s.status
     then jmp (label! l) s
@@ -940,6 +986,10 @@ set_option maxHeartbeats 1000000
   | .jmp tgt =>
     tgt.interp s p (fun a s =>
     jmp (.ofBitVec a) s)
+
+  ------------------------------------------------------------------------------
+  -- Procedure calls
+  ------------------------------------------------------------------------------
   | .call tgt =>
     tgt.interp s p (fun a s =>
     let rsp := s.regs.get64 .rsp - Width.W64.bytesv
@@ -948,16 +998,32 @@ set_option maxHeartbeats 1000000
     let rsp := s.regs.get64 .rsp
     s.load rsp .W64 (fun ra s =>
     jmp (.ofBitVec ra) { s with regs := s.regs.set64 .rsp (rsp + 8) })
-  | .cld => next { s with df := false }
-  | .std => next { s with df := true }
-  | .nop => next s
+
+  ------------------------------------------------------------------------------
+  -- Memory system
+  ------------------------------------------------------------------------------
+  | .lea dst src => next (s.setReg dst ((src.interp s.regs p).zeroExtend _))
+
+  ------------------------------------------------------------------------------
+  -- Cache management
+  ------------------------------------------------------------------------------
   | .prefetch _ _ => next s
 
+  ------------------------------------------------------------------------------
+  -- Miscellaneous
+  ------------------------------------------------------------------------------
+  | .nop => next s
+
 -- AVX Operations Interpreter
+-- Legacy SSE memory operands must be 16-byte aligned, except for `movdqu`.
+-- VEX and EVEX forms clear the destination's bits above the operation width.
 def AvxOperation.interp [Labels] [address_size : AddressSize]
   {w} (i : AvxOperation w) (p : Std.Rco Int64) (s : MachineData)
   (next : MachineData → Effects) : Effects :=
 match i with
+  ------------------------------------------------------------------------------
+  -- Data transfer
+  ------------------------------------------------------------------------------
   | .movups dst src => src.interp s p (fun val s => s.setAvxLegacy dst val p next)
   | .vmovups dst src => src.interp s p (fun val s => s.setAvx dst val p next)
   | .movaps dst src =>
@@ -966,39 +1032,82 @@ match i with
   | .vmovaps dst src =>
     src.interp s p (checkAlign := true)
       (fun val s => s.setAvx dst val p (checkAlign := true) next)
+  | .movdqu dst src => src.interp s p (fun val s => s.setAvxLegacy dst val p next)
+  | .vmovdqu dst src => src.interp s p (fun val s => s.setAvx dst val p next)
+  | .vmovdqu32 dst src => src.interp s p (fun val s => s.setAvx dst val p next)
+  | .movdqa dst src =>
+    src.interp s p (checkAlign := true)
+      (fun val s => s.setAvxLegacy dst val p (checkAlign := true) next)
   | .vmovdqa dst src =>
     src.interp s p (checkAlign := true)
       (fun val s => s.setAvx dst val p (checkAlign := true) next)
+  | .vmovdqa32 dst src =>
+    src.interp s p (checkAlign := true)
+      (fun val s => s.setAvx dst val p (checkAlign := true) next)
+  | .movToAvx _ dst src => src.interp s p (fun v s => next (s.setAvxLegacyReg dst (v.zeroExtend _)))
+  | .movFromAvx n dst src => s.set dst ((s.zmms.get src).take n.bits) p next
+  | .vmovIn _ dst src => src.interp s p (fun v s => next (s.setAvxReg dst (v.zeroExtend _)))
+  | .vmovOut n dst src => s.set dst ((s.zmms.get src).take n.bits) p next
+  | .vmovq dst src => next (s.setAvxReg dst (((s.zmms.get src).take 64).zeroExtend _))
+  | .palignr dst src imm =>
+    src.interp s p (checkAlign := true) (fun lo s =>
+    dst.interp s p (fun hi s =>
+      s.setAvxLegacy dst (hi.alignBytes lo ((imm.interp! p).toBitVec.take 8)) p next))
+  | .pblendw dst src imm =>
+    src.interp s p (checkAlign := true) (fun b s =>
+    dst.interp s p (fun a s =>
+      s.setAvxLegacy dst (a.blendWords b ((imm.interp! p).toBitVec.take 8)) p next))
+  -- Bit 0 of the immediate picks which 256-bit half of the first source is replaced.
+  | .vinserti64x4 dst src1 src2 imm =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      let half := ((imm.interp! p).toBitVec.take 8).toNat % 2
+      s.setAvx dst (BitVec.ofLanes .W512 .W256 fun ⟨i, _⟩ => if i == half then b else a.lane 256 i) p next))
+
+  ------------------------------------------------------------------------------
+  -- Floating point arithmetic
+  ------------------------------------------------------------------------------
   -- TODO: MXCSR
-  | .subps dst src =>
-    src.interp s p (checkAlign := true) (fun a s =>
-    dst.interp s p (fun b s =>
-      s.setAvxLegacy dst (BitVec.packedBinOp .W32 (sseBinOp (· - ·)) b a) p next))
   | .addps dst src =>
     src.interp s p (checkAlign := true) (fun a s =>
     dst.interp s p (fun b s =>
       s.setAvxLegacy dst (BitVec.packedBinOp .W32 (sseBinOp (· + ·)) b a) p next))
-  -- Legacy SSE memory operands must be 16-byte aligned, except for `movdqu`.
-  | .movdqu dst src => src.interp s p (fun val s => s.setAvxLegacy dst val p next)
-  | .movdqa dst src =>
-    src.interp s p (checkAlign := true)
-      (fun val s => s.setAvxLegacy dst val p (checkAlign := true) next)
-  | .movToAvx _ dst src => src.interp s p (fun v s => next (s.setAvxLegacyReg dst (v.zeroExtend _)))
-  | .movFromAvx n dst src => s.set dst ((s.zmms.get src).take n.bits) p next
+  | .subps dst src =>
+    src.interp s p (checkAlign := true) (fun a s =>
+    dst.interp s p (fun b s =>
+      s.setAvxLegacy dst (BitVec.packedBinOp .W32 (sseBinOp (· - ·)) b a) p next))
+
+  ------------------------------------------------------------------------------
+  -- Integer arithmetic
+  ------------------------------------------------------------------------------
   | .padd n dst src =>
     src.interp s p (checkAlign := true) (fun a s =>
     dst.interp s p (fun b s =>
       s.setAvxLegacy dst (BitVec.packedBinOp n.toLaneWidth (· + ·) b a) p next))
+  | .vpadd n dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst (BitVec.packedBinOp n.toLaneWidth (· + ·) a b) p next))
+
+  ------------------------------------------------------------------------------
+  -- Integer comparison operations
+  ------------------------------------------------------------------------------
   | .pcmpeq n dst src =>
     src.interp s p (checkAlign := true) (fun a s =>
     dst.interp s p (fun b s =>
       s.setAvxLegacy dst
         (BitVec.packedBinOp n.toLaneWidth (fun x y => if x == y then BitVec.allOnes _ else 0) b a)
         p next))
-  | .pshufb dst src =>
-    src.interp s p (checkAlign := true) (fun m s =>
-    dst.interp s p (fun a s =>
-      s.setAvxLegacy dst (a.shuffleBytes m) p next))
+  | .vpcmpeq n dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst
+        (BitVec.packedBinOp n.toLaneWidth (fun x y => if x == y then BitVec.allOnes _ else 0) a b)
+        p next))
+
+  ------------------------------------------------------------------------------
+  -- Logical operations
+  ------------------------------------------------------------------------------
   | .pand dst src =>
     src.interp s p (checkAlign := true) (fun a s =>
     dst.interp s p (fun b s =>
@@ -1015,111 +1124,6 @@ match i with
     src.interp s p (checkAlign := true) (fun a s =>
     dst.interp s p (fun b s =>
       s.setAvxLegacy dst (b ^^^ a) p next))
-  | .psll n dst count =>
-    count.interp s p (checkAlign := true) (fun c s =>
-    dst.interp s p (fun a s =>
-      s.setAvxLegacy dst (a.mapLanes n.toLaneWidth (fun x => if c < n.bits then x <<< c else 0)) p next))
-  | .psrl n dst count =>
-    count.interp s p (checkAlign := true) (fun c s =>
-    dst.interp s p (fun a s =>
-      s.setAvxLegacy dst (a.mapLanes n.toLaneWidth (fun x => if c < n.bits then x >>> c else 0)) p next))
-  | .punpckl n dst src =>
-    src.interp s p (checkAlign := true) (fun a s =>
-    dst.interp s p (fun b s =>
-      s.setAvxLegacy dst (BitVec.unpack n.toLaneWidth (high := false) b a) p next))
-  | .punpckh n dst src =>
-    src.interp s p (checkAlign := true) (fun a s =>
-    dst.interp s p (fun b s =>
-      s.setAvxLegacy dst (BitVec.unpack n.toLaneWidth (high := true) b a) p next))
-  | .pshufd dst src imm =>
-    src.interp s p (checkAlign := true) (fun a s =>
-      s.setAvxLegacy dst (a.shuffleDwords ((imm.interp! p).toBitVec.take 8)) p next)
-  | .palignr dst src imm =>
-    src.interp s p (checkAlign := true) (fun lo s =>
-    dst.interp s p (fun hi s =>
-      s.setAvxLegacy dst (hi.alignBytes lo ((imm.interp! p).toBitVec.take 8)) p next))
-  | .pblendw dst src imm =>
-    src.interp s p (checkAlign := true) (fun b s =>
-    dst.interp s p (fun a s =>
-      s.setAvxLegacy dst (a.blendWords b ((imm.interp! p).toBitVec.take 8)) p next))
-  | .vmovdqu dst src => src.interp s p (fun val s => s.setAvx dst val p next)
-  | .vmovIn _ dst src => src.interp s p (fun v s => next (s.setAvxReg dst (v.zeroExtend _)))
-  | .vmovOut n dst src => s.set dst ((s.zmms.get src).take n.bits) p next
-  | .vmovq dst src => next (s.setAvxReg dst (((s.zmms.get src).take 64).zeroExtend _))
-  | .vzeroupper => next { s with zmms := s.zmms.zeroUpper }
-  | .sha256rnds2 dst src =>
-    src.interp s p (checkAlign := true) (fun abef s =>
-    dst.interp s p (fun cdgh s =>
-      let wk := s.zmms.get (AvxReg.xmm .mm0)
-      s.setAvxLegacy dst (Sha256.rounds2 cdgh abef wk) p next))
-  | .sha256msg1 dst src =>
-    src.interp s p (checkAlign := true) (fun w4 s =>
-    dst.interp s p (fun w0123 s =>
-      s.setAvxLegacy dst (Sha256.msg1 w0123 w4) p next))
-  | .sha256msg2 dst src =>
-    src.interp s p (checkAlign := true) (fun w s =>
-    dst.interp s p (fun sums s =>
-      s.setAvxLegacy dst (Sha256.msg2 sums w) p next))
-  -- VEX and EVEX forms clear the destination's bits above the operation width.
-  | .vmovdqu32 dst src => src.interp s p (fun val s => s.setAvx dst val p next)
-  | .vmovdqa32 dst src =>
-    src.interp s p (checkAlign := true)
-      (fun val s => s.setAvx dst val p (checkAlign := true) next)
-  | .vpadd n dst src1 src2 =>
-    src2.interp s p (fun b s =>
-    src1.interp s p (fun a s =>
-      s.setAvx dst (BitVec.packedBinOp n.toLaneWidth (· + ·) a b) p next))
-  | .vpcmpeq n dst src1 src2 =>
-    src2.interp s p (fun b s =>
-    src1.interp s p (fun a s =>
-      s.setAvx dst
-        (BitVec.packedBinOp n.toLaneWidth (fun x y => if x == y then BitVec.allOnes _ else 0) a b)
-        p next))
-  | .vperm n dst src1 src2 =>
-    src2.interp s p (fun b s =>
-    src1.interp s p (fun a s =>
-      let c := n.toLaneWidth.bits
-      let count := w.bits / c
-      s.setAvx dst
-        (BitVec.ofLanes w n.toLaneWidth fun i => b.lane c ((a.lane c i).toNat % count))
-        p next))
-  | .vpror n dst src imm =>
-    src.interp s p (fun a s =>
-      let count := ((imm.interp! p).toBitVec.take 8).toNat % n.bits
-      s.setAvx dst (a.mapLanes n.toLaneWidth (·.rotateRight count)) p next)
-  | .vpternlog _ dst src2 src3 imm =>
-    src3.interp s p (fun c s =>
-    src2.interp s p (fun b s =>
-    dst.interp s p (fun a s =>
-      s.setAvx dst (BitVec.ternaryLogic a b c ((imm.interp! p).toBitVec.take 8)) p next)))
-  | .vpshufb dst src1 src2 =>
-    src2.interp s p (fun m s =>
-    src1.interp s p (fun a s =>
-      s.setAvx dst (a.shuffleBytes m) p next))
-  | .vshufps dst src1 src2 imm =>
-    src2.interp s p (fun b s =>
-    src1.interp s p (fun a s =>
-      s.setAvx dst (a.shuffleDwordPairs b ((imm.interp! p).toBitVec.take 8)) p next))
-  -- The destination holds the indices, and is then overwritten.
-  | .vpermi2 n dst src1 src2 =>
-    src2.interp s p (fun b s =>
-    src1.interp s p (fun a s =>
-    dst.interp s p (fun idx s =>
-      s.setAvx dst (BitVec.permute2 n.toLaneWidth idx a b) p next)))
-  -- Bit 0 of the immediate picks which 256-bit half of the first source is replaced.
-  | .vinserti64x4 dst src1 src2 imm =>
-    src2.interp s p (fun b s =>
-    src1.interp s p (fun a s =>
-      let half := ((imm.interp! p).toBitVec.take 8).toNat % 2
-      s.setAvx dst (BitVec.ofLanes .W512 .W256 fun ⟨i, _⟩ => if i == half then b else a.lane 256 i) p next))
-  | .vpsll n dst src count =>
-    count.interp s p (fun c s =>
-    src.interp s p (fun a s =>
-      s.setAvx dst (a.mapLanes n.toLaneWidth (fun x => if c < n.bits then x <<< c else 0)) p next))
-  | .vpsrl n dst src count =>
-    count.interp s p (fun c s =>
-    src.interp s p (fun a s =>
-      s.setAvx dst (a.mapLanes n.toLaneWidth (fun x => if c < n.bits then x >>> c else 0)) p next))
   | .vpand dst src1 src2 =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
@@ -1136,6 +1140,66 @@ match i with
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       s.setAvx dst (a ^^^ b) p next))
+  | .vpternlog _ dst src2 src3 imm =>
+    src3.interp s p (fun c s =>
+    src2.interp s p (fun b s =>
+    dst.interp s p (fun a s =>
+      s.setAvx dst (BitVec.ternaryLogic a b c ((imm.interp! p).toBitVec.take 8)) p next)))
+
+  ------------------------------------------------------------------------------
+  -- Integer shift operations
+  ------------------------------------------------------------------------------
+  | .psll n dst count =>
+    count.interp s p (checkAlign := true) (fun c s =>
+    dst.interp s p (fun a s =>
+      s.setAvxLegacy dst (a.mapLanes n.toLaneWidth (fun x => if c < n.bits then x <<< c else 0)) p next))
+  | .psrl n dst count =>
+    count.interp s p (checkAlign := true) (fun c s =>
+    dst.interp s p (fun a s =>
+      s.setAvxLegacy dst (a.mapLanes n.toLaneWidth (fun x => if c < n.bits then x >>> c else 0)) p next))
+  | .vpsll n dst src count =>
+    count.interp s p (fun c s =>
+    src.interp s p (fun a s =>
+      s.setAvx dst (a.mapLanes n.toLaneWidth (fun x => if c < n.bits then x <<< c else 0)) p next))
+  | .vpsrl n dst src count =>
+    count.interp s p (fun c s =>
+    src.interp s p (fun a s =>
+      s.setAvx dst (a.mapLanes n.toLaneWidth (fun x => if c < n.bits then x >>> c else 0)) p next))
+
+  ------------------------------------------------------------------------------
+  -- Integer rotate operations
+  ------------------------------------------------------------------------------
+  | .vpror n dst src imm =>
+    src.interp s p (fun a s =>
+      let count := ((imm.interp! p).toBitVec.take 8).toNat % n.bits
+      s.setAvx dst (a.mapLanes n.toLaneWidth (·.rotateRight count)) p next)
+
+  ------------------------------------------------------------------------------
+  -- Vector permute
+  ------------------------------------------------------------------------------
+  | .pshufb dst src =>
+    src.interp s p (checkAlign := true) (fun m s =>
+    dst.interp s p (fun a s =>
+      s.setAvxLegacy dst (a.shuffleBytes m) p next))
+  | .vpshufb dst src1 src2 =>
+    src2.interp s p (fun m s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst (a.shuffleBytes m) p next))
+  | .pshufd dst src imm =>
+    src.interp s p (checkAlign := true) (fun a s =>
+      s.setAvxLegacy dst (a.shuffleDwords ((imm.interp! p).toBitVec.take 8)) p next)
+  | .vshufps dst src1 src2 imm =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst (a.shuffleDwordPairs b ((imm.interp! p).toBitVec.take 8)) p next))
+  | .punpckl n dst src =>
+    src.interp s p (checkAlign := true) (fun a s =>
+    dst.interp s p (fun b s =>
+      s.setAvxLegacy dst (BitVec.unpack n.toLaneWidth (high := false) b a) p next))
+  | .punpckh n dst src =>
+    src.interp s p (checkAlign := true) (fun a s =>
+    dst.interp s p (fun b s =>
+      s.setAvxLegacy dst (BitVec.unpack n.toLaneWidth (high := true) b a) p next))
   | .vpunpckl n dst src1 src2 =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
@@ -1144,10 +1208,45 @@ match i with
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       s.setAvx dst (BitVec.unpack n.toLaneWidth (high := true) a b) p next))
+  | .vperm n dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      let c := n.toLaneWidth.bits
+      let count := w.bits / c
+      s.setAvx dst
+        (BitVec.ofLanes w n.toLaneWidth fun i => b.lane c ((a.lane c i).toNat % count))
+        p next))
+  -- The destination holds the indices, and is then overwritten.
+  | .vpermi2 n dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+    dst.interp s p (fun idx s =>
+      s.setAvx dst (BitVec.permute2 n.toLaneWidth idx a b) p next)))
   | .vperm2i128 dst src1 src2 imm =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       s.setAvx dst (a.permute2Halves b ((imm.interp! p).toBitVec.take 8)) p next))
+
+  ------------------------------------------------------------------------------
+  -- Cryptography (SHA)
+  ------------------------------------------------------------------------------
+  | .sha256rnds2 dst src =>
+    src.interp s p (checkAlign := true) (fun abef s =>
+    dst.interp s p (fun cdgh s =>
+      let wk := s.zmms.get (AvxReg.xmm .mm0)
+      s.setAvxLegacy dst (Sha256.rounds2 cdgh abef wk) p next))
+  | .sha256msg1 dst src =>
+    src.interp s p (checkAlign := true) (fun w4 s =>
+    dst.interp s p (fun w0123 s =>
+      s.setAvxLegacy dst (Sha256.msg1 w0123 w4) p next))
+  | .sha256msg2 dst src =>
+    src.interp s p (checkAlign := true) (fun w s =>
+    dst.interp s p (fun sums s =>
+      s.setAvxLegacy dst (Sha256.msg2 sums w) p next))
+
+  ------------------------------------------------------------------------------
+  -- Galois field operations
+  ------------------------------------------------------------------------------
   | .pclmulqdq dst src imm =>
     src.interp s p (checkAlign := true) (fun b s =>
     dst.interp s p (fun a s =>
@@ -1156,6 +1255,11 @@ match i with
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       s.setAvx dst (a.clmulQwords b ((imm.interp! p).toBitVec.take 8)) p next))
+
+  ------------------------------------------------------------------------------
+  -- Floating point (x87) and SIMD state management instructions
+  ------------------------------------------------------------------------------
+  | .vzeroupper => next { s with zmms := s.zmms.zeroUpper }
 
 @[kstep]
 def Instr.interp [Labels]
