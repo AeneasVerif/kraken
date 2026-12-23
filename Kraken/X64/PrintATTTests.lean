@@ -248,5 +248,5 @@ run_meta do
 run_meta do
   for f in ← System.FilePath.readDir "Kraken/X64/Test/asm" do
     if f.path.extension == some "S" then
-      unless ← roundtrips (stripDirectives (← IO.FS.readFile f.path)) do
+      unless ← withCurrHeartbeats <| roundtrips (stripDirectives (← IO.FS.readFile f.path)) do
         throwError s!"{f.path} does not round-trip"

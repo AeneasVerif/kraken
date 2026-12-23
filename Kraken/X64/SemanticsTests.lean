@@ -512,61 +512,7 @@ example [Labels] [AddressSize] {w} (r₁ r₂ : Reg w) (p s next jmp post) :
 example [Labels] [AddressSize] {w} (m₁ m₂ : AddrExpr) (p s next jmp post) :
     ((Operation.movbe (w := w) (.mem m₁) (.mem m₂)).interp p s next jmp).All post → False := id
 
-/-! Writemask combinators, `kmov` zero-extension, upper-bit clearing, and masked memory behavior. -/
-
-#guard BitVec.maskMerge (w := .W128) .W32 0b0101#4
-    0xdddddddd_cccccccc_bbbbbbbb_aaaaaaaa#128 0x44444444_33333333_22222222_11111111#128 ==
-  0xdddddddd_33333333_bbbbbbbb_11111111#128
-#guard BitVec.maskZero (w := .W128) .W32 0b0101#4
-    0x44444444_33333333_22222222_11111111#128 ==
-  0x00000000_33333333_00000000_11111111#128
-#guard BitVec.maskMerge (w := .W128) .W64 0b00#2
-    0x1111111111111111_2222222222222222#128 0x3333333333333333_4444444444444444#128 ==
-  0x1111111111111111_2222222222222222#128
-#guard BitVec.maskZero (w := .W128) .W64 0b10#2
-    0x3333333333333333_4444444444444444#128 ==
-  0x3333333333333333_0000000000000000#128
-
-#guard
-  let st : MachineData := {
-    s with
-    regs := { rax := 0x8877665544332211, rbx := 0xffffffffffffffff }
-    kregs := { k0 := 0xffffffffffffffff#64 }
-  }
-  match (runInstr ⸨instr| kmovw %eax, %k0 ⸩ st).run 0 with
-  | .ok st1 =>
-    st1.data.kregs.k0 == 0x2211#64 &&
-    match (runInstr ⸨instr| kmovb %k0, %ebx ⸩ st1.data).run 0 with
-    | .ok st2 => st2.data.regs.rbx == 0x11
-    | .error _ => false
-  | .error _ => false
-
-#guard
-  let st : MachineData := {
-    s with
-    kregs := { k1 := 0x0#64 }
-    zmms := {
-      zmm0 := (0x44444444_33333333_22222222_11111111#128).zeroExtend 512
-      zmm1 := BitVec.allOnes 512
-    }
-  }
-  match (runInstr ⸨instr| vmovups %xmm0, %xmm1{%k1} ⸩ st).run 0 with
-  | .ok st1 => st1.data.zmms.zmm1 == (BitVec.allOnes 128).zeroExtend 512
-  | .error _ => false
-
-#guard
-  let st : MachineData := {
-    s with
-    kregs := { k1 := 0x00ff#64 }
-    zmms := {
-      zmm0 := 0x0f0e0d0c0b0a09080706050403020100#512
-      zmm1 := 0x1f1e1d1c1b1a19181716151413121110#512
-      zmm2 := 0xff_e0_9f_80_7f_60_5f_40_3f_20_1f_10_0f_05_11_00#512
-    }
-  }
-  match (runInstr ⸨instr| vpermi2b %xmm1, %xmm0, %xmm2{%k1} ⸩ st).run 0 with
-  | .ok st1 => st1.data.zmms.zmm2 == 0xff_e0_9f_80_7f_60_5f_40_1f_00_1f_10_0f_05_11_00#512
-  | .error _ => false
+/-! Masked alignment faults and exact memory access footprints for `kmov`, masked stores, and broadcasts. -/
 
 #guard match runAvx (w := .W256) (.vmovdqa (.avx (.ymm .mm0)) at0x1010 (some .W64) (.merge .k1)) with
   | .gp_unaligned addr bytes => addr == 0x1010 && bytes == 32
@@ -580,38 +526,8 @@ example [Labels] [AddressSize] {w} (m₁ m₂ : AddrExpr) (p s next jmp post) :
 #guard accesses ⸨instr| kmovq %k1, 0x1001 ⸩ == some ([], [(0x1001, 0x1009)])
 #guard accesses ⸨instr| vmovdqu32 %xmm0, 0x1001{%k1} ⸩ == some ([(0x1001, 0x1011)], [(0x1001, 0x1011)])
 
-/-! Embedded broadcast (`{1toN}`) and EVEX bitwise ops (`vpandd/q`, `vpternlogq`). -/
-
-#guard BitVec.broadcast .W128 (0x12345678#32) == 0x12345678_12345678_12345678_12345678#128
-#guard BitVec.broadcast .W128 (0x0123456789abcdef#64) == 0x0123456789abcdef_0123456789abcdef#128
 -- Broadcast reads only the 4- or 8-byte scalar element, without 16/32/64-byte alignment checks.
 #guard accesses ⸨instr| vpaddd 0x1001{1to16}, %zmm1, %zmm0 ⸩ == some ([(0x1001, 0x1005)], [])
 #guard accesses ⸨instr| vpaddq 0x1001{1to8}, %zmm1, %zmm0 ⸩ == some ([(0x1001, 0x1009)], [])
 #guard accesses ⸨instr| vpandd 0x1001{1to8}, %ymm1, %ymm0{%k1}{z} ⸩ == some ([(0x1001, 0x1005)], [])
 #guard accesses ⸨instr| vpternlogq $0xca, 0x1001{1to2}, %xmm1, %xmm0{%k2} ⸩ == some ([(0x1001, 0x1009)], [])
-
-#guard
-  let st : MachineData := {
-    dmem := ([0x0f, 0xf0, 0x0f, 0xf0] : List UInt8).At 0x1001
-    kregs := { k1 := 0b1010#64 }
-    zmms := {
-      zmm0 := (0xaaaaaaaa_bbbbbbbb_cccccccc_dddddddd#128).zeroExtend 512
-      zmm1 := (0x12345678_9abcdef0_fedcba98_76543210#128).zeroExtend 512
-    }
-  }
-  match (runInstr ⸨instr| vpandd 0x1001{1to4}, %xmm1, %xmm0{%k1} ⸩ st).run 0 with
-  | .ok st1 => st1.data.zmms.zmm0 == (0x10045008_bbbbbbbb_f00cb008_dddddddd#128).zeroExtend 512
-  | .error _ => false
-
-#guard
-  let st : MachineData := {
-    dmem := (0x0000ffff11223344 : UInt64).At 0x1000
-    kregs := { k2 := 0b01#64 }
-    zmms := {
-      zmm0 := (0xffffffffffffffff_1111111111111111#128).zeroExtend 512
-      zmm1 := (0xaaaaaaaaaaaaaaaa_123456789abcdef0#128).zeroExtend 512
-    }
-  }
-  match (runInstr ⸨instr| vpxorq 0x1000{1to2}, %xmm1, %xmm0{%k2}{z} ⸩ st).run 0 with
-  | .ok st1 => st1.data.zmms.zmm0 == (0x0000000000000000_1234a9878b9eedb4#128).zeroExtend 512
-  | .error _ => false

@@ -1,0 +1,82 @@
+# Test: vmovdqu8/16/32/64 load, move and store under a merging and a zeroing writemask
+# Requires: avx512f, avx512bw
+
+subq $0x100, %rsp
+movq $0x0123456789abcdef, %rax
+movq $0xfedcba9876543210, %rbx
+movq %rax, 0(%rsp)
+movq %rbx, 8(%rsp)
+movq $0x00000001ffffffff, %rcx
+movq %rcx, 16(%rsp)
+movq $0x7fffffff80000000, %rcx
+movq %rcx, 24(%rsp)
+movq %rbx, 32(%rsp)
+movq %rax, 40(%rsp)
+movq $0x8000000080000000, %rcx
+movq %rcx, 48(%rsp)
+movq $0x0000000100000003, %rcx
+movq %rcx, 56(%rsp)
+movq $0xf0f0f0f0f0f0f0f0, %rcx
+movq %rcx, 64(%rsp)
+movq %rcx, 72(%rsp)
+movq %rax, 80(%rsp)
+movq %rbx, 88(%rsp)
+movq $0x5555555555555555, %rcx
+movq %rcx, 96(%rsp)
+movq %rax, 104(%rsp)
+movq %rbx, 112(%rsp)
+movq $0xffffffff00000000, %rcx
+movq %rcx, 120(%rsp)
+movq $0x0ff0c33c9669a5c3, %rax
+kmovq %rax, %k1
+
+vmovdqu32 0(%rsp), %zmm0
+vmovdqu32 64(%rsp), %zmm25
+vmovdqu32 %zmm25, %zmm1
+vmovdqu8 0(%rsp), %zmm1{%k1}
+vmovdqu8 0(%rsp), %ymm2{%k1}{z}
+vmovdqu32 %zmm25, %zmm3
+vmovdqu8 %xmm0, %xmm3{%k1}
+vmovdqu8 %zmm0, %zmm4{%k1}{z}
+vmovdqu32 %zmm25, 128(%rsp)
+vmovdqu8 %zmm0, 128(%rsp){%k1}
+vmovdqu32 128(%rsp), %zmm5
+vmovdqu32 %zmm25, %zmm6
+vmovdqu16 0(%rsp), %zmm6{%k1}
+vmovdqu16 0(%rsp), %ymm7{%k1}{z}
+vmovdqu32 %zmm25, %zmm8
+vmovdqu16 %xmm0, %xmm8{%k1}
+vmovdqu16 %zmm0, %zmm9{%k1}{z}
+vmovdqu32 %zmm25, 128(%rsp)
+vmovdqu16 %zmm0, 128(%rsp){%k1}
+vmovdqu32 128(%rsp), %zmm10
+vmovdqu32 %zmm25, %zmm11
+vmovdqu32 0(%rsp), %zmm11{%k1}
+vmovdqu32 0(%rsp), %ymm12{%k1}{z}
+vmovdqu32 %zmm25, %zmm13
+vmovdqu32 %xmm0, %xmm13{%k1}
+vmovdqu32 %zmm0, %zmm14{%k1}{z}
+vmovdqu32 %zmm25, 128(%rsp)
+vmovdqu32 %zmm0, 128(%rsp){%k1}
+vmovdqu32 128(%rsp), %zmm15
+vmovdqu32 %zmm25, %zmm16
+vmovdqu64 0(%rsp), %zmm16{%k1}
+vmovdqu64 0(%rsp), %ymm17{%k1}{z}
+vmovdqu32 %zmm25, %zmm18
+vmovdqu64 %xmm0, %xmm18{%k1}
+vmovdqu64 %zmm0, %zmm19{%k1}{z}
+vmovdqu32 %zmm25, 128(%rsp)
+vmovdqu64 %zmm0, 128(%rsp){%k1}
+vmovdqu32 128(%rsp), %zmm20
+
+# 64-bit lanes on xmm with all-zero merging mask (0b00) and upper-lane zeroing mask (0b10)
+movl $0, %eax
+kmovw %eax, %k2
+vmovdqu32 %zmm25, %zmm21
+vmovdqu64 %xmm0, %xmm21{%k2}
+movl $0x2, %eax
+kmovw %eax, %k3
+vmovdqu32 %zmm25, %zmm22
+vmovdqu64 %xmm0, %xmm22{%k3}{z}
+
+addq $0x100, %rsp
