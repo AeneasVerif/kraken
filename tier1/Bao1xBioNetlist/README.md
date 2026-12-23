@@ -15,36 +15,43 @@ definitions (`BioArtifacts`, `BioCells`, `BioCellAudit`, `BioAlign`, `BioAlignBa
 | :--- | ---: | :--- | :--- | :--- | :--- | :--- |
 | [`BioNetlistLocate.lean`](BioNetlistLocate.lean) | `289` | `Bao1xBioNetlist` (lib) | Yes | No (lib) | Pure `IO` | Architecture-independent fail-closed loader (`bioNetlistPath`, `readBioNetlist`, `readBioCompanion`) with pure-Lean SHA-256 verification against `BioArtifacts`. |
 | [`BioElab.lean`](BioElab.lean) | `1,288` | `Bao1xBioNetlist` (lib) | Yes | No (lib) | Pure `IO` (in front-end TCB) | Whole-block (`11,849` FF) and per-module (`lowerBioSubmoduleFromDesign` / `lowerBioSubmodule`) structural-Verilog elaboration, wrapper expansion, CTS aliasing, `tieUndrivenBioModOutputs`, blackbox cutting, and `AigerSeq` lowering. |
-| [`BioNetlistLocateTest.lean`](BioNetlistLocateTest.lean) | `142` | `bio_netlist_locate_test` (exe) | Opt-in build (CI-safe run) | Optional | Pure `IO` | Self-test: verifies NIST SHA-256 vectors and placeholder rejection; when `BAOCHIP_BIO_NETLIST_DIR` is set, checks sizes and SHA-256 digests of the real netlist and all `4` companions. |
+| [`BioNetlistLocateTest.lean`](BioNetlistLocateTest.lean) | `102` | `bio_netlist_locate_test` (exe) | Opt-in build (CI-safe run) | Optional | Pure `IO` | Self-test: verifies NIST SHA-256 vectors and fail-closed rejection on missing/bad files; when `BAOCHIP_BIO_NETLIST_DIR` is set, checks sizes and SHA-256 digests of `bio-labeled-redacted.v` and all `4` companions. |
 | [`BioElabTest.lean`](BioElabTest.lean) | `264` | `bio_elab_test` (exe) | Opt-in build (CI-safe run) | No | Pure `IO` | Synthetic unit tests exercising `BioCells`, `bioCompositeWrapperModules`, `classifyBioDesign`, single/dual-clock lowering, and `rebuildIcg` on hand-written synthetic Verilog. |
-| [`BioCensus.lean`](BioCensus.lean) | `234` | `bio_census` (exe) | Opt-in | Yes | Pure `IO` | Live census executable: parses `bio_netlist_redacted.v`, verifies module/cell/flop counts, flattens `bio_bdma`, traces clocks (`--trace`), and runs worked submodule lowerings (`--m4`). |
+| [`BioCensus.lean`](BioCensus.lean) | `234` | `bio_census` (exe) | Opt-in | Yes | Pure `IO` | Live census executable: parses `bio-labeled-redacted.v`, verifies module/cell/flop counts (`971` modules), flattens `bio_bdma`, traces clocks (`--trace`), and runs worked submodule lowerings (`--m4`). |
 | [`BioCellLiveAudit.lean`](BioCellLiveAudit.lean) | `786` | `bio_cell_audit` (exe) | Opt-in | Yes (companions) | Pure `IO` | Live Level-(a) companion cell auditor: parses external `stdcells_rtl.v`, `mbdff.v`, and `oss_replacements.v` and exhaustively compares all `130` BIO leaf cell types (plus `SDFSNQD`) against `BioCells`. |
 | [`BioModuleCec.lean`](BioModuleCec.lean) | `950` | `Bao1xBioModuleCec` (lib) | Opt-in | No (lib) | `MetaM` / QBE-IR interp (`Tier1.Host.None`) | Reusable Layer L2 per-module CEC engine (`VerifiedCecSession`, 64-way bit-parallel simulation, flop-polarity inference, counterexample diagnostics, `checkBioModuleEquiv`, `declareElabTraceEquivLive`). |
 | [`BioModuleCecTest.lean`](BioModuleCecTest.lean) | `383` | `bio_module_cec_test` (exe) | Opt-in build (CI-safe run) | No | `<= std3` cond. + QBE-IR interp (`IO`) | Synthetic Layer L2 unit tests: checks an `8`-FF single-clock synthetic unit (with inverted QN-only flop), rejects a mutant (`rc = 10`), checks a `3`-FF dual-clock CDC unit, and declares `BioModuleCecTest.Live.synthBio_bv_traceEquiv_of_cecPost`. |
 | [`BioLiveLeafCec.lean`](BioLiveLeafCec.lean) | `165` | `bio_live_leaf_cec` (exe) | Opt-in | Yes | QBE-IR interp (`IO`) | Batch 1 live leaf-module CEC runner checking `17` silicon leaf modules (`3,613` unique FFs: `4× pio_divider`, `cdc_blinded`, `4× regfifo`, `4× Ram_1rw_s`, `4× picorv32_regs_bio`) plus `1` mutant (`qPioDividerMut`, `rc = 10`). |
-| [`BioLivePioDividerThm.lean`](BioLivePioDividerThm.lean) | `238` | `Bao1xBioLiveLeafThm` (lib) | Opt-in | Yes (x64) | `<= std3` + `1` `_native_obs` (SHA-256) + cond. `<= std3` | Attests `bio_netlist_redacted.v` (`9,992,158` B) in-process via verified x86-64 `NativeHmacHkdf.sha256HashProc` (`Live.bioNetlist_sha256_verified`, `1` `_native_obs`), slices `cdc_blinded` (`9` FF) and `pio_divider0` (`26` FF), and declares conditional `Live.{cdcBlinded,pioDivider0}_bv_traceEquiv_of_cecPost` (imports `Tier1.Host.None`; verified live in `Bao1xBioLiveLeafThm`). |
+| [`BioLivePioDividerThm.lean`](BioLivePioDividerThm.lean) | `238` | `Bao1xBioLiveLeafThm` (lib) | Opt-in | Yes (x64) | `<= std3` + `1` `_native_obs` (SHA-256) + cond. `<= std3` | Attests `bio-labeled-redacted.v` (`10,399,630` B) in-process via verified x86-64 `NativeHmacHkdf.sha256HashProc` (`Live.bioNetlist_sha256_verified`, `1` `_native_obs`), slices `cdc_blinded` (`9` FF) and `pio_divider0` (`26` FF), and declares conditional `Live.{cdcBlinded,pioDivider0}_bv_traceEquiv_of_cecPost` (imports `Tier1.Host.None`; verified live in `Bao1xBioLiveLeafThm`). |
 | [`BioLiveBatch2Cec.lean`](BioLiveBatch2Cec.lean) | `1,416` | `bio_live_batch2_cec` (exe) | Opt-in | Yes | QBE-IR interp (`IO`) | Batch 2 live per-module CEC runner checking `133` silicon modules (`5,826` unique FFs: `31` S8 primitives, `8` S6b AXI-Lite host filters/CDCs, `16` S6a AXI-Lite core modules + ECO 13 negative control, `74` S5 `apb_sfr2_*`, `4` S4 `picorv32` core shells; combined Batch 1 + Batch 2 = `150` modules covering `9,439 / 11,849` unique FFs) via QBE-IR `cecPlanLinkedMod`. |
 | [`BioMulAriscaTest.lean`](BioMulAriscaTest.lean) | `620` | `bio_mul_arisca_test` (exe) | Opt-in build (CI-safe on x64) | No | `<= std3` + `_native_obs` (`ariscaReal`) | CI-safe synthetic 4×4 signed Baugh-Wooley multiplier test exercising verified x86-64 `NativeAriscaCheck.ariscaReal` (Route A `spec = 1` transitivity & Route B `spec = 2`), mutant rejection (`rc = 0 ≠ 20`), and kernel `chip_zero_gap_live_with_aigCuts_smoke`. |
 | [`BioMulAriscaLive.lean`](BioMulAriscaLive.lean) | `724` | `Bao1xBioMulAriscaLive` (lib) / `bio_mul_arisca_live` (exe) | Opt-in | Yes (x64) | `<= std3` + `_native_obs` (`sha256HashProc` + `ariscaReal`) | Standalone combinational `33×33→64` multiplier cone closure for all four `picorv32_pcpi_fast_mul0..3` instances: declares `Live.bioNetlist_sha256_verified` (`1` `_native_obs`), `Live.bio_mul_gold_eq_signedMul64`, `Live.bio_mul0..3_eq_gold`, and `Live.bio_mul_all4_eq_gold` (`5` `ariscaReal` `_native_obs`), plus 1-bit mutant rejection. |
 | [`BioWholeBlockProbe.lean`](BioWholeBlockProbe.lean) | `699` | `bio_whole_block_probe` (exe) | Opt-in | Yes | Pure `IO` + QBE-IR interp | Whole-block diagnostic (`--m1`..`--m4`, `--all`): `59`-fn `W2AG` lowering, `11,849` bijective `RMap`, `1,536` bit-parallel simulation patterns across all `16` clock combinations, and `47`-shard `ShardCoverNative` + `135` bridge tie-off checks. |
 | [`BioLiveWholeBlockCec.lean`](BioLiveWholeBlockCec.lean) | `650` | `bio_live_whole_block_cec` (exe) | Opt-in | Yes (x64) | Verified x86-64 images in `IO` (no Lean theorem) | Runs verified x86-64 images (`NativeShardCover`, `NativeCec`, `NativeMulCut`, `NativeAriscaCheck`) in `IO` across all `47/47` whole-block shards (`13,146` outputs), `135/135` `peri_axi2ahb` constant tie-offs (`rc = 20`), and live mutant `mut_po_irq0` (`rc = 10`) in `20.8 s` (`926 MiB` peak RSS). |
-| [`BioLiveWholeBlock.lean`](BioLiveWholeBlock.lean) | `1,803` | `Bao1xBioLiveWholeBlock` (lib) | Opt-in | Yes (x64) | `<= std3` + `_native_obs` (`8` x86-64 images) | Executes `8` verified x86-64 JIT images (`imgs=8, flat=0`, no `Tier1.Host.X64` umbrella) on `bio_netlist_redacted.v` and declares kernel `Live.bijective_rmap_11849` (`<= std3`), unconditional `47/47`-shard `Live.bio_silicon_verified`, `Live.bio_silicon_inherits_all_top_props` (`BioSiliconAllTopProps`, all 11 lifted properties), and `Live.bio_silicon_inherits_top_props` (`<= std3` + `111` pinned `_native_obs`), plus `1`-`_native_obs` theorems `Live.bioNetlist_sha256_verified`, `Live.elab_aig_11849_verified`, standalone `Live.po_bridge_tieoffs_135_unsat_post`, and mutant `Live.mut_po_irq0_sat_post`. |
+| [`BioLiveWholeBlock.lean`](BioLiveWholeBlock.lean) | `998` | `Bao1xBioLiveWholeBlock` (lib) | Opt-in | Yes (x64) | `<= std3` + `_native_obs` (`8` x86-64 images) | Executes `8` verified x86-64 JIT images (`imgs=8, flat=0`, no `Tier1.Host.X64` umbrella) on `bio-labeled-redacted.v` and declares kernel `Live.bijective_rmap_11849` (`<= std3`), unconditional `47/47`-shard `Live.bio_silicon_verified`, `Live.bio_silicon_inherits_all_top_props` (`BioSiliconAllTopProps`, all 11 lifted properties), and `Live.bio_silicon_inherits_top_props` (`<= std3` + `111` pinned `_native_obs`), plus `1`-`_native_obs` theorems `Live.bioNetlist_sha256_verified`, `Live.elab_aig_11849_verified`, standalone `Live.po_bridge_tieoffs_135_unsat_post`, and mutant `Live.mut_po_irq0_sat_post`. |
 
 ---
 
-## Placeholder Policy and `BAOCHIP_BIO_NETLIST_DIR`
+## External Public Netlist Fetch and `BAOCHIP_BIO_NETLIST_DIR`
 
-The real BIO netlist (`bio_netlist_redacted.v`) and its four non-public companion files
-(`stdcells_rtl.v`, `mbdff.v`, `oss_replacements.v`, `bio_bdma_netlist_wrapper.v`) are confidential
-external files and must never be committed to git.
+The public Baochip-1x BIO gate-level netlist
+([`bio-labeled-redacted.v`](https://github.com/baochip/bio-sim/blob/32150da23303706d1ef943f08e6ef62a278ff9c2/rtl/bio-labeled-redacted.v),
+`10,399,630` bytes, SHA-256 `8c50c892313ad792b16270250478fd12828018a61ac608c5a70a52167a01c483`,
+Apache-2.0) and its four public companion files (`stdcells_rtl.v`, `mbdff.v`, `oss_replacements.v`,
+`bio_bdma_netlist_wrapper.v`) are fetched outside git via
+[`fetch_bio_netlist.sh`](../../LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/fetch_bio_netlist.sh):
+
+```bash
+../LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/fetch_bio_netlist.sh /tmp/bao1x_bio_netlist
+export BAOCHIP_BIO_NETLIST_DIR=/tmp/bao1x_bio_netlist
+```
 
 - **Lookup order (`BioNetlistLocate`):**
   1. `$BAOCHIP_BIO_NETLIST_DIR/<filename>` when `BAOCHIP_BIO_NETLIST_DIR` is set and non-empty.
-  2. Fallback to `LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/<filename>` (where the tracked
-     `bio_netlist_redacted.v` is a 293-byte invalid-Verilog placeholder that `readBioNetlist`
-     rejects fail-closed).
+  2. Fallback to gitignored `LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/<filename>` (fails closed
+     when absent).
 - CI-safe executables (`bio_netlist_locate_test` without `BAOCHIP_BIO_NETLIST_DIR`, `bio_elab_test`,
-  `bio_module_cec_test`, `bio_mul_arisca_test`) never read any external confidential file.
+  `bio_module_cec_test`, `bio_mul_arisca_test`) do not require external netlist files.
 
 ---
 
@@ -60,7 +67,7 @@ external files and must never be committed to git.
 ### Explicit `VSP1`, Elaborator, and Scope Boundaries
 1. **`VSP1` and netlist-elaborator TCB:** In `BioLiveWholeBlock`, `VSP1`
    (`VerilogSpanNative.ByteSpanNetlistSat`) verifies contiguous byte-span partitioning of
-   SHA-256-pinned `bio_netlist_redacted.v` and `ELAG` structural/dead-net self-consistency; it does
+   SHA-256-pinned `bio-labeled-redacted.v` and `ELAG` structural/dead-net self-consistency; it does
    **not** parse Verilog cell semantics or prove that the extracted `ElabNetlist` matches the
    Verilog gate semantics of the raw bytes. Therefore, `BioElab` (`Parser`, `Hier`, `ClockTrace`,
    `Elab`, `D-MB-CDN` async-clear override on `3,348` FFs, `tieUndrivenBioModOutputs`, CTS clock
@@ -79,15 +86,15 @@ external files and must never be committed to git.
    unmodeled redacted blackbox cut, `4 × bioram1kx32` are behavioral SRAM cuts, and four-core
    `qBioBdma ⊑ BioSystem` ISA refinement is not proved.
 5. **Conditional leaf target (`BioLivePioDividerThm`):** Imports `Tier1.Host.None`, so while it
-   attests `bio_netlist_redacted.v` via x86-64 `sha256HashProc` (`Live.bioNetlist_sha256_verified`),
+   attests `bio-labeled-redacted.v` via x86-64 `sha256HashProc` (`Live.bioNetlist_sha256_verified`),
    its leaf trace-equivalence theorems remain conditional on a `cecPost` hypothesis (and set
    `runInterpCheck := false` for `pio_divider0` at compile time, relying on `bio_live_leaf_cec`).
 6. **Recorded live timings (commit `b63afdca9`):**
    - `Bao1xBioLiveWholeBlock` (`47/47` unconditional, `0` `hMulCut`, `sramtrm[2:0]` free, `imgs=8, flat=0`, `111` `_native_obs`): `282.5 s` across Phases 1–4 (`prep = 190.1 s` cumulative over Phases 1–3 including `sha = 58.3 s`, `gold = 20.7 s`, `elabVsp = 16.1 s`; plus `bound = 6.3 s`, `cover = 15.6 s`, `mulCut = 2.2 s`, `cec = 63.2 s`, `arisca = 5.1 s`; Phase 5 unlogged).
    - `bio_live_whole_block_cec` (`47/47` shards + `135/135` bridge tie-offs + `47/47` ShardCover + `mut_po_irq0` `rc = 10`): `20.8 s` total, `926 MiB` peak RSS (`46/46` non-mul `12.3 s`; Shard 47 `mulCut = 1/1`, `MCL1 = 1`, `shellCEC = 20`, `ARiSCA = 8/8` `rc = 20` in `1.39 s`).
    - `Bao1xBioMulAriscaLive` (`5/5` cores `rc = 20` + 1-bit mutant `rc = 0 != 20`, `imgs=2, flat=0`): `69.7 s`.
-   - `Bao1xBioLiveLeafThm` (`BioLivePioDividerThm`): in-process `sha256HashProc` (`1` `_native_obs` on `9,992,158` B) + conditional `<= std3` `_of_cecPost` theorems.
-   - All `4` CI-safe placeholder executables (`bio_netlist_locate_test`, `bio_elab_test`, `bio_module_cec_test`, `bio_mul_arisca_test` with `256/256` exhaustive 4×4 signed checks) pass with `BAOCHIP_BIO_NETLIST_DIR` unset.
+   - `Bao1xBioLiveLeafThm` (`BioLivePioDividerThm`): in-process `sha256HashProc` (`1` `_native_obs` on `10,399,630` B) + conditional `<= std3` `_of_cecPost` theorems.
+   - All `4` CI-safe executables (`bio_netlist_locate_test`, `bio_elab_test`, `bio_module_cec_test`, `bio_mul_arisca_test` with `256/256` exhaustive 4×4 signed checks) pass with `BAOCHIP_BIO_NETLIST_DIR` unset.
 
 ---
 
@@ -109,7 +116,8 @@ env -u BAOCHIP_BIO_NETLIST_DIR .lake/build/bin/bio_netlist_locate_test
 
 ```bash
 cd tier1
-export BAOCHIP_BIO_NETLIST_DIR=/path/to/dir-with-bio-netlist-and-companions
+../LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/fetch_bio_netlist.sh /tmp/bao1x_bio_netlist
+export BAOCHIP_BIO_NETLIST_DIR=/tmp/bao1x_bio_netlist
 
 # 1. Verify exact sizes & SHA-256 digests of netlist + 4 companions
 .lake/build/bin/bio_netlist_locate_test

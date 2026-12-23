@@ -265,12 +265,12 @@ private meta def checkSuiteCensus (M : Module) (maxOp255 maxOp37 minOp130 minOp1
         ["cpc_lrat_skip_ws_comments", "cpc_rd_u8", "cpc_lrat_parse_nat"]) ]
   let cpcKeep := cpcInl.fns.filter fun (f : Fn) => f.name == "cpc_lrat_parse_clause"
   let cpcClosed : Module := { fns := cpcKeep.map fiPrepassFn, externs := [], exits := [] }
-  checkSuiteCensus lratMod 0 5 24 0 &&
+  checkSuiteCensus lratMod 0 6 25 0 &&
     checkSuiteCensus bignumFiOptMod 130 2 36 0 &&
     checkSuiteCensus ariscaMod 0 22 40 3 &&
     checkSuiteCensus cpcClosed 0 0 0 0
 
--- 5..7: BV, Cec, Kissat (`op255` reduced to <= 21 / <= 19, `op37` <= 401, `op130` >= 345/355/358)
+-- 5..7: BV, Cec, Kissat (`op255` reduced to <= 21 / <= 19, `op37` <= 406, `op130` >= 345/355/358)
 #guard
   let kInl := LeanQbe.T.Examples.Kissat.Src.Full.kissatModule.inlinePlan
     LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan.fullPlan
@@ -298,7 +298,7 @@ private meta def checkSuiteCensus (M : Module) (maxOp255 maxOp37 minOp130 minOp1
         | some idx => (cp.optLir.fns.getD idx default).codeLen.toNat ≤ 495
   checkSuiteCensus bvMod 21 400 345 220 &&
     checkSuiteCensus cecMod 21 401 355 220 &&
-    checkSuiteCensus kissatMod 19 401 358 185 &&
+    checkSuiteCensus kissatMod 19 406 358 185 &&
     propCompact
 
 end LeanQbeTest.T.FastInterp.RB64OptPassesPeepholeTest

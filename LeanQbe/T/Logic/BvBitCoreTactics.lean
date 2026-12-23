@@ -35,7 +35,7 @@ meta section
 
 open Lean Meta
 open FC.MetaUtil (MFast runMFast catchMFast withMVarCtx withMVarCtxMFast instMFast instExpr
-  mvarTypeMFast arrFold arrAny arrFoldMFast foldLCtxMFast)
+  mvarTypeMFast errMeta arrFold arrAny arrFoldMeta arrFoldMFast foldLCtxMFast)
 
 /-! ## Compact Monad Collapse (`MFast`) & Structural Combinators -/
 
@@ -673,6 +673,131 @@ public meta def bitGetLsbDCommonConsts : Array Name :=
   uOps `UInt32 #["toBitVec_toUInt8", "toBitVec_toUInt16", "toBitVec_toUInt64"] ++
   uOps `UInt64 #["toBitVec_toUInt8", "toBitVec_toUInt16", "toBitVec_toUInt32"]
 
+private partial def isPermExpr : Lean.Expr → Lean.Expr → MetaM Bool
+  | .app f₁ a₁, .app f₂ a₂ => isPermExpr f₁ f₂ <&&> isPermExpr a₁ a₂
+  | .mdata _ s, t => isPermExpr s t
+  | s, .mdata _ t => isPermExpr s t
+  | s@(.mvar ..), t@(.mvar ..) => isDefEq s t
+  | .forallE n₁ d₁ b₁ _, .forallE _ d₂ b₂ _ =>
+    isPermExpr d₁ d₂ <&&> withLocalDeclD n₁ d₁ fun x =>
+      isPermExpr (b₁.instantiate1 x) (b₂.instantiate1 x)
+  | .lam n₁ d₁ b₁ _, .lam _ d₂ b₂ _ =>
+    isPermExpr d₁ d₂ <&&> withLocalDeclD n₁ d₁ fun x =>
+      isPermExpr (b₁.instantiate1 x) (b₂.instantiate1 x)
+  | .letE n₁ t₁ v₁ b₁ _, .letE _ t₂ v₂ b₂ _ =>
+    isPermExpr t₁ t₂ <&&> isPermExpr v₁ v₂ <&&> withLetDecl n₁ t₁ v₁ fun x =>
+      isPermExpr (b₁.instantiate1 x) (b₂.instantiate1 x)
+  | .proj _ i₁ b₁, .proj _ i₂ b₂ => pure (i₁ == i₂) <&&> isPermExpr b₁ b₂
+  | s, t => return s == t
+
+@[noinline] private def checkBadRewriteNoAux (lhs rhs : Lean.Expr) : MetaM Unit := do
+  let lhs ← withSimpGlobalConfig <| DiscrTree.reduceDT lhs (root := true)
+  if lhs == rhs && lhs.isFVar then
+    errMeta m!"Invalid simp theorem: Equation is equivalent to{indentExpr (← mkEq lhs rhs)}"
+
+@[noinline] private def mkSimpTheoremKeysNoAux (type : Lean.Expr) :
+    MetaM (Array SimpTheoremKey × Bool) :=
+  withNewMCtxDepth do
+    let (_, _, type) ← forallMetaTelescopeReducing type
+    let type ← whnfR type
+    match type.eq? with
+    | some (_, lhs, rhs) =>
+      let keys ← DiscrTree.mkPath lhs (noIndexAtArgs := false)
+      return (keys, ← isPermExpr lhs rhs)
+    | none => errMeta m!"Unexpected kind of simp theorem{indentExpr type}"
+
+private def abstractPairListMeta (xs : Array Lean.Expr) :
+    List (Lean.Expr × Lean.Expr) → MetaM (List (Lean.Expr × Lean.Expr))
+  | [] => return []
+  | (e, ty) :: rest => do
+    let e' ← mkLambdaFVars xs e
+    let ty' ← mkForallFVars xs ty
+    return (e', ty') :: (← abstractPairListMeta xs rest)
+
+private partial def preprocessNoAuxGo (e type : Lean.Expr) :
+    MetaM (List (Lean.Expr × Lean.Expr)) := do
+  let type ← whnf type
+  if type.isForall then
+    forallTelescopeReducing type fun xs body => do
+      let ps ← preprocessNoAuxGo (mkAppN e xs) body
+      abstractPairListMeta xs ps
+  else if let some (_, lhs, rhs) := type.eq? then
+    checkBadRewriteNoAux lhs rhs
+    return [(e, type)]
+  else if let some (lhs, rhs) := type.iff? then
+    checkBadRewriteNoAux lhs rhs
+    return [(← mkPropExt e, ← mkEq lhs rhs)]
+  else if let some (_, lhs, rhs) := type.ne? then
+    if rhs.isConstOf ``Bool.true then
+      return [(← mkAppM ``Bool.of_not_eq_true #[e], ← mkEq lhs (mkConst ``Bool.false))]
+    else if rhs.isConstOf ``Bool.false then
+      return [(← mkAppM ``Bool.of_not_eq_false #[e], ← mkEq lhs (mkConst ``Bool.true))]
+    return [(← mkEqFalse e, ← mkEq (← mkEq lhs rhs) (mkConst ``False))]
+  else if let some p := type.not? then
+    if let some (_, lhs, rhs) := p.eq? then
+      if rhs.isConstOf ``Bool.true then
+        return [(← mkAppM ``Bool.of_not_eq_true #[e], ← mkEq lhs (mkConst ``Bool.false))]
+      else if rhs.isConstOf ``Bool.false then
+        return [(← mkAppM ``Bool.of_not_eq_false #[e], ← mkEq lhs (mkConst ``Bool.true))]
+    return [(← mkEqFalse e, ← mkEq p (mkConst ``False))]
+  else if let some (type₁, type₂) := type.and? then
+    let ps₁ ← preprocessNoAuxGo (mkProj ``And 0 e) type₁
+    let ps₂ ← preprocessNoAuxGo (mkProj ``And 1 e) type₂
+    return ps₁ ++ ps₂
+  else
+    return [(← mkEqTrue e, ← mkEq type (mkConst ``True))]
+
+private def buildPreprocessedThmsGo (origin : Origin) (levelParams : Array Name)
+    (post : Bool) (prio : Nat) (acc : Array SimpTheorem) :
+    List (Lean.Expr × Lean.Expr) → MetaM (Array SimpTheorem)
+  | [] => return acc
+  | (pVal, pType) :: rest => do
+    let thm ← withoutExporting do
+      let pVal ← instantiateMVars pVal
+      let pType ← instantiateMVars pType
+      let (keys, perm) ← mkSimpTheoremKeysNoAux pType
+      let rfl ← isRflProof pVal
+      let backwardRfl ← if rfl then pure true else isBackwardRflProof pVal
+      return {
+        origin, keys, perm, post, levelParams, proof := pVal, priority := prio, rfl, backwardRfl
+      }
+    buildPreprocessedThmsGo origin levelParams post prio (acc.push thm) rest
+
+/-- Build `SimpTheorem` entries for global `declName` without calling `mkAuxLemma` (which would
+mint branch-local `<currDecl>._simp_1_N` constants that leak across concurrent `Elab.async`
+theorem branches or `try` rollbacks via process-global `SimpKitEntry` caches). -/
+@[noinline] private def mkSimpTheoremNoAux (declName : Name) (post := true)
+    (prio : Nat := eval_prio default) : MetaM (Array SimpTheorem) := do
+  let cinfo ← getConstVal declName
+  let us := cinfo.levelParams.map mkLevelParam
+  let origin := .decl declName post false
+  let val := mkConst declName us
+  withSimpGlobalConfig do
+    let type ← inferType val
+    unless ← isProp type do
+      errMeta m!"Invalid simp theorem: Expected a proposition, but found{indentExpr type}"
+    let directEq? ← forallTelescopeReducing type fun _ result =>
+      match result.eq? with
+      | some (_, lhs, rhs) => do checkBadRewriteNoAux lhs rhs; return some ()
+      | none => return none
+    if directEq?.isSome then
+      withoutExporting do
+        let (keys, perm) ← mkSimpTheoremKeysNoAux type
+        let proof := mkConst declName
+        let rfl ← isRflProof proof
+        let backwardRfl ← if rfl then pure true else isBackwardRflProof proof
+        return #[{
+          origin, keys, perm, post, levelParams := #[], proof, priority := prio, rfl, backwardRfl
+        }]
+    else
+      let pairs ← withoutExporting do preprocessNoAuxGo val type
+      buildPreprocessedThmsGo origin cinfo.levelParams.toArray post prio #[] pairs
+
+@[noinline] private def addSimpConstNoAux (thms : SimpTheorems) (declName : Name) :
+    MetaM SimpTheorems := do
+  let entries ← mkSimpTheoremNoAux declName
+  return arrFold entries thms (fun t e => t.addSimpEntry (.thm e))
+
 public meta structure SimpKitEntry where
   key      : Name × Nat
   thms     : SimpTheorems
@@ -683,19 +808,18 @@ public meta instance instNonemptySimpKitEntry : Nonempty SimpKitEntry :=
 
 public meta def getOrBuildSimpKit (ref : IO.Ref (Option SimpKitEntry))
     (constNames : Array Name) (simprocName : Name) (post : Bool) :
-    MetaM (SimpTheorems × Simp.Simprocs) :=
-  withMEnv fun ev => do
-    let env := (← ev.cSt.get).env
-    let key := (env.header.mainModule, env.header.moduleNames.size)
-    if let some e ← ref.get then if e.key == key then return (e.thms, e.simprocs)
-    let thms ← arrFoldB constNames ({} : SimpTheorems)
-      (fun thms c => catchMeta thms (thms.addConst c)) ev
-    let simprocs ← catchMeta ({} : Simp.Simprocs) (({} : Simp.Simprocs).add simprocName post) ev
-    let entry : SimpKitEntry := { key, thms, simprocs }
-    ref.modifyGet fun
-      | some e =>
-        if e.key == key then ((e.thms, e.simprocs), some e) else ((thms, simprocs), some entry)
-      | none => ((thms, simprocs), some entry)
+    MetaM (SimpTheorems × Simp.Simprocs) := do
+  let env ← getEnv
+  let key := (env.header.mainModule, env.header.moduleNames.size)
+  if let some e ← ref.get then
+    if e.key == key then return (e.thms, e.simprocs)
+  let thms ← arrFoldMeta constNames ({} : SimpTheorems) addSimpConstNoAux
+  let simprocs ← ({} : Simp.Simprocs).add simprocName post
+  let entry : SimpKitEntry := { key, thms, simprocs }
+  ref.modifyGet fun
+    | some e =>
+      if e.key == key then ((e.thms, e.simprocs), some e) else ((thms, simprocs), some entry)
+    | none => ((thms, simprocs), some entry)
 
 public meta def runSimpKitGoal (mvar : MVarId) (ref : IO.Ref (Option SimpKitEntry))
     (constNames : Array Name) (simprocName : Name) (post : Bool) (maxSteps : Nat)
