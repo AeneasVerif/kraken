@@ -389,6 +389,30 @@ open LeanQbe.T.Examples.BRep.Ref
 @[expose] public def VkabAtotalCell3Slot (p : BitVec 64) : Mem 64 → Prop :=
   fun m => ∃ ws : List (BitVec 32), ws.length = 16 ∧ array (t := i32) p ws m
 
+/-- Owned 64-byte `BrepAtotalCadCell3` output record at `p` pinning all 9 regularized fields. -/
+@[expose] public def VkabAtotalCell3OutAt (p : BitVec 64) (c : AtotalCadCell3Model) :
+    Mem 64 → Prop :=
+  fun m =>
+    c.cellId < 2 ^ 32 ∧ c.baseId < 2 ^ 32 ∧ c.stackPos < 2 ^ 32 ∧
+    c.isSection < 2 ^ 32 ∧ c.inA < 2 ^ 32 ∧ c.inB < 2 ^ 32 ∧
+    c.keep3d < 2 ^ 32 ∧ c.inClosure < 2 ^ 32 ∧
+    ∃ ws : List (BitVec 32), ws.length = 16 ∧ array (t := i32) p ws m ∧
+      ws[0]? = some (BitVec.ofNat 32 c.cellId) ∧
+      ws[1]? = some (BitVec.ofNat 32 c.baseId) ∧
+      ws[2]? = some (BitVec.ofNat 32 c.stackPos) ∧
+      ws[3]? = some (BitVec.ofNat 32 c.isSection) ∧
+      ws[6]? = some (BitVec.ofNat 32 c.inA) ∧
+      ws[7]? = some (BitVec.ofNat 32 c.inB) ∧
+      ws[13]? = some (BitVec.ofNat 32 c.keep3d) ∧
+      ws[14]? = some (BitVec.ofNat 32 c.inClosure) ∧
+      ws[15]? = some c.flags
+
+/-- Owned contiguous array of 64-byte `BrepAtotalCadCell3` output records. -/
+@[expose] public def VkabAtotalCell3OutArrayAt (base : BitVec 64) :
+    List AtotalCadCell3Model → Mem 64 → Prop
+  | [] => emp
+  | c :: rest => VkabAtotalCell3OutAt base c ⋆ VkabAtotalCell3OutArrayAt (base + 64#64) rest
+
 /-- Owned mutable array of `n` `BrepAtotalCadCell3` slots. -/
 @[expose] public def VkabAtotalCell3Slots (base : BitVec 64) : Nat → Mem 64 → Prop
   | 0 => emp
@@ -431,6 +455,12 @@ open LeanQbe.T.Examples.BRep.Ref
         BitVec.ofNat 32 f.cellIn, BitVec.ofNat 32 f.cellOut, BitVec.ofInt 32 f.orient,
         BitVec.ofNat 32 f.uvLoopId, f.flags ] m
 
+/-- Owned contiguous array of 32-byte `BrepAtotalBndFace` records. -/
+@[expose] public def VkabAtotalBndFaceArrayAt (base : BitVec 64) :
+    List AtotalBndFaceModel → Mem 64 → Prop
+  | [] => emp
+  | f :: rest => VkabAtotalBndFaceAt base f ⋆ VkabAtotalBndFaceArrayAt (base + 32#64) rest
+
 /-- Owned 32-byte `BrepAtotalPinchTwin` at `p`. -/
 @[expose] public def VkabAtotalPinchTwinAt (p : BitVec 64) (t : AtotalPinchTwinModel) :
     Mem 64 → Prop :=
@@ -441,6 +471,12 @@ open LeanQbe.T.Examples.BRep.Ref
       [ BitVec.ofNat 32 t.branchId, BitVec.ofNat 32 t.slotIdx, BitVec.ofNat 32 t.sectorIdx,
         BitVec.ofNat 32 t.faceId, BitVec.ofNat 32 t.twinSlot, BitVec.ofNat 32 t.twinSec,
         BitVec.ofNat 32 t.shellPair, BitVec.ofInt 32 t.orient ] m
+
+/-- Owned contiguous array of 32-byte `BrepAtotalPinchTwin` records. -/
+@[expose] public def VkabAtotalPinchTwinArrayAt (base : BitVec 64) :
+    List AtotalPinchTwinModel → Mem 64 → Prop
+  | [] => emp
+  | t :: rest => VkabAtotalPinchTwinAt base t ⋆ VkabAtotalPinchTwinArrayAt (base + 32#64) rest
 
 /-- Owned array of `n` uninitialized 32-byte `8 × u32` slots. -/
 @[expose] public def VkabU32x8Slots (base : BitVec 64) : Nat → Mem 64 → Prop
@@ -791,6 +827,126 @@ public structure VkabShellCaps where
     array64 p [BitVec.ofNat 64 v.geomVertId, BitVec.ofInt 64 v.pt.xS,
                BitVec.ofInt 64 v.pt.yS, BitVec.ofInt 64 v.pt.zS] m
 
+/-- Owned contiguous array of 32-byte `BrepVkabStepVert` records. -/
+@[expose] public def VkabStepVertArrayAt (base : BitVec 64) :
+    List VkabStepVertModel → Mem 64 → Prop
+  | [] => emp
+  | v :: rest => VkabStepVertAt base v ⋆ VkabStepVertArrayAt (base + 32#64) rest
+
+/-- Owned 32-byte `BrepVkabStepCtrlPt` at `p`. -/
+@[expose] public def VkabStepCtrlPtAt (p : BitVec 64) (c : VkabStepCtrlPtModel) : Mem 64 → Prop :=
+  fun m =>
+    vkabInI64 c.pt.xS ∧ vkabInI64 c.pt.yS ∧ vkabInI64 c.pt.zS ∧ c.wS < 2 ^ 64 ∧
+    array64 p [BitVec.ofInt 64 c.pt.xS, BitVec.ofInt 64 c.pt.yS,
+               BitVec.ofInt 64 c.pt.zS, BitVec.ofNat 64 c.wS] m
+
+/-- Owned contiguous array of 32-byte `BrepVkabStepCtrlPt` records. -/
+@[expose] public def VkabStepCtrlPtArrayAt (base : BitVec 64) :
+    List VkabStepCtrlPtModel → Mem 64 → Prop
+  | [] => emp
+  | c :: rest => VkabStepCtrlPtAt base c ⋆ VkabStepCtrlPtArrayAt (base + 32#64) rest
+
+/-- Owned 16-byte `BrepVkabStepKnot` at `p`. -/
+@[expose] public def VkabStepKnotAt (p : BitVec 64) (k : VkabStepKnotModel) : Mem 64 → Prop :=
+  fun m =>
+    vkabInI64 k.uS ∧ k.mult < 2 ^ 64 ∧
+    array64 p [BitVec.ofInt 64 k.uS, BitVec.ofNat 64 k.mult] m
+
+/-- Owned contiguous array of 16-byte `BrepVkabStepKnot` records. -/
+@[expose] public def VkabStepKnotArrayAt (base : BitVec 64) :
+    List VkabStepKnotModel → Mem 64 → Prop
+  | [] => emp
+  | k :: rest => VkabStepKnotAt base k ⋆ VkabStepKnotArrayAt (base + 16#64) rest
+
+/-- Owned 16-byte `BrepVkabStepPt2` at `p`. -/
+@[expose] public def VkabStepPt2At (p : BitVec 64) (q : VkabStepPt2Model) : Mem 64 → Prop :=
+  fun m =>
+    vkabInI64 q.uS ∧ vkabInI64 q.vS ∧
+    array64 p [BitVec.ofInt 64 q.uS, BitVec.ofInt 64 q.vS] m
+
+/-- Owned contiguous array of 16-byte `BrepVkabStepPt2` records. -/
+@[expose] public def VkabStepPt2ArrayAt (base : BitVec 64) :
+    List VkabStepPt2Model → Mem 64 → Prop
+  | [] => emp
+  | q :: rest => VkabStepPt2At base q ⋆ VkabStepPt2ArrayAt (base + 16#64) rest
+
+/-- Owned 32-byte `BrepVkabStepPcurve` at `p`. -/
+@[expose] public def VkabStepPcurveAt (p : BitVec 64) (pc : VkabStepPcurveModel) : Mem 64 → Prop :=
+  fun m =>
+    pc.faceId < 2 ^ 32 ∧ pc.deg < 2 ^ 32 ∧ pc.ptStart < 2 ^ 32 ∧
+    pc.ptCnt < 2 ^ 32 ∧ pc.knotStart < 2 ^ 32 ∧ pc.knotCnt < 2 ^ 32 ∧
+    (array (t := i32) p
+       [ BitVec.ofNat 32 pc.faceId, BitVec.ofNat 32 pc.deg, BitVec.ofNat 32 pc.ptStart,
+         BitVec.ofNat 32 pc.ptCnt, BitVec.ofNat 32 pc.knotStart, BitVec.ofNat 32 pc.knotCnt ] ⋆
+     cell64 (p + 24#64) 0#64) m
+
+/-- Owned contiguous array of 32-byte `BrepVkabStepPcurve` records. -/
+@[expose] public def VkabStepPcurveArrayAt (base : BitVec 64) :
+    List VkabStepPcurveModel → Mem 64 → Prop
+  | [] => emp
+  | pc :: rest => VkabStepPcurveAt base pc ⋆ VkabStepPcurveArrayAt (base + 32#64) rest
+
+/-- Owned 144-byte `BrepVkabStepEdge` at `p`. -/
+@[expose] public def VkabStepEdgeAt (p : BitVec 64) (e : VkabStepEdgeModel) : Mem 64 → Prop :=
+  fun m =>
+    e.geomEdgeId < 2 ^ 32 ∧ e.curveKind < 2 ^ 32 ∧ e.vStart < 2 ^ 32 ∧ e.vEnd < 2 ^ 32 ∧
+    e.hePos < 2 ^ 32 ∧ e.heNeg < 2 ^ 32 ∧ e.bsDeg < 2 ^ 32 ∧ e.bsCtrlSt < 2 ^ 32 ∧
+    e.bsCtrlCnt < 2 ^ 32 ∧ e.bsKnotSt < 2 ^ 32 ∧ e.bsKnotCnt < 2 ^ 32 ∧
+    e.pcStart < 2 ^ 32 ∧ e.pcCnt < 2 ^ 32 ∧ e.param0S < 2 ^ 64 ∧ e.param1S < 2 ^ 64 ∧
+    vkabInI64 e.frame.orig.xS ∧ vkabInI64 e.frame.orig.yS ∧ vkabInI64 e.frame.orig.zS ∧
+    vkabInI64 e.frame.ax.xS ∧ vkabInI64 e.frame.ax.yS ∧ vkabInI64 e.frame.ax.zS ∧
+    vkabInI64 e.frame.refDir.xS ∧ vkabInI64 e.frame.refDir.yS ∧ vkabInI64 e.frame.refDir.zS ∧
+    (array (t := i32) p
+       [ BitVec.ofNat 32 e.geomEdgeId, BitVec.ofNat 32 e.curveKind,
+         BitVec.ofNat 32 e.vStart, BitVec.ofNat 32 e.vEnd,
+         BitVec.ofNat 32 e.hePos, BitVec.ofNat 32 e.heNeg,
+         BitVec.ofNat 32 e.bsDeg, BitVec.ofNat 32 e.bsCtrlSt, BitVec.ofNat 32 e.bsCtrlCnt,
+         BitVec.ofNat 32 e.bsKnotSt, BitVec.ofNat 32 e.bsKnotCnt,
+         BitVec.ofNat 32 e.pcStart, BitVec.ofNat 32 e.pcCnt, 0#32 ] ⋆
+     array64 (p + 56#64)
+       [ BitVec.ofInt 64 e.frame.orig.xS, BitVec.ofInt 64 e.frame.orig.yS,
+         BitVec.ofInt 64 e.frame.orig.zS, BitVec.ofInt 64 e.frame.ax.xS,
+         BitVec.ofInt 64 e.frame.ax.yS, BitVec.ofInt 64 e.frame.ax.zS,
+         BitVec.ofInt 64 e.frame.refDir.xS, BitVec.ofInt 64 e.frame.refDir.yS,
+         BitVec.ofInt 64 e.frame.refDir.zS, BitVec.ofNat 64 e.param0S,
+         BitVec.ofNat 64 e.param1S ]) m
+
+/-- Owned contiguous array of 144-byte `BrepVkabStepEdge` records. -/
+@[expose] public def VkabStepEdgeArrayAt (base : BitVec 64) :
+    List VkabStepEdgeModel → Mem 64 → Prop
+  | [] => emp
+  | e :: rest => VkabStepEdgeAt base e ⋆ VkabStepEdgeArrayAt (base + 144#64) rest
+
+/-- Owned 32-byte `BrepVkabStepHe` at `p`. -/
+@[expose] public def VkabStepHeAt (p : BitVec 64) (he : VkabStepHeModel) : Mem 64 → Prop :=
+  fun m =>
+    he.geomEdgeId < 2 ^ 32 ∧ he.sense < 2 ^ 32 ∧ he.loopId < 2 ^ 32 ∧ he.twin < 2 ^ 32 ∧
+    he.next < 2 ^ 32 ∧ he.prev < 2 ^ 32 ∧ he.shellId < 2 ^ 32 ∧
+    array (t := i32) p
+      [ BitVec.ofNat 32 he.geomEdgeId, BitVec.ofNat 32 he.sense, BitVec.ofNat 32 he.loopId,
+        BitVec.ofNat 32 he.twin, BitVec.ofNat 32 he.next, BitVec.ofNat 32 he.prev,
+        BitVec.ofNat 32 he.shellId, 0#32 ] m
+
+/-- Owned contiguous array of 32-byte `BrepVkabStepHe` records. -/
+@[expose] public def VkabStepHeArrayAt (base : BitVec 64) :
+    List VkabStepHeModel → Mem 64 → Prop
+  | [] => emp
+  | he :: rest => VkabStepHeAt base he ⋆ VkabStepHeArrayAt (base + 32#64) rest
+
+/-- Owned 16-byte `BrepVkabStepLoop` at `p`. -/
+@[expose] public def VkabStepLoopAt (p : BitVec 64) (lp : VkabStepLoopModel) : Mem 64 → Prop :=
+  fun m =>
+    lp.heStart < 2 ^ 32 ∧ lp.heCnt < 2 ^ 32 ∧ lp.isOuter < 2 ^ 32 ∧ lp.faceId < 2 ^ 32 ∧
+    array (t := i32) p
+      [ BitVec.ofNat 32 lp.heStart, BitVec.ofNat 32 lp.heCnt,
+        BitVec.ofNat 32 lp.isOuter, BitVec.ofNat 32 lp.faceId ] m
+
+/-- Owned contiguous array of 16-byte `BrepVkabStepLoop` records. -/
+@[expose] public def VkabStepLoopArrayAt (base : BitVec 64) :
+    List VkabStepLoopModel → Mem 64 → Prop
+  | [] => emp
+  | lp :: rest => VkabStepLoopAt base lp ⋆ VkabStepLoopArrayAt (base + 16#64) rest
+
 /-- Owned 128-byte `BrepVkabStepFace` at `p`. -/
 @[expose] public def VkabStepFaceAt (p : BitVec 64) (f : VkabStepFaceModel) : Mem 64 → Prop :=
   fun m =>
@@ -809,6 +965,94 @@ public structure VkabShellCaps where
          BitVec.ofInt 64 f.frame.refDir.xS, BitVec.ofInt 64 f.frame.refDir.yS,
          BitVec.ofInt 64 f.frame.refDir.zS, BitVec.ofNat 64 f.rMajorS,
          BitVec.ofNat 64 f.rMinorS, 0#64, 0#64 ]) m
+
+/-- Owned contiguous array of 128-byte `BrepVkabStepFace` records. -/
+@[expose] public def VkabStepFaceArrayAt (base : BitVec 64) :
+    List VkabStepFaceModel → Mem 64 → Prop
+  | [] => emp
+  | f :: rest => VkabStepFaceAt base f ⋆ VkabStepFaceArrayAt (base + 128#64) rest
+
+/-- Owned 32-byte `BrepVkabStepShell` at `p`. -/
+@[expose] public def VkabStepShellAt (p : BitVec 64) (sc : VkabStepShellModel) : Mem 64 → Prop :=
+  fun m =>
+    sc.shellId < 2 ^ 32 ∧ sc.solidId < 2 ^ 32 ∧ sc.isVoid < 2 ^ 32 ∧
+    sc.faceStart < 2 ^ 32 ∧ sc.faceCnt < 2 ^ 32 ∧
+    (array (t := i32) p
+       [ BitVec.ofNat 32 sc.shellId, BitVec.ofNat 32 sc.solidId, BitVec.ofNat 32 sc.isVoid,
+         BitVec.ofNat 32 sc.faceStart, BitVec.ofNat 32 sc.faceCnt, 0#32 ] ⋆
+     cell64 (p + 24#64) 0#64) m
+
+/-- Owned contiguous array of 32-byte `BrepVkabStepShell` records. -/
+@[expose] public def VkabStepShellArrayAt (base : BitVec 64) :
+    List VkabStepShellModel → Mem 64 → Prop
+  | [] => emp
+  | sc :: rest => VkabStepShellAt base sc ⋆ VkabStepShellArrayAt (base + 32#64) rest
+
+/-- Owned 16-byte `BrepVkabStepSolid` at `p`. -/
+@[expose] public def VkabStepSolidAt (p : BitVec 64) (so : VkabStepSolidModel) : Mem 64 → Prop :=
+  fun m =>
+    so.solidId < 2 ^ 32 ∧ so.shellStart < 2 ^ 32 ∧ so.shellCnt < 2 ^ 32 ∧
+    array (t := i32) p
+      [ BitVec.ofNat 32 so.solidId, BitVec.ofNat 32 so.shellStart,
+        BitVec.ofNat 32 so.shellCnt, 0#32 ] m
+
+/-- Owned contiguous array of 16-byte `BrepVkabStepSolid` records. -/
+@[expose] public def VkabStepSolidArrayAt (base : BitVec 64) :
+    List VkabStepSolidModel → Mem 64 → Prop
+  | [] => emp
+  | so :: rest => VkabStepSolidAt base so ⋆ VkabStepSolidArrayAt (base + 16#64) rest
+
+/-- Owned 192-byte `BrepVkabStepV3Desc` descriptor populated with exact pointers & counts. -/
+@[expose] public def VkabStepV3DescAt (descPtr dvp dcp dkp dp2p dpcp dep dhp dlp dfp dshp dsop :
+    BitVec 64) (h : VkabShellHdrModel) (stepFlags : Nat) : Mem 64 → Prop :=
+  array64 descPtr
+    [ dvp, BitVec.ofNat 64 h.nVerts, dcp, BitVec.ofNat 64 h.nCtrlPts,
+      dkp, BitVec.ofNat 64 h.nKnots, dp2p, BitVec.ofNat 64 h.nPcurvePts,
+      dpcp, BitVec.ofNat 64 h.nPcurves, dep, BitVec.ofNat 64 h.nEdges,
+      dhp, BitVec.ofNat 64 h.nHes, dlp, BitVec.ofNat 64 h.nLoops,
+      dfp, BitVec.ofNat 64 h.nFaces, dshp, BitVec.ofNat 64 h.nShells,
+      dsop, BitVec.ofNat 64 h.nSolids, BitVec.ofNat 64 stepFlags, 0#64 ]
+
+/-- Exact owned packed geometry output region written by `brep_vkab_pack_step_v3_geom`. -/
+@[expose] public def VkabStepV3PackedGeomAt (sbPtr : BitVec 64) (sh : VkabShellModel)
+    (R : Mem 64 → Prop) (m : Mem 64) : Prop :=
+  ∃ dvp dcp dkp dp2p dpcp dep : BitVec 64,
+    dvp ≠ 0#64 ∧ dep ≠ 0#64 ∧
+    (0 < sh.ctrlPts.length → dcp ≠ 0#64) ∧ (0 < sh.knots.length → dkp ≠ 0#64) ∧
+    (0 < sh.pcurvePts.length → dp2p ≠ 0#64) ∧ (0 < sh.pcurves.length → dpcp ≠ 0#64) ∧
+    loadVal m i64 sbPtr = some dvp ∧ loadVal m i64 (sbPtr + 16#64) = some dcp ∧
+    loadVal m i64 (sbPtr + 32#64) = some dkp ∧ loadVal m i64 (sbPtr + 48#64) = some dp2p ∧
+    loadVal m i64 (sbPtr + 64#64) = some dpcp ∧ loadVal m i64 (sbPtr + 80#64) = some dep ∧
+    (VkabStepVertArrayAt dvp (vkabPackStepV3Verts sh) ⋆
+     VkabStepCtrlPtArrayAt dcp sh.ctrlPts ⋆
+     VkabStepKnotArrayAt dkp sh.knots ⋆
+     VkabStepPt2ArrayAt dp2p sh.pcurvePts ⋆
+     VkabStepPcurveArrayAt dpcp sh.pcurves ⋆
+     VkabStepEdgeArrayAt dep (vkabPackStepV3Edges sh) ⋆ R) m
+
+/-- Exact owned packed `BrepStepV3Desc` + all 11 backing arrays written by
+`brep_vkab_pack_step_v3_desc` (directly implying Stage V4b `StepV3SceneLiveAt`). -/
+@[expose] public def VkabStepV3PackedSceneAt (descPtr : BitVec 64) (sh : VkabShellModel)
+    (stepFlags : Nat) : Mem 64 → Prop :=
+  fun m =>
+    ∃ dvp dcp dkp dp2p dpcp dep dhp dlp dfp dshp dsop : BitVec 64,
+      dvp ≠ 0#64 ∧ dep ≠ 0#64 ∧ dhp ≠ 0#64 ∧ dlp ≠ 0#64 ∧
+      dfp ≠ 0#64 ∧ dshp ≠ 0#64 ∧ dsop ≠ 0#64 ∧
+      (0 < sh.ctrlPts.length → dcp ≠ 0#64) ∧ (0 < sh.knots.length → dkp ≠ 0#64) ∧
+      (0 < sh.pcurvePts.length → dp2p ≠ 0#64) ∧ (0 < sh.pcurves.length → dpcp ≠ 0#64) ∧
+      (VkabStepVertArrayAt dvp (vkabPackStepV3Verts sh) ⋆
+       VkabStepCtrlPtArrayAt dcp sh.ctrlPts ⋆
+       VkabStepKnotArrayAt dkp sh.knots ⋆
+       VkabStepPt2ArrayAt dp2p sh.pcurvePts ⋆
+       VkabStepPcurveArrayAt dpcp sh.pcurves ⋆
+       VkabStepEdgeArrayAt dep (vkabPackStepV3Edges sh) ⋆
+       VkabStepHeArrayAt dhp sh.hes ⋆
+       VkabStepLoopArrayAt dlp sh.loops ⋆
+       VkabStepFaceArrayAt dfp (vkabPackStepV3Faces sh) ⋆
+       VkabStepShellArrayAt dshp sh.shells ⋆
+       VkabStepSolidArrayAt dsop sh.solids ⋆
+       VkabStepV3DescAt descPtr dvp dcp dkp dp2p dpcp dep dhp dlp dfp dshp dsop
+         sh.hdr stepFlags) m
 
 /-- Writable 128-byte `BrepVkabStepFace` slot at `p`. -/
 @[expose] public def VkabStepFaceSlot (p : BitVec 64) : Mem 64 → Prop :=
@@ -988,25 +1232,73 @@ public structure VkabShellCaps where
    VkabWord64Slots (outPtr + 16#64) 1 ⋆ cell64 (outPtr + 24#64) (BitVec.ofNat 64 nSec) ⋆
    VkabU32x8Slots twPtr twCap) m
 
-/-- Bundled postcondition for `brep_vkab_fast_build_cells_and_walls` (preserves frame `R`). -/
+/-- Bundled postcondition for `brep_vkab_fast_build_cells_and_walls` (exact arrays + `iff`). -/
 @[expose] public def VkabFastBuildPost (rc : BitVec 64) (outPtr cPtr poPtr bfPtr : BitVec 64)
     (solA solB : VkabSolidDescModel) (wits : List VkabCellWitnessModel)
-    (patches : List VkabPatchInModel) (op cCap pCap bCap : Nat) (R : Mem 64 → Prop)
+    (patches : List VkabPatchInModel) (scrPtr : BitVec 64)
+    (scrCap op nSurfsAll cCap pCap bCap : Nat) (R : Mem 64 → Prop)
     (m' : Mem 64) : Prop :=
+  (rc = BitVec.ofNat 64 vkabOk ↔
+    VkabFastBuildValid solA solB wits patches scrCap op nSurfsAll cCap pCap bCap) ∧
   (rc = BitVec.ofNat 64 vkabOk →
     let cells' := vkabFastBuildCells solA solB op wits
     let patches' := patches.map (vkabFastUpdatePatch cells')
     let bnd' := vkabFastExtractBnd cells' patches
-    ∃ Q' : Mem 64 → Prop,
-      (cell64 outPtr cPtr ⋆ cell64 (outPtr + 8#64) (BitVec.ofNat 64 cCap) ⋆
-       cell64 (outPtr + 16#64) poPtr ⋆ cell64 (outPtr + 24#64) (BitVec.ofNat 64 pCap) ⋆
-       cell64 (outPtr + 32#64) bfPtr ⋆ cell64 (outPtr + 40#64) (BitVec.ofNat 64 bCap) ⋆
-       cell64 (outPtr + 48#64) (BitVec.ofNat 64 bnd'.length) ⋆
-       cell64 (outPtr + 56#64) (BitVec.ofNat 64 (patches.length - bnd'.length)) ⋆
-       VkabQcsgCellArrayAt cPtr cells' ⋆ VkabQcsgPatchArrayAt poPtr patches' ⋆
-       VkabQcsgOutFaceArrayAt bfPtr bnd' ⋆ Q' ⋆ R) m') ∧
-  ((wits.length > cCap ∨ patches.length > pCap ∨ patches.length > bCap) →
-    rc ≠ BitVec.ofNat 64 vkabOk)
+    (cell64 outPtr cPtr ⋆ cell64 (outPtr + 8#64) (BitVec.ofNat 64 cCap) ⋆
+     cell64 (outPtr + 16#64) poPtr ⋆ cell64 (outPtr + 24#64) (BitVec.ofNat 64 pCap) ⋆
+     cell64 (outPtr + 32#64) bfPtr ⋆ cell64 (outPtr + 40#64) (BitVec.ofNat 64 bCap) ⋆
+     cell64 (outPtr + 48#64) (BitVec.ofNat 64 bnd'.length) ⋆
+     cell64 (outPtr + 56#64) (BitVec.ofNat 64 (patches.length - bnd'.length)) ⋆
+     VkabQcsgCellArrayAt cPtr cells' ⋆ VkabQcsgPatchArrayAt poPtr patches' ⋆
+     VkabQcsgOutFaceArrayAt bfPtr bnd' ⋆
+     VkabWord64Slots (bfPtr + BitVec.ofNat 64 (64 * bnd'.length))
+       (8 * (patches.length - bnd'.length)) ⋆
+     VkabWord64Slots scrPtr scrCap ⋆ R) m')
+
+/-- Bundled postcondition for `brep_vkab_decompose_branch_pinches` (exact twins + `iff` + `R`). -/
+@[expose] public def VkabDecomposePinchesPost (rc : BitVec 64) (sPtr outPtr twPtr : BitVec 64)
+    (cells : List AtotalCadCell3Model) (brs : List AtotalBranchModel)
+    (secs : List AtotalJetSectorModel) (twCap : Nat) (R : Mem 64 → Prop)
+    (m' : Mem 64) : Prop :=
+  (rc = BitVec.ofNat 64 vkabOk ↔ VkabDecomposePinchesValid cells brs secs twCap) ∧
+  (rc = BitVec.ofNat 64 vkabOk →
+    ∃ secs' : List AtotalJetSectorModel,
+      atotalSortAllBranchesAux secs brs = some secs' ∧
+      let twins' := vkabDecomposeAllPinches cells brs secs'
+      twins'.length ≤ twCap ∧
+      (∀ (b : Nat) (hb : b < brs.length),
+        let br := brs[b]'hb
+        AtotalPinchTwinsValid
+          (vkabDecomposeBranchPinch cells secs' b br.sectorFirst br.sectorDeg)) ∧
+      (VkabJetSectorArrayAt sPtr secs' ⋆
+       cell64 outPtr twPtr ⋆ cell64 (outPtr + 8#64) (BitVec.ofNat 64 twCap) ⋆
+       cell64 (outPtr + 16#64) (BitVec.ofNat 64 twins'.length) ⋆
+       cell64 (outPtr + 24#64) (BitVec.ofNat 64 secs.length) ⋆
+       VkabAtotalPinchTwinArrayAt twPtr twins' ⋆
+       VkabU32x8Slots (twPtr + BitVec.ofNat 64 (32 * twins'.length)) (twCap - twins'.length) ⋆
+       R) m')
+
+/-- Bundled postcondition for `brep_vkab_cad_escalate_regularize` (exact CAD outputs + `iff`). -/
+@[expose] public def VkabCadEscalatePost (rc : BitVec 64) (outPtr cPtr bfPtr scrPtr : BitVec 64)
+    (solA solB : VkabSolidDescModel) (base : List AtotalBaseCell2DModel)
+    (wits : List VkabCellWitnessModel) (adjs : List AtotalCadAdjModel)
+    (sheets : List AtotalSheetModel) (scrCap op cCap bCap : Nat) (R : Mem 64 → Prop)
+    (m' : Mem 64) : Prop :=
+  (rc = BitVec.ofNat 64 vkabOk ↔
+    VkabCadEscalateValid solA solB base wits adjs sheets scrCap op cCap bCap) ∧
+  (rc = BitVec.ofNat 64 vkabOk →
+    let cells3' := atotalRegularizeBool3D base (vkabCadInitCells solA solB base wits) adjs op
+    let bnd' := atotalExtractRegBoundary cells3' sheets
+    let nKill := vkabCadKilledLowCount base cells3'
+    cells3'.length = wits.length ∧ bnd'.length ≤ sheets.length ∧ nKill ≤ wits.length ∧
+    (cell64 outPtr cPtr ⋆ cell64 (outPtr + 8#64) (BitVec.ofNat 64 cCap) ⋆
+     cell64 (outPtr + 16#64) bfPtr ⋆ cell64 (outPtr + 24#64) (BitVec.ofNat 64 bCap) ⋆
+     cell64 (outPtr + 32#64) (BitVec.ofNat 64 bnd'.length) ⋆
+     cell64 (outPtr + 40#64) (BitVec.ofNat 64 nKill) ⋆
+     VkabAtotalCell3OutArrayAt cPtr cells3' ⋆
+     VkabAtotalBndFaceArrayAt bfPtr bnd' ⋆
+     VkabU32x8Slots (bfPtr + BitVec.ofNat 64 (32 * bnd'.length)) (sheets.length - bnd'.length) ⋆
+     VkabWord64Slots scrPtr scrCap ⋆ R) m')
 
 /-- Bundled owned StepV3 target region for `brep_vkab_pack_step_v3_desc`. -/
 @[expose] public def VkabStepV3TargetRegion (sbPtr descPtr : BitVec 64) (h : VkabShellHdrModel)
@@ -1306,8 +1598,8 @@ public structure VkabShellCaps where
         ∀ (rc : BitVec 64) (m' : Mem 64),
           (rc = BitVec.ofNat 64 vkabOk ∨ rc = BitVec.ofNat 64 vkabErrDegenerate ∨
            rc = BitVec.ofNat 64 vkabErrCapacity ∨ rc = BitVec.ofNat 64 vkabErrCertFail) →
-          VkabFastBuildPost rc outPtr cPtr poPtr bfPtr solA solB wits patches op cCap pCap bCap R
-            m' →
+          VkabFastBuildPost rc outPtr cPtr poPtr bfPtr solA solB wits patches scrPtr
+            scrCap op nSurfsAll cCap pCap bCap R m' →
           Q (rc, ()) m')
 
 /-- 17. `brep_vkab_decompose_branch_pinches`: sort branch rings & emit `2k`-sheet manifold twins. -/
@@ -1328,16 +1620,7 @@ public structure VkabShellCaps where
         ∀ (rc : BitVec 64) (m' : Mem 64),
           (rc = BitVec.ofNat 64 vkabOk ∨ rc = BitVec.ofNat 64 vkabErrCapacity ∨
            rc = BitVec.ofNat 64 vkabErrCertFail) →
-          (rc = BitVec.ofNat 64 vkabOk →
-            ∃ secs' : List AtotalJetSectorModel,
-              atotalSortAllBranchesAux secs brs = some secs' ∧
-              let twins' := atotalDecomposeAllPinches cells brs secs'
-              twins'.length ≤ twCap ∧
-              (VkabJetSectorArrayAt sPtr secs' ⋆
-               cell64 outPtr twPtr ⋆ cell64 (outPtr + 8#64) (BitVec.ofNat 64 twCap) ⋆
-               cell64 (outPtr + 16#64) (BitVec.ofNat 64 twins'.length) ⋆
-               cell64 (outPtr + 24#64) (BitVec.ofNat 64 secs.length) ⋆
-               VkabU32x8Slots twPtr twCap ⋆ R) m') →
+          VkabDecomposePinchesPost rc sPtr outPtr twPtr cells brs secs twCap R m' →
           Q (rc, ()) m')
 
 /-- 18. `brep_vkab_cad_escalate_regularize`: 3D Collins CAD escalation & Requicha regularizer. -/
@@ -1356,17 +1639,8 @@ public structure VkabShellCaps where
         ∀ (rc : BitVec 64) (m' : Mem 64),
           (rc = BitVec.ofNat 64 vkabOk ∨ rc = BitVec.ofNat 64 vkabErrDegenerate ∨
            rc = BitVec.ofNat 64 vkabErrCapacity ∨ rc = BitVec.ofNat 64 vkabErrCertFail) →
-          ((wits.length > cCap ∨ sheets.length > bCap) → rc ≠ BitVec.ofNat 64 vkabOk) →
-          (rc = BitVec.ofNat 64 vkabOk →
-            ∃ nBnd nKill : Nat,
-              nBnd ≤ sheets.length ∧ nKill ≤ wits.length ∧
-              (cell64 outPtr cPtr ⋆ cell64 (outPtr + 8#64) (BitVec.ofNat 64 cCap) ⋆
-               cell64 (outPtr + 16#64) bfPtr ⋆ cell64 (outPtr + 24#64) (BitVec.ofNat 64 bCap) ⋆
-               cell64 (outPtr + 32#64) (BitVec.ofNat 64 nBnd) ⋆
-               cell64 (outPtr + 40#64) (BitVec.ofNat 64 nKill) ⋆
-               VkabAtotalCell3Slots cPtr wits.length ⋆
-               VkabU32x8Slots bfPtr sheets.length ⋆
-               VkabWord64Slots scrPtr scrCap ⋆ R) m') →
+          VkabCadEscalatePost rc outPtr cPtr bfPtr scrPtr solA solB base wits adjs sheets
+            scrCap op cCap bCap R m' →
           Q (rc, ()) m')
 
 /-- 19. `brep_vkab_check_vertex_stars`: triple/high-valence vertex-star link balance (`∂(∂C)=0`). -/
@@ -1384,11 +1658,7 @@ public structure VkabShellCaps where
         VkabStarViewRoAt svPtr verts incids nBr m ∧
         ∀ rc : BitVec 64,
           (rc = BitVec.ofNat 64 vkabOk ∨ rc = BitVec.ofNat 64 vkabErrCertFail) →
-          (rc = BitVec.ofNat 64 vkabOk →
-            0 < cells.length ∧ cells.length ≤ atotalMaxCells ∧
-            0 < sheets.length ∧ sheets.length ≤ atotalMaxSheets ∧
-            verts.length ≤ atotalMaxVerts ∧ incids.length ≤ atotalMaxIncids ∧
-            verts.foldl (fun a v => a + v.incCount) 0 = incids.length) →
+          (rc = BitVec.ofNat 64 vkabOk ↔ VkabVertStarsOk cells sheets nBr verts incids) →
           Q (rc, ()) m)
 
 /-- 20. `brep_vkab_emit_toponames`: persistent `TopoName` emitter with `DIFF`/`WR5` parity. -/
@@ -1503,7 +1773,7 @@ public structure VkabShellCaps where
       let fits := sh.hdr.nVerts ≤ vCap ∧ sh.hdr.nCtrlPts ≤ cCap ∧ sh.hdr.nKnots ≤ kCap ∧
         sh.hdr.nPcurvePts ≤ p2Cap ∧ sh.hdr.nPcurves ≤ pcCap ∧ sh.hdr.nEdges ≤ eCap
       ∀ (rc : BitVec 64) (m' : Mem 64),
-        (fits → rc = BitVec.ofNat 64 vkabOk ∧ ∃ Q' : Mem 64 → Prop, (Q' ⋆ R) m') →
+        (fits → rc = BitVec.ofNat 64 vkabOk ∧ VkabStepV3PackedGeomAt sbPtr sh R m') →
         (¬ fits → rc = BitVec.ofNat 64 vkabErrCapacity ∧ m' = m) →
         Q (rc, ()) m'
 
@@ -1520,12 +1790,12 @@ public structure VkabShellCaps where
         ∀ (rc : BitVec 64) (m' : Mem 64),
           (rc = BitVec.ofNat 64 vkabOk ∨ rc = BitVec.ofNat 64 vkabErrCapacity ∨
            rc = BitVec.ofNat 64 vkabErrCertFail) →
-          (rc = BitVec.ofNat 64 vkabOk →
+          (rc = BitVec.ofNat 64 vkabOk ↔
             stepFlags.toNat ≤ vkabStepMaxFlags ∧ VkabShellWatertight sh ∧
             VkabShellCapsFit sh.hdr srcCaps ∧ VkabStepV3BufCapsFit sh.hdr dstCaps ∧
-            ∃ Q' : Mem 64 → Prop, (Q' ⋆ R) m') →
-          ((¬ VkabShellCapsFit sh.hdr srcCaps ∨ ¬ VkabStepV3BufCapsFit sh.hdr dstCaps) →
-            rc ≠ BitVec.ofNat 64 vkabOk) →
+            VkabShellConesOk sh stepFlags.toNat) →
+          (rc = BitVec.ofNat 64 vkabOk →
+            (VkabStepV3PackedSceneAt descPtr sh stepFlags.toNat ⋆ R) m') →
           Q (rc, ()) m')
 
 /-- Helper CPS stage-2 continuation for `brep_vkab_run_analytic_bool` (`TopoName` + `StepV3`). -/

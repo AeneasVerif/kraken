@@ -31,6 +31,9 @@ public import LeanQbe.T.Examples.BRep.Proofs.StepExportV3Unit
 import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolMath
 import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolUnit
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.MemLemmas
+import Kraken.Separation
 import Init.Omega
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
@@ -65,12 +68,15 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.BRep.Proofs
 
+open Std.ExtHashMap
 open LeanQbe.T
+open LeanQbe.T.FC
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.BRep.Src.StepExportV3
 open LeanQbe.T.Examples.BRep.Src.VKernelAnalyticBool
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Spec
+open scoped LeanQbe.T.FC
 
 /-! ## 1. Pure `V4a → V4b` Packing Map (`vkabShellToStepV3Scene`) & Contiguous Partition Helpers -/
 
@@ -582,6 +588,434 @@ public theorem vkab_boolean_step_valid_cpi {sh : VkabShellModel} {stepFlags : Na
   intro f hf hCo
   exact (hS.2.2.2.2.2.2.2.2.1 f hf).2.2.1 hCo
 
+/-! ## 2b. Heap-Level Shared-Witness `V4a → V4b` Packing Bridge -/
+
+private theorem vkab_ts_array64_load {base : BitVec 64} {ws : List (BitVec 64)} {i : Nat}
+    (hi : i < ws.length) {R : Mem 64 → Prop} {m : Mem 64} (hm : (array64 base ws ⋆ R) m) :
+    loadVal m i64 (base + BitVec.ofNat 64 (8 * i)) = some (ws[i]'hi) := by
+  induction ws generalizing base i R m with
+  | nil => simp at hi
+  | cons w rest ih =>
+    simp only [array64] at hm
+    cases i with
+    | zero =>
+      simp only [Nat.mul_zero, BitVec.add_zero, List.getElem_cons_zero]
+      exact loadVal_cell64 (fperm% hm : (cell64 base w ⋆ _) m)
+    | succ j =>
+      have hj : j < rest.length := by simp at hi; omega
+      have hA : base + 8#64 + BitVec.ofNat 64 (8 * j) = base + BitVec.ofNat 64 (8 * (j + 1)) := by
+        rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq; simp; omega
+      have hR := ih hj (fperm% hm : (array64 (base + 8#64) rest ⋆ _) m)
+      simpa [hA] using hR
+
+private theorem vkab_ts_array32_load {base : BitVec 64} {ws : List (BitVec 32)} {i : Nat}
+    (hi : i < ws.length) {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (array (t := i32) base ws ⋆ R) m) :
+    loadVal m i32 (base + BitVec.ofNat 64 (4 * i)) = some (ws[i]'hi) := by
+  induction ws generalizing base i R m with
+  | nil => simp at hi
+  | cons w rest ih =>
+    simp only [array] at hm
+    cases i with
+    | zero =>
+      simp only [Nat.mul_zero, BitVec.add_zero, List.getElem_cons_zero]
+      exact loadVal_cell (t := i32) (by decide) (fperm% hm : (cell (t := i32) base w ⋆ _) m)
+    | succ j =>
+      have hj : j < rest.length := by simp at hi; omega
+      have hA : base + 4#64 + BitVec.ofNat 64 (4 * j) = base + BitVec.ofNat 64 (4 * (j + 1)) := by
+        rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq; simp; omega
+      have hR := ih hj (fperm% hm : (array (t := i32) (base + 4#64) rest ⋆ _) m)
+      simpa [hA] using hR
+
+private theorem vkab_ts_list_elem {α β : Type} (stride : Nat)
+    (P : BitVec 64 → α → Mem 64 → Prop) (Q : BitVec 64 → β → Mem 64 → Prop) (f : α → β)
+    (Arr : BitVec 64 → List α → Mem 64 → Prop)
+    (hCons : ∀ base x rest,
+      Arr base (x :: rest) = (P base x ⋆ Arr (base + BitVec.ofNat 64 stride) rest))
+    (hOne : ∀ base x R m, (P base x ⋆ R) m → Q base (f x) m)
+    (base : BitVec 64) (xs : List α) {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (Arr base xs ⋆ R) m) :
+    ∀ (i : Nat) (hi : i < xs.length),
+      Q (base + BitVec.ofNat 64 (stride * i)) (f (xs[i]'hi)) m := by
+  induction xs generalizing base R m with
+  | nil => intro i hi; simp at hi
+  | cons x rest ih =>
+    intro i hi; rw [hCons] at hm
+    cases i with
+    | zero =>
+      simp only [Nat.mul_zero, BitVec.add_zero, List.getElem_cons_zero]
+      exact hOne base x _ m (fperm% hm)
+    | succ j =>
+      have hj : j < rest.length := by simp at hi; omega
+      have hA : base + BitVec.ofNat 64 stride + BitVec.ofNat 64 (stride * j) =
+          base + BitVec.ofNat 64 (stride * (j + 1)) := by
+        rw [BitVec.add_assoc]; congr 1
+        rw [← BitVec.ofNat_add, Nat.mul_succ, Nat.add_comm]
+      have hR := ih (base + BitVec.ofNat 64 stride) (fperm% hm) j hj
+      simpa [hA] using hR
+
+private theorem vkab_ts_add_assoc (p : BitVec 64) (a b : Nat) :
+    p + BitVec.ofNat 64 a + BitVec.ofNat 64 b = p + BitVec.ofNat 64 (a + b) := by
+  rw [BitVec.add_assoc]; congr 1; exact (BitVec.ofNat_add a b).symm
+
+private theorem vkab_ts_packVerts_eq {sh : VkabShellModel}
+    (hVertId : ∀ (i : Nat) (hi : i < sh.verts.length), (sh.verts[i]'hi).geomVertId = i) :
+    vkabPackStepV3Verts sh = sh.verts := by
+  apply List.ext_getElem (by simp [vkabPackStepV3Verts])
+  intro i h1 h2
+  simp only [vkabPackStepV3Verts, List.getElem_map, List.getElem_range]
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h2, Option.getD_some]
+  cases hv : sh.verts[i]'h2 with
+  | mk gid pt =>
+    have hg := hVertId i h2; rw [hv] at hg; dsimp only at hg; simp [hg]
+
+private theorem vkab_ts_packEdges_eq {sh : VkabShellModel} (hWt : VkabShellWatertight sh) :
+    vkabPackStepV3Edges sh = sh.edges := by
+  apply List.ext_getElem (by simp [vkabPackStepV3Edges])
+  intro i h1 h2
+  simp only [vkabPackStepV3Edges, List.getElem_map, List.getElem_range]
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h2, Option.getD_some]
+  have hg := (hWt.2.2.1 i h2).1
+  cases he : sh.edges[i]'h2 with
+  | mk gid ck vs ve hp hn bd bcs bcc bks bkc pcs pcc fr p0 p1 =>
+    rw [he] at hg; dsimp only at hg; simp [hg]
+
+private theorem vkab_ts_vec3_of_arr {p : BitVec 64} {v : VkabStepVec3Model}
+    {ws : List (BitVec 64)} {k : Nat} {R : Mem 64 → Prop} {m : Mem 64}
+    (hx : vkabInI64 v.xS) (hy : vkabInI64 v.yS) (hz : vkabInI64 v.zS)
+    (hk2 : k + 2 < ws.length)
+    (h0 : ws[k]'(by omega) = BitVec.ofInt 64 v.xS)
+    (h1 : ws[k + 1]'(by omega) = BitVec.ofInt 64 v.yS)
+    (h2 : ws[k + 2]'hk2 = BitVec.ofInt 64 v.zS)
+    (hm : (array64 p ws ⋆ R) m) :
+    StepV3Vec3At (p + BitVec.ofNat 64 (8 * k)) (vkabVec3ToStepV3 v) m := by
+  have l0 := vkab_ts_array64_load (i := k) (by omega) hm
+  have l1 := vkab_ts_array64_load (i := k + 1) (by omega) hm
+  have l2 := vkab_ts_array64_load (i := k + 2) hk2 hm
+  rw [h0] at l0; rw [h1] at l1; rw [h2] at l2
+  refine ⟨hx, hy, hz, l0, ?_, ?_⟩
+  · rw [vkab_ts_add_assoc p (8 * k) 8, show 8 * k + 8 = 8 * (k + 1) by omega]; exact l1
+  · rw [vkab_ts_add_assoc p (8 * k) 16, show 8 * k + 16 = 8 * (k + 2) by omega]; exact l2
+
+/-- **Heap-Level `V4a → V4b` Shared-Witness Packing Bridge:**
+The exact memory footprint `VkabStepV3PackedSceneAt descPtr sh stepFlags` written by Stage V4a
+`brep_vkab_pack_step_v3_desc` directly implies Stage V4b
+`StepV3SceneLiveAt descPtr (vkabShellToStepV3Scene sh stepFlags)` — so `brep_stepv3_export`
+consumes the C0 packer's output buffer in-place with zero marshaling gap! -/
+public theorem vkab_packed_desc_implies_stepV3SceneLiveAt
+    {descPtr : BitVec 64} {sh : VkabShellModel} {stepFlags : Nat} {m : Mem 64}
+    (hWt : VkabShellWatertight sh) (hFl : stepFlags ≤ stepV3MaxFlags)
+    (hVertId : ∀ (i : Nat) (hi : i < sh.verts.length), (sh.verts[i]'hi).geomVertId = i)
+    (hPack : VkabStepV3PackedSceneAt descPtr sh stepFlags m) :
+    StepV3SceneLiveAt descPtr (vkabShellToStepV3Scene sh stepFlags) m := by
+  rcases hWt.1 with ⟨_, hNVm, hLV, _, _, _, hNCm, hLC, hNKm, hLK, hNP2m, hLP2, hNPCm, hLPC,
+    _, hNEm, hLE, _, hNHm, _, hLH, _, hNLm, hLL, _, hNFm, hLF, _, hNShm, hLSh, _, hNSoM, hLSo,
+    _, _, _, _, _, _, _, _, _, _⟩
+  unfold vkabMaxCount at hNVm hNCm hNKm hNP2m hNPCm hNEm hNHm hNLm hNFm hNShm hNSoM
+  rcases hPack with ⟨dvp, dcp, dkp, dp2p, dpcp, dep, dhp, dlp, dfp, dshp, dsop,
+    hdvpNe, hdepNe, hdhpNe, hdlpNe, hdfpNe, hdshpNe, hdsopNe, hdcpNe, hdkpNe, hdp2pNe, hdpcpNe,
+    hAll⟩
+  rw [vkab_ts_packVerts_eq hVertId, vkab_ts_packEdges_eq hWt] at hAll
+  have hDesc : (VkabStepV3DescAt descPtr dvp dcp dkp dp2p dpcp dep dhp dlp dfp dshp dsop
+      sh.hdr stepFlags ⋆ _) m := fperm% hAll
+  have ld := fun (i : Nat) (hi : i < 24) => vkab_ts_array64_load (i := i) (by simp; omega) hDesc
+  have hV : StepV3VertArrayAt dvp (sh.verts.map vkabVertToStepV3) m := by
+    refine ⟨by simp; omega, fun i hi => ?_⟩
+    have hi' : i < sh.verts.length := by simpa using hi
+    have hE := vkab_ts_list_elem 32 VkabStepVertAt StepV3VertAt vkabVertToStepV3
+      VkabStepVertArrayAt (fun _ _ _ => rfl) (fun p v R mx hmx => by
+        obtain ⟨ma, mb, hu, hdj, ⟨hg, hx, hy, hz, ha⟩, hb⟩ := sep_iff.mp hmx
+        have hA : (array64 p _ ⋆ Eq mb) mx := sep_iff.mpr ⟨ma, mb, hu, hdj, ha, rfl⟩
+        have l0 := vkab_ts_array64_load (i := 0) (by simp) hA
+        have hv3 := vkab_ts_vec3_of_arr (k := 1) hx hy hz (by simp) rfl rfl rfl hA
+        exact ⟨hg, by simpa [vkabVertToStepV3] using l0, by simpa [vkabVertToStepV3] using hv3⟩)
+      dvp sh.verts (fperm% hAll) i hi'
+    simpa [List.getElem_map] using hE
+  have hC : StepV3CtrlPtArrayAt dcp (sh.ctrlPts.map vkabCtrlPtToStepV3) m := by
+    refine ⟨by simp; omega, fun i hi => ?_⟩
+    have hi' : i < sh.ctrlPts.length := by simpa using hi
+    have hE := vkab_ts_list_elem 32 VkabStepCtrlPtAt StepV3CtrlPtAt vkabCtrlPtToStepV3
+      VkabStepCtrlPtArrayAt (fun _ _ _ => rfl) (fun p c R mx hmx => by
+        obtain ⟨ma, mb, hu, hdj, ⟨hx, hy, hz, hw, ha⟩, hb⟩ := sep_iff.mp hmx
+        have hA : (array64 p _ ⋆ Eq mb) mx := sep_iff.mpr ⟨ma, mb, hu, hdj, ha, rfl⟩
+        have hv3 := vkab_ts_vec3_of_arr (k := 0) hx hy hz (by simp) rfl rfl rfl hA
+        have l3 := vkab_ts_array64_load (i := 3) (by simp) hA
+        exact ⟨hw, by simpa [vkabCtrlPtToStepV3] using hv3,
+          by simpa [vkabCtrlPtToStepV3] using l3⟩)
+      dcp sh.ctrlPts (fperm% hAll) i hi'
+    simpa [List.getElem_map] using hE
+  have hK : StepV3KnotArrayAt dkp (sh.knots.map vkabKnotToStepV3) m := by
+    refine ⟨by simp; omega, fun i hi => ?_⟩
+    have hi' : i < sh.knots.length := by simpa using hi
+    have hE := vkab_ts_list_elem 16 VkabStepKnotAt StepV3KnotAt vkabKnotToStepV3
+      VkabStepKnotArrayAt (fun _ _ _ => rfl) (fun p k R mx hmx => by
+        obtain ⟨ma, mb, hu, hdj, ⟨hu', hm', ha⟩, hb⟩ := sep_iff.mp hmx
+        have hA : (array64 p _ ⋆ Eq mb) mx := sep_iff.mpr ⟨ma, mb, hu, hdj, ha, rfl⟩
+        exact ⟨hu', hm',
+          by simpa [vkabKnotToStepV3] using vkab_ts_array64_load (i := 0) (by simp) hA,
+          by simpa [vkabKnotToStepV3] using vkab_ts_array64_load (i := 1) (by simp) hA⟩)
+      dkp sh.knots (fperm% hAll) i hi'
+    simpa [List.getElem_map] using hE
+  have hP2 : StepV3Pt2ArrayAt dp2p (sh.pcurvePts.map vkabPt2ToStepV3) m := by
+    refine ⟨by simp; omega, fun i hi => ?_⟩
+    have hi' : i < sh.pcurvePts.length := by simpa using hi
+    have hE := vkab_ts_list_elem 16 VkabStepPt2At StepV3Pt2At vkabPt2ToStepV3
+      VkabStepPt2ArrayAt (fun _ _ _ => rfl) (fun p q R mx hmx => by
+        obtain ⟨ma, mb, hu, hdj, ⟨hu', hv', ha⟩, hb⟩ := sep_iff.mp hmx
+        have hA : (array64 p _ ⋆ Eq mb) mx := sep_iff.mpr ⟨ma, mb, hu, hdj, ha, rfl⟩
+        exact ⟨hu', hv',
+          by simpa [vkabPt2ToStepV3] using vkab_ts_array64_load (i := 0) (by simp) hA,
+          by simpa [vkabPt2ToStepV3] using vkab_ts_array64_load (i := 1) (by simp) hA⟩)
+      dp2p sh.pcurvePts (fperm% hAll) i hi'
+    simpa [List.getElem_map] using hE
+  have hPc : StepV3PcurveArrayAt dpcp (sh.pcurves.map vkabPcurveToStepV3) m := by
+    refine ⟨by simp; omega, fun i hi => ?_⟩
+    have hi' : i < sh.pcurves.length := by simpa using hi
+    have hE := vkab_ts_list_elem 32 VkabStepPcurveAt StepV3PcurveAt vkabPcurveToStepV3
+      VkabStepPcurveArrayAt (fun _ _ _ => rfl) (fun p pc R mx hmx => by
+        obtain ⟨ma, mb, hu, hdj, ⟨b0, b1, b2, b3, b4, b5, ha⟩, hb⟩ := sep_iff.mp hmx
+        have hA : (array (t := i32) p _ ⋆ _) mx :=
+          fperm% (sep_iff.mpr ⟨ma, mb, hu, hdj, ha, rfl⟩ : ((array (t := i32) p _ ⋆ _) ⋆ Eq mb) mx)
+        exact ⟨b0, b1, b2, b3, b4, b5,
+          by simpa [vkabPcurveToStepV3] using vkab_ts_array32_load (i := 0) (by simp) hA,
+          by simpa [vkabPcurveToStepV3] using vkab_ts_array32_load (i := 1) (by simp) hA,
+          by simpa [vkabPcurveToStepV3] using vkab_ts_array32_load (i := 2) (by simp) hA,
+          by simpa [vkabPcurveToStepV3] using vkab_ts_array32_load (i := 3) (by simp) hA,
+          by simpa [vkabPcurveToStepV3] using vkab_ts_array32_load (i := 4) (by simp) hA,
+          by simpa [vkabPcurveToStepV3] using vkab_ts_array32_load (i := 5) (by simp) hA⟩)
+      dpcp sh.pcurves (fperm% hAll) i hi'
+    simpa [List.getElem_map] using hE
+  have hEd : StepV3EdgeArrayAt dep (sh.edges.map vkabEdgeToStepV3) m := by
+    refine ⟨by simp; omega, fun i hi => ?_⟩
+    have hi' : i < sh.edges.length := by simpa using hi
+    have hE := vkab_ts_list_elem 144 VkabStepEdgeAt StepV3EdgeAt vkabEdgeToStepV3
+      VkabStepEdgeArrayAt (fun _ _ _ => rfl) (fun p e R mx hmx => by
+        obtain ⟨ma, mb, hu, hdj, ⟨b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14,
+          x0, x1, x2, x3, x4, x5, x6, x7, x8, ha⟩, hb⟩ := sep_iff.mp hmx
+        have hPair : ((array (t := i32) p _ ⋆ array64 (p + 56#64) _) ⋆ Eq mb) mx :=
+          sep_iff.mpr ⟨ma, mb, hu, hdj, ha, rfl⟩
+        have h32 : (array (t := i32) p _ ⋆ _) mx := fperm% hPair
+        have h64 : (array64 (p + 56#64) _ ⋆ _) mx := fperm% hPair
+        have hFr : StepV3FrameAt (p + 56#64) (vkabFrameToStepV3 e.frame) mx :=
+          ⟨by simpa [vkabFrameToStepV3] using
+             vkab_ts_vec3_of_arr (k := 0) x0 x1 x2 (by simp) rfl rfl rfl h64,
+           by simpa [vkabFrameToStepV3, vkab_ts_add_assoc] using
+             vkab_ts_vec3_of_arr (k := 3) x3 x4 x5 (by simp) rfl rfl rfl h64,
+           by simpa [vkabFrameToStepV3, vkab_ts_add_assoc] using
+             vkab_ts_vec3_of_arr (k := 6) x6 x7 x8 (by simp) rfl rfl rfl h64⟩
+        exact ⟨b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14,
+          by simpa [vkabEdgeToStepV3] using vkab_ts_array32_load (i := 0) (by simp) h32,
+          by simpa [vkabEdgeToStepV3] using vkab_ts_array32_load (i := 1) (by simp) h32,
+          by simpa [vkabEdgeToStepV3] using vkab_ts_array32_load (i := 2) (by simp) h32,
+          by simpa [vkabEdgeToStepV3] using vkab_ts_array32_load (i := 3) (by simp) h32,
+          by simpa [vkabEdgeToStepV3] using vkab_ts_array32_load (i := 4) (by simp) h32,
+          by simpa [vkabEdgeToStepV3] using vkab_ts_array32_load (i := 5) (by simp) h32,
+          by simpa [vkabEdgeToStepV3] using vkab_ts_array32_load (i := 6) (by simp) h32,
+          by simpa [vkabEdgeToStepV3] using vkab_ts_array32_load (i := 7) (by simp) h32,
+          by simpa [vkabEdgeToStepV3] using vkab_ts_array32_load (i := 8) (by simp) h32,
+          by simpa [vkabEdgeToStepV3] using vkab_ts_array32_load (i := 9) (by simp) h32,
+          by simpa [vkabEdgeToStepV3] using vkab_ts_array32_load (i := 10) (by simp) h32,
+          by simpa [vkabEdgeToStepV3] using vkab_ts_array32_load (i := 11) (by simp) h32,
+          by simpa [vkabEdgeToStepV3] using vkab_ts_array32_load (i := 12) (by simp) h32, hFr,
+          by simpa [vkabEdgeToStepV3, vkab_ts_add_assoc] using
+            vkab_ts_array64_load (i := 9) (by simp) h64,
+          by simpa [vkabEdgeToStepV3, vkab_ts_add_assoc] using
+            vkab_ts_array64_load (i := 10) (by simp) h64⟩)
+      dep sh.edges (fperm% hAll) i hi'
+    simpa [List.getElem_map] using hE
+  have hHe : StepV3HeArrayAt dhp (sh.hes.map vkabHeToStepV3) m := by
+    refine ⟨by simp; omega, fun i hi => ?_⟩
+    have hi' : i < sh.hes.length := by simpa using hi
+    have hE := vkab_ts_list_elem 32 VkabStepHeAt StepV3HeAt vkabHeToStepV3
+      VkabStepHeArrayAt (fun _ _ _ => rfl) (fun p h R mx hmx => by
+        obtain ⟨ma, mb, hu, hdj, ⟨b0, b1, b2, b3, b4, b5, b6, ha⟩, hb⟩ := sep_iff.mp hmx
+        have hA : (array (t := i32) p _ ⋆ Eq mb) mx := sep_iff.mpr ⟨ma, mb, hu, hdj, ha, rfl⟩
+        exact ⟨b0, b1, b2, b3, b4, b5, b6,
+          by simpa [vkabHeToStepV3] using vkab_ts_array32_load (i := 0) (by simp) hA,
+          by simpa [vkabHeToStepV3] using vkab_ts_array32_load (i := 1) (by simp) hA,
+          by simpa [vkabHeToStepV3] using vkab_ts_array32_load (i := 2) (by simp) hA,
+          by simpa [vkabHeToStepV3] using vkab_ts_array32_load (i := 3) (by simp) hA,
+          by simpa [vkabHeToStepV3] using vkab_ts_array32_load (i := 4) (by simp) hA,
+          by simpa [vkabHeToStepV3] using vkab_ts_array32_load (i := 5) (by simp) hA,
+          by simpa [vkabHeToStepV3] using vkab_ts_array32_load (i := 6) (by simp) hA⟩)
+      dhp sh.hes (fperm% hAll) i hi'
+    simpa [List.getElem_map] using hE
+  have hLp : StepV3LoopArrayAt dlp (sh.loops.map vkabLoopToStepV3) m := by
+    refine ⟨by simp; omega, fun i hi => ?_⟩
+    have hi' : i < sh.loops.length := by simpa using hi
+    have hE := vkab_ts_list_elem 16 VkabStepLoopAt StepV3LoopAt vkabLoopToStepV3
+      VkabStepLoopArrayAt (fun _ _ _ => rfl) (fun p lp R mx hmx => by
+        obtain ⟨ma, mb, hu, hdj, ⟨b0, b1, b2, b3, ha⟩, hb⟩ := sep_iff.mp hmx
+        have hA : (array (t := i32) p _ ⋆ Eq mb) mx := sep_iff.mpr ⟨ma, mb, hu, hdj, ha, rfl⟩
+        exact ⟨b0, b1, b2, b3,
+          by simpa [vkabLoopToStepV3] using vkab_ts_array32_load (i := 0) (by simp) hA,
+          by simpa [vkabLoopToStepV3] using vkab_ts_array32_load (i := 1) (by simp) hA,
+          by simpa [vkabLoopToStepV3] using vkab_ts_array32_load (i := 2) (by simp) hA,
+          by simpa [vkabLoopToStepV3] using vkab_ts_array32_load (i := 3) (by simp) hA⟩)
+      dlp sh.loops (fperm% hAll) i hi'
+    simpa [List.getElem_map] using hE
+  let fMap : VkabStepFaceModel → StepV3FaceModel := fun df =>
+    ⟨df.faceId, df.shellId, df.surfKind, df.orient, df.loopStart, df.loopCnt,
+     vkabFrameToStepV3 df.frame, df.rMajorS, df.rMinorS⟩
+  have hFc : StepV3FaceArrayAt dfp ((List.range sh.faces.length).map (vkabFaceToStepV3 sh)) m := by
+    refine ⟨by simp; omega, fun i hi => ?_⟩
+    have hi' : i < (vkabPackStepV3Faces sh).length := by simp [vkabPackStepV3Faces]; simpa using hi
+    have hE := vkab_ts_list_elem 128 VkabStepFaceAt StepV3FaceAt fMap
+      VkabStepFaceArrayAt (fun _ _ _ => rfl) (fun p df R mx hmx => by
+        obtain ⟨ma, mb, hu, hdj, ⟨b0, b1, b2, b3, b4, b5, b6, b7,
+          x0, x1, x2, x3, x4, x5, x6, x7, x8, ha⟩, hb⟩ := sep_iff.mp hmx
+        have hPair : ((array (t := i32) p _ ⋆ array64 (p + 24#64) _) ⋆ Eq mb) mx :=
+          sep_iff.mpr ⟨ma, mb, hu, hdj, ha, rfl⟩
+        have h32 : (array (t := i32) p _ ⋆ _) mx := fperm% hPair
+        have h64 : (array64 (p + 24#64) _ ⋆ _) mx := fperm% hPair
+        have hFr : StepV3FrameAt (p + 24#64) (vkabFrameToStepV3 df.frame) mx :=
+          ⟨by simpa [vkabFrameToStepV3] using
+             vkab_ts_vec3_of_arr (k := 0) x0 x1 x2 (by simp) rfl rfl rfl h64,
+           by simpa [vkabFrameToStepV3, vkab_ts_add_assoc] using
+             vkab_ts_vec3_of_arr (k := 3) x3 x4 x5 (by simp) rfl rfl rfl h64,
+           by simpa [vkabFrameToStepV3, vkab_ts_add_assoc] using
+             vkab_ts_vec3_of_arr (k := 6) x6 x7 x8 (by simp) rfl rfl rfl h64⟩
+        exact ⟨b0, b1, b2, b3, b4, b5, b6, b7,
+          by simpa [fMap] using vkab_ts_array32_load (i := 0) (by simp) h32,
+          by simpa [fMap] using vkab_ts_array32_load (i := 1) (by simp) h32,
+          by simpa [fMap] using vkab_ts_array32_load (i := 2) (by simp) h32,
+          by simpa [fMap] using vkab_ts_array32_load (i := 3) (by simp) h32,
+          by simpa [fMap] using vkab_ts_array32_load (i := 4) (by simp) h32,
+          by simpa [fMap] using vkab_ts_array32_load (i := 5) (by simp) h32, hFr,
+          by simpa [fMap, vkab_ts_add_assoc] using vkab_ts_array64_load (i := 9) (by simp) h64,
+          by simpa [fMap, vkab_ts_add_assoc] using vkab_ts_array64_load (i := 10) (by simp) h64⟩)
+      dfp (vkabPackStepV3Faces sh) (fperm% hAll) i hi'
+    simpa [vkabPackStepV3Faces, vkabFaceToStepV3, fMap, List.getElem_map, List.getElem_range]
+      using hE
+  have hSh : StepV3ShellArrayAt dshp (sh.shells.map vkabShellRecToStepV3) m := by
+    refine ⟨by simp; omega, fun i hi => ?_⟩
+    have hi' : i < sh.shells.length := by simpa using hi
+    have hE := vkab_ts_list_elem 32 VkabStepShellAt StepV3ShellAt vkabShellRecToStepV3
+      VkabStepShellArrayAt (fun _ _ _ => rfl) (fun p sc R mx hmx => by
+        obtain ⟨ma, mb, hu, hdj, ⟨b0, b1, b2, b3, b4, ha⟩, hb⟩ := sep_iff.mp hmx
+        have hA : (array (t := i32) p _ ⋆ _) mx :=
+          fperm% (sep_iff.mpr ⟨ma, mb, hu, hdj, ha, rfl⟩ : ((array (t := i32) p _ ⋆ _) ⋆ Eq mb) mx)
+        exact ⟨b0, b1, b2, b3, b4,
+          by simpa [vkabShellRecToStepV3] using vkab_ts_array32_load (i := 0) (by simp) hA,
+          by simpa [vkabShellRecToStepV3] using vkab_ts_array32_load (i := 1) (by simp) hA,
+          by simpa [vkabShellRecToStepV3] using vkab_ts_array32_load (i := 2) (by simp) hA,
+          by simpa [vkabShellRecToStepV3] using vkab_ts_array32_load (i := 3) (by simp) hA,
+          by simpa [vkabShellRecToStepV3] using vkab_ts_array32_load (i := 4) (by simp) hA⟩)
+      dshp sh.shells (fperm% hAll) i hi'
+    simpa [List.getElem_map] using hE
+  have hSo : StepV3SolidArrayAt dsop (sh.solids.map vkabSolidToStepV3) m := by
+    refine ⟨by simp; omega, fun i hi => ?_⟩
+    have hi' : i < sh.solids.length := by simpa using hi
+    have hE := vkab_ts_list_elem 16 VkabStepSolidAt StepV3SolidAt vkabSolidToStepV3
+      VkabStepSolidArrayAt (fun _ _ _ => rfl) (fun p so R mx hmx => by
+        obtain ⟨ma, mb, hu, hdj, ⟨b0, b1, b2, ha⟩, hb⟩ := sep_iff.mp hmx
+        have hA : (array (t := i32) p _ ⋆ Eq mb) mx := sep_iff.mpr ⟨ma, mb, hu, hdj, ha, rfl⟩
+        exact ⟨b0, b1, b2,
+          by simpa [vkabSolidToStepV3] using vkab_ts_array32_load (i := 0) (by simp) hA,
+          by simpa [vkabSolidToStepV3] using vkab_ts_array32_load (i := 1) (by simp) hA,
+          by simpa [vkabSolidToStepV3] using vkab_ts_array32_load (i := 2) (by simp) hA⟩)
+      dsop sh.solids (fperm% hAll) i hi'
+    simpa [List.getElem_map] using hE
+  refine ⟨⟨by simp [vkabShellToStepV3Scene]; unfold stepV3MaxFlags at hFl; omega,
+    by simp [vkabShellToStepV3Scene]; omega, by simp [vkabShellToStepV3Scene]; omega,
+    by simp [vkabShellToStepV3Scene]; omega, by simp [vkabShellToStepV3Scene]; omega,
+    by simp [vkabShellToStepV3Scene]; omega, by simp [vkabShellToStepV3Scene]; omega,
+    by simp [vkabShellToStepV3Scene]; omega, by simp [vkabShellToStepV3Scene]; omega,
+    by simp [vkabShellToStepV3Scene]; omega, by simp [vkabShellToStepV3Scene]; omega,
+    by simp [vkabShellToStepV3Scene]; omega,
+    dvp, dcp, dkp, dp2p, dpcp, dep, dhp, dlp, dfp, dshp, dsop,
+    by simpa using ld 0 (by decide), by simpa [vkabShellToStepV3Scene, hLV] using ld 1 (by decide),
+    by simpa using ld 2 (by decide), by simpa [vkabShellToStepV3Scene, hLC] using ld 3 (by decide),
+    by simpa using ld 4 (by decide), by simpa [vkabShellToStepV3Scene, hLK] using ld 5 (by decide),
+    by simpa using ld 6 (by decide), by simpa [vkabShellToStepV3Scene, hLP2] using ld 7 (by decide),
+    by simpa using ld 8 (by decide), by simpa [vkabShellToStepV3Scene, hLPC] using ld 9 (by decide),
+    by simpa using ld 10 (by decide),
+    by simpa [vkabShellToStepV3Scene, hLE] using ld 11 (by decide),
+    by simpa using ld 12 (by decide),
+    by simpa [vkabShellToStepV3Scene, hLH] using ld 13 (by decide),
+    by simpa using ld 14 (by decide),
+    by simpa [vkabShellToStepV3Scene, hLL] using ld 15 (by decide),
+    by simpa using ld 16 (by decide),
+    by simpa [vkabShellToStepV3Scene, hLF] using ld 17 (by decide),
+    by simpa using ld 18 (by decide),
+    by simpa [vkabShellToStepV3Scene, hLSh] using ld 19 (by decide),
+    by simpa using ld 20 (by decide),
+    by simpa [vkabShellToStepV3Scene, hLSo] using ld 21 (by decide),
+    by simpa [vkabShellToStepV3Scene] using ld 22 (by decide),
+    fun _ => hV, fun _ => hC, fun _ => hK, fun _ => hP2, fun _ => hPc, fun _ => hEd,
+    fun _ => hHe, fun _ => hLp, fun _ => hFc, fun _ => hSh, fun _ => hSo⟩,
+   ⟨dvp, dcp, dkp, dp2p, dpcp, dep, dhp, dlp, dfp, dshp, dsop,
+    by simpa using ld 0 (by decide), hdvpNe,
+    by simpa using ld 2 (by decide), fun h => hdcpNe (by simpa [vkabShellToStepV3Scene] using h),
+    by simpa using ld 4 (by decide), fun h => hdkpNe (by simpa [vkabShellToStepV3Scene] using h),
+    by simpa using ld 6 (by decide), fun h => hdp2pNe (by simpa [vkabShellToStepV3Scene] using h),
+    by simpa using ld 8 (by decide), fun h => hdpcpNe (by simpa [vkabShellToStepV3Scene] using h),
+    by simpa using ld 10 (by decide), hdepNe,
+    by simpa using ld 12 (by decide), hdhpNe,
+    by simpa using ld 14 (by decide), hdlpNe,
+    by simpa using ld 16 (by decide), hdfpNe,
+    by simpa using ld 18 (by decide), hdshpNe,
+    by simpa using ld 20 (by decide), hdsopNe⟩⟩
+
+/-- **Shared-Witness `V4a → V4b` C0 Spec Composition Theorem:**
+Threads ONE concrete `VkabShellModel sh` across Stage V4a `brep_vkab_pack_step_v3_desc` and
+Stage V4b `brep_stepv3_export`: whenever the packer succeeds (`rc = 1#64`) with a disjoint output
+buffer `region bufPtr capBv.toNat ⋆ cell64 outLenPtr oldLen ⋆ R` fitting `stepV3ExportBytes sc`,
+the resulting post-pack heap `m1` directly satisfies `brepStepV3ExportSpec` for
+`sc := vkabShellToStepV3Scene sh stepFlags`, yielding `rc = 1#64 ∨ rc = 6#64` (ruling out
+`rc = 5#64`; on `rc = 1#64` exact `stepV3ExportBytes sc` with `StepV3SceneValid sc` and
+`StepV3SceneLiveAt`; on `rc = 6#64`, `¬ (StepV3SceneLiveAt descPtr sc ⋆ ...)` on `m2`). -/
+public theorem vkab_shared_witness_pack_to_stepv3_export
+    {descPtr bufPtr capBv outLenPtr oldLen : BitVec 64}
+    {sh : VkabShellModel} {stepFlags : Nat} {R : Mem 64 → Prop} {m1 : Mem 64}
+    (hDescNe : descPtr ≠ 0#64) (hBufNe : bufPtr ≠ 0#64) (hOutNe : outLenPtr ≠ 0#64)
+    (hWt : VkabShellWatertight sh) (hFl : stepFlags ≤ stepV3MaxFlags)
+    (hGeom : VkabShellStepGeomReady sh stepFlags)
+    (hCapLe : capBv.toNat ≤ stepV3MaxCap)
+    (hFit : (stepV3ExportBytes (vkabShellToStepV3Scene sh stepFlags)).length ≤ capBv.toNat)
+    (hm1 : (VkabStepV3PackedSceneAt descPtr sh stepFlags ⋆
+      region bufPtr capBv.toNat ⋆ cell64 outLenPtr oldLen ⋆ R) m1) :
+    let sc := vkabShellToStepV3Scene sh stepFlags
+    brepStepV3ExportSpec (descPtr, bufPtr, capBv, outLenPtr, ()) m1
+      (fun (rc, ()) m2 =>
+        (rc = 1#64 ∨ rc = 6#64) ∧
+        (rc = 1#64 →
+          StepV3SceneValid sc ∧
+          (bytes bufPtr (stepV3ExportBytes sc) ⋆
+            region (bufPtr + BitVec.ofNat 64 (stepV3ExportBytes sc).length)
+              (capBv.toNat - (stepV3ExportBytes sc).length) ⋆
+            cell64 outLenPtr (BitVec.ofNat 64 (stepV3ExportBytes sc).length) ⋆
+            StepV3SceneLiveAt descPtr sc ⋆ R) m2) ∧
+        (rc = 6#64 →
+          ¬ (StepV3SceneLiveAt descPtr sc ⋆
+              (region bufPtr capBv.toNat ⋆ cell64 outLenPtr 0#64 ⋆ R)) m2))
+      (fun _ _ _ _ => False) := by
+  let sc := vkabShellToStepV3Scene sh stepFlags
+  have hScValid : StepV3SceneValid sc := vkab_pack_to_stepv3_scene_valid hWt hFl hGeom
+  have hLive : (StepV3SceneLiveAt descPtr sc ⋆
+      (region bufPtr capBv.toNat ⋆ cell64 outLenPtr oldLen ⋆ R)) m1 :=
+    sep_mono (fun _ h => vkab_packed_desc_implies_stepV3SceneLiveAt hWt hFl hGeom.1 h)
+      (fperm% hm1 : (VkabStepV3PackedSceneAt descPtr sh stepFlags ⋆
+        (region bufPtr capBv.toNat ⋆ cell64 outLenPtr oldLen ⋆ R)) m1)
+  have hAt : (region bufPtr capBv.toNat ⋆ cell64 outLenPtr oldLen ⋆
+      StepV3SceneAt descPtr sc ⋆ R) m1 := by
+    have h1 : (StepV3SceneAt descPtr sc ⋆
+        (region bufPtr capBv.toNat ⋆ cell64 outLenPtr oldLen ⋆ R)) m1 :=
+      sep_mono (fun _ (h : StepV3SceneLiveAt descPtr sc _) => h.1) hLive
+    fperm h1
+  refine Or.inr (Or.inr ⟨hOutNe, hDescNe, hBufNe, sc, oldLen, R, hAt,
+    fun rc m2 hRng hOk hCap hFail => ?_⟩)
+  rcases hRng with rfl | rfl | rfl
+  · obtain ⟨_, _, _, hM2⟩ := hOk rfl
+    exact ⟨Or.inl rfl, fun _ => ⟨hScValid, hM2⟩, fun h => absurd h (by decide)⟩
+  · exfalso; obtain ⟨hBad, _⟩ := hCap rfl; rcases hBad with h1 | ⟨_, h2⟩
+    · omega
+    · dsimp only [sc] at h2; omega
+  · obtain ⟨_, hBad, _⟩ := hFail rfl
+    rcases hBad with hN | hNL
+    · exact absurd hScValid hN
+    · exact ⟨Or.inr rfl, fun h => absurd h (by decide), fun _ => hNL⟩
+
 /-! ## 3. Exact Requicha `Set3` Regularized Semantics, Totality, Watertightness, & `TopoName` -/
 
 /-- **Flagship Exact Requicha `Set3` Regularized Semantics (Bundle: `V3 + T2a + T2b + V4a`)**:
@@ -953,6 +1387,8 @@ public theorem vkernel_total_analytic_boolean_soundness
 #assert_std3 vkab_pack_to_stepv3_scene_valid
 #assert_std3 vkab_boolean_step_valid
 #assert_std3 vkab_boolean_step_valid_cpi
+#assert_std3 vkab_packed_desc_implies_stepV3SceneLiveAt
+#assert_std3 vkab_shared_witness_pack_to_stepv3_export
 #assert_std3 vkab_boolean_set3_sound
 #assert_std3 vkab_boolean_watertight
 #assert_std3 vkab_boolean_total_conditional

@@ -417,6 +417,7 @@ public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelPoly.Meta
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelPoly.SBatch00
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelPoly.SBatch01
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelPoly.SBatch02
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelSoundness
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepXformProd
 public import LeanQbe.T.Examples.BRep.Arm64.NativeValidMap2DCert
 public import LeanQbe.T.Examples.BRep.Query.Arm64.NativeCad2DCert

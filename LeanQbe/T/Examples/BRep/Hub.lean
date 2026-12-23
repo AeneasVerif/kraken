@@ -163,6 +163,7 @@ public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgRatPolyWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgRealWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgWpBase
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolCadAux
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolCadWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolClassWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolCoreWp
@@ -170,10 +171,14 @@ public import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolFastWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolGradWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolJetWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolMath
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolPackGeomWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolPackWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolPinchWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolShellWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolStarWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolUnit
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiBigIntWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDcel2Wp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDcelWp

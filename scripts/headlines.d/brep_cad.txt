@@ -867,11 +867,11 @@ LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExportV3 LeanQbe.T.Examples.BRep.Amd
 # Stage V4a: Dual-Arch Verified Total 3D Curved Analytic Boolean Engine
 # (NativeBRepVKernelAnalyticBool, 26 pure-GPR fns / 18 exports, Amd64 17,403 B + Arm64 13,016 B,
 # 0 relocations) + End-to-End Compositional V2+V3+T2a+T2b+V4a+V4b Soundness
-# (VKernelTotalSoundness.lean). All 58 headlines below (14 Math + 7 VKernelTotalSoundness +
-# 26 WP + 10 SegCert/NonVac/Unit + Amd64 brepVkAbImg_ok) are verified audit_axioms --strict-std3
-# bad=0 (0 unsafe, <= std3); Arm64.NativeBRepVKernelAnalyticBool.brepVkAbImg_ok and both
-# {Amd64,Arm64}.NativeBRepVKernelAnalyticBool.brepVkAbReal carry passing in-file #assert_std3 +
-# #print axioms <= std3.
+# (VKernelTotalSoundness.lean). All 60 headlines below (14 Math + 9 VKernelTotalSoundness +
+# 26 Tier-1 WP + 10 SegCert/NonVac/Unit + Amd64 brepVkAbImg_ok) are verified audit_axioms
+# --strict-std3 bad=0 (0 unsafe, <= std3); Arm64.NativeBRepVKernelAnalyticBool.brepVkAbImg_ok
+# and both {Amd64,Arm64}.NativeBRepVKernelAnalyticBool.brepVkAbReal carry passing in-file
+# #assert_std3 + #print axioms <= std3.
 LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolMath LeanQbe.T.Examples.BRep.Proofs.vkab_umul64_hi_exact
 LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolMath LeanQbe.T.Examples.BRep.Proofs.vkab_mul128_hi_exact
 LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolMath LeanQbe.T.Examples.BRep.Proofs.vkab_mul_u64_i64_hi_exact
@@ -888,6 +888,8 @@ LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolMath LeanQbe.T.Examples.BRep.P
 LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolMath LeanQbe.T.Examples.BRep.Proofs.vkab_pack_step_v3_face_valid
 LeanQbe.T.Examples.BRep.Proofs.VKernelTotalSoundness LeanQbe.T.Examples.BRep.Proofs.vkab_pack_to_stepv3_scene_valid
 LeanQbe.T.Examples.BRep.Proofs.VKernelTotalSoundness LeanQbe.T.Examples.BRep.Proofs.vkab_boolean_step_valid
+LeanQbe.T.Examples.BRep.Proofs.VKernelTotalSoundness LeanQbe.T.Examples.BRep.Proofs.vkab_packed_desc_implies_stepV3SceneLiveAt
+LeanQbe.T.Examples.BRep.Proofs.VKernelTotalSoundness LeanQbe.T.Examples.BRep.Proofs.vkab_shared_witness_pack_to_stepv3_export
 LeanQbe.T.Examples.BRep.Proofs.VKernelTotalSoundness LeanQbe.T.Examples.BRep.Proofs.vkab_boolean_set3_sound
 LeanQbe.T.Examples.BRep.Proofs.VKernelTotalSoundness LeanQbe.T.Examples.BRep.Proofs.vkab_boolean_watertight
 LeanQbe.T.Examples.BRep.Proofs.VKernelTotalSoundness LeanQbe.T.Examples.BRep.Proofs.vkab_boolean_total_conditional
@@ -909,14 +911,14 @@ LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolJetWp LeanQbe.T.Examples.BRep.
 LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolJetWp LeanQbe.T.Examples.BRep.Proofs.vkab_jet8_valid_wp
 LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolJetWp LeanQbe.T.Examples.BRep.Proofs.vkab_sort_jet8_sectors_wp
 LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolFastWp LeanQbe.T.Examples.BRep.Proofs.vkab_fast_build_cells_and_walls_wp
-LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolFastWp LeanQbe.T.Examples.BRep.Proofs.vkab_decompose_branch_pinches_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolPinchWp LeanQbe.T.Examples.BRep.Proofs.vkab_decompose_branch_pinches_wp
 LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolCadWp LeanQbe.T.Examples.BRep.Proofs.vkab_cad_escalate_regularize_wp
-LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolCadWp LeanQbe.T.Examples.BRep.Proofs.vkab_check_vertex_stars_wp
-LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolCadWp LeanQbe.T.Examples.BRep.Proofs.vkab_emit_toponames_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolStarWp LeanQbe.T.Examples.BRep.Proofs.vkab_check_vertex_stars_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolStarWp LeanQbe.T.Examples.BRep.Proofs.vkab_emit_toponames_wp
 LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolShellWp LeanQbe.T.Examples.BRep.Proofs.vkab_check_shell_he_loops_wp
 LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolShellWp LeanQbe.T.Examples.BRep.Proofs.vkab_check_shell_loops_wp
 LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolShellWp LeanQbe.T.Examples.BRep.Proofs.vkab_check_shell_watertight_wp
-LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolPackWp LeanQbe.T.Examples.BRep.Proofs.vkab_pack_step_v3_geom_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolPackGeomWp LeanQbe.T.Examples.BRep.Proofs.vkab_pack_step_v3_geom_wp
 LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolPackWp LeanQbe.T.Examples.BRep.Proofs.vkab_pack_step_v3_desc_wp
 LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolPackWp LeanQbe.T.Examples.BRep.Proofs.vkab_run_analytic_bool_wp
 LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolWp LeanQbe.T.Examples.BRep.Proofs.brepVKernelAnalyticBoolSegCert
@@ -930,3 +932,20 @@ LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolUnit LeanQbe.T.Examples.BRep.P
 LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelAnalyticBoolMod_ok
 LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelAnalyticBoolUnit
 LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelAnalyticBool LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelAnalyticBool.brepVkAbImg_ok
+# Arch-free VKernelCallSpecs bridges (V4a + V4b + concrete witnesses; all 13 headlines below
+# verified audit_axioms --strict-std3 bad=0; the 4 brepVKernelPolyUnit-dependent VKernelCallSpecs
+# theorems and all 20 dual-arch {Amd64,Arm64}.NativeBRepVKernelSoundness theorems carry passing
+# in-file #assert_std3 + #print axioms <= std3, matching lines 158 & 651-653 above).
+LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkAbCheckSurf_callSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkAbEvalSurfSign_callSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkStepV3CheckAx2_callSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkStepV3Export_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkAbClassifyCsg_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkAbPackStepV3Desc_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs LeanQbe.T.Examples.BRep.Proofs.witVkAbSol_valid
+LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs LeanQbe.T.Examples.BRep.Proofs.witVkAbClassify_eq_inside
+LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs LeanQbe.T.Examples.BRep.Proofs.witVkAbPayload_length
+LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs LeanQbe.T.Examples.BRep.Proofs.witStepV3Frame_valid
+LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs LeanQbe.T.Examples.BRep.Proofs.witStepV3Ax2Payload_length
+LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs LeanQbe.T.Examples.BRep.Proofs.witStepV3Ax2Payload_decode
+LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs LeanQbe.T.Examples.BRep.Proofs.witVkAbClassifyCsg_nativeSpec_ok
