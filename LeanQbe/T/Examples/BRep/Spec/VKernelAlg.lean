@@ -31,26 +31,24 @@ internal) pure-GPR dual-arch (`Amd64` + `Arm64`) functions in `BRep/Src/VKernelA
 - Layer 4 (Exact Cyclotomic `Q(cos 2pi/n)`, `4` fns: `1` exported + `3` internal):
   `build_cyclo_raw`, `bisect_sqrt_bound`, `cyclo_bracket_frame`, `cyclotomic_cos_minpoly`.
 
-## Two-Tier Verification Architecture (Trust Boundary)
-1. **End-to-End `byteSem` Functional & Mathematical Value Contracts (`10` exported + `13` internal
-   = `23` fns)**: Layer 1 (`copy_num`, `copy_rat`, `bi_cmp_mag`, `bi_cmp`, `mag_add`, `mag_sub`,
-   `bi_add_sub`, `bi_mul`, `bi_gcd_u64`, `divrem_shl1`, `divrem_sub_trim`, `divrem_core_loop`,
-   `bi_divrem_mag`, `bi_div_exact`, `bi_gcd`, `ball_norm_k`, `ball_add_m`, `ball_add_r`,
-   `ball_add_e`, `ball_eval_poly1`) plus Layer 2 `rat_cmp`, `poly1_eval_rat_sgn`, and `poly1_deriv`
-   carry full machine-checked input/output mathematical value equalities (and `CReal` ball sign
-   soundness) directly through `ModuleOk` -> `Realization byteSem`. Note: Layer 1 `bi_*` pointer
-   arguments require non-NULL caller pointers (validated by separation-logic ownership).
-2. **`byteSem` Memory-Safety, Normalization, Arena-Extension, & Bounds Contracts Paired with Pure
-   `Ref`-Level `CReal` Theorems (`14` exported + `14` internal = `28` fns)**: higher-level PRS /
-   Sturm / `VkAlgReal` / `VkPoly2` / Bareiss resultant / curve certification / cyclotomic
-   entrypoints (`poly1_prim_part`, `poly1_pseudo_rem`, `poly1_div_exact`, `poly1_gcd_prs`,
-   `poly1_squarefree`, `poly1_sturm_count`, `bisect_rat_step`, `algreal_refine`, `algreal_cmp`,
-   `poly2_*`, `mat_det_bareiss`, `newton_interp`, `check_fiber_side`, `cert_curve_fibers`,
-   `cert_curve_in_halfspace`, `check_alg_curves_disjoint`, `build_cyclo_raw`,
-   `bisect_sqrt_bound`, `cyclo_bracket_frame`, `cyclotomic_cos_minpoly`) prove crash-free
-   fail-closed `byteSem` execution, normalized output structure, monotonic arena extension, and
-   capacity/NULL/degree guards in `VKernelAlg*Wp.lean`, paired with pure mathematical soundness
-   theorems over `CReal` in `Proofs/VKernelAlgMath{Base,}.lean`.
+## 100% Tier-1 End-to-End `byteSem` Functional Verification (`51 / 51` fns)
+ALL `51` (`24` exported + `27` internal) functions across Layers 1–4 carry full machine-checked
+mathematical value equalities and `CReal` soundness contracts directly through
+`ModuleOk` -> `Realization byteSem` (`0` Tier-2 memory-only functions):
+- Layer 1 (`20` fns): exact arbitrary-precision base-`2^32` signed integer arithmetic, Euclidean
+  division/GCD, and outward-rounded dyadic-ball Horner sign soundness over `CReal`.
+- Layer 2 (`12` fns): exact rational comparison, Horner evaluation, formal derivative, primitive
+  part, positive-multiplier pseudo-remainder, exact `ℤ[x]` division, primitive PRS GCD (`ℚ[x]`
+  Bézout), square-free decomposition, exact Sturm distinct real-root counting (`(a, b]` and
+  `(-∞, +∞)`), isolating bracket refinement (`2^-steps` width), and exact `VkAlgReal` comparison.
+- Layer 3 (`15` fns): exact bivariate `lc_v`, `∂F/∂u`/`∂F/∂v`, homogeneous `u = p/q` fiber
+  specialization, fraction-free Bareiss determinant (`vkAlgDetReal`), Newton forward-difference
+  interpolation, exact Sylvester resultant `Res_v(F, G)(u)`, `v`-squarefree stripping &
+  discriminant, fiber-side root exclusion, `CReal` curve-in-halfspace soundness, and `CReal`
+  algebraic curve disjointness soundness.
+- Layer 4 (`4` fns): exact Chebyshev raw cyclotomic polynomials `F_d`, 16-step dyadic `sqrt`
+  bounds, Sturm largest-root + `sin` bracket isolation, and exact cyclotomic minimal polynomial
+  `Ψ_n(x)` + conjugate-free isolating `SO(2)` frame for `(cos(2π/n), sin(2π/n))` (`3 ≤ n ≤ 32`).
 
 Strictly `[P-Spec]`-clean (`0` proofs/theorems, `0` `Proof.*` imports, `0` cross-subsystem
 `Spec` imports, `0` blanket `public section`, `100%` explicit `@[expose] public def`).
@@ -239,6 +237,18 @@ open LeanQbe.T.Examples.BRep.Ref
     (grid : List VkAlgNumModel) : Prop :=
   ∀ j i, j < lenV → i < lenU → ∀ h : j * strideU + i < grid.length,
     VkAlgNumInArena st (grid[j * strideU + i]'h)
+
+/-- Owned valid `BrepVkAlgPoly2` with explicit flat coefficient grid `grid` in `st`. -/
+@[expose] public def VkAlgPoly2BufGridAt (p cPtr : BitVec 64) (strideU : Nat)
+    (st : VkAlgArenaState) (lenU lenV : Nat) (grid : List VkAlgNumModel) : Mem 64 → Prop :=
+  fun m =>
+    lenU ≤ strideU ∧ strideU ≤ vkAlgMaxBivLen ∧ lenV ≤ vkAlgMaxBivLen ∧
+    grid.length = lenV * strideU ∧
+    VkAlgPoly2GridInArena st lenU lenV strideU grid ∧
+    (array64 p [cPtr, BitVec.ofNat 64 lenU, BitVec.ofNat 64 lenV, BitVec.ofNat 64 strideU] ⋆
+     VkAlgNumArrayAt cPtr grid ⋆
+     VkAlgWordSlots (cPtr + BitVec.ofNat 64 (32 * (lenV * strideU)))
+       (4 * ((vkAlgMaxBivLen - lenV) * strideU))) m
 
 /-- Owned valid `BrepVkAlgPoly2` written inside `st`. -/
 @[expose] public def VkAlgPoly2BufAt (p cPtr : BitVec 64) (strideU : Nat) (st : VkAlgArenaState)
@@ -743,6 +753,7 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
       ∀ (rc : BitVec 64) (st' : VkAlgArenaState) (m' : Mem 64),
         vkAlgStatusOk rc → st'.Wf → st.Extends st' →
         (rc = 1#64 → ∃ outCs : List VkAlgNumModel,
+          outCs.map (vkAlgNumVal st'.limbs) = vkAlgPoly1PrimPart (poly.toIntList st.limbs) ∧
           (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 12 ⋆
            VkAlgPoly1BufAt outPtr outCPtr outCap st' outCs ⋆ R) m') →
         (rc ≠ 1#64 →
@@ -770,6 +781,11 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
          vkAlgStatusOk rc → st'.Wf → st.Extends st' →
          (rc = 1#64 → ∃ outCs : List VkAlgNumModel,
            outCs.length < pb.coeffs.length ∧
+           0 < pb.coeffs.length ∧ vkAlgPoly1Lc (pb.toIntList st.limbs) ≠ 0 ∧
+           (∃ (c : Int) (q : List Int), 0 < c ∧
+             vkAlgPoly1Eq (vkAlgPoly1Scale c (pa.toIntList st.limbs))
+               (vkAlgPoly1Add (vkAlgPoly1Mul q (pb.toIntList st.limbs))
+                 (outCs.map (vkAlgNumVal st'.limbs)))) ∧
            (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 12 ⋆
             VkAlgPoly1BufAt outPtr outCPtr outCap st' outCs ⋆
             VkAlgWordSlots numsPtr (4 * 33) ⋆ R) m') →
@@ -795,6 +811,9 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
       ∀ (rc : BitVec 64) (st' : VkAlgArenaState) (m' : Mem 64),
         vkAlgStatusOk rc → st'.Wf → st.Extends st' →
         (rc = 1#64 → ∃ outCs : List VkAlgNumModel,
+          0 < pb.coeffs.length ∧ vkAlgPoly1Lc (pb.toIntList st.limbs) ≠ 0 ∧
+          vkAlgPoly1Eq (vkAlgPoly1Mul (outCs.map (vkAlgNumVal st'.limbs)) (pb.toIntList st.limbs))
+            (pa.toIntList st.limbs) ∧
           (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 12 ⋆
            VkAlgPoly1BufAt outPtr outCPtr outCap st' outCs ⋆
            VkAlgWordSlots numsPtr (4 * 33) ⋆ R) m') →
@@ -823,6 +842,10 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
        ∀ (rc : BitVec 64) (st' : VkAlgArenaState) (m' : Mem 64),
          vkAlgStatusOk rc → st'.Wf → st.Extends st' →
          (rc = 1#64 → ∃ outCs : List VkAlgNumModel,
+           vkAlgPoly1IsGcdQ (pa.toIntList st.limbs) (pb.toIntList st.limbs)
+             (outCs.map (vkAlgNumVal st'.limbs)) ∧
+           (outCs ≠ [] → vkAlgPoly1Content (outCs.map (vkAlgNumVal st'.limbs)) = 1 ∧
+             0 < vkAlgPoly1Lc (outCs.map (vkAlgNumVal st'.limbs))) ∧
            (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 12 ⋆
             VkAlgPoly1BufAt outPtr outCPtr outCap st' outCs ⋆
             VkAlgWordSlots numsPtr (4 * 165) ⋆ VkAlgWordSlots polysPtr (4 * 5) ⋆ R) m') →
@@ -850,6 +873,8 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
        ∀ (rc : BitVec 64) (st' : VkAlgArenaState) (m' : Mem 64),
          vkAlgStatusOk rc → st'.Wf → st.Extends st' →
          (rc = 1#64 → ∃ outCs : List VkAlgNumModel,
+           vkAlgPoly1IsSquarefreeOf (poly.toIntList st.limbs)
+             (outCs.map (vkAlgNumVal st'.limbs)) ∧
            (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 12 ⋆
             VkAlgPoly1BufAt outPtr outCPtr outCap st' outCs ⋆
             VkAlgWordSlots numsPtr (4 * 264) ⋆ VkAlgWordSlots polysPtr (4 * 8) ⋆ R) m') →
@@ -866,7 +891,7 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
     (arenaPtr ≠ 0#64 ∧ pPtr ≠ 0#64 ∧ cntOutPtr ≠ 0#64 ∧ scrPtr ≠ 0#64 ∧
      ∃ (limbsPtr tmpPtr numsPtr polysPtr bivsPtr ratsPtr : BitVec 64)
        (nCap pCap bCap rCap : Nat) (st : VkAlgArenaState) (poly : VkAlgPoly1Model)
-       (oldCnt : BitVec 64) (R : Mem 64 → Prop),
+       (qa qb : VkAlgRatModel) (oldCnt : BitVec 64) (R : Mem 64 → Prop),
        (∀ n ∈ poly.coeffs, VkAlgNumInArena st n) ∧
        (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st 12 ⋆ cell64 cntOutPtr oldCnt ⋆
         VkAlgWordSlots numsPtr (4 * 396) ⋆ VkAlgWordSlots polysPtr (4 * 12) ⋆ R) m ∧
@@ -874,13 +899,19 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
          VkAlgPoly1RoAt pPtr poly mR ∧
          VkAlgScratchHdrRoAt scrPtr numsPtr polysPtr bivsPtr ratsPtr nCap pCap bCap rCap mR ∧
          (aPtr ≠ 0#64 → bPtr ≠ 0#64 →
-           ∃ qa qb : VkAlgRatModel,
-             VkAlgNumInArena st qa.num ∧ VkAlgNumInArena st qa.den ∧
-             VkAlgNumInArena st qb.num ∧ VkAlgNumInArena st qb.den ∧
-             VkAlgRatRoAt aPtr qa mR ∧ VkAlgRatRoAt bPtr qb mR)) ∧
+           VkAlgNumInArena st qa.num ∧ VkAlgNumInArena st qa.den ∧
+           VkAlgNumInArena st qb.num ∧ VkAlgNumInArena st qb.den ∧
+           VkAlgRatRoAt aPtr qa mR ∧ VkAlgRatRoAt bPtr qb mR)) ∧
        ∀ (rc : BitVec 64) (cnt : Nat) (st' : VkAlgArenaState) (m' : Mem 64),
          vkAlgStatusOk rc → st'.Wf → st.Extends st' →
          (rc = 1#64 → cnt < 2 ^ 64 ∧
+           ((aPtr = 0#64 ∧ bPtr = 0#64) ∨ (aPtr ≠ 0#64 ∧ bPtr ≠ 0#64)) ∧
+           (aPtr = 0#64 → bPtr = 0#64 → vkAlgRealRootsAll (poly.toIntList st.limbs) cnt) ∧
+           (aPtr ≠ 0#64 → bPtr ≠ 0#64 →
+             (qa.toRat st.limbs).Valid ∧ (qb.toRat st.limbs).Valid ∧
+             vkAlgRatToReal (qa.toRat st.limbs) ≤ vkAlgRatToReal (qb.toRat st.limbs) ∧
+             vkAlgRealRootsIn (poly.toIntList st.limbs)
+               (vkAlgRatToReal (qa.toRat st.limbs)) (vkAlgRatToReal (qb.toRat st.limbs)) cnt) ∧
            (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 12 ⋆
             cell64 cntOutPtr (BitVec.ofNat 64 cnt) ⋆
             VkAlgWordSlots numsPtr (4 * 396) ⋆ VkAlgWordSlots polysPtr (4 * 12) ⋆ R) m') →
@@ -891,7 +922,7 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
 
 /-- 15a. `brep_vkalg_bisect_rat_step(arena, poly, lo, hi, slo, mid)` exact 1-bit bisection step. -/
 @[expose] public def brepVkAlgBisectRatStepSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
-  fun (arenaPtr, pPtr, loPtr, hiPtr, _sloBv, midPtr, ()) m Q _ =>
+  fun (arenaPtr, pPtr, loPtr, hiPtr, sloBv, midPtr, ()) m Q _ =>
     ∃ (limbsPtr tmpPtr : BitVec 64) (st : VkAlgArenaState) (poly : VkAlgPoly1Model)
       (lo hi : VkAlgRatModel) (R : Mem 64 → Prop),
       (∀ n ∈ poly.coeffs, VkAlgNumInArena st n) ∧
@@ -903,6 +934,8 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
         vkAlgStatusOk rc → st'.Wf → st.Extends st' →
         (rc = 1#64 → ∃ lo' hi' : VkAlgRatModel,
           VkAlgRatInArena st' lo' ∧ VkAlgRatInArena st' hi' ∧
+          vkAlgBisectStepVal (poly.toIntList st.limbs) (lo.toRat st.limbs) (hi.toRat st.limbs)
+            sloBv.toInt (lo'.toRat st'.limbs) (hi'.toRat st'.limbs) ∧
           (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 16 ⋆
            VkAlgRatAt loPtr lo' ⋆ VkAlgRatAt hiPtr hi' ⋆ VkAlgRatSlot midPtr ⋆ R) m') →
         (rc ≠ 1#64 →
@@ -912,7 +945,7 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
 
 /-- 15. `brep_vkalg_algreal_refine(arena, x, steps, scr)` exact bracket refinement. -/
 @[expose] public def brepVkAlgAlgrealRefineSpec : Spec [i64, i64, i64, i64] [i64] :=
-  fun (arenaPtr, xPtr, _stepsBv, scrPtr, ()) m Q _ =>
+  fun (arenaPtr, xPtr, stepsBv, scrPtr, ()) m Q _ =>
     ((arenaPtr = 0#64 ∨ xPtr = 0#64 ∨ scrPtr = 0#64) ∧ Q (3#64, ()) m) ∨
     (arenaPtr ≠ 0#64 ∧ xPtr ≠ 0#64 ∧ scrPtr ≠ 0#64 ∧
      ∃ (limbsPtr tmpPtr cPtr numsPtr polysPtr bivsPtr ratsPtr : BitVec 64)
@@ -926,6 +959,16 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
        ∀ (rc : BitVec 64) (st' : VkAlgArenaState) (m' : Mem 64),
          vkAlgStatusOk rc → st'.Wf → st.Extends st' →
          (rc = 1#64 → ∃ lo' hi' : VkAlgRatModel,
+           stepsBv.toNat ≤ 256 ∧
+           (∀ α : CReal,
+             vkAlgIsoBracket (poly.toIntList st.limbs) (lo.toRat st.limbs) (hi.toRat st.limbs) α →
+             vkAlgIsoBracket (poly.toIntList st.limbs) (lo'.toRat st'.limbs)
+               (hi'.toRat st'.limbs) α ∧
+             vkAlgRatToReal (lo.toRat st.limbs) ≤ vkAlgRatToReal (lo'.toRat st'.limbs) ∧
+             vkAlgRatToReal (hi'.toRat st'.limbs) ≤ vkAlgRatToReal (hi.toRat st.limbs) ∧
+             vkAlgRatToReal (hi'.toRat st'.limbs) - vkAlgRatToReal (lo'.toRat st'.limbs) ≤
+               (vkAlgRatToReal (hi.toRat st.limbs) - vkAlgRatToReal (lo.toRat st.limbs)) /
+                 vkAlgRealPow (2 : CReal) stepsBv.toNat) ∧
            (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 16 ⋆
             VkAlgRealAt xPtr cPtr st' poly lo' hi' ⋆ VkAlgWordSlots ratsPtr 8 ⋆ R) m') →
          (rc ≠ 1#64 →
@@ -949,6 +992,12 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
        ∀ (rc : BitVec 64) (c : Int) (st' : VkAlgArenaState) (m' : Mem 64),
          vkAlgStatusOk rc → st'.Wf → st.Extends st' →
          (rc = 1#64 → (c = -1 ∨ c = 0 ∨ c = 1) ∧
+           (∀ α β : CReal,
+             vkAlgIsoBracket (ra.poly.toIntList st.limbs) (ra.lo.toRat st.limbs)
+               (ra.hi.toRat st.limbs) α →
+             vkAlgIsoBracket (rb.poly.toIntList st.limbs) (rb.lo.toRat st.limbs)
+               (rb.hi.toRat st.limbs) β →
+             c = vkAlgRealSign (α - β)) ∧
            (VkAlgArenaAt arenaPtr st' ⋆ cell64 cmpOutPtr (BitVec.ofInt 64 c) ⋆
             VkAlgScratchAt scrPtr ⋆ R) m') →
          (rc ≠ 1#64 →
@@ -956,7 +1005,7 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
             VkAlgScratchAt scrPtr ⋆ R) m') →
          Q (rc, ()) m')
 
-/-! ## 4. Layer 3 Contracts (`poly2_lc_v` .. `check_alg_curves_disjoint`, 11 functions) -/
+/-! ## 4. Layer 3 Contracts (`poly2_lc_v` .. `check_alg_curves_disjoint`, 15 functions) -/
 
 /-- 17. `brep_vkalg_poly2_lc_v(f, out_lc)` exact leading `v`-coefficient extraction. -/
 @[expose] public def brepVkAlgPoly2LcVSpec : Spec [i64, i64] [i64] :=
@@ -971,13 +1020,15 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
        ∀ (rc : BitVec 64) (m' : Mem 64),
          vkAlgStatusOk rc →
          (rc = 1#64 → ∃ outCs : List VkAlgNumModel,
+           outCs.map (vkAlgNumVal st.limbs) =
+             vkAlgPoly2LcV (vkAlgGridToPoly2 st.limbs lenU lenV strideU grid) ∧
            (VkAlgPoly1BufAt outPtr outCPtr outCap st outCs ⋆ R) m') →
          (rc ≠ 1#64 → (VkAlgPoly1BufSlot outPtr outCPtr outCap ⋆ R) m') →
          Q (rc, ()) m')
 
 /-- 18. `brep_vkalg_poly2_deriv_uv(arena, f, axis, out_df)` exact `∂F/∂u` / `∂F/∂v`. -/
 @[expose] public def brepVkAlgPoly2DerivUvSpec : Spec [i64, i64, i64, i64] [i64] :=
-  fun (arenaPtr, fPtr, _axisBv, outPtr, ()) m Q _ =>
+  fun (arenaPtr, fPtr, axisBv, outPtr, ()) m Q _ =>
     ((arenaPtr = 0#64 ∨ fPtr = 0#64 ∨ outPtr = 0#64) ∧ Q (3#64, ()) m) ∨
     (arenaPtr ≠ 0#64 ∧ fPtr ≠ 0#64 ∧ outPtr ≠ 0#64 ∧
      ∃ (limbsPtr tmpPtr outCPtr : BitVec 64) (st : VkAlgArenaState)
@@ -988,9 +1039,16 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
        (∀ mR, R mR → VkAlgPoly2RoAt fPtr lenU lenV strideU grid mR) ∧
        ∀ (rc : BitVec 64) (st' : VkAlgArenaState) (m' : Mem 64),
          vkAlgStatusOk rc → st'.Wf → st.Extends st' →
-         (rc = 1#64 → ∃ lu' lv' : Nat,
+         (rc = 1#64 → ∃ (lu' lv' : Nat) (grid' : List VkAlgNumModel),
+           (axisBv = 0#64 ∨ axisBv = 1#64) ∧ (lu' = 0 ↔ lv' = 0) ∧
+           let fP := vkAlgGridToPoly2 st.limbs lenU lenV strideU grid
+           let dfP := vkAlgGridToPoly2 st'.limbs lu' lv' outStride grid'
+           (axisBv = 0#64 → vkAlgPoly2Eq dfP (vkAlgPoly2DerivU fP) ∧
+             lv' = (vkAlgPoly2TrimV (vkAlgPoly2DerivU fP)).length) ∧
+           (axisBv = 1#64 → vkAlgPoly2Eq dfP (vkAlgPoly2DerivV fP) ∧
+             lv' = (vkAlgPoly2TrimV (vkAlgPoly2DerivV fP)).length) ∧
            (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 12 ⋆
-            VkAlgPoly2BufAt outPtr outCPtr outStride st' lu' lv' ⋆ R) m') →
+            VkAlgPoly2BufGridAt outPtr outCPtr outStride st' lu' lv' grid' ⋆ R) m') →
          (rc ≠ 1#64 →
            (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 12 ⋆
             VkAlgPoly2BufSlot outPtr outCPtr outStride ⋆ R) m') →
@@ -1013,6 +1071,12 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
        ∀ (rc : BitVec 64) (st' : VkAlgArenaState) (m' : Mem 64),
          vkAlgStatusOk rc → st'.Wf → st.Extends st' →
          (rc = 1#64 → ∃ outCs : List VkAlgNumModel,
+           0 < uq.den.len ∧ uq.den.neg = 0 ∧
+           outCs.map (vkAlgNumVal st'.limbs) =
+             (if lenU = 0 ∨ lenV = 0 then []
+              else vkAlgPoly1Norm (vkAlgPoly2EvalURat
+                (vkAlgGridToPoly2 st.limbs lenU lenV strideU grid)
+                (lenU - 1) (vkAlgNumVal st.limbs uq.num) (vkAlgNumVal st.limbs uq.den))) ∧
            (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 12 ⋆
             VkAlgPoly1BufAt outPtr outCPtr outCap st' outCs ⋆ R) m') →
          (rc ≠ 1#64 →
@@ -1033,6 +1097,9 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
         vkAlgStatusOk rc → st'.Wf → st.Extends st' →
         (rc = 1#64 → ∃ det : VkAlgNumModel,
           VkAlgNumInArena st' det ∧
+          CReal.ofRat (vkAlgNumVal st'.limbs det : Rat) =
+            vkAlgDetReal nBv.toNat (fun r c =>
+              CReal.ofRat (vkAlgNumVal st.limbs (mat.getD (r * nBv.toNat + c) default) : Rat)) ∧
           (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 12 ⋆
            VkAlgWordSlots matPtr (4 * (nBv.toNat * nBv.toNat)) ⋆
            VkAlgNumAt outPtr det ⋆ R) m') →
@@ -1058,6 +1125,10 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
       ∀ (rc : BitVec 64) (st' : VkAlgArenaState) (m' : Mem 64),
         vkAlgStatusOk rc → st'.Wf → st.Extends st' →
         (rc = 1#64 → ∃ outCs : List VkAlgNumModel,
+          outCs.length ≤ degBv.toNat + 1 ∧
+          (∀ k, k ≤ degBv.toNat →
+            vkAlgEvalPoly1Int (outCs.map (vkAlgNumVal st'.limbs)) ((x0Bv.toNat + k : Nat) : Int) =
+              vkAlgNumVal st.limbs (ys.getD k default)) ∧
           (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 16 ⋆
            VkAlgWordSlots yPtr (4 * (degBv.toNat + 1)) ⋆
            VkAlgPoly1BufAt outPtr outCPtr outCap st' outCs ⋆
@@ -1090,6 +1161,11 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
        ∀ (rc : BitVec 64) (st' : VkAlgArenaState) (m' : Mem 64),
          vkAlgStatusOk rc → st'.Wf → st.Extends st' →
          (rc = 1#64 → ∃ outCs : List VkAlgNumModel,
+           ((lu1 = 0 ∨ lv1 = 0 ∨ lu2 = 0 ∨ lv2 = 0) → outCs = []) ∧
+           (0 < lu1 → 0 < lv1 → 0 < lu2 → 0 < lv2 →
+             ∀ u : CReal, vkAlgEvalPoly1Real (outCs.map (vkAlgNumVal st'.limbs)) u =
+               vkAlgResultantReal (vkAlgGridToPoly2 st.limbs lu1 lv1 su1 g1)
+                 (vkAlgGridToPoly2 st.limbs lu2 lv2 su2 g2) (lv1 - 1) (lv2 - 1) u) ∧
            (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 16 ⋆
             VkAlgPoly1BufAt outPtr outCPtr outCap st' outCs ⋆
             VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * 462)) (4 * 741) ⋆
@@ -1128,6 +1204,18 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
           2 ≤ dMax ∧ dMax ≤ vkAlgMaxBivLen ∧ x0 < 256 ∧ samp.length = 169 ∧
           (∀ j k, j < dMax → k ≤ degHBv.toNat → ∀ h : j * 13 + k < samp.length,
             VkAlgNumInArena st' (samp[j * 13 + k]'h)) ∧
+          (0 < lu → ∀ k, k ≤ degHBv.toNat →
+            let uM : CReal := CReal.ofRat (((x0 + k : Nat) : Int) : Rat)
+            let fP := vkAlgGridToPoly2 st.limbs lu lv su grid
+            let sPoly : List Int := (List.range dMax).map fun j =>
+              vkAlgNumVal st'.limbs (samp.getD (j * 13 + k) default)
+            vkAlgEvalPoly1Real (vkAlgPoly2LcV fP) uM ≠ (0 : CReal) ∧
+            vkAlgNumVal st'.limbs (samp.getD ((dMax - 1) * 13 + k) default) =
+              vkAlgEvalPoly1Int (vkAlgPoly2LcV fP) ((x0 + k : Nat) : Int) ∧
+            (∀ v : CReal, vkAlgEvalPoly1Real sPoly v = (0 : CReal) ↔
+              vkAlgEvalPoly2Real fP uM v = (0 : CReal)) ∧
+            (∀ v : CReal, vkAlgEvalPoly1Real sPoly v = (0 : CReal) →
+              vkAlgEvalPoly1Real (vkAlgPoly1Deriv sPoly) v ≠ (0 : CReal))) ∧
           (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 16 ⋆
            VkAlgWordSlots numsPtr (4 * 264) ⋆
            VkAlgNumArrayAt (numsPtr + BitVec.ofNat 64 (32 * 1541)) samp ⋆
@@ -1168,12 +1256,17 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
         VkAlgScratchHdrRoAt scrPtr numsPtr polysPtr bivsPtr ratsPtr nCap pCap bCap rCap mR) ∧
       ∀ (rc : BitVec 64) (st' : VkAlgArenaState) (m' : Mem 64),
         vkAlgStatusOk rc → st'.Wf → st.Extends st' →
-        (rc = 1#64 → ∃ hMaxU : Nat,
+        (rc = 1#64 → ∃ (hMaxU : Nat) (hGrid : List VkAlgNumModel),
           hMaxU ≤ vkAlgMaxBivLen ∧
+          (∀ j k, j < dMax → k ≤ degHBv.toNat →
+            vkAlgEvalPoly1Int
+              ((vkAlgGridToPoly2 st'.limbs hMaxU dMax vkAlgMaxBivLen hGrid).getD j [])
+              ((x0Bv.toNat + k : Nat) : Int) =
+              vkAlgNumVal st.limbs (samp.getD (j * 13 + k) default)) ∧
           (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 16 ⋆
            VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * 1104)) (4 * 99) ⋆
-           VkAlgPoly2BufAt (bivsPtr + 32#64) (numsPtr + BitVec.ofNat 64 (32 * 1372))
-             vkAlgMaxBivLen st' hMaxU dMax ⋆
+           VkAlgPoly2BufGridAt (bivsPtr + 32#64) (numsPtr + BitVec.ofNat 64 (32 * 1372))
+             vkAlgMaxBivLen st' hMaxU dMax hGrid ⋆
            VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * 1541)) (4 * 169) ⋆
            VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2588)) (4 * 33) ⋆
            VkAlgWordSlots (polysPtr + BitVec.ofNat 64 (32 * 19)) 4 ⋆ R) m') →
@@ -1190,11 +1283,12 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
 @[expose] public def brepVkAlgPoly2VsfUcontentSpec : Spec [i64, i64, i64] [i64] :=
   fun (arenaPtr, outPtr, scrPtr, ()) m Q _ =>
     ∃ (limbsPtr tmpPtr outCPtr numsPtr polysPtr bivsPtr ratsPtr : BitVec 64)
-      (nCap pCap bCap rCap hMaxU dMax outSu : Nat) (st : VkAlgArenaState) (R : Mem 64 → Prop),
+      (nCap pCap bCap rCap hMaxU dMax outSu : Nat) (st : VkAlgArenaState)
+      (hGrid : List VkAlgNumModel) (R : Mem 64 → Prop),
       (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st 16 ⋆
        VkAlgPoly2BufSlot outPtr outCPtr outSu ⋆
-       VkAlgPoly2BufAt (bivsPtr + 32#64) (numsPtr + BitVec.ofNat 64 (32 * 1372))
-         vkAlgMaxBivLen st hMaxU dMax ⋆
+       VkAlgPoly2BufGridAt (bivsPtr + 32#64) (numsPtr + BitVec.ofNat 64 (32 * 1372))
+         vkAlgMaxBivLen st hMaxU dMax hGrid ⋆
        VkAlgWordSlots numsPtr (4 * 165) ⋆
        VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2588)) (4 * 99) ⋆
        VkAlgWordSlots polysPtr (4 * 5) ⋆
@@ -1203,9 +1297,16 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
         VkAlgScratchHdrRoAt scrPtr numsPtr polysPtr bivsPtr ratsPtr nCap pCap bCap rCap mR) ∧
       ∀ (rc : BitVec 64) (st' : VkAlgArenaState) (m' : Mem 64),
         vkAlgStatusOk rc → st'.Wf → st.Extends st' →
-        (rc = 1#64 → ∃ lu' lv' : Nat,
+        (rc = 1#64 → ∃ (lu' lv' : Nat) (outGrid : List VkAlgNumModel) (ucont : List Int),
+          lv' = dMax ∧
+          let hP := vkAlgGridToPoly2 st.limbs hMaxU dMax vkAlgMaxBivLen hGrid
+          let oP := vkAlgGridToPoly2 st'.limbs lu' lv' outSu outGrid
+          ((∃ j i, j < dMax ∧ i < hMaxU ∧ (hP.getD j []).getD i 0 ≠ 0) →
+            vkAlgPoly1Norm ucont ≠ [] ∧
+            ∀ j, j < dMax →
+              vkAlgPoly1Eq (vkAlgPoly1Mul (oP.getD j []) ucont) (hP.getD j [])) ∧
           (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 16 ⋆
-           VkAlgPoly2BufAt outPtr outCPtr outSu st' lu' lv' ⋆
+           VkAlgPoly2BufGridAt outPtr outCPtr outSu st' lu' lv' outGrid ⋆
            VkAlgWordSlots (bivsPtr + 32#64) 4 ⋆
            VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * 1372)) (4 * 169) ⋆
            VkAlgWordSlots numsPtr (4 * 165) ⋆
@@ -1244,9 +1345,11 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
          VkAlgScratchHdrRoAt scrPtr numsPtr polysPtr bivsPtr ratsPtr nCap pCap bCap rCap mR) ∧
        ∀ (rc : BitVec 64) (st' : VkAlgArenaState) (m' : Mem 64),
          vkAlgStatusOk rc → st'.Wf → st.Extends st' →
-         (rc = 1#64 → ∃ lu' lv' : Nat,
+         (rc = 1#64 → ∃ (lu' lv' : Nat) (outGrid : List VkAlgNumModel),
+           vkAlgPoly2VSqfreeRel (vkAlgGridToPoly2 st.limbs lu lv su grid)
+             (vkAlgGridToPoly2 st'.limbs lu' lv' outSu outGrid) lu lv lu' lv' ∧
            (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 16 ⋆
-            VkAlgPoly2BufAt outPtr outCPtr outSu st' lu' lv' ⋆
+            VkAlgPoly2BufGridAt outPtr outCPtr outSu st' lu' lv' outGrid ⋆
             VkAlgWordSlots numsPtr (4 * 1710) ⋆
             VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2555)) (4 * 132) ⋆
             VkAlgWordSlots polysPtr (4 * 22) ⋆
@@ -1276,6 +1379,16 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
        ∀ (rc : BitVec 64) (st' : VkAlgArenaState) (m' : Mem 64),
          vkAlgStatusOk rc → st'.Wf → st.Extends st' →
          (rc = 1#64 → ∃ outCs : List VkAlgNumModel,
+           (∃ (sfP : VkAlgPoly2) (lu' lv' : Nat),
+             sfP.length = lv' ∧
+             vkAlgPoly2VSqfreeRel (vkAlgGridToPoly2 st.limbs lu lv su grid) sfP lu lv lu' lv' ∧
+             (lv' ≤ 1 → outCs = []) ∧
+             (2 ≤ lv' →
+               ((lu' = 0 ∨ (vkAlgPoly2TrimV (vkAlgPoly2DerivV sfP)).length = 0) → outCs = []) ∧
+               (0 < lu' → 0 < (vkAlgPoly2TrimV (vkAlgPoly2DerivV sfP)).length →
+                 ∀ u : CReal, vkAlgEvalPoly1Real (outCs.map (vkAlgNumVal st'.limbs)) u =
+                   vkAlgResultantReal sfP (vkAlgPoly2DerivV sfP) (lv' - 1)
+                     ((vkAlgPoly2TrimV (vkAlgPoly2DerivV sfP)).length - 1) u))) ∧
            (VkAlgArenaAt arenaPtr st' ⋆ VkAlgPoly1BufAt outPtr outCPtr outCap st' outCs ⋆
             VkAlgScratchAt scrPtr ⋆ R) m') →
          (rc ≠ 1#64 →
@@ -1285,7 +1398,7 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
 
 /-- 22a. `brep_vkalg_check_fiber_side(arena, pv, v_cut, side_mode, ok_out, scr)`. -/
 @[expose] public def brepVkAlgCheckFiberSideSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
-  fun (arenaPtr, pvPtr, vcPtr, _modeBv, okOutPtr, scrPtr, ()) m Q _ =>
+  fun (arenaPtr, pvPtr, vcPtr, modeBv, okOutPtr, scrPtr, ()) m Q _ =>
     ∃ (limbsPtr tmpPtr numsPtr polysPtr bivsPtr ratsPtr : BitVec 64)
       (nCap pCap bCap rCap : Nat) (st : VkAlgArenaState) (pv : VkAlgPoly1Model)
       (vc : VkAlgRatModel) (oldOk : BitVec 64) (R : Mem 64 → Prop),
@@ -1299,6 +1412,9 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
       ∀ (rc : BitVec 64) (okV : Nat) (st' : VkAlgArenaState) (m' : Mem 64),
         vkAlgStatusOk rc → st'.Wf → st.Extends st' →
         (rc = 1#64 → okV ≤ 1 ∧
+          (vkAlgPoly1Norm (pv.toIntList st.limbs) ≠ [] →
+            (okV = 1 ↔ vkAlgFiberSideOk (pv.toIntList st.limbs)
+              (vkAlgRatToReal (vc.toRat st.limbs)) modeBv.toNat)) ∧
           (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 16 ⋆
            cell64 okOutPtr (BitVec.ofNat 64 okV) ⋆
            VkAlgWordSlots numsPtr (4 * 396) ⋆ VkAlgWordSlots polysPtr (4 * 12) ⋆
@@ -1332,7 +1448,25 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
         VkAlgLinHalfRoAt linPtr lin mR ∧
         VkAlgScratchHdrRoAt scrPtr numsPtr polysPtr bivsPtr ratsPtr nCap pCap bCap rCap mR) ∧
       ∀ (rc : BitVec 64) (certV : BitVec 64) (st' : VkAlgArenaState) (m' : Mem 64),
-        vkAlgStatusOk rc → st'.Wf → st.Extends st' → (certV = oldCert ∨ certV = 1#64) →
+        vkAlgStatusOk rc → st'.Wf → st.Extends st' →
+        (certV = oldCert ∨
+         (rc = 1#64 ∧ certV = 1#64 ∧
+          let fsfP := vkAlgGridToPoly2 st.limbs lu lv su gridF
+          let u0R := vkAlgRatToReal (u0.toRat st.limbs)
+          let u1R := vkAlgRatToReal (u1.toRat st.limbs)
+          let uMid := (u0R + u1R) / (2 : CReal)
+          let aR := CReal.ofRat (vkAlgNumVal st.limbs lin.a : Rat)
+          let bR := CReal.ofRat (vkAlgNumVal st.limbs lin.b : Rat)
+          let cR := CReal.ofRat (vkAlgNumVal st.limbs lin.c : Rat)
+          (0 < lu → 0 < lv → vkAlgEvalPoly1Real (vkAlgPoly2LcV fsfP) uMid ≠ (0 : CReal) →
+            ∀ v : CReal, vkAlgEvalPoly2Real fsfP uMid v = (0 : CReal) →
+              (0 : CReal) < aR * uMid + bR * v + cR) ∧
+          (0 < lu → 0 < lv → vkAlgEvalPoly1Real (vkAlgPoly2LcV fsfP) u0R ≠ (0 : CReal) →
+            ∀ v : CReal, vkAlgEvalPoly2Real fsfP u0R v = (0 : CReal) →
+              (0 : CReal) ≤ aR * u0R + bR * v + cR) ∧
+          (0 < lu → 0 < lv → vkAlgEvalPoly1Real (vkAlgPoly2LcV fsfP) u1R ≠ (0 : CReal) →
+            ∀ v : CReal, vkAlgEvalPoly2Real fsfP u1R v = (0 : CReal) →
+              (0 : CReal) ≤ aR * u1R + bR * v + cR))) →
         (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 16 ⋆ cell64 certOutPtr certV ⋆
          VkAlgWordSlots numsPtr (4 * 396) ⋆
          VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2720)) (4 * 33) ⋆
@@ -1360,6 +1494,19 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
          VkAlgCurveSegRoAt segPtr lu lv su grid u0 u1 mR ∧ VkAlgLinHalfRoAt linPtr lin mR) ∧
        ∀ (rc : BitVec 64) (certV : Nat) (st' : VkAlgArenaState) (m' : Mem 64),
          vkAlgStatusOk rc → st'.Wf → st.Extends st' → certV ≤ 1 ∧
+         (rc = 1#64 → certV = 1 →
+           let fP := vkAlgGridToPoly2 st.limbs lu lv su grid
+           let u0R := vkAlgRatToReal (u0.toRat st.limbs)
+           let u1R := vkAlgRatToReal (u1.toRat st.limbs)
+           let aI := vkAlgNumVal st.limbs lin.a
+           let bI := vkAlgNumVal st.limbs lin.b
+           let cI := vkAlgNumVal st.limbs lin.c
+           (u0.toRat st.limbs).Valid ∧ (u1.toRat st.limbs).Valid ∧ u0R < u1R ∧
+           (aI ≠ 0 ∨ bI ≠ 0) ∧
+           (vkAlgPoly2IsVSqfree fP → vkAlgCurveInHalfspaceSound fP aI bI cI u0R u1R) ∧
+           ∃ (sfP : VkAlgPoly2) (lu' lv' : Nat),
+             sfP.length = lv' ∧ vkAlgPoly2VSqfreeRel fP sfP lu lv lu' lv' ∧
+             vkAlgCurveInHalfspaceSound sfP aI bI cI u0R u1R) ∧
          (VkAlgArenaAt arenaPtr st' ⋆ cell64 certOutPtr (BitVec.ofNat 64 certV) ⋆
           VkAlgScratchAt scrPtr ⋆ R) m' →
          Q (rc, ()) m')
@@ -1383,6 +1530,19 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
          VkAlgRatRangeRoAt rngPtr rng mR) ∧
        ∀ (rc : BitVec 64) (disjV : Nat) (st' : VkAlgArenaState) (m' : Mem 64),
          vkAlgStatusOk rc → st'.Wf → st.Extends st' → disjV ≤ 1 ∧
+         (rc = 1#64 → disjV = 1 →
+           let fP := vkAlgGridToPoly2 st.limbs lu1 lv1 su1 g1
+           let gP := vkAlgGridToPoly2 st.limbs lu2 lv2 su2 g2
+           let uLR := vkAlgRatToReal (rng.uL.toRat st.limbs)
+           let uRR := vkAlgRatToReal (rng.uR.toRat st.limbs)
+           (rng.uL.toRat st.limbs).Valid ∧ (rng.uR.toRat st.limbs).Valid ∧ uLR < uRR ∧
+           (vkAlgPoly2IsVSqfree fP → vkAlgPoly2IsVSqfree gP →
+             vkAlgCurvesDisjointOn fP gP uLR uRR) ∧
+           ∃ (fsfP gsfP : VkAlgPoly2) (lu1' lv1' lu2' lv2' : Nat),
+             fsfP.length = lv1' ∧ gsfP.length = lv2' ∧
+             vkAlgPoly2VSqfreeRel fP fsfP lu1 lv1 lu1' lv1' ∧
+             vkAlgPoly2VSqfreeRel gP gsfP lu2 lv2 lu2' lv2' ∧
+             vkAlgCurvesDisjointOn fsfP gsfP uLR uRR) ∧
          (VkAlgArenaAt arenaPtr st' ⋆ cell64 disjOutPtr (BitVec.ofNat 64 disjV) ⋆
           VkAlgScratchAt scrPtr ⋆ R) m' →
          Q (rc, ()) m')
@@ -1404,6 +1564,7 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
       ∀ (rc : BitVec 64) (st' : VkAlgArenaState) (m' : Mem 64),
         vkAlgStatusOk rc → st'.Wf → st.Extends st' →
         (rc = 1#64 → ∃ outCs : List VkAlgNumModel,
+          outCs.map (vkAlgNumVal st'.limbs) = vkAlgCycloRawPoly dBv.toNat ∧
           (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 16 ⋆
            VkAlgPoly1BufAt outPtr outCPtr outCap st' outCs ⋆
            VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2753)) (4 * 99) ⋆
@@ -1417,7 +1578,7 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
 
 /-- 24b. `brep_vkalg_bisect_sqrt_bound(arena, target, want_upper, out_r, scr)`. -/
 @[expose] public def brepVkAlgBisectSqrtBoundSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
-  fun (arenaPtr, tgtPtr, _upBv, outPtr, scrPtr, ()) m Q _ =>
+  fun (arenaPtr, tgtPtr, upBv, outPtr, scrPtr, ()) m Q _ =>
     ∃ (limbsPtr tmpPtr numsPtr polysPtr bivsPtr ratsPtr : BitVec 64)
       (nCap pCap bCap rCap : Nat) (st : VkAlgArenaState) (tgt : VkAlgRatModel)
       (R : Mem 64 → Prop),
@@ -1432,6 +1593,8 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
         vkAlgStatusOk rc → st'.Wf → st.Extends st' →
         (rc = 1#64 → ∃ res : VkAlgRatModel,
           VkAlgRatInArena st' res ∧
+          vkAlgSqrtBoundOk (vkAlgRatToReal (tgt.toRat st.limbs))
+            (vkAlgRatToReal (res.toRat st'.limbs)) upBv.toNat ∧
           (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 16 ⋆ VkAlgRatAt outPtr res ⋆
            VkAlgWordSlots (ratsPtr + BitVec.ofNat 64 (64 * 2)) 16 ⋆
            VkAlgWordSlots (ratsPtr + BitVec.ofNat 64 (64 * 15)) 8 ⋆ R) m') →
@@ -1458,6 +1621,9 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
       ∀ (rc : BitVec 64) (st' : VkAlgArenaState) (m' : Mem 64),
         vkAlgStatusOk rc → st'.Wf → st.Extends st' →
         (rc = 1#64 → ∃ cLo cHi sLo sHi,
+          vkAlgCycloBracketOk (psi.map (vkAlgNumVal st.limbs))
+            (cLo.toRat st'.limbs) (cHi.toRat st'.limbs)
+            (sLo.toRat st'.limbs) (sHi.toRat st'.limbs) ∧
           (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 16 ⋆
            VkAlgCycloFrameAt outPtr outCPtr outCap st' psi cLo cHi sLo sHi ⋆
            VkAlgWordSlots numsPtr (4 * 396) ⋆ VkAlgWordSlots polysPtr (4 * 12) ⋆
@@ -1473,7 +1639,7 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
 
 /-- 24. `brep_vkalg_cyclotomic_cos_minpoly(arena, n, out_frame, scr)` exact `Q(cos 2pi/n)` frame. -/
 @[expose] public def brepVkAlgCyclotomicCosMinpolySpec : Spec [i64, i64, i64, i64] [i64] :=
-  fun (arenaPtr, _nBv, outPtr, scrPtr, ()) m Q _ =>
+  fun (arenaPtr, nBv, outPtr, scrPtr, ()) m Q _ =>
     ((arenaPtr = 0#64 ∨ outPtr = 0#64 ∨ scrPtr = 0#64) ∧ Q (3#64, ()) m) ∨
     (arenaPtr ≠ 0#64 ∧ outPtr ≠ 0#64 ∧ scrPtr ≠ 0#64 ∧
      ∃ (outCPtr : BitVec 64) (outCap : Nat) (st : VkAlgArenaState) (R : Mem 64 → Prop),
@@ -1482,6 +1648,10 @@ sign filter (`sgn ∈ {-1, 0, +1}`, sound over `CReal` via `vkAlg_ball_eval_poly
        ∀ (rc : BitVec 64) (st' : VkAlgArenaState) (m' : Mem 64),
          vkAlgStatusOk rc → st'.Wf → st.Extends st' →
          (rc = 1#64 → ∃ psi cLo cHi sLo sHi,
+           3 ≤ nBv.toNat ∧ nBv.toNat ≤ vkAlgMaxCycN ∧
+           vkAlgCycloCosFrameOk nBv.toNat (psi.map (vkAlgNumVal st'.limbs))
+             (cLo.toRat st'.limbs) (cHi.toRat st'.limbs)
+             (sLo.toRat st'.limbs) (sHi.toRat st'.limbs) ∧
            (VkAlgArenaAt arenaPtr st' ⋆
             VkAlgCycloFrameAt outPtr outCPtr outCap st' psi cLo cHi sLo sHi ⋆
             VkAlgScratchAt scrPtr ⋆ R) m') →

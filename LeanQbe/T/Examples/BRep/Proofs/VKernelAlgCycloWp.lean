@@ -8,6 +8,9 @@ public import LeanQbe.T.Examples.BRep.Src.VKernelAlg
 public import LeanQbe.T.Examples.BRep.Spec.VKernelAlg
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgWpBase
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgBufHelpers
+import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCycloMath
+import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgRealHelpers
+import LeanQbe.T.Examples.Flint.Proofs.RealAlgebra
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
@@ -45,6 +48,7 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open LeanQbe.T.C0Grind
 open LeanQbe.T.Examples.Flint.Ref
+open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Src.VKernelAlg
 open LeanQbe.T.Examples.BRep.Spec
@@ -332,7 +336,9 @@ private theorem vk_raw_close_3hdrs {numsPtr polysPtr : BitVec 64}
 
 private theorem vk_raw_target_even {dBv : BitVec 64} (h3 : 3 ≤ dBv.toNat) (h32 : dBv.toNat ≤ 32)
     (hEv : dBv &&& 1#64 = 0#64) :
-    1 ≤ ((dBv >>> 1#64) - 1#64).toNat ∧ ((dBv >>> 1#64) - 1#64).toNat ≤ 15 := by
+    1 ≤ ((dBv >>> 1#64) - 1#64).toNat ∧ ((dBv >>> 1#64) - 1#64).toNat ≤ 15 ∧
+    ((dBv >>> 1#64) - 1#64).toNat =
+      if dBv.toNat % 2 = 0 then dBv.toNat / 2 - 1 else dBv.toNat / 2 := by
   have hMod : dBv.toNat % 2 = 0 := by
     have h := congrArg BitVec.toNat hEv; rw [BitVec.toNat_and] at h
     have h1 : (1#64 : BitVec 64).toNat = 1 := rfl
@@ -341,11 +347,12 @@ private theorem vk_raw_target_even {dBv : BitVec 64} (h3 : 3 ≤ dBv.toNat) (h32
     rw [BitVec.ushiftRight_eq', BitVec.toNat_ushiftRight,
       show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.shiftRight_eq_div_pow, Nat.pow_one]
   have hSub := vkAlg_bv64_sub1_toNat (x := dBv >>> 1#64) (by omega)
-  omega
+  simp only [hMod, ↓reduceIte]; omega
 
 private theorem vk_raw_target_odd {dBv : BitVec 64} (h3 : 3 ≤ dBv.toNat) (h32 : dBv.toNat ≤ 32)
     (hOd : dBv &&& 1#64 ≠ 0#64) :
-    1 ≤ (dBv >>> 1#64).toNat ∧ (dBv >>> 1#64).toNat ≤ 15 := by
+    1 ≤ (dBv >>> 1#64).toNat ∧ (dBv >>> 1#64).toNat ≤ 15 ∧
+    (dBv >>> 1#64).toNat = if dBv.toNat % 2 = 0 then dBv.toNat / 2 - 1 else dBv.toNat / 2 := by
   have hMod : dBv.toNat % 2 = 1 := by
     by_cases h0 : dBv.toNat % 2 = 0
     · exfalso; apply hOd; apply BitVec.eq_of_toNat_eq
@@ -355,7 +362,94 @@ private theorem vk_raw_target_odd {dBv : BitVec 64} (h3 : 3 ≤ dBv.toNat) (h32 
   have hSh : (dBv >>> 1#64).toNat = dBv.toNat / 2 := by
     rw [BitVec.ushiftRight_eq', BitVec.toNat_ushiftRight,
       show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.shiftRight_eq_div_pow, Nat.pow_one]
-  omega
+  simp only [hMod, show (1 : Nat) ≠ 0 by decide, ↓reduceIte]; omega
+
+private theorem vk_raw_even_mod {dBv : BitVec 64} (hEv : dBv &&& 1#64 = 0#64) :
+    dBv.toNat % 2 = 0 := by
+  have h := congrArg BitVec.toNat hEv; rw [BitVec.toNat_and] at h
+  have h1 : (1#64 : BitVec 64).toNat = 1 := rfl
+  rw [h1, Nat.and_one_is_mod] at h; exact h
+
+private theorem vk_raw_odd_mod {dBv : BitVec 64} (hOd : dBv &&& 1#64 ≠ 0#64) :
+    dBv.toNat % 2 = 1 := by
+  by_cases h0 : dBv.toNat % 2 = 0
+  · exfalso; apply hOd; apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.and_one_is_mod, h0]
+    rfl
+  · omega
+
+private theorem vk_raw_addsub_eq {a b c : List Int} {flip : Bool}
+    (hbLt : b.length < a.length) (hcLen : c.length = a.length)
+    (hAt : ∀ j (hj : j < a.length),
+      c[j]'(by omega) = if hj' : j < b.length then
+        (if flip then a[j]'hj - b[j]'hj' else a[j]'hj + b[j]'hj')
+      else a[j]'hj) :
+    c = if flip then vkAlgPoly1Sub a b else vkAlgPoly1Add a b := by
+  have hNil : ∀ xs : List Int, vkAlgPoly1Add xs [] = xs ∧ vkAlgPoly1Sub xs [] = xs := fun xs => by
+    cases xs <;> exact ⟨rfl, rfl⟩
+  have hAux : ∀ (a b c : List Int) (_hbl : b.length ≤ a.length) (hcl : c.length = a.length),
+      (∀ j (hj : j < a.length), c[j]'(by omega) = if hj' : j < b.length then
+        (if flip then a[j]'hj - b[j]'hj' else a[j]'hj + b[j]'hj') else a[j]'hj) →
+      c = if flip then vkAlgPoly1Sub a b else vkAlgPoly1Add a b := by
+    intro a; induction a with
+    | nil =>
+      intro b c hbl hcl _; cases b with
+      | nil => cases c with | nil => cases flip <;> rfl | cons _ _ => simp at hcl
+      | cons _ _ => simp at hbl
+    | cons x xs ih =>
+      intro b c hbl hcl hat
+      cases c with
+      | nil => simp at hcl
+      | cons z zs =>
+        cases b with
+        | nil =>
+          have h0 := hat 0 (by simp); simp at h0
+          have hRest := ih [] zs (by simp) (by simp at hcl; omega) (fun j hj => by
+            have h1 := hat (j + 1) (by simp; omega)
+            simpa only [List.getElem_cons_succ, List.length_nil, Nat.not_lt_zero,
+              dite_false] using h1)
+          cases flip <;>
+            simp [vkAlgPoly1Sub, vkAlgPoly1Add, h0, (hNil xs).1, (hNil xs).2] at hRest ⊢ <;>
+            exact hRest
+        | cons y ys =>
+          have h0 := hat 0 (by simp); simp at h0
+          have hRest := ih ys zs (by simp at hbl; omega) (by simp at hcl; omega) (fun j hj => by
+            have h1 := hat (j + 1) (by simp; omega)
+            simpa only [List.getElem_cons_succ, List.length_cons,
+              Nat.add_lt_add_iff_right] using h1)
+          cases flip <;> simp [vkAlgPoly1Sub, vkAlgPoly1Add, h0] at hRest ⊢ <;> exact hRest
+  exact hAux a b c (by omega) hcLen hAt
+
+private theorem vk_raw_cheb_finish {d t : Nat} {sp sc : List Int} (hd3 : 3 ≤ d)
+    (ht : t = if d % 2 = 0 then d / 2 - 1 else d / 2)
+    (hPair : (sp, sc) = vkAlgChebSPair (t - 1)) (ht1 : 1 ≤ t) :
+    (d % 2 = 0 → sc = vkAlgCycloRawPoly d) ∧
+    (d % 2 = 1 → vkAlgPoly1Add sc sp = vkAlgCycloRawPoly d) := by
+  have hS : sc = vkAlgChebS t ∧ sp = vkAlgChebS (t - 1) := by
+    have hSp : sp = (vkAlgChebSPair (t - 1)).1 := congrArg Prod.fst hPair
+    have hSc : sc = (vkAlgChebSPair (t - 1)).2 := congrArg Prod.snd hPair
+    have hNext : (vkAlgChebSPair t).1 = (vkAlgChebSPair (t - 1)).2 := by
+      rw [show t = (t - 1) + 1 by omega]; rfl
+    exact ⟨hSc.trans hNext.symm, hSp⟩
+  refine ⟨fun hEv => ?_, fun hOd => ?_⟩
+  · unfold vkAlgCycloRawPoly
+    rw [ite_eq_right (by omega), ite_eq_left hEv, hS.1, ht, ite_eq_left hEv]
+  · unfold vkAlgCycloRawPoly
+    rw [ite_eq_right (by omega), ite_eq_right (by omega), hS.1, hS.2, ht, ite_eq_right (by omega)]
+
+private theorem vk_raw_zero_val {limbs : List Nat} {off : Nat} :
+    vkAlgNumVal limbs ⟨off, 0, 0, 0⟩ = 0 := by
+  unfold vkAlgNumVal vkAlgNumSlice; simp [vkAlgLimbsVal]
+
+private theorem vk_raw_one_val {st : VkAlgArenaState} (hLen : st.len < st.limbs.length) :
+    vkAlgNumVal (st.limbs.set st.len 1) ⟨st.len, 1, 0, 0⟩ = 1 := by
+  unfold vkAlgNumVal vkAlgNumSlice
+  simp only [show (0 : Nat) ≠ 1 by decide, ↓reduceIte]
+  have hSl : List.take 1 (List.drop st.len (st.limbs.set st.len 1)) = [1] := by
+    apply List.ext_getElem (by simp; omega)
+    intro i h1 h2; have hi : i = 0 := by simp at h2; omega
+    subst hi; simp [List.getElem_drop, List.getElem_set_self]
+  rw [hSl]; rfl
 
 private theorem vk_cyc_num_to_arr1 {p : BitVec 64} {x : VkAlgNumModel}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (VkAlgNumAt p x ⋆ R) m) :
@@ -403,6 +497,8 @@ private theorem vk_cyc_shift_loop_wp {Γ : Env}
     (hCont : ∀ (dstCs : List VkAlgNumModel) (m' : Mem 64),
       dstCs.length = srcCs.length + 1 → (∀ n ∈ dstCs, VkAlgNumInArena st n) →
       (∀ h : 0 < dstCs.length, 0 < (dstCs[dstCs.length - 1]'(by omega)).len) →
+      dstCs.map (vkAlgNumVal st.limbs) =
+        vkAlgNumVal st.limbs zeroN :: srcCs.map (vkAlgNumVal st.limbs) →
       (array64 srcHdrPtr [srcBufPtr, BitVec.ofNat 64 srcCs.length,
           BitVec.ofNat 64 srcCap, srcPad] ⋆
        VkAlgNumArrayAt srcBufPtr srcCs ⋆
@@ -445,6 +541,8 @@ private theorem vk_cyc_shift_loop_wp {Γ : Env}
         (∀ n ∈ sn, VkAlgNumInArena st n) ∧
         (∀ (h1 : 0 < sn.length) (h2 : i.toNat - 1 < srcCs.length),
           0 < i.toNat → (sn[sn.length - 1]'(by omega)).len = (srcCs[i.toNat - 1]'h2).len) ∧
+        VkAlgHide (sn.map (vkAlgNumVal st.limbs) =
+          vkAlgNumVal st.limbs zeroN :: (srcCs.take i.toNat).map (vkAlgNumVal st.limbs)) ∧
         (array64 srcHdrPtr [srcBufPtr, BitVec.ofNat 64 srcCs.length,
             BitVec.ofNat 64 srcCap, srcPad] ⋆
          VkAlgNumArrayAt srcBufPtr srcCs ⋆
@@ -455,8 +553,8 @@ private theorem vk_cyc_shift_loop_wp {Γ : Env}
     (μ := fun (i, ()) => srcCs.length - i.toNat)
   · fjump
     exact ⟨Nat.zero_le _, [zeroN], rfl, fun n hn => by simp at hn; subst hn; exact hZIn,
-      fun _ _ h => absurd h (by decide), fperm% hmHide.val⟩
-  rename_i ml ih1 hI1Le sn hSnLen hSnIn hSnTop hmL1
+      fun _ _ h => absurd h (by decide), ⟨rfl⟩, fperm% hmHide.val⟩
+  rename_i ml ih1 hI1Le sn hSnLen hSnIn hSnTop hSnValH hmL1
   have hLdScL1 := loadVal_array64 (i := 1) (by simp) (fperm% hmL1 : (array64 srcHdrPtr _ ⋆ _) ml)
   have hLdScC1 := loadVal_array64 (i := 0) (by simp) (fperm% hmL1 : (array64 srcHdrPtr _ ⋆ _) ml)
   have hLdSnC1 := loadVal_array64 (i := 0) (by simp) (fperm% hmL1 : (array64 dstHdrPtr _ ⋆ _) ml)
@@ -492,6 +590,11 @@ private theorem vk_cyc_shift_loop_wp {Γ : Env}
           simp only [List.length_append, List.length_singleton, Nat.add_sub_cancel,
             List.getElem_append_right (Nat.le_refl _), Nat.sub_self, List.getElem_singleton,
             show (i + (1 : BitVec 64), ()).fst.toNat = i.toNat + 1 from hI1Add],
+        ⟨by
+          rw [show (i + (1 : BitVec 64), ()).fst.toNat = i.toNat + 1 from hI1Add,
+            List.take_add_one, List.getElem?_eq_getElem hI1Lt, Option.toList_some,
+            List.map_append, List.map_append, List.map_singleton, List.map_singleton,
+            hSnValH.val, List.cons_append, vkAlgNumVal_zeroPad]⟩,
         by rw [List.length_append, List.length_singleton]; exact fperm% hSnoc⟩
   have hI1Eq : i.toNat = srcCs.length := by
     have := vkAlg_bv64_ofNat_toNat (n := srcCs.length) (by omega); omega
@@ -509,7 +612,8 @@ private theorem vk_cyc_shift_loop_wp {Γ : Env}
   simp only [List.set_cons_succ, List.set_cons_zero] at hmSnLen
   fsteps_straight; apply vkAlg_wp_load64 hLdScL1
   fsteps_straight; rw [hAddSnLen]; apply vkAlg_wp_store64 okSnLen
-  exact hCont sn _ hSnFull hSnIn (fun _ => hSnTopPos) (fperm% hmSnLen)
+  exact hCont sn _ hSnFull hSnIn (fun _ => hSnTopPos)
+    (by have hv := hSnValH.val; rw [hI1Eq, List.take_length] at hv; exact hv) (fperm% hmSnLen)
 
 private theorem vk_cyc_copy_poly_loop_wp {Γ : Env}
     (hCopy : Γ.Has "brep_vkalg_copy_num" brepVkAlgCopyNumSpec)
@@ -528,6 +632,7 @@ private theorem vk_cyc_copy_poly_loop_wp {Γ : Env}
     (hCont : ∀ (dstCs : List VkAlgNumModel) (iFin : BitVec 64) (m' : Mem 64),
       dstCs.length = srcCs.length → (∀ n ∈ dstCs, VkAlgNumInArena st n) →
       (∀ h : 0 < dstCs.length, 0 < (dstCs[dstCs.length - 1]'(by omega)).len) →
+      dstCs.map (vkAlgNumVal st.limbs) = srcCs.map (vkAlgNumVal st.limbs) →
       (array64 srcHdrPtr [srcBufPtr, BitVec.ofNat 64 srcCs.length,
           BitVec.ofNat 64 srcCap, srcPad] ⋆
        VkAlgNumArrayAt srcBufPtr srcCs ⋆
@@ -570,6 +675,8 @@ private theorem vk_cyc_copy_poly_loop_wp {Γ : Env}
         (∀ n ∈ acc, VkAlgNumInArena st n) ∧
         (∀ (h1 : 0 < acc.length) (h2 : i.toNat - 1 < srcCs.length),
           0 < i.toNat → (acc[acc.length - 1]'(by omega)).len = (srcCs[i.toNat - 1]'h2).len) ∧
+        VkAlgHide (acc.map (vkAlgNumVal st.limbs) =
+          (srcCs.take i.toNat).map (vkAlgNumVal st.limbs)) ∧
         (array64 srcHdrPtr [srcBufPtr, BitVec.ofNat 64 srcCs.length,
             BitVec.ofNat 64 srcCap, srcPad] ⋆
          VkAlgNumArrayAt srcBufPtr srcCs ⋆
@@ -580,8 +687,8 @@ private theorem vk_cyc_copy_poly_loop_wp {Γ : Env}
     (μ := fun (i, ()) => srcCs.length - i.toNat)
   · fjump
     exact ⟨Nat.zero_le _, [], rfl, fun _ h => by simp at h, fun _ _ h => absurd h (by decide),
-      fperm% hmHide.val⟩
-  rename_i ml ih hILe acc hAccLen hAccIn hAccTop hmL
+      ⟨rfl⟩, fperm% hmHide.val⟩
+  rename_i ml ih hILe acc hAccLen hAccIn hAccTop hAccValH hmL
   have hLdSL := loadVal_array64 (i := 1) (by simp) (fperm% hmL : (array64 srcHdrPtr _ ⋆ _) ml)
   have hLdSC := loadVal_array64 (i := 0) (by simp) (fperm% hmL : (array64 srcHdrPtr _ ⋆ _) ml)
   have hLdDC := loadVal_array64 (i := 0) (by simp) (fperm% hmL : (array64 dstHdrPtr _ ⋆ _) ml)
@@ -616,6 +723,10 @@ private theorem vk_cyc_copy_poly_loop_wp {Γ : Env}
           simp only [List.length_append, List.length_singleton, Nat.add_sub_cancel,
             List.getElem_append_right (Nat.le_refl _), Nat.sub_self, List.getElem_singleton,
             hIAdd],
+        ⟨by
+          rw [hIAdd, List.take_add_one, List.getElem?_eq_getElem hILt, Option.toList_some,
+            List.map_append, List.map_append, List.map_singleton, List.map_singleton,
+            hAccValH.val, vkAlgNumVal_zeroPad]⟩,
         by rw [List.length_append, List.length_singleton]; exact fperm% hSnoc⟩
   have hAccFull : acc.length = srcCs.length := by
     have := vkAlg_bv64_ofNat_toNat (n := srcCs.length) (by omega); omega
@@ -641,6 +752,8 @@ private theorem vk_cyc_copy_poly_loop_wp {Γ : Env}
       have hIEq : i.toNat = srcCs.length := by omega
       rw [hAccTop h (by omega) (by omega)]
       simp only [hIEq]; exact hSrcTop hPos)
+    (by have hv := hAccValH.val; rw [show i.toNat = srcCs.length by omega, List.take_length] at hv
+        exact hv)
     hmLen'
 
 private theorem vk_cyc_addsub_poly_loop_wp {Γ : Env}
@@ -679,6 +792,11 @@ private theorem vk_cyc_addsub_poly_loop_wp {Γ : Env}
       stF.Wf → st0.Extends stF → dstCsF.length = dstCs0.length →
       (∀ n ∈ dstCsF, VkAlgNumInArena stF n) →
       (∀ h : 0 < dstCsF.length, 0 < (dstCsF[dstCsF.length - 1]'(by omega)).len) →
+      dstCsF.map (vkAlgNumVal stF.limbs) =
+        (if flipBv.toNat % 2 = 1 then
+          vkAlgPoly1Sub (dstCs0.map (vkAlgNumVal st0.limbs)) (srcCs.map (vkAlgNumVal st0.limbs))
+        else
+          vkAlgPoly1Add (dstCs0.map (vkAlgNumVal st0.limbs)) (srcCs.map (vkAlgNumVal st0.limbs))) →
       (VkAlgArenaLimbsAt arenaPtr limbsPtr tmpPtr stF ⋆ VkAlgNumSlot (tmpPtr + 384#64) ⋆
        array64 srcHdrPtr [srcBufPtr, BitVec.ofNat 64 srcCs.length,
          BitVec.ofNat 64 srcCap, srcPad] ⋆
@@ -735,6 +853,16 @@ private theorem vk_cyc_addsub_poly_loop_wp {Γ : Env}
         stL.Wf ∧ st0.Extends stL ∧ dstCs.length = dstCs0.length ∧
         (∀ n ∈ dstCs, VkAlgNumInArena stL n) ∧
         (∀ h : 0 < dstCs.length, 0 < (dstCs[dstCs.length - 1]'(by omega)).len) ∧
+        VkAlgHide (∀ j (hj : j < dstCs.length),
+          vkAlgNumVal stL.limbs (dstCs[j]'hj) =
+            if j < i.toNat then
+              if flipBv.toNat % 2 = 1 then
+                vkAlgNumVal st0.limbs (dstCs0.getD j default) -
+                  vkAlgNumVal st0.limbs (srcCs.getD j default)
+              else
+                vkAlgNumVal st0.limbs (dstCs0.getD j default) +
+                  vkAlgNumVal st0.limbs (srcCs.getD j default)
+            else vkAlgNumVal st0.limbs (dstCs0.getD j default)) ∧
         (VkAlgArenaLimbsAt arenaPtr limbsPtr tmpPtr stL ⋆ VkAlgNumSlot (tmpPtr + 384#64) ⋆
          array64 srcHdrPtr [srcBufPtr, BitVec.ofNat 64 srcCs.length,
            BitVec.ofNat 64 srcCap, srcPad] ⋆
@@ -745,8 +873,9 @@ private theorem vk_cyc_addsub_poly_loop_wp {Γ : Env}
     (μ := fun (i, ()) => srcCs.length - i.toNat)
   · fjump
     exact ⟨Nat.zero_le _, st0, dstCs0, hWf0, vkAlgArenaExtends_refl st0, rfl, hDstIn0, hDstTop0,
-      fperm% hmHide.val⟩
-  rename_i ml ih hILe stL dstCs hWfL hExt0L hDstLen hDstIn hDstTop hmL
+      ⟨fun j hj => by
+        simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj]⟩, fperm% hmHide.val⟩
+  rename_i ml ih hILe stL dstCs hWfL hExt0L hDstLen hDstIn hDstTop hDstValH hmL
   have hLdSL := loadVal_array64 (i := 1) (by simp) (fperm% hmL : (array64 srcHdrPtr _ ⋆ _) ml)
   have hLdSC := loadVal_array64 (i := 0) (by simp) (fperm% hmL : (array64 srcHdrPtr _ ⋆ _) ml)
   have hLdDC := loadVal_array64 (i := 0) (by simp) (fperm% hmL : (array64 dstHdrPtr _ ⋆ _) ml)
@@ -779,7 +908,7 @@ private theorem vk_cyc_addsub_poly_loop_wp {Γ : Env}
     · fsteps_straight
       exact hErr rcB stB dstCs mB hRcB hNeB hWfB hExt0B hDstLen
         (fperm% (hBErr (vkAlg_bv64_rc5_of_15 hRcB hNeB)))
-    obtain ⟨resB, hInResB, _, hmB⟩ := hBOk hEqB
+    obtain ⟨resB, hInResB, hValResB, hmB⟩ := hBOk hEqB
     have hLdDCB := loadVal_array64 (i := 0) (by simp) (fperm% hmB : (array64 dstHdrPtr _ ⋆ _) mB)
     obtain ⟨_, hmArB⟩ := vkAlgArenaLimbsAt_open
       (fperm% hmB : (VkAlgArenaLimbsAt arenaPtr limbsPtr tmpPtr stB ⋆ _) mB)
@@ -812,8 +941,60 @@ private theorem vk_cyc_addsub_poly_loop_wp {Γ : Env}
         fun _ => by
           simp only [List.length_set, List.getElem_set_ne (by omega : i.toNat ≠ dstCs.length - 1)]
           exact hDstTop (by omega),
+        ⟨fun j hj => by
+          have hI1 : (i + 1#64).toNat = i.toNat + 1 := hIAdd
+          have hjD : j < dstCs.length := by simp at hj; exact hj
+          by_cases hji : j = i.toNat
+          · subst hji
+            simp only [List.getElem_set_self, vkAlgNumVal_zeroPad, hI1,
+              ite_eq_left (by omega : i.toNat < i.toNat + 1)]
+            rw [hValResB,
+              (vkAlgNumInArena_extends hWf0 hWfL hExt0L
+                (hSrcIn0 _ (List.getElem_mem hILt))).2,
+              hDstValH.val i.toNat hIDst, ite_eq_right (by omega : ¬ i.toNat < i.toNat),
+              List.getD_eq_getElem?_getD (l := srcCs), List.getElem?_eq_getElem hILt,
+              Option.getD_some]
+          · simp only [List.getElem_set_ne (Ne.symm hji), hI1]
+            rw [(vkAlgNumInArena_extends hWfL hWfB hExtLB
+              (hDstIn _ (List.getElem_mem hjD))).2, hDstValH.val j hjD]
+            by_cases hjlt : j < i.toNat
+            · rw [ite_eq_left hjlt, ite_eq_left (by omega : j < i.toNat + 1)]
+            · rw [ite_eq_right hjlt, ite_eq_right (by omega : ¬ j < i.toNat + 1)]⟩,
         by simp only [List.length_set]; exact fperm% hT12Sl⟩
-  exact hCont stL dstCs i ml hWfL hExt0L hDstLen hDstIn hDstTop hmLHide.val
+  have hIEq : i.toNat = srcCs.length := by
+    have := vkAlg_bv64_ofNat_toNat (n := srcCs.length) (by omega); omega
+  have hResVal : dstCs.map (vkAlgNumVal stL.limbs) =
+      if flipBv.toNat % 2 = 1 then
+        vkAlgPoly1Sub (dstCs0.map (vkAlgNumVal st0.limbs)) (srcCs.map (vkAlgNumVal st0.limbs))
+      else
+        vkAlgPoly1Add (dstCs0.map (vkAlgNumVal st0.limbs)) (srcCs.map (vkAlgNumVal st0.limbs)) := by
+    have hE := vk_raw_addsub_eq (a := dstCs0.map (vkAlgNumVal st0.limbs))
+      (b := srcCs.map (vkAlgNumVal st0.limbs)) (c := dstCs.map (vkAlgNumVal stL.limbs))
+      (flip := decide (flipBv.toNat % 2 = 1)) (by simp [hLtLen]) (by simp [hDstLen])
+      (fun j hj => by
+        have hj0 : j < dstCs0.length := by simpa using hj
+        simp only [List.getElem_map, List.length_map, decide_eq_true_eq]
+        rw [hDstValH.val j (by omega), hIEq,
+          List.getD_eq_getElem?_getD (l := dstCs0), List.getElem?_eq_getElem hj0, Option.getD_some]
+        by_cases hjs : j < srcCs.length
+        · rw [ite_eq_left hjs, dite_eq_left hjs, List.getD_eq_getElem?_getD (l := srcCs),
+            List.getElem?_eq_getElem hjs, Option.getD_some]
+        · rw [ite_eq_right hjs, dite_eq_right hjs])
+    simpa [decide_eq_true_eq] using hE
+  exact hCont stL dstCs i ml hWfL hExt0L hDstLen hDstIn hDstTop hResVal hmLHide.val
+
+private theorem vk_raw_init_arrs {p1 p2 : BitVec 64} {zeroN oneN : VkAlgNumModel}
+    {F : Mem 64 → Prop} {m : Mem 64}
+    (hm : (VkAlgNumAt p1 oneN ⋆ VkAlgNumAt p2 zeroN ⋆ VkAlgNumAt (p2 + 32#64) oneN ⋆ F) m) :
+    (VkAlgNumArrayAt p1 [oneN] ⋆ VkAlgNumArrayAt p2 [zeroN, oneN] ⋆ F) m := by
+  have h1 := vkAlgNumArrayAt_snoc (p := p1) (xs := []) (x := oneN)
+    (by simp only [vkAlgNumArrayAt_nil, List.length_nil, Nat.mul_zero, BitVec.add_zero, emp_sep]
+        exact fperm% hm)
+  have h2 := vkAlgNumArrayAt_snoc (p := p2) (xs := []) (x := zeroN)
+    (by simp only [vkAlgNumArrayAt_nil, List.length_nil, Nat.mul_zero, BitVec.add_zero, emp_sep]
+        exact fperm% h1)
+  have h3 := vkAlgNumArrayAt_snoc (p := p2) (xs := [zeroN]) (x := oneN) (fperm% h2)
+  simpa using (fperm% h3 : (VkAlgNumArrayAt p1 _ ⋆ VkAlgNumArrayAt p2 _ ⋆ F) m)
 
 public theorem brep_vkalg_build_cyclo_raw_wp (Γ : Env)
     (hCopy : Γ.Has "brep_vkalg_copy_num" brepVkAlgCopyNumSpec)
@@ -961,56 +1142,10 @@ public theorem brep_vkalg_build_cyclo_raw_wp (Γ : Env)
   obtain ⟨okCLen, hmCLen⟩ := store_array64 2#64 (i := 1) (by simp)
     (fperm% hmC1 : (array64 (polysPtr + 800#64) _ ⋆ _) _)
   simp only [List.set_cons_succ, List.set_cons_zero] at hmCLen
-  have hArrP := vkAlgNumArrayAt_snoc (xs := []) (x := oneN)
-    (R := array64 (polysPtr + 768#64) [numsPtr + 88096#64, 1#64, 33#64, pp0] ⋆
-      VkAlgWordSlots (numsPtr + 88096#64 + BitVec.ofNat 64 (32 * 1)) (4 * (33 - 1)) ⋆
-      array64 (polysPtr + 800#64) [numsPtr + 89152#64, 2#64, 33#64, pc0] ⋆
-      VkAlgNumAt (numsPtr + 89152#64) zeroN ⋆ VkAlgNumAt (numsPtr + 89152#64 + 32#64) oneN ⋆
-      VkAlgWordSlots (numsPtr + 89152#64 + BitVec.ofNat 64 (32 * 2)) (4 * (33 - 2)) ⋆
-      array64 (polysPtr + 832#64) [numsPtr + 90208#64, ln0, 33#64, pn0] ⋆
-      VkAlgWordSlots (numsPtr + 90208#64) 132 ⋆
-      VkAlgArenaLimbsAt arenaPtr limbsPtr tmpPtr ⟨st.limbs.set st.len 1, st.len + 1, st.cap⟩ ⋆
-      VkAlgWordSlots tmpPtr 48 ⋆ VkAlgNumSlot (tmpPtr + 384#64) ⋆ VkAlgNumSlot (tmpPtr + 416#64) ⋆
-      VkAlgNumSlot (tmpPtr + 448#64) ⋆ VkAlgNumSlot (tmpPtr + 480#64) ⋆
-      array64 outPtr [outCPtr, oldOutLen, BitVec.ofNat 64 outCap, outPad] ⋆
-      VkAlgWordSlots outCPtr (4 * outCap) ⋆ Eq mR)
-    (by simp only [vkAlgNumArrayAt_nil, List.length_nil, Nat.mul_zero, BitVec.add_zero, emp_sep]
-        exact fperm% hmCLen)
-  simp only [List.nil_append] at hArrP
-  have hArrC0 := vkAlgNumArrayAt_snoc (xs := []) (x := zeroN)
-    (R := VkAlgNumAt (numsPtr + 89152#64 + 32#64) oneN ⋆
-      VkAlgWordSlots (numsPtr + 89152#64 + BitVec.ofNat 64 (32 * 2)) (4 * (33 - 2)) ⋆
-      array64 (polysPtr + 768#64) [numsPtr + 88096#64, 1#64, 33#64, pp0] ⋆
-      VkAlgNumArrayAt (numsPtr + 88096#64) [oneN] ⋆
-      VkAlgWordSlots (numsPtr + 88096#64 + BitVec.ofNat 64 (32 * 1)) (4 * (33 - 1)) ⋆
-      array64 (polysPtr + 800#64) [numsPtr + 89152#64, 2#64, 33#64, pc0] ⋆
-      array64 (polysPtr + 832#64) [numsPtr + 90208#64, ln0, 33#64, pn0] ⋆
-      VkAlgWordSlots (numsPtr + 90208#64) 132 ⋆
-      VkAlgArenaLimbsAt arenaPtr limbsPtr tmpPtr ⟨st.limbs.set st.len 1, st.len + 1, st.cap⟩ ⋆
-      VkAlgWordSlots tmpPtr 48 ⋆ VkAlgNumSlot (tmpPtr + 384#64) ⋆ VkAlgNumSlot (tmpPtr + 416#64) ⋆
-      VkAlgNumSlot (tmpPtr + 448#64) ⋆ VkAlgNumSlot (tmpPtr + 480#64) ⋆
-      array64 outPtr [outCPtr, oldOutLen, BitVec.ofNat 64 outCap, outPad] ⋆
-      VkAlgWordSlots outCPtr (4 * outCap) ⋆ Eq mR)
-    (by simp only [vkAlgNumArrayAt_nil, List.length_nil, Nat.mul_zero, BitVec.add_zero, emp_sep]
-        exact fperm% hArrP)
-  simp only [List.nil_append] at hArrC0
-  have hArrC1 := vkAlgNumArrayAt_snoc (xs := [zeroN]) (x := oneN)
-    (R := VkAlgWordSlots (numsPtr + 89152#64 + BitVec.ofNat 64 (32 * 2)) (4 * (33 - 2)) ⋆
-      array64 (polysPtr + 768#64) [numsPtr + 88096#64, 1#64, 33#64, pp0] ⋆
-      VkAlgNumArrayAt (numsPtr + 88096#64) [oneN] ⋆
-      VkAlgWordSlots (numsPtr + 88096#64 + BitVec.ofNat 64 (32 * 1)) (4 * (33 - 1)) ⋆
-      array64 (polysPtr + 800#64) [numsPtr + 89152#64, 2#64, 33#64, pc0] ⋆
-      array64 (polysPtr + 832#64) [numsPtr + 90208#64, ln0, 33#64, pn0] ⋆
-      VkAlgWordSlots (numsPtr + 90208#64) 132 ⋆
-      VkAlgArenaLimbsAt arenaPtr limbsPtr tmpPtr ⟨st.limbs.set st.len 1, st.len + 1, st.cap⟩ ⋆
-      VkAlgWordSlots tmpPtr 48 ⋆ VkAlgNumSlot (tmpPtr + 384#64) ⋆ VkAlgNumSlot (tmpPtr + 416#64) ⋆
-      VkAlgNumSlot (tmpPtr + 448#64) ⋆ VkAlgNumSlot (tmpPtr + 480#64) ⋆
-      array64 outPtr [outCPtr, oldOutLen, BitVec.ofNat 64 outCap, outPad] ⋆
-      VkAlgWordSlots outCPtr (4 * outCap) ⋆ Eq mR) (fperm% hArrC0)
-  simp only [List.cons_append, List.nil_append] at hArrC1
-  have hmInitHide : VkAlgHide _ := ⟨hArrC1⟩
+  have hmInitHide : VkAlgHide _ := ⟨vk_raw_init_arrs (p1 := numsPtr + 88096#64)
+    (p2 := numsPtr + 89152#64) (fperm% hmCLen)⟩
   clear hm1 hSpP hmP0 hKP1 hKP2 hKP3 hmPLen hSpC0 hSpC1 hmC0 hKC1 hKC2 hKC3 hmC1 hKD1 hKD2 hKD3
-    hmCLen hArrP hArrC0 hArrC1 hmH2Hide
+    hmCLen hmH2Hide
   fsteps_straight; apply vkAlg_wp_load64 hLdLP2
   fsteps_straight; apply vkAlg_wp_store64_imm okL1
   fsteps_straight; rw [hAdd1]; apply vkAlg_wp_store64 okLen1
@@ -1042,6 +1177,7 @@ public theorem brep_vkalg_build_cyclo_raw_wp (Γ : Env)
   fsteps_straight; apply vkAlg_wp_store64_imm okCLen; fsteps_straight
   apply wp_join_group (ts := [i64]) (P := fun (target, ()) mT =>
     1 ≤ target.toNat ∧ target.toNat ≤ 15 ∧
+    target.toNat = (if dBv.toNat % 2 = 0 then dBv.toNat / 2 - 1 else dBv.toNat / 2) ∧
     (VkAlgNumArrayAt (numsPtr + 89152#64) [zeroN, oneN] ⋆
      VkAlgWordSlots (numsPtr + 89152#64 + BitVec.ofNat 64 (32 * 2)) (4 * (33 - 2)) ⋆
      array64 (polysPtr + 768#64) [numsPtr + 88096#64, 1#64, 33#64, pp0] ⋆
@@ -1055,7 +1191,7 @@ public theorem brep_vkalg_build_cyclo_raw_wp (Γ : Env)
      VkAlgNumSlot (tmpPtr + 448#64) ⋆ VkAlgNumSlot (tmpPtr + 480#64) ⋆
      array64 outPtr [outCPtr, oldOutLen, BitVec.ofNat 64 outCap, outPad] ⋆
      VkAlgWordSlots outCPtr (4 * outCap) ⋆ Eq mR) mT)
-  · rintro _Jt ⟨target, ⟨⟩⟩ mT ⟨hTGe1, hTLe15, hmT⟩
+  · rintro _Jt ⟨target, ⟨⟩⟩ mT ⟨hTGe1, hTLe15, hTEq, hmT⟩
     have hmTHide : VkAlgHide _ := ⟨hmT⟩; clear hmT
     fsteps_straight
     floop_inv
@@ -1065,6 +1201,8 @@ public theorem brep_vkalg_build_cyclo_raw_wp (Γ : Env)
           stK.Wf ∧ st.Extends stK ∧ sp.length = k.toNat ∧ sc.length = k.toNat + 1 ∧
           (∀ n ∈ sp, VkAlgNumInArena stK n) ∧ (∀ n ∈ sc, VkAlgNumInArena stK n) ∧
           (∀ h : 0 < sc.length, 0 < (sc[sc.length - 1]'(by omega)).len) ∧
+          VkAlgHide ((sp.map (vkAlgNumVal stK.limbs), sc.map (vkAlgNumVal stK.limbs)) =
+            vkAlgChebSPair (k.toNat - 1)) ∧
           VkCycRawHeap arenaPtr limbsPtr tmpPtr outPtr outCPtr numsPtr polysPtr outCap
             oldOutLen outPad pp0 pc0 pn0 oln stK sp sc mR ml)
       (μ := fun (k, ()) => target.toNat - k.toNat)
@@ -1074,8 +1212,11 @@ public theorem brep_vkalg_build_cyclo_raw_wp (Γ : Env)
         hWf1, hExt1, rfl, rfl,
         fun n hn => by simp at hn; subst hn; exact hInOne,
         fun n hn => by simp at hn; rcases hn with rfl | rfl; exact hInZero; exact hInOne,
-        fun _ => by dsimp [zeroN, oneN]; decide, fperm% hmTHide.val⟩
-    rename_i ml ih hKGe1 hKLe stK sp sc oln hWfK hExtK hSpLen hScLen hSpIn hScIn hScTop hmL
+        fun _ => by dsimp [zeroN, oneN]; decide,
+        ⟨by simp [oneN, zeroN, vk_raw_zero_val,
+              vk_raw_one_val (st := st) (by have := hWf.2.2.1; omega), vkAlgChebSPair]⟩,
+        fperm% hmTHide.val⟩
+    rename_i ml ih hKGe1 hKLe stK sp sc oln hWfK hExtK hSpLen hScLen hSpIn hScIn hScTop hPairH hmL
     have hmLHide : VkAlgHide _ := ⟨hmL⟩; clear hmL
     fguard => hKLtBv _
     · have hKLt : k.toNat < target.toNat := by omega
@@ -1110,7 +1251,7 @@ public theorem brep_vkalg_build_cyclo_raw_wp (Γ : Env)
       -- Loop 1: copy s_cur[i] -> s_nxt[i+1]
       apply vk_cyc_shift_loop_wp hCopy (srcCap := 33) (dstCap := 33)
         (by omega) (by omega) (by decide) hScIn hScTop hZInK (fperm% hmN0Hide.val)
-      intro sn ml1 hSnFull hSnIn hSnTop hmSn
+      intro sn ml1 hSnFull hSnIn hSnTop hSnVal hmSn
       clear hmN0Hide
       -- Loop 2: s_nxt[i] -= s_prev[i]
       apply vk_cyc_addsub_poly_loop_wp hCopy hAdd (flipBv := 1#64) (srcCap := 33) (dstCap := 33)
@@ -1132,7 +1273,7 @@ public theorem brep_vkalg_build_cyclo_raw_wp (Γ : Env)
             (vkAlgArenaExtends_trans hExtK hExtKA) (fun h => absurd h hNeA)
             (fun _ => hCloseErr (fperm% hN)))
         (fperm% hmSn)
-      intro st2 sn2 _ ml2 hWf2 hExtK2 hSn2Len hSn2In hSn2Top hmL2
+      intro st2 sn2 _ ml2 hWf2 hExtK2 hSn2Len hSn2In hSn2Top hSn2Val hmL2
       have hSpW := vk_cyc_numBuf_to_words (cap := 33) (by omega)
         (fperm% hmL2 : (VkAlgNumArrayAt (numsPtr + 88096#64) sp ⋆
           VkAlgWordSlots (numsPtr + 88096#64 + BitVec.ofNat 64 (32 * sp.length))
@@ -1142,7 +1283,7 @@ public theorem brep_vkalg_build_cyclo_raw_wp (Γ : Env)
       -- Loop 3: copy s_cur -> s_prev
       apply vk_cyc_copy_poly_loop_wp hCopy (srcCap := 33) (dstCap := 33)
         (by omega) (by omega) hScIn2 hScTop (fperm% hSpW)
-      intro sp' _ ml3 hSp'Full hSp'In _ hmSp'
+      intro sp' _ ml3 hSp'Full hSp'In _ hSp'Val hmSp'
       have hScW := vk_cyc_numBuf_to_words (cap := 33) (by omega)
         (fperm% hmSp' : (VkAlgNumArrayAt (numsPtr + 89152#64) sc ⋆
           VkAlgWordSlots (numsPtr + 89152#64 + BitVec.ofNat 64 (32 * sc.length))
@@ -1151,7 +1292,7 @@ public theorem brep_vkalg_build_cyclo_raw_wp (Γ : Env)
       -- Loop 4: copy s_nxt -> s_cur
       apply vk_cyc_copy_poly_loop_wp hCopy (srcCap := 33) (dstCap := 33)
         (by omega) (by omega) hSn2In hSn2Top (fperm% hScW)
-      intro sc' _ ml4 hSc'Full hSc'In hSc'Top hmSc'
+      intro sc' _ ml4 hSc'Full hSc'In hSc'Top hSc'Val hmSc'
       have hSnW := vk_cyc_numBuf_to_words (cap := 33) (by rw [hSn2Len]; omega)
         (by rw [hSn2Len]; exact (fperm% hmSc' : (VkAlgNumArrayAt (numsPtr + 90208#64) sn2 ⋆
           VkAlgWordSlots (numsPtr + 90208#64 + BitVec.ofNat 64 (32 * sn.length))
@@ -1162,13 +1303,18 @@ public theorem brep_vkalg_build_cyclo_raw_wp (Γ : Env)
         ⟨by change 1 ≤ (k + 1#64).toNat; omega, by change (k + 1#64).toNat ≤ _; omega,
           st2, sp', sc', BitVec.ofNat 64 sn2.length, hWf2, vkAlgArenaExtends_trans hExtK hExtK2,
           by dsimp only; rw [hKAdd]; omega, by dsimp only; rw [hKAdd]; omega, hSp'In, hSc'In,
-          hSc'Top, fperm% hSnW⟩
+          hSc'Top, ⟨by
+            rw [hKAdd, show k.toNat + 1 - 1 = (k.toNat - 1) + 1 by omega, vkAlgChebSPair,
+              ← hPairH.val, hSp'Val, vkAlgNumVal_map_extends hWfK hWf2 hExtK2 hScIn, hSc'Val,
+              hSn2Val, ite_eq_left (by decide), hSnVal, vk_raw_zero_val]⟩, fperm% hSnW⟩
     -- Post-loop: copy s_cur -> out_f, then if odd add s_prev
+    have hKTgt : k.toNat = target.toNat := by omega
+    have hFin := vk_raw_cheb_finish hdGe3 hTEq (hKTgt ▸ hPairH.val) hTGe1
     fsteps_straight; (try dsimp only)
     apply vk_cyc_copy_poly_loop_wp hCopy (srcCap := 33) (dstCap := outCap)
       (by unfold vkAlgMaxPoly1Len at hOutCapLe; omega) (by omega) hScIn hScTop
     · exact fperm% hmLHide.val
-    intro oc _ ml5 hOcFull hOcIn hOcTop hmOut
+    intro oc _ ml5 hOcFull hOcIn hOcTop hOcVal hmOut
     clear hmLHide
     fsteps_straight
     apply wp_join_group (ts := [i64]) (P := fun (_, ()) mFin =>
@@ -1176,6 +1322,7 @@ public theorem brep_vkalg_build_cyclo_raw_wp (Γ : Env)
         stF.Wf ∧ st.Extends stF ∧ outCs.length = sc.length ∧
         (∀ n ∈ outCs, VkAlgNumInArena stF n) ∧
         (∀ h : 0 < outCs.length, 0 < (outCs[outCs.length - 1]'(by omega)).len) ∧
+        outCs.map (vkAlgNumVal stF.limbs) = vkAlgCycloRawPoly dBv.toNat ∧
         (VkAlgArenaLimbsAt arenaPtr limbsPtr tmpPtr stF ⋆ VkAlgWordSlots tmpPtr 48 ⋆
          VkAlgNumSlot (tmpPtr + 384#64) ⋆ VkAlgNumSlot (tmpPtr + 416#64) ⋆
          VkAlgNumSlot (tmpPtr + 448#64) ⋆ VkAlgNumSlot (tmpPtr + 480#64) ⋆
@@ -1195,7 +1342,7 @@ public theorem brep_vkalg_build_cyclo_raw_wp (Γ : Env)
            (4 * (33 - sc.length)) ⋆
          array64 (polysPtr + 832#64) [numsPtr + 90208#64, oln, 33#64, pn0] ⋆
          VkAlgWordSlots (numsPtr + 90208#64) 132 ⋆ Eq mR) mFin)
-    · rintro _Jf ⟨_, ⟨⟩⟩ mFin ⟨stF, outCs, hWfF, hExtF, hOutLen, hOutIn, hOutTop, hmFin⟩
+    · rintro _Jf ⟨_, ⟨⟩⟩ mFin ⟨stF, outCs, hWfF, hExtF, hOutLen, hOutIn, hOutTop, hOutVal, hmFin⟩
       have hP := vk_cyc_numBuf_to_words (cap := 33) (by omega)
         (fperm% hmFin : (VkAlgNumArrayAt (numsPtr + 88096#64) sp ⋆
           VkAlgWordSlots (numsPtr + 88096#64 + BitVec.ofNat 64 (32 * sp.length))
@@ -1209,10 +1356,11 @@ public theorem brep_vkalg_build_cyclo_raw_wp (Γ : Env)
       have hP16 := vkAlg_prefix16_close12 (fperm% (vk_cyc_limbs_to_prefix12 (fperm% hOut)))
       fsteps_straight
       exact hQ 1#64 stF mFin vkAlg_statusOk_1 hWfF hExtF
-        (fun _ => ⟨outCs, fperm% (vkAlg_sep_eq_to_pred hRm (fperm% hP16 : (_ ⋆ Eq mR) mFin))⟩)
+        (fun _ => ⟨outCs, hOutVal,
+          fperm% (vkAlg_sep_eq_to_pred hRm (fperm% hP16 : (_ ⋆ Eq mR) mFin))⟩)
         (fun h => absurd rfl h)
     intro Jf hJf
-    fguard => _ _
+    fguard => hOd2 hEv2
     · fsteps_straight
       apply vk_cyc_addsub_poly_loop_wp hCopy hAdd (flipBv := 0#64) (srcCap := 33) (dstCap := outCap)
         hWfK (by omega) (by omega) hSpIn hOcIn hOcTop
@@ -1238,18 +1386,29 @@ public theorem brep_vkalg_build_cyclo_raw_wp (Γ : Env)
             (vkAlgArenaExtends_trans hExtK hExtKB) (fun h => absurd h hNeB)
             (fun _ => fperm% (vkAlg_sep_eq_to_pred hRm (fperm% hP16 : (_ ⋆ Eq mR) mB))))
         (fperm% hmOut)
-      intro st6 oc6 _ ml6 hWf6 hExtK6 hOc6Len hOc6In hOc6Top hmL6
+      intro st6 oc6 _ ml6 hWf6 hExtK6 hOc6Len hOc6In hOc6Top hOc6Val hmL6
+      have hOutOd : oc6.map (vkAlgNumVal st6.limbs) = vkAlgCycloRawPoly dBv.toNat := by
+        rw [hOc6Val, ite_eq_right (by decide), hOcVal]
+        exact hFin.2 (vk_raw_odd_mod (by rw [hOd2]; decide))
       fsteps_straight
       exact hJf (_, ()) ml6 ⟨st6, oc6, hWf6, vkAlgArenaExtends_trans hExtK hExtK6,
-        by omega, hOc6In, hOc6Top, by rw [← hOc6Len] at hmL6; exact fperm% hmL6⟩
+        by omega, hOc6In, hOc6Top, hOutOd, by rw [← hOc6Len] at hmL6; exact fperm% hmL6⟩
     · fsteps_straight
-      exact hJf (_, ()) _ ⟨stK, oc, hWfK, hExtK, hOcFull, hOcIn, hOcTop, fperm% hmOut⟩
+      have hEvMod : dBv.toNat % 2 = 0 := by
+        cases h : dBv.toNat % 2 with
+        | zero => rfl
+        | succ k =>
+          exfalso; apply hEv2; apply BitVec.eq_of_toNat_eq
+          rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.and_one_is_mod]
+          omega
+      exact hJf (_, ()) _ ⟨stK, oc, hWfK, hExtK, hOcFull, hOcIn, hOcTop,
+        by rw [hOcVal]; exact hFin.1 hEvMod, fperm% hmOut⟩
   intro Jt hJt
   fguard => hEv hOd
-  · obtain ⟨h1, h2⟩ := vk_raw_target_even hdGe3 hdLe32 hEv
-    fsteps_straight; exact hJt (_, ()) _ ⟨h1, h2, fperm% hmInitHide.val⟩
-  · obtain ⟨h1, h2⟩ := vk_raw_target_odd hdGe3 hdLe32 hOd
-    fsteps_straight; exact hJt (_, ()) _ ⟨h1, h2, fperm% hmInitHide.val⟩
+  · obtain ⟨h1, h2, h3⟩ := vk_raw_target_even hdGe3 hdLe32 hEv
+    fsteps_straight; exact hJt (_, ()) _ ⟨h1, h2, h3, fperm% hmInitHide.val⟩
+  · obtain ⟨h1, h2, h3⟩ := vk_raw_target_odd hdGe3 hdLe32 hOd
+    fsteps_straight; exact hJt (_, ()) _ ⟨h1, h2, h3, fperm% hmInitHide.val⟩
 
 #assert_std3 brep_vkalg_build_cyclo_raw_wp
 
@@ -1291,6 +1450,76 @@ private theorem vk_bsq_close_ok {arenaPtr limbsPtr tmpPtr outPtr ratsPtr : BitVe
         exact fperm% [VkAlgRatSlot] h16)
   exact fperm% [VkAlgRatSlot] (vkAlg_sep_eq_to_pred hRm (fperm% hJ23 : (_ ⋆ Eq mR) m'))
 
+private theorem vk_bsq_rat_sq {n d : Int} (hd : 0 < d) :
+    vkAlgRatToReal ⟨n * n, d * d⟩ = vkAlgRatToReal ⟨n, d⟩ * vkAlgRatToReal ⟨n, d⟩ := by
+  unfold vkAlgRatToReal
+  rw [vkAlg_ofInt_mul, vkAlg_ofInt_mul, CReal.div_eq_mul_inv, CReal.div_eq_mul_inv]
+  have hdNe : CReal.ofRat (d : Rat) ≠ 0 := (vkAlg_ofInt_pos hd).2.symm
+  have hddNe : CReal.ofRat (d : Rat) * CReal.ofRat (d : Rat) ≠ 0 := fun h0 =>
+    (CReal.mul_eq_zero_iff.mp h0).elim hdNe hdNe
+  have hmul : (CReal.ofRat (d : Rat) * CReal.ofRat (d : Rat)) *
+      ((CReal.ofRat (d : Rat))⁻¹ * (CReal.ofRat (d : Rat))⁻¹) = (1 : CReal) := by
+    rw [CReal.mul_assoc, ← CReal.mul_assoc (CReal.ofRat (d : Rat)) (CReal.ofRat (d : Rat))⁻¹,
+      CReal.mul_inv_cancel hdNe, CReal.one_mul, CReal.mul_inv_cancel hdNe]
+  have hInv : (CReal.ofRat (d : Rat) * CReal.ofRat (d : Rat))⁻¹ =
+      (CReal.ofRat (d : Rat))⁻¹ * (CReal.ofRat (d : Rat))⁻¹ := by
+    have h1 := congrArg ((CReal.ofRat (d : Rat) * CReal.ofRat (d : Rat))⁻¹ * ·) hmul
+    rw [← CReal.mul_assoc, CReal.mul_comm _ (CReal.ofRat (d : Rat) * CReal.ofRat (d : Rat)),
+      CReal.mul_inv_cancel hddNe, CReal.one_mul, CReal.mul_one] at h1
+    exact h1.symm
+  rw [hInv]
+  calc CReal.ofRat (n : Rat) * CReal.ofRat (n : Rat) *
+        ((CReal.ofRat (d : Rat))⁻¹ * (CReal.ofRat (d : Rat))⁻¹)
+    _ = CReal.ofRat (n : Rat) * (CReal.ofRat (n : Rat) *
+        ((CReal.ofRat (d : Rat))⁻¹ * (CReal.ofRat (d : Rat))⁻¹)) := CReal.mul_assoc ..
+    _ = CReal.ofRat (n : Rat) * ((CReal.ofRat (n : Rat) * (CReal.ofRat (d : Rat))⁻¹) *
+        (CReal.ofRat (d : Rat))⁻¹) := by rw [CReal.mul_assoc]
+    _ = CReal.ofRat (n : Rat) * (((CReal.ofRat (d : Rat))⁻¹ * CReal.ofRat (n : Rat)) *
+        (CReal.ofRat (d : Rat))⁻¹) := by
+          rw [CReal.mul_comm (CReal.ofRat (n : Rat)) (CReal.ofRat (d : Rat))⁻¹]
+    _ = CReal.ofRat (n : Rat) * ((CReal.ofRat (d : Rat))⁻¹ *
+        (CReal.ofRat (n : Rat) * (CReal.ofRat (d : Rat))⁻¹)) := by rw [CReal.mul_assoc]
+    _ = (CReal.ofRat (n : Rat) * (CReal.ofRat (d : Rat))⁻¹) *
+        (CReal.ofRat (n : Rat) * (CReal.ofRat (d : Rat))⁻¹) := (CReal.mul_assoc ..).symm
+
+private def VkBsqInv (tR : CReal) (lo hi : VkAlgRat) (k : Nat) : Prop :=
+  lo.den = hi.den ∧
+  (0 : CReal) ≤ vkAlgRatToReal lo ∧
+  vkAlgRatToReal lo ≤ vkAlgRatToReal hi ∧
+  vkAlgRatToReal hi ≤ (1 : CReal) ∧
+  vkAlgRatToReal hi - vkAlgRatToReal lo ≤ (1 : CReal) / vkAlgRealPow (2 : CReal) k ∧
+  ((0 : CReal) ≤ tR → tR ≤ (1 : CReal) →
+    vkAlgRatToReal lo * vkAlgRatToReal lo ≤ tR ∧ tR ≤ vkAlgRatToReal hi * vkAlgRatToReal hi)
+
+private theorem vk_bsq_inv_init (tR : CReal) : VkBsqInv tR ⟨0, 1⟩ ⟨1, 1⟩ 0 := by
+  have h0 : vkAlgRatToReal ⟨0, 1⟩ = (0 : CReal) := by
+    unfold vkAlgRatToReal; change (0 : CReal) / (1 : CReal) = (0 : CReal)
+    rw [CReal.div_eq_mul_inv, CReal.zero_mul]
+  have h1 : vkAlgRatToReal ⟨1, 1⟩ = (1 : CReal) := by
+    unfold vkAlgRatToReal; change (1 : CReal) / (1 : CReal) = (1 : CReal)
+    rw [CReal.div_eq_mul_inv, CReal.one_mul, vkAlg_inv_one]
+  refine ⟨rfl, h0 ▸ CReal.le_refl _, h0 ▸ h1 ▸ vkAlg_zero_lt_one.1, h1 ▸ CReal.le_refl _, ?_, ?_⟩
+  · rw [h0, h1, CReal.sub_zero]; change (1 : CReal) ≤ (1 : CReal) / (1 : CReal)
+    rw [CReal.div_eq_mul_inv, vkAlg_inv_one, CReal.mul_one]; exact CReal.le_refl _
+  · intro ht0 ht1; rw [h0, h1, CReal.zero_mul, CReal.mul_one]; exact ⟨ht0, ht1⟩
+
+private theorem vk_bsq_cmp_sq {mid tgt : VkAlgRat} (hMidV : mid.Valid) (hTgtV : tgt.Valid) :
+    let d := mid.num * mid.num * tgt.den - tgt.num * (mid.den * mid.den)
+    (vkAlgIntSign d = 0 → vkAlgRatToReal mid * vkAlgRatToReal mid = vkAlgRatToReal tgt) ∧
+    (vkAlgIntSign d < 0 → vkAlgRatToReal mid * vkAlgRatToReal mid ≤ vkAlgRatToReal tgt) ∧
+    (0 < vkAlgIntSign d → vkAlgRatToReal tgt ≤ vkAlgRatToReal mid * vkAlgRatToReal mid) := by
+  intro d
+  have hSqV : (⟨mid.num * mid.num, mid.den * mid.den⟩ : VkAlgRat).Valid :=
+    Int.mul_pos hMidV hMidV
+  have hCmp : vkAlgRatCmp ⟨mid.num * mid.num, mid.den * mid.den⟩ tgt = vkAlgIntSign d := rfl
+  have hSq := vk_bsq_rat_sq (n := mid.num) hMidV
+  refine ⟨fun h0 => ?_, fun hlt => ?_, fun hgt => ?_⟩
+  · rw [← hSq]; exact vkReal_ratCmp_eq_real hSqV hTgtV (hCmp.trans h0)
+  · have h1 : vkAlgIntSign d = -1 := by rcases vk_intSign_cases d with h | h | h <;> omega
+    rw [← hSq]; exact (vkReal_ratCmp_lt_real hSqV hTgtV (hCmp.trans h1)).1
+  · have h1 : vkAlgIntSign d = 1 := by rcases vk_intSign_cases d with h | h | h <;> omega
+    rw [← hSq]; exact (vkReal_ratCmp_gt_real hSqV hTgtV (hCmp.trans h1)).1
+
 private theorem vk_bsq_upd_branch_wp {Γ : Env}
     (hCopyNum : Γ.Has "brep_vkalg_copy_num" brepVkAlgCopyNumSpec)
     (hCopyRat : Γ.Has "brep_vkalg_copy_rat" brepVkAlgCopyRatSpec)
@@ -1312,6 +1541,9 @@ private theorem vk_bsq_upd_branch_wp {Γ : Env}
       st8.Wf → st6.Extends st8 →
       VkAlgRatInArena st8 ⟨{ midR.num with pad := 0 }, { midR.den with pad := 0 }⟩ →
       VkAlgRatInArena st8 rDbl' →
+      vkAlgNumVal st8.limbs rDbl'.num =
+        vkAlgNumVal st6.limbs rDbl.num + vkAlgNumVal st6.limbs rDbl.num ∧
+      rDbl'.den = { midR.den with pad := 0 } →
       (VkAlgArenaLimbsAt arenaPtr limbsPtr tmpPtr st8 ⋆ VkAlgNumSlot (tmpPtr + 384#64) ⋆
        VkAlgRatAt dstCopyPtr ⟨{ midR.num with pad := 0 }, { midR.den with pad := 0 }⟩ ⋆
        VkAlgRatAt dstDblPtr rDbl' ⋆ VkAlgRatSlot (ratsPtr + 960#64) ⋆ R) m10 →
@@ -1358,7 +1590,7 @@ private theorem vk_bsq_upd_branch_wp {Γ : Env}
     have hB := vkAlgRatAt_to_slot_sep (fperm% hA : (VkAlgRatAt dstCopyPtr _ ⋆ _) m8)
     have hC := vkAlgRatAt_to_slot_sep (fperm% hB : (VkAlgRatAt dstDblPtr rDbl ⋆ _) m8)
     rw [h5]; exact hErr st8 m8 hWf8 hExt8 (fperm% hC)
-  obtain ⟨dblN', hInDblN', _, hm8⟩ := h8Ok hEq8
+  obtain ⟨dblN', hInDblN', hValDblN', hm8⟩ := h8Ok hEq8
   have hm8Sp := vk_cyc_ratAt_split (fperm% hm8 : (VkAlgRatAt dstDblPtr rDbl ⋆ _) m8)
   have hm8S0 := vkAlgNumAt_to_slot_sep (fperm% hm8Sp : (VkAlgNumAt dstDblPtr rDbl.num ⋆ _) m8)
   fsteps_straight; rw [hI12]
@@ -1382,7 +1614,97 @@ private theorem vk_bsq_upd_branch_wp {Γ : Env}
   exact hJ st8 ⟨{ dblN' with pad := 0 }, { midR.den with pad := 0 }⟩ m10 hWf8 hExt8
     (vkAlgRatInArena_zeroPad hMidIn8)
     ⟨vkAlgNumInArena_zeroPad hInDblN', vkAlgNumInArena_zeroPad hMidIn8.2.1,
-     hMidIn8.2.2.1, hMidIn8.2.2.2⟩ (fperm% hDblJ)
+     hMidIn8.2.2.1, hMidIn8.2.2.2⟩
+    ⟨by rw [vkAlgNumVal_zeroPad, hValDblN', vk_cyc_add0_eq], rfl⟩ (fperm% hDblJ)
+
+private theorem vk_bsq_mid_and_diff {st stL st1 st2 st3 st4 st5 st6 : VkAlgArenaState}
+    {tgt lo hi : VkAlgRatModel} {midN midD t12 t13 t14 t15 : VkAlgNumModel}
+    (hWf : st.Wf) (hWfL : stL.Wf) (hWf1 : st1.Wf) (hWf2 : st2.Wf)
+    (hWf3 : st3.Wf) (hWf4 : st4.Wf) (hWf5 : st5.Wf) (hWf6 : st6.Wf)
+    (hExt04 : st.Extends st4) (hExt05 : st.Extends st5)
+    (hExt1 : stL.Extends st1) (hExt2 : st1.Extends st2) (hExt3 : st2.Extends st3)
+    (hExt4 : st3.Extends st4) (hExt5 : st4.Extends st5) (hExt6 : st5.Extends st6)
+    (hExt26 : st2.Extends st6)
+    (hTgtIn : VkAlgRatInArena st tgt) (hLoIn : VkAlgRatInArena stL lo)
+    (hInMidN : VkAlgNumInArena st1 midN) (hMidIn2 : VkAlgRatInArena st2 ⟨midN, midD⟩)
+    (hInT12 : VkAlgNumInArena st3 t12) (hInT13 : VkAlgNumInArena st4 t13)
+    (hInT14 : VkAlgNumInArena st5 t14)
+    (hDenEq : vkAlgNumVal stL.limbs lo.den = vkAlgNumVal stL.limbs hi.den)
+    (hValMidN : vkAlgNumVal st1.limbs midN =
+      if (0 : BitVec 64).toNat % 2 = 1 then
+        vkAlgNumVal stL.limbs lo.num - vkAlgNumVal stL.limbs hi.num
+      else vkAlgNumVal stL.limbs lo.num + vkAlgNumVal stL.limbs hi.num)
+    (hValMidD : vkAlgNumVal st2.limbs midD =
+      if (0 : BitVec 64).toNat % 2 = 1 then
+        vkAlgNumVal st1.limbs lo.den - vkAlgNumVal st1.limbs lo.den
+      else vkAlgNumVal st1.limbs lo.den + vkAlgNumVal st1.limbs lo.den)
+    (hValT12 : vkAlgNumVal st3.limbs t12 =
+      vkAlgNumVal st2.limbs midN * vkAlgNumVal st2.limbs midN)
+    (hValT13 : vkAlgNumVal st4.limbs t13 =
+      vkAlgNumVal st3.limbs midD * vkAlgNumVal st3.limbs midD)
+    (hValT14 : vkAlgNumVal st5.limbs t14 =
+      vkAlgNumVal st4.limbs t12 * vkAlgNumVal st4.limbs tgt.den)
+    (hValT15 : vkAlgNumVal st6.limbs t15 =
+      vkAlgNumVal st5.limbs tgt.num * vkAlgNumVal st5.limbs t13) :
+    vkAlgRatToReal ((⟨midN, midD⟩ : VkAlgRatModel).toRat st6.limbs) =
+      (vkAlgRatToReal (lo.toRat stL.limbs) + vkAlgRatToReal (hi.toRat stL.limbs)) / (2 : CReal) ∧
+    vkAlgNumVal st6.limbs t14 - vkAlgNumVal st6.limbs t15 =
+      ((⟨midN, midD⟩ : VkAlgRatModel).toRat st6.limbs).num *
+        ((⟨midN, midD⟩ : VkAlgRatModel).toRat st6.limbs).num * (tgt.toRat st.limbs).den -
+      (tgt.toRat st.limbs).num * (((⟨midN, midD⟩ : VkAlgRatModel).toRat st6.limbs).den *
+        ((⟨midN, midD⟩ : VkAlgRatModel).toRat st6.limbs).den) := by
+  have hM6 := vkReal_rat_extends hWf2 hWf6 hExt26 hMidIn2
+  constructor
+  · rw [hM6]
+    have hN2 : vkAlgNumVal st2.limbs midN =
+        vkAlgNumVal stL.limbs lo.num + vkAlgNumVal stL.limbs hi.num := by
+      rw [(vkAlgNumInArena_extends hWf1 hWf2 hExt2 hInMidN).2, hValMidN, vk_cyc_add0_eq]
+    have hD2 : vkAlgNumVal st2.limbs midD =
+        vkAlgNumVal stL.limbs lo.den + vkAlgNumVal stL.limbs lo.den := by
+      rw [hValMidD, vk_cyc_add0_eq, (vkAlgNumInArena_extends hWfL hWf1 hExt1 hLoIn.2.1).2]
+    have hDPos : 0 < vkAlgNumVal stL.limbs lo.den := vkReal_rat_valid hLoIn
+    have hR : (⟨midN, midD⟩ : VkAlgRatModel).toRat st2.limbs =
+        ⟨vkAlgNumVal stL.limbs lo.num + vkAlgNumVal stL.limbs hi.num,
+         vkAlgNumVal stL.limbs lo.den + vkAlgNumVal stL.limbs lo.den⟩ := by
+      unfold VkAlgRatModel.toRat; rw [hN2, hD2]
+    rw [hR, vkReal_mid_val hDPos]; unfold VkAlgRatModel.toRat; rw [hDenEq]
+  · have hMD3 := (vkAlgNumInArena_extends hWf2 hWf3 hExt3 hMidIn2.2.1).2
+    have h14 : vkAlgNumVal st6.limbs t14 =
+        vkAlgNumVal st2.limbs midN * vkAlgNumVal st2.limbs midN *
+          vkAlgNumVal st.limbs tgt.den := by
+      rw [(vkAlgNumInArena_extends hWf5 hWf6 hExt6 hInT14).2, hValT14,
+        (vkAlgNumInArena_extends hWf3 hWf4 hExt4 hInT12).2, hValT12,
+        (vkAlgNumInArena_extends hWf hWf4 hExt04 hTgtIn.2.1).2]
+    have h15 : vkAlgNumVal st6.limbs t15 =
+        vkAlgNumVal st.limbs tgt.num *
+          (vkAlgNumVal st2.limbs midD * vkAlgNumVal st2.limbs midD) := by
+      rw [hValT15, (vkAlgNumInArena_extends hWf4 hWf5 hExt5 hInT13).2, hValT13, hMD3,
+        (vkAlgNumInArena_extends hWf hWf5 hExt05 hTgtIn.1).2]
+    rw [h14, h15, hM6]; rfl
+
+private theorem vk_bsq_dbl_rat_eq {stL st1 st2 st6 st8 : VkAlgArenaState}
+    {lo q q' : VkAlgRatModel} {midD : VkAlgNumModel}
+    (hWfL : stL.Wf) (hWf1 : st1.Wf) (hWf2 : st2.Wf) (hWf6 : st6.Wf) (hWf8 : st8.Wf)
+    (hExt1 : stL.Extends st1) (hExtL6 : stL.Extends st6) (hExt28 : st2.Extends st8)
+    (hLoIn : VkAlgRatInArena stL lo) (hQIn : VkAlgRatInArena stL q)
+    (hInMidD : VkAlgNumInArena st2 midD)
+    (hDenEq : vkAlgNumVal stL.limbs lo.den = vkAlgNumVal stL.limbs q.den)
+    (hValMidD : vkAlgNumVal st2.limbs midD =
+      if (0 : BitVec 64).toNat % 2 = 1 then
+        vkAlgNumVal st1.limbs lo.den - vkAlgNumVal st1.limbs lo.den
+      else vkAlgNumVal st1.limbs lo.den + vkAlgNumVal st1.limbs lo.den)
+    (hDbl : vkAlgNumVal st8.limbs q'.num =
+      vkAlgNumVal st6.limbs q.num + vkAlgNumVal st6.limbs q.num ∧
+      q'.den = { midD with pad := 0 }) :
+    vkAlgRatToReal (q'.toRat st8.limbs) = vkAlgRatToReal (q.toRat stL.limbs) := by
+  have hD2 : vkAlgNumVal st8.limbs q'.den =
+      vkAlgNumVal stL.limbs q.den + vkAlgNumVal stL.limbs q.den := by
+    rw [hDbl.2, vkAlgNumVal_zeroPad, (vkAlgNumInArena_extends hWf2 hWf8 hExt28 hInMidD).2,
+      hValMidD, vk_cyc_add0_eq, (vkAlgNumInArena_extends hWfL hWf1 hExt1 hLoIn.2.1).2, hDenEq]
+  have hN2 : vkAlgNumVal st8.limbs q'.num =
+      vkAlgNumVal stL.limbs q.num + vkAlgNumVal stL.limbs q.num := by
+    rw [hDbl.1, (vkAlgNumInArena_extends hWfL hWf6 hExtL6 hQIn.1).2]
+  unfold VkAlgRatModel.toRat; rw [hN2, hD2]; exact vkReal_rat_dbl_eq (vkReal_rat_valid hQIn)
 
 public theorem brep_vkalg_bisect_sqrt_bound_wp (Γ : Env)
     (hCopyNum : Γ.Has "brep_vkalg_copy_num" brepVkAlgCopyNumSpec)
@@ -1495,6 +1817,8 @@ public theorem brep_vkalg_bisect_sqrt_bound_wp (Γ : Env)
       step.toNat ≤ 16 ∧
       ∃ (stL : VkAlgArenaState) (lo hi : VkAlgRatModel),
         stL.Wf ∧ st.Extends stL ∧ VkAlgRatInArena stL lo ∧ VkAlgRatInArena stL hi ∧
+        VkAlgHide (VkBsqInv (vkAlgRatToReal (tgt.toRat st.limbs))
+          (lo.toRat stL.limbs) (hi.toRat stL.limbs) step.toNat) ∧
         (VkAlgArenaLimbsAt arenaPtr limbsPtr tmpPtr stL ⋆ VkAlgWordSlots tmpPtr 48 ⋆
          VkAlgNumSlot (tmpPtr + 384#64) ⋆ VkAlgNumSlot (tmpPtr + 416#64) ⋆
          VkAlgNumSlot (tmpPtr + 448#64) ⋆ VkAlgNumSlot (tmpPtr + 480#64) ⋆
@@ -1503,9 +1827,15 @@ public theorem brep_vkalg_bisect_sqrt_bound_wp (Γ : Env)
          VkAlgRatSlot (ratsPtr + 960#64) ⋆ Eq mR) ml)
     (μ := fun (step, ()) => 16 - step.toNat)
   · fjump
+    have hLo0R : lo0.toRat (st.limbs.set st.len 1) = ⟨0, 1⟩ := by
+      unfold VkAlgRatModel.toRat; dsimp only [lo0]
+      rw [vk_raw_zero_val, vk_raw_one_val (by have := hWf.2.2.1; omega)]
+    have hHi0R : hi0.toRat (st.limbs.set st.len 1) = ⟨1, 1⟩ := by
+      unfold VkAlgRatModel.toRat; dsimp only [hi0]
+      rw [vk_raw_one_val (by have := hWf.2.2.1; omega)]
     exact ⟨Nat.zero_le _, _, lo0, hi0, hWf1, hExt1, hLo0In, hHi0In,
-      fperm% [VkAlgRatSlot] hmR2Hide.val⟩
-  rename_i ml ih hStepLe stL lo hi hWfL hExtL hLoIn hHiIn hmL
+      ⟨by rw [hLo0R, hHi0R]; exact vk_bsq_inv_init _⟩, fperm% [VkAlgRatSlot] hmR2Hide.val⟩
+  rename_i ml ih hStepLe stL lo hi hWfL hExtL hLoIn hHiIn hBsqInvH hmL
   have hErr : ∀ {rcE : BitVec 64} {stE : VkAlgArenaState} {mE : Mem 64},
       rcE = 5#64 → stE.Wf → st.Extends stE →
       (VkAlgArenaLimbsAt arenaPtr limbsPtr tmpPtr stE ⋆ VkAlgWordSlots tmpPtr 48 ⋆
@@ -1538,7 +1868,7 @@ public theorem brep_vkalg_bisect_sqrt_bound_wp (Γ : Env)
       have hB := vkAlgRatAt_to_slot_sep (fperm% hA : (VkAlgRatAt (ratsPtr + 128#64) lo ⋆ _) m1)
       have hC := vkAlgRatAt_to_slot_sep (fperm% hB : (VkAlgRatAt (ratsPtr + 192#64) hi ⋆ _) m1)
       exact hErr h5 hWf1 hExt01 (fperm% hC)
-    obtain ⟨midN, hInMidN, _, hm1⟩ := h1Ok hEq1
+    obtain ⟨midN, hInMidN, hValMidN, hm1⟩ := h1Ok hEq1
     obtain ⟨hLoIn1, _⟩ := vkAlgRatInArena_extends hWfL hWf1 hExt1 hLoIn
     obtain ⟨hHiIn1, _⟩ := vkAlgRatInArena_extends hWfL hWf1 hExt1 hHiIn
     fsteps_straight
@@ -1582,7 +1912,7 @@ public theorem brep_vkalg_bisect_sqrt_bound_wp (Γ : Env)
       have hB := vkAlgRatAt_to_slot_sep (fperm% hA : (VkAlgRatAt (ratsPtr + 128#64) lo ⋆ _) m3)
       have hC := vkAlgRatAt_to_slot_sep (fperm% hB : (VkAlgRatAt (ratsPtr + 192#64) hi ⋆ _) m3)
       exact hErr h5 hWf3 hExt03 (fperm% hC)
-    obtain ⟨t12, hInT12, _, hm3⟩ := h3Ok hEq3
+    obtain ⟨t12, hInT12, hValT12, hm3⟩ := h3Ok hEq3
     obtain ⟨hMidIn3, _⟩ := vkAlgRatInArena_extends hWf2 hWf3 hExt3 hMidIn2
     fsteps_straight; rw [hI13]
     apply wp_call_of_spec; apply hMul; dsimp only [vals, Arg.val, brepVkAlgBiMulSpec]
@@ -1601,7 +1931,7 @@ public theorem brep_vkalg_bisect_sqrt_bound_wp (Γ : Env)
       have hB := vkAlgRatAt_to_slot_sep (fperm% hA : (VkAlgRatAt (ratsPtr + 128#64) lo ⋆ _) m4)
       have hC := vkAlgRatAt_to_slot_sep (fperm% hB : (VkAlgRatAt (ratsPtr + 192#64) hi ⋆ _) m4)
       exact hErr h5 hWf4 hExt04 (fperm% hC)
-    obtain ⟨t13, hInT13, _, hm4⟩ := h4Ok hEq4
+    obtain ⟨t13, hInT13, hValT13, hm4⟩ := h4Ok hEq4
     obtain ⟨hInT12_4, _⟩ := vkAlgNumInArena_extends hWf3 hWf4 hExt4 hInT12
     obtain ⟨hTgtIn4, _⟩ := vkAlgRatInArena_extends hWf hWf4 hExt04 hTgtIn
     fsteps_straight; rw [hI12, hI14]
@@ -1621,7 +1951,7 @@ public theorem brep_vkalg_bisect_sqrt_bound_wp (Γ : Env)
       have hB := vkAlgRatAt_to_slot_sep (fperm% hA : (VkAlgRatAt (ratsPtr + 128#64) lo ⋆ _) m5)
       have hC := vkAlgRatAt_to_slot_sep (fperm% hB : (VkAlgRatAt (ratsPtr + 192#64) hi ⋆ _) m5)
       exact hErr h5 hWf5 hExt05 (fperm% hC)
-    obtain ⟨t14, hInT14, _, hm5⟩ := h5Ok hEq5
+    obtain ⟨t14, hInT14, hValT14, hm5⟩ := h5Ok hEq5
     obtain ⟨hInT13_5, _⟩ := vkAlgNumInArena_extends hWf4 hWf5 hExt5 hInT13
     obtain ⟨hTgtIn5, _⟩ := vkAlgRatInArena_extends hWf hWf5 hExt05 hTgtIn
     fsteps_straight; rw [hI13, hI15]
@@ -1642,7 +1972,7 @@ public theorem brep_vkalg_bisect_sqrt_bound_wp (Γ : Env)
       have hB := vkAlgRatAt_to_slot_sep (fperm% hA : (VkAlgRatAt (ratsPtr + 128#64) lo ⋆ _) m6)
       have hC := vkAlgRatAt_to_slot_sep (fperm% hB : (VkAlgRatAt (ratsPtr + 192#64) hi ⋆ _) m6)
       exact hErr h5 hWf6 hExt06 (fperm% hC)
-    obtain ⟨t15, hInT15, _, hm6⟩ := h6Ok hEq6
+    obtain ⟨t15, hInT15, hValT15, hm6⟩ := h6Ok hEq6
     obtain ⟨hInT14_6, _⟩ := vkAlgNumInArena_extends hWf5 hWf6 hExt6 hInT14
     have hExtL6 := vkAlgArenaExtends_trans hExt1 (vkAlgArenaExtends_trans hExt2
       (vkAlgArenaExtends_trans hExt3 (vkAlgArenaExtends_trans hExt4
@@ -1665,12 +1995,21 @@ public theorem brep_vkalg_bisect_sqrt_bound_wp (Γ : Env)
     have s14 := vkAlgNumAt_to_slot_sep (fperm% s13 : (VkAlgNumAt (tmpPtr + 448#64) t14 ⋆ _) m6)
     have s15 := vkAlgNumAt_to_slot_sep (fperm% s14 : (VkAlgNumAt (tmpPtr + 480#64) t15 ⋆ _) m6)
     have hm6Hide : VkAlgHide _ := ⟨s15⟩; clear hm6 hmAr6 s12 s13 s14 s15
+    obtain ⟨hMidVal, hDiffEq⟩ := vk_bsq_mid_and_diff hWf hWfL hWf1 hWf2 hWf3 hWf4 hWf5 hWf6
+      hExt04 hExt05 hExt1 hExt2 hExt3 hExt4 hExt5 hExt6 hExt26 hTgtIn hLoIn hInMidN hMidIn2
+      hInT12 hInT13 hInT14 hBsqInvH.val.1 hValMidN hValMidD hValT12 hValT13 hValT14 hValT15
+    have hCmpSq := vk_bsq_cmp_sq (vkReal_rat_valid hMidIn6) (vkReal_rat_valid hTgtIn)
+    have hMidStep := vkAlg_sqrt_bisect_step (_t := vkAlgRatToReal (tgt.toRat st.limbs))
+      hBsqInvH.val.2.1 hBsqInvH.val.2.2.1 hBsqInvH.val.2.2.2.1 hBsqInvH.val.2.2.2.2.1 hMidVal
     fsteps_straight; apply vkAlg_wp_load64 hLdLP6
     fsteps_straight; rw [hI14, hI15]
     apply wp_call_of_spec; apply hCmp; dsimp only [vals, Arg.val, brepVkAlgBiCmpSpec]
     refine ⟨st6.limbs, t14, t15, hArrRo6, hT14Ro, hT15Ro, hInT14_6.2, hInT15.2, ?_⟩
-    fguard => _ _
+    fguard => hCmpEq0 _
     · fsteps_straight
+      have hS0 : vkAlgIntSign (vkAlgNumVal st6.limbs t14 - vkAlgNumVal st6.limbs t15) = 0 :=
+        (vkReal_bv_ofInt_inj (vk_intSign_cases _) (Or.inr (Or.inl rfl))).mp hCmpEq0
+      have hSqEq := hCmpSq.1 (hDiffEq ▸ hS0)
       apply wp_call_of_spec; apply hCopyRat; dsimp only [vals, Arg.val, brepVkAlgCopyRatSpec]
       refine ⟨midR, _, fperm% hm6Hide.val, fun mF hmF =>
         vkAlgRatAt_to_ro (fperm% hmF : (VkAlgRatAt (ratsPtr + 960#64) midR ⋆ _) mF), ?_⟩
@@ -1681,6 +2020,8 @@ public theorem brep_vkalg_bisect_sqrt_bound_wp (Γ : Env)
       fsteps_straight
       exact hQ 1#64 st6 m7 vkAlg_statusOk_1 hWf6 hExt06
         (fun _ => ⟨_, vkAlgRatInArena_zeroPad hMidIn6,
+          by rw [vkReal_rat_zeroPad]
+             exact vkAlg_sqrt_bound_of_exact hMidStep.1 hMidStep.2.2.2.1 hSqEq,
           vk_bsq_close_ok hRm (fperm% (vk_cyc_limbs_to_prefix12 (fperm% hC)))⟩)
         (fun h => absurd rfl h)
     have hStep1 : (step + 1#64).toNat = step.toNat + 1 := vkAlg_bv64_add1_toNat (by omega)
@@ -1688,66 +2029,117 @@ public theorem brep_vkalg_bisect_sqrt_bound_wp (Γ : Env)
     apply wp_join_group (ts := [i64]) (P := fun (_, ()) mJ =>
       ∃ (stJ : VkAlgArenaState) (lo' hi' : VkAlgRatModel),
         stJ.Wf ∧ st.Extends stJ ∧ VkAlgRatInArena stJ lo' ∧ VkAlgRatInArena stJ hi' ∧
+        VkAlgHide (VkBsqInv (vkAlgRatToReal (tgt.toRat st.limbs))
+          (lo'.toRat stJ.limbs) (hi'.toRat stJ.limbs) (step.toNat + 1)) ∧
         (VkAlgArenaLimbsAt arenaPtr limbsPtr tmpPtr stJ ⋆ VkAlgWordSlots tmpPtr 48 ⋆
          VkAlgNumSlot (tmpPtr + 384#64) ⋆ VkAlgNumSlot (tmpPtr + 416#64) ⋆
          VkAlgNumSlot (tmpPtr + 448#64) ⋆ VkAlgNumSlot (tmpPtr + 480#64) ⋆
          VkAlgRatSlot outPtr ⋆
          VkAlgRatAt (ratsPtr + 128#64) lo' ⋆ VkAlgRatAt (ratsPtr + 192#64) hi' ⋆
          VkAlgRatSlot (ratsPtr + 960#64) ⋆ Eq mR) mJ)
-    · rintro _J ⟨_, ⟨⟩⟩ mJ ⟨stJ, lo', hi', hWfJ, hExtJ, hLoJ, hHiJ, hmJ⟩
+    · rintro _J ⟨_, ⟨⟩⟩ mJ ⟨stJ, lo', hi', hWfJ, hExtJ, hLoJ, hHiJ, hInvJ, hmJ⟩
       fsteps_straight
       exact ih (step + 1#64, ()) mJ (by change 16 - (step + 1#64).toNat < _; omega)
-        ⟨by change (step + 1#64).toNat ≤ 16; omega, stJ, lo', hi', hWfJ, hExtJ, hLoJ, hHiJ, hmJ⟩
+        ⟨by change (step + 1#64).toNat ≤ 16; omega, stJ, lo', hi', hWfJ, hExtJ, hLoJ, hHiJ,
+          by rw [hStep1]; exact hInvJ, hmJ⟩
     intro J hJ
-    fguard => _ _
-    · apply vk_bsq_upd_branch_wp hCopyNum hCopyRat hAdd hWf6 hHiIn6 hMidIn6
+    fguard => hCmpLt0 hCmpGe0
+    · have hSLt : vkAlgIntSign (vkAlgNumVal st6.limbs t14 - vkAlgNumVal st6.limbs t15) < 0 :=
+        (vkReal_bv_ofInt_slt0 (vk_intSign_cases _)).mp hCmpLt0
+      have hSqLe := hCmpSq.2.1 (hDiffEq ▸ hSLt)
+      apply vk_bsq_upd_branch_wp hCopyNum hCopyRat hAdd hWf6 hHiIn6 hMidIn6
       · exact fperm% hm6Hide.val
       · exact fun st8 m8 hWf8 hExt8 hmE =>
           hErr rfl hWf8 (vkAlgArenaExtends_trans hExt06 hExt8) (fperm% hmE)
-      · exact fun st8 hi' m10 hWf8 hExt8 hMidIn8 hHiIn8 hm10 => by
+      · exact fun st8 hi' m10 hWf8 hExt8 hMidIn8 hHiIn8 hDblHi hm10 => by
+          have hMid8 : vkAlgRatToReal ((⟨{ midR.num with pad := 0 },
+              { midR.den with pad := 0 }⟩ : VkAlgRatModel).toRat st8.limbs) =
+              vkAlgRatToReal (midR.toRat st6.limbs) := by
+            rw [vkReal_rat_zeroPad, vkReal_rat_extends hWf6 hWf8 hExt8 hMidIn6]
+          have hHi8 := vk_bsq_dbl_rat_eq hWfL hWf1 hWf2 hWf6 hWf8 hExt1 hExtL6
+            (vkAlgArenaExtends_trans hExt26 hExt8) hLoIn hHiIn hInMidD hBsqInvH.val.1 hValMidD
+            hDblHi
           fsteps_straight; apply hJ
-          exact ⟨st8, _, hi', hWf8, vkAlgArenaExtends_trans hExt06 hExt8,
-            hMidIn8, hHiIn8, fperm% hm10⟩
-    · apply vk_bsq_upd_branch_wp hCopyNum hCopyRat hAdd hWf6 hLoIn6 hMidIn6
+          exact ⟨st8, _, hi', hWf8, vkAlgArenaExtends_trans hExt06 hExt8, hMidIn8, hHiIn8,
+            ⟨by refine ⟨by unfold VkAlgRatModel.toRat; rw [hDblHi.2], hMid8 ▸ hMidStep.1,
+                  hMid8 ▸ hHi8 ▸ hMidStep.2.2.1, hHi8 ▸ hBsqInvH.val.2.2.2.1,
+                  hMid8 ▸ hHi8 ▸ hMidStep.2.2.2.2.1,
+                  fun ht0 ht1 => ⟨hMid8 ▸ hSqLe, hHi8 ▸ (hBsqInvH.val.2.2.2.2.2 ht0 ht1).2⟩⟩⟩,
+            fperm% hm10⟩
+    · have hSGt : 0 < vkAlgIntSign (vkAlgNumVal st6.limbs t14 - vkAlgNumVal st6.limbs t15) := by
+        have hNe0 : vkAlgIntSign (vkAlgNumVal st6.limbs t14 - vkAlgNumVal st6.limbs t15) ≠ 0 :=
+          fun h0 => (by assumption : BitVec.ofInt 64 _ ≠ 0#64) (by rw [h0]; rfl)
+        have hNLt : ¬ (vkAlgIntSign (vkAlgNumVal st6.limbs t14 - vkAlgNumVal st6.limbs t15) < 0) :=
+          fun h => by
+            have ht := (vkReal_bv_ofInt_slt0 (vk_intSign_cases _)).mpr h
+            rw [ht] at hCmpGe0; exact Bool.noConfusion hCmpGe0
+        rcases vk_intSign_cases (vkAlgNumVal st6.limbs t14 - vkAlgNumVal st6.limbs t15) with
+          h | h | h <;> omega
+      have hSqGe := hCmpSq.2.2 (hDiffEq ▸ hSGt)
+      apply vk_bsq_upd_branch_wp hCopyNum hCopyRat hAdd hWf6 hLoIn6 hMidIn6
       · exact fperm% hm6Hide.val
       · exact fun st8 m8 hWf8 hExt8 hmE =>
           hErr rfl hWf8 (vkAlgArenaExtends_trans hExt06 hExt8) (fperm% hmE)
-      · exact fun st8 lo' m10 hWf8 hExt8 hMidIn8 hLoIn8 hm10 => by
+      · exact fun st8 lo' m10 hWf8 hExt8 hMidIn8 hLoIn8 hDblLo hm10 => by
+          have hMid8 : vkAlgRatToReal ((⟨{ midR.num with pad := 0 },
+              { midR.den with pad := 0 }⟩ : VkAlgRatModel).toRat st8.limbs) =
+              vkAlgRatToReal (midR.toRat st6.limbs) := by
+            rw [vkReal_rat_zeroPad, vkReal_rat_extends hWf6 hWf8 hExt8 hMidIn6]
+          have hLo8 := vk_bsq_dbl_rat_eq hWfL hWf1 hWf2 hWf6 hWf8 hExt1 hExtL6
+            (vkAlgArenaExtends_trans hExt26 hExt8) hLoIn hLoIn hInMidD rfl hValMidD hDblLo
           fsteps_straight; apply hJ
-          exact ⟨st8, lo', _, hWf8, vkAlgArenaExtends_trans hExt06 hExt8,
-            hLoIn8, hMidIn8, fperm% hm10⟩
+          exact ⟨st8, lo', _, hWf8, vkAlgArenaExtends_trans hExt06 hExt8, hLoIn8, hMidIn8,
+            ⟨by refine ⟨by unfold VkAlgRatModel.toRat; rw [hDblLo.2], hLo8 ▸ hBsqInvH.val.2.1,
+                  hLo8 ▸ hMid8 ▸ hMidStep.2.1, hMid8 ▸ hMidStep.2.2.2.1,
+                  hLo8 ▸ hMid8 ▸ hMidStep.2.2.2.2.2,
+                  fun ht0 ht1 => ⟨hLo8 ▸ (hBsqInvH.val.2.2.2.2.2 ht0 ht1).1, hMid8 ▸ hSqGe⟩⟩⟩,
+            fperm% hm10⟩
+  have hStep16 : step.toNat = 16 := by omega
+  have hFinBsq := vkAlg_sqrt_bound_of_final (wantUpper := upBv.toNat) hBsqInvH.val.2.1
+    hBsqInvH.val.2.2.1 hBsqInvH.val.2.2.2.1 (hStep16 ▸ hBsqInvH.val.2.2.2.2.1)
+    hBsqInvH.val.2.2.2.2.2
   fsteps_straight
   apply wp_join_group (ts := []) (P := fun () mF =>
     ∃ res : VkAlgRatModel, VkAlgRatInArena stL res ∧
+      vkAlgSqrtBoundOk (vkAlgRatToReal (tgt.toRat st.limbs))
+        (vkAlgRatToReal (res.toRat stL.limbs)) upBv.toNat ∧
       (VkAlgArenaLimbsAt arenaPtr limbsPtr tmpPtr stL ⋆ VkAlgWordSlots tmpPtr 48 ⋆
        VkAlgNumSlot (tmpPtr + 384#64) ⋆ VkAlgNumSlot (tmpPtr + 416#64) ⋆
        VkAlgNumSlot (tmpPtr + 448#64) ⋆ VkAlgNumSlot (tmpPtr + 480#64) ⋆
        VkAlgRatAt outPtr res ⋆
        VkAlgRatSlot (ratsPtr + 128#64) ⋆ VkAlgRatSlot (ratsPtr + 192#64) ⋆
        VkAlgRatSlot (ratsPtr + 960#64) ⋆ Eq mR) mF)
-  · rintro _Jf ⟨⟩ mF ⟨res, hResIn, hmF⟩
+  · rintro _Jf ⟨⟩ mF ⟨res, hResIn, hBnd, hmF⟩
     fsteps_straight
     exact hQ 1#64 stL mF vkAlg_statusOk_1 hWfL hExtL
-      (fun _ => ⟨res, hResIn, vk_bsq_close_ok hRm (fperm% (vk_cyc_limbs_to_prefix12 (fperm% hmF)))⟩)
+      (fun _ => ⟨res, hResIn, hBnd,
+        vk_bsq_close_ok hRm (fperm% (vk_cyc_limbs_to_prefix12 (fperm% hmF)))⟩)
       (fun h => absurd rfl h)
   intro Jf hJf
-  fguard => _ _
-  · fsteps_straight
+  fguard => hUp0 hUpNe0
+  · have hU0 : upBv.toNat = 0 := by rw [hUp0]; rfl
+    fsteps_straight
     apply wp_call_of_spec; apply hCopyRat; dsimp only [vals, Arg.val, brepVkAlgCopyRatSpec]
     refine ⟨lo, _, fperm% hmLHide.val, fun mF hmF =>
       vkAlgRatAt_to_ro (fperm% hmF : (VkAlgRatAt (ratsPtr + 128#64) lo ⋆ _) mF), ?_⟩
     intro mF hmF
     have hA := vkAlgRatAt_to_slot_sep (fperm% hmF : (VkAlgRatAt (ratsPtr + 128#64) lo ⋆ _) mF)
     have hB := vkAlgRatAt_to_slot_sep (fperm% hA : (VkAlgRatAt (ratsPtr + 192#64) hi ⋆ _) mF)
-    fsteps_straight; exact hJf () mF ⟨_, vkAlgRatInArena_zeroPad hLoIn, fperm% hB⟩
-  · fsteps_straight
+    fsteps_straight
+    exact hJf () mF ⟨_, vkAlgRatInArena_zeroPad hLoIn,
+      by rw [vkReal_rat_zeroPad]; simpa [hU0] using hFinBsq, fperm% hB⟩
+  · have hUNe : upBv.toNat ≠ 0 := fun h0 =>
+      hUpNe0 (BitVec.eq_of_toNat_eq (by rw [h0]; rfl))
+    fsteps_straight
     apply wp_call_of_spec; apply hCopyRat; dsimp only [vals, Arg.val, brepVkAlgCopyRatSpec]
     refine ⟨hi, _, fperm% hmLHide.val, fun mF hmF =>
       vkAlgRatAt_to_ro (fperm% hmF : (VkAlgRatAt (ratsPtr + 192#64) hi ⋆ _) mF), ?_⟩
     intro mF hmF
     have hA := vkAlgRatAt_to_slot_sep (fperm% hmF : (VkAlgRatAt (ratsPtr + 128#64) lo ⋆ _) mF)
     have hB := vkAlgRatAt_to_slot_sep (fperm% hA : (VkAlgRatAt (ratsPtr + 192#64) hi ⋆ _) mF)
-    fsteps_straight; exact hJf () mF ⟨_, vkAlgRatInArena_zeroPad hHiIn, fperm% hB⟩
+    fsteps_straight
+    exact hJf () mF ⟨_, vkAlgRatInArena_zeroPad hHiIn,
+      by rw [vkReal_rat_zeroPad]; simpa [hUNe] using hFinBsq, fperm% hB⟩
 
 #assert_std3 brep_vkalg_bisect_sqrt_bound_wp
 

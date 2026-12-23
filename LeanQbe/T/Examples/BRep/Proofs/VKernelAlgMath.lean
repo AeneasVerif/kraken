@@ -299,14 +299,6 @@ private theorem vk_poly_ivt_creal (p : List Int) {x y : CReal} (hxy : x < y)
     (hsign : (vkAlgEvalPoly1Real p x < (0 : CReal) ∧ (0 : CReal) < vkAlgEvalPoly1Real p y) ∨
       ((0 : CReal) < vkAlgEvalPoly1Real p x ∧ vkAlgEvalPoly1Real p y < (0 : CReal))) :
     ∃ r : CReal, x < r ∧ r < y ∧ vkAlgEvalPoly1Real p r = (0 : CReal) := by
-  let qp : FmpqPoly := p.map fun (c : Int) => (c : Rat)
-  have hqEval : ∀ (l : List Int) (z : CReal),
-      evalQPolyReal (l.map fun (c : Int) => (c : Rat)) z = vkAlgEvalPoly1Real l z := by
-    intro l z; induction l with
-    | nil => rfl
-    | cons c cs ih =>
-      simp only [List.map_cons, evalQPolyReal, evalRealPoly, vkAlgEvalPoly1Real] at ih ⊢
-      rw [ih]
   haveI := Classical.propDecidable
   have h2ne : (2 : CReal) ≠ 0 := vkAlg_zero_lt_two.2.symm
   have hmid : x < (x + y) / (2 : CReal) ∧ (x + y) / (2 : CReal) < y := by
@@ -330,20 +322,14 @@ private theorem vk_poly_ivt_creal (p : List Int) {x y : CReal} (hxy : x < y)
       have h1 : hi1 ≤ (x + y) / (2 : CReal) := by dsimp [hi1]; split <;> grind
       have h2 : (x + y) / (2 : CReal) ≤ lo2 := by dsimp [lo2]; split <;> grind
       grind)
-    have hfq1 : evalQPoly qp q1 ≤ (0 : Rat) := by
+    have hfq1 : vkAlgEvalPoly1Real p (CReal.ofRat q1) ≤ (0 : CReal) := by
       have h1 : hi1 ≤ x + δ1 := by dsimp [hi1]; split <;> grind
-      have hb := hδ1 (CReal.ofRat q1) (by grind) (by grind)
-      have hlt : evalQPolyReal qp (CReal.ofRat q1) < (0 : CReal) := by rw [hqEval]; grind
-      rw [evalQPolyReal_ofRat] at hlt
-      exact (CReal.ofRat_le_iff _ 0).mp hlt.1
-    have hfq2 : (0 : Rat) ≤ evalQPoly qp q2 := by
+      have hb := hδ1 (CReal.ofRat q1) (by grind) (by grind); grind
+    have hfq2 : (0 : CReal) ≤ vkAlgEvalPoly1Real p (CReal.ofRat q2) := by
       have h2 : y - δ2 ≤ lo2 := by dsimp [lo2]; split <;> grind
-      have hb := hδ2 (CReal.ofRat q2) (by grind) (by grind)
-      have hgt : (0 : CReal) < evalQPolyReal qp (CReal.ofRat q2) := by rw [hqEval]; grind
-      rw [evalQPolyReal_ofRat] at hgt
-      exact (CReal.ofRat_le_iff 0 _).mp hgt.1
-    obtain ⟨r, hr1, hr2, hr0⟩ := poly_ivt_exists_root qp hq1lt2 hfq1 hfq2
-    exact ⟨r, by grind, by grind, by rwa [hqEval] at hr0⟩
+      have hb := hδ2 (CReal.ofRat q2) (by grind) (by grind); grind
+    obtain ⟨r, hr1, hr2, hr0⟩ := vkAlg_poly_ivt_rat p hq1lt2 hfq1 hfq2
+    exact ⟨r, by grind, by grind, hr0⟩
   · obtain ⟨δ1, hδ1p, hδ1⟩ := vkAlg_evalPoly1Real_cont p x (vkAlgEvalPoly1Real p x) hpos
     obtain ⟨δ2, hδ2p, hδ2⟩ := vkAlg_evalPoly1Real_cont p y (-vkAlgEvalPoly1Real p y) (by grind)
     let hi1 : CReal := if x + δ1 < (x + y) / (2 : CReal) then x + δ1 else (x + y) / (2 : CReal)
@@ -356,20 +342,23 @@ private theorem vk_poly_ivt_creal (p : List Int) {x y : CReal} (hxy : x < y)
       have h1 : hi1 ≤ (x + y) / (2 : CReal) := by dsimp [hi1]; split <;> grind
       have h2 : (x + y) / (2 : CReal) ≤ lo2 := by dsimp [lo2]; split <;> grind
       grind)
-    have hfq1 : (0 : Rat) ≤ evalQPoly qp q1 := by
+    have hfq1 : vkAlgEvalPoly1Real (vkAlgPoly1Neg p) (CReal.ofRat q1) ≤ (0 : CReal) := by
       have h1 : hi1 ≤ x + δ1 := by dsimp [hi1]; split <;> grind
       have hb := hδ1 (CReal.ofRat q1) (by grind) (by grind)
-      have hgt : (0 : CReal) < evalQPolyReal qp (CReal.ofRat q1) := by rw [hqEval]; grind
-      rw [evalQPolyReal_ofRat] at hgt
-      exact (CReal.ofRat_le_iff 0 _).mp hgt.1
-    have hfq2 : evalQPoly qp q2 ≤ (0 : Rat) := by
+      rw [vkAlgEvalPoly1Real_neg]; grind
+    have hfq2 : (0 : CReal) ≤ vkAlgEvalPoly1Real (vkAlgPoly1Neg p) (CReal.ofRat q2) := by
       have h2 : y - δ2 ≤ lo2 := by dsimp [lo2]; split <;> grind
       have hb := hδ2 (CReal.ofRat q2) (by grind) (by grind)
-      have hlt : evalQPolyReal qp (CReal.ofRat q2) < (0 : CReal) := by rw [hqEval]; grind
-      rw [evalQPolyReal_ofRat] at hlt
-      exact (CReal.ofRat_le_iff _ 0).mp hlt.1
-    obtain ⟨r, hr1, hr2, hr0⟩ := poly_ivt_exists_root_rev qp hq1lt2 hfq1 hfq2
-    exact ⟨r, by grind, by grind, by rwa [hqEval] at hr0⟩
+      rw [vkAlgEvalPoly1Real_neg]; grind
+    obtain ⟨r, hr1, hr2, hr0⟩ := vkAlg_poly_ivt_rat (vkAlgPoly1Neg p) hq1lt2 hfq1 hfq2
+    rw [vkAlgEvalPoly1Real_neg] at hr0
+    exact ⟨r, by grind, by grind, by grind⟩
+
+public theorem vkAlg_poly_ivt_creal (p : List Int) {x y : CReal} (hxy : x < y)
+    (hsign : (vkAlgEvalPoly1Real p x < (0 : CReal) ∧ (0 : CReal) < vkAlgEvalPoly1Real p y) ∨
+      ((0 : CReal) < vkAlgEvalPoly1Real p x ∧ vkAlgEvalPoly1Real p y < (0 : CReal))) :
+    ∃ r : CReal, x < r ∧ r < y ∧ vkAlgEvalPoly1Real p r = (0 : CReal) :=
+  vk_poly_ivt_creal p hxy hsign
 
 private theorem vk_poly_roots_finite (p : List Int) (hne : vkAlgPoly1Norm p ≠ []) (a b : CReal) :
     ∃ rs : List CReal, ∀ r : CReal, a < r → r < b → vkAlgEvalPoly1Real p r = 0 → r ∈ rs := by
@@ -411,7 +400,7 @@ private theorem vk_poly_roots_finite (p : List Int) (hne : vkAlgPoly1Norm p ≠ 
     intro rs hpw hmem
     apply Classical.byContradiction; intro hgt
     have hlenLe : rp.length ≤ rs.length := by omega
-    have hall0 := evalRealPoly_eq_zero_of_too_many_roots rp rs hpw hlenLe
+    have hall0 := vkEvalRealPoly_eq_zero_of_too_many_roots rp rs hpw hlenLe
       (fun r hr => by
         rw [← vkAlg_eval_eq_evalRealPoly, vkAlgEvalPoly1Real_norm]
         exact (hmem r hr).2.2)
@@ -1025,6 +1014,134 @@ public theorem vkAlg_sturm_sign_variation_sound {chain : List (List Int)} {a b :
         · exact hscNe (heqc ▸ hr0)
         · exact hno2 heq1 r ⟨hcr, Ne.symm heqc⟩ hr2 hr0
   exact hwalk crit a (CReal.le_refl _) hab hcab hcpw hcin
+
+/-- **Exact Sturm Real-Root Counting Equality over `CReal`**:
+on any valid Sturm chain on `[a, b]` (`a < b`), `V(b) ≤ V(a)` and `V(a) - V(b)` equals the
+**EXACT** number of distinct real roots of `S_0` in half-open `(a, b]`! -/
+public theorem vkAlg_sturm_exact_count {chain : List (List Int)} {a b : CReal}
+    (hab : a < b) (hvalid : vkAlgSturmChainValidOn chain a b) :
+    vkAlgChainVarReal chain b ≤ vkAlgChainVarReal chain a ∧
+    vkAlgRealRootsIn (chain.getD 0 []) a b
+      (vkAlgChainVarReal chain a - vkAlgChainVarReal chain b) := by
+  obtain ⟨crit, hcab, hcpw, hcin⟩ := vk_chain_roots_sorted chain a b
+  have hs0ne : vkAlgPoly1Norm (chain.getD 0 []) ≠ [] := by
+    intro h0
+    have ha0 : vkAlgEvalPoly1Real (chain.getD 0 []) a = 0 := by
+      rw [← vkAlgEvalPoly1Real_norm, h0]; rfl
+    obtain ⟨_, δ, hδp, _, hright⟩ := hvalid.2.2.2 a (CReal.le_refl _) hab.1 ha0
+    have h2ne : (2 : CReal) ≠ 0 := vkAlg_zero_lt_two.2.symm
+    have hpos := hright (a + δ / (2 : CReal)) (by
+      have := vkAlg_div_pos hδp vkAlg_zero_lt_two; grind) (by
+      have := vkAlg_mul_lt_of_pos_left (by grind : (1 : CReal) < (2 : CReal))
+        (vkAlg_div_pos hδp vkAlg_zero_lt_two)
+      grind [CReal.div_eq_mul_inv, CReal.mul_inv_cancel h2ne])
+    rw [← vkAlgEvalPoly1Real_norm, h0] at hpos
+    simp only [vkAlgEvalPoly1Real, CReal.zero_mul] at hpos
+    exact hpos.2 rfl
+  have hs0Mem : chain.getD 0 [] ∈ chain := by
+    cases hc : chain with
+    | nil => have := hvalid.1; simp [hc] at this
+    | cons s0 _ => simp
+  have hwalk : ∀ (xs : List CReal) (u : CReal), a ≤ u → u < b →
+      (∀ x ∈ xs, u < x ∧ x < b) → List.Pairwise (· < ·) xs →
+      (∀ p ∈ chain, vkAlgPoly1Norm p ≠ [] → ∀ r : CReal, u < r → r < b →
+        vkAlgEvalPoly1Real p r = 0 → r ∈ xs) →
+      vkAlgChainVarReal chain b ≤ vkAlgChainVarReal chain u ∧
+      ∃ rs : List CReal, List.Pairwise (· < ·) rs ∧
+        rs.length = vkAlgChainVarReal chain u - vkAlgChainVarReal chain b ∧
+        ∀ r : CReal, r ∈ rs ↔ u < r ∧ r ≤ b ∧ vkAlgEvalPoly1Real (chain.getD 0 []) r = 0 := by
+    intro xs; induction xs with
+    | nil =>
+      intro u hau hub _ _ hcov
+      have hfree : ∀ p ∈ chain, vkAlgPoly1Norm p ≠ [] → ∀ r, u < r → r < b →
+          vkAlgEvalPoly1Real p r ≠ 0 := fun p hp hpne r hr1 hr2 hr0 => by
+        have := hcov p hp hpne r hr1 hr2 hr0; simp at this
+      have hst := vk_chainVar_step chain hvalid hau hub (CReal.le_refl _) hfree
+      haveI := Classical.propDecidable
+      by_cases hb0 : vkAlgEvalPoly1Real (chain.getD 0 []) b = (0 : CReal)
+      · have hst' : vkAlgChainVarReal chain u = vkAlgChainVarReal chain b + 1 := by
+          split at hst
+          · exact hst
+          · rename_i hne; exact absurd hb0 hne
+        refine ⟨by rw [hst']; exact Nat.le_add_right _ _,
+          [b], List.Pairwise.cons (fun _ h => by simp at h) List.Pairwise.nil,
+          by simp [hst'], fun r => ?_⟩
+        constructor
+        · intro hr; simp only [List.mem_singleton] at hr; subst hr
+          exact ⟨hub, CReal.le_refl _, hb0⟩
+        · rintro ⟨hr1, hr2, hr0⟩
+          by_cases hrb : r = b
+          · simp [hrb]
+          · exact absurd hr0 (hfree _ hs0Mem hs0ne r hr1 ⟨hr2, hrb⟩)
+      · have hst' : vkAlgChainVarReal chain u = vkAlgChainVarReal chain b := by
+          split at hst
+          · rename_i h0; exact absurd h0 hb0
+          · simpa using hst
+        refine ⟨by rw [hst']; exact Nat.le_refl _, [], List.Pairwise.nil, by simp [hst'],
+          fun r => ?_⟩
+        constructor
+        · intro hr; simp at hr
+        · rintro ⟨hr1, hr2, hr0⟩
+          by_cases hrb : r = b
+          · exact absurd (hrb ▸ hr0) hb0
+          · exact absurd hr0 (hfree _ hs0Mem hs0ne r hr1 ⟨hr2, hrb⟩)
+    | cons c cs ih =>
+      intro u hau hub hmem hpw hcov
+      have ⟨huc, hcb⟩ := hmem c (List.mem_cons_self ..)
+      have ⟨hcLt, hcsPw⟩ := List.pairwise_cons.mp hpw
+      have hfreeUC : ∀ p ∈ chain, vkAlgPoly1Norm p ≠ [] → ∀ r, u < r → r < c →
+          vkAlgEvalPoly1Real p r ≠ 0 := fun p hp hpne r hr1 hr2 hr0 => by
+        have hm := hcov p hp hpne r hr1 (by grind) hr0
+        rcases List.mem_cons.mp hm with rfl | hcs
+        · exact hr2.2 rfl
+        · exact (vkAlg_lt_iff _ _).mp hr2 |>.2 (hcLt r hcs).1
+      have hst1 := vk_chainVar_step chain hvalid hau huc hcb.1 hfreeUC
+      obtain ⟨hle2, rs2, hrs2Pw, hrs2Len, hrs2Iff⟩ := ih c (by grind) hcb
+        (fun x hx => ⟨hcLt x hx, (hmem x (List.mem_cons_of_mem c hx)).2⟩)
+        hcsPw
+        (fun p hp hpne r hr1 hr2 hr0 => by
+          have hm := hcov p hp hpne r (by grind) hr2 hr0
+          rcases List.mem_cons.mp hm with rfl | hcs
+          · exact absurd rfl hr1.2
+          · exact hcs)
+      haveI := Classical.propDecidable
+      by_cases hc0 : vkAlgEvalPoly1Real (chain.getD 0 []) c = (0 : CReal)
+      · have hst1' : vkAlgChainVarReal chain u = vkAlgChainVarReal chain c + 1 := by
+          split at hst1
+          · exact hst1
+          · rename_i hne; exact absurd hc0 hne
+        refine ⟨Nat.le_trans hle2 (by rw [hst1']; exact Nat.le_add_right _ _), c :: rs2,
+          List.Pairwise.cons (fun z hz => ((hrs2Iff z).mp hz).1) hrs2Pw,
+          by simp [hrs2Len, hst1']; exact (Nat.sub_add_comm hle2).symm, fun r => ?_⟩
+        constructor
+        · intro hr; rcases List.mem_cons.mp hr with rfl | hzr
+          · exact ⟨huc, hcb.1, hc0⟩
+          · obtain ⟨h1, h2, h3⟩ := (hrs2Iff r).mp hzr; exact ⟨by grind, h2, h3⟩
+        · rintro ⟨hr1, hr2, hr0⟩
+          rcases CReal.le_total r c with hrc | hcr
+          · by_cases heqc : r = c
+            · subst heqc; exact List.mem_cons_self ..
+            · exact absurd hr0 (hfreeUC _ hs0Mem hs0ne r hr1 ⟨hrc, heqc⟩)
+          · by_cases heqc : r = c
+            · subst heqc; exact List.mem_cons_self ..
+            · exact List.mem_cons_of_mem c ((hrs2Iff r).mpr ⟨⟨hcr, Ne.symm heqc⟩, hr2, hr0⟩)
+      · have hst1' : vkAlgChainVarReal chain u = vkAlgChainVarReal chain c := by
+          split at hst1
+          · rename_i h0; exact absurd h0 hc0
+          · simpa using hst1
+        refine ⟨hst1' ▸ hle2, rs2, hrs2Pw, by rw [hrs2Len, hst1'], fun r => ?_⟩
+        constructor
+        · intro hr; obtain ⟨h1, h2, h3⟩ := (hrs2Iff r).mp hr; exact ⟨by grind, h2, h3⟩
+        · rintro ⟨hr1, hr2, hr0⟩
+          rcases CReal.le_total r c with hrc | hcr
+          · by_cases heqc : r = c
+            · exact absurd (heqc ▸ hr0) hc0
+            · exact absurd hr0 (hfreeUC _ hs0Mem hs0ne r hr1 ⟨hrc, heqc⟩)
+          · by_cases heqc : r = c
+            · exact absurd (heqc ▸ hr0) hc0
+            · exact (hrs2Iff r).mpr ⟨⟨hcr, Ne.symm heqc⟩, hr2, hr0⟩
+  obtain ⟨hle, rs, hpw, hlen, hiff⟩ := hwalk crit a (CReal.le_refl _) hab hcab hcpw hcin
+  exact ⟨hle, fun h0 => absurd h0 hs0ne, fun _ => ⟨rs, hpw, hlen, hiff⟩⟩
 
 /-- **Exact Isolating Bracket Refinement Soundness**: one bisection step preserves unique-root
 isolation of `α` over `CReal`! -/
@@ -1699,6 +1816,411 @@ private theorem vk_rowVecSum_sylv_bot (f g : VkAlgPoly2) (dv1 dv2 : Nat) (u v : 
   rw [CReal.mul_zero, CReal.add_zero, show k + (dv2 + 1) = k + dv2 + 1 by omega] at hm
   exact hm
 
+public theorem vkAlg_detReal_congr (n : Nat) (M1 M2 : Nat → Nat → CReal)
+    (h : ∀ r c, r < n → c < n → M1 r c = M2 r c) :
+    vkAlgDetReal n M1 = vkAlgDetReal n M2 :=
+  vk_detReal_congr n M1 M2 h
+
+public theorem vkAlg_detReal_zero_col (n : Nat) (M : Nat → Nat → CReal) (c0 : Nat) (hc0 : c0 < n)
+    (hz : ∀ r, r < n → M r c0 = (0 : CReal)) :
+    vkAlgDetReal n M = (0 : CReal) :=
+  vk_detReal_zero_col n M c0 hc0 hz
+
+public theorem vkAlg_detReal_one (M : Nat → Nat → CReal) :
+    vkAlgDetReal 1 M = M 0 0 := by
+  simp only [vkAlgDetReal, vkAlgDetRealCols, ↓reduceIte]; grind
+
+public theorem vkAlg_detReal_col_scale (n : Nat) (M : Nat → Nat → CReal) (c0 : Nat) (α : CReal)
+    (hc0 : c0 < n) :
+    vkAlgDetReal n (fun r c => if c = c0 then α * M r c0 else M r c) = α * vkAlgDetReal n M := by
+  let Z : Nat → Nat → CReal := fun r c => if c = c0 then (0 : CReal) else M r c
+  have h1 : vkAlgDetReal n (fun r c => if c = c0 then α * M r c0 else M r c) =
+      vkAlgDetReal n (fun r c => if c = c0 then Z r c0 + α * M r c0 else Z r c) := by
+    apply vk_detReal_congr; intro r c _ _; dsimp only [Z]
+    split; · simp [CReal.zero_add]
+    · rfl
+  rw [h1, vk_detReal_col_linear n Z M α c0 hc0 (fun r c _ _ hne => by simp [Z, hne]),
+    vk_detReal_zero_col n Z c0 hc0 (fun r _ => by simp [Z]), CReal.zero_add]
+
+public theorem vkAlg_detReal_scale_all (n : Nat) (M : Nat → Nat → CReal) (α : CReal) :
+    vkAlgDetReal n (fun r c => α * M r c) = vkAlgRealPow α n * vkAlgDetReal n M := by
+  suffices ∀ m, m ≤ n →
+      vkAlgDetReal n (fun r c => if c < m then α * M r c else M r c) =
+        vkAlgRealPow α m * vkAlgDetReal n M by
+    rw [← this n (Nat.le_refl _)]
+    apply vk_detReal_congr; intro r c _ hc; simp [hc]
+  intro m; induction m with
+  | zero =>
+    intro _; simp only [vkAlgRealPow, CReal.one_mul]
+    apply vk_detReal_congr; intro r c _ _; simp
+  | succ k ih =>
+    intro hk
+    let Mk : Nat → Nat → CReal := fun r c => if c < k then α * M r c else M r c
+    have hEq : vkAlgDetReal n (fun r c => if c < k + 1 then α * M r c else M r c) =
+        vkAlgDetReal n (fun r c => if c = k then α * Mk r k else Mk r c) := by
+      apply vk_detReal_congr; intro r c _ _
+      dsimp only [Mk]
+      by_cases hck : c = k
+      · subst hck; simp
+      · by_cases hlt : c < k
+        · simp [hlt, show c < k + 1 by omega, hck]
+        · simp [hlt, show ¬ (c < k + 1) by omega, hck]
+    rw [hEq, vkAlg_detReal_col_scale n Mk k α (by omega), ih (by omega)]
+    simp only [vkAlgRealPow]; grind
+
+public theorem vkAlg_detReal_row0_unit (n : Nat) (M : Nat → Nat → CReal)
+    (h0 : ∀ c, 0 < c → c < n + 1 → M 0 c = (0 : CReal)) :
+    vkAlgDetReal (n + 1) M = M 0 0 * vkAlgDetReal n (fun r c => M (r + 1) (c + 1)) := by
+  simp only [vkAlgDetReal]
+  have htail : ∀ m, 1 ≤ m → m ≤ n + 1 →
+      vkAlgDetRealCols n (vkAlgDetReal n) M m = vkAlgDetRealCols n (vkAlgDetReal n) M 1 := by
+    intro m; induction m with
+    | zero => intro h; omega
+    | succ k ih =>
+      intro h1 h2
+      by_cases hk0 : k = 0
+      · subst hk0; rfl
+      · change vkAlgDetRealCols n (vkAlgDetReal n) M k + _ = _
+        rw [ih (by omega) (by omega), h0 k (by omega) (by omega)]; grind
+  rw [htail (n + 1) (by omega) (Nat.le_refl _)]
+  simp only [vkAlgDetRealCols, ↓reduceIte]
+  have hsub : vkAlgDetReal n (fun r c => M (r + 1) (if c < 0 then c else c + 1)) =
+      vkAlgDetReal n (fun r c => M (r + 1) (c + 1)) := by
+    apply vk_detReal_congr; intro r c _ _; simp
+  rw [hsub]; grind
+
+private noncomputable def vkRowSum (f : Nat → CReal) : Nat → CReal
+  | 0 => (0 : CReal)
+  | m + 1 => vkRowSum f m + f m
+
+private theorem vkRowSum_congr {f g : Nat → CReal} {m : Nat} (h : ∀ i, i < m → f i = g i) :
+    vkRowSum f m = vkRowSum g m := by
+  induction m with
+  | zero => rfl
+  | succ k ih => simp only [vkRowSum, ih (fun i hi => h i (by omega)), h k (Nat.lt_succ_self _)]
+
+private theorem vkRowSum_add (f g : Nat → CReal) (m : Nat) :
+    vkRowSum (fun i => f i + g i) m = vkRowSum f m + vkRowSum g m := by
+  induction m with
+  | zero => simp [vkRowSum]; grind
+  | succ k ih => simp only [vkRowSum, ih]; grind
+
+private theorem vkRowSum_neg (f : Nat → CReal) (m : Nat) :
+    vkRowSum (fun i => -f i) m = -vkRowSum f m := by
+  induction m with
+  | zero => simp [vkRowSum]; exact CReal.neg_zero.symm
+  | succ k ih => simp only [vkRowSum, ih]; grind
+
+private theorem vkRowSum_mul_left (α : CReal) (f : Nat → CReal) (m : Nat) :
+    vkRowSum (fun i => α * f i) m = α * vkRowSum f m := by
+  induction m with
+  | zero => simp [vkRowSum]; exact (CReal.mul_zero α).symm
+  | succ k ih => simp only [vkRowSum, ih]; grind
+
+private theorem vkRowSum_swap (f : Nat → Nat → CReal) (m1 m2 : Nat) :
+    vkRowSum (fun i => vkRowSum (fun j => f i j) m2) m1 =
+      vkRowSum (fun j => vkRowSum (fun i => f i j) m1) m2 := by
+  induction m1 with
+  | zero =>
+    simp only [vkRowSum]
+    induction m2 with
+    | zero => rfl
+    | succ k ih2 => simp only [vkRowSum, ← ih2, CReal.add_zero]
+  | succ k ih =>
+    simp only [vkRowSum, ih, ← vkRowSum_add]
+
+private theorem vkRowSum_skip_zero (f : Nat → CReal) (m j : Nat) (hj : j < m + 1) (hz : f j = 0) :
+    vkRowSum f (m + 1) = vkRowSum (fun c => f (if c < j then c else c + 1)) m := by
+  induction m generalizing j with
+  | zero =>
+    have hj0 : j = 0 := by omega
+    subst hj0; simp [vkRowSum, hz, CReal.zero_add]
+  | succ k ih =>
+    by_cases hjk : j = k + 1
+    · subst hjk
+      change vkRowSum f (k + 1) + f (k + 1) =
+        vkRowSum (fun c => f (if c < k + 1 then c else c + 1)) (k + 1)
+      rw [hz, CReal.add_zero]
+      apply vkRowSum_congr; intro i hi; simp [hi]
+    · have hjk' : j < k + 1 := by omega
+      change vkRowSum f (k + 1) + f (k + 1) =
+        vkRowSum (fun c => f (if c < j then c else c + 1)) k + f (if k < j then k else k + 1)
+      rw [ih j hjk' hz]
+      have h1 : ¬ (k < j) := by omega
+      simp only [h1, ↓reduceIte]
+
+private theorem vk_detRealCols_eq_rowSum (n : Nat) (recDet : (Nat → Nat → CReal) → CReal)
+    (M : Nat → Nat → CReal) (m : Nat) :
+    vkAlgDetRealCols n recDet M m =
+      vkRowSum (fun j => (if j % 2 = 0 then (1 : CReal) else -1) * M 0 j *
+        recDet (fun r c => M (r + 1) (if c < j then c else c + 1))) m := by
+  induction m with
+  | zero => rfl
+  | succ k ih => simp only [vkAlgDetRealCols, vkRowSum, ih]
+
+private def vkSwapRows (M : Nat → Nat → CReal) (r1 r2 : Nat) : Nat → Nat → CReal :=
+  fun r c => if r = r1 then M r2 c else if r = r2 then M r1 c else M r c
+
+private theorem vk_detReal_swap_row01 (k : Nat) (M : Nat → Nat → CReal) :
+    vkAlgDetReal (k + 2) (vkSwapRows M 0 1) = -vkAlgDetReal (k + 2) M := by
+  let skip2 : Nat → Nat → Nat → Nat := fun j c' x =>
+    let y := if x < (if c' < j then c' else c' - 1) then x else x + 1
+    if y < j then y else y + 1
+  have hskip2_sym : ∀ j c' x, j ≠ c' → skip2 j c' x = skip2 c' j x := by
+    intro j c' x hne; dsimp only [skip2]
+    by_cases hlt : c' < j
+    · have hnl : ¬ (j < c') := by omega
+      simp only [hlt, hnl, ↓reduceIte]
+      by_cases hx1 : x < c'
+      · have hx2 : x < j - 1 := by omega
+        simp [hx1, hx2, show x < j by omega]
+      · by_cases hx2 : x < j - 1
+        · simp [hx1, hx2, show x + 1 < j by omega]
+        · have h1 : ¬ (x + 1 < j) := by omega
+          have h2 : ¬ (x + 1 < c') := by omega
+          simp [hx1, hx2, h1, h2]
+    · have hgt : j < c' := by omega
+      simp only [hlt, hgt, ↓reduceIte]
+      by_cases hx1 : x < j
+      · have hx2 : x < c' - 1 := by omega
+        simp [hx1, hx2, show x < c' by omega]
+      · by_cases hx2 : x < c' - 1
+        · simp [hx1, hx2, show x + 1 < c' by omega]
+        · have h1 : ¬ (x + 1 < c') := by omega
+          have h2 : ¬ (x + 1 < j) := by omega
+          simp [hx1, hx2, h1, h2]
+  let term : (Nat → Nat → CReal) → Nat → Nat → CReal := fun A j c' =>
+    if j = c' then (0 : CReal)
+    else (if j % 2 = 0 then (1 : CReal) else -1) *
+      (if (if c' < j then c' else c' - 1) % 2 = 0 then (1 : CReal) else -1) *
+      A 0 j * A 1 c' * vkAlgDetReal k (fun r x => A (r + 2) (skip2 j c' x))
+  have hexp : ∀ A : Nat → Nat → CReal,
+      vkAlgDetReal (k + 2) A =
+        vkRowSum (fun j => vkRowSum (fun c' => term A j c') (k + 2)) (k + 2) := by
+    intro A; simp only [vkAlgDetReal, vk_detRealCols_eq_rowSum]
+    apply vkRowSum_congr; intro j hj
+    rw [vkRowSum_skip_zero (fun c' => term A j c') (k + 1) j hj (by simp [term]),
+      ← vkRowSum_mul_left]
+    apply vkRowSum_congr; intro c hc
+    have hne : j ≠ (if c < j then c else c + 1) := by split <;> omega
+    have hidx : (if (if c < j then c else c + 1) < j then
+        (if c < j then c else c + 1) else (if c < j then c else c + 1) - 1) = c := by
+      by_cases hcj : c < j
+      · simp [hcj]
+      · simp [hcj, show ¬ (c + 1 < j) by omega]
+    dsimp only [term]; simp only [hne, ↓reduceIte, hidx]
+    have hsub : vkAlgDetReal k (fun r x => A (r + 1 + 1)
+        (if (if x < c then x else x + 1) < j then (if x < c then x else x + 1)
+         else (if x < c then x else x + 1) + 1)) =
+        vkAlgDetReal k (fun r x => A (r + 2) (skip2 j (if c < j then c else c + 1) x)) := by
+      apply vk_detReal_congr; intro r x _ _; simp only [skip2, hidx]
+    rw [hsub]; grind
+  rw [hexp (vkSwapRows M 0 1), hexp M, vkRowSum_swap, ← vkRowSum_neg]
+  apply vkRowSum_congr; intro c' hc'
+  rw [← vkRowSum_neg]
+  apply vkRowSum_congr; intro j hj
+  dsimp only [term]
+  by_cases heq : j = c'
+  · subst heq; simp [CReal.neg_zero]
+  · have heq' : c' ≠ j := Ne.symm heq
+    simp only [heq, heq', ↓reduceIte, vkSwapRows, show (1 = 0) = False by decide]
+    have hsub : vkAlgDetReal k (fun r x =>
+        (if r + 2 = 0 then M 1 (skip2 j c' x)
+         else if r + 2 = 1 then M 0 (skip2 j c' x) else M (r + 2) (skip2 j c' x))) =
+        vkAlgDetReal k (fun r x => M (r + 2) (skip2 c' j x)) := by
+      apply vk_detReal_congr; intro r x _ _
+      simp [show r + 2 ≠ 1 by omega, hskip2_sym j c' x heq]
+    rw [hsub]
+    by_cases hlt : c' < j
+    · have hnl : ¬ (j < c') := by omega
+      simp only [hlt, hnl, ↓reduceIte]
+      rcases Nat.mod_two_eq_zero_or_one j with hjm | hjm <;>
+        rcases Nat.mod_two_eq_zero_or_one c' with hcm | hcm <;>
+        (have hj1 : (j - 1) % 2 = (1 - j % 2) := by omega) <;>
+        simp [hjm, hcm, hj1] <;> grind
+    · have hgt : j < c' := by omega
+      simp only [hlt, hgt, ↓reduceIte]
+      rcases Nat.mod_two_eq_zero_or_one j with hjm | hjm <;>
+        rcases Nat.mod_two_eq_zero_or_one c' with hcm | hcm <;>
+        (have hc1 : (c' - 1) % 2 = (1 - c' % 2) := by omega) <;>
+        simp [hjm, hcm, hc1] <;> grind
+
+private theorem vk_detReal_swap_adj_rows (n : Nat) (M : Nat → Nat → CReal) (i : Nat)
+    (hi : i + 1 < n) :
+    vkAlgDetReal n (vkSwapRows M i (i + 1)) = -vkAlgDetReal n M := by
+  induction n generalizing M i with
+  | zero => omega
+  | succ k ih =>
+    cases i with
+    | zero =>
+      cases k with
+      | zero => omega
+      | succ m => exact vk_detReal_swap_row01 m M
+    | succ j =>
+      simp only [vkAlgDetReal, vk_detRealCols_eq_rowSum, ← vkRowSum_neg]
+      apply vkRowSum_congr; intro c hc
+      have h0 : vkSwapRows M (j + 1) (j + 2) 0 c = M 0 c := by simp [vkSwapRows]
+      have hsub : vkAlgDetReal k (fun r x =>
+          vkSwapRows M (j + 1) (j + 2) (r + 1) (if x < c then x else x + 1)) =
+          -vkAlgDetReal k (fun r x => M (r + 1) (if x < c then x else x + 1)) := by
+        rw [← ih (fun r x => M (r + 1) (if x < c then x else x + 1)) j (by omega)]
+        apply vk_detReal_congr; intro r x _ _
+        dsimp only [vkSwapRows]
+        by_cases h1 : r = j
+        · subst h1; simp
+        · by_cases h2 : r = j + 1
+          · subst h2; simp
+          · simp [h1, h2]
+      rw [h0, hsub]; grind
+
+/-- Swapping any two distinct rows `r1 ≠ r2` in an `n × n` matrix negates `vkAlgDetReal`. -/
+public theorem vkAlg_detReal_swap_rows (n : Nat) (M : Nat → Nat → CReal) (r1 r2 : Nat)
+    (hr1 : r1 < n) (hr2 : r2 < n) (hne : r1 ≠ r2) :
+    vkAlgDetReal n (fun r c => if r = r1 then M r2 c else if r = r2 then M r1 c else M r c) =
+      -vkAlgDetReal n M := by
+  suffices ∀ d, ∀ (M : Nat → Nat → CReal) (a b : Nat), a < n → b < n → a < b → b - a = d →
+      vkAlgDetReal n (vkSwapRows M a b) = -vkAlgDetReal n M by
+    rcases Nat.lt_or_gt_of_ne hne with hlt | hgt
+    · exact this (r2 - r1) M r1 r2 hr1 hr2 hlt rfl
+    · have hEq : vkAlgDetReal n (vkSwapRows M r1 r2) = vkAlgDetReal n (vkSwapRows M r2 r1) := by
+        apply vk_detReal_congr; intro r c _ _; dsimp only [vkSwapRows]
+        by_cases h1 : r = r1
+        · subst h1; simp [hne]
+        · by_cases h2 : r = r2
+          · subst h2; simp [h1]
+          · simp [h1, h2]
+      rw [show (fun r c => if r = r1 then M r2 c else if r = r2 then M r1 c else M r c) =
+          vkSwapRows M r1 r2 from rfl, hEq]
+      exact this (r1 - r2) M r2 r1 hr2 hr1 hgt rfl
+  intro d; induction d with
+  | zero => intro _ _ _ _ _ hab hsub; omega
+  | succ k ih =>
+    intro M a b ha hb hab hsub
+    cases k with
+    | zero =>
+      have hb1 : b = a + 1 := by omega
+      subst hb1; exact vk_detReal_swap_adj_rows n M a hb
+    | succ m =>
+      let M1 := vkSwapRows M (b - 1) b
+      let M2 := vkSwapRows M1 a (b - 1)
+      let M3 := vkSwapRows M2 (b - 1) b
+      have hEq : vkAlgDetReal n (vkSwapRows M a b) = vkAlgDetReal n M3 := by
+        apply vk_detReal_congr; intro r c _ _
+        dsimp only [M3, M2, M1, vkSwapRows]
+        by_cases h1 : r = a
+        · rw [h1]; simp [show a ≠ b - 1 by omega, show a ≠ b by omega]
+        · by_cases h2 : r = b
+          · rw [h2]
+            simp [show b ≠ b - 1 by omega, show b ≠ a by omega, show b - 1 ≠ a by omega,
+              show a ≠ b - 1 by omega, show a ≠ b by omega]
+          · by_cases h3 : r = b - 1
+            · rw [h3]
+              simp [show b - 1 ≠ a by omega, show b - 1 ≠ b by omega, show b ≠ a by omega,
+                show b ≠ b - 1 by omega]
+            · simp [h1, h2, h3]
+      have hM3Eq : M3 = vkSwapRows M2 (b - 1) ((b - 1) + 1) := by
+        funext r c; simp [M3, show b - 1 + 1 = b by omega]
+      have hM1Eq : M1 = vkSwapRows M (b - 1) ((b - 1) + 1) := by
+        funext r c; simp [M1, show b - 1 + 1 = b by omega]
+      rw [hEq, hM3Eq, vk_detReal_swap_adj_rows n M2 (b - 1) (by omega),
+        ih M1 a (b - 1) ha (by omega) (by omega) (by omega),
+        hM1Eq, vk_detReal_swap_adj_rows n M (b - 1) (by omega)]
+      grind
+
+/-- **Exact Bareiss Fraction-Free Elimination Step Theorem**:
+for an `(m + 1) × (m + 1)` matrix `M` (`m ≥ 1`) with nonzero pivot `a = M 0 0 ≠ 0`, previous
+pivot `p`, and updated `m × m` matrix `M'` satisfying
+`p * M' i j = a * M (i+1) (j+1) - M (i+1) 0 * M 0 (j+1)`:
+`a^(m - 1) * det(M) = p^m * det(M')`! -/
+public theorem vkAlg_detReal_bareiss_step (m : Nat) (hm : 1 ≤ m) (M M' : Nat → Nat → CReal)
+    (p : CReal) (ha : M 0 0 ≠ (0 : CReal))
+    (hstep : ∀ i j, i < m → j < m →
+      p * M' i j = M 0 0 * M (i + 1) (j + 1) - M (i + 1) 0 * M 0 (j + 1)) :
+    vkAlgRealPow (M 0 0) (m - 1) * vkAlgDetReal (m + 1) M =
+      vkAlgRealPow p m * vkAlgDetReal m M' := by
+  let a := M 0 0
+  let M1 : Nat → Nat → CReal := fun r c => if c = 0 then M r 0 else a * M r c
+  have hM1 : vkAlgDetReal (m + 1) M1 = vkAlgRealPow a m * vkAlgDetReal (m + 1) M := by
+    suffices ∀ t, t ≤ m →
+        vkAlgDetReal (m + 1) (fun r c => if 0 < c ∧ c ≤ t then a * M r c else M r c) =
+          vkAlgRealPow a t * vkAlgDetReal (m + 1) M by
+      rw [← this m (Nat.le_refl _)]
+      apply vk_detReal_congr; intro r c _ hc; dsimp only [M1]
+      by_cases hc0 : c = 0
+      · subst hc0; simp
+      · simp [hc0, show 0 < c by omega, show c ≤ m by omega]
+    intro t; induction t with
+    | zero =>
+      intro _; simp only [vkAlgRealPow, CReal.one_mul]
+      apply vk_detReal_congr; intro r c _ _; simp; intro h1 h2; omega
+    | succ k ih =>
+      intro hk
+      let Mt : Nat → Nat → CReal := fun r c => if 0 < c ∧ c ≤ k then a * M r c else M r c
+      have hEq : vkAlgDetReal (m + 1) (fun r c => if 0 < c ∧ c ≤ k + 1 then a * M r c else M r c) =
+          vkAlgDetReal (m + 1) (fun r c => if c = k + 1 then a * Mt r (k + 1) else Mt r c) := by
+        apply vk_detReal_congr; intro r c _ _; dsimp only [Mt]
+        by_cases hck : c = k + 1
+        · subst hck; simp [show 0 < k + 1 by omega, show ¬ (k + 1 ≤ k) by omega]
+        · by_cases hle : 0 < c ∧ c ≤ k
+          · simp [hck, hle, show c ≤ k + 1 by omega]
+          · have hnl : ¬ (0 < c ∧ c ≤ k + 1) := by omega
+            simp [hck, hle, hnl]
+      rw [hEq, vkAlg_detReal_col_scale (m + 1) Mt (k + 1) a (by omega), ih (by omega)]
+      simp only [vkAlgRealPow]; grind
+  let M2 : Nat → Nat → CReal := fun r c =>
+    if c = 0 then M r 0 else a * M r c - M 0 c * M r 0
+  have hM2 : vkAlgDetReal (m + 1) M2 = vkAlgDetReal (m + 1) M1 := by
+    suffices ∀ t, t ≤ m →
+        vkAlgDetReal (m + 1) (fun r c =>
+          if 0 < c ∧ c ≤ t then a * M r c - M 0 c * M r 0 else M1 r c) =
+        vkAlgDetReal (m + 1) M1 by
+      rw [← this m (Nat.le_refl _)]
+      apply vk_detReal_congr; intro r c _ hc; dsimp only [M2, M1]
+      by_cases hc0 : c = 0
+      · subst hc0; simp
+      · simp [hc0, show 0 < c by omega, show c ≤ m by omega]
+    intro t; induction t with
+    | zero =>
+      intro _; apply vk_detReal_congr; intro r c _ _; simp; intro h1 h2; omega
+    | succ k ih =>
+      intro hk
+      let Mt : Nat → Nat → CReal := fun r c =>
+        if 0 < c ∧ c ≤ k then a * M r c - M 0 c * M r 0 else M1 r c
+      have hEq : vkAlgDetReal (m + 1) (fun r c =>
+          if 0 < c ∧ c ≤ k + 1 then a * M r c - M 0 c * M r 0 else M1 r c) =
+          vkAlgDetReal (m + 1) (fun r c =>
+            if c = k + 1 then Mt r (k + 1) + (-M 0 (k + 1)) * Mt r 0 else Mt r c) := by
+        apply vk_detReal_congr; intro r c _ _; dsimp only [Mt, M1]
+        by_cases hck : c = k + 1
+        · subst hck; simp [show 0 < k + 1 by omega, show ¬ (k + 1 ≤ k) by omega]; grind
+        · by_cases hle : 0 < c ∧ c ≤ k
+          · simp [hck, hle, show c ≤ k + 1 by omega]
+          · have hnl : ¬ (0 < c ∧ c ≤ k + 1) := by omega
+            simp [hck, hle, hnl]
+      rw [hEq, vk_detReal_add_col_mul (m + 1) Mt (k + 1) 0 (-M 0 (k + 1))
+        (by omega) (by omega) (by omega), ih (by omega)]
+  have hM2_exp : vkAlgDetReal (m + 1) M2 = a * (vkAlgRealPow p m * vkAlgDetReal m M') := by
+    rw [vkAlg_detReal_row0_unit m M2 (fun c hc _ => by
+      dsimp only [M2]; simp [show c ≠ 0 by omega]; dsimp only [a]; grind)]
+    have h00 : M2 0 0 = a := by simp [M2, a]
+    have hsub : vkAlgDetReal m (fun r c => M2 (r + 1) (c + 1)) =
+        vkAlgDetReal m (fun r c => p * M' r c) := by
+      apply vk_detReal_congr; intro r c hr hc
+      dsimp only [M2]; simp only [show c + 1 ≠ 0 by omega, ↓reduceIte]
+      rw [hstep r c hr hc]; dsimp only [a]; grind
+    rw [h00, hsub, vkAlg_detReal_scale_all]
+  have hPow : vkAlgRealPow a m = a * vkAlgRealPow a (m - 1) := by
+    rw [show m = (m - 1) + 1 by omega]; rfl
+  have hTot : a * (vkAlgRealPow a (m - 1) * vkAlgDetReal (m + 1) M) =
+      a * (vkAlgRealPow p m * vkAlgDetReal m M') := by
+    rw [← CReal.mul_assoc, ← hPow, ← hM1, ← hM2, hM2_exp]
+  have hDiff : a * (vkAlgRealPow a (m - 1) * vkAlgDetReal (m + 1) M -
+      vkAlgRealPow p m * vkAlgDetReal m M') = (0 : CReal) := by
+    grind
+  rcases CReal.mul_eq_zero_iff.mp hDiff with ha0 | hz
+  · exact absurd ha0 ha
+  · grind
+
 /-- **Exact Bivariate Sylvester Resultant Projection Theorem
 (`vkAlg_resultant_vanishes_on_common_root`)**:
 if `(u, v) ∈ CReal²` satisfies `F(u, v) = 0 ∧ G(u, v) = 0`, then **`Res_v(F, G)(u) = 0`**! -/
@@ -1892,9 +2414,19 @@ public theorem vkAlg_cyclotomic_chebyshev_exact (c s : CReal) (hu : c * c + s * 
   · unfold vkAlgRot2Det; grind
   · unfold vkAlgRot2Ortho; exact ⟨hu, by grind, by grind, by grind⟩
 
+#assert_std3 vkAlg_poly_ivt_creal
 #assert_std3 vkAlg_sturm_sign_variation_sound
+#assert_std3 vkAlg_sturm_exact_count
 #assert_std3 vkAlg_algreal_refine_preserves_unique_root
 #assert_std3 vkAlg_algreal_cmp_exact
+#assert_std3 vkAlg_detReal_congr
+#assert_std3 vkAlg_detReal_zero_col
+#assert_std3 vkAlg_detReal_one
+#assert_std3 vkAlg_detReal_col_scale
+#assert_std3 vkAlg_detReal_scale_all
+#assert_std3 vkAlg_detReal_row0_unit
+#assert_std3 vkAlg_detReal_swap_rows
+#assert_std3 vkAlg_detReal_bareiss_step
 #assert_std3 vkAlg_resultant_vanishes_on_common_root
 #assert_std3 vkAlg_cert_curve_in_halfspace_sound
 #assert_std3 vkAlg_alg_curves_disjoint_sound
