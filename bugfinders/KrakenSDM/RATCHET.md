@@ -185,6 +185,8 @@ be deterministic, Kraken keeps the value undefined. It promises no more than the
   - The packed shifts `psll`, `psrl`, `vpsll`, `vpsrl` (`.proved`, kraken#350) at byte lanes, and
     `vpror` at byte and word lanes: no encoding (outside `Instr.inScope`; GAPS.md, "Not mapped").
     Every other lane width is proved.
+  - `cbw` and `cwd` (`.proved`, kraken#409) at 8 bits: no encoding (outside `Instr.inScope`;
+    GAPS.md, "Not mapped"). 16, 32 and 64 bits are proved.
 - Scope of operands. Every memory operand with a ModRM encoding is in scope (`AddrExpr.inScope`,
   `Encodable.lean`): a base register with or without an index, no base (an absolute address, or an
   index alone, such as `jmp *table(,%rax,8)`), or `rip` (which takes no index), with a

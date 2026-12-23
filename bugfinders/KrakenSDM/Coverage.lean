@@ -126,7 +126,10 @@ inductive Coverage
 
 /-- Each constructor of Kraken's `Operation`, in declaration order, with its coverage. -/
 def opCoverage : List (Name × Coverage) :=
-  [(`mov, .proved), (`movsx, .proved), (`movzx, .proved), (`push, .proved), (`pop, .proved),
+  [(`mov, .proved), (`movsx, .proved), (`movzx, .proved),
+   -- kraken#409: `cbw`/`cwde`/`cdqe` (`98`) and `cwd`/`cdq`/`cqo` (`99`), at 16, 32 and 64 bits.
+   (`cbw, .proved), (`cwd, .proved),
+   (`push, .proved), (`pop, .proved),
    -- `movs`, `stos`: proved at a 64-bit address size, with and without `rep`, and without `rep` at a
    -- 32-bit one (`addr32`); `rep` at a 32-bit one is tested only: a zero count there is unsound until
    -- kraken#252 (GAPS.md, GAP-14).
@@ -270,6 +273,7 @@ def opProved : (w : Width) → Operation w → Bool
   | _, .call (.mem m) => m.inScope
   | _, .ret => true
   | _, .cld | _, .std => true
+  | w, .cbw | w, .cwd => w != .W8
   | .W32, .bswap _ | .W64, .bswap _ => true
   | .W8, .setcc _ (.reg _) => true
   | .W8, .setcc _ (.mem m) => m.inScope
@@ -517,6 +521,8 @@ none (an absolute address, or an index alone), with or without an index, or `rip
   also at a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
 - `ret`;
 - `cld` and `std`;
+- `cbw`, `cwde` and `cdqe`, and `cwd`, `cdq` and `cqo` (Kraken's `cbw` and `cwd` at 16, 32 and 64
+  bits);
 - `bswap` at 32 and 64 bits;
 - `setcc` into any 8-bit register or memory operand in scope, every condition; into memory also at
   a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
@@ -745,7 +751,7 @@ def provedWitnesses : List Instr :=
    q (.andn a b (.reg c)), q (.pdep a b (.reg c)), q (.pext a b (.reg c)),
    q (.bextr a (.reg b) c), q (.bzhi a (.reg b) c),
    q (.blsi a (.reg b)), q (.blsmsk a (.reg b)), q (.blsr a (.reg b)),
-   q .cld, q .std, q (.jcc .z "l"), q (.jrcxz "l"), q (.loop none "l"), q (.jmp (.rel k)),
+   q .cld, q .std, q .cbw, q .cwd, q (.jcc .z "l"), q (.jrcxz "l"), q (.loop none "l"), q (.jmp (.rel k)),
    q (.call (.rel k)), q .ret, q .nop,
    v (.movups x0 x1), v (.vmovups x0 x1), v (.movaps x0 x1), v (.vmovaps x0 x1), v (.vmovdqa x0 x1),
    v (.subps x0 x1), v (.addps x0 x1), v (.movdqu x0 x1), v (.movdqa x0 x1), v (.padd .W32 x0 x1),

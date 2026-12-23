@@ -1662,6 +1662,19 @@ def setRows (cc : CondCode) (w : Width) (dst : Dst w) : List Row :=
 def bswapRows (w : Width) (dst : Reg w) : List Row :=
   if w == .W32 || w == .W64 then [row w .BSWAP_GPRv [.ofOpReg dst]] else []
 
+/-- The form of `cbw`, `cwde` and `cdqe` (`cwd`, `cdq` and `cqo` if `cwd`) at width `w`. Each form
+fixes its operand size; the word and doubleword forms are those valid only in 64-bit mode, which
+raise #UD under `REX.W`. -/
+def cbwForm (cwd : Bool) : Width → FormName
+  | .W16 => if cwd then .CWD_2 else .CBW_2
+  | .W32 => if cwd then .CDQ_2 else .CWDE_2
+  | _ => if cwd then .CQO else .CDQE
+
+/-- The row for `cbw` (`cwd` if `cwd`) at width `w`: `98` (`99`), with `66` for 16 bits and `REX.W`
+for 64. None at 8 bits, which has no encoding (`Operation.noWidth`). -/
+def cbwRows (cwd : Bool) (w : Width) : List Row :=
+  if w == .W8 then [] else [row w (cbwForm cwd w) []]
+
 /-- The forms of a bit-count instruction `op d, r/m` (`tzcnt`, `lzcnt`, `popcnt`, `bsf`, `bsr`): from a
 register and from memory. -/
 structure CntOp where
@@ -2412,6 +2425,8 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .regular .W64 w (.xchg dst src) => xchgRows w dst src
   | .regular .W64 _ .cld => [row0 .CLD []]
   | .regular .W64 _ .std => [row0 .STD []]
+  | .regular .W64 w .cbw => cbwRows false w
+  | .regular .W64 w .cwd => cbwRows true w
   | .regular .W64 w (.shld dst src count) => shldRows val w dst src count
   | .regular .W64 w (.shrd dst src count) => shrdRows val w dst src count
   | .regular .W64 w (.shl dst count) => shiftRows .shl val w dst count
