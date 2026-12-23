@@ -14,7 +14,7 @@ same model. This script guards what the proof cannot see: which limits the spec 
      fails, so that it is reviewed (and `Proofs/RecLimit.lean` extended) before it is lowered.
 2. `aslref` on the deepest nesting of `ELUsingAArch32` (`depth3` in `difftest.py`'s
    `RECURSION_CONFIGS`): with our replacement's limit rewritten to 2, a recursion-limit error; as
-   committed, 3, it runs. Also a Cortex-A55-class configuration with the kernel at EL1 (`depth2`):
+   committed, 3, it runs. Also AArch32 at EL1 with VHE and the kernel at EL1 (`depth2`):
    an error at 1, none at 2. This is evidence about Arm's limit (1 is too small), not part of the
    model's soundness. `difftest.py --config` runs the same configurations on both sides.
 

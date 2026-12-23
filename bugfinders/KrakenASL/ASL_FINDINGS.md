@@ -43,7 +43,7 @@ Kraken's AArch64 syntax, printer or semantics; **hw** = observed on real process
 | 19 | Kraken's AArch64 fuzzer cannot see the writeback overlap or configuration-dependent faults | kraken | Yes: the shapes of finding 8; faults through a misaligned SP | Nothing in the theorems; Kraken issue: to be filed (draft) |
 | 20 | Processor configuration Kraken builds in without saying so: no alignment faults, little-endian data, no MTE tag-check faults, no shadow stack, no checked pointer arithmetic; always a fault on a misaligned SP; no read-only memory | kraken | Yes: every load and store; `BL`, `BLR`, `RET` | `Inv` clauses (GAP-8, 9, 11, 12, 13); `StackOK`; read-only memory is a gap (GAP-13). Kraken issue: to be filed |
 | 21 | Hardware session 1: the CONSTRAINED UNPREDICTABLE shapes Kraken gives one meaning (#396) are Undefined Instruction on real cores (`LDP` equal destinations on all four core types; writeback overlap on two) | hw | Yes: the shapes of finding 8 | Confirms the exclusion (`Instr.excluded`, `unpredictable_justified`); #399, SA0 and straddling pairs observed as modelled. `hwresults/` |
-| 22 | `recurselimit 1` on `ELUsingAArch32` is too small: the spec nests it 3 deep, and 2 deep on common cores | spec | Yes: branches, loads and stores on AArch32-capable cores with VHE, which `Inv` allows; not the witness | Replaced with limit 3 (trusted), pinned (`check-recurselimit.py`); Arm report: to be reported. The reference's formal rule is off by one (tool; to be reported) |
+| 22 | `recurselimit 1` on `ELUsingAArch32` is too small: the spec nests it 3 deep, and 2 deep on configurations `Features.json` allows, some matching shipping cores | spec | Yes: branches, loads and stores with AArch32 at EL1 and VHE, which `Inv` allows; not the witness | Replaced with limit 3 (trusted), pinned (`check-recurselimit.py`); Arm report: to be reported. The reference's formal rule is off by one (tool; to be reported) |
 | 23 | Hardware session 2 and the kvm session: at EL0 under Linux's configuration and with `A` set, `SA0` clear, `E0E` set or `TBI0` clear, four core types behave as the spec predicts; Kraken diverges exactly outside its assumptions | hw | Yes: every load and store; `BR`, `BLR`, `RET` | Confirms that `Inv.noAlignCheck`, `Inv.littleEndian`, `StackOK` (completeness) and `Low`/`MemLow` are needed; no errata override. `hwresults/` |
 
 ## 1. SCA-granule size fails a type conversion above 64 bytes (spec)
@@ -467,16 +467,25 @@ before nesting when AArch64 is implemented, so at most 3 activations are live. A
 enumeration of the group (every feature combination `Features.json` allows, every value of the
 register bits it reads, every entry point) finds the maximum 3. Depth 3 needs AArch32 at EL0, EL1
 and EL2, FEAT_VHE, FEAT_SEL2, FEAT_Secure, AArch64 at every level, and `SCR_EL3.NS`, `RW` and
-`EEL2` all 1; `Features.json` allows it, and we know of no core that has it. Depth 2 is common:
-- a Cortex-A55-class core (AArch32 at every level; VHE, mandatory from Armv8.1 with AArch64 EL2)
-  running its kernel at EL1 (`HCR_EL2.{E2H,TGE}` not both 1: a guest, or a kernel booted at EL1).
-  There `aslref` stops in every branch and every load and store, through `AddrTop`,
-  `AlignmentEnforced` and the translation regime;
-- any core with AArch32 at EL0 and VHE (Cortex-A76 and Neoverse N1 class), in
-  `BranchRecordAllowed(EL0)`, which runs for every branch when FEAT_BRBE is implemented.
+`EEL2` all 1; `Features.json` allows it, and we know of no core that has it. Depth 2 needs EL2
+and FEAT_VHE, in either of two ways:
+- AArch32 at EL1 (and so at EL0), with the kernel at EL1 (`HCR_EL2.{E2H,TGE}` not both 1: a
+  guest, or a kernel booted at EL1). There `aslref` stops in every branch and every load and store
+  at EL0, through `AddrTop`, `AlignmentEnforced` and the translation regime. `Features.json` allows
+  this, but we know of no shipping core with it: the Arm-designed cores we know with AArch32 at
+  EL1 (Cortex-A53, A57, A72) are Armv8.0, without VHE. The `depth2` configuration of
+  `translate/difftest.py` is this case.
+- AArch32 at EL0 only, which is how Cortex-A55, A75, A76 and Neoverse N1 combine AArch32 with
+  VHE. There `ELUsingAArch32(EL1)` returns before nesting, so branches, loads and stores run, but
+  every query of `ELUsingAArch32(EL0)` nests through `ELIsInHost(EL0)`: in `AArch64_TakeException`
+  for an exception taken from EL0 to EL2 under a VHE host, and in `BranchRecordAllowed(EL0)` when
+  FEAT_BRBE is implemented (which those cores are not). Run in `aslref` under Arm's limit: a
+  direct call of `ELUsingAArch32(EL0)` and of `BranchRecordAllowed(EL0)` both stop, and pass
+  without AArch32 at EL0. The `AArch64_TakeException` path is by reading.
 
-So as published, the spec has a dynamic error on valid configurations of widely deployed cores.
-`Inv` does not exclude them; the witness (AArch64 only) never nests.
+So as published, the spec has a dynamic error on configurations `Features.json` allows, and on
+some paths of shipping cores' configurations. `Inv` does not exclude them; the witness (AArch64
+only) never nests.
 
 **How it was found.** The differential test's wild configurations (random system registers and
 features, `translate/README.md`): in about 1.3% of branch tests, `aslref` stopped with a

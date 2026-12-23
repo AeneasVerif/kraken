@@ -91,9 +91,9 @@ SYSREGS = [(r, 64) for r in [
 # Fixed configurations that nest `ELUsingAArch32` (the one subprogram with a `recurselimit`)
 # deeply, for `--config` (ASL_FINDINGS.md, finding 22): each replaces every test's features and
 # system registers (but EDSCR). At EL0, `depth3` nests 3 activations (AArch32 at EL0 to EL2,
-# FEAT_VHE, FEAT_SEL2, FEAT_Secure, SCR_EL3.{NS,RW,EEL2} = 1); `depth2`, a Cortex-A55-class
-# processor with the kernel at EL1, nests 2. `check-recurselimit.py` runs them in `aslref` with
-# lower limits.
+# FEAT_VHE, FEAT_SEL2, FEAT_Secure, SCR_EL3.{NS,RW,EEL2} = 1); `depth2`, AArch32 at EL1 with
+# FEAT_VHE and the kernel at EL1 (no shipping core we know of), nests 2.
+# `check-recurselimit.py` runs them in `aslref` with lower limits.
 _AA64 = ["FEAT_AA64EL0", "FEAT_AA64EL1", "FEAT_AA64EL2", "FEAT_AA64EL3"]
 _SCR_NS, _SCR_RW, _SCR_EEL2, _HCR_RW = 1 << 0, 1 << 10, 1 << 18, 1 << 31
 RECURSION_CONFIGS = {

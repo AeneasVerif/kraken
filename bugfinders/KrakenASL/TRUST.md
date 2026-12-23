@@ -84,8 +84,8 @@ imprecise), never wrong. Branches need no trust either: the statement's `Low` co
 them (`GAPS.md`, GAP-2).
 
 **The recursion limit of `ELUsingAArch32`.** Arm declares it `recurselimit 1`, but the spec's own
-code nests it up to 3 deep, 2 deep on common cores (`ASL_FINDINGS.md`, finding 22), so `aslref`
-fails there on valid configurations. `translate/asl/replacements.asl` restates Arm's one-line body
+code nests it up to 3 deep, and 2 deep on configurations `Features.json` allows (`ASL_FINDINGS.md`,
+finding 22), so `aslref` fails there. `translate/asl/replacements.asl` restates Arm's one-line body
 with limit 3. Why 3 is believed: each nested call asks about a strictly higher exception level and
 the query about EL3 returns before nesting, so no chain is longer; an exhaustive enumeration of
 the recursive group over every configuration `Features.json` allows finds 3; and
