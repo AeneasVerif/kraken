@@ -9,6 +9,7 @@ public import KrakenSDM.Proofs.Adx
 public import KrakenSDM.Proofs.Mulx
 public import KrakenSDM.Proofs.Bmi2
 public import KrakenSDM.Proofs.Andn
+public import KrakenSDM.Proofs.Bextr
 public import KrakenSDM.Proofs.Branch
 public import KrakenSDM.Proofs.Bswap
 public import KrakenSDM.Proofs.BitCount
@@ -1432,6 +1433,8 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
       case andn => exact bmiv32_proved .andn _ _ _ _
       case pdep => exact bmiv32_proved .pdep _ _ _ _
       case pext => exact bmiv32_proved .pext _ _ _ _
+      case bextr => exact bx32_proved .bextr _ _ _ _
+      case bzhi => exact bx32_proved .bzhi _ _ _ _
       all_goals exact absurd h Bool.false_ne_true
     all_goals first | exact absurd h Bool.false_ne_true | skip
     cases op
@@ -1492,6 +1495,12 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
     case pext d v src =>
       have h : ((w == .W32 || w == .W64) && src.inScope) = true := h
       exact bmiv_proved .pext _ d v src (Bool.and_eq_true_iff.mp h).1
+    case bextr d src c =>
+      have h : ((w == .W32 || w == .W64) && src.inScope) = true := h
+      exact bx_proved .bextr _ d src c (Bool.and_eq_true_iff.mp h).1
+    case bzhi d src c =>
+      have h : ((w == .W32 || w == .W64) && src.inScope) = true := h
+      exact bx_proved .bzhi _ d src c (Bool.and_eq_true_iff.mp h).1
     case imul dst src1 src2 =>
       have h : (w != .W8 && imulShape dst src1 src2) = true := h
       simp only [Bool.and_eq_true] at h

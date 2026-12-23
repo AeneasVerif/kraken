@@ -328,8 +328,7 @@ def _root_.Kraken.X64.Instr.excluded : Instr → Bool
   | .regular .W32 _ (.movs true) | .regular .W32 _ (.stos true) => true
   -- The BMI1 and BMI2 bit operations (kraken#408): encoded and differentially tested, not yet
   -- proved.
-  | .regular _ _ (.bextr ..) | .regular _ _ (.blsi ..)
-  | .regular _ _ (.blsmsk ..) | .regular _ _ (.blsr ..) | .regular _ _ (.bzhi ..) => true
+  | .regular _ _ (.blsi ..) | .regular _ _ (.blsmsk ..) | .regular _ _ (.blsr ..) => true
   | _ => false
 
 /-- The per-instruction headline: Kraken's semantics of `i` agree with Intel's spec, up to `Rel`
