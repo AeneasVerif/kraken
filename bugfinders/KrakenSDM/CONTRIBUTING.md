@@ -17,7 +17,7 @@ pull request makes the claim smaller, and that shows in a few small files.
    proved against the pull request's Kraken from Lean's standard axioms only (`Axioms.lean`,
    `lake comparator`), with no raised limits (`check-limits.py`); that the headline and the scope
    ledger are still the statements in `bugfinders/KrakenSDMChallenge.lean`; and that the
-   differential test and the encoder check pass on fixed seeds. Nothing under `Proofs/` needs
+   differential test and the encoder check pass with seed 1. Nothing under `Proofs/` needs
    review beyond that. The proofs cover every instruction in scope; the two tests are samples, and
    see only what their seeds draw.
 2. **What left the claim.** Read the diff of these files, in this order. In most pull requests the

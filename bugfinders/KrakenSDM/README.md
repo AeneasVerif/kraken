@@ -145,8 +145,13 @@ python3 bugfinders/KrakenSDM/translate/generate.py --check                 # gen
 ```
 
 CI runs all of these, with these seeds, after the build (`.github/workflows/kraken_sdm.yml`):
-nightly on main and on demand, and on pull requests that change KrakenSDM. A failing nightly run
-opens or updates one issue labelled `kraken-sdm-nightly`, and the next passing run closes it. CI
+nightly on main and on demand, and on pull requests that change KrakenSDM. The nightly and
+on-demand runs also run the four randomized tests with a seed derived from the date (UTC,
+`YYYYMMDD`, printed in the log), so that over time they draw instructions seed 1 never does; to
+rerun one, put that seed in place of 1 above. A failing nightly run opens or updates one issue
+labelled `kraken-sdm-nightly`, and the next passing run closes it, unless only the date's seed
+failed: then the issue is also labelled `kraken-sdm-seed`, and a person closes it after rerunning
+that seed (a later day's seed passing does not show the failure is gone). CI
 also runs `python3 bugfinders/KrakenSDM/tool/check-limits.py`, which checks that no hand-written
 file or `lakefile.toml` raises Lean's resource limits (`maxHeartbeats`, `maxRecDepth`,
 `synthInstance.maxHeartbeats`), and that no proof unfolds the large matches (`FormName.run`,

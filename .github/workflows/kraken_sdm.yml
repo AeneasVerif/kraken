@@ -2,10 +2,13 @@ name: KrakenSDM
 
 # Validation of Kraken's x64 semantics against Intel's executable spec
 # (`bugfinders/KrakenSDM/README.md`).
-# Fixed seeds, so a run is reproducible. A bug finder, not part of Kraken's checked core: it runs
-# nightly on main (and on demand), not on every push, and on pull requests only when they change
-# KrakenSDM itself. A failing nightly run opens (or updates) one issue labelled `kraken-sdm-nightly`;
-# the next passing run closes it.
+# A bug finder, not part of Kraken's checked core: it runs nightly on main (and on demand), not on
+# every push, and on pull requests only when they change KrakenSDM itself. The randomized tests run
+# with seed 1 everywhere, so a pull request's result is reproducible; the nightly and on-demand runs
+# also run them with a seed derived from the date, so that over time they draw instructions seed 1
+# never does. A failing nightly run opens (or updates) one issue labelled `kraken-sdm-nightly`; the
+# next passing run closes it, unless only the date's seed failed (then a person closes it, after
+# rerunning that seed).
 
 on:
   schedule:
@@ -25,6 +28,9 @@ jobs:
   kraken-sdm:
     name: KrakenSDM proofs, differential test and encoder check (Ubuntu)
     runs-on: ubuntu-latest
+    outputs:
+      seed: ${{ steps.seed.outputs.seed }}
+      dated: ${{ steps.dated.outcome }}
     steps:
       - uses: actions/checkout@v5
       - name: No raised resource limits, no FormName.run/encoding unfolding
@@ -58,6 +64,24 @@ jobs:
         run: python3 bugfinders/KrakenSDM/tool/check-encodings.py --source fuzz 1 2000
       - name: The generator is deterministic
         run: python3 bugfinders/KrakenSDM/translate/generate.py --check
+      # Nightly and on demand: the same randomized tests with the date's seed (UTC, `YYYYMMDD`).
+      - name: Seed from the date
+        id: seed
+        if: github.event_name != 'pull_request'
+        run: echo "seed=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+      - name: The randomized tests with the date's seed
+        id: dated
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          SEED: ${{ steps.seed.outputs.seed }}
+        run: |
+          set -euo pipefail
+          echo "seed $SEED; to rerun locally, replace the seed 1 in the commands of bugfinders/KrakenSDM/README.md, Testing, by $SEED"
+          LEAN_ABORT_ON_PANIC=1 lake exe kraken_sdm_diff "$SEED" 2000
+          python3 bugfinders/KrakenSDM/tool/check-encodings.py "$SEED" 500
+          KRAKEN_SDM_FUZZ="$SEED 2000" LEAN_ABORT_ON_PANIC=1 lake env lean bugfinders/KrakenSDM/tool/fuzz-feed.lean
+          python3 bugfinders/KrakenSDM/tool/check-encodings.py --source fuzz "$SEED" 2000
 
   # Nightly only: report a failure in one issue, and close it when a later run passes.
   report:
@@ -72,17 +96,25 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       LABEL: kraken-sdm-nightly
+      SEED_LABEL: kraken-sdm-seed
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - name: Open or update the issue on failure, close it on success
         shell: bash
         env:
           RESULT: ${{ needs.kraken-sdm.result }}
+          SEED: ${{ needs.kraken-sdm.outputs.seed }}
+          DATED: ${{ needs.kraken-sdm.outputs.dated }}
         run: |
           open=$(gh issue list --label "$LABEL" --state open --json number --jq '.[0].number // empty')
           if [[ $RESULT == success ]]; then
             if [[ -n $open ]]; then
-              gh issue close "$open" --comment "Passing again at ${GITHUB_SHA::9}: $RUN_URL"
+              # A failure that only another day's seed found is not fixed by today's passing.
+              if gh issue view "$open" --json labels --jq '.labels[].name' | awk -v l="$SEED_LABEL" '$0 == l {f = 1} END {exit !f}'; then
+                gh issue comment "$open" --body "Passing at ${GITHUB_SHA::9} with seed $SEED: $RUN_URL. This issue came from another day's seed: rerun that seed before closing it."
+              else
+                gh issue close "$open" --comment "Passing again at ${GITHUB_SHA::9}: $RUN_URL"
+              fi
             fi
             exit 0
           fi
@@ -95,13 +127,24 @@ jobs:
           else
             since="(no passing nightly run recorded)"
           fi
-          body=$(printf '%s\n\n%s\n\n%s\n' \
+          if [[ $DATED == failure ]]; then
+            # Everything with seed 1 passed: the date's seed drew something new, whatever the commits.
+            what="Only the randomized tests with today's seed, $SEED, failed (seed 1 passed), so the cause may be older than these commits. To rerun: the commands in bugfinders/KrakenSDM/README.md, Testing, with $SEED in place of 1."
+          else
+            what="A check with seed 1 failed, so the randomized tests with the date's seed did not run."
+          fi
+          body=$(printf '%s\n\n%s\n\n%s\n\n%s\n' \
             "KrakenSDM's nightly run failed on main at ${GITHUB_SHA::9}: $RUN_URL" \
+            "$what" \
             "Commits since the last passing nightly run: $since" \
             "See bugfinders/KrakenSDM/CONTRIBUTING.md for how to bring KrakenSDM up to date.")
+          gh label create "$LABEL" --color B60205 --description "KrakenSDM nightly run failed" 2>/dev/null || true
+          gh label create "$SEED_LABEL" --color FBCA04 --description "Found only with a date-derived seed" 2>/dev/null || true
           if [[ -n $open ]]; then
             gh issue comment "$open" --body "$body"
           else
-            gh label create "$LABEL" --color B60205 --description "KrakenSDM nightly run failed" 2>/dev/null || true
-            gh issue create --title "KrakenSDM nightly run failing" --label "$LABEL" --body "$body"
+            open=$(gh issue create --title "KrakenSDM nightly run failing" --label "$LABEL" --body "$body" | awk -F/ '{print $NF}')
+          fi
+          if [[ $DATED == failure ]]; then
+            gh issue edit "$open" --add-label "$SEED_LABEL"
           fi
