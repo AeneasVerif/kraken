@@ -32,8 +32,19 @@ Every class the encoder emits must be compared at least once (raise `--count` if
   rejected by" the other, by mnemonic, so which assembler confirmed it stays visible; does not fail
   (the assemblers differ, `RATCHET.md`: for example clang rejects `add x0, x1, x2, uxtb`, which GNU
   as accepts and `extRegFits` encodes).
-- unencoded: the encoder gives no word and an assembler accepts the text (it rewrote the operand,
-  `RATCHET.md`). The headline holds vacuously there. Reported; does not fail.
+- unencoded: the encoder gives no word and an assembler accepts the text. The headline holds
+  vacuously there, so this is allowed only in a named category (`ACCEPTED_UNENCODED`), where the
+  assembler rewrites the instruction into another (`RATCHET.md`, "Assembler forms with no
+  encoding"). The category is computed from the instruction by `kraken_asl_diff`
+  (`unencodedWhy`: the clause of `Instr.inScope` or `Instr.isEncodable` that fails), never from
+  the mnemonic. Reported by category; does not fail.
+- NOT COVERED: the encoder gives no word, an assembler accepts the text, and its category is not
+  one of those: the encoder may be missing a form the toolchain encodes, and the theorems silently
+  say nothing about it. Fails.
+- LEDGER ACCEPTED: an assembler accepts an instruction the scope ledger lists as having no encoding
+  (`Instr.knownGap`, `Scope.lean`: `LDP`, `STP`, `LDPSW` with a register offset, `PRFM` with
+  writeback; `kraken_asl_diff` prints them after the random instructions). The ledger's reason is
+  wrong. Fails.
 
 Usage: check-encodings.py [--seed N] [--count N]
 """
@@ -49,6 +60,23 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
+
+# The categories of `unencodedWhy` in which an assembler may accept an instruction the encoder
+# rejects, because it turns the text into another instruction or a linker fixes it up:
+ACCEPTED_UNENCODED = {
+    # An unsigned offset that is negative, not a multiple of the access size or too large: the
+    # assembler emits the unscaled form (`LDUR`, `STUR`, ..., and `PRFUM` for `PRFM`, which only GNU
+    # as does) when it fits 9 signed bits. Kraken's parser makes the unscaled form itself for a
+    # load or store (in scope), and rejects such a `PRFM` offset (Kraken has no `PRFUM`).
+    "unsigned offset negative, unaligned or too large",
+    # A branch or literal target that is not a multiple of 4 from the instruction, or out of reach:
+    # GNU ld drops the low bits, or routes a far `B`/`BL` through a veneer.
+    "branch target misaligned or out of reach",
+    "address target misaligned or out of reach",
+    # An add/subtract immediate of 4096 or more, or negative: the assemblers rewrite it to the
+    # shifted form or to the opposite operation.
+    "add/sub immediate out of range",
+}
 BASE = 0x400000
 GNU = "aarch64-linux-gnu-"
 
@@ -59,7 +87,8 @@ def tests(seed, count):
     out = subprocess.run(cmd + ["asm", str(seed), str(count)], cwd=ROOT, check=True,
                          capture_output=True, text=True).stdout
     rows = [json.loads(line) for line in out.splitlines() if line.startswith("{")]
-    return rows[0]["classes"], rows[1:]
+    return (rows[0]["classes"], [r for r in rows[1:] if "ledger" not in r],
+            [r for r in rows[1:] if "ledger" in r])
 
 
 def assemble(kind, batch, tmp):
@@ -133,7 +162,7 @@ def main():
     kinds = ["gas"] + (["clang"] if shutil.which("clang") else [])
     if not shutil.which(GNU + "as"):
         sys.exit("aarch64-linux-gnu-as not found")
-    classes, ts = tests(args.seed, args.count)
+    classes, ts, ledger = tests(args.seed, args.count)
     # Batches of tests at distinct addresses.
     batches = []
     for t in ts:
@@ -146,12 +175,16 @@ def main():
             batches.append(({t["pc"]}, [t]))
     words = {k: [] for k in kinds}
     order = []
+    ledger_accepted = []
     with tempfile.TemporaryDirectory() as d:
         for _, batch in batches:
             order += batch
             for kind in kinds:
                 r = assemble(kind, batch, Path(d))
                 words[kind] += [r[k] for k in range(len(batch))]
+        for kind in kinds:
+            r = assemble(kind, ledger, Path(d))
+            ledger_accepted += [(kind, ledger[k]["asm"], w) for k, w in r.items() if w is not None]
     counts = collections.Counter()
     notes = collections.Counter()
     compared = collections.Counter()
@@ -173,8 +206,16 @@ def main():
             continue
         if t["word"] is None:
             if any(w is not None for w in got.values()):
-                counts["unencoded"] += 1
-                notes[f"unencoded, accepted by {'+'.join(k for k in kinds if got[k] is not None)}: {mn}"] += 1
+                acc = '+'.join(k for k in kinds if got[k] is not None)
+                if t["why"] in ACCEPTED_UNENCODED:
+                    counts["unencoded"] += 1
+                    notes[f"unencoded ({t['why']}), accepted by {acc}: {mn}"] += 1
+                else:
+                    counts["NOT COVERED"] += 1
+                    bad += 1
+                    if bad <= 15:
+                        print(f"NOT COVERED at {t['pc']:#x}: {t['asm']}: no encoding ({t['why']}); "
+                              f"accepted by {acc}")
             else:
                 counts["rejected by all"] += 1
             continue
@@ -203,6 +244,14 @@ def main():
           f"{sum(excluded.values())}")
     for note, c in sorted(excluded.items()):
         print(f"    {note}: {c}")
+    print(f"  ledger, no encoding: {len(ledger)} instructions, accepted by an assembler: "
+          f"{len(ledger_accepted)}")
+    for kind, text, w in ledger_accepted:
+        bad += 1
+        print(f"LEDGER ACCEPTED: {kind} accepts {text} ({w:08x}); Instr.knownGap says no encoding")
+    if not ledger:
+        bad += 1
+        print("LEDGER: kraken_asl_diff printed no ledger instructions")
     missing = [c for c in classes if compared[c] == 0]
     print(f"  classes compared: {len(classes) - len(missing)} of {len(classes)}" +
           (f"; least {min(compared.values())}" if compared else ""))

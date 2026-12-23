@@ -109,6 +109,8 @@ jobs:
             opam exec -- python3 bugfinders/KrakenASL/translate/difftest.py --config "$config" --per-class 2 --step
           done
       # The encoder is trusted: compare its words with real assemblers, on Kraken's own printed text.
+      # Fails on a mismatch, on an instruction an assembler accepts that the encoder rejects outside
+      # a named category, and on a "no encoding" entry of the scope ledger an assembler accepts.
       - name: Encoder against GNU as and clang
         run: |
           for seed in 1 2 3; do python3 bugfinders/KrakenASL/translate/check-encodings.py --seed "$seed" --count 4000; done

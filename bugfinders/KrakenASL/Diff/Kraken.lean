@@ -943,9 +943,66 @@ def hwTagReg? (t : Test) : Option XReg :=
     | _ => none
   | none => none
 
+/-- Instructions of each "no encoding" row of the ledger (`Instr.knownGap`, `Scope.lean`), for
+`translate/check-encodings.py` to check that no assembler accepts Kraken's printed text of them:
+`LDP` and `STP` (both widths) and `LDPSW` with a register offset (with and without a shift, and an
+extended `W` index), and `PRFM` pre- and post-indexed. -/
+def noEncodingProbes : List Instr :=
+  let base : RegOrSp .W64 := .low (.reg .X2) .W64
+  let idx (rw : RegWidth) (t : MemExtendType) (a : MemExtendAmount) : AddrExpr :=
+    ⟨base, .reg ⟨⟨rw, .low (.reg .X3) rw⟩, ⟨t, a⟩⟩⟩
+  let idxs := [idx .W64 .UXTX .E0, idx .W64 .UXTX .E3, idx .W32 .SXTW .E0]
+  let r (w : RegWidth) (x : XReg) : RegOrZr w := .low (.reg x) w
+  idxs.flatMap (fun a =>
+    [⟨.W64, .LDP (r .W64 .X0) (r .W64 .X1) a⟩, ⟨.W32, .LDP (r .W32 .X0) (r .W32 .X1) a⟩,
+     ⟨.W64, .STP (r .W64 .X0) (r .W64 .X1) a⟩, ⟨.W32, .STP (r .W32 .X0) (r .W32 .X1) a⟩,
+     ⟨.W64, .LDPSW (r .W64 .X0) (r .W64 .X1) a⟩]) ++
+  [⟨.W64, .PRFM .pldl1keep ⟨base, .imm ⟨.int64 8, some .Pre⟩⟩⟩,
+   ⟨.W64, .PRFM .pstl2strm ⟨base, .imm ⟨.int64 8, some .Post⟩⟩⟩]
+
+/-- Every probe is in the ledger. -/
+example : noEncodingProbes.all (·.knownGap) = true := by decide
+
+/-- Why the encoder gives `i` no word, as a category `translate/check-encodings.py` knows: the
+clause of `Instr.inScope` or `Instr.isEncodable` that fails, read from the instruction (its
+constructor and operands), not from its printed mnemonic. -/
+def unencodedWhy (i : Instr) : String :=
+  if !i.inScope then "out of scope" else
+  match i with
+  | ⟨_, .ADD_e _ _ (.imm _)⟩ | ⟨_, .ADDS_e _ _ (.imm _)⟩ | ⟨_, .SUB_e _ _ (.imm _)⟩
+  | ⟨_, .SUBS_e _ _ (.imm _)⟩ => "add/sub immediate out of range"
+  | ⟨_, .ADD_e _ _ (.ext _)⟩ | ⟨_, .ADDS_e _ _ (.ext _)⟩ | ⟨_, .SUB_e _ _ (.ext _)⟩
+  | ⟨_, .SUBS_e _ _ (.ext _)⟩ => "extended register of the wrong width"
+  | ⟨_, .B _⟩ | ⟨_, .BL _⟩ | ⟨_, .B_cond _ _⟩ | ⟨_, .CBZ _ _⟩ | ⟨_, .CBNZ _ _⟩
+  | ⟨_, .LDR _ (.lit _)⟩ | ⟨_, .LDRSW _ (.lit _)⟩ => "branch target misaligned or out of reach"
+  | ⟨w, .TBZ _ bit _⟩ | ⟨w, .TBNZ _ bit _⟩ =>
+    if bit < w.bits then "branch target misaligned or out of reach" else "test bit out of range"
+  | ⟨_, .MOVZ ..⟩ | ⟨_, .MOVN ..⟩ | ⟨_, .MOVK ..⟩ => "move-wide immediate out of range"
+  | ⟨_, .ADR ..⟩ | ⟨_, .ADRP ..⟩ => "address target misaligned or out of reach"
+  | ⟨_, .AND_i ..⟩ | ⟨_, .ORR_i ..⟩ | ⟨_, .EOR_i ..⟩ | ⟨_, .ANDS_i ..⟩ => "not a logical immediate"
+  | ⟨_, .CCMP_reg ..⟩ | ⟨_, .CCMN_reg ..⟩ | ⟨_, .CCMP_imm ..⟩ | ⟨_, .CCMN_imm ..⟩ =>
+    "conditional-compare immediate or flags out of range"
+  | ⟨_, .ADD_s _ _ e⟩ | ⟨_, .ADDS_s _ _ e⟩ | ⟨_, .SUB_s _ _ e⟩ | ⟨_, .SUBS_s _ _ e⟩ =>
+    if e.shift == .ROR then "add/sub shifted by ROR" else "shift amount out of range"
+  | ⟨_, .AND_s ..⟩ | ⟨_, .BIC_s ..⟩ | ⟨_, .ORR_s ..⟩ | ⟨_, .ORN_s ..⟩ | ⟨_, .EOR_s ..⟩
+  | ⟨_, .EON_s ..⟩ | ⟨_, .ANDS_s ..⟩ | ⟨_, .BICS_s ..⟩ => "shift amount out of range"
+  | ⟨_, .SBFM ..⟩ | ⟨_, .BFM ..⟩ | ⟨_, .UBFM ..⟩ | ⟨_, .EXTR ..⟩ => "bitfield position out of range"
+  | ⟨_, .LDUR ..⟩ | ⟨_, .STUR ..⟩ | ⟨_, .LDURB ..⟩ | ⟨_, .STURB ..⟩ | ⟨_, .LDURH ..⟩
+  | ⟨_, .STURH ..⟩ | ⟨_, .LDURSB ..⟩ | ⟨_, .LDURSH ..⟩ | ⟨_, .LDURSW ..⟩ => "signed offset out of range"
+  | ⟨_, .LDP ..⟩ | ⟨_, .STP ..⟩ | ⟨_, .LDPSW ..⟩ => "pair offset out of range"
+  | ⟨_, .LDR _ (.addr a)⟩ | ⟨_, .STR _ a⟩ | ⟨_, .LDRB _ a⟩ | ⟨_, .STRB _ a⟩ | ⟨_, .LDRH _ a⟩
+  | ⟨_, .STRH _ a⟩ | ⟨_, .LDRSB _ a⟩ | ⟨_, .LDRSH _ a⟩ | ⟨_, .LDRSW _ (.addr a)⟩
+  | ⟨_, .PRFM _ a⟩ =>
+    match a.off with
+    | .imm ⟨_, none⟩ => "unsigned offset negative, unaligned or too large"
+    | .imm ⟨_, some _⟩ => "signed offset out of range"
+    | .reg _ => "index register of the wrong width, or shift"
+  | _ => "unknown"
+
 /-- The `asm` mode's line for `i` at `pc`: its address, Kraken's printed text, the encoder's word
-(or none) and class, and whether it is excluded. An excluded target is read differently by
-assemblers (`ASL_FINDINGS.md`, finding 16): the checker reports it apart and does not fail on it. -/
+(or none) and class, whether it is excluded, and, with no word, why (`unencodedWhy`). An excluded
+target is read differently by assemblers (`ASL_FINDINGS.md`, finding 16): the checker reports it
+apart and does not fail on it. -/
 def asmLine (pc : Int64) (i : Instr) : String :=
   let p : Std.Rco Int64 := ⟨pc, pc + 4⟩
   -- `NOP` has one word under two classes (`encodeBarrier`): it is checked once, as its first.
@@ -956,7 +1013,8 @@ def asmLine (pc : Int64) (i : Instr) : String :=
       else ("\"many\"", "null")
   let text := Kraken.AArch64.Print.instr i
   "{" ++ s!"\"pc\":{pc.toBitVec.toNat},\"asm\":{jsonStr text}," ++
-    s!"\"word\":{word},\"cls\":{cls},\"excluded\":{i.excluded}" ++ "}"
+    s!"\"word\":{word},\"cls\":{cls},\"excluded\":{i.excluded}," ++
+    s!"\"why\":{jsonStr (if word == "null" then unencodedWhy i else "")}" ++ "}"
 
 /-! ## More hardware tests (`hwkind`)
 
@@ -1346,6 +1404,11 @@ public def main (args : List String) : IO UInt32 := do
           if (encode i (·.interp! p)).length == 1 then
             found := true
             IO.println (asmLine pc i)
+    -- Last, the ledger's instructions without an encoding, which no assembler may accept.
+    for (i, k) in noEncodingProbes.zipIdx do
+      let pc := Int64.ofNat (codeBase + 4 * k)
+      IO.println ("{" ++ s!"\"ledger\":\"no encoding\",\"pc\":{pc.toBitVec.toNat}," ++
+        s!"\"asm\":{jsonStr (Kraken.AArch64.Print.instr i)}" ++ "}")
     return 0
   let mut n := 0
   let mut bad := 0

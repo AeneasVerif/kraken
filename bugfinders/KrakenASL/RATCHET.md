@@ -140,7 +140,16 @@ register's width, which the spec does not read; the encoder accepts the widths G
 `add x0, x1, w2, uxtx` are encoded, confirmed by GNU as alone (clang rejects them).
 A branch target that is not a multiple of 4 from the instruction, or out of the field's reach, has no
 encoding either; GNU ld accepts both (it drops the low bits, or routes a far `B`/`BL` through a
-veneer). `translate/check-encodings.py` reports all of these as "unencoded" on each run.
+veneer). Kraken's syntax also admits shapes no assembler accepts in its printed text, which
+`Instr.isEncodable` rejects whatever the constants: an `X` register extended in a 32-bit
+add/subtract, an add/subtract (shifted register) by `ROR`, and an index register whose width does
+not match its extension or whose shift is neither `#0` nor the access size's log2 (Kraken's parser
+rejects all three; `ASL_FINDINGS.md`, "Kraken candidates found by reading"); so do operands Kraken
+holds as numbers outside their fields (a shift amount, a `TBZ` bit, a `CCMP` immediate or flags, a
+bitfield position). `translate/check-encodings.py` reports the unencoded instructions an assembler
+accepts by category, computed from the instruction (`unencodedWhy`), and fails on one outside the
+categories above (unsigned offsets the assembler makes unscaled, misaligned or far targets,
+add/subtract immediates it rewrites).
 
 A branch, `ADR` or `ADRP` target that is not a form Kraken's parser produces (a literal, a label,
 and for `ADRP` `:pg_hi21:` of a label: `ConstExpr.parserForm`) is encoded with Kraken's reading, an
