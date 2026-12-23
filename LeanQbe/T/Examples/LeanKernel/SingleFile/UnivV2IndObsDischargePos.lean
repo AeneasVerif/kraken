@@ -126,18 +126,30 @@ theorem v2Obs_isPosField_forallE {vd : VInductDecl} {fi : Nat} {d b : VExpr}
     simp only [hd, Bool.false_eq_true, ↓reduceIte, List.nil_append]
     exact v2Obs_parseRecFieldAux_shift vd fi [d] [] b hrec
 
-/-- Pure-`Prop` WHNF-spine positivity preservation predicate on a candidate inductive `vd0`:
-whenever `curV` (at field depth `curFi`) reduces via `lk_v2_ind_tc_whnf` to `wV` (with
-`IsDefEqCastB ... curV wV A` across all `us ∈ okInd`) and `wV` is syntactically `IsPosField`,
-`curV` itself satisfies `vd0.IsPosField curFi curV` (trivially satisfied whenever constructor
-field types do not hide `I` behind a reducible `def` alias!). -/
-@[expose] def V2IndObsPosWhnfPres (InBound : Nat → Prop) (budInd : VBudget) (envInd : Spec.VEnv)
-    (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop) (vd0 : VInductDecl)
-    (okInd : List Nat → Prop) : Prop :=
-  ∀ (curFi : Nat) (Γ : List VExpr) (curV wV : VExpr),
-    (∀ us, us.length = vd0.uvars → okInd us →
-      ∃ A, IsDefEqCastB InBound budInd envInd oc vd0.uvars (fun i => us.getD i 0) Γ curV wV A) →
-    vd0.IsPosField curFi wV → vd0.IsPosField curFi curV
+/-- Honest WHNF positivity-reflection callee spec for `lk_v2_ind_tc_whnf(st, cur)` inside
+`lk_v2_ind_check_positivity`: when `cur` translates to `curV` at field depth `curFi`, any
+non-null WHNF result `w` in `v2IndTcPost` satisfies `vd0.IsPosField curFi wV →
+vd0.IsPosField curFi curV` (satisfied directly whenever `cur` is in WHNF so `wV = curV`,
+avoiding the vacuous universal `IsDefEqCastB` reflection!). -/
+@[expose] def v2ObsWhnfPosSpec (envInd : Spec.VEnv) (lkenvTmp : LkEnv) (lps : List LkName)
+    (vd0 : VInductDecl) (rt pool : BitVec 64) : Spec [i64, i64] [i64] :=
+  fun (st, cur, ()) m Q _ =>
+    ∃ (envRaw stRaw lh ln : BitVec 64) (te : BitVec 32)
+      (H : LkHeapMap) (ext : AllocMap) (envData : LkDecodeEnvData) (td : LkDecodeTcStateData)
+      (lctxN : List (BitVec 64)) (rest : Bag) (Δ : VLCtx) (curE : LkExpr) (curV : VExpr)
+      (curFi : Nat) (F : Mem 64 → Prop),
+      v2IndTcPre st rt pool envRaw stRaw lh ln te H ext envData td lctxN rest F m ∧
+      LiveExprIn H cur curE ∧
+      HeapReach H (rcSupp (bagAdd envData.bag (bagAdd (v2BagOfOptPtr lh) rest))) cur ∧
+      TrExprS envInd lkenvTmp lps Δ curE curV ∧
+      ∀ (w : BitVec 64) (m1 : Mem 64),
+        (w ≠ 0#64 → ∀ (te1 : BitVec 32) (H1 : LkHeapMap) (ext1 : AllocMap)
+            (td1 : LkDecodeTcStateData) (wE : LkExpr) (wV : VExpr),
+          v2IndTcPost st rt pool envRaw stRaw lh ln w te1 H H1 ext ext1 envData td1 lctxN
+            rest F m1 →
+          LiveExprIn H1 w wE → TrExprS envInd lkenvTmp lps Δ wE wV →
+          vd0.IsPosField curFi wV → vd0.IsPosField curFi curV) →
+        Q (w, ()) m1
 
 end
 
@@ -439,14 +451,14 @@ private theorem v2Obs_posLoop_mono {Γc : Env} {st rt sh sn : BitVec 64} :
       fun _ h => v2Call1_mono h fun _ _ h => hTailMono _ _ _ _ _ _ imp h)
       fun _ h => hTailMono Q1 Q2 c0 s0 r0 mx imp h
 
-private theorem v2Obs_posLoop_nonPi_step {InBound : Nat → Prop} {budSub : VBudget}
-    {env : Spec.VEnv} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {lkenv : LkEnv}
+private theorem v2Obs_posLoop_nonPi_step
+    {env : Spec.VEnv} {lkenv : LkEnv}
     {rt pool st envRaw stRaw sh sn lh ln nparams indName indConst ngPfx ngIdx nindices w
       steps : BitVec 64} {te1 : BitVec 32}
     {par ta lctxN lctxNSav : List (BitVec 64)} {H2 : LkHeapMap} {ext1 : AllocMap}
     {envData : LkDecodeEnvData} {td1 : LkDecodeTcStateData} {rest : Bag}
     {lps parFids : List LkName} {lkIt : LkInductiveType} {params indices : List VExpr}
-    {resLvl : VLevel} {okInd : List Nat → Prop} {isKB hasLEB : Bool}
+    {resLvl : VLevel} {isKB hasLEB : Bool}
     {Δ : VLCtx} {wE : LkExpr} {curV wV : VExpr} {curFi : Nat}
     {F : Mem 64 → Prop} {m3 : Mem 64} {Γc : Env}
     (hPosHelp : V2IndObsPosHelperCallees Γc)
@@ -469,14 +481,12 @@ private theorem v2Obs_posLoop_nonPi_step {InBound : Nat → Prop} {budSub : VBud
           (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)) lps.length Δ'.toVCtx
           sname idx e' eTy projE projTy →
         vd0.hasIndOcc projE = false)
-    (hTcWfOf : ∀ H R, v2HeapInv H R → LkHeapTcWf 0 H)
-    (hWhnfPres :
+    (hPosOfW :
       let vIt0 : VInductType := ⟨lkNameToVName lkIt.name, indices, []⟩
       let vd0 : VInductDecl :=
         { uvars := lps.length, params := params, types := [vIt0], level := resLvl
         , largeElim := hasLEB, isK := isKB }
-      V2IndObsPosWhnfPres InBound (addIndTypesBudget budSub vd0 okInd) (vd0.addIndTypes env) oc
-        vd0 okInd)
+      vd0.IsPosField curFi wV → vd0.IsPosField curFi curV)
     (hNd : lps.Nodup) (hnpLe : nparams.toNat ≤ 16) (hniLe : nindices.toNat ≤ 16)
     (hParLen : nparams.toNat = params.length) (hIdxLen : nindices.toNat = indices.length)
     (hparL : par.length = 16) (htaL : ta.length = 32) (hFidsL : parFids.length = nparams.toNat)
@@ -506,14 +516,6 @@ private theorem v2Obs_posLoop_nonPi_step {InBound : Nat → Prop} {budSub : VBud
         , largeElim := hasLEB, isK := isKB }
       TrExprS (vd0.addIndTypes env)
         (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)) lps Δ wE wV)
-    (hwDeq :
-      let vIt0 : VInductType := ⟨lkNameToVName lkIt.name, indices, []⟩
-      let vd0 : VInductDecl :=
-        { uvars := lps.length, params := params, types := [vIt0], level := resLvl
-        , largeElim := hasLEB, isK := isKB }
-      ∀ us, us.length = lps.length → okInd us →
-        ∃ A, IsDefEqCastB InBound (addIndTypesBudget budSub vd0 okInd) (vd0.addIndTypes env) oc
-          lps.length (fun i => us.getD i 0) Δ.toVCtx curV wV A)
     (hPre3 : v2IndTcPre st rt pool envRaw stRaw lh ln te1 H2 ext1 envData td1 lctxN
       (bagAdd (v2BagOfOptPtr w) (bagAdd (v2BagOfOptPtr sh) (bagAdd (v2BagOfOptPtr ngPfx) rest)))
       (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx nindices par ta F) m3) :
@@ -582,7 +584,7 @@ private theorem v2Obs_posLoop_nonPi_step {InBound : Nat → Prop} {budSub : VBud
       array64 (st + 2096#64) ta ⋆ Fva) m3 := by
     unfold v2IndTcSliceMem v2IndTcOuterMem v2IndPosExtraMem at hm3; dsimp only [Fva]; fperm hm3
   refine v2Call1_mono (v2Obs_validApp_walk hPosHelp hEqvH hnpLe hniLe hparL htaL hFidsL
-    hInv2 (hTcWfOf H2 Rall2 hInv2) hwL2 hwR2a hIc2
+    hInv2 hwL2 hwR2a hIc2
     (heapReach_mono_roots (fun q hq => by simp only [rcSupp, bagAdd] at hq ⊢; omega) hIcR2)
     hIndNm2 hIndNmR2a
     (fun j hj hjl =>
@@ -686,7 +688,7 @@ private theorem v2Obs_posLoop_nonPi_step {InBound : Nat → Prop} {budSub : VBud
       (xs := []) (recIdxs := idxVs) rfl (fun _ h => nomatch h)
       (by dsimp only [vIt0]; omega) hIdxVNoOcc
     simpa [VExpr.foralls, VInductDecl.numParams, vd0] using hRec0
-  exact hWhnfPres curFi Δ.toVCtx curV wV hwDeq hPosW
+  exact hPosOfW hPosW
 
 private theorem v2Obs_posLoop_pi_step {Frame : Type} {InBound : Nat → Prop} {budSub : VBudget}
     {env : Spec.VEnv} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {lkenv : LkEnv}
@@ -728,13 +730,12 @@ private theorem v2Obs_posLoop_pi_step {Frame : Type} {InBound : Nat → Prop} {b
           (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)) lps.length Δ'.toVCtx
           sname idx e' eTy projE projTy →
         vd0.hasIndOcc projE = false)
-    (hWhnfPres :
+    (hPosOfW :
       let vIt0 : VInductType := ⟨lkNameToVName lkIt.name, indices, []⟩
       let vd0 : VInductDecl :=
         { uvars := lps.length, params := params, types := [vIt0], level := resLvl
         , largeElim := hasLEB, isK := isKB }
-      V2IndObsPosWhnfPres InBound (addIndTypesBudget budSub vd0 okInd) (vd0.addIndTypes env) oc
-        vd0 okInd)
+      vd0.IsPosField curFi (.forallE domWV bdWV) → vd0.IsPosField curFi curV)
     (hst192 : st + 192#64 ≠ 0#64) (hSteps : steps.toNat + (k + 1) = 256)
     (hngB : ngIdx.toNat + (k + 1) ≤ 0xFFFFFFFF) (htaL : ta.length = 32)
     (hw0b : w ≠ 0#64) (hwL2 : LiveExprIn H2 w (.forallE un domW bdW bi))
@@ -1117,8 +1118,7 @@ private theorem v2Obs_posLoop_pi_step {Frame : Type} {InBound : Nat → Prop} {b
                  (fun _ hq => TwoZoneReach.root hq) (par[j]'hjl) (hParLive2 j hj hjl hjf).2⟩)
             hPre11
           exact v2Obs_posLoop_mono k _ _ nxt (steps + 1#64) 0#32 m11
-            (fun _ _ h h0 => hWhnfPres curFi Δ.toVCtx curV (.forallE domWV bdWV)
-              hwDeq (v2Obs_isPosField_forallE hDomNoOcc (h h0))) hRec
+            (fun _ _ h h0 => hPosOfW (v2Obs_isPosField_forallE hDomNoOcc (h h0))) hRec
 
 private theorem v2Obs_posLoop_walk {Frame : Type} {InBound : Nat → Prop} {budSub : VBudget}
     {env : Spec.VEnv} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {lkenv : LkEnv}
@@ -1158,14 +1158,14 @@ private theorem v2Obs_posLoop_walk {Frame : Type} {InBound : Nat → Prop} {budS
           (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)) lps.length Δ'.toVCtx
           sname idx e' eTy projE projTy →
         vd0.hasIndOcc projE = false)
-    (hTcWfOf : ∀ H R, v2HeapInv H R → LkHeapTcWf 0 H)
-    (hWhnfPres :
+    (hWhnfPos :
       let vIt0 : VInductType := ⟨lkNameToVName lkIt.name, indices, []⟩
       let vd0 : VInductDecl :=
         { uvars := lps.length, params := params, types := [vIt0], level := resLvl
         , largeElim := hasLEB, isK := isKB }
-      V2IndObsPosWhnfPres InBound (addIndTypesBudget budSub vd0 okInd) (vd0.addIndTypes env) oc
-        vd0 okInd)
+      Γc.Has "lk_v2_ind_tc_whnf"
+        (v2ObsWhnfPosSpec (vd0.addIndTypes env)
+          (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)) lps vd0 rt pool))
     (hNd : lps.Nodup) (hst192 : st + 192#64 ≠ 0#64)
     (hnpLe : nparams.toNat ≤ 16) (hniLe : nindices.toNat ≤ 16)
     (hParLen : nparams.toNat = params.length) (hIdxLen : nindices.toNat = indices.length)
@@ -1237,9 +1237,21 @@ private theorem v2Obs_posLoop_walk {Frame : Type} {InBound : Nat → Prop} {budS
         (bagAdd (v2BagOfOptPtr cur) Rkeep)))) cur := TwoZoneReach.root (by
       simp only [rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right hCurNe]
       simp only [bagSingle, ↓reduceIte]; omega)
-    -- Step 1: `w := lk_v2_ind_tc_whnf(st, cur)`
-    refine v2Call1_mono (v2Obs_indTcWhnf_step_deq hS1Cal hPre hLctx hCurL hCurR hCurLc hCurTr
-      hCurTy) fun w m1 ⟨te1, H1, ext1, td1, hPost1, hw0, hwNe⟩ => ?_
+    -- Step 1: `w := lk_v2_ind_tc_whnf(st, cur)` conjoined with `hWhnfPos`
+    have hWhnfStep := v2Obs_call1_conj (v2ObsEnvAll_to_conj hMono hAll)
+      (v2Obs_indTcWhnf_step_deq hS1Cal hPre hLctx hCurL hCurR hCurLc hCurTr hCurTy)
+      (v2Obs_call1_of_has hWhnfPos
+        (k := fun w m1 => w ≠ 0#64 → ∀ te1 H1 ext1 td1 wE wV,
+          v2IndTcPost st rt pool envRaw stRaw lh ln w te1 H H1 ext ext1 envData td1 lctxN
+            (bagAdd (v2BagOfOptPtr cur) Rkeep)
+            (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx nindices par ta F) m1 →
+          LiveExprIn H1 w wE → TrExprS envInd lkenvTmp lps Δ wE wV →
+          vd0.IsPosField curFi wV → vd0.IsPosField curFi curV)
+        ⟨envRaw, stRaw, lh, ln, te, H, ext, envData, td, lctxN,
+          bagAdd (v2BagOfOptPtr cur) Rkeep, Δ, curE, curV, curFi,
+          v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx nindices par ta F,
+          hPre, hCurL, hCurR, hCurTr, fun _ _ h => h⟩)
+    refine v2Call1_mono hWhnfStep fun w m1 ⟨⟨te1, H1, ext1, td1, hPost1, hw0, hwNe⟩, hPosW⟩ => ?_
     have hPre1 := v2Obs_tcPost_to_tcPre hPre.1 hPre.2.1 hPre.2.2.1 hPost1
     have hLe01_k : LkHeapLeOn (HeapReach H (rcSupp Rkeep)) H H1 :=
       hPost1.1.2.anti fun p hp => heapReach_mono_roots
@@ -1348,7 +1360,7 @@ private theorem v2Obs_posLoop_walk {Frame : Type} {InBound : Nat → Prop} {budS
               (fun htr hno hpr => hProjNoOcc htr hno hpr)
               (v2Obs_lctxNoIndOcc_of_allLam hAllLam) hwTr (hNoW hho0)
           exact v2Obs_posTail_walk hDec hSav2 hPre3 fun _ =>
-            hWhnfPres curFi Δ.toVCtx curV wV hwDeq (v2Obs_isPosField_of_noOcc hNoOccW)
+            hPosW hw0b te1 H1 ext1 td1 wE wV hPost1 hwL1 hwTr (v2Obs_isPosField_of_noOcc hNoOccW)
         · rw [ite_eq_right hho0]
           -- Step 4: `tag := lk_obj_tag(w)`
           obtain ⟨_, _, tg, _, _, hcW⟩ := v2Obs_liveExpr_ctor_s1 hwL2
@@ -1374,13 +1386,15 @@ private theorem v2Obs_posLoop_walk {Frame : Type} {InBound : Nat → Prop} {budS
             subst hwEq
             cases hwTr with
             | forallE hDomWTr hBdWTr =>
-              exact v2Obs_posLoop_pi_step hPosHelp hS1Cal hNonLit hProjNoOcc hWhnfPres hst192
+              exact v2Obs_posLoop_pi_step hPosHelp hS1Cal hNonLit hProjNoOcc
+                (hPosW hw0b te1 H1 ext1 td1 _ _ hPost1 hwL1 (.forallE hDomWTr hBdWTr)) hst192
                 hSum hngB htaL hw0b hwL2 hwLc hwR2a hDomWTr hBdWTr hwDeq hAllLam hParLu
                 hLctx2 hSav2 hPfx2 hIndNm2 hIndNmR2 hIndNmR2a hIc2 hIcR2 hParLive2 hPre3 ih
           · rw [ite_eq_right htg7]
-            exact v2Obs_posLoop_nonPi_step hPosHelp hDec hEqvH hNonLit hProjNoOcc hTcWfOf
-              hWhnfPres hNd hnpLe hniLe hParLen hIdxLen hparL htaL hFidsL hAllLam hParLu hSav2
-              hwL2 hwR2a hIndNm2 hIndNmR2a hIc2 hIcR2 hParLive2 hwTr hwDeq hPre3
+            exact v2Obs_posLoop_nonPi_step hPosHelp hDec hEqvH hNonLit hProjNoOcc
+              (hPosW hw0b te1 H1 ext1 td1 wE wV hPost1 hwL1 hwTr)
+              hNd hnpLe hniLe hParLen hIdxLen hparL htaL hFidsL hAllLam hParLu hSav2
+              hwL2 hwR2a hIndNm2 hIndNmR2a hIc2 hIcR2 hParLive2 hwTr hPre3
 
 public section
 
@@ -1432,14 +1446,14 @@ theorem v2Obs_checkPositivity_walk {Frame : Type} {InBound : Nat → Prop} {budS
           (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)) lps.length Δ'.toVCtx
           sname idx e' eTy projE projTy →
         vd0.hasIndOcc projE = false)
-    (hTcWfOf : ∀ H R, v2HeapInv H R → LkHeapTcWf 0 H)
-    (hWhnfPres :
+    (hWhnfPos :
       let vIt0 : VInductType := ⟨lkNameToVName lkIt.name, indices, []⟩
       let vd0 : VInductDecl :=
         { uvars := lps.length, params := params, types := [vIt0], level := resLvl
         , largeElim := hasLEB, isK := isKB }
-      V2IndObsPosWhnfPres InBound (addIndTypesBudget budSub vd0 okInd) (vd0.addIndTypes env) oc
-        vd0 okInd)
+      Γc.Has "lk_v2_ind_tc_whnf"
+        (v2ObsWhnfPosSpec (vd0.addIndTypes env)
+          (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)) lps vd0 rt pool))
     (hNd : lps.Nodup)
     (hParLen : nparams.toNat = params.length) (hIdxLen : nindices.toNat = indices.length)
     (hFidsL : parFids.length = nparams.toNat)
@@ -1565,7 +1579,7 @@ theorem v2Obs_checkPositivity_walk {Frame : Type} {InBound : Nat → Prop} {budS
           (TwoZoneReach.root (by
             simp only [Rkeep, rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right hc.1]
             simp only [bagSingle, ↓reduceIte]; omega)) (.cons hnin hc hEnt hRest)
-    refine ⟨256, v2Obs_posLoop_walk hPosHelp hS1Cal hEqvH hNonLit hProjNoOcc hTcWfOf hWhnfPres
+    refine ⟨256, v2Obs_posLoop_walk hPosHelp hS1Cal hEqvH hNonLit hProjNoOcc hWhnfPos
       hNd hst192 hnpLe hniLe hParLen hIdxLen hparL hFidsL 256 (lh := lh) (ln := ln)
       (ngIdx := ngIdx) (cur := dom) (steps := 0#64) (te := tmpErr) (ta := ta) (lctxN := lctxN)
       (H := H2) (ext := ext) (td := td) (Δ := Δ) (curE := domE) (curV := domV) (curFi := fi)
@@ -1598,7 +1612,7 @@ theorem v2Obs_checkPositivity_walk {Frame : Type} {InBound : Nat → Prop} {budS
 end
 
 #assert_std3 v2Obs_isPosField_forallE
-#assert_std3 V2IndObsPosWhnfPres
+#assert_std3 v2ObsWhnfPosSpec
 #assert_std3 v2Obs_checkPositivity_walk
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsDischargePos

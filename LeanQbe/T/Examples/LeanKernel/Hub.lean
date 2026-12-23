@@ -973,6 +973,8 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsDischargeL1
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsDischargePass5
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsDischargePass5Base
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsDischargePass5Tr
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsDischargePass5a
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsDischargePos
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsDischargeTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsHeader

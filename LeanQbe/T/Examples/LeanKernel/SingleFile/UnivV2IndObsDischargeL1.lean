@@ -65,11 +65,12 @@ open LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaCastInv
 open LeanQbe.T.Examples.LeanKernel.Spec.CallSafeAdequacy
 open UnivAddDeclIndWpBase (LkInductHookSafe)
 open UnivMetaIndPreserveCrWf (CtxWfCastB)
-open UnivMetaCrNormEnc (isDefEqB_levelWF)
+open UnivMetaCrNormEnc (isDefEqB_levelWF isDefEqB_closedN)
 open UnivMetaCrNormSoundBase (GEnvModel)
 open UnivMetaCrNormSound (isDefEqB_pi_inj_wf)
 open UnivMetaCrNormCastBase UnivMetaCrNormTop
-open UnivV2IndObsBase UnivV2IndObsStage3Base
+open UnivV2SimpleIndExtractTop (v2Stage1CheckOk)
+open UnivV2IndObsBase UnivV2IndObsStage1 UnivV2IndObsStage3Base
 
 public section
 
@@ -1046,6 +1047,316 @@ theorem v2Obs_lkLevelToVLevel_cons_fresh {lps : List LkName} {uNm : LkName}
       simp [lkLookupParamIdx, hNe, hlu, VLevel.inst, List.getElem?_map,
         List.getElem?_range hLt]
 
+/-- **Ceiling-Free Sort Cast Elimination (`v2Obs_castB_sort_to_hasTypeB_ex`)**:
+eliminates `HasTypeCastB ... (oc := False) ... Γ A (.sort u)` into 13-rule
+`HasTypeB ... Γ A (.sort u1)` with `u1.WF U`, `VLevel.Equiv u u1`, and `InBound (u1.eval v)`
+— requires ZERO `huWf` and ZERO `InBound (u.eval v + 1)`, working even at the `Sort 8` ceiling! -/
+theorem v2Obs_castB_sort_to_hasTypeB_ex {InBound : Nat → Prop} (H : SemHierarchy InBound)
+    {bud : VBudget} {env : Spec.VEnv} {U : Nat} {v : Nat → Nat}
+    {M : VName → List VLevel → H.Val}
+    (hcl : env.Closed) (hvPos : ∀ i < U, 1 ≤ v i) (hM : GEnvModel H bud env U v M)
+    (hSyn : DefEqsSynInvB InBound bud env)
+    {Γ : List VExpr} {A : VExpr} {u : VLevel}
+    (hwf : CtxWfCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ)
+    (hBu : InBound (u.eval v))
+    (h : HasTypeCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ A (.sort u)) :
+    ∃ u1 : VLevel, u1.WF U ∧ VLevel.Equiv u u1 ∧ InBound (u1.eval v) ∧
+      HasTypeB InBound bud env U v Γ A (.sort u1) := by
+  have ht := (isDefEqCastB_to_isDefEqTopB H bud env U v hcl hvPos hM hSyn hwf h).to_tyEqGen_sort hcl
+  obtain ⟨u1, hwu1, heq1, hA1⟩ := ht.hasType_l
+  exact ⟨u1, hwu1, heq1, heq1 v ▸ hBu, hA1⟩
+
+/-- **Ceiling-Free `VTelescopeWFB` Lift (`v2Obs_teleWFCastB_to_teleWFB_ex`)**:
+lifts `V2IndObsTeleWFCastB` (`oc = False`) into `VTelescopeWFB` directly from `GEnvModel` +
+`DefEqsSynInvB` with ZERO `InBound (u.eval v + 1)` side condition! -/
+theorem v2Obs_teleWFCastB_to_teleWFB_ex {InBound : Nat → Prop}
+    (H : SemHierarchy InBound) {bud : VBudget} {env : Spec.VEnv} {U : Nat} {v : Nat → Nat}
+    {M : VName → List VLevel → H.Val}
+    (hcl : env.Closed) (hvPos : ∀ i < U, 1 ≤ v i) (hM : GEnvModel H bud env U v M)
+    (hSyn : DefEqsSynInvB InBound bud env) :
+    ∀ {Γ tele : List VExpr},
+      CtxWfCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ →
+      V2IndObsTeleWFCastB InBound bud env (fun _ _ _ _ _ _ => False) U v Γ tele →
+      VTelescopeWFB InBound bud env U v Γ tele
+  | _, [], _, _ => .nil
+  | _, _ :: _, hwf, ⟨⟨_, hBu, hTy⟩, hRest⟩ =>
+    let ⟨_, _, _, hBu1, hA1⟩ := v2Obs_castB_sort_to_hasTypeB_ex H hcl hvPos hM hSyn hwf hBu hTy
+    .cons hBu1 hA1 (v2Obs_teleWFCastB_to_teleWFB_ex H hcl hvPos hM hSyn (.cons hwf hBu hTy) hRest)
+
+/-- Lift `V2IndObsTeleWFCastB` across `tele` into `CtxWfCastB` on `tele.reverse ++ Γ`. -/
+theorem v2Obs_teleWFCastB_to_ctxWfCastB {InBound : Nat → Prop} {bud : VBudget} {env : Spec.VEnv}
+    {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {U : Nat} {v : Nat → Nat} :
+    ∀ {Γ tele : List VExpr},
+      CtxWfCastB InBound bud env oc U v Γ →
+      V2IndObsTeleWFCastB InBound bud env oc U v Γ tele →
+      CtxWfCastB InBound bud env oc U v (tele.reverse ++ Γ)
+  | _, [], hwf, _ => hwf
+  | Γ, A :: rest, hwf, ⟨⟨_, hBu, hTy⟩, hRest⟩ => by
+    simpa [List.reverse_cons, List.append_assoc] using
+      v2Obs_teleWFCastB_to_ctxWfCastB (.cons hwf hBu hTy) hRest
+
+/-- Constructively lift `v2Stage1CheckOkCastB` (`oc = False`) into `v2Stage1CheckOk` from a
+minimal semantic model (ZERO `InBound (u.eval v + 1)`, works even at the `Sort 8` ceiling!). -/
+theorem v2Obs_stage1_checkOkCastB_to_checkOk_of_model.{u} {InBound : Nat → Prop}
+    {budSub : VBudget} {env : Spec.VEnv} {lkenv : LkEnv}
+    {lps : List LkName} {lkIt : LkInductiveType}
+    {params indices : List VExpr} {resLvl : VLevel} {okInd : List Nat → Prop}
+    (hcl : env.Closed)
+    (hMod : ∀ us, us.length = lps.length → okInd us →
+      let v := fun i => us.getD i 0
+      (∀ i < lps.length, 1 ≤ v i) ∧
+      ∃ (H : SemHierarchy.{u} InBound) (M : VName → List VLevel → H.Val),
+        GEnvModel H budSub env lps.length v M ∧
+        DefEqsSynInvB InBound budSub env)
+    (h1 : v2Stage1CheckOkCastB InBound budSub env (fun _ _ _ _ _ _ => False) lkenv lps lkIt
+      params indices resLvl okInd) :
+    v2Stage1CheckOk InBound budSub env lkenv lps lkIt params indices resLvl okInd := by
+  obtain ⟨hNe, hResWf, hFr1, hFr2, hNQ, hAll⟩ := h1
+  refine ⟨hNe, hResWf, hFr1, hFr2, hNQ, fun us hlen hok => ?_⟩
+  obtain ⟨hBu, hParC, hIdxC⟩ := hAll us hlen hok
+  obtain ⟨hvPos, H, M, hM, hSyn⟩ := hMod us hlen hok
+  have hParWf : CtxWfCastB InBound budSub env (fun _ _ _ _ _ _ => False) lps.length
+      (fun i => us.getD i 0) params.reverse := by
+    simpa using v2Obs_teleWFCastB_to_ctxWfCastB .nil hParC
+  exact ⟨hBu, v2Obs_teleWFCastB_to_teleWFB_ex H hcl hvPos hM hSyn .nil hParC,
+    v2Obs_teleWFCastB_to_teleWFB_ex H hcl hvPos hM hSyn hParWf hIdxC⟩
+
+end
+
+private theorem v2Obs_isDefEqB_to_castB {InBound : Nat → Prop} {bud : VBudget} {env : Spec.VEnv}
+    {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {U : Nat} {v : Nat → Nat}
+    {Γ : List VExpr} {e1 e2 A : VExpr} (h : IsDefEqB InBound bud env U v Γ e1 e2 A) :
+    IsDefEqCastB InBound bud env oc U v Γ e1 e2 A := by
+  induction h with
+  | bvar hl => exact .bvar hl
+  | symm _ ih => exact .symm ih
+  | trans _ _ ih1 ih2 => exact .trans ih1 ih2
+  | sortDF h1 h2 heq hB => exact .sortDF h1 h2 heq hB
+  | constDF hc hl1 hl2 hw1 hw2 heq hok => exact .constDF hc hl1 hl2 hw1 hw2 heq hok
+  | appDF _ _ ihf iha => exact .appDF ihf iha
+  | lamDF hB _ _ ihA ihb => exact .lamDF hB ihA ihb
+  | forallEDF hB1 hB2 _ _ ihA ihB => exact .forallEDF hB1 hB2 ihA ihB
+  | defeq hB _ _ ihAB ihe => exact .defeq hB ihAB ihe
+  | beta hB _ _ _ ihA ihb iha => exact .beta hB ihA ihb iha
+  | eta hB _ _ ihf ihA => exact .eta hB ihf ihA
+  | proofIrrel _ _ _ ihp ih1 ih2 => exact .proofIrrel ihp ih1 ih2
+  | extra hdf hl hw hok => exact .extra hdf hl hw hok
+
+private theorem v2Obs_isDefEqB_noConst {InBound : Nat → Prop} {bud : VBudget} {env : Spec.VEnv}
+    {U : Nat} {v : Nat → Nat} {nm : VName}
+    (hFresh : env.constants nm = none) (hUses : EnvUsesOnlyDeclared env)
+    {Γ : List VExpr} {e1 e2 A : VExpr}
+    (hΓ : ∀ g ∈ Γ, g.hasConst (· == nm) = false)
+    (h : IsDefEqB InBound bud env U v Γ e1 e2 A) :
+    e1.hasConst (· == nm) = false ∧ e2.hasConst (· == nm) = false ∧
+      A.hasConst (· == nm) = false := by
+  have hNo : ∀ {e : VExpr}, e.hasConst (fun n => (env.constants n).isNone) = false →
+      e.hasConst (· == nm) = false := fun h =>
+    v2Obs_hasConst_mono_pred (fun n hn => by
+      have heq : n = nm := eq_of_beq hn; subst heq; simp [hFresh]) h
+  induction h with
+  | bvar hl =>
+    have hA := vLookup_hasConst_false (p := (· == nm)) hl hΓ
+    exact ⟨rfl, rfl, hA⟩
+  | symm _ ih => exact ⟨(ih hΓ).2.1, (ih hΓ).1, (ih hΓ).2.2⟩
+  | trans _ _ ih1 ih2 => exact ⟨(ih1 hΓ).1, (ih2 hΓ).2.1, (ih1 hΓ).2.2⟩
+  | sortDF _ _ _ _ => exact ⟨rfl, rfl, rfl⟩
+  | @constDF _ c ci ls1 _ hc _ _ _ _ _ _ =>
+    have hne : c ≠ nm := fun heq => by subst heq; rw [hFresh] at hc; cases hc
+    have hb : (c == nm) = false := beq_eq_false_iff_ne.mpr hne
+    exact ⟨hb, hb, by rw [hasConst_instL]; exact hNo (hUses.1 c ci hc)⟩
+  | appDF _ _ ihf iha =>
+    obtain ⟨hf1, hf2, hPi⟩ := ihf hΓ
+    obtain ⟨ha1, ha2, _⟩ := iha hΓ
+    have hB := (Bool.or_eq_false_iff.mp hPi).2
+    exact ⟨by simp [VExpr.hasConst, hf1, ha1], by simp [VExpr.hasConst, hf2, ha2],
+      hasConst_inst_false hB ha1⟩
+  | lamDF _ _ _ ihA ihb =>
+    obtain ⟨hA1, hA2, _⟩ := ihA hΓ
+    obtain ⟨hb1, hb2, hB⟩ := ihb (fun g hg => (List.mem_cons.mp hg).elim (· ▸ hA1) (hΓ g))
+    exact ⟨by simp [VExpr.hasConst, hA1, hb1], by simp [VExpr.hasConst, hA2, hb2],
+      by simp [VExpr.hasConst, hA1, hB]⟩
+  | forallEDF _ _ _ _ ihA ihB =>
+    obtain ⟨hA1, hA2, _⟩ := ihA hΓ
+    obtain ⟨hB1, hB2, _⟩ := ihB (fun g hg => (List.mem_cons.mp hg).elim (· ▸ hA1) (hΓ g))
+    exact ⟨by simp [VExpr.hasConst, hA1, hB1], by simp [VExpr.hasConst, hA2, hB2], rfl⟩
+  | defeq _ _ _ ihAB ihe =>
+    obtain ⟨_, hB, _⟩ := ihAB hΓ
+    obtain ⟨he1, he2, _⟩ := ihe hΓ
+    exact ⟨he1, he2, hB⟩
+  | beta _ _ _ _ ihA ihb iha =>
+    obtain ⟨hA, _, _⟩ := ihA hΓ
+    obtain ⟨hb, _, hB⟩ := ihb (fun g hg => (List.mem_cons.mp hg).elim (· ▸ hA) (hΓ g))
+    obtain ⟨ha, _, _⟩ := iha hΓ
+    exact ⟨by simp [VExpr.hasConst, hA, hb, ha], hasConst_inst_false hb ha,
+      hasConst_inst_false hB ha⟩
+  | eta _ _ _ ihf ihA =>
+    obtain ⟨hf, _, hPi⟩ := ihf hΓ
+    obtain ⟨hA, _, _⟩ := ihA hΓ
+    exact ⟨by simp [VExpr.hasConst, hA, hasConst_liftN, hf], hf, hPi⟩
+  | proofIrrel _ _ _ _ ih1 ih2 =>
+    obtain ⟨h1, _, hp⟩ := ih1 hΓ
+    obtain ⟨h2, _, _⟩ := ih2 hΓ
+    exact ⟨h1, h2, hp⟩
+  | extra hdf _ _ _ =>
+    have hD := hUses.2 _ hdf
+    exact ⟨by rw [hasConst_instL]; exact hNo hD.1, by rw [hasConst_instL]; exact hNo hD.2.1,
+      by rw [hasConst_instL]; exact hNo hD.2.2⟩
+
+public section
+
+/-- Constructively lift `VTelescopeWFB` to `CtxWfCastB` on `tele.reverse ++ Γ`. -/
+theorem v2Obs_teleWFB_to_ctxWfCastB {InBound : Nat → Prop} {bud : VBudget} {env : Spec.VEnv}
+    {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {U : Nat} {v : Nat → Nat} :
+    ∀ {Γ tele : List VExpr},
+      CtxWfCastB InBound bud env oc U v Γ →
+      VTelescopeWFB InBound bud env U v Γ tele →
+      CtxWfCastB InBound bud env oc U v (tele.reverse ++ Γ)
+  | _, [], hwf, _ => hwf
+  | _, _ :: _, hwf, .cons hBu hA hRest => by
+    simpa [List.reverse_cons, List.append_assoc] using
+      v2Obs_teleWFB_to_ctxWfCastB (.cons hwf hBu (v2Obs_isDefEqB_to_castB hA)) hRest
+
+/-- Constructively lift `V2IndObsCtorFieldsWFCastB` to `CtxWfCastB` on `fs.reverse ++ Γ`. -/
+theorem v2Obs_ctorFieldsWFCastB_to_ctxWfCastB {InBound : Nat → Prop} {bud : VBudget}
+    {decl : VInductDecl} {envInd : Spec.VEnv}
+    {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {v : Nat → Nat} :
+    ∀ {fi : Nat} {Γ fs : List VExpr} {us : List VLevel},
+      CtxWfCastB InBound bud envInd oc decl.uvars v Γ →
+      V2IndObsCtorFieldsWFCastB InBound bud decl envInd oc v fi Γ fs us →
+      CtxWfCastB InBound bud envInd oc decl.uvars v (fs.reverse ++ Γ)
+  | _, _, [], [], hwf, _ => hwf
+  | _, _, [], _ :: _, _, h => False.elim h
+  | _, _, _ :: _, [], _, h => False.elim h
+  | _, _, _ :: _, _ :: _, hwf, ⟨_, _, hBu, hTy, _, hRest⟩ => by
+    simpa [List.reverse_cons, List.append_assoc] using
+      v2Obs_ctorFieldsWFCastB_to_ctxWfCastB (.cons hwf hBu hTy) hRest
+
+/-- Constructively lift `V2IndObsCtorFieldsWFCastB` to 13-rule `VCtorFieldsWFB` from `GEnvModel` +
+`DefEqsSynInvB` + `CtxWfCastB`, maintaining `CtxWfCastB` automatically across the fields! -/
+theorem v2Obs_ctorFieldsWFCastB_to_wfb_of_model {InBound : Nat → Prop}
+    (H : SemHierarchy InBound) {bud : VBudget} {decl : VInductDecl} {envInd : Spec.VEnv}
+    {v : Nat → Nat} {M : VName → List VLevel → H.Val}
+    (hcl : envInd.Closed) (hvPos : ∀ i < decl.uvars, 1 ≤ v i)
+    (hM : GEnvModel H bud envInd decl.uvars v M) (hSyn : DefEqsSynInvB InBound bud envInd) :
+    ∀ {fi : Nat} {Γ fs : List VExpr} {us : List VLevel},
+      CtxWfCastB InBound bud envInd (fun _ _ _ _ _ _ => False) decl.uvars v Γ →
+      (∀ u ∈ us, InBound (u.eval v + 1)) →
+      V2IndObsCtorFieldsWFCastB InBound bud decl envInd (fun _ _ _ _ _ _ => False) v fi Γ fs us →
+      VCtorFieldsWFB InBound bud decl envInd v fi Γ fs us
+  | _, _, [], [], _, _, _ => .nil
+  | _, _, [], _ :: _, _, _, h => False.elim h
+  | _, _, _ :: _, [], _, _, h => False.elim h
+  | _, _, _ :: _, _ :: _, hwf, hBu1, ⟨h1, h2, h3, h4, h5, hRest⟩ =>
+    .cons h1 h2 h3
+      (v2Obs_castB_sort_to_hasTypeB H hcl hvPos hM hSyn hwf h1 (hBu1 _ List.mem_cons_self) h4) h5
+      (v2Obs_ctorFieldsWFCastB_to_wfb_of_model H hcl hvPos hM hSyn (.cons hwf h3 h4)
+        (fun u hu => hBu1 u (List.mem_cons_of_mem _ hu)) hRest)
+
+/-- Every well-typed telescope `VTelescopeWFB ... Γ tele` has `ClosedN (Γ.length + i)` on entry
+`i`! -/
+theorem v2Obs_teleWFB_closedN {InBound : Nat → Prop} {bud : VBudget} {env : Spec.VEnv}
+    {U : Nat} {v : Nat → Nat} (hcl : env.Closed) :
+    ∀ {Γ tele : List VExpr},
+      (∀ i (hi : i < Γ.length), (Γ[i]'hi).ClosedN (Γ.length - 1 - i)) →
+      VTelescopeWFB InBound bud env U v Γ tele →
+      ∀ i (hi : i < tele.length), (tele[i]'hi).ClosedN (Γ.length + i)
+  | _, [], _, _, _, hi => nomatch hi
+  | Γ, A :: rest, hΓ, .cons _ hA hRest, i, hi => by
+    have hACl : A.ClosedN Γ.length := (isDefEqB_closedN hcl hA).1
+    cases i with
+    | zero => simpa using hACl
+    | succ j =>
+      have hΓ' : ∀ k (hk : k < (A :: Γ).length),
+          ((A :: Γ)[k]'hk).ClosedN ((A :: Γ).length - 1 - k) :=
+        fun k hk => by
+          cases k with
+          | zero => simpa using hACl
+          | succ k' =>
+            have hk' : k' < Γ.length := by simp at hk; omega
+            have hSub : (A :: Γ).length - 1 - (k' + 1) = Γ.length - 1 - k' := by simp; omega
+            rw [hSub]; exact hΓ k' hk'
+      have hj : j < rest.length := by simp at hi; omega
+      simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using
+        v2Obs_teleWFB_closedN hcl hΓ' hRest j hj
+
+/-- Every well-typed telescope `VTelescopeWFB ... Γ tele` in an environment where `nm` is fresh
+never mentions `nm`! -/
+theorem v2Obs_teleWFB_hasConst_false {InBound : Nat → Prop} {bud : VBudget} {env : Spec.VEnv}
+    {U : Nat} {v : Nat → Nat} {nm : VName}
+    (hFresh : env.constants nm = none) (hUses : EnvUsesOnlyDeclared env) :
+    ∀ {Γ tele : List VExpr},
+      (∀ g ∈ Γ, g.hasConst (· == nm) = false) →
+      VTelescopeWFB InBound bud env U v Γ tele →
+      ∀ e ∈ tele, e.hasConst (· == nm) = false
+  | _, [], _, _, _, he => nomatch he
+  | _, _ :: _, hΓ, .cons _ hA hRest, e, he => by
+    have hANo := (v2Obs_isDefEqB_noConst hFresh hUses hΓ hA).1
+    rcases List.mem_cons.mp he with rfl | htl
+    · exact hANo
+    · exact v2Obs_teleWFB_hasConst_false hFresh hUses
+        (fun g hg => (List.mem_cons.mp hg).elim (· ▸ hANo) (hΓ g)) hRest e htl
+
+/-- For a singleton `VInductDecl`, `vd.hasIndOcc e = false` implies `e.hasConst (· == vIt.name) =
+false`. -/
+theorem v2Obs_hasIndOcc_false_single_noConst {U : Nat} {params : List VExpr} {vIt : VInductType}
+    {resLvl : VLevel} {hasLEB isKB : Bool} {e : VExpr}
+    (h : (v2Obs_singleVd U params vIt resLvl hasLEB isKB).hasIndOcc e = false) :
+    e.hasConst (· == vIt.name) = false :=
+  v2Obs_hasConst_mono_pred (fun n hn => by
+    simp [VInductDecl.indNames, v2Obs_singleVd, eq_of_beq hn]) h
+
+/-- For a non-recursive singleton `VInductDecl` (`vd.isRec = false`), no constructor field mentions
+`vIt.name`! -/
+theorem v2Obs_isRec_false_fields_noConst {U : Nat} {params : List VExpr} {vIt : VInductType}
+    {resLvl : VLevel} {hasLEB isKB : Bool}
+    (hNr : (v2Obs_singleVd U params vIt resLvl hasLEB isKB).isRec = false)
+    {c : VInductCtor} (hc : c ∈ vIt.ctors) {f : VExpr} (hf : f ∈ c.fields) :
+    f.hasConst (· == vIt.name) = false := by
+  have h1 : ∀ it ∈ (v2Obs_singleVd U params vIt resLvl hasLEB isKB).types,
+      ∀ c' ∈ it.ctors, ∀ f' ∈ c'.fields,
+        (v2Obs_singleVd U params vIt resLvl hasLEB isKB).hasIndOcc f' = false := by
+    unfold VInductDecl.isRec at hNr
+    simp only [List.any_eq_false, Bool.not_eq_true] at hNr
+    exact hNr
+  exact v2Obs_hasIndOcc_false_single_noConst (h1 vIt (by simp [v2Obs_singleVd]) c hc f hf)
+
+/-- Singleton `vd.addIndTypes env` preserves `env.Closed` whenever `resLvl.WF U` and the
+parameter/index telescopes are closed and level-well-formed! -/
+theorem v2Obs_addIndTypes_closed_of_teleWFB {InBound : Nat → Prop} {bud : VBudget}
+    {env : Spec.VEnv} {U : Nat} {v : Nat → Nat} {params indices : List VExpr}
+    {resLvl : VLevel} {hasLEB isKB : Bool} {vIt : VInductType}
+    (hItEq : vIt.indices = indices) (hcl : env.Closed) (hResWf : resLvl.WF U)
+    (hParWF : VTelescopeWFB InBound bud env U v [] params)
+    (hIdxWF : VTelescopeWFB InBound bud env U v params.reverse indices) :
+    ((v2Obs_singleVd U params vIt resLvl hasLEB isKB).addIndTypes env).Closed := by
+  have hTele : VTelescopeWFB InBound bud env U v [] (params ++ indices) :=
+    v2Obs_teleWFB_append hParWF (by simpa using hIdxWF)
+  have hCl : ∀ i (hi : i < (params ++ indices).length), ((params ++ indices)[i]'hi).ClosedN i :=
+    fun i hi => by simpa using v2Obs_teleWFB_closedN hcl (fun _ h => by cases h) hTele i hi
+  have hLvl : ∀ e ∈ params ++ indices, e.LevelWF U := v2Obs_teleWFB_levelWF hcl hTele
+  have hTyWF : ((v2Obs_singleVd U params vIt resLvl hasLEB isKB).indTypeExpr vIt).WF U 0 := by
+    unfold VInductDecl.indTypeExpr v2Obs_singleVd; dsimp only; rw [hItEq]
+    refine ⟨v2Obs_foralls_levelWF hLvl hResWf, ?_⟩
+    have go : ∀ (xs : List VExpr) (k : Nat),
+        (∀ i (hi : i < xs.length), (xs[i]'hi).ClosedN (k + i)) →
+        (VExpr.foralls xs (.sort resLvl)).ClosedN k := by
+      intro xs; induction xs with
+      | nil => intro _ _; trivial
+      | cons x rest ih =>
+        intro k hxs
+        exact ⟨by simpa using hxs 0 (Nat.zero_lt_succ _),
+          ih (k + 1) fun i hi => by
+            simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using
+              hxs (i + 1) (Nat.succ_lt_succ hi)⟩
+    exact go (params ++ indices) 0 fun i hi => by simpa using hCl i hi
+  refine ⟨fun c ci hc => ?_, fun df hdf => hcl.2 df hdf⟩
+  simp only [VInductDecl.addIndTypes, v2Obs_singleVd, List.foldl_cons, List.foldl_nil,
+    Spec.VEnv.addConstRaw] at hc
+  split at hc
+  · cases hc; exact hTyWF
+  · exact hcl.1 c ci hc
+
 end
 
 #assert_std3 V2IndObsHookGuardClean
@@ -1060,5 +1371,17 @@ end
 #assert_std3 v2Obs_isDefEqB_eraseInd_sound
 #assert_std3 v2Obs_nonRec_strengthen_fields_and_idxs
 #assert_std3 v2Obs_lkLevelToVLevel_cons_fresh
+#assert_std3 v2Obs_castB_sort_to_hasTypeB_ex
+#assert_std3 v2Obs_teleWFCastB_to_teleWFB_ex
+#assert_std3 v2Obs_teleWFCastB_to_ctxWfCastB
+#assert_std3 v2Obs_stage1_checkOkCastB_to_checkOk_of_model
+#assert_std3 v2Obs_teleWFB_to_ctxWfCastB
+#assert_std3 v2Obs_ctorFieldsWFCastB_to_ctxWfCastB
+#assert_std3 v2Obs_ctorFieldsWFCastB_to_wfb_of_model
+#assert_std3 v2Obs_teleWFB_closedN
+#assert_std3 v2Obs_teleWFB_hasConst_false
+#assert_std3 v2Obs_hasIndOcc_false_single_noConst
+#assert_std3 v2Obs_isRec_false_fields_noConst
+#assert_std3 v2Obs_addIndTypes_closed_of_teleWFB
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsDischargeL1

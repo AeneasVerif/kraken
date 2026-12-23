@@ -1349,18 +1349,18 @@ private theorem v2Obs_header_init_walk {Γc : Env} {env : Spec.VEnv} {lkenv : Lk
   Γc.Has "lk_lctx_init" sfLctxInitSpec ∧
   Γc.Has "lk_ngen_init_kernel_fresh" v2NgenInitSpec
 
-/-- **Full 19-Step Compiled Header Walk (`v2Obs_header_walk`)**:
+/-- **Full 19-Step Compiled Header Walk with Exact `declV` Match (`v2Obs_header_walk_decl`)**:
 starting ONLY from `V2IndObsEntryInv` (ZERO `v2IndHeaderObs`!) and `V2IndObsHeaderCallees Γc`,
 walks ALL 19 header/init steps of `v2AdAddInductiveSpec` (closing all 13 early-exit error paths
-automatically), proves `lps.Nodup` from compiled `lk_v2_ind_check_dup_lparams` and
-`V2IndObsSt0 env lkenv rt pool st lps lkIt m43` from compiled `lk_ngen_init_kernel_fresh`, and
-hands control directly to ANY pipeline extraction step `hPipeExt`! -/
-theorem v2Obs_header_walk {Γc : Env} {env : Spec.VEnv} {lkenv : LkEnv}
+automatically), proves `∃ np, declV = .inductDecl lps np [lkIt] false`, `lps.Nodup`, and
+`V2IndObsSt0 env lkenv rt pool st lps lkIt m43`, handing control directly to `hPipeExt`! -/
+theorem v2Obs_header_walk_decl {Γc : Env} {env : Spec.VEnv} {lkenv : LkEnv}
     {tcCtx rt pool envRaw decl outErr : BitVec 64} {declV : LkDecl}
     {m : Mem 64} {Q : Post [i32]} {PRes : Prop}
     (hCal : V2IndObsHeaderCallees Γc)
     (hEntry : V2IndObsEntryInv env lkenv tcCtx rt pool envRaw decl outErr declV m)
     (hPipeExt : ∀ (st : BitVec 64) (lps : List LkName) (lkIt : LkInductiveType) (m43 : Mem 64),
+      (∃ np, declV = .inductDecl lps np [lkIt] false) →
       lps.Nodup → V2IndObsSt0 env lkenv rt pool st lps lkIt m43 →
       v2AdPipeline Γc st rt envRaw outErr Q m43 →
       v2AdPipeline Γc st rt envRaw outErr
@@ -1643,8 +1643,27 @@ theorem v2Obs_header_walk {Γc : Env} {env : Spec.VEnv} {lkenv : LkEnv}
             hrtNe hstNe hcap4952 hstFit hstNone hnpLe hLpsNd hncEq hncLe
             hEnv0 hTc0 hAr0 hNg0 hInv0 hLps0 hLpsR0 hIndT_copy hIndTR0 hcInd hIndNm0 hOrig0 hCtors0
             hmFCall hSp0' hAl16 hHook hm16
-            (fun m43 hSt0 hp => hPipeExt st lps lkIt m43 hLpsNd hSt0 hp)
+            (fun m43 hSt0 hp => hPipeExt st lps lkIt m43 ⟨np, rfl⟩ hLpsNd hSt0 hp)
             h16
+
+/-- **Full 19-Step Compiled Header Walk (`v2Obs_header_walk`)**:
+backwards-compatible wrapper around `v2Obs_header_walk_decl`. -/
+theorem v2Obs_header_walk {Γc : Env} {env : Spec.VEnv} {lkenv : LkEnv}
+    {tcCtx rt pool envRaw decl outErr : BitVec 64} {declV : LkDecl}
+    {m : Mem 64} {Q : Post [i32]} {PRes : Prop}
+    (hCal : V2IndObsHeaderCallees Γc)
+    (hEntry : V2IndObsEntryInv env lkenv tcCtx rt pool envRaw decl outErr declV m)
+    (hPipeExt : ∀ (st : BitVec 64) (lps : List LkName) (lkIt : LkInductiveType) (m43 : Mem 64),
+      lps.Nodup → V2IndObsSt0 env lkenv rt pool st lps lkIt m43 →
+      v2AdPipeline Γc st rt envRaw outErr Q m43 →
+      v2AdPipeline Γc st rt envRaw outErr
+        (fun r m' => Q r m' ∧ (r.1 = 0#32 → PRes)) m43)
+    (hPre : v2AdAddInductiveSpec Γc (tcCtx, rt, pool, envRaw, decl, outErr, ()) m Q
+      (fun _ _ _ _ => False)) :
+    v2AdAddInductiveSpec Γc (tcCtx, rt, pool, envRaw, decl, outErr, ()) m
+      (fun r m' => Q r m' ∧ (r.1 = 0#32 → PRes)) (fun _ _ _ _ => False) :=
+  v2Obs_header_walk_decl hCal hEntry
+    (fun st lps lkIt m43 _ hNd hSt0 hp => hPipeExt st lps lkIt m43 hNd hSt0 hp) hPre
 
 /-- **End-to-End Compiled `lk_sf_v2_ad_add_inductive` Extraction from `V2IndObsEntryInv` +
 `v2IndStagesObs` (ZERO `v2IndHeaderObs`!)**:
@@ -1702,6 +1721,7 @@ end
 #assert_std3 v2Obs_envTableAligned_of_subHeap
 #assert_std3 v2Obs_ngen_init_refine
 #assert_std3 V2IndObsHeaderCallees
+#assert_std3 v2Obs_header_walk_decl
 #assert_std3 v2Obs_header_walk
 #assert_std3 v2Obs_ad_add_inductive_of_stages_canon
 

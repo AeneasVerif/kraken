@@ -269,13 +269,17 @@ theorem v2Obs_assemble_stage3_ok {InBound : Nat → Prop} {budSub : VBudget} {en
     have h0 := (hEach ci (hLen ▸ hci) hci).2.2.2.1 idx hidx
     exact (v2Obs_hasIndOcc_ctors_irrel lps.length params indices resLvl hasLEB isKB
       (lkNameToVName lkIt.name) [] vCtors idx).symm.trans h0
+  have hIdxLenV : ∀ c ∈ vCtors, c.indices.length = indices.length := by
+    intro c hc
+    obtain ⟨ci, hci, rfl⟩ := List.mem_iff_getElem.mp hc
+    exact (hEach ci (hLen ▸ hci) hci).2.2.2.2.1
   have hFUniv : ∀ c ∈ vCtors, ∀ i < c.fields.length,
       isImpredB = false →
         (c.fieldSorts.getD i .zero).LE resLvl ∨
         (hasLEB = false ∧ hasProjsB = false ∧ resLvl.IsZero) := by
     intro c hc i hi himp
     obtain ⟨ci, hci, rfl⟩ := List.mem_iff_getElem.mp hc
-    exact (hEach ci (hLen ▸ hci) hci).2.2.2.2.1 i hi himp
+    exact (hEach ci (hLen ▸ hci) hci).2.2.2.2.2.1 i hi himp
   have hWfbAll : ∀ us, us.length = lps.length → okInd us →
       let v := fun i => us.getD i 0
       let budInd := addIndTypesBudget budSub vd okInd
@@ -288,7 +292,7 @@ theorem v2Obs_assemble_stage3_ok {InBound : Nat → Prop} {budSub : VBudget} {en
             (VExpr.bvars params.length c.fields.length ++ c.indices)) A := by
     intro us hlenU hokU; dsimp only; intro c hc
     obtain ⟨ci, hci, rfl⟩ := List.mem_iff_getElem.mp hc
-    obtain ⟨hfc0, A, hret0⟩ := (hEach ci (hLen ▸ hci) hci).2.2.2.2.2.1 us hlenU hokU
+    obtain ⟨hfc0, A, hret0⟩ := (hEach ci (hLen ▸ hci) hci).2.2.2.2.2.2.1 us hlenU hokU
     exact ⟨v2Obs_ctorFieldsWFCastB_ctors_irrel (cs2 := vCtors) hfc0, A, hret0⟩
   have hLeAdd : env.LE (vd.addIndTypes env) := by
     refine ⟨fun nm ci h => ?_, fun _ hdf => hdf⟩
@@ -301,7 +305,7 @@ theorem v2Obs_assemble_stage3_ok {InBound : Nat → Prop} {budSub : VBudget} {en
   refine ⟨⟨hNamesEq, hVNmsNd,
       fun c hc => let ⟨h1, h2, h3⟩ := hCtorsFresh c hc
         ⟨h1, fun h => h2 (lkNameToVName_inj h), h3⟩,
-      hNoQ, hIsKFields, hIsRecF, hIdxNo, hFUniv, hWfbAll, hCanonHooks⟩,
+      hNoQ, hIsKFields, hIsRecF, hIdxNo, hIdxLenV, hFUniv, hWfbAll, hCanonHooks⟩,
     ⟨hNd, hIndAbs, hRecAbs, hCtorNmsNd, hCtorsFresh, hNamesEq,
       trExprS_mono_env hLeAdd (fun _ _ h => h) hIndTr,
       fun ci lkC vC hlkC hvC => ?_⟩⟩
@@ -313,7 +317,7 @@ theorem v2Obs_assemble_stage3_ok {InBound : Nat → Prop} {budSub : VBudget} {en
     rw [List.getElem?_eq_getElem hciV] at hvC; exact Option.some.inj hvC
   have he := hEach ci hciL hciV
   rw [hEqL, hEqV] at he
-  exact ⟨he.1.symm, he.2.2.2.2.2.2.1⟩
+  exact ⟨he.1.symm, he.2.2.2.2.2.2.2.1⟩
 
 /-- Spatial permutation bridging `V2IndObsFullSt2`'s `v2CtExtraMem` + `v2ObsStage36TailMem`
 layout to `MR 159`'s `v2CcExtraMem` layout for `lkV2IndCheckCtorsSpec`. -/
@@ -407,7 +411,7 @@ private theorem v2Obs_checkCtors_end_step {Frame : Type} {InBound : Nat → Prop
                 (v2CcExtraMem st lparams origTy ctors rl rn isImp' hasPrj' hasLE' seen3 Fcc)) m3 ∧
             V2IndObsEnvTableAligned m3 envData3 lkenv) rcX mX := by
   have hCal' := hCal
-  rcases hCal' with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hErase, _, _, _, _, _, _, _,
+  rcases hCal' with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hErase, _, _, _, _, _, _,
     hEraseAl, _, _, _, _⟩
   let Rkeep := bagAdd (v2BagOfOptPtr lh') (bagAdd (v2BagOfOptPtr ngPfx) Rrest)
   let RnonEnv := bagAdd tdX.bag Rkeep
@@ -629,7 +633,7 @@ private theorem v2Obs_checkCtors_loop {Frame : Type} {InBound : Nat → Prop} {b
       v2IndCheckCtorsLoop Γc st rt onEnd csRem.length csP seen_n rcCur mI := by
   have hCal' := hCal
   rcases hCal' with ⟨hPosCal, hS1Cal, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-    hCtorNm, hCtorTy, _, _, _, _, _, _, _, _, hCanonHooks⟩
+    hCtorNm, hCtorTy, _, _, _, _, _, _, _, hCanonHooks⟩
   rcases hPosCal with ⟨_, _, _, _, _, _, hIsSc, _, hGet, hNameEq, _, _, _⟩
   have hEnvCont := hS1Cal.2.2.2.2.2.1
   let Rkeep := bagAdd (v2BagOfOptPtr lh') (bagAdd (v2BagOfOptPtr ngPfx) Rrest)
@@ -1236,7 +1240,7 @@ theorem v2Obs_checkCtors_walk {Frame : Type} {InBound : Nat → Prop} {budSub : 
       (fun _ _ _ _ => False) := by
   have hCal' := hCal
   rcases hCal' with ⟨_, hS1Cal, _, _, _, _, _, _, _, _, _, _, hCval, hAxVal, hCiAx,
-    _, _, _, _, _, _, _, _, hAddAl, _, _, _, _, _⟩
+    _, _, _, _, _, _, _, hAddAl, _, _, _, _, _⟩
   have hInc := hS1Cal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hDec := hS1Cal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   -- Unpack `hSt2` in small chunks (<= 10 vars per rcases)
@@ -1251,7 +1255,7 @@ theorem v2Obs_checkCtors_walk {Frame : Type} {InBound : Nat → Prop} {budSub : 
   rcases h with ⟨hLps2, hLpsR2, hIndT2, hIndTR2, hIndNm2, hIndNmR2, hOrig2, hOrigR2,
     hCtors2, hCtorsR2, h⟩
   rcases h with ⟨hPfx2, hRnNe, hRn2, hLvNe, hLv2, hRlNe, hRl2, hRlR2, hResTr, hIcNe, hIc2,
-    hParFv2, h⟩
+    hParFv2, hParOk2, h⟩
   rcases h with ⟨hElNe, hElLive2, hRecIff, hImpIff, hKIff, hPrjIff, hEtaIff, hLEIff, hNzIff, h⟩
   rcases h with ⟨hKeq, hLEeq, _, _, _, hIsKArity, hNoRecDom, hImpZero, _, hIndTr, hPre2, hAl2,
     hHook⟩
@@ -1625,6 +1629,14 @@ theorem v2Obs_checkCtors_walk {Frame : Type} {InBound : Nat → Prop} {budSub : 
                     simp only [rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right hc.1]
                     simp only [bagSingle, ↓reduceIte]; omega))
                 (hParFv2 k hk hkl (by omega)).2⟩,
+            v2Obs_parLctxOk_mono hLe23 hPreCc.2.2.2.2.2.2.2.1 (fun hne => by
+              cases hPreCc.2.2.2.2.2.2.2.1 with
+              | nil => exact absurd rfl hne
+              | cons _ hc _ _ =>
+                exact TwoZoneReach.root (by
+                  simp only [rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right hc.1]
+                  simp only [bagSingle, ↓reduceIte]; omega))
+              (fun k hk hkl => hParRk k (hParLen ▸ hk) hkl) hParOk2,
             hElNe,
             hElLive2.imp (fun ⟨h1, h2, h3⟩ => ⟨h1, h2, liveLevelIn_mono_on hLe23
                 (heapClosed_reach H2 _) hElRk h3⟩)
