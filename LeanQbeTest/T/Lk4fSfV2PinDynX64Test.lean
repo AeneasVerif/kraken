@@ -424,7 +424,7 @@ theorem lkSfV2PinDynX64_zero_hyp_witness :
       (mv_kissat_cic_64k.length = 2018 ∧ decodeU64LE mv_kissat_cic_64k = 2018 ∧
         decodeLkmvBlob mv_kissat_cic_64k = some (kwPinBlob kissatWorkCap 20)) ∧
       (mv_kissat.length = 2018 ∧ decodeU64LE mv_kissat = 2018 ∧
-        decodeLkmvBlob mv_kissat = some (kwPinBlob kissatWorkCap 0)) ∧
+        decodeLkmvBlob mv_kissat = some (kwPinBlob kissatWorkCap 20)) ∧
       lkSfEnvPassesPins lkenvPinWit8K (kwPinSpecs kissatWorkCap8K 20) ∧
       V2Nb5EnvPinnedFaithfulB8 v2KissatQbe3Names v2KissatNbCodec
         lkV2EvalNbName lkV2NbWpName [bvSolveVerifiedBin]

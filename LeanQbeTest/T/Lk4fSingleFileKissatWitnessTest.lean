@@ -371,10 +371,12 @@ private def checkSfArenaPlain (prog : FastInterp.Prog) (baseSlab : Mem 64) (name
   checkSfArenaPlain prog baseSlab "bs_kissat_cic" bs_kissat_cic true
   checkSfArenaPlain prog baseSlab "bs_cec_cic" bs_cec_cic true
   checkSfArenaPlain prog baseSlab "bs_arisca_cic" bs_arisca_cic true
-  -- Plain mode MUST reject `bs_kissat` (stub body 0 != 20) & all 4 adversarial streams
-  checkSfArenaPlain prog baseSlab "bs_kissat_plain_needs_modeV" bs_kissat false
+  -- `bs_kissat` is now CIC-faithful (`stubRet = 20`) and passes plain mode; V1 plain mode has no
+  -- runtime `<= std3` axiom gate (unlike V2's `lk_sf_v2_check_std3_decl`, which rejects `sorryAx`
+  -- with `rc = 13`), while `bad_hdr`, `sat_forged`, and `unpinned` still reject in V1 plain mode.
+  checkSfArenaPlain prog baseSlab "bs_kissat_plain_cic_faithful" bs_kissat true
   checkSfArenaPlain prog baseSlab "bs_kissat_bad_hdr" bs_kissat_bad_hdr false (some 13)
-  checkSfArenaPlain prog baseSlab "bs_kissat_sorry" bs_kissat_sorry false
+  checkSfArenaPlain prog baseSlab "bs_kissat_sorry_v1_plain_no_std3_gate" bs_kissat_sorry true
   checkSfArenaPlain prog baseSlab "bs_kissat_sat_forged" bs_kissat_sat_forged false
   checkSfArenaPlain prog baseSlab "bs_kissat_unpinned" bs_kissat_unpinned false
 

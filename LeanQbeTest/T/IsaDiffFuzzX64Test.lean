@@ -13,13 +13,19 @@ import LeanQbe.T.Amd64.Native.ByteSemDecode
 import LeanQbe.T.Amd64.Native.ByteSemInterp
 import Lean.Data.Json
 import LeanQbeTest.T.IsaDiffFuzzCommon
+meta import Kraken.X64.Parser
+meta import Kraken.X64.PrintATT
 meta import Kraken.X64.Semantics
 meta import Kraken.X64.Syntax
 meta import LeanQbe.T.Amd64.AsmV2.Codec
 meta import LeanQbe.T.Amd64.AsmV2.XedMatchesKraken
 meta import LeanQbe.T.Amd64.AsmV2.XedSpec
+meta import LeanQbe.T.Amd64.Isel
+meta import LeanQbe.T.Amd64.IselVec
 meta import LeanQbe.T.Amd64.Native.ByteSemDecode
 meta import LeanQbe.T.Amd64.Native.ByteSemInterp
+meta import Lean.Data.Json
+meta import LeanQbeTest.T.IsaDiffFuzzCommon
 
 /-!
 # x86-64 Differential ISA Fuzzing: Kraken Semantics vs AsmV2 Codec vs XED vs ByteSem

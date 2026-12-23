@@ -843,7 +843,7 @@ theorem lkSfV2KissatX64_v2Std3_pinFullLink_byteSemRoRel8M
             Qdec (rc, ()) m') →
           (∀ (st' : DecodeSt) (extra : Bag) (rsl ev roH pm cw cs pins np : BitVec 64)
             (pes : List PinEntryTuple) (tokP : lkDecodeModel.RawTok) (m' : Mem 64),
-            let blob := kwPinBlob kissatWorkCap 0
+            let blob := kwPinBlob kissatWorkCap 20
             let mvM : UnivModeVBlob :=
               { rslWpName := blob.rslWpName, evalWpName := blob.evalWpName
               , resOkHead := blob.resOkHead, prodMkHead := blob.prodMkHead
@@ -872,7 +872,7 @@ theorem lkSfV2KissatX64_v2Std3_pinFullLink_byteSemRoRel8M
                 sfEnvDataReflectsLkEnv st' envData' lkenvP →
                 sfEnvPinsCacheSound lkenvP envData' pins np pes mvM.pins →
                 (ok ≠ 0#32 → ok = 1#32 ∧ LkEnvBlobPinsMatch lkenvP blob ∧
-                  lkSfEnvPassesPins lkenvP (kwPinSpecs kissatWorkCap 0)) →
+                  lkSfEnvPassesPins lkenvP (kwPinSpecs kissatWorkCap 20)) →
                 (lkDecodeModel.inv rt st' roots' ⋆ envData'.mem st' envP ⋆
                   univPinArrayMem pins pes ⋆ Fenv) mP →
                 Qpin (ok, ()) mP) →
@@ -912,7 +912,7 @@ theorem lkSfV2KissatX64_v2Std3_pinFullLink_byteSemRoRel8M
         ((SfNativeBinTableMem ro [bvSolveVerifiedBin] tblPtr ⋆ cell64 cntPtr 1#64) ⋆ Rro)))
       ro.mem := by
     framecalc
-  have ⟨_, hLen12, hNullT, hNoMdNR⟩ := kwPinSpecs_noMData_and_not_refl kissatWorkCap 0
+  have ⟨_, hLen12, hNullT, hNoMdNR⟩ := kwPinSpecs_noMData_and_not_refl kissatWorkCap 20
   refine hbodySpec ro hconf hAddrs
     ⟨hHas.1, hHas.2.1, hHas.2.2.1, hHas.2.2.2.2.1, hHas.2.2.2.2.2.1, hHas.2.2.2.2.2.2.1⟩
     hMono hAd4 tblPtr cntPtr fnPtr mvPtr mvLenPtr Rro
