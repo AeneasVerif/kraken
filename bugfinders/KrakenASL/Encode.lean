@@ -426,9 +426,10 @@ def _root_.Kraken.AArch64.MemExtendType.regWidth : MemExtendType → RegWidth
 /-- The `S` bit of an index shift for an access of `mw`: 0 for no shift, 1 for the access size's log2;
 other shifts have no encoding. -/
 def memShiftS : MemWidth → MemExtendAmount → Option (BitVec 1)
-  | _, .E0 => some 0
+  | .W8, .E0 | .W16, .E0 | .W32, .E0 | .W64, .E0 => some 0
   | .W16, .E1 | .W32, .E2 | .W64, .E3 => some 1
-  | _, _ => none
+  | .W8, .E1 | .W8, .E2 | .W8, .E3 | .W16, .E2 | .W16, .E3 | .W32, .E1 | .W32, .E3 | .W64, .E1
+  | .W64, .E2 => none
 
 /-- A register index an assembler accepts for an access of `mw`. -/
 def memExtRegFits (mw : MemWidth) (er : MemExtRegExpr) : Bool :=
@@ -482,8 +483,8 @@ def narrowShiftS (mw : MemWidth) (a : MemExtendAmount) : Option (BitVec 1) :=
   match mw with
   | .W8 => match a with
     | .E0 => some 1
-    | _ => none
-  | _ => memShiftS mw a
+    | .E1 | .E2 | .E3 => none
+  | .W16 | .W32 | .W64 => memShiftS mw a
 
 /-- A register index an assembler accepts for a byte, halfword or word access of `mw`. -/
 def narrowRegFits (mw : MemWidth) (er : MemExtRegExpr) : Bool :=
