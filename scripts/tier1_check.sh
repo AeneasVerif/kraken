@@ -215,12 +215,11 @@ if [ "$RUN_CORE" -eq 1 ]; then
         TIER1_TARGETS+=(Bao1xSyntheticCec)
         add_manifest "$ROOT/scripts/headlines.d/tier1/bao1x_oracle_x64.txt"
         BAO1X_NETLIST_DIR="${BAOCHIP_NETLIST_DIR:-/tmp/bao1x_netlist}"
-        if [ -f "${BAO1X_NETLIST_DIR}/vex-redacted-clean.v" ]; then
+        if [ -f "${BAO1X_NETLIST_DIR}/vex-labeled-redacted-clean.v" ]; then
           TIER1_TARGETS+=(Bao1xLiveWholeChip)
         fi
         BAO1X_BIO_NETLIST_DIR="${BAOCHIP_BIO_NETLIST_DIR:-/tmp/bao1x_bio_netlist}"
-        if [ -f "${BAO1X_BIO_NETLIST_DIR}/bio_netlist_redacted.v" ] && \
-           ! grep -q "PLACEHOLDER_REPLACE_ME" "${BAO1X_BIO_NETLIST_DIR}/bio_netlist_redacted.v"; then
+        if [ -f "${BAO1X_BIO_NETLIST_DIR}/bio-labeled-redacted.v" ]; then
           TIER1_TARGETS+=(Bao1xBioLiveWholeBlock)
         fi
       fi
