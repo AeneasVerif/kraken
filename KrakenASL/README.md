@@ -71,7 +71,8 @@ tools):
 - Top-byte-ignore (Kraken issue #399): `BR`, `BLR` and `RET` keep a tagged target's tag in the PC,
   which is unsound; the theorems require a `Low` next PC. Loads and stores through a tagged pointer
   fault in Kraken where the processor succeeds, which is imprecise; `MemLow` keeps them out of the
-  theorems, and the hardware harness observes them under QEMU.
+  theorems, and the hardware harness observes them under QEMU and on real processors
+  (`ASL_FINDINGS.md`, findings 21 and 23).
 - Branch and `ADR`/`ADRP` targets with no label: Kraken reads an address, assemblers an offset
   (finding 16). Kraken's parser never produces them; they are excluded.
 - OS choices Kraken builds in without saying so (no alignment faults, little-endian data, no MTE
@@ -105,7 +106,7 @@ instruction family.
 | `translate/difftest.py` | the translated spec against Arm's reference interpreter (`aslref`), per class and through `step` | yes |
 | `translate/check-encodings.py` | the encoder against GNU as and clang, on Kraken's printed text | yes |
 | `lake exe kraken_asl_diff` | Kraken against the translated spec on random instructions (a quick check that needs no proof) | yes |
-| `translate/hw-diff.py` | Kraken and the spec against a processor, or QEMU; all 137 classes, branches (taken and not) and `ADR`/`ADRP` at their addresses | QEMU (seeds 1-3, every class); real processors through `translate/hw-session.sh`: hardware session 1 (Cortex-A520, A720, X4 in a Steam Frame; Apple M3 under Lima), no disagreement (`hwresults/`) |
+| `translate/hw-diff.py` | Kraken and the spec against a processor, or QEMU; all 137 classes, branches (taken and not) and `ADR`/`ADRP` at their addresses | QEMU (seeds 1-3, every class); real processors through `translate/hw-session.sh`: hardware sessions 1 and 2 (Cortex-A520, A720, X4 in a Steam Frame; Apple M3 under Lima, and under macOS for the `kvm` step), no disagreement (`hwresults/`) |
 
 `hw-diff.py` also runs a fixed set of loads and stores through a tagged base register, and
 requires the known top-byte-ignore difference (`known #399 (tagged data)`: the processor completes,

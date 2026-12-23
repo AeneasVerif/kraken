@@ -296,15 +296,19 @@ The pieces, all in `translate/kvm/` and built on the target by the session:
 - `vmm-kvm.c` (Linux, `/dev/kvm`) and `vmm-hvf.c` (macOS, Hypervisor.framework; ad-hoc signed
   with the `com.apple.security.hypervisor` entitlement): one vCPU, one RAM region, no devices.
   On Linux the monitor is pinned to one CPU of each core type in turn; macOS has no CPU
-  affinity, so it runs once as is and once with background QoS (`taskpolicy -b`, the efficiency
-  cores).
+  affinity, so it runs once as is and once with background QoS (`taskpolicy -b`, meant for the
+  efficiency cores; the guest sees the same `MIDR_EL1` either way, so which cores ran is not
+  verifiable).
 - `kvm.py`: the protocol between them (layouts of the input and the output), the batch runner,
   and the configurations; `qemu-vmm.py`: QEMU's system emulator standing in for a monitor, for
   development and CI only.
 
 QEMU's TCG implements `A`, `E0E` and `TBI0`, and the guest passes the judge there (CI runs it);
 it does not check SP alignment, so `kvmsa0` completes under TCG whatever `SA0` says: only
-hardware tests `SA0`.
+hardware tests `SA0`. Hardware session 2 (`hwresults/`, `ASL_FINDINGS.md` finding 23) ran the
+step on a Steam Frame's Cortex-A520, Cortex-A720 and Cortex-X4 and on an Apple M3 under macOS:
+the processor matched the spec in every configuration, `SA0` clear included; the M3 does not
+implement `E0E` at EL0.
 
 ```sh
 # Steam Frame (SteamOS; /dev/kvm readable and writable by the user), in the clone:

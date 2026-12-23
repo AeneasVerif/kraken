@@ -44,6 +44,7 @@ Kraken's AArch64 syntax, printer or semantics; **hw** = observed on real process
 | 20 | Processor configuration Kraken builds in without saying so: no alignment faults, little-endian data, no MTE tag-check faults, no shadow stack, no checked pointer arithmetic; always a fault on a misaligned SP; no read-only memory | kraken | Yes: every load and store; `BL`, `BLR`, `RET` | `Inv` clauses (GAP-8, 9, 11, 12, 13); `StackOK`; read-only memory is a gap (GAP-13). Kraken issue: to be filed |
 | 21 | Hardware session 1: the CONSTRAINED UNPREDICTABLE shapes Kraken gives one meaning (#396) are Undefined Instruction on real cores (`LDP` equal destinations on all four core types; writeback overlap on two) | hw | Yes: the shapes of finding 8 | Confirms the exclusion (`Instr.excluded`, `unpredictable_justified`); #399, SA0 and straddling pairs observed as modelled. `hwresults/` |
 | 22 | `recurselimit 1` on `ELUsingAArch32` is too small: the spec nests it 3 deep, and 2 deep on common cores | spec | Yes: branches, loads and stores on AArch32-capable cores with VHE, which `Inv` allows; not the witness | Replaced with limit 3 (trusted), pinned (`check-recurselimit.py`); Arm report: to be reported. The reference's formal rule is off by one (tool; to be reported) |
+| 23 | Hardware session 2 and the kvm session: at EL0 under Linux's configuration and with `A` set, `SA0` clear, `E0E` set or `TBI0` clear, four core types behave as the spec predicts; Kraken diverges exactly outside its assumptions | hw | Yes: every load and store; `BR`, `BLR`, `RET` | Confirms that `Inv.noAlignCheck`, `Inv.littleEndian`, `StackOK` (completeness) and `Low`/`MemLow` are needed; no errata override. `hwresults/` |
 
 ## 1. SCA-granule size fails a type conversion above 64 bytes (spec)
 
@@ -409,7 +410,8 @@ Kraken also always faults on an access through a misaligned SP, where the proces
 `SA0` is set: incomplete where it is clear, which completeness assumes away (`StackOK`). And Kraken
 cannot represent read-only memory, so it proves that a store to a read-only page succeeds where the
 processor faults; that is a gap of the theorems (GAP-13), not an assumption. Kraken issue: to be
-filed.
+filed. Hardware session 2 shows the alignment, endianness and SP-alignment choices on real
+processors (finding 23).
 
 ## 21. Hardware session 1 (2026-12-20) (hw)
 
@@ -501,6 +503,71 @@ count below the limit: read literally, it allows N - 1 activations, so `recursel
 reject even the first call, and the reference's own `factorial` examples would fail. `aslref` and
 the examples agree with each other; only the formal rule is off by one. herdtools7 report: to be
 reported.
+
+## 23. Hardware session 2 and the kvm session (2026-12-23) (hw)
+
+The tests of commit `42fe2286d` (137 classes) ran on three machines, and all three reports pass,
+judged at that commit (reports, machines and how to judge again: `hwresults/`):
+- the Steam Frame of finding 21 (SteamOS `BUILD_ID` 20261201.6121205, kernel 7.2.0; Cortex-A520,
+  Cortex-A720, Cortex-X4, one CPU each): the user-mode tests and the `kvm` step
+  (`hw-session.sh all`);
+- the M3 MacBook Air under Lima (Debian 13, kernel 6.12.111): the user-mode tests;
+- the same M3 under macOS 26.7.3 (25G342): the `kvm` step through Hypervisor.framework
+  (`vmm-hvf`), once unpinned and once under background QoS (`taskpolicy -b`, meant for the
+  efficiency cores; not verifiable, since the guest's `MIDR_EL1` is the same in both runs).
+
+**User mode.** As in session 1 (finding 21), now with `NOP` and `DSB`:
+- Random instructions (`main`): 1370 of 1370 agree with both Kraken and the spec on all four core
+  types.
+- Tagged data and branches (finding 18, #399): 12 + 12 as known, on every core.
+- Misaligned SP: SIGBUS in 108 of 108 (`SA0` set).
+- Straddling pairs: SIGSEGV in 72 of 72, at the first unmapped byte.
+- The CONSTRAINED UNPREDICTABLE shapes (#396): the same as the table of finding 21. Cortex-A520
+  and M3 give SIGILL for every shape; Cortex-A720 and Cortex-X4 give Kraken's meaning for the
+  writeback overlap shapes; `LDP` with equal destinations is SIGILL on every core.
+
+**The kvm step** (`translate/README.md`, "The `kvm` step"): EL0 in a minimal virtual machine,
+under Linux's EL1 configuration (`kvmcal`) and under four configurations Linux never gives a
+process, each outside one of Kraken's assumptions. The same results on each of the Frame's core
+types and in both Mac runs:
+
+| Kind | Configuration | Processor | Spec | Kraken |
+|---|---|---|---|---|
+| `kvmcal` | Linux's | 274 complete | HW == SPEC | agrees on 274 |
+| `kvmalign` | `SCTLR_EL1.A` set | 49 alignment faults, 59 complete | HW == SPEC | 49 divergences outside `Inv.noAlignCheck`, expected; agrees on 59 |
+| `kvmsa0` | `SCTLR_EL1.SA0` clear | 108 complete | HW == SPEC | 108 divergences outside `StackOK` (completeness only), expected |
+| `kvme0e` (Frame) | `SCTLR_EL1.E0E` set (`BigEnd` 1) | 108 complete | HW == SPEC | 68 divergences outside `Inv.littleEndian`, expected; agrees on 40 |
+| `kvme0e` (M3) | not implemented (`BigEnd`, `BigEndEL0` 0) | reads back as Linux's; 108 complete | HW == SPEC, judged as Linux's | agrees on 108 |
+| `kvmtbi` | `TCR_EL1.TBI0` clear | 24 translation faults, 12 instruction-fetch faults | HW == SPEC | agrees on 36 |
+
+What each configuration confirms:
+- `kvmcal`: the guest reproduces Linux's configuration. On the Frame its 274 outcomes also equal
+  the user-mode outcomes on the same core type. On the Mac it is checked against the spec only,
+  because the M3's user-mode run is in the Lima VM, a separate tarball.
+- `kvmalign`: the spec's alignment checking (`AlignmentEnforced`): with `A` set, each misaligned
+  access takes an alignment fault, as predicted. Kraken completes those accesses, so it is unsound
+  there: `Inv.noAlignCheck` (GAP-9) is needed, as finding 20 says.
+- `kvmsa0`: the first hardware confirmation that with `SA0` clear a misaligned-SP access completes,
+  as the spec predicts (QEMU's TCG does not check SP alignment, so it cannot show this). Kraken
+  faults on all 108: the incompleteness `StackOK` assumes away, not unsoundness. With the SIGBUS of
+  the user-mode tests (`SA0` set), both sides of Kraken's always-fault choice are now observed.
+- `kvme0e`: on the Frame's cores, which implement mixed-endian data (`ID_AA64MMFR0_EL1.BigEnd`
+  1), `E0E` set gives big-endian loads and stores, as the spec predicts, and Kraken's
+  little-endian memory differs in 68 of 108 tests: `Inv.littleEndian` (GAP-11) is needed. The M3
+  implements neither `BigEnd` nor `BigEndEL0`: the bit reads back as Linux's, the session reports
+  it, and the tests are judged as Linux's.
+- `kvmtbi`: with top-byte-ignore off, the spec's `AddrTop` is 63: tagged data addresses take
+  translation faults (24), and tagged branches keep the tag in the PC, so the next instruction
+  fetch faults (12). Kraken matches: its behaviour in #399 is that of a processor with `TBI0`
+  clear. Under Linux's `TBI0` set (the user-mode `tagdata` and `tagbr`) it differs, which is why
+  the theorems need `Low` and `MemLow` (GAP-2).
+
+Each configuration that the processor implements changes outcomes from those under Linux's
+(alignment faults, completions, byte order, translation and fetch faults): evidence that the
+guest really applied it. The guest image is the same on both machines (sha256
+`7d2aef1101c4d6fe...`), assembled by GNU `as` on the Frame and by Apple's clang on the Mac.
+Nowhere does the processor disagree with the spec, so no errata override is needed
+(`RATCHET.md`).
 
 ## Kraken candidates found by reading
 

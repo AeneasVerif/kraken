@@ -34,9 +34,10 @@ clause of `Inv`, another condition of the theorems (`Low`, `MemLow`, `StackOK`),
     would not take. Kraken faults there (the address is not mapped), so Kraken is imprecise and the
     theorems are silent: soundness holds vacuously, and completeness's hypothesis fails. The
     hardware harness observes this (`translate/hw-diff.py`, category `known #399 (tagged data)`):
-    loads and stores through a base register tagged with 0x5A complete under QEMU as for the
-    untagged address, the tag kept in the register, while Kraken faults and the model fails; the
-    run fails if that changes. An access starting at a `Low` address but reaching 2^55 meets an
+    loads and stores through a base register tagged with 0x5A complete under QEMU, and on every
+    real core tested (`ASL_FINDINGS.md`, findings 21 and 23), as for the untagged address, the tag
+    kept in the register, while Kraken faults and the model fails; the run fails if that changes.
+    An access starting at a `Low` address but reaching 2^55 meets an
     unmapped byte and takes a translation fault in Kraken and the model, as the processor faults
     beyond the user address range.
   The hardware session's `kvm` step runs the tagged loads, stores and branches with
@@ -44,6 +45,9 @@ clause of `Inv`, another condition of the theorems (`Low`, `MemLow`, `StackOK`),
   tagged data address is beyond the 48-bit range and faults (translation), and a tagged branch
   completes with the tag in the PC, so the next fetch faults (GAP-1). With top-byte-ignore off,
   Kraken (which faults on the data access and keeps the tag in the PC) matches the processor.
+  Hardware session 2 ran it on Cortex-A520, Cortex-A720, Cortex-X4 and Apple M3
+  (`ASL_FINDINGS.md`, finding 23): 24 translation faults and 12 instruction-fetch faults, as the
+  spec predicts, and Kraken agrees.
 - **GAP-3 Profiling and branch records.** `Inv.noSpe` (`NoSpe`), `Inv.noBrbe` (`NoBrbe`): SPE and
   BRBE may be implemented, but are not enabled at EL0: the spec's `StatisticalProfilingEnabled` and
   `BranchRecordAllowed` for EL0 are false. Their effects (records written to memory or system
@@ -86,7 +90,9 @@ clause of `Inv`, another condition of the theorems (`Low`, `MemLow`, `StackOK`),
   with `A` clear; the hardware session's `kvm` step runs loads and stores at EL0 with `A` set
   (kind `kvmalign`, `translate/README.md`, "Running on hardware"), where the spec predicts an
   alignment fault for each misaligned access and Kraken completes: a negative control for this
-  clause, on hardware.
+  clause, on hardware. Hardware session 2 ran it on Cortex-A520, Cortex-A720, Cortex-X4 and Apple
+  M3 (`ASL_FINDINGS.md`, finding 23): of 108 tests, 49 alignment faults and 59 completions, as the
+  spec predicts; Kraken completes the 49, so the clause is needed.
 - **GAP-10 Memory type.** The replacement for `AArch64_MemSingle` treats all memory as Normal memory.
   A misaligned access to Device memory faults whatever `A` says, and Device accesses have other
   effects; Kraken's flat memory has neither. The theorems cover a process whose data memory is
@@ -101,7 +107,10 @@ clause of `Inv`, another condition of the theorems (`Low`, `MemLow`, `StackOK`),
   session's `kvm` step runs loads and stores at EL0 with `E0E` set (kind `kvme0e`), where the spec
   predicts big-endian data and Kraken differs for every access wider than a byte; a processor
   without mixed-endian support at EL0 (`ID_AA64MMFR0_EL1.BigEnd` and `BigEndEL0` zero) ignores
-  the bit, which the session detects and reports.
+  the bit, which the session detects and reports. In hardware session 2 (`ASL_FINDINGS.md`,
+  finding 23) the Steam Frame's Cortex-A520, Cortex-A720 and Cortex-X4 (`BigEnd` 1) gave
+  big-endian data with `E0E` set, as the spec predicts, and Kraken differed in 68 of 108 tests, so
+  the clause is needed; the Apple M3 (`BigEnd` and `BigEndEL0` 0) ignores the bit.
 - **GAP-12 Checked pointer arithmetic.** `Inv.noPointerCheck` (`NoPointerCheck`): the spec's
   `EffectiveCPTA` is 0 at EL0. With FEAT_CPA2 enabled, an address computation that changes an
   address's top byte gives a poisoned address (and writeback puts it in the base register), where
@@ -200,7 +209,9 @@ does not check SP alignment, so only real hardware can test Kraken's fault; hard
 did (SIGBUS on every misaligned-SP test, four core types: `SA0` set; `ASL_FINDINGS.md`, finding 21).
 The `kvm` step of the session runs misaligned-SP loads and stores at EL0 with `SA0` clear (kind
 `kvmsa0`): the spec predicts that they complete, and Kraken faults, the incompleteness above, on
-hardware.
+hardware. Hardware session 2 ran it (`ASL_FINDINGS.md`, finding 23): with `SA0` clear, all 108
+complete on Cortex-A520, Cortex-A720, Cortex-X4 and Apple M3, as the spec predicts, and Kraken
+faults on all 108; QEMU's TCG could not show this.
 
 `AddrTopOK`, `NoGcs`, `NoAlignCheck`, `LittleEndian`, `NoPointerCheck`, `NoTagCheckFaults`, `NoSpe`
 and `NoBrbe` are required of every state with the same configuration (`St.fixed`: the features,

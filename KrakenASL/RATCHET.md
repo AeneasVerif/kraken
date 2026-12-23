@@ -55,7 +55,10 @@ QEMU, all 137 classes, seeds 1-3 x 800 tests (at least 5 per class), conditional
 not, `ADRP` on and off its own page: no disagreement. On real processors (hardware session 1,
 2026-12-20: Cortex-A520, Cortex-A720 and Cortex-X4 in a Steam Frame, and an Apple M3 under Lima;
 `translate/hw-session.sh`, 10 tests per class; the session predates `NOP` and `DSB` in scope):
-no disagreement (`hwresults/`, `ASL_FINDINGS.md` finding 21).
+no disagreement (`hwresults/`, `ASL_FINDINGS.md` finding 21). Hardware session 2 (2026-12-23:
+the same four core types, the M3 under Lima for user mode and under macOS for the `kvm` step;
+all 137 classes, 10 tests per class): no disagreement, and in the `kvm` step the processor
+matches the spec under every EL1 configuration it implements (`ASL_FINDINGS.md` finding 23).
 
 ## Negative controls
 
