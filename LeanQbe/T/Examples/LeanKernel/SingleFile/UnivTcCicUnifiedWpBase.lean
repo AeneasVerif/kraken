@@ -899,6 +899,107 @@ theorem sfTcCaches_mapRc_set (cs : SfTcCaches) (slot : SfCacheSlot) (ms' : SfMap
     sfTcCachesMapRc cs p + sfMapSlotRc ms'.es p := by
   cases slot <;> dsimp only [sfTcCachesMapRc, sfSetMap, sfGetMap] <;> omega
 
+/-- Exact reference-count multiset held by all occupied (`state = 1#64`) slots of one
+`LkExprPairSet`. -/
+@[expose] def sfPsetSlotRc : List LkExprPairEntryVal → BitVec 64 → Nat
+  | [], _ => 0
+  | e :: rest, p =>
+    (if e.state = 1#64 then rcUnit e.a p + rcUnit e.b p else 0) + sfPsetSlotRc rest p
+
+theorem sfPsetSlotRc_empty_list (n : Nat) (p : BitVec 64) :
+    sfPsetSlotRc (List.replicate n LkExprPairEntryVal.empty) p = 0 := by
+  induction n with
+  | zero => rfl
+  | succ k ih =>
+    rw [List.replicate_succ, sfPsetSlotRc, ih]; rfl
+
+theorem sfPsetSlotRc_pos_of_mem {es : List LkExprPairEntryVal} {e : LkExprPairEntryVal}
+    (he : e ∈ es) (hst : e.state = 1#64) :
+    0 < sfPsetSlotRc es e.a ∧ 0 < sfPsetSlotRc es e.b := by
+  induction es with
+  | nil => cases he
+  | cons a rest ih =>
+    rcases List.mem_cons.mp he with rfl | htl
+    · simp only [sfPsetSlotRc, hst, ↓reduceIte, rcUnit]
+      constructor <;> omega
+    · obtain ⟨h1, h2⟩ := ih htl
+      simp only [sfPsetSlotRc]; omega
+
+theorem sfPsetSlotRc_set_empty {es : List LkExprPairEntryVal} {dst : Nat}
+    (hdst : dst < es.length) (hemp : (es[dst]'hdst).state = 0#64)
+    (a b : BitVec 64) (ha hb : BitVec 32) (p : BitVec 64) :
+    sfPsetSlotRc (es.set dst ⟨a, b, ha, hb, 1#64⟩) p =
+    sfPsetSlotRc es p + rcUnit a p + rcUnit b p := by
+  induction es generalizing dst with
+  | nil => cases hdst
+  | cons x rest ih =>
+    cases dst with
+    | zero =>
+      simp only [List.getElem_cons_zero] at hemp
+      simp only [List.set_cons_zero, sfPsetSlotRc, hemp, show (0#64 : BitVec 64) ≠ 1#64 by decide,
+        ↓reduceIte]
+      omega
+    | succ k =>
+      simp only [List.getElem_cons_succ] at hemp
+      simp only [List.set_cons_succ, sfPsetSlotRc]
+      rw [ih (by simp at hdst; omega) hemp]; omega
+
+/-- Power-of-two capacity and exact slab `allocCap` sizing invariant for an `LkExprMap`. -/
+@[expose] def SfMapSlabWf (ms : SfMapState) : Prop :=
+  ms.entries ≠ 0#64 →
+    (ms.cap &&& (ms.cap - 1#64)) = 0#64 ∧
+    ms.allocCap = LeanQbe.T.Std.Alloc.Spec.Slab.allocCap (ms.cap.toNat * 24)
+
+/-- Power-of-two capacity and exact slab `allocCap` sizing invariant for an `LkExprPairSet`. -/
+@[expose] def SfPsetSlabWf (ps : SfPsetState) : Prop :=
+  ps.entries ≠ 0#64 →
+    (ps.cap &&& (ps.cap - 1#64)) = 0#64 ∧
+    ps.allocCap = LeanQbe.T.Std.Alloc.Spec.Slab.allocCap (ps.cap.toNat * 32)
+
+/-- Combined power-of-two capacity, exact slab `allocCap`, and exact `pDefEq`/`pFail` per-slot RC
+ownership (`sfPsetSlotRc cs.pDefEq.es p + sfPsetSlotRc cs.pFail.es p ≤ R_pin p`) invariant across
+all `7` `SfTcCaches` tables (ruling out cache-teardown double-free and slab-size drift!). -/
+@[expose] def SfCachesSlabRcWf (R_pin : BitVec 64 → Nat) (cs : SfTcCaches) : Prop :=
+  SfMapSlabWf cs.mInfer ∧ SfMapSlabWf cs.mInferOnly ∧ SfMapSlabWf cs.mWhnf ∧
+  SfMapSlabWf cs.mWhnfCore ∧ SfMapSlabWf cs.mUnfold ∧
+  SfPsetSlabWf cs.pDefEq ∧ SfPsetSlabWf cs.pFail ∧
+  (∀ p, sfPsetSlotRc cs.pDefEq.es p + sfPsetSlotRc cs.pFail.es p ≤ R_pin p)
+
+theorem sfCachesSlabRcWf_pin_mono {R1 R2 : BitVec 64 → Nat} {cs : SfTcCaches}
+    (hle : ∀ p, R1 p ≤ R2 p) (h : SfCachesSlabRcWf R1 cs) : SfCachesSlabRcWf R2 cs :=
+  ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
+   fun p => Nat.le_trans (h.2.2.2.2.2.2.2 p) (hle p)⟩
+
+theorem sfCachesSlabRcWf_empty {R_pin : BitVec 64 → Nat} {cs : SfTcCaches}
+    (h1 : cs.mInfer.entries = 0#64) (h2 : cs.mInferOnly.entries = 0#64)
+    (h3 : cs.mWhnf.entries = 0#64) (h4 : cs.mWhnfCore.entries = 0#64)
+    (h5 : cs.mUnfold.entries = 0#64) (h6 : cs.pDefEq.entries = 0#64)
+    (h7 : cs.pFail.entries = 0#64) (he6 : cs.pDefEq.es = []) (he7 : cs.pFail.es = []) :
+    SfCachesSlabRcWf R_pin cs :=
+  ⟨fun h => absurd h1 h, fun h => absurd h2 h, fun h => absurd h3 h, fun h => absurd h4 h,
+   fun h => absurd h5 h, fun h => absurd h6 h, fun h => absurd h7 h,
+   fun _ => by rw [he6, he7]; exact Nat.zero_le _⟩
+
+theorem sfCachesSlabRcWf_of_bufLive_empty {R_pin : BitVec 64 → Nat} {cs : SfTcCaches}
+    (hbuf : ∀ q, cs.bufLive q = none) (hw6 : cs.pDefEq.Wf) (hw7 : cs.pFail.Wf) :
+    SfCachesSlabRcWf R_pin cs := by
+  have hIns : ∀ {A : AllocMap} {b : BitVec 64} {c : Nat},
+      (∀ q, (if b = 0#64 then A else AllocMap.insert A b c) q = none) →
+      b = 0#64 ∧ ∀ q, A q = none := by
+    intro A b c hall
+    by_cases hb : b = 0#64
+    · exact ⟨hb, fun q => by simpa [hb] using hall q⟩
+    · have := hall b; simp [hb, AllocMap.insert] at this
+  unfold SfTcCaches.bufLive at hbuf
+  obtain ⟨h7, hbuf⟩ := hIns hbuf
+  obtain ⟨h6, hbuf⟩ := hIns hbuf
+  obtain ⟨h5, hbuf⟩ := hIns hbuf
+  obtain ⟨h4, hbuf⟩ := hIns hbuf
+  obtain ⟨h3, hbuf⟩ := hIns hbuf
+  obtain ⟨h2, hbuf⟩ := hIns hbuf
+  obtain ⟨h1, _⟩ := hIns hbuf
+  exact sfCachesSlabRcWf_empty h1 h2 h3 h4 h5 h6 h7 (hw6.2.2.1 h6) (hw7.2.2.1 h7)
+
 theorem sfTcCaches_mapRc_update_empty (cs : SfTcCaches) (slot : SfCacheSlot)
     {msA : SfMapState} {dst : Nat} (hdst : dst < msA.es.length)
     (hemp : (msA.es[dst]'hdst).state = 0#32) (key val : BitVec 64) (kh : BitVec 32)
@@ -2244,6 +2345,16 @@ end
 #assert_std3 sfMapSlotRc_set_empty
 #assert_std3 sfMapSlotRc_set_overwrite
 #assert_std3 sfTcCaches_mapRc_set
+#assert_std3 sfPsetSlotRc
+#assert_std3 sfPsetSlotRc_empty_list
+#assert_std3 sfPsetSlotRc_pos_of_mem
+#assert_std3 sfPsetSlotRc_set_empty
+#assert_std3 SfMapSlabWf
+#assert_std3 SfPsetSlabWf
+#assert_std3 SfCachesSlabRcWf
+#assert_std3 sfCachesSlabRcWf_pin_mono
+#assert_std3 sfCachesSlabRcWf_empty
+#assert_std3 sfCachesSlabRcWf_of_bufLive_empty
 #assert_std3 sfTcCaches_mapRc_update_empty
 #assert_std3 sfTcCaches_mapRc_update_overwrite
 #assert_std3 lkFreshRcOk_to_lkRcAcc

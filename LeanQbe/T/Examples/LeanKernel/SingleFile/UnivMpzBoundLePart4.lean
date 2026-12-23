@@ -391,7 +391,7 @@ theorem msReach_envFindLocal_spec {cfg rawBase extInv H R A F d k envP nm nmN m}
     LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty (allocMapUnion A_b A) ⋆
     msTcFixedMem cfg dyn ngPfx ngIdx ⋆ cs.mem cfg.st ⋆ Eq mExt ⋆ Eq mF
   have hCovM : (lkEnvLiveMemVerCov H_real cfg.R_env cfg.envP cfg.envVer cfg.lkenv ⋆ Fe) m :=
-    sep_mono (P := Eq mEnv) (fun _ h => h ▸ hmEnv) (by dsimp only [Fe, A_b]; fperm hmem)
+    sep_mono (P := Eq mEnv) (fun _ h => h ▸ hmEnv.1) (by dsimp only [Fe, A_b]; fperm hmem)
   have hRsub : ∀ p, rcSupp cfg.R_env p →
       rcSupp (fun q => (msLocRc dyn cs R_pin ngPfx q + R_ext q) + rcFull cfg.R_env R q) p := by
     intro p hp; simp only [rcSupp, rcFull] at hp ⊢; omega
@@ -869,7 +869,7 @@ theorem sfMpzBoundLe_envOps_compiled_rawExt (cfg : SfTcMemSafeCfg) (rawBase : Al
         subst henvEq
         obtain ⟨Fe, hEqM⟩ : ∃ Fe, (Eq mEnv ⋆ Fe) m := ⟨_, by fperm hmem⟩
         have hCovM : (lkEnvLiveMemVerCov H_real cfg.R_env cfg.envP cfg.envVer cfg.lkenv ⋆ Fe) m :=
-          sep_mono (fun _ h => h ▸ hmEnv) hEqM
+          sep_mono (fun _ h => h ▸ hmEnv.1) hEqM
         have hEnvM : (lkEnvLiveMem H_real cfg.envP cfg.lkenv ⋆ Fe) m :=
           sep_mono (fun _ h => lkEnvLiveMemCov_to_liveMem h.1) hCovM
         exact lkEnvLiveMem_to_isQuotInit hEnvM fun qi _ => hQ qi

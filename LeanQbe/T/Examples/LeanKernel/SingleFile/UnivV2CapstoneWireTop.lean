@@ -361,7 +361,6 @@ theorem lk_sf_v2_capstone_wire_gates_and_ind
     (hL1 : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) Γ₀)
     (hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
     (hB : minFloor + tcMemSafeDagConst 0 * (128 + 1) * stepCost ≤ maxB)
-    (hExit : v2Mr128CacheExitBridge rt pool)
     (hAppAft : Γ₀.Has "lk_name_append_after" v2NameAppendAfterSpec)
     (hAppIdx : Γ₀.Has "lk_name_append_index_after" v2NameAppendIdxAfterSpec)
     (hRepPfx : Γ₀.Has "lk_name_replace_prefix" v2NameReplacePfxSpec)
@@ -414,7 +413,7 @@ theorem lk_sf_v2_capstone_wire_gates_and_ind
       hHkInit hTblPtr hTblCnt hMvLen hMvPtr hDeclOut hDeclsH hFileFn hModeVFn hRunFn hArenaFn
       hconf hEntLe hMvPtrNe hCb hEx hAdOps hSlabFit hArenaFit hAddDeclMvSafe hStepMvSoundAll,
     lk_sf_v2_check_decl_hooks_wp_of_gates ro Γ Ψ Ψ_ad hGateLe hAd,
-    lk_sf_v2_ad_add_inductive_wired_total_safe api ro Ψ_ind rt pool hΓ₀ hL1 hnd hB hExit
+    lk_sf_v2_ad_add_inductive_wired_total_safe api ro Ψ_ind rt pool hΓ₀ hL1 hnd hB
       hAppAft hAppIdx hRepPfx hMkRecNm hLvlMkP hLp2Lvl hChkStr hInfImp hMkCd hMkPi hMkLam
       hNgInit hCvalMk hAxMk hIndMk hIndFin hCtorMk hCtorUns hRuleMk hRecMk hRecFin hCiAx hCiInd
       hCiCtor hCiRec hEnvAdd hEnvEr hEnvCln hTcClrC⟩
