@@ -360,9 +360,13 @@ inductive AvxOperation (w : AvxWidth)
   | vpclmulqdq (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (imm : ConstExpr)
   -- AVX2 broadcast operations
   --
-  -- TODO: Amend to support `VBROADCASTI32X2`, `VBROADCASTI128`, `VBROADCASTI32X8`,
-  -- `VBROADCASTI64X4`
-  | vpbroadcast (n : Width) (_ : AvxDst w) (src : BroadcastSrc n) -- `n` is `element_size` in docs
+  -- `n` is `src_size` in docs
+  | vpbroadcast (n : Width) (_ : AvxReg w) (src : BroadcastSrc n)
+  -- 128-bit `src_size`:
+  -- `m = None => element_size = src_size = 128`; `m = Some m' => element_size = m'`
+  | vbroadcasti128 (m : Option Width)  (_ : AvxReg .W256) (src : AddrExpr)
+  -- 256-bit `src_size`: `m` is `element_size` in docs
+  | vbroadcasti256 (m : Width) (_ : AvxReg .W512) (src : AddrExpr)
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 inductive Instr

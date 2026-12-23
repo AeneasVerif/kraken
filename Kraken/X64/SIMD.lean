@@ -49,6 +49,10 @@ theorem LaneWidth.bits_mul_div (laneW : LaneWidth) (simdW : AvxWidth)
     laneW.bits * (simdW.bits / laneW.bits) = simdW.bits := by
   cases laneW <;> cases simdW <;> simp_all
 
+@[grind =, simp] theorem Width.toLaneWidth_bits (w : Width) :
+    w.toLaneWidth.bits = w.bits := by
+  cases w <;> rfl
+
 /-- A vector of `simdW` bits unpacked into lanes of `laneW` bits, from the lowest lane up.
 
 The lanes must be narrower than the vector: the other combinations have no values. -/
@@ -271,8 +275,20 @@ def _root_.BitVec.clmulQwords {w : AvxWidth} (a b : BitVec w.bits) (imm : BitVec
 
 Here we simply compute the pure value to be stored in `dst`.
 -/
-def _root_.BitVec.computeBroadcast {w : AvxWidth} {n : Width} (a : BitVec n.bits) : BitVec w.bits :=
-  let lns := Lanes.ofFn n.toLaneWidth w (fun _ => a.cast (by cases n <;> rfl))
-  lns.toBitVec
+def _root_.BitVec.broadcast {w : AvxWidth} (n : LaneWidth) (a : BitVec n.bits)
+  (h : n.bits ≤ w.bits := by grind) : BitVec w.bits :=
+  BitVec.ofLanes w n (fun _ => a) h
+
+-- def BitVec.computeAvxBroadcast {w n : AvxWidth} (a : BitVec n.bits) : BitVec w.bits :=
+--   match n, w with
+--   | .W128, .W128 => a
+--   | .W128, .W256 => a.append a
+--   | .W128, .W512 => let aa := a.append a; aa.append aa
+--   | .W256, .W128 => a.take 128
+--   | .W256, .W256 => a
+--   | .W256, .W512 => a.append a
+--   | .W512, .W128 => a.take 128
+--   | .W512, .W256 => a.take 256
+--   | .W512, .W512 => a
 
 end Kraken.X64

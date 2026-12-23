@@ -950,6 +950,12 @@ set_option maxHeartbeats 1000000
   | .nop => next s
   | .prefetch _ _ => next s
 
+def interpBroadcast {w : AvxWidth} {m : Nat} (n : LaneWidth)
+    (dst : AvxReg w) (load : (BitVec m → MachineData → Effects) → Effects)
+    (next : MachineData → Effects)
+    (hm : m = n.bits := by grind) (h : n.bits ≤ w.bits := by grind) : Effects :=
+  load (fun a s => next (s.setAvxReg dst (BitVec.broadcast n (a.cast hm) h)))
+
 -- AVX Operations Interpreter
 def AvxOperation.interp [Labels] [address_size : AddressSize]
   {w} (i : AvxOperation w) (p : Std.Rco Int64) (s : MachineData)
@@ -1153,9 +1159,11 @@ match i with
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       s.setAvx dst (a.clmulQwords b ((imm.interp! p).toBitVec.take 8)) p next))
-  | .vpbroadcast n dst src =>
-    src.interp s p (fun a s =>
-      s.setAvx dst a.computeBroadcast p next)
+  | .vpbroadcast n dst src => interpBroadcast n.toLaneWidth dst (src.interp s p) next
+  | .vbroadcasti128 _ dst src =>
+    interpBroadcast .W128 dst (s.loadAvx ((src.interp s.regs p).zeroExtend _) .W128) next
+  | .vbroadcasti256 _ dst src =>
+    interpBroadcast .W256 dst (s.loadAvx ((src.interp s.regs p).zeroExtend _) .W256) next
 
 @[kstep]
 def Instr.interp [Labels]
