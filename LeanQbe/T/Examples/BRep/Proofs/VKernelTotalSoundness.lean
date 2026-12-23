@@ -960,9 +960,11 @@ public theorem vkab_packed_desc_implies_stepV3SceneLiveAt
 /-- **Shared-Witness `V4a → V4b` C0 Spec Composition Theorem:**
 Threads ONE concrete `VkabShellModel sh` across Stage V4a `brep_vkab_pack_step_v3_desc` and
 Stage V4b `brep_stepv3_export`: whenever the packer succeeds (`rc = 1#64`) with a disjoint output
-buffer `region bufPtr capBv.toNat ⋆ cell64 outLenPtr oldLen ⋆ R`, the resulting post-pack heap `m1`
-directly satisfies `brepStepV3ExportSpec` for `sc := vkabShellToStepV3Scene sh stepFlags` AND
-produces exact ISO-10303-21 / WR5 / twin-involution STEP v3 bytes for THAT EXACT SAME `sh`! -/
+buffer `region bufPtr capBv.toNat ⋆ cell64 outLenPtr oldLen ⋆ R` fitting `stepV3ExportBytes sc`,
+the resulting post-pack heap `m1` directly satisfies `brepStepV3ExportSpec` for
+`sc := vkabShellToStepV3Scene sh stepFlags`, yielding `rc = 1#64 ∨ rc = 6#64` (ruling out
+`rc = 5#64`; on `rc = 1#64` exact `stepV3ExportBytes sc` with `StepV3SceneValid sc` and
+`StepV3SceneLiveAt`; on `rc = 6#64`, `¬ (StepV3SceneLiveAt descPtr sc ⋆ ...)` on `m2`). -/
 public theorem vkab_shared_witness_pack_to_stepv3_export
     {descPtr bufPtr capBv outLenPtr oldLen : BitVec 64}
     {sh : VkabShellModel} {stepFlags : Nat} {R : Mem 64 → Prop} {m1 : Mem 64}

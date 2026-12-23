@@ -54,11 +54,6 @@ open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 
 /-! ## 1. Reusable `i32` / `i64` Array, Slot, & Freeze Helpers (`vkab*`) -/
 
-public theorem vkab_wp_store64_imm {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPost} {m : Mem 64}
-    {imm : Int} {a : BitVec 64} {k : Expr Val Cont rs}
-    (hok : storeOk m i64 a) (hk : wp Γ Q X k (storeMem m i64 a (BitVec.ofInt 64 imm))) :
-    wp Γ Q X (Expr.store (t := i64) (Arg.imm imm) (Arg.var a) k) m := ⟨hok, hk⟩
-
 public theorem vkab_array64_addr_eq {p q : BitVec 64} (h : p = q) {ws : List (BitVec 64)}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (array64 p ws ⋆ R) m) : (array64 q ws ⋆ R) m :=
   h ▸ hm
@@ -106,7 +101,7 @@ public theorem vkab_pt3RoAt_of_eq {P : Mem 64 → Prop} {mR m : Mem 64}
   rcases hPt with ⟨hx, hy, hz, lx, ly, lz⟩
   exact ⟨hx, hy, hz, loadVal_frame hEq lx, loadVal_frame hEq ly, loadVal_frame hEq lz⟩
 
-public theorem vkab_array32_append (base : BitVec 64) (xs ys : List (BitVec 32)) :
+private theorem vkab_array32_append (base : BitVec 64) (xs ys : List (BitVec 32)) :
     array (t := i32) base (xs ++ ys) =
       (array (t := i32) base xs ⋆
        array (t := i32) (base + BitVec.ofNat 64 (4 * xs.length)) ys) := by
@@ -169,43 +164,6 @@ public theorem vkab_u32x8Slots_append (base : BitVec 64) (a b : Nat) :
       rw [BitVec.add_assoc]; congr 1; wnf_omega
     rw [hptr]; funext m; exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
 
-public theorem vkab_u32x8Slots_load {base : BitVec 64} {n idx fld : Nat}
-    (hidx : idx < n) (hfld : fld < 8) {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (VkabU32x8Slots base n ⋆ R) m) :
-    ∃ v : BitVec 32,
-      loadVal m i32 (base + BitVec.ofNat 64 (32 * idx) + BitVec.ofNat 64 (4 * fld)) = some v := by
-  have hn : n = idx + (1 + (n - idx - 1)) := by omega
-  rw [hn, vkab_u32x8Slots_append, vkab_u32x8Slots_append] at hm
-  simp only [VkabU32x8Slots] at hm
-  obtain ⟨m1, m2, hu, hdj, ⟨ws, hw8, hArr⟩, hRest⟩ := sep_iff.mp
-    (fperm% hm : ((fun mx => ∃ ws : List (BitVec 32), ws.length = 8 ∧
-      array (t := i32) (base + BitVec.ofNat 64 (32 * idx)) ws mx) ⋆ _) m)
-  exact ⟨ws[fld]'(by omega),
-    vkab_array32_load (i := fld) (by omega) (sep_iff.mpr ⟨m1, m2, hu, hdj, hArr, hRest⟩)⟩
-
-public theorem vkab_u32x8Slots_store {base : BitVec 64} {n idx fld : Nat}
-    (hidx : idx < n) (hfld : fld < 8) (v : BitVec 32) {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (VkabU32x8Slots base n ⋆ R) m) :
-    storeOk m i32 (base + BitVec.ofNat 64 (32 * idx) + BitVec.ofNat 64 (4 * fld)) ∧
-    (VkabU32x8Slots base n ⋆ R)
-      (storeMem m i32 (base + BitVec.ofNat 64 (32 * idx) + BitVec.ofNat 64 (4 * fld)) v) := by
-  have hn : n = idx + (1 + (n - idx - 1)) := by omega
-  rw [hn, vkab_u32x8Slots_append, vkab_u32x8Slots_append] at hm
-  simp only [VkabU32x8Slots] at hm
-  obtain ⟨m1, m2, hu, hdj, ⟨ws, hw8, hArr⟩, hRest⟩ := sep_iff.mp
-    (fperm% hm : ((fun mx => ∃ ws : List (BitVec 32), ws.length = 8 ∧
-      array (t := i32) (base + BitVec.ofNat 64 (32 * idx)) ws mx) ⋆ _) m)
-  obtain ⟨hst, hm'⟩ := vkab_array32_store (i := fld) (by omega) v
-    (sep_iff.mpr ⟨m1, m2, hu, hdj, hArr, hRest⟩)
-  refine ⟨hst, ?_⟩
-  obtain ⟨m1', m2', hu', hdj', hArr', hRest'⟩ := sep_iff.mp hm'
-  have hEx : ((fun mx => ∃ ws : List (BitVec 32), ws.length = 8 ∧
-      array (t := i32) (base + BitVec.ofNat 64 (32 * idx)) ws mx) ⋆ _) _ :=
-    sep_iff.mpr ⟨m1', m2', hu', hdj', ⟨ws.set fld v, by rw [List.length_set]; exact hw8, hArr'⟩,
-      hRest'⟩
-  rw [hn, vkab_u32x8Slots_append, vkab_u32x8Slots_append]
-  simp only [VkabU32x8Slots]; fperm hEx
-
 public theorem vkab_word64Slots_of_cell64 {p v : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (cell64 p v ⋆ R) m) : (VkabWord64Slots p 1 ⋆ R) m := by
   obtain ⟨m1, m2, hu, hdj, hC, hR⟩ := sep_iff.mp hm
@@ -213,7 +171,7 @@ public theorem vkab_word64Slots_of_cell64 {p v : BitVec 64} {R : Mem 64 → Prop
     sep_iff.mpr ⟨m1, m2, hu, hdj, ⟨v, hC⟩, hR⟩
   simp only [VkabWord64Slots]; fperm h1
 
-public theorem vkab_word64Slots_split8_eq (p : BitVec 64) :
+private theorem vkab_word64Slots_split8_eq (p : BitVec 64) :
     VkabWord64Slots p 8 =
       (VkabWord64Slots p 1 ⋆ VkabWord64Slots (p + 8#64) 1 ⋆ VkabWord64Slots (p + 16#64) 1 ⋆
        VkabWord64Slots (p + 24#64) 1 ⋆ VkabWord64Slots (p + 32#64) 1 ⋆
@@ -229,47 +187,7 @@ public theorem vkab_word64Slots_split8_eq (p : BitVec 64) :
     show (48#64 : BitVec 64) + 8#64 = 56#64 from rfl]
   exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
 
-public theorem vkab_word64Slots_store8 {p : BitVec 64} (w0 w1 w2 w3 w4 w5 w6 w7 : BitVec 64)
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (VkabWord64Slots p 8 ⋆ R) m) :
-    let m1 := storeMem m i64 p w0
-    let m2 := storeMem m1 i64 (p + 8#64) w1
-    let m3 := storeMem m2 i64 (p + 16#64) w2
-    let m4 := storeMem m3 i64 (p + 24#64) w3
-    let m5 := storeMem m4 i64 (p + 32#64) w4
-    let m6 := storeMem m5 i64 (p + 40#64) w5
-    let m7 := storeMem m6 i64 (p + 48#64) w6
-    let m8 := storeMem m7 i64 (p + 56#64) w7
-    storeOk m i64 p ∧ storeOk m1 i64 (p + 8#64) ∧ storeOk m2 i64 (p + 16#64) ∧
-    storeOk m3 i64 (p + 24#64) ∧ storeOk m4 i64 (p + 32#64) ∧ storeOk m5 i64 (p + 40#64) ∧
-    storeOk m6 i64 (p + 48#64) ∧ storeOk m7 i64 (p + 56#64) ∧
-    (array64 p [w0, w1, w2, w3, w4, w5, w6, w7] ⋆ R) m8 := by
-  rw [vkab_word64Slots_split8_eq p] at hm
-  obtain ⟨s0, hm1⟩ := vkab_word64Slots_one_store w0 (fperm% hm : (VkabWord64Slots p 1 ⋆ _) m)
-  obtain ⟨s1, hm2⟩ :=
-    vkab_word64Slots_one_store w1 (fperm% hm1 : (VkabWord64Slots (p + 8#64) 1 ⋆ _) _)
-  obtain ⟨s2, hm3⟩ :=
-    vkab_word64Slots_one_store w2 (fperm% hm2 : (VkabWord64Slots (p + 16#64) 1 ⋆ _) _)
-  obtain ⟨s3, hm4⟩ :=
-    vkab_word64Slots_one_store w3 (fperm% hm3 : (VkabWord64Slots (p + 24#64) 1 ⋆ _) _)
-  obtain ⟨s4, hm5⟩ :=
-    vkab_word64Slots_one_store w4 (fperm% hm4 : (VkabWord64Slots (p + 32#64) 1 ⋆ _) _)
-  obtain ⟨s5, hm6⟩ :=
-    vkab_word64Slots_one_store w5 (fperm% hm5 : (VkabWord64Slots (p + 40#64) 1 ⋆ _) _)
-  obtain ⟨s6, hm7⟩ :=
-    vkab_word64Slots_one_store w6 (fperm% hm6 : (VkabWord64Slots (p + 48#64) 1 ⋆ _) _)
-  obtain ⟨s7, hm8⟩ :=
-    vkab_word64Slots_one_store w7 (fperm% hm7 : (VkabWord64Slots (p + 56#64) 1 ⋆ _) _)
-  refine ⟨s0, s1, s2, s3, s4, s5, s6, s7, ?_⟩
-  simp only [array64, show (8 : BitVec 64) = 8#64 from rfl, BitVec.add_assoc,
-    show (8#64 : BitVec 64) + 8#64 = 16#64 from rfl,
-    show (16#64 : BitVec 64) + 8#64 = 24#64 from rfl,
-    show (24#64 : BitVec 64) + 8#64 = 32#64 from rfl,
-    show (32#64 : BitVec 64) + 8#64 = 40#64 from rfl,
-    show (40#64 : BitVec 64) + 8#64 = 48#64 from rfl,
-    show (48#64 : BitVec 64) + 8#64 = 56#64 from rfl]
-  fperm hm8
-
-public theorem vkab_qcsgCellArrayAt_append (base : BitVec 64) (xs ys : List QcsgCellModel) :
+private theorem vkab_qcsgCellArrayAt_append (base : BitVec 64) (xs ys : List QcsgCellModel) :
     VkabQcsgCellArrayAt base (xs ++ ys) =
       (VkabQcsgCellArrayAt base xs ⋆
        VkabQcsgCellArrayAt (base + BitVec.ofNat 64 (64 * xs.length)) ys) := by
@@ -285,7 +203,7 @@ public theorem vkab_qcsgCellArrayAt_append (base : BitVec 64) (xs ys : List Qcsg
       rw [BitVec.add_assoc]; congr 1; wnf_omega
     rw [hptr]; funext m; exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
 
-public theorem vkab_qcsgPatchArrayAt_append (base : BitVec 64) (xs ys : List QcsgFacePatchModel) :
+private theorem vkab_qcsgPatchArrayAt_append (base : BitVec 64) (xs ys : List QcsgFacePatchModel) :
     VkabQcsgPatchArrayAt base (xs ++ ys) =
       (VkabQcsgPatchArrayAt base xs ⋆
        VkabQcsgPatchArrayAt (base + BitVec.ofNat 64 (64 * xs.length)) ys) := by
@@ -302,7 +220,7 @@ public theorem vkab_qcsgPatchArrayAt_append (base : BitVec 64) (xs ys : List Qcs
       rw [BitVec.add_assoc]; congr 1; wnf_omega
     rw [hptr]; funext m; exact propext ⟨fun h => by fperm h, fun h => by fperm h⟩
 
-public theorem vkab_qcsgOutFaceArrayAt_append (base : BitVec 64) (xs ys : List QcsgOutFaceModel) :
+private theorem vkab_qcsgOutFaceArrayAt_append (base : BitVec 64) (xs ys : List QcsgOutFaceModel) :
     VkabQcsgOutFaceArrayAt base (xs ++ ys) =
       (VkabQcsgOutFaceArrayAt base xs ⋆
        VkabQcsgOutFaceArrayAt (base + BitVec.ofNat 64 (64 * xs.length)) ys) := by
@@ -1261,6 +1179,20 @@ private theorem vkab_fast_pat_contra {solA solB : VkabSolidDescModel}
       rwa [vkab_bv64_ofNat_toNat hCp64, vkab_bv64_ofNat_toNat hCn64] at this)
   · have := (hV.2.2.2.2.2.2.2.2.2.2.2 f.toNat hfLt).2.2.2.2.2.1
     rw [vkab_bv64_ofNat_toNat hS64, vkab_bv64_ofNat_toNat hNS64] at h0; omega
+
+#assert_std3 vkab_array64_addr_eq
+#assert_std3 vkab_bv64_eq_ofNat
+#assert_std3 vkab_thaw_eq
+#assert_std3 vkab_load64_of_eq
+#assert_std3 vkab_load32_of_eq
+#assert_std3 vkab_solidDescRoAt_of_eq
+#assert_std3 vkab_pt3RoAt_of_eq
+#assert_std3 vkab_array32_load
+#assert_std3 vkab_array32_store
+#assert_std3 vkab_u32x8Slots_append
+#assert_std3 vkab_word64Slots_of_cell64
+#assert_std3 vkab_bv64_ne0_contra
+#assert_std3 vkab_bv64_lt_contra
 
 /-- 16. `brep_vkab_fast_build_cells_and_walls`: Fast-Path 3-cell complex & wall canceller. -/
 public theorem vkab_fast_build_cells_and_walls_wp (Γ : Env)

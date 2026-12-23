@@ -27,17 +27,21 @@ Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0 sorry`, `0 unsafe`, `
 2. Lifts full arbitrary pointer-graph flagship contracts directly to closed host-free Intel XED
    `stepB` / `byteStep1` / `ByteSteps` machine-code soundness theorems:
    * `vkStepV3_x64_export_sound_and_complete`: observed x86-64 `ByteSteps` run of
-     `brep_stepv3_export` returning `rax = 1#64` emits exact `stepV3ExportBytes sc` satisfying
-     full `brep_stepv3_export_soundness` (ISO-10303-21, AP214/AP242, sorted complex entities,
-     `< 2^31` IDs, AIC 514 `WR5` voids, watertight twin involution, `CReal` cone `< cPi / 2`,
-     non-spindle torus).
+     `brep_stepv3_export` establishes full tri-branch anti-stub return-code completeness
+     (`rax ∈ {1, 5, 6}`, exact `rc = 1#64` / `5#64` / `6#64` branches, and full `iff` completeness
+     under `StepV3ScenePtrsOk` via `brep_stepv3_export_complete`); on `rax = 1#64`, certifies
+     `StepV3SceneValid sc` (yielding full `brep_stepv3_export_soundness`), exact
+     `stepV3ExportBytes sc` in `bufPtr`, ISO-10303-21 framing, AIC 514 `WR5`, `CReal` cone
+     `< cPi / 2`, and non-spindle torus.
    * `vkAb_x64_classify_csg_sound_set3`: observed x86-64 `ByteSteps` run of
      `brep_vkab_classify_point_csg` returning `rax = 1#64` writes `cls` directly certifying
      `vkabSolidSet3 sol p` (`INSIDE`) / `¬ vkabSolidSet3 sol p` (`OUTSIDE`).
    * `vkAb_x64_pack_then_stepv3_sound`: **SHARED-WITNESS** two-binary machine-code composition
      taking ONE concrete `VkabShellModel sh`: observed x86-64 `ByteSteps` run of
      `brep_vkab_pack_step_v3_desc` on `brepVkAbImg` followed by observed x86-64 `ByteSteps` run of
-     `brep_stepv3_export` on `brepStepV3Img` emits exact valid STEP v3 bytes for THAT SAME `sh`!
+     `brep_stepv3_export` on `brepStepV3Img` certifies `VkabShellWatertight sh`,
+     `VkabShellConesOk sh`, `StepV3SceneValid sc` (whence full `brep_stepv3_export_soundness`),
+     `StepV3Wr5Valid`, and exact `stepV3ExportBytes sc` in `st2.data.dmem` for THAT SAME `sh`!
    * `vkPoly_x64_shell_wf_and_vol6_sound`: observed x86-64 `ByteSteps` runs of
      `brep_vk_check_shell_wf` and `brep_vk_shell_signed_vol6` on `brepVKernelPolyImg` certify
      `VkPolyShellWf sh` and exact 128-bit Green-Gauss `6 * Vol`.
@@ -298,12 +302,20 @@ private theorem x64_exists_init_4096 (payload : List UInt8)
 
 public section
 
-/-- **Flagship SysV x86-64 STEP v3 Export `ByteSteps` Soundness (`brepStepV3Img`):**
-An observed Intel XED `ByteSteps` run of `brep_stepv3_export` returning `rax = 1#64` writes exact
-`stepV3ExportBytes sc` into `bufPtr`, writes exact length to `outLenPtr`, certifies
-`StepV3SceneValid sc`, AND establishes full `brep_stepv3_export_soundness` (ISO-10303-21,
-AP214/AP242, sorted complex entities, `< 2^31` IDs, AIC 514 `WR5` voids, watertight twin
-involution, `CReal` cone `< cPi / 2`, and non-spindle torus)! -/
+/-- **Flagship SysV x86-64 STEP v3 Export `ByteSteps` Soundness & Anti-Stub Completeness
+(`brepStepV3Img`):**
+For ANY observed Intel XED `ByteSteps` run of `brep_stepv3_export` (with NO assumption on `rax`),
+certifies full tri-branch return-code behavior (`rax ∈ {1, 5, 6}`):
+* `rax = 1#64`: writes exact `stepV3ExportBytes sc` into `bufPtr` and exact length to `outLenPtr`,
+  certifies `StepV3SceneValid sc` (from which all `brep_stepv3_export_soundness` properties follow,
+  including explicit ISO-10303-21 framing, AIC 514 `WR5`, `CReal` cone `< cPi / 2`, and
+  non-spindle torus below);
+* `rax = 5#64`: proves `stepV3MaxCap < cap` or `StepV3SceneValid sc ∧ cap < out.length`, zeroing
+  `*outLenPtr` and preserving `StepV3SceneAt ⋆ R_scene`;
+* `rax = 6#64`: proves `cap ≤ stepV3MaxCap ∧ (¬ StepV3SceneValid sc ∨ ¬ StepV3ScenePtrsOk ...)`,
+  zeroing `*outLenPtr` and preserving `StepV3SceneAt ⋆ R_scene`;
+* Under `StepV3ScenePtrsOk descPtr sc st'.data.dmem`, delivers `brep_stepv3_export_complete`
+  anti-stub `iff` characterizations for `rax = 1#64`, `5#64`, and `6#64`! -/
 theorem vkStepV3_x64_export_sound_and_complete
     {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {st' : _root_.MachineState}
     {descPtr bufPtr capBv outLenPtr oldLen : BitVec 64}
@@ -320,29 +332,54 @@ theorem vkStepV3_x64_export_sound_and_complete
         StepV3SceneAt descPtr sc ⋆ R_scene) ⋆
       x64BenchAbi.entryFrame s ra 2048 ⋆ R_caller)
     (hsteps : ByteSteps brepStepV3Img baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st')
-    (hpc : st'.pc = ra) (hOk : st'.data.regs.get64 .rax = 1#64) :
-    StepV3SceneValid sc ∧ capBv.toNat ≤ stepV3MaxCap ∧
-    (stepV3ExportBytes sc).length ≤ capBv.toNat ∧
-    (st'.data.dmem =⋆
-      (bytes bufPtr (stepV3ExportBytes sc) ⋆
-        region (bufPtr + BitVec.ofNat 64 (stepV3ExportBytes sc).length)
-          (capBv.toNat - (stepV3ExportBytes sc).length) ⋆
-        cell64 outLenPtr (BitVec.ofNat 64 (stepV3ExportBytes sc).length) ⋆
-        StepV3SceneLiveAt descPtr sc ⋆ R_scene) ⋆
-      x64BenchAbi.exitFrame s 2048 ⋆ R_caller) ∧
-    (let out := stepV3ExportBytes sc
-     ((∃ suf, out = stepV3AsciiBytes "ISO-10303-21;\nHEADER;\n" ++ suf) ∧
-      (∃ pre, out = pre ++ stepV3AsciiBytes "ENDSEC;\nEND-ISO-10303-21;\n") ∧
-      (∃ pre suf, out = pre ++ stepV3AbsrSdrBytes sc ++ suf)) ∧
-     StepV3Wr5Valid sc (stepV3CanonicalSolidEnv sc) ∧
-     (∀ f (hf : f < sc.faces.length),
-       let fc := sc.faces[f]'hf
-       (fc.surfKind = stepV3SurfCone →
-         (0 : CReal) < stepV3NatCReal sc.flags fc.rMinorS ∧
-         stepV3NatCReal sc.flags fc.rMinorS < cPi / (2 : CReal)) ∧
-       (fc.surfKind = stepV3SurfTorus →
-         (0 : Rat) < stepV3NatRat sc.flags fc.rMinorS ∧
-         stepV3NatRat sc.flags fc.rMinorS < stepV3NatRat sc.flags fc.rMajorS))) := by
+    (hpc : st'.pc = ra) :
+    let rc := st'.data.regs.get64 .rax
+    (rc = 1#64 ∨ rc = 5#64 ∨ rc = 6#64) ∧
+    (rc = 1#64 →
+      StepV3SceneValid sc ∧ capBv.toNat ≤ stepV3MaxCap ∧
+      (stepV3ExportBytes sc).length ≤ capBv.toNat ∧
+      (st'.data.dmem =⋆
+        (bytes bufPtr (stepV3ExportBytes sc) ⋆
+          region (bufPtr + BitVec.ofNat 64 (stepV3ExportBytes sc).length)
+            (capBv.toNat - (stepV3ExportBytes sc).length) ⋆
+          cell64 outLenPtr (BitVec.ofNat 64 (stepV3ExportBytes sc).length) ⋆
+          StepV3SceneLiveAt descPtr sc ⋆ R_scene) ⋆
+        x64BenchAbi.exitFrame s 2048 ⋆ R_caller) ∧
+      (let out := stepV3ExportBytes sc
+       ((∃ suf, out = stepV3AsciiBytes "ISO-10303-21;\nHEADER;\n" ++ suf) ∧
+        (∃ pre, out = pre ++ stepV3AsciiBytes "ENDSEC;\nEND-ISO-10303-21;\n") ∧
+        (∃ pre suf, out = pre ++ stepV3AbsrSdrBytes sc ++ suf)) ∧
+       StepV3Wr5Valid sc (stepV3CanonicalSolidEnv sc) ∧
+       (∀ f (hf : f < sc.faces.length),
+         let fc := sc.faces[f]'hf
+         (fc.surfKind = stepV3SurfCone →
+           (0 : CReal) < stepV3NatCReal sc.flags fc.rMinorS ∧
+           stepV3NatCReal sc.flags fc.rMinorS < cPi / (2 : CReal)) ∧
+         (fc.surfKind = stepV3SurfTorus →
+           (0 : Rat) < stepV3NatRat sc.flags fc.rMinorS ∧
+           stepV3NatRat sc.flags fc.rMinorS < stepV3NatRat sc.flags fc.rMajorS)))) ∧
+    (rc = 5#64 →
+      (stepV3MaxCap < capBv.toNat ∨
+        (StepV3SceneValid sc ∧ capBv.toNat < (stepV3ExportBytes sc).length)) ∧
+      (st'.data.dmem =⋆
+        (region bufPtr capBv.toNat ⋆ cell64 outLenPtr 0#64 ⋆
+          StepV3SceneAt descPtr sc ⋆ R_scene) ⋆
+        x64BenchAbi.exitFrame s 2048 ⋆ R_caller)) ∧
+    (rc = 6#64 →
+      capBv.toNat ≤ stepV3MaxCap ∧
+      (¬ StepV3SceneValid sc ∨ ¬ StepV3ScenePtrsOk descPtr sc st'.data.dmem) ∧
+      (st'.data.dmem =⋆
+        (region bufPtr capBv.toNat ⋆ cell64 outLenPtr 0#64 ⋆
+          StepV3SceneAt descPtr sc ⋆ R_scene) ⋆
+        x64BenchAbi.exitFrame s 2048 ⋆ R_caller)) ∧
+    (StepV3ScenePtrsOk descPtr sc st'.data.dmem →
+      (rc = 1#64 ↔ StepV3SceneValid sc ∧ capBv.toNat ≤ stepV3MaxCap ∧
+        (stepV3ExportBytes sc).length ≤ capBv.toNat) ∧
+      (rc = 6#64 ↔ capBv.toNat ≤ stepV3MaxCap ∧ ¬ StepV3SceneValid sc) ∧
+      (StepV3SceneValid sc ∧ capBv.toNat ≤ stepV3MaxCap →
+        rc ≠ 6#64 ∧
+        (rc = 1#64 ↔ (stepV3ExportBytes sc).length ≤ capBv.toNat) ∧
+        (rc = 5#64 ↔ capBv.toNat < (stepV3ExportBytes sc).length))) := by
   have hmemFn : (⟨"brep_stepv3_export", nativeSig vkStepV3ExportNativeArgs, [i64],
       brep_stepv3_export.body⟩ : Fn) ∈ brepStepExportV3Unit.mod.fns := by
     change brep_stepv3_export ∈ brepStepExportV3Mod.fns
@@ -359,11 +396,50 @@ theorem vkStepV3_x64_export_sound_and_complete
   have hPost := byte_eventually_sound_at_ra hra
     (eventually_weaken _ _ _ _ (fun st h => ⟨h.1, h.2.2.2⟩) hev) hsteps hpc
   obtain ⟨m12, mR, huR, hdjR, h12, hmR⟩ := sep_iff.mp hPost
-  obtain ⟨m1, mE, huE, hdjE, ⟨_, h1, _, _⟩, hmE⟩ := sep_iff.mp h12
+  obtain ⟨m1, mE, huE, hdjE, ⟨hRng, h1, h5, h6⟩, hmE⟩ := sep_iff.mp h12
+  have hLift : ∀ {P : Mem 64 → Prop}, P m1 →
+      (P ⋆ x64BenchAbi.exitFrame s 2048 ⋆ R_caller) st'.data.dmem := fun hP =>
+    sep_iff.mpr ⟨m12, mR, huR, hdjR, sep_iff.mpr ⟨m1, mE, huE, hdjE, hP, hmE⟩, hmR⟩
+  have hSub1 : (Eq m1 ⋆ (x64BenchAbi.exitFrame s 2048 ⋆ R_caller)) st'.data.dmem :=
+    sep_cast (hLift (P := Eq m1) rfl) (sep_assoc _ _ _)
+  have h6' : st'.data.regs.get64 .rax = 6#64 →
+      capBv.toNat ≤ stepV3MaxCap ∧
+      (¬ StepV3SceneValid sc ∨ ¬ StepV3ScenePtrsOk descPtr sc st'.data.dmem) ∧
+      (st'.data.dmem =⋆
+        (region bufPtr capBv.toNat ⋆ cell64 outLenPtr 0#64 ⋆
+          StepV3SceneAt descPtr sc ⋆ R_scene) ⋆
+        x64BenchAbi.exitFrame s 2048 ⋆ R_caller) := by
+    intro hEq6
+    obtain ⟨hCap, hDisj, hM6⟩ := h6 hEq6
+    refine ⟨hCap, ?_, hLift hM6⟩
+    rcases hDisj with hNV | hNL
+    · exact Or.inl hNV
+    · refine Or.inr fun hPtrs => hNL ?_
+      have hM6Re : (StepV3SceneAt descPtr sc ⋆
+          (region bufPtr capBv.toNat ⋆ cell64 outLenPtr 0#64 ⋆ R_scene)) m1 := by
+        have hEq : (((region bufPtr capBv.toNat ⋆ cell64 outLenPtr 0#64) ⋆
+            StepV3SceneAt descPtr sc) ⋆ R_scene) =
+            (StepV3SceneAt descPtr sc ⋆
+              ((region bufPtr capBv.toNat ⋆ cell64 outLenPtr 0#64) ⋆ R_scene)) := by
+          rw [sep_comm (region bufPtr capBv.toNat ⋆ cell64 outLenPtr 0#64), sep_assoc]
+        exact sep_cast hM6 hEq
+      obtain ⟨mSc, mRest, huS, hdjS, hAtSc, hRestSc⟩ := sep_iff.mp hM6Re
+      have hSubSc : (Eq mSc ⋆ (Eq mRest ⋆
+          (x64BenchAbi.exitFrame s 2048 ⋆ R_caller))) st'.data.dmem := by
+        have h1' : ((Eq mSc ⋆ Eq mRest) ⋆
+            (x64BenchAbi.exitFrame s 2048 ⋆ R_caller)) st'.data.dmem :=
+          sep_mono (fun _ heq => heq ▸ sep_iff.mpr ⟨mSc, mRest, huS, hdjS, rfl, rfl⟩) hSub1
+        exact sep_cast h1' (sep_assoc _ _ _)
+      exact sep_iff.mpr ⟨mSc, mRest, huS, hdjS,
+        vk_stepV3_liveAt_of_ptrsOk_super hSubSc hAtSc hPtrs, hRestSc⟩
+  refine ⟨hRng, fun hOk => ?_, fun hEq5 => let ⟨hBad, hM5⟩ := h5 hEq5; ⟨hBad, hLift hM5⟩,
+    h6', fun hPtrs => brep_stepv3_export_complete hRng
+      (fun h => let ⟨hV, hC, hL, _⟩ := h1 h; ⟨hV, hC, hL⟩)
+      (fun h => (h5 h).1)
+      (fun h => let ⟨hC, hD, _⟩ := h6' h; ⟨hC, hD.resolve_right (fun hnp => hnp hPtrs)⟩)⟩
   obtain ⟨hV, hCap, hLen, hM1⟩ := h1 hOk
   have hS := brep_stepv3_export_soundness hV
-  refine ⟨hV, hCap, hLen,
-    sep_iff.mpr ⟨m12, mR, huR, hdjR, sep_iff.mpr ⟨m1, mE, huE, hdjE, hM1, hmE⟩, hmR⟩,
+  exact ⟨hV, hCap, hLen, hLift hM1,
     ⟨hS.1.1, hS.1.2.1, hS.1.2.2.2.2⟩, hS.2.2.2.1.1, fun f hf =>
       ⟨(hS.2.2.2.2.2.2.2.2.1 f hf).2.2.1, (hS.2.2.2.2.2.2.2.2.1 f hf).2.2.2⟩⟩
 
@@ -428,10 +504,10 @@ theorem vkAb_x64_classify_csg_sound_set3
 Takes ONE concrete `VkabShellModel sh` and composes TWO observed host-free Intel XED `ByteSteps`
 runs across `brepVkAbImg` (`brep_vkab_pack_step_v3_desc`) and `brepStepV3Img`
 (`brep_stepv3_export`), threading the packed `BrepStepV3Desc` memory DIRECTLY from `st1.data.dmem`
-into `s1.dmem` via `vkab_packed_desc_implies_stepV3SceneLiveAt` to certify that `st2.data.dmem`
-holds exact valid ISO-10303-21 / WR5 / twin-involution / `CReal` cone `< cPi / 2` / non-spindle
-torus STEP v3 bytes `stepV3ExportBytes (vkabShellToStepV3Scene sh stepFlags.toNat)` for THAT
-EXACT SAME `sh`! -/
+into `s1.dmem` via `vkab_packed_desc_implies_stepV3SceneLiveAt` to certify `VkabShellWatertight sh`,
+`VkabShellConesOk sh`, `StepV3SceneValid sc` (yielding full `brep_stepv3_export_soundness`),
+`StepV3Wr5Valid`, and exact `stepV3ExportBytes (vkabShellToStepV3Scene sh stepFlags.toNat)` in
+`st2.data.dmem` for THAT EXACT SAME `sh`! -/
 theorem vkAb_x64_pack_then_stepv3_sound
     {baseAb baseV3 ra0 ra1 : Int64} {offPack offExp : Nat}
     {s0 s1 : _root_.MachineData} {st1 st2 : _root_.MachineState}
@@ -517,8 +593,9 @@ theorem vkAb_x64_pack_then_stepv3_sound
       exact sep_cast hL hEq
     exact sep_iff.mpr ⟨m12, mR, huR, hdjR, sep_iff.mpr ⟨m1, mE, huE, hdjE, hAt, hmE⟩, hmR⟩
   have hS1Mem := hChainHeap _ hSt1Mem
-  obtain ⟨hV, _, _, hM2, _, hWr5, _⟩ := vkStepV3_x64_export_sound_and_complete hfitV3 hentExp hra1
-    hEArg0 hEArg1 hEArg2 hEArg3 hstack1 hOutNe hdNe hBufNe hS1Mem hsteps2 hpc2 hOk2
+  obtain ⟨_, hExp1, _, _, _⟩ := vkStepV3_x64_export_sound_and_complete hfitV3 hentExp hra1
+    hEArg0 hEArg1 hEArg2 hEArg3 hstack1 hOutNe hdNe hBufNe hS1Mem hsteps2 hpc2
+  obtain ⟨hV, _, _, hM2, _, hWr5, _⟩ := hExp1 hOk2
   exact ⟨hWt, hCones, hV, hM2, hWr5⟩
 
 /-- **Flagship SysV x86-64 Polyhedral Kernel `ByteSteps` Soundness (`brepVKernelPolyImg`):**

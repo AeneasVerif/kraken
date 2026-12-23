@@ -25,9 +25,13 @@ import Init.Omega
 
 Zero ISA imports, `<= std3`, `0 sorry`, `100% #assert_std3` bridges ready for closed host-free
 dual-arch (`Amd64` + `Arm64`) `byteSem` / `ByteSteps` machine-code lifting:
-1. **Flat-Buffer `QbeCallSpec`s** (for `Real.lift (by decide)` to `CodeImage.Spec byteSem`):
-   * `vkAbCheckSurf_callSpec` (`brep_vkab_check_surf` -> `rc = 1#64 ↔ VkabSurfValid s`)
-   * `vkAbEvalSurfSign_callSpec` (`brep_vkab_eval_surf_sign` -> exact `vkabSurfEvalSign` + `Set3`)
+1. **Flat-Buffer `QbeCallSpec`s** (for `Real.lift (by decide)` to `CodeImage.Spec byteSem`; note
+   that `QbeCallSpec` quantifies over any `ArenaNoWrap` input pointer including `p0 = 0#64`, so
+   NULL-guarded entrypoints prove fail-closed soundness on `rc` while non-NULL `ByteSteps` lifts
+   below give full `iff` completeness):
+   * `vkAbCheckSurf_callSpec` (`brep_vkab_check_surf` -> `rc ∈ {1, 3} ∧ (rc = 1 → VkabSurfValid s)`)
+   * `vkAbEvalSurfSign_callSpec` (`brep_vkab_eval_surf_sign` -> on `rc ≠ vkabEvalErr`, exact
+     `vkabSurfEvalSign` + `vkab_surf_eval_sign_exact_set3` over `CReal³`; `¬ ok → rc = vkabEvalErr`)
    * `vkStepV3CheckAx2_callSpec` (`brep_stepv3_check_ax2` -> `rc = 1#64 ↔ StepV3FrameValid fr`)
    * `vkPolyGcdU64_callSpec` (`brep_vk_gcd_u64` -> exact `vkPolyGcdNat`)
    * `vkPolyOrient2d_callSpec` (`brep_vk_orient2d` -> exact `vkPolyOrient2d`)
@@ -331,8 +335,15 @@ def vkAbEvalSurfSignPost (px py pz inw : UInt64) : NativePost := fun ins obs =>
       vkabInCoord px.toBitVec.toInt ∧ vkabInCoord py.toBitVec.toInt ∧
       vkabInCoord pz.toBitVec.toInt
     (obs.rc ≠ BitVec.ofInt 64 vkabEvalErr →
-      ok ∧ obs.rc = BitVec.ofInt 64
-        (vkabSurfEvalSign s px.toBitVec.toInt py.toBitVec.toInt pz.toBitVec.toInt inw.toNat)) ∧
+      ok ∧
+      let sg := vkabSurfEvalSign s px.toBitVec.toInt py.toBitVec.toInt
+        pz.toBitVec.toInt inw.toNat
+      let p : Pt3 := (CReal.ofRat (px.toBitVec.toInt : Rat),
+        CReal.ofRat (py.toBitVec.toInt : Rat), CReal.ofRat (pz.toBitVec.toInt : Rat))
+      obs.rc = BitVec.ofInt 64 sg ∧
+      (sg = -1 → vkabSurfHalfSet3 s inw.toNat p ∧ vkabSurfEvalReal s p ≠ 0) ∧
+      (sg = 0 → vkabSurfEvalReal s p = 0) ∧
+      (sg = 1 → ¬ vkabSurfHalfSet3 s inw.toNat p)) ∧
     (¬ ok → obs.rc = BitVec.ofInt 64 vkabEvalErr)
 
 abbrev vkStepV3CheckAx2Abi : NativeAbi := vkOneRoPtrAbi
@@ -448,7 +459,9 @@ theorem vkAbEvalSurfSign_callSpec (px py pz inw : UInt64) :
           by_cases hC : inw.toNat ≤ 1 ∧ VkabSurfValid s ∧
               vkabInCoord px.toBitVec.toInt ∧ vkabInCoord py.toBitVec.toInt ∧
               vkabInCoord pz.toBitVec.toInt
-          · exact ⟨hC, hOk hC⟩
+          · have hSet := vkab_surf_eval_sign_exact_set3 s px.toBitVec.toInt py.toBitVec.toInt
+              pz.toBitVec.toInt inw.toNat hC.1
+            exact ⟨hC, hOk hC, hSet.1, hSet.2.1, hSet.2.2⟩
           · exact absurd (hNo hC) hNe, hNo⟩⟩)
 
 /-- 3. Arch-free `QbeCallSpec` for `brep_stepv3_check_ax2` (`NativeBRepStepExportV3`). -/
@@ -936,6 +949,29 @@ theorem witVkAbClassifyCsg_nativeSpec_ok (base : BitVec 64)
           (vkab_classify_point_csg_sound witVkAbSol_valid witVkAbPt).1
             witVkAbClassify_eq_inside⟩⟩))
 
+/-- Upgrade `StepV3SceneAt descPtr sc mSc` to `StepV3SceneLiveAt descPtr sc mSc` whenever the
+enclosing machine memory `mFull` satisfies `StepV3ScenePtrsOk descPtr sc mFull`. -/
+theorem vk_stepV3_liveAt_of_ptrsOk_super {descPtr : BitVec 64} {sc : StepV3SceneModel}
+    {mSc mFull : Mem 64} {R' : Mem 64 → Prop}
+    (hSub : (Eq mSc ⋆ R') mFull) (hAt : StepV3SceneAt descPtr sc mSc)
+    (hPtrs : StepV3ScenePtrsOk descPtr sc mFull) :
+    StepV3SceneLiveAt descPtr sc mSc := by
+  refine ⟨hAt, ?_⟩
+  rcases hAt with ⟨_, _, _, _, _, _, _, _, _, _, _, _,
+    vP, cP, kP, p2P, pcP, eP, hP, lP, fP, shP, solP,
+    lv, _, lc, _, lk, _, lp2, _, lpc, _, le, _, lh, _, ll, _, lf, _, lsh, _, lsol, _, _, _⟩
+  rcases hPtrs with ⟨vP', cP', kP', p2P', pcP', eP', hP', lP', fP', shP', solP',
+    lv', hv', lc', hc', lk', hk', lp2', hp2', lpc', hpc', le', he', lh', hh', ll', hl',
+    lf', hf', lsh', hsh', lsol', hsol'⟩
+  have eqOf : ∀ {a p q : BitVec 64}, loadVal mSc i64 a = some p →
+      loadVal mFull i64 a = some q → p = q := fun h1 h2 =>
+    Option.some.inj ((loadVal_frame hSub h1).symm.trans h2)
+  exact ⟨vP, cP, kP, p2P, pcP, eP, hP, lP, fP, shP, solP,
+    lv, eqOf lv lv' ▸ hv', lc, eqOf lc lc' ▸ hc', lk, eqOf lk lk' ▸ hk',
+    lp2, eqOf lp2 lp2' ▸ hp2', lpc, eqOf lpc lpc' ▸ hpc', le, eqOf le le' ▸ he',
+    lh, eqOf lh lh' ▸ hh', ll, eqOf ll ll' ▸ hl', lf, eqOf lf lf' ▸ hf',
+    lsh, eqOf lsh lsh' ▸ hsh', lsol, eqOf lsol lsol' ▸ hsol'⟩
+
 end
 
 /-! ## 6. 100% `#assert_std3` Compile-Time Axiom Guards -/
@@ -957,5 +993,6 @@ end
 #assert_std3 witStepV3Ax2Payload_length
 #assert_std3 witStepV3Ax2Payload_decode
 #assert_std3 witVkAbClassifyCsg_nativeSpec_ok
+#assert_std3 vk_stepV3_liveAt_of_ptrsOk_super
 
 end LeanQbe.T.Examples.BRep.Proofs
