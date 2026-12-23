@@ -1,6 +1,7 @@
 module
 
 public import KrakenSDM.Proofs.Bmi2
+public import KrakenSDM.Proofs.Bextr
 public import KrakenSDM.Proofs.BitCount
 import all Kraken.Mem
 
@@ -247,17 +248,6 @@ def blsTail (op : Bls) (w : Width) (d : Reg64) (nip : BitVec 64) (a : Bits) : M 
 def blsS (op : Bls) (w : Width) (d : Reg64) (a : BitVec w.bits) (σ : St) (nip : BitVec 64) (f : StatusFlags) : St :=
   { regPost w d (op.bv a) σ nip with rflags := setFlags σ.rflags (op.fl f a) }
 
-/-- The spec's two `UNSPECIFIED` flags, AF and PF, range over `StatusFlags` (`picks4`). -/
-theorem picks2 {α} (r : StatusFlags → α) (c0 z0 s0 : Bool)
-    (hr : ∀ f : StatusFlags, r f = r ⟨c0, f.pf, f.af, z0, s0, false⟩) :
-    (Outcome.choose 1 fun af => .choose 1 fun p =>
-      .ok (r ⟨c0, p.getLsbD 0, af.getLsbD 0, z0, s0, false⟩)).PicksAll r := by
-  intro P
-  refine ⟨fun h f => ?_, fun h af p => h _⟩
-  have := h (BitVec.ofBool f.af) (BitVec.ofBool f.pf)
-  simp only [Outcome.All, BitVec.getLsbD_ofBool, decide_true, Bool.true_and] at this
-  rw [hr]; exact this
-
 theorem blsTail_run (op : Bls) (w : Width) (hw : Wide w) (d : Reg64) (σ : St) (h : Inv σ) (nip : BitVec 64)
     (a : BitVec w.bits) :
     ((blsTail op w d nip ⟨w.bits, a⟩).run (resetStep σ)).PicksAll (fun f => ((), blsS op w d a σ nip f)) := by
@@ -265,7 +255,7 @@ theorem blsTail_run (op : Bls) (w : Width) (hw : Wide w) (d : Reg64) (σ : St) (
   have hW : ∀ τ : St, τ.efer = σ.efer → τ.cs = σ.cs → ∀ v : BitVec w.bits,
       (Write_GPR (idx d) ⟨w.bits, v⟩).run τ = .ok ((), { τ with gpr := update τ.gpr d.fin (wr w (τ.gpr d.fin) v) }) :=
     fun τ h1 h2 v => Write_GPR_run_w τ (h1 ▸ hlma) (h2 ▸ hcs) d w hw v
-  refine PicksAll.congr ?_ (picks2 _ (op.cf a) (op.zf a) (op.bv a).msb (fun f => rfl))
+  refine PicksAll.congr ?_ (picks2 _ (op.cf a) (op.zf a) (op.bv a).msb false (fun f => rfl))
   simp only [blsTail, run_bind, Outcome.bind, run_Next_IP_write, op.instr_run w.bits hw.pos, Outcome.bind_choose]
   simp only [Outcome.bind, hW, run_Branch_Taken, resetStep, Bool.false_eq_true, ite_false, run_bind,
     run_Next_IP, run_RIP_write]
@@ -399,11 +389,6 @@ theorem encode_bls_rr (op : Bls) (w : Width) (d s : Reg64) (choice : Nat) (val :
 theorem bls_feature (op : Bls) {a : Width} (w : Width) (d : Reg w) (src : RegOrMem w) :
     ∀ F : Features, (Instr.regular a w (op.op d src)).features ≤ F → ∀ σ, Inv σ F → σ.cpuidBmi1 = true :=
   fun _ hF _ h => h.bmi1 (hF.2.2.2.2.1 (by cases op <;> rfl))
-
-theorem runsAs_vex (i : Instr)
-    (hl : ∀ [Labels] (p : Std.Rco Int64) (choice : Nat) (e : Enc), encode i choice (·.interp! p) = some e →
-      VexLayout e) : ∀ [Labels], RunsAs Sdm.runAtV i :=
-  fun p choice e he σ hσ hp hrip => Sdm.run_eq_vex e p σ hσ hp hrip (hl p choice e he)
 
 /-- Kraken's operation `op` into `d` of `s` matches Intel's spec at 32 and 64 bits, any registers. -/
 theorem bls_rr_matches (op : Bls) (w : Width) (d s : Reg64) :
