@@ -208,6 +208,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.KernelV3HighFuel
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.KernelV3Opaque
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.KernelV4
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.KernelV4Deep
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.KernelV4Repo
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.KissatWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.MutationTest
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinCb
