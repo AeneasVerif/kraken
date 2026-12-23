@@ -60,6 +60,13 @@ name = "KrakenASL"
 srcDir = "bugfinders"
 globs = ["KrakenASL.+"]
 
+# The headline stated with `sorry`, judged against `KrakenASL.Proofs.Headline` by
+# `lake comparator --config bugfinders/KrakenASL/comparator.json` (`bugfinders/KrakenASL/README.md`).
+# Its own library so that `lake build KrakenASL` does not build it; nothing imports it.
+[[lean_lib]]
+name = "KrakenASLChallenge"
+srcDir = "bugfinders"
+
 # An executable finds its root through its own `srcDir`, not the library's.
 [[lean_exe]]
 name = "kraken_asl_run"

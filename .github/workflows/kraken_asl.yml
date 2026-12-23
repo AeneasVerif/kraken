@@ -14,6 +14,7 @@ on:
   pull_request:
     paths:
       - "bugfinders/KrakenASL/**"
+      - "bugfinders/KrakenASLChallenge.lean"
       - ".github/workflows/kraken_asl.yml"
 
 permissions:
@@ -93,6 +94,16 @@ jobs:
           lake env lean /tmp/recaxioms.lean | tee /tmp/recaxioms.txt
           test "$(grep -c -E "depends on axioms: \[propext, Classical.choice, Quot.sound\]$" /tmp/recaxioms.txt)" = 3
           test "$(wc -l < /tmp/recaxioms.txt)" = 3
+      # The headline against the statement in bugfinders/KrakenASLChallenge.lean
+      # (bugfinders/KrakenASL/README.md, "Checking the headline independently"). Comparator
+      # sandboxes with bwrap, which needs unprivileged user namespaces; Ubuntu 24.04 restricts them
+      # through AppArmor.
+      - name: Install bubblewrap and allow unprivileged user namespaces
+        run: |
+          sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: The headline against its challenge (lake comparator)
+        run: lake comparator --config bugfinders/KrakenASL/comparator.json
       # Several seeds: a single seed missed a lowering bug (ASL_FINDINGS.md, finding 15).
       - name: Translation against aslref (class functions, then through the step glue)
         run: |
