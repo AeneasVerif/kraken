@@ -1005,6 +1005,9 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV3SafeOpaqueWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV3SafeOpaqueWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV4Mutual2IndSem
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV4Mutual2IndWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV4Mutual2IndWpPos
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV4Mutual2IndWpTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV4Mutual2IndWpWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivWaveDCtxWfBind
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivWaveDCtxWfDefEq
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivWaveDCtxWfWhnf
