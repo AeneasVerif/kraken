@@ -954,7 +954,7 @@ private theorem v2Obs_declOneCtor_step {Γc : Env}
       ⟨⟨c0.name, lps, c0.type⟩, lkIt.name, cidx.toNat, nparams.toNat, (arity - nparams).toNat,
         false⟩,
       v2IndTcSliceMem st rt pool envRaw stRaw lh ln te H5 ext envData td (Ffull nAdd added),
-      if hc0z : cv0 = 0#64 then Or.inl hc0z else Or.inr (hCv0 hc0z),
+      if hc0z : cv0 = 0#64 then Or.inl hc0z else Or.inr (hCv0 hc0z).1,
       hInv6b, hPre5.2.2.2.2.2.2.2.2.2.2.1, hm6, fun H7 m7 hLe67 hInv7 hCv1 hm7 => ?_⟩
     dsimp only
     by_cases hcv1z : cv0 = 0#64
@@ -1556,7 +1556,7 @@ private theorem v2Obs_declIndTail_step {Γc : Env}
         numNested := 0, isRec := false, isUnsafe := false },
       v2IndTcSliceMem st rt pool envRaw stRaw lh' ln' tmpErr' HH ext3 envData3 td3
         (Ffull 0#64 added0),
-      by by_cases h0 : iv0 = 0#64; exact Or.inl h0; exact Or.inr (hIv0L h0),
+      by by_cases h0 : iv0 = 0#64; exact Or.inl h0; exact Or.inr (hIv0L h0).1,
       hInvFin, hFrH, v2_di_liveNat_lkBox 0#64 (by decide), hmH',
       fun iv1 HI mI hLeHI hInvI hIv1L hmI => ?_⟩
     dsimp only

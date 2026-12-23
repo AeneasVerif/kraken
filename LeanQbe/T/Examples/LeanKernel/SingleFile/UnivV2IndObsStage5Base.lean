@@ -611,7 +611,7 @@ private theorem v2Obs_declRecFinish_walk {Γc : Env}
         v2IndTcSliceMem st rt pool envRaw stRaw lh ln te H5 ext envData td (Ffull nAdd added),
         by by_cases h0 : rv0 = 0#64
            · exact Or.inl h0
-           · exact Or.inr ⟨hRv0L h0, by dsimp only; omega⟩,
+           · exact Or.inr ⟨(hRv0L h0).1, by dsimp only; omega⟩,
         hInvFin, hFr5, v2_di_liveNat_lkBox nMin (by omega), hRules5, hm5',
         fun rval H6 m6 hLe56 hInv6 hRv1L hm6 => ?_⟩
       dsimp only
