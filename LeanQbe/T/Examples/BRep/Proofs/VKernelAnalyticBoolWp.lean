@@ -12,8 +12,11 @@ import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolGradWp
 import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolClassWp
 import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolJetWp
 import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolFastWp
+import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolPinchWp
 import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolCadWp
+import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolStarWp
 import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolShellWp
+import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolPackGeomWp
 import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolPackWp
 import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
@@ -406,74 +409,42 @@ private theorem vkab_stepTarget_frame {sbPtr descPtr : BitVec 64} {h : VkabShell
       sep_iff.mpr ⟨m1, m2, hu, hdj, hSlots, hR2⟩
     fperm hComb
 
-private theorem vkab_atotalCell3Slots_extract_ro (base : BitVec 64) (n : Nat)
-    {P : Mem 64 → Prop} {m : Mem 64}
-    (hm : (VkabAtotalCell3Slots base n ⋆ P) m) :
-    ∃ (cells : List AtotalCadCell3Model) (Q : Mem 64 → Prop),
-      cells.length = n ∧ (Q ⋆ P) m ∧
-      ∀ mQ, Q mQ → ∀ (i : Nat) (hi : i < cells.length),
-        VkabAtotalCell3RoAt (base + BitVec.ofNat 64 (64 * i)) (cells[i]'hi) mQ := by
-  induction n generalizing base P m with
-  | zero =>
-    refine ⟨[], emp, rfl, hm, fun _ _ i hi => by simp at hi⟩
-  | succ k ih =>
-    simp only [VkabAtotalCell3Slots] at hm
-    obtain ⟨m1, m2, hu, hdj, ⟨ws, hw, hArr⟩, hRest⟩ := sep_iff.mp
-      (fperm% hm : (VkabAtotalCell3Slot base ⋆ _) m)
-    obtain ⟨rest, Qr, hRLen, hQ2, hRoR⟩ := ih (base + 64#64)
-      (fperm% hRest : (VkabAtotalCell3Slots (base + 64#64) k ⋆ P) m2)
-    let c0 : AtotalCadCell3Model :=
-      { cellId := (ws[0]'(by omega)).toNat
-        baseId := (ws[1]'(by omega)).toNat
-        stackPos := (ws[2]'(by omega)).toNat
-        isSection := (ws[3]'(by omega)).toNat
-        sigmaA := 0, sigmaB := 0
-        inA := (ws[6]'(by omega)).toNat
-        inB := (ws[7]'(by omega)).toNat
-        zLo := 0, zHi := 0, surfId := 0
-        keep3d := (ws[13]'(by omega)).toNat
-        inClosure := (ws[14]'(by omega)).toNat
-        flags := ws[15]'(by omega) }
-    refine ⟨c0 :: rest, array (t := i32) base ws ⋆ Qr, by simp [hRLen], ?_, fun mQ hmQ i hi => ?_⟩
-    · have hComb : (array (t := i32) base ws ⋆ (Qr ⋆ P)) m :=
-        sep_iff.mpr ⟨m1, m2, hu, hdj, hArr, hQ2⟩
-      fperm hComb
-    · cases i with
-      | zero =>
-        simp only [Nat.mul_zero, BitVec.add_zero, List.getElem_cons_zero]
-        have hLd := fun (j : Nat) (hj : j < 16) =>
-          vkab_array32_load (i := j) (by omega) hmQ
-        have hOf := fun (x : BitVec 32) => BitVec.ofNat_toNat (x := x)
-        refine ⟨(ws[0]'(by omega)).isLt, (ws[1]'(by omega)).isLt, (ws[2]'(by omega)).isLt,
-          (ws[3]'(by omega)).isLt, (ws[6]'(by omega)).isLt, (ws[7]'(by omega)).isLt,
-          (ws[13]'(by omega)).isLt, (ws[14]'(by omega)).isLt, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-        · simpa [c0, hOf] using hLd 0 (by decide)
-        · simpa [c0, hOf] using hLd 1 (by decide)
-        · simpa [c0, hOf] using hLd 2 (by decide)
-        · simpa [c0, hOf] using hLd 3 (by decide)
-        · simpa [c0, hOf] using hLd 6 (by decide)
-        · simpa [c0, hOf] using hLd 7 (by decide)
-        · simpa [c0, hOf] using hLd 13 (by decide)
-        · simpa [c0, hOf] using hLd 14 (by decide)
-        · simpa [c0] using hLd 15 (by decide)
-      | succ j =>
-        obtain ⟨ma, mb, hua, hdja, hma, hmb⟩ := sep_iff.mp hmQ
-        have hEqB : (Eq mb ⋆ array (t := i32) base ws) mQ := by
-          have h1 : (array (t := i32) base ws ⋆ Eq mb) mQ :=
-            sep_iff.mpr ⟨ma, mb, hua, hdja, hma, rfl⟩
-          fperm h1
-        have hAddr : base + 64#64 + BitVec.ofNat 64 (64 * j) =
-            base + BitVec.ofNat 64 (64 * (j + 1)) := by
-          rw [BitVec.add_assoc]; congr 1
-          apply BitVec.eq_of_toNat_eq; simp; omega
-        have hjLt : j < rest.length := by simp at hi; omega
-        rcases hRoR mb hmb j hjLt with
-          ⟨a1, a2, a3, a4, a5, a6, a7, a8, l0, l1, l2, l3, l4, l5, l6, l7, l8⟩
-        rw [hAddr] at l0 l1 l2 l3 l4 l5 l6 l7 l8
-        exact ⟨a1, a2, a3, a4, a5, a6, a7, a8,
-          loadVal_frame hEqB l0, loadVal_frame hEqB l1, loadVal_frame hEqB l2,
-          loadVal_frame hEqB l3, loadVal_frame hEqB l4, loadVal_frame hEqB l5,
-          loadVal_frame hEqB l6, loadVal_frame hEqB l7, loadVal_frame hEqB l8⟩
+private theorem vkab_atotalCell3OutArrayAt_ro (base : BitVec 64)
+    (cells : List AtotalCadCell3Model) {P : Mem 64 → Prop} {m : Mem 64}
+    (hm : (VkabAtotalCell3OutArrayAt base cells ⋆ P) m) :
+    ∀ (i : Nat) (hi : i < cells.length),
+      VkabAtotalCell3RoAt (base + BitVec.ofNat 64 (64 * i)) (cells[i]'hi) m := by
+  induction cells generalizing base P m with
+  | nil => intro i hi; simp at hi
+  | cons c rest ih =>
+    intro i hi
+    simp only [VkabAtotalCell3OutArrayAt] at hm
+    cases i with
+    | zero =>
+      simp only [Nat.mul_zero, BitVec.add_zero, List.getElem_cons_zero]
+      obtain ⟨m1, m2, hu, hdj,
+        ⟨h0, h1, h2, h3, h4, h5, h6, h7, ws, hw16, hArr, e0, e1, e2, e3, e6, e7, e13, e14, e15⟩,
+        hRest⟩ := sep_iff.mp (fperm% hm : (VkabAtotalCell3OutAt base c ⋆ _) m)
+      have hA : (array (t := i32) base ws ⋆ Eq m2) m :=
+        sep_iff.mpr ⟨m1, m2, hu, hdj, hArr, rfl⟩
+      have hLd := fun (j : Nat) (hj : j < 16) (v : BitVec 32) (he : ws[j]? = some v) => by
+        have h1 := vkab_array32_load (i := j) (by omega) hA
+        have h2 : ws[j]'(by omega) = v :=
+          Option.some.inj ((List.getElem?_eq_getElem (by omega)).symm.trans he)
+        rwa [h2] at h1
+      refine ⟨h0, h1, h2, h3, h4, h5, h6, h7,
+        by simpa using hLd 0 (by decide) _ e0, hLd 1 (by decide) _ e1,
+        hLd 2 (by decide) _ e2, hLd 3 (by decide) _ e3, hLd 6 (by decide) _ e6,
+        hLd 7 (by decide) _ e7, hLd 13 (by decide) _ e13, hLd 14 (by decide) _ e14,
+        hLd 15 (by decide) _ e15⟩
+    | succ j =>
+      have hj : j < rest.length := by simp at hi; omega
+      have hAddr : base + 64#64 + BitVec.ofNat 64 (64 * j) =
+          base + BitVec.ofNat 64 (64 * (j + 1)) := by
+        rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq; simp; omega
+      have hR := ih (base + 64#64)
+        (fperm% hm : (VkabAtotalCell3OutArrayAt (base + 64#64) rest ⋆ _) m) j hj
+      simpa [hAddr] using hR
 
 /-- **Non-Vacuity Sanity Theorem (Fast-Path)**: On any non-aliasing heap `m` whose mutable regions
 are separated from a concrete caller-owned frame `cell64 k v`, `vkabRunAnalyticBoolSpec` genuinely
@@ -569,7 +540,7 @@ public theorem vkab_run_analytic_bool_fast_frame_nonvac
       fperm% hm1, fun rcF m2 _ hPostF => ?_⟩
     by_cases hrcF : rcF = 1#64
     · simp only [hrcF, ↓reduceIte]
-      obtain ⟨Q1, hm2⟩ := hPostF.1 hrcF
+      have hm2 := hPostF.2 hrcF; dsimp only at hm2
       have hR1m2 : ∃ P, (P ⋆ R1) m2 := ⟨_, fperm% hm2⟩
       obtain ⟨P2, hP2⟩ := hR1m2
       have hRo2 : ∃ P, (P ⋆ Eq mRo) m2 := by
@@ -599,8 +570,8 @@ public theorem vkab_run_analytic_bool_fast_frame_nonvac
         vkab_stepTarget_frame (fperm% hm3 :
           (VkabStepV3TargetRegion stBufsP stDescP sh.hdr dstCaps (Eq mRo) ⋆
             (cell64 topoCntP 0#64 ⋆ P2 ⋆ cell64 escOutP 0#64 ⋆ cell64 k v)) m3),
-        fun rcP m4 _ hOkP _ hrcP => ?_⟩⟩
-      obtain ⟨_, _, _, _, Q2, hm4⟩ := hOkP hrcP
+        fun rcP m4 _ _ hOkP hrcP => ?_⟩⟩
+      have hm4 := hOkP hrcP
       exact ⟨⟨_, fperm% hm4⟩, loadVal_cell64 (fperm% hm4)⟩
     · simp only [hrcF, ↓reduceIte]; exact False.elim
   · simp only [hrc0, ↓reduceIte]; exact False.elim
@@ -721,44 +692,40 @@ public theorem vkab_run_analytic_bool_cad_frame_nonvac
       scrCap, op, cCap, bCap, R1,
       vkab_cadIn_of_eq hCadInFull hP1, fun mR hmR => by
         obtain ⟨PR, hPR⟩ := hStepRo (fperm% hmR); exact vkab_cadIn_of_eq hCadInFull hPR,
-      fperm% hm1, fun rcC m2 _ _ hOkC => ?_⟩
+      fperm% hm1, fun rcC m2 _ hPostC => ?_⟩
     by_cases hrcC : rcC = 1#64
     · simp only [hrcC, ↓reduceIte]
-      obtain ⟨nBnd, nKill, _, _, hm2⟩ := hOkC hrcC
+      let cells3' := atotalRegularizeBool3D base (vkabCadInitCells solA solB base wits) adjs op
+      let bnd' := atotalExtractRegBoundary cells3' sheets
+      let nKill := vkabCadKilledLowCount base cells3'
+      obtain ⟨hCLen, _, _, hm2⟩ := hPostC.2 hrcC
       obtain ⟨P2, hP2⟩ := hStepRo (fperm% hm2)
       refine ⟨cPtr, BitVec.ofNat 64 wits.length, shP, BitVec.ofNat 64 sheets.length,
         loadVal_cell64 (fperm% hm2), vkab_ro_load hP2 lnc, vkab_ro_load hP2 lshP,
         vkab_ro_load hP2 lnsh, vkab_ctxHdr_of_eq hHdr hP2, ?_⟩
       simp only [show atBrs.length ≠ 0 by omega, ↓reduceIte]
-      obtain ⟨cells, Qcells, hCLen, hm2C, hCellsRo⟩ := vkab_atotalCell3Slots_extract_ro cPtr
-        wits.length (fperm% hm2 : (VkabAtotalCell3Slots cPtr wits.length ⋆ _) m2)
-      let R2 := Qcells ⋆ cell64 cadOutP cPtr ⋆ cell64 (cadOutP + 8#64) (BitVec.ofNat 64 cCap) ⋆
+      let R2 := VkabAtotalCell3OutArrayAt cPtr cells3' ⋆
+        cell64 cadOutP cPtr ⋆ cell64 (cadOutP + 8#64) (BitVec.ofNat 64 cCap) ⋆
         cell64 (cadOutP + 16#64) bfPtr ⋆ cell64 (cadOutP + 24#64) (BitVec.ofNat 64 bCap) ⋆
-        cell64 (cadOutP + 32#64) (BitVec.ofNat 64 nBnd) ⋆
+        cell64 (cadOutP + 32#64) (BitVec.ofNat 64 bnd'.length) ⋆
         cell64 (cadOutP + 40#64) (BitVec.ofNat 64 nKill) ⋆
-        VkabU32x8Slots bfPtr sheets.length ⋆ VkabWord64Slots scrPtr scrCap ⋆
+        VkabAtotalBndFaceArrayAt bfPtr bnd' ⋆
+        VkabU32x8Slots (bfPtr + BitVec.ofNat 64 (32 * bnd'.length)) (sheets.length - bnd'.length) ⋆
+        VkabWord64Slots scrPtr scrCap ⋆
         cell64 escOutP 1#64 ⋆ VkabTopoNameSlots topoOutP srcs.length ⋆
         VkabWord64Slots topoCntP 1 ⋆
         VkabStepV3TargetRegion stBufsP stDescP sh.hdr dstCaps (Eq mRo) ⋆ cell64 k v
-      refine Or.inr ⟨hCptrNe, hAtBrNe, hAtSecNe, hPinchNe, cells, atBrs, secs, twPtr, twCap, R2,
+      refine Or.inr ⟨hCptrNe, hAtBrNe, hAtSecNe, hPinchNe, cells3', atBrs, secs, twPtr, twCap, R2,
         by rw [hCLen, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)],
         by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hAtBr64],
-        fperm% hm2C, fun mR hmR => ?_, fun rcP m3 _ hOkP => ?_⟩
-      · obtain ⟨ma, mb, hu, hdj, hma, hmb⟩ := sep_iff.mp (fperm% hmR : (Qcells ⋆ _) mR)
-        have hEqA : (Eq ma ⋆ _) mR := sep_iff.mpr ⟨ma, mb, hu, hdj, rfl, hmb⟩
-        obtain ⟨PR, hPR⟩ := hStepRo (fperm% hmR)
-        refine ⟨fun i hi => ?_, fun i hi => ?_⟩
-        · rcases hCellsRo ma hma i hi with
-            ⟨a1, a2, a3, a4, a5, a6, a7, a8, l0, l1, l2, l3, l4, l5, l6, l7, l8⟩
-          exact ⟨a1, a2, a3, a4, a5, a6, a7, a8,
-            loadVal_frame hEqA l0, loadVal_frame hEqA l1, loadVal_frame hEqA l2,
-            loadVal_frame hEqA l3, loadVal_frame hEqA l4, loadVal_frame hEqA l5,
-            loadVal_frame hEqA l6, loadVal_frame hEqA l7, loadVal_frame hEqA l8⟩
-        · rcases hAtBrs i hi with ⟨a1, a2, a3, l0, l1, l2⟩
-          exact ⟨a1, a2, a3, vkab_ro_load hPR l0, vkab_ro_load hPR l1, vkab_ro_load hPR l2⟩
+        fperm% hm2, fun mR hmR => ?_, fun rcP m3 _ hPostP => ?_⟩
+      · obtain ⟨PR, hPR⟩ := hStepRo (fperm% hmR)
+        refine ⟨vkab_atotalCell3OutArrayAt_ro cPtr cells3' (fperm% hmR), fun i hi => ?_⟩
+        rcases hAtBrs i hi with ⟨a1, a2, a3, l0, l1, l2⟩
+        exact ⟨a1, a2, a3, vkab_ro_load hPR l0, vkab_ro_load hPR l1, vkab_ro_load hPR l2⟩
       · by_cases hrcP : rcP = 1#64
         · simp only [hrcP, ↓reduceIte]
-          obtain ⟨secs', _, _, hm3⟩ := hOkP hrcP
+          obtain ⟨secs', _, _, _, hm3⟩ := hPostP.2 hrcP
           obtain ⟨P3, hP3⟩ := hStepRo (fperm% hm3)
           have hShBvNe : BitVec.ofNat 64 sheets.length ≠ 0#64 := fun h => by
             have := congrArg BitVec.toNat h
@@ -768,19 +735,11 @@ public theorem vkab_run_analytic_bool_cad_frame_nonvac
           refine ⟨loadVal_cell64 (fperm% hm3), vkab_ro_load hP3 lnc, vkab_ro_load hP3 lshP,
             vkab_ro_load hP3 lnsh, vkab_ctxHdr_of_eq hHdr hP3, ?_⟩
           simp only [hStarNe, hShBvNe, not_false_eq_true, and_self, ↓reduceIte]
-          obtain ⟨ma, mb, hu, hdj, hma, hmb⟩ := sep_iff.mp (fperm% hm3 : (Qcells ⋆ _) m3)
-          have hEqA : (Eq ma ⋆ _) m3 := sep_iff.mpr ⟨ma, mb, hu, hdj, rfl, hmb⟩
-          refine Or.inr ⟨hCptrNe, hshNe hShPos, hStarNe, cells, sheets, verts, incids, nBrStar,
+          refine Or.inr ⟨hCptrNe, hshNe hShPos, hStarNe, cells3', sheets, verts, incids, nBrStar,
             by rw [hCLen, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)],
             by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)],
-            fun i hi => ?_, fun i hi => ?_, vkab_starView_of_eq hStarV hP3,
-            fun rcS _ _ => ?_⟩
-          · rcases hCellsRo ma hma i hi with
-              ⟨a1, a2, a3, a4, a5, a6, a7, a8, l0, l1, l2, l3, l4, l5, l6, l7, l8⟩
-            exact ⟨a1, a2, a3, a4, a5, a6, a7, a8,
-              loadVal_frame hEqA l0, loadVal_frame hEqA l1, loadVal_frame hEqA l2,
-              loadVal_frame hEqA l3, loadVal_frame hEqA l4, loadVal_frame hEqA l5,
-              loadVal_frame hEqA l6, loadVal_frame hEqA l7, loadVal_frame hEqA l8⟩
+            vkab_atotalCell3OutArrayAt_ro cPtr cells3' (fperm% hm3),
+            fun i hi => ?_, vkab_starView_of_eq hStarV hP3, fun rcS _ _ => ?_⟩
           · rcases hSh i hi with ⟨a1, a2, a3, a4, a5, l0, l1, l2, l3, l4⟩
             exact ⟨a1, a2, a3, a4, a5, vkab_ro_load hP3 l0, vkab_ro_load hP3 l1,
               vkab_ro_load hP3 l2, vkab_ro_load hP3 l3, vkab_ro_load hP3 l4⟩
@@ -788,18 +747,22 @@ public theorem vkab_run_analytic_bool_cad_frame_nonvac
             · simp only [hrcS, ↓reduceIte]
               refine ⟨vkab_ctxHdr_of_eq hHdr hP3, ?_⟩
               simp only [hLinNe, ↓reduceIte]
-              -- Keep the exact rest of `m3` outside `topoOutP` and `topoCntP` in `Rtopo`
+              let twins' := vkabDecomposeAllPinches cells3' atBrs secs'
               let Rtopo := VkabJetSectorArrayAt atSecP secs' ⋆
                 cell64 pinchOutP twPtr ⋆ cell64 (pinchOutP + 8#64) (BitVec.ofNat 64 twCap) ⋆
-                cell64 (pinchOutP + 16#64) (BitVec.ofNat 64
-                  (atotalDecomposeAllPinches cells atBrs secs').length) ⋆
+                cell64 (pinchOutP + 16#64) (BitVec.ofNat 64 twins'.length) ⋆
                 cell64 (pinchOutP + 24#64) (BitVec.ofNat 64 secs.length) ⋆
-                VkabU32x8Slots twPtr twCap ⋆ Qcells ⋆
+                VkabAtotalPinchTwinArrayAt twPtr twins' ⋆
+                VkabU32x8Slots (twPtr + BitVec.ofNat 64 (32 * twins'.length))
+                  (twCap - twins'.length) ⋆
+                VkabAtotalCell3OutArrayAt cPtr cells3' ⋆
                 cell64 cadOutP cPtr ⋆ cell64 (cadOutP + 8#64) (BitVec.ofNat 64 cCap) ⋆
                 cell64 (cadOutP + 16#64) bfPtr ⋆ cell64 (cadOutP + 24#64) (BitVec.ofNat 64 bCap) ⋆
-                cell64 (cadOutP + 32#64) (BitVec.ofNat 64 nBnd) ⋆
+                cell64 (cadOutP + 32#64) (BitVec.ofNat 64 bnd'.length) ⋆
                 cell64 (cadOutP + 40#64) (BitVec.ofNat 64 nKill) ⋆
-                VkabU32x8Slots bfPtr sheets.length ⋆ VkabWord64Slots scrPtr scrCap ⋆
+                VkabAtotalBndFaceArrayAt bfPtr bnd' ⋆
+                VkabU32x8Slots (bfPtr + BitVec.ofNat 64 (32 * bnd'.length))
+                  (sheets.length - bnd'.length) ⋆ VkabWord64Slots scrPtr scrCap ⋆
                 cell64 escOutP 1#64 ⋆
                 VkabStepV3TargetRegion stBufsP stDescP sh.hdr dstCaps (Eq mRo) ⋆ cell64 k v
               refine Or.inr ⟨hLinNe, hTopoNe, hTCntNe, srcs, isVoids, Rtopo,
@@ -819,16 +782,20 @@ public theorem vkab_run_analytic_bool_cad_frame_nonvac
                    cell64 topoCntP (BitVec.ofNat 64 srcs.length) ⋆
                    VkabJetSectorArrayAt atSecP secs' ⋆
                    cell64 pinchOutP twPtr ⋆ cell64 (pinchOutP + 8#64) (BitVec.ofNat 64 twCap) ⋆
-                   cell64 (pinchOutP + 16#64) (BitVec.ofNat 64
-                     (atotalDecomposeAllPinches cells atBrs secs').length) ⋆
+                   cell64 (pinchOutP + 16#64) (BitVec.ofNat 64 twins'.length) ⋆
                    cell64 (pinchOutP + 24#64) (BitVec.ofNat 64 secs.length) ⋆
-                   VkabU32x8Slots twPtr twCap ⋆ Qcells ⋆
+                   VkabAtotalPinchTwinArrayAt twPtr twins' ⋆
+                   VkabU32x8Slots (twPtr + BitVec.ofNat 64 (32 * twins'.length))
+                     (twCap - twins'.length) ⋆
+                   VkabAtotalCell3OutArrayAt cPtr cells3' ⋆
                    cell64 cadOutP cPtr ⋆ cell64 (cadOutP + 8#64) (BitVec.ofNat 64 cCap) ⋆
                    cell64 (cadOutP + 16#64) bfPtr ⋆
                    cell64 (cadOutP + 24#64) (BitVec.ofNat 64 bCap) ⋆
-                   cell64 (cadOutP + 32#64) (BitVec.ofNat 64 nBnd) ⋆
+                   cell64 (cadOutP + 32#64) (BitVec.ofNat 64 bnd'.length) ⋆
                    cell64 (cadOutP + 40#64) (BitVec.ofNat 64 nKill) ⋆
-                   VkabU32x8Slots bfPtr sheets.length ⋆ VkabWord64Slots scrPtr scrCap ⋆
+                   VkabAtotalBndFaceArrayAt bfPtr bnd' ⋆
+                   VkabU32x8Slots (bfPtr + BitVec.ofNat 64 (32 * bnd'.length))
+                     (sheets.length - bnd'.length) ⋆ VkabWord64Slots scrPtr scrCap ⋆
                    cell64 escOutP 1#64 ⋆ cell64 k v
                 let Rpack := Eq mRo ⋆ Rrest
                 refine ⟨vkab_ctxHdr_of_eq hHdr hP4, Or.inr ⟨hShHNe, hShBNe, hStBNe, hStDNe,
@@ -838,8 +805,8 @@ public theorem vkab_run_analytic_bool_cad_frame_nonvac
                                  vkab_shellBufs_of_eq hShBufs (fperm% hmR)⟩,
                   vkab_stepTarget_frame (fperm% hm4 :
                     (VkabStepV3TargetRegion stBufsP stDescP sh.hdr dstCaps (Eq mRo) ⋆ Rrest) m4),
-                  fun rcK m5 _ hOkK _ hrcK => ?_⟩⟩
-                obtain ⟨_, _, _, _, Q5, hm5⟩ := hOkK hrcK
+                  fun rcK m5 _ _ hOkK hrcK => ?_⟩⟩
+                have hm5 := hOkK hrcK
                 exact ⟨⟨_, fperm% hm5⟩, loadVal_cell64 (fperm% hm5)⟩
               · simp only [hrcT, ↓reduceIte]; exact False.elim
             · simp only [hrcS, ↓reduceIte]; exact False.elim

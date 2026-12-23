@@ -632,6 +632,161 @@ def vkabFastExtractBnd (cells : List QcsgCellModel) (ps : List VkabPatchInModel)
     List QcsgOutFaceModel :=
   vkabFastExtractBndAux cells ps 0
 
+/-- Raw unclassified Fast-Path 3-cell records (`kept := 0`) feeding `qcsgProduceCells`. -/
+def vkabFastRawCells (solA solB : VkabSolidDescModel)
+    (wits : List VkabCellWitnessModel) : List QcsgCellModel :=
+  wits.map fun w =>
+    let inA := if w.isUnbounded = 1 then 0 else vkabClassifyPointCsg solA w.wit
+    let inB := if w.isUnbounded = 1 then 0 else vkabClassifyPointCsg solB w.wit
+    { cellId := w.cellId, inA := inA, inB := inB, kept := 0
+      isUnbounded := w.isUnbounded, compId := w.compId, flags := 1, pad := 0 }
+
+/-- Exact input + capacity validity predicate decided by `brep_vkab_fast_build_cells_and_walls`. -/
+def VkabFastBuildValid (solA solB : VkabSolidDescModel)
+    (wits : List VkabCellWitnessModel) (patches : List VkabPatchInModel)
+    (scrCap op nSurfsAll cCap pCap bCap : Nat) : Prop :=
+  op ≤ 2 ∧ 2 ≤ wits.length ∧ wits.length ≤ qcsgMaxCells ∧
+  0 < patches.length ∧ patches.length ≤ qcsgMaxFaces ∧
+  0 < nSurfsAll ∧ nSurfsAll ≤ vkabMaxCount ∧
+  wits.length ≤ cCap ∧ patches.length ≤ pCap ∧ patches.length ≤ bCap ∧
+  (∀ (c : Nat) (hc : c < wits.length),
+    let wc := wits[c]'hc
+    wc.cellId = c ∧ wc.isUnbounded = (if c = 0 then 1 else 0) ∧
+    (0 < c →
+      VkabSolidDescValid solA ∧ VkabSolidDescValid solB ∧
+      solA.nodes.length ≤ scrCap ∧ solB.nodes.length ≤ scrCap ∧
+      vkabInCoord wc.wit.x ∧ vkabInCoord wc.wit.y ∧ vkabInCoord wc.wit.z ∧
+      vkabClassifyPointCsg solA wc.wit ≤ 1 ∧ vkabClassifyPointCsg solB wc.wit ≤ 1)) ∧
+  (∀ (f : Nat) (hf : f < patches.length),
+    let pf := patches[f]'hf
+    pf.faceId = f ∧ pf.cellPos < wits.length ∧ pf.cellNeg < wits.length ∧
+    pf.cellPos ≠ pf.cellNeg ∧ pf.origShell ≤ 1 ∧ pf.surfId < nSurfsAll ∧ pf.coincOwner ≤ 1 ∧
+    (pf.coincSense = 0 ∨ pf.coincSense = 1 ∨ pf.coincSense = -1))
+
+/-- Exact per-branch pinch-twin list emitted by `brep_vkab_decompose_branch_pinches`
+(identical to `atotalDecomposeBranchPinch` with canonical `branchId := b`). -/
+def vkabDecomposeBranchPinch (cells : List AtotalCadCell3Model)
+    (sectors : List AtotalJetSectorModel) (b sf sd : Nat) : List AtotalPinchTwinModel :=
+  (atotalDecomposeBranchPinch cells sectors sf sd).map fun t => { t with branchId := b }
+
+/-- Exact concatenated pinch-twin list emitted across all branches. -/
+def vkabDecomposeAllPinches (cells : List AtotalCadCell3Model)
+    (branches : List AtotalBranchModel) (sectors : List AtotalJetSectorModel) :
+    List AtotalPinchTwinModel :=
+  (List.range branches.length).flatMap fun b =>
+    let br := branches.getD b default
+    vkabDecomposeBranchPinch cells sectors b br.sectorFirst br.sectorDeg
+
+/-- Exact input + capacity validity predicate decided by `brep_vkab_decompose_branch_pinches`. -/
+def VkabDecomposePinchesValid (cells : List AtotalCadCell3Model)
+    (brs : List AtotalBranchModel) (secs : List AtotalJetSectorModel) (twCap : Nat) : Prop :=
+  0 < cells.length ∧ cells.length ≤ atotalMaxCells ∧
+  0 < brs.length ∧ brs.length ≤ atotalMaxBranches ∧
+  2 ≤ secs.length ∧ secs.length ≤ atotalMaxSectors ∧
+  atotalBranchSecPrefix brs brs.length = secs.length ∧
+  (∀ (b : Nat) (hb : b < brs.length),
+    let br := brs[b]'hb
+    br.branchId = b ∧ br.sectorFirst = atotalBranchSecPrefix brs b ∧
+    2 ≤ br.sectorDeg ∧ br.sectorFirst + br.sectorDeg ≤ secs.length) ∧
+  (∀ (k : Nat) (hk : k < secs.length), atotalJetValid (secs[k]'hk)) ∧
+  ∃ secs' : List AtotalJetSectorModel,
+    atotalSortAllBranchesAux secs brs = some secs' ∧
+    (∀ (b : Nat) (hb : b < brs.length),
+      let br := brs[b]'hb
+      AtotalBranchRingWf cells secs' br.sectorFirst br.sectorDeg) ∧
+    (vkabDecomposeAllPinches cells brs secs').length ≤ twCap
+
+/-- Exact per-stack initial 3D Collins CAD cell records before Boolean regularization. -/
+def vkabCadInitStack (solA solB : VkabSolidDescModel) (wits : List VkabCellWitnessModel)
+    (b d2 sf sl : Nat) : List AtotalCadCell3Model :=
+  (List.range sl).map fun p =>
+    let cid := sf + p
+    let isSec := p % 2
+    let unb := if p = 0 ∨ p + 1 = sl then 1 else 0
+    let inA := if d2 = 2 ∧ isSec = 0 ∧ unb = 0 then
+      vkabClassifyPointCsg solA (wits.getD cid default).wit else 0
+    let inB := if d2 = 2 ∧ isSec = 0 ∧ unb = 0 then
+      vkabClassifyPointCsg solB (wits.getD cid default).wit else 0
+    { cellId := cid, baseId := b, stackPos := p, isSection := isSec
+      sigmaA := 0, sigmaB := 0, inA := inA, inB := inB
+      zLo := 0, zHi := 0, surfId := 0, keep3d := 0, inClosure := 0
+      flags := if unb = 1 then atotalFlagUnbounded else atotalFlagActive }
+
+/-- Exact initial 3D Collins CAD cell table built from `(base, wits, solA, solB)`. -/
+def vkabCadInitCells (solA solB : VkabSolidDescModel)
+    (base : List AtotalBaseCell2DModel) (wits : List VkabCellWitnessModel) :
+    List AtotalCadCell3Model :=
+  (List.range base.length).flatMap fun b =>
+    let bc := base.getD b default
+    vkabCadInitStack solA solB wits b bc.dim2 bc.stackFirst bc.stackLen
+
+/-- Exact count of lower-dimensional zero-measure cells killed by Requicha regularization. -/
+def vkabCadKilledLowCount (base : List AtotalBaseCell2DModel)
+    (cells : List AtotalCadCell3Model) : Nat :=
+  (cells.filter fun c =>
+    let d2 := (base.getD c.baseId default).dim2
+    (d2 < 2 || c.isSection == 1) && c.inClosure == 0).length
+
+/-- Exact input + capacity validity predicate decided by `brep_vkab_cad_escalate_regularize`. -/
+def VkabCadEscalateValid (solA solB : VkabSolidDescModel)
+    (base : List AtotalBaseCell2DModel) (wits : List VkabCellWitnessModel)
+    (adjs : List AtotalCadAdjModel) (sheets : List AtotalSheetModel)
+    (scrCap op cCap bCap : Nat) : Prop :=
+  op ≤ 2 ∧ 0 < base.length ∧ base.length ≤ atotalMaxBase ∧
+  0 < wits.length ∧ wits.length ≤ atotalMaxCells ∧
+  adjs.length ≤ atotalMaxAdjs ∧ sheets.length ≤ atotalMaxSheets ∧
+  wits.length ≤ cCap ∧ sheets.length ≤ bCap ∧
+  atotalStackPrefixSum base base.length = wits.length ∧
+  (∀ (b : Nat) (hb : b < base.length),
+    let bc := base[b]'hb
+    bc.baseId = b ∧ bc.dim2 ≤ 2 ∧ 1 ≤ bc.stackLen ∧ bc.stackLen % 2 = 1 ∧
+    bc.stackFirst = atotalStackPrefixSum base b ∧ bc.stackFirst + bc.stackLen ≤ wits.length ∧
+    ∀ p, p < bc.stackLen →
+      let cid := bc.stackFirst + p
+      let unb := if p = 0 ∨ p + 1 = bc.stackLen then 1 else 0
+      let w := wits.getD cid default
+      w.cellId = cid ∧ w.isUnbounded = unb ∧
+      (bc.dim2 = 2 ∧ p % 2 = 0 ∧ unb = 0 →
+        VkabSolidDescValid solA ∧ VkabSolidDescValid solB ∧
+        solA.nodes.length ≤ scrCap ∧ solB.nodes.length ≤ scrCap ∧
+        vkabInCoord w.wit.x ∧ vkabInCoord w.wit.y ∧ vkabInCoord w.wit.z ∧
+        vkabClassifyPointCsg solA w.wit ≤ 1 ∧ vkabClassifyPointCsg solB w.wit ≤ 1)) ∧
+  (let init := vkabCadInitCells solA solB base wits
+   ∀ (a : Nat) (ha : a < adjs.length),
+    let ad := adjs[a]'ha
+    ad.lowCell < wits.length ∧ ad.openCell < wits.length ∧
+    ¬ atotalIsOpen3DCell base init ad.lowCell ∧ atotalIsOpen3DCell base init ad.openCell) ∧
+  (∀ (s : Nat) (hs : s < sheets.length),
+    let sh := sheets[s]'hs
+    sh.sheetId = s ∧ sh.cellBelow < wits.length ∧ sh.cellAbove < wits.length ∧
+    sh.cellBelow ≠ sh.cellAbove)
+
+/-- Exact vertex-star link-sphere balance predicate (`∂(∂C) = 0`) decided iff by
+`brep_vkab_check_vertex_stars`. -/
+def VkabVertStarsOk (cells : List AtotalCadCell3Model) (sheets : List AtotalSheetModel)
+    (nBranches : Nat) (verts : List AtotalVertStarModel)
+    (incids : List AtotalVertIncidModel) : Prop :=
+  0 < cells.length ∧ cells.length ≤ atotalMaxCells ∧
+  0 < sheets.length ∧ sheets.length ≤ atotalMaxSheets ∧
+  verts.length ≤ atotalMaxVerts ∧ incids.length ≤ atotalMaxIncids ∧
+  atotalVertIncPrefix verts verts.length = incids.length ∧
+  ∀ (v : Nat) (hv : v < verts.length),
+    let vt := verts[v]'hv
+    vt.vertId = v ∧ 2 ≤ vt.surfValence ∧
+    vt.incFirst = atotalVertIncPrefix verts v ∧
+    vt.incFirst + vt.incCount ≤ incids.length ∧
+    ∀ (j : Nat) (_ : j < vt.incCount) (hidx : vt.incFirst + j < incids.length),
+      let inc := incids[vt.incFirst + j]'hidx
+      inc.vertId = v ∧ inc.branchId < nBranches ∧ inc.sheetId < sheets.length ∧
+      inc.dirIn ≤ 1 ∧ inc.pairIdx < vt.incCount ∧ inc.pairIdx ≠ j ∧
+      ∀ (hs : inc.sheetId < sheets.length),
+        let sh := sheets[inc.sheetId]'hs
+        sh.cellBelow < cells.length ∧ sh.cellAbove < cells.length ∧
+        ((cells.getD sh.cellBelow default).keep3d ≠ (cells.getD sh.cellAbove default).keep3d →
+          ∀ (hp : vt.incFirst + inc.pairIdx < incids.length),
+            let pr := incids[vt.incFirst + inc.pairIdx]'hp
+            pr.pairIdx = j ∧ pr.sheetId = inc.sheetId ∧ pr.dirIn = 1 - inc.dirIn)
+
 /-! ## 5. Layer 3 Models: Persistent `TopoName`, `VkAnalyticShell`, & `StepExportV3` -/
 
 /-- Persistent topological naming record (`BrepVkabTopoName`). -/
@@ -970,6 +1125,34 @@ def VkabWatertightCellular (sh : VkabShellModel)
     (pinchTwins : List (List AtotalPinchTwinModel)) : Prop :=
   VkabShellWatertight sh ∧
   (∀ brTwins ∈ pinchTwins, AtotalPinchTwinsValid brTwins)
+
+/-- Exact cone semi-angle ceiling for `stepFlags` (`1570` if `scale3`, else `1570796`). -/
+def vkabStepConeMax (stepFlags : Nat) : Nat :=
+  if (stepFlags &&& 2) ≠ 0 then vkabStepConeMax3 else vkabStepConeMax6
+
+/-- Cone semi-angle validity checked at runtime by `brep_vkab_pack_step_v3_desc`. -/
+def VkabShellConesOk (sh : VkabShellModel) (stepFlags : Nat) : Prop :=
+  ∀ (f : Nat) (hf : f < sh.faces.length),
+    let sf := sh.faces[f]'hf
+    let su := sh.surfs.getD sf.surfId default
+    su.kind = vkabSurfCone → 0 < sf.coneSemiS ∧ sf.coneSemiS ≤ vkabStepConeMax stepFlags
+
+/-- Exact vertex array packed by `brep_vkab_pack_step_v3_geom` (`geomVertId := i`). -/
+def vkabPackStepV3Verts (sh : VkabShellModel) : List VkabStepVertModel :=
+  (List.range sh.verts.length).map fun i =>
+    { sh.verts.getD i default with geomVertId := i }
+
+/-- Exact edge array packed by `brep_vkab_pack_step_v3_geom` (`geomEdgeId := i`). -/
+def vkabPackStepV3Edges (sh : VkabShellModel) : List VkabStepEdgeModel :=
+  (List.range sh.edges.length).map fun i =>
+    { sh.edges.getD i default with geomEdgeId := i }
+
+/-- Exact analytic face array packed by `brep_vkab_pack_step_v3_desc`. -/
+def vkabPackStepV3Faces (sh : VkabShellModel) : List VkabStepFaceModel :=
+  (List.range sh.faces.length).map fun i =>
+    let sf := sh.faces.getD i default
+    let su := sh.surfs.getD sf.surfId default
+    vkabPackStepV3Face i sf su (sh.hdr.coordScale : Int)
 
 end
 

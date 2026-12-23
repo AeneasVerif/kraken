@@ -1688,7 +1688,515 @@ public theorem vkab_pack_step_v3_face_valid {fi cs coneMax : Nat}
       show vkabSurfTorus ≠ vkabSurfCone by decide, ↓reduceIte, or_true]
     exact ⟨trivial, by omega, by omega⟩
 
-/-! ## 4. 100% `#assert_std3` Compile-Time Axiom Guards -/
+/-! ## 4. Tier-1 Bridge Theorems (Fast-Path, Pinch Twins, CAD, Vertex Stars, & Packing) -/
+
+/-- Exact bridge: `vkabFastBuildCells` equals `qcsgProduceCells` on `vkabFastRawCells`. -/
+public theorem vkab_fast_build_cells_eq_qcsgProduceCells
+    (solA solB : VkabSolidDescModel) (op : Nat) (wits : List VkabCellWitnessModel) :
+    vkabFastBuildCells solA solB op wits =
+      qcsgProduceCells op (vkabFastRawCells solA solB wits) := by
+  unfold vkabFastBuildCells qcsgProduceCells vkabFastRawCells qcsgProduceCell
+  rw [List.map_map]; apply List.map_congr_left; intro w _
+  dsimp only [Function.comp_def, vkabBoolOpBit, qssiBoolOpBit]
+  split <;> simp
+
+/-- Exact pinch-twin count per branch (`vkabDecomposeBranchPinch` = `atotalBranchSurviving`). -/
+public theorem vkab_decompose_branch_pinch_len (cells : List AtotalCadCell3Model)
+    (secs : List AtotalJetSectorModel) (b sf sd : Nat) :
+    (vkabDecomposeBranchPinch cells secs b sf sd).length =
+      (atotalBranchSurviving cells secs sf sd).length := by
+  simp [vkabDecomposeBranchPinch, atotalDecomposeBranchPinch]
+
+/-- `AtotalPinchTwinsValid` transfers verbatim from `atotalDecomposeBranchPinch` to
+`vkabDecomposeBranchPinch` (all fields except `branchId` are identical). -/
+public theorem vkab_decompose_branch_pinch_valid {cells : List AtotalCadCell3Model}
+    {secs : List AtotalJetSectorModel} {b sf sd : Nat}
+    (hV : AtotalPinchTwinsValid (atotalDecomposeBranchPinch cells secs sf sd)) :
+    AtotalPinchTwinsValid (vkabDecomposeBranchPinch cells secs b sf sd) := by
+  obtain ⟨hEven, hAll⟩ := hV
+  refine ⟨by simpa [vkabDecomposeBranchPinch] using hEven, fun p hp => ?_⟩
+  have hp' : p < (atotalDecomposeBranchPinch cells secs sf sd).length := by
+    simpa [vkabDecomposeBranchPinch] using hp
+  obtain ⟨h1, h2, h3, h4, h5⟩ := hAll p hp'
+  simp only [vkabDecomposeBranchPinch, List.getElem_map, List.length_map]
+  refine ⟨h1, h2, h3, h4, fun htw => ?_⟩
+  have htw' : (atotalDecomposeBranchPinch cells secs sf sd)[p].twinSlot <
+      (atotalDecomposeBranchPinch cells secs sf sd).length := by
+    simpa [vkabDecomposeBranchPinch] using htw
+  simpa [vkabDecomposeBranchPinch, List.getElem_map] using h5 htw'
+
+/-- Whenever every sector in branch `b` carries `branchId = b`, `vkabDecomposeBranchPinch` equals
+`atotalDecomposeBranchPinch` literally (all 8 fields identical!). -/
+public theorem vkab_decompose_branch_pinch_eq_atotal {cells : List AtotalCadCell3Model}
+    {secs : List AtotalJetSectorModel} {b sf sd : Nat}
+    (hBr : ∀ k, k < sd → (secs.getD (sf + k) default).branchId = b) :
+    vkabDecomposeBranchPinch cells secs b sf sd =
+      atotalDecomposeBranchPinch cells secs sf sd := by
+  have hSurvBr : ∀ k, k ≤ sd →
+      ∀ x ∈ atotalBranchSurviving cells secs sf k, x.2.1.branchId = b := by
+    intro k; induction k with
+    | zero => intro _ x hx; simp [atotalBranchSurviving] at hx
+    | succ k ih =>
+      intro hk x hx
+      unfold atotalBranchSurviving at hx; dsimp only at hx
+      split at hx
+      · rcases List.mem_append.mp hx with h1 | h2
+        · exact ih (by omega) x h1
+        · simp only [List.mem_singleton] at h2; subst h2; exact hBr k (by omega)
+      · exact ih (by omega) x hx
+  unfold vkabDecomposeBranchPinch atotalDecomposeBranchPinch
+  rw [List.map_map]; apply List.map_congr_left; intro p hp
+  have hpLt : p < (atotalBranchSurviving cells secs sf sd).length := List.mem_range.mp hp
+  have hGet : (atotalBranchSurviving cells secs sf sd).getD p (0, default, 0, 0) =
+      (atotalBranchSurviving cells secs sf sd)[p]'hpLt := by
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hpLt]; rfl
+  have hMem : (atotalBranchSurviving cells secs sf sd)[p]'hpLt ∈
+      atotalBranchSurviving cells secs sf sd := List.getElem_mem hpLt
+  have hEqB := hSurvBr sd (Nat.le_refl _) _ hMem
+  dsimp only [Function.comp_def]; rw [hGet]; simp [hEqB]
+
+/-- Exact prefix step for `vkabDecomposeAllPinches` over `brs.take (b + 1)`. -/
+public theorem vkab_decompose_all_pinches_take_step (cells : List AtotalCadCell3Model)
+    (brs : List AtotalBranchModel) (secs : List AtotalJetSectorModel)
+    {b : Nat} (hb : b < brs.length) :
+    vkabDecomposeAllPinches cells (brs.take (b + 1)) secs =
+      vkabDecomposeAllPinches cells (brs.take b) secs ++
+      vkabDecomposeBranchPinch cells secs b (brs[b]'hb).sectorFirst (brs[b]'hb).sectorDeg := by
+  unfold vkabDecomposeAllPinches
+  rw [List.length_take_of_le (by omega), List.length_take_of_le (by omega),
+      List.range_succ, List.flatMap_append, List.flatMap_singleton]
+  have hGetB : (brs.take (b + 1)).getD b default = brs[b]'hb := by
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp; omega), Option.getD_some,
+        List.getElem_take]
+  rw [hGetB]; congr 1; simp only [List.flatMap]; congr 1; apply List.map_congr_left; intro j hj
+  have hjLt : j < b := List.mem_range.mp hj
+  have h1 : (brs.take (b + 1)).getD j default = brs[j]'(by omega) := by
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp; omega), Option.getD_some,
+        List.getElem_take]
+  have h2 : (brs.take b).getD j default = brs[j]'(by omega) := by
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp; omega), Option.getD_some,
+        List.getElem_take]
+  rw [h1, h2]
+
+private theorem vkab_list_nodup_map_on {α β : Type} {f : α → β} {l : List α}
+    (hnd : l.Nodup) (hinj : ∀ x ∈ l, ∀ y ∈ l, f x = f y → x = y) : (l.map f).Nodup := by
+  induction l with
+  | nil => simp
+  | cons a xs ih =>
+    simp only [List.nodup_cons, List.map_cons, List.mem_map] at hnd ⊢
+    refine ⟨fun ⟨b, hb, hfab⟩ => hnd.1 (hinj b (List.mem_cons_of_mem a hb) a (by simp) hfab ▸ hb),
+      ih hnd.2 fun x hx y hy =>
+        hinj x (List.mem_cons_of_mem a hx) y (List.mem_cons_of_mem a hy)⟩
+
+/-- **Direct `∂(∂C) = 0` Vertex-Star Link-Sphere Balance from `VkabVertStarsOk`**:
+Every vertex `v < verts.length` passing `brep_vkab_check_vertex_stars` (`rc = 1#64`) has:
+1. Even total surviving boundary incidence degree at `v`;
+2. Exact sheet-by-sheet `in_deg(v, sid) = out_deg(v, sid)` (`∂(∂C) = 0`)! -/
+public theorem vkab_vert_stars_ok_implies_balanced
+    {cells : List AtotalCadCell3Model} {sheets : List AtotalSheetModel}
+    {nBr : Nat} {verts : List AtotalVertStarModel} {incids : List AtotalVertIncidModel}
+    (hOk : VkabVertStarsOk cells sheets nBr verts incids)
+    (v : Nat) (hv : v < verts.length) :
+    let vt := verts[v]'hv
+    let survFn (j : Nat) : Bool :=
+      let inc := incids.getD (vt.incFirst + j) default
+      let sh := sheets.getD inc.sheetId default
+      (cells.getD sh.cellBelow default).keep3d != (cells.getD sh.cellAbove default).keep3d
+    let dirFn (j : Nat) : Nat := (incids.getD (vt.incFirst + j) default).dirIn
+    let shFn (j : Nat) : Nat := (incids.getD (vt.incFirst + j) default).sheetId
+    ((List.range vt.incCount).filter survFn).length % 2 = 0 ∧
+    ∀ sid : Nat,
+      ((List.range vt.incCount).filter (fun j => survFn j && decide (shFn j = sid) &&
+        decide (dirFn j = 1))).length =
+      ((List.range vt.incCount).filter (fun j => survFn j && decide (shFn j = sid) &&
+        decide (dirFn j = 0))).length := by
+  dsimp only
+  let vt := verts[v]'hv
+  let survFn (j : Nat) : Bool :=
+    let inc := incids.getD (vt.incFirst + j) default
+    let sh := sheets.getD inc.sheetId default
+    (cells.getD sh.cellBelow default).keep3d != (cells.getD sh.cellAbove default).keep3d
+  let dirFn (j : Nat) : Nat := (incids.getD (vt.incFirst + j) default).dirIn
+  let shFn (j : Nat) : Nat := (incids.getD (vt.incFirst + j) default).sheetId
+  let pair (j : Nat) : Nat := (incids.getD (vt.incFirst + j) default).pairIdx
+  have hVt := hOk.2.2.2.2.2.2.2 v hv
+  have hInv : ∀ j, j < vt.incCount → survFn j = true →
+      pair j < vt.incCount ∧ pair j ≠ j ∧ survFn (pair j) = true ∧
+      pair (pair j) = j ∧ shFn (pair j) = shFn j ∧ dirFn (pair j) = 1 - dirFn j ∧
+      dirFn j ≤ 1 := by
+    intro j hj hsurv
+    have hidx : vt.incFirst + j < incids.length := by have := hVt.2.2.2.1; dsimp [vt] at hj ⊢; omega
+    have hincD : incids.getD (vt.incFirst + j) default = incids[vt.incFirst + j]'hidx := by
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hidx]; rfl
+    have hJ := hVt.2.2.2.2 j hj hidx
+    have hs : (incids[vt.incFirst + j]'hidx).sheetId < sheets.length := hJ.2.2.1
+    have hshD : sheets.getD (incids[vt.incFirst + j]'hidx).sheetId default =
+        sheets[(incids[vt.incFirst + j]'hidx).sheetId]'hs := by
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hs]; rfl
+    have hSh := hJ.2.2.2.2.2.2 hs
+    dsimp only [survFn] at hsurv; rw [hincD, hshD] at hsurv
+    have hne : (cells.getD (sheets[(incids[vt.incFirst + j]'hidx).sheetId]'hs).cellBelow
+          default).keep3d ≠
+        (cells.getD (sheets[(incids[vt.incFirst + j]'hidx).sheetId]'hs).cellAbove
+          default).keep3d := bne_iff_ne.mp hsurv
+    have hpidx : vt.incFirst + (incids[vt.incFirst + j]'hidx).pairIdx < incids.length := by
+      have h1 := hVt.2.2.2.1; have h2 := hJ.2.2.2.2.1; dsimp [vt] at h1 h2 ⊢; omega
+    have hprD : incids.getD (vt.incFirst + (incids[vt.incFirst + j]'hidx).pairIdx) default =
+        incids[vt.incFirst + (incids[vt.incFirst + j]'hidx).pairIdx]'hpidx := by
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hpidx]; rfl
+    obtain ⟨hPrInv, hShEq, hDirEq⟩ := hSh.2.2 hne hpidx
+    refine ⟨by dsimp [pair]; rw [hincD]; exact hJ.2.2.2.2.1,
+      by dsimp [pair]; rw [hincD]; exact hJ.2.2.2.2.2.1,
+      by dsimp [survFn, pair]; rw [hincD, hprD, hShEq, hshD]; exact hsurv,
+      by dsimp [pair]; rw [hincD, hprD]; exact hPrInv,
+      by dsimp [shFn, pair]; rw [hincD, hprD]; exact hShEq,
+      by dsimp [dirFn, pair]; rw [hincD, hprD]; exact hDirEq,
+      by dsimp [dirFn]; rw [hincD]; exact hJ.2.2.2.1⟩
+  have hBij : ∀ (P Q : Nat → Bool),
+      (∀ j, j < vt.incCount → P j = true →
+        pair j < vt.incCount ∧ Q (pair j) = true ∧ pair (pair j) = j) →
+      (∀ j, j < vt.incCount → Q j = true →
+        pair j < vt.incCount ∧ P (pair j) = true ∧ pair (pair j) = j) →
+      ((List.range vt.incCount).filter P).length = ((List.range vt.incCount).filter Q).length := by
+    intro P Q hPQ hQP
+    have hLe : ∀ (A B : Nat → Bool),
+        (∀ j, j < vt.incCount → A j = true →
+          pair j < vt.incCount ∧ B (pair j) = true ∧ pair (pair j) = j) →
+        ((List.range vt.incCount).filter A).length ≤
+          ((List.range vt.incCount).filter B).length := by
+      intro A B hAB
+      let lA := (List.range vt.incCount).filter A; let lB := (List.range vt.incCount).filter B
+      have hSub : ∀ x, x ∈ lA.map pair → x ∈ lB := fun x hx => by
+        obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
+        have hy' := List.mem_filter.mp hy
+        obtain ⟨hpn, hBp, _⟩ := hAB y (List.mem_range.mp hy'.1) hy'.2
+        exact List.mem_filter.mpr ⟨List.mem_range.mpr hpn, hBp⟩
+      have hNd : (lA.map pair).Nodup :=
+        vkab_list_nodup_map_on (List.nodup_range.filter _) fun x hx y hy hxy => by
+          have hx' := List.mem_filter.mp hx; have hy' := List.mem_filter.mp hy
+          have h1 := (hAB x (List.mem_range.mp hx'.1) hx'.2).2.2
+          have h2 := (hAB y (List.mem_range.mp hy'.1) hy'.2).2.2
+          rw [← h1, hxy, h2]
+      have hL := List.Nodup.length_le_of_subset hNd hSub; rwa [List.length_map] at hL
+    exact Nat.le_antisymm (hLe P Q hPQ) (hLe Q P hQP)
+  have hDirEq :
+      ((List.range vt.incCount).filter (fun j => survFn j && decide (dirFn j = 1))).length =
+      ((List.range vt.incCount).filter (fun j => survFn j && decide (dirFn j = 0))).length := by
+    apply hBij
+    · intro j hj hP; simp only [Bool.and_eq_true, decide_eq_true_eq] at hP
+      obtain ⟨h1, _, h3, h4, _, h6, _⟩ := hInv j hj hP.1
+      exact ⟨h1, by simp [h3, h6, hP.2], h4⟩
+    · intro j hj hQ; simp only [Bool.and_eq_true, decide_eq_true_eq] at hQ
+      obtain ⟨h1, _, h3, h4, _, h6, _⟩ := hInv j hj hQ.1
+      exact ⟨h1, by simp [h3, h6, hQ.2], h4⟩
+  have hPart : ∀ (l : List Nat), (∀ j ∈ l, survFn j = true → dirFn j ≤ 1) →
+      (l.filter survFn).length =
+        (l.filter (fun j => survFn j && decide (dirFn j = 1))).length +
+        (l.filter (fun j => survFn j && decide (dirFn j = 0))).length := by
+    intro l; induction l with
+    | nil => intro _; simp
+    | cons x xs ih =>
+      intro hd; have hxs := ih (fun j hj => hd j (List.mem_cons_of_mem _ hj))
+      simp only [List.filter_cons]
+      by_cases ha : survFn x = true
+      · rcases Nat.le_one_iff_eq_zero_or_eq_one.mp (hd x (by simp) ha) with h0 | h1
+        · simp [ha, h0]; omega
+        · simp [ha, h1]; omega
+      · have haf : survFn x = false := Bool.eq_false_iff.mpr ha; simp [haf]; exact hxs
+  have hEven : ((List.range vt.incCount).filter survFn).length % 2 = 0 := by
+    have hp := hPart (List.range vt.incCount)
+      (fun j hj ha => (hInv j (List.mem_range.mp hj) ha).2.2.2.2.2.2)
+    rw [hp, hDirEq]; omega
+  refine ⟨hEven, fun sid => ?_⟩
+  apply hBij
+  · intro j hj hP; simp only [Bool.and_eq_true, decide_eq_true_eq] at hP
+    obtain ⟨h1, _, h3, h4, h5, h6, _⟩ := hInv j hj hP.1.1
+    refine ⟨h1, ?_, h4⟩
+    simp only [Bool.and_eq_true, decide_eq_true_eq]
+    exact ⟨⟨h3, h5.trans hP.1.2⟩, by dsimp only [dirFn] at h6; rw [h6, hP.2]⟩
+  · intro j hj hQ; simp only [Bool.and_eq_true, decide_eq_true_eq] at hQ
+    obtain ⟨h1, _, h3, h4, h5, h6, _⟩ := hInv j hj hQ.1.1
+    refine ⟨h1, ?_, h4⟩
+    simp only [Bool.and_eq_true, decide_eq_true_eq]
+    exact ⟨⟨h3, h5.trans hQ.1.2⟩, by dsimp only [dirFn] at h6; rw [h6, hQ.2]⟩
+
+/-- Bridge from runtime `VkabVertStarsOk` to Track T2b `AtotalVertStarsOk`. -/
+public theorem vkab_vert_stars_ok_implies_atotal
+    {cells : List AtotalCadCell3Model} {sheets : List AtotalSheetModel}
+    {nBr : Nat} {verts : List AtotalVertStarModel} {incids : List AtotalVertIncidModel}
+    (hOk : VkabVertStarsOk cells sheets nBr verts incids)
+    (hNb : nBr ≤ atotalMaxBranches)
+    (hVtMeta : ∀ (v : Nat) (hv : v < verts.length),
+      (verts[v]'hv).vertKind ≤ 3 ∧ (verts[v]'hv).flags = atotalFlagActive)
+    (hIncMeta : ∀ (i : Nat) (hi : i < incids.length), (incids[i]'hi).flags = atotalFlagActive)
+    (hShNe : ∀ (s : Nat) (hs : s < sheets.length),
+      (sheets[s]'hs).cellBelow ≠ (sheets[s]'hs).cellAbove)
+    (hKp1 : ∀ (c : Nat) (hc : c < cells.length), (cells[c]'hc).keep3d ≤ 1) :
+    AtotalVertStarsOk cells sheets nBr verts incids := by
+  obtain ⟨hC1, hCm, _, hSm, hVm, hIm, hPref, hAll⟩ := hOk
+  refine ⟨hC1, hCm, hSm, hNb, hVm, hIm, fun v hv => ?_, hPref⟩
+  have hV := hAll v hv; obtain ⟨hVk, hVfl⟩ := hVtMeta v hv
+  refine ⟨hV.2.2.1, hV.1, hV.2.1, hVk, hVfl, hV.2.2.2.1, hIm, fun j hj hidx => ?_⟩
+  have hJ := hV.2.2.2.2 j hj hidx
+  refine ⟨hJ.1, hJ.2.1, hJ.2.2.1, hJ.2.2.2.1, hIncMeta _ hidx, fun hs => ?_⟩
+  have hSh := hJ.2.2.2.2.2.2 hs
+  have hKb1 : (cells.getD (sheets[(incids[(verts[v]'hv).incFirst + j]'hidx).sheetId]'hs).cellBelow
+      default).keep3d ≤ 1 := by
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hSh.1]; exact hKp1 _ hSh.1
+  have hKa1 : (cells.getD (sheets[(incids[(verts[v]'hv).incFirst + j]'hidx).sheetId]'hs).cellAbove
+      default).keep3d ≤ 1 := by
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hSh.2.1]; exact hKp1 _ hSh.2.1
+  refine ⟨hSh.1, hSh.2.1, hShNe _ hs, hKb1, hKa1, fun hNe => ?_⟩
+  refine ⟨hJ.2.2.2.2.1, hJ.2.2.2.2.2.1, fun hp => ?_⟩
+  have hP := hSh.2.2 hNe hp
+  have hPrV := (hV.2.2.2.2 (incids[(verts[v]'hv).incFirst + j]'hidx).pairIdx hJ.2.2.2.2.1 hp).1
+  exact ⟨hPrV, hP.2.1, hP.2.2, hP.1⟩
+
+/-- Exact length of `vkabCadInitCells` equals `atotalStackPrefixSum base base.length`. -/
+public theorem vkab_cad_init_cells_len (solA solB : VkabSolidDescModel)
+    (base : List AtotalBaseCell2DModel) (wits : List VkabCellWitnessModel) :
+    (vkabCadInitCells solA solB base wits).length = atotalStackPrefixSum base base.length := by
+  have aux : ∀ k, k ≤ base.length →
+      ((List.range k).flatMap fun b =>
+        let bc := base.getD b default
+        vkabCadInitStack solA solB wits b bc.dim2 bc.stackFirst bc.stackLen).length =
+      atotalStackPrefixSum base k := by
+    intro k; induction k with
+    | zero => intro _; rfl
+    | succ k ih =>
+      intro hk
+      rw [List.range_succ, List.flatMap_append, List.flatMap_singleton, List.length_append,
+          ih (by omega), atotalStackPrefixSum, List.getElem?_eq_getElem (by omega)]
+      simp only [vkabCadInitStack, List.length_map, List.length_range]
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega)]; rfl
+  exact aux base.length (Nat.le_refl _)
+
+/-- Exact `BitVec` / range preservation for `vkabPackStepV3Face` under `VkabSurfValid`. -/
+public theorem vkab_pack_step_v3_face_in_range {fi cs : Nat}
+    {sf : VkabFaceModel} {su : VkabSurfModel}
+    (hSu : VkabSurfValid su) (hCs : 1 ≤ cs ∧ cs ≤ vkabMaxScaleMul)
+    (hFi : fi < 2 ^ 32) (hSh : sf.shellId < 2 ^ 32) (hOr : sf.orient < 2 ^ 32)
+    (hLs : sf.loopStart < 2 ^ 32) (hLc : sf.loopCnt < 2 ^ 32)
+    (hCr : sf.coneROrigS < 2 ^ 64) (hCs64 : sf.coneSemiS < 2 ^ 64) :
+    let df := vkabPackStepV3Face fi sf su (cs : Int)
+    df.faceId < 2 ^ 32 ∧ df.shellId < 2 ^ 32 ∧ df.surfKind < 2 ^ 32 ∧ df.orient < 2 ^ 32 ∧
+    df.loopStart < 2 ^ 32 ∧ df.loopCnt < 2 ^ 32 ∧ df.rMajorS < 2 ^ 64 ∧ df.rMinorS < 2 ^ 64 ∧
+    vkabInI64 df.frame.orig.xS ∧ vkabInI64 df.frame.orig.yS ∧ vkabInI64 df.frame.orig.zS ∧
+    vkabInI64 df.frame.ax.xS ∧ vkabInI64 df.frame.ax.yS ∧ vkabInI64 df.frame.ax.zS ∧
+    vkabInI64 df.frame.refDir.xS ∧ vkabInI64 df.frame.refDir.yS ∧ vkabInI64 df.frame.refDir.zS ∧
+    BitVec.ofInt 64 (su.cx * (cs : Int)) = BitVec.ofInt 64 su.cx * BitVec.ofNat 64 cs ∧
+    BitVec.ofInt 64 (su.cy * (cs : Int)) = BitVec.ofInt 64 su.cy * BitVec.ofNat 64 cs ∧
+    BitVec.ofInt 64 (su.cz * (cs : Int)) = BitVec.ofInt 64 su.cz * BitVec.ofNat 64 cs ∧
+    ((su.kind = vkabSurfCylinder ∨ su.kind = vkabSurfSphere ∨ su.kind = vkabSurfTorus) →
+      BitVec.ofNat 64 (su.r1 * (cs : Int)).toNat = BitVec.ofInt 64 su.r1 * BitVec.ofNat 64 cs) ∧
+    (su.kind = vkabSurfTorus →
+      BitVec.ofNat 64 (su.r2 * (cs : Int)).toNat = BitVec.ofInt 64 su.r2 * BitVec.ofNat 64 cs) := by
+  obtain ⟨_, hkLe, _, _, hcx, hcy, hcz, hux, huy, huz, _, _, _, hwx, hwy, hwz, hr1, hr2,
+    _, _, _, _, _, _, _, hCylSph, _, hTor⟩ := hSu
+  unfold vkabInCoord vkabCoordBound vkabInFrame vkabFrameScaleMaxI vkabMaxScaleMul at *
+  have hMulBv : ∀ z : Int, BitVec.ofInt 64 (z * (cs : Int)) =
+      BitVec.ofInt 64 z * BitVec.ofNat 64 cs := fun z => by
+    rw [BitVec.ofInt_mul, BitVec.ofInt_natCast]
+  have hPosBv : ∀ z : Int, 0 ≤ z → z ≤ 16384 →
+      BitVec.ofNat 64 (z * (cs : Int)).toNat = BitVec.ofInt 64 z * BitVec.ofNat 64 cs :=
+    fun z hz0 hzM => by
+      rw [← hMulBv z]
+      have hnn : 0 ≤ z * (cs : Int) := Int.mul_nonneg hz0 (by omega)
+      have hEq : ((z * (cs : Int)).toNat : Int) = z * (cs : Int) := Int.toNat_of_nonneg hnn
+      rw [← BitVec.ofInt_natCast, hEq]
+  have hBnd : ∀ z : Int, -16384 ≤ z ∧ z ≤ 16384 → vkabInI64 (z * (cs : Int)) := fun z hz => by
+    have h1 := vkab_int_mul_bound hz (b := (cs : Int)) (B := 1000000) (by omega)
+    unfold vkabInI64; omega
+  have hPosLt : ∀ z : Int, -16384 ≤ z ∧ z ≤ 16384 → (z * (cs : Int)).toNat < 2 ^ 64 :=
+    fun z hz => by
+    have h1 := vkab_int_mul_bound hz (b := (cs : Int)) (B := 1000000) (by omega); omega
+  dsimp only [vkabPackStepV3Face, vkabSurfKindToStepV3]
+  refine ⟨hFi, hSh, ?_, hOr, hLs, hLc, ?_, ?_, hBnd _ hcx, hBnd _ hcy, hBnd _ hcz,
+    by unfold vkabInI64; omega, by unfold vkabInI64; omega, by unfold vkabInI64; omega,
+    by unfold vkabInI64; omega, by unfold vkabInI64; omega, by unfold vkabInI64; omega,
+    hMulBv su.cx, hMulBv su.cy, hMulBv su.cz, fun hK => ?_, fun hT => ?_⟩
+  · repeat (first | split | decide)
+  · split
+    · decide
+    · split; exact hPosLt _ hr1; exact hCr
+  · split
+    · exact hCs64
+    · split; exact hPosLt _ hr2; decide
+  · rcases hK with h1 | h2 | h3
+    · have := hCylSph (Or.inl h1); exact hPosBv _ (by omega) hr1.2
+    · have := hCylSph (Or.inr h2); exact hPosBv _ (by omega) hr1.2
+    · have := hTor h3; exact hPosBv _ (by omega) hr1.2
+  · have := hTor hT; exact hPosBv _ (by omega) hr2.2
+
+/-- Monotonicity of `atotalBranchSecPrefix`. -/
+public theorem vkab_branch_sec_prefix_mono (brs : List AtotalBranchModel) {a c : Nat} (h : a ≤ c) :
+    atotalBranchSecPrefix brs a ≤ atotalBranchSecPrefix brs c := by
+  induction h with
+  | refl => exact Nat.le_refl _
+  | step _ ih => rw [atotalBranchSecPrefix]; split <;> omega
+
+/-- One-step length recursion for `atotalBranchSurviving`. -/
+public theorem vkab_surv_step (cells : List AtotalCadCell3Model)
+    (secs : List AtotalJetSectorModel) (sf k : Nat) :
+    let s := secs.getD (sf + k) default
+    let kb := (cells.getD s.cellBelow default).keep3d
+    let ka := (cells.getD s.cellAbove default).keep3d
+    (atotalBranchSurviving cells secs sf (k + 1)).length =
+      (atotalBranchSurviving cells secs sf k).length + (if kb ≠ ka then 1 else 0) := by
+  rw [atotalBranchSurviving]; dsimp only
+  split
+  · rename_i h; rw [List.length_append, List.length_singleton]
+    have hne : (cells.getD (secs.getD (sf + k) default).cellBelow default).keep3d ≠
+        (cells.getD (secs.getD (sf + k) default).cellAbove default).keep3d := bne_iff_ne.mp h
+    split; · rfl
+    · rename_i hc; exact absurd hne hc
+  · rename_i h
+    have heq : (cells.getD (secs.getD (sf + k) default).cellBelow default).keep3d =
+        (cells.getD (secs.getD (sf + k) default).cellAbove default).keep3d :=
+      Classical.byContradiction fun hne => h (bne_iff_ne.mpr hne)
+    split; · rename_i hc; exact absurd heq hc
+    · exact (Nat.add_zero _).symm
+
+public theorem vkab_surv_le_k (cells : List AtotalCadCell3Model)
+    (secs : List AtotalJetSectorModel) (sf : Nat) :
+    ∀ k : Nat, (atotalBranchSurviving cells secs sf k).length ≤ k
+  | 0 => Nat.le_refl 0
+  | k + 1 => by have ih := vkab_surv_le_k cells secs sf k; rw [vkab_surv_step]; split <;> omega
+
+public theorem vkab_surv_mono (cells : List AtotalCadCell3Model)
+    (secs : List AtotalJetSectorModel) (sf : Nat) :
+    ∀ {k1 k2 : Nat}, k1 ≤ k2 →
+      (atotalBranchSurviving cells secs sf k1).length ≤
+        (atotalBranchSurviving cells secs sf k2).length := by
+  intro k1 k2 hle
+  induction hle with
+  | refl => exact Nat.le_refl _
+  | step _ ih => rw [vkab_surv_step]; split <;> omega
+
+public theorem vkab_surv_take_eq (cells : List AtotalCadCell3Model)
+    {s1 s2 : List AtotalJetSectorModel} {sf lim : Nat} (hTake : s1.take lim = s2.take lim) :
+    ∀ k : Nat, sf + k ≤ lim →
+      atotalBranchSurviving cells s1 sf k = atotalBranchSurviving cells s2 sf k
+  | 0, _ => rfl
+  | k + 1, hle => by
+      have ih := vkab_surv_take_eq cells (sf := sf) (lim := lim) hTake k (by omega)
+      unfold atotalBranchSurviving; rw [ih]
+      have hGet : s1.getD (sf + k) default = s2.getD (sf + k) default := by
+        have h1 : (s1.take lim)[sf + k]? = s1[sf + k]? := by simp [show sf + k < lim by omega]
+        have h2 : (s2.take lim)[sf + k]? = s2[sf + k]? := by simp [show sf + k < lim by omega]
+        rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD, ← h1, ← h2, hTake]
+      dsimp only; rw [hGet]
+
+public theorem vkab_pinch_all_take_eq (cells : List AtotalCadCell3Model)
+    {s1 s2 : List AtotalJetSectorModel} {lim : Nat} (hTake : s1.take lim = s2.take lim)
+    (bs : List AtotalBranchModel)
+    (hAll : ∀ (j : Nat) (hj : j < bs.length),
+      (bs[j]'hj).sectorFirst + (bs[j]'hj).sectorDeg ≤ lim) :
+    vkabDecomposeAllPinches cells bs s1 = vkabDecomposeAllPinches cells bs s2 := by
+  unfold vkabDecomposeAllPinches; simp only [List.flatMap]; congr 1
+  apply List.map_congr_left; intro j hj
+  have hjL : j < bs.length := List.mem_range.mp hj
+  have hG : bs.getD j default = bs[j]'hjL := by
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hjL]; rfl
+  rw [hG]; unfold vkabDecomposeBranchPinch atotalDecomposeBranchPinch
+  rw [vkab_surv_take_eq cells hTake _ (hAll j hjL)]
+
+public theorem vkab_pinch_all_take_len_le (cells : List AtotalCadCell3Model)
+    (brs : List AtotalBranchModel) (secs : List AtotalJetSectorModel) {k : Nat}
+    (hk : k ≤ brs.length) :
+    (vkabDecomposeAllPinches cells (brs.take k) secs).length ≤
+      (vkabDecomposeAllPinches cells brs secs).length := by
+  have hRng : List.range brs.length =
+      List.range k ++ (List.range (brs.length - k)).map (· + k) := by
+    have hAux : ∀ a c, List.range (a + c) = List.range a ++ (List.range c).map (· + a) := by
+      intro a c; induction c with
+      | zero => simp
+      | succ c ih =>
+        rw [← Nat.add_assoc, List.range_succ, ih, List.range_succ, List.map_append,
+            List.map_singleton, List.append_assoc, Nat.add_comm c a]
+    simpa [Nat.add_sub_of_le hk] using hAux k (brs.length - k)
+  unfold vkabDecomposeAllPinches
+  rw [List.length_take_of_le hk, hRng, List.flatMap_append, List.length_append]
+  have hCon : ((List.range k).flatMap fun j =>
+      vkabDecomposeBranchPinch cells secs j ((brs.take k).getD j default).sectorFirst
+        ((brs.take k).getD j default).sectorDeg) =
+      ((List.range k).flatMap fun j =>
+      vkabDecomposeBranchPinch cells secs j (brs.getD j default).sectorFirst
+        (brs.getD j default).sectorDeg) := by
+    simp only [List.flatMap]; congr 1; apply List.map_congr_left; intro j hj
+    have hjL : j < k := List.mem_range.mp hj
+    have h1 : (brs.take k).getD j default = brs[j]'(by omega) := by
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp; omega),
+          Option.getD_some, List.getElem_take]
+    have h2 : brs.getD j default = brs[j]'(by omega) := by
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega)]; rfl
+    rw [h1, h2]
+  rw [hCon]; exact Nat.le_add_right _ _
+
+public theorem vkab_pinch_ring_wf_transfer {cells : List AtotalCadCell3Model}
+    {s1 s2 : List AtotalJetSectorModel} {sf sd lim : Nat}
+    (hLen : s2.length = s1.length) (hTake : s2.take lim = s1.take lim) (hBd : sf + sd ≤ lim)
+    (hR : AtotalBranchRingWf cells s1 sf sd) :
+    AtotalBranchRingWf cells s2 sf sd := by
+  have hS1L : sf + sd ≤ s1.length := hR.2.2.2.1
+  have hSecM : s1.length ≤ atotalMaxSectors := hR.2.2.2.2.1
+  have hEq : ∀ (k : Nat) (_ : k < sd), s2[sf + k]'(by omega) = s1[sf + k]'(by omega) :=
+    fun k hk => by
+      have hT := congrArg (fun l => l[sf + k]?) hTake
+      have hL1 : sf + k < (s1.take lim).length := by rw [List.length_take]; omega
+      have hL2 : sf + k < (s2.take lim).length := by rw [List.length_take]; omega
+      rw [List.getElem?_eq_getElem hL2, List.getElem_take,
+          List.getElem?_eq_getElem hL1, List.getElem_take] at hT
+      exact Option.some.inj hT
+  refine ⟨hR.1, hR.2.1, hR.2.2.1, by omega, by omega, fun k hk hIdx => ?_, fun hL hF => ?_⟩
+  · have h0 := hR.2.2.2.2.2.1 k hk (by omega)
+    rw [hEq k hk]; refine ⟨h0.1, h0.2.1, h0.2.2.1, h0.2.2.2.1, h0.2.2.2.2.1, h0.2.2.2.2.2.1,
+      fun hk1 hIdx2 => ?_⟩
+    have hE2 := hEq (k + 1) hk1
+    simp only [Nat.add_assoc] at hE2 ⊢; rw [hE2]; exact h0.2.2.2.2.2.2 hk1 (by omega)
+  · have hSd2 := hR.2.2.1
+    have hL0 := hR.2.2.2.2.2.2 (by omega) (by omega)
+    have hE1 : sf + sd - 1 = sf + (sd - 1) := by omega
+    have hEqL := hEq (sd - 1) (by omega); have hEqF := hEq 0 (by omega)
+    simp only [Nat.add_zero] at hEqF
+    have hL1 : (s1[sf + (sd - 1)]'(by omega)).cellAbove = (s1[sf]'(by omega)).cellBelow := by
+      simpa [hE1] using hL0
+    have hL2 : (s2[sf + (sd - 1)]'(by omega)).cellAbove = (s2[sf]'(by omega)).cellBelow := by
+      rw [hEqL, hEqF]; exact hL1
+    simpa [hE1] using hL2
+
+public theorem vkab_pinch_ring_wf_of_pass0 {cells : List AtotalCadCell3Model}
+    {secsNext sorted : List AtotalJetSectorModel} {sf sd : Nat}
+    (hCL1 : 0 < cells.length) (hCLm : cells.length ≤ atotalMaxCells)
+    (hSd2 : 2 ≤ sd) (hBd : sf + sd ≤ secsNext.length) (hSecM : secsNext.length ≤ atotalMaxSectors)
+    (hSortLen : sorted.length = sd)
+    (hSlice : ∀ j (hj : j < sd), secsNext[sf + j]'(by omega) = sorted[j]'(by omega))
+    (hSorted : AtotalStrictlySorted sorted)
+    (hAllVal : ∀ j (hj : j < sorted.length), atotalJetValid (sorted[j]'hj))
+    (hPass0 : ∀ (j : Nat) (hj : j < sd) (hIdx : sf + j < secsNext.length),
+      let s := secsNext[sf + j]'hIdx
+      s.cellBelow < cells.length ∧ s.cellAbove < cells.length ∧ s.cellBelow ≠ s.cellAbove ∧
+      (cells.getD s.cellBelow default).keep3d ≤ 1 ∧ (cells.getD s.cellAbove default).keep3d ≤ 1 ∧
+      (secsNext[sf + (if j + 1 < sd then j + 1 else 0)]'(by split <;> omega)).cellBelow =
+        s.cellAbove) :
+    AtotalBranchRingWf cells secsNext sf sd := by
+  refine ⟨hCL1, hCLm, hSd2, hBd, hSecM, fun k hk hIdx => ?_, fun hlast hfirst => ?_⟩
+  · have hP := hPass0 k hk hIdx
+    refine ⟨hP.1, hP.2.1, hP.2.2.1, hP.2.2.2.1, hP.2.2.2.2.1, ?_, fun hk1 hIdx2 => ?_⟩
+    · rw [hSlice k hk]; exact hAllVal k (by omega)
+    · refine ⟨?_, ?_⟩
+      · have hE2 := hSlice (k + 1) hk1
+        rw [hSlice k hk]; simp only [Nat.add_assoc] at hE2 ⊢; rw [hE2]
+        exact hSorted k (k + 1) (by omega) (by omega) (by omega)
+      · have := hP.2.2.2.2.2; simp only [hk1, ↓reduceIte, Nat.add_assoc] at this ⊢
+        exact this.symm
+  · have hP := hPass0 (sd - 1) (by omega) (by omega)
+    have hL := hP.2.2.2.2.2; simp only [show ¬ (sd - 1 + 1 < sd) by omega, ↓reduceIte,
+      Nat.add_zero] at hL
+    have hEq : sf + (sd - 1) = sf + sd - 1 := by omega
+    simpa [hEq] using hL.symm
+
+/-! ## 5. 100% `#assert_std3` Compile-Time Axiom Guards -/
 
 #assert_std3 vkab_umul64_hi_exact
 #assert_std3 vkab_mul128_hi_exact
@@ -1709,5 +2217,23 @@ public theorem vkab_pack_step_v3_face_valid {fi cs coneMax : Nat}
 #assert_std3 vkab_toponame_emit_parity_and_unique
 #assert_std3 vkab_shell_watertight_twin_involution
 #assert_std3 vkab_pack_step_v3_face_valid
+#assert_std3 vkab_fast_build_cells_eq_qcsgProduceCells
+#assert_std3 vkab_decompose_branch_pinch_len
+#assert_std3 vkab_decompose_branch_pinch_valid
+#assert_std3 vkab_decompose_branch_pinch_eq_atotal
+#assert_std3 vkab_decompose_all_pinches_take_step
+#assert_std3 vkab_vert_stars_ok_implies_balanced
+#assert_std3 vkab_vert_stars_ok_implies_atotal
+#assert_std3 vkab_cad_init_cells_len
+#assert_std3 vkab_pack_step_v3_face_in_range
+#assert_std3 vkab_branch_sec_prefix_mono
+#assert_std3 vkab_surv_step
+#assert_std3 vkab_surv_le_k
+#assert_std3 vkab_surv_mono
+#assert_std3 vkab_surv_take_eq
+#assert_std3 vkab_pinch_all_take_eq
+#assert_std3 vkab_pinch_all_take_len_le
+#assert_std3 vkab_pinch_ring_wf_transfer
+#assert_std3 vkab_pinch_ring_wf_of_pass0
 
 end LeanQbe.T.Examples.BRep.Proofs
