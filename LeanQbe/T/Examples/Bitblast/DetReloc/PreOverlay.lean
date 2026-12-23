@@ -8,10 +8,9 @@ public import LeanQbe.T.Examples.Bitblast.DetReloc.Exec
 import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_init_workspace
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
+import LeanQbe.T.Det.BoundaryKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
-import LeanQbe.T.Logic.FrameCalc.Lemmas
-meta import LeanQbe.T.Logic.FrameCalc.Tactic
 import Kraken.Separation
 import Kraken.Mem
 
@@ -31,23 +30,16 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Bitblast.DetReloc
 
 open Std Std.ExtHashMap Std.Internal.Sat Std.Tactic.BVDecide
-open LeanQbe.T
-open LeanQbe.T.ProofUtil
-open scoped LeanQbe.T.FC
-open LeanQbe.T.Examples.LratBytes
-open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Bitblast.Ref.BVProg
-open LeanQbe.T.Examples.Bitblast.Src
-open LeanQbe.T.Examples.Bitblast.Src.Full
-open LeanQbe.T.Examples.Bitblast.Src.Split
-open LeanQbe.T.Examples.Bitblast.Spec
-open LeanQbe.T.Examples.Bitblast.Spec.Validate
-open LeanQbe.T.Examples.Bitblast.Spec.Aig
-open LeanQbe.T.Examples.Bitblast.Spec.Tseitin
-open LeanQbe.T.Examples.Bitblast.Spec.Driver
-open LeanQbe.T.Examples.Bitblast.Proofs.Lib
-open LeanQbe.T.Examples.Bitblast.Proofs.Driver
-open LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
+open LeanQbe.T LeanQbe.T.ProofUtil
+open LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Bitblast.Ref
+open LeanQbe.T.Examples.Bitblast.Ref.BVProg LeanQbe.T.Examples.Bitblast.Src
+open LeanQbe.T.Examples.Bitblast.Src.Full LeanQbe.T.Examples.Bitblast.Src.Split
+open LeanQbe.T.Examples.Bitblast.Spec LeanQbe.T.Examples.Bitblast.Spec.Validate
+open LeanQbe.T.Examples.Bitblast.Spec.Aig LeanQbe.T.Examples.Bitblast.Spec.Tseitin
+open LeanQbe.T.Examples.Bitblast.Spec.Driver LeanQbe.T.Examples.Bitblast.Proofs.Lib
+open LeanQbe.T.Examples.Bitblast.Proofs.Driver LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
+
+/-! ## 0. Pure `Nat`, `BitVec`, & Separation Micro-Kit -/
 
 private theorem bv64_delta2_eq_delta1 {ρ₁ ρ₂ : Placement}
     (hwb1 : ρ₁.base 1 + 128#64 = ρ₁.base 2) (hwb2 : ρ₂.base 1 + 128#64 = ρ₂.base 2) :
@@ -57,11 +49,61 @@ private theorem bv64_delta2_eq_delta1 {ρ₁ ρ₂ : Placement}
     BitVec.add_comm (-(ρ₁.base 1)) (-128#64), BitVec.add_assoc (ρ₂.base 1) 128#64 _,
     ← BitVec.add_assoc 128#64 (-128#64), BitVec.add_right_neg, BitVec.zero_add]
 
+private theorem bv64_add_128_toNat {b1 b2 : BitVec 64} {wlen : Nat}
+    (hwb : b1 + 128#64 = b2) (h128 : 128 ≤ wlen) (hfit : b1.toNat + wlen < 2 ^ 64) :
+    b2.toNat = b1.toNat + 128 := by
+  rw [← hwb, BitVec.toNat_add, show (128#64 : BitVec 64).toNat = 128 from rfl,
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.add_le_add_left h128 _) hfit)]
+
+private theorem nat_sub_eq_add128 {b1 b2 ds pre : Nat}
+    (hwb : b2 = b1 + 128) (hge : b2 ≤ ds) (hpre : pre = ds - b2) :
+    ds - b1 = 128 + pre := by
+  have hle : b1 ≤ ds := Nat.le_trans (hwb ▸ Nat.le_add_right b1 128) hge
+  apply Nat.add_left_cancel (n := b1)
+  rw [Nat.add_sub_of_le hle, ← Nat.add_assoc, ← hwb, hpre, Nat.add_sub_of_le hge]
+
+private theorem nat_add_le_of_not_oom {ap al we : Nat}
+    (hnot : ¬ (we < ap + 8 * al ∨ we - (ap + 8 * al) < al)) :
+    ap + 8 * al + al ≤ we := by
+  have hge : ap + 8 * al ≤ we := Nat.le_of_not_lt fun h => hnot (Or.inl h)
+  have hle : al ≤ we - (ap + 8 * al) := Nat.le_of_not_lt fun h => hnot (Or.inr h)
+  rw [Nat.add_comm (ap + 8 * al)]
+  exact Nat.add_le_of_le_sub hge hle
+
+private theorem nat_oom_iff_shift {w1 w2 a x y : Nat} :
+    (w1 + a < w1 + x ∨ w1 + a - (w1 + x) < y) ↔ (w2 + a < w2 + x ∨ w2 + a - (w2 + x) < y) := by
+  rw [Nat.add_lt_add_iff_left, Nat.add_lt_add_iff_left, Nat.add_sub_add_left, Nat.add_sub_add_left]
+
 private theorem loadWord64LE_append_left (xs ys : List UInt8) {off : Nat}
-    (h : off + 8 ≤ xs.length) :
-    loadWord64LE (xs ++ ys) off = loadWord64LE xs off := by
+    (h : off + 8 ≤ xs.length) : loadWord64LE (xs ++ ys) off = loadWord64LE xs off := by
   unfold loadWord64LE
-  rw [List.drop_append_of_le_length (by omega), List.take_append_of_le_length (by simp; omega)]
+  rw [List.drop_append_of_le_length (Nat.le_trans (Nat.le_add_right off 8) h),
+    List.take_append_of_le_length (by rw [List.length_drop]; exact Nat.le_sub_of_add_le' h)]
+
+private theorem sep_ins2 (H A B : Mem 64 → Prop) : (H ⋆ (A ⋆ B)) = (A ⋆ H ⋆ B) := by
+  rw [sep_comm A H, sep_assoc]
+
+private theorem sep_pull4_2 (P H A D : Mem 64 → Prop) :
+    (P ⋆ H ⋆ A ⋆ D) = (H ⋆ (P ⋆ A ⋆ D)) := by
+  simp only [sep_assoc]; rw [sep_comm_l P H]
+
+private theorem sep_kw_prep (H P A D : Mem 64 → Prop) :
+    (H ⋆ (P ⋆ A ⋆ D)) = (H ⋆ A ⋆ (D ⋆ P)) := by
+  simp only [sep_assoc]; rw [sep_comm_l P A, sep_comm P D]
+
+private theorem sep_pull9_hdr (P H A1 A2 A3 A4 A5 A6 A7 A8 : Mem 64 → Prop) :
+    (P ⋆ (H ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8)) =
+      (H ⋆ (P ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ A8))))))))) := by
+  simp only [sep_assoc]; rw [sep_comm_l P H]
+
+private theorem bvBlastMemAt_store_marksPtr {p hp mp : BitVec 64} {progBytes : List UInt8}
+    {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
+    {ab so : List (BitVec 32)} {aw : List (BitVec 64)} {ht lp : List (BitVec 32)} {m : Mem 64}
+    (hm : (bytes p progBytes ⋆ bvBlastMemAt hp cfg hdr ab so aw ht lp) m) :
+    (bytes p progBytes ⋆ bvBlastMemAt hp cfg { hdr with marks_ptr := mp } ab so aw ht lp)
+      (storeMem m i64 (hp + 64#64) mp) := by
+  unfold bvBlastMemAt at hm ⊢
+  exact (sep_pull9_hdr ..).symm ▸ (store_hdr_marks_ptr mp ((sep_pull9_hdr ..) ▸ hm)).2
 
 private theorem bvBlastMemAt_to_region_parts {ρ : Placement} (hV : ValidPlacement bvPreMarkCfg ρ)
     (hsz1 : ρ.size 1 = 128) {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
@@ -73,62 +115,24 @@ private theorem bvBlastMemAt_to_region_parts {ρ : Placement} (hV : ValidPlaceme
     (hm : (bytes (ρ.base 0) progBytes ⋆ bvBlastMemAt (ρ.base 1) cfg hdr ab so aw ht lp) m) :
     (bvHdrMem (ρ.base 1) hdr ⋆ (Eq (regionPart ρ 0 m) ⋆ Eq (regionPart ρ 2 m))) m := by
   have hN : bvPreMarkCfg.numRegions = 3 := rfl
-  have hfit0 := hV.fits 0 (by rw [hN]; decide)
-  have hfit2 := hV.fits 2 (by rw [hN]; decide)
   obtain ⟨m_p, m_b, hu, hd, hm_p, hm_b⟩ := sep_iff.mp hm
   obtain ⟨dataBs, hlen, hm_d⟩ := bvBlastMemAt_to_region_bytes hok hm_b
+  have hlen2 : dataBs.length = ρ.size 2 := by rw [hlen, hc_av, Nat.add_sub_cancel_left]
   have hm_3 : (bytes (ρ.base 0) progBytes ⋆ bvHdrMem (ρ.base 1) hdr ⋆
       bytes (ρ.base 2) dataBs) m := by
     rw [hc_wb, show (ρ.base 1 + 128 : BitVec 64) = ρ.base 2 from hwb2] at hm_d
-    have h_f : (bytes (ρ.base 0) progBytes ⋆ (bvHdrMem (ρ.base 1) hdr ⋆
-        bytes (ρ.base 2) dataBs)) m := sep_iff.mpr ⟨m_p, m_b, hu, hd, hm_p, hm_d⟩
-    fperm h_f
-  have hsp := regionPart_3way_eq hV hN
-    (fun _ h p hp => bytes_subset_inRegion ⟨0, by simpa using hp_len, by simp⟩ h p hp)
-    (fun _ h p hp => bvHdrMem_subset_inRegion (by omega) h p hp)
-    (fun _ h p hp => bytes_subset_inRegion ⟨0, by rw [hc_av] at hlen; omega, by simp⟩ h p hp) hm_3
-  obtain ⟨_, hH, _, hm_u, hm_d0, hm_d12⟩ := hsp
-  have hm_u' : regionPart ρ 1 m ∪ (regionPart ρ 0 m ∪ regionPart ρ 2 m) = m := by
-    have hperm : regionPart ρ 1 m ∪ (regionPart ρ 0 m ∪ regionPart ρ 2 m) =
-        regionPart ρ 0 m ∪ (regionPart ρ 1 m ∪ regionPart ρ 2 m) := by
-      apply ExtHashMap.ext_getElem?; intro p
-      simp only [getElem?_union]
-      cases h0 : (regionPart ρ 0 m)[p]? with
-      | none =>
-        cases h2 : (regionPart ρ 2 m)[p]? with
-        | none => cases (regionPart ρ 1 m)[p]? <;> rfl
-        | some _ =>
-          have hp2 : p ∈ regionPart ρ 2 m :=
-            Std.ExtHashMap.mem_iff_isSome_getElem?.mpr (by rw [h2]; rfl)
-          have hp1 : p ∉ regionPart ρ 1 m := fun hp1 =>
-            (eq_empty_iff_forall_not_mem.mp hm_d12 p) (mem_inter_iff.mpr ⟨hp1, hp2⟩)
-          rw [Std.ExtHashMap.getElem?_eq_none hp1]
-      | some _ =>
-        have hp0 : p ∈ regionPart ρ 0 m :=
-          Std.ExtHashMap.mem_iff_isSome_getElem?.mpr (by rw [h0]; rfl)
-        have hp1 : p ∉ regionPart ρ 1 m := fun hp1 =>
-          (eq_empty_iff_forall_not_mem.mp hm_d0 p)
-            (mem_inter_iff.mpr ⟨hp0, mem_union_iff.mpr (Or.inl hp1)⟩)
-        have hp2 : p ∉ regionPart ρ 2 m := fun hp2 =>
-          (eq_empty_iff_forall_not_mem.mp hm_d0 p)
-            (mem_inter_iff.mpr ⟨hp0, mem_union_iff.mpr (Or.inr hp2)⟩)
-        rw [Std.ExtHashMap.getElem?_eq_none hp1, Std.ExtHashMap.getElem?_eq_none hp2]
-        rfl
-    exact hperm.trans hm_u.symm
-  have hd_1_02 : regionPart ρ 1 m ∩ (regionPart ρ 0 m ∪ regionPart ρ 2 m) = ∅ := by
-    rw [eq_empty_iff_forall_not_mem]; intro p hp
-    rw [mem_inter_iff, mem_union_iff] at hp
-    rcases hp with ⟨h1, h0 | h2⟩
-    · exact (eq_empty_iff_forall_not_mem.mp hm_d0 p)
-        (mem_inter_iff.mpr ⟨h0, mem_union_iff.mpr (Or.inl h1)⟩)
-    · exact (eq_empty_iff_forall_not_mem.mp hm_d12 p) (mem_inter_iff.mpr ⟨h1, h2⟩)
-  have hd_0_2 : regionPart ρ 0 m ∩ regionPart ρ 2 m = ∅ := by
-    rw [eq_empty_iff_forall_not_mem]; intro p hp
-    rw [mem_inter_iff] at hp
-    exact (eq_empty_iff_forall_not_mem.mp hm_d0 p)
-      (mem_inter_iff.mpr ⟨hp.1, mem_union_iff.mpr (Or.inr hp.2)⟩)
-  exact sep_iff.mpr ⟨regionPart ρ 1 m, regionPart ρ 0 m ∪ regionPart ρ 2 m, hm_u', hd_1_02, hH,
-    sep_iff.mpr ⟨regionPart ρ 0 m, regionPart ρ 2 m, rfl, hd_0_2, rfl, rfl⟩⟩
+    rw [sep_assoc]
+    exact sep_iff.mpr ⟨m_p, m_b, hu, hd, hm_p, hm_d⟩
+  obtain ⟨_, hH, _, hm_u, hm_d0, hm_d12⟩ := regionPart_3way_eq hV hN
+    (fun _ h p hp => bytes_subset_inRegion ⟨0, by rw [Nat.zero_add]; exact hp_len, by simp⟩ h p hp)
+    (fun _ h p hp => bvHdrMem_subset_inRegion (Nat.le_of_eq hsz1.symm) h p hp)
+    (fun _ h p hp => bytes_subset_inRegion
+      ⟨0, by rw [Nat.zero_add]; exact Nat.le_of_eq hlen2, by simp⟩ h p hp) hm_3
+  have habc : (Eq (regionPart ρ 0 m) ⋆ (bvHdrMem (ρ.base 1) hdr ⋆ Eq (regionPart ρ 2 m))) m :=
+    sep_iff.mpr ⟨regionPart ρ 0 m, regionPart ρ 1 m ∪ regionPart ρ 2 m, hm_u.symm, hm_d0, rfl,
+      sep_iff.mpr ⟨regionPart ρ 1 m, regionPart ρ 2 m, rfl, hm_d12, hH, rfl⟩⟩
+  rw [sep_comm_l]
+  exact habc
 
 private theorem bvBlastMemAt_store_marksPtr_reloc {ρ₁ ρ₂ : Placement}
     (hvp : ValidPair bvPreMarkCfg ρ₁ ρ₂) (hsz1 : ρ₁.size 1 = 128)
@@ -162,8 +166,8 @@ private theorem bvBlastMemAt_store_marksPtr_reloc {ρ₁ ρ₂ : Placement}
   have hc2_wb : (relocateBVWorkspaceCfg cfg₁ δ₂).work_base = ρ₂.base 1 := by
     dsimp only [relocateBVWorkspaceCfg, δ₂]; rw [hc1_wb, hd21, Placement.base_add_delta]
   have hm1_p := bvBlastMemAt_to_region_parts hvp.valid₁ hsz1 hp_len hc1_wb hc1_av hwb1 hok₁ hm₁
-  have hm2_p := bvBlastMemAt_to_region_parts hvp.valid₂ hsz1_2 (by omega)
-    hc2_wb (by dsimp only [relocateBVWorkspaceCfg]; omega) hwb2 hok₂ hm₂
+  have hm2_p := bvBlastMemAt_to_region_parts hvp.valid₂ hsz1_2 (hsz0.symm ▸ hp_len)
+    hc2_wb (hsz2.symm ▸ hc1_av) hwb2 hok₂ hm₂
   obtain ⟨hptrs_ev, _⟩ := memRel_bvHdr_extract (Or.inl rfl) hvp hsz1 hm_rel hm1_p
   let hdr₁' : BVHdrState := { hdr₁ with marks_ptr := marksPtr₁ }
   have hptrs_mp : BVHdrPtrsValid (.ptr 2 true) ρ₁ hdr₁' := {
@@ -172,22 +176,16 @@ private theorem bvBlastMemAt_store_marksPtr_reloc {ρ₁ ρ₂ : Placement}
     mp := Or.inr ⟨oM, hoM_le, hmptr₁⟩, ds := hptrs_ev.ds }
   obtain ⟨_, hm1'⟩ := store_hdr_marks_ptr marksPtr₁ hm1_p
   obtain ⟨_, hm2'⟩ := store_hdr_marks_ptr marksPtr₂ hm2_p
-  have hmptr₁_ne : marksPtr₁ ≠ 0#64 := by
-    rw [hmptr₁]; exact hvp.valid₁.add_ofNat_ne_zero (r := 2) (by rw [hN]; decide) (by omega)
+  have hmptr₁_ne : marksPtr₁ ≠ 0#64 :=
+    hmptr₁ ▸ hvp.valid₁.add_ofNat_ne_zero (r := 2) (by rw [hN]; decide)
+      (Nat.le_trans hoM_le (Nat.le_add_right _ _))
   have hrel_hdr : relocateBVHdr hdr₁' (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 1) (ρ₁.delta ρ₂ 2) =
       { relocateBVHdr hdr₁ (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 1) (ρ₁.delta ρ₂ 2) with
         marks_ptr := marksPtr₂ } := by
     dsimp only [hdr₁', relocateBVHdr, marksPtr₂, δ₂]
-    rw [beq_false_of_ne hmptr₁_ne]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-  have hm1_r : (Eq (regionPart ρ₁ 0 m_ev₁) ⋆ bvHdrMem (ρ₁.base 1) hdr₁' ⋆
-      Eq (regionPart ρ₁ 2 m_ev₁)) (storeMem m_ev₁ i64 (ρ₁.base 1 + 64#64) marksPtr₁) := by
-    dsimp only [hdr₁']; fperm hm1'
-  have hm2_r : (Eq (regionPart ρ₂ 0 m_ev₂) ⋆
-      bvHdrMem (ρ₂.base 1) (relocateBVHdr hdr₁' (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 1) (ρ₁.delta ρ₂ 2)) ⋆
-      Eq (regionPart ρ₂ 2 m_ev₂)) (storeMem m_ev₂ i64 (ρ₂.base 1 + 64#64) marksPtr₂) := by
-    rw [hrel_hdr]; fperm hm2'
-  exact memRel_bvHdr_replace (Or.inl rfl) (Or.inr rfl) hvp hsz1 hm_rel hptrs_mp hm1_p hm1_r hm2_r
+    rw [beq_false_of_ne hmptr₁_ne]; simp only [Bool.false_eq_true, ↓reduceIte]
+  exact memRel_bvHdr_replace (Or.inl rfl) (Or.inr rfl) hvp hsz1 hm_rel hptrs_mp hm1_p
+    ((sep_ins2 ..) ▸ hm1') (hrel_hdr.symm ▸ (sep_ins2 ..) ▸ hm2')
 
 private theorem join_kissat_work_dbs {w p ds kcap : BitVec 64}
     {progBytes kworkOut dbs : List UInt8} {R : Mem 64 → Prop} {m' : Mem 64}
@@ -197,10 +195,10 @@ private theorem join_kissat_work_dbs {w p ds kcap : BitVec 64}
     (bytes p progBytes ⋆ bytes w (kworkOut ++ dbs) ⋆ R) m' := by
   have h1 : (bytes w kworkOut ⋆ bytes (w + BitVec.ofNat 64 kworkOut.length) dbs ⋆
       (bytes p progBytes ⋆ R)) m' := by
-    rw [hkl, show BitVec.ofNat 64 kcap.toNat = kcap from BitVec.eq_of_toNat_eq (by simp), ← hds_w]
-    fperm hm'
-  have hj := bytes_append_join (a := w) (xs := kworkOut) (ys := dbs) hfit h1
-  fperm hj
+    rw [hkl, BitVec.ofNat_toNat, BitVec.setWidth_eq, ← hds_w,
+      sep_comm (bytes w kworkOut) (bytes ds dbs)]
+    exact hm'
+  exact (sep_ins2 ..) ▸ bytes_append_join (a := w) (xs := kworkOut) (ys := dbs) hfit h1
 
 private theorem bv_solve_bytes_reloc_dimacs_true {M : Module}
     (hnd : M.namesNodup) (hCore : ∀ fn ∈ bbCoreModule.fns, fn ∈ M.fns)
@@ -313,244 +311,192 @@ private theorem bv_solve_bytes_reloc_dimacs_true {M : Module}
   have hd21 := bv64_delta2_eq_delta1 hwb1 hwb2
   have hc2_wb : cfg₂.work_base = ρ₂.base 1 := by
     dsimp only [cfg₂, relocateBVWorkspaceCfg, δ₂]; rw [hc1_wb, hd21, Placement.base_add_delta]
-  have hc2_av : cfg₂.avail = workInit.length := by
-    dsimp only [cfg₂, relocateBVWorkspaceCfg]; exact hc1_av
+  have hc2_av : cfg₂.avail = workInit.length := hc1_av
   have hN : bvPreMarkCfg.numRegions = 3 := rfl
   have hsz2 : ρ₂.size 2 = ρ₁.size 2 := (hvp_pre.sameSize 2 (by rw [hN]; decide)).symm
-  have hwb1_nat : (ρ₁.base 2).toNat = (ρ₁.base 1).toNat + 128 := by
-    rw [← hwb1, BitVec.toNat_add, show (128#64 : BitVec 64).toNat = 128 from rfl,
-      Nat.mod_eq_of_lt (by omega)]
-  have hwb2_nat : (ρ₂.base 2).toNat = (ρ₂.base 1).toNat + 128 := by
-    rw [← hwb2, BitVec.toNat_add, show (128#64 : BitVec 64).toNat = 128 from rfl,
-      Nat.mod_eq_of_lt (by omega)]
+  have hwb1_nat := bv64_add_128_toNat hwb1 h128 hw_fit₁
+  have hwb2_nat := bv64_add_128_toNat hwb2 h128 hw_fit₂
   let dstart₁ := hdr_dim₁.dimacs_start; let dstart₂ := hdr_dim₂.dimacs_start
   let kcap : BitVec 64 := dstart₁ - ρ₁.base 1
   have hd_end1 : dstart₁.toNat + dbs.length = (ρ₁.base 1).toNat + workInit.length := by
-    dsimp only [dstart₁]; rw [hds1, hwb1_nat, hinit_len]; omega
+    dsimp only [dstart₁]; rw [hds1, hwb1_nat, hinit_len, Nat.add_assoc]
   have hd_end2 : dstart₂.toNat + dbs.length = (ρ₂.base 1).toNat + workInit.length := by
-    dsimp only [dstart₂, hdr_dim₂]; rw [hds2, hwb2_nat, hsz2, hinit_len]; omega
-  have hds_ge1 : (ρ₁.base 1 + 128#64).toNat ≤ dstart₁.toNat := by rw [hwb1]; exact hdge1
-  have hds_ge2 : (ρ₂.base 1 + 128#64).toNat ≤ dstart₂.toNat := by rw [hwb2]; exact hdge2
-  have hkcap_toNat : kcap.toNat = 128 + preData.length := by
-    dsimp only [kcap, dstart₁]
-    have h1 : (ρ₁.base 1).toNat ≤ hdr_dim₁.dimacs_start.toNat := by omega
-    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr h1)]; omega
+    dsimp only [dstart₂, hdr_dim₂]; rw [hds2, hwb2_nat, hsz2, hinit_len, Nat.add_assoc]
+  have hds_ge1 : (ρ₁.base 1 + 128#64).toNat ≤ dstart₁.toNat := hwb1.symm ▸ hdge1
+  have hds_ge2 : (ρ₂.base 1 + 128#64).toNat ≤ dstart₂.toNat := hwb2.symm ▸ hdge2
+  have h1_le_ds1 : (ρ₁.base 1).toNat ≤ dstart₁.toNat :=
+    Nat.le_trans (hwb1_nat ▸ Nat.le_add_right _ 128) hdge1
+  have hkcap_sub1 : kcap.toNat = dstart₁.toNat - (ρ₁.base 1).toNat :=
+    BitVec.toNat_sub_of_le (BitVec.le_def.mpr h1_le_ds1)
+  have hkcap_toNat : kcap.toNat = 128 + preData.length :=
+    hkcap_sub1.trans (nat_sub_eq_add128 hwb1_nat hdge1 hpre1)
   have hkcap_eq2 : kcap = dstart₂ - ρ₂.base 1 := by
     apply BitVec.eq_of_toNat_eq
-    have hdg2 : (ρ₂.base 2).toNat ≤ dstart₂.toNat := hdge2
-    have h2 : (ρ₂.base 1).toNat ≤ dstart₂.toNat := by omega
-    rw [hkcap_toNat, BitVec.toNat_sub_of_le (BitVec.le_def.mpr h2)]
-    have hp2 : preData.length = dstart₂.toNat - (ρ₂.base 2).toNat := hpre2
-    rw [hp2]; omega
+    have h2 : (ρ₂.base 1).toNat ≤ dstart₂.toNat :=
+      Nat.le_trans (hwb2_nat ▸ Nat.le_add_right _ 128) hdge2
+    rw [hkcap_toNat, BitVec.toNat_sub_of_le (BitVec.le_def.mpr h2),
+      nat_sub_eq_add128 hwb2_nat hdge2 hpre2]
   have hdstart1_eq : dstart₁ = ρ₁.base 1 + kcap := by
     dsimp only [kcap]; rw [BitVec.add_comm, bv64_sub_add_cancel]
   have hdstart2_eq : dstart₂ = ρ₂.base 1 + kcap := by
     rw [hkcap_eq2, BitVec.add_comm, bv64_sub_add_cancel]
+  have hkdl_nat : kcap.toNat + dbs.length = workInit.length :=
+    Nat.add_left_cancel (n := (ρ₁.base 1).toNat) (by
+      rw [← Nat.add_assoc, hkcap_sub1, Nat.add_sub_of_le h1_le_ds1, hd_end1])
   have hm_dt1' : (bytes (ρ₁.base 0) progBytes ⋆ bvHdrMem (ρ₁.base 1) hdr_dim₁ ⋆
-      bytes (ρ₁.base 1 + 128#64) preData ⋆ bytes dstart₁ dbs) m_dim_sub₁ := by
-    rw [hwb1]; exact hm_dt1
+      bytes (ρ₁.base 1 + 128#64) preData ⋆ bytes dstart₁ dbs) m_dim_sub₁ := hwb1.symm ▸ hm_dt1
   have hm_dt2' : (bytes (ρ₂.base 0) progBytes ⋆ bvHdrMem (ρ₂.base 1) hdr_dim₂ ⋆
-      bytes (ρ₂.base 1 + 128#64) preData ⋆ bytes dstart₂ dbs) m_dim_sub₂ := by
-    rw [hwb2]; exact hm_dt2
+      bytes (ρ₂.base 1 + 128#64) preData ⋆ bytes dstart₂ dbs) m_dim_sub₂ := hwb2.symm ▸ hm_dt2
   let m_k_sub₁ := storeMem m_dim_sub₁ i64 (ρ₁.base 1) 0#64
   let m_k_sub₂ := storeMem m_dim_sub₂ i64 (ρ₂.base 1) 0#64
-  have hm_k_hdr1 : (bvHdrMem (ρ₁.base 1) hdr_dim₁ ⋆
-      (bytes (ρ₁.base 0) progBytes ⋆ bytes (ρ₁.base 1 + 128#64) preData ⋆
-       bytes dstart₁ dbs)) m_dim_sub₁ := by fperm hm_dt1'
-  have hm_k_hdr2 : (bvHdrMem (ρ₂.base 1) hdr_dim₂ ⋆
-      (bytes (ρ₂.base 0) progBytes ⋆ bytes (ρ₂.base 1 + 128#64) preData ⋆
-       bytes dstart₂ dbs)) m_dim_sub₂ := by fperm hm_dt2'
-  obtain ⟨_, hm_k1⟩ := store_hdr_work_base 0#64 hm_k_hdr1
-  obtain ⟨_, hm_k2⟩ := store_hdr_work_base 0#64 hm_k_hdr2
+  obtain ⟨_, hm_k1⟩ := store_hdr_work_base 0#64 ((sep_pull4_2 ..) ▸ hm_dt1')
+  obtain ⟨_, hm_k2⟩ := store_hdr_work_base 0#64 ((sep_pull4_2 ..) ▸ hm_dt2')
   let hdr_k₁ := { hdr_dim₁ with work_base := 0#64 }
   let hdr_k₂ := { hdr_dim₂ with work_base := 0#64 }
   let kwork₁ := bvHdrBytes hdr_k₁ ++ preData
   let kwork₂ := bvHdrBytes hdr_k₂ ++ preData
   have hjoin_kw : ∀ {w p : BitVec 64} {hdr_k : BVHdrState} {ds : BitVec 64} {mk : Mem 64},
-      w.toNat + workInit.length < 2 ^ 64 →
       (bvHdrMem w hdr_k ⋆
         (bytes p progBytes ⋆ bytes (w + 128#64) preData ⋆ bytes ds dbs)) mk →
       (bytes ds dbs ⋆ bytes w (bvHdrBytes hdr_k ++ preData) ⋆ bytes p progBytes) mk := by
-    intro w p hdr_k ds mk hw_f hmk
+    intro w p hdr_k ds mk hmk
     have hmk' : (bytes w (bvHdrBytes hdr_k) ⋆
         bytes (w + BitVec.ofNat 64 (bvHdrBytes hdr_k).length) preData ⋆
         (bytes ds dbs ⋆ bytes p progBytes)) mk := by
       rw [bvHdrBytes_length, show BitVec.ofNat 64 128 = 128#64 from rfl]
-      have h1 := sep_mono (fun _ h => (bvHdrMem_iff_bytes w hdr_k _).mp h) hmk
-      change (bytes w (bvHdrBytes hdr_k) ⋆
-        (bytes p progBytes ⋆ bytes (w + 128#64) preData ⋆ bytes ds dbs)) mk at h1
-      fperm h1
+      exact (sep_kw_prep ..) ▸ sep_mono (fun _ h => (bvHdrMem_iff_bytes w hdr_k _).mp h) hmk
     have hj := bytes_append_join (a := w) (xs := bvHdrBytes hdr_k) (ys := preData)
-      (by rw [bvHdrBytes_length]; omega) hmk'
-    fperm hj
-  have hm_kw_sub₁ := hjoin_kw hw_fit₁ hm_k1
-  have hm_kw_sub₂ := hjoin_kw hw_fit₂ hm_k2
+      (by rw [bvHdrBytes_length, ← hkcap_toNat]; exact Nat.le_of_lt kcap.isLt) hmk'
+    exact (sep_ins2 ..) ▸ hj
+  have hm_kw_sub₁ := hjoin_kw hm_k1
+  have hm_kw_sub₂ := hjoin_kw hm_k2
   have hmk_disj : ∀ {w p : BitVec 64} {kwork : List UInt8} {ds : BitVec 64}
       {m_sub m_k_sub m_rest : Mem 64},
-      kwork.length = kcap.toNat → kcap.toNat + dbs.length = workInit.length →
-      ds = w + kcap → w.toNat + workInit.length < 2 ^ 64 →
+      kwork.length = kcap.toNat → ds = w + kcap → w.toNat + workInit.length < 2 ^ 64 →
       (bytes p progBytes ⋆ bytes w workInit) m_sub →
       (bytes ds dbs ⋆ bytes w kwork ⋆ bytes p progBytes) m_k_sub →
-      (Eq m_sub ⋆ Eq m_rest) (m_sub ∪ m_rest) → m_k_sub ∩ m_rest = ∅ := by
-    intro w p kwork ds m_sub m_k_sub m_rest hkl hkdl hds_w hwf hm_s hm_ks hF
-    obtain ⟨_, _, _, hd, rfl, rfl⟩ := sep_iff.mp hF
-    have hks' : (bytes w (kwork ++ dbs) ⋆ bytes p progBytes) m_k_sub := by
-      have h1 : (bytes w kwork ⋆ bytes (w + BitVec.ofNat 64 kwork.length) dbs ⋆
-          bytes p progBytes) m_k_sub := by
-        rw [hkl, show BitVec.ofNat 64 kcap.toNat = kcap from BitVec.eq_of_toNat_eq (by simp),
-          ← hds_w]
-        fperm hm_ks
-      exact bytes_append_join (a := w) (xs := kwork) (ys := dbs) (by omega) h1
-    have hm_s' : (bytes w workInit ⋆ bytes p progBytes) m_sub := by fperm hm_s
-    exact bytes2_disjoint_of_init (by rw [List.length_append, hkl, hkdl]) rfl hm_s' hks' hd
+      m_sub ∩ m_rest = ∅ → m_k_sub ∩ m_rest = ∅ := by
+    intro w p kwork ds m_sub m_k_sub m_rest hkl hds_w hwf hm_s hm_ks hd
+    have h1 : (bytes w kwork ⋆ bytes (w + BitVec.ofNat 64 kwork.length) dbs ⋆
+        bytes p progBytes) m_k_sub := by
+      rw [hkl, BitVec.ofNat_toNat, BitVec.setWidth_eq, ← hds_w,
+        sep_comm (bytes w kwork) (bytes ds dbs)]
+      exact hm_ks
+    have hks' := bytes_append_join (a := w) (xs := kwork) (ys := dbs)
+      (by rw [hkl, hkdl_nat]; exact Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hwf)) h1
+    exact bytes2_disjoint_of_init (by rw [List.length_append, hkl, hkdl_nat]) rfl
+      ((sep_comm (bytes p progBytes) (bytes w workInit)) ▸ hm_s) hks' hd
   obtain ⟨_, _, hmu1, hmd1, rfl, rfl⟩ := sep_iff.mp hF₁
   obtain ⟨_, _, hmu2, hmd2, rfl, rfl⟩ := sep_iff.mp hF₂
-  have hkdl_nat : kcap.toNat + dbs.length = workInit.length := by
-    rw [hkcap_toNat]; dsimp only [dstart₁] at hd_end1; omega
-  have hd_k1 := hmk_disj (w := ρ₁.base 1) (p := ρ₁.base 0) (kwork := kwork₁) (ds := dstart₁)
-    (by rw [List.length_append, bvHdrBytes_length, hkcap_toNat])
-    hkdl_nat hdstart1_eq hw_fit₁ hm_sub₁ hm_kw_sub₁
-    (sep_iff.mpr ⟨m_sub₁, m_rest₁, rfl, hmd1, rfl, rfl⟩)
-  have hd_k2 := hmk_disj (w := ρ₂.base 1) (p := ρ₂.base 0) (kwork := kwork₂) (ds := dstart₂)
-    (by rw [List.length_append, bvHdrBytes_length, hkcap_toNat])
-    hkdl_nat hdstart2_eq hw_fit₂ hm_sub₂ hm_kw_sub₂
-    (sep_iff.mpr ⟨m_sub₂, m_rest₂, rfl, hmd2, rfl, rfl⟩)
-  let m_k₁ := m_k_sub₁ ∪ m_rest₁
-  let m_k₂ := m_k_sub₂ ∪ m_rest₂
-  have hm_k₁_ov : (bytes dstart₁ dbs ⋆ bytes (ρ₁.base 1) kwork₁ ⋆
-      (bytes (ρ₁.base 0) progBytes ⋆ R₁)) m_k₁ := by
-    have hF_k1 : (Eq m_k_sub₁ ⋆ Eq m_rest₁) m_k₁ :=
-      sep_iff.mpr ⟨m_k_sub₁, m_rest₁, rfl, hd_k1, rfl, rfl⟩
-    have h1 := eq_frame_extract hm_kw_sub₁ hF_k1
-    have h1' : (bytes dstart₁ dbs ⋆ bytes (ρ₁.base 1) kwork₁ ⋆
-        (bytes (ρ₁.base 0) progBytes ⋆ Eq m_rest₁)) m_k₁ := by fperm h1
-    exact sep_mono_r (fun _ h => by
-      obtain ⟨m_a, m_b, hu, hd, hma, hmb⟩ := sep_iff.mp h
-      subst hmb; exact sep_iff.mpr ⟨m_a, m_rest₁, hu, hd, hma, hm_rest₁⟩) h1'
-  have hm_k₂_ov : (bytes dstart₂ dbs ⋆ bytes (ρ₂.base 1) kwork₂ ⋆
-      (bytes (ρ₂.base 0) progBytes ⋆ R₂)) m_k₂ := by
-    have hF_k2 : (Eq m_k_sub₂ ⋆ Eq m_rest₂) m_k₂ :=
-      sep_iff.mpr ⟨m_k_sub₂, m_rest₂, rfl, hd_k2, rfl, rfl⟩
-    have h2 := eq_frame_extract hm_kw_sub₂ hF_k2
-    have h2' : (bytes dstart₂ dbs ⋆ bytes (ρ₂.base 1) kwork₂ ⋆
-        (bytes (ρ₂.base 0) progBytes ⋆ Eq m_rest₂)) m_k₂ := by fperm h2
-    exact sep_mono_r (fun _ h => by
-      obtain ⟨m_a, m_b, hu, hd, hma, hmb⟩ := sep_iff.mp h
-      subst hmb; exact sep_iff.mpr ⟨m_a, m_rest₂, hu, hd, hma, hm_rest₂⟩) h2'
-  have hkw_eq : ∀ off, 2304 ≤ off → off < kcap.toNat → kwork₁[off]? = kwork₂[off]? := by
-    intro off hge hlt
-    have hlen128_1 : (bvHdrBytes hdr_k₁).length = 128 := bvHdrBytes_length hdr_k₁
-    have hlen128_2 : (bvHdrBytes hdr_k₂).length = 128 := bvHdrBytes_length hdr_k₂
-    rw [List.getElem?_append_right (by omega), List.getElem?_append_right (by omega),
-      hlen128_1, hlen128_2]
+  have hkw1_len : kwork₁.length = kcap.toNat := by
+    rw [List.length_append, bvHdrBytes_length, hkcap_toNat]
+  have hkw2_len : kwork₂.length = kcap.toNat := by
+    rw [List.length_append, bvHdrBytes_length, hkcap_toNat]
+  have hd_k1 := hmk_disj hkw1_len hdstart1_eq hw_fit₁ hm_sub₁ hm_kw_sub₁ hmd1
+  have hd_k2 := hmk_disj hkw2_len hdstart2_eq hw_fit₂ hm_sub₂ hm_kw_sub₂ hmd2
+  let m_k₁ := m_k_sub₁ ∪ m_rest₁; let m_k₂ := m_k_sub₂ ∪ m_rest₂
+  have hmk_ov : ∀ {p w ds : BitVec 64} {kwork : List UInt8} {R : Mem 64 → Prop}
+      {mk mr : Mem 64}, (bytes ds dbs ⋆ bytes w kwork ⋆ bytes p progBytes) mk →
+      mk ∩ mr = ∅ → R mr →
+      (bytes ds dbs ⋆ bytes w kwork ⋆ (bytes p progBytes ⋆ R)) (mk ∪ mr) :=
+    fun hkw hd hr => by
+      have h1 := eq_frame_extract hkw (sep_iff.mpr ⟨_, _, rfl, hd, rfl, rfl⟩)
+      rw [sep_assoc] at h1
+      exact sep_mono_r (fun _ h => by
+        obtain ⟨m_a, m_b, hu, hd', hma, rfl⟩ := sep_iff.mp h
+        exact sep_iff.mpr ⟨m_a, _, hu, hd', hma, hr⟩) h1
+  have hm_k₁_ov := hmk_ov hm_kw_sub₁ hd_k1 hm_rest₁
+  have hm_k₂_ov := hmk_ov hm_kw_sub₂ hd_k2 hm_rest₂
+  have hkw_eq : ∀ off, 2304 ≤ off → off < kcap.toNat → kwork₁[off]? = kwork₂[off]? :=
+      fun off hge _ => by
+    have h128_1 := bvHdrBytes_length hdr_k₁; have h128_2 := bvHdrBytes_length hdr_k₂
+    rw [List.getElem?_append_right (h128_1.symm ▸ Nat.le_trans (by decide : 128 ≤ 2304) hge),
+      List.getElem?_append_right (h128_2.symm ▸ Nat.le_trans (by decide : 128 ≤ 2304) hge),
+      h128_1, h128_2]
   obtain ⟨fuelK₁, fuelK₂, rK, kworkOut₁, kworkOut₂, m₁_fin, m₂_fin,
       hK_sig, hrunK₁, hrunK₂, hkwo1_len, hkwo2_len, hm_fin₁, hm_fin₂, hK_lt, hK_10⟩ :=
     hKissatOverlay dstart₁ dstart₂ (BitVec.ofNat 64 dbs.length) kcap dbs kwork₁ kwork₂ m_k₁ m_k₂
-      rfl
-      (by have : hdr_dim₁.dimacs_len.toNat < 2 ^ 32 := hdr_dim₁.dimacs_len.isLt
-          have hdl : dbs.length = hdr_dim₁.dimacs_len.toNat := hdlen1.symm
-          omega)
-      (by rw [hkcap_toNat]; omega) hkdl_nat
-      hdstart1_eq hdstart2_eq
-      (by rw [List.length_append, bvHdrBytes_length, hkcap_toNat])
-      (by rw [List.length_append, bvHdrBytes_length, hkcap_toNat])
-      hkw_eq hm_k₁_ov hm_k₂_ov
+      rfl (Nat.le_of_lt_succ (hdlen1 ▸ hdr_dim₁.dimacs_len.isLt))
+      (hkcap_toNat ▸ Nat.le_add_right 128 preData.length) hkdl_nat
+      hdstart1_eq hdstart2_eq hkw1_len hkw2_len hkw_eq hm_k₁_ov hm_k₂_ov
   have hfit_fin1 : kworkOut₁.length + dbs.length ≤ 2 ^ 64 := by
-    rw [hkwo1_len, hkdl_nat]
-    exact Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hw_fit₁)
+    rw [hkwo1_len, hkdl_nat]; exact Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hw_fit₁)
   have hfit_fin2 : kworkOut₂.length + dbs.length ≤ 2 ^ 64 := by
-    rw [hkwo2_len, hkdl_nat]
-    exact Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hw_fit₂)
+    rw [hkwo2_len, hkdl_nat]; exact Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hw_fit₂)
   have hm_fin1_w := join_kissat_work_dbs hdstart1_eq hkwo1_len hfit_fin1 hm_fin₁
   have hm_fin2_w := join_kissat_work_dbs hdstart2_eq hkwo2_len hfit_fin2 hm_fin₂
-  have hF₁_orig : (Eq m_sub₁ ⋆ Eq m_rest₁) m₁ :=
-    sep_iff.mpr ⟨m_sub₁, m_rest₁, hmu1, hmd1, rfl, rfl⟩
-  have hF₂_orig : (Eq m_sub₂ ⋆ Eq m_rest₂) m₂ :=
-    sep_iff.mpr ⟨m_sub₂, m_rest₂, hmu2, hmd2, rfl, rfl⟩
-  have hpre1' : preData.length = dstart₁.toNat - (ρ₁.base 1 + 128#64).toNat := by
-    dsimp only [dstart₁]; rw [hwb1]; exact hpre1
-  have hpre2' : preData.length = dstart₂.toNat - (ρ₂.base 1 + 128#64).toNat := by
-    dsimp only [dstart₂, hdr_dim₂]; rw [hwb2]; exact hpre2
+  have hF₁_orig : (Eq m_sub₁ ⋆ Eq m_rest₁) m₁ := sep_iff.mpr ⟨m_sub₁, m_rest₁, hmu1, hmd1, rfl, rfl⟩
+  have hF₂_orig : (Eq m_sub₂ ⋆ Eq m_rest₂) m₂ := sep_iff.mpr ⟨m_sub₂, m_rest₂, hmu2, hmd2, rfl, rfl⟩
   obtain ⟨f₁, ⟨r₁, ⟨⟩⟩, m₁', hr₁, hrr₁, hm1'_eq⟩ :=
     bv_solve_bytes_exec_post_init hnd hCore hSolveMem hfuel hp_ne₁ hw_ne₁ halign₁ h128
-      hp_fit₁ hw_fit₁ hval hm_sub₁ hF₁_orig
-      (Q := fun r m' => r.1 = rK ∧ m' = m₁_fin)
+      hp_fit₁ hw_fit₁ hval hm_sub₁ hF₁_orig (Q := fun r m' => r.1 = rK ∧ m' = m₁_fin)
       (.coiPhase f_init₁ f_ev₁ m_init_sub₁ m_ev_sub₁ cfg₁ hdr_ev₁ g' ab so' aw' ht' lp'
         hinit₁ heval₁ hc1_wb hc1_av hok_ev₁ haig₁ haig₁.aig_len_eq hso_lt hne0 hne1 hm_ev₁
         (.kissatCall f_coi f_dim₁ fuelK₁ m_coi_sub₁ m_dim_sub₁ m₁_fin hdr_dim₁ preData dbs
-          dstart₁ kcap rK hbd₁ hcoi₁ hdim₁ rfl rfl hdlen1 hd_end1 hds_ge1 hpre1' hm_dt1' hK_sig
-          (fun mk hFk => by
+          dstart₁ kcap rK hbd₁ hcoi₁ hdim₁ rfl rfl hdlen1 hd_end1 hds_ge1 (hwb1.symm ▸ hpre1)
+          hm_dt1' hK_sig (fun mk hFk => by
             have huniq := eq_sep_eq_unique hFk
               (sep_iff.mpr ⟨m_k_sub₁, m_rest₁, rfl, hd_k1, rfl, rfl⟩)
-            rw [union_eq] at huniq
-            rw [← huniq]; exact hrunK₁)
-          ⟨rfl, rfl⟩))
+            rw [union_eq] at huniq; rwa [← huniq]) ⟨rfl, rfl⟩))
   have haig₂ : AigInv hdr_ev₂ g' aw' ht' := { haig₁ with }
   obtain ⟨f₂, ⟨r₂, ⟨⟩⟩, m₂', hr₂, hrr₂, hm2'_eq⟩ :=
     bv_solve_bytes_exec_post_init hnd hCore hSolveMem hfuel hp_ne₂ hw_ne₂ halign₂ h128
-      hp_fit₂ hw_fit₂ hval hm_sub₂ hF₂_orig
-      (Q := fun r m' => r.1 = rK ∧ m' = m₂_fin)
+      hp_fit₂ hw_fit₂ hval hm_sub₂ hF₂_orig (Q := fun r m' => r.1 = rK ∧ m' = m₂_fin)
       (.coiPhase f_init₂ f_ev₂ m_init_sub₂ m_ev_sub₂ cfg₂ hdr_ev₂ g' ab so' aw' ht' lp'
         hinit₂ heval₂ hc2_wb hc2_av hok_ev₂ haig₂ haig₂.aig_len_eq hso_lt hne0 hne1 hm_ev₂
         (.kissatCall f_coi f_dim₂ fuelK₂ m_coi_sub₂ m_dim_sub₂ m₂_fin hdr_dim₂ preData dbs
-          dstart₂ kcap rK hbd₂ hcoi₂ hdim₂ rfl hkcap_eq2 hdlen2 hd_end2
-          hds_ge2 hpre2' hm_dt2' hK_sig
-          (fun mk hFk => by
+          dstart₂ kcap rK hbd₂ hcoi₂ hdim₂ rfl hkcap_eq2 hdlen2 hd_end2 hds_ge2 (hwb2.symm ▸ hpre2)
+          hm_dt2' hK_sig (fun mk hFk => by
             have huniq := eq_sep_eq_unique hFk
               (sep_iff.mpr ⟨m_k_sub₂, m_rest₂, rfl, hd_k2, rfl, rfl⟩)
-            rw [union_eq] at huniq
-            rw [← huniq]; exact hrunK₂)
-          ⟨rfl, rfl⟩))
+            rw [union_eq] at huniq; rwa [← huniq]) ⟨rfl, rfl⟩))
   dsimp only at hrr₁ hrr₂ hm1'_eq hm2'_eq
-  rw [hrr₁, hm1'_eq] at hr₁
-  rw [hrr₂, hm2'_eq] at hr₂
+  rw [hrr₁, hm1'_eq] at hr₁; rw [hrr₂, hm2'_eq] at hr₂
   refine ⟨f₁, f₂, rK, m₁_fin, m₂_fin, hr₁, hr₂, kworkOut₁ ++ dbs, kworkOut₂ ++ dbs,
     by rw [List.length_append, hkwo1_len]; exact hkdl_nat,
     by rw [List.length_append, hkwo2_len]; exact hkdl_nat,
     hm_fin1_w, hm_fin2_w, fun h0 => absurd h0 hfuel, fun h10 => ?_⟩
   have hk3456 : 3456 ≤ kcap.toNat := Classical.byContradiction fun hlt => by
-    have hc := (hK_lt (by omega)).1
-    rw [h10] at hc; cases hc
-  obtain ⟨h_0_2304, h_2304_2312, h_3456_kcap, hlen_2376, hvals_ge, hvals⟩ := hK_10 h10
+    have hc := (hK_lt (Nat.lt_of_not_ge hlt)).1; rw [h10] at hc; cases hc
+  obtain ⟨h_0_2304, h_2304_2312, h_3456_kcap, _, hvals_ge, hvals⟩ := hK_10 h10
   have htake8 : (kworkOut₁ ++ dbs).take 8 = (kworkOut₂ ++ dbs).take 8 := by
-    apply List.ext_getElem?
-    intro i
+    apply List.ext_getElem?; intro i
     by_cases hi : i < 8
-    · simp only [List.getElem?_take, hi, ↓reduceIte,
-        List.getElem?_append_left (by omega : i < kworkOut₁.length),
-        List.getElem?_append_left (by omega : i < kworkOut₂.length)]
-      exact h_0_2304 i (by omega)
+    · have hi1 : i < kworkOut₁.length :=
+        hkwo1_len ▸ Nat.lt_of_lt_of_le hi (Nat.le_trans (by decide : 8 ≤ 3456) hk3456)
+      have hi2 : i < kworkOut₂.length :=
+        hkwo2_len ▸ Nat.lt_of_lt_of_le hi (Nat.le_trans (by decide : 8 ≤ 3456) hk3456)
+      simp only [List.getElem?_take, hi, ↓reduceIte,
+        List.getElem?_append_left hi1, List.getElem?_append_left hi2]
+      exact h_0_2304 i (Nat.lt_trans hi (by decide))
     · simp only [List.getElem?_take, hi, ↓reduceIte]
-  refine ⟨htake8, Or.inr ⟨kcap.toNat, dbs, hk3456, hkdl_nat, ?_, ?_, ?_, ?_,
+  refine ⟨htake8, Or.inr ⟨kcap.toNat, dbs, hk3456, hkdl_nat,
+    fun off hoff => by
+      rw [List.getElem?_append_left (hkwo1_len ▸ Nat.lt_of_lt_of_le hoff
+            (Nat.le_trans (by decide : 2304 ≤ 3456) hk3456)),
+          List.getElem?_append_left (hkwo2_len ▸ Nat.lt_of_lt_of_le hoff
+            (Nat.le_trans (by decide : 2304 ≤ 3456) hk3456))]
+      exact h_0_2304 off hoff,
+    fun off h1 h2 => by
+      rw [List.getElem?_append_left (hkwo1_len ▸ Nat.lt_of_lt_of_le h2
+            (Nat.le_trans (by decide : 2312 ≤ 3456) hk3456)),
+          List.getElem?_append_left (hkwo2_len ▸ Nat.lt_of_lt_of_le h2
+            (Nat.le_trans (by decide : 2312 ≤ 3456) hk3456))]
+      exact h_2304_2312 off h1 h2,
+    fun off h1 h2 => by
+      rw [List.getElem?_append_left (hkwo1_len ▸ h2), List.getElem?_append_left (hkwo2_len ▸ h2)]
+      exact h_3456_kcap off h1 h2,
+    fun off h1 _ => by
+      rw [List.getElem?_append_right (hkwo1_len ▸ h1), List.getElem?_append_right (hkwo2_len ▸ h1),
+        hkwo1_len, hkwo2_len],
     by rw [List.length_append, hkwo1_len]
-       exact Nat.le_trans (by decide : 2376 ≤ 3456)
-         (Nat.le_trans hk3456 (Nat.le_add_right _ _)), ?_, ?_⟩⟩
-  · intro off hoff
-    rw [List.getElem?_append_left (hkwo1_len ▸ Nat.lt_of_lt_of_le hoff
-          (Nat.le_trans (by decide : 2304 ≤ 3456) hk3456)),
-        List.getElem?_append_left (hkwo2_len ▸ Nat.lt_of_lt_of_le hoff
-          (Nat.le_trans (by decide : 2304 ≤ 3456) hk3456))]
-    exact h_0_2304 off hoff
-  · intro off h1 h2
-    rw [List.getElem?_append_left (hkwo1_len ▸ Nat.lt_of_lt_of_le h2
-          (Nat.le_trans (by decide : 2312 ≤ 3456) hk3456)),
-        List.getElem?_append_left (hkwo2_len ▸ Nat.lt_of_lt_of_le h2
-          (Nat.le_trans (by decide : 2312 ≤ 3456) hk3456))]
-    exact h_2304_2312 off h1 h2
-  · intro off h1 h2
-    rw [List.getElem?_append_left (hkwo1_len ▸ h2), List.getElem?_append_left (hkwo2_len ▸ h2)]
-    exact h_3456_kcap off h1 h2
-  · intro off h1 h2
-    rw [List.getElem?_append_right (hkwo1_len ▸ h1),
-      List.getElem?_append_right (hkwo2_len ▸ h1), hkwo1_len, hkwo2_len]
-  · rw [loadWord64LE_append_left kworkOut₁ dbs
-          (hkwo1_len ▸ Nat.le_trans (by decide : 2368 + 8 ≤ 3456) hk3456)]
-    exact hvals_ge
-  · rw [loadWord64LE_append_left kworkOut₁ dbs
-          (hkwo1_len ▸ Nat.le_trans (by decide : 2368 + 8 ≤ 3456) hk3456),
-        loadWord64LE_append_left kworkOut₂ dbs
-          (hkwo2_len ▸ Nat.le_trans (by decide : 2368 + 8 ≤ 3456) hk3456)]
-    exact hvals
+       exact Nat.le_trans (by decide : 2376 ≤ 3456) (Nat.le_trans hk3456 (Nat.le_add_right _ _)),
+    by rw [loadWord64LE_append_left kworkOut₁ dbs
+          (hkwo1_len ▸ Nat.le_trans (by decide : 2368 + 8 ≤ 3456) hk3456)]; exact hvals_ge,
+    by rw [loadWord64LE_append_left kworkOut₁ dbs
+            (hkwo1_len ▸ Nat.le_trans (by decide : 2368 + 8 ≤ 3456) hk3456),
+          loadWord64LE_append_left kworkOut₂ dbs
+            (hkwo2_len ▸ Nat.le_trans (by decide : 2368 + 8 ≤ 3456) hk3456)]; exact hvals⟩⟩
 
 private theorem bv_solve_bytes_reloc_coi_dimacs {M : Module}
     (hnd : M.namesNodup) (hCore : ∀ fn ∈ bbCoreModule.fns, fn ∈ M.fns)
@@ -624,43 +570,35 @@ private theorem bv_solve_bytes_reloc_coi_dimacs {M : Module}
   have hd21 := bv64_delta2_eq_delta1 hwb1 hwb2
   have hc2_wb : cfg₂.work_base = ρ₂.base 1 := by
     dsimp only [cfg₂, relocateBVWorkspaceCfg, δ₂]; rw [hc1_wb, hd21, Placement.base_add_delta]
-  have hc2_av : cfg₂.avail = workInit.length := by
-    dsimp only [cfg₂, relocateBVWorkspaceCfg]; exact hc1_av
+  have hc2_av : cfg₂.avail = workInit.length := hc1_av
   have hN : bvPreMarkCfg.numRegions = 3 := rfl
   have hsz2 : ρ₂.size 2 = ρ₁.size 2 := (hvp_pre.sameSize 2 (by rw [hN]; decide)).symm
-  have hfit1_2 := hvp_pre.valid₁.fits 2 (by rw [hN]; decide)
-  have hfit2_2 := hvp_pre.valid₂.fits 2 (by rw [hN]; decide)
+  have hfit1_2 : (ρ₁.base 2).toNat + ρ₁.size 2 < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (hvp_pre.valid₁.fits 2 (by rw [hN]; decide))
   obtain ⟨_, _, haig1_nat, _, _, _, hwe1_nat⟩ :=
     bv_marksPtr_bounds hok_ev₁ haig₁ haig₁.aig_len_eq (hc1_wb ▸ hc1_av ▸ hw_fit₁)
   obtain ⟨_, _, haig2_nat, _, _, _, hwe2_nat⟩ :=
     bv_marksPtr_bounds hok_ev₂ haig₂ haig₂.aig_len_eq (hc2_wb ▸ hc2_av ▸ hw_fit₂)
-  have hwb1_nat : (ρ₁.base 2).toNat = (ρ₁.base 1).toNat + 128 := by
-    rw [← hwb1, BitVec.toNat_add, show (128#64 : BitVec 64).toNat = 128 from rfl,
-      Nat.mod_eq_of_lt (by omega)]
-  have hwb2_nat : (ρ₂.base 2).toNat = (ρ₂.base 1).toNat + 128 := by
-    rw [← hwb2, BitVec.toNat_add, show (128#64 : BitVec 64).toNat = 128 from rfl,
-      Nat.mod_eq_of_lt (by omega)]
+  have hwb1_nat := bv64_add_128_toNat hwb1 h128 hw_fit₁
   have haig1_ptr : cfg₁.aig_ptr.toNat = (ρ₁.base 2).toNat + cfg₁.atom_bytes + cfg₁.slice_bytes := by
     rw [haig1_nat, hc1_wb, hwb1_nat]
   have hwe1_end : hdr_ev₁.work_end.toNat = (ρ₁.base 2).toNat + ρ₁.size 2 := by
     rw [hwe1_nat, hc1_wb, hc1_av, hinit_len, hwb1_nat, Nat.add_assoc]
-  have ho_diff : hdr_ev₂.work_end.toNat - (cfg₂.aig_ptr.toNat + 8 * hdr_ev₂.aig_len.toNat) =
-      hdr_ev₁.work_end.toNat - (cfg₁.aig_ptr.toNat + 8 * hdr_ev₁.aig_len.toNat) := by
-    dsimp only [cfg₂, hdr_ev₂, relocateBVWorkspaceCfg, relocateBVHdr] at *
-    rw [hwe1_nat, haig1_nat, hwe2_nat, haig2_nat, hc1_av]; omega
   have hoom_iff : (hdr_ev₁.work_end.toNat < cfg₁.aig_ptr.toNat + 8 * hdr_ev₁.aig_len.toNat ∨
       hdr_ev₁.work_end.toNat - (cfg₁.aig_ptr.toNat + 8 * hdr_ev₁.aig_len.toNat) <
         hdr_ev₁.aig_len.toNat) ↔
       (hdr_ev₂.work_end.toNat < cfg₂.aig_ptr.toNat + 8 * hdr_ev₂.aig_len.toNat ∨
       hdr_ev₂.work_end.toNat - (cfg₂.aig_ptr.toNat + 8 * hdr_ev₂.aig_len.toNat) <
         hdr_ev₂.aig_len.toNat) := by
-    dsimp only [cfg₂, hdr_ev₂, relocateBVWorkspaceCfg, relocateBVHdr] at *
-    rw [hwe1_nat, haig1_nat, hwe2_nat, haig2_nat, hc1_av]; omega
-  let Q₁ : Post [i64] := fun r m' =>
-    r.1 = 0#64 ∧ ∃ workOut : List UInt8, workOut.length = workInit.length ∧
+    rw [hwe1_nat, haig1_nat, hwe2_nat, haig2_nat]
+    dsimp only [cfg₂, hdr_ev₂, relocateBVWorkspaceCfg, relocateBVHdr]
+    simp only [Nat.add_assoc]
+    exact nat_oom_iff_shift
+  let Q₁ : Post [i64] := fun r m' => r.1 = 0#64 ∧ ∃ workOut : List UInt8,
+    workOut.length = workInit.length ∧
       (bytes (ρ₁.base 0) progBytes ⋆ bytes (ρ₁.base 1) workOut ⋆ R₁) m'
-  let Q₂ : Post [i64] := fun r m' =>
-    r.1 = 0#64 ∧ ∃ workOut : List UInt8, workOut.length = workInit.length ∧
+  let Q₂ : Post [i64] := fun r m' => r.1 = 0#64 ∧ ∃ workOut : List UInt8,
+    workOut.length = workInit.length ∧
       (bytes (ρ₂.base 0) progBytes ⋆ bytes (ρ₂.base 1) workOut ⋆ R₂) m'
   by_cases hoom : hdr_ev₁.work_end.toNat < cfg₁.aig_ptr.toNat + 8 * hdr_ev₁.aig_len.toNat ∨
       hdr_ev₁.work_end.toNat - (cfg₁.aig_ptr.toNat + 8 * hdr_ev₁.aig_len.toNat) <
@@ -684,88 +622,82 @@ private theorem bv_solve_bytes_reloc_coi_dimacs {M : Module}
     exact ⟨f₁, f₂, 0#64, m₁', m₂', hr₁, hr₂, workOut₁, workOut₂, hwo1_len, hwo2_len, hwo1_m, hwo2_m,
       fun h0 => absurd h0 hfuel, fun h10 => by cases h10⟩
   · have hbd₁ : cfg₁.aig_ptr.toNat + 8 * hdr_ev₁.aig_len.toNat + hdr_ev₁.aig_len.toNat ≤
-        hdr_ev₁.work_end.toNat := by omega
+        hdr_ev₁.work_end.toNat := nat_add_le_of_not_oom hoom
     have hbd₂ : cfg₂.aig_ptr.toNat + 8 * hdr_ev₂.aig_len.toNat + hdr_ev₂.aig_len.toNat ≤
-        hdr_ev₂.work_end.toNat := by omega
+        hdr_ev₂.work_end.toNat := nat_add_le_of_not_oom fun h => hoom (hoom_iff.mpr h)
     let marksPtr₁ := cfg₁.aig_ptr + BitVec.ofNat 64 (8 * hdr_ev₁.aig_len.toNat)
     let marksPtr₂ := marksPtr₁ + δ₂
     let oM := cfg₁.atom_bytes + cfg₁.slice_bytes + 8 * hdr_ev₁.aig_len.toNat
-    have hoM_le : oM ≤ ρ₁.size 2 := by omega
+    have hoM_all : oM + hdr_ev₁.aig_len.toNat ≤ ρ₁.size 2 := by
+      apply Nat.le_of_add_le_add_left (a := (ρ₁.base 2).toNat)
+      have h1 := hbd₁; rw [haig1_ptr, hwe1_end] at h1
+      simpa only [oM, Nat.add_assoc] using h1
+    have hoM_le : oM ≤ ρ₁.size 2 := Nat.le_trans (Nat.le_add_right _ _) hoM_all
     have hmptr₁_off : marksPtr₁ = ρ₁.base 2 + BitVec.ofNat 64 oM := by
-      apply BitVec.eq_of_toNat_eq
-      dsimp only [marksPtr₁, oM]
-      rw [bv64_add_ofNat_toNat_local (by omega), bv64_add_ofNat_toNat_local (by omega),
-        haig1_nat, hc1_wb, hwb1_nat]
-      omega
+      apply BitVec.eq_of_toNat_eq; dsimp only [marksPtr₁, oM]
+      have h1 : cfg₁.aig_ptr.toNat + 8 * hdr_ev₁.aig_len.toNat < 2 ^ 64 :=
+        Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right _ _) hbd₁) (hwe1_end ▸ hfit1_2)
+      have h2 : (ρ₁.base 2).toNat + (cfg₁.atom_bytes + cfg₁.slice_bytes +
+          8 * hdr_ev₁.aig_len.toNat) < 2 ^ 64 :=
+        Nat.lt_of_le_of_lt (Nat.add_le_add_left hoM_le _) hfit1_2
+      rw [bv64_add_ofNat_toNat_local h1, bv64_add_ofNat_toNat_local h2, haig1_ptr]
+      simp only [Nat.add_assoc]
     have hm_mp_rel := bvBlastMemAt_store_marksPtr_reloc hvp_pre hsz1 hwb1 hwb2 hp_len hm_ev_rel
-      hc1_wb (by rw [hc1_av, hinit_len]) hok_ev₁ hok_ev₂ hm_ev₁ hm_ev₂ hoM_le hmptr₁_off
+      hc1_wb (hc1_av.trans hinit_len) hok_ev₁ hok_ev₂ hm_ev₁ hm_ev₂ hoM_le hmptr₁_off
     let m_mp_sub₁ := storeMem m_ev_sub₁ i64 (ρ₁.base 1 + 64#64) marksPtr₁
     let m_mp_sub₂ := storeMem m_ev_sub₂ i64 (ρ₂.base 1 + 64#64) marksPtr₂
-    have hm_ev1_hdr : (bvHdrMem (ρ₁.base 1) hdr_ev₁ ⋆
-        (bytes (ρ₁.base 0) progBytes ⋆
-         array (t := i32) (cfg₁.work_base + 128) ab ⋆
-         region (cfg₁.work_base + BitVec.ofNat 64 (128 + 4 * cfg₁.n_vars))
-           (cfg₁.atom_bytes - 4 * cfg₁.n_vars) ⋆
-         array (t := i32) (cfg₁.work_base + BitVec.ofNat 64 (128 + cfg₁.atom_bytes)) so' ⋆
-         region (cfg₁.work_base +
-           BitVec.ofNat 64 (128 + cfg₁.atom_bytes + 4 * cfg₁.n_nodes))
-           (cfg₁.slice_bytes - 4 * cfg₁.n_nodes) ⋆
-         array64 cfg₁.aig_ptr aw' ⋆ array (t := i32) cfg₁.ht_ptr ht' ⋆
-         array (t := i32) cfg₁.lits_ptr lp' ⋆
-         region (cfg₁.lits_ptr + BitVec.ofNat 64 (4 * cfg₁.lits_cap))
-           (cfg₁.lits_bytes - 4 * cfg₁.lits_cap))) m_ev_sub₁ := by
-      unfold bvBlastMemAt at hm_ev₁; fperm hm_ev₁
-    obtain ⟨_, hm_mp_sub₁⟩ := store_hdr_marks_ptr marksPtr₁ hm_ev1_hdr
     let hdr_mp₁ : BVHdrState := { hdr_ev₁ with marks_ptr := marksPtr₁ }
     have hm_mp₁_b : (bytes (ρ₁.base 0) progBytes ⋆
-        bvBlastMemAt (ρ₁.base 1) cfg₁ hdr_mp₁ ab so' aw' ht' lp') m_mp_sub₁ := by
-      dsimp only [m_mp_sub₁, hdr_mp₁]; unfold bvBlastMemAt; fperm hm_mp_sub₁
+        bvBlastMemAt (ρ₁.base 1) cfg₁ hdr_mp₁ ab so' aw' ht' lp') m_mp_sub₁ :=
+      bvBlastMemAt_store_marksPtr hm_ev₁
     obtain ⟨m_p1, m_b1, hu1, hd1, hm_p1, hm_b1⟩ := sep_iff.mp hm_mp₁_b
     have hok_mp₁ : BVWorkspaceOkGen false cfg₁ hdr_mp₁ ab so' aw' ht' lp' := { hok_ev₁ with }
     have haig_le_cap : hdr_ev₁.aig_len.toNat ≤ cfg₁.aig_cap := by
       rw [← hok_ev₁.aig_len_eq, haig₁.aig_len_eq]; exact haig₁.aig_len_le_cap
+    have hcoi_fit : 128 + cfg₁.atom_bytes + cfg₁.slice_bytes + 8 * hdr_ev₁.aig_len.toNat +
+        hdr_ev₁.aig_len.toNat ≤ cfg₁.avail := by
+      rw [hc1_av, hinit_len]; simp only [Nat.add_assoc]
+      exact Nat.add_le_add_left (by simpa only [oM, Nat.add_assoc] using hoM_all) 128
     obtain ⟨marks0, hms_l, hm_coi0_b⟩ := bvBlastMemAt_to_coiMemDataAt hc1_wb
-      (by rw [hc1_av, hinit_len]) hwb1 (by omega) hok_mp₁ haig_le_cap (by omega) hm_b1
+      (hc1_av.trans hinit_len) hwb1 hfit1_2 hok_mp₁ haig_le_cap hcoi_fit hm_b1
     have hm_coi0 : (bytes (ρ₁.base 0) progBytes ⋆
         bvCoiMemDataAt (ρ₁.base 1) (ρ₁.base 2) cfg₁.aig_ptr marksPtr₁ (ρ₁.size 2) hdr_mp₁
           (aw'.take hdr_ev₁.aig_len.toNat) marks0) m_mp_sub₁ :=
       sep_iff.mpr ⟨m_p1, m_b1, hu1, hd1, hm_p1, hm_coi0_b⟩
     have hvp_post : ValidPair bvPostMarkCfg ρ₁ ρ₂ :=
       ⟨(bvPreMarkCfg_validPlacement_iff ρ₁).mp hvp_pre.valid₁,
-       (bvPreMarkCfg_validPlacement_iff ρ₂).mp hvp_pre.valid₂,
-       fun r hr => hvp_pre.sameSize r hr⟩
-    have hfit_post : RelocMidFit bvPostMarkCfg ρ₁ :=
-      (bvPreMarkCfg_midFit_iff ρ₁).mp hfit_pre
-    have hmptr₁_ne : marksPtr₁ ≠ 0#64 := by
-      rw [hmptr₁_off]; exact hvp_post.valid₁.add_ofNat_ne_zero (r := 2) (by decide) (by omega)
+       (bvPreMarkCfg_validPlacement_iff ρ₂).mp hvp_pre.valid₂, fun r hr => hvp_pre.sameSize r hr⟩
+    have hfit_post : RelocMidFit bvPostMarkCfg ρ₁ := (bvPreMarkCfg_midFit_iff ρ₁).mp hfit_pre
+    have hmptr₁_ne : marksPtr₁ ≠ 0#64 :=
+      hmptr₁_off ▸ hvp_post.valid₁.add_ofNat_ne_zero (r := 2) (by decide)
+        (Nat.le_trans hoM_le (Nat.le_add_right _ _))
     have haig_w := aigWordsMatch_take_local haig₁.words_match haig₁.aig_len_eq
       (haig₁.aig_len_eq ▸ haig₁.aig_len_le_cap)
     have haig_l : (aw'.take hdr_ev₁.aig_len.toNat).length = hdr_mp₁.aig_len.toNat := by
       rw [List.length_take, hok_ev₁.aig_len_eq]; exact Nat.min_eq_left haig_le_cap
     have hcoi_mp2 : marksPtr₁ = cfg₁.aig_ptr +
-        BitVec.ofNat 64 (8 * (aw'.take hdr_ev₁.aig_len.toNat).length) := by
-      rw [haig_l]
+        BitVec.ofNat 64 (8 * (aw'.take hdr_ev₁.aig_len.toNat).length) := by rw [haig_l]
+    have haig_ge2 : (ρ₁.base 2).toNat ≤ cfg₁.aig_ptr.toNat := by
+      rw [haig1_ptr, Nat.add_assoc]; exact Nat.le_add_right _ _
     obtain ⟨f_coi, m_coi_sub₁, m_coi_sub₂, marks1, hcoi₁, hcoi₂, hm_coi_rel, hm1_len, _,
         hm_coi₁, _⟩ :=
       bv_coi_mark_reloc hvp_post hsz1 hfit_post (hdr₁ := hdr_mp₁)
-        (m₁ := m_mp_sub₁) (m₂ := m_mp_sub₂) hm_mp_rel hp_len
-        (by rw [haig1_ptr]; omega) hcoi_mp2
-        (by dsimp only [hdr_mp₁] at haig_l hms_l; rw [haig_l, hms_l, haig1_ptr]; omega)
-        (show hdr_mp₁.aig_ptr = cfg₁.aig_ptr from hok_ev₁.hdr_aig) rfl
-        haig₁.wf (show hdr_mp₁.num_atoms.toNat = g'.A from haig₁.num_atoms_eq)
+        (m₁ := m_mp_sub₁) (m₂ := m_mp_sub₂)
+        hm_mp_rel hp_len haig_ge2 hcoi_mp2
+        (by rw [haig_l, hms_l, ← hwe1_end]; exact hbd₁)
+        (show hdr_mp₁.aig_ptr = cfg₁.aig_ptr from hok_ev₁.hdr_aig) rfl haig₁.wf
+        (show hdr_mp₁.num_atoms.toNat = g'.A from haig₁.num_atoms_eq)
         (show hdr_mp₁.aig_len.toNat = g'.A + 1 + g'.nodes.size from haig₁.aig_len_eq)
         (Nat.lt_of_le_of_lt haig_le_cap (hok_ev₁.aig_len_eq ▸ haig₁.aig_cap_lt))
         haig_w haig_l hms_l hmptr₁_ne hm_coi0
     have hwe₁_post : hdr_mp₁.work_end = ρ₁.base 2 + BitVec.ofNat 64 (ρ₁.size 2) := by
-      apply BitVec.eq_of_toNat_eq
-      dsimp only [hdr_mp₁]
-      rw [bv64_add_ofNat_toNat_local (by omega), hwe1_end]
+      apply BitVec.eq_of_toNat_eq; dsimp only [hdr_mp₁]
+      rw [bv64_add_ofNat_toNat_local hfit1_2, hwe1_end]
     obtain ⟨f_dim₁, f_dim₂, ret_dim, m_dim_sub₁, m_dim_sub₂, hdr_dim₁, hdim₁, hdim₂, _,
         ht_dim, hf_dim⟩ :=
       bv_dimacs_write_reloc hvp_post hsz1 hm_coi_rel (hdr₁ := hdr_mp₁) hne0 hp_len hwe₁_post
-        (show hdr_mp₁.aig_ptr = cfg₁.aig_ptr from hok_ev₁.hdr_aig) rfl
-        (by rw [haig1_ptr]; omega) hcoi_mp2
-        (by dsimp only [hdr_mp₁] at haig_l hm1_len; rw [haig_l, hm1_len, haig1_ptr]; omega)
+        (show hdr_mp₁.aig_ptr = cfg₁.aig_ptr from hok_ev₁.hdr_aig) rfl haig_ge2 hcoi_mp2
+        (by rw [haig_l, hm1_len, ← hwe1_end]; exact hbd₁)
         haig₁.wf (show hdr_mp₁.num_atoms.toNat = g'.A from haig₁.num_atoms_eq)
         (show hdr_mp₁.aig_len.toNat = g'.A + 1 + g'.nodes.size from haig₁.aig_len_eq)
         (Nat.lt_of_le_of_lt haig_le_cap (hok_ev₁.aig_len_eq ▸ haig₁.aig_cap_lt))
@@ -773,20 +705,21 @@ private theorem bv_solve_bytes_reloc_coi_dimacs {M : Module}
     have hm_mp₂_eq : m_mp_sub₂ = storeMem m_ev_sub₂ i64 (ρ₂.base 1 + 64#64)
         (cfg₂.aig_ptr + BitVec.ofNat 64 (8 * hdr_ev₂.aig_len.toNat)) := by
       dsimp only [m_mp_sub₂, marksPtr₂, marksPtr₁, cfg₂, relocateBVWorkspaceCfg, hdr_ev₂,
-        relocateBVHdr, δ₂]
-      rw [bv64_add_right_comm]
+        relocateBVHdr, δ₂]; rw [bv64_add_right_comm]
     have hcoi₂' : interpFn bbCoreModule f_coi (Tseitin.fns[0])
         ⟨ρ₂.base 1, so'.getD hdr_ev₂.root_node.toNat 0#32, ()⟩ m_mp_sub₂ = .ok () m_coi_sub₂ :=
       hcoi₂
     cases ret_dim
     · obtain ⟨hm_df₁, hm_df₂⟩ := hf_dim rfl
+      have hsub1 : workInit.length - 128 = ρ₁.size 2 := by
+        rw [hinit_len, Nat.add_sub_cancel_left]
       have hm_df₁' : (bytes (ρ₁.base 0) progBytes ⋆ bvHdrMem (ρ₁.base 1) hdr_dim₁ ⋆
           region (ρ₁.base 1 + 128#64) (workInit.length - 128)) m_dim_sub₁ := by
-        rw [hwb1, show workInit.length - 128 = ρ₁.size 2 from by omega]; exact hm_df₁
+        rw [hwb1, hsub1]; exact hm_df₁
       have hm_df₂' : (bytes (ρ₂.base 0) progBytes ⋆
           bvHdrMem (ρ₂.base 1) (relocateBVHdr hdr_dim₁ δ₀ δ₁ δ₂) ⋆
           region (ρ₂.base 1 + 128#64) (workInit.length - 128)) m_dim_sub₂ := by
-        rw [hwb2, show workInit.length - 128 = ρ₂.size 2 from by omega]; exact hm_df₂
+        rw [hwb2, hsub1, ← hsz2]; exact hm_df₂
       obtain ⟨f₁, ⟨r₁, ⟨⟩⟩, m₁', hr₁, hrr₁, workOut₁, hwo1_len, hwo1_m⟩ :=
         bv_solve_bytes_exec_post_init hnd hCore hSolveMem hfuel hp_ne₁ hw_ne₁ halign₁ h128
           hp_fit₁ hw_fit₁ hval hm_sub₁ hF₁ (Q := Q₁)
@@ -857,11 +790,14 @@ theorem bv_solve_bytes_reloc_of_overlay {M : Module}
           BitVec.ofNat 64 workInit.length, fuel, ()⟩ m₂ = .ok (rOut, ()) m₂' ∧
       BvRelocPost progPtr₁ progPtr₂ workPtr₁ workPtr₂ progBytes workInit fuel R₁ R₂
         rOut m₁' m₂' := by
-  have hreloc : relocSlack = 2 ^ 40 := rfl
-  have hp_f1 : progPtr₁.toNat + progBytes.length < 2 ^ 64 := by omega
-  have hp_f2 : progPtr₂.toNat + progBytes.length < 2 ^ 64 := by omega
-  have hw_f1 : workPtr₁.toNat + workInit.length < 2 ^ 64 := by omega
-  have hw_f2 : workPtr₂.toNat + workInit.length < 2 ^ 64 := by omega
+  have hp_f1 : progPtr₁.toNat + progBytes.length < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hp_fit₁
+  have hp_f2 : progPtr₂.toNat + progBytes.length < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hp_fit₂
+  have hw_f1 : workPtr₁.toNat + workInit.length < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hw_fit₁
+  have hw_f2 : workPtr₂.toNat + workInit.length < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hw_fit₂
   by_cases hfail : fuel = 0#64 ∨ ¬ ValidBVP1 progBytes ∨
       (ValidBVP1 progBytes ∧ ¬ bvInitFitsCond progBytes workInit.length)
   · obtain ⟨f₁, wO₁, m₁', hr₁, hwl₁, hw0₁, _, hm₁'⟩ :=
@@ -876,27 +812,23 @@ theorem bv_solve_bytes_reloc_of_overlay {M : Module}
     have hinit_ok : bvInitFitsCond progBytes workInit.length := Classical.byContradiction fun hn =>
       hfail (Or.inr (Or.inr ⟨hval, hn⟩))
     obtain ⟨vars, cwords, nodes, prog, hp⟩ := validBVP1_parse hval
-    have hm1_re : ((bytes progPtr₁ progBytes ⋆ bytes workPtr₁ workInit) ⋆ R₁) m₁ := by fperm hm₁
-    have hm2_re : ((bytes progPtr₂ progBytes ⋆ bytes workPtr₂ workInit) ⋆ R₂) m₂ := by fperm hm₂
-    obtain ⟨m_sub₁, m_rest₁, hF₁, hm_sub₁, hm_rest₁⟩ := sep_split_sub hm1_re
-    obtain ⟨m_sub₂, m_rest₂, hF₂, hm_sub₂, hm_rest₂⟩ := sep_split_sub hm2_re
+    obtain ⟨m_sub₁, m_rest₁, hF₁, hm_sub₁, hm_rest₁⟩ := sep_split_sub hm₁
+    obtain ⟨m_sub₂, m_rest₂, hF₂, hm_sub₂, hm_rest₂⟩ := sep_split_sub hm₂
     let ρ₁ := mkBvPlacement progPtr₁ workPtr₁ progBytes.length workInit.length
     let ρ₂ := mkBvPlacement progPtr₂ workPtr₂ progBytes.length workInit.length
-    have hmax_tot : relocMaxTotalSize = 2 ^ 61 := rfl
+    have htot_lt : progBytes.length + workInit.length < relocMaxTotalSize :=
+      Nat.lt_trans htot56 (by decide)
     have hV₁ := bvPlacement_valid (.optPtr 2 true) hp_ne₁ hw_ne₁ halign₁ h128
-      hp_fit₁ hw_fit₁ (by omega) (bytes_disjoint_intervals hp_f1 hw_f1 hm₁)
+      hp_fit₁ hw_fit₁ htot_lt (bytes_disjoint_intervals hp_f1 hw_f1 hm₁)
     have hV₂ := bvPlacement_valid (.optPtr 2 true) hp_ne₂ hw_ne₂ halign₂ h128
-      hp_fit₂ hw_fit₂ (by omega) (bytes_disjoint_intervals hp_f2 hw_f2 hm₂)
-    have hsz : ∀ r < bvPreMarkCfg.numRegions, ρ₁.size r = ρ₂.size r :=
-      mkBvPlacement_size_eq (.optPtr 2 true)
-    have hvp_pre : ValidPair bvPreMarkCfg ρ₁ ρ₂ := ⟨hV₁, hV₂, hsz⟩
+      hp_fit₂ hw_fit₂ htot_lt (bytes_disjoint_intervals hp_f2 hw_f2 hm₂)
+    have hvp_pre : ValidPair bvPreMarkCfg ρ₁ ρ₂ :=
+      ⟨hV₁, hV₂, mkBvPlacement_size_eq (.optPtr 2 true)⟩
     have hfit_pre := bvPlacement_midFit (.optPtr 2 true) (progPtr := progPtr₁) (workPtr := workPtr₁)
       h128 htot56
-    have hinit_len : workInit.length = 128 + ρ₁.size 2 := by
-      change workInit.length = 128 + (workInit.length - 128); omega
+    have hinit_len : workInit.length = 128 + ρ₁.size 2 := (Nat.add_sub_of_le h128).symm
     obtain ⟨f_i₁, f_i₂, ret_i, m_i₁, m_i₂, hi₁, hi₂, hiff_i, _, hok_i⟩ :=
-      bv_init_workspace_carve_reloc hvp_pre rfl rfl rfl
-        (by dsimp only [ρ₁, mkBvPlacement]; exact le_refl _) hinit_len hp hm_sub₁ hm_sub₂
+      bv_init_workspace_carve_reloc hvp_pre rfl rfl rfl (Nat.le_refl _) hinit_len hp hm_sub₁ hm_sub₂
     have hret_it : ret_i = true := hiff_i.mpr hinit_ok
     subst hret_it
     obtain ⟨hm_i_rel, cfg₁, hdr₁, ab, so, aw, ht, lp, hc1_wb, hc1_av, hoom₁, hc2_wb, hc2_av,
@@ -905,10 +837,9 @@ theorem bv_solve_bytes_reloc_of_overlay {M : Module}
     let cfg₂ := relocateBVWorkspaceCfg cfg₁ δ₂
     obtain ⟨f_ev, ret_ev, m_ev₁, m_ev₂, hev₁, hev₂, hm_ev_rel, hdr_ev₁, g', so', aw', ht', lp',
         hok_ev₁, hok_ev₂, haig₁, haig₂, _, _, hret_ev_t, hm_ev₁, hm_ev₂⟩ :=
-      bv_eval_program_reloc hvp_pre rfl hfit_pre hm_i_rel
-        (by dsimp only [ρ₁, mkBvPlacement]; exact le_refl _)
+      bv_eval_program_reloc hvp_pre rfl hfit_pre hm_i_rel (Nat.le_refl _)
         (by rw [hc1_wb]; rfl) (by rw [hc1_av]; exact h128)
-        (by change cfg₁.avail - 128 ≤ workInit.length - 128; omega)
+        (by change cfg₁.avail - 128 ≤ workInit.length - 128; rw [hc1_av]; exact Nat.le_refl _)
         hoom₁ hinv₁ hm_i₁
     cases ret_ev
     · obtain ⟨f₁, ⟨r₁, ⟨⟩⟩, m₁', hr₁, hrr₁, workOut₁, hwo1_len, hwo1_m⟩ :=
@@ -995,8 +926,7 @@ theorem bv_solve_bytes_reloc_of_overlay {M : Module}
             hwo1_m, hwo2_m, fun h0 => absurd h0 hfuel,
             fun _ => ⟨by rw [hwo1_take, hwo2_take], Or.inl ⟨hwo1_take, hwo2_take⟩⟩⟩
         · exact bv_solve_bytes_reloc_coi_dimacs hnd hCore hSolveMem hvp_pre rfl hfit_pre rfl rfl
-            hp_ne₁ hp_ne₂ hw_ne₁ hw_ne₂ halign₁ halign₂ h128 hinit_len
-            (by dsimp only [ρ₁, mkBvPlacement]; exact le_refl _)
+            hp_ne₁ hp_ne₂ hw_ne₁ hw_ne₂ halign₁ halign₂ h128 hinit_len (Nat.le_refl _)
             hp_f1 hp_f2 hw_f1 hw_f2 hfuel hval hm_sub₁ hm_sub₂ hF₁ hF₂ hm_rest₁ hm_rest₂
             hi₁ hi₂ hev₁ hev₂ hm_ev_rel hc1_wb hc1_av hok_ev₁ hok_ev₂ haig₁ haig₂
             hso_lt h0 h1 hroot_lt hm_ev₁ hm_ev₂ hKissatOverlay
