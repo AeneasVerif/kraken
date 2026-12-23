@@ -21,12 +21,12 @@ generates `Generated/`, which the proofs are checked against.
 > `native_decide` or new axiom; `Axioms.lean`), and `lake comparator` checks the headline against
 > `bugfinders/KrakenASLChallenge.lean` (below), so the proofs need no review. What they prove is
 > only as good as the parts that are trusted and machine-written (`TRUST.md`): the statement
-> (`Statement.lean`), the encoder (`Encode.lean`), the environment and the step glue
-> (`Asl/Env.lean`, `Step.lean`), the translator (`translate/ocaml/lower.ml`, `Asl/Runtime.lean`, and
-> the replacement and interface ASL in `translate/asl/`), and the scope (`Instr.inScope`, with its
-> complement listed in `Scope.lean`; the theorems say nothing outside it). A passing run means "no
-> disagreement found" for the instructions in scope, not that Kraken's AArch64 semantics are
-> correct.
+> (`Statement.lean`), the encoder (`Encode.lean`, `Encodable.lean`), the environment and the step
+> glue (`Asl/Env.lean`, `Step.lean`), the translator (`translate/ocaml/lower.ml`,
+> `Asl/Runtime.lean`, and the replacement and interface ASL in `translate/asl/`), and the scope
+> (`Instr.inScope`, with its complement listed in `Scope.lean`; the theorems say nothing outside
+> it). A passing run means "no disagreement found" for the instructions in scope, not that Kraken's
+> AArch64 semantics are correct.
 
 - `Statement.lean`: what is proved, in one file; start with its header. Read with `TRUST.md` (what
   is hand-written rather than translated, and the trusted base), `GAPS.md` (what the statement
@@ -34,9 +34,9 @@ generates `Generated/`, which the proofs are checked against.
   lists of exceptions, and disagreement with hardware).
 - `Proofs/Headline.lean`: the headline theorems (below); the other files in `Proofs/` are one per
   instruction family.
-- `Encode.lean`: the encoder, its scope `Instr.inScope` and `Instr.isEncodable`, which is what the
-  headline covers; `Step.lean`: one step of the spec. The two trusted definitions the statement
-  rests on.
+- `Encode.lean`, `Encodable.lean`: the encoder, and its scope `Instr.inScope` and
+  `Instr.isEncodable`, which is what the headline covers; `Step.lean`: one step of the spec. The
+  trusted definitions the statement rests on.
 - `Scope.lean`: the ledger `Instr.knownGap`, everything outside the scope, with a reason each.
 - `Coverage.lean`: every Kraken AArch64 constructor and how far it is covered, each with a witness
   that the headline is not vacuous for it (`witnesses_ok`).
@@ -87,7 +87,7 @@ unsound by `unpredictable_justified`).
 
 **The theorem is vacuous outside the encoder's scope, so read it with the scope.** `MatchesASL i`
 quantifies over the encodings of `i`, so it holds for an instruction with no encoding: one outside
-`Instr.inScope`, or one whose operands no assembler accepts (`Instr.isEncodable`, `Encode.lean`).
+`Instr.inScope`, or one whose operands no assembler accepts (`Instr.isEncodable`, `Encodable.lean`).
 `scope_encoded` proves that the two describe the encoder exactly, and `Coverage.lean` that every
 Kraken constructor has an instruction in scope, encodable and not excluded.
 

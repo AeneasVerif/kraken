@@ -1,13 +1,13 @@
 module
 
-public import KrakenASL.Encode
+public import KrakenASL.Encodable
 
 open Kraken.AArch64
 
 /-!
 # What is out of scope, and why
 
-The headline `kraken_matches_asl` is vacuous outside `Instr.inScope` (`Encode.lean`). This file
+The headline `kraken_matches_asl` is vacuous outside `Instr.inScope` (`Encodable.lean`). This file
 lists the complement as a ledger of reasons: `Instr.knownGap`, with one commented line per reason,
 each pointing to `GAPS.md`, `RATCHET.md` or the spec. `scope_total` (`Proofs/Scope.lean`) proves
 that every instruction is in scope or in the ledger, and `knownGap_not_inScope` that nothing is in

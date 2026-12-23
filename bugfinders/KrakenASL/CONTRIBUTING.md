@@ -47,9 +47,10 @@ what is left out.
    reason, as an `imprecise` entry.
 4. **What to look for when reading the result.** The headline is `kraken_matches_asl`
    (`Proofs/Headline.lean`); it holds vacuously outside `Instr.inScope`/`Instr.isEncodable`, so a
-   change to those (`Encode.lean`) changes what is claimed, as does a change to `Instr.excluded`
+   change to those (`Encodable.lean`) changes what is claimed, as does a change to `Instr.excluded`
    or to the ledger `Instr.knownGap`. Any change to `Statement.lean`, `Step.lean`, `Asl/Env.lean`,
-   `Asl/Runtime.lean`, the translator (`translate/ocaml/`, `translate/asl/`), `Encode.lean` or
+   `Asl/Runtime.lean`, the translator (`translate/ocaml/`, `translate/asl/`), `Encode.lean`,
+   `Encodable.lean` or
    `imprecise` changes what the theorems mean: each needs an entry in `TRUST.md` or `GAPS.md` with
    evidence. An `imprecise` entry needs a comment naming what Kraken leaves undefined and the
    Kraken change that would remove it. A new `Inv`/`Rel` clause needs a `GAPS.md` entry, a negative
@@ -86,9 +87,10 @@ checks green after each step.
 
 ### 2. Encode it
 
-- In `Encode.lean`: a word builder, the arm of `encode`, the class in `encoderClasses`, and arms
-  of `Instr.inScope` and `Instr.isEncodable`. Encode only the words GNU as and clang emit for
-  Kraken's printed text: the encoder is checked against them, so an extra encoding is a failure.
+- In `Encode.lean`: a word builder, the arm of `encode` and the class in `encoderClasses`; in
+  `Encodable.lean`, arms of `Instr.inScope` and `Instr.isEncodable`. Encode only the words GNU as
+  and clang emit for Kraken's printed text: the encoder is checked against them, so an extra
+  encoding is a failure.
 - Update the arm of `Instr.knownGap` (`Scope.lean`): the shapes now in scope leave the ledger
   (`knownGap_eq` fails until they do), and the constructor's label in `opCoverage` leaves `.gap`.
 - In `Proofs/Decode.lean`: the class's case of `encode_classes`, and its cases of

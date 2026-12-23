@@ -1,6 +1,6 @@
 module
 
-public import KrakenASL.Encode
+public import KrakenASL.Encodable
 public import Kraken.AArch64.OmniSemantics
 
 /-!
@@ -672,7 +672,7 @@ the listed imprecision.
 
 This quantifies over the encodings of `i`, so for an instruction the encoder does not encode
 (outside `Instr.inScope`, or with a constant that does not fit, `Instr.isEncodable`) it holds
-vacuously. To know what is claimed, read `Instr.inScope` (`Encode.lean`). -/
+vacuously. To know what is claimed, read `Instr.inScope` (`Encodable.lean`). -/
 def MatchesASL (i : Instr) : Prop :=
   SoundWrtASL i ∧ (¬ Imprecise i → CompleteWrtASL i)
 
