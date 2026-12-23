@@ -1366,16 +1366,17 @@ theorem sfMemSafeAccelReachExtOk_v2Ext_of_cb (ro : RoState) (bins : List Verifie
       let ⟨hits, misses, rej, F_ext, hm, hRep⟩ := hUnpExt hExt
       ⟨pAccelCb, actx, 0#32, 1#32, hits, misses, rej, F_ext, hm,
         fun rj' mExt' hm' => hRep hits misses rj' mExt' hm'⟩, ?_⟩
-  intro H R_loc0 R_ext R A_ext A raw e eE fuel0 mExt F_rest m Q
+  intro H R_loc0 R_ext R A_ext A raw e eE fuel0 mExt mEnv F_rest m Q
   dsimp only
-  intro hExt hDisjBE hDisjBA hDisjEA _ _ hwf hnd hmd hmpz hmpzLe hB hcsSz hrc hLive he _ hm hQ
+  intro hExt hmEnv hDisjBE hDisjBA hDisjEA _ _ hwf hnd hmd hmpz hmpzLe hB hcsSz hrc hLive he _ hm
+    hQ
   obtain ⟨hits, misses, rej, F_ext, hmExt, hRepExt⟩ := hUnpExt hExt
   have hmH : (lkAccelHooksMem cfg.hooks pAccelCb actx 0#32 1#32 hits misses rej ⋆
       (F_ext ⋆ LkTwoZoneExtInv cfg.rt H LkPersistMap.empty
         (allocMapUnion rawBase (allocMapUnion A_ext A)) ⋆
       TypeChecker.LiveAccelWp.lkWhnfCtxMem raw cfg.envP 0#64 0#64 0#64 0#64 0#64 0#64 fuel0 0#32
         0#32 1#32 1#32
-        cfg.envP cfg.envVer ⋆ F_rest)) m := by
+        cfg.envP cfg.envVer ⋆ Eq mEnv ⋆ F_rest)) m := by
     have h0 := sep_mono (P := Eq mExt) (fun _ hx => hx ▸ hmExt) (by fperm hm)
     fperm h0
   have hRet0 : ∀ hi' mi' rj' m',
@@ -1384,13 +1385,14 @@ theorem sfMemSafeAccelReachExtOk_v2Ext_of_cb (ro : RoState) (bins : List Verifie
           (allocMapUnion rawBase (allocMapUnion A_ext A)) ⋆
         TypeChecker.LiveAccelWp.lkWhnfCtxMem raw cfg.envP 0#64 0#64 0#64 0#64 0#64 0#64 fuel0 0#32
           0#32 1#32 1#32
-          cfg.envP cfg.envVer ⋆ F_rest)) m' → Q (0#64, ()) m' := fun hi' mi' rj' m' hm' => by
+          cfg.envP cfg.envVer ⋆ Eq mEnv ⋆ F_rest)) m' →
+        Q (0#64, ()) m' := fun hi' mi' rj' m' hm' => by
     obtain ⟨mE', mR', hu', hd', hmE', hmR'⟩ := sep_iff.mp (by fperm hm' :
       ((lkAccelHooksMem cfg.hooks pAccelCb actx 0#32 1#32 hi' mi' rj' ⋆ F_ext) ⋆ _) m')
-    refine hQ 0#64 H R_ext A_ext mE' m' fuel0 0#32 cfg.envP 0#64 0#64 0#64 0#64 0#64 0#64
+    refine hQ 0#64 H R_ext A_ext mE' mEnv m' fuel0 0#32 cfg.envP 0#64 0#64 0#64 0#64 0#64 0#64
       cfg.envP cfg.envVer 0#32 1#32 1#32 (LkHeapLeOn.refl _ _) (Nat.le_refl _)
-      (fun _ => rfl) (hRepExt hi' mi' rj' mE' hmE') hDisjBE hDisjEA hwf hnd hmd hmpz hmpzLe
-      (by simpa using hB) hcsSz (by simpa using hrc) (by simpa using hLive)
+      (fun _ => rfl) (hRepExt hi' mi' rj' mE' hmE') hmEnv (fun _ _ _ hq => hq) hDisjBE hDisjEA hwf
+      hnd hmd hmpz hmpzLe (by simpa using hB) hcsSz (by simpa using hrc) (by simpa using hLive)
       (fun h => absurd rfl h) ?_
     have h0 := sep_iff.mpr ⟨mE', mR', hu', hd', rfl, hmR'⟩; fperm h0
   dsimp only [lkCpp0TryReduceAccelGatedSpec, lkCpp0TryReduceAccelGatedSpecGen,

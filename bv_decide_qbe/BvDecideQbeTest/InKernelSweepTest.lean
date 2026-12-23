@@ -9,7 +9,7 @@ public import BvDecideQbe.TacticImpl
 public import BvDecideQbeTest.Adders
 public import BvDecideQbeTest.AdderCircuits
 public import BvDecideQbeTest.TestCommon
-public import LeanQbe.T.Examples.Native.BvSolveInKernelBridge
+public import LeanQbe.T.Examples.Native.BvSolveInKernelTrig4
 public meta import BvDecideQbe.Tactic
 public meta import BvDecideQbe.BvSolveRunExec
 public meta import BvDecideQbe.TacticImpl
@@ -17,7 +17,7 @@ public meta import BvDecideQbe.Cut
 public meta import BvDecideQbeTest.Adders
 public meta import BvDecideQbeTest.AdderCircuits
 public meta import BvDecideQbeTest.TestCommon
-public meta import LeanQbe.T.Examples.Native.BvSolveInKernelBridge
+public meta import LeanQbe.T.Examples.Native.BvSolveInKernelTrig4
 
 /-!
 # Comprehensive `bv_decide_qbe.inKernel = true` Sweep, Axiom & Performance Parity Suite
@@ -68,6 +68,7 @@ open BvDecideQbeTest.TestCommon
 open LeanQbe.T.Native
 open LeanQbe.T.Examples.Native.NativeBvSolveProc
 open LeanQbe.T.Examples.Native.BvSolveInKernelBridge
+open LeanQbe.T.Examples.Native.BvSolveInKernelTrig4
 open LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinCb
 
 private structure ReflectedCase where
@@ -125,28 +126,26 @@ private def assertZeroSolverAxiomsLowMem (thmNames : Array Name) : CoreM Unit :=
   if thmNames.isEmpty then return
   let first := thmNames[0]!
   assertZeroSolverAxioms first
-  let c0 ← collectAxiomsCore first
-  let mut audited : NameSet := c0.unresolved.foldl (init := {}) fun s u => s.insert u
-  for nm in thmNames.extract 1 thmNames.size do
-    let c ← collectAxiomsCore nm
-    for ax in c.axioms do
-      if !stdAxioms.contains ax then
-        throwError "expected 0 solver axioms (<= std3) in {nm}, found {ax}"
-    if c.unresolved.any (!audited.contains ·) then
-      assertZeroSolverAxioms nm
-      for u in c.unresolved do
-        audited := audited.insert u
+  withoutExporting do
+    let c0 ← collectAxiomsCore first
+    let mut audited : NameSet := c0.unresolved.foldl (init := {}) fun s u => s.insert u
+    for nm in thmNames.extract 1 thmNames.size do
+      let c ← collectAxiomsCore nm
+      for ax in c.axioms do
+        if !stdAxioms.contains ax then
+          throwError "expected 0 solver axioms (<= std3) in {nm}, found {ax}"
+      if c.unresolved.any (!audited.contains ·) then
+        assertZeroSolverAxioms nm
+        for u in c.unresolved do
+          audited := audited.insert u
 
 private def expectedHrcExpr : Expr :=
   mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``UInt64 [])
     (mkApp (mkConst ``UInt64.ofNat []) (mkRawNatLit 20))
 
 private def mkHrcTypeFor (nE cfgNatE workCapE hwp : Expr) : Expr :=
-  let modE := mkApp (mkConst ``LeanQbe.T.Native.QbeUnit.mod) (mkConst ``bvSolveBufUnit)
-  let fnSymE := mkStrLit "bv_solve_bytes_buf"
-  let b0E := mkApp (mkConst ``decodeByteArray) nE
-  let b1E := mkApp (mkConst ``decodeByteArray) cfgNatE
-  let evalE := mkAppN (mkConst ``evalNativeBinRc) #[modE, fnSymE, b0E, b1E, workCapE, hwp]
+  let evalE := mkAppN (mkConst ``_root_.LeanQbe.Native.evalNativeBinRc.bv_solve_bytes_buf [])
+    #[nE, cfgNatE, workCapE, hwp]
   let rc20E := mkApp (mkConst ``UInt64.ofNat) (mkRawNatLit 20)
   mkApp3 (mkConst ``Eq [1]) (mkConst ``UInt64) evalE rc20E
 
@@ -156,7 +155,7 @@ private partial def collectInKernelPosts (e : Expr)
   else
     let seen := seen.insert e
     let fn := e.getAppFn
-    if fn.isConstOf ``bvSolveBufPost_packed_of_evalNativeBinRc_eq_20 &&
+    if fn.isConstOf ``bvSolveBufPost_packed_of_evalNativeBinRc4_eq_20 &&
         e.getAppNumArgs == 8 then
       (seen, acc.push e)
     else
@@ -174,8 +173,9 @@ private partial def collectInKernelPosts (e : Expr)
       | .proj _ _ s | .mdata _ s => collectInKernelPosts s seen acc
       | _ => (seen, acc)
 
-/-- Validate EVERY `bvSolveBufPost_packed_of_evalNativeBinRc_eq_20` subterm in `prf`, abstract
-ONLY their `hrc := Eq.refl (UInt64.ofNat 20)` arguments into bound hypotheses, and register the
+/-- Validate EVERY `bvSolveBufPost_packed_of_evalNativeBinRc4_eq_20` subterm in `prf`, verify
+each `hwp` is hoisted as a bare `.const` backed by `bvSolve_qbe3WpSingleton_of_packed_len`,
+abstract ONLY `hrc := Eq.refl (UInt64.ofNat 20)` into bound hypotheses, and register the
 resulting theorem in vanilla Lean 4's kernel (`Lean.addDecl`). -/
 private def kernelCheckAbstractedProof (label : String) (expectedTy prf : Expr)
     (requireAtLeastOne : Bool := true) : MetaM Name := do
@@ -194,8 +194,12 @@ private def kernelCheckAbstractedProof (label : String) (expectedTy prf : Expr)
     let workCapE := args[4]!
     let hwp := args[5]!
     let hrc := args[6]!
-    assertTrue s!"{label}: hwp head is bvSolve_qbe3WpSingleton_of_packed_len"
-      (hwp.getAppFn.isConstOf ``bvSolve_qbe3WpSingleton_of_packed_len)
+    let some (hwpNm, []) := hwp.const?
+      | throwError "{label}: expected hoisted bare const hwp, got {hwp}"
+    let some (.thmInfo hwpCi) := (← getEnv).find? hwpNm
+      | throwError "{label}: hoisted hwp {hwpNm} not found as theorem in env"
+    assertTrue s!"{label}: hoisted hwp value head is bvSolve_qbe3WpSingleton_of_packed_len"
+      (hwpCi.value.getAppFn.isConstOf ``bvSolve_qbe3WpSingleton_of_packed_len)
     Meta.check hwp
     assertTrue s!"{label}: hrc is Eq.refl (UInt64.ofNat 20)" (hrc == expectedHrcExpr)
     let hrcTy := mkHrcTypeFor nE cfgNatE workCapE hwp

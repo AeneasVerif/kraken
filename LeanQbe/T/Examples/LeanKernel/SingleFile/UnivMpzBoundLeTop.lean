@@ -123,7 +123,7 @@ theorem sfMpzBoundLe_exprOps_compiled_rawExt (cfg : SfTcMemSafeCfg) (rawBase : A
       exact msReach_accelDispatch_ok ⟨hm0, hAcc⟩ (fun hle h => extMono hle h)
         (fun h => extFramed h) (liveExprIn_mask_iff.mp he) (rcReachMs_mask_iff.mp hRe)
         fun r H' m' hst hm' hr =>
-          hQ r (lkHeapMaskTwoZone H') m' (msStep_mask hst) ⟨H', hm'.1, rfl⟩ fun hne =>
+          hQ r (lkHeapMaskTwoZone H') m' hst ⟨H', hm'.1, rfl⟩ fun hne =>
             let ⟨rE, hrE⟩ := hr hne; ⟨rE, liveExprIn_mask_iff.mpr hrE⟩
     unfoldDef_ok := fun hm he hRe hQ => by
       rcases hm with ⟨H0, hm0, rfl⟩
