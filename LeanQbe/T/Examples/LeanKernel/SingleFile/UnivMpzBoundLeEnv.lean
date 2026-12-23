@@ -683,6 +683,9 @@ private theorem sfMpzBoundLeExtraSpecs_tableImplRoInd (ro : RoState) (Ψ : CodeS
   have hLExLow : ∀ {nm : Sym} {as bs : List Ty} {S : Spec as bs},
       (Env.ofTable (sfLowerExtraSpecs Ψ)).Has nm S → Γ.Has nm S :=
     fun h => hLLow (fun xs m Q X hs => Or.inr (h xs m Q X hs))
+  have hLExU : ∀ {nm : Sym} {as bs : List Ty} {S : Spec as bs},
+      (Env.ofTable (sfUnifiedExtraSpecs Ψ)).Has nm S → Γ.Has nm S :=
+    fun h => hLAsm (fun xs m Q X hs => Or.inl (Or.inr (h xs m Q X hs)))
   have hLAlgN : ∀ {nm : Sym} {as bs : List Ty} {S : Spec as bs},
       (Env.ofTable sfAlgNatRecExtraSpecs).Has nm S → Γ.Has nm S :=
     fun h => hLFull (sfAlgNatRec_lift_full (fun xs m Q X hs => Or.inr (h xs m Q X hs)))
@@ -797,8 +800,17 @@ private theorem sfMpzBoundLeExtraSpecs_tableImplRoInd (ro : RoState) (Ψ : CodeS
     hLCore (has_of_sat_mem_le hsatHm (by mem_list_le lkCoreHashMapSpecs))
   have hNormLt : Γ.Has "lk_level_norm_lt" lkLevelNormLtSpec :=
     hLCore (has_of_sat_mem_le hsatBase (by mem_list_le lkCoreAlgBaseSpecs))
-  have hPsetReh : Γ.Has "lk_expr_pset_rehash" lkExprPsetRehashSpec :=
-    hLCore (has_of_sat_mem_le hsatEm (by mem_list_le lkCoreAlgExprMapSpecs))
+  have hsatExU : (Env.ofTable (sfUnifiedExtraSpecs Ψ)).Sat (sfUnifiedExtraSpecs Ψ) := by
+    refine Env.Sat.ofTable_self ?_
+    have hEq : (sfUnifiedExtraSpecs Ψ).map SpecEntry.name =
+        [ "lk_expr_eq_core", "lk_expr_eqv", "lk_nat_sub", "lk_tc_is_nat_succ", "lk_expr_map_rehash"
+        , "lk_expr_map_insert", "lk_expr_map_find", "lk_expr_pset_contains_ordered"
+        , "lk_expr_pset_contains", "lk_expr_pset_insert", "lk_tc_unfold_definition_core"
+        , "lk_tc_unfold_definition", "lk_sf_tc_unfold_app_spine", "lk_expr_pset_rehash"
+        , "lk_sf_tc_unfold_definition" ] := rfl
+    rw [hEq]; decide
+  have hPsetReh : Γ.Has "lk_expr_pset_rehash" lkExprPsetRehashRcSpec :=
+    hLExU (has_of_sat_mem_le hsatExU (by mem_list_le sfUnifiedExtraSpecs))
   have hHmapInit : Γ.Has "lk_hmap_init" lkHmapInitSpec :=
     hLRt (has_of_sat_mem_le hsatCont (by mem_list_le lkContainersCertSpecs))
   have hHmapGetOr : Γ.Has "lk_hmap_get_or" lkHmapGetOrSpec :=

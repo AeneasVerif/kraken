@@ -488,7 +488,7 @@ public section
     let R_loc : BitVec 64 → Nat := fun p => R_loc0 p + R_ext p
     let A_tot : AllocMap := allocMapUnion rawBase (allocMapUnion A_ext A)
     extInv H R_ext A_ext mExt →
-    lkEnvLiveMemVerCov H cfg.R_env cfg.envP cfg.envVer cfg.lkenv mEnv →
+    SfEnvCovPinned cfg H mEnv →
     (∀ p, rawBase p = none ∨ A_ext p = none) →
     (∀ p, rawBase p = none ∨ A p = none) →
     (∀ p, A_ext p = none ∨ A p = none) →
@@ -516,7 +516,7 @@ public section
       fuelNew.toNat ≤ fuel0.toNat →
       (werr ≠ 0#32 → r = 0#64) →
       extInv H' R_ext' A_ext' mExt' →
-      lkEnvLiveMemVerCov H' cfg.R_env cfg.envP cfg.envVer cfg.lkenv mEnv' →
+      SfEnvCovPinned cfg H' mEnv' →
       (∀ q c, rawBase q = some c → q ∈ mEnv → q ∈ mEnv') →
       (∀ p, rawBase p = none ∨ A_ext' p = none) →
       (∀ p, A_ext' p = none ∨ A p = none) →
@@ -592,7 +592,7 @@ theorem sfMemSafeAccelReachErrZeroOk_to_ext {cfg : SfTcMemSafeCfg} {Ψ : CodeSpe
         ((lkHeapLeOn_mask hle).anti fun _ h =>
           heapReach_mask_iff.mp (by simpa [Nat.add_zero] using h)) hfl hWerr
         ⟨rfl, rfl, Or.inr ⟨hp, hAk', hOldOk⟩⟩
-        (lkEnvLiveMemVerCov_mono_on hnd hLiveEnv hleEnv hmEnv) (fun _ _ _ hq => hq)
+        (sfEnvCovPinned_mono_on hnd hLiveEnv hleEnv hmEnv) (fun _ _ _ hq => hq)
         (fun _ => Or.inl rfl) (fun _ => Or.inl rfl)
         hwf' hnd' hmd' hmpz' hmpzLe' (by simpa [Nat.add_zero] using hB') hcsSz'
         (by simpa [Nat.add_zero] using hrc') (by simpa [Nat.add_zero] using hLive') hRes' hmOutEq
@@ -716,7 +716,7 @@ private theorem p3a_cachesWf_mono_mask {H0 H1 : LkHeapMap} {R_pin : BitVec 64 �
       heapReach_mask_iff.mp
         (p3a_heapReach_mono_mask hleP (heapReach_mask_iff.mpr (hR e he hst).2))⟩
   rcases hcsWf with ⟨w1, z1, s1, w2, z2, s2, w3, z3, s3, w4, z4, s4, w5, z5, s5,
-    w6, z6, s6, r6, w7, z7, s7, r7⟩
+    w6, z6, s6, r6, w7, z7, s7, r7, hSlab⟩
   exact ⟨w1, z1,
     hMapOk (fun e he hst => let ⟨hk, hv⟩ := hSlotPos he hst
       ⟨by unfold sfTcCachesMapRc; omega, by unfold sfTcCachesMapRc; omega⟩) s1,
@@ -732,7 +732,7 @@ private theorem p3a_cachesWf_mono_mask {H0 H1 : LkHeapMap} {R_pin : BitVec 64 �
     w5, z5,
     hMapOk (fun e he hst => let ⟨hk, hv⟩ := hSlotPos he hst
       ⟨by unfold sfTcCachesMapRc; omega, by unfold sfTcCachesMapRc; omega⟩) s5,
-    w6, z6, hPsetOk r6 s6, hReachPin r6, w7, z7, hPsetOk r7 s7, hReachPin r7⟩
+    w6, z6, hPsetOk r6 s6, hReachPin r6, w7, z7, hPsetOk r7 s7, hReachPin r7, hSlab⟩
 
 /-- Unified Plain + Mode-V `lk_tc_accel_dispatch` over `SfTcMemSafeInvAtMemReachClosedEx`! -/
 theorem msReach_accelDispatch_ok {cfg rawBase extInv Ψ H R A F d k e eE m} {Q : Post [i64]}
@@ -839,7 +839,7 @@ theorem msReach_accelDispatch_ok {cfg rawBase extInv Ψ H R A F d k e eE m} {Q :
                   ((allocMapUnion A_base A).insert raw capRaw) ⋆
                  msTcFixedMem cfg dyn ngPfx ngIdx ⋆ cs.mem cfg.st ⋆ Eq mEnv ⋆ Eq mExt ⋆ Eq mF)) m1)
             obtain ⟨⟨henvNe, eE', cE, lE, tE, ver, uE, qi, tl, sl,
-              _, _, _, _, _, _, hmE⟩, hUpVer, _⟩ := lkEnvLiveMemVerCov_to_ver hmEnv
+              _, _, _, _, _, _, hmE⟩, hUpVer, _⟩ := lkEnvLiveMemVerCov_to_ver hmEnv.1
             have hveq : ver = cfg.envVer := upCell64_det ⟨_, by fperm hmE⟩ hUpVer; subst hveq
             obtain ⟨mVer, mEnvRest, huVer, hdVer, hmVer, _⟩ := sep_iff.mp
               (by fperm hmE : (cell64 (cfg.envP + 40#64) cfg.envVer ⋆ _) mEnv)

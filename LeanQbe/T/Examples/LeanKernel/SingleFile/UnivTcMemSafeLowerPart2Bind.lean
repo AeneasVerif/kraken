@@ -735,13 +735,15 @@ private theorem msMem_lctxMkBinding_spec {cfg Ψ H R A_base F_base A F data sz c
     have hcsWf' : SfMemSafeCachesWf H R_pin' cs := by
       -- Monotone in R_pin (`R_pin ≤ R_pin'`)!
       rcases hcsWf with ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15,
-        h16, h17, h18, h19, h20, h21, h22, h23⟩
+        h16, h17, h18, h19, h20, h21, h22, h23, hSlab⟩
       have hmono : ∀ {x}, HeapReach H (rcSupp R_pin) x → HeapReach H (rcSupp R_pin') x :=
         fun {x} hx => heapReach_mono_root (fun q hq => by
           unfold rcSupp at hq ⊢; dsimp only [R_pin']; omega) x hx
       exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15,
         h16, h17, h18, fun e he hst => ⟨hmono (h19 e he hst).1, hmono (h19 e he hst).2⟩,
-        h20, h21, h22, fun e he hst => ⟨hmono (h23 e he hst).1, hmono (h23 e he hst).2⟩⟩
+        h20, h21, h22, fun e he hst => ⟨hmono (h23 e he hst).1, hmono (h23 e he hst).2⟩,
+        UnivTcCicUnifiedWpBase.sfCachesSlabRcWf_pin_mono (fun q => by dsimp only [R_pin']; omega)
+          hSlab⟩
     have hLivePin : ∀ q, rcSupp (fun p => msLocRc dyn cs R_pin' ngPfx p + rcFull cfg.R_env R p) q →
         LkLiveObjAtH H q := hRpinEq.symm ▸ hStPin.2.2.2.2.2.2.2
     have hExtFr := ms_extFramed (cfg := cfg) (Ψ := Ψ) (H := H) (dyn := dyn) (ngPfx := ngPfx)

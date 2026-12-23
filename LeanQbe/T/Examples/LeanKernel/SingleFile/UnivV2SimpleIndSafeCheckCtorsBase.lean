@@ -425,7 +425,7 @@ theorem v2_cc_env_add_const_step {Γ : Env}
   refine ⟨H, ext, RnonEnv, ci, envData,
     v2IndTcOuterMem st rt pool envRaw stRaw lh ln te F ⋆ td.mem (H, ext) stRaw rt pool envRaw,
     hrtNe, hEnv, hAr, fun rv h => absurd h (hNotRec rv), hci, hciR, hInvS,
-    fun q c hq mx hmx => hFr q c hq mx (by unfold v2IndTcSliceMem; fperm hmx),
+    v2EnvExtSplit_of_framedSplit hSp,
     by unfold v2IndTcSliceMem at hm; fperm hm,
     fun rc H' ext' envData' m' hsub hExtKeep hExtNew hEnv' hAr' hInv' _ hm' => ?_⟩
   have hInv'' : v2HeapInv H' (bagAdd td.bag (bagAdd envData'.bag (bagAdd (v2BagOfOptPtr lh)

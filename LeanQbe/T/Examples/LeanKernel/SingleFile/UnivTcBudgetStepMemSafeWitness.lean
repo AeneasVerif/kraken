@@ -1153,7 +1153,8 @@ private theorem wit_m0_1obj_inv :
       w6, s6, fun e he hst => let ⟨_, _, ha, _, _⟩ := m6 e he hst; False.elim (hNoEmpty ha),
       fun e he hst => let ⟨_, _, ha, _, _⟩ := m6 e he hst; False.elim (hNoEmpty ha),
       w7, s7, fun e he hst => let ⟨⟨_, ha⟩, _⟩ := m7 e he hst; False.elim (hNoEmpty ha),
-      fun e he hst => let ⟨⟨_, ha⟩, _⟩ := m7 e he hst; False.elim (hNoEmpty ha)⟩
+      fun e he hst => let ⟨⟨_, ha⟩, _⟩ := m7 e he hst; False.elim (hNoEmpty ha),
+      UnivTcCicUnifiedWpBase.sfCachesSlabRcWf_of_bufLive_empty hCsBufNone w6 w7⟩
   have hInvModeV : SfTcMemSafeInvAtMem cfgModeV sfMissCodeSpecEnv H (rcUnit pSort)
       AllocMap.empty emp 0 128 mModeV :=
     sfTcMemSafeInvAt_to_mem_empty ⟨lkExtFramed_empty emp, dyn', cs, R_pin, 1#64, 0#64,
@@ -1631,7 +1632,7 @@ private theorem wit_m0_mdata0 {pSort : BitVec 64} :
 
 private theorem wit_m0_csSafe {InBound bud env oc lkenv lps vVal fvSt H R_pin cs}
     (hcsWf : UnivTcCicUnifiedWpBase.SfUnifiedCachesWf InBound bud env oc lkenv lps vVal fvSt
-      LkHeapMap.empty R_pin cs) :
+      LkHeapMap.empty R_pin cs) (hBuf0 : ∀ q, cs.bufLive q = none) :
     SfMemSafeCachesWf H R_pin cs := by
   rcases hcsWf with ⟨w1, s1, m1, w2, s2, m2, w3, s3, m3, w4, s4, m4, w5, s5, m5,
     w6, s6, m6, _, w7, s7, m7, _⟩
@@ -1646,7 +1647,8 @@ private theorem wit_m0_csSafe {InBound bud env oc lkenv lps vVal fvSt H R_pin cs
     w6, s6, fun e he hst => let ⟨_, _, ha, _, _⟩ := m6 e he hst; False.elim (hNoEmpty ha),
     fun e he hst => let ⟨_, _, ha, _, _⟩ := m6 e he hst; False.elim (hNoEmpty ha),
     w7, s7, fun e he hst => let ⟨⟨_, ha⟩, _⟩ := m7 e he hst; False.elim (hNoEmpty ha),
-    fun e he hst => let ⟨⟨_, ha⟩, _⟩ := m7 e he hst; False.elim (hNoEmpty ha)⟩
+    fun e he hst => let ⟨⟨_, ha⟩, _⟩ := m7 e he hst; False.elim (hNoEmpty ha),
+    UnivTcCicUnifiedWpBase.sfCachesSlabRcWf_of_bufLive_empty hBuf0 w6 w7⟩
 
 private theorem wit_m0_rawExt_inv :
     ∃ (tcRaw pSort extBuf : BitVec 64) (H : LkHeapMap) (mRawExt : Mem 64)
@@ -2044,14 +2046,14 @@ private theorem wit_m0_rawExt_inv :
         · exact Or.inr (Or.inl hsc)
         · simp [LkHeapMap.empty] at ho
   have hMdata0 := wit_m0_mdata0 (pSort := pSort)
-  have hCsSafe := wit_m0_csSafe (H := H) hcsWf
+  have hCsSafe := wit_m0_csSafe (H := H) hcsWf hCsBufNone
   have hmpzB : UnivTcWhnfDeepWpInstBase.LkHeapMpzBoundWf H :=
     fun q o _ _ _ _ _ hqo hpy => by rcases hH_cases q o hqo with ⟨_, rfl⟩; cases hpy
   have hInvEx : SfTcMemSafeInvAtMemReachEx cfg rawBase extInv H (rcUnit pSort)
       AllocMap.empty emp 0 128 mRawExt :=
     ⟨∅, mExt, mEnv, H, dyn', cs, R_pin, rcUnit pSort, A_ext, 1#64, 0#64, .anonymous, [],
      emp_iff.mpr rfl, UnivTcTotalTermEnv.allocFramedIn_empty ∅, lkExtFramed_empty (Eq ∅),
-     ⟨rfl, rfl, hLiveSort, hmExtP⟩, hmEnv,
+     ⟨rfl, rfl, hLiveSort, hmExtP⟩, ⟨hmEnv, trivial, trivial⟩,
      rawBaseFramedIn_insert_tc (rawBaseFramedIn_empty cfg mEnv),
      lkHeapStrictSub_refl hmpzB,
      (fun q => by

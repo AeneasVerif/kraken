@@ -761,7 +761,8 @@ theorem sfV2AdBridge_allocTc_to_reachCleanEx
     have hInvEx : SfTcMemSafeInvAtMemReachEx cfg (rawBase.insert tcRaw tcCap) extInv
         H_sub R A (Eq mPack) 0 128 m2 := by
       refine ⟨mPack, mExt, mEnv, H_real, dyn0, cs, R_pin, R_ext, A_ext, ngPfx, ngIdx, pfxNm, [],
-        rfl, hAF', hFrA', hmExt, hmEnv, hRaw', hTotEq ▸ hSub, hdisjRE', hdisjRC', hdisjEC,
+        rfl, hAF', hFrA', hmExt, ⟨hmEnv, trivial, trivial⟩, hRaw', hTotEq ▸ hSub, hdisjRE',
+        hdisjRC', hdisjEC,
         hdisjBA', hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hTotEq ▸ hrc, hTotEq ▸ hLive, hcsWf,
         hflHi, fun _ => ⟨rfl, rfl, rfl⟩, Or.inl rfl, Or.inl rfl, Or.inl rfl, rfl,
         LiveLctxChainMemSafe.nil, Or.inl rfl, hng, hngIdx, ?_⟩
