@@ -65,6 +65,9 @@ class TestJ1JitTierFirewall(unittest.TestCase):
             "bench/lcnf/BenchKernels.lean",
             "test/cec/emit_cec_cpp.lean",
             "tools/roundtrip_audit/RoundtripX64.lean",
+            "float_soundness/Soundness.lean",
+            "JasminRISCV/KrakenBridge.lean",
+            "PlvRISCV/KrakenBridge.lean",
         ):
             self.assertIn(expected, scanned)
 
@@ -125,6 +128,10 @@ class TestJ1JitTierFirewall(unittest.TestCase):
                     "tier1/CustomTier1/Mod.lean": "module\n",
                     "Main.lean": "module\nimport LeanQbeAttest\n",
                     "Kraken/BadKraken.lean": "module\nimport LeanQbeNative\n",
+                    "JasminRISCV/BadJasmin.lean": "module\nimport LeanQbeAttest\n",
+                    "PlvRISCV/BadPlv.lean": "module\nimport SundanceTactic\n",
+                    "float_soundness/Soundness/LeafLeak.lean": "module\nimport LeanQbeAttest\n",
+                    "float_soundness/Soundness.lean": "module\nimport Soundness.LeafLeak\n",
                     "scripts/AuditAxioms.lean": "module\nimport LeanQbeAttest\n",
                     "scripts/AuditAxiomsIR.lean": "module\nimport LeanQbeAttest\n",
                     # 3-hop transitive leak: A -> B -> C -> SundanceTactic.Tactic
@@ -158,6 +165,10 @@ class TestJ1JitTierFirewall(unittest.TestCase):
                 "LeanQbe/T/CustomLeak.lean",
                 "Main.lean",
                 "Kraken/BadKraken.lean",
+                "JasminRISCV/BadJasmin.lean",
+                "PlvRISCV/BadPlv.lean",
+                "float_soundness/Soundness/LeafLeak.lean",
+                "float_soundness/Soundness.lean",
                 "scripts/AuditAxioms.lean",
                 "scripts/AuditAxiomsIR.lean",
                 "LeanQbe/T/A.lean",
@@ -234,6 +245,10 @@ class TestJ1JitTierFirewall(unittest.TestCase):
                     "attest/Bad.lean": "module\ndef x := Lean.ofReduceBool\n",
                     "native/Bad.lean": "module\ntheorem t_nat : True := by admit\n",
                     "Kraken/RISCV/Bad.lean": "module\ntheorem k_rv : True := by sorry\n",
+                    "Kraken/Float/Bad.lean": "module\ntheorem k_fl : True := by native_decide\n",
+                    "float_soundness/Bad.lean": "module\ntheorem fs_bad : True := by bv_decide\n",
+                    "JasminRISCV/Bad.lean": "module\ntheorem j_bad : True := by sorry\n",
+                    "PlvRISCV/Bad.lean": "module\ntheorem p_bad : True := by admit\n",
                     "Kraken/X64/Legacy.lean": "module\ntheorem k : True := by sorry\n",
                     "LeanQbe/Bedrock2/Frozen.lean": "module\ntheorem b : True := by admit\n",
                     "examples/wordloop/WordLoopExec.lean": (
@@ -255,6 +270,10 @@ class TestJ1JitTierFirewall(unittest.TestCase):
                     "attest/Bad.lean",
                     "native/Bad.lean",
                     "Kraken/RISCV/Bad.lean",
+                    "Kraken/Float/Bad.lean",
+                    "float_soundness/Bad.lean",
+                    "JasminRISCV/Bad.lean",
+                    "PlvRISCV/Bad.lean",
                 },
             )
             bv_lines = {

@@ -477,6 +477,7 @@ public import LeanQbe.T.Examples.Cec.Netlist.ClockTrace
 public import LeanQbe.T.Examples.Cec.Netlist.ClockTraceProofs
 public import LeanQbe.T.Examples.Cec.Netlist.Hier
 public import LeanQbe.T.Examples.Cec.Netlist.HierCore
+public import LeanQbe.T.Examples.Cec.Netlist.LatchPhaseReduction
 public import LeanQbe.T.Examples.Cec.Netlist.Lower
 public import LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge
 public import LeanQbe.T.Examples.Cec.Netlist.NativeWitnessEmit
