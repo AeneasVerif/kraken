@@ -1289,7 +1289,7 @@ addresses. -/
     | .rel c => noBareRelLabelConst c
     | .mem a => noBareRelLabelAddr a
     | .reg _ => true
-  | .bswap _ | .cld | .std | .movs _ | .stos _ | .ret
+  | .bswap _ | .cld | .std | .cwd | .movs _ | .stos _ | .ret
   | .jcc _ _ | .nop _ | .nopalign _ _ | .prefetch _ _ => true
 
 @[expose] public def noBareRelLabelAvxRm {w : AvxWidth} : AvxRegOrMem w → Bool
