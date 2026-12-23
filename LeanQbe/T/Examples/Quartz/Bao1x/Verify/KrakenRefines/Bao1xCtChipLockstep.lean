@@ -72,18 +72,10 @@ theorem DebugAclkPubEq.of_eq {d₁ d₂ : Debug.DebugAclkState.interp} (h : d₁
 /-- `DebugAclkPubEq` implies bit-for-bit identical Wave-1 `Debug.debugAclkMooreOut`. -/
 theorem DebugAclkPubEq.moore_eq {d₁ d₂ : Debug.DebugAclkState.interp} (h : DebugAclkPubEq d₁ d₂) :
     Debug.debugAclkMooreOut.eval d₁ = Debug.debugAclkMooreOut.eval d₂ := by
-  rcases d₁ with ⟨⟨bps1, br1, dU1, dEb1, gm1, hIt1, hBrk1, pB1, rIt1, rItN1, sIt1, cF1, rLo1, ⟨⟩⟩,
-                  sys1, ja1, inj1, ⟨⟩⟩
-  rcases d₂ with ⟨⟨bps2, br2, dU2, dEb2, gm2, hIt2, hBrk2, pB2, rIt2, rItN2, sIt2, cF2, rLo2, ⟨⟩⟩,
-                  sys2, ja2, inj2, ⟨⟩⟩
+  rcases d₁ with ⟨⟨bps1, br1, rest1⟩, tail1⟩
+  rcases d₂ with ⟨⟨bps2, br2, rest2⟩, tail2⟩
   rcases h with ⟨hB, _, hR, hT⟩
-  dsimp only at hB hR hT
-  injection hR with h1 hR; injection hR with h2 hR; injection hR with h3 hR
-  injection hR with h4 hR; injection hR with h5 hR; injection hR with h6 hR
-  injection hR with h7 hR; injection hR with h8 hR; injection hR with h9 hR
-  injection hR with h10 hR; injection hR with h11 _
-  injection hT with hS hT; injection hT with hJ hT; injection hT with hI _
-  subst hB h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 hS hJ hI
+  dsimp only at hB hR hT; subst hB hR hT
   dsimp only [QCombModule.eval, Debug.debugAclkMooreOut, mkCombE, Debug.debugAclkMooreBody,
     Debug.DebugAclkState, Debug.DebugAclkStateRec.qtype, Debug.DebugPluginState,
     Debug.DebugPluginStateRec.qtype, Debug.DebugAclkMooreOut, Debug.DebugAclkMooreOutRec.qtype,
@@ -102,6 +94,199 @@ theorem DebugAclkPubEq.idle_of_left {d₁ d₂ : Debug.DebugAclkState.interp}
   rcases hIdle with ⟨hP, hS, hJ, hI⟩
   exact ⟨hP, hS, hJ, hI⟩
 
+private theorem dbgWrite_valid_zero (sd : Debug.SystemDebuggerState.interp)
+    (hDLd : qget(sd.dataLoaded) = 0#1) :
+    qget((Debug.dbgWriteOf (var := QType.interp) (fn := QType.interpFn)
+      (.var (Debug.dbgPacketOf (var := QType.interp) (fn := QType.interpFn)
+        (.var sd)).interp)).interp .valid) = 0#1 := by
+  rcases sd with ⟨dSh, hSh, cnt, dLd, hLd, ⟨⟩⟩
+  dsimp only [QPath.get, QType.structGetAt] at hDLd; subst hDLd
+  dsimp only [Debug.dbgWriteOf, Debug.dbgPacketOf, Debug.DebugBusCmd, Debug.DebugBusCmdRec.qtype,
+    Debug.DbgWrite, Debug.DbgWriteRec.qtype, Debug.SystemDebuggerState,
+    Debug.SystemDebuggerStateRec.qtype, QEExpr.interp, QExpr.interp, QBinop.interp,
+    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct]
+  exact bv1_and_z_l _
+
+private theorem stepDebugPlugin_pubEq
+    (dbgRst : BitVec 1) (fsm : BitVec 3) (stepInh : BitVec 1)
+    (cFetch : Debug.DebugFetchStatus.interp) (cPipe : Debug.DebugPipeCtrlIn.interp)
+    (wbF₁ wbF₂ : BitVec 32) (wr : Debug.DbgWrite.interp) (hWrV : qget(wr.valid) = 0#1)
+    (bps : (HwBreakpointRec.qtype.array 4).interp) (br₁ br₂ : BitVec 32)
+    (dU dEb gm hIt hBrk pB rIt rItN sIt cF rLo : BitVec 1) :
+    let rest := (dU, dEb, gm, hIt, hBrk, pB, rIt, rItN, sIt, cF, rLo, ())
+    let p₁ : Debug.DebugPluginState.interp := (bps, br₁, rest)
+    let p₂ : Debug.DebugPluginState.interp := (bps, br₂, rest)
+    let r₁ := (Debug.stepDebugPluginBody (var := QType.interp) (fn := QType.interpFn)
+      (.var dbgRst) (.var fsm) (.var stepInh) (.var (cFetch, cPipe, wbF₁, ())) (.var wr)
+      (.var p₁)).interp
+    let r₂ := (Debug.stepDebugPluginBody (var := QType.interp) (fn := QType.interpFn)
+      (.var dbgRst) (.var fsm) (.var stepInh) (.var (cFetch, cPipe, wbF₂, ())) (.var wr)
+      (.var p₂)).interp
+    r₁.1.1 = r₂.1.1 ∧ r₁.1.2.2 = r₂.1.2.2 ∧
+    qget(r₁.1 .busCmdFireReg) = 0#1 ∧ r₁.2.1 = r₂.2.1 ∧
+    r₁.2.2.1 = cF ∧ r₂.2.2.1 = cF ∧
+    (br₁ = br₂ → r₁.2.2 = r₂.2.2) := by
+  rcases wr with ⟨wf, wi, wb, bi, wd, wv, wwr, wlo, ⟨⟩⟩
+  dsimp only [QPath.get, QType.structGetAt] at hWrV; subst hWrV
+  dsimp only [Debug.stepDebugPluginBody, Debug.DebugPluginState, Debug.DebugPluginStateRec.qtype,
+    Debug.DbgWrite, Debug.DbgWriteRec.qtype, Debug.DebugCoreTapIn, Debug.DebugCoreTapInRec.qtype,
+    Debug.DebugFetchStatus, Debug.DebugFetchStatusRec.qtype, Debug.DebugPipeCtrlIn,
+    Debug.DebugPipeCtrlInRec.qtype, Debug.DebugMemRsp, Debug.DebugMemRspRec.qtype,
+    QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
+    QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct]
+  refine ⟨rfl, rfl, ?_, rfl, rfl, rfl, fun h => by subst h; rfl⟩
+  simp only [bv1_and_z_l, bv1_and_z_r]
+
+private theorem stepJtagBridgeAclk_pubEq
+    (dbgRst : BitVec 1) (fcc : Debug.ToggleSyncSrcState.interp)
+    (ja : Debug.JtagBridgeAclkState.interp) (r₁ r₂ : Debug.DebugMemRsp.interp)
+    (h1 : r₁.1 = 0#1) (h2 : r₂.1 = 0#1) :
+    (Debug.stepJtagBridgeAclkBody (var := QType.interp) (fn := QType.interpFn)
+      (.var dbgRst) (.var fcc) (.var r₁) (.var ja)).interp =
+    (Debug.stepJtagBridgeAclkBody (var := QType.interp) (fn := QType.interpFn)
+      (.var dbgRst) (.var fcc) (.var r₂) (.var ja)).interp := by
+  rcases r₁ with ⟨v1, d1, ⟨⟩⟩; rcases r₂ with ⟨v2, d2, ⟨⟩⟩
+  dsimp only at h1 h2; subst h1 h2
+  dsimp only [Debug.stepJtagBridgeAclkBody, Debug.DebugMemRsp, Debug.DebugMemRspRec.qtype,
+    Debug.JtagBridgeAclkState, Debug.JtagBridgeAclkStateRec.qtype, Debug.JtagRspChan,
+    Debug.JtagRspChanRec.qtype, Debug.ToggleSyncDstState, Debug.ToggleSyncDstStateRec.qtype,
+    QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
+    QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct, QExpr.bfalse]
+  simp only [bv1_or_z_l, show ((0#1 : BitVec 1) != 0#1) = false by decide,
+    Bool.false_eq_true, ↓reduceIte]
+  rfl
+
+private theorem stepDebugInject_pubEq
+    (rst dbgRst wrInj : BitVec 1) (sysData : BitVec 32)
+    (decSt₁ decSt₂ decFi₁ decFi₂ : BitVec 1)
+    (inj : Debug.DebugInjectState.interp) (hFsm : qget(inj.injectFsm) = 0#3) :
+    (Debug.stepDebugInjectBody (var := QType.interp) (fn := QType.interpFn)
+      (.var rst) (.var dbgRst) (.var wrInj) (.var sysData) (.var 0#1)
+      (.var decSt₁) (.var decFi₁) (.var inj)).interp =
+    (Debug.stepDebugInjectBody (var := QType.interp) (fn := QType.interpFn)
+      (.var rst) (.var dbgRst) (.var wrInj) (.var sysData) (.var 0#1)
+      (.var decSt₂) (.var decFi₂) (.var inj)).interp := by
+  rcases inj with ⟨fsm, si, ii, ⟨⟩⟩
+  dsimp only [QPath.get, QType.structGetAt] at hFsm; subst hFsm
+  dsimp only [Debug.stepDebugInjectBody, Debug.DebugInjectState, Debug.DebugInjectStateRec.qtype,
+    Debug.InjectFsm.toQ, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
+    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct]
+  simp only [bv1_and_z_l, bv1_and_z_r, show (BitVec.ofBool (0#3 == 0#3) != 0#1) = true by decide,
+    ↓reduceIte]
+  rfl
+
+private theorem qeexpr_letE_elim {nm : String} {a b : QType}
+    {e : QExpr QType.interp QType.interpFn a}
+    {k : a.interp → QEExpr QType.interp QType.interpFn b}
+    {P : b.interp → Prop}
+    (h : ∀ v : a.interp, v = e.interp → P (k v).interp) :
+    P (QEExpr.letE nm e k).interp := h e.interp rfl
+
+private theorem qeexpr_bind_elim {nm : String} {a b : QType}
+    {e : QEExpr QType.interp QType.interpFn a}
+    {k : a.interp → QEExpr QType.interp QType.interpFn b}
+    {P : b.interp → Prop}
+    (h : ∀ v : a.interp, v = e.interp → P (k v).interp) :
+    P (QEExpr.bind nm e k).interp := h e.interp rfl
+
+private theorem qexpr_var_stepDebugPlugin
+    (e1 e3 : QExpr QType.interp QType.interpFn .bool)
+    (e2 : QExpr QType.interp QType.interpFn (.bits 3))
+    (e4 : QExpr QType.interp QType.interpFn Debug.DebugCoreTapIn)
+    (e5 : QExpr QType.interp QType.interpFn Debug.DbgWrite)
+    (e6 : QExpr QType.interp QType.interpFn Debug.DebugPluginState) :
+    (Debug.stepDebugPluginBody e1 e2 e3 e4 e5 e6).interp =
+    (Debug.stepDebugPluginBody (.var e1.interp) (.var e2.interp) (.var e3.interp)
+      (.var e4.interp) (.var e5.interp) (.var e6.interp)).interp := rfl
+
+private theorem qexpr_var_stepSysDbg
+    (e1 : QExpr QType.interp QType.interpFn .bool)
+    (e2 : QExpr QType.interp QType.interpFn Debug.JtagCmdChan)
+    (e3 : QExpr QType.interp QType.interpFn .bool)
+    (e4 : QExpr QType.interp QType.interpFn Debug.SystemDebuggerState) :
+    (Debug.stepSystemDebuggerBody e1 e2 e3 e4).interp =
+    (Debug.stepSystemDebuggerBody (.var e1.interp) (.var e2.interp) (.var e3.interp)
+      (.var e4.interp)).interp := by
+  dsimp only [Debug.stepSystemDebuggerBody, QEExpr.interp, QExpr.interp]
+
+private theorem qexpr_var_stepJtagBridge
+    (e1 : QExpr QType.interp QType.interpFn .bool)
+    (e2 : QExpr QType.interp QType.interpFn Debug.ToggleSyncSrcState)
+    (e3 : QExpr QType.interp QType.interpFn Debug.DebugMemRsp)
+    (e4 : QExpr QType.interp QType.interpFn Debug.JtagBridgeAclkState) :
+    (Debug.stepJtagBridgeAclkBody e1 e2 e3 e4).interp =
+    (Debug.stepJtagBridgeAclkBody (.var e1.interp) (.var e2.interp) (.var e3.interp)
+      (.var e4.interp)).interp := by
+  dsimp only [Debug.stepJtagBridgeAclkBody, QEExpr.interp, QExpr.interp]
+
+private theorem qexpr_var_stepDebugInject
+    (e1 e2 e3 : QExpr QType.interp QType.interpFn .bool)
+    (e4 : QExpr QType.interp QType.interpFn (.bits 32))
+    (e5 e6 e7 : QExpr QType.interp QType.interpFn .bool)
+    (e8 : QExpr QType.interp QType.interpFn Debug.DebugInjectState) :
+    (Debug.stepDebugInjectBody e1 e2 e3 e4 e5 e6 e7 e8).interp =
+    (Debug.stepDebugInjectBody (.var e1.interp) (.var e2.interp) (.var e3.interp)
+      (.var e4.interp) (.var e5.interp) (.var e6.interp) (.var e7.interp)
+      (.var e8.interp)).interp := by
+  dsimp only [Debug.stepDebugInjectBody, QEExpr.interp, QExpr.interp]
+  rfl
+
+private theorem stepDebugAclk_elim (d : Debug.DebugAclkState.interp)
+    (inp : Debug.DebugAclkIn.interp) (m : Debug.DebugAclkMooreOut.interp)
+    (hm : m = Debug.debugAclkMooreOut.eval d) (P : Debug.DebugAclkState.interp → Prop)
+    (h : let wr := (Debug.dbgWriteOf (var := QType.interp) (fn := QType.interpFn)
+            (.var qget(m.busCmd))).interp
+         ∀ (dp : Debug.DebugPluginState.interp × BitVec 1 × Debug.DebugMemRsp.interp),
+           dp = (Debug.stepDebugPluginBody (var := QType.interp) (fn := QType.interpFn)
+             (.var inp.2.1) (.var d.2.2.2.1.1) (.var d.2.2.2.1.2.1) (.var inp.2.2.2.1) (.var wr)
+             (.var d.1)).interp →
+           P (dp.1,
+             (Debug.stepSystemDebuggerBody (var := QType.interp) (fn := QType.interpFn)
+               (.var inp.2.1) (.var (d.2.2.1.1.2.2.2.1, d.2.2.1.1.2.2.2.2.1, ())) (.var dp.2.1)
+               (.var d.2.1)).interp,
+             (Debug.stepJtagBridgeAclkBody (var := QType.interp) (fn := QType.interpFn)
+               (.var inp.2.1) (.var inp.2.2.1) (.var dp.2.2) (.var d.2.2.1)).interp,
+             (Debug.stepDebugInjectBody (var := QType.interp) (fn := QType.interpFn)
+               (.var inp.1) (.var inp.2.1) (.var wr.2.1) (.var m.2.2.2.1.2.1)
+               (.var d.1.2.2.2.2.2.2.2.2.2.2.1) (.var inp.2.2.2.2.1) (.var inp.2.2.2.2.2.1)
+               (.var d.2.2.2.1)).interp, ())) :
+    P (Debug.stepDebugAclk.eval (d, inp)).1 := by
+  let Q : (QType.pair Debug.DebugAclkState Debug.DebugAclkOut).interp → Prop := fun x => P x.1
+  dsimp only [QCombModule.eval, Debug.stepDebugAclk, mkCombE, QFns.interp]
+  change Q (Debug.stepDebugAclkBody (var := QType.interp) (fn := QType.interpFn) (d, inp)).interp
+  unfold Debug.stepDebugAclkBody
+  refine qeexpr_letE_elim (P := Q) fun st hst => qeexpr_letE_elim (P := Q) fun inp' hinp => ?_
+  dsimp only [QExpr.interp, QPath.get, QType.structGetAt] at hst hinp
+  subst st inp'
+  refine qeexpr_bind_elim (P := Q) fun moore hmoore =>
+    qeexpr_bind_elim (P := Q) fun wr hwr =>
+    qeexpr_bind_elim (P := Q) fun dp hdp =>
+    qeexpr_letE_elim (P := Q) fun cmdRdy hcr =>
+    qeexpr_letE_elim (P := Q) fun busRsp hbr =>
+    qeexpr_bind_elim (P := Q) fun remCmd hrc =>
+    qeexpr_bind_elim (P := Q) fun sdNext hsd =>
+    qeexpr_bind_elim (P := Q) fun jaNext hja =>
+    qeexpr_bind_elim (P := Q) fun injNext hinj => ?_
+  dsimp only [Q, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
+    QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
+    Debug.DebugAclkState, Debug.DebugAclkStateRec.qtype, Debug.DebugAclkOut,
+    Debug.DebugAclkOutRec.qtype, Debug.JtagCmdChan, Debug.JtagCmdChanRec.qtype,
+    Debug.JtagBridgeAclkState, Debug.JtagBridgeAclkStateRec.qtype, Debug.ToggleSyncDstState,
+    Debug.ToggleSyncDstStateRec.qtype] at hcr hbr hrc ⊢
+  replace hdp := hdp.trans (qexpr_var_stepDebugPlugin _ _ _ _ _ _)
+  replace hsd := hsd.trans (qexpr_var_stepSysDbg _ _ _ _)
+  replace hja := hja.trans (qexpr_var_stepJtagBridge _ _ _ _)
+  replace hinj := hinj.trans (qexpr_var_stepDebugInject _ _ _ _ _ _ _ _)
+  dsimp only [QExpr.interp, QPath.get, QType.structGetAt, Debug.DebugAclkIn,
+    Debug.DebugAclkInRec.qtype, Debug.DebugAclkState, Debug.DebugAclkStateRec.qtype,
+    Debug.DebugInjectState, Debug.DebugInjectStateRec.qtype, Debug.DebugPluginState,
+    Debug.DebugPluginStateRec.qtype, Debug.DebugAclkMooreOut, Debug.DebugAclkMooreOutRec.qtype,
+    Debug.DbgWrite, Debug.DbgWriteRec.qtype, Debug.DebugBusCmd, Debug.DebugBusCmdRec.qtype]
+    at hdp hsd hja hinj
+  have hm' : moore = m := hmoore.trans hm.symm
+  subst hm' cmdRdy busRsp remCmd wr sdNext jaNext injNext
+  exact h dp hdp
+
 /-- Live `Debug.stepDebugAclk` preserves `DebugAclkPubEq` under `DebugAclkIdle`, completely
 independent of secret `core.wbFinal`, `decIsStuck`, and `decIsFiring`! -/
 theorem stepDebugAclk_pubEq
@@ -115,63 +300,37 @@ theorem stepDebugAclk_pubEq
         (d₁, (rst, dbgRst, fcc, (cFetch, cPipe, wbF₁, ()), decSt₁, decFi₁, ()))).1
       (Debug.stepDebugAclk.eval
         (d₂, (rst, dbgRst, fcc, (cFetch, cPipe, wbF₂, ()), decSt₂, decFi₂, ()))).1 := by
-  rcases d₁ with ⟨⟨bps1, br1, dU1, dEb1, gm1, hIt1, hBrk1, pB1, rIt1, rItN1, sIt1, cF1, rLo1, ⟨⟩⟩,
-                  ⟨dSh1, hSh1, cnt1, dLd1, hLd1, ⟨⟩⟩,
-                  ⟨⟨b0_1, b1_1, hit1, m2sV1, m2sP1, ⟨⟩⟩, rsp1, ⟨⟩⟩,
-                  ⟨fsm1, stepInh1, injInst1, ⟨⟩⟩, ⟨⟩⟩
-  rcases d₂ with ⟨⟨bps2, br2, dU2, dEb2, gm2, hIt2, hBrk2, pB2, rIt2, rItN2, sIt2, cF2, rLo2, ⟨⟩⟩,
-                  ⟨dSh2, hSh2, cnt2, dLd2, hLd2, ⟨⟩⟩,
-                  ⟨⟨b0_2, b1_2, hit2, m2sV2, m2sP2, ⟨⟩⟩, rsp2, ⟨⟩⟩,
-                  ⟨fsm2, stepInh2, injInst2, ⟨⟩⟩, ⟨⟩⟩
+  have hMoore : Debug.debugAclkMooreOut.eval d₁ = Debug.debugAclkMooreOut.eval d₂ := hPub.moore_eq
+  rcases d₁ with ⟨⟨bps1, br1, dU, dEb, gm, hIt, hBrk, pB, rIt, rItN, sIt, cF, rLo, ⟨⟩⟩,
+    sys1, ja1, inj1, ⟨⟩⟩
+  rcases d₂ with ⟨⟨bps2, br2, rest2⟩, sys2, ja2, inj2, ⟨⟩⟩
   rcases hPub with ⟨hBps, hBr, hRest, hTail⟩
   rcases hIdle with ⟨⟨_, _, _, _, _, _, _, hSIt0⟩, hDLd0, _, ⟨hFsm0, _⟩⟩
   dsimp only [QPath.get, QType.structGetAt] at hBps hBr hRest hTail hSIt0 hDLd0 hFsm0
-  injection hRest with hDU hRest; injection hRest with hDEb hRest
-  injection hRest with hGm hRest; injection hRest with hHIt hRest
-  injection hRest with hHBrk hRest; injection hRest with hPB hRest
-  injection hRest with hRIt hRest; injection hRest with hRItN hRest
-  injection hRest with hSIt hRest; injection hRest with hCF hRest
-  injection hRest with hRLo _
   injection hTail with hSys hTail; injection hTail with hJa hTail; injection hTail with hInj _
-  injection hSys with hDSh hSys; injection hSys with hHSh hSys; injection hSys with hCnt hSys
-  injection hSys with hDLd hSys; injection hSys with hHLd _
-  injection hJa with hFcc hJa; injection hJa with hRsp _
-  injection hFcc with hB0 hFcc; injection hFcc with hB1 hFcc; injection hFcc with hHit hFcc
-  injection hFcc with hM2sV hFcc; injection hFcc with hM2sP _
-  injection hInj with hFsm hInj; injection hInj with hStepInh hInj; injection hInj with hInjInst _
-  subst hBps hDU hDEb hGm hHIt hHBrk hPB hRIt hRItN hSIt hCF hRLo
-  subst hDSh hHSh hCnt hDLd hHLd hB0 hB1 hHit hM2sV hM2sP hRsp hFsm hStepInh hInjInst
-  subst hSIt0 hDLd0 hFsm0
-  dsimp only [DebugAclkPubEq, QCombModule.eval, Debug.stepDebugAclk, mkCombE,
-    Debug.stepDebugAclkBody, Debug.debugAclkMooreBody, Debug.dbgPacketOf, Debug.dbgWriteOf,
-    Debug.stepDebugPluginBody, Debug.stepSystemDebuggerBody, Debug.stepJtagBridgeAclkBody,
-    Debug.stepDebugInjectBody, Debug.stepCtrlFlag, Debug.stepHwBp, Debug.InjectFsm.toQ,
-    Debug.DebugAclkState, Debug.DebugAclkStateRec.qtype, Debug.DebugAclkIn,
-    Debug.DebugAclkInRec.qtype, Debug.DebugAclkOut, Debug.DebugAclkOutRec.qtype,
-    Debug.DebugPluginState, Debug.DebugPluginStateRec.qtype, Debug.SystemDebuggerState,
-    Debug.SystemDebuggerStateRec.qtype, Debug.JtagBridgeAclkState,
-    Debug.JtagBridgeAclkStateRec.qtype, Debug.ToggleSyncDstState,
-    Debug.ToggleSyncDstStateRec.qtype, Debug.DebugInjectState, Debug.DebugInjectStateRec.qtype,
-    Debug.DebugCoreTapIn, Debug.DebugCoreTapInRec.qtype, Debug.DebugFetchStatus,
-    Debug.DebugFetchStatusRec.qtype, Debug.DebugPipeCtrlIn, Debug.DebugPipeCtrlInRec.qtype,
-    Debug.DebugBusCmd, Debug.DebugBusCmdRec.qtype, Debug.DbgWrite, Debug.DbgWriteRec.qtype,
-    Debug.DebugMemRsp, Debug.DebugMemRspRec.qtype, Debug.JtagCmdChan, Debug.JtagCmdChanRec.qtype,
-    Debug.JtagRspChan, Debug.JtagRspChanRec.qtype, Debug.DebugAclkMooreOut,
-    Debug.DebugAclkMooreOutRec.qtype, DebugCoreCtrl, DebugCoreCtrlRec.qtype,
-    QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
-    QExpr.btrue, QExpr.bfalse]
-  refine ⟨rfl, fun hCf' => ?_, rfl, ?_⟩
-  · simp only [bv1_and_z_l, bv1_and_z_r] at hCf'; cases hCf'
-  · refine Prod.ext rfl (Prod.ext (Prod.ext rfl (Prod.ext ?_ rfl)) (Prod.ext ?_ rfl))
-    · rcases bv1_cases cF1 with rfl | rfl
-      · simp only [bv1_or_z_l, show ((0#1 : BitVec 1) != 0#1) = false by decide,
-          Bool.false_eq_true, ↓reduceIte]
-        rfl
-      · rw [hBr rfl]
-    · simp only [bv1_and_z_l, bv1_and_z_r, show (0#1 != 0#1) = false by decide,
-        Bool.false_eq_true, ↓reduceIte]
-      rfl
+  subst hBps hRest hSys hJa hInj hSIt0
+  let m := Debug.debugAclkMooreOut.eval
+    ((bps1, br1, dU, dEb, gm, hIt, hBrk, pB, rIt, rItN, 0#1, cF, rLo, ()), sys1, ja1, inj1, ())
+  have hWrV : qget((Debug.dbgWriteOf (var := QType.interp) (fn := QType.interpFn)
+      (.var qget(m.busCmd))).interp .valid) = 0#1 := dbgWrite_valid_zero sys1 hDLd0
+  refine stepDebugAclk_elim _ _ m rfl (fun s₁ => DebugAclkPubEq s₁ _) fun dp1 hdp1 => ?_
+  refine stepDebugAclk_elim _ _ m hMoore (fun s₂ => DebugAclkPubEq _ s₂) fun dp2 hdp2 => ?_
+  have hDp := stepDebugPlugin_pubEq dbgRst inj1.1 inj1.2.1 cFetch cPipe wbF₁ wbF₂ _ hWrV
+    bps1 br1 br2 dU dEb gm hIt hBrk pB rIt rItN 0#1 cF rLo
+  dsimp only at hDp hdp1 hdp2
+  rw [← hdp1, ← hdp2] at hDp
+  refine ⟨hDp.1, fun hCf' => absurd (hDp.2.2.1.symm.trans hCf') (by decide), hDp.2.1, ?_⟩
+  refine Prod.ext (congrArg (fun cr =>
+      (Debug.stepSystemDebuggerBody (var := QType.interp) (fn := QType.interpFn)
+        (.var dbgRst) (.var (ja1.1.2.2.2.1, ja1.1.2.2.2.2.1, ())) (.var cr) (.var sys1)).interp)
+      hDp.2.2.2.1)
+    (Prod.ext ?_ (Prod.ext ?_ rfl))
+  · rcases bv1_cases cF with hCf0 | hCf1
+    · exact stepJtagBridgeAclk_pubEq dbgRst fcc ja1 dp1.2.2 dp2.2.2
+        (hDp.2.2.2.2.1.trans hCf0) (hDp.2.2.2.2.2.1.trans hCf0)
+    · rw [hDp.2.2.2.2.2.2 (hBr hCf1)]
+  · exact stepDebugInject_pubEq rst dbgRst _ m.2.2.2.1.2.1 decSt₁ decSt₂ decFi₁ decFi₂
+      inj1 hFsm0
 
 private theorem icacheLookupFn_decode_fields_eq
     (ic : ICache.ICacheState.interp) (fl₁ fl₂ : BitVec 1) (pc₁ pc₂ : BitVec 32)
@@ -435,6 +594,15 @@ theorem vexCore_step_nonCpu_pubEq
   · rw [hP1.2.1, hP2.2.1, hP, hR]
   · rw [hP1.2.2, hP2.2.2, hP, hN]
 
+private theorem feedRams_feedBus_pub_projs (ram : CacheRams16) (env : Bao1xBusEnvState)
+    (inp : Core.VexCoreIn.interp) :
+    let _e := feedRamsToVexCore ram (feedVexCoreBusEnv env inp)
+    qget(_e.ticks) = qget(inp.ticks) ∧ qget(_e.ticks.tickAclkPos) = qget(inp.ticks.tickAclkPos) ∧
+    qget(_e.rst) = qget(inp.rst) ∧ qget(_e.debugReset) = qget(inp.debugReset) ∧
+    qget(_e.jtag) = qget(inp.jtag) := by
+  rcases inp with ⟨_, _, _, _, _, _, _, _, _, ⟨⟩⟩
+  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+
 /-- **Speculative-Shadow-Safe 3-Clock-Domain `VexCoreBusStep` 1-Cycle CT Lockstep
 (`vexCoreBusStep_pubStateEqNS_lockstep`):**
 Preserves FULL `VexPubStateEqNS`, `DebugAclkIdle`, `ptw.rsp.valid = 0#1`, and bit-exact
@@ -515,10 +683,9 @@ theorem vexCoreBusStep_pubStateEqNS_lockstep
   have hTick₂ : qget(inp₂.ticks.tickAclkPos) = 1#1 :=
     (congrArg (fun x => x.2.2.1) hTicks).symm.trans hTick₁
   have hFcc₂ :
-      qget(s₂.1 .jtagTckPos.flowCcSrc.target) = qget(s₂.1 .debugAclk.jtagAclk.flowCcDst.buf0) := by
-    have hT := congrArg (fun x : Debug.JtagTckPosState.interp => x.2.1.1) hPub.jtagTckPosEq
-    have hD := congrArg (fun x => x.2.1.1.1) hPub.debugAclkPub.2.2.2
-    exact hT.symm.trans (hFcc₁.trans hD)
+      qget(s₂.1 .jtagTckPos.flowCcSrc.target) = qget(s₂.1 .debugAclk.jtagAclk.flowCcDst.buf0) :=
+    (congrArg (fun x : Debug.JtagTckPosState.interp => x.2.1.1) hPub.jtagTckPosEq).symm.trans
+      (hFcc₁.trans (congrArg (fun x => x.2.1.1.1) hPub.debugAclkPub.2.2.2))
   have hNoEb₂ :
       let dbgMoore := Core.combEval Debug.debugAclkMooreOut qget(s₂.1 .debugAclk)
       let effIn := feedRamsToVexCore s₂.2 (feedVexCoreBusEnv env₂ inp₂)
@@ -532,18 +699,16 @@ theorem vexCoreBusStep_pubStateEqNS_lockstep
     hIdle₁ hTick₁ hFcc₁ hNoEb₁ hStep₁
   have hDec₂ := vexCoreBusStep_to_coreBusStep_of_debugIdle s₂ s₂' env₂ env₂' inp₂
     hIdle₂ hTick₂ hFcc₂ hNoEb₂ hStep₂
+  have hP1 := feedRams_feedBus_pub_projs s₁.2 env₁ inp₁
+  have hP2 := feedRams_feedBus_pub_projs s₂.2 env₂ inp₂
   have hNonCpu := vexCore_step_nonCpu_pubEq hPub hIdle₁
     (e₁ := feedRamsToVexCore s₁.2 (feedVexCoreBusEnv env₁ inp₁))
     (e₂ := feedRamsToVexCore s₂.2 (feedVexCoreBusEnv env₂ inp₂))
-    (by rcases inp₁ with ⟨_, _, _, _, _, _, _, _, _, ⟨⟩⟩
-        rcases inp₂ with ⟨_, _, _, _, _, _, _, _, _, ⟨⟩⟩; exact hTicks)
-    (by rcases inp₁ with ⟨_, _, _, _, _, _, _, _, _, ⟨⟩⟩; exact hTick₁)
-    (by rcases inp₁ with ⟨_, _, _, _, _, _, _, _, _, ⟨⟩⟩
-        rcases inp₂ with ⟨_, _, _, _, _, _, _, _, _, ⟨⟩⟩; exact hRst₁.trans hRst₂.symm)
-    (by rcases inp₁ with ⟨_, _, _, _, _, _, _, _, _, ⟨⟩⟩
-        rcases inp₂ with ⟨_, _, _, _, _, _, _, _, _, ⟨⟩⟩; exact hDbgRst)
-    (by rcases inp₁ with ⟨_, _, _, _, _, _, _, _, _, ⟨⟩⟩
-        rcases inp₂ with ⟨_, _, _, _, _, _, _, _, _, ⟨⟩⟩; exact hJtag)
+    (hP1.1.trans (hTicks.trans hP2.1.symm))
+    (hP1.2.1.trans hTick₁)
+    (hP1.2.2.1.trans ((hRst₁.trans hRst₂.symm).trans hP2.2.2.1.symm))
+    (hP1.2.2.2.1.trans (hDbgRst.trans hP2.2.2.2.1.symm))
+    (hP1.2.2.2.2.trans (hJtag.trans hP2.2.2.2.2.symm))
   have hDbgN : DebugAclkPubEq qget(s₁'.1 .debugAclk) qget(s₂'.1 .debugAclk) := by
     rw [hStep₁.1.1, hStep₂.1.1]; exact hNonCpu.1
   have hTckPosN : qget(s₁'.1 .jtagTckPos) = qget(s₂'.1 .jtagTckPos) := by
@@ -563,8 +728,7 @@ theorem vexCoreBusStep_pubStateEqNS_lockstep
            qget(s₁.1 .jtagTckNeg.tdoReg), ())))).2 :=
     (CoreBridge.qVexRiscvCore_debugIdle_decouples_cpu s₁.1
       (feedRamsToVexCore s₁.2 (feedVexCoreBusEnv env₁
-        (t1, r1, dr1, rv1, irq1, j1, ib1, db1, sr1, ())))
-      hIdle₁ hTick₁ hFcc₁ hNoEb₁).2.2.1
+        (t1, r1, dr1, rv1, irq1, j1, ib1, db1, sr1, ()))) hIdle₁ hTick₁ hFcc₁ hNoEb₁).2.2.1
   have hOutEq₂ :
       (Core.qVexRiscvCore.stepFn s₂.1
         (feedRamsToVexCore s₂.2 (feedVexCoreBusEnv env₂
@@ -576,22 +740,17 @@ theorem vexCoreBusStep_pubStateEqNS_lockstep
            qget(s₂.1 .jtagTckNeg.tdoReg), ())))).2 :=
     (CoreBridge.qVexRiscvCore_debugIdle_decouples_cpu s₂.1
       (feedRamsToVexCore s₂.2 (feedVexCoreBusEnv env₂
-        (t2, r2, dr2, rv2, irq2, j2, ib2, db2, sr2, ())))
-      hIdle₂ hTick₂ hFcc₂ hNoEb₂).2.2.1
+        (t2, r2, dr2, rv2, irq2, j2, ib2, db2, sr2, ()))) hIdle₂ hTick₂ hFcc₂ hNoEb₂).2.2.1
   have hDbgEq : Core.combEval Debug.debugAclkMooreOut qget(s₁.1 .debugAclk) =
                 Core.combEval Debug.debugAclkMooreOut qget(s₂.1 .debugAclk) :=
     hPub.debugAclkPub.moore_eq
-  have hGod0 : (Core.combEval Debug.debugAclkMooreOut qget(s₁.1 .debugAclk)).1.2.2.1 = 0#1 := by
-    have hZ := hDec₁.2.1.1
-    change (Core.combEval Debug.debugAclkMooreOut qget(s₁.1 .debugAclk)).1 =
-      (0#1, 0#1, 0#1, 0#1, 0#1, ()) at hZ
-    rw [hZ]
+  have hGod0 : (Core.combEval Debug.debugAclkMooreOut qget(s₁.1 .debugAclk)).1.2.2.1 = 0#1 :=
+    congrArg (fun x => x.2.2.1) hDec₁.2.1.1
   have hCore := coreBusStep_pubStateEqNS_lockstep hPub.corePub hBare₁ hBare₂ hPtwRsp0
     hRst₁ hRst₂ hRv hIrq hDbgEq hGod0 (by rw [← hOutEq₁]; exact hRdw)
     hExBare hMemBare hExLeakNS hDec₁.2.2 hDec₂.2.2
-  refine ⟨⟨hCore.1, hDbgN, hTckPosN, hTckNegN⟩, hDec₁.1, hDec₂.1, hCore.2.1, ?_⟩
-  rw [hOutEq₁, hOutEq₂]
-  exact hCore.2.2
+  exact ⟨⟨hCore.1, hDbgN, hTckPosN, hTckNegN⟩, hDec₁.1, hDec₂.1, hCore.2.1,
+    by rw [hOutEq₁, hOutEq₂]; exact hCore.2.2⟩
 
 
 /-! ## 2. Whole-Chip `11,548`-FF CT Lockstep (`ChipPubStateEqNS`) -/
@@ -735,57 +894,6 @@ private theorem qVexRiscvCore_stepFn_dbusAxi_holds_s2m_of_not_ready
     congrArg (fun c : CpuAclkState.interp => qget(c.dbusAxi)) hCpu
   dsimp only at hStep ⊢; rw [hSub]; exact hStep
 
-private theorem vexCoreMooreOut_pub_eq
-    {c₁ c₂ : CpuAclkState.interp} {r₁ r₂ : CacheRams16} {e₁ e₂ : Bao1xBusEnvState}
-    (hPub : CorePubStateEqNS (c₁, r₁) e₁ (c₂, r₂) e₂) {g₁ g₂ : BitVec 1} (hG : g₁ = g₂) :
-    (Core.vexCoreMooreOut (var := QType.interp) (fn := QType.interpFn) (.var c₁) (.var g₁)).interp =
-    (Core.vexCoreMooreOut (var := QType.interp) (fn := QType.interpFn) (.var c₂) (.var g₂)).interp
-    := by
-  subst hG
-  have hEnvCtrl : qget(c₁.stages.ex.ctrl.mem.wb.envCtrl) =
-      qget(c₂.stages.ex.ctrl.mem.wb.envCtrl) :=
-    congrArg (fun c : StageRegs.ExCtrlRec => c.mem.wb.envCtrl) hPub.stagesEq.1.2.2.2.2
-  have hForm : ∀ (c : CpuAclkState.interp),
-      (Core.vexCoreMooreOut (var := QType.interp) (fn := QType.interpFn)
-        (.var c) (.var g₁)).interp =
-      let fn := fun (cs : CsrTrap.CsrTrapState.interp) (ic : ICache.ICacheState.interp)
-          (exV : BitVec 1) (envC : BitVec 3) =>
-        (Core.vexCoreMooreOut (var := QType.interp) (fn := QType.interpFn)
-          (.var (c.1, c.2.1,
-            ((exV, c.2.2.1.1.2.1, c.2.2.1.1.2.2.1, c.2.2.1.1.2.2.2.1,
-              (((envC, c.2.2.1.1.2.2.2.2.1.1.1.2), c.2.2.1.1.2.2.2.2.1.1.2),
-               c.2.2.1.1.2.2.2.2.1.2), c.2.2.1.1.2.2.2.2.2),
-             c.2.2.1.2),
-            c.2.2.2.1, c.2.2.2.2.1, c.2.2.2.2.2.1, cs, c.2.2.2.2.2.2.2.1, ic,
-            c.2.2.2.2.2.2.2.2.2)) (.var g₁)).interp
-      fn qget(c.csrTrap) qget(c.icache) qget(c.stages.ex.valid)
-         qget(c.stages.ex.ctrl.mem.wb.envCtrl) := fun _ => rfl
-  have hIndep : ∀ (c1 c2 : CpuAclkState.interp) (cs : CsrTrap.CsrTrapState.interp)
-      (ic : ICache.ICacheState.interp) (exV : BitVec 1) (envC : BitVec 3),
-      (Core.vexCoreMooreOut (var := QType.interp) (fn := QType.interpFn)
-        (.var (c1.1, c1.2.1,
-          ((exV, c1.2.2.1.1.2.1, c1.2.2.1.1.2.2.1, c1.2.2.1.1.2.2.2.1,
-            (((envC, c1.2.2.1.1.2.2.2.2.1.1.1.2), c1.2.2.1.1.2.2.2.2.1.1.2),
-             c1.2.2.1.1.2.2.2.2.1.2), c1.2.2.1.1.2.2.2.2.2),
-           c1.2.2.1.2),
-          c1.2.2.2.1, c1.2.2.2.2.1, c1.2.2.2.2.2.1, cs, c1.2.2.2.2.2.2.2.1, ic,
-          c1.2.2.2.2.2.2.2.2.2)) (.var g₁)).interp =
-      (Core.vexCoreMooreOut (var := QType.interp) (fn := QType.interpFn)
-        (.var (c2.1, c2.2.1,
-          ((exV, c2.2.2.1.1.2.1, c2.2.2.1.1.2.2.1, c2.2.2.1.1.2.2.2.1,
-            (((envC, c2.2.2.1.1.2.2.2.2.1.1.1.2), c2.2.2.1.1.2.2.2.2.1.1.2),
-             c2.2.2.1.1.2.2.2.2.1.2), c2.2.2.1.1.2.2.2.2.2),
-           c2.2.2.1.2),
-          c2.2.2.2.1, c2.2.2.2.2.1, c2.2.2.2.2.2.1, cs, c2.2.2.2.2.2.2.2.1, ic,
-          c2.2.2.2.2.2.2.2.2.2)) (.var g₁)).interp := fun _ _ _ _ _ _ => rfl
-  rw [hForm c₁, hForm c₂]
-  dsimp only
-  rw [show qget(c₁.csrTrap) = qget(c₂.csrTrap) from hPub.csrTrapEq,
-      show qget(c₁.icache) = qget(c₂.icache) from hPub.icacheEq,
-      show qget(c₁.stages.ex.valid) = qget(c₂.stages.ex.valid) from hPub.stagesEq.1.1,
-      hEnvCtrl]
-  exact hIndep c₁ c₂ _ _ _ _
-
 private theorem busEnvChipPubEq_m2_and_ibus
     {e₁ e₂ : Bao1xBusEnvState} (h : BusEnvChipPubEq e₁ e₂) :
     e₁.m2WrIn = e₂.m2WrIn ∧
@@ -822,262 +930,198 @@ private theorem baochip1x_soc_pubEq_step_aux
     (hPinsEq : ChipPubPinsEq w₁ w₂)
     (hAwM2₁ :
       let _ao := combEval DbusAxi.dbusAxiFullOut qget(st₁.vexCore.cpuAclk.dbusAxi)
-      qget(_ao.axiAw.valid) = 1#1 → InM2Addr qget(_ao.axiAw.addr)) :
-    let _eff₁ := feedChipRams18 rams₁ (feedChipBusEnv env₁ w₁)
-    let _eff₂ := feedChipRams18 rams₂ (feedChipBusEnv env₂ w₂)
-    let socIn₁ := socInOfBaochip1x st₁ ClockTicks5.allActive qget(_eff₁.func)
-    let socIn₂ := socInOfBaochip1x st₂ ClockTicks5.allActive qget(_eff₂.func)
-    let r₁ := qCramAxiSoc.stepFn qget(st₁.soc) socIn₁
-    let r₂ := qCramAxiSoc.stepFn qget(st₂.soc) socIn₂
-    SocPubEq r₁.1 r₂.1 ∧
-    qget(r₁.2 .vexReset) = qget(r₂.2 .vexReset) ∧
-    qget(r₁.2 .vexDebugReset) = qget(r₂.2 .vexDebugReset) ∧
-    qget(r₁.2 .externalResetVector) = qget(r₂.2 .externalResetVector) ∧
-    qget(r₁.2 .cpuIrq) = qget(r₂.2 .cpuIrq) ∧
-    qget(r₁.2 .mboxRam0) = qget(r₂.2 .mboxRam0) ∧
-    qget(r₁.2 .mboxRam1) = qget(r₂.2 .mboxRam1) ∧
-    qget(r₁.2 .m2Bready) = qget(r₂.2 .m2Bready) ∧
-    qget(r₁.2 .m2Rready) = qget(r₂.2 .m2Rready) ∧
-    qget(r₁.2 .m2Aw.valid) = qget(r₂.2 .m2Aw.valid) ∧
-    (qget(r₁.2 .m2Aw.valid) = 1#1 → qget(r₁.2 .m2Aw) = qget(r₂.2 .m2Aw)) ∧
-    qget(r₁.2 .m2W.valid) = qget(r₂.2 .m2W.valid) ∧
-    (qget(r₁.2 .m2W.valid) = 1#1 → AxiWPayPubEq qget(r₁.2 .m2W.payload) qget(r₂.2 .m2W.payload)) ∧
-    qget(r₁.2 .m2Ar.valid) = qget(r₂.2 .m2Ar.valid) ∧
-    (qget(r₁.2 .m2Ar.valid) = 1#1 → qget(r₁.2 .m2Ar) = qget(r₂.2 .m2Ar)) ∧
-    ((qget(r₁.1 .crossbar.wr.addr.ctrl.mAvalid) = 1#1 →
-        qget(r₁.1 .crossbar.wr.addr.ctrl.mSelect) = AxiAperture.m2.toQ) ∧
-     (qget(r₁.1 .crossbar.wr.mWcValid) = 1#1 →
-        qget(r₁.1 .crossbar.wr.addr.ctrl.mSelect) = AxiAperture.m2.toQ ∧
-        qget(r₁.1 .crossbar.wr.addr.ctrl.mDecerr) = 0#1) ∧
-     (qget(r₁.1 .crossbar.wr.s0.wSelectValid) = 1#1 →
-        qget(r₁.1 .crossbar.wr.s0.wSelect) = AxiAperture.m2.toQ) ∧
-     (∀ i : Fin 3, i.val < 2 →
-        qget((qvec3Get qget(r₁.1 .crossbar.wr.masters) i) .aw.mValid) = 0#1 ∧
-        qget((qvec3Get qget(r₁.1 .crossbar.wr.masters) i) .w.main.valid) = 0#1 ∧
-        qget((qvec3Get qget(r₁.1 .crossbar.wr.masters) i) .w.temp.valid) = 0#1)) ∧
-    (∀ P : Prop,
-      ((qget(st₁.soc.crossbar.rd.addr.ctrl.mAvalid) = 1#1 ∨
-        qget(st₁.soc.crossbar.rd.addr.ctrl.mRcValid) = 1#1) →
-          qget(st₁.soc.crossbar.rd.addr.ctrl.state) = 1#1 ∧
-          qget(st₁.soc.crossbar.rd.addr.ctrl.sAready) = 0#1 ∧ P) →
-      (qget(socIn₁.dbusAr.valid) = 1#1 → P) →
-      (qget(r₁.1 .crossbar.rd.addr.ctrl.mAvalid) = 1#1 ∨
-       qget(r₁.1 .crossbar.rd.addr.ctrl.mRcValid) = 1#1) →
-        qget(r₁.1 .crossbar.rd.addr.ctrl.state) = 1#1 ∧
-        qget(r₁.1 .crossbar.rd.addr.ctrl.sAready) = 0#1 ∧
-        qget(r₁.2 .dbusArready) = 0#1 ∧ P) ∧
-    (∀ P : Prop,
-      ((qget(st₁.soc.crossbar.wr.addr.ctrl.mAvalid) = 1#1 ∨
-        qget(st₁.soc.crossbar.wr.addr.ctrl.mRcValid) = 1#1) →
-          qget(st₁.soc.crossbar.wr.addr.ctrl.state) = 1#1 ∧
-          qget(st₁.soc.crossbar.wr.addr.ctrl.sAready) = 0#1 ∧ P) →
-      (qget(socIn₁.dbusAw.valid) = 1#1 → P) →
-      (qget(r₁.1 .crossbar.wr.addr.ctrl.mAvalid) = 1#1 ∨
-       qget(r₁.1 .crossbar.wr.addr.ctrl.mRcValid) = 1#1) →
-        qget(r₁.1 .crossbar.wr.addr.ctrl.state) = 1#1 ∧
-        qget(r₁.1 .crossbar.wr.addr.ctrl.sAready) = 0#1 ∧
-        qget(r₁.2 .dbusAwready) = 0#1 ∧ P) := by
-  extract_lets eff₁ eff₂ socIn₁ socIn₂ r₁ r₂
+      qget(_ao.axiAw.valid) = 1#1 → InM2Addr qget(_ao.axiAw.addr))
+    {P : Prop}
+    (k :
+      let f₁ := qget((feedChipRams18 rams₁ (feedChipBusEnv env₁ w₁)) .func)
+      let f₂ := qget((feedChipRams18 rams₂ (feedChipBusEnv env₂ w₂)) .func)
+      let socIn₁ := mkSocInFromMoore qget(st₁.vexCore.cpuAclk)
+        (DbusAxi.dbusAxiFullOut.eval qget(st₁.vexCore.cpuAclk.dbusAxi))
+        (combEval Debug.debugAclkMooreOut qget(st₁.vexCore.debugAclk)) ClockTicks5.allActive f₁
+      let socIn₂ := mkSocInFromMoore qget(st₂.vexCore.cpuAclk)
+        (DbusAxi.dbusAxiFullOut.eval qget(st₂.vexCore.cpuAclk.dbusAxi))
+        (combEval Debug.debugAclkMooreOut qget(st₂.vexCore.debugAclk)) ClockTicks5.allActive f₂
+      let r₁ := qCramAxiSoc.stepFn qget(st₁.soc) socIn₁
+      let r₂ := qCramAxiSoc.stepFn qget(st₂.soc) socIn₂
+      SocPubEq r₁.1 r₂.1 →
+      qget(r₁.2 .externalResetVector) = qget(r₂.2 .externalResetVector) →
+      qget(r₁.2 .cpuIrq) = qget(r₂.2 .cpuIrq) →
+      qget(r₁.2 .mboxRam0) = qget(r₂.2 .mboxRam0) →
+      qget(r₁.2 .mboxRam1) = qget(r₂.2 .mboxRam1) →
+      qget(r₁.2 .m2Bready) = qget(r₂.2 .m2Bready) →
+      qget(r₁.2 .m2Rready) = qget(r₂.2 .m2Rready) →
+      qget(r₁.2 .m2Aw.valid) = qget(r₂.2 .m2Aw.valid) →
+      (qget(r₁.2 .m2Aw.valid) = 1#1 → qget(r₁.2 .m2Aw) = qget(r₂.2 .m2Aw)) →
+      qget(r₁.2 .m2W.valid) = qget(r₂.2 .m2W.valid) →
+      (qget(r₁.2 .m2W.valid) = 1#1 → AxiWPayPubEq qget(r₁.2 .m2W.payload) qget(r₂.2 .m2W.payload)) →
+      qget(r₁.2 .m2Ar.valid) = qget(r₂.2 .m2Ar.valid) →
+      (qget(r₁.2 .m2Ar.valid) = 1#1 → qget(r₁.2 .m2Ar) = qget(r₂.2 .m2Ar)) →
+      ((qget(r₁.1 .crossbar.wr.addr.ctrl.mAvalid) = 1#1 →
+          qget(r₁.1 .crossbar.wr.addr.ctrl.mSelect) = AxiAperture.m2.toQ) ∧
+       (qget(r₁.1 .crossbar.wr.mWcValid) = 1#1 →
+          qget(r₁.1 .crossbar.wr.addr.ctrl.mSelect) = AxiAperture.m2.toQ ∧
+          qget(r₁.1 .crossbar.wr.addr.ctrl.mDecerr) = 0#1) ∧
+       (qget(r₁.1 .crossbar.wr.s0.wSelectValid) = 1#1 →
+          qget(r₁.1 .crossbar.wr.s0.wSelect) = AxiAperture.m2.toQ) ∧
+       (∀ i : Fin 3, i.val < 2 →
+          qget((qvec3Get qget(r₁.1 .crossbar.wr.masters) i) .aw.mValid) = 0#1 ∧
+          qget((qvec3Get qget(r₁.1 .crossbar.wr.masters) i) .w.main.valid) = 0#1 ∧
+          qget((qvec3Get qget(r₁.1 .crossbar.wr.masters) i) .w.temp.valid) = 0#1)) →
+      (∀ Q : Prop,
+        ((qget(st₁.soc.crossbar.rd.addr.ctrl.mAvalid) = 1#1 ∨
+          qget(st₁.soc.crossbar.rd.addr.ctrl.mRcValid) = 1#1) →
+            qget(st₁.soc.crossbar.rd.addr.ctrl.state) = 1#1 ∧
+            qget(st₁.soc.crossbar.rd.addr.ctrl.sAready) = 0#1 ∧ Q) →
+        (qget(socIn₁.dbusAr.valid) = 1#1 → Q) →
+        (qget(r₁.1 .crossbar.rd.addr.ctrl.mAvalid) = 1#1 ∨
+         qget(r₁.1 .crossbar.rd.addr.ctrl.mRcValid) = 1#1) →
+          qget(r₁.1 .crossbar.rd.addr.ctrl.state) = 1#1 ∧
+          qget(r₁.1 .crossbar.rd.addr.ctrl.sAready) = 0#1 ∧
+          qget(r₁.2 .dbusArready) = 0#1 ∧ Q) →
+      (∀ Q : Prop,
+        ((qget(st₁.soc.crossbar.wr.addr.ctrl.mAvalid) = 1#1 ∨
+          qget(st₁.soc.crossbar.wr.addr.ctrl.mRcValid) = 1#1) →
+            qget(st₁.soc.crossbar.wr.addr.ctrl.state) = 1#1 ∧
+            qget(st₁.soc.crossbar.wr.addr.ctrl.sAready) = 0#1 ∧ Q) →
+        (qget(socIn₁.dbusAw.valid) = 1#1 → Q) →
+        (qget(r₁.1 .crossbar.wr.addr.ctrl.mAvalid) = 1#1 ∨
+         qget(r₁.1 .crossbar.wr.addr.ctrl.mRcValid) = 1#1) →
+          qget(r₁.1 .crossbar.wr.addr.ctrl.state) = 1#1 ∧
+          qget(r₁.1 .crossbar.wr.addr.ctrl.sAready) = 0#1 ∧
+          qget(r₁.2 .dbusAwready) = 0#1 ∧ Q) → P) : P := by
   have hDbgM : combEval Debug.debugAclkMooreOut qget(st₁.vexCore.debugAclk) =
                combEval Debug.debugAclkMooreOut qget(st₂.vexCore.debugAclk) :=
     hPub.vexPub.debugAclkPub.moore_eq
-  have hGod :
-      qget((combEval Debug.debugAclkMooreOut qget(st₁.vexCore.debugAclk)) .cpuCtrl.godmode) =
-      qget((combEval Debug.debugAclkMooreOut qget(st₂.vexCore.debugAclk)) .cpuCtrl.godmode) :=
-    congrArg (fun d : Debug.DebugAclkMooreOutRec.qtype.interp => qget(d.cpuCtrl.godmode)) hDbgM
-  have hCpuM := vexCoreMooreOut_pub_eq hPub.vexPub.corePub hGod
-  have hAxiP := dbusAxiFullOut_pubEq hPub.vexPub.corePub.dbusAxiEq
-  have hAxiC := dbusAxiFullOut_chan_props hPub.vexPub.corePub.dbusAxiEq
+  have hAxiP := dbusAxiFullOut_pubEq
+    (a₁ := qget(st₁.vexCore.cpuAclk.dbusAxi)) (a₂ := qget(st₂.vexCore.cpuAclk.dbusAxi))
+    hPub.vexPub.corePub.dbusAxiEq
+  have hAxiC := dbusAxiFullOut_chan_props
+    (a₁ := qget(st₁.vexCore.cpuAclk.dbusAxi)) (a₂ := qget(st₂.vexCore.cpuAclk.dbusAxi))
+    hPub.vexPub.corePub.dbusAxiEq
   have hEnv := busEnvChipPubEq_m2_and_ibus hPub.chipEnvPub
   rcases hClean₁ with ⟨_, _, hRst₁, hTrst₁, _, _, _⟩
   rcases hClean₂ with ⟨_, _, hRst₂, hTrst₂, _, _, _⟩
   rcases hPinsEq with ⟨_, hPRsp, hIrq, hEMb, hDU, hDMm, hTrim, hMAc, hMTrm, hMBist, hMAtpg,
     hMRc, hMRcb, hMR0, hMR1⟩
-  have hEffProjs :
-      qget(eff₁.func.rst) = 0#1 ∧ qget(eff₂.func.rst) = 0#1 ∧
-      qget(eff₁.func.jtagTrstN) = qget(eff₂.func.jtagTrstN) ∧
-      qget(eff₁.func.pAxiRsp) = qget(eff₂.func.pAxiRsp) ∧
-      qget(eff₁.func.m2WrIn) = env₁.m2WrIn ∧ qget(eff₂.func.m2WrIn) = env₂.m2WrIn ∧
-      qget(eff₁.func.m2RdIn) = env₁.m2RdIn ∧ qget(eff₂.func.m2RdIn) = env₂.m2RdIn ∧
-      qget(eff₁.func.irqBanks) = qget(eff₂.func.irqBanks) ∧
-      qget(eff₁.func.extMbox) = qget(eff₂.func.extMbox) ∧
-      qget(eff₁.func.defaultUser) = qget(eff₂.func.defaultUser) ∧
-      qget(eff₁.func.defaultMm) = qget(eff₂.func.defaultMm) ∧
-      qget(eff₁.func.trimmingReset) = qget(eff₂.func.trimmingReset) ∧
-      qget(eff₁.func.ibusRsp) = env₁.ibusRsp ∧ qget(eff₂.func.ibusRsp) = env₂.ibusRsp ∧
-      qget(eff₁.func.ibusMon) = env₁.ibusMon ∧ qget(eff₂.func.ibusMon) = env₂.ibusMon ∧
-      qget(eff₁.func.mboxSramExt) = qget(eff₂.func.mboxSramExt) := by
-    have hMbox : qget(eff₁.func.mboxSramExt) = qget(eff₂.func.mboxSramExt) := by
-      change (qget(w₁.func.mboxSramExt.aclk), qget(w₁.func.mboxSramExt.sramTrm),
-              qget(w₁.func.mboxSramExt.cmBist), qget(w₁.func.mboxSramExt.cmAtpg),
-              qget(w₁.func.mboxSramExt.rbif0Ramclk), qget(w₁.func.mboxSramExt.rbif0Ramclkb),
-              qget(w₁.func.mboxSramExt.rbif0), qget(w₁.func.mboxSramExt.rbif1),
-              (rams₁.mbox 0).rdReg, (rams₁.mbox 1).rdReg, ()) =
-             (qget(w₂.func.mboxSramExt.aclk), qget(w₂.func.mboxSramExt.sramTrm),
-              qget(w₂.func.mboxSramExt.cmBist), qget(w₂.func.mboxSramExt.cmAtpg),
-              qget(w₂.func.mboxSramExt.rbif0Ramclk), qget(w₂.func.mboxSramExt.rbif0Ramclkb),
-              qget(w₂.func.mboxSramExt.rbif0), qget(w₂.func.mboxSramExt.rbif1),
-              (rams₂.mbox 0).rdReg, (rams₂.mbox 1).rdReg, ())
-      rw [hMAc, hMTrm, hMBist, hMAtpg, hMRc, hMRcb, hMR0, hMR1, hPub.mboxRamsEq]
-    exact ⟨hRst₁, hRst₂, hTrst₁.trans hTrst₂.symm, hPRsp, rfl, rfl, rfl, rfl,
-      hIrq, hEMb, hDU, hDMm, hTrim, rfl, rfl, rfl, rfl, hMbox⟩
-  obtain ⟨hER1, hER2, hEJ, hEP, hEMw1, hEMw2, hEMr1, hEMr2, hEIq, hEMb', hEDU, hEDM, hETr,
-    hEIb1, hEIb2, hEIm1, hEIm2, hEMs⟩ := hEffProjs
-  have hMkSoc : ∀ (c : CpuAclkState.interp) (ao : DbusAxi.DbusAxiOut.interp)
-      (dm : Debug.DebugAclkMooreOut.interp) (f : Baochip1xIn.interp),
-      let _si := mkSocInFromMoore c ao dm ClockTicks5.allActive f
-      let _cm := (Core.vexCoreMooreOut (var := QType.interp) (fn := QType.interpFn)
-        (.var c) (.var qget(dm.cpuCtrl.godmode))).interp
-      qget(_si.ticks) = (1#1, 1#1, 1#1, ()) ∧ qget(_si.ticks.tickAclkPos) = 1#1 ∧
-      qget(_si.rst) = qget(f.rst) ∧ qget(_si.jtagTrstN) = qget(f.jtagTrstN) ∧
-      qget(_si.dbusAw) = qget(ao.axiAw) ∧ qget(_si.dbusW) = qget(ao.axiW) ∧
-      qget(_si.dbusBready) = qget(ao.axiBReady) ∧ qget(_si.dbusAr) = qget(ao.axiAr) ∧
-      qget(_si.dbusRready) = qget(ao.axiRReady) ∧ qget(_si.pAxiRsp) = qget(f.pAxiRsp) ∧
-      qget(_si.m2WrIn) = qget(f.m2WrIn) ∧ qget(_si.m2RdIn) = qget(f.m2RdIn) ∧
-      qget(_si.irqBanks) = qget(f.irqBanks) ∧ qget(_si.extMbox) = qget(f.extMbox) ∧
-      qget(_si.coreUserExt) =
-        (qget(_cm.satpAsid), qget(_cm.effPriv), qget(f.defaultUser), qget(f.defaultMm), ()) ∧
-      qget(_si.trimmingReset) = qget(f.trimmingReset) ∧
-      qget(_si.debugResetOut) = qget(dm.debugResetOut) ∧
-      qget(_si.idleExt) =
-        (qget(_cm.inWfi), qget(_cm.ibusArValid), qget(f.ibusRsp.rspValid), 1#1,
-         qget(f.ibusMon.rlast), ()) ∧
-      qget(_si.mboxSram) = qget(f.mboxSramExt) := fun _ _ _ _ =>
-    ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  have hS1 := hMkSoc qget(st₁.vexCore.cpuAclk)
-    (combEval DbusAxi.dbusAxiFullOut qget(st₁.vexCore.cpuAclk.dbusAxi))
-    (combEval Debug.debugAclkMooreOut qget(st₁.vexCore.debugAclk)) qget(eff₁.func)
-  have hS2 := hMkSoc qget(st₂.vexCore.cpuAclk)
-    (combEval DbusAxi.dbusAxiFullOut qget(st₂.vexCore.cpuAclk.dbusAxi))
-    (combEval Debug.debugAclkMooreOut qget(st₂.vexCore.debugAclk)) qget(eff₂.func)
-  apply qCramAxiSoc_pubEq_step (inp₁ := socIn₁) (inp₂ := socIn₂) hPub.socPub
-    hS1.2.1 (hS1.2.2.1.trans hER1) (hS1.1.trans hS2.1.symm) (hS2.2.2.1.trans hER2)
-    (hS1.2.2.2.1.trans (hEJ.trans hS2.2.2.2.1.symm))
-    (hS1.2.2.2.2.2.2.1.trans (hAxiP.2.2.2.2.2.2.2.1.trans hS2.2.2.2.2.2.2.1.symm))
-    (hS1.2.2.2.2.2.2.2.2.1.trans (hAxiP.2.2.2.2.2.2.2.2.2.2.trans hS2.2.2.2.2.2.2.2.2.1.symm))
-    (hS1.2.2.2.2.2.2.2.2.2.1.trans (hEP.trans hS2.2.2.2.2.2.2.2.2.2.1.symm))
-    (hS1.2.2.2.2.2.2.2.2.2.2.1.trans
-      (hEMw1.trans (hEnv.1.trans (hEMw2.symm.trans hS2.2.2.2.2.2.2.2.2.2.2.1.symm))))
-    (by
-      have hRdLift : ∀ (a b : AxiMasterRdIn.qtype.interp),
-          a = env₁.m2RdIn → b = env₂.m2RdIn →
-          qget(a.arready) = qget(b.arready) ∧ qget(a.rid) = qget(b.rid) ∧
-          qget(a.rresp) = qget(b.rresp) ∧ qget(a.rlast) = qget(b.rlast) ∧
-          qget(a.ruser) = qget(b.ruser) ∧ qget(a.rvalid) = qget(b.rvalid) := by
-        intro a b ha hb; subst ha hb
-        exact ⟨hEnv.2.1, hEnv.2.2.1, hEnv.2.2.2.1, hEnv.2.2.2.2.1,
-          hEnv.2.2.2.2.2.1, hEnv.2.2.2.2.2.2.1⟩
-      exact hRdLift qget(socIn₁.m2RdIn) qget(socIn₂.m2RdIn)
-        (hS1.2.2.2.2.2.2.2.2.2.2.2.1.trans hEMr1) (hS2.2.2.2.2.2.2.2.2.2.2.2.1.trans hEMr2))
-    (hS1.2.2.2.2.2.2.2.2.2.2.2.2.1.trans (hEIq.trans hS2.2.2.2.2.2.2.2.2.2.2.2.2.1.symm))
-    (hS1.2.2.2.2.2.2.2.2.2.2.2.2.2.1.trans (hEMb'.trans hS2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.symm))
-    (by
-      refine hS1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.trans
-        (Eq.trans ?_ hS2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.symm)
-      exact congr (congrArg Prod.mk
-          (congrArg (fun m : Core.VexCoreMooreOutRec.qtype.interp => qget(m.satpAsid)) hCpuM))
-        (congr (congrArg Prod.mk
-          (congrArg (fun m : Core.VexCoreMooreOutRec.qtype.interp => qget(m.effPriv)) hCpuM))
-          (congr (congrArg Prod.mk hEDU) (congr (congrArg Prod.mk hEDM) rfl))))
-    (hS1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.trans
-      (hETr.trans hS2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.symm))
-    (hS1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.trans
-      ((congrArg (fun d : Debug.DebugAclkMooreOutRec.qtype.interp =>
-          qget(d.debugResetOut)) hDbgM).trans
-        hS2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.symm))
-    (by
-      have hRvEq : qget(eff₁.func.ibusRsp.rspValid) = qget(eff₂.func.ibusRsp.rspValid) := by
-        have h1 : qget(eff₁.func.ibusRsp.rspValid) = qget(env₁.ibusRsp.rspValid) :=
-          congrArg (fun x : IBusMemRspIn.interp => qget(x.rspValid)) hEIb1
-        have h2 : qget(eff₂.func.ibusRsp.rspValid) = qget(env₂.ibusRsp.rspValid) :=
-          congrArg (fun x : IBusMemRspIn.interp => qget(x.rspValid)) hEIb2
-        rw [h1, h2, hEnv.2.2.2.2.2.2.2.1]
-      have hRlEq : qget(eff₁.func.ibusMon.rlast) = qget(eff₂.func.ibusMon.rlast) := by
-        have h1 : qget(eff₁.func.ibusMon.rlast) = qget(env₁.ibusMon.rlast) :=
-          congrArg (fun x : IBusExtMonIn.qtype.interp => qget(x.rlast)) hEIm1
-        have h2 : qget(eff₂.func.ibusMon.rlast) = qget(env₂.ibusMon.rlast) :=
-          congrArg (fun x : IBusExtMonIn.qtype.interp => qget(x.rlast)) hEIm2
-        rw [h1, h2, hEnv.2.2.2.2.2.2.2.2]
-      refine hS1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.trans
-        (Eq.trans ?_ hS2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.symm)
-      exact congr (congrArg Prod.mk
-          (congrArg (fun m : Core.VexCoreMooreOutRec.qtype.interp => qget(m.inWfi)) hCpuM))
-        (congr (congrArg Prod.mk
-          (congrArg (fun m : Core.VexCoreMooreOutRec.qtype.interp => qget(m.ibusArValid)) hCpuM))
-          (congr (congrArg Prod.mk hRvEq) (congr (congrArg Prod.mk rfl)
-            (congr (congrArg Prod.mk hRlEq) rfl)))))
-    (hS1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.trans
-      (hEMs.trans hS2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.symm))
-    (by
-      have h1 : qget(socIn₁.dbusAw.valid) =
-          qget((combEval DbusAxi.dbusAxiFullOut qget(st₁.vexCore.cpuAclk.dbusAxi)) .axiAw.valid) :=
-        congrArg (fun x : AxiSlaveAddrChan.qtype.interp => qget(x.valid)) hS1.2.2.2.2.1
-      have h2 : qget(socIn₂.dbusAw.valid) =
-          qget((combEval DbusAxi.dbusAxiFullOut qget(st₂.vexCore.cpuAclk.dbusAxi)) .axiAw.valid) :=
-        congrArg (fun x : AxiSlaveAddrChan.qtype.interp => qget(x.valid)) hS2.2.2.2.2.1
-      rw [h1, h2]; exact hAxiP.2.2.2.1)
-    (by
-      intro hOr
-      have hSv : qget(st₁.vexCore.cpuAclk.dbusAxi.s2m.valid) = 1#1 := by
-        rcases hOr with hAw | hCtrl
-        · have h1 : qget((combEval DbusAxi.dbusAxiFullOut qget(st₁.vexCore.cpuAclk.dbusAxi))
-              .axiAw.valid) = 1#1 :=
-            (congrArg (fun x : AxiSlaveAddrChan.qtype.interp => qget(x.valid))
-              hS1.2.2.2.2.1).symm.trans hAw
-          exact (hAxiC.2.1 h1).1
-        · exact (hCbInv₁.wrCtrlInv hCtrl).2.2.1
-      exact hS1.2.2.2.2.1.trans ((hAxiC.2.2 hSv).2.trans hS2.2.2.2.2.1.symm))
-    (by
-      intro hAw
-      have h1 : qget((combEval DbusAxi.dbusAxiFullOut qget(st₁.vexCore.cpuAclk.dbusAxi))
-          .axiAw.valid) = 1#1 :=
-        (congrArg (fun x : AxiSlaveAddrChan.qtype.interp => qget(x.valid))
-          hS1.2.2.2.2.1).symm.trans hAw
-      have hAddr : qget(socIn₁.dbusAw.addr) =
-          qget((combEval DbusAxi.dbusAxiFullOut qget(st₁.vexCore.cpuAclk.dbusAxi)) .axiAw.addr) :=
-        congrArg (fun x : AxiSlaveAddrChan.qtype.interp => qget(x.addr)) hS1.2.2.2.2.1
-      rw [hAddr]; exact hAwM2₁ h1)
-    (by
-      have h1 : qget(socIn₁.dbusW.valid) =
-          qget((combEval DbusAxi.dbusAxiFullOut qget(st₁.vexCore.cpuAclk.dbusAxi)) .axiW.valid) :=
-        congrArg (fun x : AxiWChan.qtype.interp => qget(x.valid)) hS1.2.2.2.2.2.1
-      have h2 : qget(socIn₂.dbusW.valid) =
-          qget((combEval DbusAxi.dbusAxiFullOut qget(st₂.vexCore.cpuAclk.dbusAxi)) .axiW.valid) :=
-        congrArg (fun x : AxiWChan.qtype.interp => qget(x.valid)) hS2.2.2.2.2.2.1
-      rw [h1, h2]; exact hAxiP.2.2.2.2.2.1)
-    (by
-      intro hW
-      have h1 : qget((combEval DbusAxi.dbusAxiFullOut qget(st₁.vexCore.cpuAclk.dbusAxi))
-          .axiW.valid) = 1#1 :=
-        (congrArg (fun x : AxiWChan.qtype.interp => qget(x.valid))
-          hS1.2.2.2.2.2.1).symm.trans hW
-      have hp1 : qget(socIn₁.dbusW.payload) =
-          qget((combEval DbusAxi.dbusAxiFullOut qget(st₁.vexCore.cpuAclk.dbusAxi)) .axiW.payload) :=
-        congrArg (fun x : AxiWChan.qtype.interp => qget(x.payload)) hS1.2.2.2.2.2.1
-      have hp2 : qget(socIn₂.dbusW.payload) =
-          qget((combEval DbusAxi.dbusAxiFullOut qget(st₂.vexCore.cpuAclk.dbusAxi)) .axiW.payload) :=
-        congrArg (fun x : AxiWChan.qtype.interp => qget(x.payload)) hS2.2.2.2.2.2.1
-      rw [hp1, hp2]; exact hAxiP.2.2.2.2.2.2.1 h1)
-    (by
-      have h1 : qget(socIn₁.dbusAr.valid) =
-          qget((combEval DbusAxi.dbusAxiFullOut qget(st₁.vexCore.cpuAclk.dbusAxi)) .axiAr.valid) :=
-        congrArg (fun x : AxiSlaveAddrChan.qtype.interp => qget(x.valid)) hS1.2.2.2.2.2.2.2.1
-      have h2 : qget(socIn₂.dbusAr.valid) =
-          qget((combEval DbusAxi.dbusAxiFullOut qget(st₂.vexCore.cpuAclk.dbusAxi)) .axiAr.valid) :=
-        congrArg (fun x : AxiSlaveAddrChan.qtype.interp => qget(x.valid)) hS2.2.2.2.2.2.2.2.1
-      rw [h1, h2]; exact hAxiP.2.2.2.2.2.2.2.2.1)
-    (by
-      intro hOr
-      have hSv : qget(st₁.vexCore.cpuAclk.dbusAxi.s2m.valid) = 1#1 := by
-        rcases hOr with hAr | hCtrl
-        · have h1 : qget((combEval DbusAxi.dbusAxiFullOut qget(st₁.vexCore.cpuAclk.dbusAxi))
-              .axiAr.valid) = 1#1 :=
-            (congrArg (fun x : AxiSlaveAddrChan.qtype.interp => qget(x.valid))
-              hS1.2.2.2.2.2.2.2.1).symm.trans hAr
-          exact (hAxiC.1 h1).1
-        · exact (hCbInv₁.rdCtrlInv hCtrl).2.2.1
-      exact hS1.2.2.2.2.2.2.2.1.trans ((hAxiC.2.2 hSv).1.trans hS2.2.2.2.2.2.2.2.1.symm))
-    hCbInv₁.wrM01Unused
+  let ef₁ := qget((feedChipRams18 rams₁ (feedChipBusEnv env₁ w₁)) .func)
+  let ef₂ := qget((feedChipRams18 rams₂ (feedChipBusEnv env₂ w₂)) .func)
+  have hMbox : qget(ef₁.mboxSramExt) = qget(ef₂.mboxSramExt) := by
+    change (qget(w₁.func.mboxSramExt.aclk), qget(w₁.func.mboxSramExt.sramTrm),
+            qget(w₁.func.mboxSramExt.cmBist), qget(w₁.func.mboxSramExt.cmAtpg),
+            qget(w₁.func.mboxSramExt.rbif0Ramclk), qget(w₁.func.mboxSramExt.rbif0Ramclkb),
+            qget(w₁.func.mboxSramExt.rbif0), qget(w₁.func.mboxSramExt.rbif1),
+            (rams₁.mbox 0).rdReg, (rams₁.mbox 1).rdReg, ()) =
+           (qget(w₂.func.mboxSramExt.aclk), qget(w₂.func.mboxSramExt.sramTrm),
+            qget(w₂.func.mboxSramExt.cmBist), qget(w₂.func.mboxSramExt.cmAtpg),
+            qget(w₂.func.mboxSramExt.rbif0Ramclk), qget(w₂.func.mboxSramExt.rbif0Ramclkb),
+            qget(w₂.func.mboxSramExt.rbif0), qget(w₂.func.mboxSramExt.rbif1),
+            (rams₂.mbox 0).rdReg, (rams₂.mbox 1).rdReg, ())
+    rw [hMAc, hMTrm, hMBist, hMAtpg, hMRc, hMRcb, hMR0, hMR1, hPub.mboxRamsEq]
+  have hF :
+      qget(ef₁.rst) = 0#1 ∧ qget(ef₂.rst) = 0#1 ∧ qget(ef₁.jtagTrstN) = qget(ef₂.jtagTrstN) ∧
+      qget(ef₁.pAxiRsp) = qget(ef₂.pAxiRsp) ∧ qget(ef₁.m2WrIn) = qget(ef₂.m2WrIn) ∧
+      (qget(ef₁.m2RdIn.arready) = qget(ef₂.m2RdIn.arready) ∧
+       qget(ef₁.m2RdIn.rid) = qget(ef₂.m2RdIn.rid) ∧
+       qget(ef₁.m2RdIn.rresp) = qget(ef₂.m2RdIn.rresp) ∧
+       qget(ef₁.m2RdIn.rlast) = qget(ef₂.m2RdIn.rlast) ∧
+       qget(ef₁.m2RdIn.ruser) = qget(ef₂.m2RdIn.ruser) ∧
+       qget(ef₁.m2RdIn.rvalid) = qget(ef₂.m2RdIn.rvalid)) ∧
+      qget(ef₁.irqBanks) = qget(ef₂.irqBanks) ∧ qget(ef₁.extMbox) = qget(ef₂.extMbox) ∧
+      qget(ef₁.defaultUser) = qget(ef₂.defaultUser) ∧ qget(ef₁.defaultMm) = qget(ef₂.defaultMm) ∧
+      qget(ef₁.trimmingReset) = qget(ef₂.trimmingReset) ∧
+      qget(ef₁.ibusRsp.rspValid) = qget(ef₂.ibusRsp.rspValid) ∧
+      qget(ef₁.ibusMon.rlast) = qget(ef₂.ibusMon.rlast) ∧
+      qget(ef₁.mboxSramExt) = qget(ef₂.mboxSramExt) :=
+    ⟨hRst₁, hRst₂, hTrst₁.trans hTrst₂.symm, hPRsp, hEnv.1,
+     ⟨hEnv.2.1, hEnv.2.2.1, hEnv.2.2.2.1, hEnv.2.2.2.2.1, hEnv.2.2.2.2.2.1, hEnv.2.2.2.2.2.2.1⟩,
+     hIrq, hEMb, hDU, hDMm, hTrim, hEnv.2.2.2.2.2.2.2.1,
+     congrArg (fun x : IBusExtMonIn.qtype.interp => qget(x.rlast)) hEnv.2.2.2.2.2.2.2.2, hMbox⟩
+  have hCsr : qget(st₁.vexCore.cpuAclk.csrTrap) = qget(st₂.vexCore.cpuAclk.csrTrap) :=
+    hPub.vexPub.corePub.csrTrapEq
+  have hIc : qget(st₁.vexCore.cpuAclk.icache) = qget(st₂.vexCore.cpuAclk.icache) :=
+    hPub.vexPub.corePub.icacheEq
+  have hExV : qget(st₁.vexCore.cpuAclk.stages.ex.valid) =
+      qget(st₂.vexCore.cpuAclk.stages.ex.valid) :=
+    hPub.vexPub.corePub.stagesEq.1.1
+  have hEnvC : qget(st₁.vexCore.cpuAclk.stages.ex.ctrl.mem.wb.envCtrl) =
+      qget(st₂.vexCore.cpuAclk.stages.ex.ctrl.mem.wb.envCtrl) :=
+    congrArg (fun c : StageRegs.ExCtrlRec => c.mem.wb.envCtrl)
+      hPub.vexPub.corePub.stagesEq.1.2.2.2.2
+  have hAwM2₁' :
+      let _ao := DbusAxi.dbusAxiFullOut.eval qget(st₁.vexCore.cpuAclk.dbusAxi)
+      qget(_ao.axiAw.valid) = 1#1 → InM2Addr qget(_ao.axiAw.addr) := hAwM2₁
+  dsimp only [ef₁, ef₂] at hF
+  dsimp only at hAwM2₁'
+  generalize DbusAxi.dbusAxiFullOut.eval qget(st₁.vexCore.cpuAclk.dbusAxi) = ao₁
+    at hAxiP hAxiC hAwM2₁' k
+  generalize DbusAxi.dbusAxiFullOut.eval qget(st₂.vexCore.cpuAclk.dbusAxi) = ao₂
+    at hAxiP hAxiC k
+  generalize combEval Debug.debugAclkMooreOut qget(st₁.vexCore.debugAclk) = dm₁ at hDbgM k
+  generalize combEval Debug.debugAclkMooreOut qget(st₂.vexCore.debugAclk) = dm₂ at hDbgM k
+  generalize qget((feedChipRams18 rams₁ (feedChipBusEnv env₁ w₁)) .func) = f₁ at hF k
+  generalize qget((feedChipRams18 rams₂ (feedChipBusEnv env₂ w₂)) .func) = f₂ at hF k
+  subst hDbgM
+  rcases hF with
+    ⟨hER1, hER2, hETr, hEPR, hEMW, hEMR, hEIq, hEMb', hEDU, hEDM, hETm, hERv, hERl, hMb⟩
+  let socIn₁ := mkSocInFromMoore qget(st₁.vexCore.cpuAclk) ao₁ dm₁ ClockTicks5.allActive f₁
+  let socIn₂ := mkSocInFromMoore qget(st₂.vexCore.cpuAclk) ao₂ dm₁ ClockTicks5.allActive f₂
+  have hCU : qget(socIn₁.coreUserExt) = qget(socIn₂.coreUserExt) :=
+    Prod.ext (congrArg (fun c : CsrTrap.CsrTrapState.interp => qget(c.file.satp.asid)) hCsr)
+      (Prod.ext
+        (congrArg (fun c : CsrTrap.CsrTrapState.interp =>
+          if (qget(dm₁.cpuCtrl.godmode) != 0#1) = true then 3#2 else qget(c.file.privilege)) hCsr)
+        (Prod.ext hEDU (Prod.ext hEDM rfl)))
+  have hId : qget(socIn₁.idleExt) = qget(socIn₂.idleExt) :=
+    Prod.ext
+      ((congrArg (fun v : BitVec 1 =>
+          v &&& BitVec.ofBool (qget(st₁.vexCore.cpuAclk.stages.ex.ctrl.mem.wb.envCtrl) ==
+            EnvCtrl.wfi.toQ)) hExV).trans
+        (congrArg (fun ec : BitVec 3 =>
+          qget(st₂.vexCore.cpuAclk.stages.ex.valid) &&&
+            BitVec.ofBool (ec == EnvCtrl.wfi.toQ)) hEnvC))
+      (Prod.ext
+        (congrArg (fun ic : ICache.ICacheStateRec.qtype.interp =>
+          qget(ic.loader.valid) &&& BitVec.ofBool (qget(ic.loader.cmdSent) == 0#1)) hIc)
+        (Prod.ext hERv (Prod.ext rfl (Prod.ext hERl rfl))))
+  rcases qCramAxiSoc_pubEq_step (inp₁ := socIn₁) (inp₂ := socIn₂) hPub.socPub
+      rfl hER1 rfl hER2 hETr
+      hAxiP.2.2.2.2.2.2.2.1 hAxiP.2.2.2.2.2.2.2.2.2.2
+      hEPR hEMW hEMR hEIq hEMb' hCU hETm rfl hId hMb
+      hAxiP.2.2.2.1
+      (fun hOr => (hAxiC.2.2 (hOr.elim
+        (fun h => (hAxiC.2.1 h).1) (fun h => (hCbInv₁.wrCtrlInv h).2.2.1))).2)
+      hAwM2₁'
+      hAxiP.2.2.2.2.2.1 hAxiP.2.2.2.2.2.2.1
+      hAxiP.2.2.2.2.2.2.2.2.1
+      (fun hOr => (hAxiC.2.2 (hOr.elim
+        (fun h => (hAxiC.1 h).1) (fun h => (hCbInv₁.rdCtrlInv h).2.2.1))).1)
+      hCbInv₁.wrM01Unused with
+    ⟨hSocPub, _, _, hSocRv, hSocIq, hSocMb0, hSocMb1, hSocBr, hSocRr,
+     hSocAwV, hSocAwP, hSocWV, hSocWP, hSocArV, hSocArP, hSocWrU, hSocRdC, hSocWrC⟩
+  exact k hSocPub hSocRv hSocIq hSocMb0 hSocMb1 hSocBr hSocRr
+    hSocAwV hSocAwP hSocWV hSocWP hSocArV hSocArP hSocWrU hSocRdC hSocWrC
+
+private theorem ite_eq1_congr {α : Type} {v₁ v₂ : BitVec 1} {a₁ a₂ z : α}
+    (hv : v₁ = v₂) (hp : v₁ = 1#1 → a₁ = a₂) :
+    (if (v₁ == 1#1) = true then a₁ else z) = (if (v₂ == 1#1) = true then a₂ else z) := by
+  subst hv
+  by_cases h : (v₁ == 1#1) = true
+  · simp only [h, ↓reduceIte]; exact hp (beq_iff_eq.mp h)
+  · simp only [h, Bool.false_eq_true, ↓reduceIte]
+
+private theorem chipTimingObs_mk_eq
+    {iv₁ iv₂ : BitVec 1} {ia₁ ia₂ : BitVec 32} {awv₁ awv₂ : BitVec 1}
+    {awa₁ awa₂ : BitVec 32} {awl₁ awl₂ : BitVec 8} {aws₁ aws₂ : BitVec 3}
+    {wv₁ wv₂ : BitVec 1} {ws₁ ws₂ : BitVec 4} {wl₁ wl₂ : BitVec 1}
+    {arv₁ arv₂ : BitVec 1} {ara₁ ara₂ : BitVec 32} {arl₁ arl₂ : BitVec 8}
+    {ars₁ ars₂ : BitVec 3} {rr₁ rr₂ br₁ br₂ : BitVec 1}
+    (h1 : iv₁ = iv₂) (h2 : ia₁ = ia₂) (h3 : awv₁ = awv₂) (h4 : awa₁ = awa₂) (h5 : awl₁ = awl₂)
+    (h6 : aws₁ = aws₂) (h7 : wv₁ = wv₂) (h8 : ws₁ = ws₂) (h9 : wl₁ = wl₂) (h10 : arv₁ = arv₂)
+    (h11 : ara₁ = ara₂) (h12 : arl₁ = arl₂) (h13 : ars₁ = ars₂) (h14 : rr₁ = rr₂)
+    (h15 : br₁ = br₂) :
+    ChipTimingObs.mk iv₁ ia₁ awv₁ awa₁ awl₁ aws₁ wv₁ ws₁ wl₁ arv₁ ara₁ arl₁ ars₁ rr₁ br₁ =
+    ChipTimingObs.mk iv₂ ia₂ awv₂ awa₂ awl₂ aws₂ wv₂ ws₂ wl₂ arv₂ ara₂ arl₂ ars₂ rr₂ br₂ := by
+  subst h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15; rfl
 
 private theorem chipTimingObsOfChipOut_congr
     {o₁ o₂ : Baochip1xOutRec.qtype.interp}
@@ -1091,65 +1135,25 @@ private theorem chipTimingObsOfChipOut_congr
     (hArP : qget(o₁.m2Ar.valid) = 1#1 → qget(o₁.m2Ar) = qget(o₂.m2Ar))
     (hRr : qget(o₁.m2Rready) = qget(o₂.m2Rready))
     (hBr : qget(o₁.m2Bready) = qget(o₂.m2Bready)) :
-    chipTimingObsOfChipOut o₁ = chipTimingObsOfChipOut o₂ := by
-  unfold chipTimingObsOfChipOut
-  dsimp only
-  rw [hIv, hIa, hAwV, hWV, hArV, hRr, hBr]
-  have hAwA : (if (qget(o₂.m2Aw.valid) == 1#1) = true then qget(o₁.m2Aw.payload.addr) else 0#32) =
-      (if (qget(o₂.m2Aw.valid) == 1#1) = true then qget(o₂.m2Aw.payload.addr) else 0#32) := by
-    by_cases h : (qget(o₂.m2Aw.valid) == 1#1) = true
-    · simp only [h, ↓reduceIte]
-      exact congrArg (fun x : AxiAddrChan.qtype.interp => qget(x.payload.addr))
-        (hAwP (hAwV.trans (beq_iff_eq.mp h)))
-    · simp only [h, Bool.false_eq_true, ↓reduceIte]
-  have hAwL : (if (qget(o₂.m2Aw.valid) == 1#1) = true then qget(o₁.m2Aw.payload.len) else 0#8) =
-      (if (qget(o₂.m2Aw.valid) == 1#1) = true then qget(o₂.m2Aw.payload.len) else 0#8) := by
-    by_cases h : (qget(o₂.m2Aw.valid) == 1#1) = true
-    · simp only [h, ↓reduceIte]
-      exact congrArg (fun x : AxiAddrChan.qtype.interp => qget(x.payload.len))
-        (hAwP (hAwV.trans (beq_iff_eq.mp h)))
-    · simp only [h, Bool.false_eq_true, ↓reduceIte]
-  have hAwS : (if (qget(o₂.m2Aw.valid) == 1#1) = true then qget(o₁.m2Aw.payload.size) else 0#3) =
-      (if (qget(o₂.m2Aw.valid) == 1#1) = true then qget(o₂.m2Aw.payload.size) else 0#3) := by
-    by_cases h : (qget(o₂.m2Aw.valid) == 1#1) = true
-    · simp only [h, ↓reduceIte]
-      exact congrArg (fun x : AxiAddrChan.qtype.interp => qget(x.payload.size))
-        (hAwP (hAwV.trans (beq_iff_eq.mp h)))
-    · simp only [h, Bool.false_eq_true, ↓reduceIte]
-  have hWS : (if (qget(o₂.m2W.valid) == 1#1) = true then qget(o₁.m2W.payload.strb) else 0#4) =
-      (if (qget(o₂.m2W.valid) == 1#1) = true then qget(o₂.m2W.payload.strb) else 0#4) := by
-    by_cases h : (qget(o₂.m2W.valid) == 1#1) = true
-    · simp only [h, ↓reduceIte]
-      exact (hWP (hWV.trans (beq_iff_eq.mp h))).1
-    · simp only [h, Bool.false_eq_true, ↓reduceIte]
-  have hWL : (if (qget(o₂.m2W.valid) == 1#1) = true then qget(o₁.m2W.payload.last) else 0#1) =
-      (if (qget(o₂.m2W.valid) == 1#1) = true then qget(o₂.m2W.payload.last) else 0#1) := by
-    by_cases h : (qget(o₂.m2W.valid) == 1#1) = true
-    · simp only [h, ↓reduceIte]
-      exact (hWP (hWV.trans (beq_iff_eq.mp h))).2
-    · simp only [h, Bool.false_eq_true, ↓reduceIte]
-  have hArA : (if (qget(o₂.m2Ar.valid) == 1#1) = true then qget(o₁.m2Ar.payload.addr) else 0#32) =
-      (if (qget(o₂.m2Ar.valid) == 1#1) = true then qget(o₂.m2Ar.payload.addr) else 0#32) := by
-    by_cases h : (qget(o₂.m2Ar.valid) == 1#1) = true
-    · simp only [h, ↓reduceIte]
-      exact congrArg (fun x : AxiAddrChan.qtype.interp => qget(x.payload.addr))
-        (hArP (hArV.trans (beq_iff_eq.mp h)))
-    · simp only [h, Bool.false_eq_true, ↓reduceIte]
-  have hArL : (if (qget(o₂.m2Ar.valid) == 1#1) = true then qget(o₁.m2Ar.payload.len) else 0#8) =
-      (if (qget(o₂.m2Ar.valid) == 1#1) = true then qget(o₂.m2Ar.payload.len) else 0#8) := by
-    by_cases h : (qget(o₂.m2Ar.valid) == 1#1) = true
-    · simp only [h, ↓reduceIte]
-      exact congrArg (fun x : AxiAddrChan.qtype.interp => qget(x.payload.len))
-        (hArP (hArV.trans (beq_iff_eq.mp h)))
-    · simp only [h, Bool.false_eq_true, ↓reduceIte]
-  have hArS : (if (qget(o₂.m2Ar.valid) == 1#1) = true then qget(o₁.m2Ar.payload.size) else 0#3) =
-      (if (qget(o₂.m2Ar.valid) == 1#1) = true then qget(o₂.m2Ar.payload.size) else 0#3) := by
-    by_cases h : (qget(o₂.m2Ar.valid) == 1#1) = true
-    · simp only [h, ↓reduceIte]
-      exact congrArg (fun x : AxiAddrChan.qtype.interp => qget(x.payload.size))
-        (hArP (hArV.trans (beq_iff_eq.mp h)))
-    · simp only [h, Bool.false_eq_true, ↓reduceIte]
-  rw [hAwA, hAwL, hAwS, hWS, hWL, hArA, hArL, hArS]
+    chipTimingObsOfChipOut o₁ = chipTimingObsOfChipOut o₂ :=
+  chipTimingObs_mk_eq hIv hIa hAwV
+    (ite_eq1_congr hAwV fun h =>
+      congrArg (fun _x : AxiAddrChan.qtype.interp => qget(_x.payload.addr)) (hAwP h))
+    (ite_eq1_congr hAwV fun h =>
+      congrArg (fun _x : AxiAddrChan.qtype.interp => qget(_x.payload.len)) (hAwP h))
+    (ite_eq1_congr hAwV fun h =>
+      congrArg (fun _x : AxiAddrChan.qtype.interp => qget(_x.payload.size)) (hAwP h))
+    hWV
+    (ite_eq1_congr hWV fun h => (hWP h).1)
+    (ite_eq1_congr hWV fun h => (hWP h).2)
+    hArV
+    (ite_eq1_congr hArV fun h =>
+      congrArg (fun _x : AxiAddrChan.qtype.interp => qget(_x.payload.addr)) (hArP h))
+    (ite_eq1_congr hArV fun h =>
+      congrArg (fun _x : AxiAddrChan.qtype.interp => qget(_x.payload.len)) (hArP h))
+    (ite_eq1_congr hArV fun h =>
+      congrArg (fun _x : AxiAddrChan.qtype.interp => qget(_x.payload.size)) (hArP h))
+    hRr hBr
 
 private theorem busEnvChipPubEq_step_of_chipOut
     {env₁ env₂ : Bao1xBusEnvState} {o₁ o₂ : Baochip1xOutRec.qtype.interp}
@@ -1173,6 +1177,109 @@ private theorem busEnvChipPubEq_step_of_chipOut
                 congrArg (fun _x : AxiAddrChan.qtype.interp => qget(_x.payload.len)) (hArP hv),
                 congrArg (fun _x : AxiAddrChan.qtype.interp => qget(_x.payload.id)) (hArP hv)⟩)
     hRr
+
+private theorem step_decomp_cps (st : Baochip1xState.interp) (e : Baochip1xSiliconWrapIn.interp)
+    (hTk : qget(e.ticks) = ClockTicks5.allActive) (hSe : qget(e.testSe) = 0#1)
+    (hCa : qget(e.func.cacheSramExt.cmAtpg) = 0#1) {P : Prop}
+    (k : let _r := qBaochip1xSiliconWrap.stepFn st e
+         let _sr := qCramAxiSoc.stepFn qget(st.soc)
+           (socInOfBaochip1x st ClockTicks5.allActive qget(e.func))
+         let _vr := Core.qVexRiscvCore.stepFn qget(st.vexCore) (vexInOfBaochip1x st e)
+         qget(_r.1 .soc) = _sr.1 →
+         qget(_r.2 .ibusCmd) = qget(_vr.2 .ibusCmd) →
+         qget(_r.2 .m2Aw) = qget(_sr.2 .m2Aw) →
+         qget(_r.2 .m2W) = qget(_sr.2 .m2W) →
+         qget(_r.2 .m2Bready) = qget(_sr.2 .m2Bready) →
+         qget(_r.2 .m2Ar) = qget(_sr.2 .m2Ar) →
+         qget(_r.2 .m2Rready) = qget(_sr.2 .m2Rready) →
+         qget(_r.2 .mboxRam0) = qget(_sr.2 .mboxRam0) →
+         qget(_r.2 .mboxRam1) = qget(_sr.2 .mboxRam1) → P) : P := by
+  rcases baochip1x_step_full_decomp st e hTk hSe hCa with
+    ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
+  exact k h1 h2 h3 h4 h5 h6 h7 h8 h9
+
+private theorem vexIn_projs_cps (st : Baochip1xState.interp) (e : Baochip1xSiliconWrapIn.interp)
+    (hTk : qget(e.ticks) = ClockTicks5.allActive) {P : Prop}
+    (k : let _v := vexInOfBaochip1x st e
+         let _sr := (qCramAxiSoc.stepFn qget(st.soc)
+           (socInOfBaochip1x st ClockTicks5.allActive qget(e.func))).2
+         qget(_v.ticks) = (1#1, 1#1, 1#1, ()) →
+         qget(_v.externalResetVector) = qget(_sr.externalResetVector) →
+         qget(_v.extIrq) = qget(_sr.cpuIrq) →
+         qget(_v.jtag) = qget(e.func.jtag) →
+         qget(_v.dbusAxi.arReady) = qget(_sr.dbusArready) →
+         qget(_v.dbusAxi.awReady) = qget(_sr.dbusAwready) → P) : P := by
+  have hV : vexInOfBaochip1x st e = mkVexInFromSocOut ClockTicks5.allActive qget(e.func)
+      qget(e.func.cacheSramExt)
+      (qCramAxiSoc.stepFn qget(st.soc)
+        (socInOfBaochip1x st ClockTicks5.allActive qget(e.func))).2 := by
+    unfold vexInOfBaochip1x; rw [hTk]
+  dsimp only at k
+  rw [hV] at k
+  generalize (qCramAxiSoc.stepFn qget(st.soc)
+    (socInOfBaochip1x st ClockTicks5.allActive qget(e.func))).2 = sr at k
+  exact k rfl rfl rfl rfl rfl rfl
+
+private theorem extract_vexStep_cps (q0 : Baochip1xState.interp)
+    (inputs : Nat → Baochip1xSiliconWrapIn.interp) (ramTrace : Nat → ChipRams18)
+    (envTrace : Nat → Bao1xBusEnvState) (k t : Nat)
+    (hRun : QuartzChipClosedRun q0 inputs ramTrace envTrace k)
+    (hPins : Bao1xCleanPinSchedule inputs k) (ht : t < k) {P : Prop}
+    (f : let eff := fun j => feedChipRams18 (ramTrace j) (feedChipBusEnv (envTrace j) (inputs j))
+         let st := qBaochip1xSiliconWrap.stateAt q0 eff t
+         let _st' := qBaochip1xSiliconWrap.stateAt q0 eff (t + 1)
+         let vexIn := vexInOfBaochip1x st (eff t)
+         let vexRes := Core.qVexRiscvCore.stepFn qget(st.vexCore) vexIn
+         qget(_st'.vexCore) = vexRes.1 →
+         CacheRams16Step (projCmdsFromCoreOut vexRes.2) (ramTrace t).cache
+           (ramTrace (t + 1)).cache →
+         qget(vexIn.ticks.tickAclkPos) = 1#1 →
+         qget(vexIn.debugReset) = 0#1 →
+         (qget(st.soc.csrSubsys.debugResetSync) = (0#1, 0#1, ()) →
+           DebugAclkIdle qget(st.vexCore.debugAclk) →
+           qget(vexIn.rst) = 0#1 ∧
+           qget(_st'.soc.csrSubsys.debugResetSync) = (0#1, 0#1, ())) → P) : P := by
+  rcases quartzChipClosedRun_extract_vexStep q0 inputs ramTrace envTrace k hRun hPins t ht with
+    ⟨_, hVex, hCache, _, hTk, hDr, _, _, hSync⟩
+  exact f hVex hCache hTk hDr hSync
+
+private theorem crossbarChipInv_of_projs {st : Baochip1xStateRec.qtype.interp}
+    {s : CramAxiSocState.interp} {v : Core.VexCoreState.interp}
+    (hs : qget(st.soc) = s) (hv : qget(st.vexCore) = v)
+    (h : CrossbarChipInv qget(v.cpuAclk.dbusAxi) qget(s.crossbar)) :
+    CrossbarChipInv qget(st.vexCore.cpuAclk.dbusAxi) qget(st.soc.crossbar) := by
+  have hs' : qget(st.soc.crossbar) = qget(s.crossbar) :=
+    congrArg (fun x : CramAxiSocState.interp => qget(x.crossbar)) hs
+  have hv' : qget(st.vexCore.cpuAclk.dbusAxi) = qget(v.cpuAclk.dbusAxi) :=
+    congrArg (fun x : Core.VexCoreState.interp => qget(x.cpuAclk.dbusAxi)) hv
+  rw [hs', hv']; exact h
+
+private theorem mboxRam_cmds_eq {o₁ o₂ : Baochip1xOutRec.qtype.interp}
+    (hMb0 : qget(o₁.mboxRam0) = qget(o₂.mboxRam0))
+    (hMb1 : qget(o₁.mboxRam1) = qget(o₂.mboxRam1)) :
+    (projChipRams18Cmd o₁).mbox = (projChipRams18Cmd o₂).mbox := by
+  funext ⟨i, hi⟩
+  match i, hi with
+  | 0, _ => exact congrArg projRamCmdUnmasked hMb0
+  | 1, _ => exact congrArg projRamCmdUnmasked hMb1
+  | k + 2, hi => exact absurd hi (Nat.not_lt.mpr (Nat.le_add_left 2 k))
+
+private theorem axiAddrChan_valid_eq_and_imp
+    {a₁ a₂ b₁ b₂ : AxiAddrChan.qtype.interp}
+    (h1 : a₁ = b₁) (h2 : a₂ = b₂)
+    (hV : qget(b₁.valid) = qget(b₂.valid))
+    (hP : qget(b₁.valid) = 1#1 → b₁ = b₂) :
+    qget(a₁.valid) = qget(a₂.valid) ∧ (qget(a₁.valid) = 1#1 → a₁ = a₂) := by
+  subst h1 h2; exact ⟨hV, hP⟩
+
+private theorem axiWChan_valid_eq_and_imp
+    {a₁ a₂ b₁ b₂ : AxiWChan.qtype.interp}
+    (h1 : a₁ = b₁) (h2 : a₂ = b₂)
+    (hV : qget(b₁.valid) = qget(b₂.valid))
+    (hP : qget(b₁.valid) = 1#1 → AxiWPayPubEq qget(b₁.payload) qget(b₂.payload)) :
+    qget(a₁.valid) = qget(a₂.valid) ∧
+      (qget(a₁.valid) = 1#1 → AxiWPayPubEq qget(a₁.payload) qget(a₂.payload)) := by
+  subst h1 h2; exact ⟨hV, hP⟩
 
 /-- **Parametric 2-Horizon Whole-Chip `11,548`-FF Single-Cycle CT Lockstep
 (`quartzChipStep_pubStateEq_lockstep_2k_of_vexLock`):**
@@ -1287,197 +1394,98 @@ theorem quartzChipStep_pubStateEq_lockstep_2k_of_vexLock
   let vexRes₂ := Core.qVexRiscvCore.stepFn qget(st₂.vexCore) vexIn₂
   have hDbgIdle₂ : DebugAclkIdle qget(st₂.vexCore.debugAclk) :=
     hPub.vexPub.debugAclkPub.idle_of_left hDbgIdle₁
-  have hExt₁ := quartzChipClosedRun_extract_vexStep q0₁ inputs₁ ramTrace₁ envTrace₁ k₁
-    hRun₁ hPins₁ t ht₁
-  have hExt₂ := quartzChipClosedRun_extract_vexStep q0₂ inputs₂ ramTrace₂ envTrace₂ k₂
-    hRun₂ hPins₂ t ht₂
-  have hSyncStep₁ := hExt₁.2.2.2.2.2.2.2.2 hSync₁ hDbgIdle₁
-  have hSyncStep₂ := hExt₂.2.2.2.2.2.2.2.2 hSync₂ hDbgIdle₂
-  have hEffPins : ∀ (r : ChipRams18) (e : Bao1xBusEnvState) (w : Baochip1xSiliconWrapIn.interp),
-      Bao1xCleanPins w →
-      let ef := feedChipRams18 r (feedChipBusEnv e w)
-      qget(ef.ticks) = ClockTicks5.allActive ∧ qget(ef.testSe) = 0#1 ∧
-      qget(ef.func.cacheSramExt.cmAtpg) = 0#1 :=
-    fun _ _ _ ⟨⟨hSe, _, _, _, hCa, _, _, _⟩, hTks, _, _, _, _, _⟩ => ⟨hTks, hSe, hCa⟩
-  obtain ⟨hEffTks₁, hEffSe₁, hEffCa₁⟩ :=
-    hEffPins (ramTrace₁ t) (envTrace₁ t) (inputs₁ t) (hPins₁ t ht₁)
-  obtain ⟨hEffTks₂, hEffSe₂, hEffCa₂⟩ :=
-    hEffPins (ramTrace₂ t) (envTrace₂ t) (inputs₂ t) (hPins₂ t ht₂)
-  have hDec₁ := baochip1x_step_full_decomp st₁ (eff₁ t) hEffTks₁ hEffSe₁ hEffCa₁
-  have hDec₂ := baochip1x_step_full_decomp st₂ (eff₂ t) hEffTks₂ hEffSe₂ hEffCa₂
-  have hSoc := baochip1x_soc_pubEq_step_aux hPub hCbInv₁
-    (hPins₁ t ht₁) (hPins₂ t ht₂) hPinsEq hAwM2₁
+  refine extract_vexStep_cps q0₁ inputs₁ ramTrace₁ envTrace₁ k₁ t hRun₁ hPins₁ ht₁
+    fun hExtVex1 hExtCache1 hExtTk1 hExtDr1 hExtSync1 => ?_
+  refine extract_vexStep_cps q0₂ inputs₂ ramTrace₂ envTrace₂ k₂ t hRun₂ hPins₂ ht₂
+    fun hExtVex2 hExtCache2 _ hExtDr2 hExtSync2 => ?_
+  have hSyncStep₁ := hExtSync1 hSync₁ hDbgIdle₁
+  have hSyncStep₂ := hExtSync2 hSync₂ hDbgIdle₂
+  have hEffTks₁ : qget((eff₁ t) .ticks) = ClockTicks5.allActive := (hPins₁ t ht₁).2.1
+  have hEffTks₂ : qget((eff₂ t) .ticks) = ClockTicks5.allActive := (hPins₂ t ht₂).2.1
+  refine step_decomp_cps st₁ (eff₁ t) hEffTks₁ (hPins₁ t ht₁).1.1 (hPins₁ t ht₁).1.2.2.2.2.1
+    fun hD1Soc hD1Ib hD1Aw hD1W hD1Br hD1Ar hD1Rr hD1Mb0 hD1Mb1 => ?_
+  refine step_decomp_cps st₂ (eff₂ t) hEffTks₂ (hPins₂ t ht₂).1.1 (hPins₂ t ht₂).1.2.2.2.2.1
+    fun hD2Soc hD2Ib hD2Aw hD2W hD2Br hD2Ar hD2Rr hD2Mb0 hD2Mb1 => ?_
+  refine baochip1x_soc_pubEq_step_aux hPub hCbInv₁ (hPins₁ t ht₁) (hPins₂ t ht₂) hPinsEq hAwM2₁
+    fun hSocPub hSocRv hSocIq hSocMb0 hSocMb1 hSocBr hSocRr
+        hSocAwV hSocAwP hSocWV hSocWP hSocArV hSocArP hSocWrU hSocRdC hSocWrC => ?_
+  have hCoupEq₁ := hCoup₁.coreStepEquiv t ht₁
+  have hCoupEq₂ := hCoup₂.coreStepEquiv t ht₂
   have hVexStep₁ : VexCoreBusStep
       (qget(st₁.vexCore), (ramTrace₁ t).cache) (coreEnv₁ t) vexIn₁
       (qget(st₁'.vexCore), (ramTrace₁ (t + 1)).cache) (coreEnv₁ (t + 1)) :=
-    ⟨⟨by rw [hCoup₁.coreStepEquiv t ht₁]; exact hExt₁.2.1,
-      by rw [hCoup₁.coreStepEquiv t ht₁]; exact hExt₁.2.2.1⟩,
-     by rw [hCoup₁.coreStepEquiv t ht₁]; exact hCoup₁.coreEnvStep t ht₁⟩
+    ⟨⟨by rw [hCoupEq₁]; exact hExtVex1, by rw [hCoupEq₁]; exact hExtCache1⟩,
+     by rw [hCoupEq₁]; exact hCoup₁.coreEnvStep t ht₁⟩
   have hVexStep₂ : VexCoreBusStep
       (qget(st₂.vexCore), (ramTrace₂ t).cache) (coreEnv₂ t) vexIn₂
       (qget(st₂'.vexCore), (ramTrace₂ (t + 1)).cache) (coreEnv₂ (t + 1)) :=
-    ⟨⟨by rw [hCoup₂.coreStepEquiv t ht₂]; exact hExt₂.2.1,
-      by rw [hCoup₂.coreStepEquiv t ht₂]; exact hExt₂.2.2.1⟩,
-     by rw [hCoup₂.coreStepEquiv t ht₂]; exact hCoup₂.coreEnvStep t ht₂⟩
-  have hVexInProjs :
-      qget(vexIn₁.ticks) = qget(vexIn₂.ticks) ∧
-      qget(vexIn₁.externalResetVector) = qget(vexIn₂.externalResetVector) ∧
-      qget(vexIn₁.extIrq) = qget(vexIn₂.extIrq) ∧
-      qget(vexIn₁.jtag) = qget(vexIn₂.jtag) := by
-    have hMkVex : ∀ (tks : ClockTicks5.qtype.interp) (f : Baochip1xIn.interp)
-        (ce : VexCacheSramExtIn.qtype.interp) (so : CramAxiSocOut.interp),
-        let _v := mkVexInFromSocOut tks f ce so
-        qget(_v.ticks) = (qget(tks.tckPos), qget(tks.tckNeg), qget(tks.aclkPos), ()) ∧
-        qget(_v.externalResetVector) = qget(so.externalResetVector) ∧
-        qget(_v.extIrq) = qget(so.cpuIrq) ∧
-        qget(_v.jtag) = qget(f.jtag) := fun _ _ _ _ => ⟨rfl, rfl, rfl, rfl⟩
-    have hV1 : vexIn₁ = mkVexInFromSocOut ClockTicks5.allActive qget((eff₁ t) .func)
-        qget((eff₁ t) .func.cacheSramExt) socRes₁.2 := by
-      change mkVexInFromSocOut qget((eff₁ t) .ticks) qget((eff₁ t) .func)
-        qget((eff₁ t) .func.cacheSramExt)
-        (qCramAxiSoc.stepFn qget(st₁.soc)
-          (socInOfBaochip1x st₁ qget((eff₁ t) .ticks) qget((eff₁ t) .func))).2 = _
-      rw [hEffTks₁]
-    have hV2 : vexIn₂ = mkVexInFromSocOut ClockTicks5.allActive qget((eff₂ t) .func)
-        qget((eff₂ t) .func.cacheSramExt) socRes₂.2 := by
-      change mkVexInFromSocOut qget((eff₂ t) .ticks) qget((eff₂ t) .func)
-        qget((eff₂ t) .func.cacheSramExt)
-        (qCramAxiSoc.stepFn qget(st₂.soc)
-          (socInOfBaochip1x st₂ qget((eff₂ t) .ticks) qget((eff₂ t) .func))).2 = _
-      rw [hEffTks₂]
-    have hJ : qget((eff₁ t) .func.jtag) = qget((eff₂ t) .func.jtag) := hPinsEq.1
-    have hp1 := hMkVex ClockTicks5.allActive qget((eff₁ t) .func)
-      qget((eff₁ t) .func.cacheSramExt) socRes₁.2
-    have hp2 := hMkVex ClockTicks5.allActive qget((eff₂ t) .func)
-      qget((eff₂ t) .func.cacheSramExt) socRes₂.2
-    rw [hV1, hV2]
-    exact ⟨hp1.1.trans hp2.1.symm,
-      hp1.2.1.trans (hSoc.2.2.2.1.trans hp2.2.1.symm),
-      hp1.2.2.1.trans (hSoc.2.2.2.2.1.trans hp2.2.2.1.symm),
-      hp1.2.2.2.trans (hJ.trans hp2.2.2.2.symm)⟩
+    ⟨⟨by rw [hCoupEq₂]; exact hExtVex2, by rw [hCoupEq₂]; exact hExtCache2⟩,
+     by rw [hCoupEq₂]; exact hCoup₂.coreEnvStep t ht₂⟩
+  refine vexIn_projs_cps st₁ (eff₁ t) hEffTks₁ fun hP1Tk hP1Rv hP1Iq hP1J hP1ArR hP1AwR => ?_
+  refine vexIn_projs_cps st₂ (eff₂ t) hEffTks₂ fun hP2Tk hP2Rv hP2Iq hP2J _ _ => ?_
+  have hJ : qget((eff₁ t) .func.jtag) = qget((eff₂ t) .func.jtag) := hPinsEq.1
   have hCacheCmdEq :
       projCmdsFromCoreOut
         (Core.qVexRiscvCore.stepFn qget(st₁.vexCore)
           (feedRamsToVexCore (ramTrace₁ t).cache (feedVexCoreBusEnv (coreEnv₁ t) vexIn₁))).2 =
       (projChipRams18Cmd out₁).cache := by
-    rw [hCoup₁.coreStepEquiv t ht₁]
+    rw [hCoupEq₁]
     exact (baochip1x_step_core_and_m2 st₁ (ramTrace₁ t) (envTrace₁ t) (inputs₁ t)
       (hPins₁ t ht₁)).2.2.1.symm
-  have hVexLock := hVexStepLock hVexInProjs.1 hExt₁.2.2.2.2.1
-    hSyncStep₁.1 hSyncStep₂.1 (hExt₁.2.2.2.2.2.1.trans hExt₂.2.2.2.2.2.1.symm)
-    hVexInProjs.2.1 hVexInProjs.2.2.1 hVexInProjs.2.2.2
+  have hVexLock := hVexStepLock (hP1Tk.trans hP2Tk.symm) hExtTk1
+    hSyncStep₁.1 hSyncStep₂.1 (hExtDr1.trans hExtDr2.symm)
+    (hP1Rv.trans (hSocRv.trans hP2Rv.symm))
+    (hP1Iq.trans (hSocIq.trans hP2Iq.symm))
+    (hP1J.trans (hJ.trans hP2J.symm))
     (by rw [hCacheCmdEq]; exact hRdw.1)
     hVexStep₁ hVexStep₂
-  have hIbusEq : qget(out₁.ibusCmd.cmdValid) = qget(out₂.ibusCmd.cmdValid) ∧
-      qget(out₁.ibusCmd.cmdAddr) = qget(out₂.ibusCmd.cmdAddr) := by
-    have hCoreObs := hVexLock.2.2.2.2
-    rw [hCoup₁.coreStepEquiv t ht₁, hCoup₂.coreStepEquiv t ht₂] at hCoreObs
-    have hV : qget(vexRes₁.2 .ibusCmd.cmdValid) = qget(vexRes₂.2 .ibusCmd.cmdValid) :=
-      congrArg CoreTimingObs.ibusCmdValid hCoreObs
-    have hA : qget(vexRes₁.2 .ibusCmd.cmdAddr) = qget(vexRes₂.2 .ibusCmd.cmdAddr) :=
-      congrArg CoreTimingObs.ibusCmdAddr hCoreObs
-    have hO1 := hDec₁.2.1; have hO2 := hDec₂.2.1
-    exact ⟨(congrArg (fun x : Core.IBusMemCmdOutRec.qtype.interp => qget(x.cmdValid)) hO1).trans
-        (hV.trans
-          (congrArg (fun x : Core.IBusMemCmdOutRec.qtype.interp => qget(x.cmdValid)) hO2).symm),
-      (congrArg (fun x : Core.IBusMemCmdOutRec.qtype.interp => qget(x.cmdAddr)) hO1).trans
-        (hA.trans
-          (congrArg (fun x : Core.IBusMemCmdOutRec.qtype.interp => qget(x.cmdAddr)) hO2).symm)⟩
-  have hSocPub' : SocPubEq qget(st₁'.soc) qget(st₂'.soc) := by
-    change SocPubEq qget((qBaochip1xSiliconWrap.stepFn st₁ (eff₁ t)).1 .soc)
-                    qget((qBaochip1xSiliconWrap.stepFn st₂ (eff₂ t)).1 .soc)
-    rw [hDec₁.1, hDec₂.1]; exact hSoc.1
   have hRunOut₁ :=
     (quartzChipClosedRun_iff_chipOut q0₁ inputs₁ ramTrace₁ envTrace₁ k₁).mp hRun₁ t ht₁
   have hRunOut₂ :=
     (quartzChipClosedRun_iff_chipOut q0₂ inputs₂ ramTrace₂ envTrace₂ k₂).mp hRun₂ t ht₂
-  have hMboxCmdEq : (projChipRams18Cmd out₁).mbox = (projChipRams18Cmd out₂).mbox := by
-    funext ⟨i, hi⟩
-    have hMb0 : qget(out₁.mboxRam0) = qget(out₂.mboxRam0) :=
-      hDec₁.2.2.2.2.2.2.2.1.trans (hSoc.2.2.2.2.2.1.trans hDec₂.2.2.2.2.2.2.2.1.symm)
-    have hMb1 : qget(out₁.mboxRam1) = qget(out₂.mboxRam1) :=
-      hDec₁.2.2.2.2.2.2.2.2.trans (hSoc.2.2.2.2.2.2.1.trans hDec₂.2.2.2.2.2.2.2.2.symm)
-    rcases (show i = 0 ∨ i = 1 by omega) with rfl | rfl
-    · exact congrArg projRamCmdUnmasked hMb0
-    · exact congrArg projRamCmdUnmasked hMb1
+  have hCoreObs' : coreTimingObsOfCoreOut qget(st₁.vexCore.cpuAclk) vexRes₁.2 =
+      coreTimingObsOfCoreOut qget(st₂.vexCore.cpuAclk) vexRes₂.2 := by
+    have hCo := hVexLock.2.2.2.2; rwa [hCoupEq₁, hCoupEq₂] at hCo
+  have hWbFireEq : qget((coreWbCommit qget(st₁.vexCore.cpuAclk)) .fire) =
+      qget((coreWbCommit qget(st₂.vexCore.cpuAclk)) .fire) :=
+    congrArg CoreTimingObs.wbFire hCoreObs'
+  have hIbusEq : qget(out₁.ibusCmd.cmdValid) = qget(out₂.ibusCmd.cmdValid) ∧
+      qget(out₁.ibusCmd.cmdAddr) = qget(out₂.ibusCmd.cmdAddr) := by
+    have hV := congrArg CoreTimingObs.ibusCmdValid hCoreObs'
+    have hA := congrArg CoreTimingObs.ibusCmdAddr hCoreObs'
+    exact ⟨(congrArg (fun x : Core.IBusMemCmdOutRec.qtype.interp => qget(x.cmdValid)) hD1Ib).trans
+        (hV.trans
+          (congrArg (fun x : Core.IBusMemCmdOutRec.qtype.interp => qget(x.cmdValid)) hD2Ib).symm),
+      (congrArg (fun x : Core.IBusMemCmdOutRec.qtype.interp => qget(x.cmdAddr)) hD1Ib).trans
+        (hA.trans
+          (congrArg (fun x : Core.IBusMemCmdOutRec.qtype.interp => qget(x.cmdAddr)) hD2Ib).symm)⟩
+  have hSocPub' : SocPubEq qget(st₁'.soc) qget(st₂'.soc) := by
+    change SocPubEq qget((qBaochip1xSiliconWrap.stepFn st₁ (eff₁ t)).1 .soc)
+                    qget((qBaochip1xSiliconWrap.stepFn st₂ (eff₂ t)).1 .soc)
+    rw [hD1Soc, hD2Soc]; exact hSocPub
+  have hMboxCmdEq : (projChipRams18Cmd out₁).mbox = (projChipRams18Cmd out₂).mbox :=
+    mboxRam_cmds_eq (hD1Mb0.trans (hSocMb0.trans hD2Mb0.symm))
+      (hD1Mb1.trans (hSocMb1.trans hD2Mb1.symm))
   have hMboxRams' : (ramTrace₁ (t + 1)).mbox = (ramTrace₂ (t + 1)).mbox := by
     funext c
     have hS1 := hRunOut₁.1.2 c; have hS2 := hRunOut₂.1.2 c
     rw [← hPub.mboxRamsEq, ← hMboxCmdEq] at hS2
     exact syncRamStep_eq_of_cmdPubEq (ramCmdPubEq_refl _) hS1 hS2 (hRdw.2 c)
-  have hM2AwEq : qget(out₁.m2Aw.valid) = qget(out₂.m2Aw.valid) ∧
-      (qget(out₁.m2Aw.valid) = 1#1 → qget(out₁.m2Aw) = qget(out₂.m2Aw)) := by
-    have h1 := hDec₁.2.2.1; have h2 := hDec₂.2.2.1
-    refine ⟨(congrArg (fun x : AxiAddrChan.qtype.interp => qget(x.valid)) h1).trans
-        (hSoc.2.2.2.2.2.2.2.2.2.1.trans
-          (congrArg (fun x : AxiAddrChan.qtype.interp => qget(x.valid)) h2).symm),
-      fun hv => h1.trans ((hSoc.2.2.2.2.2.2.2.2.2.2.1
-        ((congrArg (fun x : AxiAddrChan.qtype.interp => qget(x.valid)) h1).symm.trans hv)).trans
-        h2.symm)⟩
-  have hM2WEq : qget(out₁.m2W.valid) = qget(out₂.m2W.valid) ∧
-      (qget(out₁.m2W.valid) = 1#1 →
-        AxiWPayPubEq qget(out₁.m2W.payload) qget(out₂.m2W.payload)) := by
-    have h1 := hDec₁.2.2.2.1; have h2 := hDec₂.2.2.2.1
-    refine ⟨(congrArg (fun x : AxiWChan.qtype.interp => qget(x.valid)) h1).trans
-        (hSoc.2.2.2.2.2.2.2.2.2.2.2.1.trans
-          (congrArg (fun x : AxiWChan.qtype.interp => qget(x.valid)) h2).symm),
-      fun hv => ?_⟩
-    have hp1 : qget(out₁.m2W.payload) = qget(socRes₁.2 .m2W.payload) :=
-      congrArg (fun x : AxiWChan.qtype.interp => qget(x.payload)) h1
-    have hp2 : qget(out₂.m2W.payload) = qget(socRes₂.2 .m2W.payload) :=
-      congrArg (fun x : AxiWChan.qtype.interp => qget(x.payload)) h2
-    rw [hp1, hp2]
-    exact hSoc.2.2.2.2.2.2.2.2.2.2.2.2.1
-      ((congrArg (fun x : AxiWChan.qtype.interp => qget(x.valid)) h1).symm.trans hv)
+  have hM2AwEq := axiAddrChan_valid_eq_and_imp hD1Aw hD2Aw hSocAwV hSocAwP
+  have hM2WEq := axiWChan_valid_eq_and_imp hD1W hD2W hSocWV hSocWP
   have hM2BrEq : qget(out₁.m2Bready) = qget(out₂.m2Bready) :=
-    hDec₁.2.2.2.2.1.trans (hSoc.2.2.2.2.2.2.2.1.trans hDec₂.2.2.2.2.1.symm)
-  have hM2ArEq : qget(out₁.m2Ar.valid) = qget(out₂.m2Ar.valid) ∧
-      (qget(out₁.m2Ar.valid) = 1#1 → qget(out₁.m2Ar) = qget(out₂.m2Ar)) := by
-    have h1 := hDec₁.2.2.2.2.2.1; have h2 := hDec₂.2.2.2.2.2.1
-    refine ⟨(congrArg (fun x : AxiAddrChan.qtype.interp => qget(x.valid)) h1).trans
-        (hSoc.2.2.2.2.2.2.2.2.2.2.2.2.2.1.trans
-          (congrArg (fun x : AxiAddrChan.qtype.interp => qget(x.valid)) h2).symm),
-      fun hv => h1.trans ((hSoc.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-        ((congrArg (fun x : AxiAddrChan.qtype.interp => qget(x.valid)) h1).symm.trans hv)).trans
-        h2.symm)⟩
+    hD1Br.trans (hSocBr.trans hD2Br.symm)
+  have hM2ArEq := axiAddrChan_valid_eq_and_imp hD1Ar hD2Ar hSocArV hSocArP
   have hM2RrEq : qget(out₁.m2Rready) = qget(out₂.m2Rready) :=
-    hDec₁.2.2.2.2.2.2.1.trans (hSoc.2.2.2.2.2.2.2.2.1.trans hDec₂.2.2.2.2.2.2.1.symm)
+    hD1Rr.trans (hSocRr.trans hD2Rr.symm)
   have hChipEnv' : BusEnvChipPubEq (envTrace₁ (t + 1)) (envTrace₂ (t + 1)) := by
     rw [hRunOut₁.2, hRunOut₂.2]
     exact busEnvChipPubEq_step_of_chipOut (o₁ := out₁) (o₂ := out₂)
       hPub.chipEnvPub hIbusEq.1 hIbusEq.2 hM2AwEq.1 hM2AwEq.2
       hM2WEq.1 hM2BrEq hM2ArEq.1 hM2ArEq.2 hM2RrEq
   have hCbInv' : CrossbarChipInv qget(st₁'.vexCore.cpuAclk.dbusAxi) qget(st₁'.soc.crossbar) := by
-    have hV1Dbus : vexIn₁ = mkVexInFromSocOut ClockTicks5.allActive qget((eff₁ t) .func)
-        qget((eff₁ t) .func.cacheSramExt) socRes₁.2 := by
-      change mkVexInFromSocOut qget((eff₁ t) .ticks) qget((eff₁ t) .func)
-        qget((eff₁ t) .func.cacheSramExt)
-        (qCramAxiSoc.stepFn qget(st₁.soc)
-          (socInOfBaochip1x st₁ qget((eff₁ t) .ticks) qget((eff₁ t) .func))).2 = _
-      rw [hEffTks₁]
-    have hMkRdy : ∀ (tks : ClockTicks5.qtype.interp) (f : Baochip1xIn.interp)
-        (ce : VexCacheSramExtIn.qtype.interp) (so : CramAxiSocOut.interp),
-        let _v := mkVexInFromSocOut tks f ce so
-        qget(_v.dbusAxi.arReady) = qget(so.dbusArready) ∧
-        qget(_v.dbusAxi.awReady) = qget(so.dbusAwready) := fun _ _ _ _ => ⟨rfl, rfl⟩
-    have hArRdyEq : qget(vexIn₁.dbusAxi.arReady) = qget(socRes₁.2 .dbusArready) := by
-      rw [hV1Dbus]; exact (hMkRdy _ _ _ _).1
-    have hAwRdyEq : qget(vexIn₁.dbusAxi.awReady) = qget(socRes₁.2 .dbusAwready) := by
-      rw [hV1Dbus]; exact (hMkRdy _ _ _ _).2
     have hAxiC1 := dbusAxiFullOut_chan_props hPub.vexPub.corePub.dbusAxiEq
-    have hLiftInv : ∀ (st : Baochip1xStateRec.qtype.interp)
-        (s : CramAxiSocState.interp) (v : Core.VexCoreState.interp),
-        qget(st.soc) = s → qget(st.vexCore) = v →
-        CrossbarChipInv qget(v.cpuAclk.dbusAxi) qget(s.crossbar) →
-        CrossbarChipInv qget(st.vexCore.cpuAclk.dbusAxi) qget(st.soc.crossbar) := by
-      intro st s v hs hv h
-      have hs' : qget(st.soc.crossbar) = qget(s.crossbar) :=
-        congrArg (fun _x : CramAxiSocState.interp => qget(_x.crossbar)) hs
-      have hv' : qget(st.vexCore.cpuAclk.dbusAxi) = qget(v.cpuAclk.dbusAxi) :=
-        congrArg (fun _x : Core.VexCoreState.interp => qget(_x.cpuAclk.dbusAxi)) hv
-      rw [hs', hv']; exact h
-    apply hLiftInv st₁' socRes₁.1 vexRes₁.1 hDec₁.1 hExt₁.2.1
-    refine ⟨?_, ?_, hSoc.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩
+    refine crossbarChipInv_of_projs hD1Soc hExtVex1 ⟨?_, ?_, hSocWrU⟩
     · intro hAct
       let P : Prop :=
         qget(st₁.vexCore.cpuAclk.dbusAxi.s2m.valid) = 1#1 ∧
@@ -1485,11 +1493,9 @@ theorem quartzChipStep_pubStateEq_lockstep_2k_of_vexLock
         qget(st₁.vexCore.cpuAclk.dbusAxi.forkAddrEn) = 1#1 ∧
         qget(st₁.vexCore.cpuAclk.dbusAxi.inBurst) = 0#1
       obtain ⟨hSt1, hAr0, hDAr0, hSv, hWr0, hFa, hIb⟩ :=
-        hSoc.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 P
-          (fun h => let ⟨h1, h2, h3, h4, h5, h6⟩ := hCbInv₁.rdCtrlInv h; ⟨h1, h2, h3, h4, h5, h6⟩)
-          (fun hAr => hAxiC1.1 hAr) hAct
+        hSocRdC P hCbInv₁.rdCtrlInv hAxiC1.1 hAct
       have hHold := qVexRiscvCore_stepFn_dbusAxi_holds_s2m_of_not_ready qget(st₁.vexCore) vexIn₁
-        hExt₁.2.2.2.2.1 hSyncStep₁.1 hSv hFa hIb (Or.inl ⟨hWr0, hArRdyEq.trans hDAr0⟩)
+        hExtTk1 hSyncStep₁.1 hSv hFa hIb (Or.inl ⟨hWr0, hP1ArR.trans hDAr0⟩)
       exact ⟨hSt1, hAr0, hHold.1, hHold.2.1.trans hWr0, hHold.2.2.1, hHold.2.2.2⟩
     · intro hAct
       let P : Prop :=
@@ -1498,19 +1504,16 @@ theorem quartzChipStep_pubStateEq_lockstep_2k_of_vexLock
         qget(st₁.vexCore.cpuAclk.dbusAxi.forkAddrEn) = 1#1 ∧
         qget(st₁.vexCore.cpuAclk.dbusAxi.inBurst) = 0#1
       obtain ⟨hSt1, hAw0, hDAw0, hSv, hWr1, hFa, hIb⟩ :=
-        hSoc.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 P
-          (fun h => let ⟨h1, h2, h3, h4, h5, h6⟩ := hCbInv₁.wrCtrlInv h; ⟨h1, h2, h3, h4, h5, h6⟩)
-          (fun hAw => hAxiC1.2.1 hAw) hAct
+        hSocWrC P hCbInv₁.wrCtrlInv hAxiC1.2.1 hAct
       have hHold := qVexRiscvCore_stepFn_dbusAxi_holds_s2m_of_not_ready qget(st₁.vexCore) vexIn₁
-        hExt₁.2.2.2.2.1 hSyncStep₁.1 hSv hFa hIb (Or.inr ⟨hWr1, hAwRdyEq.trans hDAw0⟩)
+        hExtTk1 hSyncStep₁.1 hSv hFa hIb (Or.inr ⟨hWr1, hP1AwR.trans hDAw0⟩)
       exact ⟨hSt1, hAw0, hHold.1, hHold.2.1.trans hWr1, hHold.2.2.1, hHold.2.2.2⟩
   have hObsEq : chipTimingObsOfChipOut out₁ = chipTimingObsOfChipOut out₂ :=
     chipTimingObsOfChipOut_congr (o₁ := out₁) (o₂ := out₂)
       hIbusEq.1 hIbusEq.2 hM2AwEq.1 hM2AwEq.2 hM2WEq.1 hM2WEq.2
       hM2ArEq.1 hM2ArEq.2 hM2RrEq hM2BrEq
   exact ⟨⟨hVexLock.1, hSocPub', hMboxRams', hChipEnv'⟩, hCbInv',
-    hVexLock.2.1, hVexLock.2.2.1, hSyncStep₁.2, hSyncStep₂.2, hVexLock.2.2.2.1, hObsEq,
-    congrArg CoreTimingObs.wbFire hVexLock.2.2.2.2⟩
+    hVexLock.2.1, hVexLock.2.2.1, hSyncStep₁.2, hSyncStep₂.2, hVexLock.2.2.2.1, hObsEq, hWbFireEq⟩
 
 /-- **Whole-Chip `11,548`-FF Single-Cycle CT Lockstep (`quartzChipStep_pubStateEq_lockstep`):** -/
 theorem quartzChipStep_pubStateEq_lockstep
@@ -1637,11 +1640,23 @@ theorem quartzChipStep_pubStateEq_lockstep
     qget(st₂'.soc.csrSubsys.debugResetSync) = (0#1, 0#1, ()) ∧
     qget(st₁'.vexCore.cpuAclk.mmu.ptw.rsp.valid) = 0#1 ∧
     chipTimingObsOfChipOut out₁ = chipTimingObsOfChipOut out₂ := by
-  have hGen := quartzChipStep_pubStateEq_lockstep_2k_of_vexLock ht ht
-    hRun₁ hRun₂ hPins₁ hPins₂ hCoup₁ hCoup₂ hPub hCbInv₁ hDbgIdle₁ hSync₁ hSync₂
+  let eff₁ := fun j => feedChipRams18 (ramTrace₁ j) (feedChipBusEnv (envTrace₁ j) (inputs₁ j))
+  let eff₂ := fun j => feedChipRams18 (ramTrace₂ j) (feedChipBusEnv (envTrace₂ j) (inputs₂ j))
+  let st₁ := qBaochip1xSiliconWrap.stateAt q0₁ eff₁ t
+  let st₂ := qBaochip1xSiliconWrap.stateAt q0₂ eff₂ t
+  let st₁' := qBaochip1xSiliconWrap.stateAt q0₁ eff₁ (t + 1)
+  let st₂' := qBaochip1xSiliconWrap.stateAt q0₂ eff₂ (t + 1)
+  have hGen := @quartzChipStep_pubStateEq_lockstep_2k_of_vexLock
+    q0₁ q0₂ inputs₁ inputs₂ ramTrace₁ ramTrace₂ envTrace₁ envTrace₂ coreEnv₁ coreEnv₂ k k t
+    ht ht hRun₁ hRun₂ hPins₁ hPins₂ hCoup₁ hCoup₂ hPub hCbInv₁ hDbgIdle₁ hSync₁ hSync₂
     hPinsEq hRdw hAwM2₁
     (fun hTks hTk1 hR1 hR2 hDr hRv hIrq hJ hRdwC hS1 hS2 =>
-      vexCoreBusStep_pubStateEqNS_lockstep hPub.vexPub hDbgIdle₁ hBare₁ hBare₂ hPtwRsp0
+      @vexCoreBusStep_pubStateEqNS_lockstep
+        (qget(st₁.vexCore), (ramTrace₁ t).cache) (qget(st₁'.vexCore), (ramTrace₁ (t + 1)).cache)
+        (qget(st₂.vexCore), (ramTrace₂ t).cache) (qget(st₂'.vexCore), (ramTrace₂ (t + 1)).cache)
+        (coreEnv₁ t) (coreEnv₁ (t + 1)) (coreEnv₂ t) (coreEnv₂ (t + 1))
+        (vexInOfBaochip1x st₁ (eff₁ t)) (vexInOfBaochip1x st₂ (eff₂ t))
+        hPub.vexPub hDbgIdle₁ hBare₁ hBare₂ hPtwRsp0
         hTks hTk1 hFcc₁ hNoEb₁ hR1 hR2 hDr hRv hIrq hJ hRdwC hExBare hMemBare hExLeakNS hS1 hS2)
   exact ⟨hGen.1, hGen.2.1, hGen.2.2.1, hGen.2.2.2.1, hGen.2.2.2.2.1, hGen.2.2.2.2.2.1,
     hGen.2.2.2.2.2.2.1, hGen.2.2.2.2.2.2.2.1⟩

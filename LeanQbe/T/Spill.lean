@@ -2075,7 +2075,7 @@ partial def hints (I : Isa) (f : Fn)
     elideIps destT preT entryZ tBlocksFinal tys outF.finalSlots tFinal c.addrDeps c.rmwDeps
   let pre1 := reuseBlockImms I c.gReg gAlloc outF.usedCs elideIps destT entryFinal preT tBlocksFinal
   let (preFinal, varFinal) := csePreReloads I h1.saved elideIps destT fh.distinctOps entryFinal
-    pre1 varT tFinal tBlocksFinal
+    pre1 varT tFinal tBlocksFinal f.as
   { h1 with mulHiIps, flagOnlyBool, entry := entryFinal, pre := preFinal, variant := varFinal,
             nslots := nslotsFinal,
             allocBytes := Rega.exprMaxStackBytes 0

@@ -512,6 +512,10 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivLoopCastB7ArenaCps
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivLoopCastB7ArenaDrivers
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivLoopCastB7Base
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivLoopCastB7Witness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivM4ArbCircuitEnv
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivM4ArbCircuitEval
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivM4ArbCircuitSound
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivM4ArbCircuitWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicCore
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicDefEq
@@ -643,7 +647,9 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecCheck
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecCheckBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecFd
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecFdBuild
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecFdCfg
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecFdPrep
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecInit
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecKissat
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepCecKissatFail
@@ -668,6 +674,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepKis
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepKissatPhases
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepLockstep
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepMem
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepMulti6
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepOp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivNativeBinSlabIndepSimple
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivPolicyEnforceWpAll
@@ -922,6 +929,10 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2AccelTcSafeTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2AccelTcSafeTopBridge
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2AccelTcSafeTopBridgeBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2AccelTcSafeWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireGates
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireInd
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireIndBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2DriverWpDeclStep
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2DriverWpLoop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2DriverWpModeV
@@ -939,6 +950,8 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PinDynKissat
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PinDynSem
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PinDynTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PinDynWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PinRoDecode
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PinRoDecodeTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndExtractBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndExtractChecks
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndExtractMono
