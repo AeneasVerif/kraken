@@ -956,23 +956,24 @@ claimRet := Eq.refl claimRet`. -/
 
 /-- **Primary Concrete Kissat `LKSF` Stream (`bs_kissat`)**:
 minimal self-contained `<= std3` `LKSF` declaration sequence declaring `False`, `Nat`, `String`,
-`UInt64`, `ByteArray`, `Eq.{u}`, 4-index `NativeBinWp` (`mk_bv_unsat`), `evalNativeBinRc` (stub
-body `0` so plain mode cannot bypass Mode-V dispatch!), `bvSolveRc`, and concrete theorem
+`UInt64`, `ByteArray`, `Eq.{u}`, 4-index `NativeBinWp` (`mk_bv_unsat`), `evalNativeBinRc`
+(CIC-faithful stub body `20`, agreeing with `bv_solve_bytes_buf`'s UNSAT return code `20`),
+`bvSolveRc`, and concrete theorem
 `kissat_unsat_ok : evalNativeBinRc "bv_solve_bytes_buf" unsatProg fuel8 65536 hwp = 20`. -/
 @[expose] def bs_kissat : List UInt8 :=
   mkNativeBinLksfStream "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap
-    "mk_bv_unsat" "kissat_unsat_ok" 0 20
+    "mk_bv_unsat" "kissat_unsat_ok" 20 20
 
 /-- Exact 10-declaration `List LkDecl` decoded from `bs_kissat`. -/
 @[expose] def bs_kissat_decls : List LkDecl :=
   mkNativeBinDecls "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap
-    "mk_bv_unsat" "kissat_unsat_ok" 0 20
+    "mk_bv_unsat" "kissat_unsat_ok" 20 20
 
 /-- Prelude-only 9-declaration prefix of `bs_kissat` (verifies every prelude declaration
 typechecks cleanly in `SingleFile/Kernel` with `rc = 0`, `leaked = 0`). -/
 @[expose] def bs_kissat_prelude : List UInt8 :=
   kwEncLksfStream (kwBaseNames "mk_bv_unsat" "kissat_unsat_ok") kwBaseLevels
-    (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 0 20)
+    (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 20 20)
     kwBasePreludeDecls
 
 /-- Pure-CIC plain-checkable sibling of `bs_kissat` (`evalNativeBinRc` body `= 20` on the
@@ -1006,11 +1007,11 @@ term in `bs_kissat` passes the live Lean 4.38.0 `SingleFile/Kernel` with `rc = 0
 
 /-- Companion caller-owned trusted `LKMV` Mode-V pin buffer (`ins[1]`) pinning all `12` prelude
 symbols (`Nat`, `Nat.zero`, `Nat.succ`, `String`, `String.mk`, `UInt64`, `ByteArray`,
-`ByteArray.mk`, `NativeBinWp`, `NativeBinWp.mk_bv_unsat`, `evalNativeBinRc`, `bvSolveRc`) with
-`evalWpName := evalNativeBinRc` and `csHead := NativeBinWp`. -/
+`ByteArray.mk`, `NativeBinWp`, `NativeBinWp.mk_bv_unsat`, CIC-faithful `evalNativeBinRc` returning
+`20`, `bvSolveRc`) with `evalWpName := evalNativeBinRc` and `csHead := NativeBinWp`. -/
 @[expose] def mv_kissat : List UInt8 :=
   kwEncLkmvBlob (kwBaseNames "mk_bv_unsat" "kissat_unsat_ok") kwBaseLevels
-    (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 0 20)
+    (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 20 20)
     { evalWpName := 14, csHead := 28, pins := mvKissatPins }
 
 /-- **Adversarial Negative Stream #1 (`bs_kissat_bad_hdr`)**: malformed `LKSF` header (`0xDEADBEEF`
@@ -1032,7 +1033,7 @@ and be rejected by `lk_sf_check_expr_std3` + `lk_sf_check_arena_native`. -/
 @[expose] def bs_kissat_sorry : List UInt8 :=
   kwEncLksfStream (kwBaseNames "mk_bv_unsat" "kissat_unsat_sorry" ++ [.str 0 "sorryAx"])
     kwBaseLevels
-    (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 0 20 ++
+    (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 20 20 ++
       kwSorryExtraExprs)
     (kwBasePreludeDecls ++ [.axDecl 26 [] 87 0, .thmDecl 16 [] 95 83])
 
@@ -1299,7 +1300,7 @@ theorem bs_kissat_decode_ok :
   have hU : kissatUnsatProgBytes.length ≤ 510 := by rw [kissatUnsatProgBytes_length]; decide
   have hdec : decodeLksfStream bs_kissat = some bs_kissat_decls :=
     decodeLksfStream_mkNativeBinLksfStream "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat
-      kissatWorkCap "mk_bv_unsat" "kissat_unsat_ok" 0 20
+      kissatWorkCap "mk_bv_unsat" "kissat_unsat_ok" 20 20
       (by decide) (by decide) (by decide)
       (encodeBytes_lt_pow64_64 hU) (encodeBytes_lt_pow64_64 (by decide))
       (by decide) (by decide) (by decide)
@@ -1334,17 +1335,17 @@ theorem bs_kissat_sorry_decode_ok :
       sfNameEncOkB = true := by
     rw [List.all_append, kwBaseNames_ok "mk_bv_unsat" "kissat_unsat_sorry" (by decide) (by decide)]
     decide
-  have hEx : (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 0
+  have hEx : (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 20
       20 ++ kwSorryExtraExprs).all kwExprEncOkB = true := by
     rw [List.all_append,
-      kwBaseExprs_ok "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 0 20
+      kwBaseExprs_ok "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 20 20
         (by decide) (encodeBytes_lt_pow64_64 hU) (encodeBytes_lt_pow64_64 (by decide))
         (by decide) (by decide) (by decide)]
     decide
   have hdec : decodeLksfStream bs_kissat_sorry =
       kwEvalLksf (kwBaseNames "mk_bv_unsat" "kissat_unsat_sorry" ++ [SfNameEnc.str 0 "sorryAx"])
         kwBaseLevels
-        (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 0 20 ++
+        (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 20 20 ++
           kwSorryExtraExprs)
         (kwBasePreludeDecls ++ [SfDeclEnc.axDecl 26 [] 87 0, SfDeclEnc.thmDecl 16 [] 95 83]) := by
     unfold bs_kissat_sorry
@@ -1356,7 +1357,7 @@ theorem bs_kissat_sorry_decode_ok :
   have hev : ∃ ds,
       kwEvalLksf (kwBaseNames "mk_bv_unsat" "kissat_unsat_sorry" ++ [SfNameEnc.str 0 "sorryAx"])
         kwBaseLevels
-        (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 0 20 ++
+        (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 20 20 ++
           kwSorryExtraExprs)
         (kwBasePreludeDecls ++ [SfDeclEnc.axDecl 26 [] 87 0, SfDeclEnc.thmDecl 16 [] 95 83]) =
         some ds ∧
@@ -1370,7 +1371,7 @@ theorem bs_kissat_sorry_decode_ok :
     have hG : ((kwBaseNames "mk_bv_unsat" "kissat_unsat_sorry" ++
         [SfNameEnc.str 0 "sorryAx"]).length > 65536 ||
         kwBaseLevels.length > 65536 ||
-        (kwBaseExprs "bv_solve_bytes_buf" pN fN kissatWorkCap 0 20 ++
+        (kwBaseExprs "bv_solve_bytes_buf" pN fN kissatWorkCap 20 20 ++
           kwSorryExtraExprs).length > 65536 ||
         (kwBasePreludeDecls ++
           [SfDeclEnc.axDecl 26 [] 87 0, SfDeclEnc.thmDecl 16 [] 95 83]).length > 65536) =
@@ -1585,7 +1586,7 @@ theorem mv_kissat_decode_ok :
         List.length_append, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
         h8, h32, h64]; decide
     have hExprL : ((kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat
-        kissatWorkCap 0 20).flatMap kwEncExpr).length ≤ 517 * 84 :=
+        kissatWorkCap 20 20).flatMap kwEncExpr).length ≤ 517 * 84 :=
       kwFlatMap_expr_len_le _ rfl
     unfold mv_kissat kwEncLkmvBlob
     simp only [List.length_append, h64, h32]
@@ -1595,13 +1596,13 @@ theorem mv_kissat_decode_ok :
     exact decodeU64LE_kwEncLkmvBlob _ _ _ _ (Nat.lt_of_le_of_lt hLen (by decide))
   have hDec : decodeLkmvBlob mv_kissat = kwEvalLkmv (kwBaseNames "mk_bv_unsat" "kissat_unsat_ok")
       kwBaseLevels
-      (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 0 20)
+      (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 20 20)
       { evalWpName := 14, csHead := 28, pins := mvKissatPins } := by
     unfold mv_kissat at hLen ⊢
     exact decodeLkmvBlob_kwEncLkmvBlob _ _ _ _
       (kwBaseNames_ok "mk_bv_unsat" "kissat_unsat_ok" (by decide) (by decide))
       (by decide)
-      (kwBaseExprs_ok "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 0 20
+      (kwBaseExprs_ok "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 20 20
         (by decide) (encodeBytes_lt_pow64_64 hU) (encodeBytes_lt_pow64_64 (by decide))
         (by decide) (by decide) (by decide))
       ⟨by decide, by decide, by decide, by decide, by decide, by decide⟩
@@ -1609,7 +1610,7 @@ theorem mv_kissat_decode_ok :
       ⟨by decide, by decide, by simp [kwBaseExprs], by decide, by decide, hLen⟩
   have hEv : ∃ blob, kwEvalLkmv (kwBaseNames "mk_bv_unsat" "kissat_unsat_ok")
       kwBaseLevels
-      (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 0 20)
+      (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 20 20)
       { evalWpName := 14, csHead := 28, pins := mvKissatPins } = some blob ∧
       blob.evalWpName = some (lkStrName1 "evalNativeBinRc") ∧
       blob.csHead = some (.const (lkStrName1 "NativeBinWp") []) ∧
@@ -1620,7 +1621,7 @@ theorem mv_kissat_decode_ok :
     unfold kwEvalLkmv
     have hG : ((kwBaseNames "mk_bv_unsat" "kissat_unsat_ok").length > 65536 ||
         kwBaseLevels.length > 65536 ||
-        (kwBaseExprs "bv_solve_bytes_buf" pN fN kissatWorkCap 0 20).length > 65536 ||
+        (kwBaseExprs "bv_solve_bytes_buf" pN fN kissatWorkCap 20 20).length > 65536 ||
         mvKissatPins.length == 0 || mvKissatPins.length > 256) = false := by
       simp [kwBaseNames, kwBaseLevels, kwBaseExprs, mvKissatPins]
     simp only [hG, Bool.false_eq_true, ↓reduceIte,

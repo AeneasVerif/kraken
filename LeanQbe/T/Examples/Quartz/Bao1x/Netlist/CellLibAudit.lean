@@ -19,7 +19,8 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.StdCellsSeq
 
 Self-contained, top-to-bottom auditor module for the lowest layer of the Baochip-1x
 silicon-equivalence TCB (`<= std3`, `0` `sorry`, `0` `native_decide`, `0` custom axioms):
-1. **Pinned SHA-256 digests** of `vex-redacted-clean.v`, `Netlist/Cells/tsmc_seq_wrappers.v`
+1. **Pinned SHA-256 digests** of `vex-labeled-redacted-clean.v`,
+   `Netlist/Cells/tsmc_seq_wrappers.v`
    (and negative-control `Netlist/Cells/tsmc_seq_wrappers_vendor_sync.v`),
    `Netlist/StdCells51.lean`, `stdcells_rtl.v`, and `mbdff.v` (verified live by `Sha256Attest`
    and `LiveWholeChip` using LeanQbe's verified x86-64 `sha256HashProc`).
@@ -57,7 +58,7 @@ def sha256_mbdffV                       : String :=
 
 /-- Complete list of all `6` pinned TCB artifact paths and their expected SHA-256 hex digests. -/
 def pinnedArtifactDigests : List (String × String) :=
-  [ ("vex-redacted-clean.v",
+  [ ("vex-labeled-redacted-clean.v",
       sha256_vexRedactedClean)
   , ("LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Cells/tsmc_seq_wrappers.v",
       sha256_tsmcSeqWrappers)

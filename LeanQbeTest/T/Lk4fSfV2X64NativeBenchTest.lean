@@ -164,7 +164,7 @@ private def bsKissatEvilBaWrapper : List UInt8 :=
   let names := kwBaseNames "mk_bv_unsat" "kissat_unsat_ok" ++
     [.str 0 "evilBA", .str 0 "evil_20_eq_10"]
   let baseExprs :=
-    kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 0 20
+    kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 20 20
   let extraExprs : List KwExprEnc :=
     [ .base (.lam 17 2 31), .base (.const 26 []), .base (.litNatBig kissatSatProgNat)
     , .base (.app 85 86), .base (.app 62 87), .base (.app 88 33), .base (.app 89 34)
@@ -172,6 +172,18 @@ private def bsKissatEvilBaWrapper : List UInt8 :=
     , .base (.app 82 92) ]
   kwEncLksfStream names kwBaseLevels (baseExprs ++ extraExprs)
     (kwBasePreludeDecls ++ [.defnDecl 26 [] 8 84 2 1 1, .thmDecl 27 [] 94 95])
+
+private def bsKissatStub0Mismatch : List UInt8 :=
+  mkNativeBinLksfStream "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap
+    "mk_bv_unsat" "kissat_unsat_ok" 0 20
+
+private def bsDefFalseShadow : List UInt8 :=
+  encLksfStream
+    [.anon, .str 0 "False", .str 0 "P", .str 0 "h", .str 0 "boom"]
+    [.zero]
+    [ .sort 0, .bvar 0, .bvar 1, .forallE 3 1 2, .forallE 2 0 3
+    , .const 1 [], .lam 3 1 1, .lam 2 0 6 ]
+    [.defnDecl 1 [] 0 4 2 1 1, .thmDecl 4 [] 5 7]
 
 private def bsFakeNonemptyChoiceFalse : List UInt8 :=
   encLksfStream
@@ -758,6 +770,8 @@ private partial def parseExprStrNatList (e : Lean.Expr) : Lean.CoreM (List (Stri
     , ("exploit_BadAxiomFalse", "std3", false, 0, 10, bsBadAxiomFalse)
     , ("exploit_kissat_sorry", "std3", false, 0, 10, bs_kissat_sorry)
     , ("exploit_evil_ba_wrapper", "std3", false, 0, 10, bsKissatEvilBaWrapper)
+    , ("exploit_stub0_mismatch", "std3", false, 0, 10, bsKissatStub0Mismatch)
+    , ("exploit_def_false_shadow", "std3", false, 0, 10, bsDefFalseShadow)
     , ("exploit_sat_forged", "std3", false, 0, 10, bs_kissat_sat_forged)
     , ("exploit_unpinned", "std3", false, 0, 10, bs_kissat_unpinned)
     , ("exploit_bad_hdr", "std3", false, 0, 10, bs_kissat_bad_hdr)

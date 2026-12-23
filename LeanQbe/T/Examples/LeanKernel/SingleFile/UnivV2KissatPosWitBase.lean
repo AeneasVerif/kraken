@@ -468,9 +468,9 @@ theorem mv_kissat_length_2018 : mv_kissat.length = 2018 := by
   have h32 : ∀ x, (sfPu32 x).length = 4 := fun _ => rfl
   have h64 : ∀ x, (sfPu64 x).length = 8 := fun _ => rfl
   have hDiff : ∀ (pN fN : Nat),
-      ((kwBaseExprs "bv_solve_bytes_buf" pN fN kissatWorkCap 0 20).map
+      ((kwBaseExprs "bv_solve_bytes_buf" pN fN kissatWorkCap 20 20).map
         (fun x => (kwEncExpr x).length)).sum + 10 =
-      ((kwBaseExprs "bv_solve_bytes_buf" 0 0 kissatWorkCap 0 20).map
+      ((kwBaseExprs "bv_solve_bytes_buf" 0 0 kissatWorkCap 20 20).map
         (fun x => (kwEncExpr x).length)).sum +
       (kwEncExpr (.base (.litNatBig pN))).length +
       (kwEncExpr (.base (.litNatBig fN))).length := by
@@ -483,7 +483,7 @@ theorem mv_kissat_length_2018 : mv_kissat.length = 2018 := by
       56 +
       ((kwBaseNames "mk_bv_unsat" "kissat_unsat_ok").map (fun x => (sfEncName x).length)).sum +
       (kwBaseLevels.map (fun x => (sfEncLevel x).length)).sum +
-      ((kwBaseExprs "bv_solve_bytes_buf" 0 0 kissatWorkCap 0 20).map
+      ((kwBaseExprs "bv_solve_bytes_buf" 0 0 kissatWorkCap 20 20).map
         (fun x => (kwEncExpr x).length)).sum +
       (mvKissatPins.map (fun x => (sfEncPin x).length)).sum = 1826 := by
     have hLit0 : (kwEncExpr (.base (.litNatBig 0))).length = 5 := by decide
@@ -555,14 +555,14 @@ theorem mv_kissat_v2_rodata_and_pins :
           _ = (2 ^ 64) ^ 64 := Nat.pow_mul 2 64 64
     have hLenLe : mv_kissat.length ≤ 16777216 := by rw [hlen]; decide
     have hExOk : ∀ (pN fN : Nat), pN < (2 ^ 64) ^ 64 → fN < (2 ^ 64) ^ 64 →
-        (kwBaseExprs "bv_solve_bytes_buf" pN fN kissatWorkCap 0 20).all kwExprEncOkB = true := by
+        (kwBaseExprs "bv_solve_bytes_buf" pN fN kissatWorkCap 20 20).all kwExprEncOkB = true := by
       intro pN fN hp hf
       have h0 :
-          (kwBaseExprs "bv_solve_bytes_buf" 0 0 kissatWorkCap 0 20).all kwExprEncOkB = true := by
+          (kwBaseExprs "bv_solve_bytes_buf" 0 0 kissatWorkCap 20 20).all kwExprEncOkB = true := by
         decide
       have hAll0 := List.all_eq_true.mp h0
       refine List.all_eq_true.mpr fun e he => ?_
-      have hmem0 : e ∈ kwBaseExprs "bv_solve_bytes_buf" 0 0 kissatWorkCap 0 20 ∨
+      have hmem0 : e ∈ kwBaseExprs "bv_solve_bytes_buf" 0 0 kissatWorkCap 20 20 ∨
           e = .base (.litNatBig pN) ∨ e = .base (.litNatBig fN) := by
         unfold kwBaseExprs at he ⊢
         simp only [List.mem_cons, List.not_mem_nil, or_false] at he ⊢
@@ -587,7 +587,7 @@ theorem mv_kissat_v2_rodata_and_pins :
       · exact hBigOk fN hf
     have hDecKw : decodeLkmvBlob mv_kissat =
         kwEvalLkmv (kwBaseNames "mk_bv_unsat" "kissat_unsat_ok") kwBaseLevels
-          (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 0 20)
+          (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 20 20)
           { evalWpName := 14, csHead := 28, pins := mvKissatPins } := by
       unfold mv_kissat at hLenLe ⊢
       exact decodeLkmvBlob_kwEncLkmvBlob _ _ _ _ (by decide) (by decide) (hExOk _ _ h1 h2)

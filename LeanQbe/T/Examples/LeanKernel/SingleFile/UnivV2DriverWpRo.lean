@@ -1039,7 +1039,7 @@ theorem univDecodeModeVBlobPure_mv_kissat :
   have hB0 : kissatUnsatProgNat < (2 ^ 64) ^ 64 := encodeBytes_lt_pow64_64_v2 hU
   have hB1 : kissatFuelNat < (2 ^ 64) ^ 64 := encodeBytes_lt_pow64_64_v2 (by decide)
   have hExOk : (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat
-      kissatWorkCap 0 20).all kwExprEncOkB = true := by
+      kissatWorkCap 20 20).all kwExprEncOkB = true := by
     generalize h1 : kissatUnsatProgNat = pN at hB0 ⊢
     generalize h2 : kissatFuelNat = fN at hB1 ⊢
     simp only [kwBaseExprs, List.all_cons, List.all_nil, kwExprEncOkB, sfExprEncOkB,
@@ -1051,7 +1051,7 @@ theorem univDecodeModeVBlobPure_mv_kissat :
     decide
   have hDec : decodeLkmvBlob mv_kissat = kwEvalLkmv (kwBaseNames "mk_bv_unsat" "kissat_unsat_ok")
       kwBaseLevels
-      (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 0 20)
+      (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 20 20)
       { evalWpName := 14, csHead := 28, pins := mvKissatPins } := by
     unfold mv_kissat at hLen ⊢
     exact decodeLkmvBlob_kwEncLkmvBlob _ _ _ _
@@ -1061,7 +1061,7 @@ theorem univDecodeModeVBlobPure_mv_kissat :
       ⟨by decide, by decide, by simp [kwBaseExprs], by decide, by decide, hLen⟩
   have hEv : ∃ blob, kwEvalLkmv (kwBaseNames "mk_bv_unsat" "kissat_unsat_ok")
       kwBaseLevels
-      (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 0 20)
+      (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 20 20)
       { evalWpName := 14, csHead := 28, pins := mvKissatPins } = some blob ∧
       blob.rslWpName = none ∧
       blob.evalWpName = some (lkStrName1 "evalNativeBinRc") ∧
@@ -1080,7 +1080,7 @@ theorem univDecodeModeVBlobPure_mv_kissat :
     unfold kwEvalLkmv
     have hG : ((kwBaseNames "mk_bv_unsat" "kissat_unsat_ok").length > 65536 ||
         kwBaseLevels.length > 65536 ||
-        (kwBaseExprs "bv_solve_bytes_buf" pN fN kissatWorkCap 0 20).length > 65536 ||
+        (kwBaseExprs "bv_solve_bytes_buf" pN fN kissatWorkCap 20 20).length > 65536 ||
         mvKissatPins.length == 0 || mvKissatPins.length > 256) = false := by
       simp [kwBaseNames, kwBaseLevels, kwBaseExprs, mvKissatPins]
     have hNmEv : sfEvalNamesAux (kwBaseNames "mk_bv_unsat" "kissat_unsat_ok") #[] =
@@ -1181,12 +1181,12 @@ theorem univDecodeModeVBlobPure_mv_kissat :
         sfPu32 (kwBaseNames "mk_bv_unsat" "kissat_unsat_ok").length ++
         sfPu32 kwBaseLevels.length ++
         sfPu32 (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat
-          kissatWorkCap 0 20).length ++
+          kissatWorkCap 20 20).length ++
         sfPu32 mvKissatPins.length ++ sfPu32 0 ++
         (kwBaseNames "mk_bv_unsat" "kissat_unsat_ok").flatMap sfEncName ++
         kwBaseLevels.flatMap sfEncLevel ++
         (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat
-          kissatWorkCap 0 20).flatMap kwEncExpr ++
+          kissatWorkCap 20 20).flatMap kwEncExpr ++
         sfPu32 lkSfNoIdx ++ sfPu32 14 ++ sfPu32 lkSfNoIdx ++ sfPu32 lkSfNoIdx ++
         sfPu32 lkSfNoIdx ++ sfPu32 28 ++ mvKissatPins.flatMap sfEncPin).length + 8 < 2 ^ 64 := by
       have hmv := mv_kissat_length_eq
@@ -1202,7 +1202,7 @@ theorem univDecodeModeVBlobPure_mv_kissat :
     simp only [sfDecU32_pu32 kwBaseLevels.length (by decide),
       Option.some.injEq, Prod.mk.injEq] at h3; rcases h3 with ⟨rfl, rfl⟩
     simp only [sfDecU32_pu32 (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat
-      kissatWorkCap 0 20).length (by simp [kwBaseExprs]),
+      kissatWorkCap 20 20).length (by simp [kwBaseExprs]),
       Option.some.injEq, Prod.mk.injEq] at h4; rcases h4 with ⟨rfl, rfl⟩
     simp only [sfDecU32_pu32 mvKissatPins.length (by decide),
       Option.some.injEq, Prod.mk.injEq] at h5; rcases h5 with ⟨_, rfl⟩
@@ -1250,7 +1250,7 @@ theorem univDecodeModeVBlobPure_mv_kissat :
            , lkStrName1 "b", lkStrName1 "sym", lkStrName1 "b0", lkStrName1 "b1"
            , lkStrName1 "w", lkStrName1 "h", lkStrName1 "u", lkStrName1 "α" ]
           #[.zero, .succ .zero, .param (lkStrName1 "u")]
-          (kwBaseExprs "bv_solve_bytes_buf" pN fN kissatWorkCap 0 20) #[] = some resE →
+          (kwBaseExprs "bv_solve_bytes_buf" pN fN kissatWorkCap 20 20) #[] = some resE →
         ∀ e ∈ resE.toList, ∀ bv, e = .bvar bv → bv < lkExprMaxBvr := by
       intro pN fN resE hres
       rw [show (#[] : Array LkExpr) = Array.mk [] from rfl, kwEvalExprsAux_eq_rev_v2] at hres
@@ -1266,14 +1266,14 @@ theorem univDecodeModeVBlobPure_mv_kissat :
           , lkStrName1 "b", lkStrName1 "sym", lkStrName1 "b0", lkStrName1 "b1"
           , lkStrName1 "w", lkStrName1 "h", lkStrName1 "u", lkStrName1 "α" ]
           [.zero, .succ .zero, .param (lkStrName1 "u")]
-          (kwBaseExprs "bv_solve_bytes_buf" pN fN kissatWorkCap 0 20) 0 []).getD [] := by
+          (kwBaseExprs "bv_solve_bytes_buf" pN fN kissatWorkCap 20 20) 0 []).getD [] := by
         rw [hrev]; rfl
       have hall : rev.all exprBvarOkB = true := by rw [hrevEq]; rfl
       intro e he
       exact exprBvarOkB_imp (List.all_eq_true.mp hall e (by simpa using he))
     cases hEvE : kwEvalExprsAux _ _
         (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat
-          kissatWorkCap 0 20) #[] with
+          kissatWorkCap 20 20) #[] with
     | none => rw [hEvE] at he; cases he
     | some resE =>
       rw [hEvE, Option.map_some, Option.some.injEq, Prod.mk.injEq] at he

@@ -477,6 +477,7 @@ public import LeanQbe.T.Examples.Cec.Netlist.ClockTrace
 public import LeanQbe.T.Examples.Cec.Netlist.ClockTraceProofs
 public import LeanQbe.T.Examples.Cec.Netlist.Hier
 public import LeanQbe.T.Examples.Cec.Netlist.HierCore
+public import LeanQbe.T.Examples.Cec.Netlist.LatchPhaseReduction
 public import LeanQbe.T.Examples.Cec.Netlist.Lower
 public import LeanQbe.T.Examples.Cec.Netlist.MulCutAigBridge
 public import LeanQbe.T.Examples.Cec.Netlist.NativeWitnessEmit
@@ -1261,6 +1262,7 @@ public import LeanQbe.T.Examples.Native.AriscaWasmShippedDet
 public import LeanQbe.T.Examples.Native.BvDecideUnitsDet
 public import LeanQbe.T.Examples.Native.BvSolve
 public import LeanQbe.T.Examples.Native.BvSolveInKernelBridge
+public import LeanQbe.T.Examples.Native.BvSolveInKernelTrig4
 public import LeanQbe.T.Examples.Native.BvWordsEncode
 public import LeanQbe.T.Examples.Native.CecCircuit
 public import LeanQbe.T.Examples.Native.CecFrontDoorProc
