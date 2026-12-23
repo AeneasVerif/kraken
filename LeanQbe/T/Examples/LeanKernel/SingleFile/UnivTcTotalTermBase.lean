@@ -83,7 +83,9 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicRuntimeWpBase (LkExprEmpt
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpInv
   (SfTcDyn SfTcCaches SfMapState SfPsetState SfMapSemOk SfPsetSemOk lkEnvLiveMemVer)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpBase
-  (rcUnit sfTcCachesMapRc SfMapState01 SfPsetState01 lkEnvLiveMemVerCov lkEnvLiveMemVerCov_mono_on)
+  (rcUnit sfTcCachesMapRc sfPsetSlotRc SfMapState01 SfPsetState01 SfMapSlabWf SfPsetSlabWf
+   SfCachesSlabRcWf sfCachesSlabRcWf_empty sfCachesSlabRcWf_of_bufLive_empty
+   sfCachesSlabRcWf_pin_mono lkEnvLiveMemVerCov lkEnvLiveMemVerCov_mono_on)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpBase
   (LkRcInv rcAdd1 rcFull rcSupp rc_le_add1 rcSupp_sub_add1 rcAdd1_self_pos
    LkHeapMpzWf heapReach_mono_root heapReach_of_heapLeOn u64VecMem bufA bufF BufTok
@@ -293,7 +295,8 @@ theorem liveLctxMemSafe_liveObjAtH {H : LkHeapMap} {p : BitVec 64}
   ∃ kE vE, LiveExprIn H k kE ∧ LiveExprIn H v vE
 
 /-- Pure structural cache well-formedness of all `7` `SfTcCaches` tables (`5` `LkExprMap`s +
-`2` `LkExprPairSet`s) with ZERO semantic CIC typing! -/
+`2` `LkExprPairSet`s) with power-of-two capacity, exact slab `allocCap`, and exact `pDefEq`/
+`pFail` per-slot RC ownership (`SfCachesSlabRcWf`), ZERO semantic CIC typing! -/
 @[expose] def SfMemSafeCachesWf (H : LkHeapMap) (R_pin : BitVec 64 → Nat)
     (cs : SfTcCaches) : Prop :=
   cs.mInfer.Wf ∧ SfMapState01 cs.mInfer.es ∧ SfMapSemOk (SfMemSafePairOk H) cs.mInfer.es ∧
@@ -307,7 +310,25 @@ theorem liveLctxMemSafe_liveObjAtH {H : LkHeapMap} {p : BitVec 64}
       HeapReach H (rcSupp R_pin) e.a ∧ HeapReach H (rcSupp R_pin) e.b) ∧
   cs.pFail.Wf ∧ SfPsetState01 cs.pFail.es ∧ SfPsetSemOk (SfMemSafePairOk H) cs.pFail.es ∧
     (∀ e ∈ cs.pFail.es, e.state ≠ 0#64 →
-      HeapReach H (rcSupp R_pin) e.a ∧ HeapReach H (rcSupp R_pin) e.b)
+      HeapReach H (rcSupp R_pin) e.a ∧ HeapReach H (rcSupp R_pin) e.b) ∧
+  SfCachesSlabRcWf R_pin cs
+
+theorem sfMemSafeCachesWf_empty (H : LkHeapMap) (R_pin : BitVec 64 → Nat) :
+    let em : SfMapState := ⟨0#64, 0#64, 0#64, [], 0⟩
+    let ep : SfPsetState := ⟨0#64, 0#64, 0#64, [], 0⟩
+    SfMemSafeCachesWf H R_pin ⟨em, em, em, em, em, ep, ep⟩ := by
+  have hm : (⟨0#64, 0#64, 0#64, [], 0⟩ : SfMapState).Wf :=
+    ⟨Nat.le_refl _, ⟨fun _ => rfl, fun _ => rfl⟩, fun _ => rfl, fun h => absurd rfl h⟩
+  have hp : (⟨0#64, 0#64, 0#64, [], 0⟩ : SfPsetState).Wf :=
+    ⟨Nat.le_refl _, ⟨fun _ => rfl, fun _ => rfl⟩, fun _ => rfl, fun h => absurd rfl h⟩
+  exact ⟨hm, (fun _ h => nomatch h), (fun _ h _ => nomatch h),
+    hm, (fun _ h => nomatch h), (fun _ h _ => nomatch h),
+    hm, (fun _ h => nomatch h), (fun _ h _ => nomatch h),
+    hm, (fun _ h => nomatch h), (fun _ h _ => nomatch h),
+    hm, (fun _ h => nomatch h), (fun _ h _ => nomatch h),
+    hp, (fun _ h => nomatch h), (fun _ h _ => nomatch h), (fun _ h _ => nomatch h),
+    hp, (fun _ h => nomatch h), (fun _ h _ => nomatch h), (fun _ h _ => nomatch h),
+    sfCachesSlabRcWf_empty rfl rfl rfl rfl rfl rfl rfl rfl rfl⟩
 
 private theorem cell64_mem_base_ms {a v : BitVec 64} {m : Mem 64} (hc : cell64 a v m) : a ∈ m := by
   have h1 : m = (scalarToBytes i64 v).At a := hc.symm
@@ -374,7 +395,7 @@ theorem sfMemSafeCachesWf_mono_on {H H' : LkHeapMap} {R_pin : BitVec 64 → Nat}
              heapReach_of_heapLeOn ⟨hPinFp.2, hPinFp.1⟩ hlePin
                (fun _ h => TwoZoneReach.root h) _ hRb⟩
   rcases hwf with ⟨w1, s1, m1, w2, s2, m2, w3, s3, m3, w4, s4, m4, w5, s5, m5,
-    w6, s6, m6, c6, w7, s7, m7, c7⟩
+    w6, s6, m6, c6, w7, s7, m7, c7, hSlab⟩
   obtain ⟨m6', c6'⟩ := hPset c6 m6
   obtain ⟨m7', c7'⟩ := hPset c7 m7
   exact ⟨w1, s1, hMap (fun q => by unfold sfTcCachesMapRc; omega) m1,
@@ -382,12 +403,12 @@ theorem sfMemSafeCachesWf_mono_on {H H' : LkHeapMap} {R_pin : BitVec 64 → Nat}
     w3, s3, hMap (fun q => by unfold sfTcCachesMapRc; omega) m3,
     w4, s4, hMap (fun q => by unfold sfTcCachesMapRc; omega) m4,
     w5, s5, hMap (fun q => by unfold sfTcCachesMapRc; omega) m5,
-    w6, s6, m6', c6', w7, s7, m7', c7'⟩
+    w6, s6, m6', c6', w7, s7, m7', c7', hSlab⟩
 
 theorem sfMemSafeCachesWf_extFramed {H : LkHeapMap} {R_pin : BitVec 64 → Nat}
     {st : BitVec 64} {cs : SfTcCaches} (hwf : SfMemSafeCachesWf H R_pin cs) :
     LkExtFramed cs.bufLive (cs.mem st) := by
-  rcases hwf with ⟨w1, _, _, w2, _, _, w3, _, _, w4, _, _, w5, _, _, w6, _, _, _, w7, _, _, _⟩
+  rcases hwf with ⟨w1, _, _, w2, _, _, w3, _, _, w4, _, _, w5, _, _, w6, _, _, _, w7, _, _, _, _⟩
   have hM : ∀ (ms : SfMapState) (a : BitVec 64), ms.Wf → ms.entries ≠ 0#64 →
       ∀ m, ms.mem a m → ms.entries ∈ m := fun ms a hw hne _ hm => by
     unfold SfMapState.mem lkExprMapBufFoot at hm; rw [ite_eq_right hne] at hm
@@ -625,6 +646,10 @@ structure SfTcMemSafeCfg where
   mGe : M = 0 ∨ 2 ^ 64 ≤ M
   recArityLt : ∀ nm rv, lkenv.find? nm = some (.recInfo rv) →
     rv.numParams + rv.numMotives + rv.numMinors + rv.numIndices < 2 ^ 64
+  envMemPin : Mem 64 → Prop := fun _ => True
+  heapEnvPin : LkHeapMap → Prop := fun _ => True
+  heapEnvPin_mono : ∀ {H0 H1}, LkHeapLeOn (HeapReach H0 (rcSupp R_env)) H0 H1 →
+    heapEnvPin H0 → heapEnvPin H1 := by intro _ _ _ h; exact h
 
 /-- Pure AST head of an application spine (`lk_expr_get_app_fn` denotation). -/
 @[expose] def lkExprGetAppFn : LkExpr → LkExpr
@@ -2462,5 +2487,6 @@ end
 #assert_std3 msInferObjVecPush
 #assert_std3 msWhnfFindCinfo
 #assert_std3 msWhnfNameEq
+#assert_std3 sfMemSafeCachesWf_empty
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcTotalTermBase

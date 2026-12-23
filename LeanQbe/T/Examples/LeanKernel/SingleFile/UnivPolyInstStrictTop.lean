@@ -388,7 +388,7 @@ private theorem sfUnifiedExtraSpecs_nodup_p (Ψ : CodeSpecEnv) :
       , "lk_expr_map_rehash", "lk_expr_map_insert", "lk_expr_map_find"
       , "lk_expr_pset_contains_ordered", "lk_expr_pset_contains", "lk_expr_pset_insert"
       , "lk_tc_unfold_definition_core", "lk_tc_unfold_definition"
-      , "lk_sf_tc_unfold_app_spine", "lk_sf_tc_unfold_definition" ] := rfl
+      , "lk_sf_tc_unfold_app_spine", "lk_expr_pset_rehash", "lk_sf_tc_unfold_definition" ] := rfl
   rw [hEq]; decide
 
 private theorem sfAlgExprExtraSpecs_nodup_p :

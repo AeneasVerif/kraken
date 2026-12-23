@@ -1009,7 +1009,7 @@ theorem sfFullCompiledTcEnv_codeSpec_mono {Ψ₁ Ψ₂ : CodeSpecEnv} (hLe : Cod
   have hUniEx : EnvSub (Env.ofTable (sfUnifiedExtraSpecs Ψ₁))
       (Env.ofTable (sfUnifiedExtraSpecs Ψ₂)) := by
     apply ofTable_mono_pointwise; dsimp only [sfUnifiedExtraSpecs]
-    iterate 13 apply ofTable_entry_same
+    iterate 14 apply ofTable_entry_same
     refine ListRel.cons ⟨rfl, rfl, rfl, rfl, fun _ _ _ _ _ X h =>
       lkSfTcUnfoldDefinitionSpec_accel_mono (fun _ _ _ _ ha =>
         lkTcAccelDispatchSpec_codeSpec_mono hLe ha) (X := X) h⟩ .nil

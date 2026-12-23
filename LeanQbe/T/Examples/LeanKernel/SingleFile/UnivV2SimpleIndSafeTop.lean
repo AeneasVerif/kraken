@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndSafeBuildR
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndSafeDeclRec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcBudgetStepMemSafeTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSafeSnapTcTotalBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCacheExitSafe
 import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj2
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
@@ -38,14 +39,16 @@ meta import LeanQbe.T.Native.Std3Guard
    - `v2PlainTc5_budgetApi_5entries_uncond`: unconditionally invokes ALL `5` real compiled C0 TC
      entry points (`lk_tc_whnf`, `lk_tc_infer`, `lk_tc_check`, `lk_tc_ensure_sort`,
      `lk_tc_is_def_eq`) in `semL2 Γ₀` via `sfMpzBoundLe_budgetApi_plain_7entries_rawExt`.
+   - `v2Mr128CacheExitBridge_holds`: unconditionally proves the fixed `v2Mr128CacheExitBridge`
+     from strengthened `SfMemSafeCachesWf` (`SfCachesSlabRcWf`) via
+     `sfMemSafeCachesWf_to_lkDecodeTc` (`0` cache-exit hypotheses!).
    - `v2PlainTc5SafeEx_of_budgetApi`: wires MR 128's `sfMpzBoundLe_budgetApi_plain_7entries_rawExt`
-     directly into `v2PlainTc5SafeEx (semL2 Γ₀) rt pool`, parameterized by the plain `Prop`
-     post-call cache-table bridge `hExit : v2Mr128CacheExitBridge rt pool` (`0` open structures).
+     directly into `v2PlainTc5SafeEx (semL2 Γ₀) rt pool` with **ZERO** cache-exit hypotheses!
 3. **Top-Level Total Memory Safety (`lk_sf_v2_ad_add_inductive_total_safe`):**
    Wires ALL `32` functions of `lkSfV2SimpleIndMod` inside `sfV2SimpleIndEnv` over MR 128's
    `sfMpzBoundLe_budgetApi_plain_7entries_rawExt` (`M = 0`, `fuel = 128`, `XPost := False`,
-   `0` leaks), parameterized by plain `Prop` hypotheses `hExit : v2Mr128CacheExitBridge rt pool`
-   and `hExt : v2SimpleIndL12ExternsOk ...` (ZERO open hypothesis structures!). -/
+   `0` leaks), parameterized ONLY by `hExt : v2SimpleIndL12ExternsOk ...` (ZERO cache-exit
+   bridge hypotheses and ZERO open hypothesis structures!). -/
 
 set_option autoImplicit false
 set_option framecalc.check true
@@ -87,6 +90,7 @@ open UnivTcBudgetStepMemSafeBase (tcMemSafeDagConst lkTcFullRecMod_fns_sub_lkSfT
 open UnivTcBudgetStepMemSafeTop (sfMpzBoundLe_budgetApi_plain_7entries_rawExt)
 open UnivSafeSnapTcTotalBase (lkDecodeTcCacheBufs lkDecodeTcToSfCaches
   sfSafeTcInv_to_sfTcCaches sfSafeEnvInv_to_lkEnvLiveMemVerCov)
+open UnivTcCacheExitBase UnivTcCacheExitSafe
 open UnivV2SimpleIndSafeState UnivV2SimpleIndSafeSpecs UnivV2SimpleIndSafeBase
 open UnivV2SimpleIndSafeTcAdapters UnivV2SimpleIndSafeStOps UnivV2SimpleIndSafePos
 open UnivV2SimpleIndSafeChecksBase UnivV2SimpleIndSafeChecks1 UnivV2SimpleIndSafeL1
@@ -477,11 +481,55 @@ private theorem v2_top_ext_l12 {ro : RoState} {Ψ : CodeSpecEnv} {Γ : Env} {f :
 /-! ## 2. Direct MR 128 `sfMpzBoundLe_budgetApi_plain_7entries_rawExt` Bridge (`M = 0`,
   `fuel ≤ 128`) -/
 
+/-- Fixed base raw-allocation address predicate for `v2PlainTc5SafeEx` (`tcRaw`, `stRaw`, `envRaw`,
+and non-null `envData.es`). -/
+@[expose] def v2Mr128IsBase (tcRaw stRaw envRaw : BitVec 64) (envData : LkDecodeEnvData)
+    (q : BitVec 64) : Prop :=
+  q = tcRaw ∨ q = stRaw ∨ q = envRaw ∨ (envData.es ≠ 0#64 ∧ q = envData.es)
+
+/-- Fixed base `AllocMap` slice (`v2Mr128IsBase`) extracted from `ext`. -/
+@[expose] noncomputable def v2Mr128RawBase (ext : AllocMap) (tcRaw stRaw envRaw : BitVec 64)
+    (envData : LkDecodeEnvData) : AllocMap := by
+  classical exact fun q => if v2Mr128IsBase tcRaw stRaw envRaw envData q then ext q else none
+
+/-- Caller outer-frame `AllocMap` slice (`ext` minus `v2Mr128IsBase` and `v2TcCacheBufs td`). -/
+@[expose] noncomputable def v2Mr128Aext (ext : AllocMap) (tcRaw stRaw envRaw : BitVec 64)
+    (envData : LkDecodeEnvData) (td : LkDecodeTcStateData) : AllocMap := by
+  classical
+  exact fun q =>
+    if v2Mr128IsBase tcRaw stRaw envRaw envData q ∨ (v2TcCacheBufs td q).isSome then none else ext q
+
+/-- External resource invariant pinning `(F_slack ⋆ Eq mEnvSlk ⋆ F)` and `v2Mr128Aext` across a
+`sfMpzBoundLe_budgetApi_plain_7entries_rawExt` TC call. -/
+@[expose] def v2Mr128ExtInv (ext : AllocMap) (tcRaw stRaw envRaw : BitVec 64)
+    (envData : LkDecodeEnvData) (td : LkDecodeTcStateData) (mEnvSlk : Mem 64)
+    (F_slack F : Mem 64 → Prop) :
+    LkHeapMap → (BitVec 64 → Nat) → AllocMap → Mem 64 → Prop :=
+  fun _ R_ext A_ext' mExt =>
+    R_ext = (fun _ => 0) ∧ A_ext' = v2Mr128Aext ext tcRaw stRaw envRaw envData td ∧
+    (F_slack ⋆ Eq mEnvSlk ⋆ F) mExt
+
+/-- Honest MR 128 entry-to-exit pinning relation tying `(cfg, rawBase, extInv)` to the caller's
+`(F_slack, F, envData, td, H, ext)`. -/
+@[expose] def v2Mr128BridgePin (H : LkHeapMap) (ext : AllocMap)
+    (tcRaw stRaw envRaw : BitVec 64) (envData : LkDecodeEnvData) (td : LkDecodeTcStateData)
+    (rest : Bag) (F_slack F : Mem 64 → Prop) (cfg : SfTcMemSafeCfg) (rawBase : AllocMap)
+    (extInv : LkHeapMap → (BitVec 64 → Nat) → AllocMap → Mem 64 → Prop) : Prop :=
+  rawBase = v2Mr128RawBase ext tcRaw stRaw envRaw envData ∧
+  cfg.heapEnvPin =
+    (fun H1 => LkHeapLeOn (HeapReach H (rcSupp (bagAdd envData.bag rest))) H H1) ∧
+  ∃ mEnv0 mEnvSlk mEnvAll,
+    cfg.envMemPin = Eq mEnv0 ∧
+    extInv = v2Mr128ExtInv ext tcRaw stRaw envRaw envData td mEnvSlk F_slack F ∧
+    mEnv0.union mEnvSlk = mEnvAll ∧ mEnv0.inter mEnvSlk = ∅ ∧
+    envData.mem (H, ext) envRaw mEnvAll ∧
+    (∀ q, (∀ mF, F mF → q ∈ mF) → v2TcCacheBufs td q = none)
+
 /-- **Unconditional MR 128 Entry Bridge (`v2PlainTc5_enter_rawExt`):**
 converts ANY `v2PlainTc5SafeEx` pre-state (`sfSafeEnvInv`, `sfSafeTcInv`, `v2HeapInv`,
 `v2ExtFramedSplit`) into MR 128's `SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv` at
-`M = 0`, `hooks = 0#64`, `fuel ≤ 128`, with unconditional `extMono`, `extFramed`, and
-`RawBaseFramedIn`! -/
+`M = 0`, `hooks = 0#64`, `fuel ≤ 128`, with unconditional `extMono`, `extFramed`,
+`RawBaseFramedIn`, and `v2Mr128BridgePin`! -/
 theorem v2PlainTc5_enter_rawExt
     {rt pool envRaw stRaw tcRaw lh ln mrd fuel : BitVec 64} {safety : BitVec 32}
     {H : LkHeapMap} {ext : AllocMap} {envData : LkDecodeEnvData} {td : LkDecodeTcStateData}
@@ -505,6 +553,7 @@ theorem v2PlainTc5_enter_rawExt
       cfg.envP = envRaw ∧ cfg.envVer = envData.ver ∧ cfg.hooks = 0#64 ∧
       cfg.defSafety = safety ∧ cfg.natMax = (128#64 * 1024#64 * 1024#64) ∧
       cfg.M = 0 ∧ cfg.R_env = bagAdd envData.bag rest ∧ cfg.lkenv = lkenv ∧
+      v2Mr128BridgePin H ext tcRaw stRaw envRaw envData td rest F_slack F cfg rawBase extInv ∧
       (∀ {H0 H1 R0 A0 m0}, LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H1 →
         extInv H0 R0 A0 m0 → extInv H1 R0 A0 m0) ∧
       (∀ {H0 R0 A0 m0}, extInv H0 R0 A0 m0 → LkExtFramed A0 (Eq m0)) ∧
@@ -535,28 +584,33 @@ theorem v2PlainTc5_enter_rawExt
       hooks := 0#64, defSafety := safety, natMax := 128#64 * 1024#64 * 1024#64, M := 0,
       R_env := bagAdd envData.bag rest, lkenv := lkenv,
       tc8Ne := htc8Ne, rtNe := hrtNe, envPNe := hEnv.1,
-      natMaxLt := by decide, mGe := Or.inl rfl, recArityLt := hRecAr }
+      natMaxLt := by decide, mGe := Or.inl rfl, recArityLt := hRecAr,
+      envMemPin := Eq mEnv,
+      heapEnvPin := fun H1 => LkHeapLeOn (HeapReach H (rcSupp (bagAdd envData.bag rest))) H H1,
+      heapEnvPin_mono := fun hle h0 => lkHeapLeOn_reach_trans h0 hle }
   let cs := lkDecodeTcToSfCaches td
   let R_pin := bagAdd td.s0.bag td.s1.bag
-  let isBase : BitVec 64 → Prop :=
-    fun q => q = tcRaw ∨ q = stRaw ∨ q = envRaw ∨ (envData.es ≠ 0#64 ∧ q = envData.es)
-  let rawBase : AllocMap := by
-    classical exact fun q => if isBase q then ext q else none
-  let A_ext : AllocMap := by
-    classical exact fun q => if isBase q ∨ (v2TcCacheBufs td q).isSome then none else ext q
-  let envSlackP : Mem 64 → Prop :=
-    if envData.es = 0#64 then emp
-    else match envData.tokEs with
-         | some allocSz => lkDecodeModel.rawSlack envData.es (envData.cap.toNat * 32) allocSz
-         | none => fun _ => False
+  let isBase : BitVec 64 → Prop := v2Mr128IsBase tcRaw stRaw envRaw envData
+  let rawBase : AllocMap := v2Mr128RawBase ext tcRaw stRaw envRaw envData
+  let A_ext : AllocMap := v2Mr128Aext ext tcRaw stRaw envRaw envData td
   let extInv : LkHeapMap → (BitVec 64 → Nat) → AllocMap → Mem 64 → Prop :=
-    fun _ R_ext A_ext' mExt =>
-      R_ext = (fun _ => 0) ∧ A_ext' = A_ext ∧ (F_slack ⋆ envSlackP ⋆ F) mExt
+    v2Mr128ExtInv ext tcRaw stRaw envRaw envData td mEnvSlk F_slack F
   have hEnvMem := v2_top_env_rawBase_mem hEnv hmEnvAll huE hdE hmEnv hmEnvSlk
+  have hFDisjBuf : ∀ q, (∀ mF, F mF → q ∈ mF) → v2TcCacheBufs td q = none := fun q hqF => by
+    cases hcb : v2TcCacheBufs td q with
+    | none => rfl
+    | some c =>
+      exfalso
+      have hqTd : q ∈ mTd := v2_cacheBufs_mem_td hcb hmTd
+      have hqSF : q ∈ mSF := sep_mem_of_left (by fperm hmSF : (F ⋆ F_slack) mSF) hqF
+      have hqR2 : q ∈ mRest2 := by
+        rw [← hu3, ExtHashMap.union_eq, ExtHashMap.mem_union_iff]; exact Or.inr hqSF
+      exact sep_disjoint_mem_ne (sep_iff.mpr ⟨mTd, mRest2, rfl, hd2, rfl, rfl⟩)
+        (fun _ h => h ▸ hqTd) (fun _ h => h ▸ hqR2) rfl
   have hRawFramed : RawBaseFramedIn cfg rawBase mEnv := by
     intro q c hq
     have hq' : isBase q ∧ ext q = some c := by
-      dsimp only [rawBase] at hq; split at hq; exact ⟨‹_›, hq⟩; cases hq
+      dsimp only [rawBase, v2Mr128RawBase] at hq; split at hq; exact ⟨‹_›, hq⟩; cases hq
     rcases hq'.1 with rfl | rfl | rfl | ⟨hne, rfl⟩
     · left; intro dyn' ngP ngI m0 hm0
       exact sep_mem_of_left (by
@@ -571,7 +625,7 @@ theorem v2PlainTc5_enter_rawExt
   have hAextInF : ∀ q c, A_ext q = some c → (∀ mF, F mF → q ∈ mF) ∧ ext q = some c := by
     intro q c hq
     have ⟨hnot, hextq⟩ : ¬(isBase q ∨ (v2TcCacheBufs td q).isSome) ∧ ext q = some c := by
-      dsimp only [A_ext] at hq; split at hq; cases hq; exact ⟨‹_›, hq⟩
+      dsimp only [A_ext, v2Mr128Aext] at hq; split at hq; cases hq; exact ⟨‹_›, hq⟩
     refine ⟨?_, hextq⟩
     rcases hSplit q c hextq with ⟨_, rfl⟩ | rfl | rfl | ⟨hne, rfl⟩ | hbuf | hF
     · exact absurd (Or.inl (Or.inl rfl)) hnot
@@ -600,7 +654,7 @@ theorem v2PlainTc5_enter_rawExt
           rw [v2_top_cacheBufs_eq, ← hBufEq]; exact hcs
         have hqBuf : q ∈ mTd := v2_cacheBufs_mem_td hcb hmTd
         have hqIsBase : isBase q := by
-          dsimp only [rawBase] at hrc0; split at hrc0; assumption; cases hrc0
+          dsimp only [rawBase, v2Mr128RawBase] at hrc0; split at hrc0; assumption; cases hrc0
         rcases hqIsBase with hEq | hEq | hEq | ⟨hne, hEq⟩
         · have hqTc : q ∈ mTc := by
             rw [hEq]
@@ -635,13 +689,13 @@ theorem v2PlainTc5_enter_rawExt
           exact sep_disjoint_mem_ne (sep_iff.mpr ⟨mTd, mRest2, rfl, hd2, rfl, rfl⟩)
             (fun _ h => h ▸ hqBuf) (fun _ h => h ▸ hqR2) rfl
   have hBaseDisjExt : ∀ q, rawBase q = none ∨ A_ext q = none := fun q => by
-    dsimp only [rawBase, A_ext]
+    dsimp only [rawBase, A_ext, v2Mr128RawBase, v2Mr128Aext]
     by_cases hb : isBase q
     · right; rw [ite_eq_left (Or.inl hb)]
     · left; rw [ite_eq_right hb]
   have hExtDisjBuf : ∀ q, A_ext q = none ∨ cs.bufLive q = none := fun q => by
     by_cases hbuf : (v2TcCacheBufs td q).isSome
-    · left; dsimp only [A_ext]; rw [ite_eq_left (Or.inr hbuf)]
+    · left; dsimp only [A_ext, v2Mr128Aext]; rw [ite_eq_left (Or.inr hbuf)]
     · right; rw [hBufEq, ← v2_top_cacheBufs_eq]
       cases h : v2TcCacheBufs td q with | none => rfl | some _ => simp [h] at hbuf
   have hUnionEq : allocMapUnion (allocMapUnion rawBase (allocMapUnion A_ext cs.bufLive))
@@ -650,20 +704,20 @@ theorem v2PlainTc5_enter_rawExt
     simp only [allocMapUnion, AllocMap.empty]
     cases hrb : rawBase q with
     | some c =>
-      dsimp only [rawBase] at hrb; split at hrb; exact hrb.symm; cases hrb
+      dsimp only [rawBase, v2Mr128RawBase] at hrb; split at hrb; exact hrb.symm; cases hrb
     | none =>
       cases hae : A_ext q with
       | some c =>
-        dsimp only [A_ext] at hae; split at hae; cases hae; exact hae.symm
+        dsimp only [A_ext, v2Mr128Aext] at hae; split at hae; cases hae; exact hae.symm
       | none =>
         cases hcb : cs.bufLive q with
         | some c => exact (hBufSub q c hcb).symm
         | none =>
           by_cases hb : isBase q
-          · dsimp only [rawBase] at hrb; rw [ite_eq_left hb] at hrb; exact hrb.symm
+          · dsimp only [rawBase, v2Mr128RawBase] at hrb; rw [ite_eq_left hb] at hrb; exact hrb.symm
           · have hnotb : (v2TcCacheBufs td q).isSome = false := by
               rw [v2_top_cacheBufs_eq, ← hBufEq, hcb]; rfl
-            dsimp only [A_ext] at hae
+            dsimp only [A_ext, v2Mr128Aext] at hae
             rw [ite_eq_right (by
               rintro (h1 | h2); exact hb h1; simp [hnotb] at h2)] at hae
             exact hae.symm
@@ -687,9 +741,8 @@ theorem v2PlainTc5_enter_rawExt
     rw [hdiag0, ← hcsEq, ← hLhEq]; omega
   obtain ⟨pfxNm, hPfxDen⟩ := hTc.2.2.1
   have hDisjSlkEnv : mEnvSlk.inter mSF = ∅ := (v2_top_disj_union_left (huE.symm ▸ hd3)).2
-  have hmEnvSlk' : envSlackP mEnvSlk := hmEnvSlk
-  have hmExtAll : (F_slack ⋆ envSlackP ⋆ F) (mEnvSlk.union mSF) := by
-    have h1 := sep_iff.mpr ⟨mEnvSlk, mSF, rfl, hDisjSlkEnv, hmEnvSlk', hmSF⟩
+  have hmExtAll : (F_slack ⋆ Eq mEnvSlk ⋆ F) (mEnvSlk.union mSF) := by
+    have h1 := sep_iff.mpr ⟨mEnvSlk, mSF, rfl, hDisjSlkEnv, rfl, hmSF⟩
     fperm h1
   have hTcEq : lkTypeCheckerMem cfg.tc cfg.st dyn.head dyn.numIdx cfg.pool cfg.defSafety
       dyn.er dyn.lpP dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad
@@ -723,11 +776,12 @@ theorem v2PlainTc5_enter_rawExt
         by ext k a; simp [ExtHashMap.inter_eq], hmEmp, rfl⟩
     fperm hEmp
   exact ⟨lkenv, cfg, rawBase, extInv, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    ⟨rfl, rfl, mEnv, mEnvSlk, mEnvAll, rfl, rfl, huE, hdE, hmEnvAll, hFDisjBuf⟩,
     (fun _ h => h), (fun {H0 R0 A0 m0} h => @hExtFramed H0 R0 A0 m0 h),
     H_sub,
     ⟨∅, mEnvSlk.union mSF, mEnv, H, dyn, cs, R_pin, fun _ => 0, A_ext, td.ngPfx, td.ngIdx,
      pfxNm, lctxNodes, emp_iff.mpr rfl, allocFramedIn_empty ∅, lkExtFramed_empty _,
-     ⟨rfl, rfl, hmExtAll⟩, hmEnv, hRawFramed,
+     ⟨rfl, rfl, hmExtAll⟩, ⟨hmEnv, rfl, LkHeapLeOn.refl _ H⟩, hRawFramed,
      hRtotEq.symm ▸ v2HeapInv_strictSub hInv,
      hBaseDisjExt, hBaseDisjBuf, hExtDisjBuf, fun _ => Or.inr rfl,
      hwfH, hndH, hmdH, hmpzWfH, hmpzLeH, hcsSzH,
@@ -770,6 +824,7 @@ theorem v2PlainTc5_budgetApi_5entries_uncond
       cfg.tc = tcRaw ∧ cfg.st = stRaw ∧ cfg.rt = rt ∧ cfg.pool = pool ∧
       cfg.envP = envRaw ∧ cfg.envVer = envData.ver ∧ cfg.hooks = 0#64 ∧
       cfg.M = 0 ∧ cfg.R_env = bagAdd envData.bag rest ∧ cfg.lkenv = lkenv ∧
+      v2Mr128BridgePin H ext tcRaw stRaw envRaw envData td rest F_slack F cfg rawBase extInv ∧
       invMs H_clean (fun _ => 0) AllocMap.empty emp lctxNodes.length fuel.toNat m ∧
       (∀ {e : BitVec 64} {eE : LkExpr} {Q : Post [i64]},
         LiveExprIn H e eE → HeapReach H (fun q => 0 < bagAdd envData.bag rest q) e →
@@ -812,7 +867,7 @@ theorem v2PlainTc5_budgetApi_5entries_uncond
         semL2 Γ₀ "lk_tc_is_def_eq" [i64, i64, i64] [i32] (tcRaw, t, s, ()) m Q
           (fun _ _ _ _ => False)) := by
   obtain ⟨lkenv, cfg, rawBase, extInv, htc, hst, hrt, hpl, henv, hvr, hhk, _, _, hM, hRenv, hlk,
-    hExtMono, hExtFr, hInvC⟩ :=
+    hPin, hExtMono, hExtFr, hInvC⟩ :=
     v2PlainTc5_enter_rawExt hrtNe htc8Ne hEnv hTc hVer hAr hNg hLctx hInv hSplit hm
   have h7 := sfMpzBoundLe_budgetApi_plain_7entries_rawExt api cfg rawBase extInv
     (fun hle h => hExtMono hle h) (fun h => hExtFr h) Ψ hhk hΓ₀ (fl := 128) (hM ▸ hB)
@@ -845,7 +900,8 @@ theorem v2PlainTc5_budgetApi_5entries_uncond
       LiveLpsIn (lkHeapMaskTwoZone H_sub) x lps := fun hl hr =>
     liveLpsIn_mask_iff.mpr
       (liveLpsIn_mono_on hLePart v2Step (hReachLift hr) hl)
-  refine ⟨lkenv, cfg, rawBase, extInv, htc, hst, hrt, hpl, henv, hvr, hhk, hM, hRenv, hlk, hInvC,
+  refine ⟨lkenv, cfg, rawBase, extInv, htc, hst, hrt, hpl, henv, hvr, hhk, hM, hRenv, hlk, hPin,
+    hInvC,
     (fun he hr hQ => htc ▸ h7.2.2.2.2.1 hflLe hInvC (hExprLift he hr) (hReachMask hr) hQ),
     (fun he hr hQ => htc ▸ h7.2.2.2.2.2.1 hflLe hInvC (hExprLift he hr) (hReachMask hr)
       (fun r H' m' hst hm' hr' =>
@@ -862,10 +918,10 @@ theorem v2PlainTc5_budgetApi_5entries_uncond
     (fun ht hrt' hs hrs hQ => htc ▸ h7.2.2.2.1 hflLe hInvC
       (hExprLift ht hrt') (hReachMask hrt') (hExprLift hs hrs) (hReachMask hrs) hQ)⟩
 
-/-- Plain `Prop` post-call MR 128 cache-table strengthening contract converting any post-state
-of `SfTcMemSafeInvAtMemReachCleanEx` back to `v2PlainTc5SafeEx`'s `LkDecodeTcStateData` post-state
-(encapsulates ONLY the 3 fields not tracked by MR 128's `SfMemSafeCachesWf`: power-of-two capacity,
-slab `allocCap`, and `bagOfExprPsetSlots ≤ R_pin`; ZERO open structures!). -/
+/-- Honest post-call MR 128 cache-exit contract converting any post-state of
+`SfTcMemSafeInvAtMemReachCleanEx` (tied to entry via `v2Mr128BridgePin`) back to
+`v2PlainTc5SafeEx`'s `LkDecodeTcStateData` post-state (`0` vacuous over-quantification, `0` open
+structures!). -/
 @[expose] def v2Mr128CacheExitBridge (rt pool : BitVec 64) : Prop :=
   ∀ {H : LkHeapMap} {ext : AllocMap} {envRaw stRaw tcRaw lh fuel : BitVec 64}
     {envData : LkDecodeEnvData} {td : LkDecodeTcStateData}
@@ -883,6 +939,7 @@ slab `allocCap`, and `bagOfExprPsetSlots ≤ R_pin`; ZERO open structures!). -/
     cfg.tc = tcRaw → cfg.st = stRaw → cfg.rt = rt → cfg.pool = pool →
     cfg.envP = envRaw → cfg.envVer = envData.ver → cfg.hooks = 0#64 →
     cfg.M = 0 → cfg.R_env = bagAdd envData.bag rest → cfg.lkenv = lkenv →
+    v2Mr128BridgePin H ext tcRaw stRaw envRaw envData td rest F_slack F cfg rawBase extInv →
     SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H_clean (fun _ => 0)
       AllocMap.empty emp lctxNodes.length fuel.toNat m →
     MsStep cfg.R_env (fun _ => 0) H_clean H_clean' →
@@ -912,34 +969,319 @@ slab `allocCap`, and `bagOfExprPsetSlots ≤ R_pin`; ZERO open structures!). -/
          de1' de2' dnm' hooks' nms' ⋆
        td'.mem (H', ext') stRaw rt pool envRaw ⋆ envData.mem (H', ext') envRaw ⋆ F_slack ⋆ F) m'
 
-/-- **Direct MR 128 `v2PlainTc5SafeEx` Discharge (`v2PlainTc5SafeEx_of_budgetApi`):**
+/-- **Unconditional Discharge of `v2Mr128CacheExitBridge` (`v2Mr128CacheExitBridge_holds`):**
+discharges `v2Mr128CacheExitBridge rt pool` cleanly from strengthened `SfMemSafeCachesWf`
+(`SfCachesSlabRcWf`) via `sfMemSafeCachesWf_to_lkDecodeTc` (`0` cache-exit hypotheses!). -/
+theorem v2Mr128CacheExitBridge_holds (rt pool : BitVec 64) :
+    v2Mr128CacheExitBridge rt pool := by
+  intro H ext envRaw stRaw tcRaw lh fuel envData td lctxNodes rest F_slack F m
+    lkenv cfg rawBase extInv r H_clean' m' R_all H_clean
+    _ htcNe _ _ hEnv hTc _ hAr _ _ _ hSplit
+    htc hst hrt hpl henv hvr _ hM hRenv _ hPin _ _ hInvC'
+  unfold v2Mr128BridgePin at hPin
+  rcases hPin with ⟨hRawEq, hHeapPinEq, mEnv0, mEnvSlk, mEnvAll, hEnvPinEq, hExtInvEq,
+    huE, hdE, hmEnvAll, hFDisjBuf⟩
+  rcases hInvC' with ⟨H_sub',
+    ⟨mF', mExt', mEnv', H_real', dyn', cs', R_pin', R_ext', A_ext', ngPfx', ngIdx', pfxNm',
+     lctxNodes', hmF', _, _, hmExt', hmEnv', _, hSub', hdisjRE', hdisjRC', hdisjEC', _,
+     hwf', hnd', hmd', hmpz', hmpzLe', hcsSz', hrc', hLive', hcsWf', _, _, _, _, _, _, _, _,
+     hng', hngIdx', hmem'⟩, hMaskEq⟩
+  rw [hExtInvEq] at hmExt'
+  rcases hmExt' with ⟨hRext0, hAextEq, hmExtSp⟩
+  have hmF0 : mF' = ∅ := emp_iff.mp hmF'
+  have hmEnvEq : mEnv' = mEnv0 := by
+    have hp := hmEnv'.2.1; rw [hEnvPinEq] at hp; exact hp.symm
+  have hLeEnv : LkHeapLeOn (HeapReach H (rcSupp (bagAdd envData.bag rest))) H H_real' := by
+    have hp := hmEnv'.2.2; rw [hHeapPinEq] at hp; exact hp
+  let ext' : AllocMap := allocMapUnion rawBase (allocMapUnion A_ext' cs'.bufLive)
+  have hExt'Eq : allocMapUnion (allocMapUnion rawBase (allocMapUnion A_ext' cs'.bufLive))
+      AllocMap.empty = ext' := by
+    funext q; dsimp only [ext']; unfold allocMapUnion AllocMap.empty
+    cases rawBase q <;> cases A_ext' q <;> cases cs'.bufLive q <;> rfl
+  rw [hExt'Eq, hmF0, hmEnvEq] at hmem'
+  have hBufSub' : ∀ q c, cs'.bufLive q = some c → ext' q = some c := fun q c hq => by
+    have h1 : rawBase q = none := (hdisjRC' q).resolve_right (by rw [hq]; simp)
+    have h2 : A_ext' q = none := (hdisjEC' q).resolve_right (by rw [hq]; simp)
+    dsimp only [ext']; unfold allocMapUnion; rw [h1, h2, hq]
+  have hAextInF : ∀ q c, A_ext' q = some c → (∀ mF, F mF → q ∈ mF) ∧ ext q = some c := by
+    intro q c hq; rw [hAextEq] at hq
+    have ⟨hnot, hextq⟩ :
+        ¬(v2Mr128IsBase tcRaw stRaw envRaw envData q ∨ (v2TcCacheBufs td q).isSome) ∧
+          ext q = some c := by
+      unfold v2Mr128Aext at hq; split at hq; cases hq; exact ⟨‹_›, hq⟩
+    refine ⟨?_, hextq⟩
+    rcases hSplit q c hextq with ⟨_, rfl⟩ | rfl | rfl | ⟨hne, rfl⟩ | hbuf | hF
+    · exact absurd (Or.inl (Or.inl rfl)) hnot
+    · exact absurd (Or.inl (Or.inr (Or.inl rfl))) hnot
+    · exact absurd (Or.inl (Or.inr (Or.inr (Or.inl rfl)))) hnot
+    · exact absurd (Or.inl (Or.inr (Or.inr (Or.inr ⟨hne, rfl⟩)))) hnot
+    · exact absurd (Or.inr (by simp [hbuf])) hnot
+    · exact hF
+  have hKeepExt : ∀ q c,
+      (q = tcRaw ∨ q = stRaw ∨ q = envRaw ∨ (envData.es ≠ 0#64 ∧ q = envData.es) ∨
+        ∀ mF, F mF → q ∈ mF) →
+      ext q = some c → ext' q = some c := fun q c hK hextq => by
+    by_cases hb : v2Mr128IsBase tcRaw stRaw envRaw envData q
+    · have hrb : rawBase q = some c := by
+        rw [hRawEq]; unfold v2Mr128RawBase; rw [ite_eq_left hb]; exact hextq
+      dsimp only [ext']; unfold allocMapUnion; rw [hrb]
+    · have hqF : ∀ mF, F mF → q ∈ mF := by
+        rcases hK with rfl | rfl | rfl | ⟨hne, rfl⟩ | hF
+        · exact absurd (Or.inl rfl) hb
+        · exact absurd (Or.inr (Or.inl rfl)) hb
+        · exact absurd (Or.inr (Or.inr (Or.inl rfl))) hb
+        · exact absurd (Or.inr (Or.inr (Or.inr ⟨hne, rfl⟩))) hb
+        · exact hF
+      have hrb0 : rawBase q = none := by
+        rw [hRawEq]; unfold v2Mr128RawBase; rw [ite_eq_right hb]
+      have hcb0 : (v2TcCacheBufs td q).isSome = false := by rw [hFDisjBuf q hqF]; rfl
+      have hae : A_ext' q = some c := by
+        rw [hAextEq]; unfold v2Mr128Aext
+        rw [ite_eq_right (by rintro (h1 | h2); exact hb h1; simp [hcb0] at h2)]; exact hextq
+      dsimp only [ext']; unfold allocMapUnion; rw [hrb0, hae]
+  -- Extract TC-state chunk and apply `sfMemSafeCachesWf_to_lkDecodeTc`
+  have hmemUnp : (LkTwoZoneExtInv rt H_real' LkPersistMap.empty ext' ⋆
+      (sfTcMem tcRaw stRaw dyn'.head dyn'.numIdx pool cfg.defSafety dyn'.er dyn'.lpP
+         dyn'.recD dyn'.maxRecD dyn'.fl dyn'.err dyn'.pad dyn'.d1 dyn'.d2 dyn'.dn
+         cfg.hooks cfg.natMax ⋆
+       ((cell64 stRaw rt ⋆ cell64 (stRaw + 8#64) pool ⋆ cell64 (stRaw + 16#64) envRaw ⋆
+         lkNameGenMem (stRaw + 24#64) ngPfx' ngIdx' ⋆ cs'.mem stRaw ⋆
+         cell64 (stRaw + 208#64) (lkTcEnvVerTag envRaw envData.ver)) ⋆
+        (Eq mEnv0 ⋆ Eq mExt')))) m' := by
+    have hEmpDrop : ∀ (P : Mem 64 → Prop), (P ⋆ Eq (∅ : Mem 64)) m' → P m' := fun P h => by
+      obtain ⟨m1, m2, hu, _, hm1, hm2⟩ := sep_iff.mp h
+      subst hm2
+      have hEq : m1.union ∅ = m1 := by
+        ext k; simp [ExtHashMap.union_eq, ExtHashMap.getElem?_union]
+      rw [hEq] at hu; exact hu ▸ hm1
+    have h0 := hEmpDrop _ (by fperm hmem' : (_ ⋆ Eq (∅ : Mem 64)) m')
+    unfold msTcFixedMem lkTypeCheckerMem lkLocalCtxMem lkKernelDiagMem at h0
+    unfold sfTcMem FullWpL1Env2.sfLocalCtxMem sfKernelDiagMem
+    rw [htc, hst, hrt, hpl, henv, hvr] at h0; fperm h0
+  obtain ⟨mZ', mR0', hu0', hd0', hmZ', hmR0'⟩ := sep_iff.mp hmemUnp
+  obtain ⟨mTc', mR1', hu1', hd1', hmTc', hmR1'⟩ := sep_iff.mp hmR0'
+  obtain ⟨mTd', mR2', hu2', hd2', hmTd', hmR2'⟩ := sep_iff.mp hmR1'
+  obtain ⟨hTc', hBufEq', hBagLe', hmTdDec'⟩ :=
+    sfMemSafeCachesWf_to_lkDecodeTc hTc.1 hng' hcsWf' hBufSub'
+      (fun _ _ h => ce_ext_some_bounds hmZ' h) hmTd'
+  let td' := sfCachesToLkDecodeTc cs' ngPfx' ngIdx' (lkTcEnvVerTag envRaw envData.ver)
+  -- Recombine `Eq mEnv0 ⋆ Eq mExt'` into `envData.mem (H_real', ext') envRaw ⋆ F_slack ⋆ F`
+  have hmEnvAll' : envData.mem (H_real', ext') envRaw mEnvAll := by
+    unfold LkDecodeEnvData.mem at hmEnvAll ⊢
+    by_cases hes : envData.es = 0#64
+    · rw [ite_eq_left hes] at hmEnvAll ⊢; exact hmEnvAll
+    · rw [ite_eq_right hes] at hmEnvAll ⊢
+      cases htok : envData.tokEs with
+      | none => rw [htok] at hmEnvAll; exact False.elim hmEnvAll
+      | some c =>
+        rw [htok] at hmEnvAll
+        refine ⟨hmEnvAll.1, ⟨hKeepExt envData.es c (Or.inr (Or.inr (Or.inr (Or.inl ⟨hes, rfl⟩))))
+          hmEnvAll.2.1.1, hmEnvAll.2.1.2⟩, hmEnvAll.2.2⟩
+  have hmEnvSF' : (envData.mem (H_real', ext') envRaw ⋆ F_slack ⋆ F) mR2' := by
+    have h1 := sep_mono (P := Eq mExt') (fun _ h => h ▸ hmExtSp)
+      (by fperm hmR2' : (Eq mExt' ⋆ Eq mEnv0) mR2')
+    have h2 : ((Eq mEnv0 ⋆ Eq mEnvSlk) ⋆ (F_slack ⋆ F)) mR2' := by fperm h1
+    have h3 := sep_mono (P := Eq mEnv0 ⋆ Eq mEnvSlk)
+      (P' := envData.mem (H_real', ext') envRaw) (fun mx hmx => by
+        obtain ⟨m1, m2, hu, _, hm1, hm2⟩ := sep_iff.mp hmx
+        rw [← hm1, ← hm2] at hu; rw [← hu, huE]; exact hmEnvAll') h2
+    fperm h3
+  have hmFinal' : (LkTwoZoneExtInv rt H_real' LkPersistMap.empty ext' ⋆
+      sfTcMem tcRaw stRaw dyn'.head dyn'.numIdx pool cfg.defSafety dyn'.er dyn'.lpP
+        dyn'.recD dyn'.maxRecD dyn'.fl dyn'.err dyn'.pad dyn'.d1 dyn'.d2 dyn'.dn
+        cfg.hooks cfg.natMax ⋆
+      td'.mem (H_real', ext') stRaw rt pool envRaw ⋆
+      envData.mem (H_real', ext') envRaw ⋆ F_slack ⋆ F) m' := by
+    have h2 := sep_iff.mpr ⟨mTd', mR2', hu2', hd2', hmTdDec', hmEnvSF'⟩
+    have h1 := sep_iff.mpr ⟨mTc', mR1', hu1', hd1', hmTc', h2⟩
+    have h0 := sep_iff.mpr ⟨mZ', mR0', hu0', hd0', hmZ', h1⟩
+    fperm h0
+  -- Prove `LkDecodePreservesReach`, `sfSafeEnvInv`, `v2EnvRecArityOk`, `v2HeapInv`,
+  -- `v2ExtFramedSplit`.
+  have hPres : LkDecodePreservesReach (H, ext) (H_real', ext') (bagAdd envData.bag rest)
+      (fun q => q = tcRaw ∨ q = stRaw ∨ q = envRaw ∨ (envData.es ≠ 0#64 ∧ q = envData.es) ∨
+        ∀ mF, F mF → q ∈ mF) :=
+    ⟨⟨fun q v hq hd =>
+        lkDecodeDenNz_mono_on hLeEnv (heapClosed_reach H _) (TwoZoneReach.root hq) hd,
+      fun ptr sz tok hK ⟨he, h2, h3⟩ => ⟨hKeepExt ptr tok hK he, h2, h3⟩⟩, hLeEnv⟩
+  have hEnv' : sfSafeEnvInv (H_real', ext') envRaw envData :=
+    sfSafeEnvInv_preserve hEnv
+      (hPres.1.mono (fun _ hq => bagAdd_pos_left hq) (fun _ h => h)) hwf'
+  have hAr' : v2EnvRecArityOk (H_real', ext') envData := by
+    intro s rv hs hu hci'
+    have hRecs := hEnv.2.2
+    by_cases hes : envData.es = 0#64
+    · rw [(hEnv.2.1 hes).2.2.2.1] at hs; cases hs
+    · obtain ⟨_, _, _, _, _, _, _, _, _, _, hsnd, _, _⟩ := hRecs hes
+      obtain ⟨_, ci0, _, _, hci0, _⟩ := hsnd s hs hu
+      have hcPos : 0 < envData.bag s.cinfo := by
+        unfold LkDecodeEnvData.bag; generalize envData.slots = ss at hs ⊢
+        induction ss with
+        | nil => cases hs
+        | cons x xs ih =>
+          dsimp only [bagOfEnvSlots]
+          rcases List.mem_cons.mp hs with rfl | htl
+          · rw [ite_eq_left hu]; exact bagAdd_pos_right (bagAdd_pos_left (bagSingle_pos _))
+          · by_cases hx : (x.state &&& 3#64) = 1#64
+            · rw [ite_eq_left hx]; exact bagAdd_pos_right (bagAdd_pos_right (ih htl))
+            · rw [ite_eq_right hx]; exact ih htl
+      have hcBag : 0 < bagAdd envData.bag rest s.cinfo := bagAdd_pos_left hcPos
+      have hciNe : s.cinfo ≠ 0#64 := by
+        cases ci0 <;> (rcases hci0 with ⟨_, hc, _⟩; exact hc.1)
+      have hci0' : LiveCInfoIn H_real' s.cinfo ci0 :=
+        (hPres.1.1 s.cinfo (.cinfo ci0) hcBag ⟨hciNe, hci0⟩).2
+      have hciEq : ci0 = .recInfo rv :=
+        liveCInfoIn_func hwf' hci0' hci'
+      exact hAr s rv hs hu (hciEq ▸ hci0)
+  have hInv' : v2HeapInv H_real' (bagAdd (v2BagOfOptPtr r)
+      (bagAdd (v2BagOfTcTmp dyn'.head dyn'.d1 dyn'.d2 dyn'.dn)
+        (bagAdd td'.bag (bagAdd envData.bag rest)))) := by
+    let R_ret := if r = 0#64 then (fun _ => 0) else rcAdd1 (fun _ => 0) r
+    let R_tot' : BitVec 64 → Nat :=
+      fun p => (msLocRc dyn' cs' R_pin' ngPfx' p + R_ext' p) + rcFull cfg.R_env R_ret p
+    have hV2Tot : v2HeapInv H_real' R_tot' :=
+      ⟨⟨hwf', hnd', hM ▸ hmd', hmpz', hmpzLe', hcsSz', hrc', hLive'⟩,
+       UnivMpzBoundLeBase.lkHeapStrictSub_to_mpzOnReach hSub' hmpzLe'⟩
+    refine v2HeapInv_weaken (fun p => ?_) hV2Tot
+    have hBagP := hBagLe' p
+    have hOptLe : ∀ x : BitVec 64, v2BagOfOptPtr x p ≤ rcUnit x p := fun x => by
+      unfold v2BagOfOptPtr bagEmpty bagSingle rcUnit
+      by_cases hx : x = 0#64
+      · rw [ite_eq_left hx]; omega
+      · rw [ite_eq_right hx]; by_cases hp : p = x <;> simp [hp]
+    have hOptEq : ∀ x : BitVec 64, v2BagOfOptPtr x p = UnivTcTotalTermBase.rcUnitOpt x p :=
+      fun x => by
+        unfold v2BagOfOptPtr bagEmpty bagSingle UnivTcTotalTermBase.rcUnitOpt rcUnit
+        by_cases hx : x = 0#64
+        · simp [hx]
+        · by_cases hp : p = x
+          · subst hp; simp [hx]
+          · simp [hx, hp]
+    have hRetLe : v2BagOfOptPtr r p ≤ R_ret p := by
+      dsimp only [R_ret]; unfold v2BagOfOptPtr bagEmpty bagSingle rcAdd1
+      by_cases hr : r = 0#64
+      · rw [ite_eq_left hr, ite_eq_left hr]; exact Nat.le_refl 0
+      · rw [ite_eq_right hr, ite_eq_right hr]; by_cases hp : p = r <;> simp [hp]
+    dsimp only [R_tot', msLocRc, diagRc, rcFull, bagAdd, v2BagOfTcTmp]
+    rw [hRenv, hOptEq dyn'.d1, hOptEq dyn'.d2, hOptEq dyn'.dn]
+    dsimp only [td', bagAdd]
+    have h1 := hOptLe dyn'.head
+    omega
+  have hExtSubOld : ∀ q c, ext' q = some c → v2TcCacheBufs td' q = some c ∨ ext q = some c := by
+    intro q c hq
+    dsimp only [ext'] at hq; unfold allocMapUnion at hq
+    cases hrb : rawBase q with
+    | some c1 =>
+      rw [hrb] at hq; cases hq; right
+      rw [hRawEq] at hrb; unfold v2Mr128RawBase at hrb; split at hrb; exact hrb; cases hrb
+    | none =>
+      rw [hrb] at hq
+      cases hae : A_ext' q with
+      | some c2 => rw [hae] at hq; cases hq; exact Or.inr (hAextInF q c hae).2
+      | none => rw [hae] at hq; left; rw [hBufEq']; exact hq
+  have hSplit' : v2ExtFramedSplit ext' tcRaw stRaw envRaw envData td' F := by
+    intro q c hq
+    dsimp only [ext'] at hq; unfold allocMapUnion at hq
+    cases hrb : rawBase q with
+    | some c1 =>
+      rw [hrb] at hq; cases hq
+      rw [hRawEq] at hrb; unfold v2Mr128RawBase at hrb
+      split at hrb
+      · rcases ‹v2Mr128IsBase tcRaw stRaw envRaw envData q› with rfl | rfl | rfl | ⟨hne, rfl⟩
+        · exact Or.inl ⟨htcNe, rfl⟩
+        · exact Or.inr (Or.inl rfl)
+        · exact Or.inr (Or.inr (Or.inl rfl))
+        · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨hne, rfl⟩)))
+      · cases hrb
+    | none =>
+      rw [hrb] at hq
+      cases hae : A_ext' q with
+      | some c2 => rw [hae] at hq; cases hq
+                   exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (hAextInF q c hae).1))))
+      | none => rw [hae] at hq
+                exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl (hBufEq'.symm ▸ hq)))))
+  have hExtFr' : LkExtFramed ext'
+      (sfTcMem tcRaw stRaw dyn'.head dyn'.numIdx pool cfg.defSafety dyn'.er dyn'.lpP
+         dyn'.recD dyn'.maxRecD dyn'.fl dyn'.err dyn'.pad dyn'.d1 dyn'.d2 dyn'.dn
+         cfg.hooks cfg.natMax ⋆
+       td'.mem (H_real', ext') stRaw rt pool envRaw ⋆
+       envData.mem (H_real', ext') envRaw ⋆ F_slack ⋆ F) := by
+    intro q c hqc mx hmx
+    rcases hSplit' q c hqc with ⟨_, rfl⟩ | rfl | rfl | ⟨hne, rfl⟩ | hbuf | hqF
+    · exact sep_mem_of_left (by
+        unfold sfTcMem at hmx; fperm hmx : (cell64 q stRaw ⋆ _) mx)
+        (fun _ => v2_top_cell64_mem_base)
+    · exact sep_mem_of_left (by
+        unfold LkDecodeTcStateData.mem at hmx; fperm hmx : (cell64 q rt ⋆ _) mx)
+        (fun _ => v2_top_cell64_mem_base)
+    · exact sep_mem_of_left (by fperm hmx : (envData.mem (H_real', ext') q ⋆ _) mx)
+        (fun mE hmE => by
+          unfold LkDecodeEnvData.mem at hmE
+          by_cases hes : envData.es = 0#64
+          · rw [ite_eq_left hes] at hmE
+            exact sep_mem_of_left
+              (by unfold lkEnvFullMem lkEnvStructMem at hmE; fperm hmE.2.2 : (cell64 q _ ⋆ _) mE)
+              (fun _ => v2_top_cell64_mem_base)
+          · rw [ite_eq_right hes] at hmE
+            cases htk : envData.tokEs with
+            | none => rw [htk] at hmE; exact False.elim hmE
+            | some ac =>
+              rw [htk] at hmE
+              exact sep_mem_of_left
+                (by unfold lkEnvFullMem lkEnvStructMem at hmE; fperm hmE.2.2 : (cell64 q _ ⋆ _) mE)
+                (fun _ => v2_top_cell64_mem_base))
+    · exact sep_mem_of_left (by fperm hmx : (envData.mem (H_real', ext') envRaw ⋆ _) mx)
+        (fun mE hmE => by
+          unfold LkDecodeEnvData.mem at hmE; rw [ite_eq_right hne] at hmE
+          obtain ⟨hcapPos, _, _, _, _, htok, hslen, _⟩ := hEnv.2.2 hne
+          rw [htok] at hmE
+          have hneSl : envData.slots ≠ [] := fun hnil => by rw [hnil] at hslen; simp at hslen; omega
+          exact sep_mem_of_left (by fperm hmE.2.2 : (lkEnvSlots envData.es envData.slots ⋆ _) mE)
+            (fun _ hS => by
+              cases hsl : envData.slots with
+              | nil => exact absurd hsl hneSl
+              | cons s ss =>
+                rw [hsl] at hS; unfold lkEnvSlots LkEnvSlot.atPtr at hS
+                exact sep_mem_of_left (by fperm hS : (cell64 envData.es s.name ⋆ _) _)
+                  (fun _ => v2_top_cell64_mem_base)))
+    · exact sep_mem_of_left (by fperm hmx : (td'.mem (H_real', ext') stRaw rt pool envRaw ⋆ _) mx)
+        (fun _ hmT => v2_cacheBufs_mem_td hbuf hmT)
+    · exact sep_mem_of_left (by fperm hmx : (F ⋆ _) mx) hqF
+  exact ⟨H_real', ext', dyn'.head, dyn'.numIdx, pool, cfg.defSafety, dyn'.er, dyn'.lpP,
+    dyn'.recD, dyn'.maxRecD, dyn'.fl, dyn'.err, dyn'.pad, dyn'.d1, dyn'.d2, dyn'.dn,
+    cfg.hooks, cfg.natMax, td',
+    (fun he => liveExprIn_mono (UnivMpzBoundLeBase.lkHeapStrictSub_le hSub')
+      (liveExprIn_mask_iff.mp (hMaskEq ▸ he))),
+    hPres, hExtSubOld, hEnv', hTc', hAr', hngIdx', hInv', hSplit', hExtFr', hmFinal'⟩
+
+/-- **Direct Unconditional MR 128 `v2PlainTc5SafeEx` Discharge (`v2PlainTc5SafeEx_of_budgetApi`):**
 discharges `v2PlainTc5SafeEx (semL2 Γ₀) rt pool` from MR 128's
-`sfMpzBoundLe_budgetApi_plain_7entries_rawExt` (`M = 0`, `fuel ≤ 128`), parameterized by
-`hExit : v2Mr128CacheExitBridge rt pool` (`0` open structures!). -/
+`sfMpzBoundLe_budgetApi_plain_7entries_rawExt` (`M = 0`, `fuel ≤ 128`) with **ZERO** cache-exit
+bridge hypotheses and **ZERO** open structures! -/
 theorem v2PlainTc5SafeEx_of_budgetApi
     {semL2 : Env → Env} {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
     (api : SfL2BudgetApi semL2 lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
       stepCost minFloor maxB semAt)
     (Ψ : CodeSpecEnv) {Γ₀ : Env} (rt pool : BitVec 64)
     (hΓ₀ : Env.le (sfMpzBoundLeCompiledEnv Ψ) Γ₀)
-    (hB : minFloor + tcMemSafeDagConst 0 * (128 + 1) * stepCost ≤ maxB)
-    (hExit : v2Mr128CacheExitBridge rt pool) :
+    (hB : minFloor + tcMemSafeDagConst 0 * (128 + 1) * stepCost ≤ maxB) :
     v2PlainTc5SafeEx (semL2 Γ₀) rt pool := by
+  have hExit : v2Mr128CacheExitBridge rt pool := v2Mr128CacheExitBridge_holds rt pool
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro H ext envRaw stRaw tcRaw lh ln mrd fuel e safety eE envData td lctxNodes rest F_slack F m
       Q
       hPre he hre hQ
     rcases hPre with ⟨hrtNe, htcNe, htc8Ne, hflLe, hEnv, hTc, hVer, hAr, hNg, hLctx, hInv, hSp, _,
       hm⟩
-    obtain ⟨lkenv, cfg, rawBase, extInv, htc, hst, hrt, hpl, henv, hvr, hhk, hM, hRenv, hlk, hInvC,
-      hWhnf, _, _, _, _⟩ :=
+    obtain ⟨lkenv, cfg, rawBase, extInv, htc, hst, hrt, hpl, henv, hvr, hhk, hM, hRenv, hlk, hPin,
+      hInvC, hWhnf, _, _, _, _⟩ :=
       v2PlainTc5_budgetApi_5entries_uncond api Ψ hΓ₀ hB hrtNe htc8Ne hflLe
         hEnv hTc hVer hAr hNg hLctx hInv hSp hm
     exact hWhnf he hre fun r Hc' m' hStep hInvC' hrE => by
       obtain ⟨H', ext', lh', ln', lp', ds', er', lps', rd', mrd', fuel', err', pad',
         de1', de2', dnm', hooks', nms', td', hLiftE, hRest⟩ :=
         hExit hrtNe htcNe htc8Ne hflLe hEnv hTc hVer hAr hNg hLctx hInv hSp
-          htc hst hrt hpl henv hvr hhk hM hRenv hlk hInvC hStep hInvC'
+          htc hst hrt hpl henv hvr hhk hM hRenv hlk hPin hInvC hStep hInvC'
       exact hQ r H' ext' m' ⟨lh', ln', lp', ds', er', lps', rd', mrd', fuel', err', pad',
         de1', de2', dnm', hooks', nms', td', hRest⟩
         (fun hne => let ⟨rE, hrE'⟩ := hrE hne; ⟨rE, hLiftE hrE'⟩)
@@ -948,15 +1290,15 @@ theorem v2PlainTc5SafeEx_of_budgetApi
       hPre he hre hQ
     rcases hPre with ⟨hrtNe, htcNe, htc8Ne, hflLe, hEnv, hTc, hVer, hAr, hNg, hLctx, hInv, hSp, _,
       hm⟩
-    obtain ⟨lkenv, cfg, rawBase, extInv, htc, hst, hrt, hpl, henv, hvr, hhk, hM, hRenv, hlk, hInvC,
-      _, hInfer, _, _, _⟩ :=
+    obtain ⟨lkenv, cfg, rawBase, extInv, htc, hst, hrt, hpl, henv, hvr, hhk, hM, hRenv, hlk, hPin,
+      hInvC, _, hInfer, _, _, _⟩ :=
       v2PlainTc5_budgetApi_5entries_uncond api Ψ hΓ₀ hB hrtNe htc8Ne hflLe
         hEnv hTc hVer hAr hNg hLctx hInv hSp hm
     exact hInfer he hre fun r Hc' m' hStep hInvC' hrE => by
       obtain ⟨H', ext', lh', ln', lp', ds', er', lps', rd', mrd', fuel', err', pad',
         de1', de2', dnm', hooks', nms', td', hLiftE, hRest⟩ :=
         hExit hrtNe htcNe htc8Ne hflLe hEnv hTc hVer hAr hNg hLctx hInv hSp
-          htc hst hrt hpl henv hvr hhk hM hRenv hlk hInvC hStep hInvC'
+          htc hst hrt hpl henv hvr hhk hM hRenv hlk hPin hInvC hStep hInvC'
       exact hQ r H' ext' m' ⟨lh', ln', lp', ds', er', lps', rd', mrd', fuel', err', pad',
         de1', de2', dnm', hooks', nms', td', hRest⟩
         (fun hne => let ⟨rE, hrE'⟩ := hrE hne; ⟨rE, hLiftE hrE'⟩)
@@ -965,15 +1307,15 @@ theorem v2PlainTc5SafeEx_of_budgetApi
       hPre he hre hl hrl hQ
     rcases hPre with ⟨hrtNe, htcNe, htc8Ne, hflLe, hEnv, hTc, hVer, hAr, hNg, hLctx, hInv, hSp, _,
       hm⟩
-    obtain ⟨lkenv, cfg, rawBase, extInv, htc, hst, hrt, hpl, henv, hvr, hhk, hM, hRenv, hlk, hInvC,
-      _, _, hCheck, _, _⟩ :=
+    obtain ⟨lkenv, cfg, rawBase, extInv, htc, hst, hrt, hpl, henv, hvr, hhk, hM, hRenv, hlk, hPin,
+      hInvC, _, _, hCheck, _, _⟩ :=
       v2PlainTc5_budgetApi_5entries_uncond api Ψ hΓ₀ hB hrtNe htc8Ne hflLe
         hEnv hTc hVer hAr hNg hLctx hInv hSp hm
     exact hCheck he hre hl hrl fun r Hc' m' hStep hInvC' hrE => by
       obtain ⟨H', ext', lh', ln', lp', ds', er', lps', rd', mrd', fuel', err', pad',
         de1', de2', dnm', hooks', nms', td', hLiftE, hRest⟩ :=
         hExit hrtNe htcNe htc8Ne hflLe hEnv hTc hVer hAr hNg hLctx hInv hSp
-          htc hst hrt hpl henv hvr hhk hM hRenv hlk hInvC hStep hInvC'
+          htc hst hrt hpl henv hvr hhk hM hRenv hlk hPin hInvC hStep hInvC'
       exact hQ r H' ext' m' ⟨lh', ln', lp', ds', er', lps', rd', mrd', fuel', err', pad',
         de1', de2', dnm', hooks', nms', td', hRest⟩
         (fun hne => let ⟨rE, hrE'⟩ := hrE hne; ⟨rE, hLiftE hrE'⟩)
@@ -982,15 +1324,15 @@ theorem v2PlainTc5SafeEx_of_budgetApi
       hPre he hre hs hrs hQ
     rcases hPre with ⟨hrtNe, htcNe, htc8Ne, hflLe, hEnv, hTc, hVer, hAr, hNg, hLctx, hInv, hSp, _,
       hm⟩
-    obtain ⟨lkenv, cfg, rawBase, extInv, htc, hst, hrt, hpl, henv, hvr, hhk, hM, hRenv, hlk, hInvC,
-      _, _, _, hSort, _⟩ :=
+    obtain ⟨lkenv, cfg, rawBase, extInv, htc, hst, hrt, hpl, henv, hvr, hhk, hM, hRenv, hlk, hPin,
+      hInvC, _, _, _, hSort, _⟩ :=
       v2PlainTc5_budgetApi_5entries_uncond api Ψ hΓ₀ hB hrtNe htc8Ne hflLe
         hEnv hTc hVer hAr hNg hLctx hInv hSp hm
     exact hSort he hre hs hrs fun r Hc' m' hStep hInvC' hrE => by
       obtain ⟨H', ext', lh', ln', lp', ds', er', lps', rd', mrd', fuel', err', pad',
         de1', de2', dnm', hooks', nms', td', hLiftE, hRest⟩ :=
         hExit hrtNe htcNe htc8Ne hflLe hEnv hTc hVer hAr hNg hLctx hInv hSp
-          htc hst hrt hpl henv hvr hhk hM hRenv hlk hInvC hStep hInvC'
+          htc hst hrt hpl henv hvr hhk hM hRenv hlk hPin hInvC hStep hInvC'
       exact hQ r H' ext' m' ⟨lh', ln', lp', ds', er', lps', rd', mrd', fuel', err', pad',
         de1', de2', dnm', hooks', nms', td', hRest⟩
         (fun hne => let ⟨uE, huE⟩ := hrE hne; ⟨uE, hLiftE huE⟩)
@@ -999,15 +1341,15 @@ theorem v2PlainTc5SafeEx_of_budgetApi
       hPre ht hrt' hs hrs hQ
     rcases hPre with ⟨hrtNe, htcNe, htc8Ne, hflLe, hEnv, hTc, hVer, hAr, hNg, hLctx, hInv, hSp, _,
       hm⟩
-    obtain ⟨lkenv, cfg, rawBase, extInv, htc, hst, hrt, hpl, henv, hvr, hhk, hM, hRenv, hlk, hInvC,
-      _, _, _, _, hDefEq⟩ :=
+    obtain ⟨lkenv, cfg, rawBase, extInv, htc, hst, hrt, hpl, henv, hvr, hhk, hM, hRenv, hlk, hPin,
+      hInvC, _, _, _, _, hDefEq⟩ :=
       v2PlainTc5_budgetApi_5entries_uncond api Ψ hΓ₀ hB hrtNe htc8Ne hflLe
         hEnv hTc hVer hAr hNg hLctx hInv hSp hm
     exact hDefEq ht hrt' hs hrs fun res Hc' m' hStep hInvC' => by
       obtain ⟨H', ext', lh', ln', lp', ds', er', lps', rd', mrd', fuel', err', pad',
         de1', de2', dnm', hooks', nms', td', _, hRest⟩ :=
         hExit (r := 0#64) hrtNe htcNe htc8Ne hflLe hEnv hTc hVer hAr hNg hLctx hInv hSp
-          htc hst hrt hpl henv hvr hhk hM hRenv hlk hInvC hStep (by simpa using hInvC')
+          htc hst hrt hpl henv hvr hhk hM hRenv hlk hPin hInvC hStep (by simpa using hInvC')
       exact hQ res H' ext' m' ⟨lh', ln', lp', ds', er', lps', rd', mrd', fuel', err', pad',
         de1', de2', dnm', hooks', nms', td', hRest⟩
 
@@ -1506,8 +1848,8 @@ theorem lk_sf_v2_ad_add_inductive_env_total_safe
 /-- **Master `SimpleInductV2` Total Memory Safety (`lk_sf_v2_ad_add_inductive_total_safe`):**
 wires `lk_sf_v2_ad_add_inductive` inside `sfV2SimpleIndEnv` over MR 128's
 `sfMpzBoundLe_budgetApi_plain_7entries_rawExt` (`M = 0`, `fuel = 128`, `XPost := False`, `0` leaks),
-parameterized by `hExit : v2Mr128CacheExitBridge rt pool` and `hExt : v2SimpleIndL12ExternsOk ...`
-(plain `∀` args, ZERO open hypothesis structures!). -/
+parameterized ONLY by `hExt : v2SimpleIndL12ExternsOk ...` (ZERO cache-exit bridge hypotheses
+and ZERO open hypothesis structures!). -/
 theorem lk_sf_v2_ad_add_inductive_total_safe
     {semL2 : Env → Env} {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
     (api : SfL2BudgetApi semL2 lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
@@ -1515,14 +1857,12 @@ theorem lk_sf_v2_ad_add_inductive_total_safe
     (ro : RoState) (Ψ : CodeSpecEnv) {Γ₀ : Env} (rt pool : BitVec 64)
     (hΓ₀ : Env.le (sfMpzBoundLeCompiledEnv Ψ) Γ₀)
     (hB : minFloor + tcMemSafeDagConst 0 * (128 + 1) * stepCost ≤ maxB)
-    (hExit : v2Mr128CacheExitBridge rt pool)
     (hExt : v2SimpleIndL12ExternsOk (extendSemEnv (lkSfTcEngineSccMod.fns.map Fn.name) semL2 Γ₀)) :
     (sfV2SimpleIndEnv ro Ψ (extendSemEnv (lkSfTcEngineSccMod.fns.map Fn.name) semL2 Γ₀)).Has
       "lk_sf_v2_ad_add_inductive" (lkSfV2AdAddInductiveSpec rt pool) :=
   lk_sf_v2_ad_add_inductive_env_total_safe ro Ψ
     (extendSemEnv (lkSfTcEngineSccMod.fns.map Fn.name) semL2 Γ₀) rt pool hExt
-    (v2PlainTc5SafeEx_extendSemEnv
-      (v2PlainTc5SafeEx_of_budgetApi api Ψ rt pool hΓ₀ hB hExit))
+    (v2PlainTc5SafeEx_extendSemEnv (v2PlainTc5SafeEx_of_budgetApi api Ψ rt pool hΓ₀ hB))
 
 #assert_std3 sfV2SimpleIndEnv
 #assert_std3 v2L12RtOk
@@ -1530,9 +1870,15 @@ theorem lk_sf_v2_ad_add_inductive_total_safe
 #assert_std3 v2L12DeclCinfoOk
 #assert_std3 v2L12EnvTcOk
 #assert_std3 v2SimpleIndL12ExternsOk
+#assert_std3 v2Mr128IsBase
+#assert_std3 v2Mr128RawBase
+#assert_std3 v2Mr128Aext
+#assert_std3 v2Mr128ExtInv
+#assert_std3 v2Mr128BridgePin
 #assert_std3 v2PlainTc5_enter_rawExt
 #assert_std3 v2PlainTc5_budgetApi_5entries_uncond
 #assert_std3 v2Mr128CacheExitBridge
+#assert_std3 v2Mr128CacheExitBridge_holds
 #assert_std3 v2PlainTc5SafeEx_of_budgetApi
 #assert_std3 v2PlainTc5SafeEx_extendSemEnv
 #assert_std3 v2PlainTc5SafeEx_extendFnEnv

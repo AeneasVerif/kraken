@@ -178,15 +178,15 @@ structure SfUnifiedCompiledCalleeEnv (Γ : Env) (Ψ : CodeSpecEnv) : Prop where
   hUnfoldPlainRc : Γ.Has "lk_tc_unfold_definition" SfUnifiedUnfoldDefPlainSpec
   hSfUnfoldRc : Γ.Has "lk_sf_tc_unfold_definition" (SfUnifiedUnfoldDefSpec Ψ)
 
-/-- The `14` real compiled C0/C++0 functions (ALL ALREADY inside the exact same `801`-fn
+/-- The `15` real compiled C0/C++0 functions (ALL ALREADY inside the exact same `801`-fn
 `sfLowerCompiledMod`!) given zero-`hNoSyn` / exact-`LkRcAcc` / exact-`sfMapSlotRc` WP specs. -/
 @[expose] def sfUnifiedExtraFns : List Fn :=
   [ lk_expr_eq_core, lk_expr_eqv, lk_nat_sub, lk_tc_is_nat_succ, lk_expr_map_rehash
   , lk_expr_map_insert, lk_expr_map_find, lk_expr_pset_contains_ordered, lk_expr_pset_contains
   , lk_expr_pset_insert, lk_tc_unfold_definition_core, lk_tc_unfold_definition
-  , lk_sf_tc_unfold_app_spine, lk_sf_tc_unfold_definition ]
+  , lk_sf_tc_unfold_app_spine, lk_expr_pset_rehash, lk_sf_tc_unfold_definition ]
 
-/-- Exact-RC / zero-`hNoSyn` specification table for the `14` functions in `sfUnifiedExtraFns`. -/
+/-- Exact-RC / zero-`hNoSyn` specification table for the `15` functions in `sfUnifiedExtraFns`. -/
 @[expose] def sfUnifiedExtraSpecs (Ψ : CodeSpecEnv) : List SpecEntry :=
   [ ⟨"lk_expr_eq_core", [i64, i64, i64, i64, i32], [i32], lkExprEqCoreHeapSpec, false⟩
   , ⟨"lk_expr_eqv", [i64, i64, i64, i64], [i32], lkExprEqvHeapSpec, false⟩
@@ -208,6 +208,7 @@ structure SfUnifiedCompiledCalleeEnv (Γ : Env) (Ψ : CodeSpecEnv) : Prop where
   , ⟨"lk_sf_tc_unfold_app_spine", [i64, i64], [i64],
       lkSfTcUnfoldAppSpineSpec SfUnifiedUnfoldCoreSpec lkDecExtCoreSpec
         (lkApplyRevArgsLiveSpec lkExprMkAppExtSpec), false⟩
+  , ⟨"lk_expr_pset_rehash", [i64, i64, i64], [i64], lkExprPsetRehashRcSpec, false⟩
   , ⟨"lk_sf_tc_unfold_definition", [i64, i64], [i64], SfUnifiedUnfoldDefSpec Ψ, false⟩ ]
 
 /-- **Closed Zero-Mock Unified Compiled Environment (`sfUnifiedCompiledEnv Ψ`)**:
@@ -254,7 +255,8 @@ private theorem sfUnifiedExtraSpecs_nodup (Ψ : CodeSpecEnv) :
       [ "lk_expr_eq_core", "lk_expr_eqv", "lk_nat_sub", "lk_tc_is_nat_succ", "lk_expr_map_rehash"
       , "lk_expr_map_insert", "lk_expr_map_find", "lk_expr_pset_contains_ordered"
       , "lk_expr_pset_contains", "lk_expr_pset_insert", "lk_tc_unfold_definition_core"
-      , "lk_tc_unfold_definition", "lk_sf_tc_unfold_app_spine", "lk_sf_tc_unfold_definition" ] :=
+      , "lk_tc_unfold_definition", "lk_sf_tc_unfold_app_spine", "lk_expr_pset_rehash"
+      , "lk_sf_tc_unfold_definition" ] :=
     rfl
   rw [hEq]; decide
 
@@ -876,6 +878,8 @@ private theorem sfUnifiedExtraSpecs_tableImplRoInd (ro : RoState) (Ψ : CodeSpec
     hLExU (has_of_sat_mem_u hSatExU (by mem_spec_u sfUnifiedExtraSpecs))
   have hPsetContRc : Γ.Has "lk_expr_pset_contains" lkExprPsetContainsRcLiveSpec :=
     hLExU (has_of_sat_mem_u hSatExU (by mem_spec_u sfUnifiedExtraSpecs))
+  have hPsetRehRc : Γ.Has "lk_expr_pset_rehash" lkExprPsetRehashRcSpec :=
+    hLExU (has_of_sat_mem_u hSatExU (by mem_spec_u sfUnifiedExtraSpecs))
   have hUCoreRc : Γ.Has "lk_tc_unfold_definition_core" SfUnifiedUnfoldCoreSpec :=
     hLExU (has_of_sat_mem_u hSatExU (by mem_spec_u sfUnifiedExtraSpecs))
   have hAppSpineRc : Γ.Has "lk_sf_tc_unfold_app_spine"
@@ -910,7 +914,7 @@ private theorem sfUnifiedExtraSpecs_tableImplRoInd (ro : RoState) (Ψ : CodeSpec
     wpRow (lk_expr_map_find_rc_live_wp Γ hEH hHashU64 hEqvHeap),
     wpRow (lk_expr_pset_contains_ordered_rc_live_wp Γ hEH hPair hEqvHeap),
     wpRow (lk_expr_pset_contains_rc_live_wp Γ hEH hPsetOrdRc),
-    wpRow (lk_expr_pset_insert_rc_live_wp Γ hPsetContRc hPsetRehash hEH hPair hInc),
+    wpRow (lk_expr_pset_insert_rc_live_wp Γ hPsetContRc hPsetRehRc hEH hPair hInc),
     wpRow (lk_tc_unfold_definition_core_live_wp Γ
       (lkTcIsDeltaSpec lkSfEnvFindRtLocalSpec)
       (lkTcIsDeltaSpec_mono_u lkSfEnvFindRtLocalSpec_mono_u)
@@ -926,6 +930,7 @@ private theorem sfUnifiedExtraSpecs_tableImplRoInd (ro : RoState) (Ψ : CodeSpec
     wpRow (lk_sf_tc_unfold_app_spine_wp Γ SfUnifiedUnfoldCoreSpec hUCoreM lkDecExtCoreSpec hDecM
       (lkApplyRevArgsLiveSpec lkExprMkAppExtSpec) hRevAppM
       hGetAppFn hUCoreRc hGetAppN hVAlloc hVFill hSetErr hVFree hDecExt hRevApp),
+    wpRow (lk_expr_pset_rehash_rc_wp Γ hMalloc hPair hFree),
     wpRow (lk_sf_tc_unfold_definition_wp Γ (lkTcAccelDispatchSpec Ψ)
       (lkSfTcUnfoldAppSpineSpec SfUnifiedUnfoldCoreSpec lkDecExtCoreSpec
         (lkApplyRevArgsLiveSpec lkExprMkAppExtSpec))
@@ -941,9 +946,13 @@ private theorem sfUnifiedExtraFns_sub_mod :
   have hrehash : lk_expr_map_rehash ∈ lkUnivRtCoreMod.fns := by
     dsimp only [lkUnivRtCoreMod, lkCoreFullCertMod, lkCoreAlgExprMap_fns]
     simp
+  have hprehash : lk_expr_pset_rehash ∈ lkUnivRtCoreMod.fns := by
+    dsimp only [lkUnivRtCoreMod, lkCoreFullCertMod, lkCoreAlgExprMap_fns]
+    simp
   simp only [sfUnifiedExtraFns, List.mem_cons, List.not_mem_nil, or_false] at hf
   dsimp only [sfLowerCompiledMod, sfLowerExtraFns]
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl | rfl
   · simp
   · simp
   · simp
@@ -957,6 +966,7 @@ private theorem sfUnifiedExtraFns_sub_mod :
   · simp
   · simp
   · simp
+  · simp [hprehash]
   · simp
 
 public section

@@ -212,14 +212,15 @@ private theorem sfMemSafeAccelOk_miss_witness (cfg : SfTcMemSafeCfg)
             rw [ite_eq_left rfl]; exact hRet0 0#32 hits (misses + 1#64) rej
 
 private theorem sfUnifiedCachesWf_to_memSafe {InBound bud env oc lkenv lps vVal fvSt H R_pin cs}
-    (h : SfUnifiedCachesWf InBound bud env oc lkenv lps vVal fvSt H R_pin cs) :
+    (h : SfUnifiedCachesWf InBound bud env oc lkenv lps vVal fvSt H R_pin cs)
+    (hSlab : UnivTcCicUnifiedWpBase.SfCachesSlabRcWf R_pin cs) :
     SfMemSafeCachesWf H R_pin cs := by
   rcases h with ⟨w1, s1, m1, w2, s2, m2, w3, s3, m3, w4, s4, m4, w5, s5, m5,
     w6, s6, m6, r6, w7, s7, m7, r7⟩
   refine ⟨w1, s1, fun e he hst => ?_, w2, s2, fun e he hst => ?_,
     w3, s3, fun e he hst => ?_, w4, s4, fun e he hst => ?_,
     w5, s5, fun e he hst => ?_, w6, s6, fun e he hst => ?_, r6,
-    w7, s7, fun e he hst => ?_, r7⟩
+    w7, s7, fun e he hst => ?_, r7, hSlab⟩
   · obtain ⟨kE, vE, hk, hv, _⟩ := m1 e he hst; exact ⟨kE, vE, hk, hv⟩
   · obtain ⟨kE, vE, hk, hv, _⟩ := m2 e he hst; exact ⟨kE, vE, hk, hv⟩
   · obtain ⟨kE, vE, hk, hv, _⟩ := m3 e he hst; exact ⟨kE, vE, hk, hv⟩
@@ -381,10 +382,11 @@ theorem sfTcTotalTerm_zero_hyp_witness :
             invMs H' R0 AllocMap.empty emp 0 100 m') (fun _ _ _ _ => False) := by
   have hΨM : ∀ p as bs, SpecMono (sfMissCodeSpecEnv p as bs) := sfMissCodeSpecEnv_mono
   obtain ⟨pNm, pLp, pSort, pPropPi, H, mBase, _, _, hLiveLp, hLiveSort, hLivePi,
-    _, hBody, _⟩ := sfAsmWit_nonempty_5obj_inv_top
-  rcases hBody with ⟨dyn, cs, R_pin, ngPfx, ngIdx, pfxNm, hdisj, hwf, hnd, htc, hmpz, hmpzB,
-    hcsSz, hrc, hRlive, hcsWf, hfl, _, _, hch, _, _, hlp0, hLiveNg, hmemBase⟩
-  have hHead1 : dyn.head = 1#64 := hch
+    _, hBody, _⟩ := sfAsmWit_nonempty_5obj_inv_top_empty_caches
+  rcases hBody with ⟨dyn, ngPfx, ngIdx, pfxNm, hdisj, hwf, hnd, htc, hmpz, hmpzB,
+    hcsSz, hrc, hRlive, hcsWf, hfl, hHead1, hlp0, hLiveNg, hmemBase⟩
+  let cs := UnivTcCicUnifiedWpWitness.sfuWitEmptyCaches
+  let R_pin : BitVec 64 → Nat := fun _ => 0
   let cfg : SfTcMemSafeCfg :=
     { tc := sfuWitTc, st := sfuWitSt, rt := sfuWitRt, pool := 0#64, envP := sfuWitEnvP
       envVer := 0#64, hooks := sfuWitHooks, defSafety := 0#32, natMax := 1024#64, M := 2 ^ 64
@@ -482,7 +484,9 @@ theorem sfTcTotalTerm_zero_hyp_witness :
     ⟨lkExtFramed_empty emp, dyn', cs, R_pin, ngPfx, 0#64, pfxNm, [], hdisj, hwf, hnd,
       fun p e he => ⟨Nat.le_trans (htc.2.2 p e he).1 (show 16 ≤ 2 ^ 64 by decide),
         (htc.2.2 p e he).2⟩,
-      hmpz, hmpzB, hcsSz, hrc', hRlive', sfUnifiedCachesWf_to_memSafe hcsWf, hfl,
+      hmpz, hmpzB, hcsSz, hrc', hRlive',
+      sfUnifiedCachesWf_to_memSafe hcsWf
+        (UnivTcCicUnifiedWpBase.sfCachesSlabRcWf_empty rfl rfl rfl rfl rfl rfl rfl rfl rfl), hfl,
       fun _ => ⟨rfl, rfl, rfl⟩, Or.inl rfl, Or.inl rfl, Or.inl rfl, rfl,
       by dsimp only [dyn']; rw [hHead1]; exact LiveLctxChainMemSafe.nil,
       Or.inr ⟨[], hlp0, Or.inl hlp0⟩, hLiveNg, by decide, hMem0⟩

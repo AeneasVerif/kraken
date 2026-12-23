@@ -727,7 +727,7 @@ theorem msReach_accelDispatch_ok {cfg rawBase extInv Ψ H R A F d k e eE m} {Q :
                   ((allocMapUnion A_base A).insert raw capRaw) ⋆
                  msTcFixedMem cfg dyn ngPfx ngIdx ⋆ cs.mem cfg.st ⋆ Eq mEnv ⋆ Eq mExt ⋆ Eq mF)) m1)
             obtain ⟨⟨henvNe, eE', cE, lE, tE, ver, uE, qi, tl, sl,
-              _, _, _, _, _, _, hmE⟩, hUpVer, _⟩ := lkEnvLiveMemVerCov_to_ver hmEnv
+              _, _, _, _, _, _, hmE⟩, hUpVer, _⟩ := lkEnvLiveMemVerCov_to_ver hmEnv.1
             have hveq : ver = cfg.envVer := upCell64_det ⟨_, by fperm hmE⟩ hUpVer; subst hveq
             obtain ⟨mVer, mEnvRest, huVer, hdVer, hmVer, _⟩ := sep_iff.mp
               (by fperm hmE : (cell64 (cfg.envP + 40#64) cfg.envVer ⋆ _) mEnv)
@@ -979,7 +979,7 @@ theorem msReach_accelDispatch_ok {cfg rawBase extInv Ψ H R A F d k e eE m} {Q :
             have hm5Inv : SfTcMemSafeInvAtMemReachEx cfg rawBase extInv H'_sub
                 (if r = 0#64 then R else rcAdd1 R r) A F d k m5 :=
               ⟨mF, mExt', mEnv, H', dyn', cs, R_pin, R_ext', A_ext', ngPfx, ngIdx, pfxNm, nodes,
-               hmF, hAF, hFr, hmExt', lkEnvLiveMemVerCov_mono_on hnd hLiveEnv hleEnv hmEnv, hRaw,
+               hmF, hAF, hFr, hmExt', sfEnvCovPinned_mono_on hnd hLiveEnv hleEnv hmEnv, hRaw,
                hSub', hdisjRE', hdisjRC, hdisjEC', hdisjBA',
                hwf', hnd', hmd', hmpz', hmpzLe', hcsSz', hrc', hLive', hcs',
                Nat.le_trans hflNew hfl, herr0,
