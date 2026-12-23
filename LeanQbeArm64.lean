@@ -387,6 +387,16 @@ public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAnalyticBool.Meta
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAnalyticBool.SBatch00
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAnalyticBool.SBatch01
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAnalyticBool.SBatch02
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCad3D
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCad3D.Bounds
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCad3D.Cert
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCad3D.Chk0
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCad3D.Enc0
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCad3D.Lit
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCad3D.Meta
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCad3D.SBatch00
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCad3D.SBatch01
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCad3D.SBatch02
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCurvedSsi
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCurvedSsi.Bounds
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCurvedSsi.Cert
