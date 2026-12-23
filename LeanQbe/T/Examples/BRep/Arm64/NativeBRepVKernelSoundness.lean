@@ -7,8 +7,13 @@ module
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAnalyticBool
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExportV3
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelPoly
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCad3D
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAlg
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCurvedSsi
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs
 import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolMath
+import LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DGlueMath
+import LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DMath
 import LeanQbe.T.Examples.BRep.Proofs.StepExportV3Wp
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Native.Std3Guard
@@ -17,24 +22,28 @@ import Kraken.Separation
 import Init.Omega
 
 /-!
-# Closed Host-Free AAPCS64 Arm64 `byteSem` V-Kernel Soundness
+# Closed Host-Free AAPCS64 Arm64 `byteSem` V-Kernel Soundness (All `6` Binaries)
   (`Arm64/NativeBRepVKernelSoundness.lean`)
 
 Zero `hbuild` hypotheses, `0` x86-64 imports, `<= std3`, `0 sorry`, `0 unsafe`, `100% #assert_std3`:
-1. Lifts flagship flat-buffer `QbeCallSpec` contracts across all three V-Kernel Arm64 machine-code
-   binaries (`brepVkAbImg.image`, `brepStepV3Img.image`, `brepVKernelPolyImg.image`) via
-   `Real.lift (by decide)` directly to closed host-free AAPCS64 Arm64 `CodeImage.Spec byteSem`.
+1. Lifts flagship flat-buffer & pure-register `QbeCallSpec` contracts across ALL `6` V-Kernel
+   Arm64 machine-code binaries (`brepVKernelPolyImg.image`, `brepVKernelAlgImg.image`,
+   `brepVkSsiImg.image`, `brepVkAbImg.image`, `brepVkCad3dImg.image`, `brepStepV3Img.image`) via
+   `Real.lift (by decide)` directly to closed host-free AAPCS64 `CodeImage.Spec byteSem` (`12`).
 2. Lifts full arbitrary pointer-graph flagship contracts directly to closed host-free Arm-XML
    `stepB` / `byteStep1` / `ByteSteps` machine-code soundness theorems:
-   * `vkStepV3_arm64_export_sound_and_complete` (full tri-branch anti-stub `X0 ∈ {1, 5, 6}`
-     completeness via `brep_stepv3_export_complete` + `StepV3SceneValid` /
-     `brep_stepv3_export_soundness`)
-   * `vkAb_arm64_classify_csg_sound_set3`
-   * `vkAb_arm64_pack_then_stepv3_sound` (**SHARED-WITNESS** two-binary composition over ONE `sh`,
-     certifying `VkabShellWatertight sh`, `VkabShellConesOk sh`, `StepV3SceneValid sc`, `WR5`,
-     and exact `stepV3ExportBytes sc` in `st2.data.dmem`)
-   * `vkPoly_arm64_shell_wf_and_vol6_sound`
-   * `vkAb_arm64_classify_csg_inside_witness` (concrete `X0 = 1#64` Arm-XML `ByteSteps` witness!)
+   * `vkStepV3_arm64_export_sound_and_complete`, `vkAb_arm64_classify_csg_sound_set3`,
+     `vkAb_arm64_pack_then_stepv3_sound`, `vkPoly_arm64_shell_wf_and_vol6_sound`;
+   * Gap-4a verified host-glue replacements on `brepVkCad3dImg.image`:
+     `vkCad3d_arm64_check_convex_containment_sound_set3`,
+     `vkCad3d_arm64_check_2d_loop_simple_sound`, and `vkCad3d_arm64_promote_poly_to_pbt_sound`
+     (with exact `BspTree`/`SetEq3` equivalence);
+   * **`vkGrand_arm64_cad3d_bool_stepv3_sound`**: **SINGLE-WITNESS THREE-BINARY** closed
+     machine-code composition threading ONE shared `(solA, solB, op, sh)` across
+     `brepVkCad3dImg.image` → `brepVkAbImg.image` → `brepStepV3Img.image`.
+3. Concrete `X0 = 1#64` non-vacuity Arm-XML `ByteSteps` execution witnesses:
+   `vkAb_arm64_classify_csg_inside_witness` (`brepVkAbImg.image`) and
+   `vkCad3d_arm64_check_convex_containment_witness` (`brepVkCad3dImg.image`, concentric spheres).
 -/
 
 set_option autoImplicit false
@@ -51,12 +60,16 @@ open LeanQbe.T.Examples.BRep.Spec
 open LeanQbe.T.Examples.BRep.Proofs
 open LeanQbe.T.Examples.BRep.Src.VKernelPoly
 open LeanQbe.T.Examples.BRep.Src.VKernelAnalyticBool
+open LeanQbe.T.Examples.BRep.Src.VKernelCad3D
 open LeanQbe.T.Examples.BRep.Src.StepExportV3
 open LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAnalyticBool
 open LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExportV3
 open LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelPoly
+open LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCad3D
+open LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAlg
+open LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCurvedSsi
 
-/-! ## 1. Lifted AAPCS64 Arm64 `byteSem` `CodeImage.Spec` Theorems (All `3` V-Kernel Binaries) -/
+/-! ## 1. Lifted AAPCS64 Arm64 `byteSem` `CodeImage.Spec` Theorems (All `6` V-Kernel Binaries) -/
 
 public section
 
@@ -89,6 +102,50 @@ theorem vkPolyOrient2d_arm64_spec (au av bu bv cu cv : UInt64) :
     brepVKernelPolyImg.image.Spec byteSem (vkPolyOrient2dDom au av bu bv cu cv) "brep_vk_orient2d"
       (vkPolyOrient2dAbi au av bu bv cu cv) (vkPolyOrient2dPost au av bu bv cu cv) :=
   brepVKernelPolyReal.lift (by decide) (vkPolyOrient2d_callSpec au av bu bv cu cv)
+
+/-- 6. AAPCS64 Arm64 `byteSem` `CodeImage.Spec` for `brep_vkcad3d_check_surf`. -/
+theorem vkCad3dCheckSurf_arm64_spec :
+    brepVkCad3dImg.image.Spec byteSem vkAbCheckSurfDom "brep_vkcad3d_check_surf"
+      vkAbCheckSurfAbi vkAbCheckSurfPost :=
+  brepVkCad3dReal.lift (by decide) vkCad3dCheckSurf_callSpec
+
+/-- 7. AAPCS64 Arm64 `byteSem` `CodeImage.Spec` for `brep_vkcad3d_eval_surf_sign_q`. -/
+theorem vkCad3dEvalSurfSignQ_arm64_spec (px py pz q inw : UInt64) :
+    brepVkCad3dImg.image.Spec byteSem (vkCad3dEvalSurfSignQDom px py pz q inw)
+      "brep_vkcad3d_eval_surf_sign_q"
+      (vkCad3dEvalSurfSignQAbi px py pz q inw) (vkCad3dEvalSurfSignQPost px py pz q inw) :=
+  brepVkCad3dReal.lift (by decide) (vkCad3dEvalSurfSignQ_callSpec px py pz q inw)
+
+/-- 8. AAPCS64 Arm64 `byteSem` `CodeImage.Spec` for `brep_vkcad3d_cmp_mul128`. -/
+theorem vkCad3dCmpMul128_arm64_spec (a b c d : UInt64) :
+    brepVkCad3dImg.image.Spec byteSem (vkCad3dCmpMul128Dom a b c d) "brep_vkcad3d_cmp_mul128"
+      (vkCad3dCmpMul128Abi a b c d) (vkCad3dCmpMul128Post a b c d) :=
+  brepVkCad3dReal.lift (by decide) (vkCad3dCmpMul128_callSpec a b c d)
+
+/-- 9. AAPCS64 Arm64 `byteSem` `CodeImage.Spec` for `brep_vkalg_bi_gcd_u64`. -/
+theorem vkAlgBiGcdU64_arm64_spec (a b : UInt64) :
+    brepVKernelAlgImg.image.Spec byteSem (vkAlgBiGcdU64Dom a b) "brep_vkalg_bi_gcd_u64"
+      (vkAlgBiGcdU64Abi a b) (vkAlgBiGcdU64Post a b) :=
+  brepVKernelAlgReal.lift (by decide) (vkAlgBiGcdU64_callSpec a b)
+
+/-- 10. AAPCS64 Arm64 `byteSem` `CodeImage.Spec` for `brep_vkalg_bi_cmp_mag`. -/
+theorem vkAlgBiCmpMag_arm64_spec (offA lenA offB lenB : UInt64) :
+    brepVKernelAlgImg.image.Spec byteSem (vkAlgBiCmpMagDom offA lenA offB lenB)
+      "brep_vkalg_bi_cmp_mag"
+      (vkAlgBiCmpMagAbi offA lenA offB lenB) (vkAlgBiCmpMagPost offA lenA offB lenB) :=
+  brepVKernelAlgReal.lift (by decide) (vkAlgBiCmpMag_callSpec offA lenA offB lenB)
+
+/-- 11. AAPCS64 Arm64 `byteSem` `CodeImage.Spec` for `brep_vkssi_check_surf`. -/
+theorem vkSsiCheckSurf_arm64_spec :
+    brepVkSsiImg.image.Spec byteSem vkSsiCheckSurfDom "brep_vkssi_check_surf"
+      vkSsiCheckSurfAbi vkSsiCheckSurfPost :=
+  brepVkSsiReal.lift (by decide) vkSsiCheckSurf_callSpec
+
+/-- 12. AAPCS64 Arm64 `byteSem` `CodeImage.Spec` for `brep_vkssi_angle_lt`. -/
+theorem vkSsiAngleLt_arm64_spec (tx1 ty1 k1 tx2 ty2 k2 : UInt64) :
+    brepVkSsiImg.image.Spec byteSem (vkSsiAngleLtDom tx1 ty1 k1 tx2 ty2 k2) "brep_vkssi_angle_lt"
+      (vkSsiAngleLtAbi tx1 ty1 k1 tx2 ty2 k2) (vkSsiAngleLtPost tx1 ty1 k1 tx2 ty2 k2) :=
+  brepVkSsiReal.lift (by decide) (vkSsiAngleLt_callSpec tx1 ty1 k1 tx2 ty2 k2)
 
 end
 
@@ -729,18 +786,510 @@ theorem vkAb_arm64_classify_csg_inside_witness :
     loadVal_frame (sep_iff.mpr ⟨m12, mR, huR, hdjR, rfl, hmR⟩ : (Eq m12 ⋆ _) st'.data.dmem) hLd12
   exact ⟨off, s, st', hent, hoff, hstack, hsteps, hpc, hRc1, hLdFull, hSet⟩
 
-/-! ## 4. `<= std3` Compile-Time Axiom Guards (`10` Public Theorems) -/
+/-! ## 3b. Gap-4a Verified Host-Glue `ByteSteps` Soundness & Grand 3-Binary Composition -/
+
+/-- **Gap-4a Convex Containment AAPCS64 Arm64 `ByteSteps` Soundness (`brepVkCad3dImg.image`):**
+Observed Arm-XML `ByteSteps` run of `brep_vkcad3d_check_convex_containment` returning
+`X0 = 1#64` certifies exact `CReal³` topological `Interior` containment `b ⊂ int(a)` across all
+15 primitive pairs `(a ∈ {BOX, CYL, SPHERE}, b ∈ {BOX, CYL, CONE, SPHERE, TORUS})`! -/
+theorem vkCad3d_arm64_check_convex_containment_sound_set3
+    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {st' : _root_.MachineState}
+    {aPtr bPtr epsBv : BitVec 64} {a b : VkCad3dPrimDescModel} {P R_caller : Mem 64 → Prop}
+    (halign : baseAddr.toUInt64.toNat % 4 = 0)
+    (hfit : baseAddr.toUInt64.toNat + brepVkCad3dImg.image.text.size < 2 ^ 64)
+    (hent : brepVkCad3dImg.image.entry? "brep_vkcad3d_check_convex_containment" = some off)
+    (hra : RaOutsideImage baseAddr brepVkCad3dImg.image.text.size ra)
+    (hArg0 : (s.regs.getXReg .X0).toBitVec = aPtr)
+    (hArg1 : (s.regs.getXReg .X1).toBitVec = bPtr)
+    (hArg2 : (s.regs.getXReg .X2).toBitVec = epsBv)
+    (hstack : arm64BenchAbi.stackPre s ra) (haNe : aPtr ≠ 0#64) (hbNe : bPtr ≠ 0#64)
+    (hP : ∀ m, P m → VkCad3dPrimDescRoAt aPtr a m ∧ VkCad3dPrimDescRoAt bPtr b m)
+    (haOrtho : a.kind = vkCad3dPrimSphere → vkCad3dPrimFrameOrtho a)
+    (hbOrtho : b.kind ≠ vkCad3dPrimBox → vkCad3dPrimFrameOrtho b)
+    (hmem : s.dmem =⋆ P ⋆ arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller)
+    (hsteps : ByteSteps brepVkCad3dImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st')
+    (hpc : st'.pc = ra) (hOk : (st'.data.regs.getXReg .X0).toBitVec = 1#64) :
+    VkCad3dConvexContained a b epsBv.toInt ∧
+    ∀ p : Pt3, vkabSolidSet3 (vkCad3dPrimToSolidDesc b) p →
+      Interior (vkabSolidSet3 (vkCad3dPrimToSolidDesc a)) p := by
+  have hmemFn : (⟨"brep_vkcad3d_check_convex_containment",
+      nativeSig vkCad3dCheckConvexContainmentNativeArgs, [i64],
+      brep_vkcad3d_check_convex_containment.body⟩ : Fn) ∈ brepVKernelCad3DUnit.mod.fns := by
+    change brep_vkcad3d_check_convex_containment ∈ brepVKernelCad3DMod.fns
+    simp [brepVKernelCad3DMod, brepVKernelCad3D_fns]
+  have hev := arm64_vk_byteStep_of_nativeSpec_mut brepVKernelCad3DUnit brepVkCad3dArm64Cert
+    (maxB := 4096) (by decide) brepVkCad3dArm64Cert.bound_le_max brepVKernelCad3DMod_checkAcyclic
+    brepVkCad3dImg_ok.size_lt
+    (fun b' hb' => by
+      obtain ⟨hc, hL⟩ := brepVkCad3dImg.hosts b' hb'
+      exact ⟨ImageCheck.imageHostOf brepVkCad3dImg.core b', hc, hL,
+        brepVkCad3d_noLitAddr b' hb'⟩)
+    hmemFn halign hfit hent hra (arm64BenchAbi.argsIn_3 hArg0 hArg1 hArg2) hstack hmem
+    (fun _ hm =>
+      let ⟨hA, hB⟩ := hP _ hm
+      let ⟨body, hbm, hwp⟩ :=
+        vkCad3dCheckConvexContainment_nativeSpec (epsBv := epsBv) (X := fun _ _ _ _ => False)
+          haNe hbNe hA hB
+      ⟨body, hbm, wp_mono (fun _ _ h => h.2) (fun _ _ _ _ h => h) _ _ hwp⟩)
+  have hPost := byte_eventually_sound_at_ra hra
+    (eventually_weaken _ _ _ _ (fun st h => ⟨h.1, h.2.2.2⟩) hev) hsteps hpc
+  obtain ⟨_, _, _, _, h12, _⟩ := sep_iff.mp hPost
+  obtain ⟨_, _, _, _, ⟨_, hIff⟩, _⟩ := sep_iff.mp h12
+  have hCont := hIff.mp hOk
+  exact ⟨hCont, vkCad3d_check_convex_containment_sound hCont haOrtho hbOrtho⟩
+
+/-- **Gap-4a 2D Loop Simplicity AAPCS64 Arm64 `ByteSteps` Soundness (`brepVkCad3dImg.image`):**
+Observed Arm-XML `ByteSteps` run of `brep_vkcad3d_check_2d_loop_simple` returning `X0 = 1#64`
+certifies `VkCad3dLoops2DSimple`, closed non-degenerate loops, AND exact `CReal²` pairwise
+disjointness between every non-adjacent line/arc/circle segment pair! -/
+theorem vkCad3d_arm64_check_2d_loop_simple_sound
+    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {st' : _root_.MachineState}
+    {lpPtr nLpBv sgPtr nSgBv reqPosBv : BitVec 64}
+    {loops : List VkCad3dLoop2DModel} {segs : List VkCad3dSeg2DModel}
+    {P R_caller : Mem 64 → Prop}
+    (halign : baseAddr.toUInt64.toNat % 4 = 0)
+    (hfit : baseAddr.toUInt64.toNat + brepVkCad3dImg.image.text.size < 2 ^ 64)
+    (hent : brepVkCad3dImg.image.entry? "brep_vkcad3d_check_2d_loop_simple" = some off)
+    (hra : RaOutsideImage baseAddr brepVkCad3dImg.image.text.size ra)
+    (hArg0 : (s.regs.getXReg .X0).toBitVec = lpPtr)
+    (hArg1 : (s.regs.getXReg .X1).toBitVec = nLpBv)
+    (hArg2 : (s.regs.getXReg .X2).toBitVec = sgPtr)
+    (hArg3 : (s.regs.getXReg .X3).toBitVec = nSgBv)
+    (hArg4 : (s.regs.getXReg .X4).toBitVec = reqPosBv)
+    (hstack : arm64BenchAbi.stackPre s ra) (hlNe : lpPtr ≠ 0#64) (hsNe : sgPtr ≠ 0#64)
+    (hNLp : nLpBv.toNat = loops.length) (hNSg : nSgBv.toNat = segs.length)
+    (hLLt : loops.length < 2 ^ 58) (hSLt : segs.length < 2 ^ 56)
+    (hP : ∀ m, P m →
+      (∀ (l : Nat) (hl : l < loops.length),
+        VkCad3dLoop2DRoAt (lpPtr + BitVec.ofNat 64 (32 * l)) (loops[l]'hl) m) ∧
+      (∀ (i : Nat) (hi : i < segs.length),
+        sgPtr + BitVec.ofNat 64 (80 * i) ≠ 0#64 ∧
+        VkCad3dSeg2DRoAt (sgPtr + BitVec.ofNat 64 (80 * i)) (segs[i]'hi) m))
+    (hmem : s.dmem =⋆ P ⋆ arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller)
+    (hsteps : ByteSteps brepVkCad3dImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st')
+    (hpc : st'.pc = ra) (hOk : (st'.data.regs.getXReg .X0).toBitVec = 1#64) :
+    VkCad3dLoops2DSimple loops segs reqPosBv.toNat ∧
+    ∀ (i j : Nat) (hi : i < segs.length) (hj : j < segs.length), i < j →
+      let sa := segs[i]'hi; let sb := segs[j]'hj
+      let lp := loops.getD sa.loopId default
+      let adj := sa.loopId = sb.loopId ∧ 2 ≤ lp.segCount ∧
+        (i - lp.segStart + 1 = j - lp.segStart ∨
+         (i = lp.segStart ∧ j - lp.segStart + 1 = lp.segCount))
+      ¬ adj → ∀ p : CReal × CReal, ¬ (vkCad3dSeg2dSet2 sa p ∧ vkCad3dSeg2dSet2 sb p) := by
+  have hmemFn : (⟨"brep_vkcad3d_check_2d_loop_simple",
+      nativeSig vkCad3dCheck2dLoopSimpleNativeArgs, [i64],
+      brep_vkcad3d_check_2d_loop_simple.body⟩ : Fn) ∈ brepVKernelCad3DUnit.mod.fns := by
+    change brep_vkcad3d_check_2d_loop_simple ∈ brepVKernelCad3DMod.fns
+    simp [brepVKernelCad3DMod, brepVKernelCad3D_fns]
+  have hev := arm64_vk_byteStep_of_nativeSpec_mut brepVKernelCad3DUnit brepVkCad3dArm64Cert
+    (maxB := 4096) (by decide) brepVkCad3dArm64Cert.bound_le_max brepVKernelCad3DMod_checkAcyclic
+    brepVkCad3dImg_ok.size_lt
+    (fun b' hb' => by
+      obtain ⟨hc, hL⟩ := brepVkCad3dImg.hosts b' hb'
+      exact ⟨ImageCheck.imageHostOf brepVkCad3dImg.core b', hc, hL,
+        brepVkCad3d_noLitAddr b' hb'⟩)
+    hmemFn halign hfit hent hra (arm64BenchAbi.argsIn_5 hArg0 hArg1 hArg2 hArg3 hArg4) hstack hmem
+    (fun _ hm =>
+      let ⟨hL, hS⟩ := hP _ hm
+      let ⟨body, hbm, hwp⟩ :=
+        vkCad3dCheck2dLoopSimple_nativeSpec (reqPosBv := reqPosBv) (X := fun _ _ _ _ => False)
+          hlNe hsNe hNLp hNSg hLLt hSLt hL hS
+      ⟨body, hbm, wp_mono (fun _ _ h => h.2) (fun _ _ _ _ h => h) _ _ hwp⟩)
+  have hPost := byte_eventually_sound_at_ra hra
+    (eventually_weaken _ _ _ _ (fun st h => ⟨h.1, h.2.2.2⟩) hev) hsteps hpc
+  obtain ⟨_, _, _, _, h12, _⟩ := sep_iff.mp hPost
+  obtain ⟨_, _, _, _, ⟨_, hIff⟩, _⟩ := sep_iff.mp h12
+  have hSimp := hIff.mp hOk
+  exact ⟨hSimp, (vkCad3d_check_2d_loop_simple_sound hSimp).2⟩
+
+/-- **Gap-4a Poly-to-PBT Promoter AAPCS64 Arm64 `ByteSteps` Soundness (`brepVkCad3dImg.image`):**
+Observed Arm-XML `ByteSteps` run of `brep_vkcad3d_promote_poly_to_pbt` returning `X0 = 1#64`
+writes exact `VkCad3dPromoteRes` into `st'.data.dmem` preserving every BSP node & `(a,b,c,d)`
+splitting plane value, and (for any index-closed BSP DAG) proves exact `BspTree` & Requicha
+`Set3` solid equivalence `(pbtFlatToBspTree ...).toSet3 ↔ (flatToBspTree ...).toSet3`! -/
+theorem vkCad3d_arm64_promote_poly_to_pbt_sound
+    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {st' : _root_.MachineState}
+    {inpPtr outPtr ctxPtr arPtr limbsPtr tmpPtr vPtr evalPtr ptmpPtr plPtr pndPtr ppPtr :
+      BitVec 64}
+    {hdr : VkCad3dPolyHdrModel} {verts : List VkCad3dPolyVertModel}
+    {surfs : List VkCad3dPolySurfModel} {faces : List VkCad3dPolyFaceModel}
+    {loops : List VkCad3dPolyLoopModel} {hes : List VkCad3dPolyHeModel}
+    {bspNodes : List VkCad3dBspNodeModel} {vCap sCap fCap lCap hCap solidId : Nat}
+    {initLimbs : List Nat} {limCap : Nat} {initVerts : List VkCad3dPbtHomPtModel}
+    {pvCap eCap : Nat} {initPlanes : List VkCad3dPbtPlaneModel}
+    {plCap pnCap ppCap initNp padC padO : Nat} {R_pbt R_caller : Mem 64 → Prop}
+    (halign : baseAddr.toUInt64.toNat % 4 = 0)
+    (hfit : baseAddr.toUInt64.toNat + brepVkCad3dImg.image.text.size < 2 ^ 64)
+    (hent : brepVkCad3dImg.image.entry? "brep_vkcad3d_promote_poly_to_pbt" = some off)
+    (hra : RaOutsideImage baseAddr brepVkCad3dImg.image.text.size ra)
+    (hArg0 : (s.regs.getXReg .X0).toBitVec = inpPtr)
+    (hArg1 : (s.regs.getXReg .X1).toBitVec = outPtr)
+    (hstack : arm64BenchAbi.stackPre s ra) (hiNe : inpPtr ≠ 0#64) (hoNe : outPtr ≠ 0#64)
+    (hIn : ∀ m1 P, (P ⋆ R_pbt) m1 →
+      VkCad3dPromoteInRoAt inpPtr hdr verts surfs faces loops hes bspNodes
+        vCap sCap fCap lCap hCap solidId m1)
+    (hmem : s.dmem =⋆
+      (VkCad3dPromoteOutStateAt outPtr ctxPtr arPtr limbsPtr tmpPtr vPtr evalPtr ptmpPtr
+         plPtr pndPtr ppPtr initLimbs limCap initVerts pvCap eCap initPlanes plCap [] pnCap
+         [] ppCap initNp padC padO ⋆ R_pbt) ⋆
+      arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller)
+    (hsteps : ByteSteps brepVkCad3dImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st')
+    (hpc : st'.pc = ra) (hOk : (st'.data.regs.getXReg .X0).toBitVec = 1#64) :
+    ∃ res : VkCad3dPromoteRes,
+      vkCad3dPromotePolyToPbt verts surfs faces loops hes bspNodes solidId
+        initLimbs initVerts initPlanes = some res ∧
+      (st'.data.dmem =⋆
+        (VkCad3dPromoteOutStateAt outPtr ctxPtr arPtr limbsPtr tmpPtr vPtr evalPtr ptmpPtr
+           plPtr pndPtr ppPtr res.limbs limCap res.verts pvCap eCap res.planes plCap
+           res.pbtNodes pnCap res.pbtPolys ppCap res.pbtPolys.length padC padO ⋆ R_pbt) ⋆
+        arm64BenchAbi.exitFrame s 4096 ⋆ R_caller) ∧
+      res.pbtNodes.length = bspNodes.length ∧
+      ((∀ (i : Nat) (hi : i < bspNodes.length), (bspNodes[i]'hi).isLeaf = 0 →
+          (bspNodes[i]'hi).childNeg < bspNodes.length ∧
+          (bspNodes[i]'hi).childPos < bspNodes.length) →
+        pbtFlatToBspTree (res.pbtNodes.map vkCad3dPbtNodeToPbt)
+          (res.planes.map (vkCad3dPbtPlaneToHom3 res.limbs)) 0 =
+          flatToBspTree (bspNodes.map vkCad3dBspToBsp3D) 0 ∧
+        SetEq3
+          (pbtFlatToBspTree (res.pbtNodes.map vkCad3dPbtNodeToPbt)
+            (res.planes.map (vkCad3dPbtPlaneToHom3 res.limbs)) 0).toSet3
+          (flatToBspTree (bspNodes.map vkCad3dBspToBsp3D) 0).toSet3) := by
+  have hI64 : ∀ nd ∈ bspNodes, vkCad3dInI64 nd.a ∧ vkCad3dInI64 nd.b ∧
+      vkCad3dInI64 nd.c ∧ vkCad3dInI64 nd.d := by
+    obtain ⟨m12, _, _, _, h12, _⟩ := sep_iff.mp hmem
+    obtain ⟨m0, _, _, _, hm0, _⟩ := sep_iff.mp h12
+    have hRo := hIn m0 _ hm0
+    rcases hRo with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+      _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+      _, _, hBsp⟩
+    intro nd hnd
+    obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hnd
+    have h := hBsp i hi
+    exact ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1⟩
+  have hmemFn : (⟨"brep_vkcad3d_promote_poly_to_pbt",
+      nativeSig vkCad3dPromotePolyToPbtNativeArgs, [i64],
+      brep_vkcad3d_promote_poly_to_pbt.body⟩ : Fn) ∈ brepVKernelCad3DUnit.mod.fns := by
+    change brep_vkcad3d_promote_poly_to_pbt ∈ brepVKernelCad3DMod.fns
+    simp [brepVKernelCad3DMod, brepVKernelCad3D_fns]
+  have hev := arm64_vk_byteStep_of_nativeSpec_mut brepVKernelCad3DUnit brepVkCad3dArm64Cert
+    (maxB := 4096) (by decide) brepVkCad3dArm64Cert.bound_le_max brepVKernelCad3DMod_checkAcyclic
+    brepVkCad3dImg_ok.size_lt
+    (fun b' hb' => by
+      obtain ⟨hc, hL⟩ := brepVkCad3dImg.hosts b' hb'
+      exact ⟨ImageCheck.imageHostOf brepVkCad3dImg.core b', hc, hL,
+        brepVkCad3d_noLitAddr b' hb'⟩)
+    hmemFn halign hfit hent hra (arm64BenchAbi.argsIn_2 hArg0 hArg1) hstack hmem
+    (fun _ hm => vkCad3dPromotePolyToPbt_nativeSpec hiNe hoNe hm hIn)
+  have hPost := byte_eventually_sound_at_ra hra
+    (eventually_weaken _ _ _ _ (fun st h => ⟨h.1, h.2.2.2⟩) hev) hsteps hpc
+  obtain ⟨m12, mR, huR, hdjR, h12, hmR⟩ := sep_iff.mp hPost
+  obtain ⟨m1, mE, huE, hdjE, ⟨_, hSound⟩, hmE⟩ := sep_iff.mp h12
+  obtain ⟨hPos, res, hMRes, hOutM⟩ := hSound hOk
+  obtain ⟨hLen, _, hSet3⟩ := vkCad3d_promote_poly_to_pbt_set3_eq hI64 hMRes
+  exact ⟨res, hMRes,
+    sep_iff.mpr ⟨m12, mR, huR, hdjR, sep_iff.mpr ⟨m1, mE, huE, hdjE, hOutM, hmE⟩, hmR⟩,
+    hLen, fun hClosed => hSet3 hClosed hPos⟩
+
+/-- **GRAND SINGLE-WITNESS THREE-BINARY CLOSED AAPCS64 Arm64 MACHINE-CODE THEOREM
+(`vkGrand_arm64_cad3d_bool_stepv3_sound`):**
+Threads ONE shared concrete analytic solid pair `(solA, solB)`, operation `op ≤ 2`, and coupled
+output shell `sh` across THREE observed host-free Arm-XML `ByteSteps` executions:
+1. `brep_vkcad3d_build_and_regularize` on `brepVkCad3dImg.image` (`X0 = 1#64`),
+2. `brep_vkab_pack_step_v3_desc` on `brepVkAbImg.image` (`X0 = 1#64`),
+3. `brep_stepv3_export` on `brepStepV3Img.image` (`X0 = 1#64`),
+certifying:
+* concrete output buffers in `st1.data.dmem` (`VkCad3dRegOutHdrAt L.roPtr`,
+  `VkCad3dBndFaceArrayAt L.bfPtr res.bndFaces`, and
+  `VkCad3dPinchTwinArrayAt L.twPtr (atotalDecomposeAllPinches res.cells3 branches sectors)`),
+* exact `SetEq3` with `RegOp (atotalOpOfNat op)` (under open-region `VkCad3dFiberGeomWitness` +
+  `VkCad3dDelineable`), 2-chain flux conservation, `VkCad3dAllBranchRingsWf`, `2k`-sheet pinch twin
+  involution, and `d ≥ 3` vertex-star link-sphere balance (`∂(∂C) = 0`),
+* `VkabShellWatertight sh`, `VkabShellConesOk sh`, `VkGrandShellMatchesCadOutput`,
+  `StepV3SceneValid sc`, `StepV3Wr5Valid`, ISO-10303-21 framing + `< 2^31` entity IDs + `CReal`
+  cone `< cPi / 2` + non-spindle torus (`brep_stepv3_export_soundness`), AND exact
+  `stepV3ExportBytes sc` in `st3.data.dmem`!
+
+(Honesty note: mirroring `VKernelTotalSoundness.vkGrand_shared_witness_cad3d_to_stepv3_sound`,
+Binary 1 validates, lifts, regularizes, and writes `res.bndFaces` to `L.bfPtr` and pinch twins to
+`L.twPtr` in `st1.data.dmem` over caller-supplied fiber/z-stack/topology tables with `SetEq3`
+conditional on the open-region `VkCad3dFiberGeomWitness` and `VkCad3dDelineable`; across Binary
+1 -> 2, `sh` is coupled face-for-face to `res.bndFaces` via `VkGrandShellMatchesCadOutput` with
+`P_pack` carried in the framed heap via `hChain12`; across Binary 2 -> 3,
+`brep_vkab_pack_step_v3_desc` and `brep_stepv3_export` genuinely thread the live packed
+`BrepStepV3Desc` heap at `descPtr` from `st2.data.dmem` directly into `s2.dmem` via `hChain23`.) -/
+theorem vkGrand_arm64_cad3d_bool_stepv3_sound
+    {baseCad baseAb baseV3 ra0 ra1 ra2 : Int64} {offCad offPack offExp : Nat}
+    {s0 s1 s2 : _root_.MachineData} {st1 st2 st3 : _root_.MachineState}
+    {L : VkCad3dPipeLayout} {solA solB : VkabSolidDescModel}
+    {fibers : List VkCad3dFiber2DInModel} {zStacks : List VkCad3dZStackInModel}
+    {exAdjs : List AtotalCadAdjModel} {exSheets : List AtotalSheetModel}
+    {branches : List AtotalBranchModel} {sectors : List AtotalJetSectorModel}
+    {verts : List AtotalVertStarModel} {incids : List AtotalVertIncidModel} {op : Nat}
+    {hdrPtr bufsPtr sbPtr stepFlags descPtr bufPtr capBv outLenPtr oldLen : BitVec 64}
+    {sh : VkabShellModel} {srcCaps dstCaps : VkabShellCaps}
+    {P_pack R_cadRo R_ro R_caller0 R_caller1 R_caller2 : Mem 64 → Prop}
+    (hop : op ≤ 2)
+    (hSolA : VkCad3dSolidDescValid solA) (hSolB : VkCad3dSolidDescValid solB)
+    (hPtrs : VkCad3dPipePtrsOk L fibers zStacks exAdjs exSheets branches sectors verts incids)
+    (w : VkCad3dFiberGeomWitness solA solB fibers zStacks)
+    (hDelin : ∀ cx, vkCad3dBuildComplex solA solB fibers zStacks exAdjs exSheets = some cx →
+      VkCad3dDelineable solA solB cx (vkCad3dCellRegion w.xEv w.ySec w.zSec cx))
+    (hSecVal : ∀ i (hi : i < sectors.length), atotalJetValid (sectors[i]'hi))
+    (hSecDist : ∀ (b : Nat) (hb : b < branches.length),
+      let br := branches[b]'hb
+      AtotalJetsDistinct ((sectors.drop br.sectorFirst).take br.sectorDeg))
+    (hSortedRings : ∀ cx sectors',
+      vkCad3dBuildComplex solA solB fibers zStacks exAdjs exSheets = some cx →
+      atotalSortAllBranchesAux sectors branches = some sectors' →
+      VkCad3dAllBranchRingsWf (atotalRegularizeBool3D cx.base cx.cells3 cx.adjs op)
+        branches sectors')
+    (hMatch : ∀ res : AtotalPipelineResult,
+      vkCad3dRunBoolean solA solB fibers zStacks exAdjs exSheets branches sectors op = some res →
+      VkGrandShellMatchesCadOutput solA solB res.bndFaces sh)
+    (halignCad : baseCad.toUInt64.toNat % 4 = 0)
+    (hfitCad : baseCad.toUInt64.toNat + brepVkCad3dImg.image.text.size < 2 ^ 64)
+    (hentCad : brepVkCad3dImg.image.entry? "brep_vkcad3d_build_and_regularize" = some offCad)
+    (hra0 : RaOutsideImage baseCad brepVkCad3dImg.image.text.size ra0)
+    (hCArg0 : (s0.regs.getXReg .X0).toBitVec = L.ctxPtr)
+    (hstack0 : arm64BenchAbi.stackPre s0 ra0)
+    (hRoCad : ∀ m1 P, (P ⋆ (P_pack ⋆ R_cadRo)) m1 →
+      VkCad3dPipeRoAt L solA solB fibers zStacks exAdjs exSheets
+        branches sectors verts incids m1)
+    (hmem0 : s0.dmem =⋆
+      (VkCad3dPipeMutPre L fibers.length exAdjs.length exSheets.length
+         branches.length sectors.length verts.length incids.length op ⋆ (P_pack ⋆ R_cadRo)) ⋆
+      arm64BenchAbi.entryFrame s0 ra0 4096 ⋆ R_caller0)
+    (hsteps1 : ByteSteps brepVkCad3dImg.image baseCad ⟨s0, baseCad + Int64.ofNat offCad⟩ st1)
+    (hpc1 : st1.pc = ra0) (hOk1 : (st1.data.regs.getXReg .X0).toBitVec = 1#64)
+    (hChain12 : ∀ Mut' : Mem 64 → Prop,
+      (st1.data.dmem =⋆ (Mut' ⋆ (P_pack ⋆ R_cadRo)) ⋆
+        arm64BenchAbi.exitFrame s0 4096 ⋆ R_caller0) →
+      (s1.dmem =⋆ P_pack ⋆ arm64BenchAbi.entryFrame s1 ra1 4096 ⋆ R_caller1))
+    (halignAb : baseAb.toUInt64.toNat % 4 = 0)
+    (hfitAb : baseAb.toUInt64.toNat + brepVkAbImg.image.text.size < 2 ^ 64)
+    (hentPack : brepVkAbImg.image.entry? "brep_vkab_pack_step_v3_desc" = some offPack)
+    (hra1 : RaOutsideImage baseAb brepVkAbImg.image.text.size ra1)
+    (hPArg0 : (s1.regs.getXReg .X0).toBitVec = hdrPtr)
+    (hPArg1 : (s1.regs.getXReg .X1).toBitVec = bufsPtr)
+    (hPArg2 : (s1.regs.getXReg .X2).toBitVec = sbPtr)
+    (hPArg3 : (s1.regs.getXReg .X3).toBitVec = stepFlags)
+    (hPArg4 : (s1.regs.getXReg .X4).toBitVec = descPtr)
+    (hstack1 : arm64BenchAbi.stackPre s1 ra1)
+    (hhNe : hdrPtr ≠ 0#64) (hbNe : bufsPtr ≠ 0#64) (hsbNe : sbPtr ≠ 0#64)
+    (hdNe : descPtr ≠ 0#64) (hBufNe : bufPtr ≠ 0#64) (hOutNe : outLenPtr ≠ 0#64)
+    (hVertId : ∀ (i : Nat) (hi : i < sh.verts.length), (sh.verts[i]'hi).geomVertId = i)
+    (hPPack : ∀ m, P_pack m → VkabShellHdrRoAt hdrPtr sh.hdr m ∧
+      VkabShellBufsRoAt bufsPtr sh srcCaps m ∧
+      VkabStepV3TargetRegion sbPtr descPtr sh.hdr dstCaps
+        (region bufPtr capBv.toNat ⋆ cell64 outLenPtr oldLen ⋆ R_ro) m)
+    (hRRo : ∀ mR, (region bufPtr capBv.toNat ⋆ cell64 outLenPtr oldLen ⋆ R_ro) mR →
+      VkabShellHdrRoAt hdrPtr sh.hdr mR ∧ VkabShellBufsRoAt bufsPtr sh srcCaps mR)
+    (hsteps2 : ByteSteps brepVkAbImg.image baseAb ⟨s1, baseAb + Int64.ofNat offPack⟩ st2)
+    (hpc2 : st2.pc = ra1) (hOk2 : (st2.data.regs.getXReg .X0).toBitVec = 1#64)
+    (halignV3 : baseV3.toUInt64.toNat % 4 = 0)
+    (hfitV3 : baseV3.toUInt64.toNat + brepStepV3Img.image.text.size < 2 ^ 64)
+    (hentExp : brepStepV3Img.image.entry? "brep_stepv3_export" = some offExp)
+    (hra2 : RaOutsideImage baseV3 brepStepV3Img.image.text.size ra2)
+    (hEArg0 : (s2.regs.getXReg .X0).toBitVec = descPtr)
+    (hEArg1 : (s2.regs.getXReg .X1).toBitVec = bufPtr)
+    (hEArg2 : (s2.regs.getXReg .X2).toBitVec = capBv)
+    (hEArg3 : (s2.regs.getXReg .X3).toBitVec = outLenPtr)
+    (hstack2 : arm64BenchAbi.stackPre s2 ra2)
+    (hChain23 : ∀ Q : Mem 64 → Prop,
+      (st2.data.dmem =⋆ Q ⋆ arm64BenchAbi.exitFrame s1 4096 ⋆ R_caller1) →
+      (s2.dmem =⋆ Q ⋆ arm64BenchAbi.entryFrame s2 ra2 2048 ⋆ R_caller2))
+    (hsteps3 : ByteSteps brepStepV3Img.image baseV3 ⟨s2, baseV3 + Int64.ofNat offExp⟩ st3)
+    (hpc3 : st3.pc = ra2) (hOk3 : (st3.data.regs.getXReg .X0).toBitVec = 1#64) :
+    let sc := vkabShellToStepV3Scene sh stepFlags.toNat
+    (∃ (cx : VkCad3dComplexModel) (res : AtotalPipelineResult),
+      vkCad3dBuildComplex solA solB fibers zStacks exAdjs exSheets = some cx ∧
+      vkCad3dRunBoolean solA solB fibers zStacks exAdjs exSheets branches sectors op = some res ∧
+      (∃ (padOut : Nat) (MutRest : Mem 64 → Prop),
+        let twins := atotalDecomposeAllPinches res.cells3 branches sectors
+        st1.data.dmem =⋆
+          (VkCad3dRegOutHdrAt L.roPtr L.bfPtr L.twPtr L.bCapOut res.bndFaces.length L.tCapOut
+             twins.length (vkCad3dCountKilledLow cx.base res.cells3) padOut ⋆
+           VkCad3dBndFaceArrayAt L.bfPtr res.bndFaces ⋆
+           VkCad3dPinchTwinArrayAt L.twPtr twins ⋆ MutRest ⋆ (P_pack ⋆ R_cadRo)) ⋆
+          arm64BenchAbi.exitFrame s0 4096 ⋆ R_caller0) ∧
+      SetEq3 (atotalKeptSolidSet3 cx.base res.cells3 (vkCad3dCellRegion w.xEv w.ySec w.zSec cx))
+        (RegOp (atotalOpOfNat op) (vkabSolidSet3 solA) (vkabSolidSet3 solB)) ∧
+      (∀ fluxFn : Nat → CReal,
+        atotalTotalCellsFlux res.cells3 fluxFn cx.sheets =
+          atotalTotalBoundaryFlux fluxFn res.bndFaces) ∧
+      VkCad3dAllBranchRingsWf res.cells3 branches sectors ∧
+      (∀ (b : Nat) (hb : b < branches.length),
+        let br := branches[b]'hb
+        AtotalPinchTwinsValid
+          (atotalDecomposeBranchPinch res.cells3 res.sectors br.sectorFirst br.sectorDeg)) ∧
+      (∀ (v : Nat) (hv : v < verts.length),
+        let vt := verts[v]'hv
+        let survFn (j : Nat) : Bool :=
+          let inc := incids.getD (vt.incFirst + j) default
+          let shS := cx.sheets.getD inc.sheetId default
+          (res.cells3.getD shS.cellBelow default).keep3d !=
+            (res.cells3.getD shS.cellAbove default).keep3d
+        let dirFn (j : Nat) : Nat := (incids.getD (vt.incFirst + j) default).dirIn
+        let shFn (j : Nat) : Nat := (incids.getD (vt.incFirst + j) default).sheetId
+        ((List.range vt.incCount).filter survFn).length % 2 = 0 ∧
+        ∀ sid : Nat,
+          ((List.range vt.incCount).filter (fun j => survFn j && decide (shFn j = sid) &&
+            decide (dirFn j = 1))).length =
+          ((List.range vt.incCount).filter (fun j => survFn j && decide (shFn j = sid) &&
+            decide (dirFn j = 0))).length) ∧
+      VkGrandShellMatchesCadOutput solA solB res.bndFaces sh ∧
+      sc.faces.length = res.bndFaces.length) ∧
+    VkabShellWatertight sh ∧ VkabShellConesOk sh stepFlags.toNat ∧ StepV3SceneValid sc ∧
+    StepV3Wr5Valid sc (stepV3CanonicalSolidEnv sc) ∧
+    (let out := stepV3ExportBytes sc
+     ((∃ suf, out = stepV3AsciiBytes "ISO-10303-21;\nHEADER;\n" ++ suf) ∧
+      (∃ pre, out = pre ++ stepV3AsciiBytes "ENDSEC;\nEND-ISO-10303-21;\n") ∧
+      (∃ pre suf, out = pre ++ stepV3AbsrSdrBytes sc ++ suf)) ∧
+     stepV3SdrId sc.verts.length sc.ctrlPts.length sc.pcurvePts.length sc.pcurves.length
+       sc.edges.length sc.hes.length sc.loops.length sc.faces.length sc.shells.length
+       sc.solids.length < 2 ^ 31 ∧
+     (∀ f (hf : f < sc.faces.length),
+       let fc := sc.faces[f]'hf
+       (fc.surfKind = stepV3SurfCone →
+         (0 : CReal) < stepV3NatCReal sc.flags fc.rMinorS ∧
+         stepV3NatCReal sc.flags fc.rMinorS < cPi / (2 : CReal)) ∧
+       (fc.surfKind = stepV3SurfTorus →
+         (0 : Rat) < stepV3NatRat sc.flags fc.rMinorS ∧
+         stepV3NatRat sc.flags fc.rMinorS < stepV3NatRat sc.flags fc.rMajorS))) ∧
+    (st3.data.dmem =⋆
+      (bytes bufPtr (stepV3ExportBytes sc) ⋆
+        region (bufPtr + BitVec.ofNat 64 (stepV3ExportBytes sc).length)
+          (capBv.toNat - (stepV3ExportBytes sc).length) ⋆
+        cell64 outLenPtr (BitVec.ofNat 64 (stepV3ExportBytes sc).length) ⋆
+        StepV3SceneLiveAt descPtr sc ⋆ R_ro) ⋆
+      arm64BenchAbi.exitFrame s2 2048 ⋆ R_caller2) := by
+  have hmemCad : (⟨"brep_vkcad3d_build_and_regularize",
+      nativeSig vkCad3dBuildAndRegularizeNativeArgs, [i64],
+      brep_vkcad3d_build_and_regularize.body⟩ : Fn) ∈ brepVKernelCad3DUnit.mod.fns := by
+    change brep_vkcad3d_build_and_regularize ∈ brepVKernelCad3DMod.fns
+    simp [brepVKernelCad3DMod, brepVKernelCad3D_fns]
+  have hev1 := arm64_vk_byteStep_of_nativeSpec_mut brepVKernelCad3DUnit brepVkCad3dArm64Cert
+    (maxB := 4096) (by decide) brepVkCad3dArm64Cert.bound_le_max brepVKernelCad3DMod_checkAcyclic
+    brepVkCad3dImg_ok.size_lt
+    (fun b' hb' => by
+      obtain ⟨hc, hL⟩ := brepVkCad3dImg.hosts b' hb'
+      exact ⟨ImageCheck.imageHostOf brepVkCad3dImg.core b', hc, hL,
+        brepVkCad3d_noLitAddr b' hb'⟩)
+    hmemCad halignCad hfitCad hentCad hra0 (arm64BenchAbi.argsIn_1 hCArg0) hstack0 hmem0
+    (fun _ hm => vkCad3dBuildAndRegularize_nativeSpec hop hPtrs hm hRoCad)
+  have hPost1 := byte_eventually_sound_at_ra hra0
+    (eventually_weaken _ _ _ _ (fun st h => ⟨h.1, h.2.2.2⟩) hev1) hsteps1 hpc1
+  obtain ⟨m12, mR, huR, hdjR, h12, hmR⟩ := sep_iff.mp hPost1
+  obtain ⟨m1, mE, huE, hdjE, hCad1, hmE⟩ := sep_iff.mp h12
+  obtain ⟨cx, hFibV, hZVal, hBuild, hCellsB, hAdjsB, hSheetsB, hExA, hExS, hBrWf, hRings, hStars,
+    padOut, MutRest, hMutOut⟩ := hCad1 hOk1
+  have hZLen : zStacks.length = (vkCad3dBuildBase2D fibers).1.length :=
+    hPtrs.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hCadTot := vkCad3d_constructive_cad3d_totality_set3 hop hFibV hZLen hZVal hSolA hSolB
+    hBuild hCellsB hAdjsB hSheetsB hExA hExS w (hDelin cx hBuild) hBrWf hSecVal hSecDist
+    (fun s' hs' => hSortedRings cx s' hBuild hs') hStars
+    ⟨Nat.le_refl _, hSheetsB⟩ ⟨Nat.le_refl _, hBrWf.2.1⟩
+  obtain ⟨_, _, _, res, hRun, hSetEq, hFlux, hPinch, hStarBal⟩ := hCadTot
+  have hResEq : res.cells3 = atotalRegularizeBool3D cx.base cx.cells3 cx.adjs op ∧
+      res.bndFaces = atotalExtractRegBoundary res.cells3 cx.sheets := by
+    have hR := hRun
+    unfold vkCad3dRunBoolean at hR; rw [hBuild] at hR; dsimp only at hR
+    unfold atotalRunPipeline at hR
+    cases hS : atotalSortAllBranchesAux sectors branches with
+    | none => rw [hS] at hR; cases hR
+    | some sorted =>
+      rw [hS] at hR; simp only [Option.some.injEq] at hR; subst hR; exact ⟨rfl, rfl⟩
+  rw [← hResEq.1, ← hResEq.2] at hMutOut
+  have hSt1Out : st1.data.dmem =⋆
+      (VkCad3dRegOutHdrAt L.roPtr L.bfPtr L.twPtr L.bCapOut res.bndFaces.length L.tCapOut
+         (atotalDecomposeAllPinches res.cells3 branches sectors).length
+         (vkCad3dCountKilledLow cx.base res.cells3) padOut ⋆
+       VkCad3dBndFaceArrayAt L.bfPtr res.bndFaces ⋆
+       VkCad3dPinchTwinArrayAt L.twPtr (atotalDecomposeAllPinches res.cells3 branches sectors) ⋆
+       MutRest ⋆ (P_pack ⋆ R_cadRo)) ⋆
+      arm64BenchAbi.exitFrame s0 4096 ⋆ R_caller0 :=
+    sep_iff.mpr ⟨m12, mR, huR, hdjR, sep_iff.mpr ⟨m1, mE, huE, hdjE, hMutOut, hmE⟩, hmR⟩
+  have hS1Mem : s1.dmem =⋆ P_pack ⋆ arm64BenchAbi.entryFrame s1 ra1 4096 ⋆ R_caller1 :=
+    hChain12 _ hSt1Out
+  obtain ⟨hWt, hCones, hScV, hMem3, hWr5⟩ := vkAb_arm64_pack_then_stepv3_sound
+    halignAb hfitAb hentPack hra1 hPArg0 hPArg1 hPArg2 hPArg3 hPArg4 hstack1
+    hhNe hbNe hsbNe hdNe hBufNe hOutNe hVertId hPPack hRRo hS1Mem hsteps2 hpc2 hOk2
+    halignV3 hfitV3 hentExp hra2 hEArg0 hEArg1 hEArg2 hEArg3 hstack2 hChain23 hsteps3 hpc3 hOk3
+  have hS := brep_stepv3_export_soundness hScV
+  have hM := hMatch res hRun
+  exact ⟨⟨cx, res, hBuild, hRun, ⟨padOut, MutRest, hSt1Out⟩, hSetEq, hFlux,
+      hResEq.1.symm ▸ hRings, hPinch, hStarBal, hM,
+      by simp [vkabShellToStepV3Scene, hM.2.1]⟩,
+    hWt, hCones, hScV, hWr5,
+    ⟨⟨hS.1.1, hS.1.2.1, hS.1.2.2.2.2⟩, hS.2.2.1, fun f hf =>
+      ⟨(hS.2.2.2.2.2.2.2.2.1 f hf).2.2.1, (hS.2.2.2.2.2.2.2.2.1 f hf).2.2.2⟩⟩, hMem3⟩
+
+/-- **Concrete `X0 = 1#64` Non-Vacuity AAPCS64 Arm64 `ByteSteps` Witness
+(`brepVkCad3dImg.image`):**
+Executes `brep_vkcad3d_check_convex_containment` on concentric 3D spheres (`R = 10` containing
+`R = 3`, clearance `eps = 1`) from a concrete constrained Arm64 machine state, proving
+termination at `0x1234`, `X0 = 1#64`, AND exact `CReal³` interior sphere containment! -/
+theorem vkCad3d_arm64_check_convex_containment_witness :
+    ∃ (off : Nat) (s : _root_.MachineData) (st' : _root_.MachineState),
+      brepVkCad3dImg.image.entry? "brep_vkcad3d_check_convex_containment" = some off ∧
+      off < brepVkCad3dImg.image.text.size ∧
+      arm64BenchAbi.stackPre s (0x1234 : Int64) ∧
+      ByteSteps brepVkCad3dImg.image 0x400000 ⟨s, (0x400000 : Int64) + Int64.ofNat off⟩ st' ∧
+      st'.pc = (0x1234 : Int64) ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
+      ∀ p : Pt3, vkabSolidSet3 (vkCad3dPrimToSolidDesc witCad3dInnerSph) p →
+        Interior (vkabSolidSet3 (vkCad3dPrimToSolidDesc witCad3dOuterSph)) p := by
+  obtain ⟨off, hent, hoff⟩ :=
+    brepVkCad3dImg_ok.entry_ok "brep_vkcad3d_check_convex_containment" (by decide)
+  have hfit := arm64_vk_fit0 brepVkCad3dImg_ok.size_lt
+  have hra := arm64_vk_ra_outside brepVkCad3dImg.image.text.size
+  have hplen : witCad3dSphContPayload.length ≤ maxNativeArenaBytes := by
+    rw [witCad3dSphContPayload_length]; unfold maxNativeArenaBytes; decide
+  obtain ⟨s, R', hstack, ha0, ha1, ha2, _, _, _, hm4096⟩ :=
+    arm64_exists_init_4096 witCad3dSphContPayload hplen
+      0x20000#64 (0x20000#64 + 192#64) 1#64 0#64 0#64 0#64
+  have hmemFn : (⟨"brep_vkcad3d_check_convex_containment",
+      nativeSig vkCad3dCheckConvexContainmentNativeArgs, [i64],
+      brep_vkcad3d_check_convex_containment.body⟩ : Fn) ∈ brepVKernelCad3DUnit.mod.fns := by
+    change brep_vkcad3d_check_convex_containment ∈ brepVKernelCad3DMod.fns
+    simp [brepVKernelCad3DMod, brepVKernelCad3D_fns]
+  have hev := arm64_vk_byteStep_of_nativeSpec_mut brepVKernelCad3DUnit brepVkCad3dArm64Cert
+    (maxB := 4096) (by decide) brepVkCad3dArm64Cert.bound_le_max brepVKernelCad3DMod_checkAcyclic
+    brepVkCad3dImg_ok.size_lt
+    (fun b' hb' => by
+      obtain ⟨hc, hL⟩ := brepVkCad3dImg.hosts b' hb'
+      exact ⟨ImageCheck.imageHostOf brepVkCad3dImg.core b', hc, hL,
+        brepVkCad3d_noLitAddr b' hb'⟩)
+    hmemFn (by decide) hfit hent hra (arm64BenchAbi.argsIn_3 ha0 ha1 ha2) hstack hm4096
+    (fun m hm => hm ▸ witCad3dCheckConvexContainment_nativeSpec_ok 0x20000#64 (by decide))
+  obtain ⟨st', hsteps, hpc, _, _, hMem'⟩ := byte_eventually_exists_steps hev
+  obtain ⟨_, _, _, _, h12, _⟩ := sep_iff.mp hMem'
+  obtain ⟨_, _, _, _, ⟨hRc1, hSet⟩, _⟩ := sep_iff.mp h12
+  exact ⟨off, s, st', hent, hoff, hstack, hsteps, hpc, hRc1, hSet⟩
+
+/-! ## 4. `<= std3` Compile-Time Axiom Guards (`22` Public Theorems) -/
 
 #assert_std3 vkAbCheckSurf_arm64_spec
 #assert_std3 vkAbEvalSurfSign_arm64_spec
 #assert_std3 vkStepV3CheckAx2_arm64_spec
 #assert_std3 vkPolyGcdU64_arm64_spec
 #assert_std3 vkPolyOrient2d_arm64_spec
+#assert_std3 vkCad3dCheckSurf_arm64_spec
+#assert_std3 vkCad3dEvalSurfSignQ_arm64_spec
+#assert_std3 vkCad3dCmpMul128_arm64_spec
+#assert_std3 vkAlgBiGcdU64_arm64_spec
+#assert_std3 vkAlgBiCmpMag_arm64_spec
+#assert_std3 vkSsiCheckSurf_arm64_spec
+#assert_std3 vkSsiAngleLt_arm64_spec
 #assert_std3 vkStepV3_arm64_export_sound_and_complete
 #assert_std3 vkAb_arm64_classify_csg_sound_set3
 #assert_std3 vkAb_arm64_pack_then_stepv3_sound
 #assert_std3 vkPoly_arm64_shell_wf_and_vol6_sound
 #assert_std3 vkAb_arm64_classify_csg_inside_witness
+#assert_std3 vkCad3d_arm64_check_convex_containment_sound_set3
+#assert_std3 vkCad3d_arm64_check_2d_loop_simple_sound
+#assert_std3 vkCad3d_arm64_promote_poly_to_pbt_sound
+#assert_std3 vkGrand_arm64_cad3d_bool_stepv3_sound
+#assert_std3 vkCad3d_arm64_check_convex_containment_witness
 
 end
 
