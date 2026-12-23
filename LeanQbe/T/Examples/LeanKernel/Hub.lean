@@ -966,6 +966,8 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireInd2Env
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireInd2Lctx
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireIndBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireIndFin3
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireIndLast2
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireIndLast2Lctx
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2DriverBodyCloseChain
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2DriverBodyCloseSafe

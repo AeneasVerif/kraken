@@ -1333,7 +1333,7 @@ theorem v2_st_mk_local_step {Γ : Env} {st rt pool envRaw stRaw lh ln : BitVec 6
     {rest : Bag} {pfxNm un : LkName} {dom body : LkExpr} {bi : LkBinderInfo}
     {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]}
     (hMk : Γ.Has "lk_v2_ind_mk_local_for" lkV2IndMkLocalForSpec)
-    (hNgNe : st + 192#64 ≠ 0#64) (hNgLe : ngIdx.toNat ≤ 0xFFFFFFFF)
+    (hNgNe : st + 192#64 ≠ 0#64) (hNgLe : ngIdx.toNat < 0xFFFFFFFF)
     (hPfx : LiveNameIn H ngPfx pfxNm)
     (hPi : LiveExprIn H piExpr (.forallE un dom body bi))
     (hPiR : HeapReach H (rcSupp (bagAdd td.bag (bagAdd envData.bag rest))) piExpr)
