@@ -1256,7 +1256,7 @@ theorem mv_kissat_pins_noMData_and_tier13_null :
     univDecodeModeVBlobPure_mv_kissat
   have hDec : decodeLkmvBlob mv_kissat = kwEvalLkmv (kwBaseNames "mk_bv_unsat" "kissat_unsat_ok")
       kwBaseLevels
-      (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 0 20)
+      (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 20 20)
       { evalWpName := 14, csHead := 28, pins := mvKissatPins } := by
     have hU : kissatUnsatProgBytes.length ≤ 510 := by
       rw [kissatUnsatProgBytes_length]; decide
@@ -1273,7 +1273,7 @@ theorem mv_kissat_pins_noMData_and_tier13_null :
     have hB0 : kissatUnsatProgNat < (2 ^ 64) ^ 64 := hEncLt hU
     have hB1 : kissatFuelNat < (2 ^ 64) ^ 64 := hEncLt (by rw [kissatFuelBytes_length]; decide)
     have hExOk : (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat
-        kissatWorkCap 0 20).all kwExprEncOkB = true := by
+        kissatWorkCap 20 20).all kwExprEncOkB = true := by
       generalize kissatUnsatProgNat = pN at hB0 ⊢
       generalize kissatFuelNat = fN at hB1 ⊢
       simp only [kwBaseExprs, List.all_cons, List.all_nil, kwExprEncOkB, sfExprEncOkB,
@@ -1287,14 +1287,14 @@ theorem mv_kissat_pins_noMData_and_tier13_null :
       ⟨by decide, by decide, by simp [kwBaseExprs], by decide, by decide, hLen⟩
   have hEvB : ∀ pN fN : Nat,
       ∃ blob, kwEvalLkmv (kwBaseNames "mk_bv_unsat" "kissat_unsat_ok") kwBaseLevels
-        (kwBaseExprs "bv_solve_bytes_buf" pN fN kissatWorkCap 0 20)
+        (kwBaseExprs "bv_solve_bytes_buf" pN fN kissatWorkCap 20 20)
         { evalWpName := 14, csHead := 28, pins := mvKissatPins } = some blob ∧
         blob.pins.all (fun p => lkConstInfoNoMDataBool p.expected) = true := by
     intro pN fN
     unfold kwEvalLkmv
     have hG : ((kwBaseNames "mk_bv_unsat" "kissat_unsat_ok").length > 65536 ||
         kwBaseLevels.length > 65536 ||
-        (kwBaseExprs "bv_solve_bytes_buf" pN fN kissatWorkCap 0 20).length > 65536 ||
+        (kwBaseExprs "bv_solve_bytes_buf" pN fN kissatWorkCap 20 20).length > 65536 ||
         mvKissatPins.length == 0 || mvKissatPins.length > 256) = false := by
       simp [kwBaseNames, kwBaseLevels, kwBaseExprs, mvKissatPins]
     have hNmEv : sfEvalNamesAux (kwBaseNames "mk_bv_unsat" "kissat_unsat_ok") #[] =

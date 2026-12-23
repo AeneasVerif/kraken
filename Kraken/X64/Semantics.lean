@@ -703,6 +703,12 @@ def MachineData.repString [address_size : AddressSize]
           | .W16 | .W32 | .W64 =>
             (s.setReg (.low .rax w) (.ofInt _ q)).setReg (.low .rdx w) (.ofInt _ r)
         undefined fun (status : StatusFlags) => next { s with status }
+    | .cwd =>
+      match (generalizing := false) w with
+      | .W8 => undefined fun v => next (s.setReg (.low .rdx .W8) v)
+      | .W16 | .W32 | .W64 =>
+        let a := s.regs.get (Reg.low .rax w)
+        next (s.setReg (.low .rdx w) (if a.msb then -1 else 0))
     -- 3. Bitwise, Shifts, Rotates & Bit Manipulation
     | .test a b =>
       a.interp s p fun a s =>
