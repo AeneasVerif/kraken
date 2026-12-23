@@ -143,10 +143,10 @@ def opCoverage : List (Name × Coverage) :=
    -- `xchg`: between registers; with a memory operand it locks implicitly, out of scope (GAP-3).
    (`btc, .proved), (`xchg, .partial), (`rorx, .proved), (`shlx, .proved),
    (`shrx, .proved), (`sarx, .proved),
-   -- kraken#408 (BMI1, BMI2): encoded and differentially tested at 32 and 64 bits; proofs pending,
-   -- so every shape is in `Instr.excluded`.
-   (`andn, .tested), (`bextr, .tested), (`blsi, .tested), (`blsmsk, .tested), (`blsr, .tested),
-   (`bzhi, .tested), (`pdep, .tested), (`pext, .tested),
+   -- kraken#408 (BMI1, BMI2): encoded and differentially tested at 32 and 64 bits; those still
+   -- `.tested` have their proofs pending, so every shape of theirs is in `Instr.excluded`.
+   (`andn, .proved), (`bextr, .tested), (`blsi, .tested), (`blsmsk, .tested), (`blsr, .tested),
+   (`bzhi, .tested), (`pdep, .proved), (`pext, .proved),
    (`cld, .proved),
    (`std, .proved), (`jcc, .proved),
    -- `jrcxz` (kraken#255): `JRCXZ_RELBRb` (`E3 cb`) and, at a 32-bit address size,
@@ -256,6 +256,7 @@ def opProved : (w : Width) → Operation w → Bool
   | w, .mulx _ _ src => (w == .W32 || w == .W64) && src.inScope
   | w, .rorx _ src _ | w, .shlx _ src _ | w, .shrx _ src _ | w, .sarx _ src _ =>
     (w == .W32 || w == .W64) && src.inScope
+  | w, .andn _ _ src | w, .pdep _ _ src | w, .pext _ _ src => (w == .W32 || w == .W64) && src.inScope
   | w, .imul dst src1 src2 => w != .W8 && imulShape dst src1 src2
   | _, .jcc _ _ => true
   | _, .jrcxz _ => true
@@ -493,6 +494,9 @@ none (an absolute address, or an index alone), with or without an index, or `rip
   destination and count register, and `rorx` likewise with any constant that fits a byte as the
   count, on a processor with BMI2 (`Instr.features`); from memory also at a 32-bit address size,
   every operand `AddrExpr.inScope32` admits;
+- `andn` (BMI1), `pdep` and `pext` (BMI2) at 32 and 64 bits from a register or memory operand in
+  scope, any three registers, on a processor with the feature (`Instr.features`); from memory also
+  at a 32-bit address size, every operand `AddrExpr.inScope32` admits;
 - two- and three-operand `imul` at 16, 32 and 64 bits in the shapes `imulShape` admits (every shape
   an assembler encodes without APX), with any constant as the immediate; with a memory operand also
   at a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
@@ -631,6 +635,8 @@ def _root_.Kraken.X64.Instr.proved : Instr → Bool
   | .regular .W32 _ (.mul src) | .regular .W32 _ (.imul1 src) => memInScope32 src.mem?
   | .regular .W32 _ (.div src) | .regular .W32 _ (.idiv src) => memInScope32 src.mem?
   | .regular .W32 _ (.adcx _ src) | .regular .W32 _ (.adox _ src) => memInScope32 src.mem?
+  | .regular .W32 _ (.andn _ _ src) | .regular .W32 _ (.pdep _ _ src) | .regular .W32 _ (.pext _ _ src) =>
+    memInScope32 src.mem?
   | .regular .W32 _ (.push src) => memInScope32 src.mem?
   | .regular .W32 _ (.pop dst) => memInScope32 dst.mem?
   | .regular .W32 _ (.jmp t) | .regular .W32 _ (.call t) => memInScope32 t.mem?
@@ -725,6 +731,7 @@ def provedWitnesses : List Instr :=
    q (.bsf a (.reg b)), q (.bsr a (.reg b)), q (.popcnt a (.reg b)), q (.bt (.reg a) r),
    q (.bts (.reg a) r), q (.btr (.reg a) r), q (.btc (.reg a) r), q (.xchg (.reg a) b),
    q (.rorx a (.reg b) k), q (.shlx a (.reg b) c), q (.shrx a (.reg b) c), q (.sarx a (.reg b) c),
+   q (.andn a b (.reg c)), q (.pdep a b (.reg c)), q (.pext a b (.reg c)),
    q .cld, q .std, q (.jcc .z "l"), q (.jrcxz "l"), q (.loop none "l"), q (.jmp (.rel k)),
    q (.call (.rel k)), q .ret, q .nop,
    v (.movups x0 x1), v (.vmovups x0 x1), v (.movaps x0 x1), v (.vmovaps x0 x1), v (.vmovdqa x0 x1),
