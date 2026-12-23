@@ -16,7 +16,7 @@ def main():
     qemu_bin = asm_tests.find_tool(["qemu-aarch64", "qemu-aarch64-static"])
     if not as_cmd or not ld_cmd or not qemu_bin:
         raise RuntimeError("Missing AArch64 assembler, linker, or qemu-aarch64.")
-    return run_fuzzer(asm_tests, as_cmd=as_cmd, ld_cmd=ld_cmd, emu_cmd=[qemu_bin], description=__doc__)
+    return run_fuzzer(asm_tests, as_cmd=as_cmd, ld_cmd=ld_cmd, emu_cmd=[qemu_bin, "-cpu", asm_tests.QEMU_CPU], description=__doc__)
 
 
 if __name__ == "__main__":

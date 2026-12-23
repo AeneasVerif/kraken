@@ -12,6 +12,8 @@ public section
 
 namespace Examples.AArch64.Straightline
 
+variable [PACFunction]
+
 def swap : Program := ⸨prog|
   eor x0, x0, x1
   eor x1, x0, x1

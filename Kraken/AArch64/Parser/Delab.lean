@@ -212,6 +212,14 @@ def delabImmNat : DelabM (TSyntax `aarch64_imm) := do
     let t ← delab
     annotateStx (← `(aarch64_imm| #❰ $t ❱))
 
+/-- Delaborate a `BitVec n` expression into an `aarch64_imm`, falling back to `#❰t❱` for open terms. -/
+def delabImmBitVec : DelabM (TSyntax `aarch64_imm) := do
+  if let some ⟨_, v⟩ ← getBitVecValue? (← getExpr) then
+    annotateStx (← mkImmInt v.toNat)
+  else
+    let t ← delab
+    annotateStx (← `(aarch64_imm| #❰ $t ❱))
+
 /-- Delaborate an `Int64` expression into an `aarch64_imm`, falling back to `#❰t❱` for open terms. -/
 def delabImm64 : DelabM (TSyntax `aarch64_imm) := do
   if let some i := evalInt64? (← getExpr) then
@@ -276,6 +284,13 @@ def delabBarrierOp : DelabM (TSyntax `aarch64_barrier) := do
   else
     let t ← delab
     annotateStx (← `(aarch64_barrier| ❰ $t ❱))
+
+def delabSysReg : DelabM (TSyntax `aarch64_sysreg) := do
+  match_expr ← getExpr with
+  | SysReg.TPIDR_EL0 => annotateStx (← `(aarch64_sysreg| $(mkIdentStx "tpidr_el0"):aarch64_ident))
+  | _ =>
+    let t ← delab
+    annotateStx (← `(aarch64_sysreg| ❰ $t ❱))
 
 def delabPrefetchOp : DelabM (TSyntax `aarch64_prfop) := do
   if let some op := evalPrefetchOp? (← getExpr) then
@@ -847,7 +862,7 @@ private def delabLogicBitOp (w? : Option RegWidth) : DelabM (TSyntax `aarch64_in
   | Operation.MOVN _ _ _ shiftExpr => delabMovw "n" w? shiftExpr
   | _ => failure
 
-/-- Delaborate a conditional, addressing, branch or `nop` `Operation` constructor. -/
+/-- Delaborate a conditional, addressing, branch or miscellaneous `Operation` constructor. -/
 private def delabCondBranchOp (w? : Option RegWidth) : DelabM (TSyntax `aarch64_instr) := do
   match_expr ← getExpr with
   -- Conditional select & compare
@@ -891,6 +906,11 @@ private def delabCondBranchOp (w? : Option RegWidth) : DelabM (TSyntax `aarch64_
     else
       let rn ← withNaryArg 0 delabRegOrZr
       `(aarch64_instr| ret $rn:aarch64_reg)
+  | Operation.RETA kExpr =>
+    match_expr kExpr with
+    | PACKey.A => `(aarch64_instr| retaa)
+    | PACKey.B => `(aarch64_instr| retab)
+    | _ => failure
   | Operation.CBZ _ _ _ =>
     let op := mkSuffixed `aarch64_cbz_op "cb" "z"
     let rt ← withNaryArg 1 delabRegOrZr
@@ -929,6 +949,37 @@ private def delabCondBranchOp (w? : Option RegWidth) : DelabM (TSyntax `aarch64_
   | Operation.ISB =>
     unless w? == some .W64 do failure
     `(aarch64_instr| isb)
+  | Operation.BTI tExpr =>
+    match_expr tExpr with
+    | Option.none _ => `(aarch64_instr| bti)
+    | Option.some _ t =>
+      let t ← match_expr t with
+        | BTITargets.C  => `(aarch64_bti_targets| c)
+        | BTITargets.J  => `(aarch64_bti_targets| j)
+        | BTITargets.JC => `(aarch64_bti_targets| jc)
+        | _ => failure
+      `(aarch64_instr| bti $t:aarch64_bti_targets)
+    | _ => failure
+  | Operation.PACISP kExpr =>
+    match_expr kExpr with
+    | PACKey.A => `(aarch64_instr| paciasp)
+    | PACKey.B => `(aarch64_instr| pacibsp)
+    | _ => failure
+  | Operation.AUTISP kExpr =>
+    match_expr kExpr with
+    | PACKey.A => `(aarch64_instr| autiasp)
+    | PACKey.B => `(aarch64_instr| autibsp)
+    | _ => failure
+  | Operation.MRS _ _ =>
+    let rt ← withNaryArg 0 delabRegOrZr
+    let r ← withNaryArg 1 delabSysReg
+    `(aarch64_instr| mrs $rt:aarch64_reg, $r:aarch64_sysreg)
+  | Operation.BRK _ =>
+    let i ← withNaryArg 0 delabImmBitVec
+    `(aarch64_instr| brk $i:aarch64_imm)
+  | Operation.UDF _ =>
+    let i ← withNaryArg 0 delabImmBitVec
+    `(aarch64_instr| udf $i:aarch64_imm)
   | _ => failure
 
 /-- Delaborate an `Operation w` inside `Instr.mk w op` into an `aarch64_instr`. -/

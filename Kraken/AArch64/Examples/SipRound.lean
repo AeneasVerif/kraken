@@ -10,6 +10,8 @@ open Kraken.AArch64 Kraken.AArch64.Parser
 
 namespace Examples.AArch64.SipRound
 
+variable [PACFunction]
+
 structure State where
   v0 : BitVec 64
   v1 : BitVec 64

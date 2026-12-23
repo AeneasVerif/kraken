@@ -142,9 +142,307 @@ structure StatusFlags where
   v : Bool
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 
+/-- How much of pointer authentication is implemented, as `ID_AA64ISAR1_EL1.APA`/`API` (or
+`ID_AA64ISAR2_EL1.APA3`) reports it. Each level includes the ones before it. The value `0b0010`
+(FEAT_EPAC) is modelled as `PAuth`, as in the 2026-03 pseudocode, which does not distinguish them.
+QEMU does: with EPAC, signing a pointer whose extension bits differ inserts a zero PAC. -/
+inductive PAuthLevel
+  /-- FEAT_PAuth: the PAC replaces the PAC field; a failed authentication writes an error code. -/
+  | PAuth
+  /-- FEAT_PAuth2: the PAC is XORed into the PAC field, and XORed out again by authentication. -/
+  | PAuth2
+  /-- FEAT_FPAC: a failed `aut*` raises a PAC Fail exception. -/
+  | FPAC
+  /-- FEAT_FPACCOMBINE: so does a failed combined instruction (`retaa`, `retab`). -/
+  | FPACCombine
+  deriving Repr, BEq, DecidableEq
+
+def PAuthLevel.pauth2 : PAuthLevel → Bool | .PAuth => false | _ => true
+def PAuthLevel.fpac : PAuthLevel → Bool | .FPAC | .FPACCombine => true | _ => false
+def PAuthLevel.fpacCombine : PAuthLevel → Bool | .FPACCombine => true | _ => false
+
+/-- The translation parameters of one virtual address range that pointer authentication of
+instruction addresses depends on: the lower range (`TTBR0`) holds the addresses with bit 55 clear,
+the upper range (`TTBR1`) those with bit 55 set. -/
+structure PAuthRange where
+  /-- `EffectiveTBI` for instruction addresses: `TCR_EL1.TBIx = 1` and `TCR_EL1.TBIDx = 0`. -/
+  tbi : Bool
+  /-- `CalculateBottomPACBit`: `64 - TxSZ` for the effective `TCR_EL1.TxSZ`
+  (`AArch64_PACEffectiveTxSZ`), the size of the range's virtual addresses. This is not checked: it
+  must be a value that the architecture allows, which without FEAT_PAuth2 is at most 52 (the
+  pseudocode asserts this). -/
+  bottomPACBit : Nat
+  deriving Repr, BEq, DecidableEq
+
+/-- `ComputePAC(data, modifier, K<127:64>, K<63:0>)`, the PAC algorithm (QARMA5, QARMA3 or
+IMPLEMENTATION DEFINED). There is no global instance: the semantics take the algorithm as an
+instance argument, so a proof about pointer authentication holds for every algorithm. -/
+class PACFunction where
+  computePAC : (data modifier : BitVec 64) → (key : BitVec 128) → BitVec 64
+export PACFunction (computePAC)
+
+-- Opaque for the same reason as `Kraken.unresolvedLabel`.
+opaque unimplementedPAC (_data _modifier : BitVec 64) (_key : BitVec 128) : BitVec 64 :=
+  panic! "no PAC algorithm (PACFunction.unimplemented)"
+
+/-- The PAC algorithm for running programs on a processor without FEAT_PAuth
+(`MachineData.pauth = none`), where it is never called. If it is called, it panics and, as compiled
+code continues after a panic, returns 0. -/
+@[reducible] def PACFunction.unimplemented : PACFunction := ⟨unimplementedPAC⟩
+
+/--
+Pointer authentication of instruction addresses (FEAT_PAuth), as seen from EL0 in the EL1&0
+translation regime (or EL2&0, reading `SCTLR_EL2` and `TCR_EL2` for `SCTLR_EL1` and `TCR_EL1`).
+`MachineData.pauth = none` models a processor without FEAT_PAuth, on which the hint-space
+instructions (`paciasp`, `autiasp`, ...) execute as `nop`.
+
+`PAuth.addPAC` and `PAuth.authenticate` follow `AddPAC` and `Auth` of the Arm ARM pseudocode
+(2026-03) for instruction keys, with `computePAC` from the `PACFunction` instance. Not modelled:
+FEAT_PAuth_LR (Kraken has no `pacm`, so `PSTATE.PACM` is always clear), traps of PAuth
+instructions to EL2 or EL3 (`HCR_EL2.API` and `SCR_EL3.API` are assumed set), and the PSTATE.BTYPE
+and Guarded Control Stack checks.
+
+`retaa` and `retab` branch to `PAuth.branchAddr` of the authenticated address
+(`AArch64_BranchAddr`), which removes a top-byte tag. `br`, `blr` and `ret` branch to the register
+value itself: Kraken has no top-byte-ignore configuration outside `PAuth`.
+-/
+structure PAuth where
+  level : PAuthLevel
+  /-- FEAT_CONSTPACFIELD: with FEAT_PAuth2, bit 55 always selects the address range. -/
+  constPACField : Bool
+  /-- `APIAKey_EL1` (`APIAKeyHi_EL1:APIAKeyLo_EL1`). -/
+  keyA : BitVec 128
+  /-- `APIBKey_EL1` (`APIBKeyHi_EL1:APIBKeyLo_EL1`). -/
+  keyB : BitVec 128
+  /-- `SCTLR_EL1.EnIA`: when clear, key A signs and authenticates nothing. -/
+  enableA : Bool
+  /-- `SCTLR_EL1.EnIB`. -/
+  enableB : Bool
+  /-- The lower address range (bit 55 clear). -/
+  lower : PAuthRange
+  /-- The upper address range (bit 55 set). -/
+  upper : PAuthRange
+  deriving Repr, BEq, DecidableEq
+
+namespace PAuth
+
+/-- Bits `hi` down to `lo`. -/
+def bitRange (hi lo : Nat) : BitVec 64 := (BitVec.allOnes 64 >>> (63 - hi)) &&& (BitVec.allOnes 64 <<< lo)
+
+/-- `Replicate(b)`. -/
+def copies (b : Bool) : BitVec 64 := if b then BitVec.allOnes 64 else 0
+
+/-- The bits of `a` where `m` is set and of `b` elsewhere. -/
+def select (m a b : BitVec 64) : BitVec 64 := (a &&& m) ||| (b &&& ~~~m)
+
+/-- `ptr` with its extension bits (`top_bit` down to `bottom_PAC_bit`, where `top_bit` is 55 with
+TBI and 63 without) replaced by copies of `b`: `ext_ptr` of `AddPAC`, `original_ptr` of `Auth`. -/
+def extend (tbi : Bool) (bottom : Nat) (b : Bool) (ptr : BitVec 64) : BitVec 64 :=
+  select (bitRange (if tbi then 55 else 63) bottom) (copies b) ptr
+
+/-- The PAC field: bits 54 down to `bottom_PAC_bit`, and bits 63 to 56 without TBI. -/
+def field (tbi : Bool) (bottom : Nat) : BitVec 64 := (if tbi then 0 else bitRange 63 56) ||| bitRange 54 bottom
+
+/-- The parameters of the address range that bit 55 of a pointer selects. -/
+def range (pa : PAuth) (bit55 : Bool) : PAuthRange := if bit55 then pa.upper else pa.lower
+
+/-- `selbit` of `AddPAC`: the bit that selects the address range of the pointer to sign. -/
+def selbit (pa : PAuth) (ptr : BitVec 64) : Bool :=
+  if (pa.level.pauth2 && pa.constPACField) || pa.lower.tbi || pa.upper.tbi then ptr.getLsbD 55
+  else ptr.getLsbD 63
+
+/-- `AddPAC(ptr, modifier, K, FALSE)`. -/
+def addPAC [PACFunction] (pa : PAuth) (ptr modifier : BitVec 64) (k : BitVec 128) : BitVec 64 :=
+  let tbi := (pa.range (ptr.getLsbD 55)).tbi
+  let sel := pa.selbit ptr
+  let bottom := (pa.range sel).bottomPACBit
+  let pac := computePAC (extend tbi bottom sel ptr) modifier k
+  if pa.level.pauth2 then
+    select (bitRange 55 55) (copies sel) (ptr ^^^ (pac &&& field tbi bottom))
+  else
+    -- The PAC is corrupted if the pointer's extension bits are neither all zeros nor all ones.
+    let topBit := if tbi then 55 else 63
+    let ext := ptr &&& bitRange topBit bottom
+    let pac := if ext == 0 || ext == bitRange topBit bottom then pac
+      else pac ^^^ bitRange (topBit - 1) (topBit - 1)
+    select (bitRange 55 55) (copies sel) (select (field tbi bottom) pac ptr)
+
+/-- `Auth(ptr, modifier, K, FALSE, keyNumber, combined)`, or `none` for a PAC Fail exception. -/
+def authenticate [PACFunction] (pa : PAuth) (ptr modifier : BitVec 64) (k : BitVec 128) (keyNumber combined : Bool) :
+    Option (BitVec 64) :=
+  let tbi := (pa.range (ptr.getLsbD 55)).tbi
+  let bottom := (pa.range (ptr.getLsbD 55)).bottomPACBit
+  let original := extend tbi bottom (ptr.getLsbD 55) ptr
+  let pac := computePAC original modifier k
+  if pa.level.pauth2 then
+    let result := ptr ^^^ (pac &&& field tbi bottom)
+    if (pa.level.fpacCombine || (pa.level.fpac && !combined)) && (!tbi || decide (bottom < 55))
+        && extend tbi bottom (result.getLsbD 55) result != result then none
+    else some result
+  else if pac &&& field tbi bottom == ptr &&& field tbi bottom then some original
+  else
+    -- The error code `keyNumber:NOT(keyNumber)` goes in bits 54:53 with TBI, 62:61 without.
+    let lo := if tbi then 53 else 61
+    some (select (bitRange (lo + 1) lo) (copies (!keyNumber) ^^^ bitRange (lo + 1) (lo + 1)) original)
+
+def key (pa : PAuth) : PACKey → BitVec 128
+  | .A => pa.keyA
+  | .B => pa.keyB
+
+def enabled (pa : PAuth) : PACKey → Bool
+  | .A => pa.enableA
+  | .B => pa.enableB
+
+/-- `AddPACIA(ptr, modifier)` or `AddPACIB(ptr, modifier)`. -/
+def sign [PACFunction] (pa : PAuth) (key : PACKey) (ptr modifier : BitVec 64) : BitVec 64 :=
+  if pa.enabled key then pa.addPAC ptr modifier (pa.key key) else ptr
+
+/-- `AuthIA(ptr, modifier, combined)` or `AuthIB(ptr, modifier, combined)`, or `none` for a PAC Fail
+exception. `combined` is set for `retaa` and `retab`. -/
+def auth [PACFunction] (pa : PAuth) (key : PACKey) (combined : Bool) (ptr modifier : BitVec 64) : Option (BitVec 64) :=
+  if pa.enabled key then
+    pa.authenticate ptr modifier (pa.key key) (match key with | .A => false | .B => true) combined
+  else some ptr
+
+/-- `ptr` is an address of the range that its bit 55 selects, whose addresses have at most 56 bits:
+its extension bits are copies of bit 55. -/
+def Canonical (pa : PAuth) (ptr : BitVec 64) : Prop :=
+  let r := pa.range (ptr.getLsbD 55)
+  r.bottomPACBit ≤ 56 ∧ extend r.tbi r.bottomPACBit (ptr.getLsbD 55) ptr = ptr
+
+private theorem getLsbD_bitRange (hi lo i : Nat) :
+    (bitRange hi lo).getLsbD i = (decide (lo ≤ i) && decide (i ≤ hi) && decide (i < 64)) := by
+  simp only [bitRange, BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_allOnes,
+    BitVec.getLsbD_shiftLeft]
+  rw [Bool.eq_iff_iff]; simp; omega
+
+private theorem getLsbD_select (m a b : BitVec 64) (i : Nat) :
+    (select m a b).getLsbD i = if m.getLsbD i then a.getLsbD i else b.getLsbD i := by
+  simp only [select, BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not]
+  by_cases h : i < 64
+  · cases m.getLsbD i <;> simp [h]
+  · simp [BitVec.getLsbD_of_ge _ i (by omega : 64 ≤ i)]
+
+private theorem getLsbD_copies (b : Bool) (i : Nat) : (copies b).getLsbD i = (b && decide (i < 64)) := by
+  cases b
+  · simp [copies]
+  · simp only [copies, ↓reduceIte, BitVec.getLsbD_allOnes, Bool.true_and]
+
+private theorem getLsbD_extend (tbi : Bool) (bottom : Nat) (b : Bool) (ptr : BitVec 64) (i : Nat) :
+    (extend tbi bottom b ptr).getLsbD i =
+      if bottom ≤ i ∧ i ≤ (if tbi then 55 else 63) then b && decide (i < 64) else ptr.getLsbD i := by
+  rw [extend, getLsbD_select, getLsbD_bitRange, getLsbD_copies]
+  by_cases h : i < 64 <;> simp [h] <;> split <;> simp_all <;> omega
+
+private theorem getLsbD_field (tbi : Bool) (bottom i : Nat) :
+    (field tbi bottom).getLsbD i =
+      ((!tbi && decide (56 ≤ i) && decide (i ≤ 63)) || (decide (bottom ≤ i) && decide (i ≤ 54))) := by
+  rw [Bool.eq_iff_iff]; cases tbi <;> simp [field, getLsbD_bitRange] <;> omega
+
+private theorem selbit_of_canonical {pa : PAuth} {ptr : BitVec 64} (h : pa.Canonical ptr) :
+    pa.selbit ptr = ptr.getLsbD 55 := by
+  obtain ⟨hb, hext⟩ := h
+  unfold selbit
+  split
+  · rfl
+  · rename_i hc
+    simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at hc
+    have h63 := congrArg (·.getLsbD 63) hext
+    have htbi : (pa.range (ptr.getLsbD 55)).tbi = false := by cases ptr.getLsbD 55 <;> simp [range, hc]
+    simp only [getLsbD_extend, htbi, Bool.false_eq_true, ↓reduceIte,
+      show _ ≤ 63 ∧ 63 ≤ 63 from ⟨Nat.le_trans hb (by decide), Nat.le_refl _⟩] at h63
+    simpa using h63.symm
+
+/-- Signing a canonical address inserts its PAC: the extension bits need no restoring and the PAC
+is not corrupted. -/
+private theorem addPAC_of_canonical [PACFunction] {pa : PAuth} {ptr : BitVec 64} (modifier : BitVec 64) (k : BitVec 128)
+    (h : pa.Canonical ptr) :
+    pa.addPAC ptr modifier k =
+      let r := pa.range (ptr.getLsbD 55)
+      let pac := computePAC ptr modifier k
+      select (bitRange 55 55) (copies (ptr.getLsbD 55))
+        (if pa.level.pauth2 then ptr ^^^ (pac &&& field r.tbi r.bottomPACBit)
+        else select (field r.tbi r.bottomPACBit) pac ptr) := by
+  have hsel := selbit_of_canonical h
+  obtain ⟨hb, hext⟩ := h
+  simp only [addPAC, hsel, hext]
+  split
+  · rfl
+  · generalize ptr.getLsbD 55 = p at *
+    generalize (pa.range p).tbi = tbi at *
+    generalize (pa.range p).bottomPACBit = bottom at *
+    suffices ptr &&& bitRange (if tbi then 55 else 63) bottom
+        = copies p &&& bitRange (if tbi then 55 else 63) bottom by
+      rw [this]
+      cases p
+      · simp [copies]
+      · simp only [copies, ↓reduceIte, BitVec.allOnes_and, beq_self_eq_true, Bool.or_true]
+    apply BitVec.eq_of_getLsbD_eq; intro i hi
+    have := congrArg (·.getLsbD i) hext
+    cases tbi <;> simp only [getLsbD_extend, Bool.false_eq_true, ↓reduceIte, BitVec.getLsbD_and,
+      getLsbD_bitRange, getLsbD_copies] at this ⊢ <;> grind
+
+/-- Authenticating a signed address with the same key and modifier gives it back. -/
+theorem auth_sign [PACFunction] (pa : PAuth) (key : PACKey) (combined : Bool) {ptr modifier : BitVec 64}
+    (h : pa.Canonical ptr) : pa.auth key combined (pa.sign key ptr modifier) modifier = some ptr := by
+  simp only [sign, auth]
+  split
+  · rw [addPAC_of_canonical _ _ h]
+    obtain ⟨hb, hext⟩ := h
+    generalize hp : ptr.getLsbD 55 = p at hb hext
+    generalize hc : computePAC ptr modifier (pa.key key) = c
+    have h55 : ∀ x : BitVec 64, (select (bitRange 55 55) (copies p) x).getLsbD 55 = p := by
+      intro x; simp only [getLsbD_select, getLsbD_bitRange, getLsbD_copies]; simp
+    cases hl : pa.level.pauth2 <;> simp only [authenticate, hl, h55, ↓reduceIte, Bool.false_eq_true]
+    all_goals
+      generalize (pa.range p).tbi = tbi at *
+      generalize (pa.range p).bottomPACBit = bottom at *
+      have hx := fun i => congrArg (·.getLsbD i) hext
+      simp only [getLsbD_extend] at hx
+    · -- FEAT_PAuth: the PAC field holds the PAC of the restored address.
+      rw [show extend tbi bottom p (select (bitRange 55 55) (copies p) (select (field tbi bottom) c ptr)) = ptr by
+        apply BitVec.eq_of_getLsbD_eq; intro i hi
+        have := hx i
+        cases tbi <;> simp only [Bool.false_eq_true, ↓reduceIte, getLsbD_extend, getLsbD_field,
+          getLsbD_select, getLsbD_bitRange, getLsbD_copies] at this ⊢ <;> grind, hc]
+      simp only [show c &&& field tbi bottom =
+          select (bitRange 55 55) (copies p) (select (field tbi bottom) c ptr) &&& field tbi bottom by
+        apply BitVec.eq_of_getLsbD_eq; intro i hi
+        cases tbi <;> simp only [getLsbD_field, getLsbD_select, getLsbD_bitRange, BitVec.getLsbD_and,
+          getLsbD_copies] <;> grind, beq_self_eq_true, ↓reduceIte]
+    · -- FEAT_PAuth2: XORing the PAC out again restores the address, which passes the FPAC check.
+      rw [show extend tbi bottom p (select (bitRange 55 55) (copies p) (ptr ^^^ (c &&& field tbi bottom))) = ptr by
+        apply BitVec.eq_of_getLsbD_eq; intro i hi
+        have := hx i
+        cases tbi <;> simp only [Bool.false_eq_true, ↓reduceIte, getLsbD_extend, getLsbD_field,
+          getLsbD_select, getLsbD_bitRange, BitVec.getLsbD_xor, BitVec.getLsbD_and, getLsbD_copies] at this ⊢
+        all_goals
+          by_cases hi55 : i = 55
+          · subst hi55 hp; simp
+          · split
+            · simp_all
+            · cases ptr.getLsbD i <;> cases c.getLsbD i <;> simp <;> grind, hc]
+      rw [show select (bitRange 55 55) (copies p) (ptr ^^^ (c &&& field tbi bottom)) ^^^
+          (c &&& field tbi bottom) = ptr by
+        apply BitVec.eq_of_getLsbD_eq; intro i hi
+        cases tbi <;> simp only [getLsbD_field, getLsbD_select, getLsbD_bitRange, BitVec.getLsbD_xor,
+          BitVec.getLsbD_and, getLsbD_copies] <;> grind]
+      simp only [hp, hext, bne_self_eq_false, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+  · rfl
+
+/-- `AArch64_BranchAddr(vaddress, EL0)`: where top-byte-ignore applies to instruction addresses
+(in the range that bit 55 selects), the top byte becomes copies of bit 55. -/
+def branchAddr (pa : PAuth) (vaddress : BitVec 64) : BitVec 64 :=
+  if (pa.range (vaddress.getLsbD 55)).tbi then select (bitRange 63 56) (copies (vaddress.getLsbD 55)) vaddress
+  else vaddress
+
+end PAuth
+
 structure MachineData where -- does not include code or program position
   regs : Reg64s := {}
   status : StatusFlags := .mk false false false false
+  tpidrEL0 : UInt64 := 0
+  pauth : Option PAuth := none
   dmem : DataMem := ∅
   deriving Repr, BEq, DecidableEq
 
@@ -450,7 +748,7 @@ def StatusFlags.ofNat (nzcv : Nat) : StatusFlags :=
     (dst &&& ~~~mask) ||| field
 
 set_option maxHeartbeats 1000000
-@[kstep] def Operation.interp [Labels]
+@[kstep] def Operation.interp [Labels] [PACFunction]
   {w} (i : Operation w) (p : Std.Rco Int64) (s : MachineData)
   (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) : Effects :=
   match (generalizing := false) (motive := Operation w → Effects) i with
@@ -880,6 +1178,13 @@ set_option maxHeartbeats 1000000
   | .RET target =>
     let target_val := Int64.ofInt (s.regs.getRegOrZr target).signed
     jmp target_val s
+  | .RETA key =>
+    match s.pauth with
+    | none => .invalid_opcode
+    | some pa =>
+      match pa.auth key true (s.regs.getRegOrZr .X30) (s.regs.getRegOrSp .SP) with
+      | some v => jmp (Int64.ofInt (pa.branchAddr v).signed) s
+      | none => .pac_fail
   | .CBZ reg target =>
     let val := s.regs.getRegOrZr reg
     if val == 0 then
@@ -909,14 +1214,29 @@ set_option maxHeartbeats 1000000
   -- A barrier orders a thread's accesses as other observers see them (`DMB`, `DSB`) or
   -- refetches its instructions (`ISB`); on one thread it does nothing, like `PRFM`.
   | .DMB _ | .DSB _ | .ISB => next s
+  | .BTI _ => next s
+  | .PACISP key =>
+    match s.pauth with
+    | none => next s
+    | some pa => s.setRegOrZr .X30 (pa.sign key (s.regs.getRegOrZr .X30) (s.regs.getRegOrSp .SP)) next
+  | .AUTISP key =>
+    match s.pauth with
+    | none => next s
+    | some pa =>
+      match pa.auth key false (s.regs.getRegOrZr .X30) (s.regs.getRegOrSp .SP) with
+      | some v => s.setRegOrZr .X30 v next
+      | none => .pac_fail
+  | .MRS dst .TPIDR_EL0 => s.setRegOrZr dst s.tpidrEL0.toBitVec next
+  | .BRK imm => .breakpoint imm
+  | .UDF _ => .invalid_opcode
 
-@[kstep] def Instr.interp [Labels]
+@[kstep] def Instr.interp [Labels] [PACFunction]
   (i : Instr) (s : MachineData) (p : Std.Rco Int64)
   (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) : Effects :=
   require_exec_access p (fun _unit =>
     Operation.interp (w := i.operation_size) i.operation p s next jmp)
 
-@[kstep] def Directive.interp [Labels]
+@[kstep] def Directive.interp [Labels] [PACFunction]
   (d : Directive) (s : MachineData) (p : Std.Rco Int64)
   (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) : Effects :=
   match d with
@@ -940,7 +1260,7 @@ set_option maxHeartbeats 1000000
     if bytes == 0 then next s
     else require_exec_access p (fun _ => next s)
 
-def Directives.interp [Labels]
+def Directives.interp [Labels] [PACFunction]
   (ds : List (Kraken.Sized Directive)) (s : MachineData) (pc : Int64)
   (ret : Int64 → MachineData → Effects) : Effects :=
   match ds with
@@ -951,7 +1271,7 @@ def Directives.interp [Labels]
 
 open Kraken (Layout WellFormedLayout)
 
-theorem inert_of_size_zero {prog : Program} [layout : Layout prog] [Labels] {i : Nat} {d : Directive}
+theorem inert_of_size_zero {prog : Program} [layout : Layout prog] [Labels] [PACFunction] {i : Nat} {d : Directive}
     (hd : prog[i]? = some d) (hz : layout.size i = 0) (s : MachineData) (p : Std.Rco Int64)
     (hp : p.lower = p.upper)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) :
@@ -969,13 +1289,13 @@ theorem inert_of_size_zero {prog : Program} [layout : Layout prog] [Labels] {i :
 def Executable.directivesFromLabel (e : Executable) (l : Label) : List (Kraken.Sized Directive) :=
   e.program.dropWhile (·.directive != .label l)
 
-def Executable.step (e : Executable) (s : MachineState) (ret : MachineState → Effects) : Effects :=
+def Executable.step [PACFunction] (e : Executable) (s : MachineState) (ret : MachineState → Effects) : Effects :=
   let := e.labels
   Directives.interp (e.directivesAtAddress s.pc) s.data s.pc (fun pc s => ret ⟨s, pc⟩)
 
 -- -- Concrete evaluators for expedient testing
 
-partial def Executable.eval (e : Executable) (s : MachineState) (until_ : MachineState → Bool) : Except String (MachineState) :=
+partial def Executable.eval [PACFunction] (e : Executable) (s : MachineState) (until_ : MachineState → Bool) : Except String (MachineState) :=
   if until_ s then .ok s else do
     let s' ← (Executable.step e s .done).run (hash s.1.regs)
     eval e s' until_
@@ -1001,7 +1321,7 @@ def Program.fakeLayout (prog : Program) : Executable :=
   }
   layout.apply prog
 
-abbrev eval (prog : Program) [layout : Layout prog] := Executable.eval prog.toExecutable
+abbrev eval (prog : Program) [layout : Layout prog] [PACFunction] := Executable.eval prog.toExecutable
 
 /-- info: Except.ok 58 -/
 #guard_msgs in
@@ -1014,6 +1334,7 @@ abbrev eval (prog : Program) [layout : Layout prog] := Executable.eval prog.toEx
     .instr ⟨.W64, .LDR .X2 (.addr { base := .SP, off := 0 })⟩]
   let exe := Program.fakeLayout prog
   let := exe.labels
+  let := PACFunction.unimplemented
   let start := label! "main"
   let data : MachineData := { dmem := Mem.storeInt {} 0x100 8 42, regs := {SP := 0x100} }
   (Executable.eval exe {data, pc := start} (fun st => st.pc = exe.addrOf prog.length)).bind (fun s => .ok s.1.regs.X2)
@@ -1026,6 +1347,7 @@ abbrev eval (prog : Program) [layout : Layout prog] := Executable.eval prog.toEx
     .instr ⟨.W64, .LDR .X1 (.addr { base := .SP, off := .imm { imm := 8, index := some .Pre } })⟩ ]
   let exe := Program.fakeLayout prog
   let := exe.labels
+  let := PACFunction.unimplemented
   let start := label! "main"
   let data : MachineData := { dmem := Mem.storeInt {} 0x108 8 42, regs := { SP := 0x100 } }
   (Executable.eval exe {data, pc := start} (fun st => st.pc = exe.addrOf prog.length)).bind (fun s => .ok (s.1.regs.X1, s.1.regs.SP))
@@ -1038,6 +1360,7 @@ abbrev eval (prog : Program) [layout : Layout prog] := Executable.eval prog.toEx
     .instr ⟨.W64, .STR .X1 { base := .SP, off := .imm { imm := 8, index := some .Post } }⟩ ]
   let exe := Program.fakeLayout prog
   let := exe.labels
+  let := PACFunction.unimplemented
   let start := label! "main"
   let data : MachineData := { dmem := Mem.storeInt {} 0x100 8 0, regs := { SP := 0x100, X1 := 42 } }
   (Executable.eval exe {data, pc := start} (fun st => st.pc = exe.addrOf prog.length)).bind (fun s =>

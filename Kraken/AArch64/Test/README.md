@@ -30,6 +30,14 @@ python3 Kraken/AArch64/Test/asm_tests.py Kraken/AArch64/Test/asm/test_add.S
 ./.lake/build/bin/krakenrunner_aarch64 Kraken/AArch64/Test/asm/test_add.S
 ```
 
+Kraken's initial state has no pointer authentication (`MachineData.pauth = none`), so both
+`asm_tests.py` and `fuzz_aarch64.py` run `qemu-aarch64 -cpu cortex-a57`, which has no FEAT_PAuth
+either, rather than whichever CPU qemu picks by default. On it, `paciasp`, `autiasp` and the other
+PAC hints are `nop`s, which `test_pac_hints.S` checks: under `-cpu max`, which has FEAT_PAuth, it
+fails (`autiasp` raises SIGILL). Kraken's semantics with FEAT_PAuth (`MachineData.pauth = some _`)
+are tested in `SemanticsTests.lean` against a stand-in PAC function, not on hardware: qemu's PAC
+algorithm uses keys that the program cannot read.
+
 ## Differential Fuzzing
 
 `fuzz_aarch64.py` runs semi-random sequences of instructions under qemu, checking them

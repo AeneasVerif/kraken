@@ -194,6 +194,22 @@ declare_syntax_cat aarch64_barrier (behavior := both)
 syntax_affixed (suffixes := barrier_op) : aarch64_barrier
 syntax "❰" term "❱" : aarch64_barrier
 
+/-- Branch types accepted by a `bti` landing pad. -/
+declare_syntax_cat aarch64_bti_targets (behavior := both)
+/-- Calls: compatible with BTYPE 00, 01 and 10 (`blr`, and `br x16` or `br x17`). -/
+syntax &"c" : aarch64_bti_targets
+/-- Jumps: compatible with BTYPE 00, 01 and 11 (`br`). -/
+syntax &"j" : aarch64_bti_targets
+/-- Calls and jumps: compatible with every BTYPE. -/
+syntax &"jc" : aarch64_bti_targets
+
+/-- System register operand of `mrs`. -/
+declare_syntax_cat aarch64_sysreg (behavior := both)
+/-- A system register name, in any case (GNU `as` accepts both `tpidr_el0` and `TPIDR_EL0`). -/
+syntax aarch64_ident : aarch64_sysreg
+/-- Antiquotation of a system register (`SysReg`). -/
+syntax "❰" term "❱" : aarch64_sysreg
+
 -- ============================================================================
 -- Instruction Suffix Sets & Mnemonic Categories
 -- ============================================================================
@@ -489,6 +505,10 @@ syntax withPosition(aarch64_adr_op ppSpace lineEq aarch64_reg ", " lineEq aarch6
 syntax withPosition(aarch64_b_op ppSpace lineEq aarch64_const) : aarch64_instr
 syntax withPosition(aarch64_br_op ppSpace lineEq aarch64_reg) : aarch64_instr
 syntax withPosition(&"ret" (ppSpace lineEq aarch64_reg)?) : aarch64_instr
+/-- Return to `x30` authenticated with key A, `sp` as modifier. -/
+syntax &"retaa" : aarch64_instr
+/-- Return to `x30` authenticated with key B, `sp` as modifier. -/
+syntax &"retab" : aarch64_instr
 syntax withPosition(aarch64_cbz_op ppSpace lineEq aarch64_reg ", " lineEq aarch64_const) : aarch64_instr
 syntax withPosition(aarch64_tbz_op ppSpace lineEq aarch64_reg ", " lineEq aarch64_imm ", " lineEq aarch64_const) : aarch64_instr
 syntax withPosition(aarch64_bcond_op ppSpace lineEq aarch64_const) : aarch64_instr
@@ -497,6 +517,22 @@ syntax withPosition(&"prfm" ppSpace lineEq aarch64_prfop ", " lineEq aarch64_mem
 syntax withPosition(&"dmb" ppSpace lineEq aarch64_barrier) : aarch64_instr
 syntax withPosition(&"dsb" ppSpace lineEq aarch64_barrier) : aarch64_instr
 syntax &"isb" : aarch64_instr
+/-- Branch target identification landing pad (a `nop` where BTI is not enforced). -/
+syntax withPosition(&"bti" (ppSpace lineEq aarch64_bti_targets)?) : aarch64_instr
+/-- Sign `x30` with key A, `sp` as modifier. -/
+syntax &"paciasp" : aarch64_instr
+/-- Sign `x30` with key B, `sp` as modifier. -/
+syntax &"pacibsp" : aarch64_instr
+/-- Authenticate `x30` with key A, `sp` as modifier. -/
+syntax &"autiasp" : aarch64_instr
+/-- Authenticate `x30` with key B, `sp` as modifier. -/
+syntax &"autibsp" : aarch64_instr
+/-- Move from system register (`Xt ← sysreg`). -/
+syntax withPosition(&"mrs" ppSpace lineEq aarch64_reg ", " lineEq aarch64_sysreg) : aarch64_instr
+/-- Breakpoint: generates a Breakpoint Instruction exception (`#imm16`). -/
+syntax withPosition(&"brk" ppSpace lineEq aarch64_imm) : aarch64_instr
+/-- Permanently undefined: generates an Undefined Instruction exception (`#imm16`). -/
+syntax withPosition(&"udf" ppSpace lineEq aarch64_imm) : aarch64_instr
 
 /-- AArch64 directive (label declaration, instruction, alignment, nop directive, or Lean term antiquotation). -/
 declare_syntax_cat aarch64_directive (behavior := both)

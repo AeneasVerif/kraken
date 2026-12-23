@@ -690,6 +690,14 @@ def elabImmNat (stx : TSyntax `aarch64_imm) (check : Nat → Except String Unit 
   ofExcept (check n)
   return toExpr n
 
+/-- Elaborate an `aarch64_imm` into an `Expr` of type `BitVec n`, checking that a concrete value fits
+    in `n` bits (`what` names the immediate in the error). -/
+def elabImmBitVec (n : Nat) (what : String) (stx : TSyntax `aarch64_imm) : TermElabM Expr := withRef stx do
+  if let `(aarch64_imm| #❰ $t ❱) := stx then return ← elabAntiquot t (mkApp (mkConst ``BitVec) (toExpr n))
+  let v ← evalImmNat stx
+  ofExcept (checkRange s!"{what} immediate" v (0...=2^n-1))
+  return toExpr (BitVec.ofNat n v)
+
 /-- Elaborate an `aarch64_imm` into an `Expr` of type `Int64`, validating concrete values with `check`. -/
 def elabImm64 (stx : TSyntax `aarch64_imm) (check : Int64 → Except String Unit := fun _ => .ok ()) :
     TermElabM Expr := withRef stx do
@@ -1149,6 +1157,16 @@ def elabLit (op : MemOp) (stx : TSyntax `aarch64_lit) : TermElabM Expr := withRe
 def elabLitAccess (op : MemOp) (rt : Expr) (stx : TSyntax `aarch64_lit) : TermElabM Expr := withRef stx do
   unless op.literal do throwError "literal operands are only supported by ldr and ldrsw"
   return mkApp2 op.scaled rt (mkApp (mkConst ``AddrOrLit.lit) (← elabLit op stx))
+
+/-- Elaborate a system register operand into an `Expr` of type `SysReg`. -/
+def elabSysReg (stx : TSyntax `aarch64_sysreg) : TermElabM Expr := withRef stx do
+  match stx with
+  | `(aarch64_sysreg| $id:aarch64_ident) =>
+    match (← getAsmIdent id).toLower with
+    | "tpidr_el0" => return toExpr SysReg.TPIDR_EL0
+    | name => throwError "unknown system register {name}"
+  | `(aarch64_sysreg| ❰ $t ❱) => elabAntiquot t (mkConst ``SysReg)
+  | _ => throwError "invalid system register"
 
 -- ============================================================================
 -- Mnemonic Category Elaborators
@@ -1703,6 +1721,8 @@ def elabInstr (stx : TSyntax `aarch64_instr) : AArch64ElabM Expr := withRef stx 
     setOperandWidth (toExpr RegWidth.W64)
     let rn := (← rn?.mapM elabRegOrZr).getD (toExpr RegOrZr.X30)
     mkInstr (mkApp (mkConst ``Operation.RET) rn)
+  | `(aarch64_instr| retaa) => mkClosedInstr (.RETA .A)
+  | `(aarch64_instr| retab) => mkClosedInstr (.RETA .B)
   | `(aarch64_instr| $op:aarch64_cbz_op $rt:aarch64_reg, $target:aarch64_const) =>
     let (name, mk) ← elabCbzOp op
     let rt ← elabRegOrZr rt
@@ -1731,6 +1751,26 @@ def elabInstr (stx : TSyntax `aarch64_instr) : AArch64ElabM Expr := withRef stx 
     mkInstr (mkApp (mkConst ``Operation.DSB) (← elabBarrierOp op))
   | `(aarch64_instr| isb) =>
     mkClosedInstr .ISB
+  | `(aarch64_instr| bti $[$t?:aarch64_bti_targets]?) =>
+    mkClosedInstr (.BTI (← t?.mapM fun t => match t with
+      | `(aarch64_bti_targets| c)  => pure .C
+      | `(aarch64_bti_targets| j)  => pure .J
+      | `(aarch64_bti_targets| jc) => pure .JC
+      | _ => throwError "invalid bti targets"))
+  | `(aarch64_instr| paciasp) => mkClosedInstr (.PACISP .A)
+  | `(aarch64_instr| pacibsp) => mkClosedInstr (.PACISP .B)
+  | `(aarch64_instr| autiasp) => mkClosedInstr (.AUTISP .A)
+  | `(aarch64_instr| autibsp) => mkClosedInstr (.AUTISP .B)
+  | `(aarch64_instr| mrs $rt:aarch64_reg, $r:aarch64_sysreg) =>
+    setOperandWidth (toExpr RegWidth.W64)
+    let rt ← elabRegOrZr rt
+    mkInstr (mkApp2 (mkConst ``Operation.MRS) rt (← elabSysReg r))
+  | `(aarch64_instr| brk $i:aarch64_imm) =>
+    setOperandWidth (toExpr RegWidth.W64)
+    mkInstr (mkApp (mkConst ``Operation.BRK) (← elabImmBitVec 16 "brk" i))
+  | `(aarch64_instr| udf $i:aarch64_imm) =>
+    setOperandWidth (toExpr RegWidth.W64)
+    mkInstr (mkApp (mkConst ``Operation.UDF) (← elabImmBitVec 16 "udf" i))
   | _ => throwError "invalid instruction syntax"
 where
   /-- A 64-bit instruction without operands to infer widths from. -/

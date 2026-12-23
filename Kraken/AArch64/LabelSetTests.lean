@@ -24,7 +24,7 @@ example : jumpProgram.usedLabels = ["done"] := rfl
 example : ¬ danglingProgram.usedLabels ⊆ Kraken.Program.labels danglingProgram := by decide
 
 -- A proof about a program with no unbound labels lifts to that program followed by more code.
-example [layout : WellFormedLayout (jumpProgram ++ otherProgram)] (s : MachineData) :
+example [PACFunction] [layout : WellFormedLayout (jumpProgram ++ otherProgram)] (s : MachineData) :
     Eventually (step1 (jumpProgram ++ otherProgram).toExecutable)
       (fun s' => s'.1.regs.X0 = 42) ⟨s, layout.start⟩ := by
   refine Eventually.append_left jumpProgram otherProgram (by decide) _ _ ?_
@@ -34,7 +34,7 @@ example [layout : WellFormedLayout (jumpProgram ++ otherProgram)] (s : MachineDa
   exact .done _ rfl
 
 -- A proof about a program with no unbound labels lifts to that program preceded by more code.
-example [layout : WellFormedLayout (otherProgram ++ jumpProgram)] (s : MachineData) :
+example [PACFunction] [layout : WellFormedLayout (otherProgram ++ jumpProgram)] (s : MachineData) :
     Eventually (step1 (otherProgram ++ jumpProgram).toExecutable)
       (fun s' => s'.1.regs.X0 = 42) ⟨s, (layout.drop otherProgram).start⟩ := by
   refine Eventually.append_right otherProgram jumpProgram (by decide) _ _ ?_

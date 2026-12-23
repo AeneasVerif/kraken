@@ -1369,6 +1369,87 @@ info: ⸨prog|
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| nop ⸩
 
+-- Test: BTI landing pads and PAC hints
+theorem test_bti_pac_hints :
+  ⸨prog|
+    bti
+    bti c
+    bti j
+    bti jc
+    paciasp
+    pacibsp
+    autiasp
+    autibsp
+  ⸩ = [.BTI none, .BTI (some .C), .BTI (some .J), .BTI (some .JC), .PACISP .A, .PACISP .B, .AUTISP .A,
+    .AUTISP .B].map (fun op => Directive.instr ⟨.W64, op⟩) := rfl
+
+/-- info: ⸨prog|
+  bti
+  bti jc
+  pacibsp⸩ : List Directive -/
+#guard_msgs (whitespace := lax) in
+#check ([.instr ⟨.W64, .BTI none⟩, .instr ⟨.W64, .BTI (some .JC)⟩, .instr ⟨.W64, .PACISP .B⟩] : List Directive)
+
+-- Test: authenticated returns
+theorem test_retaa_retab :
+  ⸨prog|
+    retaa
+    retab
+  ⸩ = [Directive.instr ⟨.W64, .RETA .A⟩, .instr ⟨.W64, .RETA .B⟩] := rfl
+
+/-- info: ⸨prog|
+  retab⸩ : List Directive -/
+#guard_msgs (whitespace := lax) in
+#check ([.instr ⟨.W64, .RETA .B⟩] : List Directive)
+
+-- Test: MRS from TPIDR_EL0
+theorem test_mrs_tpidr_el0 :
+  ⸨prog|
+    mrs x0, tpidr_el0
+    mrs xzr, tpidr_el0
+  ⸩ = [Directive.instr ⟨.W64, .MRS .X0 .TPIDR_EL0⟩, .instr ⟨.W64, .MRS .XZR .TPIDR_EL0⟩] := rfl
+
+-- System register names are case-insensitive: Clang writes `TPIDR_EL0`.
+theorem test_mrs_tpidr_el0_case :
+  ⸨prog|
+    mrs x0, TPIDR_EL0
+    mrs x1, Tpidr_El0
+  ⸩ = [Directive.instr ⟨.W64, .MRS .X0 .TPIDR_EL0⟩, .instr ⟨.W64, .MRS .X1 .TPIDR_EL0⟩] := rfl
+
+/-- info: ⸨prog|
+  mrs x0, tpidr_el0⸩ : List Directive -/
+#guard_msgs (whitespace := lax) in
+#check ([.instr ⟨.W64, .MRS .X0 .TPIDR_EL0⟩] : List Directive)
+
+/-- error: unknown system register tpidr_el1 -/
+#guard_msgs in
+#check ⸨prog| mrs x0, tpidr_el1 ⸩
+
+/-- error: expected w64 register, got w32 -/
+#guard_msgs in
+#check ⸨prog| mrs w0, tpidr_el0 ⸩
+
+-- Test: BRK and UDF with their 16-bit immediates
+theorem test_brk_udf :
+  ⸨prog|
+    brk #0x3e8
+    udf #0
+    udf 65535
+  ⸩ = [Directive.instr ⟨.W64, .BRK 1000⟩, .instr ⟨.W64, .UDF 0⟩, .instr ⟨.W64, .UDF 65535⟩] := rfl
+
+/-- error: brk immediate 65536 out of range [0, 65535] -/
+#guard_msgs in
+#check ⸨prog| brk #65536 ⸩
+
+/-- info: ⸨prog|
+  brk #1000⸩ : List Directive -/
+#guard_msgs (whitespace := lax) in
+#check ([.instr ⟨.W64, .BRK 1000⟩] : List Directive)
+
+-- An antiquoted immediate is a `BitVec 16`, so it cannot leave the range either.
+theorem test_brk_antiquot (i : BitVec 16) :
+  ⸨prog| brk #❰ i ❱ ⸩ = [Directive.instr ⟨.W64, .BRK i⟩] := rfl
+
 -- Test: Label definition with instruction on a single line
 /--
 info: ⸨prog|

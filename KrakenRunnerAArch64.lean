@@ -82,6 +82,8 @@ def runKraken (asmCode : String) (initRegs : Reg64s := initData.regs)
       | return .error s!"Missing start label {_start}"
     let endPc := exe.labels.label? _end
     let initState : MachineState := ⟨{regs := initRegs, dmem := initStack stackLocation}, start⟩
+    -- The initial state has no FEAT_PAuth (`pauth = none`), so no PAC is ever computed.
+    let := PACFunction.unimplemented
     return exe.eval initState (fun s => some s.pc == endPc)
   catch e =>
     return .error e.toString
@@ -121,10 +123,14 @@ instance : Gen MemExtRegExpr := ⟨gen_ctors% MemExtRegExpr⟩
 instance : Gen CondCode := ⟨gen_ctors% CondCode⟩
 instance : Gen PrefetchOp := ⟨gen_ctors% PrefetchOp⟩
 instance : Gen BarrierOp := ⟨gen_ctors% BarrierOp⟩
+instance : Gen SysReg := ⟨gen_ctors% SysReg⟩
+instance : Gen PACKey := ⟨gen_ctors% PACKey⟩
+instance : Gen BTITargets := ⟨gen_ctors% BTITargets⟩
 
 -- Bit positions, bitfield bounds and condition flags are in 0..63.
 instance : Gen Nat := ⟨oneOf #[nextNat 16, nextNat 32, nextNat 64]⟩
 instance : Gen Int64 := ⟨genInt64 #[3, 6, 8, 12, 16, 32, 64]⟩
+instance : Gen (BitVec 16) := ⟨BitVec.ofNat 16 <$> nextNat 65536⟩
 instance : Gen ConstExpr := ⟨.int64 <$> gen⟩
 
 instance : Gen ImmExpr := ⟨gen_ctors% ImmExpr⟩
@@ -176,6 +182,7 @@ def fuzzConfig : FuzzConfig MachineData StatusFlags StateSummary where
     let .ok prog ← (Kraken.AArch64.Parser.parse asmCode).toBaseIO | failure
     let exe := Program.fakeLayout prog
     let := exe.labels
+    let := PACFunction.unimplemented
     return exe.withAddresses.map fun d : Kraken.Addressable Directive =>
       { d with directive := fun s p h =>
           let e := d.directive.interp s p (fun s => .done ⟨s, p.upper⟩) (fun _ _ => .unimplemented "jump")
