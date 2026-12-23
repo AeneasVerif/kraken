@@ -29,6 +29,10 @@ jobs:
         shell: bash -eo pipefail {0}
     steps:
       - uses: actions/checkout@v5
+      # The scope ledger names every constructor: no catch-all arm in Scope.lean, so that a new
+      # Kraken constructor breaks the build there (the self-test shows a catch-all is caught).
+      - name: Scope ledger has no catch-all arm
+        run: python3 bugfinders/KrakenASL/translate/check-scope.py --self-test
       - uses: ocaml/setup-ocaml@v3
         with:
           ocaml-compiler: 5.4.1

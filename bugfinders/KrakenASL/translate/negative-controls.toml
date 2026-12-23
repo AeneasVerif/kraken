@@ -340,3 +340,33 @@ command = """(cd bugfinders/KrakenASL/.cache && dune build ./ocaml/lower.exe) &&
   lake build kraken_asl_run && \
   python3 bugfinders/KrakenASL/translate/difftest.py --config depth2 --per-class 1 --expect-limit"""
 fail_output = "both sides stop at the recursion limit"
+
+# --- The scope ledger (Scope.lean, Proofs/Scope.lean) ---------------------------------------------
+
+# A new Kraken constructor breaks the build at the ledger, which names every constructor, instead
+# of falling silently out of scope (`Instr.inScope` and `encode` end in catch-all arms). The one
+# exhaustive match on `Operation` in Kraken's semantics, which `Encode.lean` imports, gets an arm
+# for it, so that the first failure is the ledger's.
+
+[[control]]
+name = "scope ledger: a new Kraken constructor"
+clause = "Instr.knownGap: no catch-all arm"
+edits = [
+  { file = "Kraken/AArch64/Syntax.lean", find = "  | ISB : Operation .W64\n", replace = "  | ISB : Operation .W64\n  | SCOPE_PROBE : Operation .W64\n" },
+  { file = "Kraken/AArch64/Semantics.lean", find = "| .DMB _ | .DSB _ | .ISB => next s", replace = "| .DMB _ | .DSB _ | .ISB | .SCOPE_PROBE => next s" },
+]
+module = "KrakenASL.Proofs.Scope"
+expect = "bugfinders/KrakenASL/Scope.lean"
+
+# Dropping a reason from the ledger (here: `PRFM` with writeback) fails `scope_total`: the ledger
+# must be the whole complement of the scope.
+
+[[control]]
+name = "scope ledger: a reason dropped"
+clause = "scope_total"
+edits = [
+  { file = "bugfinders/KrakenASL/Scope.lean", find = "  | .imm ⟨_, some .Pre⟩ | .imm ⟨_, some .Post⟩ => true\n", replace = "  | .imm ⟨_, some .Pre⟩ | .imm ⟨_, some .Post⟩ => false\n" },
+]
+module = "KrakenASL.Proofs.Scope"
+expect = "bugfinders/KrakenASL/Proofs/Scope.lean"
+decl = "knownGap_eq"

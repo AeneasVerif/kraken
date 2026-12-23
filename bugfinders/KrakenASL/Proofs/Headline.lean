@@ -22,6 +22,7 @@ public import KrakenASL.Proofs.LdrNarrow
 public import KrakenASL.Proofs.LdrLit
 public import KrakenASL.Proofs.LdrRegN
 public import KrakenASL.Proofs.Prfm
+public import KrakenASL.Proofs.Scope
 public import KrakenASL.Proofs.LogShift
 public import KrakenASL.Proofs.MovWide
 public import KrakenASL.Proofs.MulDiv

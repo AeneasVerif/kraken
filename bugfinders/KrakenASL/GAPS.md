@@ -200,6 +200,18 @@ the exception, raises Undefined Instruction; so
 registers are concrete; a program with antiquoted registers, or one built as a Lean term, can
 contain them. The differential generator never makes them (`Diff/Kraken.lean`).
 
+**Out of scope.** The theorems are vacuous outside the encoder's scope (`Instr.inScope`), so what
+it leaves out is listed, with a reason each, in the ledger `Instr.knownGap` (`Scope.lean`);
+`scope_total` and `knownGap_not_inScope` (`Proofs/Scope.lean`) prove that the ledger is exactly the
+complement of the scope. Today: `ldr x0, =imm` (`Literal.pool`, for `LDR` and `LDRSW`), which is not
+one instruction (the assembler places the constant in a pool); `PRFM` with writeback; and `LDP`,
+`STP` and `LDPSW` with a register offset. The last two have no encoding: Kraken's syntax admits
+them, and its semantics give them a meaning, but its parser never builds them from concrete text,
+and GNU as and clang reject their printed text (`translate/check-encodings.py`). Kraken's syntax
+admits more such forms inside the scope, which `Instr.isEncodable` rejects whatever the constants:
+an extended register of the wrong width, `ADD`/`SUB` shifted by `ROR`, and an index register whose
+width or shift does not fit (`ASL_FINDINGS.md`, "Kraken candidates found by reading").
+
 **Stack alignment (completeness only).** `kraken_complete` assumes `StackOK`: SP is 16-byte aligned,
 or the OS makes misaligned-SP accesses fault (`SA0` set, as Linux does). Kraken faults on every load
 or store through a misaligned SP. Soundness holds without the assumption (and requires that fault,
