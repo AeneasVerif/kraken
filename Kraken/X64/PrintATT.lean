@@ -203,6 +203,7 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .vpternlog n d b c i => s!"vpternlog{laneSuffix n} ${const i}, {avxRm aw c}, {avxRm aw b}, {avxRm aw d}"
   | .vpshufb d a b => s!"vpshufb {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vshufps d a b i => s!"vshufps ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vshufi n d a b i => s!"vshufi{blockSuffix n} ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vpermi2 n d a b => s!"vpermi2{laneSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vinserti64x4 d a b i => s!"vinserti64x4 ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vpsll n d x c => s!"vpsll{laneSuffix n} {avxCount aw c}, {avxRm aw x}, {avxRm aw d}"

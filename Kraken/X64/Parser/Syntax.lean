@@ -258,6 +258,10 @@ declare_affixes avx_wdq extends avx_dq
 declare_affixes avx_bwdq extends avx_wdq
   | /-- 8-bit byte elements. -/                                           "b"
 
+declare_affixes avx_blocks
+  | /-- 32-bit doubleword elements, four to a 128-bit block. -/           "32x4"
+  | /-- 64-bit quadword elements, two to a 128-bit block. -/              "64x2"
+
 declare_affixes avx_unpack
   | /-- 8-bit byte elements, interleaved into words. -/                   "bw"
   | /-- 16-bit word elements, interleaved into doublewords. -/            "wd"
@@ -453,6 +457,8 @@ syntax_affixed (suffixes := avx_dq) "vpror" : x64_avx_lane_imm_op
 declare_syntax_cat x64_avx3_lane_imm_op (behavior := both)
 /-- Bitwise ternary logic, from a truth table (AVX-512). -/
 syntax_affixed (suffixes := avx_dq) "vpternlog" : x64_avx3_lane_imm_op
+/-- Shuffle 128-bit blocks of packed integers from two sources (AVX-512). -/
+syntax_affixed (suffixes := avx_blocks) "vshufi" : x64_avx3_lane_imm_op
 
 /-- SSE packed shift mnemonics (`count, dst`). -/
 declare_syntax_cat x64_sse_shift_op (behavior := both)

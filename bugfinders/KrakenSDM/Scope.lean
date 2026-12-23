@@ -55,7 +55,8 @@ def _root_.Kraken.X64.AvxOperation.memOperands {w} : AvxOperation w → List Add
   | .vpadd _ d a b | .vpternlog _ d a b _ | .vpshufb d a b | .vshufps d a b _ | .vpermi2 _ d a b
   | .vpand d a b | .vpandn d a b | .vpor d a b | .vpxor d a b | .vpunpckl _ d a b
   | .vpunpckh _ d a b | .vperm2i128 d a b _ | .vpcmpeq _ d a b | .vperm _ d a b
-  | .vpclmulqdq d a b _ | .vgf2p8mulb d a b => d.mem?.toList ++ a.mem?.toList ++ b.mem?.toList
+  | .vpclmulqdq d a b _ | .vgf2p8mulb d a b | .vshufi _ d a b _ =>
+    d.mem?.toList ++ a.mem?.toList ++ b.mem?.toList
   | .vinserti64x4 d a b _ => d.mem?.toList ++ a.mem?.toList ++ b.mem?.toList
   | .psll _ d c | .psrl _ d c => c.mem?.toList ++ d.mem?.toList
   | .vpsll _ d s c | .vpsrl _ d s c => c.mem?.toList ++ d.mem?.toList ++ s.mem?.toList
@@ -92,7 +93,7 @@ def _root_.Kraken.X64.AvxOperation.mem32? {w} : AvxOperation w → Option AddrEx
   | .vpadd _ d a b | .vpternlog _ d a b _ | .vpshufb d a b | .vshufps d a b _ | .vpermi2 _ d a b
   | .vpand d a b | .vpandn d a b | .vpor d a b | .vpxor d a b | .vpunpckl _ d a b
   | .vpunpckh _ d a b | .vperm2i128 d a b _ | .vpcmpeq _ d a b | .vperm _ d a b
-  | .vpclmulqdq d a b _ | .vgf2p8mulb d a b => avxMem3? d a b
+  | .vpclmulqdq d a b _ | .vgf2p8mulb d a b | .vshufi _ d a b _ => avxMem3? d a b
   | .vinserti64x4 d a b _ => avxMemIns? d a b
   | .psll _ d c | .psrl _ d c => psShiftMem? d c
   | .vpsll _ d s c | .vpsrl _ d s c => vshiftMem? d s c
@@ -128,9 +129,9 @@ def _root_.Kraken.X64.Operation.unmapped {w} : Operation w → Bool
 
 /-- **Gap** (GAPS.md, index, "Not mapped"). Vector shapes whose spec forms are not connected yet, so
 they have no encoder rows: `vpternlog` at quadword lanes (`vpternlogq`), which makes `vpternlog`
-`.partial`, and `gf2p8mulb` and `vgf2p8mulb` (`.unmapped`). -/
+`.partial`, and `gf2p8mulb`, `vgf2p8mulb` and `vshufi` (`.unmapped`). -/
 def _root_.Kraken.X64.AvxOperation.unmapped {w} : AvxOperation w → Bool
-  | .vpternlog .W64 .. | .gf2p8mulb .. | .vgf2p8mulb .. => true
+  | .vpternlog .W64 .. | .gf2p8mulb .. | .vgf2p8mulb .. | .vshufi .. => true
   | _ => false
 
 /-- **No encoding** (GAPS.md, index, "Not mapped"). Lane widths with no instruction: byte lanes of
@@ -197,7 +198,7 @@ def _root_.Kraken.X64.Instr.knownGap : Instr → Bool
     op.unmapped ||                                          -- gap: `prefetch`
     addrGap op.memOperands op.usesAddrSize op.mem32? aw     -- by address size, above
   | .avx aw w op =>
-    op.unmapped ||                                          -- gap: `vpternlogq`, `gf2p8mulb`, `vgf2p8mulb`
+    op.unmapped ||                                          -- gap: `vpternlogq`, GFNI, `vshufi`
     op.noLane ||                                            -- no encoding: byte lanes, `vprorb/w`, `vpternlogb/w`
     op.noWidth w ||                                         -- no encoding: `vperm2i128`, `vpermd/q` on xmm
     addrGap op.memOperands false op.mem32? aw               -- by address size, above
