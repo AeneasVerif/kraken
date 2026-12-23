@@ -771,7 +771,9 @@ theorem lkSfV2X64Plain_memSafeAccelReachExtOk_v2Plug_live
           cell64 (mctx + 64#64) rcN ⋆ cell64 (mctx + 72#64) bufN ⋆ F0) m2 →
         Qj (ok, ()) m2) →
       Ψ_inner pExec [i64, i64, i64, i64, i64, i64] [i32]
-        (cfg.rt, pN0, iN0, sL0, mctx + 64#64, mctx + 72#64, ()) m1 Qj (fun _ _ _ _ => False)) :
+        (cfg.rt, pN0, iN0, sL0, mctx + 64#64, mctx + 72#64, ()) m1 Qj (fun _ _ _ _ => False))
+    (hEP : ∀ m0, cfg.envMemPin m0 := by intro _; exact trivial)
+    (hHP : ∀ H0, cfg.heapEnvPin H0 := by intro _; exact trivial) :
     SfMemSafeAccelReachExtOk cfg Ψ rawBase
       (SfV2AccelPlugExtInv ro [bvSolveVerifiedBin] cfg.rt cfg.pool cfg.envP cfg.envVer cfg.hooks
         pAccelCb actx tcSt hkCfg mvTrig mctx nbTrig nbCtx pins np tbl singH rsl ev roH pm cw csH
@@ -780,7 +782,7 @@ theorem lkSfV2X64Plain_memSafeAccelReachExtOk_v2Plug_live
     hΨNb hIp hTg hGt hGd hEn hNu hSl hSc hRec hNe hS3 hPi hFp hMal hFree hInit hTd hChk hDeq hCkM
     hDqM hIsSc hInc hDec hNat hNil hApp hMc hMkLit hMkRes hMkProd cfg rawBase
     (hM0.symm ▸ lkSfV2TcX64Plain_budget_fl128_ok (Nat.le_refl 128)) hHk0 hCb0 hCb hRoGnd hPmGnd
-    hJitExec
+    hJitExec hEP hHP
 
 /-- **Pass-2 Mode-V `8 MiB` x86-64 `SfMemSafeAccelReachExtOk` Discharge (`M = 0`, ZERO `hCbMiss`):**
 instantiates MR 172 `UnivV2AccelTcPlugTop.sfMemSafeAccelReachExtOk_v2Plug_live` directly onto
@@ -868,7 +870,9 @@ theorem lkSfV2X64_memSafeAccelReachExtOk_v2Plug_live
           cell64 (mctx + 64#64) rcN ⋆ cell64 (mctx + 72#64) bufN ⋆ F0) m2 →
         Qj (ok, ()) m2) →
       Ψ_inner pExec [i64, i64, i64, i64, i64, i64] [i32]
-        (cfg.rt, pN0, iN0, sL0, mctx + 64#64, mctx + 72#64, ()) m1 Qj (fun _ _ _ _ => False)) :
+        (cfg.rt, pN0, iN0, sL0, mctx + 64#64, mctx + 72#64, ()) m1 Qj (fun _ _ _ _ => False))
+    (hEP : ∀ m0, cfg.envMemPin m0 := by intro _; exact trivial)
+    (hHP : ∀ H0, cfg.heapEnvPin H0 := by intro _; exact trivial) :
     SfMemSafeAccelReachExtOk cfg Ψ rawBase
       (SfV2AccelPlugExtInv ro [bvSolveVerifiedBin] cfg.rt cfg.pool cfg.envP cfg.envVer cfg.hooks
         pAccelCb actx tcSt hkCfg mvTrig mctx nbTrig nbCtx pins np tbl singH rsl ev roH pm cw csH
@@ -877,6 +881,7 @@ theorem lkSfV2X64_memSafeAccelReachExtOk_v2Plug_live
     hIp hTg hGt hGd hEn hNu hSl hSc hRec hNe hS3 hPi hFp hMal hFree hInit hTd hChk hDeq hCkM hDqM
     hIsSc hInc hDec hNat hNil hApp hMc hMkLit hMkRes hMkProd cfg rawBase
     (hM0.symm ▸ lkSfV2TcX64_budget_fl128_ok (Nat.le_refl 128)) hHk0 hCb0 hCb hRoGnd hPmGnd hJitExec
+    hEP hHP
 
 /-- **Real `8 MiB` x86-64 ALL-7 MR 128 TC Entries with LIVE Hit/Miss `lk_sf_v2_accel_cb`
 (`M = 0, fl <= 128`, ZERO `hCbMiss`, ZERO `hNb5Safe`):**
@@ -968,7 +973,9 @@ theorem lkSfV2X64_tc7entries_v2Plug_live_M0_fl128
         Qj (ok, ()) m2) →
       Ψ_inner pExec [i64, i64, i64, i64, i64, i64] [i32]
         (cfg.rt, pN0, iN0, sL0, mctx + 64#64, mctx + 72#64, ()) m1 Qj (fun _ _ _ _ => False))
-    {fl : Nat} (hfl : fl ≤ 128) :
+    {fl : Nat} (hfl : fl ≤ 128)
+    (hEP : ∀ m0, cfg.envMemPin m0 := by intro _; exact trivial)
+    (hHP : ∀ H0, cfg.heapEnvPin H0 := by intro _; exact trivial) :
     let extInv := SfV2AccelPlugExtInv ro [bvSolveVerifiedBin] cfg.rt cfg.pool cfg.envP cfg.envVer
       cfg.hooks pAccelCb actx tcSt hkCfg mvTrig mctx nbTrig nbCtx pins np tbl singH rsl ev roH pm
       cw csH sbaH zbaH u64H pExec cfg.R_env pes mvM shWords rest rawOuter F_outer 0#32
@@ -1028,7 +1035,7 @@ theorem lkSfV2X64_tc7entries_v2Plug_live_M0_fl128
     hΓ₀_in hΓ₀ hΨNb hIp hTg hGt hGd hEn hNu hSl hSc hRec hNe hS3 hPi hFp hMal hFree hInit hTd hChk
     hDeq hCkM hDqM hIsSc hInc hDec hNat hNil hApp hMc hMkLit hMkRes hMkProd cfg rawBase hCb0 hCb
     hRoGnd hPmGnd hJitExec (hM0.symm ▸ lkSfV2TcX64_budget_fl128_ok (Nat.le_refl 128))
-    (hM0.symm ▸ lkSfV2TcX64_budget_fl128_ok hfl)
+    (hM0.symm ▸ lkSfV2TcX64_budget_fl128_ok hfl) hEP hHP
 
 /-- **Two-Pass Stratified Real `8 MiB` x86-64 ALL-7 MR 128 TC Entries (`M = 0, fl <= 128`):**
 exact `lkSfV2KissatX64Img` two-pass stratification: Pass-1 Plain `lkSfV2TcX64PlainBudgetApi`
@@ -1121,7 +1128,9 @@ theorem lkSfV2X64_tc7entries_twoPass_v2Plug_live_M0_fl128
         Qj (ok, ()) m2) →
       Ψ_inner pExec [i64, i64, i64, i64, i64, i64] [i32]
         (cfg.rt, pN0, iN0, sL0, mctx + 64#64, mctx + 72#64, ()) m1 Qj (fun _ _ _ _ => False))
-    {fl : Nat} (hfl : fl ≤ 128) :
+    {fl : Nat} (hfl : fl ≤ 128)
+    (hEP : ∀ m0, cfg.envMemPin m0 := by intro _; exact trivial)
+    (hHP : ∀ H0, cfg.heapEnvPin H0 := by intro _; exact trivial) :
     let extInv := SfV2AccelPlugExtInv ro [bvSolveVerifiedBin] cfg.rt cfg.pool cfg.envP cfg.envVer
       cfg.hooks pAccelCb actx tcSt hkCfg mvTrig mctx nbTrig nbCtx pins np tbl singH rsl ev roH pm
       cw csH sbaH zbaH u64H pExec cfg.R_env pes mvM shWords rest rawOuter F_outer 0#32
@@ -1186,7 +1195,7 @@ theorem lkSfV2X64_tc7entries_twoPass_v2Plug_live_M0_fl128
     (fun hHk0 => lkSfV2X64Plain_memSafeAccelReachExtOk_v2Plug_live ro Ψ_inner Ψ Γbase hxb hΨM
       hΓ₀_in hΨNb hIp hTg hGt hGd hEn hNu hSl hSc hRec hNe hS3 hPi hFp hMal hFree hInit hTd hChk
       hDeq hCkM hDqM hIsSc hInc hDec hNat hNil hApp hMc hMkLit hMkRes hMkProd cfg rawBase hM0 hHk0
-      hCb0 hCb hRoGnd hPmGnd hJitExec)
+      hCb0 hCb hRoGnd hPmGnd hJitExec hEP hHP)
     hfl
 
 /-- **Real `8 MiB` x86-64 ALL-4 V2 TC Adapters with LIVE Hit/Miss `lk_sf_v2_accel_cb`
@@ -1780,7 +1789,9 @@ theorem lkSfV2X64_kissatCanonΓ_tc7entries_v2Plug_live_M0_fl128
         Qj (ok, ()) m2) →
       Ψ_inner pExec [i64, i64, i64, i64, i64, i64] [i32]
         (cfg.rt, pN0, iN0, sL0, mctx + 64#64, mctx + 72#64, ()) m1 Qj (fun _ _ _ _ => False))
-    {fl : Nat} (hfl : fl ≤ 128) :
+    {fl : Nat} (hfl : fl ≤ 128)
+    (hEP : ∀ m0, cfg.envMemPin m0 := by intro _; exact trivial)
+    (hHP : ∀ H0, cfg.heapEnvPin H0 := by intro _; exact trivial) :
     let extInv := SfV2AccelPlugExtInv ro [bvSolveVerifiedBin] cfg.rt cfg.pool cfg.envP cfg.envVer
       cfg.hooks pAccelCb actx tcSt hkCfg mvTrig mctx nbTrig nbCtx pins np tbl singH rsl ev roH pm
       cw csH sbaH zbaH u64H pExec cfg.R_env pes mvM shWords rest rawOuter F_outer 0#32
@@ -1844,7 +1855,7 @@ theorem lkSfV2X64_kissatCanonΓ_tc7entries_v2Plug_live_M0_fl128
     (singH := singH) (rsl := rsl) (ev := ev) (roH := roH) (pm := pm) (cw := cw) (csH := csH)
     (sbaH := sbaH) (zbaH := zbaH) (u64H := u64H) (pExec := pExec) (pes := pes) (mvM := mvM)
     (shWords := shWords) (rest := rest) (rawOuter := rawOuter) (F_outer := F_outer)
-    hCb0 hCb hRoGnd hPmGnd hJitExec hfl
+    hCb0 hCb hRoGnd hPmGnd hJitExec hfl hEP hHP
   have hM : ∀ {f : Fn}, f ∈ lkTcCoreRecFns → f.name ∈ lkSfTcEngine_fns.map Fn.name :=
     fun hf => apX64_tcCore_mem_tcEngine hf
   have h1 : "lk_tc_check" ∈ lkSfTcEngine_fns.map Fn.name :=

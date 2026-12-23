@@ -1634,7 +1634,7 @@ theorem msReach_isCtorApp_ok {cfg rawBase extInv Ψ H R A F d k e eE m} {Q : Pos
     unfold msTcFixedMem lkTypeCheckerMem at hmem; exact ⟨_, by fperm hmem⟩
   obtain ⟨Fe, hCovM⟩ : ∃ Fe,
       (lkEnvLiveMemVerCov H_real cfg.R_env cfg.envP cfg.envVer cfg.lkenv ⋆ Fe) m :=
-    ⟨_, sep_mono (P := Eq mEnv) (fun _ h => h ▸ hmEnv) (by fperm hmem)⟩
+    ⟨_, sep_mono (P := Eq mEnv) (fun _ h => h ▸ hmEnv.1) (by fperm hmem)⟩
   have hEnv : ∃ Fe', (lkEnvLiveMem H cfg.envP cfg.lkenv ⋆ Fe') m :=
     ⟨Fe, sep_mono (fun _ h => lkEnvLiveMemCov_to_liveMem
       (lkEnvLiveMemCov_of_strictSub_3c hSub

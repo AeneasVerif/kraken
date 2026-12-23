@@ -272,7 +272,7 @@ private theorem msReach_repack_lctx_ng {cfg : SfTcMemSafeCfg} {rawBase : AllocMa
       extInv H0 R0 A0 m0 → extInv H1 R0 A0 m0)
     (hmF : F mF) (hAF : AllocFramedIn A mF) (hFr : LkExtFramed A (Eq mF))
     (hmExt : extInv H_real R_ext A_ext mExt)
-    (hmEnv : lkEnvLiveMemVerCov H_real cfg.R_env cfg.envP cfg.envVer cfg.lkenv mEnv)
+    (hmEnv : SfEnvCovPinned cfg H_real mEnv)
     (hRaw : RawBaseFramedIn cfg rawBase mEnv)
     (hdisjRE : ∀ p, rawBase p = none ∨ A_ext p = none)
     (hdisjRC : ∀ p, rawBase p = none ∨ cs.bufLive p = none)
@@ -339,7 +339,7 @@ private theorem msReach_repack_lctx_ng {cfg : SfTcMemSafeCfg} {rawBase : AllocMa
           unfold rcSupp; dsimp only [msLocRc]; have hx1 := hleX x
           unfold rcUnitOpt rcUnit at hx1; rw [ite_eq_right hx0, ite_eq_left rfl] at hx1; omega)
   exact ⟨mF, mExt, mEnv, H_real', dyn', cs, R_pin, R_ext, A_ext, ngPfx', ngIdx', pfxNm', nodes',
-    hmF, hAF, hFr, extMono hleExt hmExt, lkEnvLiveMemVerCov_mono_on hnd0 hLiveEnv hleEnv hmEnv,
+    hmF, hAF, hFr, extMono hleExt hmExt, sfEnvCovPinned_mono_on hnd0 hLiveEnv hleEnv hmEnv,
     hRaw, hSub', hdisjRE, hdisjRC, hdisjEC, hdisjBA,
     hLe'.1, hLe'.2.1, hLe'.2.2.1, hLe'.2.2.2.1, hLe'.2.2.2.2.1, hLe'.2.2.2.2.2.1,
     hLe'.2.2.2.2.2.2.1, hLe'.2.2.2.2.2.2.2, hcs', hfl, herr0,

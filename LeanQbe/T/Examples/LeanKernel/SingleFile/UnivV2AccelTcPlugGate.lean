@@ -300,7 +300,7 @@ private theorem pg_dec_in_cleanEx {cfg1 : SfTcMemSafeCfg} {rawBase1 : AllocMap}
   have hInv1 : SfTcMemSafeInvAtMemReachEx cfg1 rawBase1 extInv1 H1_sub R_keep
       AllocMap.empty F 0 128 m1 :=
     ⟨mF, mExt, mEnv, H1, dyn, cs, R_pin, R_ext, A_ext, ngPfx, ngIdx, pfxNm, nodes,
-     hmF, hAF, hFrA, extMono1 hleExt1 hmExt, lkEnvLiveMemVerCov_mono_on hnd hLiveEnv hleEnv hmEnv,
+     hmF, hAF, hFrA, extMono1 hleExt1 hmExt, sfEnvCovPinned_mono_on hnd hLiveEnv hleEnv hmEnv,
      hRaw, hSub1, hdisjRE, hdisjRC, hdisjEC, hdisjBA,
      hAlg1.1, hAlg1.2.1, hAlg1.2.2.1, hAlg1.2.2.2.1, hAlg1.2.2.2.2.1, hAlg1.2.2.2.2.2.1,
      hAlg1.2.2.2.2.2.2.1, hAlg1.2.2.2.2.2.2.2, hcs1, hfl, herr0,
@@ -689,7 +689,7 @@ private theorem pg_destroyFree_p1 {M : Nat}
           (heapReach_mono_le_sub (lkHeapStrictSub_le hSub) p (heapReach_mask_iff.mp hp))
       exact lkHeapLeOn_mask hle13 p o hReachR hRealM
     have hmEnv3_1 : lkEnvLiveMemVerCov H3 R_env1 envP envVer lkenv mEnv1 :=
-      lkEnvLiveMemVerCov_mono_on hnd hLiveEnv hleEnv hmEnv1
+      lkEnvLiveMemVerCov_mono_on hnd hLiveEnv hleEnv hmEnv1.1
     have hmEnv3 : lkEnvLiveMemVerCov H3 R_env envP envVer lkenv mEnv1 := by
       rcases hmEnv3_1 with ⟨⟨h1, es, cap, len, tomb, ver, upGen, qi, tl, slots,
         h2, h3, h4, h5, hOcc, hCompl, hmE⟩, hUp, hPow⟩
@@ -1686,7 +1686,7 @@ theorem plug_verifyExpTy_core_mr128
       0 128 m3 := by
     refine ⟨H_sub0, ⟨mTail, mPack, mEnv, H, dyn0, tcCs, R_pin, fun _ => 0, A_ext1,
       ngPfx, ngIdx, pfxNm, [], hmTail, fun _ _ h => by simp [AllocMap.empty] at h,
-      lkExtFramed_empty _, ⟨rfl, rfl, rfl⟩, hmEnv1, hRaw1, hSub0,
+      lkExtFramed_empty _, ⟨rfl, rfl, rfl⟩, ⟨hmEnv1, trivial, trivial⟩, hRaw1, hSub0,
       hDisj1RE, hDisj1RC, hDisj1EC, fun _ => Or.inr rfl,
       hAlg1.1, hAlg1.2.1, hAlg1.2.2.1, hAlg1.2.2.2.1, hAlg1.2.2.2.2.1, hAlg1.2.2.2.2.2.1,
       hAlg1.2.2.2.2.2.2.1, hAlg1.2.2.2.2.2.2.2, hCsWf, Nat.le_refl _,

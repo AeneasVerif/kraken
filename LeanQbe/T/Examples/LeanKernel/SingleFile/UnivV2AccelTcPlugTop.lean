@@ -518,7 +518,9 @@ theorem sfMemSafeAccelReachExtOk_v2Plug_live
           cell64 (mctx + 64#64) rcN ⋆ cell64 (mctx + 72#64) bufN ⋆ F0) m2 →
         Qj (ok, ()) m2) →
       Ψ_inner pExec [i64, i64, i64, i64, i64, i64] [i32]
-        (cfg.rt, pN0, iN0, sL0, mctx + 64#64, mctx + 72#64, ()) m1 Qj (fun _ _ _ _ => False)) :
+        (cfg.rt, pN0, iN0, sL0, mctx + 64#64, mctx + 72#64, ()) m1 Qj (fun _ _ _ _ => False))
+    (hEP : ∀ m0, cfg.envMemPin m0 := by intro _; exact trivial)
+    (hHP : ∀ H0, cfg.heapEnvPin H0 := by intro _; exact trivial) :
     SfMemSafeAccelReachExtOk cfg Ψ rawBase
       (SfV2AccelPlugExtInv ro [bvSolveVerifiedBin] cfg.rt cfg.pool cfg.envP cfg.envVer cfg.hooks
         pAccelCb actx tcSt hkCfg mvTrig mctx nbTrig nbCtx pins np tbl singH rsl ev roH pm cw csH
@@ -642,8 +644,8 @@ theorem sfMemSafeAccelReachExtOk_v2Plug_live
   refine lkSfV2AccelCb_mr128_live_safe api ro Ψ_inner Γbase hxb hΨM hΓ₀ hΨNb
     hIp hTg hGt hGd hEn hNu hSl hSc hRec hNe hS3 hPi hFp hMal hFree hInit hTd hChk hDeq hCkM hDqM
     hIsSc hInc hDec hNat hNil hApp hMc hMkLit hMkRes hMkProd hB cfg.rtNe hraw0 heP.1 cfg.mGe
-    cfg.recArityLt hRoGnd hPmGnd hJitExec hPlug1 hmEnv hDisjBE hDisjBA hDisjEA hFrWctx hAlg0 hB0 he
-    hRE0 hm1Pack
+    cfg.recArityLt hRoGnd hPmGnd hJitExec hPlug1 hmEnv.1 hDisjBE hDisjBA hDisjEA hFrWctx hAlg0 hB0
+    he hRE0 hm1Pack
     fun rawR werr2 H2 R_ext2 A_ext2 mEnv2 mExt2 m2 hle02 hAlg2 hMpz2 hPlug2 hmEnv2 hDom02
       hDBE2 hDEA2 hWerr2 hRes2 hm2 => ?_
   obtain ⟨hits2, misses2, rej2, F_ext2, hmExt2, hRepExt2⟩ := sfV2AccelPlugExtInv_hooks hPlug2
@@ -666,7 +668,7 @@ theorem sfMemSafeAccelReachExtOk_v2Plug_live
       refine hQ rawR H2 R_ext2 A_ext2 mE3 mEnv2 m3 fuel0 werr2 cfg.envP 0#64 0#64 0#64 0#64 0#64
         0#64
         cfg.envP cfg.envVer 0#32 1#32 1#32 hle02 (Nat.le_refl _) hWerr2
-        (hRepExt2 0#32 hi' mi' rj' mE3 hmE3) hmEnv2
+        (hRepExt2 0#32 hi' mi' rj' mE3 hmE3) ⟨hmEnv2, hEP mEnv2, hHP H2⟩
         (fun q c hr hq => hDom02 q c (by simp [allocMapUnion, hr]) hq) hDBE2 hDEA2
         hAlg2.1 hAlg2.2.1 hAlg2.2.2.1 hAlg2.2.2.2.1 hAlg2.2.2.2.2.1 hMpz2
         hAlg2.2.2.2.2.2.1 hAlg2.2.2.2.2.2.2.1 hAlg2.2.2.2.2.2.2.2
@@ -783,7 +785,9 @@ theorem sfMpzBoundLe_budgetApi_7entries_v2Plug_live
         (cfg.rt, pN0, iN0, sL0, mctx + 64#64, mctx + 72#64, ()) m1 Qj (fun _ _ _ _ => False))
     {fl : Nat}
     (hB128 : minFloor + tcMemSafeDagConst cfg.M * 129 * stepCost ≤ maxB)
-    (hB : minFloor + tcMemSafeDagConst cfg.M * (fl + 1) * stepCost ≤ maxB) :
+    (hB : minFloor + tcMemSafeDagConst cfg.M * (fl + 1) * stepCost ≤ maxB)
+    (hEP : ∀ m0, cfg.envMemPin m0 := by intro _; exact trivial)
+    (hHP : ∀ H0, cfg.heapEnvPin H0 := by intro _; exact trivial) :
     let extInv := SfV2AccelPlugExtInv ro [bvSolveVerifiedBin] cfg.rt cfg.pool cfg.envP cfg.envVer
       cfg.hooks pAccelCb actx tcSt hkCfg mvTrig mctx nbTrig nbCtx pins np tbl singH rsl ev roH pm
       cw csH sbaH zbaH u64H pExec cfg.R_env pes mvM shWords rest rawOuter F_outer 0#32
@@ -845,8 +849,7 @@ theorem sfMpzBoundLe_budgetApi_7entries_v2Plug_live
     (fun hHk0 => sfMemSafeAccelReachExtOk_v2Plug_live api ro Ψ_inner Ψ Γbase hxb hΨM hΓ₀_in hΨNb
       hIp hTg hGt hGd hEn hNu hSl hSc hRec hNe hS3 hPi hFp hMal hFree hInit hTd hChk hDeq hCkM hDqM
       hIsSc hInc hDec hNat hNil hApp hMc hMkLit hMkRes hMkProd cfg rawBase hB128 hHk0 hCb0 hCb
-        hRoGnd
-      hPmGnd hJitExec)
+        hRoGnd hPmGnd hJitExec hEP hHP)
     hB
 
 /-- **ALL-4 V2 TC Adapters Live Hit/Miss Capstone (`lkSfV2Ad4_budgetApi_v2Plug_live`):**

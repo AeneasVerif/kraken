@@ -122,8 +122,8 @@ private theorem v2_di_reach_rsrc {H : LkHeapMap} {R Rsrc : Bag} {p : BitVec 64}
         ctorList ctors ∧ HeapReach H0 (rcSupp Rsrc) ctors ∧
       sfSafeEnvInv (H0, ext0) envRaw envData0 ∧ v2EnvRecArityOk (H0, ext0) envData0 ∧
       v2HeapInv H0 (bagAdd envData0.bag R) ∧
-      LkExtFramed ext0 (envData0.mem (H0, ext0) envRaw ⋆
-        v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
+      v2EnvExtSplit ext0 envRaw envData0
+        (v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
           isImp isK hasPrj hasEta hasLE isRec nindices nAdd0 added0 seenCtors F) ∧
       (LkTwoZoneExtInv rt H0 LkPersistMap.empty ext0 ⋆ envData0.mem (H0, ext0) envRaw ⋆
         v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
@@ -177,8 +177,8 @@ theorem v2_di_add_box_scalar {H : LkHeapMap} {R : Bag} (n : BitVec 64) (h : v2He
         ctorList ctors ∧ HeapReach H0 (rcSupp R) ctors ∧
       sfSafeEnvInv (H0, ext0) envRaw envData0 ∧ v2EnvRecArityOk (H0, ext0) envData0 ∧
       v2HeapInv H0 (bagAdd envData0.bag R) ∧
-      LkExtFramed ext0 (envData0.mem (H0, ext0) envRaw ⋆
-        v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
+      v2EnvExtSplit ext0 envRaw envData0
+        (v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
           isImp isK hasPrj hasEta hasLE isRec nindices nAdd0 added0 seenCtors F) ∧
       (LkTwoZoneExtInv rt H0 LkPersistMap.empty ext0 ⋆ envData0.mem (H0, ext0) envRaw ⋆
         v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
@@ -478,6 +478,9 @@ private theorem v2_di_ctor_body_wp {Γ : Env} {Q : Post [i32]}
       ∃ nm, LiveNameIn HI (addedI[k]'hkl) nm ∧ HeapReach HI (rcSupp Rsrc) (addedI[k]'hkl))
     (hEnvI : sfSafeEnvInv (HI, extI) envRaw edI) (hArI : v2EnvRecArityOk (HI, extI) edI)
     (hInvI : v2HeapInv HI (bagAdd edI.bag R))
+    (hSp0 : v2EnvExtSplit ext0 envRaw envData0
+      (v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
+        isImp isK hasPrj hasEta hasLE isRec nindices nAdd0 added0 seenCtors F))
     (hFrI : LkExtFramed extI (edI.mem (HI, extI) envRaw ⋆
       v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
         isImp isK hasPrj hasEta hasLE isRec nindices nAddI addedI seenCtors F))
@@ -495,6 +498,8 @@ private theorem v2_di_ctor_body_wp {Γ : Env} {Q : Post [i32]}
       Jar) mI := by
   let F_sl0 := v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
     isImp isK hasPrj hasEta hasLE isRec nindices nAdd0 added0 seenCtors F
+  have hFr0 : LkExtFramed ext0 (envData0.mem (H0, ext0) envRaw ⋆ F_sl0) :=
+    v2EnvExtSplit_to_extFramed hSp0
   conv => arg 4; whnf
   have hArGe : arF.ult nparams = false := by simp [BitVec.ult]; omega
   have hSubEq : (arF - nparams).toNat = arF.toNat - nparams.toNat := by
@@ -686,10 +691,6 @@ private theorem v2_di_ctor_body_wp {Γ : Env} {Q : Post [i32]}
           exact hEq ▸ hInvC8
         obtain ⟨hEnvC8, hArC8, hmC8'⟩ :=
           v2_di_env_mono hEnvI hArI hleI_C8 hInvC8s (by dsimp only [F_slI] at hmC8; fperm hmC8)
-        have hFrC8 : LkExtFramed extI (edI.mem (HC8, extI) envRaw ⋆ F_slI) :=
-          fun q c hq mx hmx => hFrI q c hq mx (by
-            have h1 := sep_mono (fun _ => v2_pos_env_mem_mono (HA := HC8) (HB := HI)) hmx
-            fperm h1)
         let F_ac := cell64 (st + 40#64) lparams ⋆ cell64 (st + 48#64) nparams ⋆
           cell64 (st + 64#64) indName ⋆ cell64 (st + 72#64) origTy ⋆ cell64 (st + 80#64) ctors ⋆
           cell64 (st + 88#64) nctors ⋆ cell (t := i32) (st + 140#64) isImp ⋆
@@ -702,8 +703,9 @@ private theorem v2_di_ctor_body_wp {Γ : Env} {Q : Post [i32]}
           refine ⟨rt, pool, envRaw, nAddI, HC8, extI, rcAdd1 R cci, .ctorInfo ctorV7, edI, addedI,
             F_ac, hrtNe, haLI, hEnvC8, hArC8, (fun _ h => by cases h), hcciL hcci0,
             TwoZoneReach.root (by simp only [rcSupp, rcAdd1, ↓reduceIte]; omega), hInvC8s,
-            fun q c hq mx hmx => hFrC8 q c hq mx (by
-              dsimp only [F_ac] at hmx; dsimp only [F_slI]; unfold v2DiSliceMem; fperm hmx),
+            v2EnvExtSplit_mono (v2EnvExtSplit_of_add hSp0 hExtNewI) (fun _ hq mx hmx =>
+              v2_di_slice_mem_equiv (a1 := added0) (a2 := addedI) (by omega) hq mx
+                (by dsimp only [F_ac] at hmx; unfold v2DiSliceMem; fperm hmx)),
             by dsimp only [F_ac]; unfold v2DiSliceMem at hmC8'; fperm hmC8',
             fun rcC nAddC addedC HC9 extC edC mC9 hsub89 hExtKeepC hExtNewC
               hEnvC9 hArC9 hInvC9 hOkC hErrC hFrC9 hmC9 => ?_⟩
@@ -850,6 +852,9 @@ private theorem v2_di_stage4_wp {Γ : Env} {Q : Post [i32]}
     (hEnv9 : sfSafeEnvInv (H9, ext8) envRaw envData8)
     (hAr9 : v2EnvRecArityOk (H9, ext8) envData8)
     (hInv9 : v2HeapInv H9 (bagAdd envData8.bag R))
+    (hSp0 : v2EnvExtSplit ext0 envRaw envData0
+      (v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
+        isImp isK hasPrj hasEta hasLE isRec nindices nAdd0 added0 seenCtors F))
     (hFr9 : LkExtFramed ext8 (envData8.mem (H9, ext8) envRaw ⋆
       v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
         isImp isK hasPrj hasEta hasLE isRec nindices (nAdd0 + 1#64) added1 seenCtors F))
@@ -879,6 +884,8 @@ private theorem v2_di_stage4_wp {Γ : Env} {Q : Post [i32]}
     wp Γ Q (fun _ _ _ _ => False) (v2DiStage4Expr st rt ctors Lcn) m9 := by
   let F_sl0 := v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
     isImp isK hasPrj hasEta hasLE isRec nindices nAdd0 added0 seenCtors F
+  have hFr0 : LkExtFramed ext0 (envData0.mem (H0, ext0) envRaw ⋆ F_sl0) :=
+    v2EnvExtSplit_to_extFramed hSp0
   conv => arg 4; whnf
   let invC : (BitVec 64 × BitVec 64 × List LkConstructor × BitVec 64 × List (BitVec 64) ×
       LkHeapMap × AllocMap × LkDecodeEnvData) → Mem 64 → Prop :=
@@ -973,7 +980,7 @@ private theorem v2_di_stage4_wp {Γ : Env} {Q : Post [i32]}
                   hrtNe hnpLe hncLe hnAddLe hcidSum haL0 haLI hnAddI hArRem hArC0 harEq
                   hindNm0 hindNmR0 hlps0 hlpsR0 hcnmL hctyL hcnmR hctyR hcsR hedTl htlL
                   hcCons
-                  hle0I_R hExtKeepI hExtNewI hAddLiveI hEnvI hArI hInvI hFrI hmI
+                  hle0I_R hExtKeepI hExtNewI hAddLiveI hEnvI hArI hInvI hSp0 hFrI hmI
                   (fun s m h1 h2 hInv => ihC s m h1 h2 (by rw [sep_emp]; exact hInv)) hQ)
               fun Jar hJar => by
                 obtain ⟨_, htNs, tagT, _, hTagT, _, hFor7T⟩ := v2_pos_expr_info (rt := rt) htL
@@ -1073,8 +1080,8 @@ private theorem v2_di_stage3_wp {Γ : Env} {Q : Post [i32]}
     (hAddLive0 : ∀ k (_hk : k < nAdd0.toNat) (hkl : k < added0.length),
       ∃ nm, LiveNameIn H0 (added0[k]'hkl) nm ∧ HeapReach H0 (rcSupp Rsrc) (added0[k]'hkl))
     (hEnv0 : sfSafeEnvInv (H0, ext0) envRaw envData0) (hAr0 : v2EnvRecArityOk (H0, ext0) envData0)
-    (hFr0 : LkExtFramed ext0 (envData0.mem (H0, ext0) envRaw ⋆
-      v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
+    (hSp0 : v2EnvExtSplit ext0 envRaw envData0
+      (v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
         isImp isK hasPrj hasEta hasLE isRec nindices nAdd0 added0 seenCtors F))
     (hExtRefl : ∀ q c, ext0 q = some c → (envData0.es ≠ 0#64 ∧ q = envData0.es) ∨
       ((envData0.es ≠ 0#64 → q ≠ envData0.es) ∧ ext0 q = some c))
@@ -1090,6 +1097,8 @@ private theorem v2_di_stage3_wp {Γ : Env} {Q : Post [i32]}
     wp Γ Q (fun _ _ _ _ => False) (v2DiStage3Expr st rt all cnF Lcn) mF := by
   let F_sl0 := v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
     isImp isK hasPrj hasEta hasLE isRec nindices nAdd0 added0 seenCtors F
+  have hFr0 : LkExtFramed ext0 (envData0.mem (H0, ext0) envRaw ⋆ F_sl0) :=
+    v2EnvExtSplit_to_extFramed hSp0
   conv => arg 4; whnf
   have hle0F_R : LkHeapLeOn (HeapReach H0 (rcSupp R)) H0 HF :=
     hle0F.anti fun _ hp => heapReach_mono_roots
@@ -1300,9 +1309,6 @@ private theorem v2_di_stage3_wp {Γ : Env} {Q : Post [i32]}
       exact hEq ▸ hInv7
     obtain ⟨hEnv7, hAr7, hm7'⟩ :=
       v2_di_env_mono hEnv0 hAr0 hle07 hInv7s (by dsimp only [F_sl0] at hm7; fperm hm7)
-    have hFr7 : LkExtFramed ext0 (envData0.mem (H7, ext0) envRaw ⋆ F_sl0) :=
-      fun q c hq mx hmx => hFr0 q c hq mx (by
-        have h1 := sep_mono (fun _ => v2_pos_env_mem_mono (HA := H7) (HB := H0)) hmx; fperm h1)
     have hm7_in := hm7'; unfold v2DiSliceMem at hm7_in
     sym => fsteps; ftactic =>
       clear hm7_in
@@ -1317,8 +1323,8 @@ private theorem v2_di_stage3_wp {Γ : Env} {Q : Post [i32]}
       refine ⟨rt, pool, envRaw, nAdd0, H7, ext0, rcAdd1 R ici, .inductInfo iv6, envData0, added0,
         F_ac, hrtNe, haL0, hEnv7, hAr7, (fun _ h => by cases h), hiciL hici0,
         TwoZoneReach.root (by simp only [rcSupp, rcAdd1, ↓reduceIte]; omega), hInv7s,
-        fun q c hq mx hmx => hFr7 q c hq mx (by
-          dsimp only [F_ac] at hmx; dsimp only [F_sl0]; unfold v2DiSliceMem; fperm hmx),
+        v2EnvExtSplit_mono hSp0 (fun _ hq mx hmx => hq mx (by
+          dsimp only [F_ac] at hmx; unfold v2DiSliceMem; fperm hmx)),
         by dsimp only [F_ac]; unfold v2DiSliceMem at hm7'; fperm hm7',
         fun rc1 nAdd1 added1 H8 ext8 envData8 m8 hsub78 hExtKeep8 hExtNew8
           hEnv8 hAr8 hInv8 hOk1 hErr1 hFr8 hm8 => ?_⟩
@@ -1385,7 +1391,7 @@ private theorem v2_di_stage3_wp {Γ : Env} {Q : Post [i32]}
               hctors9 hctorsR9 hle09_R
               (fun q c hq => hExtKeep8 q c (fun mF hmF => hq mF (by
                 dsimp only [F_ac] at hmF; unfold v2DiSliceMem; fperm hmF)))
-              hExtNew8 hAddLive1 hEnv9 hAr9 hInv9 hFr9 hm9' hQ
+              hExtNew8 hAddLive1 hEnv9 hAr9 hInv9 hSp0 hFr9 hm9' hQ
         · obtain ⟨rfl, rfl⟩ := hErr1 hrc1
           sym => fsteps; ftactic =>
             exact hQ rc1 nAdd1 added1 H9 ext8 envData8 m9 haL0 (by omega) hle09_R
@@ -1435,10 +1441,12 @@ theorem lk_v2_ind_declare_ind_ctors_src_wp (Γ : Env)
       hrtNe, haL0, hsL0, hnpLe, hniLe, hncEq, hncLe, hnAddBud, hRsrc, hArityOk, hAddLive0,
         hSeenLive0,
       hlps0, hlpsR0, hindNm0, hindNmR0, horig0, horigR0, hctors0, hctorsR0,
-      hEnv0, hAr0, hInv0, hFr0, hm0, hQ⟩
+      hEnv0, hAr0, hInv0, hSp0, hm0, hQ⟩
   unfold Func.wp lk_v2_ind_declare_ind_ctors_body
   let F_sl0 := v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
     isImp isK hasPrj hasEta hasLE isRec nindices nAdd0 added0 seenCtors F
+  have hFr0 : LkExtFramed ext0 (envData0.mem (H0, ext0) envRaw ⋆ F_sl0) :=
+    v2EnvExtSplit_to_extFramed hSp0
   have hExtRefl : ∀ q c, ext0 q = some c → (envData0.es ≠ 0#64 ∧ q = envData0.es) ∨
       ((envData0.es ≠ 0#64 → q ≠ envData0.es) ∧ ext0 q = some c) := fun q c hq => by
     by_cases h : envData0.es ≠ 0#64 ∧ q = envData0.es
@@ -1559,7 +1567,7 @@ theorem lk_v2_ind_declare_ind_ctors_src_wp (Γ : Env)
                       hCiInd hAddC hScal hGet hCnm hCty hTag hCtorMk hCtorU hCiCtor hRsrc
                       hrtNe hnpLe hniLe (hncEq ▸ hncLe) haL0 (hncEq ▸ hnAddBud) hArityOk
                       hindNm0 hindNmR0 hlps0 hlpsR0 horig0 horigR0 hctors0 hctorsR0
-                      hAddLive0 hEnv0 hAr0 hFr0 hExtRefl hle0I hallI hcnI hInvI hmI (fun rc na ad H'
+                      hAddLive0 hEnv0 hAr0 hSp0 hExtRefl hle0I hallI hcnI hInvI hmI (fun rc na ad H'
                         e' ed' m' h1 h2 => hQ rc na ad H' e' ed' m' h1 (by rw [hncEq]; exact h2))
               · have hciPos : 0 < ciIdx.toNat :=
                   Nat.pos_of_ne_zero fun h => hci0 (BitVec.eq_of_toNat_eq (by simpa using h))
