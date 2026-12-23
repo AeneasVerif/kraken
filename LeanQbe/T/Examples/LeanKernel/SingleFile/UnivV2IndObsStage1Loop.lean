@@ -870,7 +870,7 @@ public theorem v2Obs_mkLocalFor_step {Frame : Type} {InBound : Nat → Prop} {bu
     {lctxOk : LkHeapMap → List (BitVec 64) → BitVec 64 → VLCtx → Prop}
     {Fbody : Mem 64 → Prop} {m : Mem 64} {Γc : Env}
     (hCal : V2IndObsStage1Callees InBound budSub env oc lkenv rt pool lps okInd okV invH lctxOk Γc)
-    (hst192 : st + 192#64 ≠ 0#64) (hngLe : ngIdx.toNat ≤ 0xFFFFFFFF)
+    (hst192 : st + 192#64 ≠ 0#64) (hngLe : ngIdx.toNat < 0xFFFFFFFF)
     (hPfx : LiveNameIn H ngPfx pfxNm) (hPi : LiveExprIn H cur (.forallE un domE bdE bi))
     (hPiR : HeapReach H (rcSupp (bagAdd td.bag (bagAdd envData.bag rest))) cur)
     (hLctx : lctxOk H lctxN lh Δ)
@@ -934,7 +934,8 @@ public theorem v2Obs_mkLocalFor_step {Frame : Type} {InBound : Nat → Prop} {bu
        hLctxNe, hst192, hngLe, hLctxC, hPfx, hPi, hPiR, hInv', hFr', hm',
        fun fv H' lh' ln' ngIdx' lctxN' m' hle hng hlc' hinv' hfv hm2 =>
          ⟨H', lh', ln', ngIdx', lctxN', hle, hng, hlc', hinv', hfv, hm2⟩⟩
-  have hSem := hLctxMk (A := A) hLctxNe hst192 hngLe hLctxC hLctx hPfx hPi hPiR hInv' hFr' hm'
+  have hSem := hLctxMk (A := A) hLctxNe hst192 (Nat.le_of_lt hngLe) hLctxC hLctx hPfx hPi hPiR
+    hInv' hFr' hm'
   obtain ⟨Qsem, hSemG, hSemImp⟩ := hSem
   refine ⟨_, hMono _ _ _ _ _ _ _ _ (fun r m' ⟨hS, hLq⟩ => ?_) (hConj hSafe hSemG),
     fun _ _ h => h⟩

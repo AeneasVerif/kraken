@@ -535,7 +535,7 @@ theorem v2_rec_lctx_mk_cdecl_step {Γ : Env}
     {H : LkHeapMap} {ext : AllocMap} {ed : LkDecodeEnvData} {td : LkDecodeTcStateData}
     {lctxN : List (BitVec 64)} {rest : Bag} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]}
     (hMkCd : Γ.Has "lk_lctx_mk_cdecl_fresh" v2LctxMkCdeclFreshSpec)
-    (hNgNe : st + 192#64 ≠ 0#64) (hNgLe : ngIdx.toNat ≤ 0xFFFFFFFF)
+    (hNgNe : st + 192#64 ≠ 0#64) (hNgLe : ngIdx.toNat < 0xFFFFFFFF)
     (hPfx : LiveNameIn H ngPfx pfxNm) (hUn : LiveNameIn H unP un)
     (hUnR : HeapReach H (rcSupp (bagAdd td.bag (bagAdd ed.bag rest))) unP)
     (hTy : LiveExprIn H tyP tyE)

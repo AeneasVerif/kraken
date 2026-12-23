@@ -501,21 +501,16 @@ private theorem v2_ai_phase4_step {Γ : Env} {Q : Post [i32]}
     have hEq : bagAdd td4.bag (bagAdd ed4.bag (bagAdd stBag4 R0)) = bagAdd ed4.bag R_di := by
       funext q; simp only [R_di, bagAdd]; omega
     exact hEq ▸ hInv4
-  have hFrDi : LkExtFramed ext4 (ed4.mem (H4, ext4) envRaw ⋆
-      v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
-        isImp1 isK1 hasPrj1 hasEta1 hasLE1 isRec1 nIdx1 0#64 added0 seen3 F_di) := by
-    intro q c hq mx hmx
-    refine v2ExtFramed_of_split (H := H4) (rt := rt) (pool := pool) hSp4 q c hq mx ?_
-    have h1 : (ed4.mem (H4, ext4) envRaw ⋆ td4.mem (H4, ext4) stRaw rt pool envRaw ⋆
-        v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
-          isImp1 isK1 hasPrj1 hasEta1 hasLE1 isRec1 nIdx1 0#64 added0 seen3 F_di_outer) mx := by
-      unfold v2DiSliceMem at hmx ⊢; dsimp only [F_di] at hmx; fperm hmx
-    obtain ⟨m1, m2, hu, hd, hm1, hm2⟩ := sep_iff.mp (by fperm h1 :
+  have hFrDi : v2EnvExtSplit ext4 envRaw ed4
       (v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
-         isImp1 isK1 hasPrj1 hasEta1 hasLE1 isRec1 nIdx1 0#64 added0 seen3 F_di_outer ⋆
-       (td4.mem (H4, ext4) stRaw rt pool envRaw ⋆ ed4.mem (H4, ext4) envRaw)) mx)
-    have h2 := sep_iff.mpr ⟨m1, m2, hu, hd, (hStMemPerm 0#64 added0 m1).2 hm1, hm2⟩
-    fperm h2
+        isImp1 isK1 hasPrj1 hasEta1 hasLE1 isRec1 nIdx1 0#64 added0 seen3 F_di) :=
+    v2EnvExtSplit_mono (v2EnvExtSplit_of_framedSplit hSp4) fun _ hq mx hmx => by
+      have h1 : (v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
+          isImp1 isK1 hasPrj1 hasEta1 hasLE1 isRec1 nIdx1 0#64 added0 seen3 F_di_outer ⋆
+          td4.mem (H4, ext4) stRaw rt pool envRaw) mx := by
+        unfold v2DiSliceMem at hmx ⊢; dsimp only [F_di] at hmx; fperm hmx
+      obtain ⟨m1, m2, hu, hd, hm1, hm2⟩ := sep_iff.mp h1
+      exact hq mx (sep_iff.mpr ⟨m1, m2, hu, hd, (hStMemPerm 0#64 added0 m1).2 hm1, hm2⟩)
   have hmDi : (LkTwoZoneExtInv rt H4 LkPersistMap.empty ext4 ⋆ ed4.mem (H4, ext4) envRaw ⋆
       v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
         isImp1 isK1 hasPrj1 hasEta1 hasLE1 isRec1 nIdx1 0#64 added0 seen3 F_di) m4 := by

@@ -1318,6 +1318,8 @@ private theorem v2Obs_checkFlags_elimTail_walk {Γc : Env}
     (hResLvl : LiveLevelIn H1 resLvlPtr uRes) (hResTr : lkLevelToVLevel lps uRes = some resLvl)
     (hNzImp : isNz ≠ 0#32 → resLvl.IsNotZero)
     (hImpZ : bImp ≠ 0#32 → resLvl.IsZero)
+    (hLEb : bLE = if lkIt.hasLargeElim then 1#32 else 0#32)
+    (hKb : bK = if lkIt.isK then 1#32 else 0#32)
     (hInv1 : v2HeapInv H1 R)
     (hFrCur : LkExtFramed ext (v2CfSliceMem st rt pool lparams nparams indType indName ctors nctors
       resLvlPtr 0#64 isNz bImp bK bPrj bEta bLE isRecCur nindices F))
@@ -1334,7 +1336,8 @@ private theorem v2Obs_checkFlags_elimTail_walk {Γc : Env}
          cell (t := i32) (st + 160#64) isRec' ⋆ cell64 (st + 120#64) el' ⋆ Rf) m' ∧
         v2Stage2CheckOk lkIt indices resLvl
           (isRec' != 0#32) (isImp' != 0#32) (isK' != 0#32) (hasPrj' != 0#32)
-          (hasEta' != 0#32) (hasLE' != 0#32) (isNz' != 0#32))) mT := by
+          (hasEta' != 0#32) (hasLE' != 0#32) (isNz' != 0#32) ∧
+        (lkIt.hasLargeElim = false → lkIt.isK = false))) mT := by
   obtain ⟨_, hConj, _, _, hNZ, _, _, _, _, _, hIsSc, hTag, hGet, hCtorTy,
     _, hMkNm, hInc, hDec, hInL, hAppIdx, hMkPar, hLvlZ⟩ := hCal
   have h13 : (13#32 : BitVec 32) ≠ 0#32 := by decide
@@ -1357,20 +1360,23 @@ private theorem v2Obs_checkFlags_elimTail_walk {Γc : Env}
            cell (t := i32) (st + 160#64) isRec' ⋆ cell64 (st + 120#64) el' ⋆ Rf) m' ∧
           v2Stage2CheckOk lkIt indices resLvl
             (isRec' != 0#32) (isImp' != 0#32) (isK' != 0#32) (hasPrj' != 0#32)
-            (hasEta' != 0#32) (hasLE' != 0#32) (isNz' != 0#32))) mK := by
+            (hasEta' != 0#32) (hasLE' != 0#32) (isNz' != 0#32) ∧
+          (lkIt.hasLargeElim = false → lkIt.isK = false))) mK := by
     intro mK hPrjF hPrjT hKT hmK hK
     have hMkOk :
         (bLE ≠ 0#32 → bImp = 0#32 ∧ (isNz = 0#32 → lkIt.ctors.length ≤ 1 ∧
           (lkIt.ctors.length = 1 → bEta ≠ 0#32 ∨ bK ≠ 0#32))) →
+        (lkIt.hasLargeElim = false → lkIt.isK = false) →
         v2Stage2CheckOk lkIt indices resLvl
           (isRecCur != 0#32) (bImp != 0#32) (bK != 0#32) (bPrj != 0#32)
-          (bEta != 0#32) (bLE != 0#32) (isNz != 0#32) := by
-      intro hLEOk
+          (bEta != 0#32) (bLE != 0#32) (isNz != 0#32) ∧
+        (lkIt.hasLargeElim = false → lkIt.isK = false) := by
+      intro hLEOk hNoLEK
       have hBne : ∀ x : BitVec 32, (x != 0#32) = true ↔ x ≠ 0#32 := fun x => by
         simp [bne_iff_ne]
       have hBeq : ∀ x : BitVec 32, (x != 0#32) = false ↔ x = 0#32 := fun x => by
         simp [bne_eq_false_iff_eq]
-      refine ⟨fun h => hImpZ ((hBne _).mp h),
+      refine ⟨⟨fun h => hImpZ ((hBne _).mp h),
         fun h => (hBeq _).mpr (hPrjF ((hBeq _).mp h)),
         fun h => by
           obtain ⟨h1, h2, h3, h4⟩ := hPrjT ((hBne _).mp h)
@@ -1381,7 +1387,7 @@ private theorem v2Obs_checkFlags_elimTail_walk {Γc : Env}
           refine ⟨(hBeq _).mpr h1, fun hnz => ?_⟩
           obtain ⟨hle1, heq1⟩ := h2 ((hBeq _).mp hnz)
           exact ⟨hle1, fun hc1 => (heq1 hc1).imp (hBne _).mpr (hBne _).mpr⟩,
-        fun h => hNzImp ((hBne _).mp h)⟩
+        fun h => hNzImp ((hBne _).mp h)⟩, hNoLEK⟩
     unfold v2IndFlagsAfterK at hK ⊢
     refine v2Obs_rd32_step (by dsimp only [Sl] at hmK; unfold v2CfSliceMem at hmK; fperm hmK)
       hK fun hK => ?_
@@ -1413,29 +1419,34 @@ private theorem v2Obs_checkFlags_elimTail_walk {Γc : Env}
                       fun hK => ?_
                     refine v2Obs_if_mono hK (fun _ hq => ⟨hq, fun h0 => absurd h0 h13⟩)
                       fun hkNe hK => ?_
-                    have hOk := hMkOk fun _ => ⟨himpEq, fun _ => ⟨hlenLe1, fun _ => Or.inr hkNe⟩⟩
+                    have hOk := hMkOk (fun _ => ⟨himpEq, fun _ => ⟨hlenLe1, fun _ => Or.inr hkNe⟩⟩)
+                      (fun hF => by rw [hF] at hLEb; exact absurd hLEb hleNe)
                     exact v2Obs_flagsPickElim_mono (fun r mx ⟨hq, hr⟩ => ⟨hq, fun h0 => by
                       obtain ⟨hP, el', Rf, hm'⟩ := hr h0
                       exact ⟨isNz, bImp, bK, bPrj, bEta, bLE, isRecCur, el', Rf, hm', hP⟩⟩)
                       (v2Obs_flagsPickElim_cells hConj hMkNm hInc hDec hInL hAppIdx hMkPar
                         hLps1 hLpsR1 hInv1 hFrCur hmK hOk hK))
                   (fun hetaNe hK => by
-                    have hOk := hMkOk fun _ => ⟨himpEq, fun _ => ⟨hlenLe1, fun _ => Or.inl hetaNe⟩⟩
+                    have hOk := hMkOk
+                      (fun _ => ⟨himpEq, fun _ => ⟨hlenLe1, fun _ => Or.inl hetaNe⟩⟩)
+                      (fun hF => by rw [hF] at hLEb; exact absurd hLEb hleNe)
                     exact v2Obs_flagsPickElim_mono (fun r mx ⟨hq, hr⟩ => ⟨hq, fun h0 => by
                       obtain ⟨hP, el', Rf, hm'⟩ := hr h0
                       exact ⟨isNz, bImp, bK, bPrj, bEta, bLE, isRecCur, el', Rf, hm', hP⟩⟩)
                       (v2Obs_flagsPickElim_cells hConj hMkNm hInc hDec hInL hAppIdx hMkPar
                         hLps1 hLpsR1 hInv1 hFrCur hmK hOk hK)))
               (fun hncNe1 hK => by
-                have hOk := hMkOk fun _ => ⟨himpEq, fun _ => ⟨hlenLe1, fun hc1 =>
-                  absurd (BitVec.eq_of_toNat_eq (by rw [hncEq, hc1]; rfl)) hncNe1⟩⟩
+                have hOk := hMkOk (fun _ => ⟨himpEq, fun _ => ⟨hlenLe1, fun hc1 =>
+                  absurd (BitVec.eq_of_toNat_eq (by rw [hncEq, hc1]; rfl)) hncNe1⟩⟩)
+                  (fun hF => by rw [hF] at hLEb; exact absurd hLEb hleNe)
                 exact v2Obs_flagsPickElim_mono (fun r mx ⟨hq, hr⟩ => ⟨hq, fun h0 => by
                   obtain ⟨hP, el', Rf, hm'⟩ := hr h0
                   exact ⟨isNz, bImp, bK, bPrj, bEta, bLE, isRecCur, el', Rf, hm', hP⟩⟩)
                   (v2Obs_flagsPickElim_cells hConj hMkNm hInc hDec hInL hAppIdx hMkPar
                     hLps1 hLpsR1 hInv1 hFrCur hmK hOk hK)))
           (fun hnzNe hK => by
-            have hOk := hMkOk fun _ => ⟨himpEq, fun h0 => absurd h0 hnzNe⟩
+            have hOk := hMkOk (fun _ => ⟨himpEq, fun h0 => absurd h0 hnzNe⟩)
+              (fun hF => by rw [hF] at hLEb; exact absurd hLEb hleNe)
             exact v2Obs_flagsPickElim_mono (fun r mx ⟨hq, hr⟩ => ⟨hq, fun h0 => by
               obtain ⟨hP, el', Rf, hm'⟩ := hr h0
               exact ⟨isNz, bImp, bK, bPrj, bEta, bLE, isRecCur, el', Rf, hm', hP⟩⟩)
@@ -1444,8 +1455,11 @@ private theorem v2Obs_checkFlags_elimTail_walk {Γc : Env}
       (fun hle0 hK => by
         refine v2Obs_rd32_step
           (by dsimp only [Sl] at hmK; unfold v2CfSliceMem at hmK; fperm hmK) hK fun hK => ?_
-        refine v2Obs_if_mono hK (fun _ hq => ⟨hq, fun h0 => absurd h0 h13⟩) fun _ hK => ?_
-        have hOk := hMkOk fun h => absurd h hle0
+        refine v2Obs_if_mono hK (fun _ hq => ⟨hq, fun h0 => absurd h0 h13⟩) fun hk0 hK => ?_
+        have hOk := hMkOk (fun h => absurd h hle0) (fun _ => by
+          cases hk : lkIt.isK
+          · rfl
+          · rw [hk] at hKb; exact absurd (hKb ▸ by decide) hk0)
         have hLzRun : v2Call1 Γc "lk_level_zero" [] i64 ()
             (fun lz mx => lz = 1#64 ∧ mx = mK) mK :=
           v2Obs_call1_of_has hLvlZ ⟨rfl, rfl⟩
@@ -1474,7 +1488,8 @@ private theorem v2Obs_checkFlags_elimTail_walk {Γc : Env}
            cell (t := i32) (st + 160#64) isRec' ⋆ cell64 (st + 120#64) el' ⋆ Rf) m' ∧
           v2Stage2CheckOk lkIt indices resLvl
             (isRec' != 0#32) (isImp' != 0#32) (isK' != 0#32) (hasPrj' != 0#32)
-            (hasEta' != 0#32) (hasLE' != 0#32) (isNz' != 0#32))) mT := by
+            (hasEta' != 0#32) (hasLE' != 0#32) (isNz' != 0#32) ∧
+          (lkIt.hasLargeElim = false → lkIt.isK = false))) mT := by
     intro hPrjF hPrjT hP
     unfold v2IndFlagsAfterProj at hP ⊢
     refine v2Obs_rd32_step (by unfold v2CfSliceMem at hmT; fperm hmT)
@@ -1589,7 +1604,8 @@ public theorem v2Obs_checkFlags_walk {Γc : Env} {env : Spec.VEnv} {lkenv : LkEn
            cell (t := i32) (st + 160#64) isRec ⋆ cell64 (st + 120#64) el' ⋆ Rf) m2 ∧
           v2Stage2CheckOk lkIt indices resLvl
             (isRec != 0#32) (isImp != 0#32) (isK != 0#32) (hasPrj != 0#32)
-            (hasEta != 0#32) (hasLE != 0#32) (isNz != 0#32)))
+            (hasEta != 0#32) (hasLE != 0#32) (isNz != 0#32) ∧
+          (lkIt.hasLargeElim = false → lkIt.isK = false)))
       (fun _ _ _ _ => False) := by
   have hCal' := hCal
   obtain ⟨_, hConj, _, _, hNZ, hImp, hIsK, hPrj, hEta, hLE, hIsSc, hTag, hGet, hCtorTy,
@@ -1701,7 +1717,8 @@ public theorem v2Obs_checkFlags_walk {Γc : Env} {env : Spec.VEnv} {lkenv : LkEn
                cell (t := i32) (st + 160#64) isRec' ⋆ cell64 (st + 120#64) el' ⋆ Rf) m' ∧
               v2Stage2CheckOk lkIt indices resLvl
                 (isRec' != 0#32) (isImp' != 0#32) (isK' != 0#32) (hasPrj' != 0#32)
-                (hasEta' != 0#32) (hasLE' != 0#32) (isNz' != 0#32))))
+                (hasEta' != 0#32) (hasLE' != 0#32) (isNz' != 0#32) ∧
+              (lkIt.hasLargeElim = false → lkIt.isK = false))))
           (fun mx => Q1 (15#32, ()) mx ∧ (15#32 = 0#32 →
             ∃ (isNz' isImp' isK' hasPrj' hasEta' hasLE' isRec' : BitVec 32) (el' : BitVec 64)
               (Rf : Mem 64 → Prop),
@@ -1711,7 +1728,8 @@ public theorem v2Obs_checkFlags_walk {Γc : Env} {env : Spec.VEnv} {lkenv : LkEn
                cell (t := i32) (st + 160#64) isRec' ⋆ cell64 (st + 120#64) el' ⋆ Rf) mx ∧
               v2Stage2CheckOk lkIt indices resLvl
                 (isRec' != 0#32) (isImp' != 0#32) (isK' != 0#32) (hasPrj' != 0#32)
-                (hasEta' != 0#32) (hasLE' != 0#32) (isNz' != 0#32))) n cs0 m3) m2 := by
+                (hasEta' != 0#32) (hasLE' != 0#32) (isNz' != 0#32) ∧
+              (lkIt.hasLargeElim = false → lkIt.isK = false))) n cs0 m3) m2 := by
     intro m2 hImpZ hm2 hRdCs
     -- Tail proof once `is_rec` loop completes with `isRecCur` stored at `st + 160#64`:
     have hTail : ∀ (isRecCur : BitVec 32) (mT : Mem 64),
@@ -1726,10 +1744,11 @@ public theorem v2Obs_checkFlags_walk {Γc : Env} {env : Spec.VEnv} {lkenv : LkEn
              cell (t := i32) (st + 160#64) isRec' ⋆ cell64 (st + 120#64) el' ⋆ Rf) m' ∧
             v2Stage2CheckOk lkIt indices resLvl
               (isRec' != 0#32) (isImp' != 0#32) (isK' != 0#32) (hasPrj' != 0#32)
-              (hasEta' != 0#32) (hasLE' != 0#32) (isNz' != 0#32))) mT :=
+              (hasEta' != 0#32) (hasLE' != 0#32) (isNz' != 0#32) ∧
+            (lkIt.hasLargeElim = false → lkIt.isK = false))) mT :=
       fun isRecCur mT hmT hT =>
         v2Obs_checkFlags_elimTail_walk hCal hncEq hniEq hLps1 hLpsR1 hCtors1 hResLvl hResTr
-          hNzImp hImpZ hInv1 (v2_cf_extFramed_upd hFr1) hmT hT
+          hNzImp hImpZ rfl rfl hInv1 (v2_cf_extFramed_upd hFr1) hmT hT
     -- Walk `v2IndIsRecOuterLoop` preserving `(LkTwoZoneExtInv rt H1 ... ⋆ SlOf ... isRecCur)`!
     have hInner : ∀ (ki : Nat) (tP : BitVec 64) (e : LkExpr) (isRecCur : BitVec 32) (mi : Mem 64)
         (onD1 onD2 : Mem 64 → Prop),
@@ -1747,7 +1766,8 @@ public theorem v2Obs_checkFlags_walk {Γc : Env} {env : Spec.VEnv} {lkenv : LkEn
              cell (t := i32) (st + 160#64) isRec' ⋆ cell64 (st + 120#64) el' ⋆ Rf) mx ∧
             v2Stage2CheckOk lkIt indices resLvl
               (isRec' != 0#32) (isImp' != 0#32) (isK' != 0#32) (hasPrj' != 0#32)
-              (hasEta' != 0#32) (hasLE' != 0#32) (isNz' != 0#32))) ki tP mi := by
+              (hasEta' != 0#32) (hasLE' != 0#32) (isNz' != 0#32) ∧
+            (lkIt.hasLargeElim = false → lkIt.isK = false))) ki tP mi := by
       intro ki; induction ki with
       | zero =>
         intro tP e isRecCur mi onD1 onD2 hD he _ hmi hl
@@ -1849,7 +1869,8 @@ public theorem v2Obs_checkFlags_walk {Γc : Env} {env : Spec.VEnv} {lkenv : LkEn
                cell (t := i32) (st + 160#64) isRec' ⋆ cell64 (st + 120#64) el' ⋆ Rf) m' ∧
               v2Stage2CheckOk lkIt indices resLvl
                 (isRec' != 0#32) (isImp' != 0#32) (isK' != 0#32) (hasPrj' != 0#32)
-                (hasEta' != 0#32) (hasLE' != 0#32) (isNz' != 0#32))))
+                (hasEta' != 0#32) (hasLE' != 0#32) (isNz' != 0#32) ∧
+              (lkIt.hasLargeElim = false → lkIt.isK = false))))
           (fun mx => Q1 (15#32, ()) mx ∧ (15#32 = 0#32 →
             ∃ (isNz' isImp' isK' hasPrj' hasEta' hasLE' isRec' : BitVec 32) (el' : BitVec 64)
               (Rf : Mem 64 → Prop),
@@ -1859,7 +1880,8 @@ public theorem v2Obs_checkFlags_walk {Γc : Env} {env : Spec.VEnv} {lkenv : LkEn
                cell (t := i32) (st + 160#64) isRec' ⋆ cell64 (st + 120#64) el' ⋆ Rf) mx ∧
               v2Stage2CheckOk lkIt indices resLvl
                 (isRec' != 0#32) (isImp' != 0#32) (isK' != 0#32) (hasPrj' != 0#32)
-                (hasEta' != 0#32) (hasLE' != 0#32) (isNz' != 0#32))) ko csP mo := by
+                (hasEta' != 0#32) (hasLE' != 0#32) (isNz' != 0#32) ∧
+              (lkIt.hasLargeElim = false → lkIt.isK = false))) ko csP mo := by
       intro ko; induction ko with
       | zero =>
         intro csP _ isRecCur mo _ _ hmo hl
@@ -2018,12 +2040,10 @@ private theorem v2Obs_extSplit_cfFlags_upd {ext : AllocMap}
 
 public section
 
-/-- **Stage-2 Compiled Observation Extraction (EXACT `v2IndStagesObs.2` signature — ZERO
-`hSpecTriv`!)**: combines arbitrary caller `Q1`, `MR 159`'s `lkV2IndCheckFlagsSpec` (retaining
-full Stage-3-ready `V2IndObsSt2`), and `v2Obs_checkFlags_walk` (discharging
-`v2IndCheckFlagsAndElimSpec` directly via `v2Obs_checkFlags_spec_triv`, proving `v2Stage2CheckOk`)
-via `v2ObsEnvConj Γc`. -/
-theorem v2Obs_stage2_check_flags_and_elim {Γc : Env} {env : Spec.VEnv} {lkenv : LkEnv}
+/-- **Stage-2 Compiled Observation Extraction with MR 171 Guard**:
+strengthens `v2Obs_stage2_check_flags_and_elim` by also extracting
+`lkIt.hasLargeElim = false → lkIt.isK = false` constructively from compiled `v2IndFlagsAfterK`! -/
+theorem v2Obs_stage2_check_flags_and_elim_mr171 {Γc : Env} {env : Spec.VEnv} {lkenv : LkEnv}
     {rt pool st : BitVec 64} {lps : List LkName} {lkIt : LkInductiveType}
     {params indices : List VExpr} {resLvl : VLevel} {okInd : List Nat → Prop}
     {m1 : Mem 64} {Q1 : Post [i32]}
@@ -2035,6 +2055,7 @@ theorem v2Obs_stage2_check_flags_and_elim {Γc : Env} {env : Spec.VEnv} {lkenv :
         ∃ isRecB isImpredB isKB hasProjsB hasEtaB hasLEB isNotZeroB,
           v2Stage2CheckOk lkIt indices resLvl isRecB isImpredB isKB hasProjsB hasEtaB hasLEB
             isNotZeroB ∧
+          (lkIt.hasLargeElim = false → lkIt.isK = false) ∧
           V2IndObsSt2 env lkenv rt pool st lps lkIt params indices resLvl okInd
             isRecB isImpredB isKB hasProjsB hasEtaB hasLEB isNotZeroB m2))
       (fun _ _ _ _ => False) := by
@@ -2114,7 +2135,8 @@ theorem v2Obs_stage2_check_flags_and_elim {Γc : Env} {env : Spec.VEnv} {lkenv :
            cell (t := i32) (st + 160#64) isRec' ⋆ cell64 (st + 120#64) el' ⋆ Rf) m2 ∧
           v2Stage2CheckOk lkIt indices resLvl
             (isRec' != 0#32) (isImp' != 0#32) (isK' != 0#32) (hasPrj' != 0#32)
-            (hasEta' != 0#32) (hasLE' != 0#32) (isNz' != 0#32))
+            (hasEta' != 0#32) (hasLE' != 0#32) (isNz' != 0#32) ∧
+          (lkIt.hasLargeElim = false → lkIt.isK = false))
       (fun _ _ _ _ => False) :=
     hMono _ _ _ _ _ _ _ _ (fun _ _ h => h.2)
       (hSpecHas (st, ()) m1 _ _ (v2Obs_checkFlags_walk hCal hSt1))
@@ -2123,7 +2145,8 @@ theorem v2Obs_stage2_check_flags_and_elim {Γc : Env} {env : Spec.VEnv} {lkenv :
     hLe2, hInv2, hEl2, hm2⟩, hSemOk⟩
   refine ⟨hq1, fun h0 => ?_⟩
   obtain ⟨hElNe, hElLive⟩ := hEl2 h0
-  obtain ⟨isNzS, isImpS, isKS, hasPrjS, hasEtaS, hasLES, isRecS, _, _, hmCells, hS2Ok⟩ := hSemOk h0
+  obtain ⟨isNzS, isImpS, isKS, hasPrjS, hasEtaS, hasLES, isRecS, _, _, hmCells, hS2Ok,
+    hNoLEK⟩ := hSemOk h0
   have hCell32Eq : ∀ {a : BitVec 64} {v1 v2 : BitVec 32} {F1 F2 : Mem 64 → Prop},
       (cell (t := i32) a v1 ⋆ F1) m2 → (cell (t := i32) a v2 ⋆ F2) m2 → v1 = v2 :=
     fun h1 h2 => v2Obs_cell_eq_of_sep (t := i32) h1 h2 (by decide) fun x y hxy => by
@@ -2257,7 +2280,7 @@ theorem v2Obs_stage2_check_flags_and_elim {Γc : Env} {env : Spec.VEnv} {lkenv :
     | num _ _ => rcases hPfx1 with ⟨_, _, hc, _, _⟩; exact hc.1
   obtain ⟨icE, hicL⟩ := hIc1
   refine ⟨isRec' != 0#32, isImp' != 0#32, isK' != 0#32, hasPrj' != 0#32,
-    hasEta' != 0#32, hasLE' != 0#32, isNz != 0#32, hS2Ok,
+    hasEta' != 0#32, hasLE' != 0#32, isNz != 0#32, hS2Ok, hNoLEK,
     hLpsNd, envRaw, stRaw, lparams, nparams, indType, indName, origTy, ctors, nctors,
     ngPfx, ngIdx', lh', ln', ic', nindices, lv', rl', rn', el',
     isNz, isImp', isK', hasPrj', hasEta', hasLE', isRec', tmpErr', par', ta,
@@ -2306,10 +2329,34 @@ theorem v2Obs_stage2_check_flags_and_elim {Γc : Env} {env : Spec.VEnv} {lkenv :
     hBne isRec', hBne isImp', hBne isK', hBne hasPrj', hBne hasEta', hBne hasLE', hBne isNz,
     fun h => hNzImp ((hBne isNz).mpr h), hPre2, hAl2, hHook⟩
 
+/-- **Stage-2 Compiled Observation Extraction (EXACT `v2IndStagesObs.2` signature — ZERO
+`hSpecTriv`!)**: combines arbitrary caller `Q1`, `MR 159`'s `lkV2IndCheckFlagsSpec` (retaining
+full Stage-3-ready `V2IndObsSt2`), and `v2Obs_checkFlags_walk` via `v2ObsEnvConj Γc`. -/
+theorem v2Obs_stage2_check_flags_and_elim {Γc : Env} {env : Spec.VEnv} {lkenv : LkEnv}
+    {rt pool st : BitVec 64} {lps : List LkName} {lkIt : LkInductiveType}
+    {params indices : List VExpr} {resLvl : VLevel} {okInd : List Nat → Prop}
+    {m1 : Mem 64} {Q1 : Post [i32]}
+    (hCal : V2IndObsStage2Callees Γc)
+    (hSt1 : V2IndObsSt1 env lkenv rt pool st lps lkIt params indices resLvl okInd m1)
+    (hQ1 : Γc "lk_v2_ind_check_flags_and_elim" [i64] [i32] (st, ()) m1 Q1 (fun _ _ _ _ => False)) :
+    Γc "lk_v2_ind_check_flags_and_elim" [i64] [i32] (st, ()) m1
+      (fun r m2 => Q1 r m2 ∧ (r.1 = 0#32 →
+        ∃ isRecB isImpredB isKB hasProjsB hasEtaB hasLEB isNotZeroB,
+          v2Stage2CheckOk lkIt indices resLvl isRecB isImpredB isKB hasProjsB hasEtaB hasLEB
+            isNotZeroB ∧
+          V2IndObsSt2 env lkenv rt pool st lps lkIt params indices resLvl okInd
+            isRecB isImpredB isKB hasProjsB hasEtaB hasLEB isNotZeroB m2))
+      (fun _ _ _ _ => False) :=
+  hCal.1 _ _ _ _ _ _ _ _ (fun _ _ ⟨hq, hok⟩ => ⟨hq, fun h0 =>
+    let ⟨r1, r2, r3, r4, r5, r6, r7, h2, _, hst2⟩ := hok h0
+    ⟨r1, r2, r3, r4, r5, r6, r7, h2, hst2⟩⟩)
+    (v2Obs_stage2_check_flags_and_elim_mr171 hCal hSt1 hQ1)
+
 end
 
 #assert_std3 V2IndObsStage2Callees
 #assert_std3 v2Obs_checkFlags_walk
+#assert_std3 v2Obs_stage2_check_flags_and_elim_mr171
 #assert_std3 v2Obs_stage2_check_flags_and_elim
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage12

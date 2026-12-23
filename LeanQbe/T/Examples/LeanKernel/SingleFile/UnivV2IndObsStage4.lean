@@ -274,6 +274,9 @@ theorem v2Obs_lkenv_setConst_self_s4 {lkenv : LkEnv} {ci : LkConstInfo} :
       lv' ≠ 0#64 ∧ LiveLevelsIn H4 lv' (lps.map LkLevel.param) ∧
       rl' ≠ 0#64 ∧ LiveLevelIn H4 rl' uRes ∧ HeapReach H4 (rcSupp Rkeep) rl' ∧
       ic' ≠ 0#64 ∧ LiveExprIn H4 ic' (.const lkIt.name (lps.map LkLevel.param)) ∧
+      (∀ k (_hk : k < nparams.toNat) (hkl : k < par'.length),
+        ∃ fid, LiveExprIn H4 (par'[k]'hkl) (.fvar fid) ∧ v2FvarInLctx H4 lctxN' fid) ∧
+      V2IndObsParLctxOk env lkenv lps params H4 lctxN' par' ∧
       elimLvl' ≠ 0#64 ∧
       ((hasLEB = false ∧ elimLvl' = 1#64 ∧ LiveLevelIn H4 elimLvl' .zero) ∨
         (hasLEB = true ∧ ∃ uNm, uNm ∉ lps ∧ LiveLevelIn H4 elimLvl' (.param uNm))) ∧
@@ -954,7 +957,7 @@ private theorem v2Obs_declOneCtor_step {Γc : Env}
       ⟨⟨c0.name, lps, c0.type⟩, lkIt.name, cidx.toNat, nparams.toNat, (arity - nparams).toNat,
         false⟩,
       v2IndTcSliceMem st rt pool envRaw stRaw lh ln te H5 ext envData td (Ffull nAdd added),
-      if hc0z : cv0 = 0#64 then Or.inl hc0z else Or.inr (hCv0 hc0z),
+      if hc0z : cv0 = 0#64 then Or.inl hc0z else Or.inr (hCv0 hc0z).1,
       hInv6b, hPre5.2.2.2.2.2.2.2.2.2.2.1, hm6, fun H7 m7 hLe67 hInv7 hCv1 hm7 => ?_⟩
     dsimp only
     by_cases hcv1z : cv0 = 0#64
@@ -1556,7 +1559,7 @@ private theorem v2Obs_declIndTail_step {Γc : Env}
         numNested := 0, isRec := false, isUnsafe := false },
       v2IndTcSliceMem st rt pool envRaw stRaw lh' ln' tmpErr' HH ext3 envData3 td3
         (Ffull 0#64 added0),
-      by by_cases h0 : iv0 = 0#64; exact Or.inl h0; exact Or.inr (hIv0L h0),
+      by by_cases h0 : iv0 = 0#64; exact Or.inl h0; exact Or.inr (hIv0L h0).1,
       hInvFin, hFrH, v2_di_liveNat_lkBox 0#64 (by decide), hmH',
       fun iv1 HI mI hLeHI hInvI hIv1L hmI => ?_⟩
     dsimp only
@@ -1714,7 +1717,8 @@ theorem v2Obs_stage4_declare_ind_ctors {env : Spec.VEnv} {lkenv : LkEnv}
   rcases h with ⟨hst192, hst2352, hst2480, hnpLe, hParLen, hncEq, hncLe, hniEq, hniLe, hparL, h⟩
   rcases h with ⟨htaL, hseenL, hadded0L, hidx0L, hmin0L, hngLe, hArOk, hSeen3, h⟩
   rcases h with ⟨hLps3, hLpsR3, _, _, hIndNm3, hIndNmR3, hOrig3, hOrigR3, hCtors3, hCtorsR3, h⟩
-  rcases h with ⟨hPfx3, hRnNe, hRn3, hLvNe, hLv3, hRlNe, hRl3, hRlR3, _, hIcNe, hIc3, _, h⟩
+  rcases h with ⟨hPfx3, hRnNe, hRn3, hLvNe, hLv3, hRlNe, hRl3, hRlR3, _, hIcNe, hIc3, hParFv3,
+    hParOk3, h⟩
   rcases h with ⟨hElNe, hElLive3, hRecIff, hImpIff, hKIff, hPrjIff, hEtaIff, hLEIff, hNzIff, h⟩
   rcases h with ⟨hKeq, hLEeq, hPre3, hAl3, hHook⟩
   let Rown := bagAdd (v2BagOfOptPtr elimLvl')
@@ -1991,6 +1995,33 @@ theorem v2Obs_stage4_declare_ind_ctors {env : Spec.VEnv} {lkenv : LkEnv}
       hIcNe, liveExprIn_mono_on hLe34 (heapClosed_reach H3 _) (TwoZoneReach.root (by
         simp only [v2CtOwnedBag, rcSupp, bagAdd, v2BagOfOptPtr]
         rw [ite_eq_right hIcNe]; simp only [bagSingle, ↓reduceIte]; omega)) hIc3,
+      (fun k hk hkl => by
+        obtain ⟨fid, hfv, hmem⟩ := hParFv3 k hk hkl
+        have hpkNe : par'[k]'hkl ≠ 0#64 := (v2Obs_liveExpr_ctor_s1 hfv).1
+        have hpkR : HeapReach H3 (rcSupp Rkeep) (par'[k]'hkl) := TwoZoneReach.root (by
+          have hpos := v2Obs_bagOfArrPrefix_pos hk hkl hpkNe
+          simp only [Rkeep, Rown, v2CtOwnedBag, rcSupp, bagAdd]; omega)
+        refine ⟨fid, liveExprIn_mono_on hLe34 (heapClosed_reach H3 _) hpkR hfv, ?_⟩
+        exact v2FvarInLctx_mono hLe34 hPre3.2.2.2.2.2.2.2.1 (fun hne => by
+          cases hPre3.2.2.2.2.2.2.2.1 with
+          | nil => exact absurd rfl hne
+          | cons _ hc _ _ =>
+            exact TwoZoneReach.root (by
+              simp only [rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right hc.1]
+              simp only [bagSingle, ↓reduceIte]; omega)) hmem),
+      v2Obs_parLctxOk_mono hLe34 hPre3.2.2.2.2.2.2.2.1 (fun hne => by
+        cases hPre3.2.2.2.2.2.2.2.1 with
+        | nil => exact absurd rfl hne
+        | cons _ hc _ _ =>
+          exact TwoZoneReach.root (by
+            simp only [rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right hc.1]
+            simp only [bagSingle, ↓reduceIte]; omega))
+        (fun k hk hkl => by
+          obtain ⟨_, hfv, _⟩ := hParFv3 k (hParLen ▸ hk) hkl
+          have hpkNe : par'[k]'hkl ≠ 0#64 := (v2Obs_liveExpr_ctor_s1 hfv).1
+          exact TwoZoneReach.root (by
+            have hpos := v2Obs_bagOfArrPrefix_pos (hParLen ▸ hk) hkl hpkNe
+            simp only [v2CtOwnedBag, rcSupp, bagAdd]; omega)) hParOk3,
       hElNe, ?_, hRecIff, hImpIff, hKIff, hPrjIff, hEtaIff, hLEIff, hNzIff, hKeq, hLEeq,
       hF4Eq ▸ hPre4, hAl4, hHook⟩
     rcases hElLive3 with ⟨hF, h1, hL⟩ | ⟨hT, uNm, hnin, hL⟩

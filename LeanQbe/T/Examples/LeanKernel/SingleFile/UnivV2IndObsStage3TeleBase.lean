@@ -142,6 +142,7 @@ through `v2IndCtorOnFresh` -> `v2IndCtorTeleLoop` -> `v2IndCtorAfterTele`. -/
   (isKB = true → vC.fields = []) ∧
   (isRecB = false → ∀ f ∈ vC.fields, vd0.hasIndOcc f = false) ∧
   (∀ idx ∈ vC.indices, vd0.hasIndOcc idx = false) ∧
+  vC.indices.length = indices.length ∧
   (∀ i < vC.fields.length,
     isImpredB = false →
       (vC.fieldSorts.getD i .zero).LE resLvl ∨
@@ -596,7 +597,6 @@ public theorem v2Obs_ctorAfterTele_ok {InBound : Nat → Prop} {budSub : VBudget
         TrExprS envInd lkenvTmp lps Δ' e e' → vd0.hasIndOcc e' = false →
         TrProj envInd lkenvTmp lps.length Δ'.toVCtx sname idx e' eTy projE projTy →
         vd0.hasIndOcc projE = false)
-    (hMpzTcWf : ∀ H' R', v2HeapInv H' R' → LkHeapMpzBoundWf H' ∧ LkHeapTcWf 0 H')
     (hNd : lps.Nodup) (hnpLe : nparams.toNat ≤ 16) (hniLe : nindices.toNat ≤ 16)
     (hParLen : nparams.toNat = params.length) (hIdxLen : nindices.toNat = indices.length)
     (hparL : par.length = 16) (htaL : ta.length = 32) (hFidsL : parFids.length = nparams.toNat)
@@ -722,7 +722,6 @@ public theorem v2Obs_ctorAfterTele_ok {InBound : Nat → Prop} {budSub : VBudget
       have hfalse : i.ult nparams = false := Bool.eq_false_iff.mpr hlt
       simp only [BitVec.ult, decide_eq_false_iff_not, Nat.not_lt] at hfalse; exact hfalse
     -- Step `lk_v2_ind_is_valid_app(st, cur, 0)` via `v2Obs_validApp_walk`!
-    have ⟨_, hTcWf⟩ := hMpzTcWf H _ hPre.2.2.2.2.2.2.2.2.1
     let Rall := bagAdd td.bag (bagAdd envData.bag
       (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr cur) Rkeep)))
     have hCurRall : HeapReach H (rcSupp Rall) cur := TwoZoneReach.root (by
@@ -747,7 +746,7 @@ public theorem v2Obs_ctorAfterTele_ok {InBound : Nat → Prop} {budSub : VBudget
       sfNameGenMem (st + 192#64) ngPfx ngCur ⋆
       v2CcExtraMem st lparams origTy ctors rl rn isImp hasPrj hasLE seen F
     have hValStep := v2Obs_validApp_walk (R := Rall) (F := Fva)
-      hPosCal hEqv hnpLe hniLe hparL htaL hFidsL hPre.2.2.2.2.2.2.2.2.1 hTcWf
+      hPosCal hEqv hnpLe hniLe hparL htaL hFidsL hPre.2.2.2.2.2.2.2.2.1
       hCurLive hCurRall hIc hIcRall hIndNm hIndNmRall hParRall
       (fun ta' hta'L q c hq mx hmx => by
         have hSp' := v2_cc_split_upd (lh2 := lh) (ln2 := ln) (e2 := te) (ng2 := ngCur)
@@ -864,8 +863,10 @@ public theorem v2Obs_ctorAfterTele_ok {InBound : Nat → Prop} {budSub : VBudget
         let vC : VInductCtor := ⟨lkNameToVName lkC.name, fields, sorts, idxVs⟩
         have hChecked : V2IndObsCtorChecked InBound budSub env oc lkenv lps lkIt params indices
             resLvl okInd isRecB isImpredB isKB hasProjsB hasLEB lkC vC := by
-          refine ⟨rfl, fun hK => ?_, hNoRecF, hIdxVNoOcc, hFieldUniv, fun us hlen hok => ?_, ?_,
-            by omega, by omega⟩
+          refine ⟨rfl, fun hK => ?_, hNoRecF, hIdxVNoOcc, by
+            simp only [vC, idxVs, List.length_drop, hArgsLen, List.length_append, List.length_map,
+              hFidsL, hParLen, hIdxELen, hIdxLen]; omega,
+            hFieldUniv, fun us hlen hok => ?_, ?_, by omega, by omega⟩
           · have hF0 : fields.length = 0 := by
               have h1 := hFieldLen hGe; have h2 := hIsKArity hK; omega
             exact List.eq_nil_of_length_eq_zero hF0
@@ -1181,7 +1182,7 @@ public theorem v2Obs_ctorTele_param_step {Frame : Type} {InBound : Nat → Prop}
       (fun nxt => v2IndCtorTeleLoop Γc st rt Pafter k nxt (i + 1#64)) m := by
   have hCal' := hCal
   rcases hCal' with ⟨hPosCal, hS1Cal, _, _, _, _, hDefEq, _, _, _, _, _, _, _, _, _, _,
-    hLctxTy, _, _, _, _, _, _, _, _, _, _, _⟩
+    hLctxTy, _, _, _, _, _, _, _, _, _, _⟩
   have hTcFam := hS1Cal.2.2.1
   rcases hS1Cal with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hGet, _, hInst,
     _, hDec, _, _, _, _, _, _, _⟩

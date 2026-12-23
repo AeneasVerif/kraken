@@ -7,6 +7,9 @@ module
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage12
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAlgLevelWpCanonLoop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpBridges
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMpzBoundLeLvlGeq
+import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMpzBoundLeNats
+import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMpzBoundLeCache
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Native.Std3Guard
@@ -657,6 +660,7 @@ cast elimination, app-telescope inversion, and non-recursive strengthening). -/
   (isKB = true → ∀ c ∈ vCtors, c.fields = []) ∧
   (isRecB = false → vd.isRec = false) ∧
   (∀ c ∈ vCtors, ∀ idx ∈ c.indices, vd.hasIndOcc idx = false) ∧
+  (∀ c ∈ vCtors, c.indices.length = indices.length) ∧
   (∀ c ∈ vCtors, ∀ i < c.fields.length,
     isImpredB = false →
       (c.fieldSorts.getD i .zero).LE resLvl ∨
@@ -726,7 +730,7 @@ theorem v2Stage3CheckOkCastB_to_checkOk {InBound : Nat → Prop} {budSub : VBudg
       okInd isRecB isImpredB isKB hasProjsB hasLEB) :
     v2Stage3CheckOk InBound budSub env lkenv lps lkIt params indices resLvl vCtors okInd
       isRecB isImpredB isKB hasProjsB hasLEB := by
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, hHooks⟩ := h
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, _, h8, h9, hHooks⟩ := h
   have hWfb : ∀ us, us.length = lps.length → okInd us →
       let v := fun i => us.getD i 0
       let vIt : VInductType := ⟨lkNameToVName lkIt.name, indices, vCtors⟩
@@ -1503,16 +1507,16 @@ end
 public section
 
 /-- Exact `LkTwoZoneExtInv` + `v2HeapInv` step for `lk_level_is_geq` via `v2ObsEnvConj`:
-combines `v2LevelIsGeqSpec` (preserving `v2HeapInv H' R`) with `lkLevelIsGeqTwoZoneSpec`
-(delivering `res = (if lkLevelIsGeqBool lu lv then 1#32 else 0#32) ∨ res = 2#32`). -/
+combines `v2LevelIsGeqSpec` (preserving `v2HeapInv H' R`) with `lkLevelIsGeqLeSpec`
+(delivering `res = (if lkLevelIsGeqBool lu lv then 1#32 else 0#32) ∨ res = 2#32`, with ZERO
+global `LkHeapMpzBoundWf H` assumption!). -/
 theorem v2Obs_twoZoneExt_level_is_geq {Γc : Env} {rt pool u v : BitVec 64}
     {H : LkHeapMap} {ext : AllocMap} {R : Bag} {lu lv : LkLevel}
     {F : Mem 64 → Prop} {m : Mem 64}
     (hConj : v2ObsEnvConj Γc)
     (hSafeGeq : Γc.Has "lk_level_is_geq" v2LevelIsGeqSpec)
-    (hSemGeq : Γc.Has "lk_level_is_geq" lkLevelIsGeqTwoZoneSpec)
+    (hSemGeq : Γc.Has "lk_level_is_geq" UnivMpzBoundLeLvlGeq.lkLevelIsGeqLeSpec)
     (hInv : v2HeapInv H R)
-    (hMpzWf : UnivTcWhnfDeepWpInstBase.LkHeapMpzBoundWf H)
     (hFr : LkExtFramed ext F)
     (hu : LiveLevelIn H u lu) (huR : HeapReach H (rcSupp R) u)
     (hv : LiveLevelIn H v lv) (hvR : HeapReach H (rcSupp R) v)
@@ -1528,9 +1532,18 @@ theorem v2Obs_twoZoneExt_level_is_geq {Γc : Env} {rt pool u v : BitVec 64}
     hSafeGeq (rt, pool, u, v, ()) m _ _
       ⟨H, ext, R, lu, lv, F, hInv, hFr, hu, huR, hv, hvR, hm,
         fun _ H' m' hle hinv' _ hm' => ⟨H', hle, hinv', hm'⟩⟩
-  have hAlg : UnivAlgLevelWpBase.LkAlgLevelHeapInv H R :=
-    ⟨hInv.1.1, hInv.1.2.1, hInv.1.2.2.2.1, hMpzWf,
-      hInv.1.2.2.2.2.2.1, hInv.1.2.2.2.2.2.2.1, hInv.1.2.2.2.2.2.2.2⟩
+  have hSub := v2HeapInv_strictSub hInv
+  have hLeSub : LkHeapLeOn (HeapReach H (rcSupp R)) H
+      (UnivMpzBoundLeBase.lkHeapReachPart H (rcSupp R)) :=
+    fun p o hp ho => ⟨o, hSub.2.2.2 p o hp ho, rfl, rfl, rfl, rfl⟩
+  have hcl : HeapClosed H (HeapReach H (rcSupp R)) := fun _ _ hx he => TwoZoneReach.step hx he
+  have huNb : UnivMpzBoundLeNats.LkLevelNatsBound lu :=
+    UnivMpzBoundLeNats.liveLevelIn_to_natsBound hSub.2.1 (liveLevelIn_mono_on hLeSub hcl huR hu)
+  have hvNb : UnivMpzBoundLeNats.LkLevelNatsBound lv :=
+    UnivMpzBoundLeNats.liveLevelIn_to_natsBound hSub.2.1 (liveLevelIn_mono_on hLeSub hcl hvR hv)
+  have hLvl0 : UnivMpzBoundLeBase.LkAlgLevelHeapInvLe H R :=
+    ⟨hInv.1.1, hInv.1.2.1, hInv.1.2.2.2.1, hInv.1.2.2.2.2.1, hInv.1.2.2.2.2.2.1,
+     hInv.1.2.2.2.2.2.2.1, hInv.1.2.2.2.2.2.2.2⟩
   have hLiveOfReach : ∀ p, HeapReach H (rcSupp R) p → LkLiveObjAtH H p := fun p hp =>
     (liveFootprint_reach hInv.1.2.1 hInv.1.2.2.2.2.2.2.2).2 p hp
   have hSem : Γc "lk_level_is_geq" [i64, i64, i64, i64] [i32] (rt, pool, u, v, ()) m
@@ -1538,8 +1551,8 @@ theorem v2Obs_twoZoneExt_level_is_geq {Γc : Env} {rt pool u v : BitVec 64}
         r.1 = (if Core.ProofsLevelCanonicalBase.lkLevelIsGeqBool lu lv then 1#32 else 0#32) ∨
         r.1 = 2#32) (fun _ _ _ _ => False) :=
     hSemGeq (rt, pool, u, v, ()) m _ _
-      ⟨H, H, R, fun _ => 0, lu, lv, ext, F, UnivAlgLevelWpBase.lkTempState_init hAlg, hFr,
-        hu, hv, Or.inl (hLiveOfReach u huR), Or.inl (hLiveOfReach v hvR), hm,
+      ⟨H, H, R, fun _ => 0, lu, lv, ext, F, UnivMpzBoundLeLvlBase.lkTempStateLe_init hLvl0, hFr,
+        hu, hv, huNb, hvNb, Or.inl (hLiveOfReach u huR), Or.inl (hLiveOfReach v hvR), hm,
         fun _ _ _ _ _ _ hres => hres⟩
   exact ⟨_, hConj hSafe hSem, fun _ _ h => h⟩
 

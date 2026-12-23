@@ -6,6 +6,9 @@ module
 
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage3Base
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpExprEq
+import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMpzBoundLeCoreOps
+import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMpzBoundLePart1Cache
+import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMpzBoundLeCache
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Native.Std3Guard
@@ -106,23 +109,45 @@ public section
 
 /-- Exact `LkTwoZoneExtInv` bridge into `lkExprEqvHeapSpec`: returns
 `res = (if ea.eqv eb then 1#32 else 0#32) ∨ res = 2#32`, preserving
-`(LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F)`. -/
+`(LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F)` (ZERO global `LkHeapTcWf 0 H` assumption!). -/
 theorem v2Obs_twoZoneExt_expr_eqv {Γc : Env} {rt pool a b : BitVec 64}
     {H : LkHeapMap} {ext : AllocMap} {R : Bag} {ea eb : LkExpr}
     {F : Mem 64 → Prop} {m : Mem 64}
     (hEqv : Γc.Has "lk_expr_eqv" lkExprEqvHeapSpec)
     (hInv : v2HeapInv H R)
-    (hTcWf : LkHeapTcWf 0 H)
-    (ha : LiveExprIn H a ea) (hb : LiveExprIn H b eb)
+    (ha : LiveExprIn H a ea) (haR : HeapReach H (rcSupp R) a)
+    (hb : LiveExprIn H b eb) (hbR : HeapReach H (rcSupp R) b)
     (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m) :
     v2Call1 Γc "lk_expr_eqv" [i64, i64, i64, i64] i32 (rt, pool, a, b, ())
       (fun res m' => (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m' ∧
         (res = (if ea.eqv eb then 1#32 else 0#32) ∨ res = 2#32)) m := by
-  obtain ⟨regs, live, addrs, mR, hnd, hdom, hwfO, hLift, hObjs, hRep⟩ :=
-    lkTwoZoneExt_split_ro hm
-  exact v2Obs_call1_of_has hEqv ⟨0, H, addrs, fun _ => True, ea, eb, regs, live, mR, hnd, hdom,
-    hInv.1.1, hwfO, hTcWf, hLift, hObjs, ha, hb,
-    fun res regs' m' hgeom hm' hres => ⟨hRep regs' m' hgeom hm', hres⟩⟩
+  have hSub := v2HeapInv_strictSub hInv
+  let H_sub := UnivMpzBoundLeBase.lkHeapReachPart H (rcSupp R)
+  let H_ex := UnivMpzBoundLePart1Cache.lkExprSubHeap H_sub
+  have hLeSub : LkHeapLeOn (HeapReach H (rcSupp R)) H H_sub :=
+    fun p o hp ho => ⟨o, hSub.2.2.2 p o hp ho, rfl, rfl, rfl, rfl⟩
+  have hclR : HeapClosed H (HeapReach H (rcSupp R)) := fun _ _ hx he => TwoZoneReach.step hx he
+  have hSubExH : ∀ p o, H_ex p = some o → H p = some o := fun p o hp =>
+    hSub.1 p o (UnivMpzBoundLePart1Cache.lkExprSubHeap_sub p o hp)
+  have hmpzEx : UnivTcWhnfDeepWpInstBase.LkHeapMpzBoundWf H_ex :=
+    UnivMpzBoundLePart1Cache.lkExprSubHeap_mpzBound hSub.2.1
+  obtain ⟨regs, live, addrsH, mR, Fsub, hndH, hdomH, hwfH, hwfOH, hmMH, hmSub, _, hRep⟩ :=
+    UnivMpzBoundLeCoreOps.lkAlgLe_split_multiHeap_sub hInv.1.1 hSubExH hmpzEx hm
+  have hwfAll : ∀ p o, H p = some o → o.pay.Wf o.hdr o.cap := by
+    obtain ⟨_, _, _, _, _, _, hwfO, _, _, _⟩ := lkTwoZoneExt_split_ro hm
+    exact hwfO
+  have hndEx : UnivTcWhnfDeepWpBase.LkHeapNoDanglingH H_ex :=
+    UnivMpzBoundLePart1Cache.lkExprSubHeap_noDangling hSub hInv.1.1 hInv.1.2.1 hwfAll
+  have hExLeH : H_ex ⊆_heap H := fun p o _ hp => ⟨o, hSubExH p o hp, rfl, rfl, rfl, rfl⟩
+  have hTcWfEx : LkHeapTcWf 0 H_ex :=
+    ⟨hmpzEx, hndEx, fun p e he => hInv.1.2.2.1 p e (liveExprIn_mono hExLeH he)⟩
+  have haEx : LiveExprIn H_ex a ea :=
+    UnivMpzBoundLePart1Cache.lkExprSubHeap_liveExpr (liveExprIn_mono_on hLeSub hclR haR ha)
+  have hbEx : LiveExprIn H_ex b eb :=
+    UnivMpzBoundLePart1Cache.lkExprSubHeap_liveExpr (liveExprIn_mono_on hLeSub hclR hbR hb)
+  exact v2Obs_call1_of_has hEqv ⟨0, H_ex, addrsH, Fsub, ea, eb, regs, live, mR, hndH, hdomH,
+    hwfH, hwfOH, hTcWfEx, hmMH, hmSub, haEx, hbEx,
+    fun res regs' m' _ hm' hres => ⟨hRep regs' m' hm', hres⟩⟩
 
 end
 
@@ -414,13 +439,14 @@ private theorem v2Obs_validApp_params {Γc : Env}
     {params ta : List (BitVec 64)} {H : LkHeapMap} {ext : AllocMap} {R : Bag}
     {parFids : List LkName} {argEs : List LkExpr} {F : Mem 64 → Prop}
     (hEqv : Γc.Has "lk_expr_eqv" lkExprEqvHeapSpec)
-    (hInv : v2HeapInv H R) (hTcWf : LkHeapTcWf 0 H)
+    (hInv : v2HeapInv H R)
     (hnpLe : nparams.toNat ≤ 16) (hParLen : params.length = 16) (htaL : ta.length = 32)
     (hFidsLen : parFids.length = nparams.toNat) (hArgLen : nparams.toNat ≤ argEs.length)
     (hParLive : ∀ k (hk : k < nparams.toNat) (hl : k < params.length),
-      LiveExprIn H (params[k]'hl) (.fvar (parFids[k]'(by omega))))
+      LiveExprIn H (params[k]'hl) (.fvar (parFids[k]'(by omega))) ∧
+      HeapReach H (rcSupp R) (params[k]'hl))
     (hArgLive : ∀ k (hk : k < argEs.length) (hl : k < ta.length),
-      LiveExprIn H (ta[k]'hl) (argEs[k]'hk)) :
+      LiveExprIn H (ta[k]'hl) (argEs[k]'hk) ∧ HeapReach H (rcSupp R) (ta[k]'hl)) :
     ∀ (k : Nat) (i : BitVec 64) (m : Mem 64)
       (onDone : BitVec 64 → Mem 64 → Prop) (onRet : BitVec 32 → Mem 64 → Prop),
       i.toNat ≤ nparams.toNat → nparams.toNat - i.toNat ≤ k →
@@ -464,8 +490,9 @@ private theorem v2Obs_validApp_params {Γc : Env}
         ⟨params[i.toNat]'hPiLt, _, by rw [hAddrP]; have h1 := hm; rw [hP1] at h1; fperm h1,
          ⟨ta[i.toNat]'hAiLt, _, by rw [hAddrA]; have h1 := hm; rw [hA1] at h1; fperm h1, ?_⟩⟩⟩⟩
       dsimp only
-      refine v2Call1_mono (v2Obs_twoZoneExt_expr_eqv hEqv hInv hTcWf
-        (hParLive i.toNat hiLt hPiLt) (hArgLive i.toNat (by omega) hAiLt)
+      refine v2Call1_mono (v2Obs_twoZoneExt_expr_eqv hEqv hInv
+        (hParLive i.toNat hiLt hPiLt).1 (hParLive i.toNat hiLt hPiLt).2
+        (hArgLive i.toNat (by omega) hAiLt).1 (hArgLive i.toNat (by omega) hAiLt).2
         (by fperm hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
           (cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 48#64) nparams ⋆
            cell64 (st + 64#64) indName ⋆ cell64 (st + 104#64) indConst ⋆
@@ -617,7 +644,7 @@ theorem v2Obs_validApp_walk {Γc : Env}
     (hnpLe : nparams.toNat ≤ 16) (hniLe : nindices.toNat ≤ 16)
     (hParLen : params.length = 16) (htaL : ta.length = 32)
     (hFidsLen : parFids.length = nparams.toNat)
-    (hInv : v2HeapInv H R) (hTcWf : LkHeapTcWf 0 H)
+    (hInv : v2HeapInv H R)
     (htL : LiveExprIn H t tE) (htR : HeapReach H (rcSupp R) t)
     (hIcL : LiveExprIn H indConst (.const indNm (lps.map LkLevel.param)))
     (hIcR : HeapReach H (rcSupp R) indConst)
@@ -677,7 +704,7 @@ theorem v2Obs_validApp_walk {Γc : Env}
     refine ⟨nparams, _, by fperm hm, ⟨nindices, _, by fperm hm, ⟨v2Obs_appDepth tE, ?_⟩⟩⟩
     refine v2Obs_validApp_unwind hIsSc hTag hGet hInv tE t 0#64 ta [] m _ _ htaL rfl (by decide)
       htL htR (fun _ hi _ => nomatch hi) hm (fun _ h1 => absurd h1 (by decide))
-      fun headP cnt headE revEs ta1 m1 hta1L hcntEq hcntLe hAppEq hHeadL _ hta1Live hm1 => ?_
+      fun headP cnt headE revEs ta1 m1 hta1L hcntEq hcntLe hAppEq hHeadL hHeadR hta1Live hm1 => ?_
     by_cases hNeCnt : cnt ≠ nparams + nindices
     · rw [ite_eq_left hNeCnt]; intro h1; exact absurd h1 (by decide)
     · rw [ite_eq_right hNeCnt]
@@ -701,7 +728,7 @@ theorem v2Obs_validApp_walk {Γc : Env}
         congr 1; simp; omega
       refine ⟨rt, _, by fperm hm2', ⟨pool, _, by fperm hm2', ⟨indConst, _, by fperm hm2', ?_⟩⟩⟩
       dsimp only
-      refine v2Call1_mono (v2Obs_twoZoneExt_expr_eqv hEqvH hInv hTcWf hHeadL hIcL
+      refine v2Call1_mono (v2Obs_twoZoneExt_expr_eqv hEqvH hInv hHeadL hHeadR hIcL hIcR
         (by fperm hm2' : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
           (cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 48#64) nparams ⋆
            cell64 (st + 64#64) indName ⋆ cell64 (st + 104#64) indConst ⋆
@@ -725,9 +752,8 @@ theorem v2Obs_validApp_walk {Γc : Env}
               · simp [h] at h0
               · rfl
             · exact absurd rfl h2
-          refine ⟨nparams.toNat, v2Obs_validApp_params hEqvH hInv hTcWf hnpLe hParLen hta2L
-            hFidsLen (by omega) (fun k hk hl => (hParLive k hk hl).1)
-            (fun k hk hl => (hta2Live k hk hl).1) nparams.toNat 0#64 m3 _ _ (Nat.zero_le _)
+          refine ⟨nparams.toNat, v2Obs_validApp_params hEqvH hInv hnpLe hParLen hta2L
+            hFidsLen (by omega) hParLive hta2Live nparams.toNat 0#64 m3 _ _ (Nat.zero_le _)
             (by simp) hm3 (fun rc _ hne h1 => absurd h1 hne) fun m4 hm4 hParEqs => ?_⟩
           refine ⟨nindices.toNat, ?_⟩
           have hIdxs := v2Obs_validApp_idxs hCal hInv (hFrOf ta2 hta2L) hIndNm hIndNmR hta2L
