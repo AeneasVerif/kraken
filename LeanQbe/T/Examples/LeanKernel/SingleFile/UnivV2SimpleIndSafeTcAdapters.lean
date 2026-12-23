@@ -543,6 +543,30 @@ theorem v2ExtFramed_of_split {ext : AllocMap} {stRaw rt pool envRaw : BitVec 64}
       (by fperm hmx) (fun _ => v2_cacheBufs_mem_td hbuf)
   · exact sep_mem_of_left (P := F) (by fperm hmx) hF
 
+/-- Construct `v2EnvExtSplit ext envRaw envData (F ⋆ td.mem)` directly from `v2ExtFramedSplit`. -/
+theorem v2EnvExtSplit_of_framedSplit {ext : AllocMap} {stRaw rt pool envRaw : BitVec 64}
+    {H : LkHeapMap} {envData : LkDecodeEnvData} {td : LkDecodeTcStateData} {F : Mem 64 → Prop}
+    (hSplit : v2ExtFramedSplit ext 0#64 stRaw envRaw envData td F) :
+    v2EnvExtSplit ext envRaw envData (F ⋆ td.mem (H, ext) stRaw rt pool envRaw) := by
+  intro q c hq
+  rcases hSplit q c hq with ⟨h0, _⟩ | rfl | rfl | hEs | hbuf | hF
+  · exact absurd rfl h0
+  · exact Or.inr (Or.inr fun _ hmx =>
+      sep_mem_of_left (by fperm hmx : (td.mem (H, ext) q rt pool envRaw ⋆ F) _) fun _ ht => by
+        unfold LkDecodeTcStateData.mem at ht
+        exact sep_mem_of_left ht fun _ h => sep_mem_of_left h fun _ h =>
+          sep_mem_of_left h fun _ h => sep_mem_of_left h fun _ h =>
+          sep_mem_of_left h fun _ h => sep_mem_of_left h fun _ h =>
+          sep_mem_of_left h fun _ h => sep_mem_of_left h fun _ h =>
+          sep_mem_of_left h fun _ h => sep_mem_of_left h fun _ h =>
+          sep_mem_of_left h fun _ => v2_cell64_mem_base)
+  · exact Or.inl rfl
+  · exact Or.inr (Or.inl hEs)
+  · exact Or.inr (Or.inr fun _ hmx => sep_mem_of_left
+      (by fperm hmx : (td.mem (H, ext) stRaw rt pool envRaw ⋆ F) _)
+      (fun _ => v2_cacheBufs_mem_td hbuf))
+  · exact Or.inr (Or.inr fun _ hmx => sep_mem_of_left hmx hF)
+
 private theorem v2_ind_sync_ctx_env_step {rt pool envRaw stRaw : BitVec 64}
     {H : LkHeapMap} {ext : AllocMap} {envData : LkDecodeEnvData} {td : LkDecodeTcStateData}
     {R : Bag} {F : Mem 64 → Prop} {m : Mem 64} {Q : Post []}
@@ -2245,6 +2269,7 @@ end
 #assert_std3 v2_extFramed_cell32_upd
 #assert_std3 v2_extFramed_cell64_upd
 #assert_std3 v2ExtFramed_of_split
+#assert_std3 v2EnvExtSplit_of_framedSplit
 #assert_std3 v2_cacheBufs_mem_td
 #assert_std3 lkV2IndTcWhnfSpec
 #assert_std3 lkV2IndTcInferSpec

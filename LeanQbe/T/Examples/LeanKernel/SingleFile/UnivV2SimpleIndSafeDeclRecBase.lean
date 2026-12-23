@@ -368,7 +368,7 @@ theorem v2_dr_mk_local_for_step {Γ : Env}
     {rest : Bag} {pfxNm un : LkName} {dom body : LkExpr} {bi : LkBinderInfo}
     {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]}
     (hMkLoc : Γ.Has "lk_v2_ind_mk_local_for" lkV2IndMkLocalForSpec)
-    (hNgNe : st + 192#64 ≠ 0#64) (hNgLe : ngIdx.toNat ≤ 0xFFFFFFFF)
+    (hNgNe : st + 192#64 ≠ 0#64) (hNgLe : ngIdx.toNat < 0xFFFFFFFF)
     (hPfx : LiveNameIn H ngPfx pfxNm) (hPi : LiveExprIn H piExpr (.forallE un dom body bi))
     (hPiR : HeapReach H (rcSupp (bagAdd td.bag (bagAdd ed.bag rest))) piExpr)
     (hPre : v2IndTcPre st rt pool envRaw stRaw lh ln te H ext ed td lctxN
@@ -540,14 +540,14 @@ theorem v2_dr_add_const_step {Γ : Env}
     have hEq : bagAdd td.bag (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh) rest)) =
         bagAdd ed.bag Rrest := by funext q; simp only [Rrest, bagAdd]; omega
     exact hEq ▸ hPre.2.2.2.2.2.2.2.2.1
-  have hFrS : LkExtFramed ext (cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆
+  have hSpS : v2EnvExtSplit ext envRaw ed (cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆
       cell64 (st + 16#64) envRaw ⋆ cell64 (st + 256#64) nAdd ⋆ array64 (st + 1040#64) added ⋆
-      ed.mem (H, ext) envRaw ⋆ Fadd) := by
-    intro q c hq mx hmx
-    exact hPre.2.2.2.2.2.2.2.2.2.2.1 q c hq mx (by
-      unfold v2IndTcSliceMem v2IndTcOuterMem v2IndPosExtraMem v2RecBuildExtraMem v2RecFullExtraMem
-      dsimp only [Fadd, Fother] at hmx
-      unfold v2RecBuildExtraMem at hmx; fperm hmx)
+      Fadd) :=
+    v2EnvExtSplit_mono (v2EnvExtSplit_of_framedSplit hPre.2.2.2.2.2.2.2.2.2.1)
+      fun _ hq mx hmx => hq mx (by
+        unfold v2IndTcOuterMem v2IndPosExtraMem v2RecBuildExtraMem v2RecFullExtraMem
+        dsimp only [Fadd, Fother] at hmx
+        unfold v2RecBuildExtraMem at hmx; fperm hmx)
   have hmS : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ cell64 st rt ⋆
       cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envRaw ⋆ cell64 (st + 256#64) nAdd ⋆
       array64 (st + 1040#64) added ⋆ ed.mem (H, ext) envRaw ⋆ Fadd) m := by
@@ -556,7 +556,7 @@ theorem v2_dr_add_const_step {Γ : Env}
       v2RecFullExtraMem at hm
     dsimp only [Fadd, Fother]; unfold v2RecBuildExtraMem; fperm hm
   refine ⟨rt, pool, envRaw, nAdd, H, ext, Rrest, ci, ed, added, Fadd,
-    hPre.1, hAddL, hPre.2.2.2.1, hPre.2.2.2.2.2.1, hRecAr, hCi, hCiR, hInvS, hFrS, hmS,
+    hPre.1, hAddL, hPre.2.2.2.1, hPre.2.2.2.2.2.1, hRecAr, hCi, hCiR, hInvS, hSpS, hmS,
     fun rc nAdd' added' H' ext' ed' m' hsub hKeep hExtNew hEnv' hAr' hInv' hOk hErr _ hm' => ?_⟩
   have hAddL' : added'.length = added.length := by
     by_cases hrc : rc = 0#32

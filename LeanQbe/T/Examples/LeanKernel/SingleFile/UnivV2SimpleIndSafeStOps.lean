@@ -536,7 +536,7 @@ private theorem v2_forall_fields {rt p : BitVec 64} {H : LkHeapMap} {un : LkName
     ∃ (rt lh ln pool ngPfx ngIdx : BitVec 64) (H : LkHeapMap) (ext : AllocMap) (R : Bag)
       (lctxNodes : List (BitVec 64)) (pfxNm un : LkName) (dom body : LkExpr) (bi : LkBinderInfo)
       (F : Mem 64 → Prop),
-      st + 168#64 ≠ 0#64 ∧ st + 192#64 ≠ 0#64 ∧ ngIdx.toNat ≤ 0xFFFFFFFF ∧
+      st + 168#64 ≠ 0#64 ∧ st + 192#64 ≠ 0#64 ∧ ngIdx.toNat < 0xFFFFFFFF ∧
       LiveLctxChainMemSafe H lctxNodes lh ∧ LiveNameIn H ngPfx pfxNm ∧
       LiveExprIn H piExpr (.forallE un dom body bi) ∧ HeapReach H (rcSupp R) piExpr ∧
       v2HeapInv H (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr ngPfx) R)) ∧
@@ -621,9 +621,9 @@ theorem lk_v2_ind_mk_local_for_wp (Γ : Env)
         rv.numParams + rv.numMotives + rv.numMinors + rv.numIndices < 2 ^ 64) ∧
       LiveCInfoIn H ciPtr ci ∧ HeapReach H (rcSupp R) ciPtr ∧
       v2HeapInv H (bagAdd envData.bag R) ∧
-      LkExtFramed ext (cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envRaw ⋆
-        cell64 (st + 256#64) nAdd ⋆ array64 (st + 1040#64) added ⋆
-        envData.mem (H, ext) envRaw ⋆ F) ∧
+      v2EnvExtSplit ext envRaw envData (cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆
+        cell64 (st + 16#64) envRaw ⋆ cell64 (st + 256#64) nAdd ⋆ array64 (st + 1040#64) added ⋆
+        F) ∧
       (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆
        cell64 (st + 16#64) envRaw ⋆ cell64 (st + 256#64) nAdd ⋆
        array64 (st + 1040#64) added ⋆ envData.mem (H, ext) envRaw ⋆ F) m ∧
@@ -677,7 +677,9 @@ theorem lk_v2_ind_add_const_wp (Γ : Env)
             by_cases hq : envData0.es ≠ 0#64 ∧ q = envData0.es
             · exact Or.inl hq
             · exact Or.inr ⟨fun h0 he => hq ⟨h0, he⟩, h⟩) hEnv0 hAr0 hInv0
-          (fun h => absurd h (by decide)) (fun _ => ⟨rfl, rfl⟩) hFr0 (hm0_box ())
+          (fun h => absurd h (by decide)) (fun _ => ⟨rfl, rfl⟩)
+          (fun q c hq mx hmx => v2EnvExtSplit_to_extFramed hFr0 q c hq mx (by fperm hmx))
+          (hm0_box ())
   · have hlt : nAdd.toNat < 68 := by omega
     have hult : nAdd.ult 68#64 = true := by simpa [BitVec.ult] using hlt
     have hm1 : (cell64 (st + 256#64) nAdd ⋆ cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆
@@ -692,8 +694,7 @@ theorem lk_v2_ind_add_const_wp (Γ : Env)
         refine ⟨H0, ext0, R, ci, envData0,
           cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envRaw ⋆
           cell64 (st + 256#64) nAdd ⋆ array64 (st + 1040#64) added ⋆ F,
-          hrtNe, hEnv0, hAr0, hRecOk, hci, hciR, hInv0,
-          fun q c hq mx hmx => hFr0 q c hq mx (by fperm hmx), by fperm hm1,
+          hrtNe, hEnv0, hAr0, hRecOk, hci, hciR, hInv0, hFr0, by fperm hm1,
           fun arc H1 ext1 envData1 m1 hle01 hRawKeep hRawSub hEnv1 hAr1 hInv1 hFr1 hm1' => ?_⟩
         by_cases hDup : arc = 1#32
         · subst hDup

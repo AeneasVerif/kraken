@@ -134,8 +134,8 @@ caller's `Rsrc` (`Rsrc ⊆ R`, independent of TC caches `td.bag`). -/
         ctorList ctors ∧ HeapReach H0 (rcSupp Rsrc) ctors ∧
       sfSafeEnvInv (H0, ext0) envRaw envData0 ∧ v2EnvRecArityOk (H0, ext0) envData0 ∧
       v2HeapInv H0 (bagAdd envData0.bag R) ∧
-      LkExtFramed ext0 (envData0.mem (H0, ext0) envRaw ⋆
-        v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
+      v2EnvExtSplit ext0 envRaw envData0
+        (v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
           isImp isK hasPrj hasEta hasLE isRec nindices nAdd0 added0 seenCtors F) ∧
       (LkTwoZoneExtInv rt H0 LkPersistMap.empty ext0 ⋆ envData0.mem (H0, ext0) envRaw ⋆
         v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors

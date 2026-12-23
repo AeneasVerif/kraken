@@ -109,6 +109,81 @@ theorem v2ExtFramedSplit_erase_tc {ext : AllocMap} {tcRaw stRaw envRaw : BitVec 
   · exact absurd hEq hqt
   · exact Or.inr hr
 
+/-- Exact `AllocMap` partition for `lk_env_add_const`: every raw allocation in `ext` is either
+`envRaw`, the current hash-table backing buffer `envData.es` (when non-null), or framed inside
+the caller's outer memory `F` (preventing exotic frames mentioning a freed pre-rehash buffer!). -/
+@[expose] def v2EnvExtSplit (ext : AllocMap) (envRaw : BitVec 64) (envData : LkDecodeEnvData)
+    (F : Mem 64 → Prop) : Prop :=
+  ∀ q c, ext q = some c →
+    q = envRaw ∨ (envData.es ≠ 0#64 ∧ q = envData.es) ∨ (∀ mF, F mF → q ∈ mF)
+
+/-- Monotonicity of `v2EnvExtSplit` under domain-preserving frame rewrites. -/
+theorem v2EnvExtSplit_mono {ext : AllocMap} {envRaw : BitVec 64} {envData : LkDecodeEnvData}
+    {F1 F2 : Mem 64 → Prop} (h : v2EnvExtSplit ext envRaw envData F1)
+    (hF : ∀ q, (∀ m1, F1 m1 → q ∈ m1) → ∀ m2, F2 m2 → q ∈ m2) :
+    v2EnvExtSplit ext envRaw envData F2 := fun q c hq => by
+  rcases h q c hq with rfl | hEs | h1
+  · exact Or.inl rfl
+  · exact Or.inr (Or.inl hEs)
+  · exact Or.inr (Or.inr (hF q h1))
+
+/-- Preserves `v2EnvExtSplit` across any `lk_env_add_const` transition (`ext → ext'`). -/
+theorem v2EnvExtSplit_of_add {ext ext' : AllocMap} {envRaw : BitVec 64}
+    {envData envData' : LkDecodeEnvData} {F : Mem 64 → Prop}
+    (h : v2EnvExtSplit ext envRaw envData F)
+    (hNew : ∀ q c, ext' q = some c → (envData'.es ≠ 0#64 ∧ q = envData'.es) ∨
+      ((envData.es ≠ 0#64 → q ≠ envData.es) ∧ ext q = some c)) :
+    v2EnvExtSplit ext' envRaw envData' F := fun q c hq => by
+  rcases hNew q c hq with hEs' | ⟨hNe, hOld⟩
+  · exact Or.inr (Or.inl hEs')
+  · rcases h q c hOld with rfl | ⟨hne, rfl⟩ | hF
+    · exact Or.inl rfl
+    · exact absurd rfl (hNe hne)
+    · exact Or.inr (Or.inr hF)
+
+/-- Derives `LkExtFramed ext (envData.mem (H, ext) envRaw ⋆ F)` from `v2EnvExtSplit`. -/
+theorem v2EnvExtSplit_to_extFramed {ext : AllocMap} {envRaw : BitVec 64} {H : LkHeapMap}
+    {envData : LkDecodeEnvData} {F : Mem 64 → Prop}
+    (h : v2EnvExtSplit ext envRaw envData F) :
+    LkExtFramed ext (envData.mem (H, ext) envRaw ⋆ F) := by
+  intro q c hq mx hmx
+  rcases h q c hq with rfl | ⟨hne, rfl⟩ | hF
+  · refine sep_mem_of_left hmx fun _ hm => ?_
+    unfold LkDecodeEnvData.mem at hm
+    by_cases hes : envData.es = 0#64
+    · rw [ite_eq_left hes] at hm
+      have h1 := hm.2.2; unfold lkEnvFullMem lkEnvStructMem at h1
+      exact sep_mem_of_left (by fperm h1 : (cell64 q 0#64 ⋆ _) _) fun _ => cell64_mem_base
+    · rw [ite_eq_right hes] at hm
+      cases htok : envData.tokEs with
+      | none => simp only [htok] at hm
+      | some allocSz =>
+        simp only [htok] at hm
+        have h1 := hm.2.2; unfold lkEnvFullMem lkEnvStructMem at h1
+        exact sep_mem_of_left (by fperm h1 : (cell64 q envData.es ⋆ _) _) fun _ => cell64_mem_base
+  · refine sep_mem_of_left hmx fun _ hm => ?_
+    unfold LkDecodeEnvData.mem at hm; rw [ite_eq_right hne] at hm
+    cases htok : envData.tokEs with
+    | none => simp only [htok] at hm
+    | some allocSz =>
+      simp only [htok] at hm; rcases hm with ⟨hslen, hlive, hmem⟩
+      refine sep_mem_of_left (by fperm hmem :
+        ((lkEnvSlots envData.es envData.slots ⋆
+          lkDecodeModel.rawSlack envData.es (envData.cap.toNat * 32) allocSz) ⋆ _) _) fun _ hS => ?_
+      cases hs : envData.slots with
+      | nil =>
+        have hcap0 : envData.cap.toNat = 0 := by rw [← hslen, hs]; rfl
+        rw [hs, hcap0] at hS; simp only [lkEnvSlots, Nat.zero_mul] at hS
+        have h16 := hlive.2.2.2.1
+        dsimp only [lkDecodeModel, lkDecodeRawSlack] at hS
+        simp only [BitVec.add_zero, Nat.sub_zero, emp_sep] at hS
+        exact region_mem_base (by omega) hS
+      | cons s tl =>
+        rw [hs] at hS
+        exact sep_mem_of_left (P := cell64 envData.es s.name)
+          (by unfold lkEnvSlots LkEnvSlot.atPtr at hS; fperm hS) fun _ => cell64_mem_base
+  · exact sep_mem_of_left (by fperm hmx : (F ⋆ _) mx) hF
+
 /-- Pass-1 Plain 5-TC-entry contract with `v2ExtFramedSplit`, matching `MR 128`'s
 `sfMpzBoundLe_budgetApi_plain_7entries_rawExt` 1-to-1 with ZERO open structures! -/
 @[expose] def v2PlainTc5SafeEx (Γ : Env) (rt pool : BitVec 64) : Prop :=
@@ -294,7 +369,7 @@ theorem v2ExtFramedSplit_erase_tc {ext : AllocMap} {tcRaw stRaw envRaw : BitVec 
   fun (rt, lctx, ng, unP, tyP, _bi, ()) m Q _ =>
     ∃ (lh ln lp ngPfx ngIdx : BitVec 64) (H : LkHeapMap) (ext : AllocMap) (R : Bag)
       (lctxNodes : List (BitVec 64)) (pfxNm un : LkName) (tyE : LkExpr) (F : Mem 64 → Prop),
-      lctx ≠ 0#64 ∧ ng ≠ 0#64 ∧ ngIdx.toNat ≤ 0xFFFFFFFF ∧
+      lctx ≠ 0#64 ∧ ng ≠ 0#64 ∧ ngIdx.toNat < 0xFFFFFFFF ∧
       LiveLctxChainMemSafe H lctxNodes lh ∧ LiveNameIn H ngPfx pfxNm ∧
       LiveNameIn H unP un ∧ HeapReach H (rcSupp R) unP ∧
       LiveExprIn H tyP tyE ∧ HeapReach H (rcSupp R) tyP ∧
@@ -329,7 +404,7 @@ theorem v2ExtFramedSplit_erase_tc {ext : AllocMap} {tcRaw stRaw envRaw : BitVec 
         rv.numParams + rv.numMotives + rv.numMinors + rv.numIndices < 2 ^ 64) ∧
       LiveCInfoIn H ciPtr ci ∧ HeapReach H (rcSupp R) ciPtr ∧
       v2HeapInv H (bagAdd envData.bag R) ∧
-      LkExtFramed ext (envData.mem (H, ext) envRaw ⋆ F) ∧
+      v2EnvExtSplit ext envRaw envData F ∧
       (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ envData.mem (H, ext) envRaw ⋆ F) m ∧
       ∀ (rc : BitVec 32) (H' : LkHeapMap) (ext' : AllocMap) (envData' : LkDecodeEnvData)
         (m' : Mem 64),
@@ -790,6 +865,10 @@ unique `rc = 1` on non-null `o` for safe in-place finish!). -/
 #assert_std3 v2ExtFramedSplit
 #assert_std3 v2ExtFramedSplit_insert_tc
 #assert_std3 v2ExtFramedSplit_erase_tc
+#assert_std3 v2EnvExtSplit
+#assert_std3 v2EnvExtSplit_mono
+#assert_std3 v2EnvExtSplit_of_add
+#assert_std3 v2EnvExtSplit_to_extFramed
 #assert_std3 v2PlainTc5SafeEx
 #assert_std3 v2TcClearCachesSpec
 #assert_std3 v2TcDestroySpec
