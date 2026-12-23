@@ -22,9 +22,10 @@ theorem store_sep (s : MachineData) (addr : BitVec 64) (w : MemWidth) (v : w.typ
     MachineData.store s addr v ret =
       require_access require_write_access addr (UInt64.ofNat w.bytes) (fun _ =>
         ret { s with dmem := mem' }) := by
-  have h_load : Mem.loadInt s.dmem addr w.bytes = some (Int.ofBytes bs) :=
-    Mem.loadInt_sep bs addr w.bytes R s.dmem h_mem h_len (by cases w <;> decide)
-  simp only [MachineData.store, h_load]
+  have h_load : Mem.loadBytes s.dmem addr w.bytes = some bs :=
+    Mem.loadBytes_sep bs addr w.bytes R s.dmem h_mem h_len (by cases w <;> decide)
+  simp only [MachineData.store, MachineData.storeBytes, Kraken.Effects.storeBytes,
+    Int.toBytes_length, h_load, Mem.storeInt]
 
 @[kspec]
 theorem load_sep (s : MachineData) (addr : BitVec 64) (w : MemWidth) (ret : w.type → MachineData → Effects)
@@ -33,7 +34,7 @@ theorem load_sep (s : MachineData) (addr : BitVec 64) (w : MemWidth) (ret : w.ty
     (h_len : bs.length = w.bytes) :
     MachineData.load s addr w ret =
       require_access require_read_access addr (UInt64.ofNat w.bytes) (fun _ => ret (.ofInt w.bits (Int.ofBytes bs)) s) := by
-  simp only [MachineData.load,
-    Mem.loadInt_sep bs addr w.bytes R s.dmem h_mem h_len (by cases w <;> decide)]
+  simp only [MachineData.load, MachineData.loadBytes, Kraken.Effects.loadBytes,
+    Mem.loadBytes_sep bs addr w.bytes R s.dmem h_mem h_len (by cases w <;> decide)]
 
 end Kraken.AArch64

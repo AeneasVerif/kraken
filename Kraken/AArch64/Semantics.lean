@@ -180,20 +180,23 @@ def RegOrZr.interp {w} (r : RegOrZr w) (s : MachineData) (_ : Std.Rco Int64)
 -- But this superfluous flexibility helps us simplify the state-threading:
 -- Instead of writing `fun v dmem => ... { s with dmem } ...` everywhere, we
 -- can just write `fun v s => ...` and the new `s` will shadow the old `s`.
+def MachineData.loadBytes
+  (s : MachineData) (addr : BitVec 64) (bytes : Nat)
+  (ret : List UInt8 → MachineData → Effects) : Effects :=
+  Kraken.Effects.loadBytes s.dmem addr bytes (fun bs dmem => ret bs { s with dmem })
+
 def MachineData.load
   (s : MachineData) (addr : BitVec 64) (w : MemWidth)
-  (ret : w.type → MachineData → Effects): Effects :=
-  require_access require_read_access addr (UInt64.ofNat w.bytes) (fun _unit =>
-    match Mem.loadInt s.dmem addr w.bytes with
-    | .some i => ret (.ofInt _ i) s
-    | .none => nonmem_load s.dmem addr w.bits (fun v dmem => ret v { s with dmem }))
+  (ret : w.type → MachineData → Effects) : Effects :=
+  s.loadBytes addr w.bytes (fun bs s => ret (.ofInt _ (Int.ofBytes bs)) s)
 
-def MachineData.store (s : MachineData) (addr : BitVec 64) {w : MemWidth} (v : w.type) (ret: MachineData → Effects) : Effects :=
-  require_access require_write_access addr (UInt64.ofNat w.bytes) (fun _unit =>
-    match Mem.loadInt s.dmem addr w.bytes with
-    | .some _ =>
-        ret { s with dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }
-    | .none => nonmem_store s.dmem addr v (fun dmem' => ret { s with dmem := dmem' }))
+def MachineData.storeBytes
+  (s : MachineData) (addr : BitVec 64) (bs : List UInt8)
+  (ret : MachineData → Effects) : Effects :=
+  Kraken.Effects.storeBytes s.dmem addr bs (fun dmem => ret { s with dmem })
+
+def MachineData.store (s : MachineData) (addr : BitVec 64) {w : MemWidth} (v : w.type) (ret : MachineData → Effects) : Effects :=
+  s.storeBytes addr (Int.toBytes w.bytes v.toInt) ret
 
 open Kraken (Labels label!)
 @[kstep] def ConstExpr.interp! [Labels] : ConstExpr → Std.Rco Int64 → Int64

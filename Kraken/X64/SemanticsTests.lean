@@ -492,16 +492,16 @@ private def hasBitTestFlags (i : Instr) (st : MachineData) (cf zf : Bool) : Bool
   let .require_exec_access _ okE := runInstr ⸨instr| btl %ecx, 0x2000 ⸩ { regs.rcx := 32 }
     | return false
   let .require_read_access _ ok := okE () | return false
-  let .nonmem_load _ addr 32 ret := ok () | return false
-  let .ok st := (ret 1#32 s.dmem).run 0 | return false
+  let .nonmem_load _ addr 4 ret := ok () | return false
+  let .ok st := (ret (1 : UInt32).toBytes s.dmem).run 0 | return false
   return addr == 0x2004 && st.data.dmem == s.dmem && st.data.status.cf
 #guard Id.run do
   let .require_exec_access _ okE := runInstr ⸨instr| btsl %ecx, 0x2000 ⸩ { regs.rcx := 32 }
     | return false
   let .require_read_access _ okR := okE () | return false
-  let .nonmem_load _ rAddr 32 retR := okR () | return false
-  let .require_write_access _ okW := retR 0#32 s.dmem | return false
-  let .nonmem_store (bits := 32) dmem' wAddr v retW := okW () | return false
+  let .nonmem_load _ rAddr 4 retR := okR () | return false
+  let .require_write_access _ okW := retR (0 : UInt32).toBytes s.dmem | return false
+  let .nonmem_store dmem' wAddr bs retW := okW () | return false
   let .ok st := (retW wrapping.dmem).run 0 | return false
-  return rAddr == 0x2004 && dmem' == s.dmem && wAddr == 0x2004 && v == 1#32 &&
+  return rAddr == 0x2004 && dmem' == s.dmem && wAddr == 0x2004 && bs == (1 : UInt32).toBytes &&
     st.data.dmem == wrapping.dmem && !st.data.status.cf
