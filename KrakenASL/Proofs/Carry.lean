@@ -11,6 +11,8 @@ in terms of Kraken's results and flags (`AWC_adc`, `AWC_sbc`). -/
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL.Proofs.Carry
 
 open KrakenASL KrakenASL.Spec KrakenASL.Asl KrakenASL.Proofs KrakenASL.Proofs.Branch

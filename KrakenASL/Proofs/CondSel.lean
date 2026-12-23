@@ -12,6 +12,8 @@ one closed form (`cs_cls`) and one agreement proof (`cs_matches_of`). The condit
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL.Proofs.CondSel
 
 open KrakenASL KrakenASL.Spec KrakenASL.Asl KrakenASL.Proofs KrakenASL.Proofs.Branch

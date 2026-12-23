@@ -9,6 +9,8 @@ relates to the register Kraken names. -/
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL.Proofs
 
 open KrakenASL KrakenASL.Spec KrakenASL.Asl
@@ -17,9 +19,9 @@ theorem getXReg_setXReg (regs : Reg64s) (r r' : XReg) (v : BitVec 64) :
     (regs.setXReg r v).getXReg r' = if r' = r then UInt64.ofBitVec v else regs.getXReg r' := by
   cases r <;> cases r' <;> rfl
 
-theorem XReg.num_lt (r : XReg) : r.num < 31 := by cases r <;> decide
+theorem _root_.Kraken.AArch64.XReg.num_lt (r : XReg) : r.num < 31 := by cases r <;> decide
 
-theorem XReg.num_inj {r r' : XReg} : r.num = r'.num ↔ r = r' := by
+theorem _root_.Kraken.AArch64.XReg.num_inj {r r' : XReg} : r.num = r'.num ↔ r = r' := by
   cases r <;> cases r' <;> decide
 
 theorem regField_toNat {w} (r : RegOrSp w) :

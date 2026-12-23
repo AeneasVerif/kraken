@@ -15,6 +15,8 @@ base, the index or SP's alignment, and the instruction agrees with Kraken's from
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL.Proofs.Prfm
 
 open KrakenASL KrakenASL.Spec KrakenASL.Asl KrakenASL.Proofs KrakenASL.Proofs.LdrStr

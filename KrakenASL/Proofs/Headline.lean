@@ -47,6 +47,8 @@ shows that Kraken is unsound there.
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL
 
 open Spec

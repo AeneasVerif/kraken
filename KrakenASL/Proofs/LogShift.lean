@@ -16,6 +16,8 @@ whose flags are those of `ANDS` (immediate) (`Logic.rel_ands`). -/
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL.Proofs.LogShift
 
 open KrakenASL KrakenASL.Spec KrakenASL.Asl KrakenASL.Proofs KrakenASL.Proofs.Branch KrakenASL.Proofs.Bitmask
@@ -87,25 +89,25 @@ theorem ASR_run (σ : St) (N : Nat) (x : BitVec N) (a : Nat) (ha : a < N) :
 /-! ## The shifted operand -/
 
 /-- The spec's shift type for Kraken's. -/
-def specShift : _root_.ShiftType → Spec.ShiftType
+def specShift : Kraken.AArch64.ShiftType → Spec.ShiftType
   | .LSL => .ShiftType_LSL
   | .LSR => .ShiftType_LSR
   | .ASR => .ShiftType_ASR
   | .ROR => .ShiftType_ROR
 
 /-- Kraken's shift of `x` by `a` (`ShiftRegExpr.interp`). -/
-def kshift {n : Nat} : _root_.ShiftType → BitVec n → Nat → BitVec n
+def kshift {n : Nat} : Kraken.AArch64.ShiftType → BitVec n → Nat → BitVec n
   | .LSL, x, a => x <<< a
   | .LSR, x, a => x.ushiftRight a
   | .ASR, x, a => x.sshiftRight a
   | .ROR, x, a => x.rotateRight a
 
-theorem decodeShift_run (σ : St) (st : _root_.ShiftType) :
+theorem decodeShift_run (σ : St) (st : Kraken.AArch64.ShiftType) :
     (DecodeShift ⟨2, st.field⟩).run σ = .ok (specShift st, σ) := by
   cases st <;> rfl
 
 theorem shiftReg_run {w : RegWidth} (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc⟩ σ)
-    (m : RegOrZr w) (st : _root_.ShiftType) (a : Nat) (ha : a < w.bits) :
+    (m : RegOrZr w) (st : Kraken.AArch64.ShiftType) (a : Nat) (ha : a < w.bits) :
     (ShiftReg (w.bits : Int) ((zrField m).toNat : Int) (specShift st) (a : Int)).run σ =
       .ok (⟨w.bits, kshift st (s.regs.getRegOrZr m) a⟩, σ) := by
   have hL := fun σ x => LSL_run σ w.bits x a ha
@@ -208,7 +210,7 @@ theorem LsOp.cls {k : Nat} {cls : Cls} {opc : BitVec 2} {nb : BitVec 1} {f : Bit
   · exact .inr (.inr (.inr (.inr (.inr (.inl ⟨h1, h2, h3⟩)))))
 
 theorem ls_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc⟩ σ) {w : RegWidth}
-    (d n m : RegOrZr w) (st : _root_.ShiftType) (imm6 : BitVec 6) (ha : imm6.toNat < w.bits)
+    (d n m : RegOrZr w) (st : Kraken.AArch64.ShiftType) (imm6 : BitVec 6) (ha : imm6.toNat < w.bits)
     (cls : Cls) (opc : BitVec 2) (nb : BitVec 1) (f : BitVec w.bits → BitVec w.bits → BitVec w.bits)
     (hc : LsOp cls opc nb f) :
     (cls.run ⟨32, logShiftWord (sfBit w) opc st.field nb (zrField m) imm6 (zrField n) (zrField d)⟩).run σ =
@@ -240,7 +242,7 @@ theorem ls_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc⟩ 
     exact CondSel.Xw_zr_run σ d _
 
 theorem ls_arm (s : MachineData) (pc : Int64) (σ : St) (hrel : Rel ⟨s, pc⟩ σ) {w : RegWidth}
-    (d n m : RegOrZr w) (st : _root_.ShiftType) (imm6 : BitVec 6) (ha : imm6.toNat < w.bits)
+    (d n m : RegOrZr w) (st : Kraken.AArch64.ShiftType) (imm6 : BitVec 6) (ha : imm6.toNat < w.bits)
     (cls : Cls) (opc : BitVec 2) (nb : BitVec 1) (f : BitVec w.bits → BitVec w.bits → BitVec w.bits)
     (hc : LsOp cls opc nb f) :
     Arm.run ⟨cls, logShiftWord (sfBit w) opc st.field nb (zrField m) imm6 (zrField n) (zrField d)⟩ σ =
@@ -305,7 +307,7 @@ theorem LsfOp.cls {k : Nat} {cls : Cls} {opc : BitVec 2} {nb : BitVec 1} {f : Bi
   · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨h1, h2, h3⟩))))))
 
 theorem lsf_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc⟩ σ) {w : RegWidth}
-    (d n m : RegOrZr w) (st : _root_.ShiftType) (imm6 : BitVec 6) (ha : imm6.toNat < w.bits)
+    (d n m : RegOrZr w) (st : Kraken.AArch64.ShiftType) (imm6 : BitVec 6) (ha : imm6.toNat < w.bits)
     (cls : Cls) (opc : BitVec 2) (nb : BitVec 1) (f : BitVec w.bits → BitVec w.bits → BitVec w.bits)
     (hc : LsfOp cls opc nb f) :
     (cls.run ⟨32, logShiftWord (sfBit w) opc st.field nb (zrField m) imm6 (zrField n) (zrField d)⟩).run σ =
@@ -366,7 +368,7 @@ theorem lsf_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc⟩
       cases a <;> cases b <;> rfl
 
 theorem lsf_arm (s : MachineData) (pc : Int64) (σ : St) (hrel : Rel ⟨s, pc⟩ σ) {w : RegWidth}
-    (d n m : RegOrZr w) (st : _root_.ShiftType) (imm6 : BitVec 6) (ha : imm6.toNat < w.bits)
+    (d n m : RegOrZr w) (st : Kraken.AArch64.ShiftType) (imm6 : BitVec 6) (ha : imm6.toNat < w.bits)
     (cls : Cls) (opc : BitVec 2) (nb : BitVec 1) (f : BitVec w.bits → BitVec w.bits → BitVec w.bits)
     (hc : LsfOp cls opc nb f) :
     Arm.run ⟨cls, logShiftWord (sfBit w) opc st.field nb (zrField m) imm6 (zrField n) (zrField d)⟩ σ =

@@ -11,6 +11,8 @@ here. The flags come from the spec's `AddWithCarry`, put in closed form in terms
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL.Proofs.AddSubImm
 open KrakenASL KrakenASL.Spec KrakenASL.Asl KrakenASL.Proofs
 

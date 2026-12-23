@@ -42,6 +42,8 @@ This is a test, not a proof: two oracle choices can miss a value that happens to
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL.Diff
 
 open KrakenASL KrakenASL.Spec
@@ -183,7 +185,7 @@ def rndShiftReg (w : RegWidth) : R (ShiftRegExpr w) := do
     | 2 => (w.bits : Int) - 1
     | _ => (ok : Int)
   return ⟨reg, Int64.ofInt amount, shift⟩
-def extTypes : Array _root_.ExtendType := #[.UXTB, .UXTH, .UXTW, .UXTX, .SXTB, .SXTH, .SXTW, .SXTX]
+def extTypes : Array Kraken.AArch64.ExtendType := #[.UXTB, .UXTH, .UXTW, .UXTX, .SXTB, .SXTH, .SXTW, .SXTX]
 def extAmounts : Array ExtendAmount := #[.E0, .E1, .E2, .E3, .E4]
 
 /-- An extended-register operand at width `w`. The register's width is usually the one clang
@@ -203,11 +205,11 @@ def rndExtReg (w : RegWidth) : R ExtRegExpr := do
 64 or -1), which the encoder must reject. -/
 def rndAddShiftReg (w : RegWidth) : R (ShiftRegExpr w) := do
   let r ← rndRegOrZr w
-  let st := match ← rnd 3 with | 0 => _root_.ShiftType.LSL | 1 => .LSR | _ => .ASR
+  let st := match ← rnd 3 with | 0 => Kraken.AArch64.ShiftType.LSL | 1 => .LSR | _ => .ASR
   let kind ← rnd 16
   let bad ← rnd 4
   let mid ← rnd w.bits
-  let (st, amt) : _root_.ShiftType × Int := if kind == 0 then (st, 0) else if kind == 1 then (st, w.bits - 1)
+  let (st, amt) : Kraken.AArch64.ShiftType × Int := if kind == 0 then (st, 0) else if kind == 1 then (st, w.bits - 1)
     else if kind == 2 then (match bad with | 0 => (.ROR, mid) | 1 => (st, w.bits) | 2 => (st, 64) | _ => (st, -1))
     else (st, mid)
   return ⟨r, Int64.ofInt amt, st⟩

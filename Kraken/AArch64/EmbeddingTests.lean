@@ -9,7 +9,7 @@ import Kraken.AArch64.Parser
 
 section Tests
 open Kraken hiding Directive Label
-open AArch64.Parser
+open AArch64 AArch64.Parser
 
 -- Test: instructions
 /-- info: ⸨instr| add x0, x1, #1 ⸩ : Instr -/

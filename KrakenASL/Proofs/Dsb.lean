@@ -24,6 +24,8 @@ agreement with Kraken's no-op (`dsb_matches`). -/
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL.Proofs.Dsb
 
 open KrakenASL KrakenASL.Spec KrakenASL.Asl KrakenASL.Proofs KrakenASL.Proofs.LdrStr

@@ -17,6 +17,8 @@ destinations are the same register, the spec leaves the outcome to the implement
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL.Proofs.LdStPair
 
 open KrakenASL KrakenASL.Spec KrakenASL.Asl KrakenASL.Proofs KrakenASL.Proofs.LdrStr

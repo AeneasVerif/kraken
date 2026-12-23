@@ -16,6 +16,8 @@ Kraken's step (`kraken_*`). The memory, base register and fault lemmas are those
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL.Proofs.LdUr
 
 open KrakenASL KrakenASL.Spec KrakenASL.Asl KrakenASL.Proofs KrakenASL.Proofs.LdrStr

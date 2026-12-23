@@ -15,6 +15,8 @@ The flags come from `AddWithCarry` in closed form (`AddSubImm.AWC_add`, `AddSubI
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL.Proofs.AddSubShift
 
 open KrakenASL KrakenASL.Spec KrakenASL.Asl KrakenASL.Proofs
@@ -94,17 +96,17 @@ theorem fld (sf op s : BitVec 1) (shift : BitVec 2) (rm : BitVec 5) (imm6 : BitV
     rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;> first | omega | simp
 
 /-- Kraken's shift type as the spec's. -/
-def specShift : _root_.ShiftType → Spec.ShiftType
+def specShift : Kraken.AArch64.ShiftType → Spec.ShiftType
   | .LSL => .ShiftType_LSL
   | .LSR => .ShiftType_LSR
   | .ASR => .ShiftType_ASR
   | .ROR => .ShiftType_ROR
 
-theorem decodeShift_eq (st : _root_.ShiftType) :
+theorem decodeShift_eq (st : Kraken.AArch64.ShiftType) :
     (DecodeShift ⟨2, addSubShiftType st⟩ : M Spec.ShiftType) = pure (specShift st) := by
   cases st <;> rfl
 
-theorem shift_ne3 (st : _root_.ShiftType) (h : st ≠ .ROR) :
+theorem shift_ne3 (st : Kraken.AArch64.ShiftType) (h : st ≠ .ROR) :
     ({ w := 2, v := addSubShiftType st } : Bits).eq (Bits.lit 2 3) = false := by
   cases st <;> first | rfl | exact absurd rfl h
 

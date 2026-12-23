@@ -16,6 +16,8 @@ from `immr` and `imms` (`dbm_bf`); `ubfm_eq`, `sbfm_eq`, `bfm_eq` show that Krak
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL.Proofs.Bitfield
 
 open KrakenASL KrakenASL.Spec KrakenASL.Asl KrakenASL.Proofs KrakenASL.Proofs.Branch KrakenASL.Proofs.Bitmask

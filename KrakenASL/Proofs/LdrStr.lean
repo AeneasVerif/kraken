@@ -9,6 +9,8 @@ import all Kraken.Mem
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL.Proofs.LdrStr
 
 open KrakenASL KrakenASL.Spec KrakenASL.Asl KrakenASL.Proofs

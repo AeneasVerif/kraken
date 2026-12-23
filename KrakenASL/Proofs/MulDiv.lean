@@ -13,6 +13,8 @@ computes on unbounded integers, Kraken on bitvectors. Division by zero gives zer
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL.Proofs.MulDiv
 
 open KrakenASL KrakenASL.Spec KrakenASL.Asl KrakenASL.Proofs KrakenASL.Proofs.Branch

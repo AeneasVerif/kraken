@@ -11,6 +11,8 @@ proves that, on fields the encoder emits (`bitmaskImm` gives a value), it return
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL.Proofs.Bitmask
 
 open KrakenASL KrakenASL.Spec KrakenASL.Asl KrakenASL.Proofs

@@ -16,6 +16,8 @@ slice assignments are read bit by bit with `foldl_setV`. -/
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL.Proofs.ShiftBits
 
 open KrakenASL KrakenASL.Spec KrakenASL.Asl KrakenASL.Proofs KrakenASL.Proofs.Branch KrakenASL.Proofs.CondSel

@@ -22,6 +22,8 @@ It also evaluates what precedes the access in every load and store: the access d
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL.Proofs
 
 open KrakenASL KrakenASL.Spec KrakenASL.Asl

@@ -12,7 +12,7 @@ public meta import Kraken.AArch64.Parser
 
 section Tests
 open Kraken hiding Directive
-open AArch64.Parser
+open AArch64 AArch64.Parser
 
 -- ============================================================================
 -- 1. Memory Access: Loads and Stores (LDR, STR, LDUR, STUR, LDP, STP)

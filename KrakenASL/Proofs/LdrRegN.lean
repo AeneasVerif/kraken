@@ -18,6 +18,8 @@ class supplies its run (`*_reg_eq`) and Kraken's step (`kraken_*_reg`). The inde
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL.Proofs.LdrRegN
 
 open KrakenASL KrakenASL.Spec KrakenASL.Asl KrakenASL.Proofs KrakenASL.Proofs.LdrStr

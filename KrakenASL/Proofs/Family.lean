@@ -17,6 +17,8 @@ interface's positions, and never `SCTLR_EL3`. -/
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL.Proofs
 
 open KrakenASL KrakenASL.Spec KrakenASL.Asl

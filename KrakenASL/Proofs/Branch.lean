@@ -15,6 +15,8 @@ target identification, which neither model checks (`GAPS.md`, GAP-7). -/
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL.Proofs.Branch
 
 open KrakenASL KrakenASL.Spec KrakenASL.Asl KrakenASL.Proofs

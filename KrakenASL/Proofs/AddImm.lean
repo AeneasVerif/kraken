@@ -7,6 +7,8 @@ public import KrakenASL.Proofs.Regs
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL.Proofs.AddImm
 
 open KrakenASL KrakenASL.Spec KrakenASL.Asl

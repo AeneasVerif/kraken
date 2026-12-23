@@ -184,6 +184,8 @@ does not model `SA0`, and no test here runs with `A` set. `GAPS.md` and `TRUST.m
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL
 
 export Kraken (Labels label? label!)
@@ -610,7 +612,7 @@ the instruction's address plus 4; Kraken: the address 4), and read `.` as the ad
 instruction, where Kraken's `.` is the address after it (`b (. + 8)`: the instruction plus 8 to GNU
 as and clang, plus 12 to Kraken). A label plus a constant is an address to both, but the parser does
 not produce it, so it is excluded too. -/
-def _root_.ConstExpr.parserForm (pgHi21 : Bool) : ConstExpr → Bool
+def _root_.Kraken.AArch64.ConstExpr.parserForm (pgHi21 : Bool) : ConstExpr → Bool
   | .int64 _ | .label _ => true
   | .pg_hi21 (.label _) => pgHi21
   | _ => false
@@ -627,7 +629,7 @@ def sameReg {w} (b : RegOrSp .W64) (r : RegOrZr w) : Bool :=
 def sameZr {w} (r1 r2 : RegOrZr w) : Bool := r1.base == r2.base
 
 /-- Whether an address writes its base register back (pre- or post-indexed). -/
-def _root_.AddrExpr.wback (a : AddrExpr) : Bool :=
+def _root_.Kraken.AArch64.AddrExpr.wback (a : AddrExpr) : Bool :=
   match a.off with
   | .imm ⟨_, some _⟩ => true
   | _ => false
@@ -643,7 +645,7 @@ each of them that the encoder encodes, Kraken completes where an allowed choice 
 the exception, so this list is no longer than it must be; every shape listed here is in
 `Instr.inScope`. Kraken's parser rejects these shapes when the registers are concrete; a
 program with antiquoted registers, or one built as a Lean term, can contain them. -/
-def _root_.Instr.unpredictable : Instr → Bool
+def _root_.Kraken.AArch64.Instr.unpredictable : Instr → Bool
   | ⟨_, .LDR r (.addr a)⟩ | ⟨_, .STR r a⟩ | ⟨_, .LDRB r a⟩ | ⟨_, .STRB r a⟩ | ⟨_, .LDRSB r a⟩
   | ⟨_, .LDRH r a⟩ | ⟨_, .STRH r a⟩ | ⟨_, .LDRSH r a⟩ | ⟨_, .LDRSW r (.addr a)⟩ =>
     a.wback && sameReg a.base r
@@ -659,7 +661,7 @@ comment naming its `GAPS.md` entry and the Kraken issue that would remove it (Kr
 `Instr.unpredictable`; for the branch targets, "Kraken issue: to be filed"), and review by
 a person. Removing an entry
 makes the headline stronger, and the build then fails until that instruction's proof exists. -/
-def _root_.Instr.excluded : Instr → Bool
+def _root_.Kraken.AArch64.Instr.excluded : Instr → Bool
   | ⟨_, .B t⟩ | ⟨_, .BL t⟩ | ⟨_, .B_cond _ t⟩ | ⟨_, .CBZ _ t⟩ | ⟨_, .CBNZ _ t⟩
   | ⟨_, .TBZ _ _ t⟩ | ⟨_, .TBNZ _ _ t⟩ | ⟨_, .ADR _ t⟩ => !t.parserForm false
   | ⟨_, .ADRP _ t⟩ => !t.parserForm true

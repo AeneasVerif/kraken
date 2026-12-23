@@ -13,6 +13,8 @@ its exclusion. -/
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL
 
 open Spec

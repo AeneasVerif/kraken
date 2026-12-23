@@ -11,6 +11,8 @@ covered here. The second operand is the spec's `ExtendReg`, which agrees with Kr
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL.Proofs.AddSubExt
 open KrakenASL KrakenASL.Spec KrakenASL.Asl KrakenASL.Proofs KrakenASL.Proofs.AddSubImm
 
@@ -63,7 +65,7 @@ theorem ZE_gen (s : St) (N M : Nat) (hMN : M ≤ N) (x : BitVec M) :
   simp
 
 /-- The spec's name for an extension. -/
-def extSpec : _root_.ExtendType → Spec.ExtendType
+def extSpec : Kraken.AArch64.ExtendType → Spec.ExtendType
   | .UXTB => .ExtendType_UXTB | .UXTH => .ExtendType_UXTH | .UXTW => .ExtendType_UXTW
   | .UXTX => .ExtendType_UXTX | .SXTB => .ExtendType_SXTB | .SXTH => .ExtendType_SXTH
   | .SXTW => .ExtendType_SXTW | .SXTX => .ExtendType_SXTX
@@ -73,14 +75,14 @@ def amt : ExtendAmount → Nat
   | .E0 => 0 | .E1 => 1 | .E2 => 2 | .E3 => 3 | .E4 => 4
 
 /-- Kraken's extended operand, before the shift and the cut to the operation's width. -/
-def extInt (t : _root_.ExtendType) (v : BitVec 64) : Int :=
+def extInt (t : Kraken.AArch64.ExtendType) (v : BitVec 64) : Int :=
   match t with
   | .UXTB => (v.setWidth 8).toNat | .SXTB => (v.setWidth 8).toInt
   | .UXTH => (v.setWidth 16).toNat | .SXTH => (v.setWidth 16).toInt
   | .UXTW => (v.setWidth 32).toNat | .SXTW => (v.setWidth 32).toInt
   | .UXTX => v.toNat | .SXTX => v.toInt
 
-theorem apply_extend_eq (v : BitVec 64) (t : _root_.ExtendType) (a : ExtendAmount) :
+theorem apply_extend_eq (v : BitVec 64) (t : Kraken.AArch64.ExtendType) (a : ExtendAmount) :
     v.apply_extend ⟨t, a⟩ = extInt t v * 2 ^ amt a := by
   have h : ∀ n, v.extractLsb' 0 n = v.setWidth n := by intro n; ext i hi; simp
   cases t <;> cases a <;> simp [BitVec.apply_extend, extInt, amt, Int.shiftLeft_eq, BitVec.take, h,
@@ -126,7 +128,7 @@ theorem ZE64_64 (s : St) (x : BitVec 64) : («ZeroExtend-1» 64 64 ⟨64, x⟩).
 
 theorem extendReg_run (σ : St) (w : RegWidth) (m : Int) (v : BitVec 64)
     (hX : (X (w.bits : Int) m).run σ = .ok (⟨w.bits, v.setWidth w.bits⟩, σ))
-    (t : _root_.ExtendType) (a : ExtendAmount) :
+    (t : Kraken.AArch64.ExtendType) (a : ExtendAmount) :
     (ExtendReg (w.bits : Int) m (extSpec t) (amt a : Int)).run σ =
       .ok (⟨w.bits, BitVec.ofInt w.bits (v.apply_extend ⟨t, a⟩)⟩, σ) := by
   have hk32 : amt a < 32 := by cases a <;> decide
@@ -200,7 +202,7 @@ theorem fldE (sf op s : BitVec 1) (rm : BitVec 5) (option imm3 : BitVec 3) (rn r
     simp only [addSubExtWord, BitVec.getElem_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_append] <;>
     rcases i with _|_|_|_|_|i <;> first | omega | simp
 
-theorem decodeExt (t : _root_.ExtendType) : (DecodeRegExtend ⟨3, t.option⟩ : M _) = pure (extSpec t) := by
+theorem decodeExt (t : Kraken.AArch64.ExtendType) : (DecodeRegExtend ⟨3, t.option⟩ : M _) = pure (extSpec t) := by
   cases t <;> rfl
 
 theorem imm3_ok (a : ExtendAmount) :

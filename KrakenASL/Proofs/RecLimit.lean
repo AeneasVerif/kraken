@@ -18,6 +18,8 @@ returns before calling anything that recurses; `ELUsingAArch32(EL2)` recurses on
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL.Proofs
 
 open KrakenASL KrakenASL.Spec KrakenASL.Asl

@@ -22,12 +22,14 @@ matches a word the encoder produces is of a class the encoder gives that instruc
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL
 
 open Spec
 
 /-- A register's number in an instruction word (`X0` is 0). -/
-def _root_.XReg.num : XReg → Nat
+def _root_.Kraken.AArch64.XReg.num : XReg → Nat
   |  .X0 =>  0 |  .X1 =>  1 |  .X2 =>  2 |  .X3 =>  3 |  .X4 =>  4 |  .X5 =>  5 |  .X6 =>  6
   |  .X7 =>  7 |  .X8 =>  8 |  .X9 =>  9 | .X10 => 10 | .X11 => 11 | .X12 => 12 | .X13 => 13
   | .X14 => 14 | .X15 => 15 | .X16 => 16 | .X17 => 17 | .X18 => 18 | .X19 => 19 | .X20 => 20
@@ -35,7 +37,7 @@ def _root_.XReg.num : XReg → Nat
   | .X28 => 28 | .X29 => 29 | .X30 => 30
 
 /-- A register-or-`SP` operand's number in an instruction word: `SP` is 31. -/
-def _root_.XRegOrSp.num : XRegOrSp → Nat
+def _root_.Kraken.AArch64.XRegOrSp.num : XRegOrSp → Nat
   | .reg r => r.num
   | .SP => 31
 
@@ -59,7 +61,7 @@ def addSubImmWord (sf op s sh : BitVec 1) (imm12 : BitVec 12) (rn rd : BitVec 5)
   sf ++ op ++ s ++ 0b100010#6 ++ sh ++ imm12 ++ rn ++ rd
 
 /-- The shift bit of an immediate. -/
-def ImmShift.bit : ImmShift → BitVec 1
+def _root_.Kraken.AArch64.ImmShift.bit : ImmShift → BitVec 1
   | .S0 => 0
   | .S12 => 1
 
@@ -71,7 +73,7 @@ def zrField {w} : RegOrZr w → BitVec 5
   | .low .XZR _ => 31
 
 /-- A condition's number in an instruction word (`EQ` is 0, `NV` is 15). -/
-def _root_.CondCode.num : CondCode → Nat
+def _root_.Kraken.AArch64.CondCode.num : CondCode → Nat
   | .EQ => 0 | .NE => 1 | .CS => 2 | .CC => 3 | .MI => 4 | .PL => 5 | .VS => 6 | .VC => 7
   | .HI => 8 | .LS => 9 | .GE => 10 | .LT => 11 | .GT => 12 | .LE => 13 | .AL => 14 | .NV => 15
 
@@ -118,12 +120,12 @@ def addSubExtWord (sf op s : BitVec 1) (rm : BitVec 5) (option imm3 : BitVec 3) 
   sf ++ op ++ s ++ 0b01011001#8 ++ rm ++ option ++ imm3 ++ rn ++ rd
 
 /-- The `option` field of an extension (`UXTB` is 0, `SXTX` is 7). -/
-def _root_.ExtendType.option : _root_.ExtendType → BitVec 3
+def _root_.Kraken.AArch64.ExtendType.option : Kraken.AArch64.ExtendType → BitVec 3
   | .UXTB => 0 | .UXTH => 1 | .UXTW => 2 | .UXTX => 3
   | .SXTB => 4 | .SXTH => 5 | .SXTW => 6 | .SXTX => 7
 
 /-- The `imm3` field of an extension's left shift (`#0` to `#4`). -/
-def _root_.ExtendAmount.imm3 : ExtendAmount → BitVec 3
+def _root_.Kraken.AArch64.ExtendAmount.imm3 : ExtendAmount → BitVec 3
   | .E0 => 0 | .E1 => 1 | .E2 => 2 | .E3 => 3 | .E4 => 4
 
 /-- The extended register's width is one GNU as accepts: at 32 bits a `W` register; at 64 bits
@@ -153,7 +155,7 @@ def movWideWord (sf : BitVec 1) (opc : BitVec 2) (hw : BitVec 2) (imm16 : BitVec
   sf ++ opc ++ 0b100101#6 ++ hw ++ imm16 ++ rd
 
 /-- The `hw` field of a move-wide shift: the shift in units of 16 bits. -/
-def _root_.MovShift.hw {w} : MovShift w → BitVec 2
+def _root_.Kraken.AArch64.MovShift.hw {w} : MovShift w → BitVec 2
   | .LSL0 => 0
   | .LSL16 => 1
   | .LSL32 => 2
@@ -275,7 +277,7 @@ def logShiftWord (sf : BitVec 1) (opc shift : BitVec 2) (n : BitVec 1) (rm : Bit
   sf ++ opc ++ 0b01010#5 ++ shift ++ n ++ rm ++ imm6 ++ rn ++ rd
 
 /-- The `shift` field of a shifted-register operand (`LSL` is 0, `ROR` is 3). -/
-def _root_.ShiftType.field : _root_.ShiftType → BitVec 2
+def _root_.Kraken.AArch64.ShiftType.field : Kraken.AArch64.ShiftType → BitVec 2
   | .LSL => 0
   | .LSR => 1
   | .ASR => 2
@@ -332,7 +334,7 @@ def addSubShiftWord (sf op s : BitVec 1) (shift : BitVec 2) (rm : BitVec 5) (imm
 
 /-- The `shift` field of an add/subtract (shifted register) operand: `LSL` 00, `LSR` 01, `ASR` 10.
 `ROR` (11) is reserved for these instructions, so it is never emitted (`addSubShiftFits`). -/
-def addSubShiftType : _root_.ShiftType → BitVec 2
+def addSubShiftType : Kraken.AArch64.ShiftType → BitVec 2
   | .LSL => 0
   | .LSR => 1
   | .ASR => 2
@@ -354,7 +356,7 @@ def addSubShiftEnc {w : RegWidth} (cls : Cls) (op s : BitVec 1) (dst src1 : RegO
 /-! ## Loads and stores -/
 
 /-- The `size` field of a load or store: the base-2 logarithm of its byte count. -/
-def _root_.MemWidth.sizeField : MemWidth → BitVec 2
+def _root_.Kraken.AArch64.MemWidth.sizeField : MemWidth → BitVec 2
   | .W8 => 0
   | .W16 => 1
   | .W32 => 2
@@ -413,12 +415,12 @@ def ldStRegWord (size opc : BitVec 2) (rm : BitVec 5) (option : BitVec 3) (sh : 
   size ++ 0b111000#6 ++ opc ++ 1#1 ++ rm ++ option ++ sh ++ 0b10#2 ++ rn ++ rt
 
 /-- The `option` field of an index extension (`UXTW` 010, `LSL`/`UXTX` 011, `SXTW` 110, `SXTX` 111). -/
-def _root_.MemExtendType.option : MemExtendType → BitVec 3
+def _root_.Kraken.AArch64.MemExtendType.option : MemExtendType → BitVec 3
   | .UXTW => 2 | .UXTX => 3 | .SXTW => 6 | .SXTX => 7
 
 /-- The width of the index register an extension reads, as assemblers require it (`W` for `UXTW` and
 `SXTW`, `X` for `LSL`/`UXTX` and `SXTX`). Kraken's parser requires the same. -/
-def _root_.MemExtendType.regWidth : MemExtendType → RegWidth
+def _root_.Kraken.AArch64.MemExtendType.regWidth : MemExtendType → RegWidth
   | .UXTW | .SXTW => .W32 | .UXTX | .SXTX => .W64
 
 /-- The `S` bit of an index shift for an access of `mw`: 0 for no shift, 1 for the access size's log2;
@@ -551,14 +553,14 @@ option, and `ISB`; and `NOP`. Kraken models the barriers as no-ops pending its m
 that is sound here because the theorems are about one instruction run by a single agent (`GAPS.md`,
 GAP-14), where the order in which other observers see accesses, and the refetch of instructions,
 are invisible. -/
-def _root_.Instr.inScopeBarrier (i : Instr) : Bool :=
+def _root_.Kraken.AArch64.Instr.inScopeBarrier (i : Instr) : Bool :=
   match i with
   | ⟨_, .DMB _⟩ | ⟨_, .DSB _⟩ | ⟨_, .ISB⟩ | ⟨_, .NOP⟩ => true
   | _ => false
 
 /-- An assembler accepts every barrier in scope, and `NOP` (part of `Instr.isEncodable`): they have
 no constants. -/
-def _root_.Instr.isEncodableBarrier (i : Instr) : Bool :=
+def _root_.Kraken.AArch64.Instr.isEncodableBarrier (i : Instr) : Bool :=
   match i with
   | ⟨_, .DMB _⟩ | ⟨_, .DSB _⟩ | ⟨_, .ISB⟩ | ⟨_, .NOP⟩ => true
   | _ => false
@@ -580,14 +582,14 @@ def encodeBarrier (i : Instr) : List Enc :=
 /-- The load and store pairs in the encoder's scope (part of `Instr.inScope`): `LDP`, `STP` and
 `LDPSW` with an immediate offset, signed offset, pre-index or post-index; otherwise the barriers
 (`Instr.inScopeBarrier`). -/
-def _root_.Instr.inScopePair (i : Instr) : Bool :=
+def _root_.Kraken.AArch64.Instr.inScopePair (i : Instr) : Bool :=
   match i with
   | ⟨_, .LDP _ _ ⟨_, .imm _⟩⟩ | ⟨_, .STP _ _ ⟨_, .imm _⟩⟩ | ⟨_, .LDPSW _ _ ⟨_, .imm _⟩⟩ => true
   | i => i.inScopeBarrier
 
 /-- An assembler accepts the offset of a load or store pair (part of `Instr.isEncodable`): a
 multiple of the size, `-64` to `63` times it; otherwise as `Instr.isEncodableBarrier`. -/
-def _root_.Instr.isEncodablePair (i : Instr) (val : ConstExpr → Int64) : Bool :=
+def _root_.Kraken.AArch64.Instr.isEncodablePair (i : Instr) (val : ConstExpr → Int64) : Bool :=
   match i with
   | ⟨w, .LDP _ _ ⟨_, .imm ⟨c, _⟩⟩⟩ | ⟨w, .STP _ _ ⟨_, .imm ⟨c, _⟩⟩⟩ => pairFits (w : MemWidth).bytes (val c)
   | ⟨_, .LDPSW _ _ ⟨_, .imm ⟨c, _⟩⟩⟩ => pairFits 4 (val c)
@@ -624,14 +626,14 @@ def encodePair (i : Instr) (val : ConstExpr → Int64) : List Enc :=
 
 /-- The prefetches in the encoder's scope (part of `Instr.inScope`): `PRFM` with an unsigned
 offset or a register offset; otherwise the pairs (`Instr.inScopePair`). -/
-def _root_.Instr.inScopePrfm (i : Instr) : Bool :=
+def _root_.Kraken.AArch64.Instr.inScopePrfm (i : Instr) : Bool :=
   match i with
   | ⟨_, .PRFM _ ⟨_, .imm ⟨_, none⟩⟩⟩ | ⟨_, .PRFM _ ⟨_, .reg _⟩⟩ => true
   | i => i.inScopePair
 
 /-- An assembler accepts the offset or index of a prefetch (part of `Instr.isEncodable`): as for an
 8-byte load; otherwise as `Instr.isEncodablePair`. -/
-def _root_.Instr.isEncodablePrfm (i : Instr) (val : ConstExpr → Int64) : Bool :=
+def _root_.Kraken.AArch64.Instr.isEncodablePrfm (i : Instr) (val : ConstExpr → Int64) : Bool :=
   match i with
   | ⟨_, .PRFM _ ⟨_, .imm ⟨c, none⟩⟩⟩ => uoffFits 8 (val c)
   | ⟨_, .PRFM _ ⟨_, .reg er⟩⟩ => memExtRegFits .W64 er
@@ -648,7 +650,7 @@ def encodePrfm (i : Instr) (val : ConstExpr → Int64) : List Enc :=
 
 /-- The byte, halfword and sign-extending loads and stores (register offset) in the encoder's
 scope (part of `Instr.inScope`); otherwise the prefetches (`Instr.inScopePrfm`). -/
-def _root_.Instr.inScopeRegN (i : Instr) : Bool :=
+def _root_.Kraken.AArch64.Instr.inScopeRegN (i : Instr) : Bool :=
   match i with
   | ⟨_, .LDRB _ ⟨_, .reg _⟩⟩ | ⟨_, .STRB _ ⟨_, .reg _⟩⟩ | ⟨_, .LDRH _ ⟨_, .reg _⟩⟩ => true
   | ⟨_, .STRH _ ⟨_, .reg _⟩⟩ | ⟨_, .LDRSB _ ⟨_, .reg _⟩⟩ | ⟨_, .LDRSH _ ⟨_, .reg _⟩⟩ => true
@@ -657,7 +659,7 @@ def _root_.Instr.inScopeRegN (i : Instr) : Bool :=
 
 /-- An assembler accepts the index of a byte, halfword or sign-extending load or store (register
 offset) (part of `Instr.isEncodable`); otherwise as `Instr.isEncodablePrfm`. -/
-def _root_.Instr.isEncodableRegN (i : Instr) (val : ConstExpr → Int64) : Bool :=
+def _root_.Kraken.AArch64.Instr.isEncodableRegN (i : Instr) (val : ConstExpr → Int64) : Bool :=
   match i with
   | ⟨_, .LDRB _ ⟨_, .reg er⟩⟩ | ⟨_, .STRB _ ⟨_, .reg er⟩⟩ | ⟨_, .LDRSB _ ⟨_, .reg er⟩⟩ =>
     narrowRegFits .W8 er
@@ -670,7 +672,7 @@ def _root_.Instr.isEncodableRegN (i : Instr) (val : ConstExpr → Int64) : Bool 
 their constants. Read this to know what the headline covers; everything else holds vacuously
 (`Statement.lean`). `Proofs/Headline.lean` proves that `encode` produces an encoding exactly when
 `i.inScope` holds and every constant fits its field (`encode_ne_nil_iff`). -/
-def _root_.Instr.inScope (i : Instr) : Bool :=
+def _root_.Kraken.AArch64.Instr.inScope (i : Instr) : Bool :=
   match i with
   | ⟨_, .ADD_e _ _ (.imm _)⟩ | ⟨_, .ADDS_e _ _ (.imm _)⟩ => true
   | ⟨_, .SUB_e _ _ (.imm _)⟩ | ⟨_, .SUBS_e _ _ (.imm _)⟩ => true
@@ -709,7 +711,7 @@ def _root_.Instr.inScope (i : Instr) : Bool :=
   | i => i.inScopeRegN
 
 /-- The constants of `i` fit their fields under `val`: an assembler accepts it. -/
-def _root_.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
+def _root_.Kraken.AArch64.Instr.isEncodable (i : Instr) (val : ConstExpr → Int64) : Bool :=
   match i with
   | ⟨_, .ADD_e _ _ (.imm ⟨c, _⟩)⟩ | ⟨_, .ADDS_e _ _ (.imm ⟨c, _⟩)⟩ | ⟨_, .SUB_e _ _ (.imm ⟨c, _⟩)⟩
   | ⟨_, .SUBS_e _ _ (.imm ⟨c, _⟩)⟩ => decide (0 ≤ (val c).toInt ∧ (val c).toInt < 4096)

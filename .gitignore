@@ -7,6 +7,14 @@
 asm-tests/test
 __pycache__/
 *.orig
+/bugfinders/KrakenSDM/tool/sdm
+/bugfinders/KrakenSDM/tool/sdm-download.*
+/bugfinders/KrakenSDM/Generated
+__pycache__/
+
+# Intel SDE writes these into the directory it runs in (hw-diff.py --sde)
+sde-error.txt
+sde-align-checker-out.txt
 
 # KrakenASL: Arm spec downloads and everything derived from them (not redistributable)
 /KrakenASL/.cache/

@@ -19,6 +19,8 @@ Undefined Instruction, and `*_completes` that Kraken completes. -/
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL.Proofs.LdrNarrow
 
 open KrakenASL KrakenASL.Spec KrakenASL.Asl KrakenASL.Proofs KrakenASL.Proofs.LdrStr

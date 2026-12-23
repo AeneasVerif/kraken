@@ -13,6 +13,8 @@ the sign-extended, 4 KiB-scaled offset to the PC's page; Kraken's result is the 
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL.Proofs.Adr
 
 open KrakenASL KrakenASL.Spec KrakenASL.Asl KrakenASL.Proofs

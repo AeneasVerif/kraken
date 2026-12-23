@@ -7,6 +7,8 @@ public import KrakenASL.Proofs.Branch
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL.Proofs.MovWide
 
 open KrakenASL KrakenASL.Spec KrakenASL.Asl KrakenASL.Proofs

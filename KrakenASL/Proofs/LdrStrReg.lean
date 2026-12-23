@@ -11,6 +11,8 @@ and shifted by 0 or the access size's log2. -/
 
 @[expose] public section
 
+open Kraken.AArch64
+
 namespace KrakenASL.Proofs.LdrStrReg
 
 open KrakenASL KrakenASL.Spec KrakenASL.Asl KrakenASL.Proofs KrakenASL.Proofs.LdrStr
@@ -30,7 +32,7 @@ theorem fld (size opc : BitVec 2) (rm : BitVec 5) (option : BitVec 3) (sh : BitV
     rcases i with _|_|_|_|_|_|i <;> first | omega | simp
 
 /-- The arithmetic extension with an index extension's `option` field. -/
-def memExt : MemExtendType → _root_.ExtendType
+def memExt : MemExtendType → Kraken.AArch64.ExtendType
   | .UXTW => .UXTW | .SXTW => .SXTW | .UXTX => .UXTX | .SXTX => .SXTX
 
 /-- An index shift as an arithmetic extension's shift. -/
