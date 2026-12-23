@@ -172,11 +172,16 @@ public theorem sa2C0_wf : sa2C0Fn.Wf := c0_sa2_arr_struct_wf
 public theorem sa2Cpp0_wf : sa2Cpp0Fn.Wf := cpp0_sa2_memonly_raii_wf
 public theorem sa2Mod_acyclic : sa2Mod.checkAcyclic = true := by t_kernel_rfl
 
+private def Cells64Aux : (k : Nat) → BitVec 64 → BitVec 64 →
+    Tup (fun _ => BitVec 64) (List.replicate k ()) → Mem 64 → Prop
+  | 0, p, v, () => cell64 p v
+  | k + 1, p, v, (v', vs) => cell64 p v ⋆ Cells64Aux k (p + 8#64) v' vs
+termination_by structural k => k
+
 private def Cells64 : (k : Nat) → BitVec 64 →
     Tup (fun _ => BitVec 64) (List.replicate k ()) → Mem 64 → Prop
   | 0, p, () => bytes p []
-  | 1, p, (v, ()) => cell64 p v
-  | k + 2, p, (v, vs) => cell64 p v ⋆ Cells64 (k + 1) (p + 8#64) vs
+  | k + 1, p, (v, vs) => Cells64Aux k p v vs
 
 private theorem bytes_to_cells64 :
     ∀ (k : Nat) {p : BitVec 64} {bs : List UInt8} {R : Mem 64 → Prop} {m : Mem 64},
@@ -236,7 +241,7 @@ public theorem sa2C0_wp (Γ : Env) (x : BitVec 64) (m : Mem 64)
   refine head_wp_stackalloc (H := Eq m) rfl (checkStackAllocOk_iff.mp rfl) ?_
   intro pArr bsArr _ hlenArr m1 hm1 doneArr hdoneArr
   obtain ⟨⟨a0, a1, a2, a3, ⟨⟩⟩, hmArr⟩ := bytes_to_cells64 4 (by decide) hlenArr hm1
-  clear hm1; dsimp only [Cells64] at hmArr
+  clear hm1; dsimp only [Cells64, Cells64Aux] at hmArr
   sym =>
     fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep
     fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep
@@ -245,7 +250,7 @@ public theorem sa2C0_wp (Γ : Env) (x : BitVec 64) (m : Mem 64)
         (by assumption) (checkStackAllocOk_iff.mp rfl) ?_
       intro pQ bsQ _ hlenQ m2 hm2 doneQ hdoneQ
       obtain ⟨⟨q0, q1, q2, q3, ⟨⟩⟩, hmQ⟩ := bytes_to_cells64 4 (by decide) hlenQ hm2
-      clear hm2; dsimp only [Cells64] at hmQ
+      clear hm2; dsimp only [Cells64, Cells64Aux] at hmQ
       sym =>
         fsteps
         tactic =>
@@ -253,7 +258,8 @@ public theorem sa2C0_wp (Γ : Env) (x : BitVec 64) (m : Mem 64)
           refine reclaim_cells64 4 (x + 5#64, x * 2#64 + 2#64, 13#64, 7#64, ())
             (H' := Eq m ⋆ Cells64 4 pArr (x, x * 2#64, 10#64, 0#64, ())) (m_out := mOut)
             (by decide) (by
-              dsimp only [Cells64]; simp only [BitVec.add_assoc, BitVec.reduceAdd] at hmOut ⊢
+              dsimp only [Cells64, Cells64Aux]
+              simp only [BitVec.add_assoc, BitVec.reduceAdd] at hmOut ⊢
               fperm hmOut) ?_
           intro m3 hm3; apply hdoneArr
           refine reclaim_cells64 4 (x, x * 2#64, 10#64, 0#64, ()) (H' := Eq m) (by decide) hm3 ?_
@@ -271,7 +277,7 @@ public theorem sa2Cpp0_wp (Γ : Env) (x : BitVec 64) (m : Mem 64)
   intro pAcc bsAcc _ hlenAcc m1 hm1 doneAcc hdoneAcc
   obtain ⟨⟨c0, c1, c2, c3, c4, c5, c6, c7, ⟨⟩⟩, hmAcc⟩ :=
     bytes_to_cells64 8 (by decide) hlenAcc hm1
-  clear hm1; dsimp only [Cells64] at hmAcc
+  clear hm1; dsimp only [Cells64, Cells64Aux] at hmAcc
   sym =>
     fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep
     fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep
@@ -281,7 +287,7 @@ public theorem sa2Cpp0_wp (Γ : Env) (x : BitVec 64) (m : Mem 64)
         (by assumption) (checkStackAllocOk_iff.mp rfl) ?_
       intro pSlot bsSlot _ hlenSlot m2 hm2 doneSlot hdoneSlot
       obtain ⟨⟨s0, ⟨⟩⟩, hmSlot⟩ := bytes_to_cells64 1 (by decide) hlenSlot hm2
-      clear hm2; dsimp only [Cells64] at hmSlot
+      clear hm2; dsimp only [Cells64, Cells64Aux] at hmSlot
       sym =>
         fstep
         tactic =>
@@ -289,7 +295,7 @@ public theorem sa2Cpp0_wp (Γ : Env) (x : BitVec 64) (m : Mem 64)
             (by assumption) (checkStackAllocOk_iff.mp rfl) ?_
           intro pG bsG _ hlenG m3 hm3 doneG hdoneG
           obtain ⟨⟨g0, g1, g2, ⟨⟩⟩, hmG⟩ := bytes_to_cells64 3 (by decide) hlenG hm3
-          clear hm3; dsimp only [Cells64] at hmG
+          clear hm3; dsimp only [Cells64, Cells64Aux] at hmG
           sym =>
             fsteps
             tactic =>
@@ -299,10 +305,10 @@ public theorem sa2Cpp0_wp (Γ : Env) (x : BitVec 64) (m : Mem 64)
                   Cells64 8 pAcc (x + 3#64, 1#64, 2#64, 3#64, 4#64, 5#64, 6#64, 10#64, ()) ⋆
                   Cells64 1 pSlot (x + 9#64, ())) (m_out := mOut1)
                 (by decide) (by
-                  dsimp only [Cells64]
+                  dsimp only [Cells64, Cells64Aux]
                   simp only [BitVec.add_assoc, BitVec.add_zero, BitVec.reduceAdd] at hmOut1 ⊢
                   fperm hmOut1) ?_
-              intro m4 hm4; dsimp only [Cells64] at hm4
+              intro m4 hm4; dsimp only [Cells64, Cells64Aux] at hm4
               sym =>
                 fsteps
                 tactic =>
@@ -310,7 +316,7 @@ public theorem sa2Cpp0_wp (Γ : Env) (x : BitVec 64) (m : Mem 64)
                     (H' := Eq m ⋆
                       Cells64 8 pAcc (x + 3#64, 1#64, 2#64, 3#64, 4#64, 5#64, 6#64, 10#64, ()))
                     (m_out := m4) (by decide) (by
-                      dsimp only [Cells64]
+                      dsimp only [Cells64, Cells64Aux]
                       simp only [BitVec.add_assoc, BitVec.reduceAdd] at hm4 ⊢
                       fperm hm4) ?_
                   intro m5 hm5; apply hdoneAcc

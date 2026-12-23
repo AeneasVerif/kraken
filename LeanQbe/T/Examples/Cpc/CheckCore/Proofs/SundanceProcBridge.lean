@@ -19,7 +19,6 @@ import LeanQbe.T.WPLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
-import Init.Omega
 
 /-!
 # Unified `CheckCoreExt` Sundance `NativeProc` Bridge (`SundanceProcBridge`)
@@ -46,10 +45,8 @@ namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.Native LeanQbe.T.BenchmarkCertKit LeanQbe.T.NvKit
 open scoped LeanQbe.T.FC
-open LeanQbe.T.Examples.Cpc.Wire
-open LeanQbe.T.Examples.Cpc.CheckCore.Src.ValidateExt
-open LeanQbe.T.Examples.Cpc.CheckCore.Src.Replay
-open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
+open LeanQbe.T.Examples.Cpc.Wire LeanQbe.T.Examples.Cpc.CheckCore.Src.ValidateExt
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.Replay LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
 
 @[expose] public section
@@ -80,9 +77,10 @@ public section
 private theorem len01_le_sum {xs : List (List UInt8)} (h : 2 ≤ xs.length) :
     xs[0].length + xs[1].length ≤ (xs.map List.length).sum := by
   rcases xs with _ | ⟨x0, _ | ⟨x1, rest⟩⟩
-  · simp at h
-  · simp at h
-  · simp
+  · cases h
+  · cases Nat.le_of_succ_le_succ h
+  · simp only [List.getElem_cons_zero, List.getElem_cons_succ, List.map_cons, List.sum_cons]
+    rw [← Nat.add_assoc]; exact Nat.le_add_right _ _
 
 /-- Arch-free `QbeCallSpec` contract for `cpc_check_sundance_core_bytes` on `checkCoreExtUnit`. -/
 theorem checkCoreExtSundance_callSpec (workLen : Nat := 65536) :
@@ -101,34 +99,42 @@ theorem checkCoreExtSundance_callSpec (workLen : Nat := 65536) :
     have hx := of_decide_eq_true (NativeAbi.extra_of_guardDom hdom')
     simpa [checkCoreExtSundanceAbi, NativeAbi.ofArgs, maxNativeArenaBytes] using hx
   have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom'
-  have hinsLen : 2 ≤ ins.size := by
-    simp [NativeAbi.wellFormed, checkCoreExtSundanceAbi, NativeAbi.ofArgs] at hwfAbi; omega
+  have h1lt : 1 < ins.size := by
+    unfold NativeAbi.wellFormed at hwfAbi
+    have hall := ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp hwfAbi).2).1
+    exact of_decide_eq_true (List.all_eq_true.mp hall (.ptr 1)
+      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
+  have h0lt : 0 < ins.size := Nat.lt_trans (by decide) h1lt
   rcases hin with ⟨hinLen, hinEq⟩
   rcases hscr with ⟨hscrLen, hscrEq⟩
-  have hinLen2 : 2 ≤ inBufs.length := by omega
+  have hinLen2 : 2 ≤ inBufs.length := hinLen ▸ h1lt
   have hscrLen1 : scrBufs.length = 1 := by
     simpa [checkCoreExtSundanceAbi, NativeAbi.ofArgs] using hscrLen
   rcases inBufs with _ | ⟨⟨p0, b0⟩, _ | ⟨⟨p1, b1⟩, inRest⟩⟩
-  · simp at hinLen2
-  · simp at hinLen2
+  · cases hinLen2
+  · cases Nat.le_of_succ_le_succ hinLen2
   rcases scrBufs with _ | ⟨⟨p2, b2⟩, _ | ⟨_, _⟩⟩
-  · simp at hscrLen1
-  · have hb0 : b0 = ins[0] := hinEq 0 (by omega)
-    have hb1 : b1 = ins[1] := hinEq 1 (by omega)
+  · cases hscrLen1
+  · have hb0 : b0 = ins[0] := hinEq 0 h0lt
+    have hb1 : b1 = ins[1] := hinEq 1 h1lt
     have hb2 : b2.length = workLen := by
       have := hscrEq 0 (by simp [checkCoreExtSundanceAbi, NativeAbi.ofArgs])
       simp [checkCoreExtSundanceAbi, NativeAbi.ofArgs] at this
       rw [this, List.length_replicate]
-    have hpair := len01_le_sum (xs := ins.toList) (by simpa using hinsLen)
+    have hpair := len01_le_sum (xs := ins.toList) (by rw [Array.length_toList]; exact h1lt)
+    have hsum01 : ins.toList[0].length + ins.toList[1].length ≤ 2 ^ 40 :=
+      Nat.le_trans hpair (Nat.le_trans (Nat.le_add_right _ _) hsum)
+    have hlt64 : ∀ {k : Nat}, k ≤ 2 ^ 40 → k < 2 ^ 64 := fun hk =>
+      Nat.lt_of_le_of_lt hk (by decide)
     have hl0 : b0.length ≤ 2 ^ 40 := by
-      rw [hb0]; change (ins.toList[0]'(by simp; omega)).length ≤ _; omega
+      rw [hb0]; exact Nat.le_trans (Nat.le_add_right _ _) hsum01
     have hl1 : b1.length ≤ 2 ^ 40 := by
-      rw [hb1]; change (ins.toList[1]'(by simp; omega)).length ≤ _; omega
+      rw [hb1]; exact Nat.le_trans (Nat.le_add_left _ _) hsum01
     have hmBytes : (bytes p2 b2 ⋆ (bytes p0 b0 ⋆ bytes p1 b1 ⋆ arenaMem inRest)) m := by
       dsimp only [arenaMem] at hm; rw [Std.ExtHashMap.sep_emp] at hm
       simp only [bytes]; fperm hm
     have hwLenEq : (BitVec.ofNat 64 b2.length).toNat = workLen := by
-      rw [hb2, cpc_bv64_ofNat_lt (by omega)]
+      rw [hb2, cpc_bv64_ofNat_lt (hlt64 (Nat.le_trans (Nat.le_add_left _ _) hsum))]
     have hmReg : (bytes p0 b0 ⋆ bytes p1 b1 ⋆
         region p2 (BitVec.ofNat 64 b2.length).toNat ⋆ arenaMem inRest) m := by
       have hreg : ∀ m', bytes p2 b2 m' → region p2 workLen m' :=
@@ -141,14 +147,14 @@ theorem checkCoreExtSundance_callSpec (workLen : Nat := 65536) :
         ⟨#[], ArenaReadsOuts.empty, hr01, fun h1 => by
           obtain ⟨p, rom, c, hsp, hdc, hdtWf, hunsat⟩ := hok h1
           rw [hb0] at hsp; rw [hb1] at hdc
-          exact ⟨by omega, by omega, p, rom, c, hsp, hdc, hdtWf, hunsat⟩⟩)
+          exact ⟨h0lt, h1lt, p, rom, c, hsp, hdc, hdtWf, hunsat⟩⟩)
       (fun _ _ _ _ h => h) _ _
       (cpc_check_sundance_core_bytes_unsatDt
         (in0Ptr := p0) (in0Len := BitVec.ofNat 64 b0.length)
         (certPtr := p1) (certLen := BitVec.ofNat 64 b1.length)
         (workPtr := p2) (workLen := BitVec.ofNat 64 b2.length)
-        (cpc_bv64_ofNat_lt (by omega)) (cpc_bv64_ofNat_lt (by omega)) hmReg)
-  · simp at hscrLen1
+        (cpc_bv64_ofNat_lt (hlt64 hl0)) (cpc_bv64_ofNat_lt (hlt64 hl1)) hmReg)
+  · cases hscrLen1
 
 end -- public section
 
@@ -177,8 +183,8 @@ private theorem checkCoreExtSundanceDom_of_len_le {workLen : Nat} {a b : List UI
   refine ⟨by simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed,
     checkCoreExtSundanceAbi, NativeAbi.ofArgs], ?_⟩
   simp only [checkCoreExtSundanceAbi, NativeAbi.ofArgs, List.toList_toArray,
-    List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
-  omega
+    List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+  exact h
 
 /-- Empty inputs are in `checkCoreExtSundanceDom` for every `workLen ≤ maxNativeArenaBytes`. -/
 theorem checkCoreExtSundanceDom_empty {workLen : Nat} (hw : workLen ≤ maxNativeArenaBytes) :
@@ -382,87 +388,56 @@ private def nvRejectSlab : SlabMem :=
   , len := 260
   , tree := BTree.setBytesAux 9 (BTree.zero 9) 256 nvRejectProbBytes }
 
+private theorem getElem?_append_setBytesAux {t : BTree} (ht : t.Wf 9) {pref bs : List UInt8}
+    {n m : Nat} (hp : pref.length = n) (hb : bs.length = m) (hnm : n + m ≤ 2 ^ 9)
+    (hpref : ∀ i < n, pref[i]? = some (BTree.get 9 t i)) (idx : Nat) :
+    (pref ++ bs)[idx]? =
+      if idx < n + m then some (BTree.get 9 (BTree.setBytesAux 9 t n bs) idx) else none := by
+  by_cases hlt : idx < n + m
+  · rw [ite_eq_left hlt]
+    have hlt512 : idx < 2 ^ 9 := Nat.lt_of_lt_of_le hlt hnm
+    by_cases hn : idx < n
+    · rw [List.getElem?_append_left (hp.symm ▸ hn),
+        BTree.get_setBytesAux_out ht (hb.symm ▸ hnm) hlt512 (Or.inl hn)]
+      exact hpref idx hn
+    · have hge : n ≤ idx := Nat.le_of_not_lt hn
+      have hsub : idx - n < bs.length := hb.symm ▸ Nat.sub_lt_left_of_lt_add hge hlt
+      rw [List.getElem?_append_right (hp.symm ▸ hge), hp, List.getElem?_eq_getElem hsub]
+      have hB := BTree.get_setBytesAux_in ht (off := n) (k := idx - n) (bs := bs)
+        (hb.symm ▸ hnm) hsub
+      rw [Nat.add_sub_of_le hge] at hB; rw [hB]
+  · rw [ite_eq_right hlt]
+    exact List.getElem?_eq_none (by rw [List.length_append, hp, hb]; exact Nat.le_of_not_lt hlt)
+
+private theorem nvWorkBs_getElem?_zero (i : Nat) (hi : i < 256) :
+    nvWorkBs[i]? = some (BTree.get 9 (BTree.zero 9) i) := by
+  rw [nvWorkBs, nvWorkLen, List.getElem?_replicate, ite_eq_left hi, BTree.get_zero]
+
 private theorem nvAcceptSlab_rel : nvAcceptSlab.Rel nvAcceptMem := by
-  refine ⟨by decide, by decide, ?_, fun p => ?_⟩
-  · dsimp only [nvAcceptSlab]
-    exact BTree.setBytesAux_wf
-      (BTree.setBytesAux_wf (BTree.zero_wf 9) 256 nvAcceptProbBytes)
-      360 nvAcceptCertBytes
-  have hl_w : nvWorkBs.length = 256 := nvWorkBs_length
-  have hl_p : nvAcceptProbBytes.length = 104 := nvAcceptProbBytes_length
-  have hl_c : nvAcceptCertBytes.length = 88 := nvAcceptCertBytes_length
-  have hl_wp : (nvWorkBs ++ nvAcceptProbBytes).length = 360 := by
-    rw [List.length_append, hl_w, hl_p]
-  have hlen : nvAcceptSlabBytes.length = 448 := by
-    rw [nvAcceptSlabBytes, List.length_append, hl_wp, hl_c]
-  dsimp only [nvAcceptMem]
-  rw [get?_At nvAcceptSlabBytes nvWorkPtr p (by rw [hlen]; decide)]
-  dsimp only [nvAcceptSlab]
-  suffices h : ∀ idx : Nat,
-      nvAcceptSlabBytes[idx]? =
-        if idx < 448 then
-          some (BTree.get 9
-            (BTree.setBytesAux 9
-              (BTree.setBytesAux 9 (BTree.zero 9) 256 nvAcceptProbBytes)
-              360 nvAcceptCertBytes) idx)
-        else none from h _
-  intro idx
   have hwf1 := BTree.setBytesAux_wf (BTree.zero_wf 9) 256 nvAcceptProbBytes
-  by_cases hlt : idx < 448
-  · simp only [hlt, ↓reduceIte]
-    rw [nvAcceptSlabBytes]
-    by_cases hwp : idx < 360
-    · rw [List.getElem?_append_left (by omega)]
-      rw [BTree.get_setBytesAux_out hwf1 (by rw [hl_c]; decide) (by omega) (Or.inl hwp)]
-      by_cases hw : idx < 256
-      · rw [List.getElem?_append_left (by omega), nvWorkBs, List.getElem?_replicate]
-        simp only [nvWorkLen, hw, ↓reduceIte]
-        rw [BTree.get_setBytesAux_out (BTree.zero_wf 9) (by rw [hl_p]; decide) (by omega)
-          (Or.inl hw), BTree.get_zero]
-      · rw [List.getElem?_append_right (by omega), hl_w, List.getElem?_eq_getElem (by omega)]
-        have hB := BTree.get_setBytesAux_in (BTree.zero_wf 9) (off := 256) (k := idx - 256)
-          (bs := nvAcceptProbBytes) (by rw [hl_p]; decide) (by omega)
-        rw [show 256 + (idx - 256) = idx by omega] at hB
-        rw [hB]
-    · rw [List.getElem?_append_right (by omega), hl_wp, List.getElem?_eq_getElem (by omega)]
-      have hB := BTree.get_setBytesAux_in hwf1 (off := 360) (k := idx - 360)
-        (bs := nvAcceptCertBytes) (by rw [hl_c]; decide) (by omega)
-      rw [show 360 + (idx - 360) = idx by omega] at hB
-      rw [hB]
-  · simp only [hlt, ↓reduceIte]
-    exact List.getElem?_eq_none (by omega)
+  have hl_wp : (nvWorkBs ++ nvAcceptProbBytes).length = 360 := by
+    rw [List.length_append, nvWorkBs_length, nvAcceptProbBytes_length]
+  have hlen : nvAcceptSlabBytes.length = 448 := by
+    rw [nvAcceptSlabBytes, List.length_append, hl_wp, nvAcceptCertBytes_length]
+  refine ⟨by decide, by decide, ?_, fun p => ?_⟩
+  · dsimp only [nvAcceptSlab]; exact BTree.setBytesAux_wf hwf1 360 nvAcceptCertBytes
+  dsimp only [nvAcceptMem, nvAcceptSlab]
+  rw [get?_At nvAcceptSlabBytes nvWorkPtr p (by rw [hlen]; decide)]
+  exact getElem?_append_setBytesAux hwf1 hl_wp nvAcceptCertBytes_length (by decide)
+    (fun i hi => by
+      have h1 := getElem?_append_setBytesAux (BTree.zero_wf 9) nvWorkBs_length
+        nvAcceptProbBytes_length (by decide) nvWorkBs_getElem?_zero i
+      rwa [ite_eq_left hi] at h1) _
 
 private theorem nvRejectSlab_rel : nvRejectSlab.Rel nvRejectMem := by
+  have hlen : nvRejectSlabBytes.length = 260 := by
+    rw [nvRejectSlabBytes, List.length_append, nvWorkBs_length, nvRejectProbBytes_length]
   refine ⟨by decide, by decide,
     BTree.setBytesAux_wf (BTree.zero_wf 9) 256 nvRejectProbBytes, fun p => ?_⟩
-  have hl_w : nvWorkBs.length = 256 := nvWorkBs_length
-  have hl_p : nvRejectProbBytes.length = 4 := nvRejectProbBytes_length
-  have hlen : nvRejectSlabBytes.length = 260 := by
-    rw [nvRejectSlabBytes, List.length_append, hl_w, hl_p]
-  dsimp only [nvRejectMem]
+  dsimp only [nvRejectMem, nvRejectSlab]
   rw [get?_At nvRejectSlabBytes nvWorkPtr p (by rw [hlen]; decide)]
-  dsimp only [nvRejectSlab]
-  suffices h : ∀ idx : Nat,
-      nvRejectSlabBytes[idx]? =
-        if idx < 260 then
-          some (BTree.get 9 (BTree.setBytesAux 9 (BTree.zero 9) 256 nvRejectProbBytes) idx)
-        else none from h _
-  intro idx
-  by_cases hlt : idx < 260
-  · simp only [hlt, ↓reduceIte]
-    rw [nvRejectSlabBytes]
-    by_cases hw : idx < 256
-    · rw [List.getElem?_append_left (by omega), nvWorkBs, List.getElem?_replicate]
-      simp only [nvWorkLen, hw, ↓reduceIte]
-      rw [BTree.get_setBytesAux_out (BTree.zero_wf 9) (by rw [hl_p]; decide) (by omega)
-        (Or.inl hw), BTree.get_zero]
-    · rw [List.getElem?_append_right (by omega), hl_w, List.getElem?_eq_getElem (by omega)]
-      have hB := BTree.get_setBytesAux_in (BTree.zero_wf 9) (off := 256) (k := idx - 256)
-        (bs := nvRejectProbBytes) (by rw [hl_p]; decide) (by omega)
-      rw [show 256 + (idx - 256) = idx by omega] at hB
-      rw [hB]
-  · simp only [hlt, ↓reduceIte]
-    exact List.getElem?_eq_none (by omega)
+  exact getElem?_append_setBytesAux (BTree.zero_wf 9) nvWorkBs_length nvRejectProbBytes_length
+    (by decide) nvWorkBs_getElem?_zero _
 
 private def runSlabAccept : Option (BitVec 64) :=
   let args : Tup Val [i64, i64, i64, i64, i64, i64] :=
@@ -476,43 +451,31 @@ private def runSlabReject : Option (BitVec 64) :=
   (runCall (bs := [i64]) checkCoreExtNvTbl 500 "cpc_check_sundance_core_bytes" args
     nvRejectSlab).map (·.1.1)
 
-private theorem runSlabAccept_eq : runSlabAccept = some 1#64 := by
-  t_kernel_rfl
+private theorem runSlabAccept_eq : runSlabAccept = some 1#64 := by t_kernel_rfl
 
-private theorem runSlabReject_eq : runSlabReject = some 0#64 := by
-  t_kernel_rfl
+private theorem runSlabReject_eq : runSlabReject = some 0#64 := by t_kernel_rfl
+
+private theorem runCall_exists_of_map {o : Option (Tup Val [i64] × SlabMem)} {v : BitVec 64}
+    (h : o.map (·.1.1) = some v) : ∃ s', o = some ((v, ()), s') := by
+  cases o with
+  | none => cases h
+  | some p =>
+    rcases p with ⟨⟨r, ⟨⟩⟩, s'⟩
+    cases Option.some.inj h; exact ⟨s', rfl⟩
 
 private theorem runCall_accept_exists :
     ∃ s', runCall (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
         checkCoreExtNvTbl 500 "cpc_check_sundance_core_bytes"
         (nvProbPtr, 104#64, nvAcceptCertPtr, 88#64, nvWorkPtr, nvWorkCap, ()) nvAcceptSlab =
-      some ((1#64, ()), s') := by
-  have h := runSlabAccept_eq
-  dsimp only [runSlabAccept] at h
-  cases hr : runCall (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
-      checkCoreExtNvTbl 500 "cpc_check_sundance_core_bytes"
-      (nvProbPtr, 104#64, nvAcceptCertPtr, 88#64, nvWorkPtr, nvWorkCap, ()) nvAcceptSlab with
-  | none => rw [hr] at h; cases h
-  | some p =>
-    rcases p with ⟨⟨r, ⟨⟩⟩, s'⟩
-    rw [hr] at h; simp only [Option.map_some, Option.some.injEq] at h; subst h
-    exact ⟨s', rfl⟩
+      some ((1#64, ()), s') :=
+  runCall_exists_of_map runSlabAccept_eq
 
 private theorem runCall_reject_exists :
     ∃ s', runCall (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
         checkCoreExtNvTbl 500 "cpc_check_sundance_core_bytes"
         (nvProbPtr, 4#64, nvRejectCertPtr, 0#64, nvWorkPtr, nvWorkCap, ()) nvRejectSlab =
-      some ((0#64, ()), s') := by
-  have h := runSlabReject_eq
-  dsimp only [runSlabReject] at h
-  cases hr : runCall (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
-      checkCoreExtNvTbl 500 "cpc_check_sundance_core_bytes"
-      (nvProbPtr, 4#64, nvRejectCertPtr, 0#64, nvWorkPtr, nvWorkCap, ()) nvRejectSlab with
-  | none => rw [hr] at h; cases h
-  | some p =>
-    rcases p with ⟨⟨r, ⟨⟩⟩, s'⟩
-    rw [hr] at h; simp only [Option.map_some, Option.some.injEq] at h; subst h
-    exact ⟨s', rfl⟩
+      some ((0#64, ()), s') :=
+  runCall_exists_of_map runSlabReject_eq
 
 private theorem checkCoreExtNvTbl_in_mod :
     ∀ e ∈ checkCoreExtNvTbl, e.toFn ∈ checkCoreExtMod.fns :=
