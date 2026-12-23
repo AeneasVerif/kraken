@@ -597,11 +597,11 @@ private theorem wire_encodeBytes_lt {bs : List UInt8} (hle : bs.length ≤ 510) 
 private theorem wire_kwBaseExprs_ok_gen (b0 b1 : Nat)
     (hsym : ("bv_solve_bytes_buf" : String).toUTF8.data.toList.length ≤ 65536)
     (hb0 : b0 < (2 ^ 64) ^ 64) (hb1 : b1 < (2 ^ 64) ^ 64)
-    (hw : kissatWorkCap < 2 ^ 64) (hs : (0 : Nat) < 2 ^ 64) (hc : (20 : Nat) < 2 ^ 64) :
-    (kwBaseExprs "bv_solve_bytes_buf" b0 b1 kissatWorkCap 0 20).all kwExprEncOkB = true := by
+    (hw : kissatWorkCap < 2 ^ 64) (hs : (20 : Nat) < 2 ^ 64) :
+    (kwBaseExprs "bv_solve_bytes_buf" b0 b1 kissatWorkCap 20 20).all kwExprEncOkB = true := by
   simp only [kwBaseExprs, List.all_cons, List.all_nil, kwExprEncOkB, sfExprEncOkB,
     decide_eq_true hsym, decide_eq_true hb0, decide_eq_true hb1,
-    decide_eq_true hw, decide_eq_true hs, decide_eq_true hc]
+    decide_eq_true hw, decide_eq_true hs]
   decide
 
 private theorem wire_mv_kissat_lkmv_headers :
@@ -622,13 +622,13 @@ private theorem wire_mv_kissat_lkmv_headers :
       omega
   have hU : kissatUnsatProgBytes.length ≤ 510 := by rw [kissatUnsatProgBytes_length]; decide
   have hExOk : (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat
-      kissatWorkCap 0 20).all kwExprEncOkB = true :=
+      kissatWorkCap 20 20).all kwExprEncOkB = true :=
     wire_kwBaseExprs_ok_gen kissatUnsatProgNat kissatFuelNat (by decide)
       (wire_encodeBytes_lt hU) (wire_encodeBytes_lt (by decide))
-      (by decide) (by decide) (by decide)
+      (by decide) (by decide)
   have hEvalEq : decodeLkmvBlob mv_kissat = kwEvalLkmv (kwBaseNames "mk_bv_unsat" "kissat_unsat_ok")
       kwBaseLevels
-      (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 0 20)
+      (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat kissatWorkCap 20 20)
       { evalWpName := 14, csHead := 28, pins := mvKissatPins } := by
     unfold mv_kissat at hLen ⊢
     exact decodeLkmvBlob_kwEncLkmvBlob _ _ _ _ (by decide) (by decide) hExOk
@@ -640,7 +640,7 @@ private theorem wire_mv_kissat_lkmv_headers :
   unfold kwEvalLkmv at hEvBlob
   have hG : ((kwBaseNames "mk_bv_unsat" "kissat_unsat_ok").length > 65536 ||
       kwBaseLevels.length > 65536 ||
-      (kwBaseExprs "bv_solve_bytes_buf" pN fN kissatWorkCap 0 20).length > 65536 ||
+      (kwBaseExprs "bv_solve_bytes_buf" pN fN kissatWorkCap 20 20).length > 65536 ||
       mvKissatPins.length == 0 || mvKissatPins.length > 256) = false := by
     simp [kwBaseNames, kwBaseLevels, kwBaseExprs, mvKissatPins]
   simp only [hG, Bool.false_eq_true, ↓reduceIte, wire_bind_opt] at hEvBlob

@@ -880,6 +880,7 @@ extern \"C\" u32 lk_v2_ind_check_flags_and_elim(LkSimpleIndSt *st) {
     if (el == 0ULL) { return LK_V2_AD_OOM; }
     st->elim_level = el;
   } else {
+    if (st->is_k != 0u) { return LK_V2_AD_OTHER; }
     st->elim_level = lk_level_zero();
   }
   return LK_V2_AD_OK;

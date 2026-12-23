@@ -850,8 +850,10 @@ theorem lk_v2_ind_check_type_wp {Γ Γc : Env} (hsub : v2EnvSub Γc Γ) :
                       else pickElim m6) m5
                   else pickElim m5) m4) m3
             else pickElim m3) m2) m1
-    else v2Call1 Γc "lk_level_zero" [] i64 () (fun lz =>
-      v2Wr64 (st + 120#64) lz (Q (0#32, ()))) m1) mK
+    else v2Rd32 (st + 144#64) (fun ik m2 =>
+      if ik ≠ 0#32 then Q (13#32, ()) m2
+      else v2Call1 Γc "lk_level_zero" [] i64 () (fun lz =>
+        v2Wr64 (st + 120#64) lz (Q (0#32, ()))) m2) m1) mK
 
 /-- Post-projection `is_k` validation tail in `lk_v2_ind_check_flags_and_elim`. -/
 @[expose] def v2IndFlagsAfterProj (Γc : Env) (st rt : BitVec 64) (Q : Post [i32]) (mP : Mem 64) :
@@ -1076,8 +1078,14 @@ theorem lk_v2_ind_check_flags_and_elim_wp {Γ Γc : Env} (hsub : v2EnvSub Γc Γ
                     exact hPick () mK hik)
           · have hle0' : hle = 0#32 := hle0
             rw [ite_eq_right (Classical.not_not.mpr hle0')] at hhle
-            exact wp_v2Call1 hsub hhle fun lz m1' hlz =>
-              wp_v2Wr64_off hlz fun m2' hq => hRet0 () m2' hq
+            exact wp_v2Rd32_off hhle fun ik hik =>
+              wp_v2Ne32 (fun hikn => by
+                  have hikn' : ik ≠ 0#32 := hikn; rw [ite_eq_left hikn'] at hik; exact hik)
+                fun hik0 => by
+                  have hik0' : ik = 0#32 := hik0
+                  rw [ite_eq_right (Classical.not_not.mpr hik0')] at hik
+                  exact wp_v2Call1 hsub hik fun lz m1' hlz =>
+                    wp_v2Wr64_off hlz fun m2' hq => hRet0 () m2' hq
         · intro _ hAfterK
           refine wp_v2Rd32_off hP fun ik hik =>
             wp_v2Ne32 (fun hikn => ?_) (fun hik0 => by
