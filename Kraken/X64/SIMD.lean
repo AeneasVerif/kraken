@@ -267,4 +267,11 @@ def _root_.BitVec.clmulQwords {w : AvxWidth} (a b : BitVec w.bits) (imm : BitVec
   BitVec.ofLanes w .W128 fun block =>
     BitVec.clmul (pickA (a.lane 128 block)) (pickB (b.lane 128 block))
 
+/-- The product of `a` and `b` in GF(2^8), modulo `x^8 + x^4 + x^3 + x + 1`, as the SDM's
+`GF2_P8_Multiply`. -/
+def _root_.BitVec.gf2p8Mul (a b : BitVec 8) : BitVec 8 :=
+  let reduce (acc : BitVec 16) (i : Nat) :=
+    if acc.getLsbD i then acc ^^^ (0x11b#16 <<< (i - 8)) else acc
+  ([14, 13, 12, 11, 10, 9, 8].foldl reduce (BitVec.clmul a b)).setWidth 8
+
 end Kraken.X64

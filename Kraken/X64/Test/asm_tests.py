@@ -29,7 +29,8 @@ HAS_AVX512 = "avx512f" in CPU_FLAGS
 HAS_AVX512BW = "avx512bw" in CPU_FLAGS
 HAS_AVX512VBMI = "avx512vbmi" in CPU_FLAGS
 HAS_VPCLMULQDQ = "vpclmulqdq" in CPU_FLAGS
-REQUIRED_FEATURES = ("avx512f", "avx512bw", "avx512vbmi", "vpclmulqdq")
+HAS_GFNI = "gfni" in CPU_FLAGS
+REQUIRED_FEATURES = ("avx512f", "avx512bw", "avx512vbmi", "vpclmulqdq", "gfni")
 VECTOR_BYTES = 64
 # Maps each flag to its bit in the EFLAGS register.
 FLAG_MAP = {"cf": 0, "pf": 2, "af": 4, "zf": 6, "sf": 7, "df": 10, "of": 11}

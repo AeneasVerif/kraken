@@ -964,6 +964,7 @@ private def delabAvxOperation (aw : Width) (w? : Option AvxWidth) : X64DelabM (T
   | AvxOperation.punpckl _ nExpr _ _ => delabAvxLaneOp "punpckl" (← delabUnpackSuffix nExpr) aw
   | AvxOperation.punpckh _ nExpr _ _ => delabAvxLaneOp "punpckh" (← delabUnpackSuffix nExpr) aw
   | AvxOperation.pshufb      _ _ _ => delabAvxBinOp (← `(x64_avx_op| pshufb))      aw
+  | AvxOperation.gf2p8mulb   _ _ _ => delabAvxBinOp (← `(x64_avx_op| gf2p8mulb))   aw
   | AvxOperation.pand        _ _ _ => delabAvxBinOp (← `(x64_avx_op| pand))        aw
   | AvxOperation.pandn       _ _ _ => delabAvxBinOp (← `(x64_avx_op| pandn))       aw
   | AvxOperation.por         _ _ _ => delabAvxBinOp (← `(x64_avx_op| por))         aw
@@ -994,6 +995,8 @@ private def delabAvxOperation (aw : Width) (w? : Option AvxWidth) : X64DelabM (T
   | AvxOperation.vpandn   _ _ _ _ => delabAvx3Op (← `(x64_avx3_op| vpandn))   aw
   | AvxOperation.vpor     _ _ _ _ => delabAvx3Op (← `(x64_avx3_op| vpor))     aw
   | AvxOperation.vpxor    _ _ _ _ => delabAvx3Op (← `(x64_avx3_op| vpxor))    aw
+  | AvxOperation.vgf2p8mulb _ _ _ _ =>
+    delabAvx3Op (← `(x64_avx3_op| vgf2p8mulb)) aw
   | AvxOperation.vpcmpeq _ nExpr _ _ _ =>
     delabAvx3LaneOp "vpcmpeq" (← delabLaneSuffix nExpr [.W8, .W16, .W32, .W64]) aw
   | AvxOperation.vperm _ nExpr _ _ _ =>

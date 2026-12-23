@@ -320,6 +320,15 @@ the second. -/
   | .require_read_access .. => true
   | _ => false
 
+/-! A legacy `gf2p8mulb` faults on a memory operand that is not 16-byte aligned, and the VEX form does not. -/
+
+#guard match runAvx (w := .W128) (.gf2p8mulb (.avx (.xmm .mm0)) at0x1008) with
+  | .gp_unaligned addr bytes => addr == 0x1008 && bytes == 16
+  | _ => false
+#guard match runAvx (w := .W128) (.vgf2p8mulb (.avx (.xmm .mm0)) (.avx (.xmm .mm1)) at0x1008) with
+  | .require_read_access .. => true
+  | _ => false
+
 section nop_and_align
 
 private def nopAlignProg : Program := ⸨prog|
