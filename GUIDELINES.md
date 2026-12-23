@@ -36,13 +36,32 @@
     Incidental extensions must not conflict with actual instructions or with
     forms that *do* assemble on hardware but have undefined behavior (e.g. x64
     `bswap r16`).
-- **Keep things generic**. Many instructions come in multiple variants for
+- **Keep semantics generic**. Many instructions come in multiple variants for
   different widths (e.g. the `b`, `w`, `d` and `q`) suffixes on x64. The same
   applies to vector instructions, and float-related instructions. Prefer a
   single case of the `Operation` inductive, with a `Width`, `AvxWidth`, or
   `FloatWidth` argument, rather than multiple cases of the inductive. Keeping in
   line with the instructions above, do so even if it means modeling instructions
   that do not exist in a specific width.
+- **Keep parsing generic**. Agents will happily add new syntactic categories to
+  encode the particular flavor of operands for a new instruction. Don't bother,
+  and let your operation parse as a binop, if possible -- less code in the
+  parser.
+- **Keep semantics close to the SDM, if possible**. The [official
+  reference](https://intel.github.io/SDM/sdm.html) has pseudocode. Whenever
+  possible, make sure your definitions use the same naming convention and follow
+  the pseudocode; as an example,
+  [here](https://github.com/AeneasVerif/kraken/blob/0f865454c531a71bcc0eda820c206b62803f9c17/Kraken/X64/Semantics.lean#L894),
+  `result`, `i` and `j` match the names used in the SDM, and the definition
+  follows the SDM, using a fold over an accumulator instead of mutable variables.
+  However, if there's a trivially
+  easier way to write the semantics, that's fine, just explain it:
+  [here](https://github.com/AeneasVerif/kraken/blob/0f865454c531a71bcc0eda820c206b62803f9c17/Kraken/X64/Semantics.lean#L869),
+  the arithmetic + bitwise expression avoids a complicated loop.
+- **Use helpers whenever possible.** For SIMD operations, `ofLanes` and the like
+  are meant to make it easy to express the semantics, and to make it close to
+  the way the SDM states those semantics. Do not hesitate to improve e.g.
+  SIMD.lean if easy.
 
 ## Definitions, theorems, and proofs
 
