@@ -812,7 +812,7 @@ theorem lkDeclStd3GateOk_to_std3DeclPolicy {H : LkHeapMap} {envD : LkDecodeEnvDa
     exact lkAxiomIsCanonStd3_implies_std3DeclPolicy
       (lkAxiomIsCanonStd3_of_any_438 hGate.1 (fun u => h438 av u rfl)) env lkenv
   | defnDecl dv =>
-    obtain ⟨hsafe, hnq⟩ := hGate
+    obtain ⟨hsafe, hnq, _⟩ := hGate
     have hqV := lkNameNotStdQuot_to_vName hnq
     have hnh := hNonHook dv.toConstantVal.name (Or.inl ⟨dv, rfl, rfl⟩)
     refine ⟨hsafe, fun ty' val' => ?_⟩
@@ -821,7 +821,7 @@ theorem lkDeclStd3GateOk_to_std3DeclPolicy {H : LkHeapMap} {envD : LkDecodeEnvDa
       fun h => absurd h.symm hnh.2.2.1, fun h => absurd h.symm hqV.1,
       fun h => absurd h.symm hqV.2.1, fun h => absurd h.symm hnh.2.2.2⟩
   | thmDecl tv =>
-    have hqV := lkNameNotStdQuot_to_vName hGate
+    have hqV := lkNameNotStdQuot_to_vName hGate.1
     have hnh := hNonHook tv.toConstantVal.name (Or.inr ⟨tv, rfl, rfl⟩)
     intro ty' val'
     simp only [RespectsStdHooks, declDeclaredNames, List.mem_singleton]

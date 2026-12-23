@@ -692,7 +692,7 @@ theorem nv_univV2PinDyn_zero_hyp :
     (mv_kissat_cic_64k.length = 2018 ∧ decodeU64LE mv_kissat_cic_64k = 2018 ∧
       decodeLkmvBlob mv_kissat_cic_64k = some (kwPinBlob kissatWorkCap 20)) ∧
     (mv_kissat.length = 2018 ∧ decodeU64LE mv_kissat = 2018 ∧
-      decodeLkmvBlob mv_kissat = some (kwPinBlob kissatWorkCap 0)) ∧
+      decodeLkmvBlob mv_kissat = some (kwPinBlob kissatWorkCap 20)) ∧
     (lkSfEnvPassesPins lkenvPinWit8K (kwPinSpecs kissatWorkCap8K 20) ∧
       LkDefEqRel lkenvPinWit8K
         (lkMkAppSpine (.const (lkStrName1 "evalNativeBinRc") [])
