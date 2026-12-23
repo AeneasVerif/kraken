@@ -164,6 +164,7 @@ EXCEPTION_CONDITIONS = {
     "CPUID(ADX)": ({"Report_Invalid_Opcode"}, {"CPUID_ADX"}),
     "CPUID(SHA)": ({"Report_Invalid_Opcode"}, {"CPUID_SHA"}),
     "CPUID(BMI2)": ({"Report_Invalid_Opcode"}, {"CPUID_BMI2"}),
+    "CPUID(BMI1)": ({"Report_Invalid_Opcode"}, {"CPUID_BMI1"}),
     # VEX forms: #UD in real-address or virtual-8086 mode, and unless the operating system has
     # enabled XSAVE (`CR4.OSXSAVE`) and the AVX state (`XCR0.AVX`, and `XCR0.SSE` with it).
     "ModeRealOrVirtual": ({"Report_Invalid_Opcode", "Current_Mode"}, {"Real_Address_Mode", "Virtual_8086_Mode"}),

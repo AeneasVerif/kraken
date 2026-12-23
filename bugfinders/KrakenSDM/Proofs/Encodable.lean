@@ -2028,6 +2028,78 @@ theorem shiftx_encodable (op : ShiftX) (w : Width) (d : Reg w) (src : RegOrMem w
         · simp (config := {decide := true}) [shiftxRows, Place.ofReg, Place.ofRm, regNum, isMem,
             vexRow_rm_isSome _ _ _ _ _ (shiftxForm_digits _ _ _), RegOrMem.inScope, RegOrMem.ok, hb]
 
+theorem bmi3Form_digits (op : Bmi3) (q m : Bool) : (bmi3Form op q m).digits = [] := by
+  cases op <;> cases q <;> cases m <;> rfl
+
+/-- `andn`, `bextr`, `bzhi`, `pdep`, `pext` (`bmi3Rows`), as `shiftx_encodable`. -/
+theorem bmi3_encodable (op : Bmi3) (w : Width) (d : Reg w) (src : RegOrMem w) (v : Reg w) (val : Val)
+    (i : Instr) (hr : rows i val = bmi3Rows op w d src v) (hs : i.inScope = src.inScope)
+    (he : i.isEncodable val = ((w == .W32 || w == .W64) && src.ok val)) :
+    (encodings i val).isEmpty = !(i.inScope && i.isEncodable val) := by
+  rw [encodings_isEmpty, hr, hs, he]
+  cases w
+  case W8 | W16 => cases src.inScope <;> rfl
+  all_goals
+    have hb : (Width.W32 == Width.W32) = true ∧ (Width.W32 == Width.W64) = false ∧ (Width.W64 == Width.W64) = true ∧
+        (Width.W64 == Width.W32) = false := ⟨rfl, rfl, rfl, rfl⟩
+    cases d with
+    | low h _ =>
+      cases v with
+      | low l _ =>
+        rcases src with s | m
+        · cases s with
+          | low s _ =>
+            simp (config := {decide := true}) [bmi3Rows, Place.ofReg, Place.ofRm, regNum, isMem,
+              vexRow_rr_isSome _ _ _ _ _ (bmi3Form_digits _ _ _), RegOrMem.inScope, RegOrMem.ok, hb]
+        · simp (config := {decide := true}) [bmi3Rows, Place.ofReg, Place.ofRm, regNum, isMem,
+            vexRow_rm_isSome _ _ _ _ _ (bmi3Form_digits _ _ _), RegOrMem.inScope, RegOrMem.ok, hb]
+
+/-- A `vexRow` with an opcode digit in `ModRM.reg` and a register in `ModRM.r/m` always encodes. -/
+theorem vexRow_dr_isSome (val : Val) (form : FormName) (vvvv n b : Nat) (hd : form.digits = [.digit n]) :
+    ((vexRow form vvvv [.rmReg b false false]).encode val false).isSome = true := by
+  simp [Row.encode, vexRow, hd, List.foldlM, Place.apply, Fields.finish, Fields.rex?]
+
+/-- A `vexRow` with an opcode digit in `ModRM.reg` and memory in `ModRM.r/m` encodes exactly when
+the memory operand does. -/
+theorem vexRow_dm_isSome (val : Val) (form : FormName) (vvvv n : Nat) (m : AddrExpr)
+    (hd : form.digits = [.digit n]) :
+    ((vexRow form vvvv [.rmMem m]).encode val false).isSome = (m.inScope && m.ok val) := by
+  rw [← memFields_isSome val false m]
+  cases hm : memFields val false m <;>
+    simp [Row.encode, vexRow, hd, List.foldlM, Place.apply, Fields.finish, Fields.rex?, hm]
+
+theorem blsForm_digits (op : Bls) (q m : Bool) : ∃ n, (blsForm op q m).digits = [.digit n] := by
+  cases op <;> cases q <;> cases m <;> exact ⟨_, rfl⟩
+
+theorem blsRow_r_isSome (val : Val) (op : Bls) (q : Bool) (vvvv b : Nat) :
+    ((vexRow (blsForm op q false) vvvv [.rmReg b false false]).encode val false).isSome = true :=
+  let ⟨_, hn⟩ := blsForm_digits op q false; vexRow_dr_isSome val _ vvvv _ b hn
+
+theorem blsRow_m_isSome (val : Val) (op : Bls) (q : Bool) (vvvv : Nat) (m : AddrExpr) :
+    ((vexRow (blsForm op q true) vvvv [.rmMem m]).encode val false).isSome = (m.inScope && m.ok val) :=
+  let ⟨_, hn⟩ := blsForm_digits op q true; vexRow_dm_isSome val _ vvvv _ m hn
+
+/-- `blsi`, `blsmsk`, `blsr` (`blsRows`), as `shiftx_encodable`. -/
+theorem bls_encodable (op : Bls) (w : Width) (d : Reg w) (src : RegOrMem w) (val : Val)
+    (i : Instr) (hr : rows i val = blsRows op w d src) (hs : i.inScope = src.inScope)
+    (he : i.isEncodable val = ((w == .W32 || w == .W64) && src.ok val)) :
+    (encodings i val).isEmpty = !(i.inScope && i.isEncodable val) := by
+  rw [encodings_isEmpty, hr, hs, he]
+  cases w
+  case W8 | W16 => cases src.inScope <;> rfl
+  all_goals
+    have hb : (Width.W32 == Width.W32) = true ∧ (Width.W32 == Width.W64) = false ∧ (Width.W64 == Width.W64) = true ∧
+        (Width.W64 == Width.W32) = false := ⟨rfl, rfl, rfl, rfl⟩
+    cases d with
+    | low h _ =>
+      rcases src with s | m
+      · cases s with
+        | low s _ =>
+          simp (config := {decide := true}) [blsRows, Place.ofReg, Place.ofRm, regNum, isMem,
+            blsRow_r_isSome, RegOrMem.inScope, RegOrMem.ok, hb]
+      · simp (config := {decide := true}) [blsRows, Place.ofReg, Place.ofRm, regNum, isMem,
+          blsRow_m_isSome, RegOrMem.inScope, RegOrMem.ok, hb]
+
 /-- A `vexRow` with registers in `ModRM.reg` and `ModRM.r/m` and an immediate always encodes. -/
 theorem vexRow_rri_isSome (val : Val) (form : FormName) (vvvv a b : Nat) (bs : List UInt8) (hd : form.digits = []) :
     ((vexRow form vvvv [.reg a false false, .rmReg b false false, .imm bs]).encode val false).isSome = true := by
@@ -3217,6 +3289,30 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
       case sarx d src cnt =>
         exact encodings32_isEmpty _ (.regular .W64 w (.sarx d src cnt)) src.mem? val rfl rfl rfl
           (inScope_of_memInScope32 src) (shiftx_encodable .sarx _ _ _ _ _ _ (.inr (.inr ⟨rfl, rfl⟩)))
+      case andn d v src =>
+        exact encodings32_isEmpty _ (.regular .W64 w (.andn d v src)) src.mem? val rfl rfl rfl
+          (inScope_of_memInScope32 src) (bmi3_encodable .andn _ _ _ _ _ _ rfl rfl rfl)
+      case bextr d src v =>
+        exact encodings32_isEmpty _ (.regular .W64 w (.bextr d src v)) src.mem? val rfl rfl rfl
+          (inScope_of_memInScope32 src) (bmi3_encodable .bextr _ _ _ _ _ _ rfl rfl rfl)
+      case bzhi d src v =>
+        exact encodings32_isEmpty _ (.regular .W64 w (.bzhi d src v)) src.mem? val rfl rfl rfl
+          (inScope_of_memInScope32 src) (bmi3_encodable .bzhi _ _ _ _ _ _ rfl rfl rfl)
+      case pdep d v src =>
+        exact encodings32_isEmpty _ (.regular .W64 w (.pdep d v src)) src.mem? val rfl rfl rfl
+          (inScope_of_memInScope32 src) (bmi3_encodable .pdep _ _ _ _ _ _ rfl rfl rfl)
+      case pext d v src =>
+        exact encodings32_isEmpty _ (.regular .W64 w (.pext d v src)) src.mem? val rfl rfl rfl
+          (inScope_of_memInScope32 src) (bmi3_encodable .pext _ _ _ _ _ _ rfl rfl rfl)
+      case blsi d src =>
+        exact encodings32_isEmpty _ (.regular .W64 w (.blsi d src)) src.mem? val rfl rfl rfl
+          (inScope_of_memInScope32 src) (bls_encodable .blsi _ _ _ _ _ rfl rfl rfl)
+      case blsmsk d src =>
+        exact encodings32_isEmpty _ (.regular .W64 w (.blsmsk d src)) src.mem? val rfl rfl rfl
+          (inScope_of_memInScope32 src) (bls_encodable .blsmsk _ _ _ _ _ rfl rfl rfl)
+      case blsr d src =>
+        exact encodings32_isEmpty _ (.regular .W64 w (.blsr d src)) src.mem? val rfl rfl rfl
+          (inScope_of_memInScope32 src) (bls_encodable .blsr _ _ _ _ _ rfl rfl rfl)
       all_goals rfl
     all_goals try rfl
     cases op
@@ -3239,6 +3335,14 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
     case shlx => exact shiftx_encodable .shlx _ _ _ _ _ _ (.inl ⟨rfl, rfl⟩)
     case shrx => exact shiftx_encodable .shrx _ _ _ _ _ _ (.inr (.inl ⟨rfl, rfl⟩))
     case sarx => exact shiftx_encodable .sarx _ _ _ _ _ _ (.inr (.inr ⟨rfl, rfl⟩))
+    case andn => exact bmi3_encodable .andn _ _ _ _ _ _ rfl rfl rfl
+    case bextr => exact bmi3_encodable .bextr _ _ _ _ _ _ rfl rfl rfl
+    case bzhi => exact bmi3_encodable .bzhi _ _ _ _ _ _ rfl rfl rfl
+    case pdep => exact bmi3_encodable .pdep _ _ _ _ _ _ rfl rfl rfl
+    case pext => exact bmi3_encodable .pext _ _ _ _ _ _ rfl rfl rfl
+    case blsi => exact bls_encodable .blsi _ _ _ _ _ rfl rfl rfl
+    case blsmsk => exact bls_encodable .blsmsk _ _ _ _ _ rfl rfl rfl
+    case blsr => exact bls_encodable .blsr _ _ _ _ _ rfl rfl rfl
     case imul => exact imul_encodable _ _ _ _ _
     case inc => exact un_encodable .inc _ _ _ _ (fun _ => rfl) rfl rfl
     case dec => exact un_encodable .dec _ _ _ _ (fun _ => rfl) rfl rfl

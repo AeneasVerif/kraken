@@ -107,6 +107,9 @@ def _root_.Kraken.X64.Instr.inScope : Instr → Bool
   | .regular .W64 _ (.mulx _ _ src) => src.inScope
   | .regular .W64 _ (.rorx _ src _) | .regular .W64 _ (.shlx _ src _) | .regular .W64 _ (.shrx _ src _)
   | .regular .W64 _ (.sarx _ src _) => src.inScope
+  | .regular .W64 _ (.andn _ _ src) | .regular .W64 _ (.bextr _ src _) | .regular .W64 _ (.blsi _ src)
+  | .regular .W64 _ (.blsmsk _ src) | .regular .W64 _ (.blsr _ src) | .regular .W64 _ (.bzhi _ src _)
+  | .regular .W64 _ (.pdep _ _ src) | .regular .W64 _ (.pext _ _ src) => src.inScope
   | .regular .W64 _ (.imul _ src1 src2) =>
     src1.inScope && (match src2 with | .regOrMem s => s.inScope | .imm _ => true)
   | .regular .W64 _ (.test a b) => a.inScope && (match b with | .regOrMem s => s.inScope | .imm _ => true)
@@ -218,6 +221,9 @@ def _root_.Kraken.X64.Instr.inScope : Instr → Bool
   | .regular .W32 _ (.btc dst src) => memInScope32 (memOf? dst src)
   | .regular .W32 _ (.rorx _ src _) | .regular .W32 _ (.shlx _ src _) | .regular .W32 _ (.shrx _ src _)
   | .regular .W32 _ (.sarx _ src _) => memInScope32 src.mem?
+  | .regular .W32 _ (.andn _ _ src) | .regular .W32 _ (.bextr _ src _) | .regular .W32 _ (.blsi _ src)
+  | .regular .W32 _ (.blsmsk _ src) | .regular .W32 _ (.blsr _ src) | .regular .W32 _ (.bzhi _ src _)
+  | .regular .W32 _ (.pdep _ _ src) | .regular .W32 _ (.pext _ _ src) => memInScope32 src.mem?
   | .avx .W32 _ (.vmovdqu dst src) | .avx .W32 _ (.vmovups dst src) | .avx .W32 _ (.vmovdqu32 dst src)
   | .avx .W32 _ (.vmovdqa32 dst src) => memInScope32 (avxMem? dst src)
   | .avx .W32 _ (.vmovaps dst src) | .avx .W32 _ (.vmovdqa dst src) => memInScope32 (avxMem? dst src)
@@ -396,6 +402,11 @@ def _root_.Kraken.X64.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   -- `shlx`, `shrx`, `sarx` and `rorx` (BMI2) likewise; `rorx`'s immediate is a byte.
   | .regular .W64 w (.shlx _ src _) | .regular .W64 w (.shrx _ src _) | .regular .W64 w (.sarx _ src _) =>
     (w == .W32 || w == .W64) && src.ok val
+  -- The BMI1 and BMI2 bit operations likewise (VEX.W0 and VEX.W1 forms only).
+  | .regular .W64 w (.andn _ _ src) | .regular .W64 w (.bextr _ src _) | .regular .W64 w (.blsi _ src)
+  | .regular .W64 w (.blsmsk _ src) | .regular .W64 w (.blsr _ src) | .regular .W64 w (.bzhi _ src _)
+  | .regular .W64 w (.pdep _ _ src) | .regular .W64 w (.pext _ _ src) =>
+    (w == .W32 || w == .W64) && src.ok val
   | .regular .W64 w (.rorx _ src c) => (w == .W32 || w == .W64) && src.ok val && imm8Ok val c
   -- Two- and three-operand `imul` have no 8-bit form, so no `ah`..`dh` and no REX conflict. The
   -- destination is a register, the first source too with two operands, and a third is an immediate.
@@ -513,6 +524,10 @@ def _root_.Kraken.X64.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   | .regular .W32 w (.adcx _ src) | .regular .W32 w (.adox _ src) => (w == .W32 || w == .W64) && src.ok val
   | .regular .W32 w (.mulx _ _ src) => (w == .W32 || w == .W64) && src.ok val
   | .regular .W32 w (.shlx _ src _) | .regular .W32 w (.shrx _ src _) | .regular .W32 w (.sarx _ src _) =>
+    (w == .W32 || w == .W64) && src.ok val
+  | .regular .W32 w (.andn _ _ src) | .regular .W32 w (.bextr _ src _) | .regular .W32 w (.blsi _ src)
+  | .regular .W32 w (.blsmsk _ src) | .regular .W32 w (.blsr _ src) | .regular .W32 w (.bzhi _ src _)
+  | .regular .W32 w (.pdep _ _ src) | .regular .W32 w (.pext _ _ src) =>
     (w == .W32 || w == .W64) && src.ok val
   | .regular .W32 w (.rorx _ src c) => (w == .W32 || w == .W64) && src.ok val && imm8Ok val c
   | .regular .W32 w (.push (.regOrMem src)) | .regular .W32 w (.pop src) => (w == .W64 || w == .W16) && src.ok val

@@ -178,6 +178,9 @@ be deterministic, Kraken keeps the value undefined. It promises no more than the
     (`67`); `rep` at a 32-bit one is tested only, and listed in `Instr.excluded` (GAP-14,
     kraken#252). `rep32_matches_ecx`
     (`Proofs/String.lean`) proves that case wherever `ECX` is nonzero, as a standalone theorem.
+  - `andn`, `bextr`, `blsi`, `blsmsk`, `blsr`, `bzhi`, `pdep`, `pext` (`.tested`, kraken#408):
+    encoded and differentially tested at 32 and 64 bits, with register and memory sources, at
+    both address sizes; listed in `Instr.excluded` until their proofs exist.
   - `xchg` (`.partial`): between registers only; with a memory operand it locks implicitly, and
     the spec's locked access is not connected to Kraken's `rmw` effect (GAP-3).
   - The packed shifts `psll`, `psrl`, `vpsll`, `vpsrl` (`.proved`, kraken#350) at byte lanes, and

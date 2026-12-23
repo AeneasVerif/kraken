@@ -1957,6 +1957,7 @@ theorem rows_ok64_regular (w : Width) (op : Operation w) (val : Val) (hi : op.ve
   case movs rep => exact string_rows_ok true rep w
   case stos rep => exact string_rows_ok false rep w
   case mulx | rorx | shlx | shrx | sarx => cases hi
+  case andn | bextr | blsi | blsmsk | blsr | bzhi | pdep | pext => cases hi
   case loop => exact loop_rows_ok _ _
   case bt => exact bt_rows_ok .bt _ _ _ _
   case bts => exact bt_rows_ok .bts _ _ _ _
@@ -2092,6 +2093,7 @@ theorem rows_ok32 (i : Instr) (val : Val) (hi : i.addr64 = false) (hl : i.legacy
     case btr dst src => exact rows32_ok _ _ (rows_ok64_regular w (.btr dst src) val rfl)
     case btc dst src => exact rows32_ok _ _ (rows_ok64_regular w (.btc dst src) val rfl)
     case mulx | rorx | shlx | shrx | sarx => simp [Instr.legacy, Operation.vex] at hl
+    case andn | bextr | blsi | blsmsk | blsr | bzhi | pdep | pext => simp [Instr.legacy, Operation.vex] at hl
     all_goals intro r hr; cases hr
   case avx.W32 =>
     cases op

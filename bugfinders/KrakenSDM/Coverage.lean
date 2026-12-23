@@ -142,7 +142,12 @@ def opCoverage : List (Name × Coverage) :=
    (`bt, .proved), (`bts, .proved), (`btr, .proved),
    -- `xchg`: between registers; with a memory operand it locks implicitly, out of scope (GAP-3).
    (`btc, .proved), (`xchg, .partial), (`rorx, .proved), (`shlx, .proved),
-   (`shrx, .proved), (`sarx, .proved), (`cld, .proved),
+   (`shrx, .proved), (`sarx, .proved),
+   -- kraken#408 (BMI1, BMI2): encoded and differentially tested at 32 and 64 bits; proofs pending,
+   -- so every shape is in `Instr.excluded`.
+   (`andn, .tested), (`bextr, .tested), (`blsi, .tested), (`blsmsk, .tested), (`blsr, .tested),
+   (`bzhi, .tested), (`pdep, .tested), (`pext, .tested),
+   (`cld, .proved),
    (`std, .proved), (`jcc, .proved),
    -- `jrcxz` (kraken#255): `JRCXZ_RELBRb` (`E3 cb`) and, at a 32-bit address size,
    -- `JECXZ_RELBRb_1` (`67 E3 cb`). `jcxz` (16-bit address size) has no 64-bit-mode encoding.

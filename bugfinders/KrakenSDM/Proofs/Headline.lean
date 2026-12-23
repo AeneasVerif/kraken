@@ -254,6 +254,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       case tzcnt _ src | lzcnt _ src | popcnt _ src | bsr _ src | bsf _ src => exact scope_of h
       case bt | bts | btr | btc => exact scope_of h
       case rorx | shlx | shrx | sarx => exact scope_of h
+      case andn | bextr | blsi | blsmsk | blsr | bzhi | pdep | pext => exact absurd hx.symm Bool.false_ne_true
       case jrcxz => rfl
       case loop => rfl
       all_goals exact absurd h Bool.false_ne_true
@@ -285,6 +286,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
     case adcx | adox | mulx => exact width_of h
     case shlx | shrx | sarx => exact width_of h
     case rorx => exact width₃_of h
+    case andn | bextr | blsi | blsmsk | blsr | bzhi | pdep | pext => exact absurd hx.symm Bool.false_ne_true
     case cmovcc | lea => exact width₃_of h
     case shld | shrd => exact width₄_of h
     case imul dst src1 src2 => exact imulShape_of w dst src1 src2 val (by rwa [isEncodable_imul] at h)
