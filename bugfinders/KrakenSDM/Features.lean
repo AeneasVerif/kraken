@@ -54,7 +54,7 @@ def _root_.Kraken.X64.AvxOperation.features {w} : AvxOperation w → Features
   | .punpckl .. | .punpckh .. => {}
   | .sha256rnds2 .. | .sha256msg1 .. | .sha256msg2 .. => { sha := true }
   | .vmovups .. | .vmovaps .. | .vmovdqa .. | .vmovdqu .. | .vmovIn .. | .vmovOut .. | .vmovq .. | .vzeroupper | .vmovdqu32 ..
-  | .vmovdqa32 .. | .vpadd .. | .vpror .. | .vpsrl .. | .vpternlogd .. | .vpshufb .. | .vshufps ..
+  | .vmovdqa32 .. | .vpadd .. | .vpror .. | .vpsrl .. | .vpternlog .. | .vpshufb .. | .vshufps ..
   | .vpermi2 .. | .vinserti64x4 .. | .vpsll .. => { avx512 := true }
   | .vpand .. | .vpandn .. | .vpor .. | .vpxor .. => { avx512 := true }
   -- As every VEX or EVEX instruction; the spec's forms raise on no `CPUID` feature (AVX2, AVX512BW

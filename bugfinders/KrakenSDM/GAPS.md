@@ -61,14 +61,18 @@ The other way round, Kraken instructions whose spec forms are not connected yet:
 - `prefetch` ([kraken#336](https://github.com/AeneasVerif/kraken/pull/336)): `PREFETCHh`
   (`0F 18 /0`–`/3`) is not translated yet, so `Encode.lean` has no row for it, `MatchesSDM` is
   vacuous, and `opCoverage` lists it as `.unmapped`.
+- `vpternlog` at quadword lanes (`vpternlogq`): `generate.py` leaves its forms out (`EVEX_FORMS`),
+  so `Encode.lean` has no row for it, `MatchesSDM` is vacuous, and `avxCoverage` lists `vpternlog`
+  as `.partial` (`AvxOperation.unmapped`).
 
 Shapes that Kraken's AST can express and that have no encoding, so there is nothing to connect:
 
-- Byte lanes of the packed shifts (`psll .W8`, `psrl .W8`, `vpsll .W8`, `vpsrl .W8`) and `vpror` at
-  byte and word lanes (`vpror .W8`, `vpror .W16`) have no encoding (outside `Instr.inScope`).
+- Byte lanes of the packed shifts (`psll .W8`, `psrl .W8`, `vpsll .W8`, `vpsrl .W8`), and `vpror`
+  and `vpternlog` at byte and word lanes (`vpror .W8`, `vpror .W16`, `vpternlog .W8`,
+  `vpternlog .W16`), have no encoding (outside `Instr.inScope`).
   Kraken's AST can express them, though its parser rejects their mnemonics (`psllb`, `psrlb`,
-  `vpsllb`, `vpsrlb`, `vprorb`, `vprorw`).
-  `vprorb`/`vprorw` exist in no ISA, and the spec's byte shifts (`VPSLLB`/`VPSRLB`, AVX10.2's
+  `vpsllb`, `vpsrlb`, `vprorb`, `vprorw`, `vpternlogb`, `vpternlogw`).
+  `vprorb`/`vprorw` and `vpternlogb`/`vpternlogw` exist in no ISA, and the spec's byte shifts (`VPSLLB`/`VPSRLB`, AVX10.2's
   `AVX10_BYTESHIFT`, EVEX only) are not assembled by the toolchain (GNU as 2.47: "no such
   instruction"), so they are not translated (`generate.EVEX_FORMS`).
 - `vperm2i128` at an operation width other than ymm, which Kraken's parser never produces and GNU as

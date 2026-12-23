@@ -2168,12 +2168,12 @@ theorem vmovdqa32_encodable (aw : AvxWidth) (dst : AvxDst aw) (src : AvxRegOrMem
     (fun aw => by cases aw <;> exact ⟨rfl, rfl, rfl, rfl⟩)
 
 theorem vpternlogd_encodable (aw : AvxWidth) (dst : AvxDst aw) (a b : AvxRegOrMem aw) (c : ConstExpr) (val : Val) :
-    (encodings (.avx .W64 aw (.vpternlogd dst a b c)) val).isEmpty =
-      !((Instr.avx .W64 aw (.vpternlogd dst a b c)).inScope &&
-        (Instr.avx .W64 aw (.vpternlogd dst a b c)).isEncodable val) := by
-  rw [encodings_isEmpty, show rows (.avx .W64 aw (.vpternlogd dst a b c)) val = vpternlogdRows val aw dst a b c from rfl,
-    show (Instr.avx .W64 aw (.vpternlogd dst a b c)).inScope = (dst.inScope && a.inScope && b.inScope) from rfl,
-    show (Instr.avx .W64 aw (.vpternlogd dst a b c)).isEncodable val = vpternlogdOk val aw dst a b c by
+    (encodings (.avx .W64 aw (.vpternlog .W32 dst a b c)) val).isEmpty =
+      !((Instr.avx .W64 aw (.vpternlog .W32 dst a b c)).inScope &&
+        (Instr.avx .W64 aw (.vpternlog .W32 dst a b c)).isEncodable val) := by
+  rw [encodings_isEmpty, show rows (.avx .W64 aw (.vpternlog .W32 dst a b c)) val = vpternlogdRows val aw dst a b c from rfl,
+    show (Instr.avx .W64 aw (.vpternlog .W32 dst a b c)).inScope = (dst.inScope && a.inScope && b.inScope) from rfl,
+    show (Instr.avx .W64 aw (.vpternlog .W32 dst a b c)).isEncodable val = vpternlogdOk val aw dst a b c by
       cases aw <;> rfl]
   have hi := imm8Place_isSome val c
   rcases dst with d | md
@@ -3457,7 +3457,7 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
       case sha256rnds2 => exact sha256rnds2_encodable _ _ _ _
       case vmovdqu32 => exact vmovdqu32_encodable _ _ _ _
       case vmovdqa32 => exact vmovdqa32_encodable _ _ _ _
-      case vpternlogd => exact vpternlogd_encodable _ _ _ _ _ _
+      case vpternlog n _ _ _ _ => cases n <;> first | exact vpternlogd_encodable _ _ _ _ _ _ | rfl
       case vpshufb => exact vpshufb_encodable _ _ _ _ _
       case vshufps => exact vshufps_encodable _ _ _ _ _ _
       case vpermi2 n _ _ _ =>
@@ -3636,9 +3636,12 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
         exact encodings32_isEmpty _ (.avx .W64 w (.vpxor dst a b)) (avxMem3? dst a b) val rfl rfl
           (by cases w <;> rfl) (inScope_of_avxMem3 dst a b)
           (vex3_encodable _ Vex3Forms.vpxor_ok w dst a b val _ rfl rfl (by cases w <;> rfl))
-      case vpternlogd dst a b c =>
-        exact encodings32_isEmpty _ (.avx .W64 w (.vpternlogd dst a b c)) (avxMem3? dst a b) val rfl rfl
-          (by cases w <;> rfl) (inScope_of_avxMem3 dst a b) (vpternlogd_encodable _ _ _ _ _ _)
+      case vpternlog n dst a b c =>
+        cases n
+        case W32 =>
+          exact encodings32_isEmpty _ (.avx .W64 w (.vpternlog .W32 dst a b c)) (avxMem3? dst a b) val rfl rfl
+            (by cases w <;> rfl) (inScope_of_avxMem3 dst a b) (vpternlogd_encodable _ _ _ _ _ _)
+        all_goals rfl
       case vpshufb dst a b =>
         exact encodings32_isEmpty _ (.avx .W64 w (.vpshufb dst a b)) (avxMem3? dst a b) val rfl rfl
           (by cases w <;> rfl) (inScope_of_avxMem3 dst a b) (vpshufb_encodable _ _ _ _ _)

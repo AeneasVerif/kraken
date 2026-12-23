@@ -1840,7 +1840,7 @@ def relTo (l : Label) : ConstExpr := .sub (.label l) .after_current_instruction
 encoding: its rows are `vexRow`s. -/
 def _root_.Kraken.X64.AvxOperation.vex {w} : AvxOperation w → Bool
   | .vmovups .. | .vmovdqu .. | .vmovIn .. | .vmovOut .. | .vmovq .. | .vzeroupper | .vmovdqu32 ..
-  | .vmovdqa32 .. | .vpadd .. | .vpror .. | .vpsrl .. | .vpternlogd .. | .vmovaps .. | .vmovdqa ..
+  | .vmovdqa32 .. | .vpadd .. | .vpror .. | .vpsrl .. | .vpternlog .. | .vmovaps .. | .vmovdqa ..
   | .vpshufb .. | .vshufps .. | .vpermi2 .. | .vinserti64x4 .. | .vpsll .. | .vpand .. | .vpandn ..
   | .vpor .. | .vpxor .. | .vpunpckl .. | .vpunpckh .. | .vperm2i128 .. | .vpcmpeq .. | .vperm ..
   | .vpclmulqdq .. => true
@@ -2541,7 +2541,7 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .avx .W64 _ .vzeroupper => [vexRow .VZEROUPPER 0 []]
   | .avx .W64 aw (.vmovdqu32 dst src) => EvexMov.rows EvexMov.vmovdqu32 aw dst src
   | .avx .W64 aw (.vmovdqa32 dst src) => EvexMov.rows EvexMov.vmovdqa32 aw dst src
-  | .avx .W64 aw (.vpternlogd dst a b c) => vpternlogdRows val aw dst a b c
+  | .avx .W64 aw (.vpternlog .W32 dst a b c) => vpternlogdRows val aw dst a b c
   | .avx .W64 aw (.vpror n dst src c) => vprorRows val n aw dst src c
   | .avx .W64 aw (.vpshufb dst a b) => avx3Rows .vpshufb [] aw dst a b
   | .avx .W64 aw (.vshufps dst a b c) => vshufpsRows val aw dst a b c
@@ -2602,7 +2602,7 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .avx .W32 aw (.pshufd dst src c) =>
     rows32 (avxMem? dst src) (sseImmRows .PSHUFD_XMMdq_XMMdq_IMMb .PSHUFD_XMMdq_MEMdq_IMMb val aw dst src c)
   | .avx .W32 aw (.vpadd n dst a b) => rows32 (avxMem3? dst a b) (vpaddRows n aw dst a b)
-  | .avx .W32 aw (.vpternlogd dst a b c) => rows32 (avxMem3? dst a b) (vpternlogdRows val aw dst a b c)
+  | .avx .W32 aw (.vpternlog .W32 dst a b c) => rows32 (avxMem3? dst a b) (vpternlogdRows val aw dst a b c)
   | .avx .W32 aw (.vpror n dst src c) => rows32 (avxMem? dst src) (vprorRows val n aw dst src c)
   | .avx .W32 aw (.vpshufb dst a b) => rows32 (avxMem3? dst a b) (avx3Rows .vpshufb [] aw dst a b)
   | .avx .W32 aw (.vshufps dst a b c) => rows32 (avxMem3? dst a b) (vshufpsRows val aw dst a b c)

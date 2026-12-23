@@ -1076,7 +1076,7 @@ match i with
     src.interp s p (fun a s =>
       let count := ((imm.interp! p).toBitVec.take 8).toNat % n.bits
       s.setAvx dst (a.mapLanes n.toLaneWidth (·.rotateRight count)) p next)
-  | .vpternlogd dst src2 src3 imm =>
+  | .vpternlog _ dst src2 src3 imm =>
     src3.interp s p (fun c s =>
     src2.interp s p (fun b s =>
     dst.interp s p (fun a s =>
