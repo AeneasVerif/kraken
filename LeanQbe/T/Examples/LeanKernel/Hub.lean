@@ -948,6 +948,7 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2AccelTcSafeWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireGates
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireInd
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireIndBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireIndFin3
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2DriverWpDeclStep
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2DriverWpLoop
