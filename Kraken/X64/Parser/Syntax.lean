@@ -130,6 +130,19 @@ syntax "❰" term "❱" : x64_avx_reg_name
 declare_syntax_cat x64_avx_reg
 syntax "%" noWs x64_avx_reg_name : x64_avx_reg
 
+/-- X64 opmask register name (`k0`..`k7`). -/
+declare_syntax_cat x64_kreg_name (behavior := both)
+
+declare_affixes k_indices
+  | "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7"
+
+/-- AVX-512 opmask register. -/
+syntax_affixed (suffixes := k_indices) "k" : x64_kreg_name
+
+/-- X64 opmask register operand (`%k0`..`%k7`). -/
+declare_syntax_cat x64_kreg
+syntax "%" noWs x64_kreg_name : x64_kreg
+
 /-- X64 immediate operand (`$42`, `$-1`, `$sym`, `$sym+8`). -/
 declare_syntax_cat x64_imm
 syntax "$" x64_const : x64_imm
@@ -167,11 +180,34 @@ syntax x64_reg_or_mem : x64_target
 syntax "*" x64_reg_or_mem : x64_target
 syntax "❰" term "❱" : x64_target
 
-/-- X64 AVX instruction operand (AVX register or memory). -/
+/-- AVX-512 embedded broadcast factor (`to2`, `to4`, `to8`, `to16`), after `1` in `{1toN}`. -/
+declare_syntax_cat x64_avx_bcst_to (behavior := both)
+syntax &"to2"  : x64_avx_bcst_to
+syntax &"to4"  : x64_avx_bcst_to
+syntax &"to8"  : x64_avx_bcst_to
+syntax &"to16" : x64_avx_bcst_to
+
+/-- AVX-512 embedded broadcast decorator on a memory source operand (`{1to2}`..`{1to16}`). -/
+declare_syntax_cat x64_avx_bcst
+syntax atomic("{" num) noWs x64_avx_bcst_to "}" : x64_avx_bcst
+
+/-- X64 AVX instruction operand (AVX register, memory, or broadcast memory). -/
 declare_syntax_cat x64_avx_operand
 syntax x64_avx_reg : x64_avx_operand
 syntax x64_mem     : x64_avx_operand
+syntax withPosition(x64_mem lineEq x64_avx_bcst) : x64_avx_operand
 syntax "❰" term "❱" : x64_avx_operand
+
+/-- AVX-512 writemask on a destination operand: merging (`{%k1}`) or zeroing (`{%k1}{z}`). -/
+declare_syntax_cat x64_avx_mask
+syntax "{" x64_kreg "}" : x64_avx_mask
+syntax "{" x64_kreg "}" "{" &"z" "}" : x64_avx_mask
+
+/-- X64 opmask move operand: an opmask register, a general-purpose register, or memory. -/
+declare_syntax_cat x64_koperand
+syntax x64_kreg : x64_koperand
+syntax x64_reg  : x64_koperand
+syntax x64_mem  : x64_koperand
 
 /-- X64 packed shift count operand (`$imm`, or an xmm register or memory). -/
 declare_syntax_cat x64_avx_shift_count
@@ -251,6 +287,9 @@ declare_affixes avx_dqu extends avx_dqa
 declare_affixes avx_dq
   | /-- 32-bit doubleword elements. -/                                    "d"
   | /-- 64-bit quadword elements. -/                                      "q"
+
+declare_affixes avx_dq_opt extends avx_dq
+  | /-- Default packed integer bitwise operation (VEX). -/                ""
 
 declare_affixes avx_wdq extends avx_dq
   | /-- 16-bit word elements. -/                                          "w"
@@ -473,13 +512,13 @@ declare_syntax_cat x64_avx3_op (behavior := both)
 /-- Packed shuffle bytes, within each 16-byte block. -/
 syntax &"vpshufb" : x64_avx3_op
 /-- Bitwise AND. -/
-syntax &"vpand" : x64_avx3_op
+syntax_affixed (suffixes := avx_dq_opt) "vpand" : x64_avx3_op
 /-- Bitwise AND of the complement of the first source with the second. -/
-syntax &"vpandn" : x64_avx3_op
+syntax_affixed (suffixes := avx_dq_opt) "vpandn" : x64_avx3_op
 /-- Bitwise OR. -/
-syntax &"vpor" : x64_avx3_op
+syntax_affixed (suffixes := avx_dq_opt) "vpor" : x64_avx3_op
 /-- Bitwise XOR. -/
-syntax &"vpxor" : x64_avx3_op
+syntax_affixed (suffixes := avx_dq_opt) "vpxor" : x64_avx3_op
 
 /-- AVX 3-operand vector instruction mnemonics taking an 8-bit immediate (`$imm, src2, src1, dst`). -/
 declare_syntax_cat x64_avx3_imm_op (behavior := both)
@@ -491,6 +530,11 @@ syntax &"vinserti64x4" : x64_avx3_imm_op
 syntax &"vperm2i128" : x64_avx3_imm_op
 /-- Carry-less multiplication of one quadword of each source, within each 16-byte block. -/
 syntax &"vpclmulqdq" : x64_avx3_imm_op
+
+/-- Opmask move (`kmov*`) mnemonics. -/
+declare_syntax_cat x64_kmov_op (behavior := both)
+/-- Move to or from an opmask register (AVX-512). -/
+syntax_affixed (suffixes := avx_bwdq) "kmov" : x64_kmov_op
 
 /-- Legacy SSE2 32/64-bit transfer mnemonics (`movd`, `movq`). -/
 declare_syntax_cat x64_mov_gp_op (behavior := both)
@@ -640,24 +684,25 @@ syntax withPosition(&"movsx" ppSpace lineEq x64_reg ", " lineEq x64_reg) : x64_i
 syntax withPosition(&"movzx" ppSpace lineEq x64_reg ", " lineEq x64_reg) : x64_instr
 syntax withPosition(x64_ext_mov_op ppSpace lineEq x64_operand ", " lineEq x64_reg) : x64_instr
 syntax withPosition(x64_lea_op ppSpace lineEq x64_mem ", " lineEq x64_reg) : x64_instr
-syntax withPosition(x64_avx_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
+syntax withPosition(x64_avx_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand (lineEq x64_avx_mask)?) : x64_instr
 syntax withPosition(&"sha256rnds2" ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(&"sha256rnds2" ppSpace lineEq x64_avx_reg ", "  x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
-syntax withPosition(x64_avx3_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
+syntax withPosition(x64_avx3_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand (lineEq x64_avx_mask)?) : x64_instr
 syntax withPosition(x64_avx_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx_lane_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
-syntax withPosition(x64_avx3_lane_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
-syntax withPosition(x64_avx_lane_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
+syntax withPosition(x64_avx3_lane_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand (lineEq x64_avx_mask)?) : x64_instr
+syntax withPosition(x64_avx_lane_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand (lineEq x64_avx_mask)?) : x64_instr
 syntax withPosition(x64_sse_shift_op ppSpace lineEq x64_avx_shift_count ", " lineEq x64_avx_operand) : x64_instr
-syntax withPosition(x64_avx_shift_op ppSpace lineEq x64_avx_shift_count ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
-syntax withPosition(x64_avx3_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
-syntax withPosition(x64_avx3_lane_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
+syntax withPosition(x64_avx_shift_op ppSpace lineEq x64_avx_shift_count ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand (lineEq x64_avx_mask)?) : x64_instr
+syntax withPosition(x64_avx3_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand (lineEq x64_avx_mask)?) : x64_instr
+syntax withPosition(x64_avx3_lane_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand (lineEq x64_avx_mask)?) : x64_instr
 syntax (priority := low) withPosition(x64_mov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_operand) : x64_instr
 syntax (priority := low) withPosition(x64_mov_gp_op ppSpace lineEq x64_operand ", " lineEq x64_avx_reg) : x64_instr
 syntax (priority := low) withPosition(x64_vmov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_avx_reg) : x64_instr
 syntax withPosition(x64_vmov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_operand) : x64_instr
 syntax withPosition(x64_vmov_gp_op ppSpace lineEq x64_operand ", " lineEq x64_avx_reg) : x64_instr
 syntax &"vzeroupper" : x64_instr
+syntax withPosition(x64_kmov_op ppSpace lineEq x64_koperand ", " lineEq x64_koperand) : x64_instr
 syntax withPosition(x64_xchg_op ppSpace lineEq x64_operand ", " lineEq x64_operand) : x64_instr
 syntax withPosition(x64_rorx_op ppSpace lineEq x64_operand ", " lineEq x64_operand ", " lineEq x64_reg) : x64_instr
 syntax withPosition(x64_reg_rm_reg_op ppSpace lineEq x64_reg ", " lineEq x64_operand ", " lineEq x64_reg) : x64_instr

@@ -19,7 +19,7 @@ def RegOrMem.usedLabels {w} : RegOrMem w → List Label
 
 def AvxRegOrMem.usedLabels {w} : AvxRegOrMem w → List Label
   | .avx _ => []
-  | .mem a => a.usedLabels
+  | .mem a | .bcst _ a => a.usedLabels
 
 def Operand.usedLabels {w} : Operand w → List Label
   | .regOrMem o => o.usedLabels
@@ -32,6 +32,10 @@ def ShiftCountExpr.usedLabels : ShiftCountExpr → List Label
 def AvxShiftCount.usedLabels : AvxShiftCount → List Label
   | .regOrMem o => o.usedLabels
   | .imm8 c => c.usedLabels
+
+def KOperand.usedLabels : KOperand → List Label
+  | .k _ | .reg _ => []
+  | .mem a => a.usedLabels
 
 def RelRegOrMem.usedLabels : RelRegOrMem → List Label
   | .rel c => c.usedLabels
@@ -55,27 +59,29 @@ def Operation.usedLabels {w} : Operation w → List Label
   | .lea _ a | .prefetch _ a => a.usedLabels
   | .shl d c | .shr d c | .sar d c | .rol d c | .ror d c | .rcl d c | .rcr d c
   | .shld d _ c | .shrd d _ c => d.usedLabels ++ c.usedLabels
+  | .kmov d m => d.usedLabels ++ m.usedLabels
   | .jcc _ l | .jrcxz l | .loop _ l => [l]
   | .jmp t | .call t => t.usedLabels
   | .movs _ | .stos _ | .cbw | .cwd | .bswap _ | .cld | .std | .ret | .nop => []
 
 def AvxOperation.usedLabels {w} : AvxOperation w → List Label
-  | .movups d m | .vmovups d m | .movaps d m | .vmovaps d m | .vmovdqa d m | .subps d m | .addps d m | .movdqu d m
+  | .movups d m | .vmovups d m _ | .movaps d m | .vmovaps d m _ | .vmovdqa d m _ _ | .subps d m | .addps d m
+  | .movdqu d m
   | .movdqa d m | .padd _ d m | .pcmpeq _ d m | .pshufb d m | .pand d m | .pandn d m | .por d m | .pxor d m
   | .punpckl _ d m | .punpckh _ d m
-  | .vmovdqu d m | .sha256rnds2 d m | .sha256msg1 d m
-  | .sha256msg2 d m | .vmovdqu32 d m | .vmovdqa32 d m => d.usedLabels ++ m.usedLabels
-  | .pshufd d m i | .palignr d m i | .pblendw d m i | .pclmulqdq d m i | .vpror _ d m i =>
+  | .vmovdqu d m _ _ | .sha256rnds2 d m | .sha256msg1 d m
+  | .sha256msg2 d m => d.usedLabels ++ m.usedLabels
+  | .pshufd d m i | .palignr d m i | .pblendw d m i | .pclmulqdq d m i | .vpror _ d m i _ =>
     d.usedLabels ++ m.usedLabels ++ i.usedLabels
-  | .vpadd _ d m₁ m₂ | .vpcmpeq _ d m₁ m₂ | .vperm _ d m₁ m₂ | .vpshufb d m₁ m₂ | .vpermi2 _ d m₁ m₂
-  | .vpand d m₁ m₂ | .vpandn d m₁ m₂ | .vpor d m₁ m₂ | .vpxor d m₁ m₂
-  | .vpunpckl _ d m₁ m₂ | .vpunpckh _ d m₁ m₂ =>
+  | .vpadd _ d m₁ m₂ _ | .vpcmpeq _ d m₁ m₂ | .vperm _ d m₁ m₂ _ | .vpshufb d m₁ m₂ _ | .vpermi2 _ d m₁ m₂ _
+  | .vpand d m₁ m₂ _ _ | .vpandn d m₁ m₂ _ _ | .vpor d m₁ m₂ _ _ | .vpxor d m₁ m₂ _ _
+  | .vpunpckl _ d m₁ m₂ _ | .vpunpckh _ d m₁ m₂ _ =>
     d.usedLabels ++ m₁.usedLabels ++ m₂.usedLabels
-  | .vpternlog _ d m₁ m₂ i | .vshufps d m₁ m₂ i | .vinserti64x4 d m₁ m₂ i | .vperm2i128 d m₁ m₂ i
+  | .vpternlog _ d m₁ m₂ i _ | .vshufps d m₁ m₂ i _ | .vinserti64x4 d m₁ m₂ i _ | .vperm2i128 d m₁ m₂ i
   | .vpclmulqdq d m₁ m₂ i =>
     d.usedLabels ++ m₁.usedLabels ++ m₂.usedLabels ++ i.usedLabels
   | .psll _ d c | .psrl _ d c => d.usedLabels ++ c.usedLabels
-  | .vpsll _ d m c | .vpsrl _ d m c => d.usedLabels ++ m.usedLabels ++ c.usedLabels
+  | .vpsll _ d m c _ | .vpsrl _ d m c _ => d.usedLabels ++ m.usedLabels ++ c.usedLabels
   | .movToAvx _ _ m | .vmovIn _ _ m => m.usedLabels
   | .movFromAvx _ d _ | .vmovOut _ d _ => d.usedLabels
   | .vmovq _ _ | .vzeroupper => []

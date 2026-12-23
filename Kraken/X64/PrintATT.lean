@@ -52,6 +52,7 @@ def rm {w} (aw : Width) : RegOrMem w → String
 def avxRm {w} (aw : Width) : AvxRegOrMem w → String
   | .avx r => avxReg r
   | .mem a => addr aw a
+  | .bcst laneW a => s!"{addr aw a}\{1to{w.bits / laneW.bits}}"
 
 def operand {w} (aw : Width) : Operand w → String
   | .regOrMem x => rm aw x
@@ -61,9 +62,20 @@ def count : ShiftCountExpr → String
   | .cl => "%cl"
   | .imm8 e => "$" ++ const e
 
+/-- The writemask suffix of a destination operand: empty, `{%k1}`, or `{%k1}{z}`. -/
+def avxMask : AvxMask → String
+  | .none => ""
+  | .merge k => s!"\{%{k}}"
+  | .zero k => s!"\{%{k}}\{z}"
+
 def avxCount (aw : Width) : AvxShiftCount → String
   | .regOrMem x => avxRm aw x
   | .imm8 e => "$" ++ const e
+
+def kOperand (aw w : Width) : KOperand → String
+  | .k r => s!"%{r}"
+  | .reg r => reg (kmovReg w r)
+  | .mem a => addr aw a
 
 def target (aw : Width) : RelRegOrMem → String
   | .rel (.sub e .after_current_instruction) => const e
@@ -158,15 +170,17 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
   | .ret => "ret"
   | .nop => "nop"
   | .prefetch h a => s!"prefetch{h} {addr aw a}"
+  | .kmov d x => s!"kmov{laneSuffix w} {kOperand aw w x}, {kOperand aw w d}"
 
 def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   let two (mn : String) {w} (d x : AvxRegOrMem w) := s!"{mn} {avxRm aw x}, {avxRm aw d}"
   match op with
   | .movups d x => two "movups" d x
-  | .vmovups d x => two "vmovups" d x
+  | .vmovups d x m => two "vmovups" d x ++ avxMask m
   | .movaps d x => two "movaps" d x
-  | .vmovaps d x => two "vmovaps" d x
-  | .vmovdqa d x => two "vmovdqa" d x
+  | .vmovaps d x m => two "vmovaps" d x ++ avxMask m
+  | .vmovdqa d x l m =>
+    two (match l with | some n => s!"vmovdqa{n.bits}" | none => "vmovdqa") d x ++ avxMask m
   | .subps d x => two "subps" d x
   | .addps d x => two "addps" d x
   | .movdqu d x => two "movdqu" d x
@@ -187,7 +201,8 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .pshufd d x i => s!"pshufd ${const i}, {avxRm aw x}, {avxRm aw d}"
   | .palignr d x i => s!"palignr ${const i}, {avxRm aw x}, {avxRm aw d}"
   | .pblendw d x i => s!"pblendw ${const i}, {avxRm aw x}, {avxRm aw d}"
-  | .vmovdqu d x => two "vmovdqu" d x
+  | .vmovdqu d x l m =>
+    two (match l with | some n => s!"vmovdqu{n.bits}" | none => "vmovdqu") d x ++ avxMask m
   | .vmovIn n d x => s!"{vmovName n} {rm aw x}, {avxReg d}"
   | .vmovOut n d x => s!"{vmovName n} {avxReg x}, {rm aw d}"
   | .vmovq d x => s!"vmovq {avxReg x}, {avxReg d}"
@@ -195,25 +210,23 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .sha256rnds2 d x => s!"sha256rnds2 %xmm0, {avxRm aw x}, {avxRm aw d}"
   | .sha256msg1 d x => two "sha256msg1" d x
   | .sha256msg2 d x => two "sha256msg2" d x
-  | .vmovdqu32 d x => two "vmovdqu32" d x
-  | .vmovdqa32 d x => two "vmovdqa32" d x
-  | .vpadd n d a b => s!"vpadd{laneSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vpadd n d a b m => s!"vpadd{laneSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}{avxMask m}"
   | .vpcmpeq n d a b => s!"vpcmpeq{laneSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
-  | .vperm n d a b => s!"vperm{laneSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
-  | .vpror n d x i => s!"vpror{laneSuffix n} ${const i}, {avxRm aw x}, {avxRm aw d}"
-  | .vpternlog n d b c i => s!"vpternlog{laneSuffix n} ${const i}, {avxRm aw c}, {avxRm aw b}, {avxRm aw d}"
-  | .vpshufb d a b => s!"vpshufb {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
-  | .vshufps d a b i => s!"vshufps ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
-  | .vpermi2 n d a b => s!"vpermi2{laneSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
-  | .vinserti64x4 d a b i => s!"vinserti64x4 ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
-  | .vpsll n d x c => s!"vpsll{laneSuffix n} {avxCount aw c}, {avxRm aw x}, {avxRm aw d}"
-  | .vpsrl n d x c => s!"vpsrl{laneSuffix n} {avxCount aw c}, {avxRm aw x}, {avxRm aw d}"
-  | .vpand d a b => s!"vpand {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
-  | .vpandn d a b => s!"vpandn {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
-  | .vpor d a b => s!"vpor {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
-  | .vpxor d a b => s!"vpxor {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
-  | .vpunpckl n d a b => s!"vpunpckl{unpackSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
-  | .vpunpckh n d a b => s!"vpunpckh{unpackSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vperm n d a b m => s!"vperm{laneSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}{avxMask m}"
+  | .vpror n d x i m => s!"vpror{laneSuffix n} ${const i}, {avxRm aw x}, {avxRm aw d}{avxMask m}"
+  | .vpternlog n d b c i m => s!"vpternlog{laneSuffix n} ${const i}, {avxRm aw c}, {avxRm aw b}, {avxRm aw d}{avxMask m}"
+  | .vpshufb d a b m => s!"vpshufb {avxRm aw b}, {avxRm aw a}, {avxRm aw d}{avxMask m}"
+  | .vshufps d a b i m => s!"vshufps ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}{avxMask m}"
+  | .vpermi2 n d a b m => s!"vpermi2{laneSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}{avxMask m}"
+  | .vinserti64x4 d a b i m => s!"vinserti64x4 ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}{avxMask m}"
+  | .vpsll n d x c m => s!"vpsll{laneSuffix n} {avxCount aw c}, {avxRm aw x}, {avxRm aw d}{avxMask m}"
+  | .vpsrl n d x c m => s!"vpsrl{laneSuffix n} {avxCount aw c}, {avxRm aw x}, {avxRm aw d}{avxMask m}"
+  | .vpand d a b l m => s!"vpand{l.elim "" laneSuffix} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}{avxMask m}"
+  | .vpandn d a b l m => s!"vpandn{l.elim "" laneSuffix} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}{avxMask m}"
+  | .vpor d a b l m => s!"vpor{l.elim "" laneSuffix} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}{avxMask m}"
+  | .vpxor d a b l m => s!"vpxor{l.elim "" laneSuffix} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}{avxMask m}"
+  | .vpunpckl n d a b m => s!"vpunpckl{unpackSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}{avxMask m}"
+  | .vpunpckh n d a b m => s!"vpunpckh{unpackSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}{avxMask m}"
   | .vperm2i128 d a b i => s!"vperm2i128 ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .pclmulqdq d x i => s!"pclmulqdq ${const i}, {avxRm aw x}, {avxRm aw d}"
   | .vpclmulqdq d a b i => s!"vpclmulqdq ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"

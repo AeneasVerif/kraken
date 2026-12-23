@@ -24,12 +24,13 @@ NATIVE_X64 = platform.system() == "Linux" and platform.machine().lower() in ("x8
 REGS = ["rax", "rbx", "rcx", "rdx", "rsi", "rdi", "rsp", "rbp",
         "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"]
 ZMMS = [f"zmm{i}" for i in range(32)]
+KREGS = [f"k{i}" for i in range(8)]
 CPU_FLAGS = set(Path("/proc/cpuinfo").read_text().split()) if NATIVE_X64 else set()
 HAS_AVX512 = "avx512f" in CPU_FLAGS
 HAS_AVX512BW = "avx512bw" in CPU_FLAGS
 HAS_AVX512VBMI = "avx512vbmi" in CPU_FLAGS
 HAS_VPCLMULQDQ = "vpclmulqdq" in CPU_FLAGS
-REQUIRED_FEATURES = ("avx512f", "avx512bw", "avx512vbmi", "vpclmulqdq")
+REQUIRED_FEATURES = ("avx512f", "avx512bw", "avx512dq", "avx512vbmi", "vpclmulqdq")
 VECTOR_BYTES = 64
 # Maps each flag to its bit in the EFLAGS register.
 FLAG_MAP = {"cf": 0, "pf": 2, "af": 4, "zf": 6, "sf": 7, "df": 10, "of": 11}
@@ -39,9 +40,10 @@ TIMEOUT_SECONDS = 50
 # is 0, so PF of rsp arithmetic (e.g. `subq $8, %rsp`) is predictable.
 STACK = 0x7ffecafee200
 STACK_SIZE = 800
-# The dumped machine state: GPRs, rflags, then vector registers (see `parse_raw_state`).
+# The dumped machine state: GPRs, rflags, vector registers, then opmask registers (see `parse_raw_state`).
 VECTOR_BASE = (len(REGS) + 1) * 8
-STATE_BYTES = VECTOR_BASE + VECTOR_BYTES * len(ZMMS)
+KREG_BASE = VECTOR_BASE + VECTOR_BYTES * len(ZMMS)
+STATE_BYTES = KREG_BASE + len(KREGS) * 8
 # A section for Kraken's stack. Linking with LD_STACK places it at [STACK - STACK_SIZE, STACK), so
 # the binary has exactly Kraken's stack mapping and can use Kraken's absolute rsp.
 STACK_SECTION = f""".section .stack, "aw", @nobits
@@ -55,7 +57,8 @@ class Color:
     BOLD = "\033[1m"
     RESET = "\033[0m"
 
-def if_avx512(then_insns: Sequence[str], else_insns: Sequence[str] = ()) -> List[str]:
+def if_avx512(then_insns: Sequence[str], else_insns: Sequence[str] = (),
+              ebx_bit: int = 16) -> List[str]:
     guard = [
         "xorl %eax, %eax",
         "cpuid",
@@ -73,7 +76,7 @@ def if_avx512(then_insns: Sequence[str], else_insns: Sequence[str] = ()) -> List
         "movl $7, %eax",
         "xorl %ecx, %ecx",
         "cpuid",
-        "btl $16, %ebx",
+        f"btl ${ebx_bit}, %ebx",
         "jnc 1f",
     ]
     if not else_insns:
@@ -86,8 +89,11 @@ def reset_state() -> str:
     AVX-512F at runtime (Intel SDM Vol. 1, 15.2) so one binary works natively and under SDE."""
     insns = [
         "vzeroall",
-        # vzeroall leaves zmm16..31 alone.
-        *if_avx512([f"vpxord %zmm{i}, %zmm{i}, %zmm{i}" for i in range(16, 32)]),
+        # vzeroall leaves zmm16..31 and k0..7 alone.
+        *if_avx512([
+            *[f"vpxord %zmm{i}, %zmm{i}, %zmm{i}" for i in range(16, 32)],
+            *[f"kxorw %k{i}, %k{i}, %k{i}" for i in range(8)],
+        ]),
         f"movq ${STACK}, %rsp",
         "pushq $0",
         "popfq                       # rflags = 0",
@@ -110,8 +116,15 @@ def save_state(out: str) -> str:
         "popq %rax",
         f"movq %rax, {out} + {len(REGS) * 8}(%rip)",
         *if_avx512(
-            [f"vmovups %zmm{i}, {out} + {VECTOR_BASE + i * VECTOR_BYTES}(%rip)" for i in range(32)],
+            [
+                *[f"vmovups %zmm{i}, {out} + {VECTOR_BASE + i * VECTOR_BYTES}(%rip)" for i in range(32)],
+                *[f"kmovw %k{i}, {out} + {KREG_BASE + i * 8}(%rip)" for i in range(8)],
+            ],
             [f"vmovups %ymm{i}, {out} + {VECTOR_BASE + i * VECTOR_BYTES}(%rip)" for i in range(16)],
+        ),
+        *if_avx512(
+            [f"kmovq %k{i}, {out} + {KREG_BASE + i * 8}(%rip)" for i in range(8)],
+            ebx_bit=30,
         ),
     ]
     return "\n    " + "\n    ".join(insns) + "\n"
@@ -149,14 +162,17 @@ def write_and_exit(buf: str, nbytes: int) -> str:
 class ExecutionState:
     regs: Dict[str, int]
     zmms: Dict[str, str]
+    kregs: Dict[str, int]
     flags: Dict[str, bool]
 
 def parse_raw_state(raw_bytes: bytes) -> ExecutionState:
-    fmt = f"<{len(REGS)}Q Q" + f"{VECTOR_BYTES}s" * len(ZMMS)
+    fmt = f"<{len(REGS)}Q Q" + f"{VECTOR_BYTES}s" * len(ZMMS) + f"{len(KREGS)}Q"
     unpacked = struct.unpack(fmt, raw_bytes)
     reg_values = unpacked[:len(REGS)]
     rflags = unpacked[len(REGS)]
-    vector_raw = unpacked[len(REGS) + 1:]
+    zmm_end = len(REGS) + 1 + len(ZMMS)
+    vector_raw = unpacked[len(REGS) + 1:zmm_end]
+    kreg_values = unpacked[zmm_end:]
     vector_values = [
         f"{int.from_bytes(chunk, byteorder='little'):x}"
         for chunk in vector_raw
@@ -164,6 +180,7 @@ def parse_raw_state(raw_bytes: bytes) -> ExecutionState:
     return ExecutionState(
         regs=dict(zip(REGS, reg_values)),
         zmms=dict(zip(ZMMS, vector_values)),
+        kregs=dict(zip(KREGS, kreg_values)),
         flags={name: bool(rflags & (1 << bit)) for name, bit in FLAG_MAP.items()}
     )
 
@@ -203,7 +220,7 @@ def run_kraken(path: Path) -> Tuple[Optional[ExecutionState], Optional[str]]:
     try:
         res = subprocess.run([KRAKEN_RUNNER, path], capture_output=True, check=True, timeout=TIMEOUT_SECONDS)
         data = json.loads(res.stdout)
-        return ExecutionState(regs=data["regs"], zmms=data["zmms"], flags=data["flags"]), None
+        return ExecutionState(regs=data["regs"], zmms=data["zmms"], kregs=data["kregs"], flags=data["flags"]), None
     except subprocess.CalledProcessError as e:
         return None, f"Kraken Error:\n{(e.stderr or b"").decode(errors="replace").strip()}"
     # This except clause ensures any stderr messages are shown even if there is a timeout
@@ -246,6 +263,11 @@ def compare_states(real: ExecutionState, kraken: ExecutionState, undefined_flags
         rv, kv = real.zmms.get(r, '0'), kraken.zmms.get(r, '0')
         if rv != kv:
             diffs.append(f"{r}: {reference_name}={rv}, kraken={kv}")
+
+    for r in KREGS:
+        rv, kv = real.kregs.get(r, 0), kraken.kregs.get(r, 0)
+        if rv != kv:
+            diffs.append(f"{r}: {reference_name}={rv:#x} ({rv}), kraken={kv:#x} ({kv})")
 
     for f in [f for f in FLAG_MAP if not f in undefined_flags]:
         if real.flags[f] != kraken.flags[f]:
