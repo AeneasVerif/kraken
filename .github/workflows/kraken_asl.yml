@@ -47,6 +47,20 @@ jobs:
         run: opam install -y dune menhir zarith
       - name: Install AArch64 cross-assembler and QEMU
         run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user qemu-system-arm
+      # Arm's three pinned tarballs, kept between runs so that a run does not download them again.
+      # The cache holds Arm's files only as CI-internal copies, readable by this repository's
+      # workflows; nothing is redistributed. Keyed on prepare.py, which pins the release and the
+      # SHA-256s; on a miss prepare.py downloads them as before, and it checks every SHA-256 on
+      # every run, hit or miss. herdtools7 and the dune build are not cached: cloning and building
+      # take seconds next to the Lean build.
+      - name: Cache Arm's release
+        uses: actions/cache@v4
+        with:
+          path: |
+            bugfinders/KrakenASL/.cache/ISA_A64_xml_A_profile-2026-12_na.tar.gz
+            bugfinders/KrakenASL/.cache/SysReg_xml_A_profile-2026-12_na.tar.gz
+            bugfinders/KrakenASL/.cache/AARCHMRS_A_profile-2026-12_na.tar.gz
+          key: arm-asl-${{ hashFiles('bugfinders/KrakenASL/translate/prepare.py') }}
       # Fetches Arm's release (SHA-256 checked) and herdtools7 at the pinned commit into
       # bugfinders/KrakenASL/.cache/, which is not committed; generates
       # bugfinders/KrakenASL/Generated/.

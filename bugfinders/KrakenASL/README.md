@@ -202,7 +202,9 @@ python3 bugfinders/KrakenASL/translate/negative-controls.py            # each as
 CI runs these (but the negative controls), with several seeds, and the rest of the evidence below
 (`.github/workflows/kraken_asl.yml`): nightly on main and on demand, and on pull requests that
 change KrakenASL. A failing nightly run opens or updates one issue labelled `kraken-asl-nightly`,
-and the next passing run closes it.
+and the next passing run closes it. CI keeps Arm's three pinned tarballs between runs
+(`actions/cache`, keyed on `translate/prepare.py`, which pins them), as copies internal to CI that
+are never redistributed; `prepare.py` checks their SHA-256 on every run, cached or downloaded.
 
 The evidence besides the proofs:
 
