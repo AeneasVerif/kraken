@@ -651,6 +651,19 @@ info: ⸨prog|
   shlx %rcx, (%rsp), %rax
   shrx %ecx, %eax, %edx
   sarx %rcx, %rax, %rbx
+  andn (%rsp), %rax, %rbx
+  andn %ecx, %eax, %edx
+  bextr %rcx, (%rsp), %rax
+  bextr %ecx, %eax, %edx
+  blsi (%rsp), %rax
+  blsmsk %eax, %ebx
+  blsr %rcx, %rdx
+  bzhi %rcx, (%rsp), %rax
+  bzhi %ecx, %eax, %edx
+  pdep (%rsp), %rax, %rbx
+  pdep %ecx, %eax, %edx
+  pext (%rsp), %rax, %rbx
+  pext %ecx, %eax, %edx
   vmovaps %ymm0, %ymm1
   vmovdqa %ymm3, %ymm4
   vmovdqu (%rsp), %zmm6
@@ -675,6 +688,19 @@ info: ⸨prog|
   shlx %rcx, (%rsp), %rax
   shrx %ecx, %eax, %edx
   sarx %rcx, %rax, %rbx
+  andnq (%rsp), %rax, %rbx
+  andnl %ecx, %eax, %edx
+  bextrq %rcx, (%rsp), %rax
+  bextrl %ecx, %eax, %edx
+  blsiq (%rsp), %rax
+  blsmskl %eax, %ebx
+  blsrq %rcx, %rdx
+  bzhiq %rcx, (%rsp), %rax
+  bzhil %ecx, %eax, %edx
+  pdepq (%rsp), %rax, %rbx
+  pdepl %ecx, %eax, %edx
+  pextq (%rsp), %rax, %rbx
+  pextl %ecx, %eax, %edx
   vmovaps %ymm0, %ymm1
   vmovdqa %ymm3, %ymm4
   vmovdqu (%rsp), %zmm6
