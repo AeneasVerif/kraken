@@ -505,3 +505,9 @@ private def hasBitTestFlags (i : Instr) (st : MachineData) (cf zf : Bool) : Bool
   let .ok st := (retW wrapping.dmem).run 0 | return false
   return rAddr == 0x2004 && dmem' == s.dmem && wAddr == 0x2004 && bs == (1 : UInt32).toBytes &&
     st.data.dmem == wrapping.dmem && !st.data.status.cf
+
+example [Labels] [AddressSize] {w} (r₁ r₂ : Reg w) (p s next jmp post) :
+    ((Operation.movbe (.reg r₁) (.reg r₂)).interp p s next jmp).All post → False := id
+
+example [Labels] [AddressSize] {w} (m₁ m₂ : AddrExpr) (p s next jmp post) :
+    ((Operation.movbe (w := w) (.mem m₁) (.mem m₂)).interp p s next jmp).All post → False := id

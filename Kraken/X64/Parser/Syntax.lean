@@ -276,6 +276,8 @@ syntax_affixed (suffixes := bwlq) "sub" : x64_bin_op
 syntax_affixed (suffixes := bwlq) "sbb" : x64_bin_op
 /-- Move data (`dst ← src`). -/
 syntax_affixed (suffixes := bwlq) "mov" : x64_bin_op
+/-- Move data after swapping bytes. -/
+syntax_affixed (suffixes := bwlq) "movbe" : x64_bin_op
 /-- Move 64-bit immediate or data (`dst ← src`). -/
 syntax_affixed (suffixes := bwlq) "movabs" : x64_bin_op
 /-- Bitwise exclusive OR (`dst ← dst ^ src`). -/

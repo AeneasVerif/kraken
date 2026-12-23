@@ -470,6 +470,15 @@ set_option maxHeartbeats 1000000
   (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) : Effects :=
   match (generalizing := false) (motive := Operation w → Effects) i with
   | .mov dst src => src.interp s p (fun val s => s.set dst val p next)
+  | .movbe dst src =>
+    match dst, src with
+    | .reg dst, .mem src =>
+      s.loadBytes ((src.interp s.regs p).zeroExtend _) w.bytes (fun bs s =>
+        next (s.setReg dst (.ofBytes _ bs.reverse)))
+    | .mem dst, .reg src =>
+      s.storeBytes ((dst.interp s.regs p).zeroExtend _) ((s.regs.get src).toBytes w.bytes).reverse next
+    | .reg _, .reg _ | .mem _, .mem _ =>
+      unimplemented "movbe requires one register and one memory operand"
   | .movsx dst src => src.interp s p (fun val s => s.set dst (val.signExtend _) p next)
   | .movzx dst src => src.interp s p (fun val s => s.set dst (val.zeroExtend _) p next)
   | .cbw =>

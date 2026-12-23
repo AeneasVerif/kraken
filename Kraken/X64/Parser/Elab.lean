@@ -580,6 +580,7 @@ def elabBinOp : String → TermElabM Expr
   | "sub"            => pure (mkConst ``Operation.sub)
   | "sbb"            => pure (mkConst ``Operation.sbb)
   | "mov" | "movabs" => pure (mkConst ``Operation.mov)
+  | "movbe"          => pure (mkConst ``Operation.movbe)
   | "xor"            => pure (mkConst ``Operation.xor)
   | "and"            => pure (mkConst ``Operation.and)
   | "or"             => pure (mkConst ``Operation.or)
@@ -808,7 +809,7 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
     let (stem, width?) ← splitWidthSuffixed op
     mkRegularInstr (width? := width?) do
       let mk ← elabBinOp stem
-      let src ← elabOperand src
+      let src ← if stem == "movbe" then elabRegOrMemOperand src else elabOperand src
       let dst ← elabRegOrMemOperand dst
       mkAppWidth mk #[dst, src]
   | `(x64_instr| $op:x64_rm_reg_op $src:x64_operand, $dst:x64_reg) =>
