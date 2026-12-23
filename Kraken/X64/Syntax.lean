@@ -192,6 +192,7 @@ inductive PrefetchLevel | t0 | t1 | t2 | nta
 inductive Operation (w : Width)
   -- Data movement
   | mov (_ : Dst w) (src : Operand w)
+  | movbe (_ : Dst w) (src : RegOrMem w)
   | movsx {w'} (_ : Dst w) (src : RegOrMem w') -- {_ : w'.bits < w.bits ∧ w'.bits < 32}
   | movzx {w'} (_ : Dst w) (src : RegOrMem w') -- {_ : w'.bits < w.bits ∧ w'.bits < 32}
   | cbw -- {_ : 16 <= w.bits}; cbw (W16), cwde (W32), cdqe (W64)

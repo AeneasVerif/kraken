@@ -154,6 +154,7 @@ def stringPrefix (addr_w : Width) (rep : Bool) : String :=
 
 def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String := match op with
   | .mov dst src => s!"mov {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .movbe dst src => s!"movbe {dst.toStr addr_w}, {src.toStr addr_w}"
   | @Operation.movsx _ w' dst src =>
     -- Intel spells the 32-to-64-bit form `movsxd` (opcode 63 /r, AT&T `movslq`).
     let m := if w == .W64 && w' == .W32 then "movsxd" else "movsx"
