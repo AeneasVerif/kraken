@@ -279,16 +279,4 @@ def _root_.BitVec.broadcast {w : AvxWidth} (n : LaneWidth) (a : BitVec n.bits)
   (h : n.bits ≤ w.bits := by grind) : BitVec w.bits :=
   BitVec.ofLanes w n (fun _ => a) h
 
--- def BitVec.computeAvxBroadcast {w n : AvxWidth} (a : BitVec n.bits) : BitVec w.bits :=
---   match n, w with
---   | .W128, .W128 => a
---   | .W128, .W256 => a.append a
---   | .W128, .W512 => let aa := a.append a; aa.append aa
---   | .W256, .W128 => a.take 128
---   | .W256, .W256 => a
---   | .W256, .W512 => a.append a
---   | .W512, .W128 => a.take 128
---   | .W512, .W256 => a.take 256
---   | .W512, .W512 => a
-
 end Kraken.X64
