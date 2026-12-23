@@ -2,6 +2,7 @@ module
 
 public import KrakenSDM.Proofs.Witness
 public import KrakenSDM.Coverage
+public import KrakenSDM.Scope
 public import Kraken.X64.PrintATT
 
 open Kraken.X64
@@ -1397,12 +1398,13 @@ def place (i : Instr) (sl : Slots) (choice : Nat) :
     return .error s!"labels give different bytes: {hexBytes e.bytes} vs {hexBytes e₁.bytes}"
   return .ok (some (e, pc, labels, sl.val p))
 
-/-- An instruction of one of Kraken's generalized vector operations (kraken#349, #350, #352) at a
-lane width or shift count the encoder does not know yet: not mapped to the spec, like the
-constructors `avxCoverage` lists as `.unmapped`. The encoder knows every lane width of them now
-(bytes of the shifts and bytes and words of `vpror` have no encoding, so are not in scope). -/
+/-- An instruction of a mapped constructor in a shape the scope ledger lists as not connected to the
+spec yet (`Operation.unmapped`, `AvxOperation.unmapped`, `Scope.lean`): a lane width or the like
+without encoder rows, where the constructor's other shapes have them (`.partial`). Read from the
+ledger, so that a shape added there is left out here too. -/
 def _root_.Kraken.X64.Instr.laneUnmapped : Instr → Bool
-  | _ => false
+  | .regular _ _ op => op.unmapped
+  | .avx _ _ op => op.unmapped
 
 /-- Not mapped to the spec: its constructor (`.unmapped`, `.noSpec`, `.directive`), or its lane width
 (`Instr.laneUnmapped`). -/
