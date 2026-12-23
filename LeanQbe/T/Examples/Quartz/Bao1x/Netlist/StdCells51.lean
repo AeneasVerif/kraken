@@ -11,7 +11,7 @@ rows, 0 mismatches) for zero-Yosys structural lowering via `LeanQbe.T.Examples.C
 
 - **51** unique combinational Boolean equations (`eq01` .. `eq51`)
 - **87** distinct combinational standard cells covering 100% of combinational leaf
-  instances across all `597` modules (`373,584` lines) of `vex-redacted-clean.v`.
+  instances across all `597` modules (`373,584` lines) of `vex-labeled-redacted-clean.v`.
 -/
 
 set_option autoImplicit false

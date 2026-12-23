@@ -1286,7 +1286,7 @@ private theorem decodeToKrakenBody_of_xedMatches (L : Labels) {x : XedDecodedIns
         rcases hm with ⟨rfl, h1, h9, hlenEq, hic, hlo, hhi⟩
         exact decNop L len h1 h9 hlenEq hic (fun h => (hlo h).1)
           (fun h => let ⟨o0, _, ho, hm0, _⟩ := hhi h; ⟨o0, ho, by rw [hm0]; rfl⟩)
-      | movs _ | stos _ | cld | std | rcr _ _ | rcl _ _ | nopalign _ _
+      | movs _ | stos _ | cld | std | cwd | rcr _ _ | rcl _ _ | nopalign _ _
       | bsr _ _ | btc _ _ | xchg _ _ => cases hm
 
 private theorem decodeToKraken_of_xedMatches (L : Labels) {x : XedDecodedInst} {ins : _root_.Instr}

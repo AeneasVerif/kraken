@@ -4,6 +4,7 @@ import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.SepTree
 import LeanQbe.T.Native.Std3Guard
 meta import Kraken.Mem
+meta import Lean.Elab.Command
 
 /-!
 # `C0GrindTest`: Realistic Spatial-Noise Test Suite for `c0_grind` & `c0_bv_bit_grind`
@@ -328,9 +329,27 @@ theorem test_c0_bv_bit_grind_def_mask_huge_shift_and_extract
     BitVec.extractLsb 5 3 ((md <<< 6) ||| (reg <<< 3) ||| rm) = reg.truncate 3 := by
   refine ⟨?_, ?_, ?_, ?_⟩ <;> c0_bv_bit_grind
 
+/-! ## 4b. Concurrent `Elab.async` Cache & `try`-Rollback Regression Tests -/
+
+theorem test_bv_bit_grind_async_race_early
+    (w g : BitVec 32) (hg : g.toNat < 2 ^ 19) :
+    (((w &&& 0xFFF80000#32) ||| g) &&& 0x00480000#32) = (w &&& 0x00480000#32) := by
+  have _d1 : (List.range 60).length = 60 := by decide
+  have _d2 : (List.range 60).length = 60 := by decide
+  try (c0_bv_bit_grind; fail)
+  c0_bv_bit_grind
+
+theorem test_bv_bit_grind_async_race_late
+    (w g : BitVec 32) (hg : g.toNat < 2 ^ 19) :
+    (((w &&& 0xFFF80000#32) ||| g) &&& 0x00480000#32) = (w &&& 0x00480000#32) := by
+  c0_bv_bit_grind
+
 /-! ## 5. Strict `<= std3` Axiom & E-Match Lint Checks -/
 
 #grind_lint check in LeanQbe.T.C0Grind
+
+#assert_std3 test_bv_bit_grind_async_race_early
+#assert_std3 test_bv_bit_grind_async_race_late
 
 #assert_std3 test_c0_bv_bit_grind_after_have_let_and_abbrev_eq
 #assert_std3 test_c0_bv_bit_grind_unintrod_let_and_abbrev_hyp
@@ -357,6 +376,18 @@ theorem test_c0_bv_bit_grind_def_mask_huge_shift_and_extract
 #assert_std3 test_xed_modrm_pack_unpack_and_update
 #assert_std3 test_xed_sib_pack_unpack
 #assert_std3 test_xed_rex_byte_pack_unpack
+
+meta section
+open Lean Elab Command in
+run_cmd do
+  let env ← getEnv
+  let hasSub (s sub : String) : Bool := (s.splitOn sub).length > 1
+  for (declName, _) in env.constants.map₂.toList do
+    let n := declName.toString
+    if (hasSub n "test_bv_bit_grind_async_race_early" ||
+        hasSub n "test_bv_bit_grind_async_race_late") && hasSub n "_simp_" then
+      throwError "async cache regression: unexpected `_simp_` aux lemma minted: {n}"
+end
 
 end
 
