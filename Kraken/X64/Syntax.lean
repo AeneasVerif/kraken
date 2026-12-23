@@ -173,7 +173,6 @@ attribute [coe] AvxRegOrRegOrMem.reg
 instance {w} : Coe (AvxReg .W128) (AvxRegOrRegOrMem w) where coe := .avx
 attribute [coe] AvxRegOrRegOrMem.avx
 abbrev BroadcastSrc := AvxRegOrRegOrMem
-abbrev S2vMovSrc := AvxRegOrRegOrMem
 
 inductive Operand w | regOrMem (_ : RegOrMem w) | imm (v : ConstExpr)
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
@@ -358,14 +357,15 @@ inductive AvxOperation (w : AvxWidth)
   -- Carry-less multiplication
   | pclmulqdq (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
   | vpclmulqdq (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (imm : ConstExpr)
-  -- AVX2 broadcast operations
+  -- AVX2 and AVX-512 integer broadcast operations (unmasked)
   --
-  -- `n` is `src_size` in docs
+  -- `n` is `element_size` in docs
   | vpbroadcast (n : Width) (_ : AvxReg w) (src : BroadcastSrc n)
   -- 128-bit `src_size`:
-  -- `m = None => element_size = src_size = 128`; `m = Some m' => element_size = m'`
-  | vbroadcasti128 (m : Option Width)  (_ : AvxReg .W256) (src : AddrExpr)
-  -- 256-bit `src_size`: `m` is `element_size` in docs
+  -- `m = none => element_size = src_size = 128` (`vbroadcasti128`);
+  -- `m = some m' => element_size = m'` (`vbroadcasti32x4`, `vbroadcasti64x2`)
+  | vbroadcasti128 (m : Option Width) (_ : AvxReg w) (src : AddrExpr)
+  -- 256-bit `src_size`: `m` is `element_size` (`vbroadcasti32x8`, `vbroadcasti64x4`)
   | vbroadcasti256 (m : Width) (_ : AvxReg .W512) (src : AddrExpr)
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 

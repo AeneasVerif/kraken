@@ -108,6 +108,17 @@ def AvxRegOrMem.toStr {w} (rm : AvxRegOrMem w) (addr_w : Width := .W64) : String
     | .W128 => "XMMWORD PTR " ++ a.toStr addr_w
 instance {w} : ToString (AvxRegOrMem w) where toString rm := rm.toStr
 
+def AvxRegOrRegOrMem.toStr {w} (src : AvxRegOrRegOrMem w) (addr_w : Width := .W64) : String :=
+  match src with
+  | .avx r => ToString.toString r
+  | .reg r => ToString.toString r
+  | .mem a => match w with
+    | .W64 => "QWORD PTR " ++ a.toStr addr_w
+    | .W32 => "DWORD PTR " ++ a.toStr addr_w
+    | .W16 => "WORD PTR " ++ a.toStr addr_w
+    | .W8 => "BYTE PTR " ++ a.toStr addr_w
+instance {w} : ToString (AvxRegOrRegOrMem w) where toString src := src.toStr
+
 def Operand.toStr {w} (op : Operand w) (addr_w : Width := .W64) : String := match op with
   | .regOrMem rm => rm.toStr addr_w
   | .imm v => v.toImmStr
@@ -240,6 +251,15 @@ def laneSuffix : Width → String | .W8 => "b" | .W16 => "w" | .W32 => "d" | .W6
 /-- The mnemonic suffix of an unpack of `n`-bit lanes: the lane width, then that of a pair of lanes. -/
 def unpackSuffix : Width → String | .W8 => "bw" | .W16 => "wd" | .W32 => "dq" | .W64 => "qdq"
 
+/-- The mnemonic of a 128-bit integer broadcast for masking lane width `m`. -/
+def vbroadcasti128Name : Option Width → String
+  | none => "vbroadcasti128"
+  | some m => s!"vbroadcasti{m.bits}x{128 / m.bits}"
+
+/-- The mnemonic of a 256-bit integer broadcast for masking lane width `m`. -/
+def vbroadcasti256Name (m : Width) : String :=
+  s!"vbroadcasti{m.bits}x{256 / m.bits}"
+
 def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : String := match op with
   | .movups dst src => s!"movups {dst.toStr addr_w}, {src.toStr addr_w}"
   | .vmovups dst src => s!"vmovups {dst.toStr addr_w}, {src.toStr addr_w}"
@@ -307,6 +327,9 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .pclmulqdq dst src imm => s!"pclmulqdq {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
   | .vpclmulqdq dst a b imm =>
     s!"vpclmulqdq {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm.toImmStr}"
+  | .vpbroadcast n dst src => s!"vpbroadcast{laneSuffix n} {dst}, {src.toStr addr_w}"
+  | .vbroadcasti128 m dst src => s!"{vbroadcasti128Name m} {dst}, XMMWORD PTR {src.toStr addr_w}"
+  | .vbroadcasti256 m dst src => s!"{vbroadcasti256Name m} {dst}, YMMWORD PTR {src.toStr addr_w}"
 instance {w} : ToString (Operation w) where toString op := op.toStr
 
 instance : ToString Instr where
