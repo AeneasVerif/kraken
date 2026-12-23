@@ -220,7 +220,10 @@ def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String := 
   | .prefetch h src => s!"prefetch{h} BYTE PTR {src.toStr addr_w}"
 instance {w} : ToString (Operation w) where toString op := op.toStr
 
-/-- The mnemonic of a move between a vector register and 32 or 64 bits elsewhere. -/
+/-- The mnemonic of a legacy SSE move between a vector register and 32 or 64 bits elsewhere. -/
+def sseMovName (n : Width) : String := if n == .W32 then "movd" else "movq"
+
+/-- The mnemonic of a VEX move between a vector register and 32 or 64 bits elsewhere. -/
 def vmovName (n : Width) : String := if n == .W32 then "vmovd" else "vmovq"
 
 /-- The mnemonic suffix of packed `n`-bit lanes. -/
@@ -239,7 +242,10 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .addps dst src => s!"addps {dst.toStr addr_w}, {src.toStr addr_w}"
   | .movdqu dst src => s!"movdqu {dst.toStr addr_w}, {src.toStr addr_w}"
   | .movdqa dst src => s!"movdqa {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .movToAvx n dst src => s!"{sseMovName n} {dst}, {src.toStr addr_w}"
+  | .movFromAvx n dst src => s!"{sseMovName n} {dst.toStr addr_w}, {src}"
   | .padd n dst src => s!"padd{laneSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .pcmpeq n dst src => s!"pcmpeq{laneSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}"
   | .pshufb dst src => s!"pshufb {dst.toStr addr_w}, {src.toStr addr_w}"
   | .pand dst src => s!"pand {dst.toStr addr_w}, {src.toStr addr_w}"
   | .pandn dst src => s!"pandn {dst.toStr addr_w}, {src.toStr addr_w}"
@@ -264,6 +270,10 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .vmovdqa32 dst src => s!"vmovdqa32 {dst.toStr addr_w}, {src.toStr addr_w}"
   | .vpadd n dst a b =>
     s!"vpadd{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpcmpeq n dst a b =>
+    s!"vpcmpeq{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vperm n dst a b =>
+    s!"vperm{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vpror n dst src imm => s!"vpror{laneSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
   | .vpternlogd dst b c imm => s!"vpternlogd {dst.toStr addr_w}, {b.toStr addr_w}, {c.toStr addr_w}, {imm.toImmStr}"
   | .vpshufb dst a b => s!"vpshufb {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
@@ -286,6 +296,9 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
     s!"vpunpckh{unpackSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vperm2i128 dst a b imm =>
     s!"vperm2i128 {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm.toImmStr}"
+  | .pclmulqdq dst src imm => s!"pclmulqdq {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
+  | .vpclmulqdq dst a b imm =>
+    s!"vpclmulqdq {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm.toImmStr}"
 instance {w} : ToString (Operation w) where toString op := op.toStr
 
 instance : ToString Instr where

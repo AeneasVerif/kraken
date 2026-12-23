@@ -153,9 +153,18 @@ def genSeed (avx512 : Bool := false) : GenM String := do
   -- otherwise see only zeros.
   return s!"{movabs}\nmovq {r}, -16(%rsp)\nmovq {r}, -8(%rsp)\nmovups -16(%rsp), %xmm{← nextNat 16}"
 
--- APX is always excluded; AVX-512 is excluded by default because native hosts may lack it,
--- and enabled when `--avx512` is passed to `--generate`.
-def fuzzConfig (avx512 : Bool := false) : FuzzConfig MachineData StatusFlags StateSummary where
+private structure FuzzFeatures where
+  avx512 : Bool := false
+  avx512bw : Bool := false
+  avx512vbmi : Bool := false
+  vpclmulqdq : Bool := true
+
+-- APX is always excluded; AVX-512, AVX512BW, and AVX512_VBMI are excluded by default because native
+-- hosts may lack them (enabled with `--avx512`, `--avx512bw`, and `--avx512vbmi`, where
+-- `--avx512vbmi` implies `--avx512bw` and `--avx512bw` implies `--avx512`), while VPCLMULQDQ is
+-- included by default (excluded with `--no-vpclmulqdq`).
+def fuzzConfig (f : FuzzFeatures := {}) :
+    FuzzConfig MachineData StatusFlags StateSummary where
   initData := initData
   getStatus := (·.status)
   setStatus s status := { s with status }
@@ -169,18 +178,31 @@ def fuzzConfig (avx512 : Bool := false) : FuzzConfig MachineData StatusFlags Sta
           (e.run h).toOption.map fun st => (st.data, e.deterministic) }
   summarize := summarize
   genInstr := Kraken.X64.ATT.instr <$> gen
-  runAssembler path := IO.Process.output {
-    cmd := "as",
-    args := #[if avx512 then "-march=+noapx_f" else "-march=+noapx_f+noavx512f", "-o", "/dev/null", path.toString]
-  }
-  genSeed := genSeed avx512
+  runAssembler path :=
+    let useAvx512bw := f.avx512bw || f.avx512vbmi
+    let useAvx512 := f.avx512 || useAvx512bw
+    IO.Process.output {
+      cmd := "as",
+      args := #[
+        "-march=+noapx_f" ++ (if useAvx512 then "" else "+noavx512f")
+          ++ (if useAvx512bw then "" else "+noavx512bw")
+          ++ (if f.avx512vbmi then "" else "+noavx512vbmi")
+          ++ (if f.vpclmulqdq then "" else "+novpclmulqdq"),
+        "-o", "/dev/null", path.toString
+      ]
+    }
+  genSeed := genSeed (f.avx512 || f.avx512bw || f.avx512vbmi)
   defineAllFlagsInstr := "addq %rax, %rax"
 
 public def main (args : List String) : IO UInt32 := do
-  let (avx512, args) := match args with
-    | "--avx512" :: rest => (true, rest)
-    | _ => (false, args)
-  if let some code ← (fuzzConfig avx512).handleCli? args then return code
+  let rec parseFlags (f : FuzzFeatures) : List String → FuzzFeatures × List String
+    | "--avx512" :: rest => parseFlags { f with avx512 := true } rest
+    | "--avx512bw" :: rest => parseFlags { f with avx512bw := true } rest
+    | "--avx512vbmi" :: rest => parseFlags { f with avx512vbmi := true } rest
+    | "--no-vpclmulqdq" :: rest => parseFlags { f with vpclmulqdq := false } rest
+    | rest => (f, rest)
+  let (features, args) := parseFlags {} args
+  if let some code ← (fuzzConfig features).handleCli? args then return code
 
   if args.isEmpty then return 1
 

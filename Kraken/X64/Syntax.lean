@@ -280,7 +280,10 @@ inductive AvxOperation (w : AvxWidth)
   -- SSE2, SSSE3, and SSE4.1 integer operations
   | movdqu (_ : AvxDst w) (src : AvxRegOrMem w)
   | movdqa (_ : AvxDst w) (src : AvxRegOrMem w)
+  | movToAvx (n : Width) (_ : AvxReg w) (src : RegOrMem n)
+  | movFromAvx (n : Width) (_ : Dst n) (src : AvxReg w)
   | padd (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w)
+  | pcmpeq (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w)
   | pshufb (_ : AvxDst w) (src : AvxRegOrMem w)
   | pand (_ : AvxDst w) (src : AvxRegOrMem w)
   | pandn (_ : AvxDst w) (src : AvxRegOrMem w)
@@ -304,16 +307,18 @@ inductive AvxOperation (w : AvxWidth)
   | sha256rnds2 (_ : AvxDst .W128) (src : AvxRegOrMem .W128)  -- reads xmm0 implicitly
   | sha256msg1 (_ : AvxDst .W128) (src : AvxRegOrMem .W128)
   | sha256msg2 (_ : AvxDst .W128) (src : AvxRegOrMem .W128)
-  -- AVX-512 integer operations, without write-masking
+  -- AVX2 and AVX-512 integer operations, without write-masking
   | vmovdqu32 (_ : AvxDst w) (src : AvxRegOrMem w)
   | vmovdqa32 (_ : AvxDst w) (src : AvxRegOrMem w)
   | vpadd (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpcmpeq (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vperm (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vpror (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
   | vpternlogd (_ : AvxDst w) (src2 src3 : AvxRegOrMem w) (imm : ConstExpr)
   | vpshufb (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vshufps (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (imm : ConstExpr)
   | vpermi2 (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
-  | vinserti64x4 (_ : AvxDst w) (src1 : AvxRegOrMem w) (src2 : AvxRegOrMem .W256) (imm : ConstExpr)
+  | vinserti64x4 (_ : AvxDst .W512) (src1 : AvxRegOrMem .W512) (src2 : AvxRegOrMem .W256) (imm : ConstExpr)
   | vpsll (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (count : AvxShiftCount)
   | vpsrl (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (count : AvxShiftCount)
   -- AVX2 bitwise operations
@@ -325,6 +330,9 @@ inductive AvxOperation (w : AvxWidth)
   | vpunpckl (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vpunpckh (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vperm2i128 (_ : AvxDst .W256) (src1 src2 : AvxRegOrMem .W256) (imm : ConstExpr)
+  -- Carry-less multiplication
+  | pclmulqdq (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
+  | vpclmulqdq (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (imm : ConstExpr)
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 inductive Instr

@@ -68,8 +68,8 @@ def avxCount (aw : Width) : AvxShiftCount → String
 def target (aw : Width) : RelRegOrMem → String
   | .rel (.sub e .after_current_instruction) => const e
   | .rel e => const e
-  | .reg r => reg r
-  | .mem a => addr aw a
+  | .reg r => "*" ++ reg r
+  | .mem a => "*" ++ addr aw a
 
 def operation {w} (aw : Width) (op : Operation w) : String :=
   let s := suffix w
@@ -160,7 +160,10 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .addps d x => two "addps" d x
   | .movdqu d x => two "movdqu" d x
   | .movdqa d x => two "movdqa" d x
+  | .movToAvx n d x => s!"{sseMovName n} {rm aw x}, {avxReg d}"
+  | .movFromAvx n d x => s!"{sseMovName n} {avxReg x}, {rm aw d}"
   | .padd n d x => two s!"padd{laneSuffix n}" d x
+  | .pcmpeq n d x => two s!"pcmpeq{laneSuffix n}" d x
   | .pshufb d x => two "pshufb" d x
   | .pand d x => two "pand" d x
   | .pandn d x => two "pandn" d x
@@ -184,6 +187,8 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .vmovdqu32 d x => two "vmovdqu32" d x
   | .vmovdqa32 d x => two "vmovdqa32" d x
   | .vpadd n d a b => s!"vpadd{laneSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vpcmpeq n d a b => s!"vpcmpeq{laneSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vperm n d a b => s!"vperm{laneSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vpror n d x i => s!"vpror{laneSuffix n} ${const i}, {avxRm aw x}, {avxRm aw d}"
   | .vpternlogd d b c i => s!"vpternlogd ${const i}, {avxRm aw c}, {avxRm aw b}, {avxRm aw d}"
   | .vpshufb d a b => s!"vpshufb {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
@@ -199,6 +204,8 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .vpunpckl n d a b => s!"vpunpckl{unpackSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vpunpckh n d a b => s!"vpunpckh{unpackSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vperm2i128 d a b i => s!"vperm2i128 ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .pclmulqdq d x i => s!"pclmulqdq ${const i}, {avxRm aw x}, {avxRm aw d}"
+  | .vpclmulqdq d a b i => s!"vpclmulqdq ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
 
 def instr : Instr → String
   | .regular aw _ op => operation aw op

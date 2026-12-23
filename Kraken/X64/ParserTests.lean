@@ -1180,6 +1180,11 @@ vpunpckhdq (%rax), %xmm7, %xmm8
 vpunpckhqdq %ymm9, %ymm10, %ymm11
 vperm2i128 $0x20, %ymm1, %ymm2, %ymm3
 vperm2i128 $0x31, (%rax), %ymm4, %ymm5
+pclmulqdq $0x00, %xmm1, %xmm2
+pclmulqdq $0x11, 16(%rsp), %xmm3
+vpclmulqdq $0x01, %xmm1, %xmm2, %xmm3
+vpclmulqdq $0x10, (%rax), %ymm4, %ymm5
+vpclmulqdq $0x11, %zmm6, %zmm7, %zmm31
 ⸩
   ].allM agreesWithCombinatorParser
 
@@ -1253,6 +1258,53 @@ info: ⸨prog|
 -/
 #guard_msgs in
 #check (⸨dir| addq $1, %rax ⸩ :: rest)
+
+/--
+info: ⸨prog|
+  movd %eax, %xmm0
+  movd 4(%rsp), %xmm1
+  movd %xmm1, %r8d
+  movq %rax, %xmm2
+  movq %xmm2, 24(%rsp)
+  pcmpeqb %xmm7, %xmm8
+  pcmpeqw 16(%rsp), %xmm9
+  pcmpeqd %xmm7, %xmm8
+  pcmpeqd 16(%rsp), %xmm9
+  pcmpeqq %xmm1, %xmm2
+  vpcmpeqb %ymm7, %ymm8, %ymm9
+  vpcmpeqw (%rax), %xmm1, %xmm2
+  vpcmpeqd %ymm7, %ymm8, %ymm9
+  vpcmpeqd (%rax), %xmm1, %xmm2
+  vpcmpeqq %ymm3, %ymm4, %ymm5
+  vpermb %xmm1, %xmm2, %xmm3
+  vpermw (%rsi), %ymm4, %ymm5
+  vpermd %ymm10, %ymm11, %ymm12
+  vpermd (%rsi), %ymm2, %ymm3
+  vpermq %zmm10, %zmm11, %zmm12⸩ : List Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  movd %eax, %xmm0
+  movd 4(%rsp), %xmm1
+  movd %xmm1, %r8d
+  movq %rax, %xmm2
+  movq %xmm2, 24(%rsp)
+  pcmpeqb %xmm7, %xmm8
+  pcmpeqw 16(%rsp), %xmm9
+  pcmpeqd %xmm7, %xmm8
+  pcmpeqd 16(%rsp), %xmm9
+  pcmpeqq %xmm1, %xmm2
+  vpcmpeqb %ymm7, %ymm8, %ymm9
+  vpcmpeqw (%rax), %xmm1, %xmm2
+  vpcmpeqd %ymm7, %ymm8, %ymm9
+  vpcmpeqd (%rax), %xmm1, %xmm2
+  vpcmpeqq %ymm3, %ymm4, %ymm5
+  vpermb %xmm1, %xmm2, %xmm3
+  vpermw (%rsi), %ymm4, %ymm5
+  vpermd %ymm10, %ymm11, %ymm12
+  vpermd (%rsi), %ymm2, %ymm3
+  vpermq %zmm10, %zmm11, %zmm12
+⸩
 
 end sse_and_vex
 
@@ -1371,6 +1423,26 @@ section packed_lanes
   Instr.avx .W64 .W128 (.psrl .W64 (.avx (.xmm .mm3)) (.regOrMem (.avx (.xmm .mm2))))
 #guard ⸨instr| vpermi2w %zmm1, %zmm2, %zmm3 ⸩ =
   Instr.avx .W64 .W512 (.vpermi2 .W16 (.avx (.zmm .mm3)) (.avx (.zmm .mm2)) (.avx (.zmm .mm1)))
+#guard ⸨instr| movd %eax, %xmm0 ⸩ =
+  Instr.avx .W64 .W128 (.movToAvx .W32 (.xmm .mm0) (.reg (.low .rax .W32)))
+#guard ⸨instr| movq %xmm2, %rax ⸩ =
+  Instr.avx .W64 .W128 (.movFromAvx .W64 (.reg (.low .rax .W64)) (.xmm .mm2))
+#guard ⸨instr| pcmpeqb %xmm1, %xmm2 ⸩ =
+  Instr.avx .W64 .W128 (.pcmpeq .W8 (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
+#guard ⸨instr| pcmpeqw %xmm1, %xmm2 ⸩ =
+  Instr.avx .W64 .W128 (.pcmpeq .W16 (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
+#guard ⸨instr| pcmpeqd %xmm1, %xmm2 ⸩ =
+  Instr.avx .W64 .W128 (.pcmpeq .W32 (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
+#guard ⸨instr| pcmpeqq %xmm1, %xmm2 ⸩ =
+  Instr.avx .W64 .W128 (.pcmpeq .W64 (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
+#guard ⸨instr| vpcmpeqb %ymm1, %ymm2, %ymm3 ⸩ =
+  Instr.avx .W64 .W256 (.vpcmpeq .W8 (.avx (.ymm .mm3)) (.avx (.ymm .mm2)) (.avx (.ymm .mm1)))
+#guard ⸨instr| vpcmpeqq %xmm1, %xmm2, %xmm3 ⸩ =
+  Instr.avx .W64 .W128 (.vpcmpeq .W64 (.avx (.xmm .mm3)) (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
+#guard ⸨instr| vpermb %xmm1, %xmm2, %xmm3 ⸩ =
+  Instr.avx .W64 .W128 (.vperm .W8 (.avx (.xmm .mm3)) (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
+#guard ⸨instr| vpermq %zmm1, %zmm2, %zmm3 ⸩ =
+  Instr.avx .W64 .W512 (.vperm .W64 (.avx (.zmm .mm3)) (.avx (.zmm .mm2)) (.avx (.zmm .mm1)))
 
 /--
 info: ⸨prog|
@@ -1444,6 +1516,40 @@ info: ⸨prog|
 ⸩
 
 end unpack
+
+section clmul
+
+#guard ⸨instr| pclmulqdq $0x10, (%rax), %xmm1 ⸩ =
+  Instr.avx .W64 .W128 (.pclmulqdq (.avx (.xmm .mm1))
+    (.mem { base := some (.reg .rax), idx := none, disp := .int64 0 }) (.int64 0x10))
+#guard ⸨instr| vpclmulqdq $0x01, %xmm1, %xmm2, %xmm3 ⸩ =
+  Instr.avx .W64 .W128 (.vpclmulqdq (.avx (.xmm .mm3)) (.avx (.xmm .mm2)) (.avx (.xmm .mm1)) (.int64 0x01))
+#guard ⸨instr| vpclmulqdq $0x11, (%rax), %zmm2, %zmm3 ⸩ =
+  Instr.avx .W64 .W512 (.vpclmulqdq (.avx (.zmm .mm3)) (.avx (.zmm .mm2))
+    (.mem { base := some (.reg .rax), idx := none, disp := .int64 0 }) (.int64 0x11))
+
+/-- error: type error: w128 != w256 -/
+#guard_msgs in
+#check ⸨prog| vpclmulqdq $0x00, %xmm1, %xmm2, %ymm3 ⸩
+
+/--
+info: ⸨prog|
+  pclmulqdq $0, %xmm1, %xmm2
+  pclmulqdq $17, 16(%rsp), %xmm3
+  vpclmulqdq $1, %xmm4, %xmm5, %xmm6
+  vpclmulqdq $16, (%rax), %ymm7, %ymm8
+  vpclmulqdq $17, %zmm9, %zmm10, %zmm31⸩ : List Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  pclmulqdq $0x00, %xmm1, %xmm2
+  pclmulqdq $0x11, 16(%rsp), %xmm3
+  vpclmulqdq $0x01, %xmm4, %xmm5, %xmm6
+  vpclmulqdq $0x10, (%rax), %ymm7, %ymm8
+  vpclmulqdq $0x11, %zmm9, %zmm10, %zmm31
+⸩
+
+end clmul
 
 section nop_and_align
 
@@ -1548,5 +1654,95 @@ local elab "elabX64Nop% " s:str : term => elabX64 s.getString
 #check elabX64Nop% "nop $1"
 
 end nop_and_align
+
+section starred_indirect_targets
+
+example : ⸨prog|
+  call *%rax
+  callq *(%rsp)
+  call *foo(%rip)
+  jmp *%r11
+  jmpq *8(%rax)
+  jmp *-8(%rsp)
+  jmp *(, %rax, 8)
+  jmp *(%eax)
+  jmp *4096
+  jmp *sym ⸩ =
+  [.instr (.regular .W64 .W64 (.call (.reg .rax))),
+   .instr (.regular .W64 .W64 (.call (.mem ⟨some (.reg .rsp), none, .int64 0⟩))),
+   .instr (.regular .W64 .W64 (.call (.mem ⟨some .rip, none, .sub (.label "foo") .after_current_instruction⟩))),
+   .instr (.regular .W64 .W64 (.jmp (.reg .r11))),
+   .instr (.regular .W64 .W64 (.jmp (.mem ⟨some (.reg .rax), none, .int64 8⟩))),
+   .instr (.regular .W64 .W64 (.jmp (.mem ⟨some (.reg .rsp), none, .int64 (-8)⟩))),
+   .instr (.regular .W64 .W64 (.jmp (.mem ⟨none, some ⟨.rax, .W64⟩, .int64 0⟩))),
+   .instr (.regular .W32 .W64 (.jmp (.mem ⟨some (.reg .rax), none, .int64 0⟩))),
+   .instr (.regular .W64 .W64 (.jmp (.mem ⟨none, none, .int64 4096⟩))),
+   .instr (.regular .W64 .W64 (.jmp (.mem ⟨none, none, .label "sym"⟩)))] := rfl
+
+example : ⸨prog|
+  call %rax
+  callq (%rsp)
+  call foo(%rip)
+  jmp %r11
+  jmpq 8(%rax)
+  jmp -8(%rsp)
+  jmp (, %rax, 8) ⸩ = ⸨prog|
+  call *%rax
+  call *(%rsp)
+  call *foo(%rip)
+  jmp *%r11
+  jmp *8(%rax)
+  jmp *-8(%rsp)
+  jmp *(, %rax, 8) ⸩ := rfl
+
+run_meta do
+  let e ← (elabX64 "
+    call %rax
+    callq (%rsp)
+    call foo(%rip)
+    jmp %r11
+    jmpq 8(%rax)
+    jmp *-8(%rsp)
+    jmp (, %rax, 8)
+    jmp *(%eax)
+    jmp *4096
+    jmp *sym
+    call sym
+    jmp sym
+  ").run'
+  let actual := (← PrettyPrinter.ppExpr e).pretty
+  let expected := "⸨prog|\n  call *%rax\n  call *(%rsp)\n  call *foo(%rip)\n  jmp *%r11\n  jmp *8(%rax)\n  jmp *-8(%rsp)\n  jmp *(, %rax, 8)\n  jmp *(%eax)\n  jmp *4096\n  jmp *sym\n  call sym\n  jmp sym⸩"
+  unless actual == expected do
+    throwError s!"unexpected delaboration:\n{actual}"
+
+run_meta do
+  for (src, expected) in [
+    ("call 0x10", "absolute branch targets are not supported"),
+    ("jmp 0x10", "absolute branch targets are not supported"),
+    ("jmp *%eax", "expected a 64-bit register in relative addressing position")
+  ] do
+    let err? ← try
+      let _ ← (elabX64 src).run'
+      pure none
+    catch e =>
+      pure (some (← e.toMessageData.toString))
+    unless err? == some expected do
+      throwError s!"{src}: expected {repr expected}, got {repr err?}"
+
+run_meta do
+  assert! ← [⸨prog|
+    call *%rax
+    call *(%rsp)
+    call *foo(%rip)
+    jmp *%r11
+    jmp *8(%rax)
+    jmp *-8(%rsp)
+    jmp *(, %rax, 8)
+    jmp *(%eax)
+    jmp *4096
+    jmp *sym
+  ⸩].allM agreesWithCombinatorParser
+
+end starred_indirect_targets
 
 end Tests
