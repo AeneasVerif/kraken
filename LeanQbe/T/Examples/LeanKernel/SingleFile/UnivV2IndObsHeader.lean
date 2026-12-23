@@ -617,6 +617,7 @@ theorem v2Obs_ngen_init_refine {Γc : Env}
     (hLps0 : LiveLpsIn H0 lparams lps)
     (hLpsR : HeapReach H0 (rcSupp (bagAdd envData.bag rest)) lparams)
     (hIndT0 : LkInductiveType.Realizes H0 LkPersistMap.empty lkIt indType)
+    (hIndTR : HeapReach H0 (rcSupp (bagAdd envData.bag rest)) indType)
     (hIndNm0 : LiveNameIn H0 indName lkIt.name)
     (hIndNmR : HeapReach H0 (rcSupp rest) indName)
     (hOrig0 : LiveExprIn H0 origTy lkIt.type)
@@ -848,7 +849,9 @@ theorem v2Obs_ngen_init_refine {Γc : Env}
       hst192, hnpLe, hncEq, hncLe, hparL, htaL, by decide,
       liveLpsIn_mono hLe hLps0,
       heapReach_mono_roots hRkeepSub (heapReach_mono_le_sub hLe lparams hLpsR),
-      v2Obs_indType_realizes_le hLe hIndT0, hIndNm', hIndNmR', hUpInd',
+      v2Obs_indType_realizes_le hLe hIndT0,
+      heapReach_mono_roots hRkeepSub (heapReach_mono_le_sub hLe indType hIndTR),
+      hIndNm', hIndNmR', hUpInd',
       liveExprIn_mono hLe hOrig0,
       heapReach_mono_roots hRkeepSub (heapReach_mono_le_sub hLe origTy hOrigR),
       v2Obs_listRealizes_le (P := fun H => LkConstructor.Realizes H LkPersistMap.empty)
@@ -1316,7 +1319,8 @@ private theorem v2Obs_header_init_walk {Γc : Env} {env : Spec.VEnv} {lkenv : Lk
     (P := fun r m43 => r ≠ 0#32 → V2IndObsSt0 env lkenv rt pool st lps lkIt m43) h42 (fun Q0 hq =>
     v2Obs_ngen_init_refine hConj hNgen hLpsNd hst192 hnpLe hncEq hncLe
       hparL htaL hrtNe hst4912 hst168 hEnv1 hTc1 hAr1 hNg0
-      hLps0 (heapReach_mono_roots hR0Sub hLpsR0) hIndT0 hIndNm0 hIndNmR0
+      hLps0 (heapReach_mono_roots hR0Sub hLpsR0) hIndT0 (heapReach_mono_roots hR0Sub hIndTR0)
+      hIndNm0 hIndNmR0
       hOrig0 (heapReach_mono_roots hR0Sub hOrigR0) hCtors0 (heapReach_mono_roots hR0Sub hCtorsR0)
       hInv0 hSp1 hFr1 hm42_full hAl42 hHook hq)
   refine v2Call1_mono hNgenStep fun ok m43 ⟨h43, hSt0Of⟩ => ?_

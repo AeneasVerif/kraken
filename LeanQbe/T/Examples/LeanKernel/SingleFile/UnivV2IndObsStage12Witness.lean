@@ -92,7 +92,8 @@ open UnivV2SimpleIndExtractTop UnivV2SimpleIndExtractWitness
 open UnivV2SimpleIndSafeBase UnivV2SimpleIndSafeState UnivV2SimpleIndSafeSpecs
 open UnivV2SimpleIndSafeTcAdapters UnivV2SimpleIndSafeAddIndBase UnivV2SimpleIndSafeTop
 open UnivV2SimpleIndSafeWitness
-open UnivV2IndObsBase UnivV2IndObsHeader UnivV2IndObsStage12
+open UnivV2IndObsBase UnivV2IndObsHeader UnivV2IndObsStage1
+open UnivV2IndObsStage1Loop UnivV2IndObsStage1Walk UnivV2IndObsStage12
 open scoped LeanQbe.T.FC
 
 private theorem witObs_l1_mem_and_xfree (ro : RoState) (M : Module)
@@ -760,7 +761,7 @@ private theorem witObs_part2 :
       V2IndObsEntryInv Spec.VEnv.empty ({} : LkEnv) ctxRaw witRt 0#64 witEnvRaw decl outErr
         (.mutualDefnDecl []) m0 ∧
       Γcan "lk_sf_v2_ad_add_inductive" [i64, i64, i64, i64, i64, i64] [i32]
-        (0#64, witRt, 0#64, witEnvRaw, decl, outErr, ()) m0
+        (ctxRaw, witRt, 0#64, witEnvRaw, decl, outErr, ()) m0
         (fun r m' => r.1 = 13#32 ∧ ∃ F', (cell (t := i32) outErr 13#32 ⋆ F') m')
         (fun _ _ _ _ => False) ∧
       Γpre "lk_v2_ind_check_dup_lparams" [i64, i64] [i32] (0#64, 1#64, ()) m0
@@ -768,19 +769,54 @@ private theorem witObs_part2 :
         (fun _ _ _ _ => False) := by
   obtain ⟨hMonoPre, _, hConjPre, hEmb⟩ := witObs_part1
   obtain ⟨ctxRaw, decl, outErr, m0, hOut0, ⟨Rcell, hmCell⟩, hEntry⟩ := witObs_entryInv_builder
+  have hndRt := UnivLeafQuotSafeWitness.lkSfRtLiveMod_fns_nodup
+  have hScalPre : (sfV2IndCanonPreEnv lkSfRtLiveMod witV2L2Mod witObsSemL2 witV2Ro).Has
+      "lk_is_scalar" lkIsScalarSpec := fun xs m Q X hs =>
+    hEmb _ _ _ _ _ _ _ (sfV2IndL1L2Base_le_preEnv witV2Ro sfBotCodeSpec _ _ _ _ _ _ _
+      (witObs_l1_le_l1l2 witV2Ro _ _ _ _ _ _ _
+        ((UnivV2SimpleIndSafeL1.sfCanonΓL1_has_v2_getters witV2Ro hndRt).1 xs m Q X hs)))
+  have hDeclKindPre : (sfV2IndCanonPreEnv lkSfRtLiveMod witV2L2Mod witObsSemL2 witV2Ro).Has
+      "lk_decl_kind" lkObjTagSpec := fun xs m Q X hs =>
+    hEmb _ _ _ _ _ _ _ (sfV2IndL1L2Base_le_preEnv witV2Ro sfBotCodeSpec _ _ _ _ _ _ _
+      (witObs_l1_le_l1l2 witV2Ro _ _ _ _ _ _ _
+        (FullWpL1Env.sfCanonΓL1_has_decl_kind witV2Ro hndRt xs m Q X hs)))
+  have hEntry' := hEntry
+  obtain ⟨_, _, _, _, _, _, _, H0, _, _, _, _, _,
+    hrtNe, htcNe, henvNe, _, hdeclNe, _, _, _, _,
+    hLh0, hPair0, hDecl0, _, _, _, _, _, _, _⟩ := hEntry'
   have hPreErr : v2AdAddInductiveSpec
       (sfV2IndCanonPreEnv lkSfRtLiveMod witV2L2Mod witObsSemL2 witV2Ro)
-      (0#64, witRt, 0#64, witEnvRaw, decl, outErr, ()) m0
+      (ctxRaw, witRt, 0#64, witEnvRaw, decl, outErr, ()) m0
       (fun r m' => r.1 = 13#32 ∧ ∃ F', (cell (t := i32) outErr 13#32 ⋆ F') m')
       (fun _ _ _ _ => False) := by
     dsimp only [v2AdAddInductiveSpec]
-    rw [ite_eq_left (Or.inl rfl)]
-    dsimp only [v2AdRetErr]
-    rw [ite_eq_left hOut0]
-    exact ⟨0#32, Rcell, hmCell, fun m' hm' => ⟨rfl, Rcell, hm'⟩⟩
+    have hNonNull : ¬ (ctxRaw = 0#64 ∨ witRt = 0#64 ∨ witEnvRaw = 0#64 ∨ decl = 0#64) := by
+      intro h; rcases h with h | h | h | h
+      · exact htcNe h
+      · exact hrtNe h
+      · exact henvNe h
+      · exact hdeclNe h
+    rw [ite_eq_right hNonNull]
+    rcases hDecl0 with ⟨_, hcDecl, _⟩
+    refine v2Call1_mono (v2Obs_call1_of_has (k := fun scD m1 => scD = 0#32 ∧ m1 = m0) hScalPre (by
+      dsimp only [lkIsScalarSpec]; rw [hcDecl.2.1]; exact ⟨rfl, rfl⟩)) fun scD m1 ⟨hSc, hM1⟩ => ?_
+    cases hSc; cases hM1
+    rw [ite_eq_right (by decide : ¬ ((0#32 : BitVec 32) ≠ 0#32))]
+    rcases hcDecl with ⟨_, hNs, ⟨o, ho, htg, _, _⟩ | ⟨_, hp, _⟩⟩
+    · obtain ⟨Fo, hmo⟩ := lkLiveHeapInv_obj_sep hLh0 ho
+      refine v2Call1_mono (v2Obs_call1_of_has (k := fun dk m2 => dk = 5#32 ∧ m2 = m0) hDeclKindPre
+        (by dsimp only [lkObjTagSpec]; rw [ite_eq_right (by rw [hNs]; decide)]
+            refine ⟨o.hdr, _, by dsimp only [LkHeapObj.atPtr] at hmo; fperm hmo, ?_, rfl⟩
+            apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_setWidth, htg]))
+        fun dk m2 ⟨hDk, hM2⟩ => ?_
+      cases hDk; cases hM2
+      rw [ite_eq_left (by decide : (5#32 : BitVec 32) ≠ 6#32)]
+      dsimp only [v2AdRetErr]
+      rw [ite_eq_left hOut0]
+      exact ⟨0#32, Rcell, hmCell, fun m' hm' => ⟨rfl, Rcell, hm'⟩⟩
+    · cases hp
   have hLive := sfV2IndCanonΓ_has_ad_add_inductive_canon lkSfRtLiveMod witV2L2Mod witObsSemL2
-    witV2Ro (0#64, witRt, 0#64, witEnvRaw, decl, outErr, ()) m0 _ (fun _ _ _ _ => False) hPreErr
-  have hndRt := UnivLeafQuotSafeWitness.lkSfRtLiveMod_fns_nodup
+    witV2Ro (ctxRaw, witRt, 0#64, witEnvRaw, decl, outErr, ()) m0 _ (fun _ _ _ _ => False) hPreErr
   have hDupSpecPre : (sfV2IndCanonPreEnv lkSfRtLiveMod witV2L2Mod witObsSemL2 witV2Ro).Has
       "lk_v2_ind_check_dup_lparams" lkV2IndCheckDupLparamsSpec := fun xs m Q X hs =>
     hEmb _ _ _ _ _ _ _
@@ -793,9 +829,6 @@ private theorem witObs_part2 :
         (fun a m' q x h => witObs_l1_le_l1l2 witV2Ro _ _ _ _ _ _ _
           (UnivLeafQuotSafeBase.sfCanonΓL1_has_name_eq_alg witV2Ro hndRt a m' q x h))
         xs m Q X hs)
-  have hEntry' := hEntry
-  obtain ⟨_, _, _, _, _, _, _, H0, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-    hLh0, hPair0, _, _, _, _, _, _, _, _⟩ := hEntry'
   have hDupQ0 : (sfV2IndCanonPreEnv lkSfRtLiveMod witV2L2Mod witObsSemL2 witV2Ro)
       "lk_v2_ind_check_dup_lparams" [i64, i64] [i32] (0#64, 1#64, ()) m0
       (fun r m' => r.1 = 0#32 ∧ m' = m0) (fun _ _ _ _ => False) :=
@@ -889,8 +922,9 @@ non-vacuously exercises ALL three modules of `P4-IndObs-1` with ZERO open hypoth
 2. Concrete finite `Mem 64` (inside genuine `MultiHeapInv`) inhabits EVERY conjunct of
    `V2IndObsEntryInv Spec.VEnv.empty ({} : LkEnv) ctxRaw witRt 0#64 witEnvRaw decl outErr
    (.mutualDefnDecl []) m0`, and real compiled `lk_sf_v2_ad_add_inductive` in `sfV2IndCanonΓ`
-   runs on it via `sfV2IndCanonΓ_has_ad_add_inductive_canon` returning `rc = 13#32` and writing
-   `13#32` to `outErr`.
+   runs on **non-null `ctxRaw`** via `sfV2IndCanonΓ_has_ad_add_inductive_canon`, stepping past
+   the null guard through real compiled `lk_is_scalar(decl) → 0#32` and
+   `lk_decl_kind(decl) → 5#32 ≠ 6#32`, returning `rc = 13#32` and writing `13#32` to `outErr`.
 3. Semantic Layer-1 & Stage-1 bridges fire on concrete `False : Prop` / `Box.{u}`:
    `lkLevel_isNeverZero_to_vLevel`, `lkLevel_isAlwaysZero_to_vLevel`,
    `lkMkRecName_eq_vNameMkRec`, `V2IndObsHookGuard`, `v2Stage1CheckOkCastB`,
@@ -910,7 +944,7 @@ theorem nv_univV2IndObsStage12_zero_hyp :
       V2IndObsEntryInv Spec.VEnv.empty ({} : LkEnv) ctxRaw witRt 0#64 witEnvRaw decl outErr
         (.mutualDefnDecl []) m0 ∧
       Γcan "lk_sf_v2_ad_add_inductive" [i64, i64, i64, i64, i64, i64] [i32]
-        (0#64, witRt, 0#64, witEnvRaw, decl, outErr, ()) m0
+        (ctxRaw, witRt, 0#64, witEnvRaw, decl, outErr, ()) m0
         (fun r m' => r.1 = 13#32 ∧ ∃ F', (cell (t := i32) outErr 13#32 ⋆ F') m')
         (fun _ _ _ _ => False) ∧
       Γpre "lk_v2_ind_check_dup_lparams" [i64, i64] [i32] (0#64, 1#64, ()) m0

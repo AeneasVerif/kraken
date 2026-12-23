@@ -14,6 +14,8 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicCore2
+import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullCicClose
 import Kraken.Separation
 meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
@@ -76,21 +78,28 @@ open LeanQbe.T.Examples.LeanKernel.Spec.Model
 open LeanQbe.T.Examples.LeanKernel.Spec.ModelCastBase
 open LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaCastCore
 open SingleFile.Kernel SingleFile.SimpleInductV2 SingleFile.Wp
-open SingleFile.FullWpCanon SingleFile.FullWpL2Api SingleFile.FullWpL3Plain
+open SingleFile.FullWpCanon SingleFile.FullWpL1Env2 SingleFile.FullWpL2Api SingleFile.FullWpL3Plain
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen hiding LkHeapDen
 open SingleFile.UnivDecodeSpec SingleFile.UnivDecodeHelpersWp SingleFile.UnivArenaTotalSafetyWpBase
 open SingleFile.UnivDeclStepTotalSafeBase SingleFile.UnivDeclStepTotalSafeEnvBase
 open SingleFile.UnivAddDeclIndWpBase
 open SingleFile.UnivTcCicRuntimeWpBase SingleFile.UnivTcFullCicBase
 open SingleFile.UnivTcFullCicCic SingleFile.UnivTcFullCicCic2 SingleFile.UnivTcFullCicCic3
+open SingleFile.UnivTcFullCicCore2 SingleFile.UnivTcFullCicClose
+open TypeChecker.Whnf TypeChecker.EngineWpCore TypeChecker.EngineWpCore2
+open TypeChecker.EngineWpFullRec TypeChecker.EngineWpFullCic
 open SingleFile.UnivTcBudgetStepSoundBase SingleFile.UnivTcBudgetStepSoundLift
 open SingleFile.UnivTcBudgetStepSoundTop
 open SingleFile.UnivV2SimpleIndSoundBase SingleFile.UnivV2SimpleIndSoundTop
 open SingleFile.UnivV2SimpleIndExtractTop
 open SingleFile.UnivV2SimpleIndSafeBase SingleFile.UnivV2SimpleIndSafeState
 open SingleFile.UnivV2SimpleIndSafeSpecs SingleFile.UnivV2SimpleIndSafePos
+open SingleFile.UnivV2SimpleIndSafeChecksBase
 open SingleFile.UnivV2SimpleIndSafeTcAdapters SingleFile.UnivV2SimpleIndSafeChecks1
 open SingleFile.UnivV2SimpleIndSafeAddIndBase SingleFile.UnivV2SimpleIndSafeTop
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcDefEqDeltaWpBase
+  (LiveLevelsIn LiveFootprint BorrowStepH FreshOwnedH liveFootprint_reach liveFootprint_mono_on
+   liveExprIn_liveObjAtH)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpBase (rcSupp)
 
 /-! ## 1. Universal & Binary Postcondition Conjunction (`v2ObsEnvAll` / `v2ObsEnvConj`) -/
@@ -1258,8 +1267,29 @@ theorem v2IndObsTeleWFCastB_to_teleWFB {InBound : Nat → Prop} {bud : VBudget} 
   | _, _ :: _, ⟨⟨_, hBu, hTy⟩, hRest⟩ =>
     .cons hBu (hCast hBu hTy) (v2IndObsTeleWFCastB_to_teleWFB hCast hRest)
 
+/-- Pure-`Prop` `A`-polymorphic, `x'`-free `lk_tc_ensure_sort` soundness at fuel `fl`:
+given ANY well-typed `e' : A` (not necessarily typed by a syntactic `.sort w`, and needing no
+inhabitant `x' : e'`), a non-null return `r ≠ 0#64` realizes `.sort uE` with `u'.WF lps.length`,
+`lkLevelToVLevel lps uE = some u'`, `InBound (u'.eval v)`, and
+`IsDefEqCastB ... e' (.sort u') A`. -/
+@[expose] def V2IndObsEnsureSortSound {Frame : Type} (InBound : Nat → Prop) (bud : VBudget)
+    (env : Spec.VEnv) (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop) (lkenv : LkEnv)
+    (v : Nat → Nat) (okV : List LkName → Prop) (tc : BitVec 64)
+    (invH : LkHeapMap → Frame → VLCtx → List LkName → Nat → Mem 64 → Prop)
+    (fl : Nat) (Γ : Env) : Prop :=
+  ∀ {H S Fr k Δ lps e s e' A m X}, k ≤ fl → okV lps → invH H Fr Δ lps k m →
+    LiveFootprint H S → S e → (s = 0#64 ∨ S s) →
+    denVOfHC InBound bud env oc lkenv lps v H Δ e e' →
+    HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' A →
+    Γ "lk_tc_ensure_sort" [i64, i64, i64] [i64] (tc, e, s, ()) m
+      (fun (r, ()) m' => ∃ H', BorrowStepH S H H' ∧ invH H' Fr Δ lps k m' ∧
+        (r ≠ 0#64 → FreshOwnedH H H' S r ∧
+          ∃ uE u', u'.WF lps.length ∧ LiveExprIn H' r (.sort uE) ∧
+            lkLevelToVLevel lps uE = some u' ∧ InBound (u'.eval v) ∧
+            IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx e' (.sort u') A)) X
+
 /-- Pure-`Prop` `MR 123` (`M = 0, fl = 128`) multi-`(tc, v)` TC soundness bundle in `Γ` across
-all valuations `us` in `okInd`. -/
+all valuations `us` in `okInd` (combining `sfTcAll7CicIn` and `V2IndObsEnsureSortSound`). -/
 @[expose] def V2IndObsTcFamily {Frame : Type} (InBound : Nat → Prop) (budSub : VBudget)
     (env : Spec.VEnv) (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop)
     (lkenv : LkEnv) (lps : List LkName) (okInd : List Nat → Prop)
@@ -1271,10 +1301,176 @@ all valuations `us` in `okInd`. -/
   ∀ (us : List Nat), us.length = lps.length → okInd us →
     let v := fun i => us.getD i 0
     TcCastMeta InBound budSub env oc lkenv ∧
-    ∀ tc : BitVec 64, sfTcAll7CicIn InBound budSub env oc lkenv v okV tc (invH v tc) 128 Γ
+    ∀ tc : BitVec 64,
+      sfTcAll7CicIn InBound budSub env oc lkenv v okV tc (invH v tc) 128 Γ ∧
+      V2IndObsEnsureSortSound InBound budSub env oc lkenv v okV tc (invH v tc) 128 Γ
+
+end
+
+private theorem v2Obs_ext_mem_by_any (ex : Extern)
+    (h : (lkTcFullRecExterns.any fun e =>
+      e.name == ex.name && Ty.listBeq e.as ex.as && Ty.listBeq e.rs ex.rs) = true) :
+    ex ∈ lkTcFullRecMod.externs := by
+  obtain ⟨e, he, heq⟩ := List.any_eq_true.mp h
+  simp only [Bool.and_eq_true, beq_iff_eq, Ty.listBeq_iff_eq] at heq
+  rcases e with ⟨nm, as, rs⟩; rcases ex with ⟨nm', as', rs'⟩
+  rcases heq with ⟨⟨rfl, rfl⟩, rfl⟩; exact he
+
+private theorem v2Obs_ensureSortCore_anyTy
+    {Frame : Type} {InBound bud env oc lkenv v okV rt pool st tc invH M Γext fl}
+    (hmE : TcCastMeta InBound bud env oc lkenv)
+    (hs : TcLowerCicInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH M Γext)
+    (hwhnf : ∀ {H S Fr k Δ lps e eE e' A m Q}, k ≤ fl → okV lps →
+      invH H Fr Δ lps k m → LiveFootprint H S → S e → LiveExprIn H e eE → lkExprLC eE →
+      TrExprCohSub InBound bud env oc lkenv lps v Δ eE → TrExprS env lkenv lps Δ eE e' →
+      HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' A →
+      (∀ ok r err H' m', BorrowStepH S H H' → invH H' Fr Δ lps k m' →
+        (ok = true → FreshOwnedH H H' S r ∧
+          ∃ r', denVOfHC InBound bud env oc lkenv lps v H' Δ r r' ∧
+            IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx e' r' A) →
+        Q (ok, r, err, ()) m') →
+      lkTcFullRecEnv Γext (kBudget M k 2 (lkMDataDepth eE)) "lean__tc_whnf"
+        t3 tExpE (rt, tc, e, ()) m Q (fun _ _ _ _ => False))
+    {H S Fr k Δ lps e e' s A m Q} (hk : k ≤ fl) (hv : okV lps)
+    (hm : invH H Fr Δ lps k m) (hfp : LiveFootprint H S) (hSe : S e) (hSs : s = 0#64 ∨ S s)
+    (hd : denVOfHC InBound bud env oc lkenv lps v H Δ e e')
+    (heT : HasTypeCastB InBound bud env oc lps.length v Δ.toVCtx e' A)
+    (hQ : ∀ ok r err H' m', BorrowStepH S H H' → invH H' Fr Δ lps k m' →
+      (ok = true → FreshOwnedH H H' S r ∧
+        ∃ uE u', u'.WF lps.length ∧ LiveExprIn H' r (.sort uE) ∧
+          lkLevelToVLevel lps uE = some u' ∧ InBound (u'.eval v) ∧
+          IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx e' (.sort u') A) →
+      Q (ok, r, err, ()) m') :
+    lkTcFullRecEnv Γext (kBudget M k 3 0) "lean__tc_ensure_sort_core"
+      t4 tExpE (rt, tc, e, s, ()) m Q (fun _ _ _ _ => False) := by
+  obtain ⟨eE, hdE, hlc, hcoh, htrE⟩ := hd
+  have hmem : lean__tc_ensure_sort_core ∈ lkTcCoreRecFns := by
+    dsimp only [lkTcCoreRecFns]
+    repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)
+  have hmemW : lean__tc_whnf ∈ lkTcFullRecMod.fns :=
+    lkTcFullRecMod_mem_core (by
+      dsimp only [lkTcCoreRecFns]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hlt : kBudget M k 2 (lkMDataDepth eE) ≤ kBudget M k 3 0 - 1 :=
+    kBudget_sub1_rank (by omega) (hs.inv_mdata_le hm hdE)
+  have hpos := kBudget_pos M k 3 0
+  rw [show kBudget M k 3 0 = (kBudget M k 3 0 - 1) + 1 by omega]
+  refine lkTcFullRecEnv_core_intro (fn := lean__tc_ensure_sort_core) hmem ?_
+  dsimp only [lkTcCoreStepEnv, leanTcEnsureSortCoreSpec]
+  refine cCall_fullRec_ext (ex := Extern.mk "lk_obj_tag" [i64] [i32])
+    (v2Obs_ext_mem_by_any _ (by decide))
+    (hs.tag_ok H Fr Δ lps k e eE m _ hm hdE fun t m1 hm1 h3 _ _ _ _ _ _ _ _ _ _ => ?_)
+  dsimp only; by_cases ht : t = 3#32
+  · rw [ite_eq_left ht]; obtain ⟨uE, rfl⟩ := h3 ht
+    cases htrE with
+    | sort huL =>
+      have hBu : InBound (VLevel.eval v _) := hmE.inBound_wf.2.2 (Nat.le_succ _) (hmE.sort_inv heT)
+      exact cCall_fullRec_ext (ex := Extern.mk "lk_inc" [i64] [])
+        (v2Obs_ext_mem_by_any _ (by decide))
+        (hs.inc_ok H S Fr Δ lps k e m1 _ hm1 hfp (liveExprIn_liveObjAtH hdE)
+          fun H2 m2 hbr2 hfrE hm2 =>
+            hQ true e 0#32 H2 m2 hbr2 hm2 fun _ =>
+              ⟨hfrE, uE, _, lkLevelToVLevel_wf huL,
+               liveExprIn_mono_on hbr2.1 hfp.1 hSe hdE, huL, hBu, heT⟩)
+  · rw [ite_eq_right ht]
+    refine cCall_fullRec_fn hlt hmemW
+      (hwhnf hk hv hm1 hfp hSe hdE hlc hcoh htrE heT fun ok nw err H2 m2 hbr2 hm2 hnw => ?_)
+    dsimp only; cases ok
+    · simp only [↓reduceIte]; exact hQ false 0#64 err H2 m2 hbr2 hm2 fun hc => by cases hc
+    · simp only [Bool.true_eq_false, ↓reduceIte]
+      obtain ⟨hfrNw, nw', ⟨nwE, hdnwE, _, _, htrNw⟩, hdeq⟩ := hnw rfl
+      refine cCall_fullRec_ext (ex := Extern.mk "lk_obj_tag" [i64] [i32])
+        (v2Obs_ext_mem_by_any _ (by decide))
+        (hs.tag_ok H2 Fr Δ lps k nw nwE m2 _ hm2 hdnwE fun t2 m3 hm3 h3' _ _ _ _ _ _ _ _ _ _ => ?_)
+      dsimp only; by_cases ht2 : t2 = 3#32
+      · rw [ite_eq_left ht2]; obtain ⟨uE, rfl⟩ := h3' ht2
+        cases htrNw with
+        | sort huL =>
+          have hBu := hmE.inBound_wf.2.2 (Nat.le_succ _) (hmE.sort_inv (IsDefEqCastB.refl_r hdeq))
+          exact hQ true nw 0#32 H2 m3 hbr2 hm3 fun _ =>
+            ⟨hfrNw, uE, _, lkLevelToVLevel_wf huL, hdnwE, huL, hBu, hdeq⟩
+      · rw [ite_eq_right ht2]
+        have hfp2 := liveFootprint_mono_on hfp hbr2.1
+        let Snw := HeapReach H2 (fun p => S p ∨ p = nw)
+        have hfpSnw : LiveFootprint H2 Snw :=
+          liveFootprint_reach (hs.inv_noDangling hm3) fun p hp =>
+            hp.elim (hfp2.2 p) (· ▸ liveExprIn_liveObjAtH hdnwE)
+        refine fullFailH hs hm3 hfpSnw (hSs.elim Or.inl (hfp2.2 s)) (Or.inl rfl) (Or.inl rfl)
+          fun ec H4' m4 hbr4' hm4 => ?_
+        have hfrNw4 := freshOwnedH_comp_borrow hfp (fun _ hp => TwoZoneReach.root (Or.inl hp))
+          (TwoZoneReach.root (Or.inr rfl)) (hs.inv_wf hm4) (hs.inv_noDangling hm4) hfrNw hbr4'
+        exact cCall_fullRec_ext (ex := Extern.mk "lk_dec" [i64, i64] [i32])
+          (v2Obs_ext_mem_by_any _ (by decide))
+          (hs.dec_drop_ok H4' S Fr Δ lps k nw m4 _ hm4 (liveFootprint_mono_on hfp hfrNw4.1.1)
+            hfrNw4.2.1 fun _ H5 m5 hst5 hm5 =>
+              hQ false 0#64 ec H5 m5
+                (freshOwnedH_drop_to_borrow hfp (hs.inv_wf hm4) (hs.inv_noDangling hm4)
+                  (hs.inv_wf hm5) (hs.inv_noDangling hm5) hfrNw4 hst5)
+                hm5 fun hc => by cases hc)
+
+private theorem v2Obs_ensureSort_anyTy_m0_fl
+    {Frame : Type} {InBound bud env oc lkenv v okV rt pool st tc invH} (ro : RoState)
+    (hmE : TcCastMeta InBound bud env oc lkenv)
+    (hs : TcLowerCicInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH 0
+      (sfTcCompiledExtEnv sfBotCodeSpec))
+    (hdI : TcLowerDeepInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH
+      (sfTcCompiledExtEnv sfBotCodeSpec))
+    (hdE : TcLowerDefEqInvH Frame InBound bud env oc lkenv v okV rt pool st tc invH
+      (sfTcCompiledExtEnv sfBotCodeSpec))
+    (fl : Nat) (hfl : fl ≤ 128) :
+    V2IndObsEnsureSortSound InBound bud env oc lkenv v okV tc invH fl (sfV2IndL1L2Base ro) := by
+  have hfull := lkTcFullCicH_ind hmE hs hdI hdE fl
+  intro H S Fr k Δ lps e s e' A m X hk hv hm hfp hSe hSs hd heT
+  have hWrap : lkTcFullRecEnv (sfTcCompiledExtEnv sfBotCodeSpec) (kBudget 0 k 4 0)
+      "lean__tc_ensure_sort" t4 tExpE (rt, tc, e, s, ()) m
+      (fun (ok, r, _, ()) m' => ∃ H', BorrowStepH S H H' ∧ invH H' Fr Δ lps k m' ∧
+        (ok = true → FreshOwnedH H H' S r ∧
+          ∃ uE u', u'.WF lps.length ∧ LiveExprIn H' r (.sort uE) ∧
+            lkLevelToVLevel lps uE = some u' ∧ InBound (u'.eval v) ∧
+            IsDefEqCastB InBound bud env oc lps.length v Δ.toVCtx e' (.sort u') A))
+      (fun _ _ _ _ => False) := by
+    have hmem : lean__tc_ensure_sort ∈ lkTcCoreRecFns := by
+      dsimp only [lkTcCoreRecFns]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)
+    have hmemC : lean__tc_ensure_sort_core ∈ lkTcFullRecMod.fns :=
+      lkTcFullRecMod_mem_core (by
+        dsimp only [lkTcCoreRecFns]
+        repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+    have hpos := kBudget_pos 0 k 4 0
+    rw [show kBudget 0 k 4 0 = (kBudget 0 k 4 0 - 1) + 1 by omega]
+    refine lkTcFullRecEnv_core_intro (fn := lean__tc_ensure_sort) hmem ?_
+    dsimp only [lkTcCoreStepEnv, leanTcEnsureSortSpec]
+    have hlt : kBudget 0 k 3 0 ≤ kBudget 0 k 4 0 - 1 := kBudget_sub1_rank (by omega) (Nat.le_refl _)
+    exact cCall_fullRec_fn hlt hmemC
+      (v2Obs_ensureSortCore_anyTy hmE hs hfull.whnf_ok hk hv hm hfp hSe hSs hd heT
+        fun _ _ _ H' _ hbr hm' hr => ⟨H', hbr, hm', hr⟩)
+  have hfn : lk_tc_ensure_sort ∈ lkTcFullRecMod.fns :=
+    lkTcFullRecMod_mem_core (by
+      dsimp only [lkTcCoreRecFns]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hpos5 := kBudget_pos 0 fl 5 0
+  have hLe : kBudget 0 k 4 0 ≤ kBudget 0 fl 5 0 - 1 := by
+    have hm1 := sfTcSound_kBudget_mono (M := 0) (rk := 4) hk; unfold kBudget at hm1 ⊢; omega
+  have hLeMax : kBudget 0 fl 5 0 ≤ kBudget 0 128 6 0 := by
+    have hm1 := sfTcSound_kBudget_mono (M := 0) (rk := 5) hfl; unfold kBudget at hm1 ⊢; omega
+  refine Or.inr (Or.inr ⟨lk_tc_ensure_sort, hfn, rfl, rfl, rfl, kBudget 0 fl 5 0, hLeMax, ?_⟩)
+  rw [show kBudget 0 fl 5 0 = (kBudget 0 fl 5 0 - 1) + 1 by omega]
+  refine lkTcFullRecEnv_core_intro (fn := lk_tc_ensure_sort)
+    (by
+      dsimp only [lkTcCoreRecFns]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)) ?_
+  dsimp only [lkTcCoreStepEnv, lkTcEnsureSortSpec]
+  exact fullWrapExpEH hs hLe lean__tc_ensure_sort
+    (lkTcFullRecMod_mem_core (by
+      dsimp only [lkTcCoreRecFns]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    _ rfl hm hfp (fun _ H' _ hbr hm' hr => ⟨H', hbr, hm', hr⟩) hWrap
+
+public section
 
 /-- Discharge `V2IndObsTcFamily` in `sfV2IndCanonPreEnv` directly from `MR 123`
-`sfV2IndL1L2Base_has_tc_all7_m0_fl128` + `sfV2IndPreEnv_l1l2_le_canon`! -/
+`sfV2IndL1L2Base_has_tc_all7_m0_fl128` + `v2Obs_ensureSort_anyTy_m0_fl128` +
+`sfV2IndPreEnv_l1l2_le_canon`! -/
 theorem v2IndObsTcFamily_of_mr123 {L1Mod L2PlainMod : Module} {semL2Plain : Env → Env}
     {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
     (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2PlainMod semL2Plain semL2Plain)
@@ -1308,11 +1504,15 @@ theorem v2IndObsTcFamily_of_mr123 {L1Mod L2PlainMod : Module} {semL2Plain : Env 
   refine ⟨hmE, fun tc => ?_⟩
   obtain ⟨hs, hdI, hdE⟩ := hLow tc
   have hBase := sfV2IndL1L2Base_has_tc_all7_m0_fl128 ro hmE hs hdI hdE
+  have hEsBase : V2IndObsEnsureSortSound InBound budSub env oc lkenv (fun i => us.getD i 0) okV tc
+      (invH (fun i => us.getD i 0) tc) 128 (sfV2IndL1L2Base ro) :=
+    v2Obs_ensureSort_anyTy_m0_fl ro hmE hs hdI hdE 128 (Nat.le_refl 128)
   have hLe : Env.le (sfV2IndL1L2Base ro) (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro) :=
     fun g as bs xs m Q X h =>
       sfV2IndPreEnv_l1l2_le_canon deps api hL2Sub ro hL1Le hB128 g as bs xs m Q X
         (sfV2IndL1L2Base_le_preEnv ro sfBotCodeSpec g as bs xs m Q X h)
-  exact sfTcAll7CicIn_mono hLe hBase
+  exact ⟨sfTcAll7CicIn_mono hLe hBase,
+    fun hk hv hm hfp hSe hSs hd heT => hLe _ _ _ _ _ _ _ (hEsBase hk hv hm hfp hSe hSs hd heT)⟩
 
 /-! ## 3. Honest Pure-`Prop` Entry & Stage 0–2 State Invariants -/
 
@@ -1362,6 +1562,7 @@ succeeds inside `lk_sf_v2_ad_add_inductive`: carries initialized `LkSimpleIndSt`
     ngIdx0.toNat + 32 ≤ 0xFFFFFFFF ∧
     LiveLpsIn H0 lparams lps ∧ HeapReach H0 (rcSupp Rkeep) lparams ∧
     LkInductiveType.Realizes H0 LkPersistMap.empty lkIt indType ∧
+    HeapReach H0 (rcSupp Rkeep) indType ∧
     LiveNameIn H0 indName lkIt.name ∧ HeapReach H0 (rcSupp rest) indName ∧
     UpNameAt m0 indName lkIt.name ∧
     LiveExprIn H0 origTy lkIt.type ∧ HeapReach H0 (rcSupp Rkeep) origTy ∧
@@ -1381,59 +1582,94 @@ succeeds inside `lk_sf_v2_ad_add_inductive`: carries initialized `LkSimpleIndSt`
     V2IndObsHookGuard env lkenv lps nparams.toNat lkIt
 
 /-- Honest Stage-1 post-state invariant `V2IndObsSt1` immediately after `lk_v2_ind_check_type`
-returns `0#32`: retains `V2IndObsSt0`'s inductive/env/hook invariants plus the validated
-`nindices = indices.length`, `resLvl`, `isNz` flag (`isNz ≠ 0 → resLvl.IsNotZero`), and Stage-2
-heap slice (`v2CfSliceMem`). -/
+returns `0#32`: retains the FULL Stage-3-needed `v2IndTcPre` state (`envData`, `lctx`, `ngen`,
+`params`, `indConst`, `lvls`, `rnm`, `V2IndObsEnvTableAligned`, `V2IndObsHookGuard`) plus the
+validated `nindices = indices.length`, `resLvl`, and `isNz` flag (`isNz ≠ 0 → resLvl.IsNotZero`).
+-/
 @[expose] def V2IndObsSt1 (env : Spec.VEnv) (lkenv : LkEnv) (rt pool : BitVec 64)
     (st : BitVec 64) (lps : List LkName) (lkIt : LkInductiveType)
-    (_params indices : List VExpr) (resLvl : VLevel) (_okInd : List Nat → Prop)
+    (params indices : List VExpr) (resLvl : VLevel) (_okInd : List Nat → Prop)
     (m1 : Mem 64) : Prop :=
   lps.Nodup ∧
-  ∃ (lparams nparams indType indName ctors nctors resLvlPtr nindices : BitVec 64)
-    (isNz isImp0 isK0 hasPrj0 hasEta0 hasLE0 isRec0 : BitVec 32)
-    (H1 : LkHeapMap) (ext : AllocMap) (R : Bag) (uRes : LkLevel) (F : Mem 64 → Prop),
-    nparams.toNat ≤ 16 ∧ nctors.toNat = lkIt.ctors.length ∧
-    nindices.toNat = indices.length ∧
-    LiveLpsIn H1 lparams lps ∧ HeapReach H1 (rcSupp R) lparams ∧
+  ∃ (envRaw stRaw lparams nparams indType indName origTy ctors nctors ngPfx ngIdx' : BitVec 64)
+    (lh' ln' ic' nindices lv' rl' rn' : BitVec 64)
+    (isNz isImp0 isK0 hasPrj0 hasEta0 hasLE0 isRec0 tmpErr' : BitVec 32)
+    (par' ta : List (BitVec 64))
+    (H1 : LkHeapMap) (ext1 : AllocMap) (envData : LkDecodeEnvData) (td1 : LkDecodeTcStateData)
+    (lctxN' : List (BitVec 64)) (pfxNm : LkName) (uRes : LkLevel) (rest : Bag)
+    (F : Mem 64 → Prop),
+    let Rown := bagAdd (v2CtOwnedBag par' nparams rn' rl' ic' lv' ngPfx) rest
+    let Rall := bagAdd td1.bag (bagAdd envData.bag (bagAdd (v2BagOfOptPtr lh') Rown))
+    st + 192#64 ≠ 0#64 ∧ nparams.toNat ≤ 16 ∧ nparams.toNat = params.length ∧
+    nctors.toNat = lkIt.ctors.length ∧ lkIt.ctors.length ≤ 64 ∧
+    nindices.toNat = indices.length ∧ nindices.toNat ≤ 16 ∧
+    par'.length = 16 ∧ ta.length = 32 ∧ ngIdx'.toNat ≤ 0xFFFFFFFF ∧
+    LiveLpsIn H1 lparams lps ∧ HeapReach H1 (rcSupp Rall) lparams ∧
     LkInductiveType.Realizes H1 LkPersistMap.empty lkIt indType ∧
-    HeapReach H1 (rcSupp R) indType ∧
-    LiveNameIn H1 indName lkIt.name ∧ HeapReach H1 (rcSupp R) indName ∧
+    HeapReach H1 (rcSupp Rall) indType ∧
+    LiveNameIn H1 indName lkIt.name ∧ HeapReach H1 (rcSupp Rall) indName ∧
+    LiveExprIn H1 origTy lkIt.type ∧ HeapReach H1 (rcSupp Rall) origTy ∧
     LkListRealizes H1 LkPersistMap.empty (LkConstructor.Realizes H1 LkPersistMap.empty)
-      lkIt.ctors ctors ∧ HeapReach H1 (rcSupp R) ctors ∧
-    LiveLevelIn H1 resLvlPtr uRes ∧ HeapReach H1 (rcSupp R) resLvlPtr ∧
+      lkIt.ctors ctors ∧ HeapReach H1 (rcSupp Rall) ctors ∧
+    LiveNameIn H1 ngPfx pfxNm ∧
+    rn' ≠ 0#64 ∧ LiveNameIn H1 rn' (LkName.str lkIt.name "rec".toUTF8.toList) ∧
+    lv' ≠ 0#64 ∧ LiveLevelsIn H1 lv' (lps.map LkLevel.param) ∧
+    rl' ≠ 0#64 ∧ LiveLevelIn H1 rl' uRes ∧ HeapReach H1 (rcSupp Rall) rl' ∧
     lkLevelToVLevel lps uRes = some resLvl ∧
+    ic' ≠ 0#64 ∧ (∃ icE, LiveExprIn H1 ic' icE) ∧
+    (∀ k (_hk : k < nparams.toNat) (hkl : k < par'.length),
+      ∃ fid, LiveExprIn H1 (par'[k]'hkl) (.fvar fid) ∧ v2FvarInLctx H1 lctxN' fid) ∧
     (isNz ≠ 0#32 → resLvl.IsNotZero) ∧
-    v2HeapInv H1 R ∧
-    LkExtFramed ext (v2CfSliceMem st rt pool lparams nparams indType indName ctors nctors
-      resLvlPtr 0#64 isNz isImp0 isK0 hasPrj0 hasEta0 hasLE0 isRec0 nindices F) ∧
-    (LkTwoZoneExtInv rt H1 LkPersistMap.empty ext ⋆
-      v2CfSliceMem st rt pool lparams nparams indType indName ctors nctors
-        resLvlPtr 0#64 isNz isImp0 isK0 hasPrj0 hasEta0 hasLE0 isRec0 nindices F) m1 ∧
+    v2IndTcPre st rt pool envRaw stRaw lh' ln' tmpErr' H1 ext1 envData td1 lctxN' Rown
+      (v2IndPosExtraMem st pool nparams indName ic' ngPfx ngIdx' nindices par' ta
+        (v2CtExtraMem st lparams origTy lv' rl' rn' isNz nparams
+          (cell64 (st + 56#64) indType ⋆ cell64 (st + 80#64) ctors ⋆ cell64 (st + 88#64) nctors ⋆
+           cell64 (st + 120#64) 0#64 ⋆ cell (t := i32) (st + 140#64) isImp0 ⋆
+           cell (t := i32) (st + 144#64) isK0 ⋆ cell (t := i32) (st + 148#64) hasPrj0 ⋆
+           cell (t := i32) (st + 152#64) hasEta0 ⋆ cell (t := i32) (st + 156#64) hasLE0 ⋆
+           cell (t := i32) (st + 160#64) isRec0 ⋆ F))) m1 ∧
+    V2IndObsEnvTableAligned m1 envData lkenv ∧
     V2IndObsHookGuard env lkenv lps nparams.toNat lkIt
 
 /-- Honest Stage-2 post-state invariant `V2IndObsSt2` immediately after
-`lk_v2_ind_check_flags_and_elim` returns `0#32`: retains the checked flags (`isImp'`, `isK'`,
-`hasPrj'`, `hasEta'`, `hasLE'`, `isRec'`, `isNz'`) matching the 7 booleans plus the fresh
-`elimLvl'` level (`.zero` or `.param nm`). -/
+`lk_v2_ind_check_flags_and_elim` returns `0#32`: retains ALL of `V2IndObsSt1`'s Stage-3-needed
+`v2IndTcPre` + `envData` + `V2IndObsEnvTableAligned` + `lctx` + `ngen` + `params` state, PLUS
+the 7 validated flag booleans and the fresh `elimLvl'` level (`.zero` or `.param nm`). -/
 @[expose] def V2IndObsSt2 (env : Spec.VEnv) (lkenv : LkEnv) (rt pool : BitVec 64)
     (st : BitVec 64) (lps : List LkName) (lkIt : LkInductiveType)
-    (_params indices : List VExpr) (resLvl : VLevel) (_okInd : List Nat → Prop)
+    (params indices : List VExpr) (resLvl : VLevel) (_okInd : List Nat → Prop)
     (isRecB isImpredB isKB hasProjsB hasEtaB hasLEB isNotZeroB : Bool)
     (m2 : Mem 64) : Prop :=
   lps.Nodup ∧
-  ∃ (lparams nparams indType indName ctors nctors resLvlPtr elimLvl' nindices : BitVec 64)
-    (isNz isImp' isK' hasPrj' hasEta' hasLE' isRec' : BitVec 32)
-    (H2 : LkHeapMap) (ext : AllocMap) (R : Bag) (uRes : LkLevel) (F : Mem 64 → Prop),
-    nparams.toNat ≤ 16 ∧ nctors.toNat = lkIt.ctors.length ∧
-    nindices.toNat = indices.length ∧
-    LiveLpsIn H2 lparams lps ∧ HeapReach H2 (rcSupp R) lparams ∧
+  ∃ (envRaw stRaw lparams nparams indType indName origTy ctors nctors ngPfx ngIdx' : BitVec 64)
+    (lh' ln' ic' nindices lv' rl' rn' elimLvl' : BitVec 64)
+    (isNz isImp' isK' hasPrj' hasEta' hasLE' isRec' tmpErr' : BitVec 32)
+    (par' ta : List (BitVec 64))
+    (H2 : LkHeapMap) (ext1 : AllocMap) (envData : LkDecodeEnvData) (td1 : LkDecodeTcStateData)
+    (lctxN' : List (BitVec 64)) (pfxNm : LkName) (uRes : LkLevel) (rest : Bag)
+    (F : Mem 64 → Prop),
+    let Rown := bagAdd (v2BagOfOptPtr elimLvl')
+      (bagAdd (v2CtOwnedBag par' nparams rn' rl' ic' lv' ngPfx) rest)
+    let Rall := bagAdd td1.bag (bagAdd envData.bag (bagAdd (v2BagOfOptPtr lh') Rown))
+    st + 192#64 ≠ 0#64 ∧ nparams.toNat ≤ 16 ∧ nparams.toNat = params.length ∧
+    nctors.toNat = lkIt.ctors.length ∧ lkIt.ctors.length ≤ 64 ∧
+    nindices.toNat = indices.length ∧ nindices.toNat ≤ 16 ∧
+    par'.length = 16 ∧ ta.length = 32 ∧ ngIdx'.toNat ≤ 0xFFFFFFFF ∧
+    LiveLpsIn H2 lparams lps ∧ HeapReach H2 (rcSupp Rall) lparams ∧
     LkInductiveType.Realizes H2 LkPersistMap.empty lkIt indType ∧
-    HeapReach H2 (rcSupp R) indType ∧
-    LiveNameIn H2 indName lkIt.name ∧ HeapReach H2 (rcSupp R) indName ∧
+    HeapReach H2 (rcSupp Rall) indType ∧
+    LiveNameIn H2 indName lkIt.name ∧ HeapReach H2 (rcSupp Rall) indName ∧
+    LiveExprIn H2 origTy lkIt.type ∧ HeapReach H2 (rcSupp Rall) origTy ∧
     LkListRealizes H2 LkPersistMap.empty (LkConstructor.Realizes H2 LkPersistMap.empty)
-      lkIt.ctors ctors ∧ HeapReach H2 (rcSupp R) ctors ∧
-    LiveLevelIn H2 resLvlPtr uRes ∧ HeapReach H2 (rcSupp R) resLvlPtr ∧
+      lkIt.ctors ctors ∧ HeapReach H2 (rcSupp Rall) ctors ∧
+    LiveNameIn H2 ngPfx pfxNm ∧
+    rn' ≠ 0#64 ∧ LiveNameIn H2 rn' (LkName.str lkIt.name "rec".toUTF8.toList) ∧
+    lv' ≠ 0#64 ∧ LiveLevelsIn H2 lv' (lps.map LkLevel.param) ∧
+    rl' ≠ 0#64 ∧ LiveLevelIn H2 rl' uRes ∧ HeapReach H2 (rcSupp Rall) rl' ∧
     lkLevelToVLevel lps uRes = some resLvl ∧
+    ic' ≠ 0#64 ∧ (∃ icE, LiveExprIn H2 ic' icE) ∧
+    (∀ k (_hk : k < nparams.toNat) (hkl : k < par'.length),
+      ∃ fid, LiveExprIn H2 (par'[k]'hkl) (.fvar fid) ∧ v2FvarInLctx H2 lctxN' fid) ∧
     elimLvl' ≠ 0#64 ∧
     ((elimLvl' = 1#64 ∧ LiveLevelIn H2 elimLvl' .zero) ∨
       ∃ uNm, LiveLevelIn H2 elimLvl' (.param uNm)) ∧
@@ -1445,13 +1681,46 @@ heap slice (`v2CfSliceMem`). -/
     ((hasLE' ≠ 0#32) ↔ hasLEB = true) ∧
     ((isNz ≠ 0#32) ↔ isNotZeroB = true) ∧
     (isNotZeroB = true → resLvl.IsNotZero) ∧
-    v2HeapInv H2 (bagAdd (v2BagOfOptPtr elimLvl') R) ∧
-    LkExtFramed ext (v2CfSliceMem st rt pool lparams nparams indType indName ctors nctors
-      resLvlPtr elimLvl' isNz isImp' isK' hasPrj' hasEta' hasLE' isRec' nindices F) ∧
-    (LkTwoZoneExtInv rt H2 LkPersistMap.empty ext ⋆
-      v2CfSliceMem st rt pool lparams nparams indType indName ctors nctors
-        resLvlPtr elimLvl' isNz isImp' isK' hasPrj' hasEta' hasLE' isRec' nindices F) m2 ∧
+    v2IndTcPre st rt pool envRaw stRaw lh' ln' tmpErr' H2 ext1 envData td1 lctxN' Rown
+      (v2IndPosExtraMem st pool nparams indName ic' ngPfx ngIdx' nindices par' ta
+        (v2CtExtraMem st lparams origTy lv' rl' rn' isNz nparams
+          (cell64 (st + 56#64) indType ⋆ cell64 (st + 80#64) ctors ⋆ cell64 (st + 88#64) nctors ⋆
+           cell64 (st + 120#64) elimLvl' ⋆ cell (t := i32) (st + 140#64) isImp' ⋆
+           cell (t := i32) (st + 144#64) isK' ⋆ cell (t := i32) (st + 148#64) hasPrj' ⋆
+           cell (t := i32) (st + 152#64) hasEta' ⋆ cell (t := i32) (st + 156#64) hasLE' ⋆
+           cell (t := i32) (st + 160#64) isRec' ⋆ F))) m2 ∧
+    V2IndObsEnvTableAligned m2 envData lkenv ∧
     V2IndObsHookGuard env lkenv lps nparams.toNat lkIt
+
+/-- Spatial permutation bridging `v2IndTcSliceMem` (with `v2IndPosExtraMem` + `v2CtExtraMem` +
+Stage-2 flag cells) and `v2CfSliceMem` (exposing the 18 Stage-2 cells while framing all Stage-3
+`envData`/`td`/`lctx`/`ngen`/`params`/`indConst` state cleanly in `F_cf`). -/
+theorem v2Obs_tcPre_to_cfSlice_eq {st rt pool envRaw stRaw lh ln ic ngPfx ngIdx nindices lv rl rn
+    lparams nparams indType indName origTy ctors nctors elimLvl : BitVec 64}
+    {tmpErr isNz isImp isK hasPrj hasEta hasLE isRec : BitVec 32}
+    {par ta : List (BitVec 64)} {H : LkHeapMap} {ext : AllocMap}
+    {envData : LkDecodeEnvData} {td : LkDecodeTcStateData} {F : Mem 64 → Prop} :
+    v2IndTcSliceMem st rt pool envRaw stRaw lh ln tmpErr H ext envData td
+      (v2IndPosExtraMem st pool nparams indName ic ngPfx ngIdx nindices par ta
+        (v2CtExtraMem st lparams origTy lv rl rn isNz nparams
+          (cell64 (st + 56#64) indType ⋆ cell64 (st + 80#64) ctors ⋆ cell64 (st + 88#64) nctors ⋆
+           cell64 (st + 120#64) elimLvl ⋆ cell (t := i32) (st + 140#64) isImp ⋆
+           cell (t := i32) (st + 144#64) isK ⋆ cell (t := i32) (st + 148#64) hasPrj ⋆
+           cell (t := i32) (st + 152#64) hasEta ⋆ cell (t := i32) (st + 156#64) hasLE ⋆
+           cell (t := i32) (st + 160#64) isRec ⋆ F))) =
+    v2CfSliceMem st rt pool lparams nparams indType indName ctors nctors
+      rl elimLvl isNz isImp isK hasPrj hasEta hasLE isRec nindices
+      (td.mem (H, ext) stRaw rt pool envRaw ⋆ envData.mem (H, ext) envRaw ⋆
+       cell64 (st + 16#64) envRaw ⋆ cell (t := i32) (st + 164#64) tmpErr ⋆
+       sfLocalCtxMem (st + 168#64) lh ln pool ⋆
+       sfCtxMem (st + 4912#64) stRaw 0#64 64#64 128#64 0#32 0#32 ⋆
+       cell64 (st + 104#64) ic ⋆ sfNameGenMem (st + 192#64) ngPfx ngIdx ⋆
+       array64 (st + 272#64) par ⋆ array64 (st + 2096#64) ta ⋆
+       cell64 (st + 72#64) origTy ⋆ cell64 (st + 96#64) lv ⋆
+       cell64 (st + 128#64) rn ⋆ cell64 (st + 208#64) nparams ⋆ F) := by
+  funext m; apply propext
+  unfold v2IndTcSliceMem v2IndTcOuterMem v2IndPosExtraMem v2CtExtraMem v2CfSliceMem
+  constructor <;> intro h <;> fperm h
 
 /-! ## 4. Formal Obstruction Lemma for Unguarded `v2IndHeaderObs` -/
 
@@ -1513,12 +1782,14 @@ end
 #assert_std3 V2IndObsHookGuard
 #assert_std3 V2IndObsTeleWFCastB
 #assert_std3 v2IndObsTeleWFCastB_to_teleWFB
+#assert_std3 V2IndObsEnsureSortSound
 #assert_std3 V2IndObsTcFamily
 #assert_std3 v2IndObsTcFamily_of_mr123
 #assert_std3 V2IndObsEntryInv
 #assert_std3 V2IndObsSt0
 #assert_std3 V2IndObsSt1
 #assert_std3 V2IndObsSt2
+#assert_std3 v2Obs_tcPre_to_cfSlice_eq
 #assert_std3 v2IndHeaderObs_nil_forces_lpsOk
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsBase
