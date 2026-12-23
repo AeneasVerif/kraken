@@ -78,6 +78,8 @@ open LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsReplaceUpdaters (lkLitHashAt)
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgReplace
   (lkExprAppNumArgs lkAppSpineMem lkLitEqSpec)
+open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgExprMap
+  (LkExprMapEntryVal LkExprPairEntryVal)
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgExprHelpers
   (lkLitTypeBytes lkFreshAsciiStrObj)
 open LeanQbe.T.Examples.LeanKernel.Env.Spec hiding lkWhnfCtxMem
@@ -481,15 +483,16 @@ public section
         (lkAccelHooksMem cfg.hooks cb cbCtx inHook wpMode hits misses rj' ⋆ F_ext) mExt' →
         extInv H R_ext A_ext mExt') ∧
   ∀ (H : LkHeapMap) (R_loc0 R_ext R : BitVec 64 → Nat) (A_ext A : AllocMap)
-    (raw e : BitVec 64) (eE : LkExpr) (fuel0 : BitVec 64) (mExt : Mem 64)
+    (raw e : BitVec 64) (eE : LkExpr) (fuel0 : BitVec 64) (mExt mEnv : Mem 64)
     (F_rest : Mem 64 → Prop) (m : Mem 64) (Q : Post [i64]),
     let R_loc : BitVec 64 → Nat := fun p => R_loc0 p + R_ext p
     let A_tot : AllocMap := allocMapUnion rawBase (allocMapUnion A_ext A)
     extInv H R_ext A_ext mExt →
+    lkEnvLiveMemVerCov H cfg.R_env cfg.envP cfg.envVer cfg.lkenv mEnv →
     (∀ p, rawBase p = none ∨ A_ext p = none) →
     (∀ p, rawBase p = none ∨ A p = none) →
     (∀ p, A_ext p = none ∨ A p = none) →
-    LkExtFramed (allocMapUnion rawBase A) (region raw 96 ⋆ F_rest) →
+    LkExtFramed (allocMapUnion rawBase A) (region raw 96 ⋆ Eq mEnv ⋆ F_rest) →
     LkExtFramed A_ext (Eq mExt) →
     LkHeapWf H → LkHeapNoDanglingH H →
     (∀ p e0, LiveExprIn H p e0 → lkMDataDepth e0 ≤ cfg.M ∧ LkExprEmptyMData e0) →
@@ -502,14 +505,19 @@ public section
     (LkTwoZoneExtInv cfg.rt H LkPersistMap.empty A_tot ⋆
      lkWhnfCtxMem raw cfg.envP 0#64 0#64 0#64 0#64 0#64 0#64 fuel0 0#32 0#32 1#32 1#32
        cfg.envP cfg.envVer ⋆
-     Eq mExt ⋆ F_rest) m →
-    (∀ r H' R_ext' A_ext' mExt' m' fuelNew werr e' wcE wcC wcL dcE dcC dcL cenv' cver' uc' pi' cpi',
+     Eq mExt ⋆ Eq mEnv ⋆ F_rest) m →
+    (∀ r H' R_ext' A_ext' mExt' mEnv' m' fuelNew werr e' wcE wcC wcL dcE dcC dcL cenv' cver' uc'
+       pi' cpi',
       let R_loc' : BitVec 64 → Nat := fun p => R_loc0 p + R_ext' p
       let A_tot' : AllocMap := allocMapUnion rawBase (allocMapUnion A_ext' A)
-      LkHeapLeOn (HeapReach H (rcSupp (fun q => R_loc q + rcFull cfg.R_env R q))) H H' →
+      LkHeapLeOn (HeapReach (lkHeapMaskTwoZone H)
+        (rcSupp (fun q => R_loc0 q + rcFull cfg.R_env R q)))
+        (lkHeapMaskTwoZone H) (lkHeapMaskTwoZone H') →
       fuelNew.toNat ≤ fuel0.toNat →
       (werr ≠ 0#32 → r = 0#64) →
       extInv H' R_ext' A_ext' mExt' →
+      lkEnvLiveMemVerCov H' cfg.R_env cfg.envP cfg.envVer cfg.lkenv mEnv' →
+      (∀ q c, rawBase q = some c → q ∈ mEnv → q ∈ mEnv') →
       (∀ p, rawBase p = none ∨ A_ext' p = none) →
       (∀ p, A_ext' p = none ∨ A p = none) →
       LkHeapWf H' → LkHeapNoDanglingH H' →
@@ -524,7 +532,7 @@ public section
       (r ≠ 0#64 → ∃ rE, LiveExprIn H' r rE) →
       (LkTwoZoneExtInv cfg.rt H' LkPersistMap.empty A_tot' ⋆
        lkWhnfCtxMem raw e' wcE wcC wcL dcE dcC dcL fuelNew werr uc' pi' cpi' cenv' cver' ⋆
-       Eq mExt' ⋆ F_rest) m' →
+       Eq mExt' ⋆ Eq mEnv' ⋆ F_rest) m' →
       Q (r, ()) m') →
     lkCpp0TryReduceAccelGatedSpec Ψ (cfg.rt, raw, cfg.hooks, e, 1#32, ()) m Q
       (fun _ _ _ _ => False)
@@ -541,9 +549,10 @@ theorem sfMemSafeAccelReachErrZeroOk_to_ext {cfg : SfTcMemSafeCfg} {Ψ : CodeSpe
     · refine ⟨cb, cbCtx, inHook, wpMode, hits, misses, rej, emp, by rw [sep_emp]; exact hAk,
         fun rj' mExt' hm' => ⟨hR0, hA0, Or.inr ⟨hp, ⟨cb, cbCtx, inHook, wpMode, hits, misses, rj',
           by rw [sep_emp] at hm'; exact hm'⟩, hOldOk⟩⟩⟩
-  · intro H R_loc0 R_ext R A_ext A raw e eE fuel0 mExt F_rest m Q
+  · intro H R_loc0 R_ext R A_ext A raw e eE fuel0 mExt mEnv F_rest m Q
     dsimp only
-    rintro ⟨hR0, hA0, hHk⟩ _ _ _ hFrBase _ hwf hnd hmd hmpz hmpzLe hB hcsSz hrc hLive he hRe hm hQ
+    rintro ⟨hR0, hA0, hHk⟩ hmEnv _ _ _ hFrBase _ hwf hnd hmd hmpz hmpzLe hB hcsSz hrc hLive he hRe
+      hm hQ
     subst hR0; subst hA0
     rcases hHk with ⟨h0, _⟩ | ⟨_, hAkEx, hOldOk⟩
     · exact absurd h0 hp
@@ -558,9 +567,10 @@ theorem sfMemSafeAccelReachErrZeroOk_to_ext {cfg : SfTcMemSafeCfg} {Ψ : CodeSpe
             cfg.envP cfg.envVer ⋆
           (fun m0 => ∃ cb cbCtx inHook wpMode hits misses rej,
             lkAccelHooksMem cfg.hooks cb cbCtx inHook wpMode hits misses rej m0) ⋆
-          F_rest) m :=
+          (Eq mEnv ⋆ F_rest)) m :=
         sep_mono (P := Eq mExt) (fun _ hx => hx ▸ hAkEx) (by fperm hm) |> fun hx => by fperm hx
-      refine h H R_loc0 R A raw e eE fuel0 F_rest m Q hFrBase hwf hnd hmd hmpz hmpzLe hB hcsSz
+      refine h H R_loc0 R A raw e eE fuel0 (Eq mEnv ⋆ F_rest) m Q
+        (fun q c hq m0 hm0 => hFrBase q c hq m0 (by fperm hm0)) hwf hnd hmd hmpz hmpzLe hB hcsSz
         hrc hLive he hRe hm' fun r H' m' fuelNew werr e' wcE wcC wcL dcE dcC dcL cenv' cver' uc'
         pi' cpi' hle hfl hWerr hwf' hnd' hmd' hmpz' hmpzLe' hB' hcsSz' hrc' hLive' hRes' hmOut => ?_
       obtain ⟨mExt', mRest', hu', hd', hAk', hmRest'⟩ := sep_iff.mp (by fperm hmOut :
@@ -569,12 +579,21 @@ theorem sfMemSafeAccelReachErrZeroOk_to_ext {cfg : SfTcMemSafeCfg} {Ψ : CodeSpe
       have hmOutEq : (LkTwoZoneExtInv cfg.rt H' LkPersistMap.empty
           (allocMapUnion AllocMap.empty (allocMapUnion AllocMap.empty A)) ⋆
           lkWhnfCtxMem raw e' wcE wcC wcL dcE dcC dcL fuelNew werr uc' pi' cpi' cenv' cver' ⋆
-          Eq mExt' ⋆ F_rest) m' := by
+          Eq mExt' ⋆ Eq mEnv ⋆ F_rest) m' := by
         rw [hAeq]
         have h0 := sep_iff.mpr ⟨mExt', mRest', hu', hd', rfl, hmRest'⟩; fperm h0
-      exact hQ r H' (fun _ => 0) AllocMap.empty mExt' m' fuelNew werr e' wcE wcC wcL dcE dcC dcL
-        cenv' cver' uc' pi' cpi' (by simpa [Nat.add_zero] using hle) hfl hWerr
-        ⟨rfl, rfl, Or.inr ⟨hp, hAk', hOldOk⟩⟩ (fun _ => Or.inl rfl) (fun _ => Or.inl rfl)
+      have hLiveEnv : ∀ p, rcSupp cfg.R_env p → LkLiveObjAtH H p := fun p hp =>
+        hLive p (by unfold rcSupp at hp ⊢; dsimp only; unfold rcFull; omega)
+      have hleEnv : LkHeapLeOn (HeapReach H (rcSupp cfg.R_env)) H H' :=
+        fun p o hp ho => hle p o (heapReach_mono_root
+          (fun q hq => by unfold rcSupp at hq ⊢; dsimp only; unfold rcFull; omega) p hp) ho
+      exact hQ r H' (fun _ => 0) AllocMap.empty mExt' mEnv m' fuelNew werr e' wcE wcC wcL dcE dcC
+        dcL cenv' cver' uc' pi' cpi'
+        ((lkHeapLeOn_mask hle).anti fun _ h =>
+          heapReach_mask_iff.mp (by simpa [Nat.add_zero] using h)) hfl hWerr
+        ⟨rfl, rfl, Or.inr ⟨hp, hAk', hOldOk⟩⟩
+        (lkEnvLiveMemVerCov_mono_on hnd hLiveEnv hleEnv hmEnv) (fun _ _ _ hq => hq)
+        (fun _ => Or.inl rfl) (fun _ => Or.inl rfl)
         hwf' hnd' hmd' hmpz' hmpzLe' (by simpa [Nat.add_zero] using hB') hcsSz'
         (by simpa [Nat.add_zero] using hrc') (by simpa [Nat.add_zero] using hLive') hRes' hmOutEq
 
@@ -623,6 +642,98 @@ theorem msReach_accelDispatch_plain_ok {cfg rawBase extInv Ψ H R A F d k e eE m
   refine ⟨cfg.hooks, R0, hR0, ?_⟩; rw [ite_eq_left hp]
   exact hQ 0#64 H m (msStep_refl _ _ _) (by rw [ite_eq_left rfl]; exact hm) (fun h => absurd rfl h)
 
+private theorem p3a_heapReach_mono_mask {H0 H1 : LkHeapMap} {S : BitVec 64 → Prop}
+    (hle : LkHeapLeOn (HeapReach (lkHeapMaskTwoZone H0) S)
+      (lkHeapMaskTwoZone H0) (lkHeapMaskTwoZone H1)) :
+    ∀ {p : BitVec 64}, HeapReach (lkHeapMaskTwoZone H0) S p →
+      HeapReach (lkHeapMaskTwoZone H1) S p := by
+  intro p hp; induction hp with
+  | root hr => exact TwoZoneReach.root hr
+  | step h1 hedge ih =>
+    rcases hedge with ⟨t, os, sc, ⟨hq0, hns, ⟨ox, hHx, htg, hoth, hpy⟩ | ⟨_, hP, _⟩⟩, hc⟩ |
+      ⟨es, ⟨hq0, hns, ⟨ox, ac, hHx, htg, hpy⟩ | ⟨_, _, _, hP, _⟩⟩, hc⟩
+    · obtain ⟨oy, hHy, hpy', htg', hoth', _⟩ := hle _ ox h1 hHx
+      exact TwoZoneReach.step ih (Or.inl ⟨t, os, sc,
+        ⟨hq0, hns, Or.inl ⟨oy, hHy, htg' ▸ htg, hoth' ▸ hoth, hpy'.trans hpy⟩⟩, hc⟩)
+    · cases hP
+    · obtain ⟨oy, hHy, hpy', htg', _, _⟩ := hle _ ox h1 hHx
+      exact TwoZoneReach.step ih (Or.inr ⟨es,
+        ⟨hq0, hns, Or.inl ⟨oy, ac, hHy, htg' ▸ htg, hpy'.trans hpy⟩⟩, hc⟩)
+    · cases hP
+
+private theorem p3a_cachesWf_mono_mask {H0 H1 : LkHeapMap} {R_pin : BitVec 64 → Nat}
+    {cs : SfTcCaches}
+    (hleCS : LkHeapLeOn
+      (HeapReach (lkHeapMaskTwoZone H0) (rcSupp (fun p => sfTcCachesMapRc cs p + R_pin p)))
+      (lkHeapMaskTwoZone H0) (lkHeapMaskTwoZone H1))
+    (hcsWf : SfMemSafeCachesWf H0 R_pin cs) : SfMemSafeCachesWf H1 R_pin cs := by
+  have hExprM : ∀ {p : BitVec 64} {ex : LkExpr},
+      HeapReach H0 (rcSupp (fun q => sfTcCachesMapRc cs q + R_pin q)) p →
+      LiveExprIn H0 p ex → LiveExprIn H1 p ex := fun hp hex =>
+    liveExprIn_mask_iff.mp (liveExprIn_mono_on hleCS
+      (heapClosed_reach (lkHeapMaskTwoZone H0) _)
+      (heapReach_mask_iff.mpr hp) (liveExprIn_mask_iff.mpr hex))
+  have hSlotPos : ∀ {es : List LkExprMapEntryVal} {e : LkExprMapEntryVal},
+      e ∈ es → e.state ≠ 0#32 → 0 < sfMapSlotRc es e.key ∧ 0 < sfMapSlotRc es e.val := by
+    intro es e he hst; induction es with
+    | nil => cases he
+    | cons x tl ih =>
+      rcases List.mem_cons.mp he with rfl | htl
+      · simp only [sfMapSlotRc, rcUnit]; rw [ite_eq_left hst, ite_eq_left hst]
+        constructor <;> simp <;> omega
+      · obtain ⟨h1, h2⟩ := ih htl; simp only [sfMapSlotRc]; split <;> omega
+  have hMapOk : ∀ {es : List LkExprMapEntryVal},
+      (∀ e ∈ es, e.state ≠ 0#32 →
+        0 < sfTcCachesMapRc cs e.key ∧ 0 < sfTcCachesMapRc cs e.val) →
+      SfMapSemOk (SfMemSafePairOk H0) es → SfMapSemOk (SfMemSafePairOk H1) es := by
+    intro es hIn hSem e he hst
+    obtain ⟨kE, vE, hk, hv⟩ := hSem e he hst
+    have ⟨hkR, hvR⟩ := hIn e he hst
+    exact ⟨kE, vE,
+      hExprM (TwoZoneReach.root (by unfold rcSupp; dsimp only; omega)) hk,
+      hExprM (TwoZoneReach.root (by unfold rcSupp; dsimp only; omega)) hv⟩
+  have hPsetOk : ∀ {es : List LkExprPairEntryVal},
+      (∀ e ∈ es, e.state ≠ 0#64 → HeapReach H0 (rcSupp R_pin) e.a ∧
+        HeapReach H0 (rcSupp R_pin) e.b) →
+      SfPsetSemOk (SfMemSafePairOk H0) es → SfPsetSemOk (SfMemSafePairOk H1) es := by
+    intro es hR hSem e he hst
+    obtain ⟨aE, bE, ha, hb⟩ := hSem e he hst
+    have ⟨haR, hbR⟩ := hR e he hst
+    exact ⟨aE, bE,
+      hExprM (heapReach_mono_root (R1 := rcSupp R_pin)
+        (fun q hq => by unfold rcSupp at hq ⊢; dsimp only; omega) _ haR) ha,
+      hExprM (heapReach_mono_root (R1 := rcSupp R_pin)
+        (fun q hq => by unfold rcSupp at hq ⊢; dsimp only; omega) _ hbR) hb⟩
+  have hReachPin : ∀ {es : List LkExprPairEntryVal},
+      (∀ e ∈ es, e.state ≠ 0#64 → HeapReach H0 (rcSupp R_pin) e.a ∧
+        HeapReach H0 (rcSupp R_pin) e.b) →
+      (∀ e ∈ es, e.state ≠ 0#64 → HeapReach H1 (rcSupp R_pin) e.a ∧
+        HeapReach H1 (rcSupp R_pin) e.b) := fun hR e he hst => by
+    have hleP := hleCS.anti (heapReach_mono_root (R1 := rcSupp R_pin)
+      fun q hq => by unfold rcSupp at hq ⊢; dsimp only; omega)
+    exact ⟨heapReach_mask_iff.mp
+        (p3a_heapReach_mono_mask hleP (heapReach_mask_iff.mpr (hR e he hst).1)),
+      heapReach_mask_iff.mp
+        (p3a_heapReach_mono_mask hleP (heapReach_mask_iff.mpr (hR e he hst).2))⟩
+  rcases hcsWf with ⟨w1, z1, s1, w2, z2, s2, w3, z3, s3, w4, z4, s4, w5, z5, s5,
+    w6, z6, s6, r6, w7, z7, s7, r7⟩
+  exact ⟨w1, z1,
+    hMapOk (fun e he hst => let ⟨hk, hv⟩ := hSlotPos he hst
+      ⟨by unfold sfTcCachesMapRc; omega, by unfold sfTcCachesMapRc; omega⟩) s1,
+    w2, z2,
+    hMapOk (fun e he hst => let ⟨hk, hv⟩ := hSlotPos he hst
+      ⟨by unfold sfTcCachesMapRc; omega, by unfold sfTcCachesMapRc; omega⟩) s2,
+    w3, z3,
+    hMapOk (fun e he hst => let ⟨hk, hv⟩ := hSlotPos he hst
+      ⟨by unfold sfTcCachesMapRc; omega, by unfold sfTcCachesMapRc; omega⟩) s3,
+    w4, z4,
+    hMapOk (fun e he hst => let ⟨hk, hv⟩ := hSlotPos he hst
+      ⟨by unfold sfTcCachesMapRc; omega, by unfold sfTcCachesMapRc; omega⟩) s4,
+    w5, z5,
+    hMapOk (fun e he hst => let ⟨hk, hv⟩ := hSlotPos he hst
+      ⟨by unfold sfTcCachesMapRc; omega, by unfold sfTcCachesMapRc; omega⟩) s5,
+    w6, z6, hPsetOk r6 s6, hReachPin r6, w7, z7, hPsetOk r7 s7, hReachPin r7⟩
+
 /-- Unified Plain + Mode-V `lk_tc_accel_dispatch` over `SfTcMemSafeInvAtMemReachClosedEx`! -/
 theorem msReach_accelDispatch_ok {cfg rawBase extInv Ψ H R A F d k e eE m} {Q : Post [i64]}
     (hmC : SfTcMemSafeInvAtMemReachClosedEx cfg Ψ rawBase extInv H R A F d k m)
@@ -630,7 +741,7 @@ theorem msReach_accelDispatch_ok {cfg rawBase extInv Ψ H R A F d k e eE m} {Q :
       extInv H0 R0 A0 m0 → extInv H1 R0 A0 m0)
     (extFramed : ∀ {H0 R0 A0 m0}, extInv H0 R0 A0 m0 → LkExtFramed A0 (Eq m0))
     (he : LiveExprIn H e eE) (hRe : RcReachMs cfg.R_env R H e)
-    (hQ : ∀ r H' m', MsStep cfg.R_env R H H' →
+    (hQ : ∀ r H' m', MsStep cfg.R_env R (lkHeapMaskTwoZone H) (lkHeapMaskTwoZone H') →
       SfTcMemSafeInvAtMemReachClosedEx cfg Ψ rawBase extInv H'
         (if r = 0#64 then R else rcAdd1 R r) A F d k m' →
       (r ≠ 0#64 → ∃ rE, LiveExprIn H' r rE) → Q (r, ()) m') :
@@ -639,7 +750,7 @@ theorem msReach_accelDispatch_ok {cfg rawBase extInv Ψ H R A F d k e eE m} {Q :
   obtain ⟨hm, hAccOk⟩ := hmC
   by_cases hp : cfg.hooks = 0#64
   · exact msReach_accelDispatch_plain_ok hp hm he hRe fun r H' m' hst hm' hres =>
-      hQ r H' m' hst ⟨hm', hAccOk⟩ hres
+      hQ r H' m' (msStep_mask hst) ⟨hm', hAccOk⟩ hres
   · apply sfMpzBoundLe_lift_asm (sfAssemblyCore_compiledCalleeEnv Ψ).hLower.hAccel
     dsimp only [lkTcAccelDispatchSpec]
     have hinv := msReach_to_liveHeapInv hm
@@ -717,7 +828,8 @@ theorem msReach_accelDispatch_ok {cfg rawBase extInv Ψ H R A F d k e eE m} {Q :
                hlen, hch, hlp, hng, hngIdx, hm1⟩
             exact msReach_setErr_spec hm1Inv (fun hle h => extMono hle h) (by decide)
               (Or.inl rfl) (Or.inl rfl) (Or.inl rfl) fun H2 m2 hext2 hm2 =>
-                hQ 0#64 H2 m2 (msStep_of_heapExt hext2) ⟨hm2, hAccOk⟩ (fun h => absurd rfl h)
+                hQ 0#64 H2 m2 (msStep_mask (msStep_of_heapExt hext2)) ⟨hm2, hAccOk⟩
+                  (fun h => absurd rfl h)
           · rw [ite_eq_right hraw0]
             have h96 : (96#64 : BitVec 64).toNat = 96 := rfl; rw [h96] at h96le
             have hspRaw := region_split_r (p := raw) (n1 := 96) (n2 := capRaw - 96) (n := capRaw)
@@ -785,7 +897,7 @@ theorem msReach_accelDispatch_ok {cfg rawBase extInv Ψ H R A F d k e eE m} {Q :
                   · right; rw [allocMapUnion_none_iff]; exact ⟨hc, ha⟩
             let F_rest : Mem 64 → Prop :=
               region (raw + 96#64) (capRaw - 96) ⋆
-              msTcFixedMem cfg dyn ngPfx ngIdx ⋆ cs.mem cfg.st ⋆ Eq mEnv ⋆ Eq mF
+              msTcFixedMem cfg dyn ngPfx ngIdx ⋆ cs.mem cfg.st ⋆ Eq mF
             have hEnvRestore : ∀ mx, (cell64 (cfg.envP + 40#64) cfg.envVer ⋆ Eq mEnvRest) mx →
                 mx = mEnv := fun mx hx => by
               obtain ⟨mv', mr', huv', _, hmv', hmr'⟩ := sep_iff.mp hx
@@ -794,13 +906,14 @@ theorem msReach_accelDispatch_ok {cfg rawBase extInv Ψ H R A F d k e eE m} {Q :
                   (allocMapUnion rawBase (allocMapUnion A_ext A_in)) ⋆
                 lkWhnfCtxMem raw cfg.envP 0#64 0#64 0#64 0#64 0#64 0#64 dyn.fl 0#32 0#32 1#32 1#32
                   cfg.envP cfg.envVer ⋆
-                Eq mExt ⋆ F_rest) m2 := by
+                Eq mExt ⋆ Eq mEnv ⋆ F_rest) m2 := by
               rw [hAtotEq]
               have h0 := sep_mono (P := cell64 (cfg.envP + 40#64) cfg.envVer ⋆ Eq mEnvRest)
                 (P' := Eq mEnv) (fun mx hx => (hEnvRestore mx hx).symm)
                 (by dsimp only [R1] at hm2; fperm hm2)
               dsimp only [F_rest]; unfold msTcFixedMem lkTypeCheckerMem; fperm h0
-            have hFrNoExt : LkExtFramed (allocMapUnion rawBase A_in) (region raw 96 ⋆ F_rest) := by
+            have hFrNoExt : LkExtFramed (allocMapUnion rawBase A_in)
+                (region raw 96 ⋆ Eq mEnv ⋆ F_rest) := by
               intro q c hq m0 hm0
               unfold allocMapUnion at hq
               cases hr : rawBase q with
@@ -836,11 +949,11 @@ theorem msReach_accelDispatch_ok {cfg rawBase extInv Ψ H R A F d k e eE m} {Q :
             have hReR : RcReachMs cfg.R_env R H_real e :=
               heapReach_mono_le_sub (lkHeapStrictSub_le hSub) e hRe
             refine hAccGate H_real (msLocRc dyn cs R_pin ngPfx) R_ext R A_ext A_in raw e eE dyn.fl
-              mExt F_rest m2 _ hmExt hdisjRE hDisjRAin hDisjEAin hFrNoExt (extFramed hmExt)
-              hwf hnd hmd hmpz hmpzLe hB0 hcsSz hrc hLive heR hReR hm2Acc
-              fun r H' R_ext' A_ext' mExt' m3 fuelNew werr e' wcE wcC wcL dcE dcC dcL cenv' cver'
-                uc' pi' cpi' hle' hflNew hWerr0 hmExt' hdisjRE' hDisjEAin' hwf' hnd' hmd' hmpz'
-                hmpzLe' hB' hcsSz' hrc' hLive' hRes' hm3 => ?_
+              mExt mEnv F_rest m2 _ hmExt hmEnv hdisjRE hDisjRAin hDisjEAin hFrNoExt
+              (extFramed hmExt) hwf hnd hmd hmpz hmpzLe hB0 hcsSz hrc hLive heR hReR hm2Acc
+              fun r H' R_ext' A_ext' mExt' mEnv' m3 fuelNew werr e' wcE wcC wcL dcE dcC dcL cenv'
+                cver' uc' pi' cpi' hle' hflNew hWerr0 hmExt' hmEnv' hEnvDom' hdisjRE' hDisjEAin'
+                hwf' hnd' hmd' hmpz' hmpzLe' hB' hcsSz' hrc' hLive' hRes' hm3 => ?_
             have hAextRawNone : A_ext' raw = none := by
               rcases hDisjEAin' raw with h1 | h2
               · exact h1
@@ -886,7 +999,7 @@ theorem msReach_accelDispatch_ok {cfg rawBase extInv Ψ H R A F d k e eE m} {Q :
               cell64 cfg.st cfg.rt ⋆ cell64 (cfg.st + 8#64) cfg.pool ⋆
               cell64 (cfg.st + 16#64) cfg.envP ⋆ lkNameGenMem (cfg.st + 24#64) ngPfx ngIdx ⋆
               cs.mem cfg.st ⋆ cell64 (cfg.st + 208#64) (lkTcEnvVerTag cfg.envP cfg.envVer) ⋆
-              Eq mEnv ⋆ Eq mF
+              Eq mEnv' ⋆ Eq mF
             refine ⟨dyn.fl, fuelNew, werr, e', wcE, wcC, wcL, dcE, dcC, dcL, cenv', cver', uc',
               pi', cpi', R3, by
                 rw [hAtot'Eq] at hm3
@@ -906,18 +1019,20 @@ theorem msReach_accelDispatch_ok {cfg rawBase extInv Ψ H R A F d k e eE m} {Q :
             have hm4Mrg : (LkTwoZoneExtInv cfg.rt H' LkPersistMap.empty
                   ((allocMapUnion A_base' A).insert raw capRaw) ⋆
                 region raw capRaw ⋆
-                (msTcFixedMem cfg dyn' ngPfx ngIdx ⋆ cs.mem cfg.st ⋆ Eq mEnv ⋆ Eq mExt' ⋆ Eq mF))
+                (msTcFixedMem cfg dyn' ngPfx ngIdx ⋆ cs.mem cfg.st ⋆ Eq mEnv' ⋆ Eq mExt' ⋆ Eq mF))
                 m4 := by
               have hsp4 : ((region raw 96 ⋆ region (raw + 96#64) (capRaw - 96)) ⋆
                   (LkTwoZoneExtInv cfg.rt H' LkPersistMap.empty
                     ((allocMapUnion A_base' A).insert raw capRaw) ⋆
-                   (msTcFixedMem cfg dyn' ngPfx ngIdx ⋆ cs.mem cfg.st ⋆ Eq mEnv ⋆ Eq mExt' ⋆
+                   (msTcFixedMem cfg dyn' ngPfx ngIdx ⋆ cs.mem cfg.st ⋆ Eq mEnv' ⋆ Eq mExt' ⋆
                     Eq mF))) m4 := by
                 dsimp only [R3] at hm4; unfold msTcFixedMem lkTypeCheckerMem; fperm hm4
               rw [region_merge_eq (a := raw) (n1 := 96) (n2 := capRaw - 96) (n := capRaw)
                 (by omega) (by omega)] at hsp4; fperm hsp4
+            have hRaw' : RawBaseFramedIn cfg rawBase mEnv' :=
+              fun q c hr => (hRaw q c hr).imp_right (hEnvDom' q c hr)
             have hExtFrAfter := msReachEx_extFramed (cfg := cfg) (H_real := H_real) (dyn := dyn')
-              (ngPfx := ngPfx) (ngIdx := ngIdx) hRaw (extFramed hmExt') hcsWf hFr
+              (ngPfx := ngPfx) (ngIdx := ngIdx) hRaw' (extFramed hmExt') hcsWf hFr
             refine lkTwoZoneExt_free_buf hraw0 (by omega) (AllocMap.insert_self _ _ _)
               (hEraseEq.symm ▸ hExtFrAfter) hm4Mrg fun m5 hm5 => ?_
             rw [hEraseEq] at hm5
@@ -926,29 +1041,50 @@ theorem msReach_accelDispatch_ok {cfg rawBase extInv Ψ H R A F d k e eE m} {Q :
             let H'_sub := lkHeapReachPart H' (rcSupp R_tot')
             have hSub' : LkHeapStrictSub H'_sub H' (rcSupp R_tot') :=
               lkHeapReachPart_strictSub hB'
-            have hms05 : MsStep cfg.R_env R H H'_sub :=
-              lkHeapStrictSub_msStep hSub hle' (fun q hq => by
-                unfold rcSupp at hq ⊢; dsimp only [R_tot', dyn', msLocRc]; split
-                · omega
-                · unfold rcFull at hq ⊢; unfold rcAdd1; omega)
+            have hms05 : MsStep cfg.R_env R (lkHeapMaskTwoZone H) (lkHeapMaskTwoZone H'_sub) := by
+              intro p o hp hHo
+              have hpH : HeapReach H (rcSupp (rcFull cfg.R_env R)) p := heapReach_mask_iff.mp hp
+              have hleFull := hle'.anti (heapReach_mono_root
+                (R1 := rcSupp (rcFull cfg.R_env R))
+                fun q hq => by unfold rcSupp at hq ⊢; dsimp only; omega)
+              have hpFull : HeapReach (lkHeapMaskTwoZone H_real)
+                  (rcSupp (rcFull cfg.R_env R)) p :=
+                heapReach_mask_iff.mpr (heapReach_mono_le_sub (lkHeapStrictSub_le hSub) p hpH)
+              have hMaskSub : lkHeapMaskTwoZone H_real p = some o := by
+                unfold lkHeapMaskTwoZone at hHo ⊢
+                cases hHp : H p with
+                | none => rw [hHp] at hHo; cases hHo
+                | some o0 => rw [hHp] at hHo; rw [hSub.1 p o0 hHp]; exact hHo
+              obtain ⟨o1, hH1, hpay1, htg1, hoth1, hcs1⟩ := hleFull p o hpFull hMaskSub
+              have hR' : HeapReach H' (rcSupp R_tot') p :=
+                heapReach_mono_root (fun q hq => by
+                  unfold rcSupp at hq ⊢; dsimp only [R_tot', dyn', msLocRc]; split
+                  · omega
+                  · unfold rcFull at hq ⊢; unfold rcAdd1; omega) p
+                  (heapReach_mask_iff.mp (p3a_heapReach_mono_mask hleFull hpFull))
+              have hMaskSub' : lkHeapMaskTwoZone H'_sub p = some o1 := by
+                unfold lkHeapMaskTwoZone at hH1 ⊢
+                cases hHp' : H' p with
+                | none => rw [hHp'] at hH1; cases hH1
+                | some o1r => rw [hHp'] at hH1; rw [hSub'.2.2.2 p o1r hR' hHp']; exact hH1
+              exact ⟨o1, hMaskSub', hpay1, htg1, hoth1, hcs1⟩
             have hleCS : LkHeapLeOn
-                (HeapReach H_real (rcSupp (fun p => sfTcCachesMapRc cs p + R_pin p)))
-                H_real H' :=
+                (HeapReach (lkHeapMaskTwoZone H_real)
+                  (rcSupp (fun p => sfTcCachesMapRc cs p + R_pin p)))
+                (lkHeapMaskTwoZone H_real) (lkHeapMaskTwoZone H') :=
               hle'.anti (heapReach_mono_root fun q hq => by
                 unfold rcSupp at hq ⊢; dsimp only [msLocRc] at hq ⊢; omega)
-            have hleEnv : LkHeapLeOn (HeapReach H_real (rcSupp cfg.R_env)) H_real H' :=
+            have hleEnv : LkHeapLeOn (HeapReach (lkHeapMaskTwoZone H_real) (rcSupp cfg.R_env))
+                (lkHeapMaskTwoZone H_real) (lkHeapMaskTwoZone H') :=
               hle'.anti (heapReach_mono_root fun q hq => by
                 unfold rcSupp at hq ⊢; unfold rcFull; dsimp only at hq ⊢; omega)
-            have hLiveEnv : ∀ p, rcSupp cfg.R_env p → LkLiveObjAtH H_real p := fun p hp =>
-              hLive p (by unfold rcSupp at hp ⊢; unfold rcFull; dsimp only at hp ⊢; omega)
-            have hcs' : SfMemSafeCachesWf H' R_pin cs :=
-              sfMemSafeCachesWf_mono_on hnd (fun p hp => hLive p (by
-                unfold rcSupp at hp ⊢; dsimp only [msLocRc] at hp ⊢; omega)) hleCS hcsWf
+            have hcs' : SfMemSafeCachesWf H' R_pin cs := p3a_cachesWf_mono_mask hleCS hcsWf
             have hch' : LiveLctxChainMemSafe H' nodes dyn'.head :=
-              liveLctxChainMemSafe_mono_on hle' (heapClosed_reach H_real _)
+              liveLctxChainMemSafe_mask_iff.mp (liveLctxChainMemSafe_mono_on hle'
+                (heapClosed_reach (lkHeapMaskTwoZone H_real) _)
                 (TwoZoneReach.root (by
                   unfold rcSupp; dsimp only [msLocRc]; unfold rcUnit; rw [ite_eq_left rfl]; omega))
-                hch
+                (liveLctxChainMemSafe_mask_iff.mpr hch))
             have hlp' : dyn'.lpP = 0#64 ∨ (∃ lps, LiveLpsIn H' dyn'.lpP lps ∧
                 (dyn'.lpP = 1#64 ∨ HeapReach H' (rcSupp cfg.R_env) dyn'.lpP)) := by
               rcases hlp with h0 | ⟨lps, hlps, h1 | hR⟩
@@ -960,14 +1096,18 @@ theorem msReach_accelDispatch_ok {cfg rawBase extInv Ψ H R A F d k e eE m} {Q :
                 | cons _ _ =>
                   rcases hlps with ⟨_, _, hc, _⟩
                   exact absurd (by decide : isTaggedScalar 1#64 = true) (by rw [hc.2.1]; decide)
-              · exact Or.inr ⟨lps, liveLpsIn_mono_on hleEnv (heapClosed_reach H_real _) hR hlps,
-                  Or.inr (heapReach_mono_leOn_sub (heapClosed_reach H_real _) hleEnv
-                    (fun _ h => TwoZoneReach.root h) _ hR)⟩
+              · exact Or.inr ⟨lps,
+                  liveLpsIn_mask_iff.mp (liveLpsIn_mono_on hleEnv
+                    (heapClosed_reach (lkHeapMaskTwoZone H_real) _)
+                    (heapReach_mask_iff.mpr hR) (liveLpsIn_mask_iff.mpr hlps)),
+                  Or.inr (heapReach_mask_iff.mp
+                    (p3a_heapReach_mono_mask hleEnv (heapReach_mask_iff.mpr hR)))⟩
             have hng' : LiveNameIn H' ngPfx pfxNm :=
-              liveNameIn_mono_on hle' (heapClosed_reach H_real _)
+              liveNameIn_mask_iff.mp (liveNameIn_mono_on hle'
+                (heapClosed_reach (lkHeapMaskTwoZone H_real) _)
                 (TwoZoneReach.root (by
                   unfold rcSupp; dsimp only [msLocRc]; unfold rcUnit; rw [ite_eq_left rfl]; omega))
-                hng
+                (liveNameIn_mask_iff.mpr hng))
             have hdLive' : ∀ x, (∀ q, rcUnitOpt x q ≤ diagRc dyn' q) → LkLiveObjAtH H' x :=
               fun x hx => by
                 by_cases hx0 : x = 0#64
@@ -978,8 +1118,8 @@ theorem msReach_accelDispatch_ok {cfg rawBase extInv Ψ H R A F d k e eE m} {Q :
                     unfold rcSupp; dsimp only [dyn', msLocRc, diagRc] at hx1 ⊢; omega)
             have hm5Inv : SfTcMemSafeInvAtMemReachEx cfg rawBase extInv H'_sub
                 (if r = 0#64 then R else rcAdd1 R r) A F d k m5 :=
-              ⟨mF, mExt', mEnv, H', dyn', cs, R_pin, R_ext', A_ext', ngPfx, ngIdx, pfxNm, nodes,
-               hmF, hAF, hFr, hmExt', lkEnvLiveMemVerCov_mono_on hnd hLiveEnv hleEnv hmEnv, hRaw,
+              ⟨mF, mExt', mEnv', H', dyn', cs, R_pin, R_ext', A_ext', ngPfx, ngIdx, pfxNm, nodes,
+               hmF, hAF, hFr, hmExt', hmEnv', hRaw',
                hSub', hdisjRE', hdisjRC, hdisjEC', hdisjBA',
                hwf', hnd', hmd', hmpz', hmpzLe', hcsSz', hrc', hLive', hcs',
                Nat.le_trans hflNew hfl, herr0,
@@ -996,21 +1136,8 @@ theorem msReach_accelDispatch_ok {cfg rawBase extInv Ψ H R A F d k e eE m} {Q :
                 unfold lkWhnfErrToTcErr; split; decide; split <;> decide
               refine msReach_setErr_spec hm5Inv (fun hle h => extMono hle h) hEcNe
                 (Or.inl rfl) (Or.inl rfl) (Or.inl rfl) fun H6 m6 hext6 hm6 => ?_
-              have hfp0 : LiveFootprint H (HeapReach H (rcSupp (rcFull cfg.R_env R))) := by
-                refine ⟨heapClosed_reach H _, fun q hq => ?_⟩
-                have hrR : HeapReach H_real
-                    (rcSupp (fun x => (msLocRc dyn cs R_pin ngPfx x + R_ext x) +
-                      rcFull cfg.R_env R x)) q :=
-                  heapReach_mono_root
-                    (fun x hx => by unfold rcSupp at hx ⊢; dsimp only; omega) q
-                    (heapReach_mono_le_sub (lkHeapStrictSub_le hSub) q hq)
-                rcases (liveFootprint_reach hnd hLive).2 q hrR with h0 | hsc | ⟨oq, hoq⟩
-                · exact Or.inl h0
-                · exact Or.inr (Or.inl hsc)
-                · exact Or.inr (Or.inr ⟨oq, hSub.2.2.2 q oq hrR hoq⟩)
               exact hQ 0#64 H6 m6
-                (hms05.trans (hext6.1.to_on.anti (heapReach_of_heapLeOn ⟨hfp0.2, hfp0.1⟩ hms05
-                  (fun _ h => TwoZoneReach.root h))))
+                (hms05.trans (lkHeapLeOn_mask hext6.1.to_on))
                 ⟨by rw [ite_eq_left rfl]; exact hm6, hAccOk⟩ (fun h => absurd rfl h)
             · rw [ite_eq_right hw0]
               exact hQ r H'_sub m5 hms05 ⟨hm5Inv, hAccOk⟩ fun hr0 =>
