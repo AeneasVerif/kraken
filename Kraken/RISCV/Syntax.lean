@@ -1,9 +1,8 @@
 module
 
-
 public section
 
-namespace RISCV
+namespace Kraken.RISCV
 
 inductive Width | W8 | W16 | W32 | W64 deriving Repr, BEq, DecidableEq, Hashable
 
@@ -44,13 +43,13 @@ inductive Operation
 -- NEXT TASK: rename LW to L, then add a Width argument to LW so that one case of Operation can cover
 -- lb, lh, lw, and ld all in one go
 
-end RISCV
+end Kraken.RISCV
 
-#check RISCV.Operation.ADD
-#check RISCV.Operation.ADDI
-#check RISCV.Operation.BEQ
-#check RISCV.Operation.BNE
+#check Kraken.RISCV.Operation.ADD
+#check Kraken.RISCV.Operation.ADDI
+#check Kraken.RISCV.Operation.BEQ
+#check Kraken.RISCV.Operation.BNE
 
 
 -- add x3, x1, x2
-#check RISCV.Operation.ADD RISCV.XReg.X3 RISCV.XReg.X1 RISCV.XReg.X2
+#check Kraken.RISCV.Operation.ADD Kraken.RISCV.XReg.X3 Kraken.RISCV.XReg.X1 Kraken.RISCV.XReg.X2
