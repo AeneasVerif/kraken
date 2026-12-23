@@ -71,6 +71,8 @@ def corpus : List String := [
   "pdep (%rsp), %rax, %rbx", "pdep %ecx, %eax, %edx", "pext (%rsp), %rax, %rbx", "pext %ecx, %eax, %edx",
   -- flag control
   "cld", "std",
+  -- sign extension of rax / rdx:rax
+  "cbw", "cwde", "cdqe", "cwd", "cdq", "cqo",
   -- control flow
   "foo:\n  jmp foo", "je foo", "jne .L1", "jb foo", "jae foo", "ja foo", "jbe foo",
   "jl foo", "jle foo", "jrcxz foo", "jecxz foo", "jcxz foo",
@@ -182,6 +184,7 @@ run_meta do
   assert! ← ["cmove %ax, %bx", "cmovzl %eax, %ebx", "cmovnew %ax, %bx", "cmovnel %eax, %ebx", "cmovneq %rax, %rbx"].allM roundtrips
   assert! ← ["loopz foo", "loopnz foo", "loopq foo", "loopeq foo", "loopneq foo", "loopzl foo", "loopnzl foo",
     "loopzw foo", "loopnzw foo", "addr32 loop foo", "addr32 loope foo", "addr32 loopne foo"].allM roundtrips
+  assert! ← ["cbtw", "cwtl", "cltq", "cwtd", "cltd", "cqto"].allM roundtrips
 
 -- Printed form is canonical AT&T.
 run_meta do

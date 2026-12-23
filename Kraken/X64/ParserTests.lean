@@ -664,6 +664,18 @@ info: ⸨prog|
   pdep %ecx, %eax, %edx
   pext (%rsp), %rax, %rbx
   pext %ecx, %eax, %edx
+  cbw
+  cbw
+  cwde
+  cwde
+  cdqe
+  cdqe
+  cwd
+  cwd
+  cdq
+  cdq
+  cqo
+  cqo
   vmovaps %ymm0, %ymm1
   vmovdqa %ymm3, %ymm4
   vmovdqu (%rsp), %zmm6
@@ -701,6 +713,18 @@ info: ⸨prog|
   pdepl %ecx, %eax, %edx
   pextq (%rsp), %rax, %rbx
   pextl %ecx, %eax, %edx
+  cbw
+  cbtw
+  cwde
+  cwtl
+  cdqe
+  cltq
+  cwd
+  cwtd
+  cdq
+  cltd
+  cqo
+  cqto
   vmovaps %ymm0, %ymm1
   vmovdqa %ymm3, %ymm4
   vmovdqu (%rsp), %zmm6

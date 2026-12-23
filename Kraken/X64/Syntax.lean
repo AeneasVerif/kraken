@@ -194,6 +194,8 @@ inductive Operation (w : Width)
   | mov (_ : Dst w) (src : Operand w)
   | movsx {w'} (_ : Dst w) (src : RegOrMem w') -- {_ : w'.bits < w.bits ∧ w'.bits < 32}
   | movzx {w'} (_ : Dst w) (src : RegOrMem w') -- {_ : w'.bits < w.bits ∧ w'.bits < 32}
+  | cbw -- {_ : 16 <= w.bits}; cbw (W16), cwde (W32), cdqe (W64)
+  | cwd -- {_ : 16 <= w.bits}; cwd (W16), cdq (W32), cqo (W64)
   | push (src : Operand w)
   | pop  (_ : Dst w)
   | setcc (_ : CondCode) (_ : Dst w) -- {_ : w = .W8}

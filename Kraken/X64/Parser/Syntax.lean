@@ -670,6 +670,18 @@ syntax &"ret"  : x64_instr
 syntax &"retq" : x64_instr
 syntax &"cld"  : x64_instr
 syntax &"std"  : x64_instr
+syntax &"cbw"  : x64_instr
+syntax &"cbtw" : x64_instr
+syntax &"cwde" : x64_instr
+syntax &"cwtl" : x64_instr
+syntax &"cdqe" : x64_instr
+syntax &"cltq" : x64_instr
+syntax &"cwd"  : x64_instr
+syntax &"cwtd" : x64_instr
+syntax &"cdq"  : x64_instr
+syntax &"cltd" : x64_instr
+syntax &"cqo"  : x64_instr
+syntax &"cqto" : x64_instr
 syntax withPosition(&"call"  ppSpace lineEq x64_target) : x64_instr
 syntax withPosition(&"callq" ppSpace lineEq x64_target) : x64_instr
 syntax withPosition(&"jmp"   ppSpace lineEq x64_target) : x64_instr
