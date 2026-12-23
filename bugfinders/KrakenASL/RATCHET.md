@@ -84,7 +84,8 @@ a weaker statement may still be true, with a different proof.
 
 ## Current state
 
-`inScope` (137 instruction classes; every operand form listed is proved sound and complete):
+`inScope` (137 instruction classes, 138 with the generic hint `HINT` under which `NOP`'s word is
+also proved: `encoderClasses_count`; every operand form listed is proved sound and complete):
 
 | Family | Kraken operations | Notes |
 |---|---|---|

@@ -45,7 +45,8 @@ assumptions about the environment (little-endian data, no checked pointer arithm
 implementation choices the spec constrains only by an assertion, ...) are tabulated in
 "The environment, clause by clause" there.
 
-In scope are 137 instruction classes: the integer data-processing instructions, the branches, and
+In scope are 137 instruction classes (138 with `HINT`, below; `encoderClasses_count`): the integer
+data-processing instructions, the branches, and
 the single-register loads and stores with an immediate offset (all widths and the unscaled forms),
 the same loads and stores with a register offset, `LDR`/`LDRSW` from a label, `PRFM`, the
 general-register pairs (`LDP`, `STP`, `LDPSW`), the barriers `DMB`, `DSB` and `ISB`, and `NOP` (whose

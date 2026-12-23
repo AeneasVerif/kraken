@@ -2049,4 +2049,11 @@ theorem encode_classes : ∀ i val e, e ∈ encode i val → e.cls.name ∈ enco
         rcases he with rfl | rfl <;> simp [encoderClasses, Cls.name]
       · simp at he
 
+/-- `encoderClasses` lists 138 distinct classes: the 137 in scope and the generic hint `HINT`,
+under which `NOP`'s word is also proved. With `encode_classes`, the encoder emits no class outside
+these 138; `translate/check-encodings.py` checks on every run that it emits each of the 137 it
+compares (`NOP`'s word is compared once, under `NOP`). The README and `RATCHET.md` cite the count. -/
+theorem encoderClasses_count : encoderClasses.length = 138 ∧ encoderClasses.Nodup := by
+  decide +kernel
+
 end KrakenASL
