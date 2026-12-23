@@ -529,6 +529,14 @@
 | `src/kernel/environment.cpp:209-307` | Stage-4 drivers reusing `lk_sf_v3hf_ad_*` / `lk_sf_v3o_check_std3_decl` / Mode-V and routing inductives through `lk_sf_v4_add_inductive_budget` | `lk_sf_v4_check_decl_hooks`, `lk_sf_v4_check_decls_budget`, `lk_sf_v4_check_file_from_empty_budget`, `lk_sf_v4_check_file_mode_v_budget`, `lk_sf_v4_run_arena_decoded`, `lk_sf_v4_check_arena_native`, `lk_sf_v4_check_single_file_std3_budget`, `lk_sf_v4_check_single_file_std3` | `Adapted` | `[DIV-ALLOC]`, `[DIV-EXN]`, `[DIV-FUEL]`, `[DIV-ACCEL]`, `[DIV-STD3-CACHE]` |
 
 
+#### `SingleFile/KernelV4Deep.lean` (21 fns) — Stage-4 deep-DAG iterative zero-`.mdata` guard & `rec_depth <= 4096` probe wrapper over `KernelV4`
+
+| Upstream File & Lines (`@ 6cb9bf8b09`) | Upstream Function / Role | LeanKernel Function(s) | Status | Divergence Tags |
+|---|---|---|---|---|
+| *(no upstream counterpart — iterative heap-worklist DAG-memoized `M = 0` guard)* | `O(1)`-stack linear-DAG zero-`.mdata` & valid-tag guard over bounded power-of-2 heap buffers (`stk <= 16M`, `vis <= 32M`, `leaked == 0` on OOM) | `lk_sf_v4d_walk_init`, `lk_sf_v4d_walk_destroy`, `lk_sf_v4d_vis_insert`, `lk_sf_v4d_stk_push`, `lk_sf_v4d_walk_expr`, `lk_sf_v4d_expr_no_mdata`, `lk_sf_v4d_cval_no_mdata`, `lk_sf_v4d_decl_no_mdata` | `Deviation` | `[DIV-ALLOC]`, `[DIV-EXN]` |
+| `src/kernel/environment.cpp:209-307` | Deep-DAG TC callbacks (default `(128, 256)`, probe caps `(4096, 0x3FFFFFFF)`) & drivers reusing `lk_sf_v4_decode_file`, `lk_sf_v3o_check_std3_decl`, `lk_sf_v4_add_inductive_budget`, and Mode-V | `lk_sf_v4d_alloc_tc`, `lk_sf_v4d_ad_check`, `lk_sf_v4d_ad_ensure_sort`, `lk_sf_v4d_ad_is_prop`, `lk_sf_v4d_ad_is_def_eq`, `lk_sf_v4d_check_decl_hooks`, `lk_sf_v4d_check_decls_budget`, `lk_sf_v4d_check_file_from_empty_budget`, `lk_sf_v4d_check_file_mode_v_budget`, `lk_sf_v4d_run_arena_decoded`, `lk_sf_v4d_check_arena_native`, `lk_sf_v4d_check_single_file_std3_budget`, `lk_sf_v4d_check_single_file_std3` | `Adapted` | `[DIV-ALLOC]`, `[DIV-EXN]`, `[DIV-FUEL]`, `[DIV-ACCEL]`, `[DIV-STD3-CACHE]` |
+
+
 #### `SingleFile/UnivKernelV2SmokeTest.lean` (6 fns) — Test-only `FastInterp.RB64` Kissat UNSAT `20` & budget-probe harness for `KernelV2`
 
 | Upstream File & Lines (`@ 6cb9bf8b09`) | Upstream Function / Role | LeanKernel Function(s) | Status | Divergence Tags |
