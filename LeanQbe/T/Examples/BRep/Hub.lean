@@ -192,10 +192,16 @@ public import LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticBoolWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiBigIntWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDcel2Wp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDcelBase
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDcelCycleWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDcelRayWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDcelSortWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDcelWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiDecompWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiJetDerivWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiJetWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiMath
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiPoly2MulWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiPoly2Wp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiProj2Wp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiProjWp
