@@ -34,6 +34,11 @@ jobs:
       # Kraken constructor breaks the build there (the self-test shows a catch-all is caught).
       - name: Scope ledger has no catch-all arm
         run: python3 bugfinders/KrakenASL/translate/check-scope.py --self-test
+      # No raised maxHeartbeats, maxRecDepth or synthInstance.maxHeartbeats in KrakenASL's Lean
+      # files, in what the lowering emits, or in the lakefile. Checked again after translation, on
+      # the generated files (below).
+      - name: No raised resource limits
+        run: python3 bugfinders/KrakenASL/translate/check-limits.py --self-test
       - uses: ocaml/setup-ocaml@v3
         with:
           ocaml-compiler: 5.4.1
@@ -46,7 +51,9 @@ jobs:
       # bugfinders/KrakenASL/.cache/, which is not committed; generates
       # bugfinders/KrakenASL/Generated/.
       - name: Translate Arm's ASL
-        run: opam exec -- python3 bugfinders/KrakenASL/translate/prepare.py
+        run: |
+          opam exec -- python3 bugfinders/KrakenASL/translate/prepare.py
+          python3 bugfinders/KrakenASL/translate/check-limits.py
       # Every field read or written through a register-family type, and its position in each
       # member register, against the pinned report (ASL_FINDINGS.md, finding 3).
       - name: Register-family fields
