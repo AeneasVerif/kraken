@@ -166,7 +166,7 @@ theorem add_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc⟩
     (instr_add_addsub_shift ⟨32, addSubShiftWord (sfBit w) 0 0 (addSubShiftType e.shift) (zrField e.reg)
       (BitVec.ofInt 6 e.amount.toInt) (zrField n) (zrField d)⟩).run σ =
       .ok ((), CondSel.wrPost σ (zrField d).toNat ((s.regs.getRegOrZr n + e.interp s.regs p).setWidth 64)) := by
-  simp only [addSubShiftFits, Bool.and_eq_true, bne_iff_ne, ne_eq, decide_eq_true_eq] at hf
+  simp only [addSubShiftFits, Bool.and_eq_true, decide_eq_true_eq] at hf
   obtain ⟨hne, h0, hl⟩ := hf
   replace hne : e.shift ≠ .ROR := by intro h; rw [h] at hne; exact absurd hne (by decide)
   obtain ⟨f1, f2, f3, f4, f5, f6, f7, f8⟩ := fld (sfBit w) 0 0 (addSubShiftType e.shift) (zrField e.reg)
@@ -178,7 +178,7 @@ theorem add_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc⟩
   have hui : ({ w := 6, v := BitVec.ofInt 6 e.amount.toInt } : Bits).UInt =
     ((BitVec.ofInt 6 e.amount.toInt).toNat : Int) := rfl
   unfold instr_add_addsub_shift
-  simp only [bind_run, pure_run, Outcome.ok_bind']
+  simp only [bind_run]
   simp only [Int.reduceSub, Int.reduceAdd]
   simp (disch := decide) only [slice_word]
   simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, f7, f8, pure_run, Outcome.ok_bind']
@@ -207,7 +207,7 @@ theorem sub_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc⟩
   have hui : ({ w := 6, v := BitVec.ofInt 6 e.amount.toInt } : Bits).UInt =
     ((BitVec.ofInt 6 e.amount.toInt).toNat : Int) := rfl
   unfold instr_sub_addsub_shift
-  simp only [bind_run, pure_run, Outcome.ok_bind']
+  simp only [bind_run]
   simp only [Int.reduceSub, Int.reduceAdd]
   simp (disch := decide) only [slice_word]
   simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, f7, f8, pure_run, Outcome.ok_bind']

@@ -311,7 +311,7 @@ theorem kraken_aload [Kraken.Labels] (mw : MemWidth) (base : RegOrSp .W64) (c : 
     cases ix with
     | none =>
       simp only [AddrExpr.interpLoad, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.load,
-        StackFine, RegOrSp.base, kA, kS, knew, BitVec.signed, BitVec.ofInt_toInt]
+        StackFine, RegOrSp.base, kA, kS, knew, BitVec.signed]
       rw [show (RegOrSp.SP : RegOrSp .W64) = RegOrSp.low .SP .W64 from rfl, getSP, sp_bne]
       by_cases ha : s.regs.SP.toBitVec.toNat % 16 = 0
       · simp only [ha, decide_true, Bool.not_true, Bool.false_eq_true, ite_false, true_implies, true_and]
@@ -358,7 +358,7 @@ theorem kraken_aload [Kraken.Labels] (mw : MemWidth) (base : RegOrSp .W64) (c : 
     cases ix with
     | none =>
       simp only [AddrExpr.interpLoad, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.load,
-        StackFine, RegOrSp.base, kA, kS, knew, BitVec.signed, BitVec.ofInt_toInt, reduceCtorEq,
+        StackFine, RegOrSp.base, kA, kS, knew, BitVec.signed, reduceCtorEq,
         false_implies, true_and]
       rw [Kraken.Effects.All_require_read_access]
       split
@@ -407,7 +407,7 @@ theorem kraken_astore [Kraken.Labels] (mw : MemWidth) (base : RegOrSp .W64) (c :
     cases ix with
     | none =>
       simp only [AddrExpr.interpStore, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.store,
-        StackFine, RegOrSp.base, kA, kS, knew, BitVec.signed, BitVec.ofInt_toInt]
+        StackFine, RegOrSp.base, kA, kS, knew, BitVec.signed]
       rw [show (RegOrSp.SP : RegOrSp .W64) = RegOrSp.low .SP .W64 from rfl, getSP, sp_bne]
       by_cases ha : s.regs.SP.toBitVec.toNat % 16 = 0
       · simp only [ha, decide_true, Bool.not_true, Bool.false_eq_true, ite_false, true_implies, true_and]
@@ -444,7 +444,7 @@ theorem kraken_astore [Kraken.Labels] (mw : MemWidth) (base : RegOrSp .W64) (c :
     cases ix with
     | none =>
       simp only [AddrExpr.interpStore, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.store,
-        StackFine, RegOrSp.base, kA, kS, knew, BitVec.signed, BitVec.ofInt_toInt, reduceCtorEq,
+        StackFine, RegOrSp.base, kA, kS, knew, BitVec.signed, reduceCtorEq,
         false_implies, true_and]
       rw [Kraken.Effects.All_require_write_access]
       split
@@ -776,16 +776,14 @@ theorem ldrb_u_eq (σ : St) (h : Inv σ) (imm12 : BitVec 12) (rn rt : BitVec 5) 
   unfold instr_ldrb_imm_iclass_unsigned_offset
   simp only [Int.reduceSub, Int.reduceAdd]
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
-  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true,
-    Bool.true_and, Bool.true_or, Bool.not_true]
+  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu]
+  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true]
   simp only [bind_run, ZE_run' σ 64 12 ⟨12, imm12⟩ rfl (by decide) (by decide), Int.reduceToNat,
     lsl_run σ imm12 0 (by decide), Outcome.ok_bind', getThe_run, hel,
     show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, Nat.reducePow]
   unfold nRun
   congr 1; funext q
-  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, stTail, wbk, bind_assoc,
-    pure_bind, bind_pure_unit]
+  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, bind_pure_unit]
   all_goals (try delta wbk)
   all_goals (split <;> rfl)
 
@@ -799,16 +797,15 @@ theorem ldrb_pre_eq (σ : St) (h : Inv σ) (imm9 : BitVec 9) (rn rt : BitVec 5) 
   unfold instr_ldrb_imm_iclass_pre_index
   simp only [Int.reduceSub, Int.reduceAdd]
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
+  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu]
   have hcu := cu_false _ _ hne
-  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true,
-    Bool.true_and, Bool.true_or, Bool.not_true, hcu]
+  simp only [Bool.false_eq_true, ite_false, Bool.not_false, ite_true,
+    Bool.true_and, Bool.true_or, hcu]
   simp only [bind_run, LdUr.se9, Outcome.ok_bind', getThe_run, hel,
-    show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, Nat.reducePow]
+    show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl]
   unfold nRun
   congr 1; funext q
-  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, stTail, wbk, bind_assoc,
-    pure_bind, bind_pure_unit]
+  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, wbk, bind_assoc]
   all_goals (try delta wbk)
   all_goals (split <;> rfl)
 
@@ -822,16 +819,15 @@ theorem ldrb_post_eq (σ : St) (h : Inv σ) (imm9 : BitVec 9) (rn rt : BitVec 5)
   unfold instr_ldrb_imm_iclass_post_index
   simp only [Int.reduceSub, Int.reduceAdd]
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
+  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu]
   have hcu := cu_false _ _ hne
-  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true,
+  simp only [Bool.false_eq_true, ite_false, ite_true,
     Bool.true_and, Bool.true_or, Bool.not_true, hcu]
   simp only [bind_run, LdUr.se9, Outcome.ok_bind', getThe_run, hel,
-    show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, Nat.reducePow]
+    show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl]
   unfold nRun
   congr 1; funext q
-  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, stTail, wbk, bind_assoc,
-    pure_bind, bind_pure_unit]
+  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, wbk, bind_assoc]
   all_goals (try delta wbk)
   all_goals (split <;> rfl)
 
@@ -845,16 +841,14 @@ theorem strb_u_eq (σ : St) (h : Inv σ) (imm12 : BitVec 12) (rn rt : BitVec 5) 
   unfold instr_strb_imm_iclass_unsigned_offset
   simp only [Int.reduceSub, Int.reduceAdd]
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
-  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true,
-    Bool.true_and, Bool.true_or, Bool.not_true]
+  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu]
+  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true]
   simp only [bind_run, ZE_run' σ 64 12 ⟨12, imm12⟩ rfl (by decide) (by decide), Int.reduceToNat,
     lsl_run σ imm12 0 (by decide), Outcome.ok_bind', getThe_run, hel,
     show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, Nat.reducePow]
   unfold nRun
   congr 1; funext q
-  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, stTail, wbk, bind_assoc,
-    pure_bind, bind_pure_unit]
+  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, bind_pure_unit]
   all_goals (try delta wbk)
   all_goals (split <;> rfl)
 
@@ -868,16 +862,15 @@ theorem strb_pre_eq (σ : St) (h : Inv σ) (imm9 : BitVec 9) (rn rt : BitVec 5) 
   unfold instr_strb_imm_iclass_pre_index
   simp only [Int.reduceSub, Int.reduceAdd]
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
+  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu]
   have hcu := cu_false _ _ hne
-  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true,
-    Bool.true_and, Bool.true_or, Bool.not_true, hcu]
+  simp only [Bool.false_eq_true, ite_false, Bool.not_false, ite_true,
+    Bool.true_and, Bool.true_or, hcu]
   simp only [bind_run, LdUr.se9, Outcome.ok_bind', getThe_run, hel,
-    show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, Nat.reducePow]
+    show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl]
   unfold nRun
   congr 1; funext q
-  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, stTail, wbk, bind_assoc,
-    pure_bind, bind_pure_unit]
+  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, stTail, wbk, bind_assoc]
   all_goals (try delta wbk)
   all_goals (split <;> rfl)
 
@@ -891,16 +884,15 @@ theorem strb_post_eq (σ : St) (h : Inv σ) (imm9 : BitVec 9) (rn rt : BitVec 5)
   unfold instr_strb_imm_iclass_post_index
   simp only [Int.reduceSub, Int.reduceAdd]
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
+  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu]
   have hcu := cu_false _ _ hne
-  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true,
+  simp only [Bool.false_eq_true, ite_false, ite_true,
     Bool.true_and, Bool.true_or, Bool.not_true, hcu]
   simp only [bind_run, LdUr.se9, Outcome.ok_bind', getThe_run, hel,
-    show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, Nat.reducePow]
+    show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl]
   unfold nRun
   congr 1; funext q
-  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, stTail, wbk, bind_assoc,
-    pure_bind, bind_pure_unit]
+  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, stTail, wbk, bind_assoc]
   all_goals (try delta wbk)
   all_goals (split <;> rfl)
 
@@ -914,16 +906,14 @@ theorem ldrh_u_eq (σ : St) (h : Inv σ) (imm12 : BitVec 12) (rn rt : BitVec 5) 
   unfold instr_ldrh_imm_iclass_unsigned_offset
   simp only [Int.reduceSub, Int.reduceAdd]
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
-  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true,
-    Bool.true_and, Bool.true_or, Bool.not_true]
+  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu]
+  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true]
   simp only [bind_run, ZE_run' σ 64 12 ⟨12, imm12⟩ rfl (by decide) (by decide), Int.reduceToNat,
     lsl_run σ imm12 1 (by decide), Outcome.ok_bind', getThe_run, hel,
     show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, Nat.reducePow]
   unfold nRun
   congr 1; funext q
-  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, stTail, wbk, bind_assoc,
-    pure_bind, bind_pure_unit]
+  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, bind_pure_unit]
   all_goals (try delta wbk)
   all_goals (split <;> rfl)
 
@@ -937,16 +927,15 @@ theorem ldrh_pre_eq (σ : St) (h : Inv σ) (imm9 : BitVec 9) (rn rt : BitVec 5) 
   unfold instr_ldrh_imm_iclass_pre_index
   simp only [Int.reduceSub, Int.reduceAdd]
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
+  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu]
   have hcu := cu_false _ _ hne
-  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true,
-    Bool.true_and, Bool.true_or, Bool.not_true, hcu]
+  simp only [Bool.false_eq_true, ite_false, Bool.not_false, ite_true,
+    Bool.true_and, Bool.true_or, hcu]
   simp only [bind_run, LdUr.se9, Outcome.ok_bind', getThe_run, hel,
-    show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, Nat.reducePow]
+    show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl]
   unfold nRun
   congr 1; funext q
-  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, stTail, wbk, bind_assoc,
-    pure_bind, bind_pure_unit]
+  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, wbk, bind_assoc]
   all_goals (try delta wbk)
   all_goals (split <;> rfl)
 
@@ -960,16 +949,15 @@ theorem ldrh_post_eq (σ : St) (h : Inv σ) (imm9 : BitVec 9) (rn rt : BitVec 5)
   unfold instr_ldrh_imm_iclass_post_index
   simp only [Int.reduceSub, Int.reduceAdd]
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
+  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu]
   have hcu := cu_false _ _ hne
-  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true,
+  simp only [Bool.false_eq_true, ite_false, ite_true,
     Bool.true_and, Bool.true_or, Bool.not_true, hcu]
   simp only [bind_run, LdUr.se9, Outcome.ok_bind', getThe_run, hel,
-    show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, Nat.reducePow]
+    show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl]
   unfold nRun
   congr 1; funext q
-  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, stTail, wbk, bind_assoc,
-    pure_bind, bind_pure_unit]
+  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, wbk, bind_assoc]
   all_goals (try delta wbk)
   all_goals (split <;> rfl)
 
@@ -983,16 +971,14 @@ theorem strh_u_eq (σ : St) (h : Inv σ) (imm12 : BitVec 12) (rn rt : BitVec 5) 
   unfold instr_strh_imm_iclass_unsigned_offset
   simp only [Int.reduceSub, Int.reduceAdd]
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
-  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true,
-    Bool.true_and, Bool.true_or, Bool.not_true]
+  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu]
+  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true]
   simp only [bind_run, ZE_run' σ 64 12 ⟨12, imm12⟩ rfl (by decide) (by decide), Int.reduceToNat,
     lsl_run σ imm12 1 (by decide), Outcome.ok_bind', getThe_run, hel,
     show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, Nat.reducePow]
   unfold nRun
   congr 1; funext q
-  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, stTail, wbk, bind_assoc,
-    pure_bind, bind_pure_unit]
+  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, bind_pure_unit]
   all_goals (try delta wbk)
   all_goals (split <;> rfl)
 
@@ -1006,16 +992,15 @@ theorem strh_pre_eq (σ : St) (h : Inv σ) (imm9 : BitVec 9) (rn rt : BitVec 5) 
   unfold instr_strh_imm_iclass_pre_index
   simp only [Int.reduceSub, Int.reduceAdd]
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
+  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu]
   have hcu := cu_false _ _ hne
-  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true,
-    Bool.true_and, Bool.true_or, Bool.not_true, hcu]
+  simp only [Bool.false_eq_true, ite_false, Bool.not_false, ite_true,
+    Bool.true_and, Bool.true_or, hcu]
   simp only [bind_run, LdUr.se9, Outcome.ok_bind', getThe_run, hel,
-    show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, Nat.reducePow]
+    show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl]
   unfold nRun
   congr 1; funext q
-  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, stTail, wbk, bind_assoc,
-    pure_bind, bind_pure_unit]
+  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, stTail, wbk, bind_assoc]
   all_goals (try delta wbk)
   all_goals (split <;> rfl)
 
@@ -1029,16 +1014,15 @@ theorem strh_post_eq (σ : St) (h : Inv σ) (imm9 : BitVec 9) (rn rt : BitVec 5)
   unfold instr_strh_imm_iclass_post_index
   simp only [Int.reduceSub, Int.reduceAdd]
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
+  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu]
   have hcu := cu_false _ _ hne
-  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true,
+  simp only [Bool.false_eq_true, ite_false, ite_true,
     Bool.true_and, Bool.true_or, Bool.not_true, hcu]
   simp only [bind_run, LdUr.se9, Outcome.ok_bind', getThe_run, hel,
-    show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, Nat.reducePow]
+    show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl]
   unfold nRun
   congr 1; funext q
-  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, stTail, wbk, bind_assoc,
-    pure_bind, bind_pure_unit]
+  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, stTail, wbk, bind_assoc]
   all_goals (try delta wbk)
   all_goals (split <;> rfl)
 
@@ -1053,8 +1037,7 @@ theorem ldrsb_u_eq (σ : St) (h : Inv σ) (w : RegWidth) (imm12 : BitVec 12) (rn
   simp only [Int.reduceSub, Int.reduceAdd]
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
   simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
-  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true,
-    Bool.true_and, Bool.true_or, Bool.not_true]
+  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true]
   cases w <;>
   · simp only [sxOpc, show ((⟨1, (2 : BitVec 2).setWidth 1⟩ : Bits).UInt) = 0 from rfl,
       show ((⟨1, (3 : BitVec 2).setWidth 1⟩ : Bits).UInt) = 1 from rfl,
@@ -1064,8 +1047,7 @@ theorem ldrsb_u_eq (σ : St) (h : Inv σ) (w : RegWidth) (imm12 : BitVec 12) (rn
       show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, Nat.reducePow]
     unfold nRun
     congr 1; funext q
-    simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, stTail, wbk, bind_assoc,
-      pure_bind, bind_pure_unit]
+    simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, bind_pure_unit]
     all_goals (try delta wbk)
     all_goals (split <;> rfl)
 
@@ -1081,18 +1063,17 @@ theorem ldrsb_pre_eq (σ : St) (h : Inv σ) (w : RegWidth) (imm9 : BitVec 9) (rn
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
   simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
   have hcu := cu_false _ _ hne
-  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true,
-    Bool.true_and, Bool.true_or, Bool.not_true, hcu]
+  simp only [Bool.false_eq_true, ite_false, Bool.not_false, ite_true,
+    Bool.true_and, Bool.true_or, hcu]
   cases w <;>
   · simp only [sxOpc, show ((⟨1, (2 : BitVec 2).setWidth 1⟩ : Bits).UInt) = 0 from rfl,
       show ((⟨1, (3 : BitVec 2).setWidth 1⟩ : Bits).UInt) = 1 from rfl,
       show (shr 64 0 : M Int) = pure 64 by rfl, show (shr 64 1 : M Int) = pure 32 by rfl, pure_bind]
     simp only [bind_run, LdUr.se9, Outcome.ok_bind', getThe_run, hel,
-      show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, Nat.reducePow]
+      show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl]
     unfold nRun
     congr 1; funext q
-    simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, stTail, wbk, bind_assoc,
-      pure_bind, bind_pure_unit]
+    simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, wbk, bind_assoc]
     all_goals (try delta wbk)
     all_goals (split <;> rfl)
 
@@ -1108,18 +1089,17 @@ theorem ldrsb_post_eq (σ : St) (h : Inv σ) (w : RegWidth) (imm9 : BitVec 9) (r
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
   simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
   have hcu := cu_false _ _ hne
-  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true,
+  simp only [Bool.false_eq_true, ite_false, ite_true,
     Bool.true_and, Bool.true_or, Bool.not_true, hcu]
   cases w <;>
   · simp only [sxOpc, show ((⟨1, (2 : BitVec 2).setWidth 1⟩ : Bits).UInt) = 0 from rfl,
       show ((⟨1, (3 : BitVec 2).setWidth 1⟩ : Bits).UInt) = 1 from rfl,
       show (shr 64 0 : M Int) = pure 64 by rfl, show (shr 64 1 : M Int) = pure 32 by rfl, pure_bind]
     simp only [bind_run, LdUr.se9, Outcome.ok_bind', getThe_run, hel,
-      show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, Nat.reducePow]
+      show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl]
     unfold nRun
     congr 1; funext q
-    simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, stTail, wbk, bind_assoc,
-      pure_bind, bind_pure_unit]
+    simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, wbk, bind_assoc]
     all_goals (try delta wbk)
     all_goals (split <;> rfl)
 
@@ -1134,8 +1114,7 @@ theorem ldrsh_u_eq (σ : St) (h : Inv σ) (w : RegWidth) (imm12 : BitVec 12) (rn
   simp only [Int.reduceSub, Int.reduceAdd]
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
   simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
-  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true,
-    Bool.true_and, Bool.true_or, Bool.not_true]
+  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true]
   cases w <;>
   · simp only [sxOpc, show ((⟨1, (2 : BitVec 2).setWidth 1⟩ : Bits).UInt) = 0 from rfl,
       show ((⟨1, (3 : BitVec 2).setWidth 1⟩ : Bits).UInt) = 1 from rfl,
@@ -1145,8 +1124,7 @@ theorem ldrsh_u_eq (σ : St) (h : Inv σ) (w : RegWidth) (imm12 : BitVec 12) (rn
       show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, Nat.reducePow]
     unfold nRun
     congr 1; funext q
-    simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, stTail, wbk, bind_assoc,
-      pure_bind, bind_pure_unit]
+    simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, bind_pure_unit]
     all_goals (try delta wbk)
     all_goals (split <;> rfl)
 
@@ -1162,18 +1140,17 @@ theorem ldrsh_pre_eq (σ : St) (h : Inv σ) (w : RegWidth) (imm9 : BitVec 9) (rn
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
   simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
   have hcu := cu_false _ _ hne
-  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true,
-    Bool.true_and, Bool.true_or, Bool.not_true, hcu]
+  simp only [Bool.false_eq_true, ite_false, Bool.not_false, ite_true,
+    Bool.true_and, Bool.true_or, hcu]
   cases w <;>
   · simp only [sxOpc, show ((⟨1, (2 : BitVec 2).setWidth 1⟩ : Bits).UInt) = 0 from rfl,
       show ((⟨1, (3 : BitVec 2).setWidth 1⟩ : Bits).UInt) = 1 from rfl,
       show (shr 64 0 : M Int) = pure 64 by rfl, show (shr 64 1 : M Int) = pure 32 by rfl, pure_bind]
     simp only [bind_run, LdUr.se9, Outcome.ok_bind', getThe_run, hel,
-      show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, Nat.reducePow]
+      show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl]
     unfold nRun
     congr 1; funext q
-    simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, stTail, wbk, bind_assoc,
-      pure_bind, bind_pure_unit]
+    simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, wbk, bind_assoc]
     all_goals (try delta wbk)
     all_goals (split <;> rfl)
 
@@ -1189,18 +1166,17 @@ theorem ldrsh_post_eq (σ : St) (h : Inv σ) (w : RegWidth) (imm9 : BitVec 9) (r
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
   simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
   have hcu := cu_false _ _ hne
-  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true,
+  simp only [Bool.false_eq_true, ite_false, ite_true,
     Bool.true_and, Bool.true_or, Bool.not_true, hcu]
   cases w <;>
   · simp only [sxOpc, show ((⟨1, (2 : BitVec 2).setWidth 1⟩ : Bits).UInt) = 0 from rfl,
       show ((⟨1, (3 : BitVec 2).setWidth 1⟩ : Bits).UInt) = 1 from rfl,
       show (shr 64 0 : M Int) = pure 64 by rfl, show (shr 64 1 : M Int) = pure 32 by rfl, pure_bind]
     simp only [bind_run, LdUr.se9, Outcome.ok_bind', getThe_run, hel,
-      show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, Nat.reducePow]
+      show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl]
     unfold nRun
     congr 1; funext q
-    simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, stTail, wbk, bind_assoc,
-      pure_bind, bind_pure_unit]
+    simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, wbk, bind_assoc]
     all_goals (try delta wbk)
     all_goals (split <;> rfl)
 
@@ -1214,16 +1190,14 @@ theorem ldrsw_u_eq (σ : St) (h : Inv σ) (imm12 : BitVec 12) (rn rt : BitVec 5)
   unfold instr_ldrsw_imm_iclass_unsigned_offset
   simp only [Int.reduceSub, Int.reduceAdd]
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
-  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true,
-    Bool.true_and, Bool.true_or, Bool.not_true]
+  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu]
+  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true]
   simp only [bind_run, ZE_run' σ 64 12 ⟨12, imm12⟩ rfl (by decide) (by decide), Int.reduceToNat,
     lsl_run σ imm12 2 (by decide), Outcome.ok_bind', getThe_run, hel,
     show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, Nat.reducePow]
   unfold nRun
   congr 1; funext q
-  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, stTail, wbk, bind_assoc,
-    pure_bind, bind_pure_unit]
+  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, bind_pure_unit]
   all_goals (try delta wbk)
   all_goals (split <;> rfl)
 
@@ -1237,16 +1211,15 @@ theorem ldrsw_pre_eq (σ : St) (h : Inv σ) (imm9 : BitVec 9) (rn rt : BitVec 5)
   unfold instr_ldrsw_imm_iclass_pre_index
   simp only [Int.reduceSub, Int.reduceAdd]
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
+  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu]
   have hcu := cu_false _ _ hne
-  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true,
-    Bool.true_and, Bool.true_or, Bool.not_true, hcu]
+  simp only [Bool.false_eq_true, ite_false, Bool.not_false, ite_true,
+    Bool.true_and, Bool.true_or, hcu]
   simp only [bind_run, LdUr.se9, Outcome.ok_bind', getThe_run, hel,
-    show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, Nat.reducePow]
+    show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl]
   unfold nRun
   congr 1; funext q
-  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, stTail, wbk, bind_assoc,
-    pure_bind, bind_pure_unit]
+  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, wbk, bind_assoc]
   all_goals (try delta wbk)
   all_goals (split <;> rfl)
 
@@ -1260,16 +1233,15 @@ theorem ldrsw_post_eq (σ : St) (h : Inv σ) (imm9 : BitVec 9) (rn rt : BitVec 5
   unfold instr_ldrsw_imm_iclass_post_index
   simp only [Int.reduceSub, Int.reduceAdd]
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
+  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu]
   have hcu := cu_false _ _ hne
-  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true,
+  simp only [Bool.false_eq_true, ite_false, ite_true,
     Bool.true_and, Bool.true_or, Bool.not_true, hcu]
   simp only [bind_run, LdUr.se9, Outcome.ok_bind', getThe_run, hel,
-    show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, Nat.reducePow]
+    show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl]
   unfold nRun
   congr 1; funext q
-  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, stTail, wbk, bind_assoc,
-    pure_bind, bind_pure_unit]
+  simp only [LdUr.hbeq, decide_eq_true_eq, withBase, nBody, ldTail, wbk, bind_assoc]
   all_goals (try delta wbk)
   all_goals (split <;> rfl)
 
@@ -1286,14 +1258,13 @@ theorem ldrb_pre_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnessF
   unfold instr_ldrb_imm_iclass_pre_index
   simp only [Int.reduceSub, Int.reduceAdd]
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
+  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu]
   have hc : (((rn.toNat : Int) == (rt.toNat : Int)) && ((rn.toNat : Int) != 31)) = true := by
     simp [hov]; omega
   simp only [Bool.true_and, hc, ite_true]
   have hu' := endOfDecode_undef σ hf hel hn hpc
   simp (config := { decide := true }) only [bind_run, LdrStrIdx.SE9, Outcome.ok_bind', getThe_run,
-    ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.false_or, Bool.true_or, Bool.or_true,
-    ite_true, ite_false, Bool.false_eq_true]
+    ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.true_or, ite_true, ite_false]
   exact (Outcome.All_bind' _ _ _ _).mpr (Outcome.All_mono _ (fun _ h => h.elim) (fun _ h => h) hu')
 
 theorem ldrb_post_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnessFeat)
@@ -1307,14 +1278,13 @@ theorem ldrb_post_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witness
   unfold instr_ldrb_imm_iclass_post_index
   simp only [Int.reduceSub, Int.reduceAdd]
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
+  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu]
   have hc : (((rn.toNat : Int) == (rt.toNat : Int)) && ((rn.toNat : Int) != 31)) = true := by
     simp [hov]; omega
   simp only [Bool.true_and, hc, ite_true]
   have hu' := endOfDecode_undef σ hf hel hn hpc
   simp (config := { decide := true }) only [bind_run, LdrStrIdx.SE9, Outcome.ok_bind', getThe_run,
-    ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.false_or, Bool.true_or, Bool.or_true,
-    ite_true, ite_false, Bool.false_eq_true]
+    ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.true_or, ite_true, ite_false]
   exact (Outcome.All_bind' _ _ _ _).mpr (Outcome.All_mono _ (fun _ h => h.elim) (fun _ h => h) hu')
 
 theorem strb_pre_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnessFeat)
@@ -1328,14 +1298,13 @@ theorem strb_pre_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnessF
   unfold instr_strb_imm_iclass_pre_index
   simp only [Int.reduceSub, Int.reduceAdd]
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
+  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu]
   have hc : (((rn.toNat : Int) == (rt.toNat : Int)) && ((rn.toNat : Int) != 31)) = true := by
     simp [hov]; omega
   simp only [Bool.true_and, hc, ite_true]
   have hu' := endOfDecode_undef σ hf hel hn hpc
   simp (config := { decide := true }) only [bind_run, LdrStrIdx.SE9, Outcome.ok_bind', getThe_run,
-    ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.false_or, Bool.true_or, Bool.or_true,
-    ite_true, ite_false, Bool.false_eq_true]
+    ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.true_or, ite_true, ite_false]
   exact (Outcome.All_bind' _ _ _ _).mpr (Outcome.All_mono _ (fun _ h => h.elim) (fun _ h => h) hu')
 
 theorem strb_post_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnessFeat)
@@ -1349,14 +1318,13 @@ theorem strb_post_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witness
   unfold instr_strb_imm_iclass_post_index
   simp only [Int.reduceSub, Int.reduceAdd]
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
+  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu]
   have hc : (((rn.toNat : Int) == (rt.toNat : Int)) && ((rn.toNat : Int) != 31)) = true := by
     simp [hov]; omega
   simp only [Bool.true_and, hc, ite_true]
   have hu' := endOfDecode_undef σ hf hel hn hpc
   simp (config := { decide := true }) only [bind_run, LdrStrIdx.SE9, Outcome.ok_bind', getThe_run,
-    ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.false_or, Bool.true_or, Bool.or_true,
-    ite_true, ite_false, Bool.false_eq_true]
+    ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.true_or, ite_true, ite_false]
   exact (Outcome.All_bind' _ _ _ _).mpr (Outcome.All_mono _ (fun _ h => h.elim) (fun _ h => h) hu')
 
 theorem ldrh_pre_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnessFeat)
@@ -1370,14 +1338,13 @@ theorem ldrh_pre_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnessF
   unfold instr_ldrh_imm_iclass_pre_index
   simp only [Int.reduceSub, Int.reduceAdd]
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
+  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu]
   have hc : (((rn.toNat : Int) == (rt.toNat : Int)) && ((rn.toNat : Int) != 31)) = true := by
     simp [hov]; omega
   simp only [Bool.true_and, hc, ite_true]
   have hu' := endOfDecode_undef σ hf hel hn hpc
   simp (config := { decide := true }) only [bind_run, LdrStrIdx.SE9, Outcome.ok_bind', getThe_run,
-    ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.false_or, Bool.true_or, Bool.or_true,
-    ite_true, ite_false, Bool.false_eq_true]
+    ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.true_or, ite_true, ite_false]
   exact (Outcome.All_bind' _ _ _ _).mpr (Outcome.All_mono _ (fun _ h => h.elim) (fun _ h => h) hu')
 
 theorem ldrh_post_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnessFeat)
@@ -1391,14 +1358,13 @@ theorem ldrh_post_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witness
   unfold instr_ldrh_imm_iclass_post_index
   simp only [Int.reduceSub, Int.reduceAdd]
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
+  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu]
   have hc : (((rn.toNat : Int) == (rt.toNat : Int)) && ((rn.toNat : Int) != 31)) = true := by
     simp [hov]; omega
   simp only [Bool.true_and, hc, ite_true]
   have hu' := endOfDecode_undef σ hf hel hn hpc
   simp (config := { decide := true }) only [bind_run, LdrStrIdx.SE9, Outcome.ok_bind', getThe_run,
-    ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.false_or, Bool.true_or, Bool.or_true,
-    ite_true, ite_false, Bool.false_eq_true]
+    ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.true_or, ite_true, ite_false]
   exact (Outcome.All_bind' _ _ _ _).mpr (Outcome.All_mono _ (fun _ h => h.elim) (fun _ h => h) hu')
 
 theorem strh_pre_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnessFeat)
@@ -1412,14 +1378,13 @@ theorem strh_pre_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnessF
   unfold instr_strh_imm_iclass_pre_index
   simp only [Int.reduceSub, Int.reduceAdd]
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
+  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu]
   have hc : (((rn.toNat : Int) == (rt.toNat : Int)) && ((rn.toNat : Int) != 31)) = true := by
     simp [hov]; omega
   simp only [Bool.true_and, hc, ite_true]
   have hu' := endOfDecode_undef σ hf hel hn hpc
   simp (config := { decide := true }) only [bind_run, LdrStrIdx.SE9, Outcome.ok_bind', getThe_run,
-    ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.false_or, Bool.true_or, Bool.or_true,
-    ite_true, ite_false, Bool.false_eq_true]
+    ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.true_or, ite_true, ite_false]
   exact (Outcome.All_bind' _ _ _ _).mpr (Outcome.All_mono _ (fun _ h => h.elim) (fun _ h => h) hu')
 
 theorem strh_post_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnessFeat)
@@ -1433,14 +1398,13 @@ theorem strh_post_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witness
   unfold instr_strh_imm_iclass_post_index
   simp only [Int.reduceSub, Int.reduceAdd]
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
+  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu]
   have hc : (((rn.toNat : Int) == (rt.toNat : Int)) && ((rn.toNat : Int) != 31)) = true := by
     simp [hov]; omega
   simp only [Bool.true_and, hc, ite_true]
   have hu' := endOfDecode_undef σ hf hel hn hpc
   simp (config := { decide := true }) only [bind_run, LdrStrIdx.SE9, Outcome.ok_bind', getThe_run,
-    ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.false_or, Bool.true_or, Bool.or_true,
-    ite_true, ite_false, Bool.false_eq_true]
+    ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.true_or, ite_true, ite_false]
   exact (Outcome.All_bind' _ _ _ _).mpr (Outcome.All_mono _ (fun _ h => h.elim) (fun _ h => h) hu')
 
 theorem ldrsb_pre_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnessFeat)
@@ -1464,8 +1428,7 @@ theorem ldrsb_pre_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witness
       show ((⟨1, (3 : BitVec 2).setWidth 1⟩ : Bits).UInt) = 1 from rfl,
       show (shr 64 0 : M Int) = pure 64 by rfl, show (shr 64 1 : M Int) = pure 32 by rfl, pure_bind]
     simp (config := { decide := true }) only [bind_run, LdrStrIdx.SE9, Outcome.ok_bind', getThe_run,
-      ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.false_or, Bool.true_or, Bool.or_true,
-      ite_true, ite_false, Bool.false_eq_true]
+      ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.true_or, ite_true, ite_false]
     exact (Outcome.All_bind' _ _ _ _).mpr (Outcome.All_mono _ (fun _ h => h.elim) (fun _ h => h) hu')
 
 theorem ldrsb_post_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnessFeat)
@@ -1489,8 +1452,7 @@ theorem ldrsb_post_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnes
       show ((⟨1, (3 : BitVec 2).setWidth 1⟩ : Bits).UInt) = 1 from rfl,
       show (shr 64 0 : M Int) = pure 64 by rfl, show (shr 64 1 : M Int) = pure 32 by rfl, pure_bind]
     simp (config := { decide := true }) only [bind_run, LdrStrIdx.SE9, Outcome.ok_bind', getThe_run,
-      ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.false_or, Bool.true_or, Bool.or_true,
-      ite_true, ite_false, Bool.false_eq_true]
+      ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.true_or, ite_true, ite_false]
     exact (Outcome.All_bind' _ _ _ _).mpr (Outcome.All_mono _ (fun _ h => h.elim) (fun _ h => h) hu')
 
 theorem ldrsh_pre_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnessFeat)
@@ -1514,8 +1476,7 @@ theorem ldrsh_pre_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witness
       show ((⟨1, (3 : BitVec 2).setWidth 1⟩ : Bits).UInt) = 1 from rfl,
       show (shr 64 0 : M Int) = pure 64 by rfl, show (shr 64 1 : M Int) = pure 32 by rfl, pure_bind]
     simp (config := { decide := true }) only [bind_run, LdrStrIdx.SE9, Outcome.ok_bind', getThe_run,
-      ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.false_or, Bool.true_or, Bool.or_true,
-      ite_true, ite_false, Bool.false_eq_true]
+      ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.true_or, ite_true, ite_false]
     exact (Outcome.All_bind' _ _ _ _).mpr (Outcome.All_mono _ (fun _ h => h.elim) (fun _ h => h) hu')
 
 theorem ldrsh_post_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnessFeat)
@@ -1539,8 +1500,7 @@ theorem ldrsh_post_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnes
       show ((⟨1, (3 : BitVec 2).setWidth 1⟩ : Bits).UInt) = 1 from rfl,
       show (shr 64 0 : M Int) = pure 64 by rfl, show (shr 64 1 : M Int) = pure 32 by rfl, pure_bind]
     simp (config := { decide := true }) only [bind_run, LdrStrIdx.SE9, Outcome.ok_bind', getThe_run,
-      ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.false_or, Bool.true_or, Bool.or_true,
-      ite_true, ite_false, Bool.false_eq_true]
+      ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.true_or, ite_true, ite_false]
     exact (Outcome.All_bind' _ _ _ _).mpr (Outcome.All_mono _ (fun _ h => h.elim) (fun _ h => h) hu')
 
 theorem ldrsw_pre_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnessFeat)
@@ -1554,14 +1514,13 @@ theorem ldrsw_pre_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witness
   unfold instr_ldrsw_imm_iclass_pre_index
   simp only [Int.reduceSub, Int.reduceAdd]
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
+  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu]
   have hc : (((rn.toNat : Int) == (rt.toNat : Int)) && ((rn.toNat : Int) != 31)) = true := by
     simp [hov]; omega
   simp only [Bool.true_and, hc, ite_true]
   have hu' := endOfDecode_undef σ hf hel hn hpc
   simp (config := { decide := true }) only [bind_run, LdrStrIdx.SE9, Outcome.ok_bind', getThe_run,
-    ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.false_or, Bool.true_or, Bool.or_true,
-    ite_true, ite_false, Bool.false_eq_true]
+    ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.true_or, ite_true, ite_false]
   exact (Outcome.All_bind' _ _ _ _).mpr (Outcome.All_mono _ (fun _ h => h.elim) (fun _ h => h) hu')
 
 theorem ldrsw_post_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnessFeat)
@@ -1575,14 +1534,13 @@ theorem ldrsw_post_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnes
   unfold instr_ldrsw_imm_iclass_post_index
   simp only [Int.reduceSub, Int.reduceAdd]
   rw [slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide), slice_word _ _ _ (by decide)]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu, LdUr.slice_opc]
+  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind, LdUr.hu]
   have hc : (((rn.toNat : Int) == (rt.toNat : Int)) && ((rn.toNat : Int) != 31)) = true := by
     simp [hov]; omega
   simp only [Bool.true_and, hc, ite_true]
   have hu' := endOfDecode_undef σ hf hel hn hpc
   simp (config := { decide := true }) only [bind_run, LdrStrIdx.SE9, Outcome.ok_bind', getThe_run,
-    ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.false_or, Bool.true_or, Bool.or_true,
-    ite_true, ite_false, Bool.false_eq_true]
+    ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.true_or, ite_true, ite_false]
   exact (Outcome.All_bind' _ _ _ _).mpr (Outcome.All_mono _ (fun _ h => h.elim) (fun _ h => h) hu')
 
 /-! ## Each operation -/
@@ -1607,7 +1565,7 @@ theorem ldrb_matches [Kraken.Labels] (dst : RegOrZr .W32) (base : RegOrSp .W64) 
     simp only [ldStImmEnc] at he
     obtain ⟨hf, rfl⟩ := uoff_mem he
     exact nld_matches _ dst base c (none) p _ _ _ _ 1 (by decide) _ _ (fun h => absurd rfl h)
-        (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUoff_fixed', sxOpc]; decide)
+        (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUoff_fixed']; decide)
         (fun σ h => ldrb_u_eq σ h _ _ _) (fun σ bs => ZE_ext σ 8 32 (by decide) _)
         (uoff_eq .W8 _ hf) (kraken_ldrb dst base c (none) p)
   | some ix =>
@@ -1617,14 +1575,14 @@ theorem ldrb_matches [Kraken.Labels] (dst : RegOrZr .W32) (base : RegOrSp .W64) 
       simp only [ldStImmEnc] at he
       obtain ⟨hf, rfl⟩ := idx_mem he
       exact nld_matches _ dst base c (some .Pre) p _ _ _ _ 1 (by decide) _ _ (fun _ => hno)
-          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide)
+          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed']; decide)
           (fun σ h => ldrb_pre_eq σ h _ _ _ hno) (fun σ bs => ZE_ext σ 8 32 (by decide) _)
           (sext_eq _ hf) (kraken_ldrb dst base c (some .Pre) p)
     | Post =>
       simp only [ldStImmEnc] at he
       obtain ⟨hf, rfl⟩ := idx_mem he
       exact nld_matches _ dst base c (some .Post) p _ _ _ _ 1 (by decide) _ _ (fun _ => hno)
-          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide)
+          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed']; decide)
           (fun σ h => ldrb_post_eq σ h _ _ _ hno) (fun σ bs => ZE_ext σ 8 32 (by decide) _)
           (sext_eq _ hf) (kraken_ldrb dst base c (some .Post) p)
 
@@ -1657,12 +1615,12 @@ theorem ldrb_undef [Kraken.Labels] (dst : RegOrZr .W32) (base : RegOrSp .W64) (c
   | Pre =>
     simp only [ldStImmEnc] at he
     obtain ⟨_, rfl⟩ := idx_mem he
-    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide) _
+    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed']; decide) _
       (ldrb_pre_undef { σ with krakenBranched := false } hσ.feat hσ.el hσ.nrw hσ.pc hσ.ld _ _ _ h1 h2)
   | Post =>
     simp only [ldStImmEnc] at he
     obtain ⟨_, rfl⟩ := idx_mem he
-    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide) _
+    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed']; decide) _
       (ldrb_post_undef { σ with krakenBranched := false } hσ.feat hσ.el hσ.nrw hσ.pc hσ.ld _ _ _ h1 h2)
 
 theorem ldrb_encode_iff (dst : RegOrZr .W32) (a : AddrExpr) (val : ConstExpr → Int64) :
@@ -1710,7 +1668,7 @@ theorem strb_matches [Kraken.Labels] (src : RegOrZr .W32) (base : RegOrSp .W64) 
     simp only [ldStImmEnc] at he
     obtain ⟨hf, rfl⟩ := uoff_mem he
     exact nst_matches _ src base c (none) p _ _ _ _ 1 (by decide) (fun s => (s.regs.getRegOrZr src).take 8)
-        (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUoff_fixed', sxOpc]; decide)
+        (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUoff_fixed']; decide)
         (fun σ h => strb_u_eq σ h _ _ _) (fun s pc σ hrel => xval_take s pc σ hrel src 8 (by decide))
         (uoff_eq .W8 _ hf) (kraken_strb src base c (none) p)
   | some ix =>
@@ -1720,14 +1678,14 @@ theorem strb_matches [Kraken.Labels] (src : RegOrZr .W32) (base : RegOrSp .W64) 
       simp only [ldStImmEnc] at he
       obtain ⟨hf, rfl⟩ := idx_mem he
       exact nst_matches _ src base c (some .Pre) p _ _ _ _ 1 (by decide) (fun s => (s.regs.getRegOrZr src).take 8)
-          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide)
+          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed']; decide)
           (fun σ h => strb_pre_eq σ h _ _ _ hno) (fun s pc σ hrel => xval_take s pc σ hrel src 8 (by decide))
           (sext_eq _ hf) (kraken_strb src base c (some .Pre) p)
     | Post =>
       simp only [ldStImmEnc] at he
       obtain ⟨hf, rfl⟩ := idx_mem he
       exact nst_matches _ src base c (some .Post) p _ _ _ _ 1 (by decide) (fun s => (s.regs.getRegOrZr src).take 8)
-          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide)
+          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed']; decide)
           (fun σ h => strb_post_eq σ h _ _ _ hno) (fun s pc σ hrel => xval_take s pc σ hrel src 8 (by decide))
           (sext_eq _ hf) (kraken_strb src base c (some .Post) p)
 
@@ -1749,12 +1707,12 @@ theorem strb_undef [Kraken.Labels] (src : RegOrZr .W32) (base : RegOrSp .W64) (c
   | Pre =>
     simp only [ldStImmEnc] at he
     obtain ⟨_, rfl⟩ := idx_mem he
-    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide) _
+    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed']; decide) _
       (strb_pre_undef { σ with krakenBranched := false } hσ.feat hσ.el hσ.nrw hσ.pc hσ.st _ _ _ h1 h2)
   | Post =>
     simp only [ldStImmEnc] at he
     obtain ⟨_, rfl⟩ := idx_mem he
-    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide) _
+    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed']; decide) _
       (strb_post_undef { σ with krakenBranched := false } hσ.feat hσ.el hσ.nrw hσ.pc hσ.st _ _ _ h1 h2)
 
 theorem strb_encode_iff (src : RegOrZr .W32) (a : AddrExpr) (val : ConstExpr → Int64) :
@@ -1801,7 +1759,7 @@ theorem ldrh_matches [Kraken.Labels] (dst : RegOrZr .W32) (base : RegOrSp .W64) 
     simp only [ldStImmEnc] at he
     obtain ⟨hf, rfl⟩ := uoff_mem he
     exact nld_matches _ dst base c (none) p _ _ _ _ 2 (by decide) _ _ (fun h => absurd rfl h)
-        (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUoff_fixed', sxOpc]; decide)
+        (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUoff_fixed']; decide)
         (fun σ h => ldrh_u_eq σ h _ _ _) (fun σ bs => ZE_ext σ 16 32 (by decide) _)
         (uoff_eq .W16 _ hf) (kraken_ldrh dst base c (none) p)
   | some ix =>
@@ -1811,14 +1769,14 @@ theorem ldrh_matches [Kraken.Labels] (dst : RegOrZr .W32) (base : RegOrSp .W64) 
       simp only [ldStImmEnc] at he
       obtain ⟨hf, rfl⟩ := idx_mem he
       exact nld_matches _ dst base c (some .Pre) p _ _ _ _ 2 (by decide) _ _ (fun _ => hno)
-          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide)
+          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed']; decide)
           (fun σ h => ldrh_pre_eq σ h _ _ _ hno) (fun σ bs => ZE_ext σ 16 32 (by decide) _)
           (sext_eq _ hf) (kraken_ldrh dst base c (some .Pre) p)
     | Post =>
       simp only [ldStImmEnc] at he
       obtain ⟨hf, rfl⟩ := idx_mem he
       exact nld_matches _ dst base c (some .Post) p _ _ _ _ 2 (by decide) _ _ (fun _ => hno)
-          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide)
+          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed']; decide)
           (fun σ h => ldrh_post_eq σ h _ _ _ hno) (fun σ bs => ZE_ext σ 16 32 (by decide) _)
           (sext_eq _ hf) (kraken_ldrh dst base c (some .Post) p)
 
@@ -1840,12 +1798,12 @@ theorem ldrh_undef [Kraken.Labels] (dst : RegOrZr .W32) (base : RegOrSp .W64) (c
   | Pre =>
     simp only [ldStImmEnc] at he
     obtain ⟨_, rfl⟩ := idx_mem he
-    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide) _
+    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed']; decide) _
       (ldrh_pre_undef { σ with krakenBranched := false } hσ.feat hσ.el hσ.nrw hσ.pc hσ.ld _ _ _ h1 h2)
   | Post =>
     simp only [ldStImmEnc] at he
     obtain ⟨_, rfl⟩ := idx_mem he
-    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide) _
+    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed']; decide) _
       (ldrh_post_undef { σ with krakenBranched := false } hσ.feat hσ.el hσ.nrw hσ.pc hσ.ld _ _ _ h1 h2)
 
 theorem ldrh_encode_iff (dst : RegOrZr .W32) (a : AddrExpr) (val : ConstExpr → Int64) :
@@ -1893,7 +1851,7 @@ theorem strh_matches [Kraken.Labels] (src : RegOrZr .W32) (base : RegOrSp .W64) 
     simp only [ldStImmEnc] at he
     obtain ⟨hf, rfl⟩ := uoff_mem he
     exact nst_matches _ src base c (none) p _ _ _ _ 2 (by decide) (fun s => (s.regs.getRegOrZr src).take 16)
-        (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUoff_fixed', sxOpc]; decide)
+        (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUoff_fixed']; decide)
         (fun σ h => strh_u_eq σ h _ _ _) (fun s pc σ hrel => xval_take s pc σ hrel src 16 (by decide))
         (uoff_eq .W16 _ hf) (kraken_strh src base c (none) p)
   | some ix =>
@@ -1903,14 +1861,14 @@ theorem strh_matches [Kraken.Labels] (src : RegOrZr .W32) (base : RegOrSp .W64) 
       simp only [ldStImmEnc] at he
       obtain ⟨hf, rfl⟩ := idx_mem he
       exact nst_matches _ src base c (some .Pre) p _ _ _ _ 2 (by decide) (fun s => (s.regs.getRegOrZr src).take 16)
-          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide)
+          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed']; decide)
           (fun σ h => strh_pre_eq σ h _ _ _ hno) (fun s pc σ hrel => xval_take s pc σ hrel src 16 (by decide))
           (sext_eq _ hf) (kraken_strh src base c (some .Pre) p)
     | Post =>
       simp only [ldStImmEnc] at he
       obtain ⟨hf, rfl⟩ := idx_mem he
       exact nst_matches _ src base c (some .Post) p _ _ _ _ 2 (by decide) (fun s => (s.regs.getRegOrZr src).take 16)
-          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide)
+          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed']; decide)
           (fun σ h => strh_post_eq σ h _ _ _ hno) (fun s pc σ hrel => xval_take s pc σ hrel src 16 (by decide))
           (sext_eq _ hf) (kraken_strh src base c (some .Post) p)
 
@@ -1932,12 +1890,12 @@ theorem strh_undef [Kraken.Labels] (src : RegOrZr .W32) (base : RegOrSp .W64) (c
   | Pre =>
     simp only [ldStImmEnc] at he
     obtain ⟨_, rfl⟩ := idx_mem he
-    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide) _
+    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed']; decide) _
       (strh_pre_undef { σ with krakenBranched := false } hσ.feat hσ.el hσ.nrw hσ.pc hσ.st _ _ _ h1 h2)
   | Post =>
     simp only [ldStImmEnc] at he
     obtain ⟨_, rfl⟩ := idx_mem he
-    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide) _
+    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed']; decide) _
       (strh_post_undef { σ with krakenBranched := false } hσ.feat hσ.el hσ.nrw hσ.pc hσ.st _ _ _ h1 h2)
 
 theorem strh_encode_iff (src : RegOrZr .W32) (a : AddrExpr) (val : ConstExpr → Int64) :
@@ -2166,7 +2124,7 @@ theorem ldrsw_matches [Kraken.Labels] (dst : RegOrZr .W64) (base : RegOrSp .W64)
     simp only [ldStImmEnc] at he
     obtain ⟨hf, rfl⟩ := uoff_mem he
     exact nld_matches _ dst base c (none) p _ _ _ _ 4 (by decide) _ _ (fun h => absurd rfl h)
-        (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUoff_fixed', sxOpc]; decide)
+        (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUoff_fixed']; decide)
         (fun σ h => ldrsw_u_eq σ h _ _ _) (fun σ bs => ShiftBits.SE_gen σ 64 32 (by decide) (by decide) _)
         (uoff_eq .W32 _ hf) (kraken_ldrsw dst base c (none) p)
   | some ix =>
@@ -2176,14 +2134,14 @@ theorem ldrsw_matches [Kraken.Labels] (dst : RegOrZr .W64) (base : RegOrSp .W64)
       simp only [ldStImmEnc] at he
       obtain ⟨hf, rfl⟩ := idx_mem he
       exact nld_matches _ dst base c (some .Pre) p _ _ _ _ 4 (by decide) _ _ (fun _ => hno)
-          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide)
+          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed']; decide)
           (fun σ h => ldrsw_pre_eq σ h _ _ _ hno) (fun σ bs => ShiftBits.SE_gen σ 64 32 (by decide) (by decide) _)
           (sext_eq _ hf) (kraken_ldrsw dst base c (some .Pre) p)
     | Post =>
       simp only [ldStImmEnc] at he
       obtain ⟨hf, rfl⟩ := idx_mem he
       exact nld_matches _ dst base c (some .Post) p _ _ _ _ 4 (by decide) _ _ (fun _ => hno)
-          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide)
+          (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed']; decide)
           (fun σ h => ldrsw_post_eq σ h _ _ _ hno) (fun σ bs => ShiftBits.SE_gen σ 64 32 (by decide) (by decide) _)
           (sext_eq _ hf) (kraken_ldrsw dst base c (some .Post) p)
 
@@ -2205,12 +2163,12 @@ theorem ldrsw_undef [Kraken.Labels] (dst : RegOrZr .W64) (base : RegOrSp .W64) (
   | Pre =>
     simp only [ldStImmEnc] at he
     obtain ⟨_, rfl⟩ := idx_mem he
-    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide) _
+    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed']; decide) _
       (ldrsw_pre_undef { σ with krakenBranched := false } hσ.feat hσ.el hσ.nrw hσ.pc hσ.ld _ _ _ h1 h2)
   | Post =>
     simp only [ldStImmEnc] at he
     obtain ⟨_, rfl⟩ := idx_mem he
-    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed', sxOpc]; decide) _
+    exact arm_exc _ σ (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStIdx_fixed']; decide) _
       (ldrsw_post_undef { σ with krakenBranched := false } hσ.feat hσ.el hσ.nrw hσ.pc hσ.ld _ _ _ h1 h2)
 
 theorem ldrsw_encode_iff (dst : RegOrZr .W64) (a : AddrOrLit) (val : ConstExpr → Int64) :

@@ -48,7 +48,7 @@ theorem b_cls (σ : St) (h : Inv σ) (hpc : σ._PC.w = 64) (imm26 : BitVec 26)
     (instr_b_uncond ⟨32, bImmWord 0 imm26⟩).run σ =
       .ok ((), takenPost σ .BranchType_DIR (σ._PC.v.setWidth 64 + (imm26 ++ 0#2).signExtend 64)) := by
   obtain ⟨f1, f2⟩ := fld_b 0 imm26
-  simp only [instr_b_uncond, bind_run, pure_run, Outcome.ok_bind']
+  simp only [instr_b_uncond, bind_run]
   simp only [Int.reduceSub, Int.reduceAdd]
   simp (disch := decide) only [slice_word]
   simp only [Int.reduceToNat, f1, f2, pure_run, Outcome.ok_bind', pc64_run]
@@ -139,7 +139,7 @@ theorem bl_cls (σ : St) (h : Inv σ) (hpc : σ._PC.w = 64) (imm26 : BitVec 26)
         (σ._PC.v.setWidth 64 + (imm26 ++ 0#2).signExtend 64)) := by
   obtain ⟨f1, f2⟩ := fld_b 1 imm26
   unfold instr_bl
-  simp only [bind_run, pure_run, Outcome.ok_bind']
+  simp only [bind_run]
   simp only [Int.reduceSub, Int.reduceAdd]
   simp (disch := decide) only [slice_word]
   simp only [Int.reduceToNat, f1, f2, pure_run, Outcome.ok_bind']
@@ -156,7 +156,7 @@ theorem bl_cls (σ : St) (h : Inv σ) (hpc : σ._PC.w = 64) (imm26 : BitVec 26)
         (σ._PC.v.setWidth 64 + (imm26 ++ 0#2).signExtend 64)) := by
     simp only [bind_run, pc64_run, Outcome.ok_bind']
     rw [xw30_run _ _ (by simp [Bits.addInt, hpc])]
-    simp only [Outcome.ok_bind', pc64_run]
+    simp only [Outcome.ok_bind']
     have h' : Inv { σ with «_R» := fun j => if j = 30 then ⟨64, (σ._PC.addInt 4).v.setWidth 64⟩ else σ._R j } :=
       h.of_fixed rfl
     rw [branchTo_run _ h' _ (by simp [Bits.add, hpc]) (low_add _ hpc _ hl)]
@@ -170,7 +170,7 @@ theorem bl_cls (σ : St) (h : Inv σ) (hpc : σ._PC.w = 64) (imm26 : BitVec 26)
     rfl
   simp only [IsFeatureImplemented, bind_run, getThe_run, pure_run, Outcome.ok_bind']
   cases hf : σ.oracle_IsFeatureImplemented .FEAT_GCS
-  · simp only [Bool.false_eq_true, ite_false, pure_run, Outcome.ok_bind']
+  · simp only [Bool.false_eq_true, ite_false]
     exact hpost
   · simp only [ite_true, bind_run, getThe_run, Outcome.ok_bind', hel]
     erw [hg]
@@ -297,7 +297,7 @@ theorem br_cls (σ : St) (h : Inv σ) (rn : BitVec 5) (hr : rn.toNat < 31 → (�
       .ok ((), takenPost { σ with BTypeNext := brBType σ rn } .BranchType_INDIR (xval σ rn.toNat 64)) := by
   obtain ⟨f1, f2, f3, f4, f5, f6, f7⟩ := fld_br 0 rn
   unfold instr_br
-  simp only [bind_run, pure_run, Outcome.ok_bind']
+  simp only [bind_run]
   simp only [Int.reduceSub, Int.reduceAdd]
   simp (disch := decide) only [slice_word]
   simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, f7, pure_run, Outcome.ok_bind']
@@ -325,7 +325,7 @@ theorem blr_cls (σ : St) (h : Inv σ) (hpc : σ._PC.w = 64) (rn : BitVec 5)
         (xval σ rn.toNat 64)) := by
   obtain ⟨f1, f2, f3, f4, f5, f6, f7⟩ := fld_br 1 rn
   unfold instr_blr
-  simp only [bind_run, pure_run, Outcome.ok_bind']
+  simp only [bind_run]
   simp only [Int.reduceSub, Int.reduceAdd]
   simp (disch := decide) only [slice_word]
   simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, f7, pure_run, Outcome.ok_bind']
@@ -351,7 +351,7 @@ theorem blr_cls (σ : St) (h : Inv σ) (hpc : σ._PC.w = 64) (rn : BitVec 5)
     · exact hl
   simp only [IsFeatureImplemented, bind_run, getThe_run, pure_run, Outcome.ok_bind']
   cases hf : σ.oracle_IsFeatureImplemented .FEAT_GCS
-  · simp only [Bool.false_eq_true, ite_false, pure_run, Outcome.ok_bind']
+  · simp only [Bool.false_eq_true, ite_false]
     exact hpost
   · simp only [ite_true, bind_run, getThe_run, Outcome.ok_bind', hel]
     erw [hg]
@@ -364,7 +364,7 @@ theorem ret_cls (σ : St) (h : Inv σ) (rn : BitVec 5)
       .ok ((), takenPost { σ with BTypeNext := Bits.lit 2 0 } .BranchType_RET (xval σ rn.toNat 64)) := by
   obtain ⟨f1, f2, f3, f4, f5, f6, f7⟩ := fld_br 2 rn
   unfold instr_ret
-  simp only [bind_run, pure_run, Outcome.ok_bind']
+  simp only [bind_run]
   simp only [Int.reduceSub, Int.reduceAdd]
   simp (disch := decide) only [slice_word]
   simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, f7, pure_run, Outcome.ok_bind']
@@ -376,7 +376,7 @@ theorem ret_cls (σ : St) (h : Inv σ) (rn : BitVec 5)
   have hpost := btype_branch_run σ h (Bits.lit 2 0) (xval σ rn.toNat 64) hl .BranchType_RET
   simp only [IsFeatureImplemented, bind_run, getThe_run, pure_run, Outcome.ok_bind']
   cases hf : σ.oracle_IsFeatureImplemented .FEAT_GCS
-  · simp only [Bool.false_eq_true, ite_false, pure_run, Outcome.ok_bind']
+  · simp only [Bool.false_eq_true, ite_false]
     rw [bind_run, pure_run, Outcome.ok_bind']
     simpa only [Bool.false_eq_true, ite_false] using hpost
   · simp only [ite_true, bind_run, getThe_run, Outcome.ok_bind', hel]
@@ -385,7 +385,7 @@ theorem ret_cls (σ : St) (h : Inv σ) (rn : BitVec 5)
     simpa only [bind_run] using hpost
 
 theorem ofInt_signed (x : BitVec 64) : (Int64.ofInt x.signed).toBitVec = x := by
-  simp [BitVec.signed, Int64.toBitVec_ofInt]
+  simp [BitVec.signed]
 
 theorem getRegOrZr64_eq (regs : Reg64s) (r : RegOrZr .W64) : regs.getRegOrZr r = regs.getRegOrZr64 r.base := by
   obtain ⟨r, _⟩ := r
@@ -577,8 +577,8 @@ theorem condTail_false (σ : St) (h : Inv σ) (off : BitVec 64) :
       arbIf (!false && σ.oracle_IsFeatureImplemented .FEAT_SPE)
         (.ok ((), if false then takenPost σ .BranchType_DIR (σ._PC.v.setWidth 64 + off) else σ)) := by
   have e := branchNotTaken_run σ h BranchType.BranchType_DIR true
-  rw [ite_cond_eq_false _ _ (by decide), Bool.not_false, Bool.true_and]
-  rw [ite_cond_eq_false (α := St) _ _ (by decide)]
+  rw [ite_eq_right_of_eq_false _ _ (by decide), Bool.not_false, Bool.true_and]
+  rw [ite_eq_right_of_eq_false (α := St) _ _ (by decide)]
   exact e
 
 /-- The shared tail of a conditional branch, taken (by rewriting, as for `condTail_false`). -/
@@ -595,7 +595,7 @@ theorem condTail_true (σ : St) (h : Inv σ) (hpcw : σ._PC.w = 64) (off : BitVe
     obtain ⟨pw, pv⟩ := pc
     simp only at hpcw; subst hpcw
     simp [Bits.add, Bits.like]
-  rw [if_pos rfl, if_pos (α := St) rfl, Bool.not_true, Bool.false_and, arbIf_false,
+  rw [ite_eq_left rfl, ite_eq_left (α := St) rfl, Bool.not_true, Bool.false_and, arbIf_false,
     pc64_bind_run (F := fun x => BranchTo 64 (x.add ⟨64, off⟩) BranchType.BranchType_DIR true)]
   rw [ht]
   exact branchTo_run σ h _ rfl (by simpa using hl) _ _
@@ -623,7 +623,7 @@ theorem bc_cls (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel : Rel
   obtain ⟨f1, f2, f3⟩ := fld_bc imm19 (BitVec.ofNat 4 cc.num)
   obtain ⟨hpcv, hpcw⟩ := pc_v s pc σ hrel
   unfold instr_b_cond
-  simp only [bind_run, pure_run, Outcome.ok_bind']
+  simp only [bind_run]
   simp only [Int.reduceSub, Int.reduceAdd]
   simp (disch := decide) only [slice_word]
   simp only [Int.reduceToNat, f1, f2, f3, pure_run, Outcome.ok_bind']
@@ -724,7 +724,7 @@ theorem xval_w {w} (s : MachineData) (pc : Int64) (σ : St) (hrel : Rel ⟨s, pc
   · ext i hi
     cases w
     · simp only [RegWidth.bits, MemWidth.bits] at hi ⊢; simp [BitVec.getElem_setWidth]; intro; omega
-    · simp only [RegWidth.bits] at hi ⊢; simp [BitVec.getElem_extractLsb', BitVec.getElem_setWidth]
+    · simp only [RegWidth.bits] at hi ⊢; simp [BitVec.getElem_setWidth]
 
 theorem isZero_run (σ : St) (n : Nat) (x : BitVec n) :
     (IsZero n ⟨n, x⟩).run σ = .ok (x == 0, σ) := by
@@ -781,7 +781,7 @@ theorem cb_cls (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel : Rel
     cases w <;> decide
   rcases hc with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
   · simp only [Cls.run]; unfold instr_cbz
-    simp only [bind_run, pure_run, Outcome.ok_bind']
+    simp only [bind_run]
     simp only [Int.reduceSub, Int.reduceAdd]
     simp (disch := decide) only [slice_word]
     simp only [Int.reduceToNat, f1, f2, f3, f4, pure_run, Outcome.ok_bind']
@@ -790,14 +790,14 @@ theorem cb_cls (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel : Rel
     have hs : (shl 32 ({ w := 1, v := sfBit w } : Bits).UInt : M Int) = pure (w.bits : Int) := by
       simp [shl, Bits.UInt, hds.1]
     rw [hu, hs]
-    simp only [pure_run, Outcome.ok_bind', SE21, bind_run]
+    simp only [pure_run, Outcome.ok_bind', SE21]
     rw [X_w_run σ s pc hrel r]
     simp only [Outcome.ok_bind', isZero_run]
     rw [condTail_run σ h hpcw]
     · simp
     · intro hb; apply hl; simpa using hb
   · simp only [Cls.run]; unfold instr_cbnz
-    simp only [bind_run, pure_run, Outcome.ok_bind']
+    simp only [bind_run]
     simp only [Int.reduceSub, Int.reduceAdd]
     simp (disch := decide) only [slice_word]
     simp only [Int.reduceToNat, f1, f2, f3, f4, pure_run, Outcome.ok_bind']
@@ -806,7 +806,7 @@ theorem cb_cls (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel : Rel
     have hs : (shl 32 ({ w := 1, v := sfBit w } : Bits).UInt : M Int) = pure (w.bits : Int) := by
       simp [shl, Bits.UInt, hds.1]
     rw [hu, hs]
-    simp only [pure_run, Outcome.ok_bind', SE21, bind_run]
+    simp only [pure_run, Outcome.ok_bind', SE21]
     rw [X_w_run σ s pc hrel r]
     simp only [Outcome.ok_bind', isZero_run]
     have e := condTail_run σ h hpcw (!(s.regs.getRegOrZr r == 0)) (BitVec.signExtend 64 (imm19 ++ 0#2))
@@ -864,7 +864,7 @@ theorem xval_bit {w : RegWidth} (s : MachineData) (pc : Int64) (σ : St) (hrel :
   split
   · simp
   · have hw64 : bit < 64 := by cases w <;> simp_all [RegWidth.bits, MemWidth.bits] <;> omega
-    simp [BitVec.getLsbD_setWidth, hd, hw, hw64]
+    simp [hd, hw, hw64]
 
 theorem tb_fields (bit : Nat) (hb : bit < 64) :
     (BitVec.ofNat 1 (bit / 32)).toNat = bit / 32 ∧
@@ -904,7 +904,7 @@ theorem tb_cls (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel : Rel
   all_goals
     simp only [Cls.run]
     first | unfold instr_tbz | unfold instr_tbnz
-    simp only [bind_run, pure_run, Outcome.ok_bind']
+    simp only [bind_run]
     simp only [Int.reduceSub, Int.reduceAdd]
     simp (disch := decide) only [slice_word]
     simp only [Int.reduceToNat, f1, f2, f3, f4, f5, pure_run, Outcome.ok_bind']
@@ -912,17 +912,17 @@ theorem tb_cls (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel : Rel
     have hu : ({ w := 5, v := zrField r } : Bits).UInt = ((zrField r).toNat : Int) := rfl
     have hs : (shl 32 ({ w := 1, v := BitVec.ofNat 1 (bit / 32) } : Bits).UInt : M Int) =
         pure ((32 * 2 ^ (bit / 32) : Nat) : Int) := by
-      simp only [shl, Bits.UInt, hb5]; rw [if_pos (by omega)]; congr 1
+      simp only [shl, Bits.UInt, hb5]; rw [ite_eq_left (by omega)]; congr 1
     have hbp' : ({ w := 1, v := BitVec.ofNat 1 (bit / 32) } : Bits).concat ⟨5, BitVec.ofNat 5 bit⟩ =
         ⟨6, BitVec.ofNat 1 (bit / 32) ++ BitVec.ofNat 5 bit⟩ := rfl
     rw [hu, hs, hbp']
-    simp only [pure_run, Outcome.ok_bind', SE16, bind_run]
+    simp only [pure_run, Outcome.ok_bind', SE16]
     rw [X_zr_run σ (zrField r) _ (by rcases hd.2.1 with e | e <;> rw [e] <;> decide) hz]
     simp only [Outcome.ok_bind', Int.toNat_natCast, Bits.UInt, hbp]
     have hsl : (({ w := 32 * 2 ^ (bit / 32), v := xval σ (zrField r).toNat (32 * 2 ^ (bit / 32)) } : Bits).slice
         (bit : Int) 1 : M Bits) = pure ⟨1, BitVec.ofBool ((s.regs.getRegOrZr r).getLsbD bit)⟩ := by
       simp only [Bits.slice_eq]
-      rw [if_pos (by omega)]
+      rw [ite_eq_left (by omega)]
       congr 2
       ext i hi
       have : i = 0 := by omega
@@ -937,9 +937,8 @@ theorem tb_cls (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel : Rel
     have e0 := condTail_run σ h hpcw false (BitVec.signExtend 64 (imm14 ++ 0#2)) (fun h => absurd h (by decide))
     simp only [ite_true, Bool.false_eq_true, ite_false, bind_run] at e1 e0
     cases hbit : (s.regs.getRegOrZr r).getLsbD bit <;>
-      simp only [BitVec.ofBool_true, BitVec.ofBool_false, q0, q1, ite_true, ite_false, Bool.false_eq_true,
-        Bool.true_eq_false, beq_self_eq_true, beq_iff_eq, show ((0 : BitVec 1) == 1) = false from rfl,
-        show ((1 : BitVec 1) == 1) = true from rfl] <;>
+      simp only [BitVec.ofBool_true, BitVec.ofBool_false, ite_true, ite_false, Bool.false_eq_true,
+        Bool.true_eq_false, beq_self_eq_true, beq_iff_eq, show ((0 : BitVec 1) == 1) = false from rfl] <;>
       first | exact e1 (hl (by rw [hbit]; decide)) | exact e0
 
 theorem tb_matches_of [Kraken.Labels] {w : RegWidth} (r : RegOrZr w) (bit : Nat) (hb : bit < w.bits)

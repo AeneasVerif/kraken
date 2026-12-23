@@ -74,7 +74,7 @@ theorem LSR_run (σ : St) (N sh : Nat) (x : BitVec N) (h : sh < N) :
   have h1 : ((sh : Int) < N) := by omega
   simp [LSR, h1, show (sh : Int) ≤ N - 1 by omega, show (0:Int) ≤ -sh + N by omega,
     show -(sh:Int) + N ≤ N by omega, show (sh:Int) + (-sh + N) ≤ N by omega,
-    show (0:Int) ≤ N - (-sh + N) by omega, -Outcome.ok.injEq]
+    -Outcome.ok.injEq]
   refine congrArg (fun b => Outcome.ok (b, σ)) (Bits.ext' ?_ ?_)
   · simp; omega
   · simp only [BitVec.toNat_append, BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ushiftRight]
@@ -93,7 +93,7 @@ theorem Bits.ext_bits {a b : Nat} {v : BitVec a} {y : BitVec b} (h : a = b)
 theorem SE_gen (σ : St) (N k : Nat) (hk : 1 ≤ k) (hkN : k ≤ N) (x : BitVec k) :
     («SignExtend-1» N k ⟨k, x⟩).run σ = .ok (⟨N, x.signExtend N⟩, σ) := by
   simp [«SignExtend-1», «Replicate-1», «Ones-1», show (k:Int) ≤ N by omega, show (1:Int) ≤ k by omega,
-    show (0:Int) ≤ N - k by omega, Bits.not, -Outcome.ok.injEq]
+    Bits.not, -Outcome.ok.injEq]
   have hms := msb_shift x (by omega)
   by_cases hb : x.toNat >>> (k - 1) % 2 = 1 <;> simp only [hb, ite_true, ite_false, Outcome.map_ok] <;>
     simp only [hb, eq_iff_iff, true_iff, false_iff, Bool.not_eq_true] at hms
@@ -110,16 +110,16 @@ theorem ASR_run (σ : St) (N sh : Nat) (x : BitVec N) (h : sh < N) :
   have e2 : -(sh:Int) + N = ((N - sh : Nat) : Int) := by omega
   have e3 : (-1 * (sh:Int) + N).toNat = N - sh := by omega
   simp [ASR, «Min-1», hm, show (sh : Int) ≥ 0 by omega, show (sh : Int) ≤ N - 1 by omega,
-    show (sh:Int) + (-sh + N) ≤ N by omega, show (0:Int) ≤ -sh + N by omega, e2, e3]
+    e2]
   rw [ite_eq_left (by omega)]
-  simp only [Asl.Outcome.ok_bind, Outcome.ok_bind']
+  simp only [Asl.Outcome.ok_bind]
   generalize hk : (-1 * (sh:Int) + N).toNat = k
   obtain rfl : k = N - sh := by omega
   rw [SE_gen σ N (N - sh) (by omega) (by omega)]
   refine congrArg (fun b => Outcome.ok (b, σ)) (Bits.ext_bits rfl fun i hi => ?_)
   simp only [BitVec.getElem_signExtend, BitVec.getElem_sshiftRight]
   by_cases hi' : i < N - sh
-  · simp [hi', show sh + i < N by omega, Nat.add_comm]
+  · simp [hi', show sh + i < N by omega]
   · simp only [hi', show ¬ sh + i < N by omega, dite_false]
     simp [BitVec.msb_eq_getLsbD_last, show sh + (N - sh - 1) = N - 1 by omega]
     omega
@@ -137,7 +137,7 @@ theorem ROR_run (σ : St) (N sh : Nat) (x : BitVec N) (h : sh < N) :
   simp only [BitVec.getElem_append, BitVec.getElem_rotateRight, BitVec.getElem_setWidth,
     Nat.mod_eq_of_lt h]
   split
-  · simp [BitVec.getLsbD_ushiftRight, Nat.add_comm, BitVec.getLsbD_eq_getElem (show sh + i < N by omega)]
+  · simp [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_eq_getElem (show sh + i < N by omega)]
   · rw [BitVec.getLsbD_eq_getElem]
 
 theorem fld2 (sf : BitVec 1) (rm : BitVec 5) (opc : BitVec 6) (rn rd : BitVec 5) :
@@ -148,8 +148,7 @@ theorem fld2 (sf : BitVec 1) (rm : BitVec 5) (opc : BitVec 6) (rn rd : BitVec 5)
     ((dp2Word sf rm opc rn rd : BitVec 32) >>> 5).setWidth 5 = rn ∧
     ((dp2Word sf rm opc rn rd : BitVec 32) >>> 0).setWidth 5 = rd := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> ext i hi <;>
-    simp only [dp2Word, BitVec.getElem_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_append,
-      BitVec.getLsbD_setWidth] <;>
+    simp only [dp2Word, BitVec.getElem_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_append] <;>
     rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;> first | omega | simp
 
 /-- Which shift class is which: its opcode (`0010` and the shift type) and the shift it applies. -/
@@ -175,7 +174,7 @@ theorem sh_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc⟩ 
   have hpos : 0 < w.bits := by cases w <;> decide
   have hmod : (Asl.mod (Bits.UInt ⟨w.bits, s.regs.getRegOrZr m⟩) (w.bits : Int) : M Int) =
       pure (((s.regs.getRegOrZr m).toNat % w.bits : Nat) : Int) := by
-    simp only [Asl.mod, Bits.UInt, show (0 : Int) < w.bits by omega, if_true]; rfl
+    simp only [Asl.mod, Bits.UInt, show (0 : Int) < w.bits by omega, ite_true]; rfl
   have hlt := Nat.mod_lt (s.regs.getRegOrZr m).toNat hpos
   rcases hc with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ <;>
   · simp only [Cls.run, instr_lslv, instr_lsrv, instr_asrv, instr_rorv, bind_run]
@@ -385,10 +384,10 @@ theorem foldl_setV {N M K : Nat} (t u : Nat → Nat) (ch : Nat → BitVec M) (in
     by_cases h : c = t k
     · subst h
       rw [htu k (by omega)]
-      simp only [Nat.lt_add_one, if_true, true_and]
+      simp only [Nat.lt_add_one, ite_true]
       congr 1; omega
     · have : u c ≠ k := fun h' => h (by rw [← h']; exact ((hut c hc).2).symm)
-      simp only [h, if_false]
+      simp only [h, ite_false]
       by_cases h2 : u c < k
       · simp [h2, show u c < k + 1 by omega]
       · simp [h2, show ¬ u c < k + 1 by omega]
@@ -404,7 +403,7 @@ theorem forIn_bits_run {α : Type} (N : Nat) (l : List α) (v0 : BitVec N) (body
     exact ih _ (fun a' ha' v => h a' (by simp [ha']) v)
 
 /-- The spec's ascending loop over `[0, ..., n - 1]`, as a list of integers. -/
-theorem asc_list (n : Int) (hn : 0 ≤ n) :
+theorem asc_list (n : Int) (_hn : 0 ≤ n) :
     List.map (fun k => (0 : Int) + Int.ofNat k) (List.range (n - 1 - 0 + 1).toNat) =
       (List.range n.toNat).map (fun i : Nat => (i : Int)) := by
   rw [show (n - 1 - 0 + 1) = n by omega]
@@ -415,7 +414,7 @@ theorem setSlice_eq (N : Nat) (v : BitVec N) (lo' : Int) (lo : Nat) (hlo : lo' =
     (Bits.setSlice ⟨N, v⟩ lo' m' ⟨m, y⟩ : M Bits) = pure ⟨N, setV v lo y⟩ := by
   subst hlo hm
   simp only [Bits.setSlice, setV, Int.toNat_natCast, BitVec.setWidth_eq]
-  rw [if_pos (by omega)]
+  rw [ite_eq_left (by omega)]
 
 theorem rbit_loop (σ : St) (N : Nat) (x v0 : BitVec N) :
     (forIn (List.map (fun k => (0 : Int) + Int.ofNat k) (List.range ((N : Int) - 1 - 0 + 1).toNat))
@@ -439,7 +438,7 @@ theorem rbit_loop (σ : St) (N : Nat) (x v0 : BitVec N) :
     obtain ⟨k, hk, rfl⟩ := List.mem_map.mp ha
     simp only [List.mem_range] at hk
     simp only [bind_run, Bits.slice, Int.toNat_natCast]
-    rw [if_pos (by omega)]
+    rw [ite_eq_left (by omega)]
     simp only [pure_run, Outcome.ok_bind', Int.reduceToNat]
     rw [setSlice_eq N v ((N : Int) - 1 - k) (N - 1 - k) (by omega) 1 1 rfl _ (by omega)]
     rfl
@@ -452,22 +451,21 @@ theorem reverse_run (σ : St) (N sw : Nat) (hN : N = sw * 8) (hsw : 0 < sw) (y :
     (Reverse N ⟨N, y⟩ 8).run σ = .ok (⟨N, revB sw y⟩, σ) := by
   have hm : (N : Int).emod 8 = 0 := show (N : Int) % 8 = 0 by omega
   have hd : (N : Int).ediv 8 = sw := show (N : Int) / 8 = sw by omega
-  simp only [Reverse, bind_run, Asl.mod, Asl.assert, Asl.checkInt, Asl.div, Asl.Int.slice, hm, hd,
-    show (0 : Int) < 8 by decide, show (1 : Int) ≤ 8 by decide, show (8 : Int) ≤ N by omega,
-    show (N : Int) % 8 = 0 by omega, show (0 : Int) ≤ N by omega]
+  simp only [Reverse, bind_run, Asl.mod, Asl.assert, Asl.checkInt, Asl.div, Asl.Int.slice, hm, show (0 : Int) < 8 by decide, show (1 : Int) ≤ 8 by decide, show (8 : Int) ≤ N by omega,
+    show (0 : Int) ≤ N by omega]
   simp [-Outcome.ok.injEq]
-  rw [hd, if_pos (show (N : Int) % 8 = 0 by omega)]
+  rw [hd, ite_eq_left (show (N : Int) % 8 = 0 by omega)]
   simp only [Outcome.ok_bind', Int.toNat_natCast]
   rw [forIn_bits_run N _ (0#N) _ (fun v s => setV v ((sw - 1 - s) * 8) ((y >>> (s * 8)).setWidth 8)) σ]
   · rfl
   · intro k hk v
     simp only [List.mem_range] at hk
-    rw [if_pos (by omega)]
+    rw [ite_eq_left (by omega)]
     simp only [pure_bind]
     rw [setSlice_eq N v (((sw : Int) - 1 - k) * 8) ((sw - 1 - k) * 8) (by push_cast; omega) 8 8 rfl _ (by
       have := Nat.mul_le_mul_right 8 (show sw - 1 - k + 1 ≤ sw by omega)
       rw [Nat.add_mul] at this; omega)]
-    simp only [map_pure, pure_run, bind_run, Outcome.ok_bind']
+    simp only [map_pure, pure_run]
     rfl
 
 theorem foldl_setV' {N M K : Nat} (t u : Nat → Nat) (ch : Nat → BitVec M) (init : BitVec N)
@@ -490,7 +488,7 @@ theorem getLsbD_revB (sw : Nat) {N : Nat} (hN : N = sw * 8) (y : BitVec N) (j : 
   unfold revB
   rw [foldl_setV' (K := sw) (fun s => sw - 1 - s) (fun s => sw - 1 - s) _ _ (fun s hs => by omega)
     (fun c hc => ⟨by omega, by omega⟩) sw (Nat.le_refl _) j (by decide) (by omega) hj]
-  rw [if_pos (by omega)]
+  rw [ite_eq_left (by omega)]
   simp only [BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, Nat.mod_lt _ (show 0 < 8 by decide),
     decide_true, Bool.true_and, Nat.add_comm]
 
@@ -501,7 +499,7 @@ theorem getLsbD_revC (C K sw : Nat) {N : Nat} (hC : C = sw * 8) (hN : N = K * C)
   have hjK : j / C < K := by rw [Nat.div_lt_iff_lt_mul hCp]; omega
   unfold revC
   rw [foldl_setV' (K := K) (fun s => s) (fun s => s) _ _ (fun s hs => rfl) (fun c hc => ⟨hc, rfl⟩) K
-    (Nat.le_refl _) j hCp hjK hj, if_pos hjK, getLsbD_revB (C / 8) (by omega) _ _ (Nat.mod_lt _ hCp)]
+    (Nat.le_refl _) j hCp hjK hj, ite_eq_left hjK, getLsbD_revB (C / 8) (by omega) _ _ (Nat.mod_lt _ hCp)]
   have hrw : C / 8 = sw := by omega
   rw [hrw]
   have hb : (sw - 1 - j % C / 8) * 8 + j % C % 8 < C := by
@@ -534,8 +532,7 @@ theorem fld1 (sf : BitVec 1) (opc : BitVec 6) (rn rd : BitVec 5) :
     ((dp1Word sf opc rn rd : BitVec 32) >>> 5).setWidth 5 = rn ∧
     ((dp1Word sf opc rn rd : BitVec 32) >>> 0).setWidth 5 = rd := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> ext i hi <;>
-    simp only [dp1Word, BitVec.getElem_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_append,
-      BitVec.getLsbD_setWidth] <;>
+    simp only [dp1Word, BitVec.getElem_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_append] <;>
     rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;> first | omega | simp
 
 theorem dp1_mask (sf : BitVec 1) (opc : BitVec 6) (rn rd : BitVec 5) :
@@ -560,7 +557,7 @@ theorem matches_sh {n : Nat} {w : RegWidth} (opc : BitVec 6) (rm rn rd : BitVec 
 theorem islice_run (z : Int) (n : Nat) :
     (Asl.Int.slice z 0 (n : Int) : M Bits) = pure ⟨n, BitVec.ofInt n z⟩ := by
   simp only [Asl.Int.slice]
-  rw [if_pos (by omega)]
+  rw [ite_eq_left (by omega)]
   simp only [Int.toNat_zero, Int.shiftRight_zero]
   rfl
 
@@ -630,7 +627,7 @@ theorem clz_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc⟩
   simp only [Cls.run, instr_clz_int, bind_run]
   simp only [Int.reduceSub, Int.reduceAdd]
   simp (disch := decide) only [slice_word]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, f7, f8, pure_run, Outcome.ok_bind']
+  simp only [Int.reduceToNat, f1, f2, f3, f4, f7, f8, pure_run, Outcome.ok_bind']
   rw [hud, hun, sfw]
   simp only [pure_run, Outcome.ok_bind', bind_run, X_w_run σ s pc hrel, CountLeadingZeroBits,
     hsb_run _ _ hpos, islice_run, clz_of_hsb hpos]
@@ -642,12 +639,12 @@ theorem cls_run (σ : St) (N : Nat) (hN : 2 ≤ N) (x : BitVec N) :
         ((((x >>> 1).setWidth (N - 1) ^^^ x.setWidth (N - 1)) : BitVec (N - 1)).getLsbD ·) with
           | some i => (i : Int) | none => -1), σ) := by
   simp only [CountLeadingSignBits, CountLeadingZeroBits, bind_run, Bits.slice]
-  rw [if_pos (by omega), if_pos (by omega)]
+  rw [ite_eq_left (by omega), ite_eq_left (by omega)]
   simp only [pure_run, Outcome.ok_bind', Bits.xor, Bits.like]
   generalize hk : ((N : Int) - 1).toNat = k
   obtain rfl : k = N - 1 := by omega
   rw [show (N : Int) - 1 = ((N - 1 : Nat) : Int) by omega, hsb_run σ (N - 1) (by omega)]
-  simp only [pure_run, Outcome.ok_bind', Int.reduceToNat, BitVec.ushiftRight_zero, BitVec.setWidth_eq,
+  simp only [Outcome.ok_bind', Int.reduceToNat, BitVec.ushiftRight_zero, BitVec.setWidth_eq,
     show N - 1 - 1 = N - 2 by omega]
   congr 2
   omega
@@ -673,9 +670,9 @@ theorem cls_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc⟩
   simp only [Cls.run, instr_cls_int, bind_run]
   simp only [Int.reduceSub, Int.reduceAdd]
   simp (disch := decide) only [slice_word]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, f7, f8, pure_run, Outcome.ok_bind']
+  simp only [Int.reduceToNat, f1, f2, f3, f4, f7, f8, pure_run, Outcome.ok_bind']
   rw [hud, hun, sfw]
-  simp only [pure_run, Outcome.ok_bind', bind_run, X_w_run σ s pc hrel, cls_run _ _ h2, islice_run,
+  simp only [pure_run, Outcome.ok_bind', X_w_run σ s pc hrel, cls_run _ _ h2, islice_run,
     cls_of_hsb' _ h2]
   exact Xw_zr_run σ d _
 
@@ -689,9 +686,9 @@ theorem rbit_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc�
   simp only [Cls.run, instr_rbit_int, bind_run]
   simp only [Int.reduceSub, Int.reduceAdd]
   simp (disch := decide) only [slice_word]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, f7, f8, pure_run, Outcome.ok_bind']
+  simp only [Int.reduceToNat, f1, f2, f3, f5, f7, f8, pure_run, Outcome.ok_bind']
   rw [hud, hun, sfw]
-  simp only [pure_run, Outcome.ok_bind', bind_run, X_w_run σ s pc hrel, islice_run]
+  simp only [pure_run, Outcome.ok_bind', X_w_run σ s pc hrel, islice_run]
   rw [rbit_loop]
   simp only [Outcome.ok_bind']
   exact Xw_zr_run σ d _
@@ -709,10 +706,10 @@ theorem getElem_run (σ : St) (C' N' c' : Int) (C N K c : Nat) (hC' : C' = C) (h
     show (N : Int) / C = K
     rw [hN]; push_cast; exact Int.mul_ediv_cancel _ (by omega)
   simp only [Spec.GetElem, bind_run, Asl.div, Asl.assert, hdiv, show (0 : Int) < C by omega,
-    and_self, if_true, pure_run, Outcome.ok_bind']
-  rw [if_pos (by simp only [Bool.and_eq_true, decide_eq_true_eq]; rw [hed]; omega)]
+    and_self, ite_true, pure_run, Outcome.ok_bind']
+  rw [ite_eq_left (by simp only [Bool.and_eq_true, decide_eq_true_eq]; rw [hed]; omega)]
   simp only [Outcome.ok_bind', pure_run, Bits.slice]
-  rw [if_pos (by push_cast; omega)]
+  rw [ite_eq_left (by push_cast; omega)]
   simp only [pure_run, Int.toNat_natCast]
   rw [show ((c : Int) * C).toNat = c * C by push_cast; omega]
 
@@ -727,8 +724,8 @@ theorem setElem_run (σ : St) (C' N' c' : Int) (C N K c : Nat) (hC' : C' = C) (h
     show (N : Int) / C = K
     rw [hN]; push_cast; exact Int.mul_ediv_cancel _ (by omega)
   simp only [SetElem, bind_run, Asl.div, Asl.assert, hdiv, show (0 : Int) < C by omega,
-    and_self, if_true, pure_run, Outcome.ok_bind']
-  rw [if_pos (by simp only [Bool.and_eq_true, decide_eq_true_eq]; rw [hed]; omega)]
+    and_self, ite_true, pure_run, Outcome.ok_bind']
+  rw [ite_eq_left (by simp only [Bool.and_eq_true, decide_eq_true_eq]; rw [hed]; omega)]
   simp only [pure_run, Outcome.ok_bind']
   rw [setSlice_eq N v _ (c * C) (by push_cast; rfl) _ C rfl y hle]
   rfl
@@ -776,11 +773,11 @@ theorem rev_tail (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc�
       .ok ((), wrPost σ (zrField d).toNat ((revC C K (s.regs.getRegOrZr n)).setWidth 64)) := by
   subst hsf
   have hcs : (shl 8 ({ w := 2, v := o2 } : Bits).UInt : M Int) = pure (C : Int) := by
-    simp only [shl, Bits.UInt, show (0 : Int) ≤ (o2.toNat : Int) by omega, if_true, Int.toNat_natCast]
+    simp only [shl, Bits.UInt, show (0 : Int) ≤ (o2.toNat : Int) by omega, ite_true, Int.toNat_natCast]
     rw [← hC8]; push_cast; rfl
   have hdiv : (Asl.div (w.bits : Int) (C : Int) : M Int) = pure (K : Int) := by
     have h1 : (w.bits : Int) % C = 0 := by rw [hN]; push_cast; exact Int.mul_emod_left _ _
-    simp only [Asl.div, h1, show (0 : Int) < C by omega, and_self, if_true]
+    simp only [Asl.div, h1, show (0 : Int) < C by omega, and_self, ite_true]
     congr 1
     show (w.bits : Int) / C = K
     rw [hN]; push_cast; exact Int.mul_ediv_cancel _ (by omega)
@@ -799,9 +796,9 @@ theorem rev16_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc�
   simp only [Cls.run, instr_rev16_int, bind_run]
   simp only [Int.reduceSub, Int.reduceAdd]
   simp (disch := decide) only [slice_word]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, f7, f8, pure_run, Outcome.ok_bind']
+  simp only [Int.reduceToNat, f1, f2, f3, f6, f7, f8, pure_run, Outcome.ok_bind']
   cases w <;>
-  · simp (config := { decide := true }) only [Bits.eq, Bits.lit, sfBit, ite_false, Bool.false_eq_true]
+  · simp (config := { decide := true }) only [sfBit, ite_false]
     exact rev_tail σ s pc hrel d n _ _ 16 _ 2 rfl (by decide) (by decide) rfl (by decide)
 
 theorem rev32_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc⟩ σ) (d n : RegOrZr .W64) :
@@ -811,8 +808,8 @@ theorem rev32_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc�
   simp only [Cls.run, instr_rev32_int, bind_run]
   simp only [Int.reduceSub, Int.reduceAdd]
   simp (disch := decide) only [slice_word]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, f7, f8, pure_run, Outcome.ok_bind']
-  simp (config := { decide := true }) only [Bits.eq, Bits.lit, ite_false, Bool.false_eq_true]
+  simp only [Int.reduceToNat, f1, f2, f3, f6, f7, f8, pure_run, Outcome.ok_bind']
+  simp (config := { decide := true }) only [ite_false]
   exact rev_tail σ s pc hrel d n _ _ 32 2 4 rfl (by decide) (by decide) rfl (by decide)
 
 theorem rev_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc⟩ σ) {w : RegWidth}
@@ -823,11 +820,11 @@ theorem rev_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc⟩
   simp only [Cls.run, instr_rev, bind_run]
   simp only [Int.reduceSub, Int.reduceAdd]
   simp (disch := decide) only [slice_word]
-  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, f7, f8, pure_run, Outcome.ok_bind']
+  simp only [Int.reduceToNat, f1, f2, f3, f6, f7, f8, pure_run, Outcome.ok_bind']
   cases w
-  · simp (config := { decide := true }) only [Bits.eq, Bits.lit, sfBit, revOpc, ite_false, Bool.false_eq_true]
+  · simp (config := { decide := true }) only [sfBit, revOpc, ite_false]
     exact rev_tail σ s pc hrel d n _ _ 32 1 4 rfl (by decide) (by decide) rfl (by decide)
-  · simp (config := { decide := true }) only [Bits.eq, Bits.lit, sfBit, revOpc, ite_false, Bool.false_eq_true]
+  · simp (config := { decide := true }) only [sfBit, revOpc, ite_false]
     exact rev_tail σ s pc hrel d n _ _ 64 1 8 rfl (by decide) (by decide) rfl (by decide)
 
 /-! ## Kraken's byte reversals

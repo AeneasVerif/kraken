@@ -111,7 +111,7 @@ theorem prfm_reg_all (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel
     rw [h31]
     simp only [show (((31 : Nat) : Int) == 31) = true from rfl, ite_true, bind_run,
       SP_run σ 64 (by decide) hel hsp, Outcome.ok_bind', Int.reduceToNat,
-      addressAdd_run σ h ⟨64, _⟩ _ a rfl ha.el, pure_run, Asl.Int.slice]
+      addressAdd_run σ h ⟨64, _⟩ _ a rfl ha.el, Asl.Int.slice]
     simp (config := { decide := true }) only [ite_true, pure_run, Outcome.ok_bind']
     exact prefetch_all _ _ _ _
   | reg x =>
@@ -120,7 +120,7 @@ theorem prfm_reg_all (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel
     rw [hx]
     simp only [show (((x.num : Nat) : Int) == 31) = false by simp; omega, Bool.false_eq_true,
       ite_false, bind_run, X_run σ x.num hxl 64 (by decide) (hR x), Outcome.ok_bind',
-      Int.reduceToNat, addressAdd_run σ h ⟨64, _⟩ _ a rfl ha.el, pure_run, Asl.Int.slice]
+      Int.reduceToNat, addressAdd_run σ h ⟨64, _⟩ _ a rfl ha.el, Asl.Int.slice]
     simp (config := { decide := true }) only [ite_true, pure_run, Outcome.ok_bind']
     exact prefetch_all _ _ _ _
 

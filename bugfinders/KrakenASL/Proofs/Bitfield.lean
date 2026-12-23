@@ -44,7 +44,7 @@ theorem rotr_bit {N : Nat} (x : BitVec N) (R i : Nat) (hR : R < N) :
     · exact BitVec.getLsbD_of_ge _ _ (by omega)
     · simp
 
-theorem wmask_bit (N S R i : Nat) (hS : S < N) (hR : R < N) :
+theorem wmask_bit (N S R i : Nat) (_hS : S < N) (hR : R < N) :
     (wmask N S R).getLsbD i = (decide (i < N) && decide ((i + R) % N ≤ S)) := by
   unfold wmask
   rw [rotr_bit _ _ _ hR]
@@ -61,7 +61,7 @@ theorem mask_bit {w : RegWidth} (len i : Nat) :
   unfold maskOfLen
   split
   · rename_i h
-    simp only [BitVec.getLsbD_not, BitVec.getLsbD_zero, Bool.not_false, Bool.and_true]
+    simp only [BitVec.getLsbD_not]
     by_cases hi : i < w.bits
     · simp only [hi, decide_true, Bool.true_and]; simp; omega
     · simp only [hi, decide_false, Bool.false_and]
@@ -109,8 +109,7 @@ theorem ubfm_eq {w : RegWidth} (x : BitVec w.bits) (S R : Nat) (hS : S < w.bits)
   simp only [BitVec.getLsbD_and, rotr_bit _ _ _ hR, wmask_bit _ _ _ _ hS hR, tmask_bit]
   simp only [evalUBFM, Nat.mod_eq_of_lt hS, Nat.mod_eq_of_lt hR, BitVec.take]
   cases w <;> simp only [RegWidth.bits, MemWidth.bits] at * <;>
-  split <;> simp [BitVec.getLsbD_setWidth, BitVec.getLsbD_extractLsb', BitVec.getLsbD_ushiftRight,
-      BitVec.getLsbD_shiftLeft, hi, Nat.mod_eq_of_lt hS, Nat.mod_eq_of_lt hR] <;>
+  split <;> simp [BitVec.getLsbD_extractLsb', hi, Nat.mod_eq_of_lt hS, Nat.mod_eq_of_lt hR] <;>
   rw [modR _ R i (by omega) (by omega)] <;> (repeat' split) <;> (try rw [Nat.add_comm R i] at *) <;>
   bf_close
 
@@ -122,8 +121,8 @@ theorem sbfm_eq {w : RegWidth} (x : BitVec w.bits) (S R : Nat) (hS : S < w.bits)
     wmask_bit _ _ _ _ hS hR, tmask_bit, BitVec.getLsbD_fill]
   simp only [evalSBFM, Nat.mod_eq_of_lt hS, Nat.mod_eq_of_lt hR, BitVec.take]
   cases w <;> simp only [RegWidth.bits, MemWidth.bits] at * <;>
-  split <;> simp [BitVec.getLsbD_setWidth, BitVec.getLsbD_extractLsb', BitVec.getLsbD_ushiftRight,
-      BitVec.getLsbD_shiftLeft, BitVec.getLsbD_signExtend, BitVec.getElem_signExtend, BitVec.msb_eq_getLsbD_last, hi,
+  split <;> simp [BitVec.getLsbD_extractLsb', BitVec.getLsbD_ushiftRight,
+      BitVec.getLsbD_signExtend, BitVec.getElem_signExtend, BitVec.msb_eq_getLsbD_last, hi,
       Nat.mod_eq_of_lt hS, Nat.mod_eq_of_lt hR] <;>
   rw [modR _ R i (by omega) (by omega)] <;> (repeat' split) <;> (try rw [Nat.add_comm R i] at *) <;>
   (try rw [show R + (S - R) = S by omega] at *) <;> bf_close
@@ -138,7 +137,7 @@ theorem bfm_eq {w : RegWidth} (x y : BitVec w.bits) (S R : Nat) (hS : S < w.bits
   split <;> simp only [BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_not, BitVec.getLsbD_shiftLeft,
     BitVec.getLsbD_ushiftRight, mask_bit] <;>
   cases w <;> simp only [RegWidth.bits, MemWidth.bits] at * <;>
-  simp [hi, Nat.mod_eq_of_lt hS, Nat.mod_eq_of_lt hR] <;>
+  simp [hi] <;>
   rw [modR _ R i (by omega) (by omega)] <;> (repeat' split) <;> (try rw [Nat.add_comm R i] at *) <;>
   (try simp only [← BitVec.getLsbD_eq_getElem] at *) <;> bf_close2
 
@@ -188,8 +187,7 @@ theorem dbm_gen (σ : St) (L : Nat) (hL1 : 1 ≤ L) (hL6 : L ≤ 6) (n : BitVec 
   have hS : imms.toNat % 2 ^ L = imms.toNat := Nat.mod_eq_of_lt hs
   have hR : immr.toNat % 2 ^ L = immr.toNat := Nat.mod_eq_of_lt hr
   simp only [DecodeBitMasks, hx, hmm, hsb_eq x7 hx2, hL, pure_bind, Bool.false_eq_true, hpow,
-    decide_eq_true_eq, h2E, ↓reduceIte, Asl.assert, Int.le_refl, decide_true,
-    Ones_eq (L : Int) (by omega), Int.toNat_natCast, hlev, and_levels imms L hL6, and_levels immr L hL6, hshl,
+    decide_eq_true_eq, h2E, ↓reduceIte, Asl.assert, Int.le_refl, Ones_eq (L : Int) (by omega), Int.toNat_natCast, hlev, and_levels imms L hL6, and_levels immr L hL6, hshl,
     Bool.false_and, hS, hR]
   generalize imms.toNat = S at hs ⊢
   generalize immr.toNat = R at hr ⊢
@@ -221,7 +219,7 @@ theorem dbm_gen (σ : St) (L : Nat) (hL1 : 1 ≤ L) (hL6 : L ≤ 6) (n : BitVec 
     hd2, hw2, ROR_eq (2 ^ L) _ R hr, Rep_eq (2 ^ L) (2 ^ L) _ hE2 hEM, rep1]
   rfl
 
-theorem tm_eq (N k : Nat) (hk : k < N) :
+theorem tm_eq (N k : Nat) (_hk : k < N) :
     BitVec.ofNat N (2 ^ (k + 1) - 1) = (BitVec.allOnes (k + 1)).setWidth N := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   simp only [BitVec.getLsbD_ofNat, Nat.testBit_two_pow_sub_one, BitVec.getLsbD_setWidth,
@@ -412,7 +410,7 @@ theorem ubfm_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc�
 theorem top_slice {N : Nat} (v : BitVec N) (S : Nat) (hS : S < N) :
     (Bits.slice (⟨N, v⟩ : Bits) (S : Int) 1 : M Bits) = pure ⟨1, (v >>> S).setWidth 1⟩ := by
   simp only [Bits.slice]
-  rw [if_pos (by omega)]; rfl
+  rw [ite_eq_left (by omega)]; rfl
 
 theorem top_rep {N : Nat} (v : BitVec N) (S : Nat) :
     («Replicate-1» (N : Int) 1 ⟨1, (v >>> S).setWidth 1⟩ : M Bits) = pure ⟨N, BitVec.fill N (v.getLsbD S)⟩ := by

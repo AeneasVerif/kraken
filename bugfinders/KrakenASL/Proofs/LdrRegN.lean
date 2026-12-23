@@ -75,7 +75,7 @@ theorem ldrb_reg_eq (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel 
     show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl]
   unfold nRun
   congr 1; funext q
-  simp only [hbeq, decide_eq_true_eq, withBase, nBody, ldTail, stTail, bind_assoc, pure_bind]
+  simp only [hbeq, decide_eq_true_eq, withBase, nBody]
   split <;> rfl
 
 theorem strb_reg_eq (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc⟩ σ)
@@ -99,7 +99,7 @@ theorem strb_reg_eq (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel 
     show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl]
   unfold nRun
   congr 1; funext q
-  simp only [hbeq, decide_eq_true_eq, withBase, nBody, ldTail, stTail, bind_assoc, pure_bind]
+  simp only [hbeq, decide_eq_true_eq, withBase, nBody]
   split <;> rfl
 
 theorem ldrh_reg_eq (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc⟩ σ)
@@ -124,7 +124,7 @@ theorem ldrh_reg_eq (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel 
     show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl]
   unfold nRun
   congr 1; funext q
-  simp only [hbeq, decide_eq_true_eq, withBase, nBody, ldTail, stTail, bind_assoc, pure_bind]
+  simp only [hbeq, decide_eq_true_eq, withBase, nBody]
   split <;> rfl
 
 theorem strh_reg_eq (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc⟩ σ)
@@ -149,7 +149,7 @@ theorem strh_reg_eq (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel 
     show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl]
   unfold nRun
   congr 1; funext q
-  simp only [hbeq, decide_eq_true_eq, withBase, nBody, ldTail, stTail, bind_assoc, pure_bind]
+  simp only [hbeq, decide_eq_true_eq, withBase, nBody]
   split <;> rfl
 
 theorem ldrsb_reg_eq (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc⟩ σ)
@@ -180,7 +180,7 @@ theorem ldrsb_reg_eq (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel
       show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl]
     unfold nRun
     congr 1; funext q
-    simp only [hbeq, decide_eq_true_eq, withBase, nBody, ldTail, stTail, bind_assoc, pure_bind]
+    simp only [hbeq, decide_eq_true_eq, withBase, nBody]
     split <;> rfl
 
 theorem ldrsh_reg_eq (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc⟩ σ)
@@ -212,7 +212,7 @@ theorem ldrsh_reg_eq (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel
       show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl]
     unfold nRun
     congr 1; funext q
-    simp only [hbeq, decide_eq_true_eq, withBase, nBody, ldTail, stTail, bind_assoc, pure_bind]
+    simp only [hbeq, decide_eq_true_eq, withBase, nBody]
     split <;> rfl
 
 theorem ldrsw_reg_eq (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc⟩ σ)
@@ -237,7 +237,7 @@ theorem ldrsw_reg_eq (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel
     show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl]
   unfold nRun
   congr 1; funext q
-  simp only [hbeq, decide_eq_true_eq, withBase, nBody, ldTail, stTail, bind_assoc, pure_bind]
+  simp only [hbeq, decide_eq_true_eq, withBase, nBody]
   split <;> rfl
 
 /-! ## Kraken's side -/

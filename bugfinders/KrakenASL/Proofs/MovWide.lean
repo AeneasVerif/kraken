@@ -63,7 +63,7 @@ theorem Xw_zr_run {w : RegWidth} (σ : St) (r : RegOrZr w) (v : BitVec w.bits) :
     cases w <;> simp [«X-3», wr, h, Asl.assert]
   · have := (zrField r).isLt
     rw [Xw_run σ (zrField r).toNat (by omega) w.bits (by cases w <;> decide) ⟨w.bits, v⟩ rfl]
-    simp only [wr, h, if_false]
+    simp only [wr, h, ite_false]
     rfl
 
 theorem setSlice_run {w : RegWidth} (sh : MovShift w) (x : BitVec w.bits) (imm16 : BitVec 16) :
@@ -74,7 +74,7 @@ theorem setSlice_run {w : RegWidth} (sh : MovShift w) (x : BitVec w.bits) (imm16
   have hs : ((sh.toNat : Int)).toNat = sh.toNat := Int.toNat_natCast _
   have hm : (BitVec.allOnes 16).setWidth w.bits = 0xFFFF#w.bits := by cases w <;> decide
   simp only [Bits.setSlice]
-  rw [if_pos hc]
+  rw [ite_eq_left hc]
   simp only [Int.reduceToNat, hs, hm, BitVec.setWidth_eq]
 
 /-- The decode check (a 32-bit form with `hw` 2 or 3 is undefined) passes for every Kraken shift. -/
@@ -202,11 +202,11 @@ theorem rel_post {w} (s : MachineData) (pc pc' : Int64) (σ : St) (hrel : Rel �
     obtain ⟨d, w⟩ := dst
     cases d with
     | XZR =>
-      simp only [zrField_toNat, RegOrZr.base, wr, if_true, reduceCtorEq, if_false]
+      simp only [zrField_toNat, RegOrZr.base, wr, ite_true, reduceCtorEq, ite_false]
       exact hrel.gpr r
     | reg x =>
       have hx := XReg.num_lt x
-      simp only [zrField_toNat, RegOrZr.base, wr, show x.num ≠ 31 by omega, if_false, AddImm.St.setX']
+      simp only [zrField_toNat, RegOrZr.base, wr, show x.num ≠ 31 by omega, ite_false, AddImm.St.setX']
       by_cases h : x = r
       · subst h; simp [bits64]
       · have : ((r.num : Nat) : Int) ≠ ((x.num : Nat) : Int) := by

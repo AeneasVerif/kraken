@@ -64,8 +64,8 @@ theorem add_imm_run (σ : St) (sf sh : BitVec 1) (imm12 : BitVec 12) (rn rd : Bi
     modifyThe_run, getThe_run]
   simp only [Int.reduceSub, Int.reduceAdd]
   simp (disch := decide) only [slice_word]
-  simp only [Int.reduceSub, Int.reduceAdd, Int.reduceToNat, f1, f2, f3, f4, f5, f6, f7,
-    pure_run, Outcome.ok_bind', if_true]
+  simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, f7,
+    pure_run, Outcome.ok_bind', ite_true]
   have hrn : ({ w := 5, v := rn } : Bits).UInt = (rn.toNat : Int) := rfl
   have hrd : ({ w := 5, v := rd } : Bits).UInt = (rd.toNat : Int) := rfl
   have hz : ((«Zeros-1» 12 : M Bits)) = pure ⟨12, 0⟩ := rfl
@@ -79,24 +79,23 @@ theorem add_imm_run (σ : St) (sf sh : BitVec 1) (imm12 : BitVec 12) (rn rd : Bi
       show ({ w := 1, v := 0 } : Bits).eq (Bits.lit 1 0) = true from rfl,
       show ({ w := 1, v := 1 } : Bits).eq (Bits.lit 1 0) = false from rfl,
       show (shl 32 1 : M Int) = pure 64 by rfl, show (shl 32 0 : M Int) = pure 32 by rfl,
-      pure_run, Outcome.ok_bind', if_true, if_false, Bool.false_eq_true]
+      pure_run, Outcome.ok_bind', ite_true, ite_false, Bool.false_eq_true]
     simp only [show ((rn.toNat : Int) = 31) = (rn.toNat = 31) by simp; omega,
       show ((rd.toNat : Int) = 31) = (rd.toNat = 31) by simp; omega]
     by_cases hn31 : rn.toNat = 31 <;> by_cases hd31 : rd.toNat = 31 <;>
     · have hrw : ¬rn.toNat = 31 → (σ.«_R» rn.toNat).w = 64 := fun h => hR (by omega)
-      simp only [hn31, hd31, if_true, if_false]
+      simp only [hn31, hd31, ite_true, ite_false]
       simp (disch := first | rfl | decide | omega | simp [hrw, hn31, hsp, hel]) only [Outcome.ok_bind', X_run, SP_run, ZE_imm, ZE_64,
         AWC_run', Xw_run, SPw_run, pure_run, show (Asl.Int.slice 0 0 32 : M Bits) = pure ⟨32, 0⟩ from rfl, show (Asl.Int.slice 0 0 64 : M Bits) = pure ⟨64, 0⟩ from rfl]
-      simp only [Bool.false_eq_true, if_false, addPost, addRes, St.setX', hn31, hd31, if_true,
+      simp only [Bool.false_eq_true, ite_false, addPost, addRes, St.setX', hn31, hd31, ite_true,
         Outcome.ok.injEq, Prod.mk.injEq, true_and, KrakenASL.Spec.St.mk.injEq, Bits.mk.injEq, heq_eq_eq, and_true,
-        show ((0 : BitVec 1) = 1) = False by decide, show ((1 : BitVec 1) = 0) = False by decide,
-        show ((0 : BitVec 1) = 0) = True by decide, show ((1 : BitVec 1) = 1) = True by decide]
+        show ((0 : BitVec 1) = 1) = False by decide, show ((1 : BitVec 1) = 0) = False by decide]
       all_goals first
         | (funext j; split <;> (try rfl); simp only [Bits.mk.injEq, heq_eq_eq, true_and])
         | skip
       all_goals (apply BitVec.eq_of_toNat_eq
                  simp [BitVec.toNat_add, BitVec.toNat_setWidth, BitVec.toNat_append, BitVec.toNat_shiftLeft,
-                   Nat.shiftLeft_eq, hrw, hn31, hsp, Nat.mod_mod_of_dvd])
+                   Nat.shiftLeft_eq, Nat.mod_mod_of_dvd])
 
 /-! ## Kraken's side -/
 
@@ -131,12 +130,12 @@ theorem add_value [Kraken.Labels] (w : RegWidth) (dst src1 : RegOrSp w) (c : Con
     have := XReg.num_lt x
     have hx' := hx x
     try simp only [RegOrSp.low] at hx'
-    simp [addRes, hx', show x.num ≠ 31 by omega, hR, sfBit, ImmShift.bit, ExtOrImmReg.interp,
+    simp [addRes, hx', show x.num ≠ 31 by omega, sfBit, ImmShift.bit, ExtOrImmReg.interp,
       Reg64s.getRegOrSp, Reg64s.getRegOrSp64, RegOrSp.base, hk, BitVec.take]
     all_goals apply BitVec.eq_of_toNat_eq
     all_goals simp [BitVec.toNat_add, BitVec.toNat_setWidth, BitVec.toNat_ofInt, BitVec.toNat_shiftLeft, hR,
       Nat.shiftLeft_eq]
-    all_goals (rw [Nat.mod_eq_of_lt hk4] <;> try (simp only [Int.shiftLeft_eq', Int.shiftLeft_eq]))
+    all_goals (rw [Nat.mod_eq_of_lt hk4] <;> try (simp only [Int.shiftLeft_eq']))
     all_goals (try (rw [show ((k : Int) * ((2 ^ 12 : Nat) : Int) % (4294967296 : Int)).toNat = k * 4096 by
       simp only [Nat.reducePow]; omega]))
     all_goals (try (rw [show ((k : Int) * ((2 ^ 12 : Nat) : Int) % (18446744073709551616 : Int)).toNat = k * 4096 by
@@ -147,7 +146,7 @@ theorem add_value [Kraken.Labels] (w : RegWidth) (dst src1 : RegOrSp w) (c : Con
     all_goals apply BitVec.eq_of_toNat_eq
     all_goals simp [BitVec.toNat_add, BitVec.toNat_setWidth, BitVec.toNat_ofInt, BitVec.toNat_shiftLeft, hS,
       Nat.shiftLeft_eq]
-    all_goals (rw [Nat.mod_eq_of_lt hk4] <;> try (simp only [Int.shiftLeft_eq', Int.shiftLeft_eq]))
+    all_goals (rw [Nat.mod_eq_of_lt hk4] <;> try (simp only [Int.shiftLeft_eq']))
     all_goals (try (rw [show ((k : Int) * ((2 ^ 12 : Nat) : Int) % (4294967296 : Int)).toNat = k * 4096 by
       simp only [Nat.reducePow]; omega]))
     all_goals (try (rw [show ((k : Int) * ((2 ^ 12 : Nat) : Int) % (18446744073709551616 : Int)).toNat = k * 4096 by
@@ -163,9 +162,9 @@ theorem rel_post {w} (s : MachineData) (pc pc' : Int64) (σ : St) (hrel : Rel �
     simp only [addPost, setRegOrSp_getXReg]
     by_cases h31 : (regField dst).toNat = 31
     · have hb := (regField_eq_31_iff dst).mp h31
-      simp only [h31, if_true, hb, reduceCtorEq, if_false]
+      simp only [h31, ite_true, hb, reduceCtorEq, ite_false]
       exact hrel.gpr r
-    · simp only [h31, if_false, St.setX']
+    · simp only [h31, ite_false, St.setX']
       by_cases hd : dst.base = .reg r
       · simp [hd, regField_eq_num dst r hd, bits64]
       · have : ((r.num : Nat) : Int) ≠ ((regField dst).toNat : Int) := by

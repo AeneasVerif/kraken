@@ -1284,8 +1284,7 @@ theorem prfmReg_fixed (rm : BitVec 5) (t : MemExtendType) (sh : BitVec 1) (rn rt
   cases t <;>
   · ext i hi
     simp only [ldStRegWord, MemWidth.sizeField, MemExtendType.option, BitVec.getElem_and,
-      BitVec.getElem_append, BitVec.getElem_or, BitVec.getElem_shiftLeft, BitVec.getElem_setWidth,
-      BitVec.getElem_extractLsb']
+      BitVec.getElem_append, BitVec.getElem_or, BitVec.getElem_shiftLeft, BitVec.getElem_setWidth]
     have : i < 32 := hi
     rcases i with _|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|_|i <;>
       first | omega | simp
@@ -1861,7 +1860,7 @@ theorem decode_covered : DecodeCovered := by
   · obtain ⟨w, rfl⟩ := hn
     have h := List.all_eq_true.mp nop_covered enc henc
     simp only [encode, encodeRegN, encodePrfm, encodePair, encodeBarrier, List.mem_cons,
-      List.mem_singleton, List.not_mem_nil, or_false] at he
+      List.not_mem_nil, or_false] at he
     simp only [Bool.or_eq_true, Bool.not_eq_true'] at h
     have hw : e.word = nopWord := by rcases he with rfl | rfl <;> rfl
     rw [hw] at hm
@@ -2045,7 +2044,7 @@ theorem encode_classes : ∀ i val e, e ∈ encode i val → e.cls.name ∈ enco
       · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
       · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
       · simp only [List.mem_singleton] at he; subst he; simp [encoderClasses, Cls.name]
-      · simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at he
+      · simp only [List.mem_cons, List.not_mem_nil, or_false] at he
         rcases he with rfl | rfl <;> simp [encoderClasses, Cls.name]
       · simp at he
 

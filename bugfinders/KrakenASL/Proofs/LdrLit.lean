@@ -45,7 +45,7 @@ def litRun (t : Nat) (off : BitVec 64) (tail : AccessDescriptor → Bits → Spe
 theorem slice_lo (opc : BitVec 2) :
     (Bits.slice (⟨2, opc⟩ : Bits) 0 1 : M Bits) = pure ⟨1, opc.setWidth 1⟩ := by
   simp only [Bits.slice]
-  rw [if_pos (by decide)]
+  rw [ite_eq_left (by decide)]
   rfl
 
 theorem concat21 (imm19 : BitVec 19) :

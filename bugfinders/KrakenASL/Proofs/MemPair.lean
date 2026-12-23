@@ -88,7 +88,7 @@ theorem setSlice_half_run {σ' ε} (s : σ') (k : Nat) (l : List UInt8) (hl : l.
       .ok (⟨8 * (2 * k), BitVec.ofNat (8 * (2 * k)) (Nat.ofBytes (l ++ bs))⟩, s) := by
   have hlen : l.length ≤ k := by rcases hl with h | h <;> simp [h]
   simp only [Bits.setSlice]
-  rw [if_pos (by omega)]
+  rw [ite_eq_left (by omega)]
   show Outcome.ok _ = _
   simp only [Int.toNat_natCast]
   rw [setSlice_chunk (8 * (2 * k)) k l _ (by have := Nat.ofBytes_lt bs; rw [pow256, hb] at this; exact this)
@@ -132,7 +132,7 @@ theorem loadBytes_split (m : Asl.Mem) (addr : BitVec 64) (k : Nat) (bs : List UI
 
 theorem div2_run (σ : St) (k : Nat) :
     (Asl.div ((8 * (2 * k) : Nat) : Int) 2 : M Int).run σ = .ok (((8 * k : Nat) : Int), σ) := by
-  simp only [Asl.div]; rw [if_pos (by omega)]; show Outcome.ok _ = _; congr 2
+  simp only [Asl.div]; rw [ite_eq_left (by omega)]; show Outcome.ok _ = _; congr 2
   show ((8 * (2 * k) : Nat) : Int) / 2 = ((8 * k : Nat) : Int); omega
 
 theorem checkHalf (k : Nat) (hk : k = 4 ∨ k = 8) :
@@ -206,14 +206,13 @@ theorem mem_read_pair (σ : St) (h : Inv σ) (k : Nat) (hk : k = 4 ∨ k = 8)
   have e2 : (AccessType.AccessType_GPR == AccessType.AccessType_SVE) = false := rfl
   have hz : (Asl.Int.slice 0 0 ((8 * (2 * k) : Nat) : Int) : M Bits).run σ =
       .ok (⟨8 * (2 * k), 0⟩, σ) := by
-    simp only [Asl.Int.slice]; rw [if_pos (by omega)]
+    simp only [Asl.Int.slice]; rw [ite_eq_left (by omega)]
     show Outcome.ok _ = _; congr 3 <;> simp
   have hk0 : 0 < k := by omega
   have hla : Low addr := low_of_mapped0 hlow (mapped_of_loadBytes hl) (by omega)
   have hms := fun al => memSingle_run σ _ (2 * k) rfl addr a al bs hl h ha.el hla
   obtain ⟨b1, b2, rfl, hl1, hl2, hb1, hb2⟩ := loadBytes_split σ.mem addr k bs (by rw [← Nat.two_mul]; exact hl)
-  simp only [Spec.Mem, bind_run, Outcome.ok_bind', hp, ha.exclusive, Bool.not_false, Bool.true_and,
-    ite_true, div2_run, checkHalf k hk, div8_run, pure_run, isAligned_run σ addr k hk0,
+  simp only [Spec.Mem, bind_run, Outcome.ok_bind', hp, ha.exclusive, Bool.not_false, ite_true, div2_run, checkHalf k hk, div8_run, pure_run, isAligned_run σ addr k hk0,
     checkAlign_run σ h _ a ha, ha.acctype, e1, e2, Bool.false_and, Bool.and_false, IsFeatureImplemented,
     getThe_run, ite_run, hg, hz, Bool.false_eq_true, ite_false, bigEndian_run σ h, Bool.and_true, hh, hms]
   have hm1 : ∀ (acc : AccessDescriptor) al, acc.el = Bits.lit 2 0 →
@@ -233,7 +232,7 @@ theorem mem_read_pair (σ : St) (h : Inv σ) (k : Nat) (hk : k = 4 ∨ k = 8)
   have hel := ha.el
   have hb0 : σ.mem.get? addr = some ((b1 ++ b2).getD 0 0) := by
     have := (loadBytes_spec hl).2 0 (by omega)
-    simp only [BitVec.ofNat_eq_ofNat, BitVec.add_zero] at this
+    simp only [BitVec.add_zero] at this
     rw [this, List.getElem?_eq_getElem (by simp; omega)]
     simp [List.getD, List.getElem?_eq_getElem (show 0 < (b1 ++ b2).length by simp; omega)]
   have hss := setSlice_run (ε := Exn) σ ⟨8 * (2 * k), 0⟩ ⟨8, ((b1 ++ b2).getD 0 0).toBitVec⟩ 0
@@ -246,12 +245,11 @@ theorem mem_read_pair (σ : St) (h : Inv σ) (k : Nat) (hk : k = 4 ∨ k = 8)
   rcases h.devpage2 with hc | hc <;>
   cases hL : σ.oracle_IsFeatureImplemented Feature.FEAT_LSE2 <;> cases g <;>
   by_cases hA : (addr.toNat % k == 0) = true <;>
-  simp only [hc, hL, hA, ite_true, ite_false, Bool.false_eq_true, Outcome.ok_bind', bigEndian_run σ h,
+  simp only [hA, ite_true, ite_false, Bool.false_eq_true, Outcome.ok_bind', bigEndian_run σ h,
     hm1, hm2, hai, hlo, hhi, hel, Asl.assert, show decide (((2 * k : Nat) : Int) > 1) = true by simp; omega,
-    pure_run, memSingle8_run σ addr _ _ _ hb0 h hel hla, hss, ConstrainUnpredictable, getThe_run, c1, c2, c3,
-    Bool.true_or, Bool.or_true, hloop]
+    pure_run, memSingle8_run σ addr _ _ _ hb0 h hel hla, hss, ConstrainUnpredictable]
   all_goals (try simp only [bind_run, getThe_run, pure_run, Outcome.ok_bind', hc, c1, c2, c3, Bool.true_or,
-    Bool.or_true, ite_true, ite_false, Bool.false_eq_true, bigEndian_run σ h])
+    Bool.or_true, ite_true, ite_false, Bool.false_eq_true])
   all_goals (try (rw [hloop _ _ rfl]; simp only [Outcome.ok_bind', bigEndian_run σ h, Bool.false_eq_true, ite_false]))
 
 /-! ## Writing a pair -/
@@ -284,7 +282,7 @@ theorem slice_lo_run {σ' ε} (s : σ') (k : Nat) (v : BitVec (8 * (2 * k))) :
     (Bits.slice ⟨8 * (2 * k), v⟩ 0 ((8 * k : Nat) : Int) : M σ' ε Bits).run s =
       .ok (⟨8 * k, BitVec.ofNat (8 * k) v.toNat⟩, s) := by
   simp only [Bits.slice]
-  rw [if_pos (by omega)]
+  rw [ite_eq_left (by omega)]
   show Outcome.ok (_, s) = _
   congr 2
   apply bits_mk_eq (by omega)
@@ -295,7 +293,7 @@ theorem slice_hi_run {σ' ε} (s : σ') (k : Nat) (v : BitVec (8 * (2 * k))) :
     (Bits.slice ⟨8 * (2 * k), v⟩ ((8 * k : Nat) : Int) ((8 * k : Nat) : Int) : M σ' ε Bits).run s =
       .ok (⟨8 * k, BitVec.ofNat (8 * k) (v.toNat / 256 ^ k)⟩, s) := by
   simp only [Bits.slice]
-  rw [if_pos (by omega)]
+  rw [ite_eq_left (by omega)]
   show Outcome.ok (_, s) = _
   congr 2
   apply bits_mk_eq (by omega)
@@ -333,8 +331,7 @@ theorem mem_write_pair (σ : St) (h : Inv σ) (k : Nat) (hk : k = 4 ∨ k = 8)
   have hai : ∀ (acc : AccessDescriptor), acc.el = Bits.lit 2 0 →
       (AddressIncrement ⟨64, addr⟩ (k : Int) acc).run σ = .ok (⟨64, addr + BitVec.ofNat 64 k⟩, σ) :=
     fun acc hel => addrInc_nat σ h addr k acc hel
-  simp only [«Mem-1», bind_run, Outcome.ok_bind', hp, ha.exclusive, Bool.not_false, Bool.true_and,
-    ite_true, div2_run, checkHalf k hk, div8_run, pure_run, isAligned_run σ addr k hk0,
+  simp only [«Mem-1», bind_run, Outcome.ok_bind', hp, ha.exclusive, Bool.not_false, ite_true, div2_run, checkHalf k hk, div8_run, pure_run, isAligned_run σ addr k hk0,
     checkAlign_run σ h _ a ha, ha.acctype, e1, e2, Bool.false_and, Bool.and_false, IsFeatureImplemented,
     getThe_run, ite_run, hg, Bool.false_eq_true, ite_false, bigEndian_run σ h, Bool.and_true, hh, hms]
   have hm2' : Asl.Mem.mapped (stored σ addr (Nat.toBytes k (BitVec.ofNat (8 * k) v.toNat).toNat)).mem
@@ -343,7 +340,7 @@ theorem mem_write_pair (σ : St) (h : Inv σ) (k : Nat) (hk : k = 4 ∨ k = 8)
   have hi' : Inv (stored σ addr (Nat.toBytes k (BitVec.ofNat (8 * k) v.toNat).toNat)) := h.of_fixed rfl
   by_cases hA : (addr.toNat % k == 0) = true
   · cases hL : σ.oracle_IsFeatureImplemented Feature.FEAT_LSE2 <;> cases g <;>
-      simp only [hA, hL, ite_true, ite_false, Bool.false_eq_true]
+      simp only [hA, ite_true, ite_false, Bool.false_eq_true]
     all_goals
       have hw2 : ∀ (acc : AccessDescriptor) al, acc.el = Bits.lit 2 0 →
           («AArch64_MemSingle-1» ((8 * k : Nat) : Int) ⟨8 * k, BitVec.ofNat (8 * k) (v.toNat / 256 ^ k)⟩
@@ -373,7 +370,7 @@ theorem mem_write_pair (σ : St) (h : Inv σ) (k : Nat) (hk : k = 4 ∨ k = 8)
     have c3 : (Constraint.Constraint_NONE == Constraint.Constraint_NONE) = true := rfl
     rcases h.devpage2 with hc | hc <;>
     cases hL : σ.oracle_IsFeatureImplemented Feature.FEAT_LSE2 <;> cases g <;>
-    simp only [hc, hL, getThe_run, pure_run, bind_run, Outcome.ok_bind', ite_true,
+    simp only [hc, getThe_run, pure_run, bind_run, Outcome.ok_bind', ite_true,
       ite_false, Bool.false_eq_true, Bool.true_or, Bool.or_true, Asl.assert, c1, c2, c3,
       ConstrainUnpredictable, hsl0, hw0 _ _ hel, show decide (((2 * k : Nat) : Int) > 1) = true by simp; omega,
       stored_cu] <;>
@@ -416,7 +413,7 @@ theorem mem_read_pair_bad (σ : St) (h : Inv σ) (k : Nat) (hk : k = 4 ∨ k = 8
   have e2 : (AccessType.AccessType_GPR == AccessType.AccessType_SVE) = false := rfl
   have hz : (Asl.Int.slice 0 0 ((8 * (2 * k) : Nat) : Int) : M Bits).run σ =
       .ok (⟨8 * (2 * k), 0⟩, σ) := by
-    simp only [Asl.Int.slice]; rw [if_pos (by omega)]
+    simp only [Asl.Int.slice]; rw [ite_eq_left (by omega)]
     show Outcome.ok _ = _; congr 3 <;> simp
   have hk0 : 0 < k := by omega
   have hel := ha.el
@@ -424,10 +421,9 @@ theorem mem_read_pair_bad (σ : St) (h : Inv σ) (k : Nat) (hk : k = 4 ∨ k = 8
   have hai : ∀ (acc : AccessDescriptor), acc.el = Bits.lit 2 0 →
       (AddressIncrement ⟨64, addr⟩ (k : Int) acc).run σ = .ok (⟨64, addr + BitVec.ofNat 64 k⟩, σ) :=
     fun acc hel => addrInc_nat σ h addr k acc hel
-  simp only [Spec.Mem, bind_run, Outcome.ok_bind', hp, ha.exclusive, Bool.not_false, Bool.true_and,
-    ite_true, div2_run, checkHalf k hk, div8_run, pure_run, isAligned_run σ addr k hk0,
+  simp only [Spec.Mem, bind_run, Outcome.ok_bind', hp, ha.exclusive, Bool.not_false, ite_true, div2_run, checkHalf k hk, div8_run, pure_run, isAligned_run σ addr k hk0,
     checkAlign_run σ h _ a ha, ha.acctype, e1, e2, Bool.false_and, Bool.and_false, IsFeatureImplemented,
-    getThe_run, ite_run, hg, hz, Bool.false_eq_true, ite_false, bigEndian_run σ h, Bool.and_true, hh]
+    getThe_run, ite_run, hg, hz, Bool.false_eq_true, ite_false, Bool.and_true, hh]
   by_cases hA : (addr.toNat % k == 0) = true
   · have hhalf : ∀ (acc : AccessDescriptor), GprAcc acc →
         ∀ (f : Bits × St → Outcome (Exn × St) (Bits × St)),
@@ -445,7 +441,7 @@ theorem mem_read_pair_bad (σ : St) (h : Inv σ) (k : Nat) (hk : k = 4 ∨ k = 8
         rw [setSlice_lo_run σ k b1 (loadBytes_spec hb1).1, Outcome.ok_bind']
         exact Outcome.Bad_bind_left _ _ (memSingle_bad σ _ k rfl _ acc hacc true h2 h)
     cases hL : σ.oracle_IsFeatureImplemented Feature.FEAT_LSE2 <;> cases g <;>
-      simp only [hA, hL, ite_true, ite_false, Bool.false_eq_true]
+      simp only [hA, ite_true, ite_false, Bool.false_eq_true]
     all_goals first
       | exact Outcome.Bad_bind_left _ _ (hms _)
       | (simp (disch := exact hel) only [hai, Outcome.ok_bind']
@@ -462,7 +458,7 @@ theorem mem_read_pair_bad (σ : St) (h : Inv σ) (k : Nat) (hk : k = 4 ∨ k = 8
            exact ⟨rfl, ha.el, rfl, ha.atomicop, ha.rcw, ha.ls64, ha.acqsc, ha.acqpc, ha.relsc, ha.lscp⟩)
   · simp only [hA, Bool.false_eq_true, ite_false]
     simp only [Asl.assert, show decide (((2 * k : Nat) : Int) > 1) = true by simp; omega, ite_true,
-      pure_run, Outcome.ok_bind', ConstrainUnpredictable, getThe_run]
+      pure_run, Outcome.ok_bind', ConstrainUnpredictable]
     have hsingle : ∀ al (f : Bits × St → Outcome (Exn × St) (Bits × St)),
         (((AArch64_MemSingle ((8 * (2 * k) : Nat) : Int) ⟨64, addr⟩ a al).run σ).bind f).Bad :=
       fun al f => Outcome.Bad_bind_left _ _ (hms al)
@@ -475,7 +471,7 @@ theorem mem_read_pair_bad (σ : St) (h : Inv σ) (k : Nat) (hk : k = 4 ∨ k = 8
       have hb : ∀ al, ((AArch64_MemSingle 8 ⟨64, addr⟩ a al).run σ).Bad := fun al =>
         memSingle_bad σ 8 1 rfl addr a ha al (by rw [mapped_one, h0]; rfl) h
       cases hL : σ.oracle_IsFeatureImplemented Feature.FEAT_LSE2 <;> cases g <;>
-        simp only [hL, ite_true, ite_false, Bool.false_eq_true] <;>
+        simp only [ite_true, ite_false, Bool.false_eq_true] <;>
         first | exact hsingle _ _ | exact Outcome.Bad_bind_left _ _ (hb _)
     | some b0 =>
       have hss := setSlice_run (ε := Exn) σ ⟨8 * (2 * k), 0⟩ ⟨8, b0.toBitVec⟩ 0
@@ -528,8 +524,8 @@ theorem mem_read_pair_bad (σ : St) (h : Inv σ) (k : Nat) (hk : k = 4 ∨ k = 8
           rw [ofInt_idx, Nat.sub_add_cancel (by omega), hn]; simp
       rcases h.devpage2 with hc | hc <;>
       cases hL : σ.oracle_IsFeatureImplemented Feature.FEAT_LSE2 <;> cases g <;>
-      simp only [hc, hL, hr, getThe_run, pure_run, bind_run, Outcome.ok_bind', ite_true,
-        ite_false, Bool.false_eq_true, Bool.true_or, Bool.or_true, Asl.assert, c1, c2, c3] <;>
+      simp only [hc, hr, getThe_run, pure_run, bind_run, Outcome.ok_bind', ite_true,
+        ite_false, Bool.false_eq_true, Bool.true_or, Bool.or_true, c1, c2, c3] <;>
       first
       | exact hsingle _ _
       | exact Outcome.Bad_bind_left _ _ (hloop _ _ hgl _ rfl)
@@ -574,13 +570,12 @@ theorem mem_write_pair_bad (σ : St) (h : Inv σ) (k : Nat) (hk : k = 4 ∨ k = 
   have hgl : GprAcc { a with
       acctype := .AccessType_GPR, exclusive := false, ispair := true,
       highestaddressfirst := false, lowestaddress := false } := ⟨rfl, ha.el, rfl, ha.atomicop, ha.rcw, ha.ls64, ha.acqsc, ha.acqpc, ha.relsc, ha.lscp⟩
-  simp only [«Mem-1», bind_run, Outcome.ok_bind', hp, ha.exclusive, Bool.not_false, Bool.true_and,
-    ite_true, div2_run, checkHalf k hk, div8_run, pure_run, isAligned_run σ addr k hk0,
+  simp only [«Mem-1», bind_run, Outcome.ok_bind', hp, ha.exclusive, Bool.not_false, ite_true, div2_run, checkHalf k hk, div8_run, pure_run, isAligned_run σ addr k hk0,
     checkAlign_run σ h _ a ha, ha.acctype, e1, e2, Bool.false_and, Bool.and_false, IsFeatureImplemented,
     getThe_run, ite_run, hg, Bool.false_eq_true, ite_false, bigEndian_run σ h, Bool.and_true, hh]
   by_cases hA : (addr.toNat % k == 0) = true
   · cases hL : σ.oracle_IsFeatureImplemented Feature.FEAT_LSE2 <;> cases g <;>
-      simp only [hA, hL, ite_true, ite_false, Bool.false_eq_true]
+      simp only [hA, ite_true, ite_false, Bool.false_eq_true]
     all_goals first
       | exact hms _
       | exact hsingle _ _
@@ -610,9 +605,8 @@ theorem mem_write_pair_bad (σ : St) (h : Inv σ) (k : Nat) (hk : k = 4 ∨ k = 
         fun al => memSingleW_bad σ 8 1 rfl addr a ha al _ (by rw [mapped_one, h0]; rfl) h
       rcases h.devpage2 with hc | hc <;>
       cases hL : σ.oracle_IsFeatureImplemented Feature.FEAT_LSE2 <;> cases g <;>
-      simp only [hc, hL, getThe_run, pure_run, bind_run, Outcome.ok_bind', ite_true,
-        ite_false, Bool.false_eq_true, Bool.true_or, Bool.or_true, Asl.assert, c1, c2, c3,
-        ConstrainUnpredictable, hsl0, show decide (((2 * k : Nat) : Int) > 1) = true by simp; omega] <;>
+      simp only [getThe_run, pure_run, bind_run, Outcome.ok_bind', ite_true,
+        ite_false, Bool.false_eq_true, Asl.assert, ConstrainUnpredictable, hsl0, show decide (((2 * k : Nat) : Int) > 1) = true by simp; omega] <;>
       first
       | exact hms _
       | exact hsingle _ _
@@ -633,7 +627,7 @@ theorem mem_write_pair_bad (σ : St) (h : Inv σ) (k : Nat) (hk : k = 4 ∨ k = 
         (by omega) hi hn
       rcases h.devpage2 with hc | hc <;>
       cases hL : σ.oracle_IsFeatureImplemented Feature.FEAT_LSE2 <;> cases g <;>
-      simp only [hc, hL, getThe_run, pure_run, bind_run, Outcome.ok_bind', ite_true,
+      simp only [hc, getThe_run, pure_run, bind_run, Outcome.ok_bind', ite_true,
         ite_false, Bool.false_eq_true, Bool.true_or, Bool.or_true, Asl.assert, c1, c2, c3,
         ConstrainUnpredictable, hsl0, hw0, show decide (((2 * k : Nat) : Int) > 1) = true by simp; omega,
         stored_cu] <;>
@@ -653,7 +647,7 @@ theorem createAcc2_all (σ : St) (h : Inv σ) (memop : MemOp) (tc : Bool) (rt rt
   simp only [«CreateAccDescGPR-2», NewAccDesc, GenMPAMCurEL, GenMPAMAtEL, «NewAccDesc-1»,
     bind_run, getThe_run, pure_run, hel, hss, Asl.arbEnum, Asl.arbBits, arbInteger_run,
     arbBitVec_run, Outcome.ok_bind', Outcome.All_bind, Outcome.All_chooseBits,
-    Outcome.All_chooseInt, Outcome.All_ok, Bool.not_false, ite_true, Int.reduceLE, ite_run]
+    Outcome.All_chooseInt, Outcome.All_ok, Bool.not_false, ite_true, Int.reduceLE]
   intros
   exact hP _ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl rfl
 

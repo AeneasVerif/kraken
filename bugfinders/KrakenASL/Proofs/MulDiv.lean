@@ -180,7 +180,7 @@ theorem madd_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc�
   simp (disch := decide) only [slice_word]
   simp only [Int.reduceToNat, f1, f2, f3, f4, f5, pure_run, Outcome.ok_bind']
   rw [uint_eq (zrField d), uint_eq (zrField n), uint_eq (zrField m), uint_eq (zrField a), hs]
-  simp only [pure_run, Outcome.ok_bind', bind_run, X_w_run σ s pc hrel, uint_eq, islice0, madd_eq]
+  simp only [pure_run, Outcome.ok_bind', X_w_run σ s pc hrel, uint_eq, islice0, madd_eq]
   exact Xw_zr_run σ d _
 
 theorem msub_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc⟩ σ) {w : RegWidth}
@@ -197,7 +197,7 @@ theorem msub_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc�
   simp (disch := decide) only [slice_word]
   simp only [Int.reduceToNat, f1, f2, f3, f4, f5, pure_run, Outcome.ok_bind']
   rw [uint_eq (zrField d), uint_eq (zrField n), uint_eq (zrField m), uint_eq (zrField a), hs]
-  simp only [pure_run, Outcome.ok_bind', bind_run, X_w_run σ s pc hrel, uint_eq, islice0, msub_eq]
+  simp only [pure_run, Outcome.ok_bind', X_w_run σ s pc hrel, uint_eq, islice0, msub_eq]
   exact Xw_zr_run σ d _
 
 /-! ### The 64-bit-only classes -/
@@ -237,7 +237,7 @@ theorem smulh_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc�
         (((BitVec.ofInt 128 ((s.regs.getRegOrZr n).toInt * (s.regs.getRegOrZr m).toInt)).extractLsb' 64 64
           : BitVec 64).setWidth 64)) := by
   dp3_64_prelude instr_smulh (fld3 1 2 (zrField m) 0 31 (zrField n) (zrField d))
-  simp only [bind_run, X64_run σ s pc hrel, Outcome.ok_bind', sint64, pure_run, islice_64_64, high_eq]
+  simp only [X64_run σ s pc hrel, Outcome.ok_bind', sint64, pure_run, islice_64_64, high_eq]
   exact Xw64_run σ d _
 
 theorem umulh_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc⟩ σ) (d n m : RegOrZr .W64) :
@@ -246,7 +246,7 @@ theorem umulh_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc�
         (((BitVec.ofInt 128 (((s.regs.getRegOrZr n).toNat : Int) * ((s.regs.getRegOrZr m).toNat : Int))).extractLsb'
           64 64 : BitVec 64).setWidth 64)) := by
   dp3_64_prelude instr_umulh (fld3 1 6 (zrField m) 0 31 (zrField n) (zrField d))
-  simp only [bind_run, X64_run σ s pc hrel, Outcome.ok_bind', uint_eq, pure_run, islice_64_64, high_eq]
+  simp only [X64_run σ s pc hrel, Outcome.ok_bind', uint_eq, pure_run, islice_64_64, high_eq]
   exact Xw64_run σ d _
 
 theorem smaddl_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc⟩ σ) (d : RegOrZr .W64)
@@ -255,7 +255,7 @@ theorem smaddl_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc
       .ok ((), wrPost σ (zrField d).toNat ((BitVec.ofInt 64
         ((s.regs.getRegOrZr n).toInt * (s.regs.getRegOrZr m).toInt + (s.regs.getRegOrZr a).toInt)).setWidth 64)) := by
   dp3_64_prelude instr_smaddl (fld3 1 1 (zrField m) 0 (zrField a) (zrField n) (zrField d))
-  simp only [bind_run, X64_run σ s pc hrel, X32_run σ s pc hrel, Outcome.ok_bind', sint64, sint32, pure_run,
+  simp only [X64_run σ s pc hrel, X32_run σ s pc hrel, Outcome.ok_bind', sint64, sint32, pure_run,
     islice_64_0]
   rw [Int.add_comm (BitVec.toInt _)]
   exact Xw64_run σ d _
@@ -266,7 +266,7 @@ theorem smsubl_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc
       .ok ((), wrPost σ (zrField d).toNat ((BitVec.ofInt 64
         ((s.regs.getRegOrZr a).toInt - (s.regs.getRegOrZr n).toInt * (s.regs.getRegOrZr m).toInt)).setWidth 64)) := by
   dp3_64_prelude instr_smsubl (fld3 1 1 (zrField m) 1 (zrField a) (zrField n) (zrField d))
-  simp only [bind_run, X64_run σ s pc hrel, X32_run σ s pc hrel, Outcome.ok_bind', sint64, sint32, pure_run,
+  simp only [X64_run σ s pc hrel, X32_run σ s pc hrel, Outcome.ok_bind', sint64, sint32, pure_run,
     islice_64_0]
   exact Xw64_run σ d _
 
@@ -277,7 +277,7 @@ theorem umaddl_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc
         (((s.regs.getRegOrZr n).toNat : Int) * ((s.regs.getRegOrZr m).toNat : Int) +
           ((s.regs.getRegOrZr a).toNat : Int))).setWidth 64)) := by
   dp3_64_prelude instr_umaddl (fld3 1 5 (zrField m) 0 (zrField a) (zrField n) (zrField d))
-  simp only [bind_run, X64_run σ s pc hrel, X32_run σ s pc hrel, Outcome.ok_bind', uint_eq, pure_run,
+  simp only [X64_run σ s pc hrel, X32_run σ s pc hrel, Outcome.ok_bind', uint_eq, pure_run,
     islice_64_0]
   rw [Int.add_comm ((BitVec.toNat _ : Nat) : Int)]
   exact Xw64_run σ d _
@@ -289,7 +289,7 @@ theorem umsubl_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc
         (((s.regs.getRegOrZr a).toNat : Int) -
           ((s.regs.getRegOrZr n).toNat : Int) * ((s.regs.getRegOrZr m).toNat : Int))).setWidth 64)) := by
   dp3_64_prelude instr_umsubl (fld3 1 5 (zrField m) 1 (zrField a) (zrField n) (zrField d))
-  simp only [bind_run, X64_run σ s pc hrel, X32_run σ s pc hrel, Outcome.ok_bind', uint_eq, pure_run,
+  simp only [X64_run σ s pc hrel, X32_run σ s pc hrel, Outcome.ok_bind', uint_eq, pure_run,
     islice_64_0]
   exact Xw64_run σ d _
 
@@ -310,11 +310,11 @@ theorem udiv_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc�
   simp (disch := decide) only [slice_word]
   simp only [Int.reduceToNat, f1, f2, f3, f4, pure_run, Outcome.ok_bind']
   rw [uint_eq (zrField d), uint_eq (zrField n), uint_eq (zrField m), hs]
-  simp only [pure_run, Outcome.ok_bind', bind_run, X_w_run σ s pc hrel, uint_eq]
+  simp only [pure_run, Outcome.ok_bind', X_w_run σ s pc hrel, uint_eq]
   by_cases hm : s.regs.getRegOrZr m = 0
   · have h : (((s.regs.getRegOrZr m).toNat : Int) == 0) = true := by simp [hm]
     simp only [hm, beq_self_eq_true, ite_true] at h ⊢
-    simp only [islice0, bind_run, pure_run, Outcome.ok_bind', show BitVec.ofInt w.bits 0 = 0 by simp]
+    simp only [islice0, show BitVec.ofInt w.bits 0 = 0 by simp]
     exact Xw_zr_run σ d _
   · have hp : 0 < (s.regs.getRegOrZr m).toNat := by
       have : (s.regs.getRegOrZr m).toNat ≠ 0 := fun h => hm (BitVec.eq_of_toNat_eq (by simpa using h))
@@ -360,11 +360,11 @@ theorem sdiv_cls (σ : St) (s : MachineData) (pc : Int64) (hrel : Rel ⟨s, pc�
     rw [← sdiv_eq, ← key]
     by_cases hc : (decide ((s.regs.getRegOrZr n).toInt < 0) == decide ((s.regs.getRegOrZr m).toInt < 0)) = true
     · simp only [hc, ite_true, «Abs-1», bind_run, pure_run, Outcome.ok_bind', decide_eq_true_eq]
-      simp only [divrm, hpos, ite_true, pure_run, Outcome.ok_bind', islice0, bind_run]
+      simp only [divrm, hpos, ite_true, pure_run, Outcome.ok_bind', islice0]
       exact Xw_zr_run σ d _
     · simp only [hc, Bool.false_eq_true, ite_false, «Abs-1», bind_run, pure_run, Outcome.ok_bind',
         decide_eq_true_eq]
-      simp only [divrm, hpos, ite_true, pure_run, Outcome.ok_bind', islice0, bind_run]
+      simp only [divrm, hpos, ite_true, pure_run, Outcome.ok_bind', islice0]
       exact Xw_zr_run σ d _
 
 /-! ## Agreement -/

@@ -66,7 +66,7 @@ theorem adr_cls (σ : St) (hpc : σ._PC.w = 64) (imm21 : BitVec 21) (rd : BitVec
     (instr_adr ⟨32, adrWord 0 imm21 rd⟩).run σ =
       .ok ((), wr σ rd.toNat (σ._PC.v.setWidth 64 + imm21.signExtend 64)) := by
   obtain ⟨f1, f2, f3, f4⟩ := fld_adr 0 imm21 rd
-  simp only [instr_adr, bind_run, pure_run, Outcome.ok_bind']
+  simp only [instr_adr, bind_run]
   simp only [Int.reduceSub, Int.reduceAdd]
   simp (disch := decide) only [slice_word]
   simp only [Int.reduceToNat, f1, f2, f3, f4, pure_run, Outcome.ok_bind', pc64_run]
@@ -80,7 +80,7 @@ theorem adr_cls (σ : St) (hpc : σ._PC.w = 64) (imm21 : BitVec 21) (rd : BitVec
 theorem SE33 (s : St) (x : BitVec 33) :
     («SignExtend-1» 64 33 ⟨33, x⟩).run s = .ok (⟨64, x.signExtend 64⟩, s) := by
   simp [«SignExtend-1», «Replicate-1», «Ones-1», «Zeros-1», Asl.assert, Asl.Int.slice,
-    Bits.concat, Bits.eq, Bits.lit, Bits.not, msb_bit x (by omega)]
+    Bits.concat, Bits.eq, Bits.lit, Bits.not]
   cases hm : x.msb <;> simp [Functor.map]
   all_goals
     simp only [msb_shift x (by omega), hm, ite_true, ite_false, Bool.false_eq_true, Outcome.bind, Function.comp,
@@ -105,7 +105,7 @@ theorem adrp_cls (σ : St) (hpc : σ._PC.w = 64) (imm21 : BitVec 21) (rd : BitVe
   rw [show ({ w := 19, v := imm21.extractLsb' 2 19 } : Bits).concat ⟨2, imm21.extractLsb' 0 2⟩ =
     ⟨21, imm21.extractLsb' 2 19 ++ imm21.extractLsb' 0 2⟩ from rfl, imm21_split,
     show ((«Zeros-1» 12 : M Bits)) = pure ⟨12, 0⟩ from rfl]
-  simp only [pure_run, Outcome.ok_bind', bind_run]
+  simp only [pure_run, Outcome.ok_bind']
   rw [show ({ w := 21, v := imm21 } : Bits).concat ⟨12, 0⟩ = ⟨33, imm21 ++ 0#12⟩ from rfl, SE33]
   simp only [Outcome.ok_bind']
   generalize σ._PC = pc at hpc ⊢
@@ -215,7 +215,7 @@ theorem kraken_adr [Kraken.Labels] (dst : RegOrZr .W64) (t : ConstExpr) (s : Mac
       post ⟨{ s with regs := s.regs.setRegOrZr64 dst.base (t.evalBranchTarget p).toBitVec }, p.upper⟩ := by
   obtain ⟨r, _⟩ := dst
   cases t <;> simp [KrakenASL.Kraken.run, Instr.interp, Operation.interp, Kraken.Effects.All,
-    MachineData.setRegOrZr, Reg64s.setRegOrZr, ConstExpr.evalBranchTarget, ofInt_toInt64, ofInt_add64,
+    MachineData.setRegOrZr, Reg64s.setRegOrZr, ConstExpr.evalBranchTarget, ofInt_add64,
     RegOrZr.base]
 
 theorem kraken_adrp [Kraken.Labels] (dst : RegOrZr .W64) (t : ConstExpr) (s : MachineData) (p : Std.Rco Int64)
@@ -226,7 +226,7 @@ theorem kraken_adrp [Kraken.Labels] (dst : RegOrZr .W64) (t : ConstExpr) (s : Ma
         p.upper⟩ := by
   obtain ⟨r, _⟩ := dst
   cases t <;> simp [KrakenASL.Kraken.run, Instr.interp, Operation.interp, Kraken.Effects.All,
-    MachineData.setRegOrZr, Reg64s.setRegOrZr, ConstExpr.evalBranchTarget, ofInt_toInt64, ofInt_add64,
+    MachineData.setRegOrZr, Reg64s.setRegOrZr, ConstExpr.evalBranchTarget, ofInt_add64,
     RegOrZr.base]
 
 /-! ## Post-states -/
@@ -255,7 +255,7 @@ theorem rel_adr (s : MachineData) (pc pc' : Int64) (σ : St) (hrel : Rel ⟨s, p
     rw [hxn] at hPC ⊢
     have hsp : ∀ regs : Reg64s, (regs.setXReg x v).SP = regs.SP := fun regs => by cases x <;> rfl
     have hw : wr σ x.num v = { σ with «_R» := fun j => if j = (x.num : Int) then ⟨64, v⟩ else σ._R j } :=
-      if_neg (by omega)
+      ite_eq_right (by omega)
     unfold adrPost at hPC ⊢
     rw [hw] at hPC ⊢
     refine ⟨?_, ?_, hrel.n, hrel.z, hrel.c, hrel.v, hPC, hrel.mem, hrel.memLow⟩

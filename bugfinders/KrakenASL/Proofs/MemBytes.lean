@@ -166,7 +166,7 @@ theorem loadBytes_spec {m : Asl.Mem} {a : BitVec 64} {n : Nat} {bs : List UInt8}
 
 theorem loadBytes_one {m : Asl.Mem} {a : BitVec 64} {b : UInt8} (hb : m.get? a = some b) :
     m.loadBytes a 1 = some [b] := by
-  simp [_root_.Mem.loadBytes, ← Std.ExtHashMap.get?_eq_getElem?, hb]
+  simp [_root_.Mem.loadBytes, -Std.ExtHashMap.get?_eq_getElem?, hb]
 
 theorem mapped_of_loadBytes {m : Asl.Mem} {a : BitVec 64} {n : Nat} {bs : List UInt8}
     (h : m.loadBytes a n = some bs) : Asl.Mem.mapped m a n = true := by
@@ -202,7 +202,7 @@ def setByte (x : Bits) (lo : Int) (y : Bits) : Bits :=
 theorem setSlice_run {σ ε} (s : σ) (x y : Bits) (lo : Int) (h : 0 ≤ lo ∧ lo + 8 ≤ x.w) :
     (Bits.setSlice x lo 8 y : M σ ε Bits).run s = .ok (setByte x lo y, s) := by
   simp only [Bits.setSlice, setByte]
-  rw [if_pos (show 0 ≤ lo ∧ 0 ≤ (8 : Int) ∧ lo + 8 ≤ x.w from ⟨h.1, by decide, h.2⟩)]; rfl
+  rw [ite_eq_left (show 0 ≤ lo ∧ 0 ≤ (8 : Int) ∧ lo + 8 ≤ x.w from ⟨h.1, by decide, h.2⟩)]; rfl
 
 theorem setByte_step (N k : Nat) (l : List UInt8) (hl : l.length = k) (b : UInt8) (hk : 8 * (k + 1) ≤ N) :
     setByte ⟨N, BitVec.ofNat N (Nat.ofBytes l)⟩ ((k : Int) * 8) ⟨8, b.toBitVec⟩ =

@@ -40,7 +40,7 @@ theorem createAcc1_all (σ : St) (h : Inv σ) (memop : MemOp) (tc : Bool) (rt : 
     (P : AccessDescriptor × St → Prop) (Q : Exn × St → Prop)
     (hP : ∀ a, GprAcc a → a.ispair = false → P (a, σ)) :
     ((«CreateAccDescGPR-1» memop false false tc rt).run σ).All P Q := by
-  simp only [«CreateAccDescGPR-1», bind_run, pure_run, Outcome.All_bind]
+  simp only [«CreateAccDescGPR-1»]
   exact createAcc_run σ h memop false tc false rt (-1) _ Q (fun a ha hp => hP a ha hp)
 
 theorem createAcc1_ex (σ : St) (h : Inv σ) (memop : MemOp) (tc : Bool) (rt : Int)
@@ -139,7 +139,7 @@ theorem ldr_cls (σ : St) (h : Inv σ) (w : RegWidth) (imm12 : BitVec 12) (base 
       have hspv : σ._SP_EL0 = ⟨64, σ._SP_EL0.v.setWidth 64⟩ := by
         revert hsp; generalize σ._SP_EL0 = sp; intro hsp; obtain ⟨sw, sv⟩ := sp
         simp only at hsp; subst hsp; simp
-      simp only [h31, baseVal, if_true, BitVec.setWidth_eq] at hal hm
+      simp only [h31, baseVal, ite_true] at hal hm
       have hal' := hal trivial
       rw [h31]
       simp only [show (((31 : Nat) : Int) == 31) = true from rfl, ite_true, bind_run,
@@ -157,7 +157,7 @@ theorem ldr_cls (σ : St) (h : Inv σ) (w : RegWidth) (imm12 : BitVec 12) (base 
       have hx : (regField (RegOrSp.low (.reg x) .W64)).toNat = x.num := regField_eq_num _ x rfl
       have hxl := XReg.num_lt x
       simp only [baseVal] at hm
-      rw [hx, if_neg (by omega)] at hm
+      rw [hx, ite_eq_right (by omega)] at hm
       rw [hx]
       simp only [show (((x.num : Nat) : Int) == 31) = false by simp; omega, Bool.false_eq_true,
         ite_false, bind_run, X_run σ x.num hxl 64 (by decide) (hR x), Outcome.ok_bind',
@@ -205,7 +205,7 @@ theorem str_cls (σ : St) (h : Inv σ) (w : RegWidth) (imm12 : BitVec 12) (base 
   simp only [Int.toNat_natCast] at hx
   have hmw := fun a ha hp => mem_write' σ h w _ a ha hp (xval σ (zrField src).toNat w.bits) hm hlow
   have hz : ∀ n : Nat, (Asl.Int.slice 0 0 (n : Int) : Spec.M Bits).run σ = .ok (⟨n, 0⟩, σ) := by
-    intro n; simp only [Asl.Int.slice]; rw [if_pos (by omega)]
+    intro n; simp only [Asl.Int.slice]; rw [ite_eq_left (by omega)]
     show Outcome.ok _ = _; congr 3 <;> simp
   -- the class's code at width `w`, with its widths written as casts so the lemmas above apply
   have hcls : ∀ (k : AccessDescriptor → Spec.M Unit),
@@ -249,16 +249,16 @@ theorem str_cls (σ : St) (h : Inv σ) (w : RegWidth) (imm12 : BitVec 12) (base 
           simp only at hsp; subst hsp; simp
         have hal' := hal h31
         rw [h31]
-        simp only [baseVal, if_true] at hal'
-        rw [if_pos (by rfl)]
-        simp only [baseVal, if_true, ite_true, bind_run, checkSP_aligned σ h _ hspv hal', Outcome.ok_bind',
+        simp only [baseVal, ite_true] at hal'
+        rw [ite_eq_left (by rfl)]
+        simp only [baseVal, ite_true, bind_run, checkSP_aligned σ h _ hspv hal', Outcome.ok_bind',
           SP_run σ 64 (by decide) hel hsp, Int.reduceToNat, BitVec.setWidth_eq,
           addressAdd_run σ h ⟨64, _⟩ _ a rfl ha.el]
       | reg x =>
         have hxn : (regField (RegOrSp.low (.reg x) .W64)).toNat = x.num := regField_eq_num _ x rfl
         have hxl := XReg.num_lt x
-        rw [hxn, if_neg (show ((x.num : Nat) : Int) ≠ 31 by omega)]
-        simp only [baseVal, show x.num ≠ 31 by omega, if_false, bind_run,
+        rw [hxn, ite_eq_right (show ((x.num : Nat) : Int) ≠ 31 by omega)]
+        simp only [baseVal, show x.num ≠ 31 by omega, ite_false, bind_run,
           X_run σ x.num hxl 64 (by decide) (hR x), Outcome.ok_bind', Int.reduceToNat,
           BitVec.setWidth_eq, addressAdd_run σ h ⟨64, _⟩ _ a rfl ha.el]
     rw [bind_run, hadd, Outcome.ok_bind']
@@ -284,7 +284,7 @@ theorem str_cls (σ : St) (h : Inv σ) (w : RegWidth) (imm12 : BitVec 12) (base 
     simp only [RegWidth.bits, MemWidth.bits, RegWidth.bytes, MemWidth.bytes] at hb ⊢
     have c32 : ((32 : Nat) : Int) = 32 := rfl
     have c64 : ((64 : Nat) : Int) = 64 := rfl
-    split <;> rename_i hc <;> simp only [hc, if_true, if_false] at hb <;>
+    split <;> rename_i hc <;> simp only [hc, ite_true, ite_false] at hb <;>
       simp only [Outcome.bind_assoc', c32, c64] at hb <;>
       simpa only [bind_run, pure_run, Outcome.ok_bind', Outcome.bind_pure', bind_unit_ok] using hb
 
@@ -326,7 +326,7 @@ theorem kraken_ldr [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base : RegO
       MachineData.setRegOrZr, StackFine, RegOrSp.base, exec_all, kaddr]
     rw [show (RegOrSp.SP : RegOrSp .W64) = RegOrSp.low .SP .W64 from rfl, getSP, sp_bne]
     by_cases ha : s.regs.SP.toBitVec.toNat % 16 = 0
-    · simp only [ha, decide_true, Bool.not_true, Bool.false_eq_true, if_false, true_implies, true_and]
+    · simp only [ha, decide_true, Bool.not_true, Bool.false_eq_true, ite_false, true_implies, true_and]
       rw [Kraken.Effects.All_require_read_access]
       split
       · rename_i i heq
@@ -380,7 +380,7 @@ theorem kraken_str [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : RegO
       StackFine, RegOrSp.base, exec_all, kaddr]
     rw [show (RegOrSp.SP : RegOrSp .W64) = RegOrSp.low .SP .W64 from rfl, getSP, sp_bne]
     by_cases ha : s.regs.SP.toBitVec.toNat % 16 = 0
-    · simp only [ha, decide_true, Bool.not_true, Bool.false_eq_true, if_false, true_implies, true_and]
+    · simp only [ha, decide_true, Bool.not_true, Bool.false_eq_true, ite_false, true_implies, true_and]
       rw [Kraken.Effects.All_require_write_access]
       split
       · rename_i i heq
@@ -449,7 +449,7 @@ theorem ldr_eq (σ : St) (h : Inv σ) (w : RegWidth) (imm12 : BitVec 12) (base :
     congr 1; funext q
     have c32 : ((32 : Nat) : Int) = 32 := rfl
     have c64 : ((64 : Nat) : Int) = 64 := rfl
-    simp only [hbeq, decide_eq_true_eq, ldrBody, bind_assoc, bind_pure_unit]
+    simp only [hbeq, decide_eq_true_eq, ldrBody, bind_pure_unit]
     delta ldrRest
     split <;> rfl
 
@@ -470,23 +470,23 @@ theorem base_run {α} (σ : St) (h : Inv σ) (base : RegOrSp .W64) (hsp : σ._SP
       simp only at hsp; subst hsp; simp
     have hal' := hal h31
     rw [h31]
-    simp only [baseVal, if_true] at hal'
-    rw [if_pos (by rfl)]
-    simp only [baseVal, if_true, bind_run, checkSP_aligned σ h _ hspv hal', Outcome.ok_bind',
-      SP_run σ 64 (by decide) hel hsp, Int.reduceToNat, BitVec.setWidth_eq]
+    simp only [baseVal, ite_true] at hal'
+    rw [ite_eq_left (by rfl)]
+    simp only [baseVal, ite_true, bind_run, checkSP_aligned σ h _ hspv hal', Outcome.ok_bind',
+      SP_run σ 64 (by decide) hel hsp, Int.reduceToNat]
   | reg x =>
     have hxn : (regField (RegOrSp.low (.reg x) .W64)).toNat = x.num := regField_eq_num _ x rfl
     have hxl := XReg.num_lt x
-    rw [hxn, if_neg (show ((x.num : Nat) : Int) ≠ 31 by omega)]
-    simp only [baseVal, show x.num ≠ 31 by omega, if_false, bind_run,
-      X_run σ x.num hxl 64 (by decide) (hR x), Outcome.ok_bind', Int.reduceToNat, BitVec.setWidth_eq]
+    rw [hxn, ite_eq_right (show ((x.num : Nat) : Int) ≠ 31 by omega)]
+    simp only [baseVal, show x.num ≠ 31 by omega, ite_false, bind_run,
+      X_run σ x.num hxl 64 (by decide) (hR x), Outcome.ok_bind', Int.reduceToNat]
 
 /-- A load or store through a misaligned SP faults when the OS checks stack alignment. -/
 theorem base_sp_bad {α} (σ : St) (h : Inv σ) (sp : BitVec 64) (hsp : σ._SP_EL0 = ⟨64, sp⟩)
     (hc : StackAlignChecked σ) (ha : sp.toNat % 16 ≠ 0) (k : Bits → Spec.M α) :
     ((if ((31 : Nat) : Int) = 31 then CheckSPAlignment >>= fun _ => SP 64 >>= k
       else X 64 ((31 : Nat) : Int) >>= k).run σ).Bad := by
-  rw [if_pos (show ((31 : Nat) : Int) = 31 from rfl), bind_run]
+  rw [ite_eq_left (show ((31 : Nat) : Int) = 31 from rfl), bind_run]
   exact Outcome.Bad_bind_left _ _ (checkSP_bad σ h sp hsp hc ha)
 
 theorem ldrRest_bad (σ : St) (h : Inv σ) (w : RegWidth) (imm12 : BitVec 12) (t : Nat)
@@ -509,13 +509,12 @@ theorem arm_all (e : Enc) (σ σ1 σ2 : St) (hm : e.cls.encodings.any (·.matche
     (Arm.run e σ).All (fun p => p.2 = σ2) (fun _ => False) := by
   subst h2
   rw [arm_run_noEoi e σ (Outcome.NoRetired_of_All _ _ _ h fun _ h => h.elim)]
-  simp only [stepNoEoi, hm, bind_run, ite_run, getThe_run, pure_run, Outcome.ok_bind', modifyThe_run,
-    Bool.not_true, Bool.false_eq_true, if_false]
+  simp only [stepNoEoi, hm, bind_run, ite_run, getThe_run, pure_run, Outcome.ok_bind', modifyThe_run]
   refine (Outcome.All_bind' _ _ _ _).mpr (Outcome.All_mono _ (fun p hp => ?_) (fun _ h => h) h)
   obtain ⟨⟨⟩, s⟩ := p
   simp only at hp
   subst hp
-  simp [hk, Outcome.All]
+  simp [hk]
 
 /-- A class that faults or fails makes the step fault or fail. -/
 theorem arm_bad (e : Enc) (σ : St) (hm : e.cls.encodings.any (·.matches e.word) = true)
@@ -561,7 +560,7 @@ theorem str_eq (σ : St) (h : Inv σ) (w : RegWidth) (imm12 : BitVec 12) (base :
       Int.reduceToNat, lsl_run σ imm12 2 (by decide), lsl_run σ imm12 3 (by decide), getThe_run, hel,
       show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, Nat.reducePow]
     congr 1; funext q
-    simp only [hbeq, decide_eq_true_eq, strBody, bind_assoc, bind_pure_unit]
+    simp only [hbeq, decide_eq_true_eq, strBody, bind_pure_unit]
     delta strRest
     split <;> rfl
 
@@ -573,7 +572,7 @@ theorem strRest_bad (σ : St) (h : Inv σ) (w : RegWidth) (imm12 : BitVec 12) (s
   have hx := X_zr_run σ (zrField src) (w.bits : Int) (by cases w <;> decide) (Branch.zr_R σ hR src)
   simp only [Int.toNat_natCast] at hx
   have hz : ∀ n : Nat, (Asl.Int.slice 0 0 (n : Int) : Spec.M Bits).run σ = .ok (⟨n, 0⟩, σ) := by
-    intro n; simp only [Asl.Int.slice]; rw [if_pos (by omega)]
+    intro n; simp only [Asl.Int.slice]; rw [ite_eq_left (by omega)]
     show Outcome.ok _ = _; congr 3 <;> simp
   unfold strRest
   rw [bind_run, addressAdd_run σ h ⟨64, b⟩ _ a rfl ha.el, Outcome.ok_bind', bind_run, hz, Outcome.ok_bind',
@@ -608,12 +607,12 @@ theorem baseVal_eq (s : MachineData) (pc : Int64) (σ : St) (hrel : Rel ⟨s, pc
   | reg x =>
     have hx := XReg.num_lt x
     rw [regField_eq_num _ x rfl]
-    simp only [baseVal, show x.num ≠ 31 by omega, if_false]
+    simp only [baseVal, show x.num ≠ 31 by omega, ite_false]
     rw [hrel.gpr x]
     simp [bits64, Reg64s.getRegOrSp, Reg64s.getRegOrSp64, RegOrSp.base, BitVec.take]
   | SP =>
     show baseVal σ 31 = _
-    simp only [baseVal, if_true]
+    simp only [baseVal, ite_true]
     rw [hrel.sp]
     simp [bits64, Reg64s.getRegOrSp, Reg64s.getRegOrSp64, RegOrSp.base, BitVec.take]
 
@@ -677,7 +676,7 @@ theorem ldr_matches [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base : Reg
     cases hf : uoffFits (w : MemWidth).bytes (c.interp! p) with
     | false => simp [ldStUoffEnc, hf] at he
     | true => rfl
-  simp only [ldStUoffEnc, hf, if_true, List.mem_singleton] at he
+  simp only [ldStUoffEnc, hf, ite_true, List.mem_singleton] at he
   subst he
   generalize himm : BitVec.ofInt 12 ((c.interp! p).toInt / ((w : MemWidth).bytes : Int)) = imm12
   have hmatch := matches_ldst w 1 imm12 (regField base) (zrField dst) _ (.inl ⟨rfl, rfl⟩)
@@ -798,7 +797,7 @@ theorem str_matches [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : Reg
     cases hf : uoffFits (w : MemWidth).bytes (c.interp! p) with
     | false => simp [ldStUoffEnc, hf] at he
     | true => rfl
-  simp only [ldStUoffEnc, hf, if_true, List.mem_singleton] at he
+  simp only [ldStUoffEnc, hf, ite_true, List.mem_singleton] at he
   subst he
   generalize himm : BitVec.ofInt 12 ((c.interp! p).toInt / ((w : MemWidth).bytes : Int)) = imm12
   have hmatch := matches_ldst w 0 imm12 (regField base) (zrField src) _ (.inr ⟨rfl, rfl⟩)

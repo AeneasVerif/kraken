@@ -17,7 +17,7 @@ namespace KrakenASL.Proofs
 
 open KrakenASL KrakenASL.Spec KrakenASL.Asl
 
-theorem msb_bit {k : Nat} (x : BitVec k) (hk : 0 < k) :
+theorem msb_bit {k : Nat} (x : BitVec k) (_hk : 0 < k) :
     (BitVec.setWidth 1 (BitVec.setWidth 1 (x >>> (k - 1)))).toNat = (x.msb).toNat := by
   rw [BitVec.msb_eq_getLsbD_last]
   simp only [BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, Nat.pow_one]
@@ -25,7 +25,7 @@ theorem msb_bit {k : Nat} (x : BitVec k) (hk : 0 < k) :
   simp [Nat.mod_mod_of_dvd]
   rcases Nat.mod_two_eq_zero_or_one (x.toNat / 2 ^ (k - 1)) with h | h <;> simp [h]
 
-theorem msb_shift {k : Nat} (x : BitVec k) (hk : 0 < k) :
+theorem msb_shift {k : Nat} (x : BitVec k) (_hk : 0 < k) :
     (x.toNat >>> (k - 1) % 2 = 1) = (x.msb = true) := by
   rw [BitVec.msb_eq_getLsbD_last, BitVec.getLsbD, Nat.testBit, Nat.one_and_eq_mod_two]
   rcases Nat.mod_two_eq_zero_or_one (x.toNat >>> (k - 1)) with h | h <;> simp [h]
@@ -35,7 +35,7 @@ theorem SE_run (s : St) (k : Nat) (hk : k = 16 ∨ k = 21 ∨ k = 28) (x : BitVe
   have h1 : ((64 : Int) ≥ k) := by omega
   have hk1 : (1 : Int) ≤ k := by omega
   simp [«SignExtend-1», «Replicate-1», «Ones-1», «Zeros-1», Asl.assert, h1, hk1, Asl.Int.slice,
-    Bits.concat, Bits.eq, Bits.lit, Bits.not, msb_bit x (by omega)]
+    Bits.concat, Bits.eq, Bits.lit, Bits.not]
   rcases hk with rfl | rfl | rfl <;>
   · cases hm : x.msb <;> simp [Functor.map]
     all_goals
@@ -63,7 +63,7 @@ theorem branchAddr_run (σ : St) (h : Inv σ) (t : BitVec 64) (ht : Low t) :
   rw [h.el0]
   obtain ⟨n, hn, hu⟩ := h.addrTop σ rfl ⟨64, t⟩ true rfl
   simp only [AArch64_BranchAddr, bind_run, usingAArch32_run σ h, Outcome.ok_bind']
-  simp only [Asl.assert, Bool.not_false, if_true, pure_run, Outcome.ok_bind']
+  simp only [Asl.assert, Bool.not_false, ite_true, pure_run, Outcome.ok_bind']
   erw [hu]
   rcases hn with rfl | rfl
   · have h55 : t.toNat >>> 55 = 0 := by
@@ -118,8 +118,8 @@ theorem branchTo_run (σ : St) (h : Inv σ) (t : Bits) (ht : t.w = 64) (hl : Low
     rw [← hσ']; rfl
   simp only [BranchTo, Hint_Branch, bind_run, hm, pure_run, Outcome.ok_bind', ite_run,
     getThe_run, hs, usingAArch32_run _ h']
-  simp only [Asl.assert, beq_self_eq_true, Bool.not_false, Bool.and_self, if_true, pure_run,
-    Outcome.ok_bind', bind_run, getThe_run]
+  simp only [Asl.assert, beq_self_eq_true, Bool.not_false, ite_true, pure_run,
+    Outcome.ok_bind']
   rw [branchAddr_run _ h' tv hl]
   cases hf : σ'.oracle_IsFeatureImplemented .FEAT_SPE <;>
     simp [IsFeatureImplemented, hf, brbeBranch_run _ h', speBranch_run _ h']
@@ -137,7 +137,7 @@ theorem arbIf_bind {ε α β} (c : Bool) (o : Outcome ε α) (f : α → Outcome
 
 theorem arbIf_All {ε α} (c : Bool) (o : Outcome ε α) (P : α → Prop) (Q : ε → Prop) :
     (arbIf c o).All P Q ↔ o.All P Q := by
-  cases c <;> simp [arbIf, Outcome.All]
+  cases c <;> simp [arbIf]
 
 /-- `step` in terms of the class's function: run from the state with `krakenBranched` cleared. -/
 theorem arm_run_of' (e : Enc) (σ σ1 : St) (c : Bool) (hm : e.cls.encodings.any (·.matches e.word) = true)
@@ -145,11 +145,10 @@ theorem arm_run_of' (e : Enc) (σ σ1 : St) (c : Bool) (hm : e.cls.encodings.any
     Arm.run e σ = arbIf c (.ok ((), if σ1.krakenBranched then σ1
       else { σ1 with «_PC» := σ1._PC.add (Bits.lit 64 4) })) := by
   rw [arm_run_noEoi e σ (by erw [h]; cases c <;> first | trivial | exact fun _ => trivial)]
-  simp only [stepNoEoi, hm, bind_run, ite_run, getThe_run, pure_run, Outcome.ok_bind', modifyThe_run,
-    Bool.not_true, Bool.false_eq_true, if_false]
+  simp only [stepNoEoi, hm, bind_run, ite_run, getThe_run, pure_run, Outcome.ok_bind', modifyThe_run]
   erw [h]
   rw [arbIf_bind]
-  simp only [Outcome.ok_bind', if_true]
+  simp only [Outcome.ok_bind', ite_true]
   by_cases hb : σ1.krakenBranched <;> simp [hb]
 
 theorem arm_run_of (e : Enc) (σ σ1 : St) (hm : e.cls.encodings.any (·.matches e.word) = true)

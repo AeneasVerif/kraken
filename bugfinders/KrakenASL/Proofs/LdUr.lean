@@ -622,7 +622,7 @@ theorem sturh_eq (σ : St) (h : Inv σ) (imm9 : BitVec 9) (rn rt : BitVec 5) :
 theorem slice_opc (w : RegWidth) :
     (Bits.slice (⟨2, sxOpc w⟩ : Bits) 0 1 : M Bits) = pure ⟨1, (sxOpc w).setWidth 1⟩ := by
   simp only [Bits.slice]
-  rw [if_pos (by decide)]
+  rw [ite_eq_left (by decide)]
   rfl
 
 theorem ldursb_eq (σ : St) (h : Inv σ) (w : RegWidth) (imm9 : BitVec 9) (rn rt : BitVec 5) :

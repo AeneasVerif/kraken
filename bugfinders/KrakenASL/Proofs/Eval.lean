@@ -79,7 +79,7 @@ theorem AWC_run (s : St) (n : Nat) (hn : 0 < n) (x y : Bits) (hx : x.w = n) (hy 
   simp only at hx hy; subst hx hy
   unfold AddWithCarry
   have h1 : (1 : Int) ≤ yw := by omega
-  simp [IsZero, Bits.SInt, Bits.UInt, hn, h1, StateT.map]
+  simp [IsZero, Bits.SInt, Bits.UInt, hn, h1]
   rw [show ((xv.toNat : Int) + yv.toNat) = ((xv.toNat + yv.toNat : Nat) : Int) by push_cast; rfl, BitVec.ofInt_natCast]
 end
 
@@ -102,8 +102,7 @@ theorem ZE_run (s : St) (N M : Int) (x : Bits) (h : x.w = M) (hM : 0 ≤ M) (hNM
   obtain ⟨k, rfl⟩ : ∃ k : Nat, N = xw + k := ⟨(N - xw).toNat, by omega⟩
   have e1 : ((xw : Int) + k - xw).toNat = k := by omega
   have e2 : ((xw : Int) + k).toNat = k + xw := by omega
-  simp [«ZeroExtend-1», «Zeros-1», Asl.assert, Asl.Int.slice, Bits.concat, show (xw : Int) ≤ xw + k by omega,
-    show (0 : Int) ≤ xw + k - xw by omega]
+  simp [«ZeroExtend-1», «Zeros-1», Asl.assert, Asl.Int.slice, Bits.concat, show (xw : Int) ≤ xw + k by omega]
   have e3 : (↑xw + ↑k - ↑xw : Int).toNat + xw = (↑xw + ↑k : Int).toNat := by omega
   refine ⟨BitVec.cast e3 (0#(↑xw + ↑k - ↑xw : Int).toNat ++ xv), ⟨by omega, ?_⟩, ?_⟩
   · generalize (↑xw + ↑k - ↑xw : Int).toNat = a at e3 ⊢
@@ -114,7 +113,7 @@ theorem ZE_run (s : St) (N M : Int) (x : Bits) (h : x.w = M) (hM : 0 ≤ M) (hNM
 theorem slice_word (x : BitVec 32) (lo n : Int) (h : (0 ≤ lo ∧ 0 ≤ n ∧ lo + n ≤ 32) = True) :
     (Bits.slice (⟨32, x⟩ : Bits) lo n : M Bits) = pure ⟨n.toNat, (x >>> lo.toNat).setWidth n.toNat⟩ := by
   simp only [Bits.slice]
-  rw [if_pos (by simpa using h)]
+  rw [ite_eq_left (by simpa using h)]
 
 theorem ZE_run' (s : St) (N M : Int) (x : Bits) (h : x.w = M) (hM : 0 ≤ M) (hNM : M ≤ N) :
     («ZeroExtend-1» N M x).run s = .ok (⟨N.toNat, BitVec.ofNat N.toNat x.v.toNat⟩, s) := by
@@ -187,7 +186,7 @@ def MatchesASLAnyPC (i : Instr) : Prop :=
       CompleteForAnyPC i e p)
 
 theorem SoundForAnyPC.sound [Labels] {i : Instr} {e : Enc} {p : Std.Rco Int64}
-    (h : SoundForAnyPC i e p) : SoundFor i e p := fun s σ post hs hk =>
+    (h : SoundForAnyPC i e p) : SoundFor i e p := fun s σ _ hs hk =>
   Outcome.All_mono _ (fun _ ⟨hi, hf, st', hr, _, hp⟩ => ⟨hi, hf, st', hr, hp⟩) (fun _ h => h)
     (h s σ _ hs hk)
 

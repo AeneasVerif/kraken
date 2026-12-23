@@ -33,7 +33,7 @@ theorem fld (size opc : BitVec 2) (imm9 : BitVec 9) (pre : BitVec 1) (rn rt : Bi
 theorem SE9 (s : St) (x : BitVec 9) :
     («SignExtend-1» 64 9 ⟨9, x⟩).run s = .ok (⟨64, x.signExtend 64⟩, s) := by
   simp [«SignExtend-1», «Replicate-1», «Ones-1», «Zeros-1», Asl.assert, Asl.Int.slice,
-    Bits.concat, Bits.eq, Bits.lit, Bits.not, msb_bit x (by omega)]
+    Bits.concat, Bits.eq, Bits.lit, Bits.not]
   cases hm : x.msb <;> simp [Functor.map]
   all_goals
     simp only [msb_shift x (by omega), hm, ite_true, ite_false, Bool.false_eq_true, Outcome.bind,
@@ -110,8 +110,8 @@ theorem ldrPre_eq (σ : St) (h : Inv σ) (w : RegWidth) (imm9 : BitVec 9) (base 
   simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind]
   have hu : ∀ x : BitVec 5, ({ w := 5, v := x } : Bits).UInt = (x.toNat : Int) := fun _ => rfl
   have hcu := cu_false _ _ hne
-  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true, hu,
-    Bool.true_and, Bool.true_or, hcu, Bool.not_true]
+  simp only [Bool.false_eq_true, ite_false, Bool.not_false, ite_true, hu,
+    Bool.true_and, Bool.true_or, hcu]
   have hbeq : (((regField base).toNat : Int) == 31) = decide (((regField base).toNat : Int) = 31) := rfl
   cases w <;>
   · simp only [MemWidth.sizeField, show ((⟨2, 2⟩ : Bits).UInt) = 2 from rfl,
@@ -119,9 +119,9 @@ theorem ldrPre_eq (σ : St) (h : Inv σ) (w : RegWidth) (imm9 : BitVec 9) (base 
       show (shl 8 3 : M Int) = pure 64 by rfl, pure_bind, beq_self_eq_true, ite_true,
       show ((32 : Int) == 64) = false by rfl, Bool.false_eq_true, ite_false]
     simp only [bind_run, SE9, Outcome.ok_bind', getThe_run, hel,
-      show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, Nat.reducePow]
+      show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl]
     congr 1; funext q
-    simp only [hbeq, decide_eq_true_eq, withBase, bind_assoc]
+    simp only [hbeq, decide_eq_true_eq, withBase]
     delta ldrIdxRest wbk
     split <;> rfl
 
@@ -142,7 +142,7 @@ theorem ldrPost_eq (σ : St) (h : Inv σ) (w : RegWidth) (imm9 : BitVec 9) (base
   simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind]
   have hu : ∀ x : BitVec 5, ({ w := 5, v := x } : Bits).UInt = (x.toNat : Int) := fun _ => rfl
   have hcu := cu_false _ _ hne
-  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true, hu,
+  simp only [Bool.false_eq_true, ite_false, ite_true, hu,
     Bool.true_and, Bool.true_or, hcu, Bool.not_true]
   have hbeq : (((regField base).toNat : Int) == 31) = decide (((regField base).toNat : Int) = 31) := rfl
   cases w <;>
@@ -151,9 +151,9 @@ theorem ldrPost_eq (σ : St) (h : Inv σ) (w : RegWidth) (imm9 : BitVec 9) (base
       show (shl 8 3 : M Int) = pure 64 by rfl, pure_bind, beq_self_eq_true, ite_true,
       show ((32 : Int) == 64) = false by rfl, Bool.false_eq_true, ite_false]
     simp only [bind_run, SE9, Outcome.ok_bind', getThe_run, hel,
-      show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, Nat.reducePow]
+      show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl]
     congr 1; funext q
-    simp only [hbeq, decide_eq_true_eq, withBase, bind_assoc]
+    simp only [hbeq, decide_eq_true_eq, withBase]
     delta ldrIdxRest wbk
     split <;> rfl
 
@@ -174,18 +174,17 @@ theorem strPre_eq (σ : St) (h : Inv σ) (w : RegWidth) (imm9 : BitVec 9) (base 
   simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind]
   have hu : ∀ x : BitVec 5, ({ w := 5, v := x } : Bits).UInt = (x.toNat : Int) := fun _ => rfl
   have hcu := cu_false _ _ hne
-  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true, hu,
-    Bool.true_and, Bool.true_or, hcu, Bool.not_true]
+  simp only [Bool.false_eq_true, ite_false, Bool.not_false, ite_true, hu,
+    Bool.true_and, Bool.true_or, hcu]
   have hbeq : (((regField base).toNat : Int) == 31) = decide (((regField base).toNat : Int) = 31) := rfl
   cases w <;>
   · simp only [MemWidth.sizeField, show ((⟨2, 2⟩ : Bits).UInt) = 2 from rfl,
       show ((⟨2, 3⟩ : Bits).UInt) = 3 from rfl, show (shl 8 2 : M Int) = pure 32 by rfl,
-      show (shl 8 3 : M Int) = pure 64 by rfl, pure_bind, beq_self_eq_true, ite_true,
-      show ((32 : Int) == 64) = false by rfl, Bool.false_eq_true, ite_false]
+      show (shl 8 3 : M Int) = pure 64 by rfl, pure_bind]
     simp only [bind_run, SE9, Outcome.ok_bind', getThe_run, hel,
-      show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, Nat.reducePow]
+      show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl]
     congr 1; funext q
-    simp only [hbeq, decide_eq_true_eq, withBase, bind_assoc]
+    simp only [hbeq, decide_eq_true_eq, withBase]
     delta strIdxRest wbk
     split <;> rfl
 
@@ -206,18 +205,17 @@ theorem strPost_eq (σ : St) (h : Inv σ) (w : RegWidth) (imm9 : BitVec 9) (base
   simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, pure_bind]
   have hu : ∀ x : BitVec 5, ({ w := 5, v := x } : Bits).UInt = (x.toNat : Int) := fun _ => rfl
   have hcu := cu_false _ _ hne
-  simp only [Bool.false_and, Bool.false_or, Bool.false_eq_true, ite_false, Bool.not_false, ite_true, hu,
+  simp only [Bool.false_eq_true, ite_false, ite_true, hu,
     Bool.true_and, Bool.true_or, hcu, Bool.not_true]
   have hbeq : (((regField base).toNat : Int) == 31) = decide (((regField base).toNat : Int) = 31) := rfl
   cases w <;>
   · simp only [MemWidth.sizeField, show ((⟨2, 2⟩ : Bits).UInt) = 2 from rfl,
       show ((⟨2, 3⟩ : Bits).UInt) = 3 from rfl, show (shl 8 2 : M Int) = pure 32 by rfl,
-      show (shl 8 3 : M Int) = pure 64 by rfl, pure_bind, beq_self_eq_true, ite_true,
-      show ((32 : Int) == 64) = false by rfl, Bool.false_eq_true, ite_false]
+      show (shl 8 3 : M Int) = pure 64 by rfl, pure_bind]
     simp only [bind_run, SE9, Outcome.ok_bind', getThe_run, hel,
-      show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, Nat.reducePow]
+      show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl]
     congr 1; funext q
-    simp only [hbeq, decide_eq_true_eq, withBase, bind_assoc]
+    simp only [hbeq, decide_eq_true_eq, withBase]
     delta strIdxRest wbk
     split <;> rfl
 
@@ -232,9 +230,9 @@ theorem wbk_run (σ : St) (hel : σ.PSTATE.EL = ⟨2, 0⟩) (n : Nat) (hn : n < 
   unfold wbk wbSt
   by_cases h : n = 31
   · subst h
-    rw [if_pos (show ((31 : Nat) : Int) = 31 from rfl), SPw_run σ _ hel rfl]
+    rw [ite_eq_left (show ((31 : Nat) : Int) = 31 from rfl), SPw_run σ _ hel rfl]
     simp
-  · rw [if_neg (by omega), Xw_run σ n (by omega) 64 (by decide) ⟨64, v⟩ rfl]
+  · rw [ite_eq_right (by omega), Xw_run σ n (by omega) 64 (by decide) ⟨64, v⟩ rfl]
     simp [h, AddImm.St.setX']
 
 theorem wr_inv (σ : St) (h : Inv σ) (t : Nat) (v : BitVec 64) : Inv (MovWide.wr σ t v) :=
@@ -253,7 +251,7 @@ theorem ldrIdx_run (σ : St) (h : Inv σ) (w : RegWidth) (pre : Bool) (imm9 : Bi
         n (b + imm9.signExtend 64)) := by
   have h' := wr_inv σ h (zrField dst).toNat ((BitVec.ofNat w.bits (Nat.ofBytes bs)).setWidth 64)
   cases pre
-  · simp only [accAddr, Bool.false_eq_true, if_false] at hl
+  · simp only [accAddr, Bool.false_eq_true, ite_false] at hl
     unfold ldrIdxRest
     rw [bind_run, mem_read' σ h w b a ha hp bs hl hlow, Outcome.ok_bind']
     dsimp only
@@ -264,7 +262,7 @@ theorem ldrIdx_run (σ : St) (h : Inv σ) (w : RegWidth) (pre : Bool) (imm9 : Bi
     rw [bind_run, addressAdd_run _ h' ⟨64, b⟩ _ a rfl ha.el, Outcome.ok_bind']
     simp only [BitVec.setWidth_eq]
     exact wbk_run _ h'.el0 n hn _
-  · simp only [accAddr, if_true] at hl
+  · simp only [accAddr, ite_true] at hl
     unfold ldrIdxRest
     rw [bind_run, addressAdd_run _ h ⟨64, b⟩ _ a rfl ha.el, Outcome.ok_bind']
     simp only [BitVec.setWidth_eq]
@@ -280,14 +278,14 @@ theorem ldrIdxRest_bad (σ : St) (h : Inv σ) (w : RegWidth) (pre : Bool) (imm9 
     (hm : Asl.Mem.mapped σ.mem (accAddr pre b imm9) w.bytes = false) :
     ((ldrIdxRest w pre imm9 n t a ⟨64, b⟩).run σ).Bad := by
   cases pre
-  · simp only [accAddr, Bool.false_eq_true, if_false] at hm
+  · simp only [accAddr, Bool.false_eq_true, ite_false] at hm
     unfold ldrIdxRest
     rw [bind_run]
     apply Outcome.Bad_bind_left
     cases w
     · exact mem_read_bad σ h 4 (by decide) _ a ha hp hm
     · exact mem_read_bad σ h 8 (by decide) _ a ha hp hm
-  · simp only [accAddr, if_true] at hm
+  · simp only [accAddr, ite_true] at hm
     unfold ldrIdxRest
     rw [bind_run, addressAdd_run σ h ⟨64, b⟩ _ a rfl ha.el, Outcome.ok_bind', bind_run]
     apply Outcome.Bad_bind_left
@@ -297,7 +295,7 @@ theorem ldrIdxRest_bad (σ : St) (h : Inv σ) (w : RegWidth) (pre : Bool) (imm9 
     · exact mem_read_bad σ h 8 (by decide) _ a ha hp hm
 
 theorem slice0_run (σ : St) (n : Nat) : (Asl.Int.slice 0 0 (n : Int) : Spec.M Bits).run σ = .ok (⟨n, 0⟩, σ) := by
-  simp only [Asl.Int.slice]; rw [if_pos (by omega)]
+  simp only [Asl.Int.slice]; rw [ite_eq_left (by omega)]
   show Outcome.ok _ = _; congr 3 <;> simp
 
 theorem strIdx_run (σ : St) (h : Inv σ) (w : RegWidth) (pre : Bool) (imm9 : BitVec 9) (n : Nat)
@@ -341,14 +339,14 @@ theorem strIdxRest_bad (σ : St) (h : Inv σ) (w : RegWidth) (pre : Bool) (imm9 
   have hx := X_zr_run σ (zrField src) (w.bits : Int) (by cases w <;> decide) (Branch.zr_R σ hR src)
   simp only [Int.toNat_natCast] at hx
   cases pre
-  · simp only [accAddr, Bool.false_eq_true, if_false] at hm
+  · simp only [accAddr, Bool.false_eq_true, ite_false] at hm
     unfold strIdxRest
     rw [bind_run, slice0_run, Outcome.ok_bind', bind_run, hx, Outcome.ok_bind', bind_run]
     apply Outcome.Bad_bind_left
     cases w
     · exact mem_write_bad σ h 4 (by decide) _ a ha hp _ hm
     · exact mem_write_bad σ h 8 (by decide) _ a ha hp _ hm
-  · simp only [accAddr, if_true] at hm
+  · simp only [accAddr, ite_true] at hm
     unfold strIdxRest
     rw [bind_run, addressAdd_run σ h ⟨64, b⟩ _ a rfl ha.el, Outcome.ok_bind', bind_run, slice0_run,
       Outcome.ok_bind', bind_run, hx, Outcome.ok_bind', bind_run]
@@ -387,7 +385,7 @@ theorem kraken_ldr_idx [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base : 
         MachineData.setRegOrZr, StackFine, RegOrSp.base, exec_all, kaddrIdx, knew, BitVec.signed, BitVec.ofInt_toInt]
       rw [show (RegOrSp.SP : RegOrSp .W64) = RegOrSp.low .SP .W64 from rfl, getSP, sp_bne]
       by_cases ha : s.regs.SP.toBitVec.toNat % 16 = 0
-      · simp only [ha, decide_true, Bool.not_true, Bool.false_eq_true, if_false, true_implies, true_and]
+      · simp only [ha, decide_true, Bool.not_true, Bool.false_eq_true, ite_false, true_implies, true_and]
         rw [Kraken.Effects.All_require_read_access]
         split
         · rename_i i heq
@@ -443,7 +441,7 @@ theorem kraken_str_idx [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : 
         StackFine, RegOrSp.base, exec_all, kaddrIdx, knew, BitVec.signed, BitVec.ofInt_toInt]
       rw [show (RegOrSp.SP : RegOrSp .W64) = RegOrSp.low .SP .W64 from rfl, getSP, sp_bne]
       by_cases ha : s.regs.SP.toBitVec.toNat % 16 = 0
-      · simp only [ha, decide_true, Bool.not_true, Bool.false_eq_true, if_false, true_implies, true_and]
+      · simp only [ha, decide_true, Bool.not_true, Bool.false_eq_true, ite_false, true_implies, true_and]
         rw [Kraken.Effects.All_require_write_access]
         split
         · rename_i i heq
@@ -500,8 +498,8 @@ theorem accAddr_eq [Kraken.Labels] (s : MachineData) (pc : Int64) (σ : St) (hre
     accAddr (isPre ix) (baseVal σ (regField base).toNat) (BitVec.ofInt 9 (c.interp! p).toInt) =
       kaddrIdx s base c p ix := by
   cases ix
-  · simp only [accAddr, isPre, if_true, kaddrIdx]; exact knew_eq s pc σ hrel base c p hf
-  · simp only [accAddr, isPre, Bool.false_eq_true, if_false, kaddrIdx]; exact baseVal_eq s pc σ hrel base
+  · simp only [accAddr, isPre, ite_true, kaddrIdx]; exact knew_eq s pc σ hrel base c p hf
+  · simp only [accAddr, isPre, Bool.false_eq_true, ite_false, kaddrIdx]; exact baseVal_eq s pc σ hrel base
 
 theorem rel_wb (s : MachineData) (pc : Int64) (σ : St) (hrel : Rel ⟨s, pc⟩ σ) (base : RegOrSp .W64)
     (v : BitVec 64) :
@@ -511,9 +509,9 @@ theorem rel_wb (s : MachineData) (pc : Int64) (σ : St) (hrel : Rel ⟨s, pc⟩ 
     simp only [wbSt, setRegOrSp_getXReg]
     by_cases h31 : (regField base).toNat = 31
     · have hb := (regField_eq_31_iff base).mp h31
-      simp only [h31, if_true, hb, reduceCtorEq, if_false]
+      simp only [h31, ite_true, hb, reduceCtorEq, ite_false]
       exact hrel.gpr r
-    · simp only [h31, if_false, AddImm.St.setX']
+    · simp only [h31, ite_false, AddImm.St.setX']
       by_cases hd : base.base = .reg r
       · simp [hd, regField_eq_num base r hd, bits64]
       · have : ((r.num : Nat) : Int) ≠ ((regField base).toNat : Int) := by
@@ -540,7 +538,7 @@ theorem rel_wb (s : MachineData) (pc : Int64) (σ : St) (hrel : Rel ⟨s, pc⟩ 
 theorem wb_wr_comm (σ : St) (n t : Nat) (h : NoOverlap n t) (nb v : BitVec 64) :
     wbSt (MovWide.wr σ t v) n nb = MovWide.wr (wbSt σ n nb) t v := by
   unfold wbSt MovWide.wr AddImm.St.setX'
-  by_cases hn : n = 31 <;> by_cases ht : t = 31 <;> simp only [hn, ht, if_true, if_false]
+  by_cases hn : n = 31 <;> by_cases ht : t = 31 <;> simp only [hn, ht, ite_true, ite_false]
   have hnt : n ≠ t := by rcases h with h | h <;> omega
   congr 1
   funext j
@@ -869,7 +867,7 @@ theorem noOverlap_of {w} (b : RegOrSp .W64) (r : RegOrZr w) (h : sameReg b r = f
     cases hr : r.base with
     | XZR => have := XReg.num_lt x; simp only; omega
     | reg y =>
-      simp only [hb, hr, beq_eq_false_iff_ne, ne_eq] at h
+      simp only [hb, hr] at h
       simp only
       intro e
       have := XReg.num_inj.mp e
@@ -886,7 +884,7 @@ theorem ldr_idx_matches [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base :
     cases hf : simm9Fits (c.interp! p) with
     | false => cases ix <;> simp [encode, ldStIdxEnc, hf] at he
     | true => rfl
-  cases ix <;> simp only [encode, ldStIdxEnc, hf, if_true, List.mem_singleton] at he <;> subst he
+  cases ix <;> simp only [encode, ldStIdxEnc, hf, ite_true, List.mem_singleton] at he <;> subst he
   · exact ldr_idx_core w dst base c .Pre p _ _ hno hf (matches_idx w 1 _ 1 _ _ _ (.inl ⟨rfl, rfl, rfl⟩))
       (fun σ hσ => ldrPre_eq σ hσ w _ base dst hno)
   · exact ldr_idx_core w dst base c .Post p _ _ hno hf
@@ -903,7 +901,7 @@ theorem str_idx_matches [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base :
     cases hf : simm9Fits (c.interp! p) with
     | false => cases ix <;> simp [encode, ldStIdxEnc, hf] at he
     | true => rfl
-  cases ix <;> simp only [encode, ldStIdxEnc, hf, if_true, List.mem_singleton] at he <;> subst he
+  cases ix <;> simp only [encode, ldStIdxEnc, hf, ite_true, List.mem_singleton] at he <;> subst he
   · exact str_idx_core w src base c .Pre p _ _ hf
       (matches_idx w 0 _ 1 _ _ _ (.inr (.inr (.inl ⟨rfl, rfl, rfl⟩))))
       (fun σ hσ => strPre_eq σ hσ w _ base src hno)
@@ -924,12 +922,11 @@ theorem endOfDecode_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witne
   have hv : σ.PSTATE.EL.v.toNat = 0 := by rw [hel]; rfl
   have hnv : σ.PSTATE.nRW.v.toNat = 0 := by rw [hn]; rfl
   simp [EndOfDecode, IsFeatureImplemented, hf, witnessFeat, Undefined, UsingAArch32, HaveAArch32,
-    HaveAArch64, AArch64_Undefined, EL2Enabled, EL2Enabled_with, HaveEL, IsSecureBelowEL3,
-    SecureOnlyImplementation, ExceptionSyndrome, AArch64_TakeException, ThisInstrAddr, Asl.assert,
+    HaveAArch64, AArch64_Undefined, EL2Enabled, EL2Enabled_with, HaveEL, ExceptionSyndrome, AArch64_TakeException, ThisInstrAddr, Asl.assert,
     Asl.Bits.eq, Asl.Bits.lit, hel, hv, hnv, hpc]
   simp [«Zeros-1», Asl.arbBits, Asl.arbEnum, Outcome.All, IsUndefined, Spec.throwExn]
   simp only [Asl.Int.slice]
-  simp [Outcome.All, pure_run, StateT.run_pure]
+  simp [StateT.run_pure]
   intro x y
   split <;> exact ⟨_, rfl, rfl⟩
 
@@ -959,8 +956,7 @@ theorem ldrPre_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnessFea
       show ((⟨2, 3⟩ : Bits).UInt) = 3 from rfl, show (shl 8 2 : M Int) = pure 32 by rfl,
       show (shl 8 3 : M Int) = pure 64 by rfl, pure_bind]
     simp (config := { decide := true }) only [bind_run, SE9, Outcome.ok_bind', getThe_run,
-      ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.false_or, Bool.true_or, Bool.or_true,
-      ite_true, ite_false, Bool.false_eq_true]
+      ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.true_or, ite_true, ite_false]
     exact (Outcome.All_bind' _ _ _ _).mpr (Outcome.All_mono _ (fun _ h => h.elim) (fun _ h => h) hu')
 
 theorem ldrPost_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnessFeat)
@@ -989,8 +985,7 @@ theorem ldrPost_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnessFe
       show ((⟨2, 3⟩ : Bits).UInt) = 3 from rfl, show (shl 8 2 : M Int) = pure 32 by rfl,
       show (shl 8 3 : M Int) = pure 64 by rfl, pure_bind]
     simp (config := { decide := true }) only [bind_run, SE9, Outcome.ok_bind', getThe_run,
-      ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.false_or, Bool.true_or, Bool.or_true,
-      ite_true, ite_false, Bool.false_eq_true]
+      ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.true_or, ite_true, ite_false]
     exact (Outcome.All_bind' _ _ _ _).mpr (Outcome.All_mono _ (fun _ h => h.elim) (fun _ h => h) hu')
 
 theorem strPre_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnessFeat)
@@ -1019,8 +1014,7 @@ theorem strPre_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnessFea
       show ((⟨2, 3⟩ : Bits).UInt) = 3 from rfl, show (shl 8 2 : M Int) = pure 32 by rfl,
       show (shl 8 3 : M Int) = pure 64 by rfl, pure_bind]
     simp (config := { decide := true }) only [bind_run, SE9, Outcome.ok_bind', getThe_run,
-      ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.false_or, Bool.true_or, Bool.or_true,
-      ite_true, ite_false, Bool.false_eq_true]
+      ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.true_or, ite_true, ite_false]
     exact (Outcome.All_bind' _ _ _ _).mpr (Outcome.All_mono _ (fun _ h => h.elim) (fun _ h => h) hu')
 
 theorem strPost_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnessFeat)
@@ -1049,8 +1043,7 @@ theorem strPost_undef (σ : St) (hf : σ.oracle_IsFeatureImplemented = witnessFe
       show ((⟨2, 3⟩ : Bits).UInt) = 3 from rfl, show (shl 8 2 : M Int) = pure 32 by rfl,
       show (shl 8 3 : M Int) = pure 64 by rfl, pure_bind]
     simp (config := { decide := true }) only [bind_run, SE9, Outcome.ok_bind', getThe_run,
-      ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.false_or, Bool.true_or, Bool.or_true,
-      ite_true, ite_false, Bool.false_eq_true]
+      ConstrainUnpredictable, pure_run, hcu, Asl.assert, Bool.true_or, ite_true, ite_false]
     exact (Outcome.All_bind' _ _ _ _).mpr (Outcome.All_mono _ (fun _ h => h.elim) (fun _ h => h) hu')
 
 /-- An Undefined Instruction exception is not an end of the instruction with reason `Retired`. -/
@@ -1067,8 +1060,7 @@ theorem arm_exc (e : Enc) (σ : St) (hm : e.cls.encodings.any (·.matches e.word
     (hQ : ∀ x, Q x → x.1.retired = false := by exact undefined_not_retired) :
     (Arm.run e σ).All (fun _ => False) Q := by
   rw [arm_run_noEoi e σ (Outcome.NoRetired_of_All _ _ _ h hQ)]
-  simp only [stepNoEoi, hm, bind_run, ite_run, getThe_run, pure_run, Outcome.ok_bind', modifyThe_run,
-    Bool.not_true, Bool.false_eq_true, if_false]
+  simp only [stepNoEoi, hm, bind_run, ite_run, getThe_run, pure_run, Outcome.ok_bind', modifyThe_run]
   exact (Outcome.All_bind' _ _ _ _).mpr (Outcome.All_mono _ (fun _ h => h.elim) (fun _ h => h) h)
 
 theorem overlap_of {w} (b : RegOrSp .W64) (r : RegOrZr w) (h : sameReg b r = true) :
@@ -1105,7 +1097,7 @@ theorem ldr_idx_undef [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base : R
     cases hf : simm9Fits (c.interp! p) with
     | false => cases ix <;> simp [encode, ldStIdxEnc, hf] at he
     | true => rfl
-  cases ix <;> simp only [encode, ldStIdxEnc, hf, if_true, List.mem_singleton] at he <;> subst he
+  cases ix <;> simp only [encode, ldStIdxEnc, hf, ite_true, List.mem_singleton] at he <;> subst he
   · exact arm_exc _ σ (matches_idx w 1 _ 1 _ _ _ (.inl ⟨rfl, rfl, rfl⟩)) _
       (ldrPre_undef { σ with krakenBranched := false } hσ.feat hσ.el hσ.nrw hσ.pc hσ.ld w _ base dst h1 h2)
   · exact arm_exc _ σ (matches_idx w 1 _ 0 _ _ _ (.inr (.inl ⟨rfl, rfl, rfl⟩))) _
@@ -1120,7 +1112,7 @@ theorem str_idx_undef [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : R
     cases hf : simm9Fits (c.interp! p) with
     | false => cases ix <;> simp [encode, ldStIdxEnc, hf] at he
     | true => rfl
-  cases ix <;> simp only [encode, ldStIdxEnc, hf, if_true, List.mem_singleton] at he <;> subst he
+  cases ix <;> simp only [encode, ldStIdxEnc, hf, ite_true, List.mem_singleton] at he <;> subst he
   · exact arm_exc _ σ (matches_idx w 0 _ 1 _ _ _ (.inr (.inr (.inl ⟨rfl, rfl, rfl⟩)))) _
       (strPre_undef { σ with krakenBranched := false } hσ.feat hσ.el hσ.nrw hσ.pc hσ.st w _ base src h1 h2)
   · exact arm_exc _ σ (matches_idx w 0 _ 0 _ _ _ (.inr (.inr (.inr ⟨rfl, rfl, rfl⟩)))) _
@@ -1153,7 +1145,7 @@ theorem kaddrIdx_low [Kraken.Labels] (base : RegOrSp .W64) (c : ConstExpr) (p : 
     (kaddrIdx ({ regs := witRegs (idxV c p ix) } : MachineData) base c p ix).toNat + 16 ≤ 2 ^ 55 := by
   cases ix
   · have h := witAddr_low (c.interp! p).toInt 0 (by decide)
-    simp only [BitVec.ofNat_eq_ofNat, BitVec.add_zero] at h
+    simp only [BitVec.add_zero] at h
     simp only [kaddrIdx, knew, idxV, witRegs_get, BitVec.signed]
     rw [show (Index.Pre == Index.Post) = false from rfl, witV_add]; exact h
   · simp only [kaddrIdx, idxV, witRegs_get, show (Index.Post == Index.Post) = true from rfl, witV,

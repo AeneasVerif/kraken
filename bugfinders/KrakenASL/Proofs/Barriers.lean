@@ -42,7 +42,7 @@ theorem dmb_all (σ : St) (crm : BitVec 4) :
   simp only [Int.reduceSub, Int.reduceAdd]
   simp (disch := decide) only [slice_word]
   simp only [pure_bind, Bits.slice, DataMemoryBarrier, Int.reduceToNat]
-  rw [if_pos (by decide), pure_bind]
+  rw [ite_eq_left (by decide), pure_bind]
   generalize BitVec.setWidth 2 _ = x
   have hx : x = 0 ∨ x = 1 ∨ x = 2 ∨ x = 3 := by bv_omega
   rcases hx with rfl | rfl | rfl | rfl <;> simp [Bits.eq, Bits.lit]
@@ -148,7 +148,7 @@ theorem arm_retired (e : Enc) (σ : St) (hm : e.cls.encodings.any (·.matches e.
     (h : ∀ σ', (e.cls.run ⟨32, e.word⟩).run σ' = .exc (retired, σ')) :
     Arm.run e σ = .ok ((), Branch.fallPost σ) := by
   simp only [Arm.run, step, hm, bind_run, ite_run, getThe_run, pure_run, Outcome.ok_bind',
-    modifyThe_run, if_true]
+    modifyThe_run, ite_true]
   show ((Asl.tryCatchExn _ completeRetired).run _).bind _ = _
   rw [tryCatchExn_run, h]
   rfl
@@ -189,7 +189,7 @@ theorem nop_matches [Kraken.Labels] (w : RegWidth) (p : Std.Rco Int64) (e : Enc)
     (he : e ∈ encode ⟨w, .NOP⟩ (·.interp! p)) :
     SoundForAnyPC ⟨w, .NOP⟩ e p ∧ CompleteForAnyPC ⟨w, .NOP⟩ e p := by
   simp only [encode, encodeRegN, encodePrfm, encodePair, encodeBarrier, List.mem_cons,
-    List.mem_singleton, List.not_mem_nil, or_false] at he
+    List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl
   · exact fall_matches _ p _ (kraken_nop w · p) arm_nop
   · exact fall_matches _ p _ (kraken_nop w · p) arm_hint_nop

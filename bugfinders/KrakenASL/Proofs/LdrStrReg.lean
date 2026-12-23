@@ -105,9 +105,9 @@ theorem ldr_eq (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel : Rel
       show (shl 8 3 : M Int) = pure 64 by rfl, pure_bind, beq_self_eq_true, ite_true,
       show ((32 : Int) == 64) = false by rfl, Bool.false_eq_true, ite_false] at *
     simp only [bind_run, hE, Outcome.ok_bind', getThe_run, hel,
-      show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, Nat.reducePow, hsft]
+      show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, hsft]
     congr 1; funext q
-    simp only [hbeq, decide_eq_true_eq, LdrStrIdx.withBase, bind_assoc]
+    simp only [hbeq, decide_eq_true_eq, LdrStrIdx.withBase]
     delta ldrRest
     split <;> rfl
 
@@ -141,12 +141,11 @@ theorem str_eq (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel : Rel
   cases w <;>
   · simp only [MemWidth.sizeField, show ((⟨2, 2⟩ : Bits).UInt) = 2 from rfl,
       show ((⟨2, 3⟩ : Bits).UInt) = 3 from rfl, show (shl 8 2 : M Int) = pure 32 by rfl,
-      show (shl 8 3 : M Int) = pure 64 by rfl, pure_bind, beq_self_eq_true, ite_true,
-      show ((32 : Int) == 64) = false by rfl, Bool.false_eq_true, ite_false] at *
+      show (shl 8 3 : M Int) = pure 64 by rfl, pure_bind] at *
     simp only [bind_run, hE, Outcome.ok_bind', getThe_run, hel,
-      show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, Nat.reducePow, hsft]
+      show (!(Bits.eq ⟨2, 0⟩ (Bits.lit 2 0))) = false from rfl, hsft]
     congr 1; funext q
-    simp only [hbeq, decide_eq_true_eq, LdrStrIdx.withBase, bind_assoc]
+    simp only [hbeq, decide_eq_true_eq, LdrStrIdx.withBase]
     delta strRest
     split <;> rfl
 

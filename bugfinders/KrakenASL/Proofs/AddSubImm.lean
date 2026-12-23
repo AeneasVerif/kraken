@@ -238,7 +238,7 @@ theorem subs_cls (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel : R
   obtain ⟨s1, s2, s3, s4⟩ := nzcv_slices
     (StatusFlags.subs (s.regs.getRegOrSp src1 - immOf w sh imm12) (s.regs.getRegOrSp src1) (immOf w sh imm12))
   unfold instr_subs_addsub_imm
-  simp only [bind_run, pure_run, Outcome.ok_bind']
+  simp only [bind_run]
   simp only [Int.reduceSub, Int.reduceAdd]
   simp (disch := decide) only [slice_word]
   simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, f7, pure_run, Outcome.ok_bind']
@@ -246,7 +246,7 @@ theorem subs_cls (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel : R
   have hd : ({ w := 5, v := zrField dst } : Bits).UInt = ((zrField dst).toNat : Int) := rfl
   have hz : («Zeros-1» 12 : M Bits) = pure ⟨12, 0⟩ := rfl
   rw [hu, hd, shl_sf]
-  simp only [pure_run, Outcome.ok_bind', bind_run, hz]
+  simp only [pure_run, Outcome.ok_bind', hz]
   obtain ⟨r, wr⟩ := src1
   cases r with
   | reg x =>
@@ -280,7 +280,7 @@ theorem adds_cls (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel : R
   obtain ⟨s1, s2, s3, s4⟩ := nzcv_slices
     (StatusFlags.adds (s.regs.getRegOrSp src1 + immOf w sh imm12) (s.regs.getRegOrSp src1) (immOf w sh imm12))
   unfold instr_adds_addsub_imm
-  simp only [bind_run, pure_run, Outcome.ok_bind']
+  simp only [bind_run]
   simp only [Int.reduceSub, Int.reduceAdd]
   simp (disch := decide) only [slice_word]
   simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, f7, pure_run, Outcome.ok_bind']
@@ -288,7 +288,7 @@ theorem adds_cls (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel : R
   have hd : ({ w := 5, v := zrField dst } : Bits).UInt = ((zrField dst).toNat : Int) := rfl
   have hz : («Zeros-1» 12 : M Bits) = pure ⟨12, 0⟩ := rfl
   rw [hu, hd, shl_sf]
-  simp only [pure_run, Outcome.ok_bind', bind_run, hz]
+  simp only [pure_run, Outcome.ok_bind', hz]
   obtain ⟨r, wr⟩ := src1
   cases r with
   | reg x =>
@@ -346,7 +346,7 @@ theorem sub_cls (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel : Re
   have hpos : 0 < w.bits := by cases w <;> decide
   have hspx := spx_run σ h dst (s.regs.getRegOrSp src1 - immOf w sh imm12)
   unfold instr_sub_addsub_imm
-  simp only [bind_run, pure_run, Outcome.ok_bind']
+  simp only [bind_run]
   simp only [Int.reduceSub, Int.reduceAdd]
   simp (disch := decide) only [slice_word]
   simp only [Int.reduceToNat, f1, f2, f3, f4, f5, f6, f7, pure_run, Outcome.ok_bind']
@@ -354,7 +354,7 @@ theorem sub_cls (σ : St) (h : Inv σ) (s : MachineData) (pc : Int64) (hrel : Re
   have hd : ({ w := 5, v := regField dst } : Bits).UInt = ((regField dst).toNat : Int) := rfl
   have hz : («Zeros-1» 12 : M Bits) = pure ⟨12, 0⟩ := rfl
   rw [hu, hd, shl_sf]
-  simp only [pure_run, Outcome.ok_bind', bind_run, hz]
+  simp only [pure_run, Outcome.ok_bind', hz]
   obtain ⟨r, wr⟩ := src1
   cases r with
   | reg x =>
@@ -432,7 +432,7 @@ theorem arm_flags (e : Enc) (σ : St) (rd : Nat) (v : BitVec 64) (f : StatusFlag
   rw [arm_run_of e σ _ hm h]
   have : (flagsPost (xzrPost { σ with krakenBranched := false } rd v) f).krakenBranched = false := by
     unfold flagsPost xzrPost; split <;> rfl
-  rw [if_neg (by rw [this]; exact Bool.false_ne_true)]; rfl
+  rw [ite_eq_right (by rw [this]; exact Bool.false_ne_true)]; rfl
 
 theorem flagsFinal_fixed (σ : St) (rd : Nat) (v : BitVec 64) (f : StatusFlags) :
     (flagsFinal σ rd v f).fixed = σ.fixed := by
@@ -459,9 +459,9 @@ theorem rel_flags {w} (s : MachineData) (pc pc' : Int64) (σ : St) (hrel : Rel �
     simp only [flagsFinal_R, setRegOrZr_getXReg]
     by_cases h31 : (zrField dst).toNat = 31
     · have hb := (zrField_eq_31_iff dst).mp h31
-      simp only [h31, if_true, hb, reduceCtorEq, if_false]
+      simp only [h31, ite_true, hb, reduceCtorEq, ite_false]
       exact hrel.gpr r
-    · simp only [h31, if_false]
+    · simp only [h31, ite_false]
       by_cases hd : dst.base = .reg r
       · simp [hd, zrField_eq_num dst r hd, bits64]
       · have : ((r.num : Nat) : Int) ≠ ((zrField dst).toNat : Int) := by
@@ -619,7 +619,7 @@ theorem arm_sub (e : Enc) (σ : St) (rd : Nat) (v : BitVec 64)
   rw [arm_run_of e σ _ hm h]
   have : (spxPost { σ with krakenBranched := false } rd v).krakenBranched = false := by
     unfold spxPost; split <;> rfl
-  rw [if_neg (by rw [this]; exact Bool.false_ne_true)]
+  rw [ite_eq_right (by rw [this]; exact Bool.false_ne_true)]
   unfold spxPost AddImm.addPost; split <;> rfl
 
 theorem sub_matches [Kraken.Labels] (w : RegWidth) (dst src1 : RegOrSp w) (c : ConstExpr)
