@@ -937,6 +937,13 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2DriverWpRo
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2DriverWpTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2DriverWpTopBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2DriverWpWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsHeader
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage1
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage12
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage12Witness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage1Loop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage1Walk
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitNb5
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitNb5Env
