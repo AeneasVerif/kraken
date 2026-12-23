@@ -11,7 +11,8 @@ open Kraken.AArch64
 This file is trusted, and is meant to be read. It states the headline theorems of `KrakenASL`
 (`bugfinders/KrakenASL/Statement.lean`, "How the pieces are named") with `sorry` in place of the
 proofs, together with the two theorems that say what the headline leaves out: every instruction is
-in the encoder's scope or in the ledger `Instr.knownGap`, and nothing is in both. It imports only
+in the encoder's scope or in the ledger `Instr.knownGap`, and nothing is in both; and the two that
+say which shapes in scope have no encoding at any placement (`Instr.deadShape`). It imports only
 what these statements need: `KrakenASL.Statement` and, through it, Kraken's semantics, the
 generated model of Arm's spec and the encoder, and `KrakenASL.Scope`, the ledger
 (`bugfinders/KrakenASL/TRUST.md` lists them). No proof file is imported.
@@ -96,6 +97,25 @@ public theorem scope_total (i : Instr) : i.inScope = true ∨ i.knownGap = true 
 
 /-- The ledger lists nothing that is in scope, so it is exactly what the headline leaves out. -/
 public theorem knownGap_not_inScope (i : Instr) (h : i.knownGap = true) : i.inScope = false := by
+  sorry
+
+/-- Inside the scope, the headline is also vacuous for a shape the encoder rejects at every
+placement. `Instr.deadShape` (`Scope.lean`) lists those shapes with a reason each, and this
+theorem proves that each has no encoding under the headline's valuation, whatever the labels and
+wherever the instruction is. Proved in `bugfinders/KrakenASL/Proofs/Scope.lean`. -/
+public theorem deadShape_not_encodable (i : Instr) (h : i.deadShape = true) :
+    ∀ (_ : Kraken.Labels) (p : Std.Rco Int64), p.upper = p.lower + 4 →
+      i.isEncodable (·.interp! p) = false := by
+  sorry
+
+/-- The converse, for an instruction whose constants are all literals (`Instr.literalOnly`): a
+shape in scope that is not dead has an encoding at every placement, whatever the labels, so the
+headline says something about it. A constant that mentions a label or `.` is never called dead,
+and this theorem says nothing about it (`Scope.lean`, "Dead shapes": `l - l + 4096`). -/
+public theorem encodable_of_not_deadShape (i : Instr) (hs : i.inScope = true)
+    (hl : i.literalOnly = true) (h : i.deadShape = false) :
+    ∀ (_ : Kraken.Labels) (p : Std.Rco Int64), p.upper = p.lower + 4 →
+      i.isEncodable (·.interp! p) = true := by
   sorry
 
 end KrakenASL

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The scope ledger has no catch-all arm.
 
-`Scope.lean` lists what the headline leaves out (`Instr.knownGap`). It names every `Operation`
+`Scope.lean` lists what the headline leaves out (`Instr.knownGap`), and the shapes in scope that
+have no encoding (`Instr.deadShape`, with `Instr.literalOnly`). It names every `Operation`
 constructor, and splits every operand `Instr.inScope` looks inside into all of its constructors, so
 that a new Kraken constructor breaks the build there instead of falling silently into an arm that
 says "no gap". A catch-all arm (`| _ => false`, `| i => ...`, `| _, _ => ...`) would undo that.
@@ -85,8 +86,9 @@ def main():
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
     text = Path(args.file).read_text()
-    if "def _root_.Kraken.AArch64.Instr.knownGap" not in text:
-        sys.exit(f"{args.file}: no Instr.knownGap")
+    for name in ("knownGap", "deadShape", "literalOnly"):
+        if f"def _root_.Kraken.AArch64.Instr.{name}" not in text:
+            sys.exit(f"{args.file}: no Instr.{name}")
     bad = catch_alls(text)
     for n, arm in bad:
         print(f"{args.file}:{n}: catch-all arm: {arm}")

@@ -142,6 +142,12 @@ the constant in a pool) and stays out of scope, for `LDR` and `LDRSW` alike.
 
 ### Assembler forms with no encoding
 
+`Instr.deadShape` (`Scope.lean`, "Dead shapes") lists the shapes in scope that have no encoding at
+any placement, with a reason each: `deadShape_not_encodable` proves that each has none, and
+`encodable_of_not_deadShape` that every other shape in scope whose constants are literals has one.
+A constant that mentions a label or `.` is never called dead (`l - l + 4096` is 4096 under every
+labelling, but `deadShape` does not evaluate it), so for those the assemblers are the check.
+
 The headline holds vacuously for these; they are about coverage, not soundness. An add/subtract
 immediate of 4096 or more without an explicit `LSL #12`, or a negative one, which GNU as and clang
 rewrite (to the shifted form, or to the opposite operation); move-wide, `ADR` and `ADRP` operands

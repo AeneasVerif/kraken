@@ -15,7 +15,8 @@ The build fails if a headline theorem depends on anything beyond Lean's standard
 (`kraken_matches_asl`, which assembles every per-instruction theorem, and its unfoldings
 `kraken_sound` and `kraken_complete`; `scope_encoded`, `decode_covered`, `decode_unique_of_ne_nop`,
 `witness_ok`, `witness_tbi_ok`, `unpredictable_justified`, `unpredictable_unsound`), the scope
-ledger (`scope_total`, `knownGap_not_inScope`), the coverage witnesses (`witnesses_ok`), the
+ledger (`scope_total`, `knownGap_not_inScope`), the dead shapes (`deadShape_not_encodable`,
+`encodable_of_not_deadShape`), the coverage witnesses (`witnesses_ok`), the
 register-family theorem (`sctlr_elx_inv`, `ASL_FINDINGS.md`, finding 3), the recursion-limit
 theorems (`unroll_indep`, `with_indep`, `ELUsingAArch32_rec_ge`, findings 9 and 22), and that the
 encoder's shift helpers kept their meaning (`memShiftS_eq_wild`, `narrowShiftS_eq_wild`).
@@ -94,6 +95,18 @@ info: 'KrakenASL.knownGap_not_inScope' depends on axioms: [propext, Classical.ch
 -/
 #guard_msgs in
 #print axioms KrakenASL.knownGap_not_inScope
+
+/--
+info: 'KrakenASL.deadShape_not_encodable' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms KrakenASL.deadShape_not_encodable
+
+/--
+info: 'KrakenASL.encodable_of_not_deadShape' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms KrakenASL.encodable_of_not_deadShape
 
 /--
 info: 'KrakenASL.witnesses_ok' depends on axioms: [propext, Classical.choice, Quot.sound]

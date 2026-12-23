@@ -101,7 +101,9 @@ headline covers every instruction outside `Instr.knownGap` and `Instr.excluded`,
 its constants that an assembler accepts. Which values those are (`Instr.isEncodable`) is not
 proved: it is checked against GNU as and clang by `translate/check-encodings.py`, which fails on an
 instruction an assembler accepts and the encoder rejects unless it falls in a named category
-(`RATCHET.md`, "Assembler forms with no encoding").
+(`RATCHET.md`, "Assembler forms with no encoding"). Which shapes in scope it rejects at every
+placement is proved, for literal constants: `Instr.deadShape` (`Scope.lean`) lists them with a
+reason each, and `deadShape_not_encodable` and `encodable_of_not_deadShape` prove the list exact.
 
 ### Assumptions at a glance
 

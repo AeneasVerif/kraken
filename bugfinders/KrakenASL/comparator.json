@@ -12,7 +12,9 @@
     "KrakenASL.witness_tbi_ok",
     "KrakenASL.unpredictable_justified",
     "KrakenASL.scope_total",
-    "KrakenASL.knownGap_not_inScope"
+    "KrakenASL.knownGap_not_inScope",
+    "KrakenASL.deadShape_not_encodable",
+    "KrakenASL.encodable_of_not_deadShape"
   ],
   "permitted_axioms": [
     "propext",
