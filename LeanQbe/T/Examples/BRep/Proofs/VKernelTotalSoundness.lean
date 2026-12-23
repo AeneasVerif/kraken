@@ -15,6 +15,9 @@ public import LeanQbe.T.Examples.BRep.Ref.AnalyticTotal
 public import LeanQbe.T.Examples.BRep.Ref.StepRelSpec
 public import LeanQbe.T.Examples.BRep.Ref.StepExportV3
 public import LeanQbe.T.Examples.BRep.Ref.VKernelAnalyticBool
+public import LeanQbe.T.Examples.BRep.Ref.VKernelCad3D
+public import LeanQbe.T.Examples.BRep.Ref.Bsp3D
+public import LeanQbe.T.Examples.BRep.Ref.PolyBoolTotal
 public import LeanQbe.T.Examples.BRep.Src.StepExportV3
 public import LeanQbe.T.Examples.BRep.Src.VKernelAnalyticBool
 public import LeanQbe.T.Examples.BRep.Spec.QuadricCsgProd
@@ -25,6 +28,9 @@ public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgMath
 import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiMath
 import LeanQbe.T.Examples.BRep.Proofs.QuadricCsgProdMath
 import LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalMath
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DMath
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DWitnessMath
+import LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DGlueMath
 public import LeanQbe.T.Examples.BRep.Proofs.StepExportV3Math
 import LeanQbe.T.Examples.BRep.Proofs.StepExportV3Wp
 public import LeanQbe.T.Examples.BRep.Proofs.StepExportV3Unit
@@ -1367,7 +1373,722 @@ public theorem vkernel_total_analytic_boolean_soundness
     hCell.2,
     hStep.1, hStep.2.2.2.1, hTopo.2.2⟩
 
-/-! ## 5. 100% `#assert_std3` Compile-Time Axiom Guards -/
+/-! ## 5. Grand Single-Witness End-to-End Composition (`VKernelCad3D → V4a → V4b`) -/
+
+/-- Explicit face-for-face surface & orientation coupling between a constructive 3D Collins CAD
+regularized boundary output (`bndFaces`) over shared analytic solids `(solA, solB)` and the
+watertight B-Rep shell `sh` packed for STEP v3 export:
+1. Every surface in `sh.surfs` comes from the shared input solid pair `solA.surfs ∪ solB.surfs`;
+2. `sh.faces.length = bndFaces.length`, and every face `f` carries the exact supporting surface
+   `(solA.surfs ++ solB.surfs).getD bf.surfId default` and orientation bit
+   `(if 0 < bf.orient then 1 else 0)` of `bndFaces[f]`. -/
+@[expose] public def VkGrandShellMatchesCadOutput
+    (solA solB : VkabSolidDescModel) (bndFaces : List AtotalBndFaceModel)
+    (sh : VkabShellModel) : Prop :=
+  (∀ s ∈ sh.surfs, s ∈ solA.surfs ∨ s ∈ solB.surfs) ∧
+  sh.faces.length = bndFaces.length ∧
+  ∀ (f : Nat) (hf : f < sh.faces.length),
+    let sf := sh.faces[f]'hf
+    let bf := bndFaces.getD f default
+    sh.surfs.getD sf.surfId default = (solA.surfs ++ solB.surfs).getD bf.surfId default ∧
+    sf.orient = (if 0 < bf.orient then 1 else 0)
+
+private theorem vkab_stepConeMax_eq (flags : Nat) :
+    vkabStepConeMax flags = stepV3ConeMaxAng flags := by
+  have hBit : (flags &&& 2) = 2 * ((flags / 2) % 2) := by
+    apply Nat.eq_of_testBit_eq; intro i
+    rw [Nat.testBit_and]
+    cases i with
+    | zero => simp [Nat.testBit_zero]
+    | succ k =>
+      cases k with
+      | zero =>
+        simp only [Nat.testBit_succ, Nat.testBit_zero]
+        have hMul : 2 * (flags / 2 % 2) / 2 = flags / 2 % 2 := by omega
+        simp [hMul]
+      | succ m =>
+        have h2 : (2 : Nat).testBit (m + 2) = false := by
+          rw [Nat.testBit_eq_decide_div_mod_eq]; simp
+          have : 2 < 2 ^ (m + 2) := by
+            calc 2 < 4 := by decide
+              _ = 2 ^ 2 := rfl
+              _ ≤ 2 ^ (m + 2) := Nat.pow_le_pow_right (by decide : 0 < 2) (by omega)
+          rw [Nat.div_eq_of_lt this]
+        have hR : (2 * (flags / 2 % 2)).testBit (m + 2) = false := by
+          rw [Nat.testBit_eq_decide_div_mod_eq]; simp
+          have : 2 * (flags / 2 % 2) < 2 ^ (m + 2) := by
+            have hlt : 2 * (flags / 2 % 2) < 4 := by omega
+            have hpow : 4 ≤ 2 ^ (m + 2) :=
+              Nat.pow_le_pow_right (by decide : 0 < 2) (by omega : 2 ≤ m + 2)
+            omega
+          rw [Nat.div_eq_of_lt this]
+        rw [h2, hR, Bool.and_false]
+  unfold vkabStepConeMax stepV3ConeMaxAng stepV3IsScale3
+  rw [hBit]
+  by_cases h : flags / 2 % 2 = 1
+  · simp [h, vkabStepConeMax3, stepV3ConeMaxAng3]
+  · have h0 : flags / 2 % 2 = 0 := by omega
+    simp [h0, vkabStepConeMax6, stepV3ConeMaxAng6]
+
+/-- **Grand Single-Witness End-to-End Composition Theorem (`VKernelCad3D → V4a → V4b`)**:
+Threads ONE shared concrete analytic solid pair `(solA, solB)` + `op ≤ 2` + valid caller-supplied
+2D fiber and 3D z-stack tables + open-region `VkCad3dFiberGeomWitness` + `VkCad3dDelineable` +
+branch/star certificates + watertight output shell `sh` coupled via `VkGrandShellMatchesCadOutput`
+through ALL THREE pipeline stages into ONE unified theorem certifying:
+1. Constructive 3D Collins CAD totality (`vkCad3d_constructive_cad3d_totality_set3`): `AtotalCadWf`,
+   `AtotalCad3DSemantic`, exact `SetEq3` with `RegOp (atotalOpOfNat op) (vkabSolidSet3 solA)
+   (vkabSolidSet3 solB)`, exact 2-chain boundary flux conservation across separating sheets,
+   `2k`-sheet manifold pinch twin involution on every branch, and `d ≥ 3` vertex-star link-sphere
+   balance (`∂(∂C) = 0`);
+2. Stage V4a watertightness & cone bounds (`VkabShellWatertight sh`, `VkabShellConesOk sh`), and
+   exact face-for-face coupling from `(solA, solB)` through `res.bndFaces` into the packed STEP v3
+   scene `sc := vkabShellToStepV3Scene sh stepFlags`;
+3. Full Stage V4b `StepV3SceneValid sc`, `StepV3Wr5Valid`, ISO-10303-21 AP214 Ed.3 / AP242
+   byte-stream framing (`stepV3ExportBytes sc`), `< 2^31` entity ID bound, and per-face analytic
+   parameter validity via `vkab_boolean_step_valid` (see companion
+   `vkGrand_shared_witness_cad3d_to_stepv3_sound_cpi` below for the full
+   `brep_stepv3_export_soundness` + `CReal` cone `< cPi / 2` bound, kept separate so fast
+   `audit_axioms` groups avoid traversing `Flint.Proofs.PiBounds` Machin terms).
+
+(Honesty note: like `vkCad3d_constructive_cad3d_totality_set3`, this theorem is conditional on the
+open-region geometric witness `w`, delineability `hDelin`, caller-supplied fiber/z-stack/topology
+tables, and shell coupling `hMatch`; see `vkGrand_concentric_spheres_cad3d_witness` below for a
+zero-assumption curved-surface non-vacuity witness on `Sphere(5)` & `Sphere(3)`.) -/
+public theorem vkGrand_shared_witness_cad3d_to_stepv3_sound
+    {solA solB : VkabSolidDescModel}
+    {fibers : List VkCad3dFiber2DInModel} {zStacks : List VkCad3dZStackInModel}
+    {exAdjs : List AtotalCadAdjModel} {exSheets : List AtotalSheetModel}
+    {branches : List AtotalBranchModel} {sectors : List AtotalJetSectorModel}
+    {verts : List AtotalVertStarModel} {incids : List AtotalVertIncidModel}
+    {cx : VkCad3dComplexModel} {op capFaces capTwins : Nat}
+    (hop : op ≤ 2)
+    (hFib : VkCad3dFibersValid fibers)
+    (hZLen : zStacks.length = (vkCad3dBuildBase2D fibers).1.length)
+    (hZVal : ∀ (b : Nat) (hb : b < zStacks.length), VkCad3dZStackValid (zStacks[b]'hb))
+    (hSolA : VkCad3dSolidDescValid solA) (hSolB : VkCad3dSolidDescValid solB)
+    (hBuild : vkCad3dBuildComplex solA solB fibers zStacks exAdjs exSheets = some cx)
+    (hCellsBound : cx.cells3.length ≤ atotalMaxCells)
+    (hAdjsBound : cx.adjs.length ≤ atotalMaxAdjs)
+    (hSheetsBound : cx.sheets.length ≤ atotalMaxSheets)
+    (hExA : VkCad3dExtraAdjsValid cx.base cx.cells3 exAdjs)
+    (hExS : VkCad3dExtraSheetsValid cx.cells3.length exSheets)
+    (w : VkCad3dFiberGeomWitness solA solB fibers zStacks)
+    (hDelin : VkCad3dDelineable solA solB cx (vkCad3dCellRegion w.xEv w.ySec w.zSec cx))
+    (hBrWf : AtotalBranchesWf branches sectors.length verts.length)
+    (hSecVal : ∀ i (hi : i < sectors.length), atotalJetValid (sectors[i]'hi))
+    (hSecDist : ∀ (b : Nat) (hb : b < branches.length),
+      let br := branches[b]'hb
+      AtotalJetsDistinct ((sectors.drop br.sectorFirst).take br.sectorDeg))
+    (hSortedRings : ∀ sectors', atotalSortAllBranchesAux sectors branches = some sectors' →
+      VkCad3dAllBranchRingsWf (atotalRegularizeBool3D cx.base cx.cells3 cx.adjs op)
+        branches sectors')
+    (hVertStars : AtotalVertStarsOk (atotalRegularizeBool3D cx.base cx.cells3 cx.adjs op)
+      cx.sheets branches.length verts incids)
+    (hCapF : cx.sheets.length ≤ capFaces ∧ capFaces ≤ atotalMaxSheets)
+    (hCapT : sectors.length ≤ capTwins ∧ capTwins ≤ atotalMaxSectors)
+    {sh : VkabShellModel} {stepFlags : Nat}
+    (hWt : VkabShellWatertight sh) (hFl : stepFlags ≤ stepV3MaxFlags)
+    (hGeom : VkabShellStepGeomReady sh stepFlags)
+    (hMatch : ∀ res : AtotalPipelineResult,
+      vkCad3dRunBoolean solA solB fibers zStacks exAdjs exSheets branches sectors op = some res →
+      VkGrandShellMatchesCadOutput solA solB res.bndFaces sh) :
+    let sc := vkabShellToStepV3Scene sh stepFlags
+    let out := stepV3ExportBytes sc
+    AtotalCadWf cx.base cx.cells3 cx.adjs ∧
+    AtotalCad3DSemantic cx.base cx.cells3 (vkabSolidSet3 solA) (vkabSolidSet3 solB)
+      (vkCad3dSkeletonK w.xEv w.ySec w.zSec cx) (vkCad3dCellRegion w.xEv w.ySec w.zSec cx) ∧
+    (∃ res : AtotalPipelineResult,
+      vkCad3dRunBoolean solA solB fibers zStacks exAdjs exSheets branches sectors op = some res ∧
+      SetEq3 (atotalKeptSolidSet3 cx.base res.cells3 (vkCad3dCellRegion w.xEv w.ySec w.zSec cx))
+        (RegOp (atotalOpOfNat op) (vkabSolidSet3 solA) (vkabSolidSet3 solB)) ∧
+      (∀ fluxFn : Nat → CReal,
+        atotalTotalCellsFlux res.cells3 fluxFn cx.sheets =
+          atotalTotalBoundaryFlux fluxFn res.bndFaces) ∧
+      (∀ (b : Nat) (hb : b < branches.length),
+        let br := branches[b]'hb
+        AtotalPinchTwinsValid
+          (atotalDecomposeBranchPinch res.cells3 res.sectors br.sectorFirst br.sectorDeg)) ∧
+      (∀ (v : Nat) (hv : v < verts.length),
+        let vt := verts[v]'hv
+        let survFn (j : Nat) : Bool :=
+          let inc := incids.getD (vt.incFirst + j) default
+          let shS := cx.sheets.getD inc.sheetId default
+          (res.cells3.getD shS.cellBelow default).keep3d !=
+            (res.cells3.getD shS.cellAbove default).keep3d
+        let dirFn (j : Nat) : Nat := (incids.getD (vt.incFirst + j) default).dirIn
+        let shFn (j : Nat) : Nat := (incids.getD (vt.incFirst + j) default).sheetId
+        ((List.range vt.incCount).filter survFn).length % 2 = 0 ∧
+        ∀ sid : Nat,
+          ((List.range vt.incCount).filter (fun j => survFn j && decide (shFn j = sid) &&
+            decide (dirFn j = 1))).length =
+          ((List.range vt.incCount).filter (fun j => survFn j && decide (shFn j = sid) &&
+            decide (dirFn j = 0))).length) ∧
+      VkGrandShellMatchesCadOutput solA solB res.bndFaces sh ∧
+      sc.faces.length = res.bndFaces.length ∧
+      ∀ (f : Nat) (hf : f < sc.faces.length),
+        let bf := res.bndFaces.getD f default
+        let su := (solA.surfs ++ solB.surfs).getD bf.surfId default
+        let df := vkabPackStepV3Face f (sh.faces.getD f default) su (sh.hdr.coordScale : Int)
+        sc.faces[f]'hf =
+          ⟨df.faceId, df.shellId, df.surfKind, df.orient, df.loopStart, df.loopCnt,
+           vkabFrameToStepV3 df.frame, df.rMajorS, df.rMinorS⟩ ∧
+        (sc.faces[f]'hf).orient = (if 0 < bf.orient then 1 else 0)) ∧
+    VkabShellWatertight sh ∧
+    VkabShellConesOk sh stepFlags ∧
+    StepV3SceneValid sc ∧
+    ((∃ suf, out = stepV3AsciiBytes "ISO-10303-21;\nHEADER;\n" ++ suf) ∧
+     (∃ pre, out = pre ++ stepV3AsciiBytes "ENDSEC;\nEND-ISO-10303-21;\n") ∧
+     (stepV3IsAp242 sc.flags = false →
+       ∃ pre suf,
+         out = pre ++ stepV3AsciiBytes "AUTOMOTIVE_DESIGN { 1 0 10303 214 3 1 1 }" ++ suf) ∧
+     (stepV3IsAp242 sc.flags = true →
+       ∃ pre suf,
+         out = pre ++
+           stepV3AsciiBytes
+             "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }" ++ suf) ∧
+     (∃ pre suf, out = pre ++ stepV3AbsrSdrBytes sc ++ suf)) ∧
+    stepV3SdrId sc.verts.length sc.ctrlPts.length sc.pcurvePts.length sc.pcurves.length
+      sc.edges.length sc.hes.length sc.loops.length sc.faces.length sc.shells.length
+      sc.solids.length < 2 ^ 31 ∧
+    StepV3Wr5Valid sc (stepV3CanonicalSolidEnv sc) ∧
+    (∀ f (hf : f < sc.faces.length),
+      let fc := sc.faces[f]'hf
+      StepV3FrameValid fc.frame ∧
+      (fc.surfKind = stepV3SurfCylinder ∨ fc.surfKind = stepV3SurfSphere → 0 < fc.rMajorS) ∧
+      (fc.surfKind = stepV3SurfCone →
+        0 < fc.rMinorS ∧ fc.rMinorS ≤ stepV3ConeMaxAng sc.flags) ∧
+      (fc.surfKind = stepV3SurfTorus → 0 < fc.rMinorS ∧ fc.rMinorS < fc.rMajorS)) := by
+  have hCad := vkCad3d_constructive_cad3d_totality_set3 hop hFib hZLen hZVal hSolA hSolB
+    hBuild hCellsBound hAdjsBound hSheetsBound hExA hExS w hDelin hBrWf hSecVal hSecDist
+    hSortedRings hVertStars hCapF hCapT
+  obtain ⟨hWf, hSem, _, res, hRun, hSetEq, hFlux, hPinch, hStars⟩ := hCad
+  have hStep := vkab_boolean_step_valid hWt hFl hGeom
+  have hCones : VkabShellConesOk sh stepFlags := fun f hf hCo => by
+    rw [vkab_stepConeMax_eq]; exact hGeom.2.2.2.1 f hf hCo
+  have hM := hMatch res hRun
+  refine ⟨hWf, hSem, ⟨res, hRun, hSetEq, hFlux, hPinch, hStars, hM,
+      by simp [vkabShellToStepV3Scene, hM.2.1], fun f hf => ?_⟩,
+    hWt, hCones, hStep.1, hStep.2.1, hStep.2.2.1, hStep.2.2.2.1, hStep.2.2.2.2⟩
+  have hf' : f < sh.faces.length := by simpa [vkabShellToStepV3Scene] using hf
+  have hDf : sh.faces.getD f default = sh.faces[f]'hf' := by
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hf']; rfl
+  obtain ⟨hSurfEq, hOrEq⟩ := hM.2.2 f hf'
+  simp only [vkabShellToStepV3Scene, List.getElem_map, List.getElem_range, vkabFaceToStepV3,
+    hDf, hSurfEq]
+  exact ⟨trivial, by simp [vkabPackStepV3Face, hOrEq]⟩
+
+/-- Companion `CReal` `cPi / 2` cone semi-angle & full `brep_stepv3_export_soundness` bridge for
+`vkGrand_shared_witness_cad3d_to_stepv3_sound` (carries `#assert_std3` + `#print axioms <= std3`;
+separated so fast `audit_axioms` groups avoid traversing `Flint.Proofs.PiBounds` Machin terms). -/
+public theorem vkGrand_shared_witness_cad3d_to_stepv3_sound_cpi {sh : VkabShellModel}
+    {stepFlags : Nat} (hWt : VkabShellWatertight sh) (hFl : stepFlags ≤ stepV3MaxFlags)
+    (hGeom : VkabShellStepGeomReady sh stepFlags) :
+    let sc := vkabShellToStepV3Scene sh stepFlags
+    StepV3SceneValid sc ∧
+    (∀ f (hf : f < sc.faces.length),
+      let fc := sc.faces[f]'hf
+      (fc.surfKind = stepV3SurfCone →
+        (0 : CReal) < stepV3NatCReal sc.flags fc.rMinorS ∧
+        stepV3NatCReal sc.flags fc.rMinorS < cPi / (2 : CReal)) ∧
+      (fc.surfKind = stepV3SurfTorus →
+        (0 : Rat) < stepV3NatRat sc.flags fc.rMinorS ∧
+        stepV3NatRat sc.flags fc.rMinorS < stepV3NatRat sc.flags fc.rMajorS)) := by
+  have hV := vkab_pack_to_stepv3_scene_valid hWt hFl hGeom
+  have hS := brep_stepv3_export_soundness hV
+  exact ⟨hV, fun f hf =>
+    ⟨(hS.2.2.2.2.2.2.2.2.1 f hf).2.2.1, (hS.2.2.2.2.2.2.2.2.1 f hf).2.2.2⟩⟩
+
+/-- **Concrete Zero-Assumption Curved-Surface Non-Vacuity Witness
+(`vkGrand_concentric_spheres_cad3d_witness`)**:
+Directly instantiates the CAD-to-`Set3` pipeline on genuinely curved 3D concentric spheres
+`Sphere(0,0,0, R=5)` and `Sphere(0,0,0, R=3)` for EVERY `op ≤ 2` (`UNION`, `INTER`, `DIFF`),
+plus the `12`-sheet hollow spherical shell corollary `Sphere(5) \ Sphere(3)` (`op = 2`), with
+ZERO unverified geometric or table assumptions! -/
+public theorem vkGrand_concentric_spheres_cad3d_witness {op : Nat} (hop : op ≤ 2) :
+    AtotalCadWf vkCad3dWitSph53Complex.base vkCad3dWitSph53Complex.cells3
+      vkCad3dWitSph53Complex.adjs ∧
+    AtotalCad3DSemantic vkCad3dWitSph53Complex.base vkCad3dWitSph53Complex.cells3
+      (vkabSolidSet3 (vkCad3dWitSphereSolid 5)) (vkabSolidSet3 (vkCad3dWitSphereSolid 3))
+      (vkCad3dSkeletonK vkCad3dWitSph53Geom.xEv vkCad3dWitSph53Geom.ySec
+        vkCad3dWitSph53Geom.zSec vkCad3dWitSph53Complex)
+      (vkCad3dCellRegion vkCad3dWitSph53Geom.xEv vkCad3dWitSph53Geom.ySec
+        vkCad3dWitSph53Geom.zSec vkCad3dWitSph53Complex) ∧
+    (∃ res : AtotalPipelineResult,
+      vkCad3dRunBoolean (vkCad3dWitSphereSolid 5) (vkCad3dWitSphereSolid 3)
+        vkCad3dWitSph53Fibers vkCad3dWitSph53ZStacks [] [] [] [] op = some res ∧
+      SetEq3
+        (atotalKeptSolidSet3 vkCad3dWitSph53Complex.base res.cells3
+          (vkCad3dCellRegion vkCad3dWitSph53Geom.xEv vkCad3dWitSph53Geom.ySec
+            vkCad3dWitSph53Geom.zSec vkCad3dWitSph53Complex))
+        (RegOp (atotalOpOfNat op)
+          (vkabSolidSet3 (vkCad3dWitSphereSolid 5))
+          (vkabSolidSet3 (vkCad3dWitSphereSolid 3))) ∧
+      (∀ fluxFn : Nat → CReal,
+        atotalTotalCellsFlux res.cells3 fluxFn vkCad3dWitSph53Complex.sheets =
+          atotalTotalBoundaryFlux fluxFn res.bndFaces)) ∧
+    (∃ resDiff : AtotalPipelineResult,
+      vkCad3dRunBoolean (vkCad3dWitSphereSolid 5) (vkCad3dWitSphereSolid 3)
+        vkCad3dWitSph53Fibers vkCad3dWitSph53ZStacks [] [] [] [] 2 = some resDiff ∧
+      resDiff.bndFaces.length = 12 ∧
+      SetEq3
+        (atotalKeptSolidSet3 vkCad3dWitSph53Complex.base resDiff.cells3
+          (vkCad3dCellRegion vkCad3dWitSph53Geom.xEv vkCad3dWitSph53Geom.ySec
+            vkCad3dWitSph53Geom.zSec vkCad3dWitSph53Complex))
+        (RegOp .diff
+          (vkabSolidSet3 (vkCad3dWitSphereSolid 5))
+          (vkabSolidSet3 (vkCad3dWitSphereSolid 3)))) := by
+  obtain ⟨hWf, hSem, res, hRun, hSet, hFlux⟩ := vkCad3d_concentric_spheres_totality_set3 hop
+  exact ⟨hWf, hSem, ⟨res, hRun, hSet, hFlux⟩, vkCad3d_concentric_spheres_diff_shell_set3⟩
+
+/-! ## 5b. Pure PBT Promotion `Set3` Equivalence & Stage-2/3 Structural Lemmas -/
+
+/-- Convert a `VkCad3dBspNodeModel` to a `Bsp3DNodeModel` for `flatToBspTree` `Set3` semantics. -/
+@[expose] public def vkCad3dBspToBsp3D (nd : VkCad3dBspNodeModel) : Bsp3DNodeModel :=
+  ⟨nd.a, nd.b, nd.c, nd.d, nd.isLeaf, nd.solid, nd.childNeg, nd.childPos⟩
+
+/-- Convert a `VkCad3dPbtBspNodeModel` to a `PbtBspNodeModel` for `pbtFlatToBspTree` `Set3`. -/
+@[expose] public def vkCad3dPbtNodeToPbt (nd : VkCad3dPbtBspNodeModel) : PbtBspNodeModel :=
+  ⟨nd.isLeaf, nd.solid, nd.planeId, nd.childNeg, nd.childPos, 0, 0, 0⟩
+
+/-- Evaluate a promoted `VkCad3dPbtPlaneModel` in `limbs` to an exact `HomPlane3`. -/
+@[expose] public def vkCad3dPbtPlaneToHom3 (limbs : List Nat) (pl : VkCad3dPbtPlaneModel) :
+    HomPlane3 :=
+  ⟨vkCad3dPbtEvalNum limbs pl.a, vkCad3dPbtEvalNum limbs pl.b,
+   vkCad3dPbtEvalNum limbs pl.c, vkCad3dPbtEvalNum limbs pl.d⟩
+
+private theorem vk_ts_pbt_eval_append (a b : List Nat) (n : VkCad3dPbtNumModel)
+    (hle : n.off + n.len ≤ a.length) :
+    vkCad3dPbtEvalNum (a ++ b) n = vkCad3dPbtEvalNum a n := by
+  unfold vkCad3dPbtEvalNum
+  by_cases h0 : n.len = 0
+  · simp [h0]
+  · by_cases h1 : n.len = 1
+    · simp only [h1, ↓reduceIte]
+      have hAt : (a ++ b).getD n.off 0 = a.getD n.off 0 := by
+        rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD,
+          List.getElem?_append_left (by omega)]
+      rw [hAt]
+    · simp only [h0, h1, ↓reduceIte]
+      have hAt0 : (a ++ b).getD n.off 0 = a.getD n.off 0 := by
+        rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD,
+          List.getElem?_append_left (by omega)]
+      have hAt1 : (a ++ b).getD (n.off + 1) 0 = a.getD (n.off + 1) 0 := by
+        rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD,
+          List.getElem?_append_left (by omega)]
+      rw [hAt0, hAt1]
+
+private theorem vk_ts_promote_loop_ext (verts : List VkCad3dPolyVertModel)
+    (hes : List VkCad3dPolyHeModel) (l0 : List Nat) (v0 : List VkCad3dPbtHomPtModel)
+    (cur k : Nat) (l' : List Nat) (v' : List VkCad3dPbtHomPtModel)
+    (h : vkCad3dPromoteLoopVerts verts hes l0 v0 cur k = some (l', v')) :
+    ∃ e, l' = l0 ++ e := by
+  induction k generalizing l0 v0 cur with
+  | zero =>
+    simp only [vkCad3dPromoteLoopVerts, Option.some.injEq, Prod.mk.injEq] at h
+    exact ⟨[], by simp [h.1]⟩
+  | succ k ih =>
+    unfold vkCad3dPromoteLoopVerts at h; dsimp only at h
+    by_cases hc : cur < hes.length
+    · simp only [hc, ↓reduceIte] at h
+      by_cases hv : (hes.getD cur default).v0 < verts.length
+      · simp only [hv, ↓reduceIte] at h
+        let v := verts.getD (hes.getD cur default).v0 default
+        obtain ⟨e, he⟩ := ih _ _ _ h
+        exact ⟨(vkCad3dPbtLimbsOfI64 v.x).1 ++ (vkCad3dPbtLimbsOfI64 v.y).1 ++
+            (vkCad3dPbtLimbsOfI64 v.z).1 ++ (vkCad3dPbtLimbsOfI64 v.w).1 ++ e, by
+          simp only [v, vkCad3dPbtPushI64, List.append_assoc] at he ⊢; exact he⟩
+      · simp only [hv, ↓reduceIte] at h; cases h
+    · simp only [hc, ↓reduceIte] at h; cases h
+
+private theorem vk_ts_promote_faces_ext (verts : List VkCad3dPolyVertModel)
+    (surfs : List VkCad3dPolySurfModel) (faces : List VkCad3dPolyFaceModel)
+    (loops : List VkCad3dPolyLoopModel) (hes : List VkCad3dPolyHeModel)
+    (bspNodes : List VkCad3dBspNodeModel) (pnds : List VkCad3dPbtBspNodeModel) (solidId : Nat)
+    (l0 : List Nat) (v0 : List VkCad3dPbtHomPtModel) (pl0 : List VkCad3dPbtPlaneModel)
+    (f rem : Nat) (l' : List Nat) (v' : List VkCad3dPbtHomPtModel)
+    (pl' : List VkCad3dPbtPlaneModel) (ps' : List VkCad3dPbtPolyModel)
+    (h : vkCad3dPromoteFacesAux verts surfs faces loops hes bspNodes pnds solidId
+      l0 v0 pl0 f rem = some (l', v', pl', ps')) :
+    (∃ eL, l' = l0 ++ eL) ∧ (∃ eP, pl' = pl0 ++ eP) := by
+  induction rem generalizing l0 v0 pl0 f l' v' pl' ps' with
+  | zero =>
+    simp only [vkCad3dPromoteFacesAux, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl, rfl, rfl⟩ := h; exact ⟨⟨[], by simp⟩, ⟨[], by simp⟩⟩
+  | succ rem ih =>
+    unfold vkCad3dPromoteFacesAux at h; dsimp only at h
+    by_cases h1 : (faces.getD f default).surfId < surfs.length ∧
+        (faces.getD f default).firstLoop < loops.length ∧ 0 < (faces.getD f default).nLoops
+    · simp only [h1, and_self, ↓reduceIte] at h
+      let sf := surfs.getD (faces.getD f default).surfId default
+      by_cases h2 : sf.orient = 0 ∨ (sf.orient < 0 ∧
+          (sf.p0 = -(2 ^ 63 : Int) ∨ sf.p1 = -(2 ^ 63 : Int) ∨
+           sf.p2 = -(2 ^ 63 : Int) ∨ sf.p3 = -(2 ^ 63 : Int)))
+      · simp only [sf, h2, ↓reduceIte] at h; cases h
+      · simp only [sf, h2, ↓reduceIte] at h
+        let lp := loops.getD (faces.getD f default).firstLoop default
+        by_cases h3 : 3 ≤ lp.nHes ∧ lp.nHes ≤ vkCad3dMaxPoly
+        · simp only [lp, h3, and_self, ↓reduceIte] at h
+          let pa := if sf.orient < 0 then -sf.p0 else sf.p0
+          let pb := if sf.orient < 0 then -sf.p1 else sf.p1
+          let pc := if sf.orient < 0 then -sf.p2 else sf.p2
+          let pd := if sf.orient < 0 then -sf.p3 else sf.p3
+          cases hFp : vkCad3dFindPlaneInBsp bspNodes pnds pa pb pc pd bspNodes.length with
+          | some id =>
+            simp only [pa, pb, pc, pd, sf, hFp] at h
+            cases hLv : vkCad3dPromoteLoopVerts verts hes l0 v0 lp.firstHe lp.nHes with
+            | none => simp only [lp, hLv] at h; cases h
+            | some lv =>
+              rcases lv with ⟨lB, vB⟩; simp only [lp, hLv] at h
+              cases hRf : vkCad3dPromoteFacesAux verts surfs faces loops hes bspNodes pnds solidId
+                  lB vB pl0 (f + 1) rem with
+              | none => rw [hRf] at h; cases h
+              | some rf =>
+                rcases rf with ⟨lR, vR, plR, psR⟩; rw [hRf] at h
+                simp only [Option.some.injEq, Prod.mk.injEq] at h
+                obtain ⟨rfl, rfl, rfl, rfl⟩ := h
+                obtain ⟨⟨eL2, heL2⟩, ⟨eP2, heP2⟩⟩ := ih _ _ _ _ _ _ _ _ hRf
+                obtain ⟨eL1, heL1⟩ := vk_ts_promote_loop_ext verts hes _ _ _ _ _ _ hLv
+                exact ⟨⟨eL1 ++ eL2, by rw [heL2, heL1, List.append_assoc]⟩, ⟨eP2, heP2⟩⟩
+          | none =>
+            simp only [pa, pb, pc, pd, sf, hFp] at h
+            rcases hpa : vkCad3dPbtPushI64 l0 pa with ⟨la, na⟩
+            rcases hpb : vkCad3dPbtPushI64 la pb with ⟨lb, nb⟩
+            rcases hpc : vkCad3dPbtPushI64 lb pc with ⟨lc, nc⟩
+            rcases hpd : vkCad3dPbtPushI64 lc pd with ⟨ld, ndd⟩
+            simp only [pa, pb, pc, pd, sf, hpa, hpb, hpc, hpd] at h
+            cases hLv : vkCad3dPromoteLoopVerts verts hes ld v0 lp.firstHe lp.nHes with
+            | none => simp only [lp, hLv] at h; cases h
+            | some lv =>
+              rcases lv with ⟨lB, vB⟩; simp only [lp, hLv] at h
+              let plN : VkCad3dPbtPlaneModel := { a := na, b := nb, c := nc, d := ndd }
+              cases hRf : vkCad3dPromoteFacesAux verts surfs faces loops hes bspNodes pnds solidId
+                  lB vB (pl0 ++ [plN]) (f + 1) rem with
+              | none => rw [hRf] at h; cases h
+              | some rf =>
+                rcases rf with ⟨lR, vR, plR, psR⟩; rw [hRf] at h
+                simp only [Option.some.injEq, Prod.mk.injEq] at h
+                obtain ⟨rfl, rfl, rfl, rfl⟩ := h
+                obtain ⟨⟨eL2, heL2⟩, ⟨eP2, heP2⟩⟩ := ih _ _ _ _ _ _ _ _ hRf
+                obtain ⟨eL1, heL1⟩ := vk_ts_promote_loop_ext verts hes _ _ _ _ _ _ hLv
+                have haE : la = l0 ++ (vkCad3dPbtLimbsOfI64 pa).1 := (Prod.mk.inj hpa).1.symm
+                have hbE : lb = la ++ (vkCad3dPbtLimbsOfI64 pb).1 := (Prod.mk.inj hpb).1.symm
+                have hcE : lc = lb ++ (vkCad3dPbtLimbsOfI64 pc).1 := (Prod.mk.inj hpc).1.symm
+                have hdE : ld = lc ++ (vkCad3dPbtLimbsOfI64 pd).1 := (Prod.mk.inj hpd).1.symm
+                exact ⟨⟨(vkCad3dPbtLimbsOfI64 pa).1 ++ (vkCad3dPbtLimbsOfI64 pb).1 ++
+                    (vkCad3dPbtLimbsOfI64 pc).1 ++ (vkCad3dPbtLimbsOfI64 pd).1 ++ eL1 ++ eL2, by
+                  rw [heL2, heL1, hdE, hcE, hbE, haE]; simp only [List.append_assoc]⟩,
+                  ⟨plN :: eP2, by rw [heP2]; simp only [List.append_assoc, List.cons_append,
+                    List.nil_append]⟩⟩
+        · simp only [lp, h3, ↓reduceIte] at h; cases h
+    · simp only [h1, ↓reduceIte] at h; cases h
+
+private theorem vk_ts_promote_nodes_ext (nds : List VkCad3dBspNodeModel) (m0 : List Nat)
+    (p0 : List VkCad3dPbtPlaneModel) (m1 : List Nat) (p1 : List VkCad3dPbtPlaneModel)
+    (ns : List VkCad3dPbtBspNodeModel)
+    (hx : vkCad3dPromoteNodesAux m0 p0 nds = some (m1, p1, ns)) :
+    (∃ eL, m1 = m0 ++ eL) ∧ (∃ eP, p1 = p0 ++ eP) ∧
+    (∀ x ∈ nds, x.isLeaf = 1 ∨ x.isLeaf = 0) := by
+  induction nds generalizing m0 p0 m1 p1 ns with
+  | nil =>
+    simp only [vkCad3dPromoteNodesAux, Option.some.injEq, Prod.mk.injEq] at hx
+    obtain ⟨rfl, rfl, rfl⟩ := hx
+    exact ⟨⟨[], by simp⟩, ⟨[], by simp⟩, fun _ h => by cases h⟩
+  | cons y ys ihy =>
+    unfold vkCad3dPromoteNodesAux at hx
+    by_cases h1 : y.isLeaf = 1
+    · simp only [h1, ↓reduceIte] at hx
+      by_cases hS : y.solid ≤ 1
+      · simp only [hS, ↓reduceIte] at hx
+        cases hRy : vkCad3dPromoteNodesAux m0 p0 ys with
+        | none => rw [hRy] at hx; cases hx
+        | some tr =>
+          rcases tr with ⟨mR, pR, nR⟩; rw [hRy] at hx
+          simp only [Option.some.injEq, Prod.mk.injEq] at hx
+          obtain ⟨rfl, rfl, rfl⟩ := hx
+          obtain ⟨hEL, hEP, hAll⟩ := ihy m0 p0 mR pR nR hRy
+          exact ⟨hEL, hEP, fun x hmem =>
+            (List.mem_cons.mp hmem).elim (fun h => h ▸ Or.inl h1) (hAll x)⟩
+      · simp only [hS, ↓reduceIte] at hx; cases hx
+    · simp only [h1, ↓reduceIte] at hx
+      by_cases h0 : y.isLeaf = 0
+      · simp only [h0, ↓reduceIte] at hx
+        rcases hpa : vkCad3dPbtPushI64 m0 y.a with ⟨la, na⟩
+        rcases hpb : vkCad3dPbtPushI64 la y.b with ⟨lb, nb⟩
+        rcases hpc : vkCad3dPbtPushI64 lb y.c with ⟨lc, nc⟩
+        rcases hpd : vkCad3dPbtPushI64 lc y.d with ⟨ld, ndd⟩
+        rw [hpa, hpb, hpc, hpd] at hx; dsimp only at hx
+        let plN : VkCad3dPbtPlaneModel := { a := na, b := nb, c := nc, d := ndd }
+        cases hRy : vkCad3dPromoteNodesAux ld (p0 ++ [plN]) ys with
+        | none => rw [hRy] at hx; cases hx
+        | some tr =>
+          rcases tr with ⟨mR, pR, nR⟩; rw [hRy] at hx
+          simp only [Option.some.injEq, Prod.mk.injEq] at hx
+          obtain ⟨rfl, rfl, rfl⟩ := hx
+          obtain ⟨⟨eL, heL⟩, ⟨eP, heP⟩, hAll⟩ := ihy ld (p0 ++ [plN]) mR pR nR hRy
+          have haE : la = m0 ++ (vkCad3dPbtLimbsOfI64 y.a).1 := (Prod.mk.inj hpa).1.symm
+          have hbE : lb = la ++ (vkCad3dPbtLimbsOfI64 y.b).1 := (Prod.mk.inj hpb).1.symm
+          have hcE : lc = lb ++ (vkCad3dPbtLimbsOfI64 y.c).1 := (Prod.mk.inj hpc).1.symm
+          have hdE : ld = lc ++ (vkCad3dPbtLimbsOfI64 y.d).1 := (Prod.mk.inj hpd).1.symm
+          exact ⟨⟨(vkCad3dPbtLimbsOfI64 y.a).1 ++ (vkCad3dPbtLimbsOfI64 y.b).1 ++
+              (vkCad3dPbtLimbsOfI64 y.c).1 ++ (vkCad3dPbtLimbsOfI64 y.d).1 ++ eL, by
+            rw [heL, hdE, hcE, hbE, haE]; simp only [List.append_assoc]⟩,
+            ⟨plN :: eP, by rw [heP]; simp only [List.append_assoc, List.cons_append,
+              List.nil_append]⟩,
+            fun x hmem => (List.mem_cons.mp hmem).elim (fun h => h ▸ Or.inr h0) (hAll x)⟩
+      · simp only [h0, ↓reduceIte] at hx; cases hx
+
+private theorem vk_ts_promote_nodes_fields (nds : List VkCad3dBspNodeModel) (l0 : List Nat)
+    (pl0 : List VkCad3dPbtPlaneModel) (l1 : List Nat) (pl1 : List VkCad3dPbtPlaneModel)
+    (pns : List VkCad3dPbtBspNodeModel)
+    (h : vkCad3dPromoteNodesAux l0 pl0 nds = some (l1, pl1, pns)) :
+    ∀ (i : Nat) (hi : i < nds.length) (hi2 : i < pns.length),
+      let bn := nds[i]'hi; let pn := pns[i]'hi2
+      pn.isLeaf = bn.isLeaf ∧ (bn.isLeaf = 1 → pn.solid = bn.solid) ∧
+      (bn.isLeaf = 0 → pn.childNeg = bn.childNeg ∧ pn.childPos = bn.childPos ∧
+        pn.planeId < pl1.length ∧
+        let pl := pl1.getD pn.planeId default
+        pl.a.off + pl.a.len ≤ l1.length ∧ pl.b.off + pl.b.len ≤ l1.length ∧
+        pl.c.off + pl.c.len ≤ l1.length ∧ pl.d.off + pl.d.len ≤ l1.length) := by
+  induction nds generalizing l0 pl0 l1 pl1 pns with
+  | nil => intro i hi; simp at hi
+  | cons nd rest ih =>
+    unfold vkCad3dPromoteNodesAux at h
+    by_cases hL1 : nd.isLeaf = 1
+    · simp only [hL1, ↓reduceIte] at h
+      by_cases hS : nd.solid ≤ 1
+      · simp only [hS, ↓reduceIte] at h
+        cases hR : vkCad3dPromoteNodesAux l0 pl0 rest with
+        | none => rw [hR] at h; cases h
+        | some tr =>
+          rcases tr with ⟨lR, plR, nsR⟩; rw [hR] at h
+          simp only [Option.some.injEq, Prod.mk.injEq] at h
+          obtain ⟨rfl, rfl, rfl⟩ := h
+          intro i hi hi2; cases i with
+          | zero => exact ⟨hL1.symm, fun _ => rfl, fun h0 => by simp [hL1] at h0⟩
+          | succ k =>
+            exact ih l0 pl0 lR plR nsR hR k
+              (Nat.lt_of_succ_lt_succ hi) (Nat.lt_of_succ_lt_succ hi2)
+      · simp only [hS, ↓reduceIte] at h; cases h
+    · simp only [hL1, ↓reduceIte] at h
+      by_cases hL0 : nd.isLeaf = 0
+      · simp only [hL0, ↓reduceIte] at h
+        rcases hpa : vkCad3dPbtPushI64 l0 nd.a with ⟨la, na⟩
+        rcases hpb : vkCad3dPbtPushI64 la nd.b with ⟨lb, nb⟩
+        rcases hpc : vkCad3dPbtPushI64 lb nd.c with ⟨lc, nc⟩
+        rcases hpd : vkCad3dPbtPushI64 lc nd.d with ⟨ld, ndd⟩
+        rw [hpa, hpb, hpc, hpd] at h; dsimp only at h
+        let pl : VkCad3dPbtPlaneModel := { a := na, b := nb, c := nc, d := ndd }
+        cases hR : vkCad3dPromoteNodesAux ld (pl0 ++ [pl]) rest with
+        | none => rw [hR] at h; cases h
+        | some tr =>
+          rcases tr with ⟨lR, plR, nsR⟩; rw [hR] at h
+          simp only [Option.some.injEq, Prod.mk.injEq] at h
+          obtain ⟨rfl, rfl, rfl⟩ := h
+          obtain ⟨⟨eL, heL⟩, ⟨eP, heP⟩, _⟩ :=
+            vk_ts_promote_nodes_ext rest ld (pl0 ++ [pl]) lR plR nsR hR
+          have hPushLen : ∀ (xs : List Nat) (v : Int) (xs' : List Nat) (n : VkCad3dPbtNumModel),
+              vkCad3dPbtPushI64 xs v = (xs', n) →
+              n.off + n.len = xs'.length ∧ xs.length ≤ xs'.length := by
+            intro xs v xs' n hp; unfold vkCad3dPbtPushI64 at hp
+            obtain ⟨rfl, rfl⟩ := Prod.mk.inj hp; simp
+          have hA := hPushLen l0 nd.a la na hpa
+          have hB := hPushLen la nd.b lb nb hpb
+          have hC := hPushLen lb nd.c lc nc hpc
+          have hD := hPushLen lc nd.d ld ndd hpd
+          intro i hi hi2; cases i with
+          | zero =>
+            refine ⟨hL0.symm, fun h1 => by simp [hL0] at h1, fun _ => ⟨rfl, rfl, ?_, ?_⟩⟩
+            · rw [heP]; simp
+            · have hPlAt : plR.getD pl0.length default = pl := by
+                rw [heP, List.getD_eq_getElem?_getD,
+                  List.getElem?_append_left (by simp),
+                  List.getElem?_append_right (Nat.le_refl _)]; simp
+              simp only [List.getElem_cons_zero]
+              rw [hPlAt, heL]; dsimp only [pl]; simp only [List.length_append]; omega
+          | succ k =>
+            exact ih ld (pl0 ++ [pl]) lR plR nsR hR k
+              (Nat.lt_of_succ_lt_succ hi) (Nat.lt_of_succ_lt_succ hi2)
+      · simp only [hL0, ↓reduceIte] at h; cases h
+
+/-- Pure mathematical `BspTree` & `Set3` solid equivalence for `vkCad3dPromotePolyToPbt`:
+every promoted node preserves leaf/internal tags & exact `(a, b, c, d)` splitting plane values
+in `res.limbs`; whenever `bspNodes` is index-closed, the promoted homogeneous PBT BSP tree is
+IDENTICAL to the input `Bsp3D` tree and denotes the exact same Requicha `Set3` solid! -/
+public theorem vkCad3d_promote_poly_to_pbt_set3_eq
+    {verts : List VkCad3dPolyVertModel} {surfs : List VkCad3dPolySurfModel}
+    {faces : List VkCad3dPolyFaceModel} {loops : List VkCad3dPolyLoopModel}
+    {hes : List VkCad3dPolyHeModel} {bspNodes : List VkCad3dBspNodeModel}
+    {solidId : Nat} {initLimbs : List Nat} {initVerts : List VkCad3dPbtHomPtModel}
+    {initPlanes : List VkCad3dPbtPlaneModel} {res : VkCad3dPromoteRes}
+    (hI64 : ∀ nd ∈ bspNodes, vkCad3dInI64 nd.a ∧ vkCad3dInI64 nd.b ∧
+      vkCad3dInI64 nd.c ∧ vkCad3dInI64 nd.d)
+    (hOk : vkCad3dPromotePolyToPbt verts surfs faces loops hes bspNodes solidId
+      initLimbs initVerts initPlanes = some res) :
+    res.pbtNodes.length = bspNodes.length ∧
+    (∀ (i : Nat) (hi : i < bspNodes.length) (hi2 : i < res.pbtNodes.length),
+      let bn := bspNodes[i]'hi
+      let pn := res.pbtNodes[i]'hi2
+      pn.isLeaf = bn.isLeaf ∧
+      (bn.isLeaf = 1 → pn.solid = bn.solid) ∧
+      (bn.isLeaf = 0 →
+        pn.childNeg = bn.childNeg ∧ pn.childPos = bn.childPos ∧
+        ∃ (hp : pn.planeId < res.planes.length),
+          let pl := res.planes[pn.planeId]'hp
+          vkCad3dPbtEvalNum res.limbs pl.a = bn.a ∧
+          vkCad3dPbtEvalNum res.limbs pl.b = bn.b ∧
+          vkCad3dPbtEvalNum res.limbs pl.c = bn.c ∧
+          vkCad3dPbtEvalNum res.limbs pl.d = bn.d)) ∧
+    ((∀ (i : Nat) (hi : i < bspNodes.length), (bspNodes[i]'hi).isLeaf = 0 →
+        (bspNodes[i]'hi).childNeg < bspNodes.length ∧
+        (bspNodes[i]'hi).childPos < bspNodes.length) →
+      0 < bspNodes.length →
+      pbtFlatToBspTree (res.pbtNodes.map vkCad3dPbtNodeToPbt)
+        (res.planes.map (vkCad3dPbtPlaneToHom3 res.limbs)) 0 =
+        flatToBspTree (bspNodes.map vkCad3dBspToBsp3D) 0 ∧
+      SetEq3
+        (pbtFlatToBspTree (res.pbtNodes.map vkCad3dPbtNodeToPbt)
+          (res.planes.map (vkCad3dPbtPlaneToHom3 res.limbs)) 0).toSet3
+        (flatToBspTree (bspNodes.map vkCad3dBspToBsp3D) 0).toSet3) := by
+  unfold vkCad3dPromotePolyToPbt at hOk
+  cases hN : vkCad3dPromoteNodesAux initLimbs initPlanes bspNodes with
+  | none => rw [hN] at hOk; cases hOk
+  | some ntr =>
+    rcases ntr with ⟨l1, pl1, pnds⟩; rw [hN] at hOk; dsimp only at hOk
+    cases hF : vkCad3dPromoteFacesAux verts surfs faces loops hes bspNodes pnds solidId
+        l1 initVerts pl1 0 faces.length with
+    | none => rw [hF] at hOk; cases hOk
+    | some ftr =>
+      rcases ftr with ⟨l2, v2, pl2, pps⟩; rw [hF] at hOk; dsimp only at hOk
+      injection hOk with hRes; subst hRes
+      obtain ⟨hLen, _, _, hEval⟩ := vkCad3d_promote_nodes_eval_exact bspNodes initLimbs initPlanes
+        l1 pl1 pnds hI64 hN
+      have hFields := vk_ts_promote_nodes_fields bspNodes initLimbs initPlanes l1 pl1 pnds hN
+      obtain ⟨_, _, h01⟩ := vk_ts_promote_nodes_ext bspNodes initLimbs initPlanes l1 pl1 pnds hN
+      obtain ⟨⟨eL, heL⟩, ⟨eP, heP⟩⟩ :=
+        vk_ts_promote_faces_ext verts surfs faces loops hes bspNodes pnds solidId
+          l1 initVerts pl1 0 faces.length l2 v2 pl2 pps hF
+      have hPerNode : ∀ (i : Nat) (hi : i < bspNodes.length) (hi2 : i < pnds.length),
+          let bn := bspNodes[i]'hi
+          let pn := pnds[i]'hi2
+          pn.isLeaf = bn.isLeaf ∧
+          (bn.isLeaf = 1 → pn.solid = bn.solid) ∧
+          (bn.isLeaf = 0 →
+            pn.childNeg = bn.childNeg ∧ pn.childPos = bn.childPos ∧
+            ∃ (hp : pn.planeId < pl2.length),
+              let pl := pl2[pn.planeId]'hp
+              vkCad3dPbtEvalNum l2 pl.a = bn.a ∧ vkCad3dPbtEvalNum l2 pl.b = bn.b ∧
+              vkCad3dPbtEvalNum l2 pl.c = bn.c ∧ vkCad3dPbtEvalNum l2 pl.d = bn.d) := by
+        intro i hi hi2
+        obtain ⟨hIsL, hSol, hInt⟩ := hFields i hi hi2
+        refine ⟨hIsL, hSol, fun h0 => ?_⟩
+        obtain ⟨hCN, hCP, hPid1, hBa, hBb, hBc, hBd⟩ := hInt h0
+        obtain ⟨hPid1', hEa, hEb, hEc, hEd⟩ := hEval i hi hi2 h0
+        have hPid2 : (pnds[i]'hi2).planeId < pl2.length := by rw [heP]; simp; omega
+        refine ⟨hCN, hCP, hPid2, ?_⟩
+        have hPlEq : pl2[(pnds[i]'hi2).planeId]'hPid2 = pl1[(pnds[i]'hi2).planeId]'hPid1' := by
+          simp only [heP, List.getElem_append_left hPid1']
+        have hGetEq : pl1.getD (pnds[i]'hi2).planeId default =
+            pl1[(pnds[i]'hi2).planeId]'hPid1' := by
+          rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hPid1']; rfl
+        rw [hGetEq] at hBa hBb hBc hBd
+        rw [hPlEq, heL]
+        exact ⟨by rw [vk_ts_pbt_eval_append l1 eL _ hBa]; exact hEa,
+          by rw [vk_ts_pbt_eval_append l1 eL _ hBb]; exact hEb,
+          by rw [vk_ts_pbt_eval_append l1 eL _ hBc]; exact hEc,
+          by rw [vk_ts_pbt_eval_append l1 eL _ hBd]; exact hEd⟩
+      refine ⟨hLen, hPerNode, fun hClosed hPos => ?_⟩
+      have hTreeAux : ∀ (fuel idx : Nat), idx < bspNodes.length →
+          pbtFlatToBspTreeAux (pnds.map vkCad3dPbtNodeToPbt)
+            (pl2.map (vkCad3dPbtPlaneToHom3 l2)) fuel idx =
+          flatToBspTreeAux (bspNodes.map vkCad3dBspToBsp3D) fuel idx := by
+        intro fuel; induction fuel with
+        | zero => intro _ _; rfl
+        | succ fuel ih =>
+          intro idx hidx
+          have hidx2 : idx < pnds.length := by omega
+          have hPnd : (pnds.map vkCad3dPbtNodeToPbt).getD idx default =
+              vkCad3dPbtNodeToPbt (pnds[idx]'hidx2) := by
+            rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp [hidx2]),
+              Option.getD_some, List.getElem_map]
+          have hBnd : (bspNodes.map vkCad3dBspToBsp3D).getD idx default =
+              vkCad3dBspToBsp3D (bspNodes[idx]'hidx) := by
+            rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp [hidx]),
+              Option.getD_some, List.getElem_map]
+          obtain ⟨hIsL, hSol, hInt⟩ := hPerNode idx hidx hidx2
+          simp only [pbtFlatToBspTreeAux, flatToBspTreeAux, hPnd, hBnd, vkCad3dPbtNodeToPbt,
+            vkCad3dBspToBsp3D, hIsL]
+          by_cases hL1 : (bspNodes[idx]'hidx).isLeaf = 1
+          · simp only [hL1, ↓reduceIte, hSol hL1]
+          · simp only [hL1, ↓reduceIte]
+            have hL0 : (bspNodes[idx]'hidx).isLeaf = 0 :=
+              (h01 _ (List.getElem_mem hidx)).resolve_left hL1
+            obtain ⟨hCN, hCP, hPid2, hEa, hEb, hEc, hEd⟩ := hInt hL0
+            obtain ⟨hCNlt, hCPlt⟩ := hClosed idx hidx hL0
+            have hPlGet : (pl2.map (vkCad3dPbtPlaneToHom3 l2)).getD (pnds[idx]'hidx2).planeId
+                default = vkCad3dPbtPlaneToHom3 l2 (pl2[(pnds[idx]'hidx2).planeId]'hPid2) := by
+              rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp [hPid2]),
+                Option.getD_some, List.getElem_map]
+            rw [hCN, hCP, ih _ hCNlt, ih _ hCPlt, hPlGet]
+            simp only [vkCad3dPbtPlaneToHom3, HomPlane3.toPlane3D, Bsp3DNodeModel.plane,
+              hEa, hEb, hEc, hEd]
+      have hTree : pbtFlatToBspTree (pnds.map vkCad3dPbtNodeToPbt)
+            (pl2.map (vkCad3dPbtPlaneToHom3 l2)) 0 =
+          flatToBspTree (bspNodes.map vkCad3dBspToBsp3D) 0 := by
+        unfold pbtFlatToBspTree flatToBspTree
+        simp only [List.length_map, hLen]
+        exact hTreeAux bspNodes.length 0 hPos
+      exact ⟨hTree, fun _ => by rw [hTree]⟩
+
+public theorem vkCad3d_buildBase2D_len (fs : List VkCad3dFiber2DInModel) (fi bs : Nat) :
+    (vkCad3dBuildBase2DAux fs fi bs).1.length = (vkCad3dBuildBase2DAux fs fi bs).2.length := by
+  induction fs generalizing fi bs with
+  | nil => rfl
+  | cons x rs ih =>
+    simp only [vkCad3dBuildBase2DAux, List.length_append, List.length_map, List.length_range]
+    rw [ih]
+
+public theorem vkCad3d_liftAllStacksAux_snoc (solA solB : VkabSolidDescModel)
+    (base : List AtotalBaseCell2DModel) (samps : List VkCad3dBaseSample2DModel)
+    (zStacks : List VkCad3dZStackInModel) :
+    ∀ (rem b cur : Nat) (bsK : List AtotalBaseCell2DModel) (csK cs : List AtotalCadCell3Model),
+      vkCad3dLiftAllStacksAux solA solB base samps zStacks b cur rem = some (bsK, csK) →
+      vkCad3dLiftOneStack solA solB (samps.getD (b + rem) default)
+        (zStacks.getD (b + rem) default) (b + rem) (cur + csK.length) = some cs →
+      vkCad3dLiftAllStacksAux solA solB base samps zStacks b cur (rem + 1) =
+        some (bsK ++ [{ base.getD (b + rem) default with
+                        stackFirst := cur + csK.length, stackLen := cs.length }], csK ++ cs) := by
+  intro rem; induction rem with
+  | zero =>
+    intro b cur bsK csK cs h0 h1
+    simp only [vkCad3dLiftAllStacksAux, Option.some.injEq, Prod.mk.injEq] at h0
+    obtain ⟨rfl, rfl⟩ := h0
+    simp only [Nat.add_zero, List.length_nil] at h1 ⊢
+    unfold vkCad3dLiftAllStacksAux; dsimp only; rw [h1]
+    simp only [vkCad3dLiftAllStacksAux, List.nil_append, List.append_nil]
+  | succ k ih =>
+    intro b cur bsK csK cs hPrev hLast
+    unfold vkCad3dLiftAllStacksAux at hPrev; dsimp only at hPrev
+    cases hOne : vkCad3dLiftOneStack solA solB (samps.getD b default)
+        (zStacks.getD b default) b cur with
+    | none => rw [hOne] at hPrev; cases hPrev
+    | some cs0 =>
+      rw [hOne] at hPrev; dsimp only at hPrev
+      cases hRec : vkCad3dLiftAllStacksAux solA solB base samps zStacks (b + 1)
+          (cur + cs0.length) k with
+      | none => rw [hRec] at hPrev; cases hPrev
+      | some pr =>
+        rcases pr with ⟨bsR, csR⟩; rw [hRec] at hPrev; dsimp only at hPrev
+        simp only [Option.some.injEq, Prod.mk.injEq] at hPrev
+        obtain ⟨rfl, rfl⟩ := hPrev
+        have hLast' : vkCad3dLiftOneStack solA solB (samps.getD (b + 1 + k) default)
+            (zStacks.getD (b + 1 + k) default) (b + 1 + k) (cur + cs0.length + csR.length) =
+            some cs := by
+          simpa [Nat.add_assoc, Nat.add_comm 1 k, List.length_append] using hLast
+        have hStep := ih (b + 1) (cur + cs0.length) bsR csR cs hRec hLast'
+        unfold vkCad3dLiftAllStacksAux; dsimp only; rw [hOne]; dsimp only; rw [hStep]
+        simp [Nat.add_assoc, Nat.add_comm 1 k, List.length_append]
+
+/-! ## 6. 100% `#assert_std3` Compile-Time Axiom Guards -/
 
 #assert_std3 vkabVec3ToStepV3
 #assert_std3 vkabFrameToStepV3
@@ -1394,5 +2115,15 @@ public theorem vkernel_total_analytic_boolean_soundness
 #assert_std3 vkab_boolean_total_conditional
 #assert_std3 vkab_boolean_toponame_sound
 #assert_std3 vkernel_total_analytic_boolean_soundness
+#assert_std3 VkGrandShellMatchesCadOutput
+#assert_std3 vkGrand_shared_witness_cad3d_to_stepv3_sound
+#assert_std3 vkGrand_shared_witness_cad3d_to_stepv3_sound_cpi
+#assert_std3 vkGrand_concentric_spheres_cad3d_witness
+#assert_std3 vkCad3dBspToBsp3D
+#assert_std3 vkCad3dPbtNodeToPbt
+#assert_std3 vkCad3dPbtPlaneToHom3
+#assert_std3 vkCad3d_promote_poly_to_pbt_set3_eq
+#assert_std3 vkCad3d_buildBase2D_len
+#assert_std3 vkCad3d_liftAllStacksAux_snoc
 
 end LeanQbe.T.Examples.BRep.Proofs
