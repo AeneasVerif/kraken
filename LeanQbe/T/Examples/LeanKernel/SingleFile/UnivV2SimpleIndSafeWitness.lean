@@ -69,7 +69,7 @@ open TypeChecker.LocalCtxProofs TypeChecker.EngineWpState
 open TypeChecker.EngineWpFullCic (lkMDataDepth)
 open Kernel SimpleInductV2 Wp FullWpCanon FullWpL1Env2 FullWpL2Plain FullWpL3Plain
 open UnivHeapDen hiding LkHeapDen
-open UnivDecodeSpec UnivDecodeHelpersWp UnivDecodeBridgeWpBase
+open UnivDecodeSpec UnivDecodeHelpersWp UnivDecodeBridgeWpBase UnivArenaDriverWpExt
 open UnivArenaTotalSafetyWpBase UnivDeclStepTotalSafeBase UnivDeclStepTotalSafeDec
 open UnivDeclStepTotalSafeWitnessBase UnivDeclStepTotalSafeWitness
 open UnivTcCicEnvWpInv (sfMissCodeSpecEnv)
@@ -82,6 +82,7 @@ open UnivTcBudgetStepMemSafeBase (tcMemSafeDagConst)
 open UnivTcBudgetStepMemSafeWitness (sfBudgetWitSemL2 sfBudgetWitM0PlainMaxB sfBudgetWitApi)
 open UnivV2SimpleIndSafeState UnivV2SimpleIndSafeSpecs UnivV2SimpleIndSafeBase
 open UnivV2SimpleIndSafeAddIndBase UnivV2SimpleIndSafeAddInd UnivV2SimpleIndSafeTop
+open UnivTcCacheExitBase UnivTcCacheExitSafe
 open scoped LeanQbe.T.FC LeanQbe.T.BvHom LeanQbe.T.FC.Ext
 
 -- Strict architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
@@ -664,7 +665,7 @@ theorem wit_v2_plain_tc5_budgetApi_m0_8MiB_zero_hyp :
     · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hF))))
   have hApiP := sfBudgetWitApi (stepCost := 1024) (minFloor := 4096)
     (maxB := sfBudgetWitM0PlainMaxB) (by decide)
-  obtain ⟨lkenv, cfg, rawBase, extInv, htc, _, _, _, _, _, hhk, hM, _, _, hInvC,
+  obtain ⟨lkenv, cfg, rawBase, extInv, htc, _, _, _, _, _, hhk, hM, _, _, _, hInvC,
     hWhnf, hInfer, hCheck, hSortE, hDefEq⟩ :=
     v2PlainTc5_budgetApi_5entries_uncond (rt := witRt) (pool := 0#64) (fuel := 128#64)
       (F_slack := region (tcRaw + 120#64) 8) (F := F_extra)
@@ -873,20 +874,184 @@ theorem wit_v2_simple_ind_add_inductive_zero_hyp :
           sym => fsteps_nogrp; ftactic => rfl)
   exact ⟨pSort, ctxRaw, H, ext, F, m1, hctx0, hOut0, hEnv, hTc, hAr, rfl, hInv, hSplit, hm1', hExec⟩
 
+/-! ## 3b. Zero-Hypothesis (`isForall = false` Raw & `Meta.whnf`) Cache-Exit & Teardown Witness -/
+
+/-- **Master `0`-Hypothesis Witness 3 (`wit_v2_plain_tc5_cache_exit_zero_hyp`,
+`isForall = false` raw & `Meta.whnf`!):**
+proves the strengthened cache-exit contract (`v2Mr128CacheExitBridge_holds` +
+`v2PlainTc5SafeEx_of_budgetApi` with `0` cache-exit hypotheses +
+`sfMemSafeCachesWf_clear_caches_safe` + `sfMemSafeCachesWf_destroy_safe`) is inhabited and
+discharges cleanly back to `LkDecodeTcStateData` (`0` leaks, `0` double-free, `XPost := False`) on
+a concrete live `Sort 0` TC state inside genuine `MultiHeapInv`! -/
+theorem wit_v2_plain_tc5_cache_exit_zero_hyp :
+    let ΓPlain := sfBudgetWitSemL2 1024 sfBudgetWitM0PlainMaxB
+      (sfMpzBoundLeCompiledEnv sfMissCodeSpecEnv)
+    v2Mr128CacheExitBridge witRt 0#64 ∧
+    v2PlainTc5SafeEx ΓPlain witRt 0#64 ∧
+    ∃ (pSort tcRaw : BitVec 64) (ext : AllocMap)
+      (F_slack F : Mem 64 → Prop) (m1 m0 : Mem 64),
+      let ed := LkDecodeEnvData.empty
+      tcRaw ≠ 0#64 ∧
+      ΓPlain "lk_tc_whnf" [i64, i64] [i64] (tcRaw, pSort, ()) m1
+        (fun (r, ()) m' =>
+          ∃ (H' : LkHeapMap) (ext' : AllocMap)
+            (lh' ln' lp' : BitVec 64) (ds' er' : BitVec 32) (lps' rd' mrd' fuel' : BitVec 64)
+            (err' pad' : BitVec 32) (de1' de2' dnm' hooks' nms' : BitVec 64)
+            (td' : LkDecodeTcStateData),
+            sfSafeEnvInv (H', ext') witEnvRaw ed ∧ sfSafeTcInv (H', ext') witStRaw witEnvRaw td' ∧
+            v2HeapInv H' (bagAdd (v2BagOfOptPtr r) (bagAdd (v2BagOfTcTmp lh' de1' de2' dnm')
+              (bagAdd td'.bag (bagAdd ed.bag (bagSingle pSort))))) ∧
+            v2ExtFramedSplit ext' tcRaw witStRaw witEnvRaw ed td' F ∧
+            (LkTwoZoneExtInv witRt H' LkPersistMap.empty ext' ⋆
+             sfTcMem tcRaw witStRaw lh' ln' lp' ds' er' lps' rd' mrd' fuel' err' pad'
+               de1' de2' dnm' hooks' nms' ⋆
+             td'.mem (H', ext') witStRaw witRt 0#64 witEnvRaw ⋆
+             ed.mem (H', ext') witEnvRaw ⋆ F_slack ⋆ F) m')
+        (fun _ _ _ _ => False) ∧
+      lkTcStateClearCachesExt2Spec (witStRaw, ()) m0
+        (fun () m' =>
+          ∃ (H' : LkHeapMap) (td' : LkDecodeTcStateData),
+            sfSafeTcInv (H', ext) witStRaw witEnvRaw td' ∧
+            v2HeapInv H' (bagAdd td'.bag (bagAdd ed.bag (bagSingle pSort))) ∧
+            (LkTwoZoneExtInv witRt H' LkPersistMap.empty ext ⋆
+             td'.mem (H', ext) witStRaw witRt 0#64 witEnvRaw ⋆
+             (ed.mem (H', ext) witEnvRaw ⋆ region tcRaw 128 ⋆ F)) m')
+        (fun _ _ _ _ => False) ∧
+      lkTcStateDestroyExtSpec (witStRaw, ()) m0
+        (fun () m' =>
+          ∃ (H' : LkHeapMap),
+            v2HeapInv H' (bagAdd ed.bag (bagSingle pSort)) ∧
+            (LkTwoZoneExtInv witRt H' LkPersistMap.empty ext ⋆
+             (LkDecodeTcStateData.init 1#64 0#64).mem (H', ext) witStRaw witRt 0#64 0#64 ⋆
+             (ed.mem (H', ext) witEnvRaw ⋆ region tcRaw 128 ⋆ F)) m')
+        (fun _ _ _ _ => False) := by
+  obtain ⟨pSort, tcRaw, pMut, pCval, pAxVal, pAxDecl, pSlots, H, ext, m0,
+    htc0, htc8, htcFit, _, _, hExtSp, hEnv, hTc, hAr, hSort, hSortR, hInv, hInv0, hm0⟩ :=
+    wit_v2_base_state_builder
+  let ed := LkDecodeEnvData.empty
+  let td := LkDecodeTcStateData.init 1#64 (lkTcEnvVerTag witEnvRaw 0#64)
+  let F_extra := region pMut 16 ⋆ region pCval 32 ⋆ region pAxVal 32 ⋆
+    region pAxDecl 16 ⋆ region pSlots 512
+  let F_slack := region (tcRaw + 120#64) 8
+  have hmSp : ((region tcRaw 120 ⋆ F_slack) ⋆
+      (LkTwoZoneExtInv witRt H LkPersistMap.empty ext ⋆
+       td.mem (H, ext) witStRaw witRt 0#64 witEnvRaw ⋆
+       ed.mem (H, ext) witEnvRaw ⋆ F_extra)) m0 := by
+    have h0 : (region tcRaw 128 ⋆
+        (LkTwoZoneExtInv witRt H LkPersistMap.empty ext ⋆
+         td.mem (H, ext) witStRaw witRt 0#64 witEnvRaw ⋆
+         ed.mem (H, ext) witEnvRaw ⋆ F_extra)) m0 := by fperm hm0
+    rw [region_split_at (a := 120) (b := 128) (by decide) (by omega)] at h0
+    exact h0
+  obtain ⟨mTc, hmTc, hRegTc⟩ := wit_v2_sfTcMem_bytes tcRaw witStRaw
+  obtain ⟨m1, hm1⟩ := region_replace_w (by fperm hmSp) mTc hmTc hRegTc
+  have hSplit : v2ExtFramedSplit ext tcRaw witStRaw witEnvRaw ed td F_extra := by
+    intro q c hq
+    rcases hExtSp q c hq with rfl | hF
+    · exact Or.inl ⟨htc0, rfl⟩
+    · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hF))))
+  have hExtFr1 : LkExtFramed ext
+      (sfTcMem tcRaw witStRaw 1#64 0#64 0#64 0#32 0#32 0#64 0#64 64#64 128#64
+         0#32 0#32 0#64 0#64 0#64 0#64 (128#64 * 1024#64 * 1024#64) ⋆
+       td.mem (H, ext) witStRaw witRt 0#64 witEnvRaw ⋆
+       ed.mem (H, ext) witEnvRaw ⋆ F_slack ⋆ F_extra) := by
+    intro q c hq mx hmx
+    rcases hExtSp q c hq with rfl | hF
+    · exact sep_mem_of_left
+        (by unfold sfTcMem at hmx; fperm hmx : (cell64 q witStRaw ⋆ _) mx)
+        (fun _ hc => by
+          have h1 : _ = (Int.toBytes 8 witStRaw.toInt).At q := hc.symm
+          rw [h1, ExtHashMap.mem_iff_isSome_getElem?,
+            get?_At _ _ _ (by rw [Int.toBytes_length]; decide)]
+          simp [BitVec.sub_self, Int.toBytes_length])
+    · exact sep_mem_of_left (by fperm hmx : (F_extra ⋆ _) mx) hF
+  have hApiP := sfBudgetWitApi (stepCost := 1024) (minFloor := 4096)
+    (maxB := sfBudgetWitM0PlainMaxB) (by decide)
+  have hTc5 := v2PlainTc5SafeEx_of_budgetApi hApiP sfMissCodeSpecEnv witRt 0#64
+    (Env.le_refl _) (by decide)
+  -- Discharge `sfMemSafeCachesWf_clear_caches_safe` & `sfMemSafeCachesWf_destroy_safe` on `m0`
+  obtain ⟨mZ0, mR0, hu0, hd0, hmZ0, hmR0⟩ := sep_iff.mp (by fperm hm0 :
+    (LkTwoZoneExtInv witRt H LkPersistMap.empty ext ⋆
+      (td.mem (H, ext) witStRaw witRt 0#64 witEnvRaw ⋆
+       (ed.mem (H, ext) witEnvRaw ⋆ region tcRaw 128 ⋆ F_extra))) m0)
+  obtain ⟨mTd0, mRest0, huT0, hdT0, hmTd0, hmRest0⟩ := sep_iff.mp hmR0
+  obtain ⟨hCsWf0, hBufEq0, hRcEq0, hmTdCs0⟩ :=
+    UnivSafeSnapTcTotalBase.sfSafeTcInv_to_sfTcCaches hTc hmTd0
+  let cs0 := UnivSafeSnapTcTotalBase.lkDecodeTcToSfCaches td
+  have hBufEmpty0 : cs0.bufLive = AllocMap.empty := by
+    rw [hBufEq0]; funext q; rfl
+  have hInvCs0 : v2HeapInv H (bagAdd (fun p => UnivTcCicUnifiedWpBase.sfTcCachesMapRc cs0 p +
+      bagAdd td.s0.bag td.s1.bag p + UnivTcCicUnifiedWpBase.rcUnit 1#64 p)
+      (bagAdd ed.bag (bagSingle pSort))) := by
+    have hEq : (fun p => UnivTcCicUnifiedWpBase.sfTcCachesMapRc cs0 p +
+        bagAdd td.s0.bag td.s1.bag p + UnivTcCicUnifiedWpBase.rcUnit 1#64 p) = td.bag := by
+      funext p; exact hRcEq0 p
+    rw [hEq]; exact hInv0
+  have hFrRest0 : LkExtFramed ext (ed.mem (H, ext) witEnvRaw ⋆ region tcRaw 128 ⋆ F_extra) := by
+    intro q c hq mx hmx
+    rcases hExtSp q c hq with rfl | hF
+    · exact sep_mem_of_left (by fperm hmx : (region q 128 ⋆ _) mx)
+        (fun _ hr => mem_dom_of_region_pos (by decide) hr)
+    · exact sep_mem_of_left (by fperm hmx : (F_extra ⋆ _) mx) hF
+  have hm0Cs : (LkTwoZoneExtInv witRt H LkPersistMap.empty ext ⋆
+      (cell64 witStRaw witRt ⋆ cell64 (witStRaw + 8#64) 0#64 ⋆
+       cell64 (witStRaw + 16#64) witEnvRaw ⋆ lkNameGenMem (witStRaw + 24#64) 1#64 0#64 ⋆
+       cs0.mem witStRaw ⋆ cell64 (witStRaw + 208#64) (lkTcEnvVerTag witEnvRaw 0#64)) ⋆
+      (ed.mem (H, ext) witEnvRaw ⋆ region tcRaw 128 ⋆ F_extra)) m0 := by
+    have h0 := sep_iff.mpr ⟨mZ0, mR0, hu0, hd0, hmZ0,
+      sep_iff.mpr ⟨mTd0, mRest0, huT0, hdT0, hmTdCs0, hmRest0⟩⟩
+    fperm h0
+  have hEnvMemEq : ∀ (H' : LkHeapMap) {mx : Mem 64},
+      ed.mem (H, ext) witEnvRaw mx → ed.mem (H', ext) witEnvRaw mx := fun _ _ hx => hx
+  have hUnionEq0 : UnivTcWhnfDeepWpInstBase.allocMapUnion ext cs0.bufLive = ext := by
+    rw [hBufEmpty0]; funext q; unfold UnivTcWhnfDeepWpInstBase.allocMapUnion AllocMap.empty
+    cases ext q <;> rfl
+  refine ⟨v2Mr128CacheExitBridge_holds witRt 0#64, hTc5,
+    pSort, tcRaw, ext, F_slack, F_extra, m1, m0, htc0, ?_, ?_, ?_⟩
+  · dsimp only [v2PlainTc5SafeEx] at hTc5
+    refine hTc5.1 ⟨by decide, htc0, htc8, by decide, hEnv, hTc, rfl, hAr, by decide,
+      LiveLctxChainMemSafe.nil, hInv, hSplit, hExtFr1, by fperm hm1⟩ hSort hSortR ?_
+    intro r H' ext' m' hPost _
+    rcases hPost with ⟨lh', ln', lp', ds', er', lps', rd', mrd', fuel', err', pad',
+      de1', de2', dnm', hooks', nms', td', _, _, hEnv', hTc', _, _, hInv', hSplit', _, hm'⟩
+    exact ⟨H', ext', lh', ln', lp', ds', er', lps', rd', mrd', fuel', err', pad',
+      de1', de2', dnm', hooks', nms', td', hEnv', hTc', hInv', hSplit', hm'⟩
+  · refine sfMemSafeCachesWf_clear_caches_safe (pfxNm := .anonymous)
+      (by decide) rfl hCsWf0 (fun q c hq => by rw [hBufEmpty0] at hq; simp [AllocMap.empty] at hq)
+      hInvCs0 (lkExtFramed_sep_right hFrRest0) hm0Cs
+      fun H' td' m' _ _ _ _ hTc' hInv' _ hm' =>
+        ⟨H', td', hTc', hInv',
+          by have h1 := sep_mono (P := ed.mem (H, ext) witEnvRaw) (fun _ hx => hEnvMemEq H' hx)
+               (by fperm hm' : (ed.mem (H, ext) witEnvRaw ⋆ _) m')
+             fperm h1⟩
+  · refine sfMemSafeCachesWf_destroy_safe (pfxNm := .anonymous)
+      (by decide) rfl hCsWf0 (fun q => Or.inr (by rw [hBufEmpty0]; rfl)) hFrRest0 hInvCs0
+      (hUnionEq0.symm ▸ hm0Cs) fun H' m' _ hInv' hm' =>
+        ⟨H', hInv',
+          by have h1 := sep_mono (P := ed.mem (H, ext) witEnvRaw) (fun _ hx => hEnvMemEq H' hx)
+               (by fperm hm' : (ed.mem (H, ext) witEnvRaw ⋆ _) m')
+             fperm h1⟩
+
 end
 
-/-! ## 4. Compile-Time `0`-Hypothesis (`isForall = false`) & Direct `#assert_std3` Guards -/
+/-! ## 4. Compile-Time `0`-Hypothesis (`isForall = false` Raw & `Meta.whnf`) & Direct `#assert_std3`
+  Guards -/
 
-#eval show Lean.CoreM Unit from do
+#eval show Lean.Meta.MetaM Unit from do
   let env ← Lean.getEnv
   for nm in [``wit_v2_plain_tc5_budgetApi_m0_8MiB_zero_hyp,
-             ``wit_v2_simple_ind_add_inductive_zero_hyp] do
+             ``wit_v2_simple_ind_add_inductive_zero_hyp,
+             ``wit_v2_plain_tc5_cache_exit_zero_hyp] do
     let some info := env.find? nm | throwError "missing {nm}"
     if info.type.isForall then
-      throwError "{nm} must be 0-hypothesis (`isForall = false`), got: {info.type}"
+      throwError "{nm} must be 0-hypothesis (`isForall = false` raw), got: {info.type}"
+    let tyW ← Lean.Meta.whnf info.type
+    if tyW.isForall then
+      throwError "{nm} must be 0-hypothesis (`isForall = false` whnf), got: {tyW}"
 
 #assert_std3 witV2SimpleIndRealC0Γ
 #assert_std3 wit_v2_plain_tc5_budgetApi_m0_8MiB_zero_hyp
 #assert_std3 wit_v2_simple_ind_add_inductive_zero_hyp
+#assert_std3 wit_v2_plain_tc5_cache_exit_zero_hyp
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndSafeWitness

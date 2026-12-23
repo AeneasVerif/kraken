@@ -860,7 +860,7 @@ private theorem v2w_envLift (H : LkHeapMap) :
 
 private theorem v2w_csSafe {InBound bud env oc lkenv lps vVal fvSt H R_pin cs}
     (hcsWf : UnivTcCicUnifiedWpBase.SfUnifiedCachesWf InBound bud env oc lkenv lps vVal fvSt
-      LkHeapMap.empty R_pin cs) :
+      LkHeapMap.empty R_pin cs) (hBuf0 : ∀ q, cs.bufLive q = none) :
     SfMemSafeCachesWf H R_pin cs := by
   rcases hcsWf with ⟨w1, s1, m1, w2, s2, m2, w3, s3, m3, w4, s4, m4, w5, s5, m5,
     w6, s6, m6, _, w7, s7, m7, _⟩
@@ -875,7 +875,8 @@ private theorem v2w_csSafe {InBound bud env oc lkenv lps vVal fvSt H R_pin cs}
     w6, s6, fun e he hst => let ⟨_, _, ha, _, _⟩ := m6 e he hst; False.elim (hNoEmpty ha),
     fun e he hst => let ⟨_, _, ha, _, _⟩ := m6 e he hst; False.elim (hNoEmpty ha),
     w7, s7, fun e he hst => let ⟨⟨_, ha⟩, _⟩ := m7 e he hst; False.elim (hNoEmpty ha),
-    fun e he hst => let ⟨⟨_, ha⟩, _⟩ := m7 e he hst; False.elim (hNoEmpty ha)⟩
+    fun e he hst => let ⟨⟨_, ha⟩, _⟩ := m7 e he hst; False.elim (hNoEmpty ha),
+    UnivTcCicUnifiedWpBase.sfCachesSlabRcWf_of_bufLive_empty hBuf0 w6 w7⟩
 
 private theorem v2w_sfuWitMemModeV_cells :
     (cell64 sfuWitRt 0#64 ⋆ fun _ => True) sfuWitMemModeV ∧
@@ -1187,7 +1188,7 @@ private theorem v2w_alloc_4regs :
     hQv0, hQvAl, hQvNs, hQvNe1, hCi0, hCiAl, hCiNs, hCiNe1,
     hCvNeS, hQvNeCv, hQvNeS, hCiNeQv, hCiNeCv, hCiNeS,
     hdl, hdlc, hDelCap0, hDelStk0, hDsRestNil, hDsCap0,
-    hLive0, fun _ => v2w_csSafe hcsWf, hCsBufNone, hPers, hm4Core⟩
+    hLive0, fun _ => v2w_csSafe hcsWf hCsBufNone, hCsBufNone, hPers, hm4Core⟩
 
 private theorem v2w_split_1280 {F : Mem 64 → Prop} {m : Mem 64}
     (h : (region 0x60000#64 1280 ⋆ F) m) :

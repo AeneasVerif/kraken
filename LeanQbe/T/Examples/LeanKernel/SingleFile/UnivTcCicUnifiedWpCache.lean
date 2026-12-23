@@ -1227,7 +1227,7 @@ theorem sfu_mapInsert_spec {InBound bud env oc lkenv v okV cfg Ψ fvSt H R A F �
       hmReh, fun ok m1 hok => ?_⟩
     rcases hok with ⟨rfl, _, hm1⟩ |
       ⟨rfl, hc1, _, hcapMax, hlenLt, regs1, ne, newEs, newAllocCap,
-        _, hne0, _, hnone, hle1, hfit1, hesLen1, hcnt1, hst1, hmem1, hrc1, hm1⟩
+        _, hne0, _, hnone, hle1, hfit1, hesLen1, hcnt1, hst1, hmem1, hrc1, _, hm1⟩
     · dsimp only; rw [ite_eq_left rfl]
       have hcore1 := lkZoneCore_pack w0
         (F := LkPersistMem LkPersistMap.empty ⋆ ms.mem (slot.addr cfg.base.st) ⋆ TcTail)
@@ -1674,7 +1674,7 @@ theorem sfu_psetInsert_ok {InBound bud env oc lkenv v okV cfg Ψ} {Γ : Env}
       ⟨hFr, dyn, cs, R_pin, hdisjA, hwfH, hndH, htc, hmpz, hmpzB, hcs0, hrc, hRlive, hcs,
        hfl, hcompat, hndV, hch, hlp, hrlp, by dsimp only [Ftc] at hmCs; fperm hmCs⟩
   · rcases hSt with
-      ⟨_, he1, hc1, hes1, hcapLt1, hle1, hfit1, hlive1, hcnt1, hmem1, hnoReh, hReh, hm1⟩
+      ⟨⟨_, he1, hc1, hes1, hcapLt1, hle1, hfit1, hlive1, hcnt1, hmem1, hnoReh, hReh, hm1⟩, _⟩
     let ps1 : SfPsetState := ⟨entries1, cap1, ps.len, es1, allocCap1⟩
     let cs1 := sfSetPset cs slot ps1
     have hcap1Pos : 0 < cap1.toNat := Nat.pos_of_ne_zero fun h0 => hc1 (BitVec.eq_of_toNat_eq h0)

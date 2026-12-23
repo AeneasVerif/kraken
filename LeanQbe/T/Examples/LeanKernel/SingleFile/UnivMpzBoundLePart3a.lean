@@ -488,7 +488,7 @@ public section
     let R_loc : BitVec 64 → Nat := fun p => R_loc0 p + R_ext p
     let A_tot : AllocMap := allocMapUnion rawBase (allocMapUnion A_ext A)
     extInv H R_ext A_ext mExt →
-    lkEnvLiveMemVerCov H cfg.R_env cfg.envP cfg.envVer cfg.lkenv mEnv →
+    SfEnvCovPinned cfg H mEnv →
     (∀ p, rawBase p = none ∨ A_ext p = none) →
     (∀ p, rawBase p = none ∨ A p = none) →
     (∀ p, A_ext p = none ∨ A p = none) →
@@ -516,7 +516,7 @@ public section
       fuelNew.toNat ≤ fuel0.toNat →
       (werr ≠ 0#32 → r = 0#64) →
       extInv H' R_ext' A_ext' mExt' →
-      lkEnvLiveMemVerCov H' cfg.R_env cfg.envP cfg.envVer cfg.lkenv mEnv' →
+      SfEnvCovPinned cfg H' mEnv' →
       (∀ q c, rawBase q = some c → q ∈ mEnv → q ∈ mEnv') →
       (∀ p, rawBase p = none ∨ A_ext' p = none) →
       (∀ p, A_ext' p = none ∨ A p = none) →
@@ -592,7 +592,7 @@ theorem sfMemSafeAccelReachErrZeroOk_to_ext {cfg : SfTcMemSafeCfg} {Ψ : CodeSpe
         ((lkHeapLeOn_mask hle).anti fun _ h =>
           heapReach_mask_iff.mp (by simpa [Nat.add_zero] using h)) hfl hWerr
         ⟨rfl, rfl, Or.inr ⟨hp, hAk', hOldOk⟩⟩
-        (lkEnvLiveMemVerCov_mono_on hnd hLiveEnv hleEnv hmEnv) (fun _ _ _ hq => hq)
+        (sfEnvCovPinned_mono_on hnd hLiveEnv hleEnv hmEnv) (fun _ _ _ hq => hq)
         (fun _ => Or.inl rfl) (fun _ => Or.inl rfl)
         hwf' hnd' hmd' hmpz' hmpzLe' (by simpa [Nat.add_zero] using hB') hcsSz'
         (by simpa [Nat.add_zero] using hrc') (by simpa [Nat.add_zero] using hLive') hRes' hmOutEq
@@ -839,7 +839,7 @@ theorem msReach_accelDispatch_ok {cfg rawBase extInv Ψ H R A F d k e eE m} {Q :
                   ((allocMapUnion A_base A).insert raw capRaw) ⋆
                  msTcFixedMem cfg dyn ngPfx ngIdx ⋆ cs.mem cfg.st ⋆ Eq mEnv ⋆ Eq mExt ⋆ Eq mF)) m1)
             obtain ⟨⟨henvNe, eE', cE, lE, tE, ver, uE, qi, tl, sl,
-              _, _, _, _, _, _, hmE⟩, hUpVer, _⟩ := lkEnvLiveMemVerCov_to_ver hmEnv
+              _, _, _, _, _, _, hmE⟩, hUpVer, _⟩ := lkEnvLiveMemVerCov_to_ver hmEnv.1
             have hveq : ver = cfg.envVer := upCell64_det ⟨_, by fperm hmE⟩ hUpVer; subst hveq
             obtain ⟨mVer, mEnvRest, huVer, hdVer, hmVer, _⟩ := sep_iff.mp
               (by fperm hmE : (cell64 (cfg.envP + 40#64) cfg.envVer ⋆ _) mEnv)

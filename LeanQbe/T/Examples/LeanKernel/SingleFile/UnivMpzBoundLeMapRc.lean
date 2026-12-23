@@ -82,7 +82,8 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpBase (LkHeapNoDang
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcWhnfDeepWpInstBase (LkHeapMpzBoundWf)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpExprEq
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicUnifiedWpMapRc
-  (lkExprMapRehashRcSpec lkExprMapRehashRcSpec_mono)
+  (lkExprMapRehashRcSpec lkExprMapRehashRcSpec_mono lkExprPsetRehashRcSpec
+   lkExprPsetInsStateRcOk)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMpzBoundLeBase
 open scoped LeanQbe.T.FC
 
@@ -956,7 +957,7 @@ theorem lk_expr_pset_contains_rc_le_wp (Γ : Env)
         (MultiHeapInv rt regs' live ⋆ lkExprPsetHdrMem s entries cap len ⋆
          lkExprPsetBufFoot entries cap es allocCap ⋆ Eq mObj) m' → Q (r, ()) m') ∧
       (∀ regs1 live1 entries1 cap1 es1 allocCap1 m1,
-        lkExprPsetInsStateOk rt s regs live entries cap len es mObj
+        lkExprPsetInsStateRcOk rt s regs live entries cap len es mObj
           regs1 live1 entries1 cap1 es1 allocCap1 m1 →
         Q (2#32, ()) m1 ∧
         let (a, b, ha, hb) := lkExprPsetCanonPair t u (lkDataHash et.data) (lkDataHash eu.data)
@@ -977,7 +978,7 @@ theorem lk_expr_pset_contains_rc_le_wp (Γ : Env)
 
 theorem lk_expr_pset_insert_rc_le_wp (Γ : Env)
     (hCont : Γ.Has "lk_expr_pset_contains" lkExprPsetContainsRcLeSpec)
-    (hRehash : Γ.Has "lk_expr_pset_rehash" lkExprPsetRehashSpec)
+    (hRehash : Γ.Has "lk_expr_pset_rehash" lkExprPsetRehashRcSpec)
     (hExprHash : Γ.Has "lk_expr_hash" lkExprHashSpec)
     (hPair : Γ.Has "lk_hash_pair" lkHashPairSpec)
     (hInc : Γ.Has "lk_inc" lkIncSpec) :
@@ -1010,14 +1011,16 @@ theorem lk_expr_pset_insert_rc_le_wp (Γ : Env)
     sym => fsteps_nogrp; ftactic =>
     let JoinS := BitVec 64 × List RegionEntry × AllocMap × BitVec 64 × List LkExprPairEntryVal × Nat
     refine wp_join_state1 (t := i64) (α := JoinS) (fun st => st.1)
-      (fun st m2 => lkExprPsetInsStateOk rt s regs live entries cap len es mObj
+      (fun st m2 => lkExprPsetInsStateRcOk rt s regs live entries cap len es mObj
         st.2.1 st.2.2.1 st.2.2.2.1 st.1 st.2.2.2.2.1 st.2.2.2.2.2 m2)
-      (fun _ ⟨cap1, regs2, live2, entries1, es1, allocCap1⟩ m2 hSt => ?_) (fun Jmain hJmain => ?_)
-    · dsimp only at hSt
-      rcases hSt with ⟨hgeom2, he1, hc1, hes1, hcapLt1, hle1, hfit1, hlive1, hcnt1, hmem1,
-        hnoReh, hReh, hm2⟩
+      (fun _ ⟨cap1, regs2, live2, entries1, es1, allocCap1⟩ m2 hStRc => ?_)
+      (fun Jmain hJmain => ?_)
+    · dsimp only at hStRc
+      rcases hStRc with ⟨⟨hgeom2, he1, hc1, hes1, hcapLt1, hle1, hfit1, hlive1, hcnt1, hmem1,
+        hnoReh, hReh, hm2⟩, hRehRc⟩
       obtain ⟨hFullQ, hInsSlot⟩ := hInsPost regs2 live2 entries1 cap1 es1 allocCap1 m2
-        ⟨hgeom2, he1, hc1, hes1, hcapLt1, hle1, hfit1, hlive1, hcnt1, hmem1, hnoReh, hReh, hm2⟩
+        ⟨⟨hgeom2, he1, hc1, hes1, hcapLt1, hle1, hfit1, hlive1, hcnt1, hmem1, hnoReh, hReh, hm2⟩,
+         hRehRc⟩
       have hwf2 : LkMapHeapRcWfLe M live2 H_sub H addrs := by
         by_cases hrg : cap = 0#64 ∨ cap.ult ((len + 1#64) * 2#64) = true
         · obtain ⟨hnone1, _, _, hliveEq⟩ := hReh hrg; rw [hliveEq]
@@ -1120,12 +1123,13 @@ theorem lk_expr_pset_insert_rc_le_wp (Γ : Env)
         sym => fsteps_nogrp; ftactic =>
         clear hm1Hdr
         apply wp_call_of_spec; refine hRehash _ _ _ _ ?_
-        dsimp only [vals, Arg.val, lkExprPsetRehashSpec]
+        dsimp only [vals, Arg.val, lkExprPsetRehashRcSpec]
         refine ⟨regs1, live, 0#64, 0#64, len, es, allocCap, Eq mObj, fun h => absurd rfl h,
           hm1Unp, fun ok m2 hok => ?_⟩
         rcases hok with ⟨rfl, _, hm2⟩ |
-          ⟨rfl, hc1, _, hleMax, hlenLt, regs2, ne, newEs, newAllocCap,
-            hgeom2, hne0, _, hliveNone, hle1, hfit1, hesLen1, hcnt1, hst1, hmem1, hm2⟩
+          ⟨rfl, hc1, hpow1, hleMax, hlenLt, regs2, ne, newEs, newAllocCap,
+            hgeom2, hne0, _, hliveNone, hle1, hfit1, hesLen1, hcnt1, hst1, hmem1, hrc1, hac1,
+            hm2⟩
         · sym => fsteps; tactic => exact hDoneNoMut 2#32 regs1 m2 (Or.inr rfl) hgeom1 hm2
         · have hm2Cap : (cell64 (s + 8#64) 16#64 ⋆
               (cell64 s ne ⋆ cell64 (s + 16#64) len ⋆ MultiHeapInv rt regs2
@@ -1135,26 +1139,28 @@ theorem lk_expr_pset_insert_rc_le_wp (Γ : Env)
           sym => fsteps; tactic =>
             exact hJmain (16#64, regs2, AllocMap.insert live ne newAllocCap, ne, newEs,
               newAllocCap) m2
-              ⟨SameRegionsGeom.trans hgeom1 hgeom2, hne0, hc1, hesLen1, by dsimp only; decide,
+              ⟨⟨SameRegionsGeom.trans hgeom1 hgeom2, hne0, hc1, hesLen1, by dsimp only; decide,
                 hle1, hfit1, by simp [AllocMap.insert], hcnt1, hmem1, fun h => absurd rfl h,
-                fun _ => ⟨hliveNone, hlenLt, hst1, by simp⟩, by simpa using hm2⟩
+                fun _ => ⟨hliveNone, hlenLt, hst1, by simp⟩, by simpa using hm2⟩,
+               fun _ => ⟨hpow1, hac1, hrc1⟩⟩
       · have he0 : entries ≠ 0#64 := fun h => hc0 (hec.mp h)
         sym => fsteps_nogrp; ftactic =>
         refine wp_join_state1 (t := i64) (α := JoinS) (fun st => st.1)
-          (fun st m2 => lkExprPsetInsStateOk rt s regs live entries cap len es mObj
+          (fun st m2 => lkExprPsetInsStateRcOk rt s regs live entries cap len es mObj
             st.2.1 st.2.2.1 st.2.2.2.1 st.1 st.2.2.2.2.1 st.2.2.2.2.2 m2)
           (fun _ st m2 h => hJmain st m2 h) (fun Jsub hJsub => ?_)
         by_cases hgrow : cap.ult ((len + 1#64) * 2#64) = true
         · sym => fsteps_nogrp; ftactic =>
           clear hm1Hdr
           apply wp_call_of_spec; refine hRehash _ _ _ _ ?_
-          dsimp only [vals, Arg.val, lkExprPsetRehashSpec]
+          dsimp only [vals, Arg.val, lkExprPsetRehashRcSpec]
           refine ⟨regs1, live, entries, cap, len, es, allocCap, Eq mObj,
             fun h => let x := hes h; ⟨x.1, x.2.1, x.2.2.1, x.2.2.2.1, x.2.2.2.2.1, x.2.2.2.2.2.1⟩,
             hm1Unp, fun ok m2 hok => ?_⟩
           rcases hok with ⟨rfl, _, hm2⟩ |
-            ⟨rfl, hc1, _, hleMax, hlenLt, regs2, ne, newEs, newAllocCap,
-              hgeom2, hne0, _, hliveNone, hle1, hfit1, hesLen1, hcnt1, hst1, hmem1, hm2⟩
+            ⟨rfl, hc1, hpow1, hleMax, hlenLt, regs2, ne, newEs, newAllocCap,
+              hgeom2, hne0, _, hliveNone, hle1, hfit1, hesLen1, hcnt1, hst1, hmem1, hrc1, hac1,
+              hm2⟩
           · sym => fsteps; tactic => exact hDoneNoMut 2#32 regs1 m2 (Or.inr rfl) hgeom1 hm2
           · have hm2Cap : (cell64 (s + 8#64) (cap <<< 1#64) ⋆
                 (cell64 s ne ⋆ cell64 (s + 16#64) len ⋆ MultiHeapInv rt regs2
@@ -1166,19 +1172,21 @@ theorem lk_expr_pset_insert_rc_le_wp (Γ : Env)
             sym => fsteps; tactic =>
               exact hJsub (cap <<< 1#64, regs2,
                 (AllocMap.insert live ne newAllocCap).erase entries, ne, newEs, newAllocCap) m2
-                ⟨SameRegionsGeom.trans hgeom1 hgeom2, hne0, hc1, hesLen1,
+                ⟨⟨SameRegionsGeom.trans hgeom1 hgeom2, hne0, hc1, hesLen1,
                   by change (cap <<< 1).toNat < 2 ^ 58; omega, hle1, hfit1, hliveNew, hcnt1, hmem1,
                   fun _ hno => absurd hgrow (by rw [hno]; decide),
                   fun _ => ⟨hliveNone, hlenLt, hst1, by rw [ite_eq_right he0]⟩,
-                  by rw [ite_eq_right he0] at hm2; exact hm2⟩
+                  by rw [ite_eq_right he0] at hm2; exact hm2⟩,
+                 fun _ => ⟨hpow1, hac1, hrc1⟩⟩
         · have hgrowF : cap.ult ((len + 1#64) * 2#64) = false := Bool.eq_false_iff.mpr hgrow
           obtain ⟨hesLen, hcapLt, _, hcapLe, hfit, hliveOld, _⟩ := hes he0
           sym => fsteps; tactic =>
             exact hJsub (cap, regs1, live, entries, es, allocCap) m1
-              ⟨hgeom1, he0, hc0, hesLen, hcapLt, hcapLe, hfit, hliveOld, by rw [ite_eq_right he0],
+              ⟨⟨hgeom1, he0, hc0, hesLen, hcapLt, hcapLe, hfit, hliveOld, by rw [ite_eq_right he0],
                 fun _ _ _ _ => ⟨fun h => ⟨he0, h⟩, fun h => h.2⟩,
                 fun _ _ => ⟨rfl, rfl, rfl, rfl⟩,
-                fun h => h.elim (fun h0 => absurd h0 hc0) (fun hg => absurd hg hgrow), hm1Unp⟩
+                fun h => h.elim (fun h0 => absurd h0 hc0) (fun hg => absurd hg hgrow), hm1Unp⟩,
+               fun h => h.elim (fun h0 => absurd h0 hc0) (fun hg => absurd hg hgrow)⟩
   · sym => fsteps_nogrp; ftactic =>
     refine wp_pset_ternary_mr 2#32
       (by sym => fsteps; tactic =>

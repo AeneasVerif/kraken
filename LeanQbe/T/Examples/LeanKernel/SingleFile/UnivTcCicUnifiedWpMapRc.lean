@@ -477,6 +477,7 @@ when `SfMapState01 es` holds. -/
               (entries ≠ 0#64 ∧
                 ∃ e ∈ es, e.state = 1#32 ∧ e.key = k ∧ e.val = v ∧ e.keyHash = kh)) ∧
             (∀ q, sfMapSlotRc newEs q = if entries = 0#64 then 0 else sfMapSlotRc es q) ∧
+            newAllocCap = allocCap (newCap.toNat * 24) ∧
             (MultiHeapInv rt regs' live' ⋆ lkExprMapHdrMem p ne newCap len ⋆
              lkExprMapBufFoot ne newCap newEs newAllocCap ⋆ R) m')) →
         Q (ok, ()) m'
@@ -523,11 +524,11 @@ theorem lk_expr_map_rehash_rc_wp (Γ : Env)
   refine ⟨regs, live, cell64 p entries ⋆ cell64 (p + 8#64) cap ⋆ cell64 (p + 16#64) len ⋆
     oldFoot ⋆ R, by dsimp only [oldFoot]; fperm hm, fun raw m1 hres => ?_⟩
   rcases hres with ⟨rfl, hoom, hm1⟩ |
-    ⟨regs1, newAllocCap, hgeom1, hrawNe, hrawAl, hrawLe, _, _, _, hrawFit, hrawNone, hm1⟩
+    ⟨regs1, newAllocCap, hgeom1, hrawNe, hrawAl, hrawLe, hrawAc, _, _, hrawFit, hrawNone, hm1⟩
   · rw [hmul24] at hoom; sym => fsteps; tactic =>
       exact Or.inl ⟨rfl, Or.inr (Or.inr (Or.inr (Or.inr hoom))),
         by unfold lkExprMapHdrMem; dsimp only [oldFoot] at hm1; fperm hm1⟩
-  rw [hmul24] at hrawLe
+  rw [hmul24] at hrawLe hrawAc
   let newTail := region (raw + BitVec.ofNat 64 (newCap.toNat * 24))
     (newAllocCap - newCap.toNat * 24)
   let F1 := MultiHeapInv rt regs1 (AllocMap.insert live raw newAllocCap) ⋆ cell64 p entries ⋆
@@ -583,7 +584,7 @@ theorem lk_expr_map_rehash_rc_wp (Γ : Env)
   · sym => fsteps; tactic =>
       rename_i hmEnd
       refine Or.inr ⟨rfl, hnc0, hpow0, hnc_le, hlen_lt, regsJ, raw, neJ, newAllocCap, hgeomJ,
-        hrawNe, hrawAl, hrawNone, hrawLe, by omega, hlenJ, hcntJ, hstJ, hmemJ, hrcJ, ?_⟩
+        hrawNe, hrawAl, hrawNone, hrawLe, by omega, hlenJ, hcntJ, hstJ, hmemJ, hrcJ, hrawAc, ?_⟩
       unfold lkExprMapHdrMem lkExprMapBufFoot; rw [ite_eq_right hrawNe]
       dsimp only [newTail] at hmEnd; fperm hmEnd
   by_cases he0 : entries = 0#64
@@ -1361,6 +1362,409 @@ theorem lk_expr_pset_contains_rc_live_wp (Γ : Env)
       · sym => fsteps; tactic =>
           exact hQ 1#32 regs1 m1 hg1 hm1 (Or.inr (Or.inr ⟨rfl, ent, hm, hs, Or.inl ⟨h1, h2⟩⟩))
 
+/-- Exact-`sfPsetSlotRc` + exact slab `allocCap` WP spec for `lk_expr_pset_rehash`. -/
+@[expose] def lkExprPsetRehashRcSpec : Spec [i64, i64, i64] [i64] :=
+  fun (rt, p, newCap, ()) m Q _ =>
+    ∃ (regs : List RegionEntry) (live : AllocMap) (entries cap len : BitVec 64)
+      (es : List LkExprPairEntryVal) (oldAllocCap : Nat) (R : Mem 64 → Prop),
+      (entries ≠ 0#64 → es.length = cap.toNat ∧ cap.toNat < 2 ^ 58 ∧
+        lkExprPsetCountUsed es ≤ len.toNat ∧
+        cap.toNat * 32 ≤ oldAllocCap ∧ oldAllocCap ≤ 2 ^ 64 ∧ live entries = some oldAllocCap) ∧
+      let oldFoot := lkExprPsetBufFoot entries cap es oldAllocCap
+      (MultiHeapInv rt regs live ⋆ lkExprPsetHdrMem p entries cap len ⋆ oldFoot ⋆ R) m ∧
+      ∀ ok m',
+        ((ok = 0#64 ∧
+          (newCap = 0#64 ∨ (newCap &&& (newCap - 1#64)) ≠ 0#64 ∨
+           0x04000000 < newCap.toNat ∨ newCap.toNat ≤ len.toNat ∨
+           MultiMayOom regs (newCap.toNat * 32)) ∧
+          (MultiHeapInv rt regs live ⋆ lkExprPsetHdrMem p entries cap len ⋆ oldFoot ⋆ R) m') ∨
+         (ok = 1#64 ∧ newCap ≠ 0#64 ∧ (newCap &&& (newCap - 1#64)) = 0#64 ∧
+          newCap.toNat ≤ 0x04000000 ∧ len.toNat < newCap.toNat ∧
+          ∃ (regs' : List RegionEntry) (ne : BitVec 64)
+            (newEs : List LkExprPairEntryVal) (newAllocCap : Nat),
+            let live' :=
+              if entries = 0#64 then AllocMap.insert live ne newAllocCap
+              else (AllocMap.insert live ne newAllocCap).erase entries
+            SameRegionsGeom regs regs' ∧ ne ≠ 0#64 ∧ ne.toNat % 16 = 0 ∧
+            live ne = none ∧ newCap.toNat * 32 ≤ newAllocCap ∧ newAllocCap ≤ 2 ^ 64 ∧
+            newEs.length = newCap.toNat ∧
+            lkExprPsetCountUsed newEs = (if entries = 0#64 then 0 else lkExprPsetCountUsed es) ∧
+            SfPsetState01 newEs ∧
+            (∀ a b ha hb,
+              (∃ e ∈ newEs, e.state = 1#64 ∧ e.a = a ∧ e.b = b ∧ e.ha = ha ∧ e.hb = hb) ↔
+              (entries ≠ 0#64 ∧
+                ∃ e ∈ es, e.state = 1#64 ∧ e.a = a ∧ e.b = b ∧ e.ha = ha ∧ e.hb = hb)) ∧
+            (∀ q, sfPsetSlotRc newEs q = if entries = 0#64 then 0 else sfPsetSlotRc es q) ∧
+            newAllocCap = allocCap (newCap.toNat * 32) ∧
+            (MultiHeapInv rt regs' live' ⋆ lkExprPsetHdrMem p ne newCap len ⋆
+             lkExprPsetBufFoot ne newCap newEs newAllocCap ⋆ R) m')) →
+        Q (ok, ()) m'
+
+theorem lkExprPsetRehashRcSpec_mono : SpecMono lkExprPsetRehashRcSpec := by
+  rintro ⟨rt, p, newCap, ⟨⟩⟩ m Q1 Q2 X1 X2 ⟨regs, live, entries, cap, len, es, oc, R,
+    hes, hm, hPost⟩ hQ
+  exact ⟨regs, live, entries, cap, len, es, oc, R, hes, hm, fun ok m' h => hQ _ _ (hPost ok m' h)⟩
+
+private theorem lkExprPsetCountUsed_eq_mr :
+    ∀ es : List LkExprPairEntryVal, lkExprPsetCountUsed es = cntW (·.state = 1#64) es
+  | [] => rfl
+  | _ :: es => by simp only [lkExprPsetCountUsed, cntW, lkExprPsetCountUsed_eq_mr es]
+
+private theorem sfPsetSlotRc_append_mr (xs ys : List LkExprPairEntryVal) (p : BitVec 64) :
+    sfPsetSlotRc (xs ++ ys) p = sfPsetSlotRc xs p + sfPsetSlotRc ys p := by
+  induction xs with
+  | nil => simp [sfPsetSlotRc]
+  | cons a tl ih => simp only [List.cons_append, sfPsetSlotRc, ih]; omega
+
+private theorem sfPsetSlotRc_take_succ_mr (es : List LkExprPairEntryVal) {i : Nat}
+    (hi : i < es.length) (p : BitVec 64) :
+    sfPsetSlotRc (es.take (i + 1)) p = sfPsetSlotRc (es.take i) p +
+      if (es[i]'hi).state = 1#64 then rcUnit (es[i]'hi).a p + rcUnit (es[i]'hi).b p else 0 := by
+  rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some, sfPsetSlotRc_append_mr]
+  simp [sfPsetSlotRc]
+
+private theorem pset_mem_set_mr {es : List LkExprPairEntryVal} {idx : Nat}
+    {a b : BitVec 64} {ha hb : BitVec 32} (hi : idx < es.length) (hnu : (es[idx]'hi).state ≠ 1#64)
+    {xa xb : BitVec 64} {xha xhb : BitVec 32} :
+    (∃ e ∈ es.set idx ⟨a, b, ha, hb, 1#64⟩,
+      e.state = 1#64 ∧ e.a = xa ∧ e.b = xb ∧ e.ha = xha ∧ e.hb = xhb) ↔
+    ((xa = a ∧ xb = b ∧ xha = ha ∧ xhb = hb) ∨
+      ∃ e ∈ es, e.state = 1#64 ∧ e.a = xa ∧ e.b = xb ∧ e.ha = xha ∧ e.hb = xhb) := by
+  constructor
+  · rintro ⟨e, he, hst, rfl, rfl, rfl, rfl⟩; obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem he
+    rw [List.length_set] at hj; by_cases hji : j = idx
+    · subst hji; rw [List.getElem_set_self] at *; exact Or.inl ⟨rfl, rfl, rfl, rfl⟩
+    · rw [List.getElem_set_ne (Ne.symm hji)] at hst ⊢
+      exact Or.inr ⟨es[j]'hj, List.getElem_mem hj, hst, rfl, rfl, rfl, rfl⟩
+  · rintro (⟨rfl, rfl, rfl, rfl⟩ | ⟨e, he, hst, rfl, rfl, rfl, rfl⟩)
+    · exact ⟨⟨xa, xb, xha, xhb, 1#64⟩, by
+        have h := List.getElem_mem (l := es.set idx ⟨xa, xb, xha, xhb, 1#64⟩) (n := idx)
+          (by simp [hi])
+        rw [List.getElem_set_self] at h; exact h, rfl, rfl, rfl, rfl, rfl⟩
+    · obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem he
+      have hji : j ≠ idx := fun heq => by subst heq; exact hnu hst
+      exact ⟨es[j]'hj, by
+        have h := List.getElem_mem (l := es.set idx ⟨a, b, ha, hb, 1#64⟩) (n := j) (by simp [hj])
+        rw [List.getElem_set_ne (Ne.symm hji)] at h; exact h, hst, rfl, rfl, rfl, rfl⟩
+
+private abbrev lkExprPsetRehashRcLoopInv (es : List LkExprPairEntryVal)
+    (newCap i : Nat) (ne : List LkExprPairEntryVal) : Prop :=
+  ne.length = newCap ∧ lkExprPsetCountUsed ne = lkExprPsetCountUsed (es.take i) ∧
+  SfPsetState01 ne ∧
+  (∀ a b ha hb, (∃ e ∈ ne, e.state = 1#64 ∧ e.a = a ∧ e.b = b ∧ e.ha = ha ∧ e.hb = hb) ↔
+    (∃ e ∈ es.take i, e.state = 1#64 ∧ e.a = a ∧ e.b = b ∧ e.ha = ha ∧ e.hb = hb)) ∧
+  (∀ q, sfPsetSlotRc ne q = sfPsetSlotRc (es.take i) q)
+
+private theorem psetRehashRcInit (n : Nat) :
+    let z := List.replicate n LkExprPairEntryVal.empty
+    z.length = n ∧ lkExprPsetCountUsed z = 0 ∧ SfPsetState01 z ∧
+    (∀ a b ha hb, ¬ ∃ e ∈ z, e.state = 1#64 ∧ e.a = a ∧ e.b = b ∧ e.ha = ha ∧ e.hb = hb) ∧
+    (∀ q, sfPsetSlotRc z q = 0) :=
+  ⟨List.length_replicate, by
+     rw [lkExprPsetCountUsed_eq_mr]; exact cntW_rep_false _ (by decide) n,
+   fun _ he => Or.inl (by have := List.eq_of_mem_replicate he; subst this; rfl),
+   fun _ _ _ _ ⟨_, he, hst, _⟩ => by
+     have := List.eq_of_mem_replicate he; subst this; exact absurd hst (by decide),
+   fun q => sfPsetSlotRc_empty_list n q⟩
+
+private theorem psetRehashRcInsert {es neC : List LkExprPairEntryVal} {newCap i idx : Nat}
+    (hnelen : neC.length = newCap) (hiB : i < es.length) (hidxB : idx < neC.length)
+    (hused : (es[i]'hiB).state = 1#64) (hst1 : (neC[idx]'hidxB).state ≠ 1#64)
+    (hcnt : lkExprPsetCountUsed neC = lkExprPsetCountUsed (es.take i))
+    (hst : SfPsetState01 neC)
+    (hmem : ∀ a b ha hb, (∃ e ∈ neC, e.state = 1#64 ∧ e.a = a ∧ e.b = b ∧ e.ha = ha ∧ e.hb = hb) ↔
+      (∃ e ∈ es.take i, e.state = 1#64 ∧ e.a = a ∧ e.b = b ∧ e.ha = ha ∧ e.hb = hb))
+    (hrc : ∀ q, sfPsetSlotRc neC q = sfPsetSlotRc (es.take i) q) :
+    let e0 := es[i]'hiB
+    lkExprPsetRehashRcLoopInv es newCap (i + 1)
+      (neC.set idx ⟨e0.a, e0.b, e0.ha, e0.hb, 1#64⟩) := by
+  have hcs := cntW_set (·.state = 1#64) neC idx
+    ⟨(es[i]'hiB).a, (es[i]'hiB).b, (es[i]'hiB).ha, (es[i]'hiB).hb, 1#64⟩ hidxB
+  simp only [← lkExprPsetCountUsed_eq_mr, hst1, ↓reduceIte] at hcs
+  have hts := cntW_take_succ (·.state = 1#64) es hiB
+  simp only [← lkExprPsetCountUsed_eq_mr, hused, ↓reduceIte] at hts
+  have hempIdx : (neC[idx]'hidxB).state = 0#64 :=
+    (hst _ (List.getElem_mem hidxB)).elim id fun h => absurd h hst1
+  refine ⟨by simp [hnelen], by omega, fun e he => ?_, fun a b ha hb => ?_, fun q => ?_⟩
+  · obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem he; rw [List.length_set] at hj
+    by_cases hji : j = idx; · subst hji; simp
+    rw [List.getElem_set_ne (Ne.symm hji)]; exact hst _ (List.getElem_mem hj)
+  · rw [pset_mem_set_mr hidxB hst1, hmem a b ha hb, List.take_add_one,
+      List.getElem?_eq_getElem hiB, Option.toList_some]
+    constructor
+    · rintro (⟨rfl, rfl, rfl, rfl⟩ | ⟨e, he, h1, h2, h3, h4, h5⟩)
+      · exact ⟨es[i]'hiB, List.mem_append_right _ List.mem_cons_self, hused, rfl, rfl, rfl, rfl⟩
+      · exact ⟨e, List.mem_append_left _ he, h1, h2, h3, h4, h5⟩
+    · rintro ⟨e, he, h1, h2, h3, h4, h5⟩; rcases List.mem_append.mp he with hL | hR
+      · exact Or.inr ⟨e, hL, h1, h2, h3, h4, h5⟩
+      · rw [List.mem_singleton] at hR; subst hR
+        exact Or.inl ⟨h2.symm, h3.symm, h4.symm, h5.symm⟩
+  · rw [sfPsetSlotRc_set_empty hidxB hempIdx, hrc q, sfPsetSlotRc_take_succ_mr es hiB q]
+    rw [ite_eq_left hused]; omega
+
+private theorem psetRehashRcSkip {es neC : List LkExprPairEntryVal} {i : Nat}
+    (hiB : i < es.length) (hnu : (es[i]'hiB).state ≠ 1#64)
+    (hcnt : lkExprPsetCountUsed neC = lkExprPsetCountUsed (es.take i))
+    (hmem : ∀ a b ha hb, (∃ e ∈ neC, e.state = 1#64 ∧ e.a = a ∧ e.b = b ∧ e.ha = ha ∧ e.hb = hb) ↔
+      (∃ e ∈ es.take i, e.state = 1#64 ∧ e.a = a ∧ e.b = b ∧ e.ha = ha ∧ e.hb = hb))
+    (hrc : ∀ q, sfPsetSlotRc neC q = sfPsetSlotRc (es.take i) q) :
+    lkExprPsetCountUsed neC = lkExprPsetCountUsed (es.take (i + 1)) ∧
+    (∀ a b ha hb, (∃ e ∈ neC, e.state = 1#64 ∧ e.a = a ∧ e.b = b ∧ e.ha = ha ∧ e.hb = hb) ↔
+      (∃ e ∈ es.take (i + 1), e.state = 1#64 ∧ e.a = a ∧ e.b = b ∧ e.ha = ha ∧ e.hb = hb)) ∧
+    (∀ q, sfPsetSlotRc neC q = sfPsetSlotRc (es.take (i + 1)) q) := by
+  have hts := cntW_take_succ (·.state = 1#64) es hiB
+  simp only [← lkExprPsetCountUsed_eq_mr, hnu, ↓reduceIte] at hts
+  refine ⟨by omega, fun a b ha hb => ?_, fun q => ?_⟩
+  · rw [hmem a b ha hb, List.take_add_one, List.getElem?_eq_getElem hiB, Option.toList_some]
+    constructor
+    · rintro ⟨e, he, h1, h2, h3, h4, h5⟩; exact ⟨e, List.mem_append_left _ he, h1, h2, h3, h4, h5⟩
+    · rintro ⟨e, he, h1, h2, h3, h4, h5⟩; rcases List.mem_append.mp he with hL | hR
+      · exact ⟨e, hL, h1, h2, h3, h4, h5⟩
+      · rw [List.mem_singleton] at hR; subst hR; exact absurd h1 hnu
+  · rw [hrc q, sfPsetSlotRc_take_succ_mr es hiB q, ite_eq_right hnu, Nat.add_zero]
+
+theorem lk_expr_pset_rehash_rc_wp (Γ : Env)
+    (hMalloc : Γ.Has "c0_mheap_malloc" c0MheapMallocSpec)
+    (hPair : Γ.Has "lk_hash_pair" lkHashPairSpec)
+    (hFree : Γ.Has "c0_mheap_free" c0MheapFreeSpec) :
+    ∀ xs m Q X, lkExprPsetRehashRcSpec xs m Q X →
+      Func.wp Γ lk_expr_pset_rehash.body xs m Q X := by
+  rintro ⟨rt, p, newCap, ⟨⟩⟩ m Q X
+    ⟨regs, live, entries, cap, len, es, oldAllocCap, R, hes, hm, hQ⟩
+  dsimp only [Func.wp, lk_expr_pset_rehash, lk_expr_pset_rehash_body]
+  let oldFoot := lkExprPsetBufFoot entries cap es oldAllocCap; unfold lkExprPsetHdrMem at hm
+  by_cases hnc0 : newCap = 0#64
+  · subst hnc0; sym => fsteps; tactic =>
+      exact Or.inl ⟨rfl, Or.inl rfl, by unfold lkExprPsetHdrMem; fperm hm⟩
+  by_cases hpow : (newCap &&& (newCap - 1#64)) ≠ 0#64
+  · sym => fsteps; tactic =>
+      exact Or.inl ⟨rfl, Or.inr (Or.inl hpow), by unfold lkExprPsetHdrMem; fperm hm⟩
+  have hpow0 : (newCap &&& (newCap - 1#64)) = 0#64 := Classical.not_not.mp hpow
+  by_cases hbig : 0x04000000 < newCap.toNat
+  · have hugt : (0x04000000#64 : BitVec 64).ult newCap = true := by simp [BitVec.ult, hbig]
+    sym => fsteps; tactic =>
+      exact Or.inl ⟨rfl, Or.inr (Or.inr (Or.inl hbig)), by unfold lkExprPsetHdrMem; fperm hm⟩
+  have hugt : (0x04000000#64 : BitVec 64).ult newCap = false := by simp [BitVec.ult, hbig]
+  by_cases hle : newCap.toNat ≤ len.toNat
+  · have hule : newCap.ule len = true := by simp [BitVec.ule, hle]
+    sym => fsteps; tactic =>
+      exact Or.inl ⟨rfl, Or.inr (Or.inr (Or.inr (Or.inl hle))),
+        by unfold lkExprPsetHdrMem; fperm hm⟩
+  have hule : newCap.ule len = false := by simp [BitVec.ule, hle]
+  have hnc_le : newCap.toNat ≤ 0x04000000 := by omega
+  have hlen_lt : len.toNat < newCap.toNat := by omega
+  have hmul32 : (newCap * (32 : BitVec 64)).toNat = newCap.toNat * 32 := by
+    rw [BitVec.toNat_mul, show (32 : BitVec 64).toNat = 32 from rfl, Nat.mod_eq_of_lt (by omega)]
+  sym => fsteps_nogrp; ftactic =>
+  apply wp_call_of_spec; refine hMalloc _ _ _ _ ?_; dsimp only [c0MheapMallocSpec, vals, Arg.val]
+  refine ⟨regs, live, cell64 p entries ⋆ cell64 (p + 8#64) cap ⋆ cell64 (p + 16#64) len ⋆
+    oldFoot ⋆ R, by dsimp only [oldFoot]; fperm hm, fun raw m1 hres => ?_⟩
+  rcases hres with ⟨rfl, hoom, hm1⟩ |
+    ⟨regs1, newAllocCap, hgeom1, hrawNe, hrawAl, hrawLe, hrawAc, _, _, hrawFit, hrawNone, hm1⟩
+  · rw [hmul32] at hoom; sym => fsteps; tactic =>
+      exact Or.inl ⟨rfl, Or.inr (Or.inr (Or.inr (Or.inr hoom))),
+        by unfold lkExprPsetHdrMem; dsimp only [oldFoot] at hm1; fperm hm1⟩
+  rw [hmul32] at hrawLe hrawAc
+  let newTail := region (raw + BitVec.ofNat 64 (newCap.toNat * 32))
+    (newAllocCap - newCap.toNat * 32)
+  let F1 := MultiHeapInv rt regs1 (AllocMap.insert live raw newAllocCap) ⋆ cell64 p entries ⋆
+    cell64 (p + 8#64) cap ⋆ cell64 (p + 16#64) len ⋆ oldFoot ⋆ newTail ⋆ R
+  obtain ⟨ne0, hne0_len, hm1a⟩ := region_to_lkExprPsetEntriesMem newCap.toNat raw newAllocCap
+    (MultiHeapInv rt regs1 (AllocMap.insert live raw newAllocCap) ⋆ cell64 p entries ⋆
+     cell64 (p + 8#64) cap ⋆ cell64 (p + 16#64) len ⋆ oldFoot ⋆ R)
+    m1 hrawLe (by omega) (by fperm hm1)
+  clear hm1 hm
+  sym => fsteps_nogrp; ftactic =>
+  refine wp_while_record (ts := [i64]) (α := BitVec 64 × List LkExprPairEntryVal)
+    (fun st => (st.1, ())) (fun st => newCap.toNat - st.1.toNat)
+    (fun st => st.1.toNat ≤ newCap.toNat ∧ st.2.length = newCap.toNat ∧
+      ∀ j, j < st.1.toNat → st.2[j]? = some LkExprPairEntryVal.empty)
+    (fun st => lkExprPsetEntriesMem raw st.2) F1
+    (fun _ hL => hL (0#64, ne0) m1 ⟨Nat.zero_le _, hne0_len, fun _ h => by simp at h⟩
+      (by dsimp only [F1, newTail]; fperm hm1a))
+    fun _ ⟨i, neCur⟩ m2 ⟨hile, hnelen, hall⟩ hm2 ih => ?_
+  dsimp only [Blocks.get] at hile hnelen hall hm2 ⊢
+  by_cases hilt : i.toNat < newCap.toNat
+  · have hult : i.ult newCap = true := by simp [BitVec.ult, hilt]
+    have hi1 := bv64_add1_mr (a := i) (by omega); have hiB : i.toNat < neCur.length := by omega
+    obtain ⟨R', hslot, hClose⟩ := lkExprPsetEntriesMem_focus_frame (m := m2) hiB hm2
+    rw [bv64_mul32_eq i (by omega)] at hslot hClose; unfold LkExprPairEntryVal.atPtr at hslot
+    sym => fsteps; tactic =>
+      rename_i hm3
+      refine ih (i + 1#64, neCur.set i.toNat LkExprPairEntryVal.empty) _ (by dsimp only; omega)
+        ⟨by dsimp only; omega, by simp [hnelen], fun j hj => by
+          dsimp only at hj ⊢; by_cases hji : j = i.toNat
+          · subst hji; simp [hnelen, hilt]
+          · rw [List.getElem?_set_ne (Ne.symm hji)]; exact hall j (by omega)⟩
+        (hClose F1 LkExprPairEntryVal.empty _
+          (by unfold LkExprPairEntryVal.atPtr LkExprPairEntryVal.empty; fperm hm3))
+  have hult : i.ult newCap = false := by simp [BitVec.ult, hilt]
+  have hneEq := list_eq_replicate_of_all hnelen (fun j hj => hall j (by omega)); subst hneEq
+  obtain ⟨hziL, hziC, hziS, hziM, hziR⟩ := psetRehashRcInit newCap.toNat; dsimp only [F1] at hm2
+  clear ih hm1a
+  sym => fsteps_nogrp; ftactic =>
+  refine wp_join_group
+    (fun _ mJ => ∃ (regsJ : List RegionEntry) (neJ : List LkExprPairEntryVal),
+      let liveJ := if entries = 0#64 then AllocMap.insert live raw newAllocCap
+        else (AllocMap.insert live raw newAllocCap).erase entries
+      SameRegionsGeom regs regsJ ∧ neJ.length = newCap.toNat ∧
+      lkExprPsetCountUsed neJ = (if entries = 0#64 then 0 else lkExprPsetCountUsed es) ∧
+      SfPsetState01 neJ ∧
+      (∀ a b ha hb, (∃ e ∈ neJ, e.state = 1#64 ∧ e.a = a ∧ e.b = b ∧ e.ha = ha ∧ e.hb = hb) ↔
+        (entries ≠ 0#64 ∧
+          ∃ e ∈ es, e.state = 1#64 ∧ e.a = a ∧ e.b = b ∧ e.ha = ha ∧ e.hb = hb)) ∧
+      (∀ q, sfPsetSlotRc neJ q = if entries = 0#64 then 0 else sfPsetSlotRc es q) ∧
+      (MultiHeapInv rt regsJ liveJ ⋆ cell64 p entries ⋆ cell64 (p + 8#64) cap ⋆
+       cell64 (p + 16#64) len ⋆ lkExprPsetEntriesMem raw neJ ⋆ newTail ⋆ R) mJ)
+    (fun _ _ mJ ⟨regsJ, neJ, hgeomJ, hlenJ, hcntJ, hstJ, hmemJ, hrcJ, hmJ⟩ => ?_)
+    (fun J hJ => ?_)
+  · sym => fsteps; tactic =>
+      rename_i hmEnd
+      refine Or.inr ⟨rfl, hnc0, hpow0, hnc_le, hlen_lt, regsJ, raw, neJ, newAllocCap, hgeomJ,
+        hrawNe, hrawAl, hrawNone, hrawLe, by omega, hlenJ, hcntJ, hstJ, hmemJ, hrcJ, hrawAc, ?_⟩
+      unfold lkExprPsetHdrMem lkExprPsetBufFoot; rw [ite_eq_right hrawNe]
+      dsimp only [newTail] at hmEnd; fperm hmEnd
+  by_cases he0 : entries = 0#64
+  · subst he0; dsimp only [oldFoot, lkExprPsetBufFoot] at hm2
+    simp only [↓reduceIte, sep_emp] at hm2
+    sym => fsteps; tactic =>
+      refine ⟨regs1, _, hgeom1, hziL, hziC, hziS,
+        fun a b ha hb => ⟨fun h => absurd h (hziM a b ha hb), fun ⟨hc, _⟩ => absurd rfl hc⟩,
+        fun q => by simp [hziR q], ?_⟩
+      simp only [↓reduceIte]; fperm hm2
+  have ⟨hesLen, hcapLt, hcntLe, hcapLe, holdFit, hliveOld⟩ := hes he0
+  sym => fsteps_nogrp; ftactic =>
+  refine wp_while_record (ts := [i64]) (α := BitVec 64 × List LkExprPairEntryVal)
+    (fun st => (st.1, ())) (fun st => cap.toNat - st.1.toNat)
+    (fun st => st.1.toNat ≤ cap.toNat ∧ lkExprPsetRehashRcLoopInv es newCap.toNat st.1.toNat st.2)
+    (fun st => lkExprPsetEntriesMem raw st.2) F1
+    (fun _ hL => hL (0#64, _) m2
+      ⟨Nat.zero_le _, hziL, by simp [hziC, lkExprPsetCountUsed], hziS,
+        fun a b ha hb => ⟨fun h => absurd h (hziM a b ha hb), fun ⟨_, he, _⟩ => by simp at he⟩,
+        fun q => by simp [hziR q, sfPsetSlotRc]⟩
+      (by dsimp only [F1]; fperm hm2))
+    fun _ ⟨i, neC⟩ m3 ⟨hile, hnelen, hcnt, hst, hmem, hrc⟩ hm3 ih => ?_
+  dsimp only [Blocks.get] at hile hnelen hcnt hst hmem hrc hm3 ⊢
+  by_cases hilt : i.toNat < cap.toNat
+  · have hult : i.ult cap = true := by simp [BitVec.ult, hilt]
+    have hi1 := bv64_add1_mr (a := i) (by omega); have hiB : i.toNat < es.length := by omega
+    let cur := es[i.toNat]'hiB
+    obtain ⟨Rold, hslotOld, hCloseOld⟩ := lkExprPsetEntriesMem_focus_frame (base := entries)
+      (m := m3) hiB
+      (F := lkExprPsetEntriesMem raw neC ⋆
+        MultiHeapInv rt regs1 (AllocMap.insert live raw newAllocCap) ⋆
+        cell64 p entries ⋆ cell64 (p + 8#64) cap ⋆ cell64 (p + 16#64) len ⋆
+        region (entries + BitVec.ofNat 64 (cap.toNat * 32)) (oldAllocCap - cap.toNat * 32) ⋆
+        newTail ⋆ R)
+      (by dsimp only [F1, oldFoot, lkExprPsetBufFoot] at hm3
+          rw [ite_eq_right he0] at hm3; fperm hm3)
+    rw [bv64_mul32_eq i (by omega)] at hslotOld hCloseOld
+    unfold LkExprPairEntryVal.atPtr at hslotOld
+    sym => fsteps_nogrp; ftactic =>
+    refine wp_join_group
+      (fun _ mN => ∃ neN, lkExprPsetRehashRcLoopInv es newCap.toNat (i.toNat + 1) neN ∧
+        (lkExprPsetEntriesMem raw neN ⋆ F1) mN)
+      (fun _ _ mN ⟨neN, hinvN, hmN⟩ => ?_) (fun JN hJN => ?_)
+    · sym => fsteps; tactic =>
+        exact ih (i + 1#64, neN) mN (by dsimp only; omega)
+          ⟨by dsimp only; omega, by simpa [hi1] using hinvN⟩ hmN
+    by_cases hused : cur.state = 1#64
+    · have hcntLt : cntW (·.state = 1#64) neC < neC.length := by
+        have := cntW_take_lt (·.state = 1#64) hiB hused
+        simp only [← lkExprPsetCountUsed_eq_mr] at this ⊢; omega
+      obtain ⟨eIdx, heIdx, hneU⟩ := cntW_exists_not (·.state = 1#64) neC hcntLt
+      have heIdxLt : eIdx < newCap.toNat := by omega
+      clear hm3
+      sym => fsteps_nogrp; ftactic =>
+      apply wp_call_of_spec; refine hPair _ _ _ _ ?_; dsimp only [lkHashPairSpec, vals, Arg.val]
+      sym => fsteps_nogrp; ftactic =>
+      refine wp_while_record_pure (ts := [i64]) (α := BitVec 64) (fun idx => (idx, ()))
+        (fun idx => (eIdx + newCap.toNat - idx.toNat) % newCap.toNat)
+        (fun idx => idx.toNat < newCap.toNat)
+        (fun _ hL => hL (lkHashPair (cur.ha.setWidth 64) (cur.hb.setWidth 64) &&& (newCap - 1#64))
+          (bv64_and_sub1_lt_mr _ _ hnc0))
+        fun _ idx hiltIdx ihIdx => ?_
+      dsimp only [Blocks.get] at hiltIdx ⊢; have hidxB : idx.toNat < neC.length := by omega
+      let FBase := MultiHeapInv rt regs1 (AllocMap.insert live raw newAllocCap) ⋆
+        cell64 p entries ⋆ cell64 (p + 8#64) cap ⋆ cell64 (p + 16#64) len ⋆
+        region (entries + BitVec.ofNat 64 (cap.toNat * 32)) (oldAllocCap - cap.toNat * 32) ⋆
+        newTail ⋆ R
+      obtain ⟨Rne, hslotNe, hCloseNe⟩ := lkExprPsetEntriesMem_focus_frame (m := m3) hidxB
+        (F := cur.atPtr (entries + i * 32#64) ⋆ Rold ⋆ FBase)
+        (by unfold LkExprPairEntryVal.atPtr; dsimp only [FBase]; fperm hslotOld)
+      rw [bv64_mul32_eq idx (by omega)] at hslotNe hCloseNe
+      unfold LkExprPairEntryVal.atPtr at hslotNe
+      have hslotBoth :
+          (cell64 (raw + idx * 32#64) (neC[idx.toNat]'hidxB).a ⋆
+           cell64 (raw + idx * 32#64 + 8#64) (neC[idx.toNat]'hidxB).b ⋆
+           cell (t := i32) (raw + idx * 32#64 + 16#64) (neC[idx.toNat]'hidxB).ha ⋆
+           cell (t := i32) (raw + idx * 32#64 + 20#64) (neC[idx.toNat]'hidxB).hb ⋆
+           cell64 (raw + idx * 32#64 + 24#64) (neC[idx.toNat]'hidxB).state ⋆
+           cell64 (entries + i * 32#64) cur.a ⋆
+           cell64 (entries + i * 32#64 + 8#64) cur.b ⋆
+           cell (t := i32) (entries + i * 32#64 + 16#64) cur.ha ⋆
+           cell (t := i32) (entries + i * 32#64 + 20#64) cur.hb ⋆
+           cell64 (entries + i * 32#64 + 24#64) cur.state ⋆
+           (Rne ⋆ Rold ⋆ FBase)) m3 := by fperm hslotNe
+      clear hslotNe hslotOld
+      by_cases hst1 : (neC[idx.toNat]'hidxB).state = 1#64
+      · have hdist := pow2_bv64_probe_dist_mr hnc0 hpow0 hnc_le heIdxLt hiltIdx
+          (fun heq => by subst heq; exact hneU hst1)
+        sym =>
+          fsteps
+          · tactic => exact hdist
+          · tactic => exact bv64_and_sub1_lt_mr _ _ hnc0
+      clear ihIdx
+      sym => fsteps; tactic =>
+        rename_i m4 hm4
+        have hm4' := hCloseNe (cur.atPtr (entries + i * 32#64) ⋆ Rold ⋆ FBase)
+          ⟨cur.a, cur.b, cur.ha, cur.hb, 1#64⟩ m4
+          (by unfold LkExprPairEntryVal.atPtr; framecalc using hm4)
+        have hm4'' := hCloseOld (lkExprPsetEntriesMem raw
+            (neC.set idx.toNat ⟨cur.a, cur.b, cur.ha, cur.hb, 1#64⟩) ⋆ FBase) cur _
+          (by fperm hm4')
+        rw [List.set_getElem_self] at hm4''
+        refine ⟨_, psetRehashRcInsert hnelen hiB hidxB hused hst1 hcnt hst hmem hrc, ?_⟩
+        dsimp only [F1, oldFoot, lkExprPsetBufFoot, FBase] at hm4'' ⊢
+        rw [ite_eq_right he0]; fperm hm4''
+    sym => fsteps; tactic =>
+      obtain ⟨a, b, c⟩ := psetRehashRcSkip hiB hused hcnt hmem hrc
+      exact ⟨neC, ⟨hnelen, a, hst, b, c⟩, hm3⟩
+  have hult : i.ult cap = false := by simp [BitVec.ult, hilt]
+  rw [show es.take i.toNat = es by
+    rw [show i.toNat = cap.toNat by omega, ← hesLen, List.take_length]] at hcnt hmem hrc
+  have hneEntries : raw ≠ entries := fun heq => by
+    subst heq; rw [hrawNone] at hliveOld; nomatch hliveOld
+  have hm3_reg := lkExprPsetBuf_to_region he0 hesLen hcapLe holdFit
+    (F := MultiHeapInv rt regs1 (AllocMap.insert live raw newAllocCap) ⋆ cell64 p entries ⋆
+      cell64 (p + 8#64) cap ⋆ cell64 (p + 16#64) len ⋆ lkExprPsetEntriesMem raw neC ⋆ newTail ⋆ R)
+    (by dsimp only [F1, oldFoot] at hm3; fperm hm3)
+  sym => fsteps; ftactic =>
+  apply wp_call_of_spec; refine hFree _ _ _ _ ?_; dsimp only [c0MheapFreeSpec, vals, Arg.val]
+  refine ⟨regs1, AllocMap.insert live raw newAllocCap, cell64 p entries ⋆ cell64 (p + 8#64) cap ⋆
+    cell64 (p + 16#64) len ⋆ lkExprPsetEntriesMem raw neC ⋆ newTail ⋆ R, ?_⟩
+  rw [ite_eq_right he0]
+  refine ⟨oldAllocCap, by rw [AllocMap.insert_ne _ (Ne.symm hneEntries)]; exact hliveOld,
+    by fperm hm3_reg, fun regs2 m4 hgeom2 hm4 => ?_⟩
+  sym => fsteps; tactic =>
+    refine ⟨regs2, neC, SameRegionsGeom.trans hgeom1 hgeom2, hnelen, by simp [he0, hcnt], hst,
+      fun a b ha hb => by simp [he0, hmem a b ha hb], fun q => by simp [he0, hrc q], ?_⟩
+    rw [ite_eq_right he0]; fperm hm4
+
+/-- Strengthened `lkExprPsetInsStateOk` carrying power-of-two capacity, exact slab `allocCap`, and
+exact `sfPsetSlotRc` conservation across optional rehashes. -/
+@[expose] def lkExprPsetInsStateRcOk (rt s : BitVec 64) (regs : List RegionEntry)
+    (live : AllocMap) (entries cap len : BitVec 64) (es : List LkExprPairEntryVal)
+    (mObj : Mem 64) (regs1 : List RegionEntry) (live1 : AllocMap)
+    (entries1 cap1 : BitVec 64) (es1 : List LkExprPairEntryVal) (allocCap1 : Nat)
+    (m1 : Mem 64) : Prop :=
+  lkExprPsetInsStateOk rt s regs live entries cap len es mObj
+    regs1 live1 entries1 cap1 es1 allocCap1 m1 ∧
+  ((cap = 0#64 ∨ cap.ult ((len + 1#64) * 2#64) = true) →
+    (cap1 &&& (cap1 - 1#64)) = 0#64 ∧
+    allocCap1 = allocCap (cap1.toNat * 32) ∧
+    ∀ q, sfPsetSlotRc es1 q = if entries = 0#64 then 0 else sfPsetSlotRc es q)
+
 /-- Relational tracked-heap WP spec for `lk_expr_pset_insert` over `LkMapHeapRcWf` (ZERO
 `LkNoNonMissingSyntaxMData`!). -/
 @[expose] def lkExprPsetInsertRcLiveSpec : Spec [i64, i64, i64, i64, i64] [i32] :=
@@ -1387,7 +1791,7 @@ theorem lk_expr_pset_contains_rc_live_wp (Γ : Env)
         (MultiHeapInv rt regs' live ⋆ lkExprPsetHdrMem s entries cap len ⋆
          lkExprPsetBufFoot entries cap es allocCap ⋆ Eq mObj) m' → Q (r, ()) m') ∧
       (∀ regs1 live1 entries1 cap1 es1 allocCap1 m1,
-        lkExprPsetInsStateOk rt s regs live entries cap len es mObj
+        lkExprPsetInsStateRcOk rt s regs live entries cap len es mObj
           regs1 live1 entries1 cap1 es1 allocCap1 m1 →
         Q (2#32, ()) m1 ∧
         let (a, b, ha, hb) := lkExprPsetCanonPair t u (lkDataHash et.data) (lkDataHash eu.data)
@@ -1408,7 +1812,7 @@ theorem lk_expr_pset_contains_rc_live_wp (Γ : Env)
 
 theorem lk_expr_pset_insert_rc_live_wp (Γ : Env)
     (hCont : Γ.Has "lk_expr_pset_contains" lkExprPsetContainsRcLiveSpec)
-    (hRehash : Γ.Has "lk_expr_pset_rehash" lkExprPsetRehashSpec)
+    (hRehash : Γ.Has "lk_expr_pset_rehash" lkExprPsetRehashRcSpec)
     (hExprHash : Γ.Has "lk_expr_hash" lkExprHashSpec)
     (hPair : Γ.Has "lk_hash_pair" lkHashPairSpec)
     (hInc : Γ.Has "lk_inc" lkIncSpec) :
@@ -1439,14 +1843,16 @@ theorem lk_expr_pset_insert_rc_live_wp (Γ : Env)
     sym => fsteps_nogrp; ftactic =>
     let JoinS := BitVec 64 × List RegionEntry × AllocMap × BitVec 64 × List LkExprPairEntryVal × Nat
     refine wp_join_state1 (t := i64) (α := JoinS) (fun st => st.1)
-      (fun st m2 => lkExprPsetInsStateOk rt s regs live entries cap len es mObj
+      (fun st m2 => lkExprPsetInsStateRcOk rt s regs live entries cap len es mObj
         st.2.1 st.2.2.1 st.2.2.2.1 st.1 st.2.2.2.2.1 st.2.2.2.2.2 m2)
-      (fun _ ⟨cap1, regs2, live2, entries1, es1, allocCap1⟩ m2 hSt => ?_) (fun Jmain hJmain => ?_)
-    · dsimp only at hSt
-      rcases hSt with ⟨hgeom2, he1, hc1, hes1, hcapLt1, hle1, hfit1, hlive1, hcnt1, hmem1,
-        hnoReh, hReh, hm2⟩
+      (fun _ ⟨cap1, regs2, live2, entries1, es1, allocCap1⟩ m2 hStRc => ?_)
+      (fun Jmain hJmain => ?_)
+    · dsimp only at hStRc
+      rcases hStRc with ⟨⟨hgeom2, he1, hc1, hes1, hcapLt1, hle1, hfit1, hlive1, hcnt1, hmem1,
+        hnoReh, hReh, hm2⟩, hRehRc⟩
       obtain ⟨hFullQ, hInsSlot⟩ := hInsPost regs2 live2 entries1 cap1 es1 allocCap1 m2
-        ⟨hgeom2, he1, hc1, hes1, hcapLt1, hle1, hfit1, hlive1, hcnt1, hmem1, hnoReh, hReh, hm2⟩
+        ⟨⟨hgeom2, he1, hc1, hes1, hcapLt1, hle1, hfit1, hlive1, hcnt1, hmem1, hnoReh, hReh, hm2⟩,
+         hRehRc⟩
       have hwf2 : LkMapHeapRcWf M live2 H addrs := by
         by_cases hrg : cap = 0#64 ∨ cap.ult ((len + 1#64) * 2#64) = true
         · obtain ⟨hnone1, _, _, hliveEq⟩ := hReh hrg; rw [hliveEq]
@@ -1548,12 +1954,13 @@ theorem lk_expr_pset_insert_rc_live_wp (Γ : Env)
         sym => fsteps_nogrp; ftactic =>
         clear hm1Hdr
         apply wp_call_of_spec; refine hRehash _ _ _ _ ?_
-        dsimp only [vals, Arg.val, lkExprPsetRehashSpec]
+        dsimp only [vals, Arg.val, lkExprPsetRehashRcSpec]
         refine ⟨regs1, live, 0#64, 0#64, len, es, allocCap, Eq mObj, fun h => absurd rfl h,
           hm1Unp, fun ok m2 hok => ?_⟩
         rcases hok with ⟨rfl, _, hm2⟩ |
-          ⟨rfl, hc1, _, hleMax, hlenLt, regs2, ne, newEs, newAllocCap,
-            hgeom2, hne0, _, hliveNone, hle1, hfit1, hesLen1, hcnt1, hst1, hmem1, hm2⟩
+          ⟨rfl, hc1, hpow1, hleMax, hlenLt, regs2, ne, newEs, newAllocCap,
+            hgeom2, hne0, _, hliveNone, hle1, hfit1, hesLen1, hcnt1, hst1, hmem1, hrc1, hac1,
+            hm2⟩
         · sym => fsteps; tactic => exact hDoneNoMut 2#32 regs1 m2 (Or.inr rfl) hgeom1 hm2
         · have hm2Cap : (cell64 (s + 8#64) 16#64 ⋆
               (cell64 s ne ⋆ cell64 (s + 16#64) len ⋆ MultiHeapInv rt regs2
@@ -1563,26 +1970,28 @@ theorem lk_expr_pset_insert_rc_live_wp (Γ : Env)
           sym => fsteps; tactic =>
             exact hJmain (16#64, regs2, AllocMap.insert live ne newAllocCap, ne, newEs,
               newAllocCap) m2
-              ⟨SameRegionsGeom.trans hgeom1 hgeom2, hne0, hc1, hesLen1, by dsimp only; decide,
+              ⟨⟨SameRegionsGeom.trans hgeom1 hgeom2, hne0, hc1, hesLen1, by dsimp only; decide,
                 hle1, hfit1, by simp [AllocMap.insert], hcnt1, hmem1, fun h => absurd rfl h,
-                fun _ => ⟨hliveNone, hlenLt, hst1, by simp⟩, by simpa using hm2⟩
+                fun _ => ⟨hliveNone, hlenLt, hst1, by simp⟩, by simpa using hm2⟩,
+               fun _ => ⟨hpow1, hac1, hrc1⟩⟩
       · have he0 : entries ≠ 0#64 := fun h => hc0 (hec.mp h)
         sym => fsteps_nogrp; ftactic =>
         refine wp_join_state1 (t := i64) (α := JoinS) (fun st => st.1)
-          (fun st m2 => lkExprPsetInsStateOk rt s regs live entries cap len es mObj
+          (fun st m2 => lkExprPsetInsStateRcOk rt s regs live entries cap len es mObj
             st.2.1 st.2.2.1 st.2.2.2.1 st.1 st.2.2.2.2.1 st.2.2.2.2.2 m2)
           (fun _ st m2 h => hJmain st m2 h) (fun Jsub hJsub => ?_)
         by_cases hgrow : cap.ult ((len + 1#64) * 2#64) = true
         · sym => fsteps_nogrp; ftactic =>
           clear hm1Hdr
           apply wp_call_of_spec; refine hRehash _ _ _ _ ?_
-          dsimp only [vals, Arg.val, lkExprPsetRehashSpec]
+          dsimp only [vals, Arg.val, lkExprPsetRehashRcSpec]
           refine ⟨regs1, live, entries, cap, len, es, allocCap, Eq mObj,
             fun h => let x := hes h; ⟨x.1, x.2.1, x.2.2.1, x.2.2.2.1, x.2.2.2.2.1, x.2.2.2.2.2.1⟩,
             hm1Unp, fun ok m2 hok => ?_⟩
           rcases hok with ⟨rfl, _, hm2⟩ |
-            ⟨rfl, hc1, _, hleMax, hlenLt, regs2, ne, newEs, newAllocCap,
-              hgeom2, hne0, _, hliveNone, hle1, hfit1, hesLen1, hcnt1, hst1, hmem1, hm2⟩
+            ⟨rfl, hc1, hpow1, hleMax, hlenLt, regs2, ne, newEs, newAllocCap,
+              hgeom2, hne0, _, hliveNone, hle1, hfit1, hesLen1, hcnt1, hst1, hmem1, hrc1, hac1,
+              hm2⟩
           · sym => fsteps; tactic => exact hDoneNoMut 2#32 regs1 m2 (Or.inr rfl) hgeom1 hm2
           · have hm2Cap : (cell64 (s + 8#64) (cap <<< 1#64) ⋆
                 (cell64 s ne ⋆ cell64 (s + 16#64) len ⋆ MultiHeapInv rt regs2
@@ -1594,19 +2003,21 @@ theorem lk_expr_pset_insert_rc_live_wp (Γ : Env)
             sym => fsteps; tactic =>
               exact hJsub (cap <<< 1#64, regs2,
                 (AllocMap.insert live ne newAllocCap).erase entries, ne, newEs, newAllocCap) m2
-                ⟨SameRegionsGeom.trans hgeom1 hgeom2, hne0, hc1, hesLen1,
+                ⟨⟨SameRegionsGeom.trans hgeom1 hgeom2, hne0, hc1, hesLen1,
                   by change (cap <<< 1).toNat < 2 ^ 58; omega, hle1, hfit1, hliveNew, hcnt1, hmem1,
                   fun _ hno => absurd hgrow (by rw [hno]; decide),
                   fun _ => ⟨hliveNone, hlenLt, hst1, by rw [ite_eq_right he0]⟩,
-                  by rw [ite_eq_right he0] at hm2; exact hm2⟩
+                  by rw [ite_eq_right he0] at hm2; exact hm2⟩,
+                 fun _ => ⟨hpow1, hac1, hrc1⟩⟩
         · have hgrowF : cap.ult ((len + 1#64) * 2#64) = false := Bool.eq_false_iff.mpr hgrow
           obtain ⟨hesLen, hcapLt, _, hcapLe, hfit, hliveOld, _⟩ := hes he0
           sym => fsteps; tactic =>
             exact hJsub (cap, regs1, live, entries, es, allocCap) m1
-              ⟨hgeom1, he0, hc0, hesLen, hcapLt, hcapLe, hfit, hliveOld, by rw [ite_eq_right he0],
+              ⟨⟨hgeom1, he0, hc0, hesLen, hcapLt, hcapLe, hfit, hliveOld, by rw [ite_eq_right he0],
                 fun _ _ _ _ => ⟨fun h => ⟨he0, h⟩, fun h => h.2⟩,
                 fun _ _ => ⟨rfl, rfl, rfl, rfl⟩,
-                fun h => h.elim (fun h0 => absurd h0 hc0) (fun hg => absurd hg hgrow), hm1Unp⟩
+                fun h => h.elim (fun h0 => absurd h0 hc0) (fun hg => absurd hg hgrow), hm1Unp⟩,
+               fun h => h.elim (fun h0 => absurd h0 hc0) (fun hg => absurd hg hgrow)⟩
   · sym => fsteps_nogrp; ftactic =>
     refine wp_pset_ternary_mr 2#32
       (by sym => fsteps; tactic =>
@@ -1637,6 +2048,10 @@ end
 #assert_std3 lk_expr_pset_contains_ordered_rc_live_wp
 #assert_std3 lkExprPsetContainsRcLiveSpec
 #assert_std3 lk_expr_pset_contains_rc_live_wp
+#assert_std3 lkExprPsetRehashRcSpec
+#assert_std3 lkExprPsetRehashRcSpec_mono
+#assert_std3 lk_expr_pset_rehash_rc_wp
+#assert_std3 lkExprPsetInsStateRcOk
 #assert_std3 lkExprPsetInsertRcLiveSpec
 #assert_std3 lk_expr_pset_insert_rc_live_wp
 

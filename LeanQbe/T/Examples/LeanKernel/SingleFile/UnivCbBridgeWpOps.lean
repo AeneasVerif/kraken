@@ -1520,7 +1520,7 @@ theorem sfCb_exec_isDefEq_refl_pset4 {Ψ Γalg}
       exact hOkQ 0#64 (List.replicate 4 LkExprPairEntryVal.empty) H m' (Or.inl rfl) (by simp)
         (Or.inl rfl) (by dsimp only [Rest2] at hm'R; fperm hm'R)
     · rw [ite_eq_left rfl]; exact hOomStep m' hm'R
-  · obtain ⟨hgeom, _, _, _, _, _, _, hLv1, _, _, hNoReh, _, hMem1⟩ := hIns
+  · obtain ⟨⟨hgeom, _, _, _, _, _, _, hLv1, _, _, hNoReh, _, hMem1⟩, _⟩ := hIns
     obtain ⟨hL1, hE1, hC1, hEs1⟩ := hNoReh (by decide) (by decide)
     subst live1; subst entries1; subst cap1; subst es1
     have hAllocEq : allocCap1 = 128 := by
