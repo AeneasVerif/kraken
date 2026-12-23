@@ -20,8 +20,8 @@ namespace LeanQbeTest.T.CecCertX64Test
 open LeanQbe.T.Amd64.CecCert
 open LeanQbe.T.Examples.Cec.Build.Amd64
 
-example : EmitData.fns.length = 556 := by t_kernel_rfl
-example : EmitData.hints.length = 556 := by t_kernel_rfl
+example : EmitData.fns.length = 520 := by t_kernel_rfl
+example : EmitData.hints.length = 520 := by t_kernel_rfl
 example : EmitData.fns.length = EmitData.hints.length := by t_kernel_rfl
 example : Linked.cecMod.externs = [] := rfl
 

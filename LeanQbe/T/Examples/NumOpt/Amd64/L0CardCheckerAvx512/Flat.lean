@@ -19,7 +19,6 @@ meta import Lean
 meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.Examples.NumOpt.Amd64.DualShardAvx512.Flat
 meta import LeanQbe.T.MainCertMeta
-meta import LeanQbe.T.Examples.NumOpt.Amd64.DualShardAvx512.Bounds
 
 /-!
 # Plan-Inlined `TFlatFn` Data Leaf for `bwenL0CardCheckerAvx512Mod`
