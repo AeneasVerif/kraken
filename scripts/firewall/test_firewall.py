@@ -1028,7 +1028,16 @@ class TestFirewallRuleGroups(unittest.TestCase):
         doc = tomllib.loads((repo_root / "lakefile.toml").read_text(encoding="utf-8"))
         libs = [x for x in doc.get("lean_lib", []) if isinstance(x, dict)]
         by_name = {x["name"]: x for x in libs}
-        for req in ("KrakenCore", "KrakenX64", "KrakenAArch64", "Kraken", "KrakenRISCV", "KrakenTest"):
+        for req in (
+            "KrakenCore",
+            "KrakenFloat",
+            "KrakenFloatExamples",
+            "KrakenX64",
+            "KrakenAArch64",
+            "Kraken",
+            "KrakenRISCV",
+            "KrakenTest",
+        ):
             self.assertIn(req, by_name)
 
         umbrella = by_name["Kraken"]
@@ -1037,6 +1046,8 @@ class TestFirewallRuleGroups(unittest.TestCase):
         self.assertEqual(umbrella.get("needs"), ["KrakenCore", "KrakenX64", "KrakenAArch64"])
         self.assertEqual(umbrella.get("defaultFacets"), ["extraDep"])
         self.assertEqual(by_name["KrakenCore"].get("roots"), [])
+        self.assertEqual(by_name["KrakenFloat"].get("roots"), [])
+        self.assertEqual(by_name["KrakenFloatExamples"].get("roots"), [])
         self.assertEqual(by_name["KrakenX64"].get("roots"), [])
 
         rev_libs = list(reversed(libs))
@@ -1067,6 +1078,10 @@ class TestFirewallRuleGroups(unittest.TestCase):
                 self.assertEqual(owner, "KrakenAArch64")
             elif rel == "KrakenRISCV.lean" or rel.startswith("Kraken/RISCV/"):
                 self.assertEqual(owner, "KrakenRISCV")
+            elif rel.startswith("Kraken/Float/Examples/"):
+                self.assertEqual(owner, "KrakenFloatExamples")
+            elif rel.startswith("Kraken/Float/"):
+                self.assertEqual(owner, "KrakenFloat")
             else:
                 self.assertIn(owner, ("KrakenCore", "KrakenFrameCalcDeps"))
 
@@ -1081,13 +1096,34 @@ class TestFirewallRuleGroups(unittest.TestCase):
         self.assertNotIn("Kraken", arm_owners)
 
         core_mods = [g for g in by_name["KrakenCore"].get("globs", []) if isinstance(g, str)]
-        core_cl = li.compute_import_closure(core_mods, repo_root, import_cache=imp_cache)
+        float_mods = [
+            li.rel_path_to_mod(rel)
+            for rel in kraken_files
+            if rel.startswith("Kraken/Float/") and not rel.startswith("Kraken/Float/Examples/")
+        ]
+        float_ex_mods = [
+            li.rel_path_to_mod(rel)
+            for rel in kraken_files
+            if rel.startswith("Kraken/Float/Examples/")
+        ]
+        self.assertTrue(float_mods)
+        self.assertTrue(float_ex_mods)
+        core_cl = li.compute_import_closure(
+            [*core_mods, *float_mods, *float_ex_mods], repo_root, import_cache=imp_cache
+        )
         leaked_isa = [
             m for m in core_cl
             if m in ("Kraken", "KrakenAArch64", "KrakenRISCV")
             or m.startswith(("Kraken.X64.", "Kraken.AArch64.", "Kraken.RISCV."))
         ]
         self.assertEqual(leaked_isa, [])
+
+        float_cl = li.compute_import_closure(float_mods, repo_root, import_cache=imp_cache)
+        leaked_float_deps = [
+            m for m in float_cl
+            if m.startswith(("Kraken.Float.Examples.", "IEEEFloat.", "X86Float.", "AArch64Float."))
+        ]
+        self.assertEqual(leaked_float_deps, [])
 
 
 if __name__ == "__main__":
