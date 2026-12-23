@@ -1083,10 +1083,10 @@ theorem sfAsmWit_empty_cicMeta_top (InBound : Nat → Prop) (hIB : InBoundWf InB
       bool_true_no_us := fun h => False.elim (hNoConst h)
       delta_defn_castB := fun h => by simp [LkEnv.find?, lkEnvEmpty] at h }
 
-/-- Concrete `(VBudget.top, oc := False)` version of `sfAsmWit_nonempty_5obj_inv` so every
-Wave-E meta structure and boundary in `UnivTcFullAssemblyWpWitness2` shares ONE exact
-`(VBudget.top, fun _ _ _ _ _ _ => False, H, m0)`! -/
-theorem sfAsmWit_nonempty_5obj_inv_top :
+/-- Concrete `(VBudget.top, oc := False)` `5`-object witness with explicit empty caches
+`sfuWitEmptyCaches` (used by both `sfAsmWit_nonempty_5obj_inv_top` and `UnivTcTotalTermWitness`).
+-/
+theorem sfAsmWit_nonempty_5obj_inv_top_empty_caches :
     ∃ (pNm pLp pSort pPropPi : BitVec 64) (H : LkHeapMap) (m0 : Mem 64),
       let oc : VName → Nat → Nat → Nat → Nat → Nat → Prop := fun _ _ _ _ _ _ => False
       let cfg : SfUnifiedTcCfg (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty (fun _ => 0)
@@ -1103,6 +1103,31 @@ theorem sfAsmWit_nonempty_5obj_inv_top :
       LiveExprIn H pSort (.sort .zero) ∧
       LiveExprIn H pPropPi sfAsmPropPiExpr ∧
       SfAssemblyHeapWf H ∧
+      (∃ (dyn : SfTcDyn) (ngPfx ngIdx : BitVec 64) (pfxNm : LkName),
+        let cs := sfuWitEmptyCaches
+        let R_pin : BitVec 64 → Nat := fun _ => 0
+        (∀ p, cs.bufLive p = none ∨ AllocMap.empty p = none) ∧
+        LkHeapWf H ∧ LkHeapNoDanglingH H ∧ LkHeapTcWf cfg.base.M H ∧
+        UnivTcWhnfDeepWpBase.LkHeapMpzWf H ∧
+        LkHeapMpzBoundWf H ∧ (∀ p o, H p = some o → LkObjCsSzWf o) ∧
+        LkRcInv H (fun p => (sfTcCachesMapRc cs p + R_pin p + rcUnit ngPfx p) +
+          rcFull cfg.R_env (rcAdd1 (rcUnit pPropPi) pSort) p) ∧
+        (∀ p, rcSupp (fun q => (sfTcCachesMapRc cs q + R_pin q + rcUnit ngPfx q) +
+          rcFull cfg.R_env (rcAdd1 (rcUnit pPropPi) pSort) q) p → LkLiveObjAtH H p) ∧
+        SfUnifiedCachesWf (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty [] (fun _ => 0)
+          SfFVarStore.empty H R_pin cs ∧
+        dyn.fl.toNat ≤ 100 ∧ dyn.head = 1#64 ∧ dyn.lpP = 1#64 ∧ LiveNameIn H ngPfx pfxNm ∧
+        (LkTwoZoneExtInv cfg.base.rt H LkPersistMap.empty (allocMapUnion cs.bufLive AllocMap.empty)
+          ⋆ lkTypeCheckerMem cfg.base.tc cfg.base.st dyn.head dyn.numIdx cfg.base.pool
+              cfg.base.defSafety dyn.er dyn.lpP dyn.recD dyn.maxRecD dyn.fl dyn.err dyn.pad
+              dyn.d1 dyn.d2 dyn.dn cfg.base.hooks cfg.base.natMax
+          ⋆ cell64 cfg.base.st cfg.base.rt ⋆ cell64 (cfg.base.st + 8#64) cfg.base.pool
+          ⋆ cell64 (cfg.base.st + 16#64) cfg.base.envP
+          ⋆ lkNameGenMem (cfg.base.st + 24#64) ngPfx ngIdx
+          ⋆ cs.mem cfg.base.st
+          ⋆ cell64 (cfg.base.st + 208#64) (lkTcEnvVerTag cfg.base.envP cfg.base.envVer)
+          ⋆ lkEnvLiveMemVerCov H cfg.R_env cfg.base.envP cfg.base.envVer lkEnvEmpty
+          ⋆ SfUnifiedHooksMem cfg sfMissCodeSpecEnv ⋆ emp) m0) ∧
       SfUnifiedTcBodyAt cfg sfMissCodeSpecEnv SfFVarStore.empty H
         (rcAdd1 (rcUnit pPropPi) pSort) AllocMap.empty emp .empty [] 100 m0 ∧
       SfUnifiedTcInvAt cfg sfMissCodeSpecEnv SfFVarStore.empty H
@@ -1455,12 +1480,55 @@ theorem sfAsmWit_nonempty_5obj_inv_top :
     (Δ := .empty) (eE := sfAsmPropPiExpr) (e' := .forallE (.sort .zero) (.sort .zero))
     (by simp [sfAsmPropPiExpr, lkExprNoLetProj])
   exact ⟨pNm, pLp, pSort, pPi, H, m0, hMeta, hLiveNm, hLiveLp, hLiveSort, hLivePi,
-    hAsmWf, hBody, hInvU, hInvA, ⟨wit5Sort0Obj, hH_pSort, rfl⟩,
+    hAsmWf,
+    ⟨dyn, pNm, 0#64, .str .anonymous [117], fun _ => Or.inr rfl, hwfH, hndH, htcH, hmpzH, hmpzBH,
+      hcs0H, hrcInv, hRlive, hCachesWfH, by decide, rfl, rfl, hLiveNm, hMem0⟩,
+    hBody, hInvU, hInvA, ⟨wit5Sort0Obj, hH_pSort, rfl⟩,
     ⟨.sort .zero, hLiveSort, rfl, ⟨fun _ _ _ _ => .sort, trivial⟩, .sort rfl⟩,
     hSortTy,
     ⟨sfAsmPropPiExpr, hLivePi, rfl, hEqvPi.2, hTrPiS⟩,
     hPiTy,
     hEqvPi.1.mpr hTrPiS⟩
+
+/-- Concrete `(VBudget.top, oc := False)` version of `sfAsmWit_nonempty_5obj_inv` so every
+Wave-E meta structure and boundary in `UnivTcFullAssemblyWpWitness2` shares ONE exact
+`(VBudget.top, fun _ _ _ _ _ _ => False, H, m0)`! -/
+theorem sfAsmWit_nonempty_5obj_inv_top :
+    ∃ (pNm pLp pSort pPropPi : BitVec 64) (H : LkHeapMap) (m0 : Mem 64),
+      let oc : VName → Nat → Nat → Nat → Nat → Nat → Prop := fun _ _ _ _ _ _ => False
+      let cfg : SfUnifiedTcCfg (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty (fun _ => 0)
+          (fun _ => True) :=
+        { base :=
+            { tc := sfuWitTc, st := sfuWitSt, rt := sfuWitRt, pool := 0#64, envP := sfuWitEnvP
+              envVer := 0#64, defSafety := 0#32, hooks := sfuWitHooks, natMax := 1024#64, M := 16
+              rtNe := by decide, tc8Ne := by decide }
+          R_env := rcUnit pLp
+          envPNe := by decide }
+      SfUnifiedCicMeta (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty ∧
+      LiveNameIn H pNm (.str .anonymous [117]) ∧
+      LiveLpsIn H pLp [.str .anonymous [117]] ∧
+      LiveExprIn H pSort (.sort .zero) ∧
+      LiveExprIn H pPropPi sfAsmPropPiExpr ∧
+      SfAssemblyHeapWf H ∧
+      SfUnifiedTcBodyAt cfg sfMissCodeSpecEnv SfFVarStore.empty H
+        (rcAdd1 (rcUnit pPropPi) pSort) AllocMap.empty emp .empty [] 100 m0 ∧
+      SfUnifiedTcInvAt cfg sfMissCodeSpecEnv SfFVarStore.empty H
+        (rcAdd1 (rcUnit pPropPi) pSort, AllocMap.empty, emp) .empty [] 100 m0 ∧
+      SfAssemblyInvH cfg sfMissCodeSpecEnv H ⟨⟨AllocMap.empty, emp⟩, none⟩ .empty [] 100 m0 ∧
+      (∃ eo, H pSort = some eo ∧ eo.hdr.rc = 3#32) ∧
+      denVOfHC (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty [] (fun _ => 0) H .empty
+        pSort (.sort .zero) ∧
+      HasTypeCastB (fun k => k ≤ 8) VBudget.top VEnv.empty oc 0 (fun _ => 0) []
+        (.sort .zero) (.sort (.succ .zero)) ∧
+      denVOfHC (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty [] (fun _ => 0) H .empty
+        pPropPi (.forallE (.sort .zero) (.sort .zero)) ∧
+      HasTypeCastB (fun k => k ≤ 8) VBudget.top VEnv.empty oc 0 (fun _ => 0) []
+        (.forallE (.sort .zero) (.sort .zero)) (.sort (.succ .zero)) ∧
+      TrExprCastB (fun k => k ≤ 8) VBudget.top VEnv.empty oc lkEnvEmpty [] (fun _ => 0) .empty
+        sfAsmPropPiExpr (.forallE (.sort .zero) (.sort .zero)) :=
+  let ⟨pNm, pLp, pSort, pPi, H, m0, h1, h2, h3, h4, h5, h6, _, hRest⟩ :=
+    sfAsmWit_nonempty_5obj_inv_top_empty_caches
+  ⟨pNm, pLp, pSort, pPi, H, m0, h1, h2, h3, h4, h5, h6, hRest⟩
 
 /-- **Genuine `0`-Hypothesis `5`-Object `c0MultiHeapMod` Non-Empty Live Heap (`Sort 0` +
 `Prop → Prop`!)**:
@@ -1730,6 +1798,7 @@ end
 
 #assert_std3 sfAsmPropPiExpr
 #assert_std3 sfAsmWit_empty_cicMeta_top
+#assert_std3 sfAsmWit_nonempty_5obj_inv_top_empty_caches
 #assert_std3 sfAsmWit_nonempty_5obj_inv_top
 #assert_std3 sfAsmWit_nonempty_5obj_inv
 #assert_std3 sfAsmWit_compiled804_execution_sort0_propPi

@@ -351,7 +351,7 @@ private theorem tb_readErr_write_destroyFree
         (fun q hq => hLiveB0 q (by dsimp only [rcSupp, R_base, rcFull] at hq ⊢; omega))
         (fun p o hp ho => hle13 p o
           (heapReach_mono_root (fun q hq => by
-            dsimp only [rcSupp, R_base, rcFull] at hq ⊢; omega) p hp) ho) hmEnv
+            dsimp only [rcSupp, R_base, rcFull] at hq ⊢; omega) p hp) ho) hmEnv.1
     have hExt3 : extInv H3 R_ext A_ext mExt :=
       extMono (fun p o hp ho => hle13 p o
         (heapReach_mono_root (fun q hq => by
@@ -370,7 +370,7 @@ private theorem tb_readErr_write_destroyFree
           dsimp only [rcSupp, R_base, rcUnit] at hq ⊢; omega) p hp) ho)
         (heapClosed_reach _ _) hngRoot hng
     have hRawEnv : ∀ q c, rawBase q = some c → q = stRaw ∨ q ∈ mEnv := fun q c hq =>
-      (hRawOrig q c hq).imp id fun hE => hE H_real mEnv hmEnv
+      (hRawOrig q c hq).imp id fun hE => hE H_real mEnv hmEnv.1
     have hFrFree := sfV2AdBridge_extFramed_pre (stRaw := stRaw) (rt := rt) (pool := pool) (envP :=
       envP)
       (envVer := envVer) (ngPfx := ngPfx) (ngIdx := ngIdx)

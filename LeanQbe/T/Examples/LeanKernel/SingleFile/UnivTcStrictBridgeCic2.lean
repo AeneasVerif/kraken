@@ -967,7 +967,7 @@ theorem sfStrict_psetInsert_ok {InBound bud env oc lkenv v okV}
        headPin_of_headEq_c2 hp hM0 (by dsimp only [Ftc] at hmCs
                                        unfold lkTypeCheckerMem lkLocalCtxMem at hmCs
                                        exact ⟨_, by fperm hmCs⟩)⟩
-  · rcases hSt1 with
+  · rcases hSt1.1 with
       ⟨_, he1, hc1, hes1, hcapLt1, hle1, hfit1, hlive1, hcnt1, hmem1, hnoReh, hReh, hm1⟩
     let ps1 : SfPsetState := ⟨entries1, cap1, ps.len, es1, allocCap1⟩
     let cs1 := sfSetPset cs slot ps1
@@ -1651,7 +1651,7 @@ theorem sfStrict_mapInsert_spec {InBound bud env oc lkenv v okV}
       hmReh, fun ok m1 hok => ?_⟩
     rcases hok with ⟨rfl, _, hm1⟩ |
       ⟨rfl, hc1, _, hcapMax, hlenLt, regs1, ne, newEs, newAllocCap,
-        _, hne0, _, hnone, hle1, hfit1, hesLen1, hcnt1, hst1, hmem1, hrc1, hm1⟩
+        _, hne0, _, hnone, hle1, hfit1, hesLen1, hcnt1, hst1, hmem1, hrc1, _, hm1⟩
     · dsimp only; rw [ite_eq_left rfl]
       have hcore1 := lkZoneCore_pack w0
         (F := LkPersistMem LkPersistMap.empty ⋆ ms.mem (slot.addr cfg.base.st) ⋆ TcTail)

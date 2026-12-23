@@ -31,6 +31,7 @@ Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeart
   `lk_expr_instantiate1` (Target #10).
 -/
 
+set_option Elab.async false
 set_option autoImplicit false
 set_option framecalc.check true
 

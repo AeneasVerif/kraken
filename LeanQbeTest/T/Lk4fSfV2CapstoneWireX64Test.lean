@@ -282,7 +282,6 @@ private theorem lkSfV2X64_ad_add_inductive_wired_total_safe
     (ro : RoState) (Ψ : CodeSpecEnv) {Γ₀ : Env} (rt pool : BitVec 64)
     (hΓ₀ : Env.le (sfMpzBoundLeCompiledEnv Ψ) Γ₀)
     (hL1 : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) Γ₀)
-    (hExit : v2Mr128CacheExitBridge rt pool)
     (hAppAft : Γ₀.Has "lk_name_append_after" v2NameAppendAfterSpec)
     (hAppIdx : Γ₀.Has "lk_name_append_index_after" v2NameAppendIdxAfterSpec)
     (hRepPfx : Γ₀.Has "lk_name_replace_prefix" v2NameReplacePfxSpec)
@@ -325,7 +324,7 @@ private theorem lkSfV2X64_ad_add_inductive_wired_total_safe
       (fun G => lkSfV2TcX64PlainSccCert.sem G) Γ₀)).Has
       "lk_sf_v2_ad_add_inductive" (lkSfV2AdAddInductiveSpec rt pool) :=
   lk_sf_v2_ad_add_inductive_wired_total_safe lkSfV2TcX64PlainBudgetApi ro Ψ rt pool hΓ₀ hL1
-    cwX64_rtLive_nodup (lkSfV2TcX64Plain_budget_fl128_ok (Nat.le_refl 128)) hExit
+    cwX64_rtLive_nodup (lkSfV2TcX64Plain_budget_fl128_ok (Nat.le_refl 128))
     hAppAft hAppIdx hRepPfx hMkRecNm hLvlMkP hLp2Lvl hChkStr hInfImp hMkCd hMkPi hMkLam hNgInit
     hCvalMk hAxMk hIndMk hIndFin hCtorMk hCtorUns hRuleMk hRecMk hRecFin hCiAx hCiInd hCiCtor
     hCiRec hEnvAdd hEnvEr hEnvCln hTcClrC
@@ -639,7 +638,6 @@ theorem lkSfV2CapstoneWireX64_wired_master :
       (lkSfV2X64CanonΓ ro).Has "lk_env_add_quot" lkEnvAddQuotSafeSpec) ∧
     (∀ (ro : RoState) (Ψ : CodeSpecEnv) (Γ₀ : Env) (rt pool : BitVec 64),
       Env.le (sfMpzBoundLeCompiledEnv Ψ) Γ₀ → Env.le (sfCanonΓL1 lkSfRtLiveMod ro) Γ₀ →
-      v2Mr128CacheExitBridge rt pool →
       Γ₀.Has "lk_name_append_after" v2NameAppendAfterSpec →
       Γ₀.Has "lk_name_append_index_after" v2NameAppendIdxAfterSpec →
       Γ₀.Has "lk_name_replace_prefix" v2NameReplacePfxSpec →
@@ -794,9 +792,9 @@ theorem lkSfV2CapstoneWireX64_wired_master :
      let h := lkSfV2X64CanonΓ_has_roDisj_and_leaves ro
      ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.1,
       h.2.2.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩,
-   fun ro Ψ _ rt pool h0 h1 hE hA1 hA2 hA3 hA4 hA5 hA6 hA7 hA8 hA9 hA10 hA11 hA12 hA13 hA14 hA15
+   fun ro Ψ _ rt pool h0 h1 hA1 hA2 hA3 hA4 hA5 hA6 hA7 hA8 hA9 hA10 hA11 hA12 hA13 hA14 hA15
        hA16 hA17 hA18 hA19 hA20 hA21 hA22 hA23 hA24 hA25 hA26 hA27 hA28 hA29 =>
-     lkSfV2X64_ad_add_inductive_wired_total_safe ro Ψ rt pool h0 h1 hE hA1 hA2 hA3 hA4 hA5 hA6 hA7
+     lkSfV2X64_ad_add_inductive_wired_total_safe ro Ψ rt pool h0 h1 hA1 hA2 hA3 hA4 hA5 hA6 hA7
        hA8 hA9 hA10 hA11 hA12 hA13 hA14 hA15 hA16 hA17 hA18 hA19 hA20 hA21 hA22 hA23 hA24 hA25 hA26
        hA27 hA28 hA29,
    fun _ hFit _ _ hOutM hStI hStD hHkI hDM hDO hWr hMvNe hAD hSnd =>

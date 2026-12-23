@@ -148,6 +148,19 @@ private theorem lkPsetSlots_countUsed_eq (ss : List LkExprPsetSlot) :
   | nil => rfl
   | cons s tl ih => simp only [List.map_cons, lkExprPsetCountUsed, sfExprPsetCountUsed, ih]
 
+private theorem lkPsetSlots_rc_eq_bag (ss : List LkExprPsetSlot) :
+    sfPsetSlotRc (ss.map fun s => ⟨s.a, s.b, s.ha, s.hb, s.st⟩) = bagOfExprPsetSlots ss := by
+  funext p
+  induction ss with
+  | nil => rfl
+  | cons s tl ih =>
+    simp only [List.map_cons, sfPsetSlotRc, bagOfExprPsetSlots]
+    by_cases h1 : s.st = 1#64
+    · rw [ite_eq_left h1, ite_eq_left h1, ih]
+      simp only [bagAdd, bagSingle, rcUnit]
+      by_cases ha : s.a = p <;> by_cases hb : s.b = p <;> simp [ha, hb, eq_comm] <;> omega
+    · rw [ite_eq_right h1, ite_eq_right h1, Nat.zero_add, ih]
+
 private theorem bagOfExprPsetSlots_pos_ss {ss : List LkExprPsetSlot} {s : LkExprPsetSlot}
     (hm : s ∈ ss) (hu : s.st = 1#64) :
     0 < bagOfExprPsetSlots ss s.a ∧ 0 < bagOfExprPsetSlots ss s.b := by
@@ -474,6 +487,14 @@ theorem sfSafeTcInv_to_sfTcCaches {st : DecodeSt} {stRaw rt pool envRaw : BitVec
     have hC1 := sep_iff.mpr ⟨m1, _, hu1, hd1, b1, hC2⟩
     have hC0 := sep_iff.mpr ⟨m0, _, hu0, hd0, b0, hC1⟩
     unfold SfTcCaches.mem lkDecodeTcToSfCaches; dsimp only; fperm hC0
+  have hSlabM : ∀ {d : LkDecodeExprMapData}, sfSafeExprMapInv st d →
+      SfMapSlabWf (lkDecodeMapToSfMap d) := fun hInv hne => by
+    obtain ⟨_, hpow, _, _, _, htok, _⟩ := hInv.2 hne
+    exact ⟨hpow, by simp [lkDecodeMapToSfMap, htok]⟩
+  have hSlabP : ∀ {d : LkDecodeExprPsetData}, sfSafeExprPsetInv st d →
+      SfPsetSlabWf (lkDecodePsetToSfPset d) := fun hInv hne => by
+    obtain ⟨_, hpow, _, _, _, htok, _⟩ := hInv.2 hne
+    exact ⟨hpow, by simp [lkDecodePsetToSfPset, htok]⟩
   refine ⟨⟨w0, z0, s0, w1, z1, s1, w2, z2, s2, w3, z3, s3, w4, z4, s4,
     w5, z5, s5, fun e he hst =>
       let ⟨ha, hb⟩ := p5 e he hst
@@ -482,7 +503,12 @@ theorem sfSafeTcInv_to_sfTcCaches {st : DecodeSt} {stRaw rt pool envRaw : BitVec
     w6, z6, s6, fun e he hst =>
       let ⟨ha, hb⟩ := p6 e he hst
       ⟨heapReach_mono_roots (fun _ h => bagAdd_pos_right h) ha,
-       heapReach_mono_roots (fun _ h => bagAdd_pos_right h) hb⟩⟩,
+       heapReach_mono_roots (fun _ h => bagAdd_pos_right h) hb⟩,
+    hSlabM hc0, hSlabM hc1, hSlabM hc2, hSlabM hc3, hSlabM hc4,
+    hSlabP hs0, hSlabP hs1, fun p => by
+      dsimp only [lkDecodeTcToSfCaches, lkDecodePsetToSfPset]
+      rw [lkPsetSlots_rc_eq_bag td.s0.slots, lkPsetSlots_rc_eq_bag td.s1.slots]
+      exact Nat.le_refl _⟩,
     hcb, hrcEq, hMemCs⟩
 
 /-- Exact lift of `sfSafeEnvInv` (`#65`) + `envData.mem` directly into `#80`'s
