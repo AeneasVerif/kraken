@@ -7,12 +7,12 @@ module
 public import BvDecideQbe.Tactic
 public import BvDecideQbe.TacticImpl
 public import BvDecideQbeTest.TestCommon
-public import LeanQbe.T.Examples.Native.BvSolveInKernelBridge
+public import LeanQbe.T.Examples.Native.BvSolveInKernelTrig4
 public meta import BvDecideQbe.Tactic
 public meta import BvDecideQbe.BvSolveRunExec
 public meta import BvDecideQbe.TacticImpl
 public meta import BvDecideQbeTest.TestCommon
-public meta import LeanQbe.T.Examples.Native.BvSolveInKernelBridge
+public meta import LeanQbe.T.Examples.Native.BvSolveInKernelTrig4
 
 /-!
 # Zero-Axiom In-Kernel-Reduction Proof-Term Tests (`BvDecideQbeTest.InKernelTermTest`)
@@ -51,16 +51,22 @@ open Std.Tactic.BVDecide
 open LeanQbe.T.Native
 open LeanQbe.T.Examples.Native.NativeBvSolveProc
 open LeanQbe.T.Examples.Native.BvSolveInKernelBridge
+open LeanQbe.T.Examples.Native.BvSolveInKernelTrig4
 open LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinCb
 open BvDecideQbe
 open BvDecideQbe.BvSolveBridge
 open BvDecideQbe.BvSolveRunExec
 open BvDecideQbeTest.TestCommon
 
--- Compile-time verification that `BvSolveRunExec`'s bare names match `BvSolveInKernelBridge`.
+-- Compile-time verification that `BvSolveRunExec`'s bare names match `BvSolveInKernelBridge`
+-- and `BvSolveInKernelTrig4`.
 example : ``bvSolve_qbe3WpSingleton_of_packed_len = bvSolveQbe3WpPackedLenName := rfl
 example : ``bvSolveBufPost_packed_of_evalNativeBinRc_eq_20 =
     bvSolveBufPostInKernelPackedName := rfl
+example : ``bvSolveBufPost_packed_of_evalNativeBinRc4_eq_20 =
+    bvSolveBufPostInKernelTrig4PackedName := rfl
+example : ``_root_.LeanQbe.Native.evalNativeBinRc.bv_solve_bytes_buf =
+    bvSolveEvalNativeBinRc4Name := rfl
 
 private def exprConsts (e : Expr) : NameSet :=
   e.foldConsts {} fun c acc => acc.insert c
@@ -89,10 +95,8 @@ private def verifyInKernelUnsatProof (label : String) (exprDef : Name) (prf : Ex
   let consts := exprConsts prf
   assertTrue s!"{label}: uses unsat_of_bv_solve_buf_packed"
     (consts.contains ``unsat_of_bv_solve_buf_packed)
-  assertTrue s!"{label}: uses bvSolveBufPost_packed_of_evalNativeBinRc_eq_20"
-    (consts.contains ``bvSolveBufPost_packed_of_evalNativeBinRc_eq_20)
-  assertTrue s!"{label}: uses bvSolve_qbe3WpSingleton_of_packed_len"
-    (consts.contains ``bvSolve_qbe3WpSingleton_of_packed_len)
+  assertTrue s!"{label}: uses bvSolveBufPost_packed_of_evalNativeBinRc4_eq_20"
+    (consts.contains ``bvSolveBufPost_packed_of_evalNativeBinRc4_eq_20)
 
   let reflectedExpr := mkConst exprDef
   let expectedTy := mkApp (mkConst ``BVLogicalExpr.Unsat) reflectedExpr
@@ -107,8 +111,8 @@ private def verifyInKernelUnsatProof (label : String) (exprDef : Name) (prf : Ex
   let hPost := args[5]!
   let hPostFn := hPost.getAppFn
   let hPostArgs := hPost.getAppArgs
-  assertTrue s!"{label}: hPost head is bvSolveBufPost_packed_of_evalNativeBinRc_eq_20 (8 args)"
-    (hPostFn.isConstOf ``bvSolveBufPost_packed_of_evalNativeBinRc_eq_20 && hPostArgs.size == 8)
+  assertTrue s!"{label}: hPost head is bvSolveBufPost_packed_of_evalNativeBinRc4_eq_20 (8 args)"
+    (hPostFn.isConstOf ``bvSolveBufPost_packed_of_evalNativeBinRc4_eq_20 && hPostArgs.size == 8)
 
   let nE := hPostArgs[1]!
   let cfgNatE := hPostArgs[2]!
@@ -116,19 +120,21 @@ private def verifyInKernelUnsatProof (label : String) (exprDef : Name) (prf : Ex
   let hwp := hPostArgs[5]!
   let hrc := hPostArgs[6]!
 
-  assertTrue s!"{label}: hwp head is bvSolve_qbe3WpSingleton_of_packed_len"
-    (hwp.getAppFn.isConstOf ``bvSolve_qbe3WpSingleton_of_packed_len)
-  -- `hwp` itself must pass vanilla Lean 4 typechecking (`O(1)` `Eq.refl` without decoding bytes).
+  -- `hwp` is hoisted as a bare `.const hwpNm []` backed by `bvSolve_qbe3WpSingleton_of_packed_len`
+  -- so `lk_sf_v2_native_bin_cb` hits `lk_env_const_proof_fastpath` (`~200 ns`).
+  let some (hwpNm, []) := hwp.const?
+    | throwError "{label}: expected hoisted bare const hwp, got {hwp}"
+  let some (.thmInfo hwpCi) := (← getEnv).find? hwpNm
+    | throwError "{label}: hoisted hwp {hwpNm} not found as theorem in env"
+  assertTrue s!"{label}: hoisted hwp value head is bvSolve_qbe3WpSingleton_of_packed_len"
+    (hwpCi.value.getAppFn.isConstOf ``bvSolve_qbe3WpSingleton_of_packed_len)
   Meta.check hwp
   assertTrue s!"{label}: hrc is Eq.refl (UInt64.ofNat 20)" (hrc == expectedHrcExpr)
 
-  -- Substitute ONLY `hrc` with a bound hypothesis `(hrc : evalNativeBinRc ... = 20)` and check
-  -- the resulting theorem in vanilla Lean 4's kernel (axioms audited in batch below).
-  let modE := mkApp (mkConst ``LeanQbe.T.Native.QbeUnit.mod) (mkConst ``bvSolveBufUnit)
-  let fnSymE := mkStrLit "bv_solve_bytes_buf"
-  let b0E := mkApp (mkConst ``decodeByteArray) nE
-  let b1E := mkApp (mkConst ``decodeByteArray) cfgNatE
-  let evalE := mkAppN (mkConst ``evalNativeBinRc) #[modE, fnSymE, b0E, b1E, workCapE, hwp]
+  -- Substitute ONLY `hrc` with a bound hypothesis `(hrc : evalNativeBinRc.bv_solve_bytes_buf ... = 20)`
+  -- and check the resulting theorem in vanilla Lean 4's kernel (axioms audited in batch below).
+  let evalE := mkAppN (mkConst ``_root_.LeanQbe.Native.evalNativeBinRc.bv_solve_bytes_buf [])
+    #[nE, cfgNatE, workCapE, hwp]
   let rc20E := mkApp (mkConst ``UInt64.ofNat) (mkRawNatLit 20)
   let hrcTy := mkApp3 (mkConst ``Eq [1]) (mkConst ``UInt64) evalE rc20E
   let (thmTy, thmVal) ← withLocalDeclD `hrc hrcTy fun hrcFVar => do
@@ -260,10 +266,8 @@ private def testEndToEndGoalInKernel (label : String) (prop : Expr) : MetaM Unit
     assertTrue s!"{label}: goal proof type matches prop" (← isDefEq (← inferType pf) prop)
     assertNoAttestConsts label pf
     let consts := exprConsts pf
-    assertTrue s!"{label}: goal proof uses bvSolveBufPost_packed_of_evalNativeBinRc_eq_20"
-      (consts.contains ``bvSolveBufPost_packed_of_evalNativeBinRc_eq_20)
-    assertTrue s!"{label}: goal proof uses bvSolve_qbe3WpSingleton_of_packed_len"
-      (consts.contains ``bvSolve_qbe3WpSingleton_of_packed_len)
+    assertTrue s!"{label}: goal proof uses bvSolveBufPost_packed_of_evalNativeBinRc4_eq_20"
+      (consts.contains ``bvSolveBufPost_packed_of_evalNativeBinRc4_eq_20)
   | .error _ => throwError "{label}: unexpected SAT counterexample on UNSAT goal"
 
 /-- Exact `<= std3` axiom check across `thmNames` without duplicating the full import environment
@@ -273,17 +277,18 @@ private def assertZeroSolverAxiomsLowMem (thmNames : Array Name) : CoreM Unit :=
   if thmNames.isEmpty then return
   let first := thmNames[0]!
   assertZeroSolverAxioms first
-  let c0 ← collectAxiomsCore first
-  let mut audited : NameSet := c0.unresolved.foldl (init := {}) fun s u => s.insert u
-  for nm in thmNames.extract 1 thmNames.size do
-    let c ← collectAxiomsCore nm
-    for ax in c.axioms do
-      if !stdAxioms.contains ax then
-        throwError "expected 0 solver axioms (<= std3) in {nm}, found {ax}"
-    if c.unresolved.any (!audited.contains ·) then
-      assertZeroSolverAxioms nm
-      for u in c.unresolved do
-        audited := audited.insert u
+  withoutExporting do
+    let c0 ← collectAxiomsCore first
+    let mut audited : NameSet := c0.unresolved.foldl (init := {}) fun s u => s.insert u
+    for nm in thmNames.extract 1 thmNames.size do
+      let c ← collectAxiomsCore nm
+      for ax in c.axioms do
+        if !stdAxioms.contains ax then
+          throwError "expected 0 solver axioms (<= std3) in {nm}, found {ax}"
+      if c.unresolved.any (!audited.contains ·) then
+        assertZeroSolverAxioms nm
+        for u in c.unresolved do
+          audited := audited.insert u
 
 private def runAll : MetaM Unit := do
   -- 1. Verify default option is `false` (100% backwards-compatible default path).

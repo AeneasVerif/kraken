@@ -422,10 +422,15 @@ private theorem v2Obs_triv_afterK {Γc : Env}
           · rw [ite_eq_right hnc1]; exact hPick
       · rw [ite_eq_right hnz]; exact hPick
   · rw [ite_eq_right hle]
-    refine v2Call1_mono (v2Obs_call1_of_has (k := fun _ m' => m' = m) hLvlZero rfl)
-      fun lz m' hm' => by
-        cases hm'
-        exact ⟨0#64, _, by unfold v2CfSliceMem at hm; fperm hm, fun _ _ => trivial⟩
+    refine ⟨bK, _, by unfold v2CfSliceMem at hm; fperm hm, ?_⟩
+    dsimp only
+    by_cases hk : bK ≠ 0#32
+    · rw [ite_eq_left hk]; trivial
+    · rw [ite_eq_right hk]
+      refine v2Call1_mono (v2Obs_call1_of_has (k := fun _ m' => m' = m) hLvlZero rfl)
+        fun lz m' hm' => by
+          cases hm'
+          exact ⟨0#64, _, by unfold v2CfSliceMem at hm; fperm hm, fun _ _ => trivial⟩
 
 private theorem v2Obs_triv_elimTail {Γc : Env}
     {st rt pool lparams nparams indType indName ctors nctors resLvlPtr nindices : BitVec 64}
@@ -1437,6 +1442,9 @@ private theorem v2Obs_checkFlags_elimTail_walk {Γc : Env}
               (v2Obs_flagsPickElim_cells hConj hMkNm hInc hDec hInL hAppIdx hMkPar
                 hLps1 hLpsR1 hInv1 hFrCur hmK hOk hK)))
       (fun hle0 hK => by
+        refine v2Obs_rd32_step
+          (by dsimp only [Sl] at hmK; unfold v2CfSliceMem at hmK; fperm hmK) hK fun hK => ?_
+        refine v2Obs_if_mono hK (fun _ hq => ⟨hq, fun h0 => absurd h0 h13⟩) fun _ hK => ?_
         have hOk := hMkOk fun h => absurd h hle0
         have hLzRun : v2Call1 Γc "lk_level_zero" [] i64 ()
             (fun lz mx => lz = 1#64 ∧ mx = mK) mK :=

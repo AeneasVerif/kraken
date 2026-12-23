@@ -1362,8 +1362,8 @@ extern \"C\" u32 lk_sf_v2_env_has_canon_quot_types(
    - `LK_DECL_QUOT`: requires canonical `Eq`+`Eq.refl` in `env`.
    - `LK_DECL_AXIOM`: requires canonical `propext` / `Classical.choice` / `Quot.sound` via Layer-1
      `lk_sc_check_canon_std3_axiom` AND canonical `Eq`/`Iff`/`Nonempty`/`Quot`+`Quot.mk` in `env`.
-   - `LK_DECL_DEFN`: requires `LK_SAFETY_SAFE` and non-`Quot*` name.
-   - `LK_DECL_THM`: requires non-`Quot*` name.
+   - `LK_DECL_DEFN`: requires `LK_SAFETY_SAFE` and non-`Quot*`/`Eq`/`Iff`/`Nonempty`/`False` name.
+   - `LK_DECL_THM`: requires non-`Quot*`/`Eq`/`Iff`/`Nonempty`/`False` name.
    - `LK_DECL_INDUCT`: requires `is_unsafe == 0u` and no `Quot*` inductive or ctor names.
    - `LK_DECL_OPAQUE`, `LK_DECL_MUTUAL_DEFN`, unknown tags: unconditionally rejected (`0u`).
    Returns `1u` ok, `0u` reject, `2u` OOM (zero leaks on every path). */
@@ -1419,14 +1419,26 @@ extern \"C\" u32 lk_sf_v2_check_std3_decl(
     }
     u64 cval = lk_ctor_get(v, 0u);
     if (cval == 0ULL || lk_is_scalar(cval) != 0u) { return 0u; }
-    return (lk_sc_std_quot_tag(lk_ctor_get(cval, 0u)) == 0u) ? 1u : 0u;
+    u64 nm = lk_ctor_get(cval, 0u);
+    if (lk_sc_std_quot_tag(nm) != 0u) { return 0u; }
+    if (lk_sc_name_is_str1(nm, 3ULL, 0x0000000000007145ULL, 0ULL) != 0u) { return 0u; }
+    if (lk_sc_name_is_str1(nm, 4ULL, 0x0000000000666649ULL, 0ULL) != 0u) { return 0u; }
+    if (lk_sc_name_is_str1(nm, 9ULL, 0x7974706D656E6F4EULL, 0ULL) != 0u) { return 0u; }
+    if (lk_sc_name_is_str1(nm, 6ULL, 0x00000065736C6146ULL, 0ULL) != 0u) { return 0u; }
+    return 1u;
   }
   if (kind == LK_DECL_THM) {
     u64 v = lk_ctor_get(decl, 0u);
     if (v == 0ULL || lk_is_scalar(v) != 0u) { return 0u; }
     u64 cval = lk_ctor_get(v, 0u);
     if (cval == 0ULL || lk_is_scalar(cval) != 0u) { return 0u; }
-    return (lk_sc_std_quot_tag(lk_ctor_get(cval, 0u)) == 0u) ? 1u : 0u;
+    u64 nm = lk_ctor_get(cval, 0u);
+    if (lk_sc_std_quot_tag(nm) != 0u) { return 0u; }
+    if (lk_sc_name_is_str1(nm, 3ULL, 0x0000000000007145ULL, 0ULL) != 0u) { return 0u; }
+    if (lk_sc_name_is_str1(nm, 4ULL, 0x0000000000666649ULL, 0ULL) != 0u) { return 0u; }
+    if (lk_sc_name_is_str1(nm, 9ULL, 0x7974706D656E6F4EULL, 0ULL) != 0u) { return 0u; }
+    if (lk_sc_name_is_str1(nm, 6ULL, 0x00000065736C6146ULL, 0ULL) != 0u) { return 0u; }
+    return 1u;
   }
   if (kind == LK_DECL_INDUCT) {
     if (lk_decl_is_unsafe_induct(decl) != 0u) { return 0u; }
