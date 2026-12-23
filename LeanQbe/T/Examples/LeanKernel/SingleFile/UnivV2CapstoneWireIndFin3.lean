@@ -1300,7 +1300,6 @@ theorem lk_sf_v2_ad_add_inductive_wired_fin3_total_safe
     (hL1 : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) Γ₀)
     (hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
     (hB : minFloor + tcMemSafeDagConst 0 * (128 + 1) * stepCost ≤ maxB)
-    (hExit : v2Mr128CacheExitBridge rt pool)
     (hAppAft : Γ₀.Has "lk_name_append_after" v2NameAppendAfterSpec)
     (hAppIdx : Γ₀.Has "lk_name_append_index_after" v2NameAppendIdxAfterSpec)
     (hRepPfx : Γ₀.Has "lk_name_replace_prefix" v2NameReplacePfxSpec)
@@ -1337,7 +1336,7 @@ theorem lk_sf_v2_ad_add_inductive_wired_fin3_total_safe
     (hTcClrC : (semL2 Γ₀).Has "lk_tc_state_clear_caches" v2TcClearCachesSpec) :
     (sfV2SimpleIndEnv ro Ψ (extendSemEnv (lkSfTcEngineSccMod.fns.map Fn.name) semL2 Γ₀)).Has
       "lk_sf_v2_ad_add_inductive" (lkSfV2AdAddInductiveSpec rt pool) :=
-  lk_sf_v2_ad_add_inductive_total_safe api ro Ψ rt pool hΓ₀ hB hExit
+  lk_sf_v2_ad_add_inductive_total_safe api ro Ψ rt pool hΓ₀ hB
     (v2SimpleIndL12ExternsOk_wired_fin3 api ro Ψ hΓ₀ hL1 hnd hB hAppAft hAppIdx hRepPfx hMkRecNm
       hLvlMkP hLp2Lvl hChkStr hInfImp hMkCd hMkPi hMkLam hNgInit hCvalMk hAxMk hIndMk hCtorMk
       hRuleMk hRecMk hCiAx hCiInd hCiCtor hCiRec hEnvAdd hEnvEr hEnvCln hTcClrC)
