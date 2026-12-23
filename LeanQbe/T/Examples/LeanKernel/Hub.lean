@@ -976,6 +976,17 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage12
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage12Witness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage1Loop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage1Walk
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage3Base
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage3Main
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage3Pos
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage3Tele
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage3TeleBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage3Walk
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage4
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage56
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage5Base
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitNb5
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitNb5Env
