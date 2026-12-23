@@ -24,9 +24,9 @@ Environment variables (all optional):
   BUILD_DIR=/tmp/leanqbe_dune3d_build
                                Staging and Meson/Ninja build root.
   VERIFIED_X64_OBJ_DIR=/path/to/objs
-                               Directory containing pre-emitted Stage V5d verified x86-64
+                               Directory containing pre-emitted Stage V5d/G5 verified x86-64
                                objects (`libvbrep.a` + `verified_slvs2_krawczyk_x64.o`, or
-                               all 18 `.o` images). Preferred over X64_OBJ_DIR when set.
+                               all 19 `.o` images). Preferred over X64_OBJ_DIR when set.
   X64_OBJ_DIR=/path/to/objs    Directory containing pre-emitted verified x86-64 `.o`
                                images. If unset, emits them on demand via scripts/Emit*.lean.
   MESON_CMD="meson"            Meson command (auto-detected when unset).
@@ -34,10 +34,10 @@ Environment variables (all optional):
   BUILD_TYPE=debugoptimized    Meson buildtype (default: debugoptimized).
 
 Options:
-  --strict-verified-only       Stage V5d `-DBREP_STRICT_VERIFIED_ONLY` build:
+  --strict-verified-only       Stage V5d/G5 `-DBREP_STRICT_VERIFIED_ONLY` build:
                                0 OpenCASCADE libs AND 0 unverified C11 B-Rep producer
-                               files compiled/linked (18 verified x86-64 `.o`s via
-                               `libvbrep.a` + `verified_slvs2_krawczyk_x64.o`, 245 syms);
+                               files compiled/linked (19 verified x86-64 `.o`s via
+                               `libvbrep.a` + `verified_slvs2_krawczyk_x64.o`, 261 syms);
                                runs check_strict_verified_only.sh --expect-v5d on both
                                `dune3d` and `dune3d_strict_verified_doc_test`.
   --clean                      Remove $BUILD_DIR/dune3d_src before staging.
@@ -132,6 +132,7 @@ if [ "$STRICT_VERIFIED_ONLY" -eq 1 ]; then
     verified_brep_quadric_csg_prod_x64.o
     verified_brep_analytic_total_x64.o
     verified_brep_vkernel_analytic_bool_x64.o
+    verified_brep_vkernel_cad3d_x64.o
     verified_brep_vkernel_hlr_x64.o
     verified_brep_vkernel_fillet_x64.o
     verified_brep_step_export_x64.o
@@ -147,7 +148,7 @@ if [ "$STRICT_VERIFIED_ONLY" -eq 1 ]; then
       exit 1
     fi
     if [ -f "$OBJ_SRC/libvbrep.a" ]; then
-      echo "=== Using pre-built Stage V5d libvbrep.a + $STRICT_SLVS2_OBJ (18 verified objects) from $OBJ_SRC ==="
+      echo "=== Using pre-built Stage V5d/G5 libvbrep.a + $STRICT_SLVS2_OBJ (19 verified objects) from $OBJ_SRC ==="
     else
       for f in "${STRICT_BREP_OBJ_NAMES[@]}"; do
         if [ ! -f "$OBJ_SRC/$f" ]; then
@@ -155,19 +156,19 @@ if [ "$STRICT_VERIFIED_ONLY" -eq 1 ]; then
           exit 1
         fi
       done
-      echo "=== Using all 18 pre-emitted Stage V5d strict verified x86-64 objects from $OBJ_SRC ==="
+      echo "=== Using all 19 pre-emitted Stage V5d/G5 strict verified x86-64 objects from $OBJ_SRC ==="
     fi
   else
     OBJ_SRC="$BUILD_DIR/verified_x64_obj_strict"
     mkdir -p "$OBJ_SRC"
-    echo "=== Emitting all 18 Stage V5d strict verified SysV x86-64 objects (libvbrep.a + SLVS2) ==="
+    echo "=== Emitting all 19 Stage V5d/G5 strict verified SysV x86-64 objects (libvbrep.a + SLVS2) ==="
     BUILD_DIR="$OBJ_SRC" X64_OBJ_DIR="$OBJ_SRC" make -C "$BREP_ROOT/runtime" libvbrep.a
     if [ ! -f "$OBJ_SRC/$STRICT_SLVS2_OBJ" ]; then
       [ -f "$REPO_ROOT/.lake/build/lib/lean/scripts/EmitAsmCommon.olean" ] || (cd "$REPO_ROOT" && lake build EmitAsmCommon)
       (cd "$REPO_ROOT" && lake env lean --run scripts/EmitSlvs2Asm.lean --out "$OBJ_SRC/verified_slvs2_krawczyk_x64.S")
       gcc -c "$OBJ_SRC/verified_slvs2_krawczyk_x64.S" -o "$OBJ_SRC/$STRICT_SLVS2_OBJ"
     fi
-    echo "=== All 18 strict verified x86-64 objects (libvbrep.a + SLVS2) ready in $OBJ_SRC ==="
+    echo "=== All 19 strict verified x86-64 objects (libvbrep.a + SLVS2) ready in $OBJ_SRC ==="
   fi
 else
   if [ -n "${X64_OBJ_DIR:-}" ]; then
@@ -269,7 +270,7 @@ fi
 # --- 5. Stage verified_brep bridge and verified x86-64 objects ---
 DEST_VB="$STAGE_DIR/src/document/solid_model/verified_brep"
 if [ "$STRICT_VERIFIED_ONLY" -eq 1 ]; then
-  echo "=== Staging Stage V5d STRICT-VERIFIED-ONLY headers + adapter + libvbrep.a + SLVS2 (18 verified objects, 0 unverified C11!) ==="
+  echo "=== Staging Stage V5d/G5 STRICT-VERIFIED-ONLY headers + adapter + libvbrep.a + SLVS2 (19 verified objects, 0 unverified C11!) ==="
   rm -rf "$DEST_VB"
   mkdir -p "$DEST_VB"
   cp "$BREP_ROOT/runtime/brep_vkernel_poly_proto.h" "$DEST_VB/"
@@ -278,6 +279,7 @@ if [ "$STRICT_VERIFIED_ONLY" -eq 1 ]; then
   cp "$BREP_ROOT/runtime/brep_quadric_csg_prod_proto.h" "$DEST_VB/"
   cp "$BREP_ROOT/runtime/brep_analytic_total_proto.h" "$DEST_VB/"
   cp "$BREP_ROOT/runtime/brep_vkernel_analytic_bool_proto.h" "$DEST_VB/"
+  cp "$BREP_ROOT/runtime/brep_vkernel_cad3d_proto.h" "$DEST_VB/"
   cp "$BREP_ROOT/runtime/brep_step_export_v3_proto.h" "$DEST_VB/"
   cp "$BREP_ROOT/runtime/brep_vkernel_hlr_proto.h" "$DEST_VB/"
   cp "$BREP_ROOT/runtime/brep_vkernel_fillet_proto.h" "$DEST_VB/"

@@ -25,6 +25,7 @@
 #define BREP_LINK_VERIFIED_X64_QUADRIC_CSG_PROD 1
 #define BREP_LINK_VERIFIED_X64_ANALYTIC_TOTAL   1
 #define BREP_LINK_VERIFIED_VKAB_X64             1
+#define BREP_LINK_VERIFIED_VKCAD3D_X64          1
 #define BREP_LINK_VERIFIED_X64_VKERNEL_FILLET   1
 #define BREP_LINK_VERIFIED_X64_VKERNEL_HLR      1
 #define BREP_LINK_VERIFIED_X64_STEP_V2          1
@@ -34,6 +35,7 @@
 #include "brep_vkernel_alg_proto.h"
 #include "brep_vkernel_curved_ssi_proto.h"
 #include "brep_vkernel_analytic_bool_proto.h"
+#include "brep_vkernel_cad3d_proto.h"
 #include "brep_vkernel_fillet_proto.h"
 #include "brep_vkernel_hlr_proto.h"
 
@@ -99,6 +101,7 @@ enum {
     PYBS_FAM_QUADRIC_CSG_PROD,
     PYBS_FAM_ANALYTIC_TOTAL,
     PYBS_FAM_VKERNEL_ANALYTIC_BOOL,
+    PYBS_FAM_VKERNEL_CAD3D,
     PYBS_FAM_VKERNEL_FILLET,
     PYBS_FAM_VKERNEL_HLR,
     PYBS_FAM_STEP_EXPORT,
@@ -250,8 +253,8 @@ typedef struct {
  * ============================================================================ */
 
 PYBS_API uint32_t pybs_capabilities(void) {
-    /* Bit 0..17 correspond to all 18 verified x86-64 objects + bit 31 = STRICT_VERIFIED_ONLY */
-    return 0x8003FFFFu;
+    /* Bit 0..18 correspond to all 19 verified x86-64 objects + bit 31 = STRICT_VERIFIED_ONLY */
+    return 0x8007FFFFu;
 }
 
 PYBS_API int32_t pybs_is_strict_verified_only(void) {
@@ -441,16 +444,39 @@ PYBS_API void *pybs_make_extruded_holed_poly_i64(const int64_t *xs, const int64_
     BrepProfSeg  *segs  = (BrepProfSeg *)calloc(total, sizeof(BrepProfSeg));
     if (!loops || !segs) { free(loops); free(segs); return NULL; }
     uint32_t cur = 0u;
+    int all_in_cad_bound = (n_loops <= BREP_VKCAD3D_MAX_LOOPS2D && total <= BREP_VKCAD3D_MAX_SEGS2D);
     for (uint32_t l = 0u; l < n_loops; l++) {
         uint32_t st = loop_starts[l], len = loop_lens[l];
         loops[l] = (BrepProfLoop){ cur, len, loop_is_hole[l] ? 1ULL : 0ULL, (uint64_t)(l + 1u) };
         for (uint32_t k = 0u; k < len; k++) {
             uint32_t i0 = st + k, i1 = st + ((k + 1u) % len);
             uint32_t idx = cur++;
+            if (s_uabs64(xs[i0]) > BREP_VKCAD3D_COORD_BOUND || s_uabs64(ys[i0]) > BREP_VKCAD3D_COORD_BOUND)
+                all_in_cad_bound = 0;
             segs[idx] = (BrepProfSeg){
                 BREP_PPROD_SEG_LINE, xs[i0], ys[i0], xs[i1], ys[i1], 0, 0, (uint64_t)(idx + 1u)
             };
         }
+    }
+    /* Wave G5: Verify 2D polygon simplicity, orientation, & hole nesting LIVE via verified VKernelCad3D! */
+    if (all_in_cad_bound) {
+        BrepVkcad3dLoop2D *clps = (BrepVkcad3dLoop2D *)calloc(n_loops, sizeof(BrepVkcad3dLoop2D));
+        BrepVkcad3dSeg2D  *csgs = (BrepVkcad3dSeg2D *)calloc(total, sizeof(BrepVkcad3dSeg2D));
+        if (!clps || !csgs) { free(clps); free(csgs); free(loops); free(segs); return NULL; }
+        for (uint32_t l = 0u; l < n_loops; l++) {
+            clps[l] = (BrepVkcad3dLoop2D){ loops[l].seg_start, loops[l].seg_count, loops[l].is_hole, 0ULL };
+            for (uint64_t k = 0ULL; k < loops[l].seg_count; k++) {
+                uint64_t idx = loops[l].seg_start + k;
+                csgs[idx] = (BrepVkcad3dSeg2D){
+                    BREP_VKCAD3D_SEG_LINE, (uint64_t)l,
+                    segs[idx].x0, segs[idx].y0, segs[idx].x1, segs[idx].y1, 0, 0, 0, 1ULL
+                };
+            }
+        }
+        s_bump(PYBS_FAM_VKERNEL_CAD3D);
+        uint64_t lrc = leanqbe_brep_vkcad3d_check_2d_loop_simple(clps, n_loops, csgs, total, 1ULL);
+        free(clps); free(csgs);
+        if (lrc != BREP_VKCAD3D_OK) { free(loops); free(segs); return NULL; }
     }
     PybsShell *sh = (PybsShell *)calloc(1u, sizeof(PybsShell));
     if (sh) {
@@ -999,7 +1025,18 @@ PYBS_API void *pybs_make_analytic_preset(uint32_t preset_id, int64_t p0, int64_t
     } else if (preset_id == 2u) {
         int64_t H = (p0 > 0LL) ? p0 : 10LL;
         int64_t r = (p1 > 0LL) ? p1 : 5LL;
-        if (r >= H || H > 4000LL) { s_set_err(err_buf, err_sz, "cavity radius must be < box half-extent"); free(sh); return NULL; }
+        /* Wave G5: Certify Sphere(r) subset int(Box[-H,H]^3) LIVE via verified VKernelCad3D! */
+        BrepVkcad3dPrimDesc pa = {
+            BREP_VKCAD3D_PRIM_BOX, 1ULL, 0,0,0, 1,0,0, 0,1,0, 0,0,1, 0,0, 0,0, -H,-H,-H, H,H,H
+        };
+        BrepVkcad3dPrimDesc pb = {
+            BREP_VKCAD3D_PRIM_SPHERE, 1ULL, 0,0,0, 1,0,0, 0,1,0, 0,0,1, r,0, 0,0, -r,-r,-r, r,r,r
+        };
+        s_bump(PYBS_FAM_VKERNEL_CAD3D);
+        if (H > 4000LL || leanqbe_brep_vkcad3d_check_convex_containment(&pa, &pb, 0LL) != BREP_VKCAD3D_OK) {
+            s_set_err(err_buf, err_sz, "cavity sphere not strictly contained in box (vkcad3d rejected)");
+            free(sh); return NULL;
+        }
         a->coord_scale = 1000000ULL; a->preset_tag = 2u; a->p0 = H; a->p1 = r;
         s_a_begin_solid(a);
         s_a_append_box(a, -H, -H, -H, H, H, H, 0u);
@@ -1026,7 +1063,18 @@ PYBS_API void *pybs_make_analytic_preset(uint32_t preset_id, int64_t p0, int64_t
     } else if (preset_id == 3u) {
         int64_t R = (p0 > 0LL) ? p0 : 10LL;
         int64_t r = (p1 > 0LL) ? p1 : 5LL;
-        if (r >= R || R > 4000LL) { s_set_err(err_buf, err_sz, "inner radius must be < outer radius"); free(sh); return NULL; }
+        /* Wave G5: Certify Sphere(r) subset int(Sphere(R)) LIVE via verified VKernelCad3D! */
+        BrepVkcad3dPrimDesc pa = {
+            BREP_VKCAD3D_PRIM_SPHERE, 1ULL, 0,0,0, 1,0,0, 0,1,0, 0,0,1, R,0, 0,0, -R,-R,-R, R,R,R
+        };
+        BrepVkcad3dPrimDesc pb = {
+            BREP_VKCAD3D_PRIM_SPHERE, 1ULL, 0,0,0, 1,0,0, 0,1,0, 0,0,1, r,0, 0,0, -r,-r,-r, r,r,r
+        };
+        s_bump(PYBS_FAM_VKERNEL_CAD3D);
+        if (R > 4000LL || leanqbe_brep_vkcad3d_check_convex_containment(&pa, &pb, 0LL) != BREP_VKCAD3D_OK) {
+            s_set_err(err_buf, err_sz, "inner sphere not strictly contained in outer sphere (vkcad3d rejected)");
+            free(sh); return NULL;
+        }
         a->coord_scale = 1000000ULL; a->preset_tag = 3u; a->p0 = R; a->p1 = r;
         s_a_begin_solid(a);
         s_a_append_sphere(a, 0, 0, 0, R, 0u);
@@ -1126,6 +1174,118 @@ PYBS_API int32_t pybs_vkab_check_pinch_and_escalation(uint32_t k_sheets,
         return 0;
     if (esc_mask_out) *esc_mask_out = mask;
     if (n_twins_out) *n_twins_out = po.n_twins;
+    return 1;
+}
+
+/* Wave G5 Direct Verified VKernelCad3D Entrypoints (`check_convex_containment`,
+ * `check_2d_loop_simple`, & constructive `build_and_regularize`). */
+PYBS_API int32_t pybs_vkcad3d_check_convex_containment(
+    uint64_t a_kind, const int64_t a_p[6],
+    uint64_t b_kind, const int64_t b_p[6],
+    int64_t eps) {
+    if (!a_p || !b_p) return 0;
+    BrepVkcad3dPrimDesc pa, pb;
+    memset(&pa, 0, sizeof(pa)); memset(&pb, 0, sizeof(pb));
+    pa.kind = a_kind; pa.frame_scale = 1ULL; pa.ux = 1; pa.vy = 1; pa.wz = 1;
+    pb.kind = b_kind; pb.frame_scale = 1ULL; pb.ux = 1; pb.vy = 1; pb.wz = 1;
+    /* Packing:
+     *   BOX:      p = [x0, y0, z0, x1, y1, z1]
+     *   SPHERE:   p = [cx, cy, cz, r1,  0,  0]
+     *   CYLINDER: p = [cx, cy, cz, r1, z0, z1] (axis = +Z)
+     *   TORUS:    p = [cx, cy, cz, R,   r,  0] (axis = +Z) */
+    BrepVkcad3dPrimDesc *prims[2] = { &pa, &pb };
+    const int64_t *ps[2] = { a_p, b_p };
+    for (int i = 0; i < 2; i++) {
+        BrepVkcad3dPrimDesc *d = prims[i];
+        const int64_t *v = ps[i];
+        if (d->kind == BREP_VKCAD3D_PRIM_BOX) {
+            d->bmin_x = v[0]; d->bmin_y = v[1]; d->bmin_z = v[2];
+            d->bmax_x = v[3]; d->bmax_y = v[4]; d->bmax_z = v[5];
+        } else if (d->kind == BREP_VKCAD3D_PRIM_SPHERE) {
+            d->cx = v[0]; d->cy = v[1]; d->cz = v[2]; d->r1 = v[3];
+            d->bmin_x = v[0] - v[3]; d->bmax_x = v[0] + v[3];
+            d->bmin_y = v[1] - v[3]; d->bmax_y = v[1] + v[3];
+            d->bmin_z = v[2] - v[3]; d->bmax_z = v[2] + v[3];
+        } else if (d->kind == BREP_VKCAD3D_PRIM_CYLINDER) {
+            d->cx = v[0]; d->cy = v[1]; d->cz = v[2]; d->r1 = v[3]; d->z0 = v[4]; d->z1 = v[5];
+            d->bmin_x = v[0] - v[3]; d->bmax_x = v[0] + v[3];
+            d->bmin_y = v[1] - v[3]; d->bmax_y = v[1] + v[3];
+            d->bmin_z = v[2] + v[4]; d->bmax_z = v[2] + v[5];
+        } else if (d->kind == BREP_VKCAD3D_PRIM_TORUS) {
+            d->cx = v[0]; d->cy = v[1]; d->cz = v[2]; d->r1 = v[3]; d->r2 = v[4];
+            int64_t rad = v[3] + v[4];
+            d->bmin_x = v[0] - rad; d->bmax_x = v[0] + rad;
+            d->bmin_y = v[1] - rad; d->bmax_y = v[1] + rad;
+            d->bmin_z = v[2] - rad; d->bmax_z = v[2] + rad;
+        }
+    }
+    s_bump(PYBS_FAM_VKERNEL_CAD3D);
+    return (leanqbe_brep_vkcad3d_check_convex_containment(&pa, &pb, eps) == BREP_VKCAD3D_OK) ? 1 : 0;
+}
+
+PYBS_API int32_t pybs_vkcad3d_check_2d_loop_simple(
+    const BrepVkcad3dLoop2D *loops, uint64_t n_loops,
+    const BrepVkcad3dSeg2D *segs, uint64_t n_segs,
+    uint64_t require_pos_area) {
+    s_bump(PYBS_FAM_VKERNEL_CAD3D);
+    return (leanqbe_brep_vkcad3d_check_2d_loop_simple(loops, n_loops, segs, n_segs, require_pos_area)
+            == BREP_VKCAD3D_OK) ? 1 : 0;
+}
+
+PYBS_API int32_t pybs_vkcad3d_run_tangent_cad_demo(
+    uint64_t op, uint64_t *n_base_out, uint64_t *n_cells_out,
+    uint64_t *n_bnd_out, uint64_t *n_killed_out) {
+    if (op > 2ULL) return 0;
+    BrepVkabSurf sa = { 0u, BREP_VKAB_SURF_SPHERE, 1ULL, -5,0,0, 1,0,0, 0,1,0, 0,0,1, 5, 0 };
+    BrepVkabSurf sb = { 1u, BREP_VKAB_SURF_SPHERE, 1ULL,  5,0,0, 1,0,0, 0,1,0, 0,0,1, 5, 0 };
+    BrepVkabCsgNode nd = { BREP_VKAB_CSG_LEAF, 0ULL, 0ULL, 0ULL, 0LL, 0LL, 0ULL, 0ULL };
+    BrepVkabSolidDesc d_a = { &sa, 1ULL, &nd, 1ULL };
+    BrepVkabSolidDesc d_b = { &sb, 1ULL, &nd, 1ULL };
+    static const int64_t y5[2] = { -5, 5 };
+    static const int64_t y0[1] = { 0 };
+    BrepVkcad3dFiber2DIn fibs[3] = { { -10, 1ULL, y5, 2ULL }, { 0, 0ULL, y0, 1ULL }, { 10, 1ULL, y5, 2ULL } };
+    static const BrepVkcad3dZRoot zr5[2] = { { -5, 0ULL }, { 5, 0ULL } };
+    static const BrepVkcad3dZRoot zr0[1] = { { 0, 0ULL } };
+    static const BrepVkcad3dZRoot zre[1] = { { 0, 0ULL } };
+    BrepVkcad3dZStackIn zs[13];
+    for (int i = 0; i < 13; i++) {
+        if (i == 2 || i == 10) { zs[i].roots = zr5; zs[i].n_roots = 2ULL; }
+        else if (i == 6)       { zs[i].roots = zr0; zs[i].n_roots = 1ULL; }
+        else                   { zs[i].roots = zre; zs[i].n_roots = 0ULL; }
+    }
+    BrepVkcad3dRatEvent evs[64];
+    BrepVkcad3dProjInfo ptmp;
+    memset(evs, 0, sizeof(evs)); memset(&ptmp, 0, sizeof(ptmp));
+    BrepVkcad3dEventBuf ev_buf = { evs, 64ULL, 0ULL, &ptmp, 0ULL, 0ULL };
+    BrepAtotalBaseCell2D b2[32];
+    BrepVkcad3dBaseSample2D sm[32];
+    BrepAtotalCadCell3 c3[64];
+    int64_t scr[32];
+    BrepVkcad3dRatPt3 pt_tmp;
+    int64_t sgn_tmp[2];
+    memset(b2, 0, sizeof(b2)); memset(sm, 0, sizeof(sm)); memset(c3, 0, sizeof(c3));
+    memset(scr, 0, sizeof(scr)); memset(&pt_tmp, 0, sizeof(pt_tmp)); memset(sgn_tmp, 0, sizeof(sgn_tmp));
+    BrepVkcad3dLiftCtx lctx = { &d_a, &d_b, b2, sm, 0ULL, zs, c3, 64ULL, scr, 32ULL, &pt_tmp, sgn_tmp, 0ULL, 0ULL };
+    BrepAtotalCadAdj adjs[128];
+    BrepAtotalSheet sh[64];
+    memset(adjs, 0, sizeof(adjs)); memset(sh, 0, sizeof(sh));
+    BrepVkcad3dAdjSheetOut aso = { adjs, 128ULL, 0ULL, sh, 64ULL, 0ULL, NULL, 0ULL, NULL, 0ULL, 0ULL, 0ULL };
+    BrepVkcad3dRegIn rin;
+    memset(&rin, 0, sizeof(rin));
+    BrepAtotalBndFace bnd[64];
+    BrepAtotalPinchTwin tw[32];
+    memset(bnd, 0, sizeof(bnd)); memset(tw, 0, sizeof(tw));
+    BrepVkcad3dRegOut rout = { bnd, 64ULL, 0ULL, tw, 32ULL, 0ULL, 0ULL, 0ULL };
+    BrepVkcad3dPipelineCtx pctx = {
+        fibs, 3ULL, &lctx, &aso, &rin, &rout, sm, 32ULL, 0ULL, 0ULL,
+        op, &ev_buf, NULL, 0ULL, BREP_VKCAD3D_CTX_ACTIVE, 0ULL
+    };
+    s_bump(PYBS_FAM_VKERNEL_CAD3D);
+    if (leanqbe_brep_vkcad3d_build_and_regularize(&pctx) != BREP_VKCAD3D_OK) return 0;
+    if (n_base_out) *n_base_out = pctx.n_base_out;
+    if (n_cells_out) *n_cells_out = pctx.n_cells_out;
+    if (n_bnd_out) *n_bnd_out = rout.n_bnd;
+    if (n_killed_out) *n_killed_out = rout.n_killed_low;
     return 1;
 }
 

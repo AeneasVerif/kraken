@@ -781,6 +781,74 @@ void test_8_r2_adversarial_regressions() {
           "R3 P2-A: build_analytic_extrude_2d rejects NaN arc center fail-closed");
 }
 
+void test_9_wave_g5_vkcad3d_cutover() {
+    std::printf("\n=== [9/9] Wave G5 Live NativeBRepVKernelCad3D Host-Glue & Constructive CAD ===\n");
+    std::string err;
+
+    /* 9a. Live `analytic_strictly_contains` backed by `leanqbe_brep_vkcad3d_check_convex_containment`! */
+    StrictAnalyticSolid outer_box, inner_sph, big_sph, outer_tor, inner_cyl, touch_sph;
+    bool ok = build_analytic_box(-15, -15, -15, 15, 15, 15, 0xFF80A0C0u, outer_box, err)
+           && build_analytic_sphere({0, 0, 0}, 8.0, 0xFFC08080u, inner_sph, err)
+           && build_analytic_sphere({0, 0, 0}, 15.0, 0xFFC08080u, touch_sph, err)
+           && build_analytic_sphere({0, 0, 0}, 20.0, 0xFF80C080u, big_sph, err)
+           && build_analytic_cylinder({0, 0, -5}, {0, 0, 1}, 5.0, 10.0, 0xFF8080C0u, inner_cyl, err)
+           && build_analytic_torus({0, 0, 0}, {0, 0, 1}, 12.0, 4.0, 0xFF8080C0u, outer_tor, err);
+    check(ok && analytic_strictly_contains(outer_box, inner_sph)
+             && analytic_strictly_contains(big_sph, inner_cyl)
+             && !analytic_strictly_contains(outer_box, touch_sph)
+             && !analytic_strictly_contains(outer_tor, inner_sph),
+          "G5-9a: analytic_strictly_contains via live vkcad3d_check_convex_containment (Box>Sph, Sph>Cyl, touching & non-convex fail-closed)");
+
+    /* 9b. Live `vkcad3d_check_2d_loop_simple` (CCW square+hole OK, bowtie & escaped hole rejected). */
+    BrepVkcad3dLoop2D clp[2] = {{0ULL, 1ULL, 0ULL, 0ULL}, {1ULL, 1ULL, 1ULL, 0ULL}};
+    BrepVkcad3dSeg2D  csg[2] = {
+        {BREP_VKCAD3D_SEG_CIRCLE, 0ULL, 20, 0, 20, 0, 0, 0, 20, 1ULL},
+        {BREP_VKCAD3D_SEG_CIRCLE, 1ULL,  5, 0,  5, 0, 0, 0,  5, 0ULL}
+    };
+    BrepVkcad3dLoop2D blp[1] = {{0ULL, 4ULL, 0ULL, 0ULL}};
+    BrepVkcad3dSeg2D  bsg[4] = {
+        {BREP_VKCAD3D_SEG_LINE, 0ULL,  0,  0, 10, 10, 0, 0, 0, 1ULL},
+        {BREP_VKCAD3D_SEG_LINE, 0ULL, 10, 10, 10,  0, 0, 0, 0, 1ULL},
+        {BREP_VKCAD3D_SEG_LINE, 0ULL, 10,  0,  0, 10, 0, 0, 0, 1ULL},
+        {BREP_VKCAD3D_SEG_LINE, 0ULL,  0, 10,  0,  0, 0, 0, 0, 1ULL}
+    };
+    count_x64(2ULL);
+    check(leanqbe_brep_vkcad3d_check_2d_loop_simple(clp, 2ULL, csg, 2ULL, 1ULL) == BREP_VKCAD3D_OK
+          && leanqbe_brep_vkcad3d_check_2d_loop_simple(blp, 1ULL, bsg, 4ULL, 0ULL) == BREP_VKCAD3D_ERR_CERT_FAIL,
+          "G5-9b: Live vkcad3d_check_2d_loop_simple (concentric circles OK, self-intersecting bowtie fail-closed)");
+
+    /* 9c. Live constructive 3D Collins CAD pipeline `leanqbe_brep_vkcad3d_build_and_regularize`! */
+    BrepVkabSurf sa{0u, BREP_VKAB_SURF_SPHERE, 1ULL, -5,0,0, 1,0,0, 0,1,0, 0,0,1, 5, 0};
+    BrepVkabSurf sb{1u, BREP_VKAB_SURF_SPHERE, 1ULL,  5,0,0, 1,0,0, 0,1,0, 0,0,1, 5, 0};
+    BrepVkabCsgNode nd{BREP_VKAB_CSG_LEAF, 0ULL, 0ULL, 0ULL, 0LL, 0LL, 0ULL, 0ULL};
+    BrepVkabSolidDesc d_a{&sa, 1ULL, &nd, 1ULL}, d_b{&sb, 1ULL, &nd, 1ULL};
+    static const int64_t y5[2] = {-5, 5}, y0[1] = {0};
+    BrepVkcad3dFiber2DIn fibs[3] = {{-10, 1ULL, y5, 2ULL}, {0, 0ULL, y0, 1ULL}, {10, 1ULL, y5, 2ULL}};
+    static const BrepVkcad3dZRoot zr5[2] = {{-5, 0ULL}, {5, 0ULL}}, zr0[1] = {{0, 0ULL}}, zre[1] = {{0, 0ULL}};
+    BrepVkcad3dZStackIn zs[13]{};
+    for (int i = 0; i < 13; i++) {
+        if (i == 2 || i == 10) zs[i] = {zr5, 2ULL};
+        else if (i == 6)       zs[i] = {zr0, 1ULL};
+        else                   zs[i] = {zre, 0ULL};
+    }
+    BrepVkcad3dRatEvent evs[64]{}; BrepVkcad3dProjInfo ptmp{};
+    BrepVkcad3dEventBuf ev_buf{evs, 64ULL, 0ULL, &ptmp, 0ULL, 0ULL};
+    BrepAtotalBaseCell2D b2[32]{}; BrepVkcad3dBaseSample2D sm[32]{}; BrepAtotalCadCell3 c3[64]{};
+    int64_t scr[32]{}; BrepVkcad3dRatPt3 pt_tmp{}; int64_t sgn_tmp[2]{};
+    BrepVkcad3dLiftCtx lctx{&d_a, &d_b, b2, sm, 0ULL, zs, c3, 64ULL, scr, 32ULL, &pt_tmp, sgn_tmp, 0ULL, 0ULL};
+    BrepAtotalCadAdj adjs[128]{}; BrepAtotalSheet sh[64]{};
+    BrepVkcad3dAdjSheetOut aso{adjs, 128ULL, 0ULL, sh, 64ULL, 0ULL, nullptr, 0ULL, nullptr, 0ULL, 0ULL, 0ULL};
+    BrepVkcad3dRegIn rin{}; BrepAtotalBndFace bnd[64]{}; BrepAtotalPinchTwin tw[32]{};
+    BrepVkcad3dRegOut rout{bnd, 64ULL, 0ULL, tw, 32ULL, 0ULL, 0ULL, 0ULL};
+    BrepVkcad3dPipelineCtx pctx{fibs, 3ULL, &lctx, &aso, &rin, &rout, sm, 32ULL, 0ULL, 0ULL,
+                                BREP_VKAB_OP_INTER, &ev_buf, nullptr, 0ULL, BREP_VKCAD3D_CTX_ACTIVE, 0ULL};
+    count_x64();
+    uint64_t rc_cad = leanqbe_brep_vkcad3d_build_and_regularize(&pctx);
+    check(rc_cad == BREP_VKCAD3D_OK && ev_buf.count > 0ULL && pctx.n_base_out == 13ULL
+          && pctx.n_cells_out == 23ULL && rout.n_bnd == 0ULL && rout.n_killed_low > 0ULL,
+          "G5-9c: Live vkcad3d_build_and_regularize tangent spheres INTER kills 0D tangent (base=13, cells=23, bnd=0)");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -805,6 +873,7 @@ int main(int argc, char **argv) {
     test_6_verified_slvs2_krawczyk();
     test_7_fail_closed_negatives();
     test_8_r2_adversarial_regressions();
+    test_9_wave_g5_vkcad3d_cutover();
     write_manifest_classic();
 
     std::printf("\n=== STRICT VKERNEL CI SUMMARY: %d PASSED, %d FAILED (live x86-64 calls: %llu) ===\n",

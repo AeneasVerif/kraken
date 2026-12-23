@@ -12,6 +12,195 @@
 namespace slvs_vkstrict {
 
 /* ============================================================================
+ * 3b. Wave G5 Verified Closed-Form Convex Containment (`B ⊂ int(A)`)
+ *     Delegates LIVE to kernel-verified `leanqbe_brep_vkcad3d_check_convex_containment`
+ *     using conservative integer enclosures (`A_int ⊂ A`, `B ⊂ B_int`) and exact
+ *     orthonormal frames (`haOrtho` / `hbOrtho`).
+ * ============================================================================ */
+
+inline bool slvs_vkcad3d_snap_exact_frame(const Vec3d &u_in, const Vec3d &v_in, const Vec3d &w_in,
+                                          int64_t &ux, int64_t &uy, int64_t &uz,
+                                          int64_t &vx, int64_t &vy, int64_t &vz,
+                                          int64_t &wx, int64_t &wy, int64_t &wz,
+                                          uint64_t &fs) {
+    Vec3d u = u_in.unit(), v = v_in.unit(), w = w_in.unit();
+    if (u.norm() < 0.5 || v.norm() < 0.5 || w.norm() < 0.5) return false;
+    double du[3] = {u.x, u.y, u.z}, dv[3] = {v.x, v.y, v.z}, dw[3] = {w.x, w.y, w.z};
+    BrepVkHlrCamera cam{};
+    std::string ign;
+    if (!snap_hlr_camera(du, dv, dw, cam, ign)
+        || cam.s < 1LL || cam.s > static_cast<int64_t>(BREP_VKAB_FRAME_SCALE_MAX)) {
+        return false;
+    }
+    int64_t s2 = cam.s * cam.s;
+    if (cam.ux*cam.ux + cam.uy*cam.uy + cam.uz*cam.uz != s2
+        || cam.vx*cam.vx + cam.vy*cam.vy + cam.vz*cam.vz != s2
+        || cam.dx*cam.dx + cam.dy*cam.dy + cam.dz*cam.dz != s2
+        || cam.ux*cam.vx + cam.uy*cam.vy + cam.uz*cam.vz != 0
+        || cam.vx*cam.dx + cam.vy*cam.dy + cam.vz*cam.dz != 0
+        || cam.dx*cam.ux + cam.dy*cam.uy + cam.dz*cam.uz != 0) {
+        return false;
+    }
+    double inv = 1.0 / static_cast<double>(cam.s);
+    if (std::fabs(cam.ux*inv - u.x) > 1e-8 || std::fabs(cam.uy*inv - u.y) > 1e-8 || std::fabs(cam.uz*inv - u.z) > 1e-8
+        || std::fabs(cam.vx*inv - v.x) > 1e-8 || std::fabs(cam.vy*inv - v.y) > 1e-8 || std::fabs(cam.vz*inv - v.z) > 1e-8
+        || std::fabs(cam.dx*inv - w.x) > 1e-8 || std::fabs(cam.dy*inv - w.y) > 1e-8 || std::fabs(cam.dz*inv - w.z) > 1e-8) {
+        return false;
+    }
+    ux = cam.ux; uy = cam.uy; uz = cam.uz;
+    vx = cam.vx; vy = cam.vy; vz = cam.vz;
+    wx = cam.dx; wy = cam.dy; wz = cam.dz;
+    fs = static_cast<uint64_t>(cam.s);
+    return true;
+}
+
+inline bool analytic_strictly_contains(const StrictAnalyticSolid &outer,
+                                       const StrictAnalyticSolid &inner,
+                                       double eps = 1e-4) {
+    if (outer.solids.size() != 1u || outer.shells.size() != 1u
+        || inner.solids.size() != 1u || inner.shells.size() != 1u
+        || !std::isfinite(eps) || eps < 0.0) {
+        return false;
+    }
+    if (outer.meta.kind != AnalyticPrimKind::BOX
+        && outer.meta.kind != AnalyticPrimKind::CYLINDER
+        && outer.meta.kind != AnalyticPrimKind::SPHERE) {
+        return false;
+    }
+
+    double max_abs = eps;
+    for (int k = 0; k < 3; k++) {
+        max_abs = std::max({max_abs, std::fabs(outer.meta.bmin[k]), std::fabs(outer.meta.bmax[k]),
+                            std::fabs(inner.meta.bmin[k]), std::fabs(inner.meta.bmax[k])});
+    }
+    max_abs = std::max({max_abs, std::fabs(outer.meta.orig.x), std::fabs(outer.meta.orig.y), std::fabs(outer.meta.orig.z),
+                        std::fabs(inner.meta.orig.x), std::fabs(inner.meta.orig.y), std::fabs(inner.meta.orig.z),
+                        std::fabs(outer.meta.r1), std::fabs(outer.meta.r2), std::fabs(outer.meta.z0), std::fabs(outer.meta.z1),
+                        std::fabs(inner.meta.r1), std::fabs(inner.meta.r2), std::fabs(inner.meta.z0), std::fabs(inner.meta.z1)});
+    if (!std::isfinite(max_abs)) return false;
+
+    static constexpr int64_t kGds[] = {1000, 500, 200, 100, 50, 20, 10, 4, 2, 1};
+    int64_t gd = 0;
+    for (int64_t cand : kGds) {
+        if (max_abs * static_cast<double>(cand) + 4.0 <= static_cast<double>(BREP_VKCAD3D_COORD_BOUND)) {
+            gd = cand; break;
+        }
+    }
+    if (gd <= 0) return false;
+    const double gdf = static_cast<double>(gd);
+
+    auto set_id_frame = [](BrepVkcad3dPrimDesc &p) {
+        p.frame_scale = 1ULL;
+        p.ux = 1; p.uy = 0; p.uz = 0;
+        p.vx = 0; p.vy = 1; p.vz = 0;
+        p.wx = 0; p.wy = 0; p.wz = 1;
+    };
+    auto round_orig = [&](const Vec3d &o, int64_t &cx, int64_t &cy, int64_t &cz) -> double {
+        cx = static_cast<int64_t>(std::llround(o.x * gdf));
+        cy = static_cast<int64_t>(std::llround(o.y * gdf));
+        cz = static_cast<int64_t>(std::llround(o.z * gdf));
+        Vec3d d{static_cast<double>(cx) / gdf - o.x,
+                static_cast<double>(cy) / gdf - o.y,
+                static_cast<double>(cz) / gdf - o.z};
+        return d.norm();
+    };
+
+    BrepVkcad3dPrimDesc pa{};
+    set_id_frame(pa);
+    if (outer.meta.kind == AnalyticPrimKind::BOX) {
+        pa.kind = BREP_VKCAD3D_PRIM_BOX;
+        pa.bmin_x = static_cast<int64_t>(std::ceil(outer.meta.bmin[0] * gdf - 1e-9));
+        pa.bmin_y = static_cast<int64_t>(std::ceil(outer.meta.bmin[1] * gdf - 1e-9));
+        pa.bmin_z = static_cast<int64_t>(std::ceil(outer.meta.bmin[2] * gdf - 1e-9));
+        pa.bmax_x = static_cast<int64_t>(std::floor(outer.meta.bmax[0] * gdf + 1e-9));
+        pa.bmax_y = static_cast<int64_t>(std::floor(outer.meta.bmax[1] * gdf + 1e-9));
+        pa.bmax_z = static_cast<int64_t>(std::floor(outer.meta.bmax[2] * gdf + 1e-9));
+    } else if (outer.meta.kind == AnalyticPrimKind::SPHERE) {
+        pa.kind = BREP_VKCAD3D_PRIM_SPHERE;
+        double dc = round_orig(outer.meta.orig, pa.cx, pa.cy, pa.cz);
+        pa.r1 = static_cast<int64_t>(std::floor((outer.meta.r1 - dc) * gdf + 1e-9));
+        pa.bmin_x = pa.cx - pa.r1; pa.bmax_x = pa.cx + pa.r1;
+        pa.bmin_y = pa.cy - pa.r1; pa.bmax_y = pa.cy + pa.r1;
+        pa.bmin_z = pa.cz - pa.r1; pa.bmax_z = pa.cz + pa.r1;
+    } else {
+        pa.kind = BREP_VKCAD3D_PRIM_CYLINDER;
+        if (!slvs_vkcad3d_snap_exact_frame(outer.meta.u_ax, outer.meta.v_ax, outer.meta.w_ax,
+                                           pa.ux, pa.uy, pa.uz, pa.vx, pa.vy, pa.vz,
+                                           pa.wx, pa.wy, pa.wz, pa.frame_scale)) {
+            return false;
+        }
+        double dc = round_orig(outer.meta.orig, pa.cx, pa.cy, pa.cz);
+        pa.r1 = static_cast<int64_t>(std::floor((outer.meta.r1 - dc) * gdf + 1e-9));
+        pa.z0 = static_cast<int64_t>(std::ceil((outer.meta.z0 + dc) * gdf - 1e-9));
+        pa.z1 = static_cast<int64_t>(std::floor((outer.meta.z1 - dc) * gdf + 1e-9));
+        pa.bmin_x = static_cast<int64_t>(std::ceil(outer.meta.bmin[0] * gdf - 1e-9));
+        pa.bmin_y = static_cast<int64_t>(std::ceil(outer.meta.bmin[1] * gdf - 1e-9));
+        pa.bmin_z = static_cast<int64_t>(std::ceil(outer.meta.bmin[2] * gdf - 1e-9));
+        pa.bmax_x = static_cast<int64_t>(std::floor(outer.meta.bmax[0] * gdf + 1e-9));
+        pa.bmax_y = static_cast<int64_t>(std::floor(outer.meta.bmax[1] * gdf + 1e-9));
+        pa.bmax_z = static_cast<int64_t>(std::floor(outer.meta.bmax[2] * gdf + 1e-9));
+    }
+
+    BrepVkcad3dPrimDesc pb{};
+    set_id_frame(pb);
+    if (inner.meta.kind == AnalyticPrimKind::SPHERE) {
+        pb.kind = BREP_VKCAD3D_PRIM_SPHERE;
+        double dc = round_orig(inner.meta.orig, pb.cx, pb.cy, pb.cz);
+        pb.r1 = static_cast<int64_t>(std::ceil((inner.meta.r1 + dc) * gdf - 1e-9));
+        pb.bmin_x = pb.cx - pb.r1; pb.bmax_x = pb.cx + pb.r1;
+        pb.bmin_y = pb.cy - pb.r1; pb.bmax_y = pb.cy + pb.r1;
+        pb.bmin_z = pb.cz - pb.r1; pb.bmax_z = pb.cz + pb.r1;
+    } else if (inner.meta.kind == AnalyticPrimKind::CYLINDER
+               && slvs_vkcad3d_snap_exact_frame(inner.meta.u_ax, inner.meta.v_ax, inner.meta.w_ax,
+                                                pb.ux, pb.uy, pb.uz, pb.vx, pb.vy, pb.vz,
+                                                pb.wx, pb.wy, pb.wz, pb.frame_scale)) {
+        pb.kind = BREP_VKCAD3D_PRIM_CYLINDER;
+        double dc = round_orig(inner.meta.orig, pb.cx, pb.cy, pb.cz);
+        pb.r1 = static_cast<int64_t>(std::ceil((inner.meta.r1 + dc) * gdf - 1e-9));
+        pb.z0 = static_cast<int64_t>(std::floor((inner.meta.z0 - dc) * gdf + 1e-9));
+        pb.z1 = static_cast<int64_t>(std::ceil((inner.meta.z1 + dc) * gdf - 1e-9));
+        int64_t sb = static_cast<int64_t>(pb.frame_scale);
+        auto cyl_lo = [&](int64_t c, int64_t w) -> int64_t {
+            int64_t m = std::min(pb.z0 * w, pb.z1 * w) - sb * pb.r1;
+            return c + ((m >= 0) ? (m / sb) : ((m - sb + 1) / sb));
+        };
+        auto cyl_hi = [&](int64_t c, int64_t w) -> int64_t {
+            int64_t m = std::max(pb.z0 * w, pb.z1 * w) + sb * pb.r1;
+            return c + ((m >= 0) ? ((m + sb - 1) / sb) : (m / sb));
+        };
+        pb.bmin_x = cyl_lo(pb.cx, pb.wx); pb.bmax_x = cyl_hi(pb.cx, pb.wx);
+        pb.bmin_y = cyl_lo(pb.cy, pb.wy); pb.bmax_y = cyl_hi(pb.cy, pb.wy);
+        pb.bmin_z = cyl_lo(pb.cz, pb.wz); pb.bmax_z = cyl_hi(pb.cz, pb.wz);
+    } else if (inner.meta.kind == AnalyticPrimKind::TORUS
+               && slvs_vkcad3d_snap_exact_frame(inner.meta.u_ax, inner.meta.v_ax, inner.meta.w_ax,
+                                                pb.ux, pb.uy, pb.uz, pb.vx, pb.vy, pb.vz,
+                                                pb.wx, pb.wy, pb.wz, pb.frame_scale)) {
+        pb.kind = BREP_VKCAD3D_PRIM_TORUS;
+        double dc = round_orig(inner.meta.orig, pb.cx, pb.cy, pb.cz);
+        pb.r1 = static_cast<int64_t>(std::llround(inner.meta.r1 * gdf));
+        double dr1 = std::fabs(static_cast<double>(pb.r1) / gdf - inner.meta.r1);
+        pb.r2 = static_cast<int64_t>(std::ceil((inner.meta.r2 + dc + dr1) * gdf - 1e-9));
+        int64_t rad = pb.r1 + pb.r2;
+        pb.bmin_x = pb.cx - rad; pb.bmax_x = pb.cx + rad;
+        pb.bmin_y = pb.cy - rad; pb.bmax_y = pb.cy + rad;
+        pb.bmin_z = pb.cz - rad; pb.bmax_z = pb.cz + rad;
+    } else {
+        pb.kind = BREP_VKCAD3D_PRIM_BOX;
+        pb.bmin_x = static_cast<int64_t>(std::floor(inner.meta.bmin[0] * gdf + 1e-9));
+        pb.bmin_y = static_cast<int64_t>(std::floor(inner.meta.bmin[1] * gdf + 1e-9));
+        pb.bmin_z = static_cast<int64_t>(std::floor(inner.meta.bmin[2] * gdf + 1e-9));
+        pb.bmax_x = static_cast<int64_t>(std::ceil(inner.meta.bmax[0] * gdf - 1e-9));
+        pb.bmax_y = static_cast<int64_t>(std::ceil(inner.meta.bmax[1] * gdf - 1e-9));
+        pb.bmax_z = static_cast<int64_t>(std::ceil(inner.meta.bmax[2] * gdf - 1e-9));
+    }
+
+    int64_t eps_int = static_cast<int64_t>(std::ceil(eps * gdf));
+    if (eps_int < 0 || eps_int > static_cast<int64_t>(BREP_VKCAD3D_COORD_BOUND)) return false;
+    count_x64();
+    return leanqbe_brep_vkcad3d_check_convex_containment(&pa, &pb, eps_int) == BREP_VKCAD3D_OK;
+}
+
+/* ============================================================================
  * 4. Flagship Verified Curved Analytic Booleans (`VKernelCurvedSsi` + `QuadricCsgProd`
  *    + `AnalyticTotal` + `VKernelAnalyticBool` -> `StepExportV3` + `StepVerify --strict`)
  * ============================================================================ */

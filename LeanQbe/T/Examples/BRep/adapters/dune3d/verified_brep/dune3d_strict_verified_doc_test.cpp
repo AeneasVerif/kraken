@@ -1331,6 +1331,95 @@ int main(int argc, char **argv)
         }
     }
 
+    /* === S15: Wave G5 Live NativeBRepVKernelCad3D Cutover Verification === */
+    {
+        std::cout << "\n=== S15: Wave G5 Live VKernelCad3D Cutover & Host-Glue Verification ===\n";
+        /* 1. Direct vkcad3d_check_convex_containment (Box > Sphere, touching fail-closed) */
+        BrepVkcad3dPrimDesc p_box{}, p_sph{}, p_touch{};
+        p_box.kind = BREP_VKCAD3D_PRIM_BOX; p_box.frame_scale = 1ULL;
+        p_box.ux = 1; p_box.vy = 1; p_box.wz = 1;
+        p_box.bmin_x = -10; p_box.bmin_y = -10; p_box.bmin_z = -10;
+        p_box.bmax_x =  10; p_box.bmax_y =  10; p_box.bmax_z =  10;
+        p_sph.kind = BREP_VKCAD3D_PRIM_SPHERE; p_sph.frame_scale = 1ULL;
+        p_sph.ux = 1; p_sph.vy = 1; p_sph.wz = 1;
+        p_sph.r1 = 5; p_sph.bmin_x = -5; p_sph.bmax_x = 5;
+        p_sph.bmin_y = -5; p_sph.bmax_y = 5; p_sph.bmin_z = -5; p_sph.bmax_z = 5;
+        p_touch = p_sph; p_touch.cx = 5; p_touch.bmin_x = 0; p_touch.bmax_x = 10;
+        vkstrict::count_x64(2ULL);
+        check(leanqbe_brep_vkcad3d_check_convex_containment(&p_box, &p_sph, 1) == BREP_VKCAD3D_OK
+                  && leanqbe_brep_vkcad3d_check_convex_containment(&p_box, &p_touch, 0) == BREP_VKCAD3D_ERR_DEGENERATE,
+              "S15a. Live vkcad3d_check_convex_containment (Box[-10,10]^3 > Sphere(5) OK; touching rejected)");
+
+        /* 2. Direct vkcad3d_check_2d_loop_simple (CCW outer + CW hole OK, hole-outside rejected) */
+        BrepVkcad3dLoop2D lps2[2] = {{0ULL, 4ULL, 0ULL, 0ULL}, {4ULL, 4ULL, 1ULL, 0ULL}};
+        BrepVkcad3dSeg2D  sgs2[8] = {
+            {BREP_VKCAD3D_SEG_LINE, 0ULL, -20, -20,  20, -20, 0, 0, 0, 1ULL},
+            {BREP_VKCAD3D_SEG_LINE, 0ULL,  20, -20,  20,  20, 0, 0, 0, 1ULL},
+            {BREP_VKCAD3D_SEG_LINE, 0ULL,  20,  20, -20,  20, 0, 0, 0, 1ULL},
+            {BREP_VKCAD3D_SEG_LINE, 0ULL, -20,  20, -20, -20, 0, 0, 0, 1ULL},
+            {BREP_VKCAD3D_SEG_LINE, 1ULL,  -5,  -5,  -5,   5, 0, 0, 0, 0ULL},
+            {BREP_VKCAD3D_SEG_LINE, 1ULL,  -5,   5,   5,   5, 0, 0, 0, 0ULL},
+            {BREP_VKCAD3D_SEG_LINE, 1ULL,   5,   5,   5,  -5, 0, 0, 0, 0ULL},
+            {BREP_VKCAD3D_SEG_LINE, 1ULL,   5,  -5,  -5,  -5, 0, 0, 0, 0ULL},
+        };
+        vkstrict::count_x64();
+        bool lp_ok = (leanqbe_brep_vkcad3d_check_2d_loop_simple(lps2, 2ULL, sgs2, 8ULL, 1ULL) == BREP_VKCAD3D_OK);
+        for (int k = 4; k < 8; k++) { sgs2[k].x0 += 80; sgs2[k].x1 += 80; }
+        vkstrict::count_x64();
+        bool lp_bad = (leanqbe_brep_vkcad3d_check_2d_loop_simple(lps2, 2ULL, sgs2, 8ULL, 1ULL) == BREP_VKCAD3D_ERR_CERT_FAIL);
+        check(lp_ok && lp_bad,
+              "S15b. Live vkcad3d_check_2d_loop_simple (CCW outer + CW hole OK; escaped hole rejected)");
+
+        /* 3. Direct vkcad3d_build_and_regularize (Pythagorean Tangent Spheres INTER -> 0D tangent killed!) */
+        BrepVkabSurf sa{0u, BREP_VKAB_SURF_SPHERE, 1ULL, -5,0,0, 1,0,0, 0,1,0, 0,0,1, 5, 0};
+        BrepVkabSurf sb{1u, BREP_VKAB_SURF_SPHERE, 1ULL,  5,0,0, 1,0,0, 0,1,0, 0,0,1, 5, 0};
+        BrepVkabCsgNode nd{BREP_VKAB_CSG_LEAF, 0ULL, 0ULL, 0ULL, 0LL, 0LL, 0ULL, 0ULL};
+        BrepVkabSolidDesc d_a{&sa, 1ULL, &nd, 1ULL}, d_b{&sb, 1ULL, &nd, 1ULL};
+        static const int64_t y5[2] = {-5, 5}, y0[1] = {0};
+        BrepVkcad3dFiber2DIn fibs[3] = {{-10, 1ULL, y5, 2ULL}, {0, 0ULL, y0, 1ULL}, {10, 1ULL, y5, 2ULL}};
+        static const BrepVkcad3dZRoot zr5[2] = {{-5, 0ULL}, {5, 0ULL}}, zr0[1] = {{0, 0ULL}}, zre[1] = {{0, 0ULL}};
+        BrepVkcad3dZStackIn zs[13]{};
+        for (int i = 0; i < 13; i++) {
+            if (i == 2 || i == 10) zs[i] = {zr5, 2ULL};
+            else if (i == 6)       zs[i] = {zr0, 1ULL};
+            else                   zs[i] = {zre, 0ULL};
+        }
+        BrepVkcad3dRatEvent evs[64]{}; BrepVkcad3dProjInfo ptmp{};
+        BrepVkcad3dEventBuf ev_buf{evs, 64ULL, 0ULL, &ptmp, 0ULL, 0ULL};
+        BrepAtotalBaseCell2D b2[32]{}; BrepVkcad3dBaseSample2D sm[32]{}; BrepAtotalCadCell3 c3[64]{};
+        int64_t scr[32]{}; BrepVkcad3dRatPt3 pt_tmp{}; int64_t sgn_tmp[2]{};
+        BrepVkcad3dLiftCtx lctx{&d_a, &d_b, b2, sm, 0ULL, zs, c3, 64ULL, scr, 32ULL, &pt_tmp, sgn_tmp, 0ULL, 0ULL};
+        BrepAtotalCadAdj adjs[128]{}; BrepAtotalSheet sh[64]{};
+        BrepVkcad3dAdjSheetOut aso{adjs, 128ULL, 0ULL, sh, 64ULL, 0ULL, nullptr, 0ULL, nullptr, 0ULL, 0ULL, 0ULL};
+        BrepVkcad3dRegIn rin{}; BrepAtotalBndFace bnd[64]{}; BrepAtotalPinchTwin tw[32]{};
+        BrepVkcad3dRegOut rout{bnd, 64ULL, 0ULL, tw, 32ULL, 0ULL, 0ULL, 0ULL};
+        BrepVkcad3dPipelineCtx pctx{fibs, 3ULL, &lctx, &aso, &rin, &rout, sm, 32ULL, 0ULL, 0ULL,
+                                    BREP_VKAB_OP_INTER, &ev_buf, nullptr, 0ULL, BREP_VKCAD3D_CTX_ACTIVE, 0ULL};
+        vkstrict::count_x64();
+        uint64_t rc_cad = leanqbe_brep_vkcad3d_build_and_regularize(&pctx);
+        check(rc_cad == BREP_VKCAD3D_OK && ev_buf.count > 0ULL && pctx.n_base_out == 13ULL
+                  && pctx.n_cells_out == 23ULL && rout.n_bnd == 0ULL && rout.n_killed_low > 0ULL,
+              "S15c. Live vkcad3d_build_and_regularize tangent spheres INTER (13 base, 23 cells, 0D tangent killed)");
+
+        /* 4. Live promote_shell_to_pbt exercised directly by strict polyhedral Booleans above */
+        std::string perr;
+        vkstrict::StrictShell box1, box2, diff_sh;
+        std::vector<BrepProfSeg> b1 = {
+            {BREP_PPROD_SEG_LINE, 0,0,10,0,0,0,1}, {BREP_PPROD_SEG_LINE, 10,0,10,10,0,0,2},
+            {BREP_PPROD_SEG_LINE, 10,10,0,10,0,0,3}, {BREP_PPROD_SEG_LINE, 0,10,0,0,0,0,4}
+        };
+        std::vector<BrepProfSeg> b2s = {
+            {BREP_PPROD_SEG_LINE, 5,5,15,5,0,0,1}, {BREP_PPROD_SEG_LINE, 15,5,15,15,0,0,2},
+            {BREP_PPROD_SEG_LINE, 15,15,5,15,0,0,3}, {BREP_PPROD_SEG_LINE, 5,15,5,5,0,0,4}
+        };
+        std::vector<BrepProfLoop> blp1 = {{0ULL, 4ULL, 0ULL, 1ULL}};
+        check(vkstrict::produce_extrude(blp1, b1, 0, 10, 1, 10ULL, 11ULL, box1, perr)
+                  && vkstrict::produce_extrude(blp1, b2s, 0, 10, 1, 10ULL, 11ULL, box2, perr)
+                  && vkstrict::boolean_op(box1, box2, BREP_BSP3D_OP_DIFF, diff_sh, perr)
+                  && std::abs(vkstrict::shell_signed_volume(diff_sh) - 750.0) < 1e-6,
+              "S15d. Live vkcad3d_promote_poly_to_pbt inside strict polyhedral Boolean DIFF exact vol=750");
+    }
+
     /* === S8: Optional Real-World OSS `.d3ddoc` Corpus Load + SLVS2 + Fail-Closed Sanity === */
     if (!oss_dir.empty() && fs::is_directory(oss_dir)) {
         std::cout << "\n=== S8: Real-World OSS .d3ddoc Corpus Check (" << oss_dir << ") ===\n";

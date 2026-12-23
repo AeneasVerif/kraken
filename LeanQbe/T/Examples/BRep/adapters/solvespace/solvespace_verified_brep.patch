@@ -103,7 +103,7 @@ index 9574a5b..861cd0c 100644
 
      target_include_directories(solvespace-core PUBLIC
          ${CMAKE_CURRENT_SOURCE_DIR}
-@@ -173,6 +181,135 @@ if(ENABLE_GUI OR ENABLE_CLI)
+@@ -173,6 +181,136 @@ if(ENABLE_GUI OR ENABLE_CLI)
      target_link_libraries(solvespace-core PRIVATE slvs-solver)
      target_link_libraries(solvespace-core PUBLIC slvs_deps)
 
@@ -131,6 +131,7 @@ index 9574a5b..861cd0c 100644
 +            "${VERIFIED_BREP_X64_OBJ_DIR}/verified_brep_vkernel_alg_x64.o"
 +            "${VERIFIED_BREP_X64_OBJ_DIR}/verified_brep_vkernel_curved_ssi_x64.o"
 +            "${VERIFIED_BREP_X64_OBJ_DIR}/verified_brep_vkernel_analytic_bool_x64.o"
++            "${VERIFIED_BREP_X64_OBJ_DIR}/verified_brep_vkernel_cad3d_x64.o"
 +            "${VERIFIED_BREP_X64_OBJ_DIR}/verified_brep_vkernel_hlr_x64.o"
 +            "${VERIFIED_BREP_X64_OBJ_DIR}/verified_brep_vkernel_fillet_x64.o"
 +            "${VERIFIED_BREP_X64_OBJ_DIR}/verified_brep_step_export_x64.o"
@@ -160,7 +161,7 @@ index 9574a5b..861cd0c 100644
 +                    message(FATAL_ERROR "Strict mode missing verified x64 object: ${_vobj}")
 +                endif()
 +            endforeach()
-+            message(STATUS "Strict verified-only mode linking 18 verified x64 objects from ${VERIFIED_BREP_X64_OBJ_DIR} (0 src/srf/, 0 brep_exact_core.c)")
++            message(STATUS "Strict verified-only mode linking 19 verified x64 objects from ${VERIFIED_BREP_X64_OBJ_DIR} (0 src/srf/, 0 brep_exact_core.c)")
 +            target_link_libraries(solvespace-core PUBLIC
 +                ${VERIFIED_STRICT_X64_OBJS}
 +                "${VERIFIED_SLVS2_OBJ}"
@@ -239,7 +240,7 @@ index 9574a5b..861cd0c 100644
      # solvespace translations
 
      if(HAVE_GETTEXT)
-@@ -471,7 +608,7 @@ target_include_directories(solvespace-headless
+@@ -471,7 +609,7 @@ target_include_directories(solvespace-headless
      PUBLIC ${EIGEN3_INCLUDE_DIRS})
 
  target_link_libraries(solvespace-headless

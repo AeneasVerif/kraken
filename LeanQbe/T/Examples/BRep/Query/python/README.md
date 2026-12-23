@@ -191,15 +191,18 @@ wrapper code:
 
 ---
 
-## 5. Stage V5d-3 Strict Verified-Only Mode (`-DBREP_STRICT_VERIFIED_ONLY` / `libpybrep_strict.so`)
+## 5. Stage V5d-3 / Wave G5 Strict Verified-Only Mode (`-DBREP_STRICT_VERIFIED_ONLY` / `libpybrep_strict.so`)
 
 Set `BREP_STRICT_VERIFIED_ONLY=1` (and `VERIFIED_X64_OBJ_DIR=/path/to/verified_x64_objs`) to run
 `pybrep_query` exclusively through `libpybrep_strict.so` (`pybrep_bridge_strict.c`, compiled with
 `-std=c11 -DBREP_STRICT_VERIFIED_ONLY -fPIC -shared -O3 -Wall -Wextra -Werror`), linking **ONLY**
-the 18 kernel-verified SysV x86-64 objects (`libvbrep_full.a`: 17 BRep verified `.o`s +
-`verified_slvs2_krawczyk_x64.o`) — **ZERO** `brep_exact_core.c`, **ZERO** `brep_minkowski*`,
-**ZERO** `brep_hlr*`, **ZERO** `brep_freeform*`, **ZERO** `verified_brep_bezier_cert_x64.o`, and
-**ZERO** OpenCASCADE libraries.
+the 19 kernel-verified SysV x86-64 objects (`libvbrep.a` = 18 BRep verified `.o`s incl.
+`NativeBRepVKernelCad3D` + `verified_slvs2_krawczyk_x64.o`) — **ZERO** `brep_exact_core.c`,
+**ZERO** `brep_minkowski*`, **ZERO** `brep_hlr*`, **ZERO** `brep_freeform*`, **ZERO**
+`verified_brep_bezier_cert_x64.o`, and **ZERO** OpenCASCADE libraries. Wave G5 delegates
+`s_promote_shell_pbt`, holed-polygon 2D loop simplicity validation, and `BREP_WITH_VOIDS` convex
+containment LIVE to kernel-verified `leanqbe_brep_vkcad3d_*` (exposing `vkcad3d_check_convex_containment`,
+`vkcad3d_check_2d_loop_simple`, and `vkcad3d_run_tangent_cad_demo` in Python).
 
 ### Build, Binary Audit, & Strict Verification Commands
 
@@ -208,18 +211,18 @@ the 18 kernel-verified SysV x86-64 objects (`libvbrep_full.a`: 17 BRep verified 
 PYTHONDONTWRITEBYTECODE=1 VERIFIED_X64_OBJ_DIR=/path/to/x64_objs \
   python3 -B LeanQbe/T/Examples/BRep/Query/python/_build.py --strict-verified-only --json
 
-# 2. Run strict verified-only suite (all 18 verified families + LC_ALL=C & LC_ALL=de_DE.utf8 + FreeCAD 1.1.3)
+# 2. Run strict verified-only suite (all 19 verified families + LC_ALL=C & LC_ALL=de_DE.utf8 + FreeCAD 1.1.3)
 PYTHONDONTWRITEBYTECODE=1 VERIFIED_X64_OBJ_DIR=/path/to/x64_objs \
   python3 -B LeanQbe/T/Examples/BRep/Query/python/test_pybrep_strict.py -v
 ```
 
-### Measured Stage V5d-3 Strict Metrics
+### Measured Wave G5 Strict Metrics
 
-- **`nm` / ELF Binary Audit (`libpybrep_strict.so`):** **`245`** defined verified text symbols
-  (`239` `leanqbe_brep_*` + `6` `leanqbe_slvs2_*` across all 18 families), **`0`** unverified
+- **`nm` / ELF Binary Audit (`libpybrep_strict.so`):** **`261`** defined verified text symbols
+  (`255` `leanqbe_brep_*` + `6` `leanqbe_slvs2_*` across all `19` families), **`0`** unverified
   `^brep_` symbols (excluding verified `*_img_base` labels), **`0`** `^c11_` symbols, **`0`** OCCT libs.
 - **Live Strict Suite (`test_pybrep_strict.py`):** **5/5 PASS** (`> 0` live silicon calls in every
-  one of the 18 verified families; legacy C11/freeform operations fail closed via `StrictUnsupportedError`
+  one of the `19` verified families; legacy C11/freeform operations fail closed via `StrictUnsupportedError`
   without ever loading `libpybrep_bridge_*.so`).
 - **Locale-Safe STEP & FreeCAD 1.1.3 Oracle:** **22/22 PASS** (`11` AP214/AP242 exports under `LC_ALL=C` +
   `11` under `LC_ALL=de_DE.utf8` covering polyhedral CSG, holed extrusions, Minkowski chamfers,
@@ -227,8 +230,10 @@ PYTHONDONTWRITEBYTECODE=1 VERIFIED_X64_OBJ_DIR=/path/to/x64_objs \
   cone-cylinder, and oblique ellipses — all `StepVerify --strict err=0` and FreeCAD 1.1.3
   `BRepCheck=OK + BOPCheck=OK`).
 - **600-Seed Verified VKernel CSG Fuzzer (`test/verified_vkernel_csg_fuzzer.c`):** Links exclusively
-  against `libvbrep.a` (`239` verified BRep symbols, `0` unverified `^brep_`, `0` OCCT):
-  - `-O3 -Wall -Wextra -Werror`: **600/600 seeds, `17,867` checks (`--step-dir`; `17,843` without), `0` failures**, **32/32** dumped
+  against `libvbrep.a` (`255` verified BRep symbols, `0` unverified `^brep_`, `0` OCCT), exercising
+  live `leanqbe_brep_vkcad3d_*` (`promote_poly_to_pbt`, `check_convex_containment`,
+  `check_2d_loop_simple`, `build_and_regularize`, `cad3d_ops=600`):
+  - `-O3 -Wall -Wextra -Werror`: **600/600 seeds, `22,907` checks (`--step-dir`; `22,883` without), `0` failures**, **32/32** dumped
     stratified STEP models **100% PASS** in FreeCAD 1.1.3 (`BRepCheck=OK + BOPCheck=OK`).
-  - `-fsanitize=address,undefined,leak` (`detect_leaks=1`): **600/600 seeds, `0` findings**.
-  - `-fsanitize=thread` (`--threads 4`): **600/600 seeds across 4 threads, `0` data races**.
+  - `-fsanitize=address,undefined,leak` (`detect_leaks=1`): **600/600 seeds, `22,883` checks, `0` findings**.
+  - `-fsanitize=thread` (`--threads 4`): **600/600 seeds across 4 threads, `22,883` checks, `0` data races**.

@@ -54,6 +54,7 @@ PYBS_FAMILY_NAMES: tuple[str, ...] = (
     "quadric_csg_prod",
     "analytic_total",
     "vkernel_analytic_bool",
+    "vkernel_cad3d",
     "vkernel_fillet",
     "vkernel_hlr",
     "step_export",
@@ -77,7 +78,31 @@ PYBS_PRESET_OBLIQUE_ELLIPSE = 6
 class _PybsStats(ctypes.Structure):
     _fields_ = [
         ("total_calls", ctypes.c_uint64),
-        ("per_family", ctypes.c_uint64 * 18),
+        ("per_family", ctypes.c_uint64 * 19),
+    ]
+
+
+class _PybsVkcad3dLoop2D(ctypes.Structure):
+    _fields_ = [
+        ("seg_start", ctypes.c_uint64),
+        ("seg_count", ctypes.c_uint64),
+        ("is_hole", ctypes.c_uint64),
+        ("pad", ctypes.c_uint64),
+    ]
+
+
+class _PybsVkcad3dSeg2D(ctypes.Structure):
+    _fields_ = [
+        ("kind", ctypes.c_uint64),
+        ("loop_id", ctypes.c_uint64),
+        ("x0", ctypes.c_int64),
+        ("y0", ctypes.c_int64),
+        ("x1", ctypes.c_int64),
+        ("y1", ctypes.c_int64),
+        ("cx", ctypes.c_int64),
+        ("cy", ctypes.c_int64),
+        ("r", ctypes.c_int64),
+        ("ccw", ctypes.c_uint64),
     ]
 
 
@@ -268,6 +293,30 @@ def _bind_strict_lib(lib: ctypes.CDLL) -> ctypes.CDLL:
         ctypes.POINTER(c_u64),
     ]
     lib.pybs_vkab_check_pinch_and_escalation.restype = c_i32
+    lib.pybs_vkcad3d_check_convex_containment.argtypes = [
+        c_u64,
+        ctypes.POINTER(c_i64),
+        c_u64,
+        ctypes.POINTER(c_i64),
+        c_i64,
+    ]
+    lib.pybs_vkcad3d_check_convex_containment.restype = c_i32
+    lib.pybs_vkcad3d_check_2d_loop_simple.argtypes = [
+        ctypes.POINTER(_PybsVkcad3dLoop2D),
+        c_u64,
+        ctypes.POINTER(_PybsVkcad3dSeg2D),
+        c_u64,
+        c_u64,
+    ]
+    lib.pybs_vkcad3d_check_2d_loop_simple.restype = c_i32
+    lib.pybs_vkcad3d_run_tangent_cad_demo.argtypes = [
+        c_u64,
+        ctypes.POINTER(c_u64),
+        ctypes.POINTER(c_u64),
+        ctypes.POINTER(c_u64),
+        ctypes.POINTER(c_u64),
+    ]
+    lib.pybs_vkcad3d_run_tangent_cad_demo.restype = c_i32
 
     lib.pybs_make_filleted_box.argtypes = [c_i64] * 7 + [c_u64, c_i64]
     lib.pybs_make_filleted_box.restype = c_vp
@@ -350,14 +399,14 @@ def strict_backend_info() -> dict[str, Any]:
         "nf_primitive_active": False,
         "max_field_deg": 32,
         "verified_x64_active": True,
-        "verified_x64_active_mask": caps & 0x3FFFF,
+        "verified_x64_active_mask": caps & 0x7FFFF,
         "verified_x64_images": {name: bool(caps & (1 << idx)) for idx, name in enumerate(PYBS_FAMILY_NAMES)},
         "so_path": binfo.get("so_path"),
         "cache_dir": binfo.get("cache_dir"),
         "strict_hash": binfo.get("strict_hash"),
         "cache_hit": binfo.get("cache_hit"),
         "audit": audit,
-        "verified_total_syms": audit.get("verified_total_syms", 245),
+        "verified_total_syms": audit.get("verified_total_syms", 261),
         "unverified_brep_syms": audit.get("unverified_brep_syms", 0),
         "occt_libs": audit.get("occt_libs", 0),
     }
@@ -439,6 +488,69 @@ def vkab_check_pinch_and_escalation(k_sheets: int = 2) -> dict[str, int]:
     if not lib.pybs_vkab_check_pinch_and_escalation(int(k_sheets), ctypes.byref(esc), ctypes.byref(tw)):
         raise ValueError(f"VKernelAnalyticBool pinch/escalation check failed for k={k_sheets}")
     return {"escalation_mask": int(esc.value), "n_twins": int(tw.value)}
+
+
+def vkcad3d_check_convex_containment(
+    a_kind: int,
+    a_params: Sequence[int],
+    b_kind: int,
+    b_params: Sequence[int],
+    eps: int = 0,
+) -> bool:
+    """Run verified Wave G4/G5 exact closed-form convex containment `B + eps subset int(A)`."""
+    if len(a_params) != 6 or len(b_params) != 6:
+        raise ValueError("a_params and b_params must each have 6 integer entries")
+    lib = get_strict_lib()
+    ap = (ctypes.c_int64 * 6)(*(int(v) for v in a_params))
+    bp = (ctypes.c_int64 * 6)(*(int(v) for v in b_params))
+    return bool(lib.pybs_vkcad3d_check_convex_containment(int(a_kind), ap, int(b_kind), bp, int(eps)))
+
+
+def vkcad3d_check_2d_loop_simple(
+    loops: Sequence[tuple[int, int, int]],
+    segs: Sequence[tuple[int, int, int, int, int, int, int, int, int, int]],
+    *,
+    require_pos_area: bool = True,
+) -> bool:
+    """Run verified Wave G4/G5 exact 2D line/arc/circle loop simplicity & nesting validator."""
+    lib = get_strict_lib()
+    nl, ns = len(loops), len(segs)
+    clps = (_PybsVkcad3dLoop2D * nl)(
+        *(_PybsVkcad3dLoop2D(int(a), int(b), int(c), 0) for a, b, c in loops)
+    )
+    csgs = (_PybsVkcad3dSeg2D * ns)(
+        *(_PybsVkcad3dSeg2D(*(int(x) for x in row)) for row in segs)
+    )
+    return bool(
+        lib.pybs_vkcad3d_check_2d_loop_simple(
+            clps, nl, csgs, ns, 1 if require_pos_area else 0
+        )
+    )
+
+
+def vkcad3d_run_tangent_cad_demo(op: int = 1) -> dict[str, int]:
+    """Run verified Wave G4/G5 constructive 3D Collins CAD pipeline on external tangent spheres."""
+    lib = get_strict_lib()
+    nb, nc, nbnd, nkill = (
+        ctypes.c_uint64(0),
+        ctypes.c_uint64(0),
+        ctypes.c_uint64(0),
+        ctypes.c_uint64(0),
+    )
+    if not lib.pybs_vkcad3d_run_tangent_cad_demo(
+        int(op),
+        ctypes.byref(nb),
+        ctypes.byref(nc),
+        ctypes.byref(nbnd),
+        ctypes.byref(nkill),
+    ):
+        raise ValueError(f"VKernelCad3D build_and_regularize failed for op={op}")
+    return {
+        "n_base": int(nb.value),
+        "n_cells": int(nc.value),
+        "n_bnd": int(nbnd.value),
+        "n_killed_low": int(nkill.value),
+    }
 
 
 def run_hlr_on_ptr(

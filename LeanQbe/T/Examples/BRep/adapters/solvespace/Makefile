@@ -37,6 +37,7 @@ STRICT_VERIFIED_OBJS := \
 	$(VERIFIED_X64_OBJ_DIR)/verified_brep_vkernel_alg_x64.o \
 	$(VERIFIED_X64_OBJ_DIR)/verified_brep_vkernel_curved_ssi_x64.o \
 	$(VERIFIED_X64_OBJ_DIR)/verified_brep_vkernel_analytic_bool_x64.o \
+	$(VERIFIED_X64_OBJ_DIR)/verified_brep_vkernel_cad3d_x64.o \
 	$(VERIFIED_X64_OBJ_DIR)/verified_brep_vkernel_hlr_x64.o \
 	$(VERIFIED_X64_OBJ_DIR)/verified_brep_vkernel_fillet_x64.o \
 	$(VERIFIED_X64_OBJ_DIR)/verified_brep_step_export_x64.o \
@@ -53,6 +54,7 @@ STRICT_HEADERS := \
 	$(RUNTIME_DIR)/brep_vkernel_alg_proto.h \
 	$(RUNTIME_DIR)/brep_vkernel_curved_ssi_proto.h \
 	$(RUNTIME_DIR)/brep_vkernel_analytic_bool_proto.h \
+	$(RUNTIME_DIR)/brep_vkernel_cad3d_proto.h \
 	$(RUNTIME_DIR)/brep_vkernel_hlr_proto.h \
 	$(RUNTIME_DIR)/brep_vkernel_fillet_proto.h \
 	$(RUNTIME_DIR)/brep_step_export_v3_proto.h \

@@ -281,11 +281,27 @@ gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -DBREP_EXPECT_WE
   -o "$BUILD_DIR/verified_vkernel_analytic_bool_weaklink_test"
 "$BUILD_DIR/verified_vkernel_analytic_bool_weaklink_test"
 
-echo "=== 2u. Building unified libvbrep.a & running Stage V5d 600-seed verified CSG fuzzer (-O3, ASan, TSan) ==="
+echo "=== 2t2. Emitting & running Wave G4 verified NativeBRepVKernelCad3D x86-64 E2E + Guard-Page suite (16 exports / 29 fns, zero brep_exact_core.c) ==="
+VKCAD3D_S="$BUILD_DIR/verified_brep_vkernel_cad3d_x64.S"
+VKCAD3D_O="$BUILD_DIR/verified_brep_vkernel_cad3d_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitVKernelCad3DAsm.lean --out "$VKCAD3D_S" --stats)
+gcc -c "$VKCAD3D_S" -o "$VKCAD3D_O"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_VKCAD3D_X64 \
+  -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_vkernel_cad3d_e2e_test.c" "$VKCAD3D_O" \
+  -o "$BUILD_DIR/verified_vkernel_cad3d_e2e_test"
+"$BUILD_DIR/verified_vkernel_cad3d_e2e_test"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -DBREP_EXPECT_WEAK_UNLINKED \
+  -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_vkernel_cad3d_e2e_test.c" \
+  -o "$BUILD_DIR/verified_vkernel_cad3d_weaklink_test"
+"$BUILD_DIR/verified_vkernel_cad3d_weaklink_test"
+
+echo "=== 2u. Building unified libvbrep.a (18 B-Rep .o / 255 syms) & running 600-seed verified CSG fuzzer (-O3, ASan, TSan) ==="
 V5D_OBJS="$BUILD_DIR/v5d_x64_objs"
 mkdir -p "$V5D_OBJS" "$BUILD_DIR/v5d_fuzz_step"
 for f in "$PPROD_O" "$XFORM_O" "$MINKP_O" "$PBT_O" "$VKPOLY_O" "$VKALG_O" \
-         "$QCSG_O" "$ATOTAL_O" "$VKAB_O" "$VKHLR_O" "$VKF_O" \
+         "$QCSG_O" "$ATOTAL_O" "$VKAB_O" "$VKCAD3D_O" "$VKHLR_O" "$VKF_O" \
          "$STEP_EXP_O" "$STEPV3_O" "$STEP_VER_O" "$BSP3D_O" "$DCEL_O"; do
   ln -sf "$f" "$V5D_OBJS/$(basename "$f")"
 done

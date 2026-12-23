@@ -39,6 +39,7 @@ STRICT_VERIFIED_OBJS := \
 	$(STRICT_OBJ_DIR)/verified_brep_quadric_csg_prod_x64.o \
 	$(STRICT_OBJ_DIR)/verified_brep_analytic_total_x64.o \
 	$(STRICT_OBJ_DIR)/verified_brep_vkernel_analytic_bool_x64.o \
+	$(STRICT_OBJ_DIR)/verified_brep_vkernel_cad3d_x64.o \
 	$(STRICT_OBJ_DIR)/verified_brep_vkernel_hlr_x64.o \
 	$(STRICT_OBJ_DIR)/verified_brep_vkernel_fillet_x64.o \
 	$(STRICT_OBJ_DIR)/verified_brep_step_export_x64.o \
@@ -57,6 +58,7 @@ STRICT_HEADERS := \
 	$(RUNTIME_DIR)/brep_quadric_csg_prod_proto.h \
 	$(RUNTIME_DIR)/brep_analytic_total_proto.h \
 	$(RUNTIME_DIR)/brep_vkernel_analytic_bool_proto.h \
+	$(RUNTIME_DIR)/brep_vkernel_cad3d_proto.h \
 	$(RUNTIME_DIR)/brep_step_export_v3_proto.h \
 	$(RUNTIME_DIR)/brep_vkernel_hlr_proto.h \
 	$(RUNTIME_DIR)/brep_vkernel_fillet_proto.h

@@ -11,11 +11,11 @@
 #   [ENV_VARS...] bash build_solvespace.sh [--strict-verified-only] [--clean]
 #
 # Options:
-#   --strict-verified-only  Stage V5d-2 `-DBREP_STRICT_VERIFIED_ONLY` cutover:
+#   --strict-verified-only  Stage V5d-2 / Wave G5 `-DBREP_STRICT_VERIFIED_ONLY` cutover:
 #                           unlinks ALL upstream `src/srf/*.cpp` Booleans/NURBS and
 #                           ALL `brep_exact_core.c` / `cag_bridge.cpp`; links ONLY
-#                           the 18 verified x86-64 objects (`libvbrep.a` +
-#                           `verified_slvs2_krawczyk_x64.o`) and audits every binary.
+#                           the 19 verified x86-64 objects (`libvbrep.a` +
+#                           `verified_slvs2_krawczyk_x64.o`, 261 syms) and audits every binary.
 #   --clean                 Remove $BUILD_DIR/solvespace_src before staging.
 #
 # Environment variables (all optional):
@@ -101,6 +101,7 @@ if [[ "$STRICT_VERIFIED_ONLY" -eq 1 ]]; then
         verified_brep_vkernel_alg_x64.o
         verified_brep_vkernel_curved_ssi_x64.o
         verified_brep_vkernel_analytic_bool_x64.o
+        verified_brep_vkernel_cad3d_x64.o
         verified_brep_vkernel_hlr_x64.o
         verified_brep_vkernel_fillet_x64.o
         verified_brep_step_export_x64.o
@@ -146,6 +147,7 @@ if [[ "$STRICT_VERIFIED_ONLY" -eq 1 ]]; then
         emit_if_missing verified_brep_vkernel_alg_x64 scripts/EmitVKernelAlgAsm.lean
         emit_if_missing verified_brep_vkernel_curved_ssi_x64 scripts/EmitVKernelCurvedSsiAsm.lean
         emit_if_missing verified_brep_vkernel_analytic_bool_x64 scripts/EmitVKernelAnalyticBoolAsm.lean
+        emit_if_missing verified_brep_vkernel_cad3d_x64 scripts/EmitVKernelCad3DAsm.lean
         emit_if_missing verified_brep_vkernel_hlr_x64 scripts/EmitVKernelHlrAsm.lean
         emit_if_missing verified_brep_vkernel_fillet_x64 scripts/EmitVKernelFilletAsm.lean
         emit_if_missing verified_brep_step_export_x64 scripts/EmitStepVerifyAsm.lean --target step_export
@@ -270,7 +272,8 @@ if [[ "$STRICT_VERIFIED_ONLY" -eq 1 ]]; then
              brep_analytic_total_proto.h brep_step_v2_proto.h \
              brep_step_export_v3_proto.h brep_vkernel_poly_proto.h \
              brep_vkernel_alg_proto.h brep_vkernel_curved_ssi_proto.h \
-             brep_vkernel_analytic_bool_proto.h brep_vkernel_hlr_proto.h \
+             brep_vkernel_analytic_bool_proto.h brep_vkernel_cad3d_proto.h \
+             brep_vkernel_hlr_proto.h \
              brep_vkernel_fillet_proto.h; do
         cp "$RUNTIME_DIR/$f" "$SRC_DIR/src/verified_brep/$f"
     done
@@ -359,8 +362,8 @@ if [[ "$STRICT_VERIFIED_ONLY" -eq 1 ]]; then
     echo "=== Auditing every built strict binary (UNVERIFIED_BREP_SYMS=0, UNVERIFIED_SRF_BOOL_SYMS=0) ==="
     for t in "${TARGETS[@]}"; do
         bash "$ADAPTER_DIR/check_solvespace_strict_audit.sh" "$CMAKE_BUILD_DIR/bin/$t"
-        if grep -q "vkernel_analytic_bool" "$BREP_ROOT/scripts/check_strict_verified_only.sh" 2>/dev/null; then
-            bash "$BREP_ROOT/scripts/check_strict_verified_only.sh" --expect-v5c "$CMAKE_BUILD_DIR/bin/$t"
+        if grep -q "vkernel_cad3d" "$BREP_ROOT/scripts/check_strict_verified_only.sh" 2>/dev/null; then
+            bash "$BREP_ROOT/scripts/check_strict_verified_only.sh" --expect-v5d --forbid-solvespace-srf "$CMAKE_BUILD_DIR/bin/$t"
         fi
     done
 

@@ -668,62 +668,8 @@ bool try_analytic_extrude_poly_boss(const StrictAnalyticSolid &host,
     return validate_analytic_solid_x64(out, BREP_STEPV3_FLAG_AP214 | BREP_STEPV3_FLAG_SCALE6, err);
 }
 
-/* Certified geometric containment for nested BREP_WITH_VOIDS cavities (P0-2):
- * NEVER trusts raw AABB containment on curved/concave hosts (e.g. Sphere or Torus)! */
-bool analytic_strictly_contains(const StrictAnalyticSolid &outer, const StrictAnalyticSolid &inner) {
-    if (outer.solids.size() != 1u || outer.shells.size() != 1u
-        || inner.solids.size() != 1u || inner.shells.size() != 1u) {
-        return false;
-    }
-    constexpr double kEps = 1e-4;
-    if (outer.meta.kind == AnalyticPrimKind::BOX) {
-        for (int k = 0; k < 3; k++) {
-            if (!(inner.meta.bmin[k] > outer.meta.bmin[k] + kEps
-                  && inner.meta.bmax[k] < outer.meta.bmax[k] - kEps)) {
-                return false;
-            }
-        }
-        return true;
-    }
-    if (outer.meta.kind == AnalyticPrimKind::SPHERE) {
-        if (inner.meta.kind == AnalyticPrimKind::SPHERE) {
-            return (inner.meta.orig - outer.meta.orig).norm() + inner.meta.r1 < outer.meta.r1 - kEps;
-        }
-        /* Sound sufficient check: all 8 corners of inner's conservative AABB strictly inside Sphere! */
-        for (int ix = 0; ix < 2; ix++) {
-            for (int iy = 0; iy < 2; iy++) {
-                for (int iz = 0; iz < 2; iz++) {
-                    Vec3d c{ix ? inner.meta.bmax[0] : inner.meta.bmin[0],
-                            iy ? inner.meta.bmax[1] : inner.meta.bmin[1],
-                            iz ? inner.meta.bmax[2] : inner.meta.bmin[2]};
-                    if ((c - outer.meta.orig).norm() >= outer.meta.r1 - kEps) return false;
-                }
-            }
-        }
-        return true;
-    }
-    if (outer.meta.kind == AnalyticPrimKind::CYLINDER) {
-        Vec3d ax = outer.meta.w_ax.unit();
-        for (int ix = 0; ix < 2; ix++) {
-            for (int iy = 0; iy < 2; iy++) {
-                for (int iz = 0; iz < 2; iz++) {
-                    Vec3d c{ix ? inner.meta.bmax[0] : inner.meta.bmin[0],
-                            iy ? inner.meta.bmax[1] : inner.meta.bmin[1],
-                            iz ? inner.meta.bmax[2] : inner.meta.bmin[2]};
-                    Vec3d d = c - outer.meta.orig;
-                    double z = d.dot(ax);
-                    double rad = (d - ax * z).norm();
-                    if (!(z > outer.meta.z0 + kEps && z < outer.meta.z1 - kEps
-                          && rad < outer.meta.r1 - kEps)) {
-                        return false;
-                    }
-                }
-            }
-        }
-        return true;
-    }
-    return false;
-}
+/* Wave G5: `slvs_vkstrict::analytic_strictly_contains` in `vkernel_strict_analytic_bools.hpp`
+ * delegates certified geometric containment LIVE to `leanqbe_brep_vkcad3d_check_convex_containment`. */
 
 bool bbox_disjoint(const double a_min[3], const double a_max[3],
                    const double b_min[3], const double b_max[3]) {

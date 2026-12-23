@@ -2,11 +2,11 @@
  * SPDX-License-Identifier: Apache-2.0
  * Copyright (c) 2026 LeanQbe Contributors
  *
- * Stage V5d-3: 600-Seed Stateful Verified CSG Fuzzer + Differential Oracle
+ * Stage V5d-3 / Wave G5: 600-Seed Stateful Verified CSG Fuzzer + Differential Oracle
  * (`verified_vkernel_csg_fuzzer.c`).
  *
- * Links EXCLUSIVELY against the 17 kernel-verified BRep SysV x86-64 objects
- * (`libvbrep.a`, 239 verified defined symbols — ZERO `brep_exact_core.c`,
+ * Links EXCLUSIVELY against the 18 kernel-verified BRep SysV x86-64 objects
+ * (`libvbrep.a`, 255 verified defined symbols — ZERO `brep_exact_core.c`,
  * ZERO `brep_minkowski*`, ZERO `brep_hlr*`, ZERO `brep_freeform*`, ZERO OCCT).
  *
  * Modes:
@@ -27,6 +27,7 @@
 #define BREP_LINK_VERIFIED_X64_QUADRIC_CSG_PROD 1
 #define BREP_LINK_VERIFIED_X64_ANALYTIC_TOTAL   1
 #define BREP_LINK_VERIFIED_VKAB_X64             1
+#define BREP_LINK_VERIFIED_VKCAD3D_X64          1
 #define BREP_LINK_VERIFIED_X64_VKERNEL_FILLET   1
 #define BREP_LINK_VERIFIED_X64_VKERNEL_HLR      1
 #define BREP_LINK_VERIFIED_X64_STEP_V2          1
@@ -36,6 +37,7 @@
 #include "brep_vkernel_alg_proto.h"
 #include "brep_vkernel_curved_ssi_proto.h"
 #include "brep_vkernel_analytic_bool_proto.h"
+#include "brep_vkernel_cad3d_proto.h"
 #include "brep_vkernel_fillet_proto.h"
 #include "brep_vkernel_hlr_proto.h"
 
@@ -92,6 +94,7 @@ typedef struct {
     uint64_t alg_ops;
     uint64_t ssi_ops;
     uint64_t analytic_ops;
+    uint64_t cad3d_ops;
     uint64_t fillet_ops;
     uint64_t hlr_ops;
     uint64_t step_v2_ok;
@@ -238,6 +241,18 @@ typedef struct {
     BrepVkabStepFace   df[64];
     BrepVkabStepShell  ash[8],  dsh[8];
     BrepVkabStepSolid  aso[4],  dso[4];
+    /* Wave G5 VKernelCad3D per-thread promote & pipeline scratch (0 mallocs, TSan-clean!) */
+    BrepVkcad3dPolyVert   c3_verts[FZ_POLY_MAX_V];
+    BrepVkcad3dPolySurf   c3_surfs[FZ_POLY_MAX_S];
+    BrepVkcad3dPolyFace   c3_faces[2048];
+    BrepVkcad3dPolyLoop   c3_loops[2048];
+    BrepVkcad3dPolyHe     c3_hes[8192];
+    uint64_t              c3_ofid[2048];
+    BrepVkcad3dBspNode    c3_bsp[1024];
+    BrepVkcad3dPbtHomPt   c3_pverts[8192];
+    BrepVkcad3dPbtPlane   c3_planes[1024];
+    BrepVkcad3dPbtBspNode c3_pnodes[1024];
+    BrepVkcad3dPbtPoly    c3_ppolys[2048];
 } FzArena;
 
 /* ============================================================================
@@ -365,105 +380,132 @@ static int fz_shell_to_bsp(FzArena *ar, const FzShell *sh, BrepBsp3DNode *nodes,
     return 1;
 }
 
-static BrepPbtNum fz_pbt_i64(BrepPbtArena *a, int64_t v) {
-    BrepPbtNum r = { a->len, 0ULL, 0ULL, 0ULL };
-    if (v == 0LL) return r;
-    uint64_t m = (v < 0LL) ? (0ULL - (uint64_t)v) : (uint64_t)v;
-    r.neg = (v < 0LL) ? 1ULL : 0ULL;
-    r.off = a->len;
-    a->limbs[a->len++] = m & 0xFFFFFFFFULL;
-    r.len = 1ULL;
-    if (m >> 32) { a->limbs[a->len++] = (m >> 32) & 0xFFFFFFFFULL; r.len = 2ULL; }
-    return r;
-}
-
+/* Wave G5: Verified `VkPolyShell + Bsp3D -> BrepPbtArena` promoter via live x86-64
+ * `leanqbe_brep_vkcad3d_promote_poly_to_pbt` (replaces unverified C11 limb/BSP/face packing!). */
 static int fz_promote_pbt(FzArena *ar, const FzShell *sh, const BrepBsp3DNode *bn, uint64_t nn,
                           uint64_t sid, BrepPbtCtx *ctx, uint64_t *npl_io,
                           BrepPbtBspNode *pn, BrepPbtPoly *pp, uint64_t pcap, uint64_t *np_out) {
-    BrepPbtArena *pa_ar = ctx->arena;
-    for (uint64_t i = 0; i < nn; i++) {
-        if (bn[i].is_leaf == 1ULL) {
-            pn[i] = (BrepPbtBspNode){ 1ULL, bn[i].solid, 0ULL, 0ULL, 0ULL, 0, 0, 0 };
-        } else {
-            if (*npl_io >= 1024ULL || pa_ar->len + 16ULL >= pa_ar->cap) return 0;
-            uint64_t pid = (*npl_io)++;
-            ar->pbt_planes[pid].a = fz_pbt_i64(pa_ar, bn[i].a);
-            ar->pbt_planes[pid].b = fz_pbt_i64(pa_ar, bn[i].b);
-            ar->pbt_planes[pid].c = fz_pbt_i64(pa_ar, bn[i].c);
-            ar->pbt_planes[pid].d = fz_pbt_i64(pa_ar, bn[i].d);
-            pn[i] = (BrepPbtBspNode){ 0ULL, 0ULL, pid, bn[i].child_neg, bn[i].child_pos, 0, 0, 0 };
-        }
-    }
-    uint64_t np = 0ULL;
+    if (!sh || !bn || nn == 0ULL || nn > 1024ULL || sid > 1ULL) return 0;
+    _Static_assert(sizeof(BrepVkcad3dPolyVert) == sizeof(VkPolyVert), "PolyVert ABI");
+    _Static_assert(sizeof(BrepVkcad3dPolySurf) == sizeof(VkPolySurf), "PolySurf ABI");
+    _Static_assert(sizeof(BrepVkcad3dPolyFace) == sizeof(VkPolyFace), "PolyFace ABI");
+    _Static_assert(sizeof(BrepVkcad3dPolyLoop) == sizeof(VkPolyLoop), "PolyLoop ABI");
+    _Static_assert(sizeof(BrepVkcad3dPolyHe) == sizeof(VkPolyHe), "PolyHe ABI");
+    _Static_assert(sizeof(BrepVkcad3dBspNode) == sizeof(BrepBsp3DNode), "BspNode ABI");
+    _Static_assert(sizeof(BrepVkcad3dPbtHomPt) == sizeof(BrepPbtHomPt), "PbtHomPt ABI");
+    _Static_assert(sizeof(BrepVkcad3dPbtPlane) == sizeof(BrepPbtHomPlane), "PbtPlane ABI");
+    _Static_assert(sizeof(BrepVkcad3dPbtBspNode) == sizeof(BrepPbtBspNode), "PbtBspNode ABI");
+    _Static_assert(sizeof(BrepVkcad3dPbtPoly) == sizeof(BrepPbtPoly), "PbtPoly ABI");
+
+    memcpy(ar->c3_verts, sh->verts, (size_t)sh->hdr.n_verts * sizeof(BrepVkcad3dPolyVert));
+    memcpy(ar->c3_surfs, sh->surfs, (size_t)sh->hdr.n_surfs * sizeof(BrepVkcad3dPolySurf));
+    memcpy(ar->c3_bsp, bn, (size_t)nn * sizeof(BrepVkcad3dBspNode));
+
+    int all_single = 1;
     for (uint64_t f = 0; f < sh->hdr.n_faces; f++) {
-        const VkPolySurf *sf = &sh->surfs[sh->faces[f].surf_id];
-        int64_t pa = sf->p0, pb = sf->p1, pc = sf->p2, pd = sf->p3;
-        if (sf->orient < 0LL) { pa = -pa; pb = -pb; pc = -pc; pd = -pd; }
-        uint64_t pid = *npl_io;
-        for (uint64_t i = 0; i < nn; i++) {
-            if (!bn[i].is_leaf && bn[i].a == pa && bn[i].b == pb && bn[i].c == pc && bn[i].d == pd) {
-                pid = pn[i].plane_id; break;
-            }
-        }
-        if (pid == *npl_io) {
-            if (*npl_io >= 1024ULL || pa_ar->len + 16ULL >= pa_ar->cap) return 0;
-            ar->pbt_planes[pid].a = fz_pbt_i64(pa_ar, pa);
-            ar->pbt_planes[pid].b = fz_pbt_i64(pa_ar, pb);
-            ar->pbt_planes[pid].c = fz_pbt_i64(pa_ar, pc);
-            ar->pbt_planes[pid].d = fz_pbt_i64(pa_ar, pd);
-            (*npl_io)++;
-        }
-        if (sh->faces[f].n_loops == 1ULL) {
-            const VkPolyLoop *lp = &sh->loops[sh->faces[f].first_loop];
-            if (np >= pcap || ctx->v_len + lp->n_hes >= ctx->v_cap) return 0;
-            uint64_t vs = ctx->v_len, cur = lp->first_he;
-            for (uint64_t k = 0; k < lp->n_hes; k++, cur = sh->hes[cur].next) {
-                const VkPolyVert *v = &sh->verts[sh->hes[cur].v0];
-                ctx->verts[ctx->v_len].x = fz_pbt_i64(pa_ar, v->x);
-                ctx->verts[ctx->v_len].y = fz_pbt_i64(pa_ar, v->y);
-                ctx->verts[ctx->v_len].z = fz_pbt_i64(pa_ar, v->z);
-                ctx->verts[ctx->v_len].w = fz_pbt_i64(pa_ar, v->w);
-                ctx->v_len++;
-            }
-            pp[np++] = (BrepPbtPoly){ pid, vs, lp->n_hes, sid, f, 0ULL, 0ULL, 0ULL };
-        } else {
-            int64_t aa = llabs(pa), ab = llabs(pb), ac = llabs(pc);
-            uint64_t proj = (ac >= aa && ac >= ab) ? (pc > 0 ? 0ULL : 1ULL)
-                          : (ab >= aa && ab > ac)  ? (pb > 0 ? 2ULL : 3ULL)
-                                                   : (pa > 0 ? 4ULL : 5ULL);
-            static const int ku[6] = { 0,1,2,0,1,2 }, kv[6] = { 1,0,0,2,2,1 };
-            uint64_t idx = 0ULL;
-            for (uint64_t lk = 0; lk < sh->faces[f].n_loops; lk++) {
-                const VkPolyLoop *lp = &sh->loops[sh->faces[f].first_loop + lk];
-                ar->ear_lps[lk] = (VkPolyLoop2){ idx, lp->n_hes };
-                uint64_t cur = lp->first_he;
+        if (sh->faces[f].n_loops != 1ULL) { all_single = 0; break; }
+    }
+
+    uint64_t nf = 0ULL, nl = 0ULL, nh = 0ULL;
+    if (all_single) {
+        nf = sh->hdr.n_faces; nl = sh->hdr.n_loops; nh = sh->hdr.n_hes;
+        if (nf > 2048ULL || nl > 2048ULL || nh > 8192ULL) return 0;
+        memcpy(ar->c3_faces, sh->faces, (size_t)nf * sizeof(BrepVkcad3dPolyFace));
+        memcpy(ar->c3_loops, sh->loops, (size_t)nl * sizeof(BrepVkcad3dPolyLoop));
+        memcpy(ar->c3_hes, sh->hes, (size_t)nh * sizeof(BrepVkcad3dPolyHe));
+    } else {
+        for (uint64_t f = 0; f < sh->hdr.n_faces; f++) {
+            const VkPolyFace *fc = &sh->faces[f];
+            if (fc->n_loops == 1ULL) {
+                const VkPolyLoop *lp = &sh->loops[fc->first_loop];
+                if (nf >= 2048ULL || nl >= 2048ULL || nh + lp->n_hes > 8192ULL) return 0;
+                uint64_t fhe = nh, cur = lp->first_he;
                 for (uint64_t k = 0; k < lp->n_hes; k++, cur = sh->hes[cur].next) {
-                    const VkPolyVert *v = &sh->verts[sh->hes[cur].v0];
-                    int64_t c3[3] = { v->x, v->y, v->z };
-                    ar->ear_pts[idx] = (VkPolyPt2){ c3[ku[proj]], c3[kv[proj]] };
-                    ar->ear_vids[idx++] = sh->hes[cur].v0;
+                    uint64_t nxt = fhe + ((k + 1ULL < lp->n_hes) ? (k + 1ULL) : 0ULL);
+                    uint64_t prv = fhe + ((k == 0ULL) ? (lp->n_hes - 1ULL) : (k - 1ULL));
+                    ar->c3_hes[nh++] = (BrepVkcad3dPolyHe){ sh->hes[cur].v0, sh->hes[cur].v1, 0ULL, nxt, prv, nl };
                 }
-            }
-            VkPolyEarOut eo = { ar->ear_ring, 1024ULL, ar->ear_ho, ar->ear_hr, 64ULL, ar->ear_tris, 1024ULL, 0ULL, 0LL, 0ULL };
-            if (leanqbe_brep_vk_bridge_and_earclip_face(ar->ear_pts, idx, ar->ear_lps, sh->faces[f].n_loops, &eo) != BREP_OK)
-                return 0;
-            for (uint64_t t = 0; t < eo.n_tris; t++) {
-                if (np >= pcap || ctx->v_len + 3ULL >= ctx->v_cap) return 0;
-                uint64_t vs = ctx->v_len;
-                uint64_t tvs[3] = { ar->ear_vids[ar->ear_tris[t].i0], ar->ear_vids[ar->ear_tris[t].i1], ar->ear_vids[ar->ear_tris[t].i2] };
-                for (int c = 0; c < 3; c++) {
-                    const VkPolyVert *v = &sh->verts[tvs[c]];
-                    ctx->verts[ctx->v_len].x = fz_pbt_i64(pa_ar, v->x);
-                    ctx->verts[ctx->v_len].y = fz_pbt_i64(pa_ar, v->y);
-                    ctx->verts[ctx->v_len].z = fz_pbt_i64(pa_ar, v->z);
-                    ctx->verts[ctx->v_len].w = fz_pbt_i64(pa_ar, v->w);
-                    ctx->v_len++;
+                ar->c3_loops[nl] = (BrepVkcad3dPolyLoop){ nf, fhe, lp->n_hes, 0ULL };
+                ar->c3_faces[nf] = (BrepVkcad3dPolyFace){ fc->surf_id, nl, 1ULL, fc->topo_tag };
+                ar->c3_ofid[nf] = f;
+                nf++; nl++;
+            } else {
+                const VkPolySurf *sf = &sh->surfs[fc->surf_id];
+                int64_t pa = sf->p0, pb = sf->p1, pc = sf->p2;
+                if (sf->orient < 0LL) { pa = -pa; pb = -pb; pc = -pc; }
+                int64_t aa = llabs(pa), ab = llabs(pb), ac = llabs(pc);
+                uint64_t proj = (ac >= aa && ac >= ab) ? (pc > 0 ? 0ULL : 1ULL)
+                              : (ab >= aa && ab > ac)  ? (pb > 0 ? 2ULL : 3ULL)
+                                                       : (pa > 0 ? 4ULL : 5ULL);
+                static const int ku[6] = { 0,1,2,0,1,2 }, kv[6] = { 1,0,0,2,2,1 };
+                uint64_t idx = 0ULL;
+                for (uint64_t lk = 0; lk < fc->n_loops; lk++) {
+                    const VkPolyLoop *lp = &sh->loops[fc->first_loop + lk];
+                    ar->ear_lps[lk] = (VkPolyLoop2){ idx, lp->n_hes };
+                    uint64_t cur = lp->first_he;
+                    for (uint64_t k = 0; k < lp->n_hes; k++, cur = sh->hes[cur].next) {
+                        const VkPolyVert *v = &sh->verts[sh->hes[cur].v0];
+                        int64_t c3[3] = { v->x, v->y, v->z };
+                        ar->ear_pts[idx] = (VkPolyPt2){ c3[ku[proj]], c3[kv[proj]] };
+                        ar->ear_vids[idx++] = sh->hes[cur].v0;
+                    }
                 }
-                pp[np++] = (BrepPbtPoly){ pid, vs, 3ULL, sid, f, 0ULL, 0ULL, 0ULL };
+                VkPolyEarOut eo = { ar->ear_ring, 1024ULL, ar->ear_ho, ar->ear_hr, 64ULL, ar->ear_tris, 1024ULL, 0ULL, 0LL, 0ULL };
+                if (leanqbe_brep_vk_bridge_and_earclip_face(ar->ear_pts, idx, ar->ear_lps, fc->n_loops, &eo) != BREP_OK)
+                    return 0;
+                for (uint64_t t = 0; t < eo.n_tris; t++) {
+                    if (nf >= 2048ULL || nl >= 2048ULL || nh + 3ULL > 8192ULL) return 0;
+                    uint64_t fhe = nh;
+                    uint64_t v0 = ar->ear_vids[ar->ear_tris[t].i0];
+                    uint64_t v1 = ar->ear_vids[ar->ear_tris[t].i1];
+                    uint64_t v2 = ar->ear_vids[ar->ear_tris[t].i2];
+                    ar->c3_hes[nh++] = (BrepVkcad3dPolyHe){ v0, v1, 0ULL, fhe + 1ULL, fhe + 2ULL, nl };
+                    ar->c3_hes[nh++] = (BrepVkcad3dPolyHe){ v1, v2, 0ULL, fhe + 2ULL, fhe + 0ULL, nl };
+                    ar->c3_hes[nh++] = (BrepVkcad3dPolyHe){ v2, v0, 0ULL, fhe + 0ULL, fhe + 1ULL, nl };
+                    ar->c3_loops[nl] = (BrepVkcad3dPolyLoop){ nf, fhe, 3ULL, 0ULL };
+                    ar->c3_faces[nf] = (BrepVkcad3dPolyFace){ fc->surf_id, nl, 1ULL, fc->topo_tag };
+                    ar->c3_ofid[nf] = f;
+                    nf++; nl++;
+                }
             }
         }
     }
-    *np_out = np;
+    if (nf == 0ULL || nf > pcap || nf > 2048ULL) return 0;
+
+    uint64_t init_vlen = ctx->v_len, init_plen = *npl_io;
+    if (init_vlen > 0ULL) memcpy(ar->c3_pverts, ctx->verts, (size_t)init_vlen * sizeof(BrepVkcad3dPbtHomPt));
+    if (init_plen > 0ULL) memcpy(ar->c3_planes, ar->pbt_planes, (size_t)init_plen * sizeof(BrepVkcad3dPbtPlane));
+
+    BrepVkcad3dPolyHdr chdr = { sh->hdr.n_verts, sh->hdr.n_surfs, nf, nl, nh,
+                                sh->hdr.scale_den, sh->hdr.n_shells, sh->hdr.flags };
+    BrepVkcad3dPolyBufs cbufs = { ar->c3_verts, FZ_POLY_MAX_V, ar->c3_surfs, FZ_POLY_MAX_S,
+                                  ar->c3_faces, 2048ULL, ar->c3_loops, 2048ULL, ar->c3_hes, 8192ULL };
+    BrepVkcad3dPromoteIn inp = { &chdr, &cbufs, ar->c3_bsp, nn, sid, 0ULL };
+    BrepVkcad3dPbtNum ar_tmp, eval_dummy;
+    BrepVkcad3dPbtPoly poly_dummy;
+    memset(&ar_tmp, 0, sizeof(ar_tmp)); memset(&eval_dummy, 0, sizeof(eval_dummy));
+    memset(&poly_dummy, 0, sizeof(poly_dummy));
+    BrepVkcad3dPbtArena car = { ctx->arena->limbs, ctx->arena->len, ctx->arena->cap, &ar_tmp };
+    BrepVkcad3dPbtCtx cpctx = { &car, ar->c3_pverts, init_vlen, ctx->v_cap, &eval_dummy, 1ULL, &poly_dummy, 0ULL };
+    BrepVkcad3dPromoteOut out = { &cpctx, ar->c3_planes, 1024ULL, init_plen,
+                                  ar->c3_pnodes, 1024ULL, ar->c3_ppolys, pcap, 0ULL, 0ULL };
+
+    if (leanqbe_brep_vkcad3d_promote_poly_to_pbt(&inp, &out) != BREP_VKCAD3D_OK) return 0;
+
+    ctx->arena->len = car.len;
+    if (cpctx.v_len > init_vlen) {
+        memcpy(ctx->verts + init_vlen, ar->c3_pverts + init_vlen,
+               (size_t)(cpctx.v_len - init_vlen) * sizeof(BrepPbtHomPt));
+    }
+    ctx->v_len = cpctx.v_len;
+    if (out.n_planes > 0ULL) memcpy(ar->pbt_planes, ar->c3_planes, (size_t)out.n_planes * sizeof(BrepPbtHomPlane));
+    *npl_io = out.n_planes;
+    memcpy(pn, ar->c3_pnodes, (size_t)nn * sizeof(BrepPbtBspNode));
+    if (out.n_polys > 0ULL) memcpy(pp, ar->c3_ppolys, (size_t)out.n_polys * sizeof(BrepPbtPoly));
+    if (!all_single) {
+        for (uint64_t i = 0; i < out.n_polys; i++) pp[i].face_id = ar->c3_ofid[i];
+    }
+    *np_out = out.n_polys;
     return 1;
 }
 
@@ -1383,6 +1425,118 @@ static void fz_run_seed(uint64_t seed, FzArena *ar, FzStats *st, FzManifest *mf)
         st->hlr_ops++;
     }
 
+    /* --- Phase B5: Wave G5 VKernelCad3D (`check_convex_containment`, `check_2d_loop_simple`,
+     *     `build_and_regularize` constructive 3D Collins CAD pipeline) --- */
+    {
+        int64_t R_out = fz_rng_range(&rng, 18, 45);
+        int64_t r_in  = fz_rng_range(&rng, 3, R_out / 3);
+        int64_t off_x = fz_rng_range(&rng, -3, 3);
+        int64_t eps_c = fz_rng_range(&rng, 0, 2);
+        BrepVkcad3dPrimDesc pa_box = {
+            BREP_VKCAD3D_PRIM_BOX, 1ULL, 0,0,0, 1,0,0, 0,1,0, 0,0,1, 0,0, 0,0,
+            -R_out,-R_out,-R_out, R_out,R_out,R_out
+        };
+        BrepVkcad3dPrimDesc pa_sph = {
+            BREP_VKCAD3D_PRIM_SPHERE, 1ULL, 0,0,0, 1,0,0, 0,1,0, 0,0,1, R_out,0, 0,0,
+            -R_out,-R_out,-R_out, R_out,R_out,R_out
+        };
+        BrepVkcad3dPrimDesc pb_sph = {
+            BREP_VKCAD3D_PRIM_SPHERE, 1ULL, off_x,0,0, 1,0,0, 0,1,0, 0,0,1, r_in,0, 0,0,
+            off_x-r_in,-r_in,-r_in, off_x+r_in,r_in,r_in
+        };
+        BrepVkcad3dPrimDesc pb_cyl = {
+            BREP_VKCAD3D_PRIM_CYLINDER, 1ULL, 0,0,0, 1,0,0, 0,1,0, 0,0,1, r_in,0, -r_in,r_in,
+            -r_in,-r_in,-r_in, r_in,r_in,r_in
+        };
+        BrepVkcad3dPrimDesc pb_touch = {
+            BREP_VKCAD3D_PRIM_SPHERE, 1ULL, R_out - r_in,0,0, 1,0,0, 0,1,0, 0,0,1, r_in,0, 0,0,
+            R_out - 2*r_in,-r_in,-r_in, R_out,r_in,r_in
+        };
+        BrepVkcad3dPrimDesc pa_tor = {
+            BREP_VKCAD3D_PRIM_TORUS, 1ULL, 0,0,0, 1,0,0, 0,1,0, 0,0,1, R_out,r_in, 0,0,
+            -(R_out+r_in),-(R_out+r_in),-(R_out+r_in), R_out+r_in,R_out+r_in,R_out+r_in
+        };
+        FZ_CHECK(st, leanqbe_brep_vkcad3d_check_convex_containment(&pa_box, &pb_sph, eps_c) == BREP_VKCAD3D_OK,
+                 seed, "vkcad3d box>sph containment");
+        FZ_CHECK(st, leanqbe_brep_vkcad3d_check_convex_containment(&pa_sph, &pb_cyl, eps_c) == BREP_VKCAD3D_OK,
+                 seed, "vkcad3d sph>cyl containment");
+        FZ_CHECK(st, leanqbe_brep_vkcad3d_check_convex_containment(&pa_sph, &pb_touch, 0) == BREP_VKCAD3D_ERR_DEGENERATE,
+                 seed, "vkcad3d touching sph rejected");
+        FZ_CHECK(st, leanqbe_brep_vkcad3d_check_convex_containment(&pa_tor, &pb_sph, 0) == BREP_VKCAD3D_ERR_DEGENERATE,
+                 seed, "vkcad3d non-convex torus A rejected");
+
+        /* Randomized 2D loop simplicity: concentric squares + escaped hole + bowtie */
+        int64_t H2 = fz_rng_range(&rng, 12, 40);
+        int64_t h2 = fz_rng_range(&rng, 2, H2 - 4);
+        BrepVkcad3dLoop2D clp[2] = { {0ULL, 4ULL, 0ULL, 0ULL}, {4ULL, 4ULL, 1ULL, 0ULL} };
+        BrepVkcad3dSeg2D  csg[8] = {
+            {BREP_VKCAD3D_SEG_LINE, 0ULL, -H2,-H2,  H2,-H2, 0,0,0, 1ULL},
+            {BREP_VKCAD3D_SEG_LINE, 0ULL,  H2,-H2,  H2, H2, 0,0,0, 1ULL},
+            {BREP_VKCAD3D_SEG_LINE, 0ULL,  H2, H2, -H2, H2, 0,0,0, 1ULL},
+            {BREP_VKCAD3D_SEG_LINE, 0ULL, -H2, H2, -H2,-H2, 0,0,0, 1ULL},
+            {BREP_VKCAD3D_SEG_LINE, 1ULL, -h2,-h2, -h2, h2, 0,0,0, 0ULL},
+            {BREP_VKCAD3D_SEG_LINE, 1ULL, -h2, h2,  h2, h2, 0,0,0, 0ULL},
+            {BREP_VKCAD3D_SEG_LINE, 1ULL,  h2, h2,  h2,-h2, 0,0,0, 0ULL},
+            {BREP_VKCAD3D_SEG_LINE, 1ULL,  h2,-h2, -h2,-h2, 0,0,0, 0ULL}
+        };
+        FZ_CHECK(st, leanqbe_brep_vkcad3d_check_2d_loop_simple(clp, 2ULL, csg, 8ULL, 1ULL) == BREP_VKCAD3D_OK,
+                 seed, "vkcad3d 2d square+hole simple");
+        for (int k = 4; k < 8; k++) { csg[k].x0 += 2*H2 + 10; csg[k].x1 += 2*H2 + 10; }
+        FZ_CHECK(st, leanqbe_brep_vkcad3d_check_2d_loop_simple(clp, 2ULL, csg, 8ULL, 1ULL) == BREP_VKCAD3D_ERR_CERT_FAIL,
+                 seed, "vkcad3d 2d escaped hole rejected");
+        BrepVkcad3dLoop2D cir_lp[2] = { {0ULL, 1ULL, 0ULL, 0ULL}, {1ULL, 1ULL, 1ULL, 0ULL} };
+        BrepVkcad3dSeg2D  cir_sg[2] = {
+            {BREP_VKCAD3D_SEG_CIRCLE, 0ULL, H2,0, H2,0, 0,0,H2, 1ULL},
+            {BREP_VKCAD3D_SEG_CIRCLE, 1ULL, h2,0, h2,0, 0,0,h2, 0ULL}
+        };
+        FZ_CHECK(st, leanqbe_brep_vkcad3d_check_2d_loop_simple(cir_lp, 2ULL, cir_sg, 2ULL, 1ULL) == BREP_VKCAD3D_OK,
+                 seed, "vkcad3d 2d concentric circles simple");
+
+        /* Randomized Pythagorean Tangent Spheres constructive 3D Collins CAD pipeline */
+        int64_t rt = fz_rng_range(&rng, 3, 12);
+        uint64_t cad_op = seed % 3ULL;
+        BrepVkabSurf sa_t = { 0u, BREP_VKAB_SURF_SPHERE, 1ULL, -rt,0,0, 1,0,0, 0,1,0, 0,0,1, rt, 0 };
+        BrepVkabSurf sb_t = { 1u, BREP_VKAB_SURF_SPHERE, 1ULL,  rt,0,0, 1,0,0, 0,1,0, 0,0,1, rt, 0 };
+        BrepVkabCsgNode nd_t = { BREP_VKAB_CSG_LEAF, 0ULL, 0ULL, 0ULL, 0LL, 0LL, 0ULL, 0ULL };
+        BrepVkabSolidDesc da_t = { &sa_t, 1ULL, &nd_t, 1ULL };
+        BrepVkabSolidDesc db_t = { &sb_t, 1ULL, &nd_t, 1ULL };
+        int64_t yt[2] = { -rt, rt }, y0t[1] = { 0 };
+        BrepVkcad3dFiber2DIn ft[3] = { {-2*rt, 1ULL, yt, 2ULL}, {0, 0ULL, y0t, 1ULL}, {2*rt, 1ULL, yt, 2ULL} };
+        BrepVkcad3dZRoot zrt[2] = { {-rt, 0ULL}, {rt, 0ULL} }, zr0t[1] = { {0, 0ULL} }, zret[1] = { {0, 0ULL} };
+        BrepVkcad3dZStackIn zst[13];
+        for (int i = 0; i < 13; i++) {
+            if (i == 2 || i == 10) { zst[i].roots = zrt; zst[i].n_roots = 2ULL; }
+            else if (i == 6)       { zst[i].roots = zr0t; zst[i].n_roots = 1ULL; }
+            else                   { zst[i].roots = zret; zst[i].n_roots = 0ULL; }
+        }
+        BrepVkcad3dRatEvent evs[64]; BrepVkcad3dProjInfo ptmp;
+        memset(evs, 0, sizeof(evs)); memset(&ptmp, 0, sizeof(ptmp));
+        BrepVkcad3dEventBuf evb = { evs, 64ULL, 0ULL, &ptmp, 0ULL, 0ULL };
+        BrepAtotalBaseCell2D b2[32]; BrepVkcad3dBaseSample2D sm[32]; BrepAtotalCadCell3 kc3[64];
+        int64_t kscr[32]; BrepVkcad3dRatPt3 kpt; int64_t ksgn[2];
+        memset(b2, 0, sizeof(b2)); memset(sm, 0, sizeof(sm)); memset(kc3, 0, sizeof(kc3));
+        memset(kscr, 0, sizeof(kscr)); memset(&kpt, 0, sizeof(kpt)); memset(ksgn, 0, sizeof(ksgn));
+        BrepVkcad3dLiftCtx lctx = { &da_t, &db_t, b2, sm, 0ULL, zst, kc3, 64ULL, kscr, 32ULL, &kpt, ksgn, 0ULL, 0ULL };
+        BrepAtotalCadAdj kadj[128]; BrepAtotalSheet ksh[64];
+        memset(kadj, 0, sizeof(kadj)); memset(ksh, 0, sizeof(ksh));
+        BrepVkcad3dAdjSheetOut aso = { kadj, 128ULL, 0ULL, ksh, 64ULL, 0ULL, NULL, 0ULL, NULL, 0ULL, 0ULL, 0ULL };
+        BrepVkcad3dRegIn krin; memset(&krin, 0, sizeof(krin));
+        BrepAtotalBndFace kbnd[64]; BrepAtotalPinchTwin ktw[32];
+        memset(kbnd, 0, sizeof(kbnd)); memset(ktw, 0, sizeof(ktw));
+        BrepVkcad3dRegOut krout = { kbnd, 64ULL, 0ULL, ktw, 32ULL, 0ULL, 0ULL, 0ULL };
+        BrepVkcad3dPipelineCtx pctx = {
+            ft, 3ULL, &lctx, &aso, &krin, &krout, sm, 32ULL, 0ULL, 0ULL,
+            cad_op, &evb, NULL, 0ULL, BREP_VKCAD3D_CTX_ACTIVE, 0ULL
+        };
+        uint64_t rc_c3 = leanqbe_brep_vkcad3d_build_and_regularize(&pctx);
+        uint64_t exp_bnd = (cad_op == BREP_VKAB_OP_INTER) ? 0ULL : (cad_op == BREP_VKAB_OP_DIFF ? 2ULL : 4ULL);
+        FZ_CHECK(st, rc_c3 == BREP_VKCAD3D_OK && evb.count > 0ULL && pctx.n_base_out == 13ULL
+                     && pctx.n_cells_out == 23ULL && krout.n_bnd == exp_bnd
+                     && (cad_op != BREP_VKAB_OP_INTER || krout.n_killed_low > 0ULL),
+                 seed, "vkcad3d build_and_regularize tangent spheres");
+        st->cad3d_ops++;
+    }
+
     /* --- Phase C: Adversarial Malformed / Overflow / Boundary Fail-Closed Probes --- */
     {
         int am = (int)(seed % 5ULL);
@@ -1416,6 +1570,8 @@ static void fz_run_seed(uint64_t seed, FzArena *ar, FzStats *st, FzManifest *mf)
             BrepVkabLineageIn dlin = { dsrc, dvd, 2, 0 }; BrepVkabTopoName dout[2];
             FZ_CHECK(st, leanqbe_brep_vkab_emit_toponames(&dlin, 0, dout, 2, &dcnt) == BREP_VKAB_ERR_CERT_FAIL, seed, "adv dup toponame");
             FZ_CHECK(st, leanqbe_brep_vkab_run_analytic_bool(NULL) == BREP_VKAB_ERR_DEGENERATE, seed, "adv vkab run NULL");
+            FZ_CHECK(st, leanqbe_brep_vkcad3d_build_and_regularize(NULL) == BREP_VKCAD3D_ERR_DEGENERATE, seed, "adv vkcad3d run NULL");
+            FZ_CHECK(st, leanqbe_brep_vkcad3d_promote_poly_to_pbt(NULL, NULL) == BREP_VKCAD3D_ERR_DEGENERATE, seed, "adv vkcad3d promote NULL");
         } else {
             /* Tampered STEP stream rejected fail-closed by StepVerify --strict */
             uint8_t bad_step[64] = "ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\n#1=BOGUS();\nENDSEC;\n";
@@ -1519,6 +1675,7 @@ int main(int argc, char **argv) {
         tot.alg_ops      += args[t].stats.alg_ops;
         tot.ssi_ops      += args[t].stats.ssi_ops;
         tot.analytic_ops += args[t].stats.analytic_ops;
+        tot.cad3d_ops    += args[t].stats.cad3d_ops;
         tot.fillet_ops   += args[t].stats.fillet_ops;
         tot.hlr_ops      += args[t].stats.hlr_ops;
         tot.step_v2_ok   += args[t].stats.step_v2_ok;
@@ -1552,10 +1709,10 @@ int main(int argc, char **argv) {
     printf("seeds=%" PRIu64 " threads=%d checks=%" PRIu64 " failures=%" PRIu64 "\n",
            tot.seeds_ok, n_threads, tot.checks, tot.failures);
     printf("poly_steps=%" PRIu64 " bool_ops=%" PRIu64 " xform_ops=%" PRIu64 " mink_ops=%" PRIu64
-           " alg_ops=%" PRIu64 " ssi_ops=%" PRIu64 " analytic_ops=%" PRIu64
+           " alg_ops=%" PRIu64 " ssi_ops=%" PRIu64 " analytic_ops=%" PRIu64 " cad3d_ops=%" PRIu64
            " fillet_ops=%" PRIu64 " hlr_ops=%" PRIu64 "\n",
            tot.poly_steps, tot.bool_ops, tot.xform_ops, tot.mink_ops,
-           tot.alg_ops, tot.ssi_ops, tot.analytic_ops, tot.fillet_ops, tot.hlr_ops);
+           tot.alg_ops, tot.ssi_ops, tot.analytic_ops, tot.cad3d_ops, tot.fillet_ops, tot.hlr_ops);
     printf("step_v2_verified=%" PRIu64 " step_v3_verified=%" PRIu64 " adv_fail_closed=%" PRIu64
            " dumped_steps=%d\n",
            tot.step_v2_ok, tot.step_v3_ok, tot.adv_ok, mf.n_items);

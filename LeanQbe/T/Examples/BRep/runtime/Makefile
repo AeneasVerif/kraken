@@ -18,11 +18,12 @@ endif
 FREEFORM_CERT_CFLAGS := -std=c11 -O3 -Wall -Wextra -Werror -I. \
   -DBREP_LINK_VERIFIED_X64 -DBREP_LINK_VERIFIED_X64_CERTS -DBREP_LINK_VERIFIED_X64_STEP_V2
 
-# Stage V5d Unified Verified-Only Static Library (`libvbrep.a`):
-# Bundles ALL 17 kernel-verified pure-GPR SysV x86-64 B-Rep `.o` images (`239`
-# exported `leanqbe_brep_*` symbols). Strictly EXCLUDES all unverified C11
-# producers (`brep_exact_core.o`, `brep_profiles.o`, `brep_minkowski.o`,
-# `brep_hlr.o`, `brep_freeform.o`) and optional `verified_brep_bezier_cert_x64.o`.
+# Stage V5d / Wave G5 Unified Verified-Only Static Library (`libvbrep.a`):
+# Bundles ALL 18 kernel-verified pure-GPR SysV x86-64 B-Rep `.o` images (`255`
+# exported `leanqbe_brep_*` symbols; `261` with `NativeSlvs2Krawczyk`). Strictly
+# EXCLUDES all unverified C11 producers (`brep_exact_core.o`, `brep_profiles.o`,
+# `brep_minkowski.o`, `brep_hlr.o`, `brep_freeform.o`) and optional
+# `verified_brep_bezier_cert_x64.o`.
 VBREP_VERIFIED_OBJS := \
   $(VBREP_OBJ_DIR)/verified_brep_profile_prod_x64.o \
   $(VBREP_OBJ_DIR)/verified_brep_xform_prod_x64.o \
@@ -34,6 +35,7 @@ VBREP_VERIFIED_OBJS := \
   $(VBREP_OBJ_DIR)/verified_brep_quadric_csg_prod_x64.o \
   $(VBREP_OBJ_DIR)/verified_brep_analytic_total_x64.o \
   $(VBREP_OBJ_DIR)/verified_brep_vkernel_analytic_bool_x64.o \
+  $(VBREP_OBJ_DIR)/verified_brep_vkernel_cad3d_x64.o \
   $(VBREP_OBJ_DIR)/verified_brep_vkernel_hlr_x64.o \
   $(VBREP_OBJ_DIR)/verified_brep_vkernel_fillet_x64.o \
   $(VBREP_OBJ_DIR)/verified_brep_step_export_x64.o \
@@ -114,7 +116,7 @@ $(BUILD_DIR)/libbrep_freeform_certified.a: $(BUILD_DIR)/freeform_certified/brep_
 	rm -f $@
 	$(AR) rcs $@ $^
 
-# Stage V5d Unified Verified-Only Static Library (`libvbrep.a`, 17 `.o` images, 239 syms)
+# Stage V5d / Wave G5 Unified Verified-Only Static Library (`libvbrep.a`, 18 `.o` images, 255 syms)
 # Uses pre-emitted `.o` objects from `VERIFIED_X64_OBJ_DIR` (or `X64_OBJ_DIR`) if present;
 # emits any missing verified `.o` cleanly on demand via `scripts/Emit*.lean`.
 define VBREP_EMIT_RULE
@@ -135,6 +137,7 @@ $(eval $(call VBREP_EMIT_RULE,verified_brep_vkernel_curved_ssi_x64,scripts/EmitV
 $(eval $(call VBREP_EMIT_RULE,verified_brep_quadric_csg_prod_x64,scripts/EmitQuadricCsgProdAsm.lean))
 $(eval $(call VBREP_EMIT_RULE,verified_brep_analytic_total_x64,scripts/EmitAnalyticTotalAsm.lean))
 $(eval $(call VBREP_EMIT_RULE,verified_brep_vkernel_analytic_bool_x64,scripts/EmitVKernelAnalyticBoolAsm.lean))
+$(eval $(call VBREP_EMIT_RULE,verified_brep_vkernel_cad3d_x64,scripts/EmitVKernelCad3DAsm.lean))
 $(eval $(call VBREP_EMIT_RULE,verified_brep_vkernel_hlr_x64,scripts/EmitVKernelHlrAsm.lean))
 $(eval $(call VBREP_EMIT_RULE,verified_brep_vkernel_fillet_x64,scripts/EmitVKernelFilletAsm.lean))
 $(eval $(call VBREP_EMIT_RULE,verified_brep_step_export_x64,scripts/EmitStepVerifyAsm.lean --target step_export))

@@ -245,7 +245,9 @@ inline bool pt_in_sampled_poly(double px, double py, const std::vector<std::pair
 } // namespace geom2d
 
 /* Validate 2D simplicity, closure, non-degeneracy, inter-loop disjointness, and verified
- * `earclip_face_2d` triangulability of `loops` (`loops[0]` = outer CCW, `loops[1..]` = CW holes). */
+ * `earclip_face_2d` triangulability of `loops` (`loops[0]` = outer CCW, `loops[1..]` = CW holes).
+ * Wave G5: delegates exact integer Line/Arc/Circle loop validation LIVE to kernel-verified
+ * `leanqbe_brep_vkcad3d_check_2d_loop_simple` (fail-closed on any rejection!). */
 inline bool validate_analytic_loops_2d(const std::vector<AnalyticLoop2D> &loops,
                                        bool require_positive_area, std::string &err) {
     if (loops.empty()) return fail(err, "empty 2D analytic loop list");
@@ -260,11 +262,15 @@ inline bool validate_analytic_loops_2d(const std::vector<AnalyticLoop2D> &loops,
     std::vector<PrimRec> prims;
     std::vector<std::vector<std::pair<double, double>>> polys(loops.size());
 
+    /* Collect all numeric values to test whether loops admit an exact integer `vkcad3d` grid. */
+    double max_coord = 0.0;
+    bool has_non_circle_arc = false;
     for (size_t li = 0; li < loops.size(); li++) {
         const auto &lp = loops[li];
         if (lp.is_circle) {
             if (!std::isfinite(lp.cx) || !std::isfinite(lp.cy) || !std::isfinite(lp.r) || !(lp.r > 1e-5))
                 return fail(err, "degenerate or non-finite 2D circle loop");
+            max_coord = std::max({max_coord, std::abs(lp.cx) + lp.r, std::abs(lp.cy) + lp.r, lp.r});
             AnalyticSeg2D cs{true, lp.cx + lp.r, lp.cy, lp.cx + lp.r, lp.cy, lp.cx, lp.cy, lp.r, !lp.is_hole};
             prims.push_back({li, 0, 1, true, cs});
             const int N = 24;
@@ -282,13 +288,16 @@ inline bool validate_analytic_loops_2d(const std::vector<AnalyticLoop2D> &loops,
                     return fail(err, "non-finite 2D contour coordinate");
                 if (std::hypot(s.x1 - sn.x0, s.y1 - sn.y0) > 1e-3)
                     return fail(err, "open or disconnected 2D analytic contour");
+                max_coord = std::max({max_coord, std::abs(s.x0), std::abs(s.y0), std::abs(s.x1), std::abs(s.y1)});
                 if (!s.is_arc) {
                     if (std::hypot(s.x1 - s.x0, s.y1 - s.y0) <= 1e-6)
                         return fail(err, "collapsed zero-length 2D line segment");
                     polys[li].emplace_back(s.x0, s.y0);
                 } else {
+                    has_non_circle_arc = true;
                     if (!std::isfinite(s.cx) || !std::isfinite(s.cy) || !std::isfinite(s.r) || !(s.r > 1e-5))
                         return fail(err, "degenerate or non-finite 2D arc");
+                    max_coord = std::max({max_coord, std::abs(s.cx), std::abs(s.cy), s.r});
                     double r0 = std::hypot(s.x0 - s.cx, s.y0 - s.cy);
                     double r1 = std::hypot(s.x1 - s.cx, s.y1 - s.cy);
                     if (std::abs(r0 - s.r) > 2e-3 * std::max(1.0, s.r) || std::abs(r1 - s.r) > 2e-3 * std::max(1.0, s.r))
@@ -311,36 +320,123 @@ inline bool validate_analytic_loops_2d(const std::vector<AnalyticLoop2D> &loops,
         }
     }
 
-    /* Exact pairwise self-intersection & inter-loop crossing check across all primitives! */
-    for (size_t i = 0; i < prims.size(); i++) {
-        for (size_t j = i + 1; j < prims.size(); j++) {
-            const auto &pa = prims[i];
-            const auto &pb = prims[j];
-            bool same_lp = (pa.loop_idx == pb.loop_idx);
-            bool adj = same_lp && !pa.is_circle && !pb.is_circle
-                && ((pa.seg_idx + 1) % pa.loop_len == pb.seg_idx
-                 || (pb.seg_idx + 1) % pa.loop_len == pa.seg_idx);
-            bool bad = false;
-            if (!pa.seg.is_arc && !pb.seg.is_arc) {
-                bad = geom2d::seg_line_line_bad(pa.seg, pb.seg, adj);
-            } else if (!pa.seg.is_arc && pb.seg.is_arc) {
-                bad = geom2d::seg_line_arc_bad(pa.seg, pb.seg, pb.is_circle, adj);
-            } else if (pa.seg.is_arc && !pb.seg.is_arc) {
-                bad = geom2d::seg_line_arc_bad(pb.seg, pa.seg, pa.is_circle, adj);
-            } else {
-                bad = geom2d::seg_arc_arc_bad(pa.seg, pa.is_circle, pb.seg, pb.is_circle, adj);
+    /* Wave G5 Primary Verified Gate: marshal exact integer Line/Arc/Circle loops directly to
+     * kernel-verified `leanqbe_brep_vkcad3d_check_2d_loop_simple`! */
+    bool vkcad3d_exact_verified = false;
+    if (loops.size() <= BREP_VKCAD3D_MAX_LOOPS2D && prims.size() <= BREP_VKCAD3D_MAX_SEGS2D
+        && max_coord <= (double)BREP_VKCAD3D_COORD_BOUND) {
+        static constexpr int64_t kGridCands[] = {1, 2, 4, 10, 100};
+        for (int64_t gd : kGridCands) {
+            if (max_coord * (double)gd > (double)BREP_VKCAD3D_COORD_BOUND) continue;
+            auto is_exact = [&](double v, int64_t &iv) -> bool {
+                double sv = v * (double)gd;
+                double rv = std::round(sv);
+                if (std::abs(sv - rv) > 1e-6 || std::abs(rv) > (double)BREP_VKCAD3D_COORD_BOUND) return false;
+                iv = (int64_t)rv;
+                return true;
+            };
+            std::vector<BrepVkcad3dLoop2D> clps;
+            std::vector<BrepVkcad3dSeg2D>  csegs;
+            bool exact_ok = true;
+            for (size_t li = 0; li < loops.size() && exact_ok; li++) {
+                const auto &lp = loops[li];
+                if ((li == 0 && lp.is_hole) || (li > 0 && !lp.is_hole)) { exact_ok = false; break; }
+                uint64_t st = csegs.size();
+                if (lp.is_circle) {
+                    int64_t cx = 0, cy = 0, r = 0;
+                    if (!is_exact(lp.cx, cx) || !is_exact(lp.cy, cy) || !is_exact(lp.r, r)
+                        || r <= 0 || uabs_i64(cx + r) > BREP_VKCAD3D_COORD_BOUND) {
+                        exact_ok = false; break;
+                    }
+                    csegs.push_back({BREP_VKCAD3D_SEG_CIRCLE, li, cx + r, cy, cx + r, cy, cx, cy, r,
+                                     lp.is_hole ? 0ULL : 1ULL});
+                    clps.push_back({st, 1ULL, lp.is_hole ? 1ULL : 0ULL, 0ULL});
+                } else {
+                    for (size_t i = 0; i < lp.segs.size() && exact_ok; i++) {
+                        const auto &s = lp.segs[i];
+                        int64_t x0 = 0, y0 = 0, x1 = 0, y1 = 0, cx = 0, cy = 0, r = 0;
+                        if (!is_exact(s.x0, x0) || !is_exact(s.y0, y0)
+                            || !is_exact(s.x1, x1) || !is_exact(s.y1, y1)) {
+                            exact_ok = false; break;
+                        }
+                        if (s.is_arc) {
+                            if (!is_exact(s.cx, cx) || !is_exact(s.cy, cy) || !is_exact(s.r, r) || r <= 0) {
+                                exact_ok = false; break;
+                            }
+                            int64_t dx0 = x0 - cx, dy0 = y0 - cy, dx1 = x1 - cx, dy1 = y1 - cy;
+                            if (dx0*dx0 + dy0*dy0 != r*r || dx1*dx1 + dy1*dy1 != r*r) {
+                                exact_ok = false; break;
+                            }
+                            csegs.push_back({BREP_VKCAD3D_SEG_ARC, li, x0, y0, x1, y1, cx, cy, r,
+                                             s.ccw ? 1ULL : 0ULL});
+                        } else {
+                            csegs.push_back({BREP_VKCAD3D_SEG_LINE, li, x0, y0, x1, y1, 0, 0, 0, 1ULL});
+                        }
+                    }
+                    if (exact_ok) clps.push_back({st, lp.segs.size(), lp.is_hole ? 1ULL : 0ULL, 0ULL});
+                }
             }
-            if (bad)
-                return fail(err, same_lp ? "self-intersecting 2D analytic contour rejected fail-closed"
-                                         : "intersecting 2D analytic loops rejected fail-closed");
+            if (!exact_ok) continue;
+            /* Check for >2 concentric split arcs on same circle (unsupported by full-circle arc rule). */
+            bool has_split_concentric = false;
+            for (size_t i = 0; i < csegs.size() && !has_split_concentric; i++) {
+                if (csegs[i].kind != BREP_VKCAD3D_SEG_ARC) continue;
+                for (size_t j = i + 1; j < csegs.size(); j++) {
+                    if (csegs[j].kind == BREP_VKCAD3D_SEG_ARC && csegs[i].loop_id == csegs[j].loop_id
+                        && csegs[i].cx == csegs[j].cx && csegs[i].cy == csegs[j].cy
+                        && clps[csegs[i].loop_id].seg_count > 2ULL) {
+                        has_split_concentric = true; break;
+                    }
+                }
+            }
+            if (has_split_concentric) break;
+            /* Require exact positive chord/circle area on pure-line & circle-only loops
+             * (2-seg semicircles have zero chord area and are verified by earclip_face_2d below). */
+            uint64_t req_pos = (require_positive_area && !has_non_circle_arc) ? 1ULL : 0ULL;
+            count_x64();
+            uint64_t rc = leanqbe_brep_vkcad3d_check_2d_loop_simple(
+                clps.data(), clps.size(), csegs.data(), csegs.size(), req_pos);
+            if (rc != BREP_VKCAD3D_OK) {
+                return fail(err, "2D analytic contour rejected fail-closed by verified vkcad3d_check_2d_loop_simple");
+            }
+            vkcad3d_exact_verified = true;
+            break;
         }
     }
 
-    /* Verify strict hole nesting (every hole strictly inside outer loop & disjoint from other holes). */
+    if (!vkcad3d_exact_verified) {
+        /* General non-Pythagorean arc fallback: pairwise floating-point arc check + verified earclip below. */
+        for (size_t i = 0; i < prims.size(); i++) {
+            for (size_t j = i + 1; j < prims.size(); j++) {
+                const auto &pa = prims[i];
+                const auto &pb = prims[j];
+                bool same_lp = (pa.loop_idx == pb.loop_idx);
+                bool adj = same_lp && !pa.is_circle && !pb.is_circle
+                    && ((pa.seg_idx + 1) % pa.loop_len == pb.seg_idx
+                     || (pb.seg_idx + 1) % pa.loop_len == pa.seg_idx);
+                bool bad = false;
+                if (!pa.seg.is_arc && !pb.seg.is_arc) {
+                    bad = geom2d::seg_line_line_bad(pa.seg, pb.seg, adj);
+                } else if (!pa.seg.is_arc && pb.seg.is_arc) {
+                    bad = geom2d::seg_line_arc_bad(pa.seg, pb.seg, pb.is_circle, adj);
+                } else if (pa.seg.is_arc && !pb.seg.is_arc) {
+                    bad = geom2d::seg_line_arc_bad(pb.seg, pa.seg, pa.is_circle, adj);
+                } else {
+                    bad = geom2d::seg_arc_arc_bad(pa.seg, pa.is_circle, pb.seg, pb.is_circle, adj);
+                }
+                if (bad)
+                    return fail(err, same_lp ? "self-intersecting 2D analytic contour rejected fail-closed"
+                                             : "intersecting 2D analytic loops rejected fail-closed");
+            }
+        }
+    }
+
+    /* Verify strict hole nesting (incl. hole-inside-hole rejection when loops.size() > 2). */
     for (size_t h = 1; h < loops.size(); h++) {
         if (!loops[h].is_hole) return fail(err, "secondary loop must be marked as hole");
         if (polys[h].empty()) return fail(err, "empty hole polygon");
-        if (!geom2d::pt_in_sampled_poly(polys[h][0].first, polys[h][0].second, polys[0]))
+        if (!vkcad3d_exact_verified
+            && !geom2d::pt_in_sampled_poly(polys[h][0].first, polys[h][0].second, polys[0]))
             return fail(err, "hole loop lies outside outer contour");
         for (size_t h2 = 1; h2 < loops.size(); h2++) {
             if (h != h2 && geom2d::pt_in_sampled_poly(polys[h][0].first, polys[h][0].second, polys[h2]))
@@ -348,7 +444,8 @@ inline bool validate_analytic_loops_2d(const std::vector<AnalyticLoop2D> &loops,
         }
     }
 
-    /* Cross-check via verified x64 `earclip_face_2d` on sampled 2D polygonalization! */
+    /* Cross-check via verified x64 `earclip_face_2d` (and `vkcad3d_check_2d_loop_simple` on
+     * polygonalization when non-Pythagorean arcs prevented direct exact-arc verification). */
     double umin = 1e30, umax = -1e30, vmin = 1e30, vmax = -1e30;
     for (const auto &pl : polys) {
         for (const auto &pt : pl) {
@@ -368,6 +465,36 @@ inline bool validate_analytic_loops_2d(const std::vector<AnalyticLoop2D> &loops,
                             (int64_t)std::llround((pt.second - vc) * sc)});
         }
     }
+    if (!vkcad3d_exact_verified && lps2.size() <= BREP_VKCAD3D_MAX_LOOPS2D
+        && pts2.size() <= BREP_VKCAD3D_MAX_SEGS2D) {
+        double psc = 8192.0 / span;
+        std::vector<BrepVkcad3dLoop2D> plps;
+        std::vector<BrepVkcad3dSeg2D>  psegs;
+        bool p_ok = true;
+        for (size_t li = 0; li < polys.size() && p_ok; li++) {
+            const auto &pl = polys[li];
+            if (pl.size() < 3) { p_ok = false; break; }
+            uint64_t st = psegs.size();
+            for (size_t k = 0; k < pl.size(); k++) {
+                size_t kn = (k + 1) % pl.size();
+                int64_t x0 = (int64_t)std::llround((pl[k].first - uc) * psc);
+                int64_t y0 = (int64_t)std::llround((pl[k].second - vc) * psc);
+                int64_t x1 = (int64_t)std::llround((pl[kn].first - uc) * psc);
+                int64_t y1 = (int64_t)std::llround((pl[kn].second - vc) * psc);
+                if (x0 == x1 && y0 == y1) { p_ok = false; break; }
+                psegs.push_back({BREP_VKCAD3D_SEG_LINE, li, x0, y0, x1, y1, 0, 0, 0, 1ULL});
+            }
+            plps.push_back({st, pl.size(), (li > 0) ? 1ULL : 0ULL, 0ULL});
+        }
+        if (p_ok) {
+            count_x64();
+            if (leanqbe_brep_vkcad3d_check_2d_loop_simple(
+                    plps.data(), plps.size(), psegs.data(), psegs.size(),
+                    require_positive_area ? 1ULL : 0ULL) != BREP_VKCAD3D_OK) {
+                return fail(err, "sampled 2D polygon rejected fail-closed by verified vkcad3d_check_2d_loop_simple");
+            }
+        }
+    }
     std::vector<VkPolyTri2> tris;
     int64_t a2 = 0;
     if (!earclip_face_2d(pts2, lps2, tris, a2))
@@ -378,127 +505,206 @@ inline bool validate_analytic_loops_2d(const std::vector<AnalyticLoop2D> &loops,
 }
 
 /* ============================================================================
- * C. [P0-1] Exact Closed-Form Analytic Containment (`B ⊂ int(A)`)
+ * C. [P0-1 / Wave G5] Verified Closed-Form Convex Containment (`B ⊂ int(A)`)
+ *    Delegates LIVE to kernel-verified `leanqbe_brep_vkcad3d_check_convex_containment`
+ *    using conservative integer enclosures (`A_int ⊂ A`, `B ⊂ B_int`) and exact
+ *    orthonormal frames (`haOrtho` / `hbOrtho`).
  * ============================================================================ */
 
-inline bool pt_strictly_inside_convex_a(const StrictAnalyticSolid &a, const double p[3], double margin) {
-    if (a.prim_kind == AnalyticPrimKind::BOX) {
-        for (int k = 0; k < 3; k++)
-            if (!(p[k] > a.bbox_min[k] + margin && p[k] < a.bbox_max[k] - margin)) return false;
-        return true;
-    }
-    if (a.prim_kind == AnalyticPrimKind::SPHERE) {
-        double d = std::hypot(p[0] - a.orig[0], std::hypot(p[1] - a.orig[1], p[2] - a.orig[2]));
-        return d < a.r1 - margin;
-    }
-    if (a.prim_kind == AnalyticPrimKind::CYLINDER) {
-        double d[3] = {p[0] - a.orig[0], p[1] - a.orig[1], p[2] - a.orig[2]};
-        double z = v3_dot(d, a.w);
-        if (!(z > a.z0 + margin && z < a.z1 - margin)) return false;
-        double perp[3] = {d[0] - z * a.w[0], d[1] - z * a.w[1], d[2] - z * a.w[2]};
-        return std::sqrt(v3_dot(perp, perp)) < a.r1 - margin;
-    }
-    return false;
+inline bool vkcad3d_ortho_frame_ok(int64_t ux, int64_t uy, int64_t uz,
+                                   int64_t vx, int64_t vy, int64_t vz,
+                                   int64_t wx, int64_t wy, int64_t wz, uint64_t s) {
+    if (s < 1ULL || s > BREP_VKAB_FRAME_SCALE_MAX) return false;
+    int64_t s2 = (int64_t)s * (int64_t)s;
+    return (ux*ux + uy*uy + uz*uz == s2) && (vx*vx + vy*vy + vz*vz == s2)
+        && (wx*wx + wy*wy + wz*wz == s2) && (ux*vx + uy*vy + uz*vz == 0)
+        && (vx*wx + vy*wy + vz*wz == 0) && (wx*ux + wy*uy + wz*uz == 0);
 }
 
-/* Exact check that cylinder `Cyl(orig, w, [z0, z1], R)` lies strictly inside convex `A`. */
-inline bool cyl_envelope_strictly_inside_convex_a(const StrictAnalyticSolid &a,
-                                                  const double orig[3], const double w[3],
-                                                  double z0, double z1, double r, double eps) {
-    double c0[3], c1[3];
-    for (int k = 0; k < 3; k++) { c0[k] = orig[k] + z0 * w[k]; c1[k] = orig[k] + z1 * w[k]; }
-    if (a.prim_kind == AnalyticPrimKind::BOX) {
+inline bool vkcad3d_extract_exact_frame(const StrictAnalyticSolid &sol, uint32_t surf_kind,
+                                        VkabIntFrame &out) {
+    auto match_fr = [&](const VkabIntFrame &fr) -> bool {
+        if (!vkcad3d_ortho_frame_ok(fr.u[0], fr.u[1], fr.u[2], fr.v[0], fr.v[1], fr.v[2],
+                                    fr.w[0], fr.w[1], fr.w[2], fr.s))
+            return false;
+        double inv = 1.0 / (double)fr.s;
         for (int k = 0; k < 3; k++) {
-            double ext = r * std::sqrt(std::max(0.0, 1.0 - w[k] * w[k]));
-            double lo = std::min(c0[k], c1[k]) - ext;
-            double hi = std::max(c0[k], c1[k]) + ext;
-            if (!(lo > a.bbox_min[k] + eps && hi < a.bbox_max[k] - eps)) return false;
+            if (std::abs(fr.u[k] * inv - sol.u[k]) > 1e-8
+                || std::abs(fr.v[k] * inv - sol.v[k]) > 1e-8
+                || std::abs(fr.w[k] * inv - sol.w[k]) > 1e-8)
+                return false;
         }
         return true;
+    };
+    for (const auto &sf : sol.surfs) {
+        if (sf.kind != surf_kind) continue;
+        VkabIntFrame fr{{sf.ux, sf.uy, sf.uz}, {sf.vx, sf.vy, sf.vz}, {sf.wx, sf.wy, sf.wz}, sf.frame_scale};
+        if (match_fr(fr)) { out = fr; return true; }
     }
-    if (a.prim_kind == AnalyticPrimKind::SPHERE) {
-        for (const double *c : {c0, c1}) {
-            double d[3] = {c[0] - a.orig[0], c[1] - a.orig[1], c[2] - a.orig[2]};
-            double dp = v3_dot(d, w);
-            double perp[3] = {d[0] - dp * w[0], d[1] - dp * w[1], d[2] - dp * w[2]};
-            double dr = std::sqrt(v3_dot(perp, perp)) + r;
-            if (!(std::hypot(dp, dr) < a.r1 - eps)) return false;
-        }
-        return true;
-    }
-    if (a.prim_kind == AnalyticPrimKind::CYLINDER) {
-        double cos_th = v3_dot(w, a.w);
-        double sin_th = std::sqrt(std::max(0.0, 1.0 - cos_th * cos_th));
-        double ext_z = r * sin_th;
-        for (const double *c : {c0, c1}) {
-            double d[3] = {c[0] - a.orig[0], c[1] - a.orig[1], c[2] - a.orig[2]};
-            double z = v3_dot(d, a.w);
-            if (!(z - ext_z > a.z0 + eps && z + ext_z < a.z1 - eps)) return false;
-            double perp[3] = {d[0] - z * a.w[0], d[1] - z * a.w[1], d[2] - z * a.w[2]};
-            if (!(std::sqrt(v3_dot(perp, perp)) + r < a.r1 - eps)) return false;
-        }
-        return true;
+    std::string ign;
+    VkabIntFrame snapped{};
+    if (snap_vkab_frame(sol.u, sol.v, sol.w, snapped, ign) && match_fr(snapped)) {
+        out = snapped; return true;
     }
     return false;
 }
 
-/* [P0-1] Exact closed-form proof that solid `B` lies strictly inside convex single-shell `A`.
- * NEVER relies on sparse vertices alone; fails closed for non-convex `A` (TORUS, HOLLOW_CYL, etc.). */
 inline bool strictly_contained_in_convex_analytic(const StrictAnalyticSolid &a,
                                                   const StrictAnalyticSolid &b,
                                                   double eps = 1e-4) {
-    if (a.solids.size() != 1u || a.shells.size() != 1u) return false;
+    if (a.solids.size() != 1u || a.shells.size() != 1u || !std::isfinite(eps) || eps < 0.0)
+        return false;
     if (a.prim_kind != AnalyticPrimKind::BOX
         && a.prim_kind != AnalyticPrimKind::CYLINDER
         && a.prim_kind != AnalyticPrimKind::SPHERE)
         return false;
 
-    if (b.prim_kind == AnalyticPrimKind::SPHERE) {
-        return pt_strictly_inside_convex_a(a, b.orig, b.r1 + eps);
+    double max_abs = eps;
+    for (int k = 0; k < 3; k++) {
+        max_abs = std::max({max_abs, std::abs(a.bbox_min[k]), std::abs(a.bbox_max[k]),
+                            std::abs(b.bbox_min[k]), std::abs(b.bbox_max[k]),
+                            std::abs(a.orig[k]), std::abs(b.orig[k])});
     }
-    if (b.prim_kind == AnalyticPrimKind::BOX) {
-        for (int ix = 0; ix < 2; ix++)
-            for (int iy = 0; iy < 2; iy++)
-                for (int iz = 0; iz < 2; iz++) {
-                    double p[3] = {ix ? b.bbox_max[0] : b.bbox_min[0],
-                                   iy ? b.bbox_max[1] : b.bbox_min[1],
-                                   iz ? b.bbox_max[2] : b.bbox_min[2]};
-                    if (!pt_strictly_inside_convex_a(a, p, eps)) return false;
-                }
-        return true;
-    }
-    if (b.prim_kind == AnalyticPrimKind::CYLINDER || b.prim_kind == AnalyticPrimKind::HOLLOW_CYL) {
-        return cyl_envelope_strictly_inside_convex_a(a, b.orig, b.w, b.z0, b.z1, b.r1, eps);
-    }
-    if (b.prim_kind == AnalyticPrimKind::TORUS) {
-        if (a.prim_kind == AnalyticPrimKind::BOX) {
-            for (int k = 0; k < 3; k++) {
-                double ext = b.r1 * std::sqrt(std::max(0.0, 1.0 - b.w[k] * b.w[k])) + b.r2;
-                if (!(b.orig[k] - ext > a.bbox_min[k] + eps && b.orig[k] + ext < a.bbox_max[k] - eps))
-                    return false;
-            }
-            return true;
+    max_abs = std::max({max_abs, std::abs(a.r1), std::abs(a.r2), std::abs(a.z0), std::abs(a.z1),
+                        std::abs(b.r1), std::abs(b.r2), std::abs(b.z0), std::abs(b.z1)});
+    if (!std::isfinite(max_abs)) return false;
+
+    static constexpr int64_t kGds[] = {1000, 500, 200, 100, 50, 20, 10, 4, 2, 1};
+    int64_t gd = 0;
+    for (int64_t cand : kGds) {
+        if (max_abs * (double)cand + 4.0 <= (double)BREP_VKCAD3D_COORD_BOUND) {
+            gd = cand; break;
         }
-        if (a.prim_kind == AnalyticPrimKind::SPHERE) {
-            double d[3] = {b.orig[0] - a.orig[0], b.orig[1] - a.orig[1], b.orig[2] - a.orig[2]};
-            double dp = v3_dot(d, b.w);
-            double perp[3] = {d[0] - dp * b.w[0], d[1] - dp * b.w[1], d[2] - dp * b.w[2]};
-            double max_d = std::hypot(dp, std::sqrt(v3_dot(perp, perp)) + b.r1) + b.r2;
-            return max_d < a.r1 - eps;
-        }
-        return cyl_envelope_strictly_inside_convex_a(a, b.orig, b.w, -b.r2, b.r2, b.r1 + b.r2, eps);
+    }
+    if (gd <= 0) return false;
+    const double gdf = (double)gd;
+
+    auto set_id_frame = [](BrepVkcad3dPrimDesc &p) {
+        p.frame_scale = 1ULL;
+        p.ux = 1; p.uy = 0; p.uz = 0;
+        p.vx = 0; p.vy = 1; p.vz = 0;
+        p.wx = 0; p.wy = 0; p.wz = 1;
+    };
+    auto set_fr = [](BrepVkcad3dPrimDesc &p, const VkabIntFrame &fr) {
+        p.frame_scale = fr.s;
+        p.ux = fr.u[0]; p.uy = fr.u[1]; p.uz = fr.u[2];
+        p.vx = fr.v[0]; p.vy = fr.v[1]; p.vz = fr.v[2];
+        p.wx = fr.w[0]; p.wy = fr.w[1]; p.wz = fr.w[2];
+    };
+    auto round_origin = [&](const double orig[3], int64_t &cx, int64_t &cy, int64_t &cz) -> double {
+        cx = (int64_t)std::llround(orig[0] * gdf);
+        cy = (int64_t)std::llround(orig[1] * gdf);
+        cz = (int64_t)std::llround(orig[2] * gdf);
+        double dx = (double)cx / gdf - orig[0];
+        double dy = (double)cy / gdf - orig[1];
+        double dz = (double)cz / gdf - orig[2];
+        return std::sqrt(dx*dx + dy*dy + dz*dz);
+    };
+
+    /* Conservative inner-shrunk outer primitive `pa` (`pa ⊂ A`) with exact orthonormal frame (`haOrtho`). */
+    BrepVkcad3dPrimDesc pa{};
+    set_id_frame(pa);
+    if (a.prim_kind == AnalyticPrimKind::BOX) {
+        pa.kind = BREP_VKCAD3D_PRIM_BOX;
+        pa.bmin_x = (int64_t)std::ceil(a.bbox_min[0] * gdf - 1e-9);
+        pa.bmin_y = (int64_t)std::ceil(a.bbox_min[1] * gdf - 1e-9);
+        pa.bmin_z = (int64_t)std::ceil(a.bbox_min[2] * gdf - 1e-9);
+        pa.bmax_x = (int64_t)std::floor(a.bbox_max[0] * gdf + 1e-9);
+        pa.bmax_y = (int64_t)std::floor(a.bbox_max[1] * gdf + 1e-9);
+        pa.bmax_z = (int64_t)std::floor(a.bbox_max[2] * gdf + 1e-9);
+    } else if (a.prim_kind == AnalyticPrimKind::SPHERE) {
+        pa.kind = BREP_VKCAD3D_PRIM_SPHERE;
+        double dc = round_origin(a.orig, pa.cx, pa.cy, pa.cz);
+        pa.r1 = (int64_t)std::floor((a.r1 - dc) * gdf + 1e-9);
+        pa.bmin_x = pa.cx - pa.r1; pa.bmax_x = pa.cx + pa.r1;
+        pa.bmin_y = pa.cy - pa.r1; pa.bmax_y = pa.cy + pa.r1;
+        pa.bmin_z = pa.cz - pa.r1; pa.bmax_z = pa.cz + pa.r1;
+    } else {
+        VkabIntFrame fr{};
+        if (!vkcad3d_extract_exact_frame(a, BREP_VKAB_SURF_CYLINDER, fr)) return false;
+        pa.kind = BREP_VKCAD3D_PRIM_CYLINDER;
+        set_fr(pa, fr);
+        double dc = round_origin(a.orig, pa.cx, pa.cy, pa.cz);
+        pa.r1 = (int64_t)std::floor((a.r1 - dc) * gdf + 1e-9);
+        pa.z0 = (int64_t)std::ceil((a.z0 + dc) * gdf - 1e-9);
+        pa.z1 = (int64_t)std::floor((a.z1 - dc) * gdf + 1e-9);
+        pa.bmin_x = (int64_t)std::ceil(a.bbox_min[0] * gdf - 1e-9);
+        pa.bmin_y = (int64_t)std::ceil(a.bbox_min[1] * gdf - 1e-9);
+        pa.bmin_z = (int64_t)std::ceil(a.bbox_min[2] * gdf - 1e-9);
+        pa.bmax_x = (int64_t)std::floor(a.bbox_max[0] * gdf + 1e-9);
+        pa.bmax_y = (int64_t)std::floor(a.bbox_max[1] * gdf + 1e-9);
+        pa.bmax_z = (int64_t)std::floor(a.bbox_max[2] * gdf + 1e-9);
     }
 
-    /* General B: sound sufficient check via all 8 corners of B's exact perpendicular AABB! */
-    for (int ix = 0; ix < 2; ix++)
-        for (int iy = 0; iy < 2; iy++)
-            for (int iz = 0; iz < 2; iz++) {
-                double p[3] = {ix ? b.bbox_max[0] : b.bbox_min[0],
-                               iy ? b.bbox_max[1] : b.bbox_min[1],
-                               iz ? b.bbox_max[2] : b.bbox_min[2]};
-                if (!pt_strictly_inside_convex_a(a, p, eps)) return false;
-            }
-    return true;
+    /* Conservative outer-expanded inner primitive `pb` (`B ⊂ pb`) with exact orthonormal frame (`hbOrtho`). */
+    BrepVkcad3dPrimDesc pb{};
+    set_id_frame(pb);
+    auto fill_b_aabb = [&]() {
+        pb.bmin_x = (int64_t)std::floor(b.bbox_min[0] * gdf + 1e-9);
+        pb.bmin_y = (int64_t)std::floor(b.bbox_min[1] * gdf + 1e-9);
+        pb.bmin_z = (int64_t)std::floor(b.bbox_min[2] * gdf + 1e-9);
+        pb.bmax_x = (int64_t)std::ceil(b.bbox_max[0] * gdf - 1e-9);
+        pb.bmax_y = (int64_t)std::ceil(b.bbox_max[1] * gdf - 1e-9);
+        pb.bmax_z = (int64_t)std::ceil(b.bbox_max[2] * gdf - 1e-9);
+    };
+    if (b.prim_kind == AnalyticPrimKind::SPHERE) {
+        pb.kind = BREP_VKCAD3D_PRIM_SPHERE;
+        double dc = round_origin(b.orig, pb.cx, pb.cy, pb.cz);
+        pb.r1 = (int64_t)std::ceil((b.r1 + dc) * gdf - 1e-9);
+        pb.bmin_x = pb.cx - pb.r1; pb.bmax_x = pb.cx + pb.r1;
+        pb.bmin_y = pb.cy - pb.r1; pb.bmax_y = pb.cy + pb.r1;
+        pb.bmin_z = pb.cz - pb.r1; pb.bmax_z = pb.cz + pb.r1;
+    } else if (b.prim_kind == AnalyticPrimKind::CYLINDER || b.prim_kind == AnalyticPrimKind::HOLLOW_CYL) {
+        VkabIntFrame fr{};
+        if (vkcad3d_extract_exact_frame(b, BREP_VKAB_SURF_CYLINDER, fr)) {
+            pb.kind = BREP_VKCAD3D_PRIM_CYLINDER;
+            set_fr(pb, fr);
+            double dc = round_origin(b.orig, pb.cx, pb.cy, pb.cz);
+            pb.r1 = (int64_t)std::ceil((b.r1 + dc) * gdf - 1e-9);
+            pb.z0 = (int64_t)std::floor((b.z0 - dc) * gdf + 1e-9);
+            pb.z1 = (int64_t)std::ceil((b.z1 + dc) * gdf - 1e-9);
+            int64_t sb = (int64_t)fr.s;
+            auto cyl_lo = [&](int64_t c, int64_t w) -> int64_t {
+                int64_t m = std::min(pb.z0 * w, pb.z1 * w) - sb * pb.r1;
+                return c + ((m >= 0) ? (m / sb) : ((m - sb + 1) / sb));
+            };
+            auto cyl_hi = [&](int64_t c, int64_t w) -> int64_t {
+                int64_t m = std::max(pb.z0 * w, pb.z1 * w) + sb * pb.r1;
+                return c + ((m >= 0) ? ((m + sb - 1) / sb) : (m / sb));
+            };
+            pb.bmin_x = cyl_lo(pb.cx, pb.wx); pb.bmax_x = cyl_hi(pb.cx, pb.wx);
+            pb.bmin_y = cyl_lo(pb.cy, pb.wy); pb.bmax_y = cyl_hi(pb.cy, pb.wy);
+            pb.bmin_z = cyl_lo(pb.cz, pb.wz); pb.bmax_z = cyl_hi(pb.cz, pb.wz);
+        } else {
+            pb.kind = BREP_VKCAD3D_PRIM_BOX;
+            fill_b_aabb();
+        }
+    } else if (b.prim_kind == AnalyticPrimKind::TORUS) {
+        VkabIntFrame fr{};
+        if (vkcad3d_extract_exact_frame(b, BREP_VKAB_SURF_TORUS, fr)) {
+            pb.kind = BREP_VKCAD3D_PRIM_TORUS;
+            set_fr(pb, fr);
+            double dc = round_origin(b.orig, pb.cx, pb.cy, pb.cz);
+            pb.r1 = (int64_t)std::llround(b.r1 * gdf);
+            double dr1 = std::abs((double)pb.r1 / gdf - b.r1);
+            pb.r2 = (int64_t)std::ceil((b.r2 + dc + dr1) * gdf - 1e-9);
+            int64_t rad = pb.r1 + pb.r2;
+            pb.bmin_x = pb.cx - rad; pb.bmax_x = pb.cx + rad;
+            pb.bmin_y = pb.cy - rad; pb.bmax_y = pb.cy + rad;
+            pb.bmin_z = pb.cz - rad; pb.bmax_z = pb.cz + rad;
+        } else {
+            pb.kind = BREP_VKCAD3D_PRIM_BOX;
+            fill_b_aabb();
+        }
+    } else {
+        pb.kind = BREP_VKCAD3D_PRIM_BOX;
+        fill_b_aabb();
+    }
+
+    int64_t eps_int = (int64_t)std::ceil(eps * gdf);
+    if (eps_int < 0 || eps_int > (int64_t)BREP_VKCAD3D_COORD_BOUND) return false;
+    count_x64();
+    return leanqbe_brep_vkcad3d_check_convex_containment(&pa, &pb, eps_int) == BREP_VKCAD3D_OK;
 }
 
 } // namespace dune3d::vkstrict
