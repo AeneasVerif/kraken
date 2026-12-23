@@ -33,10 +33,11 @@ meta import LeanQbe.T.Native.Std3Guard
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
 `set_option autoImplicit false`, `XPost := False`, `<= std3`, `100%` direct `#assert_std3`,
 `0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, ZERO new `structure`/`inductive`/`class`/
-`abbrev .*Hyp`) discharge of **Gap 1 (`hDecMvRo`)**:
-- Proves `(sfCanonΓL1 lkSfRtLiveMod ro).Has "lk_sf_decode_mode_v_blob"
-  (lkSfV2RoDisjSpec ro.mem (univDecodeModeVBlobRoSpec ro lkDecodeModel))` unconditionally for
-  every `ro : RoState` (`sfCanonΓL1_has_decode_mode_v_blob_ro`)!
+`abbrev .*Hyp`) core `.rodata`-disjoint lifting glue for **Gap 1 (`hDecMvRo`)**:
+- Defines `drNotInRo`, `lkDecodeModelRo`, `wpNoBadStore`, and `drRoLiftedEnv`, and proves
+  `dr_wp_and_noBad_to_wpRoInd`, `dr_sfCanonΓL1_has_of_sub_roLifted`,
+  `dr_roLiftedEnv_decodeBaseSpecs`, and `dr_roLiftedEnv_decodeHelpers_and_modeV` (feeding
+  `UnivV2DecMvRoTop.sfCanonΓL1_has_decode_mode_v_blob_ro`).
 -/
 
 set_option autoImplicit false

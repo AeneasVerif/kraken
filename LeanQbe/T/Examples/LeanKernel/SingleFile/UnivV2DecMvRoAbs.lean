@@ -15,8 +15,8 @@ meta import LeanQbe.T.Native.Std3Guard
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
 `set_option autoImplicit false`, `XPost := False`, `<= std3`, `100%` direct `#assert_std3`,
-`0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, ZERO new `structure`/`inductive`/`class`/
-`abbrev .*Hyp`) parametric abstract-interpretation discharge of `wpNoBadStore` for all `13`
+`0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, ZERO new public/open `structure`/`inductive`/
+`class`/`abbrev .*Hyp`) parametric abstract-interpretation discharge of `wpNoBadStore` for all `13`
 cursor-reading Mode-V decoder helper functions (`lk_sf_cur_{u8,u32,u64}`,
 `lk_sf_dec_{hints,idx_list,expr_one,pin_one,string,nat_limbs_expr,names,levels,exprs,
 mode_v_spec}`) plus O(1) `List.Sublist` witness helpers for `lkSfRtLiveMod.fns`.

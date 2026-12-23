@@ -30,8 +30,8 @@ meta import LeanQbe.T.Native.Std3Guard
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
 `set_option autoImplicit false`, `XPost := False`, `<= std3`, `100%` direct `#assert_std3`,
-`0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, ZERO new `structure`/`inductive`/`class`/
-`abbrev .*Hyp`) unconditional closure of Gap 1 (`hDecMvRo`):
+`0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, ZERO new public/open `structure`/`inductive`/
+`class`/`abbrev .*Hyp`) unconditional closure of Gap 1 (`hDecMvRo`):
 
 - `sfCanonΓL1_has_decode_mode_v_blob_ro`: proves
   `(sfCanonΓL1 lkSfRtLiveMod ro).Has "lk_sf_decode_mode_v_blob"
@@ -64,7 +64,7 @@ open scoped LeanQbe.T.FC
   let env ← Lean.getEnv
   let arch := env.header.moduleNames.filter fun nm =>
     let s := nm.toString
-    s.startsWith "Kraken.Amd64" || s.startsWith "LeanQbe.T.Amd64" ||
+    s.startsWith "Kraken.X64" || s.startsWith "LeanQbe.T.Amd64" ||
       s.startsWith "Kraken.AArch64" || s.startsWith "LeanQbe.T.Arm64"
   if !arch.isEmpty then
     throwError "SingleFile.UnivV2DecMvRoTop leaked arch imports: {arch.toList}"

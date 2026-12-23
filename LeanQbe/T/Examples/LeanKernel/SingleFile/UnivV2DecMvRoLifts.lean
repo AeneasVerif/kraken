@@ -27,14 +27,14 @@ meta import LeanQbe.T.Native.Std3Guard
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
 `set_option autoImplicit false`, `XPost := False`, `<= std3`, `100%` direct `#assert_std3`,
-`0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, ZERO new `structure`/`inductive`/`class`/
-`abbrev .*Hyp`) unconditional closure of **Gap 1 (`hDecMvRo`)**:
-- Lifts all `13` cursor-reading Mode-V decoder helpers (`lk_sf_cur_{u8,u32,u64}`,
-  `lk_sf_dec_{string,idx_list,hints,names,levels,nat_limbs_expr,expr_one,exprs,pin_one,
-  mode_v_spec}`) into `drRoLiftedEnv ro (sfCanonΓL1 lkSfRtLiveMod ro)` in topological order.
-- Proves **`sfCanonΓL1_has_decode_mode_v_blob_ro`**:
-  `(sfCanonΓL1 lkSfRtLiveMod ro).Has "lk_sf_decode_mode_v_blob"
-    (lkSfV2RoDisjSpec ro.mem (univDecodeModeVBlobRoSpec ro lkDecodeModel))`!
+`0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, ZERO new public/open `structure`/`inductive`/
+`class`/`abbrev .*Hyp`) RO-disjoint helper lifts for **Gap 1 (`hDecMvRo`)**:
+- Lifts the `12` cursor-reading decoder helpers (`lk_sf_cur_{u8,u32,u64}`,
+  `lk_sf_dec_{string,idx_list,hints,nat_limbs_expr,names,expr_one,pin_one,levels,exprs}`) into
+  `drRoLiftedEnv ro (sfCanonΓL1 lkSfRtLiveMod ro)` and proves the generalized
+  `dr_wp_and_noBadGen_to_wpRoInd` plus sublist witnesses `dr_sublist_{dec_mode_v_spec,
+  decode_mode_v_blob}` (with `dr_roLifted_dec_mode_v_spec` and
+  `sfCanonΓL1_has_decode_mode_v_blob_ro` completed in `UnivV2DecMvRoTop.lean`).
 -/
 
 set_option autoImplicit false
@@ -2113,6 +2113,9 @@ public theorem dr_sublist_decode_mode_v_blob :
 
 #assert_std3 DrCallPreFn
 #assert_std3 DrCallPostFn
+#assert_std3 drRoLiftedEnvGen
+#assert_std3 wpNoBadGen
+#assert_std3 HoareNoBadGen
 #assert_std3 dr_mem_inter_empty_iff
 #assert_std3 dr_disj_of_sep
 #assert_std3 dr_disj_of_cursor_notInRo

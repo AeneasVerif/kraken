@@ -23,8 +23,8 @@ import Kraken.Separation
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
 `set_option autoImplicit false`, `XPost := False`, `<= std3`, `100%` direct `#assert_std3`,
-`0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, ZERO new `structure`/`inductive`/`class`/
-`abbrev .*Hyp`) RO-disjoint lift of `UnivDecodeHelpersWp9.lk_sf_decode_mode_v_blob_univ_wp`
+`0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, ZERO new public/open `structure`/`inductive`/
+`class`/`abbrev .*Hyp`) RO-disjoint lift of `UnivDecodeHelpersWp9.lk_sf_decode_mode_v_blob_univ_wp`
 propagating `drNotInRo roMem` from `lkDecodeModelRo roMem` directly into every cursor/table
 call site (`lk_sf_cur_{u32,u64}`, `lk_sf_dec_{names,levels,exprs,mode_v_spec}`).
 -/
