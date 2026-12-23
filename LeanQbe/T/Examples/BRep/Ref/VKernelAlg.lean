@@ -303,6 +303,80 @@ def vkAlgPoly1Shift : Nat → List Int → List Int
 def vkAlgPoly1Lc (p : List Int) : Int :=
   p.getLastD 0
 
+/-- Exact positive integer content `gcd(|c_0|, ..., |c_d|)` of an integer polynomial (`0` iff all
+coefficients are zero). -/
+def vkAlgPoly1Content (cs : List Int) : Nat :=
+  cs.foldl (fun g c => Nat.gcd g c.natAbs) 0
+
+/-- Exact sign-preserving primitive part of an integer polynomial (normalized, `[]` iff zero). -/
+def vkAlgPoly1PrimPart (cs : List Int) : List Int :=
+  let g := vkAlgPoly1Content cs
+  if g = 0 then []
+  else vkAlgPoly1Norm (cs.map fun c => c / (g : Int))
+
+/-- Exact polynomial equality in `ℤ[x]` (up to trailing zero padding). -/
+def vkAlgPoly1Eq (p q : List Int) : Prop :=
+  vkAlgPoly1Norm p = vkAlgPoly1Norm q
+
+/-- Exact polynomial divisibility in `ℚ[x]` (`∃ c ≠ 0, Q ∈ ℤ[x], c * P = Q * D` in `ℤ[x]`). -/
+def vkAlgPoly1DividesQ (d p : List Int) : Prop :=
+  ∃ (c : Int) (q : List Int), c ≠ 0 ∧
+    vkAlgPoly1Eq (vkAlgPoly1Scale c p) (vkAlgPoly1Mul q d)
+
+/-- Exact GCD predicate in `ℚ[x]`: `g` divides both `a` and `b` and satisfies the Bézout identity
+`c * g = u * a + v * b` (`c ≠ 0`) in `ℤ[x]`. -/
+def vkAlgPoly1IsGcdQ (a b g : List Int) : Prop :=
+  vkAlgPoly1DividesQ g a ∧ vkAlgPoly1DividesQ g b ∧
+  ∃ (c : Int) (u v : List Int), c ≠ 0 ∧
+    vkAlgPoly1Eq (vkAlgPoly1Scale c g)
+      (vkAlgPoly1Add (vkAlgPoly1Mul u a) (vkAlgPoly1Mul v b))
+
+/-- Exact square-free decomposition predicate: `sf` is a primitive `ℤ[x]` divisor of `prim(p)`
+with identical `CReal` roots, every real root simple (`sf'(r) ≠ 0`), and `norm p = [] ↔ sf = []`. -/
+def vkAlgPoly1IsSquarefreeOf (p sf : List Int) : Prop :=
+  (vkAlgPoly1Norm p = [] ↔ sf = []) ∧
+  (sf ≠ [] → vkAlgPoly1Content sf = 1) ∧
+  (∃ g : List Int, vkAlgPoly1Eq (vkAlgPoly1Mul g sf) (vkAlgPoly1PrimPart p)) ∧
+  (∀ r : CReal, vkAlgEvalPoly1Real sf r = (0 : CReal) ↔ vkAlgEvalPoly1Real p r = (0 : CReal)) ∧
+  (sf ≠ [] → ∀ r : CReal, vkAlgEvalPoly1Real sf r = (0 : CReal) →
+    vkAlgEvalPoly1Real (vkAlgPoly1Deriv sf) r ≠ (0 : CReal))
+
+/-- Exact distinct real-root count of `p` in half-open `(a, b]` over `CReal` (`0` if `p ≡ 0`). -/
+def vkAlgRealRootsIn (p : List Int) (a b : CReal) (cnt : Nat) : Prop :=
+  (vkAlgPoly1Norm p = [] → cnt = 0) ∧
+  (vkAlgPoly1Norm p ≠ [] →
+    ∃ rs : List CReal,
+      List.Pairwise (· < ·) rs ∧ rs.length = cnt ∧
+      ∀ r : CReal, r ∈ rs ↔ a < r ∧ r ≤ b ∧ vkAlgEvalPoly1Real p r = (0 : CReal))
+
+/-- Exact distinct real-root count of `p` over all of `CReal` (`0` if `p ≡ 0`). -/
+def vkAlgRealRootsAll (p : List Int) (cnt : Nat) : Prop :=
+  (vkAlgPoly1Norm p = [] → cnt = 0) ∧
+  (vkAlgPoly1Norm p ≠ [] →
+    ∃ rs : List CReal,
+      List.Pairwise (· < ·) rs ∧ rs.length = cnt ∧
+      ∀ r : CReal, r ∈ rs ↔ vkAlgEvalPoly1Real p r = (0 : CReal))
+
+/-- One monic polynomial synthetic division step (`rem - qk * x^k * b`). -/
+def vkAlgPoly1MonicSub (rem b : List Int) (k : Nat) (qk : Int) : List Int :=
+  vkAlgPoly1Sub rem (vkAlgPoly1Scale qk (vkAlgPoly1Shift k b))
+
+/-- Exact monic polynomial quotient `A / B` in `ℤ[x]` (structural fuel recursion). -/
+def vkAlgPoly1MonicDivAux (b : List Int) (blen : Nat) : Nat → List Int → List Int → List Int
+  | 0, _, qAcc => vkAlgPoly1Norm qAcc
+  | fuel + 1, rem, qAcc =>
+    let k := fuel
+    let qk := rem.getD (k + blen - 1) 0
+    let rem' := vkAlgPoly1MonicSub rem b k qk
+    vkAlgPoly1MonicDivAux b blen fuel rem' (qk :: qAcc)
+
+/-- Exact monic polynomial quotient `A / B` in `ℤ[x]` (`[]` if `A` shorter than `B`). -/
+def vkAlgPoly1MonicDiv (a b : List Int) : List Int :=
+  let an := vkAlgPoly1Norm a
+  let bn := vkAlgPoly1Norm b
+  if bn.length = 0 || an.length < bn.length then []
+  else vkAlgPoly1MonicDivAux bn bn.length (an.length - bn.length + 1) an []
+
 /-- Polynomial divisibility in `CReal[x]` (witnessed by integer quotient + nonzero scale):
 `∃ c ≠ 0, Q, ∀ x, c * P(x) = Q(x) * D(x)`. -/
 def vkAlgPoly1DividesReal (d p : List Int) : Prop :=
@@ -378,6 +452,18 @@ def vkAlgRefineStep (poly : List Int) (lo hi : VkAlgRat) : VkAlgRat × VkAlgRat 
     else
       let slo := vkAlgIntSign (vkAlgEvalPoly1Hom poly lo.num lo.den)
       if sm = slo then (mid, hi) else (lo, mid)
+
+/-- Exact real-value postcondition of one midpoint bisection step `bisect_rat_step` with sign
+hint `slo` (`mid = (lo + hi) / 2`, `sm = sgn(p(mid))`). -/
+def vkAlgBisectStepVal (p : List Int) (lo hi : VkAlgRat) (slo : Int)
+    (lo' hi' : VkAlgRat) : Prop :=
+  let loR := vkAlgRatToReal lo
+  let hiR := vkAlgRatToReal hi
+  let midR := (loR + hiR) / (2 : CReal)
+  let sm := vkAlgRealSign (vkAlgEvalPoly1Real p midR)
+  (sm = 0 → vkAlgRatToReal lo' = midR ∧ vkAlgRatToReal hi' = midR) ∧
+  (sm ≠ 0 → sm = slo → vkAlgRatToReal lo' = midR ∧ vkAlgRatToReal hi' = hiR) ∧
+  (sm ≠ 0 → sm ≠ slo → vkAlgRatToReal lo' = loR ∧ vkAlgRatToReal hi' = midR)
 
 /-! ## 4. Exact Bivariate Polynomials `ℤ[u, v]`, Sylvester Determinant, & Curves -/
 
@@ -463,6 +549,89 @@ def vkAlgBranchOn (f : VkAlgPoly2) (u0 u1 : CReal) (v : CReal → CReal) : Prop 
       ∀ y : CReal, (h a < y ∧ y < h b) ∨ (h b < y ∧ y < h a) →
         ∃ c : CReal, a < c ∧ c < b ∧ h c = y)
 
+/-- Decode a flat `v`-major `BrepVkAlgPoly2` coefficient grid `(lenU, lenV, strideU)` in `limbs`
+into a `VkAlgPoly2` (`List (List Int)` of shape `lenV × lenU`). -/
+def vkAlgGridToPoly2 (limbs : List Nat) (lenU lenV strideU : Nat)
+    (grid : List VkAlgNumModel) : VkAlgPoly2 :=
+  (List.range lenV).map fun j =>
+    (List.range lenU).map fun i =>
+      vkAlgNumVal limbs (grid.getD (j * strideU + i) default)
+
+/-- Exact polynomial equality in `ℤ[u, v]` (every monomial `(j, i)` coefficient matches). -/
+def vkAlgPoly2Eq (f g : VkAlgPoly2) : Prop :=
+  ∀ j i, (f.getD j []).getD i 0 = (g.getD j []).getD i 0
+
+/-- Trim trailing all-zero `v`-rows from a bivariate polynomial `VkAlgPoly2`. -/
+def vkAlgPoly2TrimV (f : VkAlgPoly2) : VkAlgPoly2 :=
+  (f.reverse.dropWhile fun row => (vkAlgPoly1Norm row).isEmpty).reverse
+
+/-- Exact `v`-squarefree predicate for `F(u, v) ∈ ℤ[u, v]`: either `len_v ≤ 2` (linear or constant
+in `v`) or `∂F/∂v` is nonzero and `Res_v(F, ∂F/∂v)(u)` is not identically zero over `CReal`. -/
+def vkAlgPoly2IsVSqfree (f : VkAlgPoly2) : Prop :=
+  f.length ≤ 2 ∨
+  (0 < (vkAlgPoly2TrimV (vkAlgPoly2DerivV f)).length ∧
+   ∃ u : CReal,
+     vkAlgResultantReal f (vkAlgPoly2DerivV f) (f.length - 1)
+       ((vkAlgPoly2TrimV (vkAlgPoly2DerivV f)).length - 1) u ≠ (0 : CReal))
+
+/-- Exact `v`-squarefree postcondition of `brep_vkalg_poly2_v_squarefree` covering all branches:
+empty `→` empty, already `v`-squarefree `→` exact copy of `f`, repeated `v`-factor `→` certified
+`v`-squarefree `sf` matching `f`'s exact `CReal` fiber roots on `degH + 1` consecutive integer
+fibers `x0 .. x0 + degH`. -/
+def vkAlgPoly2VSqfreeRel (f sf : VkAlgPoly2) (lu lv lu' lv' : Nat) : Prop :=
+  ((lu = 0 ∨ lv = 0) → lu' = 0 ∧ lv' = 0) ∧
+  (0 < lu → 0 < lv → vkAlgPoly2IsVSqfree f →
+    lu' = lu ∧ lv' = lv ∧ vkAlgPoly2Eq sf f) ∧
+  (0 < lu → 0 < lv → ¬ vkAlgPoly2IsVSqfree f →
+    2 ≤ lv' ∧ lv' ≤ vkAlgMaxBivLen ∧
+    0 < (vkAlgPoly2TrimV (vkAlgPoly2DerivV sf)).length ∧
+    (∃ u : CReal,
+      vkAlgResultantReal sf (vkAlgPoly2DerivV sf) (lv' - 1)
+        ((vkAlgPoly2TrimV (vkAlgPoly2DerivV sf)).length - 1) u ≠ (0 : CReal)) ∧
+    ∃ (x0 degH : Nat) (ucont : List Int),
+      degH = (vkAlgPoly2LcV f).length - 1 + (lu - 1) ∧
+      vkAlgPoly1Norm ucont ≠ [] ∧
+      ∀ k, k ≤ degH →
+        let uM : CReal := CReal.ofRat (((x0 + k : Nat) : Int) : Rat)
+        vkAlgEvalPoly1Real (vkAlgPoly2LcV f) uM ≠ (0 : CReal) ∧
+        vkAlgEvalPoly1Real ucont uM ≠ (0 : CReal) ∧
+        (∀ v : CReal, vkAlgEvalPoly2Real sf uM v = (0 : CReal) ↔
+          vkAlgEvalPoly2Real f uM v = (0 : CReal)) ∧
+        (∀ v : CReal, vkAlgEvalPoly2Real sf uM v = (0 : CReal) →
+          vkAlgEvalPoly2Real (vkAlgPoly2DerivV sf) uM v ≠ (0 : CReal)))
+
+/-- Exact `CReal` fiber-side root-exclusion predicate for `check_fiber_side` (`sideMode ∈ 0..3`). -/
+def vkAlgFiberSideOk (pv : List Int) (vCut : CReal) (sideMode : Nat) : Prop :=
+  if sideMode = 0 then ∀ v : CReal, vkAlgEvalPoly1Real pv v = (0 : CReal) → vCut < v
+  else if sideMode = 1 then ∀ v : CReal, vkAlgEvalPoly1Real pv v = (0 : CReal) → vCut ≤ v
+  else if sideMode = 2 then ∀ v : CReal, vkAlgEvalPoly1Real pv v = (0 : CReal) → v < vCut
+  else ∀ v : CReal, vkAlgEvalPoly1Real pv v = (0 : CReal) → v ≤ vCut
+
+/-- Exact `CReal` half-space containment soundness predicate (matches
+`vkAlg_cert_curve_in_halfspace_sound`): every continuous real branch `v : [u0, u1] → CReal` of
+`F(u, v) = 0` satisfies `A*u + B*v(u) + C ≥ 0` on `[u0, u1]` and `> 0` on `(u0, u1)`. -/
+def vkAlgCurveInHalfspaceSound (f : VkAlgPoly2) (a b c : Int) (u0 u1 : CReal) : Prop :=
+  ∀ v : CReal → CReal,
+    (∀ u : CReal, u0 ≤ u → u ≤ u1 → vkAlgEvalPoly2Real f u (v u) = (0 : CReal)) →
+    (∀ x y : CReal, u0 ≤ x → x < y → y ≤ u1 →
+      let h : CReal → CReal := fun u =>
+        CReal.ofRat (a : Rat) * u + CReal.ofRat (b : Rat) * v u + CReal.ofRat (c : Rat)
+      (h x < (0 : CReal) ∧ (0 : CReal) < h y) ∨ ((0 : CReal) < h x ∧ h y < (0 : CReal)) →
+      ∃ z : CReal, x < z ∧ z < y ∧ h z = (0 : CReal)) →
+    (∀ u : CReal, u0 < u → u < u1 →
+      (0 : CReal) < CReal.ofRat (a : Rat) * u +
+        CReal.ofRat (b : Rat) * v u + CReal.ofRat (c : Rat)) ∧
+    (∀ u : CReal, u0 ≤ u → u ≤ u1 →
+      (0 : CReal) ≤ CReal.ofRat (a : Rat) * u +
+        CReal.ofRat (b : Rat) * v u + CReal.ofRat (c : Rat))
+
+/-- Exact `CReal` algebraic curve disjointness predicate (matches
+`vkAlg_alg_curves_disjoint_sound`): `F(u, v) = 0` and `G(u, v) = 0` share ZERO real points
+`(u, v) ∈ (uL, uR) × CReal`. -/
+def vkAlgCurvesDisjointOn (f g : VkAlgPoly2) (uL uR : CReal) : Prop :=
+  ∀ u v : CReal, uL < u → u < uR →
+    ¬ (vkAlgEvalPoly2Real f u v = (0 : CReal) ∧ vkAlgEvalPoly2Real g u v = (0 : CReal))
+
 /-! ## 5. Exact Chebyshev / Cyclotomic `Q(cos 2π/n)` Polynomials & `SO(2)` Rotations -/
 
 /-- Structural pair `(T_k, T_{k+1})` for Chebyshev polynomials of the first kind in `ℤ[x]`. -/
@@ -512,6 +681,80 @@ noncomputable def vkAlgRot2Det (c s : CReal) : CReal := c * c - (-s) * s
 noncomputable def vkAlgRot2Ortho (c s : CReal) : Prop :=
   c * c + s * s = (1 : CReal) ∧ c * (-s) + s * c = (0 : CReal) ∧
   (-s) * c + c * s = (0 : CReal) ∧ (-s) * (-s) + c * c = (1 : CReal)
+
+/-- Build `(d, Ψ_d)` table for all `3 ≤ d ≤ bound` with `d ∣ n` via structural recursion. -/
+def vkAlgCycloDivTable (n : Nat) : Nat → List (Nat × List Int)
+  | 0 => []
+  | bound + 1 =>
+    let prev := vkAlgCycloDivTable n bound
+    let d := bound + 1
+    if 3 ≤ d ∧ n % d = 0 then
+      let psiD := prev.foldl
+        (fun acc pair => if d % pair.1 = 0 then vkAlgPoly1MonicDiv acc pair.2 else acc)
+        (vkAlgCycloRawPoly d)
+      prev ++ [(d, psiD)]
+    else prev
+
+/-- Exact minimal polynomial `Ψ_n(x) ∈ ℤ[x]` of `2 cos(2π/n)` for `n ≥ 3` (`[]` for `n < 3`). -/
+def vkAlgCycloMinPoly (n : Nat) : List Int :=
+  if n < 3 then []
+  else ((vkAlgCycloDivTable n n).getLastD (0, [])).2
+
+/-- Exact mathematical postcondition of `brep_vkalg_bisect_sqrt_bound`: `r ∈ [0, 1]` and
+for `t ∈ [0, 1]`, `wantUpper = 0` gives `r^2 ≤ t ≤ (r + 2^-16)^2`, while `wantUpper ≠ 0` gives
+`t ≤ r^2` and `(r ≤ 2^-16 ∨ (r - 2^-16)^2 ≤ t)`. -/
+def vkAlgSqrtBoundOk (t r : CReal) (wantUpper : Nat) : Prop :=
+  (0 : CReal) ≤ r ∧ r ≤ (1 : CReal) ∧
+  ((0 : CReal) ≤ t → t ≤ (1 : CReal) →
+    (wantUpper = 0 → r * r ≤ t ∧
+      t ≤ (r + (1 : CReal) / vkAlgRealPow (2 : CReal) 16) *
+          (r + (1 : CReal) / vkAlgRealPow (2 : CReal) 16)) ∧
+    (wantUpper ≠ 0 → t ≤ r * r ∧
+      (r ≤ (1 : CReal) / vkAlgRealPow (2 : CReal) 16 ∨
+       (r - (1 : CReal) / vkAlgRealPow (2 : CReal) 16) *
+       (r - (1 : CReal) / vkAlgRealPow (2 : CReal) 16) ≤ t)))
+
+/-- Exact bracket postcondition of `brep_vkalg_cyclo_bracket_frame` on polynomial `psi`:
+brackets the largest real root `α ∈ (-2, 2]` of `psi` into `[2*cLo, 2*cHi]` of width `≤ 2^-18`
+and bounds `√(1 - c^2)` in `[sLo, sHi] ⊆ [0, 1]`. -/
+def vkAlgCycloBracketOk (psi : List Int) (cLo cHi sLo sHi : VkAlgRat) : Prop :=
+  let cLoR := vkAlgRatToReal cLo
+  let cHiR := vkAlgRatToReal cHi
+  let sLoR := vkAlgRatToReal sLo
+  let sHiR := vkAlgRatToReal sHi
+  (-(1 : CReal)) ≤ cLoR ∧ cLoR ≤ cHiR ∧ cHiR ≤ (1 : CReal) ∧
+  cHiR - cLoR ≤ (1 : CReal) / vkAlgRealPow (2 : CReal) 19 ∧
+  (0 : CReal) ≤ sLoR ∧ sLoR ≤ sHiR ∧ sHiR ≤ (1 : CReal) ∧
+  (∀ c s : CReal, c * c + s * s = (1 : CReal) → (0 : CReal) ≤ s →
+    cLoR ≤ c → c ≤ cHiR → sLoR ≤ s ∧ s ≤ sHiR) ∧
+  (vkAlgPoly1Norm psi ≠ [] →
+    ∀ α : CReal, -(2 : CReal) < α → α ≤ (2 : CReal) →
+      vkAlgEvalPoly1Real psi α = (0 : CReal) →
+      (∀ r : CReal, α < r → r ≤ (2 : CReal) → vkAlgEvalPoly1Real psi r ≠ (0 : CReal)) →
+      (2 : CReal) * cLoR ≤ α ∧ α ≤ (2 : CReal) * cHiR ∧
+      ∀ r : CReal, (2 : CReal) * cHiR < r → r ≤ (2 : CReal) →
+        vkAlgEvalPoly1Real psi r ≠ (0 : CReal))
+
+/-- Exact `CReal` soundness of a `BrepVkAlgCycloFrame` for `3 ≤ n ≤ 32`:
+exact minimal polynomial `Ψ_n(x) = vkAlgCycloMinPoly n` plus conjugate-free isolating bracket
+`[cLo, cHi]` for `c = cos(2π/n)` and `[sLo, sHi]` for `s = sin(2π/n) > 0` satisfying exact
+primitive `n`-th rotation `vkAlgRotStep c s n = (1, 0)` and `SO(2)` orthogonality! -/
+def vkAlgCycloCosFrameOk (n : Nat) (psi : List Int) (cLo cHi sLo sHi : VkAlgRat) : Prop :=
+  psi = vkAlgCycloMinPoly n ∧
+  vkAlgCycloBracketOk psi cLo cHi sLo sHi ∧
+  ∃ c s : CReal,
+    c * c + s * s = (1 : CReal) ∧ (0 : CReal) < s ∧
+    vkAlgRot2Det c s = (1 : CReal) ∧ vkAlgRot2Ortho c s ∧
+    vkAlgRotStep c s n = ((1 : CReal), (0 : CReal)) ∧
+    (∀ k, 1 ≤ k → k < n → vkAlgRotStep c s k ≠ ((1 : CReal), (0 : CReal))) ∧
+    vkAlgEvalPoly1Real psi ((2 : CReal) * c) = (0 : CReal) ∧
+    (∀ r : CReal, (2 : CReal) * vkAlgRatToReal cLo ≤ r →
+      r ≤ (2 : CReal) * vkAlgRatToReal cHi →
+      vkAlgEvalPoly1Real psi r = (0 : CReal) → r = (2 : CReal) * c) ∧
+    (∀ r : CReal, (2 : CReal) * c < r → r ≤ (2 : CReal) →
+      vkAlgEvalPoly1Real psi r ≠ (0 : CReal)) ∧
+    vkAlgRatToReal cLo ≤ c ∧ c ≤ vkAlgRatToReal cHi ∧
+    vkAlgRatToReal sLo ≤ s ∧ s ≤ vkAlgRatToReal sHi
 
 /-! ## 6. LP64 Struct Models for `VkPoly1`, `VkPoly2`, `VkAlgReal`, `VkCycloFrame` -/
 

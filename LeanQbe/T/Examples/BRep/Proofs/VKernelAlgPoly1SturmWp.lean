@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgWpBase
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgGcdBallWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgRatPolyWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgBufHelpers
+import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgPolyMath
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
@@ -220,6 +221,176 @@ private theorem vk_st_flip_in_arena {st : VkAlgArenaState} {n : VkAlgNumModel} {
     exact ⟨hIn.1, vkAlgNumWf_mk hIn.2.1 hIn.2.2.1 hXLe (fun hz => by omega)
       hIn.2.2.2.2.2.1 hIn.2.2.2.2.2.2⟩
 
+private theorem vk_st_norm_of_buf {st : VkAlgArenaState} {cs : List VkAlgNumModel}
+    (hIn : ∀ n ∈ cs, VkAlgNumInArena st n)
+    (hNorm : ∀ hp : 0 < cs.length, 0 < (cs[cs.length - 1]'(by omega)).len) :
+    vkAlgPoly1Norm (cs.map (vkAlgNumVal st.limbs)) = cs.map (vkAlgNumVal st.limbs) := by
+  by_cases h0 : cs.length = 0
+  · have hnil := List.eq_nil_of_length_eq_zero h0; subst hnil; rfl
+  · have hPos : 0 < cs.length := by omega
+    have hTop := hNorm hPos
+    have hNe : (cs.map (vkAlgNumVal st.limbs)).getD
+        ((cs.map (vkAlgNumVal st.limbs)).length - 1) 0 ≠ 0 := by
+      rw [List.length_map, List.getD_eq_getElem?_getD,
+        List.getElem?_eq_getElem (by simp; omega), Option.getD_some, List.getElem_map]
+      intro hz
+      have hmem : cs[cs.length - 1]'(by omega) ∈ cs := List.getElem_mem (by omega)
+      have := (vkAlgNumVal_eq_zero_iff (hIn _ hmem).2).mp hz; omega
+    have htake := vkAlgPoly1Norm_take_trailing (p := cs.map (vkAlgNumVal st.limbs))
+      (dlen := (cs.map (vkAlgNumVal st.limbs)).length) (Nat.le_refl _) (Or.inr hNe)
+      (fun _ h1 h2 => by omega)
+    rw [List.take_length] at htake; exact htake.symm
+
+private theorem vk_st_flip_num_val {st : VkAlgArenaState} {n : VkAlgNumModel} {flip : BitVec 64}
+    (hIn : VkAlgNumInArena st n) (hFlip : flip = 0#64 ∨ flip = 1#64) :
+    vkAlgNumVal st.limbs
+      ⟨n.off, n.len, if n.len = 0 then 0 else (BitVec.ofNat 64 n.neg ^^^ flip).toNat, 0⟩ =
+      (if flip = 1#64 then -1 else 1) * vkAlgNumVal st.limbs n := by
+  have hNegLe := hIn.2.2.2.1; have hZeroNeg := hIn.2.2.2.2.1
+  by_cases h0 : n.len = 0
+  · have hz := (vkAlgNumVal_eq_zero_iff hIn.2).mpr h0
+    rw [hz, Int.mul_zero]
+    simp only [h0, ↓reduceIte]; unfold vkAlgNumVal vkAlgNumSlice; simp [vkAlgLimbsVal]
+  · simp only [h0, ↓reduceIte]
+    unfold vkAlgNumVal vkAlgNumSlice
+    rcases Nat.le_one_iff_eq_zero_or_eq_one.mp hNegLe with hn0 | hn1 <;>
+      rcases hFlip with rfl | rfl <;> simp [*]
+
+private theorem vk_st_scale_neg1_content (cs : List Int) :
+    vkAlgPoly1Content (vkAlgPoly1Scale (-1) cs) = vkAlgPoly1Content cs := by
+  unfold vkAlgPoly1Content vkAlgPoly1Scale
+  have haux : ∀ (xs : List Int) (acc : Nat),
+      (xs.map fun c => (-1 : Int) * c).foldl (fun a c => Nat.gcd a c.natAbs) acc =
+        xs.foldl (fun a c => Nat.gcd a c.natAbs) acc := by
+    intro xs; induction xs with
+    | nil => intro acc; rfl
+    | cons x rest ih =>
+      intro acc; simp only [List.map_cons, List.foldl_cons]
+      have habs : ((-1 : Int) * x).natAbs = x.natAbs := by omega
+      rw [habs]; exact ih _
+  exact haux cs 0
+
+private theorem vk_st_lc_pos_of_neg0 {st : VkAlgArenaState} {cs : List VkAlgNumModel}
+    (hIn : ∀ n ∈ cs, VkAlgNumInArena st n)
+    (hNorm : ∀ hp : 0 < cs.length, 0 < (cs[cs.length - 1]'(by omega)).len)
+    (hPos : 0 < cs.length) :
+    let top := cs[cs.length - 1]'(by omega)
+    (top.neg = 1 → vkAlgPoly1Lc (cs.map (vkAlgNumVal st.limbs)) < 0) ∧
+    (top.neg = 0 → 0 < vkAlgPoly1Lc (cs.map (vkAlgNumVal st.limbs))) := by
+  intro top
+  have hne : cs.map (vkAlgNumVal st.limbs) ≠ [] := by
+    intro h0; have := congrArg List.length h0
+    simp only [List.length_map, List.length_nil] at this; omega
+  have hlc : vkAlgPoly1Lc (cs.map (vkAlgNumVal st.limbs)) = vkAlgNumVal st.limbs top := by
+    unfold vkAlgPoly1Lc
+    rw [List.getLastD_eq_getLast?, List.getLast?_eq_some_getLast hne, Option.getD_some,
+      List.getLast_eq_getElem]
+    simp only [List.length_map, List.getElem_map]; rfl
+  have hMag := vkAlgNumVal_mag_pos (hIn top (List.getElem_mem (by omega))).2 (hNorm hPos)
+  rw [hlc]; unfold vkAlgNumVal
+  exact ⟨fun h1 => by simp [h1]; omega, fun h0 => by simp [h0]; omega⟩
+
+private theorem vk_st_gcd_finish {st stL : VkAlgArenaState} {pa pb : VkAlgPoly1Model}
+    {paL done : List VkAlgNumModel} {flip : BitVec 64}
+    (hFlip : flip = 0#64 ∨ flip = 1#64)
+    (hInv : VkAlgPrsIdealInv (pa.toIntList st.limbs) (pb.toIntList st.limbs)
+      (paL.map (vkAlgNumVal stL.limbs)) [])
+    (hCont : paL ≠ [] → vkAlgPoly1Content (paL.map (vkAlgNumVal stL.limbs)) = 1)
+    (hLcFlip : paL ≠ [] →
+      (flip = 1#64 → vkAlgPoly1Lc (paL.map (vkAlgNumVal stL.limbs)) < 0) ∧
+      (flip = 0#64 → 0 < vkAlgPoly1Lc (paL.map (vkAlgNumVal stL.limbs))))
+    (hDoneVal : done.map (vkAlgNumVal stL.limbs) =
+      vkAlgPoly1Scale (if flip = 1#64 then -1 else 1) (paL.map (vkAlgNumVal stL.limbs)))
+    (hDoneLen : done.length = paL.length) :
+    vkAlgPoly1IsGcdQ (pa.toIntList st.limbs) (pb.toIntList st.limbs)
+      (done.map (vkAlgNumVal stL.limbs)) ∧
+    (done ≠ [] → vkAlgPoly1Content (done.map (vkAlgNumVal stL.limbs)) = 1 ∧
+      0 < vkAlgPoly1Lc (done.map (vkAlgNumVal stL.limbs))) := by
+  let fInt : Int := if flip = 1#64 then -1 else 1
+  have hfOr : fInt = 1 ∨ fInt = -1 := by rcases hFlip with rfl | rfl <;> simp [fInt]
+  have hGcd := vkAlgPrsIdealInv_finish (g := done.map (vkAlgNumVal stL.limbs)) hInv hfOr
+    (by rw [hDoneVal]; exact vkAlgPoly1Eq_refl _)
+  refine ⟨hGcd, fun hne => ?_⟩
+  have hPaNe : paL ≠ [] := fun h0 => hne (List.eq_nil_of_length_eq_zero (by rw [hDoneLen, h0]; rfl))
+  have hPaMapNe : paL.map (vkAlgNumVal stL.limbs) ≠ [] := by simp [hPaNe]
+  rcases hFlip with rfl | rfl
+  · have hEq : done.map (vkAlgNumVal stL.limbs) = paL.map (vkAlgNumVal stL.limbs) := by
+      rw [hDoneVal]; unfold vkAlgPoly1Scale; simp
+    rw [hEq]; exact ⟨hCont hPaNe, (hLcFlip hPaNe).2 rfl⟩
+  · have hEq : done.map (vkAlgNumVal stL.limbs) =
+        vkAlgPoly1Scale (-1) (paL.map (vkAlgNumVal stL.limbs)) := by simpa using hDoneVal
+    rw [hEq, vk_st_scale_neg1_content]
+    refine ⟨hCont hPaNe, ?_⟩
+    have hlt := (hLcFlip hPaNe).1 rfl
+    have hSNe : vkAlgPoly1Scale (-1) (paL.map (vkAlgNumVal stL.limbs)) ≠ [] := by
+      unfold vkAlgPoly1Scale; simp [hPaNe]
+    unfold vkAlgPoly1Lc at hlt ⊢
+    rw [List.getLastD_eq_getLast?, List.getLast?_eq_some_getLast hSNe, Option.getD_some,
+      List.getLast_eq_getElem]
+    rw [List.getLastD_eq_getLast?, List.getLast?_eq_some_getLast hPaMapNe, Option.getD_some,
+      List.getLast_eq_getElem] at hlt
+    simp only [vkAlgPoly1Scale, List.length_map, List.getElem_map] at hlt ⊢
+    omega
+
+private theorem vk_st_copy_val_snoc {st : VkAlgArenaState} {src done : List VkAlgNumModel}
+    {j : BitVec 64} (hJLt : j.toNat < src.length) (hJ1 : (j + 1).toNat = j.toNat + 1)
+    (hPrev : done.map (vkAlgNumVal st.limbs) = (src.take j.toNat).map (vkAlgNumVal st.limbs)) :
+    (done ++ [{ src[j.toNat]'hJLt with pad := 0 }]).map (vkAlgNumVal st.limbs) =
+      (src.take (j + 1).toNat).map (vkAlgNumVal st.limbs) := by
+  rw [List.map_append, List.map_singleton, hPrev, hJ1, vkAlgNumVal_zeroPad,
+    List.take_succ_eq_append_getElem hJLt, List.map_append, List.map_singleton]
+
+private theorem vk_st_flip_val_snoc {stL : VkAlgArenaState} {paL done : List VkAlgNumModel}
+    {k flip : BitVec 64} (hKLt : k.toNat < paL.length) (hK1 : (k + 1).toNat = k.toNat + 1)
+    (hFlip : flip = 0#64 ∨ flip = 1#64) (hPaLIn : ∀ n ∈ paL, VkAlgNumInArena stL n)
+    (hPrev : done.map (vkAlgNumVal stL.limbs) =
+      vkAlgPoly1Scale (if flip = 1#64 then -1 else 1)
+        ((paL.take k.toNat).map (vkAlgNumVal stL.limbs))) :
+    let src := paL[k.toNat]'hKLt
+    let negN := if src.len = 0 then 0 else (BitVec.ofNat 64 src.neg ^^^ flip).toNat
+    (done ++ [({ off := src.off, len := src.len, neg := negN, pad := 0 } : VkAlgNumModel)]).map
+        (vkAlgNumVal stL.limbs) =
+      vkAlgPoly1Scale (if flip = 1#64 then -1 else 1)
+        ((paL.take (k + 1).toNat).map (vkAlgNumVal stL.limbs)) := by
+  intro src negN
+  rw [List.map_append, List.map_singleton, hPrev, hK1,
+    List.take_succ_eq_append_getElem hKLt, List.map_append, List.map_singleton]
+  unfold vkAlgPoly1Scale; rw [List.map_append, List.map_singleton]
+  congr 1; congr 1; exact vk_st_flip_num_val (hPaLIn src (List.getElem_mem hKLt)) hFlip
+
+private theorem vk_st_gcd_step_inv {st stL st3 st4 : VkAlgArenaState} {pa pb : VkAlgPoly1Model}
+    {paL pbL prL done pbN : List VkAlgNumModel} (hWf3 : st3.Wf) (hWf4 : st4.Wf)
+    (hExt34 : st3.Extends st4) (hDoneIn : ∀ n ∈ done, VkAlgNumInArena st3 n)
+    (hDoneFull : done.length = pbL.length)
+    (hDoneMap3 : done.map (vkAlgNumVal st3.limbs) = pbL.map (vkAlgNumVal stL.limbs))
+    (hPrsInv : VkAlgPrsIdealInv (pa.toIntList st.limbs) (pb.toIntList st.limbs)
+      (paL.map (vkAlgNumVal stL.limbs)) (pbL.map (vkAlgNumVal stL.limbs)))
+    (hPbCont : pbL ≠ [] → vkAlgPoly1Content (pbL.map (vkAlgNumVal stL.limbs)) = 1)
+    (hRemId : ∃ (c : Int) (q : List Int), 0 < c ∧
+      vkAlgPoly1Eq (vkAlgPoly1Scale c (paL.map (vkAlgNumVal stL.limbs)))
+        (vkAlgPoly1Add (vkAlgPoly1Mul q (pbL.map (vkAlgNumVal stL.limbs)))
+          (prL.map (vkAlgNumVal st3.limbs))))
+    (hPbNVal : pbN.map (vkAlgNumVal st4.limbs) =
+      vkAlgPoly1PrimPart (prL.map (vkAlgNumVal st3.limbs))) :
+    VkAlgPrsIdealInv (pa.toIntList st.limbs) (pb.toIntList st.limbs)
+      (done.map (vkAlgNumVal st4.limbs)) (pbN.map (vkAlgNumVal st4.limbs)) ∧
+    (done ≠ [] → vkAlgPoly1Content (done.map (vkAlgNumVal st4.limbs)) = 1) ∧
+    (pbN ≠ [] → vkAlgPoly1Content (pbN.map (vkAlgNumVal st4.limbs)) = 1) := by
+  have hDoneMap4 : done.map (vkAlgNumVal st4.limbs) = pbL.map (vkAlgNumVal stL.limbs) := by
+    rw [vkAlgNumVal_map_extends hWf3 hWf4 hExt34 hDoneIn, hDoneMap3]
+  obtain ⟨cR, qR, hcR, hRemEq⟩ := hRemId
+  refine ⟨by rw [hDoneMap4, hPbNVal]; exact vkAlgPrsIdealInv_step hPrsInv hcR hRemEq,
+    fun hne => by
+      rw [hDoneMap4]
+      exact hPbCont (fun h0 => hne (List.eq_nil_of_length_eq_zero (by rw [hDoneFull, h0]; rfl))),
+    fun hne => by
+      rw [hPbNVal]; exact vkAlgPoly1PrimPart_content_one (by rw [← hPbNVal]; simp [hne])⟩
+
+private theorem vk_st_mul_comm_eq {a b c : List Int}
+    (h : vkAlgPoly1Eq (vkAlgPoly1Mul a b) c) : vkAlgPoly1Eq (vkAlgPoly1Mul b a) c := by
+  rw [vkAlgPoly1Eq_iff_evalReal] at h ⊢; intro x
+  rw [vkAlgEvalPoly1Real_mul, CReal.mul_comm, ← vkAlgEvalPoly1Real_mul]; exact h x
+
 private theorem vk_st_call_prim_part_ret {Γ : Env}
     (hPrim : Γ.Has "brep_vkalg_poly1_prim_part" brepVkAlgPoly1PrimPartSpec)
     {arenaPtr pPtr outPtr limbsPtr tmpPtr outCPtr : BitVec 64} {outCap : Nat}
@@ -235,6 +406,7 @@ private theorem vk_st_call_prim_part_ret {Γ : Env}
        VkAlgPoly1BufSlot outPtr outCPtr outCap ⋆ R) m' → Q (rc, ()) m')
     (hOk : ∀ (st' : VkAlgArenaState) (outCs : List VkAlgNumModel) (m' : Mem 64),
       st'.Wf → st.Extends st' →
+      outCs.map (vkAlgNumVal st'.limbs) = vkAlgPoly1PrimPart (poly.toIntList st.limbs) →
       (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 12 ⋆
        VkAlgPoly1BufAt outPtr outCPtr outCap st' outCs ⋆ R) m' →
       wp Γ Q X (kOk (1#64, ())) m') :
@@ -252,8 +424,8 @@ private theorem vk_st_call_prim_part_ret {Γ : Env}
       exact hErr rc st' m' hRc hNe hWf' hExt' (h1Err hNe)
     · ftactic =>
       have h1 : rc = 1#64 := by assumption
-      obtain ⟨outCs, hm'⟩ := h1Ok h1
-      rw [h1]; exact hOk st' outCs m' hWf' hExt' hm'
+      obtain ⟨outCs, hVal, hm'⟩ := h1Ok h1
+      rw [h1]; exact hOk st' outCs m' hWf' hExt' hVal hm'
 
 private theorem vk_st_call_prim_part_buf_ret {Γ : Env}
     (hPrim : Γ.Has "brep_vkalg_poly1_prim_part" brepVkAlgPoly1PrimPartSpec)
@@ -270,6 +442,7 @@ private theorem vk_st_call_prim_part_buf_ret {Γ : Env}
        VkAlgPoly1BufAt pPtr pCPtr pCap st' pCs ⋆ R) m' → Q (rc, ()) m')
     (hOk : ∀ (st' : VkAlgArenaState) (outCs : List VkAlgNumModel) (m' : Mem 64),
       st'.Wf → st.Extends st' →
+      outCs.map (vkAlgNumVal st'.limbs) = vkAlgPoly1PrimPart (pCs.map (vkAlgNumVal st.limbs)) →
       (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 12 ⋆
        VkAlgPoly1BufAt outPtr outCPtr outCap st' outCs ⋆
        VkAlgPoly1BufAt pPtr pCPtr pCap st' pCs ⋆ R) m' →
@@ -289,9 +462,9 @@ private theorem vk_st_call_prim_part_buf_ret {Γ : Env}
     have hm1 := vkAlg_sep_eq_to_pred hRest (fperm% hmE : (_ ⋆ Eq mRest) m')
     exact hErr rc st' m' hRc hNe hWf' hExt'
       (fperm% (vkAlgPoly1BufAt_extends hWf hWf' hExt' (fperm% hm1)))
-  · intro st' outCs m' hWf' hExt' hmOk
+  · intro st' outCs m' hWf' hExt' hVal hmOk
     have hm1 := vkAlg_sep_eq_to_pred hRest (fperm% hmOk : (_ ⋆ Eq mRest) m')
-    exact hOk st' outCs m' hWf' hExt'
+    exact hOk st' outCs m' hWf' hExt' hVal
       (fperm% (vkAlgPoly1BufAt_extends hWf hWf' hExt' (fperm% hm1)))
 
 private theorem vk_st_call_deriv_buf_ret {Γ : Env}
@@ -309,6 +482,7 @@ private theorem vk_st_call_deriv_buf_ret {Γ : Env}
        VkAlgPoly1BufAt pPtr pCPtr pCap st' pCs ⋆ R) m' → Q (rc, ()) m')
     (hOk : ∀ (st' : VkAlgArenaState) (outCs : List VkAlgNumModel) (m' : Mem 64),
       st'.Wf → st.Extends st' →
+      outCs.map (vkAlgNumVal st'.limbs) = vkAlgPoly1Deriv (pCs.map (vkAlgNumVal st.limbs)) →
       (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 12 ⋆
        VkAlgPoly1BufAt outPtr outCPtr outCap st' outCs ⋆
        VkAlgPoly1BufAt pPtr pCPtr pCap st' pCs ⋆ R) m' →
@@ -346,9 +520,9 @@ private theorem vk_st_call_deriv_buf_ret {Γ : Env}
           (fperm% (vkAlgPoly1BufAt_extends hWf hWf' hExt' (fperm% hm1)))
       · ftactic =>
         have h1 : rc = 1#64 := by assumption
-        obtain ⟨dp, _, hm'⟩ := h1Ok h1
+        obtain ⟨dp, hDVal, hm'⟩ := h1Ok h1
         have hm1 := vkAlg_sep_eq_to_pred hRest (fperm% hm' : (_ ⋆ Eq mRest) m')
-        rw [h1]; exact hOk st' dp m' hWf' hExt'
+        rw [h1]; exact hOk st' dp m' hWf' hExt' hDVal
           (fperm% (vkAlgPoly1BufAt_extends hWf hWf' hExt' (fperm% hm1)))
 
 private theorem vk_st_call_pseudo_rem_buf_ret {Γ : Env}
@@ -371,6 +545,10 @@ private theorem vk_st_call_pseudo_rem_buf_ret {Γ : Env}
       Q (rc, ()) m')
     (hOk : ∀ (st' : VkAlgArenaState) (outCs : List VkAlgNumModel) (m' : Mem 64),
       st'.Wf → st.Extends st' →
+      (∃ (c : Int) (q : List Int), 0 < c ∧
+        vkAlgPoly1Eq (vkAlgPoly1Scale c (aCs.map (vkAlgNumVal st.limbs)))
+          (vkAlgPoly1Add (vkAlgPoly1Mul q (bCs.map (vkAlgNumVal st.limbs)))
+            (outCs.map (vkAlgNumVal st'.limbs)))) →
       (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 12 ⋆
        VkAlgPoly1BufAt outPtr outCPtr outCap st' outCs ⋆ VkAlgWordSlots numsPtr (4 * 33) ⋆
        VkAlgPoly1BufAt aPtr aCPtr aCap st' aCs ⋆ VkAlgPoly1BufAt bPtr bCPtr bCap st' bCs ⋆ R) m' →
@@ -424,13 +602,13 @@ private theorem vk_st_call_pseudo_rem_buf_ret {Γ : Env}
         exact hErr rc st' m' hRc hNe hWf' hExt' (fperm% hm3)
       · ftactic =>
         have h1 : rc = 1#64 := by assumption
-        obtain ⟨outCs, _, hm'⟩ := h1Ok h1
+        obtain ⟨outCs, _, _, _, hRemId, hm'⟩ := h1Ok h1
         have hm1 := vkAlg_sep_eq_to_pred hRest (fperm% hm' : (_ ⋆ Eq mRest) m')
         have hm2 := vkAlgPoly1BufAt_extends hWf hWf' hExt'
           (fperm% hm1 : (VkAlgPoly1BufAt aPtr _ _ _ _ ⋆ _) m')
         have hm3 := vkAlgPoly1BufAt_extends hWf hWf' hExt'
           (fperm% hm2 : (VkAlgPoly1BufAt bPtr _ _ _ _ ⋆ _) m')
-        rw [h1]; exact hOk st' outCs m' hWf' hExt' (fperm% hm3)
+        rw [h1]; exact hOk st' outCs m' hWf' hExt' hRemId (fperm% hm3)
 
 private theorem vk_st_call_gcd_prs_buf_ret {Γ : Env}
     (hGcd : Γ.Has "brep_vkalg_poly1_gcd_prs" brepVkAlgPoly1GcdPrsSpec)
@@ -454,6 +632,8 @@ private theorem vk_st_call_gcd_prs_buf_ret {Γ : Env}
       Q (rc, ()) m')
     (hOk : ∀ (st' : VkAlgArenaState) (outCs : List VkAlgNumModel) (m' : Mem 64),
       st'.Wf → st.Extends st' →
+      vkAlgPoly1IsGcdQ (aCs.map (vkAlgNumVal st.limbs)) (bCs.map (vkAlgNumVal st.limbs))
+        (outCs.map (vkAlgNumVal st'.limbs)) →
       (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 12 ⋆
        VkAlgPoly1BufAt outPtr outCPtr outCap st' outCs ⋆
        VkAlgWordSlots numsPtr (4 * 165) ⋆ VkAlgWordSlots polysPtr (4 * 5) ⋆
@@ -509,13 +689,13 @@ private theorem vk_st_call_gcd_prs_buf_ret {Γ : Env}
         exact hErr rc st' m' hRc hNe hWf' hExt' (fperm% hm3)
       · ftactic =>
         have h1 : rc = 1#64 := by assumption
-        obtain ⟨outCs, hm'⟩ := h1Ok h1
+        obtain ⟨outCs, hGcdVal, _, hm'⟩ := h1Ok h1
         have hm1 := vkAlg_sep_eq_to_pred hRest (fperm% hm' : (_ ⋆ Eq mRest) m')
         have hm2 := vkAlgPoly1BufAt_extends hWf hWf' hExt'
           (fperm% hm1 : (VkAlgPoly1BufAt aPtr _ _ _ _ ⋆ _) m')
         have hm3 := vkAlgPoly1BufAt_extends hWf hWf' hExt'
           (fperm% hm2 : (VkAlgPoly1BufAt bPtr _ _ _ _ ⋆ _) m')
-        rw [h1]; exact hOk st' outCs m' hWf' hExt' (fperm% hm3)
+        rw [h1]; exact hOk st' outCs m' hWf' hExt' hGcdVal (fperm% hm3)
 
 private theorem vk_st_call_squarefree_ret {Γ : Env}
     (hSf : Γ.Has "brep_vkalg_poly1_squarefree" brepVkAlgPoly1SquarefreeSpec)
@@ -570,7 +750,7 @@ private theorem vk_st_call_squarefree_ret {Γ : Env}
         exact hErr rc st' m' hRc hNe hWf' hExt' (h1Err hNe)
       · ftactic =>
         have h1 : rc = 1#64 := by assumption
-        obtain ⟨outCs, hm'⟩ := h1Ok h1
+        obtain ⟨outCs, _, hm'⟩ := h1Ok h1
         rw [h1]; exact hOk st' outCs m' hWf' hExt' hm'
 
 private theorem vk_st_call_eval_rat_sgn_buf_ret {Γ : Env}
@@ -838,8 +1018,7 @@ public theorem brep_vkalg_poly1_gcd_prs_wp (Γ : Env)
     obtain ⟨or0, or1, or2, or3, hSr⟩ := vkAlgPoly1BufSlot_init4_steps (cap := 33) (by decide)
       (fperm% hSb : (VkAlgWordSlots (polysPtr + 128#64) 4 ⋆
         VkAlgWordSlots (numsPtr + 4224#64) (4 * 33) ⋆ _) _)
-    have hLdP0 := hSRo.2.2.2.2.2.2.2.2.2.2.1
-    have hLdN0 := hSRo.2.2.2.2.2.2.2.2.1
+    have hLdP0 := hSRo.2.2.2.2.2.2.2.2.2.2.1; have hLdN0 := hSRo.2.2.2.2.2.2.2.2.1
     have hLdN1 := (vkAlgScratchHdrRoAt_lift (fperm% hSa : (_ ⋆ Eq mR) _) hSRoR).2.2.2.2.2.2.2.2.1
     have hLdN2 := (vkAlgScratchHdrRoAt_lift (fperm% hSb : (_ ⋆ Eq mR) _) hSRoR).2.2.2.2.2.2.2.2.1
     have hSrHide : VkAlgHide _ := ⟨hSr⟩; clear hSp hSa hSb hSr hmHide0
@@ -868,7 +1047,7 @@ public theorem brep_vkalg_poly1_gcd_prs_wp (Γ : Env)
     · intro rc1 st1 m1 hRc1 hNe1 hWf1 hExt1 hmE
       exact hQ rc1 st1 m1 hRc1 hWf1 hExt1 (fun h => absurd h hNe1) (fun _ =>
         fperm% (vkAlg_sep_eq_to_pred hRm (fperm% (vk_gcd_close_3slots (fperm% hmE)))))
-    intro st1 pa0 m1 hWf1 hExt1 hm1; clear hSrHide
+    intro st1 pa0 m1 hWf1 hExt1 hPa0Val hm1; clear hSrHide
     have hm1Hide : VkAlgHide _ := ⟨hm1⟩; clear hm1
   fsteps_nogrp; ftactic =>
     obtain ⟨hPbIn1, _⟩ := vkAlgListNumInArena_extends hWf hWf1 hExt1 hPbIn
@@ -880,13 +1059,27 @@ public theorem brep_vkalg_poly1_gcd_prs_wp (Γ : Env)
         (fperm% hmE : (VkAlgPoly1BufAt (polysPtr + 64#64) _ _ _ _ ⋆ _) m2)
       exact hQ rc2 st2 m2 hRc2 hWf2 (vkAlgArenaExtends_trans hExt1 hExt2) (fun h => absurd h hNe2)
         (fun _ => fperm% (vkAlg_sep_eq_to_pred hRm (fperm% (vk_gcd_close_3slots (fperm% sA)))))
-    intro st2 pb0 m2 hWf2 hExt2 hm2; clear hm1Hide
+    intro st2 pb0 m2 hWf2 hExt2 hPb0Val hm2; clear hm1Hide
     have hm2Hide : VkAlgHide _ := ⟨hm2⟩; clear hm2
   fsteps_nogrp; ftactic =>
+    have hPa0In1 := (vk_st_poly1BufAt_ro
+      (fperm% hm2Hide.val : (VkAlgPoly1BufAt (polysPtr + 64#64) _ _ _ _ ⋆ _) m2)).2.2.1
+    have hPa0Ext := vkAlgNumVal_map_extends hWf1 hWf2 hExt2 hPa0In1
+    have hPbExt1 := vkAlgNumVal_map_extends hWf hWf1 hExt1 hPbIn
+    have hPb0Val0 :
+        pb0.map (vkAlgNumVal st2.limbs) = vkAlgPoly1PrimPart (pb.toIntList st.limbs) := by
+      unfold VkAlgPoly1Model.toIntList at hPb0Val ⊢; rw [hPbExt1] at hPb0Val; exact hPb0Val
+    have hPa0Val0 :
+        pa0.map (vkAlgNumVal st2.limbs) = vkAlgPoly1PrimPart (pa.toIntList st.limbs) := by
+      rw [hPa0Ext, hPa0Val]
     floop_inv
       (inv := fun (_rc, iter, ()) ml => iter.toNat ≤ 64 ∧
         ∃ (stL : VkAlgArenaState) (paL pbL : List VkAlgNumModel),
           stL.Wf ∧ st.Extends stL ∧
+          VkAlgPrsIdealInv (pa.toIntList st.limbs) (pb.toIntList st.limbs)
+            (paL.map (vkAlgNumVal stL.limbs)) (pbL.map (vkAlgNumVal stL.limbs)) ∧
+          (paL ≠ [] → vkAlgPoly1Content (paL.map (vkAlgNumVal stL.limbs)) = 1) ∧
+          (pbL ≠ [] → vkAlgPoly1Content (pbL.map (vkAlgNumVal stL.limbs)) = 1) ∧
           (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr stL 12 ⋆
            VkAlgPoly1BufSlot outPtr outCPtr outCap ⋆
            VkAlgPoly1BufAt (polysPtr + 64#64) (numsPtr + 2112#64) 33 stL paL ⋆
@@ -895,10 +1088,17 @@ public theorem brep_vkalg_poly1_gcd_prs_wp (Γ : Env)
            VkAlgWordSlots numsPtr (4 * 33) ⋆ VkAlgWordSlots (numsPtr + 1056#64) (4 * 33) ⋆
            VkAlgWordSlots polysPtr 8 ⋆ Eq mR) ml)
       (μ := fun (_, iter, ()) => 64 - iter.toNat)
-    · fjump; exact ⟨Nat.zero_le _, st2, pa0, pb0, hWf2, vkAlgArenaExtends_trans hExt1 hExt2,
+    · fjump
+      refine ⟨Nat.zero_le _, st2, pa0, pb0, hWf2, vkAlgArenaExtends_trans hExt1 hExt2,
+        by rw [hPa0Val0, hPb0Val0]; exact vkAlgPrsIdealInv_init _ _,
+        fun hne => by
+          rw [hPa0Val0]; exact vkAlgPoly1PrimPart_content_one (by rw [← hPa0Val0]; simp [hne]),
+        fun hne => by
+          rw [hPb0Val0]; exact vkAlgPoly1PrimPart_content_one (by rw [← hPb0Val0]; simp [hne]),
         fperm% (vkAlgPoly1BufAt_extends hWf1 hWf2 hExt2 (fperm% hm2Hide.val))⟩
-    rename_i ml ihL hItLe stL paL pbL hWfL hExtL hmL
-    have hmLHide : VkAlgHide _ := ⟨hmL⟩; clear hmL
+    rename_i ml ihL hItLe stL paL pbL hWfL hExtL hPrsInv hPaCont hPbCont hmL
+    have hmLHide : VkAlgHide _ := ⟨hmL⟩; have hPrsInvH : VkAlgHide _ := ⟨hPrsInv⟩
+    clear hmL hPrsInv
     obtain ⟨hPbLLe, _, hPbLIn, hPbLNorm, _, hLdPbLen, _, _⟩ := vk_st_poly1BufAt_ro
       (fperm% hmLHide.val : (VkAlgPoly1BufAt (polysPtr + 96#64) _ _ _ _ ⋆ _) ml)
     apply vkAlg_wp_load64 hLdPbLen
@@ -928,7 +1128,8 @@ public theorem brep_vkalg_poly1_gcd_prs_wp (Γ : Env)
           (fperm% sA : (VkAlgPoly1BufAt (polysPtr + 96#64) _ _ _ _ ⋆ _) m3)
         exact hQ rc3 st3 m3 hRc3 hWf3 (vkAlgArenaExtends_trans hExtL hExt3) (fun h => absurd h hNe3)
           (fun _ => fperm% (vkAlg_sep_eq_to_pred hRm (fperm% (vk_gcd_close_3slots (fperm% sB)))))
-      intro st3 prL m3 hWf3 hExt3 hm3; clear hmLHide
+      intro st3 prL m3 hWf3 hExt3 hRemId hm3; clear hmLHide
+      have hRemIdH : VkAlgHide _ := ⟨hRemId⟩; clear hRemId
       have sA := vkAlgPoly1BufAt_to_slot_sep
         (fperm% hm3 : (VkAlgPoly1BufAt (polysPtr + 64#64) _ _ _ _ ⋆ _) m3)
       obtain ⟨_, oldALen, aPad, _, _, hAOpen⟩ := vk_st_buf_slot_open
@@ -941,6 +1142,7 @@ public theorem brep_vkalg_poly1_gcd_prs_wp (Γ : Env)
           ∃ done : List VkAlgNumModel, done.length = j.toNat ∧
             (∀ k (hk : k < done.length) (hkb : k < pbL.length),
               (done[k]'hk).len = (pbL[k]'hkb).len) ∧
+            done.map (vkAlgNumVal st3.limbs) = (pbL.take j.toNat).map (vkAlgNumVal st3.limbs) ∧
             (∀ n ∈ done, VkAlgNumInArena st3 n) ∧
             (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st3 12 ⋆
              VkAlgPoly1BufSlot outPtr outCPtr outCap ⋆
@@ -953,9 +1155,10 @@ public theorem brep_vkalg_poly1_gcd_prs_wp (Γ : Env)
              VkAlgWordSlots numsPtr (4 * 33) ⋆ VkAlgWordSlots (numsPtr + 1056#64) (4 * 33) ⋆
              VkAlgWordSlots polysPtr 8 ⋆ Eq mR) mlJ)
         (μ := fun (j, ()) => pbL.length - j.toNat)
-      · fjump; exact ⟨Nat.zero_le _, [], rfl, fun _ h _ => by simp at h, fun _ h => by simp at h,
+      · fjump; exact ⟨Nat.zero_le _, [], rfl, fun _ h _ => by simp at h, rfl,
+          fun _ h => by simp at h,
           fperm% (vk_st_nil_buf (numsPtr + 2112#64) 33 (fperm% hAOpenHide.val))⟩
-      rename_i mlJ ihJ hJLe done hDoneLen hDoneLens hDoneIn hmJ
+      rename_i mlJ ihJ hJLe done hDoneLen hDoneLens hDoneVal hDoneIn hmJ
       have hmJHide : VkAlgHide _ := ⟨hmJ⟩; clear hmJ
       obtain ⟨_, _, _, _, hLdPbC, hLdPbLenJ, _, _⟩ := vk_st_poly1BufAt_ro
         (fperm% hmJHide.val : (VkAlgPoly1BufAt (polysPtr + 96#64) _ _ _ _ ⋆ _) mlJ)
@@ -990,12 +1193,15 @@ public theorem brep_vkalg_poly1_gcd_prs_wp (Γ : Env)
             VkAlgNumAt ((numsPtr + 2112#64) + BitVec.ofNat 64 (32 * done.length)) _ ⋆ _) m4)
         exact ⟨by rw [hJ1]; omega, done ++ [{ pbL[j.toNat]'hJLt with pad := 0 }],
           by rw [hJ1]; simp [hDoneLen], vk_st_snoc_lens hDoneLen hJLt rfl hDoneLens,
-          vk_st_snoc_in_arena hDoneIn
+          vk_st_copy_val_snoc hJLt hJ1 hDoneVal, vk_st_snoc_in_arena hDoneIn
             (vkAlgNumInArena_zeroPad (hPbIn3 (pbL[j.toNat]'hJLt) (List.getElem_mem hJLt))),
           by rw [List.length_append, List.length_singleton]; exact fperm% hSnoc⟩
     ftactic =>
       have hDoneFull : done.length = pbL.length := by
         have hM := Nat.mod_eq_of_lt (a := pbL.length) (b := 2 ^ 64) (by omega); omega
+      have hDoneMap3 : done.map (vkAlgNumVal st3.limbs) = pbL.map (vkAlgNumVal stL.limbs) := by
+        rw [hDoneVal, List.take_of_length_le (by omega),
+          vkAlgNumVal_map_extends hWfL hWf3 hExt3 hPbLIn]
       obtain ⟨okALen, hmAPack⟩ := vk_st_store_len_pack (by decide) (by omega) hDoneIn
         (fun hp => by
           rw [hDoneLens (done.length - 1) (by omega) (by omega)]
@@ -1018,7 +1224,7 @@ public theorem brep_vkalg_poly1_gcd_prs_wp (Γ : Env)
           (vkAlgArenaExtends_trans (vkAlgArenaExtends_trans hExtL hExt3) hExt4)
           (fun h => absurd h hNe4)
           (fun _ => fperm% (vkAlg_sep_eq_to_pred hRm (fperm% (vk_gcd_close_3slots (fperm% sR)))))
-      intro st4 pbN m4 hWf4 hExt4 hm4; clear sBHide
+      intro st4 pbN m4 hWf4 hExt4 hPbNVal hm4; clear sBHide
       have sR := vkAlgPoly1BufAt_to_slot_sep
         (fperm% hm4 : (VkAlgPoly1BufAt (polysPtr + 128#64) _ _ _ _ ⋆ _) m4)
       have hm4A := vkAlgPoly1BufAt_extends hWf3 hWf4 hExt4
@@ -1027,9 +1233,16 @@ public theorem brep_vkalg_poly1_gcd_prs_wp (Γ : Env)
     fsteps_nogrp
     · ftactic => rw [hIt1]; omega
     · ftactic =>
+      obtain ⟨hInv4, hC1, hC2⟩ := vk_st_gcd_step_inv hWf3 hWf4 hExt4 hDoneIn hDoneFull hDoneMap3
+        hPrsInvH.val hPbCont hRemIdH.val hPbNVal
       exact ⟨by rw [hIt1]; omega, st4, done, pbN, hWf4,
-        vkAlgArenaExtends_trans (vkAlgArenaExtends_trans hExtL hExt3) hExt4, fperm% hm4Hide.val⟩
+        vkAlgArenaExtends_trans (vkAlgArenaExtends_trans hExtL hExt3) hExt4,
+        hInv4, hC1, hC2, fperm% hm4Hide.val⟩
   ftactic =>
+    have hPbNil : pbL = [] := List.eq_nil_of_length_eq_zero (by
+      have hM := Nat.mod_eq_of_lt (a := pbL.length) (b := 2 ^ 64) (by omega)
+      have : (0 : BitVec 64).toNat = 0 := rfl; omega)
+    subst hPbNil
     obtain ⟨hPaLLe, _, hPaLIn, hPaLNorm, hLdPaC, hLdPaLen, hPaLArr, _⟩ := vk_st_poly1BufAt_ro
       (fperm% hmLHide.val : (VkAlgPoly1BufAt (polysPtr + 64#64) _ _ _ _ ⋆ _) ml)
     obtain ⟨hOutCapLe, oldOLen, oPad, hLdOC, hLdOCap, hmOOpen⟩ := vk_st_buf_slot_open
@@ -1052,8 +1265,10 @@ public theorem brep_vkalg_poly1_gcd_prs_wp (Γ : Env)
       have hM2 := Nat.mod_eq_of_lt (a := outCap) (b := 2 ^ 64) (by omega); omega
     clear hmLHide
     apply wp_join_group (ts := [i64]) (P := fun (flip, ()) mF =>
-      ml = mF ∧ (flip = 0#64 ∨ flip = 1#64))
-    · rintro _Jf ⟨flip, ⟨⟩⟩ mF ⟨rfl, hFlip⟩
+      ml = mF ∧ (flip = 0#64 ∨ flip = 1#64) ∧
+      (paL ≠ [] → (flip = 1#64 → vkAlgPoly1Lc (paL.map (vkAlgNumVal stL.limbs)) < 0) ∧
+        (flip = 0#64 → 0 < vkAlgPoly1Lc (paL.map (vkAlgNumVal stL.limbs)))))
+    · rintro _Jf ⟨flip, ⟨⟩⟩ mF ⟨rfl, hFlip, hLcFlip⟩
       sym =>
       fsteps_nogrp; ftactic =>
         floop_inv
@@ -1061,6 +1276,9 @@ public theorem brep_vkalg_poly1_gcd_prs_wp (Γ : Env)
             ∃ done : List VkAlgNumModel, done.length = k.toNat ∧
               (∀ idx (hi : idx < done.length) (hpa : idx < paL.length),
                 (done[idx]'hi).len = (paL[idx]'hpa).len) ∧
+              done.map (vkAlgNumVal stL.limbs) =
+                vkAlgPoly1Scale (if flip = 1#64 then -1 else 1)
+                  ((paL.take k.toNat).map (vkAlgNumVal stL.limbs)) ∧
               (∀ n ∈ done, VkAlgNumInArena stL n) ∧
               (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr stL 12 ⋆
                array64 outPtr [outCPtr, oldOLen, BitVec.ofNat 64 outCap, oPad] ⋆
@@ -1068,14 +1286,14 @@ public theorem brep_vkalg_poly1_gcd_prs_wp (Γ : Env)
                VkAlgWordSlots (outCPtr + BitVec.ofNat 64 (32 * done.length))
                  (4 * (outCap - done.length)) ⋆
                VkAlgPoly1BufAt (polysPtr + 64#64) (numsPtr + 2112#64) 33 stL paL ⋆
-               VkAlgPoly1BufAt (polysPtr + 96#64) (numsPtr + 3168#64) 33 stL pbL ⋆
+               VkAlgPoly1BufAt (polysPtr + 96#64) (numsPtr + 3168#64) 33 stL [] ⋆
                VkAlgPoly1BufSlot (polysPtr + 128#64) (numsPtr + 4224#64) 33 ⋆
                VkAlgWordSlots numsPtr (4 * 33) ⋆ VkAlgWordSlots (numsPtr + 1056#64) (4 * 33) ⋆
                VkAlgWordSlots polysPtr 8 ⋆ Eq mR) mlK)
           (μ := fun (k, ()) => paL.length - k.toNat)
-        · fjump; exact ⟨Nat.zero_le _, [], rfl, fun _ h _ => by simp at h, fun _ h => by simp at h,
-            fperm% (vk_st_nil_buf outCPtr outCap (fperm% hmOOpenHide.val))⟩
-        rename_i mlK ihK hKLe done hDoneLen hDoneLens hDoneIn hmK
+        · fjump; exact ⟨Nat.zero_le _, [], rfl, fun _ h _ => by simp at h, rfl,
+            fun _ h => by simp at h, fperm% (vk_st_nil_buf outCPtr outCap (fperm% hmOOpenHide.val))⟩
+        rename_i mlK ihK hKLe done hDoneLen hDoneLens hDoneVal hDoneIn hmK
         have hmKHide : VkAlgHide _ := ⟨hmK⟩; clear hmK
         obtain ⟨_, _, _, _, hLdPaCK, hLdPaLenK, hPaArrK, _⟩ := vk_st_poly1BufAt_ro
           (fperm% hmKHide.val : (VkAlgPoly1BufAt (polysPtr + 64#64) _ _ _ _ ⋆ _) mlK)
@@ -1108,8 +1326,7 @@ public theorem brep_vkalg_poly1_gcd_prs_wp (Γ : Env)
             (BitVec.ofNat 64 src.len)) i64 (outCPtr + BitVec.ofNat 64 (32 * k.toNat) + 16#64)
             (BitVec.ofNat 64 negN)
           apply wp_join_group (ts := []) (P := fun () mJ => mJ = m3)
-          · rintro _Jn ⟨⟩ mJ rfl
-            sym =>
+          · rintro _Jn ⟨⟩ mJ rfl; sym =>
             fsteps_nogrp; ftactic => apply vkAlg_wp_load64 hLdOC3
             fsteps_nogrp; ftactic => rw [vkAlg_bv64_mul32]; apply vkAlg_wp_store64_imm o3
             fsteps_nogrp
@@ -1117,6 +1334,7 @@ public theorem brep_vkalg_poly1_gcd_prs_wp (Γ : Env)
             · ftactic =>
               exact ⟨by rw [hK1]; omega, done ++ [⟨src.off, src.len, negN, 0⟩],
                 by rw [hK1]; simp [hDoneLen], vk_st_snoc_lens hDoneLen hKLt rfl hDoneLens,
+                vk_st_flip_val_snoc hKLt hK1 hFlip hPaLIn hDoneVal,
                 vk_st_snoc_in_arena hDoneIn
                   (vk_st_flip_in_arena (hPaLIn _ (List.getElem_mem hKLt)) hFlip),
                 by dsimp only [src, negN]; exact fperm% hm4Hide.val⟩
@@ -1144,6 +1362,9 @@ public theorem brep_vkalg_poly1_gcd_prs_wp (Γ : Env)
       ftactic =>
         have hDoneFull : done.length = paL.length := by
           have hM := Nat.mod_eq_of_lt (a := paL.length) (b := 2 ^ 64) (by omega); omega
+        have hDoneValFull : done.map (vkAlgNumVal stL.limbs) =
+            vkAlgPoly1Scale (if flip = 1#64 then -1 else 1) (paL.map (vkAlgNumVal stL.limbs)) := by
+          rw [hDoneVal, List.take_of_length_le (by omega)]
         obtain ⟨okOLen, hmOPack⟩ := vk_st_store_len_pack hOutCapLe (by omega) hDoneIn
           (fun hp => by
             rw [hDoneLens (done.length - 1) (by omega) (by omega)]
@@ -1155,11 +1376,13 @@ public theorem brep_vkalg_poly1_gcd_prs_wp (Γ : Env)
           (VkAlgPoly1BufAt (polysPtr + 96#64) _ _ _ _ ⋆ _) _)
         have hmFin := vkAlg_sep_eq_to_pred hRm (fperm% (vk_gcd_close_3slots (fperm% sB)))
         have hmFinHide : VkAlgHide _ := ⟨hmFin⟩; clear hmOPack sA sB hmFin hmKHide
+        obtain ⟨hIsGcd0, hNormOut⟩ :=
+          vk_st_gcd_finish hFlip hPrsInvH.val hPaCont hLcFlip hDoneValFull hDoneFull
         apply vkAlg_wp_load64 hLdPaLenK
       fsteps_nogrp; ftactic =>
         rw [← hDoneFull]; apply vkAlg_wp_store64 okOLen
         exact hQ 1#64 stL _ vkAlg_statusOk_1 hWfL hExtL
-          (fun _ => ⟨done, fperm% hmFinHide.val⟩) (fun h => absurd rfl h)
+          (fun _ => ⟨done, hIsGcd0, hNormOut, fperm% hmFinHide.val⟩) (fun h => absurd rfl h)
     intro Jf hJf; apply vkAlg_wp_load64 hLdPaLen
   fsteps_nogrp
   · ftactic =>
@@ -1170,15 +1393,26 @@ public theorem brep_vkalg_poly1_gcd_prs_wp (Γ : Env)
         change (BitVec.ofNat 64 paL.length - 1#64).toNat = _
         rw [vkAlg_bv64_sub1_toNat (by rw [vkAlg_bv64_ofNat_toNat (by omega)]; omega),
           vkAlg_bv64_ofNat_toNat (by omega)]
+      have hTopRo := hPaLArr (paL.length - 1) (by omega)
+      have hLcSignH : VkAlgHide _ := ⟨vk_st_lc_pos_of_neg0 hPaLIn hPaLNorm hPaPos⟩
       apply vkAlg_wp_load64 hLdPaC
     fsteps_nogrp; ftactic => apply vkAlg_wp_load64 hLdPaLen
     fsteps_nogrp; ftactic =>
-      rw [vkAlg_bv64_mul32, hPm1]
-      apply vkAlg_wp_load64 (hPaLArr (paL.length - 1) (by omega)).2.2.2.2.2.2.1
+      rw [vkAlg_bv64_mul32, hPm1]; apply vkAlg_wp_load64 hTopRo.2.2.2.2.2.2.1
     fsteps_nogrp
-    · ftactic => exact ⟨rfl, Or.inr rfl⟩
-    · ftactic => exact ⟨rfl, Or.inl rfl⟩
-  · ftactic => exact ⟨rfl, Or.inl rfl⟩
+    · ftactic => exact ⟨rfl, Or.inr rfl, fun _ => ⟨fun _ => hLcSignH.val.1
+        (vkAlg_bv64_eq1_nat hTopRo.2.2.1 (by assumption : BitVec.ofNat 64 _ = 1)),
+        fun h => absurd h (by decide)⟩⟩
+    · ftactic => exact ⟨rfl, Or.inl rfl, fun _ => ⟨fun h => absurd h (by decide), fun _ =>
+        hLcSignH.val.2 (by
+          have hmem : paL[paL.length - 1]'(by omega) ∈ paL := List.getElem_mem (by omega)
+          have hLe := (hPaLIn _ hmem).2.2.2.1
+          have hNe : (paL[paL.length - 1]'(by omega)).neg ≠ 1 := fun h1 =>
+            (by assumption : BitVec.ofNat 64 _ ≠ 1) (by rw [h1]; rfl)
+          omega)⟩⟩
+  · ftactic => exact ⟨rfl, Or.inl rfl, fun hne => absurd (List.eq_nil_of_length_eq_zero (by
+      have hM := Nat.mod_eq_of_lt (a := paL.length) (b := 2 ^ 64) (by omega)
+      have : (0 : BitVec 64).toNat = 0 := rfl; omega)) hne⟩
 
 /-! ## 3. Function 13: `brep_vkalg_poly1_squarefree_wp` -/
 
@@ -1290,7 +1524,7 @@ public theorem brep_vkalg_poly1_squarefree_wp (Γ : Env)
   obtain ⟨hPRoR, hSRoR⟩ := hRoR mR hRm
   have hPRo := vkAlgPoly1RoAt_lift (fperm% hmEq0 : (_ ⋆ Eq mR) m) hPRoR
   have hSRo := vkAlgScratchHdrRoAt_lift (fperm% hmEq0 : (_ ⋆ Eq mR) m) hSRoR
-  rcases hPRo with ⟨_, _, _, _, _, hLdPLen, _, _, _, _⟩
+  rcases hPRo with ⟨_, hPLenLe, hPCapLe, _, _, hLdPLen, _, _, _, _⟩
   have hRet5 : Q (5#64, ()) m := hQ 5#64 st m vkAlg_statusOk_5 hWf (vkAlgArenaExtends_refl st)
     (fun h => absurd h (by decide)) (fun _ => hm0)
   have hmHide0 : VkAlgHide _ := ⟨hmEq0⟩; clear hmEq0 hm0
@@ -1311,9 +1545,17 @@ public theorem brep_vkalg_poly1_squarefree_wp (Γ : Env)
   fsteps_nogrp
   · ftactic =>
       obtain ⟨okL0, hmE0⟩ := vk_sf_empty_out (st := st) (fperm% hmHide0.val)
+      have hMaxP : vkAlgMaxPoly1Len = 33 := rfl
+      have hNil : poly.coeffs = [] := List.eq_nil_of_length_eq_zero (by
+        have hB : (BitVec.ofNat 64 poly.coeffs.length).toNat = 0 := by
+          rw [(by assumption : BitVec.ofNat 64 poly.coeffs.length = 0)]; rfl
+        rwa [vkAlg_bv64_ofNat_toNat (by omega)] at hB)
       apply vkAlg_wp_store64_imm okL0
       exact hQ 1#64 st _ vkAlg_statusOk_1 hWf (vkAlgArenaExtends_refl st)
-        (fun _ => ⟨[], fperm% (vkAlg_sep_eq_to_pred hRm (fperm% hmE0 : (_ ⋆ Eq mR) _))⟩)
+        (fun _ => ⟨[], by
+          simpa [VkAlgPoly1Model.toIntList, hNil] using
+            vkAlg_squarefree_of_len_le_two (p := []) (pp := []) rfl (by decide),
+          fperm% (vkAlg_sep_eq_to_pred hRm (fperm% hmE0 : (_ ⋆ Eq mR) _))⟩)
         (fun h => absurd rfl h)
   ftactic =>
     have hSp := vk_sf_scr_split (fperm% hmHide0.val)
@@ -1356,13 +1598,16 @@ public theorem brep_vkalg_poly1_squarefree_wp (Γ : Env)
     · intro rc1 st1 m1 hRc1 hNe1 hWf1 hExt1 hmE
       exact hQ rc1 st1 m1 hRc1 hWf1 hExt1 (fun h => absurd h hNe1) (fun _ =>
         fperm% (vkAlg_sep_eq_to_pred hRm (fperm% (vk_sf_close_3slots (fperm% hmE)))))
-    intro st1 ppCs m1 hWf1 hExt1 hm1; clear hSp3Hide
+    intro st1 ppCs m1 hWf1 hExt1 hPpVal hm1; clear hSp3Hide
     have hm1Hide : VkAlgHide _ := ⟨hm1⟩; clear hm1
     obtain ⟨hPpLe, _, hPpIn, hPpNorm, _, hLdPpLen1, _, _⟩ := vk_st_poly1BufAt_ro
       (fperm% hm1Hide.val : (VkAlgPoly1BufAt (polysPtr + 160#64) _ _ _ _ ⋆ _) m1)
   fsteps_nogrp; ftactic => apply vkAlg_wp_load64 hLdPpLen1
   fsteps_nogrp
   · ftactic =>
+      have hPpLenLe2 : ppCs.length ≤ 2 := by
+        have hM := Nat.mod_eq_of_lt (a := ppCs.length) (b := 2 ^ 64) (by omega)
+        have : (2 : BitVec 64).toNat = 2 := rfl; omega
       obtain ⟨hOutCapLe, oldOLen, oPad, _, hLdOCap, hmOOpen⟩ := vk_st_buf_slot_open
         (fperm% hm1Hide.val : (VkAlgPoly1BufSlot outPtr outCPtr outCap ⋆ _) m1)
       have hmOOpenHide : VkAlgHide _ := ⟨hmOOpen⟩; clear hmOOpen
@@ -1385,6 +1630,7 @@ public theorem brep_vkalg_poly1_squarefree_wp (Γ : Env)
           ∃ done : List VkAlgNumModel, done.length = i.toNat ∧
             (∀ k (hk : k < done.length) (hp : k < ppCs.length),
               (done[k]'hk).len = (ppCs[k]'hp).len) ∧
+            done.map (vkAlgNumVal st1.limbs) = (ppCs.take i.toNat).map (vkAlgNumVal st1.limbs) ∧
             (∀ n ∈ done, VkAlgNumInArena st1 n) ∧
             (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st1 12 ⋆
              array64 outPtr [outCPtr, oldOLen, BitVec.ofNat 64 outCap, oPad] ⋆
@@ -1396,9 +1642,9 @@ public theorem brep_vkalg_poly1_squarefree_wp (Γ : Env)
              VkAlgPoly1BufSlot (polysPtr + 224#64) (numsPtr + 7392#64) 33 ⋆
              VkAlgWordSlots numsPtr (4 * 165) ⋆ VkAlgWordSlots polysPtr (4 * 5) ⋆ Eq mR) ml)
         (μ := fun (i, ()) => ppCs.length - i.toNat)
-      · fjump; exact ⟨Nat.zero_le _, [], rfl, fun _ h _ => by simp at h, fun _ h => by simp at h,
-          fperm% (vk_st_nil_buf outCPtr outCap (fperm% hmOOpenHide.val))⟩
-      rename_i ml ihC hILe done hDoneLen hDoneLens hDoneIn hmL
+      · fjump; exact ⟨Nat.zero_le _, [], rfl, fun _ h _ => by simp at h, rfl,
+          fun _ h => by simp at h, fperm% (vk_st_nil_buf outCPtr outCap (fperm% hmOOpenHide.val))⟩
+      rename_i ml ihC hILe done hDoneLen hDoneLens hDoneVal hDoneIn hmL
       have hmLHide : VkAlgHide _ := ⟨hmL⟩; clear hmL
       obtain ⟨_, _, _, _, hLdPpCL, hLdPpLenL, _, _⟩ := vk_st_poly1BufAt_ro
         (fperm% hmLHide.val : (VkAlgPoly1BufAt (polysPtr + 160#64) _ _ _ _ ⋆ _) ml)
@@ -1432,12 +1678,15 @@ public theorem brep_vkalg_poly1_squarefree_wp (Γ : Env)
             VkAlgNumAt (outCPtr + BitVec.ofNat 64 (32 * done.length)) _ ⋆ _) m2)
         exact ⟨by rw [hI1]; omega, done ++ [{ ppCs[i.toNat]'hILt with pad := 0 }],
           by rw [hI1]; simp [hDoneLen], vk_st_snoc_lens hDoneLen hILt rfl hDoneLens,
-          vk_st_snoc_in_arena hDoneIn
+          vk_st_copy_val_snoc hILt hI1 hDoneVal, vk_st_snoc_in_arena hDoneIn
             (vkAlgNumInArena_zeroPad (hPpIn (ppCs[i.toNat]'hILt) (List.getElem_mem hILt))),
           by rw [List.length_append, List.length_singleton]; exact fperm% hSnoc⟩
     ftactic =>
       have hDoneFull : done.length = ppCs.length := by
         have hM := Nat.mod_eq_of_lt (a := ppCs.length) (b := 2 ^ 64) (by omega); omega
+      have hDoneEq :
+          done.map (vkAlgNumVal st1.limbs) = vkAlgPoly1PrimPart (poly.toIntList st.limbs) := by
+        rw [hDoneVal, List.take_of_length_le (by omega), hPpVal]
       obtain ⟨okOLen, hmOPack⟩ := vk_st_store_len_pack hOutCapLe (by omega) hDoneIn
         (fun hp => by
           rw [hDoneLens (done.length - 1) (by omega) (by omega)]
@@ -1451,8 +1700,12 @@ public theorem brep_vkalg_poly1_squarefree_wp (Γ : Env)
     fsteps_nogrp; ftactic =>
       rw [← hDoneFull]; apply vkAlg_wp_store64 okOLen
       exact hQ 1#64 st1 _ vkAlg_statusOk_1 hWf1 hExt1
-        (fun _ => ⟨done, fperm% hmFinHide.val⟩) (fun h => absurd rfl h)
+        (fun _ => ⟨done, vkAlg_squarefree_of_len_le_two hDoneEq (by simp [hDoneFull, hPpLenLe2]),
+          fperm% hmFinHide.val⟩) (fun h => absurd rfl h)
   ftactic =>
+    have hPpLenGt2 : 2 < ppCs.length := by
+      have hM := Nat.mod_eq_of_lt (a := ppCs.length) (b := 2 ^ 64) (by omega)
+      have : (2 : BitVec 64).toNat = 2 := rfl; omega
     apply vk_st_call_deriv_buf_ret (hDeriv := hDeriv)
     · exact fperm% hm1Hide.val
     · intro rc2 st2 m2 hRc2 hNe2 hWf2 hExt2 hmE
@@ -1460,7 +1713,7 @@ public theorem brep_vkalg_poly1_squarefree_wp (Γ : Env)
         (fperm% hmE : (VkAlgPoly1BufAt (polysPtr + 160#64) _ _ _ _ ⋆ _) m2)
       exact hQ rc2 st2 m2 hRc2 hWf2 (vkAlgArenaExtends_trans hExt1 hExt2) (fun h => absurd h hNe2)
         (fun _ => fperm% (vkAlg_sep_eq_to_pred hRm (fperm% (vk_sf_close_3slots (fperm% sP)))))
-    intro st2 dpCs m2 hWf2 hExt2 hm2; clear hm1Hide
+    intro st2 dpCs m2 hWf2 hExt2 hDpVal hm2; clear hm1Hide
     have hm2Hide : VkAlgHide _ := ⟨hm2⟩; clear hm2
   fsteps_nogrp; ftactic =>
     apply vk_st_call_gcd_prs_buf_ret (hGcd := hGcd)
@@ -1475,16 +1728,32 @@ public theorem brep_vkalg_poly1_squarefree_wp (Γ : Env)
         (vkAlgArenaExtends_trans (vkAlgArenaExtends_trans hExt1 hExt2) hExt3)
         (fun h => absurd h hNe3)
         (fun _ => fperm% (vkAlg_sep_eq_to_pred hRm (fperm% (vk_sf_close_3slots (fperm% sD)))))
-    intro st3 ggCs m3 hWf3 hExt3 hm3; clear hm2Hide
+    intro st3 ggCs m3 hWf3 hExt3 hGgGcd hm3; clear hm2Hide
     have sD := vkAlgPoly1BufAt_to_slot_sep
       (fperm% hm3 : (VkAlgPoly1BufAt (polysPtr + 192#64) _ _ _ _ ⋆ _) m3)
     have hm3Hide : VkAlgHide _ := ⟨sD⟩; clear hm3 sD
-    obtain ⟨_, _, _, _, _, hLdGgLen, _, _⟩ := vk_st_poly1BufAt_ro
+    obtain ⟨hGgLe, _, hGgIn3, hGgNorm3, _, hLdGgLen, _, _⟩ := vk_st_poly1BufAt_ro
       (fperm% hm3Hide.val : (VkAlgPoly1BufAt (polysPtr + 224#64) _ _ _ _ ⋆ _) m3)
     have hExt03 := vkAlgArenaExtends_trans (vkAlgArenaExtends_trans hExt1 hExt2) hExt3
+    have hPpExt2 := vkAlgNumVal_map_extends hWf1 hWf2 hExt2 hPpIn
+    have hPpExt3 := vkAlgNumVal_map_extends hWf1 hWf3 (vkAlgArenaExtends_trans hExt2 hExt3) hPpIn
+    have hPpVal3 :
+        ppCs.map (vkAlgNumVal st3.limbs) = vkAlgPoly1PrimPart (poly.toIntList st.limbs) := by
+      rw [hPpExt3, hPpVal]
+    have hGgGcd3 : vkAlgPoly1IsGcdQ (ppCs.map (vkAlgNumVal st3.limbs))
+        (vkAlgPoly1Deriv (ppCs.map (vkAlgNumVal st3.limbs)))
+        (ggCs.map (vkAlgNumVal st3.limbs)) := by
+      rwa [hPpExt2, hDpVal, ← hPpExt3] at hGgGcd
+    have hPpNe : ppCs.map (vkAlgNumVal st3.limbs) ≠ [] := by
+      intro h0; have := congrArg List.length h0
+      simp only [List.length_map, List.length_nil] at this; omega
   fsteps_nogrp; ftactic => apply vkAlg_wp_load64 hLdGgLen
   fsteps_nogrp
   · ftactic =>
+      have hMaxP : vkAlgMaxPoly1Len = 33 := rfl
+      have hGgLenLe1 : ggCs.length ≤ 1 := by
+        have hM := Nat.mod_eq_of_lt (a := ggCs.length) (b := 2 ^ 64) (by omega)
+        have : (1 : BitVec 64).toNat = 1 := rfl; omega
       obtain ⟨_, _, hPpIn3, hPpNorm3, _, hLdPpLen3, _, _⟩ := vk_st_poly1BufAt_ro
         (fperm% hm3Hide.val : (VkAlgPoly1BufAt (polysPtr + 160#64) _ _ _ _ ⋆ _) m3)
       obtain ⟨hOutCapLe, oldOLen, oPad, _, hLdOCap, hmOOpen⟩ := vk_st_buf_slot_open
@@ -1511,6 +1780,7 @@ public theorem brep_vkalg_poly1_squarefree_wp (Γ : Env)
           ∃ done : List VkAlgNumModel, done.length = i.toNat ∧
             (∀ k (hk : k < done.length) (hp : k < ppCs.length),
               (done[k]'hk).len = (ppCs[k]'hp).len) ∧
+            done.map (vkAlgNumVal st3.limbs) = (ppCs.take i.toNat).map (vkAlgNumVal st3.limbs) ∧
             (∀ n ∈ done, VkAlgNumInArena st3 n) ∧
             (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st3 12 ⋆
              array64 outPtr [outCPtr, oldOLen, BitVec.ofNat 64 outCap, oPad] ⋆
@@ -1522,9 +1792,9 @@ public theorem brep_vkalg_poly1_squarefree_wp (Γ : Env)
              VkAlgPoly1BufAt (polysPtr + 224#64) (numsPtr + 7392#64) 33 st3 ggCs ⋆
              VkAlgWordSlots numsPtr (4 * 165) ⋆ VkAlgWordSlots polysPtr (4 * 5) ⋆ Eq mR) ml)
         (μ := fun (i, ()) => ppCs.length - i.toNat)
-      · fjump; exact ⟨Nat.zero_le _, [], rfl, fun _ h _ => by simp at h, fun _ h => by simp at h,
-          fperm% (vk_st_nil_buf outCPtr outCap (fperm% hmOOpenHide.val))⟩
-      rename_i ml ihC hILe done hDoneLen hDoneLens hDoneIn hmL
+      · fjump; exact ⟨Nat.zero_le _, [], rfl, fun _ h _ => by simp at h, rfl,
+          fun _ h => by simp at h, fperm% (vk_st_nil_buf outCPtr outCap (fperm% hmOOpenHide.val))⟩
+      rename_i ml ihC hILe done hDoneLen hDoneLens hDoneVal hDoneIn hmL
       have hmLHide : VkAlgHide _ := ⟨hmL⟩; clear hmL
       obtain ⟨_, _, _, _, hLdPpCL, hLdPpLenL, _, _⟩ := vk_st_poly1BufAt_ro
         (fperm% hmLHide.val : (VkAlgPoly1BufAt (polysPtr + 160#64) _ _ _ _ ⋆ _) ml)
@@ -1558,12 +1828,14 @@ public theorem brep_vkalg_poly1_squarefree_wp (Γ : Env)
             VkAlgNumAt (outCPtr + BitVec.ofNat 64 (32 * done.length)) _ ⋆ _) m2)
         exact ⟨by rw [hI1]; omega, done ++ [{ ppCs[i.toNat]'hILt with pad := 0 }],
           by rw [hI1]; simp [hDoneLen], vk_st_snoc_lens hDoneLen hILt rfl hDoneLens,
-          vk_st_snoc_in_arena hDoneIn
+          vk_st_copy_val_snoc hILt hI1 hDoneVal, vk_st_snoc_in_arena hDoneIn
             (vkAlgNumInArena_zeroPad (hPpIn3 (ppCs[i.toNat]'hILt) (List.getElem_mem hILt))),
           by rw [List.length_append, List.length_singleton]; exact fperm% hSnoc⟩
     ftactic =>
       have hDoneFull : done.length = ppCs.length := by
         have hM := Nat.mod_eq_of_lt (a := ppCs.length) (b := 2 ^ 64) (by omega); omega
+      have hDoneEq : done.map (vkAlgNumVal st3.limbs) = ppCs.map (vkAlgNumVal st3.limbs) := by
+        rw [hDoneVal, List.take_of_length_le (by omega)]
       obtain ⟨okOLen, hmOPack⟩ := vk_st_store_len_pack hOutCapLe (by omega) hDoneIn
         (fun hp => by
           rw [hDoneLens (done.length - 1) (by omega) (by omega)]
@@ -1579,7 +1851,11 @@ public theorem brep_vkalg_poly1_squarefree_wp (Γ : Env)
     fsteps_nogrp; ftactic =>
       rw [← hDoneFull]; apply vkAlg_wp_store64 okOLen
       exact hQ 1#64 st3 _ vkAlg_statusOk_1 hWf3 hExt03
-        (fun _ => ⟨done, fperm% hmFinHide.val⟩) (fun h => absurd rfl h)
+        (fun _ => ⟨done, by
+          rw [hDoneEq]
+          exact vkAlg_squarefree_of_gcd_len_le_one hPpVal3 hPpNe hGgGcd3
+            (vk_st_norm_of_buf hGgIn3 hGgNorm3) (by simp [hGgLenLe1]),
+          fperm% hmFinHide.val⟩) (fun h => absurd rfl h)
   ftactic =>
     have hSpN := vkAlgWordSlots_split_sep (n := 4 * 165) (4 * 33) (by decide)
       (fperm% hm3Hide.val : (VkAlgWordSlots numsPtr (4 * 165) ⋆ _) m3)
@@ -1615,7 +1891,13 @@ public theorem brep_vkalg_poly1_squarefree_wp (Γ : Env)
         (fperm% sP : (VkAlgPoly1BufAt (polysPtr + 224#64) _ _ _ _ ⋆ _) m4)
       exact fperm% (vkAlg_sep_eq_to_pred hRm (fperm% (vk_sf_close_3slots (fperm% sG))))
     exact hQ rc4 st4 m4 hRc4 hWf4 (vkAlgArenaExtends_trans hExt03 hExt4)
-      (fun h1 => let ⟨outCs, hm4⟩ := h4Ok h1; ⟨outCs, fperm% (hPackRest (fperm% hm4))⟩)
+      (fun h1 => by
+        obtain ⟨outCs, _, _, hDivEq, hm4⟩ := h4Ok h1
+        obtain ⟨_, _, hOutIn, hOutNorm, _, _, _, _⟩ := vk_st_poly1BufAt_ro
+          (fperm% hm4 : (VkAlgPoly1BufAt outPtr outCPtr outCap st4 outCs ⋆ _) m4)
+        exact ⟨outCs, vkAlg_squarefree_of_gcd_div hPpVal3 hPpNe hGgGcd3
+          (vk_st_mul_comm_eq hDivEq) (vk_st_norm_of_buf hOutIn hOutNorm),
+          fperm% (hPackRest (fperm% hm4))⟩)
       (fun hne => fperm% (hPackRest (fperm% (h4Err hne))))
 
 #assert_std3 brep_vkalg_poly1_gcd_prs_wp

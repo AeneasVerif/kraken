@@ -8,6 +8,8 @@ public import LeanQbe.T.Examples.BRep.Src.VKernelAlg
 public import LeanQbe.T.Examples.BRep.Spec.VKernelAlg
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgWpBase
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgBufHelpers
+import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgPolyMath
+import LeanQbe.T.Examples.BRep.Proofs.VKernelAlgCycloMath
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
@@ -906,6 +908,7 @@ private theorem vk_cm_call_build_ret {Γ : Env}
       Q (rc, ()) m')
     (hOk : ∀ (st' : VkAlgArenaState) (cs : List VkAlgNumModel) (m' : Mem 64),
       st'.Wf → st.Extends st' →
+      cs.map (vkAlgNumVal st'.limbs) = vkAlgCycloRawPoly dBv.toNat →
       (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 16 ⋆
        VkAlgPoly1BufAt curFPtr curFBufPtr 33 st' cs ⋆
        VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2753)) (4 * 99) ⋆
@@ -926,8 +929,8 @@ private theorem vk_cm_call_build_ret {Γ : Env}
         exact hErr rc st' m' hRc hNe hWf' hExt' (h1Err hNe)
     · ftactic =>
         have h1 : rc = 1#64 := by assumption
-        obtain ⟨cs, hm'⟩ := h1Ok h1
-        rw [h1]; exact hOk st' cs m' hWf' hExt' hm'
+        obtain ⟨cs, hRaw, hm'⟩ := h1Ok h1
+        rw [h1]; exact hOk st' cs m' hWf' hExt' hRaw hm'
 
 private theorem vk_cm_call_div_ret {Γ : Env}
     (hDiv : Γ.Has "brep_vkalg_poly1_div_exact" brepVkAlgPoly1DivExactSpec)
@@ -950,6 +953,8 @@ private theorem vk_cm_call_div_ret {Γ : Env}
       Q (rc, ()) m')
     (hOk : ∀ (st' : VkAlgArenaState) (qCs : List VkAlgNumModel) (m' : Mem 64),
       st'.Wf → st.Extends st' →
+      vkAlgPoly1Eq (vkAlgPoly1Mul (qCs.map (vkAlgNumVal st'.limbs)) (pb.toIntList st.limbs))
+        (pa.toIntList st.limbs) →
       (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 12 ⋆
        VkAlgPoly1BufAt tmpQPtr tmpQBufPtr 33 st' qCs ⋆ VkAlgWordSlots numsPtr (4 * 33) ⋆ R) m' →
       wp Γ Q X (kOk (1#64, ())) m') :
@@ -969,8 +974,8 @@ private theorem vk_cm_call_div_ret {Γ : Env}
         exact hErr rc st' m' hRc hNe hWf' hExt' (h1Err hNe)
     · ftactic =>
         have h1 : rc = 1#64 := by assumption
-        obtain ⟨qCs, hm'⟩ := h1Ok h1
-        rw [h1]; exact hOk st' qCs m' hWf' hExt' hm'
+        obtain ⟨qCs, _, _, hMulEq, hm'⟩ := h1Ok h1
+        rw [h1]; exact hOk st' qCs m' hWf' hExt' hMulEq hm'
 
 /-- Shared loop heap invariant for `brep_vkalg_cyclotomic_cos_minpoly`. -/
 private def VkCmLoopHeap (arenaPtr limbsPtr tmpPtr outPtr outCPtr numsPtr polysPtr ratsPtr :
@@ -1073,6 +1078,7 @@ private theorem vk_cm_copy_poly1_loop_wp {Γ : Env}
       VkAlgPoly1BufAt srcHdrPtr srcBufPtr srcCap st srcCs ⋆ R) m)
     (hCont : ∀ (dstCs : List VkAlgNumModel) (m' : Mem 64),
       dstCs.length = srcCs.length →
+      dstCs.map (vkAlgNumVal st.limbs) = srcCs.map (vkAlgNumVal st.limbs) →
       (VkAlgPoly1BufAt dstHdrPtr dstBufPtr dstCap st dstCs ⋆
        VkAlgPoly1BufAt srcHdrPtr srcBufPtr srcCap st srcCs ⋆ R) m' →
       wp Γ Q X kNext m') :
@@ -1116,6 +1122,8 @@ private theorem vk_cm_copy_poly1_loop_wp {Γ : Env}
           (∀ c ∈ acc, VkAlgNumInArena st c) ∧
           (∀ (k : Nat) (hk : k < acc.length) (hks : k < srcCs.length),
             (acc[k]'hk).len = (srcCs[k]'hks).len) ∧
+          VkAlgHide (acc.map (vkAlgNumVal st.limbs) =
+            (srcCs.take j.toNat).map (vkAlgNumVal st.limbs)) ∧
           (array64 dstHdrPtr [dstBufPtr, lenOld, BitVec.ofNat 64 dstCap, padOld] ⋆
            VkAlgNumArrayAt dstBufPtr acc ⋆
            VkAlgWordSlots (dstBufPtr + BitVec.ofNat 64 (32 * j.toNat)) (4 * (dstCap - j.toNat)) ⋆
@@ -1123,8 +1131,8 @@ private theorem vk_cm_copy_poly1_loop_wp {Γ : Env}
       (μ := fun (j, ()) => srcCs.length - j.toNat)
     · fjump
       exact ⟨[], rfl, Nat.zero_le _, fun _ h => by simp at h, fun _ h _ => by simp at h,
-        hm0Hide.val⟩
-    rename_i ml ihJ acc hAccL hJLe hAccIn hAccLens hmJ
+        ⟨rfl⟩, hm0Hide.val⟩
+    rename_i ml ihJ acc hAccL hJLe hAccIn hAccLens hAccValH hmJ
     obtain ⟨_, _, hSrcIn, hSrcNorm, hLdSrcC, hLdSrcL, _, hSrcRo⟩ :=
       vk_cm_poly1_buf_lds
         (fperm% hmJ : (VkAlgPoly1BufAt srcHdrPtr srcBufPtr srcCap st srcCs ⋆ _) ml)
@@ -1178,7 +1186,7 @@ private theorem vk_cm_copy_poly1_loop_wp {Γ : Env}
         refine ⟨acc ++ [{ srcCs[j.toNat]'hJLt with pad := 0 }],
           by rw [hJ1]; simp [hAccL],
           by rw [hJ1]; omega,
-          vk_cm_copy_in_arena hAccIn (hSrcIn _ (List.getElem_mem hJLt)), ?_, ?_⟩
+          vk_cm_copy_in_arena hAccIn (hSrcIn _ (List.getElem_mem hJLt)), ?_, ?_, ?_⟩
         · intro k hk hks
           by_cases hkl : k < acc.length
           · rw [List.getElem_append_left hkl]; exact hAccLens k hkl hks
@@ -1190,6 +1198,10 @@ private theorem vk_cm_copy_poly1_loop_wp {Γ : Env}
             have hIdx : srcCs[j.toNat]'hJLt = srcCs[acc.length]'hks := by
               congr 1; exact hAccL.symm
             rw [hIdx]
+        · exact ⟨by
+            rw [hJ1, List.take_add_one, List.getElem?_eq_getElem hJLt, Option.toList_some,
+              List.map_append, List.map_append, List.map_singleton, List.map_singleton,
+              hAccValH.val, vkAlgNumVal_zeroPad]⟩
         · rw [hJ1]; exact fperm% hSnocHide.val
   · ftactic =>
       have hJEq : j.toNat = srcCs.length := by
@@ -1218,7 +1230,8 @@ private theorem vk_cm_copy_poly1_loop_wp {Γ : Env}
       apply vkAlg_wp_load64 hLdSrcL
     fsteps_nogrp; ftactic => apply vkAlg_wp_store64 okL
     fsteps_nogrp; ftactic =>
-      exact hCont acc _ (by omega) (fperm% hmCls)
+      exact hCont acc _ (by omega)
+        (by have hv := hAccValH.val; rw [hJEq, List.take_length] at hv; exact hv) (fperm% hmCls)
 
 private theorem vk_cm_copy_to_div_loop_wp {Γ : Env}
     (hCopy : Γ.Has "brep_vkalg_copy_num" brepVkAlgCopyNumSpec)
@@ -1233,6 +1246,7 @@ private theorem vk_cm_copy_to_div_loop_wp {Γ : Env}
       VkAlgPoly1BufAt curFPtr curFBufPtr 33 st curCs ⋆ R) m)
     (hCont : ∀ (dstCs : List VkAlgNumModel) (m' : Mem 64),
       dstCs.length = curCs.length → (∀ c ∈ dstCs, VkAlgNumInArena st c) →
+      dstCs.map (vkAlgNumVal st.limbs) = curCs.map (vkAlgNumVal st.limbs) →
       (VkAlgNumArrayAt (numsPtr + BitVec.ofNat 64 (32 * (2951 + nDivs * 33))) dstCs ⋆
        VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * (2951 + nDivs * 33)) +
          BitVec.ofNat 64 (32 * dstCs.length)) (4 * (33 - dstCs.length)) ⋆
@@ -1279,12 +1293,14 @@ private theorem vk_cm_copy_to_div_loop_wp {Γ : Env}
         ∃ acc : List VkAlgNumModel,
           acc.length = j.toNat ∧ j.toNat ≤ curCs.length ∧
           (∀ c ∈ acc, VkAlgNumInArena st c) ∧
+          VkAlgHide (acc.map (vkAlgNumVal st.limbs) =
+            (curCs.take j.toNat).map (vkAlgNumVal st.limbs)) ∧
           (VkAlgNumArrayAt dstBase acc ⋆
            VkAlgWordSlots (dstBase + BitVec.ofNat 64 (32 * j.toNat)) (4 * (33 - j.toNat)) ⋆
            VkAlgPoly1BufAt curFPtr curFBufPtr 33 st curCs ⋆ R) ml)
       (μ := fun (j, ()) => curCs.length - j.toNat)
-    · fjump; exact ⟨[], rfl, Nat.zero_le _, fun _ h => by simp at h, hm0Hide.val⟩
-    rename_i ml ihJ acc hAccL hJLe hAccIn hmJ
+    · fjump; exact ⟨[], rfl, Nat.zero_le _, fun _ h => by simp at h, ⟨rfl⟩, hm0Hide.val⟩
+    rename_i ml ihJ acc hAccL hJLe hAccIn hAccValH hmJ
     obtain ⟨hCurLe, _, hCurIn, _, hLdCurC, hLdCurL, _, _⟩ :=
       vk_cm_poly1_buf_lds (fperm% hmJ : (VkAlgPoly1BufAt curFPtr curFBufPtr 33 st curCs ⋆ _) ml)
     have hLdNums : loadVal ml i64 scrPtr = some numsPtr := by
@@ -1346,7 +1362,10 @@ private theorem vk_cm_copy_to_div_loop_wp {Γ : Env}
     · ftactic => rw [hJ1]; omega
     · ftactic =>
         refine ⟨acc ++ [{ curCs[j.toNat]'hJLt with pad := 0 }], by rw [hJ1]; simp [hAccL],
-          by rw [hJ1]; omega, vk_cm_copy_in_arena hAccIn (hCurIn _ (List.getElem_mem hJLt)), ?_⟩
+          by rw [hJ1]; omega, vk_cm_copy_in_arena hAccIn (hCurIn _ (List.getElem_mem hJLt)),
+          ⟨by rw [hJ1, List.take_add_one, List.getElem?_eq_getElem hJLt, Option.toList_some,
+            List.map_append, List.map_append, List.map_singleton, List.map_singleton,
+            hAccValH.val, vkAlgNumVal_zeroPad]⟩, ?_⟩
         rw [hJ1]; exact fperm% hSnocHide.val
   · ftactic =>
       have hJEq : j.toNat = curCs.length := by
@@ -1357,7 +1376,8 @@ private theorem vk_cm_copy_to_div_loop_wp {Γ : Env}
           VkAlgWordSlots (dstBase + BitVec.ofNat 64 (32 * acc.length)) (4 * (33 - acc.length)) ⋆
           VkAlgPoly1BufAt curFPtr curFBufPtr 33 st curCs ⋆ R) ml := by
         rw [hAccL]; exact fperm% hmJHide.val
-      exact hCont acc ml (by omega) hAccIn hmFin
+      exact hCont acc ml (by omega) hAccIn
+        (by have hv := hAccValH.val; rw [hJEq, List.take_length] at hv; exact hv) hmFin
 
 private theorem vk_cm_bracket_tail_wp {Γ : Env}
     (hCopy : Γ.Has "brep_vkalg_copy_num" brepVkAlgCopyNumSpec)
@@ -1373,9 +1393,15 @@ private theorem vk_cm_bracket_tail_wp {Γ : Env}
       (VkCmScrSplit numsPtr polysPtr ratsPtr st' ds ⋆ RScr ⋆ F) m' →
       (VkAlgScratchAt scrPtr ⋆ F) m')
     (hWfL : stL.Wf) (hExtL : st.Extends stL)
+    {nNat : Nat} (hN1 : 3 ≤ nNat) (hN2 : nNat ≤ 32)
+    (hCurMin : curCs.map (vkAlgNumVal stL.limbs) = vkAlgCycloMinPoly nNat)
     (hQ : ∀ (rc : BitVec 64) (st' : VkAlgArenaState) (m' : Mem 64),
       vkAlgStatusOk rc → st'.Wf → st.Extends st' →
       (rc = 1#64 → ∃ psi cLo cHi sLo sHi,
+        3 ≤ nNat ∧ nNat ≤ vkAlgMaxCycN ∧
+        vkAlgCycloCosFrameOk nNat (psi.map (vkAlgNumVal st'.limbs))
+          (cLo.toRat st'.limbs) (cHi.toRat st'.limbs)
+          (sLo.toRat st'.limbs) (sHi.toRat st'.limbs) ∧
         (VkAlgArenaAt arenaPtr st' ⋆
          VkAlgCycloFrameAt outPtr outCPtr outCap st' psi cLo cHi sLo sHi ⋆
          VkAlgScratchAt scrPtr ⋆ R) m') →
@@ -1445,7 +1471,9 @@ private theorem vk_cm_bracket_tail_wp {Γ : Env}
         vkAlg_bv64_ofNat_toNat (by unfold vkAlgMaxPoly1Len at hOutCap; omega)
       omega
     apply vk_cm_copy_poly1_loop_wp hCopy hFit hOutCap (fperm% hmOutHide.val)
-    intro psi m1 _ hm1; clear hmOutHide
+    intro psi m1 _ hPsiVal hm1; clear hmOutHide
+    have hPsiInL := (vk_cm_poly1_buf_lds
+      (fperm% hm1 : (VkAlgPoly1BufAt outPtr outCPtr outCap stL psi ⋆ _) m1)).2.2.1
     have hCurW := vkAlgPoly1BufAt_to_words
       (fperm% hm1 : (VkAlgPoly1BufAt (polysPtr + BitVec.ofNat 64 (32 * 27)) _ 33 stL curCs ⋆ _) m1)
     have hTmpW := vkAlgPoly1BufSlot_to_words
@@ -1491,7 +1519,7 @@ private theorem vk_cm_bracket_tail_wp {Γ : Env}
     intro rc st' m' hRc hWf' hExt' hOk hErr
     exact hQ rc st' m' hRc hWf' (vkAlgArenaExtends_trans hExtL hExt')
       (fun h1 => by
-        obtain ⟨cLo, cHi, sLo, sHi, hmOk⟩ := hOk h1
+        obtain ⟨cLo, cHi, sLo, sHi, hBrkOk, hmOk⟩ := hOk h1
         have hNSp := vk_cm_ws_split_off (base := numsPtr) 0 (4 * 33) (4 * 396) (by omega)
           (by simp only [Nat.mul_zero, BitVec.add_zero]; exact fperm% hmOk)
         simp only [Nat.mul_zero, BitVec.add_zero, Nat.zero_add,
@@ -1506,7 +1534,14 @@ private theorem vk_cm_bracket_tail_wp {Γ : Env}
             (VkAlgArenaAt arenaPtr st' ⋆
              VkAlgCycloFrameAt outPtr outCPtr outCap st' psi cLo cHi sLo sHi ⋆ R)) m' := by
           unfold VkCmScrSplit; exact fperm% hEq
-        exact ⟨psi, cLo, cHi, sLo, sHi, fperm% (hCloseScr st' divs hSc)⟩)
+        have hPsiMin : psi.map (vkAlgNumVal stL.limbs) = vkAlgCycloMinPoly nNat :=
+          hPsiVal.trans hCurMin
+        have hPsiExt : psi.map (vkAlgNumVal st'.limbs) = vkAlgCycloMinPoly nNat := by
+          rw [vkAlgNumVal_map_extends hWfL hWf' hExt' hPsiInL, hPsiMin]
+        rw [hPsiMin] at hBrkOk
+        exact ⟨psi, cLo, cHi, sLo, sHi, hN1, hN2,
+          hPsiExt ▸ vkAlg_cyclo_cos_frame_of_bracket hN1 hN2 hBrkOk,
+          fperm% (hCloseScr st' divs hSc)⟩)
       (fun hne => by
         have hmE := hErr hne
         have hNSp := vk_cm_ws_split_off (base := numsPtr) 0 (4 * 33) (4 * 396) (by omega)
@@ -1526,6 +1561,227 @@ private theorem vk_cm_bracket_tail_wp {Γ : Env}
 
 /-! ## 5. Main WP Theorem: `brep_vkalg_cyclotomic_cos_minpoly_wp` -/
 
+private theorem vk_cm_divs_vals_extends {numsPtr : BitVec 64} {st1 st2 : VkAlgArenaState}
+    {divs : List (Nat × List VkAlgNumModel)} {R : Mem 64 → Prop} {m : Mem 64}
+    (hLen8 : divs.length ≤ 8) (hWf1 : st1.Wf) (hWf2 : st2.Wf) (hExt : st1.Extends st2)
+    (hm : (VkCmDivsAt numsPtr st1 divs 0 8 ⋆ R) m) :
+    divs.map (fun p => (p.1, p.2.map (vkAlgNumVal st2.limbs))) =
+      divs.map (fun p => (p.1, p.2.map (vkAlgNumVal st1.limbs))) := by
+  apply List.ext_getElem (by simp)
+  intro i h1 h2
+  have hi : i < divs.length := by simpa using h1
+  simp only [List.getElem_map]
+  have hIn := (vk_cm_divs_get_rec 0 8 i (Nat.zero_le _) (by omega) hi hm).2.2.2.1
+  exact congrArg (Prod.mk (divs[i]'hi).1) (vkAlgNumVal_map_extends hWf1 hWf2 hExt hIn)
+
+private theorem vk_cm_buf_norm {st : VkAlgArenaState} {cs : List VkAlgNumModel}
+    (hIn : ∀ c ∈ cs, VkAlgNumInArena st c)
+    (hTop : ∀ h : 0 < cs.length, 0 < (cs[cs.length - 1]'(by omega)).len) :
+    vkAlgPoly1Norm (cs.map (vkAlgNumVal st.limbs)) = cs.map (vkAlgNumVal st.limbs) := by
+  cases h : cs with
+  | nil => rfl
+  | cons a rest =>
+    rw [← h]
+    have hNe : cs.map (vkAlgNumVal st.limbs) ≠ [] := by rw [h]; simp
+    apply vkAlgPoly1Norm_eq_self_of_last_ne; right
+    have hPos : 0 < cs.length := by rw [h]; simp
+    have hLast : (cs.map (vkAlgNumVal st.limbs)).getLastD 0 =
+        vkAlgNumVal st.limbs (cs[cs.length - 1]'(by omega)) := by
+      rw [List.getLastD_eq_getLast?, List.getLast?_eq_some_getLast hNe, Option.getD_some,
+        List.getLast_eq_getElem]; simp only [List.length_map, List.getElem_map]
+    rw [hLast]
+    have hWfTop := (hIn (cs[cs.length - 1]'(by omega)) (List.getElem_mem (by omega))).2
+    intro hz
+    have h0 := (vkAlgNumVal_eq_zero_iff hWfTop).mp hz
+    have hPosTop := hTop hPos
+    omega
+
+private theorem vk_cm_inner_step_eq {n d k : Nat} {stK st2 : VkAlgArenaState}
+    {divs : List (Nat × List VkAlgNumModel)} {curCsK qCs : List VkAlgNumModel}
+    (hN1 : 3 ≤ n) (hN2 : n ≤ 32) (hD3 : 3 ≤ d) (hDLe : d ≤ n) (hNDvd : n % d = 0)
+    (hKLt : k < divs.length)
+    (hDivsEq : divs.map (fun p => (p.1, p.2.map (vkAlgNumVal stK.limbs))) =
+      vkAlgCycloDivTable n (d - 1))
+    (hCurEq : curCsK.map (vkAlgNumVal stK.limbs) =
+      ((vkAlgCycloDivTable n (d - 1)).take k).foldl
+        (fun a pair => if d % pair.1 = 0 then vkAlgPoly1MonicDiv a pair.2 else a)
+        (vkAlgCycloRawPoly d))
+    (hDDvd : d % (divs[k]'hKLt).1 = 0)
+    (hQNorm : vkAlgPoly1Norm (qCs.map (vkAlgNumVal st2.limbs)) = qCs.map (vkAlgNumVal st2.limbs))
+    (hMulEq : vkAlgPoly1Eq (vkAlgPoly1Mul (qCs.map (vkAlgNumVal st2.limbs))
+        ((divs[k]'hKLt).2.map (vkAlgNumVal stK.limbs))) (curCsK.map (vkAlgNumVal stK.limbs))) :
+    qCs.map (vkAlgNumVal st2.limbs) =
+      ((vkAlgCycloDivTable n (d - 1)).take (k + 1)).foldl
+        (fun a pair => if d % pair.1 = 0 then vkAlgPoly1MonicDiv a pair.2 else a)
+        (vkAlgCycloRawPoly d) := by
+  have hTab := vkAlg_cyclo_table_check_ok hN1 hN2 hDLe
+  rw [show d = (d - 1) + 1 by omega] at hTab
+  unfold vkCycloCheckTable at hTab
+  rw [show d - 1 + 1 = d by omega, Bool.and_eq_true, ite_eq_left ⟨hD3, hNDvd⟩] at hTab
+  have hKLtT : k < (vkAlgCycloDivTable n (d - 1)).length := by
+    rw [← hDivsEq, List.length_map]; exact hKLt
+  have hEntry : (vkAlgCycloDivTable n (d - 1))[k]'hKLtT =
+      ((divs[k]'hKLt).1, (divs[k]'hKLt).2.map (vkAlgNumVal stK.limbs)) := by
+    have hG := congrArg (fun l => l[k]?) hDivsEq
+    rw [List.getElem?_eq_getElem (by simp; exact hKLt), List.getElem_map,
+      List.getElem?_eq_getElem hKLtT] at hG
+    exact (Option.some.inj hG).symm
+  have hUniq := vkAlg_cyclo_inner_fold_unique hTab.2 hKLtT
+    (by rw [hEntry]; exact hDDvd) (qCs.map (vkAlgNumVal st2.limbs)) hQNorm
+    (by rw [hEntry, ← hCurEq]; exact hMulEq)
+  rw [List.take_add_one, List.getElem?_eq_getElem hKLtT, Option.toList_some, List.foldl_append,
+    List.foldl_cons, List.foldl_nil, hEntry, ite_eq_left hDDvd]
+  simpa [hEntry] using hUniq
+
+private theorem vk_cm_inner_skip_eq {n d k : Nat} {stK : VkAlgArenaState}
+    {divs : List (Nat × List VkAlgNumModel)} {curCsK : List VkAlgNumModel}
+    (hKLt : k < divs.length)
+    (hDivsEq : divs.map (fun p => (p.1, p.2.map (vkAlgNumVal stK.limbs))) =
+      vkAlgCycloDivTable n (d - 1))
+    (hCurEq : curCsK.map (vkAlgNumVal stK.limbs) =
+      ((vkAlgCycloDivTable n (d - 1)).take k).foldl
+        (fun a pair => if d % pair.1 = 0 then vkAlgPoly1MonicDiv a pair.2 else a)
+        (vkAlgCycloRawPoly d))
+    (hNotDvd : d % (divs[k]'hKLt).1 ≠ 0) :
+    curCsK.map (vkAlgNumVal stK.limbs) =
+      ((vkAlgCycloDivTable n (d - 1)).take (k + 1)).foldl
+        (fun a pair => if d % pair.1 = 0 then vkAlgPoly1MonicDiv a pair.2 else a)
+        (vkAlgCycloRawPoly d) := by
+  have hKLtT : k < (vkAlgCycloDivTable n (d - 1)).length := by
+    rw [← hDivsEq, List.length_map]; exact hKLt
+  have hEntry : (vkAlgCycloDivTable n (d - 1))[k]'hKLtT =
+      ((divs[k]'hKLt).1, (divs[k]'hKLt).2.map (vkAlgNumVal stK.limbs)) := by
+    have hG := congrArg (fun l => l[k]?) hDivsEq
+    rw [List.getElem?_eq_getElem (by simp; exact hKLt), List.getElem_map,
+      List.getElem?_eq_getElem hKLtT] at hG
+    exact (Option.some.inj hG).symm
+  rw [List.take_add_one, List.getElem?_eq_getElem hKLtT, Option.toList_some, List.foldl_append,
+    List.foldl_cons, List.foldl_nil, hEntry, ite_eq_right hNotDvd, hCurEq]
+
+private theorem vk_cm_outer_push_eq {n d : Nat} {stK : VkAlgArenaState}
+    {divs : List (Nat × List VkAlgNumModel)} {curCsK dstCs : List VkAlgNumModel}
+    (hD3 : 3 ≤ d) (hNDvd : n % d = 0)
+    (hDivsEq : divs.map (fun p => (p.1, p.2.map (vkAlgNumVal stK.limbs))) =
+      vkAlgCycloDivTable n (d - 1))
+    (hCurEq : curCsK.map (vkAlgNumVal stK.limbs) =
+      (vkAlgCycloDivTable n (d - 1)).foldl
+        (fun a pair => if d % pair.1 = 0 then vkAlgPoly1MonicDiv a pair.2 else a)
+        (vkAlgCycloRawPoly d))
+    (hDstVal : dstCs.map (vkAlgNumVal stK.limbs) = curCsK.map (vkAlgNumVal stK.limbs)) :
+    (divs ++ [(d, dstCs)]).map (fun p => (p.1, p.2.map (vkAlgNumVal stK.limbs))) =
+      vkAlgCycloDivTable n d ∧
+    (d + 1 = n + 1 → curCsK.map (vkAlgNumVal stK.limbs) = vkAlgCycloMinPoly n) := by
+  have hTabStep : vkAlgCycloDivTable n d =
+      vkAlgCycloDivTable n (d - 1) ++ [(d, curCsK.map (vkAlgNumVal stK.limbs))] := by
+    cases hd : d with
+    | zero => omega
+    | succ d' =>
+      have hd1 : d - 1 = d' := by omega
+      rw [hd1] at hCurEq
+      simp only [vkAlgCycloDivTable, Nat.add_sub_cancel]
+      rw [← hd, ite_eq_left ⟨hD3, hNDvd⟩, hCurEq]
+  refine ⟨by rw [List.map_append, List.map_singleton, hDivsEq, hDstVal, hTabStep], fun hEq => ?_⟩
+  have hdn : d = n := by omega
+  subst hdn
+  unfold vkAlgCycloMinPoly
+  rw [ite_eq_right (by omega), hTabStep]
+  simp [List.getLastD_eq_getLast?]
+
+private theorem vk_cm_outer_skip_eq {n d : Nat} {stL : VkAlgArenaState}
+    {divs : List (Nat × List VkAlgNumModel)} (hD3 : 3 ≤ d) (hNotDvd : n % d ≠ 0)
+    (hDivsEq : divs.map (fun p => (p.1, p.2.map (vkAlgNumVal stL.limbs))) =
+      vkAlgCycloDivTable n (d - 1)) :
+    divs.map (fun p => (p.1, p.2.map (vkAlgNumVal stL.limbs))) = vkAlgCycloDivTable n d ∧
+    d + 1 ≠ n + 1 := by
+  refine ⟨?_, fun hEq => ?_⟩
+  · cases hd : d with
+    | zero => omega
+    | succ d' =>
+      have hd1 : d - 1 = d' := by omega
+      rw [hd1] at hDivsEq
+      simp only [vkAlgCycloDivTable]
+      rw [← hd, ite_eq_right (fun h => hNotDvd h.2), ← hDivsEq]
+  · have hdn : d = n := by omega
+    subst hdn
+    exact hNotDvd (Nat.mod_self _)
+
+private theorem vk_cm_addr_meta {numsPtr kBv : BitVec 64} (hk : kBv.toNat < 8) :
+    numsPtr + BitVec.ofNat 64 (32 * 3240) + kBv * 32 =
+      numsPtr + BitVec.ofNat 64 (32 * (3240 + kBv.toNat)) := by
+  rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_add, BitVec.toNat_mul, vkAlg_bv64_ofNat_toNat (by omega),
+    vkAlg_bv64_ofNat_toNat (by omega), show (32 : BitVec 64).toNat = 32 from rfl,
+    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+
+private theorem vk_cm_addr_divbuf {numsPtr kBv : BitVec 64} (hk : kBv.toNat < 8) :
+    numsPtr + (2951 + kBv * 33) * 32 =
+      numsPtr + BitVec.ofNat 64 (32 * (2951 + kBv.toNat * 33)) := by
+  apply congrArg (numsPtr + ·); apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_mul, BitVec.toNat_add, BitVec.toNat_mul,
+    show (2951 : BitVec 64).toNat = 2951 from rfl,
+    show (33 : BitVec 64).toNat = 33 from rfl, show (32 : BitVec 64).toNat = 32 from rfl,
+    vkAlg_bv64_ofNat_toNat (by omega),
+    Nat.mod_eq_of_lt (show kBv.toNat * 33 < 2 ^ 64 by omega),
+    Nat.mod_eq_of_lt (show 2951 + kBv.toNat * 33 < 2 ^ 64 by omega),
+    Nat.mod_eq_of_lt (by omega)]; omega
+
+private abbrev VkCmDivPushRest (arenaPtr limbsPtr tmpPtr outPtr outCPtr numsPtr polysPtr
+    ratsPtr : BitVec 64) (outCap : Nat) (stK : VkAlgArenaState) (RestD : Mem 64 → Prop)
+    (mR : Mem 64) : Mem 64 → Prop :=
+  RestD ⋆ VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr stK 16 ⋆
+  VkAlgPoly1BufSlot outPtr outCPtr outCap ⋆ VkAlgWordSlots (outPtr + 32#64) 32 ⋆
+  VkAlgWordSlots numsPtr (4 * 33) ⋆
+  VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * 33)) (4 * 363) ⋆
+  VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2753)) (4 * 99) ⋆
+  VkAlgPoly1BufSlot (polysPtr + BitVec.ofNat 64 (32 * 28))
+    (numsPtr + BitVec.ofNat 64 (32 * 2885)) 33 ⋆
+  VkAlgWordSlots (polysPtr + BitVec.ofNat 64 (32 * 29)) 4 ⋆
+  VkAlgWordSlots polysPtr (4 * 12) ⋆
+  VkAlgWordSlots (polysPtr + BitVec.ofNat 64 (32 * 24)) (4 * 3) ⋆
+  VkAlgWordSlots (ratsPtr + BitVec.ofNat 64 (64 * 2)) 16 ⋆
+  VkAlgWordSlots (ratsPtr + BitVec.ofNat 64 (64 * 10)) 48 ⋆ Eq mR
+
+private abbrev VkCmDivCallFrame (tmpPtr outPtr outCPtr numsPtr polysPtr ratsPtr : BitVec 64)
+    (outCap kNat : Nat) (stK : VkAlgArenaState) (curCsK : List VkAlgNumModel)
+    (divs : List (Nat × List VkAlgNumModel)) (padP : BitVec 64) (dLen : Nat) (mR : Mem 64) :
+    Mem 64 → Prop :=
+  VkAlgNumSlot (tmpPtr + 384#64) ⋆ VkAlgNumSlot (tmpPtr + 416#64) ⋆
+  VkAlgNumSlot (tmpPtr + 448#64) ⋆ VkAlgNumSlot (tmpPtr + 480#64) ⋆
+  VkAlgPoly1BufSlot outPtr outCPtr outCap ⋆ VkAlgWordSlots (outPtr + 32#64) 32 ⋆
+  VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * 33)) (4 * 363) ⋆
+  VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2753)) (4 * 99) ⋆
+  VkAlgPoly1BufAt (polysPtr + BitVec.ofNat 64 (32 * 27))
+    (numsPtr + BitVec.ofNat 64 (32 * 2852)) 33 stK curCsK ⋆
+  array64 (polysPtr + BitVec.ofNat 64 (32 * 29))
+    [numsPtr + BitVec.ofNat 64 (32 * (2951 + kNat * 33)), BitVec.ofNat 64 dLen, 33#64, padP] ⋆
+  VkAlgWordSlots polysPtr (4 * 12) ⋆ VkAlgWordSlots (polysPtr + BitVec.ofNat 64 (32 * 24)) (4 * 3) ⋆
+  VkAlgWordSlots (ratsPtr + BitVec.ofNat 64 (64 * 2)) 16 ⋆
+  VkAlgWordSlots (ratsPtr + BitVec.ofNat 64 (64 * 10)) 48 ⋆
+  VkCmDivsAt numsPtr stK divs 0 8 ⋆ Eq mR
+
+private theorem vk_cm_div_err_repack {arenaPtr limbsPtr tmpPtr outPtr outCPtr numsPtr polysPtr
+    ratsPtr : BitVec 64} {outCap kNat dLen : Nat} {stK st2 : VkAlgArenaState}
+    {curCsK : List VkAlgNumModel} {divs : List (Nat × List VkAlgNumModel)}
+    {padP : BitVec 64} {mR mFrD m2 : Mem 64}
+    (hWfK : stK.Wf) (hWf2 : st2.Wf) (hExt2 : stK.Extends st2)
+    (hFrD : VkCmDivCallFrame tmpPtr outPtr outCPtr numsPtr polysPtr ratsPtr outCap kNat stK curCsK
+      divs padP dLen mR mFrD)
+    (hmE : (VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr st2 12 ⋆
+      VkAlgPoly1BufSlot (polysPtr + BitVec.ofNat 64 (32 * 28))
+        (numsPtr + BitVec.ofNat 64 (32 * 2885)) 33 ⋆
+      VkAlgWordSlots numsPtr (4 * 33) ⋆ Eq mFrD) m2) :
+    VkCmLoopHeap arenaPtr limbsPtr tmpPtr outPtr outCPtr numsPtr polysPtr ratsPtr outCap st2 curCsK
+      divs mR m2 := by
+  have hmE' := vkAlg_sep_eq_to_pred hFrD (fperm% hmE : (_ ⋆ Eq mFrD) m2)
+  have hP16 := vkAlg_prefix16_close12 (fperm% hmE')
+  have hDW := vk_cm_divp_to_words (by simp)
+    (fperm% hP16 : (array64 (polysPtr + BitVec.ofNat 64 (32 * 29)) _ ⋆ _) m2)
+  have hC2 := vkAlgPoly1BufAt_extends hWfK hWf2 hExt2 (fperm% hDW :
+    (VkAlgPoly1BufAt (polysPtr + BitVec.ofNat 64 (32 * 27)) _ 33 stK curCsK ⋆ _) m2)
+  have hD2 := vk_cm_divs_extends 0 8 hWfK hWf2 hExt2
+    (fperm% hC2 : (VkCmDivsAt numsPtr stK divs 0 8 ⋆ _) m2)
+  unfold VkCmLoopHeap; exact fperm% hD2
+
 public theorem brep_vkalg_cyclotomic_cos_minpoly_wp (Γ : Env)
     (hCopy : Γ.Has "brep_vkalg_copy_num" brepVkAlgCopyNumSpec)
     (hDiv : Γ.Has "brep_vkalg_poly1_div_exact" brepVkAlgPoly1DivExactSpec)
@@ -1537,8 +1793,7 @@ public theorem brep_vkalg_cyclotomic_cos_minpoly_wp (Γ : Env)
   rintro ⟨arenaPtr, nBv, outPtr, scrPtr, ⟨⟩⟩ m Q X hSpec
   unfold Func.wp brep_vkalg_cyclotomic_cos_minpoly_body
   rcases hSpec with ⟨hNull, hQ3⟩ | ⟨hANz, hONz, hSNz, outCPtr, outCap, st, R, hm0, hQ⟩
-  · sym =>
-      fsteps_nogrp
+  · sym => fsteps_nogrp
   have hRet3 : Q (3#64, ()) m := by
     obtain ⟨_, _, hWf, _⟩ := vk_cm_arena_open (fperm% hm0 : (VkAlgArenaAt arenaPtr st ⋆ _) m)
     exact hQ 3#64 st m vkAlg_statusOk_3 hWf (vkAlgArenaExtends_refl st)
@@ -1561,9 +1816,9 @@ public theorem brep_vkalg_cyclotomic_cos_minpoly_wp (Γ : Env)
   have hSRo :
       VkAlgScratchHdrRoAt scrPtr numsPtr polysPtr bivsPtr ratsPtr nCap pCap bCap rCap mR := by
     obtain ⟨m1, m2, hu1, hdj1, h1, _⟩ := sep_iff.mp hRm
-    have hEq12 : (Eq m2 ⋆ Eq m1) mR :=
-      fperm% (sep_iff.mpr ⟨m1, m2, hu1, hdj1, rfl, rfl⟩ : (Eq m1 ⋆ Eq m2) mR)
-    exact vkAlgScratchHdrRoAt_lift hEq12 (hSRoR m1 h1)
+    exact vkAlgScratchHdrRoAt_lift
+      (fperm% (sep_iff.mpr ⟨m1, m2, hu1, hdj1, rfl, rfl⟩ : (Eq m1 ⋆ Eq m2) mR) :
+        (Eq m2 ⋆ Eq m1) mR) (hSRoR m1 h1)
   obtain ⟨hLdNums, hLdNCap, hLdPolys, hLdPCap, hLdRCap⟩ :=
     vk_cm_scr_hdr_lds (vkAlgScratchHdrRoAt_lift (fperm% hmEq0 : (_ ⋆ Eq mR) m) hSRo)
   have hmHide0 : VkAlgHide _ := ⟨hmEq0⟩; clear hmEq0 hm0 hmAr hmScr hmFr
@@ -1658,13 +1913,17 @@ public theorem brep_vkalg_cyclotomic_cos_minpoly_wp (Γ : Env)
           3 ≤ dBv.toNat ∧ dBv.toNat ≤ nBv.toNat + 1 ∧
           divs.length = nDivsBv.toNat ∧ divs.length ≤ 8 ∧
           stL.Wf ∧ st.Extends stL ∧
+          VkAlgHide (divs.map (fun p => (p.1, p.2.map (vkAlgNumVal stL.limbs))) =
+              vkAlgCycloDivTable nBv.toNat (dBv.toNat - 1) ∧
+            (dBv.toNat = nBv.toNat + 1 →
+              curCs.map (vkAlgNumVal stL.limbs) = vkAlgCycloMinPoly nBv.toNat)) ∧
           VkCmLoopHeap arenaPtr limbsPtr tmpPtr outPtr outCPtr numsPtr polysPtr ratsPtr
             outCap stL curCs divs mR ml)
       (μ := fun (_, dBv, ()) => nBv.toNat + 1 - dBv.toNat)
     · fjump
       exact ⟨st, [], [], by decide, by omega, rfl, by decide, hWf0, vkAlgArenaExtends_refl st,
-        hmDLoop⟩
-    rename_i ml ihD stL curCs divs hD3 hDLe hNDLen hNDLe hWfL hExtL hmL
+        ⟨rfl, fun h => by have : (3 : BitVec 64).toNat = 3 := rfl; omega⟩, hmDLoop⟩
+    rename_i ml ihD stL curCs divs hD3 hDLe hNDLen hNDLe hWfL hExtL hDInvH hmL
     have hmLHide : VkAlgHide _ := ⟨hmL⟩; clear hmL
   fsteps_nogrp
   · ftactic =>
@@ -1677,19 +1936,31 @@ public theorem brep_vkalg_cyclotomic_cos_minpoly_wp (Γ : Env)
           (divsJ : List (Nat × List VkAlgNumModel)),
           divsJ.length = nDivsNew.toNat ∧ divsJ.length ≤ 8 ∧
           stJ.Wf ∧ st.Extends stJ ∧
+          VkAlgHide (divsJ.map (fun p => (p.1, p.2.map (vkAlgNumVal stJ.limbs))) =
+              vkAlgCycloDivTable nBv.toNat dBv.toNat ∧
+            (dBv.toNat + 1 = nBv.toNat + 1 →
+              curCsJ.map (vkAlgNumVal stJ.limbs) = vkAlgCycloMinPoly nBv.toNat)) ∧
           VkCmLoopHeap arenaPtr limbsPtr tmpPtr outPtr outCPtr numsPtr polysPtr ratsPtr
             outCap stJ curCsJ divsJ mR mJ)
-      · rintro _Jd ⟨nDivsNew, ⟨⟩⟩ mJ ⟨stJ, curCsJ, divsJ, hNDJ, hNDJLe, hWfJ, hExtJ, hmJ⟩
+      · rintro _Jd ⟨nDivsNew, ⟨⟩⟩ mJ ⟨stJ, curCsJ, divsJ, hNDJ, hNDJLe, hWfJ, hExtJ, hJInvH, hmJ⟩
         sym =>
         fsteps_nogrp
         · ftactic => rw [hD1]; omega
         · ftactic =>
             exact ⟨stJ, curCsJ, divsJ, by rw [hD1]; omega, by rw [hD1]; omega,
-              hNDJ, hNDJLe, hWfJ, hExtJ, hmJ⟩
+              hNDJ, hNDJLe, hWfJ, hExtJ,
+              ⟨by rw [hD1, Nat.add_sub_cancel]; exact hJInvH.val.1,
+               by rw [hD1]; exact hJInvH.val.2⟩, hmJ⟩
       intro _Jd2 hJd2
     fsteps_nogrp
     · ftactic =>
+        have hNDvd : nBv.toNat % dBv.toNat = 0 := by
+          have hM : (nBv % dBv).toNat = 0 := by
+            have h0 : nBv % dBv = 0#64 := by assumption
+            rw [h0]; rfl
+          rwa [BitVec.toNat_umod] at hM
         have hmLU := hmLHide.val; unfold VkCmLoopHeap at hmLU
+        have hDivsL := (fperm% hmLU : (VkCmDivsAt numsPtr stL divs 0 8 ⋆ _) ml)
         have hCurSl := vkAlgPoly1BufAt_to_slot_sep
           (fperm% hmLU : (VkAlgPoly1BufAt (polysPtr + BitVec.ofNat 64 (32 * 27)) _ 33 stL _ ⋆ _) ml)
         clear hmLU hmLHide
@@ -1703,23 +1974,32 @@ public theorem brep_vkalg_cyclotomic_cos_minpoly_wp (Γ : Env)
           exact hQ rc1 st1 m1 hRc1 hWf1 (vkAlgArenaExtends_trans hExtL hExt1)
             (fun h => absurd h hNe1)
             (fun _ => vk_cm_loop_heap_err_curSlot hRm hCloseScr (fperm% hD1E))
-        intro st1 curCs1 m1 hWf1 hExt1 hm1
+        intro st1 curCs1 m1 hWf1 hExt1 hRaw1 hm1
         have hExt01 := vkAlgArenaExtends_trans hExtL hExt1
+        have hDivs1Eq : divs.map (fun p => (p.1, p.2.map (vkAlgNumVal st1.limbs))) =
+            vkAlgCycloDivTable nBv.toNat (dBv.toNat - 1) := by
+          rw [vk_cm_divs_vals_extends hNDLe hWfL hWf1 hExt1 hDivsL]; exact hDInvH.val.1
         have hD1E := vk_cm_divs_extends 0 8 hWfL hWf1 hExt1
           (fperm% hm1 : (VkCmDivsAt numsPtr stL divs 0 8 ⋆ _) m1)
         have hm1Loop : VkCmLoopHeap arenaPtr limbsPtr tmpPtr outPtr outCPtr numsPtr polysPtr ratsPtr
             outCap st1 curCs1 divs mR m1 := by
           unfold VkCmLoopHeap; exact fperm% hD1E
-        clear hm1 hD1E
+        clear hm1 hD1E hDivsL
         floop_inv
           (inv := fun (_rcK, kBv, ()) mk =>
             ∃ (stK : VkAlgArenaState) (curCsK : List VkAlgNumModel),
               kBv.toNat ≤ divs.length ∧ stK.Wf ∧ st.Extends stK ∧
+              VkAlgHide (divs.map (fun p => (p.1, p.2.map (vkAlgNumVal stK.limbs))) =
+                  vkAlgCycloDivTable nBv.toNat (dBv.toNat - 1) ∧
+                curCsK.map (vkAlgNumVal stK.limbs) =
+                  ((vkAlgCycloDivTable nBv.toNat (dBv.toNat - 1)).take kBv.toNat).foldl
+                    (fun a pair => if dBv.toNat % pair.1 = 0 then vkAlgPoly1MonicDiv a pair.2
+                      else a) (vkAlgCycloRawPoly dBv.toNat)) ∧
               VkCmLoopHeap arenaPtr limbsPtr tmpPtr outPtr outCPtr numsPtr polysPtr ratsPtr
                 outCap stK curCsK divs mR mk)
           (μ := fun (_, kBv, ()) => divs.length - kBv.toNat)
-        · fjump; exact ⟨st1, curCs1, Nat.zero_le _, hWf1, hExt01, hm1Loop⟩
-        rename_i mk ihK stK curCsK hKLe hWfK hExt0K hmK
+        · fjump; exact ⟨st1, curCs1, Nat.zero_le _, hWf1, hExt01, ⟨hDivs1Eq, hRaw1⟩, hm1Loop⟩
+        rename_i mk ihK stK curCsK hKLe hWfK hExt0K hKInvH hmK
         have hmKHide : VkAlgHide _ := ⟨hmK⟩; clear hmK
       fsteps_nogrp
       · ftactic =>
@@ -1730,12 +2010,7 @@ public theorem brep_vkalg_cyclotomic_cos_minpoly_wp (Γ : Env)
           obtain ⟨hDk3, hDk32, hDivCsLe, hDivIn, hLdDk, hLdDivLen, hDivArrRo⟩ :=
             vk_cm_divs_get_rec 0 8 kBv.toNat (Nat.zero_le _) (by omega) hKLt
               (fperm% hmKU : (VkCmDivsAt numsPtr stK divs 0 8 ⋆ _) mk)
-          have hMetaAddr : numsPtr + BitVec.ofNat 64 (32 * 3240) + kBv * 32 =
-              numsPtr + BitVec.ofNat 64 (32 * (3240 + kBv.toNat)) := by
-            rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-            rw [BitVec.toNat_add, BitVec.toNat_mul, vkAlg_bv64_ofNat_toNat (by omega),
-              vkAlg_bv64_ofNat_toNat (by omega), show (32 : BitVec 64).toNat = 32 from rfl,
-              Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+          have hMetaAddr := vk_cm_addr_meta (numsPtr := numsPtr) (kBv := kBv) (by omega)
           clear hmKU
           apply vkAlg_wp_load64 (by rw [hMetaAddr]; exact hLdDk)
         fsteps_nogrp; ftactic =>
@@ -1746,16 +2021,31 @@ public theorem brep_vkalg_cyclotomic_cos_minpoly_wp (Γ : Env)
           apply wp_join_group (ts := [i64]) (P := fun (_rcI, ()) mI =>
             ∃ (stI : VkAlgArenaState) (curCsI : List VkAlgNumModel),
               stI.Wf ∧ st.Extends stI ∧
+              VkAlgHide (divs.map (fun p => (p.1, p.2.map (vkAlgNumVal stI.limbs))) =
+                  vkAlgCycloDivTable nBv.toNat (dBv.toNat - 1) ∧
+                curCsI.map (vkAlgNumVal stI.limbs) =
+                  ((vkAlgCycloDivTable nBv.toNat (dBv.toNat - 1)).take (kBv.toNat + 1)).foldl
+                    (fun a pair => if dBv.toNat % pair.1 = 0 then vkAlgPoly1MonicDiv a pair.2
+                      else a) (vkAlgCycloRawPoly dBv.toNat)) ∧
               VkCmLoopHeap arenaPtr limbsPtr tmpPtr outPtr outCPtr numsPtr polysPtr ratsPtr
                 outCap stI curCsI divs mR mI)
-          · rintro _Jk ⟨_rcI, ⟨⟩⟩ mI ⟨stI, curCsI, hWfI, hExt0I, hmI⟩
+          · rintro _Jk ⟨_rcI, ⟨⟩⟩ mI ⟨stI, curCsI, hWfI, hExt0I, hIInvH, hmI⟩
             sym =>
             fsteps_nogrp
             · ftactic => rw [hK1]; omega
-            · ftactic => exact ⟨stI, curCsI, by rw [hK1]; omega, hWfI, hExt0I, hmI⟩
+            · ftactic =>
+                exact ⟨stI, curCsI, by rw [hK1]; omega, hWfI, hExt0I,
+                  ⟨hIInvH.val.1, by rw [hK1]; exact hIInvH.val.2⟩, hmI⟩
           intro _Jk2 hJk2
         fsteps_nogrp
         · ftactic =>
+            have hDDvd : dBv.toNat % (divs[kBv.toNat]'hKLt).1 = 0 := by
+              have hM : (dBv % BitVec.ofNat 64 (divs[kBv.toNat]'hKLt).1).toNat = 0 := by
+                have h0 : dBv % BitVec.ofNat 64 (divs[kBv.toNat]'hKLt).1 = 0#64 := by assumption
+                rw [h0]; rfl
+              rw [BitVec.toNat_umod,
+                vkAlg_bv64_ofNat_toNat (by unfold vkAlgMaxCycN at hDk32; omega)] at hM
+              exact hM
             have hmKU := hmKHide.val; unfold VkCmLoopHeap at hmKU
             have hLdNumsK := (vk_cm_scr_hdr_lds
               (vkAlgScratchHdrRoAt_lift (fperm% hmKU : (_ ⋆ Eq mR) mk) hSRo)).1
@@ -1774,18 +2064,8 @@ public theorem brep_vkalg_cyclotomic_cos_minpoly_wp (Γ : Env)
             apply vkAlg_wp_load64 hLdNumsK
           fsteps_nogrp; ftactic =>
             (try dsimp only)
-            have hDivBufA : numsPtr + (2951 + kBv * 33) * 32 =
-                numsPtr + BitVec.ofNat 64 (32 * (2951 + kBv.toNat * 33)) := by
-              apply congrArg (numsPtr + ·); apply BitVec.eq_of_toNat_eq
-              rw [BitVec.toNat_mul, BitVec.toNat_add, BitVec.toNat_mul,
-                show (2951 : BitVec 64).toNat = 2951 from rfl,
-                show (33 : BitVec 64).toNat = 33 from rfl,
-                show (32 : BitVec 64).toNat = 32 from rfl,
-                vkAlg_bv64_ofNat_toNat (by omega),
-                Nat.mod_eq_of_lt (show kBv.toNat * 33 < 2 ^ 64 by omega),
-                Nat.mod_eq_of_lt (show 2951 + kBv.toNat * 33 < 2 ^ 64 by omega),
-                Nat.mod_eq_of_lt (by omega)]; omega
-            rw [hDivBufA]; apply vkAlg_wp_store64 oP0
+            rw [vk_cm_addr_divbuf (numsPtr := numsPtr) (kBv := kBv) (by omega)]
+            apply vkAlg_wp_store64 oP0
           fsteps_nogrp; ftactic =>
             rw [hMetaAddr]; apply vkAlg_wp_load64 hLdDivLen1
           fsteps_nogrp; ftactic => apply vkAlg_wp_store64 oP1
@@ -1802,21 +2082,8 @@ public theorem brep_vkalg_cyclotomic_cos_minpoly_wp (Γ : Env)
                 VkAlgPoly1BufSlot (polysPtr + BitVec.ofNat 64 (32 * 28))
                   (numsPtr + BitVec.ofNat 64 (32 * 2885)) 33 ⋆
                 VkAlgWordSlots numsPtr (4 * 33)) ⋆
-                (VkAlgNumSlot (tmpPtr + 384#64) ⋆ VkAlgNumSlot (tmpPtr + 416#64) ⋆
-                 VkAlgNumSlot (tmpPtr + 448#64) ⋆ VkAlgNumSlot (tmpPtr + 480#64) ⋆
-                 VkAlgPoly1BufSlot outPtr outCPtr outCap ⋆ VkAlgWordSlots (outPtr + 32#64) 32 ⋆
-                 VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * 33)) (4 * 363) ⋆
-                 VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2753)) (4 * 99) ⋆
-                 VkAlgPoly1BufAt (polysPtr + BitVec.ofNat 64 (32 * 27))
-                   (numsPtr + BitVec.ofNat 64 (32 * 2852)) 33 stK curCsK ⋆
-                 array64 (polysPtr + BitVec.ofNat 64 (32 * 29))
-                   [numsPtr + BitVec.ofNat 64 (32 * (2951 + kBv.toNat * 33)),
-                    BitVec.ofNat 64 (divs[kBv.toNat]'hKLt).2.length, 33#64, padP] ⋆
-                 VkAlgWordSlots polysPtr (4 * 12) ⋆
-                 VkAlgWordSlots (polysPtr + BitVec.ofNat 64 (32 * 24)) (4 * 3) ⋆
-                 VkAlgWordSlots (ratsPtr + BitVec.ofNat 64 (64 * 2)) 16 ⋆
-                 VkAlgWordSlots (ratsPtr + BitVec.ofNat 64 (64 * 10)) 48 ⋆
-                 VkCmDivsAt numsPtr stK divs 0 8 ⋆ Eq mR)) mP)
+                VkCmDivCallFrame tmpPtr outPtr outCPtr numsPtr polysPtr ratsPtr outCap kBv.toNat
+                  stK curCsK divs padP (divs[kBv.toNat]'hKLt).2.length mR) mP)
             obtain ⟨padA, hRoAF⟩ := vkAlgPoly1BufAt_to_ro (fperm% hFrD :
               (VkAlgPoly1BufAt (polysPtr + BitVec.ofNat 64 (32 * 27)) _ 33 stK curCsK ⋆ _) mFrD)
             have hArrF := (vk_cm_divs_get_rec 0 8 kBv.toNat (Nat.zero_le _) (by omega) hKLt
@@ -1836,18 +2103,10 @@ public theorem brep_vkalg_cyclotomic_cos_minpoly_wp (Γ : Env)
             · exact hCallM
             · intro mF hmF; subst hmF; exact ⟨hRoAF, hRoBF, hSRoF⟩
             · intro rc2 st2 m2 hRc2 hNe2 hWf2 hExt2 hmE
-              have hmE' := vkAlg_sep_eq_to_pred hFrD (fperm% hmE : (_ ⋆ Eq mFrD) m2)
-              have hP16 := vkAlg_prefix16_close12 (fperm% hmE')
-              have hDW := vk_cm_divp_to_words (by simp)
-                (fperm% hP16 : (array64 (polysPtr + BitVec.ofNat 64 (32 * 29)) _ ⋆ _) m2)
-              have hC2 := vkAlgPoly1BufAt_extends hWfK hWf2 hExt2 (fperm% hDW :
-                (VkAlgPoly1BufAt (polysPtr + BitVec.ofNat 64 (32 * 27)) _ 33 stK curCsK ⋆ _) m2)
-              have hD2 := vk_cm_divs_extends 0 8 hWfK hWf2 hExt2
-                (fperm% hC2 : (VkCmDivsAt numsPtr stK divs 0 8 ⋆ _) m2)
               exact hQ rc2 st2 m2 hRc2 hWf2 (vkAlgArenaExtends_trans hExt0K hExt2)
-                (fun h => absurd h hNe2) (fun _ =>
-                  vk_cm_loop_heap_err hRm hCloseScr (by unfold VkCmLoopHeap; exact fperm% hD2))
-            intro st2 qCs m2 hWf2 hExt2 hm2
+                (fun h => absurd h hNe2) (fun _ => vk_cm_loop_heap_err hRm hCloseScr
+                  (vk_cm_div_err_repack hWfK hWf2 hExt2 hFrD hmE))
+            intro st2 qCs m2 hWf2 hExt2 hMulEq hm2
             have hm2' := vkAlg_sep_eq_to_pred hFrD (fperm% hm2 : (_ ⋆ Eq mFrD) m2)
             have hP16 := vkAlg_prefix16_close12 (fperm% hm2')
             have hDW := vk_cm_divp_to_words (by simp)
@@ -1856,24 +2115,40 @@ public theorem brep_vkalg_cyclotomic_cos_minpoly_wp (Γ : Env)
               (VkAlgPoly1BufAt (polysPtr + BitVec.ofNat 64 (32 * 27)) _ 33 stK curCsK ⋆ _) m2)
             obtain ⟨_, lenC, padC, hmCurOp⟩ := vk_cm_poly1_slot_open (fperm% hCurSl2 :
               (VkAlgPoly1BufSlot (polysPtr + BitVec.ofNat 64 (32 * 27)) _ 33 ⋆ _) m2)
-            have hQLe := (vk_cm_poly1_buf_lds (fperm% hmCurOp :
-              (VkAlgPoly1BufAt (polysPtr + BitVec.ofNat 64 (32 * 28)) _ 33 st2 qCs ⋆ _) m2)).1
+            obtain ⟨hQLe, _, hQIn2, hQTop2, _, _, _, _⟩ := vk_cm_poly1_buf_lds (fperm% hmCurOp :
+              (VkAlgPoly1BufAt (polysPtr + BitVec.ofNat 64 (32 * 28)) _ 33 st2 qCs ⋆ _) m2)
+            have hQStep := vk_cm_inner_step_eq hN1 hN2 hD3 hDLeN hNDvd hKLt hKInvH.val.1
+              hKInvH.val.2 hDDvd (vk_cm_buf_norm hQIn2 hQTop2) hMulEq
+            have hDivs2Eq : divs.map (fun p => (p.1, p.2.map (vkAlgNumVal st2.limbs))) =
+                vkAlgCycloDivTable nBv.toNat (dBv.toNat - 1) := by
+              rw [vk_cm_divs_vals_extends hNDLe hWfK hWf2 hExt2
+                (fperm% hFrD : (VkCmDivsAt numsPtr stK divs 0 8 ⋆ _) mFrD)]
+              exact hKInvH.val.1
             have hmCurHide : VkAlgHide _ := ⟨hmCurOp⟩; clear hm2 hP16 hDW hCurSl2 hmCurOp
             apply vk_cm_copy_poly1_loop_wp hCopy hQLe (by decide) (fperm% hmCurHide.val)
-            intro curCs2 m3 _ hm3; clear hmCurHide
+            intro curCs2 m3 _ hC2Val hm3; clear hmCurHide
             have hTmpSl3 := vkAlgPoly1BufAt_to_slot_sep (fperm% hm3 :
               (VkAlgPoly1BufAt (polysPtr + BitVec.ofNat 64 (32 * 28)) _ 33 st2 qCs ⋆ _) m3)
             have hD3E := vk_cm_divs_extends 0 8 hWfK hWf2 hExt2
               (fperm% hTmpSl3 : (VkCmDivsAt numsPtr stK divs 0 8 ⋆ _) m3)
             rw [wp_jump]
             exact hJk2 _ _ ⟨st2, curCs2, hWf2, vkAlgArenaExtends_trans hExt0K hExt2,
-              by unfold VkCmLoopHeap; exact fperm% hD3E⟩
-        · ftactic => exact ⟨stK, curCsK, hWfK, hExt0K, hmKHide.val⟩
+              ⟨hDivs2Eq, hC2Val.trans hQStep⟩, by unfold VkCmLoopHeap; exact fperm% hD3E⟩
+        · ftactic =>
+            have hNotDvd : dBv.toNat % (divs[kBv.toNat]'hKLt).1 ≠ 0 := fun h0 => by
+              apply (by assumption : dBv % BitVec.ofNat 64 (divs[kBv.toNat]'hKLt).1 ≠ 0#64)
+              apply BitVec.eq_of_toNat_eq
+              rw [BitVec.toNat_umod,
+                vkAlg_bv64_ofNat_toNat (by unfold vkAlgMaxCycN at hDk32; omega), h0]; rfl
+            exact ⟨stK, curCsK, hWfK, hExt0K,
+              ⟨hKInvH.val.1, vk_cm_inner_skip_eq hKLt hKInvH.val.1 hKInvH.val.2 hNotDvd⟩,
+              hmKHide.val⟩
       · ftactic =>
           have hRet5K : Q (5#64, ()) mk := hQ 5#64 stK mk vkAlg_statusOk_5 hWfK hExt0K
             (fun h => absurd h (by decide)) (fun _ => vk_cm_loop_heap_err hRm hCloseScr hmKHide.val)
           exact hRet5K
       · ftactic =>
+          have hKFull : kBv.toNat = divs.length := by omega
           have hNDLt8 : divs.length < 8 := by
             have : BitVec.toNat (8 : BitVec 64) = 8 := rfl; omega
           have hND1 : (nDivsBv + 1).toNat = divs.length + 1 := by
@@ -1889,19 +2164,9 @@ public theorem brep_vkalg_cyclotomic_cos_minpoly_wp (Γ : Env)
             show nDivsBv = BitVec.ofNat 64 divs.length by
               apply BitVec.eq_of_toNat_eq; rw [vkAlg_bv64_ofNat_toNat (by omega), hNDLen]]
           let RDiv : Mem 64 → Prop :=
-            (VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * (3240 + divs.length))) 4 ⋆ RestD ⋆
-             VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr stK 16 ⋆
-             VkAlgPoly1BufSlot outPtr outCPtr outCap ⋆ VkAlgWordSlots (outPtr + 32#64) 32 ⋆
-             VkAlgWordSlots numsPtr (4 * 33) ⋆
-             VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * 33)) (4 * 363) ⋆
-             VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2753)) (4 * 99) ⋆
-             VkAlgPoly1BufSlot (polysPtr + BitVec.ofNat 64 (32 * 28))
-               (numsPtr + BitVec.ofNat 64 (32 * 2885)) 33 ⋆
-             VkAlgWordSlots (polysPtr + BitVec.ofNat 64 (32 * 29)) 4 ⋆
-             VkAlgWordSlots polysPtr (4 * 12) ⋆
-             VkAlgWordSlots (polysPtr + BitVec.ofNat 64 (32 * 24)) (4 * 3) ⋆
-             VkAlgWordSlots (ratsPtr + BitVec.ofNat 64 (64 * 2)) 16 ⋆
-             VkAlgWordSlots (ratsPtr + BitVec.ofNat 64 (64 * 10)) 48) ⋆ Eq mR
+            VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * (3240 + divs.length))) 4 ⋆
+            VkCmDivPushRest arenaPtr limbsPtr tmpPtr outPtr outCPtr numsPtr polysPtr ratsPtr
+              outCap stK RestD mR
           have hmCarv' :
               (VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * (2951 + divs.length * 33)))
                  (4 * 33) ⋆
@@ -1909,41 +2174,25 @@ public theorem brep_vkalg_cyclotomic_cos_minpoly_wp (Γ : Env)
                  (numsPtr + BitVec.ofNat 64 (32 * 2852)) 33 stK curCsK ⋆ RDiv) mk := fperm% hmCarv
           clear hmCarv
           apply vk_cm_copy_to_div_loop_wp (hCopy := hCopy) (hNDivs := hNDLt8) (R := RDiv)
-            (hSRo := fun mF hmF => vkAlgScratchHdrRoAt_lift hmF hSRo) (hm := hmCarv')
-          intro dstCs m4 hDstLen hDstIn hm4
-          dsimp only [RDiv] at hm4
+            (hSRo := fun mF hmF => vkAlgScratchHdrRoAt_lift (fperm% hmF : (_ ⋆ Eq mR) mF) hSRo)
+            (hm := hmCarv')
+          intro dstCs m4 hDstLen hDstIn hDstVal hm4; dsimp only [RDiv] at hm4
           have hCurLe4 := (vk_cm_poly1_buf_lds (fperm% hm4 :
             (VkAlgPoly1BufAt (polysPtr + BitVec.ofNat 64 (32 * 27)) _ 33 stK curCsK ⋆ _) m4)).1
-          have hm4M :
-              (VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * (3240 + divs.length))) 4 ⋆
-               (VkAlgNumArrayAt (numsPtr + BitVec.ofNat 64 (32 * (2951 + divs.length * 33)))
-                  dstCs ⋆
-                VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * (2951 + divs.length * 33)) +
-                  BitVec.ofNat 64 (32 * dstCs.length)) (4 * (33 - dstCs.length)) ⋆
-                VkAlgPoly1BufAt (polysPtr + BitVec.ofNat 64 (32 * 27))
-                  (numsPtr + BitVec.ofNat 64 (32 * 2852)) 33 stK curCsK ⋆ RestD ⋆
-                VkAlgArenaPrefixAt arenaPtr limbsPtr tmpPtr stK 16 ⋆
-                VkAlgPoly1BufSlot outPtr outCPtr outCap ⋆ VkAlgWordSlots (outPtr + 32#64) 32 ⋆
-                VkAlgWordSlots numsPtr (4 * 33) ⋆
-                VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * 33)) (4 * 363) ⋆
-                VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * 2753)) (4 * 99) ⋆
-                VkAlgPoly1BufSlot (polysPtr + BitVec.ofNat 64 (32 * 28))
-                  (numsPtr + BitVec.ofNat 64 (32 * 2885)) 33 ⋆
-                VkAlgWordSlots (polysPtr + BitVec.ofNat 64 (32 * 29)) 4 ⋆
-                VkAlgWordSlots polysPtr (4 * 12) ⋆
-                VkAlgWordSlots (polysPtr + BitVec.ofNat 64 (32 * 24)) (4 * 3) ⋆
-                VkAlgWordSlots (ratsPtr + BitVec.ofNat 64 (64 * 2)) 16 ⋆
-                VkAlgWordSlots (ratsPtr + BitVec.ofNat 64 (64 * 10)) 48 ⋆ Eq mR)) m4 := fperm% hm4
+          have hm4M : (VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * (3240 + divs.length))) 4 ⋆
+              (VkAlgNumArrayAt (numsPtr + BitVec.ofNat 64 (32 * (2951 + divs.length * 33))) dstCs ⋆
+               VkAlgWordSlots (numsPtr + BitVec.ofNat 64 (32 * (2951 + divs.length * 33)) +
+                 BitVec.ofNat 64 (32 * dstCs.length)) (4 * (33 - dstCs.length)) ⋆
+               VkAlgPoly1BufAt (polysPtr + BitVec.ofNat 64 (32 * 27))
+                 (numsPtr + BitVec.ofNat 64 (32 * 2852)) 33 stK curCsK ⋆
+               VkCmDivPushRest arenaPtr limbsPtr tmpPtr outPtr outCPtr numsPtr polysPtr ratsPtr
+                 outCap stK RestD mR)) m4 := fperm% hm4
           obtain ⟨wN4, wP4, oM0, oM1, hmMeta1, hmMeta⟩ :=
             vk_cm_meta_store2 (dk := dBv.toNat) (len := dstCs.length) hm4M
-          have hMetaPushA : numsPtr + BitVec.ofNat 64 (32 * 3240) +
-              BitVec.ofNat 64 divs.length * 32 =
-              numsPtr + BitVec.ofNat 64 (32 * (3240 + divs.length)) := by
-            rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-            rw [BitVec.toNat_add, BitVec.toNat_mul, vkAlg_bv64_ofNat_toNat (by omega),
-              vkAlg_bv64_ofNat_toNat (by omega), vkAlg_bv64_ofNat_toNat (by omega),
-              show (32 : BitVec 64).toNat = 32 from rfl,
-              Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+          have hMetaPushA := vk_cm_addr_meta (numsPtr := numsPtr)
+            (kBv := BitVec.ofNat 64 divs.length)
+            (by rw [vkAlg_bv64_ofNat_toNat (by omega)]; exact hNDLt8)
+          rw [vkAlg_bv64_ofNat_toNat (by omega)] at hMetaPushA
           have hDBvEq : BitVec.ofNat 64 dBv.toNat = dBv :=
             BitVec.eq_of_toNat_eq (vkAlg_bv64_ofNat_toNat (by omega))
           have hDivClosed := hPushD hWfK hWfK (vkAlgArenaExtends_refl stK) hD3
@@ -1952,9 +2201,7 @@ public theorem brep_vkalg_cyclotomic_cos_minpoly_wp (Γ : Env)
           have hLdCurL4 := (vk_cm_poly1_buf_lds (fperm% hmMeta1 :
             (VkAlgPoly1BufAt (polysPtr + BitVec.ofNat 64 (32 * 27))
               _ 33 stK curCsK ⋆ _) _)).2.2.2.2.2.1
-          rw [← hDstLen] at hLdCurL4
-          clear hm4 hm4M hmMeta1 hmMeta
-          sym =>
+          rw [← hDstLen] at hLdCurL4; clear hm4 hm4M hmMeta1 hmMeta; sym =>
           fsteps_nogrp; ftactic => rw [hMetaPushA]; apply vkAlg_wp_store64 oM0
           fsteps_nogrp; ftactic => apply vkAlg_wp_load64 hLdCurL4
           fsteps_nogrp; ftactic => rw [hMetaPushA]; apply vkAlg_wp_store64 oM1
@@ -1963,12 +2210,25 @@ public theorem brep_vkalg_cyclotomic_cos_minpoly_wp (Γ : Env)
               change (BitVec.ofNat 64 divs.length + 1#64).toNat = _
               rw [vkAlg_bv64_add1_toNat (by rw [vkAlg_bv64_ofNat_toNat (by omega)]; omega),
                 vkAlg_bv64_ofNat_toNat (by omega)]
-            exact ⟨stK, curCsK, divs ++ [(dBv.toNat, dstCs)],
-              by rw [hND1']; simp, by simp; omega, hWfK, hExt0K,
+            have hCurFull : curCsK.map (vkAlgNumVal stK.limbs) =
+                (vkAlgCycloDivTable nBv.toNat (dBv.toNat - 1)).foldl
+                  (fun a pair => if dBv.toNat % pair.1 = 0 then vkAlgPoly1MonicDiv a pair.2 else a)
+                  (vkAlgCycloRawPoly dBv.toNat) := by
+              have h1 := hKInvH.val.2
+              have hTLen : (vkAlgCycloDivTable nBv.toNat (dBv.toNat - 1)).length = divs.length :=
+                by rw [← hKInvH.val.1, List.length_map]
+              rwa [hKFull, ← hTLen, List.take_length] at h1
+            exact ⟨stK, curCsK, divs ++ [(dBv.toNat, dstCs)], by rw [hND1']; simp, by simp; omega,
+              hWfK, hExt0K, ⟨vk_cm_outer_push_eq hD3 hNDvd hKInvH.val.1 hCurFull hDstVal⟩,
               by unfold VkCmLoopHeap; exact fperm% hDivClosed⟩
-    · ftactic => exact ⟨stL, curCs, divs, hNDLen, hNDLe, hWfL, hExtL, hmLHide.val⟩
+    · ftactic =>
+        have hSk := vk_cm_outer_skip_eq hD3 (fun h0 => (by assumption : nBv % dBv ≠ 0#64)
+          (BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_umod, h0]; rfl))) hDInvH.val.1
+        exact ⟨stL, curCs, divs, hNDLen, hNDLe, hWfL, hExtL,
+          ⟨hSk.1, fun hEq => absurd hEq hSk.2⟩, hmLHide.val⟩
   · ftactic =>
-      exact vk_cm_bracket_tail_wp hCopy hBrk hRm hSRo hCloseScr hWfL hExtL hQ hmLHide.val
+      exact vk_cm_bracket_tail_wp hCopy hBrk hRm hSRo hCloseScr hWfL hExtL hN1 hN2
+        (hDInvH.val.2 (by omega)) hQ hmLHide.val
 
 #assert_std3 brep_vkalg_cyclotomic_cos_minpoly_wp
 

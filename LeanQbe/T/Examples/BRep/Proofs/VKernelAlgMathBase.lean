@@ -1110,12 +1110,161 @@ public theorem vkAlg_gcd_divides {a b q r g : List Int} {c : Int} (hc : c ≠ 0)
     exact ⟨(CReal.mul_eq_zero_iff.mp ha1).resolve_left (vkAlg_ofInt_ne_zero hca),
       (CReal.mul_eq_zero_iff.mp hb1).resolve_left (vkAlg_ofInt_ne_zero hcb)⟩
 
-public theorem vkAlg_eval_eq_evalRealPoly (p : List Int) (x : CReal) :
-    vkAlgEvalPoly1Real p x = evalRealPoly (p.map fun (c : Int) => CReal.ofRat (c : Rat)) x := by
+/-- Noncomputable Horner evaluation of a real-coefficient polynomial `List CReal` at `x : CReal`.
+Kept `noncomputable` so `audit_axioms --strict-std3` never sees `@[csimp]` IR from `Flint`. -/
+@[expose] public noncomputable def vkEvalRealPoly : List CReal → CReal → CReal
+  | [], _ => (0 : CReal)
+  | c :: cs, x => c + x * vkEvalRealPoly cs x
+
+private noncomputable def vkRuffiniReal : List CReal → CReal → List CReal × CReal
+  | [], _ => ([], (0 : CReal))
+  | [c], _ => ([], c)
+  | c :: cs, r =>
+    let res := vkRuffiniReal cs r
+    (res.2 :: res.1, c + r * res.2)
+
+private theorem vkRuffiniReal_rem (p : List CReal) (r : CReal) :
+    (vkRuffiniReal p r).2 = vkEvalRealPoly p r := by
   induction p with
   | nil => rfl
   | cons c cs ih =>
-    simp only [vkAlgEvalPoly1Real, List.map_cons, evalRealPoly, ih]
+    cases cs with
+    | nil => simp [vkRuffiniReal, vkEvalRealPoly, CReal.mul_zero, CReal.add_zero]
+    | cons d ds =>
+      change c + r * (vkRuffiniReal (d :: ds) r).2 = c + r * vkEvalRealPoly (d :: ds) r
+      rw [ih]
+
+private theorem vkRuffiniReal_eval (p : List CReal) (r x : CReal) :
+    vkEvalRealPoly p x =
+      (x - r) * vkEvalRealPoly (vkRuffiniReal p r).1 x + (vkRuffiniReal p r).2 := by
+  induction p with
+  | nil => simp [vkRuffiniReal, vkEvalRealPoly, CReal.mul_zero, CReal.add_zero]
+  | cons c cs ih =>
+    cases cs with
+    | nil => simp [vkRuffiniReal, vkEvalRealPoly, CReal.mul_zero, CReal.add_zero, CReal.zero_add]
+    | cons d ds =>
+      change c + x * vkEvalRealPoly (d :: ds) x =
+        (x - r) * ((vkRuffiniReal (d :: ds) r).2 +
+          x * vkEvalRealPoly (vkRuffiniReal (d :: ds) r).1 x) +
+        (c + r * (vkRuffiniReal (d :: ds) r).2)
+      rw [ih]; grind
+
+private theorem vkRuffiniReal_length {p : List CReal} (hp : p ≠ []) (r : CReal) :
+    (vkRuffiniReal p r).1.length + 1 = p.length := by
+  induction p with
+  | nil => exact absurd rfl hp
+  | cons c cs ih =>
+    cases cs with
+    | nil => rfl
+    | cons d ds =>
+      change (vkRuffiniReal (d :: ds) r).1.length + 1 + 1 = (d :: ds).length + 1
+      rw [ih (List.cons_ne_nil d ds)]
+
+private theorem vkEvalRealPoly_factor_of_root {p : List CReal} {r : CReal} (hp : p ≠ [])
+    (hroot : vkEvalRealPoly p r = 0) :
+    ∃ q : List CReal, q.length + 1 = p.length ∧
+      ∀ x : CReal, vkEvalRealPoly p x = (x - r) * vkEvalRealPoly q x := by
+  refine ⟨(vkRuffiniReal p r).1, vkRuffiniReal_length hp r, fun x => ?_⟩
+  have h := vkRuffiniReal_eval p r x
+  rwa [vkRuffiniReal_rem, hroot, CReal.add_zero] at h
+
+private theorem vkEvalRealPoly_eq_zero_of_all_zero {p : List CReal}
+    (h : ∀ c ∈ p, c = 0) (x : CReal) : vkEvalRealPoly p x = 0 := by
+  induction p with
+  | nil => rfl
+  | cons a as ih =>
+    simp only [vkEvalRealPoly, h a (List.mem_cons_self ..),
+      ih (fun c hc => h c (List.mem_cons_of_mem _ hc)), CReal.mul_zero, CReal.add_zero]
+
+private noncomputable def vkNatPts (s : Nat) : Nat → List CReal
+  | 0 => []
+  | k + 1 => CReal.ofRat ((s + 1 : Nat) : Rat) :: vkNatPts (s + 1) k
+
+private theorem vkNatPts_length (s k : Nat) : (vkNatPts s k).length = k := by
+  induction k generalizing s with
+  | zero => rfl
+  | succ m ih => simp [vkNatPts, ih]
+
+private theorem vkNatPts_mem {s k : Nat} {y : CReal} (hy : y ∈ vkNatPts s k) :
+    ∃ j : Nat, s ≤ j ∧ y = CReal.ofRat ((j + 1 : Nat) : Rat) := by
+  induction k generalizing s with
+  | zero => simp [vkNatPts] at hy
+  | succ m ih =>
+    simp only [vkNatPts, List.mem_cons] at hy
+    rcases hy with rfl | h
+    · exact ⟨s, Nat.le_refl _, rfl⟩
+    · obtain ⟨j, hj, rfl⟩ := ih h; exact ⟨j, by omega, rfl⟩
+
+private theorem vkNatPts_pw (s k : Nat) : PairwiseNe (vkNatPts s k) := by
+  induction k generalizing s with
+  | zero => trivial
+  | succ m ih =>
+    refine ⟨fun y hy heq => ?_, ih (s + 1)⟩
+    obtain ⟨j, hj, rfl⟩ := vkNatPts_mem hy
+    have hnat := Rat.natCast_inj.mp (CReal.ofRat_inj.mp heq); omega
+
+/-- Root-count bound (`noncomputable`, `0` `@[csimp]` IR): if `p : List CReal` vanishes at
+`rs.length ≥ p.length` pairwise distinct points, then every coefficient of `p` is `0`. -/
+public theorem vkEvalRealPoly_eq_zero_of_too_many_roots (p : List CReal) (rs : List CReal)
+    (hnd : PairwiseNe rs) (hlen : p.length ≤ rs.length)
+    (hroots : ∀ r ∈ rs, vkEvalRealPoly p r = 0) :
+    ∀ c ∈ p, c = 0 := by
+  suffices hmain : ∀ (n : Nat) (p rs : List CReal), p.length ≤ n → PairwiseNe rs →
+      p.length ≤ rs.length → (∀ r ∈ rs, vkEvalRealPoly p r = 0) → ∀ c ∈ p, c = 0 from
+    hmain p.length p rs (Nat.le_refl _) hnd hlen hroots
+  intro n; induction n with
+  | zero =>
+    intro p _ hpn _ _ _ c hc
+    cases p with
+    | nil => simp at hc
+    | cons _ _ => simp at hpn
+  | succ k ih =>
+    intro p rs hpn hnd hlen hroots
+    cases p with
+    | nil => intro _ hc; simp at hc
+    | cons a as =>
+      cases rs with
+      | nil => simp at hlen
+      | cons r rs' =>
+        obtain ⟨q, hqlen, hqeval⟩ :=
+          vkEvalRealPoly_factor_of_root (p := a :: as) (by simp) (hroots r (by simp))
+        have hq_roots : ∀ r' ∈ rs', vkEvalRealPoly q r' = 0 := by
+          intro r' hr'
+          have h0 := hroots r' (by simp [hr']); rw [hqeval r'] at h0
+          cases CReal.mul_eq_zero_iff.mp h0 with
+          | inl hsub => exact absurd (CReal.sub_eq_zero_iff.mp hsub).symm (hnd.1 r' hr')
+          | inr hq0 => exact hq0
+        have hq0 : ∀ c ∈ q, c = 0 :=
+          ih q rs' (by simp at hpn hqlen; omega) hnd.2 (by simp at hlen hqlen; omega) hq_roots
+        have hpeval0 : ∀ x : CReal, vkEvalRealPoly (a :: as) x = 0 := fun x => by
+          rw [hqeval x, vkEvalRealPoly_eq_zero_of_all_zero hq0 x, CReal.mul_zero]
+        have ha0 : a = 0 := by
+          have := hpeval0 0
+          simp [vkEvalRealPoly, CReal.zero_mul, CReal.add_zero] at this; exact this
+        have has_roots : ∀ y ∈ vkNatPts 0 as.length, vkEvalRealPoly as y = 0 := by
+          intro y hy
+          obtain ⟨j, _, rfl⟩ := vkNatPts_mem hy
+          have h := hpeval0 (CReal.ofRat ((j + 1 : Nat) : Rat))
+          simp only [vkEvalRealPoly, ha0, CReal.zero_add] at h
+          have hne : CReal.ofRat ((j + 1 : Nat) : Rat) ≠ 0 := fun h0 => by
+            have := CReal.ofRat_inj.mp h0
+            have hpos : (0 : Rat) < ((j + 1 : Nat) : Rat) := Rat.natCast_pos.mpr (Nat.succ_pos j)
+            exact absurd this (Rat.ne_of_gt hpos)
+          exact (CReal.mul_eq_zero_iff.mp h).resolve_left hne
+        have has0 : ∀ c ∈ as, c = 0 :=
+          ih as (vkNatPts 0 as.length) (by simp at hpn; omega) (vkNatPts_pw 0 as.length)
+            (by rw [vkNatPts_length]; exact Nat.le_refl _) has_roots
+        intro c hc; simp only [List.mem_cons] at hc
+        rcases hc with rfl | hcas
+        · exact ha0
+        · exact has0 c hcas
+
+public theorem vkAlg_eval_eq_evalRealPoly (p : List Int) (x : CReal) :
+    vkAlgEvalPoly1Real p x = vkEvalRealPoly (p.map fun (c : Int) => CReal.ofRat (c : Rat)) x := by
+  induction p with
+  | nil => rfl
+  | cons c cs ih =>
+    simp only [vkAlgEvalPoly1Real, List.map_cons, vkEvalRealPoly, ih]
 
 private theorem vk_derivAux_eval_shift (idx : Nat) (p : List Int) (x : CReal) :
     vkAlgEvalPoly1Real (vkAlgPoly1DerivAux (idx + 1) p) x =
@@ -1131,30 +1280,31 @@ private theorem vk_derivAux_eval_shift (idx : Nat) (p : List Int) (x : CReal) :
 private theorem vk_taylor_deriv (p : List Int) (r : CReal) :
     ∃ q : List CReal,
       (∀ x : CReal, vkAlgEvalPoly1Real p x - vkAlgEvalPoly1Real p r =
-        (x - r) * evalRealPoly q x) ∧
-      evalRealPoly q r = vkAlgEvalPoly1Real (vkAlgPoly1Deriv p) r := by
+        (x - r) * vkEvalRealPoly q x) ∧
+      vkEvalRealPoly q r = vkAlgEvalPoly1Real (vkAlgPoly1Deriv p) r := by
   have haux : ∀ l : List Int,
       ∃ q : List CReal,
         (∀ x : CReal, vkAlgEvalPoly1Real l x - vkAlgEvalPoly1Real l r =
-          (x - r) * evalRealPoly q x) ∧
-        evalRealPoly q r = vkAlgEvalPoly1Real
+          (x - r) * vkEvalRealPoly q x) ∧
+        vkEvalRealPoly q r = vkAlgEvalPoly1Real
           (match l with | [] => [] | _ :: rest => vkAlgPoly1DerivAux 1 rest) r := by
     intro l
     induction l with
     | nil =>
       refine ⟨[], fun x => ?_, rfl⟩
-      simp only [vkAlgEvalPoly1Real, evalRealPoly, CReal.sub_self, CReal.mul_zero]
+      simp only [vkAlgEvalPoly1Real, vkEvalRealPoly, CReal.sub_self, CReal.mul_zero]
     | cons c rest ih =>
       obtain ⟨q, hq, hqr⟩ := ih
       cases rest with
       | nil =>
         refine ⟨[], fun x => ?_, rfl⟩
-        simp only [vkAlgEvalPoly1Real, evalRealPoly, CReal.mul_zero, CReal.add_zero, CReal.sub_self]
+        simp only [vkAlgEvalPoly1Real, vkEvalRealPoly, CReal.mul_zero, CReal.add_zero,
+          CReal.sub_self]
       | cons c1 tail =>
         refine ⟨(vkAlgEvalPoly1Real (c1 :: tail) r) :: q, fun x => ?_, ?_⟩
         · change CReal.ofRat (c : Rat) + x * vkAlgEvalPoly1Real (c1 :: tail) x -
               (CReal.ofRat (c : Rat) + r * vkAlgEvalPoly1Real (c1 :: tail) r) =
-              (x - r) * (vkAlgEvalPoly1Real (c1 :: tail) r + x * evalRealPoly q x)
+              (x - r) * (vkAlgEvalPoly1Real (c1 :: tail) r + x * vkEvalRealPoly q x)
           have hx := hq x
           have h1 : x * vkAlgEvalPoly1Real (c1 :: tail) x -
               r * vkAlgEvalPoly1Real (c1 :: tail) r =
@@ -1166,7 +1316,7 @@ private theorem vk_taylor_deriv (p : List Int) (r : CReal) :
               x * vkAlgEvalPoly1Real (c1 :: tail) x - r * vkAlgEvalPoly1Real (c1 :: tail) r := by
             grind
           rw [h2, h1, hx]; grind
-        · simp only [evalRealPoly, hqr, vkAlgPoly1DerivAux]
+        · simp only [vkEvalRealPoly, hqr, vkAlgPoly1DerivAux]
           simp only [vkAlgEvalPoly1Real, vk_derivAux_eval_shift 1 tail r]
           have h1 : ((1 : Nat) : Int) * c1 = c1 := by omega
           rw [h1]; grind
@@ -1178,18 +1328,19 @@ private theorem vk_taylor_deriv (p : List Int) (r : CReal) :
     unfold vkAlgPoly1Deriv
     rw [vkAlgEvalPoly1Real_norm]; exact hqr
 
-/-- Continuity of any `evalRealPoly l` at `r : CReal`. -/
+/-- Continuity of any `vkEvalRealPoly l` at `r : CReal`. -/
 public theorem vkAlg_evalRealPoly_cont (l : List CReal) (r : CReal) :
     ∀ ε : CReal, (0 : CReal) < ε →
       ∃ δ : CReal, (0 : CReal) < δ ∧ ∀ t : CReal, r - δ < t → t < r + δ →
-        evalRealPoly l r - ε < evalRealPoly l t ∧ evalRealPoly l t < evalRealPoly l r + ε := by
+        vkEvalRealPoly l r - ε < vkEvalRealPoly l t ∧
+        vkEvalRealPoly l t < vkEvalRealPoly l r + ε := by
   induction l with
   | nil =>
     intro ε hε; refine ⟨(1 : CReal), vkAlg_zero_lt_one, fun t _ _ => ?_⟩
-    simp only [evalRealPoly]; exact ⟨by grind, by grind⟩
+    simp only [vkEvalRealPoly]; exact ⟨by grind, by grind⟩
   | cons a rest ih =>
     intro ε hε
-    let rr : CReal := evalRealPoly rest r
+    let rr : CReal := vkEvalRealPoly rest r
     haveI := Classical.propDecidable
     let bR : CReal := (if (0 : CReal) ≤ r then r else -r) + (1 : CReal)
     let bVal : CReal := (if (0 : CReal) ≤ rr then rr else -rr) + (2 : CReal)
@@ -1210,9 +1361,9 @@ public theorem vkAlg_evalRealPoly_cont (l : List CReal) (r : CReal) :
     refine ⟨δ, hδpos, fun t ht1 ht2 => ?_⟩
     have hrestB := hδ1 t (by grind) (by grind)
     have hdt : -ε' < t - r ∧ t - r < ε' := ⟨by grind, by grind⟩
-    have hdr : -ε' < evalRealPoly rest t - rr ∧ evalRealPoly rest t - rr < ε' := by
+    have hdr : -ε' < vkEvalRealPoly rest t - rr ∧ vkEvalRealPoly rest t - rr < ε' := by
       dsimp [rr]; exact ⟨by grind, by grind⟩
-    have hrtBd : -bVal < evalRealPoly rest t ∧ evalRealPoly rest t < bVal := by
+    have hrtBd : -bVal < vkEvalRealPoly rest t ∧ vkEvalRealPoly rest t < bVal := by
       dsimp [bVal, rr]; split <;> grind
     have hrBd : -bR < r ∧ r < bR := by dsimp [bR]; split <;> grind
     have hmulAbs : ∀ (u v B C : CReal), (0 : CReal) < B → (0 : CReal) < C →
@@ -1278,13 +1429,14 @@ public theorem vkAlg_evalRealPoly_cont (l : List CReal) (r : CReal) :
       rw [CReal.mul_one, CReal.div_eq_mul_inv, CReal.mul_assoc, CReal.inv_mul_cancel h2ne,
         CReal.mul_one] at hmul
       rwa [CReal.div_eq_mul_inv]
-    simp only [evalRealPoly]
-    have hdiff : a + t * evalRealPoly rest t - (a + r * rr) =
-        (t - r) * evalRealPoly rest t + r * (evalRealPoly rest t - rr) := by grind
+    simp only [vkEvalRealPoly]
+    have hdiff : a + t * vkEvalRealPoly rest t - (a + r * rr) =
+        (t - r) * vkEvalRealPoly rest t + r * (vkEvalRealPoly rest t - rr) := by grind
     have hlt1 :
-        -(ε / (2 : CReal)) < (t - r) * evalRealPoly rest t + r * (evalRealPoly rest t - rr) :=
+        -(ε / (2 : CReal)) < (t - r) * vkEvalRealPoly rest t + r * (vkEvalRealPoly rest t - rr) :=
       by grind
-    have hlt2 : (t - r) * evalRealPoly rest t + r * (evalRealPoly rest t - rr) < ε / (2 : CReal) :=
+    have hlt2 :
+        (t - r) * vkEvalRealPoly rest t + r * (vkEvalRealPoly rest t - rr) < ε / (2 : CReal) :=
       by grind
     dsimp [rr] at hdiff; exact ⟨by grind, by grind⟩
 
@@ -1343,13 +1495,13 @@ public theorem vkAlg_squarefree_same_roots {p g sf : List Int} {c : Int} (hc : c
         · exact (vkAlg_lt_iff 0 (-d)).mpr ⟨by grind, fun h => hdne (by grind)⟩
     have hepsPos : (0 : CReal) < eps := vkAlg_div_pos habsPos vkAlg_zero_lt_two
     obtain ⟨δ, hδpos, hδ⟩ := vkAlg_evalRealPoly_cont q r eps hepsPos
-    have hqdPos : ∀ t : CReal, r - δ < t → t < r + δ → (0 : CReal) < evalRealPoly q t * d := by
+    have hqdPos : ∀ t : CReal, r - δ < t → t < r + δ → (0 : CReal) < vkEvalRealPoly q t * d := by
       intro t ht1 ht2
       have hqt := hδ t ht1 ht2
       rw [hqr] at hqt
       rcases CReal.le_total 0 d with hge | hle
       · have hdpos : (0 : CReal) < d := ⟨hge, hdne.symm⟩
-        have hqpos : (0 : CReal) < evalRealPoly q t := by
+        have hqpos : (0 : CReal) < vkEvalRealPoly q t := by
           have hepsEq : eps = d / (2 : CReal) := by dsimp [eps]; simp [hdpos]
           rw [hepsEq] at hqt
           have hhalf : d / (2 : CReal) < d := by
@@ -1360,7 +1512,7 @@ public theorem vkAlg_squarefree_same_roots {p g sf : List Int} {c : Int} (hc : c
         have := vkAlg_mul_lt_of_pos_right hqpos hdpos; rwa [CReal.zero_mul] at this
       · have hdneg : d < (0 : CReal) := ⟨hle, hdne⟩
         have hnd : ¬ (0 : CReal) < d := fun h => hdne (CReal.le_antisymm hle h.1)
-        have hqneg : evalRealPoly q t < (0 : CReal) := by
+        have hqneg : vkEvalRealPoly q t < (0 : CReal) := by
           have hepsEq : eps = (-d) / (2 : CReal) := by dsimp [eps]; simp [hnd]
           rw [hepsEq] at hqt
           have hhalf : (-d) / (2 : CReal) < -d := by
@@ -1369,22 +1521,190 @@ public theorem vkAlg_squarefree_same_roots {p g sf : List Int} {c : Int} (hc : c
               (vkAlg_div_pos hndpos vkAlg_zero_lt_two)
             grind [CReal.div_eq_mul_inv, CReal.mul_inv_cancel h2ne]
           grind
-        have := vkAlg_mul_lt_of_pos_right (by grind : (0 : CReal) < -evalRealPoly q t)
+        have := vkAlg_mul_lt_of_pos_right (by grind : (0 : CReal) < -vkEvalRealPoly q t)
           (by grind : (0 : CReal) < -d)
         rw [CReal.zero_mul] at this
-        have heq : (-evalRealPoly q t) * (-d) = evalRealPoly q t * d := by grind
+        have heq : (-vkEvalRealPoly q t) * (-d) = vkEvalRealPoly q t * d := by grind
         rwa [heq] at this
     refine ⟨δ, hδpos, fun t ht1 ht2 => ?_, fun t ht1 ht2 => ?_⟩
-    · have hsfT : vkAlgEvalPoly1Real sf t = (t - r) * evalRealPoly q t := by
+    · have hsfT : vkAlgEvalPoly1Real sf t = (t - r) * vkEvalRealPoly q t := by
         have := hq t; rw [hsr, CReal.sub_zero] at this; exact this
       rw [hsfT]
       have := vkAlg_mul_lt_of_pos_right (by grind : t - r < (0 : CReal)) (hqdPos t ht1 (by grind))
       rw [CReal.zero_mul] at this; rwa [CReal.mul_assoc]
-    · have hsfT : vkAlgEvalPoly1Real sf t = (t - r) * evalRealPoly q t := by
+    · have hsfT : vkAlgEvalPoly1Real sf t = (t - r) * vkEvalRealPoly q t := by
         have := hq t; rw [hsr, CReal.sub_zero] at this; exact this
       rw [hsfT]
       have := vkAlg_mul_lt_of_pos_right (by grind : (0 : CReal) < t - r) (hqdPos t (by grind) ht2)
       rw [CReal.zero_mul] at this; rwa [CReal.mul_assoc]
+
+private theorem vk_twoPowInv_pos (n : Nat) : (0 : Rat) < twoPowInv n := by
+  unfold twoPowInv; rw [Rat.div_def, Rat.one_mul]; exact Rat.inv_pos.mpr (Rat.pow_pos (by decide))
+
+private theorem vk_twoPowInv_zero : twoPowInv 0 = 1 := by
+  unfold twoPowInv; rw [Rat.pow_zero]; grind
+
+private theorem vk_twoPowInv_succ (n : Nat) : twoPowInv (n + 1) = twoPowInv n / 2 := by
+  unfold twoPowInv; rw [Rat.pow_succ]; grind
+
+private theorem vk_twoPowInv_mul_pow (k n : Nat) :
+    (2 : Rat) ^ k * twoPowInv (n + k) = twoPowInv n := by
+  induction k with
+  | zero => simp
+  | succ j ih => rw [← Nat.add_assoc, vk_twoPowInv_succ, Rat.pow_succ]; grind
+
+private theorem vk_rat_le_two_pow (q : Rat) (_hq : 0 ≤ q) : ∃ s : Nat, q ≤ (2 : Rat) ^ s := by
+  have hge1 : ∀ k : Nat, (1 : Rat) ≤ (2 : Rat) ^ k := fun k => by
+    induction k with
+    | zero => rw [Rat.pow_zero]; exact Rat.le_refl
+    | succ u ihu =>
+      rw [Rat.pow_succ]
+      have := Rat.mul_le_mul_of_nonneg_right ihu (by decide : (0 : Rat) ≤ 2); grind
+  have hpow : ∀ m : Nat, (m : Rat) ≤ (2 : Rat) ^ m := by
+    intro m; induction m with
+    | zero => rw [Rat.pow_zero]; decide
+    | succ k ih =>
+      have := hge1 k
+      rw [Rat.pow_succ, Rat.natCast_add, show ((1 : Nat) : Rat) = 1 from rfl]; grind
+  refine ⟨q.num.natAbs, Rat.le_trans ?_ (hpow q.num.natAbs)⟩
+  rw [Rat.le_iff]
+  change q.num * ((q.num.natAbs : Rat).den : Int) ≤ (q.num.natAbs : Rat).num * (q.den : Int)
+  have h1 : (q.num.natAbs : Rat).num = (q.num.natAbs : Int) := rfl
+  have h2 : (q.num.natAbs : Rat).den = 1 := rfl
+  rw [h1, h2, show ((1 : Nat) : Int) = 1 from rfl, Int.mul_one]
+  have hle : q.num ≤ (q.num.natAbs : Int) := Int.le_natAbs
+  have hmul : (q.num.natAbs : Int) * 1 ≤ (q.num.natAbs : Int) * (q.den : Int) :=
+    Int.mul_le_mul_of_nonneg_left (by exact_mod_cast q.den_pos) (Int.natCast_nonneg _)
+  omega
+
+private noncomputable def vkBisectZ (p : List Int) (a b : Rat) : Nat → Rat × Rat
+  | 0 => (a, b)
+  | k + 1 =>
+    let iv := vkBisectZ p a b k
+    let mid := (iv.1 + iv.2) / 2
+    letI := Classical.propDecidable
+    if vkAlgEvalPoly1Real p (CReal.ofRat mid) ≤ (0 : CReal) then (mid, iv.2) else (iv.1, mid)
+
+/-- Self-contained `noncomputable` IVT for `vkAlgEvalPoly1Real p` on `[a, b]` (`0` `@[csimp]`). -/
+public theorem vkAlg_poly_ivt_rat (p : List Int) {a b : Rat} (hab : a < b)
+    (ha : vkAlgEvalPoly1Real p (CReal.ofRat a) ≤ (0 : CReal))
+    (hb : (0 : CReal) ≤ vkAlgEvalPoly1Real p (CReal.ofRat b)) :
+    ∃ r : CReal, CReal.ofRat a ≤ r ∧ r ≤ CReal.ofRat b ∧ vkAlgEvalPoly1Real p r = (0 : CReal) := by
+  have hab_le : a ≤ b := Rat.le_of_lt hab
+  have hinv : ∀ k, (vkBisectZ p a b k).1 ≤ (vkBisectZ p a b k).2 ∧
+      vkAlgEvalPoly1Real p (CReal.ofRat (vkBisectZ p a b k).1) ≤ (0 : CReal) ∧
+      (0 : CReal) ≤ vkAlgEvalPoly1Real p (CReal.ofRat (vkBisectZ p a b k).2) := by
+    intro k; induction k with
+    | zero => exact ⟨hab_le, ha, hb⟩
+    | succ m ih =>
+      dsimp only [vkBisectZ]
+      split
+      · rename_i hle; exact ⟨by grind, hle, ih.2.2⟩
+      · rename_i hgt
+        exact ⟨by grind, ih.2.1, (CReal.le_total _ _).resolve_left hgt⟩
+  have hwid : ∀ k, (vkBisectZ p a b k).2 - (vkBisectZ p a b k).1 = (b - a) * twoPowInv k := by
+    intro k; induction k with
+    | zero => simp [vkBisectZ, vk_twoPowInv_zero]
+    | succ m ih =>
+      dsimp only [vkBisectZ]; rw [vk_twoPowInv_succ]; split <;> grind
+  have hstep : ∀ k, (vkBisectZ p a b k).1 ≤ (vkBisectZ p a b (k + 1)).1 ∧
+      (vkBisectZ p a b (k + 1)).2 ≤ (vkBisectZ p a b k).2 := by
+    intro k; have hi := hinv k; dsimp only [vkBisectZ]; split <;> grind
+  have hnest : ∀ {i j}, i ≤ j →
+      (vkBisectZ p a b i).1 ≤ (vkBisectZ p a b j).1 ∧
+      (vkBisectZ p a b j).2 ≤ (vkBisectZ p a b i).2 := by
+    intro i j hij; induction j with
+    | zero => rw [Nat.le_zero.mp hij]; exact ⟨Rat.le_refl, Rat.le_refl⟩
+    | succ m ih =>
+      by_cases h : i = m + 1
+      · subst h; exact ⟨Rat.le_refl, Rat.le_refl⟩
+      · have h1 := ih (by omega); have h2 := hstep m
+        exact ⟨Rat.le_trans h1.1 h2.1, Rat.le_trans h2.2 h1.2⟩
+  obtain ⟨s, hs⟩ := vk_rat_le_two_pow (b - a) (by grind)
+  let seq : RegSeq := {
+    approx := fun n => (vkBisectZ p a b (n + s)).1
+    regular := fun m n => by
+      have hpair : ∀ i j, i ≤ j →
+          ((vkBisectZ p a b (i + s)).1 - (vkBisectZ p a b (j + s)).1).abs ≤
+            twoPowInv i + twoPowInv j := by
+        intro i j hij
+        have hn := hnest (show i + s ≤ j + s by omega)
+        have hi := hinv (j + s); have hw := hwid (i + s)
+        have hbd : (b - a) * twoPowInv (i + s) ≤ twoPowInv i := by
+          have h1 := Rat.mul_le_mul_of_nonneg_right hs (Rat.le_of_lt (vk_twoPowInv_pos (i + s)))
+          rwa [vk_twoPowInv_mul_pow] at h1
+        have habs : ((vkBisectZ p a b (i + s)).1 - (vkBisectZ p a b (j + s)).1).abs =
+            (vkBisectZ p a b (j + s)).1 - (vkBisectZ p a b (i + s)).1 := by
+          rw [Rat.abs_sub_comm, Rat.abs_of_nonneg (by grind)]
+        have hj0 := Rat.le_of_lt (vk_twoPowInv_pos j); rw [habs]; grind
+      rcases Nat.le_total m n with h | h
+      · exact hpair m n h
+      · rw [Rat.abs_sub_comm, Rat.add_comm]; exact hpair n m h }
+  let r : CReal := Quotient.mk RegSeq.setoid seq
+  have hbounds : ∀ k,
+      CReal.ofRat (vkBisectZ p a b k).1 ≤ r ∧ r ≤ CReal.ofRat (vkBisectZ p a b k).2 := by
+    intro k; let lo := (vkBisectZ p a b k).1; let hi := (vkBisectZ p a b k).2
+    have hinvk := hinv k
+    let bk : RatBall := ⟨(lo + hi) / 2, (hi - lo) / 2, by grind⟩
+    have hball : CReal.inBall r bk := by
+      apply CReal.inBall_of_approx seq bk; intro n; dsimp only [bk, seq]
+      have hnn := Rat.le_of_lt (vk_twoPowInv_pos n)
+      have habsIff : ∀ x y : Rat, x.abs ≤ y ↔ -y ≤ x ∧ x ≤ y := fun x y => by
+        constructor
+        · intro h; by_cases hx : 0 ≤ x
+          · rw [Rat.abs_of_nonneg hx] at h; grind
+          · rw [Rat.abs_of_nonpos (Rat.le_of_lt (Rat.not_le.mp hx))] at h; grind
+        · intro h; by_cases hx : 0 ≤ x
+          · rw [Rat.abs_of_nonneg hx]; exact h.2
+          · rw [Rat.abs_of_nonpos (Rat.le_of_lt (Rat.not_le.mp hx))]; grind
+      rcases Nat.le_total k (n + s) with hle | hle
+      · have hn := hnest hle; have hin := hinv (n + s)
+        rw [habsIff]; grind
+      · have hn := hnest hle; have hin := hinv (n + s); have hw := hwid (n + s)
+        have hbd : (b - a) * twoPowInv (n + s) ≤ twoPowInv n := by
+          have := Rat.mul_le_mul_of_nonneg_right hs (Rat.le_of_lt (vk_twoPowInv_pos (n + s)))
+          rwa [vk_twoPowInv_mul_pow] at this
+        rw [habsIff]; grind
+    have h1 := hball.1; have h2 := hball.2
+    rw [show bk.mid - bk.rad = lo by dsimp [bk]; grind] at h1
+    rw [show bk.mid + bk.rad = hi by dsimp [bk]; grind] at h2
+    exact ⟨h1, h2⟩
+  refine ⟨r, (hbounds 0).1, (hbounds 0).2, ?_⟩
+  have hexSmall : ∀ δ : CReal, (0 : CReal) < δ →
+      ∃ k : Nat, CReal.ofRat ((b - a) * twoPowInv k) < δ := fun δ hδ => by
+    apply Classical.byContradiction; intro hall
+    have hle : δ ≤ (0 : CReal) := by
+      apply CReal.le_of_forall_add_twoPowInv (C := b - a) (by grind)
+      intro n; rw [CReal.zero_add]
+      apply Classical.byContradiction; intro hnot
+      exact hall ⟨n, (vkAlg_lt_iff _ _).mpr ⟨(CReal.le_total _ _).resolve_left hnot, hnot⟩⟩
+    exact (vkAlg_lt_iff _ _).mp hδ |>.2 hle
+  apply Classical.byContradiction; intro hne
+  rcases CReal.le_total (0 : CReal) (vkAlgEvalPoly1Real p r) with hge | hle
+  · have hpos : (0 : CReal) < vkAlgEvalPoly1Real p r :=
+      (vkAlg_lt_iff _ _).mpr ⟨hge, fun h => hne (CReal.le_antisymm h hge)⟩
+    obtain ⟨δ, hδp, hδ⟩ := vkAlg_evalPoly1Real_cont p r (vkAlgEvalPoly1Real p r) hpos
+    obtain ⟨k, hk⟩ := hexSmall δ hδp
+    have ⟨hlo, hhi⟩ := hbounds k
+    have hlt1 : r - δ < CReal.ofRat (vkBisectZ p a b k).1 := by
+      have hw : CReal.ofRat (vkBisectZ p a b k).2 - CReal.ofRat (vkBisectZ p a b k).1 =
+          CReal.ofRat ((b - a) * twoPowInv k) := by rw [← CReal.ofRat_sub, hwid]
+      grind
+    have hlt2 : CReal.ofRat (vkBisectZ p a b k).1 < r + δ := by grind
+    have hposLo := (hδ _ hlt1 hlt2).1
+    have hleLo := (hinv k).2.1; grind
+  · have hneg : vkAlgEvalPoly1Real p r < (0 : CReal) :=
+      (vkAlg_lt_iff _ _).mpr ⟨hle, fun h => hne (CReal.le_antisymm hle h)⟩
+    obtain ⟨δ, hδp, hδ⟩ := vkAlg_evalPoly1Real_cont p r (-vkAlgEvalPoly1Real p r) (by grind)
+    obtain ⟨k, hk⟩ := hexSmall δ hδp
+    have ⟨hlo, hhi⟩ := hbounds k
+    have hlt1 : r - δ < CReal.ofRat (vkBisectZ p a b k).2 := by grind
+    have hlt2 : CReal.ofRat (vkBisectZ p a b k).2 < r + δ := by
+      have hw : CReal.ofRat (vkBisectZ p a b k).2 - CReal.ofRat (vkBisectZ p a b k).1 =
+          CReal.ofRat ((b - a) * twoPowInv k) := by rw [← CReal.ofRat_sub, hwid]
+      grind
+    have hnegHi := (hδ _ hlt1 hlt2).2
+    have hgeHi := (hinv k).2.2; grind
 
 #assert_std3 vkAlg_inv_one
 #assert_std3 vkAlg_inv_inv
@@ -1430,9 +1750,12 @@ public theorem vkAlg_squarefree_same_roots {p g sf : List Int} {c : Int} (hc : c
 #assert_std3 vkAlgEvalPoly1Real_norm
 #assert_std3 vkAlg_pseudo_rem_identity
 #assert_std3 vkAlg_gcd_divides
+#assert_std3 vkEvalRealPoly
+#assert_std3 vkEvalRealPoly_eq_zero_of_too_many_roots
 #assert_std3 vkAlg_eval_eq_evalRealPoly
 #assert_std3 vkAlg_evalRealPoly_cont
 #assert_std3 vkAlg_evalPoly1Real_cont
 #assert_std3 vkAlg_squarefree_same_roots
+#assert_std3 vkAlg_poly_ivt_rat
 
 end LeanQbe.T.Examples.BRep.Proofs

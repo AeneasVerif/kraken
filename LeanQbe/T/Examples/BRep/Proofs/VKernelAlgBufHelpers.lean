@@ -430,6 +430,74 @@ public theorem vkAlgPoly2BufAt_extends {hdrPtr bufPtr : BitVec 64} {su lu lv : N
   exact sep_iff.mpr ⟨mL, mR, hu, hdj,
     ⟨h1, h2, h3, grid, hGLen, vkAlgPoly2GridInArena_extends hWf hWf' hExt hIn, hB⟩, hR⟩
 
+public theorem vkAlgPoly2BufGridAt_to_bufAt {hdrPtr bufPtr : BitVec 64} {su lu lv : Nat}
+    {st : VkAlgArenaState} {grid : List VkAlgNumModel} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (VkAlgPoly2BufGridAt hdrPtr bufPtr su st lu lv grid ⋆ R) m) :
+    (VkAlgPoly2BufAt hdrPtr bufPtr su st lu lv ⋆ R) m := by
+  obtain ⟨mL, mR, hu, hdj, ⟨h1, h2, h3, hGLen, hIn, hB⟩, hR⟩ := sep_iff.mp hm
+  exact sep_iff.mpr ⟨mL, mR, hu, hdj, ⟨h1, h2, h3, grid, hGLen, hIn, hB⟩, hR⟩
+
+public theorem vkAlgPoly2BufGridAt_to_slot_sep {hdrPtr bufPtr : BitVec 64} {su lu lv : Nat}
+    {st : VkAlgArenaState} {grid : List VkAlgNumModel} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (VkAlgPoly2BufGridAt hdrPtr bufPtr su st lu lv grid ⋆ R) m) :
+    (VkAlgPoly2BufSlot hdrPtr bufPtr su ⋆ R) m :=
+  vkAlgPoly2BufAt_to_slot_sep (vkAlgPoly2BufGridAt_to_bufAt hm)
+
+public theorem vkAlgPoly2BufGridAt_to_words {hdrPtr bufPtr : BitVec 64} {su lu lv : Nat}
+    {st : VkAlgArenaState} {grid : List VkAlgNumModel} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (VkAlgPoly2BufGridAt hdrPtr bufPtr su st lu lv grid ⋆ R) m) :
+    (VkAlgWordSlots hdrPtr 4 ⋆ VkAlgWordSlots bufPtr (4 * (vkAlgMaxBivLen * su)) ⋆ R) m :=
+  vkAlgPoly2BufAt_to_words (vkAlgPoly2BufGridAt_to_bufAt hm)
+
+public theorem vkAlgPoly2BufGridAt_to_ro {hdrPtr bufPtr : BitVec 64} {su lu lv : Nat}
+    {st : VkAlgArenaState} {grid : List VkAlgNumModel} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (VkAlgPoly2BufGridAt hdrPtr bufPtr su st lu lv grid ⋆ R) m) :
+    VkAlgPoly2GridInArena st lu lv su grid ∧
+    lu ≤ su ∧ su ≤ vkAlgMaxBivLen ∧ lv ≤ vkAlgMaxBivLen ∧
+    grid.length = lv * su ∧ VkAlgPoly2RoAt hdrPtr lu lv su grid m := by
+  obtain ⟨mL, mR, hu, hdj, ⟨hLuLe, hSuLe, hLvLe, hGLen, hIn, hB⟩, hR⟩ := sep_iff.mp hm
+  have hmOpen : (array64 hdrPtr [bufPtr, BitVec.ofNat 64 lu, BitVec.ofNat 64 lv,
+      BitVec.ofNat 64 su] ⋆ (VkAlgNumArrayAt bufPtr grid ⋆
+      VkAlgWordSlots (bufPtr + BitVec.ofNat 64 (32 * (lv * su)))
+        (4 * ((vkAlgMaxBivLen - lv) * su)) ⋆ R)) m :=
+    fperm% (sep_iff.mpr ⟨mL, mR, hu, hdj, hB, hR⟩)
+  have hBivV : vkAlgMaxBivLen = 13 := rfl
+  have hMulLe : lv * su ≤ 169 := by
+    have h1 := Nat.mul_le_mul hLvLe hSuLe; rw [hBivV] at h1; exact h1
+  exact ⟨hIn, hLuLe, hSuLe, hLvLe, hGLen, bufPtr, hLuLe, hSuLe, hLvLe, hGLen,
+    by simpa using loadVal_array64 (i := 0) (by simp) hmOpen,
+    by simpa using loadVal_array64 (i := 1) (by simp) hmOpen,
+    by simpa using loadVal_array64 (i := 2) (by simp) hmOpen,
+    by simpa using loadVal_array64 (i := 3) (by simp) hmOpen,
+    vkAlgNumArrayAt_to_ro (by omega) (fperm% hmOpen : (VkAlgNumArrayAt bufPtr grid ⋆ _) m)⟩
+
+public theorem vkAlgPoly2BufGridAt_extends {hdrPtr bufPtr : BitVec 64} {su lu lv : Nat}
+    {st st' : VkAlgArenaState} {grid : List VkAlgNumModel} {R : Mem 64 → Prop} {m : Mem 64}
+    (hWf : st.Wf) (hWf' : st'.Wf) (hExt : st.Extends st')
+    (hm : (VkAlgPoly2BufGridAt hdrPtr bufPtr su st lu lv grid ⋆ R) m) :
+    (VkAlgPoly2BufGridAt hdrPtr bufPtr su st' lu lv grid ⋆ R) m := by
+  obtain ⟨mL, mR, hu, hdj, ⟨h1, h2, h3, hGLen, hIn, hB⟩, hR⟩ := sep_iff.mp hm
+  exact sep_iff.mpr ⟨mL, mR, hu, hdj,
+    ⟨h1, h2, h3, hGLen, vkAlgPoly2GridInArena_extends hWf hWf' hExt hIn, hB⟩, hR⟩
+
+public theorem vkAlg_arena_store1_val {st : VkAlgArenaState} {v : Nat}
+    (hWf : st.Wf) (hFit : 1 ≤ st.cap - st.len) (hvPos : 0 < v) (hvLt : v < 2 ^ 32) :
+    vkAlgNumVal (st.limbs.set st.len v) ⟨st.len, 1, 0, 0⟩ = (v : Int) := by
+  unfold vkAlgNumVal
+  simp only [show (0 = 1) = False by decide, ↓reduceIte]
+  exact congrArg Int.ofNat (vkAlg_store_u64_1_wf hWf hFit hvPos hvLt).2.2.2
+
+public theorem vkAlgNumVal_zeroPad (limbs : List Nat) (n : VkAlgNumModel) :
+    vkAlgNumVal limbs { n with pad := 0 } = vkAlgNumVal limbs n := rfl
+
+public theorem vkAlgNumVal_map_extends {s1 s2 : VkAlgArenaState} {xs : List VkAlgNumModel}
+    (hWf1 : s1.Wf) (hWf2 : s2.Wf) (hExt : s1.Extends s2)
+    (hIn : ∀ n ∈ xs, VkAlgNumInArena s1 n) :
+    xs.map (vkAlgNumVal s2.limbs) = xs.map (vkAlgNumVal s1.limbs) := by
+  apply List.map_congr_left; intro n hn
+  have h := hIn n hn
+  exact (vkAlgNumVal_extends hWf1 hWf2 hExt h.1 h.2).2.2
+
 /-! ## 4. Rat ZeroPad & Arena 1-Word Append Helpers -/
 
 public theorem vkAlgRatInArena_zeroPad {st : VkAlgArenaState} {q : VkAlgRatModel}
@@ -500,6 +568,14 @@ public theorem vkAlg_arena_store1_steps {arenaPtr limbsPtr tmpPtr : BitVec 64}
 #assert_std3 vkAlgWordSlots_to_numArray
 #assert_std3 vkAlgPoly2BufAt_to_ro
 #assert_std3 vkAlgPoly2BufAt_extends
+#assert_std3 vkAlgPoly2BufGridAt_to_bufAt
+#assert_std3 vkAlgPoly2BufGridAt_to_slot_sep
+#assert_std3 vkAlgPoly2BufGridAt_to_words
+#assert_std3 vkAlgPoly2BufGridAt_to_ro
+#assert_std3 vkAlgPoly2BufGridAt_extends
+#assert_std3 vkAlg_arena_store1_val
+#assert_std3 vkAlgNumVal_zeroPad
+#assert_std3 vkAlgNumVal_map_extends
 #assert_std3 vkAlgRatInArena_zeroPad
 #assert_std3 vkAlg_arena_store1_steps
 
