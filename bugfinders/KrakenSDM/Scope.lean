@@ -52,7 +52,7 @@ def _root_.Kraken.X64.AvxOperation.memOperands {w} : AvxOperation w → List Add
   | .pxor d s | .punpckl _ d s | .punpckh _ d s | .pshufd d s _ | .palignr d s _ | .pblendw d s _
   | .vmovdqu d s | .sha256rnds2 d s | .sha256msg1 d s | .sha256msg2 d s | .vmovdqu32 d s
   | .vmovdqa32 d s | .vpror _ d s _ | .pcmpeq _ d s | .pclmulqdq d s _ => d.mem?.toList ++ s.mem?.toList
-  | .vpadd _ d a b | .vpternlogd d a b _ | .vpshufb d a b | .vshufps d a b _ | .vpermi2 _ d a b
+  | .vpadd _ d a b | .vpternlog _ d a b _ | .vpshufb d a b | .vshufps d a b _ | .vpermi2 _ d a b
   | .vpand d a b | .vpandn d a b | .vpor d a b | .vpxor d a b | .vpunpckl _ d a b
   | .vpunpckh _ d a b | .vperm2i128 d a b _ | .vpcmpeq _ d a b | .vperm _ d a b
   | .vpclmulqdq d a b _ => d.mem?.toList ++ a.mem?.toList ++ b.mem?.toList
@@ -89,7 +89,7 @@ def _root_.Kraken.X64.AvxOperation.mem32? {w} : AvxOperation w → Option AddrEx
   | .pxor d s | .punpckl _ d s | .punpckh _ d s | .pshufd d s _ | .palignr d s _ | .pblendw d s _
   | .vmovdqu d s | .sha256rnds2 d s | .sha256msg1 d s | .sha256msg2 d s | .vmovdqu32 d s
   | .vmovdqa32 d s | .vpror _ d s _ | .pcmpeq _ d s | .pclmulqdq d s _ => avxMem? d s
-  | .vpadd _ d a b | .vpternlogd d a b _ | .vpshufb d a b | .vshufps d a b _ | .vpermi2 _ d a b
+  | .vpadd _ d a b | .vpternlog _ d a b _ | .vpshufb d a b | .vshufps d a b _ | .vpermi2 _ d a b
   | .vpand d a b | .vpandn d a b | .vpor d a b | .vpxor d a b | .vpunpckl _ d a b
   | .vpunpckh _ d a b | .vperm2i128 d a b _ | .vpcmpeq _ d a b | .vperm _ d a b
   | .vpclmulqdq d a b _ => avxMem3? d a b
@@ -126,18 +126,21 @@ def _root_.Kraken.X64.Operation.unmapped {w} : Operation w → Bool
   | .prefetch _ _ => true
   | _ => false
 
-/-- **Gap** (GAPS.md, index, "Not mapped"). Vector constructors whose spec forms are not connected
-yet, so they have no encoder rows (`.unmapped`): none at present. -/
+/-- **Gap** (GAPS.md, index, "Not mapped"). Vector shapes whose spec forms are not connected yet, so
+they have no encoder rows: `vpternlog` at quadword lanes (`vpternlogq`), which makes `vpternlog`
+`.partial`. -/
 def _root_.Kraken.X64.AvxOperation.unmapped {w} : AvxOperation w → Bool
+  | .vpternlog .W64 .. => true
   | _ => false
 
 /-- **No encoding** (GAPS.md, index, "Not mapped"). Lane widths with no instruction: byte lanes of
 the packed shifts (`psllb`, `vpsrlb`: no such mnemonic; the spec's AVX10.2 byte shifts are EVEX
-only, and the toolchain rejects them), and `vpror` at byte and word lanes (AVX-512 has `vprord` and
-`vprorq` only). -/
+only, and the toolchain rejects them), and `vpror` and `vpternlog` at byte and word lanes (AVX-512
+has `vprord`, `vprorq`, `vpternlogd` and `vpternlogq` only). -/
 def _root_.Kraken.X64.AvxOperation.noLane {w} : AvxOperation w → Bool
   | .psll .W8 _ _ | .psrl .W8 _ _ | .vpsll .W8 _ _ _ | .vpsrl .W8 _ _ _ => true
   | .vpror .W8 _ _ _ | .vpror .W16 _ _ _ => true
+  | .vpternlog .W8 .. | .vpternlog .W16 .. => true
   | _ => false
 
 /-- **No encoding** (GAPS.md, index, "Not mapped"). `vperm2i128` other than on ymm registers, and
@@ -194,8 +197,8 @@ def _root_.Kraken.X64.Instr.knownGap : Instr → Bool
     op.unmapped ||                                          -- gap: `prefetch`
     addrGap op.memOperands op.usesAddrSize op.mem32? aw     -- by address size, above
   | .avx aw w op =>
-    op.unmapped ||                                          -- gap: kraken#393, #395
-    op.noLane ||                                            -- no encoding: byte lanes, `vprorb/w`
+    op.unmapped ||                                          -- gap: `vpternlogq`
+    op.noLane ||                                            -- no encoding: byte lanes, `vprorb/w`, `vpternlogb/w`
     op.noWidth w ||                                         -- no encoding: `vperm2i128`, `vpermd/q` on xmm
     addrGap op.memOperands false op.mem32? aw               -- by address size, above
 
