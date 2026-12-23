@@ -1,0 +1,1307 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireInd2EnvCleanExpr
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndSafeSpecs
+import LeanQbe.T.Examples.LeanKernel.Env.ProofsEnvMut
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Examples.LeanKernel.Env.ProofsEnvMut
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.LeanKernel.Env.ProofsEnvMut
+import LeanQbe.T.Logic.FrameCalc.Std.Loop
+import LeanQbe.T.Examples.LeanKernel.Env.ProofsEnvMut
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Native.Std3Guard
+import Kraken.Separation
+meta import Lean
+meta import LeanQbe.T.Native.Std3Guard
+
+/-!
+# V2 Capstone Wiring — `lk_env_update_clean_induct_block`
+(`SingleFile/UnivV2CapstoneWireInd2EnvClean`)
+
+100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
+`set_option autoImplicit false`, `XPost := False`, `<= std3`, `100%` direct `#assert_std3`,
+`0` `sorry`, `0` custom rules, `0` `unsafe`, `0` `maxHeartbeats`, **ZERO new
+`structure`/`inductive`/`class`/`abbrev .*Hyp`**):
+
+Discharges `lk_env_update_clean_induct_block` (`v2EnvCleanInductBlkSpec`) directly in
+`sfCanonΓL1 lkSfRtLiveMod ro` over `v2HeapInv` + `LkTwoZoneExtInv` (ZERO `mpAlloc < 2^31`,
+arbitrary power-of-2 `LkEnv` tables, arbitrary mutual/nested inductive blocks)!
+-/
+
+set_option autoImplicit false
+set_option framecalc.check true
+
+namespace LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireInd2EnvClean
+
+open _root_.Std _root_.Std.ExtHashMap
+open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Rep LeanQbe.T.Native
+open LeanQbe.T.Std.Alloc.Spec LeanQbe.T.Std.Alloc.Spec.Slab
+open LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
+open Runtime.LeanObj Runtime.Spec Runtime.ProofsLeanObj Runtime.ProofsLeanObjDec
+open Runtime.ProofsTwoZoneExt
+open Core.Spec Core.Name Core.Abstract Core.ProofsTwoZone
+open Env.Spec Env.Decl Env.ProofsEnv Env.ProofsEnvMut Env.Std3CleanCacheC0
+open Kernel FullWpBadHdr FullWpCanon FullWpL1Env FullWpL1Clean
+open UnivHeapDen hiding LkHeapDen
+open UnivArenaTotalSafetyWpBase
+open UnivDecodeBridgeWpBase (DecodeSt lkDecodeModel)
+open UnivDeclStepTotalSafeBase
+open UnivTcCicEnvWpBase (liveCtor_sep)
+open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_to_liveHeapInv)
+open UnivAddDeclCoreWpBase
+open UnivTcWhnfDeepWpBase (rcSupp)
+open UnivArenaDriverWpBase
+open UnivArenaSnapWpStruct
+open UnivArenaSnapWpCleanAx
+open UnivArenaSnapWpClean
+open UnivV2SimpleIndSafeState UnivV2SimpleIndSafeSpecs
+open UnivV2CapstoneWireInd2EnvCleanBase
+open UnivV2CapstoneWireInd2EnvCleanExpr
+open scoped LeanQbe.T.FC LeanQbe.T.BvHom
+
+attribute [local irreducible] sfCanonΓL1
+
+-- Strict architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
+#eval show Lean.CoreM Unit from do
+  let mods := (← Lean.getEnv).allImportedModuleNames
+  let arch := mods.filter fun m =>
+    let s := m.toString
+    s.startsWith "Kraken.X64" || s.startsWith "LeanQbe.T.Amd64" ||
+      s.startsWith "Kraken.AArch64" || s.startsWith "LeanQbe.T.Arm64"
+  if !arch.isEmpty then
+    throwError "SingleFile.UnivV2CapstoneWireInd2EnvClean leaked arch imports: {arch.toList}"
+
+/-! ## 0. Private Helpers (`LkEnvCleanBitDelta` Preservation &
+Strengthened `lk_sc_env_find_local`) -/
+
+private theorem ec2_geom_trans {a b c : List RegionEntry}
+    (h1 : SameRegionsGeom a b) (h2 : SameRegionsGeom b c) : SameRegionsGeom a c :=
+  ⟨h2.1.trans h1.1, fun i hi hi' =>
+    let hiB : i < b.length := h1.1.symm ▸ hi
+    let ⟨a1, a2, a3⟩ := h1.2 i hi hiB
+    let ⟨b1, b2, b3⟩ := h2.2 i hiB hi'
+    ⟨b1.trans a1, b2.trans a2, b3.trans a3⟩⟩
+
+private theorem ec2_sub_filt {α : Type _} (p : α → Bool) {xs ys : List α}
+    (h : xs = ys.filter p) : List.Sublist xs ys := by
+  rw [h]; exact List.filter_sublist
+
+private theorem ec2_scCore_sub_rtCoreEnv {core decl fl ax ck : List Fn}
+    (hCore : List.Sublist core lkCoreFullMod.fns)
+    (hDecl : List.Sublist decl lkDecl_fns)
+    (hFl : List.Sublist fl lkStd3CleanFlags_fns)
+    (hAx : List.Sublist ax lkStd3CleanAxiom_fns)
+    (hCk : List.Sublist ck lkStd3CleanCheck_fns) :
+    List.Sublist ((core ++ decl) ++ ((fl ++ ax) ++ ck)) lkSfRtCoreEnv_fns := by
+  have hSc : List.Sublist ((fl ++ ax) ++ ck) lkStd3CleanCache_fns := by
+    dsimp only [lkStd3CleanCache_fns]; exact (hFl.append hAx).append hCk
+  have hPre : List.Sublist (core ++ decl)
+      (lkCoreFullMod.fns ++ lkDecl_fns ++ lkSfEnvLocalCore_fns ++ lkSfEnvLocalRt_fns) :=
+    ((hCore.append hDecl).trans (List.sublist_append_left _ _)).trans
+      (List.sublist_append_left _ _)
+  dsimp only [lkSfRtCoreEnv_fns]
+  exact (hPre.append hSc).trans ((List.sublist_append_left _ _).trans
+    ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
+    ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
+    ((List.sublist_append_left _ _).trans ((List.sublist_append_left _ _).trans
+    ((List.sublist_append_left _ _).trans (List.sublist_append_left _ _)))))))))
+
+private theorem ec2_cleanBitDelta_trans {s1 s2 s3 : List LkEnvSlot}
+    (h12 : LkEnvCleanBitDelta s1 s2) (h23 : LkEnvCleanBitDelta s2 s3) :
+    LkEnvCleanBitDelta s1 s3 := by
+  refine ⟨h23.1.trans h12.1, fun i hi1 hi3 => ?_⟩
+  have hi2 : i < s2.length := by rw [h12.1]; exact hi1
+  rcases h12.2 i hi1 hi2 with h1 | ⟨hs1, h1⟩
+  · rcases h23.2 i hi2 hi3 with h2 | ⟨hs2, h2⟩
+    · exact Or.inl (h2.trans h1)
+    · exact Or.inr ⟨h1 ▸ hs2, h2.trans (by rw [h1])⟩
+  · rcases h23.2 i hi2 hi3 with h2 | ⟨_, h2⟩
+    · exact Or.inr ⟨hs1, h2.trans h1⟩
+    · refine Or.inr ⟨hs1, h2.trans ?_⟩; rw [h1]; congr 1
+      apply BitVec.eq_of_getLsbD_eq; intro k; simp
+
+private theorem ec2_or_cleanBit_and3 (st : BitVec 64) :
+    ((st ||| 0x100000000#64) &&& 3#64) = (st &&& 3#64) := by
+  apply BitVec.eq_of_getLsbD_eq; intro k
+  rw [BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_and]
+  rcases k with _ | _ | k
+  · simp
+  · simp
+  · have h3 : (3#64 : BitVec 64).getLsbD (k + 2) = false := by
+      rw [BitVec.getLsbD_ofNat]
+      have hpow : 4 ≤ 2 ^ (k + 2) := Nat.le_trans (by decide : 4 ≤ 2 ^ 2)
+        (Nat.pow_le_pow_right (by decide) (by omega))
+      simp [Nat.testBit, Nat.shiftRight_eq_div_pow,
+        Nat.div_eq_of_lt (show 3 < 2 ^ (k + 2) by omega)]
+    simp [h3]
+
+private theorem ec2_cleanBitDelta_preserves_env {st : DecodeSt} {envRaw : BitVec 64}
+    {d : LkDecodeEnvData} {slots' : List LkEnvSlot}
+    (hDelta : LkEnvCleanBitDelta d.slots slots')
+    (hEnv : sfSafeEnvInv st envRaw d) (hAr : v2EnvRecArityOk st d) :
+    let d' : LkDecodeEnvData := { d with slots := slots' }
+    d'.bag = d.bag ∧ d'.es = d.es ∧ sfSafeEnvInv st envRaw d' ∧ v2EnvRecArityOk st d' := by
+  dsimp only
+  have hElem : ∀ (i : Nat) (hi : i < d.slots.length) (hi' : i < slots'.length),
+      (slots'[i]'hi').name = (d.slots[i]'hi).name ∧
+      (slots'[i]'hi').hash = (d.slots[i]'hi).hash ∧
+      (slots'[i]'hi').cinfo = (d.slots[i]'hi).cinfo ∧
+      ((slots'[i]'hi').state &&& 3#64) = ((d.slots[i]'hi).state &&& 3#64) := by
+    intro i hi hi'
+    rcases hDelta.2 i hi hi' with h | ⟨_, h⟩
+    · rw [h]; exact ⟨rfl, rfl, rfl, rfl⟩
+    · rw [h]; exact ⟨rfl, rfl, rfl, ec2_or_cleanBit_and3 _⟩
+  have hMem : ∀ s' ∈ slots', ∃ s ∈ d.slots,
+      s'.name = s.name ∧ s'.hash = s.hash ∧ s'.cinfo = s.cinfo ∧
+      (s'.state &&& 3#64) = (s.state &&& 3#64) := by
+    intro s' hs'
+    obtain ⟨i, hi', rfl⟩ := List.getElem_of_mem hs'
+    have hi : i < d.slots.length := by rw [← hDelta.1]; exact hi'
+    exact ⟨d.slots[i]'hi, List.getElem_mem hi, hElem i hi hi'⟩
+  have hBag : bagOfEnvSlots slots' = bagOfEnvSlots d.slots := by
+    have go : ∀ (a b : List LkEnvSlot), LkEnvCleanBitDelta a b →
+        bagOfEnvSlots b = bagOfEnvSlots a := by
+      intro a; induction a with
+      | nil =>
+        intro b hb; cases b with
+        | nil => rfl
+        | cons _ _ => simp [LkEnvCleanBitDelta] at hb
+      | cons x xs ih =>
+        intro b hb; cases b with
+        | nil => simp [LkEnvCleanBitDelta] at hb
+        | cons y ys =>
+          have hxy := hb.2 0 (by simp) (by simp)
+          simp only [List.getElem_cons_zero] at hxy
+          have htl : LkEnvCleanBitDelta xs ys :=
+            ⟨by simpa using hb.1, fun i hi hi' => hb.2 (i + 1) (by simp; omega) (by simp; omega)⟩
+          have hih := ih ys htl
+          dsimp only [bagOfEnvSlots]
+          rcases hxy with h | ⟨_, h⟩
+          · rw [h, hih]
+          · rw [h, ec2_or_cleanBit_and3, hih]
+    exact go d.slots slots' hDelta
+  have hUsed : lkEnvCountUsed slots' = lkEnvCountUsed d.slots := by
+    have go : ∀ (a b : List LkEnvSlot), LkEnvCleanBitDelta a b →
+        lkEnvCountUsed b = lkEnvCountUsed a := by
+      intro a; induction a with
+      | nil => intro b hb; cases b <;> simp_all [LkEnvCleanBitDelta, lkEnvCountUsed]
+      | cons x xs ih =>
+        intro b hb; cases b with
+        | nil => simp [LkEnvCleanBitDelta] at hb
+        | cons y ys =>
+          have hxy := hb.2 0 (by simp) (by simp)
+          simp only [List.getElem_cons_zero] at hxy
+          have htl : LkEnvCleanBitDelta xs ys :=
+            ⟨by simpa using hb.1, fun i hi hi' => hb.2 (i + 1) (by simp; omega) (by simp; omega)⟩
+          have hih := ih ys htl
+          unfold lkEnvCountUsed at hih ⊢; simp only [List.countP_cons, hih]
+          rcases hxy with h | ⟨_, h⟩
+          · rw [h]
+          · rw [h, ec2_or_cleanBit_and3]
+    exact go d.slots slots' hDelta
+  have hTombs : lkEnvCountTombs slots' = lkEnvCountTombs d.slots := by
+    have go : ∀ (a b : List LkEnvSlot), LkEnvCleanBitDelta a b →
+        lkEnvCountTombs b = lkEnvCountTombs a := by
+      intro a; induction a with
+      | nil => intro b hb; cases b <;> simp_all [LkEnvCleanBitDelta, lkEnvCountTombs]
+      | cons x xs ih =>
+        intro b hb; cases b with
+        | nil => simp [LkEnvCleanBitDelta] at hb
+        | cons y ys =>
+          have hxy := hb.2 0 (by simp) (by simp)
+          simp only [List.getElem_cons_zero] at hxy
+          have htl : LkEnvCleanBitDelta xs ys :=
+            ⟨by simpa using hb.1, fun i hi hi' => hb.2 (i + 1) (by simp; omega) (by simp; omega)⟩
+          have hih := ih ys htl
+          unfold lkEnvCountTombs at hih ⊢; simp only [List.countP_cons, hih]
+          rcases hxy with h | ⟨_, h⟩
+          · rw [h]
+          · rw [h, ec2_or_cleanBit_and3]
+    exact go d.slots slots' hDelta
+  refine ⟨hBag, rfl, ?_, ?_⟩
+  · refine ⟨hEnv.1, fun hes0 => ?_, fun hesNe => ?_⟩
+    · have h0 := hEnv.2.1 hes0
+      have hnil : slots' = [] := List.eq_nil_of_length_eq_zero (by rw [hDelta.1, h0.2.2.2.1]; rfl)
+      exact ⟨h0.1, h0.2.1, h0.2.2.1, hnil, h0.2.2.2.2⟩
+    · obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩ := hEnv.2.2 hesNe
+      refine ⟨h1, h2, h3, h4, h5, h6, by rw [hDelta.1, h7], by rw [hUsed, h8], by rw [hTombs, h9],
+        ?_, ?_, ?_, ?_⟩
+      · -- `LkEnvProbeWf slots'`
+        intro i hi hst1
+        have hi0 : i < d.slots.length := by rw [← hDelta.1]; exact hi
+        obtain ⟨hn, hh, _, hst⟩ := hElem i hi0 hi
+        rw [hst] at hst1
+        have hp := h10 i hi0 hst1
+        dsimp only at hp ⊢
+        intro dist hdist
+        have hlenEq : slots'.length = d.slots.length := hDelta.1
+        have hdist0 : dist < UnivAddDeclOwned.probeDist d.slots.length
+            ((d.slots[i]'hi0).hash.toNat % d.slots.length) i := by
+          simpa only [hlenEq, hh] using hdist
+        have hlt := hp dist hdist0
+        have hidxEq : ((slots'[i]'hi).hash.toNat % slots'.length + dist) % slots'.length =
+            ((d.slots[i]'hi0).hash.toNat % d.slots.length + dist) % d.slots.length := by
+          rw [hlenEq, hh]
+        have hpos0 : 0 < d.slots.length := Nat.lt_of_le_of_lt (Nat.zero_le i) hi0
+        have hlt0 : ((d.slots[i]'hi0).hash.toNat % d.slots.length + dist) % d.slots.length <
+            d.slots.length := Nat.mod_lt _ hpos0
+        have hlt' : ((d.slots[i]'hi0).hash.toNat % d.slots.length + dist) % d.slots.length <
+            slots'.length := hlenEq ▸ hlt0
+        have ⟨_, _, _, hstk⟩ := hElem _ hlt0 hlt'
+        simpa only [hidxEq, hstk] using hlt
+      · intro s' hs' hst1
+        obtain ⟨s, hs, hn, hh, hc, hst⟩ := hMem s' hs'
+        rw [hn, hh, hc]; exact h11 s hs (hst ▸ hst1)
+      · intro s' hs' hne1
+        obtain ⟨s, hs, hn, _, _, hst⟩ := hMem s' hs'
+        rw [hn]; exact h12 s hs (hst ▸ hne1)
+      · intro i j hi hj hsi hsj hne
+        have hi0 : i < d.slots.length := by rw [← hDelta.1]; exact hi
+        have hj0 : j < d.slots.length := by rw [← hDelta.1]; exact hj
+        obtain ⟨hni, _, _, hsti⟩ := hElem i hi0 hi
+        obtain ⟨hnj, _, _, hstj⟩ := hElem j hj0 hj
+        rw [hni, hnj]; exact h13 i j hi0 hj0 (hsti ▸ hsi) (hstj ▸ hsj) hne
+  · intro s' rv hs' hst1 hci
+    obtain ⟨s, hs, _, _, hc, hst⟩ := hMem s' hs'
+    exact hAr s rv hs (hst ▸ hst1) (hc ▸ hci)
+
+/-- Strengthened read-only `lk_sc_env_find_local` spec returning either `0#64` or `ent.cinfo`
+for a live slot `ent ∈ slots`. -/
+private def sfScEnvFindLocalSlotRoSpec : Spec [i64, i64, i64] [i64] :=
+  fun (_pool, env, nm, ()) m Q _ =>
+    ∃ (rt : BitVec 64) (H : LkHeapMap) (qnm : LkName)
+      (es cap len tomb ver upGen : BitVec 64) (qi tl : BitVec 32) (slots : List LkEnvSlot),
+      LkLiveHeapInv rt H m ∧ LiveNameIn H nm qnm ∧
+      SfLocalEnvLiveTable H env es cap len tomb ver upGen qi tl slots m ∧
+      ∀ rc : BitVec 64,
+        (rc = 0#64 ∨ ∃ ent ∈ slots, (ent.state &&& 3#64) = 1#64 ∧ ent.cinfo = rc) →
+        Q (rc, ()) m
+
+private theorem ec2_bytes_scalarToBytes64_eq_cell64 (a v : BitVec 64) :
+    bytes a (scalarToBytes i64 v) = cell64 a v := rfl
+
+private theorem ec2_nameHash_live {rt nm : BitVec 64} {H : LkHeapMap} {qnm : LkName}
+    {m : Mem 64} {Q' : Post [i64]} (hinv : LkLiveHeapInv rt H m) (hqnm : LiveNameIn H nm qnm)
+    (hQ' : Q' (qnm.hash, ()) m) :
+    lkNameHashSpec (nm, ()) m Q' (fun _ _ _ _ => False) := by
+  dsimp only [lkNameHashSpec]
+  cases qnm with
+  | anonymous =>
+    rw [LiveNameIn, LkName.Realizes] at hqnm; subst hqnm
+    rw [ite_eq_left (by decide)]; exact hQ'
+  | str pre bs =>
+    rcases hqnm with ⟨pp, sp, hc, _, _⟩
+    obtain ⟨_, _, _, _, _, hmC⟩ := liveCtor_sep hinv hc
+    rw [show 8 + [pp, sp].length * 8 = 24 from rfl, ec2_bytes_scalarToBytes64_eq_cell64] at hmC
+    rw [ite_eq_right (by simp [hc.2.1])]
+    exact ⟨(LkName.str pre bs).hash, _, by fperm hmC, hQ'⟩
+  | num pre k =>
+    rcases hqnm with ⟨pp, np, hc, _, _⟩
+    obtain ⟨_, _, _, _, _, hmC⟩ := liveCtor_sep hinv hc
+    rw [show 8 + [pp, np].length * 8 = 24 from rfl, ec2_bytes_scalarToBytes64_eq_cell64] at hmC
+    rw [ite_eq_right (by simp [hc.2.1])]
+    exact ⟨(LkName.num pre k).hash, _, by fperm hmC, hQ'⟩
+
+private theorem ec2_bv64_and_mask_lt {cap : BitVec 64} (hcap0 : cap ≠ 0#64) (x : BitVec 64) :
+    (x &&& (cap - 1#64)).toNat < cap.toNat := by
+  have hpos : 0 < cap.toNat := Nat.pos_of_ne_zero fun hz => hcap0 (BitVec.eq_of_toNat_eq hz)
+  have hle : (x &&& (cap - 1#64)).toNat ≤ (cap - 1#64).toNat := by
+    rw [BitVec.toNat_and]; exact Nat.and_le_right
+  have hsub : (cap - 1#64).toNat = cap.toNat - 1 := by
+    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change 1 ≤ _; omega)),
+      show (1#64 : BitVec 64).toNat = 1 from rfl]
+  omega
+
+private theorem ec2_bv64_mul32_eq (idx : BitVec 64) :
+    idx * 32#64 = BitVec.ofNat 64 (idx.toNat * 32) := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_mul, show (32#64 : BitVec 64).toNat = 32 from rfl, BitVec.toNat_ofNat]
+
+private theorem ec2_has_sc_env_find_local_slot_ro (ro : RoState)
+    (hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup) :
+    (sfCanonΓL1 lkSfRtLiveMod ro).Has "lk_sc_env_find_local" sfScEnvFindLocalSlotRoSpec := by
+  have hNm : List.Sublist [lk_name_hash, lk_name_eq] lkName_fns :=
+    ec2_sub_filt (fun (f : Fn) => f.name == "lk_name_hash" || f.name == "lk_name_eq") rfl
+  have hCore : List.Sublist [lk_name_hash, lk_name_eq] lkCoreFullMod.fns := by
+    simpa only [List.nil_append, List.append_nil] using
+      FullWpL1Check.lkCore_sub_of_parts (List.nil_sublist _) (List.nil_sublist _) hNm
+        (List.nil_sublist _) (List.nil_sublist _) (List.nil_sublist _) (List.nil_sublist _)
+  have hCk : List.Sublist [lk_sc_env_find_local] lkStd3CleanCheck_fns :=
+    ec2_sub_filt (fun (f : Fn) => f.name == "lk_sc_env_find_local") rfl
+  refine sfL1_has_of_sub_d2 ro hnd (callees := [lk_name_hash, lk_name_eq])
+    (f := lk_sc_env_find_local)
+    (by
+      simpa only [List.append_nil, List.nil_append, List.cons_append] using
+        ec2_scCore_sub_rtCoreEnv hCore (List.nil_sublist _) (List.nil_sublist _)
+          (List.nil_sublist _) hCk)
+    (by t_kernel_rfl) lk_sc_env_find_local_wf (by t_kernel_rfl) (by t_kernel_rfl)
+    (fun _ _ _ _ _ h => h) ?_
+  rintro ⟨pool, env, nm, ⟨⟩⟩ m Q ⟨rt, H, qnm, es, cap, len, tomb, ver, upGen, qi, tl, slots,
+    hinv, hqnm, ⟨henv, hslen, hcapP, hKeys, Re, hmE⟩, hQ⟩
+  dsimp [lk_sc_env_find_local]; unfold Func.wp lk_sc_env_find_local_body
+  have hnm0 : nm ≠ 0#64 := by
+    cases qnm with
+    | anonymous => rw [hqnm]; decide
+    | str _ _ | num _ _ => rcases hqnm with ⟨_, _, hc, _⟩; exact hc.1
+  unfold lkEnvFullMem lkEnvStructMem at hmE
+  by_cases hcap0 : cap = 0#64
+  · subst hcap0; sym => fsteps_nogrp <;> ftactic => exact Or.inl rfl
+  obtain ⟨hes0, hpow, hcapLt⟩ := hcapP hcap0
+  rw [ite_eq_right hcap0] at hmE
+  sym => fsteps_nogrp; ftactic =>
+    apply wp_call_of_spec; apply FullWpL1Env.sfCanonΓL1_has_name_hash ro hnd
+    dsimp only [vals, Arg.val]; refine ec2_nameHash_live hinv hqnm ?_
+    let mask := cap - 1#64
+    sym => fsteps_nogrp; ftactic =>
+      refine wp_while_record (ts := [i64, i64]) (α := BitVec 64 × BitVec 64)
+        (fun s => (s.1, s.2, ())) (fun s => cap.toNat - s.2.toNat)
+        (fun s => s.1.toNat < cap.toNat ∧ s.2.toNat ≤ cap.toNat) (fun _ => Eq m) emp
+        (fun _ hL => hL (qnm.hash &&& mask, 0#64) m ⟨ec2_bv64_and_mask_lt hcap0 _, Nat.zero_le _⟩
+          (by rw [sep_emp]))
+        fun _ ⟨idx, step⟩ m1 ⟨hidxLt, hstepLe⟩ hm1 ih => ?_
+      rw [sep_emp] at hm1; subst hm1; dsimp only [Blocks.get] at hidxLt hstepLe ⊢
+      by_cases hslt : step.toNat < cap.toNat
+      · have hult : step.ult cap = true := by simp [BitVec.ult, hslt]
+        have hs1 : (step + 1#64).toNat = step.toNat + 1 := by
+          rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+            Nat.mod_eq_of_lt (by omega)]
+        have hidxSl : idx.toNat < slots.length := by omega
+        have hsp := lkEnvSlots_split es slots idx.toNat hidxSl
+        have hmSlot : ((slots[idx.toNat]'hidxSl).atPtr (es + idx * 32#64) ⋆
+            (lkEnvSlots es (slots.take idx.toNat) ⋆
+             lkEnvSlots (es + BitVec.ofNat 64 ((idx.toNat + 1) * 32))
+               (slots.drop (idx.toNat + 1)) ⋆
+             cell64 env es ⋆ cell64 (env + 8#64) cap ⋆ cell64 (env + 16#64) len ⋆
+             cell64 (env + 24#64) tomb ⋆ cell (t := i32) (env + 32#64) qi ⋆
+             cell (t := i32) (env + 36#64) tl ⋆ cell64 (env + 40#64) ver ⋆
+             cell64 (env + 48#64) 0#64 ⋆ cell64 (env + 56#64) upGen ⋆ Re)) m := by
+          rw [ec2_bv64_mul32_eq idx]; rw [hsp] at hmE; fperm hmE
+        unfold LkEnvSlot.atPtr at hmSlot
+        generalize hcurEq : (slots[idx.toNat]'hidxSl) = curS at hmSlot
+        have hcurMem : curS ∈ slots := hcurEq ▸ List.getElem_mem hidxSl
+        have hnext := ih ((idx + 1#64) &&& mask, step + 1#64) m
+          (by dsimp only; rw [hs1]; omega)
+          ⟨ec2_bv64_and_mask_lt hcap0 _, by dsimp only; rw [hs1]; omega⟩
+          (by rw [sep_emp])
+        by_cases hst0 : (curS.state &&& 3#64) = 0#64
+        · clear ih; sym => fsteps_nogrp <;> ftactic => exact Or.inl rfl
+        sym => fsteps_nogrp; ftactic =>
+          rintro ⟨_Jstep, ⟨⟩⟩ ⟨hJstep, _⟩; dsimp only [Blocks.get] at hJstep
+          have hStep : _Jstep () m := hJstep () m (by
+            clear ih hJstep; sym => fsteps_nogrp <;> ftactic => exact hnext)
+          clear ih hJstep
+          by_cases hst1 : (curS.state &&& 3#64) = 1#64 ∧ curS.hash = qnm.hash
+          · rcases hst1 with ⟨hs1eq, hheq⟩
+            obtain ⟨knm, hkn⟩ := hKeys curS hcurMem hs1eq
+            sym => fsteps_nogrp; ftactic =>
+              rintro ⟨_Jmatch, ⟨⟩⟩ ⟨hJmatch, _⟩; dsimp only [Blocks.get] at hJmatch
+              have hMatch : _Jmatch () m := hJmatch () m (by
+                clear hJmatch; sym => fsteps_nogrp <;> ftactic =>
+                  exact Or.inr ⟨curS, hcurMem, hs1eq, rfl⟩)
+              clear hJmatch
+              by_cases hptr : curS.name = nm
+              · sym => fsteps_nogrp <;> ftactic => exact hMatch
+              · sym => fsteps_nogrp; ftactic =>
+                  apply wp_call_of_spec; apply sfCanonΓL1_has_name_eq_liveRo ro hnd
+                  dsimp only [vals, Arg.val, sfNameEqLiveRoSpec]
+                  refine ⟨rt, H, knm, qnm, hinv, hkn, hqnm, fun rc => ?_⟩
+                  sym => fsteps_nogrp <;> ftactic => first | exact hMatch | exact hStep
+          · sym => fsteps_nogrp <;> ftactic => first | exact Or.inl rfl | exact hStep
+      · have hult : step.ult cap = false := by simp [BitVec.ult, hslt]
+        clear ih; sym => fsteps_nogrp <;> ftactic => exact Or.inl rfl
+
+private theorem ec2_array64_cell_at {base : BitVec 64} :
+    ∀ {xs : List (BitVec 64)} {i : Nat} (hi : i < xs.length) {F : Mem 64 → Prop} {m : Mem 64},
+      (array64 base xs ⋆ F) m →
+      ∃ Rf : Mem 64 → Prop, (cell64 (base + BitVec.ofNat 64 i * 8#64) (xs[i]'hi) ⋆ Rf) m
+  | [], _, hi, _, _, _ => absurd hi (Nat.not_lt_zero _)
+  | x :: xs, 0, _, F, m, hm => by
+    rw [array64_cons] at hm
+    exact ⟨array64 (base + 8#64) xs ⋆ F, by
+      simp only [show (BitVec.ofNat 64 0) * 8#64 = 0#64 by decide, BitVec.add_zero]; fperm hm⟩
+  | x :: xs, k + 1, hi, F, m, hm => by
+    rw [array64_cons] at hm
+    obtain ⟨Rf, hRf⟩ := ec2_array64_cell_at (Nat.lt_of_succ_lt_succ hi)
+      (by fperm hm : (array64 (base + 8#64) xs ⋆ (cell64 base x ⋆ F)) m)
+    have hadd : base + 8#64 + BitVec.ofNat 64 k * 8#64 = base + BitVec.ofNat 64 (k + 1) * 8#64 := by
+      rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
+      simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat]
+      rw [Nat.mod_mul_mod, Nat.mul_mod_mod, show (8 % 2 ^ 64) = 8 from rfl, Nat.add_mod_mod,
+        show 8 + k * 8 = (k + 1) * 8 by omega, Nat.mod_mul_mod]
+    rw [hadd] at hRf; exact ⟨Rf, hRf⟩
+
+private theorem ec2_liveCtor_field64 {rt p : BitVec 64} {H : LkHeapMap} {t : Nat}
+    {os : List (BitVec 64)} {sc : List UInt8} {m : Mem 64}
+    (hinv : LkLiveHeapInv rt H m) (hc : LkTwoZoneCtor H LkPersistMap.empty p t os sc)
+    (i : Nat) (hi : i < os.length) :
+    ∃ R : Mem 64 → Prop,
+      (cell64 (p + 8#64 + BitVec.ofNat 64 i * 8#64) (os[i]'hi) ⋆ R) m := by
+  obtain ⟨_, _, _, _, _, hmC⟩ := liveCtor_sep hinv hc
+  exact ec2_array64_cell_at hi (by fperm hmC)
+
+private theorem ec2_region_to_2cells64 {p : BitVec 64} {cap : Nat} {F : Mem 64 → Prop} {m : Mem 64}
+    (h16 : 16 ≤ cap) (hfit : cap ≤ 2 ^ 64) (hm : (region p cap ⋆ F) m) :
+    ∃ a b : BitVec 64,
+      (cell64 p a ⋆ cell64 (p + 8#64) b ⋆ region (p + 16#64) (cap - 16) ⋆ F) m := by
+  have hsp := FullWpBadHdr.sf_region_split (a := p) (n₁ := 16) (n₂ := cap - 16) (m := m) (R := F)
+    (by omega) (by rw [show 16 + (cap - 16) = cap by omega]; exact hm)
+  obtain ⟨ws, hwsLen, hm1⟩ := FullWpL1Check.sf_region_split_u64s (n := 2) (base := p) (m := m)
+    (R := region (p + 16#64) (cap - 16) ⋆ F) (by decide) (by fperm hsp)
+  rcases ws with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> simp at hwsLen
+  rw [array64_cons, array64_cons, array64_nil] at hm1
+  exact ⟨a, b, by fperm hm1⟩
+
+private theorem ec2_2cells64_to_region {p a b : BitVec 64} {cap : Nat} {F : Mem 64 → Prop}
+    {m : Mem 64} (h16 : 16 ≤ cap) (hfit : cap ≤ 2 ^ 64)
+    (hm : (cell64 p a ⋆ cell64 (p + 8#64) b ⋆ region (p + 16#64) (cap - 16) ⋆ F) m) :
+    (region p cap ⋆ F) m := by
+  have h2 : (array64 p [a, b] ⋆ (region (p + 16#64) (cap - 16) ⋆ F)) m := by
+    simp only [array64_cons, array64_nil]; fperm hm
+  have hR16 := sep_mono (P' := region p 16) (fun _ ha => array64_to_region (by simp) ha) h2
+  have hR16' : ((region p 16 ⋆ region (p + 16#64) (cap - 16)) ⋆ F) m := by fperm hR16
+  rw [region_merge_eq (a := p) (n1 := 16) (n2 := cap - 16) (n := cap) (by omega) hfit] at hR16'
+  exact hR16'
+
+private theorem ec2_env_split_for_clean {H : LkHeapMap} {ext : AllocMap} {envRaw : BitVec 64}
+    {d : LkDecodeEnvData} {R : Mem 64 → Prop} {m : Mem 64}
+    (hEnv : sfSafeEnvInv (H, ext) envRaw d) (hm : (d.mem (H, ext) envRaw ⋆ R) m) :
+    ∃ (Slack : Mem 64 → Prop),
+      (∀ (slots' : List LkEnvSlot) (m' : Mem 64),
+        LkEnvCleanBitDelta d.slots slots' →
+        (lkEnvFullMem envRaw d.es d.cap d.len d.tombs d.qi d.tl d.ver 0#64 d.upGen ⋆
+          (if d.cap = 0#64 then emp else lkEnvSlots d.es slots') ⋆ Slack) m' →
+        ({ d with slots := slots' } : LkDecodeEnvData).mem (H, ext) envRaw m') ∧
+      (lkEnvFullMem envRaw d.es d.cap d.len d.tombs d.qi d.tl d.ver 0#64 d.upGen ⋆
+        (if d.cap = 0#64 then emp else lkEnvSlots d.es d.slots) ⋆ Slack ⋆ R) m := by
+  have hcapZeroIff : d.cap = 0#64 ↔ d.es = 0#64 := by
+    constructor
+    · intro hc0; exact Classical.byContradiction fun hesNe => by
+        have hpos := (hEnv.2.2 hesNe).1; rw [hc0] at hpos; simp at hpos
+    · intro hes0; exact (hEnv.2.1 hes0).1
+  by_cases hes0 : d.es = 0#64
+  · have hc0 : d.cap = 0#64 := hcapZeroIff.mpr hes0
+    have h0 := hEnv.2.1 hes0
+    refine ⟨emp, fun slots' m' hD hm' => ?_, ?_⟩
+    · unfold LkDecodeEnvData.mem; dsimp only; rw [ite_eq_left hes0]
+      rw [ite_eq_left hc0, sep_emp, sep_emp] at hm'
+      have hnil : slots' = [] := List.eq_nil_of_length_eq_zero (by rw [hD.1, h0.2.2.2.1]; rfl)
+      exact ⟨hnil, h0.2.2.2.2, hes0 ▸ hm'⟩
+    · have h1 := sep_mono (P := d.mem (H, ext) envRaw)
+        (P' := lkEnvFullMem envRaw d.es d.cap d.len d.tombs d.qi d.tl d.ver 0#64 d.upGen)
+        (fun _ hx => by
+          unfold LkDecodeEnvData.mem at hx; rw [ite_eq_left hes0] at hx; rw [hes0]; exact hx.2.2)
+        hm
+      rw [ite_eq_left hc0]; fperm h1
+  · have hcNe : d.cap ≠ 0#64 := fun h => hes0 (hcapZeroIff.mp h)
+    have hne := hEnv.2.2 hes0
+    have htok := hne.2.2.2.2.2.1
+    obtain ⟨mE, mRest0, hu0, hd0, hEm0, hRest0⟩ := sep_iff.mp hm
+    unfold LkDecodeEnvData.mem at hEm0; rw [ite_eq_right hes0, htok] at hEm0
+    have hliveEs := hEm0.2.1
+    refine ⟨lkDecodeModel.rawSlack d.es (d.cap.toNat * 32) (allocCap (d.cap.toNat * 32)),
+      fun slots' m' hD hm' => by
+        unfold LkDecodeEnvData.mem; dsimp only; rw [ite_eq_right hes0, htok]
+        rw [ite_eq_right hcNe] at hm'
+        exact ⟨by rw [hD.1]; exact hne.2.2.2.2.2.2.1, hliveEs, by fperm hm'⟩,
+      by
+        rw [ite_eq_right hcNe]
+        have h1 := sep_iff.mpr ⟨mE, mRest0, hu0, hd0, hEm0.2.2, hRest0⟩; fperm h1⟩
+
+private theorem ec2_cinfo_ind_fields {rt ci : BitVec 64} {H : LkHeapMap} {ciVal : LkConstInfo}
+    {mI : Mem 64} (hinvI : LkLiveHeapInv rt H mI) (hciL : LiveCInfoIn H ci ciVal)
+    (hKind567 : (∃ iv, ciVal = .inductInfo iv) ∨ (∃ cv, ciVal = .ctorInfo cv) ∨
+      (∃ rv, ciVal = .recInfo rv)) :
+    ∃ (vp cvp lp tp : BitVec 64) (lpsE : List LkName) (tyE : LkExpr)
+      (Rci Rv R1 R2 : Mem 64 → Prop),
+      (cell64 (ci + 8#64) vp ⋆ Rci) mI ∧ (cell64 (vp + 8#64) cvp ⋆ Rv) mI ∧
+      (cell64 (cvp + 16#64) lp ⋆ R1) mI ∧ (cell64 (cvp + 24#64) tp ⋆ R2) mI ∧
+      LiveLpsIn H lp lpsE ∧ LiveExprIn H tp tyE ∧
+      (ciVal.kind = 7 →
+        ∃ (rp : BitVec 64) (rulesE : List LkRecursorRule),
+          LkListRealizes H LkPersistMap.empty (LkRecursorRule.Realizes H LkPersistMap.empty)
+            rulesE rp ∧
+          ∀ m', LkLiveHeapInv rt H m' →
+            ∃ Rci' Rv6', (cell64 (ci + 8#64) vp ⋆ Rci') m' ∧
+              (cell64 (vp + 56#64) rp ⋆ Rv6') m') := by
+  rcases hKind567 with ⟨iv, rfl⟩ | ⟨cv, rfl⟩ | ⟨rv, rfl⟩
+  · rcases hciL with ⟨vp, hcCi, _, cvp, _, _, _, _, _, hcV,
+      ⟨_, lp, tp, hcCv, _, hlps, hty⟩, _, _, _, _, _⟩
+    obtain ⟨Rci, hRci⟩ := ec2_liveCtor_field64 hinvI hcCi 0 (by simp)
+    obtain ⟨Rv, hRv⟩ := ec2_liveCtor_field64 hinvI hcV 0 (by simp)
+    obtain ⟨R1, hR1⟩ := ec2_liveCtor_field64 hinvI hcCv 1 (by simp)
+    obtain ⟨R2, hR2⟩ := ec2_liveCtor_field64 hinvI hcCv 2 (by simp)
+    rw [show cvp + 8#64 + BitVec.ofNat 64 1 * 8#64 = cvp + 16#64 by bv_omega] at hR1
+    rw [show cvp + 8#64 + BitVec.ofNat 64 2 * 8#64 = cvp + 24#64 by bv_omega] at hR2
+    exact ⟨vp, cvp, lp, tp, _, _, Rci, Rv, R1, R2, by simpa using hRci, by simpa using hRv,
+      hR1, hR2, hlps, hty, fun h => by simp [LkConstInfo.kind] at h⟩
+  · rcases hciL with ⟨vp, hcCi, cvp, _, _, _, _, hcV,
+      ⟨_, lp, tp, hcCv, _, hlps, hty⟩, _, _, _, _⟩
+    obtain ⟨Rci, hRci⟩ := ec2_liveCtor_field64 hinvI hcCi 0 (by simp)
+    obtain ⟨Rv, hRv⟩ := ec2_liveCtor_field64 hinvI hcV 0 (by simp)
+    obtain ⟨R1, hR1⟩ := ec2_liveCtor_field64 hinvI hcCv 1 (by simp)
+    obtain ⟨R2, hR2⟩ := ec2_liveCtor_field64 hinvI hcCv 2 (by simp)
+    rw [show cvp + 8#64 + BitVec.ofNat 64 1 * 8#64 = cvp + 16#64 by bv_omega] at hR1
+    rw [show cvp + 8#64 + BitVec.ofNat 64 2 * 8#64 = cvp + 24#64 by bv_omega] at hR2
+    exact ⟨vp, cvp, lp, tp, _, _, Rci, Rv, R1, R2, by simpa using hRci, by simpa using hRv,
+      hR1, hR2, hlps, hty, fun h => by simp [LkConstInfo.kind] at h⟩
+  · rcases hciL with ⟨vp, hcCi, cvp, _, _, _, _, _, rp, hcV,
+      ⟨_, lp, tp, hcCv, _, hlps, hty⟩, _, _, _, _, _, hrp⟩
+    obtain ⟨Rci, hRci⟩ := ec2_liveCtor_field64 hinvI hcCi 0 (by simp)
+    obtain ⟨Rv, hRv⟩ := ec2_liveCtor_field64 hinvI hcV 0 (by simp)
+    obtain ⟨R1, hR1⟩ := ec2_liveCtor_field64 hinvI hcCv 1 (by simp)
+    obtain ⟨R2, hR2⟩ := ec2_liveCtor_field64 hinvI hcCv 2 (by simp)
+    rw [show cvp + 8#64 + BitVec.ofNat 64 1 * 8#64 = cvp + 16#64 by bv_omega] at hR1
+    rw [show cvp + 8#64 + BitVec.ofNat 64 2 * 8#64 = cvp + 24#64 by bv_omega] at hR2
+    exact ⟨vp, cvp, lp, tp, _, _, Rci, Rv, R1, R2, by simpa using hRci, by simpa using hRv,
+      hR1, hR2, hlps, hty, fun _ => ⟨rp, _, hrp, fun m' hinv' => by
+        obtain ⟨Ra, hRa⟩ := ec2_liveCtor_field64 hinv' hcCi 0 (by simp)
+        obtain ⟨Rb, hRb⟩ := ec2_liveCtor_field64 hinv' hcV 6 (by simp)
+        rw [show vp + 8#64 + BitVec.ofNat 64 6 * 8#64 = vp + 56#64 by bv_omega] at hRb
+        exact ⟨Ra, Rb, by simpa using hRa, hRb⟩⟩⟩
+
+private theorem ec2_cinfo_tag_base {rt ci : BitVec 64} {H : LkHeapMap} {ciVal : LkConstInfo}
+    {mI : Mem 64} (hinvI : LkLiveHeapInv rt H mI) (hciL : LiveCInfoIn H ci ciVal) :
+    ∃ (hdr : LeanObjHdr) (Rh : Mem 64 → Prop),
+      ci ≠ 0#64 ∧ isTaggedScalar ci = false ∧ (ci &&& 1#64) = 0#64 ∧
+      hdr.tag = BitVec.ofNat 8 ciVal.kind ∧ (LeanObjHdr.bytesRep.atPtr ci hdr ⋆ Rh) mI := by
+  cases ciVal with
+  | axInfo _ | defnInfo _ | thmInfo _ | opaqueInfo _ | quotInfo _ | inductInfo _ | ctorInfo _
+  | recInfo _ =>
+    rcases hciL with ⟨vp, hc, _⟩
+    obtain ⟨hdr, _, ht, _, _, hmC⟩ := liveCtor_sep hinvI hc
+    exact ⟨hdr, _, hc.1, hc.2.1, (isTaggedScalar_false_iff_and1_eq _).mp hc.2.1,
+      BitVec.eq_of_toNat_eq (by rw [ht, BitVec.toNat_ofNat]; rfl), by fperm hmC⟩
+
+private theorem ec2_env_table_props {H : LkHeapMap} {ext : AllocMap} {envRaw : BitVec 64}
+    {d : LkDecodeEnvData} (hEnv : sfSafeEnvInv (H, ext) envRaw d) :
+    d.slots.length = d.cap.toNat ∧
+    (d.cap ≠ 0#64 → d.es ≠ 0#64 ∧ (d.cap &&& (d.cap - 1#64)) = 0#64 ∧ d.cap.toNat < 2 ^ 59) ∧
+    (∀ ent ∈ d.slots, (ent.state &&& 3#64) = 1#64 → ∃ nm, LiveNameIn H ent.name nm) ∧
+    (∀ ent ∈ d.slots, (ent.state &&& 3#64) = 1#64 → ∃ ciVal, LiveCInfoIn H ent.cinfo ciVal) := by
+  have hcapZeroIff : d.cap = 0#64 ↔ d.es = 0#64 := by
+    constructor
+    · intro hc0; exact Classical.byContradiction fun hesNe => by
+        have hpos := (hEnv.2.2 hesNe).1; rw [hc0] at hpos; simp at hpos
+    · intro hes0; exact (hEnv.2.1 hes0).1
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · by_cases hes0 : d.es = 0#64
+    · rw [(hEnv.2.1 hes0).1, (hEnv.2.1 hes0).2.2.2.1]; rfl
+    · exact (hEnv.2.2 hes0).2.2.2.2.2.2.1
+  · intro hc; have hesNe : d.es ≠ 0#64 := fun h => hc (hcapZeroIff.mpr h)
+    exact ⟨hesNe, (hEnv.2.2 hesNe).2.1, (hEnv.2.2 hesNe).2.2.1⟩
+  · intro ent hent hst1
+    by_cases hes0 : d.es = 0#64
+    · rw [(hEnv.2.1 hes0).2.2.2.1] at hent; cases hent
+    · obtain ⟨nm, _, hnm, _⟩ := (hEnv.2.2 hes0).2.2.2.2.2.2.2.2.2.2.1 ent hent hst1; exact ⟨nm, hnm⟩
+  · intro ent hent hst1
+    by_cases hes0 : d.es = 0#64
+    · rw [(hEnv.2.1 hes0).2.2.2.1] at hent; cases hent
+    · obtain ⟨_, ciVal, _, _, hci, _⟩ := (hEnv.2.2 hes0).2.2.2.2.2.2.2.2.2.2.1 ent hent hst1
+      exact ⟨ciVal, hci⟩
+
+/-- Factored rec-rules verification loop for `lk_env_update_clean_induct_block`. -/
+private theorem ec2_induct_blk_rec_rules_wp (ro : RoState)
+    (hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
+    {rt pool envRaw namesPtr numNames braw lp rp : BitVec 64} {ok : BitVec 32}
+    {H : LkHeapMap} {d : LkDecodeEnvData} {lpsE : List LkName}
+    {rulesE : List LkRecursorRule} {nms : List (BitVec 64)}
+    {regsW rg1 : List RegionEntry} {liveB : AllocMap} {mEnvBlk m1 : Mem 64}
+    {Q : Post [i32]} {Jrec : Cont [i32, i64, i32]}
+    (hrt0 : rt ≠ 0#64) (hg01 : SameRegionsGeom regsW rg1)
+    (hlps : LiveLpsIn H lp lpsE)
+    (hrp : LkListRealizes H LkPersistMap.empty (LkRecursorRule.Realizes H LkPersistMap.empty)
+      rulesE rp)
+    (hFrEnv : SfLiveHeapInFrame rt H liveB mEnvBlk)
+    (hTabFr : SfEnvTableInFrame H envRaw d.es d.cap d.len d.tombs d.ver d.upGen d.qi d.tl
+      d.slots mEnvBlk)
+    (hBlkFr : SfCleanBlkAt H braw namesPtr numNames nms mEnvBlk)
+    (hm1 : (MultiHeapInv rt rg1 liveB ⋆ Eq mEnvBlk) m1)
+    (hAfterRec : ∀ (okR : BitVec 32) (rsR : BitVec 64) (stR : BitVec 32)
+      (rgR : List RegionEntry) (mR' : Mem 64),
+      SameRegionsGeom regsW rgR → (MultiHeapInv rt rgR liveB ⋆ Eq mEnvBlk) mR' →
+      Jrec (okR, rsR, stR, ()) mR') :
+    wp (sfCanonΓL1 lkSfRtLiveMod ro) Q (fun _ _ _ _ => False)
+      (.group (sig := [[i64, i32]])
+        (fun Js => .cons (fun p =>
+          .let_ (Op.mk (.cmp .ult i32 .bool (by decide)) (.var p.2.1, .imm 256, ())) fun p1 =>
+          .jnz (.var p1.1)
+            (.let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (.var p.1, .imm 1, ())) fun p2 =>
+             .jnz (.var p2.1) (.jump Jrec (.var ok, .var p.1, .var p.2.1, ()))
+               (.let_ (Op.mk (.cmp .eq i64 .bool (by decide)) (.var p.1, .imm 0, ())) fun p3 =>
+                .jnz (.var p3.1) (.jump Jrec (.imm 0, .var p.1, .var p.2.1, ()))
+                  (.let_ (Op.mk (.and i64) (.var p.1, .imm 1, ())) fun p4 =>
+                   .let_ (Op.mk (.cmp .ne i64 .bool (by decide)) (.var p4.1, .imm 0, ())) fun p5 =>
+                   .jnz (.var p5.1) (.jump Jrec (.imm 0, .var p.1, .var p.2.1, ()))
+                     (.call (as := [i64]) (bs := [i32]) "lk_obj_tag" (.var p.1, ()) fun p6 =>
+                      .let_ (Op.mk (.cmp .ne i32 .bool (by decide))
+                        (.var p6.1, .imm 1, ())) fun p7 =>
+                      .jnz (.var p7.1) (.jump Jrec (.imm 0, .var p.1, .var p.2.1, ()))
+                        (.call (as := [i64, i32]) (bs := [i64]) "lk_ctor_get"
+                          (.var p.1, .imm 0, ()) fun p8 =>
+                         .let_ (Op.mk (.cmp .eq i64 .bool (by decide))
+                           (.var p8.1, .imm 0, ())) fun p9 =>
+                         .jnz (.var p9.1) (.jump Jrec (.imm 0, .var p.1, .var p.2.1, ()))
+                           (.let_ (Op.mk (.and i64) (.var p8.1, .imm 1, ())) fun p10 =>
+                            .let_ (Op.mk (.cmp .ne i64 .bool (by decide))
+                              (.var p10.1, .imm 0, ())) fun p11 =>
+                            .jnz (.var p11.1) (.jump Jrec (.imm 0, .var p.1, .var p.2.1, ()))
+                              (.call (as := [i64, i32]) (bs := [i64]) "lk_ctor_get"
+                                (.var p8.1, .imm 2, ()) fun p12 =>
+                               .call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i32])
+                                 "lk_sc_expr_deps_clean"
+                                 (.var rt, .var pool, .var envRaw, .var p12.1,
+                                   .var lp, .var braw, ()) fun p13 =>
+                               .let_ (Op.mk (.cmp .eq i32 .bool (by decide))
+                                 (.var p13.1, .imm 0, ())) fun p14 =>
+                               .jnz (.var p14.1) (.jump Jrec (.imm 0, .var p.1, .var p.2.1, ()))
+                                 (.call (as := [i64, i32]) (bs := [i64]) "lk_ctor_get"
+                                   (.var p.1, .imm 1, ()) fun p15 =>
+                                  .let_ (Op.mk (.add i32) (.var p.2.1, .imm 1, ())) fun p16 =>
+                                  .jump Js.1 (.var p15.1, .var p16.1, ())))))))))
+            (.jump Jrec (.var ok, .var p.1, .var p.2.1, ()))) .nil)
+        fun Js => .jump Js.1 (.var rp, .imm 0, ())) m1 := by
+  refine wp_while_record (ts := [i64, i32])
+    (α := BitVec 64 × BitVec 32 × List LkRecursorRule × List RegionEntry)
+    (fun s => (s.1, s.2.1, ())) (fun s => 256 - s.2.1.toNat)
+    (fun s => s.2.1.toNat ≤ 256 ∧ SameRegionsGeom regsW s.2.2.2 ∧
+      LkListRealizes H LkPersistMap.empty (LkRecursorRule.Realizes H LkPersistMap.empty)
+        s.2.2.1 s.1)
+    (fun s => MultiHeapInv rt s.2.2.2 liveB ⋆ Eq mEnvBlk) emp
+    (fun _ hLr => hLr (rp, 0#32, rulesE, rg1) m1 ⟨Nat.zero_le _, hg01, hrp⟩
+      (by rw [sep_emp]; exact hm1))
+    fun _ ⟨rs, steps, rls, rgR⟩ mR' ⟨hsLe, hgR, hrls⟩ hmR' ihR => ?_
+  rw [sep_emp] at hmR'; dsimp only [Blocks.get] at hsLe hgR hrls ⊢
+  by_cases hsLt : steps.toNat < 256
+  · have hultS : steps.ult 256#32 = true := by simp [BitVec.ult, hsLt]
+    have hinvR : LkLiveHeapInv rt H mR' :=
+      sfLiveHeapInFrame_to_inv hFrEnv (fun _ _ h => h) (Extra := emp)
+        (by simpa [sep_emp] using hmR')
+    cases rls with
+    | nil =>
+      rw [LkListRealizes] at hrls; subst hrls
+      have hBr := hAfterRec ok 1#64 steps rgR mR' hgR hmR'
+      clear ihR hAfterRec; c0_hsteps; exact hBr
+    | cons rr tlR =>
+      rcases hrls with ⟨rrp, tp, hcRs, ⟨_, _, rhsp, hcRr, _, _, hrhs⟩, htlR⟩
+      obtain ⟨hdrRs, _, htRs, _, _, hmRs⟩ := liveCtor_sep hinvR hcRs
+      obtain ⟨R0Rs, hR0Rs⟩ := ec2_liveCtor_field64 hinvR hcRs 0 (by simp)
+      obtain ⟨R2Rr, hR2Rr⟩ := ec2_liveCtor_field64 hinvR hcRr 2 (by simp)
+      have hrs0 := hcRs.1
+      have hrsNs := hcRs.2.1
+      have hrsAnd := (isTaggedScalar_false_iff_and1_eq rs).mp hrsNs
+      have hrsNe1 : rs ≠ 1#64 := fun h => by subst h; cases hrsAnd
+      have ht1 : hdrRs.tag = 1#8 := BitVec.eq_of_toNat_eq (by rw [htRs]; rfl)
+      have hrr0 := hcRr.1
+      have hrrAnd := (isTaggedScalar_false_iff_and1_eq rrp).mp hcRr.2.1
+      have hs1 : (steps + 1#32).toNat = steps.toNat + 1 := by
+        rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+          Nat.mod_eq_of_lt (by omega)]
+      c0_hsteps_nogrp; apply wp_call_of_spec; apply FullWpL1Env.sfCanonΓL1_has_obj_tag ro hnd
+      dsimp only [vals, Arg.val, lkObjTagSpec]; rw [ite_eq_right (by simp [hrsNs])]
+      refine ⟨hdrRs, _, by fperm hmRs, ?_⟩; rw [ht1]; c0_hsteps_nogrp
+      apply wp_call_of_spec; apply FullWpL1Env.sfCanonΓL1_has_ctor_get ro hnd
+      dsimp only [vals, Arg.val, lkCtorGetSpec]
+      refine ⟨rrp, R0Rs, by simpa using hR0Rs, ?_⟩; c0_hsteps_nogrp
+      apply wp_call_of_spec; apply FullWpL1Env.sfCanonΓL1_has_ctor_get ro hnd
+      dsimp only [vals, Arg.val, lkCtorGetSpec]; refine ⟨rhsp, R2Rr, by
+        rw [show rrp + 8#64 + ((2 : BitVec 32).setWidth 64 <<< 3) =
+          rrp + 8#64 + BitVec.ofNat 64 2 * 8#64 by bv_omega]; exact hR2Rr, ?_⟩
+      apply wp_call_of_spec; apply sfCanonΓL1_has_sc_expr_deps_clean_blk_gen ro hnd
+      dsimp only [vals, Arg.val, sfScExprDepsCleanBlkGenSpec]
+      refine ⟨hrt0, H, rr.rhs, lpsE, d.es, d.cap, d.len, d.tombs, d.ver, d.upGen, d.qi,
+        d.tl, d.slots, namesPtr, numNames, nms, rgR, liveB, mEnvBlk, hinvR, hrhs, hlps,
+        hTabFr, hBlkFr, hmR', fun rcR rg2 m2 hg2 hm2 => ?_⟩
+      have hg02 := ec2_geom_trans hgR hg2
+      by_cases hrcR : rcR = 0#32
+      · subst hrcR; have hBr := hAfterRec 0#32 rs steps rg2 m2 hg02 hm2
+        clear ihR hAfterRec; c0_hsteps; exact hBr
+      · have hinv2' : LkLiveHeapInv rt H m2 :=
+          sfLiveHeapInFrame_to_inv hFrEnv (fun _ _ h => h) (Extra := emp)
+            (by simpa [sep_emp] using hm2)
+        obtain ⟨R1Rs2, hR1Rs2⟩ := ec2_liveCtor_field64 hinv2' hcRs 1 (by simp)
+        c0_hsteps_nogrp; apply wp_call_of_spec; apply FullWpL1Env.sfCanonΓL1_has_ctor_get ro hnd
+        dsimp only [vals, Arg.val, lkCtorGetSpec]; refine ⟨tp, R1Rs2, by
+          rw [show rs + 8#64 + ((1 : BitVec 32).setWidth 64 <<< 3) =
+            rs + 8#64 + BitVec.ofNat 64 1 * 8#64 by bv_omega]; exact hR1Rs2, ?_⟩
+        have hgo := ihR (tp, steps + 1#32, tlR, rg2) m2 (by dsimp only; rw [hs1]; omega)
+          ⟨by dsimp only; rw [hs1]; omega, hg02, htlR⟩ (by rw [sep_emp]; exact hm2)
+        clear ihR hAfterRec; c0_hsteps; exact hgo
+  · have hultS : steps.ult 256#32 = false := by unfold BitVec.ult; exact decide_eq_false hsLt
+    have hBr := hAfterRec ok rs steps rgR mR' hgR hmR'; clear ihR hAfterRec; c0_hsteps; exact hBr
+
+/-- Factored Loop 2 (`lk_env_set_entry_clean` over `names[0..numNames-1]`) for
+`lk_env_update_clean_induct_block`. -/
+private theorem ec2_induct_blk_loop2_wp (ro : RoState)
+    (hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
+    {rt pool envRaw namesPtr numNames braw : BitVec 64} {okF : BitVec 32}
+    {H : LkHeapMap} {ext : AllocMap} {R : BitVec 64 → Nat}
+    {d : LkDecodeEnvData} {nms : List (BitVec 64)}
+    {w : LkZoneCoreData rt H [] LkHeapMap.empty 0 ext 0}
+    {regsF : List RegionEntry} {bCap : Nat}
+    {Fbase : Mem 64 → Prop} {mF : Mem 64} {Q : Post [i32]}
+    (hEnv : sfSafeEnvInv (H, ext) envRaw d) (hInv : v2HeapInv H R)
+    (hnumLe : numNames.toNat ≤ nms.length) (hbNone : w.live braw = none)
+    (hNmsOk : ∀ i, i < numNames.toNat → (hi : i < nms.length) → ∃ nm, LiveNameIn H (nms[i]'hi) nm)
+    (hslen : d.slots.length = d.cap.toNat)
+    (hcapP : d.cap ≠ 0#64 → d.es ≠ 0#64 ∧ (d.cap &&& (d.cap - 1#64)) = 0#64 ∧ d.cap.toNat < 2 ^ 59)
+    (hKeys : ∀ ent ∈ d.slots, (ent.state &&& 3#64) = 1#64 → ∃ nm, LiveNameIn H ent.name nm)
+    (hFbaseArr : ∀ mX, Fbase mX → ∃ R1, (array64 namesPtr nms ⋆ R1) mX)
+    (hFbaseHeap : ∀ mX, Fbase mX → ∃ R2, (lkRtMetaMem rt w.rm ⋆ lkHeapObjsMem H w.addrs ⋆ R2) mX)
+    (hmFullF : (MultiHeapInv rt regsF (AllocMap.insert w.live braw bCap) ⋆
+      cell64 braw namesPtr ⋆ cell64 (braw + 8#64) numNames ⋆ region (braw + 16#64) (bCap - 16) ⋆
+      lkEnvFullMem envRaw d.es d.cap d.len d.tombs d.qi d.tl d.ver 0#64 d.upGen ⋆
+      (if d.cap = 0#64 then emp else lkEnvSlots d.es d.slots) ⋆ Fbase) mF)
+    (hFreeFinal : ∀ (slotsF : List LkEnvSlot) (mEnd : Mem 64),
+      LkEnvCleanBitDelta d.slots slotsF →
+      (MultiHeapInv rt regsF (AllocMap.insert w.live braw bCap) ⋆
+        cell64 braw namesPtr ⋆ cell64 (braw + 8#64) numNames ⋆ region (braw + 16#64) (bCap - 16) ⋆
+        lkEnvFullMem envRaw d.es d.cap d.len d.tombs d.qi d.tl d.ver 0#64 d.upGen ⋆
+        (if d.cap = 0#64 then emp else lkEnvSlots d.es slotsF) ⋆ Fbase) mEnd →
+      wp (sfCanonΓL1 lkSfRtLiveMod ro) Q (fun _ _ _ _ => False)
+        (.call (as := [i64, i64]) (bs := []) "c0_mheap_free" (.var rt, .var braw, ()) fun _ =>
+         .ret (.var okF, ())) mEnd) :
+    wp (sfCanonΓL1 lkSfRtLiveMod ro) Q (fun _ _ _ _ => False)
+      (.group (sig := [[]])
+        (fun _ => .cons (fun _ =>
+          .call (as := [i64, i64]) (bs := []) "c0_mheap_free" (.var rt, .var braw, ()) fun _ =>
+          .ret (.var okF, ())) .nil)
+        fun Js =>
+        .let_ (Op.mk (.cmp .ne i32 .bool (by decide)) (.var okF, .imm 0, ())) fun p =>
+        .jnz (.var p.1)
+          (.group (sig := [[i64]])
+            (fun Js1 => .cons (fun p1 =>
+              .let_ (Op.mk (.cmp .ult i64 .bool (by decide))
+                (.var p1.1, .var numNames, ())) fun p2 =>
+              .jnz (.var p2.1)
+                (.let_ (Op.mk (.mul i64) (.var p1.1, .imm 8, ())) fun p3 =>
+                 .let_ (Op.mk (.add i64) (.var namesPtr, .var p3.1, ())) fun p4 =>
+                 .load i64 (.var p4.1) fun ld =>
+                 .call (as := [i64, i64, i64]) (bs := [i32]) "lk_env_set_entry_clean"
+                   (.var pool, .var envRaw, .var ld, ()) fun _ =>
+                 .let_ (Op.mk (.add i64) (.var p1.1, .imm 1, ())) fun p5 =>
+                 .jump Js1.1 (.var p5.1, ()))
+                (.jump Js.1 ())) .nil)
+            fun Js1 => .jump Js1.1 (.imm 0, ()))
+          (.jump Js.1 ())) mF := by
+  rintro ⟨_Jfree, ⟨⟩⟩ ⟨hJfree, _⟩; dsimp only [Blocks.get] at hJfree
+  by_cases hok0 : okF = 0#32
+  · subst hok0; c0_hsteps; exact hFreeFinal d.slots mF (lkEnvCleanBitDelta_refl _) hmFullF
+  · c0_hsteps_nogrp
+    refine wp_while_record (ts := [i64]) (α := BitVec 64 × List LkEnvSlot)
+      (fun s => (s.1, ())) (fun s => numNames.toNat - s.1.toNat)
+      (fun s => s.1.toNat ≤ numNames.toNat ∧ LkEnvCleanBitDelta d.slots s.2)
+      (fun s => MultiHeapInv rt regsF (AllocMap.insert w.live braw bCap) ⋆
+        cell64 braw namesPtr ⋆ cell64 (braw + 8#64) numNames ⋆
+        region (braw + 16#64) (bCap - 16) ⋆
+        lkEnvFullMem envRaw d.es d.cap d.len d.tombs d.qi d.tl d.ver 0#64 d.upGen ⋆
+        (if d.cap = 0#64 then emp else lkEnvSlots d.es s.2) ⋆ Fbase) emp
+      (fun _ hL2 => hL2 (0#64, d.slots) mF ⟨Nat.zero_le _, lkEnvCleanBitDelta_refl _⟩
+        (by rw [sep_emp]; exact hmFullF))
+      fun _ ⟨j, slotsJ⟩ mJ ⟨hjLe, hDeltaJ⟩ hmJ ih2 => ?_
+    rw [sep_emp] at hmJ; dsimp only [Blocks.get] at hjLe hDeltaJ ⊢
+    by_cases hjLt : j.toNat < numNames.toNat
+    · have hultJ : j.ult numNames = true := by simp [BitVec.ult, hjLt]
+      have hj1 : (j + 1#64).toNat = j.toNat + 1 := by
+        rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+          Nat.mod_eq_of_lt (by omega)]
+      have hjl : j.toNat < nms.length := by omega
+      obtain ⟨nmJ, hnmJ⟩ := hNmsOk j.toNat hjLt hjl
+      obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp hmJ
+      obtain ⟨R1, hArr1⟩ := hFbaseArr m2 h2
+      have hArrJ : (array64 namesPtr nms ⋆ (R1 ⋆
+          (MultiHeapInv rt regsF (AllocMap.insert w.live braw bCap) ⋆
+           cell64 braw namesPtr ⋆ cell64 (braw + 8#64) numNames ⋆
+           region (braw + 16#64) (bCap - 16) ⋆
+           lkEnvFullMem envRaw d.es d.cap d.len d.tombs d.qi d.tl d.ver 0#64 d.upGen ⋆
+           (if d.cap = 0#64 then emp else lkEnvSlots d.es slotsJ)))) mJ := by
+        have h0 := sep_iff.mpr ⟨m1, m2, hu, hd, h1, hArr1⟩; fperm h0
+      obtain ⟨Rarr, hmArr⟩ := ec2_array64_cell_at hjl hArrJ
+      have hsh : namesPtr + j * 8#64 = namesPtr + BitVec.ofNat 64 j.toNat * 8#64 := by
+        rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
+      rw [← hsh] at hmArr
+      obtain ⟨R2, hHp2⟩ := hFbaseHeap m2 h2
+      have hinvJ : LkLiveHeapInv rt H mJ := by
+        have hcomb : ((MultiHeapInv rt regsF (AllocMap.insert w.live braw bCap) ⋆
+            lkRtMetaMem rt w.rm ⋆ lkHeapObjsMem H w.addrs) ⋆
+            (cell64 braw namesPtr ⋆ cell64 (braw + 8#64) numNames ⋆
+             region (braw + 16#64) (bCap - 16) ⋆
+             lkEnvFullMem envRaw d.es d.cap d.len d.tombs d.qi d.tl d.ver 0#64 d.upGen ⋆
+             (if d.cap = 0#64 then emp else lkEnvSlots d.es slotsJ) ⋆ R2)) mJ := by
+          have h0 := sep_iff.mpr ⟨m1, m2, hu, hd, h1, hHp2⟩; fperm h0
+        refine ⟨_, sep_mono (P' := LkLiveHeapInvCore rt H)
+          (fun _ hc => ⟨regsF, AllocMap.insert w.live braw bCap, w.rm, w.addrs, w.nd, w.domH,
+            fun p o ho =>
+              let hw := w.objWf p o (Or.inl ho)
+              ⟨hw.1, hw.2.1, hw.2.2.1, hw.2.2.2.1,
+                by
+                  have hne : p ≠ braw := fun h => by
+                    have hq := hw.2.2.2.2.1; rw [h, hbNone] at hq; cases hq
+                  rw [AllocMap.insert_ne _ hne]; exact hw.2.2.2.2.1,
+                hw.2.2.2.2.2.1, hInv.1.2.2.2.2.2.1 p o ho, fun d0 l hdl =>
+                  let ⟨a, b, hl⟩ := hw.2.2.2.2.2.2 d0 l hdl
+                  have hneM : d0 ≠ braw := fun h => by rw [h, hbNone] at hl; cases hl
+                  ⟨a, b, by rw [AllocMap.insert_ne _ hneM]; exact hl⟩⟩,
+            by fperm hc⟩) hcomb⟩
+      have hKeysJ : ∀ ent ∈ slotsJ, (ent.state &&& 3#64) = 1#64 →
+          ∃ nm, LiveNameIn H ent.name nm := by
+        intro ent hent hst1
+        obtain ⟨idx, hi', rfl⟩ := List.getElem_of_mem hent
+        have hi : idx < d.slots.length := by rw [← hDeltaJ.1]; exact hi'
+        rcases hDeltaJ.2 idx hi hi' with heq | ⟨hs1, heq⟩
+        · rw [heq] at hst1 ⊢; exact hKeys _ (List.getElem_mem hi) hst1
+        · rw [heq]; dsimp only; exact hKeys (d.slots[idx]'hi) (List.getElem_mem hi) hs1
+      c0_hsteps_nogrp; refine wp_load_cell64 hmArr ?_
+      apply wp_call_of_spec; apply sfCanonΓL1_has_env_set_entry_clean_live ro hnd
+      dsimp only [vals, Arg.val, sfEnvSetEntryCleanLiveSpec]
+      refine ⟨rt, H, nmJ, d.es, d.cap, d.len, d.tombs, d.ver, d.upGen, d.qi, d.tl, slotsJ,
+        MultiHeapInv rt regsF (AllocMap.insert w.live braw bCap) ⋆
+          cell64 braw namesPtr ⋆ cell64 (braw + 8#64) numNames ⋆
+          region (braw + 16#64) (bCap - 16) ⋆ Fbase,
+        hinvJ, hnmJ, hEnv.1, hDeltaJ.1.trans hslen, hcapP, hKeysJ, by fperm hmJ,
+        fun _ slotsJ' mJ' hDeltaStep hmJ' => ?_⟩
+      have hgo := ih2 (j + 1#64, slotsJ') mJ' (by dsimp only; rw [hj1]; omega)
+        ⟨by dsimp only; rw [hj1]; omega, ec2_cleanBitDelta_trans hDeltaJ hDeltaStep⟩
+        (by rw [sep_emp]; fperm hmJ')
+      clear ih2; c0_hsteps; exact hgo
+    · have hultJ : j.ult numNames = false := by unfold BitVec.ult; exact decide_eq_false hjLt
+      clear ih2; c0_hsteps; exact hFreeFinal slotsJ mJ hDeltaJ hmJ
+
+public section
+
+/-! ## 1. Public `sfCanonΓL1` Discharge of `lk_env_update_clean_induct_block` -/
+
+/-- Direct `sfCanonΓL1` discharge of `lk_env_update_clean_induct_block`
+(`v2EnvCleanInductBlkSpec`) over `v2HeapInv` + `LkTwoZoneExtInv` (ZERO `mpAlloc < 2^31`!). -/
+theorem sfCanonΓL1_has_v2_env_clean_induct_block (ro : RoState)
+    (hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup) :
+    (sfCanonΓL1 lkSfRtLiveMod ro).Has "lk_env_update_clean_induct_block"
+      v2EnvCleanInductBlkSpec := by
+  have hMh : List.Sublist [c0_mheap_malloc, c0_mheap_free] c0MultiHeapMod.fns :=
+    ec2_sub_filt (fun f => f.name == "c0_mheap_malloc" || f.name == "c0_mheap_free")
+      (by t_kernel_rfl)
+  have hObj : List.Sublist [lk_obj_tag, lk_ctor_get] lkObj_fns :=
+    ec2_sub_filt (fun f => f.name == "lk_obj_tag" || f.name == "lk_ctor_get") (by t_kernel_rfl)
+  have hCore : List.Sublist [c0_mheap_malloc, c0_mheap_free, lk_obj_tag, lk_ctor_get]
+      lkCoreFullMod.fns := by
+    simpa only [List.nil_append, List.append_nil, List.cons_append] using
+      FullWpL1Check.lkCore_sub_of_parts hMh hObj (List.nil_sublist _) (List.nil_sublist _)
+        (List.nil_sublist _) (List.nil_sublist _) (List.nil_sublist _)
+  have hDecl : List.Sublist [lk_cinfo_lparams, lk_cinfo_type] lkDecl_fns :=
+    ec2_sub_filt (fun f => f.name == "lk_cinfo_lparams" || f.name == "lk_cinfo_type")
+      (by t_kernel_rfl)
+  have hFl : List.Sublist [lk_env_clean_valid, lk_env_set_entry_clean] lkStd3CleanFlags_fns :=
+    ec2_sub_filt (fun f =>
+      f.name == "lk_env_clean_valid" || f.name == "lk_env_set_entry_clean") (by t_kernel_rfl)
+  have hAx : List.Sublist [lk_sc_cinfo_is_safe_decl] lkStd3CleanAxiom_fns :=
+    ec2_sub_filt (fun f => f.name == "lk_sc_cinfo_is_safe_decl") (by t_kernel_rfl)
+  have hCk : List.Sublist [lk_sc_env_find_local, lk_sc_cinfo_names_ok, lk_sc_expr_deps_clean,
+      lk_env_update_clean_induct_block] lkStd3CleanCheck_fns :=
+    ec2_sub_filt (fun f => f.name == "lk_sc_env_find_local" ||
+      f.name == "lk_sc_cinfo_names_ok" || f.name == "lk_sc_expr_deps_clean" ||
+      f.name == "lk_env_update_clean_induct_block") (by t_kernel_rfl)
+  refine sfL1_has_of_sub_d2 ro hnd
+    (callees := [c0_mheap_malloc, c0_mheap_free, lk_obj_tag, lk_ctor_get, lk_cinfo_lparams,
+      lk_cinfo_type, lk_env_clean_valid, lk_env_set_entry_clean, lk_sc_cinfo_is_safe_decl,
+      lk_sc_env_find_local, lk_sc_cinfo_names_ok, lk_sc_expr_deps_clean])
+    (f := lk_env_update_clean_induct_block)
+    (by simpa only [List.append_assoc, List.cons_append, List.nil_append] using
+      ec2_scCore_sub_rtCoreEnv hCore hDecl hFl hAx hCk)
+    (by t_kernel_rfl) lk_env_update_clean_induct_block_wf (by t_kernel_rfl) (by t_kernel_rfl)
+    (fun _ _ _ _ _ h => h) ?_
+  rintro ⟨rt, pool, envRaw, namesPtr, numNames, ⟨⟩⟩ m0 Q
+    ⟨H, ext, R, d, nms, F, hEnv, hAr, hInv, hnumLe, hfit, hNmsOk, hFr, hm0, hQ⟩
+  dsimp [lk_env_update_clean_induct_block]; unfold Func.wp lk_env_update_clean_induct_block_body
+  -- Unpack `LkTwoZoneExtInv` into `MultiHeapInv rt regs0 live0 ⋆ Eq mRest`!
+  obtain ⟨mZ0, mR0, hu0, hd0, ⟨_, hZ0⟩, hR0⟩ := sep_iff.mp (by fperm hm0 :
+    (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
+      (d.mem (H, ext) envRaw ⋆ array64 namesPtr nms ⋆ F)) m0)
+  have hm0a : (LkZoneCoreInv rt H [] LkHeapMap.empty 0 ext 0 ⋆ LkPersistMem LkPersistMap.empty ⋆
+      d.mem (H, ext) envRaw ⋆ array64 namesPtr nms ⋆ F) m0 := by
+    have h0 := sep_iff.mpr ⟨mZ0, mR0, hu0, hd0, hZ0, hR0⟩; fperm h0
+  obtain ⟨w, hmW⟩ := lkZoneCore_unpack (by fperm hm0a :
+    (LkZoneCoreInv rt H [] LkHeapMap.empty 0 ext 0 ⋆
+      (LkPersistMem LkPersistMap.empty ⋆ d.mem (H, ext) envRaw ⋆ array64 namesPtr nms ⋆ F)) m0)
+  have hPackTZ : ∀ (regs' : List RegionEntry) (slots' : List LkEnvSlot) (m' : Mem 64),
+      SameRegionsGeom w.regs regs' → LkEnvCleanBitDelta d.slots slots' →
+      (MultiHeapInv rt regs' w.live ⋆ lkRtMetaMem rt w.rm ⋆
+        lkDelStackMem w.rm [] w.dsRest w.dsCapBytes ⋆ lkHeapObjsMem H w.addrs ⋆
+        lkHeapObjsMem LkHeapMap.empty [] ⋆ LkPersistMem LkPersistMap.empty ⋆
+        ({ d with slots := slots' } : LkDecodeEnvData).mem (H, ext) envRaw ⋆
+        array64 namesPtr nms ⋆ F) m' →
+      (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
+        ({ d with slots := slots' } : LkDecodeEnvData).mem (H, ext) envRaw ⋆
+        array64 namesPtr nms ⋆ F) m' := by
+    intro regs' slots' m' _ _ hm'
+    let w' : LkZoneCoreData rt H [] LkHeapMap.empty 0 ext 0 := { w with regs := regs' }
+    have hcore := lkZoneCore_pack w'
+      (F := LkPersistMem LkPersistMap.empty ⋆
+        ({ d with slots := slots' } : LkDecodeEnvData).mem (H, ext) envRaw ⋆
+        array64 namesPtr nms ⋆ F)
+      (by dsimp only [LkZoneCoreData.mem, w'] at hm' ⊢; fperm hm')
+    obtain ⟨mZ, mRest, hu, hd, hZ, hRest⟩ := sep_iff.mp (by fperm hcore :
+      ((LkZoneCoreInv rt H [] LkHeapMap.empty 0 ext 0 ⋆ LkPersistMem LkPersistMap.empty) ⋆
+       (({ d with slots := slots' } : LkDecodeEnvData).mem (H, ext) envRaw ⋆
+        array64 namesPtr nms ⋆ F)) m')
+    have htz : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
+        (({ d with slots := slots' } : LkDecodeEnvData).mem (H, ext) envRaw ⋆
+         array64 namesPtr nms ⋆ F)) m' :=
+      sep_iff.mpr ⟨mZ, mRest, hu, hd, ⟨fun _ => Or.inr rfl, hZ⟩, hRest⟩
+    fperm htz
+  obtain ⟨Slack, hRepEnv, hm0Env⟩ := ec2_env_split_for_clean hEnv (by
+    dsimp only [LkZoneCoreData.mem] at hmW; fperm hmW :
+    (d.mem (H, ext) envRaw ⋆
+      (MultiHeapInv rt w.regs w.live ⋆ lkRtMetaMem rt w.rm ⋆
+       lkDelStackMem w.rm [] w.dsRest w.dsCapBytes ⋆ lkHeapObjsMem H w.addrs ⋆
+       lkHeapObjsMem LkHeapMap.empty [] ⋆ LkPersistMem LkPersistMap.empty ⋆
+       array64 namesPtr nms ⋆ F)) m0)
+  have hm0Full : (MultiHeapInv rt w.regs w.live ⋆ lkRtMetaMem rt w.rm ⋆
+      lkDelStackMem w.rm [] w.dsRest w.dsCapBytes ⋆ lkHeapObjsMem H w.addrs ⋆
+      lkHeapObjsMem LkHeapMap.empty [] ⋆ LkPersistMem LkPersistMap.empty ⋆
+      lkEnvFullMem envRaw d.es d.cap d.len d.tombs d.qi d.tl d.ver 0#64 d.upGen ⋆
+      (if d.cap = 0#64 then emp else lkEnvSlots d.es d.slots) ⋆ Slack ⋆
+      array64 namesPtr nms ⋆ F) m0 := by fperm hm0Env
+  have hRet0 : Q (0#32, ()) m0 :=
+    hQ 0#32 d m0 rfl rfl hEnv hAr hm0
+  apply wp_call_of_spec; apply FullWpL1Clean.sfCanonΓL1_has_env_clean_valid ro hnd
+  dsimp only [vals, Arg.val, sfEnvCleanValidSpec]
+  refine ⟨hEnv.1, d.qi, _, by unfold lkEnvFullMem lkEnvStructMem at hm0Full; fperm hm0Full, ?_⟩
+  by_cases hcv : (d.qi &&& 256#32) = 0#32
+  · rw [ite_eq_right (fun h => h hcv)]; c0_hsteps; exact hRet0
+  rw [ite_eq_left hcv]
+  by_cases hrt0 : rt = 0#64
+  · subst hrt0; c0_hsteps; exact hRet0
+  by_cases hnames0 : namesPtr = 0#64
+  · subst hnames0; c0_hsteps; exact hRet0
+  by_cases hnum0 : numNames = 0#64
+  · subst hnum0; c0_hsteps; exact hRet0
+  obtain ⟨hslen, hcapP, hKeys, hSlotCinfo⟩ := ec2_env_table_props hEnv
+  let Fbase : Mem 64 → Prop :=
+    lkRtMetaMem rt w.rm ⋆ lkDelStackMem w.rm [] w.dsRest w.dsCapBytes ⋆ lkHeapObjsMem H w.addrs ⋆
+    lkHeapObjsMem LkHeapMap.empty [] ⋆ LkPersistMem LkPersistMap.empty ⋆
+    Slack ⋆ array64 namesPtr nms ⋆ F
+  c0_hsteps_nogrp; apply wp_call_of_spec; apply FullWpBadHdr.sfCanonΓL1_has_mheap_malloc ro hnd
+  dsimp only [vals, Arg.val, c0MheapMallocSpec]; refine ⟨w.regs, w.live,
+    lkEnvFullMem envRaw d.es d.cap d.len d.tombs d.qi d.tl d.ver 0#64 d.upGen ⋆
+      (if d.cap = 0#64 then emp else lkEnvSlots d.es d.slots) ⋆ Fbase,
+    by dsimp only [Fbase]; fperm hm0Full, fun braw m1 hres1 => ?_⟩
+  rcases hres1 with ⟨rfl, _, hm1⟩ |
+      ⟨regs1, bCap, hgeom1, hbraw0, _, hb16, hbFit, _, _, _, hbNone, hm1⟩
+  · c0_hsteps
+    have hm1' := hPackTZ w.regs d.slots m1 ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl⟩⟩
+      (lkEnvCleanBitDelta_refl _)
+      (by
+        have h0 := sep_mono (P := lkEnvFullMem envRaw d.es d.cap d.len d.tombs d.qi d.tl d.ver 0#64
+            d.upGen ⋆ (if d.cap = 0#64 then emp else lkEnvSlots d.es d.slots) ⋆ Slack)
+          (P' := ({ d with slots := d.slots } : LkDecodeEnvData).mem (H, ext) envRaw)
+          (fun _ hx => hRepEnv d.slots _ (lkEnvCleanBitDelta_refl _) hx)
+          (by dsimp only [Fbase] at hm1; fperm hm1)
+        fperm h0)
+    exact hQ 0#32 d m1 rfl rfl hEnv hAr hm1'
+  have hb16' : 16 ≤ bCap := by simpa using hb16
+  obtain ⟨a0, b0, hm1c⟩ := ec2_region_to_2cells64 hb16' (by omega) (by fperm hm1 :
+    (region braw bCap ⋆ (MultiHeapInv rt regs1 (AllocMap.insert w.live braw bCap) ⋆
+      lkEnvFullMem envRaw d.es d.cap d.len d.tombs d.qi d.tl d.ver 0#64 d.upGen ⋆
+      (if d.cap = 0#64 then emp else lkEnvSlots d.es d.slots) ⋆ Fbase)) m1)
+  clear hm1; sym => fsteps_nogrp; ftactic =>
+    rename_i m2 hm2
+    have hBlkRest : (MultiHeapInv rt regs1 (AllocMap.insert w.live braw bCap) ⋆
+        (cell64 braw namesPtr ⋆ cell64 (braw + 8#64) numNames ⋆
+         region (braw + 16#64) (bCap - 16) ⋆
+         lkEnvFullMem envRaw d.es d.cap d.len d.tombs d.qi d.tl d.ver 0#64 d.upGen ⋆
+         (if d.cap = 0#64 then emp else lkEnvSlots d.es d.slots) ⋆ Fbase)) m2 := by fperm hm2
+    obtain ⟨mMh2, mEnvBlk, hu2, hd2, hMh2, hEnvBlk2⟩ := sep_iff.mp hBlkRest
+    have hinv2 : LkLiveHeapInv rt H m2 := by
+      let wB : LkZoneCoreData rt H [] LkHeapMap.empty 0 (AllocMap.insert ext braw bCap) 0 :=
+        { regs := regs1, live := AllocMap.insert w.live braw bCap,
+          rm := w.rm, addrs := w.addrs, dsRest := w.dsRest, dsCapBytes := w.dsCapBytes,
+          nd := w.nd, qnd := w.qnd, disjHQ := w.disjHQ, domH := w.domH, domQ := w.domQ,
+          delLen := w.delLen, delLe := w.delLe, hMinCap := w.hMinCap, liveObjs := w.liveObjs,
+          cap0 := w.cap0,
+          capPos := fun hpos =>
+            let ⟨h1, h2, h3, h4, h5⟩ := w.capPos hpos
+            ⟨h1, by
+              have hne : w.rm.delStack ≠ braw := fun h => by rw [h, hbNone] at h2; cases h2
+              rw [AllocMap.insert_ne _ hne]; exact h2, h3, h4, h5⟩,
+          extra := fun q c hqc => (by
+            by_cases hqb : q = braw
+            · subst hqb; rw [AllocMap.insert_self] at hqc ⊢; exact hqc
+            · rw [AllocMap.insert_ne _ hqb] at hqc ⊢; exact w.extra q c hqc),
+          objWf := fun q o hqo => (by
+            rcases hqo with h1 | h2
+            · have hw := w.objWf q o (Or.inl h1)
+              have hne : q ≠ braw := fun h => by
+                have hliveQ := hw.2.2.2.2.1; rw [h, hbNone] at hliveQ; cases hliveQ
+              refine ⟨hw.1, hw.2.1, hw.2.2.1, hw.2.2.2.1,
+                by rw [AllocMap.insert_ne _ hne]; exact hw.2.2.2.2.1, hw.2.2.2.2.2.1,
+                fun d0 l hdl => ?_⟩
+              have ⟨a, b, hl⟩ := hw.2.2.2.2.2.2 d0 l hdl
+              have hneM : d0 ≠ braw := fun h => by rw [h, hbNone] at hl; cases hl
+              exact ⟨a, b, by rw [AllocMap.insert_ne _ hneM]; exact hl⟩
+            · cases h2),
+          liveDom := fun q => (by
+            by_cases hqb : q = braw
+            · subst hqb; simp [AllocMap.insert_self]
+            · rw [AllocMap.insert_ne _ hqb, w.liveDom q, AllocMap.insert_ne _ hqb]) }
+      have hcore := lkZoneCore_pack wB
+        (F := LkPersistMem LkPersistMap.empty ⋆
+          cell64 braw namesPtr ⋆ cell64 (braw + 8#64) numNames ⋆
+          region (braw + 16#64) (bCap - 16) ⋆
+          lkEnvFullMem envRaw d.es d.cap d.len d.tombs d.qi d.tl d.ver 0#64 d.upGen ⋆
+          (if d.cap = 0#64 then emp else lkEnvSlots d.es d.slots) ⋆ Slack ⋆
+          array64 namesPtr nms ⋆ F)
+        (by dsimp only [LkZoneCoreData.mem, wB, Fbase] at hm2 ⊢; fperm hm2)
+      exact lkTwoZoneExt_to_liveHeapInv (by
+        obtain ⟨mZ, mRest, hu, hd, hZ, hRest⟩ := sep_iff.mp (by fperm hcore :
+          ((LkZoneCoreInv rt H [] LkHeapMap.empty 0 (AllocMap.insert ext braw bCap) 0 ⋆
+            LkPersistMem LkPersistMap.empty) ⋆
+           (cell64 braw namesPtr ⋆ cell64 (braw + 8#64) numNames ⋆
+            region (braw + 16#64) (bCap - 16) ⋆
+            lkEnvFullMem envRaw d.es d.cap d.len d.tombs d.qi d.tl d.ver 0#64 d.upGen ⋆
+            (if d.cap = 0#64 then emp else lkEnvSlots d.es d.slots) ⋆ Slack ⋆
+            array64 namesPtr nms ⋆ F)) m2)
+        exact sep_iff.mpr ⟨mZ, mRest, hu, hd, ⟨fun _ => Or.inr rfl, hZ⟩, hRest⟩)
+        hInv.1.2.2.2.2.2.1
+    have hFrEnv : SfLiveHeapInFrame rt H (AllocMap.insert w.live braw bCap) mEnvBlk :=
+      sfLiveHeapInFrame_of_inv hinv2 (sep_iff.mpr ⟨mMh2, mEnvBlk, hu2, hd2, hMh2, rfl⟩)
+    have hTabFr : SfEnvTableInFrame H envRaw d.es d.cap d.len d.tombs d.ver d.upGen d.qi d.tl
+        d.slots mEnvBlk :=
+      ⟨hEnv.1, hslen, hcapP, hKeys, cell64 braw namesPtr ⋆ cell64 (braw + 8#64) numNames ⋆
+        region (braw + 16#64) (bCap - 16) ⋆ Fbase, by fperm hEnvBlk2⟩
+    have hBlkFr : SfCleanBlkAt H braw namesPtr numNames nms mEnvBlk :=
+      ⟨hbraw0, hnumLe, hfit, fun k hk hkl => let ⟨nmV, hnm, _⟩ := hNmsOk k hk hkl; ⟨nmV, hnm⟩,
+        _, by dsimp only [Fbase] at hEnvBlk2; fperm hEnvBlk2⟩
+    have hErBraw : AllocMap.erase (AllocMap.insert w.live braw bCap) braw = w.live := by
+      funext q; by_cases hq : q = braw
+      · subst hq; rw [AllocMap.erase_self, hbNone]
+      · rw [AllocMap.erase_ne _ hq, AllocMap.insert_ne _ hq]
+    -- Break handler after Loop 1: run Loop 2 if `ok != 0`, then `c0_mheap_free(&rt->mh, braw)`!
+    rintro ⟨_Jbrk, ⟨⟩⟩ ⟨hJbrk, _⟩; dsimp only [Blocks.get] at hJbrk
+    have hAfter1 : ∀ (okF : BitVec 32) (iF : BitVec 64) (regsF : List RegionEntry) (mF : Mem 64),
+        SameRegionsGeom w.regs regsF →
+        (MultiHeapInv rt regsF (AllocMap.insert w.live braw bCap) ⋆ Eq mEnvBlk) mF →
+        _Jbrk (okF, iF, ()) mF := by
+      intro okF iF regsF mF hgF hmF
+      refine hJbrk _ _ ?_
+      have hFreeFinal : ∀ (slotsF : List LkEnvSlot) (mEnd : Mem 64),
+          LkEnvCleanBitDelta d.slots slotsF →
+          (MultiHeapInv rt regsF (AllocMap.insert w.live braw bCap) ⋆
+            cell64 braw namesPtr ⋆ cell64 (braw + 8#64) numNames ⋆
+            region (braw + 16#64) (bCap - 16) ⋆
+            lkEnvFullMem envRaw d.es d.cap d.len d.tombs d.qi d.tl d.ver 0#64 d.upGen ⋆
+            (if d.cap = 0#64 then emp else lkEnvSlots d.es slotsF) ⋆ Fbase) mEnd →
+          wp (sfCanonΓL1 lkSfRtLiveMod ro) Q (fun _ _ _ _ => False)
+            (.call "c0_mheap_free" (as := [i64, i64]) (bs := []) (.var rt, .var braw, ()) fun _ =>
+              .ret (.var okF, ())) mEnd := by
+        intro slotsF mEnd hDelta hmEnd
+        have hmReg := ec2_2cells64_to_region hb16' (by omega) (by fperm hmEnd :
+          (cell64 braw namesPtr ⋆ cell64 (braw + 8#64) numNames ⋆
+            region (braw + 16#64) (bCap - 16) ⋆
+            (MultiHeapInv rt regsF (AllocMap.insert w.live braw bCap) ⋆
+             lkEnvFullMem envRaw d.es d.cap d.len d.tombs d.qi d.tl d.ver 0#64 d.upGen ⋆
+             (if d.cap = 0#64 then emp else lkEnvSlots d.es slotsF) ⋆ Fbase)) mEnd)
+        apply wp_call_of_spec; apply FullWpBadHdr.sfCanonΓL1_has_mheap_free ro hnd
+        dsimp only [vals, Arg.val, c0MheapFreeSpec]
+        refine ⟨regsF, AllocMap.insert w.live braw bCap,
+          lkEnvFullMem envRaw d.es d.cap d.len d.tombs d.qi d.tl d.ver 0#64 d.upGen ⋆
+            (if d.cap = 0#64 then emp else lkEnvSlots d.es slotsF) ⋆ Fbase, ?_⟩
+        rw [ite_eq_right hbraw0]
+        refine ⟨bCap, AllocMap.insert_self _ _ _, by fperm hmReg,
+          fun regsEnd mOut hgEnd hmOut => ?_⟩
+        rw [hErBraw] at hmOut
+        obtain ⟨hbagEq, hesEq, hEnv', hAr'⟩ := ec2_cleanBitDelta_preserves_env hDelta hEnv hAr
+        have hmOutTZ := hPackTZ regsEnd slotsF mOut (ec2_geom_trans hgF hgEnd) hDelta
+          (by
+            have h0 := sep_mono (P := lkEnvFullMem envRaw d.es d.cap d.len d.tombs d.qi d.tl d.ver
+                0#64 d.upGen ⋆ (if d.cap = 0#64 then emp else lkEnvSlots d.es slotsF) ⋆ Slack)
+              (P' := ({ d with slots := slotsF } : LkDecodeEnvData).mem (H, ext) envRaw)
+              (fun _ hx => hRepEnv slotsF _ hDelta hx)
+              (by dsimp only [Fbase] at hmOut; fperm hmOut)
+            fperm h0)
+        c0_hsteps
+        exact hQ okF { d with slots := slotsF } mOut hbagEq hesEq hEnv' hAr' hmOutTZ
+      have hmFullF : (MultiHeapInv rt regsF (AllocMap.insert w.live braw bCap) ⋆
+          cell64 braw namesPtr ⋆ cell64 (braw + 8#64) numNames ⋆
+          region (braw + 16#64) (bCap - 16) ⋆
+          lkEnvFullMem envRaw d.es d.cap d.len d.tombs d.qi d.tl d.ver 0#64 d.upGen ⋆
+          (if d.cap = 0#64 then emp else lkEnvSlots d.es d.slots) ⋆ Fbase) mF := by
+        have h0 := sep_mono_r (fun _ h => h ▸ hEnvBlk2) hmF; fperm h0
+      exact ec2_induct_blk_loop2_wp ro hnd (pool := pool) hEnv hInv hnumLe hbNone
+        (fun i hi hil => let ⟨nm, hnm, _⟩ := hNmsOk i hi hil; ⟨nm, hnm⟩) hslen hcapP hKeys
+        (fun _ hx => ⟨lkRtMetaMem rt w.rm ⋆ lkDelStackMem w.rm [] w.dsRest w.dsCapBytes ⋆
+          lkHeapObjsMem H w.addrs ⋆ lkHeapObjsMem LkHeapMap.empty [] ⋆
+          LkPersistMem LkPersistMap.empty ⋆ Slack ⋆ F,
+          by dsimp only [Fbase] at hx; fperm hx⟩)
+        (fun _ hx => ⟨lkDelStackMem w.rm [] w.dsRest w.dsCapBytes ⋆
+          lkHeapObjsMem LkHeapMap.empty [] ⋆ LkPersistMem LkPersistMap.empty ⋆
+          Slack ⋆ array64 namesPtr nms ⋆ F,
+          by dsimp only [Fbase] at hx; fperm hx⟩)
+        hmFullF hFreeFinal
+    -- Loop 1: verify each `nm = names[i]` in `0 .. numNames - 1`
+    refine wp_while_record (ts := [i32, i64])
+      (α := BitVec 32 × BitVec 64 × List RegionEntry)
+      (fun s => (s.1, s.2.1, ())) (fun s => numNames.toNat - s.2.1.toNat)
+      (fun s => s.2.1.toNat ≤ numNames.toNat ∧ SameRegionsGeom w.regs s.2.2)
+      (fun s => MultiHeapInv rt s.2.2 (AllocMap.insert w.live braw bCap) ⋆ Eq mEnvBlk) emp
+      (fun _ hL1 => hL1 (1#32, 0#64, regs1) m2 ⟨Nat.zero_le _, hgeom1⟩
+        (by rw [sep_emp]; exact sep_iff.mpr ⟨mMh2, mEnvBlk, hu2, hd2, hMh2, rfl⟩))
+      fun _ ⟨ok, i, regsI⟩ mI ⟨hiLe, hgI⟩ hmI ih1 => ?_
+    rw [sep_emp] at hmI; dsimp only [Blocks.get] at hiLe hgI ⊢
+    by_cases hcont : i.toNat < numNames.toNat ∧ ok ≠ 0#32
+    · rcases hcont with ⟨hiLt, hokNe⟩
+      have hultI : i.ult numNames = true := by simp [BitVec.ult, hiLt]
+      have hi1 : (i + 1#64).toNat = i.toNat + 1 := by
+        rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+          Nat.mod_eq_of_lt (by omega)]
+      have hil : i.toNat < nms.length := by omega
+      obtain ⟨nmV, hnmV, _⟩ := hNmsOk i.toNat hiLt hil
+      have hinvI : LkLiveHeapInv rt H mI :=
+        sfLiveHeapInFrame_to_inv hFrEnv (fun _ _ h => h) (Extra := emp)
+          (by simpa [sep_emp] using hmI)
+      have hTabI : SfLocalEnvLiveTable H envRaw d.es d.cap d.len d.tombs d.ver d.upGen d.qi d.tl
+          d.slots mI := sfEnvTableInFrame_to_mem hTabFr (by fperm hmI)
+      have hBlkI : SfCleanBlkAt H braw namesPtr numNames nms mI :=
+        sfCleanBlkAt_of_frame hBlkFr (by fperm hmI)
+      obtain ⟨Rarr, hmArr⟩ := ec2_array64_cell_at hil
+        (by
+          have h0 := sep_mono_r (fun _ h => h ▸ hEnvBlk2) hmI
+          dsimp only [Fbase] at h0; fperm h0 : (array64 namesPtr nms ⋆ _) mI)
+      have hsh : namesPtr + i * 8#64 = namesPtr + BitVec.ofNat 64 i.toNat * 8#64 := by
+        rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
+      rw [← hsh] at hmArr
+      c0_hsteps_nogrp; refine wp_load_cell64 hmArr ?_
+      apply wp_call_of_spec; apply ec2_has_sc_env_find_local_slot_ro ro hnd
+      dsimp only [vals, Arg.val, sfScEnvFindLocalSlotRoSpec]
+      refine ⟨rt, H, nmV, d.es, d.cap, d.len, d.tombs, d.ver, d.upGen, d.qi, d.tl, d.slots,
+        hinvI, hnmV, hTabI, fun ci hciSlot => ?_⟩
+      rcases hciSlot with rfl | ⟨ent, hent, hst1, rfl⟩
+      · have hBr := hAfter1 0#32 i regsI mI hgI hmI; clear ih1 hAfter1 hJbrk; c0_hsteps; exact hBr
+      obtain ⟨ciVal, hciL⟩ := hSlotCinfo ent hent hst1
+      obtain ⟨hdrCi, RhCi, hci0, hcins, hciand, htagCi, hmHCi⟩ := ec2_cinfo_tag_base hinvI hciL
+      c0_hsteps_nogrp; apply wp_call_of_spec; apply FullWpL1Env.sfCanonΓL1_has_obj_tag ro hnd
+      dsimp only [vals, Arg.val, lkObjTagSpec]; rw [ite_eq_right (by simp [hcins])]
+      refine ⟨hdrCi, RhCi, hmHCi, ?_⟩; rw [htagCi]
+      by_cases hKind567 : (∃ iv, ciVal = .inductInfo iv) ∨ (∃ cv, ciVal = .ctorInfo cv) ∨
+          (∃ rv, ciVal = .recInfo rv)
+      · obtain ⟨vp, cvp, lp, tp, lpsE, tyE, Rci, Rv, R1, R2, hRci, hRv, hR1, hR2, hlps, hty,
+          hRecOpt⟩ := ec2_cinfo_ind_fields hinvI hciL hKind567
+        have hci0L : LiveCInfoIn H ent.cinfo ciVal := hciL
+        rintro ⟨_Jsafe, ⟨⟩⟩ ⟨hJsafe, _⟩; dsimp only [Blocks.get] at hJsafe
+        suffices hSafe : _Jsafe () mI by
+          clear ih1 hAfter1 hJbrk hJsafe
+          rcases hKind567 with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;>
+            (dsimp only [LkConstInfo.kind]; c0_hsteps; exact hSafe)
+        refine hJsafe () mI ?_
+        apply wp_call_of_spec; apply sfCanonΓL1_has_sc_cinfo_is_safe_decl_ind ro hnd
+        dsimp only [vals, Arg.val, sfScCinfoIsSafeDeclIndRoSpec]
+        refine ⟨rt, H, nmV, ciVal, hinvI, hnmV, hci0L, hKind567, fun rcS => ?_⟩
+        by_cases hrcS : rcS = 0#32
+        · subst hrcS; have hBr := hAfter1 0#32 i regsI mI hgI hmI
+          clear ih1 hAfter1 hJbrk hJsafe; c0_hsteps; exact hBr
+        c0_hsteps_nogrp; apply wp_call_of_spec; apply sfCanonΓL1_has_sc_cinfo_names_ok_blk ro hnd
+        dsimp only [vals, Arg.val, sfScCinfoNamesOkBlkRoSpec]
+        refine ⟨rt, H, nmV, ciVal, d.es, d.cap, d.len, d.tombs, d.ver, d.upGen, d.qi, d.tl,
+          d.slots, namesPtr, numNames, nms, hinvI, hnmV, hci0L, hKind567, hTabI, hBlkI,
+          fun rcN => ?_⟩
+        by_cases hrcN : rcN = 0#32
+        · subst hrcN; have hBr := hAfter1 0#32 i regsI mI hgI hmI
+          clear ih1 hAfter1 hJbrk hJsafe; c0_hsteps; exact hBr
+        c0_hsteps_nogrp
+        apply wp_call_of_spec; apply FullWpL1Clean.sfCanonΓL1_has_cinfo_lparams ro hnd
+        dsimp only [vals, Arg.val, lkCinfoCValFieldSpec]
+        refine ⟨vp, cvp, lp, Rci, Rv, R1, hRci, hRv,
+          by simpa [(show 8 + 1 * 8 = 16 by decide)] using hR1, ?_⟩
+        apply wp_call_of_spec; apply FullWpL1Clean.sfCanonΓL1_has_cinfo_type ro hnd
+        dsimp only [vals, Arg.val, lkCinfoCValFieldSpec]
+        refine ⟨vp, cvp, tp, Rci, Rv, R2, hRci, hRv,
+          by simpa [(show 8 + 2 * 8 = 24 by decide)] using hR2, ?_⟩
+        apply wp_call_of_spec; apply sfCanonΓL1_has_sc_expr_deps_clean_blk_gen ro hnd
+        dsimp only [vals, Arg.val, sfScExprDepsCleanBlkGenSpec]
+        refine ⟨hrt0, H, tyE, lpsE, d.es, d.cap, d.len, d.tombs, d.ver, d.upGen, d.qi, d.tl,
+          d.slots, namesPtr, numNames, nms, regsI, AllocMap.insert w.live braw bCap, mEnvBlk,
+          hinvI, hty, hlps, hTabFr, hBlkFr, hmI, fun rcTy rg1 m1 hg1 hm1 => ?_⟩
+        have hg01 := ec2_geom_trans hgI hg1
+        by_cases hrcTy : rcTy = 0#32
+        · subst hrcTy; have hBr := hAfter1 0#32 i rg1 m1 hg01 hm1
+          clear ih1 hAfter1 hJbrk hJsafe; c0_hsteps; exact hBr
+        c0_hsteps_nogrp; rintro ⟨_Jnext1, ⟨⟩⟩ ⟨hJnext1, _⟩; dsimp only [Blocks.get] at hJnext1
+        have hNext1 : ∀ (okN : BitVec 32) (rgN : List RegionEntry) (mN : Mem 64),
+            SameRegionsGeom w.regs rgN →
+            (MultiHeapInv rt rgN (AllocMap.insert w.live braw bCap) ⋆ Eq mEnvBlk) mN →
+            _Jnext1 (okN, ()) mN := fun okN rgN mN hgN hmN => hJnext1 _ _ (by
+          have hgo := ih1 (okN, i + 1#64, rgN) mN (by dsimp only; rw [hi1]; omega)
+            ⟨by dsimp only; rw [hi1]; omega, hgN⟩ (by rw [sep_emp]; exact hmN)
+          clear ih1 hAfter1 hJbrk hJsafe hJnext1; c0_hsteps; exact hgo)
+        clear ih1 hAfter1 hJbrk hJsafe hJnext1
+        by_cases hIsRec : ciVal.kind = 7
+        · obtain ⟨rp, rulesE, hrp, hGetRec⟩ := hRecOpt hIsRec
+          have hinv1 : LkLiveHeapInv rt H m1 :=
+            sfLiveHeapInFrame_to_inv hFrEnv (fun _ _ h => h) (Extra := emp)
+              (by simpa [sep_emp] using hm1)
+          obtain ⟨Rci1, Rv61, hRci1, hRv61⟩ := hGetRec m1 hinv1
+          rw [hIsRec]; c0_hsteps_nogrp
+          apply wp_call_of_spec; apply FullWpL1Env.sfCanonΓL1_has_ctor_get ro hnd
+          dsimp only [vals, Arg.val, lkCtorGetSpec]; refine ⟨vp, Rci1, by simpa using hRci1, ?_⟩
+          apply wp_call_of_spec; apply FullWpL1Env.sfCanonΓL1_has_ctor_get ro hnd
+          dsimp only [vals, Arg.val, lkCtorGetSpec]; refine ⟨rp, Rv61, by
+            rw [show vp + 8#64 + ((6 : BitVec 32).setWidth 64 <<< 3) = vp + 56#64 by bv_omega]
+            exact hRv61, ?_⟩
+          c0_hsteps_nogrp; rintro ⟨_Jrec, ⟨⟩⟩ ⟨hJrec, _⟩; dsimp only [Blocks.get] at hJrec
+          exact ec2_induct_blk_rec_rules_wp ro hnd hrt0 hg01 hlps hrp hFrEnv hTabFr hBlkFr hm1
+            fun okR rsR stR rgR mR' hgR hmR' => hJrec _ _ (by
+              by_cases hrs1 : rsR = 1#64
+              · subst hrs1; have hn := hNext1 okR rgR mR' hgR hmR'
+                clear hNext1 hJrec; c0_hsteps; exact hn
+              · have hn := hNext1 0#32 rgR mR' hgR hmR'; clear hNext1 hJrec; c0_hsteps; exact hn)
+        · have hn := hNext1 ok rg1 m1 hg01 hm1; clear hNext1
+          rcases hKind567 with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
+          · dsimp only [LkConstInfo.kind]; c0_hsteps; exact hn
+          · dsimp only [LkConstInfo.kind]; c0_hsteps; exact hn
+          · exact absurd rfl hIsRec
+      · have hBr := hAfter1 0#32 i regsI mI hgI hmI
+        clear ih1 hAfter1 hJbrk hPackTZ hRepEnv hm0Env hm0Full hFrEnv hTabFr hBlkFr hm0 hEnv hAr
+          hInv hNmsOk hFr hKeys hSlotCinfo hmW hEnvBlk2 hm2
+        have hNot567 : ciVal.kind ≠ 5 ∧ ciVal.kind ≠ 6 ∧ ciVal.kind ≠ 7 := by
+          cases ciVal with
+          | inductInfo _ => exact absurd (Or.inl ⟨_, rfl⟩) hKind567
+          | ctorInfo _ => exact absurd (Or.inr (Or.inl ⟨_, rfl⟩)) hKind567
+          | recInfo _ => exact absurd (Or.inr (Or.inr ⟨_, rfl⟩)) hKind567
+          | axInfo _ | defnInfo _ | thmInfo _ | opaqueInfo _ | quotInfo _ =>
+            dsimp only [LkConstInfo.kind]; exact ⟨by decide, by decide, by decide⟩
+        have hk5 : BitVec.setWidth 32 (BitVec.ofNat 8 ciVal.kind) ≠ 5#32 := fun h =>
+          hNot567.1 (by
+            have h0 := congrArg BitVec.toNat h
+            cases ciVal <;> simp only [LkConstInfo.kind] at h0 ⊢ <;>
+              first | rfl | exact absurd h0 (by decide))
+        have hk6 : BitVec.setWidth 32 (BitVec.ofNat 8 ciVal.kind) ≠ 6#32 := fun h =>
+          hNot567.2.1 (by
+            have h0 := congrArg BitVec.toNat h
+            cases ciVal <;> simp only [LkConstInfo.kind] at h0 ⊢ <;>
+              first | rfl | exact absurd h0 (by decide))
+        have hk7 : BitVec.setWidth 32 (BitVec.ofNat 8 ciVal.kind) ≠ 7#32 := fun h =>
+          hNot567.2.2 (by
+            have h0 := congrArg BitVec.toNat h
+            cases ciVal <;> simp only [LkConstInfo.kind] at h0 ⊢ <;>
+              first | rfl | exact absurd h0 (by decide))
+        generalize htagV : BitVec.setWidth 32 (BitVec.ofNat 8 ciVal.kind) = tagV at hk5 hk6 hk7 ⊢
+        clear hKind567 hNot567 htagV
+        rintro ⟨_Jdead, ⟨⟩⟩ _
+        dsimp only; c0_hsteps; exact hBr
+    · have hBr := hAfter1 ok i regsI mI hgI hmI; clear ih1 hAfter1 hJbrk
+      by_cases hiLt : i.toNat < numNames.toNat
+      · have hok0 : ok = 0#32 := Classical.byContradiction fun hne => hcont ⟨hiLt, hne⟩
+        subst hok0; have hultI : i.ult numNames = true := by simp [BitVec.ult, hiLt]
+        c0_hsteps; exact hBr
+      · have hultI : i.ult numNames = false := by unfold BitVec.ult; exact decide_eq_false hiLt
+        c0_hsteps; exact hBr
+
+end
+
+#assert_std3 sfCanonΓL1_has_v2_env_clean_induct_block
+
+end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireInd2EnvClean
