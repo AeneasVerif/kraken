@@ -777,31 +777,49 @@ private theorem v2_cf_stageD_elim_wp {Γ : Env} {Q : Post [i32]}
         unfold v2CfSliceMem at hm9; fperm hm9
       by_cases hle0 : bLE = 0#32
       · subst hle0
-        sym => fsteps; ftactic =>
-          clear hm9_le
-          apply wp_call_of_spec; apply hLvlZ; dsimp only [vals, Arg.val, lkLevelZeroSpec]
-          have hm9_el : (cell64 (st + 120#64) 0#64 ⋆
-              (LkTwoZoneExtInv rt H0 LkPersistMap.empty ext ⋆ cell64 st rt ⋆
-               cell64 (st + 8#64) pool ⋆ cell64 (st + 40#64) lparams ⋆
-               cell64 (st + 48#64) nparams ⋆ cell64 (st + 56#64) indType ⋆
-               cell64 (st + 64#64) indName ⋆ cell64 (st + 80#64) ctors ⋆
-               cell64 (st + 88#64) nctors ⋆ cell64 (st + 112#64) resLvl ⋆
-               cell (t := i32) (st + 136#64) isNz ⋆ cell (t := i32) (st + 140#64) bImp ⋆
-               cell (t := i32) (st + 144#64) bK ⋆ cell (t := i32) (st + 148#64) bPrj ⋆
-               cell (t := i32) (st + 152#64) bEta ⋆ cell (t := i32) (st + 156#64) 0#32 ⋆
-               cell (t := i32) (st + 160#64) isRec1 ⋆ cell64 (st + 216#64) nindices ⋆ F)) m9 := by
-            unfold v2CfSliceMem at hm9; fperm hm9
+        have hm9_k : (cell (t := i32) (st + 156#64) 0#32 ⋆ cell (t := i32) (st + 144#64) bK ⋆
+            (LkTwoZoneExtInv rt H0 LkPersistMap.empty ext ⋆ cell64 st rt ⋆
+             cell64 (st + 8#64) pool ⋆ cell64 (st + 40#64) lparams ⋆
+             cell64 (st + 48#64) nparams ⋆ cell64 (st + 56#64) indType ⋆
+             cell64 (st + 64#64) indName ⋆ cell64 (st + 80#64) ctors ⋆
+             cell64 (st + 88#64) nctors ⋆ cell64 (st + 112#64) resLvl ⋆
+             cell64 (st + 120#64) 0#64 ⋆ cell (t := i32) (st + 136#64) isNz ⋆
+             cell (t := i32) (st + 140#64) bImp ⋆ cell (t := i32) (st + 148#64) bPrj ⋆
+             cell (t := i32) (st + 152#64) bEta ⋆ cell (t := i32) (st + 160#64) isRec1 ⋆
+             cell64 (st + 216#64) nindices ⋆ F)) m9 := by
+          unfold v2CfSliceMem at hm9; fperm hm9
+        have hm9_box : Unit → _ := fun () => hm9; clear hm9 hm9_le
+        by_cases hk0 : bK = 0#32
+        · subst hk0
           sym => fsteps; ftactic =>
-            rename_i m10 hm10
-            have hInv1 : v2HeapInv H0 (bagAdd (v2BagOfOptPtr 1#64) R) := by
-              have hS := v2HeapInv_add_scalar (s := 1#64) hInv0 (Or.inr (by decide))
-              have hEq : rcAdd1 R 1#64 = bagAdd (v2BagOfOptPtr 1#64) R := by
-                funext q; simp only [rcAdd1, bagAdd, v2BagOfOptPtr]
-                rw [ite_eq_right (by decide : (1#64 : BitVec 64) ≠ 0#64)]
-                simp only [bagSingle]; split <;> omega
-              exact hEq ▸ hS
-            exact ⟨1#64, H0, by decide, Or.inl ⟨rfl, rfl⟩,
-              LkHeapLeOn.refl _ H0, hInv1, by unfold v2CfSliceMem; fperm hm10⟩
+            clear hm9_k
+            have hm9 := hm9_box ()
+            apply wp_call_of_spec; apply hLvlZ; dsimp only [vals, Arg.val, lkLevelZeroSpec]
+            have hm9_el : (cell64 (st + 120#64) 0#64 ⋆
+                (LkTwoZoneExtInv rt H0 LkPersistMap.empty ext ⋆ cell64 st rt ⋆
+                 cell64 (st + 8#64) pool ⋆ cell64 (st + 40#64) lparams ⋆
+                 cell64 (st + 48#64) nparams ⋆ cell64 (st + 56#64) indType ⋆
+                 cell64 (st + 64#64) indName ⋆ cell64 (st + 80#64) ctors ⋆
+                 cell64 (st + 88#64) nctors ⋆ cell64 (st + 112#64) resLvl ⋆
+                 cell (t := i32) (st + 136#64) isNz ⋆ cell (t := i32) (st + 140#64) bImp ⋆
+                 cell (t := i32) (st + 144#64) 0#32 ⋆ cell (t := i32) (st + 148#64) bPrj ⋆
+                 cell (t := i32) (st + 152#64) bEta ⋆ cell (t := i32) (st + 156#64) 0#32 ⋆
+                 cell (t := i32) (st + 160#64) isRec1 ⋆ cell64 (st + 216#64) nindices ⋆ F)) m9 := by
+              unfold v2CfSliceMem at hm9; fperm hm9
+            sym => fsteps; ftactic =>
+              rename_i m10 hm10
+              have hInv1 : v2HeapInv H0 (bagAdd (v2BagOfOptPtr 1#64) R) := by
+                have hS := v2HeapInv_add_scalar (s := 1#64) hInv0 (Or.inr (by decide))
+                have hEq : rcAdd1 R 1#64 = bagAdd (v2BagOfOptPtr 1#64) R := by
+                  funext q; simp only [rcAdd1, bagAdd, v2BagOfOptPtr]
+                  rw [ite_eq_right (by decide : (1#64 : BitVec 64) ≠ 0#64)]
+                  simp only [bagSingle]; split <;> omega
+                exact hEq ▸ hS
+              exact ⟨1#64, H0, by decide, Or.inl ⟨rfl, rfl⟩,
+                LkHeapLeOn.refl _ H0, hInv1, by unfold v2CfSliceMem; fperm hm10⟩
+        · sym => fsteps; ftactic =>
+            exact hQ 13#32 0#64 bImp bK bPrj bEta 0#32 isRec1 H0 m9
+              (LkHeapLeOn.refl _ H0) hInv0_nil (fun h => by cases h) (hm9_box ())
       · have hm9_f : (cell (t := i32) (st + 156#64) bLE ⋆ cell (t := i32) (st + 140#64) bImp ⋆
             cell (t := i32) (st + 136#64) isNz ⋆ cell64 (st + 88#64) nctors ⋆
             cell (t := i32) (st + 152#64) bEta ⋆ cell (t := i32) (st + 144#64) bK ⋆

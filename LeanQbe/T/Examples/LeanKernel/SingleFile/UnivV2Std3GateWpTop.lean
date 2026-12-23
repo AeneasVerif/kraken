@@ -75,6 +75,12 @@ public section
 
 /-! ## 1. Pure `LkDeclStd3GateOk` & `WFStd3CastB` Canonical-Env / Safe-Decl Soundness -/
 
+/-- Exact predicate asserting `nm` is none of the 4 kernel-reserved std3 type names
+(`Eq`, `Iff`, `Nonempty`, `False`) that `DEFN`/`THM` must not shadow. -/
+@[expose] def LkNameNotStd3Reserved (nm : LkName) : Prop :=
+  nm ≠ lkStrName1 "Eq" ∧ nm ≠ lkStrName1 "Iff" ∧
+  nm ≠ lkStrName1 "Nonempty" ∧ nm ≠ lkStrName1 "False"
+
 /-- Exact canonical-environment & safe-declaration property certified by
 `lk_sf_v2_check_std3_decl` when returning `1#32`. -/
 @[expose] def LkDeclStd3GateOk (H : LkHeapMap) (envD : LkDecodeEnvData) : LkDecl → Prop
@@ -88,8 +94,11 @@ public section
      (av.toConstantVal.name = lkStrName2 "Quot" "sound" ∧
       LkEnvHasCanonEq H envD ∧
       LkEnvHasCanonQuotTypes H envD (lkStrName1 "Quot") (lkStrName2 "Quot" "mk")))
-  | .defnDecl dv => dv.safety = .safeDef ∧ LkNameNotStdQuot dv.toConstantVal.name
-  | .thmDecl tv => LkNameNotStdQuot tv.toConstantVal.name
+  | .defnDecl dv =>
+    dv.safety = .safeDef ∧ LkNameNotStdQuot dv.toConstantVal.name ∧
+    LkNameNotStd3Reserved dv.toConstantVal.name
+  | .thmDecl tv =>
+    LkNameNotStdQuot tv.toConstantVal.name ∧ LkNameNotStd3Reserved tv.toConstantVal.name
   | .inductDecl _ _ tys iu =>
     iu = false ∧
     ∀ it ∈ tys, LkNameNotStdQuot it.name ∧ ∀ c ∈ it.ctors, LkNameNotStdQuot c.name
@@ -1088,8 +1097,53 @@ theorem lk_sf_v2_check_std3_decl_wp (Γ : Env)
       apply wp_call_of_spec; apply hQTag; dsimp only [vals, Arg.val, lkScStdQuotTagSoundSpec]
       refine ⟨st.1, mObj, nm, Robj, hRo, hNmR, hM, fun tag hTagIff => ?_⟩
       by_cases ht0 : tag = 0#32
-      · subst ht0; c0_hsteps
-        exact hQro (fun h => by cases h) 1#32 (Or.inr rfl) fun _ => ⟨rfl, hTagIff.mp rfl⟩
+      · subst ht0; have hNQ : LkNameNotStdQuot nm := hTagIff.mp rfl
+        have hPbFalse : packedBytes (6 : BitVec 64).toNat 0x00000065736C6146 0 =
+            "False".toUTF8.toList ++ [0] := by
+          rw [LeanQbe.T.Examples.LeanKernel.Spec.byteArray_toList_eq_data_toList]; decide
+        c0_hsteps; apply wp_call_of_spec; apply hS1
+        dsimp only [vals, Arg.val, lkScNameIsStr1SoundSpec]
+        refine ⟨st.1, mObj, nm, Robj, hRo, hNmR, hM, ?_⟩
+        by_cases hEq : roNameIsStr1Pure (lkNameToRo nm) (3 : BitVec 64)
+            (0x0000000000007145 : BitVec 64) (0 : BitVec 64) = true
+        · rw [ite_eq_left hEq]; c0_hsteps
+          exact hQro (fun h => by cases h) 0#32 (Or.inl rfl) (fun h => absurd h (by decide))
+        · rw [ite_eq_right hEq]
+          have hNeEq : nm ≠ lkStrName1 "Eq" := fun h =>
+            hEq ((sc_roNameIsStr1Pure_iff (by decide) (by decide) sc_pb_eq).mpr h)
+          c0_hsteps; apply wp_call_of_spec; apply hS1
+          dsimp only [vals, Arg.val, lkScNameIsStr1SoundSpec]
+          refine ⟨st.1, mObj, nm, Robj, hRo, hNmR, hM, ?_⟩
+          by_cases hIff : roNameIsStr1Pure (lkNameToRo nm) (4 : BitVec 64)
+              (0x0000000000666649 : BitVec 64) (0 : BitVec 64) = true
+          · rw [ite_eq_left hIff]; c0_hsteps
+            exact hQro (fun h => by cases h) 0#32 (Or.inl rfl) (fun h => absurd h (by decide))
+          · rw [ite_eq_right hIff]
+            have hNeIff : nm ≠ lkStrName1 "Iff" := fun h =>
+              hIff ((sc_roNameIsStr1Pure_iff (by decide) (by decide) sc_pb_iff).mpr h)
+            c0_hsteps; apply wp_call_of_spec; apply hS1
+            dsimp only [vals, Arg.val, lkScNameIsStr1SoundSpec]
+            refine ⟨st.1, mObj, nm, Robj, hRo, hNmR, hM, ?_⟩
+            by_cases hNe : roNameIsStr1Pure (lkNameToRo nm) (9 : BitVec 64)
+                (0x7974706D656E6F4E : BitVec 64) (0 : BitVec 64) = true
+            · rw [ite_eq_left hNe]; c0_hsteps
+              exact hQro (fun h => by cases h) 0#32 (Or.inl rfl) (fun h => absurd h (by decide))
+            · rw [ite_eq_right hNe]
+              have hNeNe : nm ≠ lkStrName1 "Nonempty" := fun h =>
+                hNe ((sc_roNameIsStr1Pure_iff (by decide) (by decide) sc_pb_nonempty).mpr h)
+              c0_hsteps; apply wp_call_of_spec; apply hS1
+              dsimp only [vals, Arg.val, lkScNameIsStr1SoundSpec]
+              refine ⟨st.1, mObj, nm, Robj, hRo, hNmR, hM, ?_⟩
+              by_cases hFl : roNameIsStr1Pure (lkNameToRo nm) (6 : BitVec 64)
+                  (0x00000065736C6146 : BitVec 64) (0 : BitVec 64) = true
+              · rw [ite_eq_left hFl]; c0_hsteps
+                exact hQro (fun h => by cases h) 0#32 (Or.inl rfl) (fun h => absurd h (by decide))
+              · rw [ite_eq_right hFl]
+                have hNeFl : nm ≠ lkStrName1 "False" := fun h =>
+                  hFl ((sc_roNameIsStr1Pure_iff (by decide) (by decide) hPbFalse).mpr h)
+                c0_hsteps
+                exact hQro (fun h => by cases h) 1#32 (Or.inr rfl) fun _ =>
+                  ⟨rfl, hNQ, hNeEq, hNeIff, hNeNe, hNeFl⟩
       · c0_hsteps
         exact hQro (fun h => by cases h) 0#32 (Or.inl rfl) (fun h => absurd h (by decide))
   | thmDecl tv =>
@@ -1105,8 +1159,53 @@ theorem lk_sf_v2_check_std3_decl_wp (Γ : Env)
     apply wp_call_of_spec; apply hQTag; dsimp only [vals, Arg.val, lkScStdQuotTagSoundSpec]
     refine ⟨st.1, mObj, tv.toConstantVal.name, Robj, hRo, hNmR, hM, fun tag hTagIff => ?_⟩
     by_cases ht0 : tag = 0#32
-    · subst ht0; c0_hsteps
-      exact hQro (fun h => by cases h) 1#32 (Or.inr rfl) fun _ => hTagIff.mp rfl
+    · subst ht0; have hNQ : LkNameNotStdQuot tv.toConstantVal.name := hTagIff.mp rfl
+      have hPbFalse : packedBytes (6 : BitVec 64).toNat 0x00000065736C6146 0 =
+          "False".toUTF8.toList ++ [0] := by
+        rw [LeanQbe.T.Examples.LeanKernel.Spec.byteArray_toList_eq_data_toList]; decide
+      c0_hsteps; apply wp_call_of_spec; apply hS1
+      dsimp only [vals, Arg.val, lkScNameIsStr1SoundSpec]
+      refine ⟨st.1, mObj, tv.toConstantVal.name, Robj, hRo, hNmR, hM, ?_⟩
+      by_cases hEq : roNameIsStr1Pure (lkNameToRo tv.toConstantVal.name) (3 : BitVec 64)
+          (0x0000000000007145 : BitVec 64) (0 : BitVec 64) = true
+      · rw [ite_eq_left hEq]; c0_hsteps
+        exact hQro (fun h => by cases h) 0#32 (Or.inl rfl) (fun h => absurd h (by decide))
+      · rw [ite_eq_right hEq]
+        have hNeEq : tv.toConstantVal.name ≠ lkStrName1 "Eq" := fun h =>
+          hEq ((sc_roNameIsStr1Pure_iff (by decide) (by decide) sc_pb_eq).mpr h)
+        c0_hsteps; apply wp_call_of_spec; apply hS1
+        dsimp only [vals, Arg.val, lkScNameIsStr1SoundSpec]
+        refine ⟨st.1, mObj, tv.toConstantVal.name, Robj, hRo, hNmR, hM, ?_⟩
+        by_cases hIff : roNameIsStr1Pure (lkNameToRo tv.toConstantVal.name) (4 : BitVec 64)
+            (0x0000000000666649 : BitVec 64) (0 : BitVec 64) = true
+        · rw [ite_eq_left hIff]; c0_hsteps
+          exact hQro (fun h => by cases h) 0#32 (Or.inl rfl) (fun h => absurd h (by decide))
+        · rw [ite_eq_right hIff]
+          have hNeIff : tv.toConstantVal.name ≠ lkStrName1 "Iff" := fun h =>
+            hIff ((sc_roNameIsStr1Pure_iff (by decide) (by decide) sc_pb_iff).mpr h)
+          c0_hsteps; apply wp_call_of_spec; apply hS1
+          dsimp only [vals, Arg.val, lkScNameIsStr1SoundSpec]
+          refine ⟨st.1, mObj, tv.toConstantVal.name, Robj, hRo, hNmR, hM, ?_⟩
+          by_cases hNe : roNameIsStr1Pure (lkNameToRo tv.toConstantVal.name) (9 : BitVec 64)
+              (0x7974706D656E6F4E : BitVec 64) (0 : BitVec 64) = true
+          · rw [ite_eq_left hNe]; c0_hsteps
+            exact hQro (fun h => by cases h) 0#32 (Or.inl rfl) (fun h => absurd h (by decide))
+          · rw [ite_eq_right hNe]
+            have hNeNe : tv.toConstantVal.name ≠ lkStrName1 "Nonempty" := fun h =>
+              hNe ((sc_roNameIsStr1Pure_iff (by decide) (by decide) sc_pb_nonempty).mpr h)
+            c0_hsteps; apply wp_call_of_spec; apply hS1
+            dsimp only [vals, Arg.val, lkScNameIsStr1SoundSpec]
+            refine ⟨st.1, mObj, tv.toConstantVal.name, Robj, hRo, hNmR, hM, ?_⟩
+            by_cases hFl : roNameIsStr1Pure (lkNameToRo tv.toConstantVal.name) (6 : BitVec 64)
+                (0x00000065736C6146 : BitVec 64) (0 : BitVec 64) = true
+            · rw [ite_eq_left hFl]; c0_hsteps
+              exact hQro (fun h => by cases h) 0#32 (Or.inl rfl) (fun h => absurd h (by decide))
+            · rw [ite_eq_right hFl]
+              have hNeFl : tv.toConstantVal.name ≠ lkStrName1 "False" := fun h =>
+                hFl ((sc_roNameIsStr1Pure_iff (by decide) (by decide) hPbFalse).mpr h)
+              c0_hsteps
+              exact hQro (fun h => by cases h) 1#32 (Or.inr rfl) fun _ =>
+                ⟨hNQ, hNeEq, hNeIff, hNeNe, hNeFl⟩
     · c0_hsteps
       exact hQro (fun h => by cases h) 0#32 (Or.inl rfl) (fun h => absurd h (by decide))
   | opaqueDecl _ | mutualDefnDecl _ =>
@@ -1267,6 +1366,7 @@ end
 
 /-! ## 5. Direct `#assert_std3` Axiom Hygiene Guards (100% Public Coverage) -/
 
+#assert_std3 LkNameNotStd3Reserved
 #assert_std3 LkDeclStd3GateOk
 #assert_std3 LkEnvDataReflectsLkEnv
 #assert_std3 lkEnvHasCanonEq_to_vEnv

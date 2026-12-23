@@ -1447,13 +1447,13 @@ private theorem udec_bs_kissat_length_le : bs_kissat.length ≤ 65536 := by
       List.sum_cons, List.sum_nil, h8, h32, h64]; decide
   have hAllSmall :
       (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat
-        kissatWorkCap 0 20).all udecKwExprSmallB = true := by
+        kissatWorkCap 20 20).all udecKwExprSmallB = true := by
     generalize kissatUnsatProgNat = pN
     generalize kissatFuelNat = fN
     simp only [kwBaseExprs, List.all_cons, List.all_nil, udecKwExprSmallB]
     decide
   have hExprs : ((kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat
-      kissatWorkCap 0 20).flatMap kwEncExpr).length ≤ 84 * 520 := by
+      kissatWorkCap 20 20).flatMap kwEncExpr).length ≤ 84 * 520 := by
     have hflat : ∀ (es : List KwExprEnc), es.all udecKwExprSmallB = true →
         (es.flatMap kwEncExpr).length ≤ es.length * 520 := by
       intro es hall
@@ -1502,13 +1502,13 @@ private theorem udec_mv_kissat_length_le : mv_kissat.length ≤ 65536 := by
       List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, h8, h32]; decide
   have hAllSmall :
       (kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat
-        kissatWorkCap 0 20).all udecKwExprSmallB = true := by
+        kissatWorkCap 20 20).all udecKwExprSmallB = true := by
     generalize kissatUnsatProgNat = pN
     generalize kissatFuelNat = fN
     simp only [kwBaseExprs, List.all_cons, List.all_nil, udecKwExprSmallB]
     decide
   have hExprs : ((kwBaseExprs "bv_solve_bytes_buf" kissatUnsatProgNat kissatFuelNat
-      kissatWorkCap 0 20).flatMap kwEncExpr).length ≤ 84 * 520 := by
+      kissatWorkCap 20 20).flatMap kwEncExpr).length ≤ 84 * 520 := by
     have hflat : ∀ (es : List KwExprEnc), es.all udecKwExprSmallB = true →
         (es.flatMap kwEncExpr).length ≤ es.length * 520 := by
       intro es hall
