@@ -1018,7 +1018,10 @@ private def delabUnpackSuffix (nExpr : Expr) : DelabM String := do
   let some n := evalWidth? nExpr | failure
   return match n with | .W8 => "bw" | .W16 => "wd" | .W32 => "dq" | .W64 => "qdq"
 
-private def delabPcmpStem (pfx : String) (ccExpr : Expr) : DelabM String :=
+private def delabPcmpStem (pfx : String) (ccExpr sExpr : Expr) : DelabM String := do
+  match_expr sExpr with
+  | Signedness.signed => pure ()
+  | _ => failure
   match_expr ccExpr with
   | PcmpCondCode.eq  => return s!"{pfx}eq"
   | PcmpCondCode.nle => return s!"{pfx}gt"
@@ -1104,8 +1107,8 @@ private def delabAvxOperation (aw : Width) (w? : Option AvxWidth) : X64DelabM (T
   | AvxOperation.movdqa      _ _ _ => delabAvxBinOp (← `(x64_avx_op| movdqa))      aw
   | AvxOperation.padd _ nExpr _ _ =>
     delabAvxLaneOp "padd" (← delabLaneSuffix nExpr [.W8, .W16, .W32, .W64]) aw
-  | AvxOperation.pcmp _ ccExpr nExpr _ _ =>
-    delabAvxLaneOp (← delabPcmpStem "pcmp" ccExpr) (← delabLaneSuffix nExpr [.W8, .W16, .W32, .W64]) aw (first := 3)
+  | AvxOperation.pcmp _ ccExpr sExpr nExpr _ _ =>
+    delabAvxLaneOp (← delabPcmpStem "pcmp" ccExpr sExpr) (← delabLaneSuffix nExpr [.W8, .W16, .W32, .W64]) aw (first := 4)
   | AvxOperation.punpckl _ nExpr _ _ => delabAvxLaneOp "punpckl" (← delabUnpackSuffix nExpr) aw
   | AvxOperation.punpckh _ nExpr _ _ => delabAvxLaneOp "punpckh" (← delabUnpackSuffix nExpr) aw
   | AvxOperation.pshufb      _ _ _ => delabAvxBinOp (← `(x64_avx_op| pshufb))      aw
@@ -1139,8 +1142,8 @@ private def delabAvxOperation (aw : Width) (w? : Option AvxWidth) : X64DelabM (T
   | AvxOperation.vpandn _ _ _ _ l m => delabAvx3Bitwise "vpandn" l m aw
   | AvxOperation.vpor   _ _ _ _ l m => delabAvx3Bitwise "vpor"   l m aw
   | AvxOperation.vpxor  _ _ _ _ l m => delabAvx3Bitwise "vpxor"  l m aw
-  | AvxOperation.vpcmp _ ccExpr nExpr _ _ _ =>
-    delabAvx3LaneOp (← delabPcmpStem "vpcmp" ccExpr) (← delabLaneSuffix nExpr [.W8, .W16, .W32, .W64]) aw (first := 3)
+  | AvxOperation.vpcmp _ ccExpr sExpr nExpr _ _ _ =>
+    delabAvx3LaneOp (← delabPcmpStem "vpcmp" ccExpr sExpr) (← delabLaneSuffix nExpr [.W8, .W16, .W32, .W64]) aw (first := 4)
   | AvxOperation.vperm _ nExpr _ _ _ _ =>
     delabAvx3LaneOp "vperm" (← delabLaneSuffix nExpr [.W8, .W16, .W32, .W64]) aw (masked := true)
   | AvxOperation.pshufd    _ _ _ _ => delabAvxImmOp (← `(x64_avx_imm_op| pshufd))    aw

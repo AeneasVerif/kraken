@@ -789,8 +789,8 @@ def splitLaneSuffixed (stx : Syntax) : TermElabM (String × Width) := withRef st
     the stem of an `x64_avx_lane_op`. -/
 def elabAvxLaneOp : String → X64ElabM Expr
   | "padd"    => mkAppWidth (mkConst ``AvxOperation.padd)
-  | "pcmpeq"  => mkAppWidth (mkConst ``AvxOperation.pcmp) #[toExpr PcmpCondCode.eq]
-  | "pcmpgt"  => mkAppWidth (mkConst ``AvxOperation.pcmp) #[toExpr PcmpCondCode.gt]
+  | "pcmpeq"  => mkAppWidth (mkConst ``AvxOperation.pcmp) #[toExpr PcmpCondCode.eq, toExpr Signedness.signed]
+  | "pcmpgt"  => mkAppWidth (mkConst ``AvxOperation.pcmp) #[toExpr PcmpCondCode.gt, toExpr Signedness.signed]
   | "punpckl" => mkAppWidth (mkConst ``AvxOperation.punpckl)
   | "punpckh" => mkAppWidth (mkConst ``AvxOperation.punpckh)
   | stem      => throwError "invalid packed mnemonic '{stem}'"
@@ -799,8 +799,8 @@ def elabAvxLaneOp : String → X64ElabM Expr
     the stem of an `x64_avx3_lane_op`, together with its writemask shape. -/
 private def elabAvx3LaneOp : String → X64ElabM (Expr × MaskShape)
   | "vpadd"    => return (← mkAppWidth (mkConst ``AvxOperation.vpadd), .fixed)
-  | "vpcmpeq"  => return (← mkAppWidth (mkConst ``AvxOperation.vpcmp) #[toExpr PcmpCondCode.eq], .none)
-  | "vpcmpgt"  => return (← mkAppWidth (mkConst ``AvxOperation.vpcmp) #[toExpr PcmpCondCode.gt], .none)
+  | "vpcmpeq"  => return (← mkAppWidth (mkConst ``AvxOperation.vpcmp) #[toExpr PcmpCondCode.eq, toExpr Signedness.signed], .none)
+  | "vpcmpgt"  => return (← mkAppWidth (mkConst ``AvxOperation.vpcmp) #[toExpr PcmpCondCode.gt, toExpr Signedness.signed], .none)
   | "vperm"    => return (← mkAppWidth (mkConst ``AvxOperation.vperm), .fixed)
   | "vpermi2"  => return (← mkAppWidth (mkConst ``AvxOperation.vpermi2), .fixed)
   | "vpunpckl" => return (← mkAppWidth (mkConst ``AvxOperation.vpunpckl), .fixed)

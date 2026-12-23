@@ -107,6 +107,7 @@ instance : Gen Reg64 := ⟨gen_ctors% Reg64⟩
 instance : Gen RegK := ⟨gen_ctors% RegK⟩
 instance : Gen CondCode := ⟨gen_ctors% CondCode⟩
 instance : Gen PcmpCondCode := ⟨gen_ctors% PcmpCondCode⟩
+instance : Gen Signedness := ⟨gen_ctors% Signedness⟩
 instance : Gen ZfCond := ⟨gen_ctors% ZfCond⟩
 instance : Gen AddrIndex := ⟨gen_ctors% AddrIndex⟩
 

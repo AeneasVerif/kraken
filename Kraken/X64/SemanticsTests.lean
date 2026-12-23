@@ -272,19 +272,27 @@ private def at0x1008 {w} : AvxRegOrMem w := .mem { base := none, idx := none, di
 /-! Legacy `pcmp*` faults on unaligned memory, whereas `vpcmp*` does not. -/
 
 #guard [PcmpCondCode.eq, .gt].all fun cc => [Width.W8, .W16, .W32, .W64].all fun n =>
-  match runAvx (w := .W128) (.pcmp cc n (.avx (.xmm .mm0)) at0x1008) with
+  match runAvx (w := .W128) (.pcmp cc .signed n (.avx (.xmm .mm0)) at0x1008) with
   | .gp_unaligned addr bytes => addr == 0x1008 && bytes == 16
   | _ => false
 #guard [PcmpCondCode.eq, .gt].all fun cc => [Width.W8, .W16, .W32, .W64].all fun n =>
-  match runAvx (w := .W128) (.vpcmp cc n (.avx (.xmm .mm0)) (.avx (.xmm .mm1)) at0x1008) with
+  match runAvx (w := .W128) (.vpcmp cc .signed n (.avx (.xmm .mm0)) (.avx (.xmm .mm1)) at0x1008) with
   | .require_read_access .. => true
   | _ => false
 
+/-! Signed `PcmpCondCode.eq` and `.nle` (`.gt`) are covered by the `pcmp*`/`vpcmp*` asm tests; the
+remaining signed predicates and all unsigned predicates only exist on opmask-writing AVX-512
+`vpcmp*` forms not yet parsed here. -/
+#guard
+  let rest := [PcmpCondCode.lt, .le, .neq, .nlt]
+  rest.map (·.interp .signed 0x7f#8 0x80#8) == [false, false, true, true] &&
+  rest.map (·.interp .signed 0x80#8 0x7f#8) == [true, true, true, false] &&
+  rest.map (·.interp .signed 0x80#8 0x80#8) == [false, true, false, true]
 #guard
   let all := [PcmpCondCode.eq, .lt, .le, .neq, .nlt, .nle]
-  all.map (·.interp 0x7f#8 0x80#8) == [false, false, false, true, true, true] &&
-  all.map (·.interp 0x80#8 0x7f#8) == [false, true, true, true, false, false] &&
-  all.map (·.interp 0x80#8 0x80#8) == [true, false, true, false, true, false]
+  all.map (·.interp .unsigned 0x7f#8 0x80#8) == [false, true, true, true, false, false] &&
+  all.map (·.interp .unsigned 0x80#8 0x7f#8) == [false, false, false, true, true, true] &&
+  all.map (·.interp .unsigned 0x80#8 0x80#8) == [true, false, true, false, true, false]
 
 /-! `vpermb` picks bytes by the low bits of each index byte and clears bits above the operation width. -/
 
