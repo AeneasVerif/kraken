@@ -2389,7 +2389,7 @@ theorem lk_sf_v2_cache_driver_plug_zero_hyp :
     sfCanonΓL1_has_expr_pset_clear_ext v2WitRo hnd,
     sfL2_has_tc_state_clear_caches_v2 hApi (Env.le_refl _) hnd h1step,
     v2Mr128CacheExitBridge_holds 0x10000#64 0#64,
-    ⟨hInd2.1.1, hInd2.2.2.2.1.2⟩⟩
+    ⟨hInd2.1.1, hInd2.2.2.2.1.2.2⟩⟩
 
 end
 
