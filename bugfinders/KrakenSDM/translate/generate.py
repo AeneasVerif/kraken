@@ -80,14 +80,14 @@ VEX_FORMS = re.compile(r"(VMOVDQU|VMOVUPS|VMOVAPS|VMOVDQA|VMOVD|VMOVQ|VPADDD|VPS
                        r"|VPS(LL|RL)[WDQ]_(XMMdq_XMMdq_(XMMdq|MEMdq)|YMMqq_YMMqq_(XMMq|MEMdq))|VZEROUPPER"
                        r"|VPERMD_YMMqq_YMMqq_(YMMqq|MEMqq)")
 # The EVEX forms in scope: those of Kraken's `vmovdqu32`, `vmovdqa32`, `vpadd` (`VPADDB`/`W`/`D`/`Q`),
-# `vpternlogd`, `vprord`, `vmovups`, `vmovaps`, `vmovdqa` (as `VMOVDQA32`), `vpshufb`, `vshufps`,
-# `vpermi2b`/`w`/`d`/`q`, `vpunpckl`/`vpunpckh` (all four lane widths), `vinserti64x4`, `vprorq`,
+# `vpternlogd`, `vpternlogq`, `vprord`, `vprorq`, `vmovups`, `vmovaps`, `vmovdqa` (as `VMOVDQA32`),
+# `vpshufb`, `vshufps`, `vpermi2b`/`w`/`d`/`q`, `vpunpckl`/`vpunpckh` (all four lane widths), `vinserti64x4`,
 # `vpermb`/`w`/`d`/`q` with a vector index (Kraken's `vperm`; not `VPERMQ`'s imm8 forms), and
 # the packed shifts `vpsll`/`vpsrl` (word, doubleword and quadword lanes) with merging masking
 # (`_MASK`; Kraken never masks, and its encodings name `k0` with `EVEX.z` clear), and of
 # `vmovIn`/`vmovOut`/`vmovq` (`VMOVD`, `VMOVQ`, which have no masking; not the AVX10.2 `_MOVZXC`
 # forms of `vmovd xmm, xmm`), and of `vpclmulqdq` (which has no masking).
-EVEX_FORMS = re.compile(r"(VMOVDQU32|VMOVDQA32|VMOVUPS|VMOVAPS|VPADDD|VPTERNLOGD|VPRORD|VPRORQ|VPSHUFB|VSHUFPS"
+EVEX_FORMS = re.compile(r"(VMOVDQU32|VMOVDQA32|VMOVUPS|VMOVAPS|VPADDD|VPTERNLOGD|VPTERNLOGQ|VPRORD|VPRORQ|VPSHUFB|VSHUFPS"
                         r"|VPERMI2[BWDQ]|VPUNPCK[LH](BW|WD|DQ|QDQ)|VINSERTI64X4|VPADDB|VPADDW|VPADDQ)_.*_AVX512_MASK(_[01])?"
                         r"|VPS(LL|RL)[WDQ]_.*_AVX512_MASK|(VMOVD|VMOVQ)_(?!.*MOVZXC).*_AVX512(_[01])?"
                         r"|VPERM[BWDQ]_(?!.*IMM8).*_AVX512_MASK"

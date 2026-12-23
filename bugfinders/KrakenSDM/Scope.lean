@@ -127,10 +127,8 @@ def _root_.Kraken.X64.Operation.unmapped {w} : Operation w → Bool
   | _ => false
 
 /-- **Gap** (GAPS.md, index, "Not mapped"). Vector shapes whose spec forms are not connected yet, so
-they have no encoder rows: `vpternlog` at quadword lanes (`vpternlogq`), which makes `vpternlog`
-`.partial`. -/
+they have no encoder rows: none at present. -/
 def _root_.Kraken.X64.AvxOperation.unmapped {w} : AvxOperation w → Bool
-  | .vpternlog .W64 .. => true
   | _ => false
 
 /-- **No encoding** (GAPS.md, index, "Not mapped"). Lane widths with no instruction: byte lanes of
@@ -197,7 +195,7 @@ def _root_.Kraken.X64.Instr.knownGap : Instr → Bool
     op.unmapped ||                                          -- gap: `prefetch`
     addrGap op.memOperands op.usesAddrSize op.mem32? aw     -- by address size, above
   | .avx aw w op =>
-    op.unmapped ||                                          -- gap: `vpternlogq`
+    op.unmapped ||                                          -- gap: none at present
     op.noLane ||                                            -- no encoding: byte lanes, `vprorb/w`, `vpternlogb/w`
     op.noWidth w ||                                         -- no encoding: `vperm2i128`, `vpermd/q` on xmm
     addrGap op.memOperands false op.mem32? aw               -- by address size, above

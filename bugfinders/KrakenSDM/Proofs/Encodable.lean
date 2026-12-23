@@ -2167,19 +2167,22 @@ theorem vmovdqa32_encodable (aw : AvxWidth) (dst : AvxDst aw) (src : AvxRegOrMem
   evexMov_encodable .vmovdqa32 aw dst src val _ rfl (by cases aw <;> rfl)
     (fun aw => by cases aw <;> exact ⟨rfl, rfl, rfl, rfl⟩)
 
-theorem vpternlogd_encodable (aw : AvxWidth) (dst : AvxDst aw) (a b : AvxRegOrMem aw) (c : ConstExpr) (val : Val) :
-    (encodings (.avx .W64 aw (.vpternlog .W32 dst a b c)) val).isEmpty =
-      !((Instr.avx .W64 aw (.vpternlog .W32 dst a b c)).inScope &&
-        (Instr.avx .W64 aw (.vpternlog .W32 dst a b c)).isEncodable val) := by
-  rw [encodings_isEmpty, show rows (.avx .W64 aw (.vpternlog .W32 dst a b c)) val = vpternlogdRows val aw dst a b c from rfl,
-    show (Instr.avx .W64 aw (.vpternlog .W32 dst a b c)).inScope = (dst.inScope && a.inScope && b.inScope) from rfl,
-    show (Instr.avx .W64 aw (.vpternlog .W32 dst a b c)).isEncodable val = vpternlogdOk val aw dst a b c by
-      cases aw <;> rfl]
+theorem vpternlog_encodable (n : Width) (hn : n = .W32 ∨ n = .W64) (aw : AvxWidth) (dst : AvxDst aw)
+    (a b : AvxRegOrMem aw) (c : ConstExpr) (val : Val) :
+    (encodings (.avx .W64 aw (.vpternlog n dst a b c)) val).isEmpty =
+      !((Instr.avx .W64 aw (.vpternlog n dst a b c)).inScope &&
+        (Instr.avx .W64 aw (.vpternlog n dst a b c)).isEncodable val) := by
+  rw [encodings_isEmpty, show rows (.avx .W64 aw (.vpternlog n dst a b c)) val = vpternlogRows val n aw dst a b c by
+      rcases hn with rfl | rfl <;> rfl,
+    show (Instr.avx .W64 aw (.vpternlog n dst a b c)).inScope = (dst.inScope && a.inScope && b.inScope) by
+      rcases hn with rfl | rfl <;> rfl,
+    show (Instr.avx .W64 aw (.vpternlog n dst a b c)).isEncodable val = vpternlogdOk val aw dst a b c by
+      rcases hn with rfl | rfl <;> cases aw <;> rfl]
   have hi := imm8Place_isSome val c
   rcases dst with d | md
   · rcases a with x | ma
     · rcases b with y | mb
-      · simp only [vpternlogdRows, vpternlogdOk, AvxRegOrMem.inScope]
+      · simp only [vpternlogRows, vpternlogdOk, AvxRegOrMem.inScope]
         cases hp : imm8Place val c with
         | none => rw [hp] at hi; simp [← hi]
         | some ip =>
@@ -2188,9 +2191,10 @@ theorem vpternlogd_encodable (aw : AvxWidth) (dst : AvxDst aw) (a b : AvxRegOrMe
             simp only [imm8Place] at hp; split at hp <;> (try split at hp) <;> simp at hp; exact ⟨_, hp.symm⟩
           have := fun f => evexRow_rr_isSome val f x.base.num d.base.num y.base.num [.imm bs]
           simp only [List.cons_append, List.nil_append] at this
-          cases aw <;> simp only [byWidth, List.any_cons, List.any_nil, Bool.or_false] <;>
+          rcases hn with rfl | rfl <;> cases aw <;>
+            simp only [ternFormRR, byWidth, List.any_cons, List.any_nil, Bool.or_false] <;>
             rw [this] <;> first | simp [← hi] | rfl | exact .inr ⟨bs, rfl⟩
-      · simp only [vpternlogdRows, vpternlogdOk, AvxRegOrMem.inScope, Place.evexMem]
+      · simp only [vpternlogRows, vpternlogdOk, AvxRegOrMem.inScope, Place.evexMem]
         cases hp : imm8Place val c with
         | none => rw [hp] at hi; simp [← hi]
         | some ip =>
@@ -2199,10 +2203,11 @@ theorem vpternlogd_encodable (aw : AvxWidth) (dst : AvxDst aw) (a b : AvxRegOrMe
             simp only [imm8Place] at hp; split at hp <;> (try split at hp) <;> simp at hp; exact ⟨_, hp.symm⟩
           have := fun f k => evexRow_rm_isSome val f x.base.num d.base.num k mb [.imm bs]
           simp only [List.cons_append, List.nil_append] at this
-          cases aw <;> simp only [byWidth, List.any_cons, List.any_nil, Bool.or_false] <;>
+          rcases hn with rfl | rfl <;> cases aw <;>
+            simp only [ternFormM, byWidth, List.any_cons, List.any_nil, Bool.or_false] <;>
             rw [this] <;> first | simp [← hi, Bool.and_comm] | rfl | exact .inr ⟨bs, rfl⟩
-    · rcases b with y | mb <;> simp [vpternlogdRows, vpternlogdOk, AvxRegOrMem.inScope]
-  · rcases a with x | ma <;> rcases b with y | mb <;> simp [vpternlogdRows, vpternlogdOk, AvxRegOrMem.inScope]
+    · rcases b with y | mb <;> simp [vpternlogRows, vpternlogdOk, AvxRegOrMem.inScope]
+  · rcases a with x | ma <;> rcases b with y | mb <;> simp [vpternlogRows, vpternlogdOk, AvxRegOrMem.inScope]
 
 /-! ### Permutes (kraken#206): `vpshufb`, `vshufps`, `vpermi2q`, `vpermi2d`, `vinserti64x4` -/
 
@@ -3457,7 +3462,11 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
       case sha256rnds2 => exact sha256rnds2_encodable _ _ _ _
       case vmovdqu32 => exact vmovdqu32_encodable _ _ _ _
       case vmovdqa32 => exact vmovdqa32_encodable _ _ _ _
-      case vpternlog n _ _ _ _ => cases n <;> first | exact vpternlogd_encodable _ _ _ _ _ _ | rfl
+      case vpternlog n _ _ _ _ =>
+        cases n
+        case W32 => exact vpternlog_encodable _ (.inl rfl) _ _ _ _ _ _
+        case W64 => exact vpternlog_encodable _ (.inr rfl) _ _ _ _ _ _
+        all_goals rfl
       case vpshufb => exact vpshufb_encodable _ _ _ _ _
       case vshufps => exact vshufps_encodable _ _ _ _ _ _
       case vpermi2 n _ _ _ =>
@@ -3640,8 +3649,11 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
         cases n
         case W32 =>
           exact encodings32_isEmpty _ (.avx .W64 w (.vpternlog .W32 dst a b c)) (avxMem3? dst a b) val rfl rfl
-            (by cases w <;> rfl) (inScope_of_avxMem3 dst a b) (vpternlogd_encodable _ _ _ _ _ _)
-        all_goals rfl
+            (by cases w <;> rfl) (inScope_of_avxMem3 dst a b) (vpternlog_encodable _ (.inl rfl) _ _ _ _ _ _)
+        case W64 =>
+          exact encodings32_isEmpty _ (.avx .W64 w (.vpternlog .W64 dst a b c)) (avxMem3? dst a b) val rfl rfl
+            (by cases w <;> rfl) (inScope_of_avxMem3 dst a b) (vpternlog_encodable _ (.inr rfl) _ _ _ _ _ _)
+        all_goals exact encodings_nil _ _ (rows32_nil _) (by cases w <;> rfl)
       case vpshufb dst a b =>
         exact encodings32_isEmpty _ (.avx .W64 w (.vpshufb dst a b)) (avxMem3? dst a b) val rfl rfl
           (by cases w <;> rfl) (inScope_of_avxMem3 dst a b) (vpshufb_encodable _ _ _ _ _)
