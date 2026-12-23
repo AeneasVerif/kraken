@@ -512,6 +512,10 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivLoopCastB7ArenaCps
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivLoopCastB7ArenaDrivers
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivLoopCastB7Base
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivLoopCastB7Witness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivM4ArbCircuitEnv
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivM4ArbCircuitEval
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivM4ArbCircuitSound
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivM4ArbCircuitWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicCore
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicDefEq
