@@ -383,6 +383,7 @@ theorem v2_mkCtorExt_step {rt : BitVec 64} {tag : Nat} {objs drops : List (BitVe
         (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m') ∨
        (r ≠ 0#64 ∧ H ⊆_heap H' ∧ v2HeapInv H' (rcAdd1 R r) ∧
         LkTwoZoneCtor H' LkPersistMap.empty r tag objs (scBytes.map UInt8.ofBitVec) ∧
+        (∃ eo, H' r = some eo ∧ eo.hdr.rc = 1#32) ∧
         (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m')) →
       Q (r, ()) m') :
     lkMkCtorExtSpec rt tag objs scBytes drops m Q := by
@@ -436,7 +437,8 @@ theorem v2_mkCtorExt_step {rt : BitVec 64} {tag : Nat} {objs drops : List (BitVe
         by dsimp only [eo, lkMkCtorHdr]; rw [BitVec.toNat_ofNat,
           Nat.mod_eq_of_lt (by unfold lkMaxCtorNumObjs at hobjs; omega)],
         rfl⟩⟩
-    exact hQ p (H.insert p eo) m' (Or.inr ⟨hp0, hle, hInv', hCtor, hmTZ'⟩)
+    exact hQ p (H.insert p eo) m'
+      (Or.inr ⟨hp0, hle, hInv', hCtor, ⟨eo, lkHeapMap_insert_self H p eo, rfl⟩, hmTZ'⟩)
 
 /-! ## 2. Real Compiled C0 WPs for `10` Decl/CInfo Ctors over `lkDecExtCoreSpec` -/
 
@@ -1052,7 +1054,7 @@ theorem sfCanonΓL1_has_v2_cval_mk (ro : RoState) (hnd : (lkSfRtLiveMod.fns.map 
   refine hExt (rt, nmP, lpP, tyP, ()) m Q X
     (v2_mkCtorExt_step (by decide) (by simp; decide) (by simp) (by simp; decide) hFr
       (hBag ▸ hInv) (hBag ▸ hInv) hm fun r H' m' hres => ?_)
-  rcases hres with ⟨rfl, hle, hInv', hm'⟩ | ⟨hr0, hsub, hInv', hc, hm'⟩
+  rcases hres with ⟨rfl, hle, hInv', hm'⟩ | ⟨hr0, hsub, hInv', hc, _, hm'⟩
   · exact hQ 0#64 H' m' hle (by rw [ite_eq_left rfl]; exact hInv') (fun h => absurd rfl h) hm'
   · exact hQ r H' m' hsub.to_on (by rw [ite_eq_right hr0]; exact hInv')
       (fun _ => ⟨nmP, lpP, tyP, hc, liveNameIn_mono hsub hnm, c2_listName_mono hsub hlp,
@@ -1076,7 +1078,7 @@ theorem sfCanonΓL1_has_v2_ax_val_mk (ro : RoState) (hnd : (lkSfRtLiveMod.fns.ma
   refine hExt (rt, cvP, isu, ()) m Q X
     (v2_mkCtorExt_step (by decide) (by simp; decide) (by simp) (by simp; decide) hFr
       (hBag ▸ hInv) (hBag ▸ hInv) hm fun r H' m' hres => ?_)
-  rcases hres with ⟨rfl, hle, hInv', hm'⟩ | ⟨hr0, hsub, hInv', hc, hm'⟩
+  rcases hres with ⟨rfl, hle, hInv', hm'⟩ | ⟨hr0, hsub, hInv', hc, _, hm'⟩
   · exact hQ 0#64 H' m' hle (by rw [ite_eq_left rfl]; exact hInv') (fun h => absurd rfl h) hm'
   · have hscEq : [if isu ≠ 0#32 then 1#8 else 0#8].map UInt8.ofBitVec =
         [if (isu != 0#32) = true then (1 : UInt8) else 0] := by
@@ -1114,12 +1116,13 @@ theorem sfCanonΓL1_has_v2_induct_val_mk (ro : RoState)
   refine hExt (rt, cvP, npP, niP, allP, ctorsP, ()) m Q X
     (v2_mkCtorExt_step (by decide) (by simp; decide) (by simp) (by simp; decide) hFr hInvD hInvO hm
       fun r H' m' hres => ?_)
-  rcases hres with ⟨rfl, hle, hInv', hm'⟩ | ⟨hr0, hsub, hInv', hc, hm'⟩
+  rcases hres with ⟨rfl, hle, hInv', hm'⟩ | ⟨hr0, hsub, hInv', hc, hrc, hm'⟩
   · exact hQ 0#64 H' m' hle (by rw [ite_eq_left rfl]; exact hInv') (fun h => absurd rfl h) hm'
   · exact hQ r H' m' hsub.to_on (by rw [ite_eq_right hr0]; exact hInv')
-      (fun _ => ⟨rfl, cvP, npP, niP, allP, ctorsP, 1#64, hc, c2_cval_mono hsub hcv,
+      (fun _ => ⟨⟨rfl, cvP, npP, niP, allP, ctorsP, 1#64, hc, c2_cval_mono hsub hcv,
         lkNatTwoZone_mono hsub.to_lkHeapMono hnp, lkNatTwoZone_mono hsub.to_lkHeapMono hni,
-        c2_listName_mono hsub hall, c2_listName_mono hsub hct, Or.inl (Or.inl ⟨by decide, rfl⟩)⟩)
+        c2_listName_mono hsub hall, c2_listName_mono hsub hct, Or.inl (Or.inl ⟨by decide, rfl⟩)⟩,
+        hrc⟩)
       hm'
 
 /-- Direct `sfCanonΓL1` discharge of `lk_ctor_val_mk` (`v2CtorValMkSpec`). -/
@@ -1144,12 +1147,13 @@ theorem sfCanonΓL1_has_v2_ctor_val_mk (ro : RoState)
   refine hExt (rt, cvP, indP, cidxP, npP, nfP, ()) m Q X
     (v2_mkCtorExt_step (by decide) (by simp; decide) (by simp) (by simp; decide) hFr
       (hBag ▸ hInv) (hBag ▸ hInv) hm fun r H' m' hres => ?_)
-  rcases hres with ⟨rfl, hle, hInv', hm'⟩ | ⟨hr0, hsub, hInv', hc, hm'⟩
+  rcases hres with ⟨rfl, hle, hInv', hm'⟩ | ⟨hr0, hsub, hInv', hc, hrc, hm'⟩
   · exact hQ 0#64 H' m' hle (by rw [ite_eq_left rfl]; exact hInv') (fun h => absurd rfl h) hm'
   · exact hQ r H' m' hsub.to_on (by rw [ite_eq_right hr0]; exact hInv')
-      (fun _ => ⟨cvP, indP, cidxP, npP, nfP, hc, c2_cval_mono hsub hcv,
+      (fun _ => ⟨⟨cvP, indP, cidxP, npP, nfP, hc, c2_cval_mono hsub hcv,
         liveNameIn_mono hsub hind, lkNatTwoZone_mono hsub.to_lkHeapMono hcidx,
-        lkNatTwoZone_mono hsub.to_lkHeapMono hnp, lkNatTwoZone_mono hsub.to_lkHeapMono hnf⟩) hm'
+        lkNatTwoZone_mono hsub.to_lkHeapMono hnp, lkNatTwoZone_mono hsub.to_lkHeapMono hnf⟩,
+        hrc⟩) hm'
 
 /-- Direct `sfCanonΓL1` discharge of `lk_rec_rule_mk` (`v2RecRuleMkSpec`). -/
 theorem sfCanonΓL1_has_v2_rec_rule_mk (ro : RoState)
@@ -1171,7 +1175,7 @@ theorem sfCanonΓL1_has_v2_rec_rule_mk (ro : RoState)
   refine hExt (rt, ctP, nfP, rhsP, ()) m Q X
     (v2_mkCtorExt_step (by decide) (by simp; decide) (by simp) (by simp; decide) hFr
       (hBag ▸ hInv) (hBag ▸ hInv) hm fun r H' m' hres => ?_)
-  rcases hres with ⟨rfl, hle, hInv', hm'⟩ | ⟨hr0, hsub, hInv', hc, hm'⟩
+  rcases hres with ⟨rfl, hle, hInv', hm'⟩ | ⟨hr0, hsub, hInv', hc, _, hm'⟩
   · exact hQ 0#64 H' m' hle (by rw [ite_eq_left rfl]; exact hInv') (fun h => absurd rfl h) hm'
   · exact hQ r H' m' hsub.to_on (by rw [ite_eq_right hr0]; exact hInv')
       (fun _ => ⟨ctP, nfP, rhsP, hc, liveNameIn_mono hsub hct,
@@ -1207,13 +1211,13 @@ theorem sfCanonΓL1_has_v2_rec_val_mk (ro : RoState)
   refine hExt (rt, cvP, allP, npP, niP, nmP, ()) m Q X
     (v2_mkCtorExt_step (by decide) (by simp; decide) (by simp) (by simp; decide) hFr hInvD hInvO hm
       fun r H' m' hres => ?_)
-  rcases hres with ⟨rfl, hle, hInv', hm'⟩ | ⟨hr0, hsub, hInv', hc, hm'⟩
+  rcases hres with ⟨rfl, hle, hInv', hm'⟩ | ⟨hr0, hsub, hInv', hc, hrc, hm'⟩
   · exact hQ 0#64 H' m' hle (by rw [ite_eq_left rfl]; exact hInv') (fun h => absurd rfl h) hm'
   · exact hQ r H' m' hsub.to_on (by rw [ite_eq_right hr0]; exact hInv')
-      (fun _ => ⟨cvP, allP, npP, niP, nmP, 1#64, 1#64, hc, c2_cval_mono hsub hcv,
+      (fun _ => ⟨⟨cvP, allP, npP, niP, nmP, 1#64, 1#64, hc, c2_cval_mono hsub hcv,
         c2_listName_mono hsub hall, lkNatTwoZone_mono hsub.to_lkHeapMono hnp,
         lkNatTwoZone_mono hsub.to_lkHeapMono hni, lkNatTwoZone_mono hsub.to_lkHeapMono hnm,
-        Or.inl (Or.inl ⟨by decide, rfl⟩), rfl⟩) hm'
+        Or.inl (Or.inl ⟨by decide, rfl⟩), rfl⟩, hrc⟩) hm'
 
 private theorem c2_v2CinfoMk_of_wrap1 {α : Type}
     {ValReal : LkHeapMap → α → BitVec 64 → Prop} {toCInfo : α → LkConstInfo} {tag : Nat}
@@ -1228,7 +1232,7 @@ private theorem c2_v2CinfoMk_of_wrap1 {α : Type}
   have hBag : rcAddList R [vP] = rcAdd1 R vP := by funext q; simp [rcAddList]
   refine v2_mkCtorExt_step htag (by simp; decide) (by simp) (by simp; decide) hFr
     (hBag ▸ hInv) (hBag ▸ hInv) hm fun r H' m' hres => ?_
-  rcases hres with ⟨rfl, hle, hInv', hm'⟩ | ⟨hr0, hsub, hInv', hc, hm'⟩
+  rcases hres with ⟨rfl, hle, hInv', hm'⟩ | ⟨hr0, hsub, hInv', hc, _, hm'⟩
   · exact hQ 0#64 H' m' hle (by rw [ite_eq_left rfl]; exact hInv') (fun h => absurd rfl h) hm'
   · exact hQ r H' m' hsub.to_on (by rw [ite_eq_right hr0]; exact hInv')
       (fun _ => hWrap hsub hc hv) hm'

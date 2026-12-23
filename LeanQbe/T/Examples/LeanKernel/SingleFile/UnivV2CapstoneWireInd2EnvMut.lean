@@ -19,7 +19,7 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# V2 Capstone Wiring — `lk_env_erase` Discharge + `lk_env_add_const` Refutation & Split Discharge
+# V2 Capstone Wiring — `lk_env_erase` Discharge + `lk_env_add_const` Refutation
 (`SingleFile/UnivV2CapstoneWireInd2EnvMut`)
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
@@ -32,16 +32,11 @@ meta import LeanQbe.T.Native.Std3Guard
    lifts real compiled `lk_env_erase.body` into `sfCanonΓL1 lkSfRtLiveMod ro` with
    `lkDecExtCoreSpec` (arbitrary `ext : AllocMap`, ZERO `lkDecodeModel.inv`!), and discharges
    MR 159's exact `v2EnvEraseSpec` for BOTH not-found (`0#32`) and tombstoned + freed (`1#32`)!
-2. **`lk_env_add_const` — Honest Kernel-Verified Refutation of Exotic-`F` Rehash Framing +
-   Exact-RC `v2EnvAddConstSplitSpec` Discharge:**
-   - `v2EnvAddConstSpec_rehash_extFramed_false`: proves that MR 159's `v2EnvAddConstSpec`
-     (which requires only `LkExtFramed ext (envData.mem ⋆ F)` in its precondition yet demands
-     `LkExtFramed ext' (envData'.mem ⋆ F)` after `lk_env_rehash` frees `envData.es`) is
-     mathematically refutable (`→ False`) on the exotic frame `F := fun mF => d.es ∈ mF ∨ q ∈ mF`!
-   - `v2EnvAddConstSplitSpec` & `sfCanonΓL1_has_v2_env_add_const_split`: adds the exact
-     `v2ExtFramedSplit`-matching clause (`∀ q c, ext q = some c → (d.es ≠ 0#64 ∧ q = d.es) ∨
-     q = envRaw ∨ ∀ mF, F mF → q ∈ mF`) and discharges real compiled `lk_env_add_const` directly
-     from `sfCanonΓL1_has_env_add_const_local`!
+2. **`lk_env_add_const` — Kernel-Verified Refutation of Exotic-`F` Rehash Framing:**
+   `v2EnvAddConstSpec_rehash_extFramed_false` proves that MR 159's `v2EnvAddConstSpec` (which
+   requires only `LkExtFramed ext (envData.mem ⋆ F)` in its precondition yet demands
+   `LkExtFramed ext' (envData'.mem ⋆ F)` after `lk_env_rehash` frees `envData.es`) is
+   mathematically refutable (`→ False`) on the exotic frame `F := fun mF => d.es ∈ mF ∨ q ∈ mF`!
 -/
 
 set_option autoImplicit false

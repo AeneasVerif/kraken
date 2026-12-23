@@ -23,7 +23,7 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# V2 Capstone Wiring — `5` `v2HeapInv` Expr, LocalCtx, & NameGen Discharges
+# V2 Capstone Wiring — `4` `v2HeapInv` Expr, LocalCtx, & NameGen Discharges + `1` Refutation
 (`SingleFile/UnivV2CapstoneWireInd2Lctx`)
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
@@ -39,16 +39,12 @@ meta import LeanQbe.T.Native.Std3Guard
 3. **`lk_lctx_mk_pi` & `lk_lctx_mk_lambda` (`v2_lctxMkPi_of_le`, `v2_lctxMkLambda_of_le`):**
    discharges `v2LctxMkBindSpec` directly from `sfMsMkPiLeSpec` and `sfMsMkLambdaLeSpec`
    (already proven in `sfMpzBoundLeCompiledEnv Ψ`!).
-4. **`lk_lctx_mk_cdecl_fresh` — Honest Kernel-Verified Refutation at `ngIdx = 0xFFFFFFFF#64` +
-   Exact-RC `< 0xFFFFFFFF` Discharge:**
-   - `v2LctxMkCdeclFreshSpec_max_idx_false`: proves that MR 159's `v2LctxMkCdeclFreshSpec`
-     (which permits `ngIdx.toNat ≤ 0xFFFFFFFF` while requiring `sfNameGenMem ng ngPfx ngIdx'` with
-     unchanged `ngPfx` and `ngIdx' = ngIdx ∨ ngIdx' = ngIdx + 1#64`) is mathematically refutable
-     (`→ False`) at `ngIdx = 0xFFFFFFFF#64` because real compiled `lk_ngen_next` rolls over to
-     `ng->prefix = np ≠ ngPfx` and `ng->next_idx = 1#64`!
-   - `v2LctxMkCdeclFreshLtSpec` & `v2_lctxMkCdeclFreshLt_of_ext`: discharges
-     `lk_lctx_mk_cdecl_fresh`
-     directly from `lkLctxMkCdeclFreshExtSpec` for ALL `ngIdx.toNat < 0xFFFFFFFF`!
+4. **`lk_lctx_mk_cdecl_fresh` — Kernel-Verified Refutation at `ngIdx = 0xFFFFFFFF#64`:**
+   `v2LctxMkCdeclFreshSpec_max_idx_false` proves that MR 159's `v2LctxMkCdeclFreshSpec` (which
+   permits `ngIdx.toNat ≤ 0xFFFFFFFF` while requiring `sfNameGenMem ng ngPfx ngIdx'` with
+   unchanged `ngPfx` and `ngIdx' = ngIdx ∨ ngIdx' = ngIdx + 1#64`) is mathematically refutable
+   (`→ False`) at `ngIdx = 0xFFFFFFFF#64` because real compiled `lk_ngen_next` rolls over to
+   `ng->prefix = np ≠ ngPfx` and `ng->next_idx = 1#64`!
 -/
 
 set_option autoImplicit false
@@ -1280,37 +1276,6 @@ theorem v2LctxMkCdeclFreshSpec_max_idx_false {ng ngPfx np ngIdx' : BitVec 64}
   have hEq : (1#64 : BitVec 64) = ngIdx' := Option.some.inj (h1.symm.trans h2)
   rcases hIdx with rfl | rfl <;> exact absurd hEq (by decide)
 
-/-- Fixed strict-`< 0xFFFFFFFF` variant of `v2LctxMkCdeclFreshSpec` (matching `lk_ngen_next`'s
-non-rollover branch 1-to-1!). -/
-@[expose] def v2LctxMkCdeclFreshLtSpec : Spec [i64, i64, i64, i64, i64, i32] [i64] :=
-  fun (rt, lctx, ng, unP, tyP, _bi, ()) m Q _ =>
-    ∃ (lh ln lp ngPfx ngIdx : BitVec 64) (H : LkHeapMap) (ext : AllocMap) (R : Bag)
-      (lctxNodes : List (BitVec 64)) (pfxNm un : LkName) (tyE : LkExpr) (F : Mem 64 → Prop),
-      lctx ≠ 0#64 ∧ ng ≠ 0#64 ∧ ngIdx.toNat < 0xFFFFFFFF ∧
-      LiveLctxChainMemSafe H lctxNodes lh ∧ LiveNameIn H ngPfx pfxNm ∧
-      LiveNameIn H unP un ∧ HeapReach H (rcSupp R) unP ∧
-      LiveExprIn H tyP tyE ∧ HeapReach H (rcSupp R) tyP ∧
-      v2HeapInv H (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr ngPfx) R)) ∧
-      LkExtFramed ext (sfLocalCtxMem lctx lh ln lp ⋆ sfNameGenMem ng ngPfx ngIdx ⋆ F) ∧
-      (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
-       sfLocalCtxMem lctx lh ln lp ⋆ sfNameGenMem ng ngPfx ngIdx ⋆ F) m ∧
-      ∀ (fv : BitVec 64) (H' : LkHeapMap) (lh' ln' ngIdx' : BitVec 64)
-        (lctxNodes' : List (BitVec 64)) (m' : Mem 64),
-        LkHeapLeOn (HeapReach H (rcSupp (bagAdd (v2BagOfOptPtr lh)
-          (bagAdd (v2BagOfOptPtr ngPfx) R)))) H H' →
-        (ngIdx' = ngIdx ∨ ngIdx' = ngIdx + 1#64) →
-        LiveLctxChainMemSafe H' lctxNodes' lh' →
-        v2HeapInv H' (bagAdd (v2BagOfOptPtr fv)
-          (bagAdd (v2BagOfOptPtr lh') (bagAdd (v2BagOfOptPtr ngPfx) R))) →
-        ((fv = 0#64 → lh' = lh ∧ lctxNodes' = lctxNodes) ∧
-         (fv ≠ 0#64 → ∃ fid dp, LiveExprIn H' fv (.fvar fid) ∧
-          lctxNodes' = lh' :: lctxNodes ∧
-          LkTwoZoneCtor H' LkPersistMap.empty lh' 0 [dp, lh] (scalarToBytes i64 fid.hash) ∧
-          LiveLctxEntryMemSafe H' dp fid)) →
-        (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆
-         sfLocalCtxMem lctx lh' ln' lp ⋆ sfNameGenMem ng ngPfx ngIdx' ⋆ F) m' →
-        Q (fv, ()) m'
-
 end
 
 #assert_std3 sfCanonΓL1_has_v2_expr_check_structural
@@ -1318,6 +1283,5 @@ end
 #assert_std3 v2_lctxMkPi_of_le
 #assert_std3 v2_lctxMkLambda_of_le
 #assert_std3 v2LctxMkCdeclFreshSpec_max_idx_false
-#assert_std3 v2LctxMkCdeclFreshLtSpec
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireInd2Lctx

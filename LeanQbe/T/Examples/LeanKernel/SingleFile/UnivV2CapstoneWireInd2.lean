@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireInd
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireIndFin3
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireInd2Ctors
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireInd2Builders
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireInd2Lctx
@@ -22,7 +23,7 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# V2 Capstone Wiring — `80 / 86` (`93.0%`) `SimpleInductV2` Extern Discharge & Refutation Audit
+# V2 Capstone Wiring — `83 / 86` (`96.5%`) `SimpleInductV2` Extern Discharge & Refutation Audit
 (`SingleFile/UnivV2CapstoneWireInd2`)
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
@@ -30,14 +31,17 @@ meta import LeanQbe.T.Native.Std3Guard
 `0` `sorry`, `0` custom rules, `0` `unsafe`, `0` `maxHeartbeats`, **ZERO new
 `structure`/`inductive`/`class`/`abbrev .*Hyp`**):
 
-1. **`80 / 86` (`93.0%`) `v2SimpleIndL12ExternsOk` Discharge (`v2SimpleIndL12ExternsOk_wired80`) &
-   `lk_sf_v2_ad_add_inductive_wired80_total_safe`:**
-   discharges ALL `23` sound zero-overlap obligations on top of MR 164's `57 / 86` directly from
-   compiled C0 WPs in `sfCanonΓL1 lkSfRtLiveMod ro` and `sfMpzBoundLeCompiledEnv Ψ`:
+1. **`83 / 86` (`96.5%`) `v2SimpleIndL12ExternsOk` Discharge (`v2SimpleIndL12ExternsOk_wired83`) &
+   `lk_sf_v2_ad_add_inductive_wired83_total_safe`:**
+   composes MR 178's `v2SimpleIndL12ExternsOk_wired_fin3` (`60 / 86`, including the `3` fixed
+   in-place finishers `lk_induct_val_finish`, `lk_ctor_val_set_unsafe`, `lk_rec_val_finish`) with
+   ALL `23` sound zero-overlap obligations discharged directly from compiled C0 WPs in
+   `sfCanonΓL1 lkSfRtLiveMod ro` and `sfMpzBoundLeCompiledEnv Ψ`:
    - `4` exact-RC upgrades of legacy `LkBaseWorld` helpers:
      `lk_name_append_after`, `lk_name_append_index_after`, `lk_name_replace_prefix`,
      `lk_expr_infer_implicit`;
-   - `13` `v2HeapInv` builder/ctor discharges:
+   - `13` `v2HeapInv` builder/ctor discharges (with MR 178 unique `rc = 1#32` on
+     `lk_{induct,ctor,rec}_val_mk`):
      `lk_mk_rec_name`, `lk_level_mk_param`, `lk_level_lparams_to_levels`, `lk_cval_mk`,
      `lk_ax_val_mk`, `lk_induct_val_mk`, `lk_ctor_val_mk`, `lk_rec_rule_mk`, `lk_rec_val_mk`,
      `lk_cinfo_mk_{ax,induct,ctor,rec}`;
@@ -46,17 +50,16 @@ meta import LeanQbe.T.Native.Std3Guard
      `lk_ngen_init_kernel_fresh`;
    - `2` `v2HeapInv` env mutators:
      `lk_env_erase`, `lk_env_update_clean_induct_block`.
-   Leaves ONLY the exact `6` remaining plain parameters (plus `hExit`, dropped by `P4-CacheWf`):
+   Leaves ONLY the exact `3` remaining plain parameters (plus `hExit`, dropped by `P4-CacheWf`):
    - `1` `P4-CacheWf` obligation (`lk_tc_state_clear_caches`);
-   - `5` provably refutable MR 159 specs (`→ False`, ZERO edits to `UnivV2SimpleIndSafeSpecs.lean`):
-     `lk_ctor_val_set_unsafe`, `lk_induct_val_finish`, `lk_rec_val_finish` (shared in-place store,
-     MR 164 `v2CtorValSetUnsafeSpec_shared_store_false`),
+   - `2` provably refutable MR 159 specs (`→ False`, ZERO edits to `UnivV2SimpleIndSafeSpecs.lean`):
      `lk_lctx_mk_cdecl_fresh` (`ngIdx = 0xFFFFFFFF#64` wrap,
      `v2LctxMkCdeclFreshSpec_max_idx_false`),
      and `lk_env_add_const` (exotic-`F` rehash framing, `v2EnvAddConstSpec_rehash_extFramed_false`).
 2. **Compile-Time `#eval`-Verified `0`-Hypothesis (`isForall = false` raw & `Meta.whnf`) Witness
    (`lk_sf_v2_capstone_wire_ind2_zero_hyp`):**
-   certifies all `23` discharged obligations + all `3` mathematical refutations with `0` hypotheses!
+   certifies all `26` newly wired obligations on top of MR 164's `57 / 86` (`23` IndWire25 + `3`
+   MR 178 finishers) AND both (`2`) mathematical refutations with `0` hypotheses!
 -/
 
 set_option autoImplicit false
@@ -81,7 +84,7 @@ open UnivV2DriverWpWitness (v2WitRo)
 open UnivLeafUpdQuotSafeUpdWitness (wit_lkSfRtLiveMod_nodup)
 open UnivV2SimpleIndSafeState UnivV2SimpleIndSafeSpecs UnivV2SimpleIndSafeAddIndBase
 open UnivV2SimpleIndSafeTop
-open UnivV2CapstoneWireIndBase UnivV2CapstoneWireInd
+open UnivV2CapstoneWireIndBase UnivV2CapstoneWireInd UnivV2CapstoneWireIndFin3
 open UnivV2CapstoneWireInd2Ctors UnivV2CapstoneWireInd2Builders UnivV2CapstoneWireInd2Lctx
 open UnivV2CapstoneWireInd2EnvMut UnivV2CapstoneWireInd2EnvClean
 open UnivV2CapstoneWireInd2AlgNameBase UnivV2CapstoneWireInd2AlgName UnivV2CapstoneWireInd2AlgExpr
@@ -101,14 +104,14 @@ attribute [local irreducible] sfCanonΓL1
 
 public section
 
-/-! ## 1. `80 / 86` (`93.0%`) `v2SimpleIndL12ExternsOk` Discharge & Wired Total Safety -/
+/-! ## 1. `83 / 86` (`96.5%`) `v2SimpleIndL12ExternsOk` Discharge & Wired Total Safety -/
 
-/-- **Unified `80 / 86` (`93.0%`) Discharge of `v2SimpleIndL12ExternsOk`:**
-discharges `23` additional zero-overlap obligations on top of MR 164's `57 / 86` directly from
-compiled C0 WPs in `sfCanonΓL1 lkSfRtLiveMod ro` and `sfMpzBoundLeCompiledEnv Ψ`, leaving ONLY
-the `1` `P4-CacheWf` obligation (`hTcClrC`) and the `5` provably refutable MR 159 specs
-(`hIndFin`, `hCtorUns`, `hRecFin`, `hMkCd`, `hEnvAdd`) as explicit plain theorem parameters! -/
-theorem v2SimpleIndL12ExternsOk_wired80
+/-- **Unified `83 / 86` (`96.5%`) Discharge of `v2SimpleIndL12ExternsOk`:**
+composes MR 178's `v2SimpleIndL12ExternsOk_wired_fin3` (`60 / 86`) with all `23` additional
+zero-overlap obligations discharged directly from compiled C0 WPs in `sfCanonΓL1 lkSfRtLiveMod ro`
+and `sfMpzBoundLeCompiledEnv Ψ`, leaving ONLY the `1` `P4-CacheWf` obligation (`hTcClrC`) and the
+`2` provably refutable MR 159 specs (`hMkCd`, `hEnvAdd`) as explicit plain theorem parameters! -/
+theorem v2SimpleIndL12ExternsOk_wired83
     {semL2 : Env → Env} {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
     (api : SfL2BudgetApi semL2 lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
       stepCost minFloor maxB semAt)
@@ -118,9 +121,6 @@ theorem v2SimpleIndL12ExternsOk_wired80
     (hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
     (hB : minFloor + tcMemSafeDagConst 0 * (128 + 1) * stepCost ≤ maxB)
     (hMkCd : Γ₀.Has "lk_lctx_mk_cdecl_fresh" v2LctxMkCdeclFreshSpec)
-    (hIndFin : Γ₀.Has "lk_induct_val_finish" v2InductValFinishSpec)
-    (hCtorUns : Γ₀.Has "lk_ctor_val_set_unsafe" v2CtorValSetUnsafeSpec)
-    (hRecFin : Γ₀.Has "lk_rec_val_finish" v2RecValFinishSpec)
     (hEnvAdd : Γ₀.Has "lk_env_add_const" v2EnvAddConstSpec)
     (hTcClrC : (semL2 Γ₀).Has "lk_tc_state_clear_caches" v2TcClearCachesSpec) :
     v2SimpleIndL12ExternsOk (extendSemEnv (lkSfTcEngineSccMod.fns.map Fn.name) semL2 Γ₀) := by
@@ -134,7 +134,7 @@ theorem v2SimpleIndL12ExternsOk_wired80
     lift0 (sfMpzBoundLe_lift_extra (by simp [sfMpzBoundLeExtraSpecs]))
   have hMkLam0 : Γ₀.Has "lk_lctx_mk_lambda" UnivMpzBoundLeAbstract.sfMsMkLambdaLeSpec :=
     lift0 (sfMpzBoundLe_lift_extra (by simp [sfMpzBoundLeExtraSpecs]))
-  exact v2SimpleIndL12ExternsOk_wired api ro Ψ hΓ₀ hL1 hnd hB
+  exact v2SimpleIndL12ExternsOk_wired_fin3 api ro Ψ hΓ₀ hL1 hnd hB
     (liftL1 (sfCanonΓL1_has_v2_name_append_after ro hnd))
     (liftL1 (sfCanonΓL1_has_v2_name_append_index_after ro hnd))
     (liftL1 (sfCanonΓL1_has_v2_name_replace_prefix ro hnd))
@@ -150,12 +150,9 @@ theorem v2SimpleIndL12ExternsOk_wired80
     (liftL1 (sfCanonΓL1_has_v2_cval_mk ro hnd))
     (liftL1 (sfCanonΓL1_has_v2_ax_val_mk ro hnd))
     (liftL1 (sfCanonΓL1_has_v2_induct_val_mk ro hnd))
-    hIndFin
     (liftL1 (sfCanonΓL1_has_v2_ctor_val_mk ro hnd))
-    hCtorUns
     (liftL1 (sfCanonΓL1_has_v2_rec_rule_mk ro hnd))
     (liftL1 (sfCanonΓL1_has_v2_rec_val_mk ro hnd))
-    hRecFin
     (liftL1 (sfCanonΓL1_has_v2_cinfo_mk_ax ro hnd))
     (liftL1 (sfCanonΓL1_has_v2_cinfo_mk_induct ro hnd))
     (liftL1 (sfCanonΓL1_has_v2_cinfo_mk_ctor ro hnd))
@@ -165,13 +162,13 @@ theorem v2SimpleIndL12ExternsOk_wired80
     (liftL1 (sfCanonΓL1_has_v2_env_clean_induct_block ro hnd))
     hTcClrC
 
-/-- **Wired `80 / 86` `SimpleInductV2` Total Memory Safety
-(`lk_sf_v2_ad_add_inductive_wired80_total_safe`):**
-composes `v2SimpleIndL12ExternsOk_wired80` (`80 / 86` = `93.0%` discharged from real compiled
+/-- **Wired `83 / 86` `SimpleInductV2` Total Memory Safety
+(`lk_sf_v2_ad_add_inductive_wired83_total_safe`):**
+composes `v2SimpleIndL12ExternsOk_wired83` (`83 / 86` = `96.5%` discharged from real compiled
 L1/L2 C0 WPs!) straight into MR 159's `lk_sf_v2_ad_add_inductive_total_safe` over
 `sfV2SimpleIndEnv` (`M = 0`, `fuel = 128`, `XPost := False`, `0` leaks, `0` new open structures!).
 -/
-theorem lk_sf_v2_ad_add_inductive_wired80_total_safe
+theorem lk_sf_v2_ad_add_inductive_wired83_total_safe
     {semL2 : Env → Env} {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
     (api : SfL2BudgetApi semL2 lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
       stepCost minFloor maxB semAt)
@@ -182,26 +179,22 @@ theorem lk_sf_v2_ad_add_inductive_wired80_total_safe
     (hB : minFloor + tcMemSafeDagConst 0 * (128 + 1) * stepCost ≤ maxB)
     (hExit : v2Mr128CacheExitBridge rt pool)
     (hMkCd : Γ₀.Has "lk_lctx_mk_cdecl_fresh" v2LctxMkCdeclFreshSpec)
-    (hIndFin : Γ₀.Has "lk_induct_val_finish" v2InductValFinishSpec)
-    (hCtorUns : Γ₀.Has "lk_ctor_val_set_unsafe" v2CtorValSetUnsafeSpec)
-    (hRecFin : Γ₀.Has "lk_rec_val_finish" v2RecValFinishSpec)
     (hEnvAdd : Γ₀.Has "lk_env_add_const" v2EnvAddConstSpec)
     (hTcClrC : (semL2 Γ₀).Has "lk_tc_state_clear_caches" v2TcClearCachesSpec) :
     (sfV2SimpleIndEnv ro Ψ (extendSemEnv (lkSfTcEngineSccMod.fns.map Fn.name) semL2 Γ₀)).Has
       "lk_sf_v2_ad_add_inductive" (lkSfV2AdAddInductiveSpec rt pool) :=
   lk_sf_v2_ad_add_inductive_total_safe api ro Ψ rt pool hΓ₀ hB hExit
-    (v2SimpleIndL12ExternsOk_wired80 api ro Ψ hΓ₀ hL1 hnd hB hMkCd hIndFin hCtorUns hRecFin
-      hEnvAdd hTcClrC)
+    (v2SimpleIndL12ExternsOk_wired83 api ro Ψ hΓ₀ hL1 hnd hB hMkCd hEnvAdd hTcClrC)
 
 /-! ## 2. Compile-Time `#eval`-Verified `0`-Hypothesis (`isForall = false`) Master Witness -/
 
 /-- **Compile-Time `#eval`-Verified `0`-Hypothesis (`isForall = false` raw & `Meta.whnf`)
-`IndWire25` Witness (`0` ISA imports, `<= std3`, `0` new open structures):**
-jointly certifies ALL `23` newly discharged obligations (`21` directly inside
-`sfCanonΓL1 lkSfRtLiveMod v2WitRo` + `2` `sfMpzBoundLeCompiledEnv` adapters `lk_lctx_mk_pi` /
-`lk_lctx_mk_lambda`) AND ALL `2` newly discovered kernel-verified mathematical refutations
-(`v2LctxMkCdeclFreshSpec_max_idx_false` + `v2EnvAddConstSpec_rehash_extFramed_false`) with `0`
-hypotheses! -/
+`IndWire25 + Fin3` Witness (`0` ISA imports, `<= std3`, `0` new open structures):**
+jointly certifies ALL `26` wired obligations on top of MR 164's `57 / 86` (`21` IndWire25 + `3`
+MR 178 finishers directly inside `sfCanonΓL1 lkSfRtLiveMod v2WitRo`, plus `2`
+`sfMpzBoundLeCompiledEnv` adapters `lk_lctx_mk_pi` / `lk_lctx_mk_lambda`) AND both (`2`)
+kernel-verified mathematical refutations (`v2LctxMkCdeclFreshSpec_max_idx_false` +
+`v2EnvAddConstSpec_rehash_extFramed_false`) with `0` hypotheses! -/
 theorem lk_sf_v2_capstone_wire_ind2_zero_hyp :
     ((sfCanonΓL1 lkSfRtLiveMod v2WitRo).Has "lk_name_append_after" v2NameAppendAfterSpec ∧
      (sfCanonΓL1 lkSfRtLiveMod v2WitRo).Has "lk_name_append_index_after" v2NameAppendIdxAfterSpec ∧
@@ -213,9 +206,12 @@ theorem lk_sf_v2_capstone_wire_ind2_zero_hyp :
      (sfCanonΓL1 lkSfRtLiveMod v2WitRo).Has "lk_cval_mk" v2CvalMkSpec ∧
      (sfCanonΓL1 lkSfRtLiveMod v2WitRo).Has "lk_ax_val_mk" v2AxValMkSpec ∧
      (sfCanonΓL1 lkSfRtLiveMod v2WitRo).Has "lk_induct_val_mk" v2InductValMkSpec ∧
+     (sfCanonΓL1 lkSfRtLiveMod v2WitRo).Has "lk_induct_val_finish" v2InductValFinishSpec ∧
      (sfCanonΓL1 lkSfRtLiveMod v2WitRo).Has "lk_ctor_val_mk" v2CtorValMkSpec ∧
+     (sfCanonΓL1 lkSfRtLiveMod v2WitRo).Has "lk_ctor_val_set_unsafe" v2CtorValSetUnsafeSpec ∧
      (sfCanonΓL1 lkSfRtLiveMod v2WitRo).Has "lk_rec_rule_mk" v2RecRuleMkSpec ∧
      (sfCanonΓL1 lkSfRtLiveMod v2WitRo).Has "lk_rec_val_mk" v2RecValMkSpec ∧
+     (sfCanonΓL1 lkSfRtLiveMod v2WitRo).Has "lk_rec_val_finish" v2RecValFinishSpec ∧
      (sfCanonΓL1 lkSfRtLiveMod v2WitRo).Has "lk_cinfo_mk_ax"
        (v2CinfoMkSpec (fun H v p => LkAxiomVal.Realizes H LkPersistMap.empty v p)
          LkConstInfo.axInfo) ∧
@@ -257,9 +253,12 @@ theorem lk_sf_v2_capstone_wire_ind2_zero_hyp :
           sfCanonΓL1_has_v2_cval_mk v2WitRo hnd,
           sfCanonΓL1_has_v2_ax_val_mk v2WitRo hnd,
           sfCanonΓL1_has_v2_induct_val_mk v2WitRo hnd,
+          v2_inductValFinish_of_compiled v2WitRo hnd,
           sfCanonΓL1_has_v2_ctor_val_mk v2WitRo hnd,
+          v2_ctorValSetUnsafe_of_compiled v2WitRo hnd,
           sfCanonΓL1_has_v2_rec_rule_mk v2WitRo hnd,
           sfCanonΓL1_has_v2_rec_val_mk v2WitRo hnd,
+          v2_recValFinish_of_compiled v2WitRo hnd,
           sfCanonΓL1_has_v2_cinfo_mk_ax v2WitRo hnd,
           sfCanonΓL1_has_v2_cinfo_mk_induct v2WitRo hnd,
           sfCanonΓL1_has_v2_cinfo_mk_ctor v2WitRo hnd,
@@ -287,8 +286,8 @@ end
     throwError "headline theorem {nm} must have 0 hypotheses (whnf isForall = false)"
   Lean.logInfo "UnivV2CapstoneWireInd2 OK: 0-hyp (raw & whnf isForall = false) verified!"
 
-#assert_std3 v2SimpleIndL12ExternsOk_wired80
-#assert_std3 lk_sf_v2_ad_add_inductive_wired80_total_safe
+#assert_std3 v2SimpleIndL12ExternsOk_wired83
+#assert_std3 lk_sf_v2_ad_add_inductive_wired83_total_safe
 #assert_std3 lk_sf_v2_capstone_wire_ind2_zero_hyp
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireInd2

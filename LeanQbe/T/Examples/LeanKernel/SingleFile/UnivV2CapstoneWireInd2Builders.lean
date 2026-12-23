@@ -427,7 +427,7 @@ private theorem b2_has_list_cons_v2_lvl (ro : RoState)
   refine hExt (rt, hd, tl, ()) m Q X
     (v2_mkCtorExt_step (by decide) (by simp; decide) (by simp) (by simp; decide) hFr
       (hBag ▸ hInv) (hBag ▸ hInv) hm fun r H' m' hres => ?_)
-  rcases hres with ⟨rfl, hle, hInv', hm'⟩ | ⟨hr0, hsub, hInv', hc, hm'⟩
+  rcases hres with ⟨rfl, hle, hInv', hm'⟩ | ⟨hr0, hsub, hInv', hc, _, hm'⟩
   · exact hQ 0#64 H' m' hle (by rw [ite_eq_left rfl]; exact hInv') (fun h => absurd rfl h) hm'
   · have hListMono : ∀ {xs : List LkLevel} {q : BitVec 64},
         LiveLevelsIn H q xs → LiveLevelsIn H' q xs := by
