@@ -289,14 +289,13 @@ private theorem wi_envFindSlot_some_used {slots : List LkEnvSlot} {kns : Nat →
       · rw [ite_eq_right hm] at h
         exact wi_envFindSlot_some_used rem ((idx + 1#64) &&& mask) j hbd (hbd (idx + 1#64)) h
 
-private theorem wi_bv64_and_mask_lt {cap : BitVec 64} (hc : 0 < cap.toNat)
-    (hpow : (cap &&& (cap - 1#64)) = 0#64) (x : BitVec 64) :
+private theorem wi_bv64_and_mask_lt {cap : BitVec 64} (hc : 0 < cap.toNat) (x : BitVec 64) :
     (x &&& (cap - 1#64)).toNat < cap.toNat := by
   have hle : (x &&& (cap - 1#64)).toNat ≤ (cap - 1#64).toNat := by
     rw [BitVec.toNat_and]; exact Nat.and_le_right
   have hsub : (cap - 1#64).toNat = cap.toNat - 1 := by
     rw [BitVec.toNat_sub]; simp only [BitVec.toNat_ofNat]; omega
-  have _ := hpow; omega
+  omega
 
 private theorem wi_reach_bagAdd_l {H : LkHeapMap} {A B : Bag} {q : BitVec 64}
     (h : HeapReach H (rcSupp A) q) : HeapReach H (rcSupp (bagAdd A B)) q :=
@@ -401,7 +400,7 @@ private theorem wi_v2_envFindLocal_aux {rt pool envRaw nmPtr : BitVec 64}
     | none => exact hQ 0#64 (Or.inl rfl)
     | some j =>
       have hbd : ∀ x : BitVec 64, (x &&& (envData.cap - 1#64)).toNat < envData.slots.length :=
-        fun x => hslLen ▸ wi_bv64_and_mask_lt hcapPos hpow x
+        fun x => hslLen ▸ wi_bv64_and_mask_lt hcapPos x
       have hlt0 : (nm.hash &&& (envData.cap - 1#64)).toNat < envData.slots.length :=
         hbd nm.hash
       obtain ⟨hj, hju⟩ := wi_envFindSlot_some_used envData.cap.toNat _ j hbd hlt0 hfs
