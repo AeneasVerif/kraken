@@ -189,7 +189,7 @@ private theorem pb_cachesWf_mono_on {H0 H1 : LkHeapMap} {R_pin R_ext : BitVec 64
       · obtain ⟨h1, h2⟩ := ih htl
         simp only [sfMapSlotRc]; split <;> omega
   rcases hcs with ⟨w1, z1, s1, w2, z2, s2, w3, z3, s3, w4, z4, s4, w5, z5, s5,
-    w6, z6, s6, r6, w7, z7, s7, r7⟩
+    w6, z6, s6, r6, w7, z7, s7, r7, hSlab⟩
   exact ⟨w1, z1,
     hMapOk (fun e he hst => let ⟨hk, hv⟩ := hSlotPos he hst
       ⟨hsubM _ (by unfold sfTcCachesMapRc; omega), hsubM _ (by unfold sfTcCachesMapRc; omega)⟩) s1,
@@ -205,7 +205,7 @@ private theorem pb_cachesWf_mono_on {H0 H1 : LkHeapMap} {R_pin R_ext : BitVec 64
     w5, z5,
     hMapOk (fun e he hst => let ⟨hk, hv⟩ := hSlotPos he hst
       ⟨hsubM _ (by unfold sfTcCachesMapRc; omega), hsubM _ (by unfold sfTcCachesMapRc; omega)⟩) s5,
-    w6, z6, hPsetOk r6 s6, hReachPin r6, w7, z7, hPsetOk r7 s7, hReachPin r7⟩
+    w6, z6, hPsetOk r6 s6, hReachPin r6, w7, z7, hPsetOk r7 s7, hReachPin r7, hSlab⟩
 
 private theorem pb_cell64_det {p v1 v2 : BitVec 64} {m : Mem 64}
     (h1 : ∃ R1, (cell64 p v1 ⋆ R1) m) (h2 : UpCell64 m p v2) : v1 = v2 := by
