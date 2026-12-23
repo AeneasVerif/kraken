@@ -17,5 +17,5 @@ sde-error.txt
 sde-align-checker-out.txt
 
 # KrakenASL: Arm spec downloads and everything derived from them (not redistributable)
-/KrakenASL/.cache/
-/KrakenASL/Generated/
+/bugfinders/KrakenASL/.cache/
+/bugfinders/KrakenASL/Generated/
