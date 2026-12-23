@@ -65,6 +65,10 @@ def corpus : List String := [
   "btsw $3, (%rsp)", "btrq $3, %rax", "btrw $3, (%rsp)", "btcq $3, %rax", "btcl %eax, (%rsp)",
   "bt $3, %al", "btsb $3, %al", "btrb $3, %al", "btcb $3, %al", "xchgq %rax, (%rsp)",
   "rorx $7, %rax, %rbx", "shlx %rcx, (%rsp), %rax", "shrx %ecx, %eax, %edx", "sarx %rcx, %rax, %rbx",
+  "andn (%rsp), %rax, %rbx", "andn %ecx, %eax, %edx", "bextr %rcx, (%rsp), %rax", "bextr %ecx, %eax, %edx",
+  "blsi (%rsp), %rax", "blsi %eax, %ebx", "blsmsk (%rsp), %rax", "blsmsk %eax, %ebx",
+  "blsr (%rsp), %rax", "blsr %eax, %ebx", "bzhi %rcx, (%rsp), %rax", "bzhi %ecx, %eax, %edx",
+  "pdep (%rsp), %rax, %rbx", "pdep %ecx, %eax, %edx", "pext (%rsp), %rax, %rbx", "pext %ecx, %eax, %edx",
   -- flag control
   "cld", "std",
   -- control flow
