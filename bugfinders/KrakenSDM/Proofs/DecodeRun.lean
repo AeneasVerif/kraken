@@ -1904,6 +1904,14 @@ theorem ret_rows_ok : (row64 .W64 .RET_NEAR []).Ok := by rowOk
 theorem cld_rows_ok : (row0 .CLD []).Ok := by rowOk
 theorem std_rows_ok : (row0 .STD []).Ok := by rowOk
 
+theorem cbw_rows_ok (cwd : Bool) (w : Width) : ∀ r ∈ cbwRows cwd w, r.Ok := by
+  intro r hr
+  cases cwd <;> cases w <;> simp only [cbwRows, cbwForm, show (Width.W8 == Width.W8) = true from rfl,
+    show (Width.W16 == Width.W8) = false from rfl, show (Width.W32 == Width.W8) = false from rfl,
+    show (Width.W64 == Width.W8) = false from rfl, ite_true, ite_false, Bool.false_eq_true,
+    List.mem_singleton, List.not_mem_nil] at hr
+  all_goals first | exact absurd hr id | (subst hr; rowOk)
+
 /-- `rows_ok64` for a legacy-encoded `.regular` operation. -/
 theorem rows_ok64_regular (w : Width) (op : Operation w) (val : Val) (hi : op.vex = false) :
     ∀ r ∈ rows (.regular .W64 w op) val, r.Ok := by
@@ -1954,6 +1962,8 @@ theorem rows_ok64_regular (w : Width) (op : Operation w) (val : Val) (hi : op.ve
   case ret => intro r hr; rw [List.mem_singleton.mp hr]; exact ret_rows_ok
   case cld => intro r hr; rw [List.mem_singleton.mp hr]; exact cld_rows_ok
   case std => intro r hr; rw [List.mem_singleton.mp hr]; exact std_rows_ok
+  case cbw => exact cbw_rows_ok false w
+  case cwd => exact cbw_rows_ok true w
   case movs rep => exact string_rows_ok true rep w
   case stos rep => exact string_rows_ok false rep w
   case mulx | rorx | shlx | shrx | sarx => cases hi

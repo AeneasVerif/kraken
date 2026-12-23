@@ -3389,6 +3389,9 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
     case cld => exact flag_encodable _ _ (.inl rfl) _
     case std => exact flag_encodable _ _ (.inr (.inl rfl)) _
     case nop => exact flag_encodable _ _ (.inr (.inr rfl)) _
+    case cbw | cwd =>
+      rw [encodings_isEmpty]
+      cases w <;> rfl
     case movs rep | stos rep =>
       rw [encodings_isEmpty]
       cases rep <;> cases w <;> rfl

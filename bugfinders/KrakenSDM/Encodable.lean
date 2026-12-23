@@ -127,6 +127,8 @@ def _root_.Kraken.X64.Instr.inScope : Instr → Bool
   | .regular .W64 _ (.cmovcc _ _ src) => src.inScope
   | .regular .W64 _ (.setcc _ dst) => dst.inScope
   | .regular .W64 _ (.bswap _) | .regular .W64 _ .cld | .regular .W64 _ .std => true
+  -- `cbw` and `cwd` at 16, 32 and 64 bits; 8 bits has no encoding (`Operation.noWidth`).
+  | .regular .W64 w .cbw | .regular .W64 w .cwd => w != .W8
   | .regular .W64 _ (.tzcnt _ src) | .regular .W64 _ (.lzcnt _ src) | .regular .W64 _ (.popcnt _ src)
   | .regular .W64 _ (.bsf _ src) | .regular .W64 _ (.bsr _ src) => src.inScope
   | .regular .W64 _ (.bt dst src) | .regular .W64 _ (.bts dst src) | .regular .W64 _ (.btr dst src)
@@ -479,6 +481,7 @@ def _root_.Kraken.X64.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   -- `xchg` (`xchgRows`) at every width, with a register or memory destination.
   | .regular .W64 w (.xchg dst src) => dst.ok val && rexOk w (src.needsRex || dst.needsRex) (src.isHigh || dst.isHigh)
   | .regular .W64 _ .cld | .regular .W64 _ .std => true
+  | .regular .W64 _ .cbw | .regular .W64 _ .cwd => true
   | .regular .W64 w (.push (.regOrMem src)) | .regular .W64 w (.pop src) => (w == .W64 || w == .W16) && src.ok val
   | .regular .W64 w (.push (.imm c)) => (w == .W64 || w == .W16) && immOk w (val c)
   | .regular .W64 _ (.jmp t) | .regular .W64 _ (.call t) => t.ok val

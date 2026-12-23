@@ -577,7 +577,7 @@ where
         return .avx (← rndAwSse op) .W256 op
     | 4 =>
       let w ← rndWidth
-      match ← (rnd 9 : R Nat) with
+      match ← (rnd 10 : R Nat) with
       | 0 | 1 =>
         if (← (rnd 2 : R Nat)) == 0 then
           -- Between the accumulator and an absolute address: the `moffs` forms (`A0`-`A3`).
@@ -609,6 +609,11 @@ where
         return .regular (← rndAw dst) .W8 (.setcc (← rndCond) dst)
       | 6 => return .regular .W64 w (.bswap (← rndReg w))
       | 7 => return .regular .W64 w .cld
+      | 8 =>
+        -- `cbw`/`cwde`/`cdqe` or `cwd`/`cdq`/`cqo` (8 bits has no encoding; `placeConvert`
+        -- chooses the sign bit).
+        let w ← pickR #[Width.W16, .W32, .W64]
+        return .regular .W64 w (if (← rndBool) then .cbw else .cwd)
       | _ => return .regular .W64 w .std
     | 5 =>
       -- Stack operations and near branches; widths an assembler rejects are generated too.
@@ -1312,6 +1317,26 @@ def placeBmi (i : Instr) (val : Val) (upper : BitVec 64) (s : MachineData) : R M
       if (if dense then p ≥ bits / 4 else p < bits / 8 + 1) then v := v ||| (1 <<< j)
     return put s v
 
+/-- For `cbw` and `cwd`, most of the time: the bit they copy (bit `w/2 - 1` of RAX for `cbw`, bit
+`w - 1` for `cwd`) set or clear, with the bits around it, and RDX for `cwd`, random or the opposite of
+the result (all ones or all zeros). -/
+def placeConvert (i : Instr) (s : MachineData) : R MachineData := do
+  let .regular _ w op := i | return s
+  let some n := (match op with | .cbw => some (w.bits / 2) | .cwd => some w.bits | _ => none) | return s
+  if n == 0 || (← rnd 8) == 0 then return s
+  let neg ← rndBool
+  let rax := s.regs.get64 .rax
+  let bit := BitVec.ofNat 64 (2 ^ (n - 1))
+  let low : BitVec 64 ← match ← rnd 3 with
+    | 0 => pure (if neg then bit else 0)
+    | 1 => pure (if neg then BitVec.allOnes 64 else bit - 1)
+    | _ => pure ((rax &&& ~~~bit) ||| (if neg then bit else 0))
+  let mask := BitVec.allOnes 64 >>> (64 - n)
+  let s := { s with regs := s.regs.set64 .rax ((rax &&& ~~~mask) ||| (low &&& mask)) }
+  if op matches .cwd && (← rndBool) then
+    return { s with regs := s.regs.set64 .rdx (if neg then 0 else BitVec.allOnes 64) }
+  return s
+
 /-- A random starting state for `i` placed at `pc` with `len` bytes. -/
 def rndStateFor (i : Instr) (val : Val) (pc : BitVec 64) (len : Nat) : R MachineData := do
   let s ← placeLoop i (← placeJrcxz i (← placeString i (← placeStack i (← rndState))))
@@ -1321,6 +1346,7 @@ def rndStateFor (i : Instr) (val : Val) (pc : BitVec 64) (len : Nat) : R Machine
   let s ← placeDivide i val (pc + BitVec.ofNat 64 len) s
   let s ← placeCompare i val (pc + BitVec.ofNat 64 len) s
   let s ← placeBmi i val (pc + BitVec.ofNat 64 len) s
+  let s ← placeConvert i s
   placeTarget i val (pc + BitVec.ofNat 64 len) s
 
 /-- Where Kraken's run (with unspecified values zero) leaves the program counter, if it completes. -/

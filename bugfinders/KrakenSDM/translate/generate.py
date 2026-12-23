@@ -28,7 +28,7 @@ SPIKE_FILES = ("ADD.xml", "SUB.xml", "SHLD.xml", "MUL.xml", "MULX.xml", "IMUL.xm
                "ADC.xml", "SBB.xml", "AND.xml", "OR.xml", "XOR.xml", "CMP.xml",
                "INC.xml", "DEC.xml", "NEG.xml", "NOT.xml", "TEST.xml",
                "MOV.xml", "MOVSX-MOVSXD.xml", "MOVZX.xml", "LEA.xml", "CMOVcc.xml", "SETcc.xml", "BSWAP.xml",
-               "CLD.xml", "STD.xml", "PUSH.xml", "POP.xml", "CALL.xml", "RET.xml", "JMP.xml",
+               "CLD.xml", "STD.xml", "CBW-CWDE-CDQE.xml", "CWD-CDQ-CQO.xml", "PUSH.xml", "POP.xml", "CALL.xml", "RET.xml", "JMP.xml",
                "SAL-SAR-SHL-SHR.xml", "RCL-RCR-ROL-ROR.xml", "SHRD.xml",
                "MOVUPS.xml", "MOVDQA-VMOVDQA32-64.xml", "PALIGNR.xml", "PBLENDW.xml", "MOVAPS.xml",
                "ADDPS.xml", "SUBPS.xml",

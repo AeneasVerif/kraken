@@ -305,6 +305,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
         all_goals exact movx_of rfl h
       · exact (not_encodable rfl h).elim
     case jcc | jrcxz | loop | ret | cld | std | nop | movs | stos | shl | shr | sar | rol | ror | rcl | rcr => rfl
+    case cbw | cwd => exact scope_of h
     case tzcnt | lzcnt | popcnt | bsr | bsf => exact width₃_of h
     case bt dst src | bts dst src | btr dst src | btc dst src =>
       rcases src with (s | m) | c

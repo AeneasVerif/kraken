@@ -84,6 +84,11 @@ Shapes that Kraken's AST can express and that have no encoding, so there is noth
   `generate.py` translates its VEX forms only.
 - The legacy `movd`/`movq` (`movToAvx`, `movFromAvx`) and `pcmpeq` on a register from 16 to 31,
   which only EVEX reaches (`sseMovGprOk`, `psRows`).
+- `cbw` and `cwd` (kraken#409) at 8 bits, which Kraken's parser never produces (its width is that of
+  the result, `16 <= w.bits`) and GNU as 2.47 rejects (`cbwb`, `cwdb`: "invalid instruction
+  suffix"; `cbtb`: "no such instruction"), so they are outside `Instr.inScope`
+  (`Operation.noWidth`).
+  Kraken's printer prints them as `cdqe` and `cqo`, the 64-bit instructions (`cbwName`, `cwdName`).
 
 ### `imprecise`
 

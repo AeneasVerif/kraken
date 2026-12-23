@@ -43,7 +43,8 @@ def _root_.Kraken.X64.Operation.memOperands {w} : Operation w → List AddrExpr
   | .shrd d _ _ => d.mem?.toList
   | .lea _ m | .prefetch _ m => [m]
   | .jmp t | .call t => t.mem?.toList
-  | .movs _ | .stos _ | .bswap _ | .cld | .std | .jcc _ _ | .jrcxz _ | .loop _ _ | .ret | .nop => []
+  | .movs _ | .stos _ | .bswap _ | .cld | .std | .jcc _ _ | .jrcxz _ | .loop _ _ | .ret | .nop
+  | .cbw | .cwd => []
 
 /-- The memory operands of a vector operation, as `Operation.memOperands`. -/
 def _root_.Kraken.X64.AvxOperation.memOperands {w} : AvxOperation w → List AddrExpr
@@ -80,7 +81,8 @@ def _root_.Kraken.X64.Operation.mem32? {w} : Operation w → Option AddrExpr
   | .shrd d _ _ => d.mem?
   | .lea _ m | .prefetch _ m => some m
   | .jmp t | .call t => t.mem?
-  | .movs _ | .stos _ | .bswap _ | .cld | .std | .jcc _ _ | .jrcxz _ | .loop _ _ | .ret | .nop => none
+  | .movs _ | .stos _ | .bswap _ | .cld | .std | .jcc _ _ | .jrcxz _ | .loop _ _ | .ret | .nop
+  | .cbw | .cwd => none
 
 /-- The memory operand a `67` prefix applies to, as `Operation.mem32?`. -/
 def _root_.Kraken.X64.AvxOperation.mem32? {w} : AvxOperation w → Option AddrExpr
@@ -129,6 +131,16 @@ def _root_.Kraken.X64.Operation.unmapped {w} : Operation w → Bool
 /-- **Gap** (GAPS.md, index, "Not mapped"). Vector constructors whose spec forms are not connected
 yet, so they have no encoder rows (`.unmapped`): none at present. -/
 def _root_.Kraken.X64.AvxOperation.unmapped {w} : AvxOperation w → Bool
+  | _ => false
+
+/-- **No encoding** (GAPS.md, index, "Not mapped"). `cbw` and `cwd` at 8 bits: Kraken's width is
+that of the result (`16 <= w.bits`, `Kraken/X64/Syntax.lean`): `cbw`, `cwde` and `cdqe` (`98`) widen
+AL, AX and EAX, and `cwd`, `cdq` and `cqo` (`99`) widen AX, EAX and RAX into DX, EDX and RDX. No
+instruction widens a nibble or writes 4 bits of DL, and GNU as rejects `cbwb` and `cwdb`. Kraken's
+parser never produces the term; its printer prints it as `cdqe` or `cqo` (`cbwName`, `cwdName`),
+which are the 64-bit instructions. -/
+def _root_.Kraken.X64.Operation.noWidth {w} : Operation w → Bool
+  | .cbw | .cwd => w == .W8
   | _ => false
 
 /-- **No encoding** (GAPS.md, index, "Not mapped"). Lane widths with no instruction: byte lanes of
@@ -192,6 +204,7 @@ def _root_.Kraken.X64.Instr.knownGap : Instr → Bool
   | .regular aw _ op =>
     op.lockedXchg ||                                        -- gap: GAP-3
     op.unmapped ||                                          -- gap: `prefetch`
+    op.noWidth ||                                           -- no encoding: `cbw`, `cwd` at 8 bits
     addrGap op.memOperands op.usesAddrSize op.mem32? aw     -- by address size, above
   | .avx aw w op =>
     op.unmapped ||                                          -- gap: kraken#393, #395

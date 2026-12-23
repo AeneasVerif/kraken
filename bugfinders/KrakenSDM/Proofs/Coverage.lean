@@ -13,6 +13,7 @@ public import KrakenSDM.Proofs.Bextr
 public import KrakenSDM.Proofs.Bls
 public import KrakenSDM.Proofs.Branch
 public import KrakenSDM.Proofs.Bswap
+public import KrakenSDM.Proofs.Cbw
 public import KrakenSDM.Proofs.BitCount
 public import KrakenSDM.Proofs.Btc
 public import KrakenSDM.Proofs.Cmp
@@ -1526,6 +1527,8 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
     case ret => exact ⟨ret_matches _, ret_placeable _⟩
     case cld => exact ⟨cld_matches _, cld_placeable _⟩
     case std => exact ⟨std_matches _, std_placeable _⟩
+    case cbw => exact ⟨cbw_matches _, cbw_placeable _⟩
+    case cwd => exact ⟨cwd_matches _, cwd_placeable _⟩
     case bswap => exact bswap_proved _ _ h
     case btc dst src =>
       have h8 : (w != .W8) = true := by
