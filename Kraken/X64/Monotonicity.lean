@@ -119,6 +119,11 @@ theorem Operation.interp_mono [address_size : AddressSize] {w} (i : Operation w)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) :
     @Operation.interp L₁ _ w i p s next jmp = @Operation.interp L₂ _ w i p s next jmp := by
   cases i <;> (try cases ‹Option (Dst w)›)
+  case movbe dst src =>
+    cases dst <;> cases src <;>
+      simp (disch := exact fun (l : Label) hl => hb l (by
+        simpa [Operation.usedLabels, RegOrMem.usedLabels] using hl)) only
+        [Operation.interp, AddrExpr.interp_mono hL]
   case xchg dst src =>
     cases dst <;>
       simp (disch := exact fun (l : Label) hl => hb l (by

@@ -24,10 +24,10 @@ inductive Effects (Data : Type)
   | gp_unaligned (addr : BitVec 64) (w : Nat)
   | divide_error
   | unaligned_sp (sp : BitVec 64)
-  | nonmem_load (dmem : DataMem) (addr : BitVec 64) (bits : Nat)
-      (ret : BitVec bits → DataMem → Effects Data)
-  | nonmem_store (dmem : DataMem) (addr : BitVec 64) {bits : Nat}
-      (v : BitVec bits) (ret : DataMem → Effects Data)
+  | nonmem_load (dmem : DataMem) (addr : BitVec 64) (bytes : Nat)
+      (ret : List UInt8 → DataMem → Effects Data)
+  | nonmem_store (dmem : DataMem) (addr : BitVec 64)
+      (bs : List UInt8) (ret : DataMem → Effects Data)
   -- An atomic read-modify-write outside the data memory. `op` is provided with the old value
   -- and returns the new value to write (or `none` if no value should be written). `ret` is
   -- always provided with the old value. We accept a `none` from `op` to model instructions
@@ -50,6 +50,20 @@ def require_access {Data : Type}
   else
     access ⟨start, Fin.last UInt64.size⟩ fun () =>
       access ⟨0, ⟨stop - UInt64.size, by have := bytes.toNat_lt_size; omega⟩⟩ ok
+
+def Effects.loadBytes {Data : Type} (dmem : DataMem) (addr : BitVec 64) (bytes : Nat)
+    (ret : List UInt8 → DataMem → Effects Data) : Effects Data :=
+  require_access .require_read_access addr (UInt64.ofNat bytes) fun _ =>
+    match Mem.loadBytes dmem addr bytes with
+    | some bs => ret bs dmem
+    | none => .nonmem_load dmem addr bytes ret
+
+def Effects.storeBytes {Data : Type} (dmem : DataMem) (addr : BitVec 64) (bs : List UInt8)
+    (ret : DataMem → Effects Data) : Effects Data :=
+  require_access .require_write_access addr (UInt64.ofNat bs.length) fun _ =>
+    match Mem.loadBytes dmem addr bs.length with
+    | some _ => ret (Mem.storeBytes dmem addr bs)
+    | none => .nonmem_store dmem addr bs ret
 
 -- An atomic read-modify-write of `bytes` bytes at `addr`: on the data memory it is a load and a
 -- store; anywhere else it is one `nonmem_rmw`.

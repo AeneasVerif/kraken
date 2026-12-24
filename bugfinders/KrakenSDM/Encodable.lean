@@ -157,7 +157,7 @@ def _root_.Kraken.X64.Instr.inScope : Instr → Bool
   | .avx .W64 _ (.psll n dst c) | .avx .W64 _ (.psrl n dst c) => shiftLane n && c.inScope && dst.inScope
   | .avx .W64 _ .vzeroupper => true
   | .avx .W64 _ (.vmovdqu32 dst src) | .avx .W64 _ (.vmovdqa32 dst src) => dst.inScope && src.inScope
-  | .avx .W64 _ (.vpternlogd dst a b _) => dst.inScope && a.inScope && b.inScope
+  | .avx .W64 _ (.vpternlog n dst a b _) => match n with | .W32 => dst.inScope && a.inScope && b.inScope | _ => false
   | .avx .W64 _ (.vpror n dst src _) => match n with | .W32 | .W64 => dst.inScope && src.inScope | _ => false
   | .avx .W64 _ (.vpermi2 _ dst a b) => dst.inScope && a.inScope && b.inScope
   | .avx .W64 w (.vperm n dst a b) => permWidth n w && dst.inScope && a.inScope && b.inScope
@@ -229,7 +229,7 @@ def _root_.Kraken.X64.Instr.inScope : Instr → Bool
   | .avx .W32 _ (.pclmulqdq dst src _) => memInScope32 (avxMem? dst src)
   | .avx .W32 _ (.vpclmulqdq dst a b _) => memInScope32 (avxMem3? dst a b)
   | .avx .W32 _ (.vpadd _ dst a b) => memInScope32 (avxMem3? dst a b)
-  | .avx .W32 _ (.vpternlogd dst a b _) => memInScope32 (avxMem3? dst a b)
+  | .avx .W32 _ (.vpternlog n dst a b _) => match n with | .W32 => memInScope32 (avxMem3? dst a b) | _ => false
   | .avx .W32 _ (.vpror n dst src _) =>
     match n with | .W32 | .W64 => memInScope32 (avxMem? dst src) | _ => false
   | .avx .W32 _ (.vpermi2 _ dst a b) => memInScope32 (avxMem3? dst a b)
@@ -559,7 +559,7 @@ def _root_.Kraken.X64.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   | .avx .W32 aw (.vpadd _ dst a b) => vpadddOk val aw dst a b
   | .avx .W32 aw (.vpand dst a b) | .avx .W32 aw (.vpandn dst a b) | .avx .W32 aw (.vpor dst a b)
   | .avx .W32 aw (.vpxor dst a b) | .avx .W32 aw (.vpcmpeq _ dst a b) => vex3Ok val aw dst a b
-  | .avx .W32 aw (.vpternlogd dst a b c) => vpternlogdOk val aw dst a b c
+  | .avx .W32 aw (.vpternlog .W32 dst a b c) => vpternlogdOk val aw dst a b c
   | .avx .W32 aw (.vpror n dst src c) => match n with | .W32 | .W64 => vprordOk val aw dst src c | _ => false
   | .avx .W32 aw (.vpermi2 _ dst a b) => vpadddOk val aw dst a b
   | .avx .W32 aw (.vperm _ dst a b) => vpadddOk val aw dst a b
@@ -619,7 +619,7 @@ def _root_.Kraken.X64.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   | .avx .W64 _ .vzeroupper => true
   -- AVX-512 (EVEX only): `vmovdqu32`, `vmovdqa32` (`EvexMov.rows`), `vpternlogd`, `vprord`.
   | .avx .W64 aw (.vmovdqu32 dst src) | .avx .W64 aw (.vmovdqa32 dst src) => evexMovOk val aw dst src
-  | .avx .W64 aw (.vpternlogd dst a b c) => vpternlogdOk val aw dst a b c
+  | .avx .W64 aw (.vpternlog .W32 dst a b c) => vpternlogdOk val aw dst a b c
   | .avx .W64 aw (.vpror n dst src c) => match n with | .W32 | .W64 => vprordOk val aw dst src c | _ => false
   | .avx .W64 .W128 (.palignr dst src c) | .avx .W64 .W128 (.pblendw dst src c)
   | .avx .W64 .W128 (.pshufd dst src c) => sseImmOk val dst src c

@@ -72,7 +72,7 @@ local macro "kg_avx32" : tactic => `(tactic|
 theorem knownGap_avx64 (w : AvxWidth) (op : AvxOperation w) :
     (Instr.avx .W64 w op).knownGap = !(Instr.avx .W64 w op).inScope := by
   cases op
-  case psll n _ _ | psrl n _ _ | vpsll n _ _ _ | vpsrl n _ _ _ | vpror n _ _ _ => cases n <;> kg_avx64
+  case psll n _ _ | psrl n _ _ | vpsll n _ _ _ | vpsrl n _ _ _ | vpror n _ _ _ | vpternlog n _ _ _ _ => cases n <;> kg_avx64
   case vperm2i128 d a b c =>
     cases w
     all_goals first
@@ -85,7 +85,7 @@ theorem knownGap_avx64 (w : AvxWidth) (op : AvxOperation w) :
 theorem knownGap_avx32 (w : AvxWidth) (op : AvxOperation w) :
     (Instr.avx .W32 w op).knownGap = !(Instr.avx .W32 w op).inScope := by
   cases op
-  case psll n _ _ | psrl n _ _ | vpsll n _ _ _ | vpsrl n _ _ _ | vpror n _ _ _ => cases n <;> kg_avx32
+  case psll n _ _ | psrl n _ _ | vpsll n _ _ _ | vpsrl n _ _ _ | vpror n _ _ _ | vpternlog n _ _ _ _ => cases n <;> kg_avx32
   case vperm2i128 d a b c =>
     cases w
     all_goals first

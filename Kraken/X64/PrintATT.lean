@@ -77,11 +77,14 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
   let two (mn a b : String) := s!"{mn}{s} {a}, {b}"
   match op with
   | .mov d x => two "mov" (operand aw x) (rm aw d)
+  | .movbe d x => two "movbe" (rm aw x) (rm aw d)
   -- A memory source needs the suffixed form (`movsbl`, `movzwq`, `movslq`, ...) for its width.
   | .movsx (w' := w') d x@(.mem _) => s!"movs{suffix w'}{s} {rm aw x}, {rm aw d}"
   | .movzx (w' := w') d x@(.mem _) => s!"movz{suffix w'}{s} {rm aw x}, {rm aw d}"
   | .movsx d x => s!"movsx {rm aw x}, {rm aw d}"
   | .movzx d x => s!"movzx {rm aw x}, {rm aw d}"
+  | .cbw => cbwName w
+  | .cwd => cwdName w
   | .push x => one "push" (operand aw x)
   | .pop d => one "pop" (rm aw d)
   | .movs rep => s!"{stringPrefix aw rep}movs{s}"
@@ -135,6 +138,14 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
   | .shlx d x c => s!"shlx {reg c}, {rm aw x}, {reg d}"
   | .shrx d x c => s!"shrx {reg c}, {rm aw x}, {reg d}"
   | .sarx d x c => s!"sarx {reg c}, {rm aw x}, {reg d}"
+  | .andn d a b => s!"andn {rm aw b}, {reg a}, {reg d}"
+  | .bextr d x c => s!"bextr {reg c}, {rm aw x}, {reg d}"
+  | .blsi d x => s!"blsi {rm aw x}, {reg d}"
+  | .blsmsk d x => s!"blsmsk {rm aw x}, {reg d}"
+  | .blsr d x => s!"blsr {rm aw x}, {reg d}"
+  | .bzhi d x i => s!"bzhi {reg i}, {rm aw x}, {reg d}"
+  | .pdep d x m => s!"pdep {rm aw m}, {reg x}, {reg d}"
+  | .pext d x m => s!"pext {rm aw m}, {reg x}, {reg d}"
   | .cld => "cld"
   | .std => "std"
   | .jcc cc l => s!"j{cc} {l}"
@@ -190,7 +201,7 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .vpcmpeq n d a b => s!"vpcmpeq{laneSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vperm n d a b => s!"vperm{laneSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vpror n d x i => s!"vpror{laneSuffix n} ${const i}, {avxRm aw x}, {avxRm aw d}"
-  | .vpternlogd d b c i => s!"vpternlogd ${const i}, {avxRm aw c}, {avxRm aw b}, {avxRm aw d}"
+  | .vpternlog n d b c i => s!"vpternlog{laneSuffix n} ${const i}, {avxRm aw c}, {avxRm aw b}, {avxRm aw d}"
   | .vpshufb d a b => s!"vpshufb {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vshufps d a b i => s!"vshufps ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vpermi2 n d a b => s!"vpermi2{laneSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"

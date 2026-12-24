@@ -31,10 +31,10 @@ its following request. A finished thread has no request to serve. -/
 def serve (lock : BitVec 64) : Thread → Option (BitVec 64 × Thread)
   | .require_read_access _ k | .require_write_access _ k | .require_exec_access _ k =>
     serve lock (k ())
-  | .nonmem_load dmem addr 64 k =>
-    if addr = LOCK_ADDR then some (lock, k lock dmem) else none
-  | .nonmem_store (bits := 64) dmem addr v k =>
-    if addr = LOCK_ADDR then some (v, k dmem) else none
+  | .nonmem_load dmem addr 8 k =>
+    if addr = LOCK_ADDR then some (lock, k (lock.toBytes 8) dmem) else none
+  | .nonmem_store dmem addr bs k =>
+    if addr = LOCK_ADDR && bs.length == 8 then some (.ofBytes 64 bs, k dmem) else none
   | .nonmem_rmw dmem addr 64 op k =>
     if addr = LOCK_ADDR then some ((op lock).getD lock, k lock dmem) else none
   | _ => none
@@ -72,15 +72,20 @@ def loadStoreProg : Program := ⸨prog|
   movq (%rdi), %rax
   movq $1, (%rdi)⸩
 
+private theorem loadBytes_empty (a : BitVec 64) (n : Nat) (h : 0 < n) :
+    Mem.loadBytes (∅ : DataMem) a n = none := by
+  obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
+  simp [Mem.loadBytes, List.range_succ_eq_map, List.mapM_cons]
+
 private theorem loadInt_empty (a : BitVec 64) (n : Nat) (h : 0 < n) :
     Mem.loadInt (∅ : DataMem) a n = none := by
-  obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
-  simp [Mem.loadInt, Mem.loadBytes, List.range_succ_eq_map, List.mapM_cons]
+  simp [Mem.loadInt, loadBytes_empty a n h]
 
 attribute [local simp] race interleave serve thread Directives.interp Directive.interp Instr.interp
-  Operation.interp MachineData.rmw MachineData.load MachineData.store MachineData.set
-  MachineData.setReg RegOrMem.interp Operand.interp Kraken.Effects.rmw Kraken.require_access
-  loadInt_empty
+  Operation.interp MachineData.rmw MachineData.load MachineData.loadBytes MachineData.store
+  MachineData.storeBytes MachineData.set MachineData.setReg RegOrMem.interp Operand.interp
+  Kraken.Effects.rmw Kraken.Effects.loadBytes Kraken.Effects.storeBytes Kraken.require_access
+  loadBytes_empty loadInt_empty Int.toBytes_length
 
 /-- With `xchg`, the thread scheduled first takes the lock and the other does not. -/
 theorem xchg_first_takes : race xchgProg [.A, .B] = some (true, false) := by

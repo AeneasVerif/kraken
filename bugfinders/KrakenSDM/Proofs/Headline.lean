@@ -322,7 +322,10 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       case movdqa | movups | movaps | movdqu | pshufb | palignr | pblendw | pshufd => exact scope_of h
       case vmovdqu | vmovups | vmovdqu32 | vmovdqa32 => exact scope_of h
       case addps | subps | sha256msg1 | sha256msg2 | sha256rnds2 => exact scope_of h
-      case vpternlogd => exact scope_of h
+      case vpternlog n _ _ _ _ =>
+        cases n
+        case W32 => exact scope_of h
+        all_goals exact absurd h Bool.false_ne_true
       case vpshufb | vshufps => exact scope_of h
       case padd | pand | pandn | por | pxor => exact scope_of h
       case vpadd => exact scope_of h
@@ -367,7 +370,10 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       case vmovdqu dst src => cases w <;> exact evexMov_of _ dst src val h
       case vmovaps dst src | vmovdqa dst src => cases w <;> exact evexMov_of _ dst src val h
       case vmovups dst src | vmovdqu32 dst src | vmovdqa32 dst src => cases w <;> exact evexMov_of _ dst src val h
-      case vpternlogd dst a b c => cases w <;> exact tern_of _ dst a b c val h
+      case vpternlog n dst a b c =>
+        cases n
+        case W32 => cases w <;> exact tern_of _ dst a b c val h
+        all_goals exact absurd h Bool.false_ne_true
       case vpror n dst src c =>
         cases n <;> try exact absurd h Bool.false_ne_true
         all_goals first | exact (Bool.false_ne_true hx.symm).elim | (cases w <;> exact prord_of _ dst src c val h)

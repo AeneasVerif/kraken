@@ -251,13 +251,15 @@ export Kraken.Effects (unimplemented nonmem_load nonmem_store undefined require_
 -- But this superfluous flexibility helps us simplify the state-threading:
 -- Instead of writing `fun v dmem => ... { s with dmem } ...` everywhere, we
 -- can just write `fun v s => ...` and the new `s` will shadow the old `s`.
+def MachineData.loadBytes
+  (s : MachineData) (addr : BitVec 64) (bytes : Nat)
+  (ret : List UInt8 → MachineData → Effects) : Effects :=
+  Kraken.Effects.loadBytes s.dmem addr bytes (fun bs dmem => ret bs { s with dmem })
+
 def MachineData.load
   (s : MachineData) (addr : BitVec 64) (w : Width)
-  (ret : w.type → MachineData → Effects): Effects :=
-  require_access require_read_access addr (UInt64.ofNat w.bytes) (fun _unit =>
-    match Mem.loadInt s.dmem addr w.bytes with
-    | .some i => ret (.ofInt _ i) s
-    | .none => nonmem_load s.dmem addr w.bits (fun v dmem => ret v { s with dmem }))
+  (ret : w.type → MachineData → Effects) : Effects :=
+  s.loadBytes addr w.bytes (fun bs s => ret (.ofBytes _ bs) s)
 
 -- Alternatively, we could define this in terms of BitVecs without %:
 -- (addr &&& BitVec.ofNat 64 (bytes - 1)) == 0#64
@@ -274,31 +276,25 @@ def MachineData.loadAvx
   if checkAlign && !(isAligned w.bytes addr) then
     .gp_unaligned addr w.bytes
   else
-    require_access require_read_access addr (UInt64.ofNat w.bytes) (fun _unit =>
-      match Mem.loadInt s.dmem addr w.bytes with
-      | .some i => ret (.ofInt _ i) s
-      | .none => unimplemented "AVX nonmem load not supported")
+    s.loadBytes addr w.bytes (fun bs s => ret (.ofBytes _ bs) s)
 
-def MachineData.store (s : MachineData) (addr : BitVec 64) {w : Width} (v : w.type) (ret: MachineData → Effects) : Effects :=
-  require_access require_write_access addr (UInt64.ofNat w.bytes) (fun _unit =>
-    match Mem.loadInt s.dmem addr w.bytes with
-    | .some _ =>
-        ret { s with dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }
-    | .none => nonmem_store s.dmem addr v (fun dmem' => ret { s with dmem := dmem' }))
+def MachineData.storeBytes
+  (s : MachineData) (addr : BitVec 64) (bs : List UInt8)
+  (ret : MachineData → Effects) : Effects :=
+  Kraken.Effects.storeBytes s.dmem addr bs (fun dmem => ret { s with dmem })
+
+def MachineData.store (s : MachineData) (addr : BitVec 64) {w : Width} (v : w.type) (ret : MachineData → Effects) : Effects :=
+  s.storeBytes addr (v.toBytes w.bytes) ret
 
 def MachineData.rmw (s : MachineData) (addr : BitVec 64) (w : Width) (op : w.type → Option w.type)
     (ret : w.type → MachineData → Effects) : Effects :=
   Kraken.Effects.rmw s.dmem addr w.bits w.bytes op (fun v dmem => ret v { s with dmem })
 
-def MachineData.storeAvx (s : MachineData) (addr : BitVec 64) {w : AvxWidth} (v : w.type) (ret: MachineData → Effects) (checkAlign : Bool := false) : Effects :=
+def MachineData.storeAvx (s : MachineData) (addr : BitVec 64) {w : AvxWidth} (v : w.type) (ret : MachineData → Effects) (checkAlign : Bool := false) : Effects :=
   if checkAlign && !(isAligned w.bytes addr) then
     .gp_unaligned addr w.bytes
   else
-    require_access require_write_access addr (UInt64.ofNat w.bytes) (fun _unit =>
-      match Mem.loadInt s.dmem addr w.bytes with
-      | .some _ =>
-          ret { s with dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }
-      | .none => unimplemented "AVX nonmem store not supported")
+    s.storeBytes addr (v.toBytes w.bytes) ret
 
 open Kraken (Labels label!)
 @[kstep] def ConstExpr.interp! [Labels] : ConstExpr → Std.Rco _root_.Int64 → _root_.Int64
@@ -474,8 +470,23 @@ set_option maxHeartbeats 1000000
   (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) : Effects :=
   match (generalizing := false) (motive := Operation w → Effects) i with
   | .mov dst src => src.interp s p (fun val s => s.set dst val p next)
+  | .movbe dst src =>
+    match dst, src with
+    | .reg dst, .mem src =>
+      s.loadBytes ((src.interp s.regs p).zeroExtend _) w.bytes (fun bs s =>
+        next (s.setReg dst (.ofBytes _ bs.reverse)))
+    | .mem dst, .reg src =>
+      s.storeBytes ((dst.interp s.regs p).zeroExtend _) ((s.regs.get src).toBytes w.bytes).reverse next
+    | .reg _, .reg _ | .mem _, .mem _ =>
+      unimplemented "movbe requires one register and one memory operand"
   | .movsx dst src => src.interp s p (fun val s => s.set dst (val.signExtend _) p next)
   | .movzx dst src => src.interp s p (fun val s => s.set dst (val.zeroExtend _) p next)
+  | .cbw =>
+    let a := (s.regs.get64 .rax).take (w.bits / 2)
+    next (s.setReg (.low .rax w) (a.signExtend _))
+  | .cwd =>
+    let a := s.regs.get (.low .rax w)
+    next (s.setReg (.low .rdx w) (BitVec.fill w.bits a.msb))
   | .push src =>
     src.interp s p (fun v s =>
     let rsp := s.regs.get64 .rsp - w.bytesv
@@ -839,6 +850,73 @@ set_option maxHeartbeats 1000000
     let count := (s.regs.get cnt).toNat &&& (match w with | .W64 => 0x3f | _ => 0x1f)
     let v := a.sshiftRight count
     next (s.setReg dst v))
+  | .andn dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    let v := ~~~(s.regs.get src1) &&& b
+    undefined (fun (status : StatusFlags) =>
+    next { (s.setReg dst v) with
+      status := { status with cf := false, zf := v == 0, sf := v.msb, of := false } }))
+  | .bextr dst src ctrl =>
+    src.interp s p (fun a s =>
+    let c := s.regs.get ctrl
+    let start := (c.take 8).toNat
+    let len := (c.extractLsb' 8 8).toNat
+    let result := (a.extractLsb' start len).setWidth w.bits
+    undefined (fun (status : StatusFlags) =>
+    next { (s.setReg dst result) with status := { status with cf := false, zf := result == 0, of := false } }))
+  | .blsi dst src =>
+    src.interp s p (fun a s =>
+    -- blsi sets the first non-zero bit to 1, and leaves everything else to 0
+    -- if a is  prefix10...0, then -a is `~~~a + 1`, namely:
+    --         ~prefix01...1 + 1,
+    -- a.k.a.  ~prefix100000, and &&&'ing the two yields 0...010...0 (the
+    -- prefixes cancel out)
+    let result := (-a) &&& a
+    undefined (fun (status : StatusFlags) =>
+    next { (s.setReg dst result) with
+      status := { status with cf := a != 0, zf := result == 0, sf := result.msb, of := false } }))
+  | .blsmsk dst src =>
+    src.interp s p (fun a s =>
+    let result := (a - 1) ^^^ a
+    --   prefix10...0 = a
+    -- -            1
+    -- = prefix01...1
+    undefined (fun (status : StatusFlags) =>
+    next { (s.setReg dst result) with
+      status := { status with cf := a == 0, zf := false, sf := result.msb, of := false } }))
+  | .blsr dst src =>
+    src.interp s p (fun a s =>
+    let result := (a - 1) &&& a
+    -- see above
+    undefined (fun (status : StatusFlags) =>
+    next { (s.setReg dst result) with
+      status := { status with cf := a == 0, zf := result == 0, sf := result.msb, of := false } }))
+  | .bzhi dst src idx =>
+    src.interp s p (fun a s =>
+    let start := ((s.regs.get idx).take 8).toNat
+    let result := if start < w.bits then a &&& ((1#w.bits <<< start) - 1) else a
+    undefined (fun (status : StatusFlags) =>
+    next { (s.setReg dst result) with
+      status := { status with cf := start >= w.bits, zf := result == 0, sf := result.msb, of := false } }))
+  | .pdep dst src mask =>
+    mask.interp s p (fun mask s =>
+    let a := s.regs.get src
+    -- accumulating over the two pieces of state in the SDM: result, and j
+    let (result, _) := Fin.foldl w.bits (fun (result, j) i =>
+      if mask.getLsbD i.val then
+        -- if mask set to 1, we select the next (j-th) bit from a, then put in
+        -- i-th position in the result
+        (result ||| ((BitVec.ofBool (a.getLsbD j)).zeroExtend w.bits <<< i.val), j + 1)
+      else (result, j)) (0#w.bits, 0)
+    next (s.setReg dst result))
+  | .pext dst src mask =>
+    mask.interp s p (fun mask s =>
+    let a := s.regs.get src
+    let (result, _) := Fin.foldl w.bits (fun (result, j) i =>
+      if mask.getLsbD i.val then
+        (result ||| ((BitVec.ofBool (a.getLsbD i.val)).zeroExtend w.bits <<< j), j + 1)
+      else (result, j)) (0#w.bits, 0)
+    next (s.setReg dst result))
   | .jcc cc l =>
     if cc.interp s.status
     then jmp (label! l) s
@@ -1009,7 +1087,7 @@ match i with
     src.interp s p (fun a s =>
       let count := ((imm.interp! p).toBitVec.take 8).toNat % n.bits
       s.setAvx dst (a.mapLanes n.toLaneWidth (·.rotateRight count)) p next)
-  | .vpternlogd dst src2 src3 imm =>
+  | .vpternlog _ dst src2 src3 imm =>
     src3.interp s p (fun c s =>
     src2.interp s p (fun b s =>
     dst.interp s p (fun a s =>

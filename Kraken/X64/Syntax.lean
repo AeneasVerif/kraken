@@ -192,8 +192,11 @@ inductive PrefetchLevel | t0 | t1 | t2 | nta
 inductive Operation (w : Width)
   -- Data movement
   | mov (_ : Dst w) (src : Operand w)
+  | movbe (_ : Dst w) (src : RegOrMem w)
   | movsx {w'} (_ : Dst w) (src : RegOrMem w') -- {_ : w'.bits < w.bits ∧ w'.bits < 32}
   | movzx {w'} (_ : Dst w) (src : RegOrMem w') -- {_ : w'.bits < w.bits ∧ w'.bits < 32}
+  | cbw -- {_ : 16 <= w.bits}; cbw (W16), cwde (W32), cdqe (W64)
+  | cwd -- {_ : 16 <= w.bits}; cwd (W16), cdq (W32), cqo (W64)
   | push (src : Operand w)
   | pop  (_ : Dst w)
   | setcc (_ : CondCode) (_ : Dst w) -- {_ : w = .W8}
@@ -251,6 +254,14 @@ inductive Operation (w : Width)
   | shlx (_ : Reg w) (src : RegOrMem w) (cnt : Reg w)
   | shrx (_ : Reg w) (src : RegOrMem w) (cnt : Reg w)
   | sarx (_ : Reg w) (src : RegOrMem w) (cnt : Reg w)
+  | andn (_ : Reg w) (src1 : Reg w) (src2 : RegOrMem w)
+  | bextr (_ : Reg w) (src : RegOrMem w) (ctrl : Reg w)
+  | blsi (_ : Reg w) (src : RegOrMem w)
+  | blsmsk (_ : Reg w) (src : RegOrMem w)
+  | blsr (_ : Reg w) (src : RegOrMem w)
+  | bzhi (_ : Reg w) (src : RegOrMem w) (idx : Reg w)
+  | pdep (_ : Reg w) (src : Reg w) (mask : RegOrMem w)
+  | pext (_ : Reg w) (src : Reg w) (mask : RegOrMem w)
   -- Flag control
   | cld
   | std
@@ -314,7 +325,7 @@ inductive AvxOperation (w : AvxWidth)
   | vpcmpeq (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vperm (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vpror (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
-  | vpternlogd (_ : AvxDst w) (src2 src3 : AvxRegOrMem w) (imm : ConstExpr)
+  | vpternlog (n : Width) (_ : AvxDst w) (src2 src3 : AvxRegOrMem w) (imm : ConstExpr)
   | vpshufb (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vshufps (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (imm : ConstExpr)
   | vpermi2 (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
