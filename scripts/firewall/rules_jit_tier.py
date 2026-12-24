@@ -82,6 +82,8 @@ _TIER0_OR_STD_MOD_PREFIXES = (
     "LeanQbeTest",
     "LeanQbeBootstrap0Test",
     "Kraken",
+    "JasminRISCV",
+    "PlvRISCV",
     "Main",
     "Att2Intel",
     "Bedrock2C",
@@ -89,6 +91,7 @@ _TIER0_OR_STD_MOD_PREFIXES = (
     "Std",
     "Lean",
 )
+_TIER0_SUBPKG_ROOTS = ("float_soundness",)
 _FORBIDDEN_LAKE_PREFIXES_LOWER = (
     "leanqbe_native",
     "leanqbe_attest",
@@ -966,7 +969,7 @@ def _check_j1a_and_j1c_imports(
             else rel_path_to_mod(rel)
         )
         out = [mod]
-        for ex in excluded_subdirs:
+        for ex in (*excluded_subdirs, *_TIER0_SUBPKG_ROOTS):
             ex_pfx = ex.rstrip("/") + "/"
             if rel.startswith(ex_pfx):
                 sub_mod = _safe_tier1_mod(rel_path_to_mod(rel[len(ex_pfx) :]))
