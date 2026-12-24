@@ -335,6 +335,11 @@ def movxMem? {w w'} : RegOrMem w → RegOrMem w' → Option AddrExpr
   | .reg _, s => s.mem?
   | .mem _, _ => none
 
+/-- The memory operand of `movbe dst, src` (`movbeRows`), if exactly one operand is one. -/
+def movbeMem? {w} : RegOrMem w → RegOrMem w → Option AddrExpr
+  | .reg _, .mem m | .mem m, .reg _ => some m
+  | _, _ => none
+
 /-- The memory operands in scope at a 32-bit address size (`67`): those naming a register, a base
 register (with or without an index) or an index alone, as the assembler's `addr32` spellings
 `(%eax)` and `(,%eax,4)` do. A `rip`-relative operand (`%eip`) and an absolute address are left
@@ -1664,6 +1669,16 @@ def movxRows (sx : Bool) (w w' : Width) (dst : Dst w) (src : RegOrMem w') : List
       | _, _, _, _ => none
     form.toList.map fun f => row w f [.ofReg d, .ofRm src]
 
+/-- The rows for `movbe dst, src`: `0F 38 F0 /r` from memory into a register and `0F 38 F1 /r` from a
+register into memory, at 16 bits or more. Two registers or two memory operands have no encoding.
+The forms are `NFx`: an `F2` would make them `crc32`, and no row has one. -/
+def movbeRows (w : Width) (dst : Dst w) (src : RegOrMem w) : List Row :=
+  if w == .W8 then [] else
+    match dst, src with
+    | .reg d, .mem _ => [row w .MOVBE_GPRv_MEMv [.ofReg d, .ofRm src]]
+    | .mem _, .reg s => [row w .MOVBE_MEMv_GPRv [.ofReg s, .ofRm dst]]
+    | _, _ => []
+
 /-- The row for `lea dst, m`: `8D /r`, at 16 bits or more. -/
 def leaRows (w : Width) (dst : Reg w) (m : AddrExpr) : List Row :=
   if w == .W8 then [] else [row w .LEA_GPRv_AGEN [.ofReg dst, .rmMem m]]
@@ -2426,6 +2441,7 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .regular .W64 w (.blsr d src) => blsRows .blsr w d src
   | .regular .W64 w (.imul dst src1 src2) => imulRows val w dst src1 src2
   | .regular .W64 w (.mov dst src) => movRows val w dst src
+  | .regular .W64 w (.movbe dst src) => movbeRows w dst src
   | .regular .W64 w (.movsx (w' := w') dst src) => movxRows true w w' dst src
   | .regular .W64 w (.movzx (w' := w') dst src) => movxRows false w w' dst src
   | .regular .W64 w (.lea dst m) => leaRows w dst m
@@ -2475,6 +2491,7 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .regular .W32 w (.neg d) => rows32 d.mem? (unRows .neg w d)
   | .regular .W32 w (.not d) => rows32 d.mem? (unRows .not w d)
   | .regular .W32 w (.mov dst src) => rows32 (memOf? dst src) (movRows val w dst src)
+  | .regular .W32 w (.movbe dst src) => rows32 (movbeMem? dst src) (movbeRows w dst src)
   | .regular .W32 w (.movsx (w' := w') dst src) => rows32 (movxMem? dst src) (movxRows true w w' dst src)
   | .regular .W32 w (.movzx (w' := w') dst src) => rows32 (movxMem? dst src) (movxRows false w w' dst src)
   | .regular .W32 w (.lea dst m) => rows32 (some m) (leaRows w dst m)

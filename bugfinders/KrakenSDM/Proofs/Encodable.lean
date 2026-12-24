@@ -1334,6 +1334,32 @@ theorem movx_encodable (sx : Bool) (w w' : Width) (dst : Dst w) (src : RegOrMem 
   · simp [movxRows, isMem, RegOrMem.inScope]
 
 
+theorem rows_movbe (w : Width) (dst src : RegOrMem w) (val : Val) :
+    rows (.regular .W64 w (.movbe dst src)) val = movbeRows w dst src := rfl
+
+theorem inScope_movbe (w : Width) (dst src : RegOrMem w) :
+    (Instr.regular .W64 w (.movbe dst src)).inScope =
+      (w != .W8 && isMem dst != isMem src && dst.inScope && src.inScope) := rfl
+
+theorem isEncodable_movbe (w : Width) (dst src : RegOrMem w) (val : Val) :
+    (Instr.regular .W64 w (.movbe dst src)).isEncodable val =
+      (dst.ok val && src.ok val && rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh)) := rfl
+
+theorem movbe_encodable (w : Width) (dst src : RegOrMem w) (val : Val) :
+    (encodings (.regular .W64 w (.movbe dst src)) val).isEmpty =
+      !((Instr.regular .W64 w (.movbe dst src)).inScope &&
+        (Instr.regular .W64 w (.movbe dst src)).isEncodable val) := by
+  rw [encodings_isEmpty, rows_movbe, inScope_movbe, isEncodable_movbe]
+  by_cases h8 : w = .W8
+  · subst h8; rfl
+  have hb : (w == .W8) = false := by cases w <;> first | exact absurd rfl h8 | rfl
+  have hb' : (w != .W8) = true := by simp [bne, hb]
+  rcases dst with d | m <;> rcases src with s | m' <;>
+    simp only [movbeRows, hb, hb', Bool.false_eq_true, ite_false, Bool.true_and, List.any_nil, List.any_cons,
+      Bool.or_false, rr_rows_encodable] <;>
+    simp [isMem, RegOrMem.inScope, RegOrMem.ok, RegOrMem.needsRex, RegOrMem.isHigh, Bool.or_comm, Bool.or_assoc,
+        Bool.and_comm, Bool.and_left_comm]
+
 theorem lea_encodable (w : Width) (d : Reg w) (m : AddrExpr) (val : Val) :
     (encodings (.regular .W64 w (.lea d m)) val).isEmpty =
       !((Instr.regular .W64 w (.lea d m)).inScope && (Instr.regular .W64 w (.lea d m)).isEncodable val) := by
@@ -2952,6 +2978,16 @@ theorem inScope_of_movxMem {w w'} (d : RegOrMem w) (s : RegOrMem w') (h : memInS
   · rw [inScope_of_memInScope32 s h]; rfl
   · cases h
 
+/-- `movbe`: a memory operand in scope at a 32-bit address size, with a register, is in scope at 64
+bits. -/
+theorem inScope_of_movbeMem {w} (d s : RegOrMem w) (hw : (w != .W8) = true)
+    (h : memInScope32 (movbeMem? d s) = true) :
+    (Instr.regular .W64 w (.movbe d s)).inScope = true := by
+  rw [inScope_movbe]; simp only [hw, Bool.true_and]
+  rcases d with _ | _ <;> rcases s with _ | _ <;> first | cases h | skip
+  · rw [inScope_of_memInScope32 (.mem _) h]; rfl
+  · rw [inScope_of_memInScope32 (.mem _) h]; rfl
+
 /-! ## `tzcnt`, `lzcnt`, `popcnt`, `bsr`, `bsf`, `btc`, `xchg` -/
 
 theorem cnt_encodable (op : CntOp) (w : Width) (d : Reg w) (src : RegOrMem w) (val : Val)
@@ -3161,6 +3197,15 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
         exact encodings32_isEmpty _ (.regular .W64 w (.mov dst src)) (memOf? dst src) val rfl rfl
           (by cases src <;> rfl) (fun h => by rw [inScope_mov]; exact inScope_of_memOf32 dst src h)
           (mov_encodable _ _ _ _)
+      case movbe dst src =>
+        cases w
+        case W8 =>
+          rw [encodings_isEmpty]
+          show (!(rows32 (movbeMem? dst src) []).any _) = _
+          unfold rows32; split <;> rfl
+        all_goals
+          exact encodings32_isEmpty _ (.regular .W64 _ (.movbe dst src)) (movbeMem? dst src) val rfl rfl rfl
+            (inScope_of_movbeMem dst src rfl) (movbe_encodable _ _ _ _)
       case movsx w' dst src =>
         exact encodings32_isEmpty _ (.regular .W64 w (.movsx dst src)) (movxMem? dst src) val rfl rfl rfl
           (inScope_of_movxMem dst src)
@@ -3367,6 +3412,7 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
     case jrcxz => exact jrcxz_encodable _ _ _
     case loop => exact loop_encodable _ _ _ _
     case mov => exact mov_encodable _ _ _ _
+    case movbe => exact movbe_encodable _ _ _ _
     case movsx w' _ _ => exact movx_encodable true _ w' _ _ _ _ (fun _ => rfl) rfl (by cases w <;> cases w' <;> rfl)
     case movzx w' _ _ => exact movx_encodable false _ w' _ _ _ _ (fun _ => rfl) rfl (by cases w <;> cases w' <;> rfl)
     case lea => exact lea_encodable _ _ _ _

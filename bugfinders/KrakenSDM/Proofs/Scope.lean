@@ -42,7 +42,12 @@ theorem knownGap_reg64 (w : Width) (op : Operation w) :
   cases op
   case xchg d _ => cases d <;> rfl
   case cbw | cwd => cases w <;> rfl
-  all_goals simp [Instr.knownGap, addrGap, Operation.lockedXchg, Operation.unmapped, Operation.noWidth, ripIndexed,
+  case movbe d s =>
+    simp only [Instr.knownGap, addrGap, Operation.lockedXchg, Operation.unmapped, Operation.noWidth,
+      Operation.noOperands, ripIndexed, Operation.memOperands, instr_eqns, List.any_append, notInScope_rm]
+    cases w <;> cases isMem d <;> cases isMem s <;> cases d.inScope <;> cases s.inScope <;> rfl
+  all_goals simp [Instr.knownGap, addrGap, Operation.lockedXchg, Operation.unmapped, Operation.noWidth,
+    Operation.noOperands, ripIndexed,
     Operation.memOperands, instr_eqns, List.any_append, notInScope_rm, notInScope_rel, Bool.not_and]
   all_goals first
     | split <;> simp [Operand.mem?, notInScope_rm]
@@ -54,8 +59,12 @@ theorem knownGap_reg32 (w : Width) (op : Operation w) :
   cases op
   case xchg d _ => cases d <;> rfl
   case cbw | cwd => cases w <;> rfl
+  case movbe d s =>
+    simp only [Instr.knownGap, addrGap, addr32NoMem_or_noReg, Operation.lockedXchg, Operation.unmapped,
+      Operation.noWidth, Operation.noOperands, Operation.usesAddrSize, Operation.mem32?, instr_eqns]
+    rcases d with _ | _ <;> rcases s with _ | _ <;> cases w <;> rfl
   all_goals simp [Instr.knownGap, addrGap, addr32NoMem_or_noReg, Operation.lockedXchg, Operation.unmapped,
-    Operation.noWidth,
+    Operation.noWidth, Operation.noOperands,
     Operation.usesAddrSize, Operation.mem32?, instr_eqns, memInScope32_none]
 
 /-- The simp call that closes `knownGap_avx64` once the operation is split. -/

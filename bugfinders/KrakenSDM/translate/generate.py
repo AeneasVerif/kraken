@@ -27,7 +27,7 @@ from isa_ast import TranslateError
 SPIKE_FILES = ("ADD.xml", "SUB.xml", "SHLD.xml", "MUL.xml", "MULX.xml", "IMUL.xml", "DIV.xml", "IDIV.xml", "ADCX.xml", "ADOX.xml", "PADDB-PADDW-PADDD-PADDQ.xml", "Jcc.xml",
                "ADC.xml", "SBB.xml", "AND.xml", "OR.xml", "XOR.xml", "CMP.xml",
                "INC.xml", "DEC.xml", "NEG.xml", "NOT.xml", "TEST.xml",
-               "MOV.xml", "MOVSX-MOVSXD.xml", "MOVZX.xml", "LEA.xml", "CMOVcc.xml", "SETcc.xml", "BSWAP.xml",
+               "MOV.xml", "MOVSX-MOVSXD.xml", "MOVZX.xml", "LEA.xml", "CMOVcc.xml", "SETcc.xml", "BSWAP.xml", "MOVBE.xml",
                "CLD.xml", "STD.xml", "CBW-CWDE-CDQE.xml", "CWD-CDQ-CQO.xml", "PUSH.xml", "POP.xml", "CALL.xml", "RET.xml", "JMP.xml",
                "SAL-SAR-SHL-SHR.xml", "RCL-RCR-ROL-ROR.xml", "SHRD.xml",
                "MOVUPS.xml", "MOVDQA-VMOVDQA32-64.xml", "PALIGNR.xml", "PBLENDW.xml", "MOVAPS.xml",

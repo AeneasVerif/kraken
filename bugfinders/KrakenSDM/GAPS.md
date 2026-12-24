@@ -28,7 +28,7 @@ The table names the mechanisms; the lists below it, in the same order, give each
 |---|---|---|
 | Hypothesis in the statement | `Inv`, `Rel`, `SoundFor` (`Statement.lean`) | the theorems assume it |
 | Required features | `Instr.features`, `Inv σ F` (`Features.lean`, `Statement.lean`) | the theorems hold on processors with those features |
-| Not mapped | `generate.py` (forms not translated), `Encode.lean` (no rows), `unmapped`, `noLane`, `noWidth` (`Scope.lean`) | no theorem for those forms or shapes |
+| Not mapped | `generate.py` (forms not translated), `Encode.lean` (no rows), `unmapped`, `noLane`, `noWidth`, `noOperands` (`Scope.lean`) | no theorem for those forms or shapes |
 | `imprecise` | `imprecise` (`Statement.lean`) | soundness only, no completeness |
 | Errata override | `repZeroCount32`, `repeatFormErrata` (`Env.lean`); `TRUST.md`, "Errata overrides" | the spec model is the SDM as amended by hardware evidence |
 | Excluded | `Instr.excluded` (`Statement.lean`), the headline's one hypothesis; `.tested` in `opCoverage` | no theorem for those instructions |
@@ -93,6 +93,14 @@ The errors quoted are GNU as 2.47's.
   Kraken's parser never produces them (the width is that of the result, `16 <= w.bits`), and GNU as
   rejects `cbwb` and `cwdb` ("invalid instruction suffix") and `cbtb` ("no such instruction").
   Kraken's printer prints them as `cdqe` and `cqo`, the 64-bit instructions (`cbwName`, `cwdName`).
+- `movbe` (kraken#429) at 8 bits (`Operation.noWidth`).
+  Its forms have operand sizes 16, 32 and 64 only, and GNU as rejects `movbeb` ("invalid
+  instruction suffix").
+- `movbe` between two registers or two memory operands (`Operation.noOperands`).
+  Kraken leaves both `unimplemented`.
+  GNU as rejects two memory operands ("operand type mismatch").
+  It encodes `movbe %eax, %ebx` only in APX's EVEX form (opcode map 4), which the spec does not
+  have and `check-encodings.py` counts as assemblable only with APX.
 - `vpand`, `vpandn`, `vpor` and `vpxor` on zmm or on a register from 16 to 31 (not
   `Instr.isEncodable`: `vex3Ok`).
   AVX-512 has only `vpandd`/`vpandq` and so on, which Kraken does not have ("no EVEX encoding",

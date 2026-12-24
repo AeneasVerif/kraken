@@ -123,6 +123,9 @@ def _root_.Kraken.X64.Instr.inScope : Instr → Bool
   | .regular .W64 _ (.loop _ _) => true
   | .regular .W64 _ (.mov dst src) => dst.inScope && (match src with | .regOrMem s => s.inScope | .imm _ => true)
   | .regular .W64 _ (.movsx dst src) | .regular .W64 _ (.movzx dst src) => dst.inScope && src.inScope
+  -- `movbe` at 16, 32 and 64 bits, between a register and memory (`Operation.noWidth`,
+  -- `Operation.noOperands`).
+  | .regular .W64 w (.movbe dst src) => w != .W8 && isMem dst != isMem src && dst.inScope && src.inScope
   | .regular .W64 _ (.lea _ m) => m.inScope
   | .regular .W64 _ (.cmovcc _ _ src) => src.inScope
   | .regular .W64 _ (.setcc _ dst) => dst.inScope
@@ -190,6 +193,7 @@ def _root_.Kraken.X64.Instr.inScope : Instr → Bool
   | .regular .W32 _ (.not d) => memInScope32 d.mem?
   | .regular .W32 _ (.mov dst src) => memInScope32 (memOf? dst src)
   | .regular .W32 _ (.movsx dst src) | .regular .W32 _ (.movzx dst src) => memInScope32 (movxMem? dst src)
+  | .regular .W32 w (.movbe dst src) => w != .W8 && memInScope32 (movbeMem? dst src)
   | .regular .W32 _ (.lea _ m) => memInScope32 (some m)
   | .regular .W32 _ (.cmovcc _ _ src) => memInScope32 src.mem?
   | .regular .W32 _ (.setcc _ dst) => memInScope32 dst.mem?
@@ -463,6 +467,8 @@ def _root_.Kraken.X64.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   | .regular .W64 w (.movzx (w' := w') dst src) =>
     !isMem dst && (w'.bits < w.bits && w' != .W32 || (w' == .W16 && w == .W16 && !isMem src)) && src.ok val &&
       rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh)
+  | .regular .W64 w (.movbe dst src) =>
+    dst.ok val && src.ok val && rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh)
   | .regular .W64 w (.lea dst m) => w != .W8 && m.ok val && rexOk w (dst.needsRex || m.needsRex) dst.isHigh
   | .regular .W64 w (.cmovcc _ dst src) =>
     w != .W8 && src.ok val && rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh)
@@ -508,6 +514,8 @@ def _root_.Kraken.X64.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   | .regular .W32 w (.movzx (w' := w') dst src) =>
     !isMem dst && (w'.bits < w.bits && w' != .W32 || (w' == .W16 && w == .W16 && !isMem src)) && src.ok val &&
       rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh)
+  | .regular .W32 w (.movbe dst src) =>
+    dst.ok val && src.ok val && rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh)
   | .regular .W32 w (.lea dst m) => w != .W8 && m.ok val && rexOk w (dst.needsRex || m.needsRex) dst.isHigh
   | .regular .W32 w (.cmovcc _ dst src) =>
     w != .W8 && src.ok val && rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh)

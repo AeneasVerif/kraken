@@ -66,7 +66,7 @@ git diff main... -- bugfinders/KrakenSDMChallenge.lean \
   here.
   - A new arm of `unmapped` is an instruction that exists and is not proved yet.
     Ask whether that is acceptable for now, and whether a follow-up is planned.
-  - A new arm of `noLane` or `noWidth` is a shape with no encoding.
+  - A new arm of `noLane`, `noWidth` or `noOperands` is a shape with no encoding.
     Ask whether it is true that no such instruction exists.
 - **`Coverage.lean`: one label for each constructor** (`opCoverage`, `avxCoverage`).
   A label that goes down (`.proved` to `.partial`, `.tested` or `.unmapped`) is coverage lost, and
@@ -87,7 +87,7 @@ git diff main... -- bugfinders/KrakenSDMChallenge.lean \
 Then check that the prose says the same.
 `GAPS.md` (its index lists every mechanism by which the claim is less than "Kraken equals the
 SDM"), `RATCHET.md` ("Not proved, and why") and `TRUST.md` should agree with the Lean diff.
-A new `unmapped`, `noLane` or `noWidth` arm has one new list item in `GAPS.md`, under "Not mapped".
+A new `unmapped`, `noLane`, `noWidth` or `noOperands` arm has one new list item in `GAPS.md`, under "Not mapped".
 Where prose and Lean differ, the Lean is right and the prose needs fixing.
 
 **New encoder rows.**

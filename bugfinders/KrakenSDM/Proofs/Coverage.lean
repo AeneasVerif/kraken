@@ -47,6 +47,7 @@ public import KrakenSDM.Proofs.Shld
 public import KrakenSDM.Proofs.Unary
 public import KrakenSDM.Proofs.Moffs
 public import KrakenSDM.Proofs.Movx
+public import KrakenSDM.Proofs.Movbe
 public import KrakenSDM.Proofs.Lea
 public import KrakenSDM.Proofs.String
 public import KrakenSDM.Proofs.MaskedMem
@@ -278,6 +279,38 @@ theorem movx32_proved (sx : Bool) (w w' : Width) (dst : Dst w) (src : RegOrMem w
             | exact placeable_of_one_row _ _ fun val => by rw [hrows]; unfold rows32; rw [h]; rfl
             | exact placeable_of_no_rows _ fun val => by rw [hrows]; unfold rows32; rw [h]; rfl
     · cases h
+
+/-- Every `movbe` the encoder accepts, between a register and a memory operand in scope, at 16, 32
+or 64 bits, has `MatchesSDM` and `Placeable`, at either address size. -/
+theorem movbe_proved_aw {aw : Width} (haw : AddrW aw) (w : Width) (dst src : RegOrMem w) (hw : w ≠ .W8)
+    (hshape : isMem dst != isMem src) (hp : Placeable (.regular aw w (.movbe dst src))) :
+    MatchesSDM (.regular aw w (.movbe dst src)) ∧ Placeable (.regular aw w (.movbe dst src)) := by
+  have hwd := Wide.of_ne hw
+  refine ⟨?_, hp⟩
+  rcases dst with d | m <;> rcases src with s | m' <;> simp [isMem] at hshape
+  · obtain ⟨d, rfl⟩ := Reg.eq_low d hwd
+    exact movbe_rm_matches haw w hwd d m'
+  · obtain ⟨s, rfl⟩ := Reg.eq_low s hwd
+    exact movbe_mr_matches haw w hwd m s
+
+/-- Every `movbe` at a 32-bit address size has `MatchesSDM` and `Placeable`: between a register and
+a memory operand in scope there, at 16 bits or more, it has the row at 64 bits with a `67`, and
+otherwise none. -/
+theorem movbe32_proved (w : Width) (dst src : RegOrMem w) :
+    MatchesSDM (.regular .W32 w (.movbe dst src)) ∧ Placeable (.regular .W32 w (.movbe dst src)) := by
+  have hrows : ∀ val, rows (.regular .W32 w (.movbe dst src)) val =
+      rows32 (movbeMem? dst src) (movbeRows w dst src) := fun _ => rfl
+  cases h : memInScope32 (movbeMem? dst src)
+  · exact matches_of_no_rows _ fun val => by rw [hrows]; unfold rows32; rw [h]; rfl
+  by_cases hw : w = .W8
+  · subst hw
+    exact matches_of_no_rows _ fun val => by rw [hrows]; unfold rows32; rw [h]; rfl
+  rcases dst with d | m <;> rcases src with s | m'
+  all_goals first | cases h | skip
+  all_goals
+    refine movbe_proved_aw (.inl rfl) w _ _ hw rfl ?_
+    cases w <;> first | exact absurd rfl hw |
+      exact placeable_of_one_row _ _ fun val => by rw [hrows]; unfold rows32; rw [h]; rfl
 
 /-- Every `lea` at a 32-bit address size has `MatchesSDM` and `Placeable`: with a memory operand in
 scope there (`memInScope32`), at 16, 32 or 64 bits, it has the row at 64 bits with a `67`, and
@@ -1391,6 +1424,7 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
       case not => exact un32_proved .not _ _
       case mov => exact mov32_proved _ _ _
       case movsx => exact movx32_proved true _ _ _ _
+      case movbe => exact movbe32_proved _ _ _
       case movzx => exact movx32_proved false _ _ _ _
       case lea => exact lea32_proved _ _ _
       case cmovcc => exact cmov32_proved _ _ _ _
@@ -1608,6 +1642,15 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
         exact movx_proved false _ _ _ _ (fun e => by subst e; exact absurd h.1 (by decide))
       · exact absurd h Bool.false_ne_true
     case lea => exact lea_proved _ _ _ h
+    case movbe dst src =>
+      have h : (w != .W8 && isMem dst != isMem src && dst.inScope && src.inScope) = true := h
+      simp only [Bool.and_eq_true] at h
+      refine movbe_proved_aw (.inr rfl) w dst src (fun e => by subst e; exact absurd h.1.1.1 (by decide)) h.1.1.2 ?_
+      rcases dst with d | m <;> rcases src with s | m'
+      · exact absurd h.1.1.2 (by simp [isMem])
+      · exact movbe_rm_placeable w d m'
+      · exact movbe_mr_placeable w m s
+      · exact absurd h.1.1.2 (by simp [isMem])
     case movs rep => exact string_proved true rep _
     case stos rep => exact string_proved false rep _
     all_goals first | exact absurd h Bool.false_ne_true | (cases w <;> exact absurd h Bool.false_ne_true)

@@ -1755,6 +1755,14 @@ theorem cmov_rows_ok (cc : CondCode) (w : Width) (dst : Reg w) (src : RegOrMem w
     exact formRow_reg_rm_ok _ _ _ dst src (by rw [cmovForm_encoding]) (by rw [cmovForm_encoding])
       (by rw [cmovForm_encoding]) (by rw [cmovForm_encoding]; rfl)
 
+theorem movbe_rows_ok (w : Width) (dst src : RegOrMem w) : ∀ r ∈ movbeRows w dst src, r.Ok := by
+  intro r hr
+  unfold movbeRows at hr
+  split at hr
+  · exact absurd hr List.not_mem_nil
+  split at hr <;> simp only [List.mem_singleton, List.not_mem_nil] at hr
+  all_goals subst hr; exact formRow_reg_rm_ok _ _ _ _ _ rfl rfl rfl rfl
+
 theorem set_rows_ok (cc : CondCode) (w : Width) (dst : Dst w) : ∀ r ∈ setRows cc w dst, r.Ok := by
   intro r hr
   cases w <;> simp only [setRows, show (Width.W8 != Width.W8) = false from rfl,
@@ -1948,6 +1956,7 @@ theorem rows_ok64_regular (w : Width) (op : Operation w) (val : Val) (hi : op.ve
   case jcc => exact jcc_rows_ok _ _
   case jrcxz => exact jrcxz_rows_ok _
   case mov => exact mov_rows_ok _ _ _ _
+  case movbe => exact movbe_rows_ok _ _ _
   case movsx => exact movx_rows_ok true _ _ _ _
   case movzx => exact movx_rows_ok false _ _ _ _
   case lea => exact lea_rows_ok _ _ _
@@ -2059,6 +2068,7 @@ theorem rows_ok32 (i : Instr) (val : Val) (hi : i.addr64 = false) (hl : i.legacy
     case neg d => exact rows32_ok _ _ (rows_ok64_regular w (.neg d) val rfl)
     case not d => exact rows32_ok _ _ (rows_ok64_regular w (.not d) val rfl)
     case mov dst src => exact rows32_ok _ _ (rows_ok64_regular w (.mov dst src) val rfl)
+    case movbe dst src => exact rows32_ok _ _ (rows_ok64_regular w (.movbe dst src) val rfl)
     case movsx w' dst src => exact rows32_ok _ _ (rows_ok64_regular w (.movsx (w' := w') dst src) val rfl)
     case movzx w' dst src => exact rows32_ok _ _ (rows_ok64_regular w (.movzx (w' := w') dst src) val rfl)
     case lea dst m => exact rows32_ok _ _ (rows_ok64_regular w (.lea dst m) val rfl)

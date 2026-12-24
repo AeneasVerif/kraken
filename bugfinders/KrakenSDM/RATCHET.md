@@ -186,6 +186,9 @@ be deterministic, Kraken keeps the value undefined. It promises no more than the
     Every other lane width is proved.
   - `cbw` and `cwd` (`.proved`, kraken#409) at 8 bits: no encoding (outside `Instr.inScope`;
     GAPS.md, "Not mapped"). 16, 32 and 64 bits are proved.
+  - `movbe` (`.proved`, kraken#429) at 8 bits, and between two registers or two memory operands:
+    no encoding (outside `Instr.inScope`; GAPS.md, "Not mapped"). Loads and stores at 16, 32 and
+    64 bits are proved, at both address sizes.
 - Scope of operands. Every memory operand with a ModRM encoding is in scope (`AddrExpr.inScope`,
   `Encodable.lean`): a base register with or without an index, no base (an absolute address, or an
   index alone, such as `jmp *table(,%rax,8)`), or `rip` (which takes no index), with a

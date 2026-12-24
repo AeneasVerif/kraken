@@ -31,7 +31,7 @@ out: only a register destination has an encoding, and `Instr.inScope` does not l
 def _root_.Kraken.X64.Operation.memOperands {w} : Operation w → List AddrExpr
   | .mov d s | .add d s | .adc d s | .sub d s | .sbb d s | .cmp d s | .test d s | .and d s | .or d s
   | .xor d s | .bt d s | .bts d s | .btr d s | .btc d s => d.mem?.toList ++ s.mem?.toList
-  | .movsx d s | .movzx d s => d.mem?.toList ++ s.mem?.toList
+  | .movsx d s | .movzx d s | .movbe d s => d.mem?.toList ++ s.mem?.toList
   | .push s => s.mem?.toList
   | .pop d | .setcc _ d | .inc d | .dec d | .neg d | .not d | .mul d | .imul1 d | .div d | .idiv d
   | .xchg d _ => d.mem?.toList
@@ -70,6 +70,7 @@ def _root_.Kraken.X64.Operation.mem32? {w} : Operation w → Option AddrExpr
   | .mov d s | .add d s | .adc d s | .sub d s | .sbb d s | .cmp d s | .test d s | .and d s | .or d s
   | .xor d s | .bt d s | .bts d s | .btr d s | .btc d s => memOf? d s
   | .movsx d s | .movzx d s => movxMem? d s
+  | .movbe d s => movbeMem? d s
   | .push s => s.mem?
   | .pop d | .setcc _ d | .inc d | .dec d | .neg d | .not d | .mul d | .imul1 d | .div d | .idiv d
   | .xchg d _ => d.mem?
@@ -138,9 +139,18 @@ that of the result (`16 <= w.bits`, `Kraken/X64/Syntax.lean`): `cbw`, `cwde` and
 AL, AX and EAX, and `cwd`, `cdq` and `cqo` (`99`) widen AX, EAX and RAX into DX, EDX and RDX. No
 instruction widens a nibble or writes 4 bits of DL, and GNU as rejects `cbwb` and `cwdb`. Kraken's
 parser never produces the term; its printer prints it as `cdqe` or `cqo` (`cbwName`, `cwdName`),
-which are the 64-bit instructions. -/
+which are the 64-bit instructions. `movbe` at 8 bits: its forms (`0F 38 F0`, `0F 38 F1`) have
+operand sizes 16, 32 and 64 only, a byte has no bytes to swap, and GNU as rejects `movbeb`. -/
 def _root_.Kraken.X64.Operation.noWidth {w} : Operation w → Bool
-  | .cbw | .cwd => w == .W8
+  | .cbw | .cwd | .movbe .. => w == .W8
+  | _ => false
+
+/-- **No encoding** (GAPS.md, index, "Not mapped"). `movbe` between two registers or two memory
+operands. Its legacy forms only load a register from memory (`0F 38 F0`) or store one to memory
+(`0F 38 F1`), and Kraken leaves both shapes `unimplemented`. GNU as rejects two memory operands;
+it encodes two registers only in APX's EVEX form (opcode map 4), which the spec does not have. -/
+def _root_.Kraken.X64.Operation.noOperands {w} : Operation w → Bool
+  | .movbe d s => isMem d == isMem s
   | _ => false
 
 /-- **No encoding** (GAPS.md, index, "Not mapped"). Lane widths with no instruction: byte lanes of
@@ -205,7 +215,8 @@ def _root_.Kraken.X64.Instr.knownGap : Instr → Bool
   | .regular aw _ op =>
     op.lockedXchg ||                                        -- gap: GAP-3
     op.unmapped ||                                          -- gap: `prefetch`
-    op.noWidth ||                                           -- no encoding: `cbw`, `cwd` at 8 bits
+    op.noWidth ||                                           -- no encoding: `cbw`, `cwd`, `movbe` at 8 bits
+    op.noOperands ||                                        -- no encoding: `movbe` reg-reg, mem-mem
     addrGap op.memOperands op.usesAddrSize op.mem32? aw     -- by address size, above
   | .avx aw w op =>
     op.unmapped ||                                          -- gap: none at present

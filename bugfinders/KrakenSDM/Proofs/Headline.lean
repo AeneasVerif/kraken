@@ -233,6 +233,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       case inc d | dec d | neg d | not d => exact scope_of h
       case mov _ _ => exact scope_of h
       case movsx _ _ _ | movzx _ _ _ => exact scope_of h
+      case movbe => exact scope_of h
       case lea _ _ => exact scope_of h
       case cmovcc _ _ src => exact scope_of h
       case setcc _ dst => exact scope_of h
@@ -297,6 +298,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
     case jmp t | call t =>
       rcases t with c | r | m
       all_goals first | rfl | exact scope_of h
+    case movbe => exact scope_of h
     case movsx w' dst src | movzx w' dst src =>
       rcases dst with d | m
       · show (w != .W8 && src.inScope) = true

@@ -126,7 +126,7 @@ inductive Coverage
 
 /-- Each constructor of Kraken's `Operation`, in declaration order, with its coverage. -/
 def opCoverage : List (Name × Coverage) :=
-  [(`mov, .proved), (`movsx, .proved), (`movzx, .proved),
+  [(`mov, .proved), (`movbe, .proved), (`movsx, .proved), (`movzx, .proved),
    -- kraken#409: `cbw`/`cwde`/`cdqe` (`98`) and `cwd`/`cdq`/`cqo` (`99`), at 16, 32 and 64 bits.
    (`cbw, .proved), (`cwd, .proved),
    (`push, .proved), (`pop, .proved),
@@ -289,6 +289,7 @@ def opProved : (w : Width) → Operation w → Bool
   | _, .nop => true
   | _, .mov dst src => aluShape dst src
   | w, .movsx (.reg _) src | w, .movzx (.reg _) src => w != .W8 && src.inScope
+  | w, .movbe dst src => w != .W8 && isMem dst != isMem src && dst.inScope && src.inScope
   | w, .lea _ m => w != .W8 && m.inScope
   | _, .movs _ | _, .stos _ => true
   | _, .shl _ _ | _, .shr _ _ | _, .sar _ _ | _, .rol _ _ | _, .ror _ _ | _, .rcl _ _ | _, .rcr _ _ => true
@@ -546,6 +547,8 @@ none (an absolute address, or an index alone), with or without an index, or `rip
 - `movsx` and `movzx` into a register at 16, 32 and 64 bits, from a register or a memory operand
   in scope; from memory also at a 32-bit address size (`67`), every operand `AddrExpr.inScope32`
   admits;
+- `movbe` at 16, 32 and 64 bits, from a memory operand in scope into a register and from a register
+  into one; also at a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
 - `lea` at 16, 32 and 64 bits, every memory operand in scope; also at a 32-bit address size (`67`),
   every operand `AddrExpr.inScope32` admits;
 - `movs` and `stos` at every width, with and without `rep`, at a 64-bit address size; without
@@ -643,6 +646,7 @@ def _root_.Kraken.X64.Instr.proved : Instr → Bool
   | .regular .W32 _ (.not d) => memInScope32 d.mem?
   | .regular .W32 _ (.mov dst src) => memInScope32 (memOf? dst src)
   | .regular .W32 _ (.movsx dst src) | .regular .W32 _ (.movzx dst src) => memInScope32 (movxMem? dst src)
+  | .regular .W32 w (.movbe dst src) => w != .W8 && memInScope32 (movbeMem? dst src)
   | .regular .W32 _ (.lea _ m) => memInScope32 (some m)
   | .regular .W32 _ (.cmovcc _ _ src) => memInScope32 src.mem?
   | .regular .W32 _ (.setcc _ dst) => memInScope32 dst.mem?
@@ -737,7 +741,7 @@ def provedWitnesses : List Instr :=
   [q (.mov (.reg a) r), q (.movsx (.reg a) (RegOrMem.reg (Reg.low .rbx .W8))),
    q (.movzx (.reg a) (RegOrMem.reg (Reg.low .rbx .W8))), q (.push r), q (.pop (.reg a)),
    .regular .W64 .W8 (.setcc .z (.reg (.low .rax .W8))), q (.cmovcc .z a (.reg b)),
-   q (.movs false), q (.stos false), q (.lea a m),
+   q (.movs false), q (.stos false), q (.lea a m), q (.movbe (.reg a) (.mem m)),
    q (.add (.reg a) r), q (.adc (.reg a) r), q (.adcx a (.reg b)), q (.adox a (.reg b)),
    q (.inc (.reg a)), q (.dec (.reg a)), q (.neg (.reg a)), q (.sub (.reg a) r), q (.sbb (.reg a) r),
    q (.cmp (.reg a) r), q (.mul (.reg b)), q (.mulx a b (.reg c)), q (.imul1 (.reg b)),

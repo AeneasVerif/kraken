@@ -577,7 +577,7 @@ where
         return .avx (← rndAwSse op) .W256 op
     | 4 =>
       let w ← rndWidth
-      match ← (rnd 10 : R Nat) with
+      match ← (rnd 11 : R Nat) with
       | 0 | 1 =>
         if (← (rnd 2 : R Nat)) == 0 then
           -- Between the accumulator and an absolute address: the `moffs` forms (`A0`-`A3`).
@@ -614,6 +614,14 @@ where
         -- chooses the sign bit).
         let w ← pickR #[Width.W16, .W32, .W64]
         return .regular .W64 w (if (← rndBool) then .cbw else .cwd)
+      | 9 =>
+        -- `movbe` between a register and memory, either way; a quarter of the time between two
+        -- registers, which has no encoding.
+        let r : RegOrMem w := .reg (← rndReg w)
+        let m : RegOrMem w ←
+          if (← (rnd 4 : R Nat)) == 0 then pure (.reg (← rndReg w)) else pure (.mem (← rndAddr))
+        let aw ← rndAw m
+        return .regular aw w (if (← rndBool) then .movbe r m else .movbe m r)
       | _ => return .regular .W64 w .std
     | 5 =>
       -- Stack operations and near branches; widths an assembler rejects are generated too.
@@ -973,6 +981,7 @@ def AddrExpr.ofInstr : Instr → Option AddrExpr
   | .avx _ _ (.sha256rnds2 _ (.mem m)) => some m
   | .regular _ _ (.mov (.mem m) _) | .regular _ _ (.mov _ (.regOrMem (.mem m)))
   | .regular _ _ (.movsx _ (.mem m)) | .regular _ _ (.movzx _ (.mem m)) | .regular _ _ (.lea _ m)
+  | .regular _ _ (.movbe (.mem m) _) | .regular _ _ (.movbe _ (.mem m))
   | .regular _ _ (.cmovcc _ _ (.mem m)) | .regular _ _ (.setcc _ (.mem m)) => some m
   | .regular _ _ (.tzcnt _ (.mem m)) | .regular _ _ (.lzcnt _ (.mem m)) | .regular _ _ (.popcnt _ (.mem m))
   | .regular _ _ (.bsf _ (.mem m)) | .regular _ _ (.bsr _ (.mem m)) | .regular _ _ (.btc (.mem m) _) | .regular _ _ (.xchg (.mem m) _) => some m
@@ -1647,6 +1656,7 @@ def withSymbols (sl : Slots) (i : Instr) : Instr :=
   | .avx aw w (.sha256rnds2 d (.mem a)) => .avx aw w (.sha256rnds2 d (.mem (addr a)))
   | .regular aw w (.mov d s) =>
     .regular aw w (.mov (rm d) (match s with | .imm c => .imm (f c) | .regOrMem r => .regOrMem (rm r)))
+  | .regular aw w (.movbe d s) => .regular aw w (.movbe (rm d) (rm s))
   | .regular aw w (.movsx d s) => .regular aw w (.movsx d (rm s))
   | .regular aw w (.movzx d s) => .regular aw w (.movzx d (rm s))
   | .regular aw w (.lea d a) => .regular aw w (.lea d (addr a))
