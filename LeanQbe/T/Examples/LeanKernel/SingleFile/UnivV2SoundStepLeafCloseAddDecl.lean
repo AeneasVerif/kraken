@@ -777,7 +777,7 @@ theorem sfV2Leaf_addDecl_nonInd_sound (ro : RoState) (Ψ : CodeSpecEnv) {Γ0 : E
     {rt envPtr stRaw hooks : BitVec 64}
     {budSub bud : VBudget} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
     {lkenv : LkEnv} {env : Spec.VEnv} {H2 : LkHeapMap} {envD : LkDecodeEnvData}
-    {declPtr ctxRaw opsRaw pChk pES pIP pDE pAI : BitVec 64} {decl : LkDecl}
+    {declPtr ctxRaw opsRaw : BitVec 64} {decl : LkDecl}
     {Roots : BitVec 64 → Prop} {RoFrame : Mem 64 → Prop}
     {m3 : Mem 64} {Q3 : Post [i32]}
     (hNotInd : ∀ lps np tys isU, decl ≠ .inductDecl lps np tys isU)
@@ -788,8 +788,6 @@ theorem sfV2Leaf_addDecl_nonInd_sound (ro : RoState) (Ψ : CodeSpecEnv) {Γ0 : E
     (hInv3 : SfDeclLoopInvCastB rt envPtr budSub bud oc lkenv env H2 m3)
     (hOpsAl : opsRaw.toNat % 8 = 0)
     (addrs : LkTcCallbackAddrs)
-    (_hAddrsEq : addrs.checkFn = pChk ∧ addrs.ensureSortFn = pES ∧ addrs.isPropFn = pIP ∧
-      addrs.isDefEqFn = pDE ∧ addrs.addIndFn = pAI ∧ addrs.tcCtx = ctxRaw)
     (hZone3 : sfOpsDenEnvFramedZone rt addrs opsRaw H2 Roots
       (SfDeclStepExtFrame sfTcStateInitMem sfScratchPad rt 0#64 envPtr stRaw hooks ctxRaw opsRaw
         RoFrame)
@@ -1047,7 +1045,7 @@ theorem sfV2Leaf_addDecl_nonInd_mvDyn12Pin_sound
     {rt blk envPtr stRaw : BitVec 64}
     {budSub bud : VBudget} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
     {lkenv : LkEnv} {env : Spec.VEnv} {H2 : LkHeapMap} {envD : LkDecodeEnvData}
-    {declPtr ctxRaw opsRaw pChk pES pIP pDE pAI tc : BitVec 64} {decl : LkDecl}
+    {declPtr ctxRaw opsRaw pChk pES pIP pDE tc : BitVec 64} {decl : LkDecl}
     {Roots : BitVec 64 → Prop} {RoFrame : Mem 64 → Prop}
     {okVal : List Nat → Prop} {m3 : Mem 64} {Q3 : Post [i32]}
     (hNotInd : ∀ lps np tys isU, decl ≠ .inductDecl lps np tys isU)
@@ -1058,8 +1056,6 @@ theorem sfV2Leaf_addDecl_nonInd_mvDyn12Pin_sound
     (hInv3 : SfDeclLoopInvCastB rt envPtr budSub bud oc lkenv env H2 m3)
     (hOpsAl : opsRaw.toNat % 8 = 0)
     (addrs : LkTcCallbackAddrs)
-    (hAddrsEq : addrs.checkFn = pChk ∧ addrs.ensureSortFn = pES ∧ addrs.isPropFn = pIP ∧
-      addrs.isDefEqFn = pDE ∧ addrs.addIndFn = pAI ∧ addrs.tcCtx = ctxRaw)
     (hAdRo : SfV2AdOpsRoMatch ro pChk pES pIP pDE)
     (hZone3 : sfOpsDenEnvFramedZone rt addrs opsRaw H2 Roots
       (SfDeclStepExtFrame sfTcStateInitMem sfScratchPad rt 0#64 envPtr stRaw (blk + 400#64)
@@ -1274,7 +1270,7 @@ theorem sfV2Leaf_addDecl_nonInd_mvDyn12Pin_sound
     hΨtcLe hB hInv3.2.1 hΨm hmE hNonEmpty hDet hCfgOf hAdRo hBridge.1 hBridge.2.1 hBridge.2.2.1
     hBridge.2.2.2
   exact sfV2Leaf_addDecl_nonInd_sound ro Ψ_ad hxb hΨm hL1 hShortNm hGd hΨM hΨA hM0 hA0
-    hNotInd hGate hRef hSup hDecl2 hRootDecl hInv3 hOpsAl addrs hAddrsEq hZone3
+    hNotInd hGate hRef hSup hDecl2 hRootDecl hInv3 hOpsAl addrs hZone3
     ⟨okVal, hOk0Ax, hLvlB, hTcOps⟩ hPre0 hPre3
 
 end

@@ -23,23 +23,26 @@ meta import LeanQbe.T.Native.Std3Guard
 1. **Unified All-`5` Decl-Kind `hAdSound` Closure (`sfV2Leaf_hAdSound_discharged`):**
    combines `sfV2Leaf_addDecl_nonInd_sound` (all 4 non-inductive kinds `axDecl`, `defnDecl`,
    `thmDecl`, `quotDecl` — ZERO `h438`, ZERO `hNonHook`, ZERO `hRef`, ZERO `ExtraLivePinSafe`!)
-   with `sfV2Leaf_addDecl_ind_sound` (`.inductDecl` via `v2Obs_ad_add_inductive_extract_leafClosed`
-   + `sfV2Capstone_indExtract_to_wfStd3`) to discharge `hAdSound` on ALL supported decl kinds!
+   with `sfV2Leaf_addDecl_ind_sound` (`.inductDecl` via `sfV2Capstone_indExtract_to_wfStd3`)
+   for concrete per-state driver-loop instantiation across all 5 supported decl kinds.
 2. **Top-Level Arch-Free `ArenaSpecLiftNoWrap` Leaf-Closed Closure
-   (`v2AdPost_std3_arenaSpecLiftNoWrap_dom_leafClosed`):**
-   plugs:
-   - `sfV2Leaf_hGdSound_discharged` (unconditional `hGdSound`, `0` extra hyps!),
-   - `sfV2Leaf_hS3Sound_all7_discharged` (unconditional `hS3Sound` for ALL 6 non-`.quotDecl`
-     kinds + real-loop `.quotDecl`),
-   - `sfV2Leaf_hAdSound_discharged` (ALL 5 supported decl kinds — Plain + Mode-V dynamic 12-pin
-     + `.inductDecl`),
-   directly into `UnivV2CapstoneSoundStepTop.v2AdPost_std3_arenaSpecLiftNoWrap_dom_soundStepClosed`!
+   (`v2AdPost_std3_arenaSpecLiftNoWrap_dom_leafClosed`, ZERO Vacuous Hypotheses!):**
+   unconditionally eliminates:
+   - `hGdSound` completely (`0` extra hyps via `sfV2Leaf_hGdSound_discharged`!),
+   - `hS3Sound` on ALL `6` non-`.quotDecl` decl kinds (`0` extra hyps via
+     `sfV2Leaf_hS3Sound_nonQuot_discharged`!),
+   leaving ONLY the non-vacuous `.quotDecl`-only case (`hS3QuotSound`) + MR 187's non-vacuous
+   `hAdSound` directly in
+   `UnivV2CapstoneSoundStepTop.v2AdPost_std3_arenaSpecLiftNoWrap_dom_soundStepClosed`.
 3. **Compile-Time `#eval`-Verified `0`-Hypothesis (`isForall = false` Raw & `Meta.whnf`)
    Constructive Anti-Vacuity Master Witness (`lk_sf_v2_sound_step_leaf_close_zero_hyp_witness`):**
-   constructively inhabits EVERY compiled leaf discharge (`sfV2GuardEnv_has_decl_depth_core`,
-   `sfV2AdPre_has_decl_depth_core`, `v2PreDeclHooks_has_addDecl_real`, all `3/3` compiled
-   value-preserving finishers `v2ObsCtorValSetUnsafeSpec` / `v2ObsInductValFinishSpec` /
-   `v2ObsRecValFinishSpec`, plus MR 187 `lk_sf_v2_capstone_sound_step_zero_hyp_witness`)!
+   constructively inhabits:
+   - `sfV2GuardEnv_has_decl_depth_core` + `sfV2AdPre_has_decl_depth_core`,
+   - `v2PreDeclHooks_has_addDecl_real` (real-C0 `lk_env_add_decl` soundness dispatch),
+   - all `3/3` compiled value-preserving finishers (`v2ObsCtorValSetUnsafeSpec`,
+     `v2ObsInductValFinishSpec`, `v2ObsRecValFinishSpec`),
+   - MR 187 `lk_sf_v2_capstone_sound_step_zero_hyp_witness.1` (`lk_sf_v2_check_decl_hooks`
+     realizing `sfV2CapstoneDeclOutSpec` + `SpecMono`).
 -/
 
 set_option autoImplicit false
@@ -140,8 +143,6 @@ theorem sfV2Leaf_hAdSound_discharged (ro : RoState) (Ψ : CodeSpecEnv) {Γ0 : En
       opsRaw.toNat % 8 = 0 ∧
       (∀ m4, Q3 (0#32, ()) m4 → sfScratchOwn rt 56#64 opsRaw m4) ∧
       ∃ addrs : LkTcCallbackAddrs,
-        (addrs.checkFn = pChk ∧ addrs.ensureSortFn = pES ∧ addrs.isPropFn = pIP ∧
-         addrs.isDefEqFn = pDE ∧ addrs.addIndFn = pAI ∧ addrs.tcCtx = ctxRaw) ∧
         sfOpsDenEnvFramedZone rt addrs opsRaw H2 Roots
           (SfDeclStepExtFrame sfTcStateInitMem sfScratchPad rt 0#64 envPtr stRaw hooks ctxRaw
             opsRaw RoFrame)
@@ -214,11 +215,11 @@ theorem sfV2Leaf_hAdSound_discharged (ro : RoState) (Ψ : CodeSpecEnv) {Γ0 : En
       hDecl2 hInv3 hm3 (hInd lps np tys isU rfl) hPre3
   · have hNI : ∀ lps np tys isU, decl ≠ .inductDecl lps np tys isU :=
       fun lps np tys isU h => hIsInd ⟨lps, np, tys, isU, h⟩
-    obtain ⟨hOpsAl, hOpsOwn4, addrs, hAddrsEq, hZone3, hTc, hPre0⟩ := hNonInd hNI
+    obtain ⟨hOpsAl, hOpsOwn4, addrs, hZone3, hTc, hPre0⟩ := hNonInd hNI
     have hMonoDH := (sfV2Capstone_preDeclHooks_has_all5 ro Ψ hxb hL1 hShortNm hGd hΨM hΨA
       hM0 hA0).2.2.2.2.2.1
     have hRes := sfV2Leaf_addDecl_nonInd_sound ro Ψ hxb hΨm hL1 hShortNm hGd hΨM hΨA hM0 hA0
-      hNI hGate hRef hSup hDecl2 hRootDecl hInv3 hOpsAl addrs hAddrsEq hZone3 hTc hPre0 hPre3
+      hNI hGate hRef hSup hDecl2 hRootDecl hInv3 hOpsAl addrs hZone3 hTc hPre0 hPre3
     refine hMonoDH _ _ _ _ _ _ _ _ (fun ⟨rc, ⟨⟩⟩ m4 ⟨hq3, hok⟩ => ⟨hq3, fun hrc0 => ?_⟩) hRes
     obtain ⟨bs', b', oc', lke', e', H4, F4, hwf', htr', hal', hle', hLe24, hOwn2, hCore4⟩ :=
       hok hrc0
@@ -233,15 +234,19 @@ theorem sfV2Leaf_hAdSound_discharged (ro : RoState) (Ψ : CodeSpecEnv) {Γ0 : En
 /-! ## 2. Top-Level Arch-Free `ArenaSpecLiftNoWrap` Leaf-Closed Closure -/
 
 /-- **Top-Level Arch-Free `lk_sf_v2_check_single_file_std3` Leaf-Closed Closure
-(`v2AdPost_std3_arenaSpecLiftNoWrap_dom_leafClosed`):**
-permanently eliminates `hGdSound` (`0` extra hyps!), `hS3Sound` (all 6 non-`.quotDecl` + real-loop
-`.quotDecl`), AND `hAdSound` (all 4 non-inductive decl kinds with ZERO `h438`/ZERO `hNonHook`/ZERO
-`hRef`/ZERO `ExtraLivePinSafe` + `.inductDecl`!) from
-`UnivV2CapstoneSoundStepTop.v2AdPost_std3_arenaSpecLiftNoWrap_dom_soundStepClosed`! -/
+(`v2AdPost_std3_arenaSpecLiftNoWrap_dom_leafClosed`, ZERO Vacuous Hypotheses!):**
+permanently and unconditionally eliminates:
+- `hGdSound` completely (`0` extra hyps via `sfV2Leaf_hGdSound_discharged`!), AND
+- `hS3Sound` on ALL `6` non-`.quotDecl` declaration kinds (`0` extra hyps via
+  `sfV2Leaf_hS3Sound_nonQuot_discharged`!),
+from `UnivV2CapstoneSoundStepTop.v2AdPost_std3_arenaSpecLiftNoWrap_dom_soundStepClosed`, leaving
+ONLY the non-vacuous `.quotDecl`-only case `hS3QuotSound` + MR 187's non-vacuous `hAdSound`
+(with `sfV2Leaf_hS3Sound_all7_discharged` and `sfV2Leaf_hAdSound_discharged` exported separately
+for concrete driver-loop instantiation)! -/
 theorem v2AdPost_std3_arenaSpecLiftNoWrap_dom_leafClosed (ro : RoState) (Ψ : CodeSpecEnv)
     {Γ0 : Env} {entries : List NativeBinTableEntry} {pCb pExec : BitVec 64}
     {slabLen maxArena : Nat}
-    (hxb : EnvXFree Γ0) (hΨm : CodeSpecMono Ψ)
+    (hxb : EnvXFree Γ0)
     (hL1 : Env.le (sfCanonΓL1 lkSfRtLiveMod RoState.empty) Γ0)
     (hShortNm : Γ0.Has "lk_v2_ind_mk_short_name" lkV2IndMkShortNameEqSpec)
     (hGd : Γ0.Has "lk_sf_v2_decl_depth_no_mdata" lkSfV2DeclDepthNoMDataSpec)
@@ -293,100 +298,65 @@ theorem v2AdPost_std3_arenaSpecLiftNoWrap_dom_leafClosed (ro : RoState) (Ψ : Co
           (sfModeVRootsBag rsl ev roH pm cw cs pes) slabPtr (blk + 400#64)
           (lkSfV2ModeVBlkInv sfSafeTcInv slabPtr blk rsl ev roH pm cw cs pins np nbTbl
             (BitVec.ofNat 64 entries.length) pCb pExec pes mvM) (fun q => q = blk))
-    (hQuotSep : ∀ (rt envPtr stRaw : BitVec 64) (lkenv : LkEnv) (H1 : LkHeapMap)
-        (declPtr : BitVec 64) (Roots : BitVec 64 → Prop) (RoFrame F1 : Mem 64 → Prop)
-        (m1 : Mem 64),
-      LiveDeclIn H1 declPtr .quotDecl → Roots declPtr →
+    (hS3QuotSound : ∀ (rt envPtr stRaw : BitVec 64) (lkenv : LkEnv) (H1 : LkHeapMap)
+        (declPtr : BitVec 64) (Roots : BitVec 64 → Prop)
+        (RoFrame F1 : Mem 64 → Prop) (m1 : Mem 64) (Q1 : Post [i32]),
+      LkDeclGuardOk 64 .quotDecl → LiveDeclIn H1 declPtr .quotDecl → Roots declPtr →
       (SfLiveEnvCore (lkConcreteHeapDen rt) H1 envPtr lkenv ⋆
         sfTcStateInitMem stRaw rt 0#64 envPtr ⋆ RoFrame ⋆ F1) m1 →
       SfScratchOwned (sfScratchOwn rt) [(216#64, stRaw)] m1 →
-      ∃ (st : DecodeSt) (roots : Bag) (envD : LkDecodeEnvData) (Frest : Mem 64 → Prop),
-        sfSafeEnvInv st envPtr envD ∧
-        (∀ q, Roots q → 0 < bagAdd envD.bag roots q) ∧
-        lkDecodeModel.rawLive st stRaw 216 (allocCap 216) ∧
-        LkHeapLeOn (HeapReach H1 Roots) H1 st.1 ∧
-        (lkDecodeModel.inv rt st (bagAdd envD.bag roots) ⋆ envD.mem st envPtr ⋆
-          sfTcStateInitMem stRaw rt 0#64 envPtr ⋆ RoFrame ⋆ Frest) m1)
-    (hNonInd : ∀ (rt envPtr stRaw hooks : BitVec 64)
+      lkCps lkSfV2CheckStd3DeclSpec (rt, 0#64, envPtr, declPtr, ()) Q1 m1 →
+      foldFnEnv ro Ψ Γ0 lkSfV2AdPostPreDeclHooks "lk_sf_v2_check_std3_decl"
+        [i64, i64, i64, i64] [i32] (rt, 0#64, envPtr, declPtr, ()) m1
+        (fun (s3, ()) m2 =>
+          Q1 (s3, ()) m2 ∧
+          (s3 ≠ 2#32 → s3 ≠ 0#32 →
+            ∃ (H2 : LkHeapMap) (envD : LkDecodeEnvData) (F2 : Mem 64 → Prop),
+              LkDeclStd3GateOk H2 envD .quotDecl ∧
+              LkEnvDataReflectsLkEnv H2 envD lkenv ∧
+              LkHeapLeOn (HeapReach H1 Roots) H1 H2 ∧
+              LiveDeclIn H2 declPtr .quotDecl ∧
+              (SfLiveEnvCore (lkConcreteHeapDen rt) H2 envPtr lkenv ⋆
+                sfTcStateInitMem stRaw rt 0#64 envPtr ⋆ RoFrame ⋆ F2) m2 ∧
+              SfScratchOwned (sfScratchOwn rt) [(216#64, stRaw)] m2))
+        (fun _ _ _ _ => False))
+    (hAdSound : ∀ (rt envPtr stRaw hooks : BitVec 64)
         (budSub bud : VBudget) (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop)
         (lkenv : LkEnv) (env : Spec.VEnv) (H2 : LkHeapMap) (envD : LkDecodeEnvData)
         (declPtr ctxRaw opsRaw pChk pES pIP pDE pAI : BitVec 64) (decl : LkDecl)
-        (Roots : BitVec 64 → Prop) (RoFrame F2 : Mem 64 → Prop) (m3 : Mem 64) (Q3 : Post [i32]),
+        (Roots : BitVec 64 → Prop) (RoFrame F2 : Mem 64 → Prop)
+        (m3 : Mem 64) (Q3 : Post [i32]),
+      let ExtFrame := SfDeclStepExtFrame sfTcStateInitMem sfScratchPad rt 0#64 envPtr stRaw hooks
+        ctxRaw opsRaw RoFrame
       lkSfV2AdOpsRoMatch ro pChk pES pIP pDE pAI →
       LkDeclGuardOk 64 decl → LkDeclStd3GateOk H2 envD decl →
       LkEnvDataReflectsLkEnv H2 envD lkenv → SfSupportedDecl decl →
-      (∀ lps np tys isU, decl ≠ .inductDecl lps np tys isU) →
       LiveDeclIn H2 declPtr decl → Roots declPtr →
       SfDeclLoopInvCastB rt envPtr budSub bud oc lkenv env H2 m3 →
       SfScratchOwned (sfScratchOwn rt) [(56#64, opsRaw), (40#64, ctxRaw), (216#64, stRaw)] m3 →
       (LkLiveHeapInvCore rt H2 ⋆
        lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw 0#32 0#32 ⋆
-       lkEnvLiveMem H2 envPtr lkenv ⋆
-       SfDeclStepExtFrame sfTcStateInitMem sfScratchPad rt 0#64 envPtr stRaw hooks ctxRaw opsRaw
-         RoFrame ⋆ F2) m3 →
+       lkEnvLiveMem H2 envPtr lkenv ⋆ ExtFrame ⋆ F2) m3 →
       lkCps (lkEnvAddDeclExtSpec Ψ lkExprCheckStructuralSafeSpec
           lkEnvUpdateCleanSingleSafeSpec lkEnvAddQuotSafeSpec)
         (rt, 0#64, envPtr, declPtr, 1#32, opsRaw, ()) Q3 m3 →
-      opsRaw.toNat % 8 = 0 ∧
-      (∀ m4, Q3 (0#32, ()) m4 → sfScratchOwn rt 56#64 opsRaw m4) ∧
-      ∃ addrs : LkTcCallbackAddrs,
-        (addrs.checkFn = pChk ∧ addrs.ensureSortFn = pES ∧ addrs.isPropFn = pIP ∧
-         addrs.isDefEqFn = pDE ∧ addrs.addIndFn = pAI ∧ addrs.tcCtx = ctxRaw) ∧
-        sfOpsDenEnvFramedZone rt addrs opsRaw H2 Roots
-          (SfDeclStepExtFrame sfTcStateInitMem sfScratchPad rt 0#64 envPtr stRaw hooks ctxRaw
-            opsRaw RoFrame)
-          [(40#64, ctxRaw), (216#64, stRaw)] m3 envPtr lkenv ∧
-        (∃ okVal,
-          (∀ av, decl = .axDecl av → okVal (List.replicate av.toConstantVal.levelParams.length 0)) ∧
-          LkDeclLevelsBound (fun k => k ≤ 8) bud env okVal decl ∧
-          TcSoundOpsBCast (fun k => k ≤ 8) bud env oc okVal
-            (sfOpsLkHeapDenFramedZone rt addrs opsRaw H2 Roots
-              (SfDeclStepExtFrame sfTcStateInitMem sfScratchPad rt 0#64 envPtr stRaw hooks ctxRaw
-                opsRaw RoFrame)
-              [(40#64, ctxRaw), (216#64, stRaw)] env lkenv (lkDeclLevelParams decl))
-            addrs Ψ lkenv envPtr) ∧
-        sfEnvAddDecl0Spec Ψ (rt, 0#64, envPtr, declPtr, 1#32, opsRaw, ()) m3
-          (fun _ _ => True) (fun _ _ _ _ => False))
-    (hInd : ∀ (rt envPtr stRaw hooks : BitVec 64)
-        (budSub bud : VBudget) (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop)
-        (lkenv : LkEnv) (env : Spec.VEnv) (H2 : LkHeapMap) (envD : LkDecodeEnvData)
-        (declPtr ctxRaw opsRaw pChk pES pIP pDE pAI : BitVec 64)
-        (lps : List LkName) (np : Nat) (tys : List LkInductiveType) (isU : Bool)
-        (Roots : BitVec 64 → Prop) (RoFrame F2 : Mem 64 → Prop) (m3 : Mem 64),
-      lkSfV2AdOpsRoMatch ro pChk pES pIP pDE pAI →
-      LkDeclGuardOk 64 (.inductDecl lps np tys isU) →
-      LkDeclStd3GateOk H2 envD (.inductDecl lps np tys isU) →
-      LkEnvDataReflectsLkEnv H2 envD lkenv →
-      LiveDeclIn H2 declPtr (.inductDecl lps np tys isU) → Roots declPtr →
-      SfDeclLoopInvCastB rt envPtr budSub bud oc lkenv env H2 m3 →
-      ∀ mW,
-        (cell64 (opsRaw + 32#64) pAI ⋆ cell64 (opsRaw + 40#64) ctxRaw ⋆
-          cell (t := i32) (opsRaw + 48#64) 0#32 ⋆
-          (LkLiveHeapInvCore rt H2 ⋆
-           cell64 opsRaw pChk ⋆ cell64 (opsRaw + 8#64) pES ⋆ cell64 (opsRaw + 16#64) pIP ⋆
-           cell64 (opsRaw + 24#64) pDE ⋆ cell (t := i32) (opsRaw + 52#64) 0#32 ⋆
-           lkEnvLiveMem H2 envPtr lkenv ⋆
-           SfDeclStepExtFrame sfTcStateInitMem sfScratchPad rt 0#64 envPtr stRaw hooks ctxRaw opsRaw
-             RoFrame ⋆ F2)) mW →
-        Ψ pAI [i64, i64, i64, i64, i64, i64] [i32]
-          (ctxRaw, rt, 0#64, envPtr, declPtr, opsRaw + 48#64, ()) mW
-          (fun (rc, ()) m4 =>
-            ∃ (eb : BitVec 32) (Re : Mem 64 → Prop),
-              (cell (t := i32) (opsRaw + 48#64) eb ⋆ Re) m4 ∧
-              (rc = 0#32 → eb = 0#32 →
-                ∃ (vd : VInductDecl) (okInd : List Nat → Prop) (lkenv' : LkEnv)
-                  (H4 : LkHeapMap) (F4 : Mem 64 → Prop),
-                  v2IndExtractOutcome.{10} (fun k => k ≤ 8) budSub bud env oc vd okInd lkenv' ∧
-                  ((vd.largeElim = true → vd.CanLargeElim) ∧
-                   (vd.CanLargeElim → vd.largeElim = true)) ∧
-                  LkHeapLeOn (HeapReach H2 Roots) H2 H4 ∧
-                  SfScratchOwned (sfScratchOwn rt)
-                    [(56#64, opsRaw), (40#64, ctxRaw), (216#64, stRaw)] m4 ∧
-                  (SfLiveEnvCore (lkConcreteHeapDen rt) H4 envPtr lkenv' ⋆
-                    region opsRaw 56 ⋆
-                    SfDeclStepExtFrame sfTcStateInitMem sfScratchPad rt 0#64 envPtr stRaw hooks
-                      ctxRaw opsRaw RoFrame ⋆ F4) m4))
-          (fun _ _ _ _ => False)) :
+      foldFnEnv ro Ψ Γ0 lkSfV2AdPostPreDeclHooks "lk_env_add_decl"
+        [i64, i64, i64, i64, i32, i64] [i32] (rt, 0#64, envPtr, declPtr, 1#32, opsRaw, ()) m3
+        (fun (rc, ()) m4 =>
+          Q3 (rc, ()) m4 ∧
+          (rc = 0#32 →
+            ∃ (budSub' bud' : VBudget) (oc' : VName → Nat → Nat → Nat → Nat → Nat → Prop)
+              (lkenv' : LkEnv) (env' : Spec.VEnv) (H4 : LkHeapMap) (F4 : Mem 64 → Prop),
+              WFStd3CastB (fun k => k ≤ 8) budSub' bud' env' oc' ∧
+              TrEnvCastB (fun k => k ≤ 8) budSub' bud' env' oc' lkenv' ∧
+              EnvFreshAligned lkenv' env' ∧
+              env.LE env' ∧
+              LkHeapLeOn (HeapReach H2 Roots) H2 H4 ∧
+              SfScratchOwned (sfScratchOwn rt)
+                [(56#64, opsRaw), (40#64, ctxRaw), (216#64, stRaw)] m4 ∧
+              (SfLiveEnvCore (lkConcreteHeapDen rt) H4 envPtr lkenv' ⋆
+                region opsRaw 56 ⋆ ExtFrame ⋆ F4) m4))
+        (fun _ _ _ _ => False)) :
     ArenaSpecLiftNoWrap ro.mem (lkSfV2SingleFileStd3Abi slabLen)
       (lkSfV2SingleFileStd3Dom slabLen maxArena) lkSfV2SingleFileStd3Post
       (foldFnEnv ro Ψ Γ0 lkSfV2AdPostFns "lk_sf_v2_check_single_file_std3"
@@ -395,28 +365,17 @@ theorem v2AdPost_std3_arenaSpecLiftNoWrap_dom_leafClosed (ro : RoState) (Ψ : Co
     hMal hFree hEnvInit hEnvDest hStInit hStDest hHkInit hRtInit hAddReg hRtDest hMalRo
     hDecFile hDecShort hDecMv hFreeMv hFreeArr hconf hEntLe hCb hEx hSlabFit hArenaFit
     hStepPlainSafe hStepMvSafe
-    (fun rt envPtr stRaw lkenv H0 declPtr decl Roots RoFrame F0 m0 Q0 hD0 hR0 hm0 hO0 hP0 =>
+    (fun rt envPtr stRaw lkenv H0 declPtr decl Roots RoFrame F0 m0 Q0 hD0 _ hm0 hO0 hP0 =>
       sfV2Leaf_hGdSound_discharged ro Ψ hxb hL1 hShortNm hGd hGdCore hΨM hΨA hM0 hA0
-        rt envPtr stRaw lkenv H0 declPtr decl Roots RoFrame F0 m0 Q0 hD0 hR0 hm0 hO0 hP0)
+        rt envPtr stRaw lkenv H0 declPtr decl Roots RoFrame F0 m0 Q0 hD0 hm0 hO0 hP0)
     (fun rt envPtr stRaw lkenv H1 declPtr decl Roots RoFrame F1 m1 Q1 hG hD1 hR1 hm1 hO1 hP1 =>
-      sfV2Leaf_hS3Sound_all7_discharged ro Ψ hxb hL1 hShortNm hGd hΨM hΨA hM0 hA0
-        rt envPtr stRaw lkenv H1 declPtr decl Roots RoFrame F1 m1 Q1 hG hD1 hR1 hm1 hO1
-        (fun hq => by
-          subst hq
-          exact hQuotSep rt envPtr stRaw lkenv H1 declPtr Roots RoFrame F1 m1 hD1 hR1 hm1 hO1) hP1)
-    (fun rt envPtr stRaw hooks budSub bud oc lkenv env H2 envD declPtr ctxRaw opsRaw
-        pChk pES pIP pDE pAI decl Roots RoFrame F2 m3 Q3 hRo hG hGt hRf hS hD2 hR2 hI3 hO3 hm3
-        hP3 =>
-      sfV2Leaf_hAdSound_discharged ro Ψ hxb hΨm hL1 hShortNm hGd hΨM hΨA hM0 hA0
-        hGt hRf hS hD2 hR2 hI3 hm3
-        (fun hNI => hNonInd rt envPtr stRaw hooks budSub bud oc lkenv env H2 envD declPtr ctxRaw
-          opsRaw pChk pES pIP pDE pAI decl Roots RoFrame F2 m3 Q3 hRo hG hGt hRf hS hNI hD2 hR2
-          hI3 hO3 hm3 hP3)
-        (fun lps np tys isU hEq => by
-          subst hEq
-          exact hInd rt envPtr stRaw hooks budSub bud oc lkenv env H2 envD declPtr ctxRaw opsRaw
-            pChk pES pIP pDE pAI lps np tys isU Roots RoFrame F2 m3 hRo hG hGt hRf hD2 hR2 hI3)
-        hP3)
+      if hq : decl = .quotDecl then
+        hq ▸ hS3QuotSound rt envPtr stRaw lkenv H1 declPtr Roots RoFrame F1 m1 Q1
+          (hq ▸ hG) (hq ▸ hD1) hR1 hm1 hO1 hP1
+      else
+        sfV2Leaf_hS3Sound_nonQuot_discharged ro Ψ hxb hL1 hShortNm hGd hΨM hΨA hM0 hA0
+          rt envPtr stRaw lkenv H1 declPtr decl Roots RoFrame F1 m1 Q1 hq hD1 hm1 hO1 hP1)
+    hAdSound
 
 /-! ## 3. Compile-Time `#eval`-Verified `0`-Hypothesis (`isForall = false`) Master Witness -/
 
@@ -431,9 +390,8 @@ constructively inhabits EVERY newly compiled leaf discharge with `0` hypotheses 
 3. All `3/3` compiled value-preserving `V2IndObs` finishers on real compiled
    `sfCanonΓL1 lkSfRtLiveMod RoState.empty`:
    `v2ObsCtorValSetUnsafeSpec`, `v2ObsInductValFinishSpec`, `v2ObsRecValFinishSpec`,
-4. Full MR 187 `lk_sf_v2_capstone_sound_step_zero_hyp_witness` (concrete `S_declOut`,
-   `KeepMetaOnFrame`, `GEnvIndState → V2IndObsStage1/3Model`, MR 183 `V2IndObsClosedBundle`,
-   and MR 163/173 dynamic 12-pin `mv_kissat_cic` `workCap = 8192, stubRet = 20`)! -/
+4. MR 187 `lk_sf_v2_capstone_sound_step_zero_hyp_witness.1` (real compiled
+   `lk_sf_v2_check_decl_hooks` realizing `sfV2CapstoneDeclOutSpec` + `SpecMono`)! -/
 theorem lk_sf_v2_sound_step_leaf_close_zero_hyp_witness :
     -- 1. Core-framed `hGdSound` guard compiled on Layer-1 & Layer-3b `Pre`:
     ((sfV2GuardEnv RoState.empty sfBotCodeSpec).Has "lk_sf_v2_decl_depth_no_mdata"

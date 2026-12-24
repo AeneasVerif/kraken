@@ -18,7 +18,7 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# V2 Sound Step Leaf Close — Unconditional `hGdSound` & `hS3Sound` Compiled Gate Discharges
+# V2 Sound Step Leaf Close — `LkLiveHeapInvCoreAt`, Same-Memory Determinism, & `hS3Sound` Discharges
 (`SingleFile/UnivV2SoundStepLeafCloseDet`)
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
@@ -30,23 +30,19 @@ meta import LeanQbe.T.Native.Std3Guard
    - `LkLiveHeapInvCoreAt rt H live` splits into `MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆
      Eq mObj` (`LkCoreObjsRo H mObj`), automatically preserving `SfScratchOwned (sfScratchOwn rt)`
      across every `MultiHeapInv`-only temporary allocation/free!
-   - `lkEnvDataReflectsLkEnv_of_lkEnvLiveMem` & `lkDeclStd3GateOk_transfer_same_mem`: prove
+   - Complete same-memory determinism across ctor, string, nat, name, list, level, literal, expr
+     (including `.mdata` / `LkIntTwoZone` / `LkSyntax`), constant-val, const-info, and decl.
+   - `lkEnvData_sync_of_lkEnvLiveMem` & `lkDeclStd3GateOk_transfer_same_mem`: prove
      `LkEnvDataReflectsLkEnv` and transfer `LkDeclStd3GateOk` between `st.1` (`lkDecodeModel.inv`)
      and `H` (`LkLiveHeapInvCore`) on the same memory `m` with `0` extra hypotheses!
-2. **Unconditional `hGdSound` Discharge (`sfV2Leaf_hGdSound_discharged`, `0` Extra Hyps!):**
-   - Proves compiled C0 WPs for all 4 `lkSfV2GuardSrc_fns` directly on `LkLiveHeapInvCoreAt rt H
-     live ⋆ R`, lifts `lkSfV2DeclDepthNoMDataCoreSpec` into `foldFnEnv ro Ψ Γ0 lkSfV2AdPreFns`
-     (`sfV2AdPre_has_decl_depth_core`), and discharges the EXACT `hGdSound` obligation of
-     `UnivV2CapstoneSoundStepTop.v2AdPost_std3_arenaSpecLiftNoWrap_dom_soundStepClosed` for
-     **arbitrary** `RoFrame` and `F0` (with `H1 = H0`, `F1 = F0`, `SfScratchOwned` preserved)!
-3. **Unconditional `hS3Sound` Discharges (`sfV2Leaf_hS3Sound_nonQuot_discharged`,
+2. **Unconditional `hS3Sound` Discharges (`sfV2Leaf_hS3Sound_nonQuot_discharged`,
    `sfV2Leaf_hS3Sound_all7_discharged`):**
-   - Discharges `hS3Sound` unconditionally (`0` extra hyps!) for ALL 6 non-`.quotDecl` declaration
-     kinds directly on `UnivV2CapstoneSoundStepTop`'s exact signature (`m2 = m1`, zero body re-walk
-     via `v2PreDeclHooks_conj`!).
-   - Discharges `hS3Sound` unconditionally (`0` extra hyps!) for ALL 7/7 declaration kinds
-     (INCLUDING `.quotDecl`!) whenever `sfTcStateInitMem ⋆ RoFrame` is separated from
-     `lkDecodeModel.inv ⋆ envD.mem` (the exact real driver-loop memory decomposition!).
+   - `sfV2Leaf_hS3Sound_nonQuot_discharged`: discharges `hS3Sound` unconditionally (`0` extra hyps!)
+     for ALL 6 non-`.quotDecl` declaration kinds directly on `UnivV2CapstoneSoundStepTop`'s exact
+     signature (`m2 = m1`, zero body re-walk via `v2PreDeclHooks_conj`).
+   - `sfV2Leaf_hS3Sound_all7_discharged`: discharges `hS3Sound` for ALL 7/7 declaration kinds
+     (including `.quotDecl`) when `sfTcStateInitMem ⋆ RoFrame` is separated from
+     `lkDecodeModel.inv ⋆ envD.mem` with `lkDecodeModel.rawLive st stRaw 216 (allocCap 216)`.
 -/
 
 set_option autoImplicit false
@@ -223,11 +219,15 @@ private theorem core_array64_extract :
 theorem core_ctor_get {H : LkHeapMap} {mObj m : Mem 64} {p : BitVec 64} {tag : Nat}
     {objs : List (BitVec 64)} {sc : List UInt8} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
     (hRo : LkCoreObjsRo H mObj) (hc : LkTwoZoneCtor H LkPersistMap.empty p tag objs sc)
-    (hm : (Eq mObj ⋆ R) m) (i : Nat) (hi : i < objs.length) (_hlt : i < 2 ^ 32)
+    (hm : (Eq mObj ⋆ R) m) (i : Nat) (hi : i < objs.length)
     (hQ : Q (objs[i]'hi, ()) m) :
     lkCtorGetSpec (p, BitVec.ofNat 32 i, ()) m Q X := by
   obtain ⟨_, _, o, ho, _, _, hpay⟩ := liveCtor_extract_lt hc
   obtain ⟨F, hFo⟩ := core_obj_sep hRo ho hm
+  have hlen : objs.length ≤ 255 := by
+    obtain ⟨_, _, _, hObjWf, _⟩ := hRo
+    have hw := (hObjWf p o ho).2.2.2.2.1; rw [hpay] at hw
+    dsimp only [LkObjPayload.Wf, lkMaxCtorNumObjs] at hw; exact hw.2.2.1
   have h1 : (array64 (p + 8#64) objs ⋆ (LeanObjHdr.bytesRep.atPtr p o.hdr ⋆
       bytes (p + BitVec.ofNat 64 (8 + objs.length * 8)) sc ⋆
       region (p + BitVec.ofNat 64 (8 + objs.length * 8 + sc.length))
@@ -248,35 +248,35 @@ theorem core_ctor_get0 {H : LkHeapMap} {mObj m : Mem 64} {p v0 : BitVec 64} {tag
     {tl : List (BitVec 64)} {sc : List UInt8} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
     (hRo : LkCoreObjsRo H mObj) (hc : LkTwoZoneCtor H LkPersistMap.empty p tag (v0 :: tl) sc)
     (hm : (Eq mObj ⋆ R) m) (hQ : Q (v0, ()) m) : lkCtorGetSpec (p, 0#32, ()) m Q X :=
-  core_ctor_get hRo hc hm 0 (Nat.zero_lt_succ _) (by decide) hQ
+  core_ctor_get hRo hc hm 0 (Nat.zero_lt_succ _) hQ
 
 theorem core_ctor_get1 {H : LkHeapMap} {mObj m : Mem 64} {p v0 v1 : BitVec 64} {tag : Nat}
     {tl : List (BitVec 64)} {sc : List UInt8} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
     (hRo : LkCoreObjsRo H mObj)
     (hc : LkTwoZoneCtor H LkPersistMap.empty p tag (v0 :: v1 :: tl) sc)
     (hm : (Eq mObj ⋆ R) m) (hQ : Q (v1, ()) m) : lkCtorGetSpec (p, 1#32, ()) m Q X :=
-  core_ctor_get hRo hc hm 1 (by simp) (by decide) hQ
+  core_ctor_get hRo hc hm 1 (by simp) hQ
 
 theorem core_ctor_get2 {H : LkHeapMap} {mObj m : Mem 64} {p v0 v1 v2 : BitVec 64}
     {tag : Nat} {tl : List (BitVec 64)} {sc : List UInt8} {R : Mem 64 → Prop} {Q : Post [i64]}
     {X : XPost} (hRo : LkCoreObjsRo H mObj)
     (hc : LkTwoZoneCtor H LkPersistMap.empty p tag (v0 :: v1 :: v2 :: tl) sc)
     (hm : (Eq mObj ⋆ R) m) (hQ : Q (v2, ()) m) : lkCtorGetSpec (p, 2#32, ()) m Q X :=
-  core_ctor_get hRo hc hm 2 (by simp) (by decide) hQ
+  core_ctor_get hRo hc hm 2 (by simp) hQ
 
 theorem core_ctor_get3 {H : LkHeapMap} {mObj m : Mem 64} {p v0 v1 v2 v3 : BitVec 64}
     {tag : Nat} {tl : List (BitVec 64)} {sc : List UInt8} {R : Mem 64 → Prop} {Q : Post [i64]}
     {X : XPost} (hRo : LkCoreObjsRo H mObj)
     (hc : LkTwoZoneCtor H LkPersistMap.empty p tag (v0 :: v1 :: v2 :: v3 :: tl) sc)
     (hm : (Eq mObj ⋆ R) m) (hQ : Q (v3, ()) m) : lkCtorGetSpec (p, 3#32, ()) m Q X :=
-  core_ctor_get hRo hc hm 3 (by simp) (by decide) hQ
+  core_ctor_get hRo hc hm 3 (by simp) hQ
 
 theorem core_fieldGet_k {H : LkHeapMap} {mObj m : Mem 64} {p : BitVec 64} {tag : Nat}
     {objs : List (BitVec 64)} {sc : List UInt8} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
     (hRo : LkCoreObjsRo H mObj) (hc : LkTwoZoneCtor H LkPersistMap.empty p tag objs sc)
     (hm : (Eq mObj ⋆ R) m) (k : Nat) (hk : k < objs.length) (hk32 : k < 2 ^ 30)
     (hQ : Q (objs[k]'hk, ()) m) : lkFieldGetSpec k (p, ()) m Q X := by
-  rcases core_ctor_get (X := X) hRo hc hm k hk (by omega) hQ with ⟨v, Rf, hmf, hQf⟩
+  rcases core_ctor_get (X := X) hRo hc hm k hk hQ with ⟨v, Rf, hmf, hQf⟩
   have hoff : p + 8#64 + (BitVec.ofNat 32 k).setWidth 64 <<< 3 =
       p + BitVec.ofNat 64 (8 + k * 8) := by
     rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq; wnf; omega
@@ -1686,9 +1686,7 @@ theorem sfV2Leaf_hS3Sound_nonQuot_discharged (ro : RoState) (Ψ : CodeSpecEnv) {
     (rt envPtr stRaw : BitVec 64) (lkenv : LkEnv) (H1 : LkHeapMap)
     (declPtr : BitVec 64) (decl : LkDecl) (Roots : BitVec 64 → Prop)
     (RoFrame F1 : Mem 64 → Prop) (m1 : Mem 64) (Q1 : Post [i32])
-    (hNeQuot : decl ≠ .quotDecl)
-    (_hGuard : LkDeclGuardOk 64 decl) (hDecl1 : LiveDeclIn H1 declPtr decl)
-    (_hRoot1 : Roots declPtr)
+    (hNeQuot : decl ≠ .quotDecl) (hDecl1 : LiveDeclIn H1 declPtr decl)
     (hm1 : (SfLiveEnvCore (lkConcreteHeapDen rt) H1 envPtr lkenv ⋆
       sfTcStateInitMem stRaw rt 0#64 envPtr ⋆ RoFrame ⋆ F1) m1)
     (hOwn1 : SfScratchOwned (sfScratchOwn rt) [(216#64, stRaw)] m1)
@@ -1779,7 +1777,7 @@ theorem sfV2Leaf_hS3Sound_all7_discharged (ro : RoState) (Ψ : CodeSpecEnv) {Γ0
     (rt envPtr stRaw : BitVec 64) (lkenv : LkEnv) (H1 : LkHeapMap)
     (declPtr : BitVec 64) (decl : LkDecl) (Roots : BitVec 64 → Prop)
     (RoFrame F1 : Mem 64 → Prop) (m1 : Mem 64) (Q1 : Post [i32])
-    (hGuard : LkDeclGuardOk 64 decl) (hDecl1 : LiveDeclIn H1 declPtr decl) (hRoot1 : Roots declPtr)
+    (hDecl1 : LiveDeclIn H1 declPtr decl)
     (hm1 : (SfLiveEnvCore (lkConcreteHeapDen rt) H1 envPtr lkenv ⋆
       sfTcStateInitMem stRaw rt 0#64 envPtr ⋆ RoFrame ⋆ F1) m1)
     (hOwn1 : SfScratchOwned (sfScratchOwn rt) [(216#64, stRaw)] m1)
@@ -2147,7 +2145,7 @@ theorem sfV2Leaf_hS3Sound_all7_discharged (ro : RoState) (Ψ : CodeSpecEnv) {Γ0
           hOwn2⟩
     exact hMonoDH _ _ _ _ _ _ _ _ (fun _ _ h => h) (hConjDH hCall1 hCall2)
   · exact sfV2Leaf_hS3Sound_nonQuot_discharged ro Ψ hxb hL1 hShortNm hGd hΨM hΨA hM0 hA0
-      rt envPtr stRaw lkenv H1 declPtr decl Roots RoFrame F1 m1 Q1 hq hGuard hDecl1 hRoot1
+      rt envPtr stRaw lkenv H1 declPtr decl Roots RoFrame F1 m1 Q1 hq hDecl1
       hm1 hOwn1 hPre1
 
 end

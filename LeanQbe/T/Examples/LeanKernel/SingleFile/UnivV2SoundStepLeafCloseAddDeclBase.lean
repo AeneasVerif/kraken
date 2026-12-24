@@ -18,19 +18,13 @@ import Kraken.Separation
 import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaDriverWpModeV
 import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpQuotCheck
 meta import Lean
-import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaDriverWpModeV
-import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpQuotCheck
 meta import LeanQbe.T.Native.Std3Guard
-import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaDriverWpModeV
-import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpQuotCheck
 meta import LeanQbe.T.Examples.LeanKernel.Env.AddDecl
-import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaDriverWpModeV
-import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivAddDeclCoreWpQuotCheck
 meta import LeanQbe.T.Examples.LeanKernel.SingleFile.KernelV2
 
 /-!
-# V2 Sound Step Leaf Close — Compiled `lk_env_add_decl` (`hAdSound`) Discharge
-(`SingleFile/UnivV2SoundStepLeafCloseAddDecl`)
+# V2 Sound Step Leaf Close — Compiled `lk_env_add_decl` Dispatch & Zone Helpers
+(`SingleFile/UnivV2SoundStepLeafCloseAddDeclBase`)
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
 `set_option autoImplicit false`, `XPost := False`, `<= std3`, `100%` direct `#assert_std3`,
@@ -43,28 +37,11 @@ meta import LeanQbe.T.Examples.LeanKernel.SingleFile.KernelV2
    `foldFnEnv ro Ψ Γ0 lkSfV2AdPostPreDeclHooks` for ANY exit-free `Γ0` extending
    `sfCanonΓL1 lkSfRtLiveMod RoState.empty` (ZERO `CodeSpec.Conforms`, ZERO `lkAddDeclIndFullEnv`,
    ZERO `ExtraLivePinSafe`!).
-2. **All 4 Non-Inductive Decl Kinds (`axDecl`, `defnDecl`, `thmDecl`, `quotDecl`) — ZERO `h438`,
-   ZERO `hNonHook`, ZERO `hRef` (`sfV2Leaf_addDecl_nonInd_sound` &
-   `sfV2Leaf_addDecl_nonInd_mvDyn12Pin_sound`):**
-   - Discharges `.axDecl` by calling `sfV2Capstone_ax_policy_of_gate_and_type` RIGHT AFTER
-     `sfLeanCheckConstantValRealSpec_castB_sound_zone` yields `HasTypeCastB ... (fun _ => 0)`
-     (**eliminating `h438` completely!**).
-   - Discharges `.defnDecl`, `.thmDecl`, and `.quotDecl` via
-     `lkDeclStd3GateOk_to_std3DeclPolicy_noNonHook`,
-     `sfLeanCheckConstantValRealSpec_castB_sound_zone`,
-     `sfLeanCheckValHasTypeRealSpec_castB_sound_zone`, `sfEnvStoreConst0_walk_zone`, and
-     `sfEnvAddQuot0_castB_sound_zone`.
-   - Wires BOTH Plain (`hooks = 0#64`) AND Mode-V (`hooks = blk + 400#64`, MR 163/173 dynamic
-     12-pin `mv_kissat_cic`, `workCap = 8192`, `stubRet = 20` via
-     `sfV2Capstone_mv_dyn12pin_tcSoundOpsBCast`)!
-3. **`.inductDecl` Discharge (`sfV2Leaf_addDecl_ind_sound`):**
-   - Walks compiled `lk_env_add_decl` -> `lean__add_decl` -> `lean__add_decl_tc_add_inductive`
-     -> `Ψ pAI` (`lk_sf_v2_ad_add_inductive`), plugging MR 187's
-     `v2Obs_ad_add_inductive_extract_compiled_discharged` + `sfV2Capstone_indExtract_to_wfStd3`!
-4. **Unified `hAdSound` Closure (`sfV2Leaf_hAdSound_discharged`):**
-   combines ALL 5 supported declaration kinds (`axDecl`, `defnDecl`, `thmDecl`, `quotDecl`,
-   `inductDecl`) into the EXACT `hAdSound` signature of
-   `UnivV2CapstoneSoundStepTop.v2AdPost_std3_arenaSpecLiftNoWrap_dom_soundStepClosed`!
+2. **Zone, Determinism, & `AddDeclCastB` Support Helpers:**
+   exports `ad_qCps_to_spec`, `ad_spec_to_qCps`, `ad_expVoid_to_spec`, `ad_spec_to_expVoid`,
+   `ad_checkName_to_local`, `ad_checkCval_to_local`, `ad_zone_liveHeapInv`, `ad_zone_denExpr`,
+   `ad_reach_child`, `ad_liftCtor`, `ad_ctor_tag_det`, `ad_scalar0_det`, `ad_zone_ops_slot`,
+   `ad_zone_err_zero_stable`, and `ad_addDeclCastB_defn8` for `UnivV2SoundStepLeafCloseAddDecl`.
 -/
 
 set_option autoImplicit false

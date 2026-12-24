@@ -43,8 +43,10 @@ meta import LeanQbe.T.Native.Std3Guard
      compiled `lk_v2_ind_declare_ind_ctors`, `lk_v2_ind_add_const`, `v2ObsInductValFinishSpec`,
      and `v2ObsCtorValSetUnsafeSpec`!) from real compiled C0 WPs, leaving ONLY table-aligned
      `lk_env_add_const`!
-4. **Compiled L1 + `sfV2IndPreFns` Discharges for Stage 1, Stage 3, Pass 5 & Discharged Extraction
-   Wrapper (`v2Obs_ad_add_inductive_extract_leafClosed`).**
+4. **Compiled Stage-4 Extraction Wrapper (`v2Obs_ad_add_inductive_extract_leafClosed`):**
+   plugs `v2Obs_stage4Callees_of_addAl` (`21/22` compiled!) directly into MR 187's
+   `v2Obs_ad_add_inductive_extract_compiled_discharged` (while `v2Obs_posHelperCallees_of_canon`
+   and all `3/3` compiled value-preserving finishers are exported above for downstream composition).
 -/
 
 set_option autoImplicit false
@@ -1754,9 +1756,10 @@ theorem v2Obs_stage4Callees_of_addAl
     liftL1 (sfCanonΓL1_has_v2_cinfo_mk_ctor ro hnd),
     hAddAl⟩
 
-/-- **Compiled Extraction Wrapper (`v2Obs_ad_add_inductive_extract_leafClosed`):**
-plugs `v2Obs_stage4Callees_of_addAl` (`21/22` compiled!) + `v2Obs_posHelperCallees_of_canon`
-(`13/13` compiled!) directly into MR 187's `v2Obs_ad_add_inductive_extract_compiled_discharged`! -/
+/-- **Compiled Stage-4 Extraction Wrapper (`v2Obs_ad_add_inductive_extract_leafClosed`):**
+plugs `v2Obs_stage4Callees_of_addAl` (`21/22` compiled!) directly into MR 187's
+`v2Obs_ad_add_inductive_extract_compiled_discharged` (`v2Obs_posHelperCallees_of_canon` is exported
+separately above). -/
 theorem v2Obs_ad_add_inductive_extract_leafClosed
     {L1Mod L2PlainMod : Module} {semL2Plain : Env → Env}
     {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}

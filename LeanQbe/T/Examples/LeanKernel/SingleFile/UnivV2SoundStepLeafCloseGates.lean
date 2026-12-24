@@ -21,7 +21,7 @@ meta import LeanQbe.T.Examples.LeanKernel.SingleFile.KernelV2
 meta import LeanQbe.T.Examples.LeanKernel.SingleFile.SimpleInductV2
 
 /-!
-# V2 Sound Step Leaf Close — Unconditional `hGdSound` & `hS3Sound` Compiled Gate Discharges
+# V2 Sound Step Leaf Close — Unconditional `hGdSound` Compiled Guard Discharges
 (`SingleFile/UnivV2SoundStepLeafCloseGates`)
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
@@ -29,27 +29,20 @@ meta import LeanQbe.T.Examples.LeanKernel.SingleFile.SimpleInductV2
 `0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, **ZERO new open `structure`/`inductive`/`class`/
 `abbrev .*Hyp`**):
 
-1. **Exact-`live` `LkLiveHeapInvCoreAt` & Same-Memory Determinism:**
-   - `LkLiveHeapInvCoreAt rt H live` splits into `MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆
-     Eq mObj` (`LkCoreObjsRo H mObj`), automatically preserving `SfScratchOwned (sfScratchOwn rt)`
-     across every `MultiHeapInv`-only temporary allocation/free!
-   - `lkEnvDataReflectsLkEnv_of_lkEnvLiveMem` & `lkDeclStd3GateOk_transfer_same_mem`: prove
-     `LkEnvDataReflectsLkEnv` and transfer `LkDeclStd3GateOk` between `st.1` (`lkDecodeModel.inv`)
-     and `H` (`LkLiveHeapInvCore`) on the same memory `m` with `0` extra hypotheses!
-2. **Unconditional `hGdSound` Discharge (`sfV2Leaf_hGdSound_discharged`, `0` Extra Hyps!):**
-   - Proves compiled C0 WPs for all 4 `lkSfV2GuardSrc_fns` directly on `LkLiveHeapInvCoreAt rt H
-     live ⋆ R`, lifts `lkSfV2DeclDepthNoMDataCoreSpec` into `foldFnEnv ro Ψ Γ0 lkSfV2AdPreFns`
-     (`sfV2AdPre_has_decl_depth_core`), and discharges the EXACT `hGdSound` obligation of
+1. **`LkLiveHeapInvCoreAt`-Framed Guard C0 WPs:**
+   - Proves compiled C0 WPs for all 4 `lkSfV2GuardSrc_fns` (`lkSfV2NameDepthOkCoreSpec`,
+     `lkSfV2ExprDepthNoMDataCoreSpec`, `lkSfV2CValDepthNoMDataCoreSpec`,
+     `lkSfV2DeclDepthNoMDataCoreSpec`) directly on `LkLiveHeapInvCoreAt rt H live ⋆ R`,
+     preserving exact `(H, live)` and `SfScratchOwned`.
+2. **Environment Lifting & Unconditional `hGdSound` Discharge (`0` Extra Hyps!):**
+   - `sfV2GuardEnv_has_decl_depth_core`: lifts `lkSfV2DeclDepthNoMDataCoreSpec` into
+     `sfV2GuardEnv ro Ψ`.
+   - `sfV2AdPre_has_decl_depth_core`: lifts `lkSfV2DeclDepthNoMDataCoreSpec` into
+     `foldFnEnv ro Ψ Γ0 lkSfV2AdPreFns`.
+   - `sfV2Leaf_hGdSound_discharged`: unconditionally discharges the EXACT `hGdSound` obligation of
      `UnivV2CapstoneSoundStepTop.v2AdPost_std3_arenaSpecLiftNoWrap_dom_soundStepClosed` for
-     **arbitrary** `RoFrame` and `F0` (with `H1 = H0`, `F1 = F0`, `SfScratchOwned` preserved)!
-3. **Unconditional `hS3Sound` Discharges (`sfV2Leaf_hS3Sound_nonQuot_discharged`,
-   `sfV2Leaf_hS3Sound_all7_discharged`):**
-   - Discharges `hS3Sound` unconditionally (`0` extra hyps!) for ALL 6 non-`.quotDecl` declaration
-     kinds directly on `UnivV2CapstoneSoundStepTop`'s exact signature (`m2 = m1`, zero body re-walk
-     via `v2PreDeclHooks_conj`!).
-   - Discharges `hS3Sound` unconditionally (`0` extra hyps!) for ALL 7/7 declaration kinds
-     (INCLUDING `.quotDecl`!) whenever `sfTcStateInitMem ⋆ RoFrame` is separated from
-     `lkDecodeModel.inv ⋆ envD.mem` (the exact real driver-loop memory decomposition!).
+     arbitrary `RoFrame`, `F0`, `decl`, and `Roots` (with `H1 = H0`, `F1 = F0`, `SfScratchOwned`
+     preserved).
 -/
 
 set_option autoImplicit false
@@ -1547,7 +1540,7 @@ theorem sfV2Leaf_hGdSound_discharged (ro : RoState) (Ψ : CodeSpecEnv) {Γ0 : En
     (rt envPtr stRaw : BitVec 64) (lkenv : LkEnv) (H0 : LkHeapMap)
     (declPtr : BitVec 64) (decl : LkDecl) (Roots : BitVec 64 → Prop)
     (RoFrame F0 : Mem 64 → Prop) (m0 : Mem 64) (Q0 : Post [i32])
-    (hDecl0 : LiveDeclIn H0 declPtr decl) (_hRoot0 : Roots declPtr)
+    (hDecl0 : LiveDeclIn H0 declPtr decl)
     (hm0 : (SfLiveEnvCore (lkConcreteHeapDen rt) H0 envPtr lkenv ⋆
       sfTcStateInitMem stRaw rt 0#64 envPtr ⋆ RoFrame ⋆ F0) m0)
     (hOwn0 : SfScratchOwned (sfScratchOwn rt) [(216#64, stRaw)] m0)
