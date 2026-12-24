@@ -1,9 +1,137 @@
 # Working with KrakenASL
 
-Two guides: checking a Kraken change that adds or changes an AArch64 instruction, and connecting
-such an instruction to Arm's spec once the Kraken change has landed. Both are written for a person
-or an agent. Commands run from the repository root, after `translate/prepare.py` (`README.md`,
-"Building").
+Three guides:
+
+- [reviewing a pull request](#reviewing-a-pull-request-that-touches-krakenasl) that touches
+  KrakenASL, for a person;
+- [checking a Kraken PR that adds an instruction](#checking-a-kraken-pr-that-adds-an-instruction),
+  which also says what such a PR must change in KrakenASL;
+- [connecting an instruction](#connecting-an-instruction-after-its-kraken-version-lands) to Arm's
+  spec once the Kraken change has landed.
+
+The last two are written for a person or an agent.
+Commands run from the repository root, after `translate/prepare.py` (`README.md`, "Building").
+
+## Reviewing a pull request that touches KrakenASL
+
+Most often this is a Kraken change that renames, generalizes or adds an instruction and carries
+KrakenASL along.
+The proofs need no reading: Lean checks them.
+What needs a person is three questions, in this order:
+
+1. Is the KrakenASL check green?
+2. Did the claim get smaller, and if so, is that acceptable?
+3. Did the checks themselves change?
+
+### 1. Is the check green?
+
+The `KrakenASL` workflow runs on pull requests that change `bugfinders/KrakenASL/`.
+Green means:
+
+- every theorem is proved against the pull request's Kraken, from Lean's standard axioms only
+  (`Axioms.lean`, `lake comparator`), with no raised limits (`check-limits.py`) and no catch-all
+  arm in `Scope.lean` (`check-scope.py`);
+- the headline, the scope ledger's theorems and the dead shapes' theorems are still the statements
+  in `bugfinders/KrakenASLChallenge.lean`;
+- the translation against `aslref` (`difftest.py`), Kraken against the spec (`kraken_asl_diff`),
+  both against QEMU (`hw-diff.py --qemu`) and the encoder against GNU as and clang
+  (`check-encodings.py`) pass with seeds 1, 2 and 3.
+
+The proofs cover every instruction in scope.
+The tests are samples, and see only what their seed draws (see "New encoder words" below).
+
+If it is red, look at the failing step before the diff.
+A pull request that changes only `Kraken/` does not run the workflow, so it can break KrakenASL on
+main unseen.
+The nightly run then opens an issue labelled `kraken-asl-nightly`, and until that is fixed every
+later pull request that touches KrakenASL fails in the same way.
+A failure of `check_coverage`, or a missing case of `Instr.knownGap`, `Instr.deadShape` or
+`Instr.literalOnly`, that names a constructor the pull request does not add is that case.
+
+### 2. Did the claim get smaller?
+
+Read the diff of these files.
+In most pull requests the first two have no diff and the others a few lines:
+
+```sh
+git diff main... -- bugfinders/KrakenASLChallenge.lean \
+  bugfinders/KrakenASL/{Statement,Scope,Coverage,Encodable,Step}.lean bugfinders/KrakenASL/Asl \
+  bugfinders/KrakenASL/translate/{asl,ocaml,prepare.py,encodings.py} \
+  bugfinders/KrakenASL/translate/{roots,extra-roots,cuts,replaced}.txt
+```
+
+- **`bugfinders/KrakenASLChallenge.lean`, `Statement.lean`: the statement itself.**
+  A diff here is a new assumption (a clause of `Inv` or `Rel`, or a condition of `SoundFor` or
+  `CompleteFor` such as `Low` or `StackOK`), an instruction left without a theorem
+  (`Instr.excluded`, `Instr.unpredictable`), or one claimed sound only (`imprecise`).
+  It is rare, and needs a `GAPS.md` entry with evidence and a person's agreement; a new `Inv` or
+  `Rel` clause also needs a negative control (`RATCHET.md`, "Negative controls").
+- **`Scope.lean`: the shapes no theorem covers, by name** (`Instr.knownGap` and its helpers).
+  The build proves the list exact (`scope_total`, `knownGap_not_inScope`), so every shape that
+  leaves the claim shows up here, with its kind in its docstring (`Scope.lean`, "The ledger").
+  - A new **gap** is an instruction the toolchain encodes that is not proved yet.
+    Ask whether that is acceptable for now, and whether a follow-up is planned.
+  - A new **no encoding** arm is a shape A64 has no instruction word for.
+    Ask whether that is true: GNU as and clang should reject Kraken's text for it.
+  - A new **by design** arm is a shape the assembler turns into more than an instruction word.
+    Ask whether that is so.
+  - A new arm of `Instr.deadShape` is a shape in scope that the encoder rejects at every
+    placement.
+    The build proves that list exact for literal constants (`deadShape_not_encodable`,
+    `encodable_of_not_deadShape`), so it follows `Instr.isEncodable`.
+- **`Coverage.lean`: one label for each constructor** (`opCoverage`).
+  A label that goes down (`.proved` to `.partial` or `.gap`) is coverage lost, and should match the
+  change in `Scope.lean`.
+- **`Encodable.lean`: what the encoder accepts** (`Instr.inScope`, `Instr.isEncodable`).
+  The headline says nothing elsewhere.
+  A narrowing of `Instr.inScope` must appear in `Scope.lean` too (`knownGap_eq` fails otherwise).
+  A narrowing of `Instr.isEncodable` is checked against the assemblers, on the instructions the
+  test draws: `check-encodings.py` fails if an assembler accepts an instruction the encoder
+  rejects, unless it falls in a named category (`ACCEPTED_UNENCODED`; `RATCHET.md`, "Assembler
+  forms with no encoding").
+  A new category there is a narrowing too.
+- **`Step.lean`, `Asl/`, `translate/asl/`, `translate/ocaml/`, `translate/prepare.py`,
+  `translate/encodings.py`, `translate/*.txt`: the spec model.**
+  That is the step glue, the spec's monad and memory and ASL's values, the replacement and
+  interface ASL, the translator, and its lists of classes, extra roots, cuts and replacements.
+  A rename on Kraken's side should not touch them; `TRUST.md` says what each is trusted for.
+
+Then check that the prose says the same.
+`GAPS.md`, `RATCHET.md` ("Four lists", "Current state") and `TRUST.md` should agree with the Lean
+diff.
+Where prose and Lean differ, the Lean is right and the prose needs fixing.
+
+**New encoder words.**
+The proofs show that each word of `encode` (`Encode.lean`) behaves as Kraken says the instruction
+does, and `decode_covered` that Arm's XML decodes it only to classes proved for it.
+They do not show that it is the word an assembler makes of Kraken's text: a wrong word that behaves
+the same would pass every proof (`TRUST.md`, "Encoder").
+What checks that is `check-encodings.py`, against GNU as and clang, on the instructions its seed
+draws.
+It fails unless every class the encoder emits is compared at least once (`NOT COMPARED`), so a new
+class is reached with any seed; a new form of an existing class only if the seed draws it.
+So when a pull request changes `Encode.lean`, confirm that the encoder check reached the new forms.
+`kraken_asl_diff asm` prints the instructions it gets:
+
+```sh
+lake exe kraken_asl_diff asm 7 4000 | grep '"asm":"ldp'   # what check-encodings.py --seed 7 gets
+python3 bugfinders/KrakenASL/translate/check-encodings.py --seed 7 --count 4000   # 0 failures
+```
+
+If a seed does not draw the new form, try others: seeds 1 to 3, the ones CI uses, may not.
+
+### 3. Did the checks change?
+
+The other scripts of `translate/` (`check-encodings.py`, `difftest.py`, `hw-diff.py`,
+`check-scope.py`, `check-limits.py`, ...), `Axioms.lean`, `comparator.json` and
+`.github/workflows/kraken_asl.yml`: a change to these changes what a green run means.
+`comparator.json` names the theorems compared with the challenge: one dropped from it is no longer
+checked.
+
+### What needs no review
+
+`Proofs/`, `Diff/` (the test generator), and the arms of `encode` in `Encode.lean` once the encoder
+check has reached them.
 
 ## Checking a Kraken PR that adds an instruction
 
@@ -24,6 +152,17 @@ what is left out.
    `AddrOff`, `Index`, `ExtOrImmReg`) fails at the helper in `Scope.lean` that names its
    constructors; classify it the same way. `scope_total` then holds, since a constructor the
    encoder does not know is outside `Instr.inScope`.
+
+   The build also fails, naming the constructor, at the other matches of `Scope.lean` with no
+   catch-all arm. For a `.gap` constructor the places are:
+   - `Coverage.lean`: its entry in `opCoverage`, with no witness in `provedWitnesses`;
+   - `Scope.lean`: an arm of `Instr.knownGap` with its reason, and arms of `Instr.deadShape`
+     (outside the scope its value says nothing) and `Instr.literalOnly`;
+   - `GAPS.md`: for a gap, its entry.
+
+   Nothing else should change: no `Statement.lean`, no `Encode.lean` or `Encodable.lean`, no
+   `translate/`. `Instr.inScope` and `encode` end in catch-all arms, so the constructor is out of
+   scope, and the headline needs no new case: it holds there vacuously (`matches_of_not_inScope`).
 2. **Existing claims still hold.** The build re-proves every theorem against the changed Kraken; a
    proof that breaks means the PR changed the semantics of an instruction already proved. Read
    which theorem failed: it is either a Kraken regression or a deliberate change that needs the
