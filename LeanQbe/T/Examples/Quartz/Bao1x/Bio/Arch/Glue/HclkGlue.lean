@@ -31,7 +31,7 @@ clocked by `hclk`):
 
 2. **`AximTieOffs` & `AhbmTieOffs`** (`bio_bdma.sv:1345-1378, 1666-1675`, `0` FF):
    Constant AXI4 master and AHB master sideband tie-offs matching the fabricated silicon netlist
-   (`bio_netlist_redacted.v`, verified bit-by-bit):
+   (`bio-labeled-redacted.v`, verified bit-by-bit):
    - Driven constants: `axim_awid[4:0] = axim_arid[4:0] = 5'd7` (`AHBMID4 = 4'h7`; bits `[4:3]`
      driven by `INVD(TIEH) = 0`, bits `[2:0]` by `INVD(TIEL) = 1`; bit `[5]` undriven → `0` under
      0-default lowering, giving `7#6`), `axim_awuser = axim_aruser = 7#8`,

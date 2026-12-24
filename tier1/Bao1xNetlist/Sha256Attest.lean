@@ -28,8 +28,8 @@ proven `sha256HashProc` (`LeanQbe.T.Examples.Crypto.HmacHkdf.Cert.sha256HashProc
    - Converts 64-character lowercase/uppercase hex digest strings into `List UInt8`.
    - Lifts `NativeProc.post sha256HashProc (sizedInputs #[msgSb]) obs` + 32-byte digest match
      directly to `sha256Digest msgSb.toList = expected` without ever decoding `msgSb` in Lean's
-     kernel (scaling cleanly to multi-megabyte netlist files such as `9.3 MB`
-     `vex-redacted-clean.v`).
+     kernel (scaling cleanly to multi-megabyte netlist files such as `9,602,800`-byte
+     `vex-labeled-redacted-clean.v`).
 2. **Reusable Fail-Closed Native-JIT Helper (`attestSha256File`):**
    - Dispatches `LeanQbe.Attest.runExec sha256HashProc #[bytes]` on verified x86-64 `hmacHkdfReal`,
      fails closed if `rc ≠ 1` or the 32-byte digest disagrees with `hexToBytes32 expectedHex`, and

@@ -18,11 +18,11 @@ Strictly Tier-0 (`<= std3`, zero `sorry`/`native_decide`/`bv_decide`/`axiom`/`un
 CEC/AIG/SAT/ARiSCA/QBE/solver imports) dual-silicon composition parameterized over BOTH certified
 taped-out Baochip-1x silicon netlist endpoints:
 
-1. **VexRiscv / `cram_axi` (`11,548` FF, `vex-redacted-clean.v`):**
+1. **VexRiscv / `cram_axi` (`11,548` FF, `vex-labeled-redacted-clean.v`):**
    `hVex : Baochip1xSiliconCorrectness tcbVex vexSiliconStep vexRmap vexInv`
    (from `Verify/Baochip1xCorrectnessSpec.lean`, instantiated on the live netlist in
    `tier1/Bao1xNetlist/LiveWholeChip.lean`), AND
-2. **BIO Coprocessor / `bio_bdma` (`11,849` FF, `bio_netlist_redacted.v`):**
+2. **BIO Coprocessor / `bio_bdma` (`11,849` FF, `bio-labeled-redacted.v`):**
    `hBio : BioSiliconStepEquiv bioPinPred BioBdmaOut.qtype.pack bioSiliconStep bioRmap bioInv`
    + `hBioBij : BijectiveRMap BioBdmaState.qtype.size bioRmap`
    (from `Bio/Verify/Top/TopSiliconTransfer.lean`, instantiated on the live netlist via

@@ -73,8 +73,7 @@ theorem slot_sub64_spec {h : x64Mach.Host} {k : Nat} {s : MachineData}
   have hpb : x64Mach.PArgHolds s i64 (.gpr .rax) vb := by
     dsimp [Machine.PArgHolds, x64Mach, Machine.getGpr, GprHolds]
     exact ⟨Nat.le_refl _, by rw [hr, BitVec.setWidth_eq]⟩
-  have hwp : (OpCode.sub i64).wp (vb, va, ()) (fun r => r = (vb - va, ())) := by
-    dsimp only [OpCode.wp, lift2, Ty.hasFloat]; simp
+  have hwp : (OpCode.sub i64).wp (vb, va, ()) (fun r => r = (vb - va, ())) := rfl
   refine fun hinf kont =>
     x64Gpr_aluMem_spec hc (by simp [AddrArg.regs, PArg.gprs, x64Scratch])
       (by simp [x64Scratch]) hlv hpb hwp hinf fun s' ⟨⟨rv, hrv, hg⟩, hm⟩ hfr => ?_
@@ -92,8 +91,7 @@ theorem slot_add32_zero32 {h : x64Mach.Host} {k : Nat} {s : MachineData}
       (fun s' => s'.regs.get64 .rcx = (vb + va).setWidth 64 ∧ s'.dmem = s.dmem) post := by
   have hpb : x64Mach.PArgHolds s i32 (.gpr .rcx) vb :=
     ⟨by decide, hr⟩
-  have hwp : (OpCode.add i32).wp (vb, va, ()) (fun r => r = (vb + va, ())) := by
-    dsimp only [OpCode.wp, lift2, Ty.hasFloat]; simp
+  have hwp : (OpCode.add i32).wp (vb, va, ()) (fun r => r = (vb + va, ())) := rfl
   refine fun hinf kont =>
     x64Gpr_aluMem_zero32 rfl hc (by simp [AddrArg.regs, PArg.gprs, x64Scratch])
       (by simp [x64Scratch]) hlv hpb hwp hinf fun s' ⟨⟨rv, hrv, hz⟩, hm⟩ hfr => ?_
@@ -108,8 +106,7 @@ theorem heap_inc64_spec {h : x64Mach.Host} {k : Nat} {s : MachineData}
     (hc : x64Gpr.rmwMem 64 (.add i64) (.baseDisp .rdi 0) (.imm 1#64) = some (c, clob)) :
     x64Mach.FallsTo x64Gpr.condReads h k c x64Scratch [] clob s
       (fun s' => s'.dmem = storeMem s.dmem i64 (s.regs.get64 .rdi) (va + 1#64)) post := by
-  have hwp : (OpCode.add i64).wp (va, 1#64, ()) (fun r => r = (va + 1#64, ())) := by
-    dsimp only [OpCode.wp, lift2, Ty.hasFloat]; simp
+  have hwp : (OpCode.add i64).wp (va, 1#64, ()) (fun r => r = (va + 1#64, ())) := rfl
   have hlv' : loadVal (x64Mach.mem s) (.bits 64)
       ((AddrArg.baseDisp .rdi 0).eval (x64Mach.getGpr s)) = some va := by
     simpa [AddrArg.eval] using hlv
