@@ -7,7 +7,7 @@ derived from one, is written to `bugfinders/KrakenASL/.cache/` and `bugfinders/K
 ## Running it
 
 ```sh
-KRAKEN_ASL_DIR=~/armasl python3 bugfinders/KrakenASL/translate/prepare.py
+KRAKEN_ASL_DIR=~/armasl opam exec -- python3 bugfinders/KrakenASL/translate/prepare.py
 ```
 
 `KRAKEN_ASL_DIR` names a directory holding the three tarballs below; without it they are downloaded
@@ -38,8 +38,10 @@ The release is the one the Arm ARM DDI 0487 N.a (14 Dec 2026) documents.
 4. **Slice** (`slicer/`): keep every declaration reachable from `roots.txt`, using asllib's own
    dependency analysis, as Arm's original text.
    - `replaced.txt`: left out; `asl/replacements.asl` defines them. **Trusted.**
-   - `cuts.txt`: kept as a signature with an `unreachable` body. Every theorem must prove a cut is not
-     reached, so a wrong cut makes a proof fail, never a theorem false. Not trusted. A cut `impdef`
+   - `cuts.txt`: kept as a signature with an `unreachable` body, a model failure if reached. A cut
+     reached where Kraken runs makes soundness unprovable; a cut reached where Kraken faults makes
+     completeness silent there. So a wrong cut never makes a theorem false, but it can make it
+     claim less (`TRUST.md`). A cut `impdef`
      function loses `impdef`, so that it lowers to a model failure rather than to an oracle (a free
      input of the state, which a theorem would quantify over instead of having to avoid).
 5. **Type-check** the slice, `asl/interface.asl` and `asl/replacements.asl` strictly with `aslref`,
@@ -68,7 +70,7 @@ unchanged, so the glue is checked against an independent reference.
 
 ```sh
 lake build kraken_asl_run
-python3 bugfinders/KrakenASL/translate/difftest.py --seed 2 --per-class 20
+opam exec -- python3 bugfinders/KrakenASL/translate/difftest.py --seed 2 --per-class 20
 ```
 
 For random words of every class in `roots.txt` and random registers, flags, memory, feature sets
@@ -135,6 +137,15 @@ disagreements.
   runs `aslref` on the deepest nesting with our limit lowered to 2 (a recursion-limit error) and
   at 3 (runs), and on a depth-2 configuration at 1 and 2: evidence that 3 is needed.
   `Proofs/RecLimit.lean` proves that 3 suffices. CI runs it.
+- `gen-noretired.py`: writes the part of `Proofs/NoRetired.lean` after its marker line, one lemma
+  per function of `Generated/Spec.lean` that the memory check and the stack alignment fault reach
+  (`NR`: no behaviour ends the instruction with reason `Retired`), callees first, in the order of
+  `Generated/Spec.lean`. It chooses only the list and the shape; Lean proves every lemma.
+  `--check` (run by CI after `prepare.py`) fails when the file differs from what the script
+  writes: after a change to the slice (`roots.txt`, `extra-roots.txt`, `cuts.txt`,
+  `replaced.txt`, `asl/`) or to the lowering changes what those functions call, or their order.
+  Then run `python3 bugfinders/KrakenASL/translate/gen-noretired.py`, rebuild, and commit
+  `Proofs/NoRetired.lean`. Either mode fails if a root reaches `EndOfInstruction`.
 
 ## Kraken against the spec, and against processors
 

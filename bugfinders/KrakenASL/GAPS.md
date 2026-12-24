@@ -3,6 +3,9 @@
 Assumptions the statement makes that stand in for things Kraken does not model (yet).
 Each is a clause of `Inv`, another condition of the theorems (`Low`, `MemLow`, `FeaturesOK`,
 `CompletePre`), or a limit of `step`.
+Adding or changing an assumption needs an entry here with evidence, a negative control where one
+can show that a proof uses it (`RATCHET.md`, "Negative controls"), and review by a person.
+What was found, with each finding's kind and handling, is kept apart, in `ASL_FINDINGS.md`.
 
 Format, so that a diff of this file shows what changed: one sentence per line, one list item per
 fact, and no lists inside table cells.
@@ -64,6 +67,8 @@ file that carries it.
   permissions.
 - GAP-14, other agents writing memory: `SoundFor` and `CompleteFor`, about one step of a single
   agent.
+- GAP-16, no frame condition: `SoundFor`, which constrains only what `Rel`, `Inv` and `St.fixed`
+  read.
 
 ### `imprecise`
 
@@ -216,6 +221,11 @@ file that carries it.
   effects; Kraken's flat memory has neither.
   The theorems cover a process whose data memory is Normal memory, as a user process's ordinary
   memory is.
+  With the first class whose access is acquire, release, exclusive or atomic, the faults the
+  replacement drops also include the CONSTRAINED UNPREDICTABLE alignment fault
+  (`Unpredictable_LSE2_ALIGNMENT_FAULT`) on Normal memory that is not Inner and Outer Write-Back
+  Shareable, or with caches off.
+  This entry must then say "Normal, Inner and Outer Write-Back, Shareable, caches on".
 
 - **GAP-11 Endianness.** `Inv.littleEndian` (`LittleEndian`): the spec's `BigEndian` is false for
   ordinary loads and stores at EL0, i.e. the `E0E` bit of the system control register of EL0's
@@ -319,6 +329,15 @@ file that carries it.
   fails on one).
   Proposed Kraken change: record the features each AArch64 instruction needs, as kraken#249 does
   for x64 (Kraken issue: to be filed).
+- **GAP-16 No frame condition.** Not assumed away, and not modelled.
+  `SoundFor` concludes only that the spec's state after the step meets `Inv`, has the same
+  `St.fixed`, and is related by `Rel` to a Kraken state satisfying `post`.
+  The theorems say nothing about the rest of the spec's state, for example the SIMD and
+  floating-point registers (`_Z`).
+  If an instruction in scope changed such state, in the spec or on a processor, no theorem would
+  notice, and Kraken, whose state does not include it, would not say so.
+  A program whose correctness depends on that state being preserved (for example the AAPCS64
+  callee-saved `d8` to `d15` around Kraken code) is not covered.
 
 **Implementation choices the spec constrains only by an assertion.** Two clauses of `Inv` require
 the processor to obey the spec where the model would let it not.
@@ -412,3 +431,16 @@ no instruction in scope changes.
 
 Every other feature and implementation-defined choice is unconstrained: the theorems quantify over
 the spec state's `oracle_*` fields.
+
+**The configuration the witnesses exhibit.** `witness_ok` and `witness_tbi_ok`
+(`Proofs/Headline.lean`, `witnessCU`) prove that the hypotheses can be met together, by one state.
+That state implements FEAT_AA64, FEAT_AA64EL0 and FEAT_AA64EL1 and no other feature: no EL2, and
+none of FEAT_LSE2, MTE, HCX, XS, GCS, SPE or BRBE.
+Its `SCTLR_EL1` has only `SA0` set.
+Its `TCR_EL1` is zero for `witness_ok`, and has top-byte-ignore on for user addresses (`TBI0`) for
+`witness_tbi_ok`.
+Its atomicity granule is 16 bytes, `Unpredictable_DEVPAGE2` gives no fault, and the rest of the
+state has `aslref`'s initial value.
+That the hypotheses hold together on other configurations, for example a VHE Linux host with later
+features, is supported by the evidence for each clause (`Statement.lean`, "The environment, clause
+by clause") and by the hardware runs, not by a theorem.

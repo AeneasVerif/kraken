@@ -47,12 +47,12 @@ Soundness: whatever Kraken lets you prove about one execution of `i` that contin
 is true of every behaviour Arm's spec allows for `i`'s machine code, on every processor the spec
 describes that implements the features `i`'s machine code needs (`FeaturesOK`; no instruction in
 scope needs one yet), with every other set of features and every implementation-defined choice
-(these are fields of the spec's state, `oracle_*`, and `σ` is arbitrary), in the environment
-`Inv`, with the modifications to the spec and the limits listed in "What is and is not claimed"
-below. In particular the spec does
-not fault where Kraken proved something. Completeness is the converse: Kraken leaves nothing
-undetermined, and reports no fault, where the spec determines the outcome and execution continues
-in user space.
+(these are fields of the spec's state, `oracle_*`, and `σ` is arbitrary; a choice is therefore one
+answer per question for the whole step, not one per use: `TRUST.md`), in the environment `Inv`,
+with the modifications to the spec and the limits listed in "What is and is not claimed" below.
+In particular the spec does not fault where Kraken proved something. Completeness is the converse:
+Kraken leaves nothing undetermined, and reports no fault, where the spec determines the outcome and
+execution continues in user space.
 
 "Continues in user space" is `Low st.pc`: the next PC is below 2^55, so its top 9 bits are zero.
 Both directions need it. With top-byte-ignore on, as Linux sets it, the spec continues a branch to
@@ -111,7 +111,7 @@ each.
 | `noPointerCheck` | B | checked pointer arithmetic (FEAT_CPA2) is off, so an address is base plus offset (GAP-12) | Linux 7.4-rc4 never writes `SCTLR2_EL1`/`EL2` for the host; on a VHE host this also relies on firmware or reset values (GAP-12) |
 | `noTagCheck` | B | MTE tag mismatches do not fault (GAP-13) | Linux 7.4-rc4 leaves `SCTLR_EL1.TCF0` zero unless the process opts in (`prctl`, `mte.c`) |
 | `noSpe`, `noBrbe` | B | profiling and branch records are not enabled at EL0 (GAP-3) | Linux 7.4-rc4 enables them for EL0 only while perf profiles the process (`arm_spe_event_to_pmscr`, `branch_type_to_brbcr`) |
-| `scaGranule` | C | the atomicity granule is 16 to 64 bytes, a multiple of 8 (GAPS.md, "Implementation choices") | 16 is the spec's own assertion; 64 and the multiple of 8 work around defects in the spec (`ASL_FINDINGS.md`, finding 1) |
+| `scaGranule` | C | the atomicity granule is 16 to 64 bytes, a multiple of 8 (GAPS.md, "Implementation choices") | at least 16 is the spec's own assertion; 64 and the multiple of 8 work around defects in the spec (`ASL_FINDINGS.md`, finding 1) |
 | `devpage2` | C | the answer for a misaligned access split into bytes is one the spec allows (GAPS.md, "Implementation choices") | the spec's own assertion |
 | `hcxEl2` | C | a processor with FEAT_HCX implements EL2 in AArch64 (GAPS.md, "Implementation choices") | a rule of Arm's feature model (`Features.json`) |
 
@@ -531,7 +531,8 @@ state. -/
 def FeaturesOK (e : Enc) (σ : St) : Prop :=
   ∀ f ∈ e.cls.requires, σ.oracle_IsFeatureImplemented f = true
 
-/-- One step of Kraken: `i` at `p`, falling through to `p.upper` or jumping. -/
+/-- One step of Kraken: `i` at `p`, falling through to `p.upper` or jumping. Defined here
+(`KrakenASL.Kraken.run`), from Kraken's own `Instr.interp`; it is not a definition of Kraken's. -/
 def Kraken.run [Labels] (i : Instr) (s : MachineData) (p : Std.Rco Int64) : Effects :=
   i.interp s p (fun s' => .done ⟨s', p.upper⟩) (fun a s' => .done ⟨s', a⟩)
 
@@ -749,8 +750,8 @@ def ScopeEncoded : Prop :=
 (`MemLow`, which `Rel` requires) and every 4-byte placement there is a spec state meeting every
 hypothesis of `SoundFor` and `CompleteFor`, for every encoding and every instruction at once (one
 processor runs a whole program): `Setting`, `FeaturesOK` of every encoding, and `CompletePre` of
-every instruction, even where SP is misaligned: the witness checks stack alignment, as Linux does. Proved in `Proofs/Headline.lean`
-(`witness_ok`). -/
+every instruction, even where SP is misaligned: the witness checks stack alignment, as Linux does.
+Proved in `Proofs/Headline.lean` (`witness_ok`). -/
 def Satisfiable : Prop :=
   ∀ (s : MachineData) (p : Std.Rco Int64), MemLow s.dmem → p.upper = p.lower + 4 →
     ∃ σ, (Setting s p σ ∧ ∀ i, CompletePre i s σ) ∧ ∀ e, FeaturesOK e σ

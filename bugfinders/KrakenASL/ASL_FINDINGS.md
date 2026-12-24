@@ -45,8 +45,10 @@ Kraken's AArch64 syntax, printer or semantics; **hw** = observed on real process
 | 21 | Hardware session 1: the CONSTRAINED UNPREDICTABLE shapes Kraken gives one meaning (#396) are Undefined Instruction on real cores (`LDP` equal destinations on all four core types; writeback overlap on two) | hw | Yes: the shapes of finding 8 | Confirms the exclusion (`Instr.excluded`, `unpredictable_justified`); #399, SA0 and straddling pairs observed as modelled. `hwresults/` |
 | 22 | `recurselimit 1` on `ELUsingAArch32` is too small: the spec nests it 3 deep, and 2 deep on configurations `Features.json` allows, some matching shipping cores | spec | Yes: branches, loads and stores with AArch32 at EL1 and VHE, which `Inv` allows; not the witness | Replaced with limit 3 (trusted), pinned (`check-recurselimit.py`); Arm report: to be reported. The reference's formal rule is off by one (tool; to be reported) |
 | 23 | Hardware session 2 and the kvm session: at EL0 under Linux's configuration and with `A` set, `SA0` clear, `E0E` set or `TBI0` clear, four core types behave as the spec predicts; Kraken diverges exactly outside its assumptions | hw | Yes: every load and store; `BR`, `BLR`, `RET` | Confirms that `Inv.noAlignCheck`, `Inv.littleEndian`, `StackOK` (completeness) and `Low`/`MemLow` are needed; no errata override. `hwresults/` |
+| 24 | Without FEAT_LSE2, an unaligned Load-Acquire or Store-Release completes in the pseudocode; the Arm ARM's text says it takes an Alignment fault | spec | No: no acquire or release instruction is in scope yet | None needed today; decides the alignment rule of the planned acquire and release loads and stores. Arm report: to be reported |
+| 25 | GNU as keeps only the low 32 bits of a load or store's immediate offset, without a warning | tool | Only for instructions Kraken's parser does not produce | A reported category of `check-encodings.py --source fuzz` |
 
-## 1. SCA-granule size fails a type conversion above 64 bytes (spec)
+## 1. SCA-granule size: the spec fails above 64 bytes, or unless a multiple of 16 (spec)
 
 `AllInSCAGranule` reads the implementation-defined value "Aligned quantity for atomic access" with
 `ImpDefInt` and asserts it lies between 16 and 4096. It then calls `AllInAlignedQuantity` with that
@@ -79,8 +81,10 @@ aligned to its size to `AArch64_MemSingle` in one piece even when it is not with
 the single-copy-atomic read and write assert that it is. With a granule of 20, an aligned `LDR X`
 at address 16 (bytes 16 to 23, across the boundary at 20) fails that assertion.
 `aslref`, with the assertion in place: granule 20 fails; 16, 24, 32, 40, 48 and 64 pass at the
-addresses tried. For accesses of at most 8 bytes, as in this scope, a multiple of 8 suffices; an
-aligned 16-byte access needs a multiple of 16.
+addresses tried. For an access of at most 8 bytes a multiple of 8 suffices, and every access `Mem`
+sends whole without first checking the granule is one, in this scope (a pair is sent whole only
+after `Mem` has checked that it lies in one granule). An aligned 16-byte access sent whole, as for a
+SIMD register, needs a multiple of 16.
 Likely fix in the spec: require the granule to be a multiple of 16 (or a power of two).
 
 **Our handling.** The theorems assume a granule of at most 64 bytes and a multiple of 8
@@ -589,6 +593,69 @@ guest really applied it. The guest image is the same on both machines (sha256
 `7d2aef1101c4d6fe...`), assembled by GNU `as` on the Frame and by Apple's clang on the Mac.
 Nowhere does the processor disagree with the spec, so no errata override is needed
 (`RATCHET.md`).
+
+## 24. Unaligned Load-Acquire and Store-Release without FEAT_LSE2: the text faults, the pseudocode does not (spec)
+
+Found while preparing for Kraken's planned acquire and release instructions (`LDAR`, `STLR`,
+`LDAPR`, `LDAPUR`), which are not in scope yet, by running them in `aslref` on a slice widened for
+the purpose.
+
+**The text.** The Arm ARM (B2.8.2.1.3, p. B2-325; C3.2.11, pp. C3-401 to C3-402) says that on a
+processor without FEAT_LSE2 a non-atomic Load-Acquire, Load-AcquirePC or Store-Release (other than
+the pair forms) whose address is not aligned to the size of the access takes an Alignment fault,
+whatever `SCTLR_ELx.A` is.
+
+**The pseudocode.** `AArch64_CheckAlignmentFault`, which `Mem` asks, has a case for acquire and
+release accesses only when FEAT_LSE2 is implemented (with `SCTLR_ELx.nAA` clear, an access that
+crosses a 16-byte boundary faults). Without FEAT_LSE2 it reports no fault, `Mem` splits the access
+into bytes, and the instruction completes. The only other alignment fault on the path is a
+CONSTRAINED UNPREDICTABLE choice in translation, for memory that is not Normal Inner and Outer
+Write-Back Shareable or with caches off, whose default is no fault.
+
+**Evidence.**
+- `aslref`, the four instructions at 8 bytes, EL0, `SCTLR_EL1.A` clear, granule 16: without
+  FEAT_LSE2 every unaligned access completes, within one 16-byte quantity or across two. With
+  FEAT_LSE2 the results agree with the text.
+- QEMU 11.1.4 in user mode follows the text: on `cortex-a76` and `neoverse-n1` (FEAT_LRCPC, no
+  FEAT_LSE2) every unaligned `LDAR`, `STLR` and `LDAPR` raises SIGBUS.
+- Not tested on hardware: every core we have implements FEAT_LSE2.
+
+**Consequence for Kraken.** A rule "fault unless the address is aligned to the access size" is what
+the text requires without FEAT_LSE2, and is at least as strict as every configuration of the
+2026-12 pseudocode, so it stays sound if Arm changes the pseudocode to match the text. A weaker
+rule taken from today's pseudocode ("fault only across a 16-byte boundary") would become unsound
+for processors without FEAT_LSE2.
+
+**Our handling.** None is needed today: no class in scope is an acquire or release access. When
+the first is added, completeness will assume alignment for it through `CompletePre`
+(`CONTRIBUTING.md`), and `GAPS.md` GAP-10 must then name the memory type.
+
+**Status:** Arm report: to be reported.
+
+## 25. GNU as truncates a memory offset to 32 bits (tool)
+
+Found by feeding the encoder check instructions drawn by Kraken's own fuzzer
+(`translate/fuzz-feed.lean`), which draws offsets of any 64-bit value.
+
+GNU as 2.47 takes the immediate offset of a load, store, pair or prefetch (unsigned, unscaled,
+pre-index and post-index forms) modulo 2^32, as a signed 32-bit value, before it checks the range,
+and gives no warning. So `ldur x0, [x1, #4294967296]` assembles as `ldur x0, [x1]`, and
+`ldp x0, x1, [x2, #4294967288]` as `ldp x0, x1, [x2, #-8]`. An offset below 2^32 that does not fit
+is rejected as out of range. Other immediates (move-wide, add and subtract, bitfield, test-bit,
+shift and extend amounts, branch and `ADR` targets) are not truncated. clang rejects every one of
+these lines.
+
+**Reach.** Kraken's parser rejects such text too, so no program Kraken reads has it. An `Instr`
+built directly as a Lean term can: Kraken's semantics then use the whole 64-bit offset, and the
+encoder gives it no word, so the theorems say nothing about it (`Instr.isEncodable`).
+
+**Our handling.** `check-encodings.py --source fuzz` reports these lines as their own category
+("memory offset beyond 32 bits, truncated by GNU as") and does not fail on them. A line is in the
+category only if the encoder gives no word, clang rejects it, and GNU as's word is the encoder's
+word for the same instruction with the truncated offset; anything else the encoder does not
+encode and an assembler accepts still fails. Four fixed lines exercise the category on every run.
+
+**Status:** not reported to GNU binutils.
 
 ## Kraken candidates found by reading
 

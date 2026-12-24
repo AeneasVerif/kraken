@@ -90,6 +90,12 @@ to replace does not occur exactly once, or the build fails for another reason: a
 error, or an error elsewhere). It also lists the clause rows that no control covers, and exits 1
 if any control is broken or not needed. The controls run one at a time.
 
+`--list` builds nothing. It lists the controls and the rows of the clause table, and exits 1 if a
+control no longer applies: a text to replace that does not occur exactly once, or an expected file
+or declaration that is missing. CI runs it, after translation, since some controls edit generated
+files; CI does not run the controls themselves. The clause rows it knows are those of the `Inv`
+table only: `Rel`, `Low`, `FeaturesOK` and `CompletePre` have no row there.
+
 A control shows that an assumption is needed by OUR proof, not that Kraken is wrong without it:
 a weaker statement may still be true, with a different proof.
 

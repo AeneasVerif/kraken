@@ -19,6 +19,9 @@ A control shows that OUR proof needs the assumption, not that Kraken is wrong wi
 lists the rows of the clause table in `Statement.lean` ("The environment, clause by clause") that
 no control covers. The controls run one at a time.
 
+`--list` builds nothing: it lists the controls and the clause rows, and exits 1 if a control
+cannot apply (a `find` that does not occur exactly once, or a missing file or declaration).
+
 Usage: bugfinders/KrakenASL/translate/negative-controls.py [--only REGEX] [--keep] [--list]
 Run `prepare.py` and `lake build KrakenASL` first, so that the copies rebuild only what a control
 changes.
@@ -86,16 +89,41 @@ _PARSE = re.compile(r"unexpected token|unexpected identifier|expected term|unkno
                     r"unknown identifier|unterminated")
 
 
+_DECL = re.compile(r"\s*(?:@\[[^\]]*\]\s*)?(?:(?:private|protected|public|noncomputable|"
+                   r"partial|nonrec)\s+)*(?:theorem|lemma|def|abbrev|instance|structure|"
+                   r"inductive)\s+([^\s:({\[]+)")
+
+
 def decl_at(path, line):
     """The name of the declaration enclosing `line` (1-based) of `path`."""
     lines = path.read_text().splitlines()[:line]
     for l in reversed(lines):
-        m = re.match(r"\s*(?:@\[[^\]]*\]\s*)?(?:(?:private|protected|public|noncomputable|"
-                     r"partial|nonrec)\s+)*(?:theorem|lemma|def|abbrev|instance|structure|"
-                     r"inductive)\s+([^\s:({\[]+)", l)
+        m = _DECL.match(l)
         if m:
             return m.group(1)
     return "?"
+
+
+def broken(c):
+    """Why the control cannot apply at the working tree, without building: a `find` that does not
+    occur exactly once, or a missing file or declaration. None if it can."""
+    for e in c["edits"]:
+        p = ROOT / e["file"]
+        if not p.exists():
+            return f"{e['file']}: no such file"
+        n = p.read_text().count(e["find"])
+        if n != 1:
+            return f"{e['file']}: the text to replace occurs {n} times: {e['find'][:60]!r}"
+    if c.get("command") or c.get("expect") == "pass":
+        return None
+    p = ROOT / c["expect"]
+    if not p.exists():
+        return f"{c['expect']}: no such file"
+    if c.get("decl"):
+        names = {m.group(1) for m in map(_DECL.match, p.read_text().splitlines()) if m}
+        if c["decl"] not in names:
+            return f"{c['expect']}: no declaration {c['decl']}"
+    return None
 
 
 def judge_build(dst, c, out, rc):
@@ -168,14 +196,14 @@ def main():
             print(f"| {c['name']} | {c['clause']} | {verdict} |")
     print("\nclause rows without a control: " +
           (", ".join(" ".join(r) for r in uncovered) if uncovered else "none"))
+    bad = [c for c, v, _ in results if v in ("control broken", "NOT NEEDED")]
     if args.list:
         print("clause rows: " + "; ".join(" ".join(r) for r in clause_rows()))
         for c in controls:
-            counts = [(ROOT / e["file"]).read_text().count(e["find"])
-                      if (ROOT / e["file"]).exists() else 0 for e in c["edits"]]
-            ok = "" if all(n == 1 for n in counts) else f"  BROKEN: matches {counts}"
-            print(f"- {c['name']}: {c['clause']}{ok}")
-    bad = [c for c, v, _ in results if v in ("control broken", "NOT NEEDED")]
+            why = broken(c)
+            print(f"- {c['name']}: {c['clause']}{'  BROKEN: ' + why if why else ''}")
+            if why:
+                bad.append(c)
     sys.exit(1 if bad else 0)
 
 

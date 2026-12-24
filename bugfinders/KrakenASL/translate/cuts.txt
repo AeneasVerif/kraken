@@ -1,6 +1,9 @@
 # Spec functions cut from the slice: the slicer keeps their signature with an
-# `unreachable` body, so every theorem must prove they are not reached.
-# Not trusted: a wrong cut makes a proof fail, never a theorem false.
+# `unreachable` body (a model failure if reached).
+# A cut reached on a path where Kraken runs makes soundness unprovable; a cut
+# reached on a path where Kraken faults makes completeness's hypothesis false,
+# so completeness is silent there. A wrong cut never makes a theorem false,
+# but it can make it claim less.
 FilterBranchRecord                 # branch records: not enabled (Inv.noBrbe)
 BranchEncCycleCount                # branch records: not enabled (Inv.noBrbe)
 BRBEMispredictAllowed              # branch records: not enabled (Inv.noBrbe)

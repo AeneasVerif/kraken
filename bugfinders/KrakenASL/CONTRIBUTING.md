@@ -1,15 +1,18 @@
 # Working with KrakenASL
 
-Three guides:
+Four guides:
 
 - [reviewing a pull request](#reviewing-a-pull-request-that-touches-krakenasl) that touches
   KrakenASL, for a person;
 - [checking a Kraken PR that adds an instruction](#checking-a-kraken-pr-that-adds-an-instruction),
   which also says what such a PR must change in KrakenASL;
+- [reviewing a Kraken PR that changes an instruction in
+  scope](#reviewing-a-kraken-pull-request-that-changes-an-instruction-in-scope), which the
+  workflow does not check;
 - [connecting an instruction](#connecting-an-instruction-after-its-kraken-version-lands) to Arm's
   spec once the Kraken change has landed.
 
-The last two are written for a person or an agent.
+The second and the last are written for a person or an agent.
 Commands run from the repository root, after `translate/prepare.py` (`README.md`, "Building").
 
 ## Reviewing a pull request that touches KrakenASL
@@ -35,7 +38,15 @@ Green means:
   in `bugfinders/KrakenASLChallenge.lean`;
 - the translation against `aslref` (`difftest.py`), Kraken against the spec (`kraken_asl_diff`),
   both against QEMU (`hw-diff.py --qemu`) and the encoder against GNU as and clang
-  (`check-encodings.py`) pass with seeds 1, 2 and 3.
+  (`check-encodings.py`) pass with seeds 1, 2 and 3;
+- the checks on the translation pass: the register-family fields (`famcheck.py`), the recursion
+  limits (`check-recurselimit.py`), the feature rule the statement assumes (`featrule.py`), the
+  features each class needs (`check-features.py`), the generated `NR` lemmas (`gen-noretired.py
+  --check`) and the decode constraints (`check-constraints.py`);
+- every negative control still applies (`negative-controls.py --list`; the controls themselves
+  are not run);
+- the checked-in hardware tests are what the generator makes, the session tooling works under QEMU
+  (`hw-session.sh check`, `selftest`), and the `kvm` step's guest passes under QEMU's TCG.
 
 The proofs cover every instruction in scope.
 The tests are samples, and see only what their seed draws (see "New encoder words" below).
@@ -66,8 +77,15 @@ git diff main... -- bugfinders/KrakenASLChallenge.lean \
   `CompleteFor` such as `Low`, or an instance of `CompletePre`), an instruction left without a
   theorem
   (`Instr.excluded`, `Instr.unpredictable`), or one claimed sound only (`imprecise`).
-  It is rare, and needs a `GAPS.md` entry with evidence and a person's agreement; a new `Inv` or
-  `Rel` clause also needs a negative control (`RATCHET.md`, "Negative controls").
+  It is rare, and needs a `GAPS.md` entry with evidence and a person's agreement.
+  A new assumption also needs a negative control (`RATCHET.md`, "Negative controls") where one can
+  show that a proof uses it.
+  Only the rows of the `Inv` clause table are checked mechanically: `negative-controls.py --list`
+  (run by CI) reports each row with no control, and each control that no longer applies.
+  For `Rel`, `Low` and `CompletePre`, check by hand that the diff brings its control.
+  CI does not run the controls, so for any diff here run those of the clauses it touches:
+  `python3 bugfinders/KrakenASL/translate/negative-controls.py --only REGEX`, where `REGEX` matches
+  the control names that `--list` prints next to their clauses.
 - **`Features.lean`: the processor features an encoding's class needs** (`Cls.requires`).
   More features is a weaker soundness theorem.
   A new entry needs the class's decode to test that feature before an Undefined Instruction
@@ -172,13 +190,21 @@ what is left out.
    Nothing else should change: no `Statement.lean`, no `Encode.lean` or `Encodable.lean`, no
    `translate/`. `Instr.inScope` and `encode` end in catch-all arms, so the constructor is out of
    scope, and the headline needs no new case: it holds there vacuously (`matches_of_not_inScope`).
+
+   So a Kraken PR that adds a constructor breaks KrakenASL's build at the ledger until the
+   constructor is classified. There are two ways to land it:
+   - the classification (the `.gap` entry, the arms of `Instr.knownGap`, `Instr.deadShape` and
+     `Instr.literalOnly`, the `GAPS.md` entry) is part of the Kraken PR itself; or
+   - where the Kraken PR must not touch `bugfinders/`, a KrakenASL follow-up PR with the
+     classification is prepared before the Kraken PR merges, and merged right after it. Between
+     the two merges KrakenASL is red on main, and the nightly issue is expected.
 2. **Existing claims still hold.** The build re-proves every theorem against the changed Kraken; a
    proof that breaks means the PR changed the semantics of an instruction already proved. Read
    which theorem failed: it is either a Kraken regression or a deliberate change that needs the
    proof updated. `Axioms.lean`, part of the build, fails if a theorem now depends on more than
    Lean's standard axioms. Then run the checks:
    ```sh
-   lake exe kraken_asl_diff 1 3000                                            # 0 disagreements
+   lake exe kraken_asl_diff 1 2000                                            # 0 disagreements
    python3 bugfinders/KrakenASL/translate/check-encodings.py --seed 1 --count 4000   # 0 failures
    python3 bugfinders/KrakenASL/translate/check-scope.py --self-test
    python3 bugfinders/KrakenASL/translate/check-limits.py --self-test
@@ -186,13 +212,14 @@ what is left out.
    ```
 3. **The new instruction against the spec, before any proof.** The differential test runs only
    what the encoder accepts, so testing the new instruction means connecting it as far as step 3
-   of the next guide (translate its class, encode it, add a generator branch), with it listed in
+   of the last guide (translate its class, encode it, add a generator branch), with it listed in
    `Instr.excluded` until it is proved (`kraken_matches_asl` fails otherwise). `lake exe
    kraken_asl_diff` then runs Kraken's semantics against the spec on random states, and
    `translate/hw-diff.py --qemu` against QEMU. A disagreement where Kraken claims something the
    spec does not allow is a bug in the PR (or, after checking, in the spec: `RATCHET.md`,
-   "Disagreement with hardware"). Kraken being less precise than the spec is acceptable only with a
-   reason, as an `imprecise` entry.
+   "Disagreement with hardware"). Kraken faulting where some configuration of the processor does
+   not is a case of `CompletePre`; Kraken leaving undetermined something the spec determines is
+   acceptable only with a reason, as an `imprecise` entry (last guide, "Prove it").
 4. **What to look for when reading the result.** The headline is `kraken_matches_asl`
    (`Proofs/Headline.lean`); it holds vacuously outside `Instr.inScope`/`Instr.isEncodable`, so a
    change to those (`Encodable.lean`) changes what is claimed, as does a change to `Instr.excluded`
@@ -201,8 +228,10 @@ what is left out.
    `Encodable.lean` or
    `imprecise` changes what the theorems mean: each needs an entry in `TRUST.md` or `GAPS.md` with
    evidence. An `imprecise` entry needs a comment naming what Kraken leaves undefined and the
-   Kraken change that would remove it. A new `Inv`/`Rel` clause needs a `GAPS.md` entry, a negative
-   control (`RATCHET.md`, "Negative controls") and review by a person.
+   Kraken change that would remove it. A new assumption in `Statement.lean` needs a `GAPS.md` entry,
+   review by a person, and a negative control (`RATCHET.md`, "Negative controls") where one can show
+   that a proof uses it; a new row of the `Inv` clause table without one is reported by
+   `negative-controls.py --list`.
 5. **The headline against its challenge.** A change to the headline's statement must be made in
    `bugfinders/KrakenASLChallenge.lean` too, by hand, and reviewed there: `lake comparator` fails
    until the two agree. That file is the independent copy a reader checks the proof against, so
@@ -212,6 +241,36 @@ what is left out.
    `KrakenASL.Scope`, never a proof file, and nothing may import the challenge. The same holds for
    the ledger's theorems `scope_total` and `knownGap_not_inScope`, which the challenge states too:
    a change to `Instr.knownGap` is a change to what is claimed.
+
+## Reviewing a Kraken pull request that changes an instruction in scope
+
+The workflow does not run on a pull request that changes only `Kraken/`, as KrakenSDM's does not.
+Such a pull request can still break a proof: the build re-proves every instruction in scope
+against Kraken's semantics.
+To check it, run at the pull request's head:
+
+```sh
+opam exec -- python3 bugfinders/KrakenASL/translate/prepare.py
+lake build KrakenASL kraken_asl_run kraken_asl_diff    # about 20 min; includes Axioms.lean
+lake comparator --config bugfinders/KrakenASL/comparator.json   # about 20 min
+lake exe kraken_asl_diff 1 2000                        # the tests take a few minutes
+python3 bugfinders/KrakenASL/translate/check-encodings.py --seed 1 --count 4000
+python3 bugfinders/KrakenASL/translate/hw-diff.py --qemu --seed 1 --count 800 --min-per-class 4
+```
+
+For a branch of this repository, dispatching the workflow on it (`workflow_dispatch`) runs all of
+CI instead.
+
+A failure in the build names a theorem; the first one that fails names the instruction whose
+Kraken semantics changed.
+It is either a Kraken regression or a deliberate change that needs the proof updated.
+The claim may shrink only through `Instr.excluded`, `Instr.knownGap`, `imprecise` or an instance
+of `CompletePre`, and each of these is a diff to `Statement.lean` or `Scope.lean`, visible in
+review (first guide, "Did the claim get smaller?").
+
+Who fixes a broken proof, and whether a red KrakenASL blocks the Kraken pull request, is for the
+maintainers to decide.
+Until they do, the signal is the nightly run's issue (`kraken-asl-nightly`).
 
 ## Connecting an instruction after its Kraken version lands
 
@@ -230,8 +289,16 @@ checks green after each step.
   (a model failure if reached); one that a replacement calls goes in `translate/extra-roots.txt`
   (`TRUST.md`). New architectural state, memory behaviour or a replacement in `translate/asl/` is a
   modelling decision for a person, not part of a mapping.
-- `opam exec -- python3 bugfinders/KrakenASL/translate/difftest.py --seed 1 --per-class 5 --step`
+- After `lake build kraken_asl_run`,
+  `opam exec -- python3 bugfinders/KrakenASL/translate/difftest.py --seed 1 --per-class 5 --step`
   checks the translated class against Arm's reference interpreter (`translate/README.md`).
+- `python3 bugfinders/KrakenASL/translate/gen-noretired.py --check` fails if the new slice changes
+  what the memory check and the stack alignment fault call, or the order of `Generated/Spec.lean`.
+  `Proofs/NoRetired.lean` then no longer matches its generator: run `gen-noretired.py` without
+  `--check`, rebuild, and commit the file (`translate/README.md`, "Our ASL").
+- `python3 bugfinders/KrakenASL/translate/check-features.py` fails if the class's decode tests a
+  processor feature before an Undefined Instruction exception and `Cls.requires` does not list it.
+  That is handled in step 4 ("Features").
 
 ### 2. Encode it
 
@@ -243,8 +310,11 @@ checks green after each step.
   (`knownGap_eq` fails until they do), and the constructor's label in `opCoverage` leaves `.gap`.
 - In `Proofs/Decode.lean`: the class's case of `encode_classes`, and its cases of
   `decode_covered` and `decode_unique_of_ne_nop` (the word against every encoding in Arm's XML,
-  following `instr_dsb_encodings_ok`). `encoderClasses_count` pins the number of classes; update it
-  and the counts the documentation cites (`README.md`, `RATCHET.md`, `translate/README.md`).
+  following `instr_dsb_encodings_ok`). `encoderClasses_count` pins the number of classes; update it,
+  its docstring, and the other places that cite the count: `README.md`, `RATCHET.md`,
+  `translate/README.md` (the class count, and the calibration's 274 tests, twice the count),
+  `ASL_FINDINGS.md` (the definition of "the slice"), the comment on the hardware tests in
+  `Diff/Kraken.lean`, and the calibration's count of tests in `translate/hw-session.py` (274).
 
 ### 3. Generate and test it
 
@@ -255,7 +325,7 @@ checks green after each step.
   the encoder rejects fails it unless it falls in a named category (`ACCEPTED_UNENCODED`, computed
   by `unencodedWhy` from the instruction); `RATCHET.md`, "Assembler forms with no encoding", lists
   them.
-- `lake exe kraken_asl_diff 1 3000` must report no disagreement; try a few seeds. Then
+- `lake exe kraken_asl_diff 1 2000` must report no disagreement; try a few seeds. Then
   `python3 bugfinders/KrakenASL/translate/hw-diff.py --qemu --seed 1 --count 800 --min-per-class 4`,
   and `bash bugfinders/KrakenASL/translate/hw-session.sh export` to regenerate the checked-in
   hardware tests (`hw-session.sh check` fails until it is run).
@@ -265,6 +335,9 @@ checks green after each step.
 - For each shape, prove `MatchesASL` in a file of `Proofs/`, one per instruction family. The
   closest existing family is the best template: `Proofs/Carry.lean` for a small register
   instruction, `Proofs/LdUr.lean` for loads and stores, `Proofs/Dsb.lean` for a barrier.
+  No template exists yet for a class that needs a processor feature, or for an acquire or release
+  access: the first such class (`LDAPR`, which needs FEAT_LRCPC, is the likely one) brings the
+  first case of `features_needed` and its negative control (below, "Features").
 - Add the constructor's case to `kraken_matches_asl` (`Proofs/Headline.lean`), and remove its
   temporary `Instr.excluded` entry, if it had one. A shape that cannot be proved because Kraken is
   unsound there goes in `Instr.excluded` (`Statement.lean`), which needs a `GAPS.md` entry, a
@@ -274,8 +347,27 @@ checks green after each step.
   the toolchain encodes stays out of scope with its reason in `Instr.knownGap`, and add one of its
   instructions to `provedWitnesses`: the build fails on such a label without a witness that is in
   scope, encodable and not excluded (`witnesses_ok`). Add it to `RATCHET.md`, "Current state".
-- If completeness fails because Kraken is less precise than the spec, add an `imprecise` entry with
-  its reason and a Kraken issue, rather than weakening anything else (`RATCHET.md`).
+- **Features.** If `check-features.py` fails because the class's decode needs a feature, add the
+  class to `Cls.requires` (`Features.lean`) and prove its case of `features_needed`: a state
+  without the feature where Kraken proves a `post` the spec does not allow.
+  The build fails until that case is proved.
+  Add a negative control: the class's soundness proof failing without the entry.
+  This is a change to the statement: it needs the owner's approval (`GAPS.md`, GAP-15).
+- **Kraken stricter than the processor.** If completeness fails only in states where Kraken faults
+  and some configuration of the processor does not (SP alignment; the alignment of an acquire,
+  release or atomic access), the remedy is an instance of `CompletePre` (`Statement.lean`).
+  For a new load or store through SP, add it to `Instr.spBase`: it ends in a catch-all arm, so the
+  build does not ask for it.
+  Otherwise add a new instance to `CompletePre`, with its `GAPS.md` entry and Kraken issue, its
+  case of `completePre_needed`, and a negative control.
+  If the instance constrains Kraken's state, such as the alignment of an address, `Satisfiable`
+  (`witness_ok`) must be restated: it asks, for every Kraken state, for one spec state that meets
+  `CompletePre` of every instruction at once, and no choice of the spec state aligns an address
+  of the Kraken state.
+  That is a change to the statement and to the challenge, and needs the owner's approval.
+- If completeness still fails, and only because Kraken leaves undetermined something the spec
+  determines, add an `imprecise` entry with its reason and a Kraken issue, rather than weakening
+  anything else (`RATCHET.md`).
 
 ### When `scope_total` fails
 
@@ -300,15 +392,33 @@ out by design. No arm in `Scope.lean` may be a catch-all (`translate/check-scope
 ### Verification before committing
 
 ```sh
-opam exec -- python3 bugfinders/KrakenASL/translate/prepare.py
-python3 bugfinders/KrakenASL/translate/check-scope.py --self-test
-python3 bugfinders/KrakenASL/translate/check-limits.py --self-test
-lake build KrakenASL kraken_asl_run kraken_asl_diff    # includes Axioms.lean
+T=bugfinders/KrakenASL/translate
+python3 $T/check-scope.py --self-test
+python3 $T/check-limits.py --self-test
+opam exec -- python3 $T/prepare.py
+python3 $T/check-limits.py
+python3 $T/negative-controls.py --list
+opam exec -- python3 $T/famcheck.py
+opam exec -- python3 $T/check-recurselimit.py
+python3 $T/featrule.py --self-test
+python3 $T/check-features.py --self-test
+lake build KrakenASL kraken_asl_run kraken_asl_diff krakenrunner_aarch64   # includes Axioms.lean
 lake comparator --config bugfinders/KrakenASL/comparator.json   # the headline against its challenge
-lake exe kraken_asl_diff 1 3000
-python3 bugfinders/KrakenASL/translate/check-encodings.py --seed 1 --count 4000
-python3 bugfinders/KrakenASL/translate/negative-controls.py   # after a change to Statement.lean or Scope.lean
+opam exec -- python3 $T/difftest.py --seed 1 --per-class 5
+opam exec -- python3 $T/difftest.py --seed 1 --per-class 5 --step
+python3 $T/check-encodings.py --seed 1 --count 4000
+python3 $T/gen-noretired.py --check
+python3 $T/check-constraints.py
+lake exe kraken_asl_diff 1 2000
+KRAKEN_ASL_FUZZ="1 2000" LEAN_ABORT_ON_PANIC=1 lake env lean $T/fuzz-feed.lean   # on Kraken's fuzzer's instructions
+python3 $T/check-encodings.py --source fuzz --seed 1 --count 2000
+python3 $T/hw-diff.py --qemu --seed 1 --count 800 --min-per-class 4
+bash $T/hw-session.sh check
+bash $T/hw-session.sh selftest
+python3 $T/negative-controls.py   # or --only REGEX; after a change to Statement.lean or Scope.lean
 ```
 
-`.github/workflows/kraken_asl.yml` runs these and the rest of the evidence (`README.md`,
+`.github/workflows/kraken_asl.yml` runs these except the negative controls' builds, with seeds 1,
+2 and 3, and also: `difftest.py` on `NOP`'s word (`--word d503201f`) and in the configurations
+`--config depth2` and `depth3`, and the `kvm` step's guest under QEMU's TCG (`README.md`,
 "Testing").

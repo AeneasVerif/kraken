@@ -16,8 +16,9 @@ The trusted base of the headline is exactly the import closure of
 file under `Proofs/` is in it.
 Its modules:
 
-- `bugfinders/KrakenASLChallenge.lean`: the headline theorems and the ledger's two theorems, stated
-  with `sorry`;
+- `bugfinders/KrakenASLChallenge.lean`: the headline theorems, the ledger's two theorems and the
+  dead-shape theorems `deadShape_not_encodable` and `encodable_of_not_deadShape`, stated with
+  `sorry`;
 - `bugfinders/KrakenASL/Scope.lean`: the ledger `Instr.knownGap`, everything the headline leaves out
   (below);
 - `bugfinders/KrakenASL/Statement.lean`, `Features.lean`: the statement, and the features each
@@ -59,6 +60,8 @@ The "no encoding" reasons are checked against GNU as and clang (`translate/check
   A recursive group is bounded by its `recurselimit`, as in `aslref` (below, "Recursion").
 - `Generated/Encodings.lean`: each class's encodings and every A64 encoding (`Encoding.all`), read
   from Arm's instruction XML by `translate/encodings.py`.
+  `Encoding` and `Encoding.matches` (a word has the fixed bits and is in no exclusion) are not read
+  from the XML: they are fixed Lean text in `translate/encodings.py`, trusted as written.
 
 ## Hand-written, trusted
 
@@ -74,11 +77,13 @@ The "no encoding" reasons are checked against GNU as and clang (`translate/check
     `ELUsingAArch32` with its recursion limit raised from 1 to 3, below); there is no fetch
     (`Step.lean`); the memory replacement keeps a stand-in for the spec's MTE tag check
     (`KrakenTagCheck`), which only adds a model failure, so it can only make the theorems claim
-    less; it keeps the spec's assertion that a single-copy-atomic access lies in one granule or is
-    aligned (`KrakenSingleCheck`), which again only adds a model failure; it looks a byte up by its full 64-bit address, ignoring top-byte-ignore, which is faithful
-    for addresses whose top 9 bits are zero (`Low`), the only ones in `dmem` by `Rel.memLow`; an
-    access through any other address is a model failure (`KrakenAddrCheck`), which again can only
-    make the theorems claim less (`GAPS.md`, GAP-2)
+    less; it keeps the spec's assertion on a single-copy-atomic access (`KrakenSingleCheck`: with
+    FEAT_LSE2 the access lies in one atomicity granule, without it the access is aligned to its
+    size), which again only adds a model failure; it looks a byte up by its full 64-bit address,
+    ignoring top-byte-ignore, which is faithful for addresses whose top 9 bits are zero (`Low`),
+    the only ones in `dmem` by `Rel.memLow`; an access through any other address is a model
+    failure (`KrakenAddrCheck`), which again can only make the theorems claim less (`GAPS.md`,
+    GAP-2)
   - **Why it is believed:** reviewed; differential test
 - `translate/asl/interface.asl`
   - **What:** what the release uses but does not declare (`ASL_FINDINGS.md`, findings 2 to 4):
@@ -95,7 +100,9 @@ The "no encoding" reasons are checked against GNU as and clang (`translate/check
   - **Why it is believed:** a missing one fails `aslref`'s type-check
 - `translate/cuts.txt`
   - **What:** functions cut from the slice (a model failure if reached)
-  - **Why it is believed:** a proof cannot rely on a cut function
+  - **Why it is believed:** a cut reached on a path where Kraken runs makes soundness unprovable;
+    a cut reached on a path where Kraken faults makes completeness's hypothesis false, so
+    completeness is silent there (it claims less); each cut's comment gives its reason
 - `Step.lean`
   - **What:** one instruction: check the word against its class, run, advance the PC
   - **Why it is believed:** short; reviewed
@@ -127,8 +134,8 @@ The "no encoding" reasons are checked against GNU as and clang (`translate/check
 - `Statement.lean`
   - **What:** `Low`, `MemLow`, `Inv` (with `AddrTopOK`, `NoGcs`, `NoAlignCheck`, `LittleEndian`,
     `NoPointerCheck`, `NoTagCheckFaults`, `NoSpe`, `NoBrbe`, `ScaGranuleOK`, `Devpage2OK`,
-    `St.fixed`), `bit`, `bits64`, `Rel`, `FeaturesOK`, `Kraken.run`, `Setting`, `SoundFor`,
-    `SoundWrtASL`,
+    `HcxEl2`, `St.fixed`), `bit`, `bits64`, `Rel`, `FeaturesOK`, `Kraken.run`, `Setting`,
+    `SoundFor`, `SoundWrtASL`,
     `StackAlignChecked`, `StackOK`, `Instr.spBase`, `CompletePre`, `CompleteSetting`,
     `CompleteFor`, `CompleteWrtASL`,
     `MatchesASL`, `imprecise`, `Instr.excluded` (with `ConstExpr.parserForm`, `Instr.unpredictable`,
@@ -284,6 +291,18 @@ An untyped field may hold a value of a width the spec never gives it: the theore
 over more states than are real, and hold for every value of these fields, of any width, so the extra
 states only add cases the proofs cover.
 The witnesses of `Satisfiable` and `SatisfiableTBI` give every field its declared width.
+
+**Oracles.** The spec asks for each implementation-defined or CONSTRAINED UNPREDICTABLE choice
+through a function, and the translator makes each such function a field of the state (`oracle_*`,
+`Generated/Spec.lean`), which the spec reads and never writes.
+So an oracle answers a given question the same way for every call within a step.
+Those in `St.fixed` (`oracle_IsFeatureImplemented`, `oracle_ImpDefInt`,
+`oracle_ConstrainUnpredictable`) also answer it the same way across steps.
+In the architecture such a choice can differ from one instance to the next; that is not modelled.
+The theorems hold for every value of these fields, so they cover every processor whose choices are
+fixed, but not one that chooses differently for two accesses of one instruction.
+The proofs in `Proofs/` name four oracles: `oracle_IsFeatureImplemented`,
+`oracle_ConstrainUnpredictable`, `oracle_ImpDefInt` and `oracle_ImpDefBool`.
 
 **Encoder.** The theorems are about the words `encode` gives.
 A wrong word that still behaves as Kraken says the instruction does would pass every proof, so the

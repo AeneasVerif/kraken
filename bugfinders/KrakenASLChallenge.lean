@@ -35,7 +35,9 @@ namespace KrakenASL
 open Spec
 
 /-- Every Kraken AArch64 instruction outside `Instr.excluded` agrees with Arm's spec
-(`Statement.lean`, `MatchesASL`). Proved in `bugfinders/KrakenASL/Proofs/Headline.lean`. -/
+(`Statement.lean`, `MatchesASL`), for each of its encodings: so vacuously for an instruction the
+encoder does not encode (`scope_encoded`, `scope_total` below). Proved in
+`bugfinders/KrakenASL/Proofs/Headline.lean`. -/
 public theorem kraken_matches_asl (i : Instr) (h : i.excluded = false) : MatchesASL i := by
   sorry
 
