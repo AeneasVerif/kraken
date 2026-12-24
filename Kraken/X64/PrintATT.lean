@@ -188,7 +188,7 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .movToAvx n d x => s!"{sseMovName n} {rm aw x}, {avxReg d}"
   | .movFromAvx n d x => s!"{sseMovName n} {avxReg x}, {rm aw d}"
   | .padd n d x => two s!"padd{laneSuffix n}" d x
-  | .pcmp cc s n d x => two s!"pcmp{cc}{s}{laneSuffix n}" d x
+  | .pcmp cc s n d x => two s!"pcmp{cc.toStr s}{laneSuffix n}" d x
   | .pshufb d x => two "pshufb" d x
   | .pand d x => two "pand" d x
   | .pandn d x => two "pandn" d x
@@ -211,7 +211,12 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .sha256msg1 d x => two "sha256msg1" d x
   | .sha256msg2 d x => two "sha256msg2" d x
   | .vpadd n d a b m => s!"vpadd{laneSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}{avxMask m}"
-  | .vpcmp cc s n d a b => s!"vpcmp{cc}{s}{laneSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vpcmp cc s n (.avx d) a b m =>
+    let ms := m.elim "" (s!"\{%{·}}")
+    s!"vpcmp{cc.toStr s}{laneSuffix n} {avxRm aw b}, {avxRm aw a}, {avxReg d}{ms}"
+  | .vpcmp cc s n (.k d) a b m =>
+    let ms := m.elim "" (s!"\{%{·}}")
+    s!"vpcmp{cc.toStr s}{laneSuffix n} {avxRm aw b}, {avxRm aw a}, %{d}{ms}"
   | .vperm n d a b m => s!"vperm{laneSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}{avxMask m}"
   | .vpror n d x i m => s!"vpror{laneSuffix n} ${const i}, {avxRm aw x}, {avxRm aw d}{avxMask m}"
   | .vpternlog n d b c i m => s!"vpternlog{laneSuffix n} ${const i}, {avxRm aw c}, {avxRm aw b}, {avxRm aw d}{avxMask m}"

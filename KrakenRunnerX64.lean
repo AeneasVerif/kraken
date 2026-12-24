@@ -136,6 +136,7 @@ instance {w} : Gen (RegOrMem w) := ⟨gen_ctors% RegOrMem⟩
 instance {w} : Gen (Operand w) := ⟨gen_ctors% Operand⟩
 instance {w} : Gen (AvxRegOrMem w) := ⟨
   oneOf #[.avx <$> gen, .mem <$> gen, .bcst <$> pick #[.W32, .W64] <*> gen]⟩
+instance {w} : Gen (AvxCmpDst w) := ⟨gen_ctors% AvxCmpDst⟩
 instance : Gen AvxShiftCount := ⟨gen_ctors% AvxShiftCount⟩
 instance : Gen AvxMask := ⟨do
   let ks := #[RegK.k1, .k2, .k3, .k4, .k5, .k6, .k7]

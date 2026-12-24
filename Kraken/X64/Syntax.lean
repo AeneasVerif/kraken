@@ -165,6 +165,9 @@ instance {w} : Coe (AvxReg w) (AvxRegOrMem w) where coe := .avx
 attribute [coe] AvxRegOrMem.avx
 abbrev AvxDst := AvxRegOrMem
 
+inductive AvxCmpDst (w : AvxWidth) | avx (_ : AvxReg w) | k (_ : RegK)
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
 inductive Operand w | regOrMem (_ : RegOrMem w) | imm (v : ConstExpr)
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 instance {w} : Coe (RegOrMem w) (Operand w) where coe := .regOrMem
@@ -403,7 +406,7 @@ inductive AvxOperation (w : AvxWidth)
   -- Integer comparison operations
   ------------------------------------------------------------------------------
   | pcmp (cc : PcmpCondCode) (sign : Signedness) (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w)
-  | vpcmp (cc : PcmpCondCode) (sign : Signedness) (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpcmp (cc : PcmpCondCode) (sign : Signedness) (n : Width) (_ : AvxCmpDst w) (src1 src2 : AvxRegOrMem w) (mask : Option RegK := none)
 
   ------------------------------------------------------------------------------
   -- Logical operations

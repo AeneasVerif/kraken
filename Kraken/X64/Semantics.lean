@@ -1178,13 +1178,19 @@ match i with
         (BitVec.packedBinOp n.toLaneWidth
           (fun x y => if cc.interp sign x y then BitVec.allOnes _ else 0) b a)
         p next))
-  | .vpcmp cc sign n dst src1 src2 =>
+  | .vpcmp cc sign n dst src1 src2 mask =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
-      s.setAvx dst
-        (BitVec.packedBinOp n.toLaneWidth
-          (fun x y => if cc.interp sign x y then BitVec.allOnes _ else 0) a b)
-        p next))
+      match dst, mask with
+      | .avx r, none =>
+        next (s.setAvxReg r
+          (BitVec.packedBinOp n.toLaneWidth
+            (fun x y => if cc.interp sign x y then BitVec.allOnes _ else 0) a b))
+      | .avx _, some _ => .unimplemented "vector-destination vpcmp takes no writemask"
+      | .k kdst, mask =>
+        let res := BitVec.packedCmpMask n.toLaneWidth (cc.interp sign) a b
+        let res := match mask with | none => res | some k => res &&& s.kregs.get k
+        next { s with kregs := s.kregs.set kdst res }))
 
   ------------------------------------------------------------------------------
   -- Logical operations

@@ -73,10 +73,11 @@ def AvxOperation.usedLabels {w} : AvxOperation w → List Label
   | .sha256msg2 d m => d.usedLabels ++ m.usedLabels
   | .pshufd d m i | .palignr d m i | .pblendw d m i | .pclmulqdq d m i | .vpror _ d m i _ =>
     d.usedLabels ++ m.usedLabels ++ i.usedLabels
-  | .vpadd _ d m₁ m₂ _ | .vpcmp _ _ _ d m₁ m₂ | .vperm _ d m₁ m₂ _ | .vpshufb d m₁ m₂ _ | .vpermi2 _ d m₁ m₂ _
+  | .vpadd _ d m₁ m₂ _ | .vperm _ d m₁ m₂ _ | .vpshufb d m₁ m₂ _ | .vpermi2 _ d m₁ m₂ _
   | .vpand d m₁ m₂ _ _ | .vpandn d m₁ m₂ _ _ | .vpor d m₁ m₂ _ _ | .vpxor d m₁ m₂ _ _
   | .vpunpckl _ d m₁ m₂ _ | .vpunpckh _ d m₁ m₂ _ =>
     d.usedLabels ++ m₁.usedLabels ++ m₂.usedLabels
+  | .vpcmp _ _ _ _ m₁ m₂ _ => m₁.usedLabels ++ m₂.usedLabels
   | .vpternlog _ d m₁ m₂ i _ | .vshufps d m₁ m₂ i _ | .vinserti64x4 d m₁ m₂ i _ | .vperm2i128 d m₁ m₂ i
   | .vpclmulqdq d m₁ m₂ i =>
     d.usedLabels ++ m₁.usedLabels ++ m₂.usedLabels ++ i.usedLabels

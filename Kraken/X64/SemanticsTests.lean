@@ -279,20 +279,11 @@ private def at0x1008 {w} : AvxRegOrMem w := .mem { base := none, idx := none, di
   match runAvx (w := .W128) (.vpcmp cc .signed n (.avx (.xmm .mm0)) (.avx (.xmm .mm1)) at0x1008) with
   | .require_read_access .. => true
   | _ => false
-
-/-! Signed `PcmpCondCode.eq` and `.nle` (`.gt`) are covered by the `pcmp*`/`vpcmp*` asm tests; the
-remaining signed predicates and all unsigned predicates only exist on opmask-writing AVX-512
-`vpcmp*` forms not yet parsed here. -/
-#guard
-  let rest := [PcmpCondCode.lt, .le, .neq, .nlt]
-  rest.map (·.interp .signed 0x7f#8 0x80#8) == [false, false, true, true] &&
-  rest.map (·.interp .signed 0x80#8 0x7f#8) == [true, true, true, false] &&
-  rest.map (·.interp .signed 0x80#8 0x80#8) == [false, true, false, true]
-#guard
-  let all := [PcmpCondCode.eq, .lt, .le, .neq, .nlt, .nle]
-  all.map (·.interp .unsigned 0x7f#8 0x80#8) == [false, true, true, true, false, false] &&
-  all.map (·.interp .unsigned 0x80#8 0x7f#8) == [false, false, false, true, true, true] &&
-  all.map (·.interp .unsigned 0x80#8 0x80#8) == [true, false, true, false, true, false]
+#guard [PcmpCondCode.eq, .lt, .le, .neq, .nlt, .nle].all fun cc =>
+  [Signedness.signed, .unsigned].all fun sign => [Width.W8, .W16, .W32, .W64].all fun n =>
+    match runAvx (w := .W512) (.vpcmp cc sign n (.k .k1) (.avx (.zmm .mm0)) at0x1008) with
+    | .require_read_access .. => true
+    | _ => false
 
 /-! `vpermb` picks bytes by the low bits of each index byte and clears bits above the operation width. -/
 
@@ -545,3 +536,5 @@ example [Labels] [AddressSize] {w} (m₁ m₂ : AddrExpr) (p s next jmp post) :
 #guard accesses ⸨instr| vpaddq 0x1001{1to8}, %zmm1, %zmm0 ⸩ == some ([(0x1001, 0x1009)], [])
 #guard accesses ⸨instr| vpandd 0x1001{1to8}, %ymm1, %ymm0{%k1}{z} ⸩ == some ([(0x1001, 0x1005)], [])
 #guard accesses ⸨instr| vpternlogq $0xca, 0x1001{1to2}, %xmm1, %xmm0{%k2} ⸩ == some ([(0x1001, 0x1009)], [])
+#guard accesses ⸨instr| vpcmpltd 0x1001{1to16}, %zmm1, %k0 ⸩ == some ([(0x1001, 0x1005)], [])
+#guard accesses ⸨instr| vpcmpnleuq 0x1001{1to8}, %zmm1, %k2{%k1} ⸩ == some ([(0x1001, 0x1009)], [])
