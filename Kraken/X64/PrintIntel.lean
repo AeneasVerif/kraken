@@ -161,6 +161,11 @@ def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String :=
   | .imul1 src => op1 "imul" (rm src)
   | .div src => op1 "div" (rm src)
   | .idiv src => op1 "idiv" (rm src)
+  | .cwd => match w with
+    | .W16 => "cwd"
+    | .W32 => "cdq"
+    | .W64 => "cqo"
+    | .W8 => "cwd_invalid_w8"
   | .test a b => op2 "test" (rm a) (opd b)
   | .and dst src => op2 "and" (rm dst) (opd src)
   | .not dst => op1 "not" (rm dst)
