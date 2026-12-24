@@ -344,6 +344,9 @@ inductive AvxOperation (w : AvxWidth)
   -- Carry-less multiplication
   | pclmulqdq (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
   | vpclmulqdq (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (imm : ConstExpr)
+  -- GF(2^8) multiplication
+  | gf2p8mulb (_ : AvxDst w) (src : AvxRegOrMem w)
+  | vgf2p8mulb (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 inductive Instr

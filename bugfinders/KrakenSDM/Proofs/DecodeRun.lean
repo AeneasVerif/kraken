@@ -2006,6 +2006,8 @@ theorem rows_ok64_avx (aw : AvxWidth) (op : AvxOperation aw) (val : Val) (hi : o
   case pcmpeq n _ _ => exact pcmpeq_rows_ok n _ _ _
   case movToAvx n d src => exact movToAvx_rows_ok _ n d src
   case movFromAvx n dst s => exact movFromAvx_rows_ok _ n dst s
+  -- Not mapped yet (`.unmapped`): no rows.
+  case gf2p8mulb => intro r hr; cases hr
   all_goals cases hi
 
 theorem rows_ok64 (i : Instr) (val : Val) (hi : i.addr64 = true) : ∀ r ∈ rows i val, r.Ok := by

@@ -1253,6 +1253,11 @@ pclmulqdq $0x11, 16(%rsp), %xmm3
 vpclmulqdq $0x01, %xmm1, %xmm2, %xmm3
 vpclmulqdq $0x10, (%rax), %ymm4, %ymm5
 vpclmulqdq $0x11, %zmm6, %zmm7, %zmm31
+gf2p8mulb %xmm1, %xmm2
+gf2p8mulb 16(%rsp), %xmm3
+vgf2p8mulb %xmm1, %xmm2, %xmm3
+vgf2p8mulb (%rax), %ymm4, %ymm5
+vgf2p8mulb %zmm6, %zmm7, %zmm31
 ⸩
   ].allM agreesWithCombinatorParser
 
@@ -1622,6 +1627,33 @@ info: ⸨prog|
 ⸩
 
 end clmul
+
+section gfni
+
+#guard ⸨instr| gf2p8mulb (%rax), %xmm1 ⸩ =
+  Instr.avx .W64 .W128 (.gf2p8mulb (.avx (.xmm .mm1))
+    (.mem { base := some (.reg .rax), idx := none, disp := .int64 0 }))
+#guard ⸨instr| vgf2p8mulb %zmm1, %zmm2, %zmm3 ⸩ =
+  Instr.avx .W64 .W512 (.vgf2p8mulb (.avx (.zmm .mm3)) (.avx (.zmm .mm2)) (.avx (.zmm .mm1)))
+
+/--
+info: ⸨prog|
+  gf2p8mulb %xmm1, %xmm2
+  gf2p8mulb 16(%rsp), %xmm3
+  vgf2p8mulb %xmm4, %xmm5, %xmm6
+  vgf2p8mulb (%rax), %ymm7, %ymm8
+  vgf2p8mulb %zmm9, %zmm10, %zmm31⸩ : List Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  gf2p8mulb %xmm1, %xmm2
+  gf2p8mulb 16(%rsp), %xmm3
+  vgf2p8mulb %xmm4, %xmm5, %xmm6
+  vgf2p8mulb (%rax), %ymm7, %ymm8
+  vgf2p8mulb %zmm9, %zmm10, %zmm31
+⸩
+
+end gfni
 
 section nop_and_align
 

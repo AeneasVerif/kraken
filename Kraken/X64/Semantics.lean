@@ -1156,6 +1156,14 @@ match i with
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       s.setAvx dst (a.clmulQwords b ((imm.interp! p).toBitVec.take 8)) p next))
+  | .gf2p8mulb dst src =>
+    src.interp s p (checkAlign := true) (fun b s =>
+    dst.interp s p (fun a s =>
+      s.setAvxLegacy dst (BitVec.packedBinOp .W8 BitVec.gf2p8Mul a b) p next))
+  | .vgf2p8mulb dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst (BitVec.packedBinOp .W8 BitVec.gf2p8Mul a b) p next))
 
 @[kstep]
 def Instr.interp [Labels]

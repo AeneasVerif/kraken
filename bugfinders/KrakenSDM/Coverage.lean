@@ -195,7 +195,9 @@ def avxCoverage : List (Name × Coverage) :=
    -- AVX2 unpack and permute operations (kraken#352).
    (`vpunpckl, .proved), (`vpunpckh, .proved), (`vperm2i128, .proved),
    -- Carry-less multiplication (kraken#393).
-   (`pclmulqdq, .proved), (`vpclmulqdq, .proved)]
+   (`pclmulqdq, .proved), (`vpclmulqdq, .proved),
+   -- GF(2^8) multiplication: not mapped yet.
+   (`gf2p8mulb, .unmapped), (`vgf2p8mulb, .unmapped)]
 
 check_coverage opCoverage for Operation
 check_coverage avxCoverage for AvxOperation

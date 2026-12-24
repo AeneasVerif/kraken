@@ -19,6 +19,8 @@ if __name__ == "__main__":
                    help="include AVX512_VBMI instructions in the pool (implies --avx512bw and --avx512)")
     p.add_argument("--no-vpclmulqdq", action="store_true",
                    help="exclude VPCLMULQDQ instructions from the pool (256/512-bit and EVEX vpclmulqdq)")
+    p.add_argument("--gfni", action="store_true",
+                   help="include GFNI instructions in the pool")
     p.add_argument("--sde", action="store_true",
                    help="run generated binaries under Intel SDE (tool/sde/sde64 -gnr)")
     args = p.parse_args()
@@ -37,6 +39,8 @@ if __name__ == "__main__":
             sys.exit("Host CPU lacks AVX-512F; pass --sde to run AVX-512 fuzzing under Intel SDE.")
         if not args.no_vpclmulqdq and not asm_tests.HAS_VPCLMULQDQ:
             sys.exit("Host CPU lacks VPCLMULQDQ; pass --no-vpclmulqdq or --sde.")
+        if args.gfni and not asm_tests.HAS_GFNI:
+            sys.exit("Host CPU lacks GFNI; pass --sde to run GFNI fuzzing under Intel SDE.")
         emu_cmd = ()
     generate_args = tuple(
         flag for enabled, flag in (
@@ -44,6 +48,7 @@ if __name__ == "__main__":
             (use_avx512bw, "--avx512bw"),
             (args.avx512vbmi, "--avx512vbmi"),
             (args.no_vpclmulqdq, "--no-vpclmulqdq"),
+            (args.gfni, "--gfni"),
         ) if enabled
     )
     sys.exit(run_fuzzer(

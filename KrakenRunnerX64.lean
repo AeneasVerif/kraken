@@ -158,11 +158,12 @@ private structure FuzzFeatures where
   avx512bw : Bool := false
   avx512vbmi : Bool := false
   vpclmulqdq : Bool := true
+  gfni : Bool := false
 
--- APX is always excluded; AVX-512, AVX512BW, and AVX512_VBMI are excluded by default because native
--- hosts may lack them (enabled with `--avx512`, `--avx512bw`, and `--avx512vbmi`, where
--- `--avx512vbmi` implies `--avx512bw` and `--avx512bw` implies `--avx512`), while VPCLMULQDQ is
--- included by default (excluded with `--no-vpclmulqdq`).
+-- APX is always excluded; AVX-512, AVX512BW, AVX512_VBMI, and GFNI are excluded by default because
+-- native hosts may lack them (enabled with `--avx512`, `--avx512bw`, `--avx512vbmi`, and `--gfni`,
+-- where `--avx512vbmi` implies `--avx512bw` and `--avx512bw` implies `--avx512`), while VPCLMULQDQ
+-- is included by default (excluded with `--no-vpclmulqdq`).
 def fuzzConfig (f : FuzzFeatures := {}) :
     FuzzConfig MachineData StatusFlags StateSummary where
   initData := initData
@@ -187,7 +188,8 @@ def fuzzConfig (f : FuzzFeatures := {}) :
         "-march=+noapx_f" ++ (if useAvx512 then "" else "+noavx512f")
           ++ (if useAvx512bw then "" else "+noavx512bw")
           ++ (if f.avx512vbmi then "" else "+noavx512vbmi")
-          ++ (if f.vpclmulqdq then "" else "+novpclmulqdq"),
+          ++ (if f.vpclmulqdq then "" else "+novpclmulqdq")
+          ++ (if f.gfni then "" else "+nogfni"),
         "-o", "/dev/null", path.toString
       ]
     }
@@ -200,6 +202,7 @@ public def main (args : List String) : IO UInt32 := do
     | "--avx512bw" :: rest => parseFlags { f with avx512bw := true } rest
     | "--avx512vbmi" :: rest => parseFlags { f with avx512vbmi := true } rest
     | "--no-vpclmulqdq" :: rest => parseFlags { f with vpclmulqdq := false } rest
+    | "--gfni" :: rest => parseFlags { f with gfni := true } rest
     | rest => (f, rest)
   let (features, args) := parseFlags {} args
   if let some code ← (fuzzConfig features).handleCli? args then return code

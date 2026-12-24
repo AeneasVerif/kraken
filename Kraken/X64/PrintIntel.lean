@@ -316,6 +316,8 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .pclmulqdq dst src imm => s!"pclmulqdq {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
   | .vpclmulqdq dst a b imm =>
     s!"vpclmulqdq {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm.toImmStr}"
+  | .gf2p8mulb dst src => s!"gf2p8mulb {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .vgf2p8mulb dst a b => s!"vgf2p8mulb {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
 instance {w} : ToString (Operation w) where toString op := op.toStr
 
 instance : ToString Instr where

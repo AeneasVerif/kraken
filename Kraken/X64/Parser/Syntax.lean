@@ -393,6 +393,8 @@ syntax &"movdqu" : x64_avx_op
 syntax &"movdqa" : x64_avx_op
 /-- Packed shuffle bytes (SSSE3). -/
 syntax &"pshufb" : x64_avx_op
+/-- Multiply bytes in GF(2^8) (GFNI). -/
+syntax &"gf2p8mulb" : x64_avx_op
 /-- Bitwise AND (SSE2). -/
 syntax &"pand" : x64_avx_op
 /-- Bitwise AND of the complement of the destination with the source (SSE2). -/
@@ -480,6 +482,8 @@ syntax &"vpandn" : x64_avx3_op
 syntax &"vpor" : x64_avx3_op
 /-- Bitwise XOR. -/
 syntax &"vpxor" : x64_avx3_op
+/-- Multiply bytes in GF(2^8). -/
+syntax &"vgf2p8mulb" : x64_avx3_op
 
 /-- AVX 3-operand vector instruction mnemonics taking an 8-bit immediate (`$imm, src2, src1, dst`). -/
 declare_syntax_cat x64_avx3_imm_op (behavior := both)
