@@ -37,7 +37,7 @@ def sipBlockSpec (m : BitVec 64) (st : State) : State :=
   { st with v0 := st.v0 ^^^ m }
 
 def sipFinalizeSpec (st : State) : BitVec 64 :=
-  let st := Nat.repeat sipRoundSpec 4 { st with v2 := st.v2 ^^^ 0xff#64 }
+  let st := Nat.iterate sipRoundSpec 4 { st with v2 := st.v2 ^^^ 0xff#64 }
   st.v0 ^^^ st.v1 ^^^ st.v2 ^^^ st.v3
 
 def sipRound : Program := ⸨prog|
@@ -89,8 +89,8 @@ theorem sipRound2_correct [WellFormedLayout sipRound2] :
 
 theorem sipRound4_correct [WellFormedLayout sipRound4] :
     FragmentSpec sipRound4 (fun _ => True) fun s s' =>
-      stateOf s' = Nat.repeat sipRoundSpec 4 (stateOf s) :=
-  FragmentSpec.append sipRound2_correct sipRound2_correct (hpost := by grind [Nat.repeat])
+      stateOf s' = Nat.iterate sipRoundSpec 4 (stateOf s) :=
+  FragmentSpec.append sipRound2_correct sipRound2_correct (hpost := by grind [Nat.iterate])
 
 private theorem sipXorIn_correct [WellFormedLayout sipXorIn] (m : BitVec 64) :
     FragmentSpec sipXorIn (fun s => s.regs.X4.toBitVec = m) fun s s' =>

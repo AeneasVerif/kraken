@@ -13,7 +13,6 @@ public import Kraken.X64.Syntax
 meta import Kraken.X64.Syntax
 public import Kraken.X64.SIMD
 public import Lean.ToExpr
-meta import Lean.Elab.Deriving.ToExpr
 
 @[expose] public section
 
