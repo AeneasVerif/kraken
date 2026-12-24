@@ -225,7 +225,7 @@ theorem interp_bls_rm [Labels] (op : Bls) (aw w : Width) (d : Reg64) (m : AddrEx
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       ∀ f, post (blsK op w d (BitVec.ofInt w.bits i) st p.upper f) := by
   cases op <;>
-  · simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load, Bls.op,
+  · simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load_eq, Bls.op,
       Kraken.Effects.All]
     simp only [interp_addrA hd, zeroExtend_memAddr]
     rw [Kraken.Effects.All_require_read_access]

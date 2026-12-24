@@ -558,7 +558,7 @@ theorem interp_ret [Labels] (w : Width) (st : MachineData) (p : Std.Rco Int64) (
     (Kraken.run (.regular .W64 w .ret) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (st.regs.get64 .rsp) 8 = some i ∧
       post ⟨{ st with regs := st.regs.set64 .rsp (st.regs.get64 .rsp + 8) }, .ofBitVec (BitVec.ofInt 64 i)⟩ := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, MachineData.load, Kraken.Effects.All]
+  simp only [Kraken.run, Instr.interp, Operation.interp, MachineData.load_eq, Kraken.Effects.All]
   rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (st.regs.get64 .rsp) 8 with
   | none => simp [Kraken.Effects.All]
@@ -957,7 +957,7 @@ theorem interp_jmp_m [Labels] (aw : Width) (w : Width) (m : AddrExpr) (st : Mach
     (Kraken.run (.regular aw w (.jmp (.mem m))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) 8 = some i ∧
       post ⟨st, .ofBitVec (BitVec.ofInt 64 i)⟩ := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, RelRegOrMem.interp, MachineData.load, Kraken.Effects.All]
+  simp only [Kraken.run, Instr.interp, Operation.interp, RelRegOrMem.interp, MachineData.load_eq, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr]
   rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) 8 with
@@ -972,7 +972,7 @@ theorem interp_call_m [Labels] (aw : Width) (w : Width) (m : AddrExpr) (st : Mac
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) 8 = some i ∧
       (∃ j, Mem.loadInt st.dmem (st.regs.get64 .rsp - BitVec.ofNat 64 8) 8 = some j) ∧
       post (pushK .W64 p.upper.toBitVec st (.ofBitVec (BitVec.ofInt 64 i))) := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, RelRegOrMem.interp, MachineData.load, Kraken.Effects.All]
+  simp only [Kraken.run, Instr.interp, Operation.interp, RelRegOrMem.interp, MachineData.load_eq, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr]
   rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) 8 with

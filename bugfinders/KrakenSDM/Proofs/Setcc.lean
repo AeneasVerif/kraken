@@ -257,7 +257,7 @@ theorem interp_set_m [Labels] (cc : CondCode) (aw : Width) (m : AddrExpr) (st : 
       Pick.all false (fun _ => post (setMemK (memAddrA aw st.regs.get64 p.upper.toBitVec m d)
         (setVal (cc.interp st.status)) st p.upper)) := by
   simp only [Kraken.run, Instr.interp, Operation.interp, MachineData.set, Kraken.Effects.All]
-  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.store,
+  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.store_eq,
     Kraken.Effects.All_require_write_access]
   split
   · rename_i j hj; simp only [Kraken.Effects.All, Pick.all, hj]; exact ⟨fun h => ⟨⟨j, rfl⟩, h⟩, fun h => h.2⟩

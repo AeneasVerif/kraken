@@ -161,7 +161,7 @@ theorem sh_interp_ps_rm [Labels] (left : Bool) (n : Width) (aw : Width) (d : Reg
   · simp only [lanesMap_shLane_true, lanesMap_shLane_false]
     simp only [psOp, Bool.false_eq_true, ↓reduceIte, Kraken.run, Instr.interp, AvxOperation.interp, AvxShiftCount.interp, AvxRegOrMem.interp,
       Kraken.Effects.All]
-    simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, isAligned]
+    simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx_eq, isAligned]
     by_cases hal : (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0
     · simp only [hal, show AvxWidth.W128.bytes = 16 from rfl, beq_self_eq_true, Bool.not_true, Bool.and_false,
         Bool.false_eq_true, ite_false, true_and]

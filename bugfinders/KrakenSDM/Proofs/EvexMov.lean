@@ -999,7 +999,7 @@ theorem interp_ecopy_load [Labels] (c : ECopy) (a : Width) {aw : AvxWidth} (d : 
   cases c <;>
   simp only [ECopy.op, ECopy.align, Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp,
     MachineData.setAvx, Kraken.Effects.All] <;>
-  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, Bool.false_and,
+  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx_eq, Bool.false_and,
     Bool.true_and, Bool.false_eq_true, ite_false, isAligned]
   · rw [Kraken.Effects.All_require_read_access]
     cases Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) aw.bytes with
@@ -1048,7 +1048,7 @@ theorem interp_ecopy_store [Labels] (c : ECopy) (a : Width) {aw : AvxWidth} (m :
   cases c <;>
   simp only [ECopy.op, ECopy.align, Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp,
     MachineData.setAvx, Kraken.Effects.All] <;>
-  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.storeAvx, Bool.false_and,
+  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.storeAvx_eq, Bool.false_and,
     Bool.true_and, Bool.false_eq_true, ite_false, isAligned]
   · rw [Kraken.Effects.All_require_write_access]
     cases Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) aw.bytes with

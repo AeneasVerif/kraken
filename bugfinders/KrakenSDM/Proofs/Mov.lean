@@ -668,7 +668,7 @@ theorem interp_mov_rm [Labels] {aw w : Width} (dr : Reg w) (m : AddrExpr) (st : 
     (Kraken.run (.regular aw w (.mov (.reg dr) (.regOrMem (.mem m)))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       Pick.all false fun _ => post ⟨st.setReg dr (BitVec.ofInt w.bits i), p.upper⟩ := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, Operand.interp, RegOrMem.interp, MachineData.load,
+  simp only [Kraken.run, Instr.interp, Operation.interp, Operand.interp, RegOrMem.interp, MachineData.load_eq,
     MachineData.set, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr]
   rw [Kraken.Effects.All_require_read_access]
@@ -921,7 +921,7 @@ theorem interp_mov_mr [Labels] {aw w : Width} (m : AddrExpr) (r : Reg w) (st : M
         p.upper)) := by
   simp only [Kraken.run, Instr.interp, Operation.interp, Operand.interp, RegOrMem.interp, MachineData.set,
     Kraken.Effects.All]
-  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.store,
+  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.store_eq,
     Kraken.Effects.All_require_write_access]
   split
   · rename_i j hj; simp only [Kraken.Effects.All, Pick.all, hj]; exact ⟨fun h => ⟨⟨j, rfl⟩, h⟩, fun h => h.2⟩
@@ -1137,7 +1137,7 @@ theorem interp_mov_mi [Labels] (aw w : Width) (m : AddrExpr) (c : ConstExpr) (st
   rw [← hv]
   simp only [Kraken.run, Instr.interp, Operation.interp, Operand.interp, Kraken.Effects.All]
   simp only [MachineData.set]
-  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.store,
+  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.store_eq,
     Kraken.Effects.All_require_write_access, BitVec.truncate]
   split
   · rename_i j hj; simp only [Kraken.Effects.All, Pick.all, hj]; exact ⟨fun h => ⟨⟨j, rfl⟩, h⟩, fun h => h.2⟩

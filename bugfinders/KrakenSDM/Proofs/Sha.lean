@@ -197,7 +197,7 @@ theorem interp_sha_rm [Labels] (aw : Width) (o : ShaOp) (d : RegMm) (m : AddrExp
           (o.f (st.zmms.get (.xmm d)) (BitVec.ofInt 128 i) (st.zmms.get (.xmm .mm0))), p.upper⟩ := by
   cases o <;>
   · simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Kraken.Effects.All, ShaOp.kop, ShaOp.f]
-    simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, isAligned]
+    simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx_eq, isAligned]
     by_cases hal : (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0
     · simp only [hal, show AvxWidth.W128.bytes = 16 from rfl, beq_self_eq_true, Bool.not_true, Bool.and_false,
         Bool.false_eq_true, ite_false, true_and]

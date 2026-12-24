@@ -193,7 +193,7 @@ theorem interp_pcmpeq_rm [Labels] (n : Width) (aw : Width) (d : RegMm) (m : Addr
         post ⟨st.setAvxLegacyReg (.xmm d)
           (pcmpeqV n (st.zmms.get (.xmm d)) (BitVec.ofInt 128 i)), p.upper⟩ := by
   · simp only [pcmpeqK, Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Kraken.Effects.All]
-    simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, isAligned]
+    simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx_eq, isAligned]
     by_cases hal : (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0
     · simp only [hal, show AvxWidth.W128.bytes = 16 from rfl, beq_self_eq_true, Bool.not_true, Bool.and_false,
         Bool.false_eq_true, ite_false, true_and]

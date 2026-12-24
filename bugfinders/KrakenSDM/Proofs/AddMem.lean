@@ -41,8 +41,8 @@ theorem interp_alu_mr [Labels] (A : Alu) (aw : Width) {w : Width} (m : AddrExpr)
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes = some i ∧
       Pick.all A.afU (fun a => post (aluMemK A w (memAddrA aw st.regs.get64 p.upper.toBitVec m d) (st.regs.get r)
         (BitVec.ofInt w.bits i) st p.upper a)) := by
-  simp only [Kraken.run, Instr.interp, Alu.interp, readPair, Operand.interp, RegOrMem.interp, MachineData.load,
-    MachineData.set, MachineData.store, Kraken.Effects.All]
+  simp only [Kraken.run, Instr.interp, Alu.interp, readPair, Operand.interp, RegOrMem.interp, MachineData.load_eq,
+    MachineData.set, MachineData.store_eq, Kraken.Effects.All]
   cases A.dstFirst <;> simp only [ite_true, Bool.false_eq_true, ite_false] <;>
   · simp only [interp_addrA hd, zeroExtend_memAddr]
     rw [Kraken.Effects.All_require_read_access]
@@ -510,7 +510,7 @@ theorem interp_alu_mi [Labels] (A : Alu) (aw : Width) (w : Width) (m : AddrExpr)
   rw [← hv]
   simp only [Kraken.run, Instr.interp, Alu.interp, readPair, Operand.interp, Kraken.Effects.All]
   cases A.dstFirst <;> simp only [ite_true, Bool.false_eq_true, ite_false]
-  · simp only [RegOrMem.interp, MachineData.load, MachineData.set, MachineData.store]
+  · simp only [RegOrMem.interp, MachineData.load_eq, MachineData.set, MachineData.store_eq]
     simp only [interp_addrA hd, zeroExtend_memAddr]
     rw [Kraken.Effects.All_require_read_access]
     cases h : Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes with
@@ -521,7 +521,7 @@ theorem interp_alu_mi [Labels] (A : Alu) (aw : Width) (w : Width) (m : AddrExpr)
       simp only [Kraken.Effects.All_require_write_access,
         Kraken.Effects.All]
       rfl
-  · simp only [RegOrMem.interp, MachineData.load, MachineData.set, MachineData.store]
+  · simp only [RegOrMem.interp, MachineData.load_eq, MachineData.set, MachineData.store_eq]
     simp only [interp_addrA hd, zeroExtend_memAddr]
     rw [Kraken.Effects.All_require_read_access]
     cases h : Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes with
@@ -793,7 +793,7 @@ theorem interp_alu_rm [Labels] (A : Alu) (aw : Width) (w : Width) (dr : Reg w) (
       Pick.all A.afU fun a => post ⟨{ st with
           regs := st.regs.set dr (A.res c x y)
           status := StatusFlags.from_result (A.res c x y) ⟨A.cf c x y, A.af c x y a, A.of c x y⟩ }, p.upper⟩ := by
-  simp only [Kraken.run, Instr.interp, Alu.interp, readPair, Operand.interp, RegOrMem.interp, MachineData.load,
+  simp only [Kraken.run, Instr.interp, Alu.interp, readPair, Operand.interp, RegOrMem.interp, MachineData.load_eq,
     MachineData.set, MachineData.setReg, Kraken.Effects.All]
   cases A.dstFirst <;> simp only [ite_true, Bool.false_eq_true, ite_false] <;>
   · simp only [interp_addrA hd, zeroExtend_memAddr]

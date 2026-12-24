@@ -726,7 +726,7 @@ theorem interp_vshE_mem [Labels] (left : Bool) (n : Width) (ad : Width) {aw : Av
   · simp only [lanesMap_shLane_true, lanesMap_shLane_false]
     simp only [vshOp, ite_true, Bool.false_eq_true, ite_false, Kraken.run, Instr.interp, AvxOperation.interp,
       AvxShiftCount.interp, AvxRegOrMem.interp, MachineData.setAvx, Kraken.Effects.All]
-    simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, Bool.false_and,
+    simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx_eq, Bool.false_and,
       Bool.false_eq_true, ite_false]
     rw [Kraken.Effects.All_require_read_access]
     cases Mem.loadInt st.dmem (memAddrA ad st.regs.get64 p.upper.toBitVec m dp) AvxWidth.W128.bytes with
@@ -1020,7 +1020,7 @@ theorem interp_vshE_immMem [Labels] (left : Bool) (n : Width) (a : Width) {aw : 
   · simp only [lanesMap_shLane_true, lanesMap_shLane_false]
     simp only [vshOp, ite_true, Bool.false_eq_true, ite_false, Kraken.run, Instr.interp, AvxOperation.interp,
       AvxShiftCount.interp, AvxRegOrMem.interp, MachineData.setAvx, Kraken.Effects.All]
-    simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, Bool.false_and,
+    simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx_eq, Bool.false_and,
       Bool.false_eq_true, ite_false]
     rw [Kraken.Effects.All_require_read_access]
     cases Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) aw.bytes with

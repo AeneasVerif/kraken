@@ -244,7 +244,7 @@ theorem interp_bmiv_rm [Labels] (op : BmiV) (a w : Width) (d v : Reg64) (m : Add
     ∃ i, Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       ∀ f, post (bmivK op w d (st.regs.get (.low v w)) (BitVec.ofInt w.bits i) st p.upper f) := by
   cases op <;>
-  · simp only [BmiV.op, Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load,
+  · simp only [BmiV.op, Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load_eq,
       Kraken.Effects.All]
     simp only [interp_addrA hd, zeroExtend_memAddr]
     rw [Kraken.Effects.All_require_read_access]

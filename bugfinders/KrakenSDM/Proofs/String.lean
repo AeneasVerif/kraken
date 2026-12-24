@@ -99,7 +99,7 @@ theorem stepString64 (s : MachineData) (r : Reg64) (n : Int) :
 theorem movsK_all [Labels] (a32 : Bool) (w : Width) (δ : Int) (s : MachineData) (next : MachineData → Effects)
     (post : MachineState → Prop) :
     (movsK a32 w δ s next).All post ↔ movsOk a32 w s ∧ (next (movsNext a32 w δ s)).All post := by
-  simp only [movsK, MachineData.load, MachineData.store, stringPtrA, Kraken.Effects.All_require_read_access, movsOk]
+  simp only [movsK, MachineData.load_eq, MachineData.store_eq, stringPtrA, Kraken.Effects.All_require_read_access, movsOk]
   cases hi : Mem.loadInt s.dmem (sptr a32 (s.regs.get64 .rsi)) w.bytes with
   | none => simp [Kraken.Effects.All]
   | some i =>
@@ -113,7 +113,7 @@ theorem movsK_all [Labels] (a32 : Bool) (w : Width) (δ : Int) (s : MachineData)
 theorem stosK_all [Labels] (a32 : Bool) (w : Width) (δ : Int) (s : MachineData) (next : MachineData → Effects)
     (post : MachineState → Prop) :
     (stosK a32 w δ s next).All post ↔ stosOk a32 w s ∧ (next (stosNext a32 w δ s)).All post := by
-  simp only [stosK, MachineData.store, stringPtrA, Kraken.Effects.All_require_write_access, stosOk]
+  simp only [stosK, MachineData.store_eq, stringPtrA, Kraken.Effects.All_require_write_access, stosOk]
   cases hj : Mem.loadInt s.dmem (sptr a32 (s.regs.get64 .rdi)) w.bytes with
   | none => simp [Kraken.Effects.All]
   | some j =>

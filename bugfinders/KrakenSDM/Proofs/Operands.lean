@@ -2,6 +2,7 @@ module
 
 public import KrakenSDM.Statement
 public import KrakenSDM.Lemmas
+public import KrakenSDM.Proofs.KrakenMem
 
 open Kraken.X64
 

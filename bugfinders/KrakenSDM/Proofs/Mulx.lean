@@ -53,7 +53,7 @@ theorem interp_mulx_rm [Labels] (a w : Width) (hi lo : Reg64) (m : AddrExpr) (st
     (Kraken.run (.regular a w (.mulx (.low hi w) (.low lo w) (.mem m))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       post (mulxK w hi lo (BitVec.ofInt w.bits i) st p.upper) := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load, Kraken.Effects.All]
+  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load_eq, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr]
   rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) w.bytes with

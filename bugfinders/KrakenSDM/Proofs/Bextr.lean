@@ -200,7 +200,7 @@ theorem interp_bx_rm [Labels] (op : Bx) (a w : Width) (d c : Reg64) (m : AddrExp
     ∃ i, Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       ∀ f, post (bxK op w d (BitVec.ofInt w.bits i) (st.regs.get (.low c w)) st p.upper f) := by
   cases op <;>
-  · simp only [Bx.op, Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load, Kraken.Effects.All]
+  · simp only [Bx.op, Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load_eq, Kraken.Effects.All]
     simp only [interp_addrA hd, zeroExtend_memAddr]
     rw [Kraken.Effects.All_require_read_access]
     cases Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) w.bytes with

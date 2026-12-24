@@ -48,7 +48,7 @@ theorem interp_pop_r [Labels] (w : Width) (d : Reg64) (st : MachineData) (p : St
     (Kraken.run (.regular .W64 w (.pop (.reg (.low d w)))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (st.regs.get64 .rsp) w.bytes = some i ∧
       post (popK w d (BitVec.ofInt w.bits i) st p.upper) := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, MachineData.load, MachineData.set, Kraken.Effects.All]
+  simp only [Kraken.run, Instr.interp, Operation.interp, MachineData.load_eq, MachineData.set, Kraken.Effects.All]
   rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (st.regs.get64 .rsp) w.bytes with
   | none => simp [Kraken.Effects.All]
@@ -274,13 +274,13 @@ theorem interp_pop_m [Labels] (aw : Width) (w : Width) (m : AddrExpr) (st : Mach
         p.upper.toBitVec m d) w.bytes = some j) ∧
       Pick.all false (fun _ => post (popMemK w (memAddrA aw (st.regs.set64 .rsp (st.regs.get64 .rsp +
         BitVec.ofNat 64 w.bytes)).get64 p.upper.toBitVec m d) (BitVec.ofInt w.bits i) st p.upper)) := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, MachineData.load, MachineData.set, Kraken.Effects.All]
+  simp only [Kraken.run, Instr.interp, Operation.interp, MachineData.load_eq, MachineData.set, Kraken.Effects.All]
   rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (st.regs.get64 .rsp) w.bytes with
   | none => simp [Kraken.Effects.All]
   | some i =>
     simp only [Option.some.injEq, exists_eq_left']
-    simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.store,
+    simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.store_eq,
       Kraken.Effects.All_require_write_access]
     split
     · rename_i j hj; simp only [Kraken.Effects.All, Pick.all, hj]; exact ⟨fun h => ⟨⟨j, rfl⟩, h⟩, fun h => h.2⟩

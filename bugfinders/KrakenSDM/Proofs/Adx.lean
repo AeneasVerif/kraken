@@ -357,7 +357,7 @@ theorem interp_adx_rm [Labels] (ox : Bool) (aw : Width) (w : Width) (d : Reg64) 
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       Pick.all false fun _ => post (adxK ox w d (BitVec.ofInt w.bits i) (st.regs.get (.low d w)) st p.upper) := by
   cases ox <;>
-  · simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load, Kraken.Effects.All, adxOp]
+  · simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load_eq, Kraken.Effects.All, adxOp]
     simp only [interp_addrA hd, zeroExtend_memAddr]
     rw [Kraken.Effects.All_require_read_access]
     cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes with

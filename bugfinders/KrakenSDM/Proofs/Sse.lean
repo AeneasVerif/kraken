@@ -60,7 +60,7 @@ theorem interp_paddd_rm [Labels] (aw : Width) (d : RegMm) (m : AddrExpr) (st : M
           (BitVec.lanesBinOp 32 (· + ·) (st.zmms.get (.xmm d)) (BitVec.ofInt 128 i)), p.upper⟩ := by
   simp only [lanesBinOp_eq_packedBinOp32]
   simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Kraken.Effects.All]
-  simp only [interp_addrA hd, MachineData.loadAvx, isAligned, zeroExtend_memAddr]
+  simp only [interp_addrA hd, MachineData.loadAvx_eq, isAligned, zeroExtend_memAddr]
   by_cases hal : (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0
   · simp only [hal, show AvxWidth.W128.bytes = 16 from rfl, beq_self_eq_true, Bool.not_true, Bool.and_false,
       Bool.false_eq_true, ite_false, true_and]
@@ -342,7 +342,7 @@ theorem interp_movdqa_rm [Labels] (aw : Width) (d : RegMm) (m : AddrExpr) (st : 
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some i ∧
         post ⟨st.setAvxLegacyReg (.xmm d) (BitVec.ofInt 128 i), p.upper⟩ := by
   simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Kraken.Effects.All]
-  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, isAligned]
+  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx_eq, isAligned]
   by_cases hal : (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0
   · simp only [hal, show AvxWidth.W128.bytes = 16 from rfl, beq_self_eq_true, Bool.not_true, Bool.and_false,
       Bool.false_eq_true, ite_false, true_and]
@@ -361,7 +361,7 @@ theorem interp_movdqa_mr [Labels] (aw : Width) (m : AddrExpr) (s : RegMm) (st : 
         post (storeK (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) (st.zmms.get (.xmm s)) st p.upper) := by
   simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxLegacy,
     Kraken.Effects.All]
-  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.storeAvx, isAligned]
+  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.storeAvx_eq, isAligned]
   by_cases hal : (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0
   · simp only [hal, show AvxWidth.W128.bytes = 16 from rfl, beq_self_eq_true, Bool.not_true, Bool.and_false,
       Bool.false_eq_true, ite_false, true_and]
@@ -661,7 +661,7 @@ theorem interp_movaps_rm [Labels] (aw : Width) (d : RegMm) (m : AddrExpr) (st : 
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some i ∧
         post ⟨st.setAvxLegacyReg (.xmm d) (BitVec.ofInt 128 i), p.upper⟩ := by
   simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Kraken.Effects.All]
-  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, isAligned]
+  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx_eq, isAligned]
   by_cases hal : (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0
   · simp only [hal, show AvxWidth.W128.bytes = 16 from rfl, beq_self_eq_true, Bool.not_true, Bool.and_false,
       Bool.false_eq_true, ite_false, true_and]
@@ -680,7 +680,7 @@ theorem interp_movaps_mr [Labels] (aw : Width) (m : AddrExpr) (s : RegMm) (st : 
         post (storeK (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) (st.zmms.get (.xmm s)) st p.upper) := by
   simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxLegacy,
     Kraken.Effects.All]
-  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.storeAvx, isAligned]
+  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.storeAvx_eq, isAligned]
   by_cases hal : (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0
   · simp only [hal, show AvxWidth.W128.bytes = 16 from rfl, beq_self_eq_true, Bool.not_true, Bool.and_false,
       Bool.false_eq_true, ite_false, true_and]
@@ -1005,7 +1005,7 @@ theorem interp_movups_rm [Labels] (aw : Width) (d : RegMm) (m : AddrExpr) (st : 
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some i ∧
         post ⟨st.setAvxLegacyReg (.xmm d) (BitVec.ofInt 128 i), p.upper⟩ := by
   simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Kraken.Effects.All]
-  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, Bool.false_and,
+  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx_eq, Bool.false_and,
     Bool.false_eq_true, ite_false]
   rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 with
@@ -1020,7 +1020,7 @@ theorem interp_movups_mr [Labels] (aw : Width) (m : AddrExpr) (s : RegMm) (st : 
         post (storeK (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) (st.zmms.get (.xmm s)) st p.upper) := by
   simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxLegacy,
     Kraken.Effects.All]
-  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.storeAvx, Bool.false_and,
+  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.storeAvx_eq, Bool.false_and,
     Bool.false_eq_true, ite_false]
   rw [Kraken.Effects.All_require_write_access]
   cases hl : Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 with
