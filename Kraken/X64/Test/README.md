@@ -26,9 +26,9 @@ Note: Always consult the [Intel SDM](https://intel.github.io/SDM/sdm.html) to id
 
 ### Vector registers
 
-Under Intel SDE, or natively on a host with AVX-512F, the runner compares all of `zmm0` to `zmm31`; native execution on other hosts compares `ymm0` to `ymm15`.
+Under Intel SDE, or natively on a host with AVX-512F, the runner compares all of `zmm0` to `zmm31` and `k0` to `k7` (all 64 bits with AVX512BW, low 16 bits with AVX-512F only); native execution on other hosts compares `ymm0` to `ymm15`.
 
-A test that needs optional CPU features (`avx512f`, `avx512bw`, `avx512vbmi`, `vpclmulqdq`) lists them in one or more `# Requires:` comment lines (comma-separated):
+A test that needs optional CPU features (`avx512f`, `avx512bw`, `avx512dq`, `avx512vbmi`, `vpclmulqdq`) lists them in one or more `# Requires:` comment lines (comma-separated):
 ```
 # Requires: avx512f, vpclmulqdq
 ```

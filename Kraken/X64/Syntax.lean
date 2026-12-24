@@ -85,6 +85,9 @@ inductive AvxReg : AvxWidth → Type
   | zmm (_ : RegMm) : AvxReg AvxWidth.W512
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 
+inductive RegK | k0 | k1 | k2 | k3 | k4 | k5 | k6 | k7
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
 abbrev Label := String
 
 inductive ConstExpr
@@ -150,7 +153,11 @@ instance {w} : Coe (Reg w) (RegOrMem w) where coe := .reg
 attribute [coe] RegOrMem.reg
 abbrev Dst := RegOrMem
 
-inductive AvxRegOrMem (w : AvxWidth) | avx (r : AvxReg w) | mem (_ : AddrExpr)
+inductive AvxRegOrMem (w : AvxWidth)
+  | avx (r : AvxReg w)
+  | mem (_ : AddrExpr)
+  -- Embedded broadcast (`{1toN}`), loading `laneW` bits from memory and repeating across `w`.
+  | bcst (laneW : Width) (_ : AddrExpr)
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 instance {w} : Coe AddrExpr (AvxRegOrMem w) where coe := AvxRegOrMem.mem
 attribute [coe] AvxRegOrMem.mem
@@ -181,6 +188,12 @@ inductive ShiftCountExpr | cl | imm8 (v : ConstExpr)
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 
 inductive AvxShiftCount | regOrMem (_ : AvxRegOrMem .W128) | imm8 (v : ConstExpr)
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
+inductive AvxMask | none | merge (k : RegK) | zero (k : RegK)
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
+inductive KOperand | k (r : RegK) | reg (r : Reg64) | mem (_ : AddrExpr)
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 
 inductive RelRegOrMem | rel (_ : ConstExpr) | reg (r : Reg .W64) | mem (_ : AddrExpr)
@@ -332,26 +345,30 @@ inductive Operation (w : Width)
   -- Miscellaneous
   ------------------------------------------------------------------------------
   | nop
+
+  ------------------------------------------------------------------------------
+  -- Vector mask
+  ------------------------------------------------------------------------------
+  | kmov (dst src : KOperand)
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 -- The non-v* variants take SSE registers only.
 -- Unless noted otherwise, a leading `n : Width` is the width of the packed lanes, which the mnemonic
 -- spells as a `b`, `w`, `d` or `q` suffix (`bw`, `wd`, `dq` or `qdq` for the unpack operations).
--- TODO: AVX512 extensions (write-masking, ...)
 inductive AvxOperation (w : AvxWidth)
   ------------------------------------------------------------------------------
   -- Data transfer
   ------------------------------------------------------------------------------
   | movups (_ : AvxDst w) (src : AvxRegOrMem w)
-  | vmovups (_ : AvxDst w) (src : AvxRegOrMem w)
+  | vmovups (_ : AvxDst w) (src : AvxRegOrMem w) (mask : AvxMask := .none)
   | movaps (_ : AvxDst w) (src : AvxRegOrMem w)
-  | vmovaps (_ : AvxDst w) (src : AvxRegOrMem w)
+  | vmovaps (_ : AvxDst w) (src : AvxRegOrMem w) (mask : AvxMask := .none)
   | movdqu (_ : AvxDst w) (src : AvxRegOrMem w)
-  | vmovdqu (_ : AvxDst w) (src : AvxRegOrMem w)
-  | vmovdqu32 (_ : AvxDst w) (src : AvxRegOrMem w)
+  -- Without `laneW` this is VEX `vmovdqu`; with `laneW` it is EVEX `vmovdqu8`/`16`/`32`/`64`.
+  | vmovdqu (_ : AvxDst w) (src : AvxRegOrMem w) (laneW : Option Width := none) (mask : AvxMask := .none)
   | movdqa (_ : AvxDst w) (src : AvxRegOrMem w)
-  | vmovdqa (_ : AvxDst w) (src : AvxRegOrMem w)
-  | vmovdqa32 (_ : AvxDst w) (src : AvxRegOrMem w)
+  -- Without `laneW` this is VEX `vmovdqa`; with `laneW` it is EVEX `vmovdqa32`/`64`.
+  | vmovdqa (_ : AvxDst w) (src : AvxRegOrMem w) (laneW : Option Width := none) (mask : AvxMask := .none)
   | movToAvx (n : Width) (_ : AvxReg w) (src : RegOrMem n)
   | movFromAvx (n : Width) (_ : Dst n) (src : AvxReg w)
   -- `vmovd` when `n` is 32 bits, `vmovq` when it is 64
@@ -360,7 +377,7 @@ inductive AvxOperation (w : AvxWidth)
   | vmovq (_ : AvxReg w) (src : AvxReg w)
   | palignr (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
   | pblendw (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
-  | vinserti64x4 (_ : AvxDst .W512) (src1 : AvxRegOrMem .W512) (src2 : AvxRegOrMem .W256) (imm : ConstExpr)
+  | vinserti64x4 (_ : AvxDst .W512) (src1 : AvxRegOrMem .W512) (src2 : AvxRegOrMem .W256) (imm : ConstExpr) (mask : AvxMask := .none)
 
   ------------------------------------------------------------------------------
   -- Floating point arithmetic
@@ -372,7 +389,7 @@ inductive AvxOperation (w : AvxWidth)
   -- Integer arithmetic
   ------------------------------------------------------------------------------
   | padd (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w)
-  | vpadd (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpadd (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (mask : AvxMask := .none)
 
   ------------------------------------------------------------------------------
   -- Integer comparison operations
@@ -387,38 +404,39 @@ inductive AvxOperation (w : AvxWidth)
   | pandn (_ : AvxDst w) (src : AvxRegOrMem w)
   | por (_ : AvxDst w) (src : AvxRegOrMem w)
   | pxor (_ : AvxDst w) (src : AvxRegOrMem w)
-  | vpand (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
-  | vpandn (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
-  | vpor (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
-  | vpxor (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
-  | vpternlog (n : Width) (_ : AvxDst w) (src2 src3 : AvxRegOrMem w) (imm : ConstExpr)
+  -- Without `laneW` these are VEX `vpand`/`vpandn`/`vpor`/`vpxor`; with `laneW` they are EVEX `*d`/`*q`.
+  | vpand (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (laneW : Option Width := none) (mask : AvxMask := .none)
+  | vpandn (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (laneW : Option Width := none) (mask : AvxMask := .none)
+  | vpor (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (laneW : Option Width := none) (mask : AvxMask := .none)
+  | vpxor (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (laneW : Option Width := none) (mask : AvxMask := .none)
+  | vpternlog (n : Width) (_ : AvxDst w) (src2 src3 : AvxRegOrMem w) (imm : ConstExpr) (mask : AvxMask := .none)
 
   ------------------------------------------------------------------------------
   -- Integer shift operations
   ------------------------------------------------------------------------------
   | psll (n : Width) (_ : AvxDst w) (count : AvxShiftCount)
   | psrl (n : Width) (_ : AvxDst w) (count : AvxShiftCount)
-  | vpsll (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (count : AvxShiftCount)
-  | vpsrl (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (count : AvxShiftCount)
+  | vpsll (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (count : AvxShiftCount) (mask : AvxMask := .none)
+  | vpsrl (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (count : AvxShiftCount) (mask : AvxMask := .none)
 
   ------------------------------------------------------------------------------
   -- Integer rotate operations
   ------------------------------------------------------------------------------
-  | vpror (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
+  | vpror (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr) (mask : AvxMask := .none)
 
   ------------------------------------------------------------------------------
   -- Vector permute
   ------------------------------------------------------------------------------
   | pshufb (_ : AvxDst w) (src : AvxRegOrMem w)
-  | vpshufb (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpshufb (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (mask : AvxMask := .none)
   | pshufd (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
-  | vshufps (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (imm : ConstExpr)
+  | vshufps (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (imm : ConstExpr) (mask : AvxMask := .none)
   | punpckl (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w)
   | punpckh (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w)
-  | vpunpckl (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
-  | vpunpckh (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
-  | vperm (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
-  | vpermi2 (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpunpckl (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (mask : AvxMask := .none)
+  | vpunpckh (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (mask : AvxMask := .none)
+  | vperm (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (mask : AvxMask := .none)
+  | vpermi2 (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (mask : AvxMask := .none)
   | vperm2i128 (_ : AvxDst .W256) (src1 src2 : AvxRegOrMem .W256) (imm : ConstExpr)
 
   ------------------------------------------------------------------------------

@@ -185,6 +185,28 @@ def RegZmms.setLegacy (s : RegZmms) {w} (r : AvxReg w) (v : w.type) : RegZmms :=
   | .ymm r => s.set512 r ((s.get512 r).replaceLow v)  -- impossible
   | .xmm r => s.set512 r ((s.get512 r).replaceLow v)
 
+structure RegKs where
+  k0 : BitVec 64 := 0
+  k1 : BitVec 64 := 0
+  k2 : BitVec 64 := 0
+  k3 : BitVec 64 := 0
+  k4 : BitVec 64 := 0
+  k5 : BitVec 64 := 0
+  k6 : BitVec 64 := 0
+  k7 : BitVec 64 := 0
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
+@[kstep] def RegKs.get (s : RegKs) : RegK → BitVec 64
+  | .k0 => s.k0 | .k1 => s.k1 | .k2 => s.k2 | .k3 => s.k3
+  | .k4 => s.k4 | .k5 => s.k5 | .k6 => s.k6 | .k7 => s.k7
+
+@[kstep] def RegKs.set (regs : RegKs) (r : RegK) (v : BitVec 64) : RegKs :=
+  match r with
+  | .k0 => { regs with k0 := v } | .k1 => { regs with k1 := v }
+  | .k2 => { regs with k2 := v } | .k3 => { regs with k3 := v }
+  | .k4 => { regs with k4 := v } | .k5 => { regs with k5 := v }
+  | .k6 => { regs with k6 := v } | .k7 => { regs with k7 := v }
+
 @[kstep]
 def _root_.BitVec.toAddressSize [address_size: AddressSize] (w: BitVec 64): BitVec address_size.address_size.bits :=
   w.take address_size.address_size.bits
@@ -218,6 +240,7 @@ structure StatusFlags where
 structure MachineData where -- does not include code or program position
   regs : Reg64s := {}
   zmms : RegZmms := {}
+  kregs : RegKs := {}
   status : StatusFlags := .mk false false false false false false
   df : Bool := false  -- Direction flag (RFLAGS bit 10)
   dmem : DataMem := ∅
@@ -327,6 +350,9 @@ def AvxRegOrMem.interp {w} [Labels] [AddressSize]
 match o with
   | .avx r => ret (s.zmms.get r) s
   | .mem a => s.loadAvx ((a.interp s.regs p).zeroExtend _) w ret checkAlign
+  | .bcst laneW a =>
+    s.load ((a.interp s.regs p).zeroExtend _) laneW (fun elem s =>
+      ret (BitVec.broadcast w elem) s)
 
 @[kstep]
 def MachineData.setReg (s : MachineData) {w} (r : Reg w) (v : w.type) : MachineData :=
@@ -348,11 +374,49 @@ def MachineData.setAvx {aw} [Labels] [AddressSize] (s : MachineData) (d : AvxDst
 match d with
   | .avx r => ret (s.setAvxReg r v)
   | .mem a => s.storeAvx ((a.interp s.regs p).zeroExtend _) v ret checkAlign
+  | .bcst _ _ => .unimplemented "cannot write to broadcast operand"
+
+-- TODO: fault suppression on masked-off lanes is not modeled; memory operands are still accessed in full.
+def MachineData.setAvxMasked {aw} [Labels] [AddressSize] (s : MachineData) (d : AvxDst aw)
+    (mask : AvxMask) (laneW : LaneWidth) (v : aw.type) (p : Std.Rco Int64)
+    (ret : MachineData → Effects) (checkAlign : Bool := false)
+    (h : laneW.bits ≤ aw.bits := by grind) : Effects :=
+  match mask with
+  | .none => s.setAvx d v p ret checkAlign
+  | .merge k =>
+    d.interp s p (fun old s =>
+      s.setAvx d (BitVec.maskMerge laneW (s.kregs.get k) old v h) p ret checkAlign) checkAlign
+  | .zero k =>
+    s.setAvx d (BitVec.maskZero laneW (s.kregs.get k) v h) p ret checkAlign
+
+def MachineData.setAvxOptMasked {aw} [Labels] [AddressSize] (s : MachineData) (d : AvxDst aw)
+    (laneW : Option Width) (mask : AvxMask) (v : aw.type) (p : Std.Rco Int64)
+    (ret : MachineData → Effects) (checkAlign : Bool := false) : Effects :=
+  match laneW, mask with
+  | some n, _ => s.setAvxMasked d mask n.toLaneWidth v p ret checkAlign
+  | none, .none => s.setAvx d v p ret checkAlign
+  | none, _ => .unimplemented "writemask requires lane width"
 
 def MachineData.setAvxLegacy {w} [Labels] [AddressSize] (s : MachineData) (d : AvxDst w) (v : w.type) (p : Std.Rco Int64) (ret : MachineData → Effects) (checkAlign : Bool := false) : Effects :=
 match d with
   | .avx r => ret (s.setAvxLegacyReg r v)
   | .mem a => s.storeAvx ((a.interp s.regs p).zeroExtend _) v ret checkAlign
+  | .bcst _ _ => .unimplemented "cannot write to broadcast operand"
+
+@[kstep] def KOperand.interp {w : Width} [Labels] [AddressSize]
+  (o : KOperand) (s : MachineData) (p : Std.Rco Int64)
+  (ret : w.type → MachineData → Effects) :=
+  match o with
+  | .k r => ret ((s.kregs.get r).take _) s
+  | .reg r => ret ((s.regs.get64 r).take _) s
+  | .mem a => s.load ((a.interp s.regs p).zeroExtend _) w ret
+
+@[kstep] def MachineData.setKOperand {w : Width} [Labels] [AddressSize]
+  (s : MachineData) (d : KOperand) (v : w.type) (p : Std.Rco Int64) (ret : MachineData → Effects) : Effects :=
+  match d with
+  | .k r => ret { s with kregs := s.kregs.set r (v.zeroExtend _) }
+  | .reg r => ret (s.setReg (.low r .W64) (v.zeroExtend _))
+  | .mem a => s.store ((a.interp s.regs p).zeroExtend _) v ret
 
 @[kstep] def Operand.interp {w} [Labels] [AddressSize]
   (o : Operand w) (s : MachineData) (p : Std.Rco Int64)
@@ -1014,6 +1078,11 @@ set_option maxHeartbeats 1000000
   ------------------------------------------------------------------------------
   | .nop => next s
 
+  ------------------------------------------------------------------------------
+  -- Vector mask
+  ------------------------------------------------------------------------------
+  | .kmov dst src => src.interp (w := w) s p (fun val s => s.setKOperand dst val p next)
+
 -- AVX Operations Interpreter
 -- Legacy SSE memory operands must be 16-byte aligned, except for `movdqu`.
 -- VEX and EVEX forms clear the destination's bits above the operation width.
@@ -1025,25 +1094,22 @@ match i with
   -- Data transfer
   ------------------------------------------------------------------------------
   | .movups dst src => src.interp s p (fun val s => s.setAvxLegacy dst val p next)
-  | .vmovups dst src => src.interp s p (fun val s => s.setAvx dst val p next)
+  | .vmovups dst src mask => src.interp s p (fun val s => s.setAvxMasked dst mask .W32 val p next)
   | .movaps dst src =>
     src.interp s p (checkAlign := true)
       (fun val s => s.setAvxLegacy dst val p (checkAlign := true) next)
-  | .vmovaps dst src =>
+  | .vmovaps dst src mask =>
     src.interp s p (checkAlign := true)
-      (fun val s => s.setAvx dst val p (checkAlign := true) next)
+      (fun val s => s.setAvxMasked dst mask .W32 val p (checkAlign := true) next)
   | .movdqu dst src => src.interp s p (fun val s => s.setAvxLegacy dst val p next)
-  | .vmovdqu dst src => src.interp s p (fun val s => s.setAvx dst val p next)
-  | .vmovdqu32 dst src => src.interp s p (fun val s => s.setAvx dst val p next)
+  | .vmovdqu dst src laneW mask =>
+    src.interp s p (fun val s => s.setAvxOptMasked dst laneW mask val p next)
   | .movdqa dst src =>
     src.interp s p (checkAlign := true)
       (fun val s => s.setAvxLegacy dst val p (checkAlign := true) next)
-  | .vmovdqa dst src =>
+  | .vmovdqa dst src laneW mask =>
     src.interp s p (checkAlign := true)
-      (fun val s => s.setAvx dst val p (checkAlign := true) next)
-  | .vmovdqa32 dst src =>
-    src.interp s p (checkAlign := true)
-      (fun val s => s.setAvx dst val p (checkAlign := true) next)
+      (fun val s => s.setAvxOptMasked dst laneW mask val p (checkAlign := true) next)
   | .movToAvx _ dst src => src.interp s p (fun v s => next (s.setAvxLegacyReg dst (v.zeroExtend _)))
   | .movFromAvx n dst src => s.set dst ((s.zmms.get src).take n.bits) p next
   | .vmovIn _ dst src => src.interp s p (fun v s => next (s.setAvxReg dst (v.zeroExtend _)))
@@ -1058,11 +1124,12 @@ match i with
     dst.interp s p (fun a s =>
       s.setAvxLegacy dst (a.blendWords b ((imm.interp! p).toBitVec.take 8)) p next))
   -- Bit 0 of the immediate picks which 256-bit half of the first source is replaced.
-  | .vinserti64x4 dst src1 src2 imm =>
+  | .vinserti64x4 dst src1 src2 imm mask =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       let half := ((imm.interp! p).toBitVec.take 8).toNat % 2
-      s.setAvx dst (BitVec.ofLanes .W512 .W256 fun ⟨i, _⟩ => if i == half then b else a.lane 256 i) p next))
+      s.setAvxMasked dst mask .W64
+        (BitVec.ofLanes .W512 .W256 fun ⟨i, _⟩ => if i == half then b else a.lane 256 i) p next))
 
   ------------------------------------------------------------------------------
   -- Floating point arithmetic
@@ -1084,10 +1151,10 @@ match i with
     src.interp s p (checkAlign := true) (fun a s =>
     dst.interp s p (fun b s =>
       s.setAvxLegacy dst (BitVec.packedBinOp n.toLaneWidth (· + ·) b a) p next))
-  | .vpadd n dst src1 src2 =>
+  | .vpadd n dst src1 src2 mask =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
-      s.setAvx dst (BitVec.packedBinOp n.toLaneWidth (· + ·) a b) p next))
+      s.setAvxMasked dst mask n.toLaneWidth (BitVec.packedBinOp n.toLaneWidth (· + ·) a b) p next))
 
   ------------------------------------------------------------------------------
   -- Integer comparison operations
@@ -1124,27 +1191,27 @@ match i with
     src.interp s p (checkAlign := true) (fun a s =>
     dst.interp s p (fun b s =>
       s.setAvxLegacy dst (b ^^^ a) p next))
-  | .vpand dst src1 src2 =>
+  | .vpand dst src1 src2 laneW mask =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
-      s.setAvx dst (a &&& b) p next))
-  | .vpandn dst src1 src2 =>
+      s.setAvxOptMasked dst laneW mask (a &&& b) p next))
+  | .vpandn dst src1 src2 laneW mask =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
-      s.setAvx dst (~~~a &&& b) p next))
-  | .vpor dst src1 src2 =>
+      s.setAvxOptMasked dst laneW mask (~~~a &&& b) p next))
+  | .vpor dst src1 src2 laneW mask =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
-      s.setAvx dst (a ||| b) p next))
-  | .vpxor dst src1 src2 =>
+      s.setAvxOptMasked dst laneW mask (a ||| b) p next))
+  | .vpxor dst src1 src2 laneW mask =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
-      s.setAvx dst (a ^^^ b) p next))
-  | .vpternlog _ dst src2 src3 imm =>
+      s.setAvxOptMasked dst laneW mask (a ^^^ b) p next))
+  | .vpternlog n dst src2 src3 imm mask =>
     src3.interp s p (fun c s =>
     src2.interp s p (fun b s =>
     dst.interp s p (fun a s =>
-      s.setAvx dst (BitVec.ternaryLogic a b c ((imm.interp! p).toBitVec.take 8)) p next)))
+      s.setAvxMasked dst mask n.toLaneWidth (BitVec.ternaryLogic a b c ((imm.interp! p).toBitVec.take 8)) p next)))
 
   ------------------------------------------------------------------------------
   -- Integer shift operations
@@ -1157,22 +1224,24 @@ match i with
     count.interp s p (checkAlign := true) (fun c s =>
     dst.interp s p (fun a s =>
       s.setAvxLegacy dst (a.mapLanes n.toLaneWidth (fun x => if c < n.bits then x >>> c else 0)) p next))
-  | .vpsll n dst src count =>
+  | .vpsll n dst src count mask =>
     count.interp s p (fun c s =>
     src.interp s p (fun a s =>
-      s.setAvx dst (a.mapLanes n.toLaneWidth (fun x => if c < n.bits then x <<< c else 0)) p next))
-  | .vpsrl n dst src count =>
+      s.setAvxMasked dst mask n.toLaneWidth
+        (a.mapLanes n.toLaneWidth (fun x => if c < n.bits then x <<< c else 0)) p next))
+  | .vpsrl n dst src count mask =>
     count.interp s p (fun c s =>
     src.interp s p (fun a s =>
-      s.setAvx dst (a.mapLanes n.toLaneWidth (fun x => if c < n.bits then x >>> c else 0)) p next))
+      s.setAvxMasked dst mask n.toLaneWidth
+        (a.mapLanes n.toLaneWidth (fun x => if c < n.bits then x >>> c else 0)) p next))
 
   ------------------------------------------------------------------------------
   -- Integer rotate operations
   ------------------------------------------------------------------------------
-  | .vpror n dst src imm =>
+  | .vpror n dst src imm mask =>
     src.interp s p (fun a s =>
       let count := ((imm.interp! p).toBitVec.take 8).toNat % n.bits
-      s.setAvx dst (a.mapLanes n.toLaneWidth (·.rotateRight count)) p next)
+      s.setAvxMasked dst mask n.toLaneWidth (a.mapLanes n.toLaneWidth (·.rotateRight count)) p next)
 
   ------------------------------------------------------------------------------
   -- Vector permute
@@ -1181,17 +1250,17 @@ match i with
     src.interp s p (checkAlign := true) (fun m s =>
     dst.interp s p (fun a s =>
       s.setAvxLegacy dst (a.shuffleBytes m) p next))
-  | .vpshufb dst src1 src2 =>
+  | .vpshufb dst src1 src2 mask =>
     src2.interp s p (fun m s =>
     src1.interp s p (fun a s =>
-      s.setAvx dst (a.shuffleBytes m) p next))
+      s.setAvxMasked dst mask .W8 (a.shuffleBytes m) p next))
   | .pshufd dst src imm =>
     src.interp s p (checkAlign := true) (fun a s =>
       s.setAvxLegacy dst (a.shuffleDwords ((imm.interp! p).toBitVec.take 8)) p next)
-  | .vshufps dst src1 src2 imm =>
+  | .vshufps dst src1 src2 imm mask =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
-      s.setAvx dst (a.shuffleDwordPairs b ((imm.interp! p).toBitVec.take 8)) p next))
+      s.setAvxMasked dst mask .W32 (a.shuffleDwordPairs b ((imm.interp! p).toBitVec.take 8)) p next))
   | .punpckl n dst src =>
     src.interp s p (checkAlign := true) (fun a s =>
     dst.interp s p (fun b s =>
@@ -1200,28 +1269,28 @@ match i with
     src.interp s p (checkAlign := true) (fun a s =>
     dst.interp s p (fun b s =>
       s.setAvxLegacy dst (BitVec.unpack n.toLaneWidth (high := true) b a) p next))
-  | .vpunpckl n dst src1 src2 =>
+  | .vpunpckl n dst src1 src2 mask =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
-      s.setAvx dst (BitVec.unpack n.toLaneWidth (high := false) a b) p next))
-  | .vpunpckh n dst src1 src2 =>
+      s.setAvxMasked dst mask n.toLaneWidth (BitVec.unpack n.toLaneWidth (high := false) a b) p next))
+  | .vpunpckh n dst src1 src2 mask =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
-      s.setAvx dst (BitVec.unpack n.toLaneWidth (high := true) a b) p next))
-  | .vperm n dst src1 src2 =>
+      s.setAvxMasked dst mask n.toLaneWidth (BitVec.unpack n.toLaneWidth (high := true) a b) p next))
+  | .vperm n dst src1 src2 mask =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       let c := n.toLaneWidth.bits
       let count := w.bits / c
-      s.setAvx dst
+      s.setAvxMasked dst mask n.toLaneWidth
         (BitVec.ofLanes w n.toLaneWidth fun i => b.lane c ((a.lane c i).toNat % count))
         p next))
   -- The destination holds the indices, and is then overwritten.
-  | .vpermi2 n dst src1 src2 =>
+  | .vpermi2 n dst src1 src2 mask =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
     dst.interp s p (fun idx s =>
-      s.setAvx dst (BitVec.permute2 n.toLaneWidth idx a b) p next)))
+      s.setAvxMasked dst mask n.toLaneWidth (BitVec.permute2 n.toLaneWidth idx a b) p next)))
   | .vperm2i128 dst src1 src2 imm =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>

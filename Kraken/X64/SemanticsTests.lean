@@ -511,3 +511,23 @@ example [Labels] [AddressSize] {w} (r₁ r₂ : Reg w) (p s next jmp post) :
 
 example [Labels] [AddressSize] {w} (m₁ m₂ : AddrExpr) (p s next jmp post) :
     ((Operation.movbe (w := w) (.mem m₁) (.mem m₂)).interp p s next jmp).All post → False := id
+
+/-! Masked alignment faults and exact memory access footprints for `kmov`, masked stores, and broadcasts. -/
+
+#guard match runAvx (w := .W256) (.vmovdqa (.avx (.ymm .mm0)) at0x1010 (some .W64) (.merge .k1)) with
+  | .gp_unaligned addr bytes => addr == 0x1010 && bytes == 32
+  | _ => false
+#guard match runAvx (w := .W256) (.vmovaps at0x1010 (.avx (.ymm .mm0)) (.merge .k1)) with
+  | .gp_unaligned addr bytes => addr == 0x1010 && bytes == 32
+  | _ => false
+#guard accesses ⸨instr| kmovb %k1, 0x1001 ⸩ == some ([], [(0x1001, 0x1002)])
+#guard accesses ⸨instr| kmovw 0x1001, %k1 ⸩ == some ([(0x1001, 0x1003)], [])
+#guard accesses ⸨instr| kmovd 0x1001, %k1 ⸩ == some ([(0x1001, 0x1005)], [])
+#guard accesses ⸨instr| kmovq %k1, 0x1001 ⸩ == some ([], [(0x1001, 0x1009)])
+#guard accesses ⸨instr| vmovdqu32 %xmm0, 0x1001{%k1} ⸩ == some ([(0x1001, 0x1011)], [(0x1001, 0x1011)])
+
+-- Broadcast reads only the 4- or 8-byte scalar element, without 16/32/64-byte alignment checks.
+#guard accesses ⸨instr| vpaddd 0x1001{1to16}, %zmm1, %zmm0 ⸩ == some ([(0x1001, 0x1005)], [])
+#guard accesses ⸨instr| vpaddq 0x1001{1to8}, %zmm1, %zmm0 ⸩ == some ([(0x1001, 0x1009)], [])
+#guard accesses ⸨instr| vpandd 0x1001{1to8}, %ymm1, %ymm0{%k1}{z} ⸩ == some ([(0x1001, 0x1005)], [])
+#guard accesses ⸨instr| vpternlogq $0xca, 0x1001{1to2}, %xmm1, %xmm0{%k2} ⸩ == some ([(0x1001, 0x1009)], [])

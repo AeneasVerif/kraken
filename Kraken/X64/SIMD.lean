@@ -37,6 +37,9 @@ inductive LaneWidth | W8 | W16 | W32 | W64 | W128 | W256
 @[simp, reducible] def Width.toLaneWidth : Width → LaneWidth
   | .W8 => .W8 | .W16 => .W16 | .W32 => .W32 | .W64 => .W64
 
+@[simp, grind =] theorem Width.toLaneWidth_bits (w : Width) : w.toLaneWidth.bits = w.bits := by
+  cases w <;> rfl
+
 @[grind .] theorem AvxWidth.bits_ge_128 (w : AvxWidth) : 128 ≤ w.bits := by
   cases w <;> decide
 
@@ -177,6 +180,21 @@ def _root_.BitVec.alignBytes {w : AvxWidth} (hi lo : BitVec w.bits) (imm : BitVe
 /-- Words from `b` where bit `i mod 8` of `imm` is set, and from `a` elsewhere. -/
 def _root_.BitVec.blendWords {w : AvxWidth} (a b : BitVec w.bits) (imm : BitVec 8) : BitVec w.bits :=
   BitVec.ofLanes w .W16 fun ⟨i, _⟩ => if imm.getLsbD (i % 8) then b.lane 16 i else a.lane 16 i
+
+/-- Lanes of `laneW` bits of `v` where the corresponding bit of `mask` is set, and of `old` elsewhere. -/
+def _root_.BitVec.maskMerge {w : AvxWidth} (laneW : LaneWidth) {kw : Nat} (mask : BitVec kw)
+    (old v : BitVec w.bits) (h : laneW.bits ≤ w.bits := by grind) : BitVec w.bits :=
+  BitVec.ofLanes w laneW fun ⟨i, _⟩ =>
+    if mask.getLsbD i then v.lane laneW.bits i else old.lane laneW.bits i
+
+/-- Lanes of `laneW` bits of `v` where the corresponding bit of `mask` is set, and zero elsewhere. -/
+def _root_.BitVec.maskZero {w : AvxWidth} (laneW : LaneWidth) {kw : Nat} (mask : BitVec kw)
+    (v : BitVec w.bits) (h : laneW.bits ≤ w.bits := by grind) : BitVec w.bits :=
+  BitVec.maskMerge laneW mask 0 v h
+
+/-- Repeat `elem` across every `laneW`-bit lane of a `w`-bit vector. -/
+def _root_.BitVec.broadcast (w : AvxWidth) {laneW : Width} (elem : BitVec laneW.bits) : BitVec w.bits :=
+  BitVec.ofLanes w laneW.toLaneWidth fun _ => elem.cast (Width.toLaneWidth_bits laneW).symm
 
 /-- Each lane of `laneW` bits of `a`, mapped by `f`. -/
 def _root_.BitVec.mapLanes {simdW : AvxWidth} (laneW : LaneWidth)

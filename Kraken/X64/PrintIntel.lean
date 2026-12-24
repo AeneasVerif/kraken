@@ -106,6 +106,8 @@ def AvxRegOrMem.toStr {w} (rm : AvxRegOrMem w) (addr_w : Width := .W64) : String
     | .W512 => "ZMMWORD PTR " ++ a.toStr addr_w
     | .W256 => "YMMWORD PTR " ++ a.toStr addr_w
     | .W128 => "XMMWORD PTR " ++ a.toStr addr_w
+  | .bcst laneW a =>
+    s!"{(RegOrMem.mem a : RegOrMem laneW).toStr addr_w}\{1to{w.bits / laneW.bits}}"
 instance {w} : ToString (AvxRegOrMem w) where toString rm := rm.toStr
 
 def Operand.toStr {w} (op : Operand w) (addr_w : Width := .W64) : String := match op with
@@ -131,6 +133,16 @@ instance : ToString ShiftCountExpr where toString
   | .cl => "cl"
   | .imm8 v => v.toImmStr
 
+instance : ToString RegK where toString
+  | .k0 => "k0" | .k1 => "k1" | .k2 => "k2" | .k3 => "k3"
+  | .k4 => "k4" | .k5 => "k5" | .k6 => "k6" | .k7 => "k7"
+
+/-- The writemask suffix of a destination operand: empty, `{k1}`, or `{k1}{z}`. -/
+def AvxMask.toStr : AvxMask → String
+  | .none => ""
+  | .merge k => s!"\{{k}}"
+  | .zero k => s!"\{{k}}\{z}"
+
 def AvxShiftCount.toStr (c : AvxShiftCount) (addr_w : Width := .W64) : String := match c with
   | .regOrMem rm => rm.toStr addr_w
   | .imm8 v => v.toImmStr
@@ -151,6 +163,17 @@ def cwdName : Width → String | .W16 => "cwd" | .W32 => "cdq" | _ => "cqo"
     operands cannot show, then `rep` when repeated. -/
 def stringPrefix (addr_w : Width) (rep : Bool) : String :=
   (if addr_w == .W32 then "addr32 " else "") ++ (if rep then "rep " else "")
+
+/-- The mnemonic suffix of packed `n`-bit lanes. -/
+def laneSuffix : Width → String | .W8 => "b" | .W16 => "w" | .W32 => "d" | .W64 => "q"
+
+/-- The general-purpose register operand of a `w`-bit opmask move: 64 bits wide for `kmovq`, else 32. -/
+def kmovReg (w : Width) (r : Reg64) : Reg (if w == .W64 then .W64 else .W32) := .low r _
+
+def KOperand.toStr (o : KOperand) (w : Width) (addr_w : Width := .W64) : String := match o with
+  | .k r => toString r
+  | .reg r => toString (kmovReg w r)
+  | .mem a => (RegOrMem.mem a : RegOrMem w).toStr addr_w
 
 def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String := match op with
   | .mov dst src => s!"mov {dst.toStr addr_w}, {src.toStr addr_w}"
@@ -235,6 +258,7 @@ def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String := 
   | .ret => "ret"
   | .nop => "nop"
   | .prefetch h src => s!"prefetch{h} BYTE PTR {src.toStr addr_w}"
+  | .kmov dst src => s!"kmov{laneSuffix w} {dst.toStr w addr_w}, {src.toStr w addr_w}"
 instance {w} : ToString (Operation w) where toString op := op.toStr
 
 /-- The mnemonic of a legacy SSE move between a vector register and 32 or 64 bits elsewhere. -/
@@ -243,18 +267,16 @@ def sseMovName (n : Width) : String := if n == .W32 then "movd" else "movq"
 /-- The mnemonic of a VEX move between a vector register and 32 or 64 bits elsewhere. -/
 def vmovName (n : Width) : String := if n == .W32 then "vmovd" else "vmovq"
 
-/-- The mnemonic suffix of packed `n`-bit lanes. -/
-def laneSuffix : Width → String | .W8 => "b" | .W16 => "w" | .W32 => "d" | .W64 => "q"
-
 /-- The mnemonic suffix of an unpack of `n`-bit lanes: the lane width, then that of a pair of lanes. -/
 def unpackSuffix : Width → String | .W8 => "bw" | .W16 => "wd" | .W32 => "dq" | .W64 => "qdq"
 
 def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : String := match op with
   | .movups dst src => s!"movups {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .vmovups dst src => s!"vmovups {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .vmovups dst src mask => s!"vmovups {dst.toStr addr_w}{mask.toStr}, {src.toStr addr_w}"
   | .movaps dst src => s!"movaps {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .vmovaps dst src => s!"vmovaps {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .vmovdqa dst src => s!"vmovdqa {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .vmovaps dst src mask => s!"vmovaps {dst.toStr addr_w}{mask.toStr}, {src.toStr addr_w}"
+  | .vmovdqa dst src l mask =>
+    s!"{match l with | some n => s!"vmovdqa{n.bits}" | none => "vmovdqa"} {dst.toStr addr_w}{mask.toStr}, {src.toStr addr_w}"
   | .subps dst src => s!"subps {dst.toStr addr_w}, {src.toStr addr_w}"
   | .addps dst src => s!"addps {dst.toStr addr_w}, {src.toStr addr_w}"
   | .movdqu dst src => s!"movdqu {dst.toStr addr_w}, {src.toStr addr_w}"
@@ -275,7 +297,8 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .pshufd dst src imm => s!"pshufd {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
   | .palignr dst src imm => s!"palignr {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
   | .pblendw dst src imm => s!"pblendw {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
-  | .vmovdqu dst src => s!"vmovdqu {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .vmovdqu dst src l mask =>
+    s!"{match l with | some n => s!"vmovdqu{n.bits}" | none => "vmovdqu"} {dst.toStr addr_w}{mask.toStr}, {src.toStr addr_w}"
   | .vmovIn n dst src => s!"{vmovName n} {dst}, {src.toStr addr_w}"
   | .vmovOut n dst src => s!"{vmovName n} {dst.toStr addr_w}, {src}"
   | .vmovq dst src => s!"vmovq {dst}, {src}"
@@ -283,34 +306,40 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .sha256rnds2 dst src => s!"sha256rnds2 {dst.toStr addr_w}, {src.toStr addr_w}, xmm0"
   | .sha256msg1 dst src => s!"sha256msg1 {dst.toStr addr_w}, {src.toStr addr_w}"
   | .sha256msg2 dst src => s!"sha256msg2 {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .vmovdqu32 dst src => s!"vmovdqu32 {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .vmovdqa32 dst src => s!"vmovdqa32 {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .vpadd n dst a b =>
-    s!"vpadd{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpadd n dst a b mask =>
+    s!"vpadd{laneSuffix n} {dst.toStr addr_w}{mask.toStr}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vpcmpeq n dst a b =>
     s!"vpcmpeq{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
-  | .vperm n dst a b =>
-    s!"vperm{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
-  | .vpror n dst src imm => s!"vpror{laneSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
-  | .vpternlog n dst b c imm => s!"vpternlog{laneSuffix n} {dst.toStr addr_w}, {b.toStr addr_w}, {c.toStr addr_w}, {imm.toImmStr}"
-  | .vpshufb dst a b => s!"vpshufb {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
-  | .vshufps dst a b imm => s!"vshufps {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm.toImmStr}"
-  | .vpermi2 n dst a b =>
-    s!"vpermi2{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
-  | .vinserti64x4 dst a b imm =>
-    s!"vinserti64x4 {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm.toImmStr}"
-  | .vpsll n dst src count =>
-    s!"vpsll{laneSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}, {count.toStr addr_w}"
-  | .vpsrl n dst src count =>
-    s!"vpsrl{laneSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}, {count.toStr addr_w}"
-  | .vpand dst a b => s!"vpand {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
-  | .vpandn dst a b => s!"vpandn {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
-  | .vpor dst a b => s!"vpor {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
-  | .vpxor dst a b => s!"vpxor {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
-  | .vpunpckl n dst a b =>
-    s!"vpunpckl{unpackSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
-  | .vpunpckh n dst a b =>
-    s!"vpunpckh{unpackSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vperm n dst a b mask =>
+    s!"vperm{laneSuffix n} {dst.toStr addr_w}{mask.toStr}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpror n dst src imm mask =>
+    s!"vpror{laneSuffix n} {dst.toStr addr_w}{mask.toStr}, {src.toStr addr_w}, {imm.toImmStr}"
+  | .vpternlog n dst b c imm mask =>
+    s!"vpternlog{laneSuffix n} {dst.toStr addr_w}{mask.toStr}, {b.toStr addr_w}, {c.toStr addr_w}, {imm.toImmStr}"
+  | .vpshufb dst a b mask =>
+    s!"vpshufb {dst.toStr addr_w}{mask.toStr}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vshufps dst a b imm mask =>
+    s!"vshufps {dst.toStr addr_w}{mask.toStr}, {a.toStr addr_w}, {b.toStr addr_w}, {imm.toImmStr}"
+  | .vpermi2 n dst a b mask =>
+    s!"vpermi2{laneSuffix n} {dst.toStr addr_w}{mask.toStr}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vinserti64x4 dst a b imm mask =>
+    s!"vinserti64x4 {dst.toStr addr_w}{mask.toStr}, {a.toStr addr_w}, {b.toStr addr_w}, {imm.toImmStr}"
+  | .vpsll n dst src count mask =>
+    s!"vpsll{laneSuffix n} {dst.toStr addr_w}{mask.toStr}, {src.toStr addr_w}, {count.toStr addr_w}"
+  | .vpsrl n dst src count mask =>
+    s!"vpsrl{laneSuffix n} {dst.toStr addr_w}{mask.toStr}, {src.toStr addr_w}, {count.toStr addr_w}"
+  | .vpand dst a b l mask =>
+    s!"vpand{l.elim "" laneSuffix} {dst.toStr addr_w}{mask.toStr}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpandn dst a b l mask =>
+    s!"vpandn{l.elim "" laneSuffix} {dst.toStr addr_w}{mask.toStr}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpor dst a b l mask =>
+    s!"vpor{l.elim "" laneSuffix} {dst.toStr addr_w}{mask.toStr}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpxor dst a b l mask =>
+    s!"vpxor{l.elim "" laneSuffix} {dst.toStr addr_w}{mask.toStr}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpunpckl n dst a b mask =>
+    s!"vpunpckl{unpackSuffix n} {dst.toStr addr_w}{mask.toStr}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpunpckh n dst a b mask =>
+    s!"vpunpckh{unpackSuffix n} {dst.toStr addr_w}{mask.toStr}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vperm2i128 dst a b imm =>
     s!"vperm2i128 {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm.toImmStr}"
   | .pclmulqdq dst src imm => s!"pclmulqdq {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"

@@ -1817,4 +1817,321 @@ run_meta do
 
 end starred_indirect_targets
 
+section opmask_moves
+
+#guard ⸨instr| kmovw %eax, %k0 ⸩ = Instr.regular .W64 .W16 (.kmov (.k .k0) (.reg .rax))
+#guard ⸨instr| kmovw %eax, %k1 ⸩ = Instr.regular .W64 .W16 (.kmov (.k .k1) (.reg .rax))
+#guard ⸨instr| kmovq %k2, %r9 ⸩ = Instr.regular .W64 .W64 (.kmov (.reg .r9) (.k .k2))
+#guard ⸨instr| kmovb %k7, 8(%rsp) ⸩ =
+  Instr.regular .W64 .W8 (.kmov (.mem { base := some (.reg .rsp), idx := none, disp := .int64 8 }) (.k .k7))
+
+/-- error: type error: w64 != w32 -/
+#guard_msgs in
+#check ⸨prog| kmovw %rax, %k1 ⸩
+
+/--
+info: ⸨prog|
+  kmovw %eax, %k0
+  kmovq %k2, %r9
+  kmovb (%rsp), %k3
+  kmovd %k4, 8(%rsp)
+  kmovq %k5, %k6⸩ : List Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  kmovw %eax, %k0
+  kmovq %k2, %r9
+  kmovb (%rsp), %k3
+  kmovd %k4, 8(%rsp)
+  kmovq %k5, %k6
+⸩
+
+run_meta do
+  assert! ← [⸨prog|
+    kmovw %eax, %k0
+    kmovw %eax, %k1
+    kmovq %k2, %r9
+    kmovb (%rsp), %k3
+    kmovd %k4, 8(%rsp)
+    kmovq %k5, %k6
+    kmovb %k7, %ecx
+  ⸩].allM agreesWithCombinatorParser
+
+end opmask_moves
+
+section writemasks
+
+#guard ⸨instr| vpslld $3, %zmm0, %zmm1{%k1} ⸩ =
+  Instr.avx .W64 .W512 (.vpsll .W32 (.avx (.zmm .mm1)) (.avx (.zmm .mm0)) (.imm8 (.int64 3)) (.merge .k1))
+#guard ⸨instr| vpsrlq (%rax), %ymm2, %ymm3{%k7}{z} ⸩ =
+  Instr.avx .W64 .W256 (.vpsrl .W64 (.avx (.ymm .mm3)) (.avx (.ymm .mm2))
+    (.regOrMem (.mem { base := some (.reg .rax), idx := none, disp := .int64 0 })) (.zero .k7))
+#guard ⸨instr| vprorq $7, %zmm7, %zmm8{%k2} ⸩ =
+  Instr.avx .W64 .W512 (.vpror .W64 (.avx (.zmm .mm8)) (.avx (.zmm .mm7)) (.int64 7) (.merge .k2))
+#guard ⸨instr| vpaddb %ymm1, %ymm2, %ymm3{%k3}{z} ⸩ =
+  Instr.avx .W64 .W256 (.vpadd .W8 (.avx (.ymm .mm3)) (.avx (.ymm .mm2)) (.avx (.ymm .mm1)) (.zero .k3))
+#guard ⸨instr| vpaddb %ymm1, %ymm2, %ymm3 {%k3} {z} ⸩ =
+  ⸨instr| vpaddb %ymm1, %ymm2, %ymm3{%k3}{z} ⸩
+#guard ⸨instr| vpermb %xmm1, %xmm2, %xmm3{%k5} ⸩ =
+  Instr.avx .W64 .W128 (.vperm .W8 (.avx (.xmm .mm3)) (.avx (.xmm .mm2)) (.avx (.xmm .mm1)) (.merge .k5))
+#guard ⸨instr| vpermi2w %zmm1, %zmm2, %zmm3{%k4} ⸩ =
+  Instr.avx .W64 .W512 (.vpermi2 .W16 (.avx (.zmm .mm3)) (.avx (.zmm .mm2)) (.avx (.zmm .mm1)) (.merge .k4))
+#guard ⸨instr| vpunpcklwd %ymm1, %ymm2, %ymm3{%k6} ⸩ =
+  Instr.avx .W64 .W256 (.vpunpckl .W16 (.avx (.ymm .mm3)) (.avx (.ymm .mm2)) (.avx (.ymm .mm1)) (.merge .k6))
+#guard ⸨instr| vpunpckhdq %zmm1, %zmm2, %zmm3{%k7}{z} ⸩ =
+  Instr.avx .W64 .W512 (.vpunpckh .W32 (.avx (.zmm .mm3)) (.avx (.zmm .mm2)) (.avx (.zmm .mm1)) (.zero .k7))
+#guard ⸨instr| vpternlogd $0xca, %zmm11, %zmm12, %zmm13{%k1} ⸩ =
+  Instr.avx .W64 .W512 (.vpternlog .W32 (.avx (.zmm .mm13)) (.avx (.zmm .mm12)) (.avx (.zmm .mm11)) (.int64 0xca)
+    (.merge .k1))
+#guard ⸨instr| vpternlogq $0x96, (%rsp){1to8}, %zmm12, %zmm13{%k2}{z} ⸩ =
+  Instr.avx .W64 .W512 (.vpternlog .W64 (.avx (.zmm .mm13)) (.avx (.zmm .mm12))
+    (.bcst .W64 { base := some (.reg .rsp), idx := none, disp := .int64 0 }) (.int64 0x96) (.zero .k2))
+#guard ⸨instr| vinserti64x4 $1, %ymm14, %zmm15, %zmm16{%k2}{z} ⸩ =
+  Instr.avx .W64 .W512 (.vinserti64x4 (.avx (.zmm .mm16)) (.avx (.zmm .mm15)) (.avx (.ymm .mm14)) (.int64 1)
+    (.zero .k2))
+#guard ⸨instr| vmovdqu64 (%rsp), %zmm4{%k1} ⸩ =
+  Instr.avx .W64 .W512 (.vmovdqu (.avx (.zmm .mm4))
+    (.mem { base := some (.reg .rsp), idx := none, disp := .int64 0 }) (some .W64) (.merge .k1))
+#guard ⸨instr| vmovaps %ymm1, 32(%rsp){%k2} ⸩ =
+  Instr.avx .W64 .W256 (.vmovaps (.mem { base := some (.reg .rsp), idx := none, disp := .int64 32 })
+    (.avx (.ymm .mm1)) (.merge .k2))
+#guard ⸨instr| vmovdqa64 %zmm1, %zmm2 ⸩ =
+  Instr.avx .W64 .W512 (.vmovdqa (.avx (.zmm .mm2)) (.avx (.zmm .mm1)) (some .W64) .none)
+#guard ⸨instr| vmovdqa %ymm1, %ymm2 ⸩ =
+  Instr.avx .W64 .W256 (.vmovdqa (.avx (.ymm .mm2)) (.avx (.ymm .mm1)))
+#guard ⸨instr| vpand %ymm1, %ymm2, %ymm3 ⸩ =
+  Instr.avx .W64 .W256 (.vpand (.avx (.ymm .mm3)) (.avx (.ymm .mm2)) (.avx (.ymm .mm1)))
+#guard ⸨instr| vpandd (%rax){1to8}, %ymm2, %ymm3{%k1}{z} ⸩ =
+  Instr.avx .W64 .W256 (.vpand (.avx (.ymm .mm3)) (.avx (.ymm .mm2))
+    (.bcst .W32 { base := some (.reg .rax), idx := none, disp := .int64 0 }) (some .W32) (.zero .k1))
+#guard ⸨instr| vpandq 8(%rax){1to8}, %zmm2, %zmm3{%k3} ⸩ =
+  Instr.avx .W64 .W512 (.vpand (.avx (.zmm .mm3)) (.avx (.zmm .mm2))
+    (.bcst .W64 { base := some (.reg .rax), idx := none, disp := .int64 8 }) (some .W64) (.merge .k3))
+#guard ⸨instr| vpandnd (%rax){1to4}, %xmm2, %xmm3 ⸩ =
+  Instr.avx .W64 .W128 (.vpandn (.avx (.xmm .mm3)) (.avx (.xmm .mm2))
+    (.bcst .W32 { base := some (.reg .rax), idx := none, disp := .int64 0 }) (some .W32) .none)
+#guard ⸨instr| vporq (%rax){1to2}, %xmm2, %xmm3{%k4} ⸩ =
+  Instr.avx .W64 .W128 (.vpor (.avx (.xmm .mm3)) (.avx (.xmm .mm2))
+    (.bcst .W64 { base := some (.reg .rax), idx := none, disp := .int64 0 }) (some .W64) (.merge .k4))
+#guard ⸨instr| vpxord (%rax){1to16}, %zmm2, %zmm3{%k5}{z} ⸩ =
+  Instr.avx .W64 .W512 (.vpxor (.avx (.zmm .mm3)) (.avx (.zmm .mm2))
+    (.bcst .W32 { base := some (.reg .rax), idx := none, disp := .int64 0 }) (some .W32) (.zero .k5))
+
+/-- error: this instruction takes no writemask -/
+#guard_msgs in
+#check ⸨prog| vmovdqu %ymm1, %ymm2{%k1} ⸩
+
+/-- error: this instruction takes no writemask -/
+#guard_msgs in
+#check ⸨prog| vpxor %xmm0, %xmm1, %xmm2{%k1} ⸩
+
+/-- error: this instruction takes no writemask -/
+#guard_msgs in
+#check ⸨prog| vpcmpeqd %ymm0, %ymm1, %ymm2{%k1} ⸩
+
+/-- error: this instruction takes no writemask -/
+#guard_msgs in
+#check ⸨prog| vperm2i128 $0x20, %ymm0, %ymm1, %ymm2{%k1} ⸩
+
+/-- error: this instruction takes no writemask -/
+#guard_msgs in
+#check ⸨prog| vpclmulqdq $0x01, %xmm0, %xmm1, %xmm2{%k1} ⸩
+
+/-- error: opmask register %k0 cannot be used as a writemask -/
+#guard_msgs in
+#check ⸨prog| vpaddd %zmm0, %zmm1, %zmm2{%k0} ⸩
+
+/-- error: opmask register %k0 cannot be used as a writemask -/
+#guard_msgs in
+#check ⸨prog| vpaddd %zmm0, %zmm1, %zmm2{%k0}{z} ⸩
+
+/-- error: broadcast multiplier must be 1 -/
+#guard_msgs in
+#check ⸨prog| vpaddd (%rax){2to8}, %ymm1, %ymm2 ⸩
+
+/-- error: embedded broadcast cannot be used on a destination operand -/
+#guard_msgs in
+#check ⸨prog| vmovups %zmm0, (%rax){1to16} ⸩
+
+/-- error: invalid broadcast {1to2} for w512 operand -/
+#guard_msgs in
+#check ⸨prog| vpaddd (%rax){1to2}, %zmm1, %zmm2 ⸩
+
+/--
+info: ⸨prog|
+  vpslld $3, %zmm0, %zmm1{%k1}
+  vpsrlw %xmm4, %ymm2, %ymm3{%k7}{z}
+  vprord $7, (%rax), %zmm8{%k2}
+  vpaddq %xmm6, %xmm7, %xmm8{%k3}{z}
+  vpermb %xmm1, %xmm2, %xmm3{%k5}
+  vpermi2b (%rax), %ymm4, %ymm5{%k4}
+  vpunpcklbw %xmm1, %xmm2, %xmm3{%k6}
+  vpunpckhqdq %zmm1, %zmm2, %zmm3{%k7}{z}
+  vpternlogd $202, %zmm11, %zmm12, %zmm13{%k1}{z}
+  vpshufb (%rax), %xmm3, %xmm4{%k5}
+  vshufps $221, 64(%rsp), %xmm8, %xmm9{%k6}{z}
+  vinserti64x4 $1, %ymm14, %zmm15, %zmm16{%k2}
+  vmovups (%rsp), %zmm0{%k1}{z}
+  vmovaps %ymm1, 32(%rsp){%k2}
+  vmovdqu8 %xmm2, %xmm3{%k3}
+  vmovdqa64 (%rsp), %zmm4{%k4}{z}
+  vpandd (%rax){1to8}, %ymm1, %ymm2{%k1}
+  vpandq 8(%rax){1to8}, %zmm1, %zmm2{%k2}{z}
+  vpandnd (%rax){1to4}, %xmm1, %xmm2
+  vpord (%rax){1to16}, %zmm1, %zmm2{%k3}
+  vpxorq (%rax){1to2}, %xmm1, %xmm2{%k4}{z}
+  vpternlogq $202, (%rsp){1to4}, %ymm1, %ymm2{%k5}⸩ : List Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  vpslld $3, %zmm0, %zmm1{%k1}
+  vpsrlw %xmm4, %ymm2, %ymm3{%k7}{z}
+  vprord $7, (%rax), %zmm8{%k2}
+  vpaddq %xmm6, %xmm7, %xmm8{%k3}{z}
+  vpermb %xmm1, %xmm2, %xmm3{%k5}
+  vpermi2b (%rax), %ymm4, %ymm5{%k4}
+  vpunpcklbw %xmm1, %xmm2, %xmm3{%k6}
+  vpunpckhqdq %zmm1, %zmm2, %zmm3{%k7}{z}
+  vpternlogd $202, %zmm11, %zmm12, %zmm13{%k1}{z}
+  vpshufb (%rax), %xmm3, %xmm4{%k5}
+  vshufps $221, 64(%rsp), %xmm8, %xmm9{%k6}{z}
+  vinserti64x4 $1, %ymm14, %zmm15, %zmm16{%k2}
+  vmovups (%rsp), %zmm0{%k1}{z}
+  vmovaps %ymm1, 32(%rsp){%k2}
+  vmovdqu8 %xmm2, %xmm3{%k3}
+  vmovdqa64 (%rsp), %zmm4{%k4}{z}
+  vpandd (%rax){1to8}, %ymm1, %ymm2{%k1}
+  vpandq 8(%rax){1to8}, %zmm1, %zmm2{%k2}{z}
+  vpandnd (%rax){1to4}, %xmm1, %xmm2
+  vpord (%rax){1to16}, %zmm1, %zmm2{%k3}
+  vpxorq (%rax){1to2}, %xmm1, %xmm2{%k4}{z}
+  vpternlogq $202, (%rsp){1to4}, %ymm1, %ymm2{%k5}
+⸩
+
+run_meta do
+  assert! ← [⸨prog|
+    vpsllw $3, %xmm1, %xmm2{%k1}
+    vpsllw $3, %xmm1, %xmm2{%k7}{z}
+    vpslld $3, (%rsp), %ymm3{%k1}
+    vpslld $3, (%rsp), %ymm3{%k7}{z}
+    vpsllq $3, %zmm4, %zmm5{%k1}
+    vpsllq $3, %zmm4, %zmm5{%k7}{z}
+    vpsllw %xmm1, %ymm2, %ymm3{%k1}
+    vpsllw %xmm1, %ymm2, %ymm3{%k7}{z}
+    vpslld %xmm1, %zmm2, %zmm3{%k1}
+    vpslld %xmm1, %zmm2, %zmm3{%k7}{z}
+    vpsllq %xmm1, %xmm2, %xmm3{%k1}
+    vpsllq %xmm1, %xmm2, %xmm3{%k7}{z}
+    vpsllw (%rax), %zmm4, %zmm5{%k1}
+    vpsllw (%rax), %zmm4, %zmm5{%k7}{z}
+    vpslld (%rax), %xmm4, %xmm5{%k1}
+    vpslld (%rax), %xmm4, %xmm5{%k7}{z}
+    vpsllq (%rax), %ymm4, %ymm5{%k1}
+    vpsllq (%rax), %ymm4, %ymm5{%k7}{z}
+    vpsrlw $3, %xmm1, %xmm2{%k1}
+    vpsrlw $3, %xmm1, %xmm2{%k7}{z}
+    vpsrld $3, (%rsp), %ymm3{%k1}
+    vpsrld $3, (%rsp), %ymm3{%k7}{z}
+    vpsrlq $3, %zmm4, %zmm5{%k1}
+    vpsrlq $3, %zmm4, %zmm5{%k7}{z}
+    vpsrlw %xmm1, %ymm2, %ymm3{%k1}
+    vpsrlw %xmm1, %ymm2, %ymm3{%k7}{z}
+    vpsrld %xmm1, %zmm2, %zmm3{%k1}
+    vpsrld %xmm1, %zmm2, %zmm3{%k7}{z}
+    vpsrlq %xmm1, %xmm2, %xmm3{%k1}
+    vpsrlq %xmm1, %xmm2, %xmm3{%k7}{z}
+    vpsrlw (%rax), %zmm4, %zmm5{%k1}
+    vpsrlw (%rax), %zmm4, %zmm5{%k7}{z}
+    vpsrld (%rax), %xmm4, %xmm5{%k1}
+    vpsrld (%rax), %xmm4, %xmm5{%k7}{z}
+    vpsrlq (%rax), %ymm4, %ymm5{%k1}
+    vpsrlq (%rax), %ymm4, %ymm5{%k7}{z}
+    vprord $7, %zmm7, %zmm8{%k1}
+    vprord $7, %zmm7, %zmm8{%k7}{z}
+    vprorq $63, (%rsp), %ymm9{%k1}
+    vprorq $63, (%rsp), %ymm9{%k7}{z}
+    vprorq $1, %xmm1, %xmm2{%k1}
+    vprorq $1, %xmm1, %xmm2{%k7}{z}
+    vpaddb %ymm1, %ymm2, %ymm3{%k1}
+    vpaddb %ymm1, %ymm2, %ymm3{%k7}{z}
+    vpaddw (%rax), %zmm4, %zmm5{%k1}
+    vpaddw (%rax), %zmm4, %zmm5{%k7}{z}
+    vpaddd %zmm2, %zmm3, %zmm4{%k1}
+    vpaddd %zmm2, %zmm3, %zmm4{%k7}{z}
+    vpaddq %xmm6, %xmm7, %xmm8{%k1}
+    vpaddq %xmm6, %xmm7, %xmm8{%k7}{z}
+    vpermb %xmm1, %xmm2, %xmm3{%k1}
+    vpermb %xmm1, %xmm2, %xmm3{%k7}{z}
+    vpermw (%rsi), %ymm4, %ymm5{%k1}
+    vpermw (%rsi), %ymm4, %ymm5{%k7}{z}
+    vpermd %zmm1, %zmm2, %zmm3{%k1}
+    vpermd %zmm1, %zmm2, %zmm3{%k7}{z}
+    vpermq (%rsi), %ymm4, %ymm5{%k1}
+    vpermq (%rsi), %ymm4, %ymm5{%k7}{z}
+    vpermi2b (%rax), %ymm4, %ymm5{%k1}
+    vpermi2b (%rax), %ymm4, %ymm5{%k7}{z}
+    vpermi2w %zmm1, %zmm2, %zmm3{%k1}
+    vpermi2w %zmm1, %zmm2, %zmm3{%k7}{z}
+    vpermi2d (%rsp), %zmm13, %zmm24{%k1}
+    vpermi2d (%rsp), %zmm13, %zmm24{%k7}{z}
+    vpermi2q %xmm10, %xmm11, %xmm12{%k1}
+    vpermi2q %xmm10, %xmm11, %xmm12{%k7}{z}
+    vpunpcklbw %xmm1, %xmm2, %xmm3{%k1}
+    vpunpcklbw %xmm1, %xmm2, %xmm3{%k7}{z}
+    vpunpcklwd (%rax), %ymm4, %ymm5{%k1}
+    vpunpcklwd (%rax), %ymm4, %ymm5{%k7}{z}
+    vpunpckldq %zmm6, %zmm7, %zmm8{%k1}
+    vpunpckldq %zmm6, %zmm7, %zmm8{%k7}{z}
+    vpunpcklqdq 32(%rsp), %ymm9, %ymm10{%k1}
+    vpunpcklqdq 32(%rsp), %ymm9, %ymm10{%k7}{z}
+    vpunpckhbw %zmm1, %zmm2, %zmm3{%k1}
+    vpunpckhbw %zmm1, %zmm2, %zmm3{%k7}{z}
+    vpunpckhwd %ymm4, %ymm5, %ymm6{%k1}
+    vpunpckhwd %ymm4, %ymm5, %ymm6{%k7}{z}
+    vpunpckhdq (%rax), %xmm7, %xmm8{%k1}
+    vpunpckhdq (%rax), %xmm7, %xmm8{%k7}{z}
+    vpunpckhqdq %ymm9, %ymm10, %ymm11{%k1}
+    vpunpckhqdq %ymm9, %ymm10, %ymm11{%k7}{z}
+    vpternlogd $0xca, %zmm11, %zmm12, %zmm13{%k1}
+    vpternlogd $0xca, %zmm11, %zmm12, %zmm13{%k7}{z}
+    vpternlogd $0x96, 64(%rsp), %ymm14, %ymm31{%k1}
+    vpternlogd $0x96, 64(%rsp), %ymm14, %ymm31{%k7}{z}
+    vpshufb %zmm0, %zmm1, %zmm2{%k1}
+    vpshufb %zmm0, %zmm1, %zmm2{%k7}{z}
+    vpshufb (%rax), %xmm3, %xmm4{%k1}
+    vpshufb (%rax), %xmm3, %xmm4{%k7}{z}
+    vshufps $0x44, %zmm5, %zmm6, %zmm7{%k1}
+    vshufps $0x44, %zmm5, %zmm6, %zmm7{%k7}{z}
+    vshufps $0xdd, 64(%rsp), %xmm8, %xmm9{%k1}
+    vshufps $0xdd, 64(%rsp), %xmm8, %xmm9{%k7}{z}
+    vinserti64x4 $1, %ymm14, %zmm15, %zmm16{%k1}
+    vinserti64x4 $1, %ymm14, %zmm15, %zmm16{%k7}{z}
+    vinserti64x4 $0, 32(%rsp), %zmm17, %zmm18{%k1}
+    vinserti64x4 $0, 32(%rsp), %zmm17, %zmm18{%k7}{z}
+    vmovups (%rsp), %zmm0{%k1}
+    vmovups (%rsp), %zmm0{%k7}{z}
+    vmovups %ymm1, 32(%rsp){%k1}
+    vmovups %xmm2, %xmm3{%k1}
+    vmovups %xmm2, %xmm3{%k7}{z}
+    vmovaps (%rsp), %zmm0{%k1}
+    vmovaps (%rsp), %zmm0{%k7}{z}
+    vmovaps %ymm1, 32(%rsp){%k1}
+    vmovaps %xmm2, %xmm3{%k1}
+    vmovaps %xmm2, %xmm3{%k7}{z}
+    vmovdqu8 (%rsp), %zmm0{%k1}
+    vmovdqu8 (%rsp), %zmm0{%k7}{z}
+    vmovdqu16 %ymm1, 32(%rsp){%k1}
+    vmovdqu32 %xmm2, %xmm3{%k1}
+    vmovdqu32 %xmm2, %xmm3{%k7}{z}
+    vmovdqu64 (%rsp), %zmm4{%k1}
+    vmovdqu64 (%rsp), %zmm4{%k7}{z}
+    vmovdqa32 (%rsp), %zmm0{%k1}
+    vmovdqa32 (%rsp), %zmm0{%k7}{z}
+    vmovdqa64 %ymm1, 32(%rsp){%k1}
+    vmovdqa32 %xmm2, %xmm3{%k1}
+    vmovdqa32 %xmm2, %xmm3{%k7}{z}
+  ⸩].allM agreesWithCombinatorParser
+
+end writemasks
+
 end Tests

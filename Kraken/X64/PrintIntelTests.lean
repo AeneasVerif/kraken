@@ -86,7 +86,28 @@ run_meta do
     ("vpternlogq $L, %ymm11, %ymm12, %ymm13", "vpternlogq ymm13, ymm12, ymm11, OFFSET L"),
     ("vshufps $L, %zmm5, %zmm6, %zmm7", "vshufps zmm7, zmm6, zmm5, OFFSET L"),
     ("vinserti64x4 $L, %ymm14, %zmm15, %zmm16", "vinserti64x4 zmm16, zmm15, ymm14, OFFSET L"),
-    ("vpclmulqdq $L, %zmm5, %zmm6, %zmm7", "vpclmulqdq zmm7, zmm6, zmm5, OFFSET L")
+    ("vpclmulqdq $L, %zmm5, %zmm6, %zmm7", "vpclmulqdq zmm7, zmm6, zmm5, OFFSET L"),
+    ("kmovb %eax, %k0", "kmovb k0, eax"),
+    ("kmovw (%rsp), %k1", "kmovw k1, WORD PTR [rsp+0]"),
+    ("kmovd %k2, 8(%rsp)", "kmovd DWORD PTR [rsp+8], k2"),
+    ("kmovq %k3, %r9", "kmovq r9, k3"),
+    ("vmovups %zmm0, 64(%rsp){%k1}", "vmovups ZMMWORD PTR [rsp+64]{k1}, zmm0"),
+    ("vmovdqu8 (%rsp), %zmm0{%k2}{z}", "vmovdqu8 zmm0{k2}{z}, ZMMWORD PTR [rsp+0]"),
+    ("vmovdqa64 %ymm1, %ymm2{%k3}", "vmovdqa64 ymm2{k3}, ymm1"),
+    ("vpaddb %zmm1, %zmm2, %zmm3{%k4}{z}", "vpaddb zmm3{k4}{z}, zmm2, zmm1"),
+    ("vpermb %xmm1, %xmm2, %xmm3{%k5}", "vpermb xmm3{k5}, xmm2, xmm1"),
+    ("vpunpcklbw %zmm1, %zmm2, %zmm3{%k6}{z}", "vpunpcklbw zmm3{k6}{z}, zmm2, zmm1"),
+    ("vpternlogd $L, %zmm11, %zmm12, %zmm13{%k1}{z}", "vpternlogd zmm13{k1}{z}, zmm12, zmm11, OFFSET L"),
+    ("vpternlogq $0xca, 8(%rsp){1to8}, %zmm12, %zmm13{%k2}", "vpternlogq zmm13{k2}, zmm12, QWORD PTR [rsp+8]{1to8}, 202"),
+    ("vpandd (%rax){1to16}, %zmm1, %zmm2{%k1}{z}", "vpandd zmm2{k1}{z}, zmm1, DWORD PTR [rax+0]{1to16}"),
+    ("vpandq (%rax){1to4}, %ymm1, %ymm2{%k3}", "vpandq ymm2{k3}, ymm1, QWORD PTR [rax+0]{1to4}"),
+    ("vpandnd 4(%rax){1to8}, %ymm1, %ymm2", "vpandnd ymm2, ymm1, DWORD PTR [rax+4]{1to8}"),
+    ("vpandnq (%rax){1to2}, %xmm1, %xmm2{%k4}{z}", "vpandnq xmm2{k4}{z}, xmm1, QWORD PTR [rax+0]{1to2}"),
+    ("vpord (%rax){1to4}, %xmm1, %xmm2{%k5}", "vpord xmm2{k5}, xmm1, DWORD PTR [rax+0]{1to4}"),
+    ("vporq (%rax){1to8}, %zmm1, %zmm2", "vporq zmm2, zmm1, QWORD PTR [rax+0]{1to8}"),
+    ("vpxord (%rax){1to16}, %zmm1, %zmm2{%k6}", "vpxord zmm2{k6}, zmm1, DWORD PTR [rax+0]{1to16}"),
+    ("vpxorq (%rax){1to8}, %zmm1, %zmm2{%k7}{z}", "vpxorq zmm2{k7}{z}, zmm1, QWORD PTR [rax+0]{1to8}"),
+    ("vinserti64x4 $1, %ymm14, %zmm15, %zmm16{%k7}", "vinserti64x4 zmm16{k7}, zmm15, ymm14, 1")
   ]
   for (att, expected) in cases do
     let got ← toIntel att

@@ -105,7 +105,8 @@ def corpus : List String := [
   "vmovq %xmm12, %xmm13", "vzeroupper",
   "sha256rnds2 %xmm0, %xmm2, %xmm1", "sha256rnds2 (%rax), %xmm3", "sha256rnds2 %xmm0, %xmm4", "sha256msg1 %xmm4, %xmm5",
   "sha256msg2 16(%rsp), %xmm6",
-  "vmovdqu32 (%rsp), %zmm0", "vmovdqa32 %zmm1, 64(%rsp)", "vpaddd %zmm2, %zmm3, %zmm4",
+  "vmovdqu32 (%rsp), %zmm0", "vmovdqa32 %zmm1, 64(%rsp)", "vmovdqu8 %xmm0, %xmm1", "vmovdqu16 (%rsp), %ymm2",
+  "vmovdqu64 %zmm3, 64(%rsp)", "vmovdqa64 %zmm4, %zmm5", "vpaddd %zmm2, %zmm3, %zmm4",
   "vpaddd (%rax), %ymm5, %ymm6", "vpcmpeqb %xmm1, %xmm2, %xmm3", "vpcmpeqw (%rax), %ymm4, %ymm5",
   "vpcmpeqd %ymm1, %ymm7, %ymm8", "vpcmpeqd (%rax), %xmm1, %xmm2", "vpcmpeqq %ymm6, %ymm7, %ymm8",
   "vpermb %xmm1, %xmm2, %xmm3", "vpermw (%rsi), %ymm4, %ymm5",
@@ -141,6 +142,8 @@ def corpus : List String := [
   "vperm2i128 $0x20, %ymm1, %ymm2, %ymm3", "vperm2i128 $0x31, (%rax), %ymm4, %ymm5",
   "pclmulqdq $0x00, %xmm1, %xmm2", "pclmulqdq $0x11, 16(%rsp), %xmm3", "vpclmulqdq $0x01, %xmm1, %xmm2, %xmm3",
   "vpclmulqdq $0x10, (%rax), %ymm4, %ymm5", "vpclmulqdq $0x11, %zmm6, %zmm7, %zmm31",
+  "kmovw %eax, %k0", "kmovw %eax, %k1", "kmovq %k2, %rax", "kmovb (%rsp), %k3",
+  "kmovd %k4, 8(%rsp)", "kmovq %k5, %k6", "kmovb %k7, %ecx",
   -- data words: a label, a difference of labels, a literal
   ".short sym", "a:\nb:\n  .short b - a", ".short 7",
   ".long sym", "a:\nb:\n  .long b-a", ".long -1",
@@ -153,6 +156,52 @@ def corpus : List String := [
 /-- info: [] -/
 #guard_msgs in
 #eval corpus.filterM (fun s => (!·) <$> roundtrips s)
+
+/-- One line per maskable mnemonic and operand form. -/
+def maskable : List String := [
+  "vpsllw $3, %xmm1, %xmm2", "vpslld $3, (%rsp), %ymm3", "vpsllq $3, %zmm4, %zmm5",
+  "vpsllw %xmm1, %ymm2, %ymm3", "vpslld %xmm1, %zmm2, %zmm3", "vpsllq %xmm1, %xmm2, %xmm3",
+  "vpsllw (%rax), %zmm4, %zmm5", "vpslld (%rax), %xmm4, %xmm5", "vpsllq (%rax), %ymm4, %ymm5",
+  "vpsrlw $3, %xmm1, %xmm2", "vpsrld $3, (%rsp), %ymm3", "vpsrlq $3, %zmm4, %zmm5",
+  "vpsrlw %xmm1, %ymm2, %ymm3", "vpsrld %xmm1, %zmm2, %zmm3", "vpsrlq %xmm1, %xmm2, %xmm3",
+  "vpsrlw (%rax), %zmm4, %zmm5", "vpsrld (%rax), %xmm4, %xmm5", "vpsrlq (%rax), %ymm4, %ymm5",
+  "vprord $7, %zmm7, %zmm8", "vprorq $63, (%rsp), %ymm9", "vprorq $1, %xmm1, %xmm2",
+  "vpaddb %ymm1, %ymm2, %ymm3", "vpaddw (%rax), %zmm4, %zmm5", "vpaddd %zmm2, %zmm3, %zmm4",
+  "vpaddq %xmm6, %xmm7, %xmm8",
+  "vpermb %xmm1, %xmm2, %xmm3", "vpermw (%rsi), %ymm4, %ymm5", "vpermd %zmm1, %zmm2, %zmm3",
+  "vpermq (%rsi), %ymm4, %ymm5",
+  "vpermi2b (%rax), %ymm4, %ymm5", "vpermi2w %zmm1, %zmm2, %zmm3",
+  "vpermi2d (%rsp), %zmm13, %zmm24", "vpermi2q %xmm10, %xmm11, %xmm12",
+  "vpunpcklbw %xmm1, %xmm2, %xmm3", "vpunpcklwd (%rax), %ymm4, %ymm5",
+  "vpunpckldq %zmm6, %zmm7, %zmm8", "vpunpcklqdq 32(%rsp), %ymm9, %ymm10",
+  "vpunpckhbw %zmm1, %zmm2, %zmm3", "vpunpckhwd %ymm4, %ymm5, %ymm6",
+  "vpunpckhdq (%rax), %xmm7, %xmm8", "vpunpckhqdq %ymm9, %ymm10, %ymm11",
+  "vpternlogd $0xca, %zmm11, %zmm12, %zmm13", "vpternlogd $0x96, 64(%rsp), %ymm14, %ymm31",
+  "vpternlogq $0xca, (%rsp){1to8}, %zmm11, %zmm12", "vpternlogd $0x96, 4(%rsp){1to8}, %ymm14, %ymm31",
+  "vpandd (%rax){1to16}, %zmm1, %zmm2", "vpandq 8(%rax){1to8}, %zmm1, %zmm2",
+  "vpandnd (%rax){1to8}, %ymm1, %ymm2", "vpandnq (%rax){1to4}, %ymm1, %ymm2",
+  "vpord (%rax){1to4}, %xmm1, %xmm2", "vporq (%rax){1to2}, %xmm1, %xmm2",
+  "vpxord (%rax){1to16}, %zmm1, %zmm2", "vpxorq (%rax){1to8}, %zmm1, %zmm2",
+  "vpaddd (%rax){1to16}, %zmm1, %zmm2", "vpaddq (%rax){1to8}, %zmm1, %zmm2",
+  "vprord $3, (%rax){1to16}, %zmm1", "vprorq $5, (%rax){1to4}, %ymm1",
+  "vpslld $2, (%rax){1to16}, %zmm1", "vpsrlq $4, (%rax){1to2}, %xmm1",
+  "vshufps $0x44, (%rax){1to16}, %zmm1, %zmm2",
+  "vpunpckldq (%rax){1to8}, %ymm1, %ymm2", "vpunpckhqdq (%rax){1to8}, %zmm1, %zmm2",
+  "vpermd (%rax){1to16}, %zmm1, %zmm2", "vpermq (%rax){1to4}, %ymm1, %ymm2",
+  "vpermi2d (%rax){1to16}, %zmm1, %zmm2", "vpermi2q (%rax){1to8}, %zmm1, %zmm2",
+  "vpshufb %zmm0, %zmm1, %zmm2", "vpshufb (%rax), %xmm3, %xmm4",
+  "vshufps $0x44, %zmm5, %zmm6, %zmm7", "vshufps $0xdd, 64(%rsp), %xmm8, %xmm9",
+  "vinserti64x4 $1, %ymm14, %zmm15, %zmm16", "vinserti64x4 $0, 32(%rsp), %zmm17, %zmm18",
+  "vmovups (%rsp), %zmm0", "vmovups %ymm1, 32(%rsp)", "vmovups %xmm2, %xmm3",
+  "vmovaps (%rsp), %zmm0", "vmovaps %ymm1, 32(%rsp)", "vmovaps %xmm2, %xmm3",
+  "vmovdqu8 (%rsp), %zmm0", "vmovdqu16 %ymm1, 32(%rsp)", "vmovdqu32 %xmm2, %xmm3",
+  "vmovdqu64 (%rsp), %zmm4", "vmovdqa32 (%rsp), %zmm0", "vmovdqa64 %ymm1, 32(%rsp)",
+  "vmovdqa32 %xmm2, %xmm3"
+]
+
+/-- info: [] -/
+#guard_msgs in
+#eval (maskable.flatMap fun s => [s ++ "{%k1}", s ++ "{%k7}{z}"]).filterM (fun s => (!·) <$> roundtrips s)
 
 -- Data words keep their symbolic value.
 run_meta do
@@ -199,5 +248,5 @@ run_meta do
 run_meta do
   for f in ← System.FilePath.readDir "Kraken/X64/Test/asm" do
     if f.path.extension == some "S" then
-      unless ← roundtrips (stripDirectives (← IO.FS.readFile f.path)) do
+      unless ← withCurrHeartbeats <| roundtrips (stripDirectives (← IO.FS.readFile f.path)) do
         throwError s!"{f.path} does not round-trip"
