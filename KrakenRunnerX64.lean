@@ -130,7 +130,9 @@ instance {w} : Gen (Operation w) := ⟨gen_ctors% Operation⟩
 instance {w} : Gen (AvxOperation w) := ⟨gen_ctors% AvxOperation⟩
 instance : Gen Instr := ⟨gen_ctors% Instr⟩
 
--- Loads a random 64-bit value into a register other than rsp, or sets up a string instruction.
+-- Emits one random setup snippet (4x per sequence in `genSequence`): string pointer, small `%rcx`,
+-- GPR, or vector register. Vector staging uses `[rsp - 64, rsp)` in `initStack`/`STACK_SECTION`'s
+-- 800-byte mapping (Linux's 128-byte SysV red zone; Windows x64 has none and would need `%rsp` moved).
 def genSeed (avx512 : Bool := false) : GenM String := do
   -- A pointer into the stack mapping, far enough from both ends for a short string, or a small count.
   match ← nextNat 4 with
@@ -142,7 +144,8 @@ def genSeed (avx512 : Bool := false) : GenM String := do
   let movabs := s!"movabsq ${← nextNat (2 ^ 64)}, {r}"
   if ← pick #[true, false] then return movabs
   if avx512 then
-    -- Seed all 512 bits of one of zmm0-31 via the stack with distinct 64-bit lanes.
+    -- Stage eight distinct random 64-bit lanes in `[rsp - 64, rsp)` via `r` and load into
+    -- `zmm0-31` (unlike SSE below, reusing one 64-bit value would miss cross-lane/upper-half bugs).
     let mut lines : Array String := #[movabs, s!"movq {r}, -64(%rsp)"]
     for off in #[56, 48, 40, 32, 24, 16, 8] do
       lines := lines.push s!"movabsq ${← nextNat (2 ^ 64)}, {r}"
