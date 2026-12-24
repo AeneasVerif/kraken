@@ -23,11 +23,12 @@ theorem Effects.All_storeAvx {s : MachineData} {addr : BitVec 64} {w : AvxWidth}
     (h : Mem.loadInt s.dmem addr w.bytes = some i)
     (hk : (ret { s with dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }).All post) :
     (s.storeAvx addr v ret checkAlign).All post := by
-  unfold MachineData.storeAvx
+  unfold MachineData.storeAvx MachineData.storeBytes Kraken.Effects.storeBytes
   split
   · cases checkAlign <;> simp_all
-  rw [Kraken.Effects.All_require_write_access]
-  simp only [h]
+  rw [Int.toBytes_length, Kraken.Effects.All_require_write_access]
+  rcases Option.map_eq_some_iff.mp h with ⟨bs, hbs, _⟩
+  simp only [hbs]
   exact hk
 
 theorem Effects.All_loadAvx {s : MachineData} {addr : BitVec 64} {w : AvxWidth} {i : Int}
@@ -36,11 +37,12 @@ theorem Effects.All_loadAvx {s : MachineData} {addr : BitVec 64} {w : AvxWidth} 
     (h : Mem.loadInt s.dmem addr w.bytes = some i)
     (hk : (ret (.ofInt _ i) s).All post) :
     (s.loadAvx addr w ret checkAlign).All post := by
-  unfold MachineData.loadAvx
+  unfold MachineData.loadAvx MachineData.loadBytes Kraken.Effects.loadBytes
   split
   · cases checkAlign <;> simp_all
   rw [Kraken.Effects.All_require_read_access]
-  simp only [h]
+  rcases Option.map_eq_some_iff.mp h with ⟨bs, hbs, rfl⟩
+  simp only [hbs]
   exact hk
 
 def step1 (e : Executable) (s : MachineState) (post : @Post MachineState) : Prop :=

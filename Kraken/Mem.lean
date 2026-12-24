@@ -25,7 +25,7 @@ instance : Repr DataMem where reprPrec _ _ := "<opaque memory>"
 def Mem.loadBytes {w} (m : Mem w) (a : BitVec w) (n : Nat) : Option (List UInt8) :=
   ((List.range n).map (fun i => m.get? (a + .ofNat _ i))).mapM id
 
-def Mem.loadInt {w} (m : Mem w) (a : BitVec w) (n : Nat) : Option Int :=
+@[expose] def Mem.loadInt {w} (m : Mem w) (a : BitVec w) (n : Nat) : Option Int :=
   (loadBytes m a n).map Int.ofBytes
 
 
@@ -37,7 +37,7 @@ def List.At {w} (bs : List UInt8) (a : BitVec w) : ExtHashMap (BitVec w) UInt8 :
 def Mem.storeBytes {w} (m : Mem w) (a : BitVec w) (bs : List UInt8) : Mem w :=
   m.union (bs.At a)
 
-def Mem.storeInt {w} (m : Mem w) (a : BitVec w) (n : Nat) (v : Int) : Mem w :=
+@[expose] def Mem.storeInt {w} (m : Mem w) (a : BitVec w) (n : Nat) (v : Int) : Mem w :=
   storeBytes m a (Int.toBytes n v)
 
 

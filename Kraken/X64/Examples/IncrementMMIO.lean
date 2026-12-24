@@ -102,21 +102,21 @@ def handleEffects (ds : IncrementerState) (es : Effects)
   | .require_read_access _ cont => handleEffects ds (cont ()) ok
   | .require_write_access _ cont => handleEffects ds (cont ()) ok
   | .require_exec_access _ cont => handleEffects ds (cont ()) ok
-  | .nonmem_load dmem addr 32 cont => do
+  | .nonmem_load dmem addr 4 cont => do
     let some r := Incrementer.Register.of_addr (UInt64.ofBitVec addr)
       | throw s!"nonmem_load at unmapped address {repr addr}"
     let some (reply, ds') := ds.read_step r
       | throw s!"Incrementer.read_step failed"
-    handleEffects ds' (cont (UInt32.toBitVec reply) dmem) ok
+    handleEffects ds' (cont reply.toBytes dmem) ok
   | .nonmem_load .. => .error s!"nonmem_load of width other than 4 bytes"
-  | .nonmem_store (bits := 32) dmem addr v cont =>
-    match Incrementer.Register.of_addr (UInt64.ofBitVec addr) with
-    | .some r => match ds.write_step r (UInt32.ofBitVec v) with
+  | .nonmem_store dmem addr bs cont =>
+    if bs.length != 4 then .error s!"nonmem_store of width other than 4 bytes"
+    else match Incrementer.Register.of_addr (UInt64.ofBitVec addr) with
+    | .some r => match ds.write_step r (UInt32.ofBytes bs) with
       | .some ds' =>
         handleEffects ds' (cont dmem) ok
       | .none => .error s!"Incrementer.write_step failed"
     | .none => .error s!"nonmem_store at unmapped address {repr addr}"
-  | .nonmem_store .. => .error s!"nonmem_store of width other than 4 bytes"
   | .nonmem_rmw .. => .error s!"the device has no atomic registers"
   | @Kraken.Effects.undefined _ _ t cont => handleEffects ds (cont (t.from_hash (hash ds))) ok
 

@@ -71,6 +71,9 @@ def corpus : List String := [
   "pdep (%rsp), %rax, %rbx", "pdep %ecx, %eax, %edx", "pext (%rsp), %rax, %rbx", "pext %ecx, %eax, %edx",
   -- flag control
   "cld", "std",
+  -- byte-swapping move
+  "movbew (%rsp), %ax", "movbew %ax, (%rsp)", "movbel (%rsp), %eax", "movbel %eax, (%rsp)",
+  "movbeq (%rsp), %rax", "movbeq %rax, (%rsp)", "movbe 3(%rsp), %rbx", "movbe %rbx, 3(%rsp)",
   -- sign extension of rax / rdx:rax
   "cbw", "cwde", "cdqe", "cwd", "cdq", "cqo",
   -- control flow

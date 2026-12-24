@@ -564,10 +564,11 @@ private def ensureWidthDetermined (w? : Option Width) (ops : Array (TSyntax `x64
 -- ============================================================================
 
 /-- Delaborate a binary `Operation` constructor (`add`, `mov`, `xor`, ...) at `(aw, w?)`. -/
-private def delabBinOp (stem : String) (aw : Width) (w? : Option Width) : X64DelabM (TSyntax `x64_instr) := do
+private def delabBinOp (stem : String) (aw : Width) (w? : Option Width) (srcIsRm : Bool := false) :
+    X64DelabM (TSyntax `x64_instr) := do
   let op := mkSuffixed `x64_bin_op stem (widthSuffix w?)
   let dst ← withNaryArg 1 (delabRegOrMemOperand aw)
-  let src ← withNaryArg 2 (delabOperand aw)
+  let src ← withNaryArg 2 (if srcIsRm then delabRegOrMemOperand aw else delabOperand aw)
   ensureWidthDetermined w? #[src, dst]
   `(x64_instr| $op:x64_bin_op $src:x64_operand, $dst:x64_operand)
 
@@ -665,7 +666,8 @@ private def delabOperation (aw : Width) (w? : Option Width) : X64DelabM (TSyntax
   | Operation.adc  _ _ _ => delabBinOp "adc"  aw w?
   | Operation.sub  _ _ _ => delabBinOp "sub"  aw w?
   | Operation.sbb  _ _ _ => delabBinOp "sbb"  aw w?
-  | Operation.mov  _ _ _ => delabBinOp "mov"  aw w?
+  | Operation.mov   _ _ _ => delabBinOp "mov"   aw w?
+  | Operation.movbe _ _ _ => delabBinOp "movbe" aw w? (srcIsRm := true)
   | Operation.xor  _ _ _ => delabBinOp "xor"  aw w?
   | Operation.and  _ _ _ => delabBinOp "and"  aw w?
   | Operation.or   _ _ _ => delabBinOp "or"   aw w?

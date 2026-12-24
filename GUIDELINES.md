@@ -62,6 +62,11 @@
   are meant to make it easy to express the semantics, and to make it close to
   the way the SDM states those semantics. Do not hesitate to improve e.g.
   SIMD.lean if easy.
+- **Don't add tests to SemanticsTest.lean, if possible.** The
+  `SemanticsTests.lean` file is for things that cannot be easily tested at
+  runtime (such as reading across the end of a page into unmapped memory).
+  Everything else that can be tested at runtime should be in an individual .S
+  file.
 
 ## Definitions, theorems, and proofs
 
