@@ -2,10 +2,13 @@ name: KrakenASL
 
 # Validation of Kraken's AArch64 semantics against Arm's ASL
 # (`bugfinders/KrakenASL/README.md`): the proofs, their axioms, and the differential tests.
-# Fixed seeds, so a run is reproducible. A bug finder, not part of Kraken's checked core: it runs
-# nightly on main (and on demand), not on every push, and on pull requests only when they change
-# KrakenASL itself. A failing nightly run opens (or updates) one issue labelled
-# `kraken-asl-nightly`; the next passing run closes it.
+# A bug finder, not part of Kraken's checked core: it runs nightly on main (and on demand), not on
+# every push, and on pull requests only when they change KrakenASL itself. The randomized tests run
+# with seeds 1 to 3 everywhere, so a pull request's result is reproducible; the nightly and
+# on-demand runs also run them with a seed derived from the date, so that over time they draw
+# instructions seeds 1 to 3 never do. A failing nightly run opens (or updates) one issue labelled
+# `kraken-asl-nightly`; the next passing run closes it, unless only the date's seed failed (then a
+# person closes it, after rerunning that seed).
 
 on:
   schedule:
@@ -24,6 +27,9 @@ jobs:
   krakenasl:
     name: KrakenASL (Arm's ASL; proofs and differential tests)
     runs-on: ubuntu-latest
+    outputs:
+      seed: ${{ steps.seed.outputs.seed }}
+      dated: ${{ steps.dated.outcome }}
     # Fail a step on any failing command, including inside a pipeline.
     defaults:
       run:
@@ -148,6 +154,24 @@ jobs:
           python3 bugfinders/KrakenASL/translate/hw-session.py kvm --out /tmp/kvm-tcg.tar.gz \
             --vmm "python3 bugfinders/KrakenASL/translate/kvm/qemu-vmm.py qemu-system-aarch64"
           python3 bugfinders/KrakenASL/translate/hw-session.py judge /tmp/kvm-tcg.tar.gz
+      # Nightly and on demand: the same randomized tests with the date's seed (UTC, `YYYYMMDD`).
+      - name: Seed from the date
+        id: seed
+        if: github.event_name != 'pull_request'
+        run: echo "seed=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+      - name: The randomized tests with the date's seed
+        id: dated
+        if: github.event_name != 'pull_request'
+        env:
+          SEED: ${{ steps.seed.outputs.seed }}
+        run: |
+          set -u
+          echo "seed $SEED; to rerun locally, replace the seed 1 in the commands of bugfinders/KrakenASL/README.md, Testing, by $SEED"
+          opam exec -- python3 bugfinders/KrakenASL/translate/difftest.py --seed "$SEED" --per-class 5
+          opam exec -- python3 bugfinders/KrakenASL/translate/difftest.py --seed "$SEED" --per-class 5 --step
+          python3 bugfinders/KrakenASL/translate/check-encodings.py --seed "$SEED" --count 4000
+          lake exe kraken_asl_diff "$SEED" 2000
+          python3 bugfinders/KrakenASL/translate/hw-diff.py --qemu --seed "$SEED" --count 800 --min-per-class 4
 
   # Nightly only: report a failure in one issue, and close it when a later run passes.
   report:
@@ -162,17 +186,25 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       LABEL: kraken-asl-nightly
+      SEED_LABEL: kraken-asl-seed
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - name: Open or update the issue on failure, close it on success
         shell: bash
         env:
           RESULT: ${{ needs.krakenasl.result }}
+          SEED: ${{ needs.krakenasl.outputs.seed }}
+          DATED: ${{ needs.krakenasl.outputs.dated }}
         run: |
           open=$(gh issue list --label "$LABEL" --state open --json number --jq '.[0].number // empty')
           if [[ $RESULT == success ]]; then
             if [[ -n $open ]]; then
-              gh issue close "$open" --comment "Passing again at ${GITHUB_SHA::9}: $RUN_URL"
+              # A failure that only another day's seed found is not fixed by today's passing.
+              if gh issue view "$open" --json labels --jq '.labels[].name' | awk -v l="$SEED_LABEL" '$0 == l {f = 1} END {exit !f}'; then
+                gh issue comment "$open" --body "Passing at ${GITHUB_SHA::9} with seed $SEED: $RUN_URL. This issue came from another day's seed: rerun that seed before closing it."
+              else
+                gh issue close "$open" --comment "Passing again at ${GITHUB_SHA::9}: $RUN_URL"
+              fi
             fi
             exit 0
           fi
@@ -185,13 +217,24 @@ jobs:
           else
             since="(no passing nightly run recorded)"
           fi
-          body=$(printf '%s\n\n%s\n\n%s\n' \
+          if [[ $DATED == failure ]]; then
+            # Everything with seeds 1 to 3 passed: the date's seed drew something new, whatever the commits.
+            what="Only the randomized tests with today's seed, $SEED, failed (seeds 1 to 3 passed), so the cause may be older than these commits. To rerun: the commands in bugfinders/KrakenASL/README.md, Testing, with $SEED in place of 1."
+          else
+            what="A check with seeds 1 to 3 failed, so the randomized tests with the date's seed did not run."
+          fi
+          body=$(printf '%s\n\n%s\n\n%s\n\n%s\n' \
             "KrakenASL's nightly run failed on main at ${GITHUB_SHA::9}: $RUN_URL" \
+            "$what" \
             "Commits since the last passing nightly run: $since" \
             "See bugfinders/KrakenASL/README.md (\"Building\", \"Testing\") to reproduce the failure locally.")
+          gh label create "$LABEL" --color B60205 --description "KrakenASL nightly run failed" 2>/dev/null || true
+          gh label create "$SEED_LABEL" --color FBCA04 --description "Found only with a date-derived seed" 2>/dev/null || true
           if [[ -n $open ]]; then
             gh issue comment "$open" --body "$body"
           else
-            gh label create "$LABEL" --color B60205 --description "KrakenASL nightly run failed" 2>/dev/null || true
-            gh issue create --title "KrakenASL nightly run failing" --label "$LABEL" --body "$body"
+            open=$(gh issue create --title "KrakenASL nightly run failing" --label "$LABEL" --body "$body" | awk -F/ '{print $NF}')
+          fi
+          if [[ $DATED == failure ]]; then
+            gh issue edit "$open" --add-label "$SEED_LABEL"
           fi

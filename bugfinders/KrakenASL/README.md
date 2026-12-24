@@ -19,14 +19,15 @@ generates `Generated/`, which the proofs are checked against.
 > What that means for trusting it: Lean's kernel checks every proof of the theorems stated in
 > `Statement.lean`, the build checks that they depend on Lean's standard axioms only (no `sorry`,
 > `native_decide` or new axiom; `Axioms.lean`), and `lake comparator` checks the headline against
-> `bugfinders/KrakenASLChallenge.lean` (below), so the proofs need no review. What they prove is
-> only as good as the parts that are trusted and machine-written (`TRUST.md`): the statement
-> (`Statement.lean`), the encoder (`Encode.lean`, `Encodable.lean`), the environment and the step
-> glue (`Asl/Env.lean`, `Step.lean`), the translator (`translate/ocaml/lower.ml`,
-> `Asl/Runtime.lean`, and the replacement and interface ASL in `translate/asl/`), and the scope
-> (`Instr.inScope`, with its complement listed in `Scope.lean`; the theorems say nothing outside
-> it). A passing run means "no disagreement found" for the instructions in scope, not that Kraken's
-> AArch64 semantics are correct.
+> `bugfinders/KrakenASLChallenge.lean` (below), so the proofs need no review (what a reviewer of a
+> KrakenASL diff should read instead: `CONTRIBUTING.md`, "Reviewing a pull request that touches
+> KrakenASL"). What they prove is only as good as the parts that are trusted and machine-written
+> (`TRUST.md`): the statement (`Statement.lean`), the encoder (`Encode.lean`, `Encodable.lean`),
+> the environment and the step glue (`Asl/Env.lean`, `Step.lean`), the translator
+> (`translate/ocaml/lower.ml`, `Asl/Runtime.lean`, and the replacement and interface ASL in
+> `translate/asl/`), and the scope (`Instr.inScope`, with its complement listed in `Scope.lean`;
+> the theorems say nothing outside it). A passing run means "no disagreement found" for the
+> instructions in scope, not that Kraken's AArch64 semantics are correct.
 
 - `Statement.lean`: what is proved, in one file; start with its header. Read with `TRUST.md` (what
   is hand-written rather than translated, and the trusted base), `GAPS.md` (what the statement
@@ -44,8 +45,8 @@ generates `Generated/`, which the proofs are checked against.
   axioms (`propext`, `Classical.choice`, `Quot.sound`).
 - `bugfinders/KrakenASLChallenge.lean` and `bugfinders/KrakenASL/comparator.json`: the headline
   stated apart from its proof, for `lake comparator` (below, "Checking the headline independently").
-- `CONTRIBUTING.md`: how to check a Kraken change that adds an instruction, and how to connect a
-  new instruction to the spec and prove it.
+- `CONTRIBUTING.md`: how to review a pull request that touches KrakenASL, how to check a Kraken
+  change that adds an instruction, and how to connect a new instruction to the spec and prove it.
 - `ASL_FINDINGS.md`: what was found, in Kraken, in Arm's release and in the tools.
 
 ## What is claimed
@@ -203,10 +204,15 @@ python3 bugfinders/KrakenASL/translate/negative-controls.py            # each as
 
 CI runs these (but the negative controls), with several seeds, and the rest of the evidence below
 (`.github/workflows/kraken_asl.yml`): nightly on main and on demand, and on pull requests that
-change KrakenASL. A failing nightly run opens or updates one issue labelled `kraken-asl-nightly`,
-and the next passing run closes it. CI keeps Arm's three pinned tarballs between runs
-(`actions/cache`, keyed on `translate/prepare.py`, which pins them), as copies internal to CI that
-are never redistributed; `prepare.py` checks their SHA-256 on every run, cached or downloaded.
+change KrakenASL. The nightly and on-demand runs also run the four randomized tests with a seed
+derived from the date (UTC, `YYYYMMDD`, printed in the log), so that over time they draw
+instructions seeds 1 to 3 never do; to rerun one, put that seed in place of 1 above. A failing
+nightly run opens or updates one issue labelled `kraken-asl-nightly`, and the next passing run
+closes it, unless only the date's seed failed: then the issue is also labelled `kraken-asl-seed`,
+and a person closes it after rerunning that seed (a later day's seed passing does not show the
+failure is gone). CI keeps Arm's three pinned tarballs between runs (`actions/cache`, keyed on
+`translate/prepare.py`, which pins them), as copies internal to CI that are never redistributed;
+`prepare.py` checks their SHA-256 on every run, cached or downloaded.
 
 The evidence besides the proofs:
 

@@ -120,6 +120,7 @@ python3 bugfinders/KrakenASL/translate/check-encodings.py --seed 7 --count 4000 
 ```
 
 If a seed does not draw the new form, try others: seeds 1 to 3, the ones CI uses, may not.
+The nightly run uses a different seed each day for the same reason.
 
 ### 3. Did the checks change?
 
