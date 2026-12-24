@@ -348,9 +348,11 @@ invariants!). -/
   -- Table-aligned `lk_env_add_const` / `lk_env_erase` for temp `axInfo`:
   (∀ {envRaw ciPtr H ext R ci envData F m},
     rt ≠ 0#64 → sfSafeEnvInv (H, ext) envRaw envData → v2EnvRecArityOk (H, ext) envData →
+    (∀ rv, ci = .recInfo rv →
+      rv.numParams + rv.numMotives + rv.numMinors + rv.numIndices < 2 ^ 64) →
     LiveCInfoIn H ciPtr ci → HeapReach H (rcSupp R) ciPtr →
     v2HeapInv H (bagAdd envData.bag R) →
-    LkExtFramed ext (envData.mem (H, ext) envRaw ⋆ F) →
+    v2EnvExtSplit ext envRaw envData F →
     (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ envData.mem (H, ext) envRaw ⋆ F) m →
     V2IndObsEnvTableAligned m envData lkenv →
     v2Call1 Γc "lk_env_add_const" [i64, i64, i64, i64] i32 (rt, pool, envRaw, ciPtr, ())
@@ -1112,7 +1114,7 @@ private theorem wit_false_stage3ClosedCallees_inhabited (okInd : List Nat → Pr
     fun _ _ hp => by
       rcases hp with ⟨iv, _, _, _, _, _, _, _, _, hfind, _⟩
       exact False.elim (hNoIndTmp _ iv hfind),
-    fun _ _ _ _ _ _ _ _ _ => witTop_call1,
+    fun _ _ _ _ _ _ _ _ _ _ => witTop_call1,
     fun _ _ _ _ _ _ _ _ _ => witTop_call1,
     fun _ _ _ => trivial, fun _ hc => (nomatch hc), ?_⟩
   intro vCtors hmap
@@ -1137,7 +1139,7 @@ private theorem wit_false_pass5Callees_inhabited :
     witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _,
     witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _,
     witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _,
-    fun _ _ _ _ _ _ _ _ _ => witTop_call1⟩,
+    fun _ _ _ _ _ _ _ _ _ _ => witTop_call1⟩,
    witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _,
    witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _,
    witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _,

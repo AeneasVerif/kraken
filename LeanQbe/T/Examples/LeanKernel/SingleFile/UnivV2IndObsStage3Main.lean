@@ -1477,9 +1477,9 @@ theorem v2Obs_checkCtors_walk {Frame : Type} {InBound : Nat → Prop} {budSub : 
         have hAciR6 : HeapReach H6 (rcSupp RnonEnv6) aci := TwoZoneReach.root (by
           simp only [RnonEnv6, rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right haci0]
           simp only [bagSingle, ↓reduceIte]; omega)
-        have hFr6Add : LkExtFramed ext1 (envData.mem (H6, ext1) envRaw ⋆ Fadd6) :=
-          fun q c hq mx hmx => hPre6.2.2.2.2.2.2.2.2.2.2.1 q c hq mx (by
-            unfold v2IndTcSliceMem; dsimp only [Fadd6] at hmx; fperm hmx)
+        have hSp6Add : v2EnvExtSplit ext1 envRaw envData Fadd6 :=
+          v2EnvExtSplit_mono (v2EnvExtSplit_of_framedSplit (H := H6) hPre6.2.2.2.2.2.2.2.2.2.1)
+            fun _ hq mx hmx => hq mx (by dsimp only [Fadd6] at hmx; fperm hmx)
         have hm6Add : (LkTwoZoneExtInv rt H6 LkPersistMap.empty ext1 ⋆
             envData.mem (H6, ext1) envRaw ⋆ Fadd6) m6 := by
           have hm := hPre6.2.2.2.2.2.2.2.2.2.2.2
@@ -1491,8 +1491,8 @@ theorem v2Obs_checkCtors_walk {Frame : Type} {InBound : Nat → Prop} {budSub : 
             have hm := hPre6.2.2.2.2.2.2.2.2.2.2.2
             unfold v2IndTcSliceMem v2IndTcOuterMem at hm; fperm hm, ?_⟩⟩
         dsimp only
-        refine v2Call1_mono (hAddAl hPre6.1 hPre6.2.2.2.1 hPre6.2.2.2.2.2.1 (haci haci0)
-            hAciR6 hInv6S hFr6Add hm6Add hAl6)
+        refine v2Call1_mono (hAddAl hPre6.1 hPre6.2.2.2.1 hPre6.2.2.2.2.2.1
+            (fun _ h => by cases h) (haci haci0) hAciR6 hInv6S hSp6Add hm6Add hAl6)
           fun arc m7 ⟨H7, ext7, envData7, hSub67, hExtKeep7, hExtNew7, hEnv7, hAr7, hInv7,
             hFr7, hm7, hAl7Of⟩ => ?_
         have hInv7D : v2HeapInv H7 (rcAdd1 (bagAdd td1.bag (bagAdd envData7.bag Rkeep)) aci) := by
