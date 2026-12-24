@@ -30,7 +30,7 @@ stack under [`LeanQbe/T/Examples/Quartz/Bao1x/`](README.md) and
     `QuartzWordCerts.baochip1xModWordPkg_sound`): `qBaochip1xSiliconWrap.stepFn → origProb.outs[*].1`,
   - Right half (`VerilogSpanNative.verilogSpanCheckProc` +
     `ElabAigNative.{elabAigCheckProc,elabToMiterCheckProc}`): `VSP1` contiguous byte-span
-    partitioning of SHA-256-pinned `vex-redacted-clean.v` and `ELAG` structural consistency
+    partitioning of SHA-256-pinned `vex-labeled-redacted-clean.v` and `ELAG` structural consistency
     (`ByteSpanNetlistSat`), plus `w : ElabAigWire` → concrete `siliconStepOfElabWire` →
     `origProb.outs[*].2` (because `VSP1` does not parse Verilog cell semantics, the Lean netlist
     elaborator remains in the TCB for `nlBs → w`),
@@ -52,8 +52,9 @@ stack under [`LeanQbe/T/Examples/Quartz/Bao1x/`](README.md) and
     custom axioms, and no external CLI binaries.
 
 Core Tier-0 Lean modules (`Arch/`, `Verify/`, `Netlist/`) and default Tier-1 CI targets
-(`Bao1xNetlistCore`, `Bao1xNetlist`) compile with no dependency on `vex-redacted-clean.v`. The
-opt-in `Bao1xLiveWholeChip` target reads `vex-redacted-clean.v` via `BAOCHIP_NETLIST_DIR` (fallback
+(`Bao1xNetlistCore`, `Bao1xNetlist`) compile with no dependency on
+`vex-labeled-redacted-clean.v`. The opt-in `Bao1xLiveWholeChip` target reads
+`vex-labeled-redacted-clean.v` via `BAOCHIP_NETLIST_DIR` (fallback
 `/tmp/bao1x_netlist`, fetched with `Netlist/fetch_netlist.sh`).
 
 ---
@@ -66,11 +67,11 @@ opt-in `Bao1xLiveWholeChip` target reads `vex-redacted-clean.v` via `BAOCHIP_NET
 | **Tier-0 Master Bridge** | `baochip1xSiliconCorrectness_of_zero_gap_posts` (`0` `FrontEndLowering`, `<= std3`, `0` ISA/Attest imports) | `Cec/Netlist/SiliconMiterBridge.lean`, `Netlist/SiliconMiterBao1x.lean` |
 | **Closed Ground Theorem** | `Live.baochip1x_silicon_verified` / `Live.silicon_correctness` (`<= std3` + `112` positive `_native_obs`, checked `>= 110`, `8` x86-64 images) | `Netlist/ZeroGapCore.lean`, `tier1/Bao1xNetlist/{WholeAttest,ZeroGapBridge,LiveWholeChip}.lean` |
 | **Left Half (`Quartz → origCec2`)** | `62`-module `98,160`-op `baochip1xModWordPkg` (`1.73 MiB` `W2AG` v1, `100` call frames, `21.7 MB` `MWW1`, `135,203` folded Gold gates; `24`-fn `NativeWordAig`) | `Netlist/QuartzWordCerts.lean`, `WordAigNative/{ModSound,ModEmit}.lean`, `NativeWordAig` |
-| **Right Half (`ElabAigWire → origCec2` + `VSP1`)** | `VSP1` (`9.3 MB`) byte-span partition + `ELAG` consistency (`ByteSpanNetlistSat` on `vex-redacted-clean.v`) + `ELAG` (`11,548` FF) + `EMAP` (`91,934` silicon gates); Lean netlist elaborator remains in TCB | `VerilogSpanNative/{Cert,SiliconEmit}`, `ElabAigNative/{Cert,Emit}`, `NativeVerilogSpan`, `NativeElabAig` |
+| **Right Half (`ElabAigWire → origCec2` + `VSP1`)** | `VSP1` byte-span partition + `ELAG` consistency (`ByteSpanNetlistSat` on `vex-labeled-redacted-clean.v`, `9,602,800` B) + `ELAG` (`11,548` FF) + `EMAP` (`91,934` silicon gates); Lean netlist elaborator remains in TCB | `VerilogSpanNative/{Cert,SiliconEmit}`, `ElabAigNative/{Cert,Emit}`, `NativeVerilogSpan`, `NativeElabAig` |
 | **Full Miter & `MulStage1`** | `48/48` `trimWitnessProc` + `13,867/13,867` `maskCoverProc` + `2/2` `aigCutSubstCheckProc` + `1/1` `mulCutLinkCheckProc` (`MCL1`) + `48` `cecProc` + `4` `shippedAriscaProc` + `6` mutants (`rc = 10`) | `NativeShardCover`, `NativeMulCut`, `Tier1.Host.{CecX64,AriscaWasmX64}` |
 | **In-Kernel `12`-Wrapper Audit** | `12 / 12` composite wrappers parsed & proved against `RawNetlistReactiveRound` + SHA-256 pinned | `tier1/Bao1xNetlist/WrapperAudit.lean` (`compositeWrappersRawReactive_verified`) |
 | **Kernel-Checked Bijective `RMap`** | `Live.bijective_rmap_11548 : BijectiveRMap 11548 Live.rmap` (`<= std3`, `0` `_native_obs`) | `Cec/Netlist/RMapBijectivity.lean` (`PackedPerm16k.bijectiveRMap_of_checkedPerm`) |
-| **Verified x86-64 SHA-256 Root** | `vex-redacted-clean.v` + `tsmc_seq_wrappers*.v` + `StdCells51.lean` wired into `SiliconArtifactRoot` | `tier1/Bao1xNetlist/{Sha256Attest,LiveWholeChip}.lean` (`NativeHmacHkdf`) |
+| **Verified x86-64 SHA-256 Root** | `vex-labeled-redacted-clean.v` + `tsmc_seq_wrappers*.v` + `StdCells51.lean` wired into `SiliconArtifactRoot` | `tier1/Bao1xNetlist/{Sha256Attest,LiveWholeChip}.lean` (`NativeHmacHkdf`) |
 | **`11,548`-FF RV32 ISA Refinement** | `(siliconStep ⊗ ChipRams18) → Rv32Trace` + `11` 2-trace & datasheet theorems + `Live.silicon_runs_{addMul32,sumArray32}` | `Verify/Invariants/Baochip1xRefinesRv32.lean`, `Verify/SiliconDatasheetTheorems.lean`, `tier1/Bao1xNetlist/LiveWholeChip.lean` |
 | **Auditable Cell-Library TCB** | `~1,000` LOC Lean + `203` LOC Verilog (`6` pinned SHA-256 digests, `13` `CellLibAudit` + `12` in-kernel `WrapperAudit` proofs) | `Netlist/{StdCells51,StdCellsSeq,CellLibAudit}.lean`, `tier1/Bao1xNetlist/WrapperAudit.lean`, `Netlist/Cells/tsmc_seq_wrappers*.v` |
 
@@ -129,10 +130,10 @@ four files in order:
 
 | Artifact | Location | SHA-256 Digest |
 | :--- | :--- | :--- |
-| `vex-redacted-clean.v` | External (`$BAOCHIP_NETLIST_DIR/vex-redacted-clean.v`, fetched via `Netlist/fetch_netlist.sh`) | `b04ba39c68267ed62adac10115cab848eff5302e3b9e0e75ba7295a0416c801b` |
+| `vex-labeled-redacted-clean.v` | External ([`baochip/vex-sim` @ `5ade4340`](https://github.com/baochip/vex-sim/blob/5ade4340797969f90fcc6d2211759b597eab243e/lib/netlist/vex-labeled-redacted-clean.v), `9,602,800` bytes; fetched via `Netlist/fetch_netlist.sh`) | `384a1f42a40e08994ca3a5c47ac3af6f61cb2f9c9204d11f68ba90de3049ba5b` |
 | `tsmc_seq_wrappers.v` | `LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Cells/tsmc_seq_wrappers.v` | `7c61b69aec448544e062cc0621c55b6819072ec5312855985d6e69a7ce08e157` |
 | `tsmc_seq_wrappers_vendor_sync.v` | `LeanQbe/T/Examples/Quartz/Bao1x/Netlist/Cells/tsmc_seq_wrappers_vendor_sync.v` | `3d3c02931891ef1fc501455935ad40f2ab39cf51d2c5ba00d06c63f6deb93e8f` |
-| `StdCells51.lean` | `LeanQbe/T/Examples/Quartz/Bao1x/Netlist/StdCells51.lean` | `4f045c0b248b0d25a97ffb84368dc636d9ff6020e1e67cc30670e644b733c163` |
+| `StdCells51.lean` | `LeanQbe/T/Examples/Quartz/Bao1x/Netlist/StdCells51.lean` | `2a1fc4237627827afe9dd08ad2448923d74e4355e2b4976b49ff6026116fd3b4` |
 | `stdcells_rtl.v` | External vendor reference (`stdcells_rtl.v`, pinned by digest only) | `652d02b7e98376548dd9667f84f8e8db67ab172d66d1fbc15d7187b990458531` |
 | `mbdff.v` | External vendor reference (`mbdff.v`, pinned by digest only) | `a112c50daf1200892447ef9d132be9ebb1ec6acab0b13642d13575e97b4c4cff` |
 
@@ -166,14 +167,14 @@ Recorded in [`Verify/AuditCaveats.lean`](Verify/AuditCaveats.lean) (`canonicalAu
     `SiliconDatasheetTheorems`, `SramModel`, `AuditCaveats`, `QuartzSimp`, `Specs/` (`14`),
     `Invariants/` (`12`), `KrakenRefines/` (`26` direct + `7` `MMode/`), `EndToEnd/` (`33`), and
     `Boot0/` (`89`).
-  - `Netlist/` (`14` `.lean` files, `7,442` LOC): `StdCells51`, `StdCellsSeq`, `CellLibAudit`,
+  - `Netlist/` (`14` `.lean` files, `7,475` LOC): `StdCells51`, `StdCellsSeq`, `CellLibAudit`,
     `WholeChipAlign`, `CecCore`, `AriscaBridge`, `Layer4Core`, `ZeroGapCore`, `SiliconMiterBao1x`,
     `QuartzWordCerts` (`5` files), `Cells/tsmc_seq_wrappers*.v`, `fetch_netlist.sh`.
 - **Tier-1 JIT-Attested (`tier1/Bao1xNetlist/`, `9` `.lean` files, `5,674` LOC, `tier1/lakefile.toml`):**
   - Default CI libs (`Bao1xNetlistCore`, `Bao1xNetlist`): `JitCecCore`, `AriscaMulBridge`,
     `Sha256Attest`, `WrapperAudit`, `WholeAttest`, `ZeroGapBridge`, `Layer4ComposeTest`.
   - Opt-in targets: `Bao1xSyntheticCec` (`SyntheticCec.lean`) and `Bao1xLiveWholeChip`
-    (`LiveWholeChip.lean`, requires external `vex-redacted-clean.v`).
+    (`LiveWholeChip.lean`, requires external `vex-labeled-redacted-clean.v`).
 
 ---
 
@@ -187,14 +188,14 @@ lake env .lake/build/bin/audit_axioms scripts/headlines.d/bao1x.txt
 # 2. Build netlist-free Tier-1 CI targets
 (cd tier1 && lake build Bao1xNetlistCore Bao1xNetlist)
 
-# 3. Fetch pinned vex-redacted-clean.v and build LiveWholeChip (x86-64)
-BAOCHIP_NETLIST_SRC=/path/to/vex-redacted-clean.v \
-  LeanQbe/T/Examples/Quartz/Bao1x/Netlist/fetch_netlist.sh /tmp/bao1x_netlist
+# 3. Fetch pinned public vex-labeled-redacted-clean.v and build LiveWholeChip (x86-64)
+LeanQbe/T/Examples/Quartz/Bao1x/Netlist/fetch_netlist.sh /tmp/bao1x_netlist
 (cd tier1 && BAOCHIP_NETLIST_DIR=/tmp/bao1x_netlist lake build Bao1xLiveWholeChip)
 ```
 
 A successful build of `Bao1xLiveWholeChip` checks that:
-1. `vex-redacted-clean.v` (`b04ba39c...`), `Cells/tsmc_seq_wrappers*.v`, and `StdCells51.lean`
+1. `vex-labeled-redacted-clean.v` (`384a1f42...`), `Cells/tsmc_seq_wrappers*.v`, and
+   `StdCells51.lean`
    match their pinned SHA-256 digests via verified x86-64 `sha256HashProc`,
 2. `Live.bijective_rmap_11548` holds in Lean's kernel (`<= std3`, `0` `_native_obs`),
 3. `MWW1`, `VSP1`, `ELAG`, `EMAP`, `48` `trimWitnessProc`, `1` `maskCoverProc`, `2`

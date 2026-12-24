@@ -32,7 +32,7 @@ typechecking under default `maxHeartbeats` and default `maxRecDepth`:
    Converts any kernel-checked `h : checkPermBijective n fwd inv = true` directly into a concrete
    `Quartz.Backend.TraceEquiv.BijectiveRMap n (permFn h)`.
 4. **`RMap` Bridge (`rmapToCheckedPerm`, `rmapToCheckedSignedPerm`):**
-   Converts any live `Cec.Seq.RMap` (e.g. from `vex-redacted-clean.v`) into checked
+   Converts any live `Cec.Seq.RMap` (e.g. from `vex-labeled-redacted-clean.v`) into checked
    `(fwd, inv : PackedPerm16k)` ready to mint a kernel-verified `BijectiveRMap` theorem.
 5. **Live `n = 11,548` Kernel Benchmark (`bench_11548_checked`, `bench_11548_bijective`):**
    Verifies a non-trivial `11,548`-element affine permutation `(i * 7 + 13) % 11548` directly in

@@ -113,10 +113,7 @@ theorem vecMix_fastInterp_eq_spec {V : FastInterp.Verified6}
     simpa using he
   have h3 : FastInterp.runFastInterpPacked V V.pack64 bs1 bs2 bs1.size (hPre.symm ▸ trivial) hFit =
       (1, ⟨(vecMixBytes bs1.data.toList bs2.data.toList).toArray⟩) := by
-    change FastInterp.runFastInterpPackedWith V V.pack64 bs1 bs2 bs1.size (hPre.symm ▸ trivial) hFit
-        (fun rc mem' => (rc, FastInterp.extractOut bs1.size bs2.size bs1.size mem')) = _
-    rw [FastInterp.runFastInterpPackedWith_eq
-      V V.pack64 bs1 bs2 bs1.size (hPre.symm ▸ trivial) hFit]
+    rw [FastInterp.runFastInterpPacked_eq V V.pack64 bs1 bs2 bs1.size (hPre.symm ▸ trivial) hFit]
     exact h1
   exact ⟨h1, h3⟩
 
@@ -148,9 +145,7 @@ theorem vecArx_fastInterp_eq_spec {V : FastInterp.Verified6}
     simpa using he
   have h3 : FastInterp.runFastInterpPacked V V.pack64 bs1 bs2 16 (hPre.symm ▸ trivial) hFit =
       (1, ⟨(vecArxBridgeBytes bs1.data.toList bs2.data.toList).toArray⟩) := by
-    change FastInterp.runFastInterpPackedWith V V.pack64 bs1 bs2 16 (hPre.symm ▸ trivial) hFit
-        (fun rc mem' => (rc, FastInterp.extractOut bs1.size bs2.size 16 mem')) = _
-    rw [FastInterp.runFastInterpPackedWith_eq V V.pack64 bs1 bs2 16 (hPre.symm ▸ trivial) hFit]
+    rw [FastInterp.runFastInterpPacked_eq V V.pack64 bs1 bs2 16 (hPre.symm ▸ trivial) hFit]
     exact h1
   exact ⟨h1, h3⟩
 
