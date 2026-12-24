@@ -629,7 +629,10 @@ public theorem pwq_l0_checker_rashomon_archimedean_of_post.{u} (outLen : Nat)
       cws.getD 2 0#64 = tolBit ∧ cws.getD 3 0#64 = flagsBit ∧
       cws.getD 4 0#64 = kBit ∧ cws.getD 5 0#64 = dminBit ∧
       cws.getD 6 0#64 = nCompsBit ∧ cws.getD 7 0#64 = nEventsBit ∧
-      1 ≤ poolLen ∧ poolLen ≤ poolM ∧
+      ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 4 0#64 = 0#64 ∧
+      ows.getD 6 0#64 = BitVec.ofNat 64 poolLen ∧ ows.getD 7 0#64 = BitVec.ofNat 64 poolM ∧
+      pHiWs.length = poolM ∧ pBetaWs.length = poolM * P.p ∧
+      1 ≤ poolLen ∧ poolLen ≤ poolM ∧ PoolWordsFinite P.p poolLen pHiWs pBetaWs ∧
       let lam0 : RVec P.p := fun j => f64ValRat (cws.getD (pwc1HdrWords + j.val) 0#64)
       let compId : Fin P.p → Nat := fun j =>
         if pwq1HasCompDist flagsBit then
@@ -660,13 +663,14 @@ public theorem pwq_l0_checker_rashomon_archimedean_of_post.{u} (outLen : Nat)
             pwqL0ObjR P ch lam0 (fun j => ofRat (pool.beta a j)) - pwqL0ObjR P ch lam0 β' ≤
               ofRat (f64ValRat tolBit)) := by
   obtain ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
-    poolLen, houts, hows, hpHi, hpBeta, _, _, _, _, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
-    _, _, _, _, _, _, _, _, _, _, _, _, hpl1, hplM, _, _, hValid, _, hArch⟩ :=
+    poolLen, houts, hows, hpHi, hpBeta, hpHiL, hpBetaL, _, _, hTolW, hFlagsW, hKW, hDmW, hNcW,
+    hNeW, _, _, _, howL, how0, how4, _, _, _, _, how6, how7, hpl1, hplM, hPFin, _, hValid, _,
+    hArch⟩ :=
     (bwenPwqL0CheckerPost_to_arch.{u} hpost).2 hrc hi pws cws D poolM hpBytes hdecP hcBytes
       hpoolM houtFit
   exact ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
     poolLen, houts, hows, hpHi, hpBeta, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
-    hpl1, hplM, hValid, hArch⟩
+    howL, how0, how4, how6, how7, hpHiL, hpBetaL, hpl1, hplM, hPFin, hValid, hArch⟩
 
 /-- **Master Theorem 5 — Universal `[ArchimedeanField R]` (`ℝ^p`) Global Optimality (`M = 1`)
 directly on `PwqProbData` (ZERO `hlo`/`hhi`/`hcurv`, `<= std3`):** -/
@@ -710,7 +714,7 @@ public theorem pwq_l0_checker_global_opt_archimedean_of_post.{u} (outLen : Nat)
   have hout' : pwq1OutHdrBytes + 8 * 1 + 8 * (1 * D.prob.p) ≤ outLen := by simpa using houtFit
   obtain ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
     poolLen, houts, hows, hpHi, hpBeta, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
-    hpl1, hplM, hValid, hArch⟩ :=
+    _, _, _, _, _, _, _, hpl1, hplM, _, hValid, hArch⟩ :=
     pwq_l0_checker_rashomon_archimedean_of_post.{u} outLen hi hpBytes hdecP hcBytes
       hpoolM1.symm hout' hpost hrc
   have hplEq : poolLen = 1 := Nat.le_antisymm hplM hpl1

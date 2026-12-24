@@ -22,9 +22,9 @@ meta import LeanQbe.T.Native.Std3Guard
 /-!
 # `NumOpt.L0CardCheckerAvx512Proc`: EVEX-512 `v8f64` Batched `L0C1` Proof-Tree Checker
 
-Packages the closed 44-function verified EVEX-512 `L0C1` proof-tree checker
-(`bwen_l0_card_checker_avx512.h`: 18 `iv64.h` primitives + `l0c1_dot4_tile_v8` + 24 shared
-`EL0PS-1/2/4` `L0C1` checker functions + `bwen_l0_card_check_v8_bytes`) as an arch-free `QbeUnit`,
+Packages the closed 59-function verified EVEX-512 `L0C1` proof-tree checker
+(`bwen_l0_card_checker_avx512.h`: 18 `iv64.h` primitives + `l0c1_dot4_tile_v8` + 39 shared
+`L0C1` checker functions + `bwen_l0_card_check_v8_bytes`) as an arch-free `QbeUnit`,
 `@[interp_realization]`, and `NativeProc` (`bwenL0CardCheckerAvx512Proc`):
 - `bwenL0CardCheckerAvx512Unit` / `bwenL0CardCheckerAvx512InterpReal`
 - `bwenL0CardCheckerAvx512_callSpec` / `bwenL0CardCheckerAvx512Proc` (`bwen_l0_card_check_v8_bytes`)
@@ -53,7 +53,7 @@ open LeanQbe.T.Examples.GrindCheckers.Common
 
 /-! ## 1. Verified `QbeUnit` & `@[interp_realization]` -/
 
-/-- Closed verified 44-function QBE unit for `iv64.h` + `bwen_l0_card_checker_avx512.h`. -/
+/-- Closed verified 59-function QBE unit for `iv64.h` + `bwen_l0_card_checker_avx512.h`. -/
 @[expose] public def bwenL0CardCheckerAvx512Unit : QbeUnit :=
   ⟨Src.L0CardCheckerAvx512.bwenL0CardCheckerAvx512Mod,
     bwenL0CardCheckerAvx512Env, bwenL0CardCheckerAvx512Module_ok⟩
@@ -536,7 +536,10 @@ public theorem l0_card_checker_avx512_rashomon_unbounded_archimedean_of_post.{u}
       cws.getD 2 0#64 = tolBit ∧ cws.getD 3 0#64 = flagsBit ∧
       cws.getD 4 0#64 = kBit ∧ cws.getD 5 0#64 = dminBit ∧
       cws.getD 6 0#64 = nCompsBit ∧ cws.getD 7 0#64 = nEventsBit ∧
-      1 ≤ poolLen ∧ poolLen ≤ poolM ∧
+      ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 4 0#64 = 0#64 ∧
+      ows.getD 6 0#64 = BitVec.ofNat 64 poolLen ∧ ows.getD 7 0#64 = BitVec.ofNat 64 poolM ∧
+      pHiWs.length = poolM ∧ pBetaWs.length = poolM * P.p ∧
+      1 ≤ poolLen ∧ poolLen ≤ poolM ∧ PoolWordsFinite P.p poolLen pHiWs pBetaWs ∧
       let lam0 : RVec P.p := fun j => f64ValRat (cws.getD (l0c1HdrWords + j.val) 0#64)
       let compId : Fin P.p → Nat := fun j =>
         if l0c1HasCompDist flagsBit then (cws.getD (l0c1HdrWords + P.p + j.val) 0#64).toNat else 0
@@ -568,19 +571,21 @@ public theorem l0_card_checker_avx512_rashomon_unbounded_archimedean_of_post.{u}
   obtain ⟨_, outBs, wb', houts, houtEq, hW⟩ := hpost
   obtain ⟨pws', cws', ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
     poolLen, poolM', _, hpB', hcB', hows', _, _, _, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
-    _, _, _, hM', _, _, _, _, hDmOk, _, _, _, _, _, _, _, _, _, hpl1, hplM, hForP⟩ := hW hrc hi
+    _, _, _, hM', _, _, _, _, hDmOk, howL, how0, _, _, _, how4, _, how6, how7, hpl1, hplM,
+    hForP⟩ := hW hrc hi
   have hpwsEq : pws' = pws := bytes64_inj_l0c1_v8 (hpB'.trans hpBytes.symm)
   have hcwsEq : cws' = cws := bytes64_inj_l0c1_v8 (hcB'.trans hcBytes.symm)
   subst hpwsEq; subst hcwsEq
   have hMEq : poolM' = poolM := by rw [hM', ← hFlagsW, ← hpoolM]
   subst hMEq
   have hNoShF : l0c1IsSharded flagsBit = false := by rwa [← hFlagsW]
-  obtain ⟨hpHiB, hpBetaB, _, _, _, _, _, hValid, _, hInv⟩ := hForP P hdecP
+  obtain ⟨hpHiB, hpBetaB, hpHiL, hpBetaL, _, _, hPFin, hValid, _, hInv⟩ := hForP P hdecP
   have hr := l0c1_empty_to_rashomon_opt (l0c1_poolInv_unsharded hFlagsW hNoShF hInv)
   have hdmin : l0c1HasMinEff flagsBit = true → 0 ≤ f64ValRat dminBit := fun hmf => by
     simp only [hmf, ↓reduceIte] at hDmOk; exact Rat.le_of_lt hDmOk.2
   refine ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
-    poolLen, houts, ?_, ?_, ?_, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW, hpl1, hplM, hValid,
+    poolLen, houts, ?_, ?_, ?_, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW, howL, how0, how4, how6,
+    how7, hpHiL, hpBetaL, hpl1, hplM, hPFin, hValid,
     fun {_R} _ => l0c1_rashomon_unbounded_lift_to_archimedean hValid hdmin hr.1 hr.2.1 hr.2.2.1⟩
   · rw [houtEq, take_prefix_of_take_v8 wb' (by omega)]; exact hows'
   · rw [houtEq, drop_take_of_take_v8 wb' (by omega)]; exact hpHiB
@@ -625,7 +630,7 @@ public theorem l0_card_checker_avx512_global_opt_unbounded_archimedean_of_post.{
   have hout' : bwenOutHdrBytes + 8 * 1 + 8 * (1 * P.p) ≤ outLen := by simpa using houtFit
   obtain ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
     poolLen, houts, hows, hpHi, hpBeta, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
-    hpl1, hplM, hVal, hArch⟩ :=
+    _, _, _, _, _, _, _, hpl1, hplM, _, hVal, hArch⟩ :=
     l0_card_checker_avx512_rashomon_unbounded_archimedean_of_post.{u} outLen hi hpBytes hdecP
       hcBytes hpoolM1.symm hNoShard hout' hpost hrc
   have hplEq : poolLen = 1 := by omega
@@ -698,7 +703,10 @@ public theorem l0_card_checker_avx512_frontier_forest_of_posts.{u}
       bytes64 ows = outBs.take bwenOutHdrBytes ∧
       bytes64 pHiWs = (outBs.drop bwenOutHdrBytes).take (8 * poolM) ∧
       bytes64 pBetaWs = (outBs.drop (bwenOutHdrBytes + 8 * poolM)).take (8 * (poolM * P.p)) ∧
-      1 ≤ poolLen ∧ poolLen ≤ poolM ∧
+      ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 4 0#64 = 0#64 ∧
+      ows.getD 6 0#64 = BitVec.ofNat 64 poolLen ∧ ows.getD 7 0#64 = BitVec.ofNat 64 poolM ∧
+      pHiWs.length = poolM ∧ pBetaWs.length = poolM * P.p ∧
+      1 ≤ poolLen ∧ poolLen ≤ poolM ∧ PoolWordsFinite P.p poolLen pHiWs pBetaWs ∧
       let tolBit := rootCws.getD 2 0#64
       let flagsBit := rootCws.getD 3 0#64
       let kBit := rootCws.getD 4 0#64
@@ -730,11 +738,13 @@ public theorem l0_card_checker_avx512_frontier_forest_of_posts.{u}
     have hm := hShMatch s rootOutBs (Classical.choose (hShEx s)) hRootOuts hs.1
     rw [hRootTake, hs.2.1] at hm
     exact ⟨l0c1ShardMatchesRoot_of_take_v8 hRootFit (hShFit s) hm, hs.2.2⟩
-  obtain ⟨ows, pHiWs, pBetaWs, poolLen, hows, hpHi, hpBeta, hpl1, hplM, hOptQ, hOptR⟩ :=
+  obtain ⟨ows, pHiWs, pBetaWs, poolLen, hows, hpHi, hpBeta, howL, how0, how4, how6, how7, hpHiL,
+    hpBetaL, hpl1, hplM, hPFin, hOptQ, hOptR⟩ :=
     l0c1_frontier_forest_witness_sound.{u} hpBytes hdecP hRootB hpoolM hRootNoInit hRootDef
       (hRootW hRootRc hiR) shardCws (fun s => (wIns s)[1]'(hiW s)) shardWb hShB hShInit hShNoDef
       hShNode (fun s => (hShSpec s).1) (fun s => (hShSpec s).2)
-  refine ⟨rootOutBs, ows, pHiWs, pBetaWs, poolLen, hRootOuts, ?_, ?_, ?_, hpl1, hplM, hOptQ, hOptR⟩
+  refine ⟨rootOutBs, ows, pHiWs, pBetaWs, poolLen, hRootOuts, ?_, ?_, ?_, howL, how0, how4, how6,
+    how7, hpHiL, hpBetaL, hpl1, hplM, hPFin, hOptQ, hOptR⟩
   · rw [hRootTake, take_prefix_of_take_v8 rootWb (by omega)]; exact hows
   · rw [hRootTake, drop_take_of_take_v8 rootWb (by omega)]; exact hpHi
   · rw [hRootTake, drop_take_of_take_v8 rootWb (by omega)]; exact hpBeta
@@ -776,7 +786,10 @@ public theorem l0_card_checker_avx512_frontier_forest_sound.{u}
       bytes64 ows = outBs.take bwenOutHdrBytes ∧
       bytes64 pHiWs = (outBs.drop bwenOutHdrBytes).take (8 * poolM) ∧
       bytes64 pBetaWs = (outBs.drop (bwenOutHdrBytes + 8 * poolM)).take (8 * (poolM * P.p)) ∧
-      1 ≤ poolLen ∧ poolLen ≤ poolM ∧
+      ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 4 0#64 = 0#64 ∧
+      ows.getD 6 0#64 = BitVec.ofNat 64 poolLen ∧ ows.getD 7 0#64 = BitVec.ofNat 64 poolM ∧
+      pHiWs.length = poolM ∧ pBetaWs.length = poolM * P.p ∧
+      1 ≤ poolLen ∧ poolLen ≤ poolM ∧ PoolWordsFinite P.p poolLen pHiWs pBetaWs ∧
       let tolBit := rootCws.getD 2 0#64
       let flagsBit := rootCws.getD 3 0#64
       let kBit := rootCws.getD 4 0#64
@@ -834,7 +847,10 @@ public theorem l0_card_checker_avx512_resplit_dag_sound.{u}
       bytes64 ows = outBs.take bwenOutHdrBytes ∧
       bytes64 pHiWs = (outBs.drop bwenOutHdrBytes).take (8 * poolM) ∧
       bytes64 pBetaWs = (outBs.drop (bwenOutHdrBytes + 8 * poolM)).take (8 * (poolM * P.p)) ∧
-      1 ≤ poolLen ∧ poolLen ≤ poolM ∧
+      ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 4 0#64 = 0#64 ∧
+      ows.getD 6 0#64 = BitVec.ofNat 64 poolLen ∧ ows.getD 7 0#64 = BitVec.ofNat 64 poolM ∧
+      pHiWs.length = poolM ∧ pBetaWs.length = poolM * P.p ∧
+      1 ≤ poolLen ∧ poolLen ≤ poolM ∧ PoolWordsFinite P.p poolLen pHiWs pBetaWs ∧
       let tolBit := rootCws.getD 2 0#64
       let flagsBit := rootCws.getD 3 0#64
       let kBit := rootCws.getD 4 0#64
@@ -865,11 +881,13 @@ public theorem l0_card_checker_avx512_resplit_dag_sound.{u}
     have hm := hShMatch i rootOutBs (Classical.choose (hShEx i)) hRootOuts hs.1
     rw [hRootTake, hs.2.1] at hm
     exact ⟨l0c1ShardMatchesRoot_of_take_v8 hRootFit (hShFit i) hm, hs.2.2⟩
-  obtain ⟨ows, pHiWs, pBetaWs, poolLen, hows, hpHi, hpBeta, hpl1, hplM, hOptQ, hOptR⟩ :=
+  obtain ⟨ows, pHiWs, pBetaWs, poolLen, hows, hpHi, hpBeta, howL, how0, how4, how6, how7, hpHiL,
+    hpBetaL, hpl1, hplM, hPFin, hOptQ, hOptR⟩ :=
     l0c1_resplit_dag_witness_sound.{u} hpBytes hdecP hRootB hpoolM hRootNoInit hRootDef
       (hRootW hRootRc hiR) shardCws (fun i => (wIns i)[1]'(hiW i)) shardWb rank hShB hShInit
       (fun i => (hShSpec i).1) (fun i => (hShSpec i).2) hRootCov hDagEdges
-  refine ⟨rootOutBs, ows, pHiWs, pBetaWs, poolLen, hRootOuts, ?_, ?_, ?_, hpl1, hplM, hOptQ, hOptR⟩
+  refine ⟨rootOutBs, ows, pHiWs, pBetaWs, poolLen, hRootOuts, ?_, ?_, ?_, howL, how0, how4, how6,
+    how7, hpHiL, hpBetaL, hpl1, hplM, hPFin, hOptQ, hOptR⟩
   · rw [hRootTake, take_prefix_of_take_v8 rootWb (by omega)]; exact hows
   · rw [hRootTake, drop_take_of_take_v8 rootWb (by omega)]; exact hpHi
   · rw [hRootTake, drop_take_of_take_v8 rootWb (by omega)]; exact hpBeta

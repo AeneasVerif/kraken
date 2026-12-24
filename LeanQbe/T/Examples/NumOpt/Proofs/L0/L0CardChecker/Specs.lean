@@ -16,7 +16,7 @@ import LeanQbe.T.Frontend.C0.ProjectElab
 meta import LeanQbe.T.Frontend.C0.ProjectElab
 
 /-!
-# `NumOpt.Proofs.L0CardChecker.Specs`: Hoisted Canonical Specs for `bwen_l0_card_checker.h` (`46`
+# `NumOpt.Proofs.L0CardChecker.Specs`: Hoisted Canonical Specs for `bwen_l0_card_checker.h` (`57`
 Fns)
 
 Decouples all parallel `Proofs/L0/L0CardChecker/*` leaf modules by hosting:
@@ -27,9 +27,8 @@ Decouples all parallel `Proofs/L0/L0CardChecker/*` leaf modules by hosting:
 `BwenL0C1StateStruct`),
    `L0C1ProbBufs/Mem`, `L0C1Bufs/Wf/StateMem`, `ValidatedL0C1Prob`, `l0c1WorkBytes`, and
    `BwenL0CardCheckerBytesWitness`.
-3. Canonical `Spec` definitions for all `24` `bwen_l0_card_checker.h` functions on top of
-   `iv64Specs` (`18` fns, `42` total), plus `bwenL0CardCheckerFns_eq` and `O(1)` capability
-   extractors.
+3. Canonical `Spec` definitions for core/OBBT/sharding `bwen_l0_card_checker.h` functions
+   (`39` checker fns combined with `DepthPsdSpecs.lean` on top of `18` `iv64Specs`, `57` total).
 -/
 
 set_option autoImplicit false
@@ -616,7 +615,7 @@ def BwenL0CardCheckerBytesWitness (probBytes certBytes workOut : List UInt8) : P
       L0C1PoolInv P lam0 flagsBit kBit.toNat (f64ValRat dminBit) compId poolM pool
         (f64ValRat tolBit) [] [] (l0c1FrontierExtra P.n P.p cws)
 
-/-! ## 3. Canonical Contracts for All 19 `bwen_l0_card_checker.h` Functions -/
+/-! ## 3. Canonical Contracts for Core/OBBT/Sharding `bwen_l0_card_checker.h` Functions -/
 
 def l0c1ProbBytesSizeSpec : Spec [i64, i64, i64] [i64] :=
   fun (n, p, ng, ()) m Q _ =>

@@ -200,10 +200,10 @@ theorem l0c1_witness_root_frontier_inv {pb cb wb : List UInt8}
       bytes64 ows = wb.take bwenOutHdrBytes ∧
       bytes64 pHiWs = (wb.drop bwenOutHdrBytes).take (8 * poolM) ∧
       bytes64 pBetaWs = (wb.drop (bwenOutHdrBytes + 8 * poolM)).take (8 * (poolM * P.p)) ∧
-      ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 6 0#64 = BitVec.ofNat 64 poolLen ∧
-      ows.getD 7 0#64 = BitVec.ofNat 64 poolM ∧
+      ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 4 0#64 = 0#64 ∧
+      ows.getD 6 0#64 = BitVec.ofNat 64 poolLen ∧ ows.getD 7 0#64 = BitVec.ofNat 64 poolM ∧
       pHiWs.length = poolM ∧ pBetaWs.length = poolM * P.p ∧
-      1 ≤ poolLen ∧ poolLen ≤ poolM ∧
+      1 ≤ poolLen ∧ poolLen ≤ poolM ∧ PoolWordsFinite P.p poolLen pHiWs pBetaWs ∧
       let tolBit := cws.getD 2 0#64
       let flagsBit := cws.getD 3 0#64
       let kBit := cws.getD 4 0#64
@@ -220,7 +220,7 @@ theorem l0c1_witness_root_frontier_inv {pb cb wb : List UInt8}
       L0TopMFrontierInv P cfg poolM pool (f64ValRat tolBit) frontier := by
   obtain ⟨pws', cws', ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, _,
     poolLen, poolM', _, hpB', hcB', hows', _, _, _, hTolW, hFlagsW, hKW, hDmW, _, _,
-    _, _, _, hM', _, _, _, _, hDmOk, howL, how0, _, _, _, _, _, how6, how7, hpl1, hplM,
+    _, _, _, hM', _, _, _, _, hDmOk, howL, how0, _, _, _, how4, _, how6, how7, hpl1, hplM,
     hForP⟩ := hW
   have hpEq : pws' = pws := bytes64_inj_pb (hpB'.trans hpB.symm)
   have hcEq : cws' = cws := bytes64_inj_pb (hcB'.trans hcB.symm)
@@ -228,9 +228,9 @@ theorem l0c1_witness_root_frontier_inv {pb cb wb : List UInt8}
   have hMEq : poolM' = poolM := by rw [hM', ← hFlagsW, ← hpoolM]
   subst hMEq
   subst hTolW; subst hFlagsW; subst hKW; subst hDmW
-  obtain ⟨hpHiB, hpBetaB, hpHiL, hpBetaL, _, _, _, hValid, _, hInv⟩ := hForP P hdecP
-  refine ⟨ows, pHiWs, pBetaWs, poolLen, hows', hpHiB, hpBetaB, howL, how0, how6, how7,
-    hpHiL, hpBetaL, hpl1, hplM, l0c1ToParSpec_validProb hValid, (fun hmf => by
+  obtain ⟨hpHiB, hpBetaB, hpHiL, hpBetaL, _, _, hPFin, hValid, _, hInv⟩ := hForP P hdecP
+  refine ⟨ows, pHiWs, pBetaWs, poolLen, hows', hpHiB, hpBetaB, howL, how0, how4, how6, how7,
+    hpHiL, hpBetaL, hpl1, hplM, hPFin, l0c1ToParSpec_validProb hValid, (fun hmf => by
       dsimp only [l0c1ToParSpec] at hmf; simp only [hmf, ↓reduceIte] at hDmOk
       exact Rat.le_of_lt hDmOk.2), hInv.1, fun β hβ => ?_⟩
   rcases hInv.2.2.2 β hβ with hA | hStack | hTile | hDom | hExt
@@ -692,7 +692,10 @@ theorem l0c1_frontier_forest_witness_sound {pb rootCb rootWb : List UInt8}
       bytes64 ows = rootWb.take bwenOutHdrBytes ∧
       bytes64 pHiWs = (rootWb.drop bwenOutHdrBytes).take (8 * poolM) ∧
       bytes64 pBetaWs = (rootWb.drop (bwenOutHdrBytes + 8 * poolM)).take (8 * (poolM * P.p)) ∧
-      1 ≤ poolLen ∧ poolLen ≤ poolM ∧
+      ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 4 0#64 = 0#64 ∧
+      ows.getD 6 0#64 = BitVec.ofNat 64 poolLen ∧ ows.getD 7 0#64 = BitVec.ofNat 64 poolM ∧
+      pHiWs.length = poolM ∧ pBetaWs.length = poolM * P.p ∧
+      1 ≤ poolLen ∧ poolLen ≤ poolM ∧ PoolWordsFinite P.p poolLen pHiWs pBetaWs ∧
       let tolBit := rootCws.getD 2 0#64
       let flagsBit := rootCws.getD 3 0#64
       let kBit := rootCws.getD 4 0#64
@@ -711,8 +714,8 @@ theorem l0c1_frontier_forest_witness_sound {pb rootCb rootWb : List UInt8}
       _, _, hFlW, _, _, _, _, _, _, _, hM', _, hMM', _⟩
     have hcEq := bytes64_inj_pb (hcB'.trans hRootB.symm)
     subst hcEq; rw [hpoolM, hFlW, ← hM']; exact hMM'
-  obtain ⟨ows, pHiWs, pBetaWs, poolLen, hows, hpHi, hpBeta, howL, how0, how6, how7, hpHiL,
-    hpBetaL, hpl1, hplM, hValP, hδNN, hFront⟩ :=
+  obtain ⟨ows, pHiWs, pBetaWs, poolLen, hows, hpHi, hpBeta, howL, how0, how4, how6, how7, hpHiL,
+    hpBetaL, hpl1, hplM, hPFin, hValP, hδNN, hFront⟩ :=
     l0c1_witness_root_frontier_inv hpB hdecP hRootB hpoolM hRootNoInit hRootW
   simp only [hRootDef, ↓reduceIte] at hFront
   have hWorkers : ∀ (s : Nat) (hs : s < ((l0c1DeferredNodes P.n P.p rootCws).map
@@ -744,7 +747,8 @@ theorem l0c1_frontier_forest_witness_sound {pb rootCb rootWb : List UInt8}
     rw [hpHiEq, hpBetaEq, hLenEq, (hShMatch si).1, hCfgEq, hShNode si] at hClosedS
     simpa [List.getElem_map, si] using hClosedS
   have hOptQ := l0_topm_frontier_union_sound hFront hWorkers
-  exact ⟨ows, pHiWs, pBetaWs, poolLen, hows, hpHi, hpBeta, hpl1, hplM, hOptQ,
+  exact ⟨ows, pHiWs, pBetaWs, poolLen, hows, hpHi, hpBeta, howL, how0, how4, how6, how7, hpHiL,
+    hpBetaL, hpl1, hplM, hPFin, hOptQ,
     fun {_R} _ => l0_topm_frontier_union_sound_R hValP hδNN hFront hWorkers⟩
 
 /-- **Arbitrary-Depth Straggler Re-Split DAG Composition Theorem (`<= std3`, `ℚ^p` & `ℝ^p`):**
@@ -774,7 +778,10 @@ theorem l0c1_resplit_dag_witness_sound {N : Nat} {pb rootCb rootWb : List UInt8}
       bytes64 ows = rootWb.take bwenOutHdrBytes ∧
       bytes64 pHiWs = (rootWb.drop bwenOutHdrBytes).take (8 * poolM) ∧
       bytes64 pBetaWs = (rootWb.drop (bwenOutHdrBytes + 8 * poolM)).take (8 * (poolM * P.p)) ∧
-      1 ≤ poolLen ∧ poolLen ≤ poolM ∧
+      ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 4 0#64 = 0#64 ∧
+      ows.getD 6 0#64 = BitVec.ofNat 64 poolLen ∧ ows.getD 7 0#64 = BitVec.ofNat 64 poolM ∧
+      pHiWs.length = poolM ∧ pBetaWs.length = poolM * P.p ∧
+      1 ≤ poolLen ∧ poolLen ≤ poolM ∧ PoolWordsFinite P.p poolLen pHiWs pBetaWs ∧
       let tolBit := rootCws.getD 2 0#64
       let flagsBit := rootCws.getD 3 0#64
       let kBit := rootCws.getD 4 0#64
@@ -793,8 +800,8 @@ theorem l0c1_resplit_dag_witness_sound {N : Nat} {pb rootCb rootWb : List UInt8}
       _, _, hFlW, _, _, _, _, _, _, _, hM', _, hMM', _⟩
     have hcEq := bytes64_inj_pb (hcB'.trans hRootB.symm)
     subst hcEq; rw [hpoolM, hFlW, ← hM']; exact hMM'
-  obtain ⟨ows, pHiWs, pBetaWs, poolLen, hows, hpHi, hpBeta, howL, how0, how6, how7, hpHiL,
-    hpBetaL, hpl1, hplM, hValP, hδNN, hFront⟩ :=
+  obtain ⟨ows, pHiWs, pBetaWs, poolLen, hows, hpHi, hpBeta, howL, how0, how4, how6, how7, hpHiL,
+    hpBetaL, hpl1, hplM, hPFin, hValP, hδNN, hFront⟩ :=
     l0c1_witness_root_frontier_inv hpB hdecP hRootB hpoolM hRootNoInit hRootW
   simp only [hRootDef, ↓reduceIte] at hFront
   let dagNode : Fin N → ParFrontierNode P.p := fun i =>
@@ -840,7 +847,8 @@ theorem l0c1_resplit_dag_witness_sound {N : Nat} {pb rootCb rootWb : List UInt8}
       have hfi : ((List.finRange N).map dagNode)[i.val]'(by simp) = dagNode i := by simp
       rw [hfi]; dsimp only [dagNode]; rw [hInitI]; simpa [List.getElem_map] using hSat
   have hOptQ := l0_topm_resplit_dag_sound dagNode rank hDagStep hFrontAll
-  exact ⟨ows, pHiWs, pBetaWs, poolLen, hows, hpHi, hpBeta, hpl1, hplM, hOptQ,
+  exact ⟨ows, pHiWs, pBetaWs, poolLen, hows, hpHi, hpBeta, howL, how0, how4, how6, how7, hpHiL,
+    hpBetaL, hpl1, hplM, hPFin, hOptQ,
     fun {_R} _ => l0_topm_frontier_union_sound_R hValP hδNN hFrontAll
       (fun s hs => by
         have hs' : s < N := by simpa [List.length_map] using hs
@@ -859,8 +867,14 @@ theorem l0c1_resplit_dag_witness_sound {N : Nat} {pb rootCb rootWb : List UInt8}
 end
 
 #assert_std3 l0c1_flags_mask_unsharded
+#assert_std3 l0c1CoreFlags_eq_fields
 #assert_std3 l0c1CoreFlags_mixed_depth_psd_compat
 #assert_std3 l0c1NodeToPar_sat_iff
+#assert_std3 l0c1ToParSpec_feas_iff
+#assert_std3 l0c1ToParSpec_obj_eq
+#assert_std3 l0c1ToParSpec_validProb
+#assert_std3 l0c1ToParSpec_poolValid_iff
+#assert_std3 l0c1ToParSpec_covered_iff
 #assert_std3 l0c1_witness_root_frontier_inv
 #assert_std3 l0c1_witness_shard_step
 #assert_std3 l0c1_witness_leaf_subtree_closed

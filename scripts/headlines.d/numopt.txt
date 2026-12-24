@@ -703,6 +703,7 @@ LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker LeanQbe.T.Examples.NumOpt.Amd64.PwqCh
 LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker.bwenPwqL0CheckerX64_global_opt_sound
 LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker.bwenPwqL0CheckerX64_min_effect_rashomon_sound
 LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker.bwenPwqL0CheckerX64_spec_rashomon_archimedean
+LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker.bwenPwqL0CheckerX64_wp_rashomon_arch_post
 LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker.bwenPwqL0CheckerX64_wp_rashomon_archimedean
 LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker.bwenPwqL0CheckerX64_wp_global_opt_archimedean
 
@@ -771,6 +772,7 @@ LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.pw
 LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.pwq_checker_global_opt_sound
 LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.pwq_checker_min_effect_rashomon_sound
 LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.pwq_checker_spec_rashomon_archimedean
+LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.pwq_checker_wp_rashomon_arch_post
 LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.pwq_checker_wp_rashomon_archimedean
 LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.pwq_checker_wp_global_opt_archimedean
 LeanQbe.T.Examples.NumOpt.Amd64.Claims LeanQbe.T.Examples.NumOpt.Amd64.Claims.l0c1_checker_wp_rashomon_unbounded_archimedean

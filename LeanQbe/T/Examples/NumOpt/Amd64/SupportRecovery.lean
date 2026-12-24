@@ -93,7 +93,7 @@ def L0C1UniqueSuppRidgeR.{v} (P : UnifiedProb) (lam0 : RVec P.p)
       (∀ z : Fin P.p → R, FeasR z → P.l0ObjR lam0 βStar ≤ P.l0ObjR lam0 z) →
       suppEqR βStar βHat ∧
       ((l0c1HasMinEff flagsBit = false ∨ NonnegBox P ∨
-        SameSuppRayFeas FeasR βHat βStar) →
+        (∀ j, 0 ≤ ofRat (pool.beta 0 j) * βStar j) ∨ SameSuppRayFeas FeasR βHat βStar) →
         ∀ (ρS : Rat), (∀ j : Fin P.p, pool.beta 0 j ≠ 0 → ρS ≤ P.rho j) →
           normSqR (P.matVecR (fun j => βHat j - βStar j)) +
             ofRat ρS * normSqR (fun j => βHat j - βStar j) ≤
@@ -114,7 +114,7 @@ def L0C1UniqueSuppRscR.{v} (P : UnifiedProb) (lam0 : RVec P.p)
       (∀ z : Fin P.p → R, FeasR z → P.l0ObjR lam0 βStar ≤ P.l0ObjR lam0 z) →
       suppEqR βStar βHat ∧
       ((l0c1HasMinEff flagsBit = false ∨ NonnegBox P ∨
-        SameSuppRayFeas FeasR βHat βStar) →
+        (∀ j, 0 ≤ ofRat (pool.beta 0 j) * βStar j) ∨ SameSuppRayFeas FeasR βHat βStar) →
         ∀ (μK : Rat), UnifiedRscR (R := R) P kBit.toNat μK →
           ofRat (R := R) μK * normSqR (fun j => βHat j - βStar j) ≤
             ofRat (2 * f64ValRat tolBit) ∧
@@ -133,7 +133,7 @@ def L0C1UniqueSuppPsdR.{v} (P : UnifiedProb) (lam0 : RVec P.p)
       (∀ z : Fin P.p → R, FeasR z → P.l0ObjR lam0 βStar ≤ P.l0ObjR lam0 z) →
       suppEqR βStar βHat ∧
       ((l0c1HasMinEff flagsBit = false ∨ NonnegBox P ∨
-        SameSuppRayFeas FeasR βHat βStar) →
+        (∀ j, 0 ≤ ofRat (pool.beta 0 j) * βStar j) ∨ SameSuppRayFeas FeasR βHat βStar) →
         ∀ {m : Nat} (cols : Fin m → Fin P.p),
           SortedCols cols → SupportedOnCols cols (pool.beta 0) →
           ∀ (L e : Fin m → Fin m → R) (B_diag rho_eff : Fin m → R) (ρMinEff : Rat),
@@ -163,7 +163,10 @@ def L0C1OutputRecovery (P : UnifiedProb) (cws : List (BitVec 64)) (poolM : Nat)
     cws.getD 2 0#64 = tolBit ∧ cws.getD 3 0#64 = flagsBit ∧
     cws.getD 4 0#64 = kBit ∧ cws.getD 5 0#64 = dminBit ∧
     cws.getD 6 0#64 = nCompsBit ∧ cws.getD 7 0#64 = nEventsBit ∧
-    1 ≤ poolLen ∧ poolLen ≤ poolM ∧
+    ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 4 0#64 = 0#64 ∧
+    ows.getD 6 0#64 = BitVec.ofNat 64 poolLen ∧ ows.getD 7 0#64 = BitVec.ofNat 64 poolM ∧
+    pHiWs.length = poolM ∧ pBetaWs.length = poolM * P.p ∧
+    1 ≤ poolLen ∧ poolLen ≤ poolM ∧ PoolWordsFinite P.p poolLen pHiWs pBetaWs ∧
     let lam0 : RVec P.p := fun j => f64ValRat (cws.getD (l0c1HdrWords + j.val) 0#64)
     let compId : Fin P.p → Nat := fun j =>
       if l0c1HasCompDist flagsBit then (cws.getD (l0c1HdrWords + P.p + j.val) 0#64).toNat else 0
@@ -184,7 +187,7 @@ def PwqUniqueSuppRidgeR.{v} (P : UnifiedProb) (ch : PwqChannels P.n) (lam0 : RVe
       (∀ z : Fin P.p → R, FeasR z → pwqL0ObjR P ch lam0 βStar ≤ pwqL0ObjR P ch lam0 z) →
       suppEqR βStar βHat ∧
       ((pwq1HasMinEff flagsBit = false ∨ NonnegBox P ∨
-        SameSuppRayFeas FeasR βHat βStar) →
+        (∀ j, 0 ≤ ofRat (pool.beta 0 j) * βStar j) ∨ SameSuppRayFeas FeasR βHat βStar) →
         ∀ (ρS : Rat), (∀ j : Fin P.p, pool.beta 0 j ≠ 0 → ρS ≤ P.rho j) →
           ofRat (R := R) ρS * normSqR (fun j => βHat j - βStar j) ≤
             ofRat (2 * f64ValRat tolBit) ∧
@@ -204,7 +207,7 @@ def PwqUniqueSuppRscR.{v} (P : UnifiedProb) (ch : PwqChannels P.n) (lam0 : RVec 
       (∀ z : Fin P.p → R, FeasR z → pwqL0ObjR P ch lam0 βStar ≤ pwqL0ObjR P ch lam0 z) →
       suppEqR βStar βHat ∧
       ((pwq1HasMinEff flagsBit = false ∨ NonnegBox P ∨
-        SameSuppRayFeas FeasR βHat βStar) →
+        (∀ j, 0 ≤ ofRat (pool.beta 0 j) * βStar j) ∨ SameSuppRayFeas FeasR βHat βStar) →
         ∀ (w : Fin P.n → Rat) (μQuad : Rat),
           PwqWeightedRscR (R := R) P w kBit.toNat μQuad →
           (∀ i : Fin P.n,
@@ -230,7 +233,10 @@ def PwqOutputRecovery (D : PwqProbData) (cws : List (BitVec 64)) (poolM : Nat)
     cws.getD 2 0#64 = tolBit ∧ cws.getD 3 0#64 = flagsBit ∧
     cws.getD 4 0#64 = kBit ∧ cws.getD 5 0#64 = dminBit ∧
     cws.getD 6 0#64 = nCompsBit ∧ cws.getD 7 0#64 = nEventsBit ∧
-    1 ≤ poolLen ∧ poolLen ≤ poolM ∧
+    ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 4 0#64 = 0#64 ∧
+    ows.getD 6 0#64 = BitVec.ofNat 64 poolLen ∧ ows.getD 7 0#64 = BitVec.ofNat 64 poolM ∧
+    pHiWs.length = poolM ∧ pBetaWs.length = poolM * P.p ∧
+    1 ≤ poolLen ∧ poolLen ≤ poolM ∧ PoolWordsFinite P.p poolLen pHiWs pBetaWs ∧
     let lam0 : RVec P.p := fun j => f64ValRat (cws.getD (pwc1HdrWords + j.val) 0#64)
     let compId : Fin P.p → Nat := fun j =>
       if pwq1HasCompDist flagsBit then (cws.getD (pwc1HdrWords + P.p + j.val) 0#64).toNat else 0
@@ -285,7 +291,7 @@ private theorem checker_sameSuppRayFeas_auto {R : Type u} [ArchimedeanField R]
       (useMinEff = true → MinEffectFeasR dmin βStar) ∧
       (useCompDist = true → ∀ j₁ j₂ : Fin P.p, j₁ ≠ j₂ → compId j₁ = compId j₂ →
         βStar j₁ = 0 ∨ βStar j₂ = 0))
-    (hauto : useMinEff = false ∨ NonnegBox P ∨
+    (hauto : useMinEff = false ∨ NonnegBox P ∨ (∀ j : Fin P.p, 0 ≤ β j * βStar j) ∨
       SameSuppRayFeas (fun z => P.BoxFeasR z ∧ CardFeasR mode z ∧
         (useMinEff = true → MinEffectFeasR dmin z) ∧
         (useCompDist = true → ∀ j₁ j₂ : Fin P.p, j₁ ≠ j₂ → compId j₁ = compId j₂ →
@@ -300,7 +306,7 @@ private theorem checker_sameSuppRayFeas_auto {R : Type u} [ArchimedeanField R]
     fun hst hcd j₁ j₂ hne heq =>
       (hStar.2.2.2 hcd j₁ j₂ hne heq).elim (fun h => Or.inl ((hst j₁).mpr h))
         (fun h => Or.inr ((hst j₂).mpr h))
-  rcases hauto with hNoMe | hnn | hray
+  rcases hauto with hNoMe | hnn | hsign | hray
   · rcases sameSuppRayFeas_box_card_R P mode hsupp hβ.1 hStar.1 hStar.2.1 with
       ⟨t0, ht0, h1, hall⟩
     refine ⟨t0, ht0, h1, fun t htp htt => ?_⟩
@@ -311,6 +317,18 @@ private theorem checker_sameSuppRayFeas_auto {R : Type u} [ArchimedeanField R]
         hβ.1 (hβ.2.2.1 hme) hStar.1 hStar.2.1 (hStar.2.2.1 hme) with ⟨t0, ht0, h1, hall⟩
       refine ⟨t0, ht0, h1, fun t htp htt => ?_⟩
       obtain ⟨⟨hB, hC, hM⟩, hst⟩ := hall t htp htt
+      exact ⟨⟨hB, hC, fun _ => hM, hcomp_tr hst⟩, hst⟩
+    · rcases sameSuppRayFeas_box_card_R P mode hsupp hβ.1 hStar.1 hStar.2.1 with
+        ⟨t0, ht0, h1, hall⟩
+      refine ⟨t0, ht0, h1, fun t htp htt => ?_⟩
+      obtain ⟨⟨hB, hC⟩, hst⟩ := hall t htp htt
+      exact ⟨⟨hB, hC, fun h => absurd h hme, hcomp_tr hst⟩, hst⟩
+  · by_cases hme : useMinEff = true
+    · rcases sameSuppRayFeas_same_sign_min_effect_R P mode id dmin hsupp hsign
+        hβ.1 (hβ.2.2.1 hme) hStar.1 hStar.2.1 (fun _ _ hne heq => absurd heq hne)
+        (hStar.2.2.1 hme) with ⟨t0, ht0, h1, hall⟩
+      refine ⟨t0, ht0, h1, fun t htp htt => ?_⟩
+      obtain ⟨⟨hB, hC, _, hM⟩, hst⟩ := hall t htp htt
       exact ⟨⟨hB, hC, fun _ => hM, hcomp_tr hst⟩, hst⟩
     · rcases sameSuppRayFeas_box_card_R P mode hsupp hβ.1 hStar.1 hStar.2.1 with
         ⟨t0, ht0, h1, hall⟩
@@ -426,15 +444,15 @@ private theorem l0c1_wp_recovery_of_spec
         obtain ⟨_, outBs, wb', hO, houtEq, hW⟩ := hq
         obtain ⟨pws', cws', ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit,
           nEventsBit, poolLen, poolM', _, hpB', hcB', hows', _, _, _, hTolW, hFlagsW, hKW, hDmW,
-          hNcW, hNeW, _, _, _, hM', _, _, _, _, hDmOk, _, _, _, _, _, _, _, _, _, hpl1, hplM,
-          hForP⟩ := hW hrc hi
+          hNcW, hNeW, _, _, _, hM', _, _, _, _, hDmOk, howL, how0, _, _, _, how4, _, how6, how7,
+          hpl1, hplM, hForP⟩ := hW hrc hi
         have hpwsEq : pws' = pws := bytes64_inj_sr (hpB'.trans hpBytes.symm)
         have hcwsEq : cws' = cws := bytes64_inj_sr (hcB'.trans hcBytes.symm)
         subst hpwsEq; subst hcwsEq
         have hMEq : poolM' = poolM := by rw [hM', ← hFlagsW, ← hpoolM]
         subst hMEq
         have hNoShF : l0c1IsSharded flagsBit = false := by rwa [← hFlagsW]
-        obtain ⟨hpHiB, hpBetaB, _, _, _, _, _, hValid, _, hInv⟩ := hForP P hdecP
+        obtain ⟨hpHiB, hpBetaB, hpHiL, hpBetaL, _, _, hPFin, hValid, _, hInv⟩ := hForP P hdecP
         have hr := l0c1_empty_to_rashomon_opt (l0c1_poolInv_unsharded hFlagsW hNoShF hInv)
         have hdmin : l0c1HasMinEff flagsBit = true → 0 ≤ f64ValRat dminBit := fun hmf => by
           simp only [hmf, ↓reduceIte] at hDmOk; exact Rat.le_of_lt hDmOk.2
@@ -444,7 +462,8 @@ private theorem l0c1_wp_recovery_of_spec
           l0c1CardMode_le (hr.1.2.1 0 hpos0).1.2.1
         dsimp only at hO; rw [hO] at houts
         refine ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
-          poolLen, houts, ?_, ?_, ?_, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW, hpl1, hplM, hValid,
+          poolLen, houts, ?_, ?_, ?_, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW, howL, how0, how4,
+          how6, how7, hpHiL, hpBetaL, hpl1, hplM, hPFin, hValid,
           hPred hpos0 hcard0 fun {R} _ => ?_⟩
         · rw [houtEq, take_prefix_of_take_sr wb' (by omega)]; exact hows'
         · rw [houtEq, drop_take_of_take_sr wb' (by omega)]; exact hpHiB
@@ -552,8 +571,9 @@ private theorem pwq_wp_recovery_of_spec (workLen outLen : Nat) (hout : outLen �
     (fun st ⟨hpc, hcal, hsp, ⟨outs, houts, hq⟩, _⟩ =>
       ⟨hpc, hcal, hsp, hq.1, fun hrc => by
         obtain ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
-          poolLen, hO, hows, hpHi, hpBeta, _, _, _, _, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
-          _, _, _, _, _, _, _, _, _, _, _, _, hpl1, hplM, _, _, hValid, hPV, hArch⟩ :=
+          poolLen, hO, hows, hpHi, hpBeta, hpHiL, hpBetaL, _, _, hTolW, hFlagsW, hKW, hDmW, hNcW,
+          hNeW, _, _, _, howL, how0, how4, _, _, _, _, how6, how7, hpl1, hplM, hPFin, _, hValid,
+          hPV, hArch⟩ :=
           (bwenPwqL0CheckerPost_to_arch.{u} hq).2 hrc hi pws cws D poolM hpBytes hdecP hcBytes
             hpoolM houtFit
         have hpos0 : 0 < (decodePool D.prob.p pHiWs pBetaWs poolLen).len := by
@@ -564,7 +584,8 @@ private theorem pwq_wp_recovery_of_spec (workLen outLen : Nat) (hout : outLen �
         dsimp only at hO; rw [hO] at houts
         refine ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
           poolLen, houts, hows, hpHi, hpBeta, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
-          hpl1, hplM, hValid, hPred D.hValid hpos0 hcard0 fun {R} _ => ?_⟩
+          howL, how0, how4, how6, how7, hpHiL, hpBetaL, hpl1, hplM, hPFin, hValid,
+          hPred D.hValid hpos0 hcard0 fun {R} _ => ?_⟩
         have hR := hArch (R := R)
         exact {
           len_le := hPV.1

@@ -36,7 +36,7 @@ meta import LeanQbe.T.Native.Std3Guard
 Single-entry presentation module for EVERY closed host-free x86-64 `byteSem` machine-code theorem
 in `NumOpt` (`0` `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`):
 
-1. **Twelve Closed x86-64 `CodeImage` Realizations (`Realization byteSem`)**:
+1. **Thirteen Closed x86-64 `CodeImage` Realizations (`Realization byteSem`)**:
    - `checkerReal` (`bwenCheckerImg`, `39` fns)
    - `cscCheckerReal` (`bwenCscCheckerImg`, `33` fns)
    - `dualShardReal` (`bwenDualShardImg`, `44` fns, `3` exports: worker / reduce / single)
@@ -44,8 +44,9 @@ in `NumOpt` (`0` `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`)
    - `solverReal` (`bwenVerifiedSolverImg`, `58` fns, exporting `bwen_verified_solve_arena`)
    - `l0SolverReal` (`bwenL0VerifiedSolverImg`, `55` fns, exporting `bwen_l0_verified_solve_arena`)
    - `l0CardSolverReal` (`bwenL0CardSolverImg`, `55` fns, exporting `bwen_l0_card_*_arena`)
-   - `l0CardCheckerReal` (`bwenL0CardCheckerImg`, `48` fns, `L0C1` + `EL0PS` + `#4` OBBT + sharding)
-   - `l0CardCheckerAvx512Real` (`bwenL0CardCheckerAvx512Img`, `50` fns, EVEX-512 `L0C1` + sharding)
+   - `l0CardCheckerReal` (`bwenL0CardCheckerImg`, `57` fns, `L0C1` + `EL0PS` + OBBT + sharding)
+   - `l0CardCheckerAvx512Real` (`bwenL0CardCheckerAvx512Img`, `59` fns, EVEX-512 `L0C1` + sharding)
+   - `pwqCheckerReal` (`bwenPwqL0CheckerImg`, `36` fns, `PWC1` piecewise-quadratic checker)
    - `spectralCondReal` (`bwenSpectralCondImg`, `40` fns, `2` exports, `SPC1`/`SPC2`)
    - `rashomonUqReal` (`bwenRashomonUqImg`, `24` fns, `RUQ1` `EBIC_γ` + Boltzmann + tail mass)
    - `varProShiftReal` (`bwenVarProShiftImg`, `21` fns, opt-in `SHF1` 1D wavelength-shift applier)
@@ -104,7 +105,7 @@ open LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker
 open LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerAvx512
 open LeanQbe.T.Examples.GrindCheckers.Common
 
-/-! ## 1. Closed x86-64 `byteSem` Realizations (All 12 Verified `CodeImage`s) -/
+/-! ## 1. Closed x86-64 `byteSem` Realizations (13 `CodeImage`s; `pwqCheckerReal` in §11) -/
 
 public noncomputable abbrev checkerReal := Checker.bwenCheckerReal
 public noncomputable abbrev cscCheckerReal := CscChecker.bwenCscCheckerReal
@@ -2126,6 +2127,8 @@ public abbrev pwq_checker_min_effect_rashomon_sound :=
   @PwqChecker.bwenPwqL0CheckerX64_min_effect_rashomon_sound
 public abbrev pwq_checker_spec_rashomon_archimedean :=
   @PwqChecker.bwenPwqL0CheckerX64_spec_rashomon_archimedean
+public abbrev pwq_checker_wp_rashomon_arch_post :=
+  @PwqChecker.bwenPwqL0CheckerX64_wp_rashomon_arch_post
 public abbrev pwq_checker_wp_rashomon_archimedean :=
   @PwqChecker.bwenPwqL0CheckerX64_wp_rashomon_archimedean
 public abbrev pwq_checker_wp_global_opt_archimedean :=
@@ -2162,6 +2165,7 @@ public abbrev pwq_checker_wp_unique_support_rsc :=
 #assert_std3 pwq_checker_global_opt_sound
 #assert_std3 pwq_checker_min_effect_rashomon_sound
 #assert_std3 pwq_checker_spec_rashomon_archimedean
+#assert_std3 pwq_checker_wp_rashomon_arch_post
 #assert_std3 pwq_checker_wp_rashomon_archimedean
 #assert_std3 pwq_checker_wp_global_opt_archimedean
 #assert_std3 l0c1_checker_wp_rashomon_unbounded_archimedean
