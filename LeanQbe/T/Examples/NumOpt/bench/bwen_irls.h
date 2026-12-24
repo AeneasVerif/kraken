@@ -196,7 +196,9 @@ inline double median_col_norm_colmajor(const double *X, int n, int p) {
   for (int col = 0; col < p; ++col) {
     const double *xj = X + static_cast<size_t>(col) * static_cast<size_t>(n);
     double s = 0.0;
-    for (int i = 0; i < n; ++i) s += xj[i] * xj[i];
+    for (int i = 0; i < n; ++i) {
+      if (std::isfinite(xj[i])) s += xj[i] * xj[i];
+    }
     norms[static_cast<size_t>(col)] = std::sqrt(s);
   }
   return vec_median(std::move(norms));
@@ -204,10 +206,10 @@ inline double median_col_norm_colmajor(const double *X, int n, int p) {
 
 inline double preserve_scale_colmajor(const double *X_raw, double *X_tilde,
                                       double *y_tilde, int n, int p) {
-  if (n <= 0 || p <= 0) return 1.0;
+  if (n <= 0 || p <= 0 || X_raw == nullptr || X_tilde == nullptr) return 1.0;
   const double med_raw = median_col_norm_colmajor(X_raw, n, p);
-  const double med_til = std::max(median_col_norm_colmajor(X_tilde, n, p), 1e-30);
-  const double c = med_raw / med_til;
+  const double med_til = std::max(1e-30, median_col_norm_colmajor(X_tilde, n, p));
+  const double c = (std::isfinite(med_raw) && med_raw > 0.0) ? (med_raw / med_til) : 1.0;
   const size_t np = static_cast<size_t>(n) * static_cast<size_t>(p);
   for (size_t i = 0U; i < np; ++i) X_tilde[i] *= c;
   if (y_tilde != nullptr) {
@@ -303,7 +305,7 @@ struct DctSchurBasis {
       const double s = sh[static_cast<size_t>(k)];
       n2 -= (2.0 * s - s * s) * c * c;
     }
-    return std::max(n2, 0.0);
+    return std::max(0.0, n2);
   }
 };
 
@@ -326,15 +328,14 @@ inline void solve_small_weighted_sub(const double *Xs_sub, uint64_t n, size_t m,
     std::vector<double> Ww(m * static_cast<size_t>(n), 0.0);
     std::vector<double> yw(static_cast<size_t>(n), 0.0);
     for (uint64_t i = 0ULL; i < n; ++i) {
-      const double sw = valid[static_cast<size_t>(i)] ? sqrt_w[i] : 0.0;
-      yw[static_cast<size_t>(i)] = y_s[i] * sw;
+      yw[static_cast<size_t>(i)] =
+          valid[static_cast<size_t>(i)] ? (y_s[i] * sqrt_w[i]) : 0.0;
     }
     for (size_t a = 0U; a < m; ++a) {
       const double *src = Xs_sub + a * static_cast<size_t>(n);
       double *dst = Ww.data() + a * static_cast<size_t>(n);
       for (uint64_t i = 0ULL; i < n; ++i) {
-        const double sw = valid[static_cast<size_t>(i)] ? sqrt_w[i] : 0.0;
-        dst[i] = src[i] * sw;
+        dst[i] = valid[static_cast<size_t>(i)] ? (src[i] * sqrt_w[i]) : 0.0;
       }
     }
     std::vector<uint32_t> idx(m);
@@ -361,7 +362,7 @@ inline void solve_small_weighted_sub(const double *Xs_sub, uint64_t n, size_t m,
         }
         G[a * m + c] = G[c * m + a] = g;
       }
-      G[a * m + a] += std::max(rho, 1e-10);
+      G[a * m + a] += std::max(1e-10, rho);
     }
     solve_small_linear(static_cast<int>(m), G, b, u_out);
   }
@@ -411,7 +412,7 @@ inline D2Stats compute_d2_stats(const double *r, const std::vector<uint8_t> &val
   st.n_triples = static_cast<uint64_t>(d2.size());
   if (st.n_triples < 3ULL) return st;
   mean_d2 /= static_cast<double>(st.n_triples);
-  st.mad_d2 = std::max(1.4826 * vec_median(ad2), 1e-12 * std::max(y_scale, 1e-12));
+  st.mad_d2 = std::max(1e-12 * std::max(1e-12, y_scale), 1.4826 * vec_median(ad2));
   uint64_t tail_cnt = 0ULL;
   double m2 = 0.0, m4 = 0.0;
   for (size_t k = 0U; k < d2.size(); ++k) {
@@ -450,7 +451,7 @@ inline bool eval_tail_gate(const double *r, const std::vector<uint8_t> &valid,
   std::vector<double> abs_dev;
   abs_dev.reserve(r_val.size());
   for (double rv : r_val) abs_dev.push_back(std::fabs(rv - med_r));
-  const double sigma_hat = std::max(1.4826 * vec_median(abs_dev), 1e-12 * y_scale);
+  const double sigma_hat = std::max(1e-12 * std::max(1e-12, y_scale), 1.4826 * vec_median(abs_dev));
   uint64_t tail_cnt = 0ULL;
   double max_u_r = 0.0;
   for (double ad : abs_dev) {
@@ -489,26 +490,30 @@ inline PilotSpikeMaskResult mask_pilot_residual_spikes(
   uint64_t n_valid = 0ULL;
   double r_norm2 = 0.0;
   double y_norm2 = 0.0;
+  bool has_bad = false;
   for (uint64_t i = 0ULL; i < n; ++i) {
     if (is_masked_channel(sigma_in, i)) {
       valid[static_cast<size_t>(i)] = 0U;
       ++out.n_masked_input;
       continue;
     }
-    if (!std::isfinite(r_pilot[i]) || !std::isfinite(y_raw[i])) return out;
+    if (!std::isfinite(r_pilot[i]) || !std::isfinite(y_raw[i])) {
+      has_bad = true;
+      continue;
+    }
     ++n_valid;
     r_norm2 += r_pilot[i] * r_pilot[i];
     y_norm2 += y_raw[i] * y_raw[i];
   }
-  if (n_valid < 5ULL) return out;
+  if (has_bad || n_valid < 5ULL) return out;
   out.checked = true;
-  out.pilot_rel_res = std::sqrt(r_norm2) / std::max(std::sqrt(y_norm2), 1e-12);
+  out.pilot_rel_res = std::sqrt(r_norm2) / std::max(1e-12, std::sqrt(y_norm2));
   if (cfg.min_rel_res_floor > 0.0 && !(out.pilot_rel_res > cfg.min_rel_res_floor)) {
     out.skipped_low_rel_res = true;
     return out;
   }
 
-  const double y_scale = std::max(detail::vec_std_valid(y_raw, valid, n), 1e-12);
+  const double y_scale = std::max(1e-12, detail::vec_std_valid(y_raw, valid, n));
   const detail::D2Stats d2s = detail::compute_d2_stats(r_pilot, valid, n, y_scale);
   out.d2_mad = d2s.mad_d2;
   if (d2s.n_triples < 3ULL || !(d2s.mad_d2 > 0.0)) return out;
@@ -671,6 +676,7 @@ inline IrlsResult estimate_irls_weights(const double *X_raw, const double *y_raw
   std::vector<uint8_t> valid(static_cast<size_t>(n), 1U);
   uint64_t n_valid = 0ULL;
   double y_raw_n2 = 0.0;
+  bool has_bad_y = (y_raw == nullptr);
   for (uint64_t i = 0ULL; i < n; ++i) {
     if (is_masked_channel(sigma_in, i)) {
       valid[static_cast<size_t>(i)] = 0U;
@@ -678,16 +684,22 @@ inline IrlsResult estimate_irls_weights(const double *X_raw, const double *y_raw
       ++res.n_masked;
       continue;
     }
-    if (y_raw == nullptr || !std::isfinite(y_raw[i])) return res;
+    if (has_bad_y || !std::isfinite(y_raw[i])) {
+      has_bad_y = true;
+      continue;
+    }
     ++n_valid;
     y_raw_n2 += y_raw[i] * y_raw[i];
   }
-  if (!cfg.enable_irls || X_raw == nullptr || y_raw == nullptr ||
+  if (has_bad_y || !cfg.enable_irls || X_raw == nullptr || y_raw == nullptr ||
       n_valid < 12ULL || p == 0ULL || !(y_raw_n2 > 1e-30)) {
     return res;
   }
 
-  const double cap = std::max(1.0, cfg.max_std_cap);
+  const double cap = std::isfinite(cfg.max_std_cap) ? std::max(1.0, cfg.max_std_cap) : 15.0;
+  const double nu = (std::isfinite(cfg.nu) && cfg.nu > 0.0) ? std::max(0.5, cfg.nu) : 4.0;
+  const double dc =
+      (std::isfinite(cfg.delta_core) && cfg.delta_core >= 0.0) ? cfg.delta_core : 1.6;
   const double w_min = 1.0 / (cap * cap);
   const uint64_t k_pilot = std::min<uint64_t>(p, std::max<uint64_t>(cfg.k_target + 2ULL, 6ULL));
   const int n_steps = std::max(1, cfg.n_steps);
@@ -697,7 +709,7 @@ inline IrlsResult estimate_irls_weights(const double *X_raw, const double *y_raw
 
   std::vector<double> y_s(static_cast<size_t>(n), 0.0);
   ps.apply(y_raw, y_s.data());
-  const double y_scale = std::max(detail::vec_std_valid(y_s.data(), valid, n), 1e-12);
+  const double y_scale = std::max(1e-12, detail::vec_std_valid(y_s.data(), valid, n));
 
   // One streaming pass over X_raw for exact projected column norms ||P_S X_j||
   std::vector<double> cn_inv(static_cast<size_t>(p), 0.0);
@@ -778,7 +790,7 @@ inline IrlsResult estimate_irls_weights(const double *X_raw, const double *y_raw
           r_norm2 += r_raw[static_cast<size_t>(i)] * r_raw[static_cast<size_t>(i)];
         }
       }
-      res.pilot_rel_res = std::sqrt(r_norm2) / std::max(std::sqrt(y_raw_n2), 1e-12);
+      res.pilot_rel_res = std::sqrt(r_norm2) / std::max(1e-12, std::sqrt(y_raw_n2));
       res.tail_frac_3sig = tail_frac;
       res.d2_kurtosis = d2s.kurtosis_excess;
       res.d2_max_u = d2s.max_u;
@@ -833,7 +845,7 @@ inline IrlsResult estimate_irls_weights(const double *X_raw, const double *y_raw
     std::vector<double> abs_dev_valid;
     abs_dev_valid.reserve(r_valid.size());
     for (double rv : r_valid) abs_dev_valid.push_back(std::fabs(rv - med_r));
-    const double sigma_hat = std::max(1.4826 * detail::vec_median(abs_dev_valid), 1e-12 * y_scale);
+    const double sigma_hat = std::max(1e-12 * y_scale, 1.4826 * detail::vec_median(abs_dev_valid));
 
     std::vector<double> u_r(static_cast<size_t>(n), 0.0);
     for (uint64_t i = 0ULL; i < n; ++i) {
@@ -843,17 +855,16 @@ inline IrlsResult estimate_irls_weights(const double *X_raw, const double *y_raw
     }
 
     // Student-t_nu residual weights combined with +-1 dilated 2nd-diff innovation weights
-    const double dc = cfg.delta_core;
-    const double num_t = cfg.nu + dc * dc;
+    const double num_t = nu + dc * dc;
     const double d2_core = 1.8;
-    const double num_d2 = cfg.nu + d2_core * d2_core;
+    const double num_d2 = nu + d2_core * d2_core;
 
     std::vector<double> w_d2(static_cast<size_t>(n), 1.0);
     for (uint64_t i = 0ULL; i < n; ++i) {
       if (!valid[static_cast<size_t>(i)]) continue;
       const double ud = d2s.u_d2[static_cast<size_t>(i)];
       if (ud > d2_core) {
-        w_d2[static_cast<size_t>(i)] = std::max(w_min, std::min(1.0, num_d2 / (cfg.nu + ud * ud)));
+        w_d2[static_cast<size_t>(i)] = std::max(w_min, std::min(1.0, num_d2 / (nu + ud * ud)));
       }
     }
     for (uint64_t i = 0ULL; i < n; ++i) {
@@ -863,7 +874,7 @@ inline IrlsResult estimate_irls_weights(const double *X_raw, const double *y_raw
         continue;
       }
       const double ur = u_r[static_cast<size_t>(i)];
-      const double wt = (ur <= dc) ? 1.0 : std::max(w_min, std::min(1.0, num_t / (cfg.nu + ur * ur)));
+      const double wt = (ur <= dc) ? 1.0 : std::max(w_min, std::min(1.0, num_t / (nu + ur * ur)));
       double wd = w_d2[static_cast<size_t>(i)];
       if (ur > 1.2) {
         if (i > 0ULL && valid[static_cast<size_t>(i - 1ULL)]) {
@@ -900,11 +911,13 @@ inline IrlsResult estimate_irls_weights(const double *X_raw, const double *y_raw
 // ============================================================================
 
 inline ArWhitener build_ar_whitener(int n, const double *r_n, const double *sigma_env,
-                                    int order = 8) {
+                                    int order = 8, int r_n_len = -1) {
   ArWhitener out;
+  if (n <= 0 || r_n == nullptr || sigma_env == nullptr || r_n_len == 0) return out;
   out.n = n;
-  if (n <= 0 || r_n == nullptr || sigma_env == nullptr) return out;
-  out.q = std::max(0, std::min(order, n - 1));
+  int eff_order = order;
+  if (r_n_len > 0) eff_order = std::min(eff_order, r_n_len - 1);
+  out.q = std::max(0, std::min(eff_order, n - 1));
   out.a_list.resize(static_cast<size_t>(out.q + 1));
   out.inv_sqrt_v.resize(static_cast<size_t>(out.q + 1));
   out.inv_sigma.resize(static_cast<size_t>(n));
@@ -912,25 +925,28 @@ inline ArWhitener build_ar_whitener(int n, const double *r_n, const double *sigm
     const double si = sigma_env[i];
     out.inv_sigma[static_cast<size_t>(i)] =
         (std::isfinite(si) && si > 0.0 && si < kMaskedSigmaThreshold)
-            ? (1.0 / std::max(si, 1e-15))
+            ? (1.0 / std::max(1e-15, si))
             : 0.0;
   }
 
-  double v_prev = std::max(r_n[0], 1e-15);
+  double v_prev = std::isfinite(r_n[0]) ? std::max(1e-15, r_n[0]) : 1e-15;
   out.inv_sqrt_v[0] = 1.0 / std::sqrt(v_prev);
   std::vector<double> a_prev;
   for (int k = 1; k <= out.q; ++k) {
-    double num = r_n[k];
-    for (int j = 1; j < k; ++j) num += a_prev[static_cast<size_t>(j - 1)] * r_n[k - j];
-    double kap = -num / std::max(v_prev, 1e-15);
-    kap = std::max(-0.999999, std::min(0.999999, kap));
+    double num = std::isfinite(r_n[k]) ? r_n[k] : 0.0;
+    for (int j = 1; j < k; ++j) {
+      const double rkj = std::isfinite(r_n[k - j]) ? r_n[k - j] : 0.0;
+      num += a_prev[static_cast<size_t>(j - 1)] * rkj;
+    }
+    double kap = -num / std::max(1e-15, v_prev);
+    kap = std::isfinite(kap) ? std::max(-0.999999, std::min(0.999999, kap)) : 0.0;
     std::vector<double> a_cur(static_cast<size_t>(k));
     for (int j = 0; j < k - 1; ++j) {
       a_cur[static_cast<size_t>(j)] =
           a_prev[static_cast<size_t>(j)] + kap * a_prev[static_cast<size_t>(k - 2 - j)];
     }
     a_cur[static_cast<size_t>(k - 1)] = kap;
-    v_prev = std::max(v_prev * (1.0 - kap * kap), 1e-15);
+    v_prev = std::max(1e-15, v_prev * (1.0 - kap * kap));
     out.a_list[static_cast<size_t>(k)] = a_cur;
     out.inv_sqrt_v[static_cast<size_t>(k)] = 1.0 / std::sqrt(v_prev);
     a_prev = std::move(a_cur);
@@ -942,7 +958,12 @@ inline void apply_ar_whitener_colmajor(const ArWhitener &ar, const double *X,
                                        int p, double *out) {
   const int n = ar.n;
   const int q = ar.q;
-  if (n <= 0 || p <= 0 || X == nullptr || out == nullptr) return;
+  if (n <= 0 || q < 0 || p <= 0 || X == nullptr || out == nullptr ||
+      ar.inv_sigma.size() < static_cast<size_t>(n) ||
+      ar.a_list.size() <= static_cast<size_t>(q) ||
+      ar.inv_sqrt_v.size() <= static_cast<size_t>(q)) {
+    return;
+  }
   const double *inv_s = ar.inv_sigma.data();
   const double sc_q = ar.inv_sqrt_v[static_cast<size_t>(q)];
   const auto &aq = ar.a_list[static_cast<size_t>(q)];
@@ -993,6 +1014,12 @@ inline BandedLowerTri build_ar_additive_lh(const ArWhitener &ar,
   const int n = ar.n;
   const int q = ar.q;
   BandedLowerTri L;
+  if (n <= 0 || q < 0 || ar.inv_sigma.size() < static_cast<size_t>(n) ||
+      ar.a_list.size() <= static_cast<size_t>(q) ||
+      ar.inv_sqrt_v.size() <= static_cast<size_t>(q) ||
+      tau2.size() < static_cast<size_t>(n)) {
+    return L;
+  }
   L.n = n;
   L.q = q;
   L.data.assign(static_cast<size_t>(n) * static_cast<size_t>(q + 1), 0.0);
@@ -1015,7 +1042,7 @@ inline BandedLowerTri build_ar_additive_lh(const ArWhitener &ar,
       double acc = (d == 0) ? 1.0 : 0.0;
       for (int k = k_lo; k <= j; ++k) {
         const double tk = tau2[static_cast<size_t>(k)];
-        if (tk > 0.0) acc += w_entry(i, k) * tk * w_entry(j, k);
+        if (std::isfinite(tk) && tk > 0.0) acc += w_entry(i, k) * tk * w_entry(j, k);
       }
       L.at(i, d) = acc;
     }
@@ -1031,7 +1058,7 @@ inline BandedLowerTri build_ar_additive_lh(const ArWhitener &ar,
         s -= L.at(i, i - k) * L.at(j, j - k);
       }
       if (i == j) {
-        L.at(i, 0) = std::sqrt(std::max(s, 1e-15));
+        L.at(i, 0) = std::sqrt(std::max(1e-15, s));
       } else {
         L.at(i, d_ij) = s / L.at(j, 0);
       }
@@ -1043,6 +1070,10 @@ inline BandedLowerTri build_ar_additive_lh(const ArWhitener &ar,
 inline void solve_banded_lower_colmajor(const BandedLowerTri &L, int cols, double *data) {
   const int n = L.n;
   const int q = L.q;
+  if (n <= 0 || q < 0 || cols <= 0 || data == nullptr ||
+      L.data.size() < static_cast<size_t>(n) * static_cast<size_t>(q + 1)) {
+    return;
+  }
   for (int c = 0; c < cols; ++c) {
     double *v = data + static_cast<size_t>(c) * static_cast<size_t>(n);
     for (int i = 0; i < n; ++i) {
@@ -1075,14 +1106,24 @@ inline void apply_diagonal_irls_scaling(const double *X_raw, const double *y_raw
       if (!is_masked_channel(sigma_in, i)) valid_sig.push_back(sigma_in[i]);
     }
   }
-  const double med_s = valid_sig.empty() ? 1.0 : std::max(detail::vec_median(valid_sig), 1e-15);
+  const double med_s = valid_sig.empty() ? 1.0 : std::max(1e-15, detail::vec_median(valid_sig));
 
   std::vector<double> row_sc(static_cast<size_t>(n), 0.0);
+  uint64_t n_valid = 0ULL;
+  double sc2_sum = 0.0;
   for (uint64_t i = 0ULL; i < n; ++i) {
     if (is_masked_channel(sigma_in, i)) continue;
-    const double wi = (i < weights.size()) ? std::max(0.0, std::min(1.0, weights[static_cast<size_t>(i)])) : 1.0;
-    const double s_rel = (sigma_in != nullptr) ? std::max(sigma_in[i] / med_s, 1e-6) : 1.0;
-    row_sc[static_cast<size_t>(i)] = std::sqrt(wi) / s_rel;
+    const double wi_raw = (i < weights.size()) ? weights[static_cast<size_t>(i)] : 1.0;
+    const double wi = std::isfinite(wi_raw) ? std::max(0.0, std::min(1.0, wi_raw)) : 0.0;
+    const double s_rel = (sigma_in != nullptr) ? std::max(1e-6, sigma_in[i] / med_s) : 1.0;
+    const double sc = std::sqrt(wi) / s_rel;
+    row_sc[static_cast<size_t>(i)] = sc;
+    ++n_valid;
+    sc2_sum += sc * sc;
+  }
+  if (n_valid > 0ULL && sc2_sum > 1e-30) {
+    const double rms_norm = std::sqrt(static_cast<double>(n_valid) / sc2_sum);
+    for (uint64_t i = 0ULL; i < n; ++i) row_sc[static_cast<size_t>(i)] *= rms_norm;
   }
 
   for (uint64_t i = 0ULL; i < n; ++i) {
@@ -1108,43 +1149,84 @@ inline void apply_ar_additive_irls(const double *X_raw, const double *y_raw,
                                    double ar_tau_mult, int ar_order,
                                    std::vector<double> &X_out,
                                    std::vector<double> &y_out) {
+  X_out.clear();
+  y_out.clear();
+  if (n == 0ULL || p == 0ULL || X_raw == nullptr || y_raw == nullptr ||
+      sigma_smooth.size() < static_cast<size_t>(n) ||
+      weights.size() < static_cast<size_t>(n) || r_n.empty() ||
+      n > static_cast<uint64_t>(std::numeric_limits<int>::max()) ||
+      p > static_cast<uint64_t>(std::numeric_limits<int>::max())) {
+    return;
+  }
   const int ni = static_cast<int>(n);
   const int pi = static_cast<int>(p);
+  const int q_eff = std::max(0, std::min<int>(ar_order, static_cast<int>(r_n.size()) - 1));
+  const double tau_mult =
+      (std::isfinite(ar_tau_mult) && ar_tau_mult >= 0.0) ? ar_tau_mult : 0.0;
+
   std::vector<double> valid_sig;
   valid_sig.reserve(static_cast<size_t>(n));
   for (uint64_t i = 0ULL; i < n; ++i) {
     const double s = sigma_smooth[static_cast<size_t>(i)];
     if (std::isfinite(s) && s > 0.0 && s < kMaskedSigmaThreshold) valid_sig.push_back(s);
   }
-  const double med_s = valid_sig.empty() ? 1.0 : std::max(detail::vec_median(valid_sig), 1e-15);
+  const double med_s = valid_sig.empty() ? 1.0 : std::max(1e-15, detail::vec_median(valid_sig));
 
   std::vector<double> s_rel(static_cast<size_t>(n), 1.0);
   std::vector<double> tau2(static_cast<size_t>(n), 0.0);
+  std::vector<uint8_t> masked_vec(static_cast<size_t>(n), 0U);
+  bool any_masked = false;
   for (uint64_t i = 0ULL; i < n; ++i) {
     const double s = sigma_smooth[static_cast<size_t>(i)];
+    const double w_raw = weights[static_cast<size_t>(i)];
     const bool masked = !std::isfinite(s) || !(s > 0.0) || (s >= kMaskedSigmaThreshold) ||
-                        !(weights[static_cast<size_t>(i)] > 0.0);
+                        !std::isfinite(w_raw) || !(w_raw > 0.0);
     if (masked) {
-      s_rel[static_cast<size_t>(i)] = kMaskedSigmaThreshold;
-      tau2[static_cast<size_t>(i)] = 0.0;
+      // Keep finite s_rel = 1.0 so W_AR stays invertible, and marginalize via tau2 = 1e12.
+      s_rel[static_cast<size_t>(i)] = 1.0;
+      tau2[static_cast<size_t>(i)] = 1e12;
+      masked_vec[static_cast<size_t>(i)] = 1U;
+      any_masked = true;
     } else {
-      const double sr = std::max(s / med_s, 1e-6);
+      const double sr = std::max(1e-6, s / med_s);
       s_rel[static_cast<size_t>(i)] = sr;
-      const double wi = std::max(1e-6, std::min(1.0, weights[static_cast<size_t>(i)]));
-      tau2[static_cast<size_t>(i)] = ar_tau_mult * sr * sr * std::max(0.0, (1.0 / wi) - 1.0);
+      const double wi = std::max(1e-6, std::min(1.0, w_raw));
+      tau2[static_cast<size_t>(i)] = tau_mult * sr * sr * std::max(0.0, (1.0 / wi) - 1.0);
     }
   }
 
-  const ArWhitener ar = build_ar_whitener(ni, r_n.data(), s_rel.data(), ar_order);
+  const ArWhitener ar = build_ar_whitener(ni, r_n.data(), s_rel.data(), q_eff,
+                                          static_cast<int>(r_n.size()));
+  if (ar.n != ni) return;
   const BandedLowerTri L_H = build_ar_additive_lh(ar, tau2);
+  if (L_H.n != ni) return;
+
+  const double *X_src = X_raw;
+  const double *y_src = y_raw;
+  std::vector<double> X_clean, y_clean;
+  if (any_masked) {
+    X_clean.assign(X_raw, X_raw + static_cast<size_t>(n * p));
+    y_clean.assign(y_raw, y_raw + static_cast<size_t>(n));
+    for (uint64_t i = 0ULL; i < n; ++i) {
+      if (masked_vec[static_cast<size_t>(i)]) y_clean[static_cast<size_t>(i)] = 0.0;
+    }
+    for (uint64_t j = 0ULL; j < p; ++j) {
+      double *col = X_clean.data() + j * n;
+      for (uint64_t i = 0ULL; i < n; ++i) {
+        if (masked_vec[static_cast<size_t>(i)]) col[i] = 0.0;
+      }
+    }
+    X_src = X_clean.data();
+    y_src = y_clean.data();
+  }
 
   X_out.resize(static_cast<size_t>(n * p));
   y_out.resize(static_cast<size_t>(n));
-  apply_ar_whitener_colmajor(ar, X_raw, pi, X_out.data());
-  apply_ar_whitener_colmajor(ar, y_raw, 1, y_out.data());
+  apply_ar_whitener_colmajor(ar, X_src, pi, X_out.data());
+  apply_ar_whitener_colmajor(ar, y_src, 1, y_out.data());
   solve_banded_lower_colmajor(L_H, pi, X_out.data());
   solve_banded_lower_colmajor(L_H, 1, y_out.data());
-  detail::preserve_scale_colmajor(X_raw, X_out.data(), y_out.data(), ni, pi);
+  detail::preserve_scale_colmajor(X_src, X_out.data(), y_out.data(), ni, pi);
 }
 
 // Add exact propagated diagonal outlier variance sum_c F(i,c)^2 * tau2[c] to banded filter variance v
@@ -1153,11 +1235,17 @@ inline void add_banded_filter_outlier_var(const BandedFilter &F,
                                           std::vector<double> &v) {
   const int n = F.n;
   const int m = F.m;
-  const int w = 2 * m + 1;
+  if (n <= 0 || m < 0) return;
+  const size_t w = static_cast<size_t>(2 * m + 1);
+  if (F.data.size() < static_cast<size_t>(n) * w ||
+      tau2.size() < static_cast<size_t>(n) ||
+      v.size() < static_cast<size_t>(n)) {
+    return;
+  }
   for (int i = 0; i < n; ++i) {
     const int c0 = std::max(0, i - m);
     const int c1 = std::min(n, i + m + 1);
-    const double *row = F.data.data() + static_cast<size_t>(i * w);
+    const double *row = F.data.data() + static_cast<size_t>(i) * w;
     double extra = 0.0;
     for (int c = c0; c < c1; ++c) {
       const double fc = row[c - i + m];

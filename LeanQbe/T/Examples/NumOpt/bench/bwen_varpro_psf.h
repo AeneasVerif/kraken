@@ -26,7 +26,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <utility>
 #include <vector>
 
@@ -48,10 +50,34 @@ struct BandedWhitener {
 
   bool empty() const { return n_in == 0ULL || n_out == 0ULL || vals.empty(); }
 
+  bool is_valid() const {
+    if (n_in == 0ULL || n_out == 0ULL) return false;
+    const size_t no = static_cast<size_t>(n_out);
+    if (row_lo.size() != no || row_len.size() != no || row_off.size() != no) return false;
+    const uint64_t nvals = static_cast<uint64_t>(vals.size());
+    for (size_t i = 0U; i < no; ++i) {
+      const uint64_t lo = static_cast<uint64_t>(row_lo[i]);
+      const uint64_t len = static_cast<uint64_t>(row_len[i]);
+      const uint64_t off = row_off[i];
+      if (lo > n_in || len > n_in - lo || off > nvals || len > nvals - off) return false;
+    }
+    return true;
+  }
+
   void apply_colmajor(const double *A, uint64_t cols, double *out) const {
+    if (A == nullptr || out == nullptr || cols == 0ULL || !is_valid()) return;
+    const bool aliased =
+        (A == out) || (std::less<const double *>{}(out, A + cols * n_in) &&
+                       std::less<const double *>{}(A, out + cols * n_out));
+    std::vector<double> tmp;
+    double *dst_base = out;
+    if (aliased) {
+      tmp.resize(static_cast<size_t>(cols * n_out), 0.0);
+      dst_base = tmp.data();
+    }
     for (uint64_t j = 0ULL; j < cols; ++j) {
       const double *src = A + j * n_in;
-      double *dst = out + j * n_out;
+      double *dst = dst_base + j * n_out;
       for (uint64_t i = 0ULL; i < n_out; ++i) {
         const uint32_t lo = row_lo[static_cast<size_t>(i)];
         const uint32_t len = row_len[static_cast<size_t>(i)];
@@ -61,6 +87,9 @@ struct BandedWhitener {
         for (uint32_t k = 0U; k < len; ++k) acc += w[k] * s[k];
         dst[i] = acc;
       }
+    }
+    if (aliased) {
+      std::memcpy(out, tmp.data(), static_cast<size_t>(cols * n_out * sizeof(double)));
     }
   }
 };
@@ -175,7 +204,8 @@ inline int build_psf_kernel(double sigma, double voigt_eta, std::vector<double> 
     kernel.assign(1U, 1.0);
     return 0;
   }
-  const int R = std::min(32, std::max(1, static_cast<int>(std::ceil(3.5 * s))));
+  const double r_d = (s >= 10.0) ? 32.0 : std::min(32.0, std::max(1.0, std::ceil(3.5 * s)));
+  const int R = static_cast<int>(r_d);
   const int len = 2 * R + 1;
   kernel.assign(static_cast<size_t>(len), 0.0);
   const double eta = std::max(0.0, std::min(1.0, std::isfinite(voigt_eta) ? voigt_eta : 0.0));
@@ -202,7 +232,7 @@ inline int build_psf_kernel(double sigma, double voigt_eta, std::vector<double> 
 
   // Pseudo-Voigt: matched FWHM Lorentzian gamma_L = sigma * sqrt(2 ln 2)
   const double gamma_l = s * 1.17741002251547469101;
-  const double inv_gl2 = 1.0 / std::max(gamma_l * gamma_l, 1e-30);
+  const double inv_gl2 = 1.0 / std::max(1e-30, gamma_l * gamma_l);
   std::vector<double> kl(static_cast<size_t>(len), 0.0);
   double zl = 0.0;
   for (int t = -R; t <= R; ++t) {
@@ -213,11 +243,11 @@ inline int build_psf_kernel(double sigma, double voigt_eta, std::vector<double> 
   double ztot = 0.0;
   for (int i = 0; i < len; ++i) {
     const double v = (1.0 - eta) * (kg[static_cast<size_t>(i)] / zg) +
-                     eta * (kl[static_cast<size_t>(i)] / std::max(zl, 1e-30));
+                     eta * (kl[static_cast<size_t>(i)] / std::max(1e-30, zl));
     kernel[static_cast<size_t>(i)] = std::max(0.0, v);
     ztot += kernel[static_cast<size_t>(i)];
   }
-  const double inv_tot = 1.0 / std::max(ztot, 1e-30);
+  const double inv_tot = 1.0 / std::max(1e-30, ztot);
   for (int i = 0; i < len; ++i) kernel[static_cast<size_t>(i)] *= inv_tot;
   return R;
 }
@@ -295,12 +325,12 @@ inline void compute_psf_noise_stats(double sigma, double voigt_eta,
       for (size_t i = 0U; i + lag < L; ++i) rl += h[i] * h[i + lag];
       sum_r2 += 2.0 * rl * rl;
     }
-    return {r0, (r0 * r0) / std::max(sum_r2, 1e-30)};
+    return {r0, (r0 * r0) / std::max(1e-30, sum_r2)};
   };
 
   if (f0_ir.empty()) {
     const auto st = neff_factor(ker);
-    alpha_out = std::max(st.first, 1e-6);
+    alpha_out = std::max(1e-6, st.first);
     neff_ratio_out = std::max(1e-3, std::min(1.0, st.second));
     return;
   }
@@ -312,8 +342,8 @@ inline void compute_psf_noise_stats(double sigma, double voigt_eta,
   }
   const auto st_f0 = neff_factor(f0_ir);
   const auto st_c = neff_factor(conv);
-  alpha_out = std::max(1e-6, st_c.first / std::max(st_f0.first, 1e-30));
-  neff_ratio_out = std::max(1e-3, std::min(1.0, st_c.second / std::max(st_f0.second, 1e-30)));
+  alpha_out = std::max(1e-6, st_c.first / std::max(1e-30, st_f0.first));
+  neff_ratio_out = std::max(1e-3, std::min(1.0, st_c.second / std::max(1e-30, st_f0.second)));
 }
 
 // Affine dispersion warp: evaluates A(u(i)) where u(i) = i + delta + delta_1 * (i - c),
@@ -322,17 +352,20 @@ inline void warp_affine_colmajor(const double *A, uint64_t n, uint64_t cols,
                                  double delta, double delta1, InterpMode mode,
                                  double *out) {
   if (n == 0ULL || cols == 0ULL || A == nullptr || out == nullptr) return;
-  if ((std::fabs(delta) < 1e-15 && std::fabs(delta1) < 1e-15) || n < 2ULL) {
+  if (!std::isfinite(delta) || !std::isfinite(delta1) ||
+      (std::fabs(delta) < 1e-15 && std::fabs(delta1) < 1e-15) || n < 2ULL) {
     if (out != A) std::memcpy(out, A, static_cast<size_t>(n * cols * sizeof(double)));
     return;
   }
   const int64_t ni = static_cast<int64_t>(n);
   const double center = 0.5 * static_cast<double>(n - 1ULL);
+  const double bound = 2.0 * static_cast<double>(ni);
 
   // Fast path: pure rigid shift (delta1 == 0) shares stencil weights across all rows!
   if (std::fabs(delta1) < 1e-15) {
-    const int64_t k = static_cast<int64_t>(std::floor(delta));
-    const double f = delta - static_cast<double>(k);
+    const double d_cl = std::max(-bound, std::min(bound, delta));
+    const int64_t k = static_cast<int64_t>(std::floor(d_cl));
+    const double f = d_cl - static_cast<double>(k);
     std::vector<double> tmp;
     if (A == out) tmp.resize(static_cast<size_t>(n));
     if (mode == InterpMode::LINEAR_CLAMP) {
@@ -396,7 +429,10 @@ inline void warp_affine_colmajor(const double *A, uint64_t n, uint64_t cols,
   std::vector<int64_t> ks(static_cast<size_t>(n));
   std::vector<double> wbuf(static_cast<size_t>(n * 4ULL));
   for (int64_t i = 0; i < ni; ++i) {
-    const double u = static_cast<double>(i) + delta + delta1 * (static_cast<double>(i) - center);
+    const double u_raw =
+        static_cast<double>(i) + delta + delta1 * (static_cast<double>(i) - center);
+    const double u = std::isfinite(u_raw) ? std::max(-bound, std::min(bound, u_raw))
+                                          : static_cast<double>(i);
     const int64_t k = static_cast<int64_t>(std::floor(u));
     const double f = u - static_cast<double>(k);
     ks[static_cast<size_t>(i)] = k;
@@ -410,6 +446,7 @@ inline void warp_affine_colmajor(const double *A, uint64_t n, uint64_t cols,
 
   std::vector<double> tmp;
   if (A == out) tmp.resize(static_cast<size_t>(n));
+  const bool lin_ext = (mode == InterpMode::CATMULL_ROM_LINEXTRAP);
   for (uint64_t j = 0ULL; j < cols; ++j) {
     const double *src = A + j * n;
     double *dst = (A == out) ? tmp.data() : (out + j * n);
@@ -426,6 +463,11 @@ inline void warp_affine_colmajor(const double *A, uint64_t n, uint64_t cols,
         const double *hw = wbuf.data() + static_cast<size_t>(i) * 4U;
         if (k >= 1 && k <= ni - 3) {
           dst[i] = hw[0] * src[k - 1] + hw[1] * src[k] + hw[2] * src[k + 1] + hw[3] * src[k + 2];
+        } else if (lin_ext) {
+          dst[i] = hw[0] * eval_edge_linextrap(src, ni, k - 1) +
+                   hw[1] * eval_edge_linextrap(src, ni, k) +
+                   hw[2] * eval_edge_linextrap(src, ni, k + 1) +
+                   hw[3] * eval_edge_linextrap(src, ni, k + 2);
         } else {
           dst[i] = hw[0] * src[clamp_i64(k - 1, 0, ni - 1)] +
                    hw[1] * src[clamp_i64(k, 0, ni - 1)] +
@@ -441,6 +483,11 @@ inline void warp_affine_colmajor(const double *A, uint64_t n, uint64_t cols,
 inline void inverse_affine_params(double delta, double delta1,
                                   double &delta_inv, double &delta1_inv) {
   const double denom = 1.0 + delta1;
+  if (!std::isfinite(delta) || !std::isfinite(delta1) || !(std::fabs(denom) > 1e-12)) {
+    delta_inv = 0.0;
+    delta1_inv = 0.0;
+    return;
+  }
   delta_inv = -delta / denom;
   delta1_inv = -delta1 / denom;
 }
@@ -465,7 +512,7 @@ inline double solve_small_nnls(const double *W, uint64_t n, const std::vector<ui
     for (size_t c = a; c < m; ++c) {
       G[a * m + c] = G[c * m + a] = dot_n(wa, W + static_cast<uint64_t>(supp[c]) * n, n);
     }
-    G[a * m + a] += std::max(rho, 1e-12);
+    G[a * m + a] += std::max(1e-12, rho);
   }
   for (int it = 0; it < 160; ++it) {
     double max_du = 0.0;
@@ -474,7 +521,7 @@ inline double solve_small_nnls(const double *W, uint64_t n, const std::vector<ui
       for (size_t c = 0U; c < m; ++c) {
         if (c != a) rhs -= G[a * m + c] * u_out[c];
       }
-      const double un = std::max(0.0, rhs / std::max(G[a * m + a], 1e-30));
+      const double un = std::max(0.0, rhs / std::max(1e-30, G[a * m + a]));
       max_du = std::max(max_du, std::fabs(un - u_out[a]));
       u_out[a] = un;
     }
@@ -491,7 +538,7 @@ inline double solve_small_nnls(const double *W, uint64_t n, const std::vector<ui
     if (r_out != nullptr) (*r_out)[static_cast<size_t>(i)] = ri;
     r2 += ri * ri;
   }
-  return 0.5 * r2 + 0.5 * std::max(rho, 0.0) * dot_n(u_out.data(), u_out.data(), m);
+  return 0.5 * r2 + 0.5 * std::max(0.0, rho) * dot_n(u_out.data(), u_out.data(), m);
 }
 
 inline bool has_comp_clash(const std::vector<uint32_t> &sp, uint32_t j, const uint32_t *cs) {
@@ -510,7 +557,7 @@ inline std::pair<double, std::vector<uint32_t>> eval_omp_varpro(
   std::vector<double> u;
   for (uint64_t j = 0ULL; j < s; ++j) {
     cn_inv[static_cast<size_t>(j)] =
-        1.0 / std::max(std::sqrt(dot_n(W + j * n, W + j * n, n)), 1e-15);
+        1.0 / std::max(1e-15, std::sqrt(dot_n(W + j * n, W + j * n, n)));
   }
   std::vector<uint32_t> supp;
   double obj = 0.5 * dot_n(y, y, n);
@@ -586,8 +633,8 @@ inline VarProPsfResult align_spectrum_varpro_psf_impl(
   const bool has_U = (U_opt != nullptr && !U_opt->empty());
   const uint64_t n_w = has_U ? U_opt->n_out : n;
   const double ne0 = (std::isfinite(cfg.n_eff) && cfg.n_eff > 0.0)
-                         ? std::max(cfg.n_eff, 2.0)
-                         : std::max(static_cast<double>(n_w), 2.0);
+                         ? std::max(2.0, cfg.n_eff)
+                         : std::max(2.0, static_cast<double>(n_w));
   res.out_neff = ne0;
 
   if (y_raw != nullptr && y_out != nullptr && y_raw != y_out && n > 0ULL) {
@@ -602,7 +649,7 @@ inline VarProPsfResult align_spectrum_varpro_psf_impl(
       cfg.k_target == 0ULL) {
     return res;
   }
-  if (has_U && U_opt->n_in != n) return res;
+  if (has_U && (U_opt->n_in != n || !U_opt->is_valid())) return res;
   for (uint64_t i = 0ULL; i < n; ++i) {
     if (!std::isfinite(y_raw[i])) return res;
   }
@@ -627,6 +674,9 @@ inline VarProPsfResult align_spectrum_varpro_psf_impl(
   const double *y_w0 = y_raw;
   if (has_U) {
     if (X_w0_opt != nullptr) {
+      for (uint64_t k = 0ULL; k < n_w * p; ++k) {
+        if (!std::isfinite(X_w0_opt[k])) return res;
+      }
       X_w0 = X_w0_opt;
     } else {
       X_w0_buf.resize(static_cast<size_t>(n_w * p));
@@ -634,6 +684,9 @@ inline VarProPsfResult align_spectrum_varpro_psf_impl(
       X_w0 = X_w0_buf.data();
     }
     if (y_w0_opt != nullptr) {
+      for (uint64_t i = 0ULL; i < n_w; ++i) {
+        if (!std::isfinite(y_w0_opt[i])) return res;
+      }
       y_w0 = y_w0_opt;
     } else {
       y_w0_buf.resize(static_cast<size_t>(n_w));
@@ -666,7 +719,7 @@ inline VarProPsfResult align_spectrum_varpro_psf_impl(
   std::vector<double> cn_inv(static_cast<size_t>(p), 0.0);
   for (uint64_t j = 0ULL; j < p; ++j) {
     cn_inv[static_cast<size_t>(j)] =
-        1.0 / std::max(std::sqrt(dot_n(X_w0 + j * n_w, X_w0 + j * n_w, n_w)), 1e-15);
+        1.0 / std::max(1e-15, std::sqrt(dot_n(X_w0 + j * n_w, X_w0 + j * n_w, n_w)));
   }
 
   auto build_y_screen = [&](double d_g, double s_g, double e1_g, std::vector<double> &yw_out) {
@@ -976,7 +1029,7 @@ inline VarProPsfResult align_spectrum_varpro_psf_impl(
     const auto r = eval_omp_varpro(W_cur.data(), n_w, s_dim, y_use, comp_S.data(),
                                    cfg.k_target, cfg.rho, polish);
     eo.phi_raw = r.first;
-    eo.phi_norm = r.first / std::max(eo.alpha_eff, 1e-6);
+    eo.phi_norm = r.first / std::max(1e-6, eo.alpha_eff);
     eo.supp = r.second;
     return eo;
   };
@@ -1025,7 +1078,7 @@ inline VarProPsfResult align_spectrum_varpro_psf_impl(
     std::vector<uint32_t> loc_s(static_cast<size_t>(m));
     for (uint64_t a = 0ULL; a < m; ++a) loc_s[static_cast<size_t>(a)] = static_cast<uint32_t>(a);
     const double pr = solve_small_nnls(W_cur.data(), n_w, loc_s, y_use, cfg.rho, u_tmp);
-    return pr / std::max(a_eff, 1e-6);
+    return pr / std::max(1e-6, a_eff);
   };
 
   const double gr = 0.5 * (std::sqrt(5.0) - 1.0);
@@ -1403,7 +1456,7 @@ inline VarProPsfResult align_spectrum_varpro_psf_impl(
       const double *yw_u = prepare_subspace(cd, 0.0, ce, ad, nd);
       std::vector<double> r_w0;
       (void)solve_small_nnls(W_cur.data(), n_w, ev_c.supp, yw_u, cfg.rho, u_tmp, &r_w0);
-      bart_warp = std::max(bart_neff / std::max(ev_c.neff_ratio, 1e-3),
+      bart_warp = std::max(bart_neff / std::max(1e-3, ev_c.neff_ratio),
                            bartlett_residual_neff(r_w0.data(), n_w, 32ULL));
     }
     const double ne0_eff = (act_s || act_e) ? std::max(4.0, std::min(ne0, bart_warp)) : ne0;
@@ -1442,24 +1495,24 @@ inline VarProPsfResult align_spectrum_varpro_psf_impl(
       const double phi_w0_omp = eval_pt(cd, 0.0, ce, false).phi_norm;
       const double phi_w0_ref = std::min(phi_0_star, std::min(phi_w0_same, phi_w0_omp));
       const double ll_warp =
-          ne0_eff * std::log(std::max(phi_0_star, 1e-30) / std::max(phi_w0_ref, 1e-30));
+          ne0_eff * std::log(std::max(1e-30, phi_0_star) / std::max(1e-30, phi_w0_ref));
       const double ll_psf =
-          ne_c * std::log(std::max(phi_w0_ref, 1e-30) / std::max(ev_c.phi_norm, 1e-30));
+          ne_c * std::log(std::max(1e-30, phi_w0_ref) / std::max(1e-30, ev_c.phi_norm));
       const double pen_warp = (warp_k_sum + warp_prior) * lne0;
       const double pen_psf = (psf_k + psf_prior) * lne;
       bic_gain = (ll_warp - pen_warp) + (ll_psf - pen_psf);
       same_gain =
-          ne0_eff * std::log(std::max(phi_0_same, 1e-30) / std::max(std::min(phi_0_same, phi_w0_same), 1e-30)) +
-          ne_c * std::log(std::max(std::min(phi_0_same, phi_w0_same), 1e-30) / std::max(ev_c.phi_norm, 1e-30));
+          ne0_eff * std::log(std::max(1e-30, phi_0_same) / std::max(1e-30, std::min(phi_0_same, phi_w0_same))) +
+          ne_c * std::log(std::max(1e-30, std::min(phi_0_same, phi_w0_same)) / std::max(1e-30, ev_c.phi_norm));
       same_thresh = warp_k_sum * lne0 + psf_k * lne;
       if (!(ll_psf > pen_psf)) continue;
     } else {
       const double k_tot = warp_k_sum + psf_k;
       const double pen_bic = (k_tot + warp_prior + psf_prior) * lne;
       const double ll_gain =
-          ne_c * std::log(std::max(phi_0_star, 1e-30) / std::max(ev_c.phi_norm, 1e-30));
+          ne_c * std::log(std::max(1e-30, phi_0_star) / std::max(1e-30, ev_c.phi_norm));
       bic_gain = ll_gain - pen_bic;
-      same_gain = ne_c * std::log(std::max(phi_0_same, 1e-30) / std::max(ev_c.phi_norm, 1e-30));
+      same_gain = ne_c * std::log(std::max(1e-30, phi_0_same) / std::max(1e-30, ev_c.phi_norm));
       same_thresh = k_tot * lne;
     }
 
@@ -1502,7 +1555,7 @@ inline VarProPsfResult align_spectrum_varpro_psf_impl(
                                                   comp_S.data(), cfg.k_target, cfg.rho, true).first;
       const double phi_blur_ref = std::min(phi_blur_same, phi_blur_omp);
       const double s_marg_gain =
-          ne_c * std::log(std::max(phi_blur_ref, 1e-30) / std::max(ev_c.phi_raw, 1e-30));
+          ne_c * std::log(std::max(1e-30, phi_blur_ref) / std::max(1e-30, ev_c.phi_raw));
       if (!(s_marg_gain > cfg.bic_kappa * lne)) {
         continue;
       }
@@ -1586,7 +1639,7 @@ inline VarProPsfResult align_spectrum_varpro_psf_impl(
     if (cfg.interp_mode == InterpMode::LINEAR_CLAMP) {
       const double w0 = 1.0 - f, w1 = f;
       const double r0 = w0 * w0 + w1 * w1, r1 = w0 * w1;
-      ne_out = std::max(2.0, ne_out * (r0 * r0) / std::max(r0 * r0 + 2.0 * r1 * r1, 1e-30));
+      ne_out = std::max(2.0, ne_out * (r0 * r0) / std::max(1e-30, r0 * r0 + 2.0 * r1 * r1));
     } else {
       double h[4];
       catmull_weights(f, h);
@@ -1594,7 +1647,7 @@ inline VarProPsfResult align_spectrum_varpro_psf_impl(
       const double r1 = h[0] * h[1] + h[1] * h[2] + h[2] * h[3];
       const double r2 = h[0] * h[2] + h[1] * h[3];
       const double r3 = h[0] * h[3];
-      const double tr2 = std::max(r0 * r0 + 2.0 * (r1 * r1 + r2 * r2 + r3 * r3), 1e-30);
+      const double tr2 = std::max(1e-30, r0 * r0 + 2.0 * (r1 * r1 + r2 * r2 + r3 * r3));
       ne_out = std::max(2.0, ne_out * (r0 * r0) / tr2);
     }
   }

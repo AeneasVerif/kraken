@@ -12,8 +12,10 @@
  */
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <vector>
 
 namespace bwen_rerank {
@@ -89,10 +91,10 @@ inline f64 median_inplace(VecF &v) {
   const size_t n = v.size();
   if (n == 0U) return 0.0;
   const size_t mid = n / 2U;
-  std::nth_element(v.begin(), v.begin() + static_cast<ptrdiff_t>(mid), v.end());
+  std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(mid), v.end());
   f64 m = v[mid];
   if ((n & 1U) == 0U && mid > 0U) {
-    m = 0.5 * (*std::max_element(v.begin(), v.begin() + static_cast<ptrdiff_t>(mid)) + m);
+    m = 0.5 * (*std::max_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(mid)) + m);
   }
   return m;
 }
@@ -102,7 +104,7 @@ inline f64 robust_mad(const f64 *r, u64 n, VecF &tmp) {
   tmp.assign(r, r + n);
   const f64 med = median_inplace(tmp);
   for (u64 i = 0ULL; i < n; ++i) tmp[static_cast<size_t>(i)] = std::abs(r[i] - med);
-  return std::max(1.4826 * median_inplace(tmp), 1e-12);
+  return std::max(1e-12, 1.4826 * median_inplace(tmp));
 }
 
 inline void resid_moments(const f64 *r, u64 n, f64 &acf1, f64 &kurt) {
@@ -143,6 +145,15 @@ inline void detrend_boxcar_hp(const f64 *r, u64 n, int32_t hw,
   }
 }
 
+inline bool candidate_finite(const PoolCandidate &c) {
+  if (!std::isfinite(c.p_hi)) return false;
+  const size_t k = std::min(c.supp.size(), c.vals.size());
+  for (size_t a = 0U; a < k; ++a) {
+    if (!std::isfinite(c.vals[a])) return false;
+  }
+  return true;
+}
+
 inline void build_residual(const f64 *X, const f64 *y, u64 n, u64 p,
                            const PoolCandidate &c, f64 *r_out) {
   std::memcpy(r_out, y, static_cast<size_t>(n) * sizeof(f64));
@@ -150,7 +161,7 @@ inline void build_residual(const f64 *X, const f64 *y, u64 n, u64 p,
   for (size_t a = 0U; a < k; ++a) {
     const u32 j = c.supp[a];
     const f64 v = c.vals[a];
-    if (static_cast<u64>(j) >= p || v == 0.0) continue;
+    if (static_cast<u64>(j) >= p || !std::isfinite(v) || v == 0.0) continue;
     const f64 *xj = X + static_cast<u64>(j) * n;
     for (u64 i = 0ULL; i < n; ++i) r_out[i] -= v * xj[i];
   }
@@ -165,6 +176,25 @@ inline RerankResult rerank_rashomon_pool(
   RerankResult res;
   const size_t M = pool.size();
   if (!X_t || !y_t || n_t == 0ULL || p == 0ULL || M == 0U) return res;
+  if (!detail::candidate_finite(pool[0])) return res;
+  for (u64 i = 0ULL; i < n_t; ++i) {
+    if (!std::isfinite(y_t[i])) return res;
+  }
+  for (u64 k = 0ULL; k < n_t * p; ++k) {
+    if (!std::isfinite(X_t[k])) return res;
+  }
+
+  const bool has_raw = (cfg.ghost_use_raw && X_raw != nullptr && y_raw != nullptr && n_raw > 0ULL);
+  const bool diff_raw = has_raw && (X_raw != X_t || y_raw != y_t || n_raw != n_t);
+  if (diff_raw) {
+    for (u64 i = 0ULL; i < n_raw; ++i) {
+      if (!std::isfinite(y_raw[i])) return res;
+    }
+    for (u64 k = 0ULL; k < n_raw * p; ++k) {
+      if (!std::isfinite(X_raw[k])) return res;
+    }
+  }
+
   res.ok = true;
   res.order.resize(M);
   res.diags.resize(M);
@@ -179,14 +209,12 @@ inline RerankResult rerank_rashomon_pool(
     return res;
   }
 
-  const bool has_raw = (cfg.ghost_use_raw && X_raw != nullptr && y_raw != nullptr && n_raw > 0ULL);
-  const bool diff_raw = has_raw && (X_raw != X_t || y_raw != y_t || n_raw != n_t);
   const f64 *Xg = diff_raw ? X_raw : X_t;
   const f64 *yg = diff_raw ? y_raw : y_t;
   const u64 ng = diff_raw ? n_raw : n_t;
 
-  const f64 p0 = std::max(pool[0].p_hi, 1e-30);
-  const f64 eps_eff = std::max(0.0, cfg.eps_gate);
+  const f64 p0 = std::max(1e-30, pool[0].p_hi);
+  const f64 eps_eff = std::isfinite(cfg.eps_gate) ? std::max(0.0, cfg.eps_gate) : 0.0;
 
   VecF rt(static_cast<size_t>(n_t), 0.0);
   VecF rg_buf;
@@ -201,6 +229,9 @@ inline RerankResult rerank_rashomon_pool(
     detail::build_residual(Xg, yg, ng, p, pool[0], rg_buf.data());
     rg0 = rg_buf.data();
   }
+  f64 rss_g0_raw = 0.0;
+  for (u64 i = 0ULL; i < ng; ++i) rss_g0_raw += rg0[i] * rg0[i];
+  const f64 rss_g0 = std::max(1e-30, rss_g0_raw);
 
   f64 dk = 0.0, da = 0.0;
   detail::resid_moments(rt.data(), n_t, res.rank0_acf1, dk);
@@ -225,11 +256,14 @@ inline RerankResult rerank_rashomon_pool(
   VecSz act;
   act.reserve(M);
   for (size_t m = 0U; m < M; ++m) {
-    const f64 gap = std::isfinite(pool[m].p_hi) ? ((pool[m].p_hi - p0) / p0) : 1e30;
+    const bool valid_cand = detail::candidate_finite(pool[m]);
+    const f64 gap = valid_cand ? ((pool[m].p_hi - p0) / p0) : 1e30;
     res.diags[m].rel_gap = gap;
-    if (m == 0U || gap <= eps_eff) {
+    if (m == 0U || (valid_cand && gap <= eps_eff)) {
       res.diags[m].in_gate = true;
       act.push_back(m);
+    } else {
+      res.diags[m].final_score = std::numeric_limits<f64>::infinity();
     }
   }
   res.n_in_gate = static_cast<u32>(act.size());
@@ -257,7 +291,8 @@ inline RerankResult rerank_rashomon_pool(
   f64 tau_g = 0.0;
   if (need_ghost) {
     detail::detrend_boxcar_hp(rg0, ng, hw, cs_buf, rg_hp.data());
-    tau_g = std::max(0.0, cfg.ghost_tau_sigma) * detail::robust_mad(rg_hp.data(), ng, mad_buf);
+    const f64 tau_mult = std::isfinite(cfg.ghost_tau_sigma) ? std::max(0.0, cfg.ghost_tau_sigma) : 2.0;
+    tau_g = tau_mult * detail::robust_mad(rg_hp.data(), ng, mad_buf);
   }
 
   for (size_t m : act) {
@@ -267,9 +302,9 @@ inline RerankResult rerank_rashomon_pool(
       if (m > 0U) detail::build_residual(X_t, y_t, n_t, p, pool[m], rt.data());
       f64 rss_t = 0.0;
       for (u64 i = 0ULL; i < n_t; ++i) rss_t += rt[static_cast<size_t>(i)] * rt[static_cast<size_t>(i)];
-      d.rss_t = std::max(rss_t, 1e-30);
+      d.rss_t = std::max(1e-30, rss_t);
     } else {
-      d.rss_t = std::max(2.0 * pool[m].p_hi, 1e-30);
+      d.rss_t = std::max(1e-30, 2.0 * pool[m].p_hi);
     }
 
     if (need_ghost) {
@@ -287,7 +322,7 @@ inline RerankResult rerank_rashomon_pool(
         if (exc > 0.0) neg_t += exc * exc;
       }
       d.ghost_neg_tail = neg_t;
-      d.ghost_score = cfg.ghost_asym_huber ? std::max(ah, 1e-30) : neg_t;
+      d.ghost_score = cfg.ghost_asym_huber ? std::max(1e-30, ah) : neg_t;
     }
 
     if (need_deriv) {
@@ -302,36 +337,43 @@ inline RerankResult rerank_rashomon_pool(
                        rt[static_cast<size_t>(i)];
         e2 += df * df;
       }
-      d.deriv_d1 = std::max(e1, 1e-30);
-      d.deriv_d2 = std::max(e2, 1e-30);
-      d.deriv_comb = std::max(cfg.deriv_w1 * e1 + cfg.deriv_w2 * e2, 1e-30);
+      d.deriv_d1 = std::max(1e-30, e1);
+      d.deriv_d2 = std::max(1e-30, e2);
+      d.deriv_comb = std::max(1e-30, cfg.deriv_w1 * e1 + cfg.deriv_w2 * e2);
     }
   }
 
   const CandDiag &d0 = res.diags[0];
-  const f64 g0 = std::max(d0.ghost_score, 1e-30);
-  const f64 dv0 = std::max(d0.deriv_comb, 1e-30);
+  const f64 g0 = std::max(1e-30, d0.ghost_score);
+  const f64 dv0 = std::max(1e-30, d0.deriv_comb);
+  auto ghost_delta = [&](const CandDiag &d) -> f64 {
+    return cfg.ghost_asym_huber
+               ? ((d.ghost_score - g0) / g0)
+               : ((d.ghost_neg_tail - d0.ghost_neg_tail) / rss_g0);
+  };
   for (size_t m : act) {
     CandDiag &d = res.diags[m];
     f64 sc = d.rel_gap;
     if (cfg.mode == MODE_GHOST_PEAK) {
-      sc = cfg.ghost_asym_huber
-               ? ((d.ghost_score - g0) / g0)
-               : (d.rel_gap + (d.ghost_neg_tail - d0.ghost_neg_tail) / std::max(d0.rss_t, 1e-30));
+      sc = cfg.ghost_asym_huber ? ghost_delta(d) : (d.rel_gap + ghost_delta(d));
     } else if (cfg.mode == MODE_DERIV_CONSIST) {
       sc = (d.deriv_comb - dv0) / dv0;
     } else if (cfg.mode == MODE_COMBO) {
       sc = cfg.w_p * d.rel_gap;
-      if (need_ghost) sc += cfg.w_ghost * ((d.ghost_score - g0) / g0);
+      if (need_ghost) sc += cfg.w_ghost * ghost_delta(d);
       if (need_deriv) sc += cfg.w_deriv * ((d.deriv_comb - dv0) / dv0);
     }
     d.final_score = sc;
   }
 
   std::stable_sort(act.begin(), act.end(), [&](size_t a, size_t b) {
-    return (res.diags[a].final_score != res.diags[b].final_score)
-               ? (res.diags[a].final_score < res.diags[b].final_score)
-               : (a < b);
+    const f64 sa = res.diags[a].final_score;
+    const f64 sb = res.diags[b].final_score;
+    const bool fa = std::isfinite(sa);
+    const bool fb = std::isfinite(sb);
+    if (fa != fb) return fa;
+    if (fa && sa != sb) return sa < sb;
+    return a < b;
   });
   size_t pos = 0U;
   for (size_t m : act) res.order[pos++] = static_cast<u32>(m);

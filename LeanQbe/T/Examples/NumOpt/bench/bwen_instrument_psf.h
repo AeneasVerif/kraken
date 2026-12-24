@@ -78,7 +78,9 @@ struct BandedInstrumentPsf {
       const uint64_t lo = static_cast<uint64_t>(row_lo[static_cast<size_t>(i)]);
       const uint64_t len = static_cast<uint64_t>(row_len[static_cast<size_t>(i)]);
       const uint64_t off = row_off[static_cast<size_t>(i)];
-      if (len == 0ULL || lo + len > n || off + len > total_vals) return false;
+      if (len == 0ULL || lo > n || len > n - lo || off > total_vals || len > total_vals - off) {
+        return false;
+      }
       double rsum = 0.0;
       for (uint64_t k = 0ULL; k < len; ++k) {
         const double w = vals[static_cast<size_t>(off + k)];
@@ -217,16 +219,24 @@ inline StationaryPsf make_identity_psf() {
 }
 
 inline StationaryPsf make_gaussian_psf(double sigma, int max_radius = kDefaultMaxRadius) {
-  const double s = std::fabs(sigma);
-  if (!(s > 1e-12) || !std::isfinite(s) || max_radius <= 0) {
+  if (!std::isfinite(sigma) || sigma < 0.0) {
+    StationaryPsf bad;
+    bad.radius = -1;
+    return bad;
+  }
+  if (!(sigma > 1e-12) || max_radius <= 0) {
     return make_identity_psf();
   }
-  const int R = std::min(max_radius, std::max(1, static_cast<int>(std::ceil(3.5 * s))));
+  const double max_r_d = static_cast<double>(max_radius);
+  const double r_d = (sigma >= max_r_d)
+                         ? max_r_d
+                         : std::min(max_r_d, std::max(1.0, std::ceil(3.5 * sigma)));
+  const int R = static_cast<int>(r_d);
   const int len = 2 * R + 1;
   StationaryPsf p;
   p.radius = R;
   p.kernel.assign(static_cast<size_t>(len), 0.0);
-  const double inv_2s2 = 0.5 / (s * s);
+  const double inv_2s2 = 0.5 / (sigma * sigma);
   double z = 0.0;
   for (int t = -R; t <= R; ++t) {
     const double v = std::exp(-static_cast<double>(t * t) * inv_2s2);
@@ -241,14 +251,22 @@ inline StationaryPsf make_gaussian_psf(double sigma, int max_radius = kDefaultMa
 
 inline StationaryPsf make_voigt_psf(double sigma, double voigt_eta,
                                     int max_radius = kDefaultMaxRadius) {
-  const double s = std::fabs(sigma);
-  if (!(s > 1e-12) || !std::isfinite(s) || max_radius <= 0) {
+  if (!std::isfinite(sigma) || sigma < 0.0) {
+    StationaryPsf bad;
+    bad.radius = -1;
+    return bad;
+  }
+  if (!(sigma > 1e-12) || max_radius <= 0) {
     return make_identity_psf();
   }
   const double eta = std::max(0.0, std::min(1.0, std::isfinite(voigt_eta) ? voigt_eta : 0.0));
-  if (eta <= 1e-15) return make_gaussian_psf(s, max_radius);
+  if (eta <= 1e-15) return make_gaussian_psf(sigma, max_radius);
 
-  const int R = std::min(max_radius, std::max(1, static_cast<int>(std::ceil(3.5 * s))));
+  const double max_r_d = static_cast<double>(max_radius);
+  const double r_d = (sigma >= max_r_d)
+                         ? max_r_d
+                         : std::min(max_r_d, std::max(1.0, std::ceil(3.5 * sigma)));
+  const int R = static_cast<int>(r_d);
   const int len = 2 * R + 1;
   StationaryPsf p;
   p.radius = R;
@@ -256,9 +274,9 @@ inline StationaryPsf make_voigt_psf(double sigma, double voigt_eta,
 
   std::vector<double> kg(static_cast<size_t>(len), 0.0);
   std::vector<double> kl(static_cast<size_t>(len), 0.0);
-  const double inv_2s2 = 0.5 / (s * s);
-  const double gamma_l = s * kSqrt2Ln2;
-  const double inv_gl2 = 1.0 / std::max(gamma_l * gamma_l, 1e-30);
+  const double inv_2s2 = 0.5 / (sigma * sigma);
+  const double gamma_l = sigma * kSqrt2Ln2;
+  const double inv_gl2 = 1.0 / std::max(1e-30, gamma_l * gamma_l);
   double zg = 0.0;
   double zl = 0.0;
   for (int t = -R; t <= R; ++t) {
@@ -289,14 +307,25 @@ inline StationaryPsf make_asymmetric_coma_psf(double sigma_left, double sigma_ri
                                               int coma_sign = 1,
                                               bool zero_centroid = false,
                                               int max_radius = kDefaultMaxRadius) {
-  const double sl = (std::isfinite(sigma_left) && sigma_left > 0.0) ? sigma_left : 0.0;
-  const double sr = (std::isfinite(sigma_right) && sigma_right > 0.0) ? sigma_right : 0.0;
-  const double ct = (std::isfinite(coma_tail) && coma_tail > 0.0) ? coma_tail : 0.0;
+  if (!std::isfinite(sigma_left) || sigma_left < 0.0 ||
+      !std::isfinite(sigma_right) || sigma_right < 0.0 ||
+      !std::isfinite(coma_tail) || coma_tail < 0.0) {
+    StationaryPsf bad;
+    bad.radius = -1;
+    return bad;
+  }
+  const double sl = sigma_left;
+  const double sr = sigma_right;
+  const double ct = coma_tail;
   if (!(sl > 1e-12 || sr > 1e-12) || max_radius <= 0) {
     return make_identity_psf();
   }
   const double smax = std::max(sl, sr);
-  const int R = std::min(max_radius, std::max(2, static_cast<int>(std::ceil(4.2 * smax))));
+  const double max_r_d = static_cast<double>(max_radius);
+  const double r_d = (smax >= max_r_d)
+                         ? max_r_d
+                         : std::min(max_r_d, std::max(2.0, std::ceil(4.2 * smax)));
+  const int R = static_cast<int>(r_d);
   const int len = 2 * R + 1;
   const double dir = (coma_sign >= 0) ? 1.0 : -1.0;
 
@@ -476,12 +505,15 @@ inline BandedInstrumentPsf make_wavelength_varying_gaussian_psf(
 
 inline BandedInstrumentPsf make_wavelength_varying_linear_gaussian_psf(
     uint64_t n, double sigma_start, double sigma_end, int max_radius = kDefaultMaxRadius) {
-  if (n == 0ULL) return BandedInstrumentPsf{};
+  if (n == 0ULL || !std::isfinite(sigma_start) || sigma_start < 0.0 ||
+      !std::isfinite(sigma_end) || sigma_end < 0.0) {
+    return BandedInstrumentPsf{};
+  }
   std::vector<double> sigs(static_cast<size_t>(n), 0.0);
   const double denom = (n > 1ULL) ? static_cast<double>(n - 1ULL) : 1.0;
   for (uint64_t i = 0ULL; i < n; ++i) {
     const double frac = static_cast<double>(i) / denom;
-    sigs[static_cast<size_t>(i)] = sigma_start + (sigma_end - sigma_start) * frac;
+    sigs[static_cast<size_t>(i)] = std::max(0.0, sigma_start + (sigma_end - sigma_start) * frac);
   }
   return make_wavelength_varying_gaussian_psf(n, sigs.data(), max_radius);
 }
@@ -692,6 +724,9 @@ inline MultiWidthSos1Library build_multi_width_sos1_library(
     const MultiWidthSos1Config &cfg = MultiWidthSos1Config{}) {
   MultiWidthSos1Library out;
   if (X_raw == nullptr || n == 0ULL || p == 0ULL || cfg.sigmas.empty()) return out;
+  for (uint64_t k = 0ULL; k < n * p; ++k) {
+    if (!std::isfinite(X_raw[k])) return out;
+  }
 
   const uint64_t nw = static_cast<uint64_t>(cfg.sigmas.size());
   const uint64_t max_cols = std::max<uint64_t>(nw, cfg.max_aug_cols);
@@ -699,7 +734,7 @@ inline MultiWidthSos1Library build_multi_width_sos1_library(
   for (uint64_t w = 0ULL; w < nw; ++w) {
     const double sig = cfg.sigmas[static_cast<size_t>(w)];
     if (!std::isfinite(sig) || sig < 0.0) return out;
-    psfs[static_cast<size_t>(w)] = (cfg.voigt_eta > 1e-15)
+    psfs[static_cast<size_t>(w)] = (std::isfinite(cfg.voigt_eta) && cfg.voigt_eta > 1e-15)
                                        ? make_voigt_psf(sig, cfg.voigt_eta)
                                        : make_gaussian_psf(sig);
     if (!psfs[static_cast<size_t>(w)].is_valid()) return out;
@@ -712,7 +747,16 @@ inline MultiWidthSos1Library build_multi_width_sos1_library(
         p, std::min<uint64_t>(std::max<uint64_t>(1ULL, cfg.screen_base_cap), max_cols / nw));
     std::vector<double> scores(static_cast<size_t>(p), -1e300);
 
-    if (y_screen != nullptr) {
+    bool y_ok = (y_screen != nullptr);
+    if (y_ok) {
+      for (uint64_t i = 0ULL; i < n; ++i) {
+        if (!std::isfinite(y_screen[i])) {
+          y_ok = false;
+          break;
+        }
+      }
+    }
+    if (y_ok) {
       std::vector<std::vector<double>> y_blur(static_cast<size_t>(nw),
                                               std::vector<double>(static_cast<size_t>(n), 0.0));
       for (uint64_t w = 0ULL; w < nw; ++w) {
@@ -725,23 +769,29 @@ inline MultiWidthSos1Library build_multi_width_sos1_library(
         const double *xj = X_raw + j * n;
         double n2 = 0.0;
         for (uint64_t i = 0ULL; i < n; ++i) n2 += xj[i] * xj[i];
-        const double inv_n = 1.0 / std::max(std::sqrt(n2), 1e-15);
+        const double inv_n = 1.0 / std::max(1e-15, std::sqrt(n2));
         double best = -1e300;
         for (uint64_t w = 0ULL; w < nw; ++w) {
           const double *yw = y_blur[static_cast<size_t>(w)].data();
           double dot = 0.0;
           for (uint64_t i = 0ULL; i < n; ++i) dot += xj[i] * yw[i];
-          best = std::max(best, dot * inv_n);
+          const double cand_sc = dot * inv_n;
+          if (std::isfinite(cand_sc) && cand_sc > best) best = cand_sc;
         }
-        scores[static_cast<size_t>(j)] = best;
+        scores[static_cast<size_t>(j)] = std::isfinite(best) ? best : -1e300;
       }
     } else {
       for (uint64_t j = 0ULL; j < p; ++j) {
         const double *xj = X_raw + j * n;
         double n2 = 0.0;
         for (uint64_t i = 0ULL; i < n; ++i) n2 += xj[i] * xj[i];
-        scores[static_cast<size_t>(j)] = std::sqrt(n2);
+        const double nrm = std::sqrt(n2);
+        scores[static_cast<size_t>(j)] = std::isfinite(nrm) ? nrm : -1e300;
       }
+    }
+
+    for (double &sc : scores) {
+      if (!std::isfinite(sc)) sc = -1e300;
     }
 
     std::vector<uint32_t> order(static_cast<size_t>(p));

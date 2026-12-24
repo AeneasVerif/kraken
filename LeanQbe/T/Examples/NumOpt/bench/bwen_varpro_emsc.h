@@ -23,7 +23,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <utility>
@@ -81,6 +83,12 @@ inline double clamp_d(double v, double lo, double hi) {
   return (v < lo) ? lo : ((v > hi) ? hi : v);
 }
 
+inline void sanitize_emsc_bounds(double m_min, double m_max,
+                                 double &m_min_eff, double &m_max_eff) {
+  m_min_eff = std::isfinite(m_min) ? clamp_d(m_min, 0.05, 0.99) : 0.5;
+  m_max_eff = std::isfinite(m_max) ? std::max(1.01, m_max) : 2.0;
+}
+
 inline double dot_n(const double *a, const double *b, uint64_t n) {
   double s = 0.0;
   for (uint64_t i = 0; i < n; ++i) s += a[i] * b[i];
@@ -89,15 +97,21 @@ inline double dot_n(const double *a, const double *b, uint64_t n) {
 
 inline double median_pos(const double *v, uint64_t n) {
   if (v == nullptr || n == 0ULL) return 1.0;
-  std::vector<double> tmp(v, v + n);
-  const size_t mid = static_cast<size_t>(n / 2ULL);
-  std::nth_element(tmp.begin(), tmp.begin() + static_cast<ptrdiff_t>(mid), tmp.end());
+  std::vector<double> tmp;
+  tmp.reserve(static_cast<size_t>(n));
+  for (uint64_t i = 0ULL; i < n; ++i) {
+    if (std::isfinite(v[i]) && v[i] > 0.0) tmp.push_back(v[i]);
+  }
+  if (tmp.empty()) return 1.0;
+  const size_t sz = tmp.size();
+  const size_t mid = sz / 2U;
+  std::nth_element(tmp.begin(), tmp.begin() + static_cast<std::ptrdiff_t>(mid), tmp.end());
   double med = tmp[mid];
-  if ((n & 1ULL) == 0ULL && mid > 0U) {
-    const double lo_m = *std::max_element(tmp.begin(), tmp.begin() + static_cast<ptrdiff_t>(mid));
+  if ((sz & 1U) == 0U && mid > 0U) {
+    const double lo_m = *std::max_element(tmp.begin(), tmp.begin() + static_cast<std::ptrdiff_t>(mid));
     med = 0.5 * (lo_m + med);
   }
-  return std::max(med, 1e-15);
+  return std::max(1e-15, med);
 }
 
 inline double bartlett_neff(const double *r, uint64_t n) {
@@ -126,7 +140,7 @@ inline double bartlett_neff(const double *r, uint64_t n) {
     if (!(cl > 0.0)) break;
     tau += 2.0 * (1.0 - static_cast<double>(lag) / static_cast<double>(n)) * (cl / c0);
   }
-  return clamp_d(static_cast<double>(n) / std::max(tau, 1.0), 4.0, static_cast<double>(n));
+  return clamp_d(static_cast<double>(n) / std::max(1.0, tau), 4.0, static_cast<double>(n));
 }
 
 inline void build_legendre_p1_p2(const double *grid, uint64_t n,
@@ -255,7 +269,7 @@ inline void solve_emsc_gamma_2d_qp(const double *r0, const double *v1, const dou
   }
   const double tr = h11 + h22;
   const double disc = std::sqrt(std::max(0.0, (h11 - h22) * (h11 - h22) + 4.0 * h12 * h12));
-  const double L_max = std::max(0.5 * (tr + disc), 1e-18);
+  const double L_max = std::max(1e-18, 0.5 * (tr + disc));
   const double step = 1.0 / L_max;
 
   project_gamma_radial(g1, g2, m_min, m_max);
@@ -306,7 +320,7 @@ inline double solve_small_nnls(const double *W, uint64_t n,
     for (size_t c = a; c < m; ++c) {
       G[a * m + c] = G[c * m + a] = dot_n(wa, W + static_cast<uint64_t>(supp[c]) * n, n);
     }
-    G[a * m + a] += std::max(rho, 1e-12);
+    G[a * m + a] += std::max(1e-12, rho);
   }
   bool exact_ok = false;
   {
@@ -353,7 +367,7 @@ inline double solve_small_nnls(const double *W, uint64_t n,
         for (size_t c = 0; c < m; ++c) {
           if (c != a) rhs -= G[a * m + c] * u_out[c];
         }
-        const double un = std::max(0.0, rhs / std::max(G[a * m + a], 1e-30));
+        const double un = std::max(0.0, rhs / std::max(1e-30, G[a * m + a]));
         max_du = std::max(max_du, std::fabs(un - u_out[a]));
         u_out[a] = un;
       }
@@ -372,7 +386,7 @@ inline double solve_small_nnls(const double *W, uint64_t n,
     if (r_out != nullptr) (*r_out)[static_cast<size_t>(i)] = ri;
     r2 += ri * ri;
   }
-  return 0.5 * r2 + 0.5 * std::max(rho, 0.0) * dot_n(u_out.data(), u_out.data(), m);
+  return 0.5 * r2 + 0.5 * std::max(0.0, rho) * dot_n(u_out.data(), u_out.data(), m);
 }
 
 inline bool has_comp_clash(const std::vector<uint32_t> &sp, uint32_t j, const uint32_t *cs) {
@@ -400,7 +414,7 @@ inline OmpFit eval_omp_subspace(const double *W, uint64_t n, uint64_t s,
     cn_inv_local.resize(static_cast<size_t>(s), 0.0);
     for (uint64_t j = 0; j < s; ++j) {
       cn_inv_local[static_cast<size_t>(j)] =
-          1.0 / std::max(std::sqrt(dot_n(W + j * n, W + j * n, n)), 1e-15);
+          1.0 / std::max(1e-15, std::sqrt(dot_n(W + j * n, W + j * n, n)));
     }
     cn_inv = cn_inv_local.data();
   }
@@ -442,7 +456,7 @@ inline OmpFit eval_omp_subspace(const double *W, uint64_t n, uint64_t s,
         }
         const size_t n_try = std::min<size_t>(cands.size(), 24U);
         if (n_try < cands.size()) {
-          std::nth_element(cands.begin(), cands.begin() + static_cast<ptrdiff_t>(n_try),
+          std::nth_element(cands.begin(), cands.begin() + static_cast<std::ptrdiff_t>(n_try),
                            cands.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
         }
         for (size_t ci = 0; ci < n_try; ++ci) {
@@ -467,10 +481,11 @@ inline OmpFit eval_omp_subspace(const double *W, uint64_t n, uint64_t s,
 
 // Exact forward stray-light absorbance distortion: A_obs = -log10((1 - alpha) * 10^{-A} + alpha)
 inline double forward_stray_light(double a_true, double alpha) {
-  if (!(alpha > 0.0)) return a_true;
+  if (!std::isfinite(a_true) || !std::isfinite(alpha) || !(alpha > 0.0)) return a_true;
+  const double a_cl = detail::clamp_d(alpha, 0.0, 0.999999);
   const double a_c = detail::clamp_d(a_true, 0.0, 30.0);
-  const double t = (1.0 - alpha) * std::pow(10.0, -a_c) + alpha;
-  return -std::log10(std::max(t, 1e-30));
+  const double t = (1.0 - a_cl) * std::pow(10.0, -a_c) + a_cl;
+  return -std::log10(std::max(1e-30, t));
 }
 
 // Exact stray-light inversion + safe clamping at 10^{-A_obs} <= alpha + 2.5x-capped Jacobian WLS.
@@ -480,7 +495,7 @@ inline uint64_t invert_stray_light_vec(const double *y_obs, const double *sigma_
                                        double eps_floor, double jac_min_denom,
                                        double *y_corr, double *sigma_corr) {
   if (n == 0ULL || y_obs == nullptr || y_corr == nullptr) return 0ULL;
-  if (!(alpha > 0.0)) {
+  if (!std::isfinite(alpha) || !(alpha > 0.0)) {
     if (y_corr != y_obs) std::memcpy(y_corr, y_obs, static_cast<size_t>(n * sizeof(double)));
     if (sigma_corr != nullptr) {
       if (sigma_in != nullptr) {
@@ -495,11 +510,11 @@ inline uint64_t invert_stray_light_vec(const double *y_obs, const double *sigma_
   }
   const double a_cl = detail::clamp_d(alpha, 0.0, 0.5);
   const double inv_1ma = 1.0 / (1.0 - a_cl);
-  const double eps_safe = std::max(eps_floor, 1e-12);
-  const double jmin = detail::clamp_d(jac_min_denom, 0.05, 1.0);
+  const double eps_safe = std::max(1e-12, eps_floor);
+  const double jmin = std::isfinite(jac_min_denom) ? detail::clamp_d(jac_min_denom, 0.05, 1.0) : 0.4;
   uint64_t n_clamped = 0ULL;
   for (uint64_t i = 0; i < n; ++i) {
-    const double yi = detail::clamp_d(y_obs[i], -20.0, 20.0);
+    const double yi = std::isfinite(y_obs[i]) ? detail::clamp_d(y_obs[i], -20.0, 20.0) : 0.0;
     const double t_obs = std::pow(10.0, -yi);
     double t_corr = (t_obs - a_cl) * inv_1ma;
     if (t_corr <= eps_safe) {
@@ -508,7 +523,7 @@ inline uint64_t invert_stray_light_vec(const double *y_obs, const double *sigma_
     }
     y_corr[i] = -std::log10(t_corr);
     if (sigma_corr != nullptr) {
-      const double sig_i = (sigma_in != nullptr) ? std::max(sigma_in[i], 1e-15) : 1.0;
+      const double sig_i = (sigma_in != nullptr) ? std::max(1e-15, sigma_in[i]) : 1.0;
       const double denom = 1.0 - (a_cl / t_obs);
       const double jac_inv = detail::clamp_d(denom, jmin, 1.0);
       sigma_corr[i] = sig_i / jac_inv;
@@ -523,13 +538,18 @@ inline void fold_emsc_obs(const double *y_in, const double *sigma_in,
                           const double *p1, const double *p2, uint64_t n,
                           double g1, double g2, double m_min, double m_max,
                           double *y_out, double *sigma_out) {
-  if (n == 0ULL || y_in == nullptr || y_out == nullptr) return;
+  if (n == 0ULL || y_in == nullptr || y_out == nullptr || p1 == nullptr || p2 == nullptr) return;
+  double m_lo = 0.5, m_hi = 2.0;
+  detail::sanitize_emsc_bounds(m_min, m_max, m_lo, m_hi);
+  const double g1_s = std::isfinite(g1) ? g1 : 0.0;
+  const double g2_s = std::isfinite(g2) ? g2 : 0.0;
   for (uint64_t i = 0; i < n; ++i) {
-    const double mi = detail::clamp_d(1.0 + g1 * p1[i] + g2 * p2[i], m_min, m_max);
+    const double raw_m = 1.0 + g1_s * p1[i] + g2_s * p2[i];
+    const double mi = std::isfinite(raw_m) ? detail::clamp_d(raw_m, m_lo, m_hi) : 1.0;
     const double inv_m = 1.0 / mi;
     y_out[i] = y_in[i] * inv_m;
     if (sigma_out != nullptr) {
-      const double sig_i = (sigma_in != nullptr) ? std::max(sigma_in[i], 1e-15) : 1.0;
+      const double sig_i = (sigma_in != nullptr) ? std::max(1e-15, sigma_in[i]) : 1.0;
       sigma_out[i] = sig_i * inv_m;
     }
   }
@@ -548,8 +568,8 @@ inline VarProEmscResult apply_varpro_emsc_whitened(
     const double *X_w0_pre = nullptr) {
   VarProEmscResult res;
   res.out_neff = (std::isfinite(cfg.n_eff) && cfg.n_eff > 0.0)
-                     ? std::max(cfg.n_eff, 4.0)
-                     : std::max(static_cast<double>(n), 4.0);
+                     ? std::max(4.0, cfg.n_eff)
+                     : std::max(4.0, static_cast<double>(n));
 
   if (y != nullptr && y_out != nullptr && y != y_out && n > 0ULL) {
     std::memcpy(y_out, y, static_cast<size_t>(n * sizeof(double)));
@@ -588,11 +608,28 @@ inline VarProEmscResult apply_varpro_emsc_whitened(
   for (uint64_t k = 0; k < n * p; ++k) {
     if (!std::isfinite(X[k])) return res;
   }
+  if (X_w0_pre != nullptr) {
+    for (uint64_t k = 0; k < n * p; ++k) {
+      if (!std::isfinite(X_w0_pre[k])) return res;
+    }
+  }
   if (!(detail::dot_n(y, y, n) > 1e-30)) return res;
+
+  double m_min_eff = 0.5, m_max_eff = 2.0;
+  detail::sanitize_emsc_bounds(cfg.m_min, cfg.m_max, m_min_eff, m_max_eff);
+  const double rho_eff = (std::isfinite(cfg.rho) && cfg.rho >= 0.0) ? cfg.rho : 1e-4;
+  const double kappa_eff = (std::isfinite(cfg.bic_kappa) && cfg.bic_kappa > 0.0) ? cfg.bic_kappa : 2.2;
+  const double amax_eff = (std::isfinite(cfg.alpha_max) && cfg.alpha_max > 0.0)
+                              ? detail::clamp_d(cfg.alpha_max, 0.0, 0.25)
+                              : 0.0;
+  const double adz_eff =
+      (std::isfinite(cfg.alpha_deadzone) && cfg.alpha_deadzone >= 0.0) ? cfg.alpha_deadzone : 0.001;
+  const double edz_eff =
+      (std::isfinite(cfg.emsc_deadzone) && cfg.emsc_deadzone >= 0.0) ? cfg.emsc_deadzone : 0.03;
 
   std::vector<double> sig_base(static_cast<size_t>(n), 1.0);
   if (sigma_in != nullptr) {
-    for (uint64_t i = 0; i < n; ++i) sig_base[static_cast<size_t>(i)] = std::max(sigma_in[i], 1e-15);
+    for (uint64_t i = 0; i < n; ++i) sig_base[static_cast<size_t>(i)] = std::max(1e-15, sigma_in[i]);
   }
   std::vector<double> p1, p2;
   detail::build_legendre_p1_p2(grid, n, p1, p2);
@@ -621,17 +658,17 @@ inline VarProEmscResult apply_varpro_emsc_whitened(
     std::vector<double> cn_inv_scr(static_cast<size_t>(p), 0.0);
     for (uint64_t j = 0; j < p; ++j) {
       cn_inv_scr[static_cast<size_t>(j)] =
-          1.0 / std::max(std::sqrt(detail::dot_n(X_scr + j * n, X_scr + j * n, n)), 1e-15);
+          1.0 / std::max(1e-15, std::sqrt(detail::dot_n(X_scr + j * n, X_scr + j * n, n)));
     }
 
     // Always run polished OMP at exact k_target FIRST so S guarantees phi_0 <= P_omp(K)!
     const auto fit0_k = detail::eval_omp_subspace(
         X_scr, n, p, y_w0.data(), comp_id, std::min<uint64_t>(cfg.k_target, p),
-        cfg.rho, true, cn_inv_scr.data());
+        rho_eff, true, cn_inv_scr.data());
     for (uint32_t j : fit0_k.supp) add_s(j);
     const auto fit0_ext = detail::eval_omp_subspace(
         X_scr, n, p, y_w0.data(), comp_id, std::min<uint64_t>(cfg.k_target + 3ULL, p),
-        cfg.rho, false, cn_inv_scr.data());
+        rho_eff, false, cn_inv_scr.data());
     for (uint32_t j : fit0_ext.supp) add_s(j);
 
     // Fast single-matvec top-distinct-compound probe helper (O(n*p), 5x faster than full OMP!)
@@ -641,7 +678,7 @@ inline VarProEmscResult apply_varpro_emsc_whitened(
         probe_sc[j] = {detail::dot_n(X_scr + static_cast<uint64_t>(j) * n, yw_p, n) * cn_inv_scr[j], j};
       }
       const size_t k_part = std::min<size_t>(probe_sc.size(), want_distinct * 6U + 16U);
-      std::partial_sort(probe_sc.begin(), probe_sc.begin() + static_cast<ptrdiff_t>(k_part),
+      std::partial_sort(probe_sc.begin(), probe_sc.begin() + static_cast<std::ptrdiff_t>(k_part),
                         probe_sc.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
       std::vector<uint32_t> seen_c;
       seen_c.reserve(want_distinct);
@@ -659,18 +696,18 @@ inline VarProEmscResult apply_varpro_emsc_whitened(
     std::vector<double> y_probe_w(static_cast<size_t>(n));
     if (run_stray) {
       // One fast K-step OMP at mid-stray alpha + single-matvec probes at low/high alpha
-      const double a_mid = std::min(0.020, cfg.alpha_max);
+      const double a_mid = std::min(0.020, amax_eff);
       if (a_mid > 0.0) {
         invert_stray_light_vec(y, sig_base.data(), n, a_mid, cfg.eps_floor,
                                cfg.jac_min_denom, y_probe.data(), nullptr);
         whiten_vec(y_probe.data(), y_probe_w.data());
         const auto fm = detail::eval_omp_subspace(
-            X_scr, n, p, y_probe_w.data(), comp_id, cfg.k_target, cfg.rho, false, cn_inv_scr.data());
+            X_scr, n, p, y_probe_w.data(), comp_id, cfg.k_target, rho_eff, false, cn_inv_scr.data());
         for (uint32_t j : fm.supp) add_s(j);
       }
-      const double a_fast[2] = {0.005, std::min(0.042, cfg.alpha_max)};
+      const double a_fast[2] = {0.005, std::min(0.042, amax_eff)};
       for (int g = 0; g < 2 && S.size() < max_s; ++g) {
-        if (!(a_fast[g] > 0.0) || a_fast[g] > cfg.alpha_max) continue;
+        if (!(a_fast[g] > 0.0) || a_fast[g] > amax_eff) continue;
         invert_stray_light_vec(y, sig_base.data(), n, a_fast[g], cfg.eps_floor,
                                cfg.jac_min_denom, y_probe.data(), nullptr);
         whiten_vec(y_probe.data(), y_probe_w.data());
@@ -682,17 +719,17 @@ inline VarProEmscResult apply_varpro_emsc_whitened(
       const double g_omp[2][2] = {{0.45, 0.0}, {-0.45, 0.0}};
       for (int g = 0; g < 2 && S.size() < max_s; ++g) {
         fold_emsc_obs(y, nullptr, p1.data(), p2.data(), n,
-                      g_omp[g][0], g_omp[g][1], cfg.m_min, cfg.m_max,
+                      g_omp[g][0], g_omp[g][1], m_min_eff, m_max_eff,
                       y_probe.data(), nullptr);
         whiten_vec(y_probe.data(), y_probe_w.data());
         const auto fg = detail::eval_omp_subspace(
-            X_scr, n, p, y_probe_w.data(), comp_id, cfg.k_target, cfg.rho, false, cn_inv_scr.data());
+            X_scr, n, p, y_probe_w.data(), comp_id, cfg.k_target, rho_eff, false, cn_inv_scr.data());
         for (uint32_t j : fg.supp) add_s(j);
       }
       const double g_quad[2][2] = {{0.0, 0.40}, {0.0, -0.40}};
       for (int g = 0; g < 2 && S.size() < max_s; ++g) {
         fold_emsc_obs(y, nullptr, p1.data(), p2.data(), n,
-                      g_quad[g][0], g_quad[g][1], cfg.m_min, cfg.m_max,
+                      g_quad[g][0], g_quad[g][1], m_min_eff, m_max_eff,
                       y_probe.data(), nullptr);
         whiten_vec(y_probe.data(), y_probe_w.data());
         add_probe_top(y_probe_w.data(), 4U);
@@ -707,7 +744,7 @@ inline VarProEmscResult apply_varpro_emsc_whitened(
                         j);
       }
       const size_t top_k = std::min<size_t>(sc.size(), static_cast<size_t>(max_s) * 2U);
-      std::partial_sort(sc.begin(), sc.begin() + static_cast<ptrdiff_t>(top_k), sc.end(),
+      std::partial_sort(sc.begin(), sc.begin() + static_cast<std::ptrdiff_t>(top_k), sc.end(),
                         [](const auto &a, const auto &b) { return a.first > b.first; });
       for (size_t i = 0; i < top_k && S.size() < max_s; ++i) add_s(sc[i].second);
     }
@@ -742,7 +779,7 @@ inline VarProEmscResult apply_varpro_emsc_whitened(
   }
 
   const auto fit_0 = detail::eval_omp_subspace(
-      W0.data(), n, s, y_w0.data(), comp_S.data(), cfg.k_target, cfg.rho, true);
+      W0.data(), n, s, y_w0.data(), comp_S.data(), cfg.k_target, rho_eff, true);
   const double phi_0 = fit_0.obj;
 
   std::vector<double> a_pred(static_cast<size_t>(n));
@@ -758,7 +795,9 @@ inline VarProEmscResult apply_varpro_emsc_whitened(
       for (size_t a = 0; a < supp.size(); ++a) {
         lin += X_S[static_cast<uint64_t>(supp[a]) * n + i] * vals[a];
       }
-      const double mi = detail::clamp_d(1.0 + g1 * p1[i] + g2 * p2[i], cfg.m_min, cfg.m_max);
+      const double mi = cfg.enable_emsc
+                            ? detail::clamp_d(1.0 + g1 * p1[i] + g2 * p2[i], m_min_eff, m_max_eff)
+                            : 1.0;
       const double a_true = mi * lin;
       y_fwd[i] = (alpha > 0.0) ? forward_stray_light(a_true, alpha) : a_true;
       r_obs[i] = y[i] - y_fwd[i];
@@ -767,7 +806,7 @@ inline VarProEmscResult apply_varpro_emsc_whitened(
     if (rw_out != nullptr) *rw_out = r_w_tmp;
     const double r2 = detail::dot_n(r_w_tmp.data(), r_w_tmp.data(), n);
     const double b2 = vals.empty() ? 0.0 : detail::dot_n(vals.data(), vals.data(), vals.size());
-    return 0.5 * r2 + 0.5 * std::max(cfg.rho, 0.0) * b2;
+    return 0.5 * r2 + 0.5 * rho_eff * b2;
   };
 
   auto gauss_newton_polish_stray = [&](double alpha, double g1, double g2,
@@ -790,12 +829,14 @@ inline VarProEmscResult apply_varpro_emsc_whitened(
         for (size_t a = 0; a < m_k; ++a) {
           lin += X_S[static_cast<uint64_t>(supp[a]) * n + i] * vals[a];
         }
-        const double mi = detail::clamp_d(1.0 + g1 * p1[i] + g2 * p2[i], cfg.m_min, cfg.m_max);
+        const double mi = cfg.enable_emsc
+                              ? detail::clamp_d(1.0 + g1 * p1[i] + g2 * p2[i], m_min_eff, m_max_eff)
+                              : 1.0;
         const double a_t = detail::clamp_d(mi * lin, 0.0, 30.0);
         const double t_true = std::pow(10.0, -a_t);
         const double t_obs = (1.0 - alpha) * t_true + alpha;
-        const double df_da = ((1.0 - alpha) * t_true) / std::max(t_obs, 1e-30);
-        const double f_cur = -std::log10(std::max(t_obs, 1e-30));
+        const double df_da = ((1.0 - alpha) * t_true) / std::max(1e-30, t_obs);
+        const double f_cur = -std::log10(std::max(1e-30, t_obs));
         y_lin[i] = (y[i] - f_cur) + df_da * (mi * lin);
         a_pred[i] = df_da * mi;
       }
@@ -805,7 +846,7 @@ inline VarProEmscResult apply_varpro_emsc_whitened(
         for (uint64_t i = 0; i < n; ++i) col_j[i] = a_pred[i] * xs[i];
         whiten_vec(col_j.data(), J_w.data() + a * n);
       }
-      detail::solve_small_nnls(J_w.data(), n, local_idx, y_lin_w.data(), cfg.rho, u_try);
+      detail::solve_small_nnls(J_w.data(), n, local_idx, y_lin_w.data(), rho_eff, u_try);
       std::vector<double> rw_try;
       const double obj_try = eval_obs_obj(alpha, g1, g2, supp, u_try, &rw_try);
       if (obj_try < cur_obj - 1e-12) {
@@ -845,8 +886,9 @@ inline VarProEmscResult apply_varpro_emsc_whitened(
     }
     const double a_cl = detail::clamp_d(a_val, 0.0, 0.5);
     const double inv_1ma = 1.0 / (1.0 - a_cl);
-    const double eps_safe = std::max(cfg.eps_floor, 1e-12);
-    const double jmin = detail::clamp_d(cfg.jac_min_denom, 0.05, 1.0);
+    const double eps_safe = std::max(1e-12, cfg.eps_floor);
+    const double jmin =
+        std::isfinite(cfg.jac_min_denom) ? detail::clamp_d(cfg.jac_min_denom, 0.05, 1.0) : 0.4;
     for (uint64_t i = 0; i < n; ++i) {
       const double t_obs = t_obs_pre[static_cast<size_t>(i)];
       double t_corr = (t_obs - a_cl) * inv_1ma;
@@ -864,28 +906,30 @@ inline VarProEmscResult apply_varpro_emsc_whitened(
     best.vals = fit_0.vals;
     best.obj = eval_obs_obj(0.0, g1, g2, best.supp, best.vals, &best.rw);
 
-    const double amax = detail::clamp_d(cfg.alpha_max, 0.0, 0.25);
+    const double amax = amax_eff;
     if (!(amax > 0.0)) return best;
 
     auto eval_alpha = [&](double a_val, bool pol, bool gn_pol, StrayCand &out_c) -> double {
       out_c.alpha = a_val;
       invert_stray_fast(a_val);
       for (uint64_t i = 0; i < n; ++i) {
-        const double j_inv = sig_base[i] / std::max(sig_corr_buf[i], 1e-15);
+        const double j_inv = sig_base[i] / std::max(1e-15, sig_corr_buf[i]);
         col_tmp[i] = y_corr_buf[i] * j_inv;
       }
       whiten_vec(col_tmp.data(), y_corr_w.data());
       for (uint64_t c = 0; c < s; ++c) {
         const double *xs = X_S.data() + c * n;
         for (uint64_t i = 0; i < n; ++i) {
-          const double mi = detail::clamp_d(1.0 + g1 * p1[i] + g2 * p2[i], cfg.m_min, cfg.m_max);
-          const double j_inv = sig_base[i] / std::max(sig_corr_buf[i], 1e-15);
+          const double mi = cfg.enable_emsc
+                                ? detail::clamp_d(1.0 + g1 * p1[i] + g2 * p2[i], m_min_eff, m_max_eff)
+                                : 1.0;
+          const double j_inv = sig_base[i] / std::max(1e-15, sig_corr_buf[i]);
           col_tmp[i] = xs[i] * mi * j_inv;
         }
         whiten_vec(col_tmp.data(), W_alpha.data() + c * n);
       }
       const auto f = detail::eval_omp_subspace(
-          W_alpha.data(), n, s, y_corr_w.data(), comp_S.data(), cfg.k_target, cfg.rho, pol);
+          W_alpha.data(), n, s, y_corr_w.data(), comp_S.data(), cfg.k_target, rho_eff, pol);
       out_c.supp = f.supp;
       out_c.vals = f.vals;
       if (gn_pol) {
@@ -999,9 +1043,9 @@ inline VarProEmscResult apply_varpro_emsc_whitened(
   auto run_emsc_search = [&](const double *W0_in, const double *W1_in,
                              const double *W2_in, const double *yw_in) -> EmscCand {
     const double yw2 = detail::dot_n(yw_in, yw_in, n);
-    const double ridge_g = 1e-8 * std::max(yw2, 1.0);
+    const double ridge_g = 1e-8 * std::max(1.0, yw2);
     auto fit_base = detail::eval_omp_subspace(
-        W0_in, n, s, yw_in, comp_S.data(), cfg.k_target, cfg.rho, true);
+        W0_in, n, s, yw_in, comp_S.data(), cfg.k_target, rho_eff, true);
 
     EmscCand best;
     best.g1 = 0.0;
@@ -1031,7 +1075,7 @@ inline VarProEmscResult apply_varpro_emsc_whitened(
     for (int sd = 1; sd < 5; ++sd) {
       build_Wm(seeds[sd][0], seeds[sd][1]);
       seed_obj[sd] = detail::eval_omp_subspace(
-                         W_emsc.data(), n, s, yw_in, comp_S.data(), cfg.k_target, cfg.rho, false)
+                         W_emsc.data(), n, s, yw_in, comp_S.data(), cfg.k_target, rho_eff, false)
                          .obj;
     }
     int top1 = 1, top2 = 2;
@@ -1057,7 +1101,7 @@ inline VarProEmscResult apply_varpro_emsc_whitened(
         build_Wm(g1, g2);
         const bool do_pol = (alt == 0 || alt == 5);
         auto f = detail::eval_omp_subspace(
-            W_emsc.data(), n, s, yw_in, comp_S.data(), cfg.k_target, cfg.rho, do_pol);
+            W_emsc.data(), n, s, yw_in, comp_S.data(), cfg.k_target, rho_eff, do_pol);
         cur_supp = std::move(f.supp);
         cur_vals = std::move(f.vals);
         cur_obj = f.obj;
@@ -1079,7 +1123,7 @@ inline VarProEmscResult apply_varpro_emsc_whitened(
         }
         double ng1 = g1, ng2 = g2;
         detail::solve_emsc_gamma_2d_qp(r0_buf.data(), f1_buf.data(), f2_buf.data(), n,
-                                       cfg.m_min, cfg.m_max, ridge_g, ng1, ng2);
+                                       m_min_eff, m_max_eff, ridge_g, ng1, ng2);
         const double dg = std::fabs(ng1 - g1) + std::fabs(ng2 - g2);
         g1 = ng1;
         g2 = ng2;
@@ -1090,7 +1134,7 @@ inline VarProEmscResult apply_varpro_emsc_whitened(
         std::vector<double> rw_loc(static_cast<size_t>(n), 0.0);
         for (int pol_it = 0; pol_it < 8; ++pol_it) {
           build_Wm(g1, g2);
-          cur_obj = detail::solve_small_nnls(W_emsc.data(), n, cur_supp, yw_in, cfg.rho, cur_vals, &rw_loc);
+          cur_obj = detail::solve_small_nnls(W_emsc.data(), n, cur_supp, yw_in, rho_eff, cur_vals, &rw_loc);
           for (uint64_t i = 0; i < n; ++i) {
             double v0 = 0.0, v1 = 0.0, v2 = 0.0;
             for (size_t a = 0; a < cur_supp.size(); ++a) {
@@ -1107,14 +1151,14 @@ inline VarProEmscResult apply_varpro_emsc_whitened(
           }
           double ng1 = g1, ng2 = g2;
           detail::solve_emsc_gamma_2d_qp(r0_buf.data(), f1_buf.data(), f2_buf.data(), n,
-                                         cfg.m_min, cfg.m_max, ridge_g, ng1, ng2);
+                                         m_min_eff, m_max_eff, ridge_g, ng1, ng2);
           const double dg = std::fabs(ng1 - g1) + std::fabs(ng2 - g2);
           g1 = ng1;
           g2 = ng2;
           if (dg < 1e-8) break;
         }
         build_Wm(g1, g2);
-        cur_obj = detail::solve_small_nnls(W_emsc.data(), n, cur_supp, yw_in, cfg.rho, cur_vals, &rw_loc);
+        cur_obj = detail::solve_small_nnls(W_emsc.data(), n, cur_supp, yw_in, rho_eff, cur_vals, &rw_loc);
         if (cur_obj < best.obj) {
           best.g1 = g1;
           best.g2 = g2;
@@ -1165,9 +1209,9 @@ inline VarProEmscResult apply_varpro_emsc_whitened(
 
   if (run_stray && cfg.enable_emsc) {
     const double ne_hi = res.out_neff;
-    const double min_hint = 0.35 * cfg.bic_kappa * std::log(std::max(ne_hi, 2.0));
-    const double raw_ga = ne_hi * std::log(std::max(phi_0, 1e-30) / std::max(cand_a.obj, 1e-30));
-    const double raw_gb = ne_hi * std::log(std::max(phi_0, 1e-30) / std::max(cand_b.obj, 1e-30));
+    const double min_hint = 0.35 * kappa_eff * std::log(std::max(2.0, ne_hi));
+    const double raw_ga = ne_hi * std::log(std::max(1e-30, phi_0) / std::max(1e-30, cand_a.obj));
+    const double raw_gb = ne_hi * std::log(std::max(1e-30, phi_0) / std::max(1e-30, cand_b.obj));
     if (raw_ga > min_hint || raw_gb > min_hint) {
       std::vector<double> Wa0(static_cast<size_t>(n * s)), Wa1(static_cast<size_t>(n * s)),
           Wa2(static_cast<size_t>(n * s)), ya_w(static_cast<size_t>(n));
@@ -1184,24 +1228,24 @@ inline VarProEmscResult apply_varpro_emsc_whitened(
         invert_stray_light_vec(y, sig_base.data(), n, cur_a, cfg.eps_floor,
                                cfg.jac_min_denom, y_corr_buf.data(), sig_corr_buf.data());
         for (uint64_t i = 0; i < n; ++i) {
-          const double j_inv = sig_base[i] / std::max(sig_corr_buf[i], 1e-15);
+          const double j_inv = sig_base[i] / std::max(1e-15, sig_corr_buf[i]);
           col_tmp[i] = y_corr_buf[i] * j_inv;
         }
         whiten_vec(col_tmp.data(), ya_w.data());
         for (uint64_t c = 0; c < s; ++c) {
           const double *xs = X_S.data() + c * n;
           for (uint64_t i = 0; i < n; ++i) {
-            const double j_inv = sig_base[i] / std::max(sig_corr_buf[i], 1e-15);
+            const double j_inv = sig_base[i] / std::max(1e-15, sig_corr_buf[i]);
             col_tmp[i] = xs[i] * j_inv;
           }
           whiten_vec(col_tmp.data(), Wa0.data() + c * n);
           for (uint64_t i = 0; i < n; ++i) {
-            const double j_inv = sig_base[i] / std::max(sig_corr_buf[i], 1e-15);
+            const double j_inv = sig_base[i] / std::max(1e-15, sig_corr_buf[i]);
             col_tmp[i] = xs[i] * p1[i] * j_inv;
           }
           whiten_vec(col_tmp.data(), Wa1.data() + c * n);
           for (uint64_t i = 0; i < n; ++i) {
-            const double j_inv = sig_base[i] / std::max(sig_corr_buf[i], 1e-15);
+            const double j_inv = sig_base[i] / std::max(1e-15, sig_corr_buf[i]);
             col_tmp[i] = xs[i] * p2[i] * j_inv;
           }
           whiten_vec(col_tmp.data(), Wa2.data() + c * n);
@@ -1242,7 +1286,7 @@ inline VarProEmscResult apply_varpro_emsc_whitened(
 
   auto eval_same_supp_phi0 = [&](const std::vector<uint32_t> &supp) -> double {
     if (supp.empty()) return phi_0;
-    return detail::solve_small_nnls(W0.data(), n, supp, y_w0.data(), cfg.rho, u_tmp);
+    return detail::solve_small_nnls(W0.data(), n, supp, y_w0.data(), rho_eff, u_tmp);
   };
 
   auto compute_gate_neff = [&](const std::vector<double> &rw) -> double {
@@ -1253,13 +1297,13 @@ inline VarProEmscResult apply_varpro_emsc_whitened(
   bool ok_a = false;
   double bic_gain_a = -1e30;
   double phi0_star_a = phi_0;
-  if (run_stray && cand_a.alpha >= cfg.alpha_deadzone) {
+  if (run_stray && cand_a.alpha >= adz_eff) {
     const double phi0_same = eval_same_supp_phi0(cand_a.supp);
     phi0_star_a = std::min(phi_0, phi0_same);
     const double ne_g = compute_gate_neff(cand_a.rw);
-    const double pen1 = 1.0 * cfg.bic_kappa * std::log(std::max(ne_g, 2.0));
-    const double g_star = ne_g * std::log(std::max(phi0_star_a, 1e-30) / std::max(cand_a.obj, 1e-30));
-    const double g_same = ne_g * std::log(std::max(phi0_same, 1e-30) / std::max(cand_a.obj, 1e-30));
+    const double pen1 = 1.0 * kappa_eff * std::log(std::max(2.0, ne_g));
+    const double g_star = ne_g * std::log(std::max(1e-30, phi0_star_a) / std::max(1e-30, cand_a.obj));
+    const double g_same = ne_g * std::log(std::max(1e-30, phi0_same) / std::max(1e-30, cand_a.obj));
     bic_gain_a = g_star - pen1;
     ok_a = (bic_gain_a > 0.0) && (g_same > pen1);
   }
@@ -1271,13 +1315,13 @@ inline VarProEmscResult apply_varpro_emsc_whitened(
   double m_lo_b = 1.0, m_hi_b = 1.0;
   detail::eval_envelope_extrema(cand_b.g1, cand_b.g2, m_lo_b, m_hi_b);
   const double dev_b = std::max(std::fabs(m_lo_b - 1.0), std::fabs(m_hi_b - 1.0));
-  if (cfg.enable_emsc && dev_b >= cfg.emsc_deadzone) {
+  if (cfg.enable_emsc && dev_b >= edz_eff) {
     const double phi0_same = eval_same_supp_phi0(cand_b.supp);
     phi0_star_b = std::min(phi_0, phi0_same);
     const double ne_g = compute_gate_neff(cand_b.rw);
-    const double pen2 = 2.0 * cfg.bic_kappa * std::log(std::max(ne_g, 2.0));
-    const double g_star = ne_g * std::log(std::max(phi0_star_b, 1e-30) / std::max(cand_b.obj, 1e-30));
-    const double g_same = ne_g * std::log(std::max(phi0_same, 1e-30) / std::max(cand_b.obj, 1e-30));
+    const double pen2 = 2.0 * kappa_eff * std::log(std::max(2.0, ne_g));
+    const double g_star = ne_g * std::log(std::max(1e-30, phi0_star_b) / std::max(1e-30, cand_b.obj));
+    const double g_same = ne_g * std::log(std::max(1e-30, phi0_same) / std::max(1e-30, cand_b.obj));
     bic_gain_b = g_star - pen2;
     ok_b = (bic_gain_b > 0.0) && (g_same > pen2);
   }
@@ -1290,20 +1334,20 @@ inline VarProEmscResult apply_varpro_emsc_whitened(
   detail::eval_envelope_extrema(cand_ab.g1, cand_ab.g2, m_lo_ab, m_hi_ab);
   const double dev_ab = std::max(std::fabs(m_lo_ab - 1.0), std::fabs(m_hi_ab - 1.0));
   if (run_stray && cfg.enable_emsc &&
-      cand_ab.alpha >= cfg.alpha_deadzone && dev_ab >= cfg.emsc_deadzone) {
+      cand_ab.alpha >= adz_eff && dev_ab >= edz_eff) {
     const double phi0_same = eval_same_supp_phi0(cand_ab.supp);
     phi0_star_ab = std::min(phi_0, phi0_same);
     const double ne_g = compute_gate_neff(cand_ab.rw);
-    const double lne = std::log(std::max(ne_g, 2.0));
-    const double pen3 = 3.0 * cfg.bic_kappa * lne;
-    const double g_star = ne_g * std::log(std::max(phi0_star_ab, 1e-30) / std::max(cand_ab.obj, 1e-30));
-    const double g_same = ne_g * std::log(std::max(phi0_same, 1e-30) / std::max(cand_ab.obj, 1e-30));
-    const double g_vs_a = ne_g * std::log(std::max(cand_a.obj, 1e-30) / std::max(cand_ab.obj, 1e-30));
-    const double g_vs_b = ne_g * std::log(std::max(cand_b.obj, 1e-30) / std::max(cand_ab.obj, 1e-30));
+    const double lne = std::log(std::max(2.0, ne_g));
+    const double pen3 = 3.0 * kappa_eff * lne;
+    const double g_star = ne_g * std::log(std::max(1e-30, phi0_star_ab) / std::max(1e-30, cand_ab.obj));
+    const double g_same = ne_g * std::log(std::max(1e-30, phi0_same) / std::max(1e-30, cand_ab.obj));
+    const double g_vs_a = ne_g * std::log(std::max(1e-30, cand_a.obj) / std::max(1e-30, cand_ab.obj));
+    const double g_vs_b = ne_g * std::log(std::max(1e-30, cand_b.obj) / std::max(1e-30, cand_ab.obj));
     bic_gain_ab = g_star - pen3;
     ok_ab = (bic_gain_ab > 0.0) && (g_same > pen3) &&
-            (g_vs_a > 2.0 * cfg.bic_kappa * lne) &&
-            (g_vs_b > 1.0 * cfg.bic_kappa * lne);
+            (g_vs_a > 2.0 * kappa_eff * lne) &&
+            (g_vs_b > 1.0 * kappa_eff * lne);
   }
   res.joint_bic_gain = bic_gain_ab;
 
@@ -1334,7 +1378,7 @@ inline VarProEmscResult apply_varpro_emsc_whitened(
     res.phi_0_star = phi0_star_b;
     res.phi_best = cand_b.obj;
     fold_emsc_obs(y, sig_base.data(), p1.data(), p2.data(), n,
-                  res.gamma1_hat, res.gamma2_hat, cfg.m_min, cfg.m_max, y_out, sigma_out);
+                  res.gamma1_hat, res.gamma2_hat, m_min_eff, m_max_eff, y_out, sigma_out);
   } else if (winner == 3) {
     res.stray_accepted = true;
     res.emsc_accepted = true;
@@ -1350,7 +1394,7 @@ inline VarProEmscResult apply_varpro_emsc_whitened(
         y, sig_base.data(), n, res.alpha_hat, cfg.eps_floor, cfg.jac_min_denom,
         y_corr_buf.data(), sig_corr_buf.data());
     fold_emsc_obs(y_corr_buf.data(), sig_corr_buf.data(), p1.data(), p2.data(), n,
-                  res.gamma1_hat, res.gamma2_hat, cfg.m_min, cfg.m_max, y_out, sigma_out);
+                  res.gamma1_hat, res.gamma2_hat, m_min_eff, m_max_eff, y_out, sigma_out);
   }
 
   return res;
@@ -1374,7 +1418,7 @@ inline VarProEmscResult apply_varpro_emsc(
     double max_dev = 0.0;
     for (uint64_t i = 0; i < n; ++i) {
       if (std::isfinite(sigma_in[i]) && sigma_in[i] > 0.0) {
-        const double w = med / std::max(sigma_in[i], 1e-15);
+        const double w = med / std::max(1e-15, sigma_in[i]);
         inv_sig[static_cast<size_t>(i)] = w;
         max_dev = std::max(max_dev, std::fabs(w - 1.0));
       }
@@ -1441,11 +1485,12 @@ inline void apply_positive_diag_wls(const double *X, const double *y,
   std::vector<double> w(static_cast<size_t>(n), 1.0);
   double w2_sum = 0.0;
   for (uint64_t i = 0; i < n; ++i) {
-    const double sc = detail::clamp_d(std::max(sigma_eff[i], 1e-15), s_lo, s_hi);
+    const double s_val = std::isfinite(sigma_eff[i]) ? std::max(1e-15, sigma_eff[i]) : med;
+    const double sc = detail::clamp_d(s_val, s_lo, s_hi);
     w[static_cast<size_t>(i)] = med / sc;
     w2_sum += w[static_cast<size_t>(i)] * w[static_cast<size_t>(i)];
   }
-  const double rms_scale = std::sqrt(static_cast<double>(n) / std::max(w2_sum, 1e-30));
+  const double rms_scale = std::sqrt(static_cast<double>(n) / std::max(1e-30, w2_sum));
   for (uint64_t i = 0; i < n; ++i) w[static_cast<size_t>(i)] *= rms_scale;
   for (uint64_t i = 0; i < n; ++i) y_out[i] = y[i] * w[static_cast<size_t>(i)];
   for (uint64_t j = 0; j < p; ++j) {

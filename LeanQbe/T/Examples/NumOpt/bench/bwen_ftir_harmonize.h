@@ -30,6 +30,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <utility>
@@ -437,14 +438,16 @@ inline HarmonizePlan design_downward_pair(
     double res_obs_cm1, ApodKind apod_obs,
     ApodKind apod_tgt) {
   HarmonizePlan plan;
-  plan.n = n;
-  plan.dnu_cm1 = dnu_cm1;
   plan.apod_lib = apod_lib;
   plan.apod_obs = apod_obs;
   plan.apod_tgt = apod_tgt;
-  if (n == 0ULL || !(dnu_cm1 > 0.0) || !(res_lib_cm1 > 0.0) || !(res_obs_cm1 > 0.0)) {
+  if (n == 0ULL || !std::isfinite(dnu_cm1) || !(dnu_cm1 > 0.0) ||
+      !std::isfinite(res_lib_cm1) || !(res_lib_cm1 > 0.0) ||
+      !std::isfinite(res_obs_cm1) || !(res_obs_cm1 > 0.0)) {
     return plan;
   }
+  plan.n = n;
+  plan.dnu_cm1 = dnu_cm1;
 
   plan.L_lib = 1.0 / res_lib_cm1;
   plan.L_obs = 1.0 / res_obs_cm1;
@@ -459,7 +462,7 @@ inline HarmonizePlan design_downward_pair(
     plan.used_min_envelope = true;
     plan.L_tgt = L_min;
   }
-  plan.res_tgt_cm1 = 1.0 / std::max(plan.L_tgt, 1e-30);
+  plan.res_tgt_cm1 = 1.0 / std::max(1e-30, plan.L_tgt);
 
   const size_t ns = static_cast<size_t>(n);
   plan.x_opd.resize(ns, 0.0);
@@ -535,7 +538,12 @@ inline void build_single_transfer(
     double res_tgt_cm1, ApodKind apod_tgt,
     std::vector<double> &H_out, double *max_H_out = nullptr) {
   H_out.assign(static_cast<size_t>(n), 0.0);
-  if (n == 0ULL || !(dnu_cm1 > 0.0) || !(res_src_cm1 > 0.0) || !(res_tgt_cm1 > 0.0)) return;
+  if (max_H_out != nullptr) *max_H_out = 0.0;
+  if (n == 0ULL || !std::isfinite(dnu_cm1) || !(dnu_cm1 > 0.0) ||
+      !std::isfinite(res_src_cm1) || !(res_src_cm1 > 0.0) ||
+      !std::isfinite(res_tgt_cm1) || !(res_tgt_cm1 > 0.0)) {
+    return;
+  }
   const double L_src = 1.0 / res_src_cm1;
   const double L_tgt = std::min(1.0 / res_tgt_cm1, L_src);
   const double inv_2ndnu = 1.0 / (2.0 * static_cast<double>(n) * dnu_cm1);
@@ -599,7 +607,7 @@ inline void apply_dct_multiplier_colmajor(
             zrow[b] = acc * hk;
           }
         }
-        std::fill(Yblk.begin(), Yblk.begin() + static_cast<ptrdiff_t>(ns * nb), 0.0);
+        std::fill(Yblk.begin(), Yblk.begin() + static_cast<std::ptrdiff_t>(ns * nb), 0.0);
         for (size_t k = 0U; k < ka; ++k) {
           const double *crow = C_sub_opt + k * ns;
           const double *zrow = Z.data() + k * static_cast<size_t>(nb);
@@ -657,6 +665,9 @@ inline HarmonizeApplyStats apply_harmonize_pair(
     bool force_fft = false,
     double high_od_threshold = kHighOdWarningThreshold) {
   HarmonizeApplyStats stats;
+  if (plan.n == 0ULL) return stats;
+  const size_t ns = static_cast<size_t>(plan.n);
+  if (plan.H_lib.size() != ns || plan.H_obs.size() != ns || plan.dct.n != ns) return stats;
   if (y_in != nullptr) {
     stats.high_od_warning =
         check_high_od_warning(y_in, plan.n, high_od_threshold, &stats.max_y_od);
@@ -680,6 +691,13 @@ inline void apply_ftir_ils_colmajor(
     double dnu_cm1, double res_cm1, ApodKind apod,
     double *out) {
   if (n == 0ULL || cols == 0ULL || A_in == nullptr || out == nullptr) return;
+  if (!std::isfinite(dnu_cm1) || !(dnu_cm1 > 0.0) ||
+      !std::isfinite(res_cm1) || !(res_cm1 > 0.0)) {
+    if (out != A_in) {
+      std::memcpy(out, A_in, static_cast<size_t>(n * cols * sizeof(double)));
+    }
+    return;
+  }
   Dct2Plan dct;
   dct.init(static_cast<size_t>(n));
   std::vector<double> mult(static_cast<size_t>(n), 0.0);
@@ -720,6 +738,7 @@ inline void build_propagated_cov(
   const uint64_t n = plan.n;
   if (n == 0ULL || R_harm_out == nullptr) return;
   const size_t ns = static_cast<size_t>(n);
+  if (plan.H_obs.size() != ns || plan.A_common.size() != ns || plan.dct.n != ns) return;
   const double *csub = plan.C_sub.empty() ? nullptr : plan.C_sub.data();
 
   if (R_in_opt == nullptr) {
@@ -776,7 +795,8 @@ inline void apply_spectral_covprop_whitener_colmajor(
     const double *A_harm, uint64_t cols, double *out) {
   if (plan.n == 0ULL || cols == 0ULL || A_harm == nullptr || out == nullptr) return;
   const size_t ns = static_cast<size_t>(plan.n);
-  const double tau = std::max(1e-8, std::min(1.0, tau_floor));
+  if (plan.H_obs.size() != ns || plan.A_common.size() != ns || plan.dct.n != ns) return;
+  const double tau = std::isfinite(tau_floor) ? std::max(1e-8, std::min(1.0, tau_floor)) : 1e-8;
   std::vector<double> W(ns, 0.0);
   for (size_t k = 0U; k < ns; ++k) {
     if (plan.A_common[k] > 0.0) {

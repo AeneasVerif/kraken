@@ -45,7 +45,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -155,24 +157,26 @@ inline double quad_form_toeplitz_fused(const double *g, uint64_t n,
     acc_ir += r_ir * gl;
     if (use_emp) acc_emp += r_em * gl;
   }
-  acc_ir = std::max(acc_ir, 0.0);
-  acc_emp = std::max(acc_emp, 0.0);
+  acc_ir = std::max(0.0, acc_ir);
+  acc_emp = std::max(0.0, acc_emp);
   return use_emp ? std::max(acc_ir, acc_emp) : acc_ir;
 }
 
 // Fast 1D Gaussian approximation for broadband dome estimation (O(n) independent of sigma).
 inline void fast_box3_smooth(const double *src, uint64_t n, double sigma, double *dst) {
   if (n == 0ULL || src == nullptr || dst == nullptr) return;
-  if (n < 4ULL || !(sigma > 0.5)) {
+  if (n < 4ULL || !std::isfinite(sigma) || !(sigma > 0.5)) {
     if (dst != src) std::memcpy(dst, src, static_cast<size_t>(n * sizeof(double)));
     return;
   }
-  // Variance of 3-pass box filter of half-width r is (2r+1)^2 - 1) / 4 = r*(r+1).
+  // Variance of 3-pass box filter of half-width r is ((2r+1)^2 - 1) / 4 = r*(r+1).
   // Match sigma^2 -> r = round(0.5 * (-1 + sqrt(1 + 4*sigma^2)))
   const int64_t ni = static_cast<int64_t>(n);
-  const int64_t r = std::max<int64_t>(
-      1, std::min<int64_t>(ni / 3, static_cast<int64_t>(std::llround(
-                                       0.5 * (-1.0 + std::sqrt(1.0 + 4.0 * sigma * sigma))))));
+  const double max_r_d = static_cast<double>(std::max<int64_t>(1, ni / 3));
+  const double r_d = (sigma >= max_r_d + 1.0)
+                         ? max_r_d
+                         : std::min(max_r_d, 0.5 * (-1.0 + std::sqrt(1.0 + 4.0 * sigma * sigma)));
+  const int64_t r = std::max<int64_t>(1, static_cast<int64_t>(std::llround(r_d)));
   const double inv_w = 1.0 / static_cast<double>(2 * r + 1);
   std::vector<double> buf_a(src, src + n);
   std::vector<double> buf_b(static_cast<size_t>(n), 0.0);
@@ -211,7 +215,7 @@ inline FastGateResult evaluate_varpro_fast_gate(
     if (!std::isfinite(y_w[i])) return out;
   }
 
-  const double ne0 = (std::isfinite(neff0) && neff0 > 0.0) ? std::max(neff0, 2.0)
+  const double ne0 = (std::isfinite(neff0) && neff0 > 0.0) ? std::max(2.0, neff0)
                                                            : static_cast<double>(n_w);
   out.bartlett_neff = ne0;
 
@@ -247,15 +251,29 @@ inline FastGateResult evaluate_varpro_fast_gate(
   if (k_use > 0ULL) {
     Q_act.resize(static_cast<size_t>(n_w * k_use), 0.0);
     for (uint64_t c = 0ULL; c < k_use; ++c) {
+      const double *src = W_act + c * n_w;
+      bool col_finite = true;
+      for (uint64_t i = 0ULL; i < n_w; ++i) {
+        if (!std::isfinite(src[i])) {
+          col_finite = false;
+          break;
+        }
+      }
+      if (!col_finite) continue;
       double *dst = Q_act.data() + q_cols * n_w;
-      std::memcpy(dst, W_act + c * n_w, static_cast<size_t>(n_w * sizeof(double)));
+      std::memcpy(dst, src, static_cast<size_t>(n_w * sizeof(double)));
       for (uint64_t prev = 0ULL; prev < q_cols; ++prev) {
         const double *qp = Q_act.data() + prev * n_w;
         const double proj = bwen_varpro_psf::dot_n(qp, dst, n_w);
+        if (!std::isfinite(proj)) {
+          col_finite = false;
+          break;
+        }
         for (uint64_t i = 0ULL; i < n_w; ++i) dst[i] -= proj * qp[i];
       }
+      if (!col_finite) continue;
       const double nrm = std::sqrt(bwen_varpro_psf::dot_n(dst, dst, n_w));
-      if (nrm > 1e-12) {
+      if (std::isfinite(nrm) && nrm > 1e-12) {
         const double inv_n = 1.0 / nrm;
         for (uint64_t i = 0ULL; i < n_w; ++i) dst[i] *= inv_n;
         ++q_cols;
@@ -265,14 +283,23 @@ inline FastGateResult evaluate_varpro_fast_gate(
 
   // 3. Theoretical autocorrelation rho_ir from f0_ir (empty => white noise [1.0])
   std::vector<double> rho_ir;
-  if (f0_ir != nullptr && f0_len > 0ULL) {
+  bool f0_ok = (f0_ir != nullptr && f0_len > 0ULL);
+  if (f0_ok) {
+    for (uint64_t i = 0ULL; i < f0_len; ++i) {
+      if (!std::isfinite(f0_ir[i])) {
+        f0_ok = false;
+        break;
+      }
+    }
+  }
+  if (f0_ok) {
     rho_ir.assign(static_cast<size_t>(f0_len), 0.0);
     for (uint64_t lag = 0ULL; lag < f0_len; ++lag) {
       rho_ir[static_cast<size_t>(lag)] = bwen_varpro_psf::dot_n(f0_ir, f0_ir + lag, f0_len - lag);
     }
-    if (rho_ir[0] > 1e-30) {
+    if (std::isfinite(rho_ir[0]) && rho_ir[0] > 1e-30) {
       const double inv0 = 1.0 / rho_ir[0];
-      for (double &v : rho_ir) v *= inv0;
+      for (double &v : rho_ir) v = std::isfinite(v) ? (v * inv0) : 0.0;
     } else {
       rho_ir.assign(1U, 1.0);
     }
@@ -298,11 +325,15 @@ inline FastGateResult evaluate_varpro_fast_gate(
   double rho2_raw = 0.0;
   if (c0 > 1e-30) {
     const double inv_c0 = 1.0 / c0;
+    if (n_w > 1ULL) {
+      rho1_raw = bwen_varpro_psf::dot_n(rc.data(), rc.data() + 1ULL, n_w - 1ULL) * inv_c0;
+    }
+    if (n_w > 2ULL) {
+      rho2_raw = bwen_varpro_psf::dot_n(rc.data(), rc.data() + 2ULL, n_w - 2ULL) * inv_c0;
+    }
     for (uint64_t lag = 1ULL; lag <= L_hac; ++lag) {
       const double cl = bwen_varpro_psf::dot_n(rc.data(), rc.data() + lag, n_w - lag);
       const double rl = cl * inv_c0;
-      if (lag == 1ULL) rho1_raw = rl;
-      if (lag == 2ULL) rho2_raw = rl;
       // Bartlett taper guarantees PSD Toeplitz matrix for HAC variance!
       rho_emp[static_cast<size_t>(lag)] =
           rl * (1.0 - static_cast<double>(lag) / static_cast<double>(L_hac + 1ULL));
@@ -328,7 +359,7 @@ inline FastGateResult evaluate_varpro_fast_gate(
   for (uint64_t i = 0ULL; i < n_w; ++i) {
     scratch[static_cast<size_t>(i)] = std::fabs(r[static_cast<size_t>(i)] - med_r);
   }
-  out.sigma_mad = std::max(1.4826 * median_inplace(scratch), 1e-15);
+  out.sigma_mad = std::max(1e-15, 1.4826 * median_inplace(scratch));
   out.rms_mad_ratio = out.sigma_rms / out.sigma_mad;
 
   // Tail excess energy above 4.0 * sigma_mad
@@ -341,7 +372,7 @@ inline FastGateResult evaluate_varpro_fast_gate(
       tail_sum += ex * ex;
     }
   }
-  out.tail_excess = tail_sum / std::max(ne0, 1.0);
+  out.tail_excess = tail_sum / std::max(1.0, ne0);
 
   // Calibrated first-difference MAD
   scratch.resize(static_cast<size_t>(n_w - 1ULL));
@@ -350,8 +381,8 @@ inline FastGateResult evaluate_varpro_fast_gate(
   }
   const double med_dr = median_inplace(scratch);
   for (size_t i = 0U; i < scratch.size(); ++i) scratch[i] = std::fabs(scratch[i] - med_dr);
-  const double diff_scale = std::sqrt(std::max(2.0 * (1.0 - rho1_0), 1e-4));
-  out.sigma_dmad = std::max(1.4826 * median_inplace(scratch) / diff_scale, 1e-15);
+  const double diff_scale = std::sqrt(std::max(1e-4, 2.0 * (1.0 - rho1_0)));
+  out.sigma_dmad = std::max(1e-15, 1.4826 * median_inplace(scratch) / diff_scale);
   out.rms_dmad_ratio = out.sigma_rms / out.sigma_dmad;
 
   // Peak-localized excess residual F-ratio (top 15% |y_w| vs bottom 50% |y_w|)
@@ -370,12 +401,12 @@ inline FastGateResult evaluate_varpro_fast_gate(
   }
   const double pk_mean = (pk_cnt > 0ULL) ? (pk_sum / static_cast<double>(pk_cnt)) : 0.0;
   const double bg_mean = (bg_cnt > 0ULL) ? (bg_sum / static_cast<double>(bg_cnt)) : 1e-30;
-  out.peak_bg_f = pk_mean / std::max(bg_mean, 1e-30);
+  out.peak_bg_f = pk_mean / std::max(1e-30, bg_mean);
 
   // Unmodeled broadband dome fraction via O(n) 3-pass box Gaussian approximation
   std::vector<double> r_dome(static_cast<size_t>(n_w), 0.0);
   fast_box3_smooth(r.data(), n_w, cfg.dome_sigma, r_dome.data());
-  out.dome_frac = bwen_varpro_psf::dot_n(r_dome.data(), r_dome.data(), n_w) / std::max(r_norm2, 1e-30);
+  out.dome_frac = bwen_varpro_psf::dot_n(r_dome.data(), r_dome.data(), n_w) / std::max(1e-30, r_norm2);
 
   // 6. Helper: Profiled Rao Score z-statistic with exact Toeplitz-HAC variance
   std::vector<double> gp(static_cast<size_t>(n_w));
@@ -388,7 +419,7 @@ inline FastGateResult evaluate_varpro_fast_gate(
     }
     const double q_var =
         quad_form_toeplitz_fused(gp.data(), n_w, rho_ir, rho_emp, cfg.enable_hac_norm);
-    const double denom = out.sigma_rms * std::sqrt(std::max(q_var, 1e-30));
+    const double denom = out.sigma_rms * std::sqrt(std::max(1e-30, q_var));
     if (!(denom > 1e-30)) return 0.0;
     return std::fabs(bwen_varpro_psf::dot_n(r.data(), gp.data(), n_w)) / denom;
   };
@@ -505,15 +536,14 @@ inline PostShiftFitState align_rigid_shift_with_fit(
   using namespace bwen_varpro_psf;
   PostShiftFitState st;
   VarProPsfConfig cfg = cfg_in;
-  cfg.enable_shift = true;
   cfg.enable_psf = false;
   cfg.enable_stretch = false;
 
   const bool has_U = (U_opt != nullptr && !U_opt->empty());
   const uint64_t n_w = has_U ? U_opt->n_out : n;
   const double ne0 = (std::isfinite(cfg.n_eff) && cfg.n_eff > 0.0)
-                         ? std::max(cfg.n_eff, 2.0)
-                         : std::max(static_cast<double>(n_w), 2.0);
+                         ? std::max(2.0, cfg.n_eff)
+                         : std::max(2.0, static_cast<double>(n_w));
   st.shift_res.out_neff = ne0;
 
   if (y_raw != nullptr && y_out != nullptr && y_raw != y_out && n > 0ULL) {
@@ -525,7 +555,7 @@ inline PostShiftFitState align_rigid_shift_with_fit(
   if (X_raw == nullptr || y_raw == nullptr || n < 8ULL || p == 0ULL || cfg.k_target == 0ULL) {
     return st;
   }
-  if (has_U && U_opt->n_in != n) return st;
+  if (has_U && (U_opt->n_in != n || !U_opt->is_valid())) return st;
   for (uint64_t i = 0ULL; i < n; ++i) {
     if (!std::isfinite(y_raw[i])) return st;
   }
@@ -533,16 +563,14 @@ inline PostShiftFitState align_rigid_shift_with_fit(
     if (!std::isfinite(X_raw[k])) return st;
   }
 
-  const double dmax = (std::isfinite(cfg.delta_max) && cfg.delta_max > 0.0)
-                          ? std::min(cfg.delta_max, 4.0)
-                          : 0.0;
-  if (dmax == 0.0) return st;
-
   std::vector<double> X_w0_buf, y_w0_buf;
   const double *X_w0 = X_raw;
   const double *y_w0 = y_raw;
   if (has_U) {
     if (X_w0_opt != nullptr) {
+      for (uint64_t k = 0ULL; k < n_w * p; ++k) {
+        if (!std::isfinite(X_w0_opt[k])) return st;
+      }
       X_w0 = X_w0_opt;
     } else {
       X_w0_buf.resize(static_cast<size_t>(n_w * p));
@@ -550,6 +578,9 @@ inline PostShiftFitState align_rigid_shift_with_fit(
       X_w0 = X_w0_buf.data();
     }
     if (y_w0_opt != nullptr) {
+      for (uint64_t i = 0ULL; i < n_w; ++i) {
+        if (!std::isfinite(y_w0_opt[i])) return st;
+      }
       y_w0 = y_w0_opt;
     } else {
       y_w0_buf.resize(static_cast<size_t>(n_w));
@@ -558,6 +589,24 @@ inline PostShiftFitState align_rigid_shift_with_fit(
     }
   }
   if (!(dot_n(y_w0, y_w0, n_w) > 1e-30)) return st;
+
+  const double dmax = (cfg.enable_shift && std::isfinite(cfg.delta_max) && cfg.delta_max > 0.0)
+                          ? std::min(cfg.delta_max, 4.0)
+                          : 0.0;
+  if (dmax == 0.0) {
+    // Skip shift search, but populate 0-shift pilot OMP fit so Step 2 (FastGate) and Step 3 can run.
+    const auto ev0 = eval_omp_varpro(X_w0, n_w, p, y_w0, comp_id, cfg.k_target, cfg.rho, true);
+    st.shift_res.phi_0_star = ev0.first;
+    st.shift_res.phi_best = ev0.first;
+    st.shift_res.subspace_size = static_cast<uint32_t>(std::min<uint64_t>(p, UINT32_MAX));
+    st.y_w_post_shift.assign(y_w0, y_w0 + n_w);
+    st.supp_act = ev0.second;
+    st.k_act = static_cast<uint64_t>(st.supp_act.size());
+    if (st.k_act > 0ULL) {
+      compute_post_fit_from_supp(X_w0, n_w, y_w0, st.supp_act, cfg.rho, st.W_act, st.u_act);
+    }
+    return st;
+  }
 
   const uint64_t max_sub =
       std::max<uint64_t>(cfg.k_target + 4ULL, std::min<uint64_t>(cfg.max_subspace, 32ULL));
@@ -830,10 +879,10 @@ inline PostShiftFitState align_rigid_shift_with_fit(
     const double phi_0_star = std::min(phi_0, phi_0_same);
     const double warp_prior = (best_d / 1.25) * (best_d / 1.25);
     const double bic_gain =
-        ne0 * std::log(std::max(phi_0_star, 1e-30) / std::max(best_ev.first, 1e-30)) -
+        ne0 * std::log(std::max(1e-30, phi_0_star) / std::max(1e-30, best_ev.first)) -
         (cfg.bic_kappa + warp_prior) * lne0;
     const double same_gain =
-        ne0 * std::log(std::max(phi_0_same, 1e-30) / std::max(best_ev.first, 1e-30));
+        ne0 * std::log(std::max(1e-30, phi_0_same) / std::max(1e-30, best_ev.first));
     if (bic_gain > 0.0 && same_gain > cfg.bic_kappa * lne0) {
       accepted = true;
       st.shift_res.accepted = true;
@@ -855,44 +904,69 @@ inline PostShiftFitState align_rigid_shift_with_fit(
   st.y_w_post_shift.resize(static_cast<size_t>(n_w));
 
   if (accepted) {
-    std::vector<double> y_sh_raw(static_cast<size_t>(n));
-    warp_affine_colmajor(y_raw, n, 1ULL, -best_d, 0.0, cfg.interp_mode, y_sh_raw.data());
-    if (y_out != nullptr) {
-      std::memcpy(y_out, y_sh_raw.data(), static_cast<size_t>(n * sizeof(double)));
-    }
-    if (has_U) U_opt->apply_colmajor(y_sh_raw.data(), 1ULL, st.y_w_post_shift.data());
-    else std::memcpy(st.y_w_post_shift.data(), y_sh_raw.data(), static_cast<size_t>(n * sizeof(double)));
+    if (cfg.apply_warp_to_obs) {
+      std::vector<double> y_sh_raw(static_cast<size_t>(n));
+      warp_affine_colmajor(y_raw, n, 1ULL, -best_d, 0.0, cfg.interp_mode, y_sh_raw.data());
+      if (y_out != nullptr) {
+        std::memcpy(y_out, y_sh_raw.data(), static_cast<size_t>(n * sizeof(double)));
+      }
+      if (has_U) U_opt->apply_colmajor(y_sh_raw.data(), 1ULL, st.y_w_post_shift.data());
+      else std::memcpy(st.y_w_post_shift.data(), y_sh_raw.data(), static_cast<size_t>(n * sizeof(double)));
+      st.shift_res.x_modified = false;
+      st.shift_res.x_nonneg_preserved = true;
 
-    // Update Satterthwaite n_eff for rigid shift identically to bwen_varpro_psf.h
-    const double sh = -best_d;
-    const double f = sh - std::floor(sh);
-    if (cfg.interp_mode == InterpMode::LINEAR_CLAMP) {
-      const double w0 = 1.0 - f, w1 = f;
-      const double r0 = w0 * w0 + w1 * w1, r1 = w0 * w1;
-      st.shift_res.out_neff =
-          std::max(2.0, ne0 * (r0 * r0) / std::max(r0 * r0 + 2.0 * r1 * r1, 1e-30));
+      // Update Satterthwaite n_eff for rigid shift identically to bwen_varpro_psf.h
+      const double sh = -best_d;
+      const double f = sh - std::floor(sh);
+      if (cfg.interp_mode == InterpMode::LINEAR_CLAMP) {
+        const double w0 = 1.0 - f, w1 = f;
+        const double r0 = w0 * w0 + w1 * w1, r1 = w0 * w1;
+        st.shift_res.out_neff =
+            std::max(2.0, ne0 * (r0 * r0) / std::max(1e-30, r0 * r0 + 2.0 * r1 * r1));
+      } else {
+        double h[4];
+        catmull_weights(f, h);
+        const double r0 = dot_n(h, h, 4ULL);
+        const double r1 = h[0] * h[1] + h[1] * h[2] + h[2] * h[3];
+        const double r2 = h[0] * h[2] + h[1] * h[3];
+        const double r3 = h[0] * h[3];
+        const double tr2 = std::max(1e-30, r0 * r0 + 2.0 * (r1 * r1 + r2 * r2 + r3 * r3));
+        st.shift_res.out_neff = std::max(2.0, ne0 * (r0 * r0) / tr2);
+      }
     } else {
-      double h[4];
-      catmull_weights(f, h);
-      const double r0 = dot_n(h, h, 4ULL);
-      const double r1 = h[0] * h[1] + h[1] * h[2] + h[2] * h[3];
-      const double r2 = h[0] * h[2] + h[1] * h[3];
-      const double r3 = h[0] * h[3];
-      const double tr2 = std::max(r0 * r0 + 2.0 * (r1 * r1 + r2 * r2 + r3 * r3), 1e-30);
-      st.shift_res.out_neff = std::max(2.0, ne0 * (r0 * r0) / tr2);
+      if (X_out != nullptr) {
+        warp_affine_colmajor(X_raw, n, p, best_d, 0.0, cfg.interp_mode, X_out);
+      }
+      std::memcpy(st.y_w_post_shift.data(), y_w0, static_cast<size_t>(n_w * sizeof(double)));
+      st.shift_res.x_modified = true;
+      st.shift_res.x_nonneg_preserved = (cfg.interp_mode == InterpMode::LINEAR_CLAMP);
     }
   } else {
     std::memcpy(st.y_w_post_shift.data(), y_w0, static_cast<size_t>(n_w * sizeof(double)));
   }
 
-  // Pack the k_act active columns of X_S_w0 and solve tiny k_act x k_act NNLS against y_w_post_shift
+  // Pack the k_act active columns and solve tiny k_act x k_act NNLS against y_w_post_shift
   st.W_act.resize(static_cast<size_t>(n_w * st.k_act));
   std::vector<uint32_t> loc(static_cast<size_t>(st.k_act));
-  for (uint64_t c = 0ULL; c < st.k_act; ++c) {
-    std::memcpy(st.W_act.data() + c * n_w,
-                X_S_w0.data() + static_cast<uint64_t>(win_sub_supp[static_cast<size_t>(c)]) * n_w,
-                static_cast<size_t>(n_w * sizeof(double)));
-    loc[static_cast<size_t>(c)] = static_cast<uint32_t>(c);
+  if (accepted && !cfg.apply_warp_to_obs && st.k_act > 0ULL) {
+    std::vector<double> X_act_raw(static_cast<size_t>(n * st.k_act));
+    for (uint64_t c = 0ULL; c < st.k_act; ++c) {
+      std::memcpy(X_act_raw.data() + c * n,
+                  X_S_raw.data() + static_cast<uint64_t>(win_sub_supp[static_cast<size_t>(c)]) * n,
+                  static_cast<size_t>(n * sizeof(double)));
+      loc[static_cast<size_t>(c)] = static_cast<uint32_t>(c);
+    }
+    warp_affine_colmajor(X_act_raw.data(), n, st.k_act, best_d, 0.0, cfg.interp_mode,
+                         X_act_raw.data());
+    if (has_U) U_opt->apply_colmajor(X_act_raw.data(), st.k_act, st.W_act.data());
+    else std::memcpy(st.W_act.data(), X_act_raw.data(), static_cast<size_t>(n * st.k_act * sizeof(double)));
+  } else {
+    for (uint64_t c = 0ULL; c < st.k_act; ++c) {
+      std::memcpy(st.W_act.data() + c * n_w,
+                  X_S_w0.data() + static_cast<uint64_t>(win_sub_supp[static_cast<size_t>(c)]) * n_w,
+                  static_cast<size_t>(n_w * sizeof(double)));
+      loc[static_cast<size_t>(c)] = static_cast<uint32_t>(c);
+    }
   }
   (void)solve_small_nnls(st.W_act.data(), n_w, loc, st.y_w_post_shift.data(), cfg.rho, st.u_act);
   return st;
@@ -910,22 +984,61 @@ inline FastGatedVarProResult align_spectrum_varpro_psf_fastgated(
   FastGatedVarProResult out;
   const bool has_U = (U_opt != nullptr && !U_opt->empty());
   const uint64_t n_w = has_U ? U_opt->n_out : n;
+  const double ne0 = (std::isfinite(cfg_full_in.n_eff) && cfg_full_in.n_eff > 0.0)
+                         ? std::max(2.0, cfg_full_in.n_eff)
+                         : std::max(2.0, static_cast<double>(n_w));
+  out.vp.out_neff = ne0;
 
-  // Step 1: Run 1D Rigid-Shift (matching 1D Catmull-Rom shift parity)
+  if (!cfg_full_in.enable_shift && !cfg_full_in.enable_psf && !cfg_full_in.enable_stretch) {
+    if (y_raw != nullptr && y_out != nullptr && y_raw != y_out && n > 0ULL) {
+      std::memcpy(y_out, y_raw, static_cast<size_t>(n * sizeof(double)));
+    }
+    if (X_raw != nullptr && X_out != nullptr && X_raw != X_out && n > 0ULL && p > 0ULL) {
+      std::memcpy(X_out, X_raw, static_cast<size_t>(n * p * sizeof(double)));
+    }
+    return out;
+  }
+
+  // Step 1: Run 1D Rigid-Shift into scratch buffers so X_raw/y_raw are NEVER mutated
+  // even under in-place aliasing (X_out == X_raw or y_out == y_raw).
   bwen_varpro_psf::VarProPsfConfig cfg_shift = cfg_full_in;
-  cfg_shift.enable_shift = true;
   cfg_shift.enable_psf = false;
   cfg_shift.enable_stretch = false;
-  cfg_shift.interp_mode = bwen_varpro_psf::InterpMode::CATMULL_ROM_LINEXTRAP;
+
+  std::vector<double> y_sh_buf;
+  std::vector<double> X_sh_buf;
+  if (y_raw != nullptr && n > 0ULL) y_sh_buf.resize(static_cast<size_t>(n));
+  if (!cfg_shift.apply_warp_to_obs && X_raw != nullptr && X_out != nullptr && n > 0ULL && p > 0ULL) {
+    X_sh_buf.resize(static_cast<size_t>(n * p));
+  }
+
+  auto commit_step1 = [&]() {
+    if (y_out != nullptr && !y_sh_buf.empty()) {
+      std::memcpy(y_out, y_sh_buf.data(), static_cast<size_t>(n * sizeof(double)));
+    }
+    if (X_out != nullptr && n > 0ULL && p > 0ULL) {
+      if (!X_sh_buf.empty()) {
+        std::memcpy(X_out, X_sh_buf.data(), static_cast<size_t>(n * p * sizeof(double)));
+      } else if (X_raw != nullptr && X_out != X_raw) {
+        std::memcpy(X_out, X_raw, static_cast<size_t>(n * p * sizeof(double)));
+      }
+    }
+  };
 
   auto t_sh_0 = std::chrono::steady_clock::now();
   PostShiftFitState sh = align_rigid_shift_with_fit(
-      X_raw, n, p, y_raw, X_w0_opt, y_w0_opt, U_opt, X_out, y_out, cfg_shift, comp_id);
+      X_raw, n, p, y_raw, X_w0_opt, y_w0_opt, U_opt,
+      X_sh_buf.empty() ? nullptr : X_sh_buf.data(),
+      y_sh_buf.empty() ? nullptr : y_sh_buf.data(),
+      cfg_shift, comp_id);
   out.shift_ms = std::chrono::duration<double, std::milli>(
                      std::chrono::steady_clock::now() - t_sh_0).count();
   out.vp = sh.shift_res;
 
-  if (sh.y_w_post_shift.size() != static_cast<size_t>(n_w)) return out;
+  if (sh.y_w_post_shift.size() != static_cast<size_t>(n_w)) {
+    commit_step1();
+    return out;
+  }
 
   // Step 2: Run O(n*K + n*L_hac) Fast Clean-Spectrum Gate (zero extra O(n*p) scan)
   auto t_g0 = std::chrono::steady_clock::now();
@@ -942,6 +1055,7 @@ inline FastGatedVarProResult align_spectrum_varpro_psf_fastgated(
   // Step 3: Escalate to full 3D PSF/Stretch alignment only if gate triggered
   if (!out.gate.trigger_t3) {
     out.escalated_to_t3 = false;
+    commit_step1();
     return out;
   }
 
