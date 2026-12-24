@@ -28,7 +28,7 @@ The table names the mechanisms; the lists below it, in the same order, give each
 |---|---|---|
 | Hypothesis in the statement | `Inv`, `Rel`, `SoundFor` (`Statement.lean`) | the theorems assume it |
 | Required features | `Instr.features`, `Inv σ F` (`Features.lean`, `Statement.lean`) | the theorems hold on processors with those features |
-| Not mapped | `generate.py` (forms not translated), `Encode.lean` (never emitted) | no Kraken instruction has those forms |
+| Not mapped | `generate.py` (forms not translated), `Encode.lean` (no rows), `unmapped`, `noLane`, `noWidth` (`Scope.lean`) | no theorem for those forms or shapes |
 | `imprecise` | `imprecise` (`Statement.lean`) | soundness only, no completeness |
 | Errata override | `repZeroCount32`, `repeatFormErrata` (`Env.lean`); `TRUST.md`, "Errata overrides" | the spec model is the SDM as amended by hardware evidence |
 | Excluded | `Instr.excluded` (`Statement.lean`), the headline's one hypothesis; `.tested` in `opCoverage` | no theorem for those instructions |
@@ -40,56 +40,68 @@ The table names the mechanisms; the lists below it, in the same order, give each
 
 ### Hypothesis in the statement
 
-- GAP-1: `SoundFor`'s `Low` condition.
-- GAP-2: `Inv.dataSegs`.
-- GAP-5: `Inv.noCet`.
-- GAP-7: `Inv.noAlignmentCheck`.
-- GAP-12: `Rel.mxcsr`.
+- GAP-1, branches to non-canonical addresses: `SoundFor`'s `Low` condition.
+- GAP-2, FS/GS segment overrides: `Inv.dataSegs`.
+- GAP-5, CET: `Inv.noCet`.
+- GAP-7, alignment checking (#AC): `Inv.noAlignmentCheck`.
+- GAP-12, `MXCSR`: `Rel.mxcsr`.
 
 ### Required features
 
-- GAP-4.
+- GAP-4: the processor features each instruction assumes (`Instr.features`).
 
 ### Not mapped
 
-Spec forms that no Kraken instruction has:
+Three kinds.
+Each item starts with the instruction and names the Lean definition that carries it, so that a
+change to that definition has one item to change here.
 
-- GAP-3: `lock`.
+**Spec forms that no Kraken instruction has.**
+Nothing is claimed about them.
 
-The other way round, Kraken instructions whose spec forms are not connected yet:
+- `lock` prefixes (GAP-3).
+
+**Not connected yet.**
+Kraken has the instruction and the toolchain encodes it, but its spec forms are not translated, so
+`Encode.lean` has no row for it and `MatchesSDM` is vacuous.
+These are the arms of `Operation.unmapped` and `AvxOperation.unmapped` (`Scope.lean`), and their
+constructors are `.unmapped` or `.partial` in `Coverage.lean`.
+An item leaves this list when the instruction is proved.
 
 - `prefetch` ([kraken#336](https://github.com/AeneasVerif/kraken/pull/336)): `PREFETCHh`
-  (`0F 18 /0`–`/3`) is not translated yet, so `Encode.lean` has no row for it, `MatchesSDM` is
-  vacuous, and `opCoverage` lists it as `.unmapped`.
+  (`0F 18 /0`–`/3`) is not translated; `.unmapped` (`Operation.unmapped`).
 
-Shapes that Kraken's AST can express and that have no encoding, so there is nothing to connect:
+**No encoding.**
+Kraken's AST can express the shape, but no instruction has it, so there is nothing to connect and
+the claim loses nothing.
+The errors quoted are GNU as 2.47's.
 
-- Byte lanes of the packed shifts (`psll .W8`, `psrl .W8`, `vpsll .W8`, `vpsrl .W8`), and `vpror`
-  and `vpternlog` at byte and word lanes (`vpror .W8`, `vpror .W16`, `vpternlog .W8`,
-  `vpternlog .W16`), have no encoding (outside `Instr.inScope`).
-  Kraken's AST can express them, though its parser rejects their mnemonics (`psllb`, `psrlb`,
-  `vpsllb`, `vpsrlb`, `vprorb`, `vprorw`, `vpternlogb`, `vpternlogw`).
-  `vprorb`/`vprorw` and `vpternlogb`/`vpternlogw` exist in no ISA, and the spec's byte shifts
-  (`VPSLLB`/`VPSRLB`, AVX10.2's `AVX10_BYTESHIFT`, EVEX only) are not assembled by the toolchain
-  (GNU as 2.47: "no such instruction"), so they are not translated (`generate.EVEX_FORMS`).
-- `vperm2i128` at an operation width other than ymm, which Kraken's parser never produces and GNU as
-  2.47 rejects (no rows).
-- `vperm .W32`/`vperm .W64` on xmm (`vpermd`/`vpermq` have no 128-bit form; GNU as 2.47: "operand
-  size mismatch"; no rows, `AvxOperation.noWidth`).
-- `vpand`, `vpandn`, `vpor` and `vpxor` on zmm or on a register from 16 to 31, which have no
-  encoding (AVX-512 has only `vpandd`/`vpandq` and so on, which Kraken does not have; GNU as 2.47
-  rejects them: "no EVEX encoding", "operand size mismatch"), so they are not `Instr.isEncodable`
-  (`vex3Ok`).
-- Likewise `vpcmpeq` (kraken#395) on zmm or on a register from 16 to 31: its EVEX forms write a mask
-  register, which Kraken's vector destination is not (GNU as 2.47: "no EVEX encoding"), so
-  `generate.py` translates its VEX forms only.
-- The legacy `movd`/`movq` (`movToAvx`, `movFromAvx`) and `pcmpeq` on a register from 16 to 31,
-  which only EVEX reaches (`sseMovGprOk`, `psRows`).
-- `cbw` and `cwd` (kraken#409) at 8 bits, which Kraken's parser never produces (its width is that of
-  the result, `16 <= w.bits`) and GNU as 2.47 rejects (`cbwb`, `cwdb`: "invalid instruction
-  suffix"; `cbtb`: "no such instruction"), so they are outside `Instr.inScope`
-  (`Operation.noWidth`).
+- `psll`, `psrl`, `vpsll` and `vpsrl` at byte lanes (`AvxOperation.noLane`).
+  Kraken's parser rejects the mnemonics (`psllb`, `psrlb`, `vpsllb`, `vpsrlb`).
+  The spec's byte shifts (`VPSLLB`/`VPSRLB`, AVX10.2's `AVX10_BYTESHIFT`, EVEX only) are not
+  assembled by the toolchain ("no such instruction"), so they are not translated
+  (`generate.EVEX_FORMS`).
+- `vpror` at byte and word lanes (`AvxOperation.noLane`).
+  `vprorb` and `vprorw` exist in no ISA, and Kraken's parser rejects them.
+- `vpternlog` at byte and word lanes (`AvxOperation.noLane`).
+  `vpternlogb` and `vpternlogw` exist in no ISA, and Kraken's parser rejects them.
+- `vperm2i128` at an operation width other than ymm (`AvxOperation.noWidth`).
+  Kraken's parser never produces it.
+- `vperm` at doubleword and quadword lanes on xmm (`AvxOperation.noWidth`).
+  `vpermd` and `vpermq` have no 128-bit form ("operand size mismatch").
+- `cbw` and `cwd` (kraken#409) at 8 bits (`Operation.noWidth`).
+  Kraken's parser never produces them (the width is that of the result, `16 <= w.bits`), and GNU as
+  rejects `cbwb` and `cwdb` ("invalid instruction suffix") and `cbtb` ("no such instruction").
   Kraken's printer prints them as `cdqe` and `cqo`, the 64-bit instructions (`cbwName`, `cwdName`).
+- `vpand`, `vpandn`, `vpor` and `vpxor` on zmm or on a register from 16 to 31 (not
+  `Instr.isEncodable`: `vex3Ok`).
+  AVX-512 has only `vpandd`/`vpandq` and so on, which Kraken does not have ("no EVEX encoding",
+  "operand size mismatch").
+- `vpcmpeq` (kraken#395) on zmm or on a register from 16 to 31 (not `Instr.isEncodable`).
+  Its EVEX forms write a mask register, which Kraken's vector destination is not ("no EVEX
+  encoding"), so `generate.py` translates its VEX forms only.
+- The legacy `movd`/`movq` (`movToAvx`, `movFromAvx`) and `pcmpeq` on a register from 16 to 31,
+  which only EVEX reaches (not `Instr.isEncodable`: `sseMovGprOk`, `psRows`).
 
 ### `imprecise`
 
