@@ -952,6 +952,11 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2AccelTcSafeTopBridg
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2AccelTcSafeWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CacheDriverPlug
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneMemSafe
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneSoundStepBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneSoundStepCore
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneSoundStepGates
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneSoundStepInd
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneSoundStepTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireGates
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireInd
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireInd2
