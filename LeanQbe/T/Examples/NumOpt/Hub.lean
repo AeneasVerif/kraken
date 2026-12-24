@@ -257,6 +257,7 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.SolveEntry
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0VerifiedSolver
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0VerifiedSolverSpecs
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.PwqChecker
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0.PwqChecker.ArchimedeanLift
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.PwqChecker.CheckBytes
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.PwqChecker.CheckBytesHelpers
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.PwqChecker.CheckBytesPost
@@ -374,11 +375,18 @@ public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0DepthPsd
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0El0psScreen
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0El0psTricks
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0KktObbt
+public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0MpTreeBound
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0ObbtSoundness
+public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0OptConvergence
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0ParallelBnb
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0Path
+public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0PwqConvergence
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0PwqDuality
+public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0PwqLeafCore
+public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0PwqPointwise
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0RscAndCoercive
+public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0SupportRecovery
+public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0SupportRecoveryCore
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0TopMPool
 public import LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert
 public import LeanQbe.T.Examples.NumOpt.Spec.RatKit

@@ -189,20 +189,20 @@ end PwqKit
 
 /-- Two-sided unclipped quadratic interval on a PWQ channel: whenever `0 ≤ r`, `wp * r ≤ dHi`,
 and whenever `r ≤ 0`, `dLo ≤ wn * r`. Holds unconditionally for `dLo = none, dHi = none`! -/
-@[expose] public def PwqUnclippedR {R : Type u} [ArchimedeanField R]
+@[expose] public def PwqUnclipped2R {R : Type u} [ArchimedeanField R]
     (wp wn : Rat) (dLo dHi : Option Rat) (r : R) : Prop :=
   (0 ≤ r → hiSatR dHi (ofRat wp * r)) ∧ (r ≤ 0 → loSatR dLo (ofRat wn * r))
 
 /-- Valid per-channel quadratic strong-convexity modulus `w ≥ 0` between residuals `r₁, r₂ : R`:
 holds automatically for `w = 0` (always convex), `w ≤ wp` on `PwqUnclippedPosR`, `w ≤ wn` on
-`PwqUnclippedNegR`, or `w ≤ min wp wn` on `PwqUnclippedR` (including unrestricted channels). -/
+`PwqUnclippedNegR`, or `w ≤ min wp wn` on `PwqUnclipped2R` (including unrestricted channels). -/
 @[expose] public def PwqQuadModulusAtR {R : Type u} [ArchimedeanField R]
     (wp wn : Rat) (dLo dHi : Option Rat) (r₁ r₂ : R) (w : Rat) : Prop :=
   0 ≤ w ∧
   (w = 0 ∨
    (w ≤ wp ∧ PwqUnclippedPosR wp dHi r₁ ∧ PwqUnclippedPosR wp dHi r₂) ∨
    (w ≤ wn ∧ PwqUnclippedNegR wn dLo r₁ ∧ PwqUnclippedNegR wn dLo r₂) ∨
-   (w ≤ min wp wn ∧ PwqUnclippedR wp wn dLo dHi r₁ ∧ PwqUnclippedR wp wn dLo dHi r₂))
+   (w ≤ min wp wn ∧ PwqUnclipped2R wp wn dLo dHi r₁ ∧ PwqUnclipped2R wp wn dLo dHi r₂))
 
 /-- Weighted unclipped-channel Restricted Strong Convexity (`ρ = 0` capable):
 `0 < μQuad` and `ofRat μQuad * ‖v‖₂² ≤ ∑_i w_i * (X v)_i²` for all `|S| ≤ K`. -/
@@ -435,7 +435,7 @@ Works even when `r₁` and `r₂` have OPPOSITE signs! Covers unrestricted asymm
 (`dLo = none, dHi = none`, e.g., Expectile and `ℓ₂`) unconditionally for ALL `r₁, r₂ : R`. -/
 public theorem pwqPointLossR_strongly_convex_unclipped {wp wn : Rat} {dLo dHi : Option Rat}
     (hv : PwqChannelValid wp wn dLo dHi) {t : R} (ht0 : 0 ≤ t) (ht1 : t ≤ ofRat 1) {r₁ r₂ : R}
-    (h1 : PwqUnclippedR wp wn dLo dHi r₁) (h2 : PwqUnclippedR wp wn dLo dHi r₂) :
+    (h1 : PwqUnclipped2R wp wn dLo dHi r₁) (h2 : PwqUnclipped2R wp wn dLo dHi r₂) :
     pwqPointLossR wp wn dLo dHi ((ofRat 1 - t) * r₁ + t * r₂) ≤
       (ofRat 1 - t) * pwqPointLossR wp wn dLo dHi r₁ +
       t * pwqPointLossR wp wn dLo dHi r₂ -
@@ -453,7 +453,7 @@ public theorem pwqPointLossR_strongly_convex_unclipped {wp wn : Rat} {dLo dHi : 
      by dsimp only [dHi']; by_cases h : wp' = 0 <;> simp [h],
      fun h => by dsimp only [dHi']; simp [h],
      fun h => by dsimp only [dLo']; simp [h]⟩
-  have hdecomp : ∀ r : R, PwqUnclippedR wp wn dLo dHi r →
+  have hdecomp : ∀ r : R, PwqUnclipped2R wp wn dLo dHi r →
       pwqPointLossR wp wn dLo dHi r =
         ofRat (1 / 2) * ofRat wm * sqR r + pwqPointLossR wp' wn' dLo' dHi' r := fun r hu => by
     classical
@@ -474,7 +474,7 @@ public theorem pwqPointLossR_strongly_convex_unclipped {wp wn : Rat} {dLo dHi : 
         · have hsq : sqR (-r) = sqR r := by unfold sqR; grind
           simp [hz, dLo', hsq]
       rw [hg]; dsimp only [wn']; rw [ofRat_sub]; grind
-  have hrt_u : PwqUnclippedR wp wn dLo dHi ((ofRat 1 - t) * r₁ + t * r₂) := by
+  have hrt_u : PwqUnclipped2R wp wn dLo dHi ((ofRat 1 - t) * r₁ + t * r₂) := by
     let rt := (ofRat 1 - t) * r₁ + t * r₂
     constructor
     · intro _
@@ -482,7 +482,7 @@ public theorem pwqPointLossR_strongly_convex_unclipped {wp wn : Rat} {dLo dHi : 
       | none => trivial
       | some dh =>
         have hdh0 : 0 ≤ dh := by have := hv.2.2.2.1; rwa [hd] at this
-        have hwp_le : ∀ r : R, PwqUnclippedR wp wn dLo dHi r → ofRat (R := R) wp * r ≤ ofRat dh :=
+        have hwp_le : ∀ r : R, PwqUnclipped2R wp wn dLo dHi r → ofRat (R := R) wp * r ≤ ofRat dh :=
           fun r hu => by
             rcases le_total (0 : R) r with hp | hn
             · have hh := hu.1 hp; rwa [hd] at hh
@@ -499,7 +499,7 @@ public theorem pwqPointLossR_strongly_convex_unclipped {wp wn : Rat} {dLo dHi : 
       | none => trivial
       | some dl =>
         have hdl0 : dl ≤ 0 := by have := hv.2.2.1; rwa [hd] at this
-        have hwn_ge : ∀ r : R, PwqUnclippedR wp wn dLo dHi r → ofRat (R := R) dl ≤ ofRat wn * r :=
+        have hwn_ge : ∀ r : R, PwqUnclipped2R wp wn dLo dHi r → ofRat (R := R) dl ≤ ofRat wn * r :=
           fun r hu => by
             rcases le_total (0 : R) r with hp | hn
             · exact le_trans (by rw [← ofRat_zero (R := R)]; exact ofRat_le hdl0)

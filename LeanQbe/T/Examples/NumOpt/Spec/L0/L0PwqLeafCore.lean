@@ -28,7 +28,7 @@ variational optimality, quadratic growth, natural-dual co-coercivity, and exact 
    - `pwq_leaf_opt_vi`, `pwq_leaf_opt_coord_vi`, `pwq_leaf_quadratic_growth`, and
      `pwq_leaf_cocoercive_natDual` (`‖θ(β) - θ(β*)‖₂² ≤ 2 W_max h(β)` unconditionally!).
 3. **Closed-Form Proximal-Gradient Step & 3-Point Inequality:**
-   - `optClamp`, `optClamp_sat`, `prox1d_subgrad_opt`, `pwqProxStep`, `pwqProxStep_feas`,
+   - `pwqOptClamp`, `pwqOptClamp_sat`, `prox1d_subgrad_opt`, `pwqProxStep`, `pwqProxStep_feas`,
      `pwq_prox_model_le`, `pwq_prox_three_point`, and `pwq_prox_descent`.
 -/
 
@@ -217,7 +217,7 @@ def PwqLeafUnclippedRsc (P : UnifiedProb) (ch : PwqChannels P.n) (β β' : RVec 
         ratSq (P.matVec (vecSub β' β) i))
 
 /-- Clamp `x : Rat` into an extended rational interval `[lo, hi]`. -/
-def optClamp (lo hi : Option Rat) (x : Rat) : Rat :=
+def pwqOptClamp (lo hi : Option Rat) (x : Rat) : Rat :=
   let x1 := match lo with | none => x | some l => if x < l then l else x
   match hi with | none => x1 | some h => if h < x1 then h else x1
 
@@ -228,7 +228,7 @@ def pwqProxStep (P : UnifiedProb) (ch : PwqChannels P.n) (S : Fin P.p → Bool) 
   fun j =>
     if S j then
       let u := L * β j - pwqLeafSmoothGrad P ch S β j
-      optClamp (P.lo j) (P.hi j) (ratSoftAsym (P.lamPos j) (P.lamNeg j) u / L)
+      pwqOptClamp (P.lo j) (P.hi j) (ratSoftAsym (P.lamPos j) (P.lamNeg j) u / L)
     else 0
 
 end
@@ -905,9 +905,9 @@ end LeafCalculus
 
 section ProxCore
 
-public theorem optClamp_sat {lo hi : Option Rat} (hb : optBoundLe lo hi = true) (x : Rat) :
-    loSat lo (optClamp lo hi x) ∧ hiSat hi (optClamp lo hi x) := by
-  unfold optClamp
+public theorem pwqOptClamp_sat {lo hi : Option Rat} (hb : optBoundLe lo hi = true) (x : Rat) :
+    loSat lo (pwqOptClamp lo hi x) ∧ hiSat hi (pwqOptClamp lo hi x) := by
+  unfold pwqOptClamp
   cases lo with
   | none =>
     dsimp only; cases hi with
@@ -938,14 +938,14 @@ public theorem optClamp_sat {lo hi : Option Rat} (hb : optBoundLe lo hi = true) 
 public theorem pwqProxStep_feas (P : UnifiedProb) (ch : PwqChannels P.n) (S : Fin P.p → Bool)
     (L : Rat) (β : RVec P.p) : PwqLeafBoxFeas P S (pwqProxStep P ch S L β) := by
   refine ⟨fun j hSj => ?_, fun j hSj => by unfold pwqProxStep; simp [hSj]⟩
-  unfold pwqProxStep; simp only [hSj, ↓reduceIte]; exact optClamp_sat (P.hbox j) _
+  unfold pwqProxStep; simp only [hSj, ↓reduceIte]; exact pwqOptClamp_sat (P.hbox j) _
 
 /-- **1D Box-Constrained Asymmetric Elastic-Net Proximal Optimality Inequality:**
 Reused both for `pwqProxStep` 3-point inequality and exact finite-box coordinate conjugate! -/
 public theorem prox1d_subgrad_opt {L lamPos lamNeg : Rat} {lo hi : Option Rat}
     (hL : 0 < L) (hlp : 0 ≤ lamPos) (hln : 0 ≤ lamNeg) (hb : optBoundLe lo hi = true)
     (u z : Rat) (hlo : loSat lo z) (hhi : hiSat hi z) :
-    let zStar := optClamp lo hi (ratSoftAsym lamPos lamNeg u / L)
+    let zStar := pwqOptClamp lo hi (ratSoftAsym lamPos lamNeg u / L)
     0 ≤ (L * zStar - u) * (z - zStar) +
       ((lamPos * ratPosPart z + lamNeg * ratNegPart z) -
         (lamPos * ratPosPart zStar + lamNeg * ratNegPart zStar)) := by
@@ -1041,7 +1041,7 @@ public theorem prox1d_subgrad_opt {L lamPos lamNeg : Rat} {lo hi : Option Rat}
           have h := r_al (c := lamNeg) (r_le_of_not_lt hn); rwa [Rat.add_neg_cancel] at h
         exact r_an (r_mn h1 (r_posPart_nn x)) (r_mn h2 (r_negPart_nn x))
   have hcase : zStar = z0 ∨ (z0 < zStar ∧ zStar ≤ z) ∨ (z ≤ zStar ∧ zStar < z0) := by
-    dsimp only [zStar, z0]; unfold optClamp
+    dsimp only [zStar, z0]; unfold pwqOptClamp
     cases hloE : lo with
     | none =>
       dsimp only; cases hhiE : hi with
@@ -1244,7 +1244,7 @@ public theorem pwq_prox_model_le (P : UnifiedProb) (ch : PwqChannels P.n)
       have h1 := prox1d_subgrad_opt hL (P.hlamPos j) (P.hlamNeg j) (P.hbox j)
         (L * β j - pwqLeafSmoothGrad P ch S β j) (γ j) (hγ.1 j hSj).1 (hγ.1 j hSj).2
       dsimp only at h1
-      have hβpj : βp j = optClamp (P.lo j) (P.hi j)
+      have hβpj : βp j = pwqOptClamp (P.lo j) (P.hi j)
           (ratSoftAsym (P.lamPos j) (P.lamNeg j) (L * β j - pwqLeafSmoothGrad P ch S β j) / L) := by
         dsimp only [βp]; unfold pwqProxStep; simp [hSj]
       rw [← hβpj] at h1
@@ -1404,7 +1404,7 @@ end ProxCore
 #assert_std3 pwq_leaf_opt_coord_vi
 #assert_std3 pwq_leaf_quadratic_growth
 #assert_std3 pwq_leaf_cocoercive_natDual
-#assert_std3 optClamp_sat
+#assert_std3 pwqOptClamp_sat
 #assert_std3 pwqProxStep_feas
 #assert_std3 prox1d_subgrad_opt
 #assert_std3 pwq_prox_model_le

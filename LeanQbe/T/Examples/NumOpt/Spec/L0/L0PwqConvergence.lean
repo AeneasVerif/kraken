@@ -780,9 +780,9 @@ public theorem pwq_leaf_gap_eq_coord_gap (P : UnifiedProb) (ch : PwqChannels P.n
 
 /-! ### Exact Finite-Box Coordinate Conjugate (`unifiedCoordConj`) -/
 
-private theorem ratClamp_eq_optClamp {l h x : Rat} (hlh : l ≤ h) :
-    ratClamp l h x = optClamp (some l) (some h) x := by
-  unfold ratClamp optClamp; dsimp only
+private theorem ratClamp_eq_pwqOptClamp {l h x : Rat} (hlh : l ≤ h) :
+    ratClamp l h x = pwqOptClamp (some l) (some h) x := by
+  unfold ratClamp pwqOptClamp; dsimp only
   by_cases hxl : x < l
   · have hnh : ¬(h < l) := fun hlt => r_not_le hlt hlh
     simp [hxl, hnh]
@@ -861,7 +861,7 @@ public theorem unifiedCoordConj_fenchel (P : UnifiedProb) (loB hiB : Fin P.p →
     have hopt := prox1d_subgrad_opt (lo := some (loB j)) (hi := some (hiB j))
       hρ (P.hlamPos j) (P.hlamNeg j) (by simp [optBoundLe, hlh]) v z hlo hhi
     dsimp only at hopt
-    rw [← ratClamp_eq_optClamp hlh] at hopt
+    rw [← ratClamp_eq_pwqOptClamp hlh] at hopt
     let zStar := ratClamp (loB j) (hiB j) (ratSoftAsym (P.lamPos j) (P.lamNeg j) v / P.rho j)
     have hq_ge : P.rho j * zStar * (z - zStar) ≤
         (P.rho j / 2) * ratSq z - (P.rho j / 2) * ratSq zStar := by

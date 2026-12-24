@@ -837,6 +837,7 @@ public import LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1L0CardF32Img
 public import LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1L0CardImg
 public import LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1L0CardImgData
 public import LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1L0CardImgData2
+public import LeanQbe.T.Examples.NumOpt.Amd64.SupportRecovery
 public import LeanQbe.T.Examples.NumOpt.Amd64.Tier2Conv
 public import LeanQbe.T.Examples.NumOpt.Amd64.VarProShift
 public import LeanQbe.T.Examples.NumOpt.Amd64.VarProShift.Cert
