@@ -82,6 +82,52 @@ struct VkabIntFrame {
 /* Snap right-handed orthonormal basis (u, v, w) to exact `BrepVkabSurf` integer frame (s <= 1024). */
 inline bool snap_vkab_frame(const double u_in[3], const double v_in[3], const double w_in[3],
                             VkabIntFrame &out, std::string &err) {
+    /* Fast high-precision path for cardinal-axis rotations (w_in = +-X/+-Y/+-Z):
+     * searches ALL primitive Pythagorean triples up to h <= 1024 minimizing angle error! */
+    int card_ax = -1; int64_t card_sg = 1;
+    for (int k = 0; k < 3; k++) {
+        if (std::abs(std::abs(w_in[k]) - 1.0) < 1e-9 && std::abs(w_in[(k+1)%3]) < 1e-9 && std::abs(w_in[(k+2)%3]) < 1e-9) {
+            card_ax = k; card_sg = (w_in[k] > 0.0) ? 1LL : -1LL; break;
+        }
+    }
+    if (card_ax >= 0) {
+        int a1 = (card_ax + 1) % 3, a2 = (card_ax + 2) % 3;
+        if (card_sg < 0) std::swap(a1, a2);
+        double cu = u_in[a1], su = u_in[a2];
+        double th = std::atan2(su, cu);
+        double best_e = 1e30; int64_t ba = 1, bb = 0, bh = 1;
+        auto try_p = [&](int64_t a, int64_t b, int64_t h) {
+            if (h > (int64_t)BREP_VKAB_FRAME_SCALE_MAX) return;
+            double d = std::abs(std::atan2((double)b, (double)a) - th);
+            if (d > kPiV5d) d = 2.0 * kPiV5d - d;
+            if (d < best_e - 1e-15 || (std::abs(d - best_e) <= 1e-15 && h < bh)) {
+                best_e = d; ba = a; bb = b; bh = h;
+            }
+        };
+        try_p(1,0,1); try_p(-1,0,1); try_p(0,1,1); try_p(0,-1,1);
+        for (int64_t m = 2; m * m < (int64_t)BREP_VKAB_FRAME_SCALE_MAX; m++) {
+            for (int64_t n = 1; n < m; n++) {
+                int64_t h = m * m + n * n;
+                if (h > (int64_t)BREP_VKAB_FRAME_SCALE_MAX) break;
+                if (((m - n) & 1LL) == 0LL || gcd_u64((uint64_t)m, (uint64_t)n) != 1ULL) continue;
+                int64_t p = m * m - n * n, q = 2 * m * n;
+                try_p( p, q, h); try_p( q, p, h); try_p(-p, q, h); try_p(-q, p, h);
+                try_p(-p,-q, h); try_p(-q,-p, h); try_p( p,-q, h); try_p( q,-p, h);
+            }
+        }
+        if (best_e <= 3e-3) {
+            out = {};
+            out.u[a1] = ba; out.u[a2] = bb; out.u[card_ax] = 0;
+            out.v[a1] = -bb; out.v[a2] = ba; out.v[card_ax] = 0;
+            out.w[card_ax] = card_sg * bh; out.w[a1] = 0; out.w[a2] = 0;
+            out.s = (uint64_t)bh;
+            BrepVkabSurf probe{0u, BREP_VKAB_SURF_PLANE, out.s, 0, 0, 0,
+                               out.u[0], out.u[1], out.u[2], out.v[0], out.v[1], out.v[2],
+                               out.w[0], out.w[1], out.w[2], 0, 0};
+            count_x64();
+            if (leanqbe_brep_vkab_check_surf(&probe) == BREP_VKAB_OK) return true;
+        }
+    }
     BrepVkHlrCamera cam{};
     if (!snap_hlr_camera(u_in, v_in, w_in, cam, err, (int64_t)BREP_VKAB_FRAME_SCALE_MAX)) return false;
     if (cam.s < 1LL || cam.s > (int64_t)BREP_VKAB_FRAME_SCALE_MAX)
@@ -188,78 +234,7 @@ struct StrictAnalyticSolid {
                 loops.data(), loops.size(), faces.data(), faces.size(),
                 shells.data(), shells.size(), solids.data(), solids.size()};
     }
-    void update_bbox() {
-        bbox_min[0] = bbox_min[1] = bbox_min[2] = 1e30;
-        bbox_max[0] = bbox_max[1] = bbox_max[2] = -1e30;
-        for (const auto &vt : verts) {
-            double p[3] = {vt.pt.x_s * 1e-6, vt.pt.y_s * 1e-6, vt.pt.z_s * 1e-6};
-            for (int k = 0; k < 3; k++) { bbox_min[k] = std::min(bbox_min[k], p[k]); bbox_max[k] = std::max(bbox_max[k], p[k]); }
-        }
-        /* [P1-1] Exact perpendicular circle/ellipse + B-spline convex-hull bounding box expansion! */
-        for (const auto &e : edges) {
-            if (e.curve_kind == BREP_VKAB_CURVE_CIRCLE) {
-                double c[3] = {e.frame.orig.x_s * 1e-6, e.frame.orig.y_s * 1e-6, e.frame.orig.z_s * 1e-6};
-                double ax_r[3] = {(double)e.frame.ax.x_s, (double)e.frame.ax.y_s, (double)e.frame.ax.z_s};
-                double ax[3];
-                double R = (double)e.param0_s * 1e-6;
-                bool ok_ax = v3_norm(ax_r, ax);
-                for (int k = 0; k < 3; k++) {
-                    double ext = ok_ax ? (R * std::sqrt(std::max(0.0, 1.0 - ax[k] * ax[k]))) : R;
-                    bbox_min[k] = std::min(bbox_min[k], c[k] - ext);
-                    bbox_max[k] = std::max(bbox_max[k], c[k] + ext);
-                }
-            } else if (e.curve_kind == BREP_VKAB_CURVE_ELLIPSE) {
-                double c[3] = {e.frame.orig.x_s * 1e-6, e.frame.orig.y_s * 1e-6, e.frame.orig.z_s * 1e-6};
-                double ax_r[3] = {(double)e.frame.ax.x_s, (double)e.frame.ax.y_s, (double)e.frame.ax.z_s};
-                double rf_r[3] = {(double)e.frame.ref_dir.x_s, (double)e.frame.ref_dir.y_s, (double)e.frame.ref_dir.z_s};
-                double ax[3], rx[3], ry[3];
-                double a = (double)e.param0_s * 1e-6, b = (double)e.param1_s * 1e-6;
-                bool ok = v3_norm(ax_r, ax);
-                if (ok) {
-                    double d = v3_dot(rf_r, ax);
-                    double rp[3] = {rf_r[0] - d*ax[0], rf_r[1] - d*ax[1], rf_r[2] - d*ax[2]};
-                    ok = v3_norm(rp, rx);
-                    if (ok) { v3_cross(ax, rx, ry); ok = v3_norm(ry, ry); }
-                }
-                for (int k = 0; k < 3; k++) {
-                    double ext = ok ? std::hypot(a * rx[k], b * ry[k]) : std::max(a, b);
-                    bbox_min[k] = std::min(bbox_min[k], c[k] - ext);
-                    bbox_max[k] = std::max(bbox_max[k], c[k] + ext);
-                }
-            } else if ((e.curve_kind == BREP_VKAB_CURVE_BSPLINE || e.curve_kind == BREP_VKAB_CURVE_RAT_BSPLINE)
-                       && e.bs_ctrl_st + e.bs_ctrl_cnt <= ctrl_pts.size()) {
-                for (uint32_t i = 0; i < e.bs_ctrl_cnt; i++) {
-                    const auto &cp = ctrl_pts[e.bs_ctrl_st + i];
-                    double p[3] = {cp.pt.x_s * 1e-6, cp.pt.y_s * 1e-6, cp.pt.z_s * 1e-6};
-                    for (int k = 0; k < 3; k++) { bbox_min[k] = std::min(bbox_min[k], p[k]); bbox_max[k] = std::max(bbox_max[k], p[k]); }
-                }
-            }
-        }
-        /* [R3 P0] Expand conservatively for interior SPHERE / TORUS surface bulges perpendicular to edges! */
-        const double inv_g = (double)coord_scale * 1e-6;
-        for (const auto &f : faces) {
-            if (f.surf_id >= surfs.size()) continue;
-            const auto &sf = surfs[f.surf_id];
-            if (sf.kind == BREP_VKAB_SURF_SPHERE) {
-                double so[3] = {(double)sf.cx * inv_g, (double)sf.cy * inv_g, (double)sf.cz * inv_g};
-                double R1 = (double)sf.r1 * inv_g;
-                for (int k = 0; k < 3; k++) {
-                    bbox_min[k] = std::min(bbox_min[k], so[k] - R1);
-                    bbox_max[k] = std::max(bbox_max[k], so[k] + R1);
-                }
-            } else if (sf.kind == BREP_VKAB_SURF_TORUS) {
-                double so[3] = {(double)sf.cx * inv_g, (double)sf.cy * inv_g, (double)sf.cz * inv_g};
-                double R1 = (double)sf.r1 * inv_g, R2 = (double)sf.r2 * inv_g;
-                double inv_fs = (sf.frame_scale > 0ULL) ? (1.0 / (double)sf.frame_scale) : 1.0;
-                double sw[3] = {(double)sf.wx * inv_fs, (double)sf.wy * inv_fs, (double)sf.wz * inv_fs};
-                for (int k = 0; k < 3; k++) {
-                    double ext = R1 * std::sqrt(std::max(0.0, 1.0 - sw[k] * sw[k])) + R2;
-                    bbox_min[k] = std::min(bbox_min[k], so[k] - ext);
-                    bbox_max[k] = std::max(bbox_max[k], so[k] + ext);
-                }
-            }
-        }
-    }
+    void update_bbox();
 };
 
 } // namespace dune3d::vkstrict
@@ -648,10 +623,29 @@ inline bool produce_analytic_extrude(const std::vector<AnalyticLoop2D> &in_loops
     if (!snap_vkab_frame(wu_in, wv_in, wn_in, fr, err)) return false;
     double wu[3], wv[3], wn[3]; fr.unit_d(wu, wv, wn);
 
+    /* Anchor snapped frame rotation at the profile's true world centroid (prevents lever-arm
+     * translation drift on corner-anchored rotated boxes!). */
+    double orig_eff[3] = {orig_in[0], orig_in[1], orig_in[2]};
+    if (fr.s > 1ULL) {
+        double uc = 0.0, vc = 0.0; int cnt = 0;
+        if (in_loops[0].is_circle) { uc = in_loops[0].cx; vc = in_loops[0].cy; cnt = 1; }
+        else {
+            for (const auto &s : in_loops[0].segs) { uc += s.x0; vc += s.y0; cnt++; }
+            if (cnt > 0) { uc /= cnt; vc /= cnt; }
+        }
+        if (cnt > 0) {
+            double zm = 0.5 * (z0_in + z1_in);
+            for (int k = 0; k < 3; k++) {
+                double cw = orig_in[k] + uc * wu_in[k] + vc * wv_in[k] + zm * wn_in[k];
+                orig_eff[k] = cw - uc * wu[k] - vc * wv[k] - zm * wn[k];
+            }
+        }
+    }
+
     /* Collect all coordinates & radii to pick exact `BrepVkabSurf` grid divisor `gd | 10^6`. */
-    std::vector<double> vals = {orig_in[0], orig_in[1], orig_in[2], z0_in, z1_in};
+    std::vector<double> vals = {orig_eff[0], orig_eff[1], orig_eff[2], z0_in, z1_in};
     auto eval_w = [&](double u2, double v2, double z, double p[3]) {
-        for (int k = 0; k < 3; k++) p[k] = orig_in[k] + u2*wu[k] + v2*wv[k] + z*wn[k];
+        for (int k = 0; k < 3; k++) p[k] = orig_eff[k] + u2*wu[k] + v2*wv[k] + z*wn[k];
     };
     double p_bot[3], p_top[3];
     eval_w(0.0, 0.0, z0_in, p_bot); eval_w(0.0, 0.0, z1_in, p_top);
@@ -771,17 +765,19 @@ inline bool produce_analytic_extrude(const std::vector<AnalyticLoop2D> &in_loops
             }
         } else {
             const size_t n = lp.segs.size();
-            /* Snap arc centers/radii first, then place vertices consistently on snapped arcs/planes. */
+            /* Snap arc centers/radii and side-wall planes first, then place vertices consistently
+             * on the exact intersections of adjacent snapped surfaces (guarantees <= 1e-6 mm coplanarity
+             * even for arbitrarily rotated boxes and mixed line-arc extrusions!). */
             std::vector<double> vx(n), vy(n);
             for (size_t i = 0; i < n; i++) { vx[i] = lp.segs[i].x0; vy[i] = lp.segs[i].y0; }
             std::vector<int64_t> acg_x(n, 0), acg_y(n, 0), acg_z(n, 0), arg(n, 0);
             std::vector<std::array<double, 3>> ac_bot(n), ac_top(n), p_b(n), p_t(n);
             for (size_t i = 0; i < n; i++) {
                 double pr[3]; eval_w(vx[i], vy[i], z0_in, pr);
-                if (!lp.segs[i].is_arc && !lp.segs[(i + n - 1) % n].is_arc) {
+                if (fr.s == 1ULL && !lp.segs[i].is_arc && !lp.segs[(i + n - 1) % n].is_arc) {
                     double ps[3] = {(double)snap_g(pr[0])*inv_g, (double)snap_g(pr[1])*inv_g, (double)snap_g(pr[2])*inv_g};
                     double sd = std::hypot(ps[0]-pr[0], std::hypot(ps[1]-pr[1], ps[2]-pr[2]));
-                    if (sd <= 2e-3) { pr[0] = ps[0]; pr[1] = ps[1]; pr[2] = ps[2]; }
+                    if (sd <= 1e-6) { pr[0] = ps[0]; pr[1] = ps[1]; pr[2] = ps[2]; }
                 }
                 project_to_cap(pr, zb_w, p_b[i].data());
                 project_to_cap(pr, zt_w, p_t[i].data());
@@ -805,10 +801,84 @@ inline bool produce_analytic_extrude(const std::vector<AnalyticLoop2D> &in_loops
                     double drift = std::sqrt((nb[0]-p_b[idx][0])*(nb[0]-p_b[idx][0])
                                            + (nb[1]-p_b[idx][1])*(nb[1]-p_b[idx][1])
                                            + (nb[2]-p_b[idx][2])*(nb[2]-p_b[idx][2]));
-                    if (drift > 5e-4) return fail(err, "mixed arc vertex quantization exceeds 5e-4 mm");
+                    if (drift > 1e-3) return fail(err, "mixed arc vertex quantization exceeds 1e-3 mm");
                     for (int k = 0; k < 3; k++) {
                         p_b[idx][k] = nb[k];
                         p_t[idx][k] = ac_top[i][k] + R*dn[k];
+                    }
+                }
+            }
+            /* Precompute exact snapped plane frame & lattice-snapped origin for every line segment! */
+            std::vector<VkabIntFrame> wall_fr(n);
+            std::vector<std::array<int64_t, 3>> wall_og(n);
+            std::vector<std::array<double, 3>> wall_n(n);
+            std::vector<double> wall_d(n, 0.0);
+            for (size_t i = 0; i < n; i++) {
+                if (lp.segs[i].is_arc) continue;
+                size_t j = (i + 1) % n;
+                double dp[3] = {p_b[j][0] - p_b[i][0], p_b[j][1] - p_b[i][1], p_b[j][2] - p_b[i][2]};
+                if (!make_extrude_wall_frame(fr, dp, wall_fr[i], err)) return false;
+                double fdu[3], fdv[3], fdw[3]; wall_fr[i].unit_d(fdu, fdv, fdw);
+                double pmid[3] = {0.5*(p_b[i][0]+p_b[j][0]), 0.5*(p_b[i][1]+p_b[j][1]), 0.5*(p_b[i][2]+p_b[j][2])};
+                snap_plane_origin_on_grid(wall_fr[i], pmid, gd, wall_og[i].data());
+                double opl[3] = {wall_og[i][0]*inv_g, wall_og[i][1]*inv_g, wall_og[i][2]*inv_g};
+                for (int k = 0; k < 3; k++) wall_n[i][k] = fdw[k];
+                wall_d[i] = v3_dot(opl, fdw);
+            }
+            /* Refine line-line corner vertices onto exact intersection of adjacent snapped walls + bottom cap! */
+            for (size_t i = 0; i < n; i++) {
+                size_t ip = (i + n - 1) % n;
+                if (!lp.segs[ip].is_arc && !lp.segs[i].is_arc) {
+                    /* Solve 2x2 in (wu, wv): dot(p, n_ip) = d_ip, dot(p, n_i) = d_i, dot(p, wn) = zb_w */
+                    double a11 = v3_dot(wall_n[ip].data(), wu), a12 = v3_dot(wall_n[ip].data(), wv);
+                    double a21 = v3_dot(wall_n[i].data(),  wu), a22 = v3_dot(wall_n[i].data(),  wv);
+                    double det = a11 * a22 - a12 * a21;
+                    if (std::abs(det) > 1e-6) {
+                        double r1 = wall_d[ip] - zb_w * v3_dot(wall_n[ip].data(), wn);
+                        double r2 = wall_d[i]  - zb_w * v3_dot(wall_n[i].data(),  wn);
+                        double u_sol = (r1 * a22 - r2 * a12) / det;
+                        double v_sol = (a11 * r2 - a21 * r1) / det;
+                        double nb[3] = {u_sol*wu[0] + v_sol*wv[0] + zb_w*wn[0],
+                                        u_sol*wu[1] + v_sol*wv[1] + zb_w*wn[1],
+                                        u_sol*wu[2] + v_sol*wv[2] + zb_w*wn[2]};
+                        double drift = std::hypot(nb[0]-p_b[i][0], std::hypot(nb[1]-p_b[i][1], nb[2]-p_b[i][2]));
+                        if (drift <= 2e-3) {
+                            for (int k = 0; k < 3; k++) {
+                                p_b[i][k] = nb[k];
+                                p_t[i][k] = nb[k] + (zt_w - zb_w) * wn[k];
+                            }
+                        }
+                    }
+                } else if (lp.segs[ip].is_arc != lp.segs[i].is_arc) {
+                    /* Refine line-arc junction onto exact intersection of snapped line wall & snapped circle! */
+                    size_t li_s = lp.segs[i].is_arc ? ip : i;
+                    size_t ai_s = lp.segs[i].is_arc ? i : ip;
+                    double R = (double)arg[ai_s] * inv_g;
+                    double nu = v3_dot(wall_n[li_s].data(), wu), nv = v3_dot(wall_n[li_s].data(), wv);
+                    double nl = std::hypot(nu, nv);
+                    if (nl > 1e-9) {
+                        nu /= nl; nv /= nl;
+                        double rhs = (wall_d[li_s] - zb_w * v3_dot(wall_n[li_s].data(), wn)) / nl;
+                        double cu = v3_dot(ac_bot[ai_s].data(), wu), cv = v3_dot(ac_bot[ai_s].data(), wv);
+                        double signed_d = rhs - (cu * nu + cv * nv);
+                        if (std::abs(signed_d) <= R + 1e-9) {
+                            double h = std::sqrt(std::max(0.0, R * R - signed_d * signed_d));
+                            double tu = -nv, tv = nu;
+                            double pu_cur = v3_dot(p_b[i].data(), wu), pv_cur = v3_dot(p_b[i].data(), wv);
+                            double best_dr = 1e30, bu = pu_cur, bv = pv_cur;
+                            for (double sgn : {-1.0, 1.0}) {
+                                double cand_u = cu + signed_d * nu + sgn * h * tu;
+                                double cand_v = cv + signed_d * nv + sgn * h * tv;
+                                double dr = std::hypot(cand_u - pu_cur, cand_v - pv_cur);
+                                if (dr < best_dr) { best_dr = dr; bu = cand_u; bv = cand_v; }
+                            }
+                            if (best_dr <= 2e-3) {
+                                for (int k = 0; k < 3; k++) {
+                                    p_b[i][k] = bu*wu[k] + bv*wv[k] + zb_w*wn[k];
+                                    p_t[i][k] = bu*wu[k] + bv*wv[k] + zt_w*wn[k];
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -829,25 +899,11 @@ inline bool produce_analytic_extrude(const std::vector<AnalyticLoop2D> &in_loops
                 if (!s.is_arc) {
                     ebs[i] = vb.add_edge_line(vbs[i], vbs[j]);
                     ets[i] = vb.add_edge_line(vts[i], vts[j]);
-                    double dp[3] = {p_b[j][0] - p_b[i][0], p_b[j][1] - p_b[i][1], p_b[j][2] - p_b[i][2]};
-                    double nout[3]; v3_cross(dp, wn, nout);
-                    VkabIntFrame fpl{};
-                    if (!make_vkab_frame_from_w(nout, dp, fpl, err)) return false;
-                    double fdu[3], fdv[3], fdw[3]; fpl.unit_d(fdu, fdv, fdw);
-                    int64_t cand_g[2][3] = {
-                        {snap_g(p_b[i][0]), snap_g(p_b[i][1]), snap_g(p_b[i][2])},
-                        {snap_g(0.5*(p_b[i][0]+p_b[j][0])), snap_g(0.5*(p_b[i][1]+p_b[j][1])), snap_g(0.5*(p_b[i][2]+p_b[j][2]))}
-                    };
-                    int best_c = 0; double best_dist = 1e30;
-                    for (int ci = 0; ci < 2; ci++) {
-                        double opl[3] = {cand_g[ci][0]*inv_g, cand_g[ci][1]*inv_g, cand_g[ci][2]*inv_g};
-                        double d0 = std::abs((p_b[i][0]-opl[0])*fdw[0] + (p_b[i][1]-opl[1])*fdw[1] + (p_b[i][2]-opl[2])*fdw[2]);
-                        double d1 = std::abs((p_b[j][0]-opl[0])*fdw[0] + (p_b[j][1]-opl[1])*fdw[1] + (p_b[j][2]-opl[2])*fdw[2]);
-                        double dm = std::max(d0, d1);
-                        if (dm < best_dist) { best_dist = dm; best_c = ci; }
-                    }
-                    if (best_dist > 5e-4) return fail(err, "mixed extrude line face non-coplanar after snapping");
-                    uint32_t s_pl = vb.add_surf(BREP_VKAB_SURF_PLANE, fpl, cand_g[best_c][0], cand_g[best_c][1], cand_g[best_c][2]);
+                    double d0 = std::abs(v3_dot(p_b[i].data(), wall_n[i].data()) - wall_d[i]);
+                    double d1 = std::abs(v3_dot(p_b[j].data(), wall_n[i].data()) - wall_d[i]);
+                    if (std::max(d0, d1) > 5e-4) return fail(err, "mixed extrude line face non-coplanar after snapping");
+                    uint32_t s_pl = vb.add_surf(BREP_VKAB_SURF_PLANE, wall_fr[i],
+                                                wall_og[i][0], wall_og[i][1], wall_og[i][2]);
                     walls.push_back({s_pl, 1u, {(int)(ebs[i]+1), (int)(evs[j]+1), -(int)(ets[i]+1), -(int)(evs[i]+1)}});
                 } else {
                     BrepVkabStepVec3 ax_c = s.ccw ? wn_s6 : nwn_s6;
@@ -882,7 +938,7 @@ inline bool produce_analytic_extrude(const std::vector<AnalyticLoop2D> &in_loops
     vb.sol.exact_volume = std::abs(area) * h;
     vb.sol.z0 = z0_in; vb.sol.z1 = z1_in;
     for (int k = 0; k < 3; k++) {
-        vb.sol.orig[k] = orig_in[k]; vb.sol.u[k] = wu[k]; vb.sol.v[k] = wv[k]; vb.sol.w[k] = wn[k];
+        vb.sol.orig[k] = orig_eff[k]; vb.sol.u[k] = wu[k]; vb.sol.v[k] = wv[k]; vb.sol.w[k] = wn[k];
     }
     vb.sol.extrude_loops = loops;
 
@@ -1118,16 +1174,76 @@ inline bool produce_analytic_revolve(const AnalyticLoop2D &in_loop,
     const double inv_g = 1.0 / (double)gd;
     auto snap_g = [&](double v) -> int64_t { return (int64_t)std::llround(v * (double)gd); };
 
-    /* Snap profile vertices (r, z) onto 1/gd grid consistently & reject collapsed segments [P1-3]. */
+    /* Snap profile vertices (r, z) onto 1/gd grid for surface parameters while keeping exact
+     * double-precision (r_d, z_d) on arc-incident vertices so vertices lie within <= 1e-6 mm of
+     * spherical/toroidal surfaces! */
     const size_t n = segs.size();
     std::vector<int64_t> rg_v(n), zg_v(n);
+    std::vector<double> r_d(n), z_d(n);
     for (size_t i = 0; i < n; i++) {
         rg_v[i] = std::max<int64_t>(0, snap_g(segs[i].x0));
         zg_v[i] = snap_g(segs[i].y0);
+        r_d[i] = (double)rg_v[i] * inv_g;
+        z_d[i] = (double)zg_v[i] * inv_g;
+    }
+    /* Refine arc-incident vertices onto exact snapped arc circles (minimizes STEP vertex-on-surface tol!). */
+    for (size_t i = 0; i < n; i++) {
+        size_t ip = (i + n - 1) % n;
+        bool inc_arc = segs[i].is_arc || segs[ip].is_arc;
+        if (!inc_arc) continue;
+        double rv = std::max(0.0, segs[i].x0), zv = segs[i].y0;
+        const AnalyticSeg2D &as = segs[i].is_arc ? segs[i] : segs[ip];
+        double arc_rc = (double)snap_g(as.cx) * inv_g;
+        double arc_zc = (double)snap_g(as.cy) * inv_g;
+        double arc_r  = (double)snap_g(as.r)  * inv_g;
+        if (arc_r > 1e-6) {
+            if (!segs[i].is_arc && std::abs(segs[i].x0 - segs[i].x1) < 1e-6) {
+                /* Vertical cylinder meets arc at exact r = rg_v[i]*inv_g */
+                double rr = (double)rg_v[i] * inv_g;
+                double dr = rr - arc_rc;
+                if (std::abs(dr) <= arc_r + 1e-9) {
+                    double dz = std::sqrt(std::max(0.0, arc_r * arc_r - dr * dr));
+                    r_d[i] = rr;
+                    z_d[i] = arc_zc + ((zv >= arc_zc) ? dz : -dz);
+                }
+            } else if (!segs[ip].is_arc && std::abs(segs[ip].x0 - segs[ip].x1) < 1e-6) {
+                double rr = (double)rg_v[i] * inv_g;
+                double dr = rr - arc_rc;
+                if (std::abs(dr) <= arc_r + 1e-9) {
+                    double dz = std::sqrt(std::max(0.0, arc_r * arc_r - dr * dr));
+                    r_d[i] = rr;
+                    z_d[i] = arc_zc + ((zv >= arc_zc) ? dz : -dz);
+                }
+            } else if (!segs[i].is_arc && std::abs(segs[i].y0 - segs[i].y1) < 1e-6) {
+                /* Horizontal plane meets arc at exact z = zg_v[i]*inv_g */
+                double zz = (double)zg_v[i] * inv_g;
+                double dz = zz - arc_zc;
+                if (std::abs(dz) <= arc_r + 1e-9) {
+                    double dr = std::sqrt(std::max(0.0, arc_r * arc_r - dz * dz));
+                    r_d[i] = std::max(0.0, arc_rc + ((rv >= arc_rc) ? dr : -dr));
+                    z_d[i] = zz;
+                }
+            } else if (!segs[ip].is_arc && std::abs(segs[ip].y0 - segs[ip].y1) < 1e-6) {
+                double zz = (double)zg_v[i] * inv_g;
+                double dz = zz - arc_zc;
+                if (std::abs(dz) <= arc_r + 1e-9) {
+                    double dr = std::sqrt(std::max(0.0, arc_r * arc_r - dz * dz));
+                    r_d[i] = std::max(0.0, arc_rc + ((rv >= arc_rc) ? dr : -dr));
+                    z_d[i] = zz;
+                }
+            } else {
+                double dr = rv - arc_rc, dz = zv - arc_zc;
+                double len = std::hypot(dr, dz);
+                if (len > 1e-9) {
+                    r_d[i] = std::max(0.0, arc_rc + arc_r * dr / len);
+                    z_d[i] = arc_zc + arc_r * dz / len;
+                }
+            }
+        }
     }
     for (size_t i = 0; i < n; i++) {
         size_t j = (i + 1) % n;
-        if (rg_v[i] == rg_v[j] && zg_v[i] == zg_v[j])
+        if (std::hypot(r_d[j] - r_d[i], z_d[j] - z_d[i]) <= 1e-6)
             return fail(err, "revolve profile segment collapsed to zero length after quantization");
     }
     int64_t ax_og[3] = {snap_g(orig_in[0]), snap_g(orig_in[1]), snap_g(orig_in[2])};
@@ -1168,8 +1284,8 @@ inline bool produce_analytic_revolve(const AnalyticLoop2D &in_loop,
     std::vector<std::vector<uint32_t>> vgrid(n, std::vector<uint32_t>(n_st, UINT32_MAX));
     auto get_v = [&](size_t i, int a) -> uint32_t {
         if (vgrid[i][a] != UINT32_MAX) return vgrid[i][a];
-        double r = (double)rg_v[i] * inv_g, z = (double)zg_v[i] * inv_g;
-        if (rg_v[i] == 0) {
+        double r = r_d[i], z = z_d[i];
+        if (rg_v[i] == 0 && r < 1e-7) {
             double p[3]; pt_rz_cs(0.0, z, 1.0, 0.0, p);
             uint32_t va = vb.add_vert_d(p);
             for (int k = 0; k < n_st; k++) vgrid[i][k] = va;
@@ -1201,12 +1317,13 @@ inline bool produce_analytic_revolve(const AnalyticLoop2D &in_loop,
     /* Create azimuthal circle edges for every station i with r > 0. */
     std::vector<std::vector<uint32_t>> e_circ(n, std::vector<uint32_t>(nu, UINT32_MAX));
     for (size_t i = 0; i < n; i++) {
-        if (rg_v[i] == 0) continue;
-        double c3[3]; pt_rz_cs(0.0, (double)zg_v[i] * inv_g, 1.0, 0.0, c3);
+        if (rg_v[i] == 0 && r_d[i] < 1e-7) continue;
+        double c3[3]; pt_rz_cs(0.0, z_d[i], 1.0, 0.0, c3);
         BrepVkabStepFrame fc{{s6_round(c3[0]), s6_round(c3[1]), s6_round(c3[2])}, ad_s6, rd_s6};
+        uint64_t rad_s6 = u6_round(r_d[i]);
         for (int a = 0; a < nu; a++) {
             int b = (a + 1) % n_st;
-            e_circ[i][a] = vb.add_edge_circle(get_v(i, a), get_v(i, b), fc, (uint64_t)rg_v[i] * cs);
+            e_circ[i][a] = vb.add_edge_circle(get_v(i, a), get_v(i, b), fc, rad_s6);
         }
     }
 
@@ -1419,11 +1536,123 @@ inline bool produce_analytic_revolve(const AnalyticLoop2D &in_loop,
         } else if (n_axis == 1 && n_cone == 1 && n_pl == 2) {
             for (const auto &su : vb.sol.surfs) if (su.kind == BREP_VKAB_SURF_CONE && all_outward(su.surf_id)) {
                 vb.sol.prim_kind = AnalyticPrimKind::CONE;
+                double zmn = *std::min_element(z_d.begin(), z_d.end());
+                double zmx = *std::max_element(z_d.begin(), z_d.end());
+                double r_bot = 0.0, r_top = 0.0;
+                for (size_t i = 0; i < n; i++) {
+                    if (std::abs(z_d[i] - zmn) < 1e-6) r_bot = std::max(r_bot, r_d[i]);
+                    if (std::abs(z_d[i] - zmx) < 1e-6) r_top = std::max(r_top, r_d[i]);
+                }
+                vb.sol.r1 = r_bot; vb.sol.r2 = r_top;
+                vb.sol.z0 = 0.0; vb.sol.z1 = zmx - zmn;
+                for (int k = 0; k < 3; k++) vb.sol.orig[k] = ax_o[k] + zmn * ad[k];
+                break;
+            }
+        }
+    } else if (full_360 && n == 3 && vb.sol.surfs.size() == 2u) {
+        /* Pointed full-360 solid cone (1 axis seg + 1 disk + 1 slanted cone)! */
+        int n_axis = 0, n_cone = 0, n_pl = 0;
+        for (size_t i = 0; i < n; i++) if (on_axis[i]) n_axis++;
+        for (const auto &su : vb.sol.surfs) {
+            if (su.kind == BREP_VKAB_SURF_CONE) n_cone++;
+            else if (su.kind == BREP_VKAB_SURF_PLANE) n_pl++;
+        }
+        auto all_outward = [&](uint32_t sid) {
+            bool seen = false;
+            for (const auto &fc : vb.sol.faces)
+                if (fc.surf_id == sid) { seen = true; if (fc.orient != 1u) return false; }
+            return seen;
+        };
+        if (n_axis == 1 && n_cone == 1 && n_pl == 1) {
+            for (const auto &su : vb.sol.surfs) if (su.kind == BREP_VKAB_SURF_CONE && all_outward(su.surf_id)) {
+                vb.sol.prim_kind = AnalyticPrimKind::CONE;
+                double zmn = *std::min_element(z_d.begin(), z_d.end());
+                double zmx = *std::max_element(z_d.begin(), z_d.end());
+                double r_bot = 0.0, r_top = 0.0;
+                for (size_t i = 0; i < n; i++) {
+                    if (std::abs(z_d[i] - zmn) < 1e-6) r_bot = std::max(r_bot, r_d[i]);
+                    if (std::abs(z_d[i] - zmx) < 1e-6) r_top = std::max(r_top, r_d[i]);
+                }
+                vb.sol.r1 = r_bot; vb.sol.r2 = r_top;
+                vb.sol.z0 = 0.0; vb.sol.z1 = zmx - zmn;
+                for (int k = 0; k < 3; k++) vb.sol.orig[k] = ax_o[k] + zmn * ad[k];
                 break;
             }
         }
     }
-    return vb.finalize(out, err);
+    if (!vb.finalize(out, err)) return false;
+
+    /* [R2 Bug Fix 1] Exact analytical revolved bounding box for partial & full meridian arcs!
+     * Evaluates line endpoints, arc endpoints, and any critical meridian angles inside the arc sweep. */
+    double rbb_min[3] = {1e30, 1e30, 1e30}, rbb_max[3] = {-1e30, -1e30, -1e30};
+    auto add_rz_to_bb = [&](double rv, double zv) {
+        if (full_360) {
+            for (int k = 0; k < 3; k++) {
+                double pk = std::sqrt(std::max(0.0, 1.0 - ad[k] * ad[k]));
+                double cen = ax_o[k] + zv * ad[k];
+                rbb_min[k] = std::min(rbb_min[k], cen - rv * pk);
+                rbb_max[k] = std::max(rbb_max[k], cen + rv * pk);
+            }
+        } else {
+            for (int k = 0; k < 3; k++) {
+                double p0k = ax_o[k] + zv * ad[k] + rv * rd[k];
+                double p1k = ax_o[k] + zv * ad[k] + rv * (ce * rd[k] + se * td[k]);
+                rbb_min[k] = std::min({rbb_min[k], p0k, p1k});
+                rbb_max[k] = std::max({rbb_max[k], p0k, p1k});
+                double th_c = std::atan2(td[k], rd[k]);
+                if (th_c < 0.0) th_c += 2.0 * kPiV5d;
+                double th_c2 = th_c + kPiV5d;
+                if (th_c2 >= 2.0 * kPiV5d) th_c2 -= 2.0 * kPiV5d;
+                for (double th : {th_c, th_c2}) {
+                    if (th > 1e-9 && th < sweep_rad - 1e-9) {
+                        double pk = ax_o[k] + zv * ad[k] + rv * (std::cos(th) * rd[k] + std::sin(th) * td[k]);
+                        rbb_min[k] = std::min(rbb_min[k], pk);
+                        rbb_max[k] = std::max(rbb_max[k], pk);
+                    }
+                }
+            }
+        }
+    };
+    for (size_t i = 0; i < n; i++) {
+        add_rz_to_bb(r_d[i], z_d[i]);
+        if (segs[i].is_arc) {
+            double arc_rc = (double)snap_g(segs[i].cx) * inv_g;
+            double arc_zc = (double)snap_g(segs[i].cy) * inv_g;
+            double arc_r  = (double)snap_g(segs[i].r)  * inv_g;
+            double a0 = std::atan2(z_d[i] - arc_zc, r_d[i] - arc_rc);
+            size_t j = (i + 1) % n;
+            double a1 = std::atan2(z_d[j] - arc_zc, r_d[j] - arc_rc);
+            double da = a1 - a0;
+            if (segs[i].ccw) { while (da <= 1e-9) da += 2.0 * kPiV5d; }
+            else             { while (da >= -1e-9) da -= 2.0 * kPiV5d; }
+            auto test_ang = [&](double t) {
+                double off = segs[i].ccw ? (t - a0) : (a0 - t);
+                while (off < 0.0) off += 2.0 * kPiV5d;
+                while (off >= 2.0 * kPiV5d) off -= 2.0 * kPiV5d;
+                if (off > 1e-9 && off < std::abs(da) - 1e-9) {
+                    add_rz_to_bb(std::max(0.0, arc_rc + arc_r * std::cos(t)), arc_zc + arc_r * std::sin(t));
+                }
+            };
+            test_ang(0.0); test_ang(0.5 * kPiV5d); test_ang(kPiV5d); test_ang(1.5 * kPiV5d);
+            for (int k = 0; k < 3; k++) {
+                double pk = std::sqrt(std::max(0.0, 1.0 - ad[k] * ad[k]));
+                test_ang(std::atan2( ad[k],  pk));
+                test_ang(std::atan2( ad[k], -pk));
+                test_ang(std::atan2(-ad[k],  pk));
+                test_ang(std::atan2(-ad[k], -pk));
+                if (!full_360) {
+                    /* [P2-4] Also evaluate exact arc critical angles along partial-revolve end-caps! */
+                    double cr0 = rd[k], cr1 = ce * rd[k] + se * td[k];
+                    for (double cr : {cr0, cr1}) {
+                        test_ang(std::atan2( ad[k],  cr));
+                        test_ang(std::atan2(-ad[k], -cr));
+                    }
+                }
+            }
+        }
+    }
+    for (int k = 0; k < 3; k++) { out.bbox_min[k] = rbb_min[k]; out.bbox_max[k] = rbb_max[k]; }
+    return true;
 }
 
 } // namespace dune3d::vkstrict

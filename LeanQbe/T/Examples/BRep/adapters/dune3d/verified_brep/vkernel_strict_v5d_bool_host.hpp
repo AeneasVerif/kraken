@@ -1497,6 +1497,12 @@ inline bool handle_tangent_spheres(const StrictAnalyticSolid &a, const StrictAna
     return fail(err, "external tangent spheres UNION shares a non-manifold 0-dim tangent contact point (Requicha regularized; unsupported for manifold STEP)");
 }
 
+} // namespace dune3d::vkstrict
+
+#include "vkernel_strict_v5d_curved_ops.hpp"
+
+namespace dune3d::vkstrict {
+
 /* Top-level Stage V5d Verified Curved Analytic Boolean Dispatcher (fail-closed outside exact subset!). */
 inline bool analytic_boolean_op(const StrictAnalyticSolid &a, const StrictAnalyticSolid &b,
                                 uint64_t op, StrictAnalyticSolid &out, std::string &err) {
@@ -1535,25 +1541,36 @@ inline bool analytic_boolean_op(const StrictAnalyticSolid &a, const StrictAnalyt
         if (verified_in(b, a)) { out = (op == BREP_VKAB_OP_UNION) ? b : a; return true; }
     }
 
-    /* 4. Box / Extruded Plate <-> Parallel-Axis Cylinder */
+    /* 4. Box / Extruded Plate <-> Parallel-Axis Cylinder (Fast interior path + Wave R2 Family A general!) */
     if ((a.prim_kind == AnalyticPrimKind::BOX || a.prim_kind == AnalyticPrimKind::EXTRUDE_2D)
         && b.prim_kind == AnalyticPrimKind::CYLINDER) {
         std::string berr;
         if (build_extrude_cyl_bool(a, b, op, out, berr)) return true;
-        if (!berr.empty()) return fail(err, berr);
+        if (berr.find("is empty") != std::string::npos) return fail(err, berr);
     }
     if (op == BREP_VKAB_OP_INTER && a.prim_kind == AnalyticPrimKind::CYLINDER
         && (b.prim_kind == AnalyticPrimKind::BOX || b.prim_kind == AnalyticPrimKind::EXTRUDE_2D)) {
         std::string berr;
         if (build_extrude_cyl_bool(b, a, op, out, berr)) return true;
-        if (!berr.empty()) return fail(err, berr);
+        if (berr.find("is empty") != std::string::npos) return fail(err, berr);
+    }
+    if ((a.prim_kind == AnalyticPrimKind::CYLINDER
+         && (b.prim_kind == AnalyticPrimKind::BOX || b.prim_kind == AnalyticPrimKind::EXTRUDE_2D))
+        || (b.prim_kind == AnalyticPrimKind::CYLINDER
+         && (a.prim_kind == AnalyticPrimKind::BOX || a.prim_kind == AnalyticPrimKind::EXTRUDE_2D))) {
+        std::string berr;
+        if (build_general_box_cyl_bool(a, b, op, out, berr)) return true;
+        if (berr.find("is empty") != std::string::npos) return fail(err, berr);
     }
 
-    /* 5. Cylinder <-> Cylinder (Coaxial OR Orthogonal Steinmetz!) */
+    /* 5. Cylinder <-> Cylinder (Coaxial, Orthogonal Steinmetz, OR Wave R2 Family B General Parallel!) */
     if (a.prim_kind == AnalyticPrimKind::CYLINDER && b.prim_kind == AnalyticPrimKind::CYLINDER) {
         std::string berr;
         if (build_coaxial_cyl_bool(a, b, op, out, berr)) return true;
-        if (!berr.empty()) return fail(err, berr);
+        if (berr.find("is empty") != std::string::npos) return fail(err, berr);
+        berr.clear();
+        if (build_general_parallel_cyl_bool(a, b, op, out, berr)) return true;
+        if (berr.find("is empty") != std::string::npos) return fail(err, berr);
         if (op == BREP_VKAB_OP_INTER && std::abs(v3_dot(a.w, b.w)) < 1e-5
             && std::abs(a.r1 - b.r1) < 1e-5) {
             if (build_steinmetz_inter(a, b, out, err)) return true;
@@ -1565,9 +1582,37 @@ inline bool analytic_boolean_op(const StrictAnalyticSolid &a, const StrictAnalyt
         && b.prim_kind == AnalyticPrimKind::CYLINDER) {
         std::string berr;
         if (build_sphere_minus_coaxial_cyl(a, b, out, berr)) return true;
-        if (!berr.empty()) return fail(err, berr);
+        if (berr.find("is empty") != std::string::npos) return fail(err, berr);
+        berr.clear();
         if (build_sphere_minus_offcenter_cyl(a, b, out, berr)) return true;
-        if (!berr.empty()) return fail(err, berr);
+        if (berr.find("is empty") != std::string::npos) return fail(err, berr);
+    }
+
+    /* 7. [Wave R2 Family C] General Coaxial 360-deg Bodies of Revolution (Cyl/Cone/Sphere/Torus!) */
+    if (is_revolve_prim(a.prim_kind) && is_revolve_prim(b.prim_kind)) {
+        std::string berr;
+        if (build_coaxial_revolve_bool(a, b, op, out, berr)) return true;
+        if (berr.find("is empty") != std::string::npos) return fail(err, berr);
+    }
+
+    /* 8. [Wave R2 Family D1] Inscribed / Coplanar-Cap Box <-> Cone */
+    if ((a.prim_kind == AnalyticPrimKind::CONE
+         && (b.prim_kind == AnalyticPrimKind::BOX || b.prim_kind == AnalyticPrimKind::EXTRUDE_2D))
+        || (b.prim_kind == AnalyticPrimKind::CONE
+         && (a.prim_kind == AnalyticPrimKind::BOX || a.prim_kind == AnalyticPrimKind::EXTRUDE_2D))) {
+        std::string berr;
+        if (build_box_inscribed_cone_bool(a, b, op, out, berr)) return true;
+        if (berr.find("is empty") != std::string::npos) return fail(err, berr);
+    }
+
+    /* 9. [Wave R2 Family D2] Octant-Corner Box <-> Sphere */
+    if ((a.prim_kind == AnalyticPrimKind::SPHERE
+         && (b.prim_kind == AnalyticPrimKind::BOX || b.prim_kind == AnalyticPrimKind::EXTRUDE_2D))
+        || (b.prim_kind == AnalyticPrimKind::SPHERE
+         && (a.prim_kind == AnalyticPrimKind::BOX || a.prim_kind == AnalyticPrimKind::EXTRUDE_2D))) {
+        std::string berr;
+        if (build_box_octant_sphere_bool(a, b, op, out, berr)) return true;
+        if (berr.find("is empty") != std::string::npos) return fail(err, berr);
     }
 
     return fail(err, "Stage V5d strict analytic Boolean does not support this curved configuration (fails closed cleanly)");

@@ -638,18 +638,32 @@ int main(int argc, char **argv)
         const double o0[3] = {0, 0, 0}, ux[3] = {1, 0, 0}, vy[3] = {0, 1, 0}, wz[3] = {0, 0, 1};
         StrictAnalyticSolid dummy;
 
-        /* P0-1: Protruding cylinder/torus/bar & non-convex outer solids MUST fail closed! */
+        /* P0-1 / R2: Box[-15,15]x[-5,5]x[-10,10] vs protruding Cyl(R=10, z=[-5,5]) now produces exact
+         * single-shell multi-slab curved analytic Booleans (NOT a bogus BREP_WITH_VOIDS cavity!). */
         StrictShell thin_box_sh, flat_box_sh, bar_sh;
         StrictAnalyticSolid thin_box, flat_box, bar_an, cyl_pro, tor_pro, hpipe, inner_c;
         AnalyticLoop2D c10{true, false, 0, 0, 10, {}}, c4h{true, true, 0, 0, 4, {}}, c2{true, false, 0, 0, 2, {}};
         AnalyticLoop2D tor10{true, false, 10.0, 0.0, 4.0, {}}, tor15{true, false, 15.0, 0.0, 4.0, {}};
+        StrictAnalyticSolid tb_diff, tb_union, tb_inter;
+        /* Exact 2D overlap area of [-15,15]x[-5,5] and Disk(0, 10):
+         * 2 * (5 * sqrt(75) + 100 * asin(0.5)) = 10*sqrt(75) + 100*pi/3 = 191.3223285... */
+        const double ov_area_14a = 10.0 * std::sqrt(75.0) + (100.0 * kPiV5d / 3.0);
+        const double v_box_14a = 30.0 * 10.0 * 20.0;
+        const double v_cyl_14a = kPiV5d * 100.0 * 10.0;
+        const double v_ov_14a  = ov_area_14a * 10.0;
         check(make_box(-15, -5, -10, 15, 5, 10, 1, thin_box_sh, err)
                   && promote_box_shell_to_analytic(thin_box_sh, thin_box, err)
                   && produce_analytic_extrude({c10}, o0, ux, vy, wz, -5.0, 5.0, cyl_pro, err)
-                  && !analytic_boolean_op(thin_box, cyl_pro, BREP_VKAB_OP_DIFF, dummy, err)
-                  && !analytic_boolean_op(thin_box, cyl_pro, BREP_VKAB_OP_UNION, dummy, err)
-                  && !analytic_boolean_op(thin_box, cyl_pro, BREP_VKAB_OP_INTER, dummy, err),
-              "14a. [P0-1] Box[-15,15]x[-5,5]x[-10,10] vs protruding Cyl(R=10) fails closed on DIFF/UNION/INTER");
+                  && analytic_boolean_op(thin_box, cyl_pro, BREP_VKAB_OP_DIFF, tb_diff, err)
+                  && tb_diff.shells.size() == 1u && std::abs(tb_diff.exact_volume - (v_box_14a - v_ov_14a)) < 1e-2
+                  && analytic_boolean_op(thin_box, cyl_pro, BREP_VKAB_OP_UNION, tb_union, err)
+                  && tb_union.shells.size() == 1u && std::abs(tb_union.exact_volume - (v_box_14a + v_cyl_14a - v_ov_14a)) < 1e-2
+                  && analytic_boolean_op(thin_box, cyl_pro, BREP_VKAB_OP_INTER, tb_inter, err)
+                  && tb_inter.shells.size() == 1u && std::abs(tb_inter.exact_volume - v_ov_14a) < 1e-2,
+              "14a. [P0-1/R2] Box[-15,15]x[-5,5]x[-10,10] vs protruding Cyl(R=10) exact 3-slab DIFF/UNION/INTER (1 shell, NOT void)");
+        maybe_export_analytic(step_dir, tb_diff,  "st_v5d_r2_thinbox_cyl_diff",  v_box_14a - v_ov_14a, 1, 1, 1e-4);
+        maybe_export_analytic(step_dir, tb_union, "st_v5d_r2_thinbox_cyl_union", v_box_14a + v_cyl_14a - v_ov_14a, 1, 1, 1e-4);
+        maybe_export_analytic(step_dir, tb_inter, "st_v5d_r2_thinbox_cyl_inter", v_ov_14a, 1, 1, 1e-4);
         check(make_box(-20, -20, -2, 20, 20, 2, 1, flat_box_sh, err)
                   && promote_box_shell_to_analytic(flat_box_sh, flat_box, err)
                   && produce_analytic_revolve(tor10, o0, ux, vy, wz, 360.0, true, tor_pro, err)
@@ -864,6 +878,250 @@ int main(int argc, char **argv)
                       && boolean_op(holed, sub_b, BREP_BSP3D_OP_DIFF, holed_diff, err)
                       && std::abs(shell_signed_volume(holed_diff) - 420.0) < 1e-6,
                   "15c. [Wave G5] Multi-loop holed prism DIFF via live vkcad3d_promote_poly_to_pbt exact vol=420");
+        }
+
+        /* 16. Wave R2 Bug Fixes & General Curved Analytic Boolean Families (A, B, C, D) */
+        {
+            const double o0[3] = {0, 0, 0}, ux[3] = {1, 0, 0}, vy[3] = {0, 1, 0}, wz[3] = {0, 0, 1};
+
+            /* 16a. Bug Fix 1: Exact Spherical-Arc Z-BBox on Sphere(10) - CoaxialCyl(r) */
+            AnalyticLoop2D semi10{};
+            semi10.segs = {{true, 0, -10, 0, 10, 0, 0, 10, true}, {false, 0, 10, 0, -10, 0, 0, 0, true}};
+            AnalyticLoop2D c3{true, false, 0, 0, 3, {}}, c6{true, false, 0, 0, 6, {}};
+            StrictAnalyticSolid sph10, cyl3, cyl6, sh3, sh6;
+            const double zcap3 = std::sqrt(91.0);
+            check(produce_analytic_revolve(semi10, o0, ux, vy, wz, 360.0, true, sph10, err)
+                      && produce_analytic_extrude({c3}, o0, ux, vy, wz, -15.0, 15.0, cyl3, err)
+                      && produce_analytic_extrude({c6}, o0, ux, vy, wz, -15.0, 15.0, cyl6, err)
+                      && analytic_boolean_op(sph10, cyl3, BREP_VKAB_OP_DIFF, sh3, err)
+                      && std::abs(sh3.bbox_min[2] + zcap3) < 1e-4 && std::abs(sh3.bbox_max[2] - zcap3) < 1e-4
+                      && std::abs(sh3.bbox_max[1] - 10.0) < 1e-4
+                      && analytic_boolean_op(sph10, cyl6, BREP_VKAB_OP_DIFF, sh6, err)
+                      && std::abs(sh6.bbox_min[2] + 8.0) < 1e-4 && std::abs(sh6.bbox_max[2] - 8.0) < 1e-4,
+                  "16a. [Wave R2 Fix 1] Exact spherical-arc Z-bbox on Sphere(10)-Cyl(3) (+-sqrt(91)) & Sphere(10)-Cyl(6) (+-8)");
+            maybe_export_analytic(step_dir, sh3, "st_r2_sph10_hole3", (4.0 / 3.0) * kPiV5d * zcap3 * zcap3 * zcap3, 1, 1, 1e-4);
+
+            /* 16b. Bug Fix 2: Rotated 60-deg Box extrude + Family A straddling Cylinder UNION/DIFF/INTER */
+            const double c60 = 0.5, s60 = std::sqrt(3.0) * 0.5;
+            const double ru[3] = {c60, s60, 0}, rv[3] = {-s60, c60, 0};
+            const double ro[3] = {-(c60 - s60), -(s60 + c60), 0.0};
+            AnalyticLoop2D r_rect{};
+            r_rect.segs = {
+                {false, 0, 0, 2, 0, 0,0,0,true}, {false, 2, 0, 2, 2, 0,0,0,true},
+                {false, 2, 2, 0, 2, 0,0,0,true}, {false, 0, 2, 0, 0, 0,0,0,true},
+            };
+            StrictAnalyticSolid rot_box, cyl1, rbc_u, rbc_d, rbc_i;
+            AnalyticLoop2D c1{true, false, 0, 0, 1.0, {}};
+            const double oc1[3] = {1.0, 0.0, 0.0};
+            check(produce_analytic_extrude({r_rect}, ro, ru, rv, wz, 0.0, 2.0, rot_box, err)
+                      && produce_analytic_extrude({c1}, oc1, ux, vy, wz, 0.0, 2.0, cyl1, err)
+                      && analytic_boolean_op(rot_box, cyl1, BREP_VKAB_OP_UNION, rbc_u, err)
+                      && analytic_boolean_op(rot_box, cyl1, BREP_VKAB_OP_DIFF, rbc_d, err)
+                      && analytic_boolean_op(rot_box, cyl1, BREP_VKAB_OP_INTER, rbc_i, err)
+                      && std::abs((rbc_d.exact_volume + rbc_i.exact_volume) - 8.0) < 2e-2
+                      && std::abs((rbc_u.exact_volume + rbc_i.exact_volume) - (8.0 + 2.0 * kPiV5d)) < 2e-2,
+                  "16b. [Wave R2 Fix 2 + Family A] 60-deg rotated box extrude + straddling Cyl UNION/DIFF/INTER");
+            maybe_export_analytic(step_dir, rbc_u, "st_r2_famA_rotbox_cyl_union", rbc_u.exact_volume, 1, 1, 1e-3);
+            maybe_export_analytic(step_dir, rbc_d, "st_r2_famA_rotbox_cyl_diff",  rbc_d.exact_volume, 1, 1, 1e-3);
+
+            /* 16c. Bug Fix 3: Hollow-cube cavity + island & cut-through-cavity + rotated cube hspaces */
+            StrictShell outer_c, mid_c, isl_c, cut_c, hollow_c, hol_isl, hol_cut;
+            check(make_box(0, 0, 0, 8, 8, 8, 8, outer_c, err)
+                      && make_box(2, 2, 2, 6, 6, 6, 8, mid_c, err)
+                      && make_box(3, 3, 3, 5, 5, 5, 8, isl_c, err)
+                      && make_box(-12, -4, -4, 4, 12, 12, 8, cut_c, err)
+                      && boolean_op(outer_c, mid_c, BREP_BSP3D_OP_DIFF, hollow_c, err)
+                      && hollow_c.hdr.n_shells == 2ULL
+                      && boolean_op(hollow_c, isl_c, BREP_BSP3D_OP_UNION, hol_isl, err)
+                      && hol_isl.hdr.n_shells == 3ULL
+                      && std::abs(shell_signed_volume(hol_isl) - 0.890625) < 1e-6
+                      && boolean_op(hollow_c, cut_c, BREP_BSP3D_OP_DIFF, hol_cut, err)
+                      && hol_cut.hdr.n_shells == 1ULL
+                      && std::abs(shell_signed_volume(hol_cut) - 0.4375) < 1e-6,
+                  "16c. [Wave R2 Fix 3] Hollow-cube cavity + island (3 shells, vol=0.890625) & cut-through-cavity (vol=0.4375)");
+
+            /* 16d. Family B: Off-center parallel Cyl (+) Cyl (peanut UNION, lens INTER, crescent DIFF) */
+            StrictAnalyticSolid ca, cb, cc_u, cc_i, cc_d;
+            const double ob1[3] = {1.0, 0.0, 0.0};
+            const double lens_a = 2.0 * (kPiV5d / 3.0) - std::sqrt(3.0) * 0.5;
+            check(produce_analytic_extrude({c1}, o0, ux, vy, wz, 0.0, 4.0, ca, err)
+                      && produce_analytic_extrude({c1}, ob1, ux, vy, wz, 0.0, 4.0, cb, err)
+                      && analytic_boolean_op(ca, cb, BREP_VKAB_OP_INTER, cc_i, err)
+                      && std::abs(cc_i.exact_volume - 4.0 * lens_a) < 1e-2
+                      && analytic_boolean_op(ca, cb, BREP_VKAB_OP_UNION, cc_u, err)
+                      && std::abs(cc_u.exact_volume - (8.0 * kPiV5d - 4.0 * lens_a)) < 1e-2
+                      && analytic_boolean_op(ca, cb, BREP_VKAB_OP_DIFF, cc_d, err)
+                      && std::abs(cc_d.exact_volume - (4.0 * kPiV5d - 4.0 * lens_a)) < 1e-2,
+                  "16d. [Wave R2 Family B] Off-center parallel Cyl(+)Cyl lens INTER, peanut UNION, crescent DIFF");
+            maybe_export_analytic(step_dir, cc_u, "st_r2_famB_cyl_peanut",   cc_u.exact_volume, 1, 1, 1e-4);
+            maybe_export_analytic(step_dir, cc_i, "st_r2_famB_cyl_lens",     cc_i.exact_volume, 1, 1, 1e-4);
+            maybe_export_analytic(step_dir, cc_d, "st_r2_famB_cyl_crescent", cc_d.exact_volume, 1, 1, 1e-4);
+
+            /* 16e. Family C: Coaxial 360-deg Bodies of Revolution (ZH5 Cyl+Sphere, ZL2 Cyl+Torus, ZL6 Cone+Cone) */
+            AnalyticLoop2D c4{true, false, 0, 0, 4.0, {}};
+            AnalyticLoop2D s4{};
+            s4.segs = {{true, 0, -4, 0, 4, 0, 0, 4, true}, {false, 0, 4, 0, -4, 0, 0, 0, true}};
+            const double oz8[3] = {0, 0, 8}, oz4[3] = {0, 0, 4};
+            AnalyticLoop2D tor41{true, false, 4.0, 0.0, 1.0, {}};
+            StrictAnalyticSolid cyl48, sph4z8, tor41z4, zh5_u, zh5_d, zl2_u, zl2_d;
+            const double v_cyl48 = kPiV5d * 16.0 * 8.0;
+            const double v_hemi4 = (2.0 / 3.0) * kPiV5d * 64.0;
+            const double v_tor_out = 4.0 * kPiV5d * kPiV5d + (4.0 / 3.0) * kPiV5d;
+            const double v_tor_in  = 4.0 * kPiV5d * kPiV5d - (4.0 / 3.0) * kPiV5d;
+            check(produce_analytic_extrude({c4}, o0, ux, vy, wz, 0.0, 8.0, cyl48, err)
+                      && produce_analytic_revolve(s4, oz8, ux, vy, wz, 360.0, true, sph4z8, err)
+                      && produce_analytic_revolve(tor41, oz4, ux, vy, wz, 360.0, true, tor41z4, err)
+                      && analytic_boolean_op(cyl48, sph4z8, BREP_VKAB_OP_UNION, zh5_u, err)
+                      && std::abs(zh5_u.exact_volume - (v_cyl48 + v_hemi4)) < 5e-2
+                      && analytic_boolean_op(cyl48, sph4z8, BREP_VKAB_OP_DIFF, zh5_d, err)
+                      && std::abs(zh5_d.exact_volume - (v_cyl48 - v_hemi4)) < 5e-2
+                      && analytic_boolean_op(cyl48, tor41z4, BREP_VKAB_OP_UNION, zl2_u, err)
+                      && std::abs(zl2_u.exact_volume - (v_cyl48 + v_tor_out)) < 0.1
+                      && analytic_boolean_op(cyl48, tor41z4, BREP_VKAB_OP_DIFF, zl2_d, err)
+                      && std::abs(zl2_d.exact_volume - (v_cyl48 - v_tor_in)) < 0.1,
+                  "16e. [Wave R2 Family C] Coaxial Revolve ZH5 Cyl(+)Sphere & ZL2 Cyl(+)Torus bead/groove");
+            maybe_export_analytic(step_dir, zh5_u, "st_r2_famC_zh5_capsule", zh5_u.exact_volume, 1, 1, 1e-3);
+            maybe_export_analytic(step_dir, zl2_d, "st_r2_famC_zl2_groove",  zl2_d.exact_volume, 1, 1, 1e-3);
+
+            /* 16f. Family D: Inscribed Box(+)Cone (ZF5 boss, ZF6 pocket) & Octant Box(+)Sphere (A1) */
+            StrictShell b4_sh, b1_sh;
+            StrictAnalyticSolid b4_an, b1_an, cn_top, cn_in, zf5_u, zf6_d, sph1, a1_u, a1_i, a1_sd, a1_bd;
+            AnalyticLoop2D cn_lp{};
+            cn_lp.segs = {{false,0,0,1,0,0,0,0,true},{false,1,0,0.5,2,0,0,0,true},
+                          {false,0.5,2,0,2,0,0,0,true},{false,0,2,0,0,0,0,0,true}};
+            const double o_zf5[3] = {2, 2, 4}, o_zf6[3] = {2, 2, 2};
+            AnalyticLoop2D s1{};
+            s1.segs = {{true, 0, -1, 0, 1, 0, 0, 1, true}, {false, 0, 1, 0, -1, 0, 0, 0, true}};
+            const double v_cn = (kPiV5d / 3.0) * 2.0 * (1.0 + 0.5 + 0.25);
+            check(make_box(0, 0, 0, 4, 4, 4, 1, b4_sh, err)
+                      && promote_box_shell_to_analytic(b4_sh, b4_an, err)
+                      && produce_analytic_revolve(cn_lp, o_zf5, ux, vy, wz, 360.0, true, cn_top, err)
+                      && produce_analytic_revolve(cn_lp, o_zf6, ux, vy, wz, 360.0, true, cn_in, err)
+                      && analytic_boolean_op(b4_an, cn_top, BREP_VKAB_OP_UNION, zf5_u, err)
+                      && std::abs(zf5_u.exact_volume - (64.0 + v_cn)) < 1e-2
+                      && analytic_boolean_op(b4_an, cn_in, BREP_VKAB_OP_DIFF, zf6_d, err)
+                      && std::abs(zf6_d.exact_volume - (64.0 - v_cn)) < 1e-2
+                      && make_box(0, 0, 0, 1, 1, 1, 1, b1_sh, err)
+                      && promote_box_shell_to_analytic(b1_sh, b1_an, err)
+                      && produce_analytic_revolve(s1, o0, ux, vy, wz, 360.0, true, sph1, err)
+                      && analytic_boolean_op(sph1, b1_an, BREP_VKAB_OP_UNION, a1_u, err)
+                      && std::abs(a1_u.exact_volume - (1.0 + 7.0 * kPiV5d / 6.0)) < 1e-3
+                      && analytic_boolean_op(sph1, b1_an, BREP_VKAB_OP_INTER, a1_i, err)
+                      && std::abs(a1_i.exact_volume - (kPiV5d / 6.0)) < 1e-3
+                      && analytic_boolean_op(sph1, b1_an, BREP_VKAB_OP_DIFF, a1_sd, err)
+                      && std::abs(a1_sd.exact_volume - (7.0 * kPiV5d / 6.0)) < 1e-3
+                      && analytic_boolean_op(b1_an, sph1, BREP_VKAB_OP_DIFF, a1_bd, err)
+                      && std::abs(a1_bd.exact_volume - (1.0 - kPiV5d / 6.0)) < 1e-3,
+                  "16f. [Wave R2 Family D] Box(+)Cone (ZF5 boss, ZF6 pocket) & Octant Box(+)Sphere (UNION/INTER/DIFF)");
+            maybe_export_analytic(step_dir, zf5_u, "st_r2_famD_zf5_boss",   zf5_u.exact_volume, 1, 1, 1e-3);
+            maybe_export_analytic(step_dir, zf6_d, "st_r2_famD_zf6_pocket", zf6_d.exact_volume, 1, 1, 1e-3);
+            maybe_export_analytic(step_dir, a1_u,  "st_r2_famD_a1_union",   a1_u.exact_volume,  1, 1, 1e-3);
+            maybe_export_analytic(step_dir, a1_bd, "st_r2_famD_a1_boxdiff", a1_bd.exact_volume, 1, 1, 1e-3);
+
+            /* 17. Wave R2 Adversarial Review Regressions (P0-1, P1-2, P1-3, P1-4, P1-5) */
+            /* 17a. P0-1: Non-nested flush-Z overhanging slabs produce valid non-crossing stepped STEP v3! */
+            AnalyticLoop2D c5{true, false, 0, 0, 5.0, {}}, c4_2{true, false, 2.0, 0.0, 4.0, {}};
+            AnalyticLoop2D c4_75{true, false, 7.0, 5.0, 4.0, {}}, c4_145{true, false, 14.0, 5.0, 4.0, {}};
+            StrictShell b10_sh;
+            StrictAnalyticSolid cyl5_lo, cyl4_hi, ov_cc, b10_an, cyl4_bc, ov_bc, cyl4_tan, ov_tan;
+            check(produce_analytic_extrude({c5}, o0, ux, vy, wz, 0.0, 10.0, cyl5_lo, err)
+                      && produce_analytic_extrude({c4_2}, o0, ux, vy, wz, 10.0, 20.0, cyl4_hi, err)
+                      && analytic_boolean_op(cyl5_lo, cyl4_hi, BREP_VKAB_OP_UNION, ov_cc, err)
+                      && std::abs(ov_cc.exact_volume - 410.0 * kPiV5d) < 5e-2
+                      && make_box(0, 0, 0, 10, 10, 10, 1, b10_sh, err)
+                      && promote_box_shell_to_analytic(b10_sh, b10_an, err)
+                      && produce_analytic_extrude({c4_75}, o0, ux, vy, wz, 10.0, 20.0, cyl4_bc, err)
+                      && analytic_boolean_op(b10_an, cyl4_bc, BREP_VKAB_OP_UNION, ov_bc, err)
+                      && std::abs(ov_bc.exact_volume - (1000.0 + 160.0 * kPiV5d)) < 5e-2
+                      && produce_analytic_extrude({c4_145}, o0, ux, vy, wz, 10.0, 20.0, cyl4_tan, err)
+                      && !analytic_boolean_op(b10_an, cyl4_tan, BREP_VKAB_OP_UNION, ov_tan, err),
+                  "17a. [Wave R2 P0-1] Non-nested flush-Z overhanging Cyl U Cyl & Box U Cyl exact + zero-overlap tangent fail-closed");
+            maybe_export_analytic(step_dir, ov_cc, "st_r2_p01_overhang_cyl_cyl", 410.0 * kPiV5d, 1, 1, 1e-3);
+            maybe_export_analytic(step_dir, ov_bc, "st_r2_p01_overhang_box_cyl", 1000.0 + 160.0 * kPiV5d, 1, 1, 1e-3);
+
+            /* 17b. P1-2: Unbounded convex coarsening with prime scale_den MUST fail closed (no 40->100 distortion)! */
+            StrictShell box_sd1k, box_prime, box_bad_u;
+            /* [0.001, 10.001]^2 x [0.301, 0.701] at sd=1000 vs [0, 1]^2 x [0.3, 0.7] at prime sd=200003 */
+            check(make_box(1, 1, 301, 10001, 10001, 701, 1000, box_sd1k, err)
+                      && make_box(0, 0, 60001, 200003, 200003, 140002, 200003, box_prime, err)
+                      && !boolean_op(box_sd1k, box_prime, BREP_BSP3D_OP_UNION, box_bad_u, err),
+                  "17b. [Wave R2 P1-2] Prime scale_den convex coarsening exceeding 1e-3 mm shift fails closed");
+
+            /* 17c. P1-3: Northern spherical cap (R=10, z in [6,10]) update_bbox() keeps bbox_z in [6,10] (not [-10,10])! */
+            AnalyticLoop2D cap_lp{};
+            cap_lp.segs = {
+                {false, 0.0, 6.0, 8.0, 6.0, 0, 0, 0, true},
+                {true,  8.0, 6.0, 0.0, 10.0, 0.0, 0.0, 10.0, true},
+                {false, 0.0, 10.0, 0.0, 6.0, 0, 0, 0, true},
+            };
+            StrictAnalyticSolid ncap;
+            bool ncap_ok = produce_analytic_revolve(cap_lp, o0, ux, vy, wz, 360.0, true, ncap, err);
+            if (ncap_ok) ncap.update_bbox(); /* Force generic stereographic update_bbox() check! */
+            check(ncap_ok && std::abs(ncap.bbox_min[2] - 6.0) < 1e-4 && std::abs(ncap.bbox_max[2] - 10.0) < 1e-4,
+                  "17c. [Wave R2 P1-3] Northern spherical cap (R=10, z in [6,10]) stereographic update_bbox keeps z in [6,10]");
+
+            /* 17d. P1-4 / P1-5: Protruding inverted negative shell fails closed & hollow+island preserves island on cut! */
+            StrictShell base10, prot_box, prot_inv, bad_comp, dummy_out, corner_cut, hol_isl_cut;
+            check(make_box(0, 0, 0, 10, 10, 10, 1, base10, err)
+                      && make_box(9, 0, 0, 11, 2, 2, 1, prot_box, err)
+                      && flip_shell_orientation(prot_box, prot_inv, err)
+                      && merge_disjoint_shells(base10, prot_inv, bad_comp, err)
+                      && !boolean_op(bad_comp, base10, BREP_BSP3D_OP_INTER, dummy_out, err)
+                      && make_box(6, 6, 6, 10, 10, 10, 8, corner_cut, err)
+                      && boolean_op(hol_isl, corner_cut, BREP_BSP3D_OP_DIFF, hol_isl_cut, err)
+                      && hol_isl_cut.hdr.n_shells == 3ULL
+                      && std::abs(shell_signed_volume(hol_isl_cut) - 0.875) < 1e-6,
+                  "17d. [Wave R2 P1-4/P1-5] Protruding inverted shell fails closed & hollow+island DIFF preserves island (vol=0.875)");
+
+            /* 17e. [Wave R3 P0-1 / P2-1] Multi-cavity non-recursive DIFF/UNION, hollow+island \ island, & depth>=3 fail-closed! */
+            StrictShell cav1_b, cav2_b, hol_1, hol_2, ext_b, hol_2u;
+            StrictShell c10_o, c10_v, c10_i, c10_h, c10_hi, c10_h_back;
+            StrictShell d3_o, d3_v1, d3_i1, d3_v2, d3_s1, d3_s2, d3_bad, d3_cut, d3_res;
+            check(make_box(1, 1, 1, 3, 3, 3, 1, cav1_b, err)
+                      && make_box(6, 6, 6, 8, 8, 8, 1, cav2_b, err)
+                      && boolean_op(base10, cav1_b, BREP_BSP3D_OP_DIFF, hol_1, err)
+                      && boolean_op(hol_1, cav2_b, BREP_BSP3D_OP_DIFF, hol_2, err)
+                      && hol_2.hdr.n_shells == 3ULL
+                      && std::abs(shell_signed_volume(hol_2) - 984.0) < 1e-6
+                      && make_box(9, 0, 0, 12, 10, 10, 1, ext_b, err)
+                      && boolean_op(hol_2, ext_b, BREP_BSP3D_OP_UNION, hol_2u, err)
+                      && hol_2u.hdr.n_shells == 3ULL
+                      && std::abs(shell_signed_volume(hol_2u) - 1184.0) < 1e-6
+                      && make_box(0, 0, 0, 10, 10, 10, 1, c10_o, err)
+                      && make_box(1, 1, 1, 9, 9, 9, 1, c10_v, err)
+                      && make_box(2, 2, 2, 8, 8, 8, 1, c10_i, err)
+                      && boolean_op(c10_o, c10_v, BREP_BSP3D_OP_DIFF, c10_h, err)
+                      && boolean_op(c10_h, c10_i, BREP_BSP3D_OP_UNION, c10_hi, err)
+                      && boolean_op(c10_hi, c10_i, BREP_BSP3D_OP_DIFF, c10_h_back, err)
+                      && c10_h_back.hdr.n_shells == 2ULL
+                      && std::abs(shell_signed_volume(c10_h_back) - 488.0) < 1e-6
+                      && make_box(0, 0, 0, 20, 20, 20, 1, d3_o, err)
+                      && make_box(2, 2, 2, 18, 18, 18, 1, d3_v1, err)
+                      && make_box(4, 4, 4, 16, 16, 16, 1, d3_i1, err)
+                      && make_box(6, 6, 6, 14, 14, 14, 1, d3_v2, err)
+                      && boolean_op(d3_o, d3_v1, BREP_BSP3D_OP_DIFF, d3_s1, err)
+                      && boolean_op(d3_i1, d3_v2, BREP_BSP3D_OP_DIFF, d3_s2, err)
+                      && merge_disjoint_shells(d3_s1, d3_s2, d3_bad, err)
+                      && make_box(19, 19, 19, 21, 21, 21, 1, d3_cut, err)
+                      && !boolean_op(d3_bad, d3_cut, BREP_BSP3D_OP_DIFF, d3_res, err),
+                  "17e. [Wave R3 P0-1/P2-1] 2-cavity DIFF (vol=984), 2-cavity UNION (vol=1184), hollow+island\\island (vol=488), depth>=3 fail-closed");
+
+            /* 17f. [Wave R4 P1-1] Multi-shell positive UNION enclosing a cavity (bowl U dist_h + lid) fails closed! */
+            StrictShell in28, hol10, z_lo, z_hi, bowl, lid, d_box, d_in, dist_h, bowl_dist, bowl_disth, r4_bad, r4_bad2;
+            check(make_box(2, 2, 2, 8, 8, 8, 1, in28, err)
+                      && boolean_op(base10, in28, BREP_BSP3D_OP_DIFF, hol10, err)
+                      && make_box(0, 0, 0, 10, 10, 6, 1, z_lo, err)
+                      && make_box(0, 0, 4, 10, 10, 10, 1, z_hi, err)
+                      && boolean_op(hol10, z_lo, BREP_BSP3D_OP_INTER, bowl, err)
+                      && boolean_op(hol10, z_hi, BREP_BSP3D_OP_INTER, lid, err)
+                      && make_box(20, 0, 0, 30, 10, 10, 1, d_box, err)
+                      && make_box(22, 2, 2, 28, 8, 8, 1, d_in, err)
+                      && boolean_op(d_box, d_in, BREP_BSP3D_OP_DIFF, dist_h, err)
+                      && merge_disjoint_shells(bowl, d_box, bowl_dist, err)
+                      && !boolean_op(bowl_dist, lid, BREP_BSP3D_OP_UNION, r4_bad, err)
+                      && merge_disjoint_shells(bowl, dist_h, bowl_disth, err)
+                      && !boolean_op(bowl_disth, lid, BREP_BSP3D_OP_UNION, r4_bad2, err),
+                  "17f. [Wave R4 P1-1] Multi-shell positive UNION enclosing interior cavity (bowl+dist & bowl+dist_h U lid) fails closed");
         }
     }
 
