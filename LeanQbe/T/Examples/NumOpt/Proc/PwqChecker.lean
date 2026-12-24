@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.PwqChecker
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0.PwqChecker.ArchimedeanLift
 public import LeanQbe.T.Exec.Abi
 public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
@@ -35,6 +36,10 @@ nonnegative `PWQ_OBBT`) as an arch-free `QbeUnit`, `@[interp_realization]`, and 
   3. **`pwq_l0_checker_min_effect_rashomon_sound`**: Min-effect `|β_j| ≥ δ_min` non-degeneracy +
      pairwise separation `‖β_a - β_b‖_∞ ≥ δ_min` + Rashomon global optimality (specializing
      directly via `Spec.pwq_topm_min_effect_rashomon_sound`).
+  4. **`PwqCheckerArchPost` / `pwq_l0_checker_rashomon_archimedean_of_post` /
+     `pwq_l0_checker_global_opt_archimedean_of_post`**: Universal `ℚ^p → R^p` Best-`M` Rashomon
+     and `M = 1` global optimality over EVERY `[ArchimedeanField R]` directly on `PwqProbData`
+     (arbitrary `Option Rat` boxes including `[0, +∞)^p`, ZERO `hlo`/`hhi`/`hcurv` restrictions).
 -/
 
 set_option autoImplicit false
@@ -47,6 +52,7 @@ open LeanQbe.T.Examples.NumOpt.Proofs
 open LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0.PwqChecker.Specs
+open LeanQbe.T.Examples.NumOpt.Proofs.L0.PwqChecker.ArchimedeanLift
 open LeanQbe.T.Examples.NumOpt.Proofs.L0.PwqChecker
 open LeanQbe.T.Examples.GrindCheckers.Common
 
@@ -500,6 +506,233 @@ public theorem pwq_l0_checker_min_effect_rashomon_sound (workLen outLen : Nat)
   · rw [houtEq, drop_take_of_take_pwq wb' hFit2]; exact hpHiB
   · rw [houtEq, drop_take_of_take_pwq wb' houtFit]; exact hpBetaB
 
+/-! ## 5. Universal `[ArchimedeanField R]` (`ℝ^p`) Postcondition & Master Soundness Theorems -/
+
+/-- Shared, non-vacuous `[ArchimedeanField R]` Top-`M` Rashomon & Global Optimality postcondition
+for the standalone piecewise-quadratic `PWC1` proof-tree checker (`bwenPwqL0CheckerImg`), directly
+on `PwqProbData` / `pwqL0ObjR` (arbitrary `Option Rat` box bounds including nonnegative `[0, +∞)^p`
+and zero-curvature columns with ZERO `hlo`/`hhi`/`hcurv` restrictions; covers asymmetric expectile,
+rail-clipped Tobit, Huber, `EXACT_K`, `COMP_DISTINCT`, `MIN_EFFECT`, and `PWQ_OBBT`). -/
+@[expose] public def PwqCheckerArchPost.{u} (outLen : Nat) : NativePost :=
+  fun ins obs =>
+    (obs.rc = 0#64 ∨ obs.rc = 1#64) ∧
+    (obs.rc = 1#64 →
+      ∀ (hi : 1 < ins.size) (pws cws : List (BitVec 64)) (D : PwqProbData) (poolM : Nat),
+        bytes64 pws = ins[0] → decodePwqProbWords pws = some D →
+        bytes64 cws = ins[1] → poolM = pwq1PoolM (cws.getD 3 0#64) →
+        pwq1OutHdrBytes + 8 * poolM + 8 * (poolM * D.prob.p) ≤ outLen →
+        ∃ (outBs : List UInt8) (ows pHiWs pBetaWs : List (BitVec 64))
+          (tolBit flagsBit kBit dminBit nCompsBit nEventsBit : BitVec 64) (poolLen : Nat),
+          let P := D.prob
+          let ch := D.ch
+          obs.outs = #[outBs] ∧
+          bytes64 ows = outBs.take pwq1OutHdrBytes ∧
+          bytes64 pHiWs = (outBs.drop pwq1OutHdrBytes).take (8 * poolM) ∧
+          bytes64 pBetaWs = (outBs.drop (pwq1OutHdrBytes + 8 * poolM)).take (8 * (poolM * P.p)) ∧
+          pHiWs.length = poolM ∧ pBetaWs.length = poolM * P.p ∧
+          cws.getD 0 0#64 = pwc1Magic ∧ cws.getD 1 0#64 = pwq1Version ∧
+          cws.getD 2 0#64 = tolBit ∧ cws.getD 3 0#64 = flagsBit ∧
+          cws.getD 4 0#64 = kBit ∧ cws.getD 5 0#64 = dminBit ∧
+          cws.getD 6 0#64 = nCompsBit ∧ cws.getD 7 0#64 = nEventsBit ∧
+          f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+          kBit.toNat ≤ P.p ∧
+          ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 4 0#64 = pwq1ErrOk ∧
+          f64IsFinite (ows.getD 1 0#64) = true ∧ f64IsFinite (ows.getD 2 0#64) = true ∧
+          f64IsFinite (ows.getD 3 0#64) = true ∧
+          0 < (ows.getD 5 0#64).toNat ∧
+          ows.getD 6 0#64 = BitVec.ofNat 64 poolLen ∧
+          ows.getD 7 0#64 = BitVec.ofNat 64 poolM ∧
+          1 ≤ poolLen ∧ poolLen ≤ poolM ∧
+          PoolWordsFinite P.p poolLen pHiWs pBetaWs ∧
+          (∀ j : Fin P.p, f64IsFinite (cws.getD (pwc1HdrWords + j.val) 0#64) = true) ∧
+          let lam0 : RVec P.p := fun j => f64ValRat (cws.getD (pwc1HdrWords + j.val) 0#64)
+          let compId : Fin P.p → Nat := fun j =>
+            if pwq1HasCompDist flagsBit then
+              (cws.getD (pwc1HdrWords + P.p + j.val) 0#64).toNat
+            else 0
+          let pool := decodePool P.p pHiWs pBetaWs poolLen
+          PwqValidProb P ch lam0 flagsBit nCompsBit.toNat compId ∧
+          PwqPoolValid P ch lam0 flagsBit kBit.toNat (f64ValRat dminBit) compId poolM pool ∧
+          ∀ {R : Type u} [ArchimedeanField R],
+            (∀ a : Nat, a < pool.len →
+              PwqFeasR (R := R) P flagsBit kBit.toNat (f64ValRat dminBit) compId
+                (fun j => ofRat (pool.beta a j)) ∧
+              pwqL0ObjR P ch lam0 (fun j => ofRat (R := R) (pool.beta a j)) ≤
+                ofRat (pool.pHi a)) ∧
+            (∀ β' : Fin P.p → R,
+              PwqFeasR P flagsBit kBit.toNat (f64ValRat dminBit) compId β' →
+              (∀ a : Nat, a < pool.len → ¬ suppEqR β' (fun j => ofRat (pool.beta a j))) →
+              pool.len = poolM ∧ 0 < poolM ∧
+                ofRat (R := R) (pool.pHi (poolM - 1)) - pwqL0ObjR P ch lam0 β' ≤
+                  ofRat (f64ValRat tolBit) ∧
+                pwqL0ObjR P ch lam0 (fun j => ofRat (pool.beta (poolM - 1) j)) -
+                  pwqL0ObjR P ch lam0 β' ≤ ofRat (f64ValRat tolBit)) ∧
+            (∀ a : Nat, a < pool.len →
+              ∀ β' : Fin P.p → R,
+                PwqFeasR P flagsBit kBit.toNat (f64ValRat dminBit) compId β' →
+                suppEqR β' (fun j => ofRat (pool.beta a j)) →
+                ofRat (R := R) (pool.pHi a) - pwqL0ObjR P ch lam0 β' ≤
+                  ofRat (f64ValRat tolBit) ∧
+                pwqL0ObjR P ch lam0 (fun j => ofRat (pool.beta a j)) - pwqL0ObjR P ch lam0 β' ≤
+                  ofRat (f64ValRat tolBit)))
+
+/-- Lift `bwenPwqL0CheckerPost` directly to `PwqCheckerArchPost.{u}` (`<= std3`). -/
+public theorem bwenPwqL0CheckerPost_to_arch.{u} {outLen : Nat}
+    {ins : NativeInputs} {obs : NativeObs}
+    (hpost : bwenPwqL0CheckerPost outLen ins obs) :
+    PwqCheckerArchPost.{u} outLen ins obs := by
+  refine ⟨hpost.1, fun hrc hi pws cws D poolM hpB hdecP hcB hpoolM houtFit => ?_⟩
+  obtain ⟨outBs, wb', houts, houtEq, hW⟩ := hpost.2
+  obtain ⟨pws', cws', ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
+    poolLen, poolM', _, hpB', hcB', hows', _, hMag, hVer, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
+    hTolF, hTolNN, _, hM', _, _, _, _, hDmOk, howL, how0, how1, how2, how3, how4, how5, how6,
+    how7, hpl1, hplM, hForD⟩ := hW hrc hi
+  have hpwsEq : pws' = pws := bytes64_inj_pwq (hpB'.trans hpB.symm)
+  have hcwsEq : cws' = cws := bytes64_inj_pwq (hcB'.trans hcB.symm)
+  subst hpwsEq; subst hcwsEq
+  have hMEq : poolM = poolM' := by rw [hpoolM, hFlagsW, ← hM']
+  rcases hMEq with rfl
+  obtain ⟨hpHiB, hpBetaB, hpHiL, hpBetaL, hkLeP, _, hPFin, hValid, hLamF, hInv⟩ := hForD D hdecP
+  have hdmin : pwq1HasMinEff flagsBit = true → 0 ≤ f64ValRat dminBit := fun hmf => by
+    simp only [hmf, ↓reduceIte] at hDmOk; exact Rat.le_of_lt hDmOk.2
+  have hFit1 : pwq1OutHdrBytes ≤ outLen :=
+    Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans (Nat.le_add_right _ _) houtFit)
+  have hFit2 : pwq1OutHdrBytes + 8 * poolM ≤ outLen :=
+    Nat.le_trans (Nat.le_add_right _ _) houtFit
+  refine ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
+    poolLen, houts, ?_, ?_, ?_, hpHiL, hpBetaL, hMag, hVer, hTolW, hFlagsW, hKW, hDmW, hNcW,
+    hNeW, hTolF, hTolNN, hkLeP, howL, how0, how4, how1, how2, how3, how5, how6, how7,
+    hpl1, hplM, hPFin, hLamF, hValid, hInv.1, fun {_R} _ =>
+      pwq_rashomon_lift_to_archimedean D.hValid hdmin hInv⟩
+  · rw [houtEq, take_prefix_of_take_pwq wb' hFit1]; exact hows'
+  · rw [houtEq, drop_take_of_take_pwq wb' hFit2]; exact hpHiB
+  · rw [houtEq, drop_take_of_take_pwq wb' houtFit]; exact hpBetaB
+
+/-- **Master Theorem 4 — Universal `[ArchimedeanField R]` (`ℝ^p`) Best-`M` Rashomon Soundness
+directly on `PwqProbData` (ZERO `hlo`/`hhi`/`hcurv`, `<= std3`):** -/
+public theorem pwq_l0_checker_rashomon_archimedean_of_post.{u} (outLen : Nat)
+    {ins : Array (List UInt8)} {obs : NativeObs} (hi : 1 < ins.size)
+    {pws cws : List (BitVec 64)} {D : PwqProbData} {poolM : Nat}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodePwqProbWords pws = some D)
+    (hcBytes : bytes64 cws = ins[1])
+    (hpoolM : poolM = pwq1PoolM (cws.getD 3 0#64))
+    (houtFit : pwq1OutHdrBytes + 8 * poolM + 8 * (poolM * D.prob.p) ≤ outLen)
+    (hpost : bwenPwqL0CheckerPost outLen ins obs) (hrc : obs.rc = 1#64) :
+    ∃ (outBs : List UInt8) (ows pHiWs pBetaWs : List (BitVec 64))
+      (tolBit flagsBit kBit dminBit nCompsBit nEventsBit : BitVec 64) (poolLen : Nat),
+      let P := D.prob
+      let ch := D.ch
+      obs.outs = #[outBs] ∧
+      bytes64 ows = outBs.take pwq1OutHdrBytes ∧
+      bytes64 pHiWs = (outBs.drop pwq1OutHdrBytes).take (8 * poolM) ∧
+      bytes64 pBetaWs = (outBs.drop (pwq1OutHdrBytes + 8 * poolM)).take (8 * (poolM * P.p)) ∧
+      cws.getD 2 0#64 = tolBit ∧ cws.getD 3 0#64 = flagsBit ∧
+      cws.getD 4 0#64 = kBit ∧ cws.getD 5 0#64 = dminBit ∧
+      cws.getD 6 0#64 = nCompsBit ∧ cws.getD 7 0#64 = nEventsBit ∧
+      1 ≤ poolLen ∧ poolLen ≤ poolM ∧
+      let lam0 : RVec P.p := fun j => f64ValRat (cws.getD (pwc1HdrWords + j.val) 0#64)
+      let compId : Fin P.p → Nat := fun j =>
+        if pwq1HasCompDist flagsBit then
+          (cws.getD (pwc1HdrWords + P.p + j.val) 0#64).toNat
+        else 0
+      let pool := decodePool P.p pHiWs pBetaWs poolLen
+      PwqValidProb P ch lam0 flagsBit nCompsBit.toNat compId ∧
+      ∀ {R : Type u} [ArchimedeanField R],
+        (∀ a : Nat, a < pool.len →
+          PwqFeasR (R := R) P flagsBit kBit.toNat (f64ValRat dminBit) compId
+            (fun j => ofRat (pool.beta a j)) ∧
+          pwqL0ObjR P ch lam0 (fun j => ofRat (R := R) (pool.beta a j)) ≤
+            ofRat (pool.pHi a)) ∧
+        (∀ β' : Fin P.p → R,
+          PwqFeasR P flagsBit kBit.toNat (f64ValRat dminBit) compId β' →
+          (∀ a : Nat, a < pool.len → ¬ suppEqR β' (fun j => ofRat (pool.beta a j))) →
+          pool.len = poolM ∧ 0 < poolM ∧
+            ofRat (R := R) (pool.pHi (poolM - 1)) - pwqL0ObjR P ch lam0 β' ≤
+              ofRat (f64ValRat tolBit) ∧
+            pwqL0ObjR P ch lam0 (fun j => ofRat (pool.beta (poolM - 1) j)) -
+              pwqL0ObjR P ch lam0 β' ≤ ofRat (f64ValRat tolBit)) ∧
+        (∀ a : Nat, a < pool.len →
+          ∀ β' : Fin P.p → R,
+            PwqFeasR P flagsBit kBit.toNat (f64ValRat dminBit) compId β' →
+            suppEqR β' (fun j => ofRat (pool.beta a j)) →
+            ofRat (R := R) (pool.pHi a) - pwqL0ObjR P ch lam0 β' ≤
+              ofRat (f64ValRat tolBit) ∧
+            pwqL0ObjR P ch lam0 (fun j => ofRat (pool.beta a j)) - pwqL0ObjR P ch lam0 β' ≤
+              ofRat (f64ValRat tolBit)) := by
+  obtain ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
+    poolLen, houts, hows, hpHi, hpBeta, _, _, _, _, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
+    _, _, _, _, _, _, _, _, _, _, _, _, hpl1, hplM, _, _, hValid, _, hArch⟩ :=
+    (bwenPwqL0CheckerPost_to_arch.{u} hpost).2 hrc hi pws cws D poolM hpBytes hdecP hcBytes
+      hpoolM houtFit
+  exact ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
+    poolLen, houts, hows, hpHi, hpBeta, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
+    hpl1, hplM, hValid, hArch⟩
+
+/-- **Master Theorem 5 — Universal `[ArchimedeanField R]` (`ℝ^p`) Global Optimality (`M = 1`)
+directly on `PwqProbData` (ZERO `hlo`/`hhi`/`hcurv`, `<= std3`):** -/
+public theorem pwq_l0_checker_global_opt_archimedean_of_post.{u} (outLen : Nat)
+    {ins : Array (List UInt8)} {obs : NativeObs} (hi : 1 < ins.size)
+    {pws cws : List (BitVec 64)} {D : PwqProbData}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodePwqProbWords pws = some D)
+    (hcBytes : bytes64 cws = ins[1])
+    (hpoolM1 : pwq1PoolM (cws.getD 3 0#64) = 1)
+    (houtFit : pwq1OutHdrBytes + 8 + 8 * D.prob.p ≤ outLen)
+    (hpost : bwenPwqL0CheckerPost outLen ins obs) (hrc : obs.rc = 1#64) :
+    ∃ (outBs : List UInt8) (ows pHiWs pBetaWs : List (BitVec 64))
+      (tolBit flagsBit kBit dminBit nCompsBit nEventsBit : BitVec 64),
+      let P := D.prob
+      let ch := D.ch
+      obs.outs = #[outBs] ∧
+      bytes64 ows = outBs.take pwq1OutHdrBytes ∧
+      bytes64 pHiWs = (outBs.drop pwq1OutHdrBytes).take 8 ∧
+      bytes64 pBetaWs = (outBs.drop (pwq1OutHdrBytes + 8)).take (8 * P.p) ∧
+      cws.getD 2 0#64 = tolBit ∧ cws.getD 3 0#64 = flagsBit ∧
+      cws.getD 4 0#64 = kBit ∧ cws.getD 5 0#64 = dminBit ∧
+      cws.getD 6 0#64 = nCompsBit ∧ cws.getD 7 0#64 = nEventsBit ∧
+      let lam0 : RVec P.p := fun j => f64ValRat (cws.getD (pwc1HdrWords + j.val) 0#64)
+      let compId : Fin P.p → Nat := fun j =>
+        if pwq1HasCompDist flagsBit then
+          (cws.getD (pwc1HdrWords + P.p + j.val) 0#64).toNat
+        else 0
+      let pool := decodePool P.p pHiWs pBetaWs 1
+      PwqValidProb P ch lam0 flagsBit nCompsBit.toNat compId ∧
+      ∀ {R : Type u} [ArchimedeanField R],
+        PwqFeasR (R := R) P flagsBit kBit.toNat (f64ValRat dminBit) compId
+          (fun j => ofRat (pool.beta 0 j)) ∧
+        pwqL0ObjR P ch lam0 (fun j => ofRat (R := R) (pool.beta 0 j)) ≤
+          ofRat (pool.pHi 0) ∧
+        ∀ β' : Fin P.p → R,
+          PwqFeasR P flagsBit kBit.toNat (f64ValRat dminBit) compId β' →
+          ofRat (R := R) (pool.pHi 0) - pwqL0ObjR P ch lam0 β' ≤
+            ofRat (f64ValRat tolBit) ∧
+          pwqL0ObjR P ch lam0 (fun j => ofRat (pool.beta 0 j)) - pwqL0ObjR P ch lam0 β' ≤
+            ofRat (f64ValRat tolBit) := by
+  have hout' : pwq1OutHdrBytes + 8 * 1 + 8 * (1 * D.prob.p) ≤ outLen := by simpa using houtFit
+  obtain ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
+    poolLen, houts, hows, hpHi, hpBeta, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
+    hpl1, hplM, hValid, hArch⟩ :=
+    pwq_l0_checker_rashomon_archimedean_of_post.{u} outLen hi hpBytes hdecP hcBytes
+      hpoolM1.symm hout' hpost hrc
+  have hplEq : poolLen = 1 := Nat.le_antisymm hplM hpl1
+  subst hplEq
+  refine ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
+    houts, hows, by simpa using hpHi, by simpa using hpBeta, hTolW, hFlagsW, hKW, hDmW,
+    hNcW, hNeW, hValid, fun {R} _ => ?_⟩
+  obtain ⟨hEnt, hDom, hPerS⟩ := hArch (R := R)
+  have h0 := hEnt 0 (by simp [decodePool, TopMPool.len])
+  refine ⟨h0.1, h0.2, fun β' hβ' => ?_⟩
+  by_cases hs : suppEqR β' (fun j => ofRat (R := R)
+      ((decodePool D.prob.p pHiWs pBetaWs 1).beta 0 j))
+  · exact hPerS 0 (by simp [decodePool, TopMPool.len]) β' hβ' hs
+  · have hnot : ∀ a < (decodePool D.prob.p pHiWs pBetaWs 1).len,
+        ¬ suppEqR β' (fun j => ofRat (R := R)
+          ((decodePool D.prob.p pHiWs pBetaWs 1).beta a j)) := fun a ha => by
+      simp only [decodePool, TopMPool.len, List.length_map, List.length_range] at ha
+      have ha0 : a = 0 := Nat.lt_one_iff.mp ha
+      subst ha0; exact hs
+    have h2 := hDom β' hβ' hnot
+    exact ⟨h2.2.2.1, h2.2.2.2⟩
+
 #assert_std3 bwenPwqL0CheckerUnit
 #assert_std3 bwenPwqL0CheckerInterpReal
 #assert_std3 bwenPwqL0Checker_callSpec
@@ -507,5 +740,9 @@ public theorem pwq_l0_checker_min_effect_rashomon_sound (workLen outLen : Nat)
 #assert_std3 pwq_l0_checker_rashomon_sound
 #assert_std3 pwq_l0_checker_global_opt_sound
 #assert_std3 pwq_l0_checker_min_effect_rashomon_sound
+#assert_std3 PwqCheckerArchPost
+#assert_std3 bwenPwqL0CheckerPost_to_arch
+#assert_std3 pwq_l0_checker_rashomon_archimedean_of_post
+#assert_std3 pwq_l0_checker_global_opt_archimedean_of_post
 
 end LeanQbe.T.Examples.NumOpt

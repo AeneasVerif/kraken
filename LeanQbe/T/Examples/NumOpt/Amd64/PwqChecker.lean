@@ -28,9 +28,17 @@ Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`:
   (`M = 1`, including `lam0 = 0` pure BSS and `PWQ_OBBT`).
 - `bwenPwqL0CheckerX64_min_effect_rashomon_sound`: closed x86-64 min-effect non-degenerate
   Rashomon optimality (`|β_j| ≥ δ_min`, pairwise separation `‖β_a - β_b‖_∞ ≥ δ_min`).
+- `bwenPwqL0CheckerX64_spec_rashomon_archimedean`: closed x86-64 `CodeImage.Spec byteSem` under
+  `PwqCheckerArchPost` over **EVERY `[ArchimedeanField R]`** (ZERO `hlo`/`hhi`/`hcurv`).
+- `bwenPwqL0CheckerX64_wp_rashomon_archimedean`: unfolded `Eventually (byteStep1 ...)` Best-`M`
+  Rashomon global optimality over **EVERY `[ArchimedeanField R]`** (`<= std3`).
+- `bwenPwqL0CheckerX64_wp_global_opt_archimedean`: unfolded `Eventually (byteStep1 ...)` `M = 1`
+  global optimality over **EVERY `[ArchimedeanField R]`** (`<= std3`).
 -/
 
 set_option autoImplicit false
+
+universe u
 
 namespace LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker
 
@@ -43,6 +51,7 @@ open LeanQbe.T.Examples.NumOpt.Spec
 open LeanQbe.T.Examples.NumOpt.Proofs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0.PwqChecker.Specs
+open LeanQbe.T.Examples.NumOpt.Proofs.L0.PwqChecker.ArchimedeanLift
 open LeanQbe.T.Examples.GrindCheckers.Common
 
 public theorem bwenPwqL0CheckerImg_ok :
@@ -240,11 +249,196 @@ public theorem bwenPwqL0CheckerX64_min_effect_rashomon_sound (workLen outLen : N
     (bwenPwqL0CheckerReal.returns (P := bwenPwqL0CheckerProc workLen outLen hout)
       List.mem_cons_self hdom hret) hrc
 
+/-- **Closed x86-64 Universal `CodeImage.Spec byteSem` (`PwqCheckerArchPost`, `<= std3`):**
+Lifts `bwenPwqL0CheckerImg` directly to universal `[ArchimedeanField R]` Best-`M` Rashomon
+optimality over `PwqProbData` with ZERO `hlo`/`hhi`/`hcurv` restrictions. -/
+public theorem bwenPwqL0CheckerX64_spec_rashomon_archimedean (workLen outLen : Nat)
+    (hout : outLen ≤ workLen := by omega) :
+    bwenPwqL0CheckerImg.Spec byteSem (bwenPwqL0CheckerDom workLen outLen)
+      "bwen_pwq_l0_check_bytes"
+      (bwenPwqL0CheckerAbi workLen outLen) (PwqCheckerArchPost.{u} outLen) :=
+  CodeImage.Spec.mono (fun _ _ _ hp => bwenPwqL0CheckerPost_to_arch.{u} hp)
+    (bwenPwqL0CheckerX64_spec workLen outLen hout)
+
+/-- **Unfolded Machine-Level Omnisemantic `Wp` (`Eventually (byteStep1 bwenPwqL0CheckerImg)`):**
+For EVERY SysV-conforming initial x86-64 machine state `s` and EVERY execution trace of the linked
+36-function x86-64 bytes `bwenPwqL0CheckerImg` at `"bwen_pwq_l0_check_bytes"`, execution halts
+cleanly at `st.pc = ra`, restores callee-saved registers & `rsp`, returns `rax ∈ {0, 1}`, and
+whenever `rax = 1`, the output bytes certify Best-`M` Rashomon global optimality directly on
+`PwqProbData` over **EVERY `[ArchimedeanField R]`** (arbitrary `Option Rat` boxes including
+`[0, +∞)^p`, ZERO `hlo`/`hhi`/`hcurv` restrictions, `<= std3`)! -/
+public theorem bwenPwqL0CheckerX64_wp_rashomon_archimedean (workLen outLen : Nat)
+    (hout : outLen ≤ workLen := by omega)
+    {ins : Array (List UInt8)} (hi : 1 < ins.size)
+    {pws cws : List (BitVec 64)} {D : PwqProbData} {poolM : Nat}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodePwqProbWords pws = some D)
+    (hcBytes : bytes64 cws = ins[1])
+    (hpoolM : poolM = pwq1PoolM (cws.getD 3 0#64))
+    (houtFit : pwq1OutHdrBytes + 8 * poolM + 8 * (poolM * D.prob.p) ≤ outLen)
+    (hdom : bwenPwqL0CheckerDom workLen outLen ins = true)
+    (baseAddr : Int64)
+    (hfit : baseAddr.toUInt64.toNat + bwenPwqL0CheckerImg.text.size < 2 ^ 64)
+    (off : Nat)
+    (hent : bwenPwqL0CheckerImg.entry? "bwen_pwq_l0_check_bytes" = some off)
+    (hoff : off < bwenPwqL0CheckerImg.text.size)
+    (inBufs scrBufs : List (BitVec 64 × List UInt8))
+    (s : MachineData) (ra : Int64) (Rframe : Mem 64 → Prop)
+    (hconf : X64ConformingCall bwenPwqL0CheckerImg baseAddr
+      (bwenPwqL0CheckerAbi workLen outLen) ins inBufs scrBufs s ra maxNativeStack Rframe) :
+    Eventually (byteStep1 bwenPwqL0CheckerImg baseAddr)
+      (fun st =>
+        st.pc = ra ∧
+        x64Machine.abi.calleeSavedOk s st.data ∧
+        x64Machine.abi.spRestored s st.data ∧
+        (st.data.regs.get64 .rax = 0#64 ∨ st.data.regs.get64 .rax = 1#64) ∧
+        (st.data.regs.get64 .rax = 1#64 →
+          ∃ (outBs : List UInt8) (ows pHiWs pBetaWs : List (BitVec 64))
+            (tolBit flagsBit kBit dminBit nCompsBit nEventsBit : BitVec 64)
+            (poolLen : Nat),
+            let P := D.prob
+            let ch := D.ch
+            ArenaReadsOuts st.data.dmem scrBufs
+              (bwenPwqL0CheckerAbi workLen outLen).outs #[outBs] ∧
+            bytes64 ows = outBs.take pwq1OutHdrBytes ∧
+            bytes64 pHiWs = (outBs.drop pwq1OutHdrBytes).take (8 * poolM) ∧
+            bytes64 pBetaWs =
+              (outBs.drop (pwq1OutHdrBytes + 8 * poolM)).take (8 * (poolM * P.p)) ∧
+            cws.getD 2 0#64 = tolBit ∧ cws.getD 3 0#64 = flagsBit ∧
+            cws.getD 4 0#64 = kBit ∧ cws.getD 5 0#64 = dminBit ∧
+            cws.getD 6 0#64 = nCompsBit ∧ cws.getD 7 0#64 = nEventsBit ∧
+            1 ≤ poolLen ∧ poolLen ≤ poolM ∧
+            let lam0 : RVec P.p := fun j => f64ValRat (cws.getD (pwc1HdrWords + j.val) 0#64)
+            let compId : Fin P.p → Nat := fun j =>
+              if pwq1HasCompDist flagsBit then
+                (cws.getD (pwc1HdrWords + P.p + j.val) 0#64).toNat
+              else 0
+            let pool := decodePool P.p pHiWs pBetaWs poolLen
+            PwqValidProb P ch lam0 flagsBit nCompsBit.toNat compId ∧
+            ∀ {R : Type u} [ArchimedeanField R],
+              (∀ a : Nat, a < pool.len →
+                PwqFeasR (R := R) P flagsBit kBit.toNat (f64ValRat dminBit) compId
+                  (fun j => ofRat (pool.beta a j)) ∧
+                pwqL0ObjR P ch lam0 (fun j => ofRat (R := R) (pool.beta a j)) ≤
+                  ofRat (pool.pHi a)) ∧
+              (∀ β' : Fin P.p → R,
+                PwqFeasR P flagsBit kBit.toNat (f64ValRat dminBit) compId β' →
+                (∀ a : Nat, a < pool.len →
+                  ¬ suppEqR β' (fun j => ofRat (pool.beta a j))) →
+                pool.len = poolM ∧ 0 < poolM ∧
+                  ofRat (R := R) (pool.pHi (poolM - 1)) - pwqL0ObjR P ch lam0 β' ≤
+                    ofRat (f64ValRat tolBit) ∧
+                  pwqL0ObjR P ch lam0 (fun j => ofRat (pool.beta (poolM - 1) j)) -
+                    pwqL0ObjR P ch lam0 β' ≤ ofRat (f64ValRat tolBit)) ∧
+              (∀ a : Nat, a < pool.len →
+                ∀ β' : Fin P.p → R,
+                  PwqFeasR P flagsBit kBit.toNat (f64ValRat dminBit) compId β' →
+                  suppEqR β' (fun j => ofRat (pool.beta a j)) →
+                  ofRat (R := R) (pool.pHi a) - pwqL0ObjR P ch lam0 β' ≤
+                    ofRat (f64ValRat tolBit) ∧
+                  pwqL0ObjR P ch lam0 (fun j => ofRat (pool.beta a j)) -
+                    pwqL0ObjR P ch lam0 β' ≤ ofRat (f64ValRat tolBit))))
+      ⟨s, baseAddr + Int64.ofNat off⟩ := by
+  have hspec := bwenPwqL0CheckerX64_spec workLen outLen hout
+  rcases hspec.2.2 with ⟨_, bound, hle, hM, _, hcall⟩
+  obtain ⟨R', hconfB⟩ := hconf.shrink_bound hle hM
+  have hev := hcall baseAddr hfit off hent hoff ins hdom inBufs scrBufs s ra R' hconfB
+  exact eventually_weaken _ _ _ _
+    (fun st ⟨hpc, hcal, hsp, ⟨outs, houts, hq⟩, _⟩ =>
+      ⟨hpc, hcal, hsp, hq.1, fun hrc => by
+        obtain ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
+          poolLen, hO, hows, hpHi, hpBeta, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
+          hpl1, hplM, hVal, hArch⟩ :=
+          pwq_l0_checker_rashomon_archimedean_of_post.{u} outLen hi hpBytes hdecP hcBytes
+            hpoolM houtFit hq hrc
+        dsimp only at hO; rw [hO] at houts
+        exact ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
+          poolLen, houts, hows, hpHi, hpBeta, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
+          hpl1, hplM, hVal, hArch⟩⟩)
+    hev
+
+/-- **Unfolded Machine-Level Omnisemantic `Wp` (`Eventually (byteStep1 bwenPwqL0CheckerImg)`):**
+`M = 1` Global Optimality directly on `PwqProbData` over **EVERY `[ArchimedeanField R]`**
+(arbitrary `Option Rat` boxes including `[0, +∞)^p`, ZERO `hlo`/`hhi`/`hcurv`, `<= std3`)! -/
+public theorem bwenPwqL0CheckerX64_wp_global_opt_archimedean (workLen outLen : Nat)
+    (hout : outLen ≤ workLen := by omega)
+    {ins : Array (List UInt8)} (hi : 1 < ins.size)
+    {pws cws : List (BitVec 64)} {D : PwqProbData}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodePwqProbWords pws = some D)
+    (hcBytes : bytes64 cws = ins[1])
+    (hpoolM1 : pwq1PoolM (cws.getD 3 0#64) = 1)
+    (houtFit : pwq1OutHdrBytes + 8 + 8 * D.prob.p ≤ outLen)
+    (hdom : bwenPwqL0CheckerDom workLen outLen ins = true)
+    (baseAddr : Int64)
+    (hfit : baseAddr.toUInt64.toNat + bwenPwqL0CheckerImg.text.size < 2 ^ 64)
+    (off : Nat)
+    (hent : bwenPwqL0CheckerImg.entry? "bwen_pwq_l0_check_bytes" = some off)
+    (hoff : off < bwenPwqL0CheckerImg.text.size)
+    (inBufs scrBufs : List (BitVec 64 × List UInt8))
+    (s : MachineData) (ra : Int64) (Rframe : Mem 64 → Prop)
+    (hconf : X64ConformingCall bwenPwqL0CheckerImg baseAddr
+      (bwenPwqL0CheckerAbi workLen outLen) ins inBufs scrBufs s ra maxNativeStack Rframe) :
+    Eventually (byteStep1 bwenPwqL0CheckerImg baseAddr)
+      (fun st =>
+        st.pc = ra ∧
+        x64Machine.abi.calleeSavedOk s st.data ∧
+        x64Machine.abi.spRestored s st.data ∧
+        (st.data.regs.get64 .rax = 0#64 ∨ st.data.regs.get64 .rax = 1#64) ∧
+        (st.data.regs.get64 .rax = 1#64 →
+          ∃ (outBs : List UInt8) (ows pHiWs pBetaWs : List (BitVec 64))
+            (tolBit flagsBit kBit dminBit nCompsBit nEventsBit : BitVec 64),
+            let P := D.prob
+            let ch := D.ch
+            ArenaReadsOuts st.data.dmem scrBufs
+              (bwenPwqL0CheckerAbi workLen outLen).outs #[outBs] ∧
+            bytes64 ows = outBs.take pwq1OutHdrBytes ∧
+            bytes64 pHiWs = (outBs.drop pwq1OutHdrBytes).take 8 ∧
+            bytes64 pBetaWs = (outBs.drop (pwq1OutHdrBytes + 8)).take (8 * P.p) ∧
+            cws.getD 2 0#64 = tolBit ∧ cws.getD 3 0#64 = flagsBit ∧
+            cws.getD 4 0#64 = kBit ∧ cws.getD 5 0#64 = dminBit ∧
+            cws.getD 6 0#64 = nCompsBit ∧ cws.getD 7 0#64 = nEventsBit ∧
+            let lam0 : RVec P.p := fun j => f64ValRat (cws.getD (pwc1HdrWords + j.val) 0#64)
+            let compId : Fin P.p → Nat := fun j =>
+              if pwq1HasCompDist flagsBit then
+                (cws.getD (pwc1HdrWords + P.p + j.val) 0#64).toNat
+              else 0
+            let pool := decodePool P.p pHiWs pBetaWs 1
+            PwqValidProb P ch lam0 flagsBit nCompsBit.toNat compId ∧
+            ∀ {R : Type u} [ArchimedeanField R],
+              PwqFeasR (R := R) P flagsBit kBit.toNat (f64ValRat dminBit) compId
+                (fun j => ofRat (pool.beta 0 j)) ∧
+              pwqL0ObjR P ch lam0 (fun j => ofRat (R := R) (pool.beta 0 j)) ≤
+                ofRat (pool.pHi 0) ∧
+              ∀ β' : Fin P.p → R,
+                PwqFeasR P flagsBit kBit.toNat (f64ValRat dminBit) compId β' →
+                ofRat (R := R) (pool.pHi 0) - pwqL0ObjR P ch lam0 β' ≤
+                  ofRat (f64ValRat tolBit) ∧
+                pwqL0ObjR P ch lam0 (fun j => ofRat (pool.beta 0 j)) - pwqL0ObjR P ch lam0 β' ≤
+                  ofRat (f64ValRat tolBit)))
+      ⟨s, baseAddr + Int64.ofNat off⟩ := by
+  have hspec := bwenPwqL0CheckerX64_spec workLen outLen hout
+  rcases hspec.2.2 with ⟨_, bound, hle, hM, _, hcall⟩
+  obtain ⟨R', hconfB⟩ := hconf.shrink_bound hle hM
+  have hev := hcall baseAddr hfit off hent hoff ins hdom inBufs scrBufs s ra R' hconfB
+  exact eventually_weaken _ _ _ _
+    (fun st ⟨hpc, hcal, hsp, ⟨outs, houts, hq⟩, _⟩ =>
+      ⟨hpc, hcal, hsp, hq.1, fun hrc => by
+        obtain ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
+          hO, hows, hpHi, hpBeta, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW, hVal, hArch⟩ :=
+          pwq_l0_checker_global_opt_archimedean_of_post.{u} outLen hi hpBytes hdecP hcBytes
+            hpoolM1 houtFit hq hrc
+        dsimp only at hO; rw [hO] at houts
+        exact ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
+          houts, hows, hpHi, hpBeta, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW, hVal, hArch⟩⟩)
+    hev
+
 #assert_std3 bwenPwqL0CheckerImg_ok
 #assert_std3 bwenPwqL0CheckerReal
 #assert_std3 bwenPwqL0CheckerX64_spec
 #assert_std3 bwenPwqL0CheckerX64_rashomon_sound
 #assert_std3 bwenPwqL0CheckerX64_global_opt_sound
 #assert_std3 bwenPwqL0CheckerX64_min_effect_rashomon_sound
+#assert_std3 bwenPwqL0CheckerX64_spec_rashomon_archimedean
+#assert_std3 bwenPwqL0CheckerX64_wp_rashomon_archimedean
+#assert_std3 bwenPwqL0CheckerX64_wp_global_opt_archimedean
 
 end LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker
