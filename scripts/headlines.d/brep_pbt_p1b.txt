@@ -1,0 +1,29 @@
+# One per line: <module to import> <fully qualified constant>.
+# Stage P1b NEW headlines: Verified Mid-BSP Exact Homogeneous GCD Reduction + Arbitrary-Depth
+# Polyhedral Shell Nesting Tree & Parity-Depth Boolean Inclusion-Exclusion
+# (100% total correctness, <= std3; pre-existing PolyBoolTotal headlines live in brep_cad.txt).
+
+# Stage P1b Mathematical & Total-Correctness Bridge Theorems (PolyBoolTotalNestingMath)
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalNestingMath LeanQbe.T.Examples.BRep.Proofs.pbt_reduce_hom_pt_val_eq
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalNestingMath LeanQbe.T.Examples.BRep.Proofs.pbt_reduce_hom_pt_total_and_exact
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalNestingMath LeanQbe.T.Examples.BRep.Proofs.pbt_nesting_tree_wf_acyclic_and_parity
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalNestingMath LeanQbe.T.Examples.BRep.Proofs.pbt_build_nesting_tree_total_and_sound
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalNestingMath LeanQbe.T.Examples.BRep.Proofs.pbtForestParityMem_eq_deepest_even
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalNestingMath LeanQbe.T.Examples.BRep.Proofs.pbt_nested_tree_parity_eq_set3
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalNestingMath LeanQbe.T.Examples.BRep.Proofs.pbt_nested_tree_bool_set3_eq
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalNestingMath LeanQbe.T.Examples.BRep.Proofs.pbt_nested_tree_bool_total_and_set3_eq
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalNestingMath LeanQbe.T.Examples.BRep.Proofs.pbt_depth4_nested_witness
+
+# Stage P1b NEW Tier-1 FrameCalc WP Theorems (12 new pure-GPR functions)
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalDivWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_divrem_shl1_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalDivWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_divrem_sub_trim_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalDivWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_divrem_core_loop_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalDivWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_bi_divrem_mag_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalDivWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_bi_divexact_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalReduceWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_bi_gcd_u64_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalReduceWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_bi_gcd_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalReduceWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_reduce_hom_pt_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalNestingWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_validate_nesting_input_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalNestingWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_build_nesting_tree_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalNestingWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_eval_forest_parity_wp
+LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalNestingWp LeanQbe.T.Examples.BRep.Proofs.brep_pbt_eval_nested_bool_mask_wp

@@ -65,8 +65,12 @@ public import LeanQbe.T.Examples.BRep.Proofs.NumFieldPrimWp
 public import LeanQbe.T.Examples.BRep.Proofs.NumFieldWp
 public import LeanQbe.T.Examples.BRep.Proofs.PointInFaceWp
 public import LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalCoreWp
+public import LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalDivWp
 public import LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalGeomWp
 public import LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalMath
+public import LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalNestingMath
+public import LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalNestingWp
+public import LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalReduceWp
 public import LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalShWp
 public import LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalSplitWp
 public import LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalWp

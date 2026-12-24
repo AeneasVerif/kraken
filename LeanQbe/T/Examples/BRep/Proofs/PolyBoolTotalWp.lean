@@ -10,6 +10,9 @@ public import LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalMath
 public import LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalCoreWp
 public import LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalGeomWp
 public import LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalShWp
+public import LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalDivWp
+public import LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalReduceWp
+public import LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalNestingWp
 public import LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalSplitWp
 public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Native.ExecConfig
@@ -1773,12 +1776,10 @@ public theorem brep_pbt_filter_poly_in_bsp_wp (Γ : Env)
     pbt_ctxAt_info (fperm% hmEq0 : (PbtCtxAt ctxPtr st verts vCap evalCap ⋆ _) m)
   have hInRo0 := pbtPolyRoAt_lift (fperm% hmEq0 : (_ ⋆ Eq mR) m) hInPolyRoR
   have hEqLift : (Eq mR ⋆ _) m := fperm% hmEq0
-  have hBspL_nodes := loadVal_frame hEqLift lNodes
-  have hBspL_nnodes := loadVal_frame hEqLift lNNodes
-  have hBspL_planes := loadVal_frame hEqLift lPlanes
-  have hBspL_nplanes := loadVal_frame hEqLift lNPlanes
-  have hBspL_work := loadVal_frame hEqLift lWork
-  have hBspL_wcap := loadVal_frame hEqLift lWCap
+  have ⟨hBspL_nodes, hBspL_nnodes, hBspL_planes, hBspL_nplanes, hBspL_work, hBspL_wcap⟩ :=
+    (⟨loadVal_frame hEqLift lNodes, loadVal_frame hEqLift lNNodes, loadVal_frame hEqLift lPlanes,
+      loadVal_frame hEqLift lNPlanes, loadVal_frame hEqLift lWork,
+      loadVal_frame hEqLift lWCap⟩ : _ ∧ _ ∧ _ ∧ _ ∧ _ ∧ _)
   have hBLd0 := pbtPolyBufAt_loads (fperm% hmEq0 : (PbtPolyBufAt outBufPtr _ _ _ _ ⋆ _) m)
   have hRet6 : (¬ (opBv.toNat ≤ 2 ∧ inPoly.srcSolid ≤ 1 ∧ PbtBspFlatWf nodes planes ∧
       inPoly.planeId < planes.length ∧
@@ -2332,64 +2333,69 @@ public theorem brep_pbt_plane_dot_sgn_wp (Γ : Env)
 
 
 
-/-- `Γ`-parametric segment certificate closing all `22` pure-GPR fns of `brepPolyBoolTotalMod`. -/
+/-- `Γ`-parametric segment certificate closing all `34` pure-GPR fns of `brepPolyBoolTotalMod`. -/
 public theorem brepPolyBoolTotalSegCert :
     SegCert [] brepPolyBoolTotal_fns brepPolyBoolTotalSpecs := by
   intro Γ _ hOwn
-  have hCmpMag : Γ.Has "brep_pbt_bi_cmp_mag" brepPbtBiCmpMagSpec :=
-    hOwn.has (e := ⟨"brep_pbt_bi_cmp_mag", [i64, i64, i64, i64, i64], [i64],
-      brepPbtBiCmpMagSpec, false⟩) (by simp [brepPolyBoolTotalSpecs]) (by xfree)
-  have hCmp : Γ.Has "brep_pbt_bi_cmp" brepPbtBiCmpSpec :=
-    hOwn.has (e := ⟨"brep_pbt_bi_cmp", [i64, i64, i64], [i64],
-      brepPbtBiCmpSpec, false⟩) (by simp [brepPolyBoolTotalSpecs]) (by xfree)
-  have hMagAdd : Γ.Has "brep_pbt_mag_add" brepPbtMagAddSpec :=
-    hOwn.has (e := ⟨"brep_pbt_mag_add", [i64, i64, i64, i64, i64], [i64],
-      brepPbtMagAddSpec, false⟩) (by simp [brepPolyBoolTotalSpecs]) (by xfree)
-  have hMagSub : Γ.Has "brep_pbt_mag_sub" brepPbtMagSubSpec :=
-    hOwn.has (e := ⟨"brep_pbt_mag_sub", [i64, i64, i64, i64, i64], [i64],
-      brepPbtMagSubSpec, false⟩) (by simp [brepPolyBoolTotalSpecs]) (by xfree)
-  have hAddSub : Γ.Has "brep_pbt_bi_add_sub" brepPbtBiAddSubSpec :=
-    hOwn.has (e := ⟨"brep_pbt_bi_add_sub", [i64, i64, i64, i64, i64], [i64],
-      brepPbtBiAddSubSpec, false⟩) (by simp [brepPolyBoolTotalSpecs]) (by xfree)
-  have hMul : Γ.Has "brep_pbt_bi_mul" brepPbtBiMulSpec :=
-    hOwn.has (e := ⟨"brep_pbt_bi_mul", [i64, i64, i64, i64], [i64],
-      brepPbtBiMulSpec, false⟩) (by simp [brepPolyBoolTotalSpecs]) (by xfree)
-  have hEval : Γ.Has "brep_pbt_eval_plane_hom" brepPbtEvalPlaneHomSpec :=
-    hOwn.has (e := ⟨"brep_pbt_eval_plane_hom", [i64, i64, i64, i64], [i64],
-      brepPbtEvalPlaneHomSpec, false⟩) (by simp [brepPolyBoolTotalSpecs]) (by xfree)
-  have hDot : Γ.Has "brep_pbt_plane_dot_sgn" brepPbtPlaneDotSgnSpec :=
-    hOwn.has (e := ⟨"brep_pbt_plane_dot_sgn", [i64, i64, i64], [i64],
-      brepPbtPlaneDotSgnSpec, false⟩) (by simp [brepPolyBoolTotalSpecs]) (by xfree)
-  have hEq : Γ.Has "brep_pbt_hom_pt_eq" brepPbtHomPtEqSpec :=
-    hOwn.has (e := ⟨"brep_pbt_hom_pt_eq", [i64, i64, i64], [i64],
-      brepPbtHomPtEqSpec, false⟩) (by simp [brepPolyBoolTotalSpecs]) (by xfree)
-  have hIsect : Γ.Has "brep_pbt_hom_edge_isect" brepPbtHomEdgeIsectSpec :=
-    hOwn.has (e := ⟨"brep_pbt_hom_edge_isect", [i64, i64, i64, i64, i64, i64], [i64],
-      brepPbtHomEdgeIsectSpec, false⟩) (by simp [brepPolyBoolTotalSpecs]) (by xfree)
-  have hCopy : Γ.Has "brep_pbt_copy_pt" brepPbtCopyPtSpec :=
-    hOwn.has (e := ⟨"brep_pbt_copy_pt", [i64, i64], [i64],
-      brepPbtCopyPtSpec, false⟩) (by simp [brepPolyBoolTotalSpecs]) (by xfree)
-  have hSide : Γ.Has "brep_pbt_sh_emit_side" brepPbtShEmitSideSpec :=
-    hOwn.has (e := ⟨"brep_pbt_sh_emit_side", [i64, i64, i64, i64], [i64],
-      brepPbtShEmitSideSpec, false⟩) (by simp [brepPolyBoolTotalSpecs]) (by xfree)
-  have hSplit : Γ.Has "brep_pbt_sh_split_poly_hom" brepPbtShSplitPolyHomSpec :=
-    hOwn.has (e := ⟨"brep_pbt_sh_split_poly_hom", [i64, i64, i64, i64, i64], [i64],
-      brepPbtShSplitPolyHomSpec, false⟩) (by simp [brepPolyBoolTotalSpecs]) (by xfree)
-  have hCheck : Γ.Has "brep_pbt_check_bsp_wf" brepPbtCheckBspWfSpec :=
-    hOwn.has (e := ⟨"brep_pbt_check_bsp_wf", [i64, i64, i64, i64], [i64],
-      brepPbtCheckBspWfSpec, false⟩) (by simp [brepPolyBoolTotalSpecs]) (by xfree)
-  have hLeaf : Γ.Has "brep_pbt_filter_leaf_step" brepPbtFilterLeafStepSpec :=
-    hOwn.has (e := ⟨"brep_pbt_filter_leaf_step", [i64, i64, i64, i64, i64], [i64],
-      brepPbtFilterLeafStepSpec, false⟩) (by simp [brepPolyBoolTotalSpecs]) (by xfree)
-  have hP2W : Γ.Has "brep_pbt_poly_to_work" brepPbtPolyToWorkSpec :=
-    hOwn.has (e := ⟨"brep_pbt_poly_to_work", [i64, i64, i64, i64], [i64],
-      brepPbtPolyToWorkSpec, false⟩) (by simp [brepPolyBoolTotalSpecs]) (by xfree)
-  have hNode : Γ.Has "brep_pbt_filter_node_step" brepPbtFilterNodeStepSpec :=
-    hOwn.has (e := ⟨"brep_pbt_filter_node_step", [i64, i64, i64, i64], [i64],
-      brepPbtFilterNodeStepSpec, false⟩) (by simp [brepPolyBoolTotalSpecs]) (by xfree)
-  have hDih : Γ.Has "brep_pbt_dihedral_lt" brepPbtDihedralLtSpec :=
-    hOwn.has (e := ⟨"brep_pbt_dihedral_lt", [i64, i64, i64], [i64],
-      brepPbtDihedralLtSpec, false⟩) (by simp [brepPolyBoolTotalSpecs]) (by xfree)
+  have mkHas : ∀ {as rs : List Ty} (nm : Sym) (S : Spec as rs),
+      (⟨nm, as, rs, S, false⟩ : SpecEntry) ∈ brepPolyBoolTotalSpecs → S.XFree → Γ.Has nm S :=
+    fun _ _ hmem hxf => hOwn.has hmem hxf
+  have hCmpMag := mkHas "brep_pbt_bi_cmp_mag" brepPbtBiCmpMagSpec (by simp [brepPolyBoolTotalSpecs])
+    (by xfree)
+  have hCmp := mkHas "brep_pbt_bi_cmp" brepPbtBiCmpSpec (by simp [brepPolyBoolTotalSpecs])
+    (by xfree)
+  have hMagAdd := mkHas "brep_pbt_mag_add" brepPbtMagAddSpec (by simp [brepPolyBoolTotalSpecs])
+    (by xfree)
+  have hMagSub := mkHas "brep_pbt_mag_sub" brepPbtMagSubSpec (by simp [brepPolyBoolTotalSpecs])
+    (by xfree)
+  have hAddSub := mkHas "brep_pbt_bi_add_sub" brepPbtBiAddSubSpec (by simp [brepPolyBoolTotalSpecs])
+    (by xfree)
+  have hMul := mkHas "brep_pbt_bi_mul" brepPbtBiMulSpec (by simp [brepPolyBoolTotalSpecs])
+    (by xfree)
+  have hEval := mkHas "brep_pbt_eval_plane_hom" brepPbtEvalPlaneHomSpec
+    (by simp [brepPolyBoolTotalSpecs]) (by xfree)
+  have hDot := mkHas "brep_pbt_plane_dot_sgn" brepPbtPlaneDotSgnSpec
+    (by simp [brepPolyBoolTotalSpecs]) (by xfree)
+  have hEq := mkHas "brep_pbt_hom_pt_eq" brepPbtHomPtEqSpec (by simp [brepPolyBoolTotalSpecs])
+    (by xfree)
+  have hIsect := mkHas "brep_pbt_hom_edge_isect" brepPbtHomEdgeIsectSpec
+    (by simp [brepPolyBoolTotalSpecs]) (by xfree)
+  have hGcd64 := mkHas "brep_pbt_bi_gcd_u64" brepPbtBiGcdU64Spec (by simp [brepPolyBoolTotalSpecs])
+    (by xfree)
+  have hShl1 := mkHas "brep_pbt_divrem_shl1" brepPbtDivremShl1Spec
+    (by simp [brepPolyBoolTotalSpecs]) (by xfree)
+  have hSubT := mkHas "brep_pbt_divrem_sub_trim" brepPbtDivremSubTrimSpec
+    (by simp [brepPolyBoolTotalSpecs]) (by xfree)
+  have hCore := mkHas "brep_pbt_divrem_core_loop" brepPbtDivremCoreLoopSpec
+    (by simp [brepPolyBoolTotalSpecs]) (by xfree)
+  have hDivR := mkHas "brep_pbt_bi_divrem_mag" brepPbtBiDivremMagSpec
+    (by simp [brepPolyBoolTotalSpecs]) (by xfree)
+  have hDivE := mkHas "brep_pbt_bi_divexact" brepPbtBiDivexactSpec
+    (by simp [brepPolyBoolTotalSpecs]) (by xfree)
+  have hGcd := mkHas "brep_pbt_bi_gcd" brepPbtBiGcdSpec (by simp [brepPolyBoolTotalSpecs])
+    (by xfree)
+  have hRed := mkHas "brep_pbt_reduce_hom_pt" brepPbtReduceHomPtSpec
+    (by simp [brepPolyBoolTotalSpecs]) (by xfree)
+  have hCopy := mkHas "brep_pbt_copy_pt" brepPbtCopyPtSpec (by simp [brepPolyBoolTotalSpecs])
+    (by xfree)
+  have hSide := mkHas "brep_pbt_sh_emit_side" brepPbtShEmitSideSpec
+    (by simp [brepPolyBoolTotalSpecs]) (by xfree)
+  have hSplit := mkHas "brep_pbt_sh_split_poly_hom" brepPbtShSplitPolyHomSpec
+    (by simp [brepPolyBoolTotalSpecs]) (by xfree)
+  have hCheck := mkHas "brep_pbt_check_bsp_wf" brepPbtCheckBspWfSpec
+    (by simp [brepPolyBoolTotalSpecs]) (by xfree)
+  have hLeaf := mkHas "brep_pbt_filter_leaf_step" brepPbtFilterLeafStepSpec
+    (by simp [brepPolyBoolTotalSpecs]) (by xfree)
+  have hP2W := mkHas "brep_pbt_poly_to_work" brepPbtPolyToWorkSpec
+    (by simp [brepPolyBoolTotalSpecs]) (by xfree)
+  have hNode := mkHas "brep_pbt_filter_node_step" brepPbtFilterNodeStepSpec
+    (by simp [brepPolyBoolTotalSpecs]) (by xfree)
+  have hDih := mkHas "brep_pbt_dihedral_lt" brepPbtDihedralLtSpec (by simp [brepPolyBoolTotalSpecs])
+    (by xfree)
+  have hValN := mkHas "brep_pbt_validate_nesting_input" brepPbtValidateNestingInputSpec
+    (by simp [brepPolyBoolTotalSpecs]) (by xfree)
+  have hParF := mkHas "brep_pbt_eval_forest_parity" brepPbtEvalForestParitySpec
+    (by simp [brepPolyBoolTotalSpecs]) (by xfree)
   simp only [TableImpl, brepPolyBoolTotal_fns, brepPolyBoolTotalSpecs]
   exact ⟨
     ⟨⟨rfl, rfl, rfl⟩, brep_pbt_bi_cmp_mag_wp Γ⟩,
@@ -2402,8 +2408,16 @@ public theorem brepPolyBoolTotalSegCert :
     ⟨⟨rfl, rfl, rfl⟩, brep_pbt_plane_dot_sgn_wp Γ hAddSub hMul⟩,
     ⟨⟨rfl, rfl, rfl⟩, brep_pbt_hom_pt_eq_wp Γ hCmp hMul⟩,
     ⟨⟨rfl, rfl, rfl⟩, brep_pbt_hom_edge_isect_wp Γ hAddSub hMul⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_pbt_bi_gcd_u64_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_pbt_divrem_shl1_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_pbt_divrem_sub_trim_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_pbt_divrem_core_loop_wp Γ hCmpMag hShl1 hSubT⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_pbt_bi_divrem_mag_wp Γ hCmpMag hCore⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_pbt_bi_divexact_wp Γ hDivR⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_pbt_bi_gcd_wp Γ hGcd64 hDivR⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_pbt_reduce_hom_pt_wp Γ hGcd hDivE⟩,
     ⟨⟨rfl, rfl, rfl⟩, brep_pbt_copy_pt_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, brep_pbt_sh_emit_side_wp Γ hCopy hIsect⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_pbt_sh_emit_side_wp Γ hCopy hIsect hRed⟩,
     ⟨⟨rfl, rfl, rfl⟩, brep_pbt_sh_split_poly_hom_wp Γ hEval hSide⟩,
     ⟨⟨rfl, rfl, rfl⟩, brep_pbt_check_bsp_wf_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, brep_pbt_filter_leaf_step_wp Γ⟩,
@@ -2414,6 +2428,10 @@ public theorem brepPolyBoolTotalSegCert :
     ⟨⟨rfl, rfl, rfl⟩, brep_pbt_dihedral_lt_wp Γ hCmp hMul⟩,
     ⟨⟨rfl, rfl, rfl⟩, brep_pbt_pair_pinch_edge_wp Γ hDih⟩,
     ⟨⟨rfl, rfl, rfl⟩, brep_pbt_extract_cellular_shells_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_pbt_validate_nesting_input_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_pbt_build_nesting_tree_wp Γ hValN⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_pbt_eval_forest_parity_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_pbt_eval_nested_bool_mask_wp Γ hParF⟩,
     trivial⟩
 
 public theorem brepPolyBoolTotalMod_checkAcyclic : brepPolyBoolTotalMod.checkAcyclic = true := by
@@ -2424,11 +2442,15 @@ public theorem brepPolyBoolTotal_allFns_wf : AllFns Fn.Wf brepPolyBoolTotalMod.f
   exact ⟨brep_pbt_bi_cmp_mag_wf, brep_pbt_bi_cmp_wf, brep_pbt_mag_add_wf, brep_pbt_mag_sub_wf,
     brep_pbt_bi_add_sub_wf, brep_pbt_bi_mul_wf, brep_pbt_eval_plane_hom_wf,
     brep_pbt_plane_dot_sgn_wf, brep_pbt_hom_pt_eq_wf, brep_pbt_hom_edge_isect_wf,
-    brep_pbt_copy_pt_wf, brep_pbt_sh_emit_side_wf, brep_pbt_sh_split_poly_hom_wf,
-    brep_pbt_check_bsp_wf_wf, brep_pbt_filter_leaf_step_wf, brep_pbt_poly_to_work_wf,
-    brep_pbt_filter_node_step_wf,
-    brep_pbt_filter_poly_in_bsp_wf, brep_pbt_cancel_coplanar_seams_wf, brep_pbt_dihedral_lt_wf,
-    brep_pbt_pair_pinch_edge_wf, brep_pbt_extract_cellular_shells_wf, trivial⟩
+    brep_pbt_bi_gcd_u64_wf, brep_pbt_divrem_shl1_wf, brep_pbt_divrem_sub_trim_wf,
+    brep_pbt_divrem_core_loop_wf, brep_pbt_bi_divrem_mag_wf, brep_pbt_bi_divexact_wf,
+    brep_pbt_bi_gcd_wf, brep_pbt_reduce_hom_pt_wf, brep_pbt_copy_pt_wf, brep_pbt_sh_emit_side_wf,
+    brep_pbt_sh_split_poly_hom_wf, brep_pbt_check_bsp_wf_wf, brep_pbt_filter_leaf_step_wf,
+    brep_pbt_poly_to_work_wf, brep_pbt_filter_node_step_wf, brep_pbt_filter_poly_in_bsp_wf,
+    brep_pbt_cancel_coplanar_seams_wf, brep_pbt_dihedral_lt_wf, brep_pbt_pair_pinch_edge_wf,
+    brep_pbt_extract_cellular_shells_wf, brep_pbt_validate_nesting_input_wf,
+    brep_pbt_build_nesting_tree_wf, brep_pbt_eval_forest_parity_wf,
+    brep_pbt_eval_nested_bool_mask_wf, trivial⟩
 
 public theorem brepPolyBoolTotalSpecs_sigs :
     brepPolyBoolTotalSpecs.map SpecEntry.sig = brepPolyBoolTotalMod.fns.map Fn.sig := by

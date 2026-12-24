@@ -314,12 +314,12 @@ private theorem pbt_sh_emit_step {isNeg : Bool} {st0 st1 st2 : PbtArenaState}
             (pl.toHomPlane3 st0.limbs) ∧
            evalHomPlaneInt ((verts[inPoly.vStart + j]'(by omega)).toHomPt3 st0.limbs)
             (pl.toHomPlane3 st0.limbs) < 0))
-      then [homEdgeIsect ((verts[inPoly.vStart + i]'(by omega)).toHomPt3 st0.limbs)
+      then [pbtReduceHomPt (homEdgeIsect ((verts[inPoly.vStart + i]'(by omega)).toHomPt3 st0.limbs)
               ((verts[inPoly.vStart + j]'(by omega)).toHomPt3 st0.limbs)
               (evalHomPlaneInt ((verts[inPoly.vStart + i]'(by omega)).toHomPt3 st0.limbs)
                 (pl.toHomPlane3 st0.limbs))
               (evalHomPlaneInt ((verts[inPoly.vStart + j]'(by omega)).toHomPt3 st0.limbs)
-                (pl.toHomPlane3 st0.limbs))]
+                (pl.toHomPlane3 st0.limbs)))]
       else []) :
     PbtShEmitCore isNeg st0 verts inPoly pl evals vCap pref (i + 1)
       (verts.length + pref.length + (extra ++ e0 ++ e1).length) st2 (extra ++ e0 ++ e1) := by
@@ -504,6 +504,70 @@ private theorem pbt_sh_isect_call {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : X
       exact hCap st' m' hWf' hExt' (by
         unfold PbtShSideHeap; rw [hSp]; simp only [PbtHomPtSlots, hNxt]; exact fperm% hm5)
     · exact absurd hVal (hInvIff.mp rfl)
+
+private theorem pbtHomPtAt_to_slot_sep {p : BitVec 64} {pt : PbtHomPtModel}
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : (PbtHomPtAt p pt ⋆ R) m) :
+    (PbtHomPtSlot p ⋆ R) m := by
+  unfold PbtHomPtAt at hm
+  have h0 := pbtNumAt_to_slot_sep (fperm% hm : (PbtNumAt p pt.x ⋆ _) m)
+  have h1 := pbtNumAt_to_slot_sep (fperm% h0 : (PbtNumAt (p + 32#64) pt.y ⋆ _) m)
+  have h2 := pbtNumAt_to_slot_sep (fperm% h1 : (PbtNumAt (p + 64#64) pt.z ⋆ _) m)
+  have h3 := pbtNumAt_to_slot_sep (fperm% h2 : (PbtNumAt (p + 96#64) pt.w ⋆ _) m)
+  unfold PbtHomPtSlot; exact fperm% h3
+
+private theorem pbt_sh_reduce_call {Γ : Env} {rs : List Ty} {Q : Cont rs}
+    {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop}
+    {ctxPtr polyTmpPtr arenaPtr vertsPtr evalPtr curV : BitVec 64}
+    {st : PbtArenaState} {verts extra : List PbtHomPtModel} {res : PbtHomPtModel}
+    {evals : List PbtNumModel} {vCap evalCap pad : Nat} {R : Mem 64 → Prop} {m : Mem 64}
+    {k : Tup Val [i64] → Expr Val Cont rs}
+    (hReduce : Γ.Has "brep_pbt_reduce_hom_pt" brepPbtReduceHomPtSpec)
+    (hCurEq : curV.toNat = verts.length + extra.length) (hCurLt : curV.toNat < vCap)
+    (hResV : PbtHomPtValidInArena st res)
+    (hm : PbtShSideHeap ctxPtr polyTmpPtr arenaPtr vertsPtr evalPtr
+      vCap evalCap pad verts (extra ++ [res]) evals st R m)
+    (hCap : ∀ st' m', st'.Wf → st.Extends st' →
+      PbtShSideHeap ctxPtr polyTmpPtr arenaPtr vertsPtr evalPtr
+        vCap evalCap pad verts extra evals st' R m' →
+      wp Γ Q X (k (5#64, ())) m')
+    (hOk : ∀ st' res2 m', st'.Wf → st.Extends st' →
+      PbtHomPtValidInArena st' res2 →
+      res2.toHomPt3 st'.limbs = pbtReduceHomPt (res.toHomPt3 st.limbs) →
+      PbtShSideHeap ctxPtr polyTmpPtr arenaPtr vertsPtr evalPtr
+        vCap evalCap pad verts (extra ++ [res2]) evals st' R m' →
+      wp Γ Q X (k (1#64, ())) m') :
+    wp Γ Q X (Expr.call (as := [i64, i64]) (bs := [i64])
+      "brep_pbt_reduce_hom_pt"
+      (Arg.var arenaPtr, Arg.var (vertsPtr + curV * (128 : BitVec 64)), ()) k) m := by
+  unfold PbtShSideHeap at hm
+  rw [← List.append_assoc, pbtHomPtArrayAt_snoc, List.length_append] at hm
+  simp only [List.length_append, List.length_singleton] at hm
+  have hDstM : vertsPtr + curV * (128 : BitVec 64) =
+      vertsPtr + BitVec.ofNat 64 (128 * (verts.length + extra.length)) := by
+    rw [bv64_mul128_pbt, hCurEq]
+  apply wp_call_of_spec; apply hReduce; dsimp only [vals, Arg.val, brepPbtReduceHomPtSpec]
+  refine ⟨st, res, _, hResV.1, by rw [hDstM]; exact fperm% hm, ?_⟩
+  intro rc st' m' hrc hWf' hExt' hInvIff _ _ h1 hNe1
+  rcases hrc with rfl | rfl | rfl
+  · obtain ⟨_, _, res2, hRes2V, hRes2Eq, hm1⟩ := h1 rfl
+    rw [hDstM] at hm1
+    exact hOk st' res2 m' hWf' hExt' hRes2V hRes2Eq (by
+      unfold PbtShSideHeap
+      rw [← List.append_assoc, pbtHomPtArrayAt_snoc, List.length_append]
+      simp only [List.length_append, List.length_singleton]
+      exact fperm% hm1)
+  · have hm5 := hNe1 (by decide); rw [hDstM] at hm5
+    have hSlot := pbtHomPtAt_to_slot_sep (fperm% hm5 :
+      (PbtHomPtAt (vertsPtr + BitVec.ofNat 64 (128 * (verts.length + extra.length))) res ⋆ _) m')
+    have hSp : vCap - (verts.length + extra.length) =
+        (vCap - (verts.length + extra.length + 1)) + 1 := by omega
+    have hNxt : vertsPtr + BitVec.ofNat 64 (128 * (verts.length + extra.length)) + 128#64 =
+        vertsPtr + BitVec.ofNat 64 (128 * (verts.length + (extra.length + 1))) := by
+      have := bv64_mul_const_add vertsPtr 128 (verts.length + extra.length)
+      rw [show BitVec.ofNat 64 128 = 128#64 from rfl] at this; simpa [Nat.add_assoc] using this
+    exact hCap st' m' hWf' hExt' (by
+      unfold PbtShSideHeap; rw [hSp]; simp only [PbtHomPtSlots, hNxt]; exact fperm% hSlot)
+  · exact absurd hResV.2 (hInvIff.mp rfl)
 
 private theorem pbt_sh_close_both_ctx {ctxPtr polyTmpPtr arenaPtr vertsPtr evalPtr
     outNegPtr outPosPtr : BitVec 64} {st0 stN stP : PbtArenaState}
@@ -699,9 +763,10 @@ private def PbtShCv2Inv (ctxPtr polyTmpPtr arenaPtr vertsPtr evalPtr : BitVec 64
     e1.map (PbtHomPtModel.toHomPt3 st2.limbs) =
       (if ((pbtShEvalAt st0 verts inPoly pl i < 0 ∧ 0 < pbtShEvalAt st0 verts inPoly pl j) ∨
            (0 < pbtShEvalAt st0 verts inPoly pl i ∧ pbtShEvalAt st0 verts inPoly pl j < 0))
-       then [homEdgeIsect ((verts.getD (inPoly.vStart + i) default).toHomPt3 st0.limbs)
+       then [pbtReduceHomPt (homEdgeIsect
+         ((verts.getD (inPoly.vStart + i) default).toHomPt3 st0.limbs)
                ((verts.getD (inPoly.vStart + j) default).toHomPt3 st0.limbs)
-               (pbtShEvalAt st0 verts inPoly pl i) (pbtShEvalAt st0 verts inPoly pl j)]
+               (pbtShEvalAt st0 verts inPoly pl i) (pbtShEvalAt st0 verts inPoly pl j))]
        else []) ∧
     PbtShSideHeap ctxPtr polyTmpPtr arenaPtr vertsPtr evalPtr
       vCap evalCap pad verts (pref ++ (cur ++ e0 ++ e1)) evals st2 R ml2
@@ -724,9 +789,10 @@ private theorem pbt_sh_step_of_cv2 {isNeg : Bool} {st0 stN st2 : PbtArenaState}
     (hM1 : e1.map (PbtHomPtModel.toHomPt3 st2.limbs) =
       (if ((pbtShEvalAt st0 verts inPoly pl i < 0 ∧ 0 < pbtShEvalAt st0 verts inPoly pl j) ∨
            (0 < pbtShEvalAt st0 verts inPoly pl i ∧ pbtShEvalAt st0 verts inPoly pl j < 0))
-       then [homEdgeIsect ((verts.getD (inPoly.vStart + i) default).toHomPt3 st0.limbs)
+       then [pbtReduceHomPt (homEdgeIsect
+         ((verts.getD (inPoly.vStart + i) default).toHomPt3 st0.limbs)
                ((verts.getD (inPoly.vStart + j) default).toHomPt3 st0.limbs)
-               (pbtShEvalAt st0 verts inPoly pl i) (pbtShEvalAt st0 verts inPoly pl j)]
+               (pbtShEvalAt st0 verts inPoly pl i) (pbtShEvalAt st0 verts inPoly pl j))]
        else [])) :
     PbtShEmitCore isNeg st0 verts inPoly pl evals vCap pref (i + 1)
       (verts.length + pref.length + (cur ++ e0 ++ e1).length) st2 (cur ++ e0 ++ e1) := by
@@ -744,7 +810,8 @@ private theorem pbt_sh_step_of_cv2 {isNeg : Bool} {st0 stN st2 : PbtArenaState}
 
 public theorem brep_pbt_sh_emit_side_wp (Γ : Env)
     (hCopy : Γ.Has "brep_pbt_copy_pt" brepPbtCopyPtSpec)
-    (hIsect : Γ.Has "brep_pbt_hom_edge_isect" brepPbtHomEdgeIsectSpec) :
+    (hIsect : Γ.Has "brep_pbt_hom_edge_isect" brepPbtHomEdgeIsectSpec)
+    (hReduce : Γ.Has "brep_pbt_reduce_hom_pt" brepPbtReduceHomPtSpec) :
     ∀ xs m Q X, brepPbtShEmitSideSpec xs m Q X →
       Func.wp Γ brep_pbt_sh_emit_side.body xs m Q X := by
   dsimp [brep_pbt_sh_emit_side]
@@ -931,21 +998,36 @@ public theorem brep_pbt_sh_emit_side_wp (Γ : Env)
                       fun st2 res m2 hWf2 hE2 hResV hResEq hm2 => by
                         fsimp [pbtWpU]; constructor
                         · intro h; exact absurd rfl h
-                        · intro _; apply hJs (cv1 + 1#64, ()) m2
-                          have hGi : verts.getD (inPoly.vStart + i.toNat) default =
-                            verts[inPoly.vStart + i.toNat]'(by omega) := by
-                            rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega),
-                              Option.getD_some]
-                          have hGj : verts.getD (inPoly.vStart + j.toNat) default =
-                            verts[inPoly.vStart + j.toNat]'(by omega) := by
-                            rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega),
-                              Option.getD_some]
-                          exact ⟨st2, [res], hWf2, hE2, by simp [hCv1Add, hCv1Eq, Nat.add_assoc],
-                            by omega,
-                            fun v hv => by simp at hv; subst hv; exact hResV,
-                            by simp only [List.map_cons, List.map_nil, hStrT, ↓reduceIte, hResEq,
-                                 hViIn.2, hVjIn.2, hEiVal, hEjVal]; rw [hGi, hGj],
-                            by simpa [List.append_assoc] using hm2⟩
+                        · intro _
+                          refine pbt_sh_reduce_call hReduce (by simp [hCv1Eq, Nat.add_assoc]) hCv1Lt
+                            hResV hm2
+                            (fun st3 m3 hWf3 hE3 hm3 => by
+                              fsimp [pbtWpU]; constructor
+                              · intro _; exact hRetCap st3 (extra ++ e0) m3 hWf3
+                                  (pbtArenaExtends_trans hExtSN (pbtArenaExtends_trans hE2 hE3))
+                                  (by simp; omega) (by simpa [List.append_assoc] using hm3)
+                              · intro h; exact absurd h (by decide))
+                            fun st3 res2 m3 hWf3 hE3 hRes2V hRes2Eq hm3 => by
+                              fsimp [pbtWpU]; constructor
+                              · intro h; exact absurd rfl h
+                              · intro _; apply hJs (cv1 + 1#64, ()) m3
+                                have hGi : verts.getD (inPoly.vStart + i.toNat) default =
+                                  verts[inPoly.vStart + i.toNat]'(by omega) := by
+                                  rw [List.getD_eq_getElem?_getD,
+                                    List.getElem?_eq_getElem (by omega),
+                                    Option.getD_some]
+                                have hGj : verts.getD (inPoly.vStart + j.toNat) default =
+                                  verts[inPoly.vStart + j.toNat]'(by omega) := by
+                                  rw [List.getD_eq_getElem?_getD,
+                                    List.getElem?_eq_getElem (by omega),
+                                    Option.getD_some]
+                                exact ⟨st3, [res2], hWf3, pbtArenaExtends_trans hE2 hE3,
+                                  by simp [hCv1Add, hCv1Eq, Nat.add_assoc], by omega,
+                                  fun v hv => by simp at hv; subst hv; exact hRes2V,
+                                  by simp only [List.map_cons, List.map_nil, hStrT, ↓reduceIte,
+                                       hRes2Eq, hResEq, hViIn.2, hVjIn.2, hEiVal, hEjVal]
+                                     rw [hGi, hGj],
+                                  by simpa [List.append_assoc] using hm3⟩
                 · intro hNegEq
                   have hEqN : (evals[i.toNat]'(by omega)).neg = (evals[j.toNat]'(by omega)).neg :=
                     by
