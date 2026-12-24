@@ -1098,6 +1098,72 @@ static bool test_hostile_tampering() {
   return true;
 }
 
+static bool test_emit_consistency_regressions() {
+  std::printf("[Suite 5] Stage-1/Stage-2 emit consistency regressions (P1-5 & P1-6a)...\n");
+  /* R1 (P1-5): All-zero column with rho=0, hi=+Inf, lam1=0 must NEVER yield rc1=1, rc2=0! */
+  {
+    const u64 n = 16, p = 6, K = 2, M = 1;
+    std::vector<f64> X(n * p, 0.0), y(n, 0.0), lo(p, 0.0),
+        hi(p, std::numeric_limits<f64>::infinity()),
+        lp(p, 0.0), ln(p, 0.0), rho(p, 0.0), lam0(p, 0.0);
+    /* Column 0 is identically zero; columns 1..5 are orthonormal nonneg basis vectors */
+    for (u64 j = 1; j < p; ++j) {
+      X[j * n + (j - 1ULL)] = 1.0;
+    }
+    y[0] = 2.0;
+    y[2] = 1.5;
+    auto pbuf = make_prob_buf(n, p, X.data(), y.data(), lo.data(), hi.data(),
+                              lp.data(), ln.data(), rho.data());
+    u64 base_fl = L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_STRONG |
+                  L0_CARD_FAST_FLAG_NO_OBBT_RINS | L0_CARD_FAST_FLAG_NO_KKT_OBBT;
+    auto cfg_emit = make_fast_cfg(1e-5, 20000ULL, base_fl | L0_CARD_FAST_FLAG_EMIT_L0C1,
+                                  K, M, lam0.data(), nullptr, p);
+    auto r_emit = run_e2e(pbuf, cfg_emit, n, p, K, M, y.data(), true);
+    if (r_emit.s1_ok && (!r_emit.avx2_ok || !r_emit.v8_ok)) {
+      std::printf("  FAIL [R1_ZeroCol_rho0_inf]: spurious Stage-1 cert rejected by Stage-2 "
+                  "(avx2=%d err=%llu, v8=%d err=%llu)\n",
+                  (int)r_emit.avx2_ok, (unsigned long long)r_emit.avx2_err,
+                  (int)r_emit.v8_ok, (unsigned long long)r_emit.v8_err);
+      return false;
+    }
+    /* Non-emit mode keeps exact-zero fallback and certifies cleanly */
+    auto cfg_noemit = make_fast_cfg(1e-5, 20000ULL, base_fl, K, M, lam0.data(), nullptr, p);
+    auto r_noemit = run_e2e(pbuf, cfg_noemit, n, p, K, M, y.data(), false);
+    if (!r_noemit.s1_ok) {
+      std::printf("  FAIL [R1_ZeroCol_noemit]: non-emit solve unexpectedly failed\n");
+      return false;
+    }
+    std::printf("  PASS [R1_ZeroCol_rho0_inf]: emit(s1=%d, avx2=%d, v8=%d) noemit(s1=1)\n",
+                (int)r_emit.s1_ok, (int)r_emit.avx2_ok, (int)r_emit.v8_ok);
+  }
+
+  /* R2 (P1-6a): KKT-OBBT fixed-point refreshes dual + r_hi between mode 0 and mode 2 */
+  {
+    ProbData pr = make_nonneg_spectral_prob(
+        "KKT_PostMode0_Refresh", 48, 12, 3, 2, 0.0, false, false, false, 0.0, 0.12, 0.05, 4242ULL);
+    auto pbuf = make_prob_buf(pr.n, pr.p, pr.X.data(), pr.y.data(),
+                              pr.lo.data(), pr.hi.data(),
+                              pr.lp.data(), pr.ln.data(), pr.rho.data());
+    u64 fl = L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_STRONG | L0_CARD_FAST_FLAG_EMIT_L0C1;
+    auto cfg = make_fast_cfg(1e-6, 200000ULL, fl, pr.K, pr.M, pr.lam0.data(), nullptr, pr.p);
+    auto res = run_e2e(pbuf, cfg, pr.n, pr.p, pr.K, pr.M, pr.y.data(), true);
+    if (!res.s1_ok || !res.avx2_ok || !res.v8_ok || !res.obbt.parsed_ok ||
+        res.obbt.mode0_cnt == 0ULL || res.obbt.mode2_cnt == 0ULL) {
+      std::printf("  FAIL [R2_KKT_PostMode0_Refresh]: s1=%d avx2=%d(err=%llu) v8=%d "
+                  "m0=%llu m2=%llu\n",
+                  (int)res.s1_ok, (int)res.avx2_ok, (unsigned long long)res.avx2_err,
+                  (int)res.v8_ok, (unsigned long long)res.obbt.mode0_cnt,
+                  (unsigned long long)res.obbt.mode2_cnt);
+      return false;
+    }
+    std::printf("  PASS [R2_KKT_PostMode0_Refresh]: m0=%llu m2=%llu kkt_cols=%llu avx2=1 v8=1\n",
+                (unsigned long long)res.obbt.mode0_cnt,
+                (unsigned long long)res.obbt.mode2_cnt,
+                (unsigned long long)res.obbt.total_kkt_cols);
+  }
+  return true;
+}
+
 }  // namespace
 
 int main() {
@@ -1105,6 +1171,7 @@ int main() {
   if (!test_flag_off_parity()) return 1;
   if (!test_s1_s2_kkt_bit_exact_and_gain()) return 1;
   if (!test_hostile_tampering()) return 1;
-  std::printf("== test_l0_kkt_obbt: ALL 4 SUITES PASSED ==\n");
+  if (!test_emit_consistency_regressions()) return 1;
+  std::printf("== test_l0_kkt_obbt: ALL 5 SUITES PASSED ==\n");
   return 0;
 }

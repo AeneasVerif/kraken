@@ -842,7 +842,7 @@ inline void solve_small_box_qp(const f64 *H, const f64 *b, u64 m, const f64 *lp,
   f64 L[MAX_WS * MAX_WS];
   if (pure_nnls) {
     bool in_set[MAX_WS]; u32 act[MAX_WS]; f64 sol[MAX_WS], rhs_p[MAX_WS], GP[MAX_WS * MAX_WS];
-    for (u64 i = 0ULL; i < m; ++i) { in_set[i] = true; u[i] = 0.0; }
+    for (u64 i = 0ULL; i < m; ++i) { in_set[i] = true; u[i] = lo[i]; }
     bool ok = true;
     for (u64 it = 0ULL; it < 4ULL * m + 16ULL; ++it) {
       u64 pc = 0ULL;
@@ -988,91 +988,143 @@ struct SolverState {
     if (m > MAX_WS) return iv_pinf();
     const u64 n = prob.n;
     f64 lp[MAX_WS], ln[MAX_WS], lo_b[MAX_WS], hi_b[MAX_WS], L_loc[MAX_WS];
-    bool local_nnls = true;
+    bool can_pos[MAX_WS], can_neg[MAX_WS];
     const f64 dm = (enforce_dmin && cfg.min_effect) ? cfg.delta_min : 0.0;
     for (u64 a = 0ULL; a < m; ++a) {
       const u32 j = supp[a];
+      u_out[a] = 0.0;
       lp[a] = prob.lam_pos[j]; ln[a] = prob.lam_neg[j]; lo_b[a] = prob.lo[j]; hi_b[a] = hi_eff[j];
-      if (dm > 0.0 && lo_b[a] >= 0.0) { lo_b[a] = std::max(lo_b[a], dm); if (lo_b[a] > hi_b[a]) return iv_pinf(); }
       L_loc[a] = col_L[j] + prob.rho[j];
-      if (lp[a] != 0.0 || ln[a] != 0.0 || lo_b[a] < 0.0) local_nnls = false;
-      u_out[a] = iv_clamp(0.0, lo_b[a], hi_b[a]);
-    }
-    auto cd_sweeps = [&](int n_sw, f64 tol_d) -> f64 {
-      f64 md = 0.0;
-      for (int sw = 0; sw < n_sw; ++sw) {
-        md = 0.0;
-        for (u64 a = 0ULL; a < m; ++a) {
-          const u32 j = supp[a]; const f64 *xj = prob.X + (u64)j * n;
-          f64 ga = 0.0;
-          for (u64 i = 0ULL; i < n; ++i) ga += xj[i] * pwq_deriv_f(r_buf[i], prob.w_pos[i], prob.w_neg[i], prob.d_lo[i], prob.d_hi[i]);
-          const f64 ob = u_out[a], nb = prox_box_l1(col_L[j] * ob + ga, L_loc[a], lp[a], ln[a], lo_b[a], hi_b[a]), d = nb - ob;
-          if (d != 0.0) { u_out[a] = nb; for (u64 i = 0ULL; i < n; ++i) r_buf[i] -= d * xj[i]; md = std::max(md, std::fabs(d)); }
-        }
-        if (md < tol_d) break;
+      can_pos[a] = (dm > 0.0) ? (hi_b[a] >= std::max(lo_b[a], dm) && hi_b[a] > 0.0) : (hi_b[a] >= 0.0);
+      can_neg[a] = (dm > 0.0) ? (lo_b[a] <= std::min(hi_b[a], -dm) && lo_b[a] < 0.0) : (lo_b[a] <= 0.0);
+      if (dm > 0.0) {
+        if (!can_pos[a] && !can_neg[a]) return iv_pinf();
+        if (can_pos[a] && !can_neg[a]) lo_b[a] = std::max(lo_b[a], dm);
+        else if (!can_pos[a] && can_neg[a]) hi_b[a] = std::min(hi_b[a], -dm);
+        if (lo_b[a] > hi_b[a]) return iv_pinf();
       }
-      return md;
+    }
+    auto solve_box = [&](const f64 *lb, const f64 *hb, f64 *u) -> f64 {
+      bool loc_nnls = true;
+      for (u64 a = 0ULL; a < m; ++a) {
+        if (lp[a] != 0.0 || ln[a] != 0.0 || lb[a] < 0.0) loc_nnls = false;
+        u[a] = iv_clamp(u[a], lb[a], hb[a]);
+      }
+      auto cd_sw = [&](int n_sw, f64 tol_d) -> f64 {
+        f64 md = 0.0;
+        for (int sw = 0; sw < n_sw; ++sw) {
+          md = 0.0;
+          for (u64 a = 0ULL; a < m; ++a) {
+            const u32 j = supp[a]; const f64 *xj = prob.X + (u64)j * n;
+            f64 ga = 0.0;
+            for (u64 i = 0ULL; i < n; ++i) ga += xj[i] * pwq_deriv_f(r_buf[i], prob.w_pos[i], prob.w_neg[i], prob.d_lo[i], prob.d_hi[i]);
+            const f64 ob = u[a], nb = prox_box_l1(col_L[j] * ob + ga, L_loc[a], lp[a], ln[a], lb[a], hb[a]), d = nb - ob;
+            if (d != 0.0) { u[a] = nb; for (u64 i = 0ULL; i < n; ++i) r_buf[i] -= d * xj[i]; md = std::max(md, std::fabs(d)); }
+          }
+          if (md < tol_d) break;
+        }
+        return md;
+      };
+      f64 H[MAX_WS * MAX_WS], rhs[MAX_WS], u_cand[MAX_WS], u_try[MAX_WS];
+      f64 cur_obj = eval_supp_obj(supp, u, m, r_buf.data());
+      for (int it = 0; it < 28; ++it) {
+        f64 tr = 0.0;
+        for (u64 i = 0ULL; i < n; ++i) {
+          const f64 ri = r_buf[i], thi = pwq_deriv_f(ri, prob.w_pos[i], prob.w_neg[i], prob.d_lo[i], prob.d_hi[i]);
+          const f64 hv = pwq_curv_f(ri, prob.w_pos[i], prob.w_neg[i], prob.d_lo[i], prob.d_hi[i]);
+          th_buf[i] = thi; h_buf[i] = hv; c_buf[i] = hv * (prob.y[i] - ri) + thi;
+        }
+        for (u64 a = 0ULL; a < m; ++a) {
+          const f64 *xa = prob.X + (u64)supp[a] * n;
+          rhs[a] = dot_n(xa, c_buf.data(), n);
+          for (u64 b = a; b < m; ++b) {
+            const f64 *xb = prob.X + (u64)supp[b] * n;
+            f64 s = 0.0; for (u64 i = 0ULL; i < n; ++i) s += h_buf[i] * xa[i] * xb[i];
+            H[a * m + b] = H[b * m + a] = s;
+          }
+          H[a * m + a] += prob.rho[supp[a]]; tr += H[a * m + a];
+        }
+        const f64 lm = 1e-12 * std::max(tr / (f64)m, 1.0);
+        for (u64 a = 0ULL; a < m; ++a) { H[a * m + a] += lm; u_cand[a] = u[a]; }
+        solve_small_box_qp(H, rhs, m, lp, ln, lb, hb, loc_nnls, u_cand);
+        f64 max_d = 0.0, scale_u = 1.0;
+        for (u64 a = 0ULL; a < m; ++a) { max_d = std::max(max_d, std::fabs(u_cand[a] - u[a])); scale_u = std::max(scale_u, std::fabs(u[a])); }
+        if (max_d <= 1e-13 * scale_u) break;
+        f64 alpha = 1.0; bool accepted = false;
+        for (int ls = 0; ls < 16; ++ls) {
+          for (u64 a = 0ULL; a < m; ++a) u_try[a] = iv_clamp(u[a] + alpha * (u_cand[a] - u[a]), lb[a], hb[a]);
+          const f64 f_try = eval_supp_obj(supp, u_try, m, xb_buf.data());
+          if (f_try <= cur_obj + 1e-14 * (1.0 + std::fabs(cur_obj))) {
+            if (f_try < cur_obj) {
+              cur_obj = f_try; for (u64 a = 0ULL; a < m; ++a) u[a] = u_try[a];
+              std::memcpy(r_buf.data(), xb_buf.data(), (size_t)(n * sizeof(f64)));
+              accepted = true; break;
+            }
+            if (ls == 0 && max_d <= 1e-10 * scale_u) { accepted = true; break; }
+          }
+          alpha *= 0.5;
+        }
+        if (!accepted) {
+          const f64 md_cd = cd_sw(24, 1e-13 * scale_u);
+          cur_obj = eval_supp_obj(supp, u, m, r_buf.data());
+          if (md_cd < 1e-12 * scale_u) break;
+        }
+      }
+      return cur_obj;
     };
 
-    f64 H[MAX_WS * MAX_WS], rhs[MAX_WS], u_cand[MAX_WS], u_try[MAX_WS];
-    f64 cur_obj = eval_supp_obj(supp, u_out, m, r_buf.data());
-    for (int it = 0; it < 28; ++it) {
-      f64 tr = 0.0;
-      for (u64 i = 0ULL; i < n; ++i) {
-        const f64 ri = r_buf[i], thi = pwq_deriv_f(ri, prob.w_pos[i], prob.w_neg[i], prob.d_lo[i], prob.d_hi[i]);
-        const f64 hv = pwq_curv_f(ri, prob.w_pos[i], prob.w_neg[i], prob.d_lo[i], prob.d_hi[i]);
-        th_buf[i] = thi; h_buf[i] = hv; c_buf[i] = hv * (prob.y[i] - ri) + thi;
-      }
-      for (u64 a = 0ULL; a < m; ++a) {
-        const f64 *xa = prob.X + (u64)supp[a] * n;
-        rhs[a] = dot_n(xa, c_buf.data(), n);
-        for (u64 b = a; b < m; ++b) {
-          const f64 *xb = prob.X + (u64)supp[b] * n;
-          f64 s = 0.0; for (u64 i = 0ULL; i < n; ++i) s += h_buf[i] * xa[i] * xb[i];
-          H[a * m + b] = H[b * m + a] = s;
-        }
-        H[a * m + a] += prob.rho[supp[a]]; tr += H[a * m + a];
-      }
-      const f64 lm = 1e-12 * std::max(tr / (f64)m, 1.0);
-      for (u64 a = 0ULL; a < m; ++a) { H[a * m + a] += lm; u_cand[a] = u_out[a]; }
-      solve_small_box_qp(H, rhs, m, lp, ln, lo_b, hi_b, local_nnls, u_cand);
-
-      f64 max_d = 0.0, scale_u = 1.0;
-      for (u64 a = 0ULL; a < m; ++a) { max_d = std::max(max_d, std::fabs(u_cand[a] - u_out[a])); scale_u = std::max(scale_u, std::fabs(u_out[a])); }
-      if (max_d <= 1e-13 * scale_u) break;
-
-      f64 alpha = 1.0; bool accepted = false;
-      for (int ls = 0; ls < 16; ++ls) {
-        for (u64 a = 0ULL; a < m; ++a) u_try[a] = iv_clamp(u_out[a] + alpha * (u_cand[a] - u_out[a]), lo_b[a], hi_b[a]);
-        const f64 f_try = eval_supp_obj(supp, u_try, m, xb_buf.data());
-        if (f_try <= cur_obj + 1e-14 * (1.0 + std::fabs(cur_obj))) {
-          if (f_try < cur_obj) {
-            cur_obj = f_try; for (u64 a = 0ULL; a < m; ++a) u_out[a] = u_try[a];
-            std::memcpy(r_buf.data(), xb_buf.data(), (size_t)(n * sizeof(f64)));
-            accepted = true; break;
-          }
-          if (ls == 0 && max_d <= 1e-10 * scale_u) { accepted = true; break; }
-        }
-        alpha *= 0.5;
-      }
-      if (!accepted) {
-        const f64 md_cd = cd_sweeps(24, 1e-13 * scale_u);
-        cur_obj = eval_supp_obj(supp, u_out, m, r_buf.data());
-        if (md_cd < 1e-12 * scale_u) break;
-      }
-    }
+    f64 cur_obj = solve_box(lo_b, hi_b, u_out);
     if (dm > 0.0) {
-      bool viol = false;
-      for (u64 a = 0ULL; a < m; ++a) if (std::fabs(u_out[a]) < dm) { viol = true; break; }
-      if (viol) {
-        for (u64 a = 0ULL; a < m; ++a) if (std::fabs(u_out[a]) < dm) {
-          if (u_out[a] >= 0.0 && hi_b[a] >= dm) { lo_b[a] = std::max(lo_b[a], dm); u_out[a] = lo_b[a]; }
-          else if (lo_b[a] <= -dm) { hi_b[a] = std::min(hi_b[a], -dm); u_out[a] = hi_b[a]; }
-          else if (hi_b[a] >= dm) { lo_b[a] = std::max(lo_b[a], dm); u_out[a] = lo_b[a]; }
-          else return iv_pinf();
+      int sgn[MAX_WS], cur_sg[MAX_WS]; bool was_viol[MAX_WS], any_viol = false;
+      for (u64 a = 0ULL; a < m; ++a) {
+        was_viol[a] = (std::fabs(u_out[a]) < dm);
+        if (was_viol[a]) {
+          any_viol = true; const u32 j = supp[a];
+          const f64 vp = std::max(prob.lo[j], dm), vn = std::min(hi_eff[j], -dm);
+          u_out[a] = vp; const f64 fp = eval_supp_obj(supp, u_out, m);
+          u_out[a] = vn; const f64 fn = eval_supp_obj(supp, u_out, m);
+          sgn[a] = (fp <= fn) ? 1 : -1; u_out[a] = (fp <= fn) ? vp : vn;
+        } else sgn[a] = (u_out[a] >= 0.0) ? 1 : -1;
+      }
+      auto eval_sg = [&](const int *sg, f64 *u_dst) -> f64 {
+        f64 ls[MAX_WS], hs[MAX_WS];
+        for (u64 a = 0ULL; a < m; ++a) {
+          const u32 j = supp[a];
+          ls[a] = (sg[a] > 0) ? std::max(prob.lo[j], dm) : prob.lo[j];
+          hs[a] = (sg[a] > 0) ? hi_eff[j] : std::min(hi_eff[j], -dm);
+          if (ls[a] > hs[a]) return iv_pinf();
+          u_dst[a] = (sg[a] > 0) ? ls[a] : hs[a];
         }
-        cur_obj = eval_supp_obj(supp, u_out, m, r_buf.data());
-        (void)cd_sweeps(80, 1e-13);
+        return solve_box(ls, hs, u_dst);
+      };
+      if (any_viol) cur_obj = eval_sg(sgn, u_out);
+      u64 bdy[MAX_WS], nb = 0ULL;
+      for (u64 a = 0ULL; a < m; ++a) if (can_pos[a] && can_neg[a] && (was_viol[a] || std::fabs(u_out[a]) <= dm * (1.0 + 1e-6))) bdy[nb++] = a;
+      if (nb > 0ULL) {
+        f64 best_u[MAX_WS], cand_u[MAX_WS];
+        for (u64 a = 0ULL; a < m; ++a) { best_u[a] = u_out[a]; cur_sg[a] = sgn[a]; }
+        if (nb <= 4ULL) {
+          for (u64 mk = 1ULL; mk < (1ULL << nb); ++mk) {
+            int tsg[MAX_WS];
+            for (u64 a = 0ULL; a < m; ++a) tsg[a] = sgn[a];
+            for (u64 k = 0ULL; k < nb; ++k) if (((mk >> k) & 1ULL) != 0ULL) tsg[bdy[k]] = -tsg[bdy[k]];
+            const f64 ft = eval_sg(tsg, cand_u);
+            if (ft < cur_obj) { cur_obj = ft; for (u64 a = 0ULL; a < m; ++a) best_u[a] = cand_u[a]; }
+          }
+        } else {
+          for (int ps = 0; ps < 2; ++ps) {
+            bool imp = false;
+            for (u64 k = 0ULL; k < nb; ++k) {
+              cur_sg[bdy[k]] = -cur_sg[bdy[k]];
+              const f64 ft = eval_sg(cur_sg, cand_u);
+              if (ft < cur_obj - 1e-13 * (1.0 + std::fabs(cur_obj))) {
+                cur_obj = ft; for (u64 a = 0ULL; a < m; ++a) best_u[a] = cand_u[a]; imp = true;
+              } else cur_sg[bdy[k]] = -cur_sg[bdy[k]];
+            }
+            if (!imp) break;
+          }
+        }
+        for (u64 a = 0ULL; a < m; ++a) u_out[a] = best_u[a];
         cur_obj = eval_supp_obj(supp, u_out, m, r_buf.data());
       }
     }
@@ -1192,22 +1244,27 @@ struct SolverState {
           for (size_t c = 0U; c < std::min<size_t>(top_c.size(), 8U); ++c) {
             ts.back() = top_c[c];
             const f64 f = solve_active_pwq(ts.data(), ts.size(), u_loc, cfg.exact_k);
-            try_insert_pool(ts.data(), u_loc, ts.size());
+            if (std::isfinite(f)) try_insert_pool(ts.data(), u_loc, ts.size());
             if (f < bf) { bf = f; pick = top_c[c]; }
           }
         }
         supp.push_back(pick); uc[pick] = 1u; if (cfg.comp_distinct) ucomp[prob.comp_id[pick]] = 1u;
         vals.resize(supp.size());
-        (void)solve_active_pwq(supp.data(), supp.size(), vals.data(), cfg.exact_k);
-        try_insert_pool(supp.data(), vals.data(), supp.size());
-        eval_supp_obj(supp.data(), vals.data(), supp.size(), r_buf.data());
+        const f64 f_omp = solve_active_pwq(supp.data(), supp.size(), vals.data(), cfg.exact_k);
+        if (std::isfinite(f_omp)) {
+          try_insert_pool(supp.data(), vals.data(), supp.size());
+          eval_supp_obj(supp.data(), vals.data(), supp.size(), r_buf.data());
+        } else {
+          std::fill(vals.begin(), vals.end(), 0.0);
+          std::memcpy(r_buf.data(), prob.y, (size_t)(n * sizeof(f64)));
+        }
       }
       return supp;
     };
     auto polish_1swap = [&](std::vector<u32> supp, int max_sw) {
       if (supp.empty()) return supp;
       f64 u_cur[MAX_WS], best_f = solve_active_pwq(supp.data(), supp.size(), u_cur, cfg.exact_k);
-      try_insert_pool(supp.data(), u_cur, supp.size());
+      if (std::isfinite(best_f)) try_insert_pool(supp.data(), u_cur, supp.size());
       for (int sw = 0; sw < max_sw && !time_exceeded(); ++sw) {
         bool imp = false;
         for (size_t pos = 0U; pos < supp.size(); ++pos) {
@@ -1216,8 +1273,11 @@ struct SolverState {
             base.push_back(supp[a]); uc[supp[a]] = 1u; if (cfg.comp_distinct) ucomp[prob.comp_id[supp[a]]] = 1u;
           }
           f64 u_b[MAX_WS];
-          if (!base.empty()) { (void)solve_active_pwq(base.data(), base.size(), u_b, cfg.exact_k); eval_supp_obj(base.data(), u_b, base.size(), r_buf.data()); }
-          else std::memcpy(r_buf.data(), prob.y, (size_t)(n * sizeof(f64)));
+          if (!base.empty()) {
+            const f64 fb = solve_active_pwq(base.data(), base.size(), u_b, cfg.exact_k);
+            if (std::isfinite(fb)) eval_supp_obj(base.data(), u_b, base.size(), r_buf.data());
+            else std::memcpy(r_buf.data(), prob.y, (size_t)(n * sizeof(f64)));
+          } else std::memcpy(r_buf.data(), prob.y, (size_t)(n * sizeof(f64)));
           build_th(); compute_xth_surv(nullptr);
           auto top_c = gather_top(uc, ucomp, supp[pos], 20U);
           if (cfg.comp_distinct) {
@@ -1235,7 +1295,7 @@ struct SolverState {
           for (u32 cj : top_c) {
             base.back() = cj;
             const f64 f = solve_active_pwq(base.data(), base.size(), u_cur, cfg.exact_k);
-            try_insert_pool(base.data(), u_cur, base.size());
+            if (std::isfinite(f)) try_insert_pool(base.data(), u_cur, base.size());
             if (f < best_f - 1e-12 * (1.0 + std::fabs(best_f))) { best_f = f; best_j = cj; imp = true; }
           }
           if (best_j != supp[pos]) supp[pos] = best_j;
@@ -1275,7 +1335,7 @@ struct SolverState {
                   std::find(base.begin(), base.end() - 2, j2) != base.end() - 2) continue;
               base[base.size() - 2U] = j1; base[base.size() - 1U] = j2;
               const f64 f = solve_active_pwq(base.data(), base.size(), u_tmp, cfg.exact_k);
-              try_insert_pool(base.data(), u_tmp, base.size());
+              if (std::isfinite(f)) try_insert_pool(base.data(), u_tmp, base.size());
               if (f < best_f - 1e-11 * (1.0 + std::fabs(best_f))) { best_f = f; best_s = base; imp2 = true; break; }
             }
           }
@@ -1431,6 +1491,38 @@ struct SolverState {
     std::vector<PwqScrOp> scr_ops;
   };
 
+  void shrink_unbounded_l1_theta(f64 *th, const u8 *asgn) const {
+    if (!has_unbounded_l1) return;
+    const u64 n = prob.n, p = prob.p;
+    f64 tt_lo = 0.0, tt_hi = 0.0;
+    if (!iv_norm2_sq_f64(th, n, &tt_lo, &tt_hi)) return;
+    const f64 ct_hi = f64_mul_hi(n_coeff_hi, f64_sqrt_hi(tt_hi));
+    if (!iv_is_finite(ct_hi)) return;
+    f64 a_safe = 1.0;
+    auto cap_side = [&](f64 val, f64 lam, f64 err_hi) {
+      if (f64_sub_hi(val, lam) <= 0.0) return;
+      const f64 den = f64_add_hi(val, f64_mul_hi(4.0, err_hi));
+      if (lam > 0.0 && iv_is_finite(den) && den > 0.0) {
+        const f64 r = f64_div_lo(f64_next_dn(lam), den);
+        if (iv_is_finite(r) && r >= 0.0) a_safe = std::min(a_safe, r * (1.0 - 1e-12));
+      } else a_safe = 0.0;
+    };
+    for (u64 j = 0ULL; j < p; ++j) {
+      if (asgn[j] == PWQ1_FIXED0 || prob.rho[j] != 0.0) continue;
+      const bool up = !iv_is_finite(hi_eff[j]), un = !iv_is_finite(prob.lo[j]);
+      if (!up && !un) continue;
+      const f64 err_hi = f64_add_hi(f64_mul_hi(col_norm_hi[j], ct_hi), eta_n);
+      f64 v_lo = 0.0, v_hi = 0.0;
+      if (!iv_dot_norm_f64(prob.X + j * n, th, n, err_hi, &v_lo, &v_hi)) continue;
+      if (up) cap_side(v_hi, prob.lam_pos[j], err_hi);
+      if (un) cap_side(-v_lo, prob.lam_neg[j], err_hi);
+    }
+    if (a_safe < 1.0) {
+      a_safe = std::max(0.0, a_safe);
+      for (u64 i = 0ULL; i < n; ++i) th[i] = iv_clamp(a_safe * th[i], prob.d_lo[i], prob.d_hi[i]);
+    }
+  }
+
   NodeEval eval_node(std::vector<u8> &assign, u64 &must_mask, f64 mu_hint, bool is_root) {
     NodeEval ev;
     const u64 n = prob.n, p = prob.p, K = cfg.K;
@@ -1466,23 +1558,27 @@ struct SolverState {
       for (u64 j = 0ULL; j < p; ++j) if (assign[j] == PWQ1_FIXED1) f1.push_back((u32)j);
       f64 u_leaf[MAX_WS];
       if (!f1.empty()) {
-        (void)solve_active_pwq(f1.data(), f1.size(), u_leaf, true);
-        try_insert_pool(f1.data(), u_leaf, f1.size());
-        if (!cfg.min_effect) {
-          bool any_z = false;
-          for (size_t a = 0U; a < f1.size(); ++a) if (u_leaf[a] == 0.0) any_z = true;
-          if (any_z) {
-            f64 u_eps[MAX_WS]; bool ok = true;
-            for (size_t a = 0U; a < f1.size(); ++a) {
-              if (u_leaf[a] != 0.0) u_eps[a] = u_leaf[a];
-              else if (hi_eff[f1[a]] > 0.0) u_eps[a] = std::min(1e-11, hi_eff[f1[a]]);
-              else if (prob.lo[f1[a]] < 0.0) u_eps[a] = std::max(-1e-11, prob.lo[f1[a]]);
-              else { ok = false; break; }
+        const f64 f_leaf = solve_active_pwq(f1.data(), f1.size(), u_leaf, true);
+        if (std::isfinite(f_leaf)) {
+          try_insert_pool(f1.data(), u_leaf, f1.size());
+          if (!cfg.min_effect) {
+            bool any_z = false;
+            for (size_t a = 0U; a < f1.size(); ++a) if (u_leaf[a] == 0.0) any_z = true;
+            if (any_z) {
+              f64 u_eps[MAX_WS]; bool ok = true;
+              for (size_t a = 0U; a < f1.size(); ++a) {
+                if (u_leaf[a] != 0.0) u_eps[a] = u_leaf[a];
+                else if (hi_eff[f1[a]] > 0.0) u_eps[a] = std::min(1e-11, hi_eff[f1[a]]);
+                else if (prob.lo[f1[a]] < 0.0) u_eps[a] = std::max(-1e-11, prob.lo[f1[a]]);
+                else { ok = false; break; }
+              }
+              if (ok) try_insert_pool(f1.data(), u_eps, f1.size());
             }
-            if (ok) try_insert_pool(f1.data(), u_eps, f1.size());
           }
+          eval_supp_obj(f1.data(), u_leaf, f1.size(), r_buf.data());
+        } else {
+          std::memcpy(r_buf.data(), prob.y, (size_t)(n * sizeof(f64)));
         }
-        eval_supp_obj(f1.data(), u_leaf, f1.size(), r_buf.data());
       } else {
         if (!cfg.exact_k) try_insert_pool(nullptr, nullptr, 0ULL);
         std::memcpy(r_buf.data(), prob.y, (size_t)(n * sizeof(f64)));
@@ -1491,9 +1587,15 @@ struct SolverState {
       std::vector<u8> la((size_t)p, PWQ1_FIXED0);
       for (u32 j : f1) la[j] = PWQ1_FIXED1;
       f64 d_lo = iv_ninf(); u64 err = PWQ1_OK;
-      const bool ok_d = detail::eval_node_dual_bound_iv(
-          prob, hi_eff.data(), col_norm_hi.data(), n_coeff_hi, eta_n, la.data(), 0ULL, K,
-          cfg.comp_distinct, dmin, 0.0, th_buf.data(), d_lo, nullptr, nullptr, nullptr, nullptr, err);
+      bool ok_d = false;
+      for (int att = 0; att < 3; ++att) {
+        if (has_unbounded_l1) shrink_unbounded_l1_theta(th_buf.data(), la.data());
+        err = PWQ1_OK;
+        ok_d = detail::eval_node_dual_bound_iv(
+            prob, hi_eff.data(), col_norm_hi.data(), n_coeff_hi, eta_n, la.data(), 0ULL, K,
+            cfg.comp_distinct, dmin, 0.0, th_buf.data(), d_lo, nullptr, nullptr, nullptr, nullptr, err);
+        if (ok_d || !has_unbounded_l1 || err != PWQ1_ERR_DUAL_INFEAS) break;
+      }
       ev.D_lo = ok_d ? d_lo : iv_ninf(); ev.mu_out = 0.0;
       ev.cert_theta.assign(th_buf.data(), th_buf.data() + n);
       f64 leaf_cut = (pool.size() == cfg.M) ? cutoff_P_hi : iv_pinf();
@@ -1516,9 +1618,11 @@ struct SolverState {
       for (u32 j : ws) if (assign[j] == PWQ1_FIXED1) f1.push_back(j);
       if (!f1.empty()) {
         f64 u_f1[MAX_WS];
-        (void)solve_active_pwq(f1.data(), f1.size(), u_f1, false);
-        eval_supp_obj(f1.data(), u_f1, f1.size(), r_buf.data());
-        for (size_t a = 0U; a < f1.size(); ++a) for (size_t b = 0U; b < ws.size(); ++b) if (ws[b] == f1[a]) bw[b] = u_f1[a];
+        const f64 ff1 = solve_active_pwq(f1.data(), f1.size(), u_f1, false);
+        if (std::isfinite(ff1)) {
+          eval_supp_obj(f1.data(), u_f1, f1.size(), r_buf.data());
+          for (size_t a = 0U; a < f1.size(); ++a) for (size_t b = 0U; b < ws.size(); ++b) if (ws[b] == f1[a]) bw[b] = u_f1[a];
+        } else std::memcpy(r_buf.data(), prob.y, (size_t)(n * sizeof(f64)));
       } else std::memcpy(r_buf.data(), prob.y, (size_t)(n * sizeof(f64)));
     }
     for (u64 i = 0ULL; i < n; ++i) th_buf[i] = pwq_deriv_f(r_buf[i], prob.w_pos[i], prob.w_neg[i], prob.d_lo[i], prob.d_hi[i]);
@@ -1591,15 +1695,17 @@ struct SolverState {
       f64 a_max = 2.0;
       if (prob.has_finite_cap) {
         for (u64 i = 0ULL; i < n; ++i) {
-          if (th_buf[i] > 1e-18 && iv_is_finite(prob.d_hi[i])) a_max = std::min(a_max, prob.d_hi[i] / th_buf[i]);
-          else if (th_buf[i] < -1e-18 && iv_is_finite(prob.d_lo[i])) a_max = std::min(a_max, prob.d_lo[i] / th_buf[i]);
+          if (th_buf[i] > 0.0 && iv_is_finite(prob.d_hi[i])) a_max = std::min(a_max, prob.d_hi[i] / th_buf[i]);
+          else if (th_buf[i] < 0.0 && iv_is_finite(prob.d_lo[i])) a_max = std::min(a_max, prob.d_lo[i] / th_buf[i]);
         }
         a_max = std::max(0.0, a_max * (1.0 - 1e-12));
       }
       if (has_unbounded_l1) {
+        const f64 ct_est = n_coeff_hi * std::sqrt(std::max(0.0, dot_n(th_buf.data(), th_buf.data(), n)));
         for (u32 j : surv) if (assign[j] != PWQ1_FIXED0 && prob.rho[j] == 0.0) {
-          if (!iv_is_finite(hi_eff[j]) && xth[j] > prob.lam_pos[j]) a_max = std::min(a_max, prob.lam_pos[j] / xth[j]);
-          if (!iv_is_finite(prob.lo[j]) && -xth[j] > prob.lam_neg[j]) a_max = std::min(a_max, prob.lam_neg[j] / (-xth[j]));
+          const f64 err_j = col_norm_hi[j] * ct_est + eta_n;
+          if (!iv_is_finite(hi_eff[j]) && xth[j] + 4.0 * err_j > 0.0) a_max = std::min(a_max, prob.lam_pos[j] / (xth[j] + 4.0 * err_j));
+          if (!iv_is_finite(prob.lo[j]) && -xth[j] + 4.0 * err_j > 0.0) a_max = std::min(a_max, prob.lam_neg[j] / (-xth[j] + 4.0 * err_j));
         }
         a_max = std::max(0.0, a_max * (1.0 - 1e-12));
       }
@@ -1650,10 +1756,17 @@ struct SolverState {
     std::vector<f64> best_cj, best_dhp;
     {
       f64 d_lo = iv_ninf();
-      if (detail::eval_node_dual_bound_iv(prob, hi_eff.data(), col_norm_hi.data(), n_coeff_hi, eta_n,
-                                          assign.data(), must_mask, K, cfg.comp_distinct, dmin,
-                                          best_mu, best_theta.data(), d_lo, &best_cj, &best_dhp,
-                                          best_mp_max, best_mp_cnt, err)) best_d_lo = d_lo;
+      for (int att = 0; att < 2; ++att) {
+        err = PWQ1_OK;
+        if (detail::eval_node_dual_bound_iv(prob, hi_eff.data(), col_norm_hi.data(), n_coeff_hi, eta_n,
+                                            assign.data(), must_mask, K, cfg.comp_distinct, dmin,
+                                            best_mu, best_theta.data(), d_lo, &best_cj, &best_dhp,
+                                            best_mp_max, best_mp_cnt, err)) {
+          best_d_lo = d_lo; break;
+        }
+        if (!has_unbounded_l1 || err != PWQ1_ERR_DUAL_INFEAS) break;
+        shrink_unbounded_l1_theta(best_theta.data(), assign.data());
+      }
     }
     auto try_prune = [&]() -> bool {
       const f64 ref_p = (pool.size() == cfg.M) ? cutoff_P_hi : iv_pinf();
@@ -1679,7 +1792,11 @@ struct SolverState {
           if (cfg.comp_distinct && uc[prob.comp_id[pr.second]]) continue;
           sp.push_back(pr.second); if (cfg.comp_distinct) uc[prob.comp_id[pr.second]] = 1u;
         }
-        if (!sp.empty()) { f64 u_rnd[MAX_WS]; (void)solve_active_pwq(sp.data(), sp.size(), u_rnd, cfg.exact_k); try_insert_pool(sp.data(), u_rnd, sp.size()); }
+        if (!sp.empty()) {
+          f64 u_rnd[MAX_WS];
+          const f64 f_rnd = solve_active_pwq(sp.data(), sp.size(), u_rnd, cfg.exact_k);
+          if (std::isfinite(f_rnd)) try_insert_pool(sp.data(), u_rnd, sp.size());
+        }
       }
     }
     if (try_prune()) return ev;
@@ -1767,23 +1884,33 @@ struct SolverState {
     return ev;
   }
 
-  void emit_tree_dfs(u32 nid, u64 depth, std::vector<PwqCertEvent> &out_ev) {
-    if (depth > max_tree_depth) max_tree_depth = depth;
-    const TreeNode &nd = nodes[nid];
-    if (nd.has_screen) {
-      PwqCertEvent se; se.op = EV_SCREEN; se.mu = nd.scr_mu; se.theta = nd.scr_theta; se.scr_ops = nd.scr_ops;
-      out_ev.push_back(std::move(se));
-    }
-    if (nd.kind == 2u) { PwqCertEvent e; e.op = EV_INFEAS; out_ev.push_back(std::move(e)); }
-    else if (nd.kind == 7u) { PwqCertEvent e; e.op = EV_CLOSE_LEAF; e.need_collapse0 = nd.need_collapse0; e.theta = nd.cert_theta; out_ev.push_back(std::move(e)); }
-    else if (nd.kind == 1u) { PwqCertEvent e; e.op = EV_DUAL_PRUNE; e.mu = nd.cert_mu; e.theta = nd.cert_theta; out_ev.push_back(std::move(e)); }
-    else if (nd.kind == 3u) { PwqCertEvent e; e.op = EV_BRANCH_BIN; e.arg0 = nd.bvar; out_ev.push_back(std::move(e)); emit_tree_dfs(nd.child0, depth + 1ULL, out_ev); emit_tree_dfs(nd.child1, depth, out_ev); }
-    else if (nd.kind == 4u || nd.kind == 5u) {
-      PwqCertEvent e; e.op = (nd.kind == 4u) ? EV_BRANCH_SOS1 : EV_SPLIT_SOS1; e.mp_g = nd.mp_g; e.cols = nd.branch_cols;
-      out_ev.push_back(std::move(e)); emit_tree_dfs(nd.child0, depth + 1ULL, out_ev); emit_tree_dfs(nd.child1, depth, out_ev);
-    } else if (nd.kind == 6u) {
-      PwqCertEvent e; e.op = EV_SING_SOS1; e.mp_g = nd.mp_g; e.arg0 = nd.bvar;
-      out_ev.push_back(std::move(e)); emit_tree_dfs(nd.child0, depth, out_ev);
+  void emit_tree_dfs(u32 root_nid, u64 root_depth, std::vector<PwqCertEvent> &out_ev) {
+    std::vector<std::pair<u32, u64>> stk;
+    stk.emplace_back(root_nid, root_depth);
+    while (!stk.empty()) {
+      const auto [nid, depth] = stk.back();
+      stk.pop_back();
+      if (depth > max_tree_depth) max_tree_depth = depth;
+      const TreeNode &nd = nodes[nid];
+      if (nd.has_screen) {
+        PwqCertEvent se; se.op = EV_SCREEN; se.mu = nd.scr_mu; se.theta = nd.scr_theta; se.scr_ops = nd.scr_ops;
+        out_ev.push_back(std::move(se));
+      }
+      if (nd.kind == 2u) { PwqCertEvent e; e.op = EV_INFEAS; out_ev.push_back(std::move(e)); }
+      else if (nd.kind == 7u) { PwqCertEvent e; e.op = EV_CLOSE_LEAF; e.need_collapse0 = nd.need_collapse0; e.theta = nd.cert_theta; out_ev.push_back(std::move(e)); }
+      else if (nd.kind == 1u) { PwqCertEvent e; e.op = EV_DUAL_PRUNE; e.mu = nd.cert_mu; e.theta = nd.cert_theta; out_ev.push_back(std::move(e)); }
+      else if (nd.kind == 3u) {
+        PwqCertEvent e; e.op = EV_BRANCH_BIN; e.arg0 = nd.bvar; out_ev.push_back(std::move(e));
+        stk.emplace_back(nd.child1, depth); stk.emplace_back(nd.child0, depth + 1ULL);
+      } else if (nd.kind == 4u || nd.kind == 5u) {
+        PwqCertEvent e; e.op = (nd.kind == 4u) ? EV_BRANCH_SOS1 : EV_SPLIT_SOS1; e.mp_g = nd.mp_g; e.cols = nd.branch_cols;
+        out_ev.push_back(std::move(e));
+        stk.emplace_back(nd.child1, depth); stk.emplace_back(nd.child0, depth + 1ULL);
+      } else if (nd.kind == 6u) {
+        PwqCertEvent e; e.op = EV_SING_SOS1; e.mp_g = nd.mp_g; e.arg0 = nd.bvar;
+        out_ev.push_back(std::move(e));
+        stk.emplace_back(nd.child0, depth);
+      }
     }
   }
 };
@@ -1800,7 +1927,9 @@ inline PwqResult solve_pwq_l0(const PwqProblem &prob_in, const PwqConfig &cfg) {
     return res;
   }
   const u64 n = st.prob.n, p = st.prob.p;
-  if (cfg.K == 0ULL || cfg.K > p || cfg.M == 0ULL || cfg.M > MAX_M) return res;
+  if (cfg.K == 0ULL || cfg.K > p || cfg.K > MAX_K || cfg.M == 0ULL || cfg.M > MAX_M) return res;
+  if (!iv_is_finite(cfg.rel_tol) || !(cfg.rel_tol >= 0.0)) return res;
+  if (cfg.min_effect && (!iv_is_finite(cfg.delta_min) || !(cfg.delta_min > 0.0))) return res;
   st.hi_eff = st.prob.hi;
   if (!detail::compute_iv_col_norms(st.prob, st.col_norm_hi, st.n_coeff_hi, st.eta_n)) return res;
 
@@ -1856,14 +1985,20 @@ inline PwqResult solve_pwq_l0(const PwqProblem &prob_in, const PwqConfig &cfg) {
     rn.has_screen = rev.has_screen; rn.scr_mu = rev.scr_mu; rn.scr_theta = std::move(rev.scr_theta);
     rn.scr_ops = std::move(rev.scr_ops); rn.cert_mu = rev.mu_out; rn.cert_theta = std::move(rev.cert_theta);
   }
-  f64 min_leaf_D_lo = iv_pinf(); bool hit_limit = false;
+  f64 min_leaf_D_lo = iv_pinf(), min_open_lb = iv_pinf();
+  bool any_open_unbounded = false, hit_limit = false;
+  auto record_open_lb = [&](f64 lb) {
+    if (iv_is_finite(lb)) { if (lb < min_open_lb) min_open_lb = lb; }
+    else any_open_unbounded = true;
+  };
 
   if (rev.pruned) {
     rn.kind = rev.infeas ? 2u : (rev.close_leaf ? 7u : 1u);
     if (!rev.infeas && iv_is_finite(rev.D_lo)) min_leaf_D_lo = rev.D_lo;
     st.nodes.push_back(std::move(rn));
   } else if (rev.bvar >= p) {
-    rn.kind = 0u; st.nodes.push_back(std::move(rn)); hit_limit = true; st.timed_out = true;
+    rn.kind = 0u; st.nodes.push_back(std::move(rn));
+    record_open_lb(rev.D_lo); hit_limit = true; st.timed_out = true;
   } else {
     rn.assign_snap = std::move(root_assign);
     st.nodes.push_back(std::move(rn));
@@ -1896,7 +2031,7 @@ inline PwqResult solve_pwq_l0(const PwqProblem &prob_in, const PwqConfig &cfg) {
           if (bvar == 0xFFFFFFFFu && par_assign[j] == PWQ1_UNDEC) bvar = j;
         }
       }
-      if (bvar >= p) { hit_limit = true; st.timed_out = true; break; }
+      if (bvar >= p) { record_open_lb(pop_lb); hit_limit = true; st.timed_out = true; break; }
 
       u8 bkind = 3u, sos_g = 0u; u32 b_arg = bvar;
       std::vector<u32> mp_members, bcols;
@@ -1962,12 +2097,16 @@ inline PwqResult solve_pwq_l0(const PwqProblem &prob_in, const PwqConfig &cfg) {
       }
     }
     if (!pq.empty()) {
-      if (iv_is_finite(pq.top().first) && pq.top().first < min_leaf_D_lo) min_leaf_D_lo = pq.top().first;
+      record_open_lb(pq.top().first);
       hit_limit = true;
     }
   }
 
-  const f64 lb_final = (min_leaf_D_lo == iv_pinf()) ? st.best_P_hi : min_leaf_D_lo;
+  f64 lb_final = iv_ninf();
+  if (!any_open_unbounded) {
+    const f64 cand_lb = std::min(min_leaf_D_lo, min_open_lb);
+    if (iv_is_finite(cand_lb)) lb_final = cand_lb;
+  }
   const bool cert_ok = (!hit_limit && !st.timed_out && !st.pool.empty() &&
                         iv_is_finite(st.best_P_hi) && iv_is_finite(lb_final));
   res.certified = cert_ok; res.timed_out = st.timed_out; res.obbt_used = st.obbt_used;
@@ -1978,7 +2117,7 @@ inline PwqResult solve_pwq_l0(const PwqProblem &prob_in, const PwqConfig &cfg) {
   res.solve_ms = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - t0).count();
 
   if (want_cert && cert_ok) {
-    const f64 cut_final = (st.pool.size() == cfg.M) ? st.pool.back().P_hi : st.best_P_hi;
+    const f64 cut_final = st.pool.back().P_hi;
     res.cert.K = cfg.K; res.cert.M = cfg.M; res.cert.rel_tol = cfg.rel_tol;
     res.cert.tol_abs = st.tol_eff(cut_final); res.cert.delta_min = cfg.delta_min;
     res.cert.exact_k = cfg.exact_k; res.cert.comp_distinct = cfg.comp_distinct;

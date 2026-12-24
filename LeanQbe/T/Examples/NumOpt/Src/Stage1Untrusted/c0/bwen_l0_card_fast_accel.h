@@ -1174,7 +1174,8 @@ BWEN_FN bool bwen_l0_card_fast_node_dual_lower(L0CardState *st, const u8 *assign
           bool have_cj = false;
           if (iv_is_finite(vlo) && iv_is_finite(vhi)) {
             if (cast == L0_CARD_FAST_UNDEC &&
-                vhi <= prob->lam_pos[cj_idx] && -vlo <= prob->lam_neg[cj_idx]) {
+                f64_sub_hi(vhi, prob->lam_pos[cj_idx]) <= 0.0 &&
+                f64_sub_hi(-vlo, prob->lam_neg[cj_idx]) <= 0.0) {
               cj = 0.0; have_cj = true;
             } else {
               cj = bwen_coord_conj_hi_p(prob, cj_idx, vlo, vhi);
@@ -1182,6 +1183,9 @@ BWEN_FN bool bwen_l0_card_fast_node_dual_lower(L0CardState *st, const u8 *assign
             }
           }
           if (!have_cj) {
+            if (st->emit_enabled != 0ULL) {
+              out->D_lo = iv_ninf(); return false;
+            }
             if (!l0c_iv_dot_f64(prob->X + cj_idx * n, theta, n, &vlo, &vhi)) {
               out->D_lo = iv_ninf(); return false;
             }
@@ -1226,7 +1230,8 @@ BWEN_FN bool bwen_l0_card_fast_node_dual_lower(L0CardState *st, const u8 *assign
     bool have_cj = false;
     if (iv_is_finite(err_hi) && l0c_iv_dot_norm_f64(xj, theta, n, err_hi, &vlo, &vhi)) {
       if (cast == L0_CARD_FAST_UNDEC &&
-          vhi <= prob->lam_pos[cj_idx] && -vlo <= prob->lam_neg[cj_idx]) {
+          f64_sub_hi(vhi, prob->lam_pos[cj_idx]) <= 0.0 &&
+          f64_sub_hi(-vlo, prob->lam_neg[cj_idx]) <= 0.0) {
         cj = 0.0; have_cj = true;
       } else {
         cj = bwen_coord_conj_hi_p(prob, cj_idx, vlo, vhi);
@@ -1234,6 +1239,9 @@ BWEN_FN bool bwen_l0_card_fast_node_dual_lower(L0CardState *st, const u8 *assign
       }
     }
     if (!have_cj) {
+      if (st->emit_enabled != 0ULL) {
+        out->D_lo = iv_ninf(); return false;
+      }
       if (!l0c_iv_dot_f64(xj, theta, n, &vlo, &vhi)) { out->D_lo = iv_ninf(); return false; }
       cj = bwen_coord_conj_hi_p(prob, cj_idx, vlo, vhi);
       if (!iv_is_finite(cj)) { out->D_lo = iv_ninf(); return false; }

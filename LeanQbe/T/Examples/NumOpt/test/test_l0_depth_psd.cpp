@@ -832,6 +832,110 @@ static CombinedCertOps scan_cert_ops(u64 n, u64 p, const u8 *cptr, u64 cbytes) {
   return out;
 }
 
+/* Regression for P1-6b: verify Stage-1 l0c_psd_cert_sdd under emit_enabled matches Stage-2
+ * l0c1_psd_check_sdd bit-exact even for n >= 256 (SIMD iv_dot_norm_f64 path) & high correlation. */
+static int run_psd_sdd_emit_parity_regression() {
+  std::printf("=== Running Stage-1 vs Stage-2 PSD SDD Emit Parity Regression (P1-6b) ===\n");
+  const f64 INF = std::numeric_limits<f64>::infinity();
+  auto oc = make_case("psd_sdd_n260_corr99", 260, 10, 2, 1, false, false, INF, 1e-4, 0.0, 0.0,
+                      0.99, 4, false, false, false, 0.0, false, false, 991);
+  auto pbuf = make_prob_buf(oc.n, oc.p, oc.X.data(), oc.y.data(),
+                            oc.lo.data(), oc.hi.data(), oc.lp.data(), oc.ln.data(), oc.rho.data());
+  u64 fl = L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_REL_TOL | L0_CARD_FAST_FLAG_GRAM |
+           L0_CARD_FAST_FLAG_STRONG | L0_CARD_FAST_FLAG_DEPTH_PSD |
+           L0_CARD_FAST_FLAG_NO_KKT_OBBT | L0_CARD_FAST_FLAG_EMIT_L0C1;
+  auto cfg = make_fast_cfg(1e-6, 100000ULL, fl, oc.K, oc.M, 0.0, oc.lam0.data(), nullptr, oc.p);
+  u64 wb = bwen_l0_card_fast_work_bytes_flags(oc.n, oc.p, oc.K, oc.M, fl);
+  u64 extra = 16ULL * 1024ULL * 1024ULL;
+  std::vector<u8> work1(wb + extra, 0);
+  u64 rc1 = bwen_l0_card_fast_solve_bytes(pbuf.data(), pbuf.size(), cfg.data(), cfg.size(),
+                                          work1.data(), work1.size());
+  if (rc1 != 1ULL) {
+    std::fprintf(stderr, "FAIL [psd_sdd_n260]: Stage-1 failed (err=%llu)\n",
+                 (unsigned long long)rd_u64(work1.data(), 32));
+    return 1;
+  }
+  u64 cbytes = rd_u64(work1.data(), wb);
+  const u8 *cptr = work1.data() + wb + 8ULL;
+  auto ops = scan_cert_ops(oc.n, oc.p, cptr, cbytes);
+  if (!ops.parse_ok || ops.node_psd_ops == 0ULL) {
+    std::fprintf(stderr, "FAIL [psd_sdd_n260]: expected OP_NODE_PSD > 0 (got %llu, parse=%d)\n",
+                 (unsigned long long)ops.node_psd_ops, (int)ops.parse_ok);
+    return 1;
+  }
+  u64 fl2 = rd_u64(cptr, 24);
+  u64 w2_need = checker_work_bytes_flags(oc.n, oc.p, (fl2 >> 8ULL) & 255ULL,
+                                         (fl2 >> 16ULL) & 65535ULL, fl2);
+  std::vector<u8> w2a(w2_need, 0), w2v(w2_need, 0);
+  u64 rca = chk_avx2::bwen_l0_card_check_bytes(pbuf.data(), pbuf.size(), cptr, cbytes,
+                                               w2a.data(), w2_need);
+  u64 rcv = chk_avx512::bwen_l0_card_check_v8_bytes(pbuf.data(), pbuf.size(), cptr, cbytes,
+                                                    w2v.data(), w2_need);
+  if (rca != 1ULL || rcv != 1ULL) {
+    std::fprintf(stderr, "FAIL [psd_sdd_n260]: Stage-2 reject (avx2=%llu err=%llu, v8=%llu err=%llu)\n",
+                 (unsigned long long)rca, (unsigned long long)rd_u64(w2a.data(), 32),
+                 (unsigned long long)rcv, (unsigned long long)rd_u64(w2v.data(), 32));
+    return 1;
+  }
+  /* Directly verify Stage-1 ctx 0 rho_eff == Stage-2 l0c1_psd_check_sdd rho_eff bit-exact */
+  const L0CardState *st1 = inspect_st(work1.data(), oc.p, oc.K, oc.M);
+  if (st1->psd == nullptr || st1->psd->ctx_cnt == 0ULL) {
+    std::fprintf(stderr, "FAIL [psd_sdd_n260]: missing Stage-1 PSD ctx\n");
+    return 1;
+  }
+  const u64 m = st1->psd->ctxs[0].m;
+  const u32 *cols1 = l0c_psd_cols(st1->psd, 0);
+  const f64 *L1 = l0c_psd_L(st1->psd, 0);
+  const f64 *B1 = l0c_psd_B(st1->psd, 0);
+  const f64 *rho1 = l0c_psd_rho(st1->psd, 0);
+  const f64 *ln1 = l0c_psd_Lnorm(st1->psd, 0);
+  chk_avx2::BwenL0C1Prob p2;
+  chk_avx2::l0c1_parse_prob_bytes(pbuf.data(), pbuf.size(), &p2);
+  chk_avx2::BwenL0C1State st2{};
+  std::vector<f64> cn2(oc.p, 0.0);
+  for (u64 j = 0; j < oc.p; ++j) {
+    f64 lo_s = 0.0, hi_s = 0.0;
+    iv_norm2_sq_f64(p2.X + j * oc.n, oc.n, &lo_s, &hi_s);
+    cn2[j] = f64_sqrt_hi(hi_s);
+  }
+  st2.col_norm_hi = cn2.data();
+  st2.n_coeff_hi = st1->n_coeff_hi;
+  st2.eta_n = st1->eta_n;
+  std::vector<u8> psd_tail(chk_avx2::l0c1_psd_extra_bytes(oc.n, oc.p), 0);
+  chk_avx2::l0c1_psd_init(psd_tail.data(), oc.n, oc.p);
+  auto *psd2 = reinterpret_cast<chk_avx2::BwenL0C1PsdState *>(psd_tail.data());
+  psd2->m = m;
+  for (u64 a = 0; a < m; ++a) {
+    psd2->cols[a] = cols1[a];
+    psd2->rho_eff[a] = B1[a];
+    psd2->row_err[a] = 0.0;
+    for (u64 b = 0; b < m; ++b) psd2->L[a * m + b] = L1[a * m + b];
+    f64 lo_s = 0.0, hi_s = 0.0;
+    iv_norm2_sq_f64(psd2->L + a * m, a + 1ULL, &lo_s, &hi_s);
+    psd2->L_norm_hi[a] = f64_sqrt_hi(hi_s);
+    if (c0_f64_to_bits(psd2->L_norm_hi[a]) != c0_f64_to_bits(ln1[a])) {
+      std::fprintf(stderr, "FAIL [psd_sdd_n260]: L_norm mismatch at a=%llu\n", (unsigned long long)a);
+      return 1;
+    }
+  }
+  f64 mf = (f64)m, m_nu = f64_mul_hi(mf, iv_u()), m_den = f64_sub_lo(1.0, m_nu);
+  f64 m_coeff = f64_div_hi(m_nu, m_den), m_eta = f64_div_hi(f64_mul_hi(mf, iv_eta()), m_den);
+  if (!chk_avx2::l0c1_psd_check_sdd(&p2, &st2, psd2, m_coeff, m_eta)) {
+    std::fprintf(stderr, "FAIL [psd_sdd_n260]: l0c1_psd_check_sdd failed\n");
+    return 1;
+  }
+  for (u64 a = 0; a < m; ++a) {
+    if (c0_f64_to_bits(psd2->rho_eff[a]) != c0_f64_to_bits(rho1[a])) {
+      std::fprintf(stderr, "FAIL [psd_sdd_n260]: rho_eff bit mismatch at a=%llu (%.17g vs %.17g)\n",
+                   (unsigned long long)a, rho1[a], psd2->rho_eff[a]);
+      return 1;
+    }
+  }
+  std::printf("  [PASS] Stage-1 l0c_psd_cert_sdd == Stage-2 l0c1_psd_check_sdd bit-exact on n=260, m=%llu (avx2=1, v8=1)\n",
+              (unsigned long long)m);
+  return 0;
+}
+
 }  // namespace
 
 int main() {
@@ -1042,5 +1146,6 @@ int main() {
   std::printf("=== Running Hostile Tampering Suite (AVX2 + EVEX-512) ===\n");
   int tamper_fails = run_hostile_tampering_suite();
   std::printf("=== Hostile Tampering: %d failures ===\n", tamper_fails);
-  return (failures == 0 && tamper_fails == 0) ? 0 : 1;
+  int parity_fails = run_psd_sdd_emit_parity_regression();
+  return (failures == 0 && tamper_fails == 0 && parity_fails == 0) ? 0 : 1;
 }

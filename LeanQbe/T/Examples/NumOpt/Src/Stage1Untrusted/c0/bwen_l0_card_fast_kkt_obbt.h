@@ -416,14 +416,36 @@ BWEN_FN u64 l0c_kkt_obbt_fixed_point(L0CardState *st, const f64 *theta,
         st->tmp4_idx[0] == 0xFFFFFFFFu && st->obbt_emit_cnt > 0ULL) {
       st->tmp4_idx[0] = st->obbt_emit_th_slot[st->obbt_emit_cnt - 1ULL];
     }
-    u64 tight_kkt = l0c_kkt_obbt_pass_kkt(st, theta, cur_mu, r_hi, st->tmp4_idx);
+    f64 kkt_mu = cur_mu;
+    f64 kkt_r_hi = r_hi;
+    if (tight_xj > 0ULL) {
+      if (!l0c_kkt_obbt_refresh_dual(st, fit_lo, st->tmp4)) {
+        total_tight = total_tight + tight_xj;
+        break;
+      }
+      f64 kkt_d = st->tmp4[0];
+      kkt_mu = st->tmp4[1];
+      f64 kkt_d_safe = (eps_d > 0.0 && iv_is_finite(eps_d)) ? f64_sub_lo(kkt_d, eps_d) : kkt_d;
+      f64 kkt_g = f64_sub_hi(P_cut, kkt_d_safe);
+      if (!iv_is_finite(kkt_g)) {
+        total_tight = total_tight + tight_xj;
+        break;
+      }
+      f64 kkt_delta = (kkt_g > 0.0) ? kkt_g : 0.0;
+      kkt_r_hi = f64_sqrt_hi(f64_mul_hi(2.0, kkt_delta));
+      if (!iv_is_finite(kkt_r_hi)) {
+        total_tight = total_tight + tight_xj;
+        break;
+      }
+    }
+    u64 tight_kkt = l0c_kkt_obbt_pass_kkt(st, theta, kkt_mu, kkt_r_hi, st->tmp4_idx);
     u64 rd_tight = tight_xj + tight_kkt;
     total_tight = total_tight + rd_tight;
     if (rd_tight == 0ULL) {
       break;
     }
     if (rd + 1ULL < 3ULL) {
-      if (!l0c_kkt_obbt_refresh_dual(st, fit_lo, st->tmp4)) {
+      if (tight_kkt > 0ULL && !l0c_kkt_obbt_refresh_dual(st, fit_lo, st->tmp4)) {
         break;
       }
       f64 next_d = st->tmp4[0];

@@ -901,7 +901,7 @@ BWEN_FN bool l0c_psd_cert_sdd(L0CardState *st, u64 m, u64 col_off, u64 mat_off, 
   while (a < m) {
     row_err[a] = 0.0;
     B_diag[a] = scale * B_diag[a];
-    if (!l0c_iv_norm2_sq_f64(L + a * m, a + 1ULL, &st->cert.tmp_lo, &st->cert.tmp_hi)) {
+    if (!iv_norm2_sq_f64(L + a * m, a + 1ULL, &st->cert.tmp_lo, &st->cert.tmp_hi)) {
       return false;
     }
     L_norm[a] = f64_sqrt_hi(st->cert.tmp_hi);
@@ -911,9 +911,11 @@ BWEN_FN bool l0c_psd_cert_sdd(L0CardState *st, u64 m, u64 col_off, u64 mat_off, 
   if (!(m_den > 0.0)) { return false; }
   f64 m_coeff = f64_div_hi(m_nu, m_den);
   f64 m_eta = f64_div_hi(f64_mul_hi(mf, iv_eta()), m_den);
+  u64 n = prob->n;
   a = 0ULL;
   while (a < m) {
     u64 ca = (u64)cols[a];
+    const f64 *xa = prob->X + ca * n;
     const f64 *la = L + a * m;
     f64 nc_ga = f64_mul_hi(st->n_coeff_hi, st->col_norm_iv_hi[ca]);
     f64 mc_la = f64_mul_hi(m_coeff, L_norm[a]);
@@ -921,8 +923,19 @@ BWEN_FN bool l0c_psd_cert_sdd(L0CardState *st, u64 m, u64 col_off, u64 mat_off, 
     while (b < m) {
       u64 cb = (u64)cols[b];
       f64 g_err = f64_add_hi(f64_mul_hi(nc_ga, st->col_norm_iv_hi[cb]), st->eta_n);
-      f64 g_lo = f64_sub_lo(G[a * m + b], g_err);
-      f64 g_hi = f64_add_hi(G[a * m + b], g_err);
+      f64 g_lo = 0.0;
+      f64 g_hi = 0.0;
+      if (st->emit_enabled != 0ULL) {
+        if (!iv_dot_norm_f64(xa, prob->X + cb * n, n, g_err,
+                             &st->cert.tmp_lo, &st->cert.tmp_hi)) {
+          return false;
+        }
+        g_lo = st->cert.tmp_lo;
+        g_hi = st->cert.tmp_hi;
+      } else {
+        g_lo = f64_sub_lo(G[a * m + b], g_err);
+        g_hi = f64_add_hi(G[a * m + b], g_err);
+      }
       f64 m_val = l0c_dot(la, L + b * m, a + 1ULL);
       U[a * m + b] = m_val; U[b * m + a] = m_val;
       f64 m_err = f64_add_hi(f64_mul_hi(mc_la, L_norm[b]), m_eta);

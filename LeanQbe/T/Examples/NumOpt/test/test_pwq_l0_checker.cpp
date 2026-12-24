@@ -492,6 +492,225 @@ bool test_diagnostics() {
   return pass == tot;
 }
 
+bool test_cr_regressions() {
+  std::printf("\n=== PWQ-L0 Edge-Case & Adversarial Fix Regressions ===\n");
+  int pass = 0, tot = 0;
+  auto chk = [&](const char *name, bool ok) {
+    ++tot;
+    if (ok) ++pass;
+    std::printf("  [%s] %s\n", ok ? "PASS" : "FAIL", name);
+  };
+
+  // R01: K > MAX_K and K == 0 cleanly rejected without stack overflow / OOB
+  {
+    const uint64_t n = 4ULL, p = 70ULL;
+    std::vector<double> X(n * p, 0.1), y(n, 1.0);
+    PwqProblem prob; prob.n = n; prob.p = p; prob.X = X.data(); prob.y = y.data();
+    PwqConfig cfg; cfg.K = MAX_K + 1ULL; cfg.M = 1ULL;
+    const auto r_big = solve_pwq_l0(prob, cfg);
+    cfg.K = 0ULL;
+    const auto r_zero = solve_pwq_l0(prob, cfg);
+    chk("R01_K_gt_MAX_K_and_K0_rejected", !r_big.certified && !r_big.stage2_ok && !r_zero.certified);
+  }
+
+  // R02: Invalid rel_tol and min_effect / delta_min cleanly rejected
+  {
+    std::vector<double> X = {1.0, 0.0, 0.0, 1.0}, y = {1.0, 0.5};
+    PwqProblem prob; prob.n = 2ULL; prob.p = 2ULL; prob.X = X.data(); prob.y = y.data();
+    bool ok = true;
+    for (double bad_tol : {-1e-4, iv_qnan(), iv_pinf()}) {
+      PwqConfig c; c.K = 1ULL; c.M = 1ULL; c.rel_tol = bad_tol;
+      if (solve_pwq_l0(prob, c).certified) ok = false;
+    }
+    for (double bad_dm : {0.0, -0.5, iv_qnan(), iv_pinf()}) {
+      PwqConfig c; c.K = 1ULL; c.M = 1ULL; c.min_effect = true; c.delta_min = bad_dm;
+      if (solve_pwq_l0(prob, c).certified) ok = false;
+    }
+    chk("R02_Invalid_rel_tol_and_min_effect", ok);
+  }
+
+  // R03: Minimal n=1, p=1, K=1 exact solve + Stage-2 verify
+  {
+    double X1[1] = {2.0}, y1[1] = {3.0}, rho1[1] = {0.1};
+    PwqProblem prob; prob.n = 1ULL; prob.p = 1ULL; prob.X = X1; prob.y = y1; prob.rho = rho1;
+    PwqConfig cfg; cfg.K = 1ULL; cfg.M = 1ULL; cfg.rel_tol = 1e-6;
+    const auto r = solve_pwq_l0(prob, cfg);
+    const double u_star = 6.0 / 4.1;
+    const double p_star = 0.5 * (3.0 - 2.0 * u_star) * (3.0 - 2.0 * u_star) + 0.05 * u_star * u_star;
+    chk("R03_Minimal_n1_p1_K1", r.certified && r.stage2_ok && r.stage2_err == PWQ1_OK &&
+        std::fabs(r.stage2_P_hi - p_star) <= 1e-6);
+  }
+
+  // R04: pool.size() < M with wide P_hi spread (P1-1: tol_abs uses pool.back().P_hi)
+  {
+    const uint64_t n = 8ULL, p = 2ULL;
+    std::vector<double> X(n * p, 0.0), y(n, 0.0), rho(p, 0.0), l1(p, 1e-4);
+    X[0 * n + 0] = 1.0; X[1 * n + 1] = 1.0;
+    y[0] = 200.0; y[1] = 1.0; y[2] = 0.01;
+    PwqProblem prob; prob.n = n; prob.p = p; prob.X = X.data(); prob.y = y.data();
+    prob.rho = rho.data(); prob.lam_pos = l1.data(); prob.lam_neg = l1.data();
+    PwqConfig cfg; cfg.K = 1ULL; cfg.M = 10ULL; cfg.rel_tol = 1e-5; cfg.use_obbt = false;
+    const auto r = solve_pwq_l0(prob, cfg);
+    const double exp_tol = f64_mul_hi(cfg.rel_tol, iv_max(1.0, iv_abs(r.pool.back().P_hi)));
+    chk("R04_Pool_lt_M_wide_Phi",
+        r.certified && r.stage2_ok && r.stage2_err == PWQ1_OK &&
+        r.pool.size() < cfg.M && r.pool.back().P_hi > 100.0 * r.pool.front().P_hi &&
+        r.cert.tol_abs == exp_tol);
+  }
+
+  // R05a: Unbounded rho=0 signed X with lam1 > 0 (P1-3a closed leaf dual feasibility)
+  {
+    std::mt19937_64 rng(202601ULL);
+    std::normal_distribution<double> nd(0.0, 1.0);
+    const uint64_t n = 12ULL, p = 4ULL;
+    std::vector<double> X(n * p), y(n, 0.0), rho(p, 0.0), l1(p, 0.25);
+    std::vector<double> lo(p, iv_ninf()), hi(p, iv_pinf());
+    for (uint64_t j = 0ULL; j < p; ++j) {
+      double n2 = 0.0;
+      for (uint64_t i = 0ULL; i < n; ++i) { X[j * n + i] = nd(rng); n2 += X[j * n + i] * X[j * n + i]; }
+      const double inv = 1.0 / std::sqrt(n2);
+      for (uint64_t i = 0ULL; i < n; ++i) X[j * n + i] *= inv;
+    }
+    for (uint64_t i = 0ULL; i < n; ++i) y[i] = 1.6 * X[0 * n + i] - 1.3 * X[2 * n + i] + 0.05 * nd(rng);
+    PwqProblem prob; prob.n = n; prob.p = p; prob.X = X.data(); prob.y = y.data();
+    prob.rho = rho.data(); prob.lam_pos = l1.data(); prob.lam_neg = l1.data();
+    prob.lo = lo.data(); prob.hi = hi.data();
+    PwqConfig cfg; cfg.K = 2ULL; cfg.M = 1ULL; cfg.rel_tol = 1e-5; cfg.exact_k = true;
+    const auto oracle = run_brute_force_oracle(prob, cfg);
+    const auto r = solve_pwq_l0(prob, cfg);
+    chk("R05a_Unbounded_rho0_signed_X",
+        r.certified && r.stage2_ok && r.stage2_err == PWQ1_OK &&
+        std::fabs(r.stage2_P_hi - oracle.best_obj) <= 1e-4);
+  }
+
+  // R05b: Unbounded rho=0 Huber loss with lam1 > 0 (P1-3a)
+  {
+    std::mt19937_64 rng(202602ULL);
+    std::normal_distribution<double> nd(0.0, 1.0);
+    const uint64_t n = 12ULL, p = 4ULL;
+    std::vector<double> X(n * p), y(n, 0.0), rho(p, 0.0), l1(p, 0.30);
+    std::vector<double> lo(p, iv_ninf()), hi(p, iv_pinf()), dl(n, -0.6), dh(n, 0.6);
+    for (uint64_t j = 0ULL; j < p; ++j) {
+      double n2 = 0.0;
+      for (uint64_t i = 0ULL; i < n; ++i) { X[j * n + i] = nd(rng); n2 += X[j * n + i] * X[j * n + i]; }
+      const double inv = 1.0 / std::sqrt(n2);
+      for (uint64_t i = 0ULL; i < n; ++i) X[j * n + i] *= inv;
+    }
+    for (uint64_t i = 0ULL; i < n; ++i) y[i] = 1.5 * X[1 * n + i] - 1.1 * X[3 * n + i] + 0.04 * nd(rng);
+    y[0] += 3.0;  // Huber-saturated outlier
+    PwqProblem prob; prob.n = n; prob.p = p; prob.X = X.data(); prob.y = y.data();
+    prob.d_lo = dl.data(); prob.d_hi = dh.data();
+    prob.rho = rho.data(); prob.lam_pos = l1.data(); prob.lam_neg = l1.data();
+    prob.lo = lo.data(); prob.hi = hi.data();
+    PwqConfig cfg; cfg.K = 2ULL; cfg.M = 1ULL; cfg.rel_tol = 1e-5;
+    const auto oracle = run_brute_force_oracle(prob, cfg);
+    const auto r = solve_pwq_l0(prob, cfg);
+    chk("R05b_Unbounded_rho0_Huber",
+        r.certified && r.stage2_ok && r.stage2_err == PWQ1_OK &&
+        std::fabs(r.stage2_P_hi - oracle.best_obj) <= 1e-4);
+  }
+
+  // R06: Uncertified exits never emit unsound lb > obj or fake lb == best_P_hi (P1-3b)
+  {
+    const uint64_t n = 6ULL, p = 3ULL;
+    std::vector<double> X(n * p, 0.0), y(n, 1.0), rho(p, 0.0), lo(p, iv_ninf()), hi(p, iv_pinf());
+    X[0] = 1.0; X[n + 1] = 1.0; X[2 * n + 2] = 1.0;
+    PwqProblem prob; prob.n = n; prob.p = p; prob.X = X.data(); prob.y = y.data();
+    prob.rho = rho.data(); prob.lo = lo.data(); prob.hi = hi.data();
+    PwqConfig cfg; cfg.K = 1ULL; cfg.M = 1ULL; cfg.max_nodes = 8ULL; cfg.use_obbt = false;
+    const auto r_unb = solve_pwq_l0(prob, cfg);
+
+    // Also infeasible exact_k + min_effect box: lo=0, hi=0.1, dmin=0.5
+    std::vector<double> lo_i(p, 0.0), hi_i(p, 0.1), rho_i(p, 0.1);
+    PwqProblem pinf = prob; pinf.lo = lo_i.data(); pinf.hi = hi_i.data(); pinf.rho = rho_i.data();
+    PwqConfig cinf; cinf.K = 2ULL; cinf.M = 1ULL; cinf.exact_k = true; cinf.min_effect = true; cinf.delta_min = 0.5;
+    const auto r_inf = solve_pwq_l0(pinf, cinf);
+    chk("R06_Uncertified_exit_lb_sound",
+        !r_unb.certified && r_unb.lb == iv_ninf() && r_unb.lb <= r_unb.obj &&
+        !r_inf.certified && r_inf.lb == iv_ninf() && r_inf.lb <= r_inf.obj);
+  }
+
+  // R07: Signed MIN_EFFECT at u=0 (P1-4 exact reproducer + coupled 2-coord sign choice)
+  {
+    const uint64_t n = 8ULL, p = 2ULL;
+    std::vector<double> X(n * p, 0.0), y(n, 0.0), lo(p, -4.0), hi(p, 4.0);
+    std::vector<double> l1(p, 0.5), rho(p, 0.0);
+    // X0 has ||X0||^2 = 0.5, X0^T y = -0.4 -> |X0^T y| < lam1=0.5 so relaxed u0=0,
+    // optimal u0 = -0.5 with X0^T r = -0.15 < 0 (exact zero duality gap!)
+    X[0 * n + 0] = 0.5; X[0 * n + 1] = 0.5;
+    X[1 * n + 2] = 1.0;
+    y[0] = -0.4; y[1] = -0.4; y[2] = 2.5;
+    // Add exact orthogonal residual so total optimal objective = 1.53875
+    y[3] = std::sqrt(2.0 * (1.53875 - 1.3975));
+    PwqProblem prob; prob.n = n; prob.p = p; prob.X = X.data(); prob.y = y.data();
+    prob.lo = lo.data(); prob.hi = hi.data();
+    prob.lam_pos = l1.data(); prob.lam_neg = l1.data(); prob.rho = rho.data();
+    PwqConfig cfg; cfg.K = 2ULL; cfg.M = 1ULL; cfg.exact_k = true;
+    cfg.min_effect = true; cfg.delta_min = 0.5; cfg.rel_tol = 1e-6;
+    const auto oracle = run_brute_force_oracle(prob, cfg);
+    const auto r = solve_pwq_l0(prob, cfg);
+    const bool got_u0_neg = !r.pool.empty() && r.pool[0].vals.size() == 2U &&
+                            std::fabs(r.pool[0].vals[0] - (-0.5)) <= 1e-9;
+    chk("R07a_Signed_MinEffect_u0_neg",
+        r.certified && r.stage2_ok && r.stage2_err == PWQ1_OK && got_u0_neg &&
+        std::fabs(r.stage2_P_hi - 1.53875) <= 1e-6 &&
+        std::fabs(r.stage2_P_hi - oracle.best_obj) <= 1e-6);
+
+    // R07b: Both coordinates soft-thresholded to 0.0 with opposite optimal signs (-0.5, +0.5)
+    std::vector<double> X2(n * p, 0.0), y2(n, 0.0);
+    X2[0 * n + 0] = 0.5; X2[0 * n + 1] = 0.5;
+    X2[1 * n + 2] = 0.5; X2[1 * n + 3] = 0.5;
+    y2[0] = -0.4; y2[1] = -0.4; y2[2] = 0.35; y2[3] = 0.35;
+    PwqProblem prob2 = prob; prob2.X = X2.data(); prob2.y = y2.data();
+    const auto oracle2 = run_brute_force_oracle(prob2, cfg);
+    const auto r2 = solve_pwq_l0(prob2, cfg);
+    const bool got_both = !r2.pool.empty() && r2.pool[0].vals.size() == 2U &&
+                          std::fabs(r2.pool[0].vals[0] - (-0.5)) <= 1e-9 &&
+                          std::fabs(r2.pool[0].vals[1] - 0.5) <= 1e-9;
+    chk("R07b_Signed_MinEffect_dual_zero_flip",
+        r2.certified && r2.stage2_ok && r2.stage2_err == PWQ1_OK && got_both &&
+        std::fabs(r2.stage2_P_hi - oracle2.best_obj) <= 1e-6);
+  }
+
+  // R08: Tiny Huber cap (1e-20) ray scaling (P2-2: threshold 0.0 instead of 1e-18)
+  {
+    const uint64_t n = 8ULL, p = 4ULL;
+    std::vector<double> X(n * p, 0.0), y(n, 1.0), dl(n, -1e-20), dh(n, 1e-20);
+    std::vector<double> rho(p, 1e-2), lo(p, 0.0), hi(p, 5.0);
+    for (uint64_t j = 0ULL; j < p; ++j) X[j * n + j] = 1.0;
+    PwqProblem prob; prob.n = n; prob.p = p; prob.X = X.data(); prob.y = y.data();
+    prob.d_lo = dl.data(); prob.d_hi = dh.data();
+    prob.rho = rho.data(); prob.lo = lo.data(); prob.hi = hi.data();
+    PwqConfig cfg; cfg.K = 2ULL; cfg.M = 1ULL; cfg.rel_tol = 1e-5;
+    const auto oracle = run_brute_force_oracle(prob, cfg);
+    const auto r = solve_pwq_l0(prob, cfg);
+    chk("R08_Tiny_Huber_cap_1e_20",
+        r.certified && r.stage2_ok && r.stage2_err == PWQ1_OK &&
+        std::fabs(r.stage2_P_hi - oracle.best_obj) <= 1e-6);
+  }
+
+  // R09: Deep BnB tree exercises iterative emit_tree_dfs (P2-1)
+  {
+    const uint64_t n = 8ULL, p = 32ULL;
+    std::vector<double> X(n * p, 0.0), y(n, 0.0), rho(p, 1e-2), lo(p, 0.0), hi(p, 2.0);
+    for (uint64_t j = 0ULL; j < p; ++j) {
+      X[j * n + (j % n)] = 1.0;
+      X[j * n + ((j + 1ULL) % n)] = 0.05;
+    }
+    for (uint64_t i = 0ULL; i < n; ++i) y[i] = 1.0;
+    PwqProblem prob; prob.n = n; prob.p = p; prob.X = X.data(); prob.y = y.data();
+    prob.rho = rho.data(); prob.lo = lo.data(); prob.hi = hi.data();
+    PwqConfig cfg; cfg.K = 1ULL; cfg.M = 1ULL; cfg.exact_k = true;
+    cfg.rel_tol = 1e-6; cfg.use_screening = false; cfg.use_obbt = false;
+    const auto r = solve_pwq_l0(prob, cfg);
+    chk("R09_Deep_tree_iterative_emit",
+        r.certified && r.stage2_ok && r.stage2_err == PWQ1_OK && r.stage2_leaves >= 25ULL);
+  }
+
+  std::printf("Regressions Summary: %d / %d PASSED\n", pass, tot);
+  return pass == tot;
+}
+
 }  // namespace
 
 int main() {
@@ -737,9 +956,10 @@ int main() {
   std::printf("\nTampering Summary: %d / %d REJECTED cleanly!\n", tamp_pass, tamp_tot);
 
   const bool diag_ok = test_diagnostics();
+  const bool reg_ok = test_cr_regressions();
   const bool all_ok = (passed == static_cast<int>(cases.size())) &&
                       (unsound_cnt == 0) && (miss_cnt == 0) &&
-                      (tamp_pass == tamp_tot) && diag_ok;
+                      (tamp_pass == tamp_tot) && diag_ok && reg_ok;
   std::printf("\nOVERALL PWQ-L0 GATE: %s\n", all_ok ? "PASS" : "FAIL");
   return all_ok ? 0 : 1;
 }

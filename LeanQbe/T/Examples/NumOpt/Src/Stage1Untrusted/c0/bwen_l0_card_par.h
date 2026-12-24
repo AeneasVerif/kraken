@@ -988,21 +988,30 @@ static inline bool finalize_root_cert(L0CardState *rst, f64 tol_abs,
       w.push_back(omode);
       w.push_back(c0_f64_to_bits(rst->obbt_emit_mu[oi]));
       if (omode == L0C1_OBBT_DUAL_KKT) {
-        if (rst->obbt_emit_kkt_off == nullptr || rst->obbt_emit_kkt_len == nullptr ||
+        u32 tsl = rst->obbt_emit_th_slot[oi];
+        if (tsl == 0xFFFFFFFFu || (u64)tsl >= rst->emit_theta_len ||
+            rst->obbt_emit_kkt_off == nullptr || rst->obbt_emit_kkt_len == nullptr ||
             rst->emit_kkt_col == nullptr || rst->emit_kkt_tau == nullptr) {
           return false;
         }
         u64 koff = (u64)rst->obbt_emit_kkt_off[oi];
         u64 nk = (u64)rst->obbt_emit_kkt_len[oi];
+        if (koff + nk > rst->emit_kkt_len) {
+          return false;
+        }
         w.push_back(nk);
-        const f64 *th = rst->emit_thetas + (u64)rst->obbt_emit_th_slot[oi] * (rst->prob->n + 1ULL);
+        const f64 *th = rst->emit_thetas + (u64)tsl * (rst->prob->n + 1ULL);
         for (u64 i = 0ULL; i < rst->prob->n; ++i) w.push_back(c0_f64_to_bits(th[1ULL + i]));
         for (u64 k = 0ULL; k < nk; ++k) {
           w.push_back((u64)rst->emit_kkt_col[koff + k]);
           w.push_back(c0_f64_to_bits(rst->emit_kkt_tau[koff + k]));
         }
       } else if (omode == L0C1_OBBT_DUAL_XJ) {
-        const f64 *th = rst->emit_thetas + (u64)rst->obbt_emit_th_slot[oi] * (rst->prob->n + 1ULL);
+        u32 tsl = rst->obbt_emit_th_slot[oi];
+        if (tsl == 0xFFFFFFFFu || (u64)tsl >= rst->emit_theta_len) {
+          return false;
+        }
+        const f64 *th = rst->emit_thetas + (u64)tsl * (rst->prob->n + 1ULL);
         for (u64 i = 0ULL; i < rst->prob->n; ++i) w.push_back(c0_f64_to_bits(th[1ULL + i]));
       }
       n_events += 1ULL;
@@ -1340,6 +1349,7 @@ static inline uint64_t bwen_l0_card_par_solve(const uint8_t *prob_buf, uint64_t 
   rst->emit_theta_len = 0ULL;
   rst->emit_scr_len = 0ULL;
   rst->emit_mc_w_len = 0ULL;
+  rst->emit_kkt_len = 0ULL;
 
   f64 root_mu = l0c_init_root(rst);
 
