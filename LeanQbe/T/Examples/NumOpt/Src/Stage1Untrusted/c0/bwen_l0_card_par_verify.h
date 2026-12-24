@@ -363,11 +363,57 @@ static inline bool extract_defers_from_cert(uint64_t n, uint64_t p,
   const bool comp_d = (flags & L0C1_FLAG_COMP_DISTINCT) != 0ULL;
   const bool is_init = (flags & L0C1_FLAG_SHARD_INIT) != 0ULL;
   const bool can_defer = (flags & L0C1_FLAG_SHARD_DEFER) != 0ULL;
+  const bool has_node_psd = (flags & L0C1_FLAG_NODE_PSD) != 0ULL;
+  if (has_node_psd && can_defer) return false;
   const u64 stride = l0c1_align8(p);
   const u64 n_aw = stride >> 3ULL;
   u64 pos = L0C1_HDR_WORDS + p + (comp_d ? p : 0ULL);
-  if (is_init) pos += 1ULL + n_aw;
+  const u64 *comp_id = comp_d ? (cw + L0C1_HDR_WORDS + p) : nullptr;
+  std::vector<std::vector<uint8_t>> stk;
+  u64 psd_m = 0ULL;
+  bool psd_active = false;
+  size_t psd_owner_sp = 0;
+  if (is_init) {
+    if (pos + 1ULL + n_aw > clen_w) return false;
+    if (has_node_psd) {
+      const uint8_t *ab = cert.data() + static_cast<size_t>((pos + 1ULL) * 8ULL);
+      stk.emplace_back(ab, ab + p);
+    }
+    pos += 1ULL + n_aw;
+  } else if (has_node_psd) {
+    stk.emplace_back(static_cast<size_t>(p), static_cast<uint8_t>(L0C1_UNDEC));
+  }
   if (pos > clen_w) return false;
+
+  auto apply_scr_ops = [&](u64 fix_pos, u64 nf) {
+    if (!has_node_psd || stk.empty()) return;
+    auto &top = stk.back();
+    for (u64 r = 0ULL; r < nf; ++r) {
+      u64 op_w = cw[fix_pos + r];
+      u64 kind = op_w >> 32ULL;
+      u64 arg = op_w & 0xFFFFFFFFULL;
+      if (kind == L0C1_SCR_KIND_FIX0 && arg < p) {
+        top[arg] = L0C1_FIXED0;
+      } else if (kind == L0C1_SCR_KIND_FIX1 && arg < p) {
+        top[arg] = L0C1_FIXED1;
+        if (comp_d && comp_id != nullptr) {
+          u64 cid = comp_id[arg];
+          for (u64 j = 0ULL; j < p; ++j) {
+            if (j != arg && comp_id[j] == cid) top[j] = L0C1_FIXED0;
+          }
+        }
+      } else if (kind == L0C1_SCR_KIND_MP_COMP && comp_d && comp_id != nullptr) {
+        u64 cid = arg & 0xFFFFULL;
+        u64 g = (arg >> 16ULL) & 0xFFFFULL;
+        u8 mtag = static_cast<u8>(L0C1_MP_BASE + g);
+        for (u64 j = 0ULL; j < p; ++j) {
+          if (comp_id[j] == cid && top[j] == L0C1_UNDEC) top[j] = mtag;
+        }
+      } else if (kind == L0C1_SCR_KIND_MP_DOM0 && arg < p) {
+        top[arg] = L0C1_FIXED0;
+      }
+    }
+  };
 
   for (u64 ev = 0ULL; ev < n_events; ++ev) {
     if (pos >= clen_w) return false;
@@ -379,40 +425,114 @@ static inline bool extract_defers_from_cert(uint64_t n, uint64_t p,
       pos += 1ULL + 2ULL * k;
     } else if (tag == L0C1_OP_BRANCH) {
       if (pos + 1ULL > clen_w) return false;
+      u64 bv = cw[pos];
       pos += 1ULL;
+      if (has_node_psd) {
+        if (stk.empty() || bv >= p) return false;
+        std::vector<uint8_t> c1 = stk.back();
+        stk.back()[bv] = L0C1_FIXED0;
+        c1[bv] = L0C1_FIXED1;
+        if (comp_d && comp_id != nullptr) {
+          u64 cid = comp_id[bv];
+          for (u64 j = 0ULL; j < p; ++j) {
+            if (j != bv && comp_id[j] == cid) c1[j] = L0C1_FIXED0;
+          }
+        }
+        stk.push_back(std::move(c1));
+      }
     } else if (tag == L0C1_OP_SOS1_BRANCH || tag == L0C1_OP_SOS1_SPLIT) {
       if (pos + 2ULL > clen_w) return false;
+      u64 g = cw[pos];
       u64 cnt = cw[pos + 1ULL];
       if (cnt > p || pos + 2ULL + cnt > clen_w) return false;
+      if (has_node_psd) {
+        if (stk.empty()) return false;
+        u8 mtag = static_cast<u8>(L0C1_MP_BASE + g);
+        std::vector<uint8_t> c1 = stk.back();
+        if (tag == L0C1_OP_SOS1_BRANCH) {
+          for (u64 r = 0ULL; r < cnt; ++r) {
+            u64 idx = cw[pos + 2ULL + r];
+            if (idx >= p) return false;
+            stk.back()[idx] = L0C1_FIXED0;
+            c1[idx] = mtag;
+          }
+        } else {
+          for (u64 r = 0ULL; r < cnt; ++r) {
+            u64 idx = cw[pos + 2ULL + r];
+            if (idx >= p) return false;
+            stk.back()[idx] = L0C1_FIXED0;
+            c1[idx] = 255u;
+          }
+          u8 repl = comp_d ? static_cast<u8>(L0C1_FIXED0) : static_cast<u8>(L0C1_UNDEC);
+          for (u64 j = 0ULL; j < p; ++j) {
+            if (c1[j] == mtag) c1[j] = repl;
+            else if (c1[j] == 255u) c1[j] = mtag;
+          }
+        }
+        stk.push_back(std::move(c1));
+      }
       pos += 2ULL + cnt;
     } else if (tag == L0C1_OP_SOS1_SINGLETON) {
       if (pos + 2ULL > clen_w) return false;
+      u64 idx = cw[pos + 1ULL];
       pos += 2ULL;
-    } else if (tag == L0C1_OP_INFEAS || tag == L0C1_OP_COLLAPSE0 || tag == L0C1_OP_COLLAPSE1) {
-      /* 0 body words */
+      if (has_node_psd) {
+        if (stk.empty() || idx >= p) return false;
+        stk.back()[idx] = L0C1_FIXED1;
+      }
+    } else if (tag == L0C1_OP_INFEAS) {
+      if (has_node_psd) {
+        if (stk.empty()) return false;
+        stk.pop_back();
+      }
+    } else if (tag == L0C1_OP_COLLAPSE0) {
+      if (has_node_psd && !stk.empty()) {
+        for (u64 j = 0ULL; j < p; ++j) {
+          if (stk.back()[j] == L0C1_UNDEC) stk.back()[j] = L0C1_FIXED0;
+        }
+      }
+    } else if (tag == L0C1_OP_COLLAPSE1) {
+      if (has_node_psd && !stk.empty()) {
+        for (u64 j = 0ULL; j < p; ++j) {
+          if (stk.back()[j] == L0C1_UNDEC) stk.back()[j] = L0C1_FIXED1;
+        }
+      }
     } else if (tag == L0C1_OP_DUAL_PRUNE || tag == L0C1_OP_CLOSE_LEAF) {
       if (pos + 1ULL + n > clen_w) return false;
       pos += 1ULL + n;
+      if (has_node_psd) {
+        if (stk.empty()) return false;
+        stk.pop_back();
+      }
     } else if (tag == L0C1_OP_SCREEN) {
       if (pos + 2ULL > clen_w) return false;
       u64 nf = cw[pos + 1ULL];
-      if (nf > p || pos + 2ULL + nf + n > clen_w) return false;
+      if (nf > 2ULL * p || pos + 2ULL + nf + n > clen_w) return false;
+      apply_scr_ops(pos + 2ULL, nf);
       pos += 2ULL + nf + n;
     } else if (tag == L0C1_OP_RESCREEN_MU) {
       if (pos + 2ULL > clen_w) return false;
       u64 nf = cw[pos + 1ULL];
-      if (nf > p || pos + 2ULL + nf > clen_w) return false;
+      if (nf > 2ULL * p || pos + 2ULL + nf > clen_w) return false;
+      apply_scr_ops(pos + 2ULL, nf);
       pos += 2ULL + nf;
     } else if (tag == L0C1_OP_MULTICUT_PRUNE) {
       if (pos + 2ULL > clen_w) return false;
       u64 T = cw[pos + 1ULL];
       if (T == 0ULL || T > 16ULL || pos + 2ULL + T + T * n > clen_w) return false;
       pos += 2ULL + T + T * n;
+      if (has_node_psd) {
+        if (stk.empty()) return false;
+        stk.pop_back();
+      }
     } else if (tag == L0C1_OP_MULTICUT_SCREEN) {
       if (pos + 3ULL > clen_w) return false;
       u64 T = cw[pos + 1ULL];
       u64 nf = cw[pos + 2ULL];
-      if (T == 0ULL || T > 16ULL || nf > p || pos + 3ULL + T + nf + T * n > clen_w) return false;
+      if (T == 0ULL || T > 16ULL || nf > 2ULL * p || pos + 3ULL + T + nf + T * n > clen_w) {
+        return false;
+      }
+      apply_scr_ops(pos + 3ULL + T, nf);
       pos += 3ULL + T + nf + T * n;
     } else if (tag == L0C1_OP_OBBT_TIGHTEN) {
       if (pos + 2ULL > clen_w) return false;
@@ -445,9 +565,50 @@ static inline bool extract_defers_from_cert(uint64_t n, uint64_t p,
       dr.assign.assign(ab, ab + p);
       out_defers.push_back(std::move(dr));
       pos += 2ULL + n_aw;
+      if (has_node_psd) {
+        if (stk.empty()) return false;
+        stk.pop_back();
+      }
+    } else if (tag == L0C1_OP_NODE_PSD) {
+      if (!has_node_psd || psd_active || stk.empty()) return false;
+      u64 m = 0ULL;
+      for (u64 j = 0ULL; j < p; ++j) {
+        if (stk.back()[j] != L0C1_FIXED0) ++m;
+      }
+      if (m < 2ULL || m > n || m > L0C1_MAX_PSD_M) return false;
+      u64 tri = (m * (m + 1ULL)) / 2ULL;
+      if (pos + m + tri > clen_w) return false;
+      pos += m + tri;
+      psd_m = m;
+      psd_active = true;
+      psd_owner_sp = stk.size();
+    } else if (tag == L0C1_OP_PSD_PRUNE) {
+      if (!has_node_psd || !psd_active || stk.size() < psd_owner_sp) return false;
+      if (pos + 1ULL + psd_m > clen_w) return false;
+      pos += 1ULL + psd_m;
+      stk.pop_back();
+    } else if (tag == L0C1_OP_PSD_MC_PRUNE) {
+      if (!has_node_psd || !psd_active || stk.size() < psd_owner_sp) return false;
+      if (pos + 2ULL > clen_w) return false;
+      u64 T = cw[pos + 1ULL];
+      if (T == 0ULL || T > 16ULL || pos + 2ULL + T + T * psd_m > clen_w) return false;
+      pos += 2ULL + T + T * psd_m;
+      stk.pop_back();
+    } else if (tag == L0C1_OP_PSD_SCREEN) {
+      if (!has_node_psd || !psd_active || stk.size() < psd_owner_sp) return false;
+      if (pos + 3ULL > clen_w) return false;
+      u64 T = cw[pos + 1ULL];
+      u64 nf = cw[pos + 2ULL];
+      if (T == 0ULL || T > 16ULL || nf == 0ULL || nf > 2ULL * p ||
+          pos + 3ULL + T + nf + T * psd_m > clen_w) {
+        return false;
+      }
+      apply_scr_ops(pos + 3ULL + T, nf);
+      pos += 3ULL + T + nf + T * psd_m;
     } else {
       return false;
     }
+    if (psd_active && stk.size() < psd_owner_sp) psd_active = false;
   }
   return pos == clen_w;
 }
@@ -468,7 +629,7 @@ static inline bool shard_header_matches_root(uint64_t p, const std::vector<uint8
       scw[5ULL] != rcw[5ULL] || scw[6ULL] != rcw[6ULL]) {
     return false;
   }
-  if ((sflags & L0C1_FLAG_SHARD_INIT) == 0ULL || (sflags & 0xFFFFFFFF000000C0ULL) != 0ULL ||
+  if ((sflags & L0C1_FLAG_SHARD_INIT) == 0ULL || (sflags & 0xFFFFFFFF00000080ULL) != 0ULL ||
       (sflags & core_mask) != (rflags & core_mask)) {
     return false;
   }
@@ -519,7 +680,7 @@ static inline uint64_t bwen_l0_card_par_verify_forest(
   /* ---- PHASE 1 (1T): Verify Root Skeleton T_root via verified check_fn ---- */
   const u64 *rcw = reinterpret_cast<const u64 *>(forest.root_cert.data());
   const u64 rflags = rcw[3ULL];
-  if ((rflags & L0C1_FLAG_SHARD_INIT) != 0ULL || (rflags & 0xFFFFFFFF000000C0ULL) != 0ULL) {
+  if ((rflags & L0C1_FLAG_SHARD_INIT) != 0ULL || (rflags & 0xFFFFFFFF00000080ULL) != 0ULL) {
     res.err_code = L0C1_ERR_BAD_CERT;
     return 0ULL;
   }
@@ -534,6 +695,7 @@ static inline uint64_t bwen_l0_card_par_verify_forest(
     return 0ULL;
   }
   if (r_has_obbt) r_need += p * 8ULL;
+  if ((rflags & L0C1_FLAG_NODE_PSD) != 0ULL) r_need += l0c1_psd_extra_bytes(n, p);
 
   std::vector<uint8_t> rwork(static_cast<size_t>(r_need + 64ULL), 0u);
   u64 rrc = check_fn(prob_buf, plen, forest.root_cert.data(),
@@ -662,6 +824,7 @@ static inline uint64_t bwen_l0_card_par_verify_forest(
           err = L0C1_ERR_BAD_BUF;
         } else {
           if ((sflags & L0C1_FLAG_OBBT) != 0ULL) w_need += p * 8ULL;
+          if ((sflags & L0C1_FLAG_NODE_PSD) != 0ULL) w_need += l0c1_psd_extra_bytes(n, p);
           if (wbuf.size() < static_cast<size_t>(w_need + 64ULL)) {
             wbuf.resize(static_cast<size_t>(w_need + 64ULL), 0u);
           }

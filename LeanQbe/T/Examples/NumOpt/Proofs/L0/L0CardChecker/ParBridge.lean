@@ -72,17 +72,17 @@ public section
   flags &&& (~~~48#64)
 
 theorem l0c1_flags_mask_unsharded {flags : BitVec 64}
-    (hMaskC0 : (flags &&& 0xFFFFFFFF000000C0#64) = 0#64)
+    (hMask80 : (flags &&& 0xFFFFFFFF00000080#64) = 0#64)
     (hNoSh : l0c1IsSharded flags = false) :
-    (flags &&& 0xFFFFFFFF000000F0#64) = 0#64 := by
+    (flags &&& 0xFFFFFFFF000000B0#64) = 0#64 := by
   unfold l0c1IsSharded l0c1HasShardDefer l0c1HasShardInit l0c1FlagShardDefer l0c1FlagShardInit
     at hNoSh
   have h16 : (flags &&& 16#64) = 0#64 :=
     Classical.byContradiction fun hne => by simp [hne] at hNoSh
   have h32 : (flags &&& 32#64) = 0#64 :=
     Classical.byContradiction fun hne => by simp [hne] at hNoSh
-  have hOr : (0xFFFFFFFF000000C0#64 ||| 16#64 ||| 32#64) = 0xFFFFFFFF000000F0#64 := by decide
-  rw [← hOr, BitVec.and_or_distrib_left, BitVec.and_or_distrib_left, hMaskC0, h16, h32]; rfl
+  have hOr : (0xFFFFFFFF00000080#64 ||| 16#64 ||| 32#64) = 0xFFFFFFFF000000B0#64 := by decide
+  rw [← hOr, BitVec.and_or_distrib_left, BitVec.and_or_distrib_left, hMask80, h16, h32]; rfl
 
 theorem l0c1CoreFlags_eq_fields {f1 f2 : BitVec 64} (h : l0c1CoreFlags f1 = l0c1CoreFlags f2) :
     l0c1HasExactK f1 = l0c1HasExactK f2 ∧

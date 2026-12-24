@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-command ASan + UBSan + -Wall -Wextra -Werror runner for all 18 NumOpt C0++/C++17 test suites.
+# One-command ASan + UBSan + -Wall -Wextra -Werror runner for all 20 NumOpt C0++/C++17 test suites.
 # Usage: bash LeanQbe/T/Examples/NumOpt/test/run_tests.sh [--quick]
 set -euo pipefail
 
@@ -62,6 +62,7 @@ TESTS=(
   test_l0_card_par
   test_l0_card_verified
   test_l0_kkt_obbt
+  test_l0_depth_psd
   test_spectral_uq_varpro
 )
 
@@ -79,7 +80,7 @@ for t in "${TESTS[@]}"; do
   extra_libs=(-lm)
   run_args=()
   case "$t" in
-    *_avx512|test_l0_kkt_obbt)
+    *_avx512|test_l0_kkt_obbt|test_l0_depth_psd)
       if [ "$HAS_AVX512F" -eq 1 ]; then
         extra_cxx+=(-mavx512f -mavx512dq -mavx512vl -mfma)
       fi

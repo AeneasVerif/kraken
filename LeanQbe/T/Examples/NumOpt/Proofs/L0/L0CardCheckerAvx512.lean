@@ -28,6 +28,8 @@ import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.ObbtDualRadius
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.KktObbt
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.StepObbt
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.ShardFrontier
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.DepthPsdInit
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.DepthPsdEval
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.ReplayStream
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.CheckBytes
 import LeanQbe.T.Examples.NumOpt.Proofs.Tactics
@@ -54,6 +56,7 @@ open LeanQbe.T
 open LeanQbe.T.Examples.NumOpt.Src.L0CardCheckerAvx512
 open LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.Specs
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.DepthPsdSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.Core
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.SparsePrimal
@@ -76,6 +79,8 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ObbtDualRadius
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.KktObbt
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.StepObbt
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ShardFrontier
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.DepthPsdInit
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.DepthPsdEval
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ReplayStream
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.CheckBytes
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardCheckerAvx512.Specs
@@ -149,6 +154,17 @@ public theorem l0CardCheckerAvx512Cert :
     from hMid in l0CardCheckerSpecs
   has_spec hDefer : "l0c1_step_frontier_defer", l0c1StepFrontierDeferSpec
     from hMid in l0CardCheckerSpecs
+  has_spec hPsdExtra : "l0c1_psd_extra_bytes", l0c1PsdExtraBytesSpec
+    from hMid in l0CardCheckerSpecs
+  has_spec hPsdInit : "l0c1_psd_init", l0c1PsdInitSpec from hMid in l0CardCheckerSpecs
+  has_spec hConjRho : "l0c1_coord_conj_hi_rho", l0c1CoordConjHiRhoSpec
+    from hMid in l0CardCheckerSpecs
+  has_spec hCheckSdd : "l0c1_psd_check_sdd", l0c1PsdCheckSddSpec from hMid in l0CardCheckerSpecs
+  has_spec hStepNodePsd : "l0c1_step_node_psd", l0c1StepNodePsdSpec
+    from hMid in l0CardCheckerSpecs
+  has_spec hPsdFillCj : "l0c1_psd_fill_cj", l0c1PsdFillCjSpec from hMid in l0CardCheckerSpecs
+  has_spec hFinishPrune : "l0c1_psd_finish_prune", l0c1PsdFinishPruneSpec
+    from hMid in l0CardCheckerSpecs
   has_spec hReplay : "l0c1_replay_stream", l0c1ReplayStreamSpec from hMid in l0CardCheckerSpecs
   has_spec hCheck : "bwen_l0_card_check_bytes", bwenL0CardCheckBytesSpec
     from hMid in l0CardCheckerSpecs
@@ -189,10 +205,21 @@ public theorem l0CardCheckerAvx512Cert :
     SpecEntry.Impl.of (l0c1_certify_unseen_x_wp Γ hNorm),
     SpecEntry.Impl.of (l0c1_init_root_node_wp Γ),
     SpecEntry.Impl.of (l0c1_step_frontier_defer_wp Γ),
-    SpecEntry.Impl.of (l0c1_replay_stream_wp Γ hSparse hPoolIns hCheckTile hScreen
-      hMulticut hBranch hSos1 hInfCol hBufLeaf hStepObbt hInitRoot hDefer),
+    SpecEntry.Impl.of (l0c1_psd_extra_bytes_wp Γ),
+    SpecEntry.Impl.of (l0c1_psd_init_wp Γ),
+    SpecEntry.Impl.of (l0c1_coord_conj_hi_rho_wp Γ hSubHi hHalf),
+    SpecEntry.Impl.of (l0c1_psd_check_sdd_wp (Γ := Γ) hAddLo hAddHi hSubLo hSubHi hMulHi
+      hDotNormFin),
+    SpecEntry.Impl.of (l0c1_step_node_psd_wp (Γ := Γ) hSubLo hMulHi hDivHi hSqrtHi hNorm hDot
+      hCheckSdd),
+    SpecEntry.Impl.of (l0c1_psd_fill_cj_wp Γ hAddLo hAddHi hSubLo hSubHi hMulLo hMulHi hDivHi
+      hSqrtHi hNorm hDotNormFin hConjRho),
+    SpecEntry.Impl.of (l0c1_psd_finish_prune_wp Γ),
+    SpecEntry.Impl.of (l0c1_replay_stream_wp Γ hSparse hPoolIns hCheckTile hEvalCj hApplyScr
+      hScreen hMulticut hBranch hSos1 hInfCol hBufLeaf hStepObbt hInitRoot hDefer
+      hStepNodePsd hPsdFillCj hFinishPrune),
     SpecEntry.Impl.of (bwen_l0_card_check_bytes_wp Γ hSubLo hSubHi hMulHi hDivHi
-      hWorkBytes hParse hValidate hObbtNonneg hReplay hCertUnseenX),
+      hWorkBytes hParse hValidate hObbtNonneg hPsdExtra hPsdInit hReplay hCertUnseenX),
     SpecEntry.Impl.of (bwen_l0_card_check_v8_bytes_wp Γ hCheck),
     trivial⟩
 

@@ -18,7 +18,7 @@ meta import LeanQbe.T.InlinePlan
 meta import LeanQbe.T.Examples.NumOpt.Src.L0.L0CardCheckerAvx512
 
 /-!
-# L0CardCheckerAvx512 Amd64 Cert Batch `S2` (`certL0c1V8_11..certL0c1V8_15`, `[19..32)`, `13` fns)
+# L0CardCheckerAvx512 Amd64 Cert Batch `S2` (`certL0c1V8_11..certL0c1V8_14`, `[19..31)`, `12` fns)
 -/
 
 set_option autoImplicit false
@@ -54,10 +54,6 @@ seg_cert! certL0c1V8_13 x64Target x64Layout x64Avx512LegalTarget x64LabelClean
 
 seg_cert! certL0c1V8_14 x64Target x64Layout x64Avx512LegalTarget x64LabelClean
   fnSlice14 (hints := liveHintsSlice l0c1Avx512InlPlan 26 31) (ext := ext14)
-  (chunkSize := 1) (maxBound := 4096) (pruneExt := true) (staged := true)
-
-seg_cert! certL0c1V8_15 x64Target x64Layout x64Avx512LegalTarget x64LabelClean
-  fnSlice15 (hints := liveHintsSlice l0c1Avx512InlPlan 31 34) (ext := ext15)
   (chunkSize := 1) (maxBound := 4096) (pruneExt := true) (staged := true)
 
 end LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerAvx512

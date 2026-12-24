@@ -586,7 +586,7 @@ def BwenL0CardCheckerBytesWitness (probBytes certBytes workOut : List UInt8) : P
     cws.getD 4 0#64 = kBit ∧ cws.getD 5 0#64 = dminBit ∧
     cws.getD 6 0#64 = nCompsBit ∧ cws.getD 7 0#64 = nEventsBit ∧
     f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
-    ((flagsBit &&& 0xFFFFFFFF000000C0#64) = 0#64 ∧
+    ((flagsBit &&& 0xFFFFFFFF00000080#64) = 0#64 ∧
       ∃ P0 : UnifiedProb, decodeProbWords pws = some P0) ∧
     poolM = l0c1PoolM flagsBit ∧ 1 ≤ poolM ∧ poolM ≤ l0c1MaxM ∧
     maxD = l0c1MaxDepth flagsBit ∧ 1 ≤ maxD ∧
@@ -1937,63 +1937,6 @@ def l0c1StepFrontierDeferSpec : Spec [i64, i64, i64, i64] [.bool] :=
             l0c1DeferNodeAt p certWs st0.curPos.toNat) →
         Q (ok, ()) m'
 
-def l0c1ReplayStreamSpec : Spec [i64, i64, i64, i64, i64, i64] [.bool] :=
-  fun (probPtr, lam0Ptr, compPtr, certWPtr, clenW, stPtr, ()) m Q _ =>
-    ∃ (ps : BwenL0C1ProbStruct) (pb : L0C1ProbBufs) (P : UnifiedProb)
-      (lam0Ws compWs certWs : List (BitVec 64))
-      (st0 : BwenL0C1StateStruct) (sb0 : L0C1Bufs) (R : Mem 64 → Prop),
-      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st0 sb0 ⋆ R) m ∧
-      L0C1CertRo st0.flags lam0Ptr compPtr certWPtr lam0Ws compWs certWs R ∧
-      ValidatedL0C1Prob ps pb P ∧
-      lam0Ws.length = P.p ∧ (l0c1HasCompDist st0.flags = true → compWs.length = P.p) ∧
-      clenW.toNat = certWs.length ∧ l0c1HdrWords ≤ certWs.length ∧ certWs.length < 2 ^ 58 ∧
-      st0.flags = certWs.getD 3 0#64 ∧ st0.nEvents = certWs.getD 7 0#64 ∧
-      st0.curPos.toNat = l0c1HdrWords + P.p + (if l0c1HasCompDist st0.flags then P.p else 0) ∧
-      st0.curPos.toNat ≤ clenW.toNat ∧
-      f64IsFinite (certWs.getD 2 0#64) = true ∧ 0 ≤ f64ValRat (certWs.getD 2 0#64) ∧
-      L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb0 ∧
-      st0.stride.toNat = bwenAlign8 P.p ∧ st0.cardK.toNat ≤ P.p ∧
-      1 ≤ st0.poolM.toNat ∧ st0.poolM.toNat ≤ l0c1MaxM ∧
-      1 ≤ st0.maxDepth.toNat ∧ st0.maxDepth.toNat ≤ P.p + 2 ∧
-      st0.poolLen = 0#64 ∧ st0.leavesChecked = 0#64 ∧
-      CsConstsOk P.n st0.nCoeffHi st0.etaN ∧
-      ColNormCacheOk P pb sb0.colNormHiWs sb0.colNormOkBs ∧
-      (l0c1HasObbt st0.flags = true →
-        ps.pHi = st0.pTmpBeta + BitVec.ofNat 64 (8 * P.p) ∧
-        (∀ j : Fin P.p, P.lo j = some 0) ∧
-        (∀ (i : Fin P.n) (j : Fin P.p), 0 ≤ P.X i j)) ∧
-      (l0c1HasMinEff st0.flags = true → f64IsFinite st0.deltaMin = true ∧
-        0 < f64ValRat st0.deltaMin) ∧
-      (let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
-       let compId : Fin P.p → Nat := fun k =>
-         if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
-       L0C1ValidProb P lam0 st0.flags st0.nComps.toNat compId ∧
-       (∀ k : Fin P.p, f64IsFinite (lam0Ws.getD k.val 0#64) = true)) ∧
-      ∀ (ok : Bool) (pb' : L0C1ProbBufs) (st' : BwenL0C1StateStruct) (sb' : L0C1Bufs)
-        (m' : Mem 64),
-        L0C1PtEq st' st0 →
-        pb'.xWs = pb.xWs → pb'.yWs = pb.yWs → pb'.lpWs = pb.lpWs → pb'.lnWs = pb.lnWs →
-        pb'.rhoWs = pb.rhoWs → pb'.loWs = pb.loWs → pb'.hiWs.length = P.p →
-        (l0c1HasObbt st0.flags = false → pb'.hiWs = pb.hiWs) →
-        L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb' →
-        (L0C1ProbMem probPtr ps pb' ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
-        (ok = true →
-          1 ≤ st'.poolLen.toNat ∧ st'.poolLen.toNat ≤ st0.poolM.toNat ∧
-          (l0c1IsSharded st0.flags = false → 0 < st'.leavesChecked.toNat) ∧
-          f64IsFinite st'.minDLo = true ∧
-          ColNormCacheOk P pb' sb'.colNormHiWs sb'.colNormOkBs ∧
-          PoolWordsFinite P.p st'.poolLen.toNat sb'.poolPHiWs sb'.poolBetaWs ∧
-          (∃ (hi' : Fin P.p → Option Rat) (hbox' : ∀ j, optBoundLe (P.lo j) (hi' j) = true),
-            ValidatedL0C1Prob ps pb' (unifiedProbWithHi P hi' hbox')) ∧
-          let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
-          let compId : Fin P.p → Nat := fun k =>
-            if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
-          let pool := decodePool P.p sb'.poolPHiWs sb'.poolBetaWs st'.poolLen.toNat
-          L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
-            st0.poolM.toNat pool (f64ValRat (certWs.getD 2 0#64)) [] []
-            (l0c1FrontierExtra P.n P.p certWs)) →
-        Q (ok, ()) m'
-
 def bwenL0CardCheckBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (probPtr, plen, certPtr, clen, workPtr, wlen, ()) m Q _ =>
     ∃ (pb cb wb : List UInt8) (R : Mem 64 → Prop),
@@ -2007,59 +1950,7 @@ def bwenL0CardCheckBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
         (rc = 1#64 → BwenL0CardCheckerBytesWitness pb cb wb') →
         Q (rc, ()) m'
 
-/-! ## 4. Canonical Segment Lists, Environment, & `O(1)` Capability Extractors -/
-
-def l0CardCheckerFns : List Fn :=
-  [l0c1_prob_bytes_size, l0c1_parse_prob_bytes, l0c1_work_bytes, l0c1_validate_prob,
-   l0c1_half_conj_hi, l0c1_coord_conj_hi, l0c1_sparse_primal_upper, l0c1_pool_insert,
-   l0c1_dot4_tile, l0c1_tile_prep, l0c1_tile_col_step, l0c1_check_dual_tile,
-   l0c1_eval_cj_top, l0c1_apply_screen_ops, l0c1_screen_top,
-   l0c1_mc_prep_cuts, l0c1_mc_fill_cj, l0c1_step_multicut,
-   l0c1_step_branch, l0c1_step_sos1, l0c1_step_infeas_collapse,
-   l0c1_step_buffer_leaf, l0c1_obbt_check_nonneg, l0c1_obbt_dual_radius,
-   l0c1_obbt_apply_kkt, l0c1_step_obbt_kkt,
-   l0c1_step_obbt, l0c1_certify_unseen_x, l0c1_init_root_node, l0c1_step_frontier_defer,
-   l0c1_replay_stream, bwen_l0_card_check_bytes]
-
-def l0CardCheckerSpecs : List SpecEntry :=
-  [⟨"l0c1_prob_bytes_size", [i64, i64, i64], [i64], l0c1ProbBytesSizeSpec, true⟩,
-   ⟨"l0c1_parse_prob_bytes", [i64, i64, i64], [.bool], l0c1ParseProbBytesSpec, true⟩,
-   ⟨"l0c1_work_bytes", [i64, i64, i64, i64], [i64], l0c1WorkBytesSpec, true⟩,
-   ⟨"l0c1_validate_prob", [i64, i64, i64, i64, i64], [.bool], l0c1ValidateProbSpec, true⟩,
-   ⟨"l0c1_half_conj_hi", [f64, f64, f64, f64], [f64], bwenHalfConjHiSpec, true⟩,
-   ⟨"l0c1_coord_conj_hi", [i64, i64, f64, f64], [f64], l0c1CoordConjHiSpec, true⟩,
-   ⟨"l0c1_sparse_primal_upper", [i64, i64, i64, i64, i64, i64], [.bool],
-     l0c1SparsePrimalUpperSpec, true⟩,
-   ⟨"l0c1_pool_insert", [i64, i64, f64, i64, i64], [i64], l0c1PoolInsertSpec, true⟩,
-   ⟨"l0c1_dot4_tile", [i64, i64, i64, i64, i64], [], l0c1Dot4TileSpec, true⟩,
-   ⟨"l0c1_tile_prep", [i64, i64], [.bool], l0c1TilePrepSpec, true⟩,
-   ⟨"l0c1_tile_col_step", [i64, i64, i64, i64, i64, i64], [.bool], l0c1TileColStepSpec, true⟩,
-   ⟨"l0c1_check_dual_tile", [i64, i64, i64, i64, f64], [.bool], l0c1CheckDualTileSpec, true⟩,
-   ⟨"l0c1_eval_cj_top", [i64, i64, i64, f64, i64], [.bool], l0c1EvalCjTopSpec, true⟩,
-   ⟨"l0c1_apply_screen_ops", [i64, i64, i64, i64, i64, i64], [.bool],
-     l0c1ApplyScreenOpsSpec, true⟩,
-   ⟨"l0c1_screen_top", [i64, i64, i64, i64, i64, i64], [.bool], l0c1ScreenTopSpec, true⟩,
-   ⟨"l0c1_mc_prep_cuts", [i64, i64, i64, i64, i64], [.bool], l0c1McPrepCutsSpec, true⟩,
-   ⟨"l0c1_mc_fill_cj", [i64, i64, i64], [.bool], l0c1McFillCjSpec, true⟩,
-   ⟨"l0c1_step_multicut", [i64, i64, i64, i64, i64, i64], [.bool], l0c1StepMulticutSpec, true⟩,
-   ⟨"l0c1_step_branch", [i64, i64, i64, i64, i64], [.bool], l0c1StepBranchSpec, true⟩,
-   ⟨"l0c1_step_sos1", [i64, i64, i64, i64, i64, i64], [.bool], l0c1StepSos1Spec, true⟩,
-   ⟨"l0c1_step_infeas_collapse", [i64, i64, i64], [.bool], l0c1StepInfeasCollapseSpec, true⟩,
-   ⟨"l0c1_step_buffer_leaf", [i64, i64, i64, i64, i64], [.bool], l0c1StepBufferLeafSpec, true⟩,
-   ⟨"l0c1_obbt_check_nonneg", [i64], [.bool], l0c1ObbtCheckNonnegSpec, true⟩,
-   ⟨"l0c1_obbt_dual_radius", [i64, i64, i64, i64, f64, i64], [.bool],
-     l0c1ObbtDualRadiusSpec, true⟩,
-   ⟨"l0c1_obbt_apply_kkt", [i64, i64, i64, f64, i64, i64], [.bool],
-     l0c1ObbtApplyKktSpec, true⟩,
-   ⟨"l0c1_step_obbt_kkt", [i64, i64, i64, i64, i64, i64], [.bool],
-     l0c1StepObbtKktSpec, true⟩,
-   ⟨"l0c1_step_obbt", [i64, i64, i64, i64, i64, i64], [.bool], l0c1StepObbtSpec, true⟩,
-   ⟨"l0c1_certify_unseen_x", [i64, i64], [.bool], l0c1CertifyUnseenXSpec, true⟩,
-   ⟨"l0c1_init_root_node", [i64, i64, i64, i64, i64], [.bool], l0c1InitRootNodeSpec, true⟩,
-   ⟨"l0c1_step_frontier_defer", [i64, i64, i64, i64], [.bool], l0c1StepFrontierDeferSpec, true⟩,
-   ⟨"l0c1_replay_stream", [i64, i64, i64, i64, i64, i64], [.bool], l0c1ReplayStreamSpec, true⟩,
-   ⟨"bwen_l0_card_check_bytes", [i64, i64, i64, i64, i64, i64], [i64],
-     bwenL0CardCheckBytesSpec, true⟩]
+/-! ## 4. Canonical `iv64.h` Segment List -/
 
 def l0c1Iv64Specs : List SpecEntry :=
   [⟨"f64_next_up", [f64], [f64], f64NextUpSpec, true⟩,
@@ -2081,57 +1972,10 @@ def l0c1Iv64Specs : List SpecEntry :=
    ⟨"iv_norm_dot_err_hi", [f64, f64, f64, f64], [f64], ivNormDotErrHiSpec, true⟩,
    ⟨"iv_norm_enclose_pair", [f64, f64, f64, i64, i64], [.bool], ivNormEnclosePairSpec, true⟩]
 
-def bwenL0CardCheckerSpecs : List SpecEntry :=
-  l0c1Iv64Specs ++ l0CardCheckerSpecs
-
-def bwenL0CardCheckerEnv : Env :=
-  Env.ofTable bwenL0CardCheckerSpecs
-
 end
 
 public theorem l0c1Iv64Specs_sigs :
     l0c1Iv64Specs.map SpecEntry.sig = iv64Fns.map Fn.sig := rfl
-
-public theorem l0CardCheckerSpecs_sigs :
-    l0CardCheckerSpecs.map SpecEntry.sig = l0CardCheckerFns.map Fn.sig := rfl
-
-public theorem bwenL0CardCheckerFns_eq :
-    Src.L0CardChecker.bwenL0CardCheckerMod.fns = iv64Fns ++ l0CardCheckerFns := by
-  c0_kernel_rfl
-
-public theorem bwenL0CardCheckerSpecs_sigs :
-    bwenL0CardCheckerSpecs.map SpecEntry.sig =
-      Src.L0CardChecker.bwenL0CardCheckerMod.fns.map Fn.sig := by
-  rw [bwenL0CardCheckerFns_eq]
-  simp only [bwenL0CardCheckerSpecs, List.map_append, l0c1Iv64Specs_sigs, l0CardCheckerSpecs_sigs]
-
-public theorem bwenL0CardCheckerSpecs_names :
-    bwenL0CardCheckerSpecs.map SpecEntry.name =
-      Src.L0CardChecker.bwenL0CardCheckerMod.fns.map Fn.name :=
-  names_eq_of_sigs_eq bwenL0CardCheckerSpecs_sigs
-
-public theorem bwenL0CardCheckerMod_checkAcyclicTrie :
-    Src.L0CardChecker.bwenL0CardCheckerMod.checkAcyclicTrie = true := by
-  t_kernel_rfl
-
-public theorem bwenL0CardCheckerMod_allWf :
-    AllFns Fn.Wf Src.L0CardChecker.bwenL0CardCheckerMod.fns :=
-  allFns_of_mem Src.L0CardChecker.fns_wf
-
-public theorem bwenL0CardCheckerSpecs_nodup :
-    (bwenL0CardCheckerSpecs.map SpecEntry.name).Nodup :=
-  nodup_of_checkAcyclicTrie bwenL0CardCheckerMod_checkAcyclicTrie bwenL0CardCheckerSpecs_names
-
-public theorem bwenL0CardCheckerEnv_sat :
-    bwenL0CardCheckerEnv.Sat bwenL0CardCheckerSpecs :=
-  Env.Sat.ofTable bwenL0CardCheckerSpecs_nodup (fun _ h => h)
-
-public theorem bwenL0CardCheckerEnv_has_check_bytes :
-    bwenL0CardCheckerEnv.Has "bwen_l0_card_check_bytes" bwenL0CardCheckBytesSpec :=
-  Env.Sat.has
-    (e := ⟨"bwen_l0_card_check_bytes", [i64, i64, i64, i64, i64, i64], [i64],
-      bwenL0CardCheckBytesSpec, true⟩)
-    bwenL0CardCheckerEnv_sat (by simp [bwenL0CardCheckerSpecs, l0CardCheckerSpecs]) (by xfree)
 
 /-- Non-vacuity negative test 1: empty `probBytes = []` can NEVER satisfy
 `BwenL0CardCheckerBytesWitness` (thanks to standalone `∃ P0, decodeProbWords pws = some P0`). -/

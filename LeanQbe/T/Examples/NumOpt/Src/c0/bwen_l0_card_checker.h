@@ -1620,12 +1620,15 @@ BWEN_FN bool l0c1_step_frontier_defer(u64 p, const u64 *cert_w, u64 clen_w,
   return true;
 }
 
+#include "bwen_l0_card_depth_psd.h"
+
 /* 18. Single-pass DFS L0C1 proof-tree stream verifier */
 BWEN_FN bool l0c1_replay_stream(const BwenL0C1Prob *prob, const f64 *lam0,
                                 const u64 *comp_id, const u64 *cert_w,
                                 u64 clen_w, BwenL0C1State *st) {
   u64 p = prob->p;
   f64 tol = c0_bits_to_f64(cert_w[2ULL]);
+  BwenL0C1PsdState *psd = l0c1_get_psd(prob, st);
   if (!l0c1_init_root_node(p, comp_id, cert_w, clen_w, st)) { return false; }
   st->tile_cnt = 0ULL;
   bool last_scr_valid = false;
@@ -1681,9 +1684,34 @@ BWEN_FN bool l0c1_replay_stream(const BwenL0C1Prob *prob, const f64 *lam0,
         return false;
       }
       if (!l0c1_step_frontier_defer(p, cert_w, clen_w, st)) { return false; }
+    } else if (tag == L0C1_OP_NODE_PSD) {
+      last_scr_valid = false;
+      if (st->tile_cnt > 0ULL && !l0c1_check_dual_tile(prob, lam0, comp_id, st, tol)) {
+        return false;
+      }
+      if (!l0c1_step_node_psd(prob, cert_w, clen_w, st, psd)) { return false; }
+    } else if (tag == L0C1_OP_PSD_PRUNE || tag == L0C1_OP_PSD_MC_PRUNE ||
+               tag == L0C1_OP_PSD_SCREEN) {
+      if (st->tile_cnt > 0ULL && !l0c1_check_dual_tile(prob, lam0, comp_id, st, tol)) {
+        return false;
+      }
+      if (!l0c1_psd_fill_cj(prob, cert_w, clen_w, tag, st, psd)) { return false; }
+      if (!l0c1_eval_cj_top(prob, lam0, comp_id, st->tile_f64[L0C1_TF_SCR_MU], st)) {
+        return false;
+      }
+      if (tag == L0C1_OP_PSD_SCREEN) {
+        if (!l0c1_apply_screen_ops(p, lam0, comp_id, cert_w + psd->fix_off, psd->n_fix, st)) {
+          return false;
+        }
+      } else {
+        if (!l0c1_psd_finish_prune(tol, st, psd)) { return false; }
+      }
+      st->cur_pos = psd->next_pos;
+      last_scr_valid = (tag == L0C1_OP_PSD_SCREEN);
     } else {
       st->cert.err_code = L0C1_ERR_BAD_CERT; return false;
     }
+    l0c1_psd_pop_scope(st, psd);
     ev = ev + 1ULL;
   }
   if (st->tile_cnt > 0ULL && !l0c1_check_dual_tile(prob, lam0, comp_id, st, tol)) {
@@ -1725,7 +1753,7 @@ BWEN_FN u64 bwen_l0_card_check_bytes(const u8 *prob_buf, u64 plen,
   u64 n_comps = cw[6ULL]; u64 n_events = cw[7ULL];
   if (magic != L0C1_MAGIC || ver != L0C1_VERSION ||
       !iv_is_finite(tol) || !(tol >= 0.0) ||
-      (flags & 0xFFFFFFFF000000C0ULL) != 0ULL) {
+      (flags & 0xFFFFFFFF00000080ULL) != 0ULL) {
     l0c1_wr_u64(work, 32ULL, L0C1_ERR_BAD_CERT); return 0ULL;
   }
   u64 pool_M = (flags >> 8ULL) & 255ULL;
@@ -1733,6 +1761,10 @@ BWEN_FN u64 bwen_l0_card_check_bytes(const u8 *prob_buf, u64 plen,
   bool comp_d = (flags & L0C1_FLAG_COMP_DISTINCT) != 0ULL;
   bool min_eff = (flags & L0C1_FLAG_MIN_EFFECT) != 0ULL;
   bool has_obbt = (flags & L0C1_FLAG_OBBT) != 0ULL;
+  bool has_node_psd = (flags & L0C1_FLAG_NODE_PSD) != 0ULL;
+  if (has_node_psd && (flags & L0C1_FLAG_SHARD_DEFER) != 0ULL) {
+    l0c1_wr_u64(work, 32ULL, L0C1_ERR_BAD_CERT); return 0ULL;
+  }
   if (min_eff) {
     if (!iv_is_finite(dmin) || !(dmin > 0.0)) {
       l0c1_wr_u64(work, 32ULL, L0C1_ERR_BAD_CERT); return 0ULL;
@@ -1747,6 +1779,7 @@ BWEN_FN u64 bwen_l0_card_check_bytes(const u8 *prob_buf, u64 plen,
     l0c1_wr_u64(work, 32ULL, L0C1_ERR_BAD_BUF); return 0ULL;
   }
   if (has_obbt) { need = need + p * 8ULL; }
+  if (has_node_psd) { need = need + l0c1_psd_extra_bytes(n, p); }
   if (wlen < need) {
     l0c1_wr_u64(work, 32ULL, L0C1_ERR_BAD_BUF); return 0ULL;
   }
@@ -1788,6 +1821,9 @@ BWEN_FN u64 bwen_l0_card_check_bytes(const u8 *prob_buf, u64 plen,
     f64 *eff_hi = st->tmp_beta + p; u64 jj = 0ULL;
     while (jj < p) { eff_hi[jj] = prob->hi[jj]; jj = jj + 1ULL; }
     prob->hi = eff_hi;
+  }
+  if (has_node_psd) {
+    l0c1_psd_init((u8 *)(st->tmp_beta + p + (has_obbt ? p : 0ULL)), n, p);
   }
   f64 nf = (f64)n; f64 nu_hi = f64_mul_hi(nf, iv_u()); f64 denom_lo = f64_sub_lo(1.0, nu_hi);
   if (!iv_is_finite(denom_lo) || !(denom_lo > 0.0)) {

@@ -781,12 +781,14 @@ public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.S0
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.S1
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.S2
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.S3
+public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.S4
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerAvx512
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerAvx512.Cert
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerAvx512.Flat
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerAvx512.S0
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerAvx512.S1
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerAvx512.S2
+public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerAvx512.S3
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerAvx512Img
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerImg
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardSolver

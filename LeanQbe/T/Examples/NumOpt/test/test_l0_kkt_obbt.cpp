@@ -25,6 +25,7 @@ namespace chk_avx2 {
 
 namespace chk_v8 {
 #undef LEANQBE_NUMOPT_BWEN_L0_CARD_KKT_OBBT_H
+#undef LEANQBE_NUMOPT_BWEN_L0_CARD_DEPTH_PSD_H
 #define L0C1_FORCE_V8 1
 #include "bwen_l0_card_checker_avx512.h"
 }  // namespace chk_v8

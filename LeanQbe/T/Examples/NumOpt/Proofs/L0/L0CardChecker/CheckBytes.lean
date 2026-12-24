@@ -5,8 +5,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.Specs
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.DepthPsdSpecs
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.FrameHelpers
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.CheckBytesHelpers
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.DepthPsdCheckBytes
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.MathHelpers
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Card.PathEntryHelpers
 import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerHelpers
@@ -44,8 +46,10 @@ open LeanQbe.T.Examples.NumOpt.Proofs.CheckerHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Card.PathEntryHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.Specs
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.DepthPsdSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.FrameHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.CheckBytesHelpers
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.DepthPsdCheckBytes
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.MathHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
@@ -119,29 +123,15 @@ private c0_subexpr_slice! cbUpperHalf from bwen_l0_card_check_bytes_body at []
    to_group 1, entry, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzT, to_jnz 1, jnzT, to_jnz 1,
      jnzF,
    to_group 1, body 0,
+   to_group 1, body 0,
    after_call "l0c1_work_bytes",
    to_group 1, entry, to_jnz 1, jnzF, to_jnz 1, jnzF,
+   to_group 1, body 0,
    to_group 1, body 0, to_jnz 1, jnzF,
    to_group 1, body 0, to_jnz 1, jnzF,
    after_call "l0c1_parse_prob_bytes", to_jnz 1, jnzT,
    to_group 1, body 0,
    after_call "l0c1_validate_prob", to_jnz 1, jnzT]]
-
-private c0_subexpr! cbLowerHalf from bwen_l0_card_check_bytes_body at
-  [to_jnz 3, jnzF,
-   to_group 1, body 0, to_group 1, body 0, to_group 1, body 0, to_group 1, body 0,
-   to_group 1, body 0, to_group 1, body 0, to_group 1, body 0, to_group 1, body 0,
-   to_jnz 6, jnzF,
-   to_group 1, entry, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzT, to_jnz 1, jnzT, to_jnz 1,
-     jnzF,
-   to_group 1, body 0,
-   after_call "l0c1_work_bytes",
-   to_group 1, entry, to_jnz 1, jnzF, to_jnz 1, jnzF,
-   to_group 1, body 0, to_jnz 1, jnzF,
-   to_group 1, body 0, to_jnz 1, jnzF,
-   after_call "l0c1_parse_prob_bytes", to_jnz 1, jnzT,
-   to_group 1, body 0,
-   after_call "l0c1_validate_prob", to_jnz 1, jnzT]
 
 private c0_subexpr_slice! sTop from cbUpperHalf at []
   cut [k at [to_jnz 3, jnzF,
@@ -164,7 +154,7 @@ private c0_subexpr_slice! sAfterGuards from cbUpperHalf at
    to_group 1, body 0, to_group 1, body 0, to_group 1, body 0, to_group 1, body 0,
    to_jnz 6, jnzF]
   cut [k at [to_group 1, entry, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzT, to_jnz 1, jnzT,
-    to_jnz 1, jnzF, to_group 1, body 0]]
+    to_jnz 1, jnzF, to_group 1, body 0, to_group 1, body 0]]
 
 private c0_subexpr_slice! sAfterMinEff from cbUpperHalf at
   [to_jnz 3, jnzF,
@@ -173,9 +163,11 @@ private c0_subexpr_slice! sAfterMinEff from cbUpperHalf at
    to_jnz 6, jnzF,
    to_group 1, entry, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzT, to_jnz 1, jnzT, to_jnz 1,
      jnzF,
+   to_group 1, body 0,
    to_group 1, body 0]
   cut [k at [after_call "l0c1_work_bytes",
     to_group 1, entry, to_jnz 1, jnzF, to_jnz 1, jnzF,
+    to_group 1, body 0,
     to_group 1, body 0, to_jnz 1, jnzF,
     to_group 1, body 0, to_jnz 1, jnzF,
     after_call "l0c1_parse_prob_bytes", to_jnz 1, jnzT]]
@@ -188,8 +180,10 @@ private c0_subexpr_slice! sAfterParse from cbUpperHalf at
    to_group 1, entry, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzT, to_jnz 1, jnzT, to_jnz 1,
      jnzF,
    to_group 1, body 0,
+   to_group 1, body 0,
    after_call "l0c1_work_bytes",
    to_group 1, entry, to_jnz 1, jnzF, to_jnz 1, jnzF,
+   to_group 1, body 0,
    to_group 1, body 0, to_jnz 1, jnzF,
    to_group 1, body 0, to_jnz 1, jnzF,
    after_call "l0c1_parse_prob_bytes", to_jnz 1, jnzT]
@@ -198,19 +192,19 @@ private c0_subexpr_slice! sAfterParse from cbUpperHalf at
 private c0_subexpr_slice! sAfterVal from cbLowerHalf at []
   cut [k at [to_group 1, body 0]]
 
-private c0_subexpr_slice! sAfterObbt from cbLowerHalf at [to_group 1, body 0]
+private c0_subexpr_slice! sAfterObbt from cbLowerHalf at [to_group 1, body 0, to_group 1, body 0]
   cut [k at [after_call "f64_mul_hi", after_call "f64_sub_lo", to_group 1, entry,
     to_jnz 1, jnzT, to_jnz 1, jnzT]]
 
 private c0_subexpr_slice! sCsInit from cbLowerHalf at
-  [to_group 1, body 0,
+  [to_group 1, body 0, to_group 1, body 0,
    after_call "f64_mul_hi", after_call "f64_sub_lo", to_group 1, entry, to_jnz 1, jnzT, to_jnz 1,
      jnzT]
   cut [k at [after_call "f64_div_hi", after_call "f64_mul_hi", after_call "f64_div_hi",
     to_group 1, entry, to_jnz 1, jnzT, to_jnz 1, jnzT]]
 
 private c0_subexpr_slice! sScalars from cbLowerHalf at
-  [to_group 1, body 0,
+  [to_group 1, body 0, to_group 1, body 0,
    after_call "f64_mul_hi", after_call "f64_sub_lo", to_group 1, entry, to_jnz 1, jnzT, to_jnz 1,
      jnzT,
    after_call "f64_div_hi", after_call "f64_mul_hi", after_call "f64_div_hi",
@@ -223,17 +217,20 @@ private theorem cb_body_decomp (probPtr plen certPtr clen workPtr wlen : Val i64
       sMidInit workPtr (
       sAfterInit probPtr plen certPtr clen (
       sAfterGuards certPtr clen workPtr
-        (fun clenW flagsBit kBit dminBit nCompsBit nEventsBit poolMBV maxDBV compDB hasObbtB =>
-      sAfterMinEff probPtr plen workPtr wlen clenW kBit poolMBV maxDBV compDB hasObbtB
+        (fun clenW flagsBit kBit dminBit nCompsBit nEventsBit poolMBV maxDBV compDB hasObbtB
+          hasNodePsdB =>
+      sAfterMinEff probPtr plen workPtr wlen clenW kBit poolMBV maxDBV compDB hasObbtB hasNodePsdB
         (fun ph2 ph3 hdrTailBV strideBV poolPHiPtr poolBetaPtr probPtrW stOff =>
       sAfterParse certPtr workPtr flagsBit nCompsBit compDB ph3 probPtrW
         (fun lam0Ptr compPtrV =>
       sAfterVal workPtr maxDBV hasObbtB ph2 ph3 strideBV poolPHiPtr poolBetaPtr probPtrW stOff
         (fun stPtr =>
+      sPsdInit hasObbtB hasNodePsdB ph2 ph3 stPtr (
       sAfterObbt workPtr ph2 (fun nf nuHi denomLo =>
       sCsInit workPtr stPtr nf nuHi denomLo (
       sScalars flagsBit kBit dminBit nCompsBit nEventsBit poolMBV maxDBV hdrTailBV strideBV stPtr (
-      cbAfterCsSub certPtr workPtr clenW poolMBV ph3 probPtrW lam0Ptr compPtrV stPtr)))))))))) := by
+      cbAfterCsSub certPtr workPtr clenW poolMBV ph3 probPtrW lam0Ptr compPtrV
+        stPtr))))))))))) := by
   c0_ast_rfl
 
 private theorem loadVal_f64_cell64 {a v : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
@@ -718,7 +715,6 @@ private theorem cb_after_val_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hnM : ph2.toNat ≤ bwenMaxDim) (hpM : ph3.toNat ≤ l0c1MaxP)
     (hMM : l0c1PoolM flagsBit ≤ l0c1MaxM) (hdM : l0c1MaxDepth flagsBit ≤ ph3.toNat + 2)
     (hPp : P.p = ph3.toNat) (hMaxDEq : maxDBV.toNat = l0c1MaxDepth flagsBit)
-    (hLayout : ParsedL0C1ProbLayout probPtr pws psP pbP)
     (hpwsB : bytes64 pws = pb) (hCertArr : bytes certPtr cb = array64 certPtr cws)
     (hProbSpEq :
       (bytes probPtr (bytes64 pws) ⋆ BwenL0C1ProbMem (workPtr + BitVec.ofNat 64 (64 +
@@ -769,9 +765,11 @@ private theorem cb_after_val_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (bytes probPtr pb ⋆ bytes certPtr cb ⋆ bytes workPtr wOut ⋆ R) m' →
       (rc = 1#64 → BwenL0CardCheckerBytesWitness pb cb wOut) →
       Q (rc, ()) m')
-    (hk : ∀ (psEff : BwenL0C1ProbStruct) (stW1 : List (BitVec 64)) (Rtail : Mem 64 → Prop)
-      (mA : Mem 64),
+    (hk : ∀ (psEff : BwenL0C1ProbStruct) (stW1 : List (BitVec 64)) (mA : Mem 64),
       let L := mkCbOffs ph2.toNat ph3.toNat (l0c1PoolM flagsBit) (l0c1MaxDepth flagsBit)
+      let remBs0 := if l0c1HasObbt flagsBit then tailBs.drop (8 * ph3.toNat) else tailBs
+      psEff = (if l0c1HasObbt flagsBit then
+        { psP with pHi := workPtr + BitVec.ofNat 64 L.o18 } else psP) →
       ValidatedL0C1Prob psEff pbP P →
       (l0c1HasObbt flagsBit = true →
         psEff.pHi = (workPtr + BitVec.ofNat 64 L.o17) + BitVec.ofNat 64 (8 * P.p) ∧
@@ -779,17 +777,12 @@ private theorem cb_after_val_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       stW1.length = 39 →
       CbStW1Ptrs workPtr L.o0 L.o1 L.o4 L.o5 L.o6 L.o7 L.o8 L.o9 L.o10 L.o11 L.o12 L.o13 L.o14
         L.o15 L.o16 L.o17 stW1 →
-      (∀ (ows stW' : List (BitVec 64)) (m' : Mem 64), ows.length = 8 → stW'.length = 39 →
-        (array64 workPtr ows ⋆ array64 (workPtr + BitVec.ofNat 64 L.o3) stW' ⋆
-          array (t := i8) (workPtr + BitVec.ofNat 64 L.o6) sb0.colNormOkBs ⋆
-          cbBufsEffSh certPtr workPtr L.o0 L.o1 L.o2 L.o4 L.o5 L.o7 L.o8 L.o9 L.o10 L.o11 L.o12
-            L.o13 L.o14 L.o15 L.o16 L.o17 psEff pbP cws sb0 Rtail) m' → Q (0#64, ()) m') →
-      CbPackPred probPtr certPtr workPtr flagsBit ph2 ph3 pb cb wb cws psEff pbP R Rtail →
       (array64 (workPtr + BitVec.ofNat 64 L.o3) stW1 ⋆
         Shield (array64 workPtr [0#64, ivNInfBits, ivPInfBits, ivPInfBits, 7#64, 0#64, 0#64, 0#64] ⋆
           array (t := i8) (workPtr + BitVec.ofNat 64 L.o6) sb0.colNormOkBs ⋆
           cbBufsEffSh certPtr workPtr L.o0 L.o1 L.o2 L.o4 L.o5 L.o7 L.o8 L.o9 L.o10 L.o11 L.o12
-            L.o13 L.o14 L.o15 L.o16 L.o17 psEff pbP cws sb0 Rtail)) mA →
+            L.o13 L.o14 L.o15 L.o16 L.o17 psEff pbP cws sb0
+            (cbRtailFixed probPtr workPtr flagsBit ph2.toNat ph3.toNat pws psP pbP R remBs0))) mA →
       wp Γ Q X (k (workPtr + BitVec.ofNat 64 L.o3)) mA) :
     let L := mkCbOffs ph2.toNat ph3.toNat (l0c1PoolM flagsBit) (l0c1MaxDepth flagsBit)
     wp Γ Q X (sAfterVal workPtr maxDBV hasObbtB ph2 ph3
@@ -911,25 +904,24 @@ private theorem cb_after_val_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have ho2Def : o2 = 64 + l0c1PoolM flagsBit * 8 + l0c1PoolM flagsBit * ph3.toNat * 8 := rfl
   refine wp_join_group (ts := [])
     (fun () mA =>
-      ∃ (psEff : BwenL0C1ProbStruct) (Rtail : Mem 64 → Prop),
+      ∃ (psEff : BwenL0C1ProbStruct),
+        let remBs0 := if l0c1HasObbt flagsBit then tailBs.drop (8 * ph3.toNat) else tailBs
+        psEff = (if l0c1HasObbt flagsBit then
+          { psP with pHi := workPtr + BitVec.ofNat 64 o18 } else psP) ∧
         ValidatedL0C1Prob psEff pbP P ∧
         (l0c1HasObbt flagsBit = true →
           psEff.pHi = (workPtr + BitVec.ofNat 64 o17) + BitVec.ofNat 64 (8 * P.p) ∧
           (∀ j : Fin P.p, P.lo j = some 0) ∧ (∀ (i : Fin P.n) (j : Fin P.p), 0 ≤ P.X i j)) ∧
-        (∀ (ows stW' : List (BitVec 64)) (m' : Mem 64), ows.length = 8 → stW'.length = 39 →
-          (array64 workPtr ows ⋆ array64 (workPtr + BitVec.ofNat 64 o3) stW' ⋆
-            array (t := i8) (workPtr + BitVec.ofNat 64 o6) sb0.colNormOkBs ⋆
-            cbBufsEffSh certPtr workPtr o0 o1 o2 o4 o5 o7 o8 o9 o10 o11 o12 o13 o14 o15 o16
-              o17 psEff pbP cws sb0 Rtail) m' → Q (0#64, ()) m') ∧
-        CbPackPred probPtr certPtr workPtr flagsBit ph2 ph3 pb cb wb cws psEff pbP R Rtail ∧
         (array64 (workPtr + BitVec.ofNat 64 o3) stW1 ⋆
           Shield (array64 workPtr [0#64, ivNInfBits, ivPInfBits, ivPInfBits, 7#64, 0#64, 0#64,
             0#64] ⋆
             array (t := i8) (workPtr + BitVec.ofNat 64 o6) sb0.colNormOkBs ⋆
             cbBufsEffSh certPtr workPtr o0 o1 o2 o4 o5 o7 o8 o9 o10 o11 o12 o13 o14 o15 o16
-              o17 psEff pbP cws sb0 Rtail)) mA)
-    (fun _ () mA ⟨psEff, Rtail, hValEff, hObbtHyp, hErrCb, hPackCb, hmA⟩ =>
-      hk psEff stW1 Rtail mA hValEff hObbtHyp rfl hstW1Ptrs hErrCb hPackCb hmA)
+              o17 psEff pbP cws sb0
+              (cbRtailFixed probPtr workPtr flagsBit ph2.toNat ph3.toNat pws psP pbP R
+                remBs0))) mA)
+    (fun _ () mA ⟨psEff, hpsEffEq, hValEff, hObbtHyp, hmA⟩ =>
+      hk psEff stW1 mA hpsEffEq hValEff hObbtHyp rfl hstW1Ptrs hmA)
     (fun Jobbt hJobbt => ?_)
   have hm1Prob : ((L0C1ProbMem (workPtr + BitVec.ofNat 64 o2) psP pbP ⋆
       array64 probPtr (pws.take 8)) ⋆
@@ -1115,13 +1107,7 @@ private theorem cb_after_val_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     rw [hst22, ho18Eq]
     refine cb_obbt_copy_loop_wp hpM (by rw [← hPp]; exact hValP.hhiL) heffHi0L hmLoop0
       fun mA hmAfterStore => head_wp_jump (vs := ()) rfl rfl (hJobbt () mA ?_)
-    obtain ⟨hErrY, hPackY⟩ := cb_obbt_mk_pack_yes hwb60 htailLen (htailObbt hob)
-      hPp hLayout hValP hpwsB hCertArr hsb0Wf hWorkRejoin hQ
     let psEff : BwenL0C1ProbStruct := { psP with pHi := workPtr + BitVec.ofNat 64 o18 }
-    let Rtail : Mem 64 → Prop :=
-      array64 psP.pHi pbP.hiWs ⋆ array64 probPtr (pws.take 8) ⋆
-      bytes (workPtr + BitVec.ofNat 64 o18 + BitVec.ofNat 64 (8 * ph3.toNat))
-        (tailBs.drop (8 * ph3.toNat)) ⋆ R
     have hValEff : ValidatedL0C1Prob psEff pbP P :=
       validatedL0C1Prob_with_pHi hValP (workPtr + BitVec.ofNat 64 o18)
     have hObbtHypY : l0c1HasObbt flagsBit = true →
@@ -1131,22 +1117,20 @@ private theorem cb_after_val_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       refine ⟨?_, hLoAll0, hXAllNN⟩
       dsimp only [psEff]
       rw [hPp, bv64_add_ofNat_assoc workPtr o17 (8 * ph3.toNat) ho17Lt, hNatEq]
-    refine ⟨psEff, Rtail, hValEff, hObbtHypY, hErrY, hPackY, ?_⟩
+    refine ⟨psEff, (ite_eq_left hob).symm, hValEff, hObbtHypY, ?_⟩
     dsimp only [Rcopy] at hmAfterStore; unfold Shield at hmAfterStore
     unfold cbBufsEffSh Shield L0C1ProbMem BwenL0C1ProbMem BwenL0C1ProbStruct.toWords
-    dsimp only [psEff, Rtail]
+      cbRtailFixed cbPsdBasePtr
+    simp only [hob, ↓reduceIte]; dsimp only [psEff]
     exact cb_obbt_unp_copy ▸ hmAfterStore
   · have hobF : l0c1HasObbt flagsBit = false := Bool.eq_false_iff.mpr hob
     have hobFB : hasObbtB = false := hHasObbt.trans hobF
     rw [hobFB]
     refine head_wp_jnz (vc := false) rfl (fun h => nomatch h) fun _ =>
       head_wp_jump rfl rfl (hJobbt () m1 ?_)
-    obtain ⟨hErrN, hPackN⟩ := cb_obbt_mk_pack_no hobF hpwsB hCertArr
-      hProbSpEq hsb0Wf hWorkRejoin hQ
-    let Rtail : Mem 64 → Prop :=
-      array64 probPtr (pws.take 8) ⋆ bytes (workPtr + BitVec.ofNat 64 o18) tailBs ⋆ R
-    refine ⟨psP, Rtail, hValP, fun h => absurd h hob, hErrN, hPackN, ?_⟩
-    unfold cbBufsEffSh Shield; dsimp only [Rtail]
+    refine ⟨psP, (ite_eq_right hob).symm, hValP, fun h => absurd h hob, ?_⟩
+    unfold cbBufsEffSh Shield cbRtailFixed cbPsdBasePtr
+    simp only [hobF, Bool.false_eq_true, ↓reduceIte]
     exact cb_obbt_repack_no ▸ hm1Prob
 
 private theorem cb_move3_front {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 A13 A14 A15 A16 A17 A18 :
@@ -1418,10 +1402,11 @@ private theorem cb_after_parse_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
 
 private theorem cb_after_min_eff_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hWorkBytes : Γ.Has "l0c1_work_bytes" l0c1WorkBytesSpec)
+    (hPsdExtra : Γ.Has "l0c1_psd_extra_bytes" l0c1PsdExtraBytesSpec)
     (hParse : Γ.Has "l0c1_parse_prob_bytes" l0c1ParseProbBytesSpec)
     {probPtr plen certPtr workPtr wlen clenW flagsBit kBit poolMBV maxDBV
       ph0 ph1 ph2 ph3 ph4 ph5 ph6 ph7 : BitVec 64}
-    {compDB hasObbtB : Bool}
+    {compDB hasObbtB hasNodePsdB : Bool}
     {pb cb wb : List UInt8} {cws : List (BitVec 64)} {R : Mem 64 → Prop} {m0 : Mem 64}
     {k : Val i64 → Val i64 → Val i64 → Val i64 → Val i64 → Val i64 → Val i64 → Val i64 →
       Expr Val Cont [i64]}
@@ -1434,6 +1419,7 @@ private theorem cb_after_min_eff_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hCertArr : bytes certPtr cb = array64 certPtr cws)
     (hPoolMEq : poolMBV.toNat = l0c1PoolM flagsBit) (hMaxDEq : maxDBV.toNat = l0c1MaxDepth flagsBit)
     (hCompD : compDB = l0c1HasCompDist flagsBit) (hHasObbt : hasObbtB = l0c1HasObbt flagsBit)
+    (hHasPsd : hasNodePsdB = l0c1HasNodePsd flagsBit)
     (hm0 : (array64 probPtr [ph0, ph1, ph2, ph3, ph4, ph5, ph6, ph7] ⋆
         bytes (probPtr + 64#64) (pb.drop 64) ⋆ array64 certPtr cws ⋆
         array64 workPtr [0#64, ivNInfBits, ivPInfBits, ivPInfBits, 7#64, 0#64, 0#64, 0#64] ⋆
@@ -1453,7 +1439,9 @@ private theorem cb_after_min_eff_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       let L := mkCbOffs ph2.toNat ph3.toNat (l0c1PoolM flagsBit) (l0c1MaxDepth flagsBit)
       8 + ph3.toNat + (if l0c1HasCompDist flagsBit then ph3.toNat else 0) ≤ cws.length →
       L.o18 + tailBs.length = wb.length →
-      (l0c1HasObbt flagsBit = true → 8 * ph3.toNat ≤ tailBs.length) →
+      (if l0c1HasObbt flagsBit then 8 * ph3.toNat else 0) +
+        (if l0c1HasNodePsd flagsBit then l0c1PsdExtraBytes ph2.toNat ph3.toNat else 0) ≤
+        tailBs.length →
       1 ≤ ph2.toNat → ph2.toNat ≤ bwenMaxDim → 1 ≤ ph3.toNat → ph3.toNat ≤ l0c1MaxP →
       1 ≤ l0c1PoolM flagsBit → l0c1PoolM flagsBit ≤ l0c1MaxM →
       1 ≤ l0c1MaxDepth flagsBit → l0c1MaxDepth flagsBit ≤ ph3.toNat + 2 →
@@ -1499,8 +1487,8 @@ private theorem cb_after_min_eff_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         (BitVec.ofNat 64 (bwenAlign8 ph3.toNat))
         (workPtr + BitVec.ofNat 64 L.o0) (workPtr + BitVec.ofNat 64 L.o1)
         (workPtr + BitVec.ofNat 64 L.o2) (BitVec.ofNat 64 L.o3)) mP) :
-    wp Γ Q X (sAfterMinEff probPtr plen workPtr wlen clenW kBit poolMBV maxDBV compDB hasObbtB k)
-      m0 := by
+    wp Γ Q X (sAfterMinEff probPtr plen workPtr wlen clenW kBit poolMBV maxDBV compDB hasObbtB
+      hasNodePsdB k) m0 := by
   unfold sAfterMinEff
   have hmW : (array64 workPtr [0#64, ivNInfBits, ivPInfBits, ivPInfBits, 7#64, 0#64, 0#64, 0#64] ⋆
       (array64 probPtr [ph0, ph1, ph2, ph3, ph4, ph5, ph6, ph7] ⋆
@@ -1558,8 +1546,8 @@ private theorem cb_after_min_eff_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (l0c1MaxDepth flagsBit) < 2 ^ 60 :=
     l0c1_work_bytes_lt_pow60 hn1 hnM hp1 hpM hM1 hMM hd1 hdM
   refine wp_join_same_eb (ts := [i64])
-    (fun (needFin, ()) =>
-      needFin.toNat = l0c1WorkBytes ph2.toNat ph3.toNat (l0c1PoolM flagsBit)
+    (fun (need1, ()) =>
+      need1.toNat = l0c1WorkBytes ph2.toNat ph3.toNat (l0c1PoolM flagsBit)
         (l0c1MaxDepth flagsBit) + (if l0c1HasObbt flagsBit then 8 * ph3.toNat else 0))
     (fun _ hJnd => by
       c0_hsplit_nobound
@@ -1586,17 +1574,55 @@ private theorem cb_after_min_eff_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         dsimp only [Arg.val]
         rw [hPoolMEq, hMaxDEq, BitVec.toNat_ofNat,
           Nat.mod_eq_of_lt (nat_lt_pow64_of_pow60 hNeedLt)])
+    (fun _ (need1, ()) hNeed1Eq => ?_)
+  have hNeed1Lt61 : need1.toNat < 2 ^ 61 := by
+    rw [hNeed1Eq]
+    have hp16k : ph3.toNat ≤ 16384 := hpM
+    have h1 : (if l0c1HasObbt flagsBit then 8 * ph3.toNat else 0) ≤ 8 * 16384 := by
+      by_cases h : l0c1HasObbt flagsBit = true
+      · rw [ite_eq_left h]; exact Nat.mul_le_mul_left 8 hp16k
+      · rw [ite_eq_right h]; exact Nat.zero_le _
+    exact Nat.lt_of_le_of_lt (Nat.add_le_add (Nat.le_of_lt hNeedLt) h1) (by decide)
+  refine wp_join_same_eb (ts := [i64])
+    (fun (needFin, ()) =>
+      needFin.toNat = l0c1WorkBytes ph2.toNat ph3.toNat (l0c1PoolM flagsBit)
+        (l0c1MaxDepth flagsBit) +
+        (if l0c1HasObbt flagsBit then 8 * ph3.toNat else 0) +
+        (if l0c1HasNodePsd flagsBit then l0c1PsdExtraBytes ph2.toNat ph3.toNat else 0))
+    (fun _ hJnp => by
+      c0_hsplit_nobound
+      · have hnp : l0c1HasNodePsd flagsBit = true := hHasPsd.symm.trans hc
+        refine head_wp_call rfl (hPsdExtra (ph2, ph3, ()) m0 _ X ?_)
+        unfold l0c1PsdExtraBytesSpec; dsimp only
+        c0_hfast_nogrp_nobound
+        refine hJnp (_, ()) ?_
+        simp only [hnp, ↓reduceIte]
+        have hExLt := l0c1PsdExtraBytes_lt_2_24 ph2.toNat ph3.toNat
+        have hEx64 : l0c1PsdExtraBytes ph2.toNat ph3.toNat < 2 ^ 64 :=
+          Nat.lt_trans hExLt (by decide)
+        have hSum64 : need1.toNat + l0c1PsdExtraBytes ph2.toNat ph3.toNat < 2 ^ 64 :=
+          Nat.lt_trans (Nat.add_lt_add hNeed1Lt61 hExLt) (by decide)
+        rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hEx64,
+          Nat.mod_eq_of_lt hSum64, hNeed1Eq]
+      · have hnpF : l0c1HasNodePsd flagsBit = false := hHasPsd.symm.trans hc
+        refine head_wp_jump rfl rfl (hJnp (_, ()) ?_)
+        dsimp only [Arg.val]
+        simp only [hnpF, Bool.false_eq_true, ↓reduceIte, Nat.add_zero]
+        exact hNeed1Eq)
     (fun _ (needFin, ()) hNeedFinEq => ?_)
   c0_hsplit_nobound
   · exact hErrW 7#64
   have hwGeNeedFin : l0c1WorkBytes ph2.toNat ph3.toNat (l0c1PoolM flagsBit)
-      (l0c1MaxDepth flagsBit) + (if l0c1HasObbt flagsBit then 8 * ph3.toNat else 0) ≤
+      (l0c1MaxDepth flagsBit) +
+      (if l0c1HasObbt flagsBit then 8 * ph3.toNat else 0) +
+      (if l0c1HasNodePsd flagsBit then l0c1PsdExtraBytes ph2.toNat ph3.toNat else 0) ≤
       wb.length := by
     have h1 : needFin.toNat ≤ wlen.toNat := Nat.le_of_not_lt hc
     rw [hNeedFinEq, ← hwl] at h1; exact h1
   have hwGeNeed : l0c1WorkBytes ph2.toNat ph3.toNat (l0c1PoolM flagsBit)
       (l0c1MaxDepth flagsBit) ≤ wb.length :=
-    Nat.le_trans (Nat.le_add_right _ _) hwGeNeedFin
+    Nat.le_trans (Nat.le_add_right _ _)
+      (Nat.le_trans (Nat.le_add_right _ _) hwGeNeedFin)
   c0_hfast_nogrp_nobound
   refine wp_join_same_eb (ts := [i64])
     (fun (compOff, ()) => compOff.toNat = if l0c1HasCompDist flagsBit then ph3.toNat else 0)
@@ -1639,9 +1665,11 @@ private theorem cb_after_min_eff_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     hWorkRejoin⟩ :=
     (l0c1_work_carve (workPtr := workPtr) hn1 hnM hp1 hpM hM1 hMM hd1 hdM hwGeNeed
       hwb60).carved
-  have htailObbt : l0c1HasObbt flagsBit = true → 8 * ph3.toNat ≤ tailBs.length := by
-    intro hob
-    rw [ite_eq_left hob, ← l0c1_work_bytes_eq_o18 hn1 hnM hp1 hpM hM1 hMM hd1 hdM,
+  have htailExtra :
+      (if l0c1HasObbt flagsBit then 8 * ph3.toNat else 0) +
+      (if l0c1HasNodePsd flagsBit then l0c1PsdExtraBytes ph2.toNat ph3.toNat else 0) ≤
+      tailBs.length := by
+    rw [Nat.add_assoc, ← l0c1_work_bytes_eq_o18 hn1 hnM hp1 hpM hM1 hMM hd1 hdM,
       ← htailLen] at hwGeNeedFin
     exact Nat.le_of_add_le_add_left hwGeNeedFin
   let L := mkCbOffs ph2.toNat ph3.toNat (l0c1PoolM flagsBit) (l0c1MaxDepth flagsBit)
@@ -1737,7 +1765,7 @@ private theorem cb_after_min_eff_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     dsimp only [Rparse] at hmP; exact sep_cast hmP (by fperm)
   refine head_wp_jnz (vc := true) rfl (fun _ => ?_) (fun h => nomatch h)
   rw [hStrBV, hHtBV, ho0Ptr, ho1Ptr, ho2Ptr, ho3Off']
-  exact hk pws stW0 psP pbP sb0 tailBs mP hcwsTail htailLen htailObbt
+  exact hk pws stW0 psP pbP sb0 tailBs mP hcwsTail htailLen htailExtra
     hn1 hnM hp1 hpM hM1 hMM hd1 hdM hkLeP hpsN hpsP hLayout hpwsB hstW0L
     hsb0Wf hWorkRejoin hmP'
 
@@ -1745,7 +1773,7 @@ private theorem cb_after_guards_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {probPtr certPtr clen workPtr : BitVec 64}
     {pb cb wb : List UInt8} {R : Mem 64 → Prop} {m0 : Mem 64}
     {k : Val i64 → Val i64 → Val i64 → Val f64 → Val i64 → Val i64 → Val i64 → Val i64 →
-      Val Ty.bool → Val Ty.bool → Expr Val Cont [i64]}
+      Val Ty.bool → Val Ty.bool → Val Ty.bool → Expr Val Cont [i64]}
     (hcl : cb.length = clen.toNat) (hpb60 : pb.length < 2 ^ 60) (hcb60 : cb.length < 2 ^ 60)
     (hpGe64 : 64 ≤ pb.length) (hcGe64 : 64 ≤ cb.length)
     (hcAl : ((certPtr ||| clen) &&& 7#64) = 0#64)
@@ -1758,7 +1786,7 @@ private theorem cb_after_guards_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       Q (0#64, ()) m')
     (hk : ∀ (cws : List (BitVec 64)) (ph0 ph1 ph2 ph3 ph4 ph5 ph6 ph7 : BitVec 64)
       (flagsBit kBit dminBit nCompsBit nEventsBit poolMBV maxDBV : BitVec 64)
-      (compDB hasObbtB : Bool),
+      (compDB hasObbtB hasNodePsdB : Bool),
       (clen / 8#64).toNat = cws.length → 8 ≤ cws.length →
       bytes64 [ph0, ph1, ph2, ph3, ph4, ph5, ph6, ph7] = pb.take 64 →
       bytes probPtr pb = (array64 probPtr [ph0, ph1, ph2, ph3, ph4, ph5, ph6, ph7] ⋆
@@ -1766,11 +1794,13 @@ private theorem cb_after_guards_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       bytes64 cws = cb → bytes certPtr cb = array64 certPtr cws →
       cws.getD 0 0#64 = l0c1Magic → cws.getD 1 0#64 = l0c1Version →
       f64IsFinite (cws.getD 2 0#64) = true → 0 ≤ f64ValRat (cws.getD 2 0#64) →
-      (flagsBit &&& 0xFFFFFFFF000000C0#64) = 0#64 →
+      (flagsBit &&& 0xFFFFFFFF00000080#64) = 0#64 →
       flagsBit = cws.getD 3 0#64 → kBit = cws.getD 4 0#64 →
       dminBit = cws.getD 5 0#64 → nCompsBit = cws.getD 6 0#64 → nEventsBit = cws.getD 7 0#64 →
       poolMBV.toNat = l0c1PoolM flagsBit → maxDBV.toNat = l0c1MaxDepth flagsBit →
       compDB = l0c1HasCompDist flagsBit → hasObbtB = l0c1HasObbt flagsBit →
+      hasNodePsdB = l0c1HasNodePsd flagsBit →
+      (l0c1HasNodePsd flagsBit = true → l0c1HasShardDefer flagsBit = false) →
       (if l0c1HasMinEff flagsBit then f64IsFinite dminBit = true ∧ 0 < f64ValRat dminBit
        else dminBit = 0#64) →
       (array64 probPtr [ph0, ph1, ph2, ph3, ph4, ph5, ph6, ph7] ⋆
@@ -1783,7 +1813,7 @@ private theorem cb_after_guards_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           array64 workPtr ows ⋆ bytes (workPtr + 64#64) (wb.drop 64) ⋆ R) m' →
         Q (0#64, ()) m') →
       wp Γ Q X (k (clen / 8#64) flagsBit kBit dminBit nCompsBit nEventsBit poolMBV maxDBV
-        compDB hasObbtB) m0) :
+        compDB hasObbtB hasNodePsdB) m0) :
     wp Γ Q X (sAfterGuards certPtr clen workPtr k) m0 := by
   unfold sAfterGuards
   have hcMod8 : cb.length % 8 = 0 := by rw [hcl]; exact mod8_of_or_and7 certPtr clen hcAl
@@ -1859,7 +1889,7 @@ private theorem cb_after_guards_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     · have hTolNN0 : 0 ≤ f64ValRat (cws[2]'hc2Lt) := (fcmpLeaf_ge_zero_iff hTolF0).mp hc
       c0_hsplit_nobound
       · exact head_wp_jump rfl rfl (hJ () m0 rfl)
-      have hFlagsMask0 : (cws[3]'hc3Lt &&& 0xFFFFFFFF000000C0#64) = 0#64 := hc
+      have hFlagsMask0 : (cws[3]'hc3Lt &&& 0xFFFFFFFF00000080#64) = 0#64 := hc
       let flagsBit := cws.getD 3 0#64
       let kBit := cws.getD 4 0#64
       let dminBit := cws.getD 5 0#64
@@ -1876,8 +1906,26 @@ private theorem cb_after_guards_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       have hVer : cws.getD 1 0#64 = l0c1Version := hc1 ▸ hVer0
       have hTolF : f64IsFinite (cws.getD 2 0#64) = true := hc2 ▸ hTolF0
       have hTolNN : 0 ≤ f64ValRat (cws.getD 2 0#64) := hc2 ▸ hTolNN0
-      have hFlagsMask : (flagsBit &&& 0xFFFFFFFF000000C0#64) = 0#64 := hc3 ▸ hFlagsMask0
+      have hFlagsMask : (flagsBit &&& 0xFFFFFFFF00000080#64) = 0#64 := hc3 ▸ hFlagsMask0
       c0_hfast_nogrp_nobound
+      refine wp_join_same_eb (ts := [])
+        (fun () => l0c1HasNodePsd flagsBit = true → l0c1HasShardDefer flagsBit = false)
+        (fun _ hJnp => by
+          c0_hsplit_nobound
+          · c0_hsplit_nobound
+            · exact hErrCert
+            · refine head_wp_jump rfl rfl (hJnp () ?_)
+              intro _
+              unfold l0c1HasShardDefer l0c1FlagShardDefer; rw [← hc3]
+              have h0 : (cws[3]'hc3Lt &&& 16#64) = 0#64 := hc
+              simp [h0]
+          · refine head_wp_jump rfl rfl (hJnp () ?_)
+            intro hnp
+            exfalso
+            unfold l0c1HasNodePsd l0c1FlagNodePsd at hnp; rw [← hc3] at hnp
+            have h0 : (cws[3]'hc3Lt &&& 64#64) = 0#64 := hc
+            simp [h0] at hnp)
+        (fun _ () hNoDefer => ?_)
       refine wp_join_same_eb (ts := [])
         (fun () => if l0c1HasMinEff flagsBit then f64IsFinite dminBit = true ∧
           0 < f64ValRat dminBit else dminBit = 0#64)
@@ -1912,10 +1960,11 @@ private theorem cb_after_guards_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             (cws[3]'hc3Lt) (cws[4]'hc4Lt) (cws[5]'hc5Lt) (cws[6]'hc6Lt) (cws[7]'hc7Lt)
             (cws[3]'hc3Lt >>> OfNat.ofNat 8 &&& 255)
             (cws[3]'hc3Lt >>> OfNat.ofNat 16 &&& 65535)
-            (cws[3]'hc3Lt &&& 2 != 0) (cws[3]'hc3Lt &&& 8 != 0)
+            (cws[3]'hc3Lt &&& 2 != 0) (cws[3]'hc3Lt &&& 8 != 0) (cws[3]'hc3Lt &&& 64 != 0)
             hclenDiv hcwsGe8 hpHdrB hpSplit64 hcwsB hCertArr hMagic hVer hTolF hTolNN
             (by rw [hc3]; exact hFlagsMask) hc3 hc4 hc5 hc6 hc7
-            rfl rfl rfl rfl (by rw [hc3, hc5]; exact hDminOk) hmWC hRetZeroWC)
+            rfl rfl rfl rfl rfl (by rw [hc3]; exact hNoDefer) (by rw [hc3, hc5]; exact hDminOk)
+            hmWC hRetZeroWC)
     · exact head_wp_jump rfl rfl (hJ () m0 rfl)
   · exact head_wp_jump rfl rfl (hJ () m0 rfl)
 
@@ -2061,6 +2110,8 @@ public theorem bwen_l0_card_check_bytes_wp (Γ : Env)
     (hParse : Γ.Has "l0c1_parse_prob_bytes" l0c1ParseProbBytesSpec)
     (hValidate : Γ.Has "l0c1_validate_prob" l0c1ValidateProbSpec)
     (hObbtNonneg : Γ.Has "l0c1_obbt_check_nonneg" l0c1ObbtCheckNonnegSpec)
+    (hPsdExtra : Γ.Has "l0c1_psd_extra_bytes" l0c1PsdExtraBytesSpec)
+    (hPsdInit : Γ.Has "l0c1_psd_init" l0c1PsdInitSpec)
     (hReplay : Γ.Has "l0c1_replay_stream" l0c1ReplayStreamSpec)
     (hCertUnseenX : Γ.Has "l0c1_certify_unseen_x" l0c1CertifyUnseenXSpec) :
     ∀ xs m Q X, bwenL0CardCheckBytesSpec xs m Q X →
@@ -2075,36 +2126,77 @@ public theorem bwen_l0_card_check_bytes_wp (Γ : Env)
     fun hpGe64 hcGe64 hcAl hRetZeroHdr => ?_
   refine cb_after_guards_wp hcl.symm hpb60 hcb60 hpGe64 hcGe64 hcAl hmInit hRetZeroHdr
     fun cws ph0 ph1 ph2 ph3 ph4 ph5 ph6 ph7 flagsBit kBit dminBit nCompsBit nEventsBit
-      poolMBV maxDBV compDB hasObbtB hclenDiv hcwsGe8 hpHdrB hpSplit64 hcwsB hCertArr
+      poolMBV maxDBV compDB hasObbtB hasNodePsdB hclenDiv hcwsGe8 hpHdrB hpSplit64 hcwsB hCertArr
       hMagic hVer hTolF hTolNN hFlagsMask hFlagsEq hKEq hDminEq hNcEq hNeEq hPoolMEq
-      hMaxDEq hCompD hHasObbt hDminOk hmWC hRetZeroWC => ?_
-  refine cb_after_min_eff_wp hWorkBytes hParse hpl.symm hwl.symm hpb60 hwb60 hclenDiv
-    hpHdrB hpSplit64 hCertArr hPoolMEq hMaxDEq hCompD hHasObbt hmWC hRetZeroWC hQ
-    fun pws stW0 psP pbP sb0 tailBs mP hcwsTail htailLen htailObbt hn1 hnM hp1 hpM
+      hMaxDEq hCompD hHasObbt hHasPsd hNoDefer hDminOk hmWC hRetZeroWC => ?_
+  refine cb_after_min_eff_wp hWorkBytes hPsdExtra hParse hpl.symm hwl.symm hpb60 hwb60 hclenDiv
+    hpHdrB hpSplit64 hCertArr hPoolMEq hMaxDEq hCompD hHasObbt hHasPsd hmWC hRetZeroWC hQ
+    fun pws stW0 psP pbP sb0 tailBs mP hcwsTail htailLen htailExtra hn1 hnM hp1 hpM
       hM1 hMM hd1 hdM hkLeP hpsN hpsP hLayout hpwsB hstW0L hsb0Wf hWorkRejoin hmP => ?_
+  have htailObbt : l0c1HasObbt flagsBit = true → 8 * ph3.toNat ≤ tailBs.length := fun hob => by
+    have h1 := Nat.le_trans (Nat.le_add_right _ _) htailExtra
+    rwa [ite_eq_left hob] at h1
   refine cb_after_parse_wp hValidate hcwsTail hCompD hpM hpsN hpsP hLayout hpwsB
     hCertArr hstW0L hsb0Wf hWorkRejoin hmP hQ
     fun P compPtrV hCompPtrEq hPn hPp hProbSpEq hCertSp hValP hValidP hLam0Fin hmPUnp => ?_
   refine cb_after_val_wp hObbtNonneg hwb60 hHasObbt htailLen htailObbt hnM hpM hMM hdM
-    hPp hMaxDEq hLayout hpwsB hCertArr hProbSpEq hValP hstW0L hsb0Wf hWorkRejoin hmPUnp
-    hQ fun psEff stW1 Rtail mA hValEff hObbtHyp hstW1L hstW1Ptrs hErrCb hPackCb hmA => ?_
+    hPp hMaxDEq hpwsB hCertArr hProbSpEq hValP hstW0L hsb0Wf hWorkRejoin hmPUnp
+    hQ fun psEff stW1 mA hpsEffEq hValEff hObbtHyp hstW1L hstW1Ptrs hmA => ?_
   let L := mkCbOffs ph2.toNat ph3.toNat (l0c1PoolM flagsBit) (l0c1MaxDepth flagsBit)
+  let remBs0 := if l0c1HasObbt flagsBit then tailBs.drop (8 * ph3.toNat) else tailBs
+  have ho18Lt : L.o18 < 2 ^ 60 :=
+    Nat.lt_of_le_of_lt (htailLen ▸ Nat.le_add_right _ _) hwb60
+  have htail60 : tailBs.length < 2 ^ 60 :=
+    Nat.lt_of_le_of_lt (htailLen ▸ Nat.le_add_left _ _) hwb60
+  have hRemLenEq : remBs0.length =
+      tailBs.length - (if l0c1HasObbt flagsBit then 8 * ph3.toNat else 0) := by
+    dsimp only [remBs0]
+    by_cases hob : l0c1HasObbt flagsBit = true
+    · rw [ite_eq_left hob, ite_eq_left hob, List.length_drop]
+    · rw [ite_eq_right hob, ite_eq_right hob, Nat.sub_zero]
+  have hRem60 : remBs0.length < 2 ^ 60 := by
+    rw [hRemLenEq]; exact Nat.lt_of_le_of_lt (Nat.sub_le _ _) htail60
+  have hRemPsd : l0c1HasNodePsd flagsBit = true →
+      l0c1PsdExtraBytes ph2.toNat ph3.toNat ≤ remBs0.length := fun hnp => by
+    rw [hRemLenEq]
+    have h1 := htailExtra
+    rw [ite_eq_left hnp] at h1
+    exact Nat.le_sub_of_add_le' h1
+  refine cb_psd_init_wp hPsdInit hHasObbt hHasPsd hNoDefer ho18Lt hpM hRem60 hRemPsd hstW1L
+    hstW1Ptrs.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 hmA
+    fun psdInit psdbInit Rrem mB hPsdHyp hPsdRejoin hToAny hmB => ?_
+  let psdPtr := l0c1PsdPtr ph3.toNat flagsBit (workPtr + BitVec.ofNat 64 L.o17)
+  let RtailPsd : Mem 64 → Prop := L0C1PsdOptMem psdPtr psdInit psdbInit ⋆ Rrem
+  let RtailOut : Mem 64 → Prop :=
+    cbRtailAny probPtr workPtr flagsBit ph2.toNat ph3.toNat
+      (tailBs.length - if l0c1HasObbt flagsBit then 8 * ph3.toNat else 0) pws psP pbP R
+  have hErrCb : ∀ (ows stW' : List (BitVec 64)) (m' : Mem 64), ows.length = 8 → stW'.length = 39 →
+      (array64 workPtr ows ⋆ array64 (workPtr + BitVec.ofNat 64 L.o3) stW' ⋆
+        array (t := i8) (workPtr + BitVec.ofNat 64 L.o6) sb0.colNormOkBs ⋆
+        cbBufsEffSh certPtr workPtr L.o0 L.o1 L.o2 L.o4 L.o5 L.o7 L.o8 L.o9 L.o10 L.o11
+          L.o12 L.o13 L.o14 L.o15 L.o16 L.o17 psEff pbP cws sb0 RtailPsd) m' → Q (0#64, ()) m' :=
+    (cb_mk_pack_rtail_any hwb60 htailLen htailObbt hpsEffEq hPp hLayout hValP hpwsB hCertArr
+      hProbSpEq hsb0Wf hWorkRejoin hQ (fun m0 hm0 => hRemLenEq ▸ hToAny m0 hm0)).1
+  have hPackOut : CbPackPred probPtr certPtr workPtr flagsBit ph2 ph3 pb cb wb cws psEff pbP R
+      RtailOut :=
+    (cb_mk_pack_rtail_any hwb60 htailLen htailObbt hpsEffEq hPp hLayout hValP hpwsB hCertArr
+      hProbSpEq hsb0Wf hWorkRejoin hQ (fun _ h => h)).2
   let Rrest : Mem 64 → Prop :=
     array (t := i8) (workPtr + BitVec.ofNat 64 L.o6) sb0.colNormOkBs ⋆
     cbBufsEffSh certPtr workPtr L.o0 L.o1 L.o2 L.o4 L.o5 L.o7 L.o8 L.o9 L.o10 L.o11
-      L.o12 L.o13 L.o14 L.o15 L.o16 L.o17 psEff pbP cws sb0 Rtail
+      L.o12 L.o13 L.o14 L.o15 L.o16 L.o17 psEff pbP cws sb0 RtailPsd
   have hErrCb' : ∀ (ows stW' : List (BitVec 64)) (m' : Mem 64), ows.length = 8 → stW'.length = 39 →
       (array64 workPtr ows ⋆ array64 (workPtr + BitVec.ofNat 64 L.o3) stW' ⋆ Rrest) m' →
       Q (0#64, ()) m' := fun ows stW' m' ho hs hm' => hErrCb ows stW' m' ho hs (by
     dsimp only [Rrest] at hm'; exact sep_cast hm' (by fperm))
-  have hmA' : (array64 (workPtr + BitVec.ofNat 64 L.o3) stW1 ⋆
+  have hmB' : (array64 (workPtr + BitVec.ofNat 64 L.o3) stW1 ⋆
       Shield (array64 workPtr [0#64, ivNInfBits, ivPInfBits, ivPInfBits, 7#64, 0#64, 0#64, 0#64] ⋆
-        Rrest)) mA := by
-    unfold Shield at hmA ⊢; dsimp only [Rrest]; exact sep_cast hmA (by fperm)
+        Rrest)) mB := by
+    unfold Shield at hmB ⊢; dsimp only [Rrest]; exact sep_cast hmB (by fperm)
   refine cb_after_obbt_wp (flagsBit := flagsBit) (ph3 := ph3) hSubLo hMulHi hnM hPn hstW1L hErrCb'
-    hmA' fun nf nuHi denomLo hDenF hDenPos hNuF hnfEq hNuGe hDenLe => ?_
+    hmB' fun nf nuHi denomLo hDenF hDenPos hNuF hnfEq hNuGe hDenLe => ?_
   refine cb_cs_init_wp (flagsBit := flagsBit) (ph3 := ph3) hMulHi hDivHi hnM hPn hDenF hDenPos hNuF
-    hnfEq hNuGe hDenLe hstW1L hstW1Ptrs hErrCb' hmA'
+    hnfEq hNuGe hDenLe hstW1L hstW1Ptrs hErrCb' hmB'
     fun nCoeffHi etaN stW2 m2 hCsOk hstW2L hstW2Fields hm2 => ?_
   refine cb_scalars_wp hstW2L hstW2Fields hm2 fun stInit mFin hStFields hNcEq' hEtaEq' hmFin => ?_
   rw [l0c1StMem_split_cnOk] at hmFin
@@ -2114,14 +2206,16 @@ public theorem bwen_l0_card_check_bytes_wp (Γ : Env)
        Shield (array64 workPtr [0#64, ivNInfBits, ivPInfBits, ivPInfBits, 7#64, 0#64, 0#64, 0#64] ⋆
          l0c1StCnOkRest (workPtr + BitVec.ofNat 64 L.o3) stInit ⋆
          cbBufsEffSh certPtr workPtr L.o0 L.o1 L.o2 L.o4 L.o5 L.o7 L.o8 L.o9 L.o10 L.o11
-           L.o12 L.o13 L.o14 L.o15 L.o16 L.o17 psEff pbP cws sb0 Rtail)) mFin := by
+           L.o12 L.o13 L.o14 L.o15 L.o16 L.o17 psEff pbP cws sb0 RtailPsd)) mFin := by
     dsimp only [Rrest] at hmFin; unfold Shield at hmFin ⊢; exact sep_cast hmFin (by fperm)
   exact cb_after_cs_wp hSubHi hReplay hCertUnseenX
     hclenDiv hcwsGe8 hcb60 hcwsTail hMagic hVer hTolF hTolNN hFlagsMask hDminOk
     hpM hM1 hMM hd1 hdM hkLeP hPn hPp hPoolMEq hMaxDEq
     hFlagsEq hKEq hDminEq hNcEq hNeEq hCompPtrEq
-    hLayout hpwsB hcwsB hCertSp hValP hValEff hObbtHyp hValidP hLam0Fin
-    hsb0Wf hStFields (hNcEq' ▸ hEtaEq' ▸ hCsOk) hPackCb hmCsPre hQ
+    hLayout hpwsB hcwsB hCertSp hValP hValEff hObbtHyp hPsdHyp
+    (fun psd' psdb' m0 h1 h2 h3 => by
+      dsimp only [RtailOut]; rw [← hRemLenEq]; exact hPsdRejoin psd' psdb' m0 h1 h2 h3)
+    hValidP hLam0Fin hsb0Wf hStFields (hNcEq' ▸ hEtaEq' ▸ hCsOk) hPackOut hmCsPre hQ
 
 #assert_std3 bwen_l0_card_check_bytes_wp
 

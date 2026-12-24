@@ -34,12 +34,16 @@ BWEN_FN bool l0c_bnb_solve(L0CardState *st) {
       st->max_gap_hi = (iv_is_finite(best_gap) && best_gap > 0.0) ? best_gap : 0.0;
       st->cert.certified = 1ULL; st->cert.err_code = BWEN_OK;
       if (st->emit_enabled != 0ULL) {
-        u8 rk = (st->ev_pruned == 3ULL) ? L0_NODE_KIND_MC_PRUNED
-              : ((st->ev_pruned == 2ULL) ? L0_NODE_KIND_CLOSED_LEAF : L0_NODE_KIND_PRUNED);
-        u8 rcop = (rk != L0_NODE_KIND_MC_PRUNED && st->ev_k1_out == k_cap &&
+        u8 rk = (st->ev_pruned == 5ULL) ? L0_NODE_KIND_PSD_MC_PRUNED
+              : ((st->ev_pruned == 4ULL) ? L0_NODE_KIND_PSD_PRUNED
+              : ((st->ev_pruned == 3ULL) ? L0_NODE_KIND_MC_PRUNED
+              : ((st->ev_pruned == 2ULL) ? L0_NODE_KIND_CLOSED_LEAF : L0_NODE_KIND_PRUNED)));
+        u8 rcop = (rk != L0_NODE_KIND_MC_PRUNED && rk != L0_NODE_KIND_PSD_PRUNED &&
+                   rk != L0_NODE_KIND_PSD_MC_PRUNED && st->ev_k1_out == k_cap &&
                    st->root_must_mask == 0ULL) ? 1u : 0u;
         u32 pidx = (st->ev_pool_hit < st->pool_len) ? (u32)st->ev_pool_hit : 0u;
-        (void)l0c_emit_record_leaf(st, 0xFFFFFFFFu, rk, rcop, pidx, st->cert_mu);
+        u32 rlid = l0c_emit_record_leaf(st, 0xFFFFFFFFu, rk, rcop, pidx, st->cert_mu);
+        l0c_psd_attach_root(st, rlid, true);
         (void)l0c_emit_l0c1_cert(st, tol_r);
       }
       return true;
@@ -70,6 +74,7 @@ BWEN_FN bool l0c_bnb_solve(L0CardState *st) {
       st->emit_meta[0].theta_slot = l0c_emit_save_theta(st, st->cert_mu, st->theta_buf);
     }
   }
+  l0c_psd_attach_root(st, 0u, false);
   (void)l0c_heap_push(st, rn->D_lo, 0u);
   f64 global_lb = rn->D_lo;
   u64 ps = st->p_surv;
@@ -296,6 +301,7 @@ BWEN_FN bool l0c_bnb_solve(L0CardState *st) {
         while (si < ps) { st->beta_cand[st->surv[si]] = 0.0; si = si + 1ULL; }
         st->ev_scr_head = 0xFFFFFFFFu;
         st->ev_scr_tail = 0xFFFFFFFFu;
+        l0c_psd_reset_child_ev(st);
         st->ev_mc_T = 0ULL;
         st->allow_mid_simprune =
           (((st->flags & L0_CARD_FAST_FLAG_EL0PS2) != 0ULL) &&
@@ -306,6 +312,7 @@ BWEN_FN bool l0c_bnb_solve(L0CardState *st) {
         f64 screen_d_lo = st->cert.D_lo;
         f64 screen_mu = st->cert_mu;
         u32 best_th_slot = 0xFFFFFFFFu;
+        if (st->psd != NULL) { st->psd->th_save_len = st->emit_theta_len; }
         if (st->emit_enabled != 0ULL && st->ev_pruned == 0ULL) {
           best_th_slot = l0c_emit_save_theta(st, st->cert_mu, st->theta_buf);
         }
@@ -420,15 +427,32 @@ BWEN_FN bool l0c_bnb_solve(L0CardState *st) {
                                                 &eff_ck1, &n_und, &mp_act);
             }
           }
+          if ((st->flags & L0_CARD_FAST_FLAG_DEPTH_PSD) != 0ULL &&
+              st->ev_pruned == 0ULL && !empty_mp && eff_ck1 + mp_act <= k_cap &&
+              !(exact_k && (eff_ck1 + n_und < k_cap)) &&
+              !((eff_ck1 == k_cap || n_und == 0ULL) && child_mm == 0ULL)) {
+            bool psd_scr = l0c_psd_step_child(st, nid, eff_ck1, (u64)par_depth);
+            child_mm = st->cur_must_mask;
+            if (iv_is_finite(st->ev_D_lo) && st->ev_D_lo > clb) {
+              clb = st->ev_D_lo; inherited_par = false;
+            }
+            if (psd_scr) {
+              empty_mp = l0c_count_assign_stats(st, st->cur_assign, child_mm,
+                                                &eff_ck1, &n_und, &mp_act);
+            }
+          }
           u64 tot_fix = st->fix_len - pre_fix_start;
           u64 scr_fix_cnt = (tot_fix > pre_fix_cnt) ? (tot_fix - pre_fix_cnt) : 0ULL;
           bool child_done = false;
-          if (st->ev_pruned == 3ULL) {
+          if (st->ev_pruned == 3ULL || st->ev_pruned == 4ULL || st->ev_pruned == 5ULL) {
             child_done = true;
             if (st->emit_enabled != 0ULL) {
               u32 sv_head = st->ev_scr_head; u32 sv_tail = st->ev_scr_tail;
-              rec_cid = l0c_emit_record_leaf(st, nid, L0_NODE_KIND_MC_PRUNED, 0u, 0u,
-                                             st->ev_mc_mu);
+              u8 pknd = (st->ev_pruned == 5ULL) ? L0_NODE_KIND_PSD_MC_PRUNED
+                      : ((st->ev_pruned == 4ULL)
+                         ? L0_NODE_KIND_PSD_PRUNED : L0_NODE_KIND_MC_PRUNED);
+              f64 pmu = (st->ev_pruned >= 4ULL && st->psd != NULL) ? st->psd->ev_mu : st->ev_mc_mu;
+              rec_cid = l0c_emit_record_leaf(st, nid, pknd, 0u, 0u, pmu);
               if (rec_cid != 0xFFFFFFFFu) {
                 st->tree_nodes[rec_cid].bvar = child_bvar;
                 st->tree_nodes[rec_cid].bval = child_bval;
@@ -436,6 +460,7 @@ BWEN_FN bool l0c_bnb_solve(L0CardState *st) {
                 st->tree_nodes[rec_cid].fix_len = (u16)tot_fix;
                 st->emit_meta[rec_cid].scr_head = sv_head;
                 st->emit_meta[rec_cid].scr_tail = sv_tail;
+                l0c_psd_attach_leaf(st, rec_cid);
               }
             }
           } else if (scr_fix_cnt > 0ULL) {
@@ -453,6 +478,7 @@ BWEN_FN bool l0c_bnb_solve(L0CardState *st) {
                   st->tree_nodes[rec_cid].fix_len = (u16)tot_fix;
                   st->emit_meta[rec_cid].scr_head = sv_head;
                   st->emit_meta[rec_cid].scr_tail = sv_tail;
+                  l0c_psd_attach_leaf(st, rec_cid);
                 }
               }
             } else if ((eff_ck1 == k_cap || n_und == 0ULL) && child_mm == 0ULL) {
@@ -473,6 +499,7 @@ BWEN_FN bool l0c_bnb_solve(L0CardState *st) {
                   st->tree_nodes[rec_cid].fix_len = (u16)tot_fix;
                   st->emit_meta[rec_cid].scr_head = sv_head;
                   st->emit_meta[rec_cid].scr_tail = sv_tail;
+                  l0c_psd_attach_leaf(st, rec_cid);
                 }
               }
               child_done = true;
@@ -508,6 +535,7 @@ BWEN_FN bool l0c_bnb_solve(L0CardState *st) {
                 st->emit_meta[cid].scr_head = st->ev_scr_head;
                 st->emit_meta[cid].scr_tail = st->ev_scr_tail;
               }
+              l0c_psd_attach_pushed(st, cid, nid, inherited_par);
               rec_cid = cid;
               pushed = true;
             } else { hit_limit = 1ULL; st->timed_out = 1ULL; }
@@ -777,6 +805,7 @@ BWEN_FN L0CardState *l0c_setup_state(const u8 *prob_buf, u64 plen, const u8 *cfg
   st->emit_scrs = NULL; st->emit_scr_cap = 0ULL; st->emit_scr_len = 0ULL;
   st->emit_mc_weights = NULL; st->emit_mc_w_cap = 0ULL; st->emit_mc_w_len = 0ULL;
   st->root_scr_head = 0xFFFFFFFFu; st->root_scr_tail = 0xFFFFFFFFu;
+  st->psd = NULL;
   return st;
 }
 
@@ -845,13 +874,18 @@ BWEN_FN u64 bwen_l0_card_fast_solve_bytes(const u8 *prob_buf, u64 plen,
       (((u64)cfg_buf | clen) & 7ULL) != 0ULL) { return 0ULL; }
   u64 n = bwen_rd_u64(prob_buf, 16ULL);
   u64 p = bwen_rd_u64(prob_buf, 24ULL);
+  u64 flags = bwen_rd_u64(cfg_buf, 16ULL);
   u64 k_cap = bwen_rd_u64(cfg_buf, 24ULL);
   u64 pool_m = bwen_rd_u64(cfg_buf, 32ULL);
-  u64 need = bwen_l0_card_fast_work_bytes(n, p, k_cap, pool_m);
-  if (need == 0ULL || wlen < need) { return 0ULL; }
+  u64 base_need = bwen_l0_card_fast_work_bytes(n, p, k_cap, pool_m);
+  if (base_need == 0ULL) { return 0ULL; }
+  bool has_psd = (flags & L0_CARD_FAST_FLAG_DEPTH_PSD) != 0ULL;
+  u64 need = has_psd ? (base_need + bwen_l0_card_fast_psd_extra_bytes(n, p)) : base_need;
+  if (wlen < need) { return 0ULL; }
   bwen_wr_u64(work, 56ULL, p);
   L0CardState *st = l0c_prepare_call(prob_buf, plen, cfg_buf, clen, work, pool_m);
   if (st == NULL) { return 0ULL; }
+  if (has_psd) { l0c_psd_init_arena(st, work + base_need, n, p); }
   if ((st->flags & L0_CARD_FAST_FLAG_EMIT_L0C1) != 0ULL && wlen > need) {
     l0c_attach_emit_arena(st, work + need, wlen - need);
   }
@@ -880,13 +914,18 @@ BWEN_FN u64 bwen_l0_card_fast_path_bytes(const u8 *prob_buf, u64 plen,
       (((u64)cfg_buf | clen) & 7ULL) != 0ULL) { return 0ULL; }
   u64 n = bwen_rd_u64(prob_buf, 16ULL);
   u64 p = bwen_rd_u64(prob_buf, 24ULL);
+  u64 flags = bwen_rd_u64(cfg_buf, 16ULL);
   u64 q_max = bwen_rd_u64(cfg_buf, 24ULL);
-  u64 need = bwen_l0_card_fast_path_work_bytes(n, p, q_max);
-  if (need == 0ULL || wlen < need) { return 0ULL; }
+  u64 base_need = bwen_l0_card_fast_path_work_bytes(n, p, q_max);
+  if (base_need == 0ULL) { return 0ULL; }
+  bool has_psd = (flags & L0_CARD_FAST_FLAG_DEPTH_PSD) != 0ULL;
+  u64 psd_sz = has_psd ? bwen_l0_card_fast_psd_extra_bytes(n, p) : 0ULL;
+  if (wlen < base_need + psd_sz) { return 0ULL; }
   L0CardState *st = l0c_prepare_call(prob_buf, plen, cfg_buf, clen, work, 1ULL);
   if (st == NULL) { return 0ULL; }
   u64 base_sz = bwen_l0_card_fast_work_bytes(n, p, q_max, 1ULL);
-  u8 *path_out = work + base_sz;
+  if (has_psd) { l0c_psd_init_arena(st, work + base_sz, n, p); }
+  u8 *path_out = work + base_sz + psd_sz;
   u64 rec_stride = L0_CARD_FAST_PATH_REC + p * 8ULL;
   u64 total_budget_us = st->max_time_us;
   u64 path_start_us = st->start_us;
