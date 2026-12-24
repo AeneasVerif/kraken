@@ -85,6 +85,8 @@ run_meta do
     ("vpternlogd $L, %zmm11, %zmm12, %zmm13", "vpternlogd zmm13, zmm12, zmm11, OFFSET L"),
     ("vpternlogq $L, %ymm11, %ymm12, %ymm13", "vpternlogq ymm13, ymm12, ymm11, OFFSET L"),
     ("vshufps $L, %zmm5, %zmm6, %zmm7", "vshufps zmm7, zmm6, zmm5, OFFSET L"),
+    ("vshufi64x2 $L, %zmm5, %zmm6, %zmm7", "vshufi64x2 zmm7, zmm6, zmm5, OFFSET L"),
+    ("vshufi32x4 $L, %ymm5, %ymm6, %ymm7", "vshufi32x4 ymm7, ymm6, ymm5, OFFSET L"),
     ("vinserti64x4 $L, %ymm14, %zmm15, %zmm16", "vinserti64x4 zmm16, zmm15, ymm14, OFFSET L"),
     ("vpclmulqdq $L, %zmm5, %zmm6, %zmm7", "vpclmulqdq zmm7, zmm6, zmm5, OFFSET L")
   ]

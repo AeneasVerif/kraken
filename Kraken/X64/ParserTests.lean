@@ -1205,6 +1205,8 @@ vprorq $7, %zmm7, %zmm8
 vprorq $63, (%rsp), %ymm9
 vpternlogq $0x96, %zmm1, %zmm2, %zmm3
 vpternlogq $0xe8, 32(%rsp), %ymm4, %ymm5
+vshufi64x2 $0x4e, %zmm1, %zmm2, %zmm3
+vshufi32x4 $0x01, 32(%rsp), %ymm4, %ymm5
 paddb (%rax), %xmm2
 paddw %xmm3, %xmm4
 paddq %xmm5, %xmm6
@@ -1488,6 +1490,8 @@ section packed_lanes
   Instr.avx .W64 .W512 (.vpror .W64 (.avx (.zmm .mm8)) (.avx (.zmm .mm7)) (.int64 7))
 #guard ⸨instr| vpternlogq $0x96, %zmm1, %zmm2, %zmm3 ⸩ =
   Instr.avx .W64 .W512 (.vpternlog .W64 (.avx (.zmm .mm3)) (.avx (.zmm .mm2)) (.avx (.zmm .mm1)) (.int64 0x96))
+#guard ⸨instr| vshufi64x2 $0x4e, %zmm1, %zmm2, %zmm3 ⸩ =
+  Instr.avx .W64 .W512 (.vshufi .W64 (.avx (.zmm .mm3)) (.avx (.zmm .mm2)) (.avx (.zmm .mm1)) (.int64 0x4e))
 #guard ⸨instr| paddq %xmm5, %xmm6 ⸩ =
   Instr.avx .W64 .W128 (.padd .W64 (.avx (.xmm .mm6)) (.avx (.xmm .mm5)))
 #guard ⸨instr| vpaddb %ymm1, %ymm2, %ymm3 ⸩ =
@@ -1524,6 +1528,8 @@ info: ⸨prog|
   vprord $7, %zmm7, %zmm8
   vprorq $63, (%rsp), %ymm9
   vpternlogq $232, 32(%rsp), %ymm4, %ymm5
+  vshufi32x4 $1, 32(%rsp), %ymm4, %ymm5
+  vshufi64x2 $78, %zmm1, %zmm2, %zmm31
   paddw %xmm3, %xmm4
   vpaddb %ymm1, %ymm2, %ymm3
   vpermi2b (%rax), %ymm4, %ymm5
@@ -1537,6 +1543,8 @@ info: ⸨prog|
   vprord $7, %zmm7, %zmm8
   vprorq $63, (%rsp), %ymm9
   vpternlogq $0xe8, 32(%rsp), %ymm4, %ymm5
+  vshufi32x4 $0x01, 32(%rsp), %ymm4, %ymm5
+  vshufi64x2 $0x4e, %zmm1, %zmm2, %zmm31
   paddw %xmm3, %xmm4
   vpaddb %ymm1, %ymm2, %ymm3
   vpermi2b (%rax), %ymm4, %ymm5

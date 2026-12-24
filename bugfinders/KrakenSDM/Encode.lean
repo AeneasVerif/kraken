@@ -1797,7 +1797,7 @@ def _root_.Kraken.X64.AvxOperation.vex {w} : AvxOperation w → Bool
   | .vmovdqa32 .. | .vpadd .. | .vpror .. | .vpsrl .. | .vpternlog .. | .vmovaps .. | .vmovdqa ..
   | .vpshufb .. | .vshufps .. | .vpermi2 .. | .vinserti64x4 .. | .vpsll .. | .vpand .. | .vpandn ..
   | .vpor .. | .vpxor .. | .vpunpckl .. | .vpunpckh .. | .vperm2i128 .. | .vpcmpeq .. | .vperm ..
-  | .vpclmulqdq .. | .vgf2p8mulb .. => true
+  | .vpclmulqdq .. | .vgf2p8mulb .. | .vshufi .. => true
   | _ => false
 
 /-- Whether `op` is a VEX instruction (`mulx`, `rorx`, `shlx`, `shrx`, `sarx`), which has no legacy

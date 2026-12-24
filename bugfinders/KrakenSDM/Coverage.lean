@@ -188,6 +188,8 @@ def avxCoverage : List (Name × Coverage) :=
    -- (`vpermd`/`vpermq` have no xmm form).
    (`vpcmpeq, .proved), (`vperm, .proved), (`vpror, .proved),
    (`vpternlog, .partial), (`vpshufb, .proved), (`vshufps, .proved),
+   -- `vshufi32x4` and `vshufi64x2`: not mapped yet.
+   (`vshufi, .unmapped),
    (`vpermi2, .proved), (`vinserti64x4, .proved),
    (`vpsll, .proved), (`vpsrl, .proved),
    -- AVX2 bitwise operations (kraken#350): VEX only, proved.
