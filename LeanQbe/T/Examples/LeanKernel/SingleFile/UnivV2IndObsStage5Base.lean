@@ -611,14 +611,14 @@ private theorem v2Obs_declRecFinish_walk {Γc : Env}
         v2IndTcSliceMem st rt pool envRaw stRaw lh ln te H5 ext envData td (Ffull nAdd added),
         by by_cases h0 : rv0 = 0#64
            · exact Or.inl h0
-           · exact Or.inr ⟨(hRv0L h0).1, by dsimp only; omega⟩,
+           · exact Or.inr ⟨(hRv0L h0).1, by dsimp only; omega, (hRv0L h0).2⟩,
         hInvFin, hFr5, v2_di_liveNat_lkBox nMin (by omega), hRules5, hm5',
         fun rval H6 m6 hLe56 hInv6 hRv1L hm6 => ?_⟩
       dsimp only
       by_cases hrv1 : rval = 0#64
       · rw [ite_eq_left hrv1]; exact hErrQ 15#32 m6 (by decide)
       · rw [ite_eq_right hrv1]; rw [ite_eq_right hrv1] at hInv6
-        obtain ⟨rv', hRv'Cv, hRv'Rules, hRv'K, hRv'L, _⟩ := hRv1L hrv1
+        obtain ⟨rv', hRv'Cv, hRv'Rules, hRv'K, hRv'L, hRv'Ar⟩ := hRv1L hrv1
         have hFr6 : LkExtFramed ext
             (v2IndTcSliceMem st rt pool envRaw stRaw lh ln te H6 ext envData td
               (Ffull nAdd added)) :=
@@ -695,7 +695,9 @@ private theorem v2Obs_declRecFinish_walk {Γc : Env}
               have hm := hPre7.2.2.2.2.2.2.2.2.2.2.2; unfold v2IndTcSliceMem v2IndTcOuterMem at hm
               fperm hm, ?_⟩
           dsimp only
-          refine v2Obs_addConst_step hCal4 hAddL hAddLt (hRciL hrci0) hrci0 hPre7 hAl7
+          refine v2Obs_addConst_step hCal4 hAddL hAddLt
+            (fun rv h => by injection h with hEq; subst hEq; exact hRv'Ar)
+            (hRciL hrci0) hrci0 hPre7 hAl7
             (fun rc _ _ _ _ hrc hPre8 =>
               ⟨_, v2_pos_dec_extra_step hDec hrci0 hPre8 fun _ _ m9 _ _ => hErrQ rc m9 hrc,
                 fun _ _ h => h⟩)
