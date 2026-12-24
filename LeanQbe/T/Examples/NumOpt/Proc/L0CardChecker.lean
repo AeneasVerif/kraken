@@ -46,6 +46,7 @@ open LeanQbe.T.Examples.NumOpt.Proofs
 open LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.Specs
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.DepthPsdSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.MathHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ArchimedeanLift
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ParBridge
@@ -179,7 +180,7 @@ public theorem l0_card_checker_rashomon_sound (workLen outLen : Nat) (hout : out
       cws.getD 4 0#64 = kBit ∧ cws.getD 5 0#64 = dminBit ∧
       cws.getD 6 0#64 = nCompsBit ∧ cws.getD 7 0#64 = nEventsBit ∧
       f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
-      (flagsBit &&& 0xFFFFFFFF000000F0#64) = 0#64 ∧
+      (flagsBit &&& 0xFFFFFFFF000000B0#64) = 0#64 ∧
       poolM = l0c1PoolM flagsBit ∧ 1 ≤ poolM ∧ poolM ≤ l0c1MaxM ∧
       maxD = l0c1MaxDepth flagsBit ∧ 1 ≤ maxD ∧ maxD ≤ P.p + 2 ∧ kBit.toNat ≤ P.p ∧
       (if l0c1HasMinEff flagsBit then f64IsFinite dminBit = true ∧ 0 < f64ValRat dminBit
@@ -509,6 +510,139 @@ public theorem l0_card_checker_global_opt_archimedean_of_post.{u} (outLen : Nat)
     have h2 := hDom β' hβ' hnot
     exact ⟨h2.2.2.1, h2.2.2.2⟩
 
+/-- **Master Theorem 4b — Unbounded-Box (`Option Rat`, zero `hlo`/`hhi`/`hcurv`) Universal
+`[ArchimedeanField R]` (`ℝ^p`) Best-`M` Rashomon Soundness (`<= std3`):** -/
+public theorem l0_card_checker_rashomon_unbounded_archimedean_of_post.{u} (outLen : Nat)
+    {ins : Array (List UInt8)} {obs : NativeObs} (hi : 1 < ins.size)
+    {pws cws : List (BitVec 64)} {P : UnifiedProb} {poolM : Nat}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (hcBytes : bytes64 cws = ins[1])
+    (hpoolM : poolM = l0c1PoolM (cws.getD 3 0#64))
+    (hNoShard : l0c1IsSharded (cws.getD 3 0#64) = false)
+    (houtFit : bwenOutHdrBytes + 8 * poolM + 8 * (poolM * P.p) ≤ outLen)
+    (hpost : bwenL0CardCheckerPost outLen ins obs) (hrc : obs.rc = 1#64) :
+    ∃ (outBs : List UInt8) (ows pHiWs pBetaWs : List (BitVec 64))
+      (tolBit flagsBit kBit dminBit nCompsBit nEventsBit : BitVec 64)
+      (poolLen : Nat),
+      obs.outs = #[outBs] ∧
+      bytes64 ows = outBs.take bwenOutHdrBytes ∧
+      bytes64 pHiWs = (outBs.drop bwenOutHdrBytes).take (8 * poolM) ∧
+      bytes64 pBetaWs = (outBs.drop (bwenOutHdrBytes + 8 * poolM)).take (8 * (poolM * P.p)) ∧
+      cws.getD 2 0#64 = tolBit ∧ cws.getD 3 0#64 = flagsBit ∧
+      cws.getD 4 0#64 = kBit ∧ cws.getD 5 0#64 = dminBit ∧
+      cws.getD 6 0#64 = nCompsBit ∧ cws.getD 7 0#64 = nEventsBit ∧
+      1 ≤ poolLen ∧ poolLen ≤ poolM ∧
+      let lam0 : RVec P.p := fun j => f64ValRat (cws.getD (l0c1HdrWords + j.val) 0#64)
+      let compId : Fin P.p → Nat := fun j =>
+        if l0c1HasCompDist flagsBit then (cws.getD (l0c1HdrWords + P.p + j.val) 0#64).toNat else 0
+      L0C1ValidProb P lam0 flagsBit nCompsBit.toNat compId ∧
+      ∀ {R : Type u} [ArchimedeanField R],
+        let pool := decodePool P.p pHiWs pBetaWs poolLen
+        (∀ a : Nat, a < pool.len →
+          L0C1UnboundedFeasR (R := R) P flagsBit kBit.toNat (f64ValRat dminBit) compId
+            (fun j => ArchimedeanField.ofRat (pool.beta a j)) ∧
+          P.l0ObjR lam0 (fun j => ArchimedeanField.ofRat (R := R) (pool.beta a j)) ≤
+            ArchimedeanField.ofRat (R := R) (pool.pHi a)) ∧
+        (∀ β' : Fin P.p → R,
+          L0C1UnboundedFeasR P flagsBit kBit.toNat (f64ValRat dminBit) compId β' →
+          (∀ a : Nat, a < pool.len →
+            ¬ suppEqR β' (fun j => ArchimedeanField.ofRat (pool.beta a j))) →
+          pool.len = poolM ∧ 0 < poolM ∧
+            ArchimedeanField.ofRat (R := R) (pool.pHi (poolM - 1)) - P.l0ObjR lam0 β' ≤
+              ArchimedeanField.ofRat (f64ValRat tolBit) ∧
+            P.l0ObjR lam0 (fun j => ArchimedeanField.ofRat (pool.beta (poolM - 1) j)) -
+              P.l0ObjR lam0 β' ≤ ArchimedeanField.ofRat (f64ValRat tolBit)) ∧
+        (∀ a : Nat, a < pool.len →
+          ∀ β' : Fin P.p → R,
+            L0C1UnboundedFeasR P flagsBit kBit.toNat (f64ValRat dminBit) compId β' →
+            suppEqR β' (fun j => ArchimedeanField.ofRat (pool.beta a j)) →
+            ArchimedeanField.ofRat (R := R) (pool.pHi a) - P.l0ObjR lam0 β' ≤
+              ArchimedeanField.ofRat (f64ValRat tolBit) ∧
+            P.l0ObjR lam0 (fun j => ArchimedeanField.ofRat (pool.beta a j)) - P.l0ObjR lam0 β' ≤
+              ArchimedeanField.ofRat (f64ValRat tolBit)) := by
+  obtain ⟨_, outBs, wb', houts, houtEq, hW⟩ := hpost
+  obtain ⟨pws', cws', ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
+    poolLen, poolM', _, hpB', hcB', hows', _, _, _, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
+    _, _, _, hM', _, _, _, _, hDmOk, _, _, _, _, _, _, _, _, _, hpl1, hplM, hForP⟩ := hW hrc hi
+  have hpwsEq : pws' = pws := bytes64_inj_l0c1 (hpB'.trans hpBytes.symm)
+  have hcwsEq : cws' = cws := bytes64_inj_l0c1 (hcB'.trans hcBytes.symm)
+  subst hpwsEq; subst hcwsEq
+  have hMEq : poolM' = poolM := by rw [hM', ← hFlagsW, ← hpoolM]
+  subst hMEq
+  have hNoShF : l0c1IsSharded flagsBit = false := by rwa [← hFlagsW]
+  obtain ⟨hpHiB, hpBetaB, _, _, _, _, _, hValid, _, hInv⟩ := hForP P hdecP
+  have hr := l0c1_empty_to_rashomon_opt (l0c1_poolInv_unsharded hFlagsW hNoShF hInv)
+  have hdmin : l0c1HasMinEff flagsBit = true → 0 ≤ f64ValRat dminBit := fun hmf => by
+    simp only [hmf, ↓reduceIte] at hDmOk; exact Rat.le_of_lt hDmOk.2
+  refine ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
+    poolLen, houts, ?_, ?_, ?_, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW, hpl1, hplM, hValid,
+    fun {_R} _ => l0c1_rashomon_unbounded_lift_to_archimedean hValid hdmin hr.1 hr.2.1 hr.2.2.1⟩
+  · rw [houtEq, take_prefix_of_take wb' (by omega)]; exact hows'
+  · rw [houtEq, drop_take_of_take wb' (by omega)]; exact hpHiB
+  · rw [houtEq, drop_take_of_take wb' (by omega)]; exact hpBetaB
+
+/-- **Master Theorem 5b — Unbounded-Box (`Option Rat`, zero `hlo`/`hhi`/`hcurv`) Universal
+`[ArchimedeanField R]` (`ℝ^p`) Global Optimality (`M = 1`, `<= std3`):** -/
+public theorem l0_card_checker_global_opt_unbounded_archimedean_of_post.{u} (outLen : Nat)
+    {ins : Array (List UInt8)} {obs : NativeObs} (hi : 1 < ins.size)
+    {pws cws : List (BitVec 64)} {P : UnifiedProb}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (hcBytes : bytes64 cws = ins[1])
+    (hpoolM1 : l0c1PoolM (cws.getD 3 0#64) = 1)
+    (hNoShard : l0c1IsSharded (cws.getD 3 0#64) = false)
+    (houtFit : bwenOutHdrBytes + 8 + 8 * P.p ≤ outLen)
+    (hpost : bwenL0CardCheckerPost outLen ins obs) (hrc : obs.rc = 1#64) :
+    ∃ (outBs : List UInt8) (ows pHiWs pBetaWs : List (BitVec 64))
+      (tolBit flagsBit kBit dminBit nCompsBit nEventsBit : BitVec 64),
+      obs.outs = #[outBs] ∧
+      bytes64 ows = outBs.take bwenOutHdrBytes ∧
+      bytes64 pHiWs = (outBs.drop bwenOutHdrBytes).take 8 ∧
+      bytes64 pBetaWs = (outBs.drop (bwenOutHdrBytes + 8)).take (8 * P.p) ∧
+      cws.getD 2 0#64 = tolBit ∧ cws.getD 3 0#64 = flagsBit ∧
+      cws.getD 4 0#64 = kBit ∧ cws.getD 5 0#64 = dminBit ∧
+      cws.getD 6 0#64 = nCompsBit ∧ cws.getD 7 0#64 = nEventsBit ∧
+      let lam0 : RVec P.p := fun j => f64ValRat (cws.getD (l0c1HdrWords + j.val) 0#64)
+      let compId : Fin P.p → Nat := fun j =>
+        if l0c1HasCompDist flagsBit then (cws.getD (l0c1HdrWords + P.p + j.val) 0#64).toNat else 0
+      L0C1ValidProb P lam0 flagsBit nCompsBit.toNat compId ∧
+      ∀ {R : Type u} [ArchimedeanField R],
+        let pool := decodePool P.p pHiWs pBetaWs 1
+        L0C1UnboundedFeasR (R := R) P flagsBit kBit.toNat (f64ValRat dminBit) compId
+          (fun j => ArchimedeanField.ofRat (pool.beta 0 j)) ∧
+        P.l0ObjR lam0 (fun j => ArchimedeanField.ofRat (R := R) (pool.beta 0 j)) ≤
+          ArchimedeanField.ofRat (R := R) (pool.pHi 0) ∧
+        ∀ β' : Fin P.p → R,
+          L0C1UnboundedFeasR P flagsBit kBit.toNat (f64ValRat dminBit) compId β' →
+          ArchimedeanField.ofRat (R := R) (pool.pHi 0) - P.l0ObjR lam0 β' ≤
+            ArchimedeanField.ofRat (f64ValRat tolBit) ∧
+          P.l0ObjR lam0 (fun j => ArchimedeanField.ofRat (pool.beta 0 j)) - P.l0ObjR lam0 β' ≤
+            ArchimedeanField.ofRat (f64ValRat tolBit) := by
+  have hout' : bwenOutHdrBytes + 8 * 1 + 8 * (1 * P.p) ≤ outLen := by simpa using houtFit
+  obtain ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
+    poolLen, houts, hows, hpHi, hpBeta, hTolW, hFlagsW, hKW, hDmW, hNcW, hNeW,
+    hpl1, hplM, hVal, hArch⟩ :=
+    l0_card_checker_rashomon_unbounded_archimedean_of_post.{u} outLen hi hpBytes hdecP
+      hcBytes hpoolM1.symm hNoShard hout' hpost hrc
+  have hplEq : poolLen = 1 := by omega
+  subst hplEq
+  refine ⟨outBs, ows, pHiWs, pBetaWs, tolBit, flagsBit, kBit, dminBit, nCompsBit, nEventsBit,
+    houts, hows, by simpa using hpHi, by simpa using hpBeta, hTolW, hFlagsW, hKW, hDmW,
+    hNcW, hNeW, hVal, fun {R} _ => ?_⟩
+  obtain ⟨hEnt, hDom, hPerS⟩ := hArch (R := R)
+  have h0 := hEnt 0 (by simp [decodePool, TopMPool.len])
+  refine ⟨h0.1, h0.2, fun β' hβ' => ?_⟩
+  by_cases hs : suppEqR β' (fun j => ArchimedeanField.ofRat (R := R)
+      ((decodePool P.p pHiWs pBetaWs 1).beta 0 j))
+  · exact hPerS 0 (by simp [decodePool, TopMPool.len]) β' hβ' hs
+  · have hnot : ∀ a < (decodePool P.p pHiWs pBetaWs 1).len,
+        ¬ suppEqR β' (fun j => ArchimedeanField.ofRat (R := R)
+          ((decodePool P.p pHiWs pBetaWs 1).beta a j)) := fun a ha => by
+      simp only [decodePool, TopMPool.len, List.length_map, List.length_range] at ha
+      have : a = 0 := by omega
+      subst this; exact hs
+    have h2 := hDom β' hβ' hnot
+    exact ⟨h2.2.2.1, h2.2.2.2⟩
+
 private theorem l0c1ShardMatchesRoot_of_take {p poolM rOutLen wOutLen : Nat}
     {rootCws shardCws : List (BitVec 64)} {rootWb shardWb : List UInt8}
     (hR : bwenOutHdrBytes + 8 * poolM + 8 * (poolM * p) ≤ rOutLen)
@@ -741,6 +875,8 @@ public theorem l0_card_checker_resplit_dag_sound.{u}
 #assert_std3 l0_card_checker_min_effect_rashomon_sound
 #assert_std3 l0_card_checker_rashomon_archimedean_of_post
 #assert_std3 l0_card_checker_global_opt_archimedean_of_post
+#assert_std3 l0_card_checker_rashomon_unbounded_archimedean_of_post
+#assert_std3 l0_card_checker_global_opt_unbounded_archimedean_of_post
 #assert_std3 l0_card_checker_frontier_forest_of_posts
 #assert_std3 l0_card_checker_frontier_forest_sound
 #assert_std3 l0_card_checker_resplit_dag_sound

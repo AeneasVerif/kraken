@@ -45,6 +45,12 @@
 #define L0_CARD_FAST_FLAG_OBBT          16384ULL
 #define L0_CARD_FAST_FLAG_RINS          32768ULL
 #define L0_CARD_FAST_FLAG_NO_OBBT_RINS  65536ULL
+#define L0_CARD_FAST_FLAG_KKT_OBBT      131072ULL
+#define L0_CARD_FAST_FLAG_DEPTH_PSD     262144ULL
+#define L0_CARD_FAST_FLAG_NO_KKT_OBBT   524288ULL
+#define L0_PSD_MAX_M                    512ULL
+#define L0_PSD_MAX_CTXS                 16ULL
+#define L0_PSD_NO_CTX                   255u
 
 #ifndef L0_CARD_FAST_DEFAULT_EL0PS_FLAGS
 #define L0_CARD_FAST_DEFAULT_EL0PS_FLAGS \
@@ -52,7 +58,7 @@
 #endif
 #ifndef L0_CARD_FAST_DEFAULT_STAGE4_FLAGS
 #define L0_CARD_FAST_DEFAULT_STAGE4_FLAGS \
-  (L0_CARD_FAST_FLAG_OBBT | L0_CARD_FAST_FLAG_RINS)
+  (L0_CARD_FAST_FLAG_OBBT | L0_CARD_FAST_FLAG_RINS | L0_CARD_FAST_FLAG_KKT_OBBT)
 #endif
 
 #define L0_CARD_FAST_UNDEC        0u
@@ -82,11 +88,14 @@
 #define L0_NODE_KIND_SPLIT_SOS1   6u
 #define L0_NODE_KIND_SING_SOS1    7u
 #define L0_NODE_KIND_MC_PRUNED    8u
+#define L0_NODE_KIND_PSD_PRUNED   9u
+#define L0_NODE_KIND_PSD_MC_PRUNED 10u
 
 /* Emit screening record kinds */
 #define L0_EMIT_SCR_SINGLE        1u
 #define L0_EMIT_SCR_RESCREEN      2u
 #define L0_EMIT_SCR_MULTICUT      3u
+#define L0_EMIT_SCR_PSD           5u
 
 /* L0C1 wire tags (must match bwen_l0_card_checker.h verbatim) */
 #define L0C1_WIRE_MAGIC           0x3143304CULL
@@ -95,6 +104,7 @@
 #define L0C1_FLAG_COMP_DISTINCT   2ULL
 #define L0C1_FLAG_MIN_EFFECT      4ULL
 #define L0C1_FLAG_OBBT            8ULL
+#define L0C1_FLAG_NODE_PSD        64ULL
 #define L0C1_OP_SPARSE_BETA       1ULL
 #define L0C1_OP_BRANCH            2ULL
 #define L0C1_OP_SOS1_BRANCH       3ULL
@@ -110,8 +120,13 @@
 #define L0C1_OP_MULTICUT_PRUNE    13ULL
 #define L0C1_OP_MULTICUT_SCREEN   14ULL
 #define L0C1_OP_OBBT_TIGHTEN      15ULL
+#define L0C1_OP_NODE_PSD          18ULL
+#define L0C1_OP_PSD_PRUNE         19ULL
+#define L0C1_OP_PSD_MC_PRUNE      20ULL
+#define L0C1_OP_PSD_SCREEN        21ULL
 #define L0C1_OBBT_DUAL_XJ         0ULL
 #define L0C1_OBBT_PRIMAL_XJ       1ULL
+#define L0C1_OBBT_DUAL_KKT        2ULL
 #define L0_CARD_FAST_MAX_OBBT     32ULL
 
 #define L0C1_SCR_KIND_FIX0        0ULL
@@ -154,7 +169,8 @@ typedef struct {
   u32 mc_w_off;
   u8  scr_kind;
   u8  mc_T;
-  u16 pad0;
+  u8  psd_ctx;
+  u8  pad0;
 } L0CardEmitScr;
 
 typedef struct {
@@ -173,6 +189,105 @@ typedef struct {
   u8  mp_g;
   u8  mc_T;
 } L0CardEmitMeta;
+
+typedef struct {
+  u32 owner_nid;
+  u32 m;
+  u32 col_off;
+  u32 mat_off;
+  f64 mu_hint;
+  u8  needed;
+  u8  pad0;
+  u16 pad1;
+  u32 pad2;
+} L0CardPsdCtx;
+
+typedef struct {
+  u32 scr_head;
+  u32 scr_tail;
+  u32 eta_off;
+  u8  owner_ctx;
+  u8  use_ctx;
+  u8  is_mc;
+  u8  pad0;
+} L0CardEmitPsdMeta;
+
+typedef struct {
+  L0CardPsdCtx *ctxs;
+  u16 *node_tried_m;
+  u8  *node_ctx_id;
+  u32 *cols_arena;
+  f64 *mat_arena;
+  f64 *U_scratch;
+  f64 *mc_etas;
+  f64 *mc_c_hi;
+  f64 *mc_fit_lo;
+  f64 *eta_tmp;
+  f64 *a_lo;
+  f64 *a_hi;
+  f64 *tmp_beta;
+  f64 *tmp_grad;
+  f64 *tmp_tau_p;
+  f64 *tmp_tau_n;
+  f64 *tmp_slp_p;
+  f64 *tmp_slp_n;
+  f64 *tmp_best_eta;
+  f64 *tmp_cur_eta;
+  f64 *tmp_best_cb;
+  f64 *tmp_mu_grid;
+  L0CardEmitPsdMeta *emit_meta;
+  f64 *emit_etas;
+  u64 emit_eta_cap;
+  u64 emit_eta_len;
+  u64 m_cap;
+  u64 col_cap;
+  u64 col_len;
+  u64 mat_cap;
+  u64 mat_len;
+  u64 ctx_cnt;
+  u64 big_interior_tries;
+  f64 cert_mu_out;
+  f64 cert_d_lo_out;
+  f64 cert_fit_lo_out;
+  f64 best_d;
+  f64 best_mu;
+  f64 best_fit;
+  u64 best_T;
+  u64 best_is_mc;
+  f64 ev_mu;
+  u32 ev_eta_off;
+  u32 ev_mc_T;
+  u32 ev_mc_w_off;
+  u32 root_scr_head;
+  u32 root_scr_tail;
+  u32 ev_scr_head;
+  u32 ev_scr_tail;
+  u16 last_tried_m;
+  u8  root_ctx;
+  u8  ev_use_ctx;
+  u8  ev_is_mc;
+  u8  cur_child_ctx;
+  u8  cur_child_owner;
+  u8  pad0;
+  u16 cur_child_tried;
+  u16 pad1;
+  u32 sv_scr_head;
+  u32 sv_scr_tail;
+  u64 th_save_len;
+  f64 build_max_rho;
+  u64 eligible_nodes;
+  u64 attempts;
+  u64 inits;
+  u64 root_init;
+  u64 depth_inits;
+  u64 evals;
+  u64 prunes;
+  u64 screens;
+  i64 first_depth;
+  u64 first_m;
+  u64 min_m;
+  f64 setup_ms;
+} L0CardFastPsd;
 
 typedef struct {
   BwenCertOut cert;
@@ -395,6 +510,15 @@ typedef struct {
   f64 obbt_P_cut;
   f64 obbt_best_P_hi;
   u64 rins_improvements;
+  /* Optional Study D 1A KKT-OBBT emit arena (NULL / 0 when flag unset) */
+  u32 *obbt_emit_kkt_off;
+  u32 *obbt_emit_kkt_len;
+  u32 *emit_kkt_col;
+  f64 *emit_kkt_tau;
+  u64 emit_kkt_cap;
+  u64 emit_kkt_len;
+  /* Optional Upgrade 1B DepthPSD state (NULL & 0 extra bytes when DEPTH_PSD unset) */
+  L0CardFastPsd *psd;
 } L0CardState;
 
 static inline u64 l0c_now_us(void) {
@@ -512,6 +636,41 @@ BWEN_FN u64 bwen_l0_card_fast_work_bytes(u64 n, u64 p, u64 k_max, u64 pool_m) {
   sz = sz + bwen_align8((14ULL * (L0_CARD_FAST_MAX_K + 2ULL) + 32ULL) * 4ULL);
   sz = sz + (2ULL * (L0_CARD_FAST_MAX_K + 2ULL) + 32ULL) * 8ULL;
   return sz;
+}
+
+/* 1b. Exact extra workspace bytes when L0_CARD_FAST_FLAG_DEPTH_PSD is set (0 when unset) */
+BWEN_FN u64 bwen_l0_card_fast_psd_extra_bytes(u64 n, u64 p) {
+  u64 sz = bwen_align8((u64)sizeof(L0CardFastPsd));
+  sz = sz + bwen_align8(L0_PSD_MAX_CTXS * (u64)sizeof(L0CardPsdCtx));
+  sz = sz + bwen_align8(L0_CARD_FAST_MAX_TREE * 2ULL);
+  sz = sz + bwen_align8(L0_CARD_FAST_MAX_TREE);
+  u64 mc = (n < L0_PSD_MAX_M) ? n : L0_PSD_MAX_M;
+  if (p < mc) { mc = p; }
+  if (mc < 2ULL) { return sz; }
+  u64 col_cap = L0_PSD_MAX_CTXS * mc;
+  u64 mat_cap = L0_PSD_MAX_CTXS * (2ULL * mc * mc + 4ULL * mc);
+  if (mat_cap > 1048576ULL) { mat_cap = 1048576ULL; }
+  u64 min_mat = 2ULL * mc * mc + 6ULL * mc;
+  if (mat_cap < min_mat) { mat_cap = min_mat; }
+  sz = sz + bwen_align8(col_cap * 4ULL);
+  sz = sz + mat_cap * 8ULL;
+  sz = sz + mc * mc * 8ULL;
+  sz = sz + L0_CARD_FAST_MAX_CUTS * mc * 8ULL;
+  sz = sz + L0_CARD_FAST_MAX_CUTS * mc * 8ULL;
+  sz = sz + L0_CARD_FAST_MAX_CUTS * 8ULL;
+  sz = sz + 13ULL * mc * 8ULL + 16ULL * 8ULL;
+  return sz;
+}
+
+/* 1c. Flag-aware exact 8-byte aligned scratch buffer size for solve_bytes */
+BWEN_FN u64 bwen_l0_card_fast_work_bytes_flags(u64 n, u64 p, u64 k_max,
+                                               u64 pool_m, u64 flags) {
+  u64 base = bwen_l0_card_fast_work_bytes(n, p, k_max, pool_m);
+  if (base == 0ULL) { return 0ULL; }
+  if ((flags & L0_CARD_FAST_FLAG_DEPTH_PSD) != 0ULL) {
+    return base + bwen_l0_card_fast_psd_extra_bytes(n, p);
+  }
+  return base;
 }
 
 /* 2. Exact 8-byte aligned scratch buffer size for path_bytes (q = 1..q_max) */

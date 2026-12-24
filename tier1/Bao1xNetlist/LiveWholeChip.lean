@@ -69,11 +69,12 @@ meta import LeanQbe.T.Examples.Cec.Netlist.NativeWitnessEmit
 Opt-in live-silicon whole-chip theorem module (kept separate from `@[default_target]` in
 `tier1/lakefile.toml` so CI builds arch-free / netlist-free targets without external silicon files).
 
-When built with `BAOCHIP_NETLIST_DIR` pointing at taped-out `vex-redacted-clean.v` (fallback
-`/tmp/bao1x_netlist`), executes ALL **`8` verified x86-64 JIT images** in-process with **zero
-external CLI binaries** and **ZERO `FrontEndLowering` / `NativeLayer4Lowering` hypotheses**:
+When built with `BAOCHIP_NETLIST_DIR` pointing at taped-out `vex-labeled-redacted-clean.v`
+(fallback `/tmp/bao1x_netlist`), executes ALL **`8` verified x86-64 JIT images** in-process with
+**zero external CLI binaries** and **ZERO `FrontEndLowering` / `NativeLayer4Lowering` hypotheses**:
 1. **`NativeHmacHkdf` (`sha256HashProc` × `1`):** fail-closed SHA-256 verification of
-   `vex-redacted-clean.v` (`Cells/tsmc_seq_wrappers.v` is already attested by `Sha256Attest`).
+   `vex-labeled-redacted-clean.v` (`Cells/tsmc_seq_wrappers.v` is already attested by
+   `Sha256Attest`).
 2. **Kernel `BijectiveRMap 11548` (`RMapBijectivity.PackedPerm16k`):** proves
    `Live.bijective_rmap_11548 : BijectiveRMap 11548 Live.rmap` directly in Lean's kernel
    (`<= std3`, `0` `_native_obs`).
@@ -83,8 +84,8 @@ external CLI binaries** and **ZERO `FrontEndLowering` / `NativeLayer4Lowering` h
    `projSiliconOut` / `siliconOutSrcBit` PO order).
 4. **`NativeElabAig` (`elabAigCheckProc` × `1` + `elabToMiterCheckProc` × `1`):** verifies the
    `11,548`-FF `ELAG` v1 lowering and `EMAP` right-half linkage into `origCec2BA`.
-5. **`NativeVerilogSpan` (`verilogSpanCheckProc` × `1`):** certifies `VSP1` (`9.3 MB`) raw
-   Verilog byte-span satisfaction directly over SHA-256-pinned `vex-redacted-clean.v`.
+5. **`NativeVerilogSpan` (`verilogSpanCheckProc` × `1`):** certifies `VSP1` raw Verilog byte-span
+   satisfaction directly over SHA-256-pinned `vex-labeled-redacted-clean.v`.
 6. **`NativeShardCover` (`trimWitnessProc` × `48` + `maskCoverProc` × `1`):** certifies every
    COI-trimmed `CEC2` shard and 100% coverage of all `13,867` outputs.
 7. **`NativeMulCut` (`aigCutSubstCheckProc` × `2` + `mulCutLinkCheckProc` × `1`):** certifies
@@ -154,12 +155,13 @@ private def maskCoverCapWholeChip : Nat := 16384
 
 private def locateNetlistPath : IO String := do
   if let some dir ← IO.getEnv "BAOCHIP_NETLIST_DIR" then
-    let p := s!"{dir}/vex-redacted-clean.v"
+    let p := s!"{dir}/vex-labeled-redacted-clean.v"
     if ← System.FilePath.pathExists p then return p
     throw <| IO.userError s!"BAOCHIP_NETLIST_DIR is set to `{dir}` but `{p}` does not exist"
-  let fallback := "/tmp/bao1x_netlist/vex-redacted-clean.v"
+  let fallback := "/tmp/bao1x_netlist/vex-labeled-redacted-clean.v"
   if ← System.FilePath.pathExists fallback then return fallback
-  throw <| IO.userError "LiveWholeChip: vex-redacted-clean.v not found; set BAOCHIP_NETLIST_DIR"
+  throw <| IO.userError
+    "LiveWholeChip: vex-labeled-redacted-clean.v not found; set BAOCHIP_NETLIST_DIR"
 
 private def tsmcCellMap : Std.HashMap String CellKind :=
   StdCellsSeq.tsmcEntries.foldl (fun m (nm, k) => m.insert nm k) {}

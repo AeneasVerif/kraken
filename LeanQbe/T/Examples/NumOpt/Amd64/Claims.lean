@@ -17,6 +17,8 @@ public import LeanQbe.T.Examples.NumOpt.Amd64.L0Solver
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardSolver
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerAvx512
+public import LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker
+public import LeanQbe.T.Examples.NumOpt.Amd64.SupportRecovery
 public import LeanQbe.T.Examples.NumOpt.Amd64.SpectralCond
 public import LeanQbe.T.Examples.NumOpt.Amd64.RashomonUq
 public import LeanQbe.T.Examples.NumOpt.Amd64.VarProShift
@@ -2114,5 +2116,65 @@ public abbrev varpro_shift_l0c1_e2e_archimedean :=
 #assert_std3 varpro_shift_wp
 #assert_std3 varpro_shift_dual_shard_e2e_archimedean
 #assert_std3 varpro_shift_l0c1_e2e_archimedean
+
+/-! ## 11. Piecewise-Quadratic `PWC1`, Unbounded `L0C1`, & Certified Support Recovery -/
+
+public noncomputable abbrev pwqCheckerReal := PwqChecker.bwenPwqL0CheckerReal
+public abbrev pwq_checker_rashomon_sound := @PwqChecker.bwenPwqL0CheckerX64_rashomon_sound
+public abbrev pwq_checker_global_opt_sound := @PwqChecker.bwenPwqL0CheckerX64_global_opt_sound
+public abbrev pwq_checker_min_effect_rashomon_sound :=
+  @PwqChecker.bwenPwqL0CheckerX64_min_effect_rashomon_sound
+public abbrev pwq_checker_spec_rashomon_archimedean :=
+  @PwqChecker.bwenPwqL0CheckerX64_spec_rashomon_archimedean
+public abbrev pwq_checker_wp_rashomon_archimedean :=
+  @PwqChecker.bwenPwqL0CheckerX64_wp_rashomon_archimedean
+public abbrev pwq_checker_wp_global_opt_archimedean :=
+  @PwqChecker.bwenPwqL0CheckerX64_wp_global_opt_archimedean
+
+public abbrev l0c1_checker_wp_rashomon_unbounded_archimedean :=
+  @L0CardChecker.bwenL0CardCheckerX64_wp_rashomon_unbounded_archimedean
+public abbrev l0c1_checker_wp_global_opt_unbounded_archimedean :=
+  @L0CardChecker.bwenL0CardCheckerX64_wp_global_opt_unbounded_archimedean
+public abbrev l0c1_checker_avx512_wp_rashomon_unbounded_archimedean :=
+  @L0CardCheckerAvx512.bwenL0CardCheckerAvx512X64_wp_rashomon_unbounded_archimedean
+public abbrev l0c1_checker_avx512_wp_global_opt_unbounded_archimedean :=
+  @L0CardCheckerAvx512.bwenL0CardCheckerAvx512X64_wp_global_opt_unbounded_archimedean
+
+public abbrev l0c1_checker_wp_unique_support_ridge :=
+  @SupportRecovery.bwenL0CardCheckerX64_wp_unique_support_ridge
+public abbrev l0c1_checker_wp_unique_support_rsc :=
+  @SupportRecovery.bwenL0CardCheckerX64_wp_unique_support_rsc
+public abbrev l0c1_checker_wp_unique_support_psd :=
+  @SupportRecovery.bwenL0CardCheckerX64_wp_unique_support_psd
+public abbrev l0c1_checker_avx512_wp_unique_support_ridge :=
+  @SupportRecovery.bwenL0CardCheckerAvx512X64_wp_unique_support_ridge
+public abbrev l0c1_checker_avx512_wp_unique_support_rsc :=
+  @SupportRecovery.bwenL0CardCheckerAvx512X64_wp_unique_support_rsc
+public abbrev l0c1_checker_avx512_wp_unique_support_psd :=
+  @SupportRecovery.bwenL0CardCheckerAvx512X64_wp_unique_support_psd
+public abbrev pwq_checker_wp_unique_support_ridge :=
+  @SupportRecovery.bwenPwqL0CheckerX64_wp_unique_support_ridge
+public abbrev pwq_checker_wp_unique_support_rsc :=
+  @SupportRecovery.bwenPwqL0CheckerX64_wp_unique_support_rsc
+
+#assert_std3 pwqCheckerReal
+#assert_std3 pwq_checker_rashomon_sound
+#assert_std3 pwq_checker_global_opt_sound
+#assert_std3 pwq_checker_min_effect_rashomon_sound
+#assert_std3 pwq_checker_spec_rashomon_archimedean
+#assert_std3 pwq_checker_wp_rashomon_archimedean
+#assert_std3 pwq_checker_wp_global_opt_archimedean
+#assert_std3 l0c1_checker_wp_rashomon_unbounded_archimedean
+#assert_std3 l0c1_checker_wp_global_opt_unbounded_archimedean
+#assert_std3 l0c1_checker_avx512_wp_rashomon_unbounded_archimedean
+#assert_std3 l0c1_checker_avx512_wp_global_opt_unbounded_archimedean
+#assert_std3 l0c1_checker_wp_unique_support_ridge
+#assert_std3 l0c1_checker_wp_unique_support_rsc
+#assert_std3 l0c1_checker_wp_unique_support_psd
+#assert_std3 l0c1_checker_avx512_wp_unique_support_ridge
+#assert_std3 l0c1_checker_avx512_wp_unique_support_rsc
+#assert_std3 l0c1_checker_avx512_wp_unique_support_psd
+#assert_std3 pwq_checker_wp_unique_support_ridge
+#assert_std3 pwq_checker_wp_unique_support_rsc
 
 end LeanQbe.T.Examples.NumOpt.Amd64.Claims

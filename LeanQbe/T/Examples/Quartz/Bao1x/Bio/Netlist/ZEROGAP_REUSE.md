@@ -49,7 +49,7 @@ interfaces.
      execution lives in `tier1/Bao1xBioNetlist/BioLiveWholeBlock{Cec,}.lean` (`47/47` shards =
      `13,146` outputs, `<= std3` + `111` pinned `_native_obs` across `8` x86-64 images).
    - **Why pure compositional per-module proof composition was not chosen for Wave 3:** Empirical
-     inspection of `bio_netlist_redacted.v` shows **0 reused module definitions across all 931
+     inspection of `bio-labeled-redacted.v` shows **0 reused module definitions across all 931
      reachable submodule instantiations** (every repeated RTL block was uniquified by synthesis),
      **169 modules with cross-boundary DFT scan ports**, and **38 modules with post-CTS /
      cross-boundary clock-gating ports** (where parent-owned ICGs drive gated clocks across child
@@ -88,10 +88,10 @@ BIO files: `Bio/Netlist/{BioArtifacts,BioCells,BioCellAudit}.lean`,
     wrappers are pure-Lean `NetlistModule` ASTs (no checked-in `.v` files).
   - `BioCellAudit.lean` (`1,086` LOC, `25` headlines in `bio_netlist.txt`) verifies all
     `130` cell entries and `bio_d_mb_cdn_async_vs_sync_separation` in Lean's kernel (`<= std3`).
-  - `BioArtifacts.lean` (`223` LOC) pins `bio_netlist_redacted.v` and its `4` non-public
+  - `BioArtifacts.lean` (`143` LOC) pins `bio-labeled-redacted.v` and its `4` public
     companions; `BioNetlistLocate` checks sizes/digests fail-closed in `IO`, `bio_cell_audit`
     performs exhaustive Level-(a) companion comparison in `IO`, and `BioLiveWholeBlock` /
-    `BioMulAriscaLive` / `BioLivePioDividerThm` attest `bio_netlist_redacted.v` via verified
+    `BioMulAriscaLive` / `BioLivePioDividerThm` attest `bio-labeled-redacted.v` via verified
     x86-64 `sha256HashProc`.
 
 ### Stage 1 — Netlist Parsing, Harnessing, Flattening, Blackbox Cutting & Multi-Clock Elaboration
@@ -115,8 +115,9 @@ Chip drivers: `Bao1x/Netlist/WholeChipAlign.lean` + `tier1/Bao1xNetlist/LiveWhol
 - **BIO front-end outcomes (resolved in `BioElab.lean`):**
   - `cutBlackboxes` handles BIO's heterogeneous blackboxes (`4 × bioram1kx32` with `15` ports each
     and `1 × CM7AAB_DW_640` with `108` ports) without modifying generic `SiliconAlign`.
-  - `bio_netlist_redacted.v`'s `36` orphaned `SNPS_CLOCK_GATE_HIGH_cm7aab_*` modules pass
-    validation and are ignored during `Hier.flattenDesign` from the top module.
+  - `bio-labeled-redacted.v`'s `36` `SNPS_CLOCK_GATE_HIGH_cm7aab_*` and `3` `CM7AAB`/`cm7aab_*`
+    modules pass validation and are excluded during `Hier.flattenDesign` from the top module
+    because `CM7AAB_DW_640` is classified as an explicit blackbox cut.
   - Inside `rbspmux`, `CKMUX2D` + `AN2D` drives only the `bioram1kx32.clk` blackbox input pin
     (zero flip-flops sit downstream of the RAM clock mux), so `ClockTrace` traces all `11,849`
     flops across the `4` canonical domains (`8,900` `aclk↑`, `2,491` `pclk↑`, `330` `hclk↑` after
@@ -256,7 +257,7 @@ to its matching Quartz module and composing them, the composition theorem would 
 >    `M_s`'s clock-tick/enable interface;
 > 5. **Hierarchical `ELAG`/`VSP1` linkage:** the hierarchical `composeCircuit` semantics of the
 >    `k + 1` separately elaborated modules is linked to the flattened netlist representation of
->    `bio_netlist_redacted.v` (including all `931` submodule port bindings);
+>    `bio-labeled-redacted.v` (including all `931` submodule port bindings);
 >
 > then the composed whole-block circuit is step-equivalent to `qBioBdma` under the disjoint union
 > `⨆_s rmap_s`.
@@ -269,10 +270,10 @@ to its matching Quartz module and composing them, the composition theorem would 
 | **`Quartz/Backend/ModularFlatten.lean`** (`ModWordPkg`, `flattenModQSeq`, `CalleesOk`) + **`WordAigNative`** (`MWW1`) | Compiles hierarchical Quartz modules bottom-up without inlining (`ModWordFn` + `.call`), with `O(1)` compositional soundness (`calleesOk_bindQFns`) and verified native x86-64 `modWordToMiterCheckProc`. | Provides Quartz-side modularity inside the flat whole-block miter without requiring compositional netlist proofs. |
 | **`Cec/ShardCoverNative`** | COI-trimmed sharding of one flat step miter into independent per-module/per-cone SAT and ARiSCA subproblems, verified by `trimWitnessProc` + `maskCoverProc`. | Provides solver-side modularity inside the flat whole-block miter. |
 
-### 3.3 Empirical Synthesis Boundary-Crossing Audit of `bio_netlist_redacted.v`
+### 3.3 Empirical Synthesis Boundary-Crossing Audit of `bio-labeled-redacted.v`
 
-Inspecting `bio_netlist_redacted.v` (`968` modules total: `932` reachable from `bio_bdma` top +
-`36` orphaned clock-gate modules from the redacted bridge, max hierarchy depth `4`) revealed five
+Inspecting `bio-labeled-redacted.v` (`971` modules total: `932` reachable from `bio_bdma` top +
+`36` `SNPS_CLOCK_GATE_HIGH_cm7aab_*` + `3` `CM7AAB`/`cm7aab_*` bridge modules, max hierarchy depth `4`) revealed five
 empirical facts about where synthesis crosses module boundaries:
 
 1. **Zero module reuse across the entire netlist (`0` definitions instantiated `> 1` time across
