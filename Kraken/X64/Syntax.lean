@@ -190,22 +190,35 @@ inductive PrefetchLevel | t0 | t1 | t2 | nta
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 
 inductive Operation (w : Width)
-  -- Data movement
+  ------------------------------------------------------------------------------
+  -- Integer data transfer
+  ------------------------------------------------------------------------------
   | mov (_ : Dst w) (src : Operand w)
   | movbe (_ : Dst w) (src : RegOrMem w)
   | movsx {w'} (_ : Dst w) (src : RegOrMem w') -- {_ : w'.bits < w.bits ∧ w'.bits < 32}
   | movzx {w'} (_ : Dst w) (src : RegOrMem w') -- {_ : w'.bits < w.bits ∧ w'.bits < 32}
   | cbw -- {_ : 16 <= w.bits}; cbw (W16), cwde (W32), cdqe (W64)
   | cwd -- {_ : 16 <= w.bits}; cwd (W16), cdq (W32), cqo (W64)
+  | cmovcc (_ : CondCode) (_ : Reg w) (src : RegOrMem w)
+  | bswap  (dst : Reg w) -- (_ : w = .W32 ∨ w = .W64)
+  | xchg (_ : Dst w) (src : Reg w)
+
+  ------------------------------------------------------------------------------
+  -- Stack management
+  ------------------------------------------------------------------------------
   | push (src : Operand w)
   | pop  (_ : Dst w)
-  | setcc (_ : CondCode) (_ : Dst w) -- {_ : w = .W8}
-  | cmovcc (_ : CondCode) (_ : Reg w) (src : RegOrMem w)
-  -- String moves and stores, once or with a `rep` prefix
+
+  ------------------------------------------------------------------------------
+  -- String operations
+  ------------------------------------------------------------------------------
+  -- Once or with a `rep` prefix
   | movs (rep : Bool)
   | stos (rep : Bool)
-  -- Arithmetic
-  | lea (_ : Reg w) (src : AddrExpr) -- {_ : 16 <= w.bits}
+
+  ------------------------------------------------------------------------------
+  -- Integer binary arithmetic
+  ------------------------------------------------------------------------------
   | add  (_ : Dst w) (src : Operand w)
   | adc  (_ : Dst w) (src : Operand w)
   | adcx (_ : Reg w) (src : RegOrMem w) -- {_ : 32 <= w.bits}
@@ -215,7 +228,10 @@ inductive Operation (w : Width)
   | neg  (_ : RegOrMem w)
   | sub  (_ : Dst w) (src : Operand w)
   | sbb  (_ : Dst w) (src : Operand w)
-  | cmp  (a : RegOrMem w) (b : Operand w)
+
+  ------------------------------------------------------------------------------
+  -- Integer multiply and divide
+  ------------------------------------------------------------------------------
   | mul  (src : RegOrMem w)
   | mulx (hi lo : Reg w) (src : RegOrMem w) -- {_ : 32 <= w.bits}
   -- imul1 and imul collectively describe variants of the same
@@ -224,22 +240,46 @@ inductive Operation (w : Width)
   | imul (_ : Option (Dst w)) (src1 : RegOrMem w) (src2 : Operand w)
   | div  (src : RegOrMem w)
   | idiv (src : RegOrMem w)
-  -- Bitwise
+
+  ------------------------------------------------------------------------------
+  -- Integer comparison operations
+  ------------------------------------------------------------------------------
+  | cmp  (a : RegOrMem w) (b : Operand w)
   | test (a : RegOrMem w) (b : Operand w)
+
+  ------------------------------------------------------------------------------
+  -- Logical operations
+  ------------------------------------------------------------------------------
   | and  (_ : Dst w) (src : Operand w)
-  | not  (_ : Dst w)
   | or   (_ : Dst w) (src : Operand w)
   | xor  (_ : Dst w) (src : Operand w)
+  | not  (_ : Dst w)
+  | andn (_ : Reg w) (src1 : Reg w) (src2 : RegOrMem w)
+
+  ------------------------------------------------------------------------------
+  -- Integer shift operations
+  ------------------------------------------------------------------------------
   | shl  (_ : Dst w) (_ : ShiftCountExpr)
   | shr  (_ : Dst w) (_ : ShiftCountExpr)
   | sar  (_ : Dst w) (_ : ShiftCountExpr)
   | shld (_ : Dst w) (src : Reg w) (_ : ShiftCountExpr) -- {_ : 16 <= w.bits}
   | shrd (_ : Dst w) (src : Reg w) (_ : ShiftCountExpr) -- {_ : 16 <= w.bits}
+  | shlx (_ : Reg w) (src : RegOrMem w) (cnt : Reg w)
+  | shrx (_ : Reg w) (src : RegOrMem w) (cnt : Reg w)
+  | sarx (_ : Reg w) (src : RegOrMem w) (cnt : Reg w)
+
+  ------------------------------------------------------------------------------
+  -- Integer rotate operations
+  ------------------------------------------------------------------------------
   | rol  (_ : Dst w) (_ : ShiftCountExpr)
   | ror  (_ : Dst w) (_ : ShiftCountExpr)
   | rcl  (_ : Dst w) (_ : ShiftCountExpr)
   | rcr  (_ : Dst w) (_ : ShiftCountExpr)
-  | bswap  (dst : Reg w) -- (_ : w = .W32 ∨ w = .W64)
+  | rorx (_ : Reg w) (src : RegOrMem w) (imm : ConstExpr)
+
+  ------------------------------------------------------------------------------
+  -- Integer bit operations
+  ------------------------------------------------------------------------------
   | tzcnt (_ : Reg w) (src : RegOrMem w)
   | lzcnt (_ : Reg w) (src : RegOrMem w)
   | bsf (_ : Reg w) (src : RegOrMem w)
@@ -249,12 +289,6 @@ inductive Operation (w : Width)
   | bts (_ : Dst w) (src : Operand w)
   | btr (_ : Dst w) (src : Operand w)
   | btc (_ : Dst w) (src : Operand w)
-  | xchg (_ : Dst w) (src : Reg w)
-  | rorx (_ : Reg w) (src : RegOrMem w) (imm : ConstExpr)
-  | shlx (_ : Reg w) (src : RegOrMem w) (cnt : Reg w)
-  | shrx (_ : Reg w) (src : RegOrMem w) (cnt : Reg w)
-  | sarx (_ : Reg w) (src : RegOrMem w) (cnt : Reg w)
-  | andn (_ : Reg w) (src1 : Reg w) (src2 : RegOrMem w)
   | bextr (_ : Reg w) (src : RegOrMem w) (ctrl : Reg w)
   | blsi (_ : Reg w) (src : RegOrMem w)
   | blsmsk (_ : Reg w) (src : RegOrMem w)
@@ -262,18 +296,42 @@ inductive Operation (w : Width)
   | bzhi (_ : Reg w) (src : RegOrMem w) (idx : Reg w)
   | pdep (_ : Reg w) (src : Reg w) (mask : RegOrMem w)
   | pext (_ : Reg w) (src : Reg w) (mask : RegOrMem w)
-  -- Flag control
+
+  ------------------------------------------------------------------------------
+  -- Flag control (RFLAGS)
+  ------------------------------------------------------------------------------
+  | setcc (_ : CondCode) (_ : Dst w) -- {_ : w = .W8}
   | cld
   | std
-  -- Control flow
+
+  ------------------------------------------------------------------------------
+  -- Control Transfer
+  ------------------------------------------------------------------------------
   | jcc (cc : CondCode) (target : Label)
   | jrcxz (target : Label)
   | loop (cond : Option ZfCond) (target : Label)
   | jmp (target : RelRegOrMem)
+
+  ------------------------------------------------------------------------------
+  -- Procedure calls
+  ------------------------------------------------------------------------------
   | call (target : RelRegOrMem)
   | ret
-  | nop
+
+  ------------------------------------------------------------------------------
+  -- Memory system
+  ------------------------------------------------------------------------------
+  | lea (_ : Reg w) (src : AddrExpr) -- {_ : 16 <= w.bits}
+
+  ------------------------------------------------------------------------------
+  -- Cache management
+  ------------------------------------------------------------------------------
   | prefetch (hint : PrefetchLevel) (src : AddrExpr)
+
+  ------------------------------------------------------------------------------
+  -- Miscellaneous
+  ------------------------------------------------------------------------------
+  | nop
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 -- The non-v* variants take SSE registers only.
@@ -281,69 +339,105 @@ inductive Operation (w : Width)
 -- spells as a `b`, `w`, `d` or `q` suffix (`bw`, `wd`, `dq` or `qdq` for the unpack operations).
 -- TODO: AVX512 extensions (write-masking, ...)
 inductive AvxOperation (w : AvxWidth)
+  ------------------------------------------------------------------------------
+  -- Data transfer
+  ------------------------------------------------------------------------------
   | movups (_ : AvxDst w) (src : AvxRegOrMem w)
   | vmovups (_ : AvxDst w) (src : AvxRegOrMem w)
   | movaps (_ : AvxDst w) (src : AvxRegOrMem w)
   | vmovaps (_ : AvxDst w) (src : AvxRegOrMem w)
-  | vmovdqa (_ : AvxDst w) (src : AvxRegOrMem w)
-  | subps (_ : AvxDst w) (src : AvxRegOrMem w)
-  | addps (_ : AvxDst w) (src : AvxRegOrMem w)
-  -- SSE2, SSSE3, and SSE4.1 integer operations
   | movdqu (_ : AvxDst w) (src : AvxRegOrMem w)
+  | vmovdqu (_ : AvxDst w) (src : AvxRegOrMem w)
+  | vmovdqu32 (_ : AvxDst w) (src : AvxRegOrMem w)
   | movdqa (_ : AvxDst w) (src : AvxRegOrMem w)
+  | vmovdqa (_ : AvxDst w) (src : AvxRegOrMem w)
+  | vmovdqa32 (_ : AvxDst w) (src : AvxRegOrMem w)
   | movToAvx (n : Width) (_ : AvxReg w) (src : RegOrMem n)
   | movFromAvx (n : Width) (_ : Dst n) (src : AvxReg w)
-  | padd (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w)
-  | pcmpeq (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w)
-  | pshufb (_ : AvxDst w) (src : AvxRegOrMem w)
-  | pand (_ : AvxDst w) (src : AvxRegOrMem w)
-  | pandn (_ : AvxDst w) (src : AvxRegOrMem w)
-  | por (_ : AvxDst w) (src : AvxRegOrMem w)
-  | pxor (_ : AvxDst w) (src : AvxRegOrMem w)
-  | psll (n : Width) (_ : AvxDst w) (count : AvxShiftCount)
-  | psrl (n : Width) (_ : AvxDst w) (count : AvxShiftCount)
-  | punpckl (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w)
-  | punpckh (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w)
-  | pshufd (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
-  | palignr (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
-  | pblendw (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
-  -- VEX moves, which clear every bit above what they write
-  | vmovdqu (_ : AvxDst w) (src : AvxRegOrMem w)
   -- `vmovd` when `n` is 32 bits, `vmovq` when it is 64
   | vmovIn (n : Width) (_ : AvxReg w) (src : RegOrMem n)
   | vmovOut (n : Width) (_ : Dst n) (src : AvxReg w)
   | vmovq (_ : AvxReg w) (src : AvxReg w)
-  | vzeroupper
-  -- SHA extensions
-  | sha256rnds2 (_ : AvxDst .W128) (src : AvxRegOrMem .W128)  -- reads xmm0 implicitly
-  | sha256msg1 (_ : AvxDst .W128) (src : AvxRegOrMem .W128)
-  | sha256msg2 (_ : AvxDst .W128) (src : AvxRegOrMem .W128)
-  -- AVX2 and AVX-512 integer operations, without write-masking
-  | vmovdqu32 (_ : AvxDst w) (src : AvxRegOrMem w)
-  | vmovdqa32 (_ : AvxDst w) (src : AvxRegOrMem w)
-  | vpadd (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
-  | vpcmpeq (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
-  | vperm (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
-  | vpror (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
-  | vpternlog (n : Width) (_ : AvxDst w) (src2 src3 : AvxRegOrMem w) (imm : ConstExpr)
-  | vpshufb (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
-  | vshufps (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (imm : ConstExpr)
-  | vpermi2 (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | palignr (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
+  | pblendw (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
   | vinserti64x4 (_ : AvxDst .W512) (src1 : AvxRegOrMem .W512) (src2 : AvxRegOrMem .W256) (imm : ConstExpr)
-  | vpsll (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (count : AvxShiftCount)
-  | vpsrl (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (count : AvxShiftCount)
-  -- AVX2 bitwise operations
+
+  ------------------------------------------------------------------------------
+  -- Floating point arithmetic
+  ------------------------------------------------------------------------------
+  | addps (_ : AvxDst w) (src : AvxRegOrMem w)
+  | subps (_ : AvxDst w) (src : AvxRegOrMem w)
+
+  ------------------------------------------------------------------------------
+  -- Integer arithmetic
+  ------------------------------------------------------------------------------
+  | padd (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w)
+  | vpadd (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+
+  ------------------------------------------------------------------------------
+  -- Integer comparison operations
+  ------------------------------------------------------------------------------
+  | pcmpeq (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w)
+  | vpcmpeq (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+
+  ------------------------------------------------------------------------------
+  -- Logical operations
+  ------------------------------------------------------------------------------
+  | pand (_ : AvxDst w) (src : AvxRegOrMem w)
+  | pandn (_ : AvxDst w) (src : AvxRegOrMem w)
+  | por (_ : AvxDst w) (src : AvxRegOrMem w)
+  | pxor (_ : AvxDst w) (src : AvxRegOrMem w)
   | vpand (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vpandn (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vpor (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vpxor (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
-  -- AVX2 unpack and permute operations
+  | vpternlog (n : Width) (_ : AvxDst w) (src2 src3 : AvxRegOrMem w) (imm : ConstExpr)
+
+  ------------------------------------------------------------------------------
+  -- Integer shift operations
+  ------------------------------------------------------------------------------
+  | psll (n : Width) (_ : AvxDst w) (count : AvxShiftCount)
+  | psrl (n : Width) (_ : AvxDst w) (count : AvxShiftCount)
+  | vpsll (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (count : AvxShiftCount)
+  | vpsrl (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (count : AvxShiftCount)
+
+  ------------------------------------------------------------------------------
+  -- Integer rotate operations
+  ------------------------------------------------------------------------------
+  | vpror (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
+
+  ------------------------------------------------------------------------------
+  -- Vector permute
+  ------------------------------------------------------------------------------
+  | pshufb (_ : AvxDst w) (src : AvxRegOrMem w)
+  | vpshufb (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | pshufd (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
+  | vshufps (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (imm : ConstExpr)
+  | punpckl (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w)
+  | punpckh (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w)
   | vpunpckl (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vpunpckh (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vperm (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpermi2 (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vperm2i128 (_ : AvxDst .W256) (src1 src2 : AvxRegOrMem .W256) (imm : ConstExpr)
-  -- Carry-less multiplication
+
+  ------------------------------------------------------------------------------
+  -- Cryptography (SHA)
+  ------------------------------------------------------------------------------
+  | sha256rnds2 (_ : AvxDst .W128) (src : AvxRegOrMem .W128)  -- reads xmm0 implicitly
+  | sha256msg1 (_ : AvxDst .W128) (src : AvxRegOrMem .W128)
+  | sha256msg2 (_ : AvxDst .W128) (src : AvxRegOrMem .W128)
+
+  ------------------------------------------------------------------------------
+  -- Galois field operations
+  ------------------------------------------------------------------------------
   | pclmulqdq (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
   | vpclmulqdq (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (imm : ConstExpr)
+
+  ------------------------------------------------------------------------------
+  -- Floating point (x87) and SIMD state management instructions
+  ------------------------------------------------------------------------------
+  | vzeroupper
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 inductive Instr
