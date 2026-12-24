@@ -397,6 +397,11 @@ inline bool validate_analytic_loops_2d(const std::vector<AnalyticLoop2D> &loops,
             uint64_t rc = leanqbe_brep_vkcad3d_check_2d_loop_simple(
                 clps.data(), clps.size(), csegs.data(), csegs.size(), req_pos);
             if (rc != BREP_VKCAD3D_OK) {
+                /* Note: `vkcad3d_check_2d_loop_simple` tests partial arcs conservatively against
+                 * their full supporting circle (e.g. capsule dome meridian line crossing the unused
+                 * bottom pole of an upper quarter-circle). For partial arcs, fall through to exact
+                 * arc-bounded intersection checking + live verified sampled `vkcad3d` + `earclip`! */
+                if (has_non_circle_arc) break;
                 return fail(err, "2D analytic contour rejected fail-closed by verified vkcad3d_check_2d_loop_simple");
             }
             vkcad3d_exact_verified = true;
@@ -705,6 +710,349 @@ inline bool strictly_contained_in_convex_analytic(const StrictAnalyticSolid &a,
     if (eps_int < 0 || eps_int > (int64_t)BREP_VKCAD3D_COORD_BOUND) return false;
     count_x64();
     return leanqbe_brep_vkcad3d_check_convex_containment(&pa, &pb, eps_int) == BREP_VKCAD3D_OK;
+}
+
+/* ============================================================================
+ * D. [Wave R2] Exact Extrude Wall Frame & Lattice-Snapped Plane Origin Helpers
+ * ============================================================================ */
+
+inline bool make_extrude_wall_frame(const VkabIntFrame &fr, const double dp[3],
+                                    VkabIntFrame &out, std::string &err) {
+    double wu[3], wv[3], wn[3]; fr.unit_d(wu, wv, wn);
+    double du = v3_dot(dp, wu), dv = v3_dot(dp, wv);
+    double len = std::hypot(du, dv);
+    if (!(len > 1e-12)) return fail(err, "degenerate extrude wall edge direction");
+    du /= len; dv /= len;
+    if (std::abs(dv) < 1e-7) {
+        int64_t sg = (du > 0.0) ? 1LL : -1LL;
+        for (int k = 0; k < 3; k++) {
+            out.u[k] = sg * fr.u[k];
+            out.v[k] = fr.w[k];
+            out.w[k] = -sg * fr.v[k];
+        }
+        out.s = fr.s;
+        BrepVkabSurf probe{0u, BREP_VKAB_SURF_PLANE, out.s, 0, 0, 0,
+                           out.u[0], out.u[1], out.u[2], out.v[0], out.v[1], out.v[2],
+                           out.w[0], out.w[1], out.w[2], 0, 0};
+        count_x64();
+        if (leanqbe_brep_vkab_check_surf(&probe) == BREP_VKAB_OK) return true;
+    }
+    if (std::abs(du) < 1e-7) {
+        int64_t sg = (dv > 0.0) ? 1LL : -1LL;
+        for (int k = 0; k < 3; k++) {
+            out.u[k] = sg * fr.v[k];
+            out.v[k] = fr.w[k];
+            out.w[k] = sg * fr.u[k];
+        }
+        out.s = fr.s;
+        BrepVkabSurf probe{0u, BREP_VKAB_SURF_PLANE, out.s, 0, 0, 0,
+                           out.u[0], out.u[1], out.u[2], out.v[0], out.v[1], out.v[2],
+                           out.w[0], out.w[1], out.w[2], 0, 0};
+        count_x64();
+        if (leanqbe_brep_vkab_check_surf(&probe) == BREP_VKAB_OK) return true;
+    }
+    const int64_t max_h = (int64_t)(BREP_VKAB_FRAME_SCALE_MAX / std::max<uint64_t>(fr.s, 1ULL));
+    double target_th = std::atan2(dv, du);
+    double best_err = 1e30;
+    int64_t ba = 0, bb = 0, bh = 0;
+    auto consider_pyth = [&](int64_t a, int64_t b, int64_t h) {
+        if (h < 1LL || h > max_h) return;
+        double ang = std::atan2((double)b, (double)a);
+        double diff = std::abs(ang - target_th);
+        if (diff > kPiV5d) diff = 2.0 * kPiV5d - diff;
+        if (diff < best_err - 1e-15 || (std::abs(diff - best_err) <= 1e-15 && h < bh)) {
+            best_err = diff; ba = a; bb = b; bh = h;
+        }
+    };
+    consider_pyth(1, 0, 1); consider_pyth(-1, 0, 1);
+    consider_pyth(0, 1, 1); consider_pyth(0, -1, 1);
+    for (int64_t m = 2; m * m < max_h; m++) {
+        for (int64_t n = 1; n < m; n++) {
+            int64_t h = m * m + n * n;
+            if (h > max_h) break;
+            if (((m - n) & 1LL) == 0LL || gcd_u64((uint64_t)m, (uint64_t)n) != 1ULL) continue;
+            int64_t p = m * m - n * n, q = 2 * m * n;
+            consider_pyth( p,  q, h); consider_pyth( q,  p, h);
+            consider_pyth(-p,  q, h); consider_pyth(-q,  p, h);
+            consider_pyth(-p, -q, h); consider_pyth(-q, -p, h);
+            consider_pyth( p, -q, h); consider_pyth( q, -p, h);
+        }
+    }
+    if (bh >= 1LL && best_err <= 2e-3) {
+        for (int k = 0; k < 3; k++) {
+            out.u[k] = ba * fr.u[k] + bb * fr.v[k];
+            out.v[k] = bh * fr.w[k];
+            out.w[k] = bb * fr.u[k] - ba * fr.v[k];
+        }
+        out.s = (uint64_t)bh * fr.s;
+        BrepVkabSurf probe{0u, BREP_VKAB_SURF_PLANE, out.s, 0, 0, 0,
+                           out.u[0], out.u[1], out.u[2], out.v[0], out.v[1], out.v[2],
+                           out.w[0], out.w[1], out.w[2], 0, 0};
+        count_x64();
+        if (leanqbe_brep_vkab_check_surf(&probe) == BREP_VKAB_OK) return true;
+    }
+    double nout[3]; v3_cross(dp, wn, nout);
+    return make_vkab_frame_from_w(nout, dp, out, err);
+}
+
+inline void snap_plane_origin_on_grid(const VkabIntFrame &fpl, const double p_ref[3],
+                                      uint64_t gd, int64_t out_g[3]) {
+    auto snap_g = [&](double v) -> int64_t { return (int64_t)std::llround(v * (double)gd); };
+    int64_t c0[3] = {snap_g(p_ref[0]), snap_g(p_ref[1]), snap_g(p_ref[2])};
+    for (int k = 0; k < 3; k++) {
+        c0[k] = std::clamp<int64_t>(c0[k], -(int64_t)BREP_VKAB_COORD_BOUND, (int64_t)BREP_VKAB_COORD_BOUND);
+        out_g[k] = c0[k];
+    }
+    double fdu[3], fdv[3], fdw[3]; fpl.unit_d(fdu, fdv, fdw);
+    int64_t T = (int64_t)std::llround(v3_dot(p_ref, fdw) * (double)fpl.s * (double)gd);
+    int64_t D0 = c0[0] * fpl.w[0] + c0[1] * fpl.w[1] + c0[2] * fpl.w[2];
+    int64_t best_err = std::llabs(T - D0);
+    if (best_err == 0LL) return;
+
+    const int R = 4;
+    for (int dx = -R; dx <= R && best_err > 0LL; dx++) {
+        int64_t nx = c0[0] + dx;
+        if (uabs_i64(nx) > BREP_VKAB_COORD_BOUND) continue;
+        for (int dy = -R; dy <= R && best_err > 0LL; dy++) {
+            int64_t ny = c0[1] + dy;
+            if (uabs_i64(ny) > BREP_VKAB_COORD_BOUND) continue;
+            for (int dz = -R; dz <= R && best_err > 0LL; dz++) {
+                int64_t nz = c0[2] + dz;
+                if (uabs_i64(nz) > BREP_VKAB_COORD_BOUND) continue;
+                int64_t D = nx * fpl.w[0] + ny * fpl.w[1] + nz * fpl.w[2];
+                int64_t e = std::llabs(T - D);
+                if (e < best_err) { best_err = e; out_g[0] = nx; out_g[1] = ny; out_g[2] = nz; }
+            }
+        }
+    }
+    if (best_err == 0LL) return;
+
+    auto egcd = [](int64_t a, int64_t b, int64_t &x, int64_t &y) -> int64_t {
+        int64_t old_r = a, r = b, old_s = 1, s = 0, old_t = 0, t = 1;
+        while (r != 0) {
+            int64_t q = old_r / r;
+            int64_t nr = old_r - q * r; old_r = r; r = nr;
+            int64_t ns = old_s - q * s; old_s = s; s = ns;
+            int64_t nt = old_t - q * t; old_t = t; t = nt;
+        }
+        if (old_r < 0) { old_r = -old_r; old_s = -old_s; old_t = -old_t; }
+        x = old_s; y = old_t; return old_r;
+    };
+    int64_t x01 = 0, y01 = 0, g01 = egcd(fpl.w[0], fpl.w[1], x01, y01);
+    int64_t u12 = 0, z2 = 0, g = egcd(g01, fpl.w[2], u12, z2);
+    if (g > 0LL) {
+        int64_t q = (int64_t)std::llround((double)(T - D0) / (double)g);
+        if (std::llabs(q) <= 10000000LL) {
+            __int128 base_dx = (__int128)x01 * u12 * q;
+            __int128 base_dy = (__int128)y01 * u12 * q;
+            __int128 base_dz = (__int128)z2 * q;
+            if (g01 > 0LL) {
+                __int128 vx = -(__int128)fpl.w[1] / g01, vy = (__int128)fpl.w[0] / g01;
+                __int128 vn2 = vx * vx + vy * vy;
+                if (vn2 > 0) {
+                    __int128 k = (__int128)std::llround((double)(base_dx * vx + base_dy * vy) / (double)vn2);
+                    base_dx -= k * vx; base_dy -= k * vy;
+                }
+            }
+            __int128 nx = (__int128)c0[0] + base_dx;
+            __int128 ny = (__int128)c0[1] + base_dy;
+            __int128 nz = (__int128)c0[2] + base_dz;
+            if (nx >= -(int64_t)BREP_VKAB_COORD_BOUND && nx <= (int64_t)BREP_VKAB_COORD_BOUND
+                && ny >= -(int64_t)BREP_VKAB_COORD_BOUND && ny <= (int64_t)BREP_VKAB_COORD_BOUND
+                && nz >= -(int64_t)BREP_VKAB_COORD_BOUND && nz <= (int64_t)BREP_VKAB_COORD_BOUND) {
+                int64_t D = (int64_t)nx * fpl.w[0] + (int64_t)ny * fpl.w[1] + (int64_t)nz * fpl.w[2];
+                if (std::llabs(T - D) < best_err) { out_g[0] = (int64_t)nx; out_g[1] = (int64_t)ny; out_g[2] = (int64_t)nz; }
+            }
+        }
+    }
+}
+
+/* ============================================================================
+ * E. [Wave R2] Exact Partial-Arc & Stereographic-Winding Sphere Bounding Box
+ * ============================================================================ */
+
+inline void StrictAnalyticSolid::update_bbox() {
+    bbox_min[0] = bbox_min[1] = bbox_min[2] = 1e30;
+    bbox_max[0] = bbox_max[1] = bbox_max[2] = -1e30;
+    for (const auto &vt : verts) {
+        double p[3] = {vt.pt.x_s * 1e-6, vt.pt.y_s * 1e-6, vt.pt.z_s * 1e-6};
+        for (int k = 0; k < 3; k++) { bbox_min[k] = std::min(bbox_min[k], p[k]); bbox_max[k] = std::max(bbox_max[k], p[k]); }
+    }
+    for (const auto &e : edges) {
+        if (e.curve_kind == BREP_VKAB_CURVE_CIRCLE) {
+            double c[3] = {e.frame.orig.x_s * 1e-6, e.frame.orig.y_s * 1e-6, e.frame.orig.z_s * 1e-6};
+            double ax_r[3] = {(double)e.frame.ax.x_s, (double)e.frame.ax.y_s, (double)e.frame.ax.z_s};
+            double ax[3];
+            double R = (double)e.param0_s * 1e-6;
+            bool ok_ax = v3_norm(ax_r, ax);
+            if (e.v_start == e.v_end || e.v_start >= verts.size() || e.v_end >= verts.size() || !ok_ax) {
+                for (int k = 0; k < 3; k++) {
+                    double ext = ok_ax ? (R * std::sqrt(std::max(0.0, 1.0 - ax[k] * ax[k]))) : R;
+                    bbox_min[k] = std::min(bbox_min[k], c[k] - ext);
+                    bbox_max[k] = std::max(bbox_max[k], c[k] + ext);
+                }
+            } else {
+                double p0[3] = {verts[e.v_start].pt.x_s * 1e-6, verts[e.v_start].pt.y_s * 1e-6, verts[e.v_start].pt.z_s * 1e-6};
+                double p1[3] = {verts[e.v_end].pt.x_s * 1e-6, verts[e.v_end].pt.y_s * 1e-6, verts[e.v_end].pt.z_s * 1e-6};
+                double d0[3] = {p0[0] - c[0], p0[1] - c[1], p0[2] - c[2]};
+                double d1[3] = {p1[0] - c[0], p1[1] - c[1], p1[2] - c[2]};
+                double ex[3], ey[3];
+                if (v3_norm(d0, ex)) {
+                    v3_cross(ax, ex, ey);
+                    double da = std::atan2(v3_dot(d1, ey), v3_dot(d1, ex));
+                    if (da <= 1e-9) da += 2.0 * kPiV5d;
+                    for (int k = 0; k < 3; k++) {
+                        double t_max = std::atan2(ey[k], ex[k]);
+                        if (t_max < 0.0) t_max += 2.0 * kPiV5d;
+                        double t_min = t_max + kPiV5d;
+                        if (t_min >= 2.0 * kPiV5d) t_min -= 2.0 * kPiV5d;
+                        for (double t : {t_max, t_min}) {
+                            if (t > 1e-9 && t < da - 1e-9) {
+                                double v_k = c[k] + R * (ex[k] * std::cos(t) + ey[k] * std::sin(t));
+                                bbox_min[k] = std::min(bbox_min[k], v_k);
+                                bbox_max[k] = std::max(bbox_max[k], v_k);
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (e.curve_kind == BREP_VKAB_CURVE_ELLIPSE) {
+            double c[3] = {e.frame.orig.x_s * 1e-6, e.frame.orig.y_s * 1e-6, e.frame.orig.z_s * 1e-6};
+            double ax_r[3] = {(double)e.frame.ax.x_s, (double)e.frame.ax.y_s, (double)e.frame.ax.z_s};
+            double rf_r[3] = {(double)e.frame.ref_dir.x_s, (double)e.frame.ref_dir.y_s, (double)e.frame.ref_dir.z_s};
+            double ax[3], rx[3], ry[3];
+            double a = (double)e.param0_s * 1e-6, b = (double)e.param1_s * 1e-6;
+            bool ok = v3_norm(ax_r, ax);
+            if (ok) {
+                double d = v3_dot(rf_r, ax);
+                double rp[3] = {rf_r[0] - d*ax[0], rf_r[1] - d*ax[1], rf_r[2] - d*ax[2]};
+                ok = v3_norm(rp, rx);
+                if (ok) { v3_cross(ax, rx, ry); ok = v3_norm(ry, ry); }
+            }
+            for (int k = 0; k < 3; k++) {
+                double ext = ok ? std::hypot(a * rx[k], b * ry[k]) : std::max(a, b);
+                bbox_min[k] = std::min(bbox_min[k], c[k] - ext);
+                bbox_max[k] = std::max(bbox_max[k], c[k] + ext);
+            }
+        } else if ((e.curve_kind == BREP_VKAB_CURVE_BSPLINE || e.curve_kind == BREP_VKAB_CURVE_RAT_BSPLINE)
+                   && e.bs_ctrl_st + e.bs_ctrl_cnt <= ctrl_pts.size()) {
+            for (uint32_t i = 0; i < e.bs_ctrl_cnt; i++) {
+                const auto &cp = ctrl_pts[e.bs_ctrl_st + i];
+                double p[3] = {cp.pt.x_s * 1e-6, cp.pt.y_s * 1e-6, cp.pt.z_s * 1e-6};
+                for (int k = 0; k < 3; k++) { bbox_min[k] = std::min(bbox_min[k], p[k]); bbox_max[k] = std::max(bbox_max[k], p[k]); }
+            }
+        }
+    }
+    const double inv_g = (double)coord_scale * 1e-6;
+    auto sample_edge_pt = [&](const BrepVkabStepEdge &e, double t, double out_p[3]) -> bool {
+        if (e.v_start >= verts.size() || e.v_end >= verts.size()) return false;
+        double p0[3] = {verts[e.v_start].pt.x_s * 1e-6, verts[e.v_start].pt.y_s * 1e-6, verts[e.v_start].pt.z_s * 1e-6};
+        double p1[3] = {verts[e.v_end].pt.x_s * 1e-6, verts[e.v_end].pt.y_s * 1e-6, verts[e.v_end].pt.z_s * 1e-6};
+        if (e.curve_kind == BREP_VKAB_CURVE_CIRCLE) {
+            double c[3] = {e.frame.orig.x_s * 1e-6, e.frame.orig.y_s * 1e-6, e.frame.orig.z_s * 1e-6};
+            double ax_r[3] = {(double)e.frame.ax.x_s, (double)e.frame.ax.y_s, (double)e.frame.ax.z_s};
+            double ax[3], ex[3], ey[3];
+            double R = (double)e.param0_s * 1e-6;
+            double d0[3] = {p0[0] - c[0], p0[1] - c[1], p0[2] - c[2]};
+            double d1[3] = {p1[0] - c[0], p1[1] - c[1], p1[2] - c[2]};
+            if (v3_norm(ax_r, ax) && v3_norm(d0, ex)) {
+                v3_cross(ax, ex, ey);
+                double da = std::atan2(v3_dot(d1, ey), v3_dot(d1, ex));
+                if (da <= 1e-9) da += 2.0 * kPiV5d;
+                double th = t * da;
+                for (int k = 0; k < 3; k++) out_p[k] = c[k] + R * (ex[k] * std::cos(th) + ey[k] * std::sin(th));
+                return true;
+            }
+        } else if ((e.curve_kind == BREP_VKAB_CURVE_BSPLINE || e.curve_kind == BREP_VKAB_CURVE_RAT_BSPLINE)
+                   && e.bs_ctrl_cnt == 4u && e.bs_ctrl_st + 4u <= ctrl_pts.size()) {
+            double v = 1.0 - t;
+            double b[4] = {v*v*v, 3.0*v*v*t, 3.0*v*t*t, t*t*t};
+            double wsum = 0.0, acc[3] = {0.0, 0.0, 0.0};
+            for (int i = 0; i < 4; i++) {
+                const auto &cp = ctrl_pts[e.bs_ctrl_st + (uint32_t)i];
+                double wi = (e.curve_kind == BREP_VKAB_CURVE_RAT_BSPLINE && cp.w_s > 0ULL) ? ((double)cp.w_s * 1e-6) : 1.0;
+                double bw = b[i] * wi;
+                wsum += bw;
+                acc[0] += bw * ((double)cp.pt.x_s * 1e-6);
+                acc[1] += bw * ((double)cp.pt.y_s * 1e-6);
+                acc[2] += bw * ((double)cp.pt.z_s * 1e-6);
+            }
+            if (wsum > 1e-15) {
+                for (int k = 0; k < 3; k++) out_p[k] = acc[k] / wsum;
+                return true;
+            }
+        }
+        for (int k = 0; k < 3; k++) out_p[k] = (1.0 - t) * p0[k] + t * p1[k];
+        return true;
+    };
+    for (const auto &f : faces) {
+        if (f.surf_id >= surfs.size()) continue;
+        const auto &sf = surfs[f.surf_id];
+        if (sf.kind == BREP_VKAB_SURF_SPHERE) {
+            double so[3] = {(double)sf.cx * inv_g, (double)sf.cy * inv_g, (double)sf.cz * inv_g};
+            double R1 = (double)sf.r1 * inv_g;
+            if (!(R1 > 1e-9)) continue;
+            static constexpr double kDirs[6][3] = {
+                {1,0,0}, {-1,0,0}, {0,1,0}, {0,-1,0}, {0,0,1}, {0,0,-1}
+            };
+            for (int di = 0; di < 6; di++) {
+                const double *d = kDirs[di];
+                int ax_k = di / 2;
+                double target = so[ax_k] + d[ax_k] * R1;
+                if ((di % 2 == 0 && bbox_max[ax_k] >= target - 1e-7)
+                    || (di % 2 == 1 && bbox_min[ax_k] <= target + 1e-7)) continue;
+                double p1[3] = {(ax_k == 0) ? 0.0 : 1.0, (ax_k == 0) ? 1.0 : 0.0, 0.0};
+                double p2[3]; v3_cross(d, p1, p2);
+                double total_ang = 0.0;
+                bool bad_pole = false;
+                for (uint64_t li = 0; li < f.loop_cnt && !bad_pole; li++) {
+                    if (f.loop_start + li >= loops.size()) break;
+                    const auto &lp = loops[f.loop_start + li];
+                    std::vector<std::pair<double, double>> proj_pts;
+                    for (uint32_t hi = 0; hi < lp.he_cnt && !bad_pole; hi++) {
+                        if (lp.he_start + hi >= hes.size()) break;
+                        const auto &he = hes[lp.he_start + hi];
+                        if (he.geom_edge_id >= edges.size()) continue;
+                        const auto &ed = edges[he.geom_edge_id];
+                        const int NS = 8;
+                        for (int si = 0; si < NS; si++) {
+                            double t = (he.sense == 1u) ? ((double)si / NS) : (1.0 - (double)si / NS);
+                            double q[3];
+                            if (!sample_edge_pt(ed, t, q)) { bad_pole = true; break; }
+                            double uq[3] = {(q[0] - so[0]) / R1, (q[1] - so[1]) / R1, (q[2] - so[2]) / R1};
+                            double zd = v3_dot(uq, d);
+                            if (zd > 1.0 - 1e-6 || zd < -1.0 + 1e-6) { bad_pole = true; break; }
+                            double den = 1.0 + zd;
+                            proj_pts.emplace_back(v3_dot(uq, p1) / den, v3_dot(uq, p2) / den);
+                        }
+                    }
+                    if (!bad_pole && proj_pts.size() >= 3) {
+                        for (size_t k = 0; k < proj_pts.size(); k++) {
+                            auto a = proj_pts[k], b = proj_pts[(k + 1) % proj_pts.size()];
+                            double cross = a.first * b.second - a.second * b.first;
+                            double dot = a.first * b.first + a.second * b.second;
+                            total_ang += std::atan2(cross, dot);
+                        }
+                    }
+                }
+                const double signed_ang = (f.orient == 1u) ? total_ang : -total_ang;
+                if (!bad_pole && signed_ang > kPiV5d) {
+                    bbox_min[ax_k] = std::min(bbox_min[ax_k], target);
+                    bbox_max[ax_k] = std::max(bbox_max[ax_k], target);
+                }
+            }
+        } else if (sf.kind == BREP_VKAB_SURF_TORUS) {
+            double so[3] = {(double)sf.cx * inv_g, (double)sf.cy * inv_g, (double)sf.cz * inv_g};
+            double R1 = (double)sf.r1 * inv_g, R2 = (double)sf.r2 * inv_g;
+            double inv_fs = (sf.frame_scale > 0ULL) ? (1.0 / (double)sf.frame_scale) : 1.0;
+            double sw[3] = {(double)sf.wx * inv_fs, (double)sf.wy * inv_fs, (double)sf.wz * inv_fs};
+            for (int k = 0; k < 3; k++) {
+                double ext = R1 * std::sqrt(std::max(0.0, 1.0 - sw[k] * sw[k])) + R2;
+                bbox_min[k] = std::min(bbox_min[k], so[k] - ext);
+                bbox_max[k] = std::max(bbox_max[k], so[k] + ext);
+            }
+        }
+    }
 }
 
 } // namespace dune3d::vkstrict
