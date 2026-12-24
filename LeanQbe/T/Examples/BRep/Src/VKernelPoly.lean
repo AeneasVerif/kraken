@@ -18,7 +18,7 @@ meta import LeanQbe.T.Examples.BRep.Src.HeaderElab
 100% pure-GPR (dual-arch `Amd64` + `Arm64` `byteSem` ready!), zero `malloc`, zero externs,
 zero exits, zero floats, zero recursion, zero rodata, zero stack allocas, `<= 6` GPR args/fn
 Extended C0 module closing ALL remaining polyhedral C11 glue gaps for Zero-OCCT,
-Zero-Unverified-BRep-Code builds (`48` pure-GPR functions: `20` public API exports + `28` helpers):
+Zero-Unverified-BRep-Code builds (`54` pure-GPR functions: `20` public API exports + `34` helpers):
 1. Pure-GPR exact arithmetic (`brep_vk_gcd_u64`, `brep_vk_umul64_hi`, `brep_vk_mul128_hi`,
    `brep_vk_mul_u64_i64_hi`, `brep_vk_hom_pt_eq`, `brep_vk_orient2d`, `brep_vk_proj_uv`,
    `brep_vk_pair_twins`).
@@ -35,8 +35,11 @@ Zero-Unverified-BRep-Code builds (`48` pure-GPR functions: `20` public API expor
    (`brep_vk_cramer_triple`, `brep_vk_check_pt_in_hspaces`, `brep_vk_reduce_cramer_vert`,
    `brep_vk_materialize_hspaces`).
 6. Verified direct `VkPolyShell -> NativeBRepStepExport v2` packer (`brep_vk_pack_step_export_v2`)
-   and `PolyBoolTotal -> VkPolyShell` T-junction-free watertight reassembler
-   (`brep_vk_decode_pbt_num`, `brep_vk_pbt_polys_to_shell`).
+   and `PolyBoolTotal -> VkPolyShell` T-junction-free watertight reassembler with 128-bit (`<= 4`
+   limb) GCD reduction & radial-angle-sorted `2k`-sheet pinch-edge twin pairing
+   (`brep_vk_decode_pbt_num`, `brep_vk_gcd_u128`, `brep_vk_div_u128_bounded`,
+   `brep_vk_decode_pbt_hom4`, `brep_vk_radial_cmp`, `brep_vk_pair_pinch_edge`,
+   `brep_vk_pair_twins_radial`, `brep_vk_pbt_polys_to_shell`).
 -/
 
 set_option autoImplicit false
@@ -1911,7 +1914,118 @@ u64 brep_vk_decode_pbt_num(const u64 *limbs, u64 llen, const VkPbtNum *n, i64 *o
   return BREP_OK;
 }
 
-/* 27a. Helper: decode, GCD-reduce, & deduplicate all PolyBoolTotal polygon vertices. */
+/* 26a. Helper: exact unsigned 128-bit binary Stein GCD (writes out_lo, out_hi). */
+u64 brep_vk_gcd_u128(u64 alo, u64 ahi, u64 blo, u64 bhi, i64 *out_lo, i64 *out_hi) {
+  if (alo == 0ULL && ahi == 0ULL) { *out_lo = (i64)blo; *out_hi = (i64)bhi; return 0ULL; }
+  if (blo == 0ULL && bhi == 0ULL) { *out_lo = (i64)alo; *out_hi = (i64)ahi; return 0ULL; }
+  if (ahi == 0ULL && bhi == 0ULL) {
+    *out_lo = (i64)brep_vk_gcd_u64(alo, blo); *out_hi = 0LL; return 0ULL;
+  }
+  u64 shift = 0ULL;
+  while (((alo | blo) & 1ULL) == 0ULL) {
+    alo = (alo >> 1ULL) | (ahi << 63ULL); ahi = ahi >> 1ULL;
+    blo = (blo >> 1ULL) | (bhi << 63ULL); bhi = bhi >> 1ULL;
+    shift = shift + 1ULL;
+  }
+  while ((alo & 1ULL) == 0ULL) {
+    alo = (alo >> 1ULL) | (ahi << 63ULL); ahi = ahi >> 1ULL;
+  }
+  while (blo != 0ULL || bhi != 0ULL) {
+    while ((blo & 1ULL) == 0ULL) {
+      blo = (blo >> 1ULL) | (bhi << 63ULL); bhi = bhi >> 1ULL;
+    }
+    if (ahi > bhi || (ahi == bhi && alo > blo)) {
+      u64 tlo = alo; u64 thi = ahi; alo = blo; ahi = bhi; blo = tlo; bhi = thi;
+    }
+    u64 brw = 0ULL; if (blo < alo) brw = 1ULL;
+    blo = blo - alo; bhi = bhi - ahi - brw;
+  }
+  while (shift > 0ULL) {
+    ahi = (ahi << 1ULL) | (alo >> 63ULL); alo = alo << 1ULL; shift = shift - 1ULL;
+  }
+  *out_lo = (i64)alo; *out_hi = (i64)ahi;
+  return 0ULL;
+}
+
+/* 26b. Helper: exact unsigned 128/128 quotient bounded by max_q (0xFF..F on overflow/div0). */
+u64 brep_vk_div_u128_bounded(u64 nlo, u64 nhi, u64 dlo, u64 dhi, u64 max_q) {
+  if (dlo == 0ULL && dhi == 0ULL) return 0xFFFFFFFFFFFFFFFFULL;
+  if (nhi == 0ULL && dhi == 0ULL) {
+    u64 q0 = nlo / dlo;
+    if (q0 > max_q) return 0xFFFFFFFFFFFFFFFFULL;
+    return q0;
+  }
+  u64 rlo = 0ULL; u64 rhi = 0ULL; u64 qlo = 0ULL; u64 qhi = 0ULL; u64 bit = 128ULL;
+  while (bit > 0ULL) {
+    bit = bit - 1ULL;
+    u64 nb = nhi >> 63ULL; nhi = (nhi << 1ULL) | (nlo >> 63ULL); nlo = nlo << 1ULL;
+    u64 rcy = rhi >> 63ULL; rhi = (rhi << 1ULL) | (rlo >> 63ULL); rlo = (rlo << 1ULL) | nb;
+    qhi = (qhi << 1ULL) | (qlo >> 63ULL); qlo = qlo << 1ULL;
+    if (rcy != 0ULL || rhi > dhi || (rhi == dhi && rlo >= dlo)) {
+      u64 brw = 0ULL; if (rlo < dlo) brw = 1ULL;
+      rlo = rlo - dlo; rhi = rhi - dhi - brw; qlo = qlo | 1ULL;
+    }
+  }
+  if (qhi != 0ULL || qlo > max_q) return 0xFFFFFFFFFFFFFFFFULL;
+  return qlo;
+}
+
+/* 26c. Helper: decode <=4-limb (128-bit) 4-tuple, GCD-reduce, & bound-check into *out.
+ * mode==0: vertex (w>0, |x,y,z|,w <= VKPOLY_HOM_BOUND);
+ * mode==1: plane (|a,b,c| <= VKPOLY_COORD_BOUND, (a,b,c)!=0, |d| <= VKPOLY_PLANE_D_BOUND);
+ * mode==2: flipped plane (same bounds, negated signs). */
+u64 brep_vk_decode_pbt_hom4(const u64 *limbs, u64 llen, const VkPbtNum *nums,
+                            VkPolyVert *out, u64 mode) {
+  u64 glo = 0ULL; u64 ghi = 0ULL; u64 n_nz = 0ULL; u64 i = 0ULL;
+  while (i < 4ULL) {
+    u64 noff = nums[i].off; u64 nlen = nums[i].len; u64 nneg = nums[i].neg;
+    if (nlen > 4ULL || noff > llen || nlen > llen - noff || nneg > 1ULL) return BREP_ERR_CERT_FAIL;
+    u64 lo = 0ULL; u64 hi = 0ULL;
+    if (nlen >= 1ULL) lo = limbs[noff] & 0xFFFFFFFFULL;
+    if (nlen >= 2ULL) lo = lo | ((limbs[noff + 1ULL] & 0xFFFFFFFFULL) << 32ULL);
+    if (nlen >= 3ULL) hi = limbs[noff + 2ULL] & 0xFFFFFFFFULL;
+    if (nlen == 4ULL) hi = hi | ((limbs[noff + 3ULL] & 0xFFFFFFFFULL) << 32ULL);
+    if (mode == 0ULL && i == 3ULL) {
+      if ((lo == 0ULL && hi == 0ULL) || nneg != 0ULL) return BREP_ERR_CERT_FAIL;
+    }
+    if (mode != 0ULL && i < 3ULL) { n_nz = (n_nz | lo) | hi; }
+    brep_vk_gcd_u128(glo, ghi, lo, hi, &out->x, &out->y);
+    glo = (u64)out->x; ghi = (u64)out->y;
+    i = i + 1ULL;
+  }
+  if (mode != 0ULL && n_nz == 0ULL) return BREP_ERR_CERT_FAIL;
+  if (glo == 0ULL && ghi == 0ULL) return BREP_ERR_CERT_FAIL;
+  i = 0ULL;
+  while (i < 4ULL) {
+    u64 noff = nums[i].off; u64 nlen = nums[i].len; u64 nneg = nums[i].neg;
+    if (nlen > 4ULL || noff > llen || nlen > llen - noff || nneg > 1ULL) return BREP_ERR_CERT_FAIL;
+    u64 lo = 0ULL; u64 hi = 0ULL;
+    if (nlen >= 1ULL) lo = limbs[noff] & 0xFFFFFFFFULL;
+    if (nlen >= 2ULL) lo = lo | ((limbs[noff + 1ULL] & 0xFFFFFFFFULL) << 32ULL);
+    if (nlen >= 3ULL) hi = limbs[noff + 2ULL] & 0xFFFFFFFFULL;
+    if (nlen == 4ULL) hi = hi | ((limbs[noff + 3ULL] & 0xFFFFFFFFULL) << 32ULL);
+    u64 max_q = VKPOLY_HOM_BOUND;
+    if (mode != 0ULL) {
+      if (i < 3ULL) { max_q = VKPOLY_COORD_BOUND; } else { max_q = VKPOLY_PLANE_D_BOUND; }
+    }
+    u64 q = brep_vk_div_u128_bounded(lo, hi, glo, ghi, max_q);
+    if (q == 0xFFFFFFFFFFFFFFFFULL) {
+      if (mode == 0ULL) return BREP_ERR_CAPACITY;
+      return BREP_ERR_CERT_FAIL;
+    }
+    if (mode == 0ULL && i == 3ULL && q == 0ULL) return BREP_ERR_CAPACITY;
+    u64 eff_neg = nneg; if (mode == 2ULL) eff_neg = 1ULL - eff_neg;
+    i64 sv = (i64)q; if (eff_neg != 0ULL) sv = 0LL - sv;
+    if (i == 0ULL) { out->x = sv; }
+    else if (i == 1ULL) { out->y = sv; }
+    else if (i == 2ULL) { out->z = sv; }
+    else { out->w = sv; }
+    i = i + 1ULL;
+  }
+  return BREP_OK;
+}
+
+/* 27a. Helper: decode (<=4 limbs), 128-bit GCD-reduce, & deduplicate all PBT polygon vertices. */
 u64 brep_vk_pbt_collect_verts(const VkPolyPbtIn *pin, VkPolyMatWork *work,
                               const VkPolyShellBufs *out_bufs, VkPolyShellHdr *out_hdr) {
   u64 np = pin->n_polys; const u64 *limbs = pin->limbs; u64 llen = pin->limbs_len;
@@ -1922,29 +2036,8 @@ u64 brep_vk_pbt_collect_verts(const VkPolyPbtIn *pin, VkPolyMatWork *work,
     u64 k = 0ULL;
     while (k < vc) {
       const VkPbtHomPt *hp = &pin->verts[vs + k];
-      if (brep_vk_decode_pbt_num(limbs, llen, &hp->x, &work->cand_tmp.x) != BREP_OK ||
-          brep_vk_decode_pbt_num(limbs, llen, &hp->y, &work->cand_tmp.y) != BREP_OK ||
-          brep_vk_decode_pbt_num(limbs, llen, &hp->z, &work->cand_tmp.z) != BREP_OK ||
-          brep_vk_decode_pbt_num(limbs, llen, &hp->w, &work->cand_tmp.w) != BREP_OK) {
-        return BREP_ERR_CERT_FAIL;
-      }
-      i64 vx = work->cand_tmp.x; i64 vy = work->cand_tmp.y;
-      i64 vz = work->cand_tmp.z; i64 vw = work->cand_tmp.w;
-      if (vw <= 0LL) return BREP_ERR_CERT_FAIL;
-      u64 ax = (u64)vx; if (vx < 0LL) ax = 0ULL - ax;
-      u64 ay = (u64)vy; if (vy < 0LL) ay = 0ULL - ay;
-      u64 az = (u64)vz; if (vz < 0LL) az = 0ULL - az;
-      u64 aw = (u64)vw;
-      u64 g = brep_vk_gcd_u64(brep_vk_gcd_u64(ax, ay), brep_vk_gcd_u64(az, aw));
-      if (g > 1ULL) { ax = ax / g; ay = ay / g; az = az / g; aw = aw / g; }
-      if (ax > VKPOLY_HOM_BOUND || ay > VKPOLY_HOM_BOUND || az > VKPOLY_HOM_BOUND ||
-          aw == 0ULL || aw > VKPOLY_HOM_BOUND) {
-        return BREP_ERR_CAPACITY;
-      }
-      if (vx < 0LL) { work->cand_tmp.x = 0LL - (i64)ax; } else { work->cand_tmp.x = (i64)ax; }
-      if (vy < 0LL) { work->cand_tmp.y = 0LL - (i64)ay; } else { work->cand_tmp.y = (i64)ay; }
-      if (vz < 0LL) { work->cand_tmp.z = 0LL - (i64)az; } else { work->cand_tmp.z = (i64)az; }
-      work->cand_tmp.w = (i64)aw;
+      u64 rc_d = brep_vk_decode_pbt_hom4(limbs, llen, &hp->x, &work->cand_tmp, 0ULL);
+      if (rc_d != BREP_OK) return rc_d;
       u64 dup = 0ULL; u64 vi = 0ULL;
       while (vi < n_verts && dup == 0ULL) {
         if (brep_vk_hom_pt_eq(&out_bufs->verts[vi], &work->cand_tmp) == 1ULL) dup = 1ULL;
@@ -2045,6 +2138,149 @@ u64 brep_vk_pbt_split_edge(VkPolyMatWork *work, const VkPolyShellBufs *out_bufs,
   return loop_len;
 }
 
+/* 27c. Helper: exact CCW cyclic radial comparator around edge axis ecode (0..5) wrt h0. */
+i64 brep_vk_radial_cmp(const VkPolyShellBufs *bufs, u64 va, u64 h0, u64 ha, u64 hb, u64 ecode) {
+  u64 s0 = bufs->faces[bufs->loops[bufs->hes[h0].loop_id].face_id].surf_id;
+  i64 m0x = bufs->surfs[s0].p0; i64 m0y = bufs->surfs[s0].p1; i64 m0z = bufs->surfs[s0].p2;
+  if (bufs->hes[h0].v0 != va) { m0x = 0LL - m0x; m0y = 0LL - m0y; m0z = 0LL - m0z; }
+  u64 sa = bufs->faces[bufs->loops[bufs->hes[ha].loop_id].face_id].surf_id;
+  i64 max = bufs->surfs[sa].p0; i64 may = bufs->surfs[sa].p1; i64 maz = bufs->surfs[sa].p2;
+  if (bufs->hes[ha].v0 != va) { max = 0LL - max; may = 0LL - may; maz = 0LL - maz; }
+  u64 sb = bufs->faces[bufs->loops[bufs->hes[hb].loop_id].face_id].surf_id;
+  i64 mbx = bufs->surfs[sb].p0; i64 mby = bufs->surfs[sb].p1; i64 mbz = bufs->surfs[sb].p2;
+  if (bufs->hes[hb].v0 != va) { mbx = 0LL - mbx; mby = 0LL - mby; mbz = 0LL - mbz; }
+  i64 ca = 0LL;
+  if (ecode < 2ULL) { ca = m0y * maz - m0z * may; }
+  else if (ecode < 4ULL) { ca = m0z * max - m0x * maz; }
+  else { ca = m0x * may - m0y * max; }
+  if ((ecode & 1ULL) != 0ULL) ca = 0LL - ca;
+  i64 da = m0x * max + m0y * may + m0z * maz;
+  u64 half_a = 1ULL; if (ca > 0LL || (ca == 0LL && da > 0LL)) half_a = 0ULL;
+  i64 cb = 0LL;
+  if (ecode < 2ULL) { cb = m0y * mbz - m0z * mby; }
+  else if (ecode < 4ULL) { cb = m0z * mbx - m0x * mbz; }
+  else { cb = m0x * mby - m0y * mbx; }
+  if ((ecode & 1ULL) != 0ULL) cb = 0LL - cb;
+  i64 db = m0x * mbx + m0y * mby + m0z * mbz;
+  u64 half_b = 1ULL; if (cb > 0LL || (cb == 0LL && db > 0LL)) half_b = 0ULL;
+  if (half_a < half_b) return 0LL - 1LL;
+  if (half_a > half_b) return 1LL;
+  i64 cab = 0LL;
+  if (ecode < 2ULL) { cab = may * mbz - maz * mby; }
+  else if (ecode < 4ULL) { cab = maz * mbx - max * mbz; }
+  else { cab = max * mby - may * mbx; }
+  if ((ecode & 1ULL) != 0ULL) cab = 0LL - cab;
+  if (cab > 0LL) return 0LL - 1LL;
+  if (cab < 0LL) return 1LL;
+  return 0LL;
+}
+
+/* 27d. Helper: radial-angle-sort 2k incident sheets on edge va->vb & pair BWD with CCW-next FWD. */
+u64 brep_vk_pair_pinch_edge(const VkPolyShellBufs *bufs, VkPolyMatWork *work,
+                            u64 va, u64 vb, u64 cnt) {
+  i64 wa = bufs->verts[va].w; i64 wb = bufs->verts[vb].w;
+  i64 ex = bufs->verts[vb].x * wa - bufs->verts[va].x * wb;
+  i64 ey = bufs->verts[vb].y * wa - bufs->verts[va].y * wb;
+  i64 ez = bufs->verts[vb].z * wa - bufs->verts[va].z * wb;
+  u64 ecode = 6ULL;
+  if (ex > 0LL) { ecode = 0ULL; }
+  else if (ex < 0LL) { ecode = 1ULL; }
+  else if (ey > 0LL) { ecode = 2ULL; }
+  else if (ey < 0LL) { ecode = 3ULL; }
+  else if (ez > 0LL) { ecode = 4ULL; }
+  else if (ez < 0LL) { ecode = 5ULL; }
+  if (ecode == 6ULL) return BREP_ERR_DEGENERATE;
+  u64 h0 = work->aux_buf[0]; u64 si = 1ULL;
+  while (si < cnt) {
+    u64 key = work->aux_buf[si]; u64 pos = si; u64 mv = 1ULL;
+    while (pos > 1ULL && mv != 0ULL) {
+      u64 pv = work->aux_buf[pos - 1ULL];
+      i64 cmp = brep_vk_radial_cmp(bufs, va, h0, key, pv, ecode);
+      if (cmp == 0LL) return BREP_ERR_DEGENERATE;
+      if (cmp < 0LL) { work->aux_buf[pos] = pv; pos = pos - 1ULL; }
+      else { mv = 0ULL; }
+    }
+    work->aux_buf[pos] = key;
+    si = si + 1ULL;
+  }
+  u64 k = 0ULL;
+  while (k + 1ULL < cnt) {
+    if (brep_vk_radial_cmp(bufs, va, h0, work->aux_buf[k], work->aux_buf[k + 1ULL], ecode) >= 0LL) {
+      return BREP_ERR_DEGENERATE;
+    }
+    k = k + 1ULL;
+  }
+  k = 0ULL;
+  while (k < cnt) {
+    u64 kn = k + 1ULL; if (kn == cnt) kn = 0ULL;
+    u64 hk = work->aux_buf[k]; u64 hkn = work->aux_buf[kn];
+    u64 fk = 0ULL; if (bufs->hes[hk].v0 == va) fk = 1ULL;
+    u64 fkn = 0ULL; if (bufs->hes[hkn].v0 == va) fkn = 1ULL;
+    if (fk == fkn) return BREP_ERR_DEGENERATE;
+    k = k + 1ULL;
+  }
+  k = 0ULL;
+  while (k < cnt) {
+    u64 kn = k + 1ULL; if (kn == cnt) kn = 0ULL;
+    u64 hk = work->aux_buf[k]; u64 hkn = work->aux_buf[kn];
+    if (bufs->hes[hk].v0 != va) {
+      bufs->hes[hk].twin = hkn;
+      bufs->hes[hkn].twin = hk;
+    }
+    k = k + 1ULL;
+  }
+  return BREP_OK;
+}
+
+/* 27e. Helper: radial-aware twin matcher handling 2-sheet & 2k-sheet pinch edges. */
+u64 brep_vk_pair_twins_radial(const VkPolyShellBufs *bufs, VkPolyMatWork *work,
+                              u64 n_verts, u64 n_polys, u64 n_hes) {
+  if (n_hes == 0ULL || n_hes > VKPOLY_MAX_HES) return BREP_ERR_DEGENERATE;
+  VkPolyHe *hes = bufs->hes;
+  u64 i = 0ULL;
+  while (i < n_hes) {
+    if (hes[i].v0 >= n_verts || hes[i].v1 >= n_verts || hes[i].v0 == hes[i].v1) {
+      return BREP_ERR_DEGENERATE;
+    }
+    u64 lid = hes[i].loop_id;
+    if (lid >= n_polys) return BREP_ERR_DEGENERATE;
+    u64 fid = bufs->loops[lid].face_id;
+    if (fid >= n_polys) return BREP_ERR_DEGENERATE;
+    u64 sid = bufs->faces[fid].surf_id;
+    if (sid >= n_polys) return BREP_ERR_DEGENERATE;
+    hes[i].twin = n_hes;
+    i = i + 1ULL;
+  }
+  i = 0ULL;
+  while (i < n_hes) {
+    if (hes[i].twin == n_hes) {
+      u64 va = hes[i].v0; u64 vb = hes[i].v1;
+      if (va > vb) { u64 t = va; va = vb; vb = t; }
+      u64 cnt = 0ULL; u64 fwd = 0ULL; u64 bwd = 0ULL; u64 j = 0ULL;
+      while (j < n_hes) {
+        u64 jv0 = hes[j].v0; u64 jv1 = hes[j].v1;
+        if ((jv0 == va && jv1 == vb) || (jv0 == vb && jv1 == va)) {
+          if (hes[j].twin != n_hes) return BREP_ERR_DEGENERATE;
+          if (cnt >= work->aux_cap) return BREP_ERR_CAPACITY;
+          work->aux_buf[cnt] = j; cnt = cnt + 1ULL;
+          if (jv0 == va) { fwd = fwd + 1ULL; } else { bwd = bwd + 1ULL; }
+        }
+        j = j + 1ULL;
+      }
+      if (fwd == 0ULL || fwd != bwd) return BREP_ERR_DEGENERATE;
+      if (fwd == 1ULL) {
+        u64 h0 = work->aux_buf[0]; u64 h1 = work->aux_buf[1];
+        hes[h0].twin = h1; hes[h1].twin = h0;
+      } else {
+        u64 rc_p = brep_vk_pair_pinch_edge(bufs, work, va, vb, cnt);
+        if (rc_p != BREP_OK) return rc_p;
+      }
+    }
+    i = i + 1ULL;
+  }
+  return BREP_OK;
+}
+
 /* 27. Direct PolyBoolTotal surviving polygons -> T-junction-free watertight VkPolyShell. */
 u64 brep_vk_pbt_polys_to_shell(const VkPolyPbtIn *pin, VkPolyMatWork *work,
                                const VkPolyShellBufs *out_bufs, VkPolyShellHdr *out_hdr) {
@@ -2063,28 +2299,14 @@ u64 brep_vk_pbt_polys_to_shell(const VkPolyPbtIn *pin, VkPolyMatWork *work,
     u64 pid = pin->polys[p].plane_id;
     if (pid >= pin->n_planes) return BREP_ERR_CERT_FAIL;
     const VkPbtHomPlane *hpl = &pin->planes[pid];
-    if (brep_vk_decode_pbt_num(limbs, llen, &hpl->a, &work->cand_tmp.x) != BREP_OK ||
-        brep_vk_decode_pbt_num(limbs, llen, &hpl->b, &work->cand_tmp.y) != BREP_OK ||
-        brep_vk_decode_pbt_num(limbs, llen, &hpl->c, &work->cand_tmp.z) != BREP_OK ||
-        brep_vk_decode_pbt_num(limbs, llen, &hpl->d, &work->cand_tmp.w) != BREP_OK) {
-      return BREP_ERR_CERT_FAIL;
-    }
-    i64 pa = work->cand_tmp.x; i64 pb = work->cand_tmp.y;
-    i64 pc = work->cand_tmp.z; i64 pd = work->cand_tmp.w;
-    if (pin->polys[p].flipped != 0ULL) {
-      pa = 0LL - pa; pb = 0LL - pb; pc = 0LL - pc; pd = 0LL - pd;
-    }
-    u64 aa = (u64)pa; if (pa < 0LL) aa = 0ULL - aa;
-    u64 ab = (u64)pb; if (pb < 0LL) ab = 0ULL - ab;
-    u64 ac = (u64)pc; if (pc < 0LL) ac = 0ULL - ac;
-    u64 ad = (u64)pd; if (pd < 0LL) ad = 0ULL - ad;
-    u64 g = brep_vk_gcd_u64(brep_vk_gcd_u64(aa, ab), brep_vk_gcd_u64(ac, ad));
-    if (g > 1ULL) { aa = aa / g; ab = ab / g; ac = ac / g; ad = ad / g; }
+    u64 pmode = 1ULL; if (pin->polys[p].flipped != 0ULL) pmode = 2ULL;
+    u64 rc_pl = brep_vk_decode_pbt_hom4(limbs, llen, &hpl->a, &work->cand_tmp, pmode);
+    if (rc_pl != BREP_OK) return rc_pl;
     out_bufs->surfs[p].kind = VKPOLY_SURF_PLANE;
-    i64 spa = (i64)aa; if (pa < 0LL) spa = 0LL - spa; out_bufs->surfs[p].p0 = spa;
-    i64 spb = (i64)ab; if (pb < 0LL) spb = 0LL - spb; out_bufs->surfs[p].p1 = spb;
-    i64 spc = (i64)ac; if (pc < 0LL) spc = 0LL - spc; out_bufs->surfs[p].p2 = spc;
-    i64 spd = (i64)ad; if (pd < 0LL) spd = 0LL - spd; out_bufs->surfs[p].p3 = spd;
+    out_bufs->surfs[p].p0 = work->cand_tmp.x;
+    out_bufs->surfs[p].p1 = work->cand_tmp.y;
+    out_bufs->surfs[p].p2 = work->cand_tmp.z;
+    out_bufs->surfs[p].p3 = work->cand_tmp.w;
     out_bufs->surfs[p].orient = 1LL; out_bufs->surfs[p].tag0 = 0ULL;
     out_bufs->surfs[p].tag1 = pin->polys[p].face_id;
     u64 vs = pin->polys[p].v_start; u64 vc = pin->polys[p].v_count;
@@ -2094,10 +2316,8 @@ u64 brep_vk_pbt_polys_to_shell(const VkPolyPbtIn *pin, VkPolyMatWork *work,
     while (k < vc) {
       u64 src_k = k; if (pin->polys[p].flipped != 0ULL) src_k = (vc - 1ULL) - k;
       const VkPbtHomPt *hp = &pin->verts[vs + src_k];
-      brep_vk_decode_pbt_num(limbs, llen, &hp->x, &work->cand_tmp.x);
-      brep_vk_decode_pbt_num(limbs, llen, &hp->y, &work->cand_tmp.y);
-      brep_vk_decode_pbt_num(limbs, llen, &hp->z, &work->cand_tmp.z);
-      brep_vk_decode_pbt_num(limbs, llen, &hp->w, &work->cand_tmp.w);
+      u64 rc_v = brep_vk_decode_pbt_hom4(limbs, llen, &hp->x, &work->cand_tmp, 0ULL);
+      if (rc_v != BREP_OK) return rc_v;
       u64 found_v = n_verts; u64 vi = 0ULL;
       while (vi < n_verts && found_v == n_verts) {
         if (brep_vk_hom_pt_eq(&out_bufs->verts[vi], &work->cand_tmp) == 1ULL) found_v = vi;
@@ -2137,7 +2357,8 @@ u64 brep_vk_pbt_polys_to_shell(const VkPolyPbtIn *pin, VkPolyMatWork *work,
     }
     n_hes = n_hes + loop_len; p = p + 1ULL;
   }
-  if (brep_vk_pair_twins(out_bufs->hes, n_hes) != BREP_OK) return BREP_ERR_DEGENERATE;
+  u64 rc_pt = brep_vk_pair_twins_radial(out_bufs, work, n_verts, np, n_hes);
+  if (rc_pt != BREP_OK) return rc_pt;
   out_hdr->n_verts = n_verts; out_hdr->n_surfs = np; out_hdr->n_faces = np;
   out_hdr->n_loops = np; out_hdr->n_hes = n_hes;
   out_hdr->scale_den = 1LL; out_hdr->n_shells = 1ULL; out_hdr->flags = 0ULL;

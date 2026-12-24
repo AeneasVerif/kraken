@@ -583,6 +583,156 @@ static void test_suite4_poly_booleans_and_nonconvex_bsp(void) {
     run_verified_bool_case(&boxA, &boxB, BREP_BSP3D_OP_DIFF,  "v1a_04c_bool_diff",   750.0, 0);
     run_verified_bool_case(&boxA, &boxA, BREP_BSP3D_OP_DIFF,  "v1a_04d_bool_empty",    0.0, 1);
 
+    /* 4f. Wave R1: 4-sheet edge-touching cube union (OCCT bopfuse_simple/A4)!
+     * [0,10]^3 U [10,20]x[10,20]x[0,10]: 4 half-edges share (10,10,0)->(10,10,10). */
+    {
+        static VkShellArena boxA4a, boxA4b;
+        make_box_shell(0, 10, 0, 10, 0, 10, &boxA4a);
+        make_box_shell(10, 20, 10, 20, 0, 10, &boxA4b);
+        static VkBspArena ba4;
+        static BrepBsp3DNode nA[64], nB[64];
+        bsp_arena_init(&ba4);
+        BrepBsp3DBuf bA = { nA, 64ULL, 0ULL, 0ULL };
+        BrepBsp3DBuf bB = { nB, 64ULL, 0ULL, 0ULL };
+        CHECK(leanqbe_brep_vk_shell_to_bsp(&boxA4a.hdr, &boxA4a.bufs, &ba4.work, &bA) == BREP_OK);
+        CHECK(leanqbe_brep_vk_shell_to_bsp(&boxA4b.hdr, &boxA4b.bufs, &ba4.work, &bB) == BREP_OK);
+        static uint64_t limbs4[131072];
+        static BrepPbtHomPt verts4[2048];
+        static BrepPbtNum ev4[128];
+        static BrepPbtPoly ptmp4[3], outp4[256], fA4[32], fB4[32];
+        static BrepPbtWorkItem wk4[256];
+        static BrepPbtHomPlane pls4[64];
+        static BrepPbtBspNode pA4[64], pB4[64];
+        BrepPbtNum ntmp4[8];
+        BrepPbtArena ar4 = { limbs4, 0ULL, 131072ULL, ntmp4 };
+        BrepPbtCtx ctx4 = { &ar4, verts4, 0ULL, 2048ULL, ev4, 128ULL, ptmp4, 0ULL };
+        uint64_t npl4 = 0ULL, nfA4 = 0ULL, nfB4 = 0ULL;
+        promote_shell_and_bsp_to_pbt(&boxA4a, nA, bA.count, 0ULL, &ctx4, pls4, &npl4, pA4, fA4, &nfA4);
+        promote_shell_and_bsp_to_pbt(&boxA4b, nB, bB.count, 1ULL, &ctx4, pls4, &npl4, pB4, fB4, &nfB4);
+        BrepPbtBspView vA4 = { pA4, bA.count, pls4, npl4, wk4, 256ULL };
+        BrepPbtBspView vB4 = { pB4, bB.count, pls4, npl4, wk4, 256ULL };
+        BrepPbtPolyBuf ob4 = { outp4, 256ULL, 0ULL, 0ULL };
+        for (uint64_t f = 0; f < nfA4; f++) {
+            CHECK(leanqbe_brep_pbt_filter_poly_in_bsp(&ctx4, &vB4, &fA4[f],
+                  BREP_BSP3D_OP_UNION, &ob4) == BREP_OK);
+        }
+        for (uint64_t f = 0; f < nfB4; f++) {
+            CHECK(leanqbe_brep_pbt_filter_poly_in_bsp(&ctx4, &vA4, &fB4[f],
+                  BREP_BSP3D_OP_UNION, &ob4) == BREP_OK);
+        }
+        static uint64_t fv4[256], aux4[256];
+        VkPolyMatWork mw4;
+        memset(&mw4, 0, sizeof(mw4));
+        mw4.face_verts = fv4; mw4.face_verts_cap = 256ULL;
+        mw4.aux_buf = aux4; mw4.aux_cap = 256ULL;
+        VkPolyPbtIn pin4 = {
+            ar4.limbs, ar4.len, ctx4.verts, ctx4.v_len, pls4, npl4, ob4.polys, ob4.count
+        };
+        static VkShellArena res4;
+        shell_arena_init(&res4);
+        CHECK(leanqbe_brep_vk_pbt_polys_to_shell(&pin4, &mw4, &res4.bufs, &res4.hdr) == BREP_OK);
+        CHECK(leanqbe_brep_vk_check_shell_wf(&res4.hdr, &res4.bufs) == BREP_OK);
+        VkPolyI128 vol6_4;
+        CHECK(leanqbe_brep_vk_shell_signed_vol6(&res4.hdr, &res4.bufs, &vol6_4) == BREP_OK);
+        CHECK(vol6_4.hi == 0LL && vol6_4.lo == 12000ULL); /* 6 * (1000 + 1000) */
+        /* Verify 2 watertight manifold cellular shells via PolyBoolTotal! */
+        static BrepPbtCellHe ches4[256];
+        for (uint64_t h = 0; h < res4.hdr.n_hes; h++) {
+            ches4[h] = (BrepPbtCellHe){
+                res4.loops[res4.hes[h].loop_id].face_id,
+                res4.hes[h].v0, res4.hes[h].v1, res4.hes[h].twin,
+                res4.hes[h].next, res4.hes[h].prev, 0ULL, 0ULL
+            };
+        }
+        uint64_t fsh4[64], q4[64], nsh4 = 0ULL;
+        CHECK(leanqbe_brep_pbt_extract_cellular_shells(
+            ches4, res4.hdr.n_hes, res4.hdr.n_faces, fsh4, q4, &nsh4) == BREP_OK);
+        CHECK(nsh4 == 2ULL);
+    }
+
+    /* 4g. Wave R1: 3-limb & 4-limb (65..128-bit) VkPbtNum homogeneous vertex & plane GCD!
+     * Scale every vertex (x,y,z,w) and plane (a,b,c,d) of [0,10]^3 by a 4-limb 110-bit factor
+     * S = (0x35ULL << 96) + (0x12345678ULL << 64) + (0x9ABCDEF0ULL << 32) + 0x13579BDFULL. */
+    {
+        static uint64_t limbs128[4096];
+        uint64_t llen128 = 0ULL;
+        /* Helper lambda-style macro: push signed val * (lo + hi*2^64) into limbs128 (up to 4 limbs) */
+        const __uint128_t S_vert =
+            (((__uint128_t)0x00000035ULL) << 96) | (((__uint128_t)0x12345678ULL) << 64) |
+            (((__uint128_t)0x9ABCDEF0ULL) << 32) | ((__uint128_t)0x13579BDFULL);
+        const __uint128_t S_plane =
+            (((__uint128_t)0x00000007ULL) << 64) | (((__uint128_t)0xCAFEBABEULL) << 32) | 3ULL;
+        static BrepPbtHomPt v128[24];
+        static BrepPbtHomPlane pl128[6];
+        static BrepPbtPoly poly128[6];
+        static VkShellArena bx;
+        make_box_shell(0, 10, 0, 10, 0, 10, &bx);
+        uint64_t nv128 = 0ULL;
+        for (uint64_t f = 0; f < 6ULL; f++) {
+            const VkPolySurf *sf = &bx.surfs[bx.faces[f].surf_id];
+            int64_t pc[4] = { sf->p0, sf->p1, sf->p2, sf->p3 };
+            BrepPbtNum *pout[4] = { &pl128[f].a, &pl128[f].b, &pl128[f].c, &pl128[f].d };
+            for (int c = 0; c < 4; c++) {
+                uint64_t neg = (pc[c] < 0LL) ? 1ULL : 0ULL;
+                __uint128_t mag = (__uint128_t)(neg ? -pc[c] : pc[c]) * S_plane;
+                uint64_t off = llen128;
+                uint64_t n = 0ULL;
+                while (mag != 0) {
+                    limbs128[llen128++] = (uint64_t)(mag & 0xFFFFFFFFULL);
+                    mag >>= 32;
+                    n++;
+                }
+                *pout[c] = (BrepPbtNum){ off, n, (n == 0ULL) ? 0ULL : neg, 0ULL };
+            }
+            const VkPolyLoop *lp = &bx.loops[bx.faces[f].first_loop];
+            uint64_t vs = nv128;
+            uint64_t cur = lp->first_he;
+            for (uint64_t k = 0; k < lp->n_hes; k++) {
+                const VkPolyVert *vv = &bx.verts[bx.hes[cur].v0];
+                int64_t vc[4] = { vv->x, vv->y, vv->z, vv->w };
+                BrepPbtNum *vout[4] = {
+                    &v128[nv128].x, &v128[nv128].y, &v128[nv128].z, &v128[nv128].w
+                };
+                for (int c = 0; c < 4; c++) {
+                    uint64_t neg = (vc[c] < 0LL) ? 1ULL : 0ULL;
+                    __uint128_t mag = (__uint128_t)(neg ? -vc[c] : vc[c]) * S_vert;
+                    uint64_t off = llen128;
+                    uint64_t n = 0ULL;
+                    while (mag != 0) {
+                        limbs128[llen128++] = (uint64_t)(mag & 0xFFFFFFFFULL);
+                        mag >>= 32;
+                        n++;
+                    }
+                    *vout[c] = (BrepPbtNum){ off, n, (n == 0ULL) ? 0ULL : neg, 0ULL };
+                }
+                nv128++;
+                cur = bx.hes[cur].next;
+            }
+            poly128[f] = (BrepPbtPoly){ f, vs, lp->n_hes, 0ULL, f, 0ULL, 0ULL, 0ULL };
+        }
+        /* Confirm we genuinely produced 4-limb vertices and 3-limb planes! */
+        CHECK(v128[0].w.len == 4ULL);
+        CHECK(pl128[0].a.len == 3ULL || pl128[0].b.len == 3ULL || pl128[0].c.len == 3ULL);
+        static uint64_t fv128[256], aux128[256];
+        VkPolyMatWork mw128;
+        memset(&mw128, 0, sizeof(mw128));
+        mw128.face_verts = fv128; mw128.face_verts_cap = 256ULL;
+        mw128.aux_buf = aux128; mw128.aux_cap = 256ULL;
+        VkPolyPbtIn pin128 = { limbs128, llen128, v128, nv128, pl128, 6ULL, poly128, 6ULL };
+        static VkShellArena res128;
+        shell_arena_init(&res128);
+        CHECK(leanqbe_brep_vk_pbt_polys_to_shell(&pin128, &mw128, &res128.bufs, &res128.hdr) ==
+              BREP_OK);
+        CHECK(leanqbe_brep_vk_check_shell_wf(&res128.hdr, &res128.bufs) == BREP_OK);
+        VkPolyI128 vol6_128;
+        CHECK(leanqbe_brep_vk_shell_signed_vol6(&res128.hdr, &res128.bufs, &vol6_128) == BREP_OK);
+        CHECK(vol6_128.hi == 0LL && vol6_128.lo == 6000ULL);
+        /* Fail-closed check: 5-limb number MUST return BREP_ERR_CERT_FAIL (6)! */
+        v128[0].w.len = 5ULL;
+        CHECK(leanqbe_brep_vk_pbt_polys_to_shell(&pin128, &mw128, &res128.bufs, &res128.hdr) ==
+              BREP_ERR_CERT_FAIL);
+    }
+
     /* Non-convex L-shape extruded directly via ProfileProd -> shell_to_bsp! */
     BrepProfSeg lsegs[6] = {
         { BREP_PPROD_SEG_LINE,  0,  0, 10,  0, 0, 0, 1ULL },

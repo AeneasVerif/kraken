@@ -16,7 +16,7 @@ import LeanQbe.T.FlatLemmas
 # Whole-Module SysV x86-64 `LinkedCert` (`NativeBRepVKernelPoly.Cert`)
 
 Assembles `brepVKernelPolyX64Cert : LinkedCert x64Target ... brepVKernelPolyMod [] [] 0 4096`
-over all `48` functions from `27` slices (`3` `SBatch*` batches) via
+over all `54` functions from `31` slices (`3` `SBatch*` batches) via
 `LinkedCert.ofSegs`, and exposes `6` chunk-aligned slices (`ds0..ds5`).
 -/
 
@@ -32,19 +32,19 @@ open LeanQbe.T.Examples.BRep.Build.VKernelPoly
   [cert00, cert01, cert02, cert03]
 
 @[expose] public noncomputable def g1 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert04, cert05, cert06, cert07]
+  [cert04, cert05, cert06, cert07, cert08]
 
 @[expose] public noncomputable def g2 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert08, cert09, cert10, cert11, cert12]
+  [cert09, cert10, cert11, cert12, cert13, cert14]
 
 @[expose] public noncomputable def g3 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert13, cert14, cert15, cert16, cert17]
+  [cert15, cert16, cert17, cert18, cert19]
 
 @[expose] public noncomputable def g4 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert18, cert19, cert20, cert21, cert22]
+  [cert20, cert21, cert22, cert23, cert24, cert25]
 
 @[expose] public noncomputable def g5 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert23, cert24, cert25, cert26]
+  [cert26, cert27, cert28, cert29, cert30]
 
 @[expose] public noncomputable def brepVKernelPolyX64Segs :
     List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
@@ -59,7 +59,7 @@ public theorem brepVKernelPolyX64_link :
     checkLinkList x64Layout [] (SegChunks.allChunks brepVKernelPolyX64Segs) = true := by
   t_kernel_rfl
 
-/-- Full `48`-fn SysV x86-64 `LinkedCert` for `brepVKernelPolyMod`. -/
+/-- Full `54`-fn SysV x86-64 `LinkedCert` for `brepVKernelPolyMod`. -/
 @[expose] public noncomputable def brepVKernelPolyX64Cert :
     LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
       brepVKernelPolyMod [] [] 0 4096 :=

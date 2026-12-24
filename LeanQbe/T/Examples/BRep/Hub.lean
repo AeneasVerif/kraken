@@ -253,8 +253,11 @@ public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyMatWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyMath
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyPbtFinWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyPbtWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyRadialHelpers
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyRadialWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyStepFinWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyStepWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyU128Wp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyWfWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyXformWp

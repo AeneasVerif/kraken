@@ -1135,11 +1135,33 @@ private theorem pf_wp_dec4_ign {Γ : Env} {rs : List Ty} {Q : Cont rs} {X : XPos
   have ⟨vx, vy, vz, vw, hmCW⟩ := pf_cand_merge_work hmW'
   exact hk vx vy vz vw mW (by fperm hmCW)
 
+private theorem pf_buf4_unpack {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (VkPolyWordsBuf p 4 ⋆ R) m) :
+    ∃ w0 w1 w2 w3 : BitVec 64, (array64 p [w0, w1, w2, w3] ⋆ R) m := by
+  obtain ⟨mC, mR, hu, hd, ⟨ws, hL, hA⟩, hR⟩ := sep_iff.mp hm
+  rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | _⟩⟩⟩⟩ <;> simp at hL
+  exact ⟨w0, w1, w2, w3, sep_iff.mpr ⟨mC, mR, hu, hd, hA, hR⟩⟩
+
+private theorem pf_num4_ro {base idx : BitVec 64} {n : Nat} {m : Mem 64} (hIdx : idx.toNat < n)
+    (hLds : ∀ i, i < 16 * n →
+      ∃ w : BitVec 64, loadVal m i64 (base + BitVec.ofNat 64 (8 * i)) = some w) :
+    ∃ nums : Fin 4 → PbtNumModel, VkPolyPbtNum4ModelRoAt (base + idx * 128) nums m := by
+  rcases pf_pbt_num4_ro hIdx hLds with ⟨n0, n1, n2, n3, h0, h1, h2, h3⟩
+  let nums : Fin 4 → PbtNumModel
+    | ⟨0, _⟩ => n0 | ⟨1, _⟩ => n1 | ⟨2, _⟩ => n2 | ⟨3, _⟩ => n3
+  refine ⟨nums, fun j => ?_⟩
+  rcases j with ⟨_ | _ | _ | _ | _, hj⟩
+  · simpa [nums] using h0
+  · simpa [nums] using h1
+  · simpa [nums] using h2
+  · simpa [nums] using h3
+  · omega
+
 private theorem pf_wp_p2s_tail {Γ : Env} {Q : Cont [i64]} {X : XPost} {mStat mlP : Mem 64}
     {workPtr outBufsPtr outHdrPtr fvPtr auxPtr vPtr sPtr fPtr lPtr hPtr nh : BitVec 64}
     {nPolys fvCap auxCap nv : Nat} {caps : VkPolyCaps}
     {midWs hWs1 vWs1 fvWsP sWsP fWsP lWsP heWsP : List (BitVec 64)} {R : Mem 64 → Prop}
-    (hPair : Γ.Has "brep_vk_pair_twins" brepVkPairTwinsSpec)
+    (hPairRad : Γ.Has "brep_vk_pair_twins_radial" brepVkPairTwinsRadialSpec)
     (hWf : Γ.Has "brep_vk_check_shell_wf" brepVkCheckShellWfSpec)
     (hNpGe1 : 1 ≤ nPolys) (hNp56 : nPolys < 2 ^ 56) (hFv56 : fvCap < 2 ^ 56)
     (hAux56 : auxCap < 2 ^ 56) (hMidL : midWs.length = 8)
@@ -1150,7 +1172,6 @@ private theorem pf_wp_p2s_tail {Γ : Env} {Q : Cont [i64]} {X : XPost} {mStat ml
     (hLLP : lWsP.length = 4 * caps.lCap) (hHeLP : heWsP.length = 6 * caps.heCap)
     (hNvCap : nv ≤ caps.vCap) (hNpLeS : nPolys ≤ caps.sCap) (hNpLeF : nPolys ≤ caps.fCap)
     (hNpLeL : nPolys ≤ caps.lCap) (hnhLe : nh.toNat ≤ caps.heCap)
-    (lhP : loadVal mStat i64 (outBufsPtr + 64#64) = some hPtr)
     (hStat : (array64 workPtr [fvPtr, BitVec.ofNat 64 fvCap, auxPtr, BitVec.ofNat 64 auxCap] ⋆
       array64 (workPtr + 32#64) midWs ⋆
       array64 outBufsPtr
@@ -1166,12 +1187,11 @@ private theorem pf_wp_p2s_tail {Γ : Env} {Q : Cont [i64]} {X : XPost} {mStat ml
         VkPolyShellOutAt outBufsPtr outHdrPtr caps sh' ⋆ R) m' →
       (nPolys = 0 → rc = 3#64) → (rc = 1#64 → VkPolyShellWf sh') → Q (rc, ()) m') :
     wp Γ Q X
-      (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var outBufsPtr, Arg.imm 64#64, ())) fun p0 =>
-      Expr.load i64 (Arg.var p0.fst) fun hp =>
-      Expr.call (as := [i64, i64]) (bs := [i64]) "brep_vk_pair_twins"
-        (Arg.var hp, Arg.var nh, ()) fun rP =>
+      (Expr.call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) "brep_vk_pair_twins_radial"
+        (Arg.var outBufsPtr, Arg.var workPtr, Arg.var (BitVec.ofNat 64 nv),
+         Arg.var (BitVec.ofNat 64 nPolys), Arg.var nh, ()) fun rP =>
       Expr.let_ (Op.mk (OpCode.cmp CmpOp.ne i64) (Arg.var rP.fst, Arg.imm 1#64, ())) fun cP =>
-      Expr.jnz (Arg.var cP.fst) (Expr.ret (Arg.imm 3#64, ())) (
+      Expr.jnz (Arg.var cP.fst) (Expr.ret (Arg.var rP.fst, ())) (
       Expr.store (t := i64) (Arg.var (BitVec.ofNat 64 nv)) (Arg.var outHdrPtr) (
       Expr.let_ (Op.mk (OpCode.add i64) (Arg.var outHdrPtr, Arg.imm 8#64, ())) fun a1 =>
       Expr.store (t := i64) (Arg.var (BitVec.ofNat 64 nPolys)) (Arg.var a1.fst) (
@@ -1190,73 +1210,134 @@ private theorem pf_wp_p2s_tail {Γ : Env} {Q : Cont [i64]} {X : XPost} {mStat ml
       Expr.call (as := [i64, i64]) (bs := [i64]) "brep_vk_check_shell_wf"
         (Arg.var outHdrPtr, Arg.var outBufsPtr, ()) fun rW =>
       Expr.ret (Arg.var rW.fst, ()))))))))))) mlP := by
-  let rPair := VkPolyWordsBuf (workPtr + 96#64) 4 ⋆ array64 fvPtr fvWsP ⋆
-    VkPolyWordsBuf auxPtr auxCap ⋆ array64 sPtr sWsP ⋆ array64 fPtr fWsP ⋆
-    array64 lPtr lWsP ⋆ Eq mStat
-  have hmPair0 := pf_pair_split (n := 6 * nh.toNat)
-    (by fperm hmP : (array64 hPtr heWsP ⋆ rPair) mlP)
-  apply pf_add_vi; dsimp only; apply vkPoly_wp_load64 (vkPoly_load_eq hmP lhP)
-  apply wp_call_of_spec; apply hPair; dsimp only [vals, Arg.val]
-  refine ⟨heWsP.take (6 * nh.toNat),
-    array64 (hPtr + BitVec.ofNat 64 (8 * (heWsP.take (6 * nh.toNat)).length))
-      (heWsP.drop (6 * nh.toNat)) ⋆ rPair,
-    by simp [hHeLP]; omega, by omega, hmPair0, fun rcP wsP mP _ hWsPL hmPair _ => ?_⟩
-  have hmP' : (VkPolyWordsBuf (workPtr + 96#64) 4 ⋆ array64 fvPtr fvWsP ⋆
-      VkPolyWordsBuf auxPtr auxCap ⋆ array64 sPtr sWsP ⋆ array64 fPtr fWsP ⋆
-      array64 lPtr lWsP ⋆ array64 hPtr (wsP ++ heWsP.drop (6 * nh.toNat)) ⋆ Eq mStat) mP := by
-    have := pf_pair_merge (by omega) hWsPL hmPair; fperm this
-  have hHeLP' : (wsP ++ heWsP.drop (6 * nh.toNat)).length = 6 * caps.heCap := by
-    simp [hWsPL, hHeLP]; omega
-  apply pf_wp_cmp_jnz
-  · intro _
-    have hA := vkPoly_sep_eq_weaken hStat (by fperm hmP' :
-      ((VkPolyWordsBuf (workPtr + 96#64) 4 ⋆ array64 fvPtr fvWsP ⋆ VkPolyWordsBuf auxPtr auxCap ⋆
-        array64 sPtr sWsP ⋆ array64 fPtr fWsP ⋆ array64 lPtr lWsP ⋆
-        array64 hPtr (wsP ++ heWsP.drop (6 * nh.toNat))) ⋆ Eq mStat) mP)
-    exact hQ 3#64 _ mP (Or.inr (Or.inl rfl))
-      (pf_pack_shell hFv56 hAux56 hMidL hVC hSC hFC hLC hHC hFvLP hhL1 hvL1 hSLP hFLP hLLP hHeLP'
-        (by fperm hA)) (fun h0 => by omega) (fun h1 => by cases h1)
-  intro _
-  have hmHdr0 : (array64 outHdrPtr hWs1 ⋆
+  let rRad := (VkPolyWordsBuf (workPtr + 96#64) 4 ⋆ array64 fvPtr fvWsP ⋆
+    array64 sPtr sWsP ⋆ array64 fPtr fWsP ⋆ array64 lPtr lWsP) ⋆ Eq mStat
+  have hStatW : (array64 workPtr [fvPtr, BitVec.ofNat 64 fvCap, auxPtr, BitVec.ofNat 64 auxCap] ⋆
+      (array64 (workPtr + 32#64) midWs ⋆ array64 outBufsPtr
+        [ vPtr, BitVec.ofNat 64 caps.vCap, sPtr, BitVec.ofNat 64 caps.sCap
+        , fPtr, BitVec.ofNat 64 caps.fCap, lPtr, BitVec.ofNat 64 caps.lCap
+        , hPtr, BitVec.ofNat 64 caps.heCap ] ⋆
+       array64 outHdrPtr hWs1 ⋆ array64 vPtr vWs1 ⋆ R)) mStat := by fperm hStat
+  have hStatOb : (array64 outBufsPtr
+        [ vPtr, BitVec.ofNat 64 caps.vCap, sPtr, BitVec.ofNat 64 caps.sCap
+        , fPtr, BitVec.ofNat 64 caps.fCap, lPtr, BitVec.ofNat 64 caps.lCap
+        , hPtr, BitVec.ofNat 64 caps.heCap ] ⋆
       (array64 workPtr [fvPtr, BitVec.ofNat 64 fvCap, auxPtr, BitVec.ofNat 64 auxCap] ⋆
-       array64 (workPtr + 32#64) midWs ⋆ VkPolyWordsBuf (workPtr + 96#64) 4 ⋆
-       array64 fvPtr fvWsP ⋆ VkPolyWordsBuf auxPtr auxCap ⋆
-       array64 outBufsPtr
-         [ vPtr, BitVec.ofNat 64 caps.vCap, sPtr, BitVec.ofNat 64 caps.sCap
-         , fPtr, BitVec.ofNat 64 caps.fCap, lPtr, BitVec.ofNat 64 caps.lCap
-         , hPtr, BitVec.ofNat 64 caps.heCap ] ⋆
-       array64 vPtr vWs1 ⋆ array64 sPtr sWsP ⋆ array64 fPtr fWsP ⋆ array64 lPtr lWsP ⋆
-       array64 hPtr (wsP ++ heWsP.drop (6 * nh.toNat)) ⋆ R)) mP := by
-    have h := vkPoly_sep_eq_weaken hStat (by fperm hmP' :
-      ((VkPolyWordsBuf (workPtr + 96#64) 4 ⋆ array64 fvPtr fvWsP ⋆ VkPolyWordsBuf auxPtr auxCap ⋆
-        array64 sPtr sWsP ⋆ array64 fPtr fWsP ⋆ array64 lPtr lWsP ⋆
-        array64 hPtr (wsP ++ heWsP.drop (6 * nh.toNat))) ⋆ Eq mStat) mP)
-    fperm h
-  have ⟨hH0, hH1, hH2, hH3, hH4, hH5, hH6, hH7, hmFinPack, hShRoFin⟩ :=
-    pf_hdr_write8 (npBv := BitVec.ofNat 64 nPolys) (nhBv := nh) (nv := nv)
-      hFv56 hAux56 hMidL hVC hSC hFC hLC hHC hFvLP hhL1 hvL1 hSLP hFLP hLLP hHeLP'
-      hNvCap (by rw [vkPoly_bv64_ofNat_toNat (by omega)]; exact hNpLeS)
-      (by rw [vkPoly_bv64_ofNat_toNat (by omega)]; exact hNpLeF)
-      (by rw [vkPoly_bv64_ofNat_toNat (by omega)]; exact hNpLeL) hnhLe hmHdr0
-  apply vkPoly_wp_store64 hH0; apply pf_add_vi; dsimp only; apply vkPoly_wp_store64 hH1
-  apply pf_add_vi; dsimp only; apply vkPoly_wp_store64 hH2; apply pf_add_vi; dsimp only
-  apply vkPoly_wp_store64 hH3; apply pf_add_vi; dsimp only; apply vkPoly_wp_store64 hH4
-  apply pf_add_vi; dsimp only; apply vkPoly_wp_store64 hH5; apply pf_add_vi; dsimp only
-  apply vkPoly_wp_store64 hH6; apply pf_add_vi; dsimp only; apply vkPoly_wp_store64 hH7
-  apply wp_call_of_spec; apply hWf; dsimp only [vals, Arg.val]
-  refine ⟨_, caps, hShRoFin, fun rcW hRcW hWfIff => ?_⟩
-  exact hQ rcW _ _ (by rcases hRcW with rfl | rfl; · exact Or.inl rfl
-                       exact Or.inr (Or.inr (Or.inr rfl)))
-    hmFinPack (fun h0 => by omega) (fun h1 => (hWfIff.mp h1).1)
+       array64 (workPtr + 32#64) midWs ⋆ array64 outHdrPtr hWs1 ⋆
+         array64 vPtr vWs1 ⋆ R)) mStat := by
+    fperm hStat
+  have hStatV : (array64 vPtr vWs1 ⋆
+      (array64 workPtr [fvPtr, BitVec.ofNat 64 fvCap, auxPtr, BitVec.ofNat 64 auxCap] ⋆
+       array64 (workPtr + 32#64) midWs ⋆ array64 outBufsPtr
+        [ vPtr, BitVec.ofNat 64 caps.vCap, sPtr, BitVec.ofNat 64 caps.sCap
+        , fPtr, BitVec.ofNat 64 caps.fCap, lPtr, BitVec.ofNat 64 caps.lCap
+        , hPtr, BitVec.ofNat 64 caps.heCap ] ⋆ array64 outHdrPtr hWs1 ⋆ R)) mStat := by
+    fperm hStat
+  apply wp_call_of_spec; apply hPairRad; dsimp only [vals, Arg.val]
+  refine ⟨vPtr, sPtr, fPtr, lPtr, hPtr, auxPtr, vWs1, sWsP, fWsP, lWsP, heWsP, auxCap, caps.heCap,
+    rRad, by rw [vkPoly_bv64_ofNat_toNat (by omega)]; omega,
+    by rw [vkPoly_bv64_ofNat_toNat (by omega)]; omega, hnhLe, hHC, hAux56, hHeLP,
+    by fperm hmP, fun mR hmR => ?_, fun rcP heWsP' mP hRcP hHeLP' _ hmPair _ _ => ?_⟩
+  · have hmS : (array64 sPtr sWsP ⋆ (VkPolyWordsBuf (workPtr + 96#64) 4 ⋆ array64 fvPtr fvWsP ⋆
+        array64 fPtr fWsP ⋆ array64 lPtr lWsP ⋆ Eq mStat)) mR := by fperm hmR
+    have hmF : (array64 fPtr fWsP ⋆ (VkPolyWordsBuf (workPtr + 96#64) 4 ⋆ array64 fvPtr fvWsP ⋆
+        array64 sPtr sWsP ⋆ array64 lPtr lWsP ⋆ Eq mStat)) mR := by fperm hmR
+    have hmL : (array64 lPtr lWsP ⋆ (VkPolyWordsBuf (workPtr + 96#64) 4 ⋆ array64 fvPtr fvWsP ⋆
+        array64 sPtr sWsP ⋆ array64 fPtr fWsP ⋆ Eq mStat)) mR := by fperm hmR
+    refine ⟨vkPoly_load_eq hmR (vkPoly_load_arr_idx 2 (by simp) hStatW),
+      vkPoly_load_eq hmR (vkPoly_load_arr_idx 3 (by simp) hStatW),
+      vkPoly_load_eq hmR (vkPoly_load_arr_base (by simp) hStatOb),
+      vkPoly_load_eq hmR (vkPoly_load_arr_idx 2 (by simp) hStatOb),
+      vkPoly_load_eq hmR (vkPoly_load_arr_idx 4 (by simp) hStatOb),
+      vkPoly_load_eq hmR (vkPoly_load_arr_idx 6 (by simp) hStatOb),
+      vkPoly_load_eq hmR (vkPoly_load_arr_idx 8 (by simp) hStatOb),
+      by rw [vkPoly_bv64_ofNat_toNat (by omega)]; omega,
+      by rw [vkPoly_bv64_ofNat_toNat (by omega)]; omega,
+      by rw [vkPoly_bv64_ofNat_toNat (by omega)]; omega,
+      by rw [vkPoly_bv64_ofNat_toNat (by omega)]; omega,
+      fun i hi => by
+        rw [vkPoly_bv64_ofNat_toNat (by omega)] at hi
+        exact vkPoly_load_eq hmR (pf_load_arr i (by omega) hStatV),
+      fun i hi => by
+        rw [vkPoly_bv64_ofNat_toNat (by omega)] at hi; exact pf_load_arr i (by omega) hmS,
+      fun i hi => by
+        rw [vkPoly_bv64_ofNat_toNat (by omega)] at hi; exact pf_load_arr i (by omega) hmF,
+      fun i hi => by
+        rw [vkPoly_bv64_ofNat_toNat (by omega)] at hi; exact pf_load_arr i (by omega) hmL⟩
+  · have hmP' : (VkPolyWordsBuf (workPtr + 96#64) 4 ⋆ array64 fvPtr fvWsP ⋆
+        VkPolyWordsBuf auxPtr auxCap ⋆ array64 sPtr sWsP ⋆ array64 fPtr fWsP ⋆
+        array64 lPtr lWsP ⋆ array64 hPtr heWsP' ⋆ Eq mStat) mP := by fperm hmPair
+    apply pf_wp_cmp_jnz
+    · intro hcNe1
+      have hA := vkPoly_sep_eq_weaken hStat (by fperm hmP' :
+        ((VkPolyWordsBuf (workPtr + 96#64) 4 ⋆ array64 fvPtr fvWsP ⋆ VkPolyWordsBuf auxPtr auxCap ⋆
+          array64 sPtr sWsP ⋆ array64 fPtr fWsP ⋆ array64 lPtr lWsP ⋆
+          array64 hPtr heWsP') ⋆ Eq mStat) mP)
+      exact hQ rcP _ mP
+        (by rcases hRcP with rfl | rfl | rfl
+            · exact Or.inl rfl
+            · exact Or.inr (Or.inl rfl)
+            · exact Or.inr (Or.inr (Or.inl rfl)))
+        (pf_pack_shell hFv56 hAux56 hMidL hVC hSC hFC hLC hHC hFvLP hhL1 hvL1 hSLP hFLP hLLP hHeLP'
+          (by fperm hA)) (fun h0 => by omega) (fun h1 => absurd h1 (vkPoly_ne_true hcNe1))
+    intro _
+    have hmHdr0 : (array64 outHdrPtr hWs1 ⋆
+        (array64 workPtr [fvPtr, BitVec.ofNat 64 fvCap, auxPtr, BitVec.ofNat 64 auxCap] ⋆
+         array64 (workPtr + 32#64) midWs ⋆ VkPolyWordsBuf (workPtr + 96#64) 4 ⋆
+         array64 fvPtr fvWsP ⋆ VkPolyWordsBuf auxPtr auxCap ⋆
+         array64 outBufsPtr
+           [ vPtr, BitVec.ofNat 64 caps.vCap, sPtr, BitVec.ofNat 64 caps.sCap
+           , fPtr, BitVec.ofNat 64 caps.fCap, lPtr, BitVec.ofNat 64 caps.lCap
+           , hPtr, BitVec.ofNat 64 caps.heCap ] ⋆
+         array64 vPtr vWs1 ⋆ array64 sPtr sWsP ⋆ array64 fPtr fWsP ⋆ array64 lPtr lWsP ⋆
+         array64 hPtr heWsP' ⋆ R)) mP := by
+      have h := vkPoly_sep_eq_weaken hStat (by fperm hmP' :
+        ((VkPolyWordsBuf (workPtr + 96#64) 4 ⋆ array64 fvPtr fvWsP ⋆ VkPolyWordsBuf auxPtr auxCap ⋆
+          array64 sPtr sWsP ⋆ array64 fPtr fWsP ⋆ array64 lPtr lWsP ⋆
+          array64 hPtr heWsP') ⋆ Eq mStat) mP)
+      fperm h
+    have ⟨hH0, hH1, hH2, hH3, hH4, hH5, hH6, hH7, hmFinPack, hShRoFin⟩ :=
+      pf_hdr_write8 (npBv := BitVec.ofNat 64 nPolys) (nhBv := nh) (nv := nv)
+        hFv56 hAux56 hMidL hVC hSC hFC hLC hHC hFvLP hhL1 hvL1 hSLP hFLP hLLP hHeLP'
+        hNvCap (by rw [vkPoly_bv64_ofNat_toNat (by omega)]; exact hNpLeS)
+        (by rw [vkPoly_bv64_ofNat_toNat (by omega)]; exact hNpLeF)
+        (by rw [vkPoly_bv64_ofNat_toNat (by omega)]; exact hNpLeL) hnhLe hmHdr0
+    apply vkPoly_wp_store64 hH0; apply pf_add_vi; dsimp only; apply vkPoly_wp_store64 hH1
+    apply pf_add_vi; dsimp only; apply vkPoly_wp_store64 hH2; apply pf_add_vi; dsimp only
+    apply vkPoly_wp_store64 hH3; apply pf_add_vi; dsimp only; apply vkPoly_wp_store64 hH4
+    apply pf_add_vi; dsimp only; apply vkPoly_wp_store64 hH5; apply pf_add_vi; dsimp only
+    apply vkPoly_wp_store64 hH6; apply pf_add_vi; dsimp only; apply vkPoly_wp_store64 hH7
+    apply wp_call_of_spec; apply hWf; dsimp only [vals, Arg.val]
+    refine ⟨_, caps, hShRoFin, fun rcW hRcW hWfIff => ?_⟩
+    exact hQ rcW _ _ (by rcases hRcW with rfl | rfl; · exact Or.inl rfl
+                         exact Or.inr (Or.inr (Or.inr rfl)))
+      hmFinPack (fun h0 => by omega) (fun h1 => (hWfIff.mp h1).1)
 
-/-! ## 3. `48`: `brep_vk_pbt_polys_to_shell_wp` -/
+private theorem pf_hom4_ro_lift {limPtr pvPtr : BitVec 64} {limbs : List Nat}
+    {nums : Fin 4 → PbtNumModel} {P : Mem 64 → Prop} {mStat : Mem 64}
+    (hLim : VkPolyU64RoArrayAt limPtr limbs mStat) (hN : VkPolyPbtNum4ModelRoAt pvPtr nums mStat) :
+    ∀ mR, (P ⋆ Eq mStat) mR →
+      VkPolyU64RoArrayAt limPtr limbs mR ∧ VkPolyPbtNum4ModelRoAt pvPtr nums mR := fun _ hmR =>
+  ⟨⟨hLim.1, fun i hi => let ⟨hb, hl⟩ := hLim.2 i hi; ⟨hb, vkPoly_load_eq hmR hl⟩⟩,
+   fun j => let ⟨u0, u1, u2, u3, l0, l1, l2, l3⟩ := hN j
+     ⟨u0, u1, u2, u3, vkPoly_load_eq hmR l0, vkPoly_load_eq hmR l1,
+      vkPoly_load_eq hmR l2, vkPoly_load_eq hmR l3⟩⟩
+
+private theorem pf_hom4_err_rc {rc : BitVec 64} (hRc : rc = 1#64 ∨ rc = 5#64 ∨ rc = 6#64)
+    (hNe : liftCmp (fun {_} => CmpOp.ne.evalBits) CmpOp.ne.evalBool i64 rc 1 = true) :
+    rc = 3#64 ∨ rc = 5#64 ∨ rc = 6#64 := by
+  rcases hRc with rfl | rfl | rfl
+  · exact absurd rfl (vkPoly_ne_true hNe)
+  · exact Or.inr (Or.inl rfl)
+  · exact Or.inr (Or.inr rfl)
+
+/-! ## 3. `54`: `brep_vk_pbt_polys_to_shell_wp` -/
 
 public theorem brep_vk_pbt_polys_to_shell_wp (Γ : Env)
-    (hGcd : Γ.Has "brep_vk_gcd_u64" brepVkGcdU64Spec)
     (hEq : Γ.Has "brep_vk_hom_pt_eq" brepVkHomPtEqSpec)
-    (hPair : Γ.Has "brep_vk_pair_twins" brepVkPairTwinsSpec)
+    (hPairRad : Γ.Has "brep_vk_pair_twins_radial" brepVkPairTwinsRadialSpec)
     (hWf : Γ.Has "brep_vk_check_shell_wf" brepVkCheckShellWfSpec)
-    (hDec : Γ.Has "brep_vk_decode_pbt_num" brepVkDecodePbtNumSpec)
+    (hDec4 : Γ.Has "brep_vk_decode_pbt_hom4" brepVkDecodePbtHom4Spec)
     (hColl : Γ.Has "brep_vk_pbt_collect_verts" brepVkPbtCollectVertsSpec)
     (hSplit : Γ.Has "brep_vk_pbt_split_edge" brepVkPbtSplitEdgeSpec) :
     ∀ xs m Q X, brepVkPbtPolysToShellSpec xs m Q X →
@@ -1350,84 +1431,90 @@ public theorem brep_vk_pbt_polys_to_shell_wp (Γ : Env)
     intro hcPidLt
     have hPidLt : pidBv.toNat < pNpl := by
       have := vkPoly_uge_false hcPidLt; rw [vkPoly_bv64_ofNat_toNat (by omega)] at this; omega
-    rcases pf_pbt_num4_ro hPidLt hPlLds with ⟨numA, numB, numC, numD, hNumA, hNumB, hNumC, hNumD⟩
+    have ⟨plNums, hPl4Ro⟩ := pf_num4_ro hPidLt hPlLds
     let rPl := array64 fvPtr fvWsP ⋆ VkPolyWordsBuf auxPtr auxCap ⋆ array64 sPtr sWsP ⋆
       array64 fPtr fWsP ⋆ array64 lPtr lWsP ⋆ array64 hPtr heWsP
     apply pf_add_vi; apply vkPoly_wp_load64 (vkPoly_load_eq hmP lPlP)
     apply pf_mul_vi; apply pf_add_vv
-    apply pf_wp_dec4_chk hDec (by rw [hLimLen, vkPoly_bv64_ofNat_toNat (by omega)])
-      hLimRo hNumA hNumB hNumC hNumD (by fperm hmP :
-        (VkPolyWordsBuf (workPtr + 96#64) 4 ⋆ (rPl ⋆ Eq mStat)) mlP)
-      (fun mE hmE => hPackErr 6#64 fvWsP sWsP fWsP lWsP heWsP mE (Or.inr (Or.inr rfl))
-        hFvLP hSLP hFLP hLLP hHeLP (by fperm hmE))
-    intro ca cb cc cd mD hmCand
-    apply pf_add_vi; apply vkPoly_wp_load64 (pf_cand_load_off 0 (by decide) hmCand)
-    apply pf_add_vi; apply vkPoly_wp_load64 (pf_cand_load_off 1 (by decide) hmCand)
-    apply pf_add_vi; apply vkPoly_wp_load64 (pf_cand_load_off 2 (by decide) hmCand)
-    apply pf_add_vi; apply vkPoly_wp_load64 (pf_cand_load_off 3 (by decide) hmCand)
-    -- Flip, abs, GCD-reduce plane
-    intro Jfl ⟨hJfl, _⟩
-    suffices hFl : ∀ pa pb pc pd : BitVec 64, Jfl.1 (pa, pb, pc, pd, ()) mD by
-      apply pf_add_vi; apply vkPoly_wp_load64 (vkPoly_load_eq2 hmCand lPoP)
+    intro Jpm ⟨hJpm, _⟩
+    suffices hPm : ∀ pm : BitVec 64, Jpm.1 (pm, ()) mlP by
+      apply pf_add_vi; apply vkPoly_wp_load64 (vkPoly_load_eq hmP lPoP)
       apply pf_mul_vi; apply pf_add_vv; apply pf_add_vi
-      apply vkPoly_wp_load64 (vkPoly_load_eq2 hmCand (by rw [hPoOff 5 40 rfl]; exact lflp))
-      apply pf_wp_cmp_jnz
-      · intro _; apply pf_sub_iv; apply pf_sub_iv; apply pf_sub_iv; apply pf_sub_iv; exact hFl ..
-      · intro _; exact hFl ..
-    intro pa pb pc pd; apply hJfl; clear hJfl
-    intro Jaa ⟨hJaa, _⟩; suffices h : ∀ x, Jaa.1 (x, ()) mD from ⟨fun _ => h _, fun _ => h _⟩
-    intro aa; apply hJaa; clear hJaa
-    intro Jab ⟨hJab, _⟩; suffices h : ∀ x, Jab.1 (x, ()) mD from ⟨fun _ => h _, fun _ => h _⟩
-    intro ab; apply hJab; clear hJab
-    intro Jac ⟨hJac, _⟩; suffices h : ∀ x, Jac.1 (x, ()) mD from ⟨fun _ => h _, fun _ => h _⟩
-    intro ac; apply hJac; clear hJac
-    intro Jad ⟨hJad, _⟩; suffices h : ∀ x, Jad.1 (x, ()) mD from ⟨fun _ => h _, fun _ => h _⟩
-    intro ad; apply hJad; clear hJad
-    apply pf_wp_call_gcd hGcd; apply pf_wp_call_gcd hGcd; apply pf_wp_call_gcd hGcd
-    intro Jg ⟨hJg, _⟩
-    suffices hGg : ∀ a1 b1 c1 d1 : BitVec 64, Jg.1 (a1, b1, c1, d1, ()) mD by
-      apply pf_wp_cmp_jnz
-      · intro hcG1; have hgNe0 := pf_gcd_gt1_ne0 hcG1
-        apply pf_udiv_vv hgNe0; apply pf_udiv_vv hgNe0; apply pf_udiv_vv hgNe0
-        apply pf_udiv_vv hgNe0; exact hGg ..
-      · intro _; exact hGg ..
-    intro a1 b1 c1 d1; apply hJg; clear hJg
-    -- Store `out_bufs->surfs[p]` (8 fields)
-    let rSurf := (VkPolyWordsBuf (workPtr + 96#64) 4 ⋆ array64 fvPtr fvWsP ⋆
+      apply vkPoly_wp_load64 (vkPoly_load_eq hmP (by rw [hPoOff 5 40 rfl]; exact lflp))
+      exact ⟨fun _ => hPm 2#64, fun _ => hPm 1#64⟩
+    intro pm; apply hJpm; clear hJpm; dsimp only
+    apply pf_add_vi; dsimp only
+    apply wp_call_of_spec; apply hDec4; dsimp only [vals, Arg.val]
+    refine ⟨limbs, plNums, rPl ⋆ Eq mStat, by rw [hLimLen, vkPoly_bv64_ofNat_toNat (by omega)],
+      by fperm hmP, pf_hom4_ro_lift hLimRo hPl4Ro, fun rcPl mD hRcPl hmDBuf _ _ => ?_⟩
+    apply pf_wp_cmp_jnz
+    · intro hcNe1; exact hPackErr rcPl fvWsP sWsP fWsP lWsP heWsP mD (pf_hom4_err_rc hRcPl hcNe1)
+        hFvLP hSLP hFLP hLLP hHeLP (by fperm hmDBuf)
+    intro _
+    have ⟨spa, spb, spc, spd, hmCand⟩ := pf_buf4_unpack hmDBuf
+    let rSurf := (array64 (workPtr + 96#64) [spa, spb, spc, spd] ⋆ array64 fvPtr fvWsP ⋆
       VkPolyWordsBuf auxPtr auxCap ⋆ array64 fPtr fWsP ⋆ array64 lPtr lWsP ⋆
       array64 hPtr heWsP) ⋆ Eq mStat
-    have hmS0 : (array64 sPtr sWsP ⋆ rSurf) mD := by have h := pf_cand_to_buf hmCand; fperm h
+    have hmS0 : (array64 sPtr sWsP ⋆ rSurf) mD := by fperm hmCand
+    have hLdCand : ∀ {ws m0}, (array64 sPtr ws ⋆ rSurf) m0 →
+        loadVal m0 i64 (workPtr + 96#64) = some spa ∧
+        loadVal m0 i64 (workPtr + 104#64) = some spb ∧
+        loadVal m0 i64 (workPtr + 112#64) = some spc ∧
+        loadVal m0 i64 (workPtr + 120#64) = some spd :=
+      fun {ws m0} h0 => by
+        have hC : (array64 (workPtr + 96#64) [spa, spb, spc, spd] ⋆
+            (array64 sPtr ws ⋆ array64 fvPtr fvWsP ⋆ VkPolyWordsBuf auxPtr auxCap ⋆
+             array64 fPtr fWsP ⋆ array64 lPtr lWsP ⋆ array64 hPtr heWsP ⋆ Eq mStat)) m0 := by
+          fperm h0
+        exact ⟨pf_cand_load_off 0 (by decide) hC, pf_cand_load_off 1 (by decide) hC,
+          pf_cand_load_off 2 (by decide) hC, pf_cand_load_off 3 (by decide) hC⟩
     rcases vkPoly_st0 p 8 0#64 (by decide) (by omega) hmS0 with ⟨hs0, hmS1⟩
-    apply pf_add_vi; apply vkPoly_wp_load64 (vkPoly_load_eq2 hmS0 lsP)
-    apply pf_mul_vi; apply pf_add_vv; apply vkPoly_wp_store64 hs0
-    intro Jsa ⟨hJsa, _⟩; suffices h : ∀ x, Jsa.1 (x, ()) _ from ⟨fun _ => h _, fun _ => h _⟩
-    intro spa; apply hJsa; clear hJsa
+    apply pf_add_vi; apply vkPoly_wp_load64 (vkPoly_load_eq2 hmS0 lsP); apply pf_mul_vi
+    apply pf_add_vv; apply vkPoly_wp_store64 hs0
     rcases vkPoly_stOff p 8 1 spa (by decide) (by simp [hSLP]; omega) hmS1 with ⟨hs1, hmS2⟩
-    apply pf_add_vi; apply vkPoly_wp_load64 (vkPoly_load_eq2 hmS1 lsP)
-    apply pf_mul_vi; apply pf_add_vv; apply pf_add_vi; apply vkPoly_wp_store64 hs1
-    intro Jsb ⟨hJsb, _⟩; suffices h : ∀ x, Jsb.1 (x, ()) _ from ⟨fun _ => h _, fun _ => h _⟩
-    intro spb; apply hJsb; clear hJsb
+    apply pf_add_vi; apply vkPoly_wp_load64 (vkPoly_load_eq2 hmS1 lsP); apply pf_mul_vi
+    apply pf_add_vv; apply pf_add_vi; apply vkPoly_wp_load64 (hLdCand hmS1).1
+    apply pf_add_vi; apply vkPoly_wp_store64 hs1
     rcases vkPoly_stOff p 8 2 spb (by decide) (by simp [hSLP]; omega) hmS2 with ⟨hs2, hmS3⟩
-    apply pf_add_vi; apply vkPoly_wp_load64 (vkPoly_load_eq2 hmS2 lsP)
-    apply pf_mul_vi; apply pf_add_vv; apply pf_add_vi; apply vkPoly_wp_store64 hs2
-    intro Jsc ⟨hJsc, _⟩; suffices h : ∀ x, Jsc.1 (x, ()) _ from ⟨fun _ => h _, fun _ => h _⟩
-    intro spc; apply hJsc; clear hJsc
+    apply pf_add_vi; apply vkPoly_wp_load64 (vkPoly_load_eq2 hmS2 lsP); apply pf_mul_vi
+    apply pf_add_vv; apply pf_add_vi; apply vkPoly_wp_load64 (hLdCand hmS2).2.1
+    apply pf_add_vi; apply vkPoly_wp_store64 hs2
     rcases vkPoly_stOff p 8 3 spc (by decide) (by simp [hSLP]; omega) hmS3 with ⟨hs3, hmS4⟩
-    apply pf_add_vi; apply vkPoly_wp_load64 (vkPoly_load_eq2 hmS3 lsP)
-    apply pf_mul_vi; apply pf_add_vv; apply pf_add_vi; apply vkPoly_wp_store64 hs3
-    intro Jsd ⟨hJsd, _⟩; suffices h : ∀ x, Jsd.1 (x, ()) _ from ⟨fun _ => h _, fun _ => h _⟩
-    intro spd; apply hJsd; clear hJsd
-    apply pf_wp_stSurf_tail4 (p := p) (sCap := caps.sCap) (R := rSurf) (by simp [hSLP]) (by omega)
-      (fun _ _ h0 => vkPoly_load_eq2 h0 lsP) (fun _ _ h0 => vkPoly_load_eq2 h0 lPoP)
-      (fun _ _ h0 => vkPoly_load_eq2 h0 (by rw [hPoOff 4 32#64 rfl]; exact lfid)) hmS4
-    intro mSFin hmS8
+    apply pf_add_vi; apply vkPoly_wp_load64 (vkPoly_load_eq2 hmS3 lsP); apply pf_mul_vi
+    apply pf_add_vv; apply pf_add_vi; apply vkPoly_wp_load64 (hLdCand hmS3).2.2.1
+    apply pf_add_vi; apply vkPoly_wp_store64 hs3
+    rcases vkPoly_stOff p 8 4 spd (by decide) (by simp [hSLP]; omega) hmS4 with ⟨hs4, hmS5⟩
+    apply pf_add_vi; apply vkPoly_wp_load64 (vkPoly_load_eq2 hmS4 lsP); apply pf_mul_vi
+    apply pf_add_vv; apply pf_add_vi; apply vkPoly_wp_load64 (hLdCand hmS4).2.2.2
+    apply pf_add_vi; apply vkPoly_wp_store64 hs4
+    rcases vkPoly_stOff p 8 5 1#64 (by decide) (by simp [hSLP]; omega) hmS5 with ⟨hs5, hmS6⟩
+    apply pf_add_vi; apply vkPoly_wp_load64 (vkPoly_load_eq2 hmS5 lsP); apply pf_mul_vi
+    apply pf_add_vv; apply pf_add_vi; apply vkPoly_wp_store64 hs5
+    rcases vkPoly_stOff p 8 6 0#64 (by decide) (by simp [hSLP]; omega) hmS6 with ⟨hs6, hmS7⟩
+    apply pf_add_vi; apply vkPoly_wp_load64 (vkPoly_load_eq2 hmS6 lsP); apply pf_mul_vi
+    apply pf_add_vv; apply pf_add_vi; apply vkPoly_wp_store64 hs6
+    rcases vkPoly_stOff p 8 7 fidBv (by decide) (by simp [hSLP]; omega) hmS7 with ⟨hs7, hmS8⟩
+    apply pf_add_vi; apply vkPoly_wp_load64 (vkPoly_load_eq2 hmS7 lsP); apply pf_mul_vi
+    apply pf_add_vv; apply pf_add_vi; apply vkPoly_wp_load64 (vkPoly_load_eq2 hmS7 lPoP)
+    apply pf_mul_vi; dsimp only; apply pf_add_vv; dsimp only; apply pf_add_vi; dsimp only
+    apply vkPoly_wp_load64 (vkPoly_load_eq2 hmS7 (by rw [hPoOff 4 32 rfl]; exact lfid))
+    apply pf_add_vi; apply vkPoly_wp_store64 hs7
     let sWsP' := (((((((sWsP.set (8 * p.toNat) 0#64).set (8 * p.toNat + 1) spa).set
       (8 * p.toNat + 2) spb).set (8 * p.toNat + 3) spc).set (8 * p.toNat + 4) spd).set
       (8 * p.toNat + 5) 1#64).set (8 * p.toNat + 6) 0#64).set (8 * p.toNat + 7) fidBv
     have hSL' : sWsP'.length = 8 * caps.sCap := by simp [sWsP', hSLP]
+    let mSFin := storeMem (storeMem (storeMem (storeMem (storeMem (storeMem (storeMem (storeMem mD
+      i64 (sPtr + p * 64) 0#64) i64 (sPtr + p * 64 + 8) spa) i64 (sPtr + p * 64 + 16) spb)
+      i64 (sPtr + p * 64 + 24) spc) i64 (sPtr + p * 64 + 32) spd) i64 (sPtr + p * 64 + 40) 1#64)
+      i64 (sPtr + p * 64 + 48) 0#64) i64 (sPtr + p * 64 + 56) fidBv
     have hmSFin : (VkPolyWordsBuf (workPtr + 96#64) 4 ⋆ array64 fvPtr fvWsP ⋆
         VkPolyWordsBuf auxPtr auxCap ⋆ array64 sPtr sWsP' ⋆ array64 fPtr fWsP ⋆
-        array64 lPtr lWsP ⋆ array64 hPtr heWsP ⋆ Eq mStat) mSFin := by fperm hmS8
+        array64 lPtr lWsP ⋆ array64 hPtr heWsP ⋆ Eq mStat) mSFin := by
+      have h := pf_cand_to_buf (by fperm hmS8 :
+        (array64 (workPtr + 96#64) [spa, spb, spc, spd] ⋆
+          (array64 fvPtr fvWsP ⋆ VkPolyWordsBuf auxPtr auxCap ⋆ array64 sPtr sWsP' ⋆
+           array64 fPtr fWsP ⋆ array64 lPtr lWsP ⋆ array64 hPtr heWsP ⋆ Eq mStat)) mSFin)
+      fperm h
     -- Load `vs`, `vc` and validate bounds
     apply pf_add_vi; dsimp only; apply vkPoly_wp_load64 (vkPoly_load_eq hmSFin lPoP)
     apply pf_mul_vi; dsimp only; apply pf_add_vv; dsimp only; apply pf_add_vi; dsimp only
@@ -1478,15 +1565,21 @@ public theorem brep_vk_pbt_polys_to_shell_wp (Γ : Env)
         · intro _; exact hSk k hkLt
       intro srcK hSrcLt; apply hJsk; clear hJsk; dsimp only
       have hIdxLt : (vsBv + srcK).toNat < pNv := by rw [vkPoly_bv64_add_toNat (by omega)]; omega
-      rcases pf_pbt_num4_ro hIdxLt hPvLds with ⟨numX, numY, numZ, numW, hNumX, hNumY, hNumZ, hNumW⟩
+      have ⟨pvNums, hPv4Ro⟩ := pf_num4_ro hIdxLt hPvLds
       apply pf_add_vi; dsimp only; apply vkPoly_wp_load64 (vkPoly_load_eq hmK lPvP)
       apply pf_add_vv; dsimp only; apply pf_mul_vi; dsimp only; apply pf_add_vv; dsimp only
-      apply pf_wp_dec4_ign hDec (by rw [hLimLen, vkPoly_bv64_ofNat_toNat (by omega)])
-        hLimRo hNumX hNumY hNumZ hNumW (by fperm hmK :
-          (VkPolyWordsBuf (workPtr + 96#64) 4 ⋆ ((array64 fvPtr fvWsK ⋆
-            VkPolyWordsBuf auxPtr auxCap ⋆ array64 sPtr sWsP' ⋆ array64 fPtr fWsP ⋆
-            array64 lPtr lWsP ⋆ array64 hPtr heWsP) ⋆ Eq mStat)) mlK)
-      intro vx vy vz vw mW hmCW
+      apply pf_add_vi; dsimp only
+      apply wp_call_of_spec; apply hDec4; dsimp only [vals, Arg.val]
+      refine ⟨limbs, pvNums,
+        (array64 fvPtr fvWsK ⋆ VkPolyWordsBuf auxPtr auxCap ⋆ array64 sPtr sWsP' ⋆
+        array64 fPtr fWsP ⋆ array64 lPtr lWsP ⋆ array64 hPtr heWsP) ⋆ Eq mStat,
+        by rw [hLimLen, vkPoly_bv64_ofNat_toNat (by omega)], by fperm hmK,
+        pf_hom4_ro_lift hLimRo hPv4Ro, fun rcV mW hRcV hmWBuf _ _ => ?_⟩
+      apply pf_wp_cmp_jnz
+      · intro hcNe1; exact hPackErr rcV fvWsK sWsP' fWsP lWsP heWsP mW
+          (pf_hom4_err_rc hRcV hcNe1) hFvLK hSL' hFLP hLLP hHeLP (by fperm hmWBuf)
+      intro _
+      have ⟨vx, vy, vz, vw, hmCW⟩ := pf_buf4_unpack hmWBuf
       -- Search `vi < n_verts && found_v == n_verts`
       floop_inv (inv := fun (foundV, vi, ()) mlF => mW = mlF ∧ vi.toNat ≤ shV.hdr.nVerts)
         (μ := fun (_, vi, ()) => shV.hdr.nVerts - vi.toNat)
@@ -1678,10 +1771,10 @@ public theorem brep_vk_pbt_polys_to_shell_wp (Γ : Env)
     exact ihP (nh + ll, p + 1, ()) mlH (pf_inc_dec hpLt (by omega))
       ⟨pf_inc_le hpLt (by omega), by rw [hNhAddN]; omega, fvWsK, sWsP', fWsP', lWsP', heWsH,
        hFvLK, hSL', by simp [fWsP', hFLP], by simp [lWsP', hLLP], hHeLH, hmRep⟩
-  -- Main polygon loop finished: pair twins, write 8-word header, check_shell_wf!
+  -- Main polygon loop finished: radial-pair twins, write 8-word header, check_shell_wf!
   intro _
-  exact pf_wp_p2s_tail hPair hWf hNpGe1 hNp56 hFv56 hAux56 hMidL hVC hSC hFC hLC hHC
-    hFvLP hhL1 hvL1 hSLP hFLP hLLP hHeLP hNvCap hNpLeS hNpLeF hNpLeL hnhLe lhP hStat hmP hQ
+  exact pf_wp_p2s_tail hPairRad hWf hNpGe1 hNp56 hFv56 hAux56 hMidL hVC hSC hFC hLC hHC
+    hFvLP hhL1 hvL1 hSLP hFLP hLLP hHeLP hNvCap hNpLeS hNpLeF hNpLeL hnhLe hStat hmP hQ
 
 #assert_std3 brep_vk_pbt_polys_to_shell_wp
 

@@ -16,8 +16,8 @@ meta import LeanQbe.T.Examples.BRep.Src.VKernelPoly
 # Materialized `TFlatFn` Slices for `brepVKernelPolyMod` (`BRepVKernelPoly`)
 
 Arch-free (`0` Amd64/Arm64 imports, `0` `MainHints`/`Spill`/`Live` imports)
-materialization of all `48` functions of `brepVKernelPolyMod` into
-`27` balanced slices (`fnSlice0..fnSlice26`) with
+materialization of all `54` functions of `brepVKernelPolyMod` into
+`31` balanced slices (`fnSlice0..fnSlice30`) with
 per-function kernel `rfl` bridges (`brepVKernelPolyFlatMod_fns_eq`, `brepVKernelPolyFlatMod_eq`).
 -/
 
@@ -75,14 +75,15 @@ run_cmd do
   let (flatConsts, fnConsts) ← liftCoreM <| InlineMeta.emitMatFnDefs pfx tfs false
   if srcArr.size != fnConsts.length then
     throwError "Flat (BRepVKernelPoly): srcArr {srcArr.size} != fnConsts {fnConsts.length}"
-  if srcArr.size != 48 then
-    throwError "Flat (BRepVKernelPoly): expected 48 functions, got {srcArr.size}"
+  if srcArr.size != 54 then
+    throwError "Flat (BRepVKernelPoly): expected 54 functions, got {srcArr.size}"
   let flatArr := flatConsts.toArray
   let fnArr := fnConsts.toArray
   let slices : Array (Nat × Nat) :=
     #[(0, 8), (8, 13), (13, 16), (16, 17), (17, 18), (18, 21), (21, 22), (22, 24), (24, 25),
       (25, 28), (28, 30), (30, 31), (31, 32), (32, 33), (33, 34), (34, 35), (35, 36), (36, 37),
-      (37, 39), (39, 40), (40, 41), (41, 42), (42, 43), (43, 45), (45, 46), (46, 47), (47, 48)]
+      (37, 39), (39, 40), (40, 41), (41, 42), (42, 43), (43, 47), (47, 48), (48, 49), (49, 50),
+      (50, 51), (51, 52), (52, 53), (53, 54)]
   liftCoreM do
     let nilFlatE := mkApp (Lean.mkConst ``List.nil [.zero]) flatTy
     let nilFnE := mkApp (Lean.mkConst ``List.nil [1]) fnTy

@@ -17,9 +17,9 @@
       "unit_open_ns": [
         "LeanQbe.T.Examples.BRep.Proofs"
       ],
-      "fn_count": 48,
-      "est_dirs_x64": 8400,
-      "est_dirs_arm64": 7800,
+      "fn_count": 54,
+      "est_dirs_x64": 9800,
+      "est_dirs_arm64": 9100,
       "max_bound": 4096,
       "chunk_size": 1,
       "max_dirs": 600,
