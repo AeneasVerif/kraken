@@ -312,8 +312,8 @@ file that carries it.
   processor: `translate/check-features.py` (CI) checks the decode text of every class in scope.
   The first that will are those of the acquire and release loads and the atomics (Kraken issue
   #353: `LDAPR` needs FEAT_LRCPC, `LDAPUR` FEAT_LRCPC2, the atomics FEAT_LSE).
-  `features_needed` proves that each feature listed is needed (without it Kraken proves
-  something the spec does not allow), so the list cannot assume too much; it is vacuous while the
+  `features_needed` proves that each feature listed is needed (without it the spec raises
+  an Undefined Instruction exception where Kraken runs on), so the list cannot assume too much; it is vacuous while the
   list is empty.
   A class that needs a feature and has no entry cannot be proved, so the list cannot assume too
   little either.

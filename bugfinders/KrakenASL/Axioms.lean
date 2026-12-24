@@ -15,7 +15,7 @@ The build fails if a headline theorem depends on anything beyond Lean's standard
 (`kraken_matches_asl`, which assembles every per-instruction theorem, and its unfoldings
 `kraken_sound` and `kraken_complete`; `scope_encoded`, `decode_covered`, `decode_unique_of_ne_nop`,
 `witness_ok`, `witness_tbi_ok`, `unpredictable_justified`, `unpredictable_unsound`,
-`features_needed`, `completePre_needed`), the scope
+`features_needed`, `features_needed_unsound`, `completePre_needed`), the scope
 ledger (`scope_total`, `knownGap_not_inScope`), the dead shapes (`deadShape_not_encodable`,
 `encodable_of_not_deadShape`), the coverage witnesses (`witnesses_ok`), the
 register-family theorem (`sctlr_elx_inv`, `ASL_FINDINGS.md`, finding 3), the recursion-limit
@@ -90,6 +90,12 @@ info: 'KrakenASL.features_needed' depends on axioms: [propext, Classical.choice,
 -/
 #guard_msgs in
 #print axioms KrakenASL.features_needed
+
+/--
+info: 'KrakenASL.features_needed_unsound' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms KrakenASL.features_needed_unsound
 
 /--
 info: 'KrakenASL.completePre_needed' depends on axioms: [propext, Classical.choice, Quot.sound]

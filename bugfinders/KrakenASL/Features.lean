@@ -40,7 +40,8 @@ every class falls under the catch-all. The catch-all is safe in one direction on
 needs a feature but has no entry here cannot be proved (the spec raises where Kraken does not), so a
 forgotten entry fails the build. An entry that names a feature the class does not need would weaken
 its theorems silently; `features_needed` (`Statement.lean`, `FeaturesNeeded`) rules that out by
-proving, for each entry, that soundness fails on a processor without the feature. -/
+proving, for each entry, that on a processor without the feature the spec raises an Undefined
+Instruction exception where Kraken runs on, so soundness fails there. -/
 def _root_.KrakenASL.Spec.Cls.requires : Cls → List Feature
   | _ => []
 

@@ -90,7 +90,11 @@ and the headline theorems are
     theorem decode_unique_of_ne_nop : DecodeUniqueExceptNop  -- one class per word, but for NOP
     theorem witness_ok : Satisfiable          -- the hypotheses can be met
     theorem witness_tbi_ok : SatisfiableTBI   -- also with top-byte-ignore on, as on Linux
-    theorem unpredictable_justified : UnpredictableJustified  -- Kraken unsound on `unpredictable`
+    theorem unpredictable_justified : UnpredictableJustified  -- Kraken runs, the spec may refuse
+    theorem unpredictable_unsound [Labels] (i : Instr) (hu : i.unpredictable = true)
+        (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode i (·.interp! p))
+        (hp : p.upper = p.lower + 4) (hl : Low p.upper.toBitVec) :
+        ¬ SoundFor i e p                      -- so Kraken is unsound on `unpredictable`
     theorem features_needed : FeaturesNeeded  -- each feature assumed is needed (none yet)
     theorem completePre_needed : CompletePreNeeded  -- completeness fails without `CompletePre`
 
@@ -793,23 +797,24 @@ def UnpredictableJustified : Prop :=
 /-- Each feature an encoding's class needs is needed for soundness: for every encoding of an
 instruction the headline covers, every user-space placement (the next instruction's address is
 `Low`; elsewhere Kraken proves nothing of an instruction that falls through, so there is nothing
-to contradict), and every feature `f` its class needs, there are a Kraken state, a spec state
+to contradict), and every feature `f` its class needs, there are a Kraken state and a spec state
 meeting every other hypothesis of `SoundFor` (on a processor that implements every other feature
-of the class but not `f`), and a property `post` Kraken proves of `i`, such that the spec does not
-allow it. So `Cls.requires` assumes no feature soundness does not need, and an entry naming one
-fails the build. **Vacuous while `Cls.requires` is empty**, as it is: no class in scope needs a
-feature. Proved in `Proofs/Headline.lean` (`features_needed`). -/
+of the class but not `f`), from which Kraken runs on to a user-space address while every behaviour
+of the spec is an Undefined Instruction exception. So the spec refuses the instruction there; a
+spec run that fails for another reason (a cut, an assertion) does not count. So `Cls.requires`
+assumes no feature soundness does not need, and an entry naming one fails the build. **Vacuous
+while `Cls.requires` is empty**, as it is: no class in scope needs a feature. Proved in
+`Proofs/Headline.lean` (`features_needed`; `features_needed_unsound` derives that `SoundFor`
+fails without the feature). -/
 def FeaturesNeeded : Prop :=
   ∀ (i : Instr), i.excluded = false → ∀ (_ : Labels) (p : Std.Rco Int64) e,
     e ∈ encode i (·.interp! p) → p.upper = p.lower + 4 → Low p.upper.toBitVec →
     ∀ f ∈ e.cls.requires,
-      ∃ (s : MachineData) (σ : St) (post : MachineState → Prop), Setting s p σ ∧
+      ∃ (s : MachineData) (σ : St), Setting s p σ ∧
         σ.oracle_IsFeatureImplemented f = false ∧
         (∀ g ∈ e.cls.requires, g ≠ f → σ.oracle_IsFeatureImplemented g = true) ∧
-        (Kraken.run i s p).All (fun st => Low st.pc.toBitVec ∧ post st) ∧
-        ¬ (Arm.run e σ).All
-          (fun (_, σ') => Inv σ' ∧ σ'.fixed = σ.fixed ∧ ∃ st', Rel st' σ' ∧ post st')
-          (fun _ => False)
+        (Kraken.run i s p).All (fun st => Low st.pc.toBitVec) ∧
+        (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x)
 
 /-- Completeness's per-instruction assumption is needed wherever it is made: for every instruction
 the headline covers, every encoding and every placement where `CompletePre` can fail (today, the

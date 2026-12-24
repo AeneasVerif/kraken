@@ -825,6 +825,23 @@ theorem features_needed : FeaturesNeeded := by
   intro i _ _ p e _ _ _ f hf
   simp [Cls.requires] at hf
 
+/-- So, for a feature `f` a class needs, soundness without `FeaturesOK` fails for each encoding of
+that class at a user-space placement: on a processor without `f`, Kraken runs on to user space
+while the spec raises Undefined Instruction. -/
+theorem features_needed_unsound [Labels] (i : Instr) (hx : i.excluded = false) (p : Std.Rco Int64)
+    (e : Enc) (he : e ∈ encode i (·.interp! p)) (hp : p.upper = p.lower + 4)
+    (hl : Low p.upper.toBitVec) (f : Feature) (hf : f ∈ e.cls.requires) :
+    ¬ ∀ s σ (post : MachineState → Prop), Setting s p σ →
+      (Kraken.run i s p).All (fun st => Low st.pc.toBitVec ∧ post st) →
+      (Arm.run e σ).All (fun (_, σ') => Inv σ' ∧ σ'.fixed = σ.fixed ∧ ∃ st', Rel st' σ' ∧ post st')
+        (fun _ => False) := by
+  intro hS
+  obtain ⟨s, σ, hset, -, -, hk, ha⟩ := features_needed i hx _ p e he hp hl f hf
+  have hk' : (Kraken.run i s p).All (fun st => Low st.pc.toBitVec ∧ True) :=
+    Kraken.Effects.All.imp _ hk fun _ h => ⟨h, trivial⟩
+  obtain ⟨_, h, -⟩ := Asl.Outcome.exists_of_All_All _ (hS s σ (fun _ => True) hset hk') ha
+  exact h
+
 /-! ## Completeness's per-instruction assumption is needed -/
 
 /-- `CompletePre` holds of every state for an instruction without `Instr.spBase`, so

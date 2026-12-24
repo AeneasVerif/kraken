@@ -91,9 +91,16 @@ exclusion is no wider than it must be. -/
 public theorem unpredictable_justified : UnpredictableJustified := by
   sorry
 
+/-- So no soundness theorem holds for an instruction of `Instr.unpredictable` at a user-space
+placement (the next instruction's address is `Low`): `SoundFor` fails for each of its encodings. -/
+public theorem unpredictable_unsound [Labels] (i : Instr) (hu : i.unpredictable = true)
+    (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode i (·.interp! p)) (hp : p.upper = p.lower + 4)
+    (hl : Low p.upper.toBitVec) : ¬ SoundFor i e p := by
+  sorry
+
 /-- Every feature an encoding's class is assumed to need (`Cls.requires`) is needed: without it
-Kraken proves something the spec does not allow. Vacuous today: no class in scope needs a
-feature. -/
+the spec raises an Undefined Instruction exception where Kraken runs on. Vacuous today: no class
+in scope needs a feature. -/
 public theorem features_needed : FeaturesNeeded := by
   sorry
 

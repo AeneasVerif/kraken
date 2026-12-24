@@ -349,7 +349,8 @@ checks green after each step.
   scope, encodable and not excluded (`witnesses_ok`). Add it to `RATCHET.md`, "Current state".
 - **Features.** If `check-features.py` fails because the class's decode needs a feature, add the
   class to `Cls.requires` (`Features.lean`) and prove its case of `features_needed`: a state
-  without the feature where Kraken proves a `post` the spec does not allow.
+  without the feature where Kraken runs on and every behaviour of the spec is an Undefined
+  Instruction exception.
   The build fails until that case is proved.
   Add a negative control: the class's soundness proof failing without the entry.
   This is a change to the statement: it needs the owner's approval (`GAPS.md`, GAP-15).

@@ -98,7 +98,7 @@ cannot be seen, so for them the theorem says little. [`RATCHET.md`](RATCHET.md) 
 instruction is listed as imprecise. Excluded are branches and `ADR`/`ADRP` whose target is in a form
 Kraken's parser never produces, which assemblers read differently (finding 16), and the loads and
 stores the spec leaves CONSTRAINED UNPREDICTABLE (`Instr.unpredictable`, proved to make Kraken
-unsound by `unpredictable_justified`).
+unsound by `unpredictable_unsound`).
 
 **The theorem is vacuous outside the encoder's scope, so read it with the scope.** `MatchesASL i`
 quantifies over the encodings of `i`, so it holds for an instruction with no encoding: one outside
@@ -187,9 +187,9 @@ toolchain) checks the proof against a statement written apart from it.
 `bugfinders/KrakenASLChallenge.lean` states the headline theorems of `Statement.lean`
 (`kraken_matches_asl`, `kraken_sound`, `kraken_complete`, `scope_encoded`, `decode_covered`,
 `decode_unique_of_ne_nop`, `witness_ok`, `witness_tbi_ok`, `unpredictable_justified`,
-`features_needed`, `completePre_needed`), the ledger's `scope_total` and `knownGap_not_inScope`,
-and the dead-shape theorems `deadShape_not_encodable` and `encodable_of_not_deadShape`, with
-`sorry`, and imports only
+`unpredictable_unsound`, `features_needed`, `completePre_needed`), the ledger's `scope_total` and
+`knownGap_not_inScope`, and the dead-shape theorems `deadShape_not_encodable` and
+`encodable_of_not_deadShape`, with `sorry`, and imports only
 `KrakenASL.Statement` and `KrakenASL.Scope`; `bugfinders/KrakenASL/comparator.json` names it as the
 challenge and `KrakenASL.Proofs.Headline` as the solution. Comparator builds and exports both in a
 `bwrap` sandbox and accepts only if each theorem has the same statement in both, every constant the
@@ -323,11 +323,12 @@ counterpart here. It differs where the architecture or the spec does:
   hypothesis is visible; `scope_encoded`, `decode_covered` and `decode_unique_of_ne_nop`;
   `witness_ok` and `witness_tbi_ok`, which show the hypotheses can be met (the second with
   top-byte-ignore on, as on Linux), by one processor for every encoding (KrakenSDM has a
-  `witness_ok` too, but as a lemma that comparator does not check); `unpredictable_justified`, that
-  each CONSTRAINED UNPREDICTABLE exclusion is needed: Kraken is unsound there; `features_needed`,
-  that each feature assumed is needed; `completePre_needed`, that completeness's per-instruction
-  assumption is needed wherever it is made; and `deadShape_not_encodable` and
-  `encodable_of_not_deadShape` (KrakenSDM has no list of dead shapes).
+  `witness_ok` too, but as a lemma that comparator does not check); `unpredictable_justified` and
+  `unpredictable_unsound`, that each CONSTRAINED UNPREDICTABLE exclusion is needed: Kraken is
+  unsound there; `features_needed`, that each feature assumed is needed; `completePre_needed`,
+  that completeness's per-instruction assumption is needed wherever it is made; and
+  `deadShape_not_encodable` and `encodable_of_not_deadShape` (KrakenSDM has no list of dead
+  shapes).
 - **Assumptions and findings are kept apart.** KrakenSDM's `GAPS.md` gives each entry a status and
   its upstream issue. Here `GAPS.md` lists the assumptions only, and what was found, with its
   handling, is in `ASL_FINDINGS.md`.

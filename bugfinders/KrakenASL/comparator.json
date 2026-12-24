@@ -11,6 +11,7 @@
     "KrakenASL.witness_ok",
     "KrakenASL.witness_tbi_ok",
     "KrakenASL.unpredictable_justified",
+    "KrakenASL.unpredictable_unsound",
     "KrakenASL.features_needed",
     "KrakenASL.completePre_needed",
     "KrakenASL.scope_total",
