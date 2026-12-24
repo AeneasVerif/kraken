@@ -2373,4 +2373,81 @@ local elab "elabAArch64Nop% " s:str : term => elabAArch64 s.getString
 
 end nop_and_align
 
+section simd
+
+-- Advanced SIMD instructions: movi, dup, bit, ld1, st1 (including range & wrap-around).
+theorem test_simd_instructions :
+  ⸨prog|
+    movi v16.16b, #0
+    movi v1.4h, #0x12, lsl #8
+    movi v2.4s, #0x34, lsl #24
+    movi v3.2d, #0x00ff00ff00ff00ff
+    dup v3.2d, x11
+    dup v4.16b, w5
+    bit v16.16b, v25.16b, v3.16b
+    ld1 {v25.2d, v26.2d, v27.2d, v28.2d}, [x1], #64
+    ld1 {v30.2d - v1.2d}, [sp], x2
+    st1 {v24.2d}, [x10]
+  ⸩ = [
+    Directive.instr ⟨.W64, .MOVI .V16 (.byte .W128 0)⟩,
+    Directive.instr ⟨.W64, .MOVI .V1 (.half .W64 0x12 true)⟩,
+    Directive.instr ⟨.W64, .MOVI .V2 (.word .W128 0x34 .LSL24)⟩,
+    Directive.instr ⟨.W64, .MOVI .V3 (.dword 0x55)⟩,
+    Directive.instr ⟨.W64, .DUP .V3 .D2 .X11⟩,
+    Directive.instr ⟨.W32, .DUP .V4 .B16 .W5⟩,
+    Directive.instr ⟨.W64, .BIT .V16 .V25 .V3 .W128⟩,
+    Directive.instr ⟨.W64, .LD1 .V25 .R4 .D2 .X1 .imm⟩,
+    Directive.instr ⟨.W64, .LD1 .V30 .R4 .D2 .SP (.reg .X2)⟩,
+    Directive.instr ⟨.W64, .ST1 .V24 .R1 .D2 .X10 .none⟩
+  ] := rfl
+
+-- Delaboration of SIMD instructions
+/--
+info: ⸨prog|
+  movi v16.16b, #0
+  dup v3.2d, x11
+  bit v16.16b, v25.16b, v3.16b
+  ld1 {v25.2d, v26.2d, v27.2d, v28.2d}, [x1], #64
+  st1 {v24.2d}, [x10]⸩ : List Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  movi v16.16b, #0
+  dup v3.2d, x11
+  bit v16.16b, v25.16b, v3.16b
+  ld1 {v25.2d, v26.2d, v27.2d, v28.2d}, [x1], #64
+  st1 {v24.2d}, [x10]
+⸩
+
+-- Validation errors for malformed SIMD instructions
+/-- error: `movi` with this arrangement does not take a shift modifier -/
+#guard_msgs in
+#check ⸨prog| movi v0.16b, #0, lsl #0 ⸩
+
+/-- error: movi `.2d` immediate must have every byte equal to 0x00 or 0xFF -/
+#guard_msgs in
+#check ⸨prog| movi v0.2d, #0x12 ⸩
+
+/-- error: `dup` does not support `.1d` arrangement -/
+#guard_msgs in
+#check ⸨prog| dup v0.1d, x0 ⸩
+
+/-- error: `bit` requires `.8b` or `.16b` arrangement -/
+#guard_msgs in
+#check ⸨prog| bit v0.2d, v1.2d, v2.2d ⸩
+
+/-- error: vector register list must be consecutive modulo 32 (expected v2, got v3) -/
+#guard_msgs in
+#check ⸨prog| ld1 {v1.2d, v3.2d}, [x0] ⸩
+
+/-- error: invalid post-index immediate #32 for 64-byte vector transfer; expected #64 -/
+#guard_msgs in
+#check ⸨prog| ld1 {v0.2d, v1.2d, v2.2d, v3.2d}, [x0], #32 ⸩
+
+/-- error: post-index register cannot be `sp` or `xzr` -/
+#guard_msgs in
+#check ⸨prog| st1 {v0.2d}, [x0], xzr ⸩
+
+end simd
+
 end Tests

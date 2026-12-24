@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -19,13 +19,15 @@ KRAKEN_RUNNER_AARCH64 = BIN_DIR / "krakenrunner_aarch64"
 KRAKEN_RUNNER = KRAKEN_RUNNER_AARCH64
 
 REGS = [f"x{i}" for i in range(31)] + ["sp"]
+VREGS = [f"v{i}" for i in range(32)]
 FLAG_MAP = {"n": 31, "z": 30, "c": 29, "v": 28}
 TIMEOUT_SECONDS = 50
 # Kraken's initial sp and its stack mapping [STACK - STACK_SIZE, STACK), filled with 0xff
 # (`stackLocation` in KrakenRunnerAArch64.lean; `stackSize` and `initStack` in Kraken/Fuzzer.lean).
 STACK = 0xcafe200
 STACK_SIZE = 800
-STATE_BYTES = (len(REGS) + 1) * 8
+GPR_STATE_BYTES = (len(REGS) + 1) * 8
+STATE_BYTES = GPR_STATE_BYTES + len(VREGS) * 16
 STACK_SECTION = f""".section .stack, "aw", @nobits
 .space {STACK_SIZE}"""
 LD_STACK = f"--section-start=.stack={STACK - STACK_SIZE:#x}"
@@ -48,8 +50,9 @@ def generate_random_regs(rng: random.Random) -> Dict[str, int]:
 
 def reset_state() -> str:
     """Assembly that sets up Kraken's initial state (`initData` in KrakenRunnerAArch64.lean): sp = STACK,
-    nzcv = 0, the stack filled with 0xff, and all other GPRs zero."""
+    nzcv = 0, the stack filled with 0xff, and all other GPRs and vector registers zero."""
     zero_gprs = "\n    ".join(f"mov x{i}, #0" for i in range(31))
+    zero_vregs = "\n    ".join(f"movi v{i}.16b, #0" for i in range(32))
     return f"""
     ldr x0, ={STACK}
     mov sp, x0
@@ -60,6 +63,7 @@ def reset_state() -> str:
     subs x2, x2, #1
     b.ne 1b
     msr nzcv, xzr
+    {zero_vregs}
     {zero_gprs}
 """
 
@@ -79,6 +83,11 @@ def save_state(out: str) -> str:
         "mov x1, sp",
         "mrs x2, nzcv",
         "stp x1, x2, [x0, #248]",
+        f"add x1, x0, #{GPR_STATE_BYTES}",
+    ]
+    saves += [
+        f"st1 {{v{i}.2d, v{i + 1}.2d, v{i + 2}.2d, v{i + 3}.2d}}, [x1], #64"
+        for i in range(0, 32, 4)
     ]
     return "\n    " + "\n    ".join(saves) + "\n"
 
@@ -131,16 +140,26 @@ _start:
 class ExecutionState:
     regs: Dict[str, int]
     flags: Dict[str, bool]
+    vregs: Dict[str, int] = field(default_factory=dict)
+
+    def __post_init__(self):
+        self.vregs = {k: int(v, 16) if isinstance(v, str) else v for k, v in self.vregs.items()}
 
 def parse_raw_state(raw_bytes: bytes) -> ExecutionState:
-    fmt = f"<{len(REGS)}Q Q"
+    fmt = f"<{len(REGS)}Q Q {len(VREGS) * 2}Q"
     unpacked = struct.unpack(fmt, raw_bytes)
-    reg_values = unpacked[:-1]
-    nzcv = unpacked[-1]
+    reg_values = unpacked[:len(REGS)]
+    nzcv = unpacked[len(REGS)]
+    v_lanes = unpacked[len(REGS) + 1:]
+    vregs = {
+        f"v{i}": v_lanes[2 * i] | (v_lanes[2 * i + 1] << 64)
+        for i in range(len(VREGS))
+    }
 
     return ExecutionState(
         regs=dict(zip(REGS, reg_values)),
-        flags={name: bool(nzcv & (1 << bit)) for name, bit in FLAG_MAP.items()}
+        flags={name: bool(nzcv & (1 << bit)) for name, bit in FLAG_MAP.items()},
+        vregs=vregs,
     )
 
 def find_tool(names: List[str]) -> Optional[str]:
@@ -216,7 +235,7 @@ def run_kraken_aarch64(path: Path, init_regs: Dict[str, int], tmp_dir: Path) -> 
     try:
         res = subprocess.run([KRAKEN_RUNNER_AARCH64, path, str(tmp_json)], capture_output=True, check=True, timeout=TIMEOUT_SECONDS)
         data = json.loads(res.stdout)
-        return ExecutionState(regs=data["regs"], flags=data["flags"]), None
+        return ExecutionState(regs=data["regs"], flags=data["flags"], vregs=data.get("vregs", {})), None
     except subprocess.CalledProcessError as e:
         return None, f"Kraken Error:\n{(e.stderr or b'').decode(errors='replace').strip()}"
     except subprocess.TimeoutExpired as e:
@@ -240,6 +259,11 @@ def compare_states(real: ExecutionState, kraken: ExecutionState, undefined_flags
         rv, kv = real.regs[r], kraken.regs[r]
         if rv != kv:
             diffs.append(f"{r}: QEMU={rv:#x} ({rv}), kraken={kv:#x} ({kv})")
+
+    for v in VREGS:
+        rv, kv = real.vregs.get(v, 0), kraken.vregs.get(v, 0)
+        if rv != kv:
+            diffs.append(f"{v}: QEMU={rv:#034x}, kraken={kv:#034x}")
 
     for f in [f for f in FLAG_MAP if f not in undefined_flags]:
         if real.flags[f] != kraken.flags[f]:
