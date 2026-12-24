@@ -35,11 +35,13 @@ meta import LeanQbe.T.Native.Std3Guard
      `lk_v2_ind_name_in_list`, `lk_v2_ind_check_flags_and_elim` — BOTH `lkV2IndCheckFlagsSpec`
      AND `v2IndCheckFlagsAndElimSpec`) (`0` extern hypotheses!).
 3. **`GEnvIndState` -> `V2IndObsStage1Model` & `V2IndObsStage3Model` Discharges:**
-   - `v2Obs_stage1Model_of_gEnvIndState`: unconditionally discharges `V2IndObsStage1Model.{10}` from
-     `GEnvIndState boundedHierarchy8 budSub env` (`0` extra hypotheses!).
-   - `v2Obs_nonRec_eraseInd_dummy_of_stage1`: unconditionally discharges the non-recursive
-     `v2Obs_eraseInd` dummy typing obligation of `V2IndObsStage3Model` directly from
-     `v2Stage1CheckOk` + `env.Closed` (works across ALL `Sort 0..8`, `0` extra hypotheses!).
+   - `v2Obs_stage1Model_of_gEnvIndState`: discharges `V2IndObsStage1Model.{10}` from
+     `GEnvIndState boundedHierarchy8 budSub env` + `hPos` (`1 ≤ us.getD i 0`).
+   - `v2Obs_nonRec_eraseInd_dummy_of_stage1`: discharges the non-recursive `v2Obs_eraseInd` dummy
+     typing obligation of `V2IndObsStage3Model` from `GEnvIndState boundedHierarchy8 budSub env`,
+     `v2Stage1CheckOk`, `hPos`, `hTele7` (`lps = [] ∨ VTelescopeWFB (fun k => k ≤ 7) ...`), and
+     `(resLvl.inst ls1).eval v = 0 ∨ ((resLvl.inst ls1).eval v + 1 ≤ 8 ∧ ...)` (`Prop` or
+     constant-level `Sort 0..7` inductives).
    - `v2Obs_addIndTypes_gEnvModel_of_gEnvIndState`: extends ANY `GEnvIndState H budSub env` to
      `GEnvModel H budInd envInd ∧ DefEqsSynInvB InBound budInd envInd ∧
      DefEqsAppInvCastB InBound budInd envInd (fun _ _ _ _ _ _ => False)` on `vd0.addIndTypes env`
@@ -817,9 +819,9 @@ theorem v2Obs_stage2Callees_of_canon
 
 /-! ## 3. `GEnvIndState` -> `V2IndObsStage1Model` & `V2IndObsStage3Model` Discharges -/
 
-/-- **Unconditional `V2IndObsStage1Model.{10}` Discharge (`v2Obs_stage1Model_of_gEnvIndState`):**
-discharges Stage-1's ceiling-free semantic model directly from ANY
-`S : GEnvIndState boundedHierarchy8 budSub env` (`0` extra hypotheses!). -/
+/-- **`V2IndObsStage1Model.{10}` Discharge (`v2Obs_stage1Model_of_gEnvIndState`):**
+discharges Stage-1's semantic model directly from
+`S : GEnvIndState boundedHierarchy8 budSub env` + `hPos` (`1 ≤ us.getD i 0`). -/
 theorem v2Obs_stage1Model_of_gEnvIndState {budSub : VBudget} {env : Spec.VEnv}
     {lps : List LkName} {okInd : List Nat → Prop}
     (S : GEnvIndState boundedHierarchy8 budSub env)
@@ -1019,10 +1021,10 @@ public section
 /-- **Non-Recursive `v2Obs_eraseInd` Dummy Typing Discharge
 (`v2Obs_nonRec_eraseInd_dummy_of_stage1`):**
 discharges the non-recursive `v2Obs_eraseInd` dummy typing obligation of `V2IndObsStage3Model`
-directly from `S : GEnvIndState boundedHierarchy8 budSub env` + `v2Stage1CheckOk` for EVERY
-`Prop` inductive (including universe-polymorphic `Eq.{u}`, `Nonempty.{u}`!) AND EVERY
-constant-level `Type k` inductive (`resLvl.inst ls1` equivalent to `v2Obs_vLevelOfNat k`,
-works across ALL `Sort 0..8` including the `Sort 8` ceiling!). -/
+from `S : GEnvIndState boundedHierarchy8 budSub env`, `v2Stage1CheckOk`, `hPos`, `hTele7`
+(`lps = [] ∨ VTelescopeWFB (fun k => k ≤ 7) ...`), and the `Prop`-or-constant-`Sort 0..7` level
+condition `(resLvl.inst ls1).eval v = 0 ∨ ((resLvl.inst ls1).eval v + 1 ≤ 8 ∧
+(resLvl.inst ls1).Equiv (v2Obs_vLevelOfNat ((resLvl.inst ls1).eval v)))`. -/
 theorem v2Obs_nonRec_eraseInd_dummy_of_stage1 {budSub : VBudget} {env : Spec.VEnv}
     {lkenv : LkEnv} {lps : List LkName} {lkIt : LkInductiveType}
     {params indices : List VExpr} {resLvl : VLevel} {okInd : List Nat → Prop}

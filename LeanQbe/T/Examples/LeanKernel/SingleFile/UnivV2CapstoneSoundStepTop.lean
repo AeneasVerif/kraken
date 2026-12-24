@@ -25,10 +25,11 @@ meta import LeanQbe.T.Native.Std3Guard
    - `sfV2Capstone_stepMvSound`: directly produces `hStepMvSound` (`hooks = blk + 400#64`) over
      concrete `sfV2CapstoneDeclOutSpec ro Ψ Γ0`.
 2. **Dynamic 12-Pin MR 163/173 (`UnivV2PinFullLink`) -> `TcSoundOpsBCast` Wiring:**
-   - `sfV2Capstone_mv_dyn12pin_tcSoundOpsBCast`: directly chains MR 163/173's
-     `lk_sf_v2_rodata_decode_verify_to_dyn_sound_M0_fl128` (`mv_kissat_cic`, `workCap = 8192`,
-     `stubRet = 20`, **ZERO** global `hpin4`/`hfaith4`/`hPF5`/`hFMv`/`hExecSound`) into
-     `v2Sound_tcSoundOpsBCast_of_v2PinFullLink_M0_fl128`!
+   - `sfV2Capstone_mv_dyn12pin_tcSoundOpsBCast`: chains `lkEnvBlobPinsMatch_kwPinBlob_to_passesPins`
+     + `sfV2Accel_mvKissatCic_all4_ad_master_sound_M0_fl128` +
+     `v2Sound_tcSoundOpsBCast_of_v2PinFullLink_M0_fl128` (taking
+     `LkEnvBlobPinsMatch lkenv (kwPinBlob kissatWorkCap8K 20)` inside `hCfgOf`, which pairs
+     directly with MR 173's `lk_sf_v2_rodata_decode_verify_to_dyn_sound_M0_fl128`!).
 3. **Top-Level Arch-Free `ArenaSpecLiftNoWrap` Closure
    (`v2AdPost_std3_arenaSpecLiftNoWrap_dom_soundStepClosed`):**
    - Directly plugs `S_declOut := sfV2CapstoneDeclOutSpec ro Ψ Γ0`, `sfV2CapstoneDeclOutSpec_mono`,
@@ -177,7 +178,7 @@ theorem sfV2Capstone_stepPlainSound (ro : RoState) (Ψ : CodeSpecEnv) {Γ0 : Env
         (lkenv : LkEnv) (env : Spec.VEnv) (H2 : LkHeapMap) (envD : LkDecodeEnvData)
         (declPtr ctxRaw opsRaw pChk pES pIP pDE pAI : BitVec 64) (decl : LkDecl)
         (Roots : BitVec 64 → Prop) (RoFrame F2 : Mem 64 → Prop)
-        (kept2 : List (BitVec 64 × BitVec 64)) (m3 : Mem 64) (Q3 : Post [i32]),
+        (m3 : Mem 64) (Q3 : Post [i32]),
       let ExtFrame := SfDeclStepExtFrame sfTcStateInitMem sfScratchPad rt 0#64 envPtr stRaw 0#64
         ctxRaw opsRaw RoFrame
       lkSfV2AdOpsRoMatch ro pChk pES pIP pDE pAI →
@@ -185,7 +186,7 @@ theorem sfV2Capstone_stepPlainSound (ro : RoState) (Ψ : CodeSpecEnv) {Γ0 : Env
       LkEnvDataReflectsLkEnv H2 envD lkenv → SfSupportedDecl decl →
       LiveDeclIn H2 declPtr decl → Roots declPtr →
       SfDeclLoopInvCastB rt envPtr budSub bud oc lkenv env H2 m3 →
-      SfScratchOwned (sfScratchOwn rt) kept2 m3 →
+      SfScratchOwned (sfScratchOwn rt) [(56#64, opsRaw), (40#64, ctxRaw), (216#64, stRaw)] m3 →
       (LkLiveHeapInvCore rt H2 ⋆
        lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw 0#32 0#32 ⋆
        lkEnvLiveMem H2 envPtr lkenv ⋆ ExtFrame ⋆ F2) m3 →
@@ -204,7 +205,8 @@ theorem sfV2Capstone_stepPlainSound (ro : RoState) (Ψ : CodeSpecEnv) {Γ0 : Env
               EnvFreshAligned lkenv' env' ∧
               env.LE env' ∧
               LkHeapLeOn (HeapReach H2 Roots) H2 H4 ∧
-              SfScratchOwned (sfScratchOwn rt) kept2 m4 ∧
+              SfScratchOwned (sfScratchOwn rt)
+                [(56#64, opsRaw), (40#64, ctxRaw), (216#64, stRaw)] m4 ∧
               (SfLiveEnvCore (lkConcreteHeapDen rt) H4 envPtr lkenv' ⋆
                 region opsRaw 56 ⋆ ExtFrame ⋆ F4) m4))
         (fun _ _ _ _ => False)) :
@@ -275,7 +277,7 @@ theorem sfV2Capstone_stepMvSound (ro : RoState) (Ψ : CodeSpecEnv) {Γ0 : Env}
         (lkenv : LkEnv) (env : Spec.VEnv) (H2 : LkHeapMap) (envD : LkDecodeEnvData)
         (declPtr ctxRaw opsRaw pChk pES pIP pDE pAI : BitVec 64) (decl : LkDecl)
         (Roots : BitVec 64 → Prop) (RoFrame F2 : Mem 64 → Prop)
-        (kept2 : List (BitVec 64 × BitVec 64)) (m3 : Mem 64) (Q3 : Post [i32]),
+        (m3 : Mem 64) (Q3 : Post [i32]),
       let ExtFrame := SfDeclStepExtFrame sfTcStateInitMem sfScratchPad rt 0#64 envPtr stRaw
         (blk + 400#64) ctxRaw opsRaw RoFrame
       lkSfV2AdOpsRoMatch ro pChk pES pIP pDE pAI →
@@ -283,7 +285,7 @@ theorem sfV2Capstone_stepMvSound (ro : RoState) (Ψ : CodeSpecEnv) {Γ0 : Env}
       LkEnvDataReflectsLkEnv H2 envD lkenv → SfSupportedDecl decl →
       LiveDeclIn H2 declPtr decl → Roots declPtr →
       SfDeclLoopInvCastB rt envPtr budSub bud oc lkenv env H2 m3 →
-      SfScratchOwned (sfScratchOwn rt) kept2 m3 →
+      SfScratchOwned (sfScratchOwn rt) [(56#64, opsRaw), (40#64, ctxRaw), (216#64, stRaw)] m3 →
       (LkLiveHeapInvCore rt H2 ⋆
        lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw 0#32 0#32 ⋆
        lkEnvLiveMem H2 envPtr lkenv ⋆ ExtFrame ⋆ F2) m3 →
@@ -302,7 +304,8 @@ theorem sfV2Capstone_stepMvSound (ro : RoState) (Ψ : CodeSpecEnv) {Γ0 : Env}
               EnvFreshAligned lkenv' env' ∧
               env.LE env' ∧
               LkHeapLeOn (HeapReach H2 Roots) H2 H4 ∧
-              SfScratchOwned (sfScratchOwn rt) kept2 m4 ∧
+              SfScratchOwned (sfScratchOwn rt)
+                [(56#64, opsRaw), (40#64, ctxRaw), (216#64, stRaw)] m4 ∧
               (SfLiveEnvCore (lkConcreteHeapDen rt) H4 envPtr lkenv' ⋆
                 region opsRaw 56 ⋆ ExtFrame ⋆ F4) m4))
         (fun _ _ _ _ => False)) :
@@ -321,9 +324,11 @@ theorem sfV2Capstone_stepMvSound (ro : RoState) (Ψ : CodeSpecEnv) {Γ0 : Env}
 
 /-- **Dynamic 12-Pin MR 163/173 (`mv_kissat_cic`, `workCap = 8192`, `stubRet = 20`) ->
 `TcSoundOpsBCast (fun k => k ≤ 8)` Closure (`sfV2Capstone_mv_dyn12pin_tcSoundOpsBCast`):**
-wires MR 163/173's `lk_sf_v2_rodata_decode_verify_to_dyn_sound_M0_fl128` (`0` global
-`hpin4`/`hfaith4`/`hPF5`/`hFMv`/`hExecSound`) directly into
-`v2Sound_tcSoundOpsBCast_of_v2PinFullLink_M0_fl128`! -/
+chains `lkEnvBlobPinsMatch_kwPinBlob_to_passesPins` +
+`sfV2Accel_mvKissatCic_all4_ad_master_sound_M0_fl128` +
+`v2Sound_tcSoundOpsBCast_of_v2PinFullLink_M0_fl128` (taking
+`LkEnvBlobPinsMatch lkenv (kwPinBlob kissatWorkCap8K 20)` inside `hCfgOf`, which pairs directly
+with MR 173's `lk_sf_v2_rodata_decode_verify_to_dyn_sound_M0_fl128`!). -/
 theorem sfV2Capstone_mv_dyn12pin_tcSoundOpsBCast
     {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 : Env → Env}
     {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
@@ -650,7 +655,7 @@ theorem v2AdPost_std3_arenaSpecLiftNoWrap_dom_soundStepClosed (ro : RoState) (Ψ
         (lkenv : LkEnv) (env : Spec.VEnv) (H2 : LkHeapMap) (envD : LkDecodeEnvData)
         (declPtr ctxRaw opsRaw pChk pES pIP pDE pAI : BitVec 64) (decl : LkDecl)
         (Roots : BitVec 64 → Prop) (RoFrame F2 : Mem 64 → Prop)
-        (kept2 : List (BitVec 64 × BitVec 64)) (m3 : Mem 64) (Q3 : Post [i32]),
+        (m3 : Mem 64) (Q3 : Post [i32]),
       let ExtFrame := SfDeclStepExtFrame sfTcStateInitMem sfScratchPad rt 0#64 envPtr stRaw hooks
         ctxRaw opsRaw RoFrame
       lkSfV2AdOpsRoMatch ro pChk pES pIP pDE pAI →
@@ -658,7 +663,7 @@ theorem v2AdPost_std3_arenaSpecLiftNoWrap_dom_soundStepClosed (ro : RoState) (Ψ
       LkEnvDataReflectsLkEnv H2 envD lkenv → SfSupportedDecl decl →
       LiveDeclIn H2 declPtr decl → Roots declPtr →
       SfDeclLoopInvCastB rt envPtr budSub bud oc lkenv env H2 m3 →
-      SfScratchOwned (sfScratchOwn rt) kept2 m3 →
+      SfScratchOwned (sfScratchOwn rt) [(56#64, opsRaw), (40#64, ctxRaw), (216#64, stRaw)] m3 →
       (LkLiveHeapInvCore rt H2 ⋆
        lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw 0#32 0#32 ⋆
        lkEnvLiveMem H2 envPtr lkenv ⋆ ExtFrame ⋆ F2) m3 →
@@ -677,7 +682,8 @@ theorem v2AdPost_std3_arenaSpecLiftNoWrap_dom_soundStepClosed (ro : RoState) (Ψ
               EnvFreshAligned lkenv' env' ∧
               env.LE env' ∧
               LkHeapLeOn (HeapReach H2 Roots) H2 H4 ∧
-              SfScratchOwned (sfScratchOwn rt) kept2 m4 ∧
+              SfScratchOwned (sfScratchOwn rt)
+                [(56#64, opsRaw), (40#64, ctxRaw), (216#64, stRaw)] m4 ∧
               (SfLiveEnvCore (lkConcreteHeapDen rt) H4 envPtr lkenv' ⋆
                 region opsRaw 56 ⋆ ExtFrame ⋆ F4) m4))
         (fun _ _ _ _ => False)) :
