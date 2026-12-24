@@ -958,7 +958,13 @@ static bool test_p0_emitter_regressions(void) {
           u64 k = cw[pos++]; pos += 2ULL * k;
           if (seen_obbt && first_scr_ev == n_ev) { post_obbt_beta_cnt++; }
         } else if (tag == L0C1_OP_OBBT_TIGHTEN) {
-          u64 mode = cw[pos]; pos += 2ULL + ((mode == L0C1_OBBT_DUAL_XJ) ? n : 0ULL);
+          u64 mode = cw[pos];
+          if (mode == L0C1_OBBT_DUAL_KKT && pos + 3ULL <= clen_w) {
+            u64 nk = cw[pos + 2ULL];
+            pos += 3ULL + n + 2ULL * nk;
+          } else {
+            pos += 2ULL + ((mode == L0C1_OBBT_DUAL_XJ) ? n : 0ULL);
+          }
           seen_obbt = true; last_obbt_ev = ev;
         } else if (tag == L0C1_OP_SCREEN || tag == L0C1_OP_MULTICUT_SCREEN) {
           if (first_scr_ev == n_ev) { first_scr_ev = ev; }

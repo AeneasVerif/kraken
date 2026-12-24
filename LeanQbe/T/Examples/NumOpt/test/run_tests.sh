@@ -61,6 +61,7 @@ TESTS=(
   test_l0_card_fast
   test_l0_card_par
   test_l0_card_verified
+  test_l0_kkt_obbt
   test_spectral_uq_varpro
 )
 
@@ -78,7 +79,7 @@ for t in "${TESTS[@]}"; do
   extra_libs=(-lm)
   run_args=()
   case "$t" in
-    *_avx512)
+    *_avx512|test_l0_kkt_obbt)
       if [ "$HAS_AVX512F" -eq 1 ]; then
         extra_cxx+=(-mavx512f -mavx512dq -mavx512vl -mfma)
       fi

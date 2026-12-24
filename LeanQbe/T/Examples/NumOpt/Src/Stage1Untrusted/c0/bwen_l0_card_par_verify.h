@@ -417,7 +417,19 @@ static inline bool extract_defers_from_cert(uint64_t n, uint64_t p,
     } else if (tag == L0C1_OP_OBBT_TIGHTEN) {
       if (pos + 2ULL > clen_w) return false;
       u64 mode = cw[pos];
-      u64 body = 2ULL + ((mode == L0C1_OBBT_DUAL_XJ) ? n : 0ULL);
+      u64 body = 0ULL;
+      if (mode == L0C1_OBBT_DUAL_KKT) {
+        if (pos + 3ULL > clen_w) return false;
+        u64 n_kkt = cw[pos + 2ULL];
+        if (n_kkt > p) return false;
+        body = 3ULL + n + 2ULL * n_kkt;
+      } else if (mode == L0C1_OBBT_DUAL_XJ) {
+        body = 2ULL + n;
+      } else if (mode == L0C1_OBBT_PRIMAL_XJ) {
+        body = 2ULL;
+      } else {
+        return false;
+      }
       if (pos + body > clen_w) return false;
       pos += body;
     } else if (tag == L0C1_OP_FRONTIER_DEFER) {

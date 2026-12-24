@@ -19,7 +19,8 @@ batched `B_tile = 16` `FIXED0`-skipping `L0C1` proof-tree checker (`bwen_l0_card
 `tag 15`, sharded frontier `tag 16`, and self-certifying unseen-`X` check) directly from disk into
 kernel `LeanQbe.T.Fn` definitions, `fns_wf`, and the exit-free module `bwenL0CardCheckerAvx512Mod`
 (`<= std3`, zero `*Lemmas*` imports).
-Header digests: `iv64.h@4a867aa4ae84`, `bwen_l0_card_checker_avx512.h@6affff26af4f`.
+Header digests: `iv64.h@4a867aa4ae84`, `bwen_l0_card_kkt_obbt.h@e299b1638fba`,
+`bwen_l0_card_checker_avx512.h@247dc12fa858`.
 -/
 
 set_option autoImplicit false
@@ -29,6 +30,8 @@ namespace LeanQbe.T.Examples.NumOpt.Src.L0CardCheckerAvx512
 open LeanQbe.T LeanQbe.T.Examples.NumOpt.Src
 
 numopt_c0_header_file! "iv64.h" "LeanQbe/T/Examples/NumOpt/Interval/iv64.h"
+numopt_c0_header_file! "bwen_l0_card_kkt_obbt.h"
+  "LeanQbe/T/Examples/NumOpt/Src/c0/bwen_l0_card_kkt_obbt.h"
 numopt_c0_file! bwenL0CardCheckerAvx512
   "LeanQbe/T/Examples/NumOpt/Src/c0/bwen_l0_card_checker_avx512.h"
 

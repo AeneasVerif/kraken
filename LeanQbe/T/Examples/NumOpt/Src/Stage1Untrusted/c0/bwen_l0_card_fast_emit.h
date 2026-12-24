@@ -7,7 +7,7 @@
  *   best-first heap, assignment reconstruction, and L0C1 binary proof-tree emission.
  */
 
-#include "bwen_l0_card_fast_obbt_rins.h"
+#include "bwen_l0_card_fast_kkt_obbt.h"
 
 BWEN_FN void l0c_emit_init_meta(L0CardState *st, u32 nid) {
   if (st->emit_enabled == 0ULL || (u64)nid >= st->tree_cap) { return; }
@@ -449,10 +449,12 @@ BWEN_FN f64 l0c_init_root(L0CardState *st) {
     if (st->obbt_emit_cnt > 0ULL && st->cutoff_P_hi < st->obbt_P_cut) {
       j = 0ULL;
       while (j < p) { st->obbt_hi[j] = st->orig_hi[j]; j = j + 1ULL; }
-      st->obbt_emit_cnt = 0ULL; st->obbt_pool_len = 0ULL;
+      st->obbt_emit_cnt = 0ULL; st->obbt_pool_len = 0ULL; st->emit_kkt_len = 0ULL;
       (void)l0c_obbt_round(st, false, NULL, iv_ninf(), 0.0);
     }
-    u64 n_ob2 = l0c_obbt_round(st, true, st->theta_buf, st->cert.D_lo, st->cert_mu);
+    u64 n_ob2 = ((st->flags & L0_CARD_FAST_FLAG_KKT_OBBT) != 0ULL)
+      ? l0c_kkt_obbt_fixed_point(st, st->theta_buf, st->cert.D_lo, st->cert_mu)
+      : l0c_obbt_round(st, true, st->theta_buf, st->cert.D_lo, st->cert_mu);
     if (n_ob2 > 0ULL) {
       j = 0ULL;
       while (j < p) { st->beta_cand[j] = st->beta_best[j]; j = j + 1ULL; }
@@ -944,7 +946,28 @@ BWEN_FN void l0c_attach_emit_arena(L0CardState *st, u8 *tail, u64 tail_bytes) {
   u64 scr_sz = bwen_align8(scr_cap * (u64)sizeof(L0CardEmitScr));
   u64 mcw_cap = 8192ULL;
   u64 mcw_sz = bwen_align8(mcw_cap * 8ULL);
-  u64 fixed_sz = meta_sz + dfs_sz + scr_sz + mcw_sz;
+  u64 base_fixed = meta_sz + dfs_sz + scr_sz + mcw_sz;
+  u64 kkt_cap = 0ULL;
+  u64 kkt_meta_sz = 0ULL;
+  u64 kkt_col_sz = 0ULL;
+  u64 kkt_tau_sz = 0ULL;
+  if ((st->flags & L0_CARD_FAST_FLAG_KKT_OBBT) != 0ULL &&
+      tail != NULL && tail_bytes > base_fixed + 8192ULL) {
+    u64 avail = tail_bytes - base_fixed - 8192ULL;
+    kkt_meta_sz = bwen_align8(L0_CARD_FAST_MAX_OBBT * 4ULL) * 2ULL;
+    if (avail >= kkt_meta_sz + 4096ULL * 12ULL) {
+      kkt_cap = 4096ULL;
+    } else if (avail >= kkt_meta_sz + 512ULL * 12ULL) {
+      kkt_cap = 512ULL;
+    } else {
+      kkt_meta_sz = 0ULL;
+    }
+    if (kkt_cap > 0ULL) {
+      kkt_col_sz = bwen_align8(kkt_cap * 4ULL);
+      kkt_tau_sz = kkt_cap * 8ULL;
+    }
+  }
+  u64 fixed_sz = base_fixed + kkt_meta_sz + kkt_col_sz + kkt_tau_sz;
   u64 min_need = fixed_sz + 4096ULL;
   if (tail == NULL || tail_bytes < min_need) { return; }
   u64 rem = tail_bytes - fixed_sz;
@@ -965,6 +988,22 @@ BWEN_FN void l0c_attach_emit_arena(L0CardState *st, u8 *tail, u64 tail_bytes) {
   st->emit_mc_weights = (u64 *)(tail + cur); cur = cur + mcw_sz;
   st->emit_mc_w_cap = mcw_cap;
   st->emit_mc_w_len = 0ULL;
+  if (kkt_cap > 0ULL) {
+    u64 kmeta_one = bwen_align8(L0_CARD_FAST_MAX_OBBT * 4ULL);
+    st->obbt_emit_kkt_off = (u32 *)(tail + cur); cur = cur + kmeta_one;
+    st->obbt_emit_kkt_len = (u32 *)(tail + cur); cur = cur + kmeta_one;
+    st->emit_kkt_col = (u32 *)(tail + cur); cur = cur + kkt_col_sz;
+    st->emit_kkt_tau = (f64 *)(tail + cur); cur = cur + kkt_tau_sz;
+    st->emit_kkt_cap = kkt_cap;
+    st->emit_kkt_len = 0ULL;
+  } else {
+    st->obbt_emit_kkt_off = NULL;
+    st->obbt_emit_kkt_len = NULL;
+    st->emit_kkt_col = NULL;
+    st->emit_kkt_tau = NULL;
+    st->emit_kkt_cap = 0ULL;
+    st->emit_kkt_len = 0ULL;
+  }
   st->emit_thetas = (f64 *)(tail + cur);
   st->emit_theta_cap = th_bytes / th_stride;
   st->emit_theta_len = 0ULL;

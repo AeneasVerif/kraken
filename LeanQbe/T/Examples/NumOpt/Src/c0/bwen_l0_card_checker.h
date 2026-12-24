@@ -44,6 +44,7 @@
 #define L0C1_OP_FRONTIER_DEFER 16ULL
 #define L0C1_OBBT_DUAL_XJ 0ULL
 #define L0C1_OBBT_PRIMAL_XJ 1ULL
+#define L0C1_OBBT_DUAL_KKT 2ULL
 #define L0C1_SCR_KIND_FIX0 0ULL
 #define L0C1_SCR_KIND_FIX1 1ULL
 #define L0C1_SCR_KIND_MP_COMP 2ULL
@@ -1438,6 +1439,8 @@ BWEN_FN bool l0c1_obbt_dual_radius(const BwenL0C1Prob *prob, const f64 *lam0, co
   st->cert.tmp_hi = r_hi; return true;
 }
 
+#include "bwen_l0_card_kkt_obbt.h"
+
 /* 17c. Strict-root / SHARD_INIT-primal nonnegative u = X_j OBBT step (tag 15) */
 BWEN_FN bool l0c1_step_obbt(const BwenL0C1Prob *prob, const f64 *lam0, const u64 *comp_id,
                             const u64 *cert_w, u64 clen_w, BwenL0C1State *st) {
@@ -1457,7 +1460,11 @@ BWEN_FN bool l0c1_step_obbt(const BwenL0C1Prob *prob, const f64 *lam0, const u64
       j = j + 1ULL;
     }
   }
-  u64 mode = cert_w[pos]; f64 mu = c0_bits_to_f64(cert_w[pos + 1ULL]); pos = pos + 2ULL;
+  u64 mode = cert_w[pos];
+  if (mode == L0C1_OBBT_DUAL_KKT) {
+    return l0c1_step_obbt_kkt(prob, lam0, comp_id, cert_w, clen_w, st);
+  }
+  f64 mu = c0_bits_to_f64(cert_w[pos + 1ULL]); pos = pos + 2ULL;
   if (mode > L0C1_OBBT_PRIMAL_XJ || !iv_is_finite(mu) || !(mu >= 0.0)) {
     st->cert.err_code = L0C1_ERR_BAD_CERT; return false;
   }

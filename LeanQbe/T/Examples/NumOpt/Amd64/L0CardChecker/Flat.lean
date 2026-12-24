@@ -110,20 +110,20 @@ run_cmd do
   let listFnTy := mkApp (Lean.mkConst ``List [.one]) fnTy
   let modTy := Lean.mkConst ``LeanQbe.T.Module
   let (flatConsts, newFnConsts) ← liftCoreM <| InlineMeta.emitMatFnDefs pfx tfs false
-  if srcArr.size != 48 || newFnConsts.length != 30 then
+  if srcArr.size != 50 || newFnConsts.length != 32 then
     throwError "NumOpt.Amd64.L0CardChecker.Flat: sizes src={srcArr.size} new={newFnConsts.length}"
   let flatArr := flatConsts.toArray
   let newFnArr := newFnConsts.toArray
   let ivPfx : Name := `LeanQbe.T.Examples.NumOpt.Amd64.Convex.numOptFlatMod.fn
-  let mut fnArr : Array Lean.Expr := Array.mkEmpty 48
+  let mut fnArr : Array Lean.Expr := Array.mkEmpty 50
   for i in [:18] do
     fnArr := fnArr.push (Lean.mkConst (ivPfx ++ Name.mkSimple s!"f{i}"))
   for e in newFnArr do
     fnArr := fnArr.push e
   let slices : Array (Nat × Nat) :=
     #[(0, 3), (3, 6), (6, 7), (7, 9), (9, 10), (10, 11),
-      (11, 12), (12, 14), (14, 16), (16, 18), (18, 21), (21, 24),
-      (24, 28), (28, 30)]
+      (11, 12), (12, 14), (14, 16), (16, 18), (18, 21), (21, 25),
+      (25, 30), (30, 32)]
   let hintsFn := spillHintsFn x64Isa
   let tasks := tfs.toArray.map fun tf => Task.spawn fun () =>
     let ef := earlyOptFlat tf
@@ -168,9 +168,9 @@ run_cmd do
       addCertDef eNm tys.listExtTy prevExtE true
       prevExtE := mkApp3 (Lean.mkConst ``List.append [.zero]) extElemTy
         (Lean.mkConst cNm) (Lean.mkConst eNm)
-    let mut candsArr : Array Lean.Expr := Array.mkEmpty 49
+    let mut candsArr : Array Lean.Expr := Array.mkEmpty 51
     let mut curCands := nilFnE
-    for i in [:48] do
+    for i in [:50] do
       candsArr := candsArr.push curCands
       curCands := mkApp3 (Lean.mkConst ``List.cons [1]) fnTy fnArr[i]! curCands
     candsArr := candsArr.push curCands
@@ -186,8 +186,8 @@ run_cmd do
     let mut restProof := mkApp2 (Lean.mkConst ``Eq.refl [2]) listFnTy nilFnE
     let mut restOut := nilFnE
     let mut restSrc := nilFnE
-    for revK in [:48] do
-      let i := 47 - revK
+    for revK in [:50] do
+      let i := 49 - revK
       let fFlatE := fnArr[i]!
       let fSrcE := srcArr[i]!
       let candsE := candsArr[i]!

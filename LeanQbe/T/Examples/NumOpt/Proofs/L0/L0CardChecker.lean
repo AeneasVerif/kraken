@@ -25,6 +25,7 @@ import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.StackInfeas
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.StackInfeasBuffer
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.ObbtHelpers
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.ObbtDualRadius
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.KktObbt
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.StepObbt
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.ShardFrontier
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.ReplayStream
@@ -74,6 +75,7 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.StackInfeas
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.StackInfeasBuffer
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ObbtHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ObbtDualRadius
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.KktObbt
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.StepObbt
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ShardFrontier
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ReplayStream
@@ -157,6 +159,10 @@ public theorem l0CardCheckerCert :
     from hSat in l0CardCheckerSpecs
   has_spec hObbtDualRad : "l0c1_obbt_dual_radius", l0c1ObbtDualRadiusSpec
     from hSat in l0CardCheckerSpecs
+  has_spec hObbtApplyKkt : "l0c1_obbt_apply_kkt", l0c1ObbtApplyKktSpec
+    from hSat in l0CardCheckerSpecs
+  has_spec hStepObbtKkt : "l0c1_step_obbt_kkt", l0c1StepObbtKktSpec
+    from hSat in l0CardCheckerSpecs
   has_spec hStepObbt : "l0c1_step_obbt", l0c1StepObbtSpec from hSat in l0CardCheckerSpecs
   has_spec hCertUnseenX : "l0c1_certify_unseen_x", l0c1CertifyUnseenXSpec
     from hSat in l0CardCheckerSpecs
@@ -194,8 +200,10 @@ public theorem l0CardCheckerCert :
     SpecEntry.Impl.of (l0c1_obbt_check_nonneg_wp Γ),
     SpecEntry.Impl.of (l0c1_obbt_dual_radius_wp Γ hAddHi hSubLo hMulHi hSqrtHi
       hDot hNorm hDotNormFin hConj hEvalCj),
+    SpecEntry.Impl.of (l0c1_obbt_apply_kkt_wp Γ hAddHi hMulHi hDivHi hSqrtHi hDot hNorm),
+    SpecEntry.Impl.of (l0c1_step_obbt_kkt_wp Γ hSubHi hObbtDualRad hObbtApplyKkt),
     SpecEntry.Impl.of (l0c1_step_obbt_wp Γ hAddHi hSubHi hMulHi hDivHi hSqrtHi
-      hDot hNorm hObbtDualRad),
+      hDot hNorm hObbtDualRad hStepObbtKkt),
     SpecEntry.Impl.of (l0c1_certify_unseen_x_wp Γ hNorm),
     SpecEntry.Impl.of (l0c1_init_root_node_wp Γ),
     SpecEntry.Impl.of (l0c1_step_frontier_defer_wp Γ),

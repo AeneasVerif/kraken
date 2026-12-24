@@ -19,6 +19,7 @@ BWEN_FN bool l0c_bnb_solve(L0CardState *st) {
   st->nodes_explored = 1ULL; st->timed_out = 0ULL; st->cert.certified = 0ULL;
   st->tree_len = 0ULL; st->heap_len = 0ULL; st->fix_len = 0ULL; st->max_gap_hi = iv_pinf();
   st->emit_theta_len = 0ULL; st->emit_scr_len = 0ULL; st->emit_mc_w_len = 0ULL;
+  st->emit_kkt_len = 0ULL;
   st->l0c1_out_bytes = 0ULL;
   f64 root_mu = l0c_init_root(st);
   if (st->ev_pruned != 0ULL) {
@@ -602,6 +603,9 @@ BWEN_FN L0CardState *l0c_setup_state(const u8 *prob_buf, u64 plen, const u8 *cfg
   if ((raw_flags & L0_CARD_FAST_FLAG_NO_OBBT_RINS) == 0ULL) {
     raw_flags = raw_flags | L0_CARD_FAST_DEFAULT_STAGE4_FLAGS;
   }
+  if ((raw_flags & L0_CARD_FAST_FLAG_NO_KKT_OBBT) != 0ULL) {
+    raw_flags = raw_flags & ~L0_CARD_FAST_FLAG_KKT_OBBT;
+  }
   st->flags = raw_flags;
   st->max_time_us = bwen_rd_u64(cfg_buf, 40ULL); st->start_us = l0c_now_us();
   st->delta_min = ((st->flags & L0_CARD_FAST_FLAG_MIN_EFFECT) != 0ULL)
@@ -754,6 +758,9 @@ BWEN_FN L0CardState *l0c_setup_state(const u8 *prob_buf, u64 plen, const u8 *cfg
   st->obbt_nonneg_ok = 0ULL; st->obbt_emit_cnt = 0ULL; st->obbt_tightened_cnt = 0ULL;
   st->obbt_pool_len = 0ULL; st->obbt_P_cut = iv_pinf(); st->obbt_best_P_hi = iv_pinf();
   st->rins_improvements = 0ULL;
+  st->obbt_emit_kkt_off = NULL; st->obbt_emit_kkt_len = NULL;
+  st->emit_kkt_col = NULL; st->emit_kkt_tau = NULL;
+  st->emit_kkt_cap = 0ULL; st->emit_kkt_len = 0ULL;
   st->mc_seed_len = 0ULL; st->mc_vlen = 0ULL; st->mc_r_rem = 0ULL;
   st->mc_forbid_col = 0xFFFFFFFFu; st->mc_w_ptr = NULL;
   st->cert_fit_lo = iv_ninf(); st->root_must_mask = 0ULL;

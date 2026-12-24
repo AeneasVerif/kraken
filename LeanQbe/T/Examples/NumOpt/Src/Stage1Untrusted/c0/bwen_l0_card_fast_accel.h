@@ -45,6 +45,8 @@
 #define L0_CARD_FAST_FLAG_OBBT          16384ULL
 #define L0_CARD_FAST_FLAG_RINS          32768ULL
 #define L0_CARD_FAST_FLAG_NO_OBBT_RINS  65536ULL
+#define L0_CARD_FAST_FLAG_KKT_OBBT      131072ULL
+#define L0_CARD_FAST_FLAG_NO_KKT_OBBT   524288ULL
 
 #ifndef L0_CARD_FAST_DEFAULT_EL0PS_FLAGS
 #define L0_CARD_FAST_DEFAULT_EL0PS_FLAGS \
@@ -52,7 +54,7 @@
 #endif
 #ifndef L0_CARD_FAST_DEFAULT_STAGE4_FLAGS
 #define L0_CARD_FAST_DEFAULT_STAGE4_FLAGS \
-  (L0_CARD_FAST_FLAG_OBBT | L0_CARD_FAST_FLAG_RINS)
+  (L0_CARD_FAST_FLAG_OBBT | L0_CARD_FAST_FLAG_RINS | L0_CARD_FAST_FLAG_KKT_OBBT)
 #endif
 
 #define L0_CARD_FAST_UNDEC        0u
@@ -112,6 +114,7 @@
 #define L0C1_OP_OBBT_TIGHTEN      15ULL
 #define L0C1_OBBT_DUAL_XJ         0ULL
 #define L0C1_OBBT_PRIMAL_XJ       1ULL
+#define L0C1_OBBT_DUAL_KKT        2ULL
 #define L0_CARD_FAST_MAX_OBBT     32ULL
 
 #define L0C1_SCR_KIND_FIX0        0ULL
@@ -395,6 +398,13 @@ typedef struct {
   f64 obbt_P_cut;
   f64 obbt_best_P_hi;
   u64 rins_improvements;
+  /* Optional Study D 1A KKT-OBBT emit arena (NULL / 0 when flag unset) */
+  u32 *obbt_emit_kkt_off;
+  u32 *obbt_emit_kkt_len;
+  u32 *emit_kkt_col;
+  f64 *emit_kkt_tau;
+  u64 emit_kkt_cap;
+  u64 emit_kkt_len;
 } L0CardState;
 
 static inline u64 l0c_now_us(void) {

@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.Flat
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.S0
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.S1
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.S2
+public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.S3
 import LeanQbe.T.FlatLemmas
 
 /-!

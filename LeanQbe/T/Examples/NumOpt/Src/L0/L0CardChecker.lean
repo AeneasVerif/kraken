@@ -18,7 +18,8 @@ functions total, including `EL0PS-1/2/4` `FIX1`/`MP_COMP`/`MP_DOM0`, `OP_RESCREE
 `OP_MULTICUT_{PRUNE,SCREEN}`, nonneg `OBBT` `tag 15`, sharded frontier `tag 16`, and unseen-`X`)
 directly from disk into kernel `LeanQbe.T.Fn` definitions, `fns_wf`, and the exit-free module
 `bwenL0CardCheckerMod` (`<= std3`, zero `*Lemmas*` imports).
-Header digests: `iv64.h@4a867aa4ae84`, `bwen_l0_card_checker.h@dde2a893e3ce`.
+Header digests: `iv64.h@4a867aa4ae84`, `bwen_l0_card_kkt_obbt.h@e299b1638fba`,
+`bwen_l0_card_checker.h@9896643b2a5e`.
 -/
 
 set_option autoImplicit false
@@ -28,6 +29,8 @@ namespace LeanQbe.T.Examples.NumOpt.Src.L0CardChecker
 open LeanQbe.T LeanQbe.T.Examples.NumOpt.Src
 
 numopt_c0_header_file! "iv64.h" "LeanQbe/T/Examples/NumOpt/Interval/iv64.h"
+numopt_c0_header_file! "bwen_l0_card_kkt_obbt.h"
+  "LeanQbe/T/Examples/NumOpt/Src/c0/bwen_l0_card_kkt_obbt.h"
 numopt_c0_file! bwenL0CardChecker "LeanQbe/T/Examples/NumOpt/Src/c0/bwen_l0_card_checker.h"
 
 @[expose] public def bwenL0CardCheckerMod : Module := { fns }

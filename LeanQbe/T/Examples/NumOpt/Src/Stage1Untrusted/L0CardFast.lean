@@ -19,10 +19,11 @@ Branch-and-Bound solver (`bwen_l0_card_fast*.h`, including `bwen_checker.h` and 
 from disk into compact runtime-decoded `TFlat` IR for the opaque exit-free module
 `bwenL0CardFastMod` (`<= std3`, zero `*Lemmas*` imports, no `fns_wf` proofs).
 Header digests: `iv64.h@4a867aa4ae84`, `bwen_checker.h@df4a9f624af7`,
-`bwen_l0_card_fast_accel.h@4a990327da93`, `bwen_l0_card_fast_core.h@4037db992cb7`,
+`bwen_l0_card_fast_accel.h@3c999c1ed331`, `bwen_l0_card_fast_core.h@4037db992cb7`,
 `bwen_l0_card_fast_screen.h@92df583bf1b6`, `bwen_l0_card_fast_heur.h@454040b470dd`,
-`bwen_l0_card_fast_kelley.h@984d51928cf1`, `bwen_l0_card_fast_obbt_rins.h@1f21cc0daaf2`,
-`bwen_l0_card_fast_emit.h@1e4b5065ae12`, `bwen_l0_card_fast.h@d117dc5bedf3`.
+`bwen_l0_card_fast_kelley.h@984d51928cf1`, `bwen_l0_card_fast_obbt_rins.h@e3b98d6bc71b`,
+`bwen_l0_card_fast_kkt_obbt.h@94bc9956e6f1`, `bwen_l0_card_fast_emit.h@c2ca68393d75`,
+`bwen_l0_card_fast.h@bd4b50b4183d`.
 -/
 
 set_option autoImplicit false
@@ -45,6 +46,8 @@ numopt_c0_untrusted_header_file! "bwen_l0_card_fast_kelley.h"
   "LeanQbe/T/Examples/NumOpt/Src/Stage1Untrusted/c0/bwen_l0_card_fast_kelley.h"
 numopt_c0_untrusted_header_file! "bwen_l0_card_fast_obbt_rins.h"
   "LeanQbe/T/Examples/NumOpt/Src/Stage1Untrusted/c0/bwen_l0_card_fast_obbt_rins.h"
+numopt_c0_untrusted_header_file! "bwen_l0_card_fast_kkt_obbt.h"
+  "LeanQbe/T/Examples/NumOpt/Src/Stage1Untrusted/c0/bwen_l0_card_fast_kkt_obbt.h"
 numopt_c0_untrusted_header_file! "bwen_l0_card_fast_emit.h"
   "LeanQbe/T/Examples/NumOpt/Src/Stage1Untrusted/c0/bwen_l0_card_fast_emit.h"
 numopt_c0_untrusted_file!
