@@ -63,7 +63,8 @@ git diff main... -- bugfinders/KrakenASLChallenge.lean \
 
 - **`bugfinders/KrakenASLChallenge.lean`, `Statement.lean`: the statement itself.**
   A diff here is a new assumption (a clause of `Inv` or `Rel`, or a condition of `SoundFor` or
-  `CompleteFor` such as `Low` or `StackOK`), an instruction left without a theorem
+  `CompleteFor` such as `Low`, or an instance of `CompletePre`), an instruction left without a
+  theorem
   (`Instr.excluded`, `Instr.unpredictable`), or one claimed sound only (`imprecise`).
   It is rare, and needs a `GAPS.md` entry with evidence and a person's agreement; a new `Inv` or
   `Rel` clause also needs a negative control (`RATCHET.md`, "Negative controls").

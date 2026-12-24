@@ -716,7 +716,8 @@ theorem pairRest_bad (σ : St) (h : Inv σ) (ix : Option Index) (n : Nat)
 theorem pair_all (σ : St) (h : Inv σ) (memop : MemOp) (ix : Option Index) (base : RegOrSp .W64)
     (t t2 : Nat) (off : BitVec 64) (body : AccessDescriptor → Bits → Spec.M Unit → Spec.M Unit)
     (hsp : σ._SP_EL0.w = 64) (hR : ∀ r : XReg, (σ._R r.num).w = 64)
-    (hal : (regField base).toNat = 31 → (baseVal σ 31).toNat % 16 = 0) (σ' : St) (h' : Inv σ')
+    (hal : (regField base).toNat = 31 → (baseVal σ 31).toNat % 16 = 0 ∨ ¬ StackAlignChecked σ)
+    (σ' : St) (h' : Inv σ')
     (hb : ∀ a, GprAcc a → a.ispair = true → a.highestaddressfirst = false → ∀ k' : Spec.M Unit,
       (body a ⟨64, pairAddr ix (baseVal σ (regField base).toNat) off⟩ k').run σ = k'.run σ') :
     (pairRun memop ix (regField base).toNat t t2 off body σ).All
@@ -727,7 +728,7 @@ theorem pair_all (σ : St) (h : Inv σ) (memop : MemOp) (ix : Option Index) (bas
   refine createAcc2_all σ h _ _ _ _ _ _ (fun a ha hp hh => ?_)
   dsimp only
   unfold withBase
-  rw [base_run σ h base hsp hR hal, pairRest_run σ σ' h h' ix _ (regField base).isLt off a ha.el _ _
+  rw [base_run' σ h base hsp hR hal, pairRest_run σ σ' h h' ix _ (regField base).isLt off a ha.el _ _
     (hb a ha hp hh)]
   exact rfl
 
@@ -1115,7 +1116,8 @@ theorem ld_core [Kraken.Labels] (i : Instr) {w : RegWidth} (k : Nat) (val : List
     (hkr : ∀ s post, (KrakenASL.Kraken.run i s p).All post ↔
       StackFine s base ∧ ∃ b1 b2, Mem.loadBytes s.dmem (kaddrP s base c p ix) k = some b1 ∧
         Mem.loadBytes s.dmem (kaddrP s base c p ix + BitVec.ofNat 64 k) k = some b2 ∧
-        post ⟨{ s with regs := ((kregs ix s base c p).setRegOrZr d1 (val b1)).setRegOrZr d2 (val b2) }, p.upper⟩) :
+        post ⟨{ s with regs := ((kregs ix s base c p).setRegOrZr d1 (val b1)).setRegOrZr d2 (val b2) }, p.upper⟩)
+    (hsp : base.base = .SP → i.spBase = true) :
     SoundForAnyPC i ⟨cls, word⟩ p ∧ CompleteForAnyPC i ⟨cls, word⟩ p := by
   have setup : ∀ s σ, Setting s p σ →
       Inv { σ with krakenBranched := false } ∧ Rel ⟨s, p.lower⟩ { σ with krakenBranched := false } ∧
@@ -1162,7 +1164,8 @@ theorem ld_core [Kraken.Labels] (i : Instr) {w : RegWidth} (k : Nat) (val : List
       rw [hA, hrel0.mem]; exact h2
     have hi' := (wr_inv _ (wr_inv _ hi0 (zrField d1).toNat ((val b1).setWidth 64)).1
       (zrField d2).toNat ((val b2).setWidth 64)).1
-    have hall := pair_all _ hi0 .MemOp_LOAD ix base (zrField d1).toNat (zrField d2).toNat _ body hsp0 hR0 (hal_of s _ _ hrel0 base hst) _ hi'
+    have hall := pair_all _ hi0 .MemOp_LOAD ix base (zrField d1).toNat (zrField d2).toNat _ body hsp0 hR0
+      (fun h => .inl (hal_of s _ _ hrel0 base hst h)) _ hi'
       (fun a ha hp hh k' => hbody _ hi0 a ha hp hh _ b1 b2 h1' h2' hrel0.memLowσ k')
     rw [← heq _ hi0] at hall
     exact arm_all ⟨cls, word⟩ σ _ _ hmatch (by rw [kb_wbOpt, kb_wr, kb_wr])
@@ -1179,7 +1182,8 @@ theorem ld_core [Kraken.Labels] (i : Instr) {w : RegWidth} (k : Nat) (val : List
   · rw [hkr]
     obtain ⟨hi0, hrel0, hsp0, hR0, hA, hnb⟩ := setup s σ hs.toSetting
     have hst : StackFine s base := by
-      refine stackFine_of s σ base hs.stack (fun hc hb ha => ?_)
+      refine stackFine_of s σ base (fun hb => hs.pre (hsp hb))
+        (fun hc hb ha => ?_)
       obtain ⟨r, _⟩ := base
       cases hb
       exact Outcome.not_All_of_Bad _ (arm_bad _ σ hmatch (by
@@ -1220,7 +1224,8 @@ theorem st_core [Kraken.Labels] (i : Instr) {w : RegWidth} (k : Nat) (hk : k = 4
       (strPost σ (kaddrP s base c p ix) (Nat.toBytes (2 * k) (stpVal σ k (zrField s1).toNat (zrField s2).toNat))))
     (hkr : ∀ s post, (KrakenASL.Kraken.run i s p).All post ↔
       StackFine s base ∧ Asl.Mem.mapped s.dmem (kaddrP s base c p ix) (2 * k) = true ∧
-        post ⟨{ s with regs := kregs ix s base c p, dmem := kmem s }, p.upper⟩) :
+        post ⟨{ s with regs := kregs ix s base c p, dmem := kmem s }, p.upper⟩)
+    (hsp : base.base = .SP → i.spBase = true) :
     SoundForAnyPC i ⟨cls, word⟩ p ∧ CompleteForAnyPC i ⟨cls, word⟩ p := by
   have setup : ∀ s σ, Setting s p σ →
       Inv { σ with krakenBranched := false } ∧ Rel ⟨s, p.lower⟩ { σ with krakenBranched := false } ∧
@@ -1261,7 +1266,7 @@ theorem st_core [Kraken.Labels] (i : Instr) {w : RegWidth} (k : Nat) (hk : k = 4
           (BitVec.ofInt 64 (c.interp! p).toInt)) (2 * k) = true := by
       rw [hA, hrel0.mem]; exact hmap
     have hall := pair_all _ hi0 .MemOp_STORE ix base (zrField s1).toNat (zrField s2).toNat _
-      (stpBody k (zrField s1).toNat (zrField s2).toNat) hsp0 hR0 (hal_of s _ _ hrel0 base hst)
+      (stpBody k (zrField s1).toNat (zrField s2).toNat) hsp0 hR0 (fun h => .inl (hal_of s _ _ hrel0 base hst h))
       (stored { σ with krakenBranched := false } (pairAddr ix (baseVal { σ with krakenBranched := false }
         (regField base).toNat) (BitVec.ofInt 64 (c.interp! p).toInt))
         (Nat.toBytes (2 * k) (stpVal { σ with krakenBranched := false } k (zrField s1).toNat (zrField s2).toNat)))
@@ -1285,7 +1290,8 @@ theorem st_core [Kraken.Labels] (i : Instr) {w : RegWidth} (k : Nat) (hk : k = 4
   · rw [hkr]
     obtain ⟨hi0, hrel0, hsp0, hR0, hA, hnb⟩ := setup s σ hs.toSetting
     have hst : StackFine s base := by
-      refine stackFine_of s σ base hs.stack (fun hc hb ha => ?_)
+      refine stackFine_of s σ base (fun hb => hs.pre (hsp hb))
+        (fun hc hb ha => ?_)
       obtain ⟨r, _⟩ := base
       cases hb
       exact Outcome.not_All_of_Bad _ (arm_bad _ σ hmatch (by
@@ -1312,6 +1318,90 @@ theorem st_core [Kraken.Labels] (i : Instr) {w : RegWidth} (k : Nat) (hk : k = 4
     simp only at hq'
     subst hq'
     exact hq _ (hpost s σ hs.toSetting hmap).2.2
+
+/-! ## Unchecked stack alignment (for `completePre_needed`) -/
+
+theorem ld_core_needed [Kraken.Labels] (i : Instr) {w : RegWidth} (k : Nat) (val : List UInt8 → BitVec w.bits)
+    (d1 d2 : RegOrZr w) (base : RegOrSp .W64) (c : ConstExpr) (ix : Option Index) (p : Std.Rco Int64)
+    (cls : Cls) (word : BitVec 32) (body : AccessDescriptor → Bits → Spec.M Unit → Spec.M Unit)
+    (_hne : PairNoOverlap ix (regField base).toNat (zrField d1).toNat (zrField d2).toNat)
+    (hmatch : cls.encodings.any (·.matches word) = true)
+    (heq : ∀ σ, Inv σ → (Cls.run cls ⟨32, word⟩).run σ =
+      pairRun .MemOp_LOAD ix (regField base).toNat (zrField d1).toNat (zrField d2).toNat
+        (BitVec.ofInt 64 (c.interp! p).toInt) body σ)
+    (hbody : ∀ σ, Inv σ → ∀ a, GprAcc a → a.ispair = true → a.highestaddressfirst = false →
+      ∀ (A : BitVec 64) b1 b2, σ.mem.loadBytes A k = some b1 →
+        σ.mem.loadBytes (A + BitVec.ofNat 64 k) k = some b2 → MemLow σ.mem → ∀ k' : Spec.M Unit,
+        (body a ⟨64, A⟩ k').run σ = k'.run (MovWide.wr (MovWide.wr σ (zrField d1).toNat ((val b1).setWidth 64))
+          (zrField d2).toNat ((val b2).setWidth 64)))
+    (_hbad : ∀ σ, Inv σ → ∀ a, GprAcc a → a.ispair = true → a.highestaddressfirst = false →
+      ∀ (A : BitVec 64), Asl.Mem.mapped σ.mem A (2 * k) = false → MemLow σ.mem → ∀ k' : Spec.M Unit,
+        ((body a ⟨64, A⟩ k').run σ).Bad)
+    (hkr : ∀ s post, (KrakenASL.Kraken.run i s p).All post ↔
+      StackFine s base ∧ ∃ b1 b2, Mem.loadBytes s.dmem (kaddrP s base c p ix) k = some b1 ∧
+        Mem.loadBytes s.dmem (kaddrP s base c p ix + BitVec.ofNat 64 k) k = some b2 ∧
+        post ⟨{ s with regs := ((kregs ix s base c p).setRegOrZr d1 (val b1)).setRegOrZr d2 (val b2) }, p.upper⟩)
+    (hb : base.base = .SP) :
+    SpNeeded i ⟨cls, word⟩ p (fun s => kaddrP s base c p ix) (2 * k) := by
+  refine ⟨fun s σ hs hn hmap => ?_, fun s ha hk => ha (((hkr s _).mp hk).1 hb)⟩
+  have hrel0 := Branch.rel_kb s _ σ hs.rel
+  have hi0 : Inv { σ with krakenBranched := false } := hs.inv.of_fixed rfl
+  have hA := pairAddr_eq s _ _ hrel0 base c p ix
+  rw [show 2 * k = k + k by omega] at hmap
+  obtain ⟨bs, hbs⟩ := loadBytes_of_mapped hmap
+  obtain ⟨b1, b2, -, -, -, h1, h2⟩ := loadBytes_split _ _ _ _ hbs
+  have h1' : ({ σ with krakenBranched := false } : St).mem.loadBytes
+      (pairAddr ix (baseVal { σ with krakenBranched := false } (regField base).toNat)
+        (BitVec.ofInt 64 (c.interp! p).toInt)) k = some b1 := by
+    rw [hA, hrel0.mem]; exact h1
+  have h2' : ({ σ with krakenBranched := false } : St).mem.loadBytes
+      (pairAddr ix (baseVal { σ with krakenBranched := false } (regField base).toNat)
+        (BitVec.ofInt 64 (c.interp! p).toInt) + BitVec.ofNat 64 k) k = some b2 := by
+    rw [hA, hrel0.mem]; exact h2
+  have hi' := (wr_inv _ (wr_inv _ hi0 (zrField d1).toNat ((val b1).setWidth 64)).1
+    (zrField d2).toNat ((val b2).setWidth 64)).1
+  have hall := pair_all _ hi0 .MemOp_LOAD ix base (zrField d1).toNat (zrField d2).toNat _ body
+    (by rw [hrel0.sp]; rfl) (fun r => by rw [hrel0.gpr r]; rfl) (fun _ => .inr (not_checked_kb hn)) _ hi'
+    (fun a ha hp hh k' => hbody _ hi0 a ha hp hh _ b1 b2 h1' h2' hrel0.memLowσ k')
+  rw [← heq _ hi0] at hall
+  exact Outcome.All_mono _ (fun _ _ => trivial) (fun _ h => h)
+    (arm_all ⟨cls, word⟩ σ _ _ hmatch (by rw [kb_wbOpt, kb_wr, kb_wr]) rfl hall)
+
+theorem st_core_needed [Kraken.Labels] (i : Instr) {w : RegWidth} (k : Nat) (hk : k = 4 ∨ k = 8)
+    (s1 s2 : RegOrZr w) (base : RegOrSp .W64) (c : ConstExpr) (ix : Option Index) (p : Std.Rco Int64)
+    (cls : Cls) (word : BitVec 32) (kmem : MachineData → Asl.Mem)
+    (hmatch : cls.encodings.any (·.matches word) = true)
+    (heq : ∀ σ, Inv σ → (Cls.run cls ⟨32, word⟩).run σ =
+      pairRun .MemOp_STORE ix (regField base).toNat (zrField s1).toNat (zrField s2).toNat
+        (BitVec.ofInt 64 (c.interp! p).toInt) (stpBody k (zrField s1).toNat (zrField s2).toNat) σ)
+    (_hrelm : ∀ s σ, Setting s p σ → Asl.Mem.mapped s.dmem (kaddrP s base c p ix) (2 * k) = true →
+      Rel ⟨{ s with dmem := kmem s }, p.upper⟩
+      (strPost σ (kaddrP s base c p ix) (Nat.toBytes (2 * k) (stpVal σ k (zrField s1).toNat (zrField s2).toNat))))
+    (hkr : ∀ s post, (KrakenASL.Kraken.run i s p).All post ↔
+      StackFine s base ∧ Asl.Mem.mapped s.dmem (kaddrP s base c p ix) (2 * k) = true ∧
+        post ⟨{ s with regs := kregs ix s base c p, dmem := kmem s }, p.upper⟩)
+    (hb : base.base = .SP) :
+    SpNeeded i ⟨cls, word⟩ p (fun s => kaddrP s base c p ix) (2 * k) := by
+  refine ⟨fun s σ hs hn hmap => ?_, fun s ha hk => ha (((hkr s _).mp hk).1 hb)⟩
+  have hrel0 := Branch.rel_kb s _ σ hs.rel
+  have hi0 : Inv { σ with krakenBranched := false } := hs.inv.of_fixed rfl
+  have hR0 : ∀ r : XReg, (({ σ with krakenBranched := false } : St)._R r.num).w = 64 :=
+    fun r => by rw [hrel0.gpr r]; rfl
+  have hm : Asl.Mem.mapped ({ σ with krakenBranched := false } : St).mem
+      (pairAddr ix (baseVal { σ with krakenBranched := false } (regField base).toNat)
+        (BitVec.ofInt 64 (c.interp! p).toInt)) (2 * k) = true := by
+    rw [pairAddr_eq s _ _ hrel0 base c p ix, hrel0.mem]; exact hmap
+  have hall := pair_all _ hi0 .MemOp_STORE ix base (zrField s1).toNat (zrField s2).toNat _
+    (stpBody k (zrField s1).toNat (zrField s2).toNat) (by rw [hrel0.sp]; rfl) hR0
+    (fun _ => .inr (not_checked_kb hn))
+    (stored { σ with krakenBranched := false } (pairAddr ix (baseVal { σ with krakenBranched := false }
+      (regField base).toNat) (BitVec.ofInt 64 (c.interp! p).toInt))
+      (Nat.toBytes (2 * k) (stpVal { σ with krakenBranched := false } k (zrField s1).toNat (zrField s2).toNat)))
+    (hi0.of_fixed rfl) (fun a ha hp hh k' => stpBody_run _ hi0 k hk (zrField s1) (zrField s2) a ha hp hh _
+      (Branch.zr_R _ hR0 s1) (Branch.zr_R _ hR0 s2) hm hrel0.memLowσ k')
+  rw [← heq _ hi0] at hall
+  exact Outcome.All_mono _ (fun _ _ => trivial) (fun _ h => h)
+    (arm_all ⟨cls, word⟩ σ _ _ hmatch (by rw [kb_wbOpt]; rfl) rfl hall)
 
 /-! ## The classes, by index mode -/
 
@@ -1776,6 +1866,28 @@ theorem ldp_matches [Kraken.Labels] (w : RegWidth) (d1 d2 : RegOrZr w) (base : R
   refine ld_core _ (w : MemWidth).bytes (fun b => BitVec.ofNat w.bits (Nat.ofBytes b)) d1 d2 base c ix p _ _
     (ldpBody (w : MemWidth).bytes (zrField d1).toNat (zrField d2).toNat) (pno_of ix base d1 d2 hno)
     (matches_ldp w ix _ _ _ _) (fun σ hσ => ?_) ?_ ?_ (fun s post => kraken_ldp w d1 d2 base c ix s p post)
+    (fun hb => by simp [Instr.spBase, Instr.spBase.isSP, hb])
+  · rw [ldp_eq σ hσ w ix _ _ _ _ (zr_ne d1 d2 htt) (pno_of ix base d1 d2 hno), hoff]
+  · intro σ hσ a ha hp hh A b1 b2 h1 h2 hlow k'
+    cases w
+    · exact ldpBody_run σ hσ 4 (by decide) (zrField d1) (zrField d2) a ha hp hh A b1 b2 h1 h2 hlow k'
+    · exact ldpBody_run σ hσ 8 (by decide) (zrField d1) (zrField d2) a ha hp hh A b1 b2 h1 h2 hlow k'
+  · intro σ hσ a ha hp hh A hm hlow k'
+    exact ldpBody_bad σ hσ _ (by cases w <;> decide) _ _ a ha hp hh A hm hlow k'
+
+theorem ldp_needed [Kraken.Labels] (w : RegWidth) (d1 d2 : RegOrZr w) (base : RegOrSp .W64) (c : ConstExpr)
+    (ix : Option Index) (p : Std.Rco Int64) (e : Enc) (hb : base.base = .SP) (htt : sameZr d1 d2 = false)
+    (hno : ix = none ∨ (sameReg base d1 = false ∧ sameReg base d2 = false))
+    (he : e ∈ encode ⟨w, .LDP d1 d2 ⟨base, .imm ⟨c, ix⟩⟩⟩ (·.interp! p)) :
+    SpNeeded ⟨w, .LDP d1 d2 ⟨base, .imm ⟨c, ix⟩⟩⟩ e p
+      (fun s => kaddrP s base c p ix) (2 * (w : MemWidth).bytes) := by
+  rw [encode_ldp] at he
+  obtain ⟨hf, rfl⟩ := pair_mem he
+  have hoff := pairOff_w w _ hf
+  refine ld_core_needed _ (w : MemWidth).bytes (fun b => BitVec.ofNat w.bits (Nat.ofBytes b)) d1 d2 base c ix p _ _
+    (ldpBody (w : MemWidth).bytes (zrField d1).toNat (zrField d2).toNat) (pno_of ix base d1 d2 hno)
+    (matches_ldp w ix _ _ _ _) (fun σ hσ => ?_) ?_ ?_ (fun s post => kraken_ldp w d1 d2 base c ix s p post)
+    hb
   · rw [ldp_eq σ hσ w ix _ _ _ _ (zr_ne d1 d2 htt) (pno_of ix base d1 d2 hno), hoff]
   · intro σ hσ a ha hp hh A b1 b2 h1 h2 hlow k'
     cases w
@@ -1796,6 +1908,26 @@ theorem ldpsw_matches [Kraken.Labels] (d1 d2 : RegOrZr .W64) (base : RegOrSp .W6
   refine ld_core _ 4 (fun b => ((BitVec.ofNat 32 (Nat.ofBytes b)).signExtend 64 : BitVec 64)) d1 d2 base c ix p
     _ _ (ldpswBody (zrField d1).toNat (zrField d2).toNat) (pno_of ix base d1 d2 hno)
     (matches_ldpsw ix _ _ _ _) (fun σ hσ => ?_) ?_ ?_ (fun s post => kraken_ldpsw d1 d2 base c ix s p post)
+    (fun hb => by simp [Instr.spBase, Instr.spBase.isSP, hb])
+  · rw [ldpsw_eq σ hσ ix _ _ _ _ (zr_ne d1 d2 htt) (pno_of ix base d1 d2 hno), hoff]
+  · intro σ hσ a ha hp hh A b1 b2 h1 h2 hlow k'
+    rw [ldpswBody_run σ hσ (zrField d1) (zrField d2) a ha hp hh A b1 b2 h1 h2 hlow k', sw64, sw64]
+  · intro σ hσ a ha hp hh A hm hlow k'
+    exact ldpswBody_bad σ hσ _ _ a ha hp hh A hm hlow k'
+
+theorem ldpsw_needed [Kraken.Labels] (d1 d2 : RegOrZr .W64) (base : RegOrSp .W64) (c : ConstExpr)
+    (ix : Option Index) (p : Std.Rco Int64) (e : Enc) (hb : base.base = .SP) (htt : sameZr d1 d2 = false)
+    (hno : ix = none ∨ (sameReg base d1 = false ∧ sameReg base d2 = false))
+    (he : e ∈ encode ⟨.W64, .LDPSW d1 d2 ⟨base, .imm ⟨c, ix⟩⟩⟩ (·.interp! p)) :
+    SpNeeded ⟨.W64, .LDPSW d1 d2 ⟨base, .imm ⟨c, ix⟩⟩⟩ e p
+      (fun s => kaddrP s base c p ix) (2 * 4) := by
+  rw [encode_ldpsw] at he
+  obtain ⟨hf, rfl⟩ := pair_mem he
+  have hoff := pairOff_eq 2 4 (.inl ⟨rfl, rfl⟩) _ hf
+  refine ld_core_needed _ 4 (fun b => ((BitVec.ofNat 32 (Nat.ofBytes b)).signExtend 64 : BitVec 64)) d1 d2 base c ix p
+    _ _ (ldpswBody (zrField d1).toNat (zrField d2).toNat) (pno_of ix base d1 d2 hno)
+    (matches_ldpsw ix _ _ _ _) (fun σ hσ => ?_) ?_ ?_ (fun s post => kraken_ldpsw d1 d2 base c ix s p post)
+    hb
   · rw [ldpsw_eq σ hσ ix _ _ _ _ (zr_ne d1 d2 htt) (pno_of ix base d1 d2 hno), hoff]
   · intro σ hσ a ha hp hh A b1 b2 h1 h2 hlow k'
     rw [ldpswBody_run σ hσ (zrField d1) (zrField d2) a ha hp hh A b1 b2 h1 h2 hlow k', sw64, sw64]
@@ -1816,6 +1948,25 @@ theorem stp_matches [Kraken.Labels] (w : RegWidth) (s1 s2 : RegOrZr w) (base : R
     (matches_stp w ix _ _ _ _) (fun σ hσ => ?_)
     (fun s σ hs hm => rel_stp s p.lower p.upper σ hs.rel s1 s2 _ (by rw [hs.len]; simp) hm)
     (fun s post => kraken_stp' w s1 s2 base c ix s p post)
+    (fun hb => by simp [Instr.spBase, Instr.spBase.isSP, hb])
+  rw [stp_eq σ hσ w ix _ _ _ _ (pno_of ix base s1 s2 hno), hoff]
+
+theorem stp_needed [Kraken.Labels] (w : RegWidth) (s1 s2 : RegOrZr w) (base : RegOrSp .W64) (c : ConstExpr)
+    (ix : Option Index) (p : Std.Rco Int64) (e : Enc) (hb : base.base = .SP)
+    (hno : ix = none ∨ (sameReg base s1 = false ∧ sameReg base s2 = false))
+    (he : e ∈ encode ⟨w, .STP s1 s2 ⟨base, .imm ⟨c, ix⟩⟩⟩ (·.interp! p)) :
+    SpNeeded ⟨w, .STP s1 s2 ⟨base, .imm ⟨c, ix⟩⟩⟩ e p
+      (fun s => kaddrP s base c p ix) (2 * (w : MemWidth).bytes) := by
+  rw [encode_stp] at he
+  obtain ⟨hf, rfl⟩ := pair_mem he
+  have hoff := pairOff_w w _ hf
+  refine st_core_needed _ (w : MemWidth).bytes (by cases w <;> decide) s1 s2 base c ix p _ _
+    (fun s => Mem.storeInt (Mem.storeInt s.dmem (kaddrP s base c p ix) w.bytes (s.regs.getRegOrZr s1).toInt)
+      (kaddrP s base c p ix + BitVec.ofNat 64 w.bytes) w.bytes (s.regs.getRegOrZr s2).toInt)
+    (matches_stp w ix _ _ _ _) (fun σ hσ => ?_)
+    (fun s σ hs hm => rel_stp s p.lower p.upper σ hs.rel s1 s2 _ (by rw [hs.len]; simp) hm)
+    (fun s post => kraken_stp' w s1 s2 base c ix s p post)
+    hb
   rw [stp_eq σ hσ w ix _ _ _ _ (pno_of ix base s1 s2 hno), hoff]
 
 

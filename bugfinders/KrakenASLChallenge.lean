@@ -57,7 +57,7 @@ public theorem kraken_complete [Labels] (i : Instr) (hx : i.excluded = false)
     (p : Std.Rco Int64) (hlen : p.upper = p.lower + 4)
     (e : Enc) (he : e ∈ encode i (·.interp! p))
     (s : MachineData) (σ : St) (hinv : Inv σ) (hrel : Rel ⟨s, p.lower⟩ σ)
-    (post : MachineState → Prop) (hstack : StackOK s σ)
+    (post : MachineState → Prop) (hpre : CompletePre i s σ)
     (hs : (Arm.run e σ).All (fun (_, σ') => ∀ st', Rel st' σ' → post st') (fun _ => False)) :
     (Kraken.run i s p).All (fun st => Low st.pc.toBitVec → post st) := by
   sorry
@@ -93,6 +93,11 @@ public theorem unpredictable_justified : UnpredictableJustified := by
 Kraken proves something the spec does not allow. Vacuous today: no class in scope needs a
 feature. -/
 public theorem features_needed : FeaturesNeeded := by
+  sorry
+
+/-- Completeness's per-instruction assumption (`CompletePre`) is needed wherever it is made: without
+it, completeness is false for that instruction. -/
+public theorem completePre_needed : CompletePreNeeded := by
   sorry
 
 /-- The headline is vacuous outside the encoder's scope (`Instr.inScope`), so what it leaves out is

@@ -287,8 +287,8 @@ theorem kraken_sound [Labels] (i : Instr) (hx : i.excluded = false)
   (kraken_matches_asl i hx).1 _ p e he s σ post ⟨hinv, hrel, hlen⟩ hfeat hk
 
 /-- Completeness, the converse. In the same setting, for an instruction not listed as imprecise, and
-where the stack is aligned or the OS checks that it is (`StackOK`; see "Alignment" in
-`Statement.lean`): if the spec neither faults nor fails, and `post` holds of every Kraken state
+where the state meets the instruction's own assumption (`CompletePre`: for a load or store through
+SP, that the stack is aligned or the OS checks that it is; see "Alignment" in `Statement.lean`): if the spec neither faults nor fails, and `post` holds of every Kraken state
 that agrees with one of its outcomes, then Kraken proves `post` of every outcome that continues
 at a user-space address (`Low`). So Kraken leaves nothing undetermined, and reports no fault, where
 the spec determines the outcome. -/
@@ -296,26 +296,27 @@ theorem kraken_complete [Labels] (i : Instr) (hx : i.excluded = false) (hp : imp
     (p : Std.Rco Int64) (hlen : p.upper = p.lower + 4)
     (e : Enc) (he : e ∈ encode i (·.interp! p))
     (s : MachineData) (σ : St) (hinv : Inv σ) (hrel : Rel ⟨s, p.lower⟩ σ)
-    (post : MachineState → Prop) (hstack : StackOK s σ)
+    (post : MachineState → Prop) (hpre : CompletePre i s σ)
     (hs : (Arm.run e σ).All (fun (_, σ') => ∀ st', Rel st' σ' → post st') (fun _ => False)) :
     (Kraken.run i s p).All (fun st => Low st.pc.toBitVec → post st) :=
   (kraken_matches_asl i hx).2 (by simp [Imprecise, hp]) _ p e he s σ post
-    ⟨⟨hinv, hrel, hlen⟩, hstack⟩ hs
+    ⟨⟨hinv, hrel, hlen⟩, hpre⟩ hs
 
 /-! ## The hypotheses can be met -/
 
 /-- A spec state related to Kraken's `s` at `pc`, with every feature off except AArch64 at EL0 and
-EL1, `SCTLR_EL1.SA0` set (stack alignment checked, as on Linux), an atomicity granule of 16 bytes,
-no fault for a misaligned access split into bytes (`Unpredictable_DEVPAGE2`), and every other state
-at `aslref`'s initial value. `TCR_EL1` is `tcr`, by default zero (top-byte-ignore off). -/
+EL1, `SCTLR_EL1.SA0` set (stack alignment checked, as on Linux) unless `sa0` is false (then
+`SCTLR_EL1` is zero), an atomicity granule of 16 bytes, no fault for a misaligned access split into
+bytes (`Unpredictable_DEVPAGE2`), and every other state at `aslref`'s initial value. `TCR_EL1` is
+`tcr`, by default zero (top-byte-ignore off). -/
 def witnessCU (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64)
-    (tcr : BitVec 64 := 0) : St :=
+    (tcr : BitVec 64 := 0) (sa0 : Bool := true) : St :=
   { St.init with
     «_R» := fun i => if h : 0 ≤ i ∧ i < 31 then
         bits64 (s.regs.getXReg (xregOfNat i.toNat (by omega))).toBitVec else St.init.«_R» i,
     «_SP_EL0» := bits64 s.regs.SP.toBitVec,
     «_PC» := bits64 pc.toBitVec,
-    «_SCTLR_EL1» := 0x10#64,
+    «_SCTLR_EL1» := if sa0 then 0x10#64 else 0#64,
     «_TCR_EL1» := tcr,
     PSTATE := { St.init.PSTATE with
       N := bit s.status.n, Z := bit s.status.z, C := bit s.status.c, V := bit s.status.v },
@@ -346,8 +347,9 @@ def witness (s : MachineData) (pc : Int64) : St := witnessCU witnessOracle s pc
 
 /-- The witness's addresses are AArch64 addresses with top-byte-ignore off: with only AArch64 EL0
 and EL1, EL0's translation regime is EL1's, and `TCR_EL1` is zero, so `AddrTop` is 63. -/
-theorem witness_addrTop (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64) :
-    AddrTopOK (witnessCU cu s pc) := by
+theorem witness_addrTop (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64)
+    (sa0 : Bool := true) :
+    AddrTopOK (witnessCU cu s pc 0 sa0) := by
   intro σ' h a instr ha
   refine ⟨63, .inr rfl, ?_⟩
   simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
@@ -361,8 +363,8 @@ theorem witness_addrTop (cu : Unpredictable → Constraint) (s : MachineData) (p
 
 /-- The witness has no shadow stack: `GCSCRE0_EL1` is zero. -/
 theorem witness_noGcs (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64)
-    (tcr : BitVec 64 := 0) :
-    NoGcs (witnessCU cu s pc tcr) := by
+    (tcr : BitVec 64 := 0) (sa0 : Bool := true) :
+    NoGcs (witnessCU cu s pc tcr sa0) := by
   intro σ' h
   simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
   obtain ⟨-, -, -, -, -, -, -, hg, -⟩ := h
@@ -370,8 +372,8 @@ theorem witness_noGcs (cu : Unpredictable → Constraint) (s : MachineData) (pc 
 
 /-- The witness does not enforce data alignment: EL0's regime is EL1's, and `SCTLR_EL1.A` is clear. -/
 theorem witness_noAlignCheck (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64)
-    (tcr : BitVec 64 := 0) :
-    NoAlignCheck (witnessCU cu s pc tcr) := by
+    (tcr : BitVec 64 := 0) (sa0 : Bool := true) :
+    NoAlignCheck (witnessCU cu s pc tcr sa0) := by
   intro σ' h
   simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
   obtain ⟨hel, -, -, -, hf, -, -, -, ⟨hs1, -⟩, -⟩ := h
@@ -381,12 +383,12 @@ theorem witness_noAlignCheck (cu : Unpredictable → Constraint) (s : MachineDat
     ELUsingAArch32_rec, ELStateUsingAArch32_with, ELStateUsingAArch32K_with, IsSecureBelowEL3, HaveEL,
     HaveAArch32EL, HaveAArch64, IsFeatureImplemented, SecureOnlyImplementation, Asl.assert,
     Asl.Bits.eq, Asl.Bits.lit, hf, hel', hv, ELIsInHost, ELIsInHost_with, SCTLR_EL1]
-  rw [hs1]; rfl
+  rw [hs1]; cases sa0 <;> rfl
 
 /-- The witness's data is little-endian: EL0's regime is EL1's, and `SCTLR_EL1.E0E` is clear. -/
 theorem witness_littleEndian (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64)
-    (tcr : BitVec 64 := 0) :
-    LittleEndian (witnessCU cu s pc tcr) := by
+    (tcr : BitVec 64 := 0) (sa0 : Bool := true) :
+    LittleEndian (witnessCU cu s pc tcr sa0) := by
   intro σ' h
   simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
   obtain ⟨hel, hnrw, -, -, hf, -, -, -, ⟨hs1, -⟩, -⟩ := h
@@ -399,12 +401,12 @@ theorem witness_littleEndian (cu : Unpredictable → Constraint) (s : MachineDat
     ELStateUsingAArch32K_with, IsSecureBelowEL3, HaveEL, HaveAArch32EL, IsFeatureImplemented,
     SecureOnlyImplementation, Asl.assert, Asl.Bits.eq, Asl.Bits.lit, hf, hel', hv, hnrw',
     ELIsInHost, ELIsInHost_with]
-  rw [hs1]; simp
+  rw [hs1]; cases sa0 <;> simp
 
 /-- The witness has no checked pointer arithmetic: FEAT_CPA2 is not implemented. -/
 theorem witness_noPointerCheck (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64)
-    (tcr : BitVec 64 := 0) :
-    NoPointerCheck (witnessCU cu s pc tcr) := by
+    (tcr : BitVec 64 := 0) (sa0 : Bool := true) :
+    NoPointerCheck (witnessCU cu s pc tcr sa0) := by
   intro σ' h
   simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
   obtain ⟨-, -, -, -, hf, -⟩ := h
@@ -412,8 +414,8 @@ theorem witness_noPointerCheck (cu : Unpredictable → Constraint) (s : MachineD
 
 /-- The witness has no tag-check faults: EL0's regime is EL1's, and `SCTLR_EL1.TCF0` is zero. -/
 theorem witness_noTagCheck (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64)
-    (tcr : BitVec 64 := 0) :
-    NoTagCheckFaults (witnessCU cu s pc tcr) := by
+    (tcr : BitVec 64 := 0) (sa0 : Bool := true) :
+    NoTagCheckFaults (witnessCU cu s pc tcr sa0) := by
   intro σ' h read
   simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
   obtain ⟨hel, -, -, -, hf, -, -, -, ⟨hs1, -⟩, -⟩ := h
@@ -423,12 +425,12 @@ theorem witness_noTagCheck (cu : Unpredictable → Constraint) (s : MachineData)
     ELUsingAArch32_rec, ELStateUsingAArch32_with, ELStateUsingAArch32K_with, IsSecureBelowEL3, HaveEL,
     HaveAArch32EL, HaveAArch64, IsFeatureImplemented, SecureOnlyImplementation, Asl.assert,
     Asl.Bits.eq, Asl.Bits.lit, hf, hel', hv, ELIsInHost, ELIsInHost_with, SCTLR_EL1, Asl.Bits.slice]
-  rw [hs1]; rfl
+  rw [hs1]; cases sa0 <;> rfl
 
 /-- The witness does not profile: FEAT_SPE is not implemented. -/
 theorem witness_noSpe (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64)
-    (tcr : BitVec 64 := 0) :
-    NoSpe (witnessCU cu s pc tcr) := by
+    (tcr : BitVec 64 := 0) (sa0 : Bool := true) :
+    NoSpe (witnessCU cu s pc tcr sa0) := by
   intro σ' h
   simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
   obtain ⟨-, -, -, -, hf, -⟩ := h
@@ -437,8 +439,8 @@ theorem witness_noSpe (cu : Unpredictable → Constraint) (s : MachineData) (pc 
 /-- The witness does not record branches: only EL0 and EL1 are implemented, and `BRBCR_EL1.E0BRE`
 is clear. -/
 theorem witness_noBrbe (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64)
-    (tcr : BitVec 64 := 0) :
-    NoBrbe (witnessCU cu s pc tcr) := by
+    (tcr : BitVec 64 := 0) (sa0 : Bool := true) :
+    NoBrbe (witnessCU cu s pc tcr sa0) := by
   intro σ' h
   simp only [St.fixed, witnessCU, Prod.mk.injEq] at h
   obtain ⟨-, -, -, -, hf, -, -, -, -, ⟨-, -, -, -, -, hb1, -, hbf⟩, -⟩ := h
@@ -457,25 +459,50 @@ theorem witness_stack (cu : Unpredictable → Constraint) (s : MachineData) (pc 
     HaveAArch32EL, HaveAArch64, IsFeatureImplemented, SecureOnlyImplementation, Asl.assert,
     Asl.Bits.eq, Asl.Bits.lit, witnessCU, St.init, ELIsInHost]
 
+/-- With `sa0` false, the witness does not check stack alignment: `SCTLR_EL1` is zero. -/
+theorem witness_noStack (cu : Unpredictable → Constraint) (s : MachineData) (pc : Int64)
+    (tcr : BitVec 64 := 0) :
+    ¬ StackAlignChecked (witnessCU cu s pc tcr false) := by
+  rintro ⟨v, hv, hb⟩
+  have h0 : SCTLR_ELx.run (witnessCU cu s pc tcr false) =
+      .ok (⟨64, 0#64⟩, witnessCU cu s pc tcr false) := by
+    simp [SCTLR_ELx, «S1TranslationRegime-1», S1TranslationRegime, SCTLR_EL, SCTLR_EL1, ELUsingAArch32,
+      ELUsingAArch32_rec, ELStateUsingAArch32_with, ELStateUsingAArch32K_with, IsSecureBelowEL3, HaveEL,
+      HaveAArch32EL, HaveAArch64, IsFeatureImplemented, SecureOnlyImplementation, Asl.assert,
+      Asl.Bits.eq, Asl.Bits.lit, witnessCU, St.init, ELIsInHost]
+  rw [h0] at hv
+  obtain ⟨rfl, -⟩ := Prod.mk.inj (Asl.Outcome.ok.inj hv)
+  simp at hb
+
+/-- The witness, with any `TCR_EL1` for which `AddrTopOK` holds and whether it checks stack
+alignment or not, meets the common setting, for any implementation choices that do not make a
+misaligned access split into bytes fault. -/
+theorem witnessCU_setting (cu : Unpredictable → Constraint)
+    (hcu : cu .Unpredictable_DEVPAGE2 = .Constraint_NONE) (tcr : BitVec 64) (sa0 : Bool)
+    (s : MachineData) (p : Std.Rco Int64) (hp : p.upper = p.lower + 4)
+    (htcr : AddrTopOK (witnessCU cu s p.lower tcr sa0)) (hlow : MemLow s.dmem) :
+    Setting s p (witnessCU cu s p.lower tcr sa0) := by
+  refine ⟨⟨rfl, rfl, ⟨rfl, rfl, rfl⟩, rfl, rfl, htcr,
+    witness_noGcs cu s _ _ _, witness_noAlignCheck cu s _ _ _, witness_littleEndian cu s _ _ _,
+    witness_noPointerCheck cu s _ _ _, witness_noTagCheck cu s _ _ _, witness_noSpe cu s _ _ _,
+    witness_noBrbe cu s _ _ _, ⟨by simp [witnessCU], by simp [witnessCU]⟩, .inr hcu,
+    fun _ h => by simp [witnessCU] at h⟩,
+    ⟨?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hlow⟩, hp⟩
+  intro r; cases r <;> rfl
+
 /-- The witness, with any `TCR_EL1` for which `AddrTopOK` holds, meets every hypothesis, for any
 implementation choices that do not make a misaligned access split into bytes fault. -/
 theorem witnessCU_ok' (cu : Unpredictable → Constraint) (hcu : cu .Unpredictable_DEVPAGE2 = .Constraint_NONE)
     (tcr : BitVec 64) (s : MachineData) (p : Std.Rco Int64) (hp : p.upper = p.lower + 4)
     (htcr : AddrTopOK (witnessCU cu s p.lower tcr)) (hlow : MemLow s.dmem) :
-    CompleteSetting s p (witnessCU cu s p.lower tcr) := by
-  refine ⟨⟨⟨rfl, rfl, ⟨rfl, rfl, rfl⟩, rfl, rfl, htcr,
-    witness_noGcs cu s _ _, witness_noAlignCheck cu s _ _, witness_littleEndian cu s _ _,
-    witness_noPointerCheck cu s _ _, witness_noTagCheck cu s _ _, witness_noSpe cu s _ _,
-    witness_noBrbe cu s _ _, ⟨by simp [witnessCU], by simp [witnessCU]⟩, .inr hcu,
-    fun _ h => by simp [witnessCU] at h⟩,
-    ⟨?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hlow⟩, hp⟩, .inr (witness_stack cu s _ _)⟩
-  intro r; cases r <;> rfl
+    Setting s p (witnessCU cu s p.lower tcr) ∧ ∀ i, CompletePre i s (witnessCU cu s p.lower tcr) :=
+  ⟨witnessCU_setting cu hcu tcr true s p hp htcr hlow, fun _ _ => .inr (witness_stack cu s _ _)⟩
 
 /-- The witness meets every hypothesis, for any implementation choices that do not make a
 misaligned access split into bytes fault. -/
 theorem witnessCU_ok (cu : Unpredictable → Constraint) (hcu : cu .Unpredictable_DEVPAGE2 = .Constraint_NONE)
     (s : MachineData) (p : Std.Rco Int64) (hp : p.upper = p.lower + 4) (hlow : MemLow s.dmem) :
-    CompleteSetting s p (witnessCU cu s p.lower) :=
+    Setting s p (witnessCU cu s p.lower) ∧ ∀ i, CompletePre i s (witnessCU cu s p.lower) :=
   witnessCU_ok' cu hcu _ s p hp (witness_addrTop cu s _) hlow
 
 /-- Every state meets `FeaturesOK`, for every encoding: no class needs a feature (`Cls.requires`
@@ -542,14 +569,14 @@ theorem ldr_justified [Labels] (w : RegWidth) (dst : RegOrZr w) (a : AddrOrLit)
     (hu : Instr.unpredictable ⟨w, .LDR dst a⟩ = true) (hs : Instr.inScope ⟨w, .LDR dst a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .LDR dst a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, (CompleteSetting s p σ ∧ FeaturesOK e σ) ∧
+    ∃ s σ, (CompleteSetting ⟨w, .LDR dst a⟩ s p σ ∧ FeaturesOK e σ) ∧
       (Kraken.run ⟨w, .LDR dst a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩ | (⟨l⟩ | e)
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base dst = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, ⟨witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrStrIdx.idxSt_low base c p ix),
+    exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrStrIdx.idxSt_low base c p ix)),
         featuresOK _ _⟩,
       Proofs.LdrStrIdx.ldr_idx_completes w dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrStrIdx.ldr_idx_undef w dst base c ix p e hov he _ (undefSt _ _)⟩
@@ -561,14 +588,14 @@ theorem str_justified [Labels] (w : RegWidth) (src : RegOrZr w) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨w, .STR src a⟩ = true) (hs : Instr.inScope ⟨w, .STR src a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .STR src a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, (CompleteSetting s p σ ∧ FeaturesOK e σ) ∧
+    ∃ s σ, (CompleteSetting ⟨w, .STR src a⟩ s p σ ∧ FeaturesOK e σ) ∧
       (Kraken.run ⟨w, .STR src a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base src = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, ⟨witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrStrIdx.idxSt_low base c p ix),
+    exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrStrIdx.idxSt_low base c p ix)),
         featuresOK _ _⟩,
       Proofs.LdrStrIdx.str_idx_completes w src base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrStrIdx.str_idx_undef w src base c ix p e hov he _ (undefSt _ _)⟩
@@ -580,14 +607,14 @@ theorem ldrb_justified [Labels] (dst : RegOrZr .W32) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨.W32, .LDRB dst a⟩ = true) (hs : Instr.inScope ⟨.W32, .LDRB dst a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W32, .LDRB dst a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, (CompleteSetting s p σ ∧ FeaturesOK e σ) ∧
+    ∃ s σ, (CompleteSetting ⟨.W32, .LDRB dst a⟩ s p σ ∧ FeaturesOK e σ) ∧
       (Kraken.run ⟨.W32, .LDRB dst a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base dst = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, ⟨witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix),
+    exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix)),
         featuresOK _ _⟩,
       Proofs.LdrNarrow.ldrb_completes dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.ldrb_undef dst base c ix p e hov he _ (undefSt _ _)⟩
@@ -599,14 +626,14 @@ theorem strb_justified [Labels] (src : RegOrZr .W32) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨.W32, .STRB src a⟩ = true) (hs : Instr.inScope ⟨.W32, .STRB src a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W32, .STRB src a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, (CompleteSetting s p σ ∧ FeaturesOK e σ) ∧
+    ∃ s σ, (CompleteSetting ⟨.W32, .STRB src a⟩ s p σ ∧ FeaturesOK e σ) ∧
       (Kraken.run ⟨.W32, .STRB src a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base src = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, ⟨witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix),
+    exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix)),
         featuresOK _ _⟩,
       Proofs.LdrNarrow.strb_completes src base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.strb_undef src base c ix p e hov he _ (undefSt _ _)⟩
@@ -618,14 +645,14 @@ theorem ldrh_justified [Labels] (dst : RegOrZr .W32) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨.W32, .LDRH dst a⟩ = true) (hs : Instr.inScope ⟨.W32, .LDRH dst a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W32, .LDRH dst a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, (CompleteSetting s p σ ∧ FeaturesOK e σ) ∧
+    ∃ s σ, (CompleteSetting ⟨.W32, .LDRH dst a⟩ s p σ ∧ FeaturesOK e σ) ∧
       (Kraken.run ⟨.W32, .LDRH dst a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base dst = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, ⟨witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix),
+    exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix)),
         featuresOK _ _⟩,
       Proofs.LdrNarrow.ldrh_completes dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.ldrh_undef dst base c ix p e hov he _ (undefSt _ _)⟩
@@ -637,14 +664,14 @@ theorem strh_justified [Labels] (src : RegOrZr .W32) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨.W32, .STRH src a⟩ = true) (hs : Instr.inScope ⟨.W32, .STRH src a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W32, .STRH src a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, (CompleteSetting s p σ ∧ FeaturesOK e σ) ∧
+    ∃ s σ, (CompleteSetting ⟨.W32, .STRH src a⟩ s p σ ∧ FeaturesOK e σ) ∧
       (Kraken.run ⟨.W32, .STRH src a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base src = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, ⟨witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix),
+    exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix)),
         featuresOK _ _⟩,
       Proofs.LdrNarrow.strh_completes src base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.strh_undef src base c ix p e hov he _ (undefSt _ _)⟩
@@ -656,14 +683,14 @@ theorem ldrsb_justified [Labels] {w : RegWidth} (dst : RegOrZr w) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨w, .LDRSB dst a⟩ = true) (hs : Instr.inScope ⟨w, .LDRSB dst a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .LDRSB dst a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, (CompleteSetting s p σ ∧ FeaturesOK e σ) ∧
+    ∃ s σ, (CompleteSetting ⟨w, .LDRSB dst a⟩ s p σ ∧ FeaturesOK e σ) ∧
       (Kraken.run ⟨w, .LDRSB dst a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base dst = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, ⟨witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix),
+    exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix)),
         featuresOK _ _⟩,
       Proofs.LdrNarrow.ldrsb_completes dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.ldrsb_undef dst base c ix p e hov he _ (undefSt _ _)⟩
@@ -675,14 +702,14 @@ theorem ldrsh_justified [Labels] {w : RegWidth} (dst : RegOrZr w) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨w, .LDRSH dst a⟩ = true) (hs : Instr.inScope ⟨w, .LDRSH dst a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .LDRSH dst a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, (CompleteSetting s p σ ∧ FeaturesOK e σ) ∧
+    ∃ s σ, (CompleteSetting ⟨w, .LDRSH dst a⟩ s p σ ∧ FeaturesOK e σ) ∧
       (Kraken.run ⟨w, .LDRSH dst a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base dst = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, ⟨witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix),
+    exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix)),
         featuresOK _ _⟩,
       Proofs.LdrNarrow.ldrsh_completes dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.ldrsh_undef dst base c ix p e hov he _ (undefSt _ _)⟩
@@ -694,14 +721,14 @@ theorem ldrsw_justified [Labels] (dst : RegOrZr .W64) (a : AddrOrLit)
     (hu : Instr.unpredictable ⟨.W64, .LDRSW dst a⟩ = true) (hs : Instr.inScope ⟨.W64, .LDRSW dst a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W64, .LDRSW dst a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, (CompleteSetting s p σ ∧ FeaturesOK e σ) ∧
+    ∃ s σ, (CompleteSetting ⟨.W64, .LDRSW dst a⟩ s p σ ∧ FeaturesOK e σ) ∧
       (Kraken.run ⟨.W64, .LDRSW dst a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩ | (⟨l⟩ | e)
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base dst = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, ⟨witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix),
+    exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix)),
         featuresOK _ _⟩,
       Proofs.LdrNarrow.ldrsw_completes dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.ldrsw_undef dst base c ix p e hov he _ (undefSt _ _)⟩
@@ -714,11 +741,11 @@ theorem ldp_justified [Labels] (w : RegWidth) (d1 d2 : RegOrZr w) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨w, .LDP d1 d2 a⟩ = true) (hs : Instr.inScope ⟨w, .LDP d1 d2 a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .LDP d1 d2 a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, (CompleteSetting s p σ ∧ FeaturesOK e σ) ∧
+    ∃ s σ, (CompleteSetting ⟨w, .LDP d1 d2 a⟩ s p σ ∧ FeaturesOK e σ) ∧
       (Kraken.run ⟨w, .LDP d1 d2 a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
-  · exact ⟨_, _, ⟨witnessCU_ok undefOracle rfl _ p hp (Proofs.LdStPair.pairSt_low base c p ix),
+  · exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdStPair.pairSt_low base c p ix)),
       featuresOK _ _⟩,
       Proofs.LdStPair.ldp_completes w d1 d2 base c ix p,
       Proofs.LdStPair.ldp_undef w d1 d2 base c ix p e hu he _ (pairUndefSt _ _)⟩
@@ -729,11 +756,11 @@ theorem ldpsw_justified [Labels] (d1 d2 : RegOrZr .W64) (a : AddrExpr)
     (hs : Instr.inScope ⟨.W64, .LDPSW d1 d2 a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W64, .LDPSW d1 d2 a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, (CompleteSetting s p σ ∧ FeaturesOK e σ) ∧
+    ∃ s σ, (CompleteSetting ⟨.W64, .LDPSW d1 d2 a⟩ s p σ ∧ FeaturesOK e σ) ∧
       (Kraken.run ⟨.W64, .LDPSW d1 d2 a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
-  · exact ⟨_, _, ⟨witnessCU_ok undefOracle rfl _ p hp (Proofs.LdStPair.pairSt_low base c p ix),
+  · exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdStPair.pairSt_low base c p ix)),
       featuresOK _ _⟩,
       Proofs.LdStPair.ldpsw_completes d1 d2 base c ix p,
       Proofs.LdStPair.ldpsw_undef d1 d2 base c ix p e hu he _ (pairUndefSt _ _)⟩
@@ -743,11 +770,11 @@ theorem stp_justified [Labels] (w : RegWidth) (s1 s2 : RegOrZr w) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨w, .STP s1 s2 a⟩ = true) (hs : Instr.inScope ⟨w, .STP s1 s2 a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .STP s1 s2 a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, (CompleteSetting s p σ ∧ FeaturesOK e σ) ∧
+    ∃ s σ, (CompleteSetting ⟨w, .STP s1 s2 a⟩ s p σ ∧ FeaturesOK e σ) ∧
       (Kraken.run ⟨w, .STP s1 s2 a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
-  · exact ⟨_, _, ⟨witnessCU_ok undefOracle rfl _ p hp (Proofs.LdStPair.pairSt_low base c p ix),
+  · exact ⟨_, _, ⟨(fun h => ⟨h.1, h.2 _⟩) (witnessCU_ok undefOracle rfl _ p hp (Proofs.LdStPair.pairSt_low base c p ix)),
       featuresOK _ _⟩,
       Proofs.LdStPair.stp_completes w s1 s2 base c ix p,
       Proofs.LdStPair.stp_undef w s1 s2 base c ix p e hu he _ (pairUndefSt _ _)⟩
@@ -797,5 +824,568 @@ nothing to prove; with the first entry of `Cls.requires` this needs a witness fo
 theorem features_needed : FeaturesNeeded := by
   intro i _ _ p e _ _ _ f hf
   simp [Cls.requires] at hf
+
+/-! ## Completeness's per-instruction assumption is needed -/
+
+/-- `CompletePre` holds of every state for an instruction without `Instr.spBase`, so
+`CompletePreNeeded` has nothing to prove for it. -/
+theorem completePre_of_not_spBase (i : Instr) (h : i.spBase = false) (s : MachineData) (σ : St) :
+    CompletePre i s σ :=
+  fun h' => absurd (h.symm.trans h') Bool.false_ne_true
+
+/-- The register value of the witness of `completePre_needed`: `2^20 + 1`, so SP is misaligned. -/
+def missV : BitVec 64 := 0x100001
+
+/-- Kraken's state for `completePre_needed`: registers `R` (with SP `missV`), and sixteen bytes
+mapped at `a`. -/
+def missSt (R : Reg64s) (a : BitVec 64) : MachineData :=
+  { regs := R, dmem := _root_.Mem.storeBytes (∅ : Asl.Mem) a (List.replicate 16 0) }
+
+/-- Registers for a register-offset access: SP `missV`, every other register zero, so that the
+offset is zero. -/
+def spRegs : Reg64s := { SP := UInt64.ofBitVec missV }
+
+theorem missSt_sp (R : Reg64s) (hR : R.SP = UInt64.ofBitVec missV) (a : BitVec 64) :
+    ¬ (missSt R a).regs.SP.toBitVec.toNat % 16 = 0 := by
+  show ¬ R.SP.toBitVec.toNat % 16 = 0; rw [hR]; decide
+
+/-- Where the OS does not check stack alignment, `missSt` is outside `StackOK`. -/
+theorem missSt_stack (R : Reg64s) (hR : R.SP = UInt64.ofBitVec missV) (a : BitVec 64) (σ : St)
+    (hn : ¬ StackAlignChecked σ) : ¬ StackOK (missSt R a) σ := by
+  rintro (h | h)
+  · exact absurd h (show ¬ R.SP % 16 = 0 by rw [hR]; decide)
+  · exact hn h
+
+/-- The conclusion of `CompletePreNeeded` for the instruction `i`, encoded as `e` at `p`. -/
+def CPNFor [Labels] (i : Instr) (p : Std.Rco Int64) (e : Enc) : Prop :=
+  ∃ s σ, Setting s p σ ∧ FeaturesOK e σ ∧ ¬ CompletePre i s σ ∧
+    (Arm.run e σ).All (fun _ => True) (fun _ => False) ∧ ¬ (Kraken.run i s p).All (fun _ => True)
+
+/-- `CompletePreNeeded` for one load or store through SP, from `SpNeeded`: Kraken's state is
+`missSt` with the access mapped (its address, from `missSt`'s registers, in user space), and the spec
+state the witness with `SCTLR_EL1.SA0` clear. -/
+theorem completePre_needed_of [Labels] (i : Instr) (hi : i.spBase = true) (p : Std.Rco Int64)
+    (e : Enc) (hp : p.upper = p.lower + 4) (A : MachineData → BitVec 64) (kb : Nat) (hkb : kb ≤ 16)
+    (R : Reg64s) (hR : R.SP = UInt64.ofBitVec missV) (hA : ∀ a, A (missSt R a) = A { regs := R })
+    (hlow : (A { regs := R }).toNat + 16 ≤ 2 ^ 55)
+    (h : Proofs.LdrStr.SpNeeded i e p A kb) : CPNFor i p e := by
+  unfold CPNFor
+  let a := A { regs := R }
+  have hlow' : MemLow (missSt R a).dmem := Proofs.memLow_fresh _ 16 (by decide) hlow
+  have hs := witnessCU_setting witnessOracle rfl 0 false (missSt R a) p hp
+    (witness_addrTop witnessOracle (missSt R a) p.lower false) hlow'
+  have hn := witness_noStack witnessOracle (missSt R a) p.lower 0
+  exact ⟨missSt R a, _, hs, featuresOK _ _, fun h' => missSt_stack R hR a _ hn (h' hi),
+    h.1 _ _ hs hn (by rw [hA]; exact Proofs.mapped_fresh a kb 16 hkb (Nat.le_refl _)),
+    h.2 _ (missSt_sp R hR a)⟩
+
+/-- The address of a register-offset load or store through SP from `spRegs` is `missV`. -/
+theorem missAddrReg_low (base : RegOrSp .W64) (er : MemExtRegExpr) (hb : base.base = .SP) :
+    (Proofs.LdrStrReg.kaddr ({ regs := spRegs } : MachineData) base er).toNat + 16 ≤ 2 ^ 55 := by
+  have hbase : base = RegOrSp.low .SP .W64 := by obtain ⟨r, _⟩ := base; cases hb; rfl
+  subst hbase
+  have hz : ∀ r : XRegOrXzr, spRegs.getRegOrZr64 r = 0 := by
+    intro r; cases r with
+    | XZR => rfl
+    | reg x => cases x <;> rfl
+  have he : ∀ ext : MemExtend, (0 : BitVec 64).apply_mem_extend ext = 0 := by
+    intro ext; obtain ⟨t, a⟩ := ext; cases t <;> cases a <;> rfl
+  have hs : ({ regs := spRegs } : MachineData).regs.getRegOrSp (RegOrSp.low .SP .W64) = missV :=
+    Proofs.LdrStr.getSP _
+  have hv : missV.toInt = 1048577 := by decide
+  simp only [Proofs.LdrStrReg.kaddr, hz, he, hs, BitVec.signed, hv, BitVec.toNat_ofInt]
+  decide
+
+/-- A load or store through SP has SP as its base. -/
+theorem base_sp_of (b : RegOrSp .W64) (h : Instr.spBase.isSP b = true) : b.base = .SP := by
+  unfold Instr.spBase.isSP at h
+  split at h
+  · assumption
+  · exact absurd h Bool.false_ne_true
+
+theorem sameReg_sp {w} (b : RegOrSp .W64) (r : RegOrZr w) (hb : b.base = .SP) : sameReg b r = false := by
+  unfold sameReg; simp [hb]
+
+/-- An address `missV + o` is in user space for a small offset `o`. -/
+theorem missOff_low (base : RegOrSp .W64) (o : Int) (h1 : -1048576 ≤ o) (h2 : o < 2 ^ 40) :
+    (BitVec.ofInt 64 (((Proofs.witRegs missV).getRegOrSp base).signed + o)).toNat + 16 ≤ 2 ^ 55 := by
+  have hv : missV.toInt = 1048577 := by decide
+  simp only [Proofs.witRegs_get, BitVec.signed, hv, BitVec.toNat_ofInt]
+  omega
+
+theorem missV_low (base : RegOrSp .W64) : ((Proofs.witRegs missV).getRegOrSp base).toNat + 16 ≤ 2 ^ 55 := by
+  rw [Proofs.witRegs_get]; decide
+
+theorem uoff_bounds (b : Nat) (hb : b ≤ 8) (off : Int64) (hf : uoffFits b off = true) :
+    -1048576 ≤ off.toInt ∧ off.toInt < 2 ^ 40 := by
+  simp only [uoffFits, decide_eq_true_eq] at hf; omega
+
+theorem simm9_bounds (off : Int64) (hf : simm9Fits off = true) :
+    -1048576 ≤ off.toInt ∧ off.toInt < 2 ^ 40 := by
+  simp only [simm9Fits, decide_eq_true_eq] at hf; omega
+
+theorem pair_bounds (b : Nat) (hb : b ≤ 8) (off : Int64) (hf : pairFits b off = true) :
+    -1048576 ≤ off.toInt ∧ off.toInt < 2 ^ 40 := by
+  simp only [pairFits, decide_eq_true_eq] at hf; omega
+
+theorem cpn_ldr [Labels] (w : RegWidth) (dst : RegOrZr w) (a : AddrOrLit)
+    (hsp : Instr.spBase ⟨w, .LDR dst a⟩ = true) (p : Std.Rco Int64) (e : Enc)
+    (he : e ∈ encode ⟨w, .LDR dst a⟩ (·.interp! p)) (hp : p.upper = p.lower + 4) :
+    CPNFor ⟨w, .LDR dst a⟩ p e := by
+  rcases a with ⟨base, ⟨c, _ | ix⟩ | er⟩ | l
+  · have hb := base_sp_of base hsp
+    have hf : uoffFits (w : MemWidth).bytes (c.interp! p) = true := by
+      cases hf : uoffFits (w : MemWidth).bytes (c.interp! p) with
+      | false => simp [encode, ldStUoffEnc, hf] at he
+      | true => rfl
+    have hbd := uoff_bounds _ (by cases w <;> decide) _ hf
+    refine completePre_needed_of _ hsp p e hp _ _ ?_ (Proofs.witRegs missV) rfl ?_ ?_
+      (Proofs.LdrStr.ldr_needed w dst base c p e hb he)
+    · cases w <;> decide
+    · exact fun _ => rfl
+    · exact missOff_low base _ hbd.1 hbd.2
+  · have hb := base_sp_of base hsp
+    have hf : simm9Fits (c.interp! p) = true := by
+      cases hf : simm9Fits (c.interp! p) with
+      | false => cases ix <;> simp [encode, ldStIdxEnc, hf] at he
+      | true => rfl
+    have hbd := simm9_bounds _ hf
+    refine completePre_needed_of _ hsp p e hp _ _ ?_ (Proofs.witRegs missV) rfl ?_ ?_
+      (Proofs.LdrStrIdx.ldr_idx_needed w dst base c ix p e hb (sameReg_sp base dst hb) he)
+    · cases w <;> decide
+    · exact fun _ => rfl
+    · cases ix <;> first | exact missOff_low base _ hbd.1 hbd.2 | exact missV_low base
+  · have hb := base_sp_of base hsp
+    refine completePre_needed_of _ hsp p e hp _ _ ?_ spRegs rfl ?_ ?_
+      (Proofs.LdrStrReg.ldr_reg_needed w dst base er p e hb he)
+    · cases w <;> decide
+    · exact fun _ => rfl
+    · exact missAddrReg_low base er hb
+  · exact absurd hsp (by simp [Instr.spBase])
+
+theorem cpn_str [Labels] (w : RegWidth) (src : RegOrZr w) (a : AddrExpr)
+    (hsp : Instr.spBase ⟨w, .STR src a⟩ = true) (p : Std.Rco Int64) (e : Enc)
+    (he : e ∈ encode ⟨w, .STR src a⟩ (·.interp! p)) (hp : p.upper = p.lower + 4) :
+    CPNFor ⟨w, .STR src a⟩ p e := by
+  rcases a with ⟨base, ⟨c, _ | ix⟩ | er⟩
+  · have hb := base_sp_of base hsp
+    have hf : uoffFits (w : MemWidth).bytes (c.interp! p) = true := by
+      cases hf : uoffFits (w : MemWidth).bytes (c.interp! p) with
+      | false => simp [encode, ldStUoffEnc, hf] at he
+      | true => rfl
+    have hbd := uoff_bounds _ (by cases w <;> decide) _ hf
+    refine completePre_needed_of _ hsp p e hp _ _ ?_ (Proofs.witRegs missV) rfl ?_ ?_
+      (Proofs.LdrStr.str_needed w src base c p e hb he)
+    · cases w <;> decide
+    · exact fun _ => rfl
+    · exact missOff_low base _ hbd.1 hbd.2
+  · have hb := base_sp_of base hsp
+    have hf : simm9Fits (c.interp! p) = true := by
+      cases hf : simm9Fits (c.interp! p) with
+      | false => cases ix <;> simp [encode, ldStIdxEnc, hf] at he
+      | true => rfl
+    have hbd := simm9_bounds _ hf
+    refine completePre_needed_of _ hsp p e hp _ _ ?_ (Proofs.witRegs missV) rfl ?_ ?_
+      (Proofs.LdrStrIdx.str_idx_needed w src base c ix p e hb (sameReg_sp base src hb) he)
+    · cases w <;> decide
+    · exact fun _ => rfl
+    · cases ix <;> first | exact missOff_low base _ hbd.1 hbd.2 | exact missV_low base
+  · have hb := base_sp_of base hsp
+    refine completePre_needed_of _ hsp p e hp _ _ ?_ spRegs rfl ?_ ?_
+      (Proofs.LdrStrReg.str_reg_needed w src base er p e hb he)
+    · cases w <;> decide
+    · exact fun _ => rfl
+    · exact missAddrReg_low base er hb
+
+theorem cpn_ldrb [Labels] (dst : RegOrZr .W32) (a : AddrExpr)
+    (hsp : Instr.spBase ⟨.W32, .LDRB dst a⟩ = true) (p : Std.Rco Int64) (e : Enc)
+    (he : e ∈ encode ⟨.W32, .LDRB dst a⟩ (·.interp! p)) (hp : p.upper = p.lower + 4) :
+    CPNFor ⟨.W32, .LDRB dst a⟩ p e := by
+  rcases a with ⟨base, ⟨c, ix⟩ | er⟩
+  · have hb := base_sp_of base hsp
+    have hbd : -1048576 ≤ (c.interp! p).toInt ∧ (c.interp! p).toInt < 2 ^ 40 := by
+      have he' := he
+      simp only [encode] at he'
+      rcases ix with _ | (_ | _) <;> simp only [ldStImmEnc] at he'
+      · exact uoff_bounds _ (by decide) _ (Proofs.LdrNarrow.uoff_mem he').1
+      · exact simm9_bounds _ (Proofs.LdrNarrow.idx_mem he').1
+      · exact simm9_bounds _ (Proofs.LdrNarrow.idx_mem he').1
+    refine completePre_needed_of _ hsp p e hp _ _ ?_ (Proofs.witRegs missV) rfl ?_ ?_
+      (Proofs.LdrNarrow.ldrb_needed dst base c ix p e hb (fun _ => sameReg_sp base dst hb) he)
+    · decide
+    · exact fun _ => rfl
+    · rcases ix with _ | (_ | _) <;> first | exact missOff_low base _ hbd.1 hbd.2 | exact missV_low base
+  · have hb := base_sp_of base hsp
+    refine completePre_needed_of _ hsp p e hp _ _ ?_ spRegs rfl ?_ ?_
+      (Proofs.LdrRegN.ldrb_reg_needed dst base er p e hb he)
+    · decide
+    · exact fun _ => rfl
+    · exact missAddrReg_low base er hb
+
+theorem cpn_strb [Labels] (src : RegOrZr .W32) (a : AddrExpr)
+    (hsp : Instr.spBase ⟨.W32, .STRB src a⟩ = true) (p : Std.Rco Int64) (e : Enc)
+    (he : e ∈ encode ⟨.W32, .STRB src a⟩ (·.interp! p)) (hp : p.upper = p.lower + 4) :
+    CPNFor ⟨.W32, .STRB src a⟩ p e := by
+  rcases a with ⟨base, ⟨c, ix⟩ | er⟩
+  · have hb := base_sp_of base hsp
+    have hbd : -1048576 ≤ (c.interp! p).toInt ∧ (c.interp! p).toInt < 2 ^ 40 := by
+      have he' := he
+      simp only [encode] at he'
+      rcases ix with _ | (_ | _) <;> simp only [ldStImmEnc] at he'
+      · exact uoff_bounds _ (by decide) _ (Proofs.LdrNarrow.uoff_mem he').1
+      · exact simm9_bounds _ (Proofs.LdrNarrow.idx_mem he').1
+      · exact simm9_bounds _ (Proofs.LdrNarrow.idx_mem he').1
+    refine completePre_needed_of _ hsp p e hp _ _ ?_ (Proofs.witRegs missV) rfl ?_ ?_
+      (Proofs.LdrNarrow.strb_needed src base c ix p e hb (fun _ => sameReg_sp base src hb) he)
+    · decide
+    · exact fun _ => rfl
+    · rcases ix with _ | (_ | _) <;> first | exact missOff_low base _ hbd.1 hbd.2 | exact missV_low base
+  · have hb := base_sp_of base hsp
+    refine completePre_needed_of _ hsp p e hp _ _ ?_ spRegs rfl ?_ ?_
+      (Proofs.LdrRegN.strb_reg_needed src base er p e hb he)
+    · decide
+    · exact fun _ => rfl
+    · exact missAddrReg_low base er hb
+
+theorem cpn_ldrh [Labels] (dst : RegOrZr .W32) (a : AddrExpr)
+    (hsp : Instr.spBase ⟨.W32, .LDRH dst a⟩ = true) (p : Std.Rco Int64) (e : Enc)
+    (he : e ∈ encode ⟨.W32, .LDRH dst a⟩ (·.interp! p)) (hp : p.upper = p.lower + 4) :
+    CPNFor ⟨.W32, .LDRH dst a⟩ p e := by
+  rcases a with ⟨base, ⟨c, ix⟩ | er⟩
+  · have hb := base_sp_of base hsp
+    have hbd : -1048576 ≤ (c.interp! p).toInt ∧ (c.interp! p).toInt < 2 ^ 40 := by
+      have he' := he
+      simp only [encode] at he'
+      rcases ix with _ | (_ | _) <;> simp only [ldStImmEnc] at he'
+      · exact uoff_bounds _ (by decide) _ (Proofs.LdrNarrow.uoff_mem he').1
+      · exact simm9_bounds _ (Proofs.LdrNarrow.idx_mem he').1
+      · exact simm9_bounds _ (Proofs.LdrNarrow.idx_mem he').1
+    refine completePre_needed_of _ hsp p e hp _ _ ?_ (Proofs.witRegs missV) rfl ?_ ?_
+      (Proofs.LdrNarrow.ldrh_needed dst base c ix p e hb (fun _ => sameReg_sp base dst hb) he)
+    · decide
+    · exact fun _ => rfl
+    · rcases ix with _ | (_ | _) <;> first | exact missOff_low base _ hbd.1 hbd.2 | exact missV_low base
+  · have hb := base_sp_of base hsp
+    refine completePre_needed_of _ hsp p e hp _ _ ?_ spRegs rfl ?_ ?_
+      (Proofs.LdrRegN.ldrh_reg_needed dst base er p e hb he)
+    · decide
+    · exact fun _ => rfl
+    · exact missAddrReg_low base er hb
+
+theorem cpn_strh [Labels] (src : RegOrZr .W32) (a : AddrExpr)
+    (hsp : Instr.spBase ⟨.W32, .STRH src a⟩ = true) (p : Std.Rco Int64) (e : Enc)
+    (he : e ∈ encode ⟨.W32, .STRH src a⟩ (·.interp! p)) (hp : p.upper = p.lower + 4) :
+    CPNFor ⟨.W32, .STRH src a⟩ p e := by
+  rcases a with ⟨base, ⟨c, ix⟩ | er⟩
+  · have hb := base_sp_of base hsp
+    have hbd : -1048576 ≤ (c.interp! p).toInt ∧ (c.interp! p).toInt < 2 ^ 40 := by
+      have he' := he
+      simp only [encode] at he'
+      rcases ix with _ | (_ | _) <;> simp only [ldStImmEnc] at he'
+      · exact uoff_bounds _ (by decide) _ (Proofs.LdrNarrow.uoff_mem he').1
+      · exact simm9_bounds _ (Proofs.LdrNarrow.idx_mem he').1
+      · exact simm9_bounds _ (Proofs.LdrNarrow.idx_mem he').1
+    refine completePre_needed_of _ hsp p e hp _ _ ?_ (Proofs.witRegs missV) rfl ?_ ?_
+      (Proofs.LdrNarrow.strh_needed src base c ix p e hb (fun _ => sameReg_sp base src hb) he)
+    · decide
+    · exact fun _ => rfl
+    · rcases ix with _ | (_ | _) <;> first | exact missOff_low base _ hbd.1 hbd.2 | exact missV_low base
+  · have hb := base_sp_of base hsp
+    refine completePre_needed_of _ hsp p e hp _ _ ?_ spRegs rfl ?_ ?_
+      (Proofs.LdrRegN.strh_reg_needed src base er p e hb he)
+    · decide
+    · exact fun _ => rfl
+    · exact missAddrReg_low base er hb
+
+theorem cpn_ldrsb [Labels] {w : RegWidth} (dst : RegOrZr w) (a : AddrExpr)
+    (hsp : Instr.spBase ⟨w, .LDRSB dst a⟩ = true) (p : Std.Rco Int64) (e : Enc)
+    (he : e ∈ encode ⟨w, .LDRSB dst a⟩ (·.interp! p)) (hp : p.upper = p.lower + 4) :
+    CPNFor ⟨w, .LDRSB dst a⟩ p e := by
+  rcases a with ⟨base, ⟨c, ix⟩ | er⟩
+  · have hb := base_sp_of base hsp
+    have hbd : -1048576 ≤ (c.interp! p).toInt ∧ (c.interp! p).toInt < 2 ^ 40 := by
+      have he' := he
+      simp only [encode] at he'
+      rcases ix with _ | (_ | _) <;> simp only [ldStImmEnc] at he'
+      · exact uoff_bounds _ (by decide) _ (Proofs.LdrNarrow.uoff_mem he').1
+      · exact simm9_bounds _ (Proofs.LdrNarrow.idx_mem he').1
+      · exact simm9_bounds _ (Proofs.LdrNarrow.idx_mem he').1
+    refine completePre_needed_of _ hsp p e hp _ _ ?_ (Proofs.witRegs missV) rfl ?_ ?_
+      (Proofs.LdrNarrow.ldrsb_needed dst base c ix p e hb (fun _ => sameReg_sp base dst hb) he)
+    · decide
+    · exact fun _ => rfl
+    · rcases ix with _ | (_ | _) <;> first | exact missOff_low base _ hbd.1 hbd.2 | exact missV_low base
+  · have hb := base_sp_of base hsp
+    refine completePre_needed_of _ hsp p e hp _ _ ?_ spRegs rfl ?_ ?_
+      (Proofs.LdrRegN.ldrsb_reg_needed dst base er p e hb he)
+    · decide
+    · exact fun _ => rfl
+    · exact missAddrReg_low base er hb
+
+theorem cpn_ldrsh [Labels] {w : RegWidth} (dst : RegOrZr w) (a : AddrExpr)
+    (hsp : Instr.spBase ⟨w, .LDRSH dst a⟩ = true) (p : Std.Rco Int64) (e : Enc)
+    (he : e ∈ encode ⟨w, .LDRSH dst a⟩ (·.interp! p)) (hp : p.upper = p.lower + 4) :
+    CPNFor ⟨w, .LDRSH dst a⟩ p e := by
+  rcases a with ⟨base, ⟨c, ix⟩ | er⟩
+  · have hb := base_sp_of base hsp
+    have hbd : -1048576 ≤ (c.interp! p).toInt ∧ (c.interp! p).toInt < 2 ^ 40 := by
+      have he' := he
+      simp only [encode] at he'
+      rcases ix with _ | (_ | _) <;> simp only [ldStImmEnc] at he'
+      · exact uoff_bounds _ (by decide) _ (Proofs.LdrNarrow.uoff_mem he').1
+      · exact simm9_bounds _ (Proofs.LdrNarrow.idx_mem he').1
+      · exact simm9_bounds _ (Proofs.LdrNarrow.idx_mem he').1
+    refine completePre_needed_of _ hsp p e hp _ _ ?_ (Proofs.witRegs missV) rfl ?_ ?_
+      (Proofs.LdrNarrow.ldrsh_needed dst base c ix p e hb (fun _ => sameReg_sp base dst hb) he)
+    · decide
+    · exact fun _ => rfl
+    · rcases ix with _ | (_ | _) <;> first | exact missOff_low base _ hbd.1 hbd.2 | exact missV_low base
+  · have hb := base_sp_of base hsp
+    refine completePre_needed_of _ hsp p e hp _ _ ?_ spRegs rfl ?_ ?_
+      (Proofs.LdrRegN.ldrsh_reg_needed dst base er p e hb he)
+    · decide
+    · exact fun _ => rfl
+    · exact missAddrReg_low base er hb
+
+theorem cpn_ldrsw [Labels] (dst : RegOrZr .W64) (a : AddrOrLit)
+    (hsp : Instr.spBase ⟨.W64, .LDRSW dst a⟩ = true) (p : Std.Rco Int64) (e : Enc)
+    (he : e ∈ encode ⟨.W64, .LDRSW dst a⟩ (·.interp! p)) (hp : p.upper = p.lower + 4) :
+    CPNFor ⟨.W64, .LDRSW dst a⟩ p e := by
+  rcases a with ⟨base, ⟨c, ix⟩ | er⟩ | l
+  · have hb := base_sp_of base hsp
+    have hbd : -1048576 ≤ (c.interp! p).toInt ∧ (c.interp! p).toInt < 2 ^ 40 := by
+      have he' := he
+      simp only [encode] at he'
+      rcases ix with _ | (_ | _) <;> simp only [ldStImmEnc] at he'
+      · exact uoff_bounds _ (by decide) _ (Proofs.LdrNarrow.uoff_mem he').1
+      · exact simm9_bounds _ (Proofs.LdrNarrow.idx_mem he').1
+      · exact simm9_bounds _ (Proofs.LdrNarrow.idx_mem he').1
+    refine completePre_needed_of _ hsp p e hp _ _ ?_ (Proofs.witRegs missV) rfl ?_ ?_
+      (Proofs.LdrNarrow.ldrsw_needed dst base c ix p e hb (fun _ => sameReg_sp base dst hb) he)
+    · decide
+    · exact fun _ => rfl
+    · rcases ix with _ | (_ | _) <;> first | exact missOff_low base _ hbd.1 hbd.2 | exact missV_low base
+  · have hb := base_sp_of base hsp
+    refine completePre_needed_of _ hsp p e hp _ _ ?_ spRegs rfl ?_ ?_
+      (Proofs.LdrRegN.ldrsw_reg_needed dst base er p e hb he)
+    · decide
+    · exact fun _ => rfl
+    · exact missAddrReg_low base er hb
+  · exact absurd hsp (by simp [Instr.spBase])
+
+theorem cpn_ldur [Labels] {w : RegWidth} (dst : RegOrZr w) (a : UnscaledAddrExpr)
+    (hsp : Instr.spBase ⟨w, .LDUR dst a⟩ = true) (p : Std.Rco Int64) (e : Enc)
+    (he : e ∈ encode ⟨w, .LDUR dst a⟩ (·.interp! p)) (hp : p.upper = p.lower + 4) :
+    CPNFor ⟨w, .LDUR dst a⟩ p e := by
+  obtain ⟨base, c⟩ := a
+  have hb := base_sp_of base hsp
+  have hbd := simm9_bounds _ (Proofs.LdUr.ur_mem (by simpa only [encode] using he)).1
+  refine completePre_needed_of _ hsp p e hp _ _ ?_ (Proofs.witRegs missV) rfl ?_ ?_
+    (Proofs.LdUr.ldur_needed dst base c p e hb he)
+  · cases w <;> decide
+  · exact fun _ => rfl
+  · exact missOff_low base _ hbd.1 hbd.2
+
+theorem cpn_stur [Labels] {w : RegWidth} (src : RegOrZr w) (a : UnscaledAddrExpr)
+    (hsp : Instr.spBase ⟨w, .STUR src a⟩ = true) (p : Std.Rco Int64) (e : Enc)
+    (he : e ∈ encode ⟨w, .STUR src a⟩ (·.interp! p)) (hp : p.upper = p.lower + 4) :
+    CPNFor ⟨w, .STUR src a⟩ p e := by
+  obtain ⟨base, c⟩ := a
+  have hb := base_sp_of base hsp
+  have hbd := simm9_bounds _ (Proofs.LdUr.ur_mem (by simpa only [encode] using he)).1
+  refine completePre_needed_of _ hsp p e hp _ _ ?_ (Proofs.witRegs missV) rfl ?_ ?_
+    (Proofs.LdUr.stur_needed src base c p e hb he)
+  · cases w <;> decide
+  · exact fun _ => rfl
+  · exact missOff_low base _ hbd.1 hbd.2
+
+theorem cpn_ldurb [Labels] (dst : RegOrZr .W32) (a : UnscaledAddrExpr)
+    (hsp : Instr.spBase ⟨.W32, .LDURB dst a⟩ = true) (p : Std.Rco Int64) (e : Enc)
+    (he : e ∈ encode ⟨.W32, .LDURB dst a⟩ (·.interp! p)) (hp : p.upper = p.lower + 4) :
+    CPNFor ⟨.W32, .LDURB dst a⟩ p e := by
+  obtain ⟨base, c⟩ := a
+  have hb := base_sp_of base hsp
+  have hbd := simm9_bounds _ (Proofs.LdUr.ur_mem (by simpa only [encode] using he)).1
+  refine completePre_needed_of _ hsp p e hp _ _ ?_ (Proofs.witRegs missV) rfl ?_ ?_
+    (Proofs.LdUr.ldurb_needed dst base c p e hb he)
+  · decide
+  · exact fun _ => rfl
+  · exact missOff_low base _ hbd.1 hbd.2
+
+theorem cpn_ldurh [Labels] (dst : RegOrZr .W32) (a : UnscaledAddrExpr)
+    (hsp : Instr.spBase ⟨.W32, .LDURH dst a⟩ = true) (p : Std.Rco Int64) (e : Enc)
+    (he : e ∈ encode ⟨.W32, .LDURH dst a⟩ (·.interp! p)) (hp : p.upper = p.lower + 4) :
+    CPNFor ⟨.W32, .LDURH dst a⟩ p e := by
+  obtain ⟨base, c⟩ := a
+  have hb := base_sp_of base hsp
+  have hbd := simm9_bounds _ (Proofs.LdUr.ur_mem (by simpa only [encode] using he)).1
+  refine completePre_needed_of _ hsp p e hp _ _ ?_ (Proofs.witRegs missV) rfl ?_ ?_
+    (Proofs.LdUr.ldurh_needed dst base c p e hb he)
+  · decide
+  · exact fun _ => rfl
+  · exact missOff_low base _ hbd.1 hbd.2
+
+theorem cpn_ldursb [Labels] {w : RegWidth} (dst : RegOrZr w) (a : UnscaledAddrExpr)
+    (hsp : Instr.spBase ⟨w, .LDURSB dst a⟩ = true) (p : Std.Rco Int64) (e : Enc)
+    (he : e ∈ encode ⟨w, .LDURSB dst a⟩ (·.interp! p)) (hp : p.upper = p.lower + 4) :
+    CPNFor ⟨w, .LDURSB dst a⟩ p e := by
+  obtain ⟨base, c⟩ := a
+  have hb := base_sp_of base hsp
+  have hbd := simm9_bounds _ (Proofs.LdUr.ur_mem (by simpa only [encode] using he)).1
+  refine completePre_needed_of _ hsp p e hp _ _ ?_ (Proofs.witRegs missV) rfl ?_ ?_
+    (Proofs.LdUr.ldursb_needed dst base c p e hb he)
+  · decide
+  · exact fun _ => rfl
+  · exact missOff_low base _ hbd.1 hbd.2
+
+theorem cpn_ldursh [Labels] {w : RegWidth} (dst : RegOrZr w) (a : UnscaledAddrExpr)
+    (hsp : Instr.spBase ⟨w, .LDURSH dst a⟩ = true) (p : Std.Rco Int64) (e : Enc)
+    (he : e ∈ encode ⟨w, .LDURSH dst a⟩ (·.interp! p)) (hp : p.upper = p.lower + 4) :
+    CPNFor ⟨w, .LDURSH dst a⟩ p e := by
+  obtain ⟨base, c⟩ := a
+  have hb := base_sp_of base hsp
+  have hbd := simm9_bounds _ (Proofs.LdUr.ur_mem (by simpa only [encode] using he)).1
+  refine completePre_needed_of _ hsp p e hp _ _ ?_ (Proofs.witRegs missV) rfl ?_ ?_
+    (Proofs.LdUr.ldursh_needed dst base c p e hb he)
+  · decide
+  · exact fun _ => rfl
+  · exact missOff_low base _ hbd.1 hbd.2
+
+theorem cpn_ldursw [Labels] (dst : RegOrZr .W64) (a : UnscaledAddrExpr)
+    (hsp : Instr.spBase ⟨.W64, .LDURSW dst a⟩ = true) (p : Std.Rco Int64) (e : Enc)
+    (he : e ∈ encode ⟨.W64, .LDURSW dst a⟩ (·.interp! p)) (hp : p.upper = p.lower + 4) :
+    CPNFor ⟨.W64, .LDURSW dst a⟩ p e := by
+  obtain ⟨base, c⟩ := a
+  have hb := base_sp_of base hsp
+  have hbd := simm9_bounds _ (Proofs.LdUr.ur_mem (by simpa only [encode] using he)).1
+  refine completePre_needed_of _ hsp p e hp _ _ ?_ (Proofs.witRegs missV) rfl ?_ ?_
+    (Proofs.LdUr.ldursw_needed dst base c p e hb he)
+  · decide
+  · exact fun _ => rfl
+  · exact missOff_low base _ hbd.1 hbd.2
+
+theorem cpn_sturb [Labels] (src : RegOrZr .W32) (a : UnscaledAddrExpr)
+    (hsp : Instr.spBase ⟨.W32, .STURB src a⟩ = true) (p : Std.Rco Int64) (e : Enc)
+    (he : e ∈ encode ⟨.W32, .STURB src a⟩ (·.interp! p)) (hp : p.upper = p.lower + 4) :
+    CPNFor ⟨.W32, .STURB src a⟩ p e := by
+  obtain ⟨base, c⟩ := a
+  have hb := base_sp_of base hsp
+  have hbd := simm9_bounds _ (Proofs.LdUr.ur_mem (by simpa only [encode] using he)).1
+  refine completePre_needed_of _ hsp p e hp _ _ ?_ (Proofs.witRegs missV) rfl ?_ ?_
+    (Proofs.LdUr.sturb_needed src base c p e hb he)
+  · decide
+  · exact fun _ => rfl
+  · exact missOff_low base _ hbd.1 hbd.2
+
+theorem cpn_sturh [Labels] (src : RegOrZr .W32) (a : UnscaledAddrExpr)
+    (hsp : Instr.spBase ⟨.W32, .STURH src a⟩ = true) (p : Std.Rco Int64) (e : Enc)
+    (he : e ∈ encode ⟨.W32, .STURH src a⟩ (·.interp! p)) (hp : p.upper = p.lower + 4) :
+    CPNFor ⟨.W32, .STURH src a⟩ p e := by
+  obtain ⟨base, c⟩ := a
+  have hb := base_sp_of base hsp
+  have hbd := simm9_bounds _ (Proofs.LdUr.ur_mem (by simpa only [encode] using he)).1
+  refine completePre_needed_of _ hsp p e hp _ _ ?_ (Proofs.witRegs missV) rfl ?_ ?_
+    (Proofs.LdUr.sturh_needed src base c p e hb he)
+  · decide
+  · exact fun _ => rfl
+  · exact missOff_low base _ hbd.1 hbd.2
+
+theorem cpn_ldp [Labels] (w : RegWidth) (d1 d2 : RegOrZr w) (a : AddrExpr)
+    (hs : Instr.inScope ⟨w, .LDP d1 d2 a⟩ = true) (hx : Instr.excluded ⟨w, .LDP d1 d2 a⟩ = false)
+    (hsp : Instr.spBase ⟨w, .LDP d1 d2 a⟩ = true) (p : Std.Rco Int64) (e : Enc)
+    (he : e ∈ encode ⟨w, .LDP d1 d2 a⟩ (·.interp! p)) (hp : p.upper = p.lower + 4) :
+    CPNFor ⟨w, .LDP d1 d2 a⟩ p e := by
+  rcases a with ⟨base, ⟨c, ix⟩ | r⟩
+  · have hb := base_sp_of base hsp
+    have key : sameZr d1 d2 = false ∧ (ix = none ∨ (sameReg base d1 = false ∧ sameReg base d2 = false)) := by
+      clear he hsp
+      rcases ix with _ | (_ | _) <;> simp_all [Instr.excluded, Instr.unpredictable, AddrExpr.wback]
+    have hf := (Proofs.LdStPair.pair_mem (by rw [Proofs.LdStPair.encode_ldp] at he; exact he)).1
+    have hbd := pair_bounds _ (by cases w <;> decide) _ hf
+    refine completePre_needed_of _ hsp p e hp _ _ ?_ (Proofs.witRegs missV) rfl ?_ ?_
+      (Proofs.LdStPair.ldp_needed w d1 d2 base c ix p e hb key.1 key.2 he)
+    · cases w <;> decide
+    · exact fun _ => rfl
+    · rcases ix with _ | (_ | _) <;> first | exact missOff_low base _ hbd.1 hbd.2 | exact missV_low base
+  · exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair,
+      Instr.inScopeBarrier])
+
+theorem cpn_ldpsw [Labels] (d1 d2 : RegOrZr .W64) (a : AddrExpr)
+    (hs : Instr.inScope ⟨.W64, .LDPSW d1 d2 a⟩ = true) (hx : Instr.excluded ⟨.W64, .LDPSW d1 d2 a⟩ = false)
+    (hsp : Instr.spBase ⟨.W64, .LDPSW d1 d2 a⟩ = true) (p : Std.Rco Int64) (e : Enc)
+    (he : e ∈ encode ⟨.W64, .LDPSW d1 d2 a⟩ (·.interp! p)) (hp : p.upper = p.lower + 4) :
+    CPNFor ⟨.W64, .LDPSW d1 d2 a⟩ p e := by
+  rcases a with ⟨base, ⟨c, ix⟩ | r⟩
+  · have hb := base_sp_of base hsp
+    have key : sameZr d1 d2 = false ∧ (ix = none ∨ (sameReg base d1 = false ∧ sameReg base d2 = false)) := by
+      clear he hsp
+      rcases ix with _ | (_ | _) <;> simp_all [Instr.excluded, Instr.unpredictable, AddrExpr.wback]
+    have hf := (Proofs.LdStPair.pair_mem (by rw [Proofs.LdStPair.encode_ldpsw] at he; exact he)).1
+    have hbd := pair_bounds _ (by decide) _ hf
+    refine completePre_needed_of _ hsp p e hp _ _ ?_ (Proofs.witRegs missV) rfl ?_ ?_
+      (Proofs.LdStPair.ldpsw_needed d1 d2 base c ix p e hb key.1 key.2 he)
+    · decide
+    · exact fun _ => rfl
+    · rcases ix with _ | (_ | _) <;> first | exact missOff_low base _ hbd.1 hbd.2 | exact missV_low base
+  · exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair,
+      Instr.inScopeBarrier])
+
+theorem cpn_stp [Labels] (w : RegWidth) (s1 s2 : RegOrZr w) (a : AddrExpr)
+    (hs : Instr.inScope ⟨w, .STP s1 s2 a⟩ = true) (hx : Instr.excluded ⟨w, .STP s1 s2 a⟩ = false)
+    (hsp : Instr.spBase ⟨w, .STP s1 s2 a⟩ = true) (p : Std.Rco Int64) (e : Enc)
+    (he : e ∈ encode ⟨w, .STP s1 s2 a⟩ (·.interp! p)) (hp : p.upper = p.lower + 4) :
+    CPNFor ⟨w, .STP s1 s2 a⟩ p e := by
+  rcases a with ⟨base, ⟨c, ix⟩ | r⟩
+  · have hb := base_sp_of base hsp
+    have key : ix = none ∨ (sameReg base s1 = false ∧ sameReg base s2 = false) := by
+      clear he hsp
+      rcases ix with _ | (_ | _) <;> simp_all [Instr.excluded, Instr.unpredictable, AddrExpr.wback]
+    have hf := (Proofs.LdStPair.pair_mem (by rw [Proofs.LdStPair.encode_stp] at he; exact he)).1
+    have hbd := pair_bounds _ (by cases w <;> decide) _ hf
+    refine completePre_needed_of _ hsp p e hp _ _ ?_ (Proofs.witRegs missV) rfl ?_ ?_
+      (Proofs.LdStPair.stp_needed w s1 s2 base c ix p e hb key he)
+    · cases w <;> decide
+    · exact fun _ => rfl
+    · rcases ix with _ | (_ | _) <;> first | exact missOff_low base _ hbd.1 hbd.2 | exact missV_low base
+  · exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair,
+      Instr.inScopeBarrier])
+
+/-- Completeness's per-instruction assumption is needed wherever it is made (`CompletePreNeeded`).
+Where `CompletePre` can fail, the instruction is a load or store through SP (`Instr.spBase`; for
+every other instruction `CompletePre` holds, `completePre_of_not_spBase`), and `completePre_needed_of`
+gives the witness from each form's `SpNeeded`. -/
+theorem completePre_needed : CompletePreNeeded := by
+  rintro i hx _ p e he hp ⟨s0, σ0, -, hn⟩
+  have hsp : i.spBase = true := by
+    cases h : i.spBase
+    · exact absurd (completePre_of_not_spBase i h s0 σ0) hn
+    · rfl
+  cases hs : i.inScope
+  · simp [encode_eq_nil_of_not_inScope _ hs] at he
+  show CPNFor i p e
+  obtain ⟨w, op⟩ := i
+  cases op
+  case LDR => exact cpn_ldr _ _ _ hsp p e he hp
+  case STR => exact cpn_str _ _ _ hsp p e he hp
+  case LDRB => exact cpn_ldrb _ _ hsp p e he hp
+  case STRB => exact cpn_strb _ _ hsp p e he hp
+  case LDRH => exact cpn_ldrh _ _ hsp p e he hp
+  case STRH => exact cpn_strh _ _ hsp p e he hp
+  case LDRSB => exact cpn_ldrsb _ _ hsp p e he hp
+  case LDRSH => exact cpn_ldrsh _ _ hsp p e he hp
+  case LDRSW => exact cpn_ldrsw _ _ hsp p e he hp
+  case LDUR => exact cpn_ldur _ _ hsp p e he hp
+  case STUR => exact cpn_stur _ _ hsp p e he hp
+  case LDURB => exact cpn_ldurb _ _ hsp p e he hp
+  case LDURH => exact cpn_ldurh _ _ hsp p e he hp
+  case LDURSB => exact cpn_ldursb _ _ hsp p e he hp
+  case LDURSH => exact cpn_ldursh _ _ hsp p e he hp
+  case LDURSW => exact cpn_ldursw _ _ hsp p e he hp
+  case STURB => exact cpn_sturb _ _ hsp p e he hp
+  case STURH => exact cpn_sturh _ _ hsp p e he hp
+  case LDP => exact cpn_ldp _ _ _ _ hs hx hsp p e he hp
+  case LDPSW => exact cpn_ldpsw _ _ _ hs hx hsp p e he hp
+  case STP => exact cpn_stp _ _ _ _ hs hx hsp p e he hp
+  all_goals exact absurd hsp (by simp [Instr.spBase])
 
 end KrakenASL

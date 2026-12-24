@@ -33,14 +33,14 @@ The scope grows; the other three are meant to shrink.
 Because `kraken_matches_asl` is proved by cases on the constructor of every instruction in
 `Instr.inScope`, widening the scope without a proof breaks the build. Narrowing it breaks
 `knownGap_eq` (`Proofs/Scope.lean`: the ledger is exactly `!inScope`) until the shape is in the
-ledger with its reason. A new Kraken constructor breaks the build at `Instr.knownGap` and at
-`opCoverage` (`Coverage.lean`) until it is classified, and a new constructor of an operand type the
-scope looks inside breaks it at the ledger's helpers (`Scope.lean`); neither has a catch-all arm
-(`translate/check-scope.py`). So a shape leaves the headline only by being listed in `excluded` or
-in `Instr.knownGap`, both visible in review. The build does not see which constants
-`Instr.isEncodable` accepts: that is checked against the assemblers (below, "Assembler forms with no
-encoding"), and the witnesses of `Coverage.lean` show that no constructor is left with no encodable
-instruction.
+ledger with its reason. A new Kraken constructor breaks the build at `Instr.knownGap`,
+`Instr.deadShape` and `Instr.literalOnly` (`Scope.lean`) and at `opCoverage` (`Coverage.lean`) until
+it is classified, and a new constructor of an operand type the scope looks inside breaks it at the
+ledger's helpers (`Scope.lean`); none has a catch-all arm (`translate/check-scope.py`). So a shape
+leaves the headline only by being listed in `excluded` or in `Instr.knownGap`, both visible in
+review. The build does not see which constants `Instr.isEncodable` accepts: that is checked against
+the assemblers (below, "Assembler forms with no encoding"), and the witnesses of `Coverage.lean`
+show that no constructor is left with no encodable instruction.
 
 ## CONSTRAINED UNPREDICTABLE
 

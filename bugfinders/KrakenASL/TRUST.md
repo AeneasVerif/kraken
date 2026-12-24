@@ -118,7 +118,8 @@ The "no encoding" reasons are checked against GNU as and clang (`translate/check
     are reviewed, and the "no encoding" ones checked against GNU as and clang
     (`translate/check-encodings.py`); no catch-all arm (`translate/check-scope.py`)
 - `bugfinders/KrakenASLChallenge.lean`, `comparator.json`
-  - **What:** the headline theorems (with `features_needed`), the ledger's two theorems and the
+  - **What:** the headline theorems (with `features_needed` and `completePre_needed`), the
+    ledger's two theorems and the
     dead shapes' two with `sorry`, and which theorems `lake comparator` compares with which axioms
   - **Why it is believed:** reviewed; comparator rejects a proof whose statement or definitions
     differ
@@ -127,11 +128,12 @@ The "no encoding" reasons are checked against GNU as and clang (`translate/check
     `NoPointerCheck`, `NoTagCheckFaults`, `NoSpe`, `NoBrbe`, `ScaGranuleOK`, `Devpage2OK`,
     `St.fixed`), `bit`, `bits64`, `Rel`, `FeaturesOK`, `Kraken.run`, `Setting`, `SoundFor`,
     `SoundWrtASL`,
-    `StackAlignChecked`, `StackOK`, `CompleteSetting`, `CompleteFor`, `CompleteWrtASL`,
+    `StackAlignChecked`, `StackOK`, `Instr.spBase`, `CompletePre`, `CompleteSetting`,
+    `CompleteFor`, `CompleteWrtASL`,
     `MatchesASL`, `imprecise`, `Instr.excluded` (with `ConstExpr.parserForm`, `Instr.unpredictable`,
     `sameReg`, `sameZr`, `AddrExpr.wback`), `ScopeEncoded`, `DecodeCovered`,
     `DecodeUniqueExceptNop`, `Satisfiable`, `SatisfiableTBI`, `UnpredictableJustified` (with
-    `IsUndefined`), `FeaturesNeeded`
+    `IsUndefined`), `FeaturesNeeded`, `CompletePreNeeded`
   - **Why it is believed:** the statement; reviewed
 - `Features.lean`
   - **What:** `Cls.requires`: the features of the architecture each encoding class needs, which

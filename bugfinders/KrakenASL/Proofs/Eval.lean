@@ -175,7 +175,7 @@ def SoundForAnyPC [Labels] (i : Instr) (e : Enc) (p : Std.Rco Int64) : Prop :=
 
 /-- `CompleteFor` without the condition that Kraken's next PC is `Low`. -/
 def CompleteForAnyPC [Labels] (i : Instr) (e : Enc) (p : Std.Rco Int64) : Prop :=
-  ∀ s σ (post : MachineState → Prop), CompleteSetting s p σ →
+  ∀ s σ (post : MachineState → Prop), CompleteSetting i s p σ →
     (Arm.run e σ).All (fun (_, σ') => ∀ st', Rel st' σ' → post st') (fun _ => False) →
       (Kraken.run i s p).All post
 

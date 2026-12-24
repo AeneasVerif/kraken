@@ -967,12 +967,17 @@ theorem checkSP_run (σ : St) (h : Inv σ) (sp : BitVec 64) (hsp : σ._SP_EL0 = 
     simp only [Asl.Bits.eq] at this
     simp only [this, Bool.true_and]
 
-/-- The spec's stack-alignment check passes when SP is 16-byte aligned. -/
+/-- The spec's stack-alignment check passes when SP is 16-byte aligned, or when the OS does not
+check stack alignment (`SA0` clear). -/
 theorem checkSP_aligned (σ : St) (h : Inv σ) (sp : BitVec 64) (hsp : σ._SP_EL0 = ⟨64, sp⟩)
-    (ha : sp.toNat % 16 = 0) : CheckSPAlignment.run σ = .ok ((), σ) := by
+    (ha : sp.toNat % 16 = 0 ∨ ¬ StackAlignChecked σ) : CheckSPAlignment.run σ = .ok ((), σ) := by
   obtain ⟨v, hv, hw⟩ := sctlr_run σ h
   rw [checkSP_run σ h sp hsp v hv hw]
-  simp [ha]
+  rcases ha with ha | hn
+  · simp [ha]
+  · cases hb : v.v.getLsbD 4
+    · simp
+    · exact absurd ⟨v, hv, hb⟩ hn
 
 theorem diverges_spAlignmentFault : Diverges AArch64_SPAlignmentFault := by
   have := diverges_takeException
@@ -1054,5 +1059,16 @@ theorem memLow_fresh (a : BitVec 64) (n : Nat) (hn : n ≤ 16) (ha : a.toNat + 1
   · simp only [List.length_replicate] at hi
     simp only [Low, BitVec.toNat_add, BitVec.toNat_ofNat]
     omega
+
+/-- The first `n` of `m ≥ n` bytes stored at `a` in an otherwise empty memory are mapped. -/
+theorem mapped_fresh (a : BitVec 64) (n m : Nat) (hn : n ≤ m) (hm : m ≤ 16) :
+    Asl.Mem.mapped (_root_.Mem.storeBytes (∅ : Asl.Mem) a (List.replicate m 0)) a n = true := by
+  simp only [Asl.Mem.mapped, List.all_eq_true, List.mem_range]
+  intro i hi
+  rw [get?_storeBytes _ _ _ _ (by simp; omega)]
+  have him : i < m := by omega
+  have : (a + BitVec.ofNat 64 i - a).toNat = i := by
+    rw [show a + BitVec.ofNat 64 i - a = BitVec.ofNat 64 i by bv_omega, BitVec.toNat_ofNat]; omega
+  simp [this, him]
 
 end KrakenASL.Proofs

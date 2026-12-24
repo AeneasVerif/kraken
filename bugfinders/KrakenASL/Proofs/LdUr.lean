@@ -60,12 +60,13 @@ def stTail (ds : Int) (t : Nat) (a : AccessDescriptor) (addr : Bits) : Spec.M Un
 
 theorem urBody_run (σ : St) (h : Inv σ) (base : RegOrSp .W64) (hsp : σ._SP_EL0.w = 64)
     (hR : ∀ r : XReg, (σ._R r.num).w = 64)
-    (hal : (regField base).toNat = 31 → (baseVal σ 31).toNat % 16 = 0) (off : BitVec 64)
+    (hal : (regField base).toNat = 31 → (baseVal σ 31).toNat % 16 = 0 ∨ ¬ StackAlignChecked σ)
+    (off : BitVec 64)
     (a : AccessDescriptor) (ha : GprAcc a) (k : Bits → Spec.M Unit) :
     (urBody (regField base).toNat off a k).run σ =
       (k ⟨64, baseVal σ (regField base).toNat + off⟩).run σ := by
   unfold urBody
-  rw [base_run σ h base hsp hR hal (fun b => «AddressAdd-1» b ⟨64, off⟩ a >>= k), bind_run,
+  rw [base_run' σ h base hsp hR hal (fun b => «AddressAdd-1» b ⟨64, off⟩ a >>= k), bind_run,
     addressAdd_run σ h _ _ a rfl ha.el, Outcome.ok_bind']
   simp only [BitVec.setWidth_eq]
 
@@ -81,7 +82,8 @@ theorem sp_bad (σ : St) (h : Inv σ) (memop : MemOp) (t : Nat) (off : BitVec 64
 
 theorem ld_all (σ : St) (h : Inv σ) (base : RegOrSp .W64) (hsp : σ._SP_EL0.w = 64)
     (hR : ∀ r : XReg, (σ._R r.num).w = 64)
-    (hal : (regField base).toNat = 31 → (baseVal σ 31).toNat % 16 = 0) (off : BitVec 64)
+    (hal : (regField base).toNat = 31 → (baseVal σ 31).toNat % 16 = 0 ∨ ¬ StackAlignChecked σ)
+    (off : BitVec 64)
     (kb : Nat) (hk : kb = 1 ∨ kb = 2 ∨ kb = 4 ∨ kb = 8) {w : RegWidth} (dst : RegOrZr w)
     (ext : Int → Int → Bits → Spec.M Bits) (bs : List UInt8) (v : BitVec w.bits)
     (hl : σ.mem.loadBytes (baseVal σ (regField base).toNat + off) kb = some bs)
@@ -114,7 +116,7 @@ theorem ld_bad (σ : St) (h : Inv σ) (base : RegOrSp .W64) (hsp : σ._SP_EL0.w 
   apply createAcc1_ex _ h
   intro a ha hp
   dsimp only
-  rw [urBody_run σ h base hsp hR hal off a ha]
+  rw [urBody_run σ h base hsp hR (fun h => .inl (hal h)) off a ha]
   unfold ldTail
   rw [bind_run]
   exact Outcome.Bad_bind_left _ _ (mem_read_bad σ h kb hk _ a ha hp hm)
@@ -137,7 +139,8 @@ theorem X_zr_run' (s : St) (n : BitVec 5) (w : Int) (hw : w = 8 ∨ w = 16 ∨ w
 
 theorem st_all (σ : St) (h : Inv σ) (base : RegOrSp .W64) (hsp : σ._SP_EL0.w = 64)
     (hR : ∀ r : XReg, (σ._R r.num).w = 64)
-    (hal : (regField base).toNat = 31 → (baseVal σ 31).toNat % 16 = 0) (off : BitVec 64)
+    (hal : (regField base).toNat = 31 → (baseVal σ 31).toNat % 16 = 0 ∨ ¬ StackAlignChecked σ)
+    (off : BitVec 64)
     (kb : Nat) (hk : kb = 1 ∨ kb = 2 ∨ kb = 4 ∨ kb = 8) {w : RegWidth} (src : RegOrZr w)
     (hm : Asl.Mem.mapped σ.mem (baseVal σ (regField base).toNat + off) kb = true)
     (hlow : MemLow σ.mem) :
@@ -168,7 +171,7 @@ theorem st_bad (σ : St) (h : Inv σ) (base : RegOrSp .W64) (hsp : σ._SP_EL0.w 
   apply createAcc1_ex _ h
   intro a ha hp
   dsimp only
-  rw [urBody_run σ h base hsp hR hal off a ha]
+  rw [urBody_run σ h base hsp hR (fun h => .inl (hal h)) off a ha]
   unfold stTail
   have hx := X_zr_run' σ (zrField src) ((8 * kb : Nat) : Int) (by omega) (Branch.zr_R σ hR src)
   simp only [Int.toNat_natCast] at hx
@@ -322,7 +325,8 @@ theorem ld_matches [Kraken.Labels] {w : RegWidth} (i : Instr) (dst : RegOrZr w) 
     (hoff : off = BitVec.ofInt 64 (c.interp! p).toInt)
     (hK : ∀ s post, (KrakenASL.Kraken.run i s p).All post ↔
       StackFine s base ∧ ∃ bs, Mem.loadBytes s.dmem (kaddr s base c p) kb = some bs ∧
-        post ⟨{ s with regs := s.regs.setRegOrZr dst (F bs) }, p.upper⟩) :
+        post ⟨{ s with regs := s.regs.setRegOrZr dst (F bs) }, p.upper⟩)
+    (hsp : base.base = .SP → i.spBase = true) :
     SoundForAnyPC i ⟨cls, word⟩ p ∧ CompleteForAnyPC i ⟨cls, word⟩ p := by
   have setup : ∀ s σ, Setting s p σ →
       Inv { σ with krakenBranched := false } ∧ Rel ⟨s, p.lower⟩ { σ with krakenBranched := false } ∧
@@ -354,7 +358,8 @@ theorem ld_matches [Kraken.Labels] {w : RegWidth} (i : Instr) (dst : RegOrZr w) 
     have hl : ({ σ with krakenBranched := false } : St).mem.loadBytes
         (baseVal { σ with krakenBranched := false } (regField base).toNat + off) kb = some bs := by
       rw [hadd, hrel0.mem]; exact hbs
-    have h1 := ld_all _ hi0 base hsp0 hR0 (hal_of s _ _ hrel0 base hst) off kb hk dst ext bs (F bs) hl
+    have h1 := ld_all _ hi0 base hsp0 hR0 (fun h => .inl (hal_of s _ _ hrel0 base hst h)) off kb hk dst ext
+      bs (F bs) hl
       hrel0.memLowσ
       (hext _ bs)
     rw [← hcls _ hi0] at h1
@@ -371,7 +376,8 @@ theorem ld_matches [Kraken.Labels] {w : RegWidth} (i : Instr) (dst : RegOrZr w) 
   · rw [hK]
     obtain ⟨hi0, hrel0, hsp0, hR0, hadd⟩ := setup s σ hs.toSetting
     have hst : StackFine s base := by
-      refine stackFine_of s σ base hs.stack (fun hc hb ha => ?_)
+      refine stackFine_of s σ base (fun hb => hs.pre (hsp hb))
+        (fun hc hb ha => ?_)
       obtain ⟨r, _⟩ := base
       cases hb
       apply Outcome.not_All_of_Bad _ (arm_bad _ σ hmatch ?_) harm
@@ -406,7 +412,8 @@ theorem st_matches [Kraken.Labels] {w : RegWidth} (i : Instr) (src : RegOrZr w) 
     (hoff : off = BitVec.ofInt 64 (c.interp! p).toInt)
     (hK : ∀ s post, (KrakenASL.Kraken.run i s p).All post ↔
       StackFine s base ∧ (∃ bs, Mem.loadBytes s.dmem (kaddr s base c p) kb = some bs) ∧
-        post ⟨{ s with dmem := Mem.storeInt s.dmem (kaddr s base c p) kb (V s).toInt }, p.upper⟩) :
+        post ⟨{ s with dmem := Mem.storeInt s.dmem (kaddr s base c p) kb (V s).toInt }, p.upper⟩)
+    (hsp : base.base = .SP → i.spBase = true) :
     SoundForAnyPC i ⟨cls, word⟩ p ∧ CompleteForAnyPC i ⟨cls, word⟩ p := by
   have setup : ∀ s σ, Setting s p σ →
       Inv { σ with krakenBranched := false } ∧ Rel ⟨s, p.lower⟩ { σ with krakenBranched := false } ∧
@@ -427,7 +434,8 @@ theorem st_matches [Kraken.Labels] {w : RegWidth} (i : Instr) (src : RegOrZr w) 
     have hm : Asl.Mem.mapped ({ σ with krakenBranched := false } : St).mem
         (baseVal { σ with krakenBranched := false } (regField base).toNat + off) kb = true := by
       rw [hadd, hrel0.mem]; exact hmap
-    have h1 := st_all _ hi0 base hsp0 hR0 (hal_of s _ _ hrel0 base hst) off kb hk src hm hrel0.memLowσ
+    have h1 := st_all _ hi0 base hsp0 hR0 (fun h => .inl (hal_of s _ _ hrel0 base hst h)) off kb hk src hm
+      hrel0.memLowσ
     rw [← hcls _ hi0, hadd] at h1
     exact arm_all ⟨cls, word⟩ σ _ _ hmatch rfl rfl h1
   refine ⟨fun s σ post hs hk => ?_, fun s σ post hs harm => ?_⟩
@@ -444,7 +452,8 @@ theorem st_matches [Kraken.Labels] {w : RegWidth} (i : Instr) (src : RegOrZr w) 
   · rw [hK]
     obtain ⟨hi0, hrel0, hsp0, hR0, hadd⟩ := setup s σ hs.toSetting
     have hst : StackFine s base := by
-      refine stackFine_of s σ base hs.stack (fun hc hb ha => ?_)
+      refine stackFine_of s σ base (fun hb => hs.pre (hsp hb))
+        (fun hc hb ha => ?_)
       obtain ⟨r, _⟩ := base
       cases hb
       apply Outcome.not_All_of_Bad _ (arm_bad _ σ hmatch ?_) harm
@@ -811,10 +820,12 @@ theorem ldur_matches [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (a : Unsca
       (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed]; decide)
       (fun σ h => ldur_eq σ h .W32 _ _ _) (fun σ bs => ZE_same σ 32 _) (off9_eq _ hf)
       (kraken_ldur dst base c p)
+      (fun hb => by simp [Instr.spBase, Instr.spBase.isSP, hb])
   · exact ld_matches _ dst base c p _ _ _ 8 (by decide) _ _
       (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed]; decide)
       (fun σ h => ldur_eq σ h .W64 _ _ _) (fun σ bs => ZE_same σ 64 _) (off9_eq _ hf)
       (kraken_ldur dst base c p)
+      (fun hb => by simp [Instr.spBase, Instr.spBase.isSP, hb])
 
 theorem stur_matches [Kraken.Labels] {w : RegWidth} (src : RegOrZr w) (a : UnscaledAddrExpr)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .STUR src a⟩ (·.interp! p)) :
@@ -827,10 +838,12 @@ theorem stur_matches [Kraken.Labels] {w : RegWidth} (src : RegOrZr w) (a : Unsca
       (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed]; decide)
       (fun σ h => stur_eq σ h .W32 _ _ _) (fun s pc σ hrel => Branch.xval_w s pc σ hrel src)
       (off9_eq _ hf) (kraken_stur src base c p)
+      (fun hb => by simp [Instr.spBase, Instr.spBase.isSP, hb])
   · exact st_matches _ src base c p _ _ _ 8 (by decide) (fun s => s.regs.getRegOrZr src)
       (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed]; decide)
       (fun σ h => stur_eq σ h .W64 _ _ _) (fun s pc σ hrel => Branch.xval_w s pc σ hrel src)
       (off9_eq _ hf) (kraken_stur src base c p)
+      (fun hb => by simp [Instr.spBase, Instr.spBase.isSP, hb])
 
 theorem ldurb_matches [Kraken.Labels] (dst : RegOrZr .W32) (a : UnscaledAddrExpr)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W32, .LDURB dst a⟩ (·.interp! p)) :
@@ -842,6 +855,7 @@ theorem ldurb_matches [Kraken.Labels] (dst : RegOrZr .W32) (a : UnscaledAddrExpr
     (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed]; decide)
     (fun σ h => ldurb_eq σ h _ _ _) (fun σ bs => ZE_ext σ 8 32 (by decide) _) (off9_eq _ hf)
     (kraken_ldurb dst base c p)
+      (fun hb => by simp [Instr.spBase, Instr.spBase.isSP, hb])
 
 theorem ldurh_matches [Kraken.Labels] (dst : RegOrZr .W32) (a : UnscaledAddrExpr)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W32, .LDURH dst a⟩ (·.interp! p)) :
@@ -853,6 +867,7 @@ theorem ldurh_matches [Kraken.Labels] (dst : RegOrZr .W32) (a : UnscaledAddrExpr
     (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed]; decide)
     (fun σ h => ldurh_eq σ h _ _ _) (fun σ bs => ZE_ext σ 16 32 (by decide) _) (off9_eq _ hf)
     (kraken_ldurh dst base c p)
+      (fun hb => by simp [Instr.spBase, Instr.spBase.isSP, hb])
 
 theorem ldursb_matches [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (a : UnscaledAddrExpr)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .LDURSB dst a⟩ (·.interp! p)) :
@@ -867,6 +882,7 @@ theorem ldursb_matches [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (a : Uns
     (fun σ h => ldursb_eq σ h w _ _ _)
     (fun σ bs => ShiftBits.SE_gen σ w.bits 8 (by decide) (by cases w <;> decide) _) (off9_eq _ hf)
     (kraken_ldursb dst base c p)
+      (fun hb => by simp [Instr.spBase, Instr.spBase.isSP, hb])
 
 theorem ldursh_matches [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (a : UnscaledAddrExpr)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .LDURSH dst a⟩ (·.interp! p)) :
@@ -881,6 +897,7 @@ theorem ldursh_matches [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (a : Uns
     (fun σ h => ldursh_eq σ h w _ _ _)
     (fun σ bs => ShiftBits.SE_gen σ w.bits 16 (by decide) (by cases w <;> decide) _) (off9_eq _ hf)
     (kraken_ldursh dst base c p)
+      (fun hb => by simp [Instr.spBase, Instr.spBase.isSP, hb])
 
 theorem ldursw_matches [Kraken.Labels] (dst : RegOrZr .W64) (a : UnscaledAddrExpr)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W64, .LDURSW dst a⟩ (·.interp! p)) :
@@ -892,6 +909,7 @@ theorem ldursw_matches [Kraken.Labels] (dst : RegOrZr .W64) (a : UnscaledAddrExp
     (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed]; decide)
     (fun σ h => ldursw_eq σ h _ _ _) (fun σ bs => ShiftBits.SE_gen σ 64 32 (by decide) (by decide) _)
     (off9_eq _ hf) (kraken_ldursw dst base c p)
+      (fun hb => by simp [Instr.spBase, Instr.spBase.isSP, hb])
 
 theorem sturb_matches [Kraken.Labels] (src : RegOrZr .W32) (a : UnscaledAddrExpr)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W32, .STURB src a⟩ (·.interp! p)) :
@@ -903,6 +921,7 @@ theorem sturb_matches [Kraken.Labels] (src : RegOrZr .W32) (a : UnscaledAddrExpr
     (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed]; decide)
     (fun σ h => sturb_eq σ h _ _ _) (fun s pc σ hrel => xval_take s pc σ hrel src 8 (by decide))
     (off9_eq _ hf) (kraken_sturb src base c p)
+      (fun hb => by simp [Instr.spBase, Instr.spBase.isSP, hb])
 
 theorem sturh_matches [Kraken.Labels] (src : RegOrZr .W32) (a : UnscaledAddrExpr)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W32, .STURH src a⟩ (·.interp! p)) :
@@ -914,6 +933,171 @@ theorem sturh_matches [Kraken.Labels] (src : RegOrZr .W32) (a : UnscaledAddrExpr
     (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed]; decide)
     (fun σ h => sturh_eq σ h _ _ _) (fun s pc σ hrel => xval_take s pc σ hrel src 16 (by decide))
     (off9_eq _ hf) (kraken_sturh src base c p)
+      (fun hb => by simp [Instr.spBase, Instr.spBase.isSP, hb])
+
+/-! ## Unchecked stack alignment (for `completePre_needed`) -/
+
+theorem ld_unchecked [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (base : RegOrSp .W64)
+    (c : ConstExpr) (p : Std.Rco Int64) (cls : Cls) (word : BitVec 32) (off : BitVec 64) (kb : Nat)
+    (hk : kb = 1 ∨ kb = 2 ∨ kb = 4 ∨ kb = 8) (ext : Int → Int → Bits → Spec.M Bits)
+    (F : List UInt8 → BitVec w.bits)
+    (hmatch : cls.encodings.any (·.matches word) = true)
+    (hcls : ∀ σ, Inv σ → (Cls.run cls ⟨32, word⟩).run σ =
+      urRun .MemOp_LOAD (regField base).toNat (zrField dst).toNat off
+        (fun a => ldTail ((8 * kb : Nat) : Int) (w.bits : Int) ext (zrField dst).toNat a) σ)
+    (hext : ∀ σ bs, (ext (w.bits : Int) ((8 * kb : Nat) : Int)
+      ⟨8 * kb, BitVec.ofNat (8 * kb) (Nat.ofBytes bs)⟩).run σ = .ok (⟨w.bits, F bs⟩, σ))
+    (hoff : off = BitVec.ofInt 64 (c.interp! p).toInt)
+    (s : MachineData) (σ : St) (hs : Setting s p σ) (hn : ¬ StackAlignChecked σ)
+    (hmap : Asl.Mem.mapped s.dmem (kaddr s base c p) kb = true) :
+    (Arm.run ⟨cls, word⟩ σ).All (fun _ => True) (fun _ => False) := by
+  have hrel0 := Branch.rel_kb s _ σ hs.rel
+  have hi0 : Inv { σ with krakenBranched := false } := hs.inv.of_fixed rfl
+  obtain ⟨bs, hbs⟩ := loadBytes_of_mapped hmap
+  have hl : ({ σ with krakenBranched := false } : St).mem.loadBytes
+      (baseVal { σ with krakenBranched := false } (regField base).toNat + off) kb = some bs := by
+    rw [addr_eq' s _ _ hrel0 base c p off hoff, hrel0.mem]; exact hbs
+  have h1 := ld_all _ hi0 base (by rw [hrel0.sp]; rfl) (fun r => by rw [hrel0.gpr r]; rfl)
+    (fun _ => .inr (not_checked_kb hn)) off kb hk dst ext bs (F bs) hl hrel0.memLowσ (hext _ bs)
+  rw [← hcls _ hi0] at h1
+  exact Outcome.All_mono _ (fun _ _ => trivial) (fun _ h => h)
+    (arm_all ⟨cls, word⟩ σ _ _ hmatch (by unfold MovWide.wr; split <;> rfl) rfl h1)
+
+theorem st_unchecked [Kraken.Labels] {w : RegWidth} (src : RegOrZr w) (base : RegOrSp .W64)
+    (c : ConstExpr) (p : Std.Rco Int64) (cls : Cls) (word : BitVec 32) (off : BitVec 64) (kb : Nat)
+    (hk : kb = 1 ∨ kb = 2 ∨ kb = 4 ∨ kb = 8)
+    (hmatch : cls.encodings.any (·.matches word) = true)
+    (hcls : ∀ σ, Inv σ → (Cls.run cls ⟨32, word⟩).run σ =
+      urRun .MemOp_STORE (regField base).toNat (zrField src).toNat off
+        (fun a => stTail ((8 * kb : Nat) : Int) (zrField src).toNat a) σ)
+    (hoff : off = BitVec.ofInt 64 (c.interp! p).toInt)
+    (s : MachineData) (σ : St) (hs : Setting s p σ) (hn : ¬ StackAlignChecked σ)
+    (hmap : Asl.Mem.mapped s.dmem (kaddr s base c p) kb = true) :
+    (Arm.run ⟨cls, word⟩ σ).All (fun _ => True) (fun _ => False) := by
+  have hrel0 := Branch.rel_kb s _ σ hs.rel
+  have hi0 : Inv { σ with krakenBranched := false } := hs.inv.of_fixed rfl
+  have hm : Asl.Mem.mapped ({ σ with krakenBranched := false } : St).mem
+      (baseVal { σ with krakenBranched := false } (regField base).toNat + off) kb = true := by
+    rw [addr_eq' s _ _ hrel0 base c p off hoff, hrel0.mem]; exact hmap
+  have h1 := st_all _ hi0 base (by rw [hrel0.sp]; rfl) (fun r => by rw [hrel0.gpr r]; rfl)
+    (fun _ => .inr (not_checked_kb hn)) off kb hk src hm hrel0.memLowσ
+  rw [← hcls _ hi0] at h1
+  exact Outcome.All_mono _ (fun _ _ => trivial) (fun _ h => h)
+    (arm_all ⟨cls, word⟩ σ _ _ hmatch rfl rfl h1)
+
+theorem ldur_needed [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (base : RegOrSp .W64) (c : ConstExpr)
+    (p : Std.Rco Int64) (e : Enc) (hb : base.base = .SP)
+    (he : e ∈ encode ⟨w, .LDUR dst ⟨base, c⟩⟩ (·.interp! p)) :
+    SpNeeded ⟨w, .LDUR dst ⟨base, c⟩⟩ e p (fun s => kaddr s base c p) w.bytes := by
+  simp only [encode] at he
+  obtain ⟨hf, rfl⟩ := ur_mem he
+  refine ⟨fun s σ hs hn hmap => ?_, fun s ha => by rw [kraken_ldur]; exact fun ⟨hst, _⟩ => ha (hst hb)⟩
+  cases w
+  · exact ld_unchecked dst base c p _ _ _ 4 (by decide) _ _
+      (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed]; decide)
+      (fun σ h => ldur_eq σ h .W32 _ _ _) (fun σ bs => ZE_same σ 32 _) (off9_eq _ hf) s σ hs hn hmap
+  · exact ld_unchecked dst base c p _ _ _ 8 (by decide) _ _
+      (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed]; decide)
+      (fun σ h => ldur_eq σ h .W64 _ _ _) (fun σ bs => ZE_same σ 64 _) (off9_eq _ hf) s σ hs hn hmap
+
+theorem stur_needed [Kraken.Labels] {w : RegWidth} (src : RegOrZr w) (base : RegOrSp .W64) (c : ConstExpr)
+    (p : Std.Rco Int64) (e : Enc) (hb : base.base = .SP)
+    (he : e ∈ encode ⟨w, .STUR src ⟨base, c⟩⟩ (·.interp! p)) :
+    SpNeeded ⟨w, .STUR src ⟨base, c⟩⟩ e p (fun s => kaddr s base c p) w.bytes := by
+  simp only [encode] at he
+  obtain ⟨hf, rfl⟩ := ur_mem he
+  refine ⟨fun s σ hs hn hmap => ?_, fun s ha => by rw [kraken_stur]; exact fun ⟨hst, _⟩ => ha (hst hb)⟩
+  cases w
+  · exact st_unchecked src base c p _ _ _ 4 (by decide)
+      (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed]; decide)
+      (fun σ h => stur_eq σ h .W32 _ _ _) (off9_eq _ hf) s σ hs hn hmap
+  · exact st_unchecked src base c p _ _ _ 8 (by decide)
+      (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed]; decide)
+      (fun σ h => stur_eq σ h .W64 _ _ _) (off9_eq _ hf) s σ hs hn hmap
+
+theorem ldurb_needed [Kraken.Labels] (dst : RegOrZr .W32) (base : RegOrSp .W64) (c : ConstExpr)
+    (p : Std.Rco Int64) (e : Enc) (hb : base.base = .SP)
+    (he : e ∈ encode ⟨.W32, .LDURB dst ⟨base, c⟩⟩ (·.interp! p)) :
+    SpNeeded ⟨.W32, .LDURB dst ⟨base, c⟩⟩ e p (fun s => kaddr s base c p) 1 := by
+  simp only [encode] at he
+  obtain ⟨hf, rfl⟩ := ur_mem he
+  refine ⟨fun s σ hs hn hmap => ?_, fun s ha => by rw [kraken_ldurb]; exact fun ⟨hst, _⟩ => ha (hst hb)⟩
+  exact ld_unchecked dst base c p _ _ _ 1 (by decide) _ _
+    (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed]; decide)
+    (fun σ h => ldurb_eq σ h _ _ _) (fun σ bs => ZE_ext σ 8 32 (by decide) _) (off9_eq _ hf) s σ hs hn hmap
+
+theorem ldurh_needed [Kraken.Labels] (dst : RegOrZr .W32) (base : RegOrSp .W64) (c : ConstExpr)
+    (p : Std.Rco Int64) (e : Enc) (hb : base.base = .SP)
+    (he : e ∈ encode ⟨.W32, .LDURH dst ⟨base, c⟩⟩ (·.interp! p)) :
+    SpNeeded ⟨.W32, .LDURH dst ⟨base, c⟩⟩ e p (fun s => kaddr s base c p) 2 := by
+  simp only [encode] at he
+  obtain ⟨hf, rfl⟩ := ur_mem he
+  refine ⟨fun s σ hs hn hmap => ?_, fun s ha => by rw [kraken_ldurh]; exact fun ⟨hst, _⟩ => ha (hst hb)⟩
+  exact ld_unchecked dst base c p _ _ _ 2 (by decide) _ _
+    (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed]; decide)
+    (fun σ h => ldurh_eq σ h _ _ _) (fun σ bs => ZE_ext σ 16 32 (by decide) _) (off9_eq _ hf) s σ hs hn hmap
+
+theorem ldursb_needed [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (base : RegOrSp .W64) (c : ConstExpr)
+    (p : Std.Rco Int64) (e : Enc) (hb : base.base = .SP)
+    (he : e ∈ encode ⟨w, .LDURSB dst ⟨base, c⟩⟩ (·.interp! p)) :
+    SpNeeded ⟨w, .LDURSB dst ⟨base, c⟩⟩ e p (fun s => kaddr s base c p) 1 := by
+  simp only [encode] at he
+  obtain ⟨hf, rfl⟩ := ur_mem he
+  refine ⟨fun s σ hs hn hmap => ?_, fun s ha => by rw [kraken_ldursb]; exact fun ⟨hst, _⟩ => ha (hst hb)⟩
+  exact ld_unchecked dst base c p _ _ _ 1 (by decide) _ _
+    (by cases w <;>
+      (simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed, sxOpc]
+       decide))
+    (fun σ h => ldursb_eq σ h w _ _ _)
+    (fun σ bs => ShiftBits.SE_gen σ w.bits 8 (by decide) (by cases w <;> decide) _) (off9_eq _ hf) s σ hs hn hmap
+
+theorem ldursh_needed [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (base : RegOrSp .W64) (c : ConstExpr)
+    (p : Std.Rco Int64) (e : Enc) (hb : base.base = .SP)
+    (he : e ∈ encode ⟨w, .LDURSH dst ⟨base, c⟩⟩ (·.interp! p)) :
+    SpNeeded ⟨w, .LDURSH dst ⟨base, c⟩⟩ e p (fun s => kaddr s base c p) 2 := by
+  simp only [encode] at he
+  obtain ⟨hf, rfl⟩ := ur_mem he
+  refine ⟨fun s σ hs hn hmap => ?_, fun s ha => by rw [kraken_ldursh]; exact fun ⟨hst, _⟩ => ha (hst hb)⟩
+  exact ld_unchecked dst base c p _ _ _ 2 (by decide) _ _
+    (by cases w <;>
+      (simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed, sxOpc]
+       decide))
+    (fun σ h => ldursh_eq σ h w _ _ _)
+    (fun σ bs => ShiftBits.SE_gen σ w.bits 16 (by decide) (by cases w <;> decide) _) (off9_eq _ hf) s σ hs hn hmap
+
+theorem ldursw_needed [Kraken.Labels] (dst : RegOrZr .W64) (base : RegOrSp .W64) (c : ConstExpr)
+    (p : Std.Rco Int64) (e : Enc) (hb : base.base = .SP)
+    (he : e ∈ encode ⟨.W64, .LDURSW dst ⟨base, c⟩⟩ (·.interp! p)) :
+    SpNeeded ⟨.W64, .LDURSW dst ⟨base, c⟩⟩ e p (fun s => kaddr s base c p) 4 := by
+  simp only [encode] at he
+  obtain ⟨hf, rfl⟩ := ur_mem he
+  refine ⟨fun s σ hs hn hmap => ?_, fun s ha => by rw [kraken_ldursw]; exact fun ⟨hst, _⟩ => ha (hst hb)⟩
+  exact ld_unchecked dst base c p _ _ _ 4 (by decide) _ _
+    (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed]; decide)
+    (fun σ h => ldursw_eq σ h _ _ _) (fun σ bs => ShiftBits.SE_gen σ 64 32 (by decide) (by decide) _)
+    (off9_eq _ hf) s σ hs hn hmap
+
+theorem sturb_needed [Kraken.Labels] (src : RegOrZr .W32) (base : RegOrSp .W64) (c : ConstExpr)
+    (p : Std.Rco Int64) (e : Enc) (hb : base.base = .SP)
+    (he : e ∈ encode ⟨.W32, .STURB src ⟨base, c⟩⟩ (·.interp! p)) :
+    SpNeeded ⟨.W32, .STURB src ⟨base, c⟩⟩ e p (fun s => kaddr s base c p) 1 := by
+  simp only [encode] at he
+  obtain ⟨hf, rfl⟩ := ur_mem he
+  refine ⟨fun s σ hs hn hmap => ?_, fun s ha => by rw [kraken_sturb]; exact fun ⟨hst, _⟩ => ha (hst hb)⟩
+  exact st_unchecked src base c p _ _ _ 1 (by decide)
+    (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed]; decide)
+    (fun σ h => sturb_eq σ h _ _ _) (off9_eq _ hf) s σ hs hn hmap
+
+theorem sturh_needed [Kraken.Labels] (src : RegOrZr .W32) (base : RegOrSp .W64) (c : ConstExpr)
+    (p : Std.Rco Int64) (e : Enc) (hb : base.base = .SP)
+    (he : e ∈ encode ⟨.W32, .STURH src ⟨base, c⟩⟩ (·.interp! p)) :
+    SpNeeded ⟨.W32, .STURH src ⟨base, c⟩⟩ e p (fun s => kaddr s base c p) 2 := by
+  simp only [encode] at he
+  obtain ⟨hf, rfl⟩ := ur_mem he
+  refine ⟨fun s σ hs hn hmap => ?_, fun s ha => by rw [kraken_sturh]; exact fun ⟨hst, _⟩ => ha (hst hb)⟩
+  exact st_unchecked src base c p _ _ _ 2 (by decide)
+    (by simp only [Cls.encodings, List.any_cons, List.any_nil, Encoding.matches, List.all_nil, Bool.and_true, ldStUr_fixed]; decide)
+    (fun σ h => sturh_eq σ h _ _ _) (off9_eq _ hf) s σ hs hn hmap
 
 /-! ## For the headline -/
 

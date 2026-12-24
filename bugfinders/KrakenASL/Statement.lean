@@ -33,7 +33,7 @@ by a person. Proofs are in `Proofs/`.
     theorem kraken_complete [Labels] (i : Instr) (hx : i.excluded = false)
         (hp : imprecise i = false)
         ... the same setting, without `FeaturesOK` ...
-        (hstack : StackOK s σ)                                   -- see "Alignment" below
+        (hpre : CompletePre i s σ)                               -- see "Alignment" below
         (hs : (Arm.run e σ).All (fun (_, σ') => ∀ st', Rel st' σ' → post st') (fun _ => False)) :
         (Kraken.run i s p).All (fun st => Low st.pc.toBitVec → post st)
 
@@ -77,7 +77,8 @@ The two theorems above unfold these definitions, which the rest of the file give
   memory is in user space (`MemLow`).
 - `FeaturesOK`: the processor implements the features the encoding's class needs (`Cls.requires`,
   `Features.lean`; none yet), a hypothesis of soundness about that encoding only.
-- `StackOK`: completeness's one extra hypothesis (see "Alignment" below).
+- `CompletePre`: what completeness assumes of the state beyond the common setting, per instruction
+  (today: `StackOK`, for a load or store through SP; see "Alignment" below).
 - `SoundFor`, `CompleteFor`: the two statements for one encoding; `SoundWrtASL`, `CompleteWrtASL`:
   for every encoding and placement; `MatchesASL i`: both (completeness unless `imprecise i`).
 
@@ -91,6 +92,7 @@ and the headline theorems are
     theorem witness_tbi_ok : SatisfiableTBI   -- also with top-byte-ignore on, as on Linux
     theorem unpredictable_justified : UnpredictableJustified  -- Kraken unsound on `unpredictable`
     theorem features_needed : FeaturesNeeded  -- each feature assumed is needed (none yet)
+    theorem completePre_needed : CompletePreNeeded  -- completeness fails without `CompletePre`
 
 ## The environment, clause by clause
 
@@ -177,13 +179,15 @@ so. The theorems state it:
   never faults on such an access, so on a system with `A` set Kraken is **unsound**: it proves
   things about loads that do not complete. The theorems therefore assume alignment checking is off
   for user code. On a system that turns it on, they say nothing about loads and stores.
-- **Stack alignment (`SA0`), an assumption of completeness only** (`StackOK`). With `SA0` set, a
-  load or store whose base register is SP faults if SP is not a multiple of 16. Kraken always
+- **Stack alignment (`SA0`), an assumption of completeness only, for loads and stores through SP**
+  (`StackOK`, assumed through `CompletePre` by an instruction with `Instr.spBase`). With `SA0` set,
+  a load or store whose base register is SP faults if SP is not a multiple of 16. Kraken always
   faults in that case. Soundness needs no assumption: it holds whether `SA0` is set or not, and in
   fact forces Kraken's fault, because a Kraken that carried on would be unsound where `SA0` is set.
   Completeness (Kraken reports no fault the spec does not raise) needs: SP is 16-byte aligned, or
   `SA0` is set. Where neither holds, Kraken faults but the processor would carry on: Kraken is
-  incomplete there (it rejects such a program), never wrong.
+  incomplete there (it rejects such a program), never wrong. `completePre_needed` proves the
+  assumption is needed for every such instruction; no other instruction makes it.
 
 Both are checked against how a real OS behaves only by reading Linux's source: QEMU's user mode
 does not model `SA0`, and no test here runs with `A` set. `GAPS.md` and `TRUST.md` say more.
@@ -569,14 +573,47 @@ completeness cannot hold. Soundness needs no such assumption. -/
 def StackOK (s : MachineData) (σ : St) : Prop :=
   s.regs.SP % 16 = 0 ∨ StackAlignChecked σ
 
-/-- The starting point of completeness: `Setting`, and `StackOK`. -/
-structure CompleteSetting (s : MachineData) (p : Std.Rco Int64) (σ : St) : Prop
+/-- Whether `i` is a load or store whose base register is SP: the instructions for which Kraken
+checks that SP is 16-byte aligned (`AddrExpr.checkSPAlignment`, `UnscaledAddrExpr.checkSPAlignment`
+in Kraken's semantics). A literal load has no base register. -/
+def _root_.Kraken.AArch64.Instr.spBase : Instr → Bool
+  | ⟨_, .LDR _ (.addr a)⟩ | ⟨_, .LDRSW _ (.addr a)⟩ | ⟨_, .STR _ a⟩ | ⟨_, .LDP _ _ a⟩
+  | ⟨_, .STP _ _ a⟩ | ⟨_, .LDPSW _ _ a⟩ | ⟨_, .LDRB _ a⟩ | ⟨_, .STRB _ a⟩ | ⟨_, .LDRSB _ a⟩
+  | ⟨_, .LDRH _ a⟩ | ⟨_, .STRH _ a⟩ | ⟨_, .LDRSH _ a⟩ => isSP a.base
+  | ⟨_, .LDUR _ a⟩ | ⟨_, .STUR _ a⟩ | ⟨_, .LDURB _ a⟩ | ⟨_, .STURB _ a⟩ | ⟨_, .LDURSB _ a⟩
+  | ⟨_, .LDURH _ a⟩ | ⟨_, .STURH _ a⟩ | ⟨_, .LDURSH _ a⟩ | ⟨_, .LDURSW _ a⟩ => isSP a.base
+  | _ => false
+where
+  isSP (b : RegOrSp .W64) : Bool :=
+    match b.base with
+    | .SP => true
+    | _ => false
+
+/-- **Assumptions of completeness, per instruction: everything completeness assumes of the state
+beyond the common setting (`Setting`).** Kraken faults in some places where the processor may not,
+because it does not model the configuration that decides; completeness cannot hold there, so for
+each such instruction it assumes that the state is one where Kraken's fault agrees with the
+processor. A processor feature that changed what an instruction does (rather than only whether it
+decodes, which needs no assumption: see `CompleteFor`) would be assumed here too. Each instance
+names its `GAPS.md` entry and the Kraken change that would remove it; `completePre_needed`
+(`CompletePreNeeded`) proves each is needed, and `witness_ok` (`Satisfiable`) that all can be met
+at once.
+
+Today there is one instance: a load or store through SP (`Instr.spBase`) assumes `StackOK`
+(`GAPS.md`, "Stack alignment"). Every other instruction assumes nothing. -/
+def CompletePre (i : Instr) (s : MachineData) (σ : St) : Prop :=
+  i.spBase = true → StackOK s σ
+
+/-- The starting point of completeness for `i`: `Setting`, and `i`'s own assumption
+(`CompletePre`). -/
+structure CompleteSetting (i : Instr) (s : MachineData) (p : Std.Rco Int64) (σ : St) : Prop
     extends Setting s p σ where
-  stack : StackOK s σ
+  pre : CompletePre i s σ
 
 /-- Completeness of Kraken's `i` with respect to one encoding `e`, the converse of `SoundFor`: if
 `post` holds of every Kraken state related to an outcome of the spec (and the spec neither faults
-nor fails), then Kraken proves `post` of every outcome that continues in user space (`Low`).
+nor fails), then Kraken proves `post` of every outcome that continues in user space (`Low`), where
+the state meets `i`'s own assumption (`CompletePre`).
 
 It does not assume `FeaturesOK`, unlike `SoundFor` (and unlike KrakenSDM, whose completeness
 assumes an instruction's features too). On a processor without a feature a class needs, the
@@ -590,7 +627,7 @@ condition would be needed only for soundness), Arm's spec with top-byte-ignore o
 branch to a tagged target at the untagged address. Kraken's PC keeps the tag, so it is related to
 no outcome of the spec, and the condition is needed here too (GAP-2). -/
 def CompleteFor [Labels] (i : Instr) (e : Enc) (p : Std.Rco Int64) : Prop :=
-  ∀ s σ (post : MachineState → Prop), CompleteSetting s p σ →
+  ∀ s σ (post : MachineState → Prop), CompleteSetting i s p σ →
     (Arm.run e σ).All (fun (_, σ') => ∀ st', Rel st' σ' → post st') (fun _ => False) →
       (Kraken.run i s p).All (fun st => Low st.pc.toBitVec → post st)
 
@@ -705,13 +742,13 @@ def ScopeEncoded : Prop :=
 
 /-- The hypotheses about states can be met: for every Kraken state whose memory is in user space
 (`MemLow`, which `Rel` requires) and every 4-byte placement there is a spec state meeting every
-hypothesis of `SoundFor` and `CompleteFor` (`CompleteSetting` includes `Setting`), for every
-encoding at once (`FeaturesOK` of each: one processor runs a whole program), even where SP is
-misaligned: the witness checks stack alignment, as Linux does. Proved in `Proofs/Headline.lean`
+hypothesis of `SoundFor` and `CompleteFor`, for every encoding and every instruction at once (one
+processor runs a whole program): `Setting`, `FeaturesOK` of every encoding, and `CompletePre` of
+every instruction, even where SP is misaligned: the witness checks stack alignment, as Linux does. Proved in `Proofs/Headline.lean`
 (`witness_ok`). -/
 def Satisfiable : Prop :=
   ∀ (s : MachineData) (p : Std.Rco Int64), MemLow s.dmem → p.upper = p.lower + 4 →
-    ∃ σ, CompleteSetting s p σ ∧ ∀ e, FeaturesOK e σ
+    ∃ σ, (Setting s p σ ∧ ∀ i, CompletePre i s σ) ∧ ∀ e, FeaturesOK e σ
 
 /-- The hypotheses can also be met with top-byte-ignore on, as on Linux: the spec state of
 `Satisfiable` (for a Kraken state whose memory is in user space, `MemLow`) can be one whose
@@ -721,7 +758,7 @@ def Satisfiable : Prop :=
 `Proofs/Headline.lean` (`witness_tbi_ok`). -/
 def SatisfiableTBI : Prop :=
   ∀ (s : MachineData) (p : Std.Rco Int64), MemLow s.dmem → p.upper = p.lower + 4 →
-    ∃ σ, (CompleteSetting s p σ ∧ ∀ e, FeaturesOK e σ) ∧
+    ∃ σ, ((Setting s p σ ∧ ∀ i, CompletePre i s σ) ∧ ∀ e, FeaturesOK e σ) ∧
       ∀ (a : Asl.Bits) (instr : Bool), a.w = 64 → a.v.getLsbD 55 = false →
         (AddrTop a instr ⟨2, 0⟩).run σ = .ok (55, σ)
 
@@ -732,7 +769,7 @@ def IsUndefined (x : Exn) : Prop :=
 
 /-- Kraken is unsound for every instruction of `Instr.unpredictable` the encoder encodes: for every
 encoding and placement there are a Kraken state and a spec state meeting every hypothesis of
-`SoundFor` and `CompleteFor` (`CompleteSetting`, `FeaturesOK`) from which Kraken runs on to the next
+`SoundFor` and `CompleteFor` (`CompleteSetting` of the instruction, `FeaturesOK`) from which Kraken runs on to the next
 instruction (every outcome is a normal one, at `p.upper`), while every behaviour of the spec is an
 Undefined Instruction exception. The Kraken state's memory is in user space (`MemLow`, part of
 `CompleteSetting`). The spec state is the one of `witness_ok` with the implementation's choices for
@@ -743,7 +780,7 @@ fails at every user-space placement, where `p.upper` is `Low`). -/
 def UnpredictableJustified : Prop :=
   ∀ (i : Instr), i.unpredictable = true → ∀ (_ : Labels) (p : Std.Rco Int64) e,
     e ∈ encode i (·.interp! p) → p.upper = p.lower + 4 →
-      ∃ s σ, (CompleteSetting s p σ ∧ FeaturesOK e σ) ∧
+      ∃ s σ, (CompleteSetting i s p σ ∧ FeaturesOK e σ) ∧
         (Kraken.run i s p).All (fun st => st.pc = p.upper) ∧
         (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x)
 
@@ -767,5 +804,21 @@ def FeaturesNeeded : Prop :=
         ¬ (Arm.run e σ).All
           (fun (_, σ') => Inv σ' ∧ σ'.fixed = σ.fixed ∧ ∃ st', Rel st' σ' ∧ post st')
           (fun _ => False)
+
+/-- Completeness's per-instruction assumption is needed wherever it is made: for every instruction
+the headline covers, every encoding and every placement where `CompletePre` can fail (today, the
+instructions with `Instr.spBase`; for every other instruction it is `True`, and this says nothing),
+there are a Kraken state and a spec state meeting every hypothesis of `CompleteFor` but
+`CompletePre` (and `FeaturesOK`), from which every behaviour of the spec is a normal one, while
+Kraken faults. So completeness without the assumption is false for each of them. It does not say
+that completeness fails in every state outside `CompletePre`, which is not true (where the memory
+is not mapped both fault). Proved in `Proofs/Headline.lean` (`completePre_needed`). -/
+def CompletePreNeeded : Prop :=
+  ∀ (i : Instr), i.excluded = false → ∀ (_ : Labels) (p : Std.Rco Int64) e,
+    e ∈ encode i (·.interp! p) → p.upper = p.lower + 4 →
+      (∃ s σ, Setting s p σ ∧ ¬ CompletePre i s σ) →
+      ∃ s σ, Setting s p σ ∧ FeaturesOK e σ ∧ ¬ CompletePre i s σ ∧
+        (Arm.run e σ).All (fun _ => True) (fun _ => False) ∧
+        ¬ (Kraken.run i s p).All (fun _ => True)
 
 end KrakenASL

@@ -341,6 +341,22 @@ command = """(cd bugfinders/KrakenASL/.cache && dune build ./ocaml/lower.exe) &&
   python3 bugfinders/KrakenASL/translate/difftest.py --config depth2 --per-class 1 --expect-limit"""
 fail_output = "both sides stop at the recursion limit"
 
+# --- Completeness's per-instruction assumption (CompletePre) ------------------------------------
+
+# Taking one class out of `Instr.spBase` (here: `STR` with an immediate offset) drops `StackOK` for
+# it, and the completeness proof for that store fails: Kraken faults on a misaligned SP whether or
+# not the OS checks it.
+
+[[control]]
+name = "CompletePre: STR through SP without StackOK"
+clause = "CompletePre (Instr.spBase)"
+edits = [
+  { file = "bugfinders/KrakenASL/Statement.lean", find = "| ⟨_, .STR _ a⟩ | ⟨_, .LDP _ _ a⟩", replace = "| ⟨_, .LDP _ _ a⟩" },
+]
+module = "KrakenASL.Proofs.LdrStr"
+expect = "bugfinders/KrakenASL/Proofs/LdrStr.lean"
+decl = "str_matches"
+
 # --- The scope ledger (Scope.lean, Proofs/Scope.lean) ---------------------------------------------
 
 # A new Kraken constructor breaks the build at the ledger, which names every constructor, instead

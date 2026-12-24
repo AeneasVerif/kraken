@@ -68,7 +68,8 @@ For every instruction in scope, and every machine-code encoding of it:
   succeeds) are not assumptions of the theorems but gaps, listed in "What is and is not claimed"
   in [`Statement.lean`](Statement.lean) and in [`GAPS.md`](GAPS.md).
 - **Completeness** (`kraken_complete`): where the spec determines the outcome, so does Kraken,
-  provided the stack is 16-byte aligned or the OS checks that it is (`StackOK`).
+  provided, for a load or store through SP, that the stack is 16-byte aligned or the OS checks
+  that it is (`StackOK`, assumed per instruction through `CompletePre`).
 
 Both assume the OS does not make misaligned data accesses fault (Linux's choice). The
 "Alignment" section of [`Statement.lean`](Statement.lean) explains both assumptions. The other
@@ -127,8 +128,10 @@ table "The environment, clause by clause" in [`Statement.lean`](Statement.lean) 
   kernel addresses.
 - **`FeaturesOK`** (soundness only): the processor implements the features the instruction's
   encoding class needs (`Cls.requires`, `Features.lean`); none today (GAP-15).
-- **`StackOK`** (completeness only): SP is 16-byte aligned, or the OS makes accesses through a
-  misaligned SP fault (`GAPS.md`, "Stack alignment").
+- **`CompletePre`** (completeness only, per instruction): for a load or store through SP
+  (`Instr.spBase`), `StackOK`: SP is 16-byte aligned, or the OS makes accesses through a
+  misaligned SP fault (`GAPS.md`, "Stack alignment"); nothing for any other instruction.
+  `completePre_needed` proves it is needed wherever it is assumed.
 
 ### How Kraken fared
 
@@ -151,7 +154,8 @@ tools):
   tag-check faults, no shadow stack, no checked pointer arithmetic): stated as `Inv` clauses.
   Linux's defaults meet them.
 - Kraken always faults on a load or store through a misaligned SP, where the processor faults only
-  if the OS asks it to: completeness assumes `StackOK`.
+  if the OS asks it to: completeness assumes `StackOK` for those instructions, and
+  `completePre_needed` proves that it must.
 - Kraken cannot represent read-only memory, so it proves that a store to a read-only page
   succeeds: a gap (GAP-13), not an assumption.
 
@@ -165,7 +169,7 @@ toolchain) checks the proof against a statement written apart from it.
 `bugfinders/KrakenASLChallenge.lean` states the headline theorems of `Statement.lean`
 (`kraken_matches_asl`, `kraken_sound`, `kraken_complete`, `scope_encoded`, `decode_covered`,
 `decode_unique_of_ne_nop`, `witness_ok`, `witness_tbi_ok`, `unpredictable_justified`,
-`features_needed`) and the
+`features_needed`, `completePre_needed`) and the
 ledger's `scope_total` and `knownGap_not_inScope`, with `sorry`, and imports only
 `KrakenASL.Statement` and `KrakenASL.Scope`; `bugfinders/KrakenASL/comparator.json` names it as the
 challenge and `KrakenASL.Proofs.Headline` as the solution. Comparator builds and exports both in a
@@ -278,6 +282,7 @@ the spec does:
 - **More theorems.** `witness_ok` and `witness_tbi_ok` show the hypotheses can be met (the second
   with top-byte-ignore on, as on Linux), by one processor for every encoding;
   `unpredictable_justified` that each CONSTRAINED UNPREDICTABLE exclusion is needed: Kraken is
-  unsound there; and `features_needed` that each feature assumed is needed.
+  unsound there; `features_needed` that each feature assumed is needed; and `completePre_needed`
+  that completeness's per-instruction assumption is needed wherever it is made.
 - **Arm's release is not committed.** `translate/prepare.py` downloads it and checks its SHA-256;
   `Generated/` is never committed.

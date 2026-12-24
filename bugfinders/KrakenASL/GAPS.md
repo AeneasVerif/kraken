@@ -1,8 +1,8 @@
 # Gaps
 
 Assumptions the statement makes that stand in for things Kraken does not model (yet).
-Each is a clause of `Inv`, another condition of the theorems (`Low`, `MemLow`, `StackOK`), or a
-limit of `step`.
+Each is a clause of `Inv`, another condition of the theorems (`Low`, `MemLow`, `FeaturesOK`,
+`CompletePre`), or a limit of `step`.
 
 Format, so that a diff of this file shows what changed: one sentence per line, one list item per
 fact, and no lists inside table cells.
@@ -18,7 +18,7 @@ file that carries it.
 |---|---|---|
 | Hypothesis in the statement | `Inv`, `Rel`, the `Low` condition of `SoundFor` and `CompleteFor` (`Statement.lean`) | the theorems assume it |
 | Required features | `Cls.requires` (`Features.lean`), `FeaturesOK` in `SoundFor` (`Statement.lean`) | soundness holds on processors with the features the instruction's encoding needs |
-| Completeness only | `StackOK` (`CompleteSetting`, `Statement.lean`) | completeness assumes it; soundness does not |
+| Completeness only | `CompletePre` (`CompleteSetting`, `Statement.lean`), per instruction | completeness assumes it for that instruction; soundness does not; `completePre_needed` proves it needed |
 | Limit of the model | `step` (`Step.lean`); the `AArch64_MemSingle` replacement (`translate/asl/replacements.asl`) | outside the model; no hypothesis says so |
 | `imprecise` | `imprecise` (`Statement.lean`) | soundness only, no completeness |
 | Excluded | `Instr.excluded` (`Statement.lean`), the headline's one hypothesis | no theorem for those instructions |
@@ -52,7 +52,7 @@ file that carries it.
 
 ### Completeness only
 
-- Stack alignment: `StackOK`.
+- Stack alignment, for the loads and stores through SP (`Instr.spBase`): `StackOK`.
 
 ### Limit of the model
 
@@ -383,8 +383,12 @@ the constants: an extended register of the wrong width, `ADD`/`SUB` shifted by `
 register whose width or shift does not fit (`ASL_FINDINGS.md`, "Kraken candidates found by
 reading").
 
-**Stack alignment (completeness only).** `kraken_complete` assumes `StackOK`: SP is 16-byte aligned,
-or the OS makes misaligned-SP accesses fault (`SA0` set, as Linux does).
+**Stack alignment (completeness only).** `kraken_complete` assumes `StackOK` for the loads and stores
+whose base register is SP (`Instr.spBase`), through `CompletePre`: SP is 16-byte aligned, or the
+OS makes misaligned-SP accesses fault (`SA0` set, as Linux does).
+No other instruction assumes it.
+`completePre_needed` proves the assumption is needed for each of them: there is a state with SP
+misaligned and `SA0` clear from which the spec completes and Kraken faults.
 Kraken faults on every load or store through a misaligned SP.
 Soundness holds without the assumption (and requires that fault, since on a system with `SA0` set a
 Kraken that carried on would be unsound).

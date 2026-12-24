@@ -12,6 +12,7 @@
     "KrakenASL.witness_tbi_ok",
     "KrakenASL.unpredictable_justified",
     "KrakenASL.features_needed",
+    "KrakenASL.completePre_needed",
     "KrakenASL.scope_total",
     "KrakenASL.knownGap_not_inScope",
     "KrakenASL.deadShape_not_encodable",
