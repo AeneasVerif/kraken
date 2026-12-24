@@ -2108,8 +2108,7 @@ theorem v2Obs_ad_add_inductive_extract_compiled_discharged
       (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro) := by
     refine ⟨v2Obs_headerCallees_of_canon deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA,
       fun lps lkIt hDecl => ?_,
-      hCal2,
-      v2Obs_stage2Full_of_callees hCal2, hCal4,
+      hCal2, hCal4,
       fun lps lkIt params indices resLvl okInd isRecB isImpredB isKB hasProjsB hasEtaB hasLEB
           isNotZeroB hDecl h1 h2 hK hLE hTr hPos => ?_,
       hS5Cal⟩

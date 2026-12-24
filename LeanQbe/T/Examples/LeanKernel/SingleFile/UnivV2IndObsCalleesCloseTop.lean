@@ -29,14 +29,17 @@ meta import LeanQbe.T.Native.Std3Guard
    - `13/13` `V2IndObsPosHelperCallees` (MR 189),
    - **`22/22` (`100.0%`!) `V2IndObsStage4Callees`** (`v2Obs_stage4Callees_of_canon` — ZERO
      `hAddAl4`!),
-   - **ALL `23` compiled L1/L2/`sfV2IndPreFns` callees (+ `2` env props) of
-     `V2IndObsStage1Callees`** (`v2Obs_stage1Callees_of_canon`),
+   - **ALL `26` compiled L1/L2/`sfV2IndPreFns` callees (+ `2` env props = `28` conjuncts) of
+     `V2IndObsStage1Callees`** (`v2Obs_stage1Callees_of_canon`, including
+     `v2ObsMkLocalForValSpec`, `v2ObsWhnfEasySpec`, and `v2ObsEnsureSortEasySpec`),
    - **ALL `19` direct compiled L1/L2/`sfV2IndPreFns` callees + BOTH compiled table-aligned env
      mutators (`hAddAl` + `hErAl`) of `V2IndObsStage3ClosedCallees`**
      (`v2Obs_stage3ClosedCallees_of_canon`),
-   - **ALL `14` compiled L1/L2/`sfV2IndPreFns` callees (including `22/22` Stage-4, `declare_rec`,
-     `v2ObsMkAppNValSpec`, and MR 189 `v2ObsRecValFinishSpec`) of `V2IndObsPass5Callees`**
-     (`v2Obs_pass5Callees_of_canon`),
+   - **`18/20` compiled L1/L2/`sfV2IndPreFns` callees (including `22/22` Stage-4, `declare_rec`,
+     `v2ObsMkAppNValSpec`, MR 189 `v2ObsRecValFinishSpec`, `v2ObsPass5WhnfSpec`,
+     `v2ObsMkLocalForValSpec`, `v2ObsLctxMkCdeclValSpec`, `v2ObsLctxMkPiValSpec`, and
+     `v2ObsInferImplicitSpec`) of `V2IndObsPass5Callees`** (`v2Obs_pass5Callees_of_canon`,
+     leaving ONLY `v2ObsBuildRuleSpec` and `v2ObsBuildMinorSpec`),
    - `GEnvIndState → V2IndObsStage1Model/Stage3Model` (MR 187),
    leaving ONLY genuine semantic/Layer-1/value-refinement contracts (ZERO L1/L2/`sfV2IndPreFns`
    callee hypotheses, ZERO refutable hypotheses added!).
@@ -46,12 +49,16 @@ meta import LeanQbe.T.Native.Std3Guard
    `sfV2IndCanonPreEnv lkSfRtLiveMod witV2L2Mod witObsSemL2 witV2Ro` and
    `sfCanonΓL1 lkSfRtLiveMod witV2Ro` (ZERO `witTopEnv`, ZERO hypotheses!):
    - `V2IndObsHeaderCallees Γpre` (`17/17`),
-   - `V2IndObsStage2Callees Γpre` (`22/22`),
+   - `V2IndObsStage2Callees Γpre` (`22/22`, including `v2ObsHasOccValSpec`),
    - `V2IndObsPosHelperCallees Γpre` (`13/13`),
    - `V2IndObsStage4Callees witRt 0#64 Γpre` (**`22/22` = `100.0%`!**),
    - `v2SimpleIndL12ExternsOk Γpre` (**`86/86` = `100.0%`!**),
    - ALL `13` total-safety `lkV2Ind*Spec` specs + ALL `8` soundness-CPS `v2Ind*Spec Γpre` specs
-     + `v2ObsMkAppNValSpec` on `Γpre`!
+     + `v2ObsMkAppNValSpec` on `Γpre`,
+   - ALL `8` newly discharged specs on `Γpre`: `V2IndObsStage2FullSpec` (on a real
+     `.inductDecl`), `v2ObsWhnfEasySpec`, `v2ObsEnsureSortEasySpec`, `v2ObsPass5WhnfSpec`,
+     `v2ObsMkLocalForValSpec`, `v2ObsLctxMkCdeclValSpec`, `v2ObsLctxMkPiValSpec`, and
+     `v2ObsInferImplicitSpec`!
 -/
 
 set_option autoImplicit false
@@ -576,13 +583,16 @@ constructively inhabits ALL discharged callee bundles DIRECTLY on real compiled
 `sfV2IndCanonPreEnv lkSfRtLiveMod witV2L2Mod witObsSemL2 witV2Ro` (ZERO `witTopEnv`,
 ZERO hypotheses!):
 1. `V2IndObsHeaderCallees Γpre` (`17/17`),
-2. `V2IndObsStage2Callees Γpre` (`22/22`),
+2. `V2IndObsStage2Callees Γpre` (`22/22`, including `v2ObsHasOccValSpec`),
 3. `V2IndObsPosHelperCallees Γpre` (`13/13`),
 4. `V2IndObsStage4Callees witRt 0#64 Γpre` (**`22/22` = `100.0%`!**),
 5. `v2SimpleIndL12ExternsOk Γpre` (**`86/86` = `100.0%`!**),
 6. ALL `13` total-safety `lkV2Ind*Spec` specs on `Γpre`,
 7. ALL `8` soundness-CPS `v2Ind*Spec Γpre` specs on `Γpre`,
-8. `v2ObsMkAppNValSpec` on `Γpre`! -/
+8. `v2ObsMkAppNValSpec` on `Γpre`,
+9. `V2IndObsStage2FullSpec` (on a real `.inductDecl`), `v2ObsWhnfEasySpec`,
+   `v2ObsEnsureSortEasySpec`, `v2ObsPass5WhnfSpec`, `v2ObsMkLocalForValSpec`,
+   `v2ObsLctxMkCdeclValSpec`, `v2ObsLctxMkPiValSpec`, and `v2ObsInferImplicitSpec` on `Γpre`! -/
 theorem lk_sf_v2_ind_obs_callees_close_zero_hyp_witness :
     let Γpre := sfV2IndCanonPreEnv lkSfRtLiveMod witV2L2Mod witObsSemL2 witV2Ro
     V2IndObsHeaderCallees Γpre ∧

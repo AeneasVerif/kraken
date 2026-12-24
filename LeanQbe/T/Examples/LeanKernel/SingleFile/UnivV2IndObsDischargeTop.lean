@@ -267,12 +267,10 @@ theorem v2Obs_stage2Full_of_callees {InBound : Nat → Prop} {budSub : VBudget}
 executes compiled `v2Obs_stage2_check_flags_and_elim_mr171` and lifts `V2IndObsSt2` directly into
 `V2IndObsFullSt2` via `v2Obs_st2_to_fullSt2`! -/
 theorem v2Obs_stage2_full_of_mr171 {InBound : Nat → Prop} {budSub : VBudget}
-    {env : Spec.VEnv} {lkenv : LkEnv} {rt pool st : BitVec 64} {declV : LkDecl}
+    {env : Spec.VEnv} {lkenv : LkEnv} {rt pool st : BitVec 64}
     {lps : List LkName} {lkIt : LkInductiveType} {params indices : List VExpr}
     {resLvl : VLevel} {okInd : List Nat → Prop} {m1 : Mem 64} {Q1 : Post [i32]} {Γc : Env}
     (hCal2 : V2IndObsStage2Callees Γc)
-    (_hFull2 : V2IndObsStage2FullSpec InBound budSub env lkenv rt pool declV Γc)
-    (_hDecl : ∃ np, declV = .inductDecl lps np [lkIt] false)
     (h1 : v2Stage1CheckOk InBound budSub env lkenv lps lkIt params indices resLvl okInd)
     (hSt1 : V2IndObsSt1 env lkenv rt pool st lps lkIt params indices resLvl okInd m1)
     (hQ1 : Γc "lk_v2_ind_check_flags_and_elim" [i64] [i32] (st, ()) m1 Q1
@@ -586,7 +584,6 @@ Every Stage-1/2/3/5 obligation is scoped to `(lps, lkIt)` matching `declV = .ind
         LkExprLevelsBound InBound budSub env lps (fun i => us.getD i 0) lkIt.type) ∧
       V2IndObsStage1Model.{u} InBound budSub env lps okInd) ∧
   V2IndObsStage2Callees Γc ∧
-  V2IndObsStage2FullSpec InBound budSub env lkenv rt pool declV Γc ∧
   V2IndObsStage4Callees rt pool Γc ∧
   (∀ (lps : List LkName) (lkIt : LkInductiveType) (params indices : List VExpr)
       (resLvl : VLevel) (okInd : List Nat → Prop)
@@ -617,7 +614,7 @@ constructively proves ALL 6 components of `UnivV2SimpleIndExtractTop.v2IndStages
 from `V2IndObsClosedBundle` using:
 - `v2Obs_stage1_check_type_castB` + `v2Obs_stage1_checkOk_of_model`,
 - `v2Obs_stage2_full_of_mr171` (`v2Obs_stage2_check_flags_and_elim_mr171` +
-  `v2Obs_hookGuard_of_clean`),
+  `v2Obs_st2_to_fullSt2`),
 - `v2Obs_stage3_check_ctors_castB` + `v2Obs_stage3Callees_of_closed` +
   `v2Obs_stage3_checkOk_of_model`,
 - `v2Obs_stage4_declare_ind_ctors`,
@@ -663,7 +660,7 @@ theorem v2Obs_closedBundle_to_stages_obs.{u} {InBound : Nat → Prop} {budSub : 
         V2IndObsSt4 env lkenv rt pool st lps lkIt params indices resLvl vCtors okInd isRecB
           isImpredB isKB hasProjsB hasEtaB hasLEB isNotZeroB m4)
       (V2IndObsSt5 env lkenv rt pool) := by
-  obtain ⟨_, hS1, hCal2, hFull2, hCal4, hS3, hS5⟩ := hCl
+  obtain ⟨_, hS1, hCal2, hCal4, hS3, hS5⟩ := hCl
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
   · -- Stage 1:
     intro st lps lkIt m0 Q0 ⟨hDecl, hSt0⟩ hQ0
@@ -677,7 +674,7 @@ theorem v2Obs_closedBundle_to_stages_obs.{u} {InBound : Nat → Prop} {budSub : 
   · -- Stage 2 (MR 171):
     intro st lps lkIt params indices resLvl okInd m1 Q1 ⟨hDecl, hEnvCl, hPos, h1Ok, hSt1⟩ hQ1
     refine hCal2.1 _ _ _ _ _ _ _ _ (fun _ _ ⟨hq, hok⟩ => ⟨hq, fun h0 => ?_⟩)
-      (v2Obs_stage2_full_of_mr171 hCal2 hFull2 hDecl h1Ok hSt1 hQ1)
+      (v2Obs_stage2_full_of_mr171 hCal2 h1Ok hSt1 hQ1)
     obtain ⟨isRecB, isImpredB, isKB, hasProjsB, hasEtaB, hasLEB, isNotZeroB, h2Ok, hFullSt2⟩ :=
       hok h0
     exact ⟨isRecB, isImpredB, isKB, hasProjsB, hasEtaB, hasLEB, isNotZeroB, h2Ok,
@@ -1171,7 +1168,6 @@ private theorem wit_false_closedBundle_inhabited :
       witTop_has _ _, witTop_has _ _, ⟨witTop_has _ _, witTop_has _ _⟩,
       witTop_has _ _, witTop_has _ _,
       witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _⟩,
-    fun _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial,
     wit_false_pass5Callees_inhabited.1,
     ?_,
     fun lps lkIt _ _ _ _ _ _ ⟨_, hEq⟩ => by

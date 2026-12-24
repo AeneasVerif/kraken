@@ -26,15 +26,16 @@ meta import LeanQbe.T.Native.Std3Guard
 `0` `maxHeartbeats`, **ZERO new open `structure`/`inductive`/`class`/`abbrev .*Hyp`**):
 
 1. **Stage-1 Compiled Callee Discharge (`v2Obs_stage1Callees_of_canon`):**
-   discharges ALL `23` L1/L2/`sfV2IndPreFns` compiled callee obligations (+ `2` env properties
-   `PostMono`/`All` = `25` conjuncts) of `V2IndObsStage1Callees` (including
+   discharges ALL `26` L1/L2/`sfV2IndPreFns` compiled callee obligations (+ `2` env properties
+   `PostMono`/`All` = `28` conjuncts) of `V2IndObsStage1Callees` (including
    `lk_v2_ind_check_type` BOTH specs,
    `lk_v2_ind_tc_{check,whnf,ensure_sort}` BOTH specs, `lk_env_contains`, value-preserving
    `lk_mk_rec_name`, `lk_expr_check_structural`, `lk_expr_has_loose_bvars`,
    `lk_v2_ind_check_no_mvar_fvar`, `lk_level_lparams_to_levels`, `lk_v2_ind_mk_local_for`,
-   `lk_expr_instantiate1`, `lk_level_is_never_zero`, `lk_expr_mk_const`), leaving ONLY the
-   semantic TC family (`V2IndObsTcFamily`), `TrExprCohSub`, `lctxOk`, and `lk_sf_v2_alloc_tc`/
-   `lk_sf_v2_free_tc` `invH` bridge!
+   `lk_expr_instantiate1`, `lk_level_is_never_zero`, `lk_expr_mk_const`,
+   `v2ObsMkLocalForValSpec`, `v2ObsWhnfEasySpec`, and `v2ObsEnsureSortEasySpec`), leaving ONLY
+   the semantic TC family (`V2IndObsTcFamily`), `TrExprCohSub`, `lctxOk`, and
+   `lk_sf_v2_alloc_tc`/`lk_sf_v2_free_tc` `invH` bridge!
 2. **Stage-3Closed Compiled Callee Discharge (`v2Obs_stage3ClosedCallees_of_canon`):**
    plugs MR 189's `13/13` `V2IndObsPosHelperCallees` + `v2Obs_stage1Callees_of_canon` + ALL
    compiled Stage-3 callees (`lk_v2_ind_check_ctors` BOTH, `lk_v2_ind_tc_infer` BOTH,
@@ -216,8 +217,9 @@ private theorem st_sfCanonΓL1_has_level_is_geq_le (ro : RoState) :
 public section
 
 /-- **Compiled Stage-1 Callee Discharge (`v2Obs_stage1Callees_of_canon`):**
-discharges ALL `23` L1/L2/`sfV2IndPreFns` compiled callee obligations (+ `2` env properties
-`PostMono`/`All` = `25` conjuncts) of `V2IndObsStage1Callees` directly on
+discharges ALL `26` L1/L2/`sfV2IndPreFns` compiled callee obligations (+ `2` env properties
+`PostMono`/`All` = `28` conjuncts, including `v2ObsMkLocalForValSpec`, `v2ObsWhnfEasySpec`, and
+`v2ObsEnsureSortEasySpec`) of `V2IndObsStage1Callees` directly on
 `sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro` with ZERO extern hypotheses,
 leaving ONLY the semantic TC family (`hTcFam`), `TrExprCohSub` (`hCoh`), `lctxOk` invariants
 (`hLctxEmpty`, `hLctxMono`, `hMkLocalFresh`), and `lk_sf_v2_alloc_tc`/`lk_sf_v2_free_tc` `invH`

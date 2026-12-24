@@ -40,6 +40,10 @@ meta import LeanQbe.T.Native.Std3Guard
 Upgrades legacy `LkBaseWorld` `lk_expr_infer_implicit` to an exact-RC `v2HeapInv` +
 `LkTwoZoneExtInv` WP directly in `sfCanonΓL1 lkSfRtLiveMod ro` (ZERO `LkExprMemDet`, ZERO
 `LkNoNonMissingSyntaxMData`, ZERO `mpAlloc < 2^31`!):
+- `v2ExprBiEq` & `v2ExprInferImplicitBiEqSpec`: exact binder-info-only equivalence relation
+  tracking that `lk_expr_infer_implicit` preserves expression structure modulo binder info;
+- `sfCanonΓL1_has_v2_expr_infer_implicit_biEq` (`lk_expr_infer_implicit` →
+  `v2ExprInferImplicitBiEqSpec`);
 - `sfCanonΓL1_has_v2_expr_infer_implicit` (`lk_expr_infer_implicit` → `v2ExprInferImplicitSpec`).
 -/
 
