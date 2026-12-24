@@ -324,8 +324,8 @@ file that carries it.
 the processor to obey the spec where the model would let it not.
 `Inv.scaGranule` (`ScaGranuleOK`): the implementation-defined single-copy-atomicity granule
 ("Aligned quantity for atomic access", read on every load and store with FEAT_LSE2) is 16 to 64
-bytes; 16 is the spec's own assertion, and 64 works around a defect in Arm's spec
-(`ASL_FINDINGS.md`, finding 1).
+bytes and a multiple of 8; 16 is the spec's own assertion, and 64 and the multiple of 8 work around
+defects in Arm's spec (`ASL_FINDINGS.md`, finding 1).
 `Inv.devpage2` (`Devpage2OK`): the answer for a misaligned access split into bytes
 (`Unpredictable_DEVPAGE2`) is a fault or none, as the spec asserts; with Normal memory (GAP-10) it
 has no effect.

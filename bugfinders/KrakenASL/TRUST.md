@@ -74,7 +74,8 @@ The "no encoding" reasons are checked against GNU as and clang (`translate/check
     `ELUsingAArch32` with its recursion limit raised from 1 to 3, below); there is no fetch
     (`Step.lean`); the memory replacement keeps a stand-in for the spec's MTE tag check
     (`KrakenTagCheck`), which only adds a model failure, so it can only make the theorems claim
-    less; it looks a byte up by its full 64-bit address, ignoring top-byte-ignore, which is faithful
+    less; it keeps the spec's assertion that a single-copy-atomic access lies in one granule or is
+    aligned (`KrakenSingleCheck`), which again only adds a model failure; it looks a byte up by its full 64-bit address, ignoring top-byte-ignore, which is faithful
     for addresses whose top 9 bits are zero (`Low`), the only ones in `dmem` by `Rel.memLow`; an
     access through any other address is a model failure (`KrakenAddrCheck`), which again can only
     make the theorems claim less (`GAPS.md`, GAP-2)

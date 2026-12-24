@@ -288,23 +288,6 @@ theorem addrCheck_bad (σ : St) (addr : BitVec 64) (hl : ¬ Low addr) :
   rw [ite_eq_right e]
   trivial
 
-theorem memSingle_run (σ : St) (size : Int) (k : Nat) (hk : size = ((8 * k : Nat) : Int)) (addr : BitVec 64)
-    (a : AccessDescriptor) (al : Bool) (bs : List UInt8) (hl : σ.mem.loadBytes addr k = some bs)
-    (h : Inv σ) (hel : a.el = Bits.lit 2 0) (hla : Low addr) :
-    (AArch64_MemSingle size ⟨64, addr⟩ a al).run σ =
-      .ok (⟨(8 * k : Nat), BitVec.ofNat (8 * k) (Nat.ofBytes bs)⟩, σ) := by
-  subst hk
-  have hd : (Asl.div ((8 * k : Nat) : Int) 8 : M Int) = pure (k : Int) := by
-    simp only [Asl.div]; rw [ite_eq_left (by omega)]; congr 1; show ((8 * k : Nat) : Int) / 8 = k; omega
-  simp only [AArch64_MemSingle, KrakenMemCheck, krakenMemMapped, krakenMemRead, Asl.memMapped,
-    Asl.memRead, bind_run, get_run, pure_run, Outcome.ok_bind', BitVec.setWidth_eq, tagCheck_run σ h a hel,
-    addrCheck_run σ addr hla, ite_run, hd]
-  have h8 : (((8 * k : Nat) : Int) / 8).toNat = k := by omega
-  have h8' : (((8 * k : Nat) : Int)).toNat = 8 * k := by omega
-  simp only [Int.toNat_natCast, mapped_of_loadBytes hl, h8, hl, Bool.not_true,
-    Bool.false_eq_true, ite_false, Outcome.ok_bind', pure_run]
-  rfl
-
 theorem checkAlign_run (σ : St) (h : Inv σ) (addr : Bits) (a : AccessDescriptor) (ha : GprAcc a)
     (al : Bool) (n : Int) :
     (AArch64_CheckAlignmentFault addr a al n).run σ = .ok (false, σ) := by
@@ -330,7 +313,7 @@ theorem isAligned_run (σ : St) (addr : BitVec 64) (n : Nat) (hn : 0 < n) :
 
 theorem sca_run (σ : St) (h : Inv σ) (addr : BitVec 64) (n : Nat) :
     ∃ g, (AllInSCAGranule ⟨64, addr⟩ (n : Int)).run σ = .ok (g, σ) := by
-  obtain ⟨g1, g2⟩ := h.scaGranule
+  obtain ⟨g1, g2, -⟩ := h.scaGranule
   obtain ⟨q, hq⟩ : ∃ q, σ.oracle_ImpDefInt "Aligned quantity for atomic access" = q := ⟨_, rfl⟩
   rw [hq] at g1 g2
   have q1 : q ≤ 4096 := by omega
@@ -342,6 +325,95 @@ theorem sca_run (σ : St) (h : Inv σ) (addr : BitVec 64) (n : Nat) :
     pure_run, Outcome.ok_bind', hq, ge_iff_le, gt_iff_lt, g1, g2, q1, q2, q3, decide_true,
     Bool.and_self, ite_true, ite_run, n1, decide_true]
   exact ⟨_, rfl⟩
+
+/-- An aligned access of 1, 2, 4 or 8 bytes lies in one atomicity granule: the granule is a
+multiple of 8 bytes (`ScaGranuleOK`). -/
+theorem sca_aligned (σ : St) (h : Inv σ) (addr : BitVec 64) (k : Nat)
+    (hk : k = 1 ∨ k = 2 ∨ k = 4 ∨ k = 8) (hA : addr.toNat % k = 0) :
+    (AllInSCAGranule ⟨64, addr⟩ (k : Int)).run σ = .ok (true, σ) := by
+  obtain ⟨g1, g2, g3⟩ := h.scaGranule
+  obtain ⟨q, hq⟩ : ∃ q, σ.oracle_ImpDefInt "Aligned quantity for atomic access" = q := ⟨_, rfl⟩
+  rw [hq] at g1 g2 g3
+  have q1 : q ≤ 4096 := by omega
+  have q2 : 3 ≤ q := by omega
+  have q3 : 0 < q := by omega
+  have n1 : ∀ x : BitVec 64, ((x.toNat : Int) ≥ 0) = True := fun x => by simp
+  simp only [AllInSCAGranule, AllInAlignedQuantity, AlignDownSize, «AlignDownSize-1», ImpDefInt,
+    Asl.assert, Asl.checkInt, Asl.mod, Asl.Int.slice, Bits.UInt, Bits.addInt, bind_run, getThe_run,
+    pure_run, Outcome.ok_bind', hq, ge_iff_le, gt_iff_lt, g1, g2, q1, q2, q3, decide_true,
+    Bool.and_self, ite_true, ite_run, n1, decide_true]
+  rw [ite_eq_left (by decide), Outcome.ok_bind', ite_eq_left (by decide), Outcome.ok_bind']
+  have hx := addr.isLt
+  have e0 : ∀ a b : Int, a.emod b = a % b := fun _ _ => rfl
+  have e1 : (BitVec.ofInt 64 ((addr.toNat : Int) + ((k : Int) - 1))).toNat = addr.toNat + k - 1 := by
+    rw [BitVec.toNat_ofInt]; rcases hk with rfl | rfl | rfl | rfl <;> omega
+  have key : ((addr.toNat + k - 1 : Nat) : Int) - ((addr.toNat + k - 1 : Nat) : Int) % q =
+      (addr.toNat : Int) - (addr.toNat : Int) % q := by
+    obtain rfl | rfl | rfl | rfl | rfl | rfl | rfl :
+        q = 16 ∨ q = 24 ∨ q = 32 ∨ q = 40 ∨ q = 48 ∨ q = 56 ∨ q = 64 := by omega
+    all_goals rcases hk with rfl | rfl | rfl | rfl <;> omega
+  simp only [e0, e1, key, Asl.Bits.eq, beq_self_eq_true, Bool.and_self]
+
+/-- The replacement's single-copy-atomicity assertion (`KrakenSingleCheck`) on at most 16 bytes
+passes on an access aligned to its size without FEAT_LSE2, and in one atomicity granule with it. -/
+theorem singleCheck_run (σ : St) (addr : BitVec 64) (k : Nat) (hk : 0 < k) (hk16 : k ≤ 16)
+    (a : AccessDescriptor)
+    (hal : σ.oracle_IsFeatureImplemented Feature.FEAT_LSE2 = false → addr.toNat % k = 0)
+    (hsca : σ.oracle_IsFeatureImplemented Feature.FEAT_LSE2 = true →
+      (AllInSCAGranule ⟨64, addr⟩ (k : Int)).run σ = .ok (true, σ)) :
+    (KrakenSingleCheck ⟨64, addr⟩ (k : Int) a).run σ = .ok ((), σ) := by
+  have e32 : ((k : Int) == 32) = false := by simp only [beq_eq_false_iff_ne, ne_eq]; omega
+  cases hL : σ.oracle_IsFeatureImplemented Feature.FEAT_LSE2
+  · have hA := hal hL
+    simp only [KrakenSingleCheck, IsFeatureImplemented, bind_run, getThe_run, pure_run,
+      Outcome.ok_bind', hL, Bool.not_false, ite_true, ite_run, isAligned_run σ addr k hk, hA,
+      beq_self_eq_true, Asl.assert]
+  · simp only [KrakenSingleCheck, IsFeatureImplemented, bind_run, getThe_run, pure_run,
+      Outcome.ok_bind', hL, Bool.not_true, Bool.false_eq_true, ite_false, ite_run, e32,
+      Bool.false_and, Bool.not_false, ite_true, hsca hL, Asl.assert]
+
+/-- ... in particular on an aligned access of 1, 2, 4 or 8 bytes. -/
+theorem singleCheck_aligned (σ : St) (h : Inv σ) (addr : BitVec 64) (k : Nat)
+    (hk : k = 1 ∨ k = 2 ∨ k = 4 ∨ k = 8) (hA : addr.toNat % k = 0) (a : AccessDescriptor) :
+    (KrakenSingleCheck ⟨64, addr⟩ (k : Int) a).run σ = .ok ((), σ) :=
+  singleCheck_run σ addr k (by omega) (by omega) a (fun _ => hA)
+    (fun _ => sca_aligned σ h addr k hk hA)
+
+/-- ... and on a single byte. -/
+theorem singleCheck_byte (σ : St) (h : Inv σ) (addr : BitVec 64) (a : AccessDescriptor) :
+    (KrakenSingleCheck ⟨64, addr⟩ ((1 : Nat) : Int) a).run σ = .ok ((), σ) :=
+  singleCheck_aligned σ h addr 1 (.inl rfl) (Nat.mod_one _) a
+
+/-- Whatever the access, the assertion passes or is a model failure: what follows a passing one
+decides whether the whole is `Bad`. -/
+theorem singleCheck_bad (σ : St) (h : Inv σ) (addr : BitVec 64) (k : Nat) (a : AccessDescriptor)
+    {β} (f : Unit × St → Outcome (Exn × St) β) (hf : (f ((), σ)).Bad) :
+    (((KrakenSingleCheck ⟨64, addr⟩ (k : Int) a).run σ).bind f).Bad := by
+  obtain ⟨g, hg⟩ := sca_run σ h addr k
+  cases hL : σ.oracle_IsFeatureImplemented Feature.FEAT_LSE2 <;>
+  cases hW : σ.oracle_IsFeatureImplemented Feature.FEAT_LS64WB <;> cases g <;>
+  simp only [KrakenSingleCheck, IsAlignedSize, «IsAlignedSize-1», IsFeatureImplemented, bind_run,
+    getThe_run, pure_run, Outcome.ok_bind', hL, hW, hg, Asl.assert, Asl.mod, ite_run, Bool.not_false,
+    Bool.not_true, ite_true, ite_false, Bool.false_eq_true] <;>
+  (repeat' (first | (simp only [Outcome.ok_bind']) | split)) <;> first | exact hf | exact trivial
+
+theorem memSingle_run (σ : St) (size : Int) (k : Nat) (hk : size = ((8 * k : Nat) : Int)) (addr : BitVec 64)
+    (a : AccessDescriptor) (al : Bool) (bs : List UInt8) (hl : σ.mem.loadBytes addr k = some bs)
+    (h : Inv σ) (hel : a.el = Bits.lit 2 0) (hla : Low addr)
+    (hc : (KrakenSingleCheck ⟨64, addr⟩ (k : Int) a).run σ = .ok ((), σ)) :
+    (AArch64_MemSingle size ⟨64, addr⟩ a al).run σ =
+      .ok (⟨(8 * k : Nat), BitVec.ofNat (8 * k) (Nat.ofBytes bs)⟩, σ) := by
+  subst hk
+  have hd : (Asl.div ((8 * k : Nat) : Int) 8 : M Int) = pure (k : Int) := by
+    simp only [Asl.div]; rw [ite_eq_left (by omega)]; congr 1; show ((8 * k : Nat) : Int) / 8 = k; omega
+  simp only [AArch64_MemSingle, KrakenMemCheck, krakenMemMapped, krakenMemRead, Asl.memMapped,
+    Asl.memRead, bind_run, get_run, pure_run, Outcome.ok_bind', BitVec.setWidth_eq, tagCheck_run σ h a hel,
+    addrCheck_run σ addr hla, ite_run, hd, hc]
+  have h8 : (((8 * k : Nat) : Int) / 8).toNat = k := by omega
+  have h8' : (((8 * k : Nat) : Int)).toNat = 8 * k := by omega
+  simp only [Int.toNat_natCast, mapped_of_loadBytes hl, h8, hl, Bool.not_true,
+    Bool.false_eq_true, ite_false, Outcome.ok_bind', pure_run]
+  rfl
 
 /-! ## The spec's `Mem`, read -/
 
@@ -356,7 +428,7 @@ theorem div8_run (σ : St) (k : Nat) :
 theorem memSingle8_run (σ : St) (addr : BitVec 64) (a : AccessDescriptor) (al : Bool) (b : UInt8)
     (hb : σ.mem.get? addr = some b) (h : Inv σ) (hel : a.el = Bits.lit 2 0) (hla : Low addr) :
     (AArch64_MemSingle 8 ⟨64, addr⟩ a al).run σ = .ok (⟨8, b.toBitVec⟩, σ) := by
-  rw [memSingle_run σ 8 1 rfl addr a al [b] (loadBytes_one hb) h hel hla]
+  rw [memSingle_run σ 8 1 rfl addr a al [b] (loadBytes_one hb) h hel hla (singleCheck_byte σ h addr a)]
   congr 3
   exact BitVec.eq_of_toNat_eq (by simp [Nat.ofBytes])
 
@@ -382,12 +454,15 @@ theorem mem_read (σ : St) (h : Inv σ) (k : Nat) (hk : k = 1 ∨ k = 2 ∨ k = 
     hz]
   obtain ⟨hlen, hget⟩ := loadBytes_spec hl
   have hla : Low addr := low_of_mapped0 hlow (mapped_of_loadBytes hl) hk0
-  have hms := fun al => memSingle_run σ _ k rfl addr a al bs hl h ha.el hla
+  have hms := fun hc al => memSingle_run σ _ k rfl addr a al bs hl h ha.el hla hc
+  have hmsL : σ.oracle_IsFeatureImplemented Feature.FEAT_LSE2 = true → g = true → ∀ al, _ :=
+    fun hL hg' => hms (singleCheck_run σ addr k hk0 (by omega) a
+      (fun hf => absurd (hL.symm.trans hf) (by decide)) (fun _ => hg' ▸ hg))
   have hfin : (⟨8 * k, BitVec.ofNat (8 * k) (Nat.ofBytes bs)⟩ : Bits) =
       ⟨8 * k, BitVec.ofNat (8 * k) (Nat.ofBytes bs)⟩ := rfl
   by_cases hA : (addr.toNat % k == 0) = true
-  · simp only [hA, ite_true, hms, Outcome.ok_bind', bigEndian_run σ h, Bool.false_eq_true,
-      ite_false, ite_self]
+  · simp only [hA, ite_true, hms (singleCheck_aligned σ h addr k hk (by simpa using hA) a),
+      Outcome.ok_bind', bigEndian_run σ h, Bool.false_eq_true, ite_false, ite_self]
   · simp only [hA, Bool.false_eq_true, ite_false]
     have hk1 : 1 < k := by
       rcases Nat.lt_or_ge 1 k with h1 | h1
@@ -401,7 +476,7 @@ theorem mem_read (σ : St) (h : Inv σ) (k : Nat) (hk : k = 1 ∨ k = 2 ∨ k = 
     have hss := setSlice_run (ε := Exn) σ ⟨8 * k, 0⟩ ⟨8, (bs.getD 0 0).toBitVec⟩ 0
       ⟨Int.le_refl _, by simp; omega⟩
     simp only [Asl.assert, show decide ((k : Int) > 1) = true by simp; omega, ite_true, pure_run,
-      Outcome.ok_bind', memSingle8_run σ addr _ _ _ hb0 h ha.el hla, hss, ConstrainUnpredictable, hms]
+      Outcome.ok_bind', memSingle8_run σ addr _ _ _ hb0 h ha.el hla, hss, ConstrainUnpredictable]
     have hbe := bigEndian_run σ h
     have hr : (((k : Int) - 1 - 1 + 1).toNat) = bs.length - 1 := by omega
     have hv0 : (setByte ⟨8 * k, 0⟩ 0 ⟨8, (bs.getD 0 0).toBitVec⟩).w = 8 * k := rfl
@@ -413,7 +488,7 @@ theorem mem_read (σ : St) (h : Inv σ) (k : Nat) (hk : k = 1 ∨ k = 2 ∨ k = 
     cases hL : σ.oracle_IsFeatureImplemented Feature.FEAT_LSE2 <;> cases g <;>
     simp only [hbe, hc, hr, getThe_run, pure_run, bind_run, Outcome.ok_bind', ite_true,
       ite_false, Bool.false_eq_true, Bool.true_or, Bool.or_true, beq_self_eq_true,
-      c1] <;>
+      c1, hL, hmsL] <;>
     first
     | rfl
     | (rw [forIn_run σ (fun v : Bits => v.w = 8 * k)
@@ -448,15 +523,15 @@ def stored (σ : St) (addr : BitVec 64) (bs : List UInt8) : St :=
 theorem memSingleW_run (σ : St) (size : Int) (k : Nat) (hk : size = ((8 * k : Nat) : Int))
     (addr : BitVec 64) (a : AccessDescriptor) (al : Bool) (v : BitVec (8 * k))
     (hm : Asl.Mem.mapped σ.mem addr k = true) (h : Inv σ) (hel : a.el = Bits.lit 2 0)
-    (hla : Low addr) :
+    (hla : Low addr) (hc : (KrakenSingleCheck ⟨64, addr⟩ (k : Int) a).run σ = .ok ((), σ)) :
     («AArch64_MemSingle-1» size ⟨8 * k, v⟩ ⟨64, addr⟩ a al).run σ =
       .ok ((), stored σ addr (Nat.toBytes k v.toNat)) := by
   subst hk
   have h8 : (((8 * k : Nat) : Int) / 8).toNat = k := by omega
   simp only [«AArch64_MemSingle-1», KrakenMemCheck, krakenMemMapped, krakenMemWrite, Asl.memMapped,
     Asl.memWrite, bind_run, get_run, pure_run, Outcome.ok_bind', BitVec.setWidth_eq, tagCheck_run σ h a hel,
-    addrCheck_run σ addr hla, div8_run, Int.toNat_natCast, h8, hm, Bool.not_true, Bool.false_eq_true, ite_false, ite_true,
-    ite_run]
+    addrCheck_run σ addr hla, div8_run, hc, Int.toNat_natCast, h8, hm, Bool.not_true, Bool.false_eq_true,
+    ite_false, ite_true, ite_run]
   rw [memWrite_bytes]
   rfl
 
@@ -538,6 +613,7 @@ theorem store_loop (σ : St) (h : Inv σ) (k : Nat) (hk1 : 1 < k) (hk8 : k ≤ 1
     rw [show (((j + 1 : Nat) : Int) * 8) = (1 + Int.ofNat j) * 8 by simp; omega] at hsl
     have hw := memSingleW_run s 8 1 rfl (addr + BitVec.ofNat 64 (j + 1)) a' al
       (BitVec.ofNat 8 (v.toNat >>> (8 * (j + 1)))) hmj hs.1 hel (low_of_mapped hlow hm (j + 1) hjk)
+      (singleCheck_byte s hs.1 _ a')
     rw [toBytes_byte k v (j + 1) hjk] at hw
     simp only [bind_run]
     rw [addressIncrement_run s hs.1 ⟨64, addr⟩ _ a' rfl hel]
@@ -553,14 +629,17 @@ theorem mem_write (σ : St) (h : Inv σ) (k : Nat) (hk : k = 1 ∨ k = 2 ∨ k =
   have e1 : (AccessType.AccessType_GPR == AccessType.AccessType_ASIMD) = false := rfl
   have e2 : (AccessType.AccessType_GPR == AccessType.AccessType_SVE) = false := rfl
   have hla : Low addr := low_of_mapped0 hlow hm hk0
-  have hms := fun al => memSingleW_run σ _ k rfl addr a al v hm h ha.el hla
+  have hms := fun hc al => memSingleW_run σ _ k rfl addr a al v hm h ha.el hla hc
+  have hmsL : σ.oracle_IsFeatureImplemented Feature.FEAT_LSE2 = true → g = true → ∀ al, _ :=
+    fun hL hg' => hms (singleCheck_run σ addr k hk0 (by omega) a
+      (fun hf => absurd (hL.symm.trans hf) (by decide)) (fun _ => hg' ▸ hg))
   simp only [«Mem-1», bind_run, div8_run, Outcome.ok_bind', hp, Bool.false_and, Bool.false_eq_true,
     ite_false, isAligned_run σ addr k hk0, checkAlign_run σ h _ a ha, ha.acctype, pure_run, e1, e2,
     Bool.false_and, Bool.and_false, IsFeatureImplemented, getThe_run, ite_run, hg,
-    bigEndian_run σ h, hms]
+    bigEndian_run σ h]
   have hlen : (Nat.toBytes k v.toNat).length = k := Nat.toBytes_length _ _
   by_cases hA : (addr.toNat % k == 0) = true
-  · simp only [hA, ite_true, ite_self]
+  · simp only [hA, ite_true, hms (singleCheck_aligned σ h addr k hk (by simpa using hA) a), ite_self]
   · simp only [hA, Bool.false_eq_true, ite_false]
     have hk1 : 1 < k := by
       rcases Nat.lt_or_ge 1 k with h1 | h1
@@ -573,6 +652,7 @@ theorem mem_write (σ : St) (h : Inv σ) (k : Nat) (hk : k = 1 ∨ k = 2 ∨ k =
     have hsl0 := slice_byte_run (ε := Exn) σ k v 0 hk0
     simp only [Int.natCast_zero, Int.zero_mul, Nat.mul_zero, Nat.shiftRight_zero] at hsl0
     have hw0 := fun al => memSingleW_run σ 8 1 rfl addr a al (BitVec.ofNat 8 v.toNat) hm0 h ha.el hla
+      (singleCheck_byte σ h addr a)
     have hb0 := toBytes_byte k v 0 hk0
     simp only [Nat.mul_zero, Nat.shiftRight_zero] at hb0
     have h1 : [(Nat.toBytes k v.toNat).getD 0 0] = (Nat.toBytes k v.toNat).take 1 := by
@@ -586,7 +666,7 @@ theorem mem_write (σ : St) (h : Inv σ) (k : Nat) (hk : k = 1 ∨ k = 2 ∨ k =
     simp only [hc, getThe_run, pure_run, bind_run, Outcome.ok_bind', ite_true,
       ite_false, Bool.false_eq_true, Bool.true_or, Bool.or_true, Asl.assert, c1, c2, c3,
       ConstrainUnpredictable, hsl0, hw0, show decide ((k : Int) > 1) = true by simp; omega,
-      stored_cu] <;>
+      stored_cu, hL, hmsL] <;>
     first
     | rfl
     | (rw [store_loop σ h k hk1 (by omega) addr v hm]
@@ -653,12 +733,13 @@ theorem memSingle_bad' (σ : St) (size : Int) (k : Nat) (hk : size = ((8 * k : N
     (hm : ¬ (Asl.Mem.mapped σ.mem addr k = true ∧ Low addr)) (h : Inv σ) :
     ((AArch64_MemSingle size ⟨64, addr⟩ a al).run σ).Bad := by
   subst hk
+  simp only [AArch64_MemSingle, bind_run, div8_run, Outcome.ok_bind']
+  refine singleCheck_bad σ h addr k a _ ?_
   by_cases hla : Low addr
-  · simp only [AArch64_MemSingle, bind_run, div8_run, Outcome.ok_bind', tagCheck_run σ h a ha.el,
-      addrCheck_run σ addr hla]
+  · simp only [tagCheck_run σ h a ha.el, addrCheck_run σ addr hla, Outcome.ok_bind']
     refine Outcome.Bad_bind_left _ _ (Outcome.Bad_of_NoOk _ (diverges_memCheck _ _ a ha σ ?_) ((nr_KrakenMemCheck _ _ _).run _))
     simpa [hla] using hm
-  · simp only [AArch64_MemSingle, bind_run, Outcome.ok_bind', tagCheck_run σ h a ha.el]
+  · simp only [tagCheck_run σ h a ha.el, Outcome.ok_bind']
     exact Outcome.Bad_bind_left _ _ (addrCheck_bad σ addr hla)
 
 theorem memSingle_bad (σ : St) (size : Int) (k : Nat) (hk : size = ((8 * k : Nat) : Int))
@@ -672,12 +753,13 @@ theorem memSingleW_bad' (σ : St) (size : Int) (k : Nat) (hk : size = ((8 * k : 
     (hm : ¬ (Asl.Mem.mapped σ.mem addr k = true ∧ Low addr)) (h : Inv σ) :
     ((«AArch64_MemSingle-1» size v ⟨64, addr⟩ a al).run σ).Bad := by
   subst hk
+  simp only [«AArch64_MemSingle-1», bind_run, div8_run, Outcome.ok_bind']
+  refine singleCheck_bad σ h addr k a _ ?_
   by_cases hla : Low addr
-  · simp only [«AArch64_MemSingle-1», bind_run, div8_run, Outcome.ok_bind',
-      tagCheck_run σ h a ha.el, addrCheck_run σ addr hla]
+  · simp only [tagCheck_run σ h a ha.el, addrCheck_run σ addr hla, Outcome.ok_bind']
     refine Outcome.Bad_bind_left _ _ (Outcome.Bad_of_NoOk _ (diverges_memCheck _ _ a ha σ ?_) ((nr_KrakenMemCheck _ _ _).run _))
     simpa [hla] using hm
-  · simp only [«AArch64_MemSingle-1», bind_run, Outcome.ok_bind', tagCheck_run σ h a ha.el]
+  · simp only [tagCheck_run σ h a ha.el, Outcome.ok_bind']
     exact Outcome.Bad_bind_left _ _ (addrCheck_bad σ addr hla)
 
 theorem memSingleW_bad (σ : St) (size : Int) (k : Nat) (hk : size = ((8 * k : Nat) : Int))
@@ -825,6 +907,7 @@ theorem store_loop_bad (σ : St) (k : Nat) (addr : BitVec 64) (v : BitVec (8 * k
     rw [show (((j + 1 : Nat) : Int) * 8) = (1 + Int.ofNat j) * 8 by simp; omega] at hsl
     have hw := memSingleW_run s 8 1 rfl (addr + BitVec.ofNat 64 (j + 1)) a' al
       (BitVec.ofNat 8 (v.toNat >>> (8 * (j + 1)))) hmj hs.1 ha'.el (by rw [← ofInt_idx]; exact hP.2)
+      (singleCheck_byte s hs.1 _ a')
     simp only [bind_run]
     rw [addressIncrement_run s hs.1 ⟨64, addr⟩ _ a' rfl ha'.el]
     simp only [Outcome.ok_bind', BitVec.setWidth_eq, hsl, ofInt_idx, hw, pure_run, e3]
@@ -893,6 +976,7 @@ theorem mem_write_bad (σ : St) (h : Inv σ) (k : Nat) (hk : k = 1 ∨ k = 2 ∨
     · obtain ⟨b0, h0, hl0⟩ := hok0
       have hm0 : Asl.Mem.mapped σ.mem addr 1 = true := by rw [mapped_one, h0]; rfl
       have hw0 := fun al => memSingleW_run σ 8 1 rfl addr a al (BitVec.ofNat 8 v.toNat) hm0 h ha.el hl0
+        (singleCheck_byte σ h addr a)
       obtain ⟨i, hi, hn⟩ := (mapped_false_iff _ _ _).mp hm
       have hi0 : i ≠ 0 := by
         rintro rfl

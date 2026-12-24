@@ -53,13 +53,15 @@ end;
 // (limits: GAPS.md, GAP-10 and GAP-13). MTE tag checks are excluded by `Inv` too, enforced by
 // `KrakenTagCheck` below. Top-byte-ignore is not modelled: an address that
 // is not user space is refused by `KrakenAddrCheck` below. Alignment is
-// checked by the caller, `Mem`, which is kept.
+// checked by the caller, `Mem`, which is kept, and so is the spec's
+// assertion on the address (`KrakenSingleCheck` below).
 accessor AArch64_MemSingle{size : integer{8, 16, 32, 64, 128, 256}}(address : bits(64),
                                                                     accdesc : AccessDescriptor,
                                                                     aligned : boolean
                                                                    ) <=> value : bits(size)
 begin
     getter
+        KrakenSingleCheck(address, size DIV 8, accdesc);
         KrakenTagCheck(accdesc, TRUE);
         KrakenAddrCheck(address);
         KrakenMemCheck(address, size DIV 8, accdesc);
@@ -67,10 +69,29 @@ begin
     end;
 
     setter
+        KrakenSingleCheck(address, size DIV 8, accdesc);
         KrakenTagCheck(accdesc, FALSE);
         KrakenAddrCheck(address);
         KrakenMemCheck(address, size DIV 8, accdesc);
         KrakenMemWrite{size}(address, value);
+    end;
+end;
+
+// The assertion the spec's single-copy-atomic read and write
+// (`AArch64_MemSingleRead`, `AArch64_MemSingleWrite`) make on their
+// address, which the replacement above would otherwise drop: with
+// FEAT_LSE2 the access lies in one atomicity granule (or is a 32-byte
+// SIMD access with FEAT_LS64WB); without it, the access is aligned to its
+// size. `Mem` is meant to call it only so; keeping the assertion makes
+// every theorem show that it does, for the granules `Inv` allows.
+func KrakenSingleCheck(address : bits(64), bytes : integer{1, 2, 4, 8, 16, 32},
+                       accdesc : AccessDescriptor)
+begin
+    if !IsFeatureImplemented(FEAT_LSE2) then
+        assert IsAlignedSize(address, bytes);
+    elsif !(bytes == 32 && accdesc.acctype == AccessType_ASIMD &&
+            IsFeatureImplemented(FEAT_LS64WB)) then
+        assert AllInSCAGranule(address, bytes);
     end;
 end;
 

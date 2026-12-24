@@ -111,7 +111,7 @@ each.
 | `noPointerCheck` | B | checked pointer arithmetic (FEAT_CPA2) is off, so an address is base plus offset (GAP-12) | Linux 7.4-rc4 never writes `SCTLR2_EL1`/`EL2` for the host; on a VHE host this also relies on firmware or reset values (GAP-12) |
 | `noTagCheck` | B | MTE tag mismatches do not fault (GAP-13) | Linux 7.4-rc4 leaves `SCTLR_EL1.TCF0` zero unless the process opts in (`prctl`, `mte.c`) |
 | `noSpe`, `noBrbe` | B | profiling and branch records are not enabled at EL0 (GAP-3) | Linux 7.4-rc4 enables them for EL0 only while perf profiles the process (`arm_spe_event_to_pmscr`, `branch_type_to_brbcr`) |
-| `scaGranule` | C | the atomicity granule is 16 to 64 bytes (GAPS.md, "Implementation choices") | 16 is the spec's own assertion; 64 works around a defect in the spec (`ASL_FINDINGS.md`, finding 1) |
+| `scaGranule` | C | the atomicity granule is 16 to 64 bytes, a multiple of 8 (GAPS.md, "Implementation choices") | 16 is the spec's own assertion; 64 and the multiple of 8 work around defects in the spec (`ASL_FINDINGS.md`, finding 1) |
 | `devpage2` | C | the answer for a misaligned access split into bytes is one the spec allows (GAPS.md, "Implementation choices") | the spec's own assertion |
 | `hcxEl2` | C | a processor with FEAT_HCX implements EL2 in AArch64 (GAPS.md, "Implementation choices") | a rule of Arm's feature model (`Features.json`) |
 
@@ -371,16 +371,21 @@ def NoBrbe (σ : St) : Prop :=
 
 /-! ### (C) The processor's implementation choices take values the spec allows -/
 
-/-- **The implementation's single-copy-atomicity granule is 16 to 64 bytes.** The spec's
-implementation-defined "Aligned quantity for atomic access", read on every load and store by a
-processor with FEAT_LSE2. At least 16 is the spec's own assertion. At most 64 **works around a defect
-in Arm's spec** (`ASL_FINDINGS.md`, finding 1): `AllInAlignedQuantity` converts this byte count to
-`AddressSize`, which is `integer{3..64}`, a dynamic error above 64, although the spec's assertion
-allows up to 4096. Without the bound every load and store would be a model failure on such a
-processor. Not read without FEAT_LSE2. -/
+/-- **The implementation's single-copy-atomicity granule is 16 to 64 bytes, a multiple of 8.**
+The spec's implementation-defined "Aligned quantity for atomic access", read on every load and store
+by a processor with FEAT_LSE2. At least 16 is the spec's own assertion. At most 64 **works around a
+defect in Arm's spec** (`ASL_FINDINGS.md`, finding 1): `AllInAlignedQuantity` converts this byte
+count to `AddressSize`, which is `integer{3..64}`, a dynamic error above 64, although the spec's
+assertion allows up to 4096. Without the bound every load and store would be a model failure on
+such a processor. A multiple of 8 **works around a second defect** (same finding): the spec's
+single-copy-atomic read and write assert that the access lies in one granule, yet `Mem` makes an
+8-byte such access whenever the address is 8-aligned, so with any other granule (20, say) an
+aligned `LDR X` that straddles a granule boundary fails Arm's own assertion. Not read without
+FEAT_LSE2. -/
 def ScaGranuleOK (σ : St) : Prop :=
   16 ≤ σ.oracle_ImpDefInt "Aligned quantity for atomic access" ∧
-    σ.oracle_ImpDefInt "Aligned quantity for atomic access" ≤ 64
+    σ.oracle_ImpDefInt "Aligned quantity for atomic access" ≤ 64 ∧
+    σ.oracle_ImpDefInt "Aligned quantity for atomic access" % 8 = 0
 
 /-- **The implementation's answer for a misaligned access split into bytes is one the spec
 allows.** The spec asks the implementation (`ConstrainUnpredictable`, `Unpredictable_DEVPAGE2`)
@@ -450,8 +455,8 @@ structure Inv (σ : St) : Prop where
   noSpe : NoSpe σ
   noBrbe : NoBrbe σ
   -- (C) The processor's implementation choices take values the spec allows.
-  /-- The atomicity granule is 16 to 64 bytes (`ScaGranuleOK`; a defect in Arm's spec,
-  `ASL_FINDINGS.md`, finding 1). -/
+  /-- The atomicity granule is 16 to 64 bytes, a multiple of 8 (`ScaGranuleOK`; defects in Arm's
+  spec, `ASL_FINDINGS.md`, finding 1). -/
   scaGranule : ScaGranuleOK σ
   /-- The answer for a misaligned access split into bytes is allowed (`Devpage2OK`). -/
   devpage2 : Devpage2OK σ

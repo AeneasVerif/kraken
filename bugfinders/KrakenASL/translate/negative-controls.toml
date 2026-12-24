@@ -167,6 +167,16 @@ module = "KrakenASL.Proofs.Mem"
 expect = "bugfinders/KrakenASL/Proofs/Mem.lean"
 
 [[control]]
+name = "scaGranule (multiple of 8)"
+clause = "Inv.scaGranule"
+edits = [
+  { file = "bugfinders/KrakenASL/Statement.lean", find = "    σ.oracle_ImpDefInt \"Aligned quantity for atomic access\" % 8 = 0", replace = "    σ.oracle_ImpDefInt \"Aligned quantity for atomic access\" % 4 = 0" },
+]
+module = "KrakenASL.Proofs.Mem"
+expect = "bugfinders/KrakenASL/Proofs/Mem.lean"
+decl = "sca_aligned"
+
+[[control]]
 name = "devpage2"
 clause = "Inv.devpage2"
 edits = [

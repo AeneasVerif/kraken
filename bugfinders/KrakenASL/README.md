@@ -120,8 +120,8 @@ table "The environment, clause by clause" in [`Statement.lean`](Statement.lean) 
   data (`littleEndian`, GAP-11), no shadow stack (`noGcs`, GAP-8), no checked pointer arithmetic
   (`noPointerCheck`, GAP-12), no MTE tag-check faults (`noTagCheck`, GAP-13), no SPE or BRBE at
   EL0 (`noSpe`, `noBrbe`, GAP-3).
-- **Implementation choices** (`Inv`): an SCA granule of at most 64 bytes (`scaGranule`; finding 1
-  in `ASL_FINDINGS.md`), and a `DEVPAGE2` answer the spec allows (`devpage2`).
+- **Implementation choices** (`Inv`): an SCA granule of at most 64 bytes and a multiple of 8
+  (`scaGranule`; finding 1 in `ASL_FINDINGS.md`), and a `DEVPAGE2` answer the spec allows (`devpage2`).
 - **`Low`** (both theorems): Kraken's next PC is below 2^55 (GAP-2).
 - **`MemLow`** (in `Rel`): every byte of Kraken's data memory is below 2^55 (GAP-2). This is an
   obligation on Kraken's users: a program verified with Kraken must not keep data at tagged or

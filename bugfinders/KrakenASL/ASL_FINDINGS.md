@@ -22,7 +22,7 @@ Kraken's AArch64 syntax, printer or semantics; **hw** = observed on real process
 
 | # | Finding | Kind | Affects Kraken's instructions? | Our handling |
 |---|---|---|---|---|
-| 1 | The SCA-granule size the spec allows (16 to 4096 bytes) fails its own type conversion above 64 | spec | Yes: every general-purpose load and store on a processor with FEAT_LSE2 | `Inv.scaGranule`: granule ≤ 64 |
+| 1 | The SCA-granule size the spec allows (16 to 4096 bytes) fails its own type conversion above 64, and fails its own single-copy-atomicity assertion unless a multiple of 8 | spec | Yes: every general-purpose load and store on a processor with FEAT_LSE2 | `Inv.scaGranule`: granule ≤ 64, a multiple of 8 |
 | 2 | Three functions used but declared nowhere | spec | Yes | `translate/asl/interface.asl` |
 | 3 | Eight register-family types undefined | spec | Yes (`SCTLRType` decides SP alignment checks) | EL1 layout, trusted; fields checked (`famcheck.py`) |
 | 4 | Implementation parameters used but undeclared | spec | Yes (`NUM_PMU_COUNTERS`, `AMCG1IDR_COUNTER_MASK`) | `config` values |
@@ -73,9 +73,21 @@ on such processors. `AArch64_CheckAlignmentFault` also calls it, for exclusive a
 **Likely fix in the spec:** the conversion should be to an integer type for byte sizes (or none),
 not `AddressSize`.
 
-**Our handling.** The theorems assume a granule of at most 64 bytes (`Inv.scaGranule`,
-`ScaGranuleOK` in `Statement.lean`), until Arm fixes the spec. The differential test picks 16, 32
-or 64.
+**A second problem: granules that are not a multiple of 16.** The spec's assertion bounds the
+granule only to 16 to 4096 bytes, so it allows 20, 24 or 40. With FEAT_LSE2, `Mem` sends an access
+aligned to its size to `AArch64_MemSingle` in one piece even when it is not within one granule, and
+the single-copy-atomic read and write assert that it is. With a granule of 20, an aligned `LDR X`
+at address 16 (bytes 16 to 23, across the boundary at 20) fails that assertion.
+`aslref`, with the assertion in place: granule 20 fails; 16, 24, 32, 40, 48 and 64 pass at the
+addresses tried. For accesses of at most 8 bytes, as in this scope, a multiple of 8 suffices; an
+aligned 16-byte access needs a multiple of 16.
+Likely fix in the spec: require the granule to be a multiple of 16 (or a power of two).
+
+**Our handling.** The theorems assume a granule of at most 64 bytes and a multiple of 8
+(`Inv.scaGranule`, `ScaGranuleOK` in `Statement.lean`), until Arm fixes the spec. The replacement
+for `AArch64_MemSingle` keeps the spec's assertion (`KrakenSingleCheck` in
+`translate/asl/replacements.asl`), so the theorems prove that it holds; the negative controls show
+that the proofs need each bound. The differential test picks 16, 32 or 64.
 
 **Status:** report to Arm drafted; not yet sent.
 
