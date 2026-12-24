@@ -17,7 +17,7 @@ meta import LeanQbe.T.Examples.Quartz.Elab.QuartzTermElab
 # Opt-in Live Layer L2 BIO Leaf Module Verified JIT CEC Driver (`bio_live_leaf_cec`)
 
 Opt-in executable (NOT in `defaultTargets` of `tier1/lakefile.toml`, so CI without the external
-netlist remains unaffected). Reads `$BAOCHIP_BIO_NETLIST_DIR/bio_netlist_redacted.v` via S0's
+netlist remains unaffected). Reads `$BAOCHIP_BIO_NETLIST_DIR/bio-labeled-redacted.v` via S0's
 fail-closed SHA-256-verifying `BioNetlistLocate`, lowers each target BIO leaf module via S1's
 `BioElab`, aligns it via Tier-0 `BioAlign`, and certifies equivalence (`rc = 20` UNSAT) through
 LeanQbe's kernel-verified `520`-function QBE-IR `cecInterpRealization` (`cec_check_bytes`):
@@ -88,7 +88,7 @@ def main (args : List String) : IO UInt32 := do
   let sess ← VerifiedCecSession.loadInterp
   let tJit ← IO.monoNanosNow
   IO.println s!"[W2-B] Backend `{sess.backendName}` loaded in {(tJit - tStart) / 1000000} ms"
-  IO.println s!"[W2-B] Reading & parsing bio_netlist_redacted.v (checkSha={!skipSha})..."
+  IO.println s!"[W2-B] Reading & parsing bio-labeled-redacted.v (checkSha={!skipSha})..."
   let rawDesign ← loadAndParseBioNetlist (!skipSha)
   let (classified, _, _) ← IO.ofExcept (classifyBioDesign rawDesign true)
   let tParse ← IO.monoNanosNow
