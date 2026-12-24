@@ -129,6 +129,19 @@ instance : ToString CondCode where toString
 instance : ToString ZfCond where toString
   | .e => "e" | .ne => "ne"
 
+instance : ToString Signedness where toString
+  | .signed => "" | .unsigned => "u"
+
+/-- The condition-code and signedness stem of a `pcmp*`/`vpcmp*` mnemonic.
+Signed `.nle` prints as `gt` (the dedicated 6-byte EVEX/VEX `vpcmpgt*` encoding emitted by
+compilers), whereas unsigned `.nle` prints as `nleu` (`vpcmpgtu*` does not exist). -/
+def PcmpCondCode.toStr (cc : PcmpCondCode) (s : Signedness) : String :=
+  let stem := match cc, s with
+    | .nle, .signed => "gt"
+    | .nle, .unsigned => "nle"
+    | .eq, _ => "eq" | .lt, _ => "lt" | .le, _ => "le" | .neq, _ => "neq" | .nlt, _ => "nlt"
+  s!"{stem}{s}"
+
 instance : ToString ShiftCountExpr where toString
   | .cl => "cl"
   | .imm8 v => v.toImmStr
@@ -284,7 +297,7 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .movToAvx n dst src => s!"{sseMovName n} {dst}, {src.toStr addr_w}"
   | .movFromAvx n dst src => s!"{sseMovName n} {dst.toStr addr_w}, {src}"
   | .padd n dst src => s!"padd{laneSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}"
-  | .pcmpeq n dst src => s!"pcmpeq{laneSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .pcmp cc s n dst src => s!"pcmp{cc.toStr s}{laneSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}"
   | .pshufb dst src => s!"pshufb {dst.toStr addr_w}, {src.toStr addr_w}"
   | .pand dst src => s!"pand {dst.toStr addr_w}, {src.toStr addr_w}"
   | .pandn dst src => s!"pandn {dst.toStr addr_w}, {src.toStr addr_w}"
@@ -308,8 +321,12 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .sha256msg2 dst src => s!"sha256msg2 {dst.toStr addr_w}, {src.toStr addr_w}"
   | .vpadd n dst a b mask =>
     s!"vpadd{laneSuffix n} {dst.toStr addr_w}{mask.toStr}, {a.toStr addr_w}, {b.toStr addr_w}"
-  | .vpcmpeq n dst a b =>
-    s!"vpcmpeq{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpcmp cc s n (.avx dst) a b mask =>
+    let m := mask.elim "" (s!"\{{·}}")
+    s!"vpcmp{cc.toStr s}{laneSuffix n} {dst}{m}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpcmp cc s n (.k dst) a b mask =>
+    let m := mask.elim "" (s!"\{{·}}")
+    s!"vpcmp{cc.toStr s}{laneSuffix n} {dst}{m}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vperm n dst a b mask =>
     s!"vperm{laneSuffix n} {dst.toStr addr_w}{mask.toStr}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vpror n dst src imm mask =>

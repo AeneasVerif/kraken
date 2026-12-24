@@ -785,24 +785,49 @@ def splitLaneSuffixed (stx : Syntax) : TermElabM (String × Width) := withRef st
   | "q" | "qdq" => return (stem, .W64)
   | sfx => throwError "invalid lane width suffix '{sfx}'"
 
-/-- The `AvxOperation` constructor for the stem of an `x64_avx_lane_op`. -/
-def elabAvxLaneOp : String → TermElabM Expr
-  | "padd"    => pure (mkConst ``AvxOperation.padd)
-  | "pcmpeq"  => pure (mkConst ``AvxOperation.pcmpeq)
-  | "punpckl" => pure (mkConst ``AvxOperation.punpckl)
-  | "punpckh" => pure (mkConst ``AvxOperation.punpckh)
+/-- The `AvxOperation` constructor (applied to the operation width and any fixed condition code) for
+    the stem of an `x64_avx_lane_op`. -/
+def elabAvxLaneOp : String → X64ElabM Expr
+  | "padd"    => mkAppWidth (mkConst ``AvxOperation.padd)
+  | "pcmpeq"  => mkAppWidth (mkConst ``AvxOperation.pcmp) #[toExpr PcmpCondCode.eq, toExpr Signedness.signed]
+  | "pcmpgt"  => mkAppWidth (mkConst ``AvxOperation.pcmp) #[toExpr PcmpCondCode.gt, toExpr Signedness.signed]
+  | "punpckl" => mkAppWidth (mkConst ``AvxOperation.punpckl)
+  | "punpckh" => mkAppWidth (mkConst ``AvxOperation.punpckh)
   | stem      => throwError "invalid packed mnemonic '{stem}'"
 
 /-- The `AvxOperation` constructor (applied to the operation width) for the stem of an
     `x64_avx3_lane_op`, together with its writemask shape. -/
 private def elabAvx3LaneOp : String → X64ElabM (Expr × MaskShape)
   | "vpadd"    => return (← mkAppWidth (mkConst ``AvxOperation.vpadd), .fixed)
-  | "vpcmpeq"  => return (← mkAppWidth (mkConst ``AvxOperation.vpcmpeq), .none)
   | "vperm"    => return (← mkAppWidth (mkConst ``AvxOperation.vperm), .fixed)
   | "vpermi2"  => return (← mkAppWidth (mkConst ``AvxOperation.vpermi2), .fixed)
   | "vpunpckl" => return (← mkAppWidth (mkConst ``AvxOperation.vpunpckl), .fixed)
   | "vpunpckh" => return (← mkAppWidth (mkConst ``AvxOperation.vpunpckh), .fixed)
   | stem       => throwError "invalid packed 3-operand mnemonic '{stem}'"
+
+/-- Split a `vpcmp*` mnemonic into its `(stem, condCode, signedness, laneWidth)` tuple. -/
+private def splitVpcmpOp (stx : Syntax) : TermElabM (String × PcmpCondCode × Signedness × Width) := withRef stx do
+  let (stem, sfx) ← splitSuffixed stx
+  let cc ← match stem with
+    | "vpcmpeq"  => pure PcmpCondCode.eq
+    | "vpcmplt"  => pure PcmpCondCode.lt
+    | "vpcmple"  => pure PcmpCondCode.le
+    | "vpcmpneq" => pure PcmpCondCode.neq
+    | "vpcmpnlt" => pure PcmpCondCode.nlt
+    | "vpcmpnle" => pure PcmpCondCode.nle
+    | "vpcmpgt"  => pure PcmpCondCode.gt
+    | _          => throwError "invalid packed compare mnemonic '{stem}'"
+  let (sign, n) ← match sfx with
+    | "b"  => pure (Signedness.signed,   Width.W8)
+    | "w"  => pure (Signedness.signed,   Width.W16)
+    | "d"  => pure (Signedness.signed,   Width.W32)
+    | "q"  => pure (Signedness.signed,   Width.W64)
+    | "ub" => pure (Signedness.unsigned, Width.W8)
+    | "uw" => pure (Signedness.unsigned, Width.W16)
+    | "ud" => pure (Signedness.unsigned, Width.W32)
+    | "uq" => pure (Signedness.unsigned, Width.W64)
+    | _    => throwError "invalid lane width suffix '{sfx}'"
+  return (stem, cc, sign, n)
 
 /-- The `AvxOperation` constructor for the stem of an `x64_avx_lane_imm_op`. -/
 def elabAvxLaneImmOp : String → TermElabM Expr
@@ -1050,12 +1075,37 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
       let mk ← elabAvxLaneOp stem
       let src ← elabAvxRegOrMem src
       let dst ← elabAvxDst dst
-      mkAppWidth mk #[toExpr n, dst, src]
+      pure (mkAppN mk #[toExpr n, dst, src])
   | `(x64_instr| $op:x64_avx3_lane_op $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand $[$mask?:x64_avx_mask]?) =>
     let (stem, n) ← splitLaneSuffixed op
     mkAvxInstr do
       let (fn, shape) ← elabAvx3LaneOp stem
       applyAvxMask fn shape (#[toExpr n] ++ (← elabAvx3Operands src2 src1 dst)) mask?
+  | `(x64_instr| $op:x64_vpcmp_op $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_reg $[$mask?:x64_avx_mask]?) =>
+    let (stem, cc, sign, n) ← splitVpcmpOp op
+    if let some mask := mask? then
+      throwErrorAt mask "this instruction takes no writemask"
+    unless sign == .signed && (stem == "vpcmpeq" || stem == "vpcmpgt") do
+      throwErrorAt op "this comparison requires an opmask destination"
+    mkAvxInstr do
+      let src2 ← elabAvxRegOrMem src2
+      let src1 ← elabAvxRegOrMem src1
+      let dst ← mkAppWidth (mkConst ``AvxCmpDst.avx) #[← elabAvxReg dst]
+      mkAppWidth (mkConst ``AvxOperation.vpcmp)
+        #[toExpr cc, toExpr sign, toExpr n, dst, src1, src2, toExpr (none : Option RegK)]
+  | `(x64_instr| $op:x64_vpcmp_op $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_kreg $[$mask?:x64_avx_mask]?) =>
+    let (_, cc, sign, n) ← splitVpcmpOp op
+    let kdst ← evalKReg dst
+    let mask : Option RegK ← match ← evalAvxMask mask? with
+      | .none => pure none
+      | .merge k => pure (some k)
+      | .zero _ => throwErrorAt mask?.get! "zeroing masking is not supported on opmask-destination comparisons"
+    mkAvxInstr do
+      let src2 ← elabAvxRegOrMem src2
+      let src1 ← elabAvxRegOrMem src1
+      let dst ← mkAppWidth (mkConst ``AvxCmpDst.k) #[toExpr kdst]
+      mkAppWidth (mkConst ``AvxOperation.vpcmp)
+        #[toExpr cc, toExpr sign, toExpr n, dst, src1, src2, toExpr mask]
   | `(x64_instr| $op:x64_avx_lane_imm_op $imm:x64_imm, $src:x64_avx_operand, $dst:x64_avx_operand $[$mask?:x64_avx_mask]?) =>
     let (stem, n) ← splitLaneSuffixed op
     mkAvxInstr do

@@ -208,6 +208,12 @@ def _root_.BitVec.packedBinOp {simdW : AvxWidth} (laneW : LaneWidth)
     (h : laneW.bits < simdW.bits := by grind) : BitVec simdW.bits :=
   (Lanes.zipWith op (a.toLanes laneW) (b.toLanes laneW)).toBitVec
 
+/-- Bit `i` is set when lane `i` of `a` and `b` satisfies `p`, with higher bits cleared. -/
+def _root_.BitVec.packedCmpMask {simdW : AvxWidth} (laneW : LaneWidth)
+    (p : BitVec laneW.bits → BitVec laneW.bits → Bool) (a b : BitVec simdW.bits) : BitVec 64 :=
+  (BitVec.ofBoolListLE ((List.range (simdW.bits / laneW.bits)).map fun i =>
+    p (a.lane laneW.bits i) (b.lane laneW.bits i))).zeroExtend 64
+
 /-- Any bitwise function of three vectors, given by its truth table.
 
 Bit `4x + 2y + z` of `imm` is the output for input bits `x` of `a`, `y` of `b`, and `z` of `c`. -/

@@ -297,6 +297,12 @@ declare_affixes avx_wdq extends avx_dq
 declare_affixes avx_bwdq extends avx_wdq
   | /-- 8-bit byte elements. -/                                           "b"
 
+declare_affixes avx_ubwdq extends avx_bwdq
+  | /-- Unsigned 8-bit byte elements. -/                                  "ub"
+  | /-- Unsigned 16-bit word elements. -/                                 "uw"
+  | /-- Unsigned 32-bit doubleword elements. -/                           "ud"
+  | /-- Unsigned 64-bit quadword elements. -/                             "uq"
+
 declare_affixes avx_unpack
   | /-- 8-bit byte elements, interleaved into words. -/                   "bw"
   | /-- 16-bit word elements, interleaved into doublewords. -/            "wd"
@@ -462,6 +468,8 @@ declare_syntax_cat x64_avx_lane_op (behavior := both)
 syntax_affixed (suffixes := avx_bwdq) "padd" : x64_avx_lane_op
 /-- Compare packed integers for equality (SSE2/SSE4.1). -/
 syntax_affixed (suffixes := avx_bwdq) "pcmpeq" : x64_avx_lane_op
+/-- Compare packed signed integers for greater-than (SSE2/SSE4.2). -/
+syntax_affixed (suffixes := avx_bwdq) "pcmpgt" : x64_avx_lane_op
 /-- Unpack and interleave the low-order elements of the destination and the source (SSE2). -/
 syntax_affixed (suffixes := avx_unpack) "punpckl" : x64_avx_lane_op
 /-- Unpack and interleave the high-order elements of the destination and the source (SSE2). -/
@@ -471,8 +479,6 @@ syntax_affixed (suffixes := avx_unpack) "punpckh" : x64_avx_lane_op
 declare_syntax_cat x64_avx3_lane_op (behavior := both)
 /-- Add packed integers. -/
 syntax_affixed (suffixes := avx_bwdq) "vpadd" : x64_avx3_lane_op
-/-- Compare packed integers for equality (AVX/AVX2). -/
-syntax_affixed (suffixes := avx_bwdq) "vpcmpeq" : x64_avx3_lane_op
 /-- Permute packed integers across lanes using index vector `src1` (AVX2/AVX-512). -/
 syntax_affixed (suffixes := avx_bwdq) "vperm" : x64_avx3_lane_op
 /-- Permute packed integers from two tables, overwriting the indices. -/
@@ -481,6 +487,24 @@ syntax_affixed (suffixes := avx_bwdq) "vpermi2" : x64_avx3_lane_op
 syntax_affixed (suffixes := avx_unpack) "vpunpckl" : x64_avx3_lane_op
 /-- Unpack and interleave the high-order elements of the two sources, within each 16-byte block. -/
 syntax_affixed (suffixes := avx_unpack) "vpunpckh" : x64_avx3_lane_op
+
+/-- AVX/AVX-512 packed integer compare mnemonics (`src2, src1, dst`), writing either to a vector
+    register (VEX `vpcmpeq*`/`vpcmpgt*`) or to an opmask register (EVEX `vpcmp<cc>{,u}{b,w,d,q}`). -/
+declare_syntax_cat x64_vpcmp_op (behavior := both)
+/-- Compare packed integers for equality. -/
+syntax_affixed (suffixes := avx_ubwdq) "vpcmpeq" : x64_vpcmp_op
+/-- Compare packed integers for less-than (AVX-512). -/
+syntax_affixed (suffixes := avx_ubwdq) "vpcmplt" : x64_vpcmp_op
+/-- Compare packed integers for less-than-or-equal (AVX-512). -/
+syntax_affixed (suffixes := avx_ubwdq) "vpcmple" : x64_vpcmp_op
+/-- Compare packed integers for not-equal (AVX-512). -/
+syntax_affixed (suffixes := avx_ubwdq) "vpcmpneq" : x64_vpcmp_op
+/-- Compare packed integers for not-less-than (AVX-512). -/
+syntax_affixed (suffixes := avx_ubwdq) "vpcmpnlt" : x64_vpcmp_op
+/-- Compare packed integers for not-less-than-or-equal (AVX-512). -/
+syntax_affixed (suffixes := avx_ubwdq) "vpcmpnle" : x64_vpcmp_op
+/-- Compare packed signed integers for greater-than. -/
+syntax_affixed (suffixes := avx_bwdq) "vpcmpgt" : x64_vpcmp_op
 
 /-- Lane-suffixed AVX vector instruction mnemonics taking an 8-bit immediate (`$imm, src, dst`). -/
 declare_syntax_cat x64_avx_lane_imm_op (behavior := both)
@@ -691,6 +715,8 @@ syntax withPosition(x64_avx3_op ppSpace lineEq x64_avx_operand ", " lineEq x64_a
 syntax withPosition(x64_avx_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx_lane_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx3_lane_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand (lineEq x64_avx_mask)?) : x64_instr
+syntax withPosition(x64_vpcmp_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_avx_reg (lineEq x64_avx_mask)?) : x64_instr
+syntax withPosition(x64_vpcmp_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand ", " lineEq x64_kreg (lineEq x64_avx_mask)?) : x64_instr
 syntax withPosition(x64_avx_lane_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand (lineEq x64_avx_mask)?) : x64_instr
 syntax withPosition(x64_sse_shift_op ppSpace lineEq x64_avx_shift_count ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(x64_avx_shift_op ppSpace lineEq x64_avx_shift_count ", " lineEq x64_avx_operand ", " lineEq x64_avx_operand (lineEq x64_avx_mask)?) : x64_instr

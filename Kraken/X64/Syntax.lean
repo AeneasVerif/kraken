@@ -165,6 +165,9 @@ instance {w} : Coe (AvxReg w) (AvxRegOrMem w) where coe := .avx
 attribute [coe] AvxRegOrMem.avx
 abbrev AvxDst := AvxRegOrMem
 
+inductive AvxCmpDst (w : AvxWidth) | avx (_ : AvxReg w) | k (_ : RegK)
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
 inductive Operand w | regOrMem (_ : RegOrMem w) | imm (v : ConstExpr)
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 instance {w} : Coe (RegOrMem w) (Operand w) where coe := .regOrMem
@@ -183,6 +186,13 @@ abbrev CondCode.e := CondCode.z
 abbrev CondCode.ne := CondCode.nz
 abbrev CondCode.b := CondCode.c
 abbrev CondCode.ae := CondCode.nc
+
+inductive PcmpCondCode | eq | lt | le | neq | nlt | nle
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+abbrev PcmpCondCode.gt := PcmpCondCode.nle
+
+inductive Signedness | signed | unsigned
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 
 inductive ShiftCountExpr | cl | imm8 (v : ConstExpr)
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
@@ -394,8 +404,8 @@ inductive AvxOperation (w : AvxWidth)
   ------------------------------------------------------------------------------
   -- Integer comparison operations
   ------------------------------------------------------------------------------
-  | pcmpeq (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w)
-  | vpcmpeq (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | pcmp (cc : PcmpCondCode) (sign : Signedness) (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w)
+  | vpcmp (cc : PcmpCondCode) (sign : Signedness) (n : Width) (_ : AvxCmpDst w) (src1 src2 : AvxRegOrMem w) (mask : Option RegK := none)
 
   ------------------------------------------------------------------------------
   -- Logical operations

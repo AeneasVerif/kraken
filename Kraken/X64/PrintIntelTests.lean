@@ -107,7 +107,16 @@ run_meta do
     ("vporq (%rax){1to8}, %zmm1, %zmm2", "vporq zmm2, zmm1, QWORD PTR [rax+0]{1to8}"),
     ("vpxord (%rax){1to16}, %zmm1, %zmm2{%k6}", "vpxord zmm2{k6}, zmm1, DWORD PTR [rax+0]{1to16}"),
     ("vpxorq (%rax){1to8}, %zmm1, %zmm2{%k7}{z}", "vpxorq zmm2{k7}{z}, zmm1, QWORD PTR [rax+0]{1to8}"),
-    ("vinserti64x4 $1, %ymm14, %zmm15, %zmm16{%k7}", "vinserti64x4 zmm16{k7}, zmm15, ymm14, 1")
+    ("vinserti64x4 $1, %ymm14, %zmm15, %zmm16{%k7}", "vinserti64x4 zmm16{k7}, zmm15, ymm14, 1"),
+    ("vpcmpeqd %ymm1, %ymm2, %ymm3", "vpcmpeqd ymm3, ymm2, ymm1"),
+    ("vpcmpgtq %xmm1, %xmm2, %xmm3", "vpcmpgtq xmm3, xmm2, xmm1"),
+    ("vpcmpeqb %zmm1, %zmm2, %k0", "vpcmpeqb k0, zmm2, zmm1"),
+    ("vpcmpltub %ymm1, %ymm2, %k1{%k2}", "vpcmpltub k1{k2}, ymm2, ymm1"),
+    ("vpcmplew (%rax), %xmm2, %k3", "vpcmplew k3, xmm2, XMMWORD PTR [rax+0]"),
+    ("vpcmpnltd 8(%rsp){1to16}, %zmm2, %k6{%k7}", "vpcmpnltd k6{k7}, zmm2, DWORD PTR [rsp+8]{1to16}"),
+    ("vpcmpnleuq (%rax){1to2}, %xmm2, %k0{%k1}", "vpcmpnleuq k0{k1}, xmm2, QWORD PTR [rax+0]{1to2}"),
+    ("vpcmpgtd %zmm1, %zmm2, %k1", "vpcmpgtd k1, zmm2, zmm1"),
+    ("vpcmpnled %zmm1, %zmm2, %k1", "vpcmpgtd k1, zmm2, zmm1")
   ]
   for (att, expected) in cases do
     let got ← toIntel att

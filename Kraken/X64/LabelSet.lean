@@ -67,16 +67,17 @@ def Operation.usedLabels {w} : Operation w → List Label
 def AvxOperation.usedLabels {w} : AvxOperation w → List Label
   | .movups d m | .vmovups d m _ | .movaps d m | .vmovaps d m _ | .vmovdqa d m _ _ | .subps d m | .addps d m
   | .movdqu d m
-  | .movdqa d m | .padd _ d m | .pcmpeq _ d m | .pshufb d m | .pand d m | .pandn d m | .por d m | .pxor d m
+  | .movdqa d m | .padd _ d m | .pcmp _ _ _ d m | .pshufb d m | .pand d m | .pandn d m | .por d m | .pxor d m
   | .punpckl _ d m | .punpckh _ d m
   | .vmovdqu d m _ _ | .sha256rnds2 d m | .sha256msg1 d m
   | .sha256msg2 d m => d.usedLabels ++ m.usedLabels
   | .pshufd d m i | .palignr d m i | .pblendw d m i | .pclmulqdq d m i | .vpror _ d m i _ =>
     d.usedLabels ++ m.usedLabels ++ i.usedLabels
-  | .vpadd _ d m₁ m₂ _ | .vpcmpeq _ d m₁ m₂ | .vperm _ d m₁ m₂ _ | .vpshufb d m₁ m₂ _ | .vpermi2 _ d m₁ m₂ _
+  | .vpadd _ d m₁ m₂ _ | .vperm _ d m₁ m₂ _ | .vpshufb d m₁ m₂ _ | .vpermi2 _ d m₁ m₂ _
   | .vpand d m₁ m₂ _ _ | .vpandn d m₁ m₂ _ _ | .vpor d m₁ m₂ _ _ | .vpxor d m₁ m₂ _ _
   | .vpunpckl _ d m₁ m₂ _ | .vpunpckh _ d m₁ m₂ _ =>
     d.usedLabels ++ m₁.usedLabels ++ m₂.usedLabels
+  | .vpcmp _ _ _ _ m₁ m₂ _ => m₁.usedLabels ++ m₂.usedLabels
   | .vpternlog _ d m₁ m₂ i _ | .vshufps d m₁ m₂ i _ | .vinserti64x4 d m₁ m₂ i _ | .vperm2i128 d m₁ m₂ i
   | .vpclmulqdq d m₁ m₂ i =>
     d.usedLabels ++ m₁.usedLabels ++ m₂.usedLabels ++ i.usedLabels

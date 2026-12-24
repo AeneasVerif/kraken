@@ -1339,11 +1339,19 @@ info: ⸨prog|
   pcmpeqd %xmm7, %xmm8
   pcmpeqd 16(%rsp), %xmm9
   pcmpeqq %xmm1, %xmm2
+  pcmpgtb %xmm7, %xmm8
+  pcmpgtw 16(%rsp), %xmm9
+  pcmpgtd %xmm7, %xmm8
+  pcmpgtq %xmm1, %xmm2
   vpcmpeqb %ymm7, %ymm8, %ymm9
   vpcmpeqw (%rax), %xmm1, %xmm2
   vpcmpeqd %ymm7, %ymm8, %ymm9
   vpcmpeqd (%rax), %xmm1, %xmm2
   vpcmpeqq %ymm3, %ymm4, %ymm5
+  vpcmpgtb %ymm7, %ymm8, %ymm9
+  vpcmpgtw (%rax), %xmm1, %xmm2
+  vpcmpgtd %ymm7, %ymm8, %ymm9
+  vpcmpgtq %ymm3, %ymm4, %ymm5
   vpermb %xmm1, %xmm2, %xmm3
   vpermw (%rsi), %ymm4, %ymm5
   vpermd %ymm10, %ymm11, %ymm12
@@ -1362,11 +1370,19 @@ info: ⸨prog|
   pcmpeqd %xmm7, %xmm8
   pcmpeqd 16(%rsp), %xmm9
   pcmpeqq %xmm1, %xmm2
+  pcmpgtb %xmm7, %xmm8
+  pcmpgtw 16(%rsp), %xmm9
+  pcmpgtd %xmm7, %xmm8
+  pcmpgtq %xmm1, %xmm2
   vpcmpeqb %ymm7, %ymm8, %ymm9
   vpcmpeqw (%rax), %xmm1, %xmm2
   vpcmpeqd %ymm7, %ymm8, %ymm9
   vpcmpeqd (%rax), %xmm1, %xmm2
   vpcmpeqq %ymm3, %ymm4, %ymm5
+  vpcmpgtb %ymm7, %ymm8, %ymm9
+  vpcmpgtw (%rax), %xmm1, %xmm2
+  vpcmpgtd %ymm7, %ymm8, %ymm9
+  vpcmpgtq %ymm3, %ymm4, %ymm5
   vpermb %xmm1, %xmm2, %xmm3
   vpermw (%rsi), %ymm4, %ymm5
   vpermd %ymm10, %ymm11, %ymm12
@@ -1498,17 +1514,25 @@ section packed_lanes
 #guard ⸨instr| movq %xmm2, %rax ⸩ =
   Instr.avx .W64 .W128 (.movFromAvx .W64 (.reg (.low .rax .W64)) (.xmm .mm2))
 #guard ⸨instr| pcmpeqb %xmm1, %xmm2 ⸩ =
-  Instr.avx .W64 .W128 (.pcmpeq .W8 (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
+  Instr.avx .W64 .W128 (.pcmp .eq .signed .W8 (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
 #guard ⸨instr| pcmpeqw %xmm1, %xmm2 ⸩ =
-  Instr.avx .W64 .W128 (.pcmpeq .W16 (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
+  Instr.avx .W64 .W128 (.pcmp .eq .signed .W16 (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
 #guard ⸨instr| pcmpeqd %xmm1, %xmm2 ⸩ =
-  Instr.avx .W64 .W128 (.pcmpeq .W32 (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
+  Instr.avx .W64 .W128 (.pcmp .eq .signed .W32 (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
 #guard ⸨instr| pcmpeqq %xmm1, %xmm2 ⸩ =
-  Instr.avx .W64 .W128 (.pcmpeq .W64 (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
+  Instr.avx .W64 .W128 (.pcmp .eq .signed .W64 (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
+#guard ⸨instr| pcmpgtb %xmm1, %xmm2 ⸩ =
+  Instr.avx .W64 .W128 (.pcmp .gt .signed .W8 (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
+#guard ⸨instr| pcmpgtq %xmm1, %xmm2 ⸩ =
+  Instr.avx .W64 .W128 (.pcmp .gt .signed .W64 (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
 #guard ⸨instr| vpcmpeqb %ymm1, %ymm2, %ymm3 ⸩ =
-  Instr.avx .W64 .W256 (.vpcmpeq .W8 (.avx (.ymm .mm3)) (.avx (.ymm .mm2)) (.avx (.ymm .mm1)))
+  Instr.avx .W64 .W256 (.vpcmp .eq .signed .W8 (.avx (.ymm .mm3)) (.avx (.ymm .mm2)) (.avx (.ymm .mm1)))
 #guard ⸨instr| vpcmpeqq %xmm1, %xmm2, %xmm3 ⸩ =
-  Instr.avx .W64 .W128 (.vpcmpeq .W64 (.avx (.xmm .mm3)) (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
+  Instr.avx .W64 .W128 (.vpcmp .eq .signed .W64 (.avx (.xmm .mm3)) (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
+#guard ⸨instr| vpcmpgtb %ymm1, %ymm2, %ymm3 ⸩ =
+  Instr.avx .W64 .W256 (.vpcmp .gt .signed .W8 (.avx (.ymm .mm3)) (.avx (.ymm .mm2)) (.avx (.ymm .mm1)))
+#guard ⸨instr| vpcmpgtq %xmm1, %xmm2, %xmm3 ⸩ =
+  Instr.avx .W64 .W128 (.vpcmp .gt .signed .W64 (.avx (.xmm .mm3)) (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
 #guard ⸨instr| vpermb %xmm1, %xmm2, %xmm3 ⸩ =
   Instr.avx .W64 .W128 (.vperm .W8 (.avx (.xmm .mm3)) (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
 #guard ⸨instr| vpermq %zmm1, %zmm2, %zmm3 ⸩ =
@@ -2133,5 +2157,90 @@ run_meta do
   ⸩].allM agreesWithCombinatorParser
 
 end writemasks
+
+section vpcmp_opmask
+
+#guard ⸨instr| vpcmpeqb %zmm1, %zmm2, %k0 ⸩ =
+  Instr.avx .W64 .W512 (.vpcmp .eq .signed .W8 (.k .k0) (.avx (.zmm .mm2)) (.avx (.zmm .mm1)))
+#guard ⸨instr| vpcmpltub %ymm1, %ymm2, %k1{%k2} ⸩ =
+  Instr.avx .W64 .W256 (.vpcmp .lt .unsigned .W8 (.k .k1) (.avx (.ymm .mm2)) (.avx (.ymm .mm1)) (some .k2))
+#guard ⸨instr| vpcmplew (%rax), %xmm2, %k3 ⸩ =
+  Instr.avx .W64 .W128 (.vpcmp .le .signed .W16 (.k .k3) (.avx (.xmm .mm2))
+    (.mem { base := some (.reg .rax), idx := none, disp := .int64 0 }))
+#guard ⸨instr| vpcmpnequw %zmm1, %zmm2, %k4{%k5} ⸩ =
+  Instr.avx .W64 .W512 (.vpcmp .neq .unsigned .W16 (.k .k4) (.avx (.zmm .mm2)) (.avx (.zmm .mm1)) (some .k5))
+#guard ⸨instr| vpcmpnltd 8(%rsp){1to16}, %zmm2, %k6{%k7} ⸩ =
+  Instr.avx .W64 .W512 (.vpcmp .nlt .signed .W32 (.k .k6) (.avx (.zmm .mm2))
+    (.bcst .W32 { base := some (.reg .rsp), idx := none, disp := .int64 8 }) (some .k7))
+#guard ⸨instr| vpcmpnleuq (%rax){1to2}, %xmm2, %k0{%k1} ⸩ =
+  Instr.avx .W64 .W128 (.vpcmp .nle .unsigned .W64 (.k .k0) (.avx (.xmm .mm2))
+    (.bcst .W64 { base := some (.reg .rax), idx := none, disp := .int64 0 }) (some .k1))
+#guard ⸨instr| vpcmpgtd %zmm1, %zmm2, %k1 ⸩ = ⸨instr| vpcmpnled %zmm1, %zmm2, %k1 ⸩
+
+/-- error: this comparison requires an opmask destination -/
+#guard_msgs in
+#check ⸨prog| vpcmpltd %ymm1, %ymm2, %ymm3 ⸩
+
+/-- error: this comparison requires an opmask destination -/
+#guard_msgs in
+#check ⸨prog| vpcmpequd %ymm1, %ymm2, %ymm3 ⸩
+
+/-- error: this comparison requires an opmask destination -/
+#guard_msgs in
+#check ⸨prog| vpcmpnled %ymm1, %ymm2, %ymm3 ⸩
+
+/-- error: zeroing masking is not supported on opmask-destination comparisons -/
+#guard_msgs in
+#check ⸨prog| vpcmpltd %zmm1, %zmm2, %k1{%k2}{z} ⸩
+
+/-- error: opmask register %k0 cannot be used as a writemask -/
+#guard_msgs in
+#check ⸨prog| vpcmpltd %zmm1, %zmm2, %k1{%k0} ⸩
+
+/--
+info: ⸨prog|
+  vpcmpeqb %zmm1, %zmm2, %k0
+  vpcmpltub %ymm1, %ymm2, %k1{%k2}
+  vpcmplew (%rax), %xmm2, %k3
+  vpcmpnequw %zmm1, %zmm2, %k4{%k5}
+  vpcmpnltd 8(%rsp){1to16}, %zmm2, %k6{%k7}
+  vpcmpnleuq (%rax){1to2}, %xmm2, %k0{%k1}
+  vpcmpgtd %zmm1, %zmm2, %k1⸩ : List Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  vpcmpeqb %zmm1, %zmm2, %k0
+  vpcmpltub %ymm1, %ymm2, %k1{%k2}
+  vpcmplew (%rax), %xmm2, %k3
+  vpcmpnequw %zmm1, %zmm2, %k4{%k5}
+  vpcmpnltd 8(%rsp){1to16}, %zmm2, %k6{%k7}
+  vpcmpnleuq (%rax){1to2}, %xmm2, %k0{%k1}
+  vpcmpnled %zmm1, %zmm2, %k1
+⸩
+
+run_meta do
+  assert! ← [⸨prog|
+    vpcmpeqb %zmm1, %zmm2, %k0
+    vpcmpltb %ymm1, %ymm2, %k1
+    vpcmpleb (%rax), %xmm2, %k2{%k3}
+    vpcmpneqb %zmm1, %zmm2, %k3
+    vpcmpnltb %ymm1, %ymm2, %k4{%k5}
+    vpcmpnleb %xmm1, %xmm2, %k5
+    vpcmpgtb %zmm1, %zmm2, %k6{%k7}
+    vpcmpequb %zmm1, %zmm2, %k0{%k1}
+    vpcmpltub %ymm1, %ymm2, %k1
+    vpcmpleub %xmm1, %xmm2, %k2{%k3}
+    vpcmpnequb (%rax), %zmm2, %k3
+    vpcmpnltub %ymm1, %ymm2, %k4{%k5}
+    vpcmpnleub %xmm1, %xmm2, %k5
+    vpcmpltw %zmm1, %zmm2, %k1{%k2}
+    vpcmpnleuw (%rax), %ymm2, %k3
+    vpcmpltd 8(%rsp){1to16}, %zmm2, %k4{%k5}
+    vpcmpnleud (%rax){1to4}, %xmm2, %k6
+    vpcmpleq 16(%rsp){1to8}, %zmm2, %k7{%k1}
+    vpcmpnltuq (%rax){1to2}, %xmm2, %k0{%k2}
+  ⸩].allM agreesWithCombinatorParser
+
+end vpcmp_opmask
 
 end Tests
