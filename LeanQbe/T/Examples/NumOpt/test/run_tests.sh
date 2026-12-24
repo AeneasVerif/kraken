@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-command ASan + UBSan + -Wall -Wextra -Werror runner for all 20 NumOpt C0++/C++17 test suites.
+# One-command ASan + UBSan + -Wall -Wextra -Werror runner for all 21 NumOpt C0++/C++17 test suites.
 # Usage: bash LeanQbe/T/Examples/NumOpt/test/run_tests.sh [--quick]
 set -euo pipefail
 
@@ -28,6 +28,7 @@ INC_FLAGS=(
   "-I$NUMOPT_DIR/Interval"
   "-I$NUMOPT_DIR/Src/c0"
   "-I$NUMOPT_DIR/Src/Stage1Untrusted/c0"
+  "-I$NUMOPT_DIR/bench"
 )
 CXXFLAGS=(
   -std=c++17
@@ -64,6 +65,7 @@ TESTS=(
   test_l0_kkt_obbt
   test_l0_depth_psd
   test_spectral_uq_varpro
+  test_spectral_upgrades
 )
 
 HAS_AVX512F=0
