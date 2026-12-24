@@ -1022,6 +1022,15 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Layer1bGlue
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Layer1bGlueTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LoopAlignDecodeWp
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LoopAlignDecodeWpCore
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LoopAlignDecodeWpDec
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LoopAlignDecodeWpEnv
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LoopAlignDecodeWpExpr
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LoopAlignDecodeWpFile
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LoopAlignDecodeWpMv
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LoopAlignDecodeWpOps
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LoopAlignDecodeWpPin
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LoopInvAlignDecode
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LoopInvAlignKissatAd4
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LoopInvAlignKissatCb
