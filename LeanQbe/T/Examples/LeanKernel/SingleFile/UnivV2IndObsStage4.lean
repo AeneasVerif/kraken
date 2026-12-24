@@ -280,6 +280,8 @@ theorem v2Obs_lkenv_setConst_self_s4 {lkenv : LkEnv} {ci : LkConstInfo} :
       (∀ k (_hk : k < nparams.toNat) (hkl : k < par'.length),
         ∃ fid, LiveExprIn H4 (par'[k]'hkl) (.fvar fid) ∧ v2FvarInLctx H4 lctxN' fid) ∧
       V2IndObsParLctxOk env lkenv lps params H4 lctxN' par' ∧
+      v2ObsLctxFreshAt pfxNm ngIdx' H4 lctxN' ∧ v2ObsLctxNoDup H4 lctxN' ∧
+      v2ObsIsPiSort lkIt.type = true ∧
       elimLvl' ≠ 0#64 ∧
       ((hasLEB = false ∧ elimLvl' = 1#64 ∧ LiveLevelIn H4 elimLvl' .zero) ∨
         (hasLEB = true ∧ ∃ uNm, uNm ∉ lps ∧ LiveLevelIn H4 elimLvl' (.param uNm))) ∧
@@ -1728,7 +1730,7 @@ theorem v2Obs_stage4_declare_ind_ctors {env : Spec.VEnv} {lkenv : LkEnv}
   rcases h with ⟨htaL, hseenL, hadded0L, hidx0L, hmin0L, hngLe, hArOk, hSeen3, h⟩
   rcases h with ⟨hLps3, hLpsR3, _, _, hIndNm3, hIndNmR3, hOrig3, hOrigR3, hCtors3, hCtorsR3, h⟩
   rcases h with ⟨hPfx3, hRnNe, hRn3, hLvNe, hLv3, hRlNe, hRl3, hRlR3, _, hIcNe, hIc3, hParFv3,
-    hParOk3, h⟩
+    hParOk3, hFrL3, hNdL3, hPiSort, h⟩
   rcases h with ⟨hElNe, hElLive3, hRecIff, hImpIff, hKIff, hPrjIff, hEtaIff, hLEIff, hNzIff, h⟩
   rcases h with ⟨hKeq, hLEeq, hPre3, hAl3, hHook⟩
   let Rown := bagAdd (v2BagOfOptPtr elimLvl')
@@ -2032,6 +2034,21 @@ theorem v2Obs_stage4_declare_ind_ctors {env : Spec.VEnv} {lkenv : LkEnv}
           exact TwoZoneReach.root (by
             have hpos := v2Obs_bagOfArrPrefix_pos (hParLen ▸ hk) hkl hpkNe
             simp only [v2CtOwnedBag, rcSupp, bagAdd]; omega)) hParOk3,
+      v2ObsLctxFreshAt_mono hLe34 hPre4.2.2.2.2.2.2.2.2.1.1.1 hPre3.2.2.2.2.2.2.2.1 (fun hne => by
+        cases hPre3.2.2.2.2.2.2.2.1 with
+        | nil => exact absurd rfl hne
+        | cons _ hc _ _ =>
+          exact TwoZoneReach.root (by
+            simp only [rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right hc.1]
+            simp only [bagSingle, ↓reduceIte]; omega)) (Nat.le_refl _) hFrL3,
+      v2ObsLctxNoDup_mono hLe34 hPre4.2.2.2.2.2.2.2.2.1.1.1 hPre3.2.2.2.2.2.2.2.1 (fun hne => by
+        cases hPre3.2.2.2.2.2.2.2.1 with
+        | nil => exact absurd rfl hne
+        | cons _ hc _ _ =>
+          exact TwoZoneReach.root (by
+            simp only [rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right hc.1]
+            simp only [bagSingle, ↓reduceIte]; omega)) hNdL3,
+      hPiSort,
       hElNe, ?_, hRecIff, hImpIff, hKIff, hPrjIff, hEtaIff, hLEIff, hNzIff, hKeq, hLEeq,
       hF4Eq ▸ hPre4, hAl4, hHook⟩
     rcases hElLive3 with ⟨hF, h1, hL⟩ | ⟨hT, uNm, hnin, hL⟩

@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsCalleesCloseSafe
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsFullyClosedTcEasy
 import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivLeafQuotSafeWitness
 import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDeclStepTotalSafeEnvBase
 import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcCicEnvWpCompiled
@@ -43,12 +44,13 @@ meta import LeanQbe.T.Native.Std3Guard
    `lk_ctor_decl_{name,type}`) AND BOTH table-aligned compiled env mutators (`hAddAl` + `hErAl`
    using `lkenv.find? lkIt.name = none` from `v2Stage1CheckOk`!)!
 3. **Pass-5 Compiled Callee Discharge (`v2Obs_pass5Callees_of_canon`):**
-   plugs `22/22` `V2IndObsStage4Callees` (`v2Obs_stage4Callees_of_canon`) + ALL `13` compiled
+   plugs `22/22` `V2IndObsStage4Callees` (`v2Obs_stage4Callees_of_canon`) + ALL `18` compiled
    Pass-5 callees (`lk_v2_ind_declare_rec`, `lk_list_cons` BOTH, `lk_v2_ind_dec_arr`,
    `lk_rec_val_mk`, MR 189 `v2ObsRecValFinishSpec`, `lk_cinfo_mk_rec`, `lk_expr_instantiate1`,
-   `v2ObsMkAppNValSpec`, `lk_v2_ind_mk_short_{name,str}`, `lk_expr_mk_sort`, `lk_expr_mk_app`),
-   leaving ONLY the 7 value/semantic refinement specs (`build_rule`, `pass5Whnf`, `mk_local_for`,
-   `lctx_mk_cdecl_fresh`, `lctx_mk_pi`, `build_minor`, `infer_implicit`)!
+   `v2ObsMkAppNValSpec`, `lk_v2_ind_mk_short_{name,str}`, `lk_expr_mk_sort`, `lk_expr_mk_app`,
+   `v2ObsPass5WhnfSpec`, `v2ObsMkLocalForValSpec`, `v2ObsLctxMkCdeclValSpec`,
+   `v2ObsLctxMkPiValSpec`, and `v2ObsInferImplicitSpec`), leaving ONLY `v2ObsBuildRuleSpec`
+   and `v2ObsBuildMinorSpec`!
 -/
 
 set_option autoImplicit false
@@ -88,7 +90,7 @@ open UnivV2IndObsBase UnivV2IndObsStage1 UnivV2IndObsStage3Base UnivV2IndObsStag
 open UnivV2IndObsStage3TeleBase UnivV2IndObsStage3Main UnivV2IndObsStage4 UnivV2IndObsStage5Base
 open UnivV2IndObsDischargePos UnivV2IndObsDischargePass5Base UnivV2IndObsDischargeTop
 open UnivV2SoundStepLeafCloseInd
-open UnivV2IndObsCalleesCloseEnv UnivV2IndObsCalleesCloseSafe
+open UnivV2IndObsCalleesCloseEnv UnivV2IndObsCalleesCloseSafe UnivV2IndObsFullyClosedTcEasy
 open scoped LeanQbe.T.FC
 
 -- Strict architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
@@ -314,7 +316,11 @@ theorem v2Obs_stage1Callees_of_canon
     hEL.2.2.2.2.2.2.2.2.2.2.1,
     hEL.2.2.2.2.2.2.2.2.1,
     hNoMf, hChkC, hChkS, hWhnfC, hWhnfS, hEsC, hEsS,
-    hEL.2.2.1, hRt.2.2.2.1, hRt.2.2.2.2.1, hMkLocS,
+    hEL.2.2.1, hRt.2.2.2.1, hRt.2.2.2.2.1,
+    ⟨hMkLocS,
+      v2Obs_mkLocalForVal_of_canon deps api hL2Sub ro hL1Le hB128,
+      v2Obs_whnfEasy_of_canon deps api hL2Sub ro rt pool hL1Le hB128 hL1Wf hSemM hSemA,
+      v2Obs_ensureSortEasy_of_canon deps api hL2Sub ro rt pool hL1Le hB128 hL1Wf hSemM hSemA⟩,
     hEL.2.2.2.2.2.2.2.2.2.2.2.1,
     hRt.2.2.2.2.2.1, hRt.2.2.2.2.2.2.1,
     liftL1 (st_sfCanonΓL1_has_level_is_never_zero ro),
@@ -525,11 +531,10 @@ theorem v2Obs_stage3ClosedCallees_of_canon
 /-! ## 3. Compiled Pass-5 Callee Discharge (`v2Obs_pass5Callees_of_canon`) -/
 
 /-- **Compiled Pass-5 Callee Discharge (`v2Obs_pass5Callees_of_canon`):**
-plugs `22/22` `V2IndObsStage4Callees` (`v2Obs_stage4Callees_of_canon`) + ALL `13` compiled
-Pass-5 callees (`lk_v2_ind_declare_rec`, `lk_list_cons` BOTH, `lk_v2_ind_dec_arr`,
-`lk_rec_val_mk`, MR 189 `v2ObsRecValFinishSpec`, `lk_cinfo_mk_rec`, `lk_expr_instantiate1`,
-`v2ObsMkAppNValSpec`, `lk_v2_ind_mk_short_{name,str}`, `lk_expr_mk_sort`, `lk_expr_mk_app`),
-leaving ONLY the 7 value/semantic refinement specs! -/
+plugs `22/22` `V2IndObsStage4Callees` (`v2Obs_stage4Callees_of_canon`) + ALL `18` compiled
+Pass-5 callees (including `v2ObsPass5WhnfSpec`, `v2ObsMkLocalForValSpec`,
+`v2ObsLctxMkCdeclValSpec`, `v2ObsLctxMkPiValSpec`, and `v2ObsInferImplicitSpec`!),
+leaving ONLY `v2ObsBuildRuleSpec` and `v2ObsBuildMinorSpec`! -/
 theorem v2Obs_pass5Callees_of_canon
     {L1Mod L2PlainMod : Module} {semL2Plain : Env → Env}
     {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
@@ -549,18 +554,8 @@ theorem v2Obs_pass5Callees_of_canon
     {vCtors : List VInductCtor} {isKB hasLEB : Bool}
     (hBuildRule : (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has
       "lk_v2_ind_build_rule" (v2ObsBuildRuleSpec rt pool))
-    (hPass5Whnf : (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has "lk_v2_ind_tc_whnf"
-      (v2ObsPass5WhnfSpec env lps lkIt params indices resLvl vCtors isKB hasLEB rt pool))
-    (hMkLocalVal : (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has
-      "lk_v2_ind_mk_local_for" v2ObsMkLocalForValSpec)
-    (hMkCdeclVal : (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has
-      "lk_lctx_mk_cdecl_fresh" v2ObsLctxMkCdeclValSpec)
-    (hMkPiVal : (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has
-      "lk_lctx_mk_pi" v2ObsLctxMkPiValSpec)
     (hBuildMinor : (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has "lk_v2_ind_build_minor"
-      (v2ObsBuildMinorSpec env lps lkIt params indices resLvl vCtors isKB hasLEB rt pool))
-    (hInferImp : (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has
-      "lk_expr_infer_implicit" v2ObsInferImplicitSpec) :
+      (v2ObsBuildMinorSpec env lps lkIt params indices resLvl vCtors isKB hasLEB rt pool)) :
     V2IndObsPass5Callees env lkenv rt pool lps lkIt params indices resLvl vCtors isKB hasLEB
       (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro) := by
   have hnd := UnivLeafQuotSafeWitness.lkSfRtLiveMod_fns_nodup
@@ -581,13 +576,17 @@ theorem v2Obs_pass5Callees_of_canon
     hDC.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
     liftL1 (sfCanonΓL1_has_v2Obs_recValFinish ro hnd),
     hDC.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2,
-    hPass5Whnf, hMkLocalVal,
+    v2Obs_pass5Whnf_of_canon deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA,
+    v2Obs_mkLocalForVal_of_canon deps api hL2Sub ro hL1Le hB128,
     hEL.2.2.2.2.2.2.2.2.2.2.2.1,
     v2Obs_mkAppNVal_of_canon deps api hL2Sub ro hL1Le hB128,
-    hMkNm, hMkStr, hMkCdeclVal,
+    hMkNm, hMkStr,
+    v2Obs_lctxMkCdeclVal_of_canon deps api hL2Sub ro hL1Le hB128,
     hEL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
     hEL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-    hMkPiVal, hBuildMinor, hInferImp⟩
+    v2Obs_lctxMkPiVal_of_canon deps api hL2Sub ro hL1Le hB128,
+    hBuildMinor,
+    v2Obs_inferImplicit_of_canon deps api hL2Sub ro hL1Le hB128⟩
 
 end
 

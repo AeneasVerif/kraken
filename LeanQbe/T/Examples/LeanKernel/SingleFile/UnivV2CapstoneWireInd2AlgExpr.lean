@@ -1006,7 +1006,8 @@ private theorem ae_expr_mk_forall_v2 {rt nmP tyP bdP : BitVec 64} {bi : BitVec 3
     (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m)
     (hQ : ∀ r H' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
       v2HeapInv H' (if r = 0#64 then R else rcAdd1 R r) →
-      (r ≠ 0#64 → ∃ rE, LiveExprIn H' r rE ∧ LkExprNatsBound rE) →
+      (r ≠ 0#64 → ∃ biV, LiveExprIn H' r (.forallE nm tyE bdE biV) ∧
+        LkExprNatsBound (.forallE nm tyE bdE biV)) →
       (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' → Q (r, ()) m') :
     lkExprMkBinderExtSpec 7 31#32 (rt, nmP, tyP, bdP, bi, ()) m Q X := by
   let biV : LkBinderInfo :=
@@ -1033,7 +1034,7 @@ private theorem ae_expr_mk_forall_v2 {rt nmP tyP bdP : BitVec 64} {bi : BitVec 3
       hQ r H' m' hle
         (ae_v2_of_algLe_expr hInvR hle hSt' fun hr0 =>
           ⟨(hr hr0).2, ⟨hnmNb, htyNb, hbdNb⟩⟩)
-        (fun hr0 => ⟨.forallE nm tyE bdE biV, (hr hr0).2, ⟨hnmNb, htyNb, hbdNb⟩⟩) hm'
+        (fun hr0 => ⟨biV, (hr hr0).2, ⟨hnmNb, htyNb, hbdNb⟩⟩) hm'
   have hbiAnd : (biV.toU8.setWidth 32 &&& 3#32) = (bi &&& 3#32) := by
     rw [hbiEq]
     cases biV <;> decide
@@ -1042,6 +1043,84 @@ private theorem ae_expr_mk_forall_v2 {rt nmP tyP bdP : BitVec 64} {bi : BitVec 3
   rcases hres with ⟨regs', cap, h1, h2, h3, h4, h5, h6, h7, hm'⟩
   exact hOk p m' ⟨regs', cap, h1, h2, h3, h4, h5, h6, h7, by rw [hbiAnd]; exact hm'⟩
 
+public section
+
+/-- Structural equivalence up to `LkBinderInfo` on leading `.forallE` binders (matching real
+compiled `lk_expr_infer_implicit`). -/
+@[expose] def v2ExprBiEq : LkExpr → LkExpr → Prop
+  | .forallE u1 d1 b1 _, .forallE u2 d2 b2 _ => u1 = u2 ∧ d1 = d2 ∧ v2ExprBiEq b1 b2
+  | e1, e2 => e1 = e2
+
+/-- Value-tracking exact-RC spec of `lk_expr_infer_implicit(rt, e, strict)` proving
+`v2ExprBiEq eE rE` directly on compiled C0! -/
+@[expose] def v2ExprInferImplicitBiEqSpec : Spec [i64, i64, i32] [i64] :=
+  fun (rt, e, _, ()) m Q _ =>
+    ∃ (H : LkHeapMap) (ext : AllocMap) (R : BitVec 64 → Nat) (eE : LkExpr) (F : Mem 64 → Prop),
+      v2HeapInv H R ∧ LkExtFramed ext F ∧
+      LiveExprIn H e eE ∧ HeapReach H (rcSupp R) e ∧
+      (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m ∧
+      ∀ (r : BitVec 64) (H' : LkHeapMap) (m' : Mem 64),
+        LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+        v2HeapInv H' (if r = 0#64 then R else rcAdd1 R r) →
+        (r ≠ 0#64 → ∃ rE, LiveExprIn H' r rE ∧ v2ExprBiEq eE rE) →
+        (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' → Q (r, ()) m'
+
+end
+
+private theorem ae_biEq_refl : ∀ e : LkExpr, v2ExprBiEq e e
+  | .forallE _ _ b _ => ⟨rfl, rfl, ae_biEq_refl b⟩
+  | .bvar _ | .fvar _ | .mvar _ | .sort _ | .const _ _ | .app _ _ | .lam _ _ _ _
+  | .letE _ _ _ _ _ | .lit _ | .mdata _ _ | .proj _ _ _ => rfl
+
+private def aeSpineOk :
+    List (BitVec 64 × LkName × LkExpr × LkExpr × LkBinderInfo) → LkExpr → Prop
+  | [], _ => True
+  | (_, _, _, bd, _) :: rest, curE =>
+    bd = rest.foldr (fun y acc => .forallE y.2.1 y.2.2.1 acc y.2.2.2.2) curE ∧
+    aeSpineOk rest curE
+
+private theorem ae_spineOk_snoc {st : List (BitVec 64 × LkName × LkExpr × LkExpr × LkBinderInfo)}
+    {p : BitVec 64} {nm : LkName} {dom bd : LkExpr} {bi : LkBinderInfo}
+    (h : aeSpineOk st (.forallE nm dom bd bi)) :
+    aeSpineOk (st ++ [(p, nm, dom, bd, bi)]) bd := by
+  induction st with
+  | nil => exact ⟨rfl, trivial⟩
+  | cons x rest ih =>
+    rcases x with ⟨px, nmx, domx, bdx, bix⟩
+    refine ⟨?_, ih h.2⟩
+    have h1 := h.1
+    change bdx = List.foldr (fun y acc => .forallE y.2.1 y.2.2.1 acc y.2.2.2.2) bd
+      (rest ++ [(p, nm, dom, bd, bi)])
+    rw [List.foldr_append]; exact h1
+
+private theorem ae_spineOk_unsnoc
+    {st : List (BitVec 64 × LkName × LkExpr × LkExpr × LkBinderInfo)}
+    {p : BitVec 64} {nm : LkName} {dom bd : LkExpr} {bi : LkBinderInfo} {tailE : LkExpr}
+    (h : aeSpineOk (st ++ [(p, nm, dom, bd, bi)]) tailE) :
+    bd = tailE ∧ aeSpineOk st (.forallE nm dom tailE bi) := by
+  induction st with
+  | nil => exact ⟨h.1, trivial⟩
+  | cons x rest ih =>
+    rcases x with ⟨px, nmx, domx, bdx, bix⟩
+    have ⟨hbd, hrest⟩ := ih h.2
+    refine ⟨hbd, ?_, hrest⟩
+    have h1 : bdx = List.foldr (fun y acc => .forallE y.2.1 y.2.2.1 acc y.2.2.2.2) tailE
+        (rest ++ [(p, nm, dom, bd, bi)]) := h.1
+    rw [List.foldr_append] at h1
+    exact h1
+
+private def v2ExprInferImplicitNBiEqSpec : Spec [i64, i64, i64, i32] [i64] :=
+  fun (rt, e, _, _, ()) m Q _ =>
+    ∃ (H : LkHeapMap) (ext : AllocMap) (R : BitVec 64 → Nat) (eE : LkExpr) (F : Mem 64 → Prop),
+      v2HeapInv H R ∧ LkExtFramed ext F ∧
+      LiveExprIn H e eE ∧ HeapReach H (rcSupp R) e ∧
+      (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m ∧
+      ∀ (r : BitVec 64) (H' : LkHeapMap) (m' : Mem 64),
+        LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+        v2HeapInv H' (if r = 0#64 then R else rcAdd1 R r) →
+        (r ≠ 0#64 → ∃ rE, LiveExprIn H' r rE ∧ v2ExprBiEq eE rE) →
+        (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' → Q (r, ()) m'
+
 private def v2ExprUpdateBindingBiSpec : Spec [i64, i64, i64, i64, i32] [i64] :=
   fun (rt, orig, nty, nbody, _bi, ()) m Q _ =>
     ∃ (H : LkHeapMap) (ext : AllocMap) (R : BitVec 64 → Nat) (nm : LkName)
@@ -1049,12 +1128,14 @@ private def v2ExprUpdateBindingBiSpec : Spec [i64, i64, i64, i64, i32] [i64] :=
       v2HeapInv H (rcAdd1 (rcAdd1 R nty) nbody) ∧ LkExtFramed ext F ∧
       LiveExprIn H orig (.forallE nm dom0 bd0 bi0) ∧ HeapReach H (rcSupp R) orig ∧
       LiveExprIn H nty ntyE ∧ LiveExprIn H nbody nbdE ∧
+      dom0 = ntyE ∧ v2ExprBiEq bd0 nbdE ∧
       LkExprNatsBound ntyE ∧ LkExprNatsBound nbdE ∧
       (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m ∧
       ∀ (r : BitVec 64) (H' : LkHeapMap) (m' : Mem 64),
         LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
         v2HeapInv H' (if r = 0#64 then R else rcAdd1 R r) →
-        (r ≠ 0#64 → ∃ rE, LiveExprIn H' r rE ∧ LkExprNatsBound rE) →
+        (r ≠ 0#64 → ∃ rE, LiveExprIn H' r rE ∧ LkExprNatsBound rE ∧
+          v2ExprBiEq (.forallE nm dom0 bd0 bi0) rE) →
         (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m' → Q (r, ()) m'
 
 private theorem ae_has_expr_update_binding_bi (ro : RoState)
@@ -1078,7 +1159,7 @@ private theorem ae_has_expr_update_binding_bi (ro : RoState)
     (by t_kernel_rfl) lk_expr_update_binding_bi_wf (by t_kernel_rfl) (by t_kernel_rfl)
     (fun _ _ _ _ _ h => h) fun ⟨rt, orig, nty, nbody, bi, ⟨⟩⟩ m Q hs => ?_
   rcases hs with ⟨H, ext, R, nm, dom0, bd0, ntyE, nbdE, bi0, F,
-    hInv, hFr, horig, horigR, hnty, hnbd, hntyNb, hnbdNb, hm, hQ⟩
+    hInv, hFr, horig, horigR, hnty, hnbd, hdomEqE, hbdBiEq, hntyNb, hnbdNb, hm, hQ⟩
   dsimp [lk_expr_update_binding_bi]; unfold Func.wp lk_expr_update_binding_bi_body
   have hinvL : LkLiveHeapInv rt H m := lkTwoZoneExt_to_liveHeapInv hm hInv.1.2.2.2.2.2.1
   rcases id horig with ⟨nmP, domP, bdP, hcO, hnmP, _, _⟩
@@ -1122,7 +1203,9 @@ private theorem ae_has_expr_update_binding_bi (ro : RoState)
           (liveExprIn_mono hle1 hnty) (liveExprIn_mono hle1 hnbd) hnmNb hntyNb hnbdNb hm1
           fun r H2 m2 hle2 hInv2 hr hm2 =>
             hQ r H2 m2 (lkHeapLeOn_reach_trans (LkHeapLeOn.anti (fun _ _ => trivial) hle1) hle2)
-              hInv2 hr hm2
+              hInv2 (fun hr0 => by
+                obtain ⟨biV, hrL, hrNb⟩ := hr hr0
+                exact ⟨.forallE nm ntyE nbdE biV, hrL, hrNb, rfl, hdomEqE, hbdBiEq⟩) hm2
     clear hJslow
     apply wp_call_of_spec; apply FullWpL1Env.sfCanonΓL1_has_ctor_get ro hnd
     dsimp only [vals, Arg.val, lkCtorGetSpec]
@@ -1184,7 +1267,7 @@ private theorem ae_has_expr_update_binding_bi (ro : RoState)
                 have hq := hQ orig (LkHeapMap.incAtN H2 orig 1) m3
                   (lkHeapLeOn_reach_trans hle02 hle3.to_on)
                   (by rw [ite_eq_right hcO.1]; exact hInv3)
-                  (fun _ => ⟨_, liveExprIn_mono hle3 horig2, horigNb⟩) hm3
+                  (fun _ => ⟨_, liveExprIn_mono hle3 horig2, horigNb, ae_biEq_refl _⟩) hm3
                 clear hQ; sym => fsteps
             · sym => fsteps
         · sym => fsteps
@@ -1342,9 +1425,10 @@ private theorem ae_forall_biCell (p : BitVec 64) (nmP domP bdP : BitVec 64)
   unfold bytes cell; dsimp only [Ty.bytes, Ty.size, toBits, scalarToBytes]
   congr 1; congr 1; cases bi <;> decide
 
-private theorem ae_has_expr_infer_implicit_n (ro : RoState)
-    (hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup) :
-    (sfCanonΓL1 lkSfRtLiveMod ro).Has "lk_expr_infer_implicit_n" v2ExprInferImplicitNSpec := by
+private theorem ae_infer_implicit_n_sub :
+    List.Sublist ([c0_mheap_malloc, c0_mheap_free, c0_mheap_realloc, lk_obj_tag, lk_inc, lk_dec,
+      lk_ctor_get, lk_expr_binder_info, lk_expr_update_binding_bi,
+      lk_has_loose_bvars_in_domain] ++ [lk_expr_infer_implicit_n]) lkSfRtCoreEnv_fns := by
   have hM : List.Sublist [c0_mheap_malloc, c0_mheap_free, c0_mheap_realloc] c0MultiHeapMod.fns :=
     ae_sub_filt (fun f => f.name == "c0_mheap_malloc" || f.name == "c0_mheap_free" ||
       f.name == "c0_mheap_realloc") (by t_kernel_rfl)
@@ -1359,13 +1443,17 @@ private theorem ae_has_expr_infer_implicit_n (ro : RoState)
       lkInstantiate_fns :=
     ae_sub_filt (fun f => f.name == "lk_has_loose_bvars_in_domain" ||
       f.name == "lk_expr_infer_implicit_n") rfl
+  exact ae_core_sub_rtCoreEnv (by
+    simpa only [List.nil_append, List.append_nil, List.append_assoc, List.cons_append] using
+      ae_parts_sub_core hM hO (List.nil_sublist _) hE (List.nil_sublist _) hR hI)
+
+private theorem ae_has_expr_infer_implicit_n (ro : RoState)
+    (hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup) :
+    (sfCanonΓL1 lkSfRtLiveMod ro).Has "lk_expr_infer_implicit_n" v2ExprInferImplicitNBiEqSpec := by
   refine sfL1_has_of_sub_d2 ro hnd
     (callees := [c0_mheap_malloc, c0_mheap_free, c0_mheap_realloc, lk_obj_tag, lk_inc, lk_dec,
       lk_ctor_get, lk_expr_binder_info, lk_expr_update_binding_bi, lk_has_loose_bvars_in_domain])
-    (f := lk_expr_infer_implicit_n)
-    (ae_core_sub_rtCoreEnv (by
-      simpa only [List.nil_append, List.append_nil, List.append_assoc, List.cons_append] using
-        ae_parts_sub_core hM hO (List.nil_sublist _) hE (List.nil_sublist _) hR hI))
+    (f := lk_expr_infer_implicit_n) ae_infer_implicit_n_sub
     (by t_kernel_rfl) lk_expr_infer_implicit_n_wf (by t_kernel_rfl) (by t_kernel_rfl)
     (fun _ _ _ _ _ h => h) fun ⟨rt, e0, numParams, strict, ⟨⟩⟩ m0 Q hs => ?_
   rcases hs with ⟨H, ext, R, eE0, F, hInv, hFr, he0, he0R, hm0, hQ⟩
@@ -1378,7 +1466,7 @@ private theorem ae_has_expr_infer_implicit_n (ro : RoState)
       fun m1 hle1 hInv1 hm1 => ?_
     have hq := hQ e0 (LkHeapMap.incAtN H e0 1) m1 hle1.to_on
       (by rw [ite_eq_right (ae_liveExpr_ne0 he0)]; exact hInv1)
-      (fun _ => ⟨eE0, liveExprIn_mono hle1 he0⟩) hm1
+      (fun _ => ⟨eE0, liveExprIn_mono hle1 he0, ae_biEq_refl eE0⟩) hm1
     clear hQ; sym => fsteps
   rintro ⟨_JretE, ⟨⟩⟩ ⟨hJretE, _⟩; dsimp only [Blocks.get] at hJretE
   have hRetEJ : _JretE () m0 := hJretE () m0 hRetE
@@ -1421,6 +1509,9 @@ private theorem ae_has_expr_infer_implicit_n (ro : RoState)
                   s.2.2.2.2.2.2.1.length = s.2.2.1.toNat ∧ s.2.2.1.toNat ≤ s.1.toNat ∧
                   8 * s.2.2.2.2.2.2.1.length + s.2.2.2.2.2.2.2.length = s.2.2.2.2.1 ∧
                   LiveExprIn H s.2.2.2.1 s.2.2.2.2.2.1 ∧ HeapReach H (rcSupp R) s.2.2.2.1 ∧
+                  eE0 = s.2.2.2.2.2.2.1.foldr
+                    (fun x acc => .forallE x.2.1 x.2.2.1 acc x.2.2.2.2) s.2.2.2.2.2.1 ∧
+                  aeSpineOk s.2.2.2.2.2.2.1 s.2.2.2.2.2.1 ∧
                   ∀ x ∈ s.2.2.2.2.2.2.1,
                     LiveExprIn H x.1 (.forallE x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2) ∧
                     HeapReach H (rcSupp R) x.1)
@@ -1430,12 +1521,12 @@ private theorem ae_has_expr_infer_implicit_n (ro : RoState)
                 (fun _ hL1 => hL1 (16#64, raw0, 0#64, e0, rawCap0, eE0, [], bs0) m1
                   ⟨hraw0, hnone0, by dsimp only; decide, by dsimp only; decide,
                     by dsimp only; change 8 * 16 ≤ rawCap0; omega, by omega, h16d, hfit0,
-                    rfl, by dsimp only; decide, by simpa using hbs0Len, he0, he0R,
+                    rfl, by dsimp only; decide, by simpa using hbs0Len, he0, he0R, rfl, trivial,
                     (fun _ h => by cases h)⟩
                   (by rw [sep_emp]; simpa [bytes64] using hm1b))
                 fun _ ⟨cap, pis, cnt, cur, rawCap, curE, st, tail⟩ m2
                   ⟨hpis0, hnoneS, hcapGe, hcapLe, hrcGe, h16S, h16dS, hfitS,
-                    hstLen, hcntLe, htotS, hcurL, hcurR, hstOk⟩ hm2 ih1 => ?_
+                    hstLen, hcntLe, htotS, hcurL, hcurR, hFold1, hSpine1, hstOk⟩ hm2 ih1 => ?_
               rw [sep_emp] at hm2; dsimp only [Blocks.get] at *
               rintro ⟨_Jexit, ⟨⟩⟩ ⟨hJexit, _⟩; dsimp only [Blocks.get] at hJexit
               have hExitLoop1 : _Jexit () m2 := by
@@ -1452,40 +1543,48 @@ private theorem ae_has_expr_infer_implicit_n (ro : RoState)
                     (AllocMap.insert ext pis rawCap) ⋆
                     bytes pis (bytes64 (st.map Prod.fst) ++ tail) ⋆ F) m3 := by fperm hm3
                 refine wp_while_record (ts := [i64, i64])
-                  (α := BitVec 64 × BitVec 64 × LkHeapMap × LkExpr ×
+                  (α := BitVec 64 × BitVec 64 × LkHeapMap × LkExpr × LkExpr ×
                     List (BitVec 64 × LkName × LkExpr × LkExpr × LkBinderInfo) × List UInt8)
                   (fun s => (s.1, s.2.1, ())) (fun s => s.1.toNat)
                   (fun s =>
-                    s.2.2.2.2.1.length = s.1.toNat ∧ s.1.toNat ≤ cap.toNat ∧
-                    8 * s.2.2.2.2.1.length + s.2.2.2.2.2.length = rawCap ∧
+                    s.2.2.2.2.2.1.length = s.1.toNat ∧ s.1.toNat ≤ cap.toNat ∧
+                    8 * s.2.2.2.2.2.1.length + s.2.2.2.2.2.2.length = rawCap ∧
                     LkHeapLeOn (HeapReach H (rcSupp R)) H s.2.2.1 ∧
                     v2HeapInv s.2.2.1 (rcAdd1 R s.2.1) ∧
                     LiveExprIn s.2.2.1 s.2.1 s.2.2.2.1 ∧ LkExprNatsBound s.2.2.2.1 ∧
-                    ∀ x ∈ s.2.2.2.2.1,
+                    eE0 = s.2.2.2.2.2.1.foldr
+                      (fun x acc => .forallE x.2.1 x.2.2.1 acc x.2.2.2.2) s.2.2.2.2.1 ∧
+                    aeSpineOk s.2.2.2.2.2.1 s.2.2.2.2.1 ∧
+                    v2ExprBiEq s.2.2.2.2.1 s.2.2.2.1 ∧
+                    ∀ x ∈ s.2.2.2.2.2.1,
                       LiveExprIn H x.1 (.forallE x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2) ∧
                       HeapReach H (rcSupp R) x.1)
                   (fun s =>
                     LkTwoZoneExtInv rt s.2.2.1 LkPersistMap.empty
                       (AllocMap.insert ext pis rawCap) ⋆
-                      bytes pis (bytes64 (s.2.2.2.2.1.map Prod.fst) ++ s.2.2.2.2.2) ⋆ F) emp
-                  (fun _ hL2 => hL2 (cnt, cur, LkHeapMap.incAtN H cur 1, curE, st, tail) m3
+                      bytes pis (bytes64 (s.2.2.2.2.2.1.map Prod.fst) ++ s.2.2.2.2.2.2) ⋆ F) emp
+                  (fun _ hL2 => hL2 (cnt, cur, LkHeapMap.incAtN H cur 1, curE, curE, st, tail) m3
                     ⟨hstLen, hcntLe, htotS, hleInc.to_on, hInv3, liveExprIn_mono hleInc hcurL,
-                      hcurNb, hstOk⟩ (by rw [sep_emp]; exact hm3))
-                  fun _ ⟨rem, acc, Hk, accE, stkL, tlL⟩ m4
-                    ⟨hlenK, hremLe, htotK, hleHk, hInvk, haccL, haccNb, hstOkK⟩ hm4 ih2 => ?_
+                      hcurNb, hFold1, hSpine1, ae_biEq_refl curE, hstOk⟩
+                    (by rw [sep_emp]; exact hm3))
+                  fun _ ⟨rem, acc, Hk, accE, tailE, stkL, tlL⟩ m4
+                    ⟨hlenK, hremLe, htotK, hleHk, hInvk, haccL, haccNb, hFoldK, hSpineK,
+                      hBiK, hstOkK⟩ hm4 ih2 => ?_
                 rw [sep_emp] at hm4
-                dsimp only [Blocks.get] at hlenK hremLe htotK hleHk hInvk haccL haccNb hstOkK ⊢
+                dsimp only [Blocks.get] at hlenK hremLe htotK hleHk hInvk haccL haccNb hFoldK ⊢
+                dsimp only [Blocks.get] at hSpineK hBiK hstOkK
                 by_cases hrem0 : rem = 0#64
                 · subst hrem0
                   have hnil : stkL = [] := List.eq_nil_of_length_eq_zero hlenK
                   subst hnil; have hacc0 : acc ≠ 0#64 := ae_liveExpr_ne0 haccL
+                  have hTailEq : eE0 = tailE := hFoldK
                   clear ih2; sym => fsteps_nogrp; ftactic =>
                     apply wp_call_of_spec; apply FullWpBadHdr.sfCanonΓL1_has_mheap_free ro hnd
                     dsimp only [vals, Arg.val]
                     refine ae_free_u64_buf hpis0 h16S hnoneS hFr
                       (by simpa [bytes64] using htotK) hm4 fun m5 hm5 => ?_
                     have hq := hQ acc Hk m5 hleHk (by rw [ite_eq_right hacc0]; exact hInvk)
-                      (fun _ => ⟨accE, haccL⟩) hm5
+                      (fun _ => ⟨accE, haccL, hTailEq ▸ hBiK⟩) hm5
                     clear hQ; sym => fsteps
                 · have hremPos : 0 < rem.toNat :=
                     Nat.pos_of_ne_zero fun h => hrem0 (BitVec.eq_of_toNat_eq h)
@@ -1561,13 +1660,20 @@ private theorem ae_has_expr_infer_implicit_n (ro : RoState)
                         hm5 fun m6 hleInc2 hInv6 hm6 => ?_
                       have hSwap6 : rcAdd1 (rcAdd1 R acc) oDomP = rcAdd1 (rcAdd1 R oDomP) acc := by
                         funext q; unfold rcAdd1; split <;> split <;> omega
+                      have ⟨hOBdEq, hSpineNext⟩ := ae_spineOk_unsnoc hSpineK
+                      have hFoldNext : eE0 = stkInit.foldr
+                          (fun x acc => .forallE x.2.1 x.2.2.1 acc x.2.2.2.2)
+                          (.forallE oNm oDom tailE oBi) := by
+                        simp only [List.foldr_append, List.foldr_cons, List.foldr_nil] at hFoldK
+                        exact hFoldK
                       apply wp_call_of_spec; apply ae_has_expr_update_binding_bi ro hnd
                       dsimp only [vals, Arg.val]
                       refine ⟨LkHeapMap.incAtN Hk oDomP 1, AllocMap.insert ext pis rawCap, R,
                         oNm, oDom, oBd, oDom, accE, oBi, Fbuf, hSwap6 ▸ hInv6, hFr1,
                         liveExprIn_mono hleInc2 hoK,
                         ae_heapReach_mono_on (lkHeapLeOn_reach_trans hleHk hleInc2.to_on) hoRH,
-                        liveExprIn_mono hleInc2 hDomL, liveExprIn_mono hleInc2 haccL, hDomNb,
+                        liveExprIn_mono hleInc2 hDomL, liveExprIn_mono hleInc2 haccL, rfl,
+                        hOBdEq ▸ hBiK, hDomNb,
                         haccNb, hm6, fun acc' H7 m7 hle7 hInv7 hacc' hm7 => ?_⟩
                       have hle07 := lkHeapLeOn_reach_trans hleHk
                         (lkHeapLeOn_reach_trans hleInc2.to_on hle7)
@@ -1586,15 +1692,16 @@ private theorem ae_has_expr_infer_implicit_n (ro : RoState)
                             (fun h => absurd rfl h) hm8
                           clear hQ; sym => fsteps
                       · rw [ite_eq_right hacc0] at hInv7
-                        obtain ⟨accE', haccL', haccNb'⟩ := hacc' hacc0
+                        obtain ⟨accE', haccL', haccNb', hBiNext⟩ := hacc' hacc0
                         have htotNext : 8 * stkInit.length +
                             (Int.toBytes 8 origP.toInt ++ tlL).length = rawCap := by
                           rw [List.length_append, Int.toBytes_length]; omega
                         sym => fsteps_nogrp; ftactic =>
-                          exact ih2 (rem - 1#64, acc', H7, accE', stkInit,
-                            Int.toBytes 8 origP.toInt ++ tlL) m7 (by dsimp only; omega)
+                          exact ih2 (rem - 1#64, acc', H7, accE', .forallE oNm oDom tailE oBi,
+                            stkInit, Int.toBytes 8 origP.toInt ++ tlL) m7 (by dsimp only; omega)
                             ⟨hinitLen, by dsimp only; rw [hremSub]; omega, htotNext, hle07, hInv7,
-                              haccL', haccNb', fun x hx => hstOkK x (List.mem_append_left _ hx)⟩
+                              haccL', haccNb', hFoldNext, hSpineNext, hOBdEq ▸ hBiNext,
+                              fun x hx => hstOkK x (List.mem_append_left _ hx)⟩
                             (by rw [sep_emp]; dsimp only [Fbuf] at hm7; fperm hm7)
                     · intro _ hJbi
                       by_cases hbi0 : oBi.toU8.setWidth 32 = 0#32
@@ -1715,6 +1822,9 @@ private theorem ae_has_expr_infer_implicit_n (ro : RoState)
                             by dsimp only; simp [hstLen, hcnt1], by dsimp only; rw [hcnt1]; omega,
                             (by dsimp only; simp [List.length_drop]; omega),
                             hbdL, hbdR,
+                            by dsimp only; simp only [List.foldr_append, List.foldr_cons,
+                              List.foldr_nil]; exact hFold1,
+                            ae_spineOk_snoc hSpine1,
                             fun x hx => (List.mem_append.mp hx).elim (hstOk x)
                               (fun h => by simp at h; subst h; exact ⟨hcurL, hcurR⟩)⟩
                           (by rw [sep_emp]; exact hm4Pack)
@@ -1785,11 +1895,11 @@ public section
 
 /-! ## 3. Public `sfCanonΓL1` Discharge of `lk_expr_infer_implicit` -/
 
-/-- Direct `sfCanonΓL1` exact-RC discharge of `lk_expr_infer_implicit`
-(`v2ExprInferImplicitSpec`). -/
-theorem sfCanonΓL1_has_v2_expr_infer_implicit (ro : RoState)
+/-- Direct `sfCanonΓL1` exact-RC value-tracking discharge of `lk_expr_infer_implicit`
+(`v2ExprInferImplicitBiEqSpec`), preserving exact `v2ExprBiEq eE rE`! -/
+theorem sfCanonΓL1_has_v2_expr_infer_implicit_biEq (ro : RoState)
     (hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup) :
-    (sfCanonΓL1 lkSfRtLiveMod ro).Has "lk_expr_infer_implicit" v2ExprInferImplicitSpec := by
+    (sfCanonΓL1 lkSfRtLiveMod ro).Has "lk_expr_infer_implicit" v2ExprInferImplicitBiEqSpec := by
   have hI : List.Sublist [lk_expr_infer_implicit_n, lk_expr_infer_implicit] lkInstantiate_fns :=
     ae_sub_filt (fun f => f.name == "lk_expr_infer_implicit_n" ||
       f.name == "lk_expr_infer_implicit") (by t_kernel_rfl)
@@ -1805,8 +1915,21 @@ theorem sfCanonΓL1_has_v2_expr_infer_implicit (ro : RoState)
   apply wp_call_of_spec; apply ae_has_expr_infer_implicit_n ro hnd
   dsimp only [vals, Arg.val]; exact hs
 
+/-- Direct `sfCanonΓL1` exact-RC discharge of `lk_expr_infer_implicit`
+(`v2ExprInferImplicitSpec`). -/
+theorem sfCanonΓL1_has_v2_expr_infer_implicit (ro : RoState)
+    (hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup) :
+    (sfCanonΓL1 lkSfRtLiveMod ro).Has "lk_expr_infer_implicit" v2ExprInferImplicitSpec := by
+  rintro ⟨rt, e, strict, ⟨⟩⟩ m Q X ⟨H, ext, R, eE, F, hInv, hFr, he, heR, hm, hQ⟩
+  exact sfCanonΓL1_has_v2_expr_infer_implicit_biEq ro hnd (rt, e, strict, ()) m Q X
+    ⟨H, ext, R, eE, F, hInv, hFr, he, heR, hm, fun r H' m' hle hInv' hr hm' =>
+      hQ r H' m' hle hInv' (fun hr0 => let ⟨rE, hrL, _⟩ := hr hr0; ⟨rE, hrL⟩) hm'⟩
+
 end
 
+#assert_std3 v2ExprBiEq
+#assert_std3 v2ExprInferImplicitBiEqSpec
+#assert_std3 sfCanonΓL1_has_v2_expr_infer_implicit_biEq
 #assert_std3 sfCanonΓL1_has_v2_expr_infer_implicit
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireInd2AlgExpr
