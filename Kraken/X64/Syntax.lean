@@ -349,7 +349,6 @@ inductive Operation (w : Width)
   ------------------------------------------------------------------------------
   -- Vector mask
   ------------------------------------------------------------------------------
-  -- `kmovb`, `kmovw`, `kmovd`, or `kmovq`: the operation width is the number of mask bits moved.
   | kmov (dst src : KOperand)
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
