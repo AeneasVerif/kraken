@@ -764,7 +764,7 @@ theorem load_all (s : MachineData) (addr : BitVec 64) (mw : MemWidth) (ret : mw.
     (s.load addr mw ret).All post ↔
       ∃ bs, Mem.loadBytes s.dmem addr mw.bytes = some bs ∧
         (ret (BitVec.ofNat mw.bits (Nat.ofBytes bs)) s).All post := by
-  simp only [MachineData.load]
+  simp only [MachineData.load_eq]
   rw [Kraken.Effects.All_require_read_access]
   split
   · rename_i i heq
@@ -785,7 +785,7 @@ theorem store_all (s : MachineData) (addr : BitVec 64) (mw : MemWidth) (v : mw.t
     (s.store addr v next).All post ↔
       (∃ bs, Mem.loadBytes s.dmem addr mw.bytes = some bs) ∧
         (next { s with dmem := Mem.storeInt s.dmem addr mw.bytes v.toInt }).All post := by
-  simp only [MachineData.store]
+  simp only [MachineData.store_eq]
   rw [Kraken.Effects.All_require_write_access]
   split
   · rename_i i heq

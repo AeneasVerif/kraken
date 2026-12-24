@@ -217,8 +217,8 @@ theorem kraken_ldr [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base : RegO
       (UInt64.ofNat (w : MemWidth).bytes) fun _ =>
         match Mem.loadInt s.dmem (kaddr s base er) (w : MemWidth).bytes with
         | some i => Kraken.Effects.done ⟨{ s with regs := s.regs.setRegOrZr dst (BitVec.ofInt _ i) }, p.upper⟩
-        | none => nonmem_load s.dmem (kaddr s base er) (w : MemWidth).bits fun v dmem =>
-            Kraken.Effects.done ⟨{ s with regs := s.regs.setRegOrZr dst v, dmem }, p.upper⟩)) ↔
+        | none => nonmem_load s.dmem (kaddr s base er) (w : MemWidth).bytes fun bs dmem =>
+            Kraken.Effects.done ⟨{ s with regs := s.regs.setRegOrZr dst (BitVec.ofBytes _ bs), dmem }, p.upper⟩)) ↔
       ∃ bs, Mem.loadBytes s.dmem (kaddr s base er) w.bytes = some bs ∧
         post ⟨{ s with regs := s.regs.setRegOrZr dst (BitVec.ofNat w.bits (Nat.ofBytes bs)) }, p.upper⟩ := by
     rw [Kraken.Effects.All_require_read_access]
@@ -240,7 +240,7 @@ theorem kraken_ldr [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base : RegO
   cases b with
   | SP =>
     simp only [KrakenASL.Kraken.run, Instr.interp, Operation.interp, AddrOrLit.interpLoad,
-      AddrExpr.interpLoad, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.load,
+      AddrExpr.interpLoad, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.load_eq,
       MachineData.setRegOrZr, StackFine, RegOrSp.base, exec_all, MemExtRegExpr.interp]
     rw [show (RegOrSp.SP : RegOrSp .W64) = RegOrSp.low .SP .W64 from rfl, getSP, sp_bne]
     by_cases ha : s.regs.SP.toBitVec.toNat % 16 = 0
@@ -250,7 +250,7 @@ theorem kraken_ldr [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base : RegO
       simp [ha, Kraken.Effects.All]
   | reg x =>
     simp only [KrakenASL.Kraken.run, Instr.interp, Operation.interp, AddrOrLit.interpLoad,
-      AddrExpr.interpLoad, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.load,
+      AddrExpr.interpLoad, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.load_eq,
       MachineData.setRegOrZr, StackFine, RegOrSp.base, exec_all, MemExtRegExpr.interp, reduceCtorEq,
       false_implies, true_and]
     rw [← body]; rfl
@@ -268,8 +268,8 @@ theorem kraken_str [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : RegO
         | some _ => Kraken.Effects.done ⟨{ s with
             dmem := Mem.storeInt s.dmem (kaddr s base er) (w : MemWidth).bytes (s.regs.getRegOrZr src).toInt },
             p.upper⟩
-        | none => nonmem_store s.dmem (kaddr s base er) (s.regs.getRegOrZr src) fun dmem' =>
-            Kraken.Effects.done ⟨{ s with dmem := dmem' }, p.upper⟩)) ↔
+        | none => nonmem_store s.dmem (kaddr s base er) ((s.regs.getRegOrZr src).toBytes (w : MemWidth).bytes)
+            fun dmem' => Kraken.Effects.done ⟨{ s with dmem := dmem' }, p.upper⟩)) ↔
       (∃ bs, Mem.loadBytes s.dmem (kaddr s base er) w.bytes = some bs) ∧
         post ⟨{ s with
           dmem := (Mem.storeInt s.dmem (kaddr s base er) w.bytes (s.regs.getRegOrZr src).toInt) },
@@ -288,7 +288,7 @@ theorem kraken_str [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : RegO
   cases b with
   | SP =>
     simp only [KrakenASL.Kraken.run, Instr.interp, Operation.interp,
-      AddrExpr.interpStore, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.store,
+      AddrExpr.interpStore, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.store_eq,
       StackFine, RegOrSp.base, exec_all, MemExtRegExpr.interp]
     rw [show (RegOrSp.SP : RegOrSp .W64) = RegOrSp.low .SP .W64 from rfl, getSP, sp_bne]
     by_cases ha : s.regs.SP.toBitVec.toNat % 16 = 0
@@ -298,7 +298,7 @@ theorem kraken_str [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : RegO
       simp [ha, Kraken.Effects.All]
   | reg x =>
     simp only [KrakenASL.Kraken.run, Instr.interp, Operation.interp,
-      AddrExpr.interpStore, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.store,
+      AddrExpr.interpStore, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.store_eq,
       StackFine, RegOrSp.base, exec_all, MemExtRegExpr.interp, reduceCtorEq, false_implies, true_and]
     rw [← body]; rfl
 

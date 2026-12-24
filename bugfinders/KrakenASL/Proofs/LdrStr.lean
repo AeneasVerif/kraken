@@ -322,7 +322,7 @@ theorem kraken_ldr [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base : RegO
   cases b with
   | SP =>
     simp only [KrakenASL.Kraken.run, Instr.interp, Operation.interp, AddrOrLit.interpLoad,
-      AddrExpr.interpLoad, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.load,
+      AddrExpr.interpLoad, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.load_eq,
       MachineData.setRegOrZr, StackFine, RegOrSp.base, exec_all, kaddr]
     rw [show (RegOrSp.SP : RegOrSp .W64) = RegOrSp.low .SP .W64 from rfl, getSP, sp_bne]
     by_cases ha : s.regs.SP.toBitVec.toNat % 16 = 0
@@ -346,7 +346,7 @@ theorem kraken_ldr [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base : RegO
       simp [ha, Kraken.Effects.All]
   | reg x =>
     simp only [KrakenASL.Kraken.run, Instr.interp, Operation.interp, AddrOrLit.interpLoad,
-      AddrExpr.interpLoad, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.load,
+      AddrExpr.interpLoad, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.load_eq,
       MachineData.setRegOrZr, StackFine, RegOrSp.base, exec_all, kaddr, reduceCtorEq,
       false_implies, true_and]
     rw [Kraken.Effects.All_require_read_access]
@@ -376,7 +376,7 @@ theorem kraken_str [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : RegO
   cases b with
   | SP =>
     simp only [KrakenASL.Kraken.run, Instr.interp, Operation.interp,
-      AddrExpr.interpStore, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.store,
+      AddrExpr.interpStore, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.store_eq,
       StackFine, RegOrSp.base, exec_all, kaddr]
     rw [show (RegOrSp.SP : RegOrSp .W64) = RegOrSp.low .SP .W64 from rfl, getSP, sp_bne]
     by_cases ha : s.regs.SP.toBitVec.toNat % 16 = 0
@@ -395,7 +395,7 @@ theorem kraken_str [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : RegO
       simp [ha, Kraken.Effects.All]
   | reg x =>
     simp only [KrakenASL.Kraken.run, Instr.interp, Operation.interp,
-      AddrExpr.interpStore, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.store,
+      AddrExpr.interpStore, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.store_eq,
       StackFine, RegOrSp.base, exec_all, kaddr, reduceCtorEq, false_implies, true_and]
     rw [Kraken.Effects.All_require_write_access]
     split

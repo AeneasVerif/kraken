@@ -124,7 +124,7 @@ theorem kraken_lit_load [Kraken.Labels] (mw : MemWidth) (l : Label) (s : Machine
     (Literal.interpLoad (w := mw) (.addr ⟨l⟩) s p ret).All post ↔
       ∃ bs, Mem.loadBytes s.dmem (Kraken.label! l).toBitVec mw.bytes = some bs ∧
         (ret (BitVec.ofNat mw.bits (Nat.ofBytes bs)) s).All post := by
-  simp only [Literal.interpLoad, MachineData.load, Adr.ofInt_toInt64]
+  simp only [Literal.interpLoad, MachineData.load_eq, Adr.ofInt_toInt64]
   rw [Kraken.Effects.All_require_read_access]
   split
   · rename_i i heq

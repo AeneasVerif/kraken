@@ -251,7 +251,7 @@ theorem kraken_rload [Kraken.Labels] (mw : MemWidth) (base : RegOrSp .W64) (er :
   have body : (s.load (LdrStrReg.kaddr s base er) mw ret).All post ↔
       ∃ bs, Mem.loadBytes s.dmem (LdrStrReg.kaddr s base er) mw.bytes = some bs ∧
         (ret (BitVec.ofNat mw.bits (Nat.ofBytes bs)) s).All post := by
-    simp only [MachineData.load]
+    simp only [MachineData.load_eq]
     rw [Kraken.Effects.All_require_read_access]
     split
     · rename_i i heq
@@ -291,7 +291,7 @@ theorem kraken_rstore [Kraken.Labels] (mw : MemWidth) (base : RegOrSp .W64) (er 
   have body : (s.store (LdrStrReg.kaddr s base er) v next).All post ↔
       (∃ bs, Mem.loadBytes s.dmem (LdrStrReg.kaddr s base er) mw.bytes = some bs) ∧
         (next { s with dmem := Mem.storeInt s.dmem (LdrStrReg.kaddr s base er) mw.bytes v.toInt }).All post := by
-    simp only [MachineData.store]
+    simp only [MachineData.store_eq]
     rw [Kraken.Effects.All_require_write_access]
     split
     · rename_i i heq

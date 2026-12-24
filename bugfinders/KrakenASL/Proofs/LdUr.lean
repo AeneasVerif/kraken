@@ -187,7 +187,7 @@ theorem kraken_uload [Kraken.Labels] (mw : MemWidth) (base : RegOrSp .W64) (c : 
   cases b with
   | SP =>
     simp only [UnscaledAddrExpr.interpLoad, UnscaledAddrExpr.checkSPAlignment, UnscaledAddrExpr.eval,
-      MachineData.load, StackFine, RegOrSp.base, kaddr]
+      MachineData.load_eq, StackFine, RegOrSp.base, kaddr]
     rw [show (RegOrSp.SP : RegOrSp .W64) = RegOrSp.low .SP .W64 from rfl, getSP, sp_bne]
     by_cases ha : s.regs.SP.toBitVec.toNat % 16 = 0
     · simp only [ha, decide_true, Bool.not_true, Bool.false_eq_true, ite_false, true_implies, true_and]
@@ -209,7 +209,7 @@ theorem kraken_uload [Kraken.Labels] (mw : MemWidth) (base : RegOrSp .W64) (c : 
       simp [ha, Kraken.Effects.All]
   | reg x =>
     simp only [UnscaledAddrExpr.interpLoad, UnscaledAddrExpr.checkSPAlignment, UnscaledAddrExpr.eval,
-      MachineData.load, StackFine, RegOrSp.base, kaddr, reduceCtorEq, false_implies, true_and]
+      MachineData.load_eq, StackFine, RegOrSp.base, kaddr, reduceCtorEq, false_implies, true_and]
     rw [Kraken.Effects.All_require_read_access]
     split
     · rename_i i heq
@@ -235,7 +235,7 @@ theorem kraken_ustore [Kraken.Labels] (mw : MemWidth) (base : RegOrSp .W64) (c :
   cases b with
   | SP =>
     simp only [UnscaledAddrExpr.interpStore, UnscaledAddrExpr.checkSPAlignment, UnscaledAddrExpr.eval,
-      MachineData.store, StackFine, RegOrSp.base, kaddr]
+      MachineData.store_eq, StackFine, RegOrSp.base, kaddr]
     rw [show (RegOrSp.SP : RegOrSp .W64) = RegOrSp.low .SP .W64 from rfl, getSP, sp_bne]
     by_cases ha : s.regs.SP.toBitVec.toNat % 16 = 0
     · simp only [ha, decide_true, Bool.not_true, Bool.false_eq_true, ite_false, true_implies, true_and]
@@ -252,7 +252,7 @@ theorem kraken_ustore [Kraken.Labels] (mw : MemWidth) (base : RegOrSp .W64) (c :
       simp [ha, Kraken.Effects.All]
   | reg x =>
     simp only [UnscaledAddrExpr.interpStore, UnscaledAddrExpr.checkSPAlignment, UnscaledAddrExpr.eval,
-      MachineData.store, StackFine, RegOrSp.base, kaddr, reduceCtorEq, false_implies, true_and]
+      MachineData.store_eq, StackFine, RegOrSp.base, kaddr, reduceCtorEq, false_implies, true_and]
     rw [Kraken.Effects.All_require_write_access]
     split
     · rename_i i heq

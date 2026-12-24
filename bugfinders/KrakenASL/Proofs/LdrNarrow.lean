@@ -310,7 +310,7 @@ theorem kraken_aload [Kraken.Labels] (mw : MemWidth) (base : RegOrSp .W64) (c : 
   | SP =>
     cases ix with
     | none =>
-      simp only [AddrExpr.interpLoad, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.load,
+      simp only [AddrExpr.interpLoad, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.load_eq,
         StackFine, RegOrSp.base, kA, kS, knew, BitVec.signed]
       rw [show (RegOrSp.SP : RegOrSp .W64) = RegOrSp.low .SP .W64 from rfl, getSP, sp_bne]
       by_cases ha : s.regs.SP.toBitVec.toNat % 16 = 0
@@ -333,7 +333,7 @@ theorem kraken_aload [Kraken.Labels] (mw : MemWidth) (base : RegOrSp .W64) (c : 
         simp [ha, Kraken.Effects.All]
     | some ix =>
       cases ix <;>
-      · simp only [AddrExpr.interpLoad, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.load,
+      · simp only [AddrExpr.interpLoad, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.load_eq,
           StackFine, RegOrSp.base, kA, kS, knew, BitVec.signed, BitVec.ofInt_toInt]
         rw [show (RegOrSp.SP : RegOrSp .W64) = RegOrSp.low .SP .W64 from rfl, getSP, sp_bne]
         by_cases ha : s.regs.SP.toBitVec.toNat % 16 = 0
@@ -357,7 +357,7 @@ theorem kraken_aload [Kraken.Labels] (mw : MemWidth) (base : RegOrSp .W64) (c : 
   | reg x =>
     cases ix with
     | none =>
-      simp only [AddrExpr.interpLoad, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.load,
+      simp only [AddrExpr.interpLoad, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.load_eq,
         StackFine, RegOrSp.base, kA, kS, knew, BitVec.signed, reduceCtorEq,
         false_implies, true_and]
       rw [Kraken.Effects.All_require_read_access]
@@ -376,7 +376,7 @@ theorem kraken_aload [Kraken.Labels] (mw : MemWidth) (base : RegOrSp .W64) (c : 
         intro bs hbs; simp [hbs] at heq
     | some ix =>
       cases ix <;>
-      · simp only [AddrExpr.interpLoad, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.load,
+      · simp only [AddrExpr.interpLoad, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.load_eq,
           StackFine, RegOrSp.base, kA, kS, knew, BitVec.signed, BitVec.ofInt_toInt, reduceCtorEq,
           false_implies, true_and]
         rw [Kraken.Effects.All_require_read_access]
@@ -406,7 +406,7 @@ theorem kraken_astore [Kraken.Labels] (mw : MemWidth) (base : RegOrSp .W64) (c :
   | SP =>
     cases ix with
     | none =>
-      simp only [AddrExpr.interpStore, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.store,
+      simp only [AddrExpr.interpStore, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.store_eq,
         StackFine, RegOrSp.base, kA, kS, knew, BitVec.signed]
       rw [show (RegOrSp.SP : RegOrSp .W64) = RegOrSp.low .SP .W64 from rfl, getSP, sp_bne]
       by_cases ha : s.regs.SP.toBitVec.toNat % 16 = 0
@@ -424,7 +424,7 @@ theorem kraken_astore [Kraken.Labels] (mw : MemWidth) (base : RegOrSp .W64) (c :
         simp [ha, Kraken.Effects.All]
     | some ix =>
       cases ix <;>
-      · simp only [AddrExpr.interpStore, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.store,
+      · simp only [AddrExpr.interpStore, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.store_eq,
           StackFine, RegOrSp.base, kA, kS, knew, BitVec.signed, BitVec.ofInt_toInt]
         rw [show (RegOrSp.SP : RegOrSp .W64) = RegOrSp.low .SP .W64 from rfl, getSP, sp_bne]
         by_cases ha : s.regs.SP.toBitVec.toNat % 16 = 0
@@ -443,7 +443,7 @@ theorem kraken_astore [Kraken.Labels] (mw : MemWidth) (base : RegOrSp .W64) (c :
   | reg x =>
     cases ix with
     | none =>
-      simp only [AddrExpr.interpStore, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.store,
+      simp only [AddrExpr.interpStore, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.store_eq,
         StackFine, RegOrSp.base, kA, kS, knew, BitVec.signed, reduceCtorEq,
         false_implies, true_and]
       rw [Kraken.Effects.All_require_write_access]
@@ -457,7 +457,7 @@ theorem kraken_astore [Kraken.Labels] (mw : MemWidth) (base : RegOrSp .W64) (c :
         simp [heq, Kraken.Effects.All]
     | some ix =>
       cases ix <;>
-      · simp only [AddrExpr.interpStore, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.store,
+      · simp only [AddrExpr.interpStore, AddrExpr.checkSPAlignment, AddrExpr.eval, MachineData.store_eq,
           StackFine, RegOrSp.base, kA, kS, knew, BitVec.signed, BitVec.ofInt_toInt, reduceCtorEq,
           false_implies, true_and]
         rw [Kraken.Effects.All_require_write_access]

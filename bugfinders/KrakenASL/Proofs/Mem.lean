@@ -5,6 +5,7 @@ public import KrakenASL.Proofs.Eval
 public import KrakenASL.Proofs.BranchEval
 public import KrakenASL.Proofs.MemBytes
 public import KrakenASL.Proofs.NoRetired
+public import KrakenASL.Proofs.KrakenMem
 
 /-! # The spec's memory access, against Kraken's memory
 
