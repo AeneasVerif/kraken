@@ -470,8 +470,8 @@ theorem interp_un_m [Labels] (U : Unary) (aw : Width) {w : Width} (m : AddrExpr)
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes = some i ∧
       Pick.all false (fun _ => post (unMemK U w (memAddrA aw st.regs.get64 p.upper.toBitVec m d)
         (BitVec.ofInt w.bits i) st p.upper)) := by
-  simp only [Kraken.run, Instr.interp, Unary.interp, RegOrMem.interp, MachineData.load, MachineData.set,
-    MachineData.store, Kraken.Effects.All]
+  simp only [Kraken.run, Instr.interp, Unary.interp, RegOrMem.interp, MachineData.load_eq, MachineData.set,
+    MachineData.store_eq, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr]
   rw [Kraken.Effects.All_require_read_access]
   cases h : Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes with

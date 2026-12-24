@@ -148,7 +148,7 @@ theorem interp_cmov_rm [Labels] (cc : CondCode) (aw w : Width) (d : Reg64) (m : 
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       Pick.all false fun _ => post ⟨st.setReg (.low d w)
         (if cc.interp st.status then BitVec.ofInt w.bits i else st.regs.get (.low d w)), p.upper⟩ := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load, Kraken.Effects.All]
+  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load_eq, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr]
   rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes with

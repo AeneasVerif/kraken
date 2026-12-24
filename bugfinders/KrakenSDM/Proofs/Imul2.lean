@@ -170,7 +170,7 @@ theorem interp_imul_rm [Labels] (aw : Width) (w : Width) (d : Reg64) (m : AddrEx
     (Kraken.run (.regular aw w (.imul none (.reg (.low d w)) (.regOrMem (.mem m)))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       ∀ f : Flags4, post (imul2K w d (st.regs.get (.low d w)) (BitVec.ofInt w.bits i) st p.upper f) := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, Operand.interp, MachineData.load,
+  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, Operand.interp, MachineData.load_eq,
     MachineData.set, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr]
   rw [Kraken.Effects.All_require_read_access]
@@ -452,7 +452,7 @@ theorem interp_imul_rmi [Labels] (aw : Width) (w : Width) (d : Reg64) (m : AddrE
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       ∀ f : Flags4, post (imul2K w d (BitVec.ofInt w.bits i) (v.toBitVec.setWidth w.bits) st p.upper f) := by
   rw [← hv]
-  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, Operand.interp, MachineData.load,
+  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, Operand.interp, MachineData.load_eq,
     Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr]
   rw [Kraken.Effects.All_require_read_access]

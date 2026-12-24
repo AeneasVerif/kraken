@@ -12,7 +12,9 @@ Optional: Kraken builds without it.
 > listed in `GAPS.md`, with the upstream issues they led to.
 >
 > What that means for trusting it: Lean's kernel checks every proof, and `lake comparator` checks
-> the headline against `bugfinders/KrakenSDMChallenge.lean` (below), so the proofs need no review.
+> the headline against `bugfinders/KrakenSDMChallenge.lean` (below), so the proofs need no review
+> (what a reviewer of a KrakenSDM diff should read instead: `CONTRIBUTING.md`, "Reviewing a pull
+> request that touches KrakenSDM").
 > What they prove is only as good as the parts that are trusted and machine-written: the statement
 > (`Statement.lean`), the encoder (`Encode.lean`, `Encodable.lean`), the environment and the
 > translator (`TRUST.md`), and the scope (`Instr.inScope`; the theorem says nothing outside it). A
@@ -143,8 +145,13 @@ python3 bugfinders/KrakenSDM/translate/generate.py --check                 # gen
 ```
 
 CI runs all of these, with these seeds, after the build (`.github/workflows/kraken_sdm.yml`):
-nightly on main and on demand, and on pull requests that change KrakenSDM. A failing nightly run
-opens or updates one issue labelled `kraken-sdm-nightly`, and the next passing run closes it. CI
+nightly on main and on demand, and on pull requests that change KrakenSDM. The nightly and
+on-demand runs also run the four randomized tests with a seed derived from the date (UTC,
+`YYYYMMDD`, printed in the log), so that over time they draw instructions seed 1 never does; to
+rerun one, put that seed in place of 1 above. A failing nightly run opens or updates one issue
+labelled `kraken-sdm-nightly`, and the next passing run closes it, unless only the date's seed
+failed: then the issue is also labelled `kraken-sdm-seed`, and a person closes it after rerunning
+that seed (a later day's seed passing does not show the failure is gone). CI
 also runs `python3 bugfinders/KrakenSDM/tool/check-limits.py`, which checks that no hand-written
 file or `lakefile.toml` raises Lean's resource limits (`maxHeartbeats`, `maxRecDepth`,
 `synthInstance.maxHeartbeats`), and that no proof unfolds the large matches (`FormName.run`,

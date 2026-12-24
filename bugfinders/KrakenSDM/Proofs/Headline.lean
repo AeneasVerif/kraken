@@ -233,6 +233,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       case inc d | dec d | neg d | not d => exact scope_of h
       case mov _ _ => exact scope_of h
       case movsx _ _ _ | movzx _ _ _ => exact scope_of h
+      case movbe => exact scope_of h
       case lea _ _ => exact scope_of h
       case cmovcc _ _ src => exact scope_of h
       case setcc _ dst => exact scope_of h
@@ -254,6 +255,9 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       case tzcnt _ src | lzcnt _ src | popcnt _ src | bsr _ src | bsf _ src => exact scope_of h
       case bt | bts | btr | btc => exact scope_of h
       case rorx | shlx | shrx | sarx => exact scope_of h
+      case andn | pdep | pext => exact scope_of h
+      case bextr | bzhi => exact scope_of h
+      case blsi | blsmsk | blsr => exact scope_of h
       case jrcxz => rfl
       case loop => rfl
       all_goals exact absurd h Bool.false_ne_true
@@ -285,12 +289,16 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
     case adcx | adox | mulx => exact width_of h
     case shlx | shrx | sarx => exact width_of h
     case rorx => exact width₃_of h
+    case andn | pdep | pext => exact width_of h
+    case bextr | bzhi => exact width_of h
+    case blsi | blsmsk | blsr => exact width_of h
     case cmovcc | lea => exact width₃_of h
     case shld | shrd => exact width₄_of h
     case imul dst src1 src2 => exact imulShape_of w dst src1 src2 val (by rwa [isEncodable_imul] at h)
     case jmp t | call t =>
       rcases t with c | r | m
       all_goals first | rfl | exact scope_of h
+    case movbe => exact scope_of h
     case movsx w' dst src | movzx w' dst src =>
       rcases dst with d | m
       · show (w != .W8 && src.inScope) = true
@@ -299,6 +307,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
         all_goals exact movx_of rfl h
       · exact (not_encodable rfl h).elim
     case jcc | jrcxz | loop | ret | cld | std | nop | movs | stos | shl | shr | sar | rol | ror | rcl | rcr => rfl
+    case cbw | cwd => exact scope_of h
     case tzcnt | lzcnt | popcnt | bsr | bsf => exact width₃_of h
     case bt dst src | bts dst src | btr dst src | btc dst src =>
       rcases src with (s | m) | c
@@ -324,7 +333,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       case addps | subps | sha256msg1 | sha256msg2 | sha256rnds2 => exact scope_of h
       case vpternlog n _ _ _ _ =>
         cases n
-        case W32 => exact scope_of h
+        case W32 | W64 => exact scope_of h
         all_goals exact absurd h Bool.false_ne_true
       case vpshufb | vshufps => exact scope_of h
       case padd | pand | pandn | por | pxor => exact scope_of h
@@ -372,7 +381,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       case vmovups dst src | vmovdqu32 dst src | vmovdqa32 dst src => cases w <;> exact evexMov_of _ dst src val h
       case vpternlog n dst a b c =>
         cases n
-        case W32 => cases w <;> exact tern_of _ dst a b c val h
+        case W32 | W64 => cases w <;> exact tern_of _ dst a b c val h
         all_goals exact absurd h Bool.false_ne_true
       case vpror n dst src c =>
         cases n <;> try exact absurd h Bool.false_ne_true

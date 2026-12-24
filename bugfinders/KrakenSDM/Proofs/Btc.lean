@@ -350,7 +350,7 @@ theorem interp_bt_mi [Labels] (op : BtOp) (aw w : Width) (m : AddrExpr) (c : Con
         ((v.toBitVec.setWidth w.bits).toNat % w.bits) st p.upper f) := by
   cases op <;>
   simp only [Kraken.run, Instr.interp, BtOp.op, Operation.interp, MachineData.bitTest, Operand.interp,
-    MachineData.load, MachineData.store, Kraken.Effects.All, hv,
+    MachineData.load_eq, MachineData.store_eq, Kraken.Effects.All, hv,
     BitVec.truncate_eq_setWidth] <;>
   simp only [interp_addrA hd, zeroExtend_memAddr] <;>
   rw [Kraken.Effects.All_require_read_access] <;>
@@ -382,7 +382,7 @@ theorem interp_bt_mr [Labels] (op : BtOp) (aw w : Width) (m : AddrExpr) (r : Reg
     apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [BitVec.getLsbD_setWidth, hi]; omega
   cases op <;>
   simp only [Kraken.run, Instr.interp, BtOp.op, Operation.interp, MachineData.bitTest, Operand.interp,
-    RegOrMem.interp, MachineData.load, MachineData.store, Kraken.Effects.All] <;>
+    RegOrMem.interp, MachineData.load_eq, MachineData.store_eq, Kraken.Effects.All] <;>
   simp only [interp_addrA hd, memAddrA, wordIdx_eq, bitIdx_eq, ha] <;>
   rw [Kraken.Effects.All_require_read_access] <;>
   cases h : Mem.loadInt st.dmem ((((memAddr st.regs.get64 p.upper.toBitVec m dp).setWidth aw.bits) +

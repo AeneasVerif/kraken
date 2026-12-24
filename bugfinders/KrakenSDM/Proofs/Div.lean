@@ -829,7 +829,7 @@ theorem interp_div_m [Labels] (aw w : Width) (m : AddrExpr) (st : MachineData) (
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       kOkU w (BitVec.ofInt w.bits i) st ∧ ∀ f, post (divKU w (kDvdU w st / (BitVec.ofInt w.bits i).toNat)
         (kDvdU w st % (BitVec.ofInt w.bits i).toNat) st p.upper f) := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load, Kraken.Effects.All]
+  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load_eq, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr]
   rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes with
@@ -851,7 +851,7 @@ theorem interp_idiv_m [Labels] (aw w : Width) (m : AddrExpr) (st : MachineData) 
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       kOkS w (BitVec.ofInt w.bits i) st ∧ ∀ f, post (divK w ((kDvdS w st).tdiv (BitVec.ofInt w.bits i).toInt)
         ((kDvdS w st).tmod (BitVec.ofInt w.bits i).toInt) st p.upper f) := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load, Kraken.Effects.All]
+  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load_eq, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr]
   rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes with

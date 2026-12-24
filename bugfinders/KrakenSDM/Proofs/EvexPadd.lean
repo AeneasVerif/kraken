@@ -507,7 +507,7 @@ theorem interp_vpaddN_mem [Labels] (n : Width) (ad : Width) {aw : AvxWidth} (d a
         post ⟨st.setAvxReg d (BitVec.lanesBinOp n.bits (· + ·) (st.zmms.get a) (BitVec.ofInt aw.bits i)), p.upper⟩ := by
   simp only [lanesBinOp_add_eq]
   simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, Kraken.Effects.All]
-  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, Bool.false_and,
+  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx_eq, Bool.false_and,
     Bool.false_eq_true, ite_false]
   rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA ad st.regs.get64 p.upper.toBitVec m dp) aw.bytes with

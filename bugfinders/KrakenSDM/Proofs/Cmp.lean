@@ -340,7 +340,7 @@ theorem interp_cmp_mr [Labels] (C : Cmpish) (aw : Width) (w : Width) (m : AddrEx
     (Kraken.run (.regular aw w (C.kop (.mem m) (.regOrMem (.reg r)))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes = some i ∧
       Pick.all C.A.afU (fun a => post (cmpK C w (BitVec.ofInt w.bits i) (st.regs.get r) st p.upper a)) := by
-  simp only [Kraken.run, Instr.interp, Cmpish.interp, readPair, Operand.interp, RegOrMem.interp, MachineData.load,
+  simp only [Kraken.run, Instr.interp, Cmpish.interp, readPair, Operand.interp, RegOrMem.interp, MachineData.load_eq,
     Kraken.Effects.All, ite_true]
   simp only [interp_addrA hd, zeroExtend_memAddr]
   rw [Kraken.Effects.All_require_read_access]
@@ -354,7 +354,7 @@ theorem interp_cmp_rm [Labels] (C : Cmpish) (aw : Width) (w : Width) (r : Reg w)
     (Kraken.run (.regular aw w (C.kop (.reg r) (.regOrMem (.mem m)))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes = some i ∧
       Pick.all C.A.afU (fun a => post (cmpK C w (st.regs.get r) (BitVec.ofInt w.bits i) st p.upper a)) := by
-  simp only [Kraken.run, Instr.interp, Cmpish.interp, readPair, Operand.interp, RegOrMem.interp, MachineData.load,
+  simp only [Kraken.run, Instr.interp, Cmpish.interp, readPair, Operand.interp, RegOrMem.interp, MachineData.load_eq,
     Kraken.Effects.All, ite_true]
   simp only [interp_addrA hd, zeroExtend_memAddr]
   rw [Kraken.Effects.All_require_read_access]
@@ -1264,7 +1264,7 @@ theorem interp_cmp_mi [Labels] (C : Cmpish) (aw : Width) (w : Width) (m : AddrEx
     (Kraken.run (.regular aw w (C.kop (.mem m) (.imm c))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes = some i ∧
       Pick.all C.A.afU (fun a => post (cmpK C w (BitVec.ofInt w.bits i) (v.toBitVec.setWidth w.bits) st p.upper a)) := by
-  simp only [Kraken.run, Instr.interp, Cmpish.interp, readPair, Operand.interp, RegOrMem.interp, MachineData.load,
+  simp only [Kraken.run, Instr.interp, Cmpish.interp, readPair, Operand.interp, RegOrMem.interp, MachineData.load_eq,
     Kraken.Effects.All, ite_true]
   simp only [interp_addrA hd, zeroExtend_memAddr]
   rw [Kraken.Effects.All_require_read_access]

@@ -335,6 +335,11 @@ def movxMem? {w w'} : RegOrMem w → RegOrMem w' → Option AddrExpr
   | .reg _, s => s.mem?
   | .mem _, _ => none
 
+/-- The memory operand of `movbe dst, src` (`movbeRows`), if exactly one operand is one. -/
+def movbeMem? {w} : RegOrMem w → RegOrMem w → Option AddrExpr
+  | .reg _, .mem m | .mem m, .reg _ => some m
+  | _, _ => none
+
 /-- The memory operands in scope at a 32-bit address size (`67`): those naming a register, a base
 register (with or without an index) or an index alone, as the assembler's `addr32` spellings
 `(%eax)` and `(,%eax,4)` do. A `rip`-relative operand (`%eip`) and an absolute address are left
@@ -768,6 +773,52 @@ at 32 and 64 bits (`VEX.W`): `d` in `ModRM.reg`, `src` in `ModRM.r/m`, the count
 `VEX.vvvv`. -/
 def shiftxRows (op : ShiftX) (w : Width) (d : Reg w) (src : RegOrMem w) (cnt : Reg w) : List Row :=
   if w == .W32 || w == .W64 then [vexRow (shiftxForm op (w == .W64) (isMem src)) (regNum cnt).1 [.ofReg d, .ofRm src]]
+  else []
+
+/-- The BMI1 and BMI2 operations with a register in `ModRM.reg`, one in `VEX.vvvv` and a register
+or memory operand in `ModRM.r/m`: `andn`, `bextr`, `bzhi`, `pdep`, `pext`. -/
+inductive Bmi3 where
+  | andn | bextr | bzhi | pdep | pext
+  deriving DecidableEq, Repr
+
+/-- The form of `op` at 64 bits (`q`) or 32, from memory (`m`) or not. -/
+def bmi3Form : Bmi3 → (q m : Bool) → FormName
+  | .andn, false, false => .ANDN_GPR32d_GPR32d_GPR32d_1 | .andn, false, true => .ANDN_GPR32d_GPR32d_MEMd_1
+  | .andn, true, false => .ANDN_GPR64q_GPR64q_GPR64q | .andn, true, true => .ANDN_GPR64q_GPR64q_MEMq
+  | .bextr, false, false => .BEXTR_GPR32d_GPR32d_GPR32d_1 | .bextr, false, true => .BEXTR_GPR32d_MEMd_GPR32d_1
+  | .bextr, true, false => .BEXTR_GPR64q_GPR64q_GPR64q | .bextr, true, true => .BEXTR_GPR64q_MEMq_GPR64q
+  | .bzhi, false, false => .BZHI_GPR32d_GPR32d_GPR32d_1 | .bzhi, false, true => .BZHI_GPR32d_MEMd_GPR32d_1
+  | .bzhi, true, false => .BZHI_GPR64q_GPR64q_GPR64q | .bzhi, true, true => .BZHI_GPR64q_MEMq_GPR64q
+  | .pdep, false, false => .PDEP_GPR32d_GPR32d_GPR32d_1 | .pdep, false, true => .PDEP_GPR32d_GPR32d_MEMd_1
+  | .pdep, true, false => .PDEP_GPR64q_GPR64q_GPR64q | .pdep, true, true => .PDEP_GPR64q_GPR64q_MEMq
+  | .pext, false, false => .PEXT_GPR32d_GPR32d_GPR32d_1 | .pext, false, true => .PEXT_GPR32d_GPR32d_MEMd_1
+  | .pext, true, false => .PEXT_GPR64q_GPR64q_GPR64q | .pext, true, true => .PEXT_GPR64q_GPR64q_MEMq
+
+/-- The row for `andn d, v, src` (`VEX.LZ.0F38.W0/W1 F2 /r`), `bextr d, src, v` (`F7`), `bzhi d, src, v`
+(`F5`), `pdep d, v, src` (`VEX.LZ.F2.0F38 F5 /r`) and `pext d, v, src` (`F3`), at 32 and 64 bits
+(`VEX.W`): `d` in `ModRM.reg`, `src` in `ModRM.r/m`, `v` in `VEX.vvvv`. -/
+def bmi3Rows (op : Bmi3) (w : Width) (d : Reg w) (src : RegOrMem w) (v : Reg w) : List Row :=
+  if w == .W32 || w == .W64 then [vexRow (bmi3Form op (w == .W64) (isMem src)) (regNum v).1 [.ofReg d, .ofRm src]]
+  else []
+
+/-- The BMI1 operations on the lowest set bit: `blsi`, `blsmsk`, `blsr`. -/
+inductive Bls where
+  | blsi | blsmsk | blsr
+  deriving DecidableEq, Repr
+
+/-- The form of `op` at 64 bits (`q`) or 32, from memory (`m`) or not. -/
+def blsForm : Bls → (q m : Bool) → FormName
+  | .blsi, false, false => .BLSI_GPR32d_GPR32d_1 | .blsi, false, true => .BLSI_GPR32d_MEMd_1
+  | .blsi, true, false => .BLSI_GPR64q_GPR64q | .blsi, true, true => .BLSI_GPR64q_MEMq
+  | .blsmsk, false, false => .BLSMSK_GPR32d_GPR32d_1 | .blsmsk, false, true => .BLSMSK_GPR32d_MEMd_1
+  | .blsmsk, true, false => .BLSMSK_GPR64q_GPR64q | .blsmsk, true, true => .BLSMSK_GPR64q_MEMq
+  | .blsr, false, false => .BLSR_GPR32d_GPR32d_1 | .blsr, false, true => .BLSR_GPR32d_MEMd_1
+  | .blsr, true, false => .BLSR_GPR64q_GPR64q | .blsr, true, true => .BLSR_GPR64q_MEMq
+
+/-- The row for `blsi d, src` (`VEX.LZ.0F38.W0/W1 F3 /3`), `blsmsk` (`/2`) and `blsr` (`/1`), at 32
+and 64 bits (`VEX.W`): `d` in `VEX.vvvv`, `src` in `ModRM.r/m`, the `/digit` in `ModRM.reg`. -/
+def blsRows (op : Bls) (w : Width) (d : Reg w) (src : RegOrMem w) : List Row :=
+  if w == .W32 || w == .W64 then [vexRow (blsForm op (w == .W64) (isMem src)) (regNum d).1 [.ofRm src]]
   else []
 
 /-- The `RORX` form at 64 bits (`q`) or 32, from memory (`m`) or not. -/
@@ -1254,24 +1305,43 @@ def rorxRows (val : Val) (w : Width) (d : Reg w) (src : RegOrMem w) (c : ConstEx
     | none => []
   else []
 
-/-- The rows of AVX-512 `vpternlogd dst, src2, src3, imm8` (`EVEX.128/256/512.66.0F3A.W0 25 /r ib`):
-`dst` (also the first source) in `ModRM.reg`, `src2` in `EVEX.vvvv`, `src3` in `ModRM.r/m`. -/
-def vpternlogdRows (val : Val) : (aw : AvxWidth) → AvxDst aw → AvxRegOrMem aw → AvxRegOrMem aw → ConstExpr → List Row
+/-- The register form of AVX-512 `vpternlogq` (`EVEX.128/256/512.66.0F3A.W1 25 /r ib`) at quadword
+lanes, otherwise of `vpternlogd` (`EVEX.W0`), at vector length `aw`. -/
+def ternFormRR : Width → AvxWidth → FormName
+  | .W64 => byWidth .VPTERNLOGQ_XMMu64_MASKmskw_XMMu64_XMMu64_IMM8_AVX512_MASK
+      .VPTERNLOGQ_YMMu64_MASKmskw_YMMu64_YMMu64_IMM8_AVX512_MASK .VPTERNLOGQ_ZMMu64_MASKmskw_ZMMu64_ZMMu64_IMM8_AVX512_MASK
+  | _ => byWidth .VPTERNLOGD_XMMu32_MASKmskw_XMMu32_XMMu32_IMM8_AVX512_MASK
+      .VPTERNLOGD_YMMu32_MASKmskw_YMMu32_YMMu32_IMM8_AVX512_MASK .VPTERNLOGD_ZMMu32_MASKmskw_ZMMu32_ZMMu32_IMM8_AVX512_MASK
+
+/-- The memory form of AVX-512 `vpternlogq` at quadword lanes, otherwise of `vpternlogd`, at vector
+length `aw`. -/
+def ternFormM : Width → AvxWidth → FormName
+  | .W64 => byWidth .VPTERNLOGQ_XMMu64_MASKmskw_XMMu64_MEMu64_IMM8_AVX512_MASK
+      .VPTERNLOGQ_YMMu64_MASKmskw_YMMu64_MEMu64_IMM8_AVX512_MASK .VPTERNLOGQ_ZMMu64_MASKmskw_ZMMu64_MEMu64_IMM8_AVX512_MASK
+  | _ => byWidth .VPTERNLOGD_XMMu32_MASKmskw_XMMu32_MEMu32_IMM8_AVX512_MASK
+      .VPTERNLOGD_YMMu32_MASKmskw_YMMu32_MEMu32_IMM8_AVX512_MASK .VPTERNLOGD_ZMMu32_MASKmskw_ZMMu32_MEMu32_IMM8_AVX512_MASK
+
+/-- The rows of AVX-512 `vpternlogd dst, src2, src3, imm8` (`EVEX.128/256/512.66.0F3A.W0 25 /r ib`)
+at doubleword lanes, or `vpternlogq` (`EVEX.W1`) at quadword lanes (`n`): `dst` (also the first
+source) in `ModRM.reg`, `src2` in `EVEX.vvvv`, `src3` in `ModRM.r/m`. -/
+def vpternlogRows (val : Val) (n : Width) : (aw : AvxWidth) → AvxDst aw → AvxRegOrMem aw → AvxRegOrMem aw → ConstExpr → List Row
   | aw, .avx d, .avx a, .avx b, c =>
     match imm8Place val c with
-    | some i => [evexRow (byWidth .VPTERNLOGD_XMMu32_MASKmskw_XMMu32_XMMu32_IMM8_AVX512_MASK
-        .VPTERNLOGD_YMMu32_MASKmskw_YMMu32_YMMu32_IMM8_AVX512_MASK
-        .VPTERNLOGD_ZMMu32_MASKmskw_ZMMu32_ZMMu32_IMM8_AVX512_MASK aw) a.base.num
-        [.reg d.base.num false false, .rmReg b.base.num false false, i]]
+    | some i => [evexRow (ternFormRR n aw) a.base.num [.reg d.base.num false false, .rmReg b.base.num false false, i]]
     | none => []
   | aw, .avx d, .avx a, .mem m, c =>
-    let form := byWidth .VPTERNLOGD_XMMu32_MASKmskw_XMMu32_MEMu32_IMM8_AVX512_MASK
-      .VPTERNLOGD_YMMu32_MASKmskw_YMMu32_MEMu32_IMM8_AVX512_MASK
-      .VPTERNLOGD_ZMMu32_MASKmskw_ZMMu32_MEMu32_IMM8_AVX512_MASK aw
     match imm8Place val c with
-    | some i => [evexRow form a.base.num [.reg d.base.num false false, .evexMem form m, i]]
+    | some i => [evexRow (ternFormM n aw) a.base.num [.reg d.base.num false false, .evexMem (ternFormM n aw) m, i]]
     | none => []
   | _, _, _, _, _ => []
+
+/-- The rows of `vpternlog n`: `vpternlogd`'s and `vpternlogq`'s (`vpternlogRows`) at doubleword and
+quadword lanes; byte and word lanes have no encoding. -/
+def ternRows (val : Val) (n : Width) (aw : AvxWidth) (dst : AvxDst aw) (a b : AvxRegOrMem aw) (c : ConstExpr) :
+    List Row :=
+  match n with
+  | .W32 | .W64 => vpternlogRows val n aw dst a b c
+  | _ => []
 
 /-- The rows of AVX-512 `vprord dst, src, imm8` (`EVEX.128/256/512.66.0F.W0 72 /0 ib`): `dst` in
 `EVEX.vvvv`, `src` in `ModRM.r/m`. -/
@@ -1599,6 +1669,16 @@ def movxRows (sx : Bool) (w w' : Width) (dst : Dst w) (src : RegOrMem w') : List
       | _, _, _, _ => none
     form.toList.map fun f => row w f [.ofReg d, .ofRm src]
 
+/-- The rows for `movbe dst, src`: `0F 38 F0 /r` from memory into a register and `0F 38 F1 /r` from a
+register into memory, at 16 bits or more. Two registers or two memory operands have no encoding.
+The forms are `NFx`: an `F2` would make them `crc32`, and no row has one. -/
+def movbeRows (w : Width) (dst : Dst w) (src : RegOrMem w) : List Row :=
+  if w == .W8 then [] else
+    match dst, src with
+    | .reg d, .mem _ => [row w .MOVBE_GPRv_MEMv [.ofReg d, .ofRm src]]
+    | .mem _, .reg s => [row w .MOVBE_MEMv_GPRv [.ofReg s, .ofRm dst]]
+    | _, _ => []
+
 /-- The row for `lea dst, m`: `8D /r`, at 16 bits or more. -/
 def leaRows (w : Width) (dst : Reg w) (m : AddrExpr) : List Row :=
   if w == .W8 then [] else [row w .LEA_GPRv_AGEN [.ofReg dst, .rmMem m]]
@@ -1615,6 +1695,19 @@ def setRows (cc : CondCode) (w : Width) (dst : Dst w) : List Row :=
 /-- The row for `bswap dst`: `0F C8+r`, at 32 or 64 bits. -/
 def bswapRows (w : Width) (dst : Reg w) : List Row :=
   if w == .W32 || w == .W64 then [row w .BSWAP_GPRv [.ofOpReg dst]] else []
+
+/-- The form of `cbw`, `cwde` and `cdqe` (`cwd`, `cdq` and `cqo` if `cwd`) at width `w`. Each form
+fixes its operand size; the word and doubleword forms are those valid only in 64-bit mode, which
+raise #UD under `REX.W`. -/
+def cbwForm (cwd : Bool) : Width → FormName
+  | .W16 => if cwd then .CWD_2 else .CBW_2
+  | .W32 => if cwd then .CDQ_2 else .CWDE_2
+  | _ => if cwd then .CQO else .CDQE
+
+/-- The row for `cbw` (`cwd` if `cwd`) at width `w`: `98` (`99`), with `66` for 16 bits and `REX.W`
+for 64. None at 8 bits, which has no encoding (`Operation.noWidth`). -/
+def cbwRows (cwd : Bool) (w : Width) : List Row :=
+  if w == .W8 then [] else [row w (cbwForm cwd w) []]
 
 /-- The forms of a bit-count instruction `op d, r/m` (`tzcnt`, `lzcnt`, `popcnt`, `bsf`, `bsr`): from a
 register and from memory. -/
@@ -1800,10 +1893,11 @@ def _root_.Kraken.X64.AvxOperation.vex {w} : AvxOperation w → Bool
   | .vpclmulqdq .. => true
   | _ => false
 
-/-- Whether `op` is a VEX instruction (`mulx`, `rorx`, `shlx`, `shrx`, `sarx`), which has no legacy
-encoding: its rows are `vexRow`s. -/
+/-- Whether `op` is a VEX instruction (`mulx`, `rorx`, `shlx`, `shrx`, `sarx`, and the BMI1 and
+BMI2 bit operations), which has no legacy encoding: its rows are `vexRow`s. -/
 def _root_.Kraken.X64.Operation.vex {w} : Operation w → Bool
   | .mulx .. | .rorx .. | .shlx .. | .shrx .. | .sarx .. => true
+  | .andn .. | .bextr .. | .blsi .. | .blsmsk .. | .blsr .. | .bzhi .. | .pdep .. | .pext .. => true
   | _ => false
 
 /-- Whether `i` is encoded with legacy prefixes (not VEX or EVEX). -/
@@ -2337,8 +2431,17 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .regular .W64 w (.shrx d src cnt) => shiftxRows .shrx w d src cnt
   | .regular .W64 w (.sarx d src cnt) => shiftxRows .sarx w d src cnt
   | .regular .W64 w (.rorx d src c) => rorxRows val w d src c
+  | .regular .W64 w (.andn d v src) => bmi3Rows .andn w d src v
+  | .regular .W64 w (.bextr d src v) => bmi3Rows .bextr w d src v
+  | .regular .W64 w (.bzhi d src v) => bmi3Rows .bzhi w d src v
+  | .regular .W64 w (.pdep d v src) => bmi3Rows .pdep w d src v
+  | .regular .W64 w (.pext d v src) => bmi3Rows .pext w d src v
+  | .regular .W64 w (.blsi d src) => blsRows .blsi w d src
+  | .regular .W64 w (.blsmsk d src) => blsRows .blsmsk w d src
+  | .regular .W64 w (.blsr d src) => blsRows .blsr w d src
   | .regular .W64 w (.imul dst src1 src2) => imulRows val w dst src1 src2
   | .regular .W64 w (.mov dst src) => movRows val w dst src
+  | .regular .W64 w (.movbe dst src) => movbeRows w dst src
   | .regular .W64 w (.movsx (w' := w') dst src) => movxRows true w w' dst src
   | .regular .W64 w (.movzx (w' := w') dst src) => movxRows false w w' dst src
   | .regular .W64 w (.lea dst m) => leaRows w dst m
@@ -2357,6 +2460,8 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .regular .W64 w (.xchg dst src) => xchgRows w dst src
   | .regular .W64 _ .cld => [row0 .CLD []]
   | .regular .W64 _ .std => [row0 .STD []]
+  | .regular .W64 w .cbw => cbwRows false w
+  | .regular .W64 w .cwd => cbwRows true w
   | .regular .W64 w (.shld dst src count) => shldRows val w dst src count
   | .regular .W64 w (.shrd dst src count) => shrdRows val w dst src count
   | .regular .W64 w (.shl dst count) => shiftRows .shl val w dst count
@@ -2386,6 +2491,7 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .regular .W32 w (.neg d) => rows32 d.mem? (unRows .neg w d)
   | .regular .W32 w (.not d) => rows32 d.mem? (unRows .not w d)
   | .regular .W32 w (.mov dst src) => rows32 (memOf? dst src) (movRows val w dst src)
+  | .regular .W32 w (.movbe dst src) => rows32 (movbeMem? dst src) (movbeRows w dst src)
   | .regular .W32 w (.movsx (w' := w') dst src) => rows32 (movxMem? dst src) (movxRows true w w' dst src)
   | .regular .W32 w (.movzx (w' := w') dst src) => rows32 (movxMem? dst src) (movxRows false w w' dst src)
   | .regular .W32 w (.lea dst m) => rows32 (some m) (leaRows w dst m)
@@ -2435,6 +2541,14 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .regular .W32 w (.shrx d src cnt) => rows32 src.mem? (shiftxRows .shrx w d src cnt)
   | .regular .W32 w (.sarx d src cnt) => rows32 src.mem? (shiftxRows .sarx w d src cnt)
   | .regular .W32 w (.rorx d src c) => rows32 src.mem? (rorxRows val w d src c)
+  | .regular .W32 w (.andn d v src) => rows32 src.mem? (bmi3Rows .andn w d src v)
+  | .regular .W32 w (.bextr d src v) => rows32 src.mem? (bmi3Rows .bextr w d src v)
+  | .regular .W32 w (.bzhi d src v) => rows32 src.mem? (bmi3Rows .bzhi w d src v)
+  | .regular .W32 w (.pdep d v src) => rows32 src.mem? (bmi3Rows .pdep w d src v)
+  | .regular .W32 w (.pext d v src) => rows32 src.mem? (bmi3Rows .pext w d src v)
+  | .regular .W32 w (.blsi d src) => rows32 src.mem? (blsRows .blsi w d src)
+  | .regular .W32 w (.blsmsk d src) => rows32 src.mem? (blsRows .blsmsk w d src)
+  | .regular .W32 w (.blsr d src) => rows32 src.mem? (blsRows .blsr w d src)
   | .avx .W32 aw (.vmovups dst src) => rows32 (avxMem? dst src) (vmovupsRows aw dst src)
   | .avx .W32 aw (.vmovaps dst src) => rows32 (avxMem? dst src) (vmovapsRows aw dst src)
   | .avx .W32 aw (.vmovdqa dst src) => rows32 (avxMem? dst src) (vmovdqaRows aw dst src)
@@ -2478,7 +2592,7 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .avx .W64 _ .vzeroupper => [vexRow .VZEROUPPER 0 []]
   | .avx .W64 aw (.vmovdqu32 dst src) => EvexMov.rows EvexMov.vmovdqu32 aw dst src
   | .avx .W64 aw (.vmovdqa32 dst src) => EvexMov.rows EvexMov.vmovdqa32 aw dst src
-  | .avx .W64 aw (.vpternlog .W32 dst a b c) => vpternlogdRows val aw dst a b c
+  | .avx .W64 aw (.vpternlog n dst a b c) => ternRows val n aw dst a b c
   | .avx .W64 aw (.vpror n dst src c) => vprorRows val n aw dst src c
   | .avx .W64 aw (.vpshufb dst a b) => avx3Rows .vpshufb [] aw dst a b
   | .avx .W64 aw (.vshufps dst a b c) => vshufpsRows val aw dst a b c
@@ -2539,7 +2653,7 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .avx .W32 aw (.pshufd dst src c) =>
     rows32 (avxMem? dst src) (sseImmRows .PSHUFD_XMMdq_XMMdq_IMMb .PSHUFD_XMMdq_MEMdq_IMMb val aw dst src c)
   | .avx .W32 aw (.vpadd n dst a b) => rows32 (avxMem3? dst a b) (vpaddRows n aw dst a b)
-  | .avx .W32 aw (.vpternlog .W32 dst a b c) => rows32 (avxMem3? dst a b) (vpternlogdRows val aw dst a b c)
+  | .avx .W32 aw (.vpternlog n dst a b c) => rows32 (avxMem3? dst a b) (ternRows val n aw dst a b c)
   | .avx .W32 aw (.vpror n dst src c) => rows32 (avxMem? dst src) (vprorRows val n aw dst src c)
   | .avx .W32 aw (.vpshufb dst a b) => rows32 (avxMem3? dst a b) (avx3Rows .vpshufb [] aw dst a b)
   | .avx .W32 aw (.vshufps dst a b c) => rows32 (avxMem3? dst a b) (vshufpsRows val aw dst a b c)

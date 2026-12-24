@@ -166,7 +166,7 @@ theorem interp_sseInt_rm [Labels] (aw : Width) (h : SseInt k f instr rr rm) (d :
     try simp only [lanesBinOp_eq_packedBinOp128 .W8, lanesBinOp_eq_packedBinOp128 .W16,
         lanesBinOp_eq_packedBinOp128 .W64]
     simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Kraken.Effects.All]
-    simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, isAligned]
+    simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx_eq, isAligned]
     by_cases hal : (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0
     · simp only [hal, show AvxWidth.W128.bytes = 16 from rfl, beq_self_eq_true, Bool.not_true, Bool.and_false,
         Bool.false_eq_true, ite_false, true_and]

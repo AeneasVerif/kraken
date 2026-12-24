@@ -358,7 +358,7 @@ theorem interp_imul1_m [Labels] (aw : Width) (w : Width) (m : AddrExpr) (st : Ma
     (Kraken.run (.regular aw w (.imul1 (.mem m))) st p).All post ↔
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes = some i ∧
       ∀ f : Flags4, post (imul1KW w (BitVec.ofInt w.bits i) st p.upper f) := by
-  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load, Kraken.Effects.All]
+  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load_eq, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr]
   rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m d) w.bytes with

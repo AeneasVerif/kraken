@@ -31,18 +31,20 @@ out: only a register destination has an encoding, and `Instr.inScope` does not l
 def _root_.Kraken.X64.Operation.memOperands {w} : Operation w → List AddrExpr
   | .mov d s | .add d s | .adc d s | .sub d s | .sbb d s | .cmp d s | .test d s | .and d s | .or d s
   | .xor d s | .bt d s | .bts d s | .btr d s | .btc d s => d.mem?.toList ++ s.mem?.toList
-  | .movsx d s | .movzx d s => d.mem?.toList ++ s.mem?.toList
+  | .movsx d s | .movzx d s | .movbe d s => d.mem?.toList ++ s.mem?.toList
   | .push s => s.mem?.toList
   | .pop d | .setcc _ d | .inc d | .dec d | .neg d | .not d | .mul d | .imul1 d | .div d | .idiv d
   | .xchg d _ => d.mem?.toList
   | .cmovcc _ _ s | .adcx _ s | .adox _ s | .mulx _ _ s | .tzcnt _ s | .lzcnt _ s | .bsf _ s
-  | .bsr _ s | .popcnt _ s | .rorx _ s _ | .shlx _ s _ | .shrx _ s _ | .sarx _ s _ => s.mem?.toList
+  | .bsr _ s | .popcnt _ s | .rorx _ s _ | .shlx _ s _ | .shrx _ s _ | .sarx _ s _ | .andn _ _ s
+  | .bextr _ s _ | .blsi _ s | .blsmsk _ s | .blsr _ s | .bzhi _ s _ | .pdep _ _ s | .pext _ _ s => s.mem?.toList
   | .imul _ s1 s2 => s1.mem?.toList ++ s2.mem?.toList
   | .shl d _ | .shr d _ | .sar d _ | .rol d _ | .ror d _ | .rcl d _ | .rcr d _ | .shld d _ _
   | .shrd d _ _ => d.mem?.toList
   | .lea _ m | .prefetch _ m => [m]
   | .jmp t | .call t => t.mem?.toList
-  | .movs _ | .stos _ | .bswap _ | .cld | .std | .jcc _ _ | .jrcxz _ | .loop _ _ | .ret | .nop => []
+  | .movs _ | .stos _ | .bswap _ | .cld | .std | .jcc _ _ | .jrcxz _ | .loop _ _ | .ret | .nop
+  | .cbw | .cwd => []
 
 /-- The memory operands of a vector operation, as `Operation.memOperands`. -/
 def _root_.Kraken.X64.AvxOperation.memOperands {w} : AvxOperation w → List AddrExpr
@@ -68,17 +70,20 @@ def _root_.Kraken.X64.Operation.mem32? {w} : Operation w → Option AddrExpr
   | .mov d s | .add d s | .adc d s | .sub d s | .sbb d s | .cmp d s | .test d s | .and d s | .or d s
   | .xor d s | .bt d s | .bts d s | .btr d s | .btc d s => memOf? d s
   | .movsx d s | .movzx d s => movxMem? d s
+  | .movbe d s => movbeMem? d s
   | .push s => s.mem?
   | .pop d | .setcc _ d | .inc d | .dec d | .neg d | .not d | .mul d | .imul1 d | .div d | .idiv d
   | .xchg d _ => d.mem?
   | .cmovcc _ _ s | .adcx _ s | .adox _ s | .mulx _ _ s | .tzcnt _ s | .lzcnt _ s | .bsf _ s
-  | .bsr _ s | .popcnt _ s | .rorx _ s _ | .shlx _ s _ | .shrx _ s _ | .sarx _ s _ => s.mem?
+  | .bsr _ s | .popcnt _ s | .rorx _ s _ | .shlx _ s _ | .shrx _ s _ | .sarx _ s _ | .andn _ _ s
+  | .bextr _ s _ | .blsi _ s | .blsmsk _ s | .blsr _ s | .bzhi _ s _ | .pdep _ _ s | .pext _ _ s => s.mem?
   | .imul _ s1 s2 => memOf? s1 s2
   | .shl d _ | .shr d _ | .sar d _ | .rol d _ | .ror d _ | .rcl d _ | .rcr d _ | .shld d _ _
   | .shrd d _ _ => d.mem?
   | .lea _ m | .prefetch _ m => some m
   | .jmp t | .call t => t.mem?
-  | .movs _ | .stos _ | .bswap _ | .cld | .std | .jcc _ _ | .jrcxz _ | .loop _ _ | .ret | .nop => none
+  | .movs _ | .stos _ | .bswap _ | .cld | .std | .jcc _ _ | .jrcxz _ | .loop _ _ | .ret | .nop
+  | .cbw | .cwd => none
 
 /-- The memory operand a `67` prefix applies to, as `Operation.mem32?`. -/
 def _root_.Kraken.X64.AvxOperation.mem32? {w} : AvxOperation w → Option AddrExpr
@@ -125,10 +130,27 @@ def _root_.Kraken.X64.Operation.unmapped {w} : Operation w → Bool
   | _ => false
 
 /-- **Gap** (GAPS.md, index, "Not mapped"). Vector shapes whose spec forms are not connected yet, so
-they have no encoder rows: `vpternlog` at quadword lanes (`vpternlogq`), which makes `vpternlog`
-`.partial`. -/
+they have no encoder rows: none at present. -/
 def _root_.Kraken.X64.AvxOperation.unmapped {w} : AvxOperation w → Bool
-  | .vpternlog .W64 .. => true
+  | _ => false
+
+/-- **No encoding** (GAPS.md, index, "Not mapped"). `cbw` and `cwd` at 8 bits: Kraken's width is
+that of the result (`16 <= w.bits`, `Kraken/X64/Syntax.lean`): `cbw`, `cwde` and `cdqe` (`98`) widen
+AL, AX and EAX, and `cwd`, `cdq` and `cqo` (`99`) widen AX, EAX and RAX into DX, EDX and RDX. No
+instruction widens a nibble or writes 4 bits of DL, and GNU as rejects `cbwb` and `cwdb`. Kraken's
+parser never produces the term; its printer prints it as `cdqe` or `cqo` (`cbwName`, `cwdName`),
+which are the 64-bit instructions. `movbe` at 8 bits: its forms (`0F 38 F0`, `0F 38 F1`) have
+operand sizes 16, 32 and 64 only, a byte has no bytes to swap, and GNU as rejects `movbeb`. -/
+def _root_.Kraken.X64.Operation.noWidth {w} : Operation w → Bool
+  | .cbw | .cwd | .movbe .. => w == .W8
+  | _ => false
+
+/-- **No encoding** (GAPS.md, index, "Not mapped"). `movbe` between two registers or two memory
+operands. Its legacy forms only load a register from memory (`0F 38 F0`) or store one to memory
+(`0F 38 F1`), and Kraken leaves both shapes `unimplemented`. GNU as rejects two memory operands;
+it encodes two registers only in APX's EVEX form (opcode map 4), which the spec does not have. -/
+def _root_.Kraken.X64.Operation.noOperands {w} : Operation w → Bool
+  | .movbe d s => isMem d == isMem s
   | _ => false
 
 /-- **No encoding** (GAPS.md, index, "Not mapped"). Lane widths with no instruction: byte lanes of
@@ -193,9 +215,11 @@ def _root_.Kraken.X64.Instr.knownGap : Instr → Bool
   | .regular aw _ op =>
     op.lockedXchg ||                                        -- gap: GAP-3
     op.unmapped ||                                          -- gap: `prefetch`
+    op.noWidth ||                                           -- no encoding: `cbw`, `cwd`, `movbe` at 8 bits
+    op.noOperands ||                                        -- no encoding: `movbe` reg-reg, mem-mem
     addrGap op.memOperands op.usesAddrSize op.mem32? aw     -- by address size, above
   | .avx aw w op =>
-    op.unmapped ||                                          -- gap: `vpternlogq`
+    op.unmapped ||                                          -- gap: none at present
     op.noLane ||                                            -- no encoding: byte lanes, `vprorb/w`, `vpternlogb/w`
     op.noWidth w ||                                         -- no encoding: `vperm2i128`, `vpermd/q` on xmm
     addrGap op.memOperands false op.mem32? aw               -- by address size, above

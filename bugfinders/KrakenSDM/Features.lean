@@ -28,9 +28,10 @@ structure Features where
   sha : Bool := false
   /-- The ADX extensions, `adcx` and `adox` (`CPUID.(EAX=07H,ECX=0):EBX.ADX`). -/
   adx : Bool := false
-  /-- The BMI2 extensions, `mulx` (`CPUID.(EAX=07H,ECX=0):EBX.BMI2`). -/
+  /-- The BMI2 extensions, `mulx`, `bzhi`, `pdep`, `pext`, ... (`CPUID.(EAX=07H,ECX=0):EBX.BMI2`). -/
   bmi2 : Bool := false
-  /-- The BMI1 extensions, `tzcnt` (`CPUID.(EAX=07H,ECX=0):EBX.BMI1`). -/
+  /-- The BMI1 extensions, `tzcnt`, `andn`, `bextr`, `blsi`, `blsmsk`, `blsr`
+  (`CPUID.(EAX=07H,ECX=0):EBX.BMI1`). -/
   bmi1 : Bool := false
   /-- `lzcnt` (`CPUID.(EAX=80000001H):ECX.LZCNT`). -/
   lzcnt : Bool := false
@@ -73,7 +74,9 @@ def _root_.Kraken.X64.Instr.features : Instr → Features
   | .regular _ _ (.adcx ..) | .regular _ _ (.adox ..) => { adx := true }
   | .regular _ _ (.mulx ..) | .regular _ _ (.rorx ..) | .regular _ _ (.shlx ..) | .regular _ _ (.shrx ..)
   | .regular _ _ (.sarx ..) => { bmi2 := true }
-  | .regular _ _ (.tzcnt ..) => { bmi1 := true }
+  | .regular _ _ (.tzcnt ..) | .regular _ _ (.andn ..) | .regular _ _ (.bextr ..) | .regular _ _ (.blsi ..)
+  | .regular _ _ (.blsmsk ..) | .regular _ _ (.blsr ..) => { bmi1 := true }
+  | .regular _ _ (.bzhi ..) | .regular _ _ (.pdep ..) | .regular _ _ (.pext ..) => { bmi2 := true }
   | .regular _ _ (.lzcnt ..) => { lzcnt := true }
   | .regular .. => {}
   | .avx _ _ op => op.features

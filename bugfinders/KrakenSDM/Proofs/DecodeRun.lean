@@ -1755,6 +1755,14 @@ theorem cmov_rows_ok (cc : CondCode) (w : Width) (dst : Reg w) (src : RegOrMem w
     exact formRow_reg_rm_ok _ _ _ dst src (by rw [cmovForm_encoding]) (by rw [cmovForm_encoding])
       (by rw [cmovForm_encoding]) (by rw [cmovForm_encoding]; rfl)
 
+theorem movbe_rows_ok (w : Width) (dst src : RegOrMem w) : ∀ r ∈ movbeRows w dst src, r.Ok := by
+  intro r hr
+  unfold movbeRows at hr
+  split at hr
+  · exact absurd hr List.not_mem_nil
+  split at hr <;> simp only [List.mem_singleton, List.not_mem_nil] at hr
+  all_goals subst hr; exact formRow_reg_rm_ok _ _ _ _ _ rfl rfl rfl rfl
+
 theorem set_rows_ok (cc : CondCode) (w : Width) (dst : Dst w) : ∀ r ∈ setRows cc w dst, r.Ok := by
   intro r hr
   cases w <;> simp only [setRows, show (Width.W8 != Width.W8) = false from rfl,
@@ -1904,6 +1912,14 @@ theorem ret_rows_ok : (row64 .W64 .RET_NEAR []).Ok := by rowOk
 theorem cld_rows_ok : (row0 .CLD []).Ok := by rowOk
 theorem std_rows_ok : (row0 .STD []).Ok := by rowOk
 
+theorem cbw_rows_ok (cwd : Bool) (w : Width) : ∀ r ∈ cbwRows cwd w, r.Ok := by
+  intro r hr
+  cases cwd <;> cases w <;> simp only [cbwRows, cbwForm, show (Width.W8 == Width.W8) = true from rfl,
+    show (Width.W16 == Width.W8) = false from rfl, show (Width.W32 == Width.W8) = false from rfl,
+    show (Width.W64 == Width.W8) = false from rfl, ite_true, ite_false, Bool.false_eq_true,
+    List.mem_singleton, List.not_mem_nil] at hr
+  all_goals first | exact absurd hr id | (subst hr; rowOk)
+
 /-- `rows_ok64` for a legacy-encoded `.regular` operation. -/
 theorem rows_ok64_regular (w : Width) (op : Operation w) (val : Val) (hi : op.vex = false) :
     ∀ r ∈ rows (.regular .W64 w op) val, r.Ok := by
@@ -1940,6 +1956,7 @@ theorem rows_ok64_regular (w : Width) (op : Operation w) (val : Val) (hi : op.ve
   case jcc => exact jcc_rows_ok _ _
   case jrcxz => exact jrcxz_rows_ok _
   case mov => exact mov_rows_ok _ _ _ _
+  case movbe => exact movbe_rows_ok _ _ _
   case movsx => exact movx_rows_ok true _ _ _ _
   case movzx => exact movx_rows_ok false _ _ _ _
   case lea => exact lea_rows_ok _ _ _
@@ -1954,9 +1971,12 @@ theorem rows_ok64_regular (w : Width) (op : Operation w) (val : Val) (hi : op.ve
   case ret => intro r hr; rw [List.mem_singleton.mp hr]; exact ret_rows_ok
   case cld => intro r hr; rw [List.mem_singleton.mp hr]; exact cld_rows_ok
   case std => intro r hr; rw [List.mem_singleton.mp hr]; exact std_rows_ok
+  case cbw => exact cbw_rows_ok false w
+  case cwd => exact cbw_rows_ok true w
   case movs rep => exact string_rows_ok true rep w
   case stos rep => exact string_rows_ok false rep w
   case mulx | rorx | shlx | shrx | sarx => cases hi
+  case andn | bextr | blsi | blsmsk | blsr | bzhi | pdep | pext => cases hi
   case loop => exact loop_rows_ok _ _
   case bt => exact bt_rows_ok .bt _ _ _ _
   case bts => exact bt_rows_ok .bts _ _ _ _
@@ -2048,6 +2068,7 @@ theorem rows_ok32 (i : Instr) (val : Val) (hi : i.addr64 = false) (hl : i.legacy
     case neg d => exact rows32_ok _ _ (rows_ok64_regular w (.neg d) val rfl)
     case not d => exact rows32_ok _ _ (rows_ok64_regular w (.not d) val rfl)
     case mov dst src => exact rows32_ok _ _ (rows_ok64_regular w (.mov dst src) val rfl)
+    case movbe dst src => exact rows32_ok _ _ (rows_ok64_regular w (.movbe dst src) val rfl)
     case movsx w' dst src => exact rows32_ok _ _ (rows_ok64_regular w (.movsx (w' := w') dst src) val rfl)
     case movzx w' dst src => exact rows32_ok _ _ (rows_ok64_regular w (.movzx (w' := w') dst src) val rfl)
     case lea dst m => exact rows32_ok _ _ (rows_ok64_regular w (.lea dst m) val rfl)
@@ -2092,6 +2113,7 @@ theorem rows_ok32 (i : Instr) (val : Val) (hi : i.addr64 = false) (hl : i.legacy
     case btr dst src => exact rows32_ok _ _ (rows_ok64_regular w (.btr dst src) val rfl)
     case btc dst src => exact rows32_ok _ _ (rows_ok64_regular w (.btc dst src) val rfl)
     case mulx | rorx | shlx | shrx | sarx => simp [Instr.legacy, Operation.vex] at hl
+    case andn | bextr | blsi | blsmsk | blsr | bzhi | pdep | pext => simp [Instr.legacy, Operation.vex] at hl
     all_goals intro r hr; cases hr
   case avx.W32 =>
     cases op

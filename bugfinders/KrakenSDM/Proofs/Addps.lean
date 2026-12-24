@@ -272,7 +272,7 @@ theorem interp_ps_rm [Labels] (aw : Width) (h : PsOp k f op rr rm) (d : RegMm) (
   cases h
   all_goals
     simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Kraken.Effects.All]
-    simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, isAligned]
+    simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx_eq, isAligned]
     by_cases hal : (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0
     · simp only [hal, show AvxWidth.W128.bytes = 16 from rfl, beq_self_eq_true, Bool.not_true, Bool.and_false,
         Bool.false_eq_true, ite_false, true_and]

@@ -284,7 +284,7 @@ theorem interp_palignr_rm [Labels] (aw : Width) (d : RegMm) (m : AddrExpr) (c : 
           ((st.zmms.get (.xmm d)).alignBytes (BitVec.ofInt 128 i) (v.toBitVec.take 8)), p.upper⟩ := by
   rw [← hv]
   simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Kraken.Effects.All]
-  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, isAligned]
+  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx_eq, isAligned]
   by_cases hal : (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0
   · simp only [hal, show AvxWidth.W128.bytes = 16 from rfl, beq_self_eq_true, Bool.not_true, Bool.and_false,
       Bool.false_eq_true, ite_false, true_and]
@@ -621,7 +621,7 @@ theorem interp_pblendw_rm [Labels] (aw : Width) (d : RegMm) (m : AddrExpr) (c : 
           ((st.zmms.get (.xmm d)).blendWords (BitVec.ofInt 128 i) (v.toBitVec.take 8)), p.upper⟩ := by
   rw [← hv]
   simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Kraken.Effects.All]
-  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, isAligned]
+  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx_eq, isAligned]
   by_cases hal : (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0
   · simp only [hal, show AvxWidth.W128.bytes = 16 from rfl, beq_self_eq_true, Bool.not_true, Bool.and_false,
       Bool.false_eq_true, ite_false, true_and]

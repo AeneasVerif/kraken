@@ -1,8 +1,140 @@
 # Working with KrakenSDM
 
-Two guides: checking a Kraken change that adds or changes an x64 instruction, and connecting such
-an instruction to Intel's spec once the Kraken change has landed. Both are written for a person or
-an agent. Commands run from the repository root, after the build steps in `README.md`.
+Three guides:
+
+- [reviewing a pull request](#reviewing-a-pull-request-that-touches-krakensdm) that touches
+  KrakenSDM, for a person;
+- [checking a Kraken PR that adds an instruction](#checking-a-kraken-pr-that-adds-an-instruction),
+  which also says what such a PR must change in KrakenSDM;
+- [connecting an instruction](#connecting-an-instruction-after-its-kraken-version-lands) to Intel's
+  spec once the Kraken change has landed.
+
+The last two are written for a person or an agent.
+Commands run from the repository root, after the build steps in `README.md`.
+
+## Reviewing a pull request that touches KrakenSDM
+
+Most often this is a Kraken change that renames, generalizes or adds an instruction and carries
+KrakenSDM along.
+The proofs need no reading: Lean checks them.
+What needs a person is three questions, in this order:
+
+1. Is the KrakenSDM check green?
+2. Did the claim get smaller, and if so, is that acceptable?
+3. Did the checks themselves change?
+
+### 1. Is the check green?
+
+The `KrakenSDM` workflow runs on pull requests that change `bugfinders/KrakenSDM/`.
+At the time of writing it is not a required check.
+Green means:
+
+- every theorem is proved against the pull request's Kraken, from Lean's standard axioms only
+  (`Axioms.lean`, `lake comparator`), with no raised limits (`check-limits.py`);
+- the headline and the scope ledger are still the statements in
+  `bugfinders/KrakenSDMChallenge.lean`;
+- the differential test and the encoder check pass with seed 1.
+
+The proofs cover every instruction in scope.
+The two tests are samples, and see only what their seed draws (see "New encoder rows" below).
+
+If it is red, look at the failing step before the diff.
+A pull request that changes only `Kraken/` does not run the workflow, so it can break KrakenSDM on
+main unseen.
+The nightly run then opens an issue labelled `kraken-sdm-nightly`, and until that is fixed every
+later pull request that touches KrakenSDM fails in the same way.
+A failure of `check_coverage` or `witnesses_ok` that names a constructor the pull request does not
+add is that case.
+
+### 2. Did the claim get smaller?
+
+Read the diff of these files.
+In most pull requests the first two have no diff and the others a few lines:
+
+```sh
+git diff main... -- bugfinders/KrakenSDMChallenge.lean \
+  bugfinders/KrakenSDM/{Statement,Scope,Coverage,Encodable,Features,Env,Isa}.lean \
+  bugfinders/KrakenSDM/translate bugfinders/KrakenSDM/interim
+```
+
+- **`bugfinders/KrakenSDMChallenge.lean`, `Statement.lean`: the statement itself.**
+  A diff here is a new assumption (`Inv`, `Rel`, `SoundFor`), an instruction left without a theorem
+  (`Instr.excluded`), or one claimed sound only (`imprecise`).
+  It is rare, and needs a `GAPS.md` entry with evidence and a person's agreement.
+- **`Scope.lean`: the shapes no theorem covers, by name** (`Instr.knownGap` and its parts).
+  The build proves the list exact (`scope_total`), so every shape that leaves the claim shows up
+  here.
+  - A new arm of `unmapped` is an instruction that exists and is not proved yet.
+    Ask whether that is acceptable for now, and whether a follow-up is planned.
+  - A new arm of `noLane`, `noWidth` or `noOperands` is a shape with no encoding.
+    Ask whether it is true that no such instruction exists.
+- **`Coverage.lean`: one label for each constructor** (`opCoverage`, `avxCoverage`).
+  A label that goes down (`.proved` to `.partial`, `.tested` or `.unmapped`) is coverage lost, and
+  should match the change in `Scope.lean`.
+- **`Encodable.lean`: what the encoder accepts** (`inScope`, `isEncodable`).
+  The headline says nothing elsewhere.
+  A narrowing of `inScope` must appear in `Scope.lean` too.
+  A narrowing of `isEncodable` is checked against the assembler, on the instructions the test
+  draws: `check-encodings.py` fails if the assembler encodes an instruction the encoder rejects.
+  The one exception is an instruction `Scope.lean` lists as `unmapped`, which is counted as
+  "left out".
+- **`Features.lean`: the processor features an instruction assumes.**
+  More features is a weaker theorem.
+- **`Env.lean`, `Isa.lean`, `translate/`, `interim/`: the spec model.**
+  That is the hand-written environment, the translator and its list of forms.
+  A rename on Kraken's side should not touch them; `TRUST.md` says what each is trusted for.
+
+Then check that the prose says the same.
+`GAPS.md` (its index lists every mechanism by which the claim is less than "Kraken equals the
+SDM"), `RATCHET.md` ("Not proved, and why") and `TRUST.md` should agree with the Lean diff.
+A new `unmapped`, `noLane`, `noWidth` or `noOperands` arm has one new list item in `GAPS.md`, under "Not mapped".
+Where prose and Lean differ, the Lean is right and the prose needs fixing.
+
+**New encoder rows.**
+The proofs do not show that a row's bytes are the instruction's.
+A row that pairs an instruction with the wrong form can still be proved when the two forms compute
+the same thing: `vpternlogd` and `vpternlogq` differ only in `EVEX.W` when nothing is masked.
+What checks the bytes is `check-encodings.py`, against GNU as, and only on the instructions its
+seed draws.
+So when a pull request adds rows to `Encode.lean`, confirm that both tests reached them.
+Each prints what it drew:
+
+```sh
+lake exe kraken_sdm_diff 7 3000 | grep VPTERNLOGQ             # forms run, each with "0 bad"
+lake exe kraken_sdm_diff encodings 7 3000 | grep vpternlogq   # instructions the encoder check gets
+python3 bugfinders/KrakenSDM/tool/check-encodings.py 7 3000   # 0 failures, 0 not covered
+```
+
+The two tests draw different instructions for the same seed.
+If a seed does not draw the new instruction, try others: seed 1, the one CI uses, may not.
+The nightly run uses a different seed each day for the same reason.
+
+### 3. Did the checks change?
+
+`tool/`, `Axioms.lean`, `comparator.json` and `.github/workflows/kraken_sdm.yml`: a change to these
+changes what a green run means.
+
+### What needs no review
+
+`Proofs/`, `Diff.lean` (the test generator), and the rows of `Encode.lean` once the tests have
+reached them.
+
+### An example
+
+[kraken#422](https://github.com/AeneasVerif/kraken/pull/422) gave `vpternlog` a lane width, where
+Kraken had only `vpternlogd` before.
+The command in step 2 showed four files, 24 lines added and 21 removed:
+
+- No change to the statement, the challenge or the spec model.
+- `Scope.lean`: `vpternlog .W64` (`vpternlogq`) joined `unmapped`, a real instruction not proved
+  yet.
+  `.W8` and `.W16` joined `noLane`, which is right, since there is no `vpternlogb` or `vpternlogw`.
+- `Coverage.lean`: `vpternlog` went from `.proved` to `.partial`.
+- `Encodable.lean`, `Features.lean`: followed the rename, doubleword lanes only.
+
+So `vpternlogd` stayed proved as before, and nothing was claimed about `vpternlogq` until a
+follow-up proved it.
+That is an honest state, and fine to merge.
 
 ## Checking a Kraken PR that adds an instruction
 
@@ -13,6 +145,23 @@ semantics agree with the spec model, and it forces the new constructor to be cla
    `AvxOperation` fails `check_coverage` (`Coverage.lean`) until it has an entry in `opCoverage` or
    `avxCoverage`. In the PR, `.unmapped` is the honest entry (or `.noSpec` if Intel publishes no
    form for it, or `.directive` if it is not an instruction).
+   The build then names, one at a time, the other places that enumerate constructors. For an
+   `.unmapped` constructor they are:
+   - `Scope.lean`: an arm of `Operation.unmapped` or `AvxOperation.unmapped` (without it
+     `scope_total` fails: the instruction has no encoder rows, so it is out of scope, and the
+     ledger must say why), and its memory operands in `memOperands` and `mem32?`;
+   - `Features.lean`: an arm of `features`, with the other instructions of its encoding (legacy,
+     VEX or EVEX);
+   - `Encode.lean`: an arm of `AvxOperation.vex` or `Operation.vex`, if it is a VEX or EVEX
+     instruction;
+   - `Proofs/DecodeRun.lean`: for a legacy instruction, a case of `rows_ok64_regular` or
+     `rows_ok64_avx` saying it has no rows;
+   - `GAPS.md`: one list item in the index, under "Not mapped", "Not connected yet".
+
+   Nothing else should change: no `Statement.lean`, no `translate/`, no new rows. A constructor
+   that only gains a parameter (a lane width, say) keeps its old shapes proved, lists the new ones
+   in `Scope.lean`, and becomes `.partial`
+   ([kraken#422](https://github.com/AeneasVerif/kraken/pull/422) is an example).
 2. **Existing claims still hold.** The build re-proves every theorem against the changed Kraken; a
    proof that breaks means the PR changed the semantics of an instruction already proved. Read
    which theorem failed: it is either a Kraken regression or a deliberate change that needs the

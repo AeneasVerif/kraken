@@ -379,7 +379,7 @@ theorem interp_movx_m [Labels] (sx : Bool) (aw : Width) {w w' : Width} (dr : Reg
     ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w'.bytes = some i ∧
       Pick.all false fun _ => post ⟨st.setReg dr (xt sx w (BitVec.ofInt w'.bits i)), p.upper⟩ := by
   cases sx <;>
-  · simp only [movxOp, xt, Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load,
+  · simp only [movxOp, xt, Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load_eq,
       MachineData.set, Kraken.Effects.All, Bool.false_eq_true, ite_false, ite_true, BitVec.zeroExtend_eq_setWidth]
     simp only [interp_addrA hd, zeroExtend_memAddr]
     rw [Kraken.Effects.All_require_read_access]

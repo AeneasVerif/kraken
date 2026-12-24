@@ -180,11 +180,15 @@ be deterministic, Kraken keeps the value undefined. It promises no more than the
     (`Proofs/String.lean`) proves that case wherever `ECX` is nonzero, as a standalone theorem.
   - `xchg` (`.partial`): between registers only; with a memory operand it locks implicitly, and
     the spec's locked access is not connected to Kraken's `rmw` effect (GAP-3).
-  - `vpternlog` (`.partial`): at doubleword lanes only; `generate.py` leaves out the quadword forms
-    (`vpternlogq`), and byte and word lanes have no encoding (GAPS.md, "Not mapped").
   - The packed shifts `psll`, `psrl`, `vpsll`, `vpsrl` (`.proved`, kraken#350) at byte lanes, and
-    `vpror` at byte and word lanes: no encoding (outside `Instr.inScope`; GAPS.md, "Not mapped").
+    `vpror` and `vpternlog` at byte and word lanes: no encoding (outside `Instr.inScope`; GAPS.md,
+    "Not mapped").
     Every other lane width is proved.
+  - `cbw` and `cwd` (`.proved`, kraken#409) at 8 bits: no encoding (outside `Instr.inScope`;
+    GAPS.md, "Not mapped"). 16, 32 and 64 bits are proved.
+  - `movbe` (`.proved`, kraken#429) at 8 bits, and between two registers or two memory operands:
+    no encoding (outside `Instr.inScope`; GAPS.md, "Not mapped"). Loads and stores at 16, 32 and
+    64 bits are proved, at both address sizes.
 - Scope of operands. Every memory operand with a ModRM encoding is in scope (`AddrExpr.inScope`,
   `Encodable.lean`): a base register with or without an index, no base (an absolute address, or an
   index alone, such as `jmp *table(,%rax,8)`), or `rip` (which takes no index), with a

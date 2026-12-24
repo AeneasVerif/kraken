@@ -378,7 +378,7 @@ theorem interp_perm2_mem [Labels] (ad : Width) (d a : RegMm) (m : AddrExpr) (c :
           p.upper⟩ := by
   rw [← hv]
   simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, Kraken.Effects.All]
-  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, Bool.false_and,
+  simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx_eq, Bool.false_and,
     Bool.false_eq_true, ite_false]
   rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA ad st.regs.get64 p.upper.toBitVec m dp) 32 with

@@ -82,7 +82,7 @@ theorem interp_shiftx_rm [Labels] (op : ShiftX) (a w : Width) (d c : Reg64) (m :
     ∃ i, Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       post (shiftxK op w d (BitVec.ofInt w.bits i) (st.regs.get (.low c w)) st p.upper) := by
   cases op <;>
-  · simp only [ShiftX.op, Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load, Kraken.Effects.All]
+  · simp only [ShiftX.op, Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load_eq, Kraken.Effects.All]
     simp only [interp_addrA hd, zeroExtend_memAddr]
     rw [Kraken.Effects.All_require_read_access]
     cases Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) w.bytes with
@@ -453,7 +453,7 @@ theorem interp_rorx_rm [Labels] (a w : Width) (d : Reg64) (m : AddrExpr) (c : Co
     ∃ i, Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) w.bytes = some i ∧
       post (rorxK w d (BitVec.ofInt w.bits i) v st p.upper) := by
   rw [← hv]
-  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load, Kraken.Effects.All]
+  simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load_eq, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr]
   rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) w.bytes with

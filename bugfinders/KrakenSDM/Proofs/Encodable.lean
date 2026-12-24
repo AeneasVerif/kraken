@@ -1334,6 +1334,32 @@ theorem movx_encodable (sx : Bool) (w w' : Width) (dst : Dst w) (src : RegOrMem 
   · simp [movxRows, isMem, RegOrMem.inScope]
 
 
+theorem rows_movbe (w : Width) (dst src : RegOrMem w) (val : Val) :
+    rows (.regular .W64 w (.movbe dst src)) val = movbeRows w dst src := rfl
+
+theorem inScope_movbe (w : Width) (dst src : RegOrMem w) :
+    (Instr.regular .W64 w (.movbe dst src)).inScope =
+      (w != .W8 && isMem dst != isMem src && dst.inScope && src.inScope) := rfl
+
+theorem isEncodable_movbe (w : Width) (dst src : RegOrMem w) (val : Val) :
+    (Instr.regular .W64 w (.movbe dst src)).isEncodable val =
+      (dst.ok val && src.ok val && rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh)) := rfl
+
+theorem movbe_encodable (w : Width) (dst src : RegOrMem w) (val : Val) :
+    (encodings (.regular .W64 w (.movbe dst src)) val).isEmpty =
+      !((Instr.regular .W64 w (.movbe dst src)).inScope &&
+        (Instr.regular .W64 w (.movbe dst src)).isEncodable val) := by
+  rw [encodings_isEmpty, rows_movbe, inScope_movbe, isEncodable_movbe]
+  by_cases h8 : w = .W8
+  · subst h8; rfl
+  have hb : (w == .W8) = false := by cases w <;> first | exact absurd rfl h8 | rfl
+  have hb' : (w != .W8) = true := by simp [bne, hb]
+  rcases dst with d | m <;> rcases src with s | m' <;>
+    simp only [movbeRows, hb, hb', Bool.false_eq_true, ite_false, Bool.true_and, List.any_nil, List.any_cons,
+      Bool.or_false, rr_rows_encodable] <;>
+    simp [isMem, RegOrMem.inScope, RegOrMem.ok, RegOrMem.needsRex, RegOrMem.isHigh, Bool.or_comm, Bool.or_assoc,
+        Bool.and_comm, Bool.and_left_comm]
+
 theorem lea_encodable (w : Width) (d : Reg w) (m : AddrExpr) (val : Val) :
     (encodings (.regular .W64 w (.lea d m)) val).isEmpty =
       !((Instr.regular .W64 w (.lea d m)).inScope && (Instr.regular .W64 w (.lea d m)).isEncodable val) := by
@@ -2028,6 +2054,78 @@ theorem shiftx_encodable (op : ShiftX) (w : Width) (d : Reg w) (src : RegOrMem w
         · simp (config := {decide := true}) [shiftxRows, Place.ofReg, Place.ofRm, regNum, isMem,
             vexRow_rm_isSome _ _ _ _ _ (shiftxForm_digits _ _ _), RegOrMem.inScope, RegOrMem.ok, hb]
 
+theorem bmi3Form_digits (op : Bmi3) (q m : Bool) : (bmi3Form op q m).digits = [] := by
+  cases op <;> cases q <;> cases m <;> rfl
+
+/-- `andn`, `bextr`, `bzhi`, `pdep`, `pext` (`bmi3Rows`), as `shiftx_encodable`. -/
+theorem bmi3_encodable (op : Bmi3) (w : Width) (d : Reg w) (src : RegOrMem w) (v : Reg w) (val : Val)
+    (i : Instr) (hr : rows i val = bmi3Rows op w d src v) (hs : i.inScope = src.inScope)
+    (he : i.isEncodable val = ((w == .W32 || w == .W64) && src.ok val)) :
+    (encodings i val).isEmpty = !(i.inScope && i.isEncodable val) := by
+  rw [encodings_isEmpty, hr, hs, he]
+  cases w
+  case W8 | W16 => cases src.inScope <;> rfl
+  all_goals
+    have hb : (Width.W32 == Width.W32) = true ∧ (Width.W32 == Width.W64) = false ∧ (Width.W64 == Width.W64) = true ∧
+        (Width.W64 == Width.W32) = false := ⟨rfl, rfl, rfl, rfl⟩
+    cases d with
+    | low h _ =>
+      cases v with
+      | low l _ =>
+        rcases src with s | m
+        · cases s with
+          | low s _ =>
+            simp (config := {decide := true}) [bmi3Rows, Place.ofReg, Place.ofRm, regNum, isMem,
+              vexRow_rr_isSome _ _ _ _ _ (bmi3Form_digits _ _ _), RegOrMem.inScope, RegOrMem.ok, hb]
+        · simp (config := {decide := true}) [bmi3Rows, Place.ofReg, Place.ofRm, regNum, isMem,
+            vexRow_rm_isSome _ _ _ _ _ (bmi3Form_digits _ _ _), RegOrMem.inScope, RegOrMem.ok, hb]
+
+/-- A `vexRow` with an opcode digit in `ModRM.reg` and a register in `ModRM.r/m` always encodes. -/
+theorem vexRow_dr_isSome (val : Val) (form : FormName) (vvvv n b : Nat) (hd : form.digits = [.digit n]) :
+    ((vexRow form vvvv [.rmReg b false false]).encode val false).isSome = true := by
+  simp [Row.encode, vexRow, hd, List.foldlM, Place.apply, Fields.finish, Fields.rex?]
+
+/-- A `vexRow` with an opcode digit in `ModRM.reg` and memory in `ModRM.r/m` encodes exactly when
+the memory operand does. -/
+theorem vexRow_dm_isSome (val : Val) (form : FormName) (vvvv n : Nat) (m : AddrExpr)
+    (hd : form.digits = [.digit n]) :
+    ((vexRow form vvvv [.rmMem m]).encode val false).isSome = (m.inScope && m.ok val) := by
+  rw [← memFields_isSome val false m]
+  cases hm : memFields val false m <;>
+    simp [Row.encode, vexRow, hd, List.foldlM, Place.apply, Fields.finish, Fields.rex?, hm]
+
+theorem blsForm_digits (op : Bls) (q m : Bool) : ∃ n, (blsForm op q m).digits = [.digit n] := by
+  cases op <;> cases q <;> cases m <;> exact ⟨_, rfl⟩
+
+theorem blsRow_r_isSome (val : Val) (op : Bls) (q : Bool) (vvvv b : Nat) :
+    ((vexRow (blsForm op q false) vvvv [.rmReg b false false]).encode val false).isSome = true :=
+  let ⟨_, hn⟩ := blsForm_digits op q false; vexRow_dr_isSome val _ vvvv _ b hn
+
+theorem blsRow_m_isSome (val : Val) (op : Bls) (q : Bool) (vvvv : Nat) (m : AddrExpr) :
+    ((vexRow (blsForm op q true) vvvv [.rmMem m]).encode val false).isSome = (m.inScope && m.ok val) :=
+  let ⟨_, hn⟩ := blsForm_digits op q true; vexRow_dm_isSome val _ vvvv _ m hn
+
+/-- `blsi`, `blsmsk`, `blsr` (`blsRows`), as `shiftx_encodable`. -/
+theorem bls_encodable (op : Bls) (w : Width) (d : Reg w) (src : RegOrMem w) (val : Val)
+    (i : Instr) (hr : rows i val = blsRows op w d src) (hs : i.inScope = src.inScope)
+    (he : i.isEncodable val = ((w == .W32 || w == .W64) && src.ok val)) :
+    (encodings i val).isEmpty = !(i.inScope && i.isEncodable val) := by
+  rw [encodings_isEmpty, hr, hs, he]
+  cases w
+  case W8 | W16 => cases src.inScope <;> rfl
+  all_goals
+    have hb : (Width.W32 == Width.W32) = true ∧ (Width.W32 == Width.W64) = false ∧ (Width.W64 == Width.W64) = true ∧
+        (Width.W64 == Width.W32) = false := ⟨rfl, rfl, rfl, rfl⟩
+    cases d with
+    | low h _ =>
+      rcases src with s | m
+      · cases s with
+        | low s _ =>
+          simp (config := {decide := true}) [blsRows, Place.ofReg, Place.ofRm, regNum, isMem,
+            blsRow_r_isSome, RegOrMem.inScope, RegOrMem.ok, hb]
+      · simp (config := {decide := true}) [blsRows, Place.ofReg, Place.ofRm, regNum, isMem,
+          blsRow_m_isSome, RegOrMem.inScope, RegOrMem.ok, hb]
+
 /-- A `vexRow` with registers in `ModRM.reg` and `ModRM.r/m` and an immediate always encodes. -/
 theorem vexRow_rri_isSome (val : Val) (form : FormName) (vvvv a b : Nat) (bs : List UInt8) (hd : form.digits = []) :
     ((vexRow form vvvv [.reg a false false, .rmReg b false false, .imm bs]).encode val false).isSome = true := by
@@ -2095,19 +2193,22 @@ theorem vmovdqa32_encodable (aw : AvxWidth) (dst : AvxDst aw) (src : AvxRegOrMem
   evexMov_encodable .vmovdqa32 aw dst src val _ rfl (by cases aw <;> rfl)
     (fun aw => by cases aw <;> exact ⟨rfl, rfl, rfl, rfl⟩)
 
-theorem vpternlogd_encodable (aw : AvxWidth) (dst : AvxDst aw) (a b : AvxRegOrMem aw) (c : ConstExpr) (val : Val) :
-    (encodings (.avx .W64 aw (.vpternlog .W32 dst a b c)) val).isEmpty =
-      !((Instr.avx .W64 aw (.vpternlog .W32 dst a b c)).inScope &&
-        (Instr.avx .W64 aw (.vpternlog .W32 dst a b c)).isEncodable val) := by
-  rw [encodings_isEmpty, show rows (.avx .W64 aw (.vpternlog .W32 dst a b c)) val = vpternlogdRows val aw dst a b c from rfl,
-    show (Instr.avx .W64 aw (.vpternlog .W32 dst a b c)).inScope = (dst.inScope && a.inScope && b.inScope) from rfl,
-    show (Instr.avx .W64 aw (.vpternlog .W32 dst a b c)).isEncodable val = vpternlogdOk val aw dst a b c by
-      cases aw <;> rfl]
+theorem vpternlog_encodable (n : Width) (hn : n = .W32 ∨ n = .W64) (aw : AvxWidth) (dst : AvxDst aw)
+    (a b : AvxRegOrMem aw) (c : ConstExpr) (val : Val) :
+    (encodings (.avx .W64 aw (.vpternlog n dst a b c)) val).isEmpty =
+      !((Instr.avx .W64 aw (.vpternlog n dst a b c)).inScope &&
+        (Instr.avx .W64 aw (.vpternlog n dst a b c)).isEncodable val) := by
+  rw [encodings_isEmpty, show rows (.avx .W64 aw (.vpternlog n dst a b c)) val = vpternlogRows val n aw dst a b c by
+      rcases hn with rfl | rfl <;> rfl,
+    show (Instr.avx .W64 aw (.vpternlog n dst a b c)).inScope = (dst.inScope && a.inScope && b.inScope) by
+      rcases hn with rfl | rfl <;> rfl,
+    show (Instr.avx .W64 aw (.vpternlog n dst a b c)).isEncodable val = vpternlogdOk val aw dst a b c by
+      rcases hn with rfl | rfl <;> cases aw <;> rfl]
   have hi := imm8Place_isSome val c
   rcases dst with d | md
   · rcases a with x | ma
     · rcases b with y | mb
-      · simp only [vpternlogdRows, vpternlogdOk, AvxRegOrMem.inScope]
+      · simp only [vpternlogRows, vpternlogdOk, AvxRegOrMem.inScope]
         cases hp : imm8Place val c with
         | none => rw [hp] at hi; simp [← hi]
         | some ip =>
@@ -2116,9 +2217,10 @@ theorem vpternlogd_encodable (aw : AvxWidth) (dst : AvxDst aw) (a b : AvxRegOrMe
             simp only [imm8Place] at hp; split at hp <;> (try split at hp) <;> simp at hp; exact ⟨_, hp.symm⟩
           have := fun f => evexRow_rr_isSome val f x.base.num d.base.num y.base.num [.imm bs]
           simp only [List.cons_append, List.nil_append] at this
-          cases aw <;> simp only [byWidth, List.any_cons, List.any_nil, Bool.or_false] <;>
+          rcases hn with rfl | rfl <;> cases aw <;>
+            simp only [ternFormRR, byWidth, List.any_cons, List.any_nil, Bool.or_false] <;>
             rw [this] <;> first | simp [← hi] | rfl | exact .inr ⟨bs, rfl⟩
-      · simp only [vpternlogdRows, vpternlogdOk, AvxRegOrMem.inScope, Place.evexMem]
+      · simp only [vpternlogRows, vpternlogdOk, AvxRegOrMem.inScope, Place.evexMem]
         cases hp : imm8Place val c with
         | none => rw [hp] at hi; simp [← hi]
         | some ip =>
@@ -2127,10 +2229,11 @@ theorem vpternlogd_encodable (aw : AvxWidth) (dst : AvxDst aw) (a b : AvxRegOrMe
             simp only [imm8Place] at hp; split at hp <;> (try split at hp) <;> simp at hp; exact ⟨_, hp.symm⟩
           have := fun f k => evexRow_rm_isSome val f x.base.num d.base.num k mb [.imm bs]
           simp only [List.cons_append, List.nil_append] at this
-          cases aw <;> simp only [byWidth, List.any_cons, List.any_nil, Bool.or_false] <;>
+          rcases hn with rfl | rfl <;> cases aw <;>
+            simp only [ternFormM, byWidth, List.any_cons, List.any_nil, Bool.or_false] <;>
             rw [this] <;> first | simp [← hi, Bool.and_comm] | rfl | exact .inr ⟨bs, rfl⟩
-    · rcases b with y | mb <;> simp [vpternlogdRows, vpternlogdOk, AvxRegOrMem.inScope]
-  · rcases a with x | ma <;> rcases b with y | mb <;> simp [vpternlogdRows, vpternlogdOk, AvxRegOrMem.inScope]
+    · rcases b with y | mb <;> simp [vpternlogRows, vpternlogdOk, AvxRegOrMem.inScope]
+  · rcases a with x | ma <;> rcases b with y | mb <;> simp [vpternlogRows, vpternlogdOk, AvxRegOrMem.inScope]
 
 /-! ### Permutes (kraken#206): `vpshufb`, `vshufps`, `vpermi2q`, `vpermi2d`, `vinserti64x4` -/
 
@@ -2875,6 +2978,16 @@ theorem inScope_of_movxMem {w w'} (d : RegOrMem w) (s : RegOrMem w') (h : memInS
   · rw [inScope_of_memInScope32 s h]; rfl
   · cases h
 
+/-- `movbe`: a memory operand in scope at a 32-bit address size, with a register, is in scope at 64
+bits. -/
+theorem inScope_of_movbeMem {w} (d s : RegOrMem w) (hw : (w != .W8) = true)
+    (h : memInScope32 (movbeMem? d s) = true) :
+    (Instr.regular .W64 w (.movbe d s)).inScope = true := by
+  rw [inScope_movbe]; simp only [hw, Bool.true_and]
+  rcases d with _ | _ <;> rcases s with _ | _ <;> first | cases h | skip
+  · rw [inScope_of_memInScope32 (.mem _) h]; rfl
+  · rw [inScope_of_memInScope32 (.mem _) h]; rfl
+
 /-! ## `tzcnt`, `lzcnt`, `popcnt`, `bsr`, `bsf`, `btc`, `xchg` -/
 
 theorem cnt_encodable (op : CntOp) (w : Width) (d : Reg w) (src : RegOrMem w) (val : Val)
@@ -3084,6 +3197,15 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
         exact encodings32_isEmpty _ (.regular .W64 w (.mov dst src)) (memOf? dst src) val rfl rfl
           (by cases src <;> rfl) (fun h => by rw [inScope_mov]; exact inScope_of_memOf32 dst src h)
           (mov_encodable _ _ _ _)
+      case movbe dst src =>
+        cases w
+        case W8 =>
+          rw [encodings_isEmpty]
+          show (!(rows32 (movbeMem? dst src) []).any _) = _
+          unfold rows32; split <;> rfl
+        all_goals
+          exact encodings32_isEmpty _ (.regular .W64 _ (.movbe dst src)) (movbeMem? dst src) val rfl rfl rfl
+            (inScope_of_movbeMem dst src rfl) (movbe_encodable _ _ _ _)
       case movsx w' dst src =>
         exact encodings32_isEmpty _ (.regular .W64 w (.movsx dst src)) (movxMem? dst src) val rfl rfl rfl
           (inScope_of_movxMem dst src)
@@ -3217,6 +3339,30 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
       case sarx d src cnt =>
         exact encodings32_isEmpty _ (.regular .W64 w (.sarx d src cnt)) src.mem? val rfl rfl rfl
           (inScope_of_memInScope32 src) (shiftx_encodable .sarx _ _ _ _ _ _ (.inr (.inr ⟨rfl, rfl⟩)))
+      case andn d v src =>
+        exact encodings32_isEmpty _ (.regular .W64 w (.andn d v src)) src.mem? val rfl rfl rfl
+          (inScope_of_memInScope32 src) (bmi3_encodable .andn _ _ _ _ _ _ rfl rfl rfl)
+      case bextr d src v =>
+        exact encodings32_isEmpty _ (.regular .W64 w (.bextr d src v)) src.mem? val rfl rfl rfl
+          (inScope_of_memInScope32 src) (bmi3_encodable .bextr _ _ _ _ _ _ rfl rfl rfl)
+      case bzhi d src v =>
+        exact encodings32_isEmpty _ (.regular .W64 w (.bzhi d src v)) src.mem? val rfl rfl rfl
+          (inScope_of_memInScope32 src) (bmi3_encodable .bzhi _ _ _ _ _ _ rfl rfl rfl)
+      case pdep d v src =>
+        exact encodings32_isEmpty _ (.regular .W64 w (.pdep d v src)) src.mem? val rfl rfl rfl
+          (inScope_of_memInScope32 src) (bmi3_encodable .pdep _ _ _ _ _ _ rfl rfl rfl)
+      case pext d v src =>
+        exact encodings32_isEmpty _ (.regular .W64 w (.pext d v src)) src.mem? val rfl rfl rfl
+          (inScope_of_memInScope32 src) (bmi3_encodable .pext _ _ _ _ _ _ rfl rfl rfl)
+      case blsi d src =>
+        exact encodings32_isEmpty _ (.regular .W64 w (.blsi d src)) src.mem? val rfl rfl rfl
+          (inScope_of_memInScope32 src) (bls_encodable .blsi _ _ _ _ _ rfl rfl rfl)
+      case blsmsk d src =>
+        exact encodings32_isEmpty _ (.regular .W64 w (.blsmsk d src)) src.mem? val rfl rfl rfl
+          (inScope_of_memInScope32 src) (bls_encodable .blsmsk _ _ _ _ _ rfl rfl rfl)
+      case blsr d src =>
+        exact encodings32_isEmpty _ (.regular .W64 w (.blsr d src)) src.mem? val rfl rfl rfl
+          (inScope_of_memInScope32 src) (bls_encodable .blsr _ _ _ _ _ rfl rfl rfl)
       all_goals rfl
     all_goals try rfl
     cases op
@@ -3239,6 +3385,14 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
     case shlx => exact shiftx_encodable .shlx _ _ _ _ _ _ (.inl ⟨rfl, rfl⟩)
     case shrx => exact shiftx_encodable .shrx _ _ _ _ _ _ (.inr (.inl ⟨rfl, rfl⟩))
     case sarx => exact shiftx_encodable .sarx _ _ _ _ _ _ (.inr (.inr ⟨rfl, rfl⟩))
+    case andn => exact bmi3_encodable .andn _ _ _ _ _ _ rfl rfl rfl
+    case bextr => exact bmi3_encodable .bextr _ _ _ _ _ _ rfl rfl rfl
+    case bzhi => exact bmi3_encodable .bzhi _ _ _ _ _ _ rfl rfl rfl
+    case pdep => exact bmi3_encodable .pdep _ _ _ _ _ _ rfl rfl rfl
+    case pext => exact bmi3_encodable .pext _ _ _ _ _ _ rfl rfl rfl
+    case blsi => exact bls_encodable .blsi _ _ _ _ _ rfl rfl rfl
+    case blsmsk => exact bls_encodable .blsmsk _ _ _ _ _ rfl rfl rfl
+    case blsr => exact bls_encodable .blsr _ _ _ _ _ rfl rfl rfl
     case imul => exact imul_encodable _ _ _ _ _
     case inc => exact un_encodable .inc _ _ _ _ (fun _ => rfl) rfl rfl
     case dec => exact un_encodable .dec _ _ _ _ (fun _ => rfl) rfl rfl
@@ -3258,6 +3412,7 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
     case jrcxz => exact jrcxz_encodable _ _ _
     case loop => exact loop_encodable _ _ _ _
     case mov => exact mov_encodable _ _ _ _
+    case movbe => exact movbe_encodable _ _ _ _
     case movsx w' _ _ => exact movx_encodable true _ w' _ _ _ _ (fun _ => rfl) rfl (by cases w <;> cases w' <;> rfl)
     case movzx w' _ _ => exact movx_encodable false _ w' _ _ _ _ (fun _ => rfl) rfl (by cases w <;> cases w' <;> rfl)
     case lea => exact lea_encodable _ _ _ _
@@ -3285,6 +3440,9 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
     case cld => exact flag_encodable _ _ (.inl rfl) _
     case std => exact flag_encodable _ _ (.inr (.inl rfl)) _
     case nop => exact flag_encodable _ _ (.inr (.inr rfl)) _
+    case cbw | cwd =>
+      rw [encodings_isEmpty]
+      cases w <;> rfl
     case movs rep | stos rep =>
       rw [encodings_isEmpty]
       cases rep <;> cases w <;> rfl
@@ -3353,7 +3511,11 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
       case sha256rnds2 => exact sha256rnds2_encodable _ _ _ _
       case vmovdqu32 => exact vmovdqu32_encodable _ _ _ _
       case vmovdqa32 => exact vmovdqa32_encodable _ _ _ _
-      case vpternlog n _ _ _ _ => cases n <;> first | exact vpternlogd_encodable _ _ _ _ _ _ | rfl
+      case vpternlog n _ _ _ _ =>
+        cases n
+        case W32 => exact vpternlog_encodable _ (.inl rfl) _ _ _ _ _ _
+        case W64 => exact vpternlog_encodable _ (.inr rfl) _ _ _ _ _ _
+        all_goals rfl
       case vpshufb => exact vpshufb_encodable _ _ _ _ _
       case vshufps => exact vshufps_encodable _ _ _ _ _ _
       case vpermi2 n _ _ _ =>
@@ -3536,8 +3698,11 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
         cases n
         case W32 =>
           exact encodings32_isEmpty _ (.avx .W64 w (.vpternlog .W32 dst a b c)) (avxMem3? dst a b) val rfl rfl
-            (by cases w <;> rfl) (inScope_of_avxMem3 dst a b) (vpternlogd_encodable _ _ _ _ _ _)
-        all_goals rfl
+            (by cases w <;> rfl) (inScope_of_avxMem3 dst a b) (vpternlog_encodable _ (.inl rfl) _ _ _ _ _ _)
+        case W64 =>
+          exact encodings32_isEmpty _ (.avx .W64 w (.vpternlog .W64 dst a b c)) (avxMem3? dst a b) val rfl rfl
+            (by cases w <;> rfl) (inScope_of_avxMem3 dst a b) (vpternlog_encodable _ (.inr rfl) _ _ _ _ _ _)
+        all_goals exact encodings_nil _ _ (rows32_nil _) (by cases w <;> rfl)
       case vpshufb dst a b =>
         exact encodings32_isEmpty _ (.avx .W64 w (.vpshufb dst a b)) (avxMem3? dst a b) val rfl rfl
           (by cases w <;> rfl) (inScope_of_avxMem3 dst a b) (vpshufb_encodable _ _ _ _ _)

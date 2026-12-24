@@ -326,7 +326,7 @@ macro "vex_bin_interp_mem " hd:ident O:ident : tactic => `(tactic| (
   simp only [$O:ident]
   simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx,
     Kraken.Effects.All]
-  simp only [interp_addrA $hd:ident, zeroExtend_memAddr, MachineData.loadAvx, Bool.false_and,
+  simp only [interp_addrA $hd:ident, zeroExtend_memAddr, MachineData.loadAvx_eq, Bool.false_and,
     Bool.false_eq_true, ite_false]
   rw [Kraken.Effects.All_require_read_access]
   split

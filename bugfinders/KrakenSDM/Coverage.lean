@@ -126,7 +126,10 @@ inductive Coverage
 
 /-- Each constructor of Kraken's `Operation`, in declaration order, with its coverage. -/
 def opCoverage : List (Name × Coverage) :=
-  [(`mov, .proved), (`movsx, .proved), (`movzx, .proved), (`push, .proved), (`pop, .proved),
+  [(`mov, .proved), (`movbe, .proved), (`movsx, .proved), (`movzx, .proved),
+   -- kraken#409: `cbw`/`cwde`/`cdqe` (`98`) and `cwd`/`cdq`/`cqo` (`99`), at 16, 32 and 64 bits.
+   (`cbw, .proved), (`cwd, .proved),
+   (`push, .proved), (`pop, .proved),
    -- `movs`, `stos`: proved at a 64-bit address size, with and without `rep`, and without `rep` at a
    -- 32-bit one (`addr32`); `rep` at a 32-bit one is tested only: a zero count there is unsound until
    -- kraken#252 (GAPS.md, GAP-14).
@@ -142,7 +145,11 @@ def opCoverage : List (Name × Coverage) :=
    (`bt, .proved), (`bts, .proved), (`btr, .proved),
    -- `xchg`: between registers; with a memory operand it locks implicitly, out of scope (GAP-3).
    (`btc, .proved), (`xchg, .partial), (`rorx, .proved), (`shlx, .proved),
-   (`shrx, .proved), (`sarx, .proved), (`cld, .proved),
+   (`shrx, .proved), (`sarx, .proved),
+   -- kraken#408 (BMI1, BMI2), at 32 and 64 bits.
+   (`andn, .proved), (`bextr, .proved), (`blsi, .proved), (`blsmsk, .proved), (`blsr, .proved),
+   (`bzhi, .proved), (`pdep, .proved), (`pext, .proved),
+   (`cld, .proved),
    (`std, .proved), (`jcc, .proved),
    -- `jrcxz` (kraken#255): `JRCXZ_RELBRb` (`E3 cb`) and, at a 32-bit address size,
    -- `JECXZ_RELBRb_1` (`67 E3 cb`). `jcxz` (16-bit address size) has no 64-bit-mode encoding.
@@ -162,10 +169,10 @@ def opCoverage : List (Name × Coverage) :=
 def avxCoverage : List (Name × Coverage) :=
   [(`movups, .proved), (`vmovups, .proved), (`movaps, .proved),
    (`vmovaps, .proved), (`vmovdqa, .proved), (`subps, .proved),
-   -- `padd`, `vpadd`, `vpror`, the shifts and `vpermi2` (kraken#349, #350, #352), and `vpternlog`,
-   -- take the lane width. `padd`, `vpadd` and `vpermi2` are encoded and proved at every lane width;
-   -- the shifts (`psll`, `psrl`, `vpsll`, `vpsrl`) at word, doubleword and quadword lanes; `vpror`
-   -- at doubleword and quadword lanes; `vpternlog` at doubleword lanes only (`.partial`).
+   -- `padd`, `vpadd`, `vpror`, the shifts and `vpermi2` (kraken#349, #350, #352), and `vpternlog`
+   -- (kraken#422), take the lane width. `padd`, `vpadd` and `vpermi2` are encoded and proved at every
+   -- lane width; the shifts (`psll`, `psrl`, `vpsll`, `vpsrl`) at word, doubleword and quadword
+   -- lanes; `vpror` and `vpternlog` at doubleword and quadword lanes.
    (`addps, .proved), (`movdqu, .proved), (`movdqa, .proved),
    -- Legacy `movd`/`movq` and `pcmpeq` (kraken#395).
    (`movToAvx, .proved), (`movFromAvx, .proved),
@@ -187,7 +194,7 @@ def avxCoverage : List (Name × Coverage) :=
    -- `vpcmpeq` (kraken#395, VEX only). `vperm` (kraken#395): encoded and proved at every lane width
    -- (`vpermd`/`vpermq` have no xmm form).
    (`vpcmpeq, .proved), (`vperm, .proved), (`vpror, .proved),
-   (`vpternlog, .partial), (`vpshufb, .proved), (`vshufps, .proved),
+   (`vpternlog, .proved), (`vpshufb, .proved), (`vshufps, .proved),
    (`vpermi2, .proved), (`vinserti64x4, .proved),
    (`vpsll, .proved), (`vpsrl, .proved),
    -- AVX2 bitwise operations (kraken#350): VEX only, proved.
@@ -251,6 +258,9 @@ def opProved : (w : Width) → Operation w → Bool
   | w, .mulx _ _ src => (w == .W32 || w == .W64) && src.inScope
   | w, .rorx _ src _ | w, .shlx _ src _ | w, .shrx _ src _ | w, .sarx _ src _ =>
     (w == .W32 || w == .W64) && src.inScope
+  | w, .andn _ _ src | w, .pdep _ _ src | w, .pext _ _ src => (w == .W32 || w == .W64) && src.inScope
+  | w, .bextr _ src _ | w, .bzhi _ src _ => (w == .W32 || w == .W64) && src.inScope
+  | w, .blsi _ src | w, .blsmsk _ src | w, .blsr _ src => (w == .W32 || w == .W64) && src.inScope
   | w, .imul dst src1 src2 => w != .W8 && imulShape dst src1 src2
   | _, .jcc _ _ => true
   | _, .jrcxz _ => true
@@ -263,6 +273,7 @@ def opProved : (w : Width) → Operation w → Bool
   | _, .call (.mem m) => m.inScope
   | _, .ret => true
   | _, .cld | _, .std => true
+  | w, .cbw | w, .cwd => w != .W8
   | .W32, .bswap _ | .W64, .bswap _ => true
   | .W8, .setcc _ (.reg _) => true
   | .W8, .setcc _ (.mem m) => m.inScope
@@ -278,6 +289,7 @@ def opProved : (w : Width) → Operation w → Bool
   | _, .nop => true
   | _, .mov dst src => aluShape dst src
   | w, .movsx (.reg _) src | w, .movzx (.reg _) src => w != .W8 && src.inScope
+  | w, .movbe dst src => w != .W8 && isMem dst != isMem src && dst.inScope && src.inScope
   | w, .lea _ m => w != .W8 && m.inScope
   | _, .movs _ | _, .stos _ => true
   | _, .shl _ _ | _, .shr _ _ | _, .sar _ _ | _, .rol _ _ | _, .ror _ _ | _, .rcl _ _ | _, .rcr _ _ => true
@@ -300,7 +312,7 @@ def evexMovProved : (w : AvxWidth) → AvxDst w → AvxRegOrMem w → Bool
   | _, .avx _, .mem m | _, .mem m, .avx _ => m.inScope
   | _, .mem _, .mem _ => false
 
-/-- `Instr.proved` for AVX-512 `vpternlogd` (EVEX): the destination and the second operand two of
+/-- `Instr.proved` for AVX-512 `vpternlogd` and `vpternlogq` (EVEX): the destination and the second operand two of
 the 32 vector registers, the third a register or a memory operand in scope, at every vector length. -/
 def ternProved : (w : AvxWidth) → AvxDst w → AvxRegOrMem w → AvxRegOrMem w → Bool
   | _, .avx _, .avx _, .avx _ => true
@@ -434,7 +446,7 @@ def avxProved : (w : AvxWidth) → AvxOperation w → Bool
   | w, .vmovdqu dst src => evexMovProved w dst src
   | w, .vmovdqu32 dst src | w, .vmovdqa32 dst src | w, .vmovups dst src => evexMovProved w dst src
   | w, .vmovaps dst src | w, .vmovdqa dst src => evexMovProved w dst src
-  | w, .vpternlog .W32 dst a b _ => ternProved w dst a b
+  | w, .vpternlog .W32 dst a b _ | w, .vpternlog .W64 dst a b _ => ternProved w dst a b
   | w, .vshufps dst a b _ => ternProved w dst a b
   | w, .vpclmulqdq dst a b _ => ternProved w dst a b
   | w, .vpshufb dst a b | w, .vpermi2 _ dst a b => vpadddProved w dst a b
@@ -488,6 +500,16 @@ none (an absolute address, or an index alone), with or without an index, or `rip
   destination and count register, and `rorx` likewise with any constant that fits a byte as the
   count, on a processor with BMI2 (`Instr.features`); from memory also at a 32-bit address size,
   every operand `AddrExpr.inScope32` admits;
+- `andn` (BMI1), `pdep` and `pext` (BMI2) at 32 and 64 bits from a register or memory operand in
+  scope, any three registers, on a processor with the feature (`Instr.features`); from memory also
+  at a 32-bit address size, every operand `AddrExpr.inScope32` admits;
+- `bextr` (BMI1) and `bzhi` (BMI2) at 32 and 64 bits from a register or memory operand in scope,
+  any destination and control or index register, on a processor with the feature
+  (`Instr.features`); from memory also at a 32-bit address size, every operand
+- `blsi`, `blsmsk` and `blsr` at 32 and 64 bits from a register or memory operand in scope, any
+  destination (the source register included), on a processor with BMI1 (`Instr.features`); from
+  memory also at a 32-bit address size (`67` before the VEX prefix), every operand
+  `AddrExpr.inScope32` admits;
 - two- and three-operand `imul` at 16, 32 and 64 bits in the shapes `imulShape` admits (every shape
   an assembler encodes without APX), with any constant as the immediate; with a memory operand also
   at a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
@@ -500,6 +522,8 @@ none (an absolute address, or an index alone), with or without an index, or `rip
   also at a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
 - `ret`;
 - `cld` and `std`;
+- `cbw`, `cwde` and `cdqe`, and `cwd`, `cdq` and `cqo` (Kraken's `cbw` and `cwd` at 16, 32 and 64
+  bits);
 - `bswap` at 32 and 64 bits;
 - `setcc` into any 8-bit register or memory operand in scope, every condition; into memory also at
   a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
@@ -523,6 +547,8 @@ none (an absolute address, or an index alone), with or without an index, or `rip
 - `movsx` and `movzx` into a register at 16, 32 and 64 bits, from a register or a memory operand
   in scope; from memory also at a 32-bit address size (`67`), every operand `AddrExpr.inScope32`
   admits;
+- `movbe` at 16, 32 and 64 bits, from a memory operand in scope into a register and from a register
+  into one; also at a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
 - `lea` at 16, 32 and 64 bits, every memory operand in scope; also at a 32-bit address size (`67`),
   every operand `AddrExpr.inScope32` admits;
 - `movs` and `stos` at every width, with and without `rep`, at a 64-bit address size; without
@@ -582,10 +608,10 @@ none (an absolute address, or an index alone), with or without an index, or `rip
 - AVX-512 `vmovdqu32` and `vmovdqa32` (EVEX) at every vector length, between two of the 32 vector
   registers and between one of them and a memory operand in scope, likewise; to and from memory also
   at a 32-bit address size (`67` before the EVEX prefix), every operand `AddrExpr.inScope32` admits;
-- AVX-512 `vpternlogd` (EVEX) at every vector length on the 32 vector registers, the last source a
-  register or a memory operand in scope, with any constant as the immediate, likewise; from memory
-  also at a 32-bit address size (`67` before the EVEX prefix), every operand `AddrExpr.inScope32`
-  admits;
+- AVX-512 `vpternlogd` and `vpternlogq` (EVEX) at every vector length on the 32 vector registers,
+  the last source a register or a memory operand in scope, with any constant as the immediate,
+  likewise; from memory also at a 32-bit address size (`67` before the EVEX prefix), every operand
+  `AddrExpr.inScope32` admits;
 - AVX-512 `vprord` and `vprorq` (EVEX) at every vector length on the 32 vector registers, the source
   a register or a memory operand in scope, with any constant as the immediate, likewise; from memory
   also at a 32-bit address size (`67` before the EVEX prefix), every operand `AddrExpr.inScope32`
@@ -620,12 +646,15 @@ def _root_.Kraken.X64.Instr.proved : Instr → Bool
   | .regular .W32 _ (.not d) => memInScope32 d.mem?
   | .regular .W32 _ (.mov dst src) => memInScope32 (memOf? dst src)
   | .regular .W32 _ (.movsx dst src) | .regular .W32 _ (.movzx dst src) => memInScope32 (movxMem? dst src)
+  | .regular .W32 w (.movbe dst src) => w != .W8 && memInScope32 (movbeMem? dst src)
   | .regular .W32 _ (.lea _ m) => memInScope32 (some m)
   | .regular .W32 _ (.cmovcc _ _ src) => memInScope32 src.mem?
   | .regular .W32 _ (.setcc _ dst) => memInScope32 dst.mem?
   | .regular .W32 _ (.mul src) | .regular .W32 _ (.imul1 src) => memInScope32 src.mem?
   | .regular .W32 _ (.div src) | .regular .W32 _ (.idiv src) => memInScope32 src.mem?
   | .regular .W32 _ (.adcx _ src) | .regular .W32 _ (.adox _ src) => memInScope32 src.mem?
+  | .regular .W32 _ (.andn _ _ src) | .regular .W32 _ (.pdep _ _ src) | .regular .W32 _ (.pext _ _ src) =>
+    memInScope32 src.mem?
   | .regular .W32 _ (.push src) => memInScope32 src.mem?
   | .regular .W32 _ (.pop dst) => memInScope32 dst.mem?
   | .regular .W32 _ (.jmp t) | .regular .W32 _ (.call t) => memInScope32 t.mem?
@@ -652,6 +681,9 @@ def _root_.Kraken.X64.Instr.proved : Instr → Bool
   | .regular .W32 _ (.btc dst src) => memInScope32 (memOf? dst src)
   | .regular .W32 _ (.rorx _ src _) | .regular .W32 _ (.shlx _ src _) | .regular .W32 _ (.shrx _ src _)
   | .regular .W32 _ (.sarx _ src _) => memInScope32 src.mem?
+  | .regular .W32 _ (.bextr _ src _) | .regular .W32 _ (.bzhi _ src _) => memInScope32 src.mem?
+  | .regular .W32 _ (.blsi _ src) | .regular .W32 _ (.blsmsk _ src) | .regular .W32 _ (.blsr _ src) =>
+    memInScope32 src.mem?
   | .avx .W32 _ (.vmovaps dst src) | .avx .W32 _ (.vmovdqa dst src) => memInScope32 (avxMem? dst src)
   | .avx .W32 _ (.vmovdqu dst src) | .avx .W32 _ (.vmovups dst src)
   | .avx .W32 _ (.vmovdqu32 dst src) | .avx .W32 _ (.vmovdqa32 dst src) => memInScope32 (avxMem? dst src)
@@ -661,7 +693,8 @@ def _root_.Kraken.X64.Instr.proved : Instr → Bool
   | .avx .W32 _ (.pshufb dst src) | .avx .W32 _ (.palignr dst src _) | .avx .W32 _ (.pblendw dst src _)
   | .avx .W32 _ (.pshufd dst src _) => memInScope32 (avxMem? dst src)
   | .avx .W32 _ (.vpadd _ dst a b) => memInScope32 (avxMem3? dst a b)
-  | .avx .W32 _ (.vpternlog .W32 dst a b _) => memInScope32 (avxMem3? dst a b)
+  | .avx .W32 _ (.vpternlog n dst a b _) =>
+    match n with | .W32 | .W64 => memInScope32 (avxMem3? dst a b) | _ => false
   | .avx .W32 _ (.vpand dst a b) | .avx .W32 _ (.vpandn dst a b) | .avx .W32 _ (.vpor dst a b)
   | .avx .W32 _ (.vpxor dst a b) | .avx .W32 _ (.vpcmpeq _ dst a b) => memInScope32 (avxMem3? dst a b)
   | .avx .W32 _ (.vpermi2 _ dst a b) => memInScope32 (avxMem3? dst a b)
@@ -708,7 +741,7 @@ def provedWitnesses : List Instr :=
   [q (.mov (.reg a) r), q (.movsx (.reg a) (RegOrMem.reg (Reg.low .rbx .W8))),
    q (.movzx (.reg a) (RegOrMem.reg (Reg.low .rbx .W8))), q (.push r), q (.pop (.reg a)),
    .regular .W64 .W8 (.setcc .z (.reg (.low .rax .W8))), q (.cmovcc .z a (.reg b)),
-   q (.movs false), q (.stos false), q (.lea a m),
+   q (.movs false), q (.stos false), q (.lea a m), q (.movbe (.reg a) (.mem m)),
    q (.add (.reg a) r), q (.adc (.reg a) r), q (.adcx a (.reg b)), q (.adox a (.reg b)),
    q (.inc (.reg a)), q (.dec (.reg a)), q (.neg (.reg a)), q (.sub (.reg a) r), q (.sbb (.reg a) r),
    q (.cmp (.reg a) r), q (.mul (.reg b)), q (.mulx a b (.reg c)), q (.imul1 (.reg b)),
@@ -720,7 +753,10 @@ def provedWitnesses : List Instr :=
    q (.bsf a (.reg b)), q (.bsr a (.reg b)), q (.popcnt a (.reg b)), q (.bt (.reg a) r),
    q (.bts (.reg a) r), q (.btr (.reg a) r), q (.btc (.reg a) r), q (.xchg (.reg a) b),
    q (.rorx a (.reg b) k), q (.shlx a (.reg b) c), q (.shrx a (.reg b) c), q (.sarx a (.reg b) c),
-   q .cld, q .std, q (.jcc .z "l"), q (.jrcxz "l"), q (.loop none "l"), q (.jmp (.rel k)),
+   q (.andn a b (.reg c)), q (.pdep a b (.reg c)), q (.pext a b (.reg c)),
+   q (.bextr a (.reg b) c), q (.bzhi a (.reg b) c),
+   q (.blsi a (.reg b)), q (.blsmsk a (.reg b)), q (.blsr a (.reg b)),
+   q .cld, q .std, q .cbw, q .cwd, q (.jcc .z "l"), q (.jrcxz "l"), q (.loop none "l"), q (.jmp (.rel k)),
    q (.call (.rel k)), q .ret, q .nop,
    v (.movups x0 x1), v (.vmovups x0 x1), v (.movaps x0 x1), v (.vmovaps x0 x1), v (.vmovdqa x0 x1),
    v (.subps x0 x1), v (.addps x0 x1), v (.movdqu x0 x1), v (.movdqa x0 x1), v (.padd .W32 x0 x1),

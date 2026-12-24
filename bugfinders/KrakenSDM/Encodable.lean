@@ -107,6 +107,9 @@ def _root_.Kraken.X64.Instr.inScope : Instr → Bool
   | .regular .W64 _ (.mulx _ _ src) => src.inScope
   | .regular .W64 _ (.rorx _ src _) | .regular .W64 _ (.shlx _ src _) | .regular .W64 _ (.shrx _ src _)
   | .regular .W64 _ (.sarx _ src _) => src.inScope
+  | .regular .W64 _ (.andn _ _ src) | .regular .W64 _ (.bextr _ src _) | .regular .W64 _ (.blsi _ src)
+  | .regular .W64 _ (.blsmsk _ src) | .regular .W64 _ (.blsr _ src) | .regular .W64 _ (.bzhi _ src _)
+  | .regular .W64 _ (.pdep _ _ src) | .regular .W64 _ (.pext _ _ src) => src.inScope
   | .regular .W64 _ (.imul _ src1 src2) =>
     src1.inScope && (match src2 with | .regOrMem s => s.inScope | .imm _ => true)
   | .regular .W64 _ (.test a b) => a.inScope && (match b with | .regOrMem s => s.inScope | .imm _ => true)
@@ -120,10 +123,15 @@ def _root_.Kraken.X64.Instr.inScope : Instr → Bool
   | .regular .W64 _ (.loop _ _) => true
   | .regular .W64 _ (.mov dst src) => dst.inScope && (match src with | .regOrMem s => s.inScope | .imm _ => true)
   | .regular .W64 _ (.movsx dst src) | .regular .W64 _ (.movzx dst src) => dst.inScope && src.inScope
+  -- `movbe` at 16, 32 and 64 bits, between a register and memory (`Operation.noWidth`,
+  -- `Operation.noOperands`).
+  | .regular .W64 w (.movbe dst src) => w != .W8 && isMem dst != isMem src && dst.inScope && src.inScope
   | .regular .W64 _ (.lea _ m) => m.inScope
   | .regular .W64 _ (.cmovcc _ _ src) => src.inScope
   | .regular .W64 _ (.setcc _ dst) => dst.inScope
   | .regular .W64 _ (.bswap _) | .regular .W64 _ .cld | .regular .W64 _ .std => true
+  -- `cbw` and `cwd` at 16, 32 and 64 bits; 8 bits has no encoding (`Operation.noWidth`).
+  | .regular .W64 w .cbw | .regular .W64 w .cwd => w != .W8
   | .regular .W64 _ (.tzcnt _ src) | .regular .W64 _ (.lzcnt _ src) | .regular .W64 _ (.popcnt _ src)
   | .regular .W64 _ (.bsf _ src) | .regular .W64 _ (.bsr _ src) => src.inScope
   | .regular .W64 _ (.bt dst src) | .regular .W64 _ (.bts dst src) | .regular .W64 _ (.btr dst src)
@@ -157,7 +165,8 @@ def _root_.Kraken.X64.Instr.inScope : Instr → Bool
   | .avx .W64 _ (.psll n dst c) | .avx .W64 _ (.psrl n dst c) => shiftLane n && c.inScope && dst.inScope
   | .avx .W64 _ .vzeroupper => true
   | .avx .W64 _ (.vmovdqu32 dst src) | .avx .W64 _ (.vmovdqa32 dst src) => dst.inScope && src.inScope
-  | .avx .W64 _ (.vpternlog n dst a b _) => match n with | .W32 => dst.inScope && a.inScope && b.inScope | _ => false
+  | .avx .W64 _ (.vpternlog n dst a b _) =>
+    match n with | .W32 | .W64 => dst.inScope && a.inScope && b.inScope | _ => false
   | .avx .W64 _ (.vpror n dst src _) => match n with | .W32 | .W64 => dst.inScope && src.inScope | _ => false
   | .avx .W64 _ (.vpermi2 _ dst a b) => dst.inScope && a.inScope && b.inScope
   | .avx .W64 w (.vperm n dst a b) => permWidth n w && dst.inScope && a.inScope && b.inScope
@@ -184,6 +193,7 @@ def _root_.Kraken.X64.Instr.inScope : Instr → Bool
   | .regular .W32 _ (.not d) => memInScope32 d.mem?
   | .regular .W32 _ (.mov dst src) => memInScope32 (memOf? dst src)
   | .regular .W32 _ (.movsx dst src) | .regular .W32 _ (.movzx dst src) => memInScope32 (movxMem? dst src)
+  | .regular .W32 w (.movbe dst src) => w != .W8 && memInScope32 (movbeMem? dst src)
   | .regular .W32 _ (.lea _ m) => memInScope32 (some m)
   | .regular .W32 _ (.cmovcc _ _ src) => memInScope32 src.mem?
   | .regular .W32 _ (.setcc _ dst) => memInScope32 dst.mem?
@@ -218,6 +228,9 @@ def _root_.Kraken.X64.Instr.inScope : Instr → Bool
   | .regular .W32 _ (.btc dst src) => memInScope32 (memOf? dst src)
   | .regular .W32 _ (.rorx _ src _) | .regular .W32 _ (.shlx _ src _) | .regular .W32 _ (.shrx _ src _)
   | .regular .W32 _ (.sarx _ src _) => memInScope32 src.mem?
+  | .regular .W32 _ (.andn _ _ src) | .regular .W32 _ (.bextr _ src _) | .regular .W32 _ (.blsi _ src)
+  | .regular .W32 _ (.blsmsk _ src) | .regular .W32 _ (.blsr _ src) | .regular .W32 _ (.bzhi _ src _)
+  | .regular .W32 _ (.pdep _ _ src) | .regular .W32 _ (.pext _ _ src) => memInScope32 src.mem?
   | .avx .W32 _ (.vmovdqu dst src) | .avx .W32 _ (.vmovups dst src) | .avx .W32 _ (.vmovdqu32 dst src)
   | .avx .W32 _ (.vmovdqa32 dst src) => memInScope32 (avxMem? dst src)
   | .avx .W32 _ (.vmovaps dst src) | .avx .W32 _ (.vmovdqa dst src) => memInScope32 (avxMem? dst src)
@@ -229,7 +242,8 @@ def _root_.Kraken.X64.Instr.inScope : Instr → Bool
   | .avx .W32 _ (.pclmulqdq dst src _) => memInScope32 (avxMem? dst src)
   | .avx .W32 _ (.vpclmulqdq dst a b _) => memInScope32 (avxMem3? dst a b)
   | .avx .W32 _ (.vpadd _ dst a b) => memInScope32 (avxMem3? dst a b)
-  | .avx .W32 _ (.vpternlog n dst a b _) => match n with | .W32 => memInScope32 (avxMem3? dst a b) | _ => false
+  | .avx .W32 _ (.vpternlog n dst a b _) =>
+    match n with | .W32 | .W64 => memInScope32 (avxMem3? dst a b) | _ => false
   | .avx .W32 _ (.vpror n dst src _) =>
     match n with | .W32 | .W64 => memInScope32 (avxMem? dst src) | _ => false
   | .avx .W32 _ (.vpermi2 _ dst a b) => memInScope32 (avxMem3? dst a b)
@@ -331,7 +345,7 @@ def evexMovOk (val : Val) : (aw : AvxWidth) → AvxDst aw → AvxRegOrMem aw →
   | _, .avx _, .mem m | _, .mem m, .avx _ => m.ok val
   | _, .mem _, .mem _ => false
 
-/-- AVX-512 `vpternlogd` (`vpternlogdRows`): registers as the destination and the second operand,
+/-- AVX-512 `vpternlogd` and `vpternlogq` (`vpternlogRows`): registers as the destination and the second operand,
 the third a register or memory, and an 8-bit immediate. -/
 def vpternlogdOk (val : Val) : (aw : AvxWidth) → AvxDst aw → AvxRegOrMem aw → AvxRegOrMem aw → ConstExpr → Bool
   | _, .avx _, .avx _, .avx _, c => imm8Ok val c
@@ -396,6 +410,11 @@ def _root_.Kraken.X64.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   -- `shlx`, `shrx`, `sarx` and `rorx` (BMI2) likewise; `rorx`'s immediate is a byte.
   | .regular .W64 w (.shlx _ src _) | .regular .W64 w (.shrx _ src _) | .regular .W64 w (.sarx _ src _) =>
     (w == .W32 || w == .W64) && src.ok val
+  -- The BMI1 and BMI2 bit operations likewise (VEX.W0 and VEX.W1 forms only).
+  | .regular .W64 w (.andn _ _ src) | .regular .W64 w (.bextr _ src _) | .regular .W64 w (.blsi _ src)
+  | .regular .W64 w (.blsmsk _ src) | .regular .W64 w (.blsr _ src) | .regular .W64 w (.bzhi _ src _)
+  | .regular .W64 w (.pdep _ _ src) | .regular .W64 w (.pext _ _ src) =>
+    (w == .W32 || w == .W64) && src.ok val
   | .regular .W64 w (.rorx _ src c) => (w == .W32 || w == .W64) && src.ok val && imm8Ok val c
   -- Two- and three-operand `imul` have no 8-bit form, so no `ah`..`dh` and no REX conflict. The
   -- destination is a register, the first source too with two operands, and a third is an immediate.
@@ -448,6 +467,8 @@ def _root_.Kraken.X64.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   | .regular .W64 w (.movzx (w' := w') dst src) =>
     !isMem dst && (w'.bits < w.bits && w' != .W32 || (w' == .W16 && w == .W16 && !isMem src)) && src.ok val &&
       rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh)
+  | .regular .W64 w (.movbe dst src) =>
+    dst.ok val && src.ok val && rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh)
   | .regular .W64 w (.lea dst m) => w != .W8 && m.ok val && rexOk w (dst.needsRex || m.needsRex) dst.isHigh
   | .regular .W64 w (.cmovcc _ dst src) =>
     w != .W8 && src.ok val && rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh)
@@ -468,6 +489,7 @@ def _root_.Kraken.X64.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   -- `xchg` (`xchgRows`) at every width, with a register or memory destination.
   | .regular .W64 w (.xchg dst src) => dst.ok val && rexOk w (src.needsRex || dst.needsRex) (src.isHigh || dst.isHigh)
   | .regular .W64 _ .cld | .regular .W64 _ .std => true
+  | .regular .W64 _ .cbw | .regular .W64 _ .cwd => true
   | .regular .W64 w (.push (.regOrMem src)) | .regular .W64 w (.pop src) => (w == .W64 || w == .W16) && src.ok val
   | .regular .W64 w (.push (.imm c)) => (w == .W64 || w == .W16) && immOk w (val c)
   | .regular .W64 _ (.jmp t) | .regular .W64 _ (.call t) => t.ok val
@@ -492,6 +514,8 @@ def _root_.Kraken.X64.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   | .regular .W32 w (.movzx (w' := w') dst src) =>
     !isMem dst && (w'.bits < w.bits && w' != .W32 || (w' == .W16 && w == .W16 && !isMem src)) && src.ok val &&
       rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh)
+  | .regular .W32 w (.movbe dst src) =>
+    dst.ok val && src.ok val && rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh)
   | .regular .W32 w (.lea dst m) => w != .W8 && m.ok val && rexOk w (dst.needsRex || m.needsRex) dst.isHigh
   | .regular .W32 w (.cmovcc _ dst src) =>
     w != .W8 && src.ok val && rexOk w (dst.needsRex || src.needsRex) (dst.isHigh || src.isHigh)
@@ -513,6 +537,10 @@ def _root_.Kraken.X64.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   | .regular .W32 w (.adcx _ src) | .regular .W32 w (.adox _ src) => (w == .W32 || w == .W64) && src.ok val
   | .regular .W32 w (.mulx _ _ src) => (w == .W32 || w == .W64) && src.ok val
   | .regular .W32 w (.shlx _ src _) | .regular .W32 w (.shrx _ src _) | .regular .W32 w (.sarx _ src _) =>
+    (w == .W32 || w == .W64) && src.ok val
+  | .regular .W32 w (.andn _ _ src) | .regular .W32 w (.bextr _ src _) | .regular .W32 w (.blsi _ src)
+  | .regular .W32 w (.blsmsk _ src) | .regular .W32 w (.blsr _ src) | .regular .W32 w (.bzhi _ src _)
+  | .regular .W32 w (.pdep _ _ src) | .regular .W32 w (.pext _ _ src) =>
     (w == .W32 || w == .W64) && src.ok val
   | .regular .W32 w (.rorx _ src c) => (w == .W32 || w == .W64) && src.ok val && imm8Ok val c
   | .regular .W32 w (.push (.regOrMem src)) | .regular .W32 w (.pop src) => (w == .W64 || w == .W16) && src.ok val
@@ -559,7 +587,8 @@ def _root_.Kraken.X64.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   | .avx .W32 aw (.vpadd _ dst a b) => vpadddOk val aw dst a b
   | .avx .W32 aw (.vpand dst a b) | .avx .W32 aw (.vpandn dst a b) | .avx .W32 aw (.vpor dst a b)
   | .avx .W32 aw (.vpxor dst a b) | .avx .W32 aw (.vpcmpeq _ dst a b) => vex3Ok val aw dst a b
-  | .avx .W32 aw (.vpternlog .W32 dst a b c) => vpternlogdOk val aw dst a b c
+  | .avx .W32 aw (.vpternlog n dst a b c) =>
+    match n with | .W32 | .W64 => vpternlogdOk val aw dst a b c | _ => false
   | .avx .W32 aw (.vpror n dst src c) => match n with | .W32 | .W64 => vprordOk val aw dst src c | _ => false
   | .avx .W32 aw (.vpermi2 _ dst a b) => vpadddOk val aw dst a b
   | .avx .W32 aw (.vperm _ dst a b) => vpadddOk val aw dst a b
@@ -617,9 +646,10 @@ def _root_.Kraken.X64.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   | .avx .W64 aw (.vpsll _ dst src c) => vshiftOk val aw dst src c
   | .avx .W64 aw (.psll _ dst c) | .avx .W64 aw (.psrl _ dst c) => sseShiftOk val aw dst c
   | .avx .W64 _ .vzeroupper => true
-  -- AVX-512 (EVEX only): `vmovdqu32`, `vmovdqa32` (`EvexMov.rows`), `vpternlogd`, `vprord`.
+  -- AVX-512 (EVEX only): `vmovdqu32`, `vmovdqa32` (`EvexMov.rows`), `vpternlogd`/`q`, `vprord`/`q`.
   | .avx .W64 aw (.vmovdqu32 dst src) | .avx .W64 aw (.vmovdqa32 dst src) => evexMovOk val aw dst src
-  | .avx .W64 aw (.vpternlog .W32 dst a b c) => vpternlogdOk val aw dst a b c
+  | .avx .W64 aw (.vpternlog n dst a b c) =>
+    match n with | .W32 | .W64 => vpternlogdOk val aw dst a b c | _ => false
   | .avx .W64 aw (.vpror n dst src c) => match n with | .W32 | .W64 => vprordOk val aw dst src c | _ => false
   | .avx .W64 .W128 (.palignr dst src c) | .avx .W64 .W128 (.pblendw dst src c)
   | .avx .W64 .W128 (.pshufd dst src c) => sseImmOk val dst src c

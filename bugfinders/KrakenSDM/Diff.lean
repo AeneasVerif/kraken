@@ -2,6 +2,7 @@ module
 
 public import KrakenSDM.Proofs.Witness
 public import KrakenSDM.Coverage
+public import KrakenSDM.Scope
 public import Kraken.X64.PrintATT
 
 open Kraken.X64
@@ -576,7 +577,7 @@ where
         return .avx (← rndAwSse op) .W256 op
     | 4 =>
       let w ← rndWidth
-      match ← (rnd 9 : R Nat) with
+      match ← (rnd 11 : R Nat) with
       | 0 | 1 =>
         if (← (rnd 2 : R Nat)) == 0 then
           -- Between the accumulator and an absolute address: the `moffs` forms (`A0`-`A3`).
@@ -608,6 +609,19 @@ where
         return .regular (← rndAw dst) .W8 (.setcc (← rndCond) dst)
       | 6 => return .regular .W64 w (.bswap (← rndReg w))
       | 7 => return .regular .W64 w .cld
+      | 8 =>
+        -- `cbw`/`cwde`/`cdqe` or `cwd`/`cdq`/`cqo` (8 bits has no encoding; `placeConvert`
+        -- chooses the sign bit).
+        let w ← pickR #[Width.W16, .W32, .W64]
+        return .regular .W64 w (if (← rndBool) then .cbw else .cwd)
+      | 9 =>
+        -- `movbe` between a register and memory, either way; a quarter of the time between two
+        -- registers, which has no encoding.
+        let r : RegOrMem w := .reg (← rndReg w)
+        let m : RegOrMem w ←
+          if (← (rnd 4 : R Nat)) == 0 then pure (.reg (← rndReg w)) else pure (.mem (← rndAddr))
+        let aw ← rndAw m
+        return .regular aw w (if (← rndBool) then .movbe r m else .movbe m r)
       | _ => return .regular .W64 w .std
     | 5 =>
       -- Stack operations and near branches; widths an assembler rejects are generated too.
@@ -636,7 +650,7 @@ where
       let rep ← rndBool
       let aw := if (← rnd 4) == 0 then Width.W32 else .W64
       return .regular aw w (if (← rndBool) then .movs rep else .stos rep)
-    | 8 => rndBits
+    | 8 => if (← rndBool) then rndBmi else rndBits
     | _ =>
       if (← (rnd 3 : R Nat)) == 0 then
         -- `jrcxz` (`E3 cb`) or, at a 32-bit address size, `jecxz` (`67 E3 cb`): `rel8` only, so
@@ -706,6 +720,26 @@ where
       let dst ← if (← (rnd 3 : R Nat)) == 0 then pure (RegOrMem.reg acc) else pure (.reg (← rndReg w))
       let src ← if (← (rnd 3 : R Nat)) == 0 then pure acc else rndReg w
       return .regular .W64 w (.xchg dst src)
+  /-- The BMI1 and BMI2 bit operations (`andn`, `bextr`, `blsi`, `blsmsk`, `blsr`, `bzhi`, `pdep`,
+  `pext`), mostly at 32 and 64 bits, the widths with an encoding; a quarter of the time every
+  register is the same one. `placeBmi` chooses interesting operand values. -/
+  rndBmi : StateT Slots R Instr := do
+    let w ← if (← (rnd 8 : R Nat)) == 0 then pickR #[.W8, .W16] else pickR #[.W32, .W64]
+    let d ← rndReg w
+    let same := (← (rnd 4 : R Nat)) == 0
+    let v ← if same then pure d else rndReg w
+    let src : RegOrMem w ← if (← rndBool) then pure (.mem (← rndAddr))
+      else if same then pure (.reg d) else pure (.reg (← rndReg w))
+    let op : Operation w := match ← (rnd 8 : R Nat) with
+      | 0 => .andn d v src
+      | 1 => .bextr d src v
+      | 2 => .blsi d src
+      | 3 => .blsmsk d src
+      | 4 => .blsr d src
+      | 5 => .bzhi d src v
+      | 6 => .pdep d v src
+      | _ => .pext d v src
+    return .regular (← rndAw src) w op
   /-- An AVX-512 instruction, or `vmovups`, with any of the 32 vector registers at any vector
   length (EVEX where VEX does not reach). -/
   rndEvex : StateT Slots R Instr := do
@@ -732,7 +766,8 @@ where
       if (← rndBool) then
         let op := AvxOperation.vpadd .W32 (.avx d) (.avx a) src
         return .avx (← rndAwSse op) aw op
-      let op := AvxOperation.vpternlog .W32 (.avx d) (.avx a) src (← rndConst (Int64.ofNat (← rnd 256)))
+      let n : Width := if (← rndBool) then .W32 else .W64
+      let op := AvxOperation.vpternlog n (.avx d) (.avx a) src (← rndConst (Int64.ofNat (← rnd 256)))
       return .avx (← rndAwSse op) aw op
     | _ =>
       if (← rndBool) then
@@ -906,6 +941,9 @@ def AddrExpr.ofInstr : Instr → Option AddrExpr
   | .regular _ _ (.adcx _ (.mem m)) | .regular _ _ (.adox _ (.mem m)) | .regular _ _ (.mulx _ _ (.mem m))
   | .regular _ _ (.rorx _ (.mem m) _) | .regular _ _ (.shlx _ (.mem m) _) | .regular _ _ (.shrx _ (.mem m) _)
   | .regular _ _ (.sarx _ (.mem m) _)
+  | .regular _ _ (.andn _ _ (.mem m)) | .regular _ _ (.bextr _ (.mem m) _) | .regular _ _ (.blsi _ (.mem m))
+  | .regular _ _ (.blsmsk _ (.mem m)) | .regular _ _ (.blsr _ (.mem m)) | .regular _ _ (.bzhi _ (.mem m) _)
+  | .regular _ _ (.pdep _ _ (.mem m)) | .regular _ _ (.pext _ _ (.mem m))
   | .regular _ _ (.imul _ _ (.regOrMem (.mem m)))
   | .regular _ _ (.inc (.mem m)) | .regular _ _ (.dec (.mem m)) | .regular _ _ (.neg (.mem m))
   | .regular _ _ (.not (.mem m)) | .regular _ _ (.test (.mem m) _) | .regular _ _ (.test _ (.regOrMem (.mem m)))
@@ -943,6 +981,7 @@ def AddrExpr.ofInstr : Instr → Option AddrExpr
   | .avx _ _ (.sha256rnds2 _ (.mem m)) => some m
   | .regular _ _ (.mov (.mem m) _) | .regular _ _ (.mov _ (.regOrMem (.mem m)))
   | .regular _ _ (.movsx _ (.mem m)) | .regular _ _ (.movzx _ (.mem m)) | .regular _ _ (.lea _ m)
+  | .regular _ _ (.movbe (.mem m) _) | .regular _ _ (.movbe _ (.mem m))
   | .regular _ _ (.cmovcc _ _ (.mem m)) | .regular _ _ (.setcc _ (.mem m)) => some m
   | .regular _ _ (.tzcnt _ (.mem m)) | .regular _ _ (.lzcnt _ (.mem m)) | .regular _ _ (.popcnt _ (.mem m))
   | .regular _ _ (.bsf _ (.mem m)) | .regular _ _ (.bsr _ (.mem m)) | .regular _ _ (.btc (.mem m) _) | .regular _ _ (.xchg (.mem m) _) => some m
@@ -1228,6 +1267,86 @@ def placeCompare (i : Instr) (val : Val) (upper : BitVec 64) (s : MachineData) :
       return t
     | none => return s
 
+/-- For the BMI1 and BMI2 bit operations, most of the time: for `bextr`, a control (bits 0 to 15 of
+its register, the rest random) whose start and length are zero, inside the operand, straddling its
+top or beyond it, or whose length is above the width; for `bzhi`, an index (bits 0 to 7) below, at or
+above the width, with random bits above bit 7 half of the time; for `blsi`, `blsmsk` and `blsr`, a
+zero source; for `pdep` and `pext`, a sparse or dense mask. A register in the memory operand's address
+is left alone, and so is memory outside the data memory. -/
+def placeBmi (i : Instr) (val : Val) (upper : BitVec 64) (s : MachineData) : R MachineData := do
+  let .regular aw w op := i | return s
+  let some (kind, o) := (match op with
+    | .bextr _ _ c => some (0, RegOrMem.reg c)
+    | .bzhi _ _ c => some (1, .reg c)
+    | .blsi _ src | .blsmsk _ src | .blsr _ src => some (2, src)
+    | .pdep _ _ src | .pext _ _ src => some (3, src)
+    | _ => none : Option (Nat × RegOrMem w)) | return s
+  if (← rnd 8) == 0 then return s
+  let n := w.bits
+  let m? := AddrExpr.ofInstr i
+  let inAddr (r : Reg64) : Bool := m?.any fun m => m.base == some (.reg r) || m.idx.any (·.reg == r)
+  let junk ← rnd64
+  -- `v` in the low `n` bits of operand `o`; in memory, random bits above them.
+  let put (s : MachineData) (v : Nat) : MachineData := match o with
+    | .reg (.low r _) => if inAddr r then s else setLow s r n v
+    | .reg _ => s
+    | .mem m => match eaOf aw val s upper m with
+      | some a => store8 s a ((junk >>> n <<< n) ||| BitVec.ofNat 64 (v % 2 ^ n))
+      | none => s
+  match kind with
+  | 0 =>
+    let start : Nat ← match ← rnd 5 with
+      | 0 => pure 0
+      | 1 => rnd n
+      | 2 => pure (n - 1 - (← rnd 4))
+      | 3 => pure (n + (← rnd 4))
+      | _ => rnd 256
+    let len : Nat ← match ← rnd 5 with
+      | 0 => pure 0
+      | 1 => rnd (n - start % n + 1)
+      | 2 => pure (n - start % n + 1 + (← rnd 8))
+      | 3 => pure (n + (← rnd 8))
+      | _ => rnd 256
+    let hi : Nat ← if (← rndBool) then pure 0 else rnd (2 ^ 16)
+    return put s (hi * 2 ^ 16 + len % 256 * 256 + start % 256)
+  | 1 =>
+    let idx : Nat ← match ← rnd 4 with
+      | 0 => rnd n
+      | 1 => pure (n - 2 + (← rnd 4))
+      | 2 => pure (n + (← rnd (256 - n)))
+      | _ => rnd 256
+    let hi : Nat ← if (← rndBool) then pure 0 else rnd (2 ^ 24)
+    return put s (hi * 256 + idx)
+  | 2 => return if (← rndBool) then put s 0 else s
+  | _ =>
+    let bits : Nat ← rnd n
+    let mut v : Nat := 0
+    let dense ← rndBool
+    for j in [0:n] do
+      let p ← rnd n
+      if (if dense then p ≥ bits / 4 else p < bits / 8 + 1) then v := v ||| (1 <<< j)
+    return put s v
+
+/-- For `cbw` and `cwd`, most of the time: the bit they copy (bit `w/2 - 1` of RAX for `cbw`, bit
+`w - 1` for `cwd`) set or clear, with the bits around it, and RDX for `cwd`, random or the opposite of
+the result (all ones or all zeros). -/
+def placeConvert (i : Instr) (s : MachineData) : R MachineData := do
+  let .regular _ w op := i | return s
+  let some n := (match op with | .cbw => some (w.bits / 2) | .cwd => some w.bits | _ => none) | return s
+  if n == 0 || (← rnd 8) == 0 then return s
+  let neg ← rndBool
+  let rax := s.regs.get64 .rax
+  let bit := BitVec.ofNat 64 (2 ^ (n - 1))
+  let low : BitVec 64 ← match ← rnd 3 with
+    | 0 => pure (if neg then bit else 0)
+    | 1 => pure (if neg then BitVec.allOnes 64 else bit - 1)
+    | _ => pure ((rax &&& ~~~bit) ||| (if neg then bit else 0))
+  let mask := BitVec.allOnes 64 >>> (64 - n)
+  let s := { s with regs := s.regs.set64 .rax ((rax &&& ~~~mask) ||| (low &&& mask)) }
+  if op matches .cwd && (← rndBool) then
+    return { s with regs := s.regs.set64 .rdx (if neg then 0 else BitVec.allOnes 64) }
+  return s
+
 /-- A random starting state for `i` placed at `pc` with `len` bytes. -/
 def rndStateFor (i : Instr) (val : Val) (pc : BitVec 64) (len : Nat) : R MachineData := do
   let s ← placeLoop i (← placeJrcxz i (← placeString i (← placeStack i (← rndState))))
@@ -1236,6 +1355,8 @@ def rndStateFor (i : Instr) (val : Val) (pc : BitVec 64) (len : Nat) : R Machine
   let s ← placeBitOffset i val (pc + BitVec.ofNat 64 len) s
   let s ← placeDivide i val (pc + BitVec.ofNat 64 len) s
   let s ← placeCompare i val (pc + BitVec.ofNat 64 len) s
+  let s ← placeBmi i val (pc + BitVec.ofNat 64 len) s
+  let s ← placeConvert i s
   placeTarget i val (pc + BitVec.ofNat 64 len) s
 
 /-- Where Kraken's run (with unspecified values zero) leaves the program counter, if it completes. -/
@@ -1313,12 +1434,13 @@ def place (i : Instr) (sl : Slots) (choice : Nat) :
     return .error s!"labels give different bytes: {hexBytes e.bytes} vs {hexBytes e₁.bytes}"
   return .ok (some (e, pc, labels, sl.val p))
 
-/-- An instruction of one of Kraken's generalized vector operations (kraken#349, #350, #352) at a
-lane width or shift count the encoder does not know yet: not mapped to the spec, like the
-constructors `avxCoverage` lists as `.unmapped`. The encoder knows every lane width of them now
-(bytes of the shifts and bytes and words of `vpror` have no encoding, so are not in scope). -/
+/-- An instruction of a mapped constructor in a shape the scope ledger lists as not connected to the
+spec yet (`Operation.unmapped`, `AvxOperation.unmapped`, `Scope.lean`): a lane width or the like
+without encoder rows, where the constructor's other shapes have them (`.partial`). Read from the
+ledger, so that a shape added there is left out here too. -/
 def _root_.Kraken.X64.Instr.laneUnmapped : Instr → Bool
-  | _ => false
+  | .regular _ _ op => op.unmapped
+  | .avx _ _ op => op.unmapped
 
 /-- Not mapped to the spec: its constructor (`.unmapped`, `.noSpec`, `.directive`), or its lane width
 (`Instr.laneUnmapped`). -/
@@ -1453,6 +1575,14 @@ def withSymbols (sl : Slots) (i : Instr) : Instr :=
   | .regular aw w (.shlx d s c) => .regular aw w (.shlx d (rm s) c)
   | .regular aw w (.shrx d s c) => .regular aw w (.shrx d (rm s) c)
   | .regular aw w (.sarx d s c) => .regular aw w (.sarx d (rm s) c)
+  | .regular aw w (.andn d v s) => .regular aw w (.andn d v (rm s))
+  | .regular aw w (.bextr d s v) => .regular aw w (.bextr d (rm s) v)
+  | .regular aw w (.blsi d s) => .regular aw w (.blsi d (rm s))
+  | .regular aw w (.blsmsk d s) => .regular aw w (.blsmsk d (rm s))
+  | .regular aw w (.blsr d s) => .regular aw w (.blsr d (rm s))
+  | .regular aw w (.bzhi d s v) => .regular aw w (.bzhi d (rm s) v)
+  | .regular aw w (.pdep d v s) => .regular aw w (.pdep d v (rm s))
+  | .regular aw w (.pext d v s) => .regular aw w (.pext d v (rm s))
   | .regular aw w (.imul d a b) =>
     .regular aw w (.imul d (rm a) (match b with | .imm c => .imm (f c) | .regOrMem r => .regOrMem (rm r)))
   | .regular aw w (.inc s) => .regular aw w (.inc (rm s))
@@ -1526,6 +1656,7 @@ def withSymbols (sl : Slots) (i : Instr) : Instr :=
   | .avx aw w (.sha256rnds2 d (.mem a)) => .avx aw w (.sha256rnds2 d (.mem (addr a)))
   | .regular aw w (.mov d s) =>
     .regular aw w (.mov (rm d) (match s with | .imm c => .imm (f c) | .regOrMem r => .regOrMem (rm r)))
+  | .regular aw w (.movbe d s) => .regular aw w (.movbe (rm d) (rm s))
   | .regular aw w (.movsx d s) => .regular aw w (.movsx d (rm s))
   | .regular aw w (.movzx d s) => .regular aw w (.movzx d (rm s))
   | .regular aw w (.lea d a) => .regular aw w (.lea d (addr a))

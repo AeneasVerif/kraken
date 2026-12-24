@@ -158,13 +158,17 @@ def canonical(insns: list[tuple[int, str]], comment: bool = True) -> str | None:
 
 
 def apx(code: bytes) -> bool:
-    """Whether `code` uses an APX encoding (a REX2 `D5` or EVEX `62` prefix after the legacy
-    prefixes), which the spec does not translate: Kraken's three-register `imul` is APX's
-    new-data-destination form, which the assembler accepts and no earlier encoding has."""
+    """Whether `code` uses an APX encoding, which the spec does not translate: after the legacy
+    prefixes, a REX2 prefix (`D5`), or an EVEX prefix (`62`) in opcode map 4, APX's map for the
+    legacy instructions it extends. Kraken's three-register `imul` is APX's new-data-destination
+    form, which the assembler accepts and no earlier encoding has. An EVEX prefix in another map is
+    an AVX-512 instruction, not APX: one the encoder lacks is a gap."""
     i = 0
     while i < len(code) and code[i] in (0x66, 0x67, 0xF2, 0xF3, 0xF0, 0x2E, 0x3E, 0x26, 0x36, 0x64, 0x65):
         i += 1
-    return i < len(code) and code[i] in (0x62, 0xD5)
+    if i < len(code) and code[i] == 0xD5:
+        return True
+    return i + 1 < len(code) and code[i] == 0x62 and code[i + 1] & 0x07 == 4
 
 
 def locked_xchg(code: bytes) -> bool:

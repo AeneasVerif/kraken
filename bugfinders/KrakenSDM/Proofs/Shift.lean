@@ -1234,7 +1234,7 @@ theorem body_mem [Labels] (aw w : Width) (m : AddrExpr) (s : MachineData) (p : S
     ∀ c, post (KM w (memAddrA aw s.regs.get64 p.upper.toBitVec m d) (S.kout w a s.status.cf n) s p.upper c) := by
   rw [@body_all S _ ⟨aw⟩]
   apply forall_congr'; intro c
-  simp only [MachineData.set, MachineData.store]
+  simp only [MachineData.set, MachineData.store_eq]
   simp only [interp_addrA hd, Kraken.Effects.All_require_write_access, zeroExtend_memAddr,
     BitVec.truncate_eq_setWidth, hload, Kraken.Effects.All]
   rfl
@@ -1247,7 +1247,7 @@ theorem interp_mcl [Labels] (aw w : Width) (m : AddrExpr) (s : MachineData) (p :
         (S.kout w (BitVec.ofInt w.bits i) s.status.cf (maskCount w (s.regs.rcx.toBitVec.take 8))) s p.upper c) := by
   simp only [Kraken.run, Instr.interp, Kraken.Effects.All]
   rw [@interp_eq S _ ⟨aw⟩]
-  simp only [RegOrMem.interp, MachineData.load]
+  simp only [RegOrMem.interp, MachineData.load_eq]
   simp only [interp_addrA hd, zeroExtend_memAddr]
   rw [Kraken.Effects.All_require_read_access]
   cases h : Mem.loadInt s.dmem (memAddrA aw s.regs.get64 p.upper.toBitVec m d) w.bytes with
@@ -1264,7 +1264,7 @@ theorem interp_mi [Labels] (aw w : Width) (m : AddrExpr) (k : ConstExpr) (s : Ma
         (S.kout w (BitVec.ofInt w.bits i) s.status.cf (maskCount w (v.toBitVec.take 8))) s p.upper c) := by
   simp only [Kraken.run, Instr.interp, Kraken.Effects.All]
   rw [@interp_eq S _ ⟨aw⟩]
-  simp only [RegOrMem.interp, MachineData.load]
+  simp only [RegOrMem.interp, MachineData.load_eq]
   simp only [interp_addrA hd, zeroExtend_memAddr]
   rw [Kraken.Effects.All_require_read_access]
   cases h : Mem.loadInt s.dmem (memAddrA aw s.regs.get64 p.upper.toBitVec m d) w.bytes with

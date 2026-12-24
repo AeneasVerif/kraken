@@ -217,7 +217,7 @@ theorem interp_cnt_rm [Labels] (c : Cnt) (aw w : Width) (d : Reg64) (m : AddrExp
   have hK := fun (a : BitVec w.bits) =>
     cnt_K c w d a st p.upper post (fun s' => .done ⟨s', p.upper⟩) (fun _ => rfl)
   cases c <;>
-  · simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load, Cnt.op, Kraken.Effects.All]
+  · simp only [Kraken.run, Instr.interp, Operation.interp, RegOrMem.interp, MachineData.load_eq, Cnt.op, Kraken.Effects.All]
     simp only [interp_addrA hd, zeroExtend_memAddr]
     rw [Kraken.Effects.All_require_read_access]
     cases Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) w.bytes with

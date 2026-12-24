@@ -8,8 +8,12 @@ public import KrakenSDM.Proofs.AddMem
 public import KrakenSDM.Proofs.Adx
 public import KrakenSDM.Proofs.Mulx
 public import KrakenSDM.Proofs.Bmi2
+public import KrakenSDM.Proofs.Andn
+public import KrakenSDM.Proofs.Bextr
+public import KrakenSDM.Proofs.Bls
 public import KrakenSDM.Proofs.Branch
 public import KrakenSDM.Proofs.Bswap
+public import KrakenSDM.Proofs.Cbw
 public import KrakenSDM.Proofs.BitCount
 public import KrakenSDM.Proofs.Btc
 public import KrakenSDM.Proofs.Cmp
@@ -43,6 +47,7 @@ public import KrakenSDM.Proofs.Shld
 public import KrakenSDM.Proofs.Unary
 public import KrakenSDM.Proofs.Moffs
 public import KrakenSDM.Proofs.Movx
+public import KrakenSDM.Proofs.Movbe
 public import KrakenSDM.Proofs.Lea
 public import KrakenSDM.Proofs.String
 public import KrakenSDM.Proofs.MaskedMem
@@ -274,6 +279,38 @@ theorem movx32_proved (sx : Bool) (w w' : Width) (dst : Dst w) (src : RegOrMem w
             | exact placeable_of_one_row _ _ fun val => by rw [hrows]; unfold rows32; rw [h]; rfl
             | exact placeable_of_no_rows _ fun val => by rw [hrows]; unfold rows32; rw [h]; rfl
     · cases h
+
+/-- Every `movbe` the encoder accepts, between a register and a memory operand in scope, at 16, 32
+or 64 bits, has `MatchesSDM` and `Placeable`, at either address size. -/
+theorem movbe_proved_aw {aw : Width} (haw : AddrW aw) (w : Width) (dst src : RegOrMem w) (hw : w ≠ .W8)
+    (hshape : isMem dst != isMem src) (hp : Placeable (.regular aw w (.movbe dst src))) :
+    MatchesSDM (.regular aw w (.movbe dst src)) ∧ Placeable (.regular aw w (.movbe dst src)) := by
+  have hwd := Wide.of_ne hw
+  refine ⟨?_, hp⟩
+  rcases dst with d | m <;> rcases src with s | m' <;> simp [isMem] at hshape
+  · obtain ⟨d, rfl⟩ := Reg.eq_low d hwd
+    exact movbe_rm_matches haw w hwd d m'
+  · obtain ⟨s, rfl⟩ := Reg.eq_low s hwd
+    exact movbe_mr_matches haw w hwd m s
+
+/-- Every `movbe` at a 32-bit address size has `MatchesSDM` and `Placeable`: between a register and
+a memory operand in scope there, at 16 bits or more, it has the row at 64 bits with a `67`, and
+otherwise none. -/
+theorem movbe32_proved (w : Width) (dst src : RegOrMem w) :
+    MatchesSDM (.regular .W32 w (.movbe dst src)) ∧ Placeable (.regular .W32 w (.movbe dst src)) := by
+  have hrows : ∀ val, rows (.regular .W32 w (.movbe dst src)) val =
+      rows32 (movbeMem? dst src) (movbeRows w dst src) := fun _ => rfl
+  cases h : memInScope32 (movbeMem? dst src)
+  · exact matches_of_no_rows _ fun val => by rw [hrows]; unfold rows32; rw [h]; rfl
+  by_cases hw : w = .W8
+  · subst hw
+    exact matches_of_no_rows _ fun val => by rw [hrows]; unfold rows32; rw [h]; rfl
+  rcases dst with d | m <;> rcases src with s | m'
+  all_goals first | cases h | skip
+  all_goals
+    refine movbe_proved_aw (.inl rfl) w _ _ hw rfl ?_
+    cases w <;> first | exact absurd rfl hw |
+      exact placeable_of_one_row _ _ fun val => by rw [hrows]; unfold rows32; rw [h]; rfl
 
 /-- Every `lea` at a 32-bit address size has `MatchesSDM` and `Placeable`: with a memory operand in
 scope there (`memInScope32`), at 16, 32 or 64 bits, it has the row at 64 bits with a `67`, and
@@ -884,15 +921,15 @@ theorem vmovq_proved (d s : AvxReg .W128) (h : avxProved .W128 (.vmovq d s)) :
   · exact ⟨vmovq_rr_matches _ _ hds.1 hds.2, vmovq_rr_placeable _ _⟩
   · exact ⟨vmovq_rr_matchesE _ _ hds, vmovq_rr_placeable _ _⟩
 
-/-- Every EVEX `vpternlogd` shape `avxProved` admits, at every vector length. -/
-theorem tern_proved (w : AvxWidth) (dst : AvxDst w) (a b : AvxRegOrMem w) (c : ConstExpr)
-    (h : avxProved w (.vpternlog .W32 dst a b c)) :
-    MatchesSDM (.avx .W64 w (.vpternlog .W32 dst a b c)) ∧ Placeable (.avx .W64 w (.vpternlog .W32 dst a b c)) := by
-  rw [show avxProved w (.vpternlog .W32 dst a b c) = ternProved w dst a b by cases w <;> rfl] at h
+/-- Every EVEX `vpternlogd` and `vpternlogq` shape `avxProved` admits, at every vector length. -/
+theorem tern_proved (n : Width) (hn : TernLane n) (w : AvxWidth) (dst : AvxDst w) (a b : AvxRegOrMem w) (c : ConstExpr)
+    (h : avxProved w (.vpternlog n dst a b c)) :
+    MatchesSDM (.avx .W64 w (.vpternlog n dst a b c)) ∧ Placeable (.avx .W64 w (.vpternlog n dst a b c)) := by
+  rw [show avxProved w (.vpternlog n dst a b c) = ternProved w dst a b by rcases hn with rfl | rfl <;> cases w <;> rfl] at h
   rcases dst with d | md <;> rcases a with a | ma <;> rcases b with b | mb <;>
     simp only [ternProved, Bool.false_eq_true] at h
-  · exact ⟨tern_rr_matches w d a b c, tern_rr_placeable w d a b c⟩
-  · exact ⟨tern_mem_matches w d a mb c, tern_mem_placeable w d a mb c⟩
+  · exact ⟨tern_rr_matches n hn w d a b c, tern_rr_placeable n hn w d a b c⟩
+  · exact ⟨tern_mem_matches n hn w d a mb c, tern_mem_placeable n hn w d a mb c⟩
 
 /-- Every EVEX `vprord` shape `avxProved` admits, at every vector length. -/
 theorem prord_proved (w : AvxWidth) (dst : AvxDst w) (src : AvxRegOrMem w) (c : ConstExpr)
@@ -903,16 +940,19 @@ theorem prord_proved (w : AvxWidth) (dst : AvxDst w) (src : AvxRegOrMem w) (c : 
   · exact ⟨prord_rr_matches w d s c, prord_rr_placeable w d s c⟩
   · exact ⟨prord_mem_matches w d ms c, prord_mem_placeable w d ms c⟩
 
-/-- `vpternlogd` at a 32-bit address size: with a memory source in scope there (`avxMem3?`), the EVEX
-row at 64 bits with a `67`; otherwise none. -/
-theorem tern32_proved (w : AvxWidth) (dst : AvxDst w) (a b : AvxRegOrMem w) (c : ConstExpr) :
-    MatchesSDM (.avx .W32 w (.vpternlog .W32 dst a b c)) ∧ Placeable (.avx .W32 w (.vpternlog .W32 dst a b c)) := by
+/-- `vpternlogd` and `vpternlogq` at a 32-bit address size: with a memory source in scope there
+(`avxMem3?`), the EVEX row at 64 bits with a `67`; otherwise none. -/
+theorem tern32_proved (n : Width) (hn : TernLane n) (w : AvxWidth) (dst : AvxDst w) (a b : AvxRegOrMem w)
+    (c : ConstExpr) :
+    MatchesSDM (.avx .W32 w (.vpternlog n dst a b c)) ∧ Placeable (.avx .W32 w (.vpternlog n dst a b c)) := by
   refine avx32_of_mem _ (avxMem3? dst a b) (fun _ => rfl) fun m hm hs => ?_
   rcases dst with d | md <;> rcases a with x | ma <;> rcases b with y | mb <;> cases hm
-  exact ⟨tern_mem_matchesA (.inl rfl) w d x m c,
-    placeable_of_row32 _ (.avx .W64 w (.vpternlog .W32 (.avx d) (.avx x) (.mem m) c)) (some m) _ (fun _ => rfl) rfl
-      (fun _ => by cases w <;> rfl) (inScope_of_avxMem3 (.avx d) (.avx x) (.mem m))
-      (evexImm_row _ c (ternFormM w) x.base.num [.reg d.base.num false false, .evexMem (ternFormM w) m] fun _ => rfl)⟩
+  exact ⟨tern_mem_matchesA (.inl rfl) n hn w d x m c,
+    placeable_of_row32 _ (.avx .W64 w (.vpternlog n (.avx d) (.avx x) (.mem m) c)) (some m) _ (fun _ => rfl)
+      (by rcases hn with rfl | rfl <;> rfl) (fun _ => by rcases hn with rfl | rfl <;> cases w <;> rfl)
+      (by rcases hn with rfl | rfl <;> exact inScope_of_avxMem3 (.avx d) (.avx x) (.mem m))
+      (evexImm_row _ c (ternFormM n w) x.base.num [.reg d.base.num false false, .evexMem (ternFormM n w) m]
+        fun _ => by rcases hn with rfl | rfl <;> rfl)⟩
 
 /-- `vprord` at a 32-bit address size: from a memory source in scope there, the EVEX row at 64 bits
 with a `67`; otherwise none. -/
@@ -1173,7 +1213,8 @@ theorem proved_matches_avx32 (w : AvxWidth) (op : AvxOperation w) (h : (Instr.av
     case W64 => exact vpaddN32_proved .W64 (.inr (.inr rfl)) _ _ _ _
   case vpternlog n _ _ _ _ =>
     cases n
-    case W32 => exact tern32_proved _ _ _ _ _
+    case W32 => exact tern32_proved _ (.inl rfl) _ _ _ _ _
+    case W64 => exact tern32_proved _ (.inr rfl) _ _ _ _ _
     all_goals exact absurd h Bool.false_ne_true
   case vpand => exact vex3_32_proved VexBin.vpand_ok (fun w d a m _ hV => vex3Rows_m_nil _ w d a m hV) _ _ _ _
   case vpandn => exact vex3_32_proved VexBin.vpandn_ok (fun w d a m _ hV => vex3Rows_m_nil _ w d a m hV) _ _ _ _
@@ -1296,7 +1337,8 @@ theorem proved_matches_avx64 (w : AvxWidth) (op : AvxOperation w) (h : (Instr.av
   case vmovdqa32 dst src => exact ecopy_proved .dqa (.inr rfl) _ _ _ h
   case vpternlog n dst a b c =>
     cases n
-    case W32 => exact tern_proved _ dst a b c h
+    case W32 => exact tern_proved _ (.inl rfl) _ dst a b c h
+    case W64 => exact tern_proved _ (.inr rfl) _ dst a b c h
     all_goals exact absurd h Bool.false_ne_true
   case vpand dst a b => exact vex3_proved VexBin.vpand_ok _ dst a b h
   case vpandn dst a b => exact vex3_proved VexBin.vpandn_ok _ dst a b h
@@ -1326,7 +1368,8 @@ theorem proved_matches_avx64 (w : AvxWidth) (op : AvxOperation w) (h : (Instr.av
        case vmovdqa32 dst src => exact ecopy_proved .dqa (.inr rfl) _ _ _ h
        case vpternlog n dst a b c =>
          cases n
-         case W32 => exact tern_proved _ dst a b c h
+         case W32 => exact tern_proved _ (.inl rfl) _ dst a b c h
+         case W64 => exact tern_proved _ (.inr rfl) _ dst a b c h
          all_goals exact absurd h Bool.false_ne_true
        case vpand dst a b => exact vex3_proved VexBin.vpand_ok _ dst a b h
        case vpandn dst a b => exact vex3_proved VexBin.vpandn_ok _ dst a b h
@@ -1381,6 +1424,7 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
       case not => exact un32_proved .not _ _
       case mov => exact mov32_proved _ _ _
       case movsx => exact movx32_proved true _ _ _ _
+      case movbe => exact movbe32_proved _ _ _
       case movzx => exact movx32_proved false _ _ _ _
       case lea => exact lea32_proved _ _ _
       case cmovcc => exact cmov32_proved _ _ _ _
@@ -1437,6 +1481,14 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
       case shlx => exact shiftx32_proved .shlx _ _ _ _
       case shrx => exact shiftx32_proved .shrx _ _ _ _
       case sarx => exact shiftx32_proved .sarx _ _ _ _
+      case andn => exact bmiv32_proved .andn _ _ _ _
+      case pdep => exact bmiv32_proved .pdep _ _ _ _
+      case pext => exact bmiv32_proved .pext _ _ _ _
+      case bextr => exact bx32_proved .bextr _ _ _ _
+      case bzhi => exact bx32_proved .bzhi _ _ _ _
+      case blsi => exact bls32_proved .blsi _ _ _
+      case blsmsk => exact bls32_proved .blsmsk _ _ _
+      case blsr => exact bls32_proved .blsr _ _ _
       all_goals exact absurd h Bool.false_ne_true
     all_goals first | exact absurd h Bool.false_ne_true | skip
     cases op
@@ -1488,6 +1540,30 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
     case sarx d src c =>
       have h : ((w == .W32 || w == .W64) && src.inScope) = true := h
       exact shiftx_proved .sarx _ d src c (Bool.and_eq_true_iff.mp h).1
+    case andn d v src =>
+      have h : ((w == .W32 || w == .W64) && src.inScope) = true := h
+      exact bmiv_proved .andn _ d v src (Bool.and_eq_true_iff.mp h).1
+    case pdep d v src =>
+      have h : ((w == .W32 || w == .W64) && src.inScope) = true := h
+      exact bmiv_proved .pdep _ d v src (Bool.and_eq_true_iff.mp h).1
+    case pext d v src =>
+      have h : ((w == .W32 || w == .W64) && src.inScope) = true := h
+      exact bmiv_proved .pext _ d v src (Bool.and_eq_true_iff.mp h).1
+    case bextr d src c =>
+      have h : ((w == .W32 || w == .W64) && src.inScope) = true := h
+      exact bx_proved .bextr _ d src c (Bool.and_eq_true_iff.mp h).1
+    case bzhi d src c =>
+      have h : ((w == .W32 || w == .W64) && src.inScope) = true := h
+      exact bx_proved .bzhi _ d src c (Bool.and_eq_true_iff.mp h).1
+    case blsi d src =>
+      have h : ((w == .W32 || w == .W64) && src.inScope) = true := h
+      exact bls_proved .blsi _ d src (Bool.and_eq_true_iff.mp h).1
+    case blsmsk d src =>
+      have h : ((w == .W32 || w == .W64) && src.inScope) = true := h
+      exact bls_proved .blsmsk _ d src (Bool.and_eq_true_iff.mp h).1
+    case blsr d src =>
+      have h : ((w == .W32 || w == .W64) && src.inScope) = true := h
+      exact bls_proved .blsr _ d src (Bool.and_eq_true_iff.mp h).1
     case imul dst src1 src2 =>
       have h : (w != .W8 && imulShape dst src1 src2) = true := h
       simp only [Bool.and_eq_true] at h
@@ -1500,6 +1576,8 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
     case ret => exact ⟨ret_matches _, ret_placeable _⟩
     case cld => exact ⟨cld_matches _, cld_placeable _⟩
     case std => exact ⟨std_matches _, std_placeable _⟩
+    case cbw => exact ⟨cbw_matches _, cbw_placeable _⟩
+    case cwd => exact ⟨cwd_matches _, cwd_placeable _⟩
     case bswap => exact bswap_proved _ _ h
     case btc dst src =>
       have h8 : (w != .W8) = true := by
@@ -1564,6 +1642,15 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
         exact movx_proved false _ _ _ _ (fun e => by subst e; exact absurd h.1 (by decide))
       · exact absurd h Bool.false_ne_true
     case lea => exact lea_proved _ _ _ h
+    case movbe dst src =>
+      have h : (w != .W8 && isMem dst != isMem src && dst.inScope && src.inScope) = true := h
+      simp only [Bool.and_eq_true] at h
+      refine movbe_proved_aw (.inr rfl) w dst src (fun e => by subst e; exact absurd h.1.1.1 (by decide)) h.1.1.2 ?_
+      rcases dst with d | m <;> rcases src with s | m'
+      · exact absurd h.1.1.2 (by simp [isMem])
+      · exact movbe_rm_placeable w d m'
+      · exact movbe_mr_placeable w m s
+      · exact absurd h.1.1.2 (by simp [isMem])
     case movs rep => exact string_proved true rep _
     case stos rep => exact string_proved false rep _
     all_goals first | exact absurd h Bool.false_ne_true | (cases w <;> exact absurd h Bool.false_ne_true)
