@@ -157,10 +157,41 @@ private def splitSlashOnce (s : String) : Option (String × String) :=
 
 private def dotP (s : String) : List String := s.splitOn "."
 
+/-- Strip a physical-location `t<N>__` prefix from a single instance name segment
+(e.g. `t73__loader_counter_value_reg_2_1_` → `loader_counter_value_reg_2_1_`). -/
+private def stripTileLabelSeg (seg : String) : String :=
+  match seg.toList with
+  | 't' :: rest =>
+    let digs := rest.takeWhile Char.isDigit
+    let after := rest.dropWhile Char.isDigit
+    match after with
+    | '_' :: '_' :: tail => if !digs.isEmpty then String.ofList tail else seg
+    | _ => seg
+  | _ => seg
+
+/-- Strip a physical-location `t<N>__` prefix from the leaf segment of an instance path
+(e.g. `VexRiscvAxi4/dataCache_1/t73__foo_reg` → `VexRiscvAxi4/dataCache_1/foo_reg`),
+leaving paths without a `t<N>__` leaf prefix unchanged. -/
+def stripTileLabelPrefix (instPath : String) : String :=
+  match (instPath.splitOn "/").reverse with
+  | [] => instPath
+  | [leaf] => stripTileLabelSeg leaf
+  | leaf :: revPfx => "/".intercalate (revPfx.reverse ++ [stripTileLabelSeg leaf])
+
 /-- Unwrap `H_cram_axi_11548` instance `u/<origInst>[/u<k>][/f]` → `(origInst, lane)`,
-delegating to `SiliconAlign.unwrapHarnessFlopInst`. -/
+delegating to `SiliconAlign.unwrapHarnessFlopInst` and stripping any `t<N>__` leaf prefix. -/
 def unwrapChipFlopInst (instName : String) : String × Nat :=
-  unwrapHarnessFlopInst instName
+  let (orig, lane) := unwrapHarnessFlopInst instName
+  (stripTileLabelPrefix orig, lane)
+
+/-- Compute canonical RTL register keys for every flop in a `ClockTraceReport`, stripping any
+`t<N>__` physical-location prefix from leaf cell instance names. -/
+def chipReportRegKeys (report : ClockTraceReport) : Array String :=
+  let unwrapped := report.flops.toArray.map (fun tf => unwrapChipFlopInst tf.instName)
+  let laneCount : Std.HashMap String Nat := unwrapped.foldl (fun acc (orig, ln) =>
+    acc.insert orig (max (acc.getD orig 0) (ln + 1))) {}
+  unwrapped.map fun (orig, ln) =>
+    regKey orig ln (laneCount.getD orig 1)
 
 private def splitBit (rk : String) : String × Nat :=
   if rk.endsWith "]" then
@@ -1023,7 +1054,7 @@ def buildFull11548RMap (e : FullChipIcgElab) : Except String (Array Nat × RMap)
         leafOfVexHier := leafOfVexHier.insert (← resolveVexDirectStateBit rest b) (lp, b)
     | _ => pure ()
   let vexHierByIdx ← parseVexHierFlopKeys e.report
-  let regKeys := reportRegKeys e.report
+  let regKeys := chipReportRegKeys e.report
   let rptArr  := e.report.flops.toArray
   let leafOfName (tgt : String) : Except String (List String × Nat × Bool) :=
     match specIdxOfName.get? tgt with

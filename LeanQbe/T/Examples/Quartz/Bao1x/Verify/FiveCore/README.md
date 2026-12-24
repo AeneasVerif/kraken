@@ -431,9 +431,11 @@ than idealizing it, and include mechanized witness theorems for `M1`–`M6`:
    bit-packed Quartz self-step functions (`fiveCoreVexSelfStep`, `fiveCoreBioSelfStep`).
    Independent live gate-level netlist equivalence lives in opt-in Tier-1:
    [`tier1/Bao1xNetlist/`](../../../../../../../tier1/Bao1xNetlist/README.md) (`11,548`-FF
-   `vex-redacted-clean.v`),
+   [`vex-labeled-redacted-clean.v`](https://github.com/baochip/vex-sim/blob/5ade4340797969f90fcc6d2211759b597eab243e/lib/netlist/vex-labeled-redacted-clean.v),
+   SHA-256 `384a1f42a40e08994ca3a5c47ac3af6f61cb2f9c9204d11f68ba90de3049ba5b`),
    [`tier1/Bao1xBioNetlist/`](../../../../../../../tier1/Bao1xBioNetlist/README.md) (`11,849`-FF
-   `bio_netlist_redacted.v`), and
+   [`bio-labeled-redacted.v`](https://github.com/baochip/bio-sim/blob/32150da23303706d1ef943f08e6ef62a278ff9c2/rtl/bio-labeled-redacted.v),
+   SHA-256 `8c50c892313ad792b16270250478fd12828018a61ac608c5a70a52167a01c483`), and
    [`tier1/Bao1xOssBusNetlist/`](../../../../../../../tier1/Bao1xOssBusNetlist/README.md) (`19/20`
    Yosys `0.65` OSS bus netlists). Across all Tier-1 live builds, `VSP1` verifies contiguous
    byte-span partitioning and `ELAG` structural consistency rather than Verilog cell semantics, so
@@ -458,8 +460,9 @@ lake build audit_axioms
 lake env .lake/build/bin/audit_axioms --strict-std3 <(printf 'GROUP bao1x_fivecore\n'; cat scripts/headlines.d/bao1x_fivecore.txt)
 lake env .lake/build/bin/audit_axioms --strict-std3 <(printf 'GROUP bao1x_ossbus\n'; cat scripts/headlines.d/bao1x_ossbus.txt)
 
-# Run the BIO netlist confidentiality guard
-bash scripts/check_bio_netlist_placeholder.sh
+# Fetch the public upstream Vex and BIO gate-level netlists externally (not committed to git)
+LeanQbe/T/Examples/Quartz/Bao1x/Netlist/fetch_netlist.sh
+LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/fetch_bio_netlist.sh
 ```
 
 See [`../../README.md`](../../README.md) for the broader Baochip-1x directory map,
