@@ -64,6 +64,7 @@ TESTS=(
   test_l0_card_verified
   test_l0_kkt_obbt
   test_l0_depth_psd
+  test_pwq_l0_checker
   test_spectral_uq_varpro
   test_spectral_upgrades
 )

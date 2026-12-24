@@ -803,6 +803,13 @@ public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk
 public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.SBatch00
 public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2Krawczyk.SBatch01
 public import LeanQbe.T.Examples.NumOpt.Amd64.NativeSlvs2KrawczykSoundness
+public import LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker
+public import LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker.Cert
+public import LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker.Flat
+public import LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker.S0
+public import LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker.S1
+public import LeanQbe.T.Examples.NumOpt.Amd64.PwqChecker.S2
+public import LeanQbe.T.Examples.NumOpt.Amd64.PwqCheckerImg
 public import LeanQbe.T.Examples.NumOpt.Amd64.RashomonUq
 public import LeanQbe.T.Examples.NumOpt.Amd64.RashomonUq.Cert
 public import LeanQbe.T.Examples.NumOpt.Amd64.RashomonUq.Flat
