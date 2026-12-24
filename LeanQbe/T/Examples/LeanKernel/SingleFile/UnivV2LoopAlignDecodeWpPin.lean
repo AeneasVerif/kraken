@@ -21,18 +21,18 @@ meta import LeanQbe.T.Native.Std3Guard
 # Linear Mode-V `lk_sf_dec_pin_one` WP on `lkDecodeModelV2NoMd` (`UnivV2LoopAlignDecodeWpPin`)
 
 Architecture-free (`0` ISA imports, `set_option framecalc.check true`, `XPost := False`,
-`0` `sorry`, `0` `axiom`, `0` `unsafe`, `0` `maxHeartbeats`, `<= std3`, `#assert_std3` on 100% of
-public declarations) Wave-C Track-1 (`SF-C1`) Mode-V pin decoder WP directly on compiled
+`0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, `<= std3`, `#assert_std3` on 100% of
+public declarations) Mode-V pin decoder WP directly on compiled
 `SingleFile/Decode.lean`'s `lk_sf_dec_pin_one.body`:
-- **`PinNoMdSpecs`:** zero-mock linear Mode-V spec bundle extending
-  `DecodeBaseSpecs lkDecodeModelV2NoMd Γ` with the REAL compiled C0 specs from
+- **`PinNoMdSpecs`** (internal `private structure`, not exported): zero-mock linear Mode-V spec
+  bundle extending `DecodeBaseSpecs lkDecodeModelV2NoMd Γ` with the REAL compiled C0 specs from
   `UnivV2LoopAlignDecodeWpEnv` (`lk_quot_val_mk`, linear `lk_induct_val_mk`/`lk_induct_val_finish`,
   linear `lk_ctor_val_mk`/`lk_ctor_val_set_unsafe`, and `lk_cinfo_mk_{defn,thm,quot,induct,ctor}`).
 - **`lk_sf_dec_pin_one_v2NoMd_wp`:** discharges `univDecPinOneSpec lkDecodeModelV2NoMd` across all 5
   kinds (`0` thmInfo, `1` defnInfo, `2` inductInfo, `3` ctorInfo, `5` quotInfo), invalid pin kinds,
   and all EOF/bounds/OOM rollback paths, plugging directly into
   `UnivDecodeHelpersWp8.lk_sf_dec_mode_v_spec_univ_wp` and
-  `UnivDecodeHelpersWp9.lk_sf_decode_mode_v_blob_univ_wp`!
+  `UnivV2LoopAlignDecodeWpMv.lk_sf_decode_mode_v_blob_no13_wp`!
 -/
 
 set_option autoImplicit false
@@ -2148,7 +2148,7 @@ public section
 discharges `univDecPinOneSpec lkDecodeModelV2NoMd` directly on compiled `lk_sf_dec_pin_one.body`
 from `PinNoMdSpecs Γ` (ZERO mocks, ZERO uninhabited specs, plugs directly into
 `UnivDecodeHelpersWp8.lk_sf_dec_mode_v_spec_univ_wp` and
-`UnivDecodeHelpersWp9.lk_sf_decode_mode_v_blob_univ_wp`)! -/
+`UnivV2LoopAlignDecodeWpMv.lk_sf_decode_mode_v_blob_no13_wp`)! -/
 theorem lk_sf_dec_pin_one_v2NoMd_wp (Γ : Env)
     (hU8 : Γ.Has "lk_sf_cur_u8" univCurU8Spec)
     (hU32 : Γ.Has "lk_sf_cur_u32" univCurU32Spec)

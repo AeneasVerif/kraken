@@ -24,7 +24,7 @@ import Kraken.Separation
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
 `set_option autoImplicit false`, `XPost := False`, `<= std3`, `100%` direct `#assert_std3`,
-`0` `sorry`, `0` `axiom`, `0` `unsafe`, `0` `maxHeartbeats`, **ZERO new public/open
+`0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, **ZERO new public/open
 `structure`/`inductive`/`class`/`abbrev .*Hyp`**):
 
 - `univDecodeModeVBlobNo13Spec M` & `univDecodeModeVBlobNo13Spec_mono`: polymorphic
@@ -112,7 +112,7 @@ theorem univDecodeModeVBlobNo13Spec_mono (M : DecodeModel) :
 
 end
 
-/-! ## 2. Pure Header & Cleanup Helpers for `lk_sf_decode_mode_v_blob_univ_wp` -/
+/-! ## 2. Pure Header & Cleanup Helpers for `lk_sf_decode_mode_v_blob_no13_wp` -/
 
 private theorem univDecU64_of_take8 {bs : List UInt8} {v : Nat} {rem : List UInt8}
     (h8 : 8 ≤ bs.length) (h : univDecU64 (bs.take 8) = some (v, rem)) :
@@ -1012,7 +1012,7 @@ private theorem dec_mv_post_alloc_wp {M : DecodeModel} {Γ : Env}
               htdN.preserve (fun _ h => bagAdd_pos_left h) hp9.1, htdL, hdN, hdL⟩
           clear hAfterLvls; sym => fsteps
 
-/-! ## 4. OOM Cleanup, Header Validation, & Master `lk_sf_decode_mode_v_blob_univ_wp` -/
+/-! ## 4. OOM Cleanup, Header Validation, & Master `lk_sf_decode_mode_v_blob_no13_wp` -/
 
 private theorem decode_mv_oom_levels_cps {M : DecodeModel}
     {rt mvPtr stRaw np nn nl ep ne lenCur : BitVec 64} {pos : Nat}

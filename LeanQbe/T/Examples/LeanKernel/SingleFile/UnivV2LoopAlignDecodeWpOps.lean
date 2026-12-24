@@ -25,7 +25,7 @@ meta import LeanQbe.T.Native.Std3Guard
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
 `set_option autoImplicit false`, `XPost := False`, `<= std3`, `100%` direct `#assert_std3`,
-`0` `sorry`, `0` `axiom`, `0` `unsafe`, `0` `maxHeartbeats`, **ZERO new public/open
+`0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, **ZERO new public/open
 `structure`/`inductive`/`class`/`abbrev .*Hyp`**):
 
 1. `V2NoMdHeap` invariant & preservation lemmas across fresh non-tag-10 `.ctor`/`.string`/

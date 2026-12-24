@@ -25,7 +25,7 @@ meta import LeanQbe.T.Native.Std3Guard
 # `Core/` Non-`.mdata` Constructor WPs on `lkDecodeModelV2NoMd` (`UnivV2LoopAlignDecodeWpCore`)
 
 Architecture-free (`0` ISA imports, `set_option framecalc.check true`, `XPost := False`,
-`0` `sorry`, `0` `axiom`, `0` `unsafe`, `0` `maxHeartbeats`, `<= std3`, `#assert_std3` on 100% of
+`0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, `<= std3`, `#assert_std3` on 100% of
 public declarations) verification of all `18` non-`.mdata` allocating `Core/`
 constructors called by `SingleFile/Decode.lean` directly on their compiled C0 `.body`s over
 `lkDecodeModelV2NoMd` (with OOM `lk_dec` rollbacks via `lkDecObjNoMd_{1..4}_wp`):

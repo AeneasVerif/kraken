@@ -24,8 +24,8 @@ meta import LeanQbe.T.Native.Std3Guard
 # `Env/Decl` Ctor & Linear Finisher WPs on `lkDecodeModelV2NoMd` (`UnivV2LoopAlignDecodeWpEnv`)
 
 Architecture-free (`0` ISA imports, `set_option framecalc.check true`, `XPost := False`,
-`0` `sorry`, `0` `axiom`, `0` `unsafe`, `0` `maxHeartbeats`, `<= std3`, `#assert_std3` on 100% of
-public declarations) Wave-C Track-1 (`SF-C1`) verification of ALL `22` `Env/Decl.lean` constructors
+`0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, `<= std3`, `#assert_std3` on 100% of
+public declarations) verification of ALL `22` `Env/Decl.lean` constructors
 and finishers called by `SingleFile/Decode.lean` directly on their compiled C0 `.body`s over
 `lkDecodeModelV2NoMd`:
 - Declaration constructors (base `lk_sf_decode_file`): `lk_cval_mk`, `lk_ax_val_mk`,
@@ -59,7 +59,6 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeBridgeWpBase
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeBridgeWpOps
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeBridgeWpDec
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeBridgeWpDec2
-open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeBridgeWpEnv (LkDeclWrapRel LkCinfoTagRel)
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LoopInvAlignState
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LoopAlignDecodeWpOps
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LoopAlignDecodeWpDec

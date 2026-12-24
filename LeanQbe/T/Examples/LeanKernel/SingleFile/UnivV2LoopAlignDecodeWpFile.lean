@@ -24,7 +24,7 @@ import Kraken.Separation
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
 `set_option autoImplicit false`, `XPost := False`, `<= std3`, `100%` direct `#assert_std3`,
-`0` `sorry`, `0` `axiom`, `0` `unsafe`, `0` `maxHeartbeats`, **ZERO new public/open
+`0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, **ZERO new public/open
 `structure`/`inductive`/`class`/`abbrev .*Hyp`**):
 
 - `univDecodeFileNo13Spec M` & `univDecodeFileNo13Spec_mono`: polymorphic `lk_sf_decode_file`
@@ -125,7 +125,7 @@ private theorem univDecDeclsAux_concat (names : Array LkName) (exprs : Array LkE
         rcases h1 with ⟨rfl, rfl⟩
         rw [univDecDeclsAux_concat names exprs k1 k2 p1.2 p2.2 bs2 p2.1 d2 hr h2]; rfl
 
-/-! ## 3. Compact State & Cleanup Helpers for `lk_sf_decode_file_univ_wp` -/
+/-! ## 3. Compact State & Cleanup Helpers for `lk_sf_decode_file_no13_wp` -/
 
 private theorem univDecodeFilePure_of_parts {bs : List UInt8}
     {nNames nLevels nExprs nDecls pos5 pos6 pos7 pos8 pos9 : Nat}
