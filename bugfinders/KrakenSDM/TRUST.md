@@ -283,7 +283,7 @@ Each file starts with a comment giving its source pages and transcription notes.
     (`generate.EVEX_FORMS`): each either raises #UD itself unless `EVEX.b = 0` (every register form,
     and the memory forms without embedded broadcast: the moves, `vmovd`/`vmovq`, `vpshufb`,
     `vinserti64x4`), or reads `EVEX.b` as embedded broadcast in its own code (`vpaddd`,
-    `vpternlogd`, `vprord`, `vprorq`, the packed shifts by an immediate (`vpsllw` ...
+    `vpternlogd`, `vpternlogq`, `vprord`, `vprorq`, the packed shifts by an immediate (`vpsllw` ...
     `vpsrlq`), `vshufps`, `vpermi2d`, `vpermi2q`, `vpermd`, `vpermq`'s memory forms; the packed
     shifts by an xmm or m128 count check `EVEX.b = 0` themselves); no two forms in scope differ only
     in `EVEX.b`.
@@ -761,14 +761,15 @@ rounding).
 Their memory operands use the compressed displacement (`Place.rmMemN`, `memFieldsN`): an 8-bit
 displacement is scaled by the form's `FormEncoding.disp8n`.
 EVEX rows exist for the instructions Kraken can only encode with EVEX (`vmovdqu32`, `vmovdqa32`,
-`vpternlogd`, `vprord`, `vprorq`, `vpermi2b`, `vpermi2w`, `vpermi2d`, `vpermi2q`, `vinserti64x4`,
-`vpermb`, `vpermw`, `vpermq`; the spec's VEX forms of `vpermi2*`, `vpermb`, `vpermw` and the
-vector-index `vpermq` are AVX10's, which assemblers do not emit) and, for `vmovdqu`, `vmovups`,
-`vmovaps`, `vmovdqa`, `vmovd`, `vmovq`, `vpaddd`, `vpsrld`, `vpsll`, `vpsrl`, `vpshufb`, `vpunpckl`,
-`vpunpckh`, `vshufps`, `vpclmulqdq` and `vpermd` (ymm only), only for the shapes VEX does not reach
-(zmm, a register from 16 to 31, or a shift's memory source: `vmovupsRows`, `vmovapsRows`,
-`vmovdqaRows`, `vmovInRows`, `vmovOutRows`, `vmovqRows`, `vpadddRows`, `vpsrldRows`, `vshiftRows`,
-`avx3Rows`), so every VEX-encodable shape keeps its single VEX encoding, the one assemblers emit.
+`vpternlogd`, `vpternlogq`, `vprord`, `vprorq`, `vpermi2b`, `vpermi2w`, `vpermi2d`, `vpermi2q`,
+`vinserti64x4`, `vpermb`, `vpermw`, `vpermq`; the spec's VEX forms of `vpermi2*`, `vpermb`, `vpermw`
+and the vector-index `vpermq` are AVX10's, which assemblers do not emit) and, for `vmovdqu`,
+`vmovups`, `vmovaps`, `vmovdqa`, `vmovd`, `vmovq`, `vpaddd`, `vpsrld`, `vpsll`, `vpsrl`, `vpshufb`,
+`vpunpckl`, `vpunpckh`, `vshufps`, `vpclmulqdq` and `vpermd` (ymm only), only for the shapes VEX
+does not reach (zmm, a register from 16 to 31, or a shift's memory source: `vmovupsRows`,
+`vmovapsRows`, `vmovdqaRows`, `vmovInRows`, `vmovOutRows`, `vmovqRows`, `vpadddRows`, `vpsrldRows`,
+`vshiftRows`, `avx3Rows`), so every VEX-encodable shape keeps its single VEX encoding, the one
+assemblers emit.
 `vmovdqa` and `vmovdqu` there are encoded as `vmovdqa32` and `vmovdqu32` (Kraken's printers print
 `vmovdqa`/`vmovdqu`, which GNU as rejects there: GAP-16).
 As with the other rows, `bugfinders/KrakenSDM/tool/check-encodings.py` checks the bytes against the

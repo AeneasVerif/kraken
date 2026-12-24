@@ -61,9 +61,6 @@ The other way round, Kraken instructions whose spec forms are not connected yet:
 - `prefetch` ([kraken#336](https://github.com/AeneasVerif/kraken/pull/336)): `PREFETCHh`
   (`0F 18 /0`–`/3`) is not translated yet, so `Encode.lean` has no row for it, `MatchesSDM` is
   vacuous, and `opCoverage` lists it as `.unmapped`.
-- `vpternlog` at quadword lanes (`vpternlogq`): `generate.py` leaves its forms out (`EVEX_FORMS`),
-  so `Encode.lean` has no row for it, `MatchesSDM` is vacuous, and `avxCoverage` lists `vpternlog`
-  as `.partial` (`AvxOperation.unmapped`).
 
 Shapes that Kraken's AST can express and that have no encoding, so there is nothing to connect:
 

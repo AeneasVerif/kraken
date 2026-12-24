@@ -1300,24 +1300,43 @@ def rorxRows (val : Val) (w : Width) (d : Reg w) (src : RegOrMem w) (c : ConstEx
     | none => []
   else []
 
-/-- The rows of AVX-512 `vpternlogd dst, src2, src3, imm8` (`EVEX.128/256/512.66.0F3A.W0 25 /r ib`):
-`dst` (also the first source) in `ModRM.reg`, `src2` in `EVEX.vvvv`, `src3` in `ModRM.r/m`. -/
-def vpternlogdRows (val : Val) : (aw : AvxWidth) → AvxDst aw → AvxRegOrMem aw → AvxRegOrMem aw → ConstExpr → List Row
+/-- The register form of AVX-512 `vpternlogq` (`EVEX.128/256/512.66.0F3A.W1 25 /r ib`) at quadword
+lanes, otherwise of `vpternlogd` (`EVEX.W0`), at vector length `aw`. -/
+def ternFormRR : Width → AvxWidth → FormName
+  | .W64 => byWidth .VPTERNLOGQ_XMMu64_MASKmskw_XMMu64_XMMu64_IMM8_AVX512_MASK
+      .VPTERNLOGQ_YMMu64_MASKmskw_YMMu64_YMMu64_IMM8_AVX512_MASK .VPTERNLOGQ_ZMMu64_MASKmskw_ZMMu64_ZMMu64_IMM8_AVX512_MASK
+  | _ => byWidth .VPTERNLOGD_XMMu32_MASKmskw_XMMu32_XMMu32_IMM8_AVX512_MASK
+      .VPTERNLOGD_YMMu32_MASKmskw_YMMu32_YMMu32_IMM8_AVX512_MASK .VPTERNLOGD_ZMMu32_MASKmskw_ZMMu32_ZMMu32_IMM8_AVX512_MASK
+
+/-- The memory form of AVX-512 `vpternlogq` at quadword lanes, otherwise of `vpternlogd`, at vector
+length `aw`. -/
+def ternFormM : Width → AvxWidth → FormName
+  | .W64 => byWidth .VPTERNLOGQ_XMMu64_MASKmskw_XMMu64_MEMu64_IMM8_AVX512_MASK
+      .VPTERNLOGQ_YMMu64_MASKmskw_YMMu64_MEMu64_IMM8_AVX512_MASK .VPTERNLOGQ_ZMMu64_MASKmskw_ZMMu64_MEMu64_IMM8_AVX512_MASK
+  | _ => byWidth .VPTERNLOGD_XMMu32_MASKmskw_XMMu32_MEMu32_IMM8_AVX512_MASK
+      .VPTERNLOGD_YMMu32_MASKmskw_YMMu32_MEMu32_IMM8_AVX512_MASK .VPTERNLOGD_ZMMu32_MASKmskw_ZMMu32_MEMu32_IMM8_AVX512_MASK
+
+/-- The rows of AVX-512 `vpternlogd dst, src2, src3, imm8` (`EVEX.128/256/512.66.0F3A.W0 25 /r ib`)
+at doubleword lanes, or `vpternlogq` (`EVEX.W1`) at quadword lanes (`n`): `dst` (also the first
+source) in `ModRM.reg`, `src2` in `EVEX.vvvv`, `src3` in `ModRM.r/m`. -/
+def vpternlogRows (val : Val) (n : Width) : (aw : AvxWidth) → AvxDst aw → AvxRegOrMem aw → AvxRegOrMem aw → ConstExpr → List Row
   | aw, .avx d, .avx a, .avx b, c =>
     match imm8Place val c with
-    | some i => [evexRow (byWidth .VPTERNLOGD_XMMu32_MASKmskw_XMMu32_XMMu32_IMM8_AVX512_MASK
-        .VPTERNLOGD_YMMu32_MASKmskw_YMMu32_YMMu32_IMM8_AVX512_MASK
-        .VPTERNLOGD_ZMMu32_MASKmskw_ZMMu32_ZMMu32_IMM8_AVX512_MASK aw) a.base.num
-        [.reg d.base.num false false, .rmReg b.base.num false false, i]]
+    | some i => [evexRow (ternFormRR n aw) a.base.num [.reg d.base.num false false, .rmReg b.base.num false false, i]]
     | none => []
   | aw, .avx d, .avx a, .mem m, c =>
-    let form := byWidth .VPTERNLOGD_XMMu32_MASKmskw_XMMu32_MEMu32_IMM8_AVX512_MASK
-      .VPTERNLOGD_YMMu32_MASKmskw_YMMu32_MEMu32_IMM8_AVX512_MASK
-      .VPTERNLOGD_ZMMu32_MASKmskw_ZMMu32_MEMu32_IMM8_AVX512_MASK aw
     match imm8Place val c with
-    | some i => [evexRow form a.base.num [.reg d.base.num false false, .evexMem form m, i]]
+    | some i => [evexRow (ternFormM n aw) a.base.num [.reg d.base.num false false, .evexMem (ternFormM n aw) m, i]]
     | none => []
   | _, _, _, _, _ => []
+
+/-- The rows of `vpternlog n`: `vpternlogd`'s and `vpternlogq`'s (`vpternlogRows`) at doubleword and
+quadword lanes; byte and word lanes have no encoding. -/
+def ternRows (val : Val) (n : Width) (aw : AvxWidth) (dst : AvxDst aw) (a b : AvxRegOrMem aw) (c : ConstExpr) :
+    List Row :=
+  match n with
+  | .W32 | .W64 => vpternlogRows val n aw dst a b c
+  | _ => []
 
 /-- The rows of AVX-512 `vprord dst, src, imm8` (`EVEX.128/256/512.66.0F.W0 72 /0 ib`): `dst` in
 `EVEX.vvvv`, `src` in `ModRM.r/m`. -/
@@ -2556,7 +2575,7 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .avx .W64 _ .vzeroupper => [vexRow .VZEROUPPER 0 []]
   | .avx .W64 aw (.vmovdqu32 dst src) => EvexMov.rows EvexMov.vmovdqu32 aw dst src
   | .avx .W64 aw (.vmovdqa32 dst src) => EvexMov.rows EvexMov.vmovdqa32 aw dst src
-  | .avx .W64 aw (.vpternlog .W32 dst a b c) => vpternlogdRows val aw dst a b c
+  | .avx .W64 aw (.vpternlog n dst a b c) => ternRows val n aw dst a b c
   | .avx .W64 aw (.vpror n dst src c) => vprorRows val n aw dst src c
   | .avx .W64 aw (.vpshufb dst a b) => avx3Rows .vpshufb [] aw dst a b
   | .avx .W64 aw (.vshufps dst a b c) => vshufpsRows val aw dst a b c
@@ -2617,7 +2636,7 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .avx .W32 aw (.pshufd dst src c) =>
     rows32 (avxMem? dst src) (sseImmRows .PSHUFD_XMMdq_XMMdq_IMMb .PSHUFD_XMMdq_MEMdq_IMMb val aw dst src c)
   | .avx .W32 aw (.vpadd n dst a b) => rows32 (avxMem3? dst a b) (vpaddRows n aw dst a b)
-  | .avx .W32 aw (.vpternlog .W32 dst a b c) => rows32 (avxMem3? dst a b) (vpternlogdRows val aw dst a b c)
+  | .avx .W32 aw (.vpternlog n dst a b c) => rows32 (avxMem3? dst a b) (ternRows val n aw dst a b c)
   | .avx .W32 aw (.vpror n dst src c) => rows32 (avxMem? dst src) (vprorRows val n aw dst src c)
   | .avx .W32 aw (.vpshufb dst a b) => rows32 (avxMem3? dst a b) (avx3Rows .vpshufb [] aw dst a b)
   | .avx .W32 aw (.vshufps dst a b c) => rows32 (avxMem3? dst a b) (vshufpsRows val aw dst a b c)

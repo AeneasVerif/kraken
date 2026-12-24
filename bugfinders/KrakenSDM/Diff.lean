@@ -758,7 +758,8 @@ where
       if (← rndBool) then
         let op := AvxOperation.vpadd .W32 (.avx d) (.avx a) src
         return .avx (← rndAwSse op) aw op
-      let op := AvxOperation.vpternlog .W32 (.avx d) (.avx a) src (← rndConst (Int64.ofNat (← rnd 256)))
+      let n : Width := if (← rndBool) then .W32 else .W64
+      let op := AvxOperation.vpternlog n (.avx d) (.avx a) src (← rndConst (Int64.ofNat (← rnd 256)))
       return .avx (← rndAwSse op) aw op
     | _ =>
       if (← rndBool) then

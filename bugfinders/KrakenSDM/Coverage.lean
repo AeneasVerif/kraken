@@ -169,10 +169,10 @@ def opCoverage : List (Name × Coverage) :=
 def avxCoverage : List (Name × Coverage) :=
   [(`movups, .proved), (`vmovups, .proved), (`movaps, .proved),
    (`vmovaps, .proved), (`vmovdqa, .proved), (`subps, .proved),
-   -- `padd`, `vpadd`, `vpror`, the shifts and `vpermi2` (kraken#349, #350, #352), and `vpternlog`,
-   -- take the lane width. `padd`, `vpadd` and `vpermi2` are encoded and proved at every lane width;
-   -- the shifts (`psll`, `psrl`, `vpsll`, `vpsrl`) at word, doubleword and quadword lanes; `vpror`
-   -- at doubleword and quadword lanes; `vpternlog` at doubleword lanes only (`.partial`).
+   -- `padd`, `vpadd`, `vpror`, the shifts and `vpermi2` (kraken#349, #350, #352), and `vpternlog`
+   -- (kraken#422), take the lane width. `padd`, `vpadd` and `vpermi2` are encoded and proved at every
+   -- lane width; the shifts (`psll`, `psrl`, `vpsll`, `vpsrl`) at word, doubleword and quadword
+   -- lanes; `vpror` and `vpternlog` at doubleword and quadword lanes.
    (`addps, .proved), (`movdqu, .proved), (`movdqa, .proved),
    -- Legacy `movd`/`movq` and `pcmpeq` (kraken#395).
    (`movToAvx, .proved), (`movFromAvx, .proved),
@@ -194,7 +194,7 @@ def avxCoverage : List (Name × Coverage) :=
    -- `vpcmpeq` (kraken#395, VEX only). `vperm` (kraken#395): encoded and proved at every lane width
    -- (`vpermd`/`vpermq` have no xmm form).
    (`vpcmpeq, .proved), (`vperm, .proved), (`vpror, .proved),
-   (`vpternlog, .partial), (`vpshufb, .proved), (`vshufps, .proved),
+   (`vpternlog, .proved), (`vpshufb, .proved), (`vshufps, .proved),
    (`vpermi2, .proved), (`vinserti64x4, .proved),
    (`vpsll, .proved), (`vpsrl, .proved),
    -- AVX2 bitwise operations (kraken#350): VEX only, proved.
@@ -311,7 +311,7 @@ def evexMovProved : (w : AvxWidth) → AvxDst w → AvxRegOrMem w → Bool
   | _, .avx _, .mem m | _, .mem m, .avx _ => m.inScope
   | _, .mem _, .mem _ => false
 
-/-- `Instr.proved` for AVX-512 `vpternlogd` (EVEX): the destination and the second operand two of
+/-- `Instr.proved` for AVX-512 `vpternlogd` and `vpternlogq` (EVEX): the destination and the second operand two of
 the 32 vector registers, the third a register or a memory operand in scope, at every vector length. -/
 def ternProved : (w : AvxWidth) → AvxDst w → AvxRegOrMem w → AvxRegOrMem w → Bool
   | _, .avx _, .avx _, .avx _ => true
@@ -445,7 +445,7 @@ def avxProved : (w : AvxWidth) → AvxOperation w → Bool
   | w, .vmovdqu dst src => evexMovProved w dst src
   | w, .vmovdqu32 dst src | w, .vmovdqa32 dst src | w, .vmovups dst src => evexMovProved w dst src
   | w, .vmovaps dst src | w, .vmovdqa dst src => evexMovProved w dst src
-  | w, .vpternlog .W32 dst a b _ => ternProved w dst a b
+  | w, .vpternlog .W32 dst a b _ | w, .vpternlog .W64 dst a b _ => ternProved w dst a b
   | w, .vshufps dst a b _ => ternProved w dst a b
   | w, .vpclmulqdq dst a b _ => ternProved w dst a b
   | w, .vpshufb dst a b | w, .vpermi2 _ dst a b => vpadddProved w dst a b
@@ -605,10 +605,10 @@ none (an absolute address, or an index alone), with or without an index, or `rip
 - AVX-512 `vmovdqu32` and `vmovdqa32` (EVEX) at every vector length, between two of the 32 vector
   registers and between one of them and a memory operand in scope, likewise; to and from memory also
   at a 32-bit address size (`67` before the EVEX prefix), every operand `AddrExpr.inScope32` admits;
-- AVX-512 `vpternlogd` (EVEX) at every vector length on the 32 vector registers, the last source a
-  register or a memory operand in scope, with any constant as the immediate, likewise; from memory
-  also at a 32-bit address size (`67` before the EVEX prefix), every operand `AddrExpr.inScope32`
-  admits;
+- AVX-512 `vpternlogd` and `vpternlogq` (EVEX) at every vector length on the 32 vector registers,
+  the last source a register or a memory operand in scope, with any constant as the immediate,
+  likewise; from memory also at a 32-bit address size (`67` before the EVEX prefix), every operand
+  `AddrExpr.inScope32` admits;
 - AVX-512 `vprord` and `vprorq` (EVEX) at every vector length on the 32 vector registers, the source
   a register or a memory operand in scope, with any constant as the immediate, likewise; from memory
   also at a 32-bit address size (`67` before the EVEX prefix), every operand `AddrExpr.inScope32`
@@ -689,7 +689,8 @@ def _root_.Kraken.X64.Instr.proved : Instr → Bool
   | .avx .W32 _ (.pshufb dst src) | .avx .W32 _ (.palignr dst src _) | .avx .W32 _ (.pblendw dst src _)
   | .avx .W32 _ (.pshufd dst src _) => memInScope32 (avxMem? dst src)
   | .avx .W32 _ (.vpadd _ dst a b) => memInScope32 (avxMem3? dst a b)
-  | .avx .W32 _ (.vpternlog .W32 dst a b _) => memInScope32 (avxMem3? dst a b)
+  | .avx .W32 _ (.vpternlog n dst a b _) =>
+    match n with | .W32 | .W64 => memInScope32 (avxMem3? dst a b) | _ => false
   | .avx .W32 _ (.vpand dst a b) | .avx .W32 _ (.vpandn dst a b) | .avx .W32 _ (.vpor dst a b)
   | .avx .W32 _ (.vpxor dst a b) | .avx .W32 _ (.vpcmpeq _ dst a b) => memInScope32 (avxMem3? dst a b)
   | .avx .W32 _ (.vpermi2 _ dst a b) => memInScope32 (avxMem3? dst a b)

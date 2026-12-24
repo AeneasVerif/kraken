@@ -331,7 +331,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       case addps | subps | sha256msg1 | sha256msg2 | sha256rnds2 => exact scope_of h
       case vpternlog n _ _ _ _ =>
         cases n
-        case W32 => exact scope_of h
+        case W32 | W64 => exact scope_of h
         all_goals exact absurd h Bool.false_ne_true
       case vpshufb | vshufps => exact scope_of h
       case padd | pand | pandn | por | pxor => exact scope_of h
@@ -379,7 +379,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       case vmovups dst src | vmovdqu32 dst src | vmovdqa32 dst src => cases w <;> exact evexMov_of _ dst src val h
       case vpternlog n dst a b c =>
         cases n
-        case W32 => cases w <;> exact tern_of _ dst a b c val h
+        case W32 | W64 => cases w <;> exact tern_of _ dst a b c val h
         all_goals exact absurd h Bool.false_ne_true
       case vpror n dst src c =>
         cases n <;> try exact absurd h Bool.false_ne_true
