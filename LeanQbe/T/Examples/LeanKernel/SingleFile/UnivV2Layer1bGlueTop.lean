@@ -346,7 +346,7 @@ private theorem tb_readErr_write_destroyFree
         (fun q hq => hLiveB0 q (by dsimp only [rcSupp, R_base, rcFull] at hq ⊢; omega))
         (fun p o hp ho => hle13 p o
           (heapReach_mono_root (fun q hq => by
-            dsimp only [rcSupp, R_base, rcFull] at hq ⊢; omega) p hp) ho) hmEnv
+            dsimp only [rcSupp, R_base, rcFull] at hq ⊢; omega) p hp) ho) hmEnv.1
     have hExt3 : extInv H3 R_ext A_ext mExt :=
       extMono (fun p o hp ho => hle13 p o
         (heapReach_mono_root (fun q hq => by
@@ -365,7 +365,7 @@ private theorem tb_readErr_write_destroyFree
           dsimp only [rcSupp, R_base, rcUnit] at hq ⊢; omega) p hp) ho)
         (heapClosed_reach _ _) hngRoot hng
     have hRawEnv : ∀ q c, rawBase q = some c → q = stRaw ∨ q ∈ mEnv := fun q c hq =>
-      (hRawOrig q c hq).imp id fun hE => hE H_real mEnv hmEnv
+      (hRawOrig q c hq).imp id fun hE => hE H_real mEnv hmEnv.1
     have hFrFree := sfV2AdBridge_extFramed_pre (stRaw := stRaw) (rt := rt) (pool := pool) (envP :=
       envP)
       (envVer := envVer) (ngPfx := ngPfx) (ngIdx := ngIdx)
@@ -1070,7 +1070,9 @@ theorem sfMpzBoundLe_budgetApi_7entries_Γ1b_v2Plug_live
         (cfg.rt, pN0, iN0, sL0, mctx + 64#64, mctx + 72#64, ()) m1 Qj (fun _ _ _ _ => False))
     {fl : Nat}
     (hB128 : minFloor + tcMemSafeDagConst cfg.M * 129 * stepCost ≤ maxB)
-    (hB : minFloor + tcMemSafeDagConst cfg.M * (fl + 1) * stepCost ≤ maxB) :
+    (hB : minFloor + tcMemSafeDagConst cfg.M * (fl + 1) * stepCost ≤ maxB)
+    (hEP : ∀ m0, cfg.envMemPin m0 := by intro _; exact trivial)
+    (hHP : ∀ H0, cfg.heapEnvPin H0 := by intro _; exact trivial) :
     let extInv := SfV2AccelPlugExtInv ro [bvSolveVerifiedBin] cfg.rt cfg.pool cfg.envP cfg.envVer
       cfg.hooks pAccelCb actx tcSt hkCfg mvTrig mctx nbTrig nbCtx pins np tbl singH rsl ev roH pm
       cw csH sbaH zbaH u64H pExec cfg.R_env pes mvM shWords rest rawOuter F_outer 0#32
@@ -1139,8 +1141,7 @@ theorem sfMpzBoundLe_budgetApi_7entries_Γ1b_v2Plug_live
     (fun hHk0 => sfMemSafeAccelReachExtOk_v2Plug_live api ro Ψ_inner Ψ Γbase hxb hΨM hΓ₀_in hΨNb
       hIp hTg hGt hGd hEn hNu hSl hSc hRec hNe hS3 hPi hFp hMal hFree hInit hTd hChk hDeq hCkM hDqM
       hIsSc hInc hDec hNat hNil hApp hMc hMkLit hMkRes hMkProd cfg rawBase hB128 hHk0 hCb0 hCb
-        hRoGnd
-      hPmGnd hJitExec)
+        hRoGnd hPmGnd hJitExec hEP hHP)
     hB
 
 /-- **ALL-4 V2 TC Adapters Live Hit/Miss Capstone (`lkSfV2Ad4_budgetApi_Γ1b_v2Plug_live`):**

@@ -843,7 +843,9 @@ theorem lkSfV2X64_kissatCanonΓ_tc7entries_v2Plug_live_uncond_M0_fl128
         Qj (ok, ()) m2) →
       Ψ_inner pExec [i64, i64, i64, i64, i64, i64] [i32]
         (cfg.rt, pN0, iN0, sL0, mctx + 64#64, mctx + 72#64, ()) m1 Qj (fun _ _ _ _ => False))
-    {fl : Nat} (hfl : fl ≤ 128) :
+    {fl : Nat} (hfl : fl ≤ 128)
+    (hEP : ∀ m0, cfg.envMemPin m0 := by intro _; exact trivial)
+    (hHP : ∀ H0, cfg.heapEnvPin H0 := by intro _; exact trivial) :
     let extInv := SfV2AccelPlugExtInv ro [bvSolveVerifiedBin] cfg.rt cfg.pool cfg.envP cfg.envVer
       cfg.hooks pAccelCb actx tcSt hkCfg mvTrig mctx nbTrig nbCtx pins np tbl singH rsl ev roH pm
       cw csH sbaH zbaH u64H pExec cfg.R_env pes mvM shWords rest rawOuter F_outer 0#32
@@ -911,7 +913,7 @@ theorem lkSfV2X64_kissatCanonΓ_tc7entries_v2Plug_live_uncond_M0_fl128
     (singH := singH) (rsl := rsl) (ev := ev) (roH := roH) (pm := pm) (cw := cw) (csH := csH)
     (sbaH := sbaH) (zbaH := zbaH) (u64H := u64H) (pExec := pExec) (pes := pes) (mvM := mvM)
     (shWords := shWords) (rest := rest) (rawOuter := rawOuter) (F_outer := F_outer)
-    hCb0 hCb hRoGnd hPmGnd hJitExec (fl := 128) hB hB
+    hCb0 hCb hRoGnd hPmGnd hJitExec (fl := 128) hB hB hEP hHP
   exact ⟨fun hk hi he hre hlp hrlp hq =>
       lkSfV2X64_tcSccCert_le_kissatCanonΓ ro (by decide)
         (h7.1 (Nat.le_trans hk hfl) hi he hre hlp hrlp hq),
