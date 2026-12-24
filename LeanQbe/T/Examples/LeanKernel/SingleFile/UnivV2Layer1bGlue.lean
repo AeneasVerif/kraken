@@ -1565,7 +1565,7 @@ theorem sfMpzBoundLe_lowerOps_semAt_Γ1b_rawExt
     subst henvEq
     obtain ⟨Fe, hEqM⟩ : ∃ Fe, (Eq mEnv ⋆ Fe) m := ⟨_, by fperm hmem⟩
     have hCovM : (lkEnvLiveMemVerCov H_real cfg.R_env cfg.envP cfg.envVer cfg.lkenv ⋆ Fe) m :=
-      sep_mono (fun _ h => h ▸ hmEnv) hEqM
+      sep_mono (fun _ h => h ▸ hmEnv.1) hEqM
     have hEnvM : (lkEnvLiveMem H_real cfg.envP cfg.lkenv ⋆ Fe) m :=
       sep_mono (fun _ h => lkEnvLiveMemCov_to_liveMem h.1) hCovM
     exact hQI (cfg.envP, ()) m Q _
