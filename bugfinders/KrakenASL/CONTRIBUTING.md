@@ -97,8 +97,9 @@ git diff main... -- bugfinders/KrakenASLChallenge.lean \
   A rename on Kraken's side should not touch them; `TRUST.md` says what each is trusted for.
 
 Then check that the prose says the same.
-`GAPS.md`, `RATCHET.md` ("Four lists", "Current state") and `TRUST.md` should agree with the Lean
-diff.
+`GAPS.md` (its index lists every mechanism by which the claim is less than "Kraken equals Arm's
+spec"), `RATCHET.md` ("Four lists", "Current state") and `TRUST.md` should agree with the Lean diff.
+A new arm of `Instr.knownGap` or `Instr.excluded` has one new list item in `GAPS.md`'s index.
 Where prose and Lean differ, the Lean is right and the prose needs fixing.
 
 **New encoder words.**
@@ -158,7 +159,7 @@ what is left out.
    - `Coverage.lean`: its entry in `opCoverage`, with no witness in `provedWitnesses`;
    - `Scope.lean`: an arm of `Instr.knownGap` with its reason, and arms of `Instr.deadShape`
      (outside the scope its value says nothing) and `Instr.literalOnly`;
-   - `GAPS.md`: for a gap, its entry.
+   - `GAPS.md`: for a gap, its entry, and one list item in the index, under "Out of scope".
 
    Nothing else should change: no `Statement.lean`, no `Encode.lean` or `Encodable.lean`, no
    `translate/`. `Instr.inScope` and `encode` end in catch-all arms, so the constructor is out of
