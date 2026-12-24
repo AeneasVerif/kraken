@@ -1005,6 +1005,8 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsDischargePass
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsDischargePass5a
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsDischargePos
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsDischargeTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsFullyClosedLctx
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsFullyClosedTcEasy
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsHeader
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage1
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage12

@@ -164,19 +164,6 @@ theorem v2Obs_lkLevelIsGeq_to_vLevel {lps : List LkName} (hnd : lps.Nodup)
   have heqV := v2Obs_vLevel_eval_congr hcongr (lkLevelToVLevel_wf hv)
   exact heqU ▸ heqV ▸ hsem
 
-/-- Pure structural constant-occurrence predicate on `LkExpr` mirroring compiled
-`lk_v2_ind_has_occ(rt, pool, ind_name, e)`. -/
-@[expose] def v2Obs_lkExprHasOcc (nm : LkName) : LkExpr → Bool
-  | .const cn _ => cn == nm
-  | .app f a => v2Obs_lkExprHasOcc nm f || v2Obs_lkExprHasOcc nm a
-  | .lam _ d b _ => v2Obs_lkExprHasOcc nm d || v2Obs_lkExprHasOcc nm b
-  | .forallE _ d b _ => v2Obs_lkExprHasOcc nm d || v2Obs_lkExprHasOcc nm b
-  | .letE _ t v b _ =>
-      v2Obs_lkExprHasOcc nm t || v2Obs_lkExprHasOcc nm v || v2Obs_lkExprHasOcc nm b
-  | .mdata _ e => v2Obs_lkExprHasOcc nm e
-  | .proj _ _ e => v2Obs_lkExprHasOcc nm e
-  | _ => false
-
 /-- Left-nested `LkExpr.app` spine builder mirroring `lk_v2_ind_mk_app_n`. -/
 @[expose] def v2Obs_lkMkAppN (fn : LkExpr) : List LkExpr → LkExpr
   | [] => fn
@@ -1712,7 +1699,6 @@ theorem v2Obs_indTcInfer_step {Frame : Type} {InBound : Nat → Prop} {budSub : 
 end
 
 #assert_std3 v2Obs_lkLevelIsGeq_to_vLevel
-#assert_std3 v2Obs_lkExprHasOcc
 #assert_std3 v2Obs_lkMkAppN
 #assert_std3 v2Obs_lkMkAppN_append
 #assert_std3 v2Obs_trExprS_mkAppN
