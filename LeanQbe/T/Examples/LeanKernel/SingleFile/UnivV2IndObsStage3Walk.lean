@@ -495,9 +495,11 @@ constructor `TrExprS` translations! -/
   -- Table-alignment preservation across temp `axInfo` insert (`lk_env_add_const`) and erase:
   (∀ {envRaw ciPtr H ext R ci envData F m},
     rt ≠ 0#64 → sfSafeEnvInv (H, ext) envRaw envData → v2EnvRecArityOk (H, ext) envData →
+    (∀ rv, ci = .recInfo rv →
+      rv.numParams + rv.numMotives + rv.numMinors + rv.numIndices < 2 ^ 64) →
     LiveCInfoIn H ciPtr ci → HeapReach H (rcSupp R) ciPtr →
     v2HeapInv H (bagAdd envData.bag R) →
-    LkExtFramed ext (envData.mem (H, ext) envRaw ⋆ F) →
+    v2EnvExtSplit ext envRaw envData F →
     (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ envData.mem (H, ext) envRaw ⋆ F) m →
     V2IndObsEnvTableAligned m envData lkenv →
     v2Call1 Γc "lk_env_add_const" [i64, i64, i64, i64] i32 (rt, pool, envRaw, ciPtr, ())

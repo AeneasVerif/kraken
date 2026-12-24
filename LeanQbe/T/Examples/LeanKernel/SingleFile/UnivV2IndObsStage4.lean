@@ -150,7 +150,8 @@ theorem v2Obs_lkenv_setConst_self_s4 {lkenv : LkEnv} {ci : LkConstInfo} :
   fun (rt, o, nnP, _flags, ()) m Q _ =>
     ∃ (H : LkHeapMap) (ext : AllocMap) (R : Bag) (nn : Nat) (iv : LkInductiveVal)
       (F : Mem 64 → Prop),
-      (o = 0#64 ∨ LkInductiveVal.Realizes H LkPersistMap.empty iv o) ∧
+      (o = 0#64 ∨ (LkInductiveVal.Realizes H LkPersistMap.empty iv o ∧
+        ∃ eo, H o = some eo ∧ eo.hdr.rc = 1#32)) ∧
       v2HeapInv H (bagAdd (v2BagOfOptPtr o) (rcAdd1 R nnP)) ∧
       LkExtFramed ext F ∧ LiveNatIn H nnP nn ∧
       (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m ∧
@@ -168,7 +169,8 @@ theorem v2Obs_lkenv_setConst_self_s4 {lkenv : LkEnv} {ci : LkConstInfo} :
   fun (o, _isu, ()) m Q _ =>
     ∃ (rt : BitVec 64) (H : LkHeapMap) (ext : AllocMap) (R : Bag) (cv : LkConstructorVal)
       (F : Mem 64 → Prop),
-      (o = 0#64 ∨ LkConstructorVal.Realizes H LkPersistMap.empty cv o) ∧
+      (o = 0#64 ∨ (LkConstructorVal.Realizes H LkPersistMap.empty cv o ∧
+        ∃ eo, H o = some eo ∧ eo.hdr.rc = 1#32)) ∧
       v2HeapInv H (bagAdd (v2BagOfOptPtr o) R) ∧ LkExtFramed ext F ∧
       (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m ∧
       ∀ (H' : LkHeapMap) (m' : Mem 64),
@@ -186,7 +188,8 @@ theorem v2Obs_lkenv_setConst_self_s4 {lkenv : LkEnv} {ci : LkConstInfo} :
     ∃ (H : LkHeapMap) (ext : AllocMap) (R : Bag) (nmin : Nat) (rv : LkRecursorVal)
       (rulesV : List LkRecursorRule) (F : Mem 64 → Prop),
       (o = 0#64 ∨ (LkRecursorVal.Realizes H LkPersistMap.empty rv o ∧
-        rv.numParams + rv.numMotives + nmin + rv.numIndices < 2 ^ 64)) ∧
+        rv.numParams + rv.numMotives + nmin + rv.numIndices < 2 ^ 64 ∧
+        ∃ eo, H o = some eo ∧ eo.hdr.rc = 1#32)) ∧
       v2HeapInv H (bagAdd (v2BagOfOptPtr o) (rcAdd1 (rcAdd1 R nminP) rulesP)) ∧
       LkExtFramed ext F ∧ LiveNatIn H nminP nmin ∧
       LkListRealizes H LkPersistMap.empty (LkRecursorRule.Realizes H LkPersistMap.empty)
@@ -328,9 +331,11 @@ theorem v2Obs_lkenv_setConst_self_s4 {lkenv : LkEnv} {ci : LkConstInfo} :
   -- Generic table-aligned `lk_env_add_const` for any `lkenvC` and `ci`:
   (∀ {envRaw ciPtr H ext R ci envData lkenvC F m},
     rt ≠ 0#64 → sfSafeEnvInv (H, ext) envRaw envData → v2EnvRecArityOk (H, ext) envData →
+    (∀ rv, ci = .recInfo rv →
+      rv.numParams + rv.numMotives + rv.numMinors + rv.numIndices < 2 ^ 64) →
     LiveCInfoIn H ciPtr ci → HeapReach H (rcSupp R) ciPtr →
     v2HeapInv H (bagAdd envData.bag R) →
-    LkExtFramed ext (envData.mem (H, ext) envRaw ⋆ F) →
+    v2EnvExtSplit ext envRaw envData F →
     (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ envData.mem (H, ext) envRaw ⋆ F) m →
     V2IndObsEnvTableAligned m envData lkenvC →
     v2Call1 Γc "lk_env_add_const" [i64, i64, i64, i64] i32 (rt, pool, envRaw, ciPtr, ())
@@ -355,6 +360,8 @@ theorem v2Obs_addConst_step {Γc : Env} {st rt pool envRaw stRaw lh ln nAdd ciPt
     {k : BitVec 32 → Mem 64 → Prop}
     (hCal : V2IndObsStage4Callees rt pool Γc)
     (hAddedL : added.length = 68) (hAddLt : nAdd.toNat < 68)
+    (hRecAr : ∀ rv, ci = .recInfo rv →
+      rv.numParams + rv.numMotives + rv.numMinors + rv.numIndices < 2 ^ 64)
     (hCi : LiveCInfoIn H ciPtr ci) (hCiNe : ciPtr ≠ 0#64)
     (hPre : v2IndTcPre st rt pool envRaw stRaw lh ln te H ext envData td lctxN
       (bagAdd (v2BagOfOptPtr ciPtr) Rown)
@@ -399,13 +406,14 @@ theorem v2Obs_addConst_step {Γc : Env} {st rt pool envRaw stRaw lh ln nAdd ciPt
   let Fadd := td.mem (H, ext) stRaw rt pool envRaw ⋆
     v2IndTcOuterMem st rt pool envRaw stRaw lh ln te
       (cell64 (st + 8#64) pool ⋆ cell64 (st + 256#64) nAdd ⋆ array64 (st + 1040#64) added ⋆ F)
-  have hFrAdd : LkExtFramed ext (envData.mem (H, ext) envRaw ⋆ Fadd) := fun q c hq mx hmx =>
-    hPre.2.2.2.2.2.2.2.2.2.2.1 q c hq mx
-      (by unfold v2IndTcSliceMem; dsimp only [Fadd] at hmx; fperm hmx)
+  have hSpAdd : v2EnvExtSplit ext envRaw envData Fadd :=
+    v2EnvExtSplit_mono (v2EnvExtSplit_of_framedSplit (H := H) hPre.2.2.2.2.2.2.2.2.2.1)
+      fun _ hq mx hmx => hq mx (by dsimp only [Fadd] at hmx; fperm hmx)
   have hmAdd : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ envData.mem (H, ext) envRaw ⋆
     Fadd) m := by
     unfold v2IndTcSliceMem at hm0; dsimp only [Fadd]; fperm hm0
-  refine v2Call1_mono (hAddAl hPre.1 hPre.2.2.2.1 hPre.2.2.2.2.2.1 hCi hCiR hInvS hFrAdd hmAdd hAl)
+  refine v2Call1_mono (hAddAl hPre.1 hPre.2.2.2.1 hPre.2.2.2.2.2.1 hRecAr hCi hCiR hInvS hSpAdd
+    hmAdd hAl)
     fun arc m1 ⟨H1, ext1, envData1, hSub, hExtKeep, hExtNew, hEnv1, hAr1, hInv1, _, hm1, hAl1Of⟩ =>
       ?_
   have hInv1' : v2HeapInv H1 (bagAdd td.bag (bagAdd envData1.bag
@@ -957,7 +965,7 @@ private theorem v2Obs_declOneCtor_step {Γc : Env}
       ⟨⟨c0.name, lps, c0.type⟩, lkIt.name, cidx.toNat, nparams.toNat, (arity - nparams).toNat,
         false⟩,
       v2IndTcSliceMem st rt pool envRaw stRaw lh ln te H5 ext envData td (Ffull nAdd added),
-      if hc0z : cv0 = 0#64 then Or.inl hc0z else Or.inr (hCv0 hc0z).1,
+      if hc0z : cv0 = 0#64 then Or.inl hc0z else Or.inr (hCv0 hc0z),
       hInv6b, hPre5.2.2.2.2.2.2.2.2.2.2.1, hm6, fun H7 m7 hLe67 hInv7 hCv1 hm7 => ?_⟩
     dsimp only
     by_cases hcv1z : cv0 = 0#64
@@ -1007,7 +1015,8 @@ private theorem v2Obs_declOneCtor_step {Γc : Env}
         have hPre8 := hF8Eq ▸ hPre8_raw
         have hAl8 := v2Obs_al_of_tcPre hPre hPre8 (hLe08.anti fun p hp => heapReach_mono_roots
           (fun q hq => by simp only [rcSupp, bagAdd] at hq ⊢; omega) hp) hAl
-        refine v2Obs_addConst_step hCal hAddedL hAddLt (hCci hcci0) hcci0 hPre8 hAl8
+        refine v2Obs_addConst_step hCal hAddedL hAddLt (fun _ h => by cases h)
+          (hCci hcci0) hcci0 hPre8 hAl8
           (fun rc H9 ext9 envData9 m9 hrc hPre9 =>
             ⟨_, v2_pos_dec_extra_step hDec hcci0 hPre9 fun _ _ m10 _ _ => by
               rw [ite_eq_left hrc]; exact hErrQ rc m10 hrc, fun _ _ h => h⟩)
@@ -1559,7 +1568,7 @@ private theorem v2Obs_declIndTail_step {Γc : Env}
         numNested := 0, isRec := false, isUnsafe := false },
       v2IndTcSliceMem st rt pool envRaw stRaw lh' ln' tmpErr' HH ext3 envData3 td3
         (Ffull 0#64 added0),
-      by by_cases h0 : iv0 = 0#64; exact Or.inl h0; exact Or.inr (hIv0L h0).1,
+      by by_cases h0 : iv0 = 0#64; exact Or.inl h0; exact Or.inr (hIv0L h0),
       hInvFin, hFrH, v2_di_liveNat_lkBox 0#64 (by decide), hmH',
       fun iv1 HI mI hLeHI hInvI hIv1L hmI => ?_⟩
     dsimp only
@@ -1640,7 +1649,8 @@ private theorem v2Obs_declIndTail_step {Γc : Env}
             have hm := hPreJ.2.2.2.2.2.2.2.2.2.2.2; unfold v2IndTcSliceMem v2IndTcOuterMem at hm
             fperm hm, ?_⟩
         dsimp only
-        refine v2Obs_addConst_step hCal hadded0L (by decide) (hIciL hici0) hici0 hPreJ hAlJ
+        refine v2Obs_addConst_step hCal hadded0L (by decide) (fun _ h => by cases h)
+          (hIciL hici0) hici0 hPreJ hAlJ
           (fun rc _ _ _ _ hrc hPreK =>
             ⟨_, v2_pos_dec_extra_step hDec hici0 hPreK fun _ _ mL _ _ => by
               rw [ite_eq_left hrc]; exact hErrQ rc mL hrc, fun _ _ h => h⟩)
