@@ -17,6 +17,7 @@ file that carries it.
 | Mechanism | Where in Lean | Effect on the claim |
 |---|---|---|
 | Hypothesis in the statement | `Inv`, `Rel`, the `Low` condition of `SoundFor` and `CompleteFor` (`Statement.lean`) | the theorems assume it |
+| Required features | `Cls.requires` (`Features.lean`), `FeaturesOK` in `SoundFor` (`Statement.lean`) | soundness holds on processors with the features the instruction's encoding needs |
 | Completeness only | `StackOK` (`CompleteSetting`, `Statement.lean`) | completeness assumes it; soundness does not |
 | Limit of the model | `step` (`Step.lean`); the `AArch64_MemSingle` replacement (`translate/asl/replacements.asl`) | outside the model; no hypothesis says so |
 | `imprecise` | `imprecise` (`Statement.lean`) | soundness only, no completeness |
@@ -43,6 +44,11 @@ file that carries it.
 - One rule of Arm's feature model: `Inv.hcxEl2` (`HcxEl2`).
 - Kraken's registers, flags, PC and memory are a part of the processor: `Rel.gpr`, `Rel.sp`,
   `Rel.n`, `Rel.z`, `Rel.c`, `Rel.v`, `Rel.pc`, `Rel.mem`.
+
+### Required features
+
+- GAP-15, processor features: `Cls.requires`.
+  None at present: no class in scope needs a feature.
 
 ### Completeness only
 
@@ -282,6 +288,37 @@ file that carries it.
   Another thread or core, a DMA device, or the kernel writing a mapping the process shares can
   change memory between or during instructions; Kraken has no such writes, so a program whose
   correctness depends on them, or on how they interleave with its own accesses, is not covered.
+- **GAP-15 Processor features.** Assumed by soundness, per encoding (`FeaturesOK`).
+  Many instruction classes begin their decode by testing a feature of the architecture, and raise
+  an Undefined Instruction exception on a processor without it.
+  Kraken's AArch64 semantics give every instruction a meaning on every processor, and do not say
+  which features they assume.
+  `Cls.requires` (`Features.lean`) lists, for each class the encoder emits, the features its
+  decode needs, and soundness assumes them of the processor, for the encoding it is about and no
+  other (`SoundFor`).
+  A program needs the features of all its instructions, on one processor; `witness_ok` gives one
+  processor that has them all.
+  **No class in scope needs a feature**, so the list is empty and the assumption holds of every
+  processor: `translate/check-features.py` (CI) checks the decode text of every class in scope.
+  The first that will are those of the acquire and release loads and the atomics (Kraken issue
+  #353: `LDAPR` needs FEAT_LRCPC, `LDAPUR` FEAT_LRCPC2, the atomics FEAT_LSE).
+  `features_needed` proves that each feature listed is needed (without it Kraken proves
+  something the spec does not allow), so the list cannot assume too much; it is vacuous while the
+  list is empty.
+  A class that needs a feature and has no entry cannot be proved, so the list cannot assume too
+  little either.
+  Completeness does not assume the features: without one, the class's decode raises, so
+  completeness's premise is false and it holds with nothing assumed.
+  This differs from KrakenSDM, which assumes an instruction's features in both directions
+  (`README.md`, "Differences from KrakenSDM").
+  Features that only change what an instruction in scope does are not listed: the theorems hold
+  for both values of each (FEAT_XS for `DSB`, FEAT_GCS for `BL`, `BLR` and `RET` under
+  `Inv.noGcs`, FEAT_LSE2 for loads and stores).
+  The list can express "needs every one of these features"; a class that needs one of several, or
+  a feature only for some field values, would need `FeaturesOK` extended (`check-features.py`
+  fails on one).
+  Proposed Kraken change: record the features each AArch64 instruction needs, as kraken#249 does
+  for x64 (Kraken issue: to be filed).
 
 **Implementation choices the spec constrains only by an assertion.** Two clauses of `Inv` require
 the processor to obey the spec where the model would let it not.

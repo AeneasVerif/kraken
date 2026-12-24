@@ -87,6 +87,11 @@ jobs:
       # Features.json; the self-test shows the check fails without it.
       - name: Feature rule
         run: python3 bugfinders/KrakenASL/translate/featrule.py --self-test
+      # The features each class needs (Cls.requires, Features.lean) are those its decode tests
+      # before an Undefined Instruction exception, for every class in scope; the self-test shows a
+      # missing entry, an unneeded one and a test the table cannot express are caught.
+      - name: Required features against the decode text
+        run: python3 bugfinders/KrakenASL/translate/check-features.py --self-test
       # The build includes bugfinders/KrakenASL/Axioms.lean, which fails unless every headline
       # theorem, the scope ledger, the coverage witnesses, the register-family theorem and the
       # recursion-limit theorems depend on Lean's standard axioms only (`#guard_msgs`).

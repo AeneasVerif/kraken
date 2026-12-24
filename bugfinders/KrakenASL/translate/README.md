@@ -125,6 +125,11 @@ disagreements.
 - `asl/replacements.asl`: exception entry (ends in a fault), Kraken's flat data memory in place of
   the spec's translated single-copy access, the memory-partitioning label (any value), and Arm's
   `ELUsingAArch32` with its recursion limit raised from 1 to 3 (`ASL_FINDINGS.md`, finding 22).
+- `check-features.py`: fails unless `Cls.requires` (`Features.lean`) lists, for every class in
+  `roots.txt`, exactly the features its decode tests before an Undefined Instruction exception
+  (none today), and on a test the table cannot express; it prints, for triage only, where the
+  instruction XML's `arch_variant` names other features (the XML also names features a class only
+  reads).
 - `check-recurselimit.py`: fails unless Arm's `ELUsingAArch32` still carries limit 1 and the slice
   and our ASL carry no limit but our replacement's (`--pin`, also run by `prepare.py`); then it
   runs `aslref` on the deepest nesting with our limit lowered to 2 (a recursion-limit error) and

@@ -55,7 +55,8 @@ In most pull requests the first two have no diff and the others a few lines:
 
 ```sh
 git diff main... -- bugfinders/KrakenASLChallenge.lean \
-  bugfinders/KrakenASL/{Statement,Scope,Coverage,Encodable,Step}.lean bugfinders/KrakenASL/Asl \
+  bugfinders/KrakenASL/{Statement,Features,Scope,Coverage,Encodable,Step}.lean \
+  bugfinders/KrakenASL/Asl \
   bugfinders/KrakenASL/translate/{asl,ocaml,prepare.py,encodings.py} \
   bugfinders/KrakenASL/translate/{roots,extra-roots,cuts,replaced}.txt
 ```
@@ -66,6 +67,11 @@ git diff main... -- bugfinders/KrakenASLChallenge.lean \
   (`Instr.excluded`, `Instr.unpredictable`), or one claimed sound only (`imprecise`).
   It is rare, and needs a `GAPS.md` entry with evidence and a person's agreement; a new `Inv` or
   `Rel` clause also needs a negative control (`RATCHET.md`, "Negative controls").
+- **`Features.lean`: the processor features an encoding's class needs** (`Cls.requires`).
+  More features is a weaker soundness theorem.
+  A new entry needs the class's decode to test that feature before an Undefined Instruction
+  exception (`translate/check-features.py` compares the two), and a witness in `features_needed`
+  that soundness fails without it.
 - **`Scope.lean`: the shapes no theorem covers, by name** (`Instr.knownGap` and its helpers).
   The build proves the list exact (`scope_total`, `knownGap_not_inScope`), so every shape that
   leaves the claim shows up here, with its kind in its docstring (`Scope.lean`, "The ledger").

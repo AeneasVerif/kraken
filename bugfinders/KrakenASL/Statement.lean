@@ -1,6 +1,7 @@
 module
 
 public import KrakenASL.Encodable
+public import KrakenASL.Features
 public import Kraken.AArch64.OmniSemantics
 
 /-!
@@ -20,6 +21,7 @@ by a person. Proofs are in `Proofs/`.
         (e : Enc) (he : e ∈ encode i (·.interp! p))              -- `e` is `i`'s machine code there
         (s : MachineData) (σ : St)                               -- Kraken's state; the spec's state
         (hinv : Inv σ) (hrel : Rel ⟨s, p.lower⟩ σ)               -- environment; the states agree
+        (hfeat : FeaturesOK e σ)                                 -- the processor can run `e`
         (post : MachineState → Prop)
         (hk : (Kraken.run i s p).All                             -- Kraken proves of `i`: it goes
           (fun st => Low st.pc.toBitVec ∧ post st)) :            --   on in user space, and `post`
@@ -30,7 +32,7 @@ by a person. Proofs are in `Proofs/`.
 
     theorem kraken_complete [Labels] (i : Instr) (hx : i.excluded = false)
         (hp : imprecise i = false)
-        ... the same setting ...
+        ... the same setting, without `FeaturesOK` ...
         (hstack : StackOK s σ)                                   -- see "Alignment" below
         (hs : (Arm.run e σ).All (fun (_, σ') => ∀ st', Rel st' σ' → post st') (fun _ => False)) :
         (Kraken.run i s p).All (fun st => Low st.pc.toBitVec → post st)
@@ -43,9 +45,11 @@ and `.` the address after the instruction (`p.upper`). So `e` is the machine cod
 
 Soundness: whatever Kraken lets you prove about one execution of `i` that continues in user space
 is true of every behaviour Arm's spec allows for `i`'s machine code, on every processor the spec
-describes (every set of features and every implementation-defined choice: these are fields of the
-spec's state, `oracle_*`, and `σ` is arbitrary) in the environment `Inv`, with the modifications to
-the spec and the limits listed in "What is and is not claimed" below. In particular the spec does
+describes that implements the features `i`'s machine code needs (`FeaturesOK`; no instruction in
+scope needs one yet), with every other set of features and every implementation-defined choice
+(these are fields of the spec's state, `oracle_*`, and `σ` is arbitrary), in the environment
+`Inv`, with the modifications to the spec and the limits listed in "What is and is not claimed"
+below. In particular the spec does
 not fault where Kraken proved something. Completeness is the converse: Kraken leaves nothing
 undetermined, and reports no fault, where the spec determines the outcome and execution continues
 in user space.
@@ -71,6 +75,8 @@ The two theorems above unfold these definitions, which the rest of the file give
   are clauses of `Inv`; the gaps that are not are listed in "What is and is not claimed").
 - `Rel`: Kraken's state is the registers, flags, PC and memory of the spec's state, and Kraken's
   memory is in user space (`MemLow`).
+- `FeaturesOK`: the processor implements the features the encoding's class needs (`Cls.requires`,
+  `Features.lean`; none yet), a hypothesis of soundness about that encoding only.
 - `StackOK`: completeness's one extra hypothesis (see "Alignment" below).
 - `SoundFor`, `CompleteFor`: the two statements for one encoding; `SoundWrtASL`, `CompleteWrtASL`:
   for every encoding and placement; `MatchesASL i`: both (completeness unless `imprecise i`).
@@ -84,6 +90,7 @@ and the headline theorems are
     theorem witness_ok : Satisfiable          -- the hypotheses can be met
     theorem witness_tbi_ok : SatisfiableTBI   -- also with top-byte-ignore on, as on Linux
     theorem unpredictable_justified : UnpredictableJustified  -- Kraken unsound on `unpredictable`
+    theorem features_needed : FeaturesNeeded  -- each feature assumed is needed (none yet)
 
 ## The environment, clause by clause
 
@@ -508,6 +515,13 @@ def DecodeUniqueExceptNop : Prop :=
 
 /-! ## The theorem -/
 
+/-- The processor of `σ` can run encoding `e`: it implements every feature `e`'s class needs
+(`Cls.requires`, `Features.lean`). It reads only the features, which are part of `St.fixed`, so a
+step that keeps `St.fixed` keeps it. No class in scope needs a feature, so today it holds of every
+state. -/
+def FeaturesOK (e : Enc) (σ : St) : Prop :=
+  ∀ f ∈ e.cls.requires, σ.oracle_IsFeatureImplemented f = true
+
 /-- One step of Kraken: `i` at `p`, falling through to `p.upper` or jumping. -/
 def Kraken.run [Labels] (i : Instr) (s : MachineData) (p : Std.Rco Int64) : Effects :=
   i.interp s p (fun s' => .done ⟨s', p.upper⟩) (fun a s' => .done ⟨s', a⟩)
@@ -521,17 +535,17 @@ structure Setting (s : MachineData) (p : Std.Rco Int64) (σ : St) : Prop where
   len : p.upper = p.lower + 4
 
 /-- Soundness of Kraken's `i` with respect to one encoding `e`: whatever Kraken proves of
-executions that continue in user space holds of the spec. If every outcome of `i` continues at a
-user-space address (`Low`) and satisfies `post`, then every outcome the spec allows is fault-free
-and not a model failure, keeps `Inv`, leaves `St.fixed` alone, and is related to a state satisfying
-`post`.
+executions that continue in user space holds of the spec, on a processor that can run `e`
+(`FeaturesOK`). If every outcome of `i` continues at a user-space address (`Low`) and satisfies
+`post`, then every outcome the spec allows is fault-free and not a model failure, keeps `Inv`,
+leaves `St.fixed` alone, and is related to a state satisfying `post`.
 
 The user-space condition is GAP-2. With top-byte-ignore on (as Linux sets it), the spec continues a
 branch to a tagged target at the untagged address, while Kraken's PC keeps the tag, so without the
 condition Kraken would prove false facts about the PC (Kraken issue #399). An instruction that
 falls through continues at `p.upper`, which the same condition covers. -/
 def SoundFor [Labels] (i : Instr) (e : Enc) (p : Std.Rco Int64) : Prop :=
-  ∀ s σ (post : MachineState → Prop), Setting s p σ →
+  ∀ s σ (post : MachineState → Prop), Setting s p σ → FeaturesOK e σ →
     (Kraken.run i s p).All (fun st => Low st.pc.toBitVec ∧ post st) →
     (Arm.run e σ).All (fun (_, σ') => Inv σ' ∧ σ'.fixed = σ.fixed ∧ ∃ st', Rel st' σ' ∧ post st')
       (fun _ => False)
@@ -563,6 +577,13 @@ structure CompleteSetting (s : MachineData) (p : Std.Rco Int64) (σ : St) : Prop
 /-- Completeness of Kraken's `i` with respect to one encoding `e`, the converse of `SoundFor`: if
 `post` holds of every Kraken state related to an outcome of the spec (and the spec neither faults
 nor fails), then Kraken proves `post` of every outcome that continues in user space (`Low`).
+
+It does not assume `FeaturesOK`, unlike `SoundFor` (and unlike KrakenSDM, whose completeness
+assumes an instruction's features too). On a processor without a feature a class needs, the
+class's decode raises, so the hypothesis about the spec is false and completeness holds with
+nothing to assume: the proof of completeness for such a class shows that its features only gate
+its decode. A feature that changed what a class does, rather than gating it, would have to be
+assumed by completeness as well.
 
 Unlike the x86-64 spec, which faults at a branch to a non-canonical address (so that there the
 condition would be needed only for soundness), Arm's spec with top-byte-ignore on continues a
@@ -684,12 +705,13 @@ def ScopeEncoded : Prop :=
 
 /-- The hypotheses about states can be met: for every Kraken state whose memory is in user space
 (`MemLow`, which `Rel` requires) and every 4-byte placement there is a spec state meeting every
-hypothesis of `SoundFor` and `CompleteFor` (`CompleteSetting` includes `Setting`), even where SP is
+hypothesis of `SoundFor` and `CompleteFor` (`CompleteSetting` includes `Setting`), for every
+encoding at once (`FeaturesOK` of each: one processor runs a whole program), even where SP is
 misaligned: the witness checks stack alignment, as Linux does. Proved in `Proofs/Headline.lean`
 (`witness_ok`). -/
 def Satisfiable : Prop :=
   ∀ (s : MachineData) (p : Std.Rco Int64), MemLow s.dmem → p.upper = p.lower + 4 →
-    ∃ σ, CompleteSetting s p σ
+    ∃ σ, CompleteSetting s p σ ∧ ∀ e, FeaturesOK e σ
 
 /-- The hypotheses can also be met with top-byte-ignore on, as on Linux: the spec state of
 `Satisfiable` (for a Kraken state whose memory is in user space, `MemLow`) can be one whose
@@ -699,7 +721,7 @@ def Satisfiable : Prop :=
 `Proofs/Headline.lean` (`witness_tbi_ok`). -/
 def SatisfiableTBI : Prop :=
   ∀ (s : MachineData) (p : Std.Rco Int64), MemLow s.dmem → p.upper = p.lower + 4 →
-    ∃ σ, CompleteSetting s p σ ∧
+    ∃ σ, (CompleteSetting s p σ ∧ ∀ e, FeaturesOK e σ) ∧
       ∀ (a : Asl.Bits) (instr : Bool), a.w = 64 → a.v.getLsbD 55 = false →
         (AddrTop a instr ⟨2, 0⟩).run σ = .ok (55, σ)
 
@@ -710,18 +732,40 @@ def IsUndefined (x : Exn) : Prop :=
 
 /-- Kraken is unsound for every instruction of `Instr.unpredictable` the encoder encodes: for every
 encoding and placement there are a Kraken state and a spec state meeting every hypothesis of
-`SoundFor` and `CompleteFor` from which Kraken runs on to the next instruction (every outcome is a
-normal one, at `p.upper`), while every behaviour of the spec is an Undefined Instruction
-exception. The Kraken state's memory is in user space (`MemLow`, part of `CompleteSetting`). The
-spec state is the one of `witness_ok` with the implementation's choices for these shapes
-(`Unpredictable_WBOVERLAPLD`, `Unpredictable_WBOVERLAPST`, `Unpredictable_LDPOVERLAP`) set to the
-exception, which the spec's own assertion allows. So no theorem can be claimed for them. Proved
-in `Proofs/Headline.lean` (`unpredictable_justified`, and `unpredictable_unsound`: `SoundFor` fails
-at every user-space placement, where `p.upper` is `Low`). -/
+`SoundFor` and `CompleteFor` (`CompleteSetting`, `FeaturesOK`) from which Kraken runs on to the next
+instruction (every outcome is a normal one, at `p.upper`), while every behaviour of the spec is an
+Undefined Instruction exception. The Kraken state's memory is in user space (`MemLow`, part of
+`CompleteSetting`). The spec state is the one of `witness_ok` with the implementation's choices for
+these shapes (`Unpredictable_WBOVERLAPLD`, `Unpredictable_WBOVERLAPST`, `Unpredictable_LDPOVERLAP`)
+set to the exception, which the spec's own assertion allows. So no theorem can be claimed for them.
+Proved in `Proofs/Headline.lean` (`unpredictable_justified`, and `unpredictable_unsound`: `SoundFor`
+fails at every user-space placement, where `p.upper` is `Low`). -/
 def UnpredictableJustified : Prop :=
   ∀ (i : Instr), i.unpredictable = true → ∀ (_ : Labels) (p : Std.Rco Int64) e,
     e ∈ encode i (·.interp! p) → p.upper = p.lower + 4 →
-      ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run i s p).All (fun st => st.pc = p.upper) ∧
+      ∃ s σ, (CompleteSetting s p σ ∧ FeaturesOK e σ) ∧
+        (Kraken.run i s p).All (fun st => st.pc = p.upper) ∧
         (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x)
+
+/-- Each feature an encoding's class needs is needed for soundness: for every encoding of an
+instruction the headline covers, every user-space placement (the next instruction's address is
+`Low`; elsewhere Kraken proves nothing of an instruction that falls through, so there is nothing
+to contradict), and every feature `f` its class needs, there are a Kraken state, a spec state
+meeting every other hypothesis of `SoundFor` (on a processor that implements every other feature
+of the class but not `f`), and a property `post` Kraken proves of `i`, such that the spec does not
+allow it. So `Cls.requires` assumes no feature soundness does not need, and an entry naming one
+fails the build. **Vacuous while `Cls.requires` is empty**, as it is: no class in scope needs a
+feature. Proved in `Proofs/Headline.lean` (`features_needed`). -/
+def FeaturesNeeded : Prop :=
+  ∀ (i : Instr), i.excluded = false → ∀ (_ : Labels) (p : Std.Rco Int64) e,
+    e ∈ encode i (·.interp! p) → p.upper = p.lower + 4 → Low p.upper.toBitVec →
+    ∀ f ∈ e.cls.requires,
+      ∃ (s : MachineData) (σ : St) (post : MachineState → Prop), Setting s p σ ∧
+        σ.oracle_IsFeatureImplemented f = false ∧
+        (∀ g ∈ e.cls.requires, g ≠ f → σ.oracle_IsFeatureImplemented g = true) ∧
+        (Kraken.run i s p).All (fun st => Low st.pc.toBitVec ∧ post st) ∧
+        ¬ (Arm.run e σ).All
+          (fun (_, σ') => Inv σ' ∧ σ'.fixed = σ.fixed ∧ ∃ st', Rel st' σ' ∧ post st')
+          (fun _ => False)
 
 end KrakenASL

@@ -88,7 +88,7 @@ theorem encode_b [Kraken.Labels] (t : ConstExpr) (p : Std.Rco Int64) (e : Enc)
 theorem b_sound [Kraken.Labels] (t : ConstExpr) (p : Std.Rco Int64) (e : Enc)
     (he : e ∈ encode ⟨.W64, .B t⟩ (·.interp! p)) : SoundFor ⟨.W64, .B t⟩ e p := by
   obtain ⟨hf, rfl⟩ := encode_b t p e he
-  intro s σ post hs hk
+  intro s σ post hs _ hk
   rw [kraken_b] at hk
   obtain ⟨-, hpcw⟩ := pc_v s _ σ hs.rel
   have ht := branch_target t p s σ hs 26 (by decide) (by decide) hf
@@ -221,7 +221,7 @@ theorem lr_eq (p : Std.Rco Int64) (hlen : p.upper = p.lower + 4) :
 theorem bl_sound [Kraken.Labels] (t : ConstExpr) (p : Std.Rco Int64) (e : Enc)
     (he : e ∈ encode ⟨.W64, .BL t⟩ (·.interp! p)) : SoundFor ⟨.W64, .BL t⟩ e p := by
   obtain ⟨hf, rfl⟩ := encode_bl t p e he
-  intro s σ post hs hk
+  intro s σ post hs _ hk
   rw [kraken_bl] at hk
   obtain ⟨hpcv, hpcw⟩ := pc_v s _ σ hs.rel
   have ht := branch_target t p s σ hs 26 (by decide) (by decide) hf
@@ -479,7 +479,7 @@ theorem link_ok' (s : MachineData) (pc : Int64) (σ : St) (h : Inv σ) (hrel : R
 theorem br_sound [Kraken.Labels] (r : RegOrZr .W64) (p : Std.Rco Int64) (e : Enc)
     (he : e ∈ encode ⟨.W64, .BR r⟩ (·.interp! p)) : SoundFor ⟨.W64, .BR r⟩ e p := by
   simp only [encode, List.mem_singleton] at he; subst he
-  intro s σ post hs hk
+  intro s σ post hs _ hk
   rw [kraken_br] at hk
   rw [arm_br σ hs.inv s _ hs.rel r hk.1]
   obtain ⟨hi, hfx, hr⟩ := taken_ok' s _ σ hs.inv hs.rel .BranchType_INDIR (brBType σ (zrField r)) _
@@ -497,7 +497,7 @@ theorem br_complete [Kraken.Labels] (r : RegOrZr .W64) (p : Std.Rco Int64) (e : 
 theorem ret_sound [Kraken.Labels] (r : RegOrZr .W64) (p : Std.Rco Int64) (e : Enc)
     (he : e ∈ encode ⟨.W64, .RET r⟩ (·.interp! p)) : SoundFor ⟨.W64, .RET r⟩ e p := by
   simp only [encode, List.mem_singleton] at he; subst he
-  intro s σ post hs hk
+  intro s σ post hs _ hk
   rw [kraken_ret] at hk
   rw [arm_ret σ hs.inv s _ hs.rel r hk.1]
   obtain ⟨hi, hfx, hr⟩ := taken_ok' s _ σ hs.inv hs.rel .BranchType_RET (Bits.lit 2 0) _
@@ -515,7 +515,7 @@ theorem ret_complete [Kraken.Labels] (r : RegOrZr .W64) (p : Std.Rco Int64) (e :
 theorem blr_sound [Kraken.Labels] (r : RegOrZr .W64) (p : Std.Rco Int64) (e : Enc)
     (he : e ∈ encode ⟨.W64, .BLR r⟩ (·.interp! p)) : SoundFor ⟨.W64, .BLR r⟩ e p := by
   simp only [encode, List.mem_singleton] at he; subst he
-  intro s σ post hs hk
+  intro s σ post hs _ hk
   rw [kraken_blr] at hk
   rw [arm_blr σ hs.inv s _ hs.rel r hk.1, lr_eq p hs.len]
   obtain ⟨hi, hfx, hr⟩ := link_ok' s _ σ hs.inv hs.rel .BranchType_INDCALL (Bits.lit 2 2) p.upper _
@@ -663,7 +663,7 @@ theorem cond_matches [Kraken.Labels] {w} (op : Operation w) (b : MachineData →
     cases b s
     · exact fall_ok s p σ hs.inv hs.rel hs.len
     · exact taken_ok s _ σ hs.inv hs.rel bt _
-  refine ⟨fun s σ post hs hk => ?_, fun s σ post hs ha => ?_⟩
+  refine ⟨fun s σ post hs _ hk => ?_, fun s σ post hs ha => ?_⟩
   · rw [hkr] at hk
     obtain ⟨c, hc⟩ := key s σ hs (fun hb => by simpa [hb] using hk.1)
     rw [hc, arbIf_All]

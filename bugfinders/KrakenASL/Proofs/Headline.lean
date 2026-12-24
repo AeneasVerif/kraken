@@ -271,19 +271,20 @@ theorem scope_encoded : ScopeEncoded := encode_ne_nil_iff
 
 /-- Soundness. Take an instruction `i` that is not excluded, its machine code `e` at the 4-byte
 placement `p`, Kraken's state `s` and a spec state `σ` that agrees with it (`Rel`) in the assumed
-environment (`Inv`). If Kraken proves of every outcome of `i` that it continues at a user-space
-address (`Low`) and satisfies `post`, then every behaviour Arm's spec allows for `e` from `σ` ends without a fault, in a state that agrees with a Kraken state
-satisfying `post`. The environment and configuration are kept, so the next instruction can be
-treated the same way. -/
+environment (`Inv`), on a processor with the features `e` needs (`FeaturesOK`). If Kraken proves of
+every outcome of `i` that it continues at a user-space address (`Low`) and satisfies `post`, then
+every behaviour Arm's spec allows for `e` from `σ` ends without a fault, in a state that agrees with
+a Kraken state satisfying `post`. The environment and configuration are kept, so the next
+instruction can be treated the same way. -/
 theorem kraken_sound [Labels] (i : Instr) (hx : i.excluded = false)
     (p : Std.Rco Int64) (hlen : p.upper = p.lower + 4)
     (e : Enc) (he : e ∈ encode i (·.interp! p))
-    (s : MachineData) (σ : St) (hinv : Inv σ) (hrel : Rel ⟨s, p.lower⟩ σ)
+    (s : MachineData) (σ : St) (hinv : Inv σ) (hrel : Rel ⟨s, p.lower⟩ σ) (hfeat : FeaturesOK e σ)
     (post : MachineState → Prop) (hk : (Kraken.run i s p).All (fun st => Low st.pc.toBitVec ∧ post st)) :
     (Arm.run e σ).All
       (fun (_, σ') => Inv σ' ∧ σ'.fixed = σ.fixed ∧ ∃ st', Rel st' σ' ∧ post st')
       (fun _ => False) :=
-  (kraken_matches_asl i hx).1 _ p e he s σ post ⟨hinv, hrel, hlen⟩ hk
+  (kraken_matches_asl i hx).1 _ p e he s σ post ⟨hinv, hrel, hlen⟩ hfeat hk
 
 /-- Completeness, the converse. In the same setting, for an instruction not listed as imprecise, and
 where the stack is aligned or the OS checks that it is (`StackOK`; see "Alignment" in
@@ -477,7 +478,15 @@ theorem witnessCU_ok (cu : Unpredictable → Constraint) (hcu : cu .Unpredictabl
     CompleteSetting s p (witnessCU cu s p.lower) :=
   witnessCU_ok' cu hcu _ s p hp (witness_addrTop cu s _) hlow
 
-theorem witness_ok : Satisfiable := fun s p hlow hp => ⟨_, witnessCU_ok witnessOracle rfl s p hp hlow⟩
+/-- Every state meets `FeaturesOK`, for every encoding: no class needs a feature (`Cls.requires`
+is empty). True only while that is so; with the first entry this lemma goes, and the witnesses
+below must implement the features. -/
+theorem featuresOK (e : Enc) (σ : St) : FeaturesOK e σ := by
+  intro f hf
+  simp [Cls.requires] at hf
+
+theorem witness_ok : Satisfiable := fun s p hlow hp =>
+  ⟨_, witnessCU_ok witnessOracle rfl s p hp hlow, fun e => featuresOK e _⟩
 
 /-- `TCR_EL1` with top-byte-ignore on for user addresses (`TBI0`, bit 37, which Linux 7.4-rc4 always
 sets, with `TBID0` clear) and off for addresses whose bit 55 is set (`TBI1` and `TBID1` clear).
@@ -506,9 +515,9 @@ theorem witness_tbi (cu : Unpredictable → Constraint) (s : MachineData) (pc : 
       simp_all [BitVec.getElem_eq_testBit_toNat, Nat.testBit, Nat.one_and_eq_mod_two]
 
 theorem witness_tbi_ok : SatisfiableTBI := fun s p hlow hp =>
-  ⟨_, witnessCU_ok' witnessOracle rfl tbiTCR s p hp
+  ⟨_, ⟨witnessCU_ok' witnessOracle rfl tbiTCR s p hp
       (fun σ' h a instr ha => ⟨_, by split <;> simp, witness_tbi witnessOracle s _ σ' h a instr ha⟩)
-      hlow,
+      hlow, fun e => featuresOK e _⟩,
     fun a instr ha hb => by rw [witness_tbi witnessOracle s _ _ rfl a instr ha, hb]; rfl⟩
 
 /-! ## Excluded loads and stores: Kraken is unsound -/
@@ -533,13 +542,15 @@ theorem ldr_justified [Labels] (w : RegWidth) (dst : RegOrZr w) (a : AddrOrLit)
     (hu : Instr.unpredictable ⟨w, .LDR dst a⟩ = true) (hs : Instr.inScope ⟨w, .LDR dst a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .LDR dst a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨w, .LDR dst a⟩ s p).All (fun st => st.pc = p.upper) ∧
+    ∃ s σ, (CompleteSetting s p σ ∧ FeaturesOK e σ) ∧
+      (Kraken.run ⟨w, .LDR dst a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩ | (⟨l⟩ | e)
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base dst = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrStrIdx.idxSt_low base c p ix),
+    exact ⟨_, _, ⟨witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrStrIdx.idxSt_low base c p ix),
+        featuresOK _ _⟩,
       Proofs.LdrStrIdx.ldr_idx_completes w dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrStrIdx.ldr_idx_undef w dst base c ix p e hov he _ (undefSt _ _)⟩
   all_goals first
@@ -550,13 +561,15 @@ theorem str_justified [Labels] (w : RegWidth) (src : RegOrZr w) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨w, .STR src a⟩ = true) (hs : Instr.inScope ⟨w, .STR src a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .STR src a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨w, .STR src a⟩ s p).All (fun st => st.pc = p.upper) ∧
+    ∃ s σ, (CompleteSetting s p σ ∧ FeaturesOK e σ) ∧
+      (Kraken.run ⟨w, .STR src a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base src = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrStrIdx.idxSt_low base c p ix),
+    exact ⟨_, _, ⟨witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrStrIdx.idxSt_low base c p ix),
+        featuresOK _ _⟩,
       Proofs.LdrStrIdx.str_idx_completes w src base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrStrIdx.str_idx_undef w src base c ix p e hov he _ (undefSt _ _)⟩
   all_goals first
@@ -567,13 +580,15 @@ theorem ldrb_justified [Labels] (dst : RegOrZr .W32) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨.W32, .LDRB dst a⟩ = true) (hs : Instr.inScope ⟨.W32, .LDRB dst a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W32, .LDRB dst a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨.W32, .LDRB dst a⟩ s p).All (fun st => st.pc = p.upper) ∧
+    ∃ s σ, (CompleteSetting s p σ ∧ FeaturesOK e σ) ∧
+      (Kraken.run ⟨.W32, .LDRB dst a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base dst = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix),
+    exact ⟨_, _, ⟨witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix),
+        featuresOK _ _⟩,
       Proofs.LdrNarrow.ldrb_completes dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.ldrb_undef dst base c ix p e hov he _ (undefSt _ _)⟩
   all_goals first
@@ -584,13 +599,15 @@ theorem strb_justified [Labels] (src : RegOrZr .W32) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨.W32, .STRB src a⟩ = true) (hs : Instr.inScope ⟨.W32, .STRB src a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W32, .STRB src a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨.W32, .STRB src a⟩ s p).All (fun st => st.pc = p.upper) ∧
+    ∃ s σ, (CompleteSetting s p σ ∧ FeaturesOK e σ) ∧
+      (Kraken.run ⟨.W32, .STRB src a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base src = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix),
+    exact ⟨_, _, ⟨witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix),
+        featuresOK _ _⟩,
       Proofs.LdrNarrow.strb_completes src base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.strb_undef src base c ix p e hov he _ (undefSt _ _)⟩
   all_goals first
@@ -601,13 +618,15 @@ theorem ldrh_justified [Labels] (dst : RegOrZr .W32) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨.W32, .LDRH dst a⟩ = true) (hs : Instr.inScope ⟨.W32, .LDRH dst a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W32, .LDRH dst a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨.W32, .LDRH dst a⟩ s p).All (fun st => st.pc = p.upper) ∧
+    ∃ s σ, (CompleteSetting s p σ ∧ FeaturesOK e σ) ∧
+      (Kraken.run ⟨.W32, .LDRH dst a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base dst = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix),
+    exact ⟨_, _, ⟨witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix),
+        featuresOK _ _⟩,
       Proofs.LdrNarrow.ldrh_completes dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.ldrh_undef dst base c ix p e hov he _ (undefSt _ _)⟩
   all_goals first
@@ -618,13 +637,15 @@ theorem strh_justified [Labels] (src : RegOrZr .W32) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨.W32, .STRH src a⟩ = true) (hs : Instr.inScope ⟨.W32, .STRH src a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W32, .STRH src a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨.W32, .STRH src a⟩ s p).All (fun st => st.pc = p.upper) ∧
+    ∃ s σ, (CompleteSetting s p σ ∧ FeaturesOK e σ) ∧
+      (Kraken.run ⟨.W32, .STRH src a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base src = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix),
+    exact ⟨_, _, ⟨witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix),
+        featuresOK _ _⟩,
       Proofs.LdrNarrow.strh_completes src base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.strh_undef src base c ix p e hov he _ (undefSt _ _)⟩
   all_goals first
@@ -635,13 +656,15 @@ theorem ldrsb_justified [Labels] {w : RegWidth} (dst : RegOrZr w) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨w, .LDRSB dst a⟩ = true) (hs : Instr.inScope ⟨w, .LDRSB dst a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .LDRSB dst a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨w, .LDRSB dst a⟩ s p).All (fun st => st.pc = p.upper) ∧
+    ∃ s σ, (CompleteSetting s p σ ∧ FeaturesOK e σ) ∧
+      (Kraken.run ⟨w, .LDRSB dst a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base dst = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix),
+    exact ⟨_, _, ⟨witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix),
+        featuresOK _ _⟩,
       Proofs.LdrNarrow.ldrsb_completes dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.ldrsb_undef dst base c ix p e hov he _ (undefSt _ _)⟩
   all_goals first
@@ -652,13 +675,15 @@ theorem ldrsh_justified [Labels] {w : RegWidth} (dst : RegOrZr w) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨w, .LDRSH dst a⟩ = true) (hs : Instr.inScope ⟨w, .LDRSH dst a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .LDRSH dst a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨w, .LDRSH dst a⟩ s p).All (fun st => st.pc = p.upper) ∧
+    ∃ s σ, (CompleteSetting s p σ ∧ FeaturesOK e σ) ∧
+      (Kraken.run ⟨w, .LDRSH dst a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base dst = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix),
+    exact ⟨_, _, ⟨witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix),
+        featuresOK _ _⟩,
       Proofs.LdrNarrow.ldrsh_completes dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.ldrsh_undef dst base c ix p e hov he _ (undefSt _ _)⟩
   all_goals first
@@ -669,13 +694,15 @@ theorem ldrsw_justified [Labels] (dst : RegOrZr .W64) (a : AddrOrLit)
     (hu : Instr.unpredictable ⟨.W64, .LDRSW dst a⟩ = true) (hs : Instr.inScope ⟨.W64, .LDRSW dst a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W64, .LDRSW dst a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨.W64, .LDRSW dst a⟩ s p).All (fun st => st.pc = p.upper) ∧
+    ∃ s σ, (CompleteSetting s p σ ∧ FeaturesOK e σ) ∧
+      (Kraken.run ⟨.W64, .LDRSW dst a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, _ | ix⟩ | r⟩ | (⟨l⟩ | e)
   · simp [Instr.unpredictable, AddrExpr.wback] at hu
   · have hov : sameReg base dst = true := by
       simpa [Instr.unpredictable, AddrExpr.wback] using hu
-    exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix),
+    exact ⟨_, _, ⟨witnessCU_ok undefOracle rfl _ p hp (Proofs.LdrNarrow.narrowSt_low base c p ix),
+        featuresOK _ _⟩,
       Proofs.LdrNarrow.ldrsw_completes dst base c ix p (Proofs.LdrStrIdx.base_not_sp _ _ hov),
       Proofs.LdrNarrow.ldrsw_undef dst base c ix p e hov he _ (undefSt _ _)⟩
   all_goals first
@@ -687,10 +714,12 @@ theorem ldp_justified [Labels] (w : RegWidth) (d1 d2 : RegOrZr w) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨w, .LDP d1 d2 a⟩ = true) (hs : Instr.inScope ⟨w, .LDP d1 d2 a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .LDP d1 d2 a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨w, .LDP d1 d2 a⟩ s p).All (fun st => st.pc = p.upper) ∧
+    ∃ s σ, (CompleteSetting s p σ ∧ FeaturesOK e σ) ∧
+      (Kraken.run ⟨w, .LDP d1 d2 a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
-  · exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp (Proofs.LdStPair.pairSt_low base c p ix),
+  · exact ⟨_, _, ⟨witnessCU_ok undefOracle rfl _ p hp (Proofs.LdStPair.pairSt_low base c p ix),
+      featuresOK _ _⟩,
       Proofs.LdStPair.ldp_completes w d1 d2 base c ix p,
       Proofs.LdStPair.ldp_undef w d1 d2 base c ix p e hu he _ (pairUndefSt _ _)⟩
   · exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair, Instr.inScopeBarrier])
@@ -700,10 +729,12 @@ theorem ldpsw_justified [Labels] (d1 d2 : RegOrZr .W64) (a : AddrExpr)
     (hs : Instr.inScope ⟨.W64, .LDPSW d1 d2 a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨.W64, .LDPSW d1 d2 a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨.W64, .LDPSW d1 d2 a⟩ s p).All (fun st => st.pc = p.upper) ∧
+    ∃ s σ, (CompleteSetting s p σ ∧ FeaturesOK e σ) ∧
+      (Kraken.run ⟨.W64, .LDPSW d1 d2 a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
-  · exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp (Proofs.LdStPair.pairSt_low base c p ix),
+  · exact ⟨_, _, ⟨witnessCU_ok undefOracle rfl _ p hp (Proofs.LdStPair.pairSt_low base c p ix),
+      featuresOK _ _⟩,
       Proofs.LdStPair.ldpsw_completes d1 d2 base c ix p,
       Proofs.LdStPair.ldpsw_undef d1 d2 base c ix p e hu he _ (pairUndefSt _ _)⟩
   · exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair, Instr.inScopeBarrier])
@@ -712,10 +743,12 @@ theorem stp_justified [Labels] (w : RegWidth) (s1 s2 : RegOrZr w) (a : AddrExpr)
     (hu : Instr.unpredictable ⟨w, .STP s1 s2 a⟩ = true) (hs : Instr.inScope ⟨w, .STP s1 s2 a⟩ = true)
     (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode ⟨w, .STP s1 s2 a⟩ (·.interp! p))
     (hp : p.upper = p.lower + 4) :
-    ∃ s σ, CompleteSetting s p σ ∧ (Kraken.run ⟨w, .STP s1 s2 a⟩ s p).All (fun st => st.pc = p.upper) ∧
+    ∃ s σ, (CompleteSetting s p σ ∧ FeaturesOK e σ) ∧
+      (Kraken.run ⟨w, .STP s1 s2 a⟩ s p).All (fun st => st.pc = p.upper) ∧
       (Arm.run e σ).All (fun _ => False) (fun (x, _) => IsUndefined x) := by
   rcases a with ⟨base, ⟨c, ix⟩ | r⟩
-  · exact ⟨_, _, witnessCU_ok undefOracle rfl _ p hp (Proofs.LdStPair.pairSt_low base c p ix),
+  · exact ⟨_, _, ⟨witnessCU_ok undefOracle rfl _ p hp (Proofs.LdStPair.pairSt_low base c p ix),
+      featuresOK _ _⟩,
       Proofs.LdStPair.stp_completes w s1 s2 base c ix p,
       Proofs.LdStPair.stp_undef w s1 s2 base c ix p e hu he _ (pairUndefSt _ _)⟩
   · exact absurd hs (by simp [Instr.inScope, Instr.inScopeRegN, Instr.inScopePrfm, Instr.inScopePair, Instr.inScopeBarrier])
@@ -752,10 +785,17 @@ theorem unpredictable_unsound [Labels] (i : Instr) (hu : i.unpredictable = true)
     (e : Enc) (he : e ∈ encode i (·.interp! p)) (hp : p.upper = p.lower + 4)
     (hl : Low p.upper.toBitVec) : ¬ SoundFor i e p := by
   intro hS
-  obtain ⟨s, σ, hc, hk, ha⟩ := unpredictable_justified i hu _ p e he hp
+  obtain ⟨s, σ, ⟨hc, hf⟩, hk, ha⟩ := unpredictable_justified i hu _ p e he hp
   have hk' : (Kraken.run i s p).All (fun st => Low st.pc.toBitVec ∧ True) :=
     Kraken.Effects.All.imp _ hk fun st h => ⟨h ▸ hl, trivial⟩
-  obtain ⟨_, h, -⟩ := Asl.Outcome.exists_of_All_All _ (hS s σ (fun _ => True) hc.toSetting hk') ha
+  obtain ⟨_, h, -⟩ := Asl.Outcome.exists_of_All_All _ (hS s σ (fun _ => True) hc.toSetting hf hk')
+    ha
   exact h
+
+/-- Each feature a class needs is needed (`FeaturesNeeded`). No class needs one, so there is
+nothing to prove; with the first entry of `Cls.requires` this needs a witness for it. -/
+theorem features_needed : FeaturesNeeded := by
+  intro i _ _ p e _ _ _ f hf
+  simp [Cls.requires] at hf
 
 end KrakenASL

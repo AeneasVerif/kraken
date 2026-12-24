@@ -20,7 +20,8 @@ Its modules:
   with `sorry`;
 - `bugfinders/KrakenASL/Scope.lean`: the ledger `Instr.knownGap`, everything the headline leaves out
   (below);
-- `bugfinders/KrakenASL/Statement.lean`: the statement (below);
+- `bugfinders/KrakenASL/Statement.lean`, `Features.lean`: the statement, and the features each
+  class needs (below);
 - `bugfinders/KrakenASL/Encode.lean`, `Encodable.lean`: the encoder and its scope (below);
 - `bugfinders/KrakenASL/Step.lean`, `Asl/Env.lean`, `Asl/Runtime.lean`: the step glue, the spec's
   monad and memory, and ASL's values (below);
@@ -117,20 +118,27 @@ The "no encoding" reasons are checked against GNU as and clang (`translate/check
     are reviewed, and the "no encoding" ones checked against GNU as and clang
     (`translate/check-encodings.py`); no catch-all arm (`translate/check-scope.py`)
 - `bugfinders/KrakenASLChallenge.lean`, `comparator.json`
-  - **What:** the headline theorems, the ledger's two theorems and the dead shapes' two with
-    `sorry`, and which theorems `lake comparator` compares with which axioms
+  - **What:** the headline theorems (with `features_needed`), the ledger's two theorems and the
+    dead shapes' two with `sorry`, and which theorems `lake comparator` compares with which axioms
   - **Why it is believed:** reviewed; comparator rejects a proof whose statement or definitions
     differ
 - `Statement.lean`
   - **What:** `Low`, `MemLow`, `Inv` (with `AddrTopOK`, `NoGcs`, `NoAlignCheck`, `LittleEndian`,
     `NoPointerCheck`, `NoTagCheckFaults`, `NoSpe`, `NoBrbe`, `ScaGranuleOK`, `Devpage2OK`,
-    `St.fixed`), `bit`, `bits64`, `Rel`, `Kraken.run`, `Setting`, `SoundFor`, `SoundWrtASL`,
+    `St.fixed`), `bit`, `bits64`, `Rel`, `FeaturesOK`, `Kraken.run`, `Setting`, `SoundFor`,
+    `SoundWrtASL`,
     `StackAlignChecked`, `StackOK`, `CompleteSetting`, `CompleteFor`, `CompleteWrtASL`,
     `MatchesASL`, `imprecise`, `Instr.excluded` (with `ConstExpr.parserForm`, `Instr.unpredictable`,
     `sameReg`, `sameZr`, `AddrExpr.wback`), `ScopeEncoded`, `DecodeCovered`,
     `DecodeUniqueExceptNop`, `Satisfiable`, `SatisfiableTBI`, `UnpredictableJustified` (with
-    `IsUndefined`)
+    `IsUndefined`), `FeaturesNeeded`
   - **Why it is believed:** the statement; reviewed
+- `Features.lean`
+  - **What:** `Cls.requires`: the features of the architecture each encoding class needs, which
+    soundness assumes of the processor (`FeaturesOK`); empty, as no class in scope needs one
+  - **Why it is believed:** `translate/check-features.py` compares it with the decode text of
+    every class in scope; a class that needs a feature it does not list cannot be proved; a
+    feature it lists that is not needed fails `features_needed`
 
 **Memory and tagged addresses.** The memory replacement takes Kraken's `dmem` as the memory the
 process can access, keyed by the full 64-bit address.

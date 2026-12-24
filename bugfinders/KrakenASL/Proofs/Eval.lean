@@ -186,7 +186,7 @@ def MatchesASLAnyPC (i : Instr) : Prop :=
       CompleteForAnyPC i e p)
 
 theorem SoundForAnyPC.sound [Labels] {i : Instr} {e : Enc} {p : Std.Rco Int64}
-    (h : SoundForAnyPC i e p) : SoundFor i e p := fun s σ _ hs hk =>
+    (h : SoundForAnyPC i e p) : SoundFor i e p := fun s σ _ hs _ hk =>
   Outcome.All_mono _ (fun _ ⟨hi, hf, st', hr, _, hp⟩ => ⟨hi, hf, st', hr, hp⟩) (fun _ h => h)
     (h s σ _ hs hk)
 

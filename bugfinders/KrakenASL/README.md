@@ -61,8 +61,9 @@ Every Kraken AArch64 instruction outside a short exclusion list (`Instr.excluded
 For every instruction in scope, and every machine-code encoding of it:
 
 - **Soundness** (`kraken_sound`): whatever Kraken lets you prove about one execution of the
-  instruction is true of every behaviour Arm's spec allows, on every processor the spec describes,
-  in a user process. "The spec" here has memory replaced by Kraken's flat byte map, and has no
+  instruction is true of every behaviour Arm's spec allows, on every processor the spec describes
+  that implements the features the instruction's encoding needs (`FeaturesOK`; none today), in a
+  user process. "The spec" here has memory replaced by Kraken's flat byte map, and has no
   instruction fetch: some limits (for example, Kraken proves that a store to a read-only page
   succeeds) are not assumptions of the theorems but gaps, listed in "What is and is not claimed"
   in [`Statement.lean`](Statement.lean) and in [`GAPS.md`](GAPS.md).
@@ -124,6 +125,8 @@ table "The environment, clause by clause" in [`Statement.lean`](Statement.lean) 
 - **`MemLow`** (in `Rel`): every byte of Kraken's data memory is below 2^55 (GAP-2). This is an
   obligation on Kraken's users: a program verified with Kraken must not keep data at tagged or
   kernel addresses.
+- **`FeaturesOK`** (soundness only): the processor implements the features the instruction's
+  encoding class needs (`Cls.requires`, `Features.lean`); none today (GAP-15).
 - **`StackOK`** (completeness only): SP is 16-byte aligned, or the OS makes accesses through a
   misaligned SP fault (`GAPS.md`, "Stack alignment").
 
@@ -161,7 +164,8 @@ A reader need not trust the proof files (`Proofs/`): `lake comparator` (built in
 toolchain) checks the proof against a statement written apart from it.
 `bugfinders/KrakenASLChallenge.lean` states the headline theorems of `Statement.lean`
 (`kraken_matches_asl`, `kraken_sound`, `kraken_complete`, `scope_encoded`, `decode_covered`,
-`decode_unique_of_ne_nop`, `witness_ok`, `witness_tbi_ok`, `unpredictable_justified`) and the
+`decode_unique_of_ne_nop`, `witness_ok`, `witness_tbi_ok`, `unpredictable_justified`,
+`features_needed`) and the
 ledger's `scope_total` and `knownGap_not_inScope`, with `sorry`, and imports only
 `KrakenASL.Statement` and `KrakenASL.Scope`; `bugfinders/KrakenASL/comparator.json` names it as the
 challenge and `KrakenASL.Proofs.Headline` as the solution. Comparator builds and exports both in a
@@ -253,18 +257,27 @@ the spec does:
 - **No `Placeable`.** Every A64 instruction is 4 bytes, so there is no length to fix. The headline
   is `MatchesASL i` alone, and `scope_encoded` is an iff: the encoder produces an encoding exactly
   when `Instr.inScope` and `Instr.isEncodable` hold.
-- **Features are in the spec's state.** Arm's spec asks which features are implemented through the
-  state (`oracle_IsFeatureImplemented`), so the theorems hold for every combination of features,
-  constrained only by `Inv` where needed (`Inv.hcxEl2`, a rule of Arm's feature model, checked
-  against `Features.json` by `translate/featrule.py`). KrakenSDM has a `Features` structure and
-  `Instr.features` instead.
+- **Features are in the spec's state, and only soundness assumes them.** Arm's spec asks which
+  features are implemented through the state (`oracle_IsFeatureImplemented`), so the theorems hold
+  for every combination of features, constrained by `Inv` where needed (`Inv.hcxEl2`, a rule of
+  Arm's feature model, checked against `Features.json` by `translate/featrule.py`) and by the
+  features an encoding's class needs (`Cls.requires` in `Features.lean`, assumed by `FeaturesOK`;
+  none today). KrakenSDM has a `Features` structure and `Instr.features`, and assumes them in
+  soundness and in completeness. Here completeness does not assume them: on a processor without a
+  feature a class needs, Arm's decode raises an Undefined Instruction exception, so completeness's
+  premise (the spec does not fault) is false and it holds with nothing assumed. The theorem is
+  stronger that way, and its proof shows that each listed feature only gates the decode. The table
+  is keyed by the encoder's class, not by Kraken's instruction, because one mnemonic can have
+  classes with different needs. `features_needed` proves each listed feature is needed (`GAPS.md`,
+  GAP-15).
 - **Decoding is part of the claim.** `decode_covered` proves that an encoder's word decodes only to
   classes proved for it, and `decode_unique_of_ne_nop` that it has a single class but for `NOP`,
   whose word is also the generic hint `HINT`'s, so it is proved under both.
 - **No `Instr.proved`.** An instruction is proved exactly when it is in scope, encodable and not
   excluded; `kraken_matches_asl` splits on its constructor directly.
 - **More theorems.** `witness_ok` and `witness_tbi_ok` show the hypotheses can be met (the second
-  with top-byte-ignore on, as on Linux), and `unpredictable_justified` that each CONSTRAINED
-  UNPREDICTABLE exclusion is needed: Kraken is unsound there.
+  with top-byte-ignore on, as on Linux), by one processor for every encoding;
+  `unpredictable_justified` that each CONSTRAINED UNPREDICTABLE exclusion is needed: Kraken is
+  unsound there; and `features_needed` that each feature assumed is needed.
 - **Arm's release is not committed.** `translate/prepare.py` downloads it and checks its SHA-256;
   `Generated/` is never committed.

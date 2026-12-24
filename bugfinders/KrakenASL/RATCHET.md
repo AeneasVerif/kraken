@@ -93,6 +93,13 @@ if any control is broken or not needed. The controls run one at a time.
 A control shows that an assumption is needed by OUR proof, not that Kraken is wrong without it:
 a weaker statement may still be true, with a different proof.
 
+The features an encoding's class needs (`Cls.requires`, `Features.lean`, assumed by soundness
+through `FeaturesOK`) have no control yet: no class in scope needs a feature, so there is nothing
+to remove.
+The first entry brings one: the class proved with its entry, and the proof failing without it.
+`features_needed` already requires, for each entry, a proof that soundness fails without the
+feature.
+
 ## Current state
 
 `inScope` (137 instruction classes, 138 with the generic hint `HINT` under which `NOP`'s word is

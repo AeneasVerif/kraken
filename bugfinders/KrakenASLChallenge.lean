@@ -14,7 +14,8 @@ proofs, together with the two theorems that say what the headline leaves out: ev
 in the encoder's scope or in the ledger `Instr.knownGap`, and nothing is in both; and the two that
 say which shapes in scope have no encoding at any placement (`Instr.deadShape`). It imports only
 what these statements need: `KrakenASL.Statement` and, through it, Kraken's semantics, the
-generated model of Arm's spec and the encoder, and `KrakenASL.Scope`, the ledger
+generated model of Arm's spec, the encoder and the table of features each class needs
+(`KrakenASL.Features`), and `KrakenASL.Scope`, the ledger
 (`bugfinders/KrakenASL/TRUST.md` lists them). No proof file is imported.
 
 `lake comparator --config bugfinders/KrakenASL/comparator.json` builds this module and the real
@@ -43,7 +44,7 @@ spelled out"). -/
 public theorem kraken_sound [Labels] (i : Instr) (hx : i.excluded = false)
     (p : Std.Rco Int64) (hlen : p.upper = p.lower + 4)
     (e : Enc) (he : e ∈ encode i (·.interp! p))
-    (s : MachineData) (σ : St) (hinv : Inv σ) (hrel : Rel ⟨s, p.lower⟩ σ)
+    (s : MachineData) (σ : St) (hinv : Inv σ) (hrel : Rel ⟨s, p.lower⟩ σ) (hfeat : FeaturesOK e σ)
     (post : MachineState → Prop) (hk : (Kraken.run i s p).All (fun st => Low st.pc.toBitVec ∧ post st)) :
     (Arm.run e σ).All
       (fun (_, σ') => Inv σ' ∧ σ'.fixed = σ.fixed ∧ ∃ st', Rel st' σ' ∧ post st')
@@ -86,6 +87,12 @@ public theorem witness_tbi_ok : SatisfiableTBI := by
 /-- Kraken is unsound for every instruction of `Instr.unpredictable` the encoder encodes, so the
 exclusion is no wider than it must be. -/
 public theorem unpredictable_justified : UnpredictableJustified := by
+  sorry
+
+/-- Every feature an encoding's class is assumed to need (`Cls.requires`) is needed: without it
+Kraken proves something the spec does not allow. Vacuous today: no class in scope needs a
+feature. -/
+public theorem features_needed : FeaturesNeeded := by
   sorry
 
 /-- The headline is vacuous outside the encoder's scope (`Instr.inScope`), so what it leaves out is
