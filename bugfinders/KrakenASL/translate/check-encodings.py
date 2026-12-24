@@ -38,6 +38,11 @@ Every class the encoder emits must be compared at least once (raise `--count` if
   encoding"). The category is computed from the instruction by `kraken_asl_diff`
   (`unencodedWhy`: the clause of `Instr.inScope` or `Instr.isEncodable` that fails), never from
   the mnemonic. Reported by category; does not fail.
+- memory offset beyond 32 bits, truncated by GNU as: the encoder gives no word for an offset outside
+  the signed 32-bit range, clang rejects, and GNU as assembles the offset's low 32 bits,
+  sign-extended, which is another instruction (`TRUNCATED`). Only Kraken's fuzzer draws these
+  (`--source fuzz`). Reported; does not fail when GNU as's word is the encoder's for the truncated
+  text, and is NOT COVERED otherwise.
 - NOT COVERED: the encoder gives no word, an assembler accepts the text, and its category is not
   one of those: the encoder may be missing a form the toolchain encodes, and the theorems silently
   say nothing about it. Fails.
@@ -46,12 +51,21 @@ Every class the encoder emits must be compared at least once (raise `--count` if
   writeback; `kraken_asl_diff` prints them after the random instructions). The ledger's reason is
   wrong. Fails.
 
-Usage: check-encodings.py [--seed N] [--count N]
+The instructions come from the differential test's generator (`rndInstr`,
+`bugfinders/KrakenASL/Diff/Kraken.lean`), or with `--source fuzz` from Kraken's own fuzzer (the `Gen`
+instances of `KrakenRunnerAArch64.lean`, fed in by `fuzz-feed.lean` next to this script, which
+needs `lake build krakenrunner_aarch64`), which draws every constructor with any operands but no
+labels; a shape goes unchecked only if both miss it. With `--source fuzz`, instructions out of scope
+are not printed (`fuzz-feed.lean` counts them by mnemonic), and a class the fuzzer does not reach is
+reported, not failed.
+
+Usage: check-encodings.py [--seed N] [--count N] [--source own|fuzz]
 """
 
 import argparse
 import collections
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -77,15 +91,35 @@ ACCEPTED_UNENCODED = {
     # shifted form or to the opposite operation.
     "add/sub immediate out of range",
 }
+# Not in `ACCEPTED_UNENCODED`, whose categories are reasons the encoder gives (`unencodedWhy`) and
+# whose rewrites keep the instruction's meaning: GNU as (2.47) silently keeps only the low 32 bits,
+# sign-extended, of a memory offset (`ldur x0, [x1, #4294967296]` assembles as `ldur x0, [x1]`), so
+# it assembles another instruction than Kraken's (whose parser and clang reject the text). A line
+# with such an offset carries `trunc32`, the encoder's word for the truncated text
+# (`fuzz-feed.lean`); it is counted here, reported and not failed, only when the encoder gives no
+# word, clang rejects, and GNU as gives exactly `trunc32`. Anything else accepted is NOT COVERED.
+# `fuzz-feed.lean` adds fixed lines (`regression`) so that every `--source fuzz` run exercises this.
+TRUNCATED = "memory offset beyond 32 bits, truncated by GNU as"
 BASE = 0x400000
 GNU = "aarch64-linux-gnu-"
 
 
-def tests(seed, count):
-    exe = ROOT / ".lake/build/bin/kraken_asl_diff"
-    cmd = [str(exe)] if exe.exists() else ["lake", "exe", "kraken_asl_diff"]
-    out = subprocess.run(cmd + ["asm", str(seed), str(count)], cwd=ROOT, check=True,
-                         capture_output=True, text=True).stdout
+def tests(seed, count, source="own"):
+    if source == "fuzz":
+        # Kraken's fuzzer (`fuzz-feed.lean`, next to this script), run by Lean's elaborator, which
+        # prints everything `#eval` writes on stdout: the JSON lines, and its counts of what it read
+        # back and did not print (out of scope, by mnemonic), which are shown.
+        env = {**os.environ, "KRAKEN_ASL_FUZZ": f"encodings {seed} {count}"}
+        r = subprocess.run(["lake", "env", "lean", str(Path(__file__).resolve().parent / "fuzz-feed.lean")],
+                           cwd=ROOT, check=True, capture_output=True, text=True, env=env)
+        out = r.stdout
+        print("".join(f"fuzz-feed: {line}\n" for line in out.splitlines()
+                      if line.strip() and not line.startswith("{")), end="")
+    else:
+        exe = ROOT / ".lake/build/bin/kraken_asl_diff"
+        cmd = [str(exe)] if exe.exists() else ["lake", "exe", "kraken_asl_diff"]
+        out = subprocess.run(cmd + ["asm", str(seed), str(count)], cwd=ROOT, check=True,
+                             capture_output=True, text=True).stdout
     rows = [json.loads(line) for line in out.splitlines() if line.startswith("{")]
     return (rows[0]["classes"], [r for r in rows[1:] if "ledger" not in r],
             [r for r in rows[1:] if "ledger" in r])
@@ -158,11 +192,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--count", type=int, default=2000)
+    ap.add_argument("--source", choices=["own", "fuzz"], default="own")
     args = ap.parse_args()
     kinds = ["gas"] + (["clang"] if shutil.which("clang") else [])
     if not shutil.which(GNU + "as"):
         sys.exit("aarch64-linux-gnu-as not found")
-    classes, ts, ledger = tests(args.seed, args.count)
+    classes, ts, ledger = tests(args.seed, args.count, args.source)
     # Batches of tests at distinct addresses.
     batches = []
     for t in ts:
@@ -189,6 +224,7 @@ def main():
     notes = collections.Counter()
     compared = collections.Counter()
     bad = 0
+    regressions_truncated = 0
     excluded = collections.Counter()
     for n, t in enumerate(order):
         got = {k: words[k][n] for k in kinds}
@@ -207,7 +243,24 @@ def main():
         if t["word"] is None:
             if any(w is not None for w in got.values()):
                 acc = '+'.join(k for k in kinds if got[k] is not None)
-                if t["why"] in ACCEPTED_UNENCODED:
+                if "trunc32" in t:
+                    # A memory offset outside the signed 32-bit range (only `--source fuzz` draws
+                    # one): allowed only as GNU as's truncation, checked word for word, never
+                    # through `ACCEPTED_UNENCODED`, whose rewrites assume the whole offset.
+                    if (t["trunc32"] is not None and got.get("gas") == t["trunc32"]
+                            and got.get("clang") is None):
+                        counts[TRUNCATED] += 1
+                        notes[f"{TRUNCATED}: {mn}"] += 1
+                        if t.get("regression"):
+                            regressions_truncated += 1
+                    else:
+                        counts["NOT COVERED"] += 1
+                        bad += 1
+                        if bad <= 15:
+                            print(f"NOT COVERED at {t['pc']:#x}: {t['asm']}: no encoding ({t['why']}); "
+                                  f"accepted by {acc}, not as GNU as's 32-bit truncation "
+                                  f"(encoder on the truncated text: {t['trunc32']})")
+                elif t["why"] in ACCEPTED_UNENCODED:
                     counts["unencoded"] += 1
                     notes[f"unencoded ({t['why']}), accepted by {acc}: {mn}"] += 1
                 else:
@@ -252,10 +305,23 @@ def main():
     if not ledger:
         bad += 1
         print("LEDGER: kraken_asl_diff printed no ledger instructions")
+    if args.source == "fuzz":
+        # Each fixed line is classified like the others (a wrong word fails above); a GNU as that
+        # stops truncating rejects them, which is reported here and does not fail.
+        regs = sum(1 for t in order if t.get("regression"))
+        print(f"  fixed lines with offsets beyond 32 bits: {regs}, {TRUNCATED}: {regressions_truncated}")
+        if not regs:
+            bad += 1
+            print("REGRESSION: fuzz-feed.lean printed no fixed lines")
     missing = [c for c in classes if compared[c] == 0]
     print(f"  classes compared: {len(classes) - len(missing)} of {len(classes)}" +
           (f"; least {min(compared.values())}" if compared else ""))
-    if missing:
+    if missing and args.source == "fuzz":
+        # Kraken's fuzzer draws what its `Gen` instances reach (no labels, so no load (literal));
+        # the differential test's generator is the one held to every class.
+        print(f"  not reached by Kraken's fuzzer: {missing}")
+        missing = []
+    elif missing:
         print(f"NOT COMPARED: {missing}")
     return 1 if bad or missing else 0
 
