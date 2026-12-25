@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Unified Tier-1 Lake workspace build + tiered `audit_axioms --allow-attest-obs` gate.
-# Usage: scripts/tier1_check.sh [--suite <core|bv_decide|bao1x|sundance|examples|bench|all>] [--with-oracle] [--all]
+# Usage: scripts/tier1_check.sh [--suite <core|bv_decide|bao1x|sundance|examples|bench|all>] [--with-oracle] [--with-live-netlist] [--all]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -11,6 +11,7 @@ leanqbe_export_lake_cache "$ROOT"
 
 SUITES=()
 WITH_ORACLE=0
+WITH_LIVE_NETLIST=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --suite)
@@ -24,6 +25,10 @@ while [ $# -gt 0 ]; do
       ;;
     --with-oracle)
       WITH_ORACLE=1
+      shift
+      ;;
+    --with-live-netlist)
+      WITH_LIVE_NETLIST=1
       shift
       ;;
     --all)
@@ -214,10 +219,20 @@ if [ "$RUN_CORE" -eq 1 ]; then
       if [ "$WITH_ORACLE" -eq 1 ]; then
         TIER1_TARGETS+=(Bao1xSyntheticCec)
         add_manifest "$ROOT/scripts/headlines.d/tier1/bao1x_oracle_x64.txt"
-        BAO1X_NETLIST_DIR="${BAOCHIP_NETLIST_DIR:-/tmp/bao1x_netlist}"
+      fi
+      BAO1X_NETLIST_DIR="${BAOCHIP_NETLIST_DIR:-/tmp/bao1x_netlist}"
+      if [ "$WITH_LIVE_NETLIST" -eq 1 ]; then
+        if [ ! -f "${BAO1X_NETLIST_DIR}/vex-labeled-redacted-clean.v" ]; then
+          echo "tier1_check.sh: --with-live-netlist requires ${BAO1X_NETLIST_DIR}/vex-labeled-redacted-clean.v" >&2
+          exit 2
+        fi
+        TIER1_TARGETS+=(Bao1xLiveWholeChip)
+      elif [ "$WITH_ORACLE" -eq 1 ] || [ -n "${BAOCHIP_NETLIST_DIR:-}" ]; then
         if [ -f "${BAO1X_NETLIST_DIR}/vex-labeled-redacted-clean.v" ]; then
           TIER1_TARGETS+=(Bao1xLiveWholeChip)
         fi
+      fi
+      if [ "$WITH_ORACLE" -eq 1 ] || [ "$WITH_LIVE_NETLIST" -eq 1 ] || [ -n "${BAOCHIP_BIO_NETLIST_DIR:-}" ]; then
         BAO1X_BIO_NETLIST_DIR="${BAOCHIP_BIO_NETLIST_DIR:-/tmp/bao1x_bio_netlist}"
         if [ -f "${BAO1X_BIO_NETLIST_DIR}/bio-labeled-redacted.v" ]; then
           TIER1_TARGETS+=(Bao1xBioLiveWholeBlock)
@@ -247,8 +262,17 @@ if [ "$RUN_CORE" -eq 1 ]; then
     fi
   fi
 
+  BUILD_MEM="32G"
+  BUILD_TIMEOUT="1800"
+  for _t in "${TIER1_TARGETS[@]}"; do
+    if [ "$_t" = "Bao1xLiveWholeChip" ] || [ "$_t" = "Bao1xBioLiveWholeBlock" ]; then
+      BUILD_MEM="36G"
+      BUILD_TIMEOUT="3600"
+      break
+    fi
+  done
   echo "== [tier1] 2. lake build --wfail (${TIER1_TARGETS[*]}) =="
-  (cd "$ROOT/tier1" && run_bounded --mem 32G --timeout 1800 -- \
+  (cd "$ROOT/tier1" && run_bounded --mem "$BUILD_MEM" --timeout "$BUILD_TIMEOUT" -- \
     env "LEAN_NUM_THREADS=$JOBS" lake build --wfail "${TIER1_TARGETS[@]}")
 
   AUDIT_BIN="$(ensure_audit_axioms)"
