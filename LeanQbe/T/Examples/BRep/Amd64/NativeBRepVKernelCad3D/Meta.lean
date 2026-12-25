@@ -13,7 +13,7 @@ meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCad3D.Cert
 
 /-!
-# Pass-1 Sketches & Global Image Metadata (Amd64 `NativeBRepVKernelCad3D`, `6` Shards)
+# Pass-1 Sketches & Global Image Metadata (Amd64 `NativeBRepVKernelCad3D`, `8` Shards)
 -/
 
 set_option autoImplicit false
@@ -28,8 +28,10 @@ x64_sketch_shard sk2 := ds2
 x64_sketch_shard sk3 := ds3
 x64_sketch_shard sk4 := ds4
 x64_sketch_shard sk5 := ds5
+x64_sketch_shard sk6 := ds6
+x64_sketch_shard sk7 := ds7
 
-x64_img_meta brepVkCad3dMeta := [sk0, sk1, sk2, sk3, sk4, sk5]
+x64_img_meta brepVkCad3dMeta := [sk0, sk1, sk2, sk3, sk4, sk5, sk6, sk7]
   exports
     ["brep_vkcad3d_cmp_mul128", "brep_vkcad3d_check_surf", "brep_vkcad3d_eval_surf_sign_q",
       "brep_vkcad3d_classify_csg_q", "brep_vkcad3d_project_z_pair", "brep_vkcad3d_collect_x_events",
@@ -37,6 +39,8 @@ x64_img_meta brepVkCad3dMeta := [sk0, sk1, sk2, sk3, sk4, sk5]
       "brep_vkcad3d_build_adjs_and_sheets", "brep_vkcad3d_regularize_and_extract",
       "brep_vkcad3d_verify_pinch_and_stars", "brep_vkcad3d_build_and_regularize",
       "brep_vkcad3d_check_convex_containment", "brep_vkcad3d_promote_poly_to_pbt",
-      "brep_vkcad3d_check_2d_loop_simple"] (sortSlices := 6)
+      "brep_vkcad3d_check_2d_loop_simple", "brep_vkcad3d_isqrt64", "brep_vkcad3d_floor_div",
+      "brep_vkcad3d_sort_dedup_i64", "brep_vkcad3d_build_autonomous_fibers",
+      "brep_vkcad3d_solve_z_stack_autonomous", "brep_vkcad3d_build_autonomous"] (sortSlices := 8)
 
 end LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCad3D

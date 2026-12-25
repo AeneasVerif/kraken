@@ -8,7 +8,7 @@ import scripts.EmitAsmCommon
 /-!
 Standalone emitter invoked via `lake env lean --run scripts/EmitVKernelCad3DAsm.lean`:
 emits kernel-verified SysV x86-64 `.byte` machine-code assembly directly from
-`NativeBRepVKernelCad3D.brepVkCad3dImg` (16 exported verified constructive 3D Collins CAD
+`NativeBRepVKernelCad3D.brepVkCad3dImg` (22 exported verified constructive 3D Collins CAD
 constructor & Gap-4a host-glue symbols, `<= std3`, `0 sorry`, `0` relocations).
 
 Usage:

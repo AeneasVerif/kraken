@@ -54,4 +54,12 @@ arm64_walk_shard wk5 := ds5 on brepVkCad3dImg using brepVkCad3dMeta at 5
 public theorem abiClean_ds5 : abiClean ds5 = true := by t_kernel_rfl
 public theorem noLitAddr_ds5 : noLitAddrProg ds5 = true := by t_kernel_rfl
 
+arm64_walk_shard wk6 := ds6 on brepVkCad3dImg using brepVkCad3dMeta at 6
+public theorem abiClean_ds6 : abiClean ds6 = true := by t_kernel_rfl
+public theorem noLitAddr_ds6 : noLitAddrProg ds6 = true := by t_kernel_rfl
+
+arm64_walk_shard wk7 := ds7 on brepVkCad3dImg using brepVkCad3dMeta at 7
+public theorem abiClean_ds7 : abiClean ds7 = true := by t_kernel_rfl
+public theorem noLitAddr_ds7 : noLitAddrProg ds7 = true := by t_kernel_rfl
+
 end LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCad3D

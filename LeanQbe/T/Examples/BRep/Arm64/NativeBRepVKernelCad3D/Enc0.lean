@@ -30,5 +30,7 @@ arm64_encode_shard enc2 := ds2 from brepVkCad3dMeta at 2
 arm64_encode_shard enc3 := ds3 from brepVkCad3dMeta at 3
 arm64_encode_shard enc4 := ds4 from brepVkCad3dMeta at 4
 arm64_encode_shard enc5 := ds5 from brepVkCad3dMeta at 5
+arm64_encode_shard enc6 := ds6 from brepVkCad3dMeta at 6
+arm64_encode_shard enc7 := ds7 from brepVkCad3dMeta at 7
 
 end LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCad3D

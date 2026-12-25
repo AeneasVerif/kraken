@@ -1322,6 +1322,383 @@ noncomputable def vkCad3dSeg2dSet2 (s : VkCad3dSeg2DModel) (p : CReal × CReal) 
     let dy := p.2 - ofI s.cy
     dx * dx + dy * dy = ofI s.r * ofI s.r
 
+/-! ## 7. Group 5: Self-Contained Autonomous Verified 3D Collins CAD Reference Models -/
+
+/-- One restoring binary `isqrt64` iteration (`bit = 4^t`). -/
+def vkCad3dIsqrt64Step (res rem bit : Nat) : Nat × Nat :=
+  let cand := res + bit
+  if cand ≤ rem then ((res / 2) + bit, rem - cand)
+  else (res / 2, rem)
+
+/-- Structural `32`-step restoring binary integer square root matching `brep_vkcad3d_isqrt64`. -/
+def vkCad3dIsqrt64Aux : Nat → Nat → Nat → Nat → Nat
+  | 0, res, _, _ => res
+  | k + 1, res, rem, bit =>
+    let (res', rem') := vkCad3dIsqrt64Step res rem bit
+    vkCad3dIsqrt64Aux k res' rem' (bit / 4)
+
+/-- Exact floor integer square root `floor(√n)` for all `n < 2^64`. -/
+def vkCad3dIsqrt64 (n : Nat) : Nat :=
+  vkCad3dIsqrt64Aux 32 0 n (4 ^ 31)
+
+/-- Exact floor division `floor(num / den)` for `den > 0` (`0` if `den = 0`). -/
+def vkCad3dFloorDiv (num : Int) (den : Nat) : Int :=
+  if den = 0 then 0
+  else if 0 ≤ num then ((num.natAbs / den : Nat) : Int)
+  else
+    let mag := num.natAbs
+    let q := mag / den
+    let r := mag - q * den
+    let q' := if r ≠ 0 then q + 1 else q
+    Int.neg (q' : Int)
+
+/-- Outward half-width `ceil(√D / 2)` for `D > 0` (exact when `D = (2h)^2`). -/
+def vkCad3dQuadCeilHalf (d : Nat) : Nat :=
+  let rt := vkCad3dIsqrt64 d
+  if rt * rt = d ∧ rt % 2 = 0 then rt / 2 else (rt + 2) / 2
+
+/-- In-place insertion step for `List Int`. -/
+def vkCad3dInsertDownI64 : List Int → Nat → List Int
+  | xs, 0 => xs
+  | xs, j + 1 =>
+    let prv := xs.getD j 0
+    let cur := xs.getD (j + 1) 0
+    if cur < prv then
+      vkCad3dInsertDownI64 ((xs.set j cur).set (j + 1) prv) j
+    else xs
+
+/-- Structural insertion sort on `List Int`. -/
+def vkCad3dSortI64Aux (xs : List Int) : Nat → Nat → List Int
+  | _, 0 => xs
+  | i, rem + 1 => vkCad3dSortI64Aux (vkCad3dInsertDownI64 xs i) (i + 1) rem
+
+def vkCad3dSortI64 (xs : List Int) : List Int :=
+  if xs.length ≤ 1 then xs else vkCad3dSortI64Aux xs 1 (xs.length - 1)
+
+/-- Deduplicate an already sorted `List Int`. -/
+def vkCad3dDedupI64Aux (acc : List Int) : List Int → List Int
+  | [] => acc
+  | v :: rest =>
+    match acc.getLast? with
+    | none => vkCad3dDedupI64Aux [v] rest
+    | some last =>
+      if last = v then vkCad3dDedupI64Aux acc rest
+      else vkCad3dDedupI64Aux (acc ++ [v]) rest
+
+/-- Exact sort & deduplicate on `List Int` matching `brep_vkcad3d_sort_dedup_i64`. -/
+def vkCad3dSortDedupI64 (xs : List Int) : List Int :=
+  vkCad3dDedupI64Aux [] (vkCad3dSortI64 xs)
+
+/-- Push `v` into an integer list iff `|v| ≤ 16383` (`vkCad3dZRootBound`). -/
+def vkCad3dPushIfInZRoot (v : Int) : List Int :=
+  if -vkCad3dZRootBound ≤ v ∧ v ≤ vkCad3dZRootBound then [v] else []
+
+/-- Autonomous critical `y`-events of a single surface `s` at `q = 2` x-sample `sxQ`. -/
+def vkCad3dSurfFiberY (s : VkabSurfModel) (sxQ : Int) : List Int :=
+  let dx := sxQ - 2 * s.cx
+  if s.kind = vkabSurfPlane then
+    if s.wz = 0 ∧ s.wy ≠ 0 then
+      let rawNum := 2 * s.wy * s.cy - s.wx * dx
+      let rawDen := 2 * s.wy
+      let num := if rawDen < 0 then -rawNum else rawNum
+      let den := if rawDen < 0 then (-rawDen).natAbs else rawDen.natAbs
+      vkCad3dPushIfInZRoot (vkCad3dFloorDiv num den)
+    else []
+  else if s.kind = vkabSurfSphere then
+    let d4 := 4 * s.r1 * s.r1 - dx * dx
+    if d4 < 0 then []
+    else if d4 = 0 then vkCad3dPushIfInZRoot s.cy
+    else
+      let h : Int := (vkCad3dQuadCeilHalf d4.natAbs : Int)
+      vkCad3dPushIfInZRoot (s.cy - h) ++ vkCad3dPushIfInZRoot (s.cy + h)
+  else if s.kind = vkabSurfCylinder then
+    let az := s.uz * s.uz + s.vz * s.vz
+    if az = 0 then
+      let d4 := 4 * s.r1 * s.r1 - dx * dx
+      if d4 < 0 then []
+      else if d4 = 0 then vkCad3dPushIfInZRoot s.cy
+      else
+        let h : Int := (vkCad3dQuadCeilHalf d4.natAbs : Int)
+        vkCad3dPushIfInZRoot (s.cy - h) ++ vkCad3dPushIfInZRoot (s.cy + h)
+    else if s.wx ≠ 0 then
+      let dVal := 4 * az * s.r1 * s.r1
+      let rt : Int := (vkCad3dIsqrt64 dVal.natAbs : Int)
+      let rAdj : Int := if rt * rt = dVal then rt else rt + 1
+      let rawDen := 2 * s.wx
+      let den := if rawDen < 0 then (-rawDen).natAbs else rawDen.natAbs
+      let n1 := 2 * s.wx * s.cy + s.wy * dx - rAdj
+      let n2 := 2 * s.wx * s.cy + s.wy * dx + rAdj
+      let num1 := if rawDen < 0 then -n1 else n1
+      let num2 := if rawDen < 0 then -n2 else n2
+      vkCad3dPushIfInZRoot (vkCad3dFloorDiv num1 den) ++
+        vkCad3dPushIfInZRoot (vkCad3dFloorDiv num2 den)
+    else []
+  else if s.kind = vkabSurfCone then
+    vkCad3dPushIfInZRoot s.cy
+  else
+    let ro := s.r1 + s.r2
+    vkCad3dPushIfInZRoot (s.cy - ro) ++ vkCad3dPushIfInZRoot s.cy ++
+      vkCad3dPushIfInZRoot (s.cy + ro)
+
+/-- Autonomous slab-cap `y`-events for a CSG leaf node at `q = 2` x-sample `sxQ`. -/
+def vkCad3dNodeSlabFiberY (surfs : List VkabSurfModel) (nd : VkabCsgNodeModel)
+    (sxQ : Int) : List Int :=
+  if nd.op = vkabCsgLeaf ∧ nd.hasSlab = 1 ∧ nd.leftIdx < surfs.length then
+    let s := surfs.getD nd.leftIdx default
+    if s.wz = 0 ∧ s.wy ≠ 0 then
+      let dx := sxQ - 2 * s.cx
+      let rawDen := 2 * s.wy
+      let den := if rawDen < 0 then (-rawDen).natAbs else rawDen.natAbs
+      let mk (zc : Int) : List Int :=
+        let rawNum := 2 * s.wy * s.cy + 2 * zc - s.wx * dx
+        let num := if rawDen < 0 then -rawNum else rawNum
+        vkCad3dPushIfInZRoot (vkCad3dFloorDiv num den)
+      mk nd.zLo ++ mk nd.zHi
+    else []
+  else []
+
+/-- All autonomous `y`-events for a solid at `q = 2` x-sample `sxQ` (unsorted). -/
+def vkCad3dCollectFiberY (sol : VkabSolidDescModel) (sxQ : Int) : List Int :=
+  sol.surfs.flatMap (fun s => vkCad3dSurfFiberY s sxQ) ++
+    sol.nodes.flatMap (fun nd => vkCad3dNodeSlabFiberY sol.surfs nd sxQ)
+
+/-- Extract bounding integer `x`-events from sorted rational events `evs`. -/
+def vkCad3dExtractXInts (evs : List VkCad3dRatEventModel) : List Int :=
+  evs.flatMap fun e =>
+    if e.den = 0 then []
+    else if e.den = 1 then vkCad3dPushIfInZRoot e.num
+    else
+      let q := vkCad3dFloorDiv e.num e.den
+      let rem := e.num - q * (e.den : Int)
+      vkCad3dPushIfInZRoot q ++ (if rem ≠ 0 then vkCad3dPushIfInZRoot (q + 1) else [])
+
+/-- Autonomous `q = 2` fiber `sxQ` coordinate at fiber index `f` over sorted unique `xInts`. -/
+def vkCad3dAutoFiberSxQ (xInts : List Int) (f : Nat) : Int :=
+  let m := xInts.length
+  let nf := 2 * m + 1
+  if m = 0 then 0
+  else if f = 0 then 2 * xInts.getD 0 0 - 2
+  else if f + 1 = nf then 2 * xInts.getD (m - 1) 0 + 2
+  else if f % 2 = 1 then 2 * xInts.getD (f / 2) 0
+  else xInts.getD (f / 2 - 1) 0 + xInts.getD (f / 2) 0
+
+/-- Autonomous Stage-2 fiber table builder from `(solA, solB, evs)`. -/
+def vkCad3dBuildAutonomousFibers (solA solB : VkabSolidDescModel)
+    (evs : List VkCad3dRatEventModel) : List VkCad3dFiber2DInModel :=
+  let xInts := vkCad3dSortDedupI64 (vkCad3dExtractXInts evs)
+  if xInts.isEmpty then []
+  else
+    let nf := 2 * xInts.length + 1
+    (List.range nf).map fun f =>
+      let sx := vkCad3dAutoFiberSxQ xInts f
+      let yv := if f % 2 = 1 then []
+        else vkCad3dSortDedupI64
+          (vkCad3dCollectFiberY solA sx ++ vkCad3dCollectFiberY solB sx)
+      { sxQ := sx, dimX := 1 - f % 2, yVals := yv }
+
+/-- Push `(z, sid)` into a z-root list iff `|z| ≤ 16383`. -/
+def vkCad3dPushZRootIfIn (z : Int) (sid : Nat) : List VkCad3dZRootModel :=
+  if -vkCad3dZRootBound ≤ z ∧ z ≤ vkCad3dZRootBound then [{ zVal := z, surfId := sid }] else []
+
+/-- Autonomous exact/isolated `z`-roots of a single surface `s` at `q = 2` sample `(sxQ, syQ)`. -/
+def vkCad3dSurfCellZ (s : VkabSurfModel) (sxQ syQ : Int) : List VkCad3dZRootModel :=
+  let dx := sxQ - 2 * s.cx
+  let dy := syQ - 2 * s.cy
+  let lx0 := dx * s.ux + dy * s.uy
+  let ly0 := dx * s.vx + dy * s.vy
+  let lz0 := dx * s.wx + dy * s.wy
+  if s.kind = vkabSurfPlane then
+    if s.wz ≠ 0 then
+      let rawNum := 2 * s.cz * s.wz - lz0
+      let rawDen := 2 * s.wz
+      let num := if rawDen < 0 then -rawNum else rawNum
+      let den := if rawDen < 0 then (-rawDen).natAbs else rawDen.natAbs
+      vkCad3dPushZRootIfIn (vkCad3dFloorDiv num den) s.surfId
+    else []
+  else if s.kind = vkabSurfSphere then
+    let d := 4 * s.r1 * s.r1 - dx * dx - dy * dy
+    if d < 0 then []
+    else if d = 0 then vkCad3dPushZRootIfIn s.cz s.surfId
+    else
+      let h : Int := (vkCad3dQuadCeilHalf d.natAbs : Int)
+      vkCad3dPushZRootIfIn (s.cz - h) s.surfId ++ vkCad3dPushZRootIfIn (s.cz + h) s.surfId
+  else if s.kind = vkabSurfCylinder then
+    let a := s.uz * s.uz + s.vz * s.vz
+    if 0 < a then
+      let bHalf := lx0 * s.uz + ly0 * s.vz
+      let cross := s.wx * dy - s.wy * dx
+      let dCyl := 4 * a * s.r1 * s.r1 - cross * cross
+      let den := (2 * a).natAbs
+      if dCyl < 0 then []
+      else if dCyl = 0 then
+        vkCad3dPushZRootIfIn (vkCad3dFloorDiv (2 * a * s.cz - bHalf) den) s.surfId
+      else
+        let rt : Int := (vkCad3dIsqrt64 dCyl.natAbs : Int)
+        let rAdj : Int := if rt * rt = dCyl then rt else rt + 1
+        let scRt : Int := (s.frameScale : Int) * rAdj
+        let zLo := vkCad3dFloorDiv (2 * a * s.cz - bHalf - scRt) den
+        let numHi := 2 * a * s.cz - bHalf + scRt
+        let qHi := vkCad3dFloorDiv numHi den
+        let zHi := if qHi * (den : Int) = numHi then qHi else qHi + 1
+        vkCad3dPushZRootIfIn zLo s.surfId ++ vkCad3dPushZRootIfIn zHi s.surfId
+    else []
+  else if s.kind = vkabSurfCone then
+    if s.uz = 0 ∧ s.vz = 0 ∧ s.wz ≠ 0 ∧ 0 < s.r1 then
+      let dCone := s.r2 * s.r2 * (dx * dx + dy * dy)
+      if dCone = 0 then vkCad3dPushZRootIfIn s.cz s.surfId
+      else
+        let rt := vkCad3dIsqrt64 dCone.natAbs
+        let rAdj := if rt * rt = dCone.natAbs then rt else rt + 1
+        let den := (2 * s.r1).natAbs
+        let q := (rAdj + den - 1) / den
+        vkCad3dPushZRootIfIn (s.cz - (q : Int)) s.surfId ++
+          vkCad3dPushZRootIfIn (s.cz + (q : Int)) s.surfId
+    else []
+  else []
+
+/-- Autonomous slab-cap `z`-roots for a CSG leaf node at `q = 2` sample `(sxQ, syQ)`. -/
+def vkCad3dNodeSlabCellZ (surfs : List VkabSurfModel) (nd : VkabCsgNodeModel)
+    (sxQ syQ : Int) : List VkCad3dZRootModel :=
+  if nd.op = vkabCsgLeaf ∧ nd.hasSlab = 1 ∧ nd.leftIdx < surfs.length then
+    let s := surfs.getD nd.leftIdx default
+    if s.wz ≠ 0 then
+      let dx := sxQ - 2 * s.cx
+      let dy := syQ - 2 * s.cy
+      let lz0 := dx * s.wx + dy * s.wy
+      let rawDen := 2 * s.wz
+      let den := if rawDen < 0 then (-rawDen).natAbs else rawDen.natAbs
+      let mk (zc : Int) : List VkCad3dZRootModel :=
+        let rawNum := 2 * s.cz * s.wz + 2 * zc - lz0
+        let num := if rawDen < 0 then -rawNum else rawNum
+        vkCad3dPushZRootIfIn (vkCad3dFloorDiv num den) s.surfId
+      mk nd.zLo ++ mk nd.zHi
+    else []
+  else []
+
+/-- All autonomous `z`-roots for a solid at `(sxQ, syQ)` (unsorted). -/
+def vkCad3dCollectCellZ (sol : VkabSolidDescModel) (sxQ syQ : Int) : List VkCad3dZRootModel :=
+  sol.surfs.flatMap (fun s => vkCad3dSurfCellZ s sxQ syQ) ++
+    sol.nodes.flatMap (fun nd => vkCad3dNodeSlabCellZ sol.surfs nd sxQ syQ)
+
+/-- In-place insertion step for `List VkCad3dZRootModel` by `zVal`. -/
+def vkCad3dInsertDownZRoot : List VkCad3dZRootModel → Nat → List VkCad3dZRootModel
+  | xs, 0 => xs
+  | xs, j + 1 =>
+    let prv := xs.getD j default
+    let cur := xs.getD (j + 1) default
+    if cur.zVal < prv.zVal then
+      vkCad3dInsertDownZRoot ((xs.set j cur).set (j + 1) prv) j
+    else xs
+
+def vkCad3dSortZRootsAux (xs : List VkCad3dZRootModel) : Nat → Nat → List VkCad3dZRootModel
+  | _, 0 => xs
+  | i, rem + 1 => vkCad3dSortZRootsAux (vkCad3dInsertDownZRoot xs i) (i + 1) rem
+
+def vkCad3dSortZRoots (xs : List VkCad3dZRootModel) : List VkCad3dZRootModel :=
+  if xs.length ≤ 1 then xs else vkCad3dSortZRootsAux xs 1 (xs.length - 1)
+
+def vkCad3dDedupZRootsAux (acc : List VkCad3dZRootModel) :
+    List VkCad3dZRootModel → List VkCad3dZRootModel
+  | [] => acc
+  | r :: rest =>
+    match acc.getLast? with
+    | none => vkCad3dDedupZRootsAux [r] rest
+    | some last =>
+      if last.zVal = r.zVal then vkCad3dDedupZRootsAux acc rest
+      else vkCad3dDedupZRootsAux (acc ++ [r]) rest
+
+/-- Exact sort & deduplicate on `List VkCad3dZRootModel` matching `solve_z_stack_autonomous`. -/
+def vkCad3dSortDedupZRoots (xs : List VkCad3dZRootModel) : List VkCad3dZRootModel :=
+  vkCad3dDedupZRootsAux [] (vkCad3dSortZRoots xs)
+
+/-- Autonomous Stage-3 z-stack solver over a 2D base sample `(sxQ, syQ)` (`[]` on `dim2 < 2`). -/
+def vkCad3dSolveZStackAuto (solA solB : VkabSolidDescModel)
+    (sm : VkCad3dBaseSample2DModel) : VkCad3dZStackInModel :=
+  if sm.dim2 < 2 then { roots := [] }
+  else
+    { roots := vkCad3dSortDedupZRoots
+        (vkCad3dCollectCellZ solA sm.sxQ sm.syQ ++ vkCad3dCollectCellZ solB sm.sxQ sm.syQ) }
+
+/-- Autonomous CAD surface-support predicate: planes, cylinders, spheres, and vertical cones
+(`uz = 0 ∧ vz = 0`). Tori (`kind = 4`) and tilted cones (`uz ≠ 0 ∨ vz ≠ 0`) fail closed. -/
+def vkCad3dAutoSurfSupported (s : VkabSurfModel) : Bool :=
+  s.kind < vkabSurfTorus &&
+    !(s.kind == vkabSurfCone && (s.uz != 0 || s.vz != 0))
+
+/-- Solid-level autonomous support check: every surface of `sol` is supported (fail-closed
+otherwise). -/
+def vkCad3dAutoSolidSupported (sol : VkabSolidDescModel) : Bool :=
+  sol.surfs.all vkCad3dAutoSurfSupported
+
+/-- Complete autonomous 3D Collins CAD cell complex built directly from `(solA, solB)` with
+ZERO caller-supplied fibers or z-root tables (fail-closed on tori & tilted cones). -/
+def vkCad3dBuildComplexAuto (solA solB : VkabSolidDescModel)
+    (extraEv : List VkCad3dRatEventModel) : Option VkCad3dComplexModel :=
+  if !vkCad3dAutoSolidSupported solA || !vkCad3dAutoSolidSupported solB then
+    none
+  else
+    let evs := vkCad3dSortDedupEvents (vkCad3dCollectXEvents solA solB extraEv)
+    let fibers := vkCad3dBuildAutonomousFibers solA solB evs
+    if fibers.isEmpty then none
+    else
+      let (_, samps) := vkCad3dBuildBase2D fibers
+      let zStacks := samps.map (vkCad3dSolveZStackAuto solA solB)
+      vkCad3dBuildComplex solA solB fibers zStacks [] []
+
+/-- Complete autonomous regularized 3D Boolean pipeline from `(solA, solB, op)` alone. -/
+def vkCad3dBuildAutonomous (solA solB : VkabSolidDescModel)
+    (extraEv : List VkCad3dRatEventModel) (op : Nat) : Option AtotalPipelineResult :=
+  match vkCad3dBuildComplexAuto solA solB extraEv with
+  | none => none
+  | some cx => atotalRunPipeline cx.base cx.cells3 cx.adjs cx.sheets [] [] op
+
+/-- Axis-aligned plane predicate: `s` is a valid plane whose normal aligns with `±X`, `±Y`, or `±Z`
+and whose coordinate lies in `[-16382, 16382]` (`surfId < 2^32`). -/
+def VkCad3dAxisPlane (s : VkabSurfModel) : Prop :=
+  VkabSurfValid s ∧ s.kind = vkabSurfPlane ∧ s.surfId < 2 ^ 32 ∧
+  -(vkCad3dZRootBound - 1) ≤ s.cx ∧ s.cx ≤ vkCad3dZRootBound - 1 ∧
+  -(vkCad3dZRootBound - 1) ≤ s.cy ∧ s.cy ≤ vkCad3dZRootBound - 1 ∧
+  -(vkCad3dZRootBound - 1) ≤ s.cz ∧ s.cz ≤ vkCad3dZRootBound - 1 ∧
+  ((s.wy = 0 ∧ s.wz = 0 ∧ s.wx ≠ 0) ∨
+   (s.wx = 0 ∧ s.wz = 0 ∧ s.wy ≠ 0) ∨
+   (s.wx = 0 ∧ s.wy = 0 ∧ s.wz ≠ 0))
+
+/-- Valid autonomous planar CSG pair `(solA, solB)`:
+every surface of both solids is an axis-aligned plane (no slabs on planes), both CSG DAGs are valid,
+surface counts fit within projection/CAD bounds, and both solids are bounded inside their
+outermost plane coordinates (automatically true for any box or CSG combination of boxes!). -/
+def VkCad3dAutoPlanarPairValid (solA solB : VkabSolidDescModel) : Prop :=
+  VkCad3dSolidDescValid solA ∧ VkCad3dSolidDescValid solB ∧
+  solA.surfs.length ≤ vkCad3dMaxSurfsProj ∧ solB.surfs.length ≤ vkCad3dMaxSurfsProj ∧
+  (∀ s ∈ solA.surfs, VkCad3dAxisPlane s) ∧
+  (∀ s ∈ solB.surfs, VkCad3dAxisPlane s) ∧
+  (∀ nd ∈ solA.nodes, nd.op = vkabCsgLeaf → nd.hasSlab = 0) ∧
+  (∀ nd ∈ solB.nodes, nd.op = vkabCsgLeaf → nd.hasSlab = 0) ∧
+  let allSurfs := solA.surfs ++ solB.surfs
+  let xEvs := vkCad3dSortDedupI64 (vkCad3dExtractXInts
+    (vkCad3dSortDedupEvents (vkCad3dCollectXEvents solA solB [])))
+  let yEvs := vkCad3dSortDedupI64
+    (vkCad3dCollectFiberY solA 0 ++ vkCad3dCollectFiberY solB 0)
+  let zEvs := vkCad3dSortDedupZRoots
+    (vkCad3dCollectCellZ solA 0 0 ++ vkCad3dCollectCellZ solB 0 0)
+  0 < xEvs.length ∧ 0 < yEvs.length ∧ 0 < zEvs.length ∧
+  (2 * xEvs.length + 1) ≤ vkCad3dMaxFibers ∧
+  yEvs.length ≤ vkCad3dMaxYPerFiber ∧
+  zEvs.length ≤ vkCad3dMaxZRoots ∧
+  (2 * xEvs.length + 1) * (2 * yEvs.length + 1) ≤ vkCad3dMaxBase ∧
+  (2 * xEvs.length + 1) * (2 * yEvs.length + 1) * (2 * zEvs.length + 1) ≤ atotalMaxCells ∧
+  2 * ((xEvs.length + 1) * (yEvs.length + 1) * zEvs.length) ≤ atotalMaxAdjs ∧
+  ((xEvs.length + 1) * (yEvs.length + 1) * zEvs.length) ≤ atotalMaxSheets ∧
+  (∀ p : Pt3,
+    (p.1 < CReal.ofRat (xEvs.getD 0 0 : Rat) ∨
+     CReal.ofRat (xEvs.getD (xEvs.length - 1) 0 : Rat) < p.1 ∨
+     p.2.1 < CReal.ofRat (yEvs.getD 0 0 : Rat) ∨
+     CReal.ofRat (yEvs.getD (yEvs.length - 1) 0 : Rat) < p.2.1 ∨
+     p.2.2 < CReal.ofRat ((zEvs.getD 0 default).zVal : Rat) ∨
+     CReal.ofRat ((zEvs.getD (zEvs.length - 1) default).zVal : Rat) < p.2.2) →
+    ¬ vkabSolidSet3 solA p ∧ ¬ vkabSolidSet3 solB p) ∧
+  (allSurfs.length ≤ 2 * vkCad3dMaxSurfsProj)
+
 end
 
 end LeanQbe.T.Examples.BRep.Ref

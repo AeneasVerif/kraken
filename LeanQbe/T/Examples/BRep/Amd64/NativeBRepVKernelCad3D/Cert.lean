@@ -10,14 +10,15 @@ public import LeanQbe.T.Examples.BRep.Build.VKernelCad3D.Flat
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCad3D.SBatch00
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCad3D.SBatch01
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCad3D.SBatch02
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCad3D.SBatch03
 import LeanQbe.T.FlatLemmas
 
 /-!
 # Whole-Module SysV x86-64 `LinkedCert` (`NativeBRepVKernelCad3D.Cert`)
 
 Assembles `brepVkCad3dX64Cert : LinkedCert x64Target ... brepVKernelCad3DMod [] [] 0 4096`
-over all `29` functions from `23` slices (`3` `SBatch*` batches) via
-`LinkedCert.ofSegs`, and exposes `6` chunk-aligned slices (`ds0..ds5`).
+over all `37` functions from `29` slices (`4` `SBatch*` batches) via
+`LinkedCert.ofSegs`, and exposes `8` chunk-aligned slices (`ds0..ds7`).
 -/
 
 set_option autoImplicit false
@@ -44,11 +45,17 @@ open LeanQbe.T.Examples.BRep.Build.VKernelCad3D
   [cert16, cert17, cert18, cert19, cert20]
 
 @[expose] public noncomputable def g5 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert21, cert22]
+  [cert21, cert22, cert23]
+
+@[expose] public noncomputable def g6 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
+  [cert24, cert25]
+
+@[expose] public noncomputable def g7 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
+  [cert26, cert27, cert28]
 
 @[expose] public noncomputable def brepVkCad3dX64Segs :
     List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  g0 ++ g1 ++ g2 ++ g3 ++ g4 ++ g5
+  g0 ++ g1 ++ g2 ++ g3 ++ g4 ++ g5 ++ g6 ++ g7
 
 public theorem brepVkCad3dX64_fns_eq :
     brepVKernelCad3DMod.fns = SegChunks.allFns brepVkCad3dX64Segs := by
@@ -59,7 +66,7 @@ public theorem brepVkCad3dX64_link :
     checkLinkList x64Layout [] (SegChunks.allChunks brepVkCad3dX64Segs) = true := by
   t_kernel_rfl
 
-/-- Full `29`-fn SysV x86-64 `LinkedCert` for `brepVKernelCad3DMod`. -/
+/-- Full `37`-fn SysV x86-64 `LinkedCert` for `brepVKernelCad3DMod`. -/
 @[expose] public noncomputable def brepVkCad3dX64Cert :
     LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
       brepVKernelCad3DMod [] [] 0 4096 :=
@@ -71,14 +78,16 @@ public theorem brepVkCad3dX64_link :
 @[expose] public noncomputable def ds3 : _root_.Program := chunksCode (SegChunks.allChunks g3)
 @[expose] public noncomputable def ds4 : _root_.Program := chunksCode (SegChunks.allChunks g4)
 @[expose] public noncomputable def ds5 : _root_.Program := chunksCode (SegChunks.allChunks g5)
+@[expose] public noncomputable def ds6 : _root_.Program := chunksCode (SegChunks.allChunks g6)
+@[expose] public noncomputable def ds7 : _root_.Program := chunksCode (SegChunks.allChunks g7)
 
 public theorem brepVkCad3dCode_eq_flatten :
-    brepVkCad3dX64Cert.code = [ds0, ds1, ds2, ds3, ds4, ds5].flatten := by
+    brepVkCad3dX64Cert.code = [ds0, ds1, ds2, ds3, ds4, ds5, ds6, ds7].flatten := by
   change chunksCode (SegChunks.allChunks brepVkCad3dX64Segs) = ds0 ++ (ds1 ++ (ds2 ++ (ds3 ++ (
-    ds4 ++ (ds5 ++ [])))))
+    ds4 ++ (ds5 ++ (ds6 ++ (ds7 ++ [])))))))
   dsimp only [brepVkCad3dX64Segs]
   simp only
-    [SegChunks.allChunks_append, SegChunks.chunksCode_append, ds0, ds1, ds2, ds3, ds4, ds5,
-      List.append_nil, List.append_assoc]
+    [SegChunks.allChunks_append, SegChunks.chunksCode_append, ds0, ds1, ds2, ds3, ds4, ds5, ds6,
+      ds7, List.append_nil, List.append_assoc]
 
 end LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCad3D

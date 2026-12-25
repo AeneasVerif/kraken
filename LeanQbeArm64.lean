@@ -408,6 +408,8 @@ public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCad3D.Meta
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCad3D.SBatch00
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCad3D.SBatch01
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCad3D.SBatch02
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCad3D.SBatch03
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCad3DAutonomousSoundness
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCurvedBool
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCurvedBool.Bounds
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCurvedBool.Cert

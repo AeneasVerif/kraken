@@ -1828,6 +1828,616 @@ u64 brep_vkcad3d_check_2d_loop_simple(const BrepVkcad3dLoop2D *loops, u64 n_loop
   }
   return BREP_OK;
 }
+
+/* ============================================================================
+ * Group 5: Self-Contained Autonomous Verified 3D Collins CAD (`VKernelCad3D` v2)
+ * ============================================================================ */
+
+/* 23. [EXPORT] Exact floor integer square root: s^2 <= n < (s + 1)^2 for all u64 n. */
+u64 brep_vkcad3d_isqrt64(u64 n) {
+  u64 res = 0ULL;
+  u64 bit = 4611686018427387904ULL;
+  u64 rem = n;
+  while (bit > 0ULL) {
+    u64 cand = res + bit;
+    if (rem >= cand) {
+      rem = rem - cand;
+      res = (res >> 1ULL) + bit;
+    } else {
+      res = res >> 1ULL;
+    }
+    bit = bit >> 2ULL;
+  }
+  return res;
+}
+
+/* 24. Exact floor division floor(num / den) for den > 0, |num| < 2^62 (0 sdiv traps). */
+i64 brep_vkcad3d_floor_div(i64 num, u64 den) {
+  if (den == 0ULL) return 0LL;
+  if (num >= 0LL) return (i64)((u64)num / den);
+  u64 mag = (u64)(0LL - num);
+  u64 q = mag / den;
+  u64 r = mag - q * den;
+  if (r != 0ULL) q = q + 1ULL;
+  return 0LL - (i64)q;
+}
+
+/* 25. Exact in-place insertion sort & deduplication of i64[0..n) -> unique count w. */
+u64 brep_vkcad3d_sort_dedup_i64(i64 *arr, u64 n) {
+  if (n <= 1ULL) return n;
+  u64 i = 1ULL;
+  while (i < n) {
+    u64 j = i;
+    while (j > 0ULL) {
+      if (arr[j - 1ULL] > arr[j]) {
+        i64 tmp = arr[j - 1ULL];
+        arr[j - 1ULL] = arr[j];
+        arr[j] = tmp;
+        j = j - 1ULL;
+      } else {
+        j = 0ULL;
+      }
+    }
+    i = i + 1ULL;
+  }
+  u64 w = 1ULL;
+  i = 1ULL;
+  while (i < n) {
+    if (arr[w - 1ULL] != arr[i]) {
+      arr[w] = arr[i];
+      w = w + 1ULL;
+    }
+    i = i + 1ULL;
+  }
+  return w;
+}
+
+/* 26. Collect autonomous critical y-events of one solid at q=2 sx_q into y_out[cur_n..y_cap).
+ * Fail-closed (returns 0xFFFFFFFFFFFFFFFEULL) on tori or tilted cones (uz != 0 || vz != 0).
+ * Returns new count on success, or 0xFFFFFFFFFFFFFFFFULL on capacity overflow. */
+u64 brep_vkcad3d_collect_fiber_y(const BrepVkabSolidDesc *sol, i64 sx_q,
+                                 i64 *y_out, u64 y_cap, u64 cur_n) {
+  u64 ns = sol->n_surfs;
+  u64 nn = sol->n_nodes;
+  const BrepVkabSurf *surfs = sol->surfs;
+  const BrepVkabCsgNode *nodes = sol->nodes;
+  u64 u = 0ULL;
+  while (u < ns) {
+    u64 uk = (u64)surfs[u].kind;
+    if (uk >= (u64)BREP_VKAB_SURF_TORUS ||
+        (uk == (u64)BREP_VKAB_SURF_CONE &&
+         (surfs[u].uz != 0LL || surfs[u].vz != 0LL))) {
+      return 18446744073709551614ULL;
+    }
+    u = u + 1ULL;
+  }
+  u64 cnt = cur_n;
+  u64 i = 0ULL;
+  while (i < ns) {
+    const BrepVkabSurf *s = &surfs[i];
+    u64 kind = (u64)s->kind;
+    i64 dx = sx_q - 2LL * s->cx;
+    if (kind == (u64)BREP_VKAB_SURF_PLANE) {
+      if (s->wz == 0LL && s->wy != 0LL) {
+        i64 rn = 2LL * s->wy * s->cy - s->wx * dx;
+        i64 rd = 2LL * s->wy;
+        i64 num = rn; u64 den = (u64)rd;
+        if (rd < 0LL) { num = 0LL - rn; den = (u64)(0LL - rd); }
+        i64 yv = brep_vkcad3d_floor_div(num, den);
+        if (((u64)yv + BREP_VKCAD3D_Z_ROOT_BOUND) <= BREP_VKCAD3D_Z_ROOT_SPAN) {
+          if (cnt >= y_cap) return 18446744073709551615ULL;
+          y_out[cnt] = yv; cnt = cnt + 1ULL;
+        }
+      }
+    } else if (kind == (u64)BREP_VKAB_SURF_SPHERE) {
+      i64 d4 = 4LL * s->r1 * s->r1 - dx * dx;
+      if (d4 == 0LL) {
+        if (((u64)s->cy + BREP_VKCAD3D_Z_ROOT_BOUND) <= BREP_VKCAD3D_Z_ROOT_SPAN) {
+          if (cnt >= y_cap) return 18446744073709551615ULL;
+          y_out[cnt] = s->cy; cnt = cnt + 1ULL;
+        }
+      } else if (d4 > 0LL) {
+        u64 rt = brep_vkcad3d_isqrt64((u64)d4);
+        u64 h = rt >> 1ULL;
+        if (rt * rt != (u64)d4 || (rt & 1ULL) != 0ULL) h = (rt + 2ULL) >> 1ULL;
+        i64 y0 = s->cy - (i64)h;
+        i64 y1 = s->cy + (i64)h;
+        if (((u64)y0 + BREP_VKCAD3D_Z_ROOT_BOUND) <= BREP_VKCAD3D_Z_ROOT_SPAN) {
+          if (cnt >= y_cap) return 18446744073709551615ULL;
+          y_out[cnt] = y0; cnt = cnt + 1ULL;
+        }
+        if (((u64)y1 + BREP_VKCAD3D_Z_ROOT_BOUND) <= BREP_VKCAD3D_Z_ROOT_SPAN) {
+          if (cnt >= y_cap) return 18446744073709551615ULL;
+          y_out[cnt] = y1; cnt = cnt + 1ULL;
+        }
+      }
+    } else if (kind == (u64)BREP_VKAB_SURF_CYLINDER) {
+      i64 az = s->uz * s->uz + s->vz * s->vz;
+      if (az == 0LL) {
+        i64 d4 = 4LL * s->r1 * s->r1 - dx * dx;
+        if (d4 == 0LL) {
+          if (((u64)s->cy + BREP_VKCAD3D_Z_ROOT_BOUND) <= BREP_VKCAD3D_Z_ROOT_SPAN) {
+            if (cnt >= y_cap) return 18446744073709551615ULL;
+            y_out[cnt] = s->cy; cnt = cnt + 1ULL;
+          }
+        } else if (d4 > 0LL) {
+          u64 rt = brep_vkcad3d_isqrt64((u64)d4);
+          u64 h = rt >> 1ULL;
+          if (rt * rt != (u64)d4 || (rt & 1ULL) != 0ULL) h = (rt + 2ULL) >> 1ULL;
+          i64 y0 = s->cy - (i64)h;
+          i64 y1 = s->cy + (i64)h;
+          if (((u64)y0 + BREP_VKCAD3D_Z_ROOT_BOUND) <= BREP_VKCAD3D_Z_ROOT_SPAN) {
+            if (cnt >= y_cap) return 18446744073709551615ULL;
+            y_out[cnt] = y0; cnt = cnt + 1ULL;
+          }
+          if (((u64)y1 + BREP_VKCAD3D_Z_ROOT_BOUND) <= BREP_VKCAD3D_Z_ROOT_SPAN) {
+            if (cnt >= y_cap) return 18446744073709551615ULL;
+            y_out[cnt] = y1; cnt = cnt + 1ULL;
+          }
+        }
+      } else if (s->wx != 0LL) {
+        i64 dval = 4LL * az * s->r1 * s->r1;
+        u64 rt = brep_vkcad3d_isqrt64((u64)dval);
+        i64 radj = (i64)rt;
+        if (rt * rt != (u64)dval) radj = radj + 1LL;
+        i64 rd = 2LL * s->wx;
+        u64 den = (u64)rd;
+        if (rd < 0LL) den = (u64)(0LL - rd);
+        i64 n1 = 2LL * s->wx * s->cy + s->wy * dx - radj;
+        i64 n2 = 2LL * s->wx * s->cy + s->wy * dx + radj;
+        if (rd < 0LL) { n1 = 0LL - n1; n2 = 0LL - n2; }
+        i64 y0 = brep_vkcad3d_floor_div(n1, den);
+        i64 y1 = brep_vkcad3d_floor_div(n2, den);
+        if (((u64)y0 + BREP_VKCAD3D_Z_ROOT_BOUND) <= BREP_VKCAD3D_Z_ROOT_SPAN) {
+          if (cnt >= y_cap) return 18446744073709551615ULL;
+          y_out[cnt] = y0; cnt = cnt + 1ULL;
+        }
+        if (((u64)y1 + BREP_VKCAD3D_Z_ROOT_BOUND) <= BREP_VKCAD3D_Z_ROOT_SPAN) {
+          if (cnt >= y_cap) return 18446744073709551615ULL;
+          y_out[cnt] = y1; cnt = cnt + 1ULL;
+        }
+      }
+    } else if (kind == (u64)BREP_VKAB_SURF_CONE) {
+      if (((u64)s->cy + BREP_VKCAD3D_Z_ROOT_BOUND) <= BREP_VKCAD3D_Z_ROOT_SPAN) {
+        if (cnt >= y_cap) return 18446744073709551615ULL;
+        y_out[cnt] = s->cy; cnt = cnt + 1ULL;
+      }
+    }
+    i = i + 1ULL;
+  }
+  u64 k = 0ULL;
+  while (k < nn) {
+    if (nodes[k].op == BREP_VKAB_CSG_LEAF && nodes[k].has_slab == 1ULL &&
+        nodes[k].left_idx < ns) {
+      const BrepVkabSurf *s = &surfs[nodes[k].left_idx];
+      if (s->wz == 0LL && s->wy != 0LL) {
+        i64 dx = sx_q - 2LL * s->cx;
+        i64 rd = 2LL * s->wy;
+        u64 den = (u64)rd;
+        if (rd < 0LL) den = (u64)(0LL - rd);
+        i64 n0 = 2LL * s->wy * s->cy + 2LL * nodes[k].z_lo - s->wx * dx;
+        i64 n1 = 2LL * s->wy * s->cy + 2LL * nodes[k].z_hi - s->wx * dx;
+        if (rd < 0LL) { n0 = 0LL - n0; n1 = 0LL - n1; }
+        i64 y0 = brep_vkcad3d_floor_div(n0, den);
+        i64 y1 = brep_vkcad3d_floor_div(n1, den);
+        if (((u64)y0 + BREP_VKCAD3D_Z_ROOT_BOUND) <= BREP_VKCAD3D_Z_ROOT_SPAN) {
+          if (cnt >= y_cap) return 18446744073709551615ULL;
+          y_out[cnt] = y0; cnt = cnt + 1ULL;
+        }
+        if (((u64)y1 + BREP_VKCAD3D_Z_ROOT_BOUND) <= BREP_VKCAD3D_Z_ROOT_SPAN) {
+          if (cnt >= y_cap) return 18446744073709551615ULL;
+          y_out[cnt] = y1; cnt = cnt + 1ULL;
+        }
+      }
+    }
+    k = k + 1ULL;
+  }
+  return cnt;
+}
+
+/* 27. [EXPORT] Autonomously compute 1D x-grid & 2D y-fiber table from (sol_a, sol_b, ev_buf). */
+u64 brep_vkcad3d_build_autonomous_fibers(const BrepVkabSolidDesc *sol_a,
+                                         const BrepVkabSolidDesc *sol_b,
+                                         const BrepVkcad3dEventBuf *ev_buf,
+                                         BrepVkcad3dAutoCtx *actx,
+                                         u64 *out_n_fibers) {
+  if ((u64)sol_a == 0ULL || (u64)sol_b == 0ULL || (u64)ev_buf == 0ULL ||
+      (u64)actx == 0ULL || (u64)out_n_fibers == 0ULL) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if ((u64)sol_a->surfs == 0ULL || (u64)sol_a->nodes == 0ULL ||
+      (u64)sol_b->surfs == 0ULL || (u64)sol_b->nodes == 0ULL ||
+      (u64)ev_buf->events == 0ULL || (u64)actx->fibers_buf == 0ULL ||
+      (u64)actx->y_pool == 0ULL || (u64)actx->x_ints_buf == 0ULL) {
+    return BREP_ERR_DEGENERATE;
+  }
+  u64 nev = ev_buf->count;
+  if (nev == 0ULL || nev > BREP_VKCAD3D_MAX_EVENTS ||
+      sol_a->n_surfs == 0ULL || sol_a->n_surfs > BREP_VKCAD3D_MAX_SURFS_PROJ ||
+      sol_b->n_surfs == 0ULL || sol_b->n_surfs > BREP_VKCAD3D_MAX_SURFS_PROJ ||
+      sol_a->n_nodes == 0ULL || sol_a->n_nodes > BREP_VKAB_MAX_NODES ||
+      sol_b->n_nodes == 0ULL || sol_b->n_nodes > BREP_VKAB_MAX_NODES ||
+      actx->fibers_cap > BREP_VKCAD3D_MAX_FIBERS ||
+      actx->x_ints_cap > 2ULL * BREP_VKCAD3D_MAX_EVENTS) {
+    return BREP_ERR_DEGENERATE;
+  }
+  const BrepVkcad3dRatEvent *evs = ev_buf->events;
+  i64 *xints = actx->x_ints_buf;
+  u64 xcap = actx->x_ints_cap;
+  u64 nx = 0ULL;
+  u64 e = 0ULL;
+  while (e < nev) {
+    i64 num = evs[e].num;
+    u64 den = evs[e].den;
+    if (den == 0ULL || den > BREP_VKCAD3D_MAX_DEN ||
+        ((u64)num + BREP_VKCAD3D_MAX_NUM) > 2ULL * BREP_VKCAD3D_MAX_NUM) {
+      return BREP_ERR_DEGENERATE;
+    }
+    if (den == 1ULL) {
+      if (((u64)num + BREP_VKCAD3D_Z_ROOT_BOUND) <= BREP_VKCAD3D_Z_ROOT_SPAN) {
+        if (nx >= xcap) return BREP_ERR_CAPACITY;
+        xints[nx] = num; nx = nx + 1ULL;
+      }
+    } else {
+      i64 q = brep_vkcad3d_floor_div(num, den);
+      i64 rem = num - q * (i64)den;
+      if (((u64)q + BREP_VKCAD3D_Z_ROOT_BOUND) <= BREP_VKCAD3D_Z_ROOT_SPAN) {
+        if (nx >= xcap) return BREP_ERR_CAPACITY;
+        xints[nx] = q; nx = nx + 1ULL;
+      }
+      if (rem != 0LL) {
+        i64 q1 = q + 1LL;
+        if (((u64)q1 + BREP_VKCAD3D_Z_ROOT_BOUND) <= BREP_VKCAD3D_Z_ROOT_SPAN) {
+          if (nx >= xcap) return BREP_ERR_CAPACITY;
+          xints[nx] = q1; nx = nx + 1ULL;
+        }
+      }
+    }
+    e = e + 1ULL;
+  }
+  if (nx == 0ULL) return BREP_ERR_DEGENERATE;
+  u64 m = brep_vkcad3d_sort_dedup_i64(xints, nx);
+  actx->n_x_ints_out = m;
+  u64 nf = 2ULL * m + 1ULL;
+  if (nf > BREP_VKCAD3D_MAX_FIBERS || nf > actx->fibers_cap) return BREP_ERR_CAPACITY;
+  BrepVkcad3dFiber2DIn *fbuf = actx->fibers_buf;
+  i64 *yp = actx->y_pool;
+  u64 ycap = actx->y_pool_cap;
+  u64 yused = 0ULL;
+  u64 f = 0ULL;
+  while (f < nf) {
+    u64 dx = 1ULL - (f & 1ULL);
+    i64 sx = 0LL;
+    if (f == 0ULL) {
+      sx = 2LL * xints[0ULL] - 2LL;
+    } else if (f + 1ULL == nf) {
+      sx = 2LL * xints[m - 1ULL] + 2LL;
+    } else if ((f & 1ULL) == 1ULL) {
+      sx = 2LL * xints[f >> 1ULL];
+    } else {
+      u64 idx = (f >> 1ULL) - 1ULL;
+      sx = xints[idx] + xints[idx + 1ULL];
+    }
+    u64 ny = 0ULL;
+    if (dx == 1ULL) {
+      u64 c1 = brep_vkcad3d_collect_fiber_y(sol_a, sx, yp, ycap, yused);
+      if (c1 == 18446744073709551614ULL) return BREP_ERR_DEGENERATE;
+      if (c1 == 18446744073709551615ULL) return BREP_ERR_CAPACITY;
+      u64 c2 = brep_vkcad3d_collect_fiber_y(sol_b, sx, yp, ycap, c1);
+      if (c2 == 18446744073709551614ULL) return BREP_ERR_DEGENERATE;
+      if (c2 == 18446744073709551615ULL) return BREP_ERR_CAPACITY;
+      u64 raw_ny = c2 - yused;
+      ny = brep_vkcad3d_sort_dedup_i64(&yp[yused], raw_ny);
+      if (ny > BREP_VKCAD3D_MAX_Y_PER_FIBER) return BREP_ERR_CAPACITY;
+    }
+    fbuf[f].sx_q = sx;
+    fbuf[f].dim_x = dx;
+    fbuf[f].y_vals = &yp[yused];
+    fbuf[f].n_y = ny;
+    yused = yused + ny;
+    f = f + 1ULL;
+  }
+  actx->y_pool_used = yused;
+  *out_n_fibers = nf;
+  return BREP_OK;
+}
+
+/* 28. Collect autonomous exact/isolated z-roots of one solid at q=2 (sx_q, sy_q) into
+ * z_out[cur_n..z_cap). Fail-closed (0xFFFFFFFFFFFFFFFEULL) on tori or tilted cones.
+ * Returns new count on success, or 0xFFFFFFFFFFFFFFFFULL on capacity overflow. */
+u64 brep_vkcad3d_collect_cell_z(const BrepVkabSolidDesc *sol, i64 sx_q, i64 sy_q,
+                                BrepVkcad3dZRoot *z_out, u64 z_cap, u64 cur_n) {
+  u64 ns = sol->n_surfs;
+  u64 nn = sol->n_nodes;
+  const BrepVkabSurf *surfs = sol->surfs;
+  const BrepVkabCsgNode *nodes = sol->nodes;
+  u64 u = 0ULL;
+  while (u < ns) {
+    u64 uk = (u64)surfs[u].kind;
+    if (uk >= (u64)BREP_VKAB_SURF_TORUS ||
+        (uk == (u64)BREP_VKAB_SURF_CONE &&
+         (surfs[u].uz != 0LL || surfs[u].vz != 0LL))) {
+      return 18446744073709551614ULL;
+    }
+    u = u + 1ULL;
+  }
+  u64 cnt = cur_n;
+  u64 i = 0ULL;
+  while (i < ns) {
+    const BrepVkabSurf *s = &surfs[i];
+    u64 kind = (u64)s->kind;
+    u64 sid = (u64)s->surf_id;
+    i64 dx = sx_q - 2LL * s->cx;
+    i64 dy = sy_q - 2LL * s->cy;
+    i64 lx0 = dx * s->ux + dy * s->uy;
+    i64 ly0 = dx * s->vx + dy * s->vy;
+    i64 lz0 = dx * s->wx + dy * s->wy;
+    if (kind == (u64)BREP_VKAB_SURF_PLANE) {
+      if (s->wz != 0LL) {
+        i64 rn = 2LL * s->cz * s->wz - lz0;
+        i64 rd = 2LL * s->wz;
+        i64 num = rn; u64 den = (u64)rd;
+        if (rd < 0LL) { num = 0LL - rn; den = (u64)(0LL - rd); }
+        i64 zv = brep_vkcad3d_floor_div(num, den);
+        if (((u64)zv + BREP_VKCAD3D_Z_ROOT_BOUND) <= BREP_VKCAD3D_Z_ROOT_SPAN) {
+          if (cnt >= z_cap) return 18446744073709551615ULL;
+          z_out[cnt].z_val = zv; z_out[cnt].surf_id = sid; cnt = cnt + 1ULL;
+        }
+      }
+    } else if (kind == (u64)BREP_VKAB_SURF_SPHERE) {
+      i64 d = 4LL * s->r1 * s->r1 - dx * dx - dy * dy;
+      if (d == 0LL) {
+        if (((u64)s->cz + BREP_VKCAD3D_Z_ROOT_BOUND) <= BREP_VKCAD3D_Z_ROOT_SPAN) {
+          if (cnt >= z_cap) return 18446744073709551615ULL;
+          z_out[cnt].z_val = s->cz; z_out[cnt].surf_id = sid; cnt = cnt + 1ULL;
+        }
+      } else if (d > 0LL) {
+        u64 rt = brep_vkcad3d_isqrt64((u64)d);
+        u64 h = rt >> 1ULL;
+        if (rt * rt != (u64)d || (rt & 1ULL) != 0ULL) h = (rt + 2ULL) >> 1ULL;
+        i64 z0 = s->cz - (i64)h;
+        i64 z1 = s->cz + (i64)h;
+        if (((u64)z0 + BREP_VKCAD3D_Z_ROOT_BOUND) <= BREP_VKCAD3D_Z_ROOT_SPAN) {
+          if (cnt >= z_cap) return 18446744073709551615ULL;
+          z_out[cnt].z_val = z0; z_out[cnt].surf_id = sid; cnt = cnt + 1ULL;
+        }
+        if (((u64)z1 + BREP_VKCAD3D_Z_ROOT_BOUND) <= BREP_VKCAD3D_Z_ROOT_SPAN) {
+          if (cnt >= z_cap) return 18446744073709551615ULL;
+          z_out[cnt].z_val = z1; z_out[cnt].surf_id = sid; cnt = cnt + 1ULL;
+        }
+      }
+    } else if (kind == (u64)BREP_VKAB_SURF_CYLINDER) {
+      i64 a = s->uz * s->uz + s->vz * s->vz;
+      if (a > 0LL) {
+        i64 bhalf = lx0 * s->uz + ly0 * s->vz;
+        i64 cross = s->wx * dy - s->wy * dx;
+        i64 dcyl = 4LL * a * s->r1 * s->r1 - cross * cross;
+        u64 den = (u64)(2LL * a);
+        if (dcyl == 0LL) {
+          i64 zv = brep_vkcad3d_floor_div(2LL * a * s->cz - bhalf, den);
+          if (((u64)zv + BREP_VKCAD3D_Z_ROOT_BOUND) <= BREP_VKCAD3D_Z_ROOT_SPAN) {
+            if (cnt >= z_cap) return 18446744073709551615ULL;
+            z_out[cnt].z_val = zv; z_out[cnt].surf_id = sid; cnt = cnt + 1ULL;
+          }
+        } else if (dcyl > 0LL) {
+          u64 rt = brep_vkcad3d_isqrt64((u64)dcyl);
+          i64 radj = (i64)rt;
+          if (rt * rt != (u64)dcyl) radj = radj + 1LL;
+          i64 scrt = (i64)s->frame_scale * radj;
+          i64 zlo = brep_vkcad3d_floor_div(2LL * a * s->cz - bhalf - scrt, den);
+          i64 nhi = 2LL * a * s->cz - bhalf + scrt;
+          i64 qhi = brep_vkcad3d_floor_div(nhi, den);
+          i64 zhi = qhi;
+          if (qhi * (i64)den != nhi) zhi = qhi + 1LL;
+          if (((u64)zlo + BREP_VKCAD3D_Z_ROOT_BOUND) <= BREP_VKCAD3D_Z_ROOT_SPAN) {
+            if (cnt >= z_cap) return 18446744073709551615ULL;
+            z_out[cnt].z_val = zlo; z_out[cnt].surf_id = sid; cnt = cnt + 1ULL;
+          }
+          if (((u64)zhi + BREP_VKCAD3D_Z_ROOT_BOUND) <= BREP_VKCAD3D_Z_ROOT_SPAN) {
+            if (cnt >= z_cap) return 18446744073709551615ULL;
+            z_out[cnt].z_val = zhi; z_out[cnt].surf_id = sid; cnt = cnt + 1ULL;
+          }
+        }
+      }
+    } else if (kind == (u64)BREP_VKAB_SURF_CONE) {
+      if (s->uz == 0LL && s->vz == 0LL && s->wz != 0LL && s->r1 > 0LL) {
+        i64 dcone = s->r2 * s->r2 * (dx * dx + dy * dy);
+        if (dcone == 0LL) {
+          if (((u64)s->cz + BREP_VKCAD3D_Z_ROOT_BOUND) <= BREP_VKCAD3D_Z_ROOT_SPAN) {
+            if (cnt >= z_cap) return 18446744073709551615ULL;
+            z_out[cnt].z_val = s->cz; z_out[cnt].surf_id = sid; cnt = cnt + 1ULL;
+          }
+        } else {
+          u64 rt = brep_vkcad3d_isqrt64((u64)dcone);
+          u64 radj = rt;
+          if (rt * rt != (u64)dcone) radj = radj + 1ULL;
+          u64 den = (u64)(2LL * s->r1);
+          u64 q = (radj + den - 1ULL) / den;
+          i64 z0 = s->cz - (i64)q;
+          i64 z1 = s->cz + (i64)q;
+          if (((u64)z0 + BREP_VKCAD3D_Z_ROOT_BOUND) <= BREP_VKCAD3D_Z_ROOT_SPAN) {
+            if (cnt >= z_cap) return 18446744073709551615ULL;
+            z_out[cnt].z_val = z0; z_out[cnt].surf_id = sid; cnt = cnt + 1ULL;
+          }
+          if (((u64)z1 + BREP_VKCAD3D_Z_ROOT_BOUND) <= BREP_VKCAD3D_Z_ROOT_SPAN) {
+            if (cnt >= z_cap) return 18446744073709551615ULL;
+            z_out[cnt].z_val = z1; z_out[cnt].surf_id = sid; cnt = cnt + 1ULL;
+          }
+        }
+      }
+    }
+    i = i + 1ULL;
+  }
+  u64 k = 0ULL;
+  while (k < nn) {
+    if (nodes[k].op == BREP_VKAB_CSG_LEAF && nodes[k].has_slab == 1ULL &&
+        nodes[k].left_idx < ns) {
+      const BrepVkabSurf *s = &surfs[nodes[k].left_idx];
+      if (s->wz != 0LL) {
+        u64 sid = (u64)s->surf_id;
+        i64 dx = sx_q - 2LL * s->cx;
+        i64 dy = sy_q - 2LL * s->cy;
+        i64 lz0 = dx * s->wx + dy * s->wy;
+        i64 rd = 2LL * s->wz;
+        u64 den = (u64)rd;
+        if (rd < 0LL) den = (u64)(0LL - rd);
+        i64 n0 = 2LL * s->cz * s->wz + 2LL * nodes[k].z_lo - lz0;
+        i64 n1 = 2LL * s->cz * s->wz + 2LL * nodes[k].z_hi - lz0;
+        if (rd < 0LL) { n0 = 0LL - n0; n1 = 0LL - n1; }
+        i64 z0 = brep_vkcad3d_floor_div(n0, den);
+        i64 z1 = brep_vkcad3d_floor_div(n1, den);
+        if (((u64)z0 + BREP_VKCAD3D_Z_ROOT_BOUND) <= BREP_VKCAD3D_Z_ROOT_SPAN) {
+          if (cnt >= z_cap) return 18446744073709551615ULL;
+          z_out[cnt].z_val = z0; z_out[cnt].surf_id = sid; cnt = cnt + 1ULL;
+        }
+        if (((u64)z1 + BREP_VKCAD3D_Z_ROOT_BOUND) <= BREP_VKCAD3D_Z_ROOT_SPAN) {
+          if (cnt >= z_cap) return 18446744073709551615ULL;
+          z_out[cnt].z_val = z1; z_out[cnt].surf_id = sid; cnt = cnt + 1ULL;
+        }
+      }
+    }
+    k = k + 1ULL;
+  }
+  return cnt;
+}
+
+/* 29. [EXPORT] Autonomously solve, sort, & dedup z-roots for one 2D base cell sample. */
+u64 brep_vkcad3d_solve_z_stack_autonomous(const BrepVkabSolidDesc *sol_a,
+                                          const BrepVkabSolidDesc *sol_b,
+                                          const BrepVkcad3dBaseSample2D *samp,
+                                          BrepVkcad3dZRoot *z_out, u64 z_cap,
+                                          u64 *out_n_roots) {
+  if ((u64)sol_a == 0ULL || (u64)sol_b == 0ULL || (u64)samp == 0ULL ||
+      (u64)out_n_roots == 0ULL) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if ((u64)sol_a->surfs == 0ULL || (u64)sol_a->nodes == 0ULL ||
+      (u64)sol_b->surfs == 0ULL || (u64)sol_b->nodes == 0ULL) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (z_cap > 0ULL && (u64)z_out == 0ULL) return BREP_ERR_DEGENERATE;
+  if (sol_a->n_surfs == 0ULL || sol_a->n_surfs > BREP_VKCAD3D_MAX_SURFS_PROJ ||
+      sol_b->n_surfs == 0ULL || sol_b->n_surfs > BREP_VKCAD3D_MAX_SURFS_PROJ ||
+      sol_a->n_nodes == 0ULL || sol_a->n_nodes > BREP_VKAB_MAX_NODES ||
+      sol_b->n_nodes == 0ULL || sol_b->n_nodes > BREP_VKAB_MAX_NODES) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (samp->q != 2ULL || ((u64)samp->sx_q + 32768ULL) > 65536ULL ||
+      ((u64)samp->sy_q + 32768ULL) > 65536ULL) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (samp->dim2 < 2ULL) {
+    *out_n_roots = 0ULL;
+    return BREP_OK;
+  }
+  u64 c1 = brep_vkcad3d_collect_cell_z(sol_a, samp->sx_q, samp->sy_q, z_out, z_cap, 0ULL);
+  if (c1 == 18446744073709551614ULL) return BREP_ERR_DEGENERATE;
+  if (c1 == 18446744073709551615ULL) return BREP_ERR_CAPACITY;
+  u64 tot = brep_vkcad3d_collect_cell_z(sol_b, samp->sx_q, samp->sy_q, z_out, z_cap, c1);
+  if (tot == 18446744073709551614ULL) return BREP_ERR_DEGENERATE;
+  if (tot == 18446744073709551615ULL) return BREP_ERR_CAPACITY;
+  if (tot == 0ULL) {
+    *out_n_roots = 0ULL;
+    return BREP_OK;
+  }
+  u64 i = 1ULL;
+  while (i < tot) {
+    u64 j = i;
+    while (j > 0ULL) {
+      if (z_out[j - 1ULL].z_val > z_out[j].z_val) {
+        i64 tz = z_out[j - 1ULL].z_val; u64 ts = z_out[j - 1ULL].surf_id;
+        z_out[j - 1ULL].z_val = z_out[j].z_val; z_out[j - 1ULL].surf_id = z_out[j].surf_id;
+        z_out[j].z_val = tz; z_out[j].surf_id = ts;
+        j = j - 1ULL;
+      } else {
+        j = 0ULL;
+      }
+    }
+    i = i + 1ULL;
+  }
+  u64 w = 1ULL;
+  i = 1ULL;
+  while (i < tot) {
+    if (z_out[w - 1ULL].z_val != z_out[i].z_val) {
+      z_out[w].z_val = z_out[i].z_val;
+      z_out[w].surf_id = z_out[i].surf_id;
+      w = w + 1ULL;
+    }
+    i = i + 1ULL;
+  }
+  if (w > BREP_VKCAD3D_MAX_ZROOTS) return BREP_ERR_CAPACITY;
+  *out_n_roots = w;
+  return BREP_OK;
+}
+
+/* 30. [EXPORT] Top-level 1-arg Self-Contained Autonomous Verified 3D Collins CAD Pipeline. */
+u64 brep_vkcad3d_build_autonomous(BrepVkcad3dAutoCtx *actx) {
+  if ((u64)actx == 0ULL) return BREP_ERR_DEGENERATE;
+  BrepVkcad3dPipelineCtx *ctx = actx->pipe_ctx;
+  if ((u64)ctx == 0ULL) return BREP_ERR_DEGENERATE;
+  if (ctx->flags != BREP_VKCAD3D_CTX_ACTIVE || ctx->op > 2ULL) return BREP_ERR_CERT_FAIL;
+  if ((u64)ctx->lift_ctx == 0ULL || (u64)ctx->as_out == 0ULL ||
+      (u64)ctx->reg_in == 0ULL || (u64)ctx->reg_out == 0ULL ||
+      (u64)ctx->samples_buf == 0ULL || (u64)ctx->ev_buf == 0ULL ||
+      (u64)actx->fibers_buf == 0ULL || (u64)actx->y_pool == 0ULL ||
+      (u64)actx->z_stacks_buf == 0ULL || (u64)actx->z_pool == 0ULL ||
+      (u64)actx->x_ints_buf == 0ULL) {
+    return BREP_ERR_DEGENERATE;
+  }
+  BrepVkcad3dLiftCtx *lctx = ctx->lift_ctx;
+  if ((u64)lctx->base == 0ULL || (u64)lctx->solid_a == 0ULL || (u64)lctx->solid_b == 0ULL) {
+    return BREP_ERR_DEGENERATE;
+  }
+  u64 rc0 = brep_vkcad3d_collect_x_events(lctx->solid_a, lctx->solid_b,
+                                          ctx->extra_ev, ctx->n_extra_ev, ctx->ev_buf);
+  if (rc0 != BREP_OK) return rc0;
+  u64 rc1 = brep_vkcad3d_sort_dedup_events(ctx->ev_buf);
+  if (rc1 != BREP_OK) return rc1;
+  u64 rc2 = brep_vkcad3d_build_autonomous_fibers(lctx->solid_a, lctx->solid_b,
+                                                 ctx->ev_buf, actx, &ctx->n_fibers);
+  if (rc2 != BREP_OK) return rc2;
+  ctx->fibers = actx->fibers_buf;
+  u64 rc3 = brep_vkcad3d_build_base_2d(actx->fibers_buf, ctx->n_fibers, lctx->base,
+                                       ctx->samples_buf, ctx->base_cap, &ctx->n_base_out);
+  if (rc3 != BREP_OK) return rc3;
+  u64 nb = ctx->n_base_out;
+  if (nb > actx->z_stacks_cap) return BREP_ERR_CAPACITY;
+  lctx->samples = ctx->samples_buf;
+  lctx->n_base = nb;
+  lctx->z_stacks = actx->z_stacks_buf;
+  BrepVkcad3dZStackIn *zs = actx->z_stacks_buf;
+  BrepVkcad3dZRoot *zp = actx->z_pool;
+  u64 zcap = actx->z_pool_cap;
+  u64 zused = 0ULL;
+  u64 cur_cells = 0ULL;
+  u64 b = 0ULL;
+  while (b < nb) {
+    u64 rcz = brep_vkcad3d_solve_z_stack_autonomous(lctx->solid_a, lctx->solid_b,
+                                                    &ctx->samples_buf[b],
+                                                    &zp[zused], zcap - zused, &zs[b].n_roots);
+    if (rcz != BREP_OK) return rcz;
+    zs[b].roots = &zp[zused];
+    zused = zused + zs[b].n_roots;
+    u64 rcl = brep_vkcad3d_lift_one_stack(lctx, b, cur_cells);
+    if (rcl != BREP_OK) return rcl;
+    cur_cells = cur_cells + lctx->last_stack_len;
+    b = b + 1ULL;
+  }
+  actx->z_pool_used = zused;
+  ctx->n_cells_out = cur_cells;
+  u64 rc4 = brep_vkcad3d_build_adjs_and_sheets(lctx->base, nb, lctx->cells3, cur_cells,
+                                               ctx->as_out);
+  if (rc4 != BREP_OK) return rc4;
+  ctx->reg_in->adjs = ctx->as_out->adjs;
+  ctx->reg_in->n_adjs = ctx->as_out->n_adjs;
+  ctx->reg_in->sheets = ctx->as_out->sheets;
+  ctx->reg_in->n_sheets = ctx->as_out->n_sheets;
+  ctx->reg_in->op = ctx->op;
+  u64 rc5 = brep_vkcad3d_regularize_and_extract(lctx->base, nb, lctx->cells3, cur_cells,
+                                                ctx->reg_in, ctx->reg_out);
+  if (rc5 != BREP_OK) return rc5;
+  return brep_vkcad3d_verify_pinch_and_stars(lctx->cells3, cur_cells, ctx->reg_in, ctx->reg_out);
+}
 "
 
 def brepVKernelCad3DMod : Module :=

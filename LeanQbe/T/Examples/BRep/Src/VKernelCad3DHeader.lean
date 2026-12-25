@@ -437,6 +437,30 @@ typedef struct {
 } BrepVkcad3dLoop2D;
 _Static_assert(sizeof(BrepVkcad3dLoop2D) == 32, \"BrepVkcad3dLoop2D 32B\");
 
+/* ============================================================================
+ * 4. Group 5: Self-Contained Autonomous 3D Collins CAD Context (`112 B`)
+ * ============================================================================ */
+
+/* 112-byte caller-supplied workspace context for brep_vkcad3d_build_autonomous. */
+typedef struct {
+  BrepVkcad3dPipelineCtx *pipe_ctx;     /* offset 0   */
+  BrepVkcad3dFiber2DIn   *fibers_buf;   /* offset 8   */
+  u64                     fibers_cap;   /* offset 16  */
+  i64                    *y_pool;       /* offset 24  */
+  u64                     y_pool_cap;   /* offset 32  */
+  u64                     y_pool_used;  /* offset 40:  OUT */
+  BrepVkcad3dZStackIn    *z_stacks_buf; /* offset 48  */
+  u64                     z_stacks_cap; /* offset 56  */
+  BrepVkcad3dZRoot       *z_pool;       /* offset 64  */
+  u64                     z_pool_cap;   /* offset 72  */
+  u64                     z_pool_used;  /* offset 80:  OUT */
+  i64                    *x_ints_buf;   /* offset 88  */
+  u64                     x_ints_cap;   /* offset 96  */
+  u64                     n_x_ints_out; /* offset 104: OUT */
+} BrepVkcad3dAutoCtx;
+_Static_assert(sizeof(BrepVkcad3dAutoCtx) == 112, \"BrepVkcad3dAutoCtx 112B\");
+_Static_assert(offsetof(BrepVkcad3dAutoCtx, n_x_ints_out) == 104, \"AutoCtx.n_x_ints_out\");
+
 #endif
 "
 

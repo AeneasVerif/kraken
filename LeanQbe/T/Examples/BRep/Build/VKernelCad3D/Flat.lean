@@ -16,8 +16,8 @@ meta import LeanQbe.T.Examples.BRep.Src.VKernelCad3D
 # Materialized `TFlatFn` Slices for `brepVKernelCad3DMod` (`BRepVKernelCad3D`)
 
 Arch-free (`0` Amd64/Arm64 imports, `0` `MainHints`/`Spill`/`Live` imports)
-materialization of all `29` functions of `brepVKernelCad3DMod` into
-`23` balanced slices (`fnSlice0..fnSlice22`) with
+materialization of all `37` functions of `brepVKernelCad3DMod` into
+`29` balanced slices (`fnSlice0..fnSlice28`) with
 per-function kernel `rfl` bridges (`brepVkCad3dFlatMod_fns_eq`, `brepVkCad3dFlatMod_eq`).
 -/
 
@@ -75,14 +75,15 @@ run_cmd do
   let (flatConsts, fnConsts) ← liftCoreM <| InlineMeta.emitMatFnDefs pfx tfs false
   if srcArr.size != fnConsts.length then
     throwError "Flat (BRepVKernelCad3D): srcArr {srcArr.size} != fnConsts {fnConsts.length}"
-  if srcArr.size != 29 then
-    throwError "Flat (BRepVKernelCad3D): expected 29 functions, got {srcArr.size}"
+  if srcArr.size != 37 then
+    throwError "Flat (BRepVKernelCad3D): expected 37 functions, got {srcArr.size}"
   let flatArr := flatConsts.toArray
   let fnArr := fnConsts.toArray
   let slices : Array (Nat × Nat) :=
     #[(0, 3), (3, 4), (4, 5), (5, 6), (6, 7), (7, 9), (9, 10), (10, 11), (11, 12), (12, 13),
       (13, 14), (14, 15), (15, 16), (16, 19), (19, 20), (20, 22), (22, 23), (23, 24), (24, 25),
-      (25, 26), (26, 27), (27, 28), (28, 29)]
+      (25, 26), (26, 27), (27, 28), (28, 29), (29, 32), (32, 33), (33, 34), (34, 35), (35, 36),
+      (36, 37)]
   liftCoreM do
     let nilFlatE := mkApp (Lean.mkConst ``List.nil [.zero]) flatTy
     let nilFnE := mkApp (Lean.mkConst ``List.nil [1]) fnTy

@@ -28,7 +28,7 @@
  *     `check_2d_loop_simple`)
  *
  * Linkage policy:
- *   - `-DBREP_LINK_VERIFIED_VKCAD3D_X64`: strong externs for all 16 symbols
+ *   - `-DBREP_LINK_VERIFIED_VKCAD3D_X64`: strong externs for all 22 symbols
  *     (requires linking `verified_brep_vkernel_cad3d_x64.o` from
  *     `EmitVKernelCad3DAsm.lean`).
  *   - `-DBREP_LINK_VERIFIED_X64` (GCC/Clang): weak externs so linking the `.o`
@@ -38,7 +38,7 @@
  * Caller Preconditions & Buffer/ABI Contracts (Matches `Spec/VKernelCad3D.lean`)
  * ============================================================================
  *
- * General requirements across all 16 exported symbols:
+ * General requirements across all 22 exported symbols:
  *   - LP64 natural alignment (`alignof`) for every non-NULL struct/array pointer.
  *   - Strict non-aliasing: every writable output/scratch buffer MUST be pairwise
  *     disjoint from every read-only input struct/array and from every other
@@ -53,7 +53,7 @@
  *     * rational events `1 <= den <= 2^20`, `|num| <= 2^40`,
  *     * table caps matching `BREP_VKCAD3D_MAX_*`.
  *
- * Per-symbol contracts (16 exported symbols):
+ * Per-symbol contracts (22 exported symbols):
  *   1. `leanqbe_brep_vkcad3d_cmp_mul128(a, b, c, d)`:
  *      Pure arithmetic; no pointers. Returns exact `sign(a*b - c*d) in {-1,0,+1}`
  *      for arbitrary 64-bit signed integers using 128-bit emulation.
@@ -149,6 +149,51 @@
  *      Fail-closed on NULL pointers, `require_pos_area > 1`, invalid loop
  *      partition, degenerate segment, wrong orientation (`require_pos_area == 1`),
  *      pairwise segment intersection, or hole outside outer loop (`6`). Returns `1` iff simple.
+ *  17. `leanqbe_brep_vkcad3d_isqrt64(n)`:
+ *      Pure arithmetic; no pointers. Returns exact floor `s = floor(sqrt(n))`
+ *      satisfying `s^2 <= n < (s + 1)^2` for all `uint64_t n`.
+ *  18. `leanqbe_brep_vkcad3d_floor_div(num, den)`:
+ *      Pure arithmetic; no pointers. Returns exact `floor(num / den)` for
+ *      `den > 0` and `|num| < 2^62` (`0` when `den == 0`; zero `sdiv` traps).
+ *  19. `leanqbe_brep_vkcad3d_sort_dedup_i64(arr, n)`:
+ *      In-place exact ascending sort & deduplication of `arr[0..n)` (`n < 2^60`).
+ *      Returns unique count `w <= n` and writes strictly increasing unique values
+ *      into `arr[0..w)`.
+ *  20. `leanqbe_brep_vkcad3d_build_autonomous_fibers(sol_a, sol_b, ev_buf, actx, out_n_fibers)`:
+ *      Fail-closed on NULL args/buffers or invalid event/solid bounds (`3`),
+ *      **fail-closed (`3`) on unsupported surfaces (tori `kind == 4` or tilted
+ *      cones `kind == 2 && (uz != 0 || vz != 0)`)**, or insufficient workspace
+ *      capacities (`x_ints_cap`, `fibers_cap`, `y_pool_cap`, `MAX_Y_PER_FIBER`)
+ *      (`5`). All writable workspace buffers in `actx` and `out_n_fibers` must
+ *      be pairwise disjoint from each other and from read-only inputs. On `1`,
+ *      writes strictly increasing integer x-events into `actx->x_ints_buf[0..m)`,
+ *      writes `nf = 2*m + 1` alternating 2D fibers into `actx->fibers_buf[0..nf)`
+ *      backed by `actx->y_pool[0..actx->y_pool_used)`, and sets `*out_n_fibers = nf`.
+ *  21. `leanqbe_brep_vkcad3d_solve_z_stack_autonomous(sol_a, sol_b, samp, z_out, z_cap, out_n_roots)`:
+ *      Fail-closed on NULL args or invalid sample `q != 2` / `|sx_q|, |sy_q| > 32768`
+ *      (`3`). For `samp->dim2 < 2`, writes `*out_n_roots = 0` and returns `1`.
+ *      For `samp->dim2 >= 2`, **fail-closed (`3`) on tori or tilted cones**, or
+ *      insufficient `z_cap` / `MAX_ZROOTS` (`5`). On `1`, writes strictly
+ *      increasing deduplicated integer z-roots into `z_out[0..w)` and sets
+ *      `*out_n_roots = w`.
+ *  22. `leanqbe_brep_vkcad3d_build_autonomous(actx)`:
+ *      Top-level 1-GPR-arg self-contained autonomous 3D Collins CAD pipeline
+ *      orchestrator executing Stages 1–4 directly from `(sol_a, sol_b, op)` with
+ *      ZERO caller-supplied fibers or z-root tables. Caller initializes
+ *      `actx->pipe_ctx` (`flags == 1`, `op <= 2`, non-NULL sub-contexts and empty
+ *      workspace buffers), zeroes `actx->z_stacks_buf[0..z_stacks_cap)` and
+ *      `pipe_ctx->reg_in` (with empty optional extra/pinch/star arrays unless
+ *      explicitly supplied), and keeps all writable buffers pairwise disjoint.
+ *      Fail-closed (`3`) on NULL pointers, invalid solids, tori, or tilted cones;
+ *      returns `5` (`BREP_VKCAD3D_ERR_CAPACITY`) on any workspace overflow;
+ *      returns `6` (`BREP_VKCAD3D_ERR_CERT_FAIL`) if `flags != 1`, `op > 2`, or a
+ *      lifted open cell midpoint hits a surface (`sa == 0 || sb == 0`).
+ *      Formal theorem scope: unconditional totality + exact `SetEq3` with
+ *      `RegOp(op, sol_a, sol_b)` + 2-chain flux conservation is formally proved
+ *      at the machine-code level (`Amd64` + `Arm64`) for all axis-aligned planar
+ *      CSG pairs (`VkCad3dAutoPlanarPairValid`); integer-bracket curved quadrics
+ *      (spheres, cylinders, vertical cones) are supported by the same verified
+ *      pipeline with concrete curved concentric-spheres totality witnesses.
  */
 #ifndef LEANQBE_BREP_VKERNEL_CAD3D_PROTO_H
 #define LEANQBE_BREP_VKERNEL_CAD3D_PROTO_H
@@ -536,8 +581,28 @@ typedef struct {
 } BrepVkcad3dLoop2D;
 BREP_VKCAD3D_STATIC_ASSERT(sizeof(BrepVkcad3dLoop2D) == 32, "BrepVkcad3dLoop2D 32B");
 
+typedef struct {
+    BrepVkcad3dPipelineCtx *pipe_ctx;
+    BrepVkcad3dFiber2DIn   *fibers_buf;
+    uint64_t                fibers_cap;
+    int64_t                *y_pool;
+    uint64_t                y_pool_cap;
+    uint64_t                y_pool_used;
+    BrepVkcad3dZStackIn    *z_stacks_buf;
+    uint64_t                z_stacks_cap;
+    BrepVkcad3dZRoot       *z_pool;
+    uint64_t                z_pool_cap;
+    uint64_t                z_pool_used;
+    int64_t                *x_ints_buf;
+    uint64_t                x_ints_cap;
+    uint64_t                n_x_ints_out;
+} BrepVkcad3dAutoCtx;
+BREP_VKCAD3D_STATIC_ASSERT(sizeof(BrepVkcad3dAutoCtx) == 112, "BrepVkcad3dAutoCtx 112B");
+BREP_VKCAD3D_STATIC_ASSERT(offsetof(BrepVkcad3dAutoCtx, n_x_ints_out) == 104,
+                           "AutoCtx.n_x_ints_out");
+
 /* ============================================================================
- * 3. Strong/Weak Kernel-Verified x86-64 Symbol Prototypes (16 symbols)
+ * 3. Strong/Weak Kernel-Verified x86-64 Symbol Prototypes (22 symbols)
  * ============================================================================ */
 
 #if defined(BREP_LINK_VERIFIED_VKCAD3D_X64)
@@ -601,6 +666,28 @@ extern uint64_t leanqbe_brep_vkcad3d_check_2d_loop_simple(
     const BrepVkcad3dLoop2D *loops, uint64_t n_loops,
     const BrepVkcad3dSeg2D *segs, uint64_t n_segs,
     uint64_t require_pos_area) BREP_VKCAD3D_LINK_ATTR;
+/* 17. Exact floor integer square root: s^2 <= n < (s + 1)^2 for all u64 n. */
+extern uint64_t leanqbe_brep_vkcad3d_isqrt64(
+    uint64_t n) BREP_VKCAD3D_LINK_ATTR;
+/* 18. Exact floor division floor(num / den) for den > 0, |num| < 2^62 (0 if den == 0). */
+extern int64_t leanqbe_brep_vkcad3d_floor_div(
+    int64_t num, uint64_t den) BREP_VKCAD3D_LINK_ATTR;
+/* 19. In-place ascending sort & deduplication of arr[0..n) -> unique count w <= n. */
+extern uint64_t leanqbe_brep_vkcad3d_sort_dedup_i64(
+    int64_t *arr, uint64_t n) BREP_VKCAD3D_LINK_ATTR;
+/* 20. Autonomous Stage-2 1D x-grid & 2D y-fiber builder (fail-closed on tori/tilted cones). */
+extern uint64_t leanqbe_brep_vkcad3d_build_autonomous_fibers(
+    const BrepVkabSolidDesc *sol_a, const BrepVkabSolidDesc *sol_b,
+    const BrepVkcad3dEventBuf *ev_buf, BrepVkcad3dAutoCtx *actx,
+    uint64_t *out_n_fibers) BREP_VKCAD3D_LINK_ATTR;
+/* 21. Autonomous Stage-3 per-cell z-root solver (fail-closed on tori/tilted cones for dim2>=2). */
+extern uint64_t leanqbe_brep_vkcad3d_solve_z_stack_autonomous(
+    const BrepVkabSolidDesc *sol_a, const BrepVkabSolidDesc *sol_b,
+    const BrepVkcad3dBaseSample2D *samp, BrepVkcad3dZRoot *z_out,
+    uint64_t z_cap, uint64_t *out_n_roots) BREP_VKCAD3D_LINK_ATTR;
+/* 22. Top-level 1-arg self-contained autonomous 3D Collins CAD pipeline (Stages 1-4). */
+extern uint64_t leanqbe_brep_vkcad3d_build_autonomous(
+    BrepVkcad3dAutoCtx *actx) BREP_VKCAD3D_LINK_ATTR;
 #endif
 
 #ifdef __cplusplus

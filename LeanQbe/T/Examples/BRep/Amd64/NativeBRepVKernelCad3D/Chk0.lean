@@ -56,4 +56,12 @@ x64_check_shard chk5 := ds5 with enc5 on brepVkCad3dImg using brepVkCad3dMeta at
 public theorem abiClean_ds5 : abiClean ds5 = true := by t_kernel_rfl
 public theorem noBareRel_ds5 : noBareRelLabelProg ds5 = true := by t_kernel_rfl
 
+x64_check_shard chk6 := ds6 with enc6 on brepVkCad3dImg using brepVkCad3dMeta at 6
+public theorem abiClean_ds6 : abiClean ds6 = true := by t_kernel_rfl
+public theorem noBareRel_ds6 : noBareRelLabelProg ds6 = true := by t_kernel_rfl
+
+x64_check_shard chk7 := ds7 with enc7 on brepVkCad3dImg using brepVkCad3dMeta at 7
+public theorem abiClean_ds7 : abiClean ds7 = true := by t_kernel_rfl
+public theorem noBareRel_ds7 : noBareRelLabelProg ds7 = true := by t_kernel_rfl
+
 end LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCad3D
