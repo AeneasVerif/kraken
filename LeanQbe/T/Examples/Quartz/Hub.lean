@@ -205,6 +205,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.AuditCaveats
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Baochip1xCorrectnessSpec
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.ImageDataEd25519
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.ImageDataX25519
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.SafeGcdConvergence
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Bao1xBoot0EndToEnd
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0AuditCaveatsProof
