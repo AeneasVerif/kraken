@@ -32,6 +32,9 @@
  *     cleanly decomposing a shared-edge pinched two-cube solid into 2 watertight shells;
  *   - Adversarial capacity (rc = 5) and malformed-input (rc = 6) fail-closed guarantees.
  */
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE
+#endif
 #if defined(BREP_PBT_TEST_RUNTIME)
 #define BREP_LINK_VERIFIED_X64_POLY_BOOL_TOTAL 1
 #include "brep_exact_core.h"
@@ -53,6 +56,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 #define PBT_OP_UNION       0ULL
 #define PBT_OP_INTER       1ULL
@@ -623,6 +628,401 @@ static void test_pinch_edge_and_cellular_shells(void) {
     hes[0].twin = 0ULL;
     CHECK(leanqbe_brep_pbt_extract_cellular_shells(hes, 24ULL, 8ULL, face_shell, queue, &n_shells) ==
           BREP_ERR_CERT_FAIL);
+}
+
+/* ============================================================================
+ * 6. Stage P1b: Multi-Limb Exact DivExact / GCD / Mid-BSP Homogeneous Reduction
+ * ============================================================================ */
+
+static void test_midbsp_gcd_and_hom_reduce(void) {
+    uint64_t limbs[32768];
+    BrepPbtNum tmp[8];
+    BrepPbtArena arena = { limbs, 0ULL, 32768ULL, tmp };
+
+    /* 6a. Multi-limb (>128-bit) exact division & fail-closed non-divisible/zero */
+    uint32_t g_ls[4] = { 17u, 0u, 0u, 1u };    /* g = 2^96 + 17 (4 limbs!) */
+    uint32_t f1_ls[3] = { 3u, 0u, 2u };        /* f1 = 2^65 + 3 (coprime to f2) */
+    uint32_t f2_ls[3] = { 5u, 0u, 2u };        /* f2 = 2^65 + 5 */
+    BrepPbtNum ng  = pbt_push_limbs(&arena, g_ls, 4, 0ULL);
+    BrepPbtNum nf1 = pbt_push_limbs(&arena, f1_ls, 3, 0ULL);
+    BrepPbtNum nf2 = pbt_push_limbs(&arena, f2_ls, 3, 0ULL);
+    BrepPbtNum n0  = pbt_push_i64(&arena, 0LL);
+    BrepPbtNum n1  = pbt_push_i64(&arena, 1LL);
+
+    BrepPbtNum na, nb, q, na_plus1;
+    CHECK(leanqbe_brep_pbt_bi_mul(&arena, &ng, &nf1, &na) == BREP_OK);
+    CHECK(leanqbe_brep_pbt_bi_mul(&arena, &ng, &nf2, &nb) == BREP_OK);
+    CHECK(na.len >= 6ULL && nb.len >= 6ULL);
+
+    CHECK(leanqbe_brep_pbt_bi_divexact(&arena, &na, &ng, &q) == BREP_OK);
+    CHECK(leanqbe_brep_pbt_bi_cmp(arena.limbs, &q, &nf1) == 0LL);
+    CHECK(leanqbe_brep_pbt_bi_divexact(&arena, &n0, &ng, &q) == BREP_OK);
+    CHECK(q.len == 0ULL && q.neg == 0ULL);
+
+    /* Signed exact division: (-na) / ng == -nf1, (-na) / (-ng) == +nf1 */
+    BrepPbtNum neg_na = na; neg_na.neg = 1ULL;
+    BrepPbtNum neg_ng = ng; neg_ng.neg = 1ULL;
+    BrepPbtNum neg_f1 = nf1; neg_f1.neg = 1ULL;
+    CHECK(leanqbe_brep_pbt_bi_divexact(&arena, &neg_na, &ng, &q) == BREP_OK);
+    CHECK(leanqbe_brep_pbt_bi_cmp(arena.limbs, &q, &neg_f1) == 0LL);
+    CHECK(leanqbe_brep_pbt_bi_divexact(&arena, &neg_na, &neg_ng, &q) == BREP_OK);
+    CHECK(leanqbe_brep_pbt_bi_cmp(arena.limbs, &q, &nf1) == 0LL);
+
+    /* Fail-closed non-divisible & div-by-zero */
+    CHECK(leanqbe_brep_pbt_bi_add_sub(&arena, &na, &n1, 0ULL, &na_plus1) == BREP_OK);
+    CHECK(leanqbe_brep_pbt_bi_divexact(&arena, &na_plus1, &ng, &q) == BREP_ERR_CERT_FAIL);
+    CHECK(leanqbe_brep_pbt_bi_divexact(&arena, &na, &n0, &q) == BREP_ERR_CERT_FAIL);
+
+    /* 6b. Multi-limb (>160-bit) Euclidean GCD + 0-edge + 2-limb u64 fast-path + Fibonacci */
+    BrepPbtNum g_out;
+    CHECK(leanqbe_brep_pbt_bi_gcd(&arena, &na, &nb, &g_out) == BREP_OK);
+    CHECK(g_out.neg == 0ULL);
+    CHECK(leanqbe_brep_pbt_bi_cmp(arena.limbs, &g_out, &ng) == 0LL);
+
+    /* Signed & zero cases */
+    CHECK(leanqbe_brep_pbt_bi_gcd(&arena, &neg_na, &nb, &g_out) == BREP_OK);
+    CHECK(leanqbe_brep_pbt_bi_cmp(arena.limbs, &g_out, &ng) == 0LL);
+    CHECK(leanqbe_brep_pbt_bi_gcd(&arena, &n0, &n0, &g_out) == BREP_OK);
+    CHECK(g_out.len == 0ULL && g_out.neg == 0ULL);
+    CHECK(leanqbe_brep_pbt_bi_gcd(&arena, &n0, &neg_ng, &g_out) == BREP_OK);
+    CHECK(leanqbe_brep_pbt_bi_cmp(arena.limbs, &g_out, &ng) == 0LL);
+
+    /* 2-limb u64 fast-path: gcd(3 * 2^50, 5 * 2^50) == 2^50 */
+    BrepPbtNum u64_a = pbt_push_i64(&arena, 3LL * (1LL << 50));
+    BrepPbtNum u64_b = pbt_push_i64(&arena, 5LL * (1LL << 50));
+    CHECK(leanqbe_brep_pbt_bi_gcd(&arena, &u64_a, &u64_b, &g_out) == BREP_OK);
+    CHECK(pbt_num_eq_i64(&arena, &g_out, 1LL << 50));
+
+    /* Multi-limb consecutive Fibonacci (worst-case Euclidean steps, F_140 & F_141 -> gcd = 1) */
+    BrepPbtNum fib_a = pbt_push_i64(&arena, 1LL);
+    BrepPbtNum fib_b = pbt_push_i64(&arena, 1LL);
+    for (int k = 0; k < 140; k++) {
+        BrepPbtNum fib_c;
+        CHECK(leanqbe_brep_pbt_bi_add_sub(&arena, &fib_a, &fib_b, 0ULL, &fib_c) == BREP_OK);
+        fib_a = fib_b;
+        fib_b = fib_c;
+    }
+    CHECK(fib_b.len >= 3ULL);
+    CHECK(leanqbe_brep_pbt_bi_gcd(&arena, &fib_b, &fib_a, &g_out) == BREP_OK);
+    CHECK(pbt_num_eq_i64(&arena, &g_out, 1LL));
+
+    /* 6c. brep_pbt_reduce_hom_pt: multi-limb lowest-terms + w=1 fast path + fail-closed w<=0 */
+    BrepPbtNum c_m7  = pbt_push_i64(&arena, -7LL);
+    BrepPbtNum c_13  = pbt_push_i64(&arena, 13LL);
+    BrepPbtNum c_m19 = pbt_push_i64(&arena, -19LL);
+    BrepPbtNum c_23  = pbt_push_i64(&arena, 23LL);
+    BrepPbtHomPt pt_big, pt_orig;
+    CHECK(leanqbe_brep_pbt_bi_mul(&arena, &ng, &c_m7,  &pt_big.x) == BREP_OK);
+    CHECK(leanqbe_brep_pbt_bi_mul(&arena, &ng, &c_13,  &pt_big.y) == BREP_OK);
+    CHECK(leanqbe_brep_pbt_bi_mul(&arena, &ng, &c_m19, &pt_big.z) == BREP_OK);
+    CHECK(leanqbe_brep_pbt_bi_mul(&arena, &ng, &c_23,  &pt_big.w) == BREP_OK);
+    pt_orig = pt_big;
+    CHECK(leanqbe_brep_pbt_reduce_hom_pt(&arena, &pt_big) == BREP_OK);
+    CHECK(pbt_num_eq_i64(&arena, &pt_big.x, -7LL));
+    CHECK(pbt_num_eq_i64(&arena, &pt_big.y, 13LL));
+    CHECK(pbt_num_eq_i64(&arena, &pt_big.z, -19LL));
+    CHECK(pbt_num_eq_i64(&arena, &pt_big.w, 23LL));
+    CHECK(leanqbe_brep_pbt_hom_pt_eq(&arena, &pt_orig, &pt_big) == 1LL);
+
+    /* w = 1 fast-path allocates 0 limbs */
+    BrepPbtHomPt pt_w1 = pbt_make_pt_i64(&arena, 12LL, -18LL, 24LL, 1LL);
+    uint64_t len_before = arena.len;
+    CHECK(leanqbe_brep_pbt_reduce_hom_pt(&arena, &pt_w1) == BREP_OK);
+    CHECK(arena.len == len_before);
+
+    /* Fail-closed w == 0 and w < 0 */
+    BrepPbtHomPt pt_w0 = pbt_make_pt_i64(&arena, 2LL, 4LL, 6LL, 0LL);
+    BrepPbtHomPt pt_wn = pbt_make_pt_i64(&arena, 2LL, 4LL, 6LL, -4LL);
+    CHECK(leanqbe_brep_pbt_reduce_hom_pt(&arena, &pt_w0) == BREP_ERR_CERT_FAIL);
+    CHECK(leanqbe_brep_pbt_reduce_hom_pt(&arena, &pt_wn) == BREP_ERR_CERT_FAIL);
+
+    /* Capacity exhaustion returns BREP_ERR_CAPACITY cleanly */
+    uint64_t tiny_limbs[8];
+    BrepPbtNum tiny_tmp[8];
+    BrepPbtArena tiny = { tiny_limbs, 0ULL, 8ULL, tiny_tmp };
+    BrepPbtHomPt pt_tiny = pbt_make_pt_i64(&tiny, 12LL, 18LL, 24LL, 6LL);
+    CHECK(tiny.len == 4ULL);
+    CHECK(leanqbe_brep_pbt_reduce_hom_pt(&tiny, &pt_tiny) == BREP_ERR_CAPACITY);
+
+    /* 6d. 4-step chained oblique prism clipping via sh_split_poly_hom with mid-BSP GCD reduction */
+    BrepPbtHomPt verts[128];
+    BrepPbtNum evals[128];
+    BrepPbtPoly poly_tmp[2];
+    BrepPbtCtx shctx = { &arena, verts, 4ULL, 128ULL, evals, 128ULL, poly_tmp, 0ULL };
+    /* Start with non-reduced square [0, 10]^2 in z=0 scaled by 1000 */
+    verts[0] = pbt_make_pt_i64(&arena,     0LL,     0LL, 0LL, 1000LL);
+    verts[1] = pbt_make_pt_i64(&arena, 10000LL,     0LL, 0LL, 1000LL);
+    verts[2] = pbt_make_pt_i64(&arena, 10000LL, 10000LL, 0LL, 1000LL);
+    verts[3] = pbt_make_pt_i64(&arena,     0LL, 10000LL, 0LL, 1000LL);
+    BrepPbtPoly cur = { 0ULL, 0ULL, 4ULL, 0ULL, 0ULL, 0ULL, 0ULL, 0ULL };
+    /* 4 oblique planes with deliberate 1000x common factors: clip to interior octagon-like region */
+    const int64_t planes_i64[4][4] = {
+        {  3000LL,  1000LL, 0LL, -25000LL }, /* 3x + y <= 25 */
+        {  1000LL,  3000LL, 0LL, -25000LL }, /* x + 3y <= 25 */
+        { -3000LL, -1000LL, 0LL,   5000LL }, /* 3x + y >= 5  */
+        { -1000LL, -3000LL, 0LL,   5000LL }  /* x + 3y >= 5  */
+    };
+    for (int step = 0; step < 4; step++) {
+        BrepPbtHomPlane pl = pbt_make_plane_i64(&arena, planes_i64[step][0], planes_i64[step][1],
+                                                planes_i64[step][2], planes_i64[step][3]);
+        BrepPbtPoly out_neg, out_pos;
+        uint64_t prev_v = shctx.v_len;
+        CHECK(leanqbe_brep_pbt_sh_split_poly_hom(&shctx, &cur, &pl, &out_neg, &out_pos) ==
+              BREP_PBT_SPLIT_BOTH);
+        CHECK(out_neg.v_count >= 3ULL);
+        /* Verify EVERY newly minted vertex in out_neg is in exact lowest terms (gcd == 1) & <=1 limb! */
+        for (uint64_t k = 0; k < out_neg.v_count; k++) {
+            const BrepPbtHomPt *vp = &verts[out_neg.v_start + k];
+            CHECK(vp->w.len > 0ULL && vp->w.neg == 0ULL);
+            if (out_neg.v_start + k >= prev_v) {
+                BrepPbtNum g1, g2, g3;
+                CHECK(leanqbe_brep_pbt_bi_gcd(&arena, &vp->w, &vp->x, &g1) == BREP_OK);
+                CHECK(leanqbe_brep_pbt_bi_gcd(&arena, &g1, &vp->y, &g2) == BREP_OK);
+                CHECK(leanqbe_brep_pbt_bi_gcd(&arena, &g2, &vp->z, &g3) == BREP_OK);
+                /* Copied original vertices still had w=1000; intersection vertices have gcd==1 & w.len<=1 */
+                if (!pbt_num_eq_i64(&arena, &vp->w, 1000LL)) {
+                    CHECK(pbt_num_eq_i64(&arena, &g3, 1LL));
+                    CHECK(vp->w.len == 1ULL);
+                }
+            }
+        }
+        cur = out_neg;
+    }
+    CHECK(cur.v_count == 6ULL); /* Exact hexagon with 2nd-gen oblique-on-oblique vertices (25/4,25/4) & (5/4,5/4)! */
+    int found_25_4 = 0, found_5_4 = 0;
+    for (uint64_t k = 0; k < cur.v_count; k++) {
+        const BrepPbtHomPt *vp = &verts[cur.v_start + k];
+        if (pbt_num_eq_i64(&arena, &vp->x, 25LL) && pbt_num_eq_i64(&arena, &vp->y, 25LL) &&
+            pbt_num_eq_i64(&arena, &vp->z, 0LL) && pbt_num_eq_i64(&arena, &vp->w, 4LL))
+            found_25_4++;
+        if (pbt_num_eq_i64(&arena, &vp->x, 5LL) && pbt_num_eq_i64(&arena, &vp->y, 5LL) &&
+            pbt_num_eq_i64(&arena, &vp->z, 0LL) && pbt_num_eq_i64(&arena, &vp->w, 4LL))
+            found_5_4++;
+    }
+    CHECK(found_25_4 == 1 && found_5_4 == 1);
+}
+
+/* ============================================================================
+ * 7. Stage P1b: Arbitrary-Depth Shell Nesting Forest & Parity-Depth Booleans
+ *    + mprotect(PROT_NONE) Hardware Guard-Page Hardening
+ * ============================================================================ */
+
+static void *alloc_guarded_tail(size_t bytes, size_t *out_map_sz, void **out_base) {
+    long psz = sysconf(_SC_PAGESIZE);
+    CHECK(psz > 0);
+    size_t page = (size_t)psz;
+    size_t data_pages = (bytes + page - 1u) / page;
+    if (data_pages == 0u) data_pages = 1u;
+    size_t total = (data_pages + 1u) * page;
+    void *base = mmap(NULL, total, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    CHECK(base != MAP_FAILED);
+    CHECK(mprotect((char *)base + data_pages * page, page, PROT_NONE) == 0);
+    *out_map_sz = total;
+    *out_base = base;
+    /* Place buffer flush against the trailing PROT_NONE guard page! */
+    return (char *)base + data_pages * page - bytes;
+}
+
+static void test_arbitrary_depth_nesting_and_bool_mask(void) {
+    /* 7a. Depth-4 concentric forest: 0 (outer, +1) > 1 (cavity, -1) > 2 (island, +1) > 3 (sub-cavity, -1) */
+    const int64_t vol4[4] = { 1LL, -1LL, 1LL, -1LL };
+    const uint64_t cont4[16] = {
+        0ULL, 1ULL, 1ULL, 1ULL,
+        0ULL, 0ULL, 1ULL, 1ULL,
+        0ULL, 0ULL, 0ULL, 1ULL,
+        0ULL, 0ULL, 0ULL, 0ULL
+    };
+    uint64_t par4[4], dep4[4];
+    CHECK(leanqbe_brep_pbt_build_nesting_tree(4ULL, vol4, cont4, par4, dep4) == BREP_OK);
+    CHECK(par4[0] == BREP_PBT_NO_PARENT && dep4[0] == 0ULL);
+    CHECK(par4[1] == 0ULL && dep4[1] == 1ULL);
+    CHECK(par4[2] == 1ULL && dep4[2] == 2ULL);
+    CHECK(par4[3] == 2ULL && dep4[3] == 3ULL);
+
+    /* 7b. Permuted order: [sub-cavity(0), island(1), cavity(2), outer(3)] -> exact unique parents! */
+    const int64_t vol4p[4] = { -1LL, 1LL, -1LL, 1LL };
+    const uint64_t cont4p[16] = {
+        0ULL, 0ULL, 0ULL, 0ULL,
+        1ULL, 0ULL, 0ULL, 0ULL,
+        1ULL, 1ULL, 0ULL, 0ULL,
+        1ULL, 1ULL, 1ULL, 0ULL
+    };
+    uint64_t par4p[4], dep4p[4];
+    CHECK(leanqbe_brep_pbt_build_nesting_tree(4ULL, vol4p, cont4p, par4p, dep4p) == BREP_OK);
+    CHECK(par4p[3] == BREP_PBT_NO_PARENT && dep4p[3] == 0ULL);
+    CHECK(par4p[2] == 3ULL && dep4p[2] == 1ULL);
+    CHECK(par4p[1] == 2ULL && dep4p[1] == 2ULL);
+    CHECK(par4p[0] == 1ULL && dep4p[0] == 3ULL);
+
+    /* 7c. Depth-6 multi-root forest (7 shells: depth 0..5 chain + standalone root 6) */
+    const int64_t vol7[7] = { 1LL, -1LL, 1LL, -1LL, 1LL, -1LL, 1LL };
+    uint64_t cont7[49];
+    memset(cont7, 0, sizeof(cont7));
+    for (int i = 0; i < 6; i++)
+        for (int j = i + 1; j < 6; j++)
+            cont7[i * 7 + j] = 1ULL;
+    uint64_t par7[7], dep7[7];
+    CHECK(leanqbe_brep_pbt_build_nesting_tree(7ULL, vol7, cont7, par7, dep7) == BREP_OK);
+    CHECK(par7[0] == BREP_PBT_NO_PARENT && dep7[0] == 0ULL);
+    for (uint64_t i = 1; i < 6; i++) CHECK(par7[i] == i - 1ULL && dep7[i] == i);
+    CHECK(par7[6] == BREP_PBT_NO_PARENT && dep7[6] == 0ULL);
+
+    /* Empty forest (n = 0) succeeds */
+    CHECK(leanqbe_brep_pbt_build_nesting_tree(0ULL, vol4, cont4, par4, dep4) == BREP_OK);
+
+    /* 7d. Adversarial fail-closed nesting inputs (all MUST return BREP_ERR_CERT_FAIL = 6) */
+    /* (i) Un-nested negative root cavity */
+    const int64_t bad_root_neg[1] = { -1LL };
+    const uint64_t cont1[1] = { 0ULL };
+    uint64_t par1[1], dep1[1];
+    CHECK(leanqbe_brep_pbt_build_nesting_tree(1ULL, bad_root_neg, cont1, par1, dep1) ==
+          BREP_ERR_CERT_FAIL);
+
+    /* (ii) Wrong sign parity at depth 3 (sub-cavity marked +1 instead of -1) */
+    int64_t bad_par[4] = { 1LL, -1LL, 1LL, 1LL };
+    CHECK(leanqbe_brep_pbt_build_nesting_tree(4ULL, bad_par, cont4, par4, dep4) ==
+          BREP_ERR_CERT_FAIL);
+
+    /* (iii) Self-loop contains[1,1] = 1 */
+    uint64_t bad_c[16];
+    memcpy(bad_c, cont4, sizeof(cont4));
+    bad_c[1 * 4 + 1] = 1ULL;
+    CHECK(leanqbe_brep_pbt_build_nesting_tree(4ULL, vol4, bad_c, par4, dep4) == BREP_ERR_CERT_FAIL);
+
+    /* (iv) 2-cycle: contains[0,1] = contains[1,0] = 1 */
+    memcpy(bad_c, cont4, sizeof(cont4));
+    bad_c[1 * 4 + 0] = 1ULL;
+    CHECK(leanqbe_brep_pbt_build_nesting_tree(4ULL, vol4, bad_c, par4, dep4) == BREP_ERR_CERT_FAIL);
+
+    /* (v) Non-transitive: 0>1, 1>2, NOT 0>2 */
+    memcpy(bad_c, cont4, sizeof(cont4));
+    bad_c[0 * 4 + 2] = 0ULL;
+    CHECK(leanqbe_brep_pbt_build_nesting_tree(4ULL, vol4, bad_c, par4, dep4) == BREP_ERR_CERT_FAIL);
+
+    /* (vi) Non-tree diamond (overlapping parents 0>2 and 1>2 with neither 0>1 nor 1>0) */
+    const int64_t vol3[3] = { 1LL, 1LL, 1LL };
+    const uint64_t diamond[9] = {
+        0ULL, 0ULL, 1ULL,
+        0ULL, 0ULL, 1ULL,
+        0ULL, 0ULL, 0ULL
+    };
+    uint64_t par3[3], dep3[3];
+    CHECK(leanqbe_brep_pbt_build_nesting_tree(3ULL, vol3, diamond, par3, dep3) == BREP_ERR_CERT_FAIL);
+
+    /* (vii) Non-binary entry & n > BREP_PBT_NEST_MAX_SHELLS */
+    memcpy(bad_c, cont4, sizeof(cont4));
+    bad_c[0 * 4 + 1] = 2ULL;
+    CHECK(leanqbe_brep_pbt_build_nesting_tree(4ULL, vol4, bad_c, par4, dep4) == BREP_ERR_CERT_FAIL);
+    CHECK(leanqbe_brep_pbt_build_nesting_tree(BREP_PBT_NEST_MAX_SHELLS + 1ULL, vol4, cont4,
+                                              par4, dep4) == BREP_ERR_CERT_FAIL);
+
+    /* 7e. Depth-4 solid A x Depth-2 solid B across ALL 5x3 strata and ALL 3 Boolean ops */
+    const int64_t volB[2] = { 1LL, -1LL };
+    const uint64_t contB[4] = { 0ULL, 1ULL, 0ULL, 0ULL };
+    uint64_t parB[2], depB[2];
+    CHECK(leanqbe_brep_pbt_build_nesting_tree(2ULL, volB, contB, parB, depB) == BREP_OK);
+
+    const uint64_t strataA[5][4] = {
+        { 0ULL, 0ULL, 0ULL, 0ULL }, /* depth 0: outside -> inA = 0 */
+        { 1ULL, 0ULL, 0ULL, 0ULL }, /* depth 1: outer   -> inA = 1 */
+        { 1ULL, 1ULL, 0ULL, 0ULL }, /* depth 2: cavity  -> inA = 0 */
+        { 1ULL, 1ULL, 1ULL, 0ULL }, /* depth 3: island  -> inA = 1 */
+        { 1ULL, 1ULL, 1ULL, 1ULL }  /* depth 4: sub-cav -> inA = 0 */
+    };
+    const uint64_t expInA[5] = { 0ULL, 1ULL, 0ULL, 1ULL, 0ULL };
+    const uint64_t strataB[3][2] = {
+        { 0ULL, 0ULL }, /* outside -> inB = 0 */
+        { 1ULL, 0ULL }, /* outerB  -> inB = 1 */
+        { 1ULL, 1ULL }  /* cavB    -> inB = 0 */
+    };
+    const uint64_t expInB[3] = { 0ULL, 1ULL, 0ULL };
+
+    for (int sa = 0; sa < 5; sa++) {
+        for (int sb = 0; sb < 3; sb++) {
+            BrepPbtNestForestView fvA = { par4, dep4, strataA[sa], 4ULL };
+            BrepPbtNestForestView fvB = { parB, depB, strataB[sb], 2ULL };
+            for (uint64_t op = 0ULL; op <= 2ULL; op++) {
+                BrepPbtNestedBoolOut out;
+                uint64_t flA[4], flB[2];
+                CHECK(leanqbe_brep_pbt_eval_nested_bool_mask(&fvA, &fvB, op, &out, flA, flB) ==
+                      BREP_OK);
+                uint64_t ia = expInA[sa], ib = expInB[sb];
+                uint64_t ir = (op == 0ULL) ? (ia | ib) :
+                              (op == 1ULL) ? (ia & ib) : (ia & (1ULL - ib));
+                uint64_t survA = (op == 1ULL) ? ib : (1ULL - ib);
+                uint64_t survB = (op == 0ULL) ? (1ULL - ia) : ia;
+                uint64_t flipB = (op == 2ULL) ? 1ULL : 0ULL;
+                CHECK(out.in_solid_A == ia && out.in_solid_B == ib && out.in_result == ir);
+                CHECK(out.survive_A_at_cell == survA && out.survive_B_at_cell == survB &&
+                      out.flip_B_op == flipB);
+                for (int i = 0; i < 4; i++) {
+                    uint64_t exp_fl = survA | ((dep4[i] & 1ULL) << 1ULL) | (strataA[sa][i] << 2ULL);
+                    CHECK(flA[i] == exp_fl);
+                }
+                for (int j = 0; j < 2; j++) {
+                    uint64_t flp = (depB[j] ^ flipB) & 1ULL;
+                    uint64_t exp_fl = survB | (flp << 1ULL) | (strataB[sb][j] << 2ULL);
+                    CHECK(flB[j] == exp_fl);
+                }
+            }
+        }
+    }
+
+    /* 7f. Adversarial fail-closed eval_nested_bool_mask tests */
+    {
+        BrepPbtNestedBoolOut out;
+        uint64_t flA[4], flB[2];
+        /* Non-upward-closed membership (inside cavity without outer!) */
+        const uint64_t bad_mem[4] = { 0ULL, 1ULL, 0ULL, 0ULL };
+        BrepPbtNestForestView fvBad = { par4, dep4, bad_mem, 4ULL };
+        BrepPbtNestForestView fvOkB = { parB, depB, strataB[0], 2ULL };
+        CHECK(leanqbe_brep_pbt_eval_nested_bool_mask(&fvBad, &fvOkB, 0ULL, &out, flA, flB) ==
+              BREP_ERR_CERT_FAIL);
+
+        /* Two active shells at the same depth (disjoint siblings both active!) */
+        const uint64_t par2r[2] = { BREP_PBT_NO_PARENT, BREP_PBT_NO_PARENT };
+        const uint64_t dep2r[2] = { 0ULL, 0ULL };
+        const uint64_t both_in[2] = { 1ULL, 1ULL };
+        BrepPbtNestForestView fvSib = { par2r, dep2r, both_in, 2ULL };
+        CHECK(leanqbe_brep_pbt_eval_nested_bool_mask(&fvSib, &fvOkB, 0ULL, &out, flA, flB) ==
+              BREP_ERR_CERT_FAIL);
+
+        /* Bad op = 3 */
+        BrepPbtNestForestView fvOkA = { par4, dep4, strataA[3], 4ULL };
+        CHECK(leanqbe_brep_pbt_eval_nested_bool_mask(&fvOkA, &fvOkB, 3ULL, &out, flA, flB) ==
+              BREP_ERR_CERT_FAIL);
+    }
+
+    /* 7g. mprotect(PROT_NONE) hardware guard-page bounds verification on live x86-64 */
+    {
+        size_t sz_v, sz_c, sz_p, sz_d, sz_o, sz_fa, sz_fb;
+        void *b_v, *b_c, *b_p, *b_d, *b_o, *b_fa, *b_fb;
+        int64_t *gv = (int64_t *)alloc_guarded_tail(4 * sizeof(int64_t), &sz_v, &b_v);
+        uint64_t *gc = (uint64_t *)alloc_guarded_tail(16 * sizeof(uint64_t), &sz_c, &b_c);
+        uint64_t *gp = (uint64_t *)alloc_guarded_tail(4 * sizeof(uint64_t), &sz_p, &b_p);
+        uint64_t *gd = (uint64_t *)alloc_guarded_tail(4 * sizeof(uint64_t), &sz_d, &b_d);
+        BrepPbtNestedBoolOut *go = (BrepPbtNestedBoolOut *)alloc_guarded_tail(
+            sizeof(BrepPbtNestedBoolOut), &sz_o, &b_o);
+        uint64_t *gfa = (uint64_t *)alloc_guarded_tail(4 * sizeof(uint64_t), &sz_fa, &b_fa);
+        uint64_t *gfb = (uint64_t *)alloc_guarded_tail(2 * sizeof(uint64_t), &sz_fb, &b_fb);
+
+        memcpy(gv, vol4, sizeof(vol4));
+        memcpy(gc, cont4, sizeof(cont4));
+        CHECK(leanqbe_brep_pbt_build_nesting_tree(4ULL, gv, gc, gp, gd) == BREP_OK);
+        CHECK(gp[3] == 2ULL && gd[3] == 3ULL);
+
+        BrepPbtNestForestView fvA = { gp, gd, strataA[3], 4ULL };
+        BrepPbtNestForestView fvB = { parB, depB, strataB[1], 2ULL };
+        CHECK(leanqbe_brep_pbt_eval_nested_bool_mask(&fvA, &fvB, PBT_OP_DIFF, go, gfa, gfb) ==
+              BREP_OK);
+        CHECK(go->in_solid_A == 1ULL && go->in_solid_B == 1ULL && go->in_result == 0ULL);
+        CHECK(go->flip_B_op == 1ULL && gfb[0] == (1ULL | (1ULL << 1ULL) | (1ULL << 2ULL)) &&
+              gfb[1] == (1ULL | (0ULL << 1ULL) | (0ULL << 2ULL)));
+
+        CHECK(munmap(b_v, sz_v) == 0 && munmap(b_c, sz_c) == 0 && munmap(b_p, sz_p) == 0 &&
+              munmap(b_d, sz_d) == 0 && munmap(b_o, sz_o) == 0 && munmap(b_fa, sz_fa) == 0 &&
+              munmap(b_fb, sz_fb) == 0);
+    }
 }
 #endif /* !BREP_PBT_TEST_WEAK_LINK */
 
@@ -1219,12 +1619,14 @@ int main(int argc, char **argv) {
     test_sh_split_and_seam_cancel();
     test_total_bsp_booleans();
     test_pinch_edge_and_cellular_shells();
+    test_midbsp_gcd_and_hom_reduce();
+    test_arbitrary_depth_nesting_and_bool_mask();
 #ifdef BREP_PBT_TEST_RUNTIME
     test_live_runtime_integration(step_dir);
 #else
     (void)step_dir;
 #endif
-    printf("PASS: verified_poly_bool_total_test (%d live verified x86-64 checks, 15/15 exports)\n",
+    printf("PASS: verified_poly_bool_total_test (%d live verified x86-64 checks, 20/20 exports)\n",
            g_checks);
 #endif
     return 0;

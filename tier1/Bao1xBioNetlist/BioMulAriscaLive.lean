@@ -54,13 +54,13 @@ meta import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore
   (`BioMulAriscaLive`)
 
 Opt-in Tier-1 live target (**NOT** in `defaultTargets` in `tier1/lakefile.toml`, so CI without the
-external confidential netlist stays green).
+external public netlist stays green).
 
 ## Verification Scope & Whole-Block Boundary
 - **What this module proves:** standalone per-core `33×33→64` combinational multiplier cone closure
   (`Live.bio_mul_gold_eq_signedMul64`, `Live.bio_mul0..3_eq_gold`, `Live.bio_mul_all4_eq_gold`,
   `<= std3` + `5` pinned x86-64 `byteSem` `_native_obs` axioms) and fail-closed SHA-256 attestation
-  of `bio_netlist_redacted.v` (`Live.bioNetlist_sha256_verified`, `<= std3` + `1` `_native_obs` via
+  of `bio-labeled-redacted.v` (`Live.bioNetlist_sha256_verified`, `<= std3` + `1` `_native_obs` via
   verified x86-64 `NativeHmacHkdf.sha256HashProc`, zero external `sha256sum` subprocess). Netlist
   slicing and `checkAigLaneEmbedFast` (5/5) execute in `IO`/`MetaM` on the attested in-memory
   netlist buffer; the theorems here do not themselves prove cone-to-whole-block embedding in the
@@ -71,10 +71,10 @@ external confidential netlist stays green).
   `BioZeroGapCore.bvp1_unsat_of_ariscaSpec1_fast` lives in `BioLiveWholeBlock.lean`; see
   `BioMulAriscaTest.lean` for CI-safe kernel-checked smoke proofs.
 
-## Pipeline (when built with `BAOCHIP_BIO_NETLIST_DIR` pointing at `bio_netlist_redacted.v`)
+## Pipeline (when built with `BAOCHIP_BIO_NETLIST_DIR` pointing at `bio-labeled-redacted.v`)
 
-1. Reads `bio_netlist_redacted.v` **once** fail-closed via S0's `BioNetlistLocate` (rejecting the
-   placeholder, enforcing exact size `9,992,158` B) and attests SHA-256 (`1e563262…04c7ef` from
+1. Reads `bio-labeled-redacted.v` **once** fail-closed via S0's `BioNetlistLocate` (enforcing exact
+   size `10,399,630` B) and attests SHA-256 (`8c50c892…a01c483` from
    `BioArtifacts`) directly on the **exact in-memory `nlBytes` buffer** via LeanQbe's in-process
    verified x86-64 JIT `NativeHmacHkdf.sha256HashProc` inside `run_meta` (declaring
    `Live.bioNetlist_sha256_verified`, zero external `sha256sum` process and zero TOCTOU file
@@ -358,7 +358,7 @@ def extractAllBioMulConesFromBytes (nlBytes : ByteArray) :
     mulCones := mulCones.push cone
   return (gGoldCone, mulCones)
 
-/-- Read `bio_netlist_redacted.v` once fail-closed with pure-Lean SHA-256 verification and extract
+/-- Read `bio-labeled-redacted.v` once fail-closed with pure-Lean SHA-256 verification and extract
 the Gold + `mul0..3` cones. -/
 def extractAllBioMulCones : IO (AigerSeq × Array AigerSeq) := do
   let nlBytes ← readBioNetlist (checkSha := true)
@@ -433,9 +433,9 @@ run_meta do
   let certDir ← resolveCertDir
   -- 0. Single-read fail-closed locate + verified x86-64 JIT SHA-256 attestation (zero external CLI)
   let nlPath ← bioNetlistPath
+  unless ← nlPath.pathExists do
+    throwError "BioMulAriscaLive: `{nlPath}` not found; run fetch_bio_netlist.sh"
   let nlBytes ← IO.FS.readBinFile nlPath
-  if isPlaceholderBytes nlBytes then
-    throwError "BioMulAriscaLive: refusing to run on in-repo placeholder `{nlPath}`"
   unless nlBytes.size == bioNetlistSize do
     throwError "BioMulAriscaLive: size mismatch {nlBytes.size} != {bioNetlistSize}"
   declareAttestedBioSha256 "BioMulAriscaLive" `Bao1xBioNetlist.BioMulAriscaLive.Live nlBytes
@@ -582,7 +582,7 @@ run_meta do
 
 public section
 
-/-- Opt-in live executable verifying SHA-256 of `bio_netlist_redacted.v` in pure compiled Lean,
+/-- Opt-in live executable verifying SHA-256 of `bio-labeled-redacted.v` in pure compiled Lean,
 extracting all 5 cones (`Gold` + `mul0..3`), and confirming `checkAigLaneEmbedFast` 5/5 OK. -/
 def main : IO Unit := do
   let (gGoldCone, mulCones) ← extractAllBioMulCones

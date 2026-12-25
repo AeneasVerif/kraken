@@ -21,7 +21,7 @@ rejects `DF`-modifying instructions (`cld`, `std`) and string ops (`movs`, `stos
   | .shl .. | .shr .. | .sar .. | .shld .. | .shrd .. | .rol .. | .ror ..
   | .rcl .. | .rcr .. | .bswap .. | .lzcnt .. | .tzcnt .. | .bsr .. | .popcnt ..
   | .btc .. | .xchg .. | .shlx .. | .shrx .. | .sarx .. | .rorx .. | .jcc .. | .jmp .. | .call ..
-  | .ret | .nop _ | .nopalign .. | .prefetch .. => true
+  | .cwd | .ret | .nop _ | .nopalign .. | .prefetch .. => true
 
 /-- Explicit check on every `Kraken.X64.AvxOperation` constructor (no catch-all):
 rejects legacy SSE packed `f32` (`addps`, `subps`); permits AVX VEX scalar `f64` RN-even ops

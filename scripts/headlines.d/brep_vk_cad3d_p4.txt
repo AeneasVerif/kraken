@@ -1,0 +1,54 @@
+# One per line: <module to import> <fully qualified constant>.
+# Stage P4: Verified Arbitrary-Degree FLINT <-> VKernelAlg Escalation Bridge
+# (`VKernelFlintBridge`) + Self-Contained Autonomous 3D Collins CAD
+# (`NativeBRepVKernelCad3D` v2: 37 pure-GPR fns / 22 exports, Amd64 28,411 B +
+# Arm64 21,276 B, 0 relocations, <= std3, 0 sorry, 100% #assert_std3).
+# All 37 headlines below (10 IR-clean VKernelFlintBridge + 13 Autonomous CAD Math +
+# 8 new Autonomous Tier-1 WP + 6 arch-free VKernelCad3DAutonomousCallSpecs
+# total-correctness bridges) are live-verified `audit_axioms --strict-std3` bad=0
+# (0 unsafe, <= std3); the 6 whole-module 37-fn VKernelCad3DUnit certs and
+# Amd64.NativeBRepVKernelCad3D.brepVkCad3dImg_ok are already audited in
+# `scripts/headlines.d/brep_vkernel_cad3d.txt`.
+# The remaining 8 VKernelFlintBridge theorems (which transitively reference upstream
+# Flint.Proofs.evalRealPoly/ruffiniReal/flintQqbarMod baked-IR decls),
+# Arm64.NativeBRepVKernelCad3D.brepVkCad3dImg_ok, both {Amd64,Arm64}.brepVkCad3dReal,
+# and all 12 dual-arch {Amd64,Arm64}.NativeBRepVKernelCad3DAutonomousSoundness theorems
+# carry passing in-file `#assert_std3` and live `#print axioms <= std3`.
+
+LeanQbe.T.Examples.BRep.Proofs.VKernelFlintBridge LeanQbe.T.Examples.BRep.Proofs.vkAlgRatOfRat_valid
+LeanQbe.T.Examples.BRep.Proofs.VKernelFlintBridge LeanQbe.T.Examples.BRep.Proofs.vkAlgRatOfRat_toReal
+LeanQbe.T.Examples.BRep.Proofs.VKernelFlintBridge LeanQbe.T.Examples.BRep.Proofs.vkalg_flint_poly_eval_eq
+LeanQbe.T.Examples.BRep.Proofs.VKernelFlintBridge LeanQbe.T.Examples.BRep.Proofs.vkalg_flint_poly_eval_fst_eq
+LeanQbe.T.Examples.BRep.Proofs.VKernelFlintBridge LeanQbe.T.Examples.BRep.Proofs.vkalg_flint_poly_eval_int_eq
+LeanQbe.T.Examples.BRep.Proofs.VKernelFlintBridge LeanQbe.T.Examples.BRep.Proofs.vkalg_flint_poly_norm_eq
+LeanQbe.T.Examples.BRep.Proofs.VKernelFlintBridge LeanQbe.T.Examples.BRep.Proofs.vkalg_flint_poly_deriv_eq
+LeanQbe.T.Examples.BRep.Proofs.VKernelFlintBridge LeanQbe.T.Examples.BRep.Proofs.vkalg_flint_poly_content_eq
+LeanQbe.T.Examples.BRep.Proofs.VKernelFlintBridge LeanQbe.T.Examples.BRep.Proofs.vkalg_flint_resultant_common_root_zero
+LeanQbe.T.Examples.BRep.Proofs.VKernelFlintBridge LeanQbe.T.Examples.BRep.Proofs.vkalg_flint_resultant_nonzero_disjoint
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCoreMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_isqrt64_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCoreMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_floor_div_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCoreMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_quad_ceil_half_bounds
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCoreMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_sort_dedup_i64_strict
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCoreMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_sort_dedup_zroots_strict
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCoreMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_quad_z_roots_sound_and_complete
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCoreMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_collect_fiber_y_indep
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCoreMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_collect_cell_z_indep
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCoreMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_collect_cell_z_props
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCoreMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_autonomous_fibers_valid_and_complete
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_autonomous_pipeline_total_and_sound
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_autonomous_box_diff_valid
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_autonomous_curved_spheres_succeeds
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCoreWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_isqrt64_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCoreWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_floor_div_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCoreWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_sort_dedup_i64_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCollectYWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_collect_fiber_y_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousFiberWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_build_autonomous_fibers_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCollectZWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_collect_cell_z_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousZStackWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_solve_z_stack_autonomous_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousPipelineWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_build_autonomous_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkCad3dIsqrt64_callSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkCad3dFloorDiv_callSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkCad3dSortDedupI64_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkCad3dBuildAutonomousFibers_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkCad3dSolveZStackAuto_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkCad3dBuildAutonomousTotal_nativeSpec

@@ -26,9 +26,10 @@ private meta def elabRtR2C0File : Lean.Elab.Command.CommandElab := fun stx => do
   let pfx : Lean.Ident := ⟨stx[1]⟩
   let path : Lean.TSyntax `str := ⟨stx[2]⟩
   if !(LeanQbe.T.Frontend.C0.getC0Headers (← Lean.getEnv)).contains "lcnf_c0_rt.h" then
-    let hdr ← IO.FS.readFile "LeanQbe/T/LeanLCNF/c0/lcnf_c0_rt.h"
+    let hdrPath ← LeanQbe.T.Frontend.C0.resolveRepoFilePath "LeanQbe/T/LeanLCNF/c0/lcnf_c0_rt.h"
+    let hdr ← IO.FS.readFile hdrPath
     Lean.modifyEnv fun env => LeanQbe.T.Frontend.C0.c0HeaderExt.addEntry env ("lcnf_c0_rt.h", hdr)
-  let content ← IO.FS.readFile path.getString
+  let content ← IO.FS.readFile (← LeanQbe.T.Frontend.C0.resolveRepoFilePath path.getString)
   LeanQbe.T.Frontend.C0.elabC0Module (some pfx.getId) content
     (exits := ["lcnf_panic"]) (forceExpose := true) (emitWf := true)
 

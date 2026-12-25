@@ -13,7 +13,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioCells
 /-!
 # Opt-in Live BIO Netlist Parse, Flatten & Census Driver (`bio_census`)
 
-Milestone M1/M3 verification executable: parses `$BAOCHIP_BIO_NETLIST_DIR/bio_netlist_redacted.v`
+Milestone M1/M3 verification executable: parses `$BAOCHIP_BIO_NETLIST_DIR/bio-labeled-redacted.v`
 via S0's fail-closed `BioNetlistLocate`, prints the exact hierarchical leaf census and syntax
 inventory, flattens the entire `bio_bdma` hierarchy (expanding the `12` composite sequential
 wrappers), reports wall time and peak RSS (`VmHWM`), and checks all M1 invariants.
@@ -208,7 +208,7 @@ I={cdc.aigerSeq.I} (ticks={cdc.domains.size}), O={cdc.aigerSeq.O}, A={cdc.aigerS
   let rssStr := match rss with | some kb => s!"{kb} KiB ({kb / 1024} MiB)" | none => "n/a"
   IO.println s!"[M1] total_wall={elapsedMs tStart tEnd} ms, peak_rss={rssStr}"
   let ok :=
-    census.totalModulesInFile == 968 &&
+    census.totalModulesInFile == 971 &&
     census.leafCellCount == 69665 &&
     census.distinctLeafCellTypes == 130 &&
     census.ffBits == 11849 &&

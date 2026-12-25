@@ -24,6 +24,10 @@ import LeanQbe.T.Interp.Spec
 import LeanQbe.T.Native.RoPortable
 import LeanQbe.T.Frontend.C0.RodataModule
 import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.IL
+meta import LeanQbe.T.Rodata
+meta import LeanQbe.T.Module
+meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -135,18 +139,16 @@ theorem rodata_relocs_exact :
     kDescDef.byteSize = 24 ∧
     kDescDef.relocs =
       [ { offset := 8, target := "add7", addend := 0, isCode := true }
-      , { offset := 16, target := "k_name", addend := 0, isCode := false } ] := by
-  decide
+      , { offset := 16, target := "k_name", addend := 0, isCode := false } ] :=
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 theorem packRodataImage_relocs_shifted :
-    (match packRodataImage [kNameDef, kDescDef] with
-    | .ok pr =>
-      pr.bytes.size == 32 &&
-      pr.relocs ==
+    ∃ pr, packRodataImage [kNameDef, kDescDef] = .ok pr ∧
+      pr.bytes.size = 32 ∧
+      pr.relocs =
         [ { offset := 16, target := "add7", addend := 0, isCode := true }
-        , { offset := 24, target := "k_name", addend := 0, isCode := false } ]
-    | .error _ => false) = true := by
-  decide
+        , { offset := 24, target := "k_name", addend := 0, isCode := false } ] :=
+  ⟨_, rfl, rfl, rfl⟩
 
 /-! ## 3. Legacy `wp`/`wpRo` Fail-Closed & `wpRoInd` Soundness -/
 
@@ -291,8 +293,11 @@ theorem p1_1_elf_interp_reject_relocs :
     simpa [hpr] using hpk
   exact Asm.mkElf64InputWithRodataChecked_rejects_relocs _ _ _ _ _ _ pr _ _ hne
 
-theorem p1_1_printc_rejects_relocs : (PrintC.ppTModule coreMod).isOk = false :=
-  PrintC.ppTModule_rejects_relocs coreMod (by decide)
+-- Wave `FN-3` (`PrintC.ppTModule`) emits relocatable `.data.rel.ro` structs directly.
+#guard
+  match PrintC.ppTModule coreMod with
+  | .ok src => (src.splitOn "ro_k_desc").length ≥ 2 && (src.splitOn "add7").length ≥ 2
+  | .error _ => false
 
 theorem p1_1_roState_conforms_rejects_relocs (ro : RoState) :
     ¬ RoState.Conforms coreMod ro := by

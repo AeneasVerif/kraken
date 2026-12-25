@@ -41,7 +41,7 @@ tie-offs** via LeanQbe's verified x86-64 machine-code images (`NativeCec.cecImg`
 in-process into W^X `PROT_READ | PROT_EXEC` memory:
 
 1. Fail-closed SHA-256 verification + elaboration of
-   `$BAOCHIP_BIO_NETLIST_DIR/bio_netlist_redacted.v` via S0's `BioNetlistLocate` & S1's `BioElab`.
+   `$BAOCHIP_BIO_NETLIST_DIR/bio-labeled-redacted.v` via S0's `BioNetlistLocate` & S1's `BioElab`.
 2. `11,849 / 11,849` bijective `RMap` (`PackedPerm16k.checkPermBijective 11849 = true`), `1,039`-PI
    (`3` DFT/BIST zero ties `test_se`/`cmatpg`/`cmbist`, `sramtrm[2:0]` unconstrained) & `1,297`-PO
    alignments, and `135 / 135` structural `peri_axi2ahb` tie-off verification.
@@ -189,7 +189,7 @@ public def main (args : List String) : IO UInt32 := do
   let cfg := bioTopHarnessCfg rawTop true true false
   let lowered ← IO.ofExcept (lowerBioSubmoduleFromDesign rawDesign classified bioTopModName cfg)
   let tElab1 ← IO.monoMsNow
-  IO.println <| s!"  Elaborated bio_netlist_redacted.v (sha=true) in " ++
+  IO.println <| s!"  Elaborated bio-labeled-redacted.v (sha=true) in " ++
     s!"{tElab1 - tElab0} ms: I={lowered.aigerSeq.I} L={lowered.aigerSeq.L} " ++
     s!"O={lowered.aigerSeq.O} A={lowered.aigerSeq.A}"
   -- 3. Bijective 11,849-FF RMap + PI/PO + 135 bridge tie-offs (3 DFT/BIST ties; sramtrm free)

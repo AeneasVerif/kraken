@@ -1842,7 +1842,10 @@ private def l0c1OpBodyLenU64 (n p : Nat) (ws : Array UInt64) (tag : UInt64) (bp 
   else if tag == 13 then let t := (ws.getD (bp + 1) 0).toNat; 2 + t + t * n
   else if tag == 14 then
     let t := (ws.getD (bp + 1) 0).toNat; 3 + t + (ws.getD (bp + 2) 0).toNat + t * n
-  else if tag == 15 then 2 + (if ws.getD bp 0 == 0 then n else 0)
+  else if tag == 15 then
+    let mode := ws.getD bp 0
+    if mode == 2 then 3 + n + 2 * (ws.getD (bp + 2) 0).toNat
+    else 2 + (if mode == 0 then n else 0)
   else if tag == 16 then 2 + Cases.align8 p / 8
   else 0
 

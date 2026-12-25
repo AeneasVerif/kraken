@@ -1,0 +1,53 @@
+# One per line: <module to import> <fully qualified constant>.
+# Stage P2: Dual-Arch Verified Analytic Rigid/Mirror Transform & Polyhedral-to-Analytic
+# Promotion Engine (NativeBRepVKernelAnalyticXform, 40 pure-GPR fns / 6 exports,
+# Amd64 + Arm64, 0 externs, 0 exits, 0 relocations, 100% Tier-1 Total Correctness).
+# All 42 headlines below are verified audit_axioms --strict-std3 bad=0 (0 unsafe, <= std3);
+# DAG-heavy vkax_promote_poly_to_csg_wp, Unit.{SegCert,Mod_ok,Unit}, CallSpecs, and
+# {Amd64,Arm64}.NativeBRepVKernelAnalyticXform{,Soundness}.* theorems carry passing in-file
+# #assert_std3 + arch-isolated `#print axioms <= std3` (excluded here per audit_axioms
+# unmemoized-tree-walk / >16 GiB RAM guard).
+
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformMath LeanQbe.T.Examples.BRep.Proofs.vkax_rigid_mat_det_sign
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformMath LeanQbe.T.Examples.BRep.Proofs.vkax_rigid_mat_row_ortho
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformMath LeanQbe.T.Examples.BRep.Proofs.vkax_applyRigidReal_left_inv
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformMath LeanQbe.T.Examples.BRep.Proofs.vkax_applyRigidReal_right_inv
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformMath LeanQbe.T.Examples.BRep.Proofs.vkax_applyRigidReal_isometry
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformMath LeanQbe.T.Examples.BRep.Proofs.vkax_applyRigidReal_regularize_iff
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformMath LeanQbe.T.Examples.BRep.Proofs.vkax_xform_surf_valid
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformMath LeanQbe.T.Examples.BRep.Proofs.vkax_xform_surf_local_real
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformMath LeanQbe.T.Examples.BRep.Proofs.vkax_xform_surf_set3_equivariant
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformMath LeanQbe.T.Examples.BRep.Proofs.vkax_xform_csg_valid
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformMath LeanQbe.T.Examples.BRep.Proofs.vkax_xform_csg_set3_equivariant
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformMath LeanQbe.T.Examples.BRep.Proofs.vkax_xform_shell_preserves_watertight_and_cones
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformMath LeanQbe.T.Examples.BRep.Proofs.vkax_xform_shell_preserves_stepV3_loops
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformMath LeanQbe.T.Examples.BRep.Proofs.vkax_xform_shell_pcurve_mirror_kind
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformPromoteMath LeanQbe.T.Examples.BRep.Proofs.vkax_findOrigAxis_sound
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformPromoteMath LeanQbe.T.Examples.BRep.Proofs.vkax_findPlaneOrig_sound
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformPromoteMath LeanQbe.T.Examples.BRep.Proofs.vkax_buildPlaneFrame_eval_real
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformPromoteMath LeanQbe.T.Examples.BRep.Proofs.vkax_promote_poly_to_csg_set3_eq
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformPromoteMath LeanQbe.T.Examples.BRep.Proofs.vkax_promote_poly_shell_watertight_and_cones
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformCoreWp LeanQbe.T.Examples.BRep.Proofs.vkax_gcd_u64_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformCoreWp LeanQbe.T.Examples.BRep.Proofs.vkax_gcd_abs_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformCoreWp LeanQbe.T.Examples.BRep.Proofs.vkax_isqrt_u64_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformCoreWp LeanQbe.T.Examples.BRep.Proofs.vkax_mat_det_sign_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformCoreWp LeanQbe.T.Examples.BRep.Proofs.vkax_check_rigid_mat_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformCoreWp LeanQbe.T.Examples.BRep.Proofs.vkax_check_surf_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformCoreWp LeanQbe.T.Examples.BRep.Proofs.vkax_sdiv_pos_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformSurfCsgWp LeanQbe.T.Examples.BRep.Proofs.vkax_xform_step_pt_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformSurfCsgWp LeanQbe.T.Examples.BRep.Proofs.vkax_xform_dir3_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformSurfCsgWp LeanQbe.T.Examples.BRep.Proofs.vkax_xform_surf_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformSurfCsgWp LeanQbe.T.Examples.BRep.Proofs.vkax_xform_csg_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformShellMirrorWp LeanQbe.T.Examples.BRep.Proofs.vkax_pcurve_pt_kind_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformShellMirrorWp LeanQbe.T.Examples.BRep.Proofs.vkax_mirror_he_idx_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformShellWp LeanQbe.T.Examples.BRep.Proofs.vkax_xform_shell_geom_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformShellMainWp LeanQbe.T.Examples.BRep.Proofs.vkax_xform_shell_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformPromoteCsgWp LeanQbe.T.Examples.BRep.Proofs.vkax_build_plane_frame_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformPromoteCsgWp LeanQbe.T.Examples.BRep.Proofs.vkax_find_orig_axis_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformPromoteCsgWp LeanQbe.T.Examples.BRep.Proofs.vkax_find_plane_orig_wp
+# Note: vkax_promote_poly_to_csg_wp verified via in-file #assert_std3 + #print axioms <= std3.
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformPromoteShellWp LeanQbe.T.Examples.BRep.Proofs.vkax_promote_poly_edges_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformPromoteShellMainWp LeanQbe.T.Examples.BRep.Proofs.vkax_promote_poly_shell_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelAnalyticXformMod_checkAcyclic
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelAnalyticXform_allFns_wf
+LeanQbe.T.Examples.BRep.Proofs.VKernelAnalyticXformUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelAnalyticXformSpecs_sigs

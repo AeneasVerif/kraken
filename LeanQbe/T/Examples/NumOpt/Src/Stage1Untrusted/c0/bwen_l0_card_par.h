@@ -983,24 +983,43 @@ static inline bool finalize_root_cert(L0CardState *rst, f64 tol_abs,
   if (use_obbt) {
     emit_obbt_pool_snap_vec(rst, w, n_events);
     for (u64 oi = 0ULL; oi < rst->obbt_emit_cnt; ++oi) {
+      u64 omode = rst->obbt_emit_mode[oi];
       w.push_back(L0C1_OP_OBBT_TIGHTEN);
-      w.push_back(rst->obbt_emit_mode[oi]);
+      w.push_back(omode);
       w.push_back(c0_f64_to_bits(rst->obbt_emit_mu[oi]));
-      if (rst->obbt_emit_mode[oi] == L0C1_OBBT_DUAL_XJ) {
-        const f64 *th = rst->emit_thetas + (u64)rst->obbt_emit_th_slot[oi] * (rst->prob->n + 1ULL);
+      if (omode == L0C1_OBBT_DUAL_KKT) {
+        u32 tsl = rst->obbt_emit_th_slot[oi];
+        if (tsl == 0xFFFFFFFFu || (u64)tsl >= rst->emit_theta_len ||
+            rst->obbt_emit_kkt_off == nullptr || rst->obbt_emit_kkt_len == nullptr ||
+            rst->emit_kkt_col == nullptr || rst->emit_kkt_tau == nullptr) {
+          return false;
+        }
+        u64 koff = (u64)rst->obbt_emit_kkt_off[oi];
+        u64 nk = (u64)rst->obbt_emit_kkt_len[oi];
+        if (koff + nk > rst->emit_kkt_len) {
+          return false;
+        }
+        w.push_back(nk);
+        const f64 *th = rst->emit_thetas + (u64)tsl * (rst->prob->n + 1ULL);
+        for (u64 i = 0ULL; i < rst->prob->n; ++i) w.push_back(c0_f64_to_bits(th[1ULL + i]));
+        for (u64 k = 0ULL; k < nk; ++k) {
+          w.push_back((u64)rst->emit_kkt_col[koff + k]);
+          w.push_back(c0_f64_to_bits(rst->emit_kkt_tau[koff + k]));
+        }
+      } else if (omode == L0C1_OBBT_DUAL_XJ) {
+        u32 tsl = rst->obbt_emit_th_slot[oi];
+        if (tsl == 0xFFFFFFFFu || (u64)tsl >= rst->emit_theta_len) {
+          return false;
+        }
+        const f64 *th = rst->emit_thetas + (u64)tsl * (rst->prob->n + 1ULL);
         for (u64 i = 0ULL; i < rst->prob->n; ++i) w.push_back(c0_f64_to_bits(th[1ULL + i]));
       }
       n_events += 1ULL;
     }
-    if (rst->root_scr_head != 0xFFFFFFFFu) {
-      if (!emit_scr_chain_vec(rst, rst->root_scr_head, w, n_events)) return false;
-    }
-    emit_pool_vec(final_pool, w, n_events);
-  } else {
-    emit_pool_vec(final_pool, w, n_events);
-    if (rst->root_scr_head != 0xFFFFFFFFu) {
-      if (!emit_scr_chain_vec(rst, rst->root_scr_head, w, n_events)) return false;
-    }
+  }
+  emit_pool_vec(final_pool, w, n_events);
+  if (rst->root_scr_head != 0xFFFFFFFFu) {
+    if (!emit_scr_chain_vec(rst, rst->root_scr_head, w, n_events)) return false;
   }
   u64 max_depth = 1ULL;
   bool has_defers = false;
@@ -1155,7 +1174,7 @@ struct WorkerScratch {
     pc_sum1.assign(rst->pc_sum1, rst->pc_sum1 + p);
     pc_cnt0.assign(rst->pc_cnt0, rst->pc_cnt0 + p);
     pc_cnt1.assign(rst->pc_cnt1, rst->pc_cnt1 + p);
-    persp_cands.assign(p, 0u);
+    persp_cands.assign(2ULL * p, 0u);
     root_assign.assign(ps, L0_CARD_FAST_UNDEC);
     cur_assign.assign(ps, L0_CARD_FAST_UNDEC);
     in_ws.assign(ps, 0u);
@@ -1299,7 +1318,7 @@ static inline uint64_t bwen_l0_card_par_solve(const uint8_t *prob_buf, uint64_t 
   /* When sharding may happen, defer OBBT to primal-sphere mode (mode 1) so every SHARD_INIT
    * shard replays the exact same verified OP_OBBT_TIGHTEN(PRIMAL_XJ, 0) as T_root! */
   if (par_cfg.enable_obbt && !may_shard) rst->flags |= L0_CARD_FAST_FLAG_OBBT;
-  else rst->flags &= ~L0_CARD_FAST_FLAG_OBBT;
+  else rst->flags &= ~(L0_CARD_FAST_FLAG_OBBT | L0_CARD_FAST_FLAG_KKT_OBBT);
   if (emit_on) {
     rst->flags |= L0_CARD_FAST_FLAG_EMIT_L0C1;
     l0c_attach_emit_arena(rst, root_work.data() + base_wb, root_emit_extra);
@@ -1330,6 +1349,7 @@ static inline uint64_t bwen_l0_card_par_solve(const uint8_t *prob_buf, uint64_t 
   rst->emit_theta_len = 0ULL;
   rst->emit_scr_len = 0ULL;
   rst->emit_mc_w_len = 0ULL;
+  rst->emit_kkt_len = 0ULL;
 
   f64 root_mu = l0c_init_root(rst);
 

@@ -113,26 +113,19 @@ theorem ite_dt (c : Bool) (x y : Option Int) (h : x = some 1) (h2 : y = some 1) 
     (if c then x else y) ≠ none := by sundance
 #assert_sundance_axioms ite_dt
 
-/-! ## Expected failures: case splits and mixed `DT + LIA`
+/-! ## Structure extensionality & expected failures (mixed `DT + LIA`)
 
-Post-Audit R64 (`PROB.ASSERTS` parity lockdown), the solver fails closed with `UNKNOWN` instead of
-appending tester case-split or mixed `DT + LIA` assertions to the problem. `by sundance` then
-retries without datatypes, where they are satisfiable. -/
+Single-constructor structure extensionality (`P2`) closes directly under `CdclT` + `CheckCoreExt`,
+whereas mixed `DT + LIA` assertions that would need uncertified `PROB.ASSERTS` extensions still
+fail closed with `UNKNOWN` and retry without datatypes. -/
 
 structure P2 where
   x : Int
   y : Int
   deriving SmtDatatype
 
-/-- note: retried without datatypes -/
-#guard_msgs (substring := true) in
-example (p q : P2) (h1 : p.x = q.x) (h2 : p.y = q.y) : p = q := by sundance
-
-/--
-error: sundance: the solver gave up: solver returned UNKNOWN (flags: none)
--/
-#guard_msgs in
-example (p q : P2) (h1 : p.x = q.x) (h2 : p.y = q.y) : p = q := by sundance_dtonly
+theorem p2_ext (p q : P2) (h1 : p.x = q.x) (h2 : p.y = q.y) : p = q := by sundance_dtonly
+#assert_sundance_axioms p2_ext
 
 /-- note: retried without datatypes -/
 #guard_msgs (substring := true) in
@@ -221,18 +214,17 @@ theorem ma_acyclic (x : MA Int) : x ≠ .b (.c x) := by sundance
 
 /-! ## Satisfiable goals -/
 
--- Datatype values in counterexamples are constructor terms (`v!k`: an `Int` class without a
--- value in the model).
+-- Datatype values in counterexamples are constructor terms with concrete LIRA `Int` fields.
 /--
 counterexample:
-  xs := [v!
+  xs := [1]
 -/
 #guard_msgs (substring := true) in
 example (xs : List Int) (h : xs ≠ []) : xs = [0] := by sundance
 
 /--
 counterexample:
-  t := Tree.node Tree.leaf v!
+  t := Tree.node Tree.leaf 1 Tree.leaf
 -/
 #guard_msgs (substring := true) in
 example (t : Tree) (h : t ≠ .leaf) : t = .node .leaf 0 .leaf := by sundance

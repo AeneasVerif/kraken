@@ -167,12 +167,14 @@ structure IcgCellSpec where
   gclkPin : String := "GCLK"
   edgePol : ClockPolarity := .posedge
 
-/-- Level-sensitive latch specification (such as a DFT scan-chain lockup latch).
+/-- Level-sensitive latch specification (such as a DFT scan-chain lockup latch or an
+async-clear storage latch like `sg13cmos5l_dlhrq_1`).
 When `transparent = true`, synchronous lowering treats the latch as a combinational
 pass-through (`Q := D`, optional `QN := !D`) only after verifying that `enPin` either
 traces to constant-active (`enPol.activeBool`) or to the module's ungated synchronous
-`rootClock`. Opaque/gated/arbitrary-enable latches and `transparent = false` latches
-are rejected during synchronous lowering. -/
+`rootClock`. State-holding (`stateHolding = true`, `transparent = false`) latches are
+rejected during direct synchronous lowering and must be lowered through the verified
+two-phase latch-to-virtual-DFF reduction (`LatchPhaseReduction`). -/
 structure LatchCellSpec where
   dPin : String := "D"
   enPin : String := "E"
@@ -180,6 +182,38 @@ structure LatchCellSpec where
   qPin : String := "Q"
   qnPin : Option String := some "QN"
   transparent : Bool := true
+  /-- Optional asynchronous clear/reset pin (e.g. active-low `RESET_B` on `dlhrq_1`). -/
+  rst : DffResetSpec := {}
+  /-- `true` for real state-holding level-sensitive latches (`dlhrq_1`), `false` for
+  transparent scan lockup latches (`dlhq_1`). -/
+  stateHolding : Bool := false
+
+namespace LatchCellSpec
+
+/-- Foundry level-sensitive latch transition matching Liberty `latch (IQ, IQN)` semantics:
+async clear dominates enable; when enabled, `Q := D`; otherwise holds `curQ`. -/
+@[expose] def evalPhase (spec : LatchCellSpec) (rstAct enAct dVal curQ : Bool) : Bool :=
+  match spec.rst.kind with
+  | .async =>
+    if rstAct then spec.rst.resetVal
+    else if enAct then dVal else curQ
+  | _ =>
+    if enAct then dVal else curQ
+
+end LatchCellSpec
+
+namespace IcgCellSpec
+
+/-- Foundry two-phase posedge-ICG (`latch_posedge`, e.g. `sg13cmos5l_lgcp_1`) transition
+matching Liberty `statetable ("CLK GATE", "int_GATE")` and `GCLK = CLK * int_GATE`:
+- `clkHigh = false` (`Φ₀` low phase): internal latch transparent (`intGate' = enAct`),
+  `gclk = false`.
+- `clkHigh = true` (`Φ₁` high phase): internal latch holds (`intGate' = intGate`),
+  `gclk = intGate`. -/
+@[expose] def evalPhase (clkHigh enAct intGate : Bool) : Bool × Bool :=
+  if clkHigh then (intGate, intGate) else (enAct, false)
+
+end IcgCellSpec
 
 /-- Named port of a black-box macro cell. -/
 structure BlackboxPortSpec where
@@ -317,7 +351,8 @@ def portWidth? (k : CellKind) (port : String) : Option Nat :=
       none
   | .latch spec =>
     if port == spec.dPin || port == spec.enPin || port == spec.qPin ||
-        spec.qnPin == some port then
+        spec.qnPin == some port ||
+        (spec.rst.kind != .none && spec.rst.pin == some port) then
       some 1
     else
       none

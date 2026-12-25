@@ -1,21 +1,25 @@
 #!/usr/bin/env bash
-# Fetch or locate the external Baochip-1x taped-out gate-level netlist (`vex-redacted-clean.v`)
+# Fetch or locate the external public Baochip-1x taped-out gate-level netlist
+# (`vex-labeled-redacted-clean.v`, baochip/vex-sim @ 5ade4340797969f90fcc6d2211759b597eab243e)
 # and verify its pinned SHA-256 digest against `CellLibAudit.sha256_vexRedactedClean`.
 #
 # Note: All Lean modules under `LeanQbe/T/Examples/Quartz/Bao1x/` (and default targets of
-# `Bao1x/Netlist/`) compile via `lake build` WITHOUT this netlist present on disk. Only building
-# the opt-in live whole-chip theorem (`cd LeanQbe/T/Examples/Quartz/Bao1x/Netlist && ./check.sh`
-# or `lake build LiveWholeChip`) reads it and verifies its SHA-256 in pure Lean (fail-closed).
+# `tier1/Bao1xNetlist/`) compile via `lake build` WITHOUT this netlist present on disk. Only
+# building the opt-in live whole-chip target (`Bao1xLiveWholeChip`) reads it and verifies its
+# SHA-256 via LeanQbe's verified x86-64 `sha256HashProc` (fail-closed).
 #
 # Usage:
+#   ./fetch_netlist.sh [DEST_DIR]
+#   # or override the download URL / copy from a local path:
 #   BAOCHIP_NETLIST_URL="https://..." ./fetch_netlist.sh [DEST_DIR]
-#   # or copy from a local path:
-#   BAOCHIP_NETLIST_SRC="/path/to/vex-redacted-clean.v" ./fetch_netlist.sh [DEST_DIR]
+#   BAOCHIP_NETLIST_SRC="/path/to/vex-labeled-redacted-clean.v" ./fetch_netlist.sh [DEST_DIR]
 set -euo pipefail
 
-EXPECTED_SHA256="b04ba39c68267ed62adac10115cab848eff5302e3b9e0e75ba7295a0416c801b"
+DEFAULT_URL="https://raw.githubusercontent.com/baochip/vex-sim/5ade4340797969f90fcc6d2211759b597eab243e/lib/netlist/vex-labeled-redacted-clean.v"
+EXPECTED_SHA256="384a1f42a40e08994ca3a5c47ac3af6f61cb2f9c9204d11f68ba90de3049ba5b"
 DEST_DIR="${1:-${BAOCHIP_NETLIST_DIR:-/tmp/bao1x_netlist}}"
-DEST_FILE="${DEST_DIR}/vex-redacted-clean.v"
+DEST_FILE="${DEST_DIR}/vex-labeled-redacted-clean.v"
+FETCH_URL="${BAOCHIP_NETLIST_URL:-${DEFAULT_URL}}"
 
 mkdir -p "${DEST_DIR}"
 
@@ -31,17 +35,17 @@ fi
 
 if [ -n "${BAOCHIP_NETLIST_SRC:-}" ] && [ -f "${BAOCHIP_NETLIST_SRC}" ]; then
   cp -f "${BAOCHIP_NETLIST_SRC}" "${DEST_FILE}"
-elif [ -n "${BAOCHIP_NETLIST_URL:-}" ]; then
+elif [ -n "${FETCH_URL}" ]; then
   if command -v curl >/dev/null 2>&1; then
-    curl -fSL "${BAOCHIP_NETLIST_URL}" -o "${DEST_FILE}"
+    curl -fSL "${FETCH_URL}" -o "${DEST_FILE}"
   elif command -v wget >/dev/null 2>&1; then
-    wget -O "${DEST_FILE}" "${BAOCHIP_NETLIST_URL}"
+    wget -O "${DEST_FILE}" "${FETCH_URL}"
   else
-    echo "ERROR: neither curl nor wget found to fetch BAOCHIP_NETLIST_URL." >&2
+    echo "ERROR: neither curl nor wget found to fetch ${FETCH_URL}." >&2
     exit 1
   fi
 else
-  echo "ERROR: set BAOCHIP_NETLIST_URL or BAOCHIP_NETLIST_SRC to fetch vex-redacted-clean.v." >&2
+  echo "ERROR: set BAOCHIP_NETLIST_URL or BAOCHIP_NETLIST_SRC to fetch vex-labeled-redacted-clean.v." >&2
   echo "Expected SHA-256: ${EXPECTED_SHA256}" >&2
   exit 1
 fi
