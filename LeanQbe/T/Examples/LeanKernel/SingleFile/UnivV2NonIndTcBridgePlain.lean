@@ -46,59 +46,32 @@ open LeanQbe.T.Std.Alloc.Spec LeanQbe.T.Std.Alloc.Spec.Slab
 open LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
 open Runtime.LeanObj Runtime.Spec Runtime.ProofsLeanObj Runtime.ProofsTwoZoneExt
 open Core.Spec Core.Expr Core.Name Core.Level Core.ProofsTwoZone
-open Core.ProofsNameLevelCtors (lkStringMemAt)
 open Env.Decl Env.Spec Env.ProofsEnv Env.ProofsEnvMut Env.ProofsUpstreamBase
 open Env.AddDecl Env.AddDeclProofs Env.DeclCicBridge Env.InductiveCicBridge
-open Env.QuotProofs (SpecMono lkCps lkCps_mono lkExpVoidCps lkExpValCps)
+open Env.QuotProofs (SpecMono)
 open TypeChecker.Spec TypeChecker.EngineProofs
 open TypeChecker.EngineWpFullRec TypeChecker.EngineWpFullCic
-open TypeChecker.EngineWpState (lkExprMapMem lkExprPsetMem lkTcStateMem)
 open Spec Spec.Model Spec.ModelCastBase Spec.Consistency Spec.TcEnvMetaCastCore Spec.TcEnvMetaSound
 open Kernel KernelV2 Wp Wp2 FullWpCanon FullWpL1Env FullWpL1Check FullWpL2Api FullWpL3Plain
 open UnivHeapDen hiding LkHeapDen
 open UnivDecodeSpec UnivDecodeHelpersWp UnivDecodeBridgeWpBase
-open UnivArenaDriverWpBase (sfScratchOwn sfScratchPad sfTcStateInitMem)
 open UnivArenaTotalSafetyWpBase
-open UnivDeclStepTotalSafeBase (sfSafeTcInv sfSafeEnvInv)
-open UnivDeclStepTotalSafeAddDeclBase (lkEnvAddDeclExtSpec)
-open UnivAddDeclLeafTotalSafeStructBase (lkExprCheckStructuralSafeSpec)
-open UnivLeafUpdQuotSafeUpd (lkEnvUpdateCleanSingleSafeSpec)
-open UnivLeafQuotSafeCore (lkEnvAddQuotSafeSpec)
+open UnivDeclStepTotalSafeBase (sfSafeTcInv)
 open UnivAddDeclOwned UnivAddDeclCoreWpBase UnivAddDeclCoreWp UnivAddDeclCoreWpEnv
-open UnivAddDeclIndWpBase (SfScratchOwned SfLiveEnvCore lkSfCtxMem_to_region
-  lkAddDeclTcOpsMem_to_region)
-open UnivAddDeclIndWp (SfSupportedDecl SfDeclStepExtFrame)
 open UnivArenaSnapWpBase UnivArenaSnapWpCleanCore UnivArenaSnapWpZone UnivArenaSnapWpZoneOps
-open UnivTcCicEnvWpBase (liveCtor_sep)
-open UnivTcCicEnvWpZoneEx (lkDecExtCoreSpec lkTwoZoneExt_to_liveHeapInv lkTwoZoneExt_free_buf)
-open UnivTcWhnfDeepWpBase (rcAdd1 rcSupp heapReach_mono_root)
+open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_to_liveHeapInv)
+open UnivTcWhnfDeepWpBase (rcSupp heapReach_mono_root)
 open UnivTcDefEqDeltaWpBase (LiveFootprint)
 open UnivTcBudgetStepSoundLift (sfTcCompiledExtEnv)
 open UnivTcBudgetStepMemSafeBase (tcMemSafeDagConst)
 open UnivTcFullCicBase UnivTcFullCicCic UnivTcFullCicCic2 UnivTcFullCicCic3 UnivTcFullCicCastEnv
 open UnivTcFullCicSound (isDefEqCastB_wf)
-open UnivSingleFileDeclLoop (SfDeclLoopInvCastB)
 open UnivV2AccelTcSafeTop (sfV2AdTcEnv)
-open UnivV2AccelTcSafeTopBridgeBase (lkTcDestroyExtCoreSpec lkTcClearErrExtCoreSpec
-  sfV2AdBridge_tcMem_to_region120)
-open UnivV2SimpleIndSafeState (v2HeapInv v2HeapInv_weaken v2BagOfOptPtr v2BagOfTcTmp)
-open UnivV2SimpleIndSafeSpecs (v2ExtFramedSplit v2EnvExtSplit v2TcCacheBufs v2TcClearCachesSpec)
-open UnivV2SimpleIndSafeTcAdapters (v2_extFramed_cell32_upd)
-open UnivV2LoopInvAlignState (v2AlignEnvInv v2AlignTcInv)
+open UnivV2SimpleIndSafeState (v2HeapInv v2HeapInv_weaken)
+open UnivV2SimpleIndSafeSpecs (v2TcCacheBufs)
 open UnivV2LoopAlignPostLeavesUnsync (v2AdPlainAlignRunMem v2AdPlain_4adapters_Γ1b_unsync)
-open UnivV2Std3GateWpBase (lkSfV2DeclDepthNoMDataSpec)
-open UnivV2Std3GateWpTop (LkEnvDataReflectsLkEnv LkDeclStd3GateOk lkV2IndMkShortNameEqSpec)
-open UnivV2IndObsBase (v2ObsCodeSpecMono v2ObsCodeSpecAll v2ObsEnvPostMono v2ObsEnvAll)
+open UnivV2IndObsBase (v2ObsCodeSpecAll)
 open UnivV2IndObsFinalCloseTcBridge (v2Obs_liveHeapInv_expr_det)
-open UnivV2CapstoneSoundStepBase (lkSfV2AdPostPreDeclHooks)
-open UnivV2CapstoneSoundStepCore (sfV2Capstone_keepMetaOnFrame_ctxSt)
-open UnivV2SoundStepLeafCloseAddDeclBase (ad_checkName_to_local)
-open UnivV2QuotAndNonIndSoundDeclContains (LkEnvContainsDecl VEnvContainsDecl)
-open UnivV2QuotAndNonIndSoundPlainAddDecl
-  (sfV2Plain_lkCheckNameSpec_of_align sfV2Plain_sfEnvAddConst0Spec_of_align
-   sfV2Plain_sfExprCheckStructuralGenSpec_of_align sfV2Plain_sfEnvUpdateCleanSingleGenSpec_of_align
-   sfV2Plain_sfDecRealSpec_of_align)
-open UnivV2KissatMvNonIndQuotInit (sfV2Align_addDecl_quot_sound_uncond)
 open UnivV2NonIndTcBridgeBase
 open UnivV2NonIndTcBridgeStore
 open scoped LeanQbe.T.FC

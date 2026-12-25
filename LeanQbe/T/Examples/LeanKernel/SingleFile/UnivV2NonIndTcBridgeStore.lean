@@ -28,11 +28,16 @@ meta import LeanQbe.T.Native.Std3Guard
    walks `sfEnvStoreConst0Spec` directly from `sfOpsDenEnvFramedWf ... false` (arbitrary `hooks`,
    ZERO `LkMpzAllocClosedOn`!), delivering `lkenv.addConst ci = some lkenv'` and
    `sfOpsDenEnvFramedWf ... false m' envPtr lkenv'`.
-2. **`v2NonInd_addDecl_axDefnThm_sound_declContains`:**
+2. **`v2NonInd_addConst_cic_step`:**
+   discharges `WFStd3CastB`, `TrEnvCastB`, `EnvFreshAligned`, `env.LE env'`,
+   `LkEnvContainsDecl`, `VEnvContainsDecl`, and `SfLiveEnvCore` for a verified `axInfo`,
+   `defnInfo`, or `thmInfo` constant addition step.
+3. **`v2NonInd_addDecl_axDefnThm_sound_declContains`:**
    unified `axDecl` / `defnDecl` / `thmDecl` `lk_env_add_decl` soundness + declaration containment
    walker over `foldFnEnv ro Ψ_ad Γ0 lkSfV2AdPostPreDeclHooks` for ARBITRARY `hooks` (`0#64` Plain
-   and `blk + 400#64 ≠ 0#64` Live Mode-V), consuming the discharged `checkConstantVal`, `isProp`,
-   and `checkValHasType` CIC specs directly (ZERO `v2NonIndTcBridge`, ZERO `hDet`!).
+   and `blk + 400#64 ≠ 0#64` Live Mode-V), consuming a pre-verified
+   `hSoundDecl : lkCWrapVoidSpec (lkLeanAddDeclSpec ...) ...` directly (ZERO `v2NonIndTcBridge`,
+   ZERO `hDet`!).
 -/
 
 set_option autoImplicit false

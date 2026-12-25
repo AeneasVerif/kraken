@@ -53,10 +53,10 @@ ZERO `v2NonIndTcBridge`, ZERO `hDet`, ZERO `hCb`, ZERO `hJitExec`, ZERO `hQuotIn
    compile-time `#eval`-verified `0`-hypothesis constructive witness genuinely exercising our
    newly discharged bridge theorems (`sfV2AdTcEnv_has_4adapters_cic_M0_fl128` on real
    `lkSfV2X64CanonDeps` + `lkSfV2TcX64BudgetApi` at live `lkSfV2AccelCodeSpec` AND Plain
-   `lkSfV2X64PlainCanonDeps` + `lkSfV2TcX64PlainBudgetApi`) together with real compiled
-   `lkSfV2KissatX64Img` (`8 MiB` `FnSpecGen`, `.data.rel.ro`/`SfNativeBinTableExactMem`, ALL `4/4`
-   `lk_sf_v2_ad_*`, `quotInit = false` + `Eq`/`Eq.refl` → `lkEnvAddQuotPure`, simultaneous
-   UNSAT+SAT `bvSolveVerifiedBin`, `WFStd3CastB`, and 12-pin `mv_kissat_cic`)!
+   `lkSfV2X64PlainCanonDeps` + `lkSfV2TcX64PlainBudgetApi` at `sfBotCodeSpec`) together with real
+   compiled `lkSfV2KissatX64Img` (`8 MiB` `FnSpecGen`, `LkSfV2CodeAddrsNonNull`, `RoConformsAt`,
+   live `lkSfV2AccelCodeSpec`, ALL `4/4` `lk_sf_v2_ad_*`, simultaneous UNSAT+SAT
+   `bvSolveVerifiedBin`, and dynamic 12-pin `mv_kissat_cic`)!
 -/
 
 set_option autoImplicit false
@@ -75,7 +75,6 @@ open LeanQbe.T.Examples.LeanKernel
 open Runtime.LeanObj Runtime.Spec Runtime.ProofsTwoZoneExt Core.Spec Core.ProofsTwoZone
 open Env.Decl Env.Spec Env.ProofsEnv Env.ProofsWhnf Env.AddDecl Env.AddDeclProofs
 open Env.DeclCicBridge Env.InductiveCicBridge
-open Env.QuotProofs (lkExpectedEqType lkExpectedEqReflType lkEnvAddQuotPure lkQuotCheckEqTypePure)
 open LeanQbe.T.Examples.LeanKernel.Env.Std3CleanCacheWp (lkEnvConstProofFastpathSpec)
 open Spec Spec.Model Spec.ModelCastBase Spec.Cert Spec.Consistency Spec.CallSafeAdequacy
 open Spec.TcEnvMetaCastCore Spec.TcEnvMetaSound Spec.TcEnvMetaCastInv
@@ -103,7 +102,6 @@ open SingleFile.UnivLeafUpdQuotSafeUpd (lkEnvUpdateCleanSingleSafeSpec)
 open SingleFile.UnivLeafQuotSafeCore (lkEnvAddQuotSafeSpec)
 open SingleFile.UnivAddDeclIndWpBase (SfScratchOwned SfLiveEnvCore)
 open SingleFile.UnivAddDeclIndWp (SfSupportedDecl SfDeclStepExtFrame)
-open SingleFile.UnivModeVRootedCbSafeGate4 (SfNativeBinTableMem)
 open SingleFile.UnivNativeBinSlabIndepBitblast SingleFile.UnivModeVRootedCbSafeKissat
 open SingleFile.UnivTcCicEnvWpZoneEx (lkDecExtCoreSpec)
 open SingleFile.UnivTcCicEnvWpCtors
@@ -1080,7 +1078,7 @@ genuinely exercises our newly discharged bridge theorems on the REAL compiled `1
 3. **Live `lkSfV2AccelCodeSpec` + ALL `4/4` Compiled `lk_sf_v2_ad_*` Adapters in
    `lkSfV2X64CanonΓ` & `lkSfV2AdCodeSpec`** (`M = 0, fl = 128`);
 4. **Simultaneous Concrete UNSAT (`= 20`, `Unsat`) + SAT (`≠ 20`, `¬ Unsat`) `bvSolveVerifiedBin`
-   + `WFStd3CastB` + `19`-Rule `EnvModel boundedHierarchy8` + Dynamic 12-Pin `mv_kissat_cic`**! -/
+   + Dynamic 12-Pin `mv_kissat_cic` Pass/Miss & `evalNativeBinRc = 20`**! -/
 theorem lkSfV2NonIndBridgeClosedX64_zero_hyp_witness :
     -- 1. Newly discharged compiled 4-adapter CIC bridge on REAL X64 (BOTH Live Mode-V AND Plain!):
     ((let Ψlive := lkSfV2AccelCodeSpec lkSfV2X64CanonΓPlain nbcWitRo
@@ -1145,7 +1143,7 @@ theorem lkSfV2NonIndBridgeClosedX64_zero_hyp_witness :
          (Γr "lk_tc_ensure_sort" [i64, i64, i64] [i64])
          (Γr "lk_tc_is_prop" [i64, i64] [i32])
          (Γr "lk_tc_is_def_eq" [i64, i64, i64] [i32]))) ∧
-    -- 4. Simultaneous UNSAT+SAT `bvSolveVerifiedBin` + `WFStd3CastB` + 12-pin `mv_kissat_cic`:
+    -- 4. Simultaneous UNSAT+SAT `bvSolveVerifiedBin` + dynamic 12-pin `mv_kissat_cic`:
     ((∃ (hwpu : Qbe3WpSingleton bvSolveBufUnit.mod "bv_solve_bytes_buf"
             kissatUnsatBA kissatFuelBA (zeroByteArray kissatWorkCap8K))
         (hwps : Qbe3WpSingleton bvSolveBufUnit.mod "bv_solve_bytes_buf"

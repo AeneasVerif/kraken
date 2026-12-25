@@ -28,8 +28,8 @@ Constructive LIVE Mode-V (`hooks = blk + 400#64 ≠ 0#64`) walkers consuming
 `sfV2KissatMv_nonIndTcBridge_discharged` directly (ZERO `v2NonIndTcBridge`, ZERO `hDet`, ZERO
 `LkMpzAllocClosedOn`!):
 1. `v2Kissat_mask_le_on_twoZone` & `v2Kissat_mask_{trans,reach,liveCtor,liveExpr,liveLps,liveCVal}`,
-2. `v2Kissat_run_to_wf`, `v2Kissat_run_to_storeConst0`, `v2Kissat_run_dec_step`,
-   `v2Kissat_checkName_local_sound`,
+2. `v2Kissat_run_to_wf`, `v2Kissat_edSlots_reach`, `v2Kissat_run_to_storeConst0`,
+   `v2Kissat_run_dec_step`, `v2Kissat_checkName_local_sound`,
 3. `v2Kissat_checkConstantVal_sound` & `v2Kissat_checkValHasType_sound`.
 -/
 
