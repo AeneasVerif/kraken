@@ -1541,7 +1541,7 @@ theorem safegcd_590_eq_feInv {z : Nat} {s d f g : Int} {m : DivstepMat}
 /-! ## 4. Additional Pure-`BioIsa` Helpers, Comb Reconstruction & `BioSystem` Composition -/
 
 /-- Exact 8-word little-endian representation of the Ed25519 group order `L = edL`
-embedded in `.rodata` of `ed25519_3core_c1` (`0x0f08`) and `ed25519_4core_c2` (`0x0ea8`). -/
+embedded in `.rodata` of `ed25519_3core_c1` (`0x0f10`) and `ed25519_4core_c2` (`0x0ea8`). -/
 @[expose] def ed25519ConstLWords : List (BitVec 32) :=
   [ 0x5cf5d3ed#32, 0x5812631a#32, 0xa2f79cd6#32, 0x14def9de#32
   , 0x00000000#32, 0x00000000#32, 0x00000000#32, 0x10000000#32 ]
@@ -2326,8 +2326,8 @@ private theorem bioIsJump16_of_eq (lo : BitVec 16) (ofs : Int)
   exact ⟨h16, hdec⟩
 
 /-- Verified `_start` jump decode certificates for all 7 multi-core Ed25519 binaries. -/
-theorem bioIsJump16_3c0 : bioIsJump16 0xabd5#16 1524 = true := bioIsJump16_of_eq _ _ (by decide) rfl
-theorem bioIsJump16_3c1 : bioIsJump16 0xa3b5#16 1388 = true := bioIsJump16_of_eq _ _ (by decide) rfl
+theorem bioIsJump16_3c0 : bioIsJump16 0xad01#16 1552 = true := bioIsJump16_of_eq _ _ (by decide) rfl
+theorem bioIsJump16_3c1 : bioIsJump16 0xa345#16 1440 = true := bioIsJump16_of_eq _ _ (by decide) rfl
 theorem bioIsJump16_3c2 : bioIsJump16 0xab69#16 1434 = true := bioIsJump16_of_eq _ _ (by decide) rfl
 theorem bioIsJump16_4c0 : bioIsJump16 0xa56d#16 1706 = true := bioIsJump16_of_eq _ _ (by decide) rfl
 theorem bioIsJump16_4c1 : bioIsJump16 0xa54d#16 1698 = true := bioIsJump16_of_eq _ _ (by decide) rfl

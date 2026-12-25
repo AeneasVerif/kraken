@@ -1,15 +1,11 @@
-/* Core 0 (Round 9b): Ed25519 3-Core Signed 2x6-Comb (w=6, t=2, d=22), 7-Wave Zero-Bubble Schedule
- *   - 2,048 B tbl_ymx ONLY (const_inv2_590 moved to Core 1!)
- *   - Computes E' = H' - S locally in parallel with Core 2's Z2 = Z0^2!
- *   - 4x-unrolled FIFO helpers + 0-mis32 64B-stack fe_mul_win4_sh (+ MUL_A_FIFO on x18)
- *   - Dynamic stack: 112 B Phase 1 (+64 B fe_mul = 176 B peak!), 176 B Phase 4 (0 B leaf)
- */
+/* Core 0 (Opt v1): Ed25519 3-Core Signed 2x6-Comb (w=6, t=2, d=22), 7-Wave Zero-Bubble Schedule */
 #define FE_ADDSUB_FIFO
 #define FIFO_POP_REG  x16
 #define FIFO_PUSH_REG x17
-#define NEED_FE_SUB_MEM
+#define NEED_FE_SUB_S_FIFO
 #define MUL_A_FIFO    x18
 #define RED_UNROLL7
+#define SUB_S_1X
 #define NEED_FE_FREEZE
 #define NEED_SAFEGCD_DE
 #define NEED_TABLE_YMX
@@ -28,7 +24,7 @@ c0_pop_x16:
     ret
     .align 1
 c0_push_x17:
-    FIFO_PUSH_C x17, a0
+    FIFO_PUSH_2X x17, a0
     ret
     .align 1
 c0_push_x18_7f:
@@ -48,6 +44,13 @@ c0_pop_x18:
     FIFO_POP_2X x18, a0
     ret
 
+    .balign 4
+c0_addsub_ct:
+    bltz    a4, 2f
+    c.nop
+    j       fe_sub_ba_fifo
+2:  j       fe_add_fifo
+
 /* c0_madd_core: a4 = cmd -> computes U0, M0 = U0*tbl_ymx[cmd], E -> 32(sp) (64(sp) dead!) */
     .align 1
 c0_madd_core:
@@ -55,26 +58,16 @@ c0_madd_core:
     sw      a4, 64(sp)
     addi    a0, sp, 32
     mv      a1, sp
-    bltz    a4, 2f
-    jal     ra, fe_sub_ba_fifo
-    j       3f
-2:
-    jal     ra, fe_add_fifo
-3:
+    jal     ra, c0_addsub_ct
     lw      a4, 64(sp)
     andi    a3, a4, 0x7ff
-    lui     a2, %hi(tbl_ymx)
-    addi    a2, a2, %lo(tbl_ymx)
-    add     a2, a2, a3
+    addi    a2, a3, %lo(tbl_ymx)
     mv      a1, a0
     jal     ra, fe_mul
     lw      a4, 64(sp)
     mv      a1, a0
     lw      ra, 104(sp)
-    bltz    a4, 4f
-    j       fe_sub_ba_fifo
-4:
-    j       fe_add_fifo
+    j       c0_addsub_ct
 
     .align 2
 main:
@@ -96,9 +89,7 @@ main:
     mv      a3, x16             /* cmd_lo(21) <- C1 */
     sw      a3, 100(sp)
     andi    a3, a4, 0x7ff
-    lui     a1, %hi(tbl_ymx)
-    addi    a1, a1, %lo(tbl_ymx)
-    add     a1, a1, a3
+    addi    a1, a3, %lo(tbl_ymx)
     addi    a0, sp, 32          /* fused ymx->x17, ypx<-x16, 32(sp) = E_init = ypx - ymx */
     jal     ra, fe_sub_ba_fifo
     jal     ra, c0_push_x18     /* E_init -> C2 */
@@ -121,16 +112,14 @@ main:
     mv      a1, sp
     jal     ra, fe_sqr
 
-    /* === W0->W1: fused A<->B -> H'=A+B (32(sp)) -> x17(C1); pop S<-x18(C2) -> 64(sp); E'=H'-S -> 64(sp) === */
+    /* === W0->W1: fused A<->B -> H'=A+B (32(sp)) -> x17(C1); fused E'=H'-pop(S<-x18) -> 64(sp)! === */
     addi    a0, sp, 32
     mv      a1, sp
     jal     ra, fe_add_fifo
     jal     ra, c0_push_x17     /* H' -> C1 */
-    addi    a0, sp, 64
-    jal     ra, c0_pop_x18      /* S <- C2 -> 64(sp) */
-    mv      a2, a0
     addi    a1, sp, 32
-    jal     ra, fe_sub_mem      /* E' = H'(32) - S(64) -> 64(sp) (in parallel with C2's Z2!) */
+    addi    a0, sp, 64
+    jal     ra, fe_sub_s_fifo   /* E' = H'(32) - pop(S<-x18) -> 64(sp)! */
 
     /* === W1: T1 = E' * H' -> 32(sp), push T1 -> x18 (C2) === */
     addi    a0, sp, 32
@@ -177,7 +166,7 @@ main:
     bgez    t0, .Lc0_loop
 
     /* === Phase 4: 3-Core Bernstein-Yang SafeGCD (d + e worker; 176 B frame, 0 B leaf!) === */
-    addi    sp, sp, -64         /* 0=d1, 32=e1, 64=X, 96=d0, 128=e0, 160=q, 164=r, 168=iter, 172=start_cyc */
+    addi    sp, sp, -64
     addi    a0, sp, 96
     li      a5, 8
 1:
@@ -185,7 +174,7 @@ main:
     addi    a0, a0, 4
     addi    a5, a5, -1
     bnez    a5, 1b
-    addi    a0, sp, 128         /* pop e0 = 2^-590 mod p <- x16 (Core 1)! */
+    addi    a0, sp, 128
     jal     ra, c0_pop_x16
     li      a3, 20
     sw      a3, 168(sp)
@@ -212,10 +201,8 @@ main:
     mv      s0, x27
     lw      s1, 164(sp)
     mv      a3, x26
-    xori    a4, a3, 96
-    mv      x26, a4
-    addi    a0, sp, 32
-    add     a0, a0, a4
+    xori    x26, a3, 96
+    addi    a0, a0, 32
     jal     ra, sg_update_de
     j       .Lc0_sg_loop
 

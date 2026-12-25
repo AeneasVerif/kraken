@@ -119,14 +119,14 @@ theorem ed25519_3bio_boot_step_any_core (r : List UInt8) (s0 s1 s2 : Nat) (sys :
   obtain ⟨hen, him, hf0, hc0, hc1, hc2⟩ := hinv
   refine ⟨fun hs0 => ?_, fun hs1 => ?_, fun hs2 => ?_⟩
   · obtain ⟨_, hsys, hc'⟩ := ed3_boot_core_step ⟨0, by decide⟩ ed25519_3core_c0 sys clk s0
-      0xabd5#16 1524 ed3C0MainPc (by
+      0xad01#16 1552 ed3C0MainPc (by
       rw [hen]
       rfl) him.1 ed25519_3core_c0_cert bioIsJump16_3c0
       (by exact hc0) hs0
     rw [hsys]
     exact ⟨hen, him, hf0, hc', hc1, hc2⟩
   · obtain ⟨_, hsys, hc'⟩ := ed3_boot_core_step ⟨1, by decide⟩ ed25519_3core_c1 sys clk s1
-      0xa3b5#16 1388 ed3C1MainPc (by
+      0xa345#16 1440 ed3C1MainPc (by
       rw [hen]
       rfl) him.2.1 ed25519_3core_c1_cert bioIsJump16_3c1
       (by exact hc1) hs1
@@ -141,7 +141,7 @@ theorem ed25519_3bio_boot_step_any_core (r : List UInt8) (s0 s1 s2 : Nat) (sys :
     exact ⟨hen, him, hf0, hc0, hc1, hc'⟩
 
 /-- Exact real-`BioSystemSteps` 3-core boot from `ed3BioSystemInit r`: all 3 cores reach their
-exact `main` entry points (`0x05f8`, `0x0570`, `0x059e`) with `sp = 0x1000` and core 3 disabled. -/
+exact `main` entry points (`0x0614`, `0x05a4`, `0x059e`) with `sp = 0x1000` and core 3 disabled. -/
 theorem ed25519_3bio_boot_reaches_main (r : List UInt8) (clk : BitVec 30) :
     ∃ sys',
       BioSystemSteps
@@ -161,20 +161,20 @@ theorem ed25519_3bio_boot_reaches_main (r : List UInt8) (clk : BitVec 30) :
   have h6 := (ed25519_3bio_boot_step_any_core r 2 2 1 _ clk h5).2.2 (by decide)
   exact ⟨_, .cons rfl (.cons rfl (.cons rfl (.cons rfl (.cons rfl (.cons rfl (.nil _)))))), h6⟩
 
-/-- Real-`stepSystem` multi-core W4 `ev1` (bit 1, mask 2) handshake: Core 1 sets bit 1 at `0x0650`,
-releasing Core 2 at `0x069e..0x06a2` in 4 `BioSystemSteps` to clear bit 1 before `c2_pop_x19`. -/
+/-- Real-`stepSystem` multi-core W4 `ev1` (bit 1, mask 2) handshake: Core 1 sets bit 1 at `0x065c`,
+releasing Core 2 at `0x06a0..0x06a4` in 4 `BioSystemSteps` to clear bit 1 before `c2_pop_x19`. -/
 theorem ed25519_3bio_system_w4_ev1_handshake (sys : BioSystem) (clk : BitVec 30)
     (hen : sys.coreEnabled = ⟨true, true, true, false⟩) (him : ed3ImemsLoaded sys.shared)
     (h1nt : sys.cores.e1.trapped = false) (h1np : sys.cores.e1.pendingWb = none)
-    (h1pc : sys.cores.e1.pc = 0x0650#32) (h1a0 : sys.cores.e1.regs.X10 = 2#32)
+    (h1pc : sys.cores.e1.pc = 0x065c#32) (h1a0 : sys.cores.e1.regs.X10 = 2#32)
     (h2nt : sys.cores.e2.trapped = false) (h2np : sys.cores.e2.pendingWb = none)
-    (h2pc : sys.cores.e2.pc = 0x069e#32) (h2a0 : sys.cores.e2.regs.X10 = 2#32)
+    (h2pc : sys.cores.e2.pc = 0x06a0#32) (h2a0 : sys.cores.e2.regs.X10 = 2#32)
     (hev0 : sys.shared.eventBits = 0#24) :
     ∃ sys',
       BioSystemSteps
         [ .coreStep ⟨1, by decide⟩ clk, .coreStep ⟨2, by decide⟩ clk
         , .coreStep ⟨2, by decide⟩ clk, .coreStep ⟨2, by decide⟩ clk ] sys sys' ∧
-      sys'.cores.e1.pc = 0x0652#32 ∧ sys'.cores.e2.pc = 0x06a4#32 ∧
+      sys'.cores.e1.pc = 0x065e#32 ∧ sys'.cores.e2.pc = 0x06a6#32 ∧
       sys'.shared.eventBits = 0#24 := by
   let env : BioCoreEnv := { quantum := false, clkCount := clk }
   have hs1 := (ed25519_3core_c1_sync_and_fsign_exact sys.cores.e1 sys.shared env env env
@@ -186,7 +186,7 @@ theorem ed25519_3bio_system_w4_ev1_handshake (sys : BioSystem) (clk : BitVec 30)
       rfl) (by exact hs1)
   let sys1 : BioSystem :=
     { sys with
-      cores := sys.cores.set ⟨1, by decide⟩ { sys.cores.e1 with pc := 0x0652#32 }
+      cores := sys.cores.set ⟨1, by decide⟩ { sys.cores.e1 with pc := 0x065e#32 }
       shared := { sys.shared with eventBits := 0#24 ||| (2#32 : BitVec 32).extractLsb' 0 24 } }
   have hbit1 : sys1.shared.eventBits.getLsbD 1 = true := by
     change (0#24 ||| (2#32 : BitVec 32).extractLsb' 0 24).getLsbD 1 = true
@@ -198,16 +198,16 @@ theorem ed25519_3bio_system_w4_ev1_handshake (sys : BioSystem) (clk : BitVec 30)
       exact h2a0
     rw [ha0]
     exact bit_and_aggregatedEvents_ne_zero sys1.shared 1 (by decide) hbit1
-  have h3 := stepSystem_waitEv_inline ⟨2, by decide⟩ sys1 clk 0x069e#32
+  have h3 := stepSystem_waitEv_inline ⟨2, by decide⟩ sys1 clk 0x06a0#32
     (by
       rw [hen]
       rfl) (by exact h2nt) (by exact h2np) (by exact h2pc) (by decide)
     (fetch_bioCryptoImage_half_of_region ⟨2, by decide⟩ ed25519_3core_c2 sys1.shared him.2.2
-      ed25519_3core_c2_cert (by decide) (by decide) 0x069e 0x8daa#16 (by decide) (by decide) rfl)
+      ed25519_3core_c2_cert (by decide) (by decide) 0x06a0 0x8daa#16 (by decide) (by decide) rfl)
     (fetch_bioCryptoImage_half_of_region ⟨2, by decide⟩ ed25519_3core_c2 sys1.shared him.2.2
-      ed25519_3core_c2_cert (by decide) (by decide) 0x06a0 0x85fa#16 (by decide) (by decide) rfl)
+      ed25519_3core_c2_cert (by decide) (by decide) 0x06a2 0x85fa#16 (by decide) (by decide) rfl)
     (fetch_bioCryptoImage_half_of_region ⟨2, by decide⟩ ed25519_3core_c2 sys1.shared him.2.2
-      ed25519_3core_c2_cert (by decide) (by decide) 0x06a2 0x8eaa#16 (by decide) (by decide) rfl)
+      ed25519_3core_c2_cert (by decide) (by decide) 0x06a4 0x8eaa#16 (by decide) (by decide) rfl)
     hagg
   refine ⟨_, .cons (congrArg Prod.fst hsys1) h3, rfl, rfl, ?_⟩
   change (0#24 ||| (2#32 : BitVec 32).extractLsb' 0 24) &&&
