@@ -10,13 +10,15 @@ public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.Flat
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.S0
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.S1
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.S2
+public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.S3
+public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker.S4
 import LeanQbe.T.FlatLemmas
 
 /-!
 # Whole-Module SysV x86-64 `LinkedCert` (`NumOpt.Amd64.L0CardChecker.Cert`)
 
-Assembles `bwenL0CardCheckerCert` (`48` fns: reuses `Convex.{cert00,cert01}` for the `18`
-`iv64.h` functions plus `14` `L0C1` cert shards `certL0c1_0..certL0c1_13` across `S0..S2`).
+Assembles `bwenL0CardCheckerCert` (`57` fns: reuses `Convex.{cert00,cert01}` for the `18`
+`iv64.h` functions plus `16` `L0C1` cert shards `certL0c1_0..certL0c1_15` across `S0..S4`).
 -/
 
 set_option autoImplicit false
@@ -30,7 +32,7 @@ open LeanQbe.T.Examples.NumOpt.Src
     List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
   [Convex.cert00, Convex.cert01, certL0c1_0, certL0c1_1, certL0c1_2, certL0c1_3, certL0c1_4,
    certL0c1_5, certL0c1_6, certL0c1_7, certL0c1_8, certL0c1_9, certL0c1_10, certL0c1_11,
-   certL0c1_12, certL0c1_13]
+   certL0c1_12, certL0c1_13, certL0c1_14, certL0c1_15]
 
 public theorem bwenL0CardChecker_fns_eq :
     (L0CardChecker.bwenL0CardCheckerMod.inlinePlan l0c1InlPlan).fns =

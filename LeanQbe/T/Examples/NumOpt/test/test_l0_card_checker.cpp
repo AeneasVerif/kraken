@@ -926,9 +926,312 @@ static bool test_obbt_e2e_and_neg_xt_theta(void) {
   return true;
 }
 
+static bool test_p0_emitter_regressions(void) {
+  auto check_pool_match = [](const L0CardState *st, const std::vector<u8> &pbuf,
+                             const std::vector<u8> &work1, u64 base, u64 n, u64 p,
+                             u64 M, const char *label, bool check_obbt_before_scr) -> bool {
+    u64 cert_bytes = rd_u64(work1.data(), base);
+    if (cert_bytes == 0ULL || base + 8ULL + cert_bytes > work1.size()) {
+      std::printf("FAIL %s: empty cert\n", label);
+      return false;
+    }
+    const u8 *cert_ptr = work1.data() + base + 8ULL;
+    u64 flags2 = rd_u64(cert_ptr, 24);
+    u64 md2 = (flags2 >> 16ULL) & 65535ULL;
+    bool has_obbt = (flags2 & L0C1_FLAG_OBBT) != 0ULL;
+    if (!has_obbt) {
+      std::printf("FAIL %s: expected L0C1_FLAG_OBBT\n", label);
+      return false;
+    }
+    if (check_obbt_before_scr) {
+      /* Verify prefix ordering: obbt_pool -> OP_OBBT_TIGHTEN -> final_pool -> OP_SCREEN */
+      const u64 *cw = (const u64 *)cert_ptr;
+      u64 clen_w = cert_bytes / 8ULL;
+      bool comp_d = (flags2 & L0C1_FLAG_COMP_DISTINCT) != 0ULL;
+      u64 pos = 8ULL + p + (comp_d ? p : 0ULL);
+      u64 n_ev = cw[7];
+      u64 last_obbt_ev = 0ULL, post_obbt_beta_cnt = 0ULL, first_scr_ev = n_ev;
+      bool seen_obbt = false;
+      for (u64 ev = 0; ev < n_ev && pos < clen_w; ++ev) {
+        u64 tag = cw[pos++];
+        if (tag == L0C1_OP_SPARSE_BETA) {
+          u64 k = cw[pos++]; pos += 2ULL * k;
+          if (seen_obbt && first_scr_ev == n_ev) { post_obbt_beta_cnt++; }
+        } else if (tag == L0C1_OP_OBBT_TIGHTEN) {
+          u64 mode = cw[pos];
+          if (mode == L0C1_OBBT_DUAL_KKT && pos + 3ULL <= clen_w) {
+            u64 nk = cw[pos + 2ULL];
+            pos += 3ULL + n + 2ULL * nk;
+          } else {
+            pos += 2ULL + ((mode == L0C1_OBBT_DUAL_XJ) ? n : 0ULL);
+          }
+          seen_obbt = true; last_obbt_ev = ev;
+        } else if (tag == L0C1_OP_SCREEN || tag == L0C1_OP_MULTICUT_SCREEN) {
+          if (first_scr_ev == n_ev) { first_scr_ev = ev; }
+          break;
+        } else {
+          break;
+        }
+      }
+      if (!seen_obbt || post_obbt_beta_cnt != st->pool_len ||
+          first_scr_ev == n_ev || !(last_obbt_ev < first_scr_ev)) {
+        std::printf("FAIL %s: bad OBBT/pool/screen ordering (seen=%d post_beta=%llu scr_ev=%llu/%llu)\n",
+                    label, (int)seen_obbt, (unsigned long long)post_obbt_beta_cnt,
+                    (unsigned long long)first_scr_ev, (unsigned long long)n_ev);
+        return false;
+      }
+    }
+    u64 w2_need = l0c1_work_bytes(n, p, M, md2) + p * 8ULL;
+    std::vector<u8> work2(w2_need + 64ULL, 0x55);
+    u64 rc2 = bwen_l0_card_check_bytes(pbuf.data(), pbuf.size(), cert_ptr, cert_bytes,
+                                       work2.data(), w2_need);
+    if (rc2 != 1ULL) {
+      std::printf("FAIL %s: Stage-2 rejected err=%llu\n",
+                  label, (unsigned long long)rd_u64(work2.data(), 32));
+      return false;
+    }
+    u64 s2_plen = rd_u64(work2.data(), 48);
+    if (s2_plen != st->pool_len) {
+      std::printf("FAIL %s: pool_len mismatch s1=%llu s2=%llu\n",
+                  label, (unsigned long long)st->pool_len, (unsigned long long)s2_plen);
+      return false;
+    }
+    const f64 *s2_pHi = (const f64 *)(work2.data() + L0C1_OUT_HDR_BYTES);
+    for (u64 m = 0; m < s2_plen; ++m) {
+      if (std::abs(s2_pHi[m] - st->pool_P_hi[m]) > 1e-8 * (1.0 + std::abs(st->pool_P_hi[m]))) {
+        std::printf("FAIL %s: pool_pHi[%llu] mismatch s1=%.12g s2=%.12g\n",
+                    label, (unsigned long long)m, st->pool_P_hi[m], s2_pHi[m]);
+        return false;
+      }
+    }
+    return true;
+  };
+
+  /* 1. Bug 1 regression: early non-pruning dual cert at l0c_eval_node must snapshot mid_best_th.
+   * Clustered Voigt matrix (n=128, p=180, K=3, M=20, hi=+Inf) fails Stage-2 err=6 without fix. */
+  {
+    u64 n = 128, p = 180, n_comp = 56, K = 3, M = 20;
+    std::mt19937_64 rng(44050ULL);
+    std::uniform_real_distribution<f64> u01(0.0, 1.0);
+    std::normal_distribution<f64> nd(0.0, 1.0);
+    std::vector<f64> X(n * p, 0.0), y(n, 0.0), lo(p, 0.0), hi(p, iv_pinf()),
+        lp(p, 0.0), ln(p, 0.0), rho(p, 1e-4), lam0(p, 0.0);
+    std::vector<f64> bc(n_comp * 3), bw(n_comp * 3), ba(n_comp * 3);
+    for (u64 c = 0; c < n_comp; ++c) {
+      for (int r = 0; r < 3; ++r) {
+        bc[c * 3 + r] = 0.06 + 0.88 * u01(rng);
+        bw[c * 3 + r] = 0.012 + 0.043 * u01(rng);
+        ba[c * 3 + r] = 0.35 + 0.65 * u01(rng);
+      }
+    }
+    for (u64 j = 0; j < p; ++j) {
+      u64 c = (j < n_comp) ? j : (rng() % n_comp);
+      f64 sh = (j >= n_comp) ? (0.008 * (u01(rng) - 0.5)) : 0.0;
+      f64 n2 = 0.0;
+      for (u64 i = 0; i < n; ++i) {
+        f64 t = (f64)i / (f64)(n - 1ULL);
+        f64 v = 0.0;
+        for (int r = 0; r < 3; ++r) {
+          f64 d = (t - (bc[c * 3 + r] + sh)) / bw[c * 3 + r];
+          v += ba[c * 3 + r] * (0.55 * std::exp(-0.5 * d * d) + 0.45 / (1.0 + d * d));
+        }
+        X[j * n + i] = v; n2 += v * v;
+      }
+      f64 inv = 1.0 / std::sqrt(n2);
+      for (u64 i = 0; i < n; ++i) X[j * n + i] *= inv;
+    }
+    f64 amps[3] = {5.0, 2.2, 1.0};
+    for (u64 k = 0; k < K; ++k) {
+      u64 j = rng() % p;
+      for (u64 i = 0; i < n; ++i) y[i] += amps[k] * X[j * n + i];
+    }
+    f64 yn = 0.0;
+    for (u64 i = 0; i < n; ++i) yn += y[i] * y[i];
+    f64 sig = std::sqrt(yn / (f64)n) * 0.0316227766;
+    for (u64 i = 0; i < n; ++i) { f64 v = y[i] + sig * nd(rng); y[i] = (v > 0.0) ? v : 0.0; }
+    auto pbuf = make_prob_buf(n, p, X.data(), y.data(), lo.data(), hi.data(),
+                              lp.data(), ln.data(), rho.data());
+    u64 fl = L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_GRAM | L0_CARD_FAST_FLAG_STRONG |
+             L0_CARD_FAST_FLAG_EMIT_L0C1 | L0_CARD_FAST_FLAG_REL_TOL;
+    auto cfg = make_fast_cfg(1e-4, 5000, fl, K, M, lam0.data(), nullptr, p);
+    auto r = run_stage1_to_stage2(pbuf, cfg, n, p, K, M);
+    if (!r.s1_ok || !r.s2_ok || r.s2_pool_len != M) {
+      std::printf("FAIL p0_bug1_mid_best_th: s1=%d s2=%d err=%llu pool=%llu\n",
+                  (int)r.s1_ok, (int)r.s2_ok, (unsigned long long)r.s2_err,
+                  (unsigned long long)r.s2_pool_len);
+      return false;
+    }
+    std::printf("PASS p0_bug1_mid_best_th      nodes=%llu leaves=%llu pool=%llu s2=%.2fms\n",
+                (unsigned long long)r.s1_nodes, (unsigned long long)r.s2_leaves,
+                (unsigned long long)r.s2_pool_len, r.s2_ms);
+  }
+
+  /* 2. Bug 2a regression: M=20 + OBBT + RINS + root_scr_head with cutoff_P_hi < obbt_P_cut.
+   * Final pool MUST be emitted after OP_OBBT_TIGHTEN and BEFORE root_scr_head. */
+  {
+    u64 n = 64, p = 48, K = 3, M = 20;
+    std::mt19937_64 rng(95001ULL);
+    std::uniform_real_distribution<f64> u01(0.0, 1.0);
+    std::normal_distribution<f64> nd(0.0, 1.0);
+    std::vector<f64> X(n * p, 0.0), y(n, 0.0), lo(p, 0.0), hi(p, iv_pinf()),
+        lp(p, 0.0), ln(p, 0.0), rho(p, 0.5), lam0(p, 0.0);
+    for (u64 j = 0; j < p; ++j) {
+      f64 c0 = (j == 0) ? 0.08 : ((j == 1) ? 0.92 : (0.20 + 0.60 * ((f64)(j - 2) / (f64)(p - 3))));
+      f64 w0 = (j < 2) ? 0.015 : (0.025 + 0.02 * u01(rng));
+      f64 n2 = 0.0;
+      for (u64 i = 0; i < n; ++i) {
+        f64 t = (f64)i / (f64)(n - 1ULL);
+        f64 d = (t - c0) / w0;
+        f64 v = std::exp(-0.5 * d * d);
+        X[j * n + i] = v; n2 += v * v;
+      }
+      f64 inv = 1.0 / std::sqrt(n2);
+      for (u64 i = 0; i < n; ++i) X[j * n + i] *= inv;
+    }
+    for (u64 i = 0; i < n; ++i) {
+      f64 v = 9.0 * X[0 * n + i] + 4.0 * X[1 * n + i] + 0.15 * X[15 * n + i] + 0.005 * nd(rng);
+      y[i] = (v > 0.0) ? v : 0.0;
+    }
+    auto pbuf = make_prob_buf(n, p, X.data(), y.data(), lo.data(), hi.data(),
+                              lp.data(), ln.data(), rho.data());
+    u64 fl = L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_GRAM | L0_CARD_FAST_FLAG_STRONG |
+             L0_CARD_FAST_FLAG_EMIT_L0C1 | L0_CARD_FAST_FLAG_REL_TOL;
+    auto cfg = make_fast_cfg(1e-4, 10000, fl, K, M, lam0.data(), nullptr, p);
+    u64 base = bwen_l0_card_fast_work_bytes(n, p, K, M);
+    std::vector<u8> work1(base + 16ULL * 1024ULL * 1024ULL, 0);
+    L0CardState *st = l0c_prepare_call(pbuf.data(), pbuf.size(), cfg.data(), cfg.size(),
+                                       work1.data(), M);
+    if (!st) return false;
+    l0c_attach_emit_arena(st, work1.data() + base, 16ULL * 1024ULL * 1024ULL);
+    if (!l0c_bnb_solve(st) || st->obbt_emit_cnt == 0ULL ||
+        st->root_scr_head == 0xFFFFFFFFu || !(st->cutoff_P_hi < st->obbt_P_cut)) {
+      std::printf("FAIL p0_bug2a_obbt_rootscr setup: obbt=%llu rscr=%u cut=%.6g/%.6g\n",
+                  (unsigned long long)st->obbt_emit_cnt, st->root_scr_head,
+                  st->cutoff_P_hi, st->obbt_P_cut);
+      return false;
+    }
+    if (!check_pool_match(st, pbuf, work1, base, n, p, M, "p0_bug2a_obbt_rootscr", true)) {
+      return false;
+    }
+    std::printf("PASS p0_bug2a_obbt_rootscr    nodes=%llu obbt=%llu cut=%.4g->%.4g\n",
+                (unsigned long long)st->nodes_explored, (unsigned long long)st->obbt_emit_cnt,
+                st->obbt_P_cut, st->cutoff_P_hi);
+  }
+
+  /* 3. Bug 2b regression: M=20 + OBBT intermediate pool entries change while cutoff/best stay eq.
+   * Unconditional final-pool emission keeps Stage-2 pool_pHi/pool_beta synchronized. */
+  {
+    u64 n = 64, p = 40, n_comp = 24, K = 3, M = 20;
+    std::mt19937_64 rng(50079ULL);
+    std::uniform_real_distribution<f64> u01(0.0, 1.0);
+    std::normal_distribution<f64> nd(0.0, 1.0);
+    std::vector<f64> X(n * p, 0.0), y(n, 0.0), lo(p, 0.0), hi(p, iv_pinf()),
+        lp(p, 0.0), ln(p, 0.0), rho(p, 1e-4), lam0(p, 0.0);
+    std::vector<f64> bc(n_comp), bw(n_comp);
+    for (u64 c = 0; c < n_comp; ++c) {
+      bc[c] = 0.05 + 0.9 * u01(rng);
+      bw[c] = 0.015 + 0.05 * u01(rng);
+    }
+    for (u64 j = 0; j < p; ++j) {
+      u64 c = j % n_comp;
+      f64 c0 = bc[c] + ((j >= n_comp) ? (0.004 * (u01(rng) - 0.5)) : 0.0);
+      f64 w0 = bw[c], n2 = 0.0;
+      for (u64 i = 0; i < n; ++i) {
+        f64 t = (f64)i / (f64)(n - 1ULL);
+        f64 d = (t - c0) / w0;
+        f64 v = 1.0 / (1.0 + d * d) + 0.5 * std::exp(-0.5 * d * d);
+        X[j * n + i] = v; n2 += v * v;
+      }
+      f64 inv = 1.0 / std::sqrt(n2);
+      for (u64 i = 0; i < n; ++i) X[j * n + i] *= inv;
+    }
+    for (u64 k = 0; k < K; ++k) {
+      u64 j = (k * (p / (K + 1ULL)) + 1ULL) % p;
+      f64 amp = 1.0 + 2.0 * u01(rng);
+      for (u64 i = 0; i < n; ++i) y[i] += amp * X[j * n + i];
+    }
+    for (u64 i = 0; i < n; ++i) { f64 v = y[i] + 0.02 * nd(rng); y[i] = (v > 0.0) ? v : 0.0; }
+    auto pbuf = make_prob_buf(n, p, X.data(), y.data(), lo.data(), hi.data(),
+                              lp.data(), ln.data(), rho.data());
+    u64 fl = L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_GRAM | L0_CARD_FAST_FLAG_STRONG |
+             L0_CARD_FAST_FLAG_EMIT_L0C1 | L0_CARD_FAST_FLAG_REL_TOL;
+    auto cfg = make_fast_cfg(1e-4, 10000, fl, K, M, lam0.data(), nullptr, p);
+    u64 base = bwen_l0_card_fast_work_bytes(n, p, K, M);
+    std::vector<u8> work1(base + 16ULL * 1024ULL * 1024ULL, 0);
+    L0CardState *st = l0c_prepare_call(pbuf.data(), pbuf.size(), cfg.data(), cfg.size(),
+                                       work1.data(), M);
+    if (!st) return false;
+    l0c_attach_emit_arena(st, work1.data() + base, 16ULL * 1024ULL * 1024ULL);
+    if (!l0c_bnb_solve(st) || st->obbt_emit_cnt == 0ULL) {
+      std::printf("FAIL p0_bug2b_interm_pool solve\n");
+      return false;
+    }
+    if (!check_pool_match(st, pbuf, work1, base, n, p, M, "p0_bug2b_interm_pool", false)) {
+      return false;
+    }
+    std::printf("PASS p0_bug2b_interm_pool     nodes=%llu obbt=%llu pool=%llu exact match\n",
+                (unsigned long long)st->nodes_explored, (unsigned long long)st->obbt_emit_cnt,
+                (unsigned long long)st->pool_len);
+  }
+
+  /* 4. Deep SOS1 path regression: COMP_DISTINCT clusters with path len > p in l0c_reconstruct */
+  {
+    u64 n = 48, p = 12, n_comp = 9, K = 5, M = 20;
+    std::mt19937_64 rng(60001ULL);
+    std::uniform_real_distribution<f64> u01(0.0, 1.0);
+    std::normal_distribution<f64> nd(0.0, 1.0);
+    std::vector<f64> X(n * p, 0.0), y(n, 0.0), lo(p, 0.0), hi(p, iv_pinf()),
+        lp(p, 0.0), ln(p, 0.0), rho(p, 1e-4), lam0(p, 0.0);
+    std::vector<u32> cid(p);
+    std::vector<f64> bc(n_comp), bw(n_comp);
+    for (u64 c = 0; c < n_comp; ++c) {
+      bc[c] = 0.05 + 0.9 * u01(rng);
+      bw[c] = 0.015 + 0.05 * u01(rng);
+    }
+    for (u64 j = 0; j < p; ++j) {
+      u64 c = j % n_comp;
+      cid[j] = (u32)c;
+      f64 c0 = bc[c] + ((j >= n_comp) ? (0.004 * (u01(rng) - 0.5)) : 0.0);
+      f64 w0 = bw[c], n2 = 0.0;
+      for (u64 i = 0; i < n; ++i) {
+        f64 t = (f64)i / (f64)(n - 1ULL);
+        f64 d = (t - c0) / w0;
+        f64 v = 1.0 / (1.0 + d * d) + 0.5 * std::exp(-0.5 * d * d);
+        X[j * n + i] = v; n2 += v * v;
+      }
+      f64 inv = 1.0 / std::sqrt(n2);
+      for (u64 i = 0; i < n; ++i) X[j * n + i] *= inv;
+    }
+    for (u64 k = 0; k < K; ++k) {
+      u64 j = (k * (p / (K + 1ULL)) + 1ULL) % p;
+      f64 amp = 1.0 + 2.0 * u01(rng);
+      for (u64 i = 0; i < n; ++i) y[i] += amp * X[j * n + i];
+    }
+    for (u64 i = 0; i < n; ++i) { f64 v = y[i] + 0.04 * nd(rng); y[i] = (v > 0.0) ? v : 0.0; }
+    auto pbuf = make_prob_buf(n, p, X.data(), y.data(), lo.data(), hi.data(),
+                              lp.data(), ln.data(), rho.data());
+    u64 fl = L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_GRAM | L0_CARD_FAST_FLAG_STRONG |
+             L0_CARD_FAST_FLAG_COMP_DISTINCT | L0_CARD_FAST_FLAG_EMIT_L0C1 |
+             L0_CARD_FAST_FLAG_REL_TOL;
+    auto cfg = make_fast_cfg(1e-4, 10000, fl, K, M, lam0.data(), cid.data(), p);
+    auto r = run_stage1_to_stage2(pbuf, cfg, n, p, K, M);
+    if (!r.s1_ok || !r.s2_ok || r.s2_pool_len != M) {
+      std::printf("FAIL p0_sos1_deep_path: s1=%d s2=%d err=%llu pool=%llu\n",
+                  (int)r.s1_ok, (int)r.s2_ok, (unsigned long long)r.s2_err,
+                  (unsigned long long)r.s2_pool_len);
+      return false;
+    }
+    std::printf("PASS p0_sos1_deep_path        nodes=%llu leaves=%llu pool=%llu s2=%.2fms\n",
+                (unsigned long long)r.s1_nodes, (unsigned long long)r.s2_leaves,
+                (unsigned long long)r.s2_pool_len, r.s2_ms);
+  }
+  return true;
+}
+
 int main(void) {
   if (!test_e2e_synthetic()) return 1;
   if (!test_obbt_e2e_and_neg_xt_theta()) return 1;
+  if (!test_p0_emitter_regressions()) return 1;
   if (!test_hostile_tampering()) return 1;
   std::printf("\nALL L0C1 CHECKER TESTS: PASSED\n");
   return 0;

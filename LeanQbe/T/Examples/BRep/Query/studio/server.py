@@ -20,6 +20,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
+import os
 from pathlib import Path
 import re
 import signal
@@ -362,28 +363,51 @@ def _format_mesh(mesh: Any, stats: Any) -> dict[str, Any]:
 
 
 class RealStudioBackend:
-    """Adapter loading the frozen ../python/{pybrep_query,demos} backend."""
+    """Adapter loading ../python/{pybrep_query,demos} (or strict `libpybrep_strict.so`)."""
 
-    def __init__(self, python_dir: Path | None = None) -> None:
+    def __init__(
+        self,
+        python_dir: Path | None = None,
+        *,
+        strict_verified_only: bool | None = None,
+    ) -> None:
         target_dir = (python_dir or PYTHON_DIR).resolve()
         target_str = str(target_dir)
         if target_str not in sys.path:
             sys.path.insert(0, target_str)
-        import demos as demos_mod  # type: ignore[import-not-found]
+        import _strict_backend as sb_mod  # type: ignore[import-not-found]
         import pybrep_query as pq_mod  # type: ignore[import-not-found]
-        try:
-            import validmap2d as vm2d_mod  # type: ignore[import-not-found]
-        except Exception:
-            vm2d_mod = None
 
-        self._demos = demos_mod
+        if strict_verified_only is None:
+            strict_verified_only = pq_mod.is_strict_verified_only()
+        self.strict_verified_only = bool(strict_verified_only)
+        self._sb = sb_mod
         self._pq = pq_mod
-        self._vm2d = vm2d_mod
         self.ParameterInvalidError = pq_mod.ParameterInvalidError
         self.BooleanError = getattr(pq_mod, "BooleanError", None)
+        self.StrictUnsupportedError = getattr(pq_mod, "StrictUnsupportedError", NotImplementedError)
+
+        if self.strict_verified_only:
+            self._demos = None
+            self._vm2d = None
+        else:
+            import demos as demos_mod  # type: ignore[import-not-found]
+            try:
+                import validmap2d as vm2d_mod  # type: ignore[import-not-found]
+            except Exception:
+                vm2d_mod = None
+            self._demos = demos_mod
+            self._vm2d = vm2d_mod
 
     def backend_info(self) -> dict[str, Any]:
+        if self.strict_verified_only:
+            info = _normalize_backend_info(self._sb.strict_backend_info())
+            info["strict_verified_only"] = True
+            info["validmap2d_cert_x64_active"] = False
+            info["validmap2d_models"] = []
+            return info
         info = _normalize_backend_info(self._pq.backend_info())
+        info.setdefault("strict_verified_only", False)
         if self._vm2d is not None:
             try:
                 cert_stats = self._vm2d.get_verified_cert_lib().call_stats()
@@ -401,11 +425,13 @@ class RealStudioBackend:
         return info
 
     def list_models_2d(self) -> list[dict[str, Any]]:
-        if self._vm2d is None:
+        if self.strict_verified_only or self._vm2d is None:
             return []
         return list(self._vm2d.list_models_2d())
 
     def get_valid_map_2d(self, model_id: str) -> dict[str, Any]:
+        if self.strict_verified_only:
+            raise self.StrictUnsupportedError("validMap2D legacy C11 path disabled in strict mode")
         if self._vm2d is None:
             raise KeyError(model_id)
         return dict(self._vm2d.produce_valid_map_2d(model_id, run_tamper_tests=True))
@@ -416,11 +442,15 @@ class RealStudioBackend:
         u: float | str | None = None,
         v: float | str | None = None,
     ) -> tuple[Any, dict[str, Any]]:
+        if self.strict_verified_only:
+            raise self.StrictUnsupportedError("validMap2D legacy C11 path disabled in strict mode")
         if self._vm2d is None:
             raise KeyError(model_id)
         return self._vm2d.build_model_2d(model_id, u, v)
 
     def shell_minpoly_str(self, solid: Any) -> str:
+        if self.strict_verified_only:
+            return "z"
         fn = getattr(self._pq, "shell_minpoly_str", None)
         if callable(fn):
             try:
@@ -438,12 +468,21 @@ class RealStudioBackend:
         return ""
 
     def list_models(self) -> list[dict[str, Any]]:
+        if self.strict_verified_only:
+            return list(self._sb.list_strict_models())
         return list(self._demos.list_models())
 
     def get_valid_range(self, model_id: str) -> dict[str, Any]:
+        if self.strict_verified_only:
+            return dict(self._sb.get_strict_valid_range(model_id))
         return dict(self._demos.get_valid_range(model_id))
 
     def build_model(self, model_id: str, p: float | str | None = None) -> tuple[Any, dict[str, Any]]:
+        if self.strict_verified_only:
+            try:
+                return self._sb.build_strict_model_solid(model_id, p, self._pq.Solid)
+            except ValueError as exc:
+                raise self.ParameterInvalidError(str(exc), str(p or "")) from exc
         return self._demos.build_model(model_id, p)
 
 
@@ -741,6 +780,29 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.NOT_FOUND, {"valid": False, "error": "Not Found"})
             return
 
+        if raw_path in (
+            "/api/author/sketch",
+            "/api/author/sketch/export.step",
+            "/api/author/eval",
+            "/api/author/eval/export.step",
+            "/api/drag/step",
+            "/api/kkt/optimize",
+            "/api/kkt/export.step",
+        ) and getattr(self.server.backend, "strict_verified_only", False):
+            self._send_json(
+                HTTPStatus.UNPROCESSABLE_ENTITY,
+                {
+                    "valid": False,
+                    "ok": False,
+                    "strict_verified_only": True,
+                    "error": (
+                        f"STRICT_VERIFIED_ONLY: endpoint '{raw_path}' requires legacy/freeform "
+                        "runtime and is rejected fail-closed"
+                    ),
+                },
+            )
+            return
+
         if raw_path == "/api/author/sketch":
             self._handle_author_sketch()
         elif raw_path == "/api/author/sketch/export.step":
@@ -825,6 +887,7 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             {
                 "status": "ok",
                 "studio_version": "0.3",
+                "strict_verified_only": bool(getattr(self.server.backend, "strict_verified_only", False)),
                 "host": self.server.bound_host,
                 "port": self.server.bound_port,
                 "backend": info,
@@ -1619,11 +1682,16 @@ def create_server(
     *,
     static_dir: Path | None = None,
     quiet: bool = False,
+    strict_verified_only: bool | None = None,
 ) -> StudioServer:
     """Create a loopback-only StudioServer with optional injected backend."""
     canonical_host = validate_loopback_host(host)
     valid_port = validate_port(port)
-    resolved_backend = backend if backend is not None else RealStudioBackend()
+    resolved_backend = (
+        backend
+        if backend is not None
+        else RealStudioBackend(strict_verified_only=strict_verified_only)
+    )
     return StudioServer(
         (canonical_host, valid_port),
         StudioRequestHandler,
@@ -1653,10 +1721,24 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Suppress per-request access logs",
     )
+    parser.add_argument(
+        "--strict-verified-only",
+        action="store_true",
+        help="Run exclusively on verified x86-64 libpybrep_strict.so (zero brep_exact_core.c, fail-closed on unsupported freeform ops)",
+    )
     args = parser.parse_args(argv)
 
+    strict_flag: bool | None = True if args.strict_verified_only else None
+    if args.strict_verified_only:
+        os.environ["BREP_STRICT_VERIFIED_ONLY"] = "1"
+
     try:
-        server = create_server(host=args.host, port=args.port, quiet=args.quiet)
+        server = create_server(
+            host=args.host,
+            port=args.port,
+            quiet=args.quiet,
+            strict_verified_only=strict_flag,
+        )
     except ValueError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2

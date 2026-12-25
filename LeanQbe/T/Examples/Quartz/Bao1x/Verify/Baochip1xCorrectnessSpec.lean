@@ -569,9 +569,10 @@ def hexCharsToBytesSpec : List Char → List UInt8
 def hexToBytes32Spec (hex : String) : List UInt8 :=
   hexCharsToBytesSpec hex.toList
 
-/-- Pinned SHA-256 hex digest of taped-out `vex-redacted-clean.v`. -/
+/-- Pinned SHA-256 hex digest of public taped-out `vex-labeled-redacted-clean.v`
+(`baochip/vex-sim` @ `5ade4340797969f90fcc6d2211759b597eab243e`, `9,602,800` bytes). -/
 def sha256HexVexRedactedClean : String :=
-  "b04ba39c68267ed62adac10115cab848eff5302e3b9e0e75ba7295a0416c801b"
+  "384a1f42a40e08994ca3a5c47ac3af6f61cb2f9c9204d11f68ba90de3049ba5b"
 
 /-- Pinned SHA-256 hex digest of `Netlist/Cells/tsmc_seq_wrappers.v`. -/
 def sha256HexTsmcSeqWrappers : String :=
@@ -579,19 +580,19 @@ def sha256HexTsmcSeqWrappers : String :=
 
 /-- Pinned SHA-256 hex digest of `Netlist/StdCells51.lean`. -/
 def sha256HexStdCells51Lean : String :=
-  "4f045c0b248b0d25a97ffb84368dc636d9ff6020e1e67cc30670e644b733c163"
+  "2a1fc4237627827afe9dd08ad2448923d74e4355e2b4976b49ff6026116fd3b4"
 
 /-- **Cryptographic & Cell-Library Artifact Root (`SiliconArtifactRoot`):**
-Bundles existential SHA-256 preimage witnesses for `vex-redacted-clean.v`, `tsmc_seq_wrappers.v`,
-and `StdCells51.lean`, together with `tcbProp` (instantiated in `WholeAttest` with
-`WholeAttest.Baochip1xTcbRoot`: `CellLibAuditBundle`, `canonicalAssumptions_and_caveats_valid`,
+Bundles existential SHA-256 preimage witnesses for `vex-labeled-redacted-clean.v`,
+`tsmc_seq_wrappers.v`, and `StdCells51.lean`, together with `tcbProp` (instantiated in `WholeAttest`
+with `WholeAttest.Baochip1xTcbRoot`: `CellLibAuditBundle`, `canonicalAssumptions_and_caveats_valid`,
 the `52`-shard plan, and `WrapperAudit.CompositeWrappersRawReactiveVerified`) and the `4`-caveat
 count.
 
 **Scope note on existential preimage fields:** Inside `SiliconArtifactRoot` (and standalone
 `Baochip1xSiliconCorrectness`), the three `∃ bs` fields assert SHA-256 preimage existence only
 and do not by themselves tie `bs` to `siliconStep` or the compiled `StdCells51` module:
-- Concrete `vex-redacted-clean.v` (`nlBs`) binding directly to `siliconStepOfElabWire` and
+- Concrete `vex-labeled-redacted-clean.v` (`nlBs`) binding directly to `siliconStepOfElabWire` and
   `ByteSpanNetlistSat nlBs w v` is enforced by `ZeroGapCore.Baochip1xZeroGapCert` (and
   `LiveWholeChip.Live.baochip1x_silicon_verified`).
 - Concrete `tsmc_seq_wrappers.v` (`canonicalWrappersSrc`) binding directly to the `12` parsed
