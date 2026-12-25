@@ -96,6 +96,12 @@ private def runAllAuditObsTests : MetaM Unit := do
   let realImg := ``LeanQbe.T.Amd64.Examples.NativeHmacHkdf.hmacHkdfReal
   let realUnit := ``LeanQbe.T.Examples.Crypto.HmacHkdf.hmacHkdfUnit
   -- (0) Positive control on a genuine LeanQbe.Attest theorem (imported from Sha256Attest)
+  -- plus deterministic guard asserting imported-`.olean` transitive replay is not re-added.
+  unless shouldKernelCheckDecl 0 none false &&
+      shouldKernelCheckDecl 1 (some `M) true &&
+      !shouldKernelCheckDecl 0 (some `M) false &&
+      !shouldKernelCheckDecl 1 (some `M) false do
+    throwError "AuditObsNegativeTest FAIL [no_imported_olean_replay_guard]"
   auditStd3PlusNativeObs [realThm] 1 (some 1) (some [realImg, realUnit])
   expectAuditReject "maxObs_exceeded" <|
     auditStd3PlusNativeObs [realThm] 1 (some 0)
@@ -1241,11 +1247,14 @@ private def runRound4ExploitTests : MetaM Unit := do
       "    ee.setState (asyncMode := .sync) (log := .unlogged) e { s with state := st' }"
     ]
 
-    -- (31) R2-Audit PoC6: `debug.skipKernelTC` helper used by `bar.eq_def` (outside `thm` closure)
-    let evilEqDefSkipKSrc := String.intercalate "\n" (intHdr ++ [
+    -- (31) R2-Audit PoC6 (local): `debug.skipKernelTC` helper used by `bar.eq_def` outside `thm`
+    --      closure. Tested in-module (imported `.olean` tampering is outside the threat model).
+    let checkR4LocF := dir / "CheckR4Loc.lean"
+    let checkR4LocSrc := String.intercalate "\n" (intHdr ++ [
       "meta import Lean",
+      "meta import Bao1xNetlist.JitCecCore",
       "namespace EvilEqDefSkipK",
-      "open Lean LeanQbe.T.Native",
+      "open Lean Lean.Meta LeanQbe.T.Native JitCecCore",
       "private def refBar : Nat → Nat | 0 => 0 | n + 1 => refBar n",
       "run_meta do",
       "  let env ← getEnv",
@@ -1290,9 +1299,19 @@ private def runRound4ExploitTests : MetaM Unit := do
       "private def obs : NativeObs := { rc := BitVec.ofNat 64 (callBar 0), outs := #[] }",
       mkIntAx "_interp_obs_1" "obs",
       "public theorem pwn : True := by have _ := _interp_obs_1; trivial",
+      "run_meta do",
+      "  let err? ← try",
+      "    auditStd3PlusAttestObs [`EvilEqDefSkipK.pwn] 1 none none (some true); pure none",
+      "  catch e => pure (some (← e.toMessageData.toString))",
+      "  match err? with",
+      "  | none => throwError",
+      "      \"AuditObsNegativeTest FAIL [r2_poc6_eqdef_skipk]: expected rejection\"",
+      "  | some msg => if (msg.splitOn \"_unsafe_rec mismatch\").length <= 1 then",
+      "      throwError s!\"AuditObsNegativeTest FAIL [r2_poc6_eqdef_skipk]: got {msg}\"",
       "end EvilEqDefSkipK"
     ])
-    let _ ← compileModSub dir "EvilEqDefSkipK" evilEqDefSkipKSrc
+    IO.FS.writeFile checkR4LocF checkR4LocSrc
+    runLeanSub dir #[] checkR4LocF
 
     -- (33) R2-Audit PoC7b: Forged `IR.Decl.extern` + stripped LCNF exts on non-`@[extern]` def
     let evilFakeExt2Src := String.intercalate "\n" (intHdr ++ [
@@ -1329,12 +1348,32 @@ private def runRound4ExploitTests : MetaM Unit := do
     ])
     let _ ← compileModSub dir "EvilFakeExternIR2" evilFakeExt2Src
 
-    runCheckSub dir "CheckR4" [
-      "import EvilEqDefSkipK", "import EvilFakeExternIR2"
-    ] [
+    -- (34) Positive regression: imported indexed structural-recursive `vecGet` over `Fin n`
+    --      (exercises `Nat.Internal.elimOffset`, `Eq.rec` K-reduction, `Fin 0` elimination, and
+    --      `hydrateMatcherExt` class/instance hydration on `loadExts := false` private slots).
+    let goodIndexedRecSrc := String.intercalate "\n" (intHdr ++ [
+      "namespace GoodIndexedRec",
+      "open LeanQbe.T.Native",
+      "public inductive IVec (α : Type) : Nat → Type where",
+      "  | nil : IVec α 0",
+      "  | cons {n : Nat} : α → IVec α n → IVec α (n + 1)",
+      "@[expose] public def ivecGet {α : Type} : {n : Nat} → IVec α n → Fin n → α",
+      "  | _ + 1, .cons hd _,  ⟨0, _⟩     => hd",
+      "  | _ + 1, .cons _  tl, ⟨i + 1, h⟩ => ivecGet tl ⟨i, Nat.lt_of_succ_lt_succ h⟩",
+      "private def abi : NativeAbi := { args := #[], scratch := #[], outs := #[] }",
+      "private def obs : NativeObs :=",
+      "  { rc := BitVec.ofNat 64 (ivecGet (.cons 7 .nil) ⟨0, by decide⟩), outs := #[] }",
+      mkIntAx "_interp_obs_1" "obs",
+      "public theorem ok : True := by have _ := _interp_obs_1; trivial",
+      "end GoodIndexedRec"
+    ])
+    let _ ← compileModSub dir "GoodIndexedRec" goodIndexedRecSrc
+
+    runCheckSub dir "CheckR4" ["import EvilFakeExternIR2", "import GoodIndexedRec"] [
       "let chk (t : Name) := auditStd3PlusAttestObs [t] 1 none none (some true)",
-      "expectRej \"r2_poc6_eqdef_skipk\" (chk `EvilEqDefSkipK.pwn) \"_unsafe_rec mismatch\"",
-      "expectRej \"r2_poc7b_fake_extern_ir\" (chk `EvilFakeExternIR2.pwn) \"forged LCNF ext entry\""
+      "expectRej \"r2_poc7b_fake_extern_ir\"",
+      "  (chk `EvilFakeExternIR2.pwn) \"forged LCNF ext entry\"",
+      "chk `GoodIndexedRec.ok"
     ]
   finally
     try IO.FS.removeDirAll dir catch _ => pure ()

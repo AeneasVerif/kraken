@@ -77,8 +77,11 @@ bash scripts/tier1_check.sh --suite bao1x
 # (384a1f42a40e08994ca3a5c47ac3af6f61cb2f9c9204d11f68ba90de3049ba5b)
 bash LeanQbe/T/Examples/Quartz/Bao1x/Netlist/fetch_netlist.sh /tmp/bao1x_netlist
 
-# Build Bao1xLiveWholeChip directly from tier1/
+# Build Bao1xLiveWholeChip directly from tier1/ (single command; no root pre-build needed)
 (cd tier1 && BAOCHIP_NETLIST_DIR=/tmp/bao1x_netlist lake build --wfail Bao1xLiveWholeChip)
+
+# Or run the full bao1x tier1 gate including live whole-chip verification
+BAOCHIP_NETLIST_DIR=/tmp/bao1x_netlist bash scripts/tier1_check.sh --suite bao1x --with-live-netlist
 ```
 
 ---
