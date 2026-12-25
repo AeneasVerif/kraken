@@ -791,8 +791,11 @@ theorem v2Obs_pass5a_onCty2_walk {Γc : Env}
                 v2RecBuildExtraMem v2RecFullExtraMem at hm7; fperm hm7), lkIt.ctors.length, ?_⟩
           refine v2Obs_pass5b_minorsLoop_walk (Rbase := Rbase6) (lpsRec := lpsRec)
             (mCFid := mCFid) (majFid := majFid) (parFids := parFids) (idxFids := idxFids)
-            (ihBs := v2ShortStrBytes 0x68695F#64 3) hCal hVCLen hst192 hst2352 hst2480 hnpLe
-            hniLe hctLe hparL hArOk hErrQ lkIt.ctors.length ctors 0#64 ng3 lh3 ln3 teC ta minors
+            (ihBs := v2ShortStrBytes 0x68695F#64 3) hCal hSem4 hEnvIndCl hVCLen hst192 hst2352
+            hst2480 hnpLe hniLe hParEq hIdxEq hParFL
+            (hElim.imp (fun h => ⟨h.1, h.2.1⟩)
+              (fun ⟨hT, uNm, hnin, hlE, _⟩ => ⟨hT, uNm, hnin, hlE⟩))
+            hctLe hparL hArOk hErrQ lkIt.ctors.length ctors 0#64 ng3 lh3 ln3 teC ta minors
             ti ui bu uv vv xs lctxN3 H6 ext td lkIt.ctors [] [] m7 _ rfl (by simp) (by simp)
             rfl rfl hAllInLctx6 hNd6 (fun _ hjf => by simp at hjf) htaL hminL
             htiL huiL hbuL huvL hvvL hxsL hNg3B
@@ -834,7 +837,7 @@ theorem v2Obs_pass5a_onCty2_walk {Γc : Env}
                 simp only [Rkeep6, v2ObsRecRkeep, rcSupp, bagAdd] at hq ⊢; omega)
                 (v2Obs_lctx_lh_reach hPre3.2.2.2.2.2.2.2.1 hne)) hNdL3)
             (fun j hj hjl => let ⟨hL, _, hR⟩ := hPar j hj hjl
-              ⟨parFids[j]'(by omega), liveExprIn_mono_on hLe06E (heapClosed_reach H _)
+              ⟨liveExprIn_mono_on hLe06E (heapClosed_reach H _)
                 (heapReach_mono_roots (fun q hq => by
                   simp only [RkeepE0, Rkeep0, v2ObsRecRkeep, rcSupp, bagAdd] at hq ⊢; omega) hR) hL,
                hLift6Ih _ (heapReach_mono_roots (fun q hq => by
