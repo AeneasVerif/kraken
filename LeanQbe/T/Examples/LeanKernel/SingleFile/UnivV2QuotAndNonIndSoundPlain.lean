@@ -32,11 +32,12 @@ meta import LeanQbe.T.Native.Std3Guard
    `sfV2Plain_align_to_envAddQuot0Spec_alreadyInit` (idempotent `quotDecl`) across all `4`
    non-inductive supported declaration kinds.
 3. **End-to-End Plain-Mode (`hooks = 0#64`) Non-Inductive `hAdSound` Closures
-   (`sfV2Plain_hAdSound_nonInd_discharged` & `sfV2Plain_hAdSound_nonInd_declContains_discharged`):**
-   constructively discharges the non-inductive half (`axDecl`, `defnDecl`, `thmDecl`, `quotDecl`)
-   of `sfV2Leaf_hAdSound_discharged` AND its declaration-containment strengthening directly from
-   the concrete aligned two-zone loop state (`v2AdPlainAlignRunMem` + `LkMpzAllocClosedOn` +
-   `SfDeclLoopInvCastB` + `SfScratchOwned`) using `sfV2Plain_align_to_opsDenEnvFramedZone`,
+   (`sfV2Plain_hAdSound_nonInd_discharged` & `sfV2Plain_hAdSound_nonInd_discharged_std3`):**
+   constructively discharges `sfV2Leaf_addDecl_nonInd_sound_declContains` (with decl containment,
+   `sfV2Plain_hAdSound_nonInd_discharged`) and `sfV2Leaf_addDecl_nonInd_sound` (dropping decl
+   containment, `sfV2Plain_hAdSound_nonInd_discharged_std3`) directly from the concrete aligned
+   two-zone loop state (`v2AdPlainAlignRunMem` + `LkMpzAllocClosedOn` + `SfDeclLoopInvCastB` +
+   `SfScratchOwned`) using `sfV2Plain_align_to_opsDenEnvFramedZone`,
    `sfV2Plain_tcSoundOpsBCast_M0_fl128` (`sfStrict_accel_plain_sound`), and
    `sfV2Plain_align_to_envAddDecl0Spec_nonInd`!
 -/
@@ -550,10 +551,12 @@ theorem sfV2Plain_hAdSound_nonInd_discharged
     hM0 hA0 hNotInd hGate hRef hSup hDecl2 hRootDecl hInv3 hOpsAl addrs hZone3
     ⟨okVal, hAxOk, hLvlB, hTcOps⟩ hPre0 hPre3
 
-/-- **Projection to `sfV2Leaf_hAdSound_discharged`'s exact non-inductive postcondition
+/-- **Projection to `sfV2Leaf_addDecl_nonInd_sound`'s exact non-inductive postcondition
 (`sfV2Plain_hAdSound_nonInd_discharged_std3`):**
-drops the declaration-containment conjuncts when only the base `SfDeclLoopInvCastB` postcondition
-is needed! -/
+drops the declaration-containment conjuncts when only `sfV2Leaf_addDecl_nonInd_sound`'s base
+postcondition (including its 2-element `SfScratchOwned (sfScratchOwn rt) [(40#64, ctxRaw),
+(216#64, stRaw)] m4`, matching `sfV2Leaf_addDecl_nonInd_sound` rather than
+`sfV2Leaf_hAdSound_discharged`'s 3-element list) is needed! -/
 theorem sfV2Plain_hAdSound_nonInd_discharged_std3
     {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 : Env → Env}
     {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}

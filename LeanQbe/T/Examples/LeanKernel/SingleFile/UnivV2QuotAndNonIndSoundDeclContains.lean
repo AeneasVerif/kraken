@@ -42,8 +42,9 @@ meta import LeanQbe.T.Native.Std3Guard
      VEnvContainsDecl env' decl`.
 3. **Exact Loop Induction Lifting Per-Step `lkenv_i → lkenv_{i+1}` into
    `SfStreamSoundDeclContainsCastB8 ds`:**
-   - `lkSfV2LoopStepSoundDeclContainsCastB`, `lkSfV2CheckDeclsHooksSpec_declContains_castB_sound`,
-     and `lkSfV2CheckFileFromEmptySpec_declContains_castB_sound`.
+   - `lkSfV2LoopStepSoundDeclContainsCastB`,
+     `lkSfV2CheckDeclsHooksSpec_declContains_castB_sound_ext`, and
+     `lkSfV2CheckFileFromEmptySpec_declContains_castB_sound_ext`.
 -/
 
 set_option autoImplicit false

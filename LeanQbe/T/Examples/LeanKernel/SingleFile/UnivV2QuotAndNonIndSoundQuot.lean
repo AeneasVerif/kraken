@@ -35,14 +35,13 @@ meta import LeanQbe.T.Examples.LeanKernel.SingleFile.KernelV2
    - `sfV2Leaf_hGdSound_joint_discharged`: fuses `sfV2Leaf_hGdSound_discharged` with
      `lkSfV2DeclDepthNoMDataSpec` via `v2ObsEnvConj`, preserving BOTH `SfLiveEnvCore` AND
      `lkDecodeModel.inv` across `lk_sf_v2_decl_depth_no_mdata` with `0` extra hyps.
-2. **Joint Safety + Soundness Loop Closure Eliminating `hS3QuotSound` Completely:**
-   - `v2AdPost_std3_arenaSpecLiftNoWrap_dom_quotClosed`: takes the **EXACT** hypotheses of
-     `UnivV2SoundStepLeafCloseTop.v2AdPost_std3_arenaSpecLiftNoWrap_dom_leafClosed` **MINUS**
-     `hS3QuotSound` (**ONLY `hAdSound` remaining, `0` extra hyps!**), proving
-     `ArenaSpecLiftNoWrap ro.mem (lkSfV2SingleFileStd3Abi slabLen)
-       (lkSfV2SingleFileStd3Dom slabLen maxArena) lkSfV2SingleFileStd3Post`.
-   - `v2AdPost_std3_arenaSpecLiftNoWrap_dom_quotClosed_declContains`: strengthened version
-     proving `lkSfV2SingleFileStd3DeclContainsPost` (`SfStreamSoundDeclContainsCastB8 ds`).
+2. **Joint Safety + Soundness File-Loop Closure (`sfV2Leaf_checkFileFromEmpty_joint`):**
+   - `sfV2Leaf_checkFileFromEmpty_joint`: fuses `lkSfCheckFileFromEmptySpec` total safety with
+     `SfDeclLoopInvCastB` soundness (polymorphic in monotone `DeclPost d lkenv' env'`),
+     eliminating `hS3QuotSound` completely (`0` extra hyps).
+   - Consumed by `UnivV2QuotAndNonIndSoundQuotArena.lean` to prove the top-level closures
+     `v2AdPost_std3_arenaSpecLiftNoWrap_dom_quotClosed` and
+     `v2AdPost_std3_arenaSpecLiftNoWrap_dom_quotClosed_declContains`.
 -/
 
 set_option autoImplicit false

@@ -23,7 +23,7 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# V2 Concrete Plain-Mode Two-Zone → `sfOpsDenEnvFramedZone`, `TcSoundOpsBCast`, & `AddDecl0`
+# V2 Concrete Plain-Mode Two-Zone → `sfOpsDenEnvFramedZone` & `TcSoundOpsBCast`
 (`SingleFile/UnivV2QuotAndNonIndSoundPlainZone`)
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
@@ -44,13 +44,8 @@ meta import LeanQbe.T.Native.Std3Guard
      `cfg.base.hooks = 0#64` in BOTH `sfFullCompiledTcEnv Ψ` AND `sfMasterTcCbClosedEnv ro Ψ`.
    - `sfV2Plain_tcSoundOpsBCast_M0_fl128`: builds `TcSoundOpsBCast (fun k => k ≤ 8)` directly for
      Plain mode (`hooks = 0#64`, ZERO Mode-V pin/CoreVM/JIT hypotheses!).
-3. **Constructive `sfEnvAddDecl0Spec` on Aligned Plain-Mode State (`axDecl`, `defnDecl`,
-   `thmDecl`, & idempotent `quotDecl`):**
-   - `sfV2Plain_lkCheckNameSpec_of_align`, `sfV2Plain_sfEnvAddConst0Spec_of_align`,
-     `sfV2Plain_sfExprCheckStructuralGenSpec_of_align`,
-     `sfV2Plain_sfEnvUpdateCleanSingleGenSpec_of_align`, `sfV2Plain_sfDecRealSpec_of_align`,
-     `sfV2Plain_align_to_envAddDecl0Spec_axDefnThm`, and
-     `sfV2Plain_align_to_envAddQuot0Spec_alreadyInit`.
+   (The aligned `sfEnvAddDecl0Spec` discharge theorems live in
+   `UnivV2QuotAndNonIndSoundPlainAddDecl.lean`.)
 -/
 
 set_option autoImplicit false
