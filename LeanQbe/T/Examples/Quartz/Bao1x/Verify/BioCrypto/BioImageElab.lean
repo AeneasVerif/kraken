@@ -6,20 +6,19 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.BioImageTypes
 public meta import Lean.Elab.Command
+public meta import Kraken.RISCV.GasAssembler
 
 /-!
-# Build-Time `clang` RV32IMC Image Elaborator (`BioCrypto.BioImageElab`)
+# Build-Time Pure-Lean RV32IMC Image Elaborator (`BioCrypto.BioImageElab`)
 
 Provides `bio_crypto_image! [(symOrder := elf)] <name> "<source.S>" <peakStackBytes> "<sha256>"`:
-1. Invokes `clang --target=riscv32-unknown-elf -march=rv32imc -mno-relax -I <fwDir> -c <src>.S`
-   into a unique temporary `.o` file (always cleaned up on exit).
-2. Parses the ELF32 object directly in Lean (`.text`, `.rodata`, `.symtab`, `.strtab`,
-   `.rela.text`) and resolves all RV32IMC relocations into flat linked bytes.
-3. Verifies the exact FIPS 180-4 SHA-256 digest of the linked image against `<sha256>`.
-4. Partitions `.text` into instruction-aligned `BioTextRegion` chunks (`.exec` <= 64 halfwords,
+1. Assembles `<src>.S` in-process using the pure-Lean `Kraken.RISCV.GasAssembler` (built on the
+   kernel-verified `encode16` / `encode32` codecs — no `clang`, no temp `.o` files, no ELF parser).
+2. Verifies the exact FIPS 180-4 SHA-256 digest of the linked image against `<sha256>`.
+3. Partitions `.text` into instruction-aligned `BioTextRegion` chunks (`.exec` <= 64 halfwords,
    `.haltTrap`, `.inlinePool safeGcdE0Words`) and `.rodata` into 64-word chunks, and emits a pure
-   kernel `@[expose] public def <name> : BioCryptoImage := ...` via `addDecl` (`0` `IO`/meta in
-   the generated kernel term).
+   kernel `@[expose] public def <name> : BioCryptoImage := ...` via `addDecl` (`0` `IO`/meta and
+   `0` Kraken types in the generated kernel term).
 -/
 
 set_option autoImplicit false
@@ -28,8 +27,9 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto
 
 public section
 
-/-- Elaborate a Baochip-1x BIO RV32IMC `.S` firmware file via `clang` into a pure kernel
-`@[expose] public def <name> : BioCryptoImage`, verifying its linked binary SHA-256 digest. -/
+/-- Elaborate a Baochip-1x BIO RV32IMC `.S` firmware file in-process via
+`Kraken.RISCV.GasAssembler` into a pure kernel `@[expose] public def <name> : BioCryptoImage`,
+verifying its linked binary SHA-256 digest. -/
 syntax (name := bioCryptoImageCmd)
   "bio_crypto_image! " ("(" &"symOrder" " := " ident ") ")? ident str num str : command
 
@@ -52,29 +52,6 @@ private def readU32LE (bs : ByteArray) (off : Nat) : UInt32 :=
   (bs[off + 1]!.toUInt32 <<< 8) |||
   (bs[off + 2]!.toUInt32 <<< 16) |||
   (bs[off + 3]!.toUInt32 <<< 24)
-
-private def readI32LE (bs : ByteArray) (off : Nat) : Int :=
-  let u := (readU32LE bs off).toNat
-  if u >= 0x80000000 then (u : Int) - 0x100000000 else (u : Int)
-
-private def writeU16LE (bs : ByteArray) (off : Nat) (v : UInt16) : ByteArray :=
-  let bs := bs.set! off (v &&& 0xFF).toUInt8
-  bs.set! (off + 1) ((v >>> 8) &&& 0xFF).toUInt8
-
-private def writeU32LE (bs : ByteArray) (off : Nat) (v : UInt32) : ByteArray :=
-  let bs := bs.set! off (v &&& 0xFF).toUInt8
-  let bs := bs.set! (off + 1) ((v >>> 8) &&& 0xFF).toUInt8
-  let bs := bs.set! (off + 2) ((v >>> 16) &&& 0xFF).toUInt8
-  bs.set! (off + 3) ((v >>> 24) &&& 0xFF).toUInt8
-
-private def readCString (bs : ByteArray) (off : Nat) : String := Id.run do
-  let mut i := off
-  while i < bs.size && bs[i]! != 0 do
-    i := i + 1
-  return String.fromUTF8! (bs.extract off i)
-
-private def intToU32 (x : Int) : UInt32 :=
-  UInt32.ofNat (Int.emod x 0x100000000).toNat
 
 /-! ## 2. Pure Lean FIPS 180-4 SHA-256 -/
 
@@ -170,159 +147,7 @@ private def sha256Hex (msg : ByteArray) : String := Id.run do
       out := out.push (hexChar ((word >>> shift) &&& 0xF))
   return out
 
-/-! ## 3. ELF32 Parser & RV32IMC Relocation Resolver -/
-
-private structure ElfShdr where
-  nameOff : Nat
-  offset  : Nat
-  size    : Nat
-  deriving Inhabited
-
-private structure ParsedBioElf where
-  text       : ByteArray
-  rodata     : ByteArray
-  padBytes   : Nat
-  rodataBase : Nat
-  imageBytes : ByteArray
-  symbols    : Array (String × Nat)
-
-private def parseAndLinkBioElf (srcName : String) (data : ByteArray) :
-    Except String ParsedBioElf := do
-  if data.size < 52 then
-    throw s!"{srcName}: ELF object too short ({data.size} B)"
-  if data[0]! != 0x7f || data[1]! != 0x45 || data[2]! != 0x4c || data[3]! != 0x46 then
-    throw s!"{srcName}: invalid ELF magic"
-  if data[4]! != 1 || data[5]! != 1 then
-    throw s!"{srcName}: expected ELF32 little-endian object"
-  let shoff := (readU32LE data 32).toNat
-  let shentsize := (readU16LE data 46).toNat
-  let shnum := (readU16LE data 48).toNat
-  let shstrndx := (readU16LE data 50).toNat
-  if shstrndx >= shnum || shoff + shnum * shentsize > data.size then
-    throw s!"{srcName}: truncated ELF section header table"
-  let mut sections : Array ElfShdr := Array.mkEmpty shnum
-  for i in [:shnum] do
-    let b := shoff + i * shentsize
-    sections := sections.push {
-      nameOff := (readU32LE data b).toNat
-      offset := (readU32LE data (b + 16)).toNat
-      size := (readU32LE data (b + 20)).toNat
-    }
-  let shstrOff := sections[shstrndx]!.offset
-  let findSec (target : String) : Option (Nat × ElfShdr) := Id.run do
-    for i in [:sections.size] do
-      let sh := sections[i]!
-      if readCString data (shstrOff + sh.nameOff) == target then
-        return some (i, sh)
-    return none
-  let some (_, textSh) := findSec ".text" | throw s!"{srcName}: missing .text section"
-  let some (_, symSh) := findSec ".symtab" | throw s!"{srcName}: missing .symtab section"
-  let some (_, strSh) := findSec ".strtab" | throw s!"{srcName}: missing .strtab section"
-  let mut text := data.extract textSh.offset (textSh.offset + textSh.size)
-  let codeEnd := text.size
-  let (rodata, rodataIdx, rodataBase, padBytes) :=
-    match findSec ".rodata" with
-    | some (idx, roSh) =>
-      if roSh.size > 0 then
-        let ro := data.extract roSh.offset (roSh.offset + roSh.size)
-        let roBase := ((codeEnd + 3) / 4) * 4
-        (ro, some idx, roBase, roBase - codeEnd)
-      else (ByteArray.empty, none, 0, 0)
-    | none => (ByteArray.empty, none, 0, 0)
-  let nSyms := symSh.size / 16
-  let mut symAddrs : Array Nat := Array.mkEmpty nSyms
-  let mut symList : Array (String × Nat) := #[]
-  for i in [:nSyms] do
-    let b := symSh.offset + i * 16
-    let sn := (readU32LE data b).toNat
-    let sv := (readU32LE data (b + 4)).toNat
-    let sx := (readU16LE data (b + 14)).toNat
-    let nm := readCString data (strSh.offset + sn)
-    let addr := sv + if rodataIdx == some sx then rodataBase else 0
-    symAddrs := symAddrs.push addr
-    if !nm.isEmpty && !nm.startsWith "$" && !nm.startsWith ".L" then
-      match symList.findIdx? (fun p => p.1 == nm) with
-      | some idx => symList := symList.set! idx (nm, addr)
-      | none => symList := symList.push (nm, addr)
-  if let some (_, relaSh) := findSec ".rela.text" then
-    let nRela := relaSh.size / 12
-    for i in [:nRela] do
-      let b := relaSh.offset + i * 12
-      let rOff := (readU32LE data b).toNat
-      let rInfo := (readU32LE data (b + 4)).toNat
-      let rAdd := readI32LE data (b + 8)
-      let rType := rInfo &&& 0xFF
-      let rSym := rInfo >>> 8
-      if rSym >= symAddrs.size then
-        throw s!"{srcName}: relocation symbol index {rSym} out of range"
-      let target : Int := (symAddrs[rSym]! : Int) + rAdd
-      let d : Int := target - (rOff : Int)
-      let dU := intToU32 d
-      let tU := intToU32 target
-      match rType with
-      | 19 =>
-        let hi20 : UInt32 := ((dU + 0x800) >>> 12) &&& (0xFFFFF : UInt32)
-        let lo12 : UInt32 := dU &&& (0xFFF : UInt32)
-        let i0 := readU32LE text rOff
-        let i1 := readU32LE text (rOff + 4)
-        text := writeU32LE text rOff ((i0 &&& (0xFFF : UInt32)) ||| (hi20 <<< 12))
-        text := writeU32LE text (rOff + 4) ((i1 &&& (0xFFFFF : UInt32)) ||| (lo12 <<< 20))
-      | 17 =>
-        let imm : UInt32 :=
-          (((dU >>> 20) &&& 1) <<< 31) |||
-          (((dU >>> 1) &&& 0x3FF) <<< 21) |||
-          (((dU >>> 11) &&& 1) <<< 20) |||
-          (((dU >>> 12) &&& 0xFF) <<< 12)
-        let insn := readU32LE text rOff
-        text := writeU32LE text rOff ((insn &&& (0xFFF : UInt32)) ||| imm)
-      | 16 =>
-        let imm : UInt32 :=
-          (((dU >>> 12) &&& 1) <<< 31) |||
-          (((dU >>> 5) &&& 0x3F) <<< 25) |||
-          (((dU >>> 1) &&& 0xF) <<< 8) |||
-          (((dU >>> 11) &&& 1) <<< 7)
-        let insn := readU32LE text rOff
-        text := writeU32LE text rOff ((insn &&& (0x01FFF07F : UInt32)) ||| imm)
-      | 45 =>
-        let imm : UInt16 := (
-          (((dU >>> 11) &&& 1) <<< 12) |||
-          (((dU >>> 4) &&& 1) <<< 11) |||
-          (((dU >>> 8) &&& 3) <<< 9) |||
-          (((dU >>> 10) &&& 1) <<< 8) |||
-          (((dU >>> 6) &&& 1) <<< 7) |||
-          (((dU >>> 7) &&& 1) <<< 6) |||
-          (((dU >>> 1) &&& 7) <<< 3) |||
-          (((dU >>> 5) &&& 1) <<< 2)).toUInt16
-        let insn := readU16LE text rOff
-        text := writeU16LE text rOff ((insn &&& (0xE003 : UInt16)) ||| imm)
-      | 44 =>
-        let imm : UInt16 := (
-          (((dU >>> 8) &&& 1) <<< 12) |||
-          (((dU >>> 3) &&& 3) <<< 10) |||
-          (((dU >>> 6) &&& 3) <<< 5) |||
-          (((dU >>> 1) &&& 3) <<< 3) |||
-          (((dU >>> 5) &&& 1) <<< 2)).toUInt16
-        let insn := readU16LE text rOff
-        text := writeU16LE text rOff ((insn &&& (0xE383 : UInt16)) ||| imm)
-      | 26 =>
-        let hi20 : UInt32 := ((tU + 0x800) >>> 12) &&& (0xFFFFF : UInt32)
-        let insn := readU32LE text rOff
-        text := writeU32LE text rOff ((insn &&& (0xFFF : UInt32)) ||| (hi20 <<< 12))
-      | 27 =>
-        let lo12 : UInt32 := tU &&& (0xFFF : UInt32)
-        let insn := readU32LE text rOff
-        text := writeU32LE text rOff ((insn &&& (0xFFFFF : UInt32)) ||| (lo12 <<< 20))
-      | 43 | 51 => pure ()
-      | other => throw s!"{srcName}: unhandled RISC-V relocation type {other} at {rOff}"
-  let mut img := text
-  for _ in [:padBytes] do
-    img := img.push 0
-  img := img ++ rodata
-  while img.size % 4 != 0 do
-    img := img.push 0
-  return { text, rodata, padBytes, rodataBase, imageBytes := img, symbols := symList }
-
-/-! ## 4. Text Region & Rodata Partitioning -/
+/-! ## 3. Text Region & Rodata Partitioning -/
 
 private def safeGcdE0Halfwords : Array UInt16 := #[
   0x2099, 0x7502, 0x9e23, 0xa0f9, 0x2595, 0x1d13, 0x8f3f, 0xa8c6,
@@ -402,7 +227,7 @@ private def partitionRodataChunks (rodata : ByteArray) : Array (Array UInt32) :=
     i := lim
   return chunks
 
-/-! ## 5. Kernel `Expr` Builders & Command Elaborator -/
+/-! ## 4. Kernel `Expr` Builders & Command Elaborator -/
 
 private def mkListExpr (elemTy : Expr) (elems : Array Expr) : Expr :=
   let consC := mkApp (mkConst ``List.cons [.zero]) elemTy
@@ -450,33 +275,6 @@ private def mkBioImageExpr (imgName : String) (regions : Array ParsedRegion)
     mkListExpr symTy symExprs
   ]
 
-private def compileBioAsmToElf (imgName srcName : String) : IO ByteArray := do
-  let srcPath := bioFwDir / srcName
-  if !(← srcPath.pathExists) then
-    throw <| IO.userError s!"bio_crypto_image!: missing firmware source {srcPath}"
-  let nonce ← IO.monoNanosNow
-  let objPath : System.FilePath := s!"/tmp/leanqbe_bio_{imgName}_{nonce}.o"
-  let cleanup : IO Unit := do
-    try IO.FS.removeFile objPath catch _ => pure ()
-  try
-    let out ← IO.Process.output {
-      cmd := "clang"
-      args := #[
-        "--target=riscv32-unknown-elf",
-        "-march=rv32imc",
-        "-mno-relax",
-        "-I", bioFwDir.toString,
-        "-c", srcPath.toString,
-        "-o", objPath.toString
-      ]
-    }
-    if out.exitCode != 0 then
-      throw <| IO.userError
-        s!"bio_crypto_image!: clang failed on {srcName} (exit {out.exitCode}):\n{out.stderr}"
-    IO.FS.readBinFile objPath
-  finally
-    cleanup
-
 @[command_elab bioCryptoImageCmd]
 public def elabBioCryptoImage : CommandElab := fun stx => do
   let `(bioCryptoImageCmd|
@@ -492,26 +290,30 @@ public def elabBioCryptoImage : CommandElab := fun stx => do
   let srcName := srcLit.getString
   let peakStackBytes := stkLit.getNat
   let expectedSha := shaLit.getString
-  let objBytes ← liftIO <| compileBioAsmToElf imgName srcName
-  let parsed ← match parseAndLinkBioElf srcName objBytes with
-    | .ok p => pure p
-    | .error err => throwError "bio_crypto_image!: {err}"
-  if parsed.text.size % 2 != 0 then
-    throwError "bio_crypto_image!: {srcName} .text size {parsed.text.size} is odd"
-  if parsed.rodata.size % 4 != 0 then
-    throwError "bio_crypto_image!: {srcName} .rodata size {parsed.rodata.size} not 4-byte aligned"
-  let gotSha := sha256Hex parsed.imageBytes
+  let srcPath := bioFwDir / srcName
+  if !(← liftIO srcPath.pathExists) then
+    throwError "bio_crypto_image!: missing firmware source {srcPath}"
+  let res ← liftIO (Kraken.RISCV.GasAssembler.assembleFile srcPath (some bioFwDir))
+  let assembled ← match res with
+    | .ok img => pure img
+    | .error err => throwError "bio_crypto_image!: {srcName}: {err}"
+  if assembled.textBytes.size % 2 != 0 then
+    throwError "bio_crypto_image!: {srcName} .text size {assembled.textBytes.size} is odd"
+  if assembled.rodataBytes.size % 4 != 0 then
+    throwError
+      "bio_crypto_image!: {srcName} .rodata size {assembled.rodataBytes.size} not 4-byte aligned"
+  let gotSha := sha256Hex assembled.imageBytes
   if gotSha != expectedSha then
     throwError m!"bio_crypto_image!: SHA-256 mismatch for {imgName} ({srcName}):\n" ++
       m!"  got:      {gotSha}\n  expected: {expectedSha}"
-  let regions := partitionTextRegions parsed.text
-  let roChunks := partitionRodataChunks parsed.rodata
+  let regions := partitionTextRegions assembled.textBytes
+  let roChunks := partitionRodataChunks assembled.rodataBytes
   let symbols :=
-    if keepElfOrder then parsed.symbols
-    else parsed.symbols.qsort fun a b => a.2 < b.2 || (a.2 == b.2 && a.1 < b.1)
+    if keepElfOrder then assembled.elfSymbols.toArray
+    else assembled.symbols.toArray.qsort fun a b => a.2 < b.2 || (a.2 == b.2 && a.1 < b.1)
   let valExpr := mkBioImageExpr imgName regions roChunks
-    parsed.text.size parsed.padBytes parsed.rodata.size parsed.rodataBase
-    parsed.imageBytes.size peakStackBytes gotSha symbols
+    assembled.textBytes.size assembled.padBytes assembled.rodataBytes.size assembled.rodataBase
+    assembled.imageBytes.size peakStackBytes gotSha symbols
   let fullName := (← getCurrNamespace) ++ nameId.getId
   liftCoreM do
     let decl : Declaration := .defnDecl {

@@ -47,6 +47,7 @@ structure AssembledImage where
   rodataBase  : Nat
   imageBytes  : ByteArray
   symbols     : List (String × Nat)
+  elfSymbols  : List (String × Nat)
 
 /-! ## String & Character Helpers -/
 
@@ -1436,6 +1437,38 @@ private def emitRodata (items : Array AsmItem) (equs : List (String × Int))
     | _ => throw "code instruction found in .rodata section"
   pure (ba, syms.reverse)
 
+/-- Order public symbols matching ELF32 / LLVM `MCAssembler` `.symtab` order:
+local symbols in order of first mention (label definition or operand reference), followed by
+`.globl` symbols in order of first mention. -/
+private def orderElfSymbols (stmts : Array String) (globals : List String)
+    (pubSyms : List (String × Nat)) : List (String × Nat) := Id.run do
+  let isPub (nm : String) : Bool := pubSyms.any (fun p => p.1 == nm)
+  let mut seen : Array String := #[]
+  let record (seen : Array String) (nm : String) : Array String :=
+    if isPub nm && !seen.contains nm then seen.push nm else seen
+  for stmt in stmts do
+    let t := trimStr stmt
+    if t.isEmpty then continue
+    if t.endsWith ":" then
+      seen := record seen (trimStr (t.dropEnd 1).toString)
+    else
+      let (_, rest) := splitFirstWord t
+      let cs := rest.toList.toArray
+      let mut i := 0
+      while i < cs.size do
+        if isIdentStart cs[i]! || cs[i]! == '.' then
+          let start := i
+          while i < cs.size && isLabelChar cs[i]! do
+            i := i + 1
+          seen := record seen (String.ofList (cs.extract start i).toList)
+        else
+          i := i + 1
+  for (nm, _) in pubSyms do
+    seen := record seen nm
+  let locals := seen.filter (fun nm => !globals.contains nm)
+  let globs := seen.filter (fun nm => globals.contains nm)
+  return (locals ++ globs).toList.filterMap fun nm => pubSyms.find? (fun p => p.1 == nm)
+
 /-- Assemble a complete RV32IMC `.S` source string with an in-memory include table into a flat
 linked Bao1x image (`.text` + 4B-align pad + `.rodata` + 4B tail pad) using exclusively the
 verified `encode16` / `encode32` codec. -/
@@ -1443,7 +1476,7 @@ def assembleSource (src : String) (includes : List (String × String) := [])
     (rodataAlign : Nat := 4) : Except String AssembledImage := do
   let ppLines ← preprocessCpp src includes
   let (stmts, equs) ← expandGasLines ppLines.toList includes
-  let (textItems, roItems, _) ← parseItems stmts equs
+  let (textItems, roItems, globals) ← parseItems stmts equs
   -- Pre-compute `.rodata` local offsets (independent of `.text` size).
   let (roBytes, roLocalSyms) ← emitRodata roItems equs (fun _ => none)
   -- Initialize optimistic sizes for `.text`.
@@ -1574,6 +1607,7 @@ def assembleSource (src : String) (includes : List (String × String) := [])
     rodataBase := rodataBase
     imageBytes := img
     symbols := pubSyms
+    elfSymbols := orderElfSymbols stmts globals pubSyms
   }
 
 /-! ## IO File Driver -/
