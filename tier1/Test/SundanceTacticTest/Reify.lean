@@ -218,8 +218,8 @@ info: sorts=0 funs=0 roots=[2, 3, 4]
   false
   [Srt.int]
   (QTerm.le
-    (QTerm.bvar 0)
-    (QTerm.bvar 0))
+     (QTerm.bvar 0)
+     (QTerm.bvar 0))
 4: Node.not 2
 -/
 #guard_msgs in
@@ -482,16 +482,16 @@ info: sorts=0 funs=1 roots=[2, 3]
   true
   [Srt.int, Srt.int]
   (QTerm.lt
-    (QTerm.app
-      0
-      (QArgs.cons
-        (QTerm.sub
-          (QTerm.bvar 0)
-          (QTerm.neg (QTerm.bvar 1)))
-        (QArgs.nil)))
-    (QTerm.add
-      (QTerm.mulLit 3 (QTerm.bvar 0))
-      (QTerm.mulLit (-2) (QTerm.bvar 1))))
+     (QTerm.app
+        0
+        (QArgs.cons
+           (QTerm.sub
+              (QTerm.bvar 0)
+              (QTerm.neg (QTerm.bvar 1)))
+           QArgs.nil))
+     (QTerm.add
+        (QTerm.mulLit 3 (QTerm.bvar 0))
+        (QTerm.mulLit (-2) (QTerm.bvar 1))))
 3: Node.not 2
 -/
 #guard_msgs in
@@ -511,51 +511,51 @@ info: sorts=1 funs=3 roots=[4, 5]
   true
   [Srt.bv 8, Srt.usort 0]
   (QTerm.and
-    (QTerm.eq
-      (Srt.bv 8)
-      (QTerm.app
-        0
-        (QArgs.cons
-          (QTerm.bvar 0)
-          (QArgs.nil)))
-      (QTerm.bvar 0))
-    (QTerm.and
-      (QTerm.eq
-        (Srt.usort 0)
+     (QTerm.eq
+        (Srt.bv 8)
         (QTerm.app
-          1
-          (QArgs.cons
-            (QTerm.bvar 1)
-            (QArgs.nil)))
-        (QTerm.bvar 1))
-      (QTerm.and
+           0
+           (QArgs.cons
+              (QTerm.bvar 0)
+              QArgs.nil))
+        (QTerm.bvar 0))
+     (QTerm.and
         (QTerm.eq
-          (Srt.bool)
-          (QTerm.app
-            2
-            (QArgs.cons
-              (QTerm.bvar 1)
-              (QArgs.nil)))
-          (QTerm.app
-            2
-            (QArgs.cons
+           (Srt.usort 0)
+           (QTerm.app
+              1
+              (QArgs.cons
+                 (QTerm.bvar 1)
+                 QArgs.nil))
+           (QTerm.bvar 1))
+        (QTerm.and
+           (QTerm.eq
+              (Srt.bool)
               (QTerm.app
-                1
-                (QArgs.cons
-                  (QTerm.bvar 1)
-                  (QArgs.nil)))
-              (QArgs.nil))))
-        (QTerm.iff
-          (QTerm.app
-            2
-            (QArgs.cons
-              (QTerm.bvar 1)
-              (QArgs.nil)))
-          (QTerm.app
-            2
-            (QArgs.cons
-              (QTerm.bvar 1)
-              (QArgs.nil)))))))
+                 2
+                 (QArgs.cons
+                    (QTerm.bvar 1)
+                    QArgs.nil))
+              (QTerm.app
+                 2
+                 (QArgs.cons
+                    (QTerm.app
+                       1
+                       (QArgs.cons
+                          (QTerm.bvar 1)
+                          QArgs.nil))
+                    QArgs.nil)))
+           (QTerm.iff
+              (QTerm.app
+                 2
+                 (QArgs.cons
+                    (QTerm.bvar 1)
+                    QArgs.nil))
+              (QTerm.app
+                 2
+                 (QArgs.cons
+                    (QTerm.bvar 1)
+                    QArgs.nil))))))
 5: Node.not 4
 -/
 #guard_msgs in
@@ -581,14 +581,14 @@ info: sorts=3 funs=1 roots=[2, 6, 7]
    Srt.usort 1,
    Srt.usort 2]
   (QTerm.app
-    0
-    (QArgs.cons
-      (QTerm.bvar 0)
-      (QArgs.cons
-        (QTerm.bvar 1)
+     0
+     (QArgs.cons
+        (QTerm.bvar 0)
         (QArgs.cons
-          (QTerm.bvar 2)
-          (QArgs.nil)))))
+           (QTerm.bvar 1)
+           (QArgs.cons
+              (QTerm.bvar 2)
+              QArgs.nil))))
 7: Node.not 6
 -/
 #guard_msgs in
@@ -606,34 +606,34 @@ info: sorts=0 funs=2 roots=[2, 4, 5]
   false
   [Srt.int]
   (QTerm.app
-    0
-    (QArgs.cons
-      (QTerm.bvar 0)
-      (QArgs.nil)))
+     0
+     (QArgs.cons
+        (QTerm.bvar 0)
+        QArgs.nil))
 3: Node.qall
   true
   true
   [Srt.int]
   (QTerm.app
-    0
-    (QArgs.cons
-      (QTerm.bvar 0)
-      (QArgs.nil)))
+     0
+     (QArgs.cons
+        (QTerm.bvar 0)
+        QArgs.nil))
 4: Node.qall
   true
   true
   [Srt.int]
   (QTerm.qex
-    [Srt.int]
-    (QTerm.and
-      (QTerm.app
-        1
-        (QArgs.cons
-          (QTerm.bvar 0)
-          (QArgs.cons
-            (QTerm.bvar 1)
-            (QArgs.nil))))
-      (QTerm.gnd 3)))
+     [Srt.int]
+     (QTerm.and
+        (QTerm.app
+           1
+           (QArgs.cons
+              (QTerm.bvar 0)
+              (QArgs.cons
+                 (QTerm.bvar 1)
+                 QArgs.nil)))
+        (QTerm.gnd 3)))
 5: Node.not 4
 -/
 #guard_msgs in

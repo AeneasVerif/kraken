@@ -364,6 +364,26 @@ class TestSelectTests(unittest.TestCase):
             ["./scripts/tier1_check.sh"],
         )
         self.assertEqual(
+            st.select_suites(["LeanQbe/T/Examples/Sundance/Src/DtQuant.lean"]),
+            ["./scripts/tier1_check.sh --suite sundance"],
+        )
+        self.assertEqual(
+            st.select_suites(["LeanQbe/T/Examples/Cpc/Wire/DtWire.lean"]),
+            ["./scripts/tier1_check.sh --suite sundance"],
+        )
+        self.assertEqual(
+            st.select_suites(["LeanQbe/T/Amd64/Examples/NativeCheckCoreExt.lean"]),
+            ["./scripts/tier1_check.sh --suite sundance"],
+        )
+        self.assertEqual(
+            st.select_suites([
+                "LeanQbe/T/Examples/Sundance/Src/DtQuant.lean",
+                "tier1/Tier1/PostKit.lean",
+            ]),
+            ["./scripts/tier1_check.sh"],
+        )
+        self.assertIn("./scripts/tier1_check.sh", st.select_suites(["lean-toolchain"]))
+        self.assertEqual(
             st.select_suites(["examples/collatz_onefile/CollatzOneFile.lean"]),
             ["./scripts/native_ci.sh"],
         )
