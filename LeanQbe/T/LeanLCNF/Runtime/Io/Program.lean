@@ -49,12 +49,12 @@ open LeanQbe.T.LeanLCNF
 @[expose] public section
 
 local elab "rt_sh3_c0_file! " pfx:ident path:str : command => do
-  let content ← IO.FS.readFile path.getString
+  let content ← IO.FS.readFile (← resolveRepoFilePath path.getString)
   elabC0Module (some pfx.getId) content
     (exits := ["lcnf_panic"]) (forceExpose := true) (emitWf := true)
 
 local elab "rt_sh4_c0_file! " pfx:ident path:str : command => do
-  let content ← IO.FS.readFile path.getString
+  let content ← IO.FS.readFile (← resolveRepoFilePath path.getString)
   let src := "#define LCNF_C0_SH4_ONLY 1\n#define LCNF_C0_SH4_EXT 1\n" ++ content
   elabC0Module (some pfx.getId) src
     (exits := ["lcnf_panic"]) (forceExpose := true) (emitWf := true)
