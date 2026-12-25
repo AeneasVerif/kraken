@@ -382,67 +382,7 @@ theorem v2Obs_bm_recFieldsOf_go_len (vd : VInductDecl) :
 
 end
 
-/-! ## 1. Pure-`Prop` Per-Field Rec-Arg & IH-Loop Bridge (`V2ObsBuildMinorFieldBridge`) -/
-
-public section
-
-/-- Pure-`Prop` per-field semantic bridge for `lk_v2_ind_build_minor` on `vCtors` (ZERO new
-`structure`/`inductive`/`class`/`abbrev .*Hyp`!):
-1. On each constructor field `k < vC.fields.length`, `lk_v2_ind_is_rec_arg(st, dom)` preserves
-   `ngIdx` monotonicity (`ng.toNat ≤ ng'.toNat`) and agrees with syntactic `vd.recFieldsOf vC`
-   (`vd.hasIndOcc (vC.fields[k]) = true ∧ (vd.parseRecField k (vC.fields[k])).isSome = true`)!
-2. On each recursive constructor (`(vd.recFieldsOf vC).length > 0`), `v2IndBuildMinorIhLoop`
-   builds `vv[0..R)` matching `vd.recFieldsOf vC` into `onDone`!
-Notice: BOTH conjuncts are **VACUOUSLY TRUE (`0` hypotheses!)** whenever
-`∀ vC ∈ vCtors, vC.fields = []` (e.g., `False`, `True`, `Unit`, `Bool`), and conjunct 2 is
-**VACUOUSLY TRUE** for EVERY non-recursive inductive! -/
-@[expose] def V2ObsBuildMinorFieldBridge (lps : List LkName)
-    (lkIt : LkInductiveType) (params indices : List VExpr) (resLvl : VLevel)
-    (vCtors : List VInductCtor) (isKB hasLEB : Bool) (rt pool : BitVec 64) (Γc : Env) : Prop :=
-  let vIt : VInductType := ⟨lkNameToVName lkIt.name, indices, vCtors⟩
-  let vd : VInductDecl := v2Obs_singleVd lps.length params vIt resLvl hasLEB isKB
-  (∀ (j : Nat) (vC : VInductCtor) (k : Nat),
-    vCtors[j]? = some vC → ∀ (hk : k < vC.fields.length),
-    ∀ {st envRaw stRaw lh ln nparams indName indConst ngPfx ng nindices dom : BitVec 64}
-      {te : BitVec 32} {par ta lctxN : List (BitVec 64)}
-      {H : LkHeapMap} {ext : AllocMap} {ed : LkDecodeEnvData} {td : LkDecodeTcStateData}
-      {rest : Bag} {pfxNm : LkName} {domE : LkExpr} {F : Mem 64 → Prop} {m : Mem 64},
-      v2IndPosPre st rt pool envRaw stRaw lh ln te nparams indName indConst ngPfx ng nindices
-        par ta H ext ed td lctxN rest pfxNm lkIt.name (.const lkIt.name (lps.map LkLevel.param))
-        F m →
-      LiveExprIn H dom domE →
-      HeapReach H (rcSupp (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh)
-        (bagAdd (v2BagOfOptPtr ngPfx) rest)))) dom →
-      v2Call1 Γc "lk_v2_ind_is_rec_arg" [i64, i64] i32 (st, dom, ())
-        (fun isr m' => ∃ te' ng' ta' H' ext' td',
-          (isr = 0#32 ∨ isr = 1#32) ∧ ng.toNat ≤ ng'.toNat ∧
-          (te' = 0#32 → (isr ≠ 0#32 ↔
-            (vd.hasIndOcc (vC.fields[k]'hk) = true ∧
-             (vd.parseRecField k (vC.fields[k]'hk)).isSome = true))) ∧
-          v2IndPosPost st rt pool envRaw stRaw lh ln te' nparams indName indConst ngPfx ng ng'
-            nindices par ta' H H' ext ext' ed td' lctxN rest F m') m) ∧
-  (∀ (j : Nat) (vC : VInductCtor),
-    vCtors[j]? = some vC → 0 < (vd.recFieldsOf vC).length →
-    ∀ {st envRaw stRaw lh0 ln0 lh ln nparams indName indConst ngPfx ng nindices
-        levels recNm mC nMin tmpFv ihStr cnm cur nbu nu capp : BitVec 64}
-      {te rc2 : BitVec 32}
-      {par ta minors ti ui bu uv vv xs lctxN : List (BitVec 64)}
-      {H : LkHeapMap} {ext : AllocMap} {ed0 : LkDecodeEnvData} {td : LkDecodeTcStateData}
-      {rest : Bag} {F : Mem 64 → Prop} {Q : Post [i64]} {m : Mem 64},
-      rc2 = 0#32 → nu.toNat = (vd.recFieldsOf vC).length →
-      v2IndTcPre st rt pool envRaw stRaw lh ln te H ext ed0 td lctxN
-        (bagAdd (v2BagOfOptPtr capp) (bagAdd (v2BagOfOptPtr cur)
-          (bagAdd (v2BagOfArrPrefix 0 vv) (bagAdd (v2BagOfArrPrefix nbu.toNat bu)
-            (bagAdd (v2BagOfOptPtr lh0) (bagAdd (v2BagOfOptPtr ngPfx) rest))))))
-        (v2IndPosExtraMem st pool nparams indName indConst ngPfx ng nindices par ta
-          (v2RecBuildExtraMem st levels recNm mC nMin tmpFv minors ti ui bu uv vv xs F)) m →
-      (∃ kih, v2IndBuildMinorIhLoop Γc st rt ihStr nu
-        (v2IndBuildMinorTail Γc st rt cnm lh0 ln0 cur nbu capp Q) kih 0#64 0#64 rc2 m))
-
-end
-
-
-/-! ## 2. Stage B — `v2IndBuildMinorAfterVid` & `v2IndBuildMinorAfterTele` Walkers -/
+/-! ## 1. Minor Postcondition & Per-Field Rec-Arg / IH-Loop Bridge -/
 
 public section
 
@@ -480,8 +420,126 @@ public section
         (v2RecBuildExtraMem st levels recNm mC nMin tmpFv minors ti' ui' bu' uv' vv' xs' F))
       m' → Q (mfv, ()) m'
 
+/-- Pure-`Prop` per-field semantic bridge for `lk_v2_ind_build_minor` on `vCtors` (ZERO new
+`structure`/`inductive`/`class`/`abbrev .*Hyp`!):
+1. On each checked constructor field `k < vC.fields.length` linked via `TrExprS` to the exact
+   shifted field `((vd.shiftRec (vC.fields[k]'hk)).liftN 1 k).liftN j k`,
+   `lk_v2_ind_is_rec_arg(st, dom)` preserves `ngIdx` monotonicity and agrees with syntactic
+   `vd.recFieldsOf vC` (`vd.hasIndOcc ∧ parseRecField.isSome`).
+2. On each checked recursive constructor (`0 < (vd.recFieldsOf vC).length`), given the full
+   Stage-B state invariants (`capp`, `bu`, `uv`, `ihStr`, `cnm`, `indName`, `TrExprS`, `lctx`, and
+   `v2Obs_bmMinorQ ... Q`), `v2IndBuildMinorIhLoop` walks the IH loop into `v2IndBuildMinorTail`!
+BOTH conjuncts hold vacuously (`0` hyps) whenever `∀ vC ∈ vCtors, vC.fields = []` (e.g., `False`,
+`True`, `Unit`, `Bool`), and conjunct 2 holds vacuously for EVERY non-recursive inductive! -/
+@[expose] def V2ObsBuildMinorFieldBridge (env : Spec.VEnv) (lps : List LkName)
+    (lkIt : LkInductiveType) (params indices : List VExpr) (resLvl : VLevel)
+    (vCtors : List VInductCtor) (isKB hasLEB : Bool) (rt pool : BitVec 64) (Γc : Env) : Prop :=
+  let vIt : VInductType := ⟨lkNameToVName lkIt.name, indices, vCtors⟩
+  let vd : VInductDecl := v2Obs_singleVd lps.length params vIt resLvl hasLEB isKB
+  (∀ (j : Nat) (c0 : LkConstructor) (vC : VInductCtor) (k : Nat)
+    (lkenv4 : LkEnv) (lpsRec : List LkName) (Δ : VLCtx),
+    lkIt.ctors[j]? = some c0 → vCtors[j]? = some vC →
+    lkNameToVName c0.name = vC.name → lps.Nodup →
+    ((hasLEB = false ∧ lpsRec = lps) ∨
+     (hasLEB = true ∧ ∃ uNm, uNm ∉ lps ∧ lpsRec = uNm :: lps)) →
+    TrExprS (vd.addIndTypes env) lkenv4 lps .empty c0.type (vd.ctorTypeExpr vIt vC) →
+    ∀ (hk : k < vC.fields.length),
+    ∀ {st envRaw stRaw lh ln nparams indName indConst ngPfx ng nindices dom : BitVec 64}
+      {te : BitVec 32} {par ta lctxN : List (BitVec 64)}
+      {H : LkHeapMap} {ext : AllocMap} {ed : LkDecodeEnvData} {td : LkDecodeTcStateData}
+      {rest : Bag} {pfxNm : LkName} {domE : LkExpr} {F : Mem 64 → Prop} {m : Mem 64},
+      v2IndPosPre st rt pool envRaw stRaw lh ln te nparams indName indConst ngPfx ng nindices
+        par ta H ext ed td lctxN rest pfxNm lkIt.name (.const lkIt.name (lps.map LkLevel.param))
+        F m →
+      LiveExprIn H dom domE →
+      TrExprS (vd.addIndTypes env) lkenv4 lpsRec Δ domE
+        (((vd.shiftRec (vC.fields[k]'hk)).liftN 1 k).liftN j k) →
+      HeapReach H (rcSupp (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh)
+        (bagAdd (v2BagOfOptPtr ngPfx) rest)))) dom →
+      v2Call1 Γc "lk_v2_ind_is_rec_arg" [i64, i64] i32 (st, dom, ())
+        (fun isr m' => ∃ te' ng' ta' H' ext' td',
+          (isr = 0#32 ∨ isr = 1#32) ∧ ng.toNat ≤ ng'.toNat ∧
+          (te' = 0#32 → (isr ≠ 0#32 ↔
+            (vd.hasIndOcc (vC.fields[k]'hk) = true ∧
+             (vd.parseRecField k (vC.fields[k]'hk)).isSome = true))) ∧
+          v2IndPosPost st rt pool envRaw stRaw lh ln te' nparams indName indConst ngPfx ng ng'
+            nindices par ta' H H' ext ext' ed td' lctxN rest F m') m) ∧
+  (∀ (j : Nat) (hjm : j < vd.minorTele.length) (c0 : LkConstructor) (vC : VInductCtor)
+    (lkenv4 : LkEnv) (lpsRec parFids minFids bFids : List LkName) (mCFid pfxNm : LkName)
+    (bDomEs idxEs : List LkExpr) (ihBs : List UInt8),
+    lkIt.ctors[j]? = some c0 → vCtors[j]? = some vC →
+    0 < (vd.recFieldsOf vC).length →
+    lkNameToVName c0.name = vC.name → lps.Nodup →
+    ((hasLEB = false ∧ lpsRec = lps) ∨
+     (hasLEB = true ∧ ∃ uNm, uNm ∉ lps ∧ lpsRec = uNm :: lps)) →
+    TrExprS (vd.addIndTypes env) lkenv4 lps .empty c0.type (vd.ctorTypeExpr vIt vC) →
+    ∀ {st envRaw stRaw lh0 ln0 lh ln nparams indName indConst ngPfx ng0 ng nindices
+        levels recNm mC nMin tmpFv ihStr cnm cur nbu nu capp : BitVec 64}
+      {te rc2 : BitVec 32}
+      {par ta minors ti ui bu uv vv xs lctx0 lctxN : List (BitVec 64)}
+      {H0 H : LkHeapMap} {ext : AllocMap} {ed0 : LkDecodeEnvData} {td : LkDecodeTcStateData}
+      {rest : Bag} {F : Mem 64 → Prop} {Q : Post [i64]} {m : Mem 64},
+      let paramsRec := params.map vd.shiftRec
+      let Δcur := v2ObsPushLams ((v2ObsPushLams .empty parFids paramsRec).pushLam (some mCFid)
+        (vd.motiveBase vIt)) minFids (vd.minorTele.take j)
+      let shiftedFieldsL := vC.fields.mapIdx (fun i fi => ((vd.shiftRec fi).liftN 1 i).liftN j i)
+      let Δbu := v2ObsPushLams Δcur bFids shiftedFieldsL
+      rc2 = 0#32 → st + 192#64 ≠ 0#64 →
+      ta.length = 32 → ti.length = 16 → ui.length = 16 → bu.length = 64 →
+      uv.length = 64 → vv.length = 64 → xs.length = 32 →
+      parFids.length = params.length → minFids.length = j →
+      nbu.toNat = vC.fields.length → nbu.toNat ≤ 64 →
+      bFids.length = vC.fields.length → bDomEs.length = vC.fields.length →
+      nu.toNat = (vd.recFieldsOf vC).length → idxEs.length = vC.indices.length →
+      ng.toNat + 1 ≤ ng0.toNat + 20000 → ng0.toNat + 20000 ≤ 0xFFFFFFFF → ng0.toNat ≤ ng.toNat →
+      (parFids ++ [mCFid] ++ minFids ++ bFids).Nodup →
+      LkHeapLeOn (HeapReach H0 (rcSupp (bagAdd ed0.bag (bagAdd (v2BagOfOptPtr lh0)
+        (bagAdd (v2BagOfOptPtr ngPfx) rest))))) H0 H →
+      LiveLctxChainMemSafe H0 lctx0 lh0 →
+      v2ObsLctxFreshAt pfxNm ng0 H0 lctx0 → v2ObsLctxNoDup H0 lctx0 →
+      v2ObsLctxNoDup H lctxN →
+      LiveNameIn H0 ngPfx pfxNm → LiveNameIn H0 indName lkIt.name →
+      HeapReach H0 (rcSupp (bagAdd (v2BagOfOptPtr lh0)
+        (bagAdd (v2BagOfOptPtr ngPfx) rest))) indName →
+      LiveNameIn H0 cnm c0.name →
+      HeapReach H0 (rcSupp (bagAdd (v2BagOfOptPtr lh0)
+        (bagAdd (v2BagOfOptPtr ngPfx) rest))) cnm →
+      LiveStrIn H0 ihStr ihBs →
+      HeapReach H0 (rcSupp (bagAdd (v2BagOfOptPtr lh0)
+        (bagAdd (v2BagOfOptPtr ngPfx) rest))) ihStr →
+      capp ≠ 0#64 →
+      LiveExprIn H capp (.app (v2Obs_lkMkAppN (.fvar mCFid) idxEs)
+        (v2Obs_lkMkAppN (v2Obs_lkMkAppN (.const c0.name (lps.map LkLevel.param))
+          (parFids.map LkExpr.fvar)) (bFids.map LkExpr.fvar))) →
+      (∀ k (_hk : k < nbu.toNat) (hkl : k < bu.length) (hkf : k < bFids.length)
+          (hkd : k < bDomEs.length),
+        LiveExprIn H (bu[k]'hkl) (.fvar (bFids[k]'hkf)) ∧
+        v2ObsLctxFvarTy H lctxN (bFids[k]'hkf) (bDomEs[k]'hkd)) →
+      (∀ r (_hr : r < nu.toNat) (hrl : r < uv.length),
+        ∃ k, k < nbu.toNat ∧ ∃ (hkl : k < bu.length), uv[r]'hrl = bu[k]'hkl) →
+      (∀ k (_h1 : k < bFids.length) (h2 : k < bDomEs.length) (h3 : k < shiftedFieldsL.length),
+        TrExprS (vd.addIndTypes env) lkenv4 lpsRec
+          (v2ObsPushLams Δcur (bFids.take k) (shiftedFieldsL.take k))
+          (bDomEs[k]'h2) (shiftedFieldsL[k]'h3)) →
+      (∀ q (h1 : q < idxEs.length) (h2 : q < vC.indices.length),
+        TrExprS (vd.addIndTypes env) lkenv4 lpsRec Δbu (idxEs[q]'h1)
+          (((vd.shiftRec (vC.indices[q]'h2)).liftN 1 vC.fields.length).liftN j
+            vC.fields.length)) →
+      v2IndTcPre st rt pool envRaw stRaw lh ln te H ext ed0 td lctxN
+        (bagAdd (v2BagOfOptPtr capp) (bagAdd (v2BagOfOptPtr cur)
+          (bagAdd (v2BagOfArrPrefix 0 vv) (bagAdd (v2BagOfArrPrefix nbu.toNat bu)
+            (bagAdd (v2BagOfOptPtr lh0) (bagAdd (v2BagOfOptPtr ngPfx) rest))))))
+        (v2IndPosExtraMem st pool nparams indName indConst ngPfx ng nindices par ta
+          (v2RecBuildExtraMem st levels recNm mC nMin tmpFv minors ti ui bu uv vv xs F)) m →
+      v2Obs_bmMinorQ env lps lpsRec lkIt params indices resLvl vCtors isKB hasLEB lkenv4
+        parFids minFids mCFid pfxNm j hjm st rt pool envRaw stRaw lh0 nparams indName
+        indConst ngPfx ng0 nindices levels recNm mC nMin tmpFv par minors lctx0 H0 ed0 rest F Q →
+      (∃ kih, v2IndBuildMinorIhLoop Γc st rt ihStr nu
+        (v2IndBuildMinorTail Γc st rt cnm lh0 ln0 cur nbu capp Q) kih 0#64 0#64 rc2 m))
 
 end
+
+/-! ## 2. Stage B — `v2IndBuildMinorAfterVid` & `v2IndBuildMinorAfterTele` Walkers -/
 
 private theorem bm_afterVid_errExit {Γc : Env}
     {env : Spec.VEnv} {lps lpsRec : List LkName} {lkIt : LkInductiveType}
@@ -553,7 +611,7 @@ private theorem bm_afterVid_onIntro {Γc : Env}
     {params indices : List VExpr} {resLvl : VLevel} {vCtors : List VInductCtor}
     {isKB hasLEB : Bool} {lkenv4 : LkEnv} {c0 : LkConstructor} {vC : VInductCtor}
     {parFids minFids bFids : List LkName} {mCFid pfxNm : LkName}
-    {bDomEs idxEs : List LkExpr} {j : Nat}
+    {bDomEs idxEs : List LkExpr} {ihBs : List UInt8} {j : Nat}
     {hjm : j < (v2Obs_singleVd lps.length params ⟨lkNameToVName lkIt.name, indices, vCtors⟩
       resLvl hasLEB isKB).minorTele.length}
     {st rt pool envRaw stRaw lh0 ln0 lh ln nparams indName indConst ngPfx ng0 ng nindices
@@ -569,7 +627,7 @@ private theorem bm_afterVid_onIntro {Γc : Env}
     (hMkCd : Γc.Has "lk_lctx_mk_cdecl_fresh" v2ObsLctxMkCdeclValSpec)
     (hMkPi : Γc.Has "lk_lctx_mk_pi" v2ObsLctxMkPiValSpec)
     (hMkApp : Γc.Has "lk_expr_mk_app" lkExprMkAppExtSpec)
-    (hIhBr : V2ObsBuildMinorFieldBridge lps lkIt params indices resLvl vCtors isKB hasLEB
+    (hIhBr : V2ObsBuildMinorFieldBridge env lps lkIt params indices resLvl vCtors isKB hasLEB
       rt pool Γc)
     (hst192 : st + 192#64 ≠ 0#64)
     (htaL : ta.length = 32) (htiL : ti.length = 16) (huiL : ui.length = 16)
@@ -588,8 +646,16 @@ private theorem bm_afterVid_onIntro {Γc : Env}
     (hCnm0 : LiveNameIn H0 cnm c0.name)
     (hCnmR0 : HeapReach H0 (rcSupp (bagAdd (v2BagOfOptPtr lh0)
       (bagAdd (v2BagOfOptPtr ngPfx) rest))) cnm)
+    (hIh0 : LiveStrIn H0 ihStr ihBs)
+    (hIhR0 : HeapReach H0 (rcSupp (bagAdd (v2BagOfOptPtr lh0)
+      (bagAdd (v2BagOfOptPtr ngPfx) rest))) ihStr)
+    (hC0Get : lkIt.ctors[j]? = some c0)
     (hVCGet : vCtors[j]? = some vC) (hCnmV : lkNameToVName c0.name = vC.name)
     (hLpsNd : lps.Nodup)
+    (hCtorTr0 :
+      let vIt : VInductType := ⟨lkNameToVName lkIt.name, indices, vCtors⟩
+      let vd : VInductDecl := v2Obs_singleVd lps.length params vIt resLvl hasLEB isKB
+      TrExprS (vd.addIndTypes env) lkenv4 lps .empty c0.type (vd.ctorTypeExpr vIt vC))
     (hElim : (hasLEB = false ∧ lpsRec = lps) ∨
       (hasLEB = true ∧ ∃ uNm, uNm ∉ lps ∧ lpsRec = uNm :: lps))
     (hParFL : parFids.length = params.length) (hMinFL : minFids.length = j)
@@ -603,6 +669,8 @@ private theorem bm_afterVid_onIntro {Γc : Env}
         (hkd : k < bDomEs.length),
       LiveExprIn H (bu[k]'hkl) (.fvar (bFids[k]'hkf)) ∧
       v2ObsLctxFvarTy H lctxN (bFids[k]'hkf) (bDomEs[k]'hkd))
+    (hUvInBu : ∀ r (_hr : r < nu.toNat) (hrl : r < uv.length),
+      ∃ k, k < nbu.toNat ∧ ∃ (hkl : k < bu.length), uv[r]'hrl = bu[k]'hkl)
     (hBDomTr :
       let vIt : VInductType := ⟨lkNameToVName lkIt.name, indices, vCtors⟩
       let vd : VInductDecl := v2Obs_singleVd lps.length params vIt resLvl hasLEB isKB
@@ -717,6 +785,23 @@ private theorem bm_afterVid_onIntro {Γc : Env}
         hnbuLe hngLe hngB hngGe (by decide) hLe08 hLctx0 hFr0 hNd0 hPfx0 hIndNm0 hIndNmR0
         hCnm0 hCnmR0 hPre8 hQ
     · rw [ite_eq_right hcap0]
+      have hLhR : lh ≠ 1#64 → HeapReach H (rcSupp (bagAdd td.bag (bagAdd ed0.bag
+          (bagAdd (v2BagOfOptPtr lh) Rmid)))) lh := fun hne =>
+        heapReach_mono_roots (fun q hq => by simp only [rcSupp, bagAdd] at hq ⊢; omega)
+          (v2Obs_bm_lctx_lh_reach hLctxH hne)
+      have hBuLive8 : ∀ k (_hk : k < nbu.toNat) (hkl : k < bu.length) (hkf : k < bFids.length)
+          (hkd : k < bDomEs.length),
+          LiveExprIn H8 (bu[k]'hkl) (.fvar (bFids[k]'hkf)) ∧
+          v2ObsLctxFvarTy H8 lctxN (bFids[k]'hkf) (bDomEs[k]'hkd) := fun k hk hkl hkf hkd =>
+        let ⟨hL, hTy⟩ := hBuLive k hk hkl hkf hkd
+        have hne := (v2Obs_liveExpr_ctor_s1 hL).1
+        have hR : HeapReach H (rcSupp (bagAdd td.bag (bagAdd ed0.bag
+            (bagAdd (v2BagOfOptPtr lh) Rmid)))) (bu[k]'hkl) :=
+          TwoZoneReach.root (by
+            have hpos := v2Obs_bagOfArrPrefix_pos hk hkl hne
+            simp only [Rmid, rcSupp, bagAdd]; omega)
+        ⟨liveExprIn_mono_on hLeH8 (heapClosed_reach H _) hR hL,
+         v2ObsLctxFvarTy_mono hLeH8 hLctxH hLhR hTy⟩
       by_cases hRec0 : (vd.recFieldsOf vC).length = 0
       · have hnu0 : nu = 0#64 := BitVec.eq_of_toNat_eq (by rw [hnuEq, hRec0]; rfl)
         rw [hnu0]
@@ -728,10 +813,6 @@ private theorem bm_afterVid_onIntro {Γc : Env}
           (fun q => by
             have h0n : (0#64 : BitVec 64).toNat = 0 := by decide
             simp only [Rmid, Rkeep0, h0n, v2BagOfArrPrefix, bagEmpty, bagAdd]; omega) hPre8
-        have hLhR : lh ≠ 1#64 → HeapReach H (rcSupp (bagAdd td.bag (bagAdd ed0.bag
-            (bagAdd (v2BagOfOptPtr lh) Rmid)))) lh := fun hne =>
-          heapReach_mono_roots (fun q hq => by simp only [rcSupp, bagAdd] at hq ⊢; omega)
-            (v2Obs_bm_lctx_lh_reach hLctxH hne)
         refine v2Obs_bm_tail_walk (c0 := c0) (vC := vC) (parFids := parFids)
           (minFids := minFids) (bFids := bFids) (vFids := []) (bDomEs := bDomEs) (vDomEs := [])
           (idxEs := idxEs) hDec hDecArr hAnon hRepPfx hMkCd hMkPi hst192 htaL htiL huiL hbuL
@@ -743,17 +824,7 @@ private theorem bm_afterVid_onIntro {Γc : Env}
             resLvl hasLEB isKB).recFieldsOf vC).length = 0 := hRec0
         refine ⟨hVCGet, hCnmV, hLpsNd, hElim, hParFL, hMinFL, hnbuEq, hBFidsL, hBDomL,
           by simp [hEqR], by simp [hEqR], by simp [hEqR], hIdxLen,
-          by simpa using hAllNd, hcap0, hCapL hcap0,
-          fun k hk hkl hkf hkd =>
-            let ⟨hL, hTy⟩ := hBuLive k hk hkl hkf hkd
-            have hne := (v2Obs_liveExpr_ctor_s1 hL).1
-            have hR : HeapReach H (rcSupp (bagAdd td.bag (bagAdd ed0.bag
-                (bagAdd (v2BagOfOptPtr lh) Rmid)))) (bu[k]'hkl) :=
-              TwoZoneReach.root (by
-                have hpos := v2Obs_bagOfArrPrefix_pos hk hkl hne
-                simp only [Rmid, rcSupp, bagAdd]; omega)
-            ⟨liveExprIn_mono_on hLeH8 (heapClosed_reach H _) hR hL,
-             v2ObsLctxFvarTy_mono hLeH8 hLctxH hLhR hTy⟩,
+          by simpa using hAllNd, hcap0, hCapL hcap0, hBuLive8,
           fun _ hk => by simp at hk, hBDomTr, fun _ h1 => by simp at h1, fun q h1 h2 => ?_⟩
         have hTr0 := hIdxTr q h1 h2
         rw [hEqR]; simpa [v2ObsPushLams, VExpr.liftN_zero] using hTr0
@@ -762,7 +833,12 @@ private theorem bm_afterVid_onIntro {Γc : Env}
           (R2 := bagAdd (v2BagOfOptPtr cap) (bagAdd (v2BagOfOptPtr cur)
             (bagAdd (v2BagOfArrPrefix 0 vv) (bagAdd (v2BagOfArrPrefix nbu.toNat bu) Rkeep0))))
           (fun q => by simp only [Rmid, Rkeep0, v2BagOfArrPrefix, bagEmpty, bagAdd]; omega) hPre8
-        exact hIhBr.2 j vC hVCGet hRecPos rfl hnuEq hPre8'
+        have hNd8 := v2ObsLctxNoDup_mono hLeH8 hPre8'.2.2.2.2.2.2.2.2.1.1.1 hLctxH hLhR hNdL
+        exact hIhBr.2 j hjm c0 vC lkenv4 lpsRec parFids minFids bFids mCFid pfxNm bDomEs idxEs
+          ihBs hC0Get hVCGet hRecPos hCnmV hLpsNd hElim hCtorTr0 rfl hst192 htaL htiL huiL hbuL
+          huvL hvvL hxsL hParFL hMinFL hnbuEq hnbuLe hBFidsL hBDomL hnuEq hIdxLen hngLe hngB hngGe
+          hAllNd hLe08 hLctx0 hFr0 hNd0 hNd8 hPfx0 hIndNm0 hIndNmR0 hCnm0 hCnmR0 hIh0 hIhR0 hcap0
+          (hCapL hcap0) hBuLive8 hUvInBu hBDomTr hIdxTr hPre8' hQ
 
 
 private theorem bm_afterVid_walk {Γc : Env}
@@ -789,7 +865,7 @@ private theorem bm_afterVid_walk {Γc : Env}
     (hMkAppN : Γc.Has "lk_v2_ind_mk_app_n" v2ObsMkAppNValSpec)
     (hMkC : Γc.Has "lk_expr_mk_const" v2ExprMkConstSpec)
     (hMkApp : Γc.Has "lk_expr_mk_app" lkExprMkAppExtSpec)
-    (hIhBr : V2ObsBuildMinorFieldBridge lps lkIt params indices resLvl vCtors isKB hasLEB
+    (hIhBr : V2ObsBuildMinorFieldBridge env lps lkIt params indices resLvl vCtors isKB hasLEB
       rt pool Γc)
     (hst192 : st + 192#64 ≠ 0#64)
     (hnpLe : nparams.toNat ≤ 16) (hniLe : nindices.toNat ≤ 16)
@@ -832,7 +908,12 @@ private theorem bm_afterVid_walk {Γc : Env}
       let shiftedFieldsL := vC.fields.mapIdx (fun i fi => ((vd.shiftRec fi).liftN 1 i).liftN j i)
       let Δbu := v2ObsPushLams Δcur bFids shiftedFieldsL
       let R := (vd.recFieldsOf vC).length
-      vCtors[j]? = some vC ∧ lkNameToVName c0.name = vC.name ∧ lps.Nodup ∧
+      (∃ ihBs, LiveStrIn H0 ihStr ihBs ∧
+        HeapReach H0 (rcSupp (bagAdd (v2BagOfOptPtr lh0)
+          (bagAdd (v2BagOfOptPtr ngPfx) rest))) ihStr) ∧
+      lkIt.ctors[j]? = some c0 ∧ vCtors[j]? = some vC ∧ lkNameToVName c0.name = vC.name ∧
+      lps.Nodup ∧
+      TrExprS (vd.addIndTypes env) lkenv4 lps .empty c0.type (vd.ctorTypeExpr vIt vC) ∧
       ((hasLEB = false ∧ lpsRec = lps) ∨
        (hasLEB = true ∧ ∃ uNm, uNm ∉ lps ∧ lpsRec = uNm :: lps)) ∧
       parFids.length = params.length ∧ minFids.length = j ∧
@@ -849,6 +930,8 @@ private theorem bm_afterVid_walk {Γc : Env}
           (hkd : k < bDomEs.length),
         LiveExprIn H (bu[k]'hkl) (.fvar (bFids[k]'hkf)) ∧
         v2ObsLctxFvarTy H lctxN (bFids[k]'hkf) (bDomEs[k]'hkd)) ∧
+      (∀ r (_hr : r < nu.toNat) (hrl : r < uv.length),
+        ∃ k, k < nbu.toNat ∧ ∃ (hkl : k < bu.length), uv[r]'hrl = bu[k]'hkl) ∧
       (∀ k (_h1 : k < bFids.length) (h2 : k < bDomEs.length) (h3 : k < shiftedFieldsL.length),
         TrExprS (vd.addIndTypes env) lkenv4 lpsRec
           (v2ObsPushLams Δcur (bFids.take k) (shiftedFieldsL.take k))
@@ -876,8 +959,9 @@ private theorem bm_afterVid_walk {Γc : Env}
   unfold v2IndBuildMinorAfterVid
   by_cases hrc : rc1 = 0#32
   · rw [ite_eq_left hrc]
-    obtain ⟨hVCGet, hCnmV, hLpsNd, hElim, hParFL, hMinFL, hnbuEq, hBFidsL, hBDomL, hnuEq,
-      hIdxLen, hIdxNi, hAllNd, hTiLive, hBuLive, hBDomTr, hIdxTr⟩ := hOk hrc
+    obtain ⟨⟨ihBs, hIh0, hIhR0⟩, hC0Get, hVCGet, hCnmV, hLpsNd, hCtorTr0, hElim, hParFL, hMinFL,
+      hnbuEq, hBFidsL, hBDomL, hnuEq, hIdxLen, hIdxNi, hAllNd, hTiLive, hBuLive, hUvInBu,
+      hBDomTr, hIdxTr⟩ := hOk hrc
     have hm0 := hPre.2.2.2.2.2.2.2.2.2.2.2
     have hMcNe : mC ≠ 0#64 := (v2Obs_liveExpr_ctor_s1 hMc0).1
     have hMcL : LiveExprIn H mC (.fvar mCFid) :=
@@ -1089,9 +1173,9 @@ private theorem bm_afterVid_walk {Γc : Env}
           (fun intro H7 m7 hLe7 hIntroL hPre7 =>
             bm_afterVid_onIntro hDec hDecArr hAnon hRepPfx hMkCd hMkPi hMkApp hIhBr hst192
               htaL htiL huiL hbuL huvL hvvL hxsL hnbuLe hngLe hngB hngGe hLctx0
-              hPre.2.2.2.2.2.2.2.1 hFr0 hNd0 hNdL hPfx0 hIndNm0 hIndNmR0 hCnm0 hCnmR0
-              hVCGet hCnmV hLpsNd hElim hParFL hMinFL hnbuEq hBFidsL hBDomL hnuEq hIdxLen
-              hAllNd hBuLive hBDomTr hIdxTr hCa0L
+              hPre.2.2.2.2.2.2.2.1 hFr0 hNd0 hNdL hPfx0 hIndNm0 hIndNmR0 hCnm0 hCnmR0 hIh0 hIhR0
+              hC0Get hVCGet hCnmV hLpsNd hCtorTr0 hElim hParFL hMinFL hnbuEq hBFidsL hBDomL hnuEq
+              hIdxLen hAllNd hBuLive hUvInBu hBDomTr hIdxTr hCa0L
               (LkHeapLeOn.trans hLeH6 (hLe7.anti fun p hp => heapReach_mono_roots
                 (fun q hq => by simp only [rcSupp, bagAdd] at hq ⊢; omega)
                 (heapReach_mono_leOn_sub (heapClosed_reach H _) hLeH6 (fun _ hx => TwoZoneReach.root
@@ -1108,10 +1192,10 @@ private theorem bm_afterVid_walk {Γc : Env}
         have hi0 : in1 = 0#64 := Classical.not_not.mp hi1
         exact bm_afterVid_onIntro hDec hDecArr hAnon hRepPfx hMkCd hMkPi hMkApp hIhBr hst192
           htaL htiL huiL hbuL huvL hvvL hxsL hnbuLe hngLe hngB hngGe hLctx0
-          hPre.2.2.2.2.2.2.2.1 hFr0 hNd0 hNdL hPfx0 hIndNm0 hIndNmR0 hCnm0 hCnmR0
-          hVCGet hCnmV hLpsNd hElim hParFL hMinFL hnbuEq hBFidsL hBDomL hnuEq hIdxLen
-          hAllNd hBuLive hBDomTr hIdxTr hCa0L hLeH6 hLe26 hLe06 (fun h => absurd rfl h)
-          (hi0 ▸ hPre6) hQ
+          hPre.2.2.2.2.2.2.2.1 hFr0 hNd0 hNdL hPfx0 hIndNm0 hIndNmR0 hCnm0 hCnmR0 hIh0 hIhR0
+          hC0Get hVCGet hCnmV hLpsNd hCtorTr0 hElim hParFL hMinFL hnbuEq hBFidsL hBDomL hnuEq
+          hIdxLen hAllNd hBuLive hUvInBu hBDomTr hIdxTr hCa0L hLeH6 hLe26 hLe06
+          (fun h => absurd rfl h) (hi0 ▸ hPre6) hQ
     have hLeH5 : LkHeapLeOn (HeapReach H (rcSupp (bagAdd td.bag (bagAdd ed0.bag (bagAdd
       (v2BagOfOptPtr lh) Rmid))))) H H5 :=
       LkHeapLeOn.trans hLe12 (hLe25.anti fun p hp => heapReach_mono_roots
@@ -1201,7 +1285,7 @@ theorem v2Obs_bm_afterTele_walk {Γc : Env}
     (hMkAppN : Γc.Has "lk_v2_ind_mk_app_n" v2ObsMkAppNValSpec)
     (hMkC : Γc.Has "lk_expr_mk_const" v2ExprMkConstSpec)
     (hMkApp : Γc.Has "lk_expr_mk_app" lkExprMkAppExtSpec)
-    (hIhBr : V2ObsBuildMinorFieldBridge lps lkIt params indices resLvl vCtors isKB hasLEB
+    (hIhBr : V2ObsBuildMinorFieldBridge env lps lkIt params indices resLvl vCtors isKB hasLEB
       rt pool Γc)
     (hst192 : st + 192#64 ≠ 0#64) (hst2352 : st + 2352#64 ≠ 0#64)
     (hnpLe : nparams.toNat ≤ 16) (hniLe : nindices.toNat ≤ 16)
@@ -1249,7 +1333,12 @@ theorem v2Obs_bm_afterTele_walk {Γc : Env}
       let R := (vd.recFieldsOf vC).length
       cur ≠ 0#64 ∧ LiveExprIn H cur curE ∧
       ((∃ Δx d b, TrExprS (vd.addIndTypes env) lkenv4 lpsRec Δx curE (.forallE d b)) ∨
-       (vCtors[j]? = some vC ∧ lkNameToVName c0.name = vC.name ∧ lps.Nodup ∧
+       ((∃ ihBs, LiveStrIn H0 ihStr ihBs ∧
+          HeapReach H0 (rcSupp (bagAdd (v2BagOfOptPtr lh0)
+            (bagAdd (v2BagOfOptPtr ngPfx) rest))) ihStr) ∧
+        lkIt.ctors[j]? = some c0 ∧ vCtors[j]? = some vC ∧ lkNameToVName c0.name = vC.name ∧
+        lps.Nodup ∧
+        TrExprS (vd.addIndTypes env) lkenv4 lps .empty c0.type (vd.ctorTypeExpr vIt vC) ∧
         ((hasLEB = false ∧ lpsRec = lps) ∨
          (hasLEB = true ∧ ∃ uNm, uNm ∉ lps ∧ lpsRec = uNm :: lps)) ∧
         minFids.length = j ∧ nbu.toNat = vC.fields.length ∧ bFids.length = vC.fields.length ∧
@@ -1259,6 +1348,8 @@ theorem v2Obs_bm_afterTele_walk {Γc : Env}
             (hkd : k < bDomEs.length),
           LiveExprIn H (bu[k]'hkl) (.fvar (bFids[k]'hkf)) ∧
           v2ObsLctxFvarTy H lctxN (bFids[k]'hkf) (bDomEs[k]'hkd)) ∧
+        (∀ r (_hr : r < nu.toNat) (hrl : r < uv.length),
+          ∃ k, k < nbu.toNat ∧ ∃ (hkl : k < bu.length), uv[r]'hrl = bu[k]'hkl) ∧
         (∀ k (_h1 : k < bFids.length) (h2 : k < bDomEs.length) (h3 : k < shiftedFieldsL.length),
           TrExprS (vd.addIndTypes env) lkenv4 lpsRec
             (v2ObsPushLams Δcur (bFids.take k) (shiftedFieldsL.take k))
@@ -1349,8 +1440,8 @@ theorem v2Obs_bm_afterTele_walk {Γc : Env}
       have hvid1 : vid = 1#32 := Classical.not_not.mp hvid
       obtain ⟨idxEs, hIdxNi, hCurEq, _, hTiL⟩ := hVid1 hvid1
       rcases hCurCase with ⟨Δx, d, b, hPiTr⟩ |
-        ⟨hVCGet, hCnmV, hLpsNd, hElim, hMinFL, hnbuEq, hBFidsL, hBDomL, hnuEq, hAllNd,
-         hBuLive, hBDomTr, hRetTr⟩
+        ⟨hIhEx, hC0Get, hVCGet, hCnmV, hLpsNd, hCtorTr0, hElim, hMinFL, hnbuEq, hBFidsL, hBDomL,
+         hnuEq, hAllNd, hBuLive, hUvInBu, hBDomTr, hRetTr⟩
       · rw [hCurEq] at hPiTr
         exact False.elim (bm_trExprS_apps_not_forallE hPiTr)
       · rw [hCurEq] at hRetTr
@@ -1363,8 +1454,9 @@ theorem v2Obs_bm_afterTele_walk {Γc : Env}
           hnpLe hniLe hParEq hIdxEq hparL hta'L hti'L huiL hbuL huvL hvvL hxsL hnbuLe
           hngLe hngB hngGe hLe0 hLctx0 hFr0 hNd0 hNdL hPfx0 hIndNm0 hIndNmR0 hCnm0 hCnmR0
           hLv0 hLvDb hLvR0 hMc0 hMcR0 hPar0 (fun _ => ?_) hPre1 hQ
-        refine ⟨hVCGet, hCnmV, hLpsNd, hElim, hParFL, hMinFL, hnbuEq, hBFidsL, hBDomL, hnuEq,
-          hIdxLen, hIdxNi, hAllNd, hTiL, hBuLive, hBDomTr, fun q h1 h2 => ?_⟩
+        refine ⟨hIhEx, hC0Get, hVCGet, hCnmV, hLpsNd, hCtorTr0, hElim, hParFL, hMinFL, hnbuEq,
+          hBFidsL, hBDomL, hnuEq, hIdxLen, hIdxNi, hAllNd, hTiL, hBuLive, hUvInBu, hBDomTr,
+          fun q h1 h2 => ?_⟩
         have hPt := hArgPt (params.length + q)
           (by simp [List.length_append, hParFL]; omega)
           (by simp [List.length_append, VExpr.bvars_length]; omega)

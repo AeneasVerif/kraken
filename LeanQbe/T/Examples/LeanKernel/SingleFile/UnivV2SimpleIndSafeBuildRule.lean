@@ -149,7 +149,7 @@ private theorem v2_br_u_xs_step_wp {Γ : Env} {Q : Post [i64]}
     (hInst : Γ.Has "lk_expr_instantiate1" v2ExprInst1Spec)
     (hWhnf : Γ.Has "lk_v2_ind_tc_whnf" (lkV2IndTcWhnfSpec rt pool))
     (hNgNe : st + 192#64 ≠ 0#64)
-    (hta0 : ta0.length = 32) (_hti0 : ti0.length = 16) (hui0 : ui0.length = 16)
+    (hta0 : ta0.length = 32) (hui0 : ui0.length = 16)
     (hbu0 : bu0.length = 64) (huv0 : uv0.length = 64) (hvv0 : vv0.length = 64) (hxs0 : xs0.length =
       32)
     (htaX : taX.length = 32) (huiL : uiL.length = 16)
@@ -475,7 +475,7 @@ private theorem v2_br_u_xs_wp {Γ : Env} {Q : Post [i64]}
     (hNgNe : st + 192#64 ≠ 0#64) (hUiNe : st + 2480#64 ≠ 0#64)
     (hnpLe : nparams.toNat ≤ 16) (hniLe : nindices.toNat ≤ 16) (hnMinLe : nMin.toNat ≤ 64)
     (hpL : params.length = 16) (hminL : minors.length = 64)
-    (hta0 : ta0.length = 32) (hti0 : ti0.length = 16) (hui0 : ui0.length = 16)
+    (hta0 : ta0.length = 32) (hui0 : ui0.length = 16)
     (hbu0 : bu0.length = 64) (huv0 : uv0.length = 64) (hvv0 : vv0.length = 64) (hxs0 : xs0.length =
       32)
     (htaL : taL.length = 32) (huiL : uiL.length = 16) (hbu1L : bu1.length = 64)
@@ -604,7 +604,7 @@ private theorem v2_br_u_xs_wp {Γ : Env} {Q : Post [i64]}
                     (recLvls := recLvls) (cnmP := cnmP) (cur0 := cur0) (i1 := i1) (rc1 := rc1)
                     (uTy0 := uTy0) (xsNum := xsNum) (J1 := J1) (J2 := J2) (L2 := L2) (Jxs :=
                       Jxs) (Lx := Lx)
-                    hDec hGet hMkLoc hInst hWhnf hNgNe hta0 hti0 hui0 hbu0 huv0 hvv0 hxs0
+                    hDec hGet hMkLoc hInst hWhnf hNgNe hta0 hui0 hbu0 huv0 hvv0 hxs0
                     htaX huiL hbu1L huv1L hvvL hxsXL hNgBud hnbuLe hnuLe huiLt (by omega)
                     hngLLe hngXLe huTyNe (hEqE ▸ huTyE) hxsLive hPfx0 hSXX hSLX hle0L hleLX
                     hKeepX hTcX (fun v m hv => hJxs_b () v m hv) (fun s m hlt hP hInv =>
@@ -641,7 +641,7 @@ private theorem v2_br_loop2_wp {Γ : Env} {Q : Post [i64]}
     (hNgNe : st + 192#64 ≠ 0#64) (hUiNe : st + 2480#64 ≠ 0#64)
     (hnpLe : nparams.toNat ≤ 16) (hniLe : nindices.toNat ≤ 16) (hnMinLe : nMin.toNat ≤ 64)
     (hpL : params.length = 16) (hminL : minors.length = 64)
-    (hta0 : ta0.length = 32) (hti0 : ti0.length = 16) (hui0 : ui0.length = 16)
+    (hta0 : ta0.length = 32) (hui0 : ui0.length = 16)
     (hbu0 : bu0.length = 64) (huv0 : uv0.length = 64) (hvv0 : vv0.length = 64) (hxs0 : xs0.length =
       32)
     (hta1 : ta1.length = 32) (hbu1L : bu1.length = 64) (huv1L : uv1.length = 64)
@@ -905,7 +905,7 @@ private theorem v2_br_loop2_wp {Γ : Env} {Q : Post [i64]}
                       (cnmP := cnmP) (cur0 := cur0) (cur1 := cur1) (i1 := i1) (rc1 := rc1)
                       (J1 := J1) (J2 := J2) (L2 := L2)
                       hTag hDec hInc hDecArr hValApp hMkAppN hMkConst hMkApp hMkLam hGet hMkLoc
-                      hInst hWhnf hNgNe hUiNe hnpLe hniLe hnMinLe hpL hminL hta0 hti0 hui0 hbu0 huv0
+                      hInst hWhnf hNgNe hUiNe hnpLe hniLe hnMinLe hpL hminL hta0 hui0 hbu0 huv0
                       hvv0 hxs0 htaL huiL hbu1L huv1L hvvL hxsLL hNgBud hnbuLe hnuLe huiLt hnvLe
                       hngLLe hbuLive5 hvvLive5 huIL5 huInBu huTy0Z
                       (liveExprIn_mono_on hle45 (fun _ _ _ _ => trivial) trivial huTy0E4)
@@ -998,9 +998,8 @@ private theorem v2_br_loop1_field_wp {Γ : Env} {Q : Post [i64]}
     (hMkLoc : Γ.Has "lk_v2_ind_mk_local_for" lkV2IndMkLocalForSpec)
     (hInst : Γ.Has "lk_expr_instantiate1" v2ExprInst1Spec)
     (hNgNe : st + 192#64 ≠ 0#64) (hnpLe : nparams.toNat ≤ 16) (hniLe : nindices.toNat ≤ 16)
-    (hpL : params.length = 16) (hta0 : ta0.length = 32) (_hti0 : ti0.length = 16)
-    (_hui0 : ui0.length = 16) (hbu0 : bu0.length = 64) (huv0 : uv0.length = 64)
-    (_hvv0 : vv0.length = 64) (_hxs0 : xs0.length = 32)
+    (hpL : params.length = 16) (hta0 : ta0.length = 32)
+    (hbu0 : bu0.length = 64) (huv0 : uv0.length = 64)
     (htaI : taI.length = 32) (hbuI : buI.length = 64) (huvI : uvI.length = 64)
     (hNgBud : ngIdx0.toNat + 20000 ≤ 0xFFFFFFFF)
     (hArHi : v2ForallArity c0.type ≤ nparams.toNat + 64)
@@ -1436,9 +1435,8 @@ private theorem v2_br_loop1_wp {Γ : Env} {Q : Post [i64]}
     (hMkLoc : Γ.Has "lk_v2_ind_mk_local_for" lkV2IndMkLocalForSpec)
     (hInst : Γ.Has "lk_expr_instantiate1" v2ExprInst1Spec)
     (hNgNe : st + 192#64 ≠ 0#64) (hnpLe : nparams.toNat ≤ 16) (hniLe : nindices.toNat ≤ 16)
-    (hpL : params.length = 16) (hta0 : ta0.length = 32) (hti0 : ti0.length = 16)
-    (hui0 : ui0.length = 16) (hbu0 : bu0.length = 64) (huv0 : uv0.length = 64)
-    (hvv0 : vv0.length = 64) (hxs0 : xs0.length = 32)
+    (hpL : params.length = 16) (hta0 : ta0.length = 32)
+    (hbu0 : bu0.length = 64) (huv0 : uv0.length = 64)
     (hNgBud : ngIdx0.toNat + 20000 ≤ 0xFFFFFFFF)
     (hArHi : v2ForallArity c0.type ≤ nparams.toNat + 64)
     (hcur0Ne : cur0 ≠ 0#64) (hcur0b : LiveExprIn H0b cur0 c0.type)
@@ -1618,8 +1616,8 @@ private theorem v2_br_loop1_wp {Γ : Env} {Q : Post [i64]}
                 exact v2_br_loop1_field_wp (Q := Q) (cnstr := cnstr) (cidx := cidx) (recLvls :=
                   recLvls) (cnmP := cnmP)
                   (cur0 := cur0) (J1 := J1) (L1 := L1) (Js1 := Js1)
-                  hDec hRecArg hGet hMkLoc hInst hNgNe hnpLe hniLe hpL hta0 hti0 hui0 hbu0 huv0
-                  hvv0 hxs0 htaI hbuI huvI hNgBud hArHi (by omega) (hnbuGe (by omega))
+                  hDec hRecArg hGet hMkLoc hInst hNgNe hnpLe hniLe hpL hta0 hbu0 huv0
+                  htaI hbuI huvI hNgBud hArHi (by omega) (hnbuGe (by omega))
                   (by rw [hEqE] at hArSum; simp [v2ForallArity] at hArSum; omega) hnuLe hngILe
                     hcurNe
                   (hEqE ▸ hcurE) hbuLiveI huvInBuI hIndNm0 hIndNmR0 hIndC0 hIndCR0 hPfx0 hPar0
@@ -1665,7 +1663,7 @@ theorem lk_v2_ind_build_rule_wp {Γ : Env} {rt pool : BitVec 64}
   obtain ⟨envRaw, stRaw, lh, ln, nparams, indName, indConst, ngPfx, ngIdx0, nindices, levels,
     recNm, mC, nMin, tmpFv, tmpErr0, params, ta0, minors, ti0, ui0, bu0, uv0, vv0, xs0, lctxNodes,
     H0, ext0, ed0, td0, rest, indNm, recNmV, pfxNm, mCFid, indConstE, recLvlUs, c0, F,
-    hNgNe, hUiNe, hnpLe, hniLe, hnMinLe, hcidxLt, hpL, hta0, hmin0, hti0, hui0, hbu0, huv0, hvv0,
+    hNgNe, hUiNe, hnpLe, hniLe, hnMinLe, hcidxLt, hpL, hta0, hmin0, _, hui0, hbu0, huv0, hvv0,
     hxs0, hNgBud, _hArLo, hArHi, hc0, hc0R, hIndNm0, hIndNmR0, hIndC0, hIndCR0, hRecNm0, hRecNmR0,
     hRecLvls0, hRecLvlDb, hRecLvlsR0, hmC0, hmCR0, hPfx0, hPar0, hMin0, hTc0, hQ⟩ := hSpec
   refine wp_mono (Q := Q) (X := fun _ _ _ _ => False) (fun _ _ h => h) (fun _ _ _ _ h =>
@@ -1759,14 +1757,14 @@ theorem lk_v2_ind_build_rule_wp {Γ : Env} {rt pool : BitVec 64}
               exact v2_br_loop2_wp (Q := Q) (cnstr := cnstr) (cidx := cidx) (recLvls := recLvls)
                 (cnmP := cnmP) (cur0 := cur0) (i1 := i1) (rc1 := rc1) (J1 := J1) (J2 := J2)
                 hTag hDec hInc hDecArr hValApp hMkAppN hMkConst hMkApp hMkLam hGet hMkLoc hInst
-                hInfer hWhnf hNgNe hUiNe hnpLe hniLe hnMinLe hpL hmin0 hta0 hti0 hui0 hbu0 huv0
+                hInfer hWhnf hNgNe hUiNe hnpLe hniLe hnMinLe hpL hmin0 hta0 hui0 hbu0 huv0
                 hvv0 hxs0 hta1 hbu1L huv1L hNgBud hnbuLe hnuLe hng1Le hbuLive1 huvInBu hIndNm0
                 hIndNmR0 hIndC0 hIndCR0 hRecNm0 hRecNmR0 hRecLvls0 hRecLvlDb hRecLvlsR0 hmC0 hmCR0
                 hPar0 hMin0 hPfx0 hSaved1 hle01 hKeep1 hTc1 hJ2))
         (fun J1 hJ1 => by
           exact v2_br_loop1_wp (Q := Q) (cnstr := cnstr) (cidx := cidx) (recLvls := recLvls)
             (cnmP := cnmP) (J1 := J1) hTag hDec hRecArg hGet hMkLoc hInst hNgNe hnpLe hniLe hpL
-            hta0 hti0 hui0 hbu0 huv0 hvv0 hxs0 hNgBud hArHi hcur0Ne hcur0b hle00b hIndNm0 hIndNmR0
+            hta0 hbu0 huv0 hNgBud hArHi hcur0Ne hcur0b hle00b hIndNm0 hIndNmR0
             hIndC0 hIndCR0 hPfx0 hPar0 hTc0b hJ1)
 
 end

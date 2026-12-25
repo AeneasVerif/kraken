@@ -39,10 +39,10 @@ meta import LeanQbe.T.Native.Std3Guard
    as an external hypothesis!):**
    - `v2Obs_tcFamily_plain_of_lower`: Plain mode inside `sfV2IndCanonPreEnv L1Mod L2PlainMod
      semL2Plain ro` via `MR 123` (`sfTcAll7CicIn` + `V2IndObsEnsureSortSound`).
-   - `v2Obs_tcFamily_modeV_of_strictAccel`: Live Kissat Mode-V inside
+   - `v2Obs_tcFamily_modeV_of_lower`: Live Kissat Mode-V inside
      `sfV2IndPreEnv ro Ψ (sfV2CanonΓ2 L1Mod L2PlainMod L2Mod semL2Plain semL2 Ψexec ro)` directly
-     from `SfStrictModeVAccelSound cfg Ψ` + `lkTcFullCicH_ind` +
-     `lkTcFullRecEnv_compiled_le_sfV2CanonΓ2`!
+     from compiled `lkTcFullCicH_ind` + `lkTcFullRecEnv_compiled_le_sfV2CanonΓ2` for any live
+     `Ψ ≤ sfV2CanonΨ1b`!
 3. **Compiled `lk_sf_v2_alloc_tc` / `lk_sf_v2_free_tc` Semantic Bridge
    (`v2Obs_canon_has_alloc_free_err_dec`, `v2Obs_allocFreeTc_bridge_of_canon`):**
    discharges ALL compiled C0 execution of `lk_sf_v2_alloc_tc`, `lk_sf_v2_free_tc`,
@@ -93,7 +93,6 @@ open UnivTcBudgetStepSoundLift (sfTcCompiledExtEnv)
 open UnivTcBudgetStepSoundScc (sfLiveTree sfCheckDisj5 sfBudSccCovers_b)
 open UnivTcBudgetStepSoundTop (sfTcAll7CicIn)
 open UnivTcBudgetStepMemSafeBase (tcMemSafeDagConst lkTcFullRecMod_fns_sub_lkSfTcEngineSccMod)
-open UnivModeVAccelStrictBase (SfStrictModeVAccelSound)
 open UnivV2AccelSoundL2Lift (sfV2CanonΨ1b sfV2CanonΓ2 lkTcFullRecEnv_compiled_le_sfV2CanonΓ2)
 open UnivV2SimpleIndSoundBase UnivV2SimpleIndSoundHelpers UnivV2SimpleIndSoundTop
 open UnivV2SimpleIndSafeState UnivV2SimpleIndSafeSpecs UnivV2SimpleIndSafeBase
@@ -304,13 +303,14 @@ theorem v2Obs_tcFamily_plain_of_lower
       (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro) :=
   v2IndObsTcFamily_of_mr123 deps api hL2Sub ro hL1Le hB128 hNonEmpty hOkV hAllTc
 
-/-- **Live Kissat Mode-V `V2IndObsTcFamily` Constructor (`v2Obs_tcFamily_modeV_of_strictAccel`):**
+/-- **Live Kissat Mode-V `V2IndObsTcFamily` Constructor (`v2Obs_tcFamily_modeV_of_lower`):**
 constructs `V2IndObsTcFamily` directly inside LIVE Mode-V
 `sfV2IndPreEnv ro Ψ (sfV2CanonΓ2 L1Mod L2PlainMod L2Mod semL2Plain semL2 Ψexec ro)` from
-`SfStrictModeVAccelSound cfg Ψ` + compiled `lkTcFullCicH_ind` (`M = 0, fl = 128`,
-`minFloor + 26 * 129 * stepCost ≤ maxB`, LIVE `Ψ ≤ sfV2CanonΨ1b` binding `"lk_sf_v2_accel_cb"`),
-eliminating `V2IndObsTcFamily` as an external hypothesis in BOTH Plain AND Mode-V! -/
-theorem v2Obs_tcFamily_modeV_of_strictAccel
+compiled `lkTcFullCicH_ind` + `lkTcFullRecEnv_compiled_le_sfV2CanonΓ2` (`M = 0, fl = 128`,
+`minFloor + 26 * 129 * stepCost ≤ maxB`, for any live `Ψ ≤ sfV2CanonΨ1b` binding
+`"lk_sf_v2_accel_cb"`), eliminating `V2IndObsTcFamily` as an external hypothesis in BOTH Plain AND
+Mode-V! -/
+theorem v2Obs_tcFamily_modeV_of_lower
     {L1Mod L2PlainMod L2Mod : Module} {semL2Plain semL2 : Env → Env}
     {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
     (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2Mod semL2Plain semL2)
@@ -335,8 +335,6 @@ theorem v2Obs_tcFamily_modeV_of_strictAccel
       let v := fun i => us.getD i 0
       TcCastMeta (fun k => k ≤ 8) budSub env oc lkenv ∧
       ∀ tc : BitVec 64,
-        (∃ cfg : UnivTcCicUnifiedWpBase.SfUnifiedTcCfg (fun k => k ≤ 8) budSub env oc lkenv v okV,
-          cfg.base.tc = tc ∧ SfStrictModeVAccelSound cfg Ψ) ∧
         TcLowerCicInvH Frame (fun k => k ≤ 8) budSub env oc lkenv v okV rt pool stRaw tc
           (invH v tc) 0 (sfTcCompiledExtEnv Ψ) ∧
         TcLowerDeepInvH Frame (fun k => k ≤ 8) budSub env oc lkenv v okV rt pool stRaw tc
@@ -363,7 +361,7 @@ theorem v2Obs_tcFamily_modeV_of_strictAccel
   refine ⟨hNonEmpty, hOkV, fun us hlen hok => ?_⟩
   obtain ⟨hmE, hLow⟩ := hAllTc us hlen hok
   refine ⟨hmE, fun tc => ?_⟩
-  obtain ⟨_, hs, hdI, hdE⟩ := hLow tc
+  obtain ⟨hs, hdI, hdE⟩ := hLow tc
   have hfull := lkTcFullCicH_ind hmE hs hdI hdE 128
   have hMem : ∀ {fn : Fn}, fn ∈ lkTcCoreRecFns → fn ∈ lkTcFullRecMod.fns := lkTcFullRecMod_mem_core
   have hAll7 : sfTcAll7CicIn (fun k => k ≤ 8) budSub env oc lkenv (fun i => us.getD i 0) okV tc
@@ -1817,7 +1815,8 @@ discharges `(sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has "lk_v2_ind_t
 (v2ObsWhnfPosSpec envInd lkenvTmp lps vd0 rt pool)` directly from compiled
 `v2Obs_whnfEasyTag_of_canon` + `lkV2IndTcWhnfSpec` (with ZERO C0/QBE/WP hypotheses on positive
 fields `vd0.IsPosField curFi curV` or easy-tag expressions `v2ObsIsEasyWhnfTag curE = true`,
-and a pure Layer-1 residual only on non-easy non-positive redexes)! -/
+and a compiled QBE/C0 WP residual `hNonEasy` on `lk_v2_ind_tc_whnf` only for non-easy
+non-positive redexes)! -/
 theorem v2Obs_whnfPos_of_canon
     {L1Mod L2PlainMod : Module} {semL2Plain : Env → Env}
     {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
@@ -1890,7 +1889,7 @@ end
 
 #assert_std3 v2Obs_liveHeapInv_expr_det
 #assert_std3 v2Obs_tcFamily_plain_of_lower
-#assert_std3 v2Obs_tcFamily_modeV_of_strictAccel
+#assert_std3 v2Obs_tcFamily_modeV_of_lower
 #assert_std3 v2Obs_canon_has_alloc_free_err_dec
 #assert_std3 v2ObsTcAllocPostMem
 #assert_std3 v2ObsTcFreePreMem

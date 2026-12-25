@@ -37,8 +37,6 @@ meta import LeanQbe.T.Native.Std3Guard
    discharges `(sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has "lk_v2_ind_build_rule"
    (v2ObsBuildRuleSpec rt pool)` directly from compiled `lkV2IndBuildRuleSpec` with ZERO extra
    hypotheses!
-3. **`v2Obs_canon_has_buildMinor_sound`:** discharges `v2IndBuildMinorSpec Γpre`,
-   `v2IndIsRecArgSpec Γpre`, and `v2IndIsValidAppSpec Γpre` directly inside `sfV2IndCanonPreEnv`!
 -/
 
 set_option autoImplicit false

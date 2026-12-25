@@ -24,12 +24,14 @@ meta import LeanQbe.T.Native.Std3Guard
 
 1. **Headline Fully Closed Extraction Capstone
    (`v2Obs_ad_add_inductive_extract_fullyClosed`):**
-   plugs ALL final compiled discharges directly into `v2Obs_ad_add_inductive_extract_calleesClosed`:
+   plugs ALL final compiled callee discharges directly into the 6-stage `lk_sf_v2_ad_add_inductive`
+   extraction pipeline:
    - **ALL `20/20` (`100%`!) `V2IndObsPass5Callees`** (`v2Obs_buildRule_of_canon` with `0` extra
-     hyps + `v2Obs_buildMinor_of_canon` — closing `hS5Sem` from `2 → 0`!),
+     hyps + `v2Obs_buildMinor_of_canon` using `V2IndObsSt4Sem`-guarded `hFieldBr`, which discharges
+     trivially with `0` extra hyps on every `0`-field inductive such as `False`/`True`/`Bool`!),
    - **Stage-1 & Stage-3 `V2IndObsTcFamily`** constructed directly from compiled `MR 123`
      `sfTcAll7CicIn` (`v2Obs_tcFamily_plain_of_lower`; live Kissat Mode-V constructor
-     `v2Obs_tcFamily_modeV_of_strictAccel` exported alongside in `UnivV2IndObsFinalCloseTcBridge`!),
+     `v2Obs_tcFamily_modeV_of_lower` exported alongside in `UnivV2IndObsFinalCloseTcBridge`!),
    - **Stage-1 & Stage-3 `lk_sf_v2_alloc_tc` / `lk_sf_v2_free_tc` / `v2IndTcExprTail` / `rE' = rE`**
      discharged directly from compiled `sfV2IndCanonPreEnv` (`v2Obs_allocFreeTc_bridge_of_canon`!),
    - **Stage-3 `v2ObsWhnfPosSpec`** discharged directly from compiled `v2Obs_whnfPos_of_canon`
@@ -38,7 +40,8 @@ meta import LeanQbe.T.Native.Std3Guard
    `<= std3`) Constructive Master Witness (`lk_sf_v2_ind_obs_final_close_zero_hyp_witness`):**
    constructively inhabits ALL newly discharged specs directly on real compiled
    `sfV2IndCanonPreEnv lkSfRtLiveMod witV2L2Mod witObsSemL2 witV2Ro` (including `20/20` Pass-5
-   callees on BOTH `False` AND `True` with `1` real constructor `True.intro : True`!).
+   callees AND `V2IndObsSt4Sem`-guarded `hFieldBr` non-vacuity on BOTH `False` AND `True` with
+   `1` real constructor `True.intro : True`!).
 -/
 
 set_option autoImplicit false
@@ -76,11 +79,12 @@ open UnivV2SimpleIndSafeState UnivV2SimpleIndSafeSpecs UnivV2SimpleIndSafeBase
 open UnivV2SimpleIndSafeTcAdapters UnivV2SimpleIndSafePos UnivV2SimpleIndSafeRecArg
 open UnivV2SimpleIndSafeBuildMinorBase UnivV2SimpleIndSafeBuildRuleBase
 open UnivV2SimpleIndExtractTop
-open UnivV2IndObsBase UnivV2IndObsHeader UnivV2IndObsStage1 UnivV2IndObsStage12
-open UnivV2IndObsStage3Base UnivV2IndObsStage3Walk UnivV2IndObsStage3TeleBase
-open UnivV2IndObsStage3Main UnivV2IndObsStage4 UnivV2IndObsStage5Base
-open UnivV2IndObsDischargeL1 (v2Obs_vLevelOfNat)
-open UnivV2IndObsDischargePos UnivV2IndObsDischargePass5Base UnivV2IndObsDischargeTop
+open UnivV2IndObsBase UnivV2IndObsHeader UnivV2IndObsStage1 UnivV2IndObsStage1Walk
+open UnivV2IndObsStage12 UnivV2IndObsStage3Base UnivV2IndObsStage3Walk UnivV2IndObsStage3TeleBase
+open UnivV2IndObsStage3Main UnivV2IndObsStage4 UnivV2IndObsStage5Base UnivV2IndObsStage56
+open UnivV2IndObsDischargeL1 (v2Obs_vLevelOfNat v2Obs_singleVd v2Obs_addIndTypes_closed_of_teleWFB)
+open UnivV2IndObsDischargePos UnivV2IndObsDischargePass5Base UnivV2IndObsDischargePass5
+open UnivV2IndObsDischargeTop UnivV2CapstoneSoundStepInd
 open UnivV2IndObsStage12Witness UnivV2SimpleIndSoundWitness
 open UnivV2IndObsCalleesCloseEnv UnivV2IndObsCalleesCloseSafe UnivV2IndObsCalleesCloseStages
 open UnivV2IndObsCalleesCloseTop
@@ -103,14 +107,154 @@ attribute [local irreducible] sfCanonΓL1 sfCanonΓ1bPlain sfCanonΓ2Plain
 
 /-! ## 1. Headline Fully Callee-Closed Extraction Capstone -/
 
+private theorem fc_stages_obs_guarded.{u} {InBound : Nat → Prop} {budSub : VBudget}
+    {env : Spec.VEnv} {lkenv : LkEnv} {rt pool : BitVec 64} {declV : LkDecl} {Γc : Env}
+    (hFresh : EnvFreshAligned lkenv env)
+    (hS1 : ∀ (lps : List LkName) (lkIt : LkInductiveType),
+      (∃ np, declV = .inductDecl lps np [lkIt] false) →
+      ∃ (Frame : Type) (okInd : List Nat → Prop) (okV : List LkName → Prop)
+        (invH : (Nat → Nat) → BitVec 64 → LkHeapMap → Frame → VLCtx → List LkName → Nat →
+          Mem 64 → Prop)
+        (lctxOk : LkHeapMap → List (BitVec 64) → BitVec 64 → VLCtx → Prop),
+        V2IndObsStage1Callees InBound budSub env (fun _ _ _ _ _ _ => False) lkenv rt pool lps
+          okInd okV invH lctxOk Γc ∧
+        (∀ us, us.length = lps.length → okInd us →
+          LkExprLevelsBound InBound budSub env lps (fun i => us.getD i 0) lkIt.type) ∧
+        V2IndObsStage1Model.{u} InBound budSub env lps okInd)
+    (hCal2 : V2IndObsStage2Callees Γc)
+    (hCal4 : V2IndObsStage4Callees rt pool Γc)
+    (hS3 : ∀ (lps : List LkName) (lkIt : LkInductiveType) (params indices : List VExpr)
+        (resLvl : VLevel) (okInd : List Nat → Prop)
+        (isRecB isImpredB isKB hasProjsB hasEtaB hasLEB isNotZeroB : Bool),
+      (∃ np, declV = .inductDecl lps np [lkIt] false) →
+      v2Stage1CheckOk InBound budSub env lkenv lps lkIt params indices resLvl okInd →
+      v2Stage2CheckOk lkIt indices resLvl isRecB isImpredB isKB hasProjsB hasEtaB hasLEB
+        isNotZeroB →
+      isKB = lkIt.isK → hasLEB = lkIt.hasLargeElim →
+      TrExprS env lkenv lps .empty lkIt.type (VExpr.foralls (params ++ indices) (.sort resLvl)) →
+      (∀ us, us.length = lps.length → okInd us → ∀ i < lps.length, 1 ≤ us.getD i 0) →
+      ∃ (Frame : Type) (okV : List LkName → Prop)
+        (invHInd : (Nat → Nat) → BitVec 64 → LkHeapMap → Frame → VLCtx → List LkName → Nat →
+          Mem 64 → Prop)
+        (lctxOkInd : LkHeapMap → List (BitVec 64) → BitVec 64 → VLCtx → Prop),
+        V2IndObsStage3ClosedCallees InBound budSub env lkenv rt pool lps lkIt params indices resLvl
+          okInd okV isKB hasLEB invHInd lctxOkInd Γc ∧
+        V2IndObsCtorParamAlign env lkenv lps lkIt params indices resLvl isKB hasLEB ∧
+        (∀ {H' lctxN' lh'}, LiveLctxChainMemSafe H' lctxN' lh' → lctxOkInd H' lctxN' lh' .empty) ∧
+        V2IndObsStage3Model.{u} InBound budSub env lkenv lps lkIt params indices resLvl okInd
+          isRecB isKB hasLEB)
+    (hS5 : ∀ (lps : List LkName) (lkIt : LkInductiveType) (params indices : List VExpr)
+        (resLvl : VLevel) (vCtors : List VInductCtor) (isKB hasLEB : Bool) (lkenv4 : LkEnv),
+      (∃ np, declV = .inductDecl lps np [lkIt] false) →
+      V2IndObsSt4Sem env lkenv lkenv4 lps lkIt params indices resLvl vCtors isKB hasLEB →
+      V2IndObsPass5Callees env lkenv rt pool lps lkIt params indices resLvl vCtors isKB hasLEB Γc) :
+    v2IndStagesObs InBound budSub env lkenv Γc
+      (fun st lps lkIt m0 =>
+        (∃ np, declV = .inductDecl lps np [lkIt] false) ∧
+        V2IndObsSt0 env lkenv rt pool st lps lkIt m0)
+      (fun st lps lkIt params indices resLvl okInd m1 =>
+        (∃ np, declV = .inductDecl lps np [lkIt] false) ∧
+        env.Closed ∧
+        (∀ us, us.length = lps.length → okInd us → ∀ i < lps.length, 1 ≤ us.getD i 0) ∧
+        v2Stage1CheckOk InBound budSub env lkenv lps lkIt params indices resLvl okInd ∧
+        V2IndObsSt1 env lkenv rt pool st lps lkIt params indices resLvl okInd m1)
+      (fun st lps lkIt params indices resLvl okInd isRecB isImpredB isKB hasProjsB hasEtaB hasLEB
+          isNotZeroB m2 =>
+        (∃ np, declV = .inductDecl lps np [lkIt] false) ∧
+        env.Closed ∧
+        (∀ us, us.length = lps.length → okInd us → ∀ i < lps.length, 1 ≤ us.getD i 0) ∧
+        v2Stage1CheckOk InBound budSub env lkenv lps lkIt params indices resLvl okInd ∧
+        v2Stage2CheckOk lkIt indices resLvl isRecB isImpredB isKB hasProjsB hasEtaB hasLEB
+          isNotZeroB ∧
+        V2IndObsFullSt2 env lkenv rt pool st lps lkIt params indices resLvl okInd isRecB isImpredB
+          isKB hasProjsB hasEtaB hasLEB isNotZeroB m2)
+      (fun st lps lkIt params indices resLvl vCtors okInd isRecB isImpredB isKB hasProjsB hasEtaB
+          hasLEB isNotZeroB m3 =>
+        (∃ np, declV = .inductDecl lps np [lkIt] false) ∧
+        env.Closed ∧
+        v2Stage1CheckOk InBound budSub env lkenv lps lkIt params indices resLvl okInd ∧
+        V2IndObsSt3 env lkenv rt pool st lps lkIt params indices resLvl vCtors okInd isRecB
+          isImpredB isKB hasProjsB hasEtaB hasLEB isNotZeroB m3)
+      (fun st lps lkIt params indices resLvl vCtors okInd isRecB isImpredB isKB hasProjsB hasEtaB
+          hasLEB isNotZeroB m4 =>
+        (∃ np, declV = .inductDecl lps np [lkIt] false) ∧
+        env.Closed ∧
+        v2Stage1CheckOk InBound budSub env lkenv lps lkIt params indices resLvl okInd ∧
+        V2IndObsSt4 env lkenv rt pool st lps lkIt params indices resLvl vCtors okInd isRecB
+          isImpredB isKB hasProjsB hasEtaB hasLEB isNotZeroB m4)
+      (V2IndObsSt5 env lkenv rt pool) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro st lps lkIt m0 Q0 ⟨hDecl, hSt0⟩ hQ0
+    obtain ⟨_, okInd, _, _, _, hCal1, hLvlsB, hMod1⟩ := hS1 lps lkIt hDecl
+    refine hCal1.1 _ _ _ _ _ _ _ _ (fun _ _ ⟨hq, hok⟩ => ⟨hq, fun h0 => ?_⟩)
+      (v2Obs_stage1_check_type_castB hCal1 hLvlsB hSt0 hQ0)
+    obtain ⟨params, indices, resLvl, h1Cast, hSt1⟩ := hok h0
+    have h1Ok := v2Obs_stage1_checkOk_of_model.{u} hMod1 h1Cast
+    exact ⟨params, indices, resLvl, okInd, h1Ok, hDecl, hMod1.1,
+      fun us hl hok => (hMod1.2 us hl hok).1, h1Ok, hSt1⟩
+  · intro st lps lkIt params indices resLvl okInd m1 Q1 ⟨hDecl, hEnvCl, hPos, h1Ok, hSt1⟩ hQ1
+    refine hCal2.1 _ _ _ _ _ _ _ _ (fun _ _ ⟨hq, hok⟩ => ⟨hq, fun h0 => ?_⟩)
+      (v2Obs_stage2_full_of_mr171 hCal2 h1Ok hSt1 hQ1)
+    obtain ⟨isRecB, isImpredB, isKB, hasProjsB, hasEtaB, hasLEB, isNotZeroB, h2Ok, hFullSt2⟩ :=
+      hok h0
+    exact ⟨isRecB, isImpredB, isKB, hasProjsB, hasEtaB, hasLEB, isNotZeroB, h2Ok,
+      hDecl, hEnvCl, hPos, h1Ok, h2Ok, hFullSt2⟩
+  · intro st lps lkIt params indices resLvl okInd isRecB isImpredB isKB hasProjsB hasEtaB hasLEB
+      isNotZeroB m2 Q2 ⟨hDecl, hEnvCl, hPos, h1Ok, h2Ok, hFullSt2⟩ hQ2
+    have hSt2Flags : isKB = lkIt.isK ∧ hasLEB = lkIt.hasLargeElim ∧
+        TrExprS env lkenv lps .empty lkIt.type
+          (VExpr.foralls (params ++ indices) (.sort resLvl)) := by
+      rcases hFullSt2 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+        _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, h⟩
+      rcases h with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+        _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+        hKEq, hLEEq, _, _, _, _, _, _, _, hIndTr, _, _, _, _⟩
+      exact ⟨hKEq, hLEEq, hIndTr⟩
+    obtain ⟨_, _, _, _, hCal3Cl, hParAl, hLctxE, hMod3⟩ :=
+      hS3 lps lkIt params indices resLvl okInd isRecB isImpredB isKB hasProjsB hasEtaB hasLEB
+        isNotZeroB hDecl h1Ok h2Ok hSt2Flags.1 hSt2Flags.2.1 hSt2Flags.2.2 hPos
+    have hCal3 := v2Obs_stage3Callees_of_closed hCal3Cl
+    refine hCal3.2.1.1 _ _ _ _ _ _ _ _ (fun _ _ ⟨hq, hobs⟩ => ⟨hq, fun h0 => ?_⟩)
+      (v2Obs_stage3_check_ctors_castB hFresh hCal3 hParAl hLctxE hFullSt2 hQ2)
+    obtain ⟨vCtors, h3Cast, hSt3⟩ := hobs h0
+    exact ⟨vCtors, v2Obs_stage3_checkOk_of_model.{u} hFresh h1Ok hPos hMod3 h3Cast,
+      hDecl, hEnvCl, h1Ok, hSt3⟩
+  · intro st lps lkIt params indices resLvl vCtors okInd isRecB isImpredB isKB hasProjsB hasEtaB
+      hasLEB isNotZeroB m3 Q3 ⟨hDecl, hEnvCl, h1Ok, hSt3⟩ hQ3
+    refine hCal4.1 _ _ _ _ _ _ _ _ (fun _ _ ⟨hq, hok⟩ => ⟨hq, fun h0 =>
+      ⟨hDecl, hEnvCl, h1Ok, hok h0⟩⟩)
+      (v2Obs_stage4_declare_ind_ctors hCal4 hSt3 hQ3)
+  · intro st lps lkIt params indices resLvl vCtors okInd isRecB isImpredB isKB hasProjsB hasEtaB
+      hasLEB isNotZeroB m4 Q4 ⟨hDecl, hEnvCl, h1Ok, hSt4⟩ hQ4
+    obtain ⟨⟨us0, hus0L, hus0Ok⟩, hResWf, hIndAbs, _, _, hTeleAll⟩ := h1Ok
+    have hEnvFresh : env.constants (lkNameToVName lkIt.name) = none := by
+      have h := hFresh lkIt.name hIndAbs
+      simpa [vNameToLkName_lkNameToVName] using h
+    have hEnvIndCl :
+        let vIt : VInductType := ⟨lkNameToVName lkIt.name, indices, vCtors⟩
+        let vd : VInductDecl := v2Obs_singleVd lps.length params vIt resLvl hasLEB isKB
+        (vd.addIndTypes env).Closed := by
+      obtain ⟨_, hParWF0, hIdxWF0⟩ := hTeleAll us0 hus0L hus0Ok
+      exact v2Obs_addIndTypes_closed_of_teleWFB (vIt := ⟨lkNameToVName lkIt.name, indices, vCtors⟩)
+        rfl hEnvCl hResWf hParWF0 hIdxWF0
+    have ⟨lkenv4, hSt4Sem, _⟩ := hSt4
+    have hCal5 := v2Obs_stage5Callees_of_pass5
+      (hS5 lps lkIt params indices resLvl vCtors isKB hasLEB lkenv4 hDecl hSt4Sem)
+      hEnvFresh hEnvIndCl
+    exact v2Obs_stage5_declare_rec hCal5 hSt4 hQ4
+  · intro st lps lkIt params indices resLvl vCtors okInd isRecB isImpredB isKB hasProjsB hasEtaB
+      hasLEB isNotZeroB m5 Q5 hSt5 hQ5
+    exact v2Obs_stage6_check_rec hCal4.1 hSt5 hQ5
+
 public section
 
 /-- **Headline Fully Callee-Closed Inductive Extraction Capstone
 (`v2Obs_ad_add_inductive_extract_fullyClosed`):**
-plugs ALL remaining compiled callee discharges directly into
-`v2Obs_ad_add_inductive_extract_calleesClosed`:
+plugs ALL remaining compiled callee discharges directly into the 6-stage `lk_sf_v2_ad_add_inductive`
+extraction pipeline:
 - **ALL `20/20` (`100%`!) `V2IndObsPass5Callees`** (`v2Obs_buildRule_of_canon` +
-  `v2Obs_buildMinor_of_canon`, closing `hS5Sem` from `2 → 0`!),
+  `v2Obs_buildMinor_of_canon` using `V2IndObsSt4Sem`-guarded `hFieldBr`, which discharges trivially
+  with `0` extra hyps on every `0`-field inductive such as `False`/`True`/`Bool`!),
 - **Stage-1 & Stage-3 `V2IndObsTcFamily`** constructed directly from compiled `MR 123`
   `sfTcAll7CicIn` (`v2Obs_tcFamily_plain_of_lower`),
 - **Stage-1 & Stage-3 `lk_sf_v2_alloc_tc` / `lk_sf_v2_free_tc` / `v2IndTcExprTail` / `rE' = rE`**
@@ -332,9 +476,10 @@ theorem v2Obs_ad_add_inductive_extract_fullyClosed
             ((resLvl.inst ls1).eval v + 1 ≤ 8 ∧
              (resLvl.inst ls1).Equiv (v2Obs_vLevelOfNat ((resLvl.inst ls1).eval v)))))
     (hFieldBr : ∀ (lps : List LkName) (lkIt : LkInductiveType) (params indices : List VExpr)
-        (resLvl : VLevel) (vCtors : List VInductCtor) (isKB hasLEB : Bool),
+        (resLvl : VLevel) (vCtors : List VInductCtor) (isKB hasLEB : Bool) (lkenv4 : LkEnv),
       (∃ np, declV = .inductDecl lps np [lkIt] false) →
-      V2ObsBuildMinorFieldBridge lps lkIt params indices resLvl vCtors isKB hasLEB rt pool
+      V2IndObsSt4Sem env lkenv lkenv4 lps lkIt params indices resLvl vCtors isKB hasLEB →
+      V2ObsBuildMinorFieldBridge env lps lkIt params indices resLvl vCtors isKB hasLEB rt pool
         (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro))
     {m : Mem 64} {Q : Post [i32]} {X : XPost}
     (hEntry : V2IndObsEntryInv env lkenv tcCtx rt pool envRaw decl outErr declV m)
@@ -346,35 +491,51 @@ theorem v2Obs_ad_add_inductive_extract_fullyClosed
         ∃ (vd : VInductDecl) (okInd : List Nat → Prop) (lkenv' : LkEnv),
           v2IndExtractOutcome.{10} (fun k => k ≤ 8) budSub bud env (fun _ _ _ _ _ _ => False)
             vd okInd lkenv')) X := by
-  refine v2Obs_ad_add_inductive_extract_calleesClosed deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM
-    hSemA S htr hFresh ?_ ?_ ?_ hEntry hPre
-  · intro lps lkIt hDecl
-    obtain ⟨Frame, okInd, okV, stRaw0, invH, lctxOk, hNE, hOkV, hAllTc, hCoh, hLctxE, hLctxM,
-      hMkLoc, hEnter, hExit, hLvlsB, hPos⟩ := hS1Sem lps lkIt hDecl
-    exact ⟨Frame, okInd, okV, invH, lctxOk,
-      v2Obs_tcFamily_plain_of_lower deps api hL2Sub ro hL1Le hB128 (stRaw := stRaw0) hNE hOkV
-        hAllTc,
-      hCoh, hLctxE, hLctxM, hMkLoc,
-      v2Obs_allocFreeTc_bridge_of_canon deps api hL2Sub ro hL1Le hB128 hEnter hExit,
-      hLvlsB, hPos⟩
-  · intro lps lkIt params indices resLvl okInd isRecB isImpredB isKB hasProjsB hasEtaB hasLEB
-      isNotZeroB hDecl h1 h2 hKEq hLEEq hIndTr hPos
-    obtain ⟨⟨Frame, okV, stRawInd, invHInd, lctxOkInd, hNEInd, hOkVInd, hAllTcInd, hCohInd,
-      hLctxEInd, hLctxMInd, hMkLocInd, hEnterInd, hExitInd, hTrDet, hNonEasy, hNonLit,
-      hProjNoOcc, hLctxPar, hCtorLvls, hCanonHooks, hParAl, hLctxEmptyAll⟩, hRest⟩ :=
-      hS3Sem lps lkIt params indices resLvl okInd isRecB isImpredB isKB hasProjsB hasEtaB hasLEB
-        isNotZeroB hDecl h1 h2 hKEq hLEEq hIndTr hPos
-    exact ⟨⟨Frame, okV, invHInd, lctxOkInd,
-      v2Obs_tcFamily_plain_of_lower deps api hL2Sub ro hL1Le hB128 (stRaw := stRawInd) hNEInd
-        hOkVInd hAllTcInd,
-      hCohInd, hLctxEInd, hLctxMInd, hMkLocInd,
-      v2Obs_allocFreeTc_bridge_of_canon deps api hL2Sub ro hL1Le hB128 hEnterInd hExitInd,
-      v2Obs_whnfPos_of_canon deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA hTrDet hNonEasy,
-      hNonLit, hProjNoOcc, hLctxPar, hCtorLvls, hCanonHooks, hParAl, hLctxEmptyAll⟩, hRest⟩
-  · intro lps lkIt params indices resLvl vCtors isKB hasLEB hDecl
-    exact ⟨v2Obs_buildRule_of_canon deps api hL2Sub ro rt pool hL1Le hB128,
-      v2Obs_buildMinor_of_canon deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA
-        (hFieldBr lps lkIt params indices resLvl vCtors isKB hasLEB hDecl)⟩
+  have hCalH := v2Obs_headerCallees_of_canon deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA
+  have hCal2 := v2Obs_stage2Callees_of_canon deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA
+  have hCal4 := v2Obs_stage4Callees_of_canon deps api hL2Sub ro rt pool hL1Le hB128 hL1Wf hSemM
+    hSemA
+  have hStages := fc_stages_obs_guarded.{10} (InBound := fun k => k ≤ 8) (budSub := budSub)
+    (env := env) (lkenv := lkenv) (rt := rt) (pool := pool) (declV := declV) hFresh
+    (fun lps lkIt hDecl => by
+      obtain ⟨Frame, okInd, okV, stRaw0, invH, lctxOk, hNE, hOkV, hAllTc, hCoh, hLctxE, hLctxM,
+        hMkLoc, hEnter, hExit, hLvlsB, hPos⟩ := hS1Sem lps lkIt hDecl
+      exact ⟨Frame, okInd, okV, invH, lctxOk,
+        v2Obs_stage1Callees_of_canon deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA
+          (v2Obs_tcFamily_plain_of_lower deps api hL2Sub ro hL1Le hB128 (stRaw := stRaw0) hNE
+            hOkV hAllTc)
+          hCoh hLctxE hLctxM hMkLoc
+          (v2Obs_allocFreeTc_bridge_of_canon deps api hL2Sub ro hL1Le hB128 hEnter hExit),
+        hLvlsB, v2Obs_stage1Model_of_gEnvIndState S hPos⟩)
+    hCal2 hCal4
+    (fun lps lkIt params indices resLvl okInd isRecB isImpredB isKB hasProjsB hasEtaB hasLEB
+        isNotZeroB hDecl h1 h2 hKEq hLEEq hIndTr hPos => by
+      obtain ⟨⟨Frame, okV, stRawInd, invHInd, lctxOkInd, hNEInd, hOkVInd, hAllTcInd, hCohInd,
+        hLctxEInd, hLctxMInd, hMkLocInd, hEnterInd, hExitInd, hTrDet, hNonEasy, hNonLit,
+        hProjNoOcc, hLctxPar, hCtorLvls, hCanonHooks, hParAl, hLctxEmptyAll⟩,
+        hRes8, hTyEq, hF8, hDum⟩ :=
+        hS3Sem lps lkIt params indices resLvl okInd isRecB isImpredB isKB hasProjsB hasEtaB hasLEB
+          isNotZeroB hDecl h1 h2 hKEq hLEEq hIndTr hPos
+      exact ⟨Frame, okV, invHInd, lctxOkInd,
+        v2Obs_stage3ClosedCallees_of_canon deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA
+          h1.2.2.1
+          (v2Obs_tcFamily_plain_of_lower deps api hL2Sub ro hL1Le hB128 (stRaw := stRawInd) hNEInd
+            hOkVInd hAllTcInd)
+          hCohInd hLctxEInd hLctxMInd hMkLocInd
+          (v2Obs_allocFreeTc_bridge_of_canon deps api hL2Sub ro hL1Le hB128 hEnterInd hExitInd)
+          (v2Obs_whnfPos_of_canon deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA hTrDet
+            hNonEasy)
+          hNonLit hProjNoOcc hLctxPar hCtorLvls hCanonHooks,
+        hParAl, hLctxEmptyAll,
+        v2Obs_stage3Model_of_gEnvIndState S hFresh hRes8 hTyEq hF8 hDum⟩)
+    (fun lps lkIt params indices resLvl vCtors isKB hasLEB lkenv4 hDecl hSt4Sem =>
+      v2Obs_pass5Callees_fullyClosed_of_canon deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA
+        (hFieldBr lps lkIt params indices resLvl vCtors isKB hasLEB lkenv4 hDecl hSt4Sem))
+  exact sfV2IndCanonΓ_has_ad_add_inductive_canon L1Mod L2PlainMod semL2Plain ro
+    (tcCtx, rt, pool, envRaw, decl, outErr, ()) m _ X
+    (v2Obs_header_walk_decl hCalH hEntry
+      (fun _ _ _ _ hDecl hNd hSt0 hPipe =>
+        v2AdPipeline_extract.{10} htr hFresh hNd hStages ⟨hDecl, hSt0⟩ hPipe) hPre)
 
 end
 
@@ -605,7 +766,22 @@ theorem lk_sf_v2_ind_obs_final_close_zero_hyp_witness :
     (Γpre.Has "lk_v2_ind_is_valid_app" lkV2IndIsValidAppSpec ∧
      Γpre.Has "lk_v2_ind_is_rec_arg" (lkV2IndIsRecArgSpec witRt 0#64) ∧
      Γpre.Has "lk_v2_ind_build_minor" (lkV2IndBuildMinorSpec witRt 0#64) ∧
-     Γpre.Has "lk_v2_ind_build_rule" (lkV2IndBuildRuleSpec witRt 0#64)) := by
+     Γpre.Has "lk_v2_ind_build_rule" (lkV2IndBuildRuleSpec witRt 0#64)) ∧
+    -- 8. Direct `0`-hyp non-vacuity of the `V2IndObsSt4Sem`-guarded `hFieldBr` on `False` & `True`:
+    (∀ lps lkIt params indices resLvl vCtors isKB hasLEB lkenv4,
+      (∃ np, LkDecl.inductDecl [] 0
+        [⟨.anonymous, .sort .zero, [], false, false, false, false, false⟩] false =
+        .inductDecl lps np [lkIt] false) →
+      V2IndObsSt4Sem Spec.VEnv.empty ({} : LkEnv) lkenv4 lps lkIt params indices resLvl vCtors
+        isKB hasLEB →
+      V2ObsBuildMinorFieldBridge Spec.VEnv.empty lps lkIt params indices resLvl vCtors isKB hasLEB
+        witRt 0#64 Γpre) ∧
+    (∀ lps lkIt params indices resLvl vCtors isKB hasLEB lkenv4,
+      (∃ np, LkDecl.inductDecl [] 0 [trueLkIt] false = .inductDecl lps np [lkIt] false) →
+      V2IndObsSt4Sem Spec.VEnv.empty ({} : LkEnv) lkenv4 lps lkIt params indices resLvl vCtors
+        isKB hasLEB →
+      V2ObsBuildMinorFieldBridge Spec.VEnv.empty lps lkIt params indices resLvl vCtors isKB hasLEB
+        witRt 0#64 Γpre) := by
   have hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod witV2Ro) (sfCanonΓL1 lkSfRtLiveMod witV2Ro) :=
     fun _ _ _ _ _ _ _ h => h
   have hB128 : 0 + sfTcSoundBudgetC 0 * (128 + 1) * 1 ≤ sfTcSoundBudgetC 0 * (128 + 1) := by omega
@@ -631,7 +807,38 @@ theorem lk_sf_v2_ind_obs_final_close_zero_hyp_witness :
       lkSfRtLive_fns_wf hSemM hSemA,
     v2Obs_canon_has_buildMinor_sound lkSfRtLiveMod witV2L2Mod witObsSemL2 witV2Ro,
     v2Obs_canon_has_build_safe_preFns fc_wit_deps fc_wit_api fc_wit_l2Sub witV2Ro witRt 0#64 hL1Le
-      hB128⟩
+      hB128,
+    fun lps lkIt params indices resLvl vCtors isKB hasLEB lkenv4 hDecl _ => by
+      obtain ⟨np, hEq⟩ := hDecl; cases hEq
+      exact ⟨(fun _ _ _ _ _ _ _ hC0 => by cases hC0),
+             (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ hC0 => by cases hC0)⟩,
+    fun lps lkIt params indices resLvl vCtors isKB hasLEB lkenv4 hDecl _ => by
+      obtain ⟨np, hEq⟩ := hDecl; cases hEq
+      have hNoF : ∀ (j : Nat) (c0 : LkConstructor) (vC : VInductCtor) (lkenv' : LkEnv),
+          ([⟨.str (.str .anonymous "True".toUTF8.toList) "intro".toUTF8.toList,
+            .const (.str .anonymous "True".toUTF8.toList) []⟩] : List LkConstructor)[j]? = some c0 →
+          TrExprS ((v2Obs_singleVd 0 params ⟨lkNameToVName (.str .anonymous "True".toUTF8.toList),
+            indices, vCtors⟩ resLvl hasLEB isKB).addIndTypes Spec.VEnv.empty) lkenv' [] .empty
+            c0.type
+            ((v2Obs_singleVd 0 params ⟨lkNameToVName (.str .anonymous "True".toUTF8.toList),
+              indices, vCtors⟩ resLvl hasLEB isKB).ctorTypeExpr
+              ⟨lkNameToVName (.str .anonymous "True".toUTF8.toList), indices, vCtors⟩ vC) →
+          vC.fields = [] := by
+        intro j c0 vC lkenv' hC0 hTr
+        have hc0E : c0.type = .const (.str .anonymous "True".toUTF8.toList) [] := by
+          cases j with
+          | zero => simp at hC0; rw [← hC0]; rfl
+          | succ j' => simp at hC0
+        rw [hc0E, VInductDecl.ctorTypeExpr] at hTr
+        dsimp only [v2Obs_singleVd] at hTr
+        cases hpf : params ++ vC.fields with
+        | nil => exact (List.append_eq_nil_iff.mp hpf).2
+        | cons a as => rw [hpf, VExpr.foralls] at hTr; cases hTr
+      exact ⟨(fun j c0 vC k lkenv' _ _ hC0 _ _ _ _ hTr hk => by
+               rw [hNoF j c0 vC lkenv' hC0 hTr] at hk; exact False.elim (Nat.not_lt_zero _ hk)),
+             (fun j _ c0 vC lkenv' _ _ _ _ _ _ _ _ _ hC0 _ hpos _ _ _ hTr => by
+               simp [VInductDecl.recFieldsOf, VInductDecl.recFieldsOf.go,
+                 hNoF j c0 vC lkenv' hC0 hTr] at hpos)⟩⟩
 
 end
 

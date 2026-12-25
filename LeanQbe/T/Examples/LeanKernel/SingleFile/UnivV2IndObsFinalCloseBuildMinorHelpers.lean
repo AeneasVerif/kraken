@@ -31,10 +31,10 @@ meta import LeanQbe.T.Native.Std3Guard
 3. **Pure Layer-1 Constructor Telescope & Rec-Field Lemmas:**
    - `v2Obs_bm_trExprS_bvarRange`
    - `v2Obs_bm_ctorType_shiftRec`
-   - `v2Obs_bm_ctor_lift_to_cur`
-   - `v2Obs_bm_trExprS_apps_inv`
    - `v2Obs_bm_liftN_comm`
-   - `v2Obs_bm_recFieldsOf_spec`
+   - `v2Obs_bm_foralls_shiftRec`, `v2Obs_bm_apps_shiftRec`, `v2Obs_bm_bvars_shiftRec`
+   - `v2Obs_bm_trExprS_apps_inv`
+   - `v2Obs_bm_parseRecField_spec`
 -/
 
 set_option autoImplicit false
