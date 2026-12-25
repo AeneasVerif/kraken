@@ -875,6 +875,10 @@ theorem v2_dr_pass5c_build_step_wp {Γ : Env} {Q : Post [i32]}
     hTcI_br,
     fun rule ng2 tmpFv2 te2 ta2 ui2 bu2 uv2 vv2 xs2 H2 ext2 td2 m2
       hta2 hui2 hbu2 huv2 hvv2 hxs2 hng2Le hleI2 hKeepI2 hte2Ne hruleOk hTc2 => ?_⟩
+  have hleI2 : LkHeapLeOn (HeapReach HI (rcSupp (bagAdd (v2BagOfOptPtr lh1)
+      (bagAdd (v2BagOfOptPtr ngPfx) hRestBag)))) HI H2 :=
+    hleI2.anti fun p hp => heapReach_mono_roots (fun q hq => by
+      simp only [rcSupp, bagAdd] at hq ⊢; omega) hp
   have hleI2_r1 : LkHeapLeOn (HeapReach HI (rcSupp Rbase1)) HI H2 :=
     hleI2.anti fun p hp => heapReach_mono_roots hRbase1ToKeep hp
   have hle02 : LkHeapLeOn (HeapReach H0 (rcSupp Rbase)) H0 H2 :=

@@ -202,17 +202,31 @@ compiled `sfV2IndCanonPreEnv` with `0` semantic hypotheses!). -/
       (par ta0 minors ti0 ui0 bu0 uv0 vv0 xs0 lctxNodes : List (BitVec 64))
       (H0 : LkHeapMap) (ext0 : AllocMap) (ed0 : LkDecodeEnvData) (td0 : LkDecodeTcStateData)
       (rest : Bag) (indNm pfxNm mCFid : LkName) (indConstE : LkExpr) (lvlUs : List LkLevel)
-      (c0 : LkConstructor) (ihBs : List UInt8) (lkenv4 : LkEnv) (lpsRec : List LkName)
+      (c0 : LkConstructor) (vC : VInductCtor) (ihBs : List UInt8) (lkenv4 : LkEnv)
+      (lpsRec parFids minFids : List LkName)
       (Δcur : VLCtx) (j : Nat) (hjm : j < vd.minorTele.length) (F : Mem 64 → Prop),
       let Rkeep := bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr ngPfx) rest)
+      let paramsRec := params.map vd.shiftRec
       st + 192#64 ≠ 0#64 ∧ st + 2352#64 ≠ 0#64 ∧ st + 2480#64 ≠ 0#64 ∧
       nparams.toNat ≤ 16 ∧ nindices.toNat ≤ 16 ∧
+      nparams.toNat = params.length ∧ nindices.toNat = indices.length ∧
       par.length = 16 ∧ ta0.length = 32 ∧ minors.length = 64 ∧
       ti0.length = 16 ∧ ui0.length = 16 ∧ bu0.length = 64 ∧ uv0.length = 64 ∧
       vv0.length = 64 ∧ xs0.length = 32 ∧
       ngIdx0.toNat + 20000 ≤ 0xFFFFFFFF ∧
       nparams.toNat ≤ v2ForallArity c0.type ∧ v2ForallArity c0.type ≤ nparams.toNat + 64 ∧
-      lkIt.ctors[j]? = some c0 ∧
+      lkIt.ctors[j]? = some c0 ∧ vCtors[j]? = some vC ∧
+      lkNameToVName c0.name = vC.name ∧ lps.Nodup ∧ (vd.addIndTypes env).Closed ∧
+      TrExprS (vd.addIndTypes env) lkenv4 lps .empty c0.type (vd.ctorTypeExpr vIt vC) ∧
+      ((hasLEB = false ∧ lpsRec = lps) ∨
+       (hasLEB = true ∧ ∃ uNm, uNm ∉ lps ∧ lpsRec = uNm :: lps)) ∧
+      indNm = lkIt.name ∧ indConstE = .const lkIt.name (lps.map LkLevel.param) ∧
+      lvlUs = lps.map LkLevel.param ∧
+      parFids.length = params.length ∧ minFids.length = j ∧
+      (parFids ++ [mCFid] ++ minFids).Nodup ∧
+      (∀ f ∈ parFids ++ [mCFid] ++ minFids, ∃ tyE, v2ObsLctxFvarTy H0 lctxNodes f tyE) ∧
+      Δcur = v2ObsPushLams ((v2ObsPushLams .empty parFids paramsRec).pushLam (some mCFid)
+        (vd.motiveBase vIt)) minFids (vd.minorTele.take j) ∧
       LkConstructor.Realizes H0 LkPersistMap.empty c0 cnstr ∧ HeapReach H0 (rcSupp Rkeep) cnstr ∧
       LiveStrIn H0 ihStr ihBs ∧ HeapReach H0 (rcSupp Rkeep) ihStr ∧
       LiveNameIn H0 indName indNm ∧ HeapReach H0 (rcSupp Rkeep) indName ∧
@@ -222,9 +236,10 @@ compiled `sfV2IndCanonPreEnv` with `0` semantic hypotheses!). -/
       LiveExprIn H0 mC (.fvar mCFid) ∧ HeapReach H0 (rcSupp Rkeep) mC ∧
       LiveNameIn H0 ngPfx pfxNm ∧
       v2ObsLctxFreshAt pfxNm ngIdx0 H0 lctxNodes ∧ v2ObsLctxNoDup H0 lctxNodes ∧
-      (∀ k (_hk : k < nparams.toNat) (hkl : k < par.length),
-        ∃ fid, LiveExprIn H0 (par[k]'hkl) (.fvar fid) ∧
-          HeapReach H0 (rcSupp Rkeep) (par[k]'hkl)) ∧
+      (∀ k (_hk : k < nparams.toNat) (hkl : k < par.length) (hkf : k < parFids.length),
+        LiveExprIn H0 (par[k]'hkl) (.fvar (parFids[k]'hkf)) ∧
+        HeapReach H0 (rcSupp Rkeep) (par[k]'hkl)) ∧
+      V2IndObsEnvTableAligned m ed0 lkenv4 ∧
       v2IndTcPre st rt pool envRaw stRaw lh ln tmpErr0 H0 ext0 ed0 td0 lctxNodes
         (bagAdd (v2BagOfOptPtr ngPfx) rest)
         (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices par ta0
@@ -1693,12 +1708,20 @@ theorem v2Obs_pass5b_minorsLoop_walk {Γc : Env}
     {F : Mem 64 → Prop} {Q : Post [i32]}
     (hCal : V2IndObsPass5Callees env lkenv rt pool lps lkIt params indices resLvl vCtors
       isKB hasLEB Γc)
-    (hVCLen : vCtors.length = lkIt.ctors.length)
-    (hst192 : st + 192#64 ≠ 0#64) (hst2352 : st + 2352#64 ≠ 0#64)
-    (hst2480 : st + 2480#64 ≠ 0#64)
+    (hSem4 : V2IndObsSt4Sem env lkenv lkenv4 lps lkIt params indices resLvl vCtors isKB hasLEB)
+    (hEnvIndCl :
+      let vIt : VInductType := ⟨lkNameToVName lkIt.name, indices, vCtors⟩
+      let vd : VInductDecl := v2Obs_singleVd lps.length params vIt resLvl hasLEB isKB
+      (vd.addIndTypes env).Closed)
+    (hVCLen : vCtors.length = lkIt.ctors.length) (hst192 : st + 192#64 ≠ 0#64)
+    (hst2352 : st + 2352#64 ≠ 0#64) (hst2480 : st + 2480#64 ≠ 0#64)
     (hnpLe : nparams.toNat ≤ 16) (hniLe : nindices.toNat ≤ 16)
-    (hctLe : lkIt.ctors.length ≤ 64)
-    (hparL : par.length = 16) (hArOk : ∀ c ∈ lkIt.ctors, nparams.toNat ≤ v2ForallArity c.type ∧
+    (hParEq : nparams.toNat = params.length) (hIdxEq : nindices.toNat = indices.length)
+    (hParFL : parFids.length = params.length)
+    (hElim : (hasLEB = false ∧ lpsRec = lps) ∨
+      (hasLEB = true ∧ ∃ uNm, uNm ∉ lps ∧ lpsRec = uNm :: lps))
+    (hctLe : lkIt.ctors.length ≤ 64) (hparL : par.length = 16)
+    (hArOk : ∀ c ∈ lkIt.ctors, nparams.toNat ≤ v2ForallArity c.type ∧
       v2ForallArity c.type ≤ nparams.toNat + 64)
     (hErrQ : ∀ rc m', rc ≠ 0#32 → Q (rc, ()) m') :
     let vIt : VInductType := ⟨lkNameToVName lkIt.name, indices, vCtors⟩
@@ -1744,10 +1767,10 @@ theorem v2Obs_pass5b_minorsLoop_walk {Γc : Env}
         (bagAdd (v2BagOfArrPrefix nMin.toNat minors) Rbase)))) mC →
       LiveNameIn H ngPfx pfxNm →
       v2ObsLctxFreshAt pfxNm ngC H lctxN → v2ObsLctxNoDup H lctxN →
-      (∀ j (_hj : j < nparams.toNat) (hjl : j < par.length),
-        ∃ fid, LiveExprIn H (par[j]'hjl) (.fvar fid) ∧
-          HeapReach H (rcSupp (v2ObsRecRkeep lh ngPfx (bagAdd (v2BagOfOptPtr ihStr)
-            (bagAdd (v2BagOfArrPrefix nMin.toNat minors) Rbase)))) (par[j]'hjl)) →
+      (∀ j (hj : j < nparams.toNat) (hjl : j < par.length),
+        LiveExprIn H (par[j]'hjl) (.fvar (parFids[j]'(by omega))) ∧
+        HeapReach H (rcSupp (v2ObsRecRkeep lh ngPfx (bagAdd (v2BagOfOptPtr ihStr)
+          (bagAdd (v2BagOfArrPrefix nMin.toNat minors) Rbase)))) (par[j]'hjl)) →
       (∀ j (_hj : j < nMin.toNat) (hjl : j < minors.length) (hjf : j < minFids.length)
           (hjd : j < minDomEs.length),
         LiveExprIn H (minors[j]'hjl) (.fvar (minFids[j]'hjf)) ∧
@@ -1864,6 +1887,20 @@ theorem v2Obs_pass5b_minorsLoop_walk {Γc : Env}
         simp only [List.head?_cons, List.head?_drop] at h1; exact h1.symm
       have hc0Mem : c0 ∈ lkIt.ctors := List.mem_of_getElem? hc0Get
       have hjm : nMin.toNat < vd.minorTele.length := by simp at hSum; omega
+      have hvcLt : nMin.toNat < vCtors.length := by omega
+      have hvcGet : vCtors[nMin.toNat]? = some (vCtors[nMin.toNat]'hvcLt) :=
+        List.getElem?_eq_getElem hvcLt
+      have hCtorTr0 := hSem4.1.2.2.2.2.2.2.2 nMin.toNat c0 (vCtors[nMin.toNat]'hvcLt) hc0Get hvcGet
+      have hCtorTr4 : TrExprS (vd.addIndTypes env) lkenv4 lps .empty c0.type
+          (vd.ctorTypeExpr vIt (vCtors[nMin.toNat]'hvcLt)) :=
+        Env.QuotProofs.trExprS_mono_env ⟨fun _ _ h => h, fun _ h => h⟩ hSem4.2.2.1 hCtorTr0.2
+      have hSubNd : (parFids ++ [mCFid] ++ minFids).Nodup := by
+        have h1 : parFids ++ [mCFid] ++ minFids ++ idxFids ++ [majFid] =
+            (parFids ++ [mCFid] ++ minFids) ++ (idxFids ++ [majFid]) := by simp [List.append_assoc]
+        rw [h1, List.nodup_append] at hAllNd; exact hAllNd.1
+      have hSubInLctx : ∀ f ∈ parFids ++ [mCFid] ++ minFids,
+          ∃ tyE, v2ObsLctxFvarTy H lctxN f tyE :=
+        fun f hf => hAllInLctx f (by simp only [List.mem_append] at hf ⊢; exact Or.inl (Or.inl hf))
       refine v2Call1_mono (v2Obs_call1_of_has
         (k := fun mfv m3 => ∃ lh' ln' ng' te' ta' ti' ui' bu' uv' vv' xs' lctxN' H' ext' td',
           ta'.length = 32 ∧ ti'.length = 16 ∧ ui'.length = 16 ∧ bu'.length = 64 ∧
@@ -1891,14 +1928,18 @@ theorem v2Obs_pass5b_minorsLoop_walk {Γc : Env}
           nMin, tmpFv, teC, par, ta, minors, ti, ui, bu, uv, vv, xs, lctxN, H, ext, ed, td,
           bagAdd (v2BagOfOptPtr ihStr) (bagAdd (v2BagOfArrPrefix nMin.toNat minors) Rbase),
           lkIt.name, pfxNm, mCFid, .const lkIt.name (lps.map LkLevel.param),
-          lps.map LkLevel.param, c0, ihBs, lkenv4, lpsRec,
+          lps.map LkLevel.param, c0, vCtors[nMin.toNat]'hvcLt, ihBs, lkenv4, lpsRec,
+          parFids, minFids,
           v2ObsPushLams Δ2 minFids (vd.minorTele.take nMin.toNat), nMin.toNat, hjm,
           v2RecFullExtraMem st lparams origTy ctors elimLvl isK' hasLE' nindices mMaj nAdd
             idxArr added rulesArr F,
-          hst192, hst2352, hst2480, hnpLe, hniLe, hparL, htaL, hminL, htiL, huiL, hbuL, huvL,
-          hvvL, hxsL, (by simp at hngB; omega), (hArOk c0 hc0Mem).1, (hArOk c0 hc0Mem).2, hc0Get,
+          hst192, hst2352, hst2480, hnpLe, hniLe, hParEq, hIdxEq, hparL, htaL, hminL, htiL, huiL,
+          hbuL, huvL, hvvL, hxsL, (by simp at hngB; omega), (hArOk c0 hc0Mem).1,
+          (hArOk c0 hc0Mem).2, hc0Get, hvcGet, hCtorTr0.1, hSem4.1.1, hEnvIndCl, hCtorTr4, hElim,
+          rfl, rfl, rfl, hParFL, hMfL, hSubNd, hSubInLctx, rfl,
           hc0, TwoZoneReach.step hCsR eC0, hIh, hIhR, hIndNm, hIndNmR, hIc, hIcR,
-          hLv, hLvDb, hLvR, hMc, hMcR, hPfx, hFrL, hNdL, hPar, hPre,
+          hLv, hLvDb, hLvR, hMc, hMcR, hPfx, hFrL, hNdL,
+          fun k hk hkl _ => hPar k hk hkl, hAl, hPre,
           fun mfv lh' ln' ng' te' ta' ti' ui' bu' uv' vv' xs' lctxN' H' ext' td' m3
             h1 h2 h3 h4 h5 h6 h7 h8 h9 hfr' hnd' h10 h11 h12 =>
             ⟨lh', ln', ng', te', ta', ti', ui', bu', uv', vv', xs', lctxN', H', ext', td',
@@ -1989,10 +2030,8 @@ theorem v2Obs_pass5b_minorsLoop_walk {Γc : Env}
                 simp only [v2ObsRecRkeep, rcSupp, bagAdd, v2BagOfOptPtr]
                 rw [ite_eq_right hc.1]; simp only [bagSingle, ↓reduceIte]; omega))
             hPush' hty
-        have hFidNotOld : fidNew ∉ parFids ++ [mCFid] ++ minFids ++ idxFids ++ [majFid] := by
-          intro hmem
-          obtain ⟨tyE, hty⟩ := hAllInLctx fidNew hmem
-          exact hFreshNew fidNew tyE hty rfl
+        have hFidNotOld : fidNew ∉ parFids ++ [mCFid] ++ minFids ++ idxFids ++ [majFid] :=
+          fun hmem => let ⟨tyE, hty⟩ := hAllInLctx fidNew hmem; hFreshNew fidNew tyE hty rfl
         have hAllNd' :
             (parFids ++ [mCFid] ++ (minFids ++ [fidNew]) ++ idxFids ++ [majFid]).Nodup := by
           have hPerm : (parFids ++ [mCFid] ++ (minFids ++ [fidNew]) ++ idxFids ++ [majFid]).Perm
@@ -2007,20 +2046,17 @@ theorem v2Obs_pass5b_minorsLoop_walk {Γc : Env}
           exact hPerm.nodup_iff.mpr (List.nodup_cons.mpr ⟨hFidNotOld, hAllNd⟩)
         have hDropNext : csTl = lkIt.ctors.drop (nMin + 1#64).toNat := by
           rw [hNmin1, ← List.tail_drop, ← hRemDrop]; rfl
-        have hLiftR : ∀ p, HeapReach H (rcSupp (v2ObsRecRkeep lh ngPfx
-            (bagAdd (v2BagOfOptPtr ihStr) (bagAdd (v2BagOfArrPrefix nMin.toNat minors) Rbase)))) p →
-            HeapReach H' (rcSupp Rkeep') p :=
-          v2Obs_p5_lift_lctx_push (fun q hq => by
+        have hLiftR := v2Obs_p5_lift_lctx_push (R2 := bagAdd (v2BagOfOptPtr ngPfx) Rmin')
+          (fun q hq => by
             have hBagSub : v2BagOfArrPrefix nMin.toNat minors q ≤
                 v2BagOfArrPrefix (nMin + 1#64).toNat minors' q := by
               rw [hNmin1, v2Obs_p5_bagArr_set_append hMinLt]; simp only [bagAdd]; omega
             simp only [Rmin', rcSupp, bagAdd] at hq ⊢; omega)
-            hPre.2.2.2.2.2.2.2.1 hPush' hPre5.2.2.2.2.2.2.2.1 hLeK
-        have hLiftBase : ∀ p, HeapReach H (rcSupp (v2ObsRecRkeep lh ngPfx Rbase)) p →
-            HeapReach H' (rcSupp (v2ObsRecRkeep lh' ngPfx Rbase)) p :=
-          v2Obs_p5_lift_lctx_push (fun _ hq => hq) hPre.2.2.2.2.2.2.2.1 hPush'
-            hPre5.2.2.2.2.2.2.2.1 (hLeK.anti fun p hp => heapReach_mono_roots
-              (fun q hq => by simp only [v2ObsRecRkeep, rcSupp, bagAdd] at hq ⊢; omega) hp)
+          hPre.2.2.2.2.2.2.2.1 hPush' hPre5.2.2.2.2.2.2.2.1 hLeK
+        have hLiftBase := v2Obs_p5_lift_lctx_push (R2 := bagAdd (v2BagOfOptPtr ngPfx) Rbase)
+          (fun _ hq => hq) hPre.2.2.2.2.2.2.2.1 hPush' hPre5.2.2.2.2.2.2.2.1
+          (hLeK.anti fun p hp => heapReach_mono_roots
+            (fun q hq => by simp only [v2ObsRecRkeep, rcSupp, bagAdd] at hq ⊢; omega) hp)
         have hLiftBaseE :
             ∀ p, HeapReach H (rcSupp (bagAdd ed.bag (v2ObsRecRkeep lh ngPfx Rbase))) p →
               HeapReach H' (rcSupp (bagAdd ed.bag (v2ObsRecRkeep lh' ngPfx Rbase))) p := by
@@ -2049,20 +2085,16 @@ theorem v2Obs_pass5b_minorsLoop_walk {Γc : Env}
                 · exact absurd h4 hfn
                 · exact Or.inl (Or.inr h5)
                 · exact Or.inr h6
-              obtain ⟨tyE, hty⟩ := hAllInLctx f hfOld
-              exact ⟨tyE, hLiftLctxTy f tyE hty⟩)
+              let ⟨tyE, hty⟩ := hAllInLctx f hfOld; exact ⟨tyE, hLiftLctxTy f tyE hty⟩)
           hAllNd'
           (fun j hjf hjd hjm' => by
             by_cases hjlt : j < nMin.toNat
-            · have htk : (minFids ++ [fidNew]).take j = minFids.take j :=
-                List.take_append_of_le_length (by omega)
-              rw [htk, List.getElem_append_left (by omega)]
+            · rw [List.take_append_of_le_length (by omega), List.getElem_append_left (by omega)]
               exact hMinTr j (by omega) (by omega) hjm'
             · have hjeq : j = nMin.toNat := by simp [hMfL] at hjf; omega
               subst hjeq
-              have htk : (minFids ++ [fidNew]).take nMin.toNat = minFids := by
-                rw [List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
-              rw [htk, List.getElem_append_right (by omega)]
+              rw [List.take_append_of_le_length (by omega), List.take_of_length_le (by omega),
+                List.getElem_append_right (by omega)]
               simpa [hMdL] using hMfvTr)
           hta' (by simp [minors', hminL]) hti' hui' hbu' huv' hvv' hxs'
           (by simp only [List.length_cons] at hngB; omega)
@@ -2081,8 +2113,8 @@ theorem v2Obs_pass5b_minorsLoop_walk {Γc : Env}
             simp only [v2ObsRecRkeep, rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right hne]
             simp only [bagSingle, ↓reduceIte]; omega)) hPfx)
           hFrL' hNdL'
-          (fun j hj hjl => let ⟨fid, hL, hR⟩ := hPar j hj hjl
-            ⟨fid, liveExprIn_mono_on hLeK (heapClosed_reach H _) hR hL, hLiftR _ hR⟩)
+          (fun j hj hjl => let ⟨hL, hR⟩ := hPar j hj hjl
+            ⟨liveExprIn_mono_on hLeK (heapClosed_reach H _) hR hL, hLiftR _ hR⟩)
           (fun j hj hjl hjf hjd => by
             by_cases hjlt : j < nMin.toNat
             · have hget : minors'[j]'hjl = minors[j]'(by simp [minors'] at hjl; exact hjl) :=
@@ -2093,15 +2125,13 @@ theorem v2Obs_pass5b_minorsLoop_walk {Γc : Env}
               exact ⟨liveExprIn_mono_on hLeK (heapClosed_reach H _) hR hL,
                 hLiftLctxTy _ _ hTy, hLiftR _ hR⟩
             · have hjeq : j = nMin.toNat := by omega
-              subst hjeq
-              have hget : minors'[nMin.toNat]'hjl = mfv := List.getElem_set_self hjl
+              subst hjeq; have hget : minors'[nMin.toNat]'hjl = mfv := List.getElem_set_self hjl
               rw [hget, List.getElem_append_right (by omega), List.getElem_append_right (by omega)]
               simp only [hMfL, hMdL, Nat.sub_self, List.getElem_cons_zero]
               exact ⟨hMfvL, hMfvTy, TwoZoneReach.root (by
                 have hpos := v2Obs_bagOfArrPrefix_pos (n := (nMin + 1#64).toNat)
                   (by omega) hjl (by rw [hget]; exact hm0)
-                rw [hget] at hpos
-                simp only [v2ObsRecRkeep, rcSupp, bagAdd]; omega)⟩)
+                rw [hget] at hpos; simp only [v2ObsRecRkeep, rcSupp, bagAdd]; omega)⟩)
           hPre5 hAl5
           (fun nMinF ngF lhF lnF teF taF minorsF tiF uiF buF uvF vvF xsF lctxNF HF extF tdF
             minFidsF minDomEsF mF hnF hMfFL hMdFL hNdF hFrLF hNdLF hLiftTyF hMinTrF htaF hminF
@@ -2110,12 +2140,10 @@ theorem v2Obs_pass5b_minorsLoop_walk {Γc : Env}
               minFidsF minDomEsF mF hnF hMfFL hMdFL hNdF hFrLF hNdLF
               (fun f tyE hty => hLiftTyF f tyE (hLiftLctxTy f tyE hty)) hMinTrF
               htaF hminF htiF huiF hbuF huvF hvvF hxsF hngF
-              (LkHeapLeOn.trans
-                (hLe.anti fun p hp => heapReach_mono_roots
-                  (fun q hq => by simp only [v2ObsRecRkeep, rcSupp, bagAdd] at hq ⊢; omega) hp)
+              (LkHeapLeOn.trans (hLe.anti fun p hp => heapReach_mono_roots
+                (fun q hq => by simp only [v2ObsRecRkeep, rcSupp, bagAdd] at hq ⊢; omega) hp)
                 (hLe'.anti fun p hp => hLiftBaseE p hp))
-              (fun p hp => hLift' p (hLiftBase p hp))
-              hMinF hPreF hAlF)
+              (fun p hp => hLift' p (hLiftBase p hp)) hMinF hPreF hAlF)
 
 end
 
