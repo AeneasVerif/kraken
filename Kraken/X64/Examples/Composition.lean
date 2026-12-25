@@ -7,7 +7,7 @@ import Kraken.X64.Sep
 import Kraken.X64.Stack
 
 open Kraken (WellFormedLayout)
-open Kraken.X64.Parser
+open Kraken.X64 Kraken.X64.Parser
 open Kraken.X64.Stack
 
 namespace Examples.X64.Composition

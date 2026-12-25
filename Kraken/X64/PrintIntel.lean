@@ -9,6 +9,8 @@ This file prints Kraken-supported x64 assembly in Intel syntax.
 This is different from Parser.lean which expects AT&T syntax.
 -/
 
+namespace Kraken.X64
+
 instance : ToString Reg64 where
   toString r := match r with
   | .rax => "rax" | .rbx => "rbx" | .rcx => "rcx" | .rdx => "rdx"
@@ -122,6 +124,9 @@ instance : ToString CondCode where toString
   | .o => "o" | .no => "no" | .c => "b" | .nc => "ae" | .z => "e" | .nz => "ne" | .be => "be" | .a => "a"
   | .s => "s" | .ns => "ns" | .p => "p" | .np => "np" | .l => "l" | .ge => "ge" | .le => "le" | .g => "g"
 
+instance : ToString ZfCond where toString
+  | .e => "e" | .ne => "ne"
+
 instance : ToString ShiftCountExpr where toString
   | .cl => "cl"
   | .imm8 v => v.toImmStr
@@ -136,6 +141,12 @@ instance : ToString PrefetchLevel where toString
 /-- The width letter Intel syntax gives a string instruction. -/
 def stringSuffix : Width → String | .W8 => "b" | .W16 => "w" | .W32 => "d" | .W64 => "q"
 
+/-- The mnemonic of `cbw`/`cwde`/`cdqe` at operand width `w`. -/
+def cbwName : Width → String | .W16 => "cbw" | .W32 => "cwde" | _ => "cdqe"
+
+/-- The mnemonic of `cwd`/`cdq`/`cqo` at operand width `w`. -/
+def cwdName : Width → String | .W16 => "cwd" | .W32 => "cdq" | _ => "cqo"
+
 /-- The prefixes of a string instruction: `addr32` for 32-bit addressing, which its implicit
     operands cannot show, then `rep` when repeated. -/
 def stringPrefix (addr_w : Width) (rep : Bool) : String :=
@@ -143,11 +154,14 @@ def stringPrefix (addr_w : Width) (rep : Bool) : String :=
 
 def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String := match op with
   | .mov dst src => s!"mov {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .movbe dst src => s!"movbe {dst.toStr addr_w}, {src.toStr addr_w}"
   | @Operation.movsx _ w' dst src =>
     -- Intel spells the 32-to-64-bit form `movsxd` (opcode 63 /r, AT&T `movslq`).
     let m := if w == .W64 && w' == .W32 then "movsxd" else "movsx"
     s!"{m} {dst.toStr addr_w}, {src.toStr addr_w}"
   | .movzx dst src => s!"movzx {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .cbw => cbwName w
+  | .cwd => cwdName w
   | .push src => s!"push {src.toStr addr_w}"
   | .pop dst => s!"pop {dst.toStr addr_w}"
   | .movs rep => s!"{stringPrefix addr_w rep}movs{stringSuffix w}"
@@ -192,6 +206,9 @@ def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String := 
   | .bsf dst src => s!"bsf {dst}, {src.toStr addr_w}"
   | .bsr dst src => s!"bsr {dst}, {src.toStr addr_w}"
   | .popcnt dst src => s!"popcnt {dst}, {src.toStr addr_w}"
+  | .bt a b => s!"bt {a.toStr addr_w}, {b.toStr addr_w}"
+  | .bts dst src => s!"bts {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .btr dst src => s!"btr {dst.toStr addr_w}, {src.toStr addr_w}"
   | .btc dst src => s!"btc {dst.toStr addr_w}, {src.toStr addr_w}"
   | .xchg dst src => s!"xchg {dst.toStr addr_w}, {src}"
   | .xadd dst src => s!"xadd {dst.toStr addr_w}, {src}"
@@ -200,10 +217,21 @@ def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String := 
   | .shlx dst src cnt => s!"shlx {dst}, {src.toStr addr_w}, {cnt}"
   | .shrx dst src cnt => s!"shrx {dst}, {src.toStr addr_w}, {cnt}"
   | .sarx dst src cnt => s!"sarx {dst}, {src.toStr addr_w}, {cnt}"
+  | .andn dst src1 src2 => s!"andn {dst}, {src1}, {src2.toStr addr_w}"
+  | .bextr dst src ctrl => s!"bextr {dst}, {src.toStr addr_w}, {ctrl}"
+  | .blsi dst src => s!"blsi {dst}, {src.toStr addr_w}"
+  | .blsmsk dst src => s!"blsmsk {dst}, {src.toStr addr_w}"
+  | .blsr dst src => s!"blsr {dst}, {src.toStr addr_w}"
+  | .bzhi dst src idx => s!"bzhi {dst}, {src.toStr addr_w}, {idx}"
+  | .pdep dst src mask => s!"pdep {dst}, {src}, {mask.toStr addr_w}"
+  | .pext dst src mask => s!"pext {dst}, {src}, {mask.toStr addr_w}"
   | .cld => "cld"
   | .std => "std"
   | .jcc cc l => s!"j{cc} {l}"
   | .jrcxz l => match addr_w with | .W16 => s!"jcxz {l}" | .W32 => s!"jecxz {l}" | _ => s!"jrcxz {l}"
+  | .loop cond l =>
+    let pfx := match addr_w with | .W16 => "addr16 " | .W32 => "addr32 " | _ => ""
+    s!"{pfx}loop{cond.elim "" toString} {l}"
   | .jmp tgt => s!"jmp {tgt.toStr addr_w}"
   | .call tgt => s!"call {tgt.toStr addr_w}"
   | .ret => "ret"
@@ -211,7 +239,10 @@ def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String := 
   | .prefetch h src => s!"prefetch{h} BYTE PTR {src.toStr addr_w}"
 instance {w} : ToString (Operation w) where toString op := op.toStr
 
-/-- The mnemonic of a move between a vector register and 32 or 64 bits elsewhere. -/
+/-- The mnemonic of a legacy SSE move between a vector register and 32 or 64 bits elsewhere. -/
+def sseMovName (n : Width) : String := if n == .W32 then "movd" else "movq"
+
+/-- The mnemonic of a VEX move between a vector register and 32 or 64 bits elsewhere. -/
 def vmovName (n : Width) : String := if n == .W32 then "vmovd" else "vmovq"
 
 /-- The mnemonic suffix of packed `n`-bit lanes. -/
@@ -230,7 +261,10 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .addps dst src => s!"addps {dst.toStr addr_w}, {src.toStr addr_w}"
   | .movdqu dst src => s!"movdqu {dst.toStr addr_w}, {src.toStr addr_w}"
   | .movdqa dst src => s!"movdqa {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .movToAvx n dst src => s!"{sseMovName n} {dst}, {src.toStr addr_w}"
+  | .movFromAvx n dst src => s!"{sseMovName n} {dst.toStr addr_w}, {src}"
   | .padd n dst src => s!"padd{laneSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .pcmpeq n dst src => s!"pcmpeq{laneSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}"
   | .pshufb dst src => s!"pshufb {dst.toStr addr_w}, {src.toStr addr_w}"
   | .pand dst src => s!"pand {dst.toStr addr_w}, {src.toStr addr_w}"
   | .pandn dst src => s!"pandn {dst.toStr addr_w}, {src.toStr addr_w}"
@@ -255,8 +289,12 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .vmovdqa32 dst src => s!"vmovdqa32 {dst.toStr addr_w}, {src.toStr addr_w}"
   | .vpadd n dst a b =>
     s!"vpadd{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpcmpeq n dst a b =>
+    s!"vpcmpeq{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vperm n dst a b =>
+    s!"vperm{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vpror n dst src imm => s!"vpror{laneSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
-  | .vpternlogd dst b c imm => s!"vpternlogd {dst.toStr addr_w}, {b.toStr addr_w}, {c.toStr addr_w}, {imm.toImmStr}"
+  | .vpternlog n dst b c imm => s!"vpternlog{laneSuffix n} {dst.toStr addr_w}, {b.toStr addr_w}, {c.toStr addr_w}, {imm.toImmStr}"
   | .vpshufb dst a b => s!"vpshufb {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vshufps dst a b imm => s!"vshufps {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm.toImmStr}"
   | .vpermi2 n dst a b =>
@@ -277,6 +315,9 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
     s!"vpunpckh{unpackSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vperm2i128 dst a b imm =>
     s!"vperm2i128 {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm.toImmStr}"
+  | .pclmulqdq dst src imm => s!"pclmulqdq {dst.toStr addr_w}, {src.toStr addr_w}, {imm.toImmStr}"
+  | .vpclmulqdq dst a b imm =>
+    s!"vpclmulqdq {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm.toImmStr}"
 instance {w} : ToString (Operation w) where toString op := op.toStr
 
 instance : ToString Instr where
@@ -295,3 +336,5 @@ instance : ToString Directive where
   | .nop none => ".nop"
   | .nop (some n) => s!".nop {n}"
   | .nops n => s!".nops {n}"
+
+end Kraken.X64

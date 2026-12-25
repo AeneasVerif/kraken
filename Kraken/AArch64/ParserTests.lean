@@ -12,7 +12,7 @@ public meta import Kraken.AArch64.Parser
 
 section Tests
 open Kraken hiding Directive
-open AArch64.Parser
+open AArch64 AArch64.Parser
 
 -- ============================================================================
 -- 1. Memory Access: Loads and Stores (LDR, STR, LDUR, STUR, LDP, STP)
@@ -2161,6 +2161,29 @@ info: ⸨prog|
 #check (Directive.instr ⟨.W64, .ADD_e .X0 .X1 ↑(1 : Int64)⟩ : Directive)
 
 end antiquotations
+
+section barriers
+
+theorem test_barriers :
+  ⸨prog|
+    dmb sy
+    dmb st
+    dmb ld
+    dmb ish
+    dmb ishst
+    dmb ishld
+    dmb nsh
+    dmb nshst
+    dmb nshld
+    dmb osh
+    dmb oshst
+    dmb oshld
+    dsb ish
+    isb
+  ⸩ = ([.sy, .st, .ld, .ish, .ishst, .ishld, .nsh, .nshst, .nshld, .osh, .oshst, .oshld].map (fun op => Directive.instr ⟨.W64, .DMB op⟩)) ++
+    [Directive.instr ⟨.W64, .DSB .ish⟩, Directive.instr ⟨.W64, .ISB⟩] := rfl
+
+end barriers
 
 section prefetch_instructions
 

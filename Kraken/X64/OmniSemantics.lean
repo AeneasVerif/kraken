@@ -11,6 +11,8 @@ public import Kraken.X64.Semantics
 
 @[expose] public section
 
+namespace Kraken.X64
+
 open Kraken (Layout WellFormedLayout Labels label?_isSome_of_mem
   labels_append_left_subset labels_append_right_subset)
 open scoped Kraken.CallSpec
@@ -21,11 +23,12 @@ theorem Effects.All_storeAvx {s : MachineData} {addr : BitVec 64} {w : AvxWidth}
     (h : Mem.loadInt s.dmem addr w.bytes = some i)
     (hk : (ret { s with dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }).All post) :
     (s.storeAvx addr v ret checkAlign).All post := by
-  unfold MachineData.storeAvx
+  unfold MachineData.storeAvx MachineData.storeBytes Kraken.Effects.storeBytes
   split
   · cases checkAlign <;> simp_all
-  rw [Kraken.Effects.All_require_write_access]
-  simp only [h]
+  rw [Int.toBytes_length, Kraken.Effects.All_require_write_access]
+  rcases Option.map_eq_some_iff.mp h with ⟨bs, hbs, _⟩
+  simp only [hbs]
   exact hk
 
 theorem Effects.All_loadAvx {s : MachineData} {addr : BitVec 64} {w : AvxWidth} {i : Int}
@@ -34,11 +37,12 @@ theorem Effects.All_loadAvx {s : MachineData} {addr : BitVec 64} {w : AvxWidth} 
     (h : Mem.loadInt s.dmem addr w.bytes = some i)
     (hk : (ret (.ofInt _ i) s).All post) :
     (s.loadAvx addr w ret checkAlign).All post := by
-  unfold MachineData.loadAvx
+  unfold MachineData.loadAvx MachineData.loadBytes Kraken.Effects.loadBytes
   split
   · cases checkAlign <;> simp_all
   rw [Kraken.Effects.All_require_read_access]
-  simp only [h]
+  rcases Option.map_eq_some_iff.mp h with ⟨bs, hbs, rfl⟩
+  simp only [hbs]
   exact hk
 
 def step1 (e : Executable) (s : MachineState) (post : @Post MachineState) : Prop :=
@@ -91,8 +95,8 @@ theorem eventually_of_interp {p : Program} [l : WellFormedLayout p]
       (Kraken.Program.directivesAtAddress_addrOf p hd (by grind only))]
     simpa [Directives.interp, hsucc, hsize] using h
 
-@[ksimp] theorem Int64.add_sub_cancel_left (a b : Int64) : a + (b - a) = b := by grind
-@[ksimp] theorem Int64.ofBitVec_toBitVec_ksimp (a : Int64) : Int64.ofBitVec a.toBitVec = a :=
+@[ksimp] theorem _root_.Int64.add_sub_cancel_left (a b : Int64) : a + (b - a) = b := by grind
+@[ksimp] theorem _root_.Int64.ofBitVec_toBitVec_ksimp (a : Int64) : Int64.ofBitVec a.toBitVec = a :=
   Int64.ofBitVec_toBitVec a
 
 theorem step_at {p : Program} [WellFormedLayout p] {k : Nat} {d : Directive}
@@ -255,3 +259,5 @@ theorem CallSpec.of_slice {p sub : Program} [layout : WellFormedLayout p]
             (Kraken.Program.containsAddr_append_right pre sub pc hpc)]
           exact Kraken.Program.directivesAtAddress_append_right pre sub pc hpc)
         (@hs l_sub s₀ hpre)
+
+end Kraken.X64

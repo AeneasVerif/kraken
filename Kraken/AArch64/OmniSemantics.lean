@@ -10,6 +10,8 @@ public import Kraken.OmniSemantics
 
 @[expose] public section
 
+namespace Kraken.AArch64
+
 open Kraken (Layout WellFormedLayout Labels label?_isSome_of_mem
   labels_append_left_subset labels_append_right_subset)
 open scoped Kraken.CallSpec
@@ -226,3 +228,5 @@ theorem CallSpec.of_slice {p sub : Program} [layout : WellFormedLayout p]
             (Kraken.Program.containsAddr_append_right pre sub pc hpc)]
           exact Kraken.Program.directivesAtAddress_append_right pre sub pc hpc)
         (@hs l_sub s₀ hpre)
+
+end Kraken.AArch64

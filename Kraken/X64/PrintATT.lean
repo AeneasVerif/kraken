@@ -68,8 +68,8 @@ def avxCount (aw : Width) : AvxShiftCount → String
 def target (aw : Width) : RelRegOrMem → String
   | .rel (.sub e .after_current_instruction) => const e
   | .rel e => const e
-  | .reg r => reg r
-  | .mem a => addr aw a
+  | .reg r => "*" ++ reg r
+  | .mem a => "*" ++ addr aw a
 
 def operation {w} (aw : Width) (op : Operation w) : String :=
   let s := suffix w
@@ -77,11 +77,14 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
   let two (mn a b : String) := s!"{mn}{s} {a}, {b}"
   match op with
   | .mov d x => two "mov" (operand aw x) (rm aw d)
+  | .movbe d x => two "movbe" (rm aw x) (rm aw d)
   -- A memory source needs the suffixed form (`movsbl`, `movzwq`, `movslq`, ...) for its width.
   | .movsx (w' := w') d x@(.mem _) => s!"movs{suffix w'}{s} {rm aw x}, {rm aw d}"
   | .movzx (w' := w') d x@(.mem _) => s!"movz{suffix w'}{s} {rm aw x}, {rm aw d}"
   | .movsx d x => s!"movsx {rm aw x}, {rm aw d}"
   | .movzx d x => s!"movzx {rm aw x}, {rm aw d}"
+  | .cbw => cbwName w
+  | .cwd => cwdName w
   | .push x => one "push" (operand aw x)
   | .pop d => one "pop" (rm aw d)
   | .movs rep => s!"{stringPrefix aw rep}movs{s}"
@@ -126,6 +129,9 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
   | .bsf d x => s!"bsf {rm aw x}, {reg d}"
   | .bsr d x => s!"bsr {rm aw x}, {reg d}"
   | .popcnt d x => s!"popcnt {rm aw x}, {reg d}"
+  | .bt a b => two "bt" (operand aw b) (rm aw a)
+  | .bts d x => two "bts" (operand aw x) (rm aw d)
+  | .btr d x => two "btr" (operand aw x) (rm aw d)
   | .btc d x => two "btc" (operand aw x) (rm aw d)
   | .xchg d x => two "xchg" (reg x) (rm aw d)
   | .xadd d x => two "xadd" (reg x) (rm aw d)
@@ -134,10 +140,21 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
   | .shlx d x c => s!"shlx {reg c}, {rm aw x}, {reg d}"
   | .shrx d x c => s!"shrx {reg c}, {rm aw x}, {reg d}"
   | .sarx d x c => s!"sarx {reg c}, {rm aw x}, {reg d}"
+  | .andn d a b => s!"andn {rm aw b}, {reg a}, {reg d}"
+  | .bextr d x c => s!"bextr {reg c}, {rm aw x}, {reg d}"
+  | .blsi d x => s!"blsi {rm aw x}, {reg d}"
+  | .blsmsk d x => s!"blsmsk {rm aw x}, {reg d}"
+  | .blsr d x => s!"blsr {rm aw x}, {reg d}"
+  | .bzhi d x i => s!"bzhi {reg i}, {rm aw x}, {reg d}"
+  | .pdep d x m => s!"pdep {rm aw m}, {reg x}, {reg d}"
+  | .pext d x m => s!"pext {rm aw m}, {reg x}, {reg d}"
   | .cld => "cld"
   | .std => "std"
   | .jcc cc l => s!"j{cc} {l}"
   | .jrcxz l => match aw with | .W16 => s!"jcxz {l}" | .W32 => s!"jecxz {l}" | _ => s!"jrcxz {l}"
+  | .loop cond l =>
+    let sfx := match aw with | .W16 => "w" | .W32 => "l" | _ => ""
+    s!"loop{cond.elim "" toString}{sfx} {l}"
   | .jmp t => s!"jmp {target aw t}"
   | .call t => s!"call {target aw t}"
   | .ret => "ret"
@@ -156,7 +173,10 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .addps d x => two "addps" d x
   | .movdqu d x => two "movdqu" d x
   | .movdqa d x => two "movdqa" d x
+  | .movToAvx n d x => s!"{sseMovName n} {rm aw x}, {avxReg d}"
+  | .movFromAvx n d x => s!"{sseMovName n} {avxReg x}, {rm aw d}"
   | .padd n d x => two s!"padd{laneSuffix n}" d x
+  | .pcmpeq n d x => two s!"pcmpeq{laneSuffix n}" d x
   | .pshufb d x => two "pshufb" d x
   | .pand d x => two "pand" d x
   | .pandn d x => two "pandn" d x
@@ -180,8 +200,10 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .vmovdqu32 d x => two "vmovdqu32" d x
   | .vmovdqa32 d x => two "vmovdqa32" d x
   | .vpadd n d a b => s!"vpadd{laneSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vpcmpeq n d a b => s!"vpcmpeq{laneSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vperm n d a b => s!"vperm{laneSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vpror n d x i => s!"vpror{laneSuffix n} ${const i}, {avxRm aw x}, {avxRm aw d}"
-  | .vpternlogd d b c i => s!"vpternlogd ${const i}, {avxRm aw c}, {avxRm aw b}, {avxRm aw d}"
+  | .vpternlog n d b c i => s!"vpternlog{laneSuffix n} ${const i}, {avxRm aw c}, {avxRm aw b}, {avxRm aw d}"
   | .vpshufb d a b => s!"vpshufb {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vshufps d a b i => s!"vshufps ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vpermi2 n d a b => s!"vpermi2{laneSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
@@ -195,12 +217,14 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .vpunpckl n d a b => s!"vpunpckl{unpackSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vpunpckh n d a b => s!"vpunpckh{unpackSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vperm2i128 d a b i => s!"vperm2i128 ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .pclmulqdq d x i => s!"pclmulqdq ${const i}, {avxRm aw x}, {avxRm aw d}"
+  | .vpclmulqdq d a b i => s!"vpclmulqdq ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
 
 def instr : Instr → String
   | .regular aw _ op => operation aw op
   | .avx aw _ op => avxOperation aw op
 
-def directive : _root_.Directive → String
+def directive : Directive → String
   | .instr i => instr i
   | .label l => s!"{l}:"
   | d@(.byteArray _) => toString d
@@ -214,5 +238,5 @@ def directive : _root_.Directive → String
 end Kraken.X64.ATT
 
 /-- Print a program in AT&T syntax, one directive per line. -/
-def Kraken.X64.toATT (p : _root_.Program) : String :=
+def Kraken.X64.toATT (p : Program) : String :=
   "\n".intercalate (p.map ATT.directive)

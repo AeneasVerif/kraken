@@ -7,6 +7,8 @@ meta import Lean.Elab.Deriving.ToExpr
 
 @[expose] public section
 
+namespace Kraken.X64
+
 inductive Width | W8 | W16 | W32 | W64 deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 
 instance : ToString Width where
@@ -165,6 +167,9 @@ attribute [coe] Operand.imm
 abbrev Operand.reg {w} (r : Reg w) : Operand w := regOrMem (.reg r)
 abbrev Operand.mem {w} (m : AddrExpr) : Operand w := regOrMem (.mem m)
 
+inductive ZfCond | e | ne
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
 inductive CondCode | o | no | c | nc | z | nz | be | a | s | ns | p | np | l | ge | le | g
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 abbrev CondCode.e := CondCode.z
@@ -187,8 +192,11 @@ inductive PrefetchLevel | t0 | t1 | t2 | nta
 inductive Operation (w : Width)
   -- Data movement
   | mov (_ : Dst w) (src : Operand w)
+  | movbe (_ : Dst w) (src : RegOrMem w)
   | movsx {w'} (_ : Dst w) (src : RegOrMem w') -- {_ : w'.bits < w.bits ∧ w'.bits < 32}
   | movzx {w'} (_ : Dst w) (src : RegOrMem w') -- {_ : w'.bits < w.bits ∧ w'.bits < 32}
+  | cbw -- {_ : 16 <= w.bits}; cbw (W16), cwde (W32), cdqe (W64)
+  | cwd -- {_ : 16 <= w.bits}; cwd (W16), cdq (W32), cqo (W64)
   | push (src : Operand w)
   | pop  (_ : Dst w)
   | setcc (_ : CondCode) (_ : Dst w) -- {_ : w = .W8}
@@ -237,6 +245,9 @@ inductive Operation (w : Width)
   | bsf (_ : Reg w) (src : RegOrMem w)
   | bsr (_ : Reg w) (src : RegOrMem w)
   | popcnt (_ : Reg w) (src : RegOrMem w)
+  | bt (a : RegOrMem w) (b : Operand w)
+  | bts (_ : Dst w) (src : Operand w)
+  | btr (_ : Dst w) (src : Operand w)
   | btc (_ : Dst w) (src : Operand w)
   | xchg (_ : Dst w) (src : Reg w)
   | xadd (_ : Dst w) (src : Reg w)
@@ -245,12 +256,21 @@ inductive Operation (w : Width)
   | shlx (_ : Reg w) (src : RegOrMem w) (cnt : Reg w)
   | shrx (_ : Reg w) (src : RegOrMem w) (cnt : Reg w)
   | sarx (_ : Reg w) (src : RegOrMem w) (cnt : Reg w)
+  | andn (_ : Reg w) (src1 : Reg w) (src2 : RegOrMem w)
+  | bextr (_ : Reg w) (src : RegOrMem w) (ctrl : Reg w)
+  | blsi (_ : Reg w) (src : RegOrMem w)
+  | blsmsk (_ : Reg w) (src : RegOrMem w)
+  | blsr (_ : Reg w) (src : RegOrMem w)
+  | bzhi (_ : Reg w) (src : RegOrMem w) (idx : Reg w)
+  | pdep (_ : Reg w) (src : Reg w) (mask : RegOrMem w)
+  | pext (_ : Reg w) (src : Reg w) (mask : RegOrMem w)
   -- Flag control
   | cld
   | std
   -- Control flow
   | jcc (cc : CondCode) (target : Label)
   | jrcxz (target : Label)
+  | loop (cond : Option ZfCond) (target : Label)
   | jmp (target : RelRegOrMem)
   | call (target : RelRegOrMem)
   | ret
@@ -273,7 +293,10 @@ inductive AvxOperation (w : AvxWidth)
   -- SSE2, SSSE3, and SSE4.1 integer operations
   | movdqu (_ : AvxDst w) (src : AvxRegOrMem w)
   | movdqa (_ : AvxDst w) (src : AvxRegOrMem w)
+  | movToAvx (n : Width) (_ : AvxReg w) (src : RegOrMem n)
+  | movFromAvx (n : Width) (_ : Dst n) (src : AvxReg w)
   | padd (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w)
+  | pcmpeq (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w)
   | pshufb (_ : AvxDst w) (src : AvxRegOrMem w)
   | pand (_ : AvxDst w) (src : AvxRegOrMem w)
   | pandn (_ : AvxDst w) (src : AvxRegOrMem w)
@@ -297,16 +320,18 @@ inductive AvxOperation (w : AvxWidth)
   | sha256rnds2 (_ : AvxDst .W128) (src : AvxRegOrMem .W128)  -- reads xmm0 implicitly
   | sha256msg1 (_ : AvxDst .W128) (src : AvxRegOrMem .W128)
   | sha256msg2 (_ : AvxDst .W128) (src : AvxRegOrMem .W128)
-  -- AVX-512 integer operations, without write-masking
+  -- AVX2 and AVX-512 integer operations, without write-masking
   | vmovdqu32 (_ : AvxDst w) (src : AvxRegOrMem w)
   | vmovdqa32 (_ : AvxDst w) (src : AvxRegOrMem w)
   | vpadd (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vpcmpeq (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vperm (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vpror (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
-  | vpternlogd (_ : AvxDst w) (src2 src3 : AvxRegOrMem w) (imm : ConstExpr)
+  | vpternlog (n : Width) (_ : AvxDst w) (src2 src3 : AvxRegOrMem w) (imm : ConstExpr)
   | vpshufb (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vshufps (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (imm : ConstExpr)
   | vpermi2 (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
-  | vinserti64x4 (_ : AvxDst w) (src1 : AvxRegOrMem w) (src2 : AvxRegOrMem .W256) (imm : ConstExpr)
+  | vinserti64x4 (_ : AvxDst .W512) (src1 : AvxRegOrMem .W512) (src2 : AvxRegOrMem .W256) (imm : ConstExpr)
   | vpsll (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (count : AvxShiftCount)
   | vpsrl (n : Width) (_ : AvxDst w) (src : AvxRegOrMem w) (count : AvxShiftCount)
   -- AVX2 bitwise operations
@@ -318,6 +343,9 @@ inductive AvxOperation (w : AvxWidth)
   | vpunpckl (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vpunpckh (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vperm2i128 (_ : AvxDst .W256) (src1 src2 : AvxRegOrMem .W256) (imm : ConstExpr)
+  -- Carry-less multiplication
+  | pclmulqdq (_ : AvxDst w) (src : AvxRegOrMem w) (imm : ConstExpr)
+  | vpclmulqdq (_ : AvxDst w) (src1 src2 : AvxRegOrMem w) (imm : ConstExpr)
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 inductive Instr
@@ -406,3 +434,5 @@ namespace Reg
 @[match_pattern] abbrev r14b := low .r14 .W8
 @[match_pattern] abbrev r15b := low .r15 .W8
 end Reg
+
+end Kraken.X64

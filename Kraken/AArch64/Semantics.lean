@@ -3,6 +3,8 @@ module
 public import Kraken.AArch64.Syntax
 meta import Kraken.AArch64.Syntax
 import Kraken.Attribute
+public import Kraken.BitVec
+meta import Kraken.BitVec
 public import Kraken.Effects
 meta import Kraken.Effects
 public import Kraken.Mem
@@ -12,17 +14,15 @@ meta import Lean.Elab.Deriving.ToExpr
 
 @[expose] public section
 
+namespace Kraken.AArch64
+
 -- injective coercions only
 attribute [-instance] BitVec.instNatCast
 attribute [-instance] BitVec.instIntCast
 instance : Coe Bool Nat where coe := Bool.toNat
 
-@[kstep] def BitVec.unsigned {w} (x : BitVec w) : Int := x.toNat
-@[kstep] def BitVec.signed {w} (x : BitVec w) : Int := x.toInt
-@[kstep] def BitVec.take {w} (x : BitVec w) (n : Nat) : BitVec n := x.extractLsb' 0 n
-@[kstep] def BitVec.drop {w} (x : BitVec w) (n : Nat) : BitVec (w - n) := x.extractLsb' n (w-n)
-
 attribute [kstep]
+  BitVec.unsigned
   BitVec.ofInt_add
   BitVec.ofInt_toInt
   BitVec.signed
@@ -180,20 +180,23 @@ def RegOrZr.interp {w} (r : RegOrZr w) (s : MachineData) (_ : Std.Rco Int64)
 -- But this superfluous flexibility helps us simplify the state-threading:
 -- Instead of writing `fun v dmem => ... { s with dmem } ...` everywhere, we
 -- can just write `fun v s => ...` and the new `s` will shadow the old `s`.
+def MachineData.loadBytes
+  (s : MachineData) (addr : BitVec 64) (bytes : Nat)
+  (ret : List UInt8 → MachineData → Effects) : Effects :=
+  Kraken.Effects.loadBytes s.dmem addr bytes (fun bs dmem => ret bs { s with dmem })
+
 def MachineData.load
   (s : MachineData) (addr : BitVec 64) (w : MemWidth)
-  (ret : w.type → MachineData → Effects): Effects :=
-  require_access require_read_access addr (UInt64.ofNat w.bytes) (fun _unit =>
-    match Mem.loadInt s.dmem addr w.bytes with
-    | .some i => ret (.ofInt _ i) s
-    | .none => nonmem_load s.dmem addr w.bits (fun v dmem => ret v { s with dmem }))
+  (ret : w.type → MachineData → Effects) : Effects :=
+  s.loadBytes addr w.bytes (fun bs s => ret (.ofBytes _ bs) s)
 
-def MachineData.store (s : MachineData) (addr : BitVec 64) {w : MemWidth} (v : w.type) (ret: MachineData → Effects) : Effects :=
-  require_access require_write_access addr (UInt64.ofNat w.bytes) (fun _unit =>
-    match Mem.loadInt s.dmem addr w.bytes with
-    | .some _ =>
-        ret { s with dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }
-    | .none => nonmem_store s.dmem addr v (fun dmem' => ret { s with dmem := dmem' }))
+def MachineData.storeBytes
+  (s : MachineData) (addr : BitVec 64) (bs : List UInt8)
+  (ret : MachineData → Effects) : Effects :=
+  Kraken.Effects.storeBytes s.dmem addr bs (fun dmem => ret { s with dmem })
+
+def MachineData.store (s : MachineData) (addr : BitVec 64) {w : MemWidth} (v : w.type) (ret : MachineData → Effects) : Effects :=
+  s.storeBytes addr (v.toBytes w.bytes) ret
 
 open Kraken (Labels label!)
 @[kstep] def ConstExpr.interp! [Labels] : ConstExpr → Std.Rco Int64 → Int64
@@ -216,7 +219,7 @@ open Kraken (Labels label!)
   | .int64 imm => p.lower + imm
   | _ => target.interp! p
 
-@[kstep] def BitVec.apply_extend (v : BitVec 64) (ext : Extend) :=
+@[kstep] def _root_.BitVec.apply_extend (v : BitVec 64) (ext : Extend) :=
   let extended := match ext.type with
                | .UXTB => (v.take MemWidth.W8.bits).unsigned
                | .SXTB => (v.take MemWidth.W8.bits).signed
@@ -234,7 +237,7 @@ open Kraken (Labels label!)
                  | .E4 => extended <<< 4
   shifted
 
-@[kstep] def BitVec.apply_mem_extend (v : BitVec 64) (ext : MemExtend) :=
+@[kstep] def _root_.BitVec.apply_mem_extend (v : BitVec 64) (ext : MemExtend) :=
   let extended := match ext.type with
                | .UXTW => (v.take MemWidth.W32.bits).unsigned
                | .SXTW => (v.take MemWidth.W32.bits).signed
@@ -906,6 +909,9 @@ set_option maxHeartbeats 1000000
       next s
   | .NOP => next s
   | .PRFM _ _ => next s
+  -- A barrier orders a thread's accesses as other observers see them (`DMB`, `DSB`) or
+  -- refetches its instructions (`ISB`); on one thread it does nothing, like `PRFM`.
+  | .DMB _ | .DSB _ | .ISB => next s
 
 @[kstep] def Instr.interp [Labels]
   (i : Instr) (s : MachineData) (p : Std.Rco Int64)
@@ -1042,3 +1048,5 @@ abbrev eval (prog : Program) [layout : Layout prog] := Executable.eval prog.toEx
     | some v => .ok (v, s.1.regs.SP)
     | none => .error "Memory store failed"
   )
+
+end Kraken.AArch64

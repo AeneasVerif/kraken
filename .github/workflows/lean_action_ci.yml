@@ -35,7 +35,7 @@ jobs:
       - run: bash tool/get-sde.sh
       - name: Allow Intel SDE to attach on the CI runner
         run: sudo sysctl -w kernel.yama.ptrace_scope=0
-      - run: python3 Kraken/X64/Test/fuzz_x64.py --avx512 --sde --batches 3 --batch-size 100 --seed 1
+      - run: python3 Kraken/X64/Test/fuzz_x64.py --avx512 --avx512bw --avx512vbmi --sde --batches 3 --batch-size 100 --seed 1
 
   run-aarch64-asm-tests:
     name: Run AArch64 ASM tests (Ubuntu)
