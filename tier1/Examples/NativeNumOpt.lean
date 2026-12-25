@@ -1137,7 +1137,7 @@ attested output `outSb` (`<= std3`). -/
     cws.getD 4 0#64 = kBit ∧ cws.getD 5 0#64 = dminBit ∧
     cws.getD 6 0#64 = nCompsBit ∧ cws.getD 7 0#64 = nEventsBit ∧
     f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
-    (flagsBit &&& 0xFFFFFFFF000000C0#64) = 0#64 ∧
+    (flagsBit &&& 0xFFFFFFFF00000080#64) = 0#64 ∧
     poolM = l0c1PoolM flagsBit ∧ 1 ≤ poolM ∧ poolM ≤ l0c1MaxM ∧
     (if l0c1HasMinEff flagsBit then f64IsFinite dminBit = true ∧ 0 < f64ValRat dminBit
      else dminBit = 0#64) ∧
@@ -1289,7 +1289,10 @@ private theorem sbWord64Z_eq {sb : SizedBytes} {ws : List (BitVec 64)}
   else if tag = 13#64 then let t := (sbWord64Z sb (pos + 1)).toNat; 2 + t + t * n
   else if tag = 14#64 then
     let t := (sbWord64Z sb (pos + 1)).toNat; 3 + t + (sbWord64Z sb (pos + 2)).toNat + t * n
-  else if tag = 15#64 then 2 + (if sbWord64Z sb pos = 0#64 then n else 0)
+  else if tag = 15#64 then
+    let mode := sbWord64Z sb pos
+    if mode = 2#64 then 3 + n + 2 * (sbWord64Z sb (pos + 2)).toNat
+    else 2 + (if mode = 0#64 then n else 0)
   else if tag = 16#64 then 2 + bwenAlign8 p / 8
   else 0
 
@@ -1366,7 +1369,10 @@ private theorem sbL0c1DeferPos_sound {n p : Nat} {sb : SizedBytes} {cws : List (
     bytes64 pHiWs = (rootOutSb.toList.drop bwenOutHdrBytes).take (8 * poolM) ∧
     bytes64 pBetaWs =
       (rootOutSb.toList.drop (bwenOutHdrBytes + 8 * poolM)).take (8 * (poolM * P.p)) ∧
-    1 ≤ poolLen ∧ poolLen ≤ poolM ∧
+    ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 4 0#64 = 0#64 ∧
+    ows.getD 6 0#64 = BitVec.ofNat 64 poolLen ∧ ows.getD 7 0#64 = BitVec.ofNat 64 poolM ∧
+    pHiWs.length = poolM ∧ pBetaWs.length = poolM * P.p ∧
+    1 ≤ poolLen ∧ poolLen ≤ poolM ∧ PoolWordsFinite P.p poolLen pHiWs pBetaWs ∧
     let flagsBit := rootCws.getD 3 0#64
     let lam0 : RVec P.p := fun j => f64ValRat (rootCws.getD (l0c1HdrWords + j.val) 0#64)
     let compId : Fin P.p → Nat := fun j =>
@@ -1483,8 +1489,8 @@ public theorem bwenL0C1ParFrontierCertified_of_returns {S rWorkLen rOutLen wWork
         · have hj := beq_iff_eq.mp (sbAllRange_sound hall j.val j.isLt)
           simp only [Nat.zero_add] at hj
           rw [sbWord64Z_eq (hShSb s), sbWord64Z_eq hRootSb]; exact hj
-  obtain ⟨outBs, ows, pHiWs, pBetaWs, poolLen, houts, hows, hpHi, hpBeta, hpl1, hplM,
-    hOptQ, hOptR⟩ :=
+  obtain ⟨outBs, ows, pHiWs, pBetaWs, poolLen, houts, hows, hpHi, hpBeta, howL, how0, how4,
+    how6, how7, hpHiL, hpBetaL, hpl1, hplM, hPFin, hOptQ, hOptR⟩ :=
     l0_card_checker_frontier_forest_sound.{0} hiR hpB hdecP hRootB hMRoot
       (by rw [sbWord64Z_eq hRootSb 3]; exact hRootNoInit)
       (by rw [sbWord64Z_eq hRootSb 3]; exact hRootDef) (by omega) hRootRet rfl hSLen'
@@ -1501,7 +1507,8 @@ public theorem bwenL0C1ParFrontierCertified_of_returns {S rWorkLen rOutLen wWork
   exact ⟨pws, rootCws, ows, pHiWs, pBetaWs, P, poolM, poolLen, hpSb, hdecP, hRootSb, hMRoot,
     by rw [sbWord64Z_eq hRootSb 3]; exact hRootNoInit,
     by rw [sbWord64Z_eq hRootSb 3]; exact hRootDef,
-    by omega, hows, hpHi, hpBeta, hpl1, hplM, hOptQ, fun {_} _ => hOptR⟩
+    by omega, hows, hpHi, hpBeta, howL, how0, how4, how6, how7, hpHiL, hpBetaL,
+    hpl1, hplM, hPFin, hOptQ, fun {_} _ => hOptR⟩
 
 end MultiShardAndL0C1Bridges
 

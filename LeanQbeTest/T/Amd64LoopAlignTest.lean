@@ -38,7 +38,7 @@ open LeanQbe.T.Amd64.Native
 open LeanQbeTest.T.Common.AxiomAudit
 
 private def mkLoopTestProg10B : _root_.Program :=
-  let ins := fun (w : Width) (op : Operation w) => Directive.instr (.regular .W64 w op)
+  let ins := fun (w : Width) (op : Operation w) => Kraken.Directive.instr (.regular .W64 w op)
   [ .label "entry"
   , ins .W64 (.mov (.reg (.low .rax .W64)) (.imm (.int64 1)))
   , .byteArray ⟨#[0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90]⟩
