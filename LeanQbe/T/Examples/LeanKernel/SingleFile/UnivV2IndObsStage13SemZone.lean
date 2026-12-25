@@ -34,8 +34,10 @@ meta import LeanQbe.T.Native.Std3Guard
    - `sfV2Plain_align_to_indEntryInv`: lifts concrete aligned Plain two-zone
      `v2AdPlainAlignRunMem` (`hooks = 0#64`) into `V2IndObsEntryInv` (including
      `V2IndObsEnvTableAligned`!).
-   - `sfV2KissatMv_align_to_indEntryInv`: lifts concrete aligned LIVE Kissat Mode-V two-zone
-     `v2AdMvKissatRunMem` (`hooks = blk + 400#64 ≠ 0#64`!) into `V2IndObsEntryInv`!
+   - `sfV2KissatMv_align_to_indEntryInv`: lifts the unpacked concrete aligned LIVE Kissat Mode-V
+     two-zone components (`hooks = blk + 400#64 ≠ 0#64`!, used by `UnivV2IndObsStage13SemTop`'s
+     `sfV2KissatMv_hAdSound_all5_declContains` after unpacking `v2AdMvKissatRunMem`) into
+     `V2IndObsEntryInv`!
 3. **Aligned Two-Zone Inductive `hAdSound` with Declaration Containment (BOTH Plain & LIVE
    Kissat Mode-V!):**
    - `sfV2Plain_hAdSound_ind_declContains`: connects
@@ -115,7 +117,6 @@ open UnivV2SimpleIndSoundBase UnivV2SimpleIndSoundTop UnivV2SimpleIndExtractTop
 open UnivV2SimpleIndSafeState UnivV2SimpleIndSafeSpecs UnivV2SimpleIndSafeBase
 open UnivV2SimpleIndSafeTcAdapters
 open UnivV2LoopInvAlignState (v2AlignEnvInv v2AlignTcInv)
-open UnivV2LoopInvAlignKissatAd4 (v2AdMvKissatRunMem)
 open UnivV2LoopAlignPostLeavesUnsync (v2AdPlainAlignRunMem)
 open UnivV2IndObsBase UnivV2IndObsStage3Base UnivV2IndObsStage3TeleBase UnivV2IndObsStage4
 open UnivV2IndObsDischargeL1 (v2Obs_vLevelOfNat)

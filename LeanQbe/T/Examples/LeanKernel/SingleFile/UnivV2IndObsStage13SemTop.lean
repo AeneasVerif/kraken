@@ -1170,13 +1170,12 @@ public section
 /-- **Compile-Time `#eval`-Verified `0`-Hypothesis (`isForall = false` raw & `Meta.whnf`,
 `<= std3`) Stage-1/3 Semantic Close Master Witness
 (`lk_sf_v2_ind_obs_stage13_sem_zero_hyp_witness`):**
-genuinely exercises our newly proved theorems across `UnivV2IndObsStage13SemTc`,
-`UnivV2IndObsStage13SemProps`, `UnivV2IndObsStage13SemZone`, and `UnivV2IndObsStage13SemTop`
-with ZERO hypotheses:
+genuinely exercises our newly proved theorems across `UnivV2IndObsStage13SemTc` and
+`UnivV2IndObsStage13SemProps` with ZERO hypotheses:
 1. Direct `TcCastMeta` discharge on `VEnv.empty` via `v2Obs_tcCastMeta_of_gEnvIndState`,
 2. Stage-3 `TcCastMeta` discharge on `False` temporary environment via
    `v2Obs_tcCastMeta_stage3_of_gEnvIndState`,
-3. `v2Obs_okInd1_nonempty []` ∧ `v2Obs_okInd1_pos []`,
+3. `v2Obs_okInd1_nonempty []` ∧ `v2Obs_okInd1_pos [falseNm]`,
 4. `v2Obs_noStructProj` on `{}` + Stage-3 `.axInfo` preservation via
    `v2Obs_noStructProj_setConst_ax`,
 5. `TrExprCohSub` & `TrExprS` determinism on `{}` via `v2Obs_trExprCohSub_of_noStructProj` and

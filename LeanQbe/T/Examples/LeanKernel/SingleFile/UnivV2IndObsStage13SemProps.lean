@@ -57,8 +57,9 @@ meta import LeanQbe.T.Native.Std3Guard
      `v2Obs_trExprCohSub_of_noStructProj`, `v2Obs_trExprS_det_of_noStructProj`,
      `v2Obs_not_trProj_of_noStructProj`, `v2Obs_tyEquiv_mono`, `v2Obs_dummyLvl_mono`,
      `v2Obs_ctorParamAlign_nil`, `v2Obs_canonHooksOk_of_noShadow`, and `0`-ctor
-     `hCtorLvls`/`hFieldBr`/`hNonEasy` elimination) directly into
-     `v2Obs_ad_add_inductive_extract_fullyClosed_declContains`!
+     `hCtorLvls`/`hFieldBr`/`hF8` elimination; `hNonEasy` remains an explicit hypothesis) directly
+     into the 6-stage pipeline via `sp_stages_obs_guarded_ok` +
+     `sp_v2AdPipeline_extract_declContains`!
 -/
 
 set_option autoImplicit false
