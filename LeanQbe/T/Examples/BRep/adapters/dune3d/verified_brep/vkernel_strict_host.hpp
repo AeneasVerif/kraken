@@ -23,6 +23,7 @@
 #define BREP_LINK_VERIFIED_X64_QUADRIC_CSG_PROD   1
 #define BREP_LINK_VERIFIED_X64_ANALYTIC_TOTAL     1
 #define BREP_LINK_VERIFIED_VKAB_X64               1
+#define BREP_LINK_VERIFIED_VKCB_X64               1
 #define BREP_LINK_VERIFIED_VKCAD3D_X64            1
 #define BREP_LINK_VERIFIED_X64_VKERNEL_HLR        1
 #define BREP_LINK_VERIFIED_X64_VKERNEL_FILLET     1
@@ -34,6 +35,8 @@
 #include "brep_vkernel_hlr_proto.h"
 #include "brep_vkernel_fillet_proto.h"
 #include "brep_vkernel_analytic_bool_proto.h"
+#include "brep_vkernel_analytic_xform_proto.h"
+#include "brep_vkernel_curved_bool_proto.h"
 #include "brep_vkernel_cad3d_proto.h"
 
 #include <algorithm>
@@ -449,9 +452,32 @@ inline bool run_xform_op(const StrictShell &src_in, uint64_t n_copies, ProducerF
     return check_shell_wf(out) ? true : fail(err, "xform output failed check_shell_wf");
 }
 
+inline bool split_shell_components(const StrictShell &sh, std::vector<StrictShell> &out, std::string &err);
+inline bool merge_disjoint_shells(const StrictShell &a_in, const StrictShell &b_in, StrictShell &out, std::string &err);
+
 inline bool apply_xform_mat(const StrictShell &src, const BrepXformMat3 &mat, StrictShell &out, std::string &err) {
     int64_t ds = 0; count_x64();
     if (leanqbe_brep_xform_check_ortho_mat(&mat, &ds) != BREP_OK) return fail(err, "non-orthogonal matrix");
+    if (src.hdr.n_shells > 1ULL) {
+        /* Preserve multi-shell component tags (`tag0`, `n_shells`) across rigid/mirror transforms! */
+        std::vector<StrictShell> comps;
+        if (!split_shell_components(src, comps, err)) return false;
+        std::vector<StrictShell> xcomps(comps.size());
+        for (size_t i = 0; i < comps.size(); i++) {
+            if (!run_xform_op(comps[i], 1ULL,
+                              [&](const BrepXformShellIn *in, BrepXformShellOut *xo, int64_t) {
+                                  return leanqbe_brep_xform_produce_shell(in, &mat, 0ULL, xo);
+                              }, xcomps[i], err))
+                return false;
+        }
+        out = std::move(xcomps[0]);
+        for (size_t i = 1; i < xcomps.size(); i++) {
+            StrictShell nxt;
+            if (!merge_disjoint_shells(out, xcomps[i], nxt, err)) return false;
+            out = std::move(nxt);
+        }
+        return true;
+    }
     return run_xform_op(src, 1ULL, [&](const BrepXformShellIn *in, BrepXformShellOut *xo, int64_t) { return leanqbe_brep_xform_produce_shell(in, &mat, 0ULL, xo); }, out, err);
 }
 inline bool produce_linear_array(const StrictShell &src, int64_t dx, int64_t dy, int64_t dz, uint64_t n_copies, StrictShell &out, std::string &err) {
@@ -623,16 +649,45 @@ inline bool promote_shell_to_pbt(const StrictShell &sh, const std::vector<BrepBs
     std::memcpy(c_surfs.data(), sh.surfs.data(), c_surfs.size() * sizeof(BrepVkcad3dPolySurf));
     std::memcpy(c_bsp.data(), bsp.data(), c_bsp.size() * sizeof(BrepVkcad3dBspNode));
 
-    bool all_single_loop = true;
+    auto face_needs_triangulation = [&](uint64_t f) -> bool {
+        const VkPolyFace &fc = sh.faces[f];
+        if (fc.n_loops != 1ULL) return true;
+        const VkPolyLoop &lp = sh.loops[fc.first_loop];
+        if (lp.n_hes <= 3ULL) return false;
+        const VkPolySurf &sf = sh.surfs[fc.surf_id];
+        int64_t pa = sf.p0, pb = sf.p1, pc = sf.p2;
+        if (sf.orient < 0LL) { pa = -pa; pb = -pb; pc = -pc; }
+        uint64_t proj = dominant_proj_for_normal(pa, pb, pc);
+        std::vector<std::pair<int64_t, int64_t>> uv;
+        uv.reserve((size_t)lp.n_hes);
+        uint64_t cur = lp.first_he;
+        for (uint64_t k = 0; k < lp.n_hes; k++, cur = sh.hes[cur].next) {
+            int64_t u = 0, vv = 0;
+            proj_uv_i64(sh.verts[sh.hes[cur].v0], proj, u, vv);
+            uv.push_back({u, vv});
+        }
+        const size_t m = uv.size();
+        for (size_t i = 0; i < m; i++) {
+            const auto &a = uv[i];
+            const auto &b = uv[(i + 1) % m];
+            const auto &c = uv[(i + 2) % m];
+            __int128 cr = (__int128)(b.first - a.first) * (c.second - b.second)
+                        - (__int128)(b.second - a.second) * (c.first - b.first);
+            if (cr < 0) return true; /* reflex vertex: triangulate before Sutherland-Hodgman! */
+        }
+        return false;
+    };
+
+    bool all_convex_single_loop = true;
     for (uint64_t f = 0; f < sh.hdr.n_faces; f++) {
-        if (sh.faces[f].n_loops != 1ULL) { all_single_loop = false; break; }
+        if (face_needs_triangulation(f)) { all_convex_single_loop = false; break; }
     }
 
     std::vector<BrepVkcad3dPolyFace> c_faces;
     std::vector<BrepVkcad3dPolyLoop> c_loops;
     std::vector<BrepVkcad3dPolyHe>   c_hes;
     std::vector<uint64_t>            orig_face_ids;
-    if (all_single_loop) {
+    if (all_convex_single_loop) {
         c_faces.resize((size_t)sh.hdr.n_faces);
         c_loops.resize((size_t)sh.hdr.n_loops);
         c_hes.resize((size_t)sh.hdr.n_hes);
@@ -642,7 +697,7 @@ inline bool promote_shell_to_pbt(const StrictShell &sh, const std::vector<BrepBs
     } else {
         for (uint64_t f = 0; f < sh.hdr.n_faces; f++) {
             const VkPolyFace &fc = sh.faces[f];
-            if (fc.n_loops == 1ULL) {
+            if (!face_needs_triangulation(f)) {
                 const VkPolyLoop &lp = sh.loops[fc.first_loop];
                 uint64_t nf = c_faces.size(), nl = c_loops.size(), fhe = c_hes.size();
                 uint64_t cur = lp.first_he;
@@ -731,7 +786,7 @@ inline bool promote_shell_to_pbt(const StrictShell &sh, const std::vector<BrepBs
     std::memcpy(pbt_nodes.data(), c_pnodes.data(), c_pnodes.size() * sizeof(BrepPbtBspNode));
     pbt_polys.resize((size_t)out.n_polys);
     if (out.n_polys > 0ULL) std::memcpy(pbt_polys.data(), c_ppolys.data(), (size_t)out.n_polys * sizeof(BrepPbtPoly));
-    if (!all_single_loop) {
+    if (!all_convex_single_loop) {
         for (size_t i = 0; i < pbt_polys.size() && i < orig_face_ids.size(); i++)
             pbt_polys[i].face_id = orig_face_ids[i];
     }
@@ -1032,6 +1087,12 @@ inline bool shell_aabb_contains_strict(const StrictShell &outer, const StrictShe
     return true;
 }
 
+} // namespace dune3d::vkstrict
+
+#include "vkernel_strict_pbt_nesting.hpp"
+
+namespace dune3d::vkstrict {
+
 inline BoolStatus boolean_op_status(const StrictShell &a_in, const StrictShell &b_in, uint64_t op, StrictShell &out, std::string &err) {
     if (!a_in.valid() || !b_in.valid()) { err = "invalid Boolean operand"; return BoolStatus::Error; }
     if (op == BREP_BSP3D_OP_UNION && shells_aabb_disjoint(a_in, b_in))
@@ -1041,395 +1102,7 @@ inline BoolStatus boolean_op_status(const StrictShell &a_in, const StrictShell &
         if (!harmonize_pair_w1(a_in, b_in, shA, shB, err)) return BoolStatus::Error;
         return boolean_op_single_grid(shA, shB, op, out, err);
     }
-    std::vector<StrictShell> compsA, compsB;
-    if (!split_shell_components(a_in, compsA, err) || !split_shell_components(b_in, compsB, err))
-        return BoolStatus::Error;
-
-    /* Classify positive outer shells vs negative interior cavity shells (`shell_signed_volume < 0`).
-     * [P1-4a] A valid interior cavity shell MUST be strictly contained (`v subset int(p)` via exact
-     * AABB containment AND verified empty `v \ p`!) inside a positive outer shell of the same solid;
-     * any unenclosed or protruding negative-volume shell is corrupted/inverted and fails closed! */
-    std::vector<StrictShell> posA, negA, posB, negB;
-    auto check_strict_inside = [&](const StrictShell &outer, const StrictShell &inner, bool &out_in) -> bool {
-        out_in = false;
-        if (!shell_aabb_contains_strict(outer, inner)) return true;
-        if (shell_signed_volume(outer) <= shell_signed_volume(inner) + 1e-9) return true;
-        StrictShell hI, hO, diff_io; std::string derr;
-        if (!harmonize_pair_w1(inner, outer, hI, hO, derr)) { err = derr; return false; }
-        BoolStatus st = boolean_op_single_grid(hI, hO, BREP_BSP3D_OP_DIFF, diff_io, derr);
-        if (st == BoolStatus::Error) { err = derr; return false; }
-        if (st == BoolStatus::Empty) out_in = true;
-        return true;
-    };
-    auto split_pos_neg = [&](std::vector<StrictShell> &comps, std::vector<StrictShell> &pos,
-                             std::vector<StrictShell> &neg) -> bool {
-        for (auto &c : comps) {
-            if (shell_signed_volume(c) < 0.0) {
-                StrictShell fl;
-                if (!flip_shell_orientation(c, fl, err)) return false;
-                neg.push_back(std::move(fl));
-            } else pos.push_back(std::move(c));
-        }
-        for (const auto &v : neg) {
-            bool enclosed = false;
-            for (const auto &p : pos) {
-                bool is_in = false;
-                if (!check_strict_inside(p, v, is_in)) return false;
-                if (is_in) { enclosed = true; break; }
-            }
-            if (!enclosed) return fail(err, "unenclosed or protruding negative-volume shell rejected fail-closed");
-        }
-        return true;
-    };
-    if (!split_pos_neg(compsA, posA, negA) || !split_pos_neg(compsB, posB, negB)) return BoolStatus::Error;
-
-    auto merge_list = [&](const std::vector<StrictShell> &lst, StrictShell &dst) -> bool {
-        if (lst.empty()) return false;
-        dst = lst[0];
-        for (size_t i = 1; i < lst.size(); i++) {
-            StrictShell nxt;
-            if (!merge_disjoint_shells(dst, lst[i], nxt, err)) return false;
-            dst = std::move(nxt);
-        }
-        return true;
-    };
-
-    if (!negA.empty() || !negB.empty()) {
-        /* [P1-4b / P1-5] Exact hierarchical cavity + island set-algebraic decomposition with
-         * strict BoolStatus error propagation (ZERO silent swallowing of non-empty errors!). */
-        if (posA.empty() || posB.empty()) { err = "Boolean operand has no positive outer shell"; return BoolStatus::Error; }
-        if (!negA.empty() && negB.empty()) {
-            /* Partition posA into top-level outer shells and nested island shells inside negA! */
-            std::vector<StrictShell> topA, islA;
-            for (auto &p : posA) {
-                bool in_void = false;
-                for (const auto &v : negA) {
-                    bool is_in = false;
-                    if (!check_strict_inside(v, p, is_in)) return BoolStatus::Error;
-                    if (is_in) { in_void = true; break; }
-                }
-                if (in_void) islA.push_back(std::move(p));
-                else         topA.push_back(std::move(p));
-            }
-            if (topA.empty()) { err = "cavity solid has no top-level outer shell"; return BoolStatus::Error; }
-            /* [P2-1] Fail closed on depth >= 3 nested cavity-in-island (v subset int(isl)). */
-            for (const auto &v : negA) {
-                for (const auto &isl : islA) {
-                    bool v_in_isl = false;
-                    if (!check_strict_inside(isl, v, v_in_isl)) return BoolStatus::Error;
-                    if (v_in_isl) {
-                        err = "depth >= 3 nested cavity-in-island unsupported";
-                        return BoolStatus::Error;
-                    }
-                }
-            }
-            StrictShell pA, pB;
-            if (!merge_list(topA, pA) || !merge_list(posB, pB)) { err = "failed merging positive shells"; return BoolStatus::Error; }
-
-            /* Positive-only union of single-shell solids into mutually disjoint positive components. */
-            auto union_positive_shells = [&](const std::vector<StrictShell> &in_s,
-                                             std::vector<StrictShell> &out_s) -> bool {
-                out_s.clear();
-                for (const auto &sc : in_s) {
-                    StrictShell cur = sc;
-                    std::vector<StrictShell> next_o;
-                    for (auto &ex : out_s) {
-                        if (shells_aabb_disjoint(ex, cur)) { next_o.push_back(std::move(ex)); continue; }
-                        StrictShell hA, hB, mg; std::string uerr;
-                        if (!harmonize_pair_w1(ex, cur, hA, hB, uerr)) { err = uerr; return false; }
-                        BoolStatus ust = boolean_op_single_grid(hA, hB, BREP_BSP3D_OP_UNION, mg, uerr);
-                        if (ust != BoolStatus::Ok) { err = uerr; return false; }
-                        if (mg.hdr.n_shells == 1ULL) cur = std::move(mg);
-                        else {
-                            std::vector<StrictShell> ps;
-                            if (!split_shell_components(mg, ps, err)) return false;
-                            for (const auto &pc : ps)
-                                if (shell_signed_volume(pc) < 0.0)
-                                    return fail(err, "void union produced nested cavity (unsupported)");
-                            next_o.push_back(std::move(ex));
-                        }
-                    }
-                    next_o.push_back(std::move(cur));
-                    out_s = std::move(next_o);
-                }
-                return true;
-            };
-
-            /* [R3 P0-1] Non-recursive evaluator for (topA \ negA) op pB: NEVER calls boolean_op_status
-             * on a cavity-bearing shell (all subtractions run via single-grid positive-only DIFF!). */
-            auto eval_shell_minus_voids = [&](StrictShell &res_main, bool &has_main) -> BoolStatus {
-                has_main = false;
-                if (op == BREP_BSP3D_OP_UNION && islA.empty() && posB.size() == 1ULL) {
-                    for (const auto &v : negA) {
-                        bool b_in_v = false;
-                        if (!check_strict_inside(v, pB, b_in_v)) return BoolStatus::Error;
-                        if (b_in_v) {
-                            if (!merge_disjoint_shells(a_in, b_in, res_main, err)) return BoolStatus::Error;
-                            has_main = true;
-                            return BoolStatus::Ok;
-                        }
-                    }
-                }
-                std::vector<StrictShell> P_list, V_raw, V_list;
-                if (op == BREP_BSP3D_OP_DIFF) {
-                    P_list = topA;
-                    V_raw = negA;
-                    for (const auto &bp : posB) V_raw.push_back(bp);
-                } else if (op == BREP_BSP3D_OP_INTER) {
-                    StrictShell ip;
-                    BoolStatus st = boolean_op_status(pA, pB, BREP_BSP3D_OP_INTER, ip, err);
-                    if (st != BoolStatus::Ok) return st;
-                    std::vector<StrictShell> comps;
-                    if (!split_shell_components(ip, comps, err)) return BoolStatus::Error;
-                    for (auto &pc : comps) {
-                        if (shell_signed_volume(pc) < 0.0) { err = "unexpected cavity in positive INTER"; return BoolStatus::Error; }
-                        P_list.push_back(std::move(pc));
-                    }
-                    V_raw = negA;
-                } else {
-                    StrictShell up;
-                    BoolStatus st = boolean_op_status(pA, pB, BREP_BSP3D_OP_UNION, up, err);
-                    if (st != BoolStatus::Ok) return st;
-                    std::vector<StrictShell> comps;
-                    if (!split_shell_components(up, comps, err)) return BoolStatus::Error;
-                    for (auto &pc : comps) {
-                        if (shell_signed_volume(pc) < 0.0) {
-                            StrictShell fl;
-                            if (!flip_shell_orientation(pc, fl, err)) return BoolStatus::Error;
-                            V_raw.push_back(std::move(fl));
-                        } else P_list.push_back(std::move(pc));
-                    }
-                    for (const auto &v : negA) {
-                        StrictShell v_rem; std::string verr;
-                        BoolStatus vst = boolean_op_status(v, pB, BREP_BSP3D_OP_DIFF, v_rem, verr);
-                        if (vst == BoolStatus::Error) { err = verr; return BoolStatus::Error; }
-                        if (vst == BoolStatus::Ok) {
-                            std::vector<StrictShell> vcs;
-                            if (!split_shell_components(v_rem, vcs, err)) return BoolStatus::Error;
-                            for (auto &vc : vcs) {
-                                if (shell_signed_volume(vc) < 0.0) {
-                                    err = "UNION placed new island inside multi-island cavity (unsupported)";
-                                    return BoolStatus::Error;
-                                }
-                                V_raw.push_back(std::move(vc));
-                            }
-                        }
-                    }
-                }
-                if (!union_positive_shells(V_raw, V_list)) return BoolStatus::Error;
-
-                std::vector<StrictShell> final_shells;
-                for (const auto &P_init : P_list) {
-                    std::vector<StrictShell> cur_pos = {P_init};
-                    std::vector<StrictShell> interior_voids, boundary_cuts;
-                    for (const auto &v : V_list) {
-                        if (shells_aabb_disjoint(P_init, v)) continue;
-                        bool v_in_p = false;
-                        if (!check_strict_inside(P_init, v, v_in_p)) return BoolStatus::Error;
-                        if (v_in_p) interior_voids.push_back(v);
-                        else        boundary_cuts.push_back(v);
-                    }
-                    for (const auto &bc : boundary_cuts) {
-                        std::vector<StrictShell> next_pos;
-                        for (const auto &cp : cur_pos) {
-                            if (shells_aabb_disjoint(cp, bc)) { next_pos.push_back(cp); continue; }
-                            StrictShell hA, hB, diff_res; std::string derr;
-                            if (!harmonize_pair_w1(cp, bc, hA, hB, derr)) { err = derr; return BoolStatus::Error; }
-                            BoolStatus dst = boolean_op_single_grid(hA, hB, BREP_BSP3D_OP_DIFF, diff_res, derr);
-                            if (dst == BoolStatus::Error) { err = derr; return BoolStatus::Error; }
-                            if (dst == BoolStatus::Ok) {
-                                std::vector<StrictShell> pieces;
-                                if (!split_shell_components(diff_res, pieces, err)) return BoolStatus::Error;
-                                for (auto &pc : pieces) {
-                                    if (shell_signed_volume(pc) < 0.0) {
-                                        StrictShell fl;
-                                        if (!flip_shell_orientation(pc, fl, err)) return BoolStatus::Error;
-                                        interior_voids.push_back(std::move(fl));
-                                    } else next_pos.push_back(std::move(pc));
-                                }
-                            }
-                        }
-                        cur_pos = std::move(next_pos);
-                        if (cur_pos.empty()) break;
-                    }
-                    std::vector<StrictShell> final_voids;
-                    for (const auto &iv : interior_voids) {
-                        std::vector<StrictShell> next_pos;
-                        for (const auto &cp : cur_pos) {
-                            if (shells_aabb_disjoint(cp, iv)) { next_pos.push_back(cp); continue; }
-                            bool iv_in_cp = false;
-                            if (!check_strict_inside(cp, iv, iv_in_cp)) return BoolStatus::Error;
-                            if (iv_in_cp) {
-                                StrictShell fl;
-                                if (!flip_shell_orientation(iv, fl, err)) return BoolStatus::Error;
-                                final_voids.push_back(std::move(fl));
-                                next_pos.push_back(cp);
-                            } else {
-                                StrictShell hA, hB, diff_res; std::string derr;
-                                if (!harmonize_pair_w1(cp, iv, hA, hB, derr)) { err = derr; return BoolStatus::Error; }
-                                BoolStatus dst = boolean_op_single_grid(hA, hB, BREP_BSP3D_OP_DIFF, diff_res, derr);
-                                if (dst == BoolStatus::Error) { err = derr; return BoolStatus::Error; }
-                                if (dst == BoolStatus::Ok) {
-                                    std::vector<StrictShell> pieces;
-                                    if (!split_shell_components(diff_res, pieces, err)) return BoolStatus::Error;
-                                    for (auto &pc : pieces) {
-                                        if (shell_signed_volume(pc) < 0.0) final_voids.push_back(std::move(pc));
-                                        else next_pos.push_back(std::move(pc));
-                                    }
-                                }
-                            }
-                        }
-                        cur_pos = std::move(next_pos);
-                        if (cur_pos.empty()) break;
-                    }
-                    for (auto &cp : cur_pos) final_shells.push_back(std::move(cp));
-                    for (auto &fv : final_voids) final_shells.push_back(std::move(fv));
-                }
-                if (final_shells.empty()) { err = "Boolean produced empty solid"; return BoolStatus::Empty; }
-                if (!merge_list(final_shells, res_main)) return BoolStatus::Error;
-                has_main = true;
-                return BoolStatus::Ok;
-            };
-
-            StrictShell main_res; bool has_main = false;
-            BoolStatus mst = eval_shell_minus_voids(main_res, has_main);
-            if (mst == BoolStatus::Error) return BoolStatus::Error;
-
-            if (islA.empty()) {
-                if (!has_main) { err = "Boolean produced empty solid"; return BoolStatus::Empty; }
-                out = std::move(main_res);
-                return BoolStatus::Ok;
-            }
-            /* Preserve islands inside cavities cleanly: A = (topA \ negA) ⊔ islA! */
-            if (op == BREP_BSP3D_OP_UNION) {
-                /* Fail closed if pB overlaps an existing cavity island (complex nested merge). */
-                for (const auto &isl : islA) {
-                    if (!shells_aabb_disjoint(isl, pB)) {
-                        err = "UNION overlapping an interior cavity island unsupported";
-                        return BoolStatus::Error;
-                    }
-                }
-                StrictShell acc = std::move(main_res);
-                for (const auto &isl : islA) {
-                    StrictShell nxt;
-                    if (!merge_disjoint_shells(acc, isl, nxt, err)) return BoolStatus::Error;
-                    acc = std::move(nxt);
-                }
-                out = std::move(acc);
-                return BoolStatus::Ok;
-            }
-            /* DIFF / INTER: evaluate each island independently and merge disjoint results! */
-            std::vector<StrictShell> parts;
-            if (has_main) parts.push_back(std::move(main_res));
-            for (const auto &isl : islA) {
-                StrictShell ires; std::string ierr;
-                BoolStatus ist = boolean_op_status(isl, pB, op, ires, ierr);
-                if (ist == BoolStatus::Error) { err = ierr; return BoolStatus::Error; }
-                if (ist == BoolStatus::Ok) parts.push_back(std::move(ires));
-            }
-            if (parts.empty()) { err = "Boolean produced empty solid"; return BoolStatus::Empty; }
-            StrictShell acc = std::move(parts[0]);
-            for (size_t i = 1; i < parts.size(); i++) {
-                StrictShell nxt;
-                if (!merge_disjoint_shells(acc, parts[i], nxt, err)) return BoolStatus::Error;
-                acc = std::move(nxt);
-            }
-            out = std::move(acc);
-            return BoolStatus::Ok;
-        }
-        if (negA.empty() && !negB.empty()) {
-            if (op == BREP_BSP3D_OP_UNION || op == BREP_BSP3D_OP_INTER)
-                return boolean_op_status(b_in, a_in, op, out, err);
-            /* Reject nested islands inside B on A \ B cleanly (fail-closed) or partition topB/islB. */
-            for (const auto &p : posB) {
-                for (const auto &v : negB) {
-                    bool is_in = false;
-                    if (!check_strict_inside(v, p, is_in)) return BoolStatus::Error;
-                    if (is_in) { err = "DIFF with cavity-island tool unsupported"; return BoolStatus::Error; }
-                }
-            }
-            /* A \ (P_B \ V_B) = (A \ P_B) ∪ (A ∩ V_B) with strict BoolStatus error propagation! */
-            StrictShell pA, pB;
-            if (!merge_list(posA, pA) || !merge_list(posB, pB)) { err = "failed merging positive shells"; return BoolStatus::Error; }
-            std::vector<StrictShell> parts;
-            StrictShell d_ap; std::string derr;
-            BoolStatus dst = boolean_op_status(pA, pB, BREP_BSP3D_OP_DIFF, d_ap, derr);
-            if (dst == BoolStatus::Error) { err = derr; return BoolStatus::Error; }
-            if (dst == BoolStatus::Ok) parts.push_back(std::move(d_ap));
-            for (const auto &v : negB) {
-                StrictShell i_av; std::string ierr;
-                BoolStatus ist = boolean_op_status(pA, v, BREP_BSP3D_OP_INTER, i_av, ierr);
-                if (ist == BoolStatus::Error) { err = ierr; return BoolStatus::Error; }
-                if (ist == BoolStatus::Ok) parts.push_back(std::move(i_av));
-            }
-            if (parts.empty()) { err = "Boolean produced empty solid"; return BoolStatus::Empty; }
-            /* Since every v in negB is strictly inside P_B, (A \ P_B) and (A ∩ v) are strictly disjoint! */
-            if (!merge_list(parts, out)) return BoolStatus::Error;
-            return BoolStatus::Ok;
-        }
-        err = "Boolean between two multi-cavity shells unsupported";
-        return BoolStatus::Error;
-    }
-
-    std::vector<StrictShell> result;
-    if (op == BREP_BSP3D_OP_UNION) {
-        result = std::move(posA);
-        for (auto &bc : posB) {
-            StrictShell cur = std::move(bc);
-            std::vector<StrictShell> next_r;
-            for (auto &ac : result) {
-                if (shells_aabb_disjoint(ac, cur)) { next_r.push_back(std::move(ac)); continue; }
-                StrictShell hA, hB, merged;
-                if (!harmonize_pair_w1(ac, cur, hA, hB, err)) return BoolStatus::Error;
-                if (boolean_op_single_grid(hA, hB, BREP_BSP3D_OP_UNION, merged, err) != BoolStatus::Ok) return BoolStatus::Error;
-                if (merged.hdr.n_shells == 1ULL) cur = std::move(merged);
-                else {
-                    std::vector<StrictShell> ps;
-                    if (!split_shell_components(merged, ps, err)) return BoolStatus::Error;
-                    for (const auto &pc : ps)
-                        if (shell_signed_volume(pc) < 0.0) {
-                            err = "multi-shell UNION produced nested cavity (unsupported)";
-                            return BoolStatus::Error;
-                        }
-                    next_r.push_back(std::move(ac));
-                }
-            }
-            next_r.push_back(std::move(cur));
-            result = std::move(next_r);
-        }
-    } else if (op == BREP_BSP3D_OP_DIFF) {
-        result = std::move(posA);
-        for (const auto &bc : posB) {
-            std::vector<StrictShell> next_r;
-            for (auto &ac : result) {
-                if (shells_aabb_disjoint(ac, bc)) { next_r.push_back(std::move(ac)); continue; }
-                StrictShell hA, hB, nxt; std::string derr;
-                if (!harmonize_pair_w1(ac, bc, hA, hB, err)) return BoolStatus::Error;
-                BoolStatus st = boolean_op_single_grid(hA, hB, BREP_BSP3D_OP_DIFF, nxt, derr);
-                if (st == BoolStatus::Error) { err = derr; return BoolStatus::Error; }
-                if (st == BoolStatus::Ok && !split_shell_components(nxt, next_r, err)) return BoolStatus::Error;
-            }
-            result = std::move(next_r);
-        }
-    } else {
-        for (const auto &ac : posA)
-            for (const auto &bc : posB) {
-                if (shells_aabb_disjoint(ac, bc)) continue;
-                StrictShell hA, hB, nxt; std::string derr;
-                if (!harmonize_pair_w1(ac, bc, hA, hB, err)) return BoolStatus::Error;
-                BoolStatus st = boolean_op_single_grid(hA, hB, BREP_BSP3D_OP_INTER, nxt, derr);
-                if (st == BoolStatus::Error) { err = derr; return BoolStatus::Error; }
-                if (st == BoolStatus::Ok && !split_shell_components(nxt, result, err)) return BoolStatus::Error;
-            }
-    }
-    if (result.empty()) { err = "Boolean produced empty solid"; return BoolStatus::Empty; }
-    out = std::move(result[0]);
-    for (size_t i = 1; i < result.size(); i++) {
-        StrictShell nxt;
-        if (!merge_disjoint_shells(out, result[i], nxt, err)) return BoolStatus::Error;
-        out = std::move(nxt);
-    }
-    return BoolStatus::Ok;
+    return boolean_op_nested_p1b(a_in, b_in, op, out, err);
 }
 
 inline bool boolean_op(const StrictShell &a_in, const StrictShell &b_in, uint64_t op, StrictShell &out, std::string &err) {

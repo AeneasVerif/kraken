@@ -297,12 +297,20 @@ gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -DBREP_EXPECT_WE
   -o "$BUILD_DIR/verified_vkernel_cad3d_weaklink_test"
 "$BUILD_DIR/verified_vkernel_cad3d_weaklink_test"
 
-echo "=== 2u. Building unified libvbrep.a (18 B-Rep .o / 255 syms) & running 600-seed verified CSG fuzzer (-O3, ASan, TSan) ==="
+echo "=== 2u. Building unified libvbrep.a (20 B-Rep .o / 275 syms) & running 600-seed verified CSG fuzzer (-O3, ASan, TSan) ==="
+VKAX_S="$BUILD_DIR/verified_brep_vkernel_analytic_xform_x64.S"
+VKAX_O="$BUILD_DIR/verified_brep_vkernel_analytic_xform_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitVKernelAnalyticXformAsm.lean --out "$VKAX_S" --stats)
+gcc -c "$VKAX_S" -o "$VKAX_O"
+VKCB_S="$BUILD_DIR/verified_brep_vkernel_curved_bool_x64.S"
+VKCB_O="$BUILD_DIR/verified_brep_vkernel_curved_bool_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitVKernelCurvedBoolAsm.lean --out "$VKCB_S" --stats)
+gcc -c "$VKCB_S" -o "$VKCB_O"
 V5D_OBJS="$BUILD_DIR/v5d_x64_objs"
 mkdir -p "$V5D_OBJS" "$BUILD_DIR/v5d_fuzz_step"
 for f in "$PPROD_O" "$XFORM_O" "$MINKP_O" "$PBT_O" "$VKPOLY_O" "$VKALG_O" \
-         "$QCSG_O" "$ATOTAL_O" "$VKAB_O" "$VKCAD3D_O" "$VKHLR_O" "$VKF_O" \
-         "$STEP_EXP_O" "$STEPV3_O" "$STEP_VER_O" "$BSP3D_O" "$DCEL_O"; do
+         "$QCSG_O" "$ATOTAL_O" "$VKAB_O" "$VKAX_O" "$VKCB_O" "$VKCAD3D_O" \
+         "$VKHLR_O" "$VKF_O" "$STEP_EXP_O" "$STEPV3_O" "$STEP_VER_O" "$BSP3D_O" "$DCEL_O"; do
   ln -sf "$f" "$V5D_OBJS/$(basename "$f")"
 done
 ln -sf "$VKSSI_O" "$V5D_OBJS/verified_brep_vkernel_curved_ssi_x64.o"

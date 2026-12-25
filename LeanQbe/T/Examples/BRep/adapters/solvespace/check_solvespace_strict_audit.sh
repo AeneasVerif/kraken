@@ -79,9 +79,9 @@ fi
 
 if [ -z "$MIN_VERIFIED" ]; then
   if [ "$REQUIRE_SLVS2" -eq 1 ]; then
-    MIN_VERIFIED=261
+    MIN_VERIFIED=281
   else
-    MIN_VERIFIED=255
+    MIN_VERIFIED=275
   fi
 fi
 
@@ -126,7 +126,7 @@ DEF_TEXT_SYMS="$(printf '%s\n' "$NM_ALL" | awk '
   }
 ')"
 
-ALLOWED_IMG_BASE_RE='^brep_(profile_prod|xform_prod|minkowski_prod|bsp3d|poly_bool_total|dcel2d_cert|quadric_csg_prod|analytic_total|vkernel_poly|vkernel_alg|vkernel_curved_ssi|vkernel_analytic_bool|vkernel_cad3d|vkernel_hlr|vkernel_fillet|step_export|step_export_v3|step_verify)_img_base$'
+ALLOWED_IMG_BASE_RE='^brep_(profile_prod|xform_prod|minkowski_prod|bsp3d|poly_bool_total|dcel2d_cert|quadric_csg_prod|analytic_total|vkernel_poly|vkernel_alg|vkernel_curved_ssi|vkernel_analytic_bool|vkernel_analytic_xform|vkernel_curved_bool|vkernel_cad3d|vkernel_hlr|vkernel_fillet|step_export|step_export_v3|step_verify)_img_base$'
 FORBIDDEN_BREP_RE='^(brep_|c11_)|SolidModelVerified|brep_freeform_|brep_hlr_|brep_minkowski_|brep_exact_core|^leanqbe_brep_(bezier|helix|lathe)_|^brep_(bezier_cert|pure_gpr_full|exact_rat)_img_base$|CagMakeBox|CagBooleanExecAndCertify|CagExportToSShell|CagImportFromSShell|CagMakeExtrudeFromLoopSet|CagMakeInvoluteGear|CagMakeR06|CagMakeR07|CagMakeR08|RatPoly::'
 FORBIDDEN_SRF_BOOL_RE='SShell::MakeFrom(Boolean|UnionOf|DifferenceOf|IntersectionOf|AssemblyOf|ExtrusionOf|RevolutionOf|HelicalRevolutionOf|TransformationOf)|SShell::(MergeCoincidentSurfaces|ClassifyRegion|ClassifyEdge|AllPointsIntersecting|MakeIntersectionCurvesAgainst|CopyCurvesSplitAgainst|CopySurfacesTrimAgainst)|SSurface::(IntersectAgainst|MarchIntersection|AddExactIntersectionCurve|FromExtrusionOf|FromRevolutionOf|MakeCopyTrimAgainst|TriangulateInto)|SBspUv::'
 FORBIDDEN_STATIC_OCCT_RE='(^|[^A-Za-z0-9_])(TopoDS_|BRepAlgo|BRepPrim|BRepBuilderAPI|BRepOffsetAPI|BRepFilletAPI|BRepTools|STEPControl_|STEPCAFControl_|Standard_Transient|gp_Pnt|gp_Vec|HLRBRep_)'
@@ -166,6 +166,8 @@ REQUIRED_FAMILIES=(
   "leanqbe_brep_qcsg_"
   "leanqbe_brep_atotal_"
   "leanqbe_brep_vkab_"
+  "leanqbe_brep_vkax_"
+  "leanqbe_brep_vkcb_"
   "leanqbe_brep_vkcad3d_"
   "leanqbe_brep_vkhlr_"
   "leanqbe_brep_vkfillet_"

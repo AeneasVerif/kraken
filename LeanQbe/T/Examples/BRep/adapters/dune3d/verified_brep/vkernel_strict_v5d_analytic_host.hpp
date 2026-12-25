@@ -18,9 +18,12 @@
 
 #include <array>
 #include <limits>
+#include <memory>
 #include <utility>
 
 namespace dune3d::vkstrict {
+
+struct GcCsgNode;
 
 constexpr double kPiV5d = 3.14159265358979323846;
 
@@ -210,10 +213,12 @@ struct StrictAnalyticSolid {
 
     AnalyticPrimKind prim_kind = AnalyticPrimKind::NONE;
     double           exact_volume = 0.0;
+    double           exact_area = 0.0;
     double           bbox_min[3] = {0, 0, 0}, bbox_max[3] = {0, 0, 0};
     double           orig[3] = {0, 0, 0}, u[3] = {1, 0, 0}, v[3] = {0, 1, 0}, w[3] = {0, 0, 1};
     double           r1 = 0.0, r2 = 0.0, z0 = 0.0, z1 = 0.0;
     std::vector<AnalyticLoop2D> extrude_loops;
+    std::shared_ptr<GcCsgNode>  gc_csg;
 
     bool valid() const {
         return !verts.empty() && !surfs.empty() && !edges.empty() && !hes.empty()
@@ -1657,4 +1662,6 @@ inline bool produce_analytic_revolve(const AnalyticLoop2D &in_loop,
 
 } // namespace dune3d::vkstrict
 
+#include "vkernel_strict_v5d_gc_geom.hpp"
+#include "vkernel_strict_v5d_xform_host.hpp"
 #include "vkernel_strict_v5d_bool_host.hpp"

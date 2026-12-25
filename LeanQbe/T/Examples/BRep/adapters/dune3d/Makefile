@@ -39,6 +39,8 @@ STRICT_VERIFIED_OBJS := \
 	$(STRICT_OBJ_DIR)/verified_brep_quadric_csg_prod_x64.o \
 	$(STRICT_OBJ_DIR)/verified_brep_analytic_total_x64.o \
 	$(STRICT_OBJ_DIR)/verified_brep_vkernel_analytic_bool_x64.o \
+	$(STRICT_OBJ_DIR)/verified_brep_vkernel_analytic_xform_x64.o \
+	$(STRICT_OBJ_DIR)/verified_brep_vkernel_curved_bool_x64.o \
 	$(STRICT_OBJ_DIR)/verified_brep_vkernel_cad3d_x64.o \
 	$(STRICT_OBJ_DIR)/verified_brep_vkernel_hlr_x64.o \
 	$(STRICT_OBJ_DIR)/verified_brep_vkernel_fillet_x64.o \
@@ -48,17 +50,25 @@ STRICT_VERIFIED_OBJS := \
 
 STRICT_HEADERS := \
 	verified_brep/vkernel_strict_host.hpp \
+	verified_brep/vkernel_strict_pbt_nesting.hpp \
 	verified_brep/vkernel_strict_v5c_host.hpp \
 	verified_brep/vkernel_strict_v5d_geom_checks.hpp \
 	verified_brep/vkernel_strict_v5d_analytic_host.hpp \
+	verified_brep/vkernel_strict_v5d_gc_geom.hpp \
+	verified_brep/vkernel_strict_v5d_gc_ssi.hpp \
+	verified_brep/vkernel_strict_v5d_gc_arrange.hpp \
+	verified_brep/vkernel_strict_v5d_xform_host.hpp \
 	verified_brep/vkernel_strict_v5d_bool_host.hpp \
 	verified_brep/vkernel_strict_v5d_curved_ops.hpp \
+	verified_brep/vkernel_strict_v5d_general_curved.hpp \
 	$(RUNTIME_DIR)/brep_vkernel_poly_proto.h \
 	$(RUNTIME_DIR)/brep_vkernel_alg_proto.h \
 	$(RUNTIME_DIR)/brep_vkernel_curved_ssi_proto.h \
 	$(RUNTIME_DIR)/brep_quadric_csg_prod_proto.h \
 	$(RUNTIME_DIR)/brep_analytic_total_proto.h \
 	$(RUNTIME_DIR)/brep_vkernel_analytic_bool_proto.h \
+	$(RUNTIME_DIR)/brep_vkernel_analytic_xform_proto.h \
+	$(RUNTIME_DIR)/brep_vkernel_curved_bool_proto.h \
 	$(RUNTIME_DIR)/brep_vkernel_cad3d_proto.h \
 	$(RUNTIME_DIR)/brep_step_export_v3_proto.h \
 	$(RUNTIME_DIR)/brep_vkernel_hlr_proto.h \
