@@ -1016,6 +1016,10 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsHeader
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage1
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage12
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage12Witness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage13SemProps
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage13SemTc
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage13SemTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage13SemZone
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage1Loop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage1Walk
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage3Base
