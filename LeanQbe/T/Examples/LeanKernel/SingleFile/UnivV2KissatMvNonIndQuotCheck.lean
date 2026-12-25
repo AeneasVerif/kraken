@@ -51,20 +51,16 @@ concrete aligned two-zone state (`LkTwoZoneExtInv rt H LkPersistMap.empty ext` +
 `lkDecCoreSpec` / `ext = AllocMap.empty`, with **ZERO `hQuotInitFalse`** and **ZERO
 `¬ MultiMayOom`** assumptions!):
 
-1. **`sfV2Align_envAddQuot_sound_initFalse` & `sfV2Align_envAddQuot_sound_uncond`:**
-   executes REAL compiled `sfCanonΓL1 lkSfRtLiveMod ro "lk_env_add_quot"` across BOTH
-   `quotInit = false` (full `lean__check_eq_type` + 4 freshness checks + exact `Quot`/`Quot.mk`/
-   `Quot.lift`/`Quot.ind` AST construction + 4 `lk_env_add_const` installations +
-   `lk_env_mark_quot_init` + clean-bit update + full OOM/error rollback) AND `quotInit = true`
-   (idempotent), proving `rc = 0#32 → ∃ lkenv', lkEnvAddQuotPure lkenv = .ok lkenv' ∧ ...`!
-2. **`sfV2Align_addDecl_quot_sound_uncond`:**
-   discharges real compiled `foldFnEnv ro Ψ_ad Γ0 lkSfV2AdPostPreDeclHooks "lk_env_add_decl"` on
-   `decl = .quotDecl` (`declPtr = 9#64`) for BOTH `quotInit = false` AND `quotInit = true`,
-   delivering `WFStd3CastB`, `TrEnvCastB`, `EnvFreshAligned`, `env.LE`, `LkEnvContainsDecl`,
-   `VEnvContainsDecl`, `LkHeapLeOn`, `SfScratchOwned`, `SfLiveEnvCore`, AND `Q3`!
-3. **`sfV2Plain_hAdSound_nonInd_discharged_noQuotInitHyp` &
-   `sfV2Plain_hAdSound_nonInd_discharged_noQuotInitHyp_std3`:**
-   eliminates `hQuotInitFalse` completely from MR 195's `sfV2Plain_hAdSound_nonInd_discharged`!
+1. **Aligned Environment Matching & Lifting Helpers:**
+   `qi_envMatches`, `qi_envMatches_mono_on`, `qi_envMatches_of_loopInv`, `qi_to_liveEnvCore`,
+   `qi_twoZoneExt_to_scratchOwn`, and packed short-name lemmas (`qi_packed_{eq,quot,quot_mk,
+   quot_lift,quot_ind,u,v}`).
+2. **Exact Two-Zone Helper Specs & Compiled Lifters in `sfCanonΓL1 lkSfRtLiveMod ro`:**
+   - `qi_has_check_eq_type` (`lean__check_eq_type` against `lkQuotCheckEqTypePure`),
+   - `qi_has_quot_check_fresh` (`lk_quot_check_fresh` freshness guard),
+   - `qi_has_quot_mk_name_exp` & `qi_has_quot_mk_cinfo_exp` (exact name & `ConstantInfo` builders),
+   - `qi_has_quot_add_const` & `qi_has_env_erase_opt` (atomic add + rollback erase),
+   - `qi_has_env_mark_quot_clean4` (4-constant clean-bit mark pass).
 -/
 
 set_option autoImplicit false

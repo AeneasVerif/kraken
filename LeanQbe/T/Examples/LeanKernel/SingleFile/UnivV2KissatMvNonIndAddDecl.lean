@@ -16,29 +16,19 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# V2 Live-Hook (`hooks = blk + 400#64 ≠ 0#64`) Mode-V Kissat Aligned Non-Inductive `hAdSound`
-(`SingleFile/UnivV2KissatMvNonIndSound`)
+# V2 Live-Hook (`hooks = blk + 400#64 ≠ 0#64`) Mode-V Kissat `sfEnvAddDecl0Spec` (`ax`/`defn`/`thm`)
+(`SingleFile/UnivV2KissatMvNonIndAddDecl`)
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
 `set_option autoImplicit false`, `XPost := False`, `<= std3`, `100%` direct `#assert_std3`,
 `0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, **ZERO new public/open `structure`/`inductive`/
 `class`/`abbrev .*Hyp`**):
 
-Fuses MR 194 (`UnivV2KissatSoundCbLive`), MR 195 (`UnivV2QuotAndNonIndSoundDeclContains`), our
-unconditional `quotInit = false` `.quotDecl` soundness (`UnivV2KissatMvNonIndQuotInit`), and our
-live Mode-V Kissat two-zone lifting (`UnivV2KissatMvNonIndZone`) to prove:
-1. **`sfV2KissatMv_align_to_envAddDecl0Spec_axDefnThm`**: constructively discharges
-   `sfEnvAddDecl0Spec` for `axDecl`, `defnDecl`, and `thmDecl` directly from `v2AdMvKissatRunMem`
-   + `v2AdMvKissat_4adapters_Γ1b_uncond` + `TcSoundOpsBCast` +
-   `sfV2KissatMv_zoneEnvCore_to_storeConst0Spec` with **REAL LIVE `hooks = blk + 400#64 ≠ 0#64`**!
-2. **`sfV2KissatMv_hAdSound_nonInd_discharged`**: discharges ALL `4` non-inductive declaration
-   kinds (`axDecl`, `defnDecl`, `thmDecl`, AND `quotDecl` for BOTH `quotInit = false` AND
-   `quotInit = true`!) with **REAL LIVE `hooks = blk + 400#64 ≠ 0#64`**, **ZERO `hCb`**,
-   **ZERO `hJitExec`**, **ZERO `hQuotInitFalse`**, **ZERO global pin assumptions**, full
-   **declaration containment** (`LkEnvContainsDecl ∧ VEnvContainsDecl`), AND live 12-pin
-   `mv_kissat_cic` `lk_tc_accel_dispatch` soundness!
-3. **`sfV2KissatMv_hAdSound_nonInd_discharged_std3`**: clean projection matching
-   `sfV2Leaf_addDecl_nonInd_sound`!
+Uses our live Mode-V Kissat two-zone lifting (`UnivV2KissatMvNonIndZone`) to prove:
+- **`sfV2KissatMv_align_to_envAddDecl0Spec_axDefnThm`**: constructively discharges
+  `sfEnvAddDecl0Spec` for `axDecl`, `defnDecl`, and `thmDecl` directly from `v2AdMvKissatRunMem`
+  + `v2AdMvKissat_4adapters_Γ1b_uncond` + `TcSoundOpsBCast` +
+  `sfV2KissatMv_zoneEnvCore_to_storeConst0Spec` with **REAL LIVE `hooks = blk + 400#64 ≠ 0#64`**!
 -/
 
 set_option autoImplicit false

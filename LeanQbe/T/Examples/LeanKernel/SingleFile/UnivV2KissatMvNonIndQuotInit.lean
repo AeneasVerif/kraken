@@ -39,19 +39,15 @@ concrete aligned two-zone state (`LkTwoZoneExtInv rt H LkPersistMap.empty ext` +
 `lkDecCoreSpec` / `ext = AllocMap.empty`, with **ZERO `hQuotInitFalse`** and **ZERO
 `¬ MultiMayOom`** assumptions!):
 
-1. **`sfV2Align_envAddQuot_sound_initFalse` & `sfV2Align_envAddQuot_sound_uncond`:**
-   executes REAL compiled `sfCanonΓL1 lkSfRtLiveMod ro "lk_env_add_quot"` across BOTH
-   `quotInit = false` (full `lean__check_eq_type` + 4 freshness checks + exact `Quot`/`Quot.mk`/
-   `Quot.lift`/`Quot.ind` AST construction + 4 `lk_env_add_const` installations +
-   `lk_env_mark_quot_init` + clean-bit update + full OOM/error rollback) AND `quotInit = true`
-   (idempotent), proving `rc = 0#32 → ∃ lkenv', lkEnvAddQuotPure lkenv = .ok lkenv' ∧ ...`!
-2. **`sfV2Align_addDecl_quot_sound_uncond`:**
+Builds on `UnivV2KissatMvNonIndQuotInitCore` (`sfV2Align_envAddQuot_sound_initFalse` and
+`sfV2Align_envAddQuot_sound_uncond`, re-exported via `public import`) to discharge:
+
+1. **`sfV2Align_addDecl_quot_sound_uncond`:**
    discharges real compiled `foldFnEnv ro Ψ_ad Γ0 lkSfV2AdPostPreDeclHooks "lk_env_add_decl"` on
    `decl = .quotDecl` (`declPtr = 9#64`) for BOTH `quotInit = false` AND `quotInit = true`,
    delivering `WFStd3CastB`, `TrEnvCastB`, `EnvFreshAligned`, `env.LE`, `LkEnvContainsDecl`,
    `VEnvContainsDecl`, `LkHeapLeOn`, `SfScratchOwned`, `SfLiveEnvCore`, AND `Q3`!
-3. **`sfV2Plain_hAdSound_nonInd_discharged_noQuotInitHyp` &
-   `sfV2Plain_hAdSound_nonInd_discharged_noQuotInitHyp_std3`:**
+2. **`sfV2Plain_hAdSound_nonInd_discharged_noQuotInitHyp`:**
    eliminates `hQuotInitFalse` completely from MR 195's `sfV2Plain_hAdSound_nonInd_discharged`!
 -/
 

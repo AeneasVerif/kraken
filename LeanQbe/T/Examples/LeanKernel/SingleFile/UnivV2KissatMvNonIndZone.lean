@@ -24,7 +24,7 @@ meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # V2 Concrete Live-Hook (`hooks = blk + 400#64 ≠ 0#64`) Mode-V Kissat Zone,
-`SfV2KissatLiveTcStateAt`, & `sfEnvAddDecl0Spec` (`ax`/`defn`/`thm`)
+`SfV2KissatLiveTcStateAt`, & `sfEnvStoreConst0Spec`
 (`SingleFile/UnivV2KissatMvNonIndZone`)
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
@@ -44,10 +44,6 @@ with **REAL LIVE `hooks = blk + 400#64 ≠ 0#64`**, NO `hooks = 0#64` shortcut!)
 3. **`sfV2KissatMv_zoneEnvCore_to_storeConst0Spec`**: discharges `sfEnvStoreConst0Spec`
    (`sfEnvAddConst0Spec` + `sfEnvUpdateCleanSingleGenSpec`, both rehash and non-rehash) directly
    from `sfOpsDenEnvFramedZone` (ARBITRARY `hooks`!).
-4. **`sfV2KissatMv_align_to_envAddDecl0Spec_axDefnThm`**: discharges `sfEnvAddDecl0Spec` for
-   `axDecl`, `defnDecl`, and `thmDecl` directly from `v2AdMvKissatRunMem` +
-   `v2AdMvKissat_4adapters_Γ1b_uncond` (REAL LIVE `hooks = blk + 400#64 ≠ 0#64`, ZERO `hJitExec`,
-   ZERO `hCbMiss`, ZERO `hNb5Safe`, ZERO `hΓ1b`!).
 -/
 
 set_option autoImplicit false

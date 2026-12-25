@@ -35,8 +35,8 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# V2 Unconditional `quotInit = false` `.quotDecl` Soundness on Aligned Two-Zone State
-(`SingleFile/UnivV2KissatMvNonIndQuotInit`)
+# V2 Unconditional `quotInit = false` `.quotDecl` Soundness Core on Aligned Two-Zone State
+(`SingleFile/UnivV2KissatMvNonIndQuotInitCore`)
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
 `set_option autoImplicit false`, `XPost := False`, `<= std3`, `100%` direct `#assert_std3`,
@@ -56,14 +56,6 @@ concrete aligned two-zone state (`LkTwoZoneExtInv rt H LkPersistMap.empty ext` +
    `Quot.lift`/`Quot.ind` AST construction + 4 `lk_env_add_const` installations +
    `lk_env_mark_quot_init` + clean-bit update + full OOM/error rollback) AND `quotInit = true`
    (idempotent), proving `rc = 0#32 → ∃ lkenv', lkEnvAddQuotPure lkenv = .ok lkenv' ∧ ...`!
-2. **`sfV2Align_addDecl_quot_sound_uncond`:**
-   discharges real compiled `foldFnEnv ro Ψ_ad Γ0 lkSfV2AdPostPreDeclHooks "lk_env_add_decl"` on
-   `decl = .quotDecl` (`declPtr = 9#64`) for BOTH `quotInit = false` AND `quotInit = true`,
-   delivering `WFStd3CastB`, `TrEnvCastB`, `EnvFreshAligned`, `env.LE`, `LkEnvContainsDecl`,
-   `VEnvContainsDecl`, `LkHeapLeOn`, `SfScratchOwned`, `SfLiveEnvCore`, AND `Q3`!
-3. **`sfV2Plain_hAdSound_nonInd_discharged_noQuotInitHyp` &
-   `sfV2Plain_hAdSound_nonInd_discharged_noQuotInitHyp_std3`:**
-   eliminates `hQuotInitFalse` completely from MR 195's `sfV2Plain_hAdSound_nonInd_discharged`!
 -/
 
 set_option autoImplicit false

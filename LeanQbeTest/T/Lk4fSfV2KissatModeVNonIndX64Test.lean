@@ -50,14 +50,14 @@ global pin assumptions, REAL LIVE `hooks = blk + 400#64 ≠ 0#64`**):
    `lkSfV2X64CanonDeps` + `lkSfV2TcX64BudgetApi`!
 3. **`lkSfV2KissatModeVNonIndX64_zero_hyp_witness`** (`isForall = false` raw & `Meta.whnf`):
    compile-time `#eval`-verified `0`-hypothesis constructive witness genuinely exercising BOTH
-   the `quotInit = false` first-time `.quotDecl` initialization construction (`kmvLkEnvEqOnly`
+   the `quotInit = false` first-time `.quotDecl` initialization construction (`kmvLkEnvEqInitFalse`
    with `quotInit = false` + `Eq`/`Eq.refl` → `lkEnvAddQuotPure = .ok lkenv'` with
    `lkenv'.quotInit = true` ∧ `LkEnvContainsDecl lkenv' .quotDecl` ∧ `VEnvContainsDecl` on
    `VEnv.addQuot`) AND the live Mode-V Kissat non-inductive soundness layer on real compiled
    `lkSfV2KissatX64Img` (`8 MiB` `FnSpecGen`, `.data.rel.ro`/`SfNativeBinTableExactMem`, live
-   `lkSfV2AccelCodeSpec` + ALL `4/4` `lk_sf_v2_ad_*`, simultaneous UNSAT+SAT `bvSolveVerifiedBin`
-   soundness, `WFStd3CastB` + `12`-pin `mv_kissat_cic`, `Amd64.Native.byteSemRoRel8M` `Spec` +
-   non-vacuity + `Returns`, and compiled `lk_env_add_quot` + `lk_sf_v2_check_decl_hooks`)!
+   `lkSfV2AccelCodeSpec` + ALL `4/4` `lk_sf_v2_ad_*`, compiled `lk_env_add_quot` +
+   `lk_sf_v2_check_decl_hooks`, simultaneous UNSAT+SAT `bvSolveVerifiedBin` soundness,
+   `WFStd3CastB`, and dynamic `12`-pin `mv_kissat_cic` pass/miss + `evalNativeBinRc = 20`)!
 -/
 
 set_option autoImplicit false
@@ -1060,7 +1060,7 @@ jointly inhabits ALL `5` pillars on the REAL compiled `1,345`-fn `670 KB` `8 MiB
 binary `lkSfV2KissatX64Img` with **ZERO hypotheses**:
 1. **Real Compiled `lkSfV2KissatX64Img` + `.data.rel.ro`/`SfNativeBinTableExactMem` + `8 MiB`
    `FnSpecGen`**: real `lkSfV2KissatX64Built`, `LkSfV2CodeAddrsNonNull`, `RoConformsAt`,
-   `SfNativeBinTableExactMem` → `SfNativeBinTableMem`, `.rodata` `mv_kissat` (`2,018 B`), and
+   `SfNativeBinTableExactMem` → `SfNativeBinTableMem` (extracted from real `.data.rel.ro`), and
    `8 MiB` `x64Target.FnSpecGen` for `lk_sf_v2_check_file_mode_v_with_jit`;
 2. **Live `lkSfV2AccelCodeSpec` + ALL `4/4` Compiled `lk_sf_v2_ad_*` Adapters in
    `lkSfV2X64CanonΓ` & `lkSfV2AdCodeSpec`** (`M = 0, fl = 128`);
@@ -1068,16 +1068,18 @@ binary `lkSfV2KissatX64Img` with **ZERO hypotheses**:
    concrete `kmvLkEnvEqInitFalse` (`quotInit = false` + valid `Eq`/`Eq.refl`) →
    `lkEnvAddQuotPure kmvLkEnvEqInitFalse = .ok lkenv'` with `lkenv'.quotInit = true` ∧
    `LkEnvContainsDecl lkenv' .quotDecl` ∧ `VEnvContainsDecl Spec.VEnv.empty.addQuot .quotDecl`,
-   PLUS real compiled `lk_env_add_quot` + `lk_sf_v2_check_decl_hooks` + concrete finite-`Mem 64`
-   `sfEnvAddQuot0Spec` & `SfStreamSoundDeclContainsCastB8 []`;
+   PLUS `SfStreamSoundDeclContainsCastB8 []` and real compiled `lk_env_add_quot` +
+   `lk_sf_v2_check_decl_hooks`;
 4. **Simultaneous UNSAT + SAT `bvSolveVerifiedBin` Soundness + `WFStd3CastB` + `12`-Pin
    `mv_kissat_cic`**: concrete UNSAT `kissatUnsatBA` (`rcu = 20`, `Unsat`) + concrete SAT
-   `ksSatBA` (`¬ Unsat`, `rcs ≠ 20`, `rcu ≠ rcs`) + `m4_no_constant_stub_faithful_bvSolve`,
+   `kmvSatBA` (`¬ Unsat`, `rcs ≠ 20`, `rcu ≠ rcs`) + `m4_no_constant_stub_faithful_bvSolve`,
    `V2Nb5EnvPinnedFaithfulB8` + 19-rule `ValidQbe3WhnfRulesCastB` + `EnvModel boundedHierarchy8` +
    consistency (`¬ ∃ t, HasTypeCastB ... False`);
-5. **Dynamic 12-Pin `mv_kissat_cic` Pass/Miss + `Amd64.Native.byteSemRoRel8M` Execution**:
-   empty-env pin miss + `lkenvPinWit8K` 12-pin pass + `evalNativeBinRc = 20` + live
-   `lkSfV2KissatX64Img` `SfNativeBinTableExactMem` table witness! -/
+5. **Dynamic 12-Pin `mv_kissat_cic` Pass/Miss & `evalNativeBinRc = 20`**:
+   `¬ lkSfEnvPassesPins {} (kwPinSpecs kissatWorkCap8K 20)`,
+   `lkSfEnvPassesPins lkenvPinWit8K (kwPinSpecs kissatWorkCap8K 20)`,
+   `decodeLkmvBlob mv_kissat_cic = some (kwPinBlob kissatWorkCap8K 20)`, and
+   `evalNativeBinRc ... kissatUnsatBA kissatFuelBA 8192 ... = 20`! -/
 theorem lkSfV2KissatModeVNonIndX64_zero_hyp_witness :
     -- 1. Real 1,345-fn 670 KB 8 MiB-stack x86-64 binary + `.data.rel.ro` ExactMem + FnSpecGen:
     (lkSfV2KissatX64Built lkSfV2KissatX64Img ∧
