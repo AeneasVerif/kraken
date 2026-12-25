@@ -1109,9 +1109,22 @@ inline bool boolean_op(const StrictShell &a_in, const StrictShell &b_in, uint64_
     return boolean_op_status(a_in, b_in, op, out, err) == BoolStatus::Ok;
 }
 
-/* 6. Verified STEP v2 Export + StepVerify --strict + Atomic File I/O. */
+/* 6. Verified STEP Export (v2 for single/disjoint positive shells; v3 BREP_WITH_VOIDS for
+ *    cavity/nested shells via Stage P1b nesting tree + NativeBRepStepExportV3) + StepVerify --strict. */
+inline bool export_poly_nested_step_v3_bytes(const std::vector<StrictShell> &raw_comps, uint64_t step_flags,
+                                             std::vector<uint8_t> &out_bytes, std::string &err);
+
 inline bool export_step_bytes(const StrictShell &sh, uint64_t step_flags, std::vector<uint8_t> &out_bytes, std::string &err) {
     if (!check_shell_wf(sh)) return fail(err, "cannot export invalid shell");
+    if (sh.hdr.n_shells > 1ULL) {
+        std::vector<StrictShell> comps;
+        if (!split_shell_components(sh, comps, err)) return false;
+        bool has_void = false;
+        for (const auto &c : comps) {
+            if (shell_signed_volume(c) < 0.0) { has_void = true; break; }
+        }
+        if (has_void) return export_poly_nested_step_v3_bytes(comps, step_flags, out_bytes, err);
+    }
     const size_t nv = sh.hdr.n_verts, nf = sh.hdr.n_faces, nl = sh.hdr.n_loops, nh = sh.hdr.n_hes, ne = nh / 2 + 1;
     std::vector<BrepStepVert> sv(nv); std::vector<BrepStepEdge> se(ne); std::vector<BrepStepHe> she(nh);
     std::vector<BrepStepLoop> slp(nl); std::vector<BrepStepFace> sfa(nf); std::vector<uint64_t> hmap(nh);

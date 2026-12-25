@@ -1325,7 +1325,7 @@ def audit_strict_library(
     )
     verified_slvs2_syms = sum(1 for s in def_text_syms if s.startswith("leanqbe_slvs2_"))
     verified_total = verified_brep_syms + verified_slvs2_syms
-    min_expected = 281 if require_slvs2 else 275
+    min_expected = 287 if require_slvs2 else 281
 
     report = {
         "target": str(path),

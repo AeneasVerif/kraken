@@ -4,7 +4,7 @@
  *
  * Strict Verified-Only Multi-CAD B-Rep Suite Runner (`-DBREP_STRICT_VERIFIED_ONLY`)
  * Links EXCLUSIVELY against `libvbrep.a` (`20` kernel-verified SysV x86-64 `.o` images,
- * `275` `leanqbe_brep_*` symbols; ZERO OpenCASCADE, ZERO unverified C11 B-Rep!).
+ * `281` `leanqbe_brep_*` symbols; ZERO OpenCASCADE, ZERO unverified C11 B-Rep!).
  *
  * Reads declarative test ops on stdin (generated from upstream CAD test suites:
  * OCCT, build123d, CadQuery, OpenSCAD, JSCAD, Manifold, Truck, FreeCAD), executes
