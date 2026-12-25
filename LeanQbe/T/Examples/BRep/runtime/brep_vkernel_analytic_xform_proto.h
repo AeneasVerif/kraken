@@ -17,6 +17,12 @@
 extern "C" {
 #endif
 
+#if defined(__cplusplus)
+#define BREP_VKAX_STATIC_ASSERT(cond, msg) static_assert((cond), msg)
+#else
+#define BREP_VKAX_STATIC_ASSERT(cond, msg) _Static_assert((cond), msg)
+#endif
+
 #define BREP_VKAX_MAT_SCALE_MAX    1024ULL
 #define BREP_VKAX_MAT_ENTRY_BOUND  1024ULL
 #define BREP_VKAX_MAT_ENTRY_SPAN   2048ULL
@@ -43,10 +49,10 @@ typedef struct {
   int64_t pad0;     /* offset 112 */
   int64_t pad1;     /* offset 120 */
 } BrepVkaxMat3;
-_Static_assert(sizeof(BrepVkaxMat3) == 128, "BrepVkaxMat3 128B");
-_Static_assert(offsetof(BrepVkaxMat3, s) == 72, "BrepVkaxMat3.s");
-_Static_assert(offsetof(BrepVkaxMat3, tx) == 80, "BrepVkaxMat3.tx");
-_Static_assert(offsetof(BrepVkaxMat3, det_sign) == 104, "BrepVkaxMat3.det_sign");
+BREP_VKAX_STATIC_ASSERT(sizeof(BrepVkaxMat3) == 128, "BrepVkaxMat3 128B");
+BREP_VKAX_STATIC_ASSERT(offsetof(BrepVkaxMat3, s) == 72, "BrepVkaxMat3.s");
+BREP_VKAX_STATIC_ASSERT(offsetof(BrepVkaxMat3, tx) == 80, "BrepVkaxMat3.tx");
+BREP_VKAX_STATIC_ASSERT(offsetof(BrepVkaxMat3, det_sign) == 104, "BrepVkaxMat3.det_sign");
 
 /* 48-byte writable CSG output bundle (surfs + nodes + out_sol). */
 typedef struct {
@@ -57,8 +63,8 @@ typedef struct {
   BrepVkabSolidDesc *out_sol;   /* offset 32 */
   uint64_t           pad;       /* offset 40 */
 } BrepVkaxCsgOut;
-_Static_assert(sizeof(BrepVkaxCsgOut) == 48, "BrepVkaxCsgOut 48B");
-_Static_assert(offsetof(BrepVkaxCsgOut, out_sol) == 32, "BrepVkaxCsgOut.out_sol");
+BREP_VKAX_STATIC_ASSERT(sizeof(BrepVkaxCsgOut) == 48, "BrepVkaxCsgOut 48B");
+BREP_VKAX_STATIC_ASSERT(offsetof(BrepVkaxCsgOut, out_sol) == 32, "BrepVkaxCsgOut.out_sol");
 
 /* 192-byte writable mirror of BrepVkabShellBufs (byte-for-byte ABI lock). */
 typedef struct {
@@ -87,9 +93,9 @@ typedef struct {
   BrepVkabStepSolid  *solids;        /* offset 176 */
   uint64_t            solids_cap;    /* offset 184 */
 } BrepVkaxShellMutBufs;
-_Static_assert(sizeof(BrepVkaxShellMutBufs) == 192, "BrepVkaxShellMutBufs 192B");
-_Static_assert(offsetof(BrepVkaxShellMutBufs, edges) == 96, "BrepVkaxShellMutBufs.edges");
-_Static_assert(offsetof(BrepVkaxShellMutBufs, solids) == 176, "BrepVkaxShellMutBufs.solids");
+BREP_VKAX_STATIC_ASSERT(sizeof(BrepVkaxShellMutBufs) == 192, "BrepVkaxShellMutBufs 192B");
+BREP_VKAX_STATIC_ASSERT(offsetof(BrepVkaxShellMutBufs, edges) == 96, "BrepVkaxShellMutBufs.edges");
+BREP_VKAX_STATIC_ASSERT(offsetof(BrepVkaxShellMutBufs, solids) == 176, "BrepVkaxShellMutBufs.solids");
 
 /* 64-byte byte-for-byte mirror of BrepBsp3DNode. */
 typedef struct {
@@ -102,38 +108,38 @@ typedef struct {
   uint64_t child_neg; /* offset 48 */
   uint64_t child_pos; /* offset 56 */
 } BrepVkaxBspNode;
-_Static_assert(sizeof(BrepVkaxBspNode) == 64, "BrepVkaxBspNode 64B");
+BREP_VKAX_STATIC_ASSERT(sizeof(BrepVkaxBspNode) == 64, "BrepVkaxBspNode 64B");
 
 /* Byte-for-byte mirrors of VKernelPoly VkPolyShell structs. */
 typedef struct { int64_t x; int64_t y; int64_t z; int64_t w; } BrepVkaxPolyVert;
-_Static_assert(sizeof(BrepVkaxPolyVert) == 32, "BrepVkaxPolyVert 32B");
+BREP_VKAX_STATIC_ASSERT(sizeof(BrepVkaxPolyVert) == 32, "BrepVkaxPolyVert 32B");
 
 typedef struct {
   uint64_t kind; int64_t p0; int64_t p1; int64_t p2; int64_t p3;
   int64_t orient; uint64_t tag0; uint64_t tag1;
 } BrepVkaxPolySurf;
-_Static_assert(sizeof(BrepVkaxPolySurf) == 64, "BrepVkaxPolySurf 64B");
+BREP_VKAX_STATIC_ASSERT(sizeof(BrepVkaxPolySurf) == 64, "BrepVkaxPolySurf 64B");
 
 typedef struct {
   uint64_t surf_id; uint64_t first_loop; uint64_t n_loops; uint64_t topo_tag;
 } BrepVkaxPolyFace;
-_Static_assert(sizeof(BrepVkaxPolyFace) == 32, "BrepVkaxPolyFace 32B");
+BREP_VKAX_STATIC_ASSERT(sizeof(BrepVkaxPolyFace) == 32, "BrepVkaxPolyFace 32B");
 
 typedef struct {
   uint64_t face_id; uint64_t first_he; uint64_t n_hes; uint64_t is_hole;
 } BrepVkaxPolyLoop;
-_Static_assert(sizeof(BrepVkaxPolyLoop) == 32, "BrepVkaxPolyLoop 32B");
+BREP_VKAX_STATIC_ASSERT(sizeof(BrepVkaxPolyLoop) == 32, "BrepVkaxPolyLoop 32B");
 
 typedef struct {
   uint64_t v0; uint64_t v1; uint64_t twin; uint64_t next; uint64_t prev; uint64_t loop_id;
 } BrepVkaxPolyHe;
-_Static_assert(sizeof(BrepVkaxPolyHe) == 48, "BrepVkaxPolyHe 48B");
+BREP_VKAX_STATIC_ASSERT(sizeof(BrepVkaxPolyHe) == 48, "BrepVkaxPolyHe 48B");
 
 typedef struct {
   uint64_t n_verts; uint64_t n_surfs; uint64_t n_faces; uint64_t n_loops;
   uint64_t n_hes; int64_t scale_den; uint64_t n_shells; uint64_t flags;
 } BrepVkaxPolyShellHdr;
-_Static_assert(sizeof(BrepVkaxPolyShellHdr) == 64, "BrepVkaxPolyShellHdr 64B");
+BREP_VKAX_STATIC_ASSERT(sizeof(BrepVkaxPolyShellHdr) == 64, "BrepVkaxPolyShellHdr 64B");
 
 typedef struct {
   const BrepVkaxPolyVert *verts;     uint64_t verts_cap;
@@ -142,7 +148,7 @@ typedef struct {
   const BrepVkaxPolyLoop *loops;     uint64_t loops_cap;
   const BrepVkaxPolyHe   *hes;       uint64_t hes_cap;
 } BrepVkaxPolyShellBufs;
-_Static_assert(sizeof(BrepVkaxPolyShellBufs) == 80, "BrepVkaxPolyShellBufs 80B");
+BREP_VKAX_STATIC_ASSERT(sizeof(BrepVkaxPolyShellBufs) == 80, "BrepVkaxPolyShellBufs 80B");
 
 typedef struct {
   const BrepVkaxPolyShellHdr  *sh_hdr;    /* offset 0:  optional (may be NULL) */
@@ -152,7 +158,7 @@ typedef struct {
   uint64_t                     grid_den;  /* offset 32: 1..1000000 */
   uint64_t                     pad;       /* offset 40 */
 } BrepVkaxPromoteCsgIn;
-_Static_assert(sizeof(BrepVkaxPromoteCsgIn) == 48, "BrepVkaxPromoteCsgIn 48B");
+BREP_VKAX_STATIC_ASSERT(sizeof(BrepVkaxPromoteCsgIn) == 48, "BrepVkaxPromoteCsgIn 48B");
 
 typedef struct {
   const BrepVkaxPolyShellHdr  *sh_hdr;          /* offset 0  */
@@ -160,7 +166,7 @@ typedef struct {
   uint64_t                    *he_edge_scratch; /* offset 16 */
   uint64_t                     he_edge_cap;     /* offset 24 */
 } BrepVkaxPromoteShellIn;
-_Static_assert(sizeof(BrepVkaxPromoteShellIn) == 32, "BrepVkaxPromoteShellIn 32B");
+BREP_VKAX_STATIC_ASSERT(sizeof(BrepVkaxPromoteShellIn) == 32, "BrepVkaxPromoteShellIn 32B");
 
 /*
  * 6 Exported Verified Native Entry Points (0 externs, 0 relocations).

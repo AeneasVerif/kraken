@@ -132,6 +132,8 @@ if [ "$STRICT_VERIFIED_ONLY" -eq 1 ]; then
     verified_brep_quadric_csg_prod_x64.o
     verified_brep_analytic_total_x64.o
     verified_brep_vkernel_analytic_bool_x64.o
+    verified_brep_vkernel_analytic_xform_x64.o
+    verified_brep_vkernel_curved_bool_x64.o
     verified_brep_vkernel_cad3d_x64.o
     verified_brep_vkernel_hlr_x64.o
     verified_brep_vkernel_fillet_x64.o
@@ -279,6 +281,8 @@ if [ "$STRICT_VERIFIED_ONLY" -eq 1 ]; then
   cp "$BREP_ROOT/runtime/brep_quadric_csg_prod_proto.h" "$DEST_VB/"
   cp "$BREP_ROOT/runtime/brep_analytic_total_proto.h" "$DEST_VB/"
   cp "$BREP_ROOT/runtime/brep_vkernel_analytic_bool_proto.h" "$DEST_VB/"
+  cp "$BREP_ROOT/runtime/brep_vkernel_analytic_xform_proto.h" "$DEST_VB/"
+  cp "$BREP_ROOT/runtime/brep_vkernel_curved_bool_proto.h" "$DEST_VB/"
   cp "$BREP_ROOT/runtime/brep_vkernel_cad3d_proto.h" "$DEST_VB/"
   cp "$BREP_ROOT/runtime/brep_step_export_v3_proto.h" "$DEST_VB/"
   cp "$BREP_ROOT/runtime/brep_vkernel_hlr_proto.h" "$DEST_VB/"
@@ -290,11 +294,17 @@ if [ "$STRICT_VERIFIED_ONLY" -eq 1 ]; then
   cp "$BREP_ROOT/runtime/brep_poly_bool_total_proto.h" "$DEST_VB/"
   cp "$BREP_ROOT/runtime/brep_step_v2_proto.h" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/vkernel_strict_host.hpp" "$DEST_VB/"
+  cp "$SCRIPT_DIR/verified_brep/vkernel_strict_pbt_nesting.hpp" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/vkernel_strict_v5c_host.hpp" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/vkernel_strict_v5d_geom_checks.hpp" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/vkernel_strict_v5d_analytic_host.hpp" "$DEST_VB/"
+  cp "$SCRIPT_DIR/verified_brep/vkernel_strict_v5d_gc_geom.hpp" "$DEST_VB/"
+  cp "$SCRIPT_DIR/verified_brep/vkernel_strict_v5d_gc_ssi.hpp" "$DEST_VB/"
+  cp "$SCRIPT_DIR/verified_brep/vkernel_strict_v5d_gc_arrange.hpp" "$DEST_VB/"
+  cp "$SCRIPT_DIR/verified_brep/vkernel_strict_v5d_xform_host.hpp" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/vkernel_strict_v5d_bool_host.hpp" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/vkernel_strict_v5d_curved_ops.hpp" "$DEST_VB/"
+  cp "$SCRIPT_DIR/verified_brep/vkernel_strict_v5d_general_curved.hpp" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/solid_model_vkernel_strict.hpp" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/solid_model_vkernel_strict.cpp" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/solid_model_vkernel_strict_v5d.hpp" "$DEST_VB/"

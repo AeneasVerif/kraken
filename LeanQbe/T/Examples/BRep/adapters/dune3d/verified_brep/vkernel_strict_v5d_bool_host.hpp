@@ -1500,18 +1500,26 @@ inline bool handle_tangent_spheres(const StrictAnalyticSolid &a, const StrictAna
 } // namespace dune3d::vkstrict
 
 #include "vkernel_strict_v5d_curved_ops.hpp"
+#include "vkernel_strict_v5d_general_curved.hpp"
 
 namespace dune3d::vkstrict {
 
-/* Top-level Stage V5d Verified Curved Analytic Boolean Dispatcher (fail-closed outside exact subset!). */
+/* Top-level Stage V5d/P5 Verified Curved Analytic Boolean Dispatcher! */
 inline bool analytic_boolean_op(const StrictAnalyticSolid &a, const StrictAnalyticSolid &b,
                                 uint64_t op, StrictAnalyticSolid &out, std::string &err) {
     if (!a.valid() || !b.valid()) return fail(err, "invalid analytic Boolean operand");
+    auto attach_csg = [&](bool ok) -> bool {
+        if (ok && !out.gc_csg) {
+            auto ca = gc_csg_from_solid(a), cb = gc_csg_from_solid(b);
+            if (ca && cb) out.gc_csg = gc_csg_combine(op, ca, cb);
+        }
+        return ok;
+    };
 
     /* 1. Disjoint AABBs */
     if (analytic_aabb_disjoint(a, b)) {
-        if (op == BREP_VKAB_OP_UNION) return merge_disjoint_analytic(a, b, out, err);
-        if (op == BREP_VKAB_OP_DIFF)  { out = a; return true; }
+        if (op == BREP_VKAB_OP_UNION) return attach_csg(merge_disjoint_analytic(a, b, out, err));
+        if (op == BREP_VKAB_OP_DIFF)  { out = a; return attach_csg(true); }
         return fail(err, "analytic Boolean intersection is empty (disjoint solids)");
     }
 
@@ -1525,7 +1533,7 @@ inline bool analytic_boolean_op(const StrictAnalyticSolid &a, const StrictAnalyt
     /* 3. [P0-1] Strict Containment (`B` strictly inside convex single-shell `A`): `BREP_WITH_VOIDS` on DIFF! */
     if (op == BREP_VKAB_OP_DIFF) {
         std::string cerr_ign;
-        if (build_nested_cavity_diff(a, b, out, cerr_ign)) return true;
+        if (build_nested_cavity_diff(a, b, out, cerr_ign)) return attach_csg(true);
     } else if (op == BREP_VKAB_OP_UNION || op == BREP_VKAB_OP_INTER) {
         auto verified_in = [&](const StrictAnalyticSolid &outer, const StrictAnalyticSolid &inner) -> bool {
             if (!strictly_contained_in_convex_analytic(outer, inner, 1e-4)) return false;
@@ -1537,21 +1545,21 @@ inline bool analytic_boolean_op(const StrictAnalyticSolid &a, const StrictAnalyt
             }
             return true;
         };
-        if (verified_in(a, b)) { out = (op == BREP_VKAB_OP_UNION) ? a : b; return true; }
-        if (verified_in(b, a)) { out = (op == BREP_VKAB_OP_UNION) ? b : a; return true; }
+        if (verified_in(a, b)) { out = (op == BREP_VKAB_OP_UNION) ? a : b; return attach_csg(true); }
+        if (verified_in(b, a)) { out = (op == BREP_VKAB_OP_UNION) ? b : a; return attach_csg(true); }
     }
 
     /* 4. Box / Extruded Plate <-> Parallel-Axis Cylinder (Fast interior path + Wave R2 Family A general!) */
     if ((a.prim_kind == AnalyticPrimKind::BOX || a.prim_kind == AnalyticPrimKind::EXTRUDE_2D)
         && b.prim_kind == AnalyticPrimKind::CYLINDER) {
         std::string berr;
-        if (build_extrude_cyl_bool(a, b, op, out, berr)) return true;
+        if (build_extrude_cyl_bool(a, b, op, out, berr)) return attach_csg(true);
         if (berr.find("is empty") != std::string::npos) return fail(err, berr);
     }
     if (op == BREP_VKAB_OP_INTER && a.prim_kind == AnalyticPrimKind::CYLINDER
         && (b.prim_kind == AnalyticPrimKind::BOX || b.prim_kind == AnalyticPrimKind::EXTRUDE_2D)) {
         std::string berr;
-        if (build_extrude_cyl_bool(b, a, op, out, berr)) return true;
+        if (build_extrude_cyl_bool(b, a, op, out, berr)) return attach_csg(true);
         if (berr.find("is empty") != std::string::npos) return fail(err, berr);
     }
     if ((a.prim_kind == AnalyticPrimKind::CYLINDER
@@ -1559,21 +1567,21 @@ inline bool analytic_boolean_op(const StrictAnalyticSolid &a, const StrictAnalyt
         || (b.prim_kind == AnalyticPrimKind::CYLINDER
          && (a.prim_kind == AnalyticPrimKind::BOX || a.prim_kind == AnalyticPrimKind::EXTRUDE_2D))) {
         std::string berr;
-        if (build_general_box_cyl_bool(a, b, op, out, berr)) return true;
+        if (build_general_box_cyl_bool(a, b, op, out, berr)) return attach_csg(true);
         if (berr.find("is empty") != std::string::npos) return fail(err, berr);
     }
 
     /* 5. Cylinder <-> Cylinder (Coaxial, Orthogonal Steinmetz, OR Wave R2 Family B General Parallel!) */
     if (a.prim_kind == AnalyticPrimKind::CYLINDER && b.prim_kind == AnalyticPrimKind::CYLINDER) {
         std::string berr;
-        if (build_coaxial_cyl_bool(a, b, op, out, berr)) return true;
+        if (build_coaxial_cyl_bool(a, b, op, out, berr)) return attach_csg(true);
         if (berr.find("is empty") != std::string::npos) return fail(err, berr);
         berr.clear();
-        if (build_general_parallel_cyl_bool(a, b, op, out, berr)) return true;
+        if (build_general_parallel_cyl_bool(a, b, op, out, berr)) return attach_csg(true);
         if (berr.find("is empty") != std::string::npos) return fail(err, berr);
         if (op == BREP_VKAB_OP_INTER && std::abs(v3_dot(a.w, b.w)) < 1e-5
             && std::abs(a.r1 - b.r1) < 1e-5) {
-            if (build_steinmetz_inter(a, b, out, err)) return true;
+            if (build_steinmetz_inter(a, b, out, err)) return attach_csg(true);
         }
     }
 
@@ -1581,17 +1589,17 @@ inline bool analytic_boolean_op(const StrictAnalyticSolid &a, const StrictAnalyt
     if (op == BREP_VKAB_OP_DIFF && a.prim_kind == AnalyticPrimKind::SPHERE
         && b.prim_kind == AnalyticPrimKind::CYLINDER) {
         std::string berr;
-        if (build_sphere_minus_coaxial_cyl(a, b, out, berr)) return true;
+        if (build_sphere_minus_coaxial_cyl(a, b, out, berr)) return attach_csg(true);
         if (berr.find("is empty") != std::string::npos) return fail(err, berr);
         berr.clear();
-        if (build_sphere_minus_offcenter_cyl(a, b, out, berr)) return true;
+        if (build_sphere_minus_offcenter_cyl(a, b, out, berr)) return attach_csg(true);
         if (berr.find("is empty") != std::string::npos) return fail(err, berr);
     }
 
     /* 7. [Wave R2 Family C] General Coaxial 360-deg Bodies of Revolution (Cyl/Cone/Sphere/Torus!) */
     if (is_revolve_prim(a.prim_kind) && is_revolve_prim(b.prim_kind)) {
         std::string berr;
-        if (build_coaxial_revolve_bool(a, b, op, out, berr)) return true;
+        if (build_coaxial_revolve_bool(a, b, op, out, berr)) return attach_csg(true);
         if (berr.find("is empty") != std::string::npos) return fail(err, berr);
     }
 
@@ -1601,7 +1609,7 @@ inline bool analytic_boolean_op(const StrictAnalyticSolid &a, const StrictAnalyt
         || (b.prim_kind == AnalyticPrimKind::CONE
          && (a.prim_kind == AnalyticPrimKind::BOX || a.prim_kind == AnalyticPrimKind::EXTRUDE_2D))) {
         std::string berr;
-        if (build_box_inscribed_cone_bool(a, b, op, out, berr)) return true;
+        if (build_box_inscribed_cone_bool(a, b, op, out, berr)) return attach_csg(true);
         if (berr.find("is empty") != std::string::npos) return fail(err, berr);
     }
 
@@ -1611,11 +1619,12 @@ inline bool analytic_boolean_op(const StrictAnalyticSolid &a, const StrictAnalyt
         || (b.prim_kind == AnalyticPrimKind::SPHERE
          && (a.prim_kind == AnalyticPrimKind::BOX || a.prim_kind == AnalyticPrimKind::EXTRUDE_2D))) {
         std::string berr;
-        if (build_box_octant_sphere_bool(a, b, op, out, berr)) return true;
+        if (build_box_octant_sphere_bool(a, b, op, out, berr)) return attach_csg(true);
         if (berr.find("is empty") != std::string::npos) return fail(err, berr);
     }
 
-    return fail(err, "Stage V5d strict analytic Boolean does not support this curved configuration (fails closed cleanly)");
+    /* 10. [Stage P5] General UV-Chart Curved Analytic Boolean Engine (ALL 5 surfaces + arbitrary chains!) */
+    return build_general_curved_boolean(a, b, op, out, err);
 }
 
 } // namespace dune3d::vkstrict

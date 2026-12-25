@@ -101,6 +101,8 @@ if [[ "$STRICT_VERIFIED_ONLY" -eq 1 ]]; then
         verified_brep_vkernel_alg_x64.o
         verified_brep_vkernel_curved_ssi_x64.o
         verified_brep_vkernel_analytic_bool_x64.o
+        verified_brep_vkernel_analytic_xform_x64.o
+        verified_brep_vkernel_curved_bool_x64.o
         verified_brep_vkernel_cad3d_x64.o
         verified_brep_vkernel_hlr_x64.o
         verified_brep_vkernel_fillet_x64.o
@@ -147,6 +149,8 @@ if [[ "$STRICT_VERIFIED_ONLY" -eq 1 ]]; then
         emit_if_missing verified_brep_vkernel_alg_x64 scripts/EmitVKernelAlgAsm.lean
         emit_if_missing verified_brep_vkernel_curved_ssi_x64 scripts/EmitVKernelCurvedSsiAsm.lean
         emit_if_missing verified_brep_vkernel_analytic_bool_x64 scripts/EmitVKernelAnalyticBoolAsm.lean
+        emit_if_missing verified_brep_vkernel_analytic_xform_x64 scripts/EmitVKernelAnalyticXformAsm.lean
+        emit_if_missing verified_brep_vkernel_curved_bool_x64 scripts/EmitVKernelCurvedBoolAsm.lean
         emit_if_missing verified_brep_vkernel_cad3d_x64 scripts/EmitVKernelCad3DAsm.lean
         emit_if_missing verified_brep_vkernel_hlr_x64 scripts/EmitVKernelHlrAsm.lean
         emit_if_missing verified_brep_vkernel_fillet_x64 scripts/EmitVKernelFilletAsm.lean

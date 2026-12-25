@@ -226,6 +226,8 @@ STRICT_VERIFIED_X64_STEMS: tuple[str, ...] = (
     "verified_brep_quadric_csg_prod_x64",
     "verified_brep_analytic_total_x64",
     "verified_brep_vkernel_analytic_bool_x64",
+    "verified_brep_vkernel_analytic_xform_x64",
+    "verified_brep_vkernel_curved_bool_x64",
     "verified_brep_vkernel_cad3d_x64",
     "verified_brep_vkernel_fillet_x64",
     "verified_brep_vkernel_hlr_x64",
@@ -248,6 +250,8 @@ STRICT_REQUIRED_BREP_FAMILIES: tuple[str, ...] = (
     "leanqbe_brep_qcsg_",
     "leanqbe_brep_atotal_",
     "leanqbe_brep_vkab_",
+    "leanqbe_brep_vkax_",
+    "leanqbe_brep_vkcb_",
     "leanqbe_brep_vkcad3d_",
     "leanqbe_brep_vkfillet_",
     "leanqbe_brep_vkhlr_",
@@ -259,7 +263,7 @@ STRICT_REQUIRED_BREP_FAMILIES: tuple[str, ...] = (
 _STRICT_ALLOWED_IMG_BASE_RE = re.compile(
     r"^brep_(profile_prod|xform_prod|minkowski_prod|bsp3d|poly_bool_total|dcel2d_cert|"
     r"vkernel_poly|vkernel_alg|vkernel_curved_ssi|quadric_csg_prod|analytic_total|"
-    r"vkernel_analytic_bool|vkernel_cad3d|vkernel_fillet|vkernel_hlr|step_export|step_export_v3|"
+    r"vkernel_analytic_bool|vkernel_analytic_xform|vkernel_curved_bool|vkernel_cad3d|vkernel_fillet|vkernel_hlr|step_export|step_export_v3|"
     r"step_verify)_img_base$"
 )
 _STRICT_FORBIDDEN_BREP_RE = re.compile(
@@ -1321,7 +1325,7 @@ def audit_strict_library(
     )
     verified_slvs2_syms = sum(1 for s in def_text_syms if s.startswith("leanqbe_slvs2_"))
     verified_total = verified_brep_syms + verified_slvs2_syms
-    min_expected = 261 if require_slvs2 else 255
+    min_expected = 281 if require_slvs2 else 275
 
     report = {
         "target": str(path),
