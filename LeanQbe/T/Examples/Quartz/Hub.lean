@@ -212,6 +212,11 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.SafeGcdConvergenc
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.SgUpdateDeMath
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.SwarDivstepMath
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519Multi.Common
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519Multi.Core3PerCore
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519Multi.Core3System
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519Multi.Core4PerCore
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519Multi.Core4System
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Bao1xBoot0EndToEnd
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0AuditCaveatsProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CfgAndPolicyProof
