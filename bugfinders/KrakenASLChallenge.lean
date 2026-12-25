@@ -86,6 +86,15 @@ public theorem witness_ok : Satisfiable := by
 public theorem witness_tbi_ok : SatisfiableTBI := by
   sorry
 
+/-- The hypotheses can also be met on a Linux host with VHE, EL3 and the features of a recent
+processor, configured as Linux and firmware configure it. -/
+public theorem witness_linux_ok : SatisfiableLinux := by
+  sorry
+
+/-- And in a KVM guest on such a processor, with EL0 in the EL1&0 regime. -/
+public theorem witness_linux_guest_ok : SatisfiableLinuxGuest := by
+  sorry
+
 /-- Kraken is unsound for every instruction of `Instr.unpredictable` the encoder encodes, so the
 exclusion is no wider than it must be. -/
 public theorem unpredictable_justified : UnpredictableJustified := by

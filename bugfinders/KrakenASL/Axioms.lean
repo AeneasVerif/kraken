@@ -14,7 +14,8 @@ The build fails if a headline theorem depends on anything beyond Lean's standard
 `sorry`, no `native_decide`, no new axiom. Checked: the headline theorems of `Statement.lean`
 (`kraken_matches_asl`, which assembles every per-instruction theorem, and its unfoldings
 `kraken_sound` and `kraken_complete`; `scope_encoded`, `decode_covered`, `decode_unique_of_ne_nop`,
-`witness_ok`, `witness_tbi_ok`, `unpredictable_justified`, `unpredictable_unsound`,
+`witness_ok`, `witness_tbi_ok`, `witness_linux_ok`, `witness_linux_guest_ok`,
+`unpredictable_justified`, `unpredictable_unsound`,
 `features_needed`, `features_needed_unsound`, `completePre_needed`), the scope
 ledger (`scope_total`, `knownGap_not_inScope`), the dead shapes (`deadShape_not_encodable`,
 `encodable_of_not_deadShape`), the coverage witnesses (`witnesses_ok`), the
@@ -72,6 +73,18 @@ info: 'KrakenASL.witness_tbi_ok' depends on axioms: [propext, Classical.choice, 
 -/
 #guard_msgs in
 #print axioms KrakenASL.witness_tbi_ok
+
+/--
+info: 'KrakenASL.witness_linux_ok' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms KrakenASL.witness_linux_ok
+
+/--
+info: 'KrakenASL.witness_linux_guest_ok' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms KrakenASL.witness_linux_guest_ok
 
 /--
 info: 'KrakenASL.unpredictable_justified' depends on axioms: [propext, Classical.choice, Quot.sound]

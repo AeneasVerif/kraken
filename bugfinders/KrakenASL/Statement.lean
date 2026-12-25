@@ -90,6 +90,8 @@ and the headline theorems are
     theorem decode_unique_of_ne_nop : DecodeUniqueExceptNop  -- one class per word, but for NOP
     theorem witness_ok : Satisfiable          -- the hypotheses can be met
     theorem witness_tbi_ok : SatisfiableTBI   -- also with top-byte-ignore on, as on Linux
+    theorem witness_linux_ok : SatisfiableLinux  -- also on a Linux host with VHE
+    theorem witness_linux_guest_ok : SatisfiableLinuxGuest  -- and in a KVM guest
     theorem unpredictable_justified : UnpredictableJustified  -- Kraken runs, the spec may refuse
     theorem unpredictable_unsound [Labels] (i : Instr) (hu : i.unpredictable = true)
         (p : Std.Rco Int64) (e : Enc) (he : e ∈ encode i (·.interp! p))
@@ -769,6 +771,80 @@ def Satisfiable : Prop :=
 def SatisfiableTBI : Prop :=
   ∀ (s : MachineData) (p : Std.Rco Int64), MemLow s.dmem → p.upper = p.lower + 4 →
     ∃ σ, ((Setting s p σ ∧ ∀ i, CompletePre i s σ) ∧ ∀ e, FeaturesOK e σ) ∧
+      ∀ (a : Asl.Bits) (instr : Bool), a.w = 64 → a.v.getLsbD 55 = false →
+        (AddrTop a instr ⟨2, 0⟩).run σ = .ok (55, σ)
+
+/-! ### The hypotheses on a Linux host and in a KVM guest
+
+`Satisfiable` and `SatisfiableTBI` use a bare processor (AArch64 at EL0 and EL1, nothing else).
+The two statements below show that the clauses of `Inv` can also be met, jointly, on a processor
+with EL2, EL3 and the features of a recent core, configured as Linux 7.4-rc4, its KVM and firmware
+configure it: once on the host, with EL0 in EL2's host regime (VHE), and once in a guest, with EL0
+in the EL1&0 regime. Each pins the configuration it claims; `Proofs/Headline.lean`
+(`witnessLinux`) gives every register value with its source. Each implies `SatisfiableTBI`
+(`satisfiableTBI_of_linux`, `satisfiableTBI_of_linuxGuest`). -/
+
+/-! Bit positions, from Arm's register descriptions, of the register fields the two statements
+below pin. -/
+namespace Bit
+/-- `HCR_EL2.E2H`: EL2 hosts an operating system (FEAT_VHE). -/
+abbrev HCR_E2H : Nat := 34
+/-- `HCR_EL2.TGE`: EL0 runs in EL2's translation regime (with `E2H`, as user space of the host). -/
+abbrev HCR_TGE : Nat := 27
+/-- `SCR_EL3.NS`: the exception levels below EL3 are in the Non-secure state. -/
+abbrev SCR_NS : Nat := 0
+/-- `SCTLR_ELx.SA0`: a load or store at EL0 through a misaligned SP faults. -/
+abbrev SCTLR_SA0 : Nat := 4
+/-- `SCTLR_ELx.A`: a misaligned data access faults. -/
+abbrev SCTLR_A : Nat := 1
+/-- `SCTLR_ELx.E0E`: data accesses at EL0 are big-endian. -/
+abbrev SCTLR_E0E : Nat := 24
+/-- `TCR_ELx.TBI0`: the top byte of a lower-range (user) address is ignored. -/
+abbrev TCR_TBI0 : Nat := 37
+end Bit
+
+/-- The features both Linux statements require: AArch64 EL2 and EL3, Secure EL2, FEAT_VHE,
+FEAT_LSE2, FEAT_MTE2, FEAT_HCX, FEAT_XS, FEAT_GCS, FEAT_SPE, FEAT_BRBE, FEAT_CPA2, FEAT_PAuth and
+FEAT_SCTLR2. -/
+def linuxRequiredFeatures : List Feature :=
+  [.FEAT_AA64EL2, .FEAT_AA64EL3, .FEAT_SEL2, .FEAT_VHE, .FEAT_LSE2, .FEAT_MTE2, .FEAT_HCX, .FEAT_XS,
+    .FEAT_GCS, .FEAT_SPE, .FEAT_BRBE, .FEAT_CPA2, .FEAT_PAuth, .FEAT_SCTLR2]
+
+/-- The hypotheses can be met on a Linux host: for every Kraken state whose memory is in user space
+(`MemLow`) and every 4-byte placement there is a spec state meeting every hypothesis, as in
+`Satisfiable`, on a processor that implements `linuxRequiredFeatures`, with `HCR_EL2.E2H` and
+`HCR_EL2.TGE` set (EL0 is user space of a VHE host) and `SCR_EL3.NS` set. EL0's system control
+register is `SCTLR_EL2`, with `SA0` set and `A` and `E0E` clear, as Linux sets it.
+`TCR_EL2.TBI0` is set, the atomicity granule is 16 bytes, and `AddrTop` is 55 for every
+user-space address (bit 55 clear), instruction or data. Proved in `Proofs/Headline.lean`
+(`witness_linux_ok`). -/
+def SatisfiableLinux : Prop :=
+  ∀ (s : MachineData) (p : Std.Rco Int64), MemLow s.dmem → p.upper = p.lower + 4 →
+    ∃ σ, ((Setting s p σ ∧ ∀ i, CompletePre i s σ) ∧ ∀ e, FeaturesOK e σ) ∧
+      linuxRequiredFeatures.all σ.oracle_IsFeatureImplemented = true ∧
+      σ._HCR_EL2.getLsbD Bit.HCR_E2H = true ∧ σ._HCR_EL2.getLsbD Bit.HCR_TGE = true ∧
+      σ._SCR_EL3.getLsbD Bit.SCR_NS = true ∧
+      SCTLR_ELx.run σ = .ok (⟨64, σ._SCTLR_EL2⟩, σ) ∧
+      σ._SCTLR_EL2.getLsbD Bit.SCTLR_SA0 = true ∧ σ._SCTLR_EL2.getLsbD Bit.SCTLR_A = false ∧
+      σ._SCTLR_EL2.getLsbD Bit.SCTLR_E0E = false ∧ σ._TCR_EL2.getLsbD Bit.TCR_TBI0 = true ∧
+      σ.oracle_ImpDefInt "Aligned quantity for atomic access" = 16 ∧
+      ∀ (a : Asl.Bits) (instr : Bool), a.w = 64 → a.v.getLsbD 55 = false →
+        (AddrTop a instr ⟨2, 0⟩).run σ = .ok (55, σ)
+
+/-- The hypotheses can be met in a KVM guest: as `SatisfiableLinux`, but with `HCR_EL2.TGE`
+clear, as while a guest runs (EL0 is user space of the guest, in the EL1&0 regime). EL0's system
+control register is `SCTLR_EL1`, with `SA0` set and `A` and `E0E` clear, and `TCR_EL1.TBI0` is
+set, as the guest's Linux sets them. Proved in `Proofs/Headline.lean`
+(`witness_linux_guest_ok`). -/
+def SatisfiableLinuxGuest : Prop :=
+  ∀ (s : MachineData) (p : Std.Rco Int64), MemLow s.dmem → p.upper = p.lower + 4 →
+    ∃ σ, ((Setting s p σ ∧ ∀ i, CompletePre i s σ) ∧ ∀ e, FeaturesOK e σ) ∧
+      linuxRequiredFeatures.all σ.oracle_IsFeatureImplemented = true ∧
+      σ._HCR_EL2.getLsbD Bit.HCR_TGE = false ∧ σ._SCR_EL3.getLsbD Bit.SCR_NS = true ∧
+      SCTLR_ELx.run σ = .ok (⟨64, σ._SCTLR_EL1⟩, σ) ∧
+      σ._SCTLR_EL1.getLsbD Bit.SCTLR_SA0 = true ∧ σ._SCTLR_EL1.getLsbD Bit.SCTLR_A = false ∧
+      σ._SCTLR_EL1.getLsbD Bit.SCTLR_E0E = false ∧ σ._TCR_EL1.getLsbD Bit.TCR_TBI0 = true ∧
+      σ.oracle_ImpDefInt "Aligned quantity for atomic access" = 16 ∧
       ∀ (a : Asl.Bits) (instr : Bool), a.w = 64 → a.v.getLsbD 55 = false →
         (AddrTop a instr ⟨2, 0⟩).run σ = .ok (55, σ)
 

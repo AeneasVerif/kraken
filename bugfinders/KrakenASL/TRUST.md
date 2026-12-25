@@ -140,7 +140,8 @@ The "no encoding" reasons are checked against GNU as and clang (`translate/check
     `CompleteFor`, `CompleteWrtASL`,
     `MatchesASL`, `imprecise`, `Instr.excluded` (with `ConstExpr.parserForm`, `Instr.unpredictable`,
     `sameReg`, `sameZr`, `AddrExpr.wback`), `ScopeEncoded`, `DecodeCovered`,
-    `DecodeUniqueExceptNop`, `Satisfiable`, `SatisfiableTBI`, `UnpredictableJustified` (with
+    `DecodeUniqueExceptNop`, `Satisfiable`, `SatisfiableTBI`, `SatisfiableLinux`,
+    `SatisfiableLinuxGuest` (with `Bit`, `linuxRequiredFeatures`), `UnpredictableJustified` (with
     `IsUndefined`), `FeaturesNeeded`, `CompletePreNeeded`
   - **Why it is believed:** the statement; reviewed
 - `Features.lean`
@@ -290,7 +291,8 @@ Typing excludes only states the spec cannot be in, so no real state is lost.
 An untyped field may hold a value of a width the spec never gives it: the theorems then quantify
 over more states than are real, and hold for every value of these fields, of any width, so the extra
 states only add cases the proofs cover.
-The witnesses of `Satisfiable` and `SatisfiableTBI` give every field its declared width.
+The witnesses of `Satisfiable`, `SatisfiableTBI`, `SatisfiableLinux` and `SatisfiableLinuxGuest`
+give every field its declared width.
 
 **Oracles.** The spec asks for each implementation-defined or CONSTRAINED UNPREDICTABLE choice
 through a function, and the translator makes each such function a field of the state (`oracle_*`,

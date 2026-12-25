@@ -186,9 +186,9 @@ A reader need not trust the proof files (`Proofs/`): `lake comparator` (built in
 toolchain) checks the proof against a statement written apart from it.
 `bugfinders/KrakenASLChallenge.lean` states the headline theorems of `Statement.lean`
 (`kraken_matches_asl`, `kraken_sound`, `kraken_complete`, `scope_encoded`, `decode_covered`,
-`decode_unique_of_ne_nop`, `witness_ok`, `witness_tbi_ok`, `unpredictable_justified`,
-`unpredictable_unsound`, `features_needed`, `completePre_needed`), the ledger's `scope_total` and
-`knownGap_not_inScope`, and the dead-shape theorems `deadShape_not_encodable` and
+`decode_unique_of_ne_nop`, `witness_ok`, `witness_tbi_ok`, `witness_linux_ok`,
+`witness_linux_guest_ok`, `unpredictable_justified`, `unpredictable_unsound`, `features_needed`,
+`completePre_needed`), the ledger's `scope_total` and `knownGap_not_inScope`, and the dead-shape theorems `deadShape_not_encodable` and
 `encodable_of_not_deadShape`, with `sorry`, and imports only
 `KrakenASL.Statement` and `KrakenASL.Scope`; `bugfinders/KrakenASL/comparator.json` names it as the
 challenge and `KrakenASL.Proofs.Headline` as the solution. Comparator builds and exports both in a
@@ -323,7 +323,10 @@ counterpart here. It differs where the architecture or the spec does:
   hypothesis is visible; `scope_encoded`, `decode_covered` and `decode_unique_of_ne_nop`;
   `witness_ok` and `witness_tbi_ok`, which show the hypotheses can be met (the second with
   top-byte-ignore on, as on Linux), by one processor for every encoding (KrakenSDM has a
-  `witness_ok` too, but as a lemma that comparator does not check); `unpredictable_justified` and
+  `witness_ok` too, but as a lemma that comparator does not check), and `witness_linux_ok` and
+  `witness_linux_guest_ok`, the same on a processor with EL2, EL3 and recent features configured
+  as a Linux host with VHE and as a KVM guest (`GAPS.md`, "The configuration the witnesses
+  exhibit", lists what they leave out); `unpredictable_justified` and
   `unpredictable_unsound`, that each CONSTRAINED UNPREDICTABLE exclusion is needed: Kraken is
   unsound there; `features_needed`, that each feature assumed is needed; `completePre_needed`,
   that completeness's per-instruction assumption is needed wherever it is made; and

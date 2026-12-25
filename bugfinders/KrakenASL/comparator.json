@@ -10,6 +10,8 @@
     "KrakenASL.decode_unique_of_ne_nop",
     "KrakenASL.witness_ok",
     "KrakenASL.witness_tbi_ok",
+    "KrakenASL.witness_linux_ok",
+    "KrakenASL.witness_linux_guest_ok",
     "KrakenASL.unpredictable_justified",
     "KrakenASL.unpredictable_unsound",
     "KrakenASL.features_needed",

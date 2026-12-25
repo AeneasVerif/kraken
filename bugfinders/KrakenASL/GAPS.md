@@ -441,6 +441,28 @@ Its `TCR_EL1` is zero for `witness_ok`, and has top-byte-ignore on for user addr
 `witness_tbi_ok`.
 Its atomicity granule is 16 bytes, `Unpredictable_DEVPAGE2` gives no fault, and the rest of the
 state has `aslref`'s initial value.
-That the hypotheses hold together on other configurations, for example a VHE Linux host with later
-features, is supported by the evidence for each clause (`Statement.lean`, "The environment, clause
-by clause") and by the hardware runs, not by a theorem.
+`witness_linux_ok` and `witness_linux_guest_ok` (`SatisfiableLinux`, `SatisfiableLinuxGuest`;
+`Proofs/Headline.lean`, `witnessLinux`) prove the same on a processor configured as Linux
+7.4-rc4, its KVM and firmware configure it. It implements AArch64 at every exception level, the
+Secure state with Secure EL2, FEAT_VHE, FEAT_LSE2, FEAT_MTE and FEAT_MTE2, FEAT_HCX, FEAT_XS,
+FEAT_GCS, FEAT_SPE, FEAT_BRBE, FEAT_CPA and FEAT_CPA2, FEAT_PAuth and FEAT_SCTLR2.
+On the host, EL0 is user space of a VHE host: `HCR_EL2` is `HCR_HOST_VHE_FLAGS` (`E2H` and `TGE`
+set) and `HCRX_EL2` is what `__init_el2_hcrx` sets.
+In the guest, `HCR_EL2` and `HCRX_EL2` are what KVM sets while a guest runs (`TGE` clear), so EL0
+is in the EL1&0 regime.
+`SCTLR_EL1` and `SCTLR_EL2` are Linux's `INIT_SCTLR_EL1_MMU_ON` with MTE's `ATA` and `ATA0`, and
+`TCR_EL1` and `TCR_EL2` are what `__cpu_setup` sets for 4 KB pages, with `TBI0` and, as with
+`CONFIG_ARM64_MTE`, `TBI1`.
+`SCR_EL3` and `MDCR_EL3` are what Linux needs of firmware (Non-secure, EL2 enabled, the profiling
+buffer Non-secure). The constants' docstrings give each field and its source.
+`SatisfiableLinux` implies `SatisfiableTBI`, which implies `Satisfiable`; the older two are kept as
+the short forms a reader can check by eye.
+Limits: each is one witness, so it shows the clauses can hold together on that configuration, not
+on every one Linux may set up. The registers the clauses read that the witness does not set are
+zero: no shadow stack enabled (`GCSCRE0_EL1`), no profiling (`PMBLIMITR_EL1`, `PMSCR_ELx`) or
+branch records (`BRBCR_ELx`), `SCTLR2_ELx` and `MDCR_EL2` zero, and `IPS` and `HA` in `TCR_ELx`.
+`TCF0` is clear (no tag checking, `Inv.noTagCheck`). No exception level uses AArch32, and FEAT_RME
+is not implemented. The firmware registers are not checked against firmware source.
+That the hypotheses hold on yet other configurations is supported by the evidence for each clause
+(`Statement.lean`, "The environment, clause by clause") and by the hardware runs, not by a
+theorem.

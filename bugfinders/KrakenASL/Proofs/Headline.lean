@@ -547,6 +547,333 @@ theorem witness_tbi_ok : SatisfiableTBI := fun s p hlow hp =>
       hlow, fun e => featuresOK e _⟩,
     fun a instr ha hb => by rw [witness_tbi witnessOracle s _ _ rfl a instr ha, hb]; rfl⟩
 
+/-! ## The hypotheses can be met on a Linux host and in a KVM guest
+
+`SatisfiableLinux` and `SatisfiableLinuxGuest`: the witness above with EL2 and EL3 implemented,
+the features of a recent processor, and the control registers as Linux 7.4-rc4, its KVM and
+firmware set them. On the host EL0 is in EL2's host regime (VHE, `HCR_EL2.{E2H,TGE}` set); in the
+guest, in the EL1&0 regime (`TGE` clear). Bit positions are those of Arm's register descriptions
+(`SysReg_xml_A_profile-2026-12`). -/
+
+/-- `SCTLR_EL1` as Linux sets it, `INIT_SCTLR_EL1_MMU_ON` (`arch/arm64/include/asm/sysreg.h`) with
+`ATA` and `ATA0`, which `cpu_enable_mte` (`arch/arm64/kernel/cpufeature.c`) adds: `M` (0), `C` (2),
+`SA` (3), `SA0` (4), `SED` (8), `EOS` (11), `I` (12), `DZE` (14), `UCT` (15), `nTWE` (18),
+`TSCXT` (20), `IESB` (21), `EIS` (22), `SPAN` (23), `UCI` (26), `nTLSMD` (28), `LSMAOE` (29),
+`ITFSB` (37), `ATA0` (42), `ATA` (43), `EPAN` (57). `A` (1), `E0E` (24), `EE` (25) and `TCF0`
+(39:38) are clear. A VHE host writes it to `SCTLR_EL2` through the `SCTLR_EL1` name. -/
+def linuxSCTLR : BitVec 64 := 0x2000c2034f4d91d
+
+/-- `TCR_EL1` as Linux's `__cpu_setup` (`arch/arm64/mm/proc.S`) sets it with 4 KB pages, 48-bit
+addresses, `CONFIG_RANDOMIZE_BASE` and `CONFIG_ARM64_MTE`: `T0SZ` (5:0) = `T1SZ` (21:16) = 16,
+`IRGN0` (9:8) = `ORGN0` (11:10) = `IRGN1` (25:24) = `ORGN1` (27:26) = 0b01, `SH0` (13:12) = `SH1`
+(29:28) = 0b11, `TG0` (15:14) = 0b00 and `TG1` (31:30) = 0b10 (4 KB), `A1` (22), `AS` (36),
+`TBI0` (37), `TBI1` (38), `TBID1` (52), `NFD1` (54), `TCMA1` (58). `IPS` and `HA`, which Linux
+computes from the processor, are left 0. A VHE host writes it to `TCR_EL2` (the same layout when
+`HCR_EL2.E2H` is set) through the `TCR_EL1` name. -/
+def linuxTCR : BitVec 64 := 0x4500070b5503510
+
+/-- `HCR_EL2` of a VHE host, `HCR_HOST_VHE_FLAGS` (`arch/arm64/include/asm/kvm_arm.h`): `FMO` (3),
+`IMO` (4), `AMO` (5), `TGE` (27), `RW` (31), `E2H` (34). -/
+def linuxHostHCR : BitVec 64 := 0x488000038
+
+/-- `HCR_EL2` while a KVM guest runs on a VHE host: `HCR_GUEST_FLAGS` (`kvm_arm.h`: `VM` (0),
+`SWIO` (1), `PTW` (2), `FMO` (3), `IMO` (4), `AMO` (5), `FB` (9), `BSU` (11:10) = 0b01, `TWI`
+(13), `TWE` (14), `TID1` (16), `TID3` (18), `TSC` (19), `TIDCP` (20), `TACR` (21), `TSW` (22),
+`RW` (31), `TLOR` (35)), with what `vcpu_set_hcr` (`arch/arm64/kvm/sys_regs.c`) adds on a VHE host
+with FEAT_S2FWB and MTE: `E2H` (34), `FWB` (46), `TID2` (17), `ATA` (56), and `API` (41) and
+`APK` (40) for a guest with pointer authentication (`arch/arm64/kvm/arm.c`). `TGE` (27) is
+clear. -/
+def linuxGuestHCR : BitVec 64 := 0x100430c807f663f
+
+/-- `HCRX_EL2` of the host, as `__init_el2_hcrx` (`arch/arm64/include/asm/el2_setup.h`) sets it
+with FEAT_GCS: `MSCEn` (11), `TCR2En` (14), `GCSEn` (22), `EnFPM` (23). -/
+def linuxHostHCRX : BitVec 64 := 0xc04800
+
+/-- `HCRX_EL2` while a KVM guest runs, as `vcpu_set_hcrx` (`arch/arm64/include/asm/kvm_emulate.h`)
+sets it for a guest with FEAT_SCTLR2: `SMPME` (5), `SCTLR2En` (15). -/
+def linuxGuestHCRX : BitVec 64 := 0x8020
+
+/-- `SCR_EL3` as firmware leaves it for a Non-secure EL2 (no firmware source is checked here; the
+fields are those Linux needs): `NS` (0), `HCE` (8), `RW` (10), `APK` (16), `API` (17), `ATA` (26),
+`HXEn` (38), `GCSEn` (39), `SCTLR2En` (44). `EEL2` (18) is clear. -/
+def linuxSCR3 : BitVec 64 := 0x10c004030501
+
+/-- `MDCR_EL3` with the profiling buffer owned by the Non-secure state: `NSPB` (13:12) = 0b11. -/
+def linuxMDCR3 : BitVec 64 := 0x3000
+
+/-- The features of the Linux witnesses: AArch64 at every exception level, the Secure state with
+Secure EL2, VHE, and FEAT_LSE2, FEAT_MTE and FEAT_MTE2, FEAT_HCX, FEAT_XS, FEAT_GCS, FEAT_SPE,
+FEAT_BRBE, FEAT_CPA and FEAT_CPA2, FEAT_PAuth and FEAT_SCTLR2. -/
+def linuxFeatures : Feature → Bool := fun f => match f with
+  | .FEAT_AA64 | .FEAT_AA64EL0 | .FEAT_AA64EL1 | .FEAT_AA64EL2 | .FEAT_AA64EL3 | .FEAT_Secure
+  | .FEAT_SEL2 | .FEAT_VHE | .FEAT_LSE2 | .FEAT_MTE | .FEAT_MTE2 | .FEAT_HCX | .FEAT_XS | .FEAT_GCS
+  | .FEAT_SPE | .FEAT_BRBE | .FEAT_CPA | .FEAT_CPA2 | .FEAT_PAuth | .FEAT_SCTLR2 => true
+  | _ => false
+
+/-- The witness on a Linux host (`guest` false) or in a KVM guest (`guest` true): `witness`'s state
+with the registers and features above. The registers the theorems read and these leave out are
+`witness`'s, zero: no shadow stack, no profiling or branch records, `SCTLR2_ELx` and `MDCR_EL2`
+zero. -/
+def witnessLinux (guest : Bool) (s : MachineData) (pc : Int64) : St :=
+  { witnessCU witnessOracle s pc with
+    «_HCR_EL2» := if guest then linuxGuestHCR else linuxHostHCR,
+    «_HCRX_EL2» := if guest then linuxGuestHCRX else linuxHostHCRX,
+    «_SCTLR_EL1» := linuxSCTLR,
+    «_SCTLR_EL2» := linuxSCTLR,
+    «_TCR_EL1» := linuxTCR,
+    «_TCR_EL2» := linuxTCR,
+    «_SCR_EL3» := linuxSCR3,
+    «_MDCR_EL3» := linuxMDCR3,
+    oracle_IsFeatureImplemented := linuxFeatures }
+
+theorem linux_mm00x : Asl.Bits.matchMask ⟨3, 3#3⟩ "00x" = false := by decide
+theorem linux_mm01x : Asl.Bits.matchMask ⟨3, 3#3⟩ "01x" = true := by decide
+theorem linux_e0e : BitVec.setWidth 1 (linuxSCTLR >>> 24) = 0#1 := by decide
+theorem linux_nspb : Asl.Bits.concat ⟨1, 0#1⟩ ⟨2, 3#2⟩ = ⟨3, 3#3⟩ := by rfl
+
+/-! Each clause of `Inv` is about every state `σ'` with a Linux witness's configuration. The
+lemmas below compute, for such a `σ'`, the spec's answers the clauses depend on (EL0 is in EL2's
+host regime or, in the guest, in the EL1&0 regime, in the Non-secure state, and no exception
+level uses AArch32), one function at a time: unfolding a clause's whole call graph at once
+exceeds `simp`'s recursion depth. -/
+
+section
+variable (g : Bool) (s : MachineData) (pc : Int64) (σ' : St)
+  (h : σ'.fixed = (witnessLinux g s pc).fixed)
+include h
+
+theorem linux_fix : σ'.PSTATE.EL = ⟨2, 0⟩ ∧ σ'.PSTATE.nRW = ⟨1, 0⟩ ∧
+    σ'.oracle_IsFeatureImplemented = linuxFeatures ∧ σ'._SCR_EL3 = linuxSCR3 ∧
+    σ'._HCR_EL2 = (if g then linuxGuestHCR else linuxHostHCR) ∧
+    σ'._HCRX_EL2 = (if g then linuxGuestHCRX else linuxHostHCRX) ∧
+    σ'._TCR_EL1 = linuxTCR ∧ σ'._TCR_EL2 = linuxTCR ∧ σ'._GCSCRE0_EL1 = 0 ∧
+    σ'._SCTLR_EL1 = linuxSCTLR ∧ σ'._SCTLR_EL2 = linuxSCTLR ∧ σ'._MDCR_EL2 = 0 ∧
+    σ'._MDCR_EL3 = linuxMDCR3 ∧ σ'._PMBLIMITR_EL1 = 0 ∧ σ'._PMBSR_EL1 = 0 ∧
+    σ'._PMSCR_EL1 = 0 ∧ σ'._PMSCR_EL2 = 0 ∧ σ'._BRBCR_EL1 = 0 ∧ σ'._BRBCR_EL2 = 0 ∧
+    σ'._BRBFCR_EL1 = 0 ∧ σ'._SCTLR2_EL1 = 0 ∧ σ'._SCTLR2_EL2 = 0 ∧ σ'._EDSCR = 0 := by
+  simp only [St.fixed, witnessLinux, witnessCU, Prod.mk.injEq] at h
+  obtain ⟨h1, h2, h3, h4, h5, ⟨h6, h7, h8, h9⟩, ⟨h10, h11, h12⟩, h13, ⟨h14, h15⟩,
+    ⟨h16, h17, h18, ⟨h19, h20, h21⟩, ⟨h22, h23⟩, ⟨h24, h25, h26⟩⟩, ⟨h27, h28, h29, h30, h31⟩⟩ := h
+  exact ⟨h1, h2, h5, h7, h8, h9, h10, h11, h13, h14, h15, h16, h17, h18, h19, h22, h23, h24, h25,
+    h26, h27, h28, h29⟩
+
+theorem linux_secBelow : IsSecureBelowEL3.run σ' = .ok (false, σ') := by
+  obtain ⟨hel, hn, hf, hs3, hh, hx, ht1, ht2, hg, hs1, hs2, hm2, hm3, hpl, hpb, hps1, hps2, hb1,
+    hb2, hbf, hsa1, hsa2, hed⟩ := linux_fix g s pc σ' h
+  simp [IsSecureBelowEL3, IsFeatureImplemented, hf, linuxFeatures, HaveEL, HaveAArch64, SCR_EL3,
+    hs3, linuxSCR3, Asl.Bits.slice, Asl.Bits.eq, Asl.Bits.lit, SecureOnlyImplementation]
+
+theorem linux_aarch32 (n : Nat) (el : Asl.Bits) (hw : el.w = 2) :
+    (ELUsingAArch32_rec (n + 1) el).run σ' = .ok (false, σ') := by
+  obtain ⟨hel, hn, hf, hs3, hh, hx, ht1, ht2, hg, hs1, hs2, hm2, hm3, hpl, hpb, hps1, hps2, hb1,
+    hb2, hbf, hsa1, hsa2, hed⟩ := linux_fix g s pc σ' h
+  obtain ⟨w, v⟩ := el; simp only at hw; subst hw
+  have hv : v.toNat < 4 := v.isLt
+  rcases (by omega : v.toNat = 0 ∨ v.toNat = 1 ∨ v.toNat = 2 ∨ v.toNat = 3) with
+      hv | hv | hv | hv <;>
+    simp [ELUsingAArch32_rec, linux_secBelow g s pc σ' h, ELStateUsingAArch32_with,
+      ELStateUsingAArch32K_with, hv, IsFeatureImplemented, hf, linuxFeatures, HaveEL, HaveAArch64,
+      HaveAArch32EL, SCR_EL3, Asl.Bits.slice, Asl.Bits.eq, Asl.Bits.lit, Asl.assert]
+
+theorem linux_el2Enabled : EL2Enabled.run σ' = .ok (true, σ') := by
+  obtain ⟨hel, hn, hf, hs3, hh, hx, ht1, ht2, hg, hs1, hs2, hm2, hm3, hpl, hpb, hps1, hps2, hb1,
+    hb2, hbf, hsa1, hsa2, hed⟩ := linux_fix g s pc σ' h
+  simp [EL2Enabled, EL2Enabled_with, linux_aarch32 g s pc σ' h, IsFeatureImplemented, hf,
+    linuxFeatures, HaveEL, SCR_EL3, hs3, linuxSCR3, Asl.Bits.slice, Asl.Bits.eq, Asl.Bits.lit]
+
+theorem linux_inHost0 : (ELIsInHost ⟨2, 0#2⟩).run σ' = .ok (!g, σ') := by
+  obtain ⟨hel, hn, hf, hs3, hh, hx, ht1, ht2, hg, hs1, hs2, hm2, hm3, hpl, hpb, hps1, hps2, hb1,
+    hb2, hbf, hsa1, hsa2, hed⟩ := linux_fix g s pc σ' h
+  cases g <;>
+  simp [ELIsInHost, ELIsInHost_with, EL2Enabled_with, linux_aarch32 _ s pc σ' h,
+    EffectiveHCR_EL2_E2H, HCR_EL2, hh, linuxHostHCR, linuxGuestHCR, Asl.Bits.concat,
+    IsFeatureImplemented, hf, linuxFeatures, HaveEL, SCR_EL3, hs3, linuxSCR3, Asl.Bits.slice,
+    Asl.Bits.eq, Asl.Bits.lit]
+
+theorem linux_S1 :
+    (S1TranslationRegime ⟨2, 0#2⟩).run σ' = .ok (if g then ⟨2, 1#2⟩ else ⟨2, 2#2⟩, σ') := by
+  obtain ⟨hel, hn, hf, hs3, hh, hx, ht1, ht2, hg, hs1, hs2, hm2, hm3, hpl, hpb, hps1, hps2, hb1,
+    hb2, hbf, hsa1, hsa2, hed⟩ := linux_fix g s pc σ' h
+  have hi := linux_inHost0 g s pc σ' h
+  cases g <;>
+  simp [S1TranslationRegime, ELUsingAArch32, linux_aarch32 _ s pc σ' h, hi, hf, linuxFeatures,
+    IsFeatureImplemented, HaveEL, Asl.Bits.slice, Asl.Bits.eq, Asl.Bits.lit]
+
+theorem linux_cur : (SecurityStateAtEL ⟨2, 0#2⟩).run σ' = .ok (.SS_NonSecure, σ') := by
+  obtain ⟨hel, hn, hf, hs3, hh, hx, ht1, ht2, hg, hs1, hs2, hm2, hm3, hpl, hpb, hps1, hps2, hb1,
+    hb2, hbf, hsa1, hsa2, hed⟩ := linux_fix g s pc σ' h
+  simp [SecurityStateAtEL, ELUsingAArch32, linux_aarch32 g s pc σ' h, hf, hs3, linuxFeatures,
+    IsFeatureImplemented, HaveEL, SCR_EL3, linuxSCR3, Asl.Bits.slice, Asl.Bits.eq, Asl.Bits.lit,
+    Asl.assert, SecureOnlyImplementation, HaveSecureState, Asl.Bits.concat, EffectiveSCR_EL3_NS,
+    EffectiveSCR_EL3_NS_with, EffectiveSCR_EL3_NSE]
+
+theorem linux_TR0 :
+    (TranslationRegime ⟨2, 0#2⟩).run σ' =
+      .ok (if g then .Regime_EL10 else .Regime_EL20, σ') := by
+  obtain ⟨hel, -⟩ := linux_fix g s pc σ' h
+  have hi := linux_inHost0 g s pc σ' h
+  have hc := linux_cur g s pc σ' h
+  cases g <;>
+  simp [TranslationRegime, CurrentSecurityState, hel, hc, hi, Asl.Bits.eq, Asl.Bits.lit]
+
+theorem linux_TR : (TranslationRegime σ'.PSTATE.EL).run σ' =
+    .ok (if g then .Regime_EL10 else .Regime_EL20, σ') := by
+  obtain ⟨hel, -⟩ := linux_fix g s pc σ' h
+  rw [hel]; exact linux_TR0 g s pc σ' h
+
+theorem linux_sctlr_elx : SCTLR_ELx.run σ' = .ok (⟨64, linuxSCTLR⟩, σ') := by
+  obtain ⟨hel, hn, hf, hs3, hh, hx, ht1, ht2, hg, hs1, hs2, hm2, hm3, hpl, hpb, hps1, hps2, hb1,
+    hb2, hbf, hsa1, hsa2, hed⟩ := linux_fix g s pc σ' h
+  have h1 := linux_S1 g s pc σ' h
+  cases g <;>
+  simp [SCTLR_ELx, «S1TranslationRegime-1», SCTLR_EL, SCTLR_EL1, SCTLR_EL2, h1, hel, hs1, hs2,
+    Asl.Bits.eq, Asl.Bits.lit]
+
+theorem linux_addrTop (a : Asl.Bits) (instr : Bool) (ha : a.w = 64) :
+    (AddrTop a instr ⟨2, 0⟩).run σ' =
+      .ok (if a.v.toNat >>> 55 % 2 = 1 ∧ instr = true then 63 else 55, σ') := by
+  obtain ⟨hel, hn, hf, hs3, hh, hx, ht1, ht2, hg, hs1, hs2, hm2, hm3, hpl, hpb, hps1, hps2, hb1,
+    hb2, hbf, hsa1, hsa2, hed⟩ := linux_fix g s pc σ' h
+  have h1 := linux_S1 g s pc σ' h
+  have hi := linux_inHost0 g s pc σ' h
+  have ha32 := linux_aarch32 g s pc σ' h
+  obtain ⟨aw, av⟩ := a
+  simp only at ha; subst ha
+  cases g <;> cases instr <;> by_cases hm : av.toNat >>> 55 % 2 = 1 <;>
+  simp [AddrTop, EffectiveTBI, ELUsingAArch32, ha32, h1, hi, ht1, ht2, TCR_EL1, TCR_EL2, linuxTCR,
+    hf, linuxFeatures, IsFeatureImplemented, HaveEL, Asl.Bits.slice, Asl.Bits.eq, Asl.Bits.lit,
+    Asl.assert, hm]
+
+theorem linux_noGcs : (GCSPCREnabled ⟨2, 0⟩).run σ' = .ok (false, σ') := by
+  obtain ⟨hel, hn, hf, hs3, hh, hx, ht1, ht2, hg, hs1, hs2, hm2, hm3, hpl, hpb, hps1, hps2, hb1,
+    hb2, hbf, hsa1, hsa2, hed⟩ := linux_fix g s pc σ' h
+  have hi := linux_inHost0 g s pc σ' h
+  cases g <;>
+  simp [GCSPCREnabled, GCSPCRSelected, GCSEnabled, GCSCRE0_EL1, hg, HCRX_EL2, IsHCRXEL2Enabled,
+    ELUsingAArch32, IsFeatureImplemented, HaveEL, SCR_EL3, Asl.Bits.slice, Asl.Bits.eq,
+    Asl.Bits.lit]
+
+theorem linux_noAlign : AlignmentEnforced.run σ' = .ok (false, σ') := by
+  obtain ⟨hel, hn, hf, hs3, hh, hx, ht1, ht2, hg, hs1, hs2, hm2, hm3, hpl, hpb, hps1, hps2, hb1,
+    hb2, hbf, hsa1, hsa2, hed⟩ := linux_fix g s pc σ' h
+  have ht := linux_TR g s pc σ' h
+  cases g <;>
+  simp [AlignmentEnforced, ht, SCTLR_EL1, SCTLR_EL2, hs1, hs2, linuxSCTLR, ELUsingAArch32,
+    linux_aarch32 _ s pc σ' h, Asl.Bits.slice, Asl.Bits.eq, Asl.Bits.lit]
+
+theorem linux_le : (BigEndian .AccessType_GPR).run σ' = .ok (false, σ') := by
+  obtain ⟨hel, hn, hf, hs3, hh, hx, ht1, ht2, hg, hs1, hs2, hm2, hm3, hpl, hpb, hps1, hps2, hb1,
+    hb2, hbf, hsa1, hsa2, hed⟩ := linux_fix g s pc σ' h
+  have hv : σ'.PSTATE.EL.v.toNat = 0 := by rw [hel]; rfl
+  have hnv : σ'.PSTATE.nRW.v.toNat = 0 := by rw [hn]; rfl
+  simp [BigEndian, UsingAArch32, HaveAArch32, linux_sctlr_elx g s pc σ' h, linux_e0e, hel, hv, hn,
+    hnv, hf, linuxFeatures, IsFeatureImplemented, HaveAArch64, Asl.Bits.slice, Asl.Bits.eq,
+    Asl.Bits.lit, Asl.assert]
+
+theorem linux_cpa : (EffectiveCPTA ⟨2, 0⟩).run σ' = .ok (⟨1, 0⟩, σ') := by
+  obtain ⟨hel, hn, hf, hs3, hh, hx, ht1, ht2, hg, hs1, hs2, hm2, hm3, hpl, hpb, hps1, hps2, hb1,
+    hb2, hbf, hsa1, hsa2, hed⟩ := linux_fix g s pc σ' h
+  have ht := linux_TR0 g s pc σ' h
+  cases g <;>
+  simp [EffectiveCPTA, Halted, EDSCR, hed, IsSCTLR2EL1Enabled, IsSCTLR2EL2Enabled, SCTLR2_EL1,
+    SCTLR2_EL2, HCRX_EL2, IsHCRXEL2Enabled, ELUsingAArch32, hf, linuxFeatures, IsFeatureImplemented,
+    HaveEL, SCR_EL3, Asl.Bits.slice, Asl.Bits.eq, Asl.Bits.lit]
+
+theorem linux_tcf (read : Bool) :
+    (AArch64_EffectiveTCF ⟨2, 0⟩ read).run σ' = .ok (.TCFType_Ignore, σ') := by
+  obtain ⟨hel, hn, hf, hs3, hh, hx, ht1, ht2, hg, hs1, hs2, hm2, hm3, hpl, hpb, hps1, hps2, hb1,
+    hb2, hbf, hsa1, hsa2, hed⟩ := linux_fix g s pc σ' h
+  have ht := linux_TR0 g s pc σ' h
+  cases g <;>
+  simp [AArch64_EffectiveTCF, ht, SCTLR_EL1, SCTLR_EL2, hs1, hs2, linuxSCTLR, Asl.Bits.slice,
+    Asl.Bits.eq, Asl.Bits.lit]
+
+theorem linux_spe : StatisticalProfilingEnabled.run σ' = .ok (false, σ') := by
+  obtain ⟨hel, hn, hf, hs3, hh, hx, ht1, ht2, hg, hs1, hs2, hm2, hm3, hpl, hpb, hps1, hps2, hb1,
+    hb2, hbf, hsa1, hsa2, hed⟩ := linux_fix g s pc σ' h
+  have hv : σ'.PSTATE.EL.v.toNat = 0 := by rw [hel]; rfl
+  have hnv : σ'.PSTATE.nRW.v.toNat = 0 := by rw [hn]; rfl
+  simp [StatisticalProfilingEnabled, «StatisticalProfilingEnabled-1», ProfilingBufferEnabled,
+    ProfilingBufferOwner, UsingAArch32, HaveAArch32, PMBLIMITR_EL1, linux_mm00x, linux_mm01x,
+    IsSecureEL2Enabled, IsSecureEL2Enabled_with, MDCR_EL2, MDCR_EL3, EffectiveMDCR_EL3_NSPB,
+    ELUsingAArch32, linux_nspb, linux_aarch32 g s pc σ' h, hel, hv, hn, hnv, hf, hm2, hm3, hpl,
+    linuxFeatures, IsFeatureImplemented, HaveEL, HaveAArch64, SCR_EL3, linuxMDCR3, Asl.Bits.slice,
+    Asl.Bits.eq, Asl.Bits.lit, Asl.assert, SecureOnlyImplementation]
+
+theorem linux_brbe : (BranchRecordAllowed ⟨2, 0⟩).run σ' = .ok (false, σ') := by
+  obtain ⟨hel, hn, hf, hs3, hh, hx, ht1, ht2, hg, hs1, hs2, hm2, hm3, hpl, hpb, hps1, hps2, hb1,
+    hb2, hbf, hsa1, hsa2, hed⟩ := linux_fix g s pc σ' h
+  have hi := linux_inHost0 g s pc σ' h
+  cases g <;>
+  simp [BranchRecordAllowed, BRBFCR_EL1, BRBCR_EL1, BRBCR_EL2, ELUsingAArch32, MDCR_EL3,
+    CurrentSecurityState, linux_aarch32 _ s pc σ' h, HCR_EL2, hf, hm3, hbf, linuxFeatures,
+    IsFeatureImplemented, HaveEL, linuxMDCR3, Asl.Bits.slice, Asl.Bits.eq, Asl.Bits.lit]
+
+end
+
+theorem linux_bit55 {n : Nat} {v : BitVec n} (hb : v.getLsbD 55 = false) :
+    ¬ v.toNat >>> 55 % 2 = 1 := by
+  simp [BitVec.getLsbD, Nat.testBit, Nat.one_and_eq_mod_two] at hb
+  omega
+
+theorem linux_stack (g : Bool) (s : MachineData) (pc : Int64) :
+    StackAlignChecked (witnessLinux g s pc) :=
+  ⟨_, linux_sctlr_elx g s pc _ rfl, by decide⟩
+
+/-- Every hypothesis of the theorems, for both Linux witnesses. -/
+theorem linux_setting (g : Bool) (s : MachineData) (p : Std.Rco Int64) (hlow : MemLow s.dmem)
+    (hp : p.upper = p.lower + 4) :
+    (Setting s p (witnessLinux g s p.lower) ∧ ∀ i, CompletePre i s (witnessLinux g s p.lower)) ∧
+      ∀ e, FeaturesOK e (witnessLinux g s p.lower) :=
+  ⟨⟨⟨⟨rfl, rfl, ⟨rfl, rfl, rfl⟩, rfl, rfl,
+      fun σ' h a instr ha => ⟨_, by split <;> simp, linux_addrTop g s _ σ' h a instr ha⟩,
+      linux_noGcs g s _, linux_noAlign g s _, linux_le g s _, linux_cpa g s _, linux_tcf g s _,
+      linux_spe g s _, linux_brbe g s _,
+      ⟨by simp [witnessLinux, witnessCU], by simp [witnessLinux, witnessCU]⟩,
+      .inr rfl, fun _ _ => rfl⟩,
+      ⟨fun r => by cases r <;> rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hlow⟩, hp⟩,
+      fun _ _ => .inr (linux_stack g s _)⟩, fun e => featuresOK e _⟩
+
+theorem linux_features (g : Bool) (s : MachineData) (pc : Int64) :
+    linuxRequiredFeatures.all (witnessLinux g s pc).oracle_IsFeatureImplemented = true := by
+  simp only [witnessLinux]; decide
+
+theorem linux_granule (g : Bool) (s : MachineData) (pc : Int64) :
+    (witnessLinux g s pc).oracle_ImpDefInt "Aligned quantity for atomic access" = 16 := by
+  simp [witnessLinux, witnessCU]
+
+theorem linux_addrTop55 (g : Bool) (s : MachineData) (pc : Int64) (a : Asl.Bits) (instr : Bool)
+    (ha : a.w = 64) (hb : a.v.getLsbD 55 = false) :
+    (AddrTop a instr ⟨2, 0⟩).run (witnessLinux g s pc) = .ok (55, witnessLinux g s pc) := by
+  have hn : ¬ (a.v.toNat >>> 55 % 2 = 1 ∧ instr = true) := fun h => linux_bit55 hb h.1
+  rw [linux_addrTop g s pc _ rfl a instr ha]; simp only [hn, ite_false]
+
+theorem witness_linux_ok : SatisfiableLinux := by
+  intro s p hlow hp
+  refine ⟨witnessLinux false s p.lower, linux_setting false s p hlow hp, linux_features _ _ _,
+    ?_, ?_, ?_, linux_sctlr_elx false s _ _ rfl, ?_, ?_, ?_, ?_, linux_granule _ _ _,
+    linux_addrTop55 false s _⟩ <;>
+  simp only [witnessLinux, witnessCU] <;> decide
+
+theorem witness_linux_guest_ok : SatisfiableLinuxGuest := by
+  intro s p hlow hp
+  refine ⟨witnessLinux true s p.lower, linux_setting true s p hlow hp, linux_features _ _ _,
+    ?_, ?_, linux_sctlr_elx true s _ _ rfl, ?_, ?_, ?_, ?_, linux_granule _ _ _,
+    linux_addrTop55 true s _⟩ <;>
+  simp only [witnessLinux, witnessCU, ite_true] <;> decide
+
+/-- `SatisfiableLinux` implies `SatisfiableTBI`. -/
+theorem satisfiableTBI_of_linux (h : SatisfiableLinux) : SatisfiableTBI := by
+  intro s p hl hp
+  obtain ⟨σ, hset, -, -, -, -, -, -, -, -, -, -, hat⟩ := h s p hl hp
+  exact ⟨σ, hset, hat⟩
+
+/-- `SatisfiableLinuxGuest` implies `SatisfiableTBI`. -/
+theorem satisfiableTBI_of_linuxGuest (h : SatisfiableLinuxGuest) : SatisfiableTBI := by
+  intro s p hl hp
+  obtain ⟨σ, hset, -, -, -, -, -, -, -, -, -, hat⟩ := h s p hl hp
+  exact ⟨σ, hset, hat⟩
+
 /-! ## Excluded loads and stores: Kraken is unsound -/
 
 /-- The witness's choices, with a writeback or load-pair overlap raising an Undefined Instruction
