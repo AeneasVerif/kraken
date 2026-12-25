@@ -387,6 +387,17 @@ public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAnalyticBool.Meta
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAnalyticBool.SBatch00
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAnalyticBool.SBatch01
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAnalyticBool.SBatch02
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAnalyticXform
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAnalyticXform.Bounds
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAnalyticXform.Cert
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAnalyticXform.Chk0
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAnalyticXform.Enc0
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAnalyticXform.Lit
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAnalyticXform.Meta
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAnalyticXform.SBatch00
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAnalyticXform.SBatch01
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAnalyticXform.SBatch02
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAnalyticXformSoundness
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCad3D
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCad3D.Bounds
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCad3D.Cert
