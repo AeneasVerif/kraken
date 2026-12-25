@@ -727,8 +727,9 @@ def memFix (hw : Bool) (i : Instr) (s : MachineData) : R MachineData := do
       (some (base, Int64.ofInt off), s)
     | none => (ldstImm? i, s)
   let some (base, off) := ldst | return s
-  -- (for the harness, 16 bytes clear of the start: aligning SP moves the address down by up to 15)
-  let r1 ← rnd (memSize - 24)
+  -- (for the harness, 16 bytes clear of the start: aligning SP moves the address down by up to 15;
+  -- and 16 clear of the end, for a pair of doublewords)
+  let r1 ← rnd (memSize - 32)
   let r2 ← rnd (memSize + 16)
   let a : Int := if hw then (memBase.toNat + 16 + r1 : Nat) else (memBase.toNat + r2 : Nat) - 8
   -- A pair, one time in 4 (not for the harness): straddling an end of the memory between its
@@ -748,7 +749,18 @@ def memFix (hw : Bool) (i : Instr) (s : MachineData) : R MachineData := do
     let sp := BitVec.ofInt 64 (a - off.toInt) &&& ~~~0xF
     let sp := if !hw && mis == 0 then sp + BitVec.ofNat 64 (1 + by_) else sp
     return { s with regs := { s.regs with SP := UInt64.ofBitVec sp } }
-  | .reg x => return { s with regs := s.regs.setXReg x (BitVec.ofInt 64 (a - off.toInt)) }
+  | .reg x =>
+    match ldstReg? i with
+    | some (_, er) =>
+      if er.reg.reg.base == .reg x then
+        -- The base register is the index register too (`[x30, w30, uxtw]`), so one value sets
+        -- both: for `v` in `[0, 2^31)` every extension of `v` is `v`, and the address is
+        -- `v * (1 + 2^shift)`, at most `2^shift` (8) below `a`.
+        let sh : Nat := match er.ext.amount with | .E0 => 0 | .E1 => 1 | .E2 => 2 | .E3 => 3
+        let k : Nat := 1 + 2 ^ sh
+        return { s with regs := s.regs.setXReg x (BitVec.ofInt 64 (a / k)) }
+      else return { s with regs := s.regs.setXReg x (BitVec.ofInt 64 (a - off.toInt)) }
+    | none => return { s with regs := s.regs.setXReg x (BitVec.ofInt 64 (a - off.toInt)) }
 
 structure Test where
   i : Instr
