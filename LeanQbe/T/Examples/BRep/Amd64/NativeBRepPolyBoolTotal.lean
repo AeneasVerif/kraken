@@ -22,9 +22,8 @@ meta import LeanQbe.T.Native.Std3Guard
 # Closed Host-Free SysV x86-64 `byteSem` Realization (`NativeBRepPolyBoolTotal`)
 
 Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`, `0` `unsafe`:
-* Materializes per-function `TFlatFn` bridges for all `22` pure-GPR functions of
-  `brepPolyBoolTotalUnit` (`15` exported public API symbols + `7` internal helpers `mag_add`,
-  `mag_sub`, `copy_pt`, `sh_emit_side`, `filter_leaf_step`, `poly_to_work`, `filter_node_step`)
+* Materializes per-function `TFlatFn` bridges for all `34` pure-GPR functions of
+  `brepPolyBoolTotalUnit` (`20` exported public API symbols + `14` internal helpers)
   to relocation-free SysV x86-64 machine code (`brepPolyBoolTotalImg`) and proves
   `abiClean` + `noBareRelLabelProg`.
 * Registers `@[native_realization] brepPolyBoolTotalReal : Realization byteSem
@@ -112,7 +111,7 @@ public theorem brepPolyBoolTotalX64_link :
     checkLinkList x64Layout [] (SegChunks.allChunks [brepPolyBoolTotalSeg]) = true := by
   t_kernel_rfl
 
-/-- Closed `22`-fn SysV x86-64 `LinkedCert` for `brepPolyBoolTotalMod`. -/
+/-- Closed `34`-fn SysV x86-64 `LinkedCert` for `brepPolyBoolTotalMod`. -/
 @[expose] public noncomputable def brepPolyBoolTotalCert :
     LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
       brepPolyBoolTotalMod [] [] 0 2048 :=
@@ -127,6 +126,9 @@ public abbrev brepPolyBoolTotalExports : List String :=
   , "brep_pbt_plane_dot_sgn"
   , "brep_pbt_hom_pt_eq"
   , "brep_pbt_hom_edge_isect"
+  , "brep_pbt_bi_divexact"
+  , "brep_pbt_bi_gcd"
+  , "brep_pbt_reduce_hom_pt"
   , "brep_pbt_sh_split_poly_hom"
   , "brep_pbt_check_bsp_wf"
   , "brep_pbt_filter_poly_in_bsp"
@@ -134,6 +136,8 @@ public abbrev brepPolyBoolTotalExports : List String :=
   , "brep_pbt_dihedral_lt"
   , "brep_pbt_pair_pinch_edge"
   , "brep_pbt_extract_cellular_shells"
+  , "brep_pbt_build_nesting_tree"
+  , "brep_pbt_eval_nested_bool_mask"
   ]
 
 qbe_realize brepPolyBoolTotalUnit exports
@@ -145,6 +149,9 @@ qbe_realize brepPolyBoolTotalUnit exports
   , "brep_pbt_plane_dot_sgn"
   , "brep_pbt_hom_pt_eq"
   , "brep_pbt_hom_edge_isect"
+  , "brep_pbt_bi_divexact"
+  , "brep_pbt_bi_gcd"
+  , "brep_pbt_reduce_hom_pt"
   , "brep_pbt_sh_split_poly_hom"
   , "brep_pbt_check_bsp_wf"
   , "brep_pbt_filter_poly_in_bsp"
@@ -152,9 +159,11 @@ qbe_realize brepPolyBoolTotalUnit exports
   , "brep_pbt_dihedral_lt"
   , "brep_pbt_pair_pinch_edge"
   , "brep_pbt_extract_cellular_shells"
+  , "brep_pbt_build_nesting_tree"
+  , "brep_pbt_eval_nested_bool_mask"
   ] (name := brepPolyBoolTotal) (cert := brepPolyBoolTotalCert)
 
-/-- Closed SysV x86-64 `ImageOk` theorem exporting all `15` pure-GPR `PolyBoolTotal` symbols. -/
+/-- Closed SysV x86-64 `ImageOk` theorem exporting all `20` pure-GPR `PolyBoolTotal` symbols. -/
 public theorem brepPolyBoolTotalImg_ok :
     ImageOk brepPolyBoolTotalImg brepPolyBoolTotalExports :=
   ImageOk.of_checkValidNat brepPolyBoolTotalImg.valid

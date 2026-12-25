@@ -5,20 +5,26 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Flat
 public import LeanQbe.T.InlinePlan
 public import LeanQbe.T.Examples.NumOpt.Src.Convex.DualShard
 meta import Lean
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.InlinePlan
+meta import LeanQbe.T.MainHints
+meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.MainCertInline
+meta import LeanQbe.T.MainCertMeta
 meta import LeanQbe.T.Examples.NumOpt.Src.Convex.DualShard
 
 /-!
-# Plan-Inlined `TFlatFn` Data Leaf for `bwenDualShardMod` (`NumOpt.Amd64.DualShard.Flat`)
+# Plan-Inlined `TFlatFn` & Live Stack-Bounds Leaf (`NumOpt.Amd64.DualShard.Flat`)
 
 Materializes all `44` functions of `bwenDualShardMod.inlinePlan dualShardInlPlan` into exposed
-noncomputable `TFlatFn` slices (`fnSlice0..fnSlice16`) with per-function kernel `rfl` bridges for
-parallel sharded `seg_cert!`.
+noncomputable `TFlatFn` slices (`fnSlice0..fnSlice16`) with per-function kernel `rfl` bridges,
+and computes reverse-accumulated callee stack bounds (`ext0..ext16`, `maxBound = 4096`) with zero
+serialized `Hints` literals in `.olean.private`.
 -/
 
 set_option autoImplicit false
@@ -60,6 +66,7 @@ private theorem ds_inl_cons_eq (plan : InlPlan) (cands : List Fn) (fn fn' : Fn)
 meta section
 
 open Lean Elab Command
+open LeanQbe.T.Amd64
 
 private def peelListElems (listE : Lean.Expr) : Lean.MetaM (Array Lean.Expr) := do
   let mut cur := listE
@@ -104,9 +111,31 @@ run_cmd do
       (30, 33), (33, 34), (34, 35),
       (35, 36), (36, 37), (37, 38), (38, 39),
       (39, 41), (41, 42), (42, 43), (43, 44)]
+  let hintsFn := spillHintsFn x64Isa
+  let tasks := tfs.toArray.map fun tf => Task.spawn fun () =>
+    let ef := earlyOptFlat tf
+    let mf := midStageFlat x64LegalTarget ef
+    let h := hintsFn mf.toFn
+    (mf.sig, h, TFlat.ext mf.body)
+  let stage1 := tasks.map Task.get
+  let mut accExt : List (SigEntry × Nat) := []
+  let mut allPairs : Array (SigEntry × Nat) := #[]
+  let mut bi := 0
+  for (sig, h, ext) in stage1 do
+    match checkAndBoundExt x64Isa x64Isa.frame.raBytes [] 0 accExt h ext with
+    | none => throwError "NumOpt.Amd64.DualShard.Flat: bound check failed at {bi} ({sig.1})"
+    | some b =>
+      if b > 4096 then
+        throwError "NumOpt.Amd64.DualShard.Flat: stack bound {b} > 4096 at {sig.1}"
+      accExt := (sig, b) :: accExt
+      allPairs := allPairs.push (sig, b)
+    bi := bi + 1
+  let extElemTy := Lean.toTypeExpr (SigEntry × Nat)
+  let tys := mkCertTypes
   liftCoreM do
     let nilFnE := mkApp (Lean.mkConst ``List.nil [1]) fnTy
     let mut fnParts : Array Lean.Expr := #[]
+    let mut prevExtE := mkApp (Lean.mkConst ``List.nil [.zero]) extElemTy
     for si in [:slices.size] do
       let (a, b) := slices[si]!
       let fSub := (flatArr.extract a b).toList
@@ -116,6 +145,13 @@ run_cmd do
       addCertDef fpNm listFlatTy (InlineMeta.mkListLit .zero flatTy fSub) false
       addCertDef fnNm listFnTy (InlineMeta.mkListLit 1 fnTy fnSub) false
       fnParts := fnParts.push (Lean.mkConst fnNm)
+      let psRev : List (SigEntry × Nat) := (allPairs.extract a b).toList.reverse
+      let cNm := ns ++ Name.mkSimple s!"extChunk{si}"
+      let eNm := ns ++ Name.mkSimple s!"ext{si}"
+      addCertDef cNm tys.listExtTy (Lean.toExpr psRev) true
+      addCertDef eNm tys.listExtTy prevExtE true
+      prevExtE := mkApp3 (Lean.mkConst ``List.append [.zero]) extElemTy
+        (Lean.mkConst cNm) (Lean.mkConst eNm)
     let mut candsArr : Array Lean.Expr := Array.mkEmpty 45
     let mut curCands := nilFnE
     for i in [:44] do
