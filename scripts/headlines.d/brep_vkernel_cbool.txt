@@ -1,0 +1,76 @@
+# One per line: <module to import> <fully qualified constant>.
+# Stage P3a: Dual-Arch Verified General Face-Level Curved Analytic Boolean Kernel
+# (NativeBRepVKernelCurvedBool, 16 pure-GPR fns / 9 exports, Amd64 9,720 B + Arm64 7,000 B, 0 relocations).
+# All 64 headlines below (16 CoreMath + 12 Math incl. 3 concrete curved witnesses +
+# 16 Tier-1 WP + 7 SegCert/Unit + 12 CallSpecs/NativeSpecs + Amd64 brepVkCbImg_ok) are verified
+# audit_axioms --strict-std3 bad=0 (0 unsafe, <= std3);
+# Amd64.NativeBRepVKernelCurvedBool.brepVkCbReal (transitively covering brepVkCbImg_ok),
+# Arm64.NativeBRepVKernelCurvedBool.brepVkCbReal (transitively covering Arm64 brepVkCbImg_ok),
+# and all 42 dual-arch ByteSteps total-correctness, biconditional soundness, compositional
+# pipeline, and rax/X0=1#64 witness theorems carry passing in-file #assert_std3 + arch-isolated
+# #print axioms <= std3.
+
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCoreMath LeanQbe.T.Examples.BRep.Proofs.vkcb_umul64_hi_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCoreMath LeanQbe.T.Examples.BRep.Proofs.vkcb_mul128_hi_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCoreMath LeanQbe.T.Examples.BRep.Proofs.vkcb_cmp_mul128_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCoreMath LeanQbe.T.Examples.BRep.Proofs.vkcb_sub_mul128_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCoreMath LeanQbe.T.Examples.BRep.Proofs.vkcb_abs_i128_le_rhs_iff
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCoreMath LeanQbe.T.Examples.BRep.Proofs.vkcb_surf_local_q_bounds
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCoreMath LeanQbe.T.Examples.BRep.Proofs.vkcb_conic_intermediate_bounds
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCoreMath LeanQbe.T.Examples.BRep.Proofs.vkcb_plane_quadric_conic_poly_eq
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCoreMath LeanQbe.T.Examples.BRep.Proofs.vkcb_plane_quadric_conic_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCoreMath LeanQbe.T.Examples.BRep.Proofs.vkcb_plane_quadric_conic_disc_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCoreMath LeanQbe.T.Examples.BRep.Proofs.vkcb_plane_quadric_conic_kind_sound
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCoreMath LeanQbe.T.Examples.BRep.Proofs.vkcb_surf_eval_raw_q_real_eq
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCoreMath LeanQbe.T.Examples.BRep.Proofs.vkcb_surf_tol_ok_q_real_iff
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCoreMath LeanQbe.T.Examples.BRep.Proofs.vkcb_chart_on_surf_real
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCoreMath LeanQbe.T.Examples.BRep.Proofs.vkcb_lift_uv_hom_eq_chart_real
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCoreMath LeanQbe.T.Examples.BRep.Proofs.vkcb_classify_csg_q_eq_real
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolMath LeanQbe.T.Examples.BRep.Proofs.vkcb_creal_ivt_sign_const
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolMath LeanQbe.T.Examples.BRep.Proofs.vkcb_uv_cell_sign_invariant_set3
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolMath LeanQbe.T.Examples.BRep.Proofs.vkcb_select_bool_faces_set3_sound
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolMath LeanQbe.T.Examples.BRep.Proofs.vkcb_countUnvis_set
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolMath LeanQbe.T.Examples.BRep.Proofs.vkcb_bfsScanHeStep_inv
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolMath LeanQbe.T.Examples.BRep.Proofs.vkcb_bfsScanHes_inv
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolMath LeanQbe.T.Examples.BRep.Proofs.vkcb_bfsExpandFuel_inv
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolMath LeanQbe.T.Examples.BRep.Proofs.vkcb_curved_stitch_flux_and_shells_sound
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolMath LeanQbe.T.Examples.BRep.Proofs.vkcb_curved_bool_total_and_set3_eq
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolMath LeanQbe.T.Examples.BRep.Proofs.vkcb_witness_tilted_plane_cyl_ellipse
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolMath LeanQbe.T.Examples.BRep.Proofs.vkcb_witness_plane_cone_hyperbola_and_circle
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolMath LeanQbe.T.Examples.BRep.Proofs.vkcb_witness_stitched_two_shells
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolConicWp LeanQbe.T.Examples.BRep.Proofs.vkcb_umul64_hi_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolConicWp LeanQbe.T.Examples.BRep.Proofs.vkcb_mul128_hi_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolConicWp LeanQbe.T.Examples.BRep.Proofs.vkcb_cmp_mul128_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolConicWp LeanQbe.T.Examples.BRep.Proofs.vkcb_store_sub_mul128_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolConicWp LeanQbe.T.Examples.BRep.Proofs.vkcb_check_surf_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolConicWp LeanQbe.T.Examples.BRep.Proofs.vkcb_plane_quadric_conic_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCurveWp LeanQbe.T.Examples.BRep.Proofs.vkcb_eval_surf_val_q_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCurveWp LeanQbe.T.Examples.BRep.Proofs.vkcb_eval_surf_sign_q_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCurveWp LeanQbe.T.Examples.BRep.Proofs.vkcb_surf_tol_ok_q_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCurveWp LeanQbe.T.Examples.BRep.Proofs.vkcb_certify_curve_on_pair_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCsgWp LeanQbe.T.Examples.BRep.Proofs.vkcb_classify_csg_q_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCellWp LeanQbe.T.Examples.BRep.Proofs.vkcb_lift_uv_and_classify_cells_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCsgWp LeanQbe.T.Examples.BRep.Proofs.vkcb_select_bool_faces_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolStitchWp LeanQbe.T.Examples.BRep.Proofs.vkcb_check_stitch_hes_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolStitchWp LeanQbe.T.Examples.BRep.Proofs.vkcb_bfs_expand_shell_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolStitchWp LeanQbe.T.Examples.BRep.Proofs.vkcb_verify_curved_stitch_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelCurvedBoolEnv
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelCurvedBoolMod_checkAcyclic
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelCurvedBool_allFns_wf
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelCurvedBoolSpecs_sigs
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelCurvedBoolSegCert
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelCurvedBoolMod_ok
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelCurvedBoolUnit
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkcbCheckSurf_callSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkcbCheckSurf_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkcbPlaneQuadricConic_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkcbEvalSurfValQ_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkcbEvalSurfSignQ_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkcbCertifyCurveOnPair_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkcbClassifyCsgQ_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkcbLiftUvAndClassifyCells_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkcbSelectBoolFaces_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkcbVerifyCurvedStitch_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCallSpecs LeanQbe.T.Examples.BRep.Proofs.witVkcbTiltPlaneCylPayload_length
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedBoolCallSpecs LeanQbe.T.Examples.BRep.Proofs.witVkcbPlaneQuadricConic_nativeSpec_ok
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCurvedBool LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCurvedBool.brepVkCbImg_ok

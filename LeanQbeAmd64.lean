@@ -472,6 +472,16 @@ public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCad3D.Meta
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCad3D.SBatch00
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCad3D.SBatch01
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCad3D.SBatch02
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCurvedBool
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCurvedBool.Bounds
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCurvedBool.Cert
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCurvedBool.Chk0
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCurvedBool.Enc0
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCurvedBool.Lit
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCurvedBool.Meta
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCurvedBool.SBatch00
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCurvedBool.SBatch01
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCurvedBoolSoundness
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCurvedSsi
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCurvedSsi.Bounds
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCurvedSsi.Cert
