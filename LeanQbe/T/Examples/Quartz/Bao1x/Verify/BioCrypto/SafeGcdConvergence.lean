@@ -100,7 +100,8 @@ private theorem p25519_pos : 0 < p25519 :=
 
 private theorem p25519_lt_pow255 : (p25519 : Int) < (2 : Int) ^ 255 := by
   have h19 : 19 < 2 ^ 255 :=
-    Nat.lt_of_lt_of_le (by decide : 19 < 2 ^ 5) (Nat.pow_le_pow_right (by decide) (by decide : 5 ≤ 255))
+    Nat.lt_of_lt_of_le (by decide : 19 < 2 ^ 5)
+      (Nat.pow_le_pow_right (by decide) (by decide : 5 ≤ 255))
   have hlt : p25519 < 2 ^ 255 := by unfold p25519; omega
   exact_mod_cast hlt
 
@@ -620,7 +621,8 @@ private theorem final_bound_neg :
         (by unfold rP; decide)
     have hmul := Int.mul_lt_mul_of_pos_left hp hpos
     grind
-  have h2 := Int.mul_le_mul_of_nonneg_left pow590_bound (by unfold rP; decide : (0 : Int) ≤ 946 * rP)
+  have h2 := Int.mul_le_mul_of_nonneg_left pow590_bound
+    (by unfold rP; decide : (0 : Int) ≤ 946 * rP)
   have h3 : (946 * rP) * (100 ^ 5 * rQ ^ 590) ≤ (106 : Int) ^ 5 * (634 * (rQ ^ 590 * rQ)) := by
     have hc : (946 * rP) * 100 ^ 5 ≤ 106 ^ 5 * (634 * rQ) := by unfold rP rQ; decide
     have := Int.mul_le_mul_of_nonneg_right hc (rQ_pow_nonneg 590)

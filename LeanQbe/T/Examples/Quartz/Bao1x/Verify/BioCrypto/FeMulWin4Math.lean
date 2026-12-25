@@ -199,7 +199,8 @@ theorem feMulWin4Prod_correct (a b : List Nat)
     let t := feMulWin4Prod a b
     t.length = 16 ∧ Limbs32Bounded t ∧
     evalLimbs32 t = evalLimbs32 a * evalLimbs32 b := by
-  rcases a with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | ⟨a4, _ | ⟨a5, _ | ⟨a6, _ | ⟨a7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
+  rcases a with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ |
+    ⟨a4, _ | ⟨a5, _ | ⟨a6, _ | ⟨a7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
     try (simp at ha_len)
   have ha0 : a0 < 2 ^ 32 := ha_bnd _ (by simp)
   have ha1 : a1 < 2 ^ 32 := ha_bnd _ (by simp)
@@ -238,7 +239,8 @@ theorem feMulWin4Prod_correct (a b : List Nat)
     · exact htake_bnd x h1
     · exact hp2_bnd x h2
   · rw [evalLimbs32_append, htake_len, hp2_eval]
-    have hp1_split : evalLimbs32 p1 = evalLimbs32 (p1.take 4) + 2 ^ 128 * evalLimbs32 (p1.drop 4) := by
+    have hp1_split :
+        evalLimbs32 p1 = evalLimbs32 (p1.take 4) + 2 ^ 128 * evalLimbs32 (p1.drop 4) := by
       have hsp := evalLimbs32_append (p1.take 4) (p1.drop 4)
       rw [List.take_append_drop, htake_len] at hsp
       exact hsp

@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.FiveCoreBioImemLoa
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Baochip1xCorrectnessSpec
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopSiliconTransfer
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Concurrency.Bao1xHardwareBridge
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Zero-Kraken-TCB Hardware & `23,397`-FF Dual-Silicon Crypto Bridge (`FiveCoreCryptoBridge`)
@@ -707,10 +708,6 @@ depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms dualSilicon_crypto_wireTransfer
 
-/-- info:
-'LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.all_6_bio_crypto_targets_vex_and_silicon_sound'
-depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms all_6_bio_crypto_targets_vex_and_silicon_sound
+#assert_std3 all_6_bio_crypto_targets_vex_and_silicon_sound
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective

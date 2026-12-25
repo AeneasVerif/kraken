@@ -85,9 +85,11 @@ theorem Effects.AllEnv.mono {p₁ p₂ : MachineState Data → env.State → Pro
   induction e with
   | done a => exact fun g => hp a g
   | nonmem_load _ _ _ _ ih =>
-    exact fun _ ⟨o, w⟩ => ⟨o, fun g₁ i => ⟨(w g₁ i).1, fun h v g₂ s => ih v _ g₂ ((w g₁ i).2 h v g₂ s)⟩⟩
+    exact fun _ ⟨o, w⟩ =>
+      ⟨o, fun g₁ i => ⟨(w g₁ i).1, fun h v g₂ s => ih v _ g₂ ((w g₁ i).2 h v g₂ s)⟩⟩
   | nonmem_store _ _ _ _ ih =>
-    exact fun _ ⟨o, w⟩ => ⟨o, fun g₁ i => ⟨(w g₁ i).1, fun h u g₂ s => ih _ g₂ ((w g₁ i).2 h u g₂ s)⟩⟩
+    exact fun _ ⟨o, w⟩ =>
+      ⟨o, fun g₁ i => ⟨(w g₁ i).1, fun h u g₂ s => ih _ g₂ ((w g₁ i).2 h u g₂ s)⟩⟩
   | undefined _ ih => exact fun g h v => ih v g (h v)
   | require_read_access _ _ ih | require_write_access _ _ ih | require_exec_access _ _ ih =>
     exact fun g => ih () g
@@ -100,10 +102,12 @@ theorem Effects.AllEnv.and {p₁ p₂ : MachineState Data → env.State → Prop
   | done _ => exact fun _ => And.intro
   | nonmem_load _ _ _ _ ih =>
     exact fun _ ⟨o, w₁⟩ ⟨_, w₂⟩ =>
-      ⟨o, fun g₁ i => ⟨(w₁ g₁ i).1, fun h v g₂ s => ih v _ g₂ ((w₁ g₁ i).2 h v g₂ s) ((w₂ g₁ i).2 h v g₂ s)⟩⟩
+      ⟨o, fun g₁ i =>
+        ⟨(w₁ g₁ i).1, fun h v g₂ s => ih v _ g₂ ((w₁ g₁ i).2 h v g₂ s) ((w₂ g₁ i).2 h v g₂ s)⟩⟩
   | nonmem_store _ _ _ _ ih =>
     exact fun _ ⟨o, w₁⟩ ⟨_, w₂⟩ =>
-      ⟨o, fun g₁ i => ⟨(w₁ g₁ i).1, fun h u g₂ s => ih _ g₂ ((w₁ g₁ i).2 h u g₂ s) ((w₂ g₁ i).2 h u g₂ s)⟩⟩
+      ⟨o, fun g₁ i =>
+        ⟨(w₁ g₁ i).1, fun h u g₂ s => ih _ g₂ ((w₁ g₁ i).2 h u g₂ s) ((w₂ g₁ i).2 h u g₂ s)⟩⟩
   | undefined _ ih => exact fun g h₁ h₂ v => ih v g (h₁ v) (h₂ v)
   | require_read_access _ _ ih | require_write_access _ _ ih | require_exec_access _ _ ih =>
     exact fun g => ih () g
