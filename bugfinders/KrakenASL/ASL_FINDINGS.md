@@ -639,11 +639,13 @@ Found by feeding the encoder check instructions drawn by Kraken's own fuzzer
 
 GNU as 2.47 takes the immediate offset of a load, store, pair or prefetch (unsigned, unscaled,
 pre-index and post-index forms) modulo 2^32, as a signed 32-bit value, before it checks the range,
-and gives no warning. So `ldur x0, [x1, #4294967296]` assembles as `ldur x0, [x1]`, and
-`ldp x0, x1, [x2, #4294967288]` as `ldp x0, x1, [x2, #-8]`. An offset below 2^32 that does not fit
-is rejected as out of range. Other immediates (move-wide, add and subtract, bitfield, test-bit,
-shift and extend amounts, branch and `ADR` targets) are not truncated. clang rejects every one of
-these lines.
+and gives no warning. So `ldur x0, [x1, #4294967296]` assembles as `ldur x0, [x1]`,
+`ldp x0, x1, [x2, #4294967288]` as `ldp x0, x1, [x2, #-8]`, and even `ldr x0, [x1, #4294967295]`
+(0xffffffff, so -1) as `ldur x0, [x1, #-1]`. Only an offset whose signed 32-bit value does not fit
+is rejected as out of range: `#100000`, or `#2147483648` (-2^31). Other immediates (move-wide, add
+and subtract, bitfield, test-bit, shift and extend amounts, branch and `ADR` targets) are not
+truncated. clang 21 rejects these lines, but wraps at 64 bits: it accepts
+`ldr x0, [x1, #18446744073709551608]` (2^64 - 8) as `ldur x0, [x1, #-8]`, as GNU as does.
 
 **Reach.** Kraken's parser rejects such text too, so no program Kraken reads has it. An `Instr`
 built directly as a Lean term can: Kraken's semantics then use the whole 64-bit offset, and the
@@ -655,7 +657,7 @@ category only if the encoder gives no word, clang rejects it, and GNU as's word 
 word for the same instruction with the truncated offset; anything else the encoder does not
 encode and an assembler accepts still fails. Four fixed lines exercise the category on every run.
 
-**Status:** not reported to GNU binutils.
+**Status:** a report to GNU binutils is drafted, not filed.
 
 ## Kraken candidates found by reading
 
