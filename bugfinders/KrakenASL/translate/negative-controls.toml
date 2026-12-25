@@ -1,0 +1,398 @@
+# Negative controls for the assumptions and trusted components (run by negative-controls.py; see
+# RATCHET.md, "Negative controls"). Each control weakens one assumption, or breaks one component,
+# by exact text replacements (each `find` must occur exactly once in its file, paths relative to
+# the repository root) and builds `module` (or runs `command`) in a throwaway copy:
+#
+#   clause   the row of the clause table in Statement.lean ("The environment, clause by clause")
+#            or the trusted component the control is for (`Inv.<field>` for a clause)
+#   module   the Lean module to build, or
+#   command  a shell command to run instead (in the copy's root), with `fail_output` a regular
+#            expression that its output must match when it fails as expected
+#   expect   the file that must fail (and `decl`, optionally, a declaration in it), or
+#            `expect = "pass"` for a control that documents an assumption no proof needs
+#
+# A control shows that OUR proof needs the assumption (or relies on the component), not that
+# Kraken is wrong without it.
+#
+# Several clauses are weakened to `True` under their binders, so that the proof that a step keeps
+# `Inv` (`Proofs/Eval.lean`, which passes each clause on) still checks and only a proof that
+# consumes the clause fails. Where Eval.lean rewrites a clause, a second edit drops the rewrite.
+
+# --- (A) The kind of program ---------------------------------------------------------------
+
+[[control]]
+name = "el0"
+clause = "Inv.el0"
+edits = [
+  { file = "bugfinders/KrakenASL/Statement.lean", find = "el0 : σ.PSTATE.EL = ⟨2, 0⟩", replace = "el0 : True" },
+  { file = "bugfinders/KrakenASL/Proofs/Eval.lean", find = "hel ▸ h.el0", replace = "h.el0" },
+]
+module = "KrakenASL.Proofs.BranchEval"
+expect = "bugfinders/KrakenASL/Proofs/BranchEval.lean"
+
+[[control]]
+name = "aarch64"
+clause = "Inv.aarch64"
+edits = [
+  { file = "bugfinders/KrakenASL/Statement.lean", find = "aarch64 : σ.PSTATE.nRW = ⟨1, 0⟩", replace = "aarch64 : True" },
+  { file = "bugfinders/KrakenASL/Proofs/Eval.lean", find = "hnrw ▸ h.aarch64", replace = "h.aarch64" },
+]
+module = "KrakenASL.Proofs.BranchEval"
+expect = "bugfinders/KrakenASL/Proofs/BranchEval.lean"
+
+[[control]]
+name = "aa64 (FEAT_AA64EL0)"
+clause = "Inv.aa64"
+edits = [
+  { file = "bugfinders/KrakenASL/Statement.lean", find = """
+    σ.oracle_IsFeatureImplemented .FEAT_AA64EL0 = true ∧""", replace = """
+    True ∧""" },
+]
+module = "KrakenASL.Proofs.BranchEval"
+expect = "bugfinders/KrakenASL/Proofs/BranchEval.lean"
+
+[[control]]
+name = "legal and noStep (carried, not consumed)"
+clause = "Inv.legal, Inv.noStep"
+edits = [
+  { file = "bugfinders/KrakenASL/Statement.lean", find = "legal : σ.PSTATE.IL = ⟨1, 0⟩", replace = "legal : True" },
+  { file = "bugfinders/KrakenASL/Statement.lean", find = "noStep : σ.PSTATE.SS = ⟨1, 0⟩", replace = "noStep : True" },
+  { file = "bugfinders/KrakenASL/Proofs/Eval.lean", find = "hil ▸ h.legal, hss ▸ h.noStep", replace = "h.legal, h.noStep" },
+  { file = "bugfinders/KrakenASL/Proofs/Headline.lean", find = "⟨rfl, rfl, rfl⟩, rfl, rfl, htcr,", replace = "⟨rfl, rfl, rfl⟩, trivial, trivial, htcr," },
+]
+module = "KrakenASL.Proofs.Headline"
+expect = "pass"
+
+[[control]]
+name = "addrTop"
+clause = "Inv.addrTop"
+edits = [
+  { file = "bugfinders/KrakenASL/Statement.lean", find = "∃ n, (n = 55 ∨ n = 63) ∧ (AddrTop a instr ⟨2, 0⟩).run σ' = .ok (n, σ')", replace = "True" },
+]
+module = "KrakenASL.Proofs.BranchEval"
+expect = "bugfinders/KrakenASL/Proofs/BranchEval.lean"
+
+# --- (B) How the OS configured the processor ---------------------------------------------------
+
+[[control]]
+name = "noGcs"
+clause = "Inv.noGcs"
+edits = [
+  { file = "bugfinders/KrakenASL/Statement.lean", find = "σ'.fixed = σ.fixed → (GCSPCREnabled ⟨2, 0⟩).run σ' = .ok (false, σ')", replace = "σ'.fixed = σ.fixed → True" },
+]
+module = "KrakenASL.Proofs.Branch"
+expect = "bugfinders/KrakenASL/Proofs/Branch.lean"
+
+[[control]]
+name = "noAlignCheck"
+clause = "Inv.noAlignCheck"
+edits = [
+  { file = "bugfinders/KrakenASL/Statement.lean", find = "σ'.fixed = σ.fixed → AlignmentEnforced.run σ' = .ok (false, σ')", replace = "σ'.fixed = σ.fixed → True" },
+]
+module = "KrakenASL.Proofs.Mem"
+expect = "bugfinders/KrakenASL/Proofs/Mem.lean"
+
+[[control]]
+name = "littleEndian"
+clause = "Inv.littleEndian"
+edits = [
+  { file = "bugfinders/KrakenASL/Statement.lean", find = "σ'.fixed = σ.fixed → (BigEndian .AccessType_GPR).run σ' = .ok (false, σ')", replace = "σ'.fixed = σ.fixed → True" },
+]
+module = "KrakenASL.Proofs.Mem"
+expect = "bugfinders/KrakenASL/Proofs/Mem.lean"
+
+[[control]]
+name = "noPointerCheck"
+clause = "Inv.noPointerCheck"
+edits = [
+  { file = "bugfinders/KrakenASL/Statement.lean", find = "σ'.fixed = σ.fixed → (EffectiveCPTA ⟨2, 0⟩).run σ' = .ok (⟨1, 0⟩, σ')", replace = "σ'.fixed = σ.fixed → True" },
+]
+module = "KrakenASL.Proofs.Mem"
+expect = "bugfinders/KrakenASL/Proofs/Mem.lean"
+
+[[control]]
+name = "noTagCheck"
+clause = "Inv.noTagCheck"
+edits = [
+  { file = "bugfinders/KrakenASL/Statement.lean", find = "(AArch64_EffectiveTCF ⟨2, 0⟩ read).run σ' = .ok (.TCFType_Ignore, σ')", replace = "True" },
+]
+module = "KrakenASL.Proofs.Mem"
+expect = "bugfinders/KrakenASL/Proofs/Mem.lean"
+
+[[control]]
+name = "noTagCheck (writes only)"
+clause = "Inv.noTagCheck"
+edits = [
+  { file = "bugfinders/KrakenASL/Statement.lean", find = "σ'.fixed = σ.fixed → ∀ read : Bool,\n", replace = "σ'.fixed = σ.fixed → ∀ read : Bool, read = false →\n" },
+]
+module = "KrakenASL.Proofs.Mem"
+expect = "bugfinders/KrakenASL/Proofs/Mem.lean"
+
+[[control]]
+name = "noSpe"
+clause = "Inv.noSpe"
+edits = [
+  { file = "bugfinders/KrakenASL/Statement.lean", find = "σ'.fixed = σ.fixed → StatisticalProfilingEnabled.run σ' = .ok (false, σ')", replace = "σ'.fixed = σ.fixed → True" },
+]
+module = "KrakenASL.Proofs.BranchEval"
+expect = "bugfinders/KrakenASL/Proofs/BranchEval.lean"
+
+[[control]]
+name = "noBrbe"
+clause = "Inv.noBrbe"
+edits = [
+  { file = "bugfinders/KrakenASL/Statement.lean", find = "σ'.fixed = σ.fixed → (BranchRecordAllowed ⟨2, 0⟩).run σ' = .ok (false, σ')", replace = "σ'.fixed = σ.fixed → True" },
+]
+module = "KrakenASL.Proofs.BranchEval"
+expect = "bugfinders/KrakenASL/Proofs/BranchEval.lean"
+
+# --- (C) Implementation choices ----------------------------------------------------------------
+
+[[control]]
+name = "scaGranule (at least 16)"
+clause = "Inv.scaGranule"
+edits = [
+  { file = "bugfinders/KrakenASL/Statement.lean", find = "  16 ≤ σ.oracle_ImpDefInt \"Aligned quantity for atomic access\" ∧", replace = "  True ∧" },
+]
+module = "KrakenASL.Proofs.Mem"
+expect = "bugfinders/KrakenASL/Proofs/Mem.lean"
+
+[[control]]
+name = "scaGranule (at most 64)"
+clause = "Inv.scaGranule"
+edits = [
+  { file = "bugfinders/KrakenASL/Statement.lean", find = "    σ.oracle_ImpDefInt \"Aligned quantity for atomic access\" ≤ 64", replace = "    True" },
+]
+module = "KrakenASL.Proofs.Mem"
+expect = "bugfinders/KrakenASL/Proofs/Mem.lean"
+
+[[control]]
+name = "scaGranule (multiple of 8)"
+clause = "Inv.scaGranule"
+edits = [
+  { file = "bugfinders/KrakenASL/Statement.lean", find = "    σ.oracle_ImpDefInt \"Aligned quantity for atomic access\" % 8 = 0", replace = "    σ.oracle_ImpDefInt \"Aligned quantity for atomic access\" % 4 = 0" },
+]
+module = "KrakenASL.Proofs.Mem"
+expect = "bugfinders/KrakenASL/Proofs/Mem.lean"
+decl = "sca_aligned"
+
+[[control]]
+name = "devpage2"
+clause = "Inv.devpage2"
+edits = [
+  { file = "bugfinders/KrakenASL/Statement.lean", find = """
+  σ.oracle_ConstrainUnpredictable .Unpredictable_DEVPAGE2 = .Constraint_FAULT ∨
+    σ.oracle_ConstrainUnpredictable .Unpredictable_DEVPAGE2 = .Constraint_NONE""", replace = """
+  True ∨ True""" },
+  { file = "bugfinders/KrakenASL/Proofs/Eval.lean", find = "by unfold Devpage2OK; rw [hcu]; exact h.devpage2", replace = "by unfold Devpage2OK; exact h.devpage2" },
+]
+module = "KrakenASL.Proofs.Mem"
+expect = "bugfinders/KrakenASL/Proofs/Mem.lean"
+
+[[control]]
+name = "hcxEl2"
+clause = "Inv.hcxEl2"
+edits = [
+  { file = "bugfinders/KrakenASL/Statement.lean", find = """
+    σ.oracle_IsFeatureImplemented .FEAT_HCX = true →
+    σ.oracle_IsFeatureImplemented .FEAT_AA64EL2 = true""", replace = """
+    σ.oracle_IsFeatureImplemented .FEAT_HCX = true → True""" },
+]
+module = "KrakenASL.Proofs.Dsb"
+expect = "bugfinders/KrakenASL/Proofs/Dsb.lean"
+decl = "hcrx_ok"
+
+# --- Trusted components ------------------------------------------------------------------------
+
+[[control]]
+name = "step: Retired completes the instruction"
+clause = "Step.lean: completeRetired (TRUST.md, the step glue)"
+edits = [
+  { file = "bugfinders/KrakenASL/Step.lean", find = "  | .EndOfInstructionException { reason := .EndOfInstructionReason_Retired } => pure ()\n", replace = "" },
+]
+module = "KrakenASL.Proofs.Barriers"
+expect = "bugfinders/KrakenASL/Proofs/Barriers.lean"
+
+[[control]]
+name = "Bad excludes Retired (NR conjunct)"
+clause = "Proofs/Wp.lean: Outcome.Bad, used by the fault direction (arm_bad)"
+edits = [
+  { file = "bugfinders/KrakenASL/Proofs/Wp.lean", find = "  | .exc x => x.1.retired = false\n  | .fail _ => True\n  | .chooseBits _ k => ∃ x, (k x).Bad", replace = "  | .exc x => True\n  | .fail _ => True\n  | .chooseBits _ k => ∃ x, (k x).Bad" },
+  { file = "bugfinders/KrakenASL/Proofs/Wp.lean", find = "  | exc e => exact hr\n  | fail m => trivial\n  | chooseBits w k ih => exact ⟨0, ih 0 (h 0) (hr 0)⟩", replace = "  | exc e => trivial\n  | fail m => trivial\n  | chooseBits w k ih => exact ⟨0, ih 0 (h 0) (hr 0)⟩" },
+]
+module = "KrakenASL.Proofs.Step"
+expect = "bugfinders/KrakenASL/Proofs/Step.lean"
+# Bad_handle: `step` turns a Retired end of instruction into completion, so a behaviour that
+# is Bad before `handle` stays Bad only if Bad excludes Retired; arm_bad goes through it.
+decl = "Bad_handle"
+
+[[control]]
+name = "HINTE exclusion (decode of NOP)"
+clause = "DecodeCovered (Generated/Encodings.lean, encodings.py exclusions)"
+edits = [
+  { file = "bugfinders/KrakenASL/Generated/Encodings.lean", find = "⟨\"HINTE_extendedhint\", 0xffd8f000#32, 0xd5002000#32, [(0x0027001f#32, 0x0003001f#32)]⟩", replace = "⟨\"HINTE_extendedhint\", 0xffd8f000#32, 0xd5002000#32, []⟩" },
+]
+module = "KrakenASL.Proofs.Decode"
+expect = "bugfinders/KrakenASL/Proofs/Decode.lean"
+decl = "nop_covered"
+
+[[control]]
+name = "typed registers: pinned count"
+clause = "translate/ocaml/lower.ml: typed_count (TRUST.md, Typed registers)"
+edits = [
+  { file = "bugfinders/KrakenASL/translate/ocaml/lower.ml", find = "let typed_count = 56", replace = "let typed_count = 57" },
+]
+command = "python3 bugfinders/KrakenASL/translate/prepare.py --offline"
+fail_output = "typed"
+
+[[control]]
+name = "parameterised impdef must be cut"
+clause = "translate/ocaml/lower.ml: impdefs with width parameters (cuts.txt)"
+edits = [
+  { file = "bugfinders/KrakenASL/translate/cuts.txt", find = "ConstrainUnpredictableBits         # reserved MDCR_EL3.NSPB (SPE); reserved TCF value (Inv excludes it)\n", replace = "" },
+]
+command = "python3 bugfinders/KrakenASL/translate/prepare.py --offline"
+fail_output = "implementation-defined with width parameters"
+
+[[control]]
+name = "recurselimit pin: Arm's limit changed"
+clause = "translate/check-recurselimit.py: Arm's limit on ELUsingAArch32 (ASL_FINDINGS.md, finding 22)"
+edits = []
+command = """sed -E '/func ELUsingAArch32\\(/,/recurselimit/s/recurselimit 1/recurselimit 2/' \
+  bugfinders/KrakenASL/.cache/bundled/shared_pseudocode.asl > shared2.asl &&
+  python3 bugfinders/KrakenASL/translate/check-recurselimit.py --pin --shared shared2.asl"""
+fail_output = "carries recurselimit 2, not 1"
+
+[[control]]
+name = "recurselimit pin: another limit"
+clause = "translate/check-recurselimit.py: no other recurselimit (ASL_FINDINGS.md, findings 9 and 22)"
+edits = [
+  { file = "bugfinders/KrakenASL/translate/asl/replacements.asl", find = "el : bits(2)) => MPAMinfo\n", replace = "el : bits(2)) => MPAMinfo recurselimit 4\n" },
+]
+command = "python3 bugfinders/KrakenASL/translate/check-recurselimit.py --pin"
+fail_output = "expected exactly one recurselimit"
+
+# The lowering of `recurselimit` (translate/ocaml/lower.ml, TRUST.md "Recursion"): it stops on a
+# recursive group it cannot bound by one positive literal limit that every cycle passes through.
+# The lowering is run directly: `prepare.py` would stop earlier, at the recurselimit pin.
+
+[[control]]
+name = "recurselimit lowering: no limit"
+clause = "translate/ocaml/lower.ml: a recursive group needs a recurselimit"
+edits = [
+  { file = "bugfinders/KrakenASL/translate/asl/replacements.asl", find = "\n                                     recurselimit 3\n", replace = "\n" },
+]
+command = """(cd bugfinders/KrakenASL/.cache && dune build ./ocaml/lower.exe) && \
+  bugfinders/KrakenASL/.cache/_build/default/ocaml/lower.exe -o lowered.lean --roots bugfinders/KrakenASL/translate/roots.txt \
+  bugfinders/KrakenASL/.cache/out/slice.asl bugfinders/KrakenASL/translate/asl/replacements.asl"""
+fail_output = "recursion without a recurselimit"
+
+[[control]]
+name = "recurselimit lowering: limit not positive"
+clause = "translate/ocaml/lower.ml: a recurselimit is a positive literal"
+edits = [
+  { file = "bugfinders/KrakenASL/translate/asl/replacements.asl", find = "recurselimit 3", replace = "recurselimit 0" },
+]
+command = """(cd bugfinders/KrakenASL/.cache && dune build ./ocaml/lower.exe) && \
+  bugfinders/KrakenASL/.cache/_build/default/ocaml/lower.exe -o lowered.lean --roots bugfinders/KrakenASL/translate/roots.txt \
+  bugfinders/KrakenASL/.cache/out/slice.asl bugfinders/KrakenASL/translate/asl/replacements.asl"""
+fail_output = "recurselimit is not a positive literal"
+
+[[control]]
+name = "recurselimit lowering: a cycle avoids the limit"
+clause = "translate/ocaml/lower.ml: every cycle passes through the limited subprogram"
+edits = [
+  { file = "bugfinders/KrakenASL/translate/asl/replacements.asl", find = "\n                                     recurselimit 3\n", replace = "\n" },
+  { file = "bugfinders/KrakenASL/.cache/out/slice.asl", find = "readonly func IsSecureEL2Enabled() => boolean\n", replace = "readonly func IsSecureEL2Enabled() => boolean recurselimit 2\n" },
+]
+command = """(cd bugfinders/KrakenASL/.cache && dune build ./ocaml/lower.exe) && \
+  bugfinders/KrakenASL/.cache/_build/default/ocaml/lower.exe -o lowered.lean --roots bugfinders/KrakenASL/translate/roots.txt \
+  bugfinders/KrakenASL/.cache/out/slice.asl bugfinders/KrakenASL/translate/asl/replacements.asl"""
+fail_output = "recursion that avoids IsSecureEL2Enabled's recurselimit"
+
+[[control]]
+name = "recurselimit lowering: two limits"
+clause = "translate/ocaml/lower.ml: one recurselimit per recursive group"
+edits = [
+  { file = "bugfinders/KrakenASL/.cache/out/slice.asl", find = "readonly func IsSecureEL2Enabled() => boolean\n", replace = "readonly func IsSecureEL2Enabled() => boolean recurselimit 2\n" },
+]
+command = """(cd bugfinders/KrakenASL/.cache && dune build ./ocaml/lower.exe) && \
+  bugfinders/KrakenASL/.cache/_build/default/ocaml/lower.exe -o lowered.lean --roots bugfinders/KrakenASL/translate/roots.txt \
+  bugfinders/KrakenASL/.cache/out/slice.asl bugfinders/KrakenASL/translate/asl/replacements.asl"""
+fail_output = "several recurselimits in one recursive group"
+
+# The lowered limit is the one aslref applies: lowered to 2 (on both sides; the pin in prepare.py
+# is bypassed), the depth-3 configuration stops at the limit in both, and they agree. On demand:
+# it rebuilds the spec and kraken_asl_run.
+
+[[control]]
+name = "recurselimit 2: both sides stop at depth 3"
+clause = "translate/ocaml/lower.ml: recurselimit (difftest --config depth3)"
+edits = [
+  { file = "bugfinders/KrakenASL/translate/asl/replacements.asl", find = "recurselimit 3", replace = "recurselimit 2" },
+]
+command = """(cd bugfinders/KrakenASL/.cache && dune build ./ocaml/lower.exe) && \
+  bugfinders/KrakenASL/.cache/_build/default/ocaml/lower.exe -o bugfinders/KrakenASL/Generated/Spec.lean --roots bugfinders/KrakenASL/translate/roots.txt \
+  bugfinders/KrakenASL/.cache/out/slice.asl bugfinders/KrakenASL/translate/asl/replacements.asl && \
+  lake build kraken_asl_run && \
+  python3 bugfinders/KrakenASL/translate/difftest.py --config depth3 --per-class 1 --expect-limit"""
+fail_output = "both sides stop at the recursion limit"
+
+[[control]]
+name = "recurselimit 1: both sides stop at depth 2"
+clause = "translate/ocaml/lower.ml: recurselimit (difftest --config depth2)"
+edits = [
+  { file = "bugfinders/KrakenASL/translate/asl/replacements.asl", find = "recurselimit 3", replace = "recurselimit 1" },
+]
+command = """(cd bugfinders/KrakenASL/.cache && dune build ./ocaml/lower.exe) && \
+  bugfinders/KrakenASL/.cache/_build/default/ocaml/lower.exe -o bugfinders/KrakenASL/Generated/Spec.lean --roots bugfinders/KrakenASL/translate/roots.txt \
+  bugfinders/KrakenASL/.cache/out/slice.asl bugfinders/KrakenASL/translate/asl/replacements.asl && \
+  lake build kraken_asl_run && \
+  python3 bugfinders/KrakenASL/translate/difftest.py --config depth2 --per-class 1 --expect-limit"""
+fail_output = "both sides stop at the recursion limit"
+
+# --- Completeness's per-instruction assumption (CompletePre) ------------------------------------
+
+# Taking one class out of `Instr.spBase` (here: `STR` with an immediate offset) drops `StackOK` for
+# it, and the completeness proof for that store fails: Kraken faults on a misaligned SP whether or
+# not the OS checks it.
+
+[[control]]
+name = "CompletePre: STR through SP without StackOK"
+clause = "CompletePre (Instr.spBase)"
+edits = [
+  { file = "bugfinders/KrakenASL/Statement.lean", find = "| ⟨_, .STR _ a⟩ | ⟨_, .LDP _ _ a⟩", replace = "| ⟨_, .LDP _ _ a⟩" },
+]
+module = "KrakenASL.Proofs.LdrStr"
+expect = "bugfinders/KrakenASL/Proofs/LdrStr.lean"
+decl = "str_matches"
+
+# --- The scope ledger (Scope.lean, Proofs/Scope.lean) ---------------------------------------------
+
+# A new Kraken constructor breaks the build at the ledger, which names every constructor, instead
+# of falling silently out of scope (`Instr.inScope` and `encode` end in catch-all arms). The one
+# exhaustive match on `Operation` in Kraken's semantics, which `Encode.lean` imports, gets an arm
+# for it, so that the first failure is the ledger's.
+
+[[control]]
+name = "scope ledger: a new Kraken constructor"
+clause = "Instr.knownGap: no catch-all arm"
+edits = [
+  { file = "Kraken/AArch64/Syntax.lean", find = "  | ISB : Operation .W64\n", replace = "  | ISB : Operation .W64\n  | SCOPE_PROBE : Operation .W64\n" },
+  { file = "Kraken/AArch64/Semantics.lean", find = "| .DMB _ | .DSB _ | .ISB => next s", replace = "| .DMB _ | .DSB _ | .ISB | .SCOPE_PROBE => next s" },
+]
+module = "KrakenASL.Proofs.Scope"
+expect = "bugfinders/KrakenASL/Scope.lean"
+
+# Dropping a reason from the ledger (here: `PRFM` with writeback) fails `scope_total`: the ledger
+# must be the whole complement of the scope.
+
+[[control]]
+name = "scope ledger: a reason dropped"
+clause = "scope_total"
+edits = [
+  { file = "bugfinders/KrakenASL/Scope.lean", find = "  | .imm ⟨_, some .Pre⟩ | .imm ⟨_, some .Post⟩ => true\n", replace = "  | .imm ⟨_, some .Pre⟩ | .imm ⟨_, some .Post⟩ => false\n" },
+]
+module = "KrakenASL.Proofs.Scope"
+expect = "bugfinders/KrakenASL/Proofs/Scope.lean"
+decl = "knownGap_eq"

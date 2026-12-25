@@ -18,7 +18,10 @@ issues upstream.
   spec, with a Lean proof that every instruction in scope agrees with it, a differential test, an
   encoder check against the GNU assembler, and a comparison with hardware. The headline's challenge
   for `lake comparator` is [`KrakenSDMChallenge.lean`](KrakenSDMChallenge.lean).
-
-KrakenASL, the same for Kraken's AArch64 semantics against Arm's ASL spec, will join them here.
+- [`KrakenASL/`](KrakenASL/README.md): Kraken's AArch64 semantics against Arm's machine-readable
+  ASL spec, with a Lean proof that every instruction in scope agrees with it, a differential test
+  against the translated spec (itself tested against Arm's reference interpreter), an encoder check
+  against GNU as and clang, and a comparison with hardware and QEMU. The headline's challenge for
+  `lake comparator` is [`KrakenASLChallenge.lean`](KrakenASLChallenge.lean).
 
 Commands in these developments' documentation run from the repository root.

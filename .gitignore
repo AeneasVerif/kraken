@@ -15,3 +15,7 @@ __pycache__/
 # Intel SDE writes these into the directory it runs in (hw-diff.py --sde)
 sde-error.txt
 sde-align-checker-out.txt
+
+# KrakenASL: Arm spec downloads and everything derived from them (not redistributable)
+/bugfinders/KrakenASL/.cache/
+/bugfinders/KrakenASL/Generated/

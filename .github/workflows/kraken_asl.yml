@@ -1,0 +1,263 @@
+name: KrakenASL
+
+# Validation of Kraken's AArch64 semantics against Arm's ASL
+# (`bugfinders/KrakenASL/README.md`): the proofs, their axioms, and the differential tests.
+# A bug finder, not part of Kraken's checked core: it runs nightly on main (and on demand), not on
+# every push, and on pull requests only when they change KrakenASL itself. The randomized tests run
+# with seeds 1 to 3 everywhere, so a pull request's result is reproducible; the nightly and
+# on-demand runs also run them with a seed derived from the date, so that over time they draw
+# instructions seeds 1 to 3 never do. A failing nightly run opens (or updates) one issue labelled
+# `kraken-asl-nightly`; the next passing run closes it, unless only the date's seed failed (then a
+# person closes it, after rerunning that seed).
+
+on:
+  schedule:
+    - cron: "47 3 * * *"   # nightly; offset from KrakenSDM's 03:17
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "bugfinders/KrakenASL/**"
+      - "bugfinders/KrakenASLChallenge.lean"
+      - "bugfinders/README.md"
+      - ".github/workflows/kraken_asl.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  krakenasl:
+    name: KrakenASL (Arm's ASL; proofs and differential tests)
+    runs-on: ubuntu-latest
+    outputs:
+      seed: ${{ steps.seed.outputs.seed }}
+      dated: ${{ steps.dated.outcome }}
+    # Fail a step on any failing command, including inside a pipeline.
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v5
+      # The scope ledger names every constructor: no catch-all arm in Scope.lean, so that a new
+      # Kraken constructor breaks the build there (the self-test shows a catch-all is caught).
+      - name: Scope ledger has no catch-all arm
+        run: python3 bugfinders/KrakenASL/translate/check-scope.py --self-test
+      # No raised maxHeartbeats, maxRecDepth or synthInstance.maxHeartbeats in KrakenASL's Lean
+      # files, in what the lowering emits, or in the lakefile. Checked again after translation, on
+      # the generated files (below).
+      - name: No raised resource limits
+        run: python3 bugfinders/KrakenASL/translate/check-limits.py --self-test
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: 5.4.1
+      # Versions pinned in bugfinders/KrakenASL/translate/prepare.py.
+      - name: OCaml dependencies of herdtools7's asllib
+        run: opam install -y dune menhir zarith
+      - name: Install AArch64 cross-assembler and QEMU
+        run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user qemu-system-arm
+      # Arm's three pinned tarballs, kept between runs so that a run does not download them again.
+      # The cache holds Arm's files only as CI-internal copies, readable by this repository's
+      # workflows; nothing is redistributed. Keyed on prepare.py, which pins the release and the
+      # SHA-256s; on a miss prepare.py downloads them as before, and it checks every SHA-256 on
+      # every run, hit or miss. herdtools7 and the dune build are not cached: cloning and building
+      # take seconds next to the Lean build.
+      - name: Cache Arm's release
+        uses: actions/cache@v4
+        with:
+          path: |
+            bugfinders/KrakenASL/.cache/ISA_A64_xml_A_profile-2026-12_na.tar.gz
+            bugfinders/KrakenASL/.cache/SysReg_xml_A_profile-2026-12_na.tar.gz
+            bugfinders/KrakenASL/.cache/AARCHMRS_A_profile-2026-12_na.tar.gz
+          key: arm-asl-${{ hashFiles('bugfinders/KrakenASL/translate/prepare.py') }}
+      # Fetches Arm's release (SHA-256 checked) and herdtools7 at the pinned commit into
+      # bugfinders/KrakenASL/.cache/, which is not committed; generates
+      # bugfinders/KrakenASL/Generated/.
+      - name: Translate Arm's ASL
+        run: |
+          opam exec -- python3 bugfinders/KrakenASL/translate/prepare.py
+          python3 bugfinders/KrakenASL/translate/check-limits.py
+      # Every negative control still applies: each text it replaces occurs exactly once (some are
+      # in the generated files, hence after translation), and the file and declaration it expects
+      # to fail exist. Builds nothing; the controls themselves are run by hand (RATCHET.md,
+      # "Negative controls").
+      - name: Negative controls still apply
+        run: python3 bugfinders/KrakenASL/translate/negative-controls.py --list
+      # Every field read or written through a register-family type, and its position in each
+      # member register, against the pinned report (ASL_FINDINGS.md, finding 3).
+      - name: Register-family fields
+        run: opam exec -- python3 bugfinders/KrakenASL/translate/famcheck.py
+      # Arm's recursion limit on ELUsingAArch32 is pinned (no other limit in the slice), and
+      # aslref stops at our replacement's limit lowered to 2 but runs at 3 (ASL_FINDINGS.md,
+      # finding 22).
+      - name: Recursion limits
+        run: opam exec -- python3 bugfinders/KrakenASL/translate/check-recurselimit.py
+      # The one rule of Arm's feature model the statement assumes (Inv.hcxEl2) is still in
+      # Features.json; the self-test shows the check fails without it.
+      - name: Feature rule
+        run: python3 bugfinders/KrakenASL/translate/featrule.py --self-test
+      # The features each class needs (Cls.requires, Features.lean) are those its decode tests
+      # before an Undefined Instruction exception, for every class in scope; the self-test shows a
+      # missing entry, an unneeded one and a test the table cannot express are caught.
+      - name: Required features against the decode text
+        run: python3 bugfinders/KrakenASL/translate/check-features.py --self-test
+      # The build includes bugfinders/KrakenASL/Axioms.lean, which fails unless every headline
+      # theorem, the scope ledger, the dead shapes (`deadShape_not_encodable`,
+      # `encodable_of_not_deadShape`), the coverage witnesses, the register-family theorem and the
+      # recursion-limit theorems depend on Lean's standard axioms only (`#guard_msgs`).
+      - uses: leanprover/lean-action@v1
+        with:
+          build-args: "KrakenASL kraken_asl_run kraken_asl_diff krakenrunner_aarch64"
+      # The headline against the statement in bugfinders/KrakenASLChallenge.lean
+      # (bugfinders/KrakenASL/README.md, "Checking the headline independently"). Comparator
+      # sandboxes with bwrap, which needs unprivileged user namespaces; Ubuntu 24.04 restricts them
+      # through AppArmor.
+      - name: Install bubblewrap and allow unprivileged user namespaces
+        run: |
+          sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: The headline against its challenge (lake comparator)
+        run: lake comparator --config bugfinders/KrakenASL/comparator.json
+      # Several seeds: a single seed missed a lowering bug (ASL_FINDINGS.md, finding 15).
+      - name: Translation against aslref (class functions, then through the step glue)
+        run: |
+          for seed in 1 2 3; do
+            opam exec -- python3 bugfinders/KrakenASL/translate/difftest.py --seed "$seed" --per-class 5
+            opam exec -- python3 bugfinders/KrakenASL/translate/difftest.py --seed "$seed" --per-class 5 --step
+          done
+          # NOP's word under both classes Arm's XML gives it (instr_nop and the generic instr_hint).
+          opam exec -- python3 bugfinders/KrakenASL/translate/difftest.py --per-class 5 --word d503201f
+          opam exec -- python3 bugfinders/KrakenASL/translate/difftest.py --per-class 5 --word d503201f --step
+          # Fixed configurations that nest ELUsingAArch32 2 and 3 deep (its recurselimit is 3).
+          for config in depth2 depth3; do
+            opam exec -- python3 bugfinders/KrakenASL/translate/difftest.py --config "$config" --per-class 2
+            opam exec -- python3 bugfinders/KrakenASL/translate/difftest.py --config "$config" --per-class 2 --step
+          done
+      # The encoder is trusted: compare its words with real assemblers, on Kraken's own printed text.
+      # Fails on a mismatch, on an instruction an assembler accepts that the encoder rejects outside
+      # a named category, and on a "no encoding" entry of the scope ledger an assembler accepts.
+      - name: Encoder against GNU as and clang
+        run: |
+          for seed in 1 2 3; do python3 bugfinders/KrakenASL/translate/check-encodings.py --seed "$seed" --count 4000; done
+      # The per-function NR lemmas are what the generator makes; the exclusions read from Arm's
+      # constraints pass the format audits and agree with the disassemblers.
+      - name: Generated NR lemmas, and decode constraints against disassemblers
+        run: |
+          python3 bugfinders/KrakenASL/translate/gen-noretired.py --check
+          python3 bugfinders/KrakenASL/translate/check-constraints.py
+      - name: Kraken against the spec
+        run: |
+          for seed in 1 2 3; do lake exe kraken_asl_diff "$seed" 2000; done
+      # The same two tests on instructions drawn by Kraken's own fuzzer (the `Gen` instances of
+      # KrakenRunnerAArch64.lean), a second generator independent of the tests' own.
+      - name: Kraken against the spec, and the encoder against GNU as and clang, on Kraken's fuzzer's instructions
+        run: |
+          for seed in 1 2 3; do
+            KRAKEN_ASL_FUZZ="$seed 2000" LEAN_ABORT_ON_PANIC=1 lake env lean bugfinders/KrakenASL/translate/fuzz-feed.lean
+            python3 bugfinders/KrakenASL/translate/check-encodings.py --source fuzz --seed "$seed" --count 2000
+          done
+      # Fails on any disagreement. QEMU is not evidence about real processors, so a disagreement
+      # seen only here is investigated and recorded (ASL_FINDINGS.md); it never changes the
+      # theorems or the lists of exceptions (RATCHET.md, "Disagreement with hardware").
+      - name: Kraken and the spec against QEMU
+        run: |
+          for seed in 1 2 3; do
+            python3 bugfinders/KrakenASL/translate/hw-diff.py --qemu --seed "$seed" --count 800 --min-per-class 4
+          done
+      # The checked-in hardware test data must be what the generator makes, and the session
+      # tooling (build, run, package, judge) must work end to end; under QEMU, about 30 s.
+      - name: Hardware test data and session tooling (under QEMU)
+        run: |
+          bash bugfinders/KrakenASL/translate/hw-session.sh check
+          bash bugfinders/KrakenASL/translate/hw-session.sh selftest
+      # The kvm step's guest, run under QEMU's system emulator (TCG) instead of a hypervisor, and
+      # judged: checks the guest and the configurations TCG implements (not SP alignment).
+      - name: The kvm step's guest under QEMU (TCG)
+        run: |
+          python3 bugfinders/KrakenASL/translate/hw-session.py kvm --out /tmp/kvm-tcg.tar.gz \
+            --vmm "python3 bugfinders/KrakenASL/translate/kvm/qemu-vmm.py qemu-system-aarch64"
+          python3 bugfinders/KrakenASL/translate/hw-session.py judge /tmp/kvm-tcg.tar.gz
+      # Nightly and on demand: the same randomized tests with the date's seed (UTC, `YYYYMMDD`).
+      - name: Seed from the date
+        id: seed
+        if: github.event_name != 'pull_request'
+        run: echo "seed=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+      - name: The randomized tests with the date's seed
+        id: dated
+        if: github.event_name != 'pull_request'
+        env:
+          SEED: ${{ steps.seed.outputs.seed }}
+        run: |
+          set -u
+          echo "seed $SEED; to rerun locally, replace the seed 1 in the commands of bugfinders/KrakenASL/README.md, Testing, by $SEED"
+          opam exec -- python3 bugfinders/KrakenASL/translate/difftest.py --seed "$SEED" --per-class 5
+          opam exec -- python3 bugfinders/KrakenASL/translate/difftest.py --seed "$SEED" --per-class 5 --step
+          python3 bugfinders/KrakenASL/translate/check-encodings.py --seed "$SEED" --count 4000
+          lake exe kraken_asl_diff "$SEED" 2000
+          KRAKEN_ASL_FUZZ="$SEED 2000" LEAN_ABORT_ON_PANIC=1 lake env lean bugfinders/KrakenASL/translate/fuzz-feed.lean
+          python3 bugfinders/KrakenASL/translate/check-encodings.py --source fuzz --seed "$SEED" --count 2000
+          python3 bugfinders/KrakenASL/translate/hw-diff.py --qemu --seed "$SEED" --count 800 --min-per-class 4
+
+  # Nightly only: report a failure in one issue, and close it when a later run passes.
+  report:
+    name: Report the nightly result
+    needs: krakenasl
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      LABEL: kraken-asl-nightly
+      SEED_LABEL: kraken-asl-seed
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open or update the issue on failure, close it on success
+        shell: bash
+        env:
+          RESULT: ${{ needs.krakenasl.result }}
+          SEED: ${{ needs.krakenasl.outputs.seed }}
+          DATED: ${{ needs.krakenasl.outputs.dated }}
+        run: |
+          open=$(gh issue list --label "$LABEL" --state open --json number --jq '.[0].number // empty')
+          if [[ $RESULT == success ]]; then
+            if [[ -n $open ]]; then
+              # A failure that only another day's seed found is not fixed by today's passing.
+              if gh issue view "$open" --json labels --jq '.labels[].name' | awk -v l="$SEED_LABEL" '$0 == l {f = 1} END {exit !f}'; then
+                gh issue comment "$open" --body "Passing at ${GITHUB_SHA::9} with seed $SEED: $RUN_URL. This issue came from another day's seed: rerun that seed before closing it."
+              else
+                gh issue close "$open" --comment "Passing again at ${GITHUB_SHA::9}: $RUN_URL"
+              fi
+            fi
+            exit 0
+          fi
+          # A cancelled or skipped run says nothing about KrakenASL.
+          [[ $RESULT == failure ]] || exit 0
+          last=$(gh run list --workflow kraken_asl.yml --branch main --event schedule --status success \
+                   --limit 1 --json headSha --jq '.[0].headSha // empty')
+          if [[ -n $last ]]; then
+            since="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/${last::9}...${GITHUB_SHA::9}"
+          else
+            since="(no passing nightly run recorded)"
+          fi
+          if [[ $DATED == failure ]]; then
+            # Everything with seeds 1 to 3 passed: the date's seed drew something new, whatever the commits.
+            what="Only the randomized tests with today's seed, $SEED, failed (seeds 1 to 3 passed), so the cause may be older than these commits. To rerun: the commands in bugfinders/KrakenASL/README.md, Testing, with $SEED in place of 1."
+          else
+            what="A check with seeds 1 to 3 failed, so the randomized tests with the date's seed did not run."
+          fi
+          body=$(printf '%s\n\n%s\n\n%s\n\n%s\n' \
+            "KrakenASL's nightly run failed on main at ${GITHUB_SHA::9}: $RUN_URL" \
+            "$what" \
+            "Commits since the last passing nightly run: $since" \
+            "See bugfinders/KrakenASL/README.md (\"Building\", \"Testing\") to reproduce the failure locally, and bugfinders/KrakenASL/CONTRIBUTING.md for how to bring KrakenASL up to date after a Kraken change.")
+          gh label create "$LABEL" --color B60205 --description "KrakenASL nightly run failed" 2>/dev/null || true
+          gh label create "$SEED_LABEL" --color FBCA04 --description "Found only with a date-derived seed" 2>/dev/null || true
+          if [[ -n $open ]]; then
+            gh issue comment "$open" --body "$body"
+          else
+            open=$(gh issue create --title "KrakenASL nightly run failing" --label "$LABEL" --body "$body" | awk -F/ '{print $NF}')
+          fi
+          if [[ $DATED == failure ]]; then
+            gh issue edit "$open" --add-label "$SEED_LABEL"
+          fi

@@ -1,0 +1,29 @@
+{
+  "challenge_module": "KrakenASLChallenge",
+  "solution_module": "KrakenASL.Proofs.Headline",
+  "theorem_names": [
+    "KrakenASL.kraken_matches_asl",
+    "KrakenASL.kraken_sound",
+    "KrakenASL.kraken_complete",
+    "KrakenASL.scope_encoded",
+    "KrakenASL.decode_covered",
+    "KrakenASL.decode_unique_of_ne_nop",
+    "KrakenASL.witness_ok",
+    "KrakenASL.witness_tbi_ok",
+    "KrakenASL.witness_linux_ok",
+    "KrakenASL.witness_linux_guest_ok",
+    "KrakenASL.unpredictable_justified",
+    "KrakenASL.unpredictable_unsound",
+    "KrakenASL.features_needed",
+    "KrakenASL.completePre_needed",
+    "KrakenASL.scope_total",
+    "KrakenASL.knownGap_not_inScope",
+    "KrakenASL.deadShape_not_encodable",
+    "KrakenASL.encodable_of_not_deadShape"
+  ],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}

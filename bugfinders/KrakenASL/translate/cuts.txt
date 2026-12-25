@@ -1,0 +1,41 @@
+# Spec functions cut from the slice: the slicer keeps their signature with an
+# `unreachable` body (a model failure if reached).
+# A cut reached on a path where Kraken runs makes soundness unprovable; a cut
+# reached on a path where Kraken faults makes completeness's hypothesis false,
+# so completeness is silent there. A wrong cut never makes a theorem false,
+# but it can make it claim less.
+FilterBranchRecord                 # branch records: not enabled (Inv.noBrbe)
+BranchEncCycleCount                # branch records: not enabled (Inv.noBrbe)
+BRBEMispredictAllowed              # branch records: not enabled (Inv.noBrbe)
+BranchMispredict                   # branch records: not enabled (Inv.noBrbe)
+UpdateBranchRecordBuffer           # branch records: not enabled (Inv.noBrbe)
+PMUEvent                           # performance monitors
+ConstrainUnpredictableBits         # reserved MDCR_EL3.NSPB (SPE); reserved TCF value (Inv excludes it)
+Halt                               # external debug
+AArch64_TakeExceptionInDebugState  # external debug
+AArch32_Abort                      # AArch32 state
+AArch32_Undefined                  # AArch32 state
+AArch32_TakeUndefInstrException    # AArch32 state
+ImpDefBits                         # implementation-defined bits: reached only by hints other than NOP
+Hint_Yield                         # HINT: operations other than NOP (instr_hint is in scope for NOP's word)
+Hint_DGH                           # HINT: operations other than NOP
+Hint_WFE                           # HINT: operations other than NOP
+Hint_WFI                           # HINT: operations other than NOP
+Hint_CLRBHB                        # HINT: operations other than NOP
+Hint_StoreShared                   # HINT: operations other than NOP
+Hint_SharedUpdate                  # HINT: operations other than NOP
+Hint_StoreConcurrentPriority       # HINT: operations other than NOP
+SendEvent                          # HINT: operations other than NOP
+SendEventLocal                     # HINT: operations other than NOP
+AArch64_ESBOperation               # HINT: operations other than NOP
+AArch64_dESBOperation              # HINT: operations other than NOP
+AArch64_vESBOperation              # HINT: operations other than NOP
+CheckPSBTrap                       # HINT: operations other than NOP
+CheckTSBTrap                       # HINT: operations other than NOP
+ProfilingSynchronizationBarrier    # HINT: operations other than NOP
+TraceSynchronizationBarrier        # HINT: operations other than NOP
+GCSSynchronizationBarrier          # HINT: operations other than NOP
+ConsumptionOfSpeculativeDataBarrier  # HINT: operations other than NOP
+SynchronizeErrors                  # HINT: operations other than NOP
+TakeUnmaskedSErrorExceptions       # HINT: operations other than NOP
+AArch64_ChkFeat                    # HINT: operations other than NOP

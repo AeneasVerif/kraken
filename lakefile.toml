@@ -49,3 +49,31 @@ supportInterpreter = true
 name = "att2intel"
 root = "Att2Intel"
 supportInterpreter = true
+
+# Optional: validation of the AArch64 semantics against Arm's ASL, a bug finder under
+# `bugfinders/` (`bugfinders/README.md`). Not a default target: `bugfinders/KrakenASL/Generated/`
+# is produced by `bugfinders/KrakenASL/translate/prepare.py` from Arm's files, which are not
+# committed; see `bugfinders/KrakenASL/README.md`. The sources live in `bugfinders/` (`srcDir`)
+# and the module names stay `KrakenASL.*`.
+[[lean_lib]]
+name = "KrakenASL"
+srcDir = "bugfinders"
+globs = ["KrakenASL.+"]
+
+# The headline stated with `sorry`, judged against `KrakenASL.Proofs.Headline` by
+# `lake comparator --config bugfinders/KrakenASL/comparator.json` (`bugfinders/KrakenASL/README.md`).
+# Its own library so that `lake build KrakenASL` does not build it; nothing imports it.
+[[lean_lib]]
+name = "KrakenASLChallenge"
+srcDir = "bugfinders"
+
+# An executable finds its root through its own `srcDir`, not the library's.
+[[lean_exe]]
+name = "kraken_asl_run"
+srcDir = "bugfinders"
+root = "KrakenASL.Diff.Run"
+
+[[lean_exe]]
+name = "kraken_asl_diff"
+srcDir = "bugfinders"
+root = "KrakenASL.Diff.Kraken"
