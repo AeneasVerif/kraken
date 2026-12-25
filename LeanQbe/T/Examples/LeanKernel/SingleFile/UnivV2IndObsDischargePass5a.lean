@@ -157,7 +157,8 @@ private theorem v2Obs_pass5a_afterMinors_walk {Γc : Env}
     {params indices : List VExpr} {resLvl : VLevel} {vCtors : List VInductCtor}
     {isKB hasLEB : Bool} {pfxNm majFid mCFid : LkName}
     {parFids idxFids minFidsI : List LkName} {parDomEs idxDomEs minDomEsI : List LkExpr}
-    {elimU : LkLevel} {F : Mem 64 → Prop} {mI : Mem 64} {Q : Post [i32]}
+    {elimU : LkLevel} {dCty1 dCty2 : List (LkName × LkExpr × LkBinderInfo)}
+    {F : Mem 64 → Prop} {mI : Mem 64} {Q : Post [i32]}
     (hCal : V2IndObsPass5Callees env lkenv rt pool lps lkIt params indices resLvl vCtors
       isKB hasLEB Γc)
     (hSem4 : V2IndObsSt4Sem env lkenv lkenv4 lps lkIt params indices resLvl vCtors isKB hasLEB)
@@ -174,6 +175,13 @@ private theorem v2Obs_pass5a_afterMinors_walk {Γc : Env}
     (hnMinI : nMinI.toNat = lkIt.ctors.length)
     (hMfIL : minFidsI.length = vCtors.length) (hMdIL : minDomEsI.length = vCtors.length)
     (hNdI : (parFids ++ [mCFid] ++ minFidsI ++ idxFids ++ [majFid]).Nodup)
+    (hNdLI : v2ObsLctxNoDup HI lctxNI)
+    (hDC1 : dCty1.length = 1 ∧ ∀ (h0 : 0 < dCty1.length),
+      (dCty1[0]'h0).2.1 = v2Obs_lkMkAppN (.const lkIt.name (lps.map LkLevel.param))
+        ((parFids ++ idxFids).map LkExpr.fvar))
+    (hDC2 : dCty2.length = idxDomEs.length ∧
+      ∀ k (hkd : k < dCty2.length) (hki : k < idxDomEs.length),
+      (dCty2[k]'hkd).2.1 = idxDomEs[k]'hki)
     (htaI : taI.length = 32) (hminI : minorsI.length = 64) (htiI : tiI.length = 16)
     (huiI : uiI.length = 16) (hbuI : buI.length = 64) (huvI : uvI.length = 64)
     (hvvI : vvI.length = 64) (hxsI : xsI.length = 32)
@@ -191,9 +199,7 @@ private theorem v2Obs_pass5a_afterMinors_walk {Γc : Env}
         (bagAdd (v2BagOfOptPtr cfv) Rbase)))) p)
     (hCfvL6 : LiveExprIn H6 cfv (.fvar mCFid))
     (hMcTy6 : v2ObsLctxFvarTy H6 lctxN3 mCFid
-      (v2ObsMkPiPure (idxFids.zip idxDomEs)
-        (v2ObsMkPiPure [(majFid, v2Obs_lkMkAppN (.const lkIt.name (lps.map LkLevel.param))
-          ((parFids ++ idxFids).map LkExpr.fvar))] (.sort elimU))))
+      (v2ObsMkPiReal idxFids dCty2 (v2ObsMkPiReal [majFid] dCty1 (.sort elimU))))
     (hLps : LiveLpsIn H lparams lps)
     (hLpsR : HeapReach H (rcSupp (v2ObsRecRkeep lh ngPfx Rbase)) lparams)
     (hIndNm : LiveNameIn H indName lkIt.name)
@@ -352,12 +358,17 @@ private theorem v2Obs_pass5a_afterMinors_walk {Γc : Env}
     · exact Or.inl ⟨hF, hlE, huE, h1, hZ⟩
     · exact Or.inr ⟨hT, uNm, hnin, hlE, huE, liveLevelIn_mono_on hLe0J_k
         (heapClosed_reach H _) hR hP, hLift0J elimLvl hR⟩
+  have hNdLJ : v2ObsLctxNoDup HJ lctxNI :=
+    v2ObsLctxNoDup_mono hLeIJ_k hPreJ.2.2.2.2.2.2.2.2.1.1.1 hPreI.2.2.2.2.2.2.2.1 (fun hne =>
+      heapReach_mono_roots (fun q hq => by
+        simp only [RkeepJ, v2ObsRecRkeep, rcSupp, bagAdd] at hq ⊢; omega)
+        (v2Obs_lctx_lh_reach hPreI.2.2.2.2.2.2.2.1 hne)) hNdLI
   refine v2Obs_pass5c_recTy_walk (Rbase := RfinJ) (lpsRec := lpsRec)
     (parFids := parFids) (idxFids := idxFids) (minFids := minFidsI)
     (mCFid := mCFid) (majFid := majFid)
     (parDomEs := parDomEs) (idxDomEs := idxDomEs) (minDomEs := minDomEsI) (elimU := elimU)
     hCal hSem4 hEnvIndCl hnpLe hniLe (by omega) hParEq hIdxEq (by omega)
-    hparL hminI hidxL hParFL hParDL hIdxFL hIdxDL hMfIL hMdIL hNdI
+    hparL hminI hidxL hParFL hParDL hIdxFL hIdxDL hMfIL hMdIL hNdI hNdLJ hDC1 hDC2
     hMcJ (hLiftTyIJ _ _ (hLiftTy6I _ _ hMcTy6)) hMcRJ
     (liveExprIn_mono_on hLe0J_k (heapClosed_reach H _) (heapReach_mono_roots (fun q hq => by
       simp only [Rkeep0, v2ObsRecRkeep, rcSupp, bagAdd] at hq ⊢; omega) hMajR) hMaj)
@@ -471,6 +482,7 @@ theorem v2Obs_pass5a_onCty2_walk {Γc : Env}
       lkIt.ctors ctors)
     (hCtorsR : HeapReach H (rcSupp (v2ObsRecRkeep lh ngPfx Rbase)) ctors)
     (hPfx : LiveNameIn H ngPfx pfxNm)
+    (hFrL : v2ObsLctxFreshAt pfxNm ngC H lctxN) (hNdL : v2ObsLctxNoDup H lctxN)
     (hRn : LiveNameIn H rn (LkName.str lkIt.name "rec".toUTF8.toList))
     (hRnR : HeapReach H (rcSupp (v2ObsRecRkeep lh ngPfx Rbase)) rn)
     (hLv : LiveLevelsIn H lv (lps.map LkLevel.param))
@@ -512,10 +524,14 @@ theorem v2Obs_pass5a_onCty2_walk {Γc : Env}
           (v2ObsPushLams (v2ObsPushLams .empty parFids paramsRec)
             (idxFids.take j) (idxsRec.take j))
           (idxDomEs[j]'hjd) (idxsRec[j]'hji))
-    (hCty2L : cty2 ≠ 0#64 → LiveExprIn H cty2
-      (v2ObsMkPiPure (idxFids.zip idxDomEs)
-        (v2ObsMkPiPure [(majFid, v2Obs_lkMkAppN (.const lkIt.name (lps.map LkLevel.param))
-          ((parFids ++ idxFids).map LkExpr.fvar))] (.sort elimU))))
+    (hCty2L : cty2 ≠ 0#64 → ∃ dCty1 dCty2 : List (LkName × LkExpr × LkBinderInfo),
+      (dCty1.length = 1 ∧ ∀ (h0 : 0 < dCty1.length),
+        (dCty1[0]'h0).2.1 = v2Obs_lkMkAppN (.const lkIt.name (lps.map LkLevel.param))
+          ((parFids ++ idxFids).map LkExpr.fvar)) ∧
+      (dCty2.length = idxDomEs.length ∧ ∀ k (hkd : k < dCty2.length) (hki : k < idxDomEs.length),
+        (dCty2[k]'hkd).2.1 = idxDomEs[k]'hki) ∧
+      LiveExprIn H cty2
+        (v2ObsMkPiReal idxFids dCty2 (v2ObsMkPiReal [majFid] dCty1 (.sort elimU))))
     (hPre : v2IndTcPre st rt pool envRaw stRaw lh ln teC H ext ed td lctxN
       (bagAdd (v2BagOfOptPtr cty1) (bagAdd (v2BagOfOptPtr cty2)
         (bagAdd (v2BagOfOptPtr ngPfx) Rbase)))
@@ -538,7 +554,6 @@ theorem v2Obs_pass5a_onCty2_walk {Γc : Env}
     have h := congrArg List.length hSem4.1.2.2.2.2.2.1; simpa using h
   let mtyE := v2Obs_lkMkAppN (.const lkIt.name (lps.map LkLevel.param))
     ((parFids ++ idxFids).map LkExpr.fvar)
-  let cty2E := v2ObsMkPiPure (idxFids.zip idxDomEs) (v2ObsMkPiPure [(majFid, mtyE)] (.sort elimU))
   let Rkeep0 := v2ObsRecRkeep lh ngPfx Rbase
   let RkeepE0 := bagAdd ed.bag Rkeep0
   let Ex (ngV mCV : BitVec 64) :=
@@ -559,10 +574,12 @@ theorem v2Obs_pass5a_onCty2_walk {Γc : Env}
   by_cases hc2 : cty2 = 0#64
   · rw [ite_eq_left hc2]; exact hErrQ 15#32 m1 h15
   · rw [ite_eq_right hc2]
+    obtain ⟨dCty1, dCty2, hDC1, hDC2, hC2L0⟩ := hCty2L hc2
+    let cty2E := v2ObsMkPiReal idxFids dCty2 (v2ObsMkPiReal [majFid] dCty1 (.sort elimU))
     have hC2E1 : LiveExprIn H1 cty2 cty2E :=
       liveExprIn_mono_on hLe01 (heapClosed_reach H _) (TwoZoneReach.root (by
         simp only [rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right hc2]
-        simp only [bagSingle, ↓reduceIte]; omega)) (hCty2L hc2)
+        simp only [bagSingle, ↓reduceIte]; omega)) hC2L0
     refine ⟨_, v2_rec_mk_short_name_step hMkNm (by decide) hPre1
       fun nmm H2 m2 hLe12 hNmmL hPre2 => ?_, fun _ _ h => h⟩
     have hLe02E : LkHeapLeOn (HeapReach H (rcSupp RkeepE0)) H H2 :=
@@ -592,14 +609,18 @@ theorem v2Obs_pass5a_onCty2_walk {Γc : Env}
       have hPre2Ng := v2_pos_tcPre_rebag (R2 := bagAdd (v2BagOfOptPtr ngPfx)
         (bagAdd (v2BagOfOptPtr nmm) (bagAdd (v2BagOfOptPtr cty2) Rbase)))
         (fun q => by simp only [bagAdd]; omega) hPre2
-      refine ⟨_, v2Obs_p5_mkCdecl_val_step hMkCd hst192 (by omega) hPfx2 (hNmmL hnmm0)
+      refine ⟨_, v2Obs_p5_mkCdecl_val_step hMkCd hst192 (by omega) hPfx2
+        (v2ObsLctxFreshAt_mono hLe02E hPre2Ng.2.2.2.2.2.2.2.2.1.1.1 hLctx0 hLhR0
+          (Nat.le_refl _) hFrL)
+        (v2ObsLctxNoDup_mono hLe02E hPre2Ng.2.2.2.2.2.2.2.2.1.1.1 hLctx0 hLhR0 hNdL)
+        (hNmmL hnmm0)
         (TwoZoneReach.root (by
           simp only [rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right hnmm0]
           simp only [bagSingle, ↓reduceIte]; omega))
         hC2E2 (TwoZoneReach.root (by
           simp only [rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right hc2]
           simp only [bagSingle, ↓reduceIte]; omega))
-        hPre2Ng fun cfv H3 lh3 ln3 ng3 lctxN3 m3 hLe23 hng3 _ hCfvNe hPre3 => ?_,
+        hPre2Ng fun cfv H3 lh3 ln3 ng3 lctxN3 m3 hLe23 hng3 hFrL3 hNdL3 _ hCfvNe hPre3 => ?_,
         fun _ _ h => h⟩
       have hPre3Sw := v2_pos_tcPre_rebag (R2 := bagAdd (v2BagOfOptPtr nmm)
         (bagAdd (v2BagOfOptPtr cty2) (bagAdd (v2BagOfOptPtr cfv)
@@ -804,6 +825,14 @@ theorem v2Obs_pass5a_onCty2_walk {Γc : Env}
               have hne := v2_pos_liveName_ne_zero hPfx
               simp only [RkeepE0, Rkeep0, v2ObsRecRkeep, rcSupp, bagAdd, v2BagOfOptPtr]
               rw [ite_eq_right hne]; simp only [bagSingle, ↓reduceIte]; omega)) hPfx)
+            (v2ObsLctxFreshAt_mono hLe36E hPre7b.2.2.2.2.2.2.2.2.1.1.1 hPre3.2.2.2.2.2.2.2.1
+              (fun hne => heapReach_mono_roots (fun q hq => by
+                simp only [Rkeep6, v2ObsRecRkeep, rcSupp, bagAdd] at hq ⊢; omega)
+                (v2Obs_lctx_lh_reach hPre3.2.2.2.2.2.2.2.1 hne)) (Nat.le_refl _) hFrL3)
+            (v2ObsLctxNoDup_mono hLe36E hPre7b.2.2.2.2.2.2.2.2.1.1.1 hPre3.2.2.2.2.2.2.2.1
+              (fun hne => heapReach_mono_roots (fun q hq => by
+                simp only [Rkeep6, v2ObsRecRkeep, rcSupp, bagAdd] at hq ⊢; omega)
+                (v2Obs_lctx_lh_reach hPre3.2.2.2.2.2.2.2.1 hne)) hNdL3)
             (fun j hj hjl => let ⟨hL, _, hR⟩ := hPar j hj hjl
               ⟨parFids[j]'(by omega), liveExprIn_mono_on hLe06E (heapClosed_reach H _)
                 (heapReach_mono_roots (fun q hq => by
@@ -812,10 +841,11 @@ theorem v2Obs_pass5a_onCty2_walk {Γc : Env}
                  simp only [Rkeep0, v2ObsRecRkeep, rcSupp, bagAdd] at hq ⊢; omega) hR)⟩)
             (fun _ hj => by simp at hj) hPre7b hAl7
             fun nMinI ngI lhI lnI teI taI minorsI tiI uiI buI uvI vvI xsI lctxNI HI extI tdI
-              minFidsI minDomEsI mI hnMinI hMfIL hMdIL hNdI hLiftTy6I hMinTrI htaI hminI htiI huiI
-              hbuI huvI hvvI hxsI hngI hLe6I hLift6I hMinI hPreI hAlI =>
+              minFidsI minDomEsI mI hnMinI hMfIL hMdIL hNdI _ hNdLI hLiftTy6I hMinTrI htaI hminI
+              htiI huiI hbuI huvI hvvI hxsI hngI hLe6I hLift6I hMinI hPreI hAlI =>
               v2Obs_pass5a_afterMinors_walk hCal hSem4 hEnvIndCl hnpLe hniLe hParEq hIdxEq hctLe
-                hparL hidxL hParFL hParDL hIdxFL hIdxDL hcfv0 hihs0 hnMinI hMfIL hMdIL hNdI htaI
+                hparL hidxL hParFL hParDL hIdxFL hIdxDL hcfv0 hihs0 hnMinI hMfIL hMdIL hNdI hNdLI
+                hDC1 hDC2 htaI
                 hminI htiI huiI hbuI huvI hvvI hxsI hngI hLe06E hLift06 hLiftTy06 hLiftTy6I hLe6I
                 hLift6I hCfvL6 hMcTy6 hLps hLpsR hIndNm hIndNmR hIc hIcR hCtors hCtorsR hPfx hRn
                 hRnR hLv hLvR hMaj hMajTy hMajR hPar hIdx hMinI hElim hParTr hIdxTr hMinTrI hPreI
@@ -869,6 +899,7 @@ theorem v2Obs_pass5a_afterCty0_walk {Γc : Env}
       lkIt.ctors ctors)
     (hCtorsR : HeapReach H (rcSupp (v2ObsRecRkeep lh ngPfx Rbase)) ctors)
     (hPfx : LiveNameIn H ngPfx pfxNm)
+    (hFrL : v2ObsLctxFreshAt pfxNm ngC H lctxN) (hNdL : v2ObsLctxNoDup H lctxN)
     (hRn : LiveNameIn H rn (LkName.str lkIt.name "rec".toUTF8.toList))
     (hRnR : HeapReach H (rcSupp (v2ObsRecRkeep lh ngPfx Rbase)) rn)
     (hLv : LiveLevelsIn H lv (lps.map LkLevel.param))
@@ -938,8 +969,6 @@ theorem v2Obs_pass5a_afterCty0_walk {Γc : Env}
   rcases hCal4 with ⟨_, _, _, _, _, hDec, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
   let mtyE := v2Obs_lkMkAppN (.const lkIt.name (lps.map LkLevel.param))
     ((parFids ++ idxFids).map LkExpr.fvar)
-  let cty1E := v2ObsMkPiPure [(majFid, mtyE)] (.sort elimU)
-  let cty2E := v2ObsMkPiPure (idxFids.zip idxDomEs) cty1E
   let Rkeep := v2ObsRecRkeep lh ngPfx Rbase
   let RkeepE := bagAdd ed.bag Rkeep
   have hLctx0 := hPre.2.2.2.2.2.2.2.1
@@ -949,7 +978,12 @@ theorem v2Obs_pass5a_afterCty0_walk {Γc : Env}
       (v2Obs_lctx_lh_reach hLctx0 hne)
   have hGoOnCty2 : ∀ (cty1 cty2 : BitVec 64) (HA : LkHeapMap) (mA : Mem 64),
       LkHeapLeOn (HeapReach H (rcSupp RkeepE)) H HA →
-      (cty2 ≠ 0#64 → LiveExprIn HA cty2 cty2E) →
+      (cty2 ≠ 0#64 → ∃ dCty1 dCty2 : List (LkName × LkExpr × LkBinderInfo),
+        (dCty1.length = 1 ∧ ∀ (h0 : 0 < dCty1.length), (dCty1[0]'h0).2.1 = mtyE) ∧
+        (dCty2.length = idxDomEs.length ∧ ∀ k (hkd : k < dCty2.length) (hki : k < idxDomEs.length),
+          (dCty2[k]'hkd).2.1 = idxDomEs[k]'hki) ∧
+        LiveExprIn HA cty2
+          (v2ObsMkPiReal idxFids dCty2 (v2ObsMkPiReal [majFid] dCty1 (.sort elimU)))) →
       v2IndTcPre st rt pool envRaw stRaw lh ln teC HA ext ed td lctxN
         (bagAdd (v2BagOfOptPtr cty1) (bagAdd (v2BagOfOptPtr cty2)
           (bagAdd (v2BagOfOptPtr ngPfx) Rbase)))
@@ -985,6 +1019,8 @@ theorem v2Obs_pass5a_afterCty0_walk {Γc : Env}
         have hne := v2_pos_liveName_ne_zero hPfx
         simp only [Rkeep, v2ObsRecRkeep, rcSupp, bagAdd, v2BagOfOptPtr]
         rw [ite_eq_right hne]; simp only [bagSingle, ↓reduceIte]; omega)) hPfx)
+      (v2ObsLctxFreshAt_mono hLe0A hPreA.2.2.2.2.2.2.2.2.1.1.1 hLctx0 hLhR0 (Nat.le_refl _) hFrL)
+      (v2ObsLctxNoDup_mono hLe0A hPreA.2.2.2.2.2.2.2.2.1.1.1 hLctx0 hLhR0 hNdL)
       (liveNameIn_mono_on hLe0A_k (heapClosed_reach H _) hRnR hRn) (hLift0A _ hRnR)
       (liveLevelsIn_mono_on hLe0A_k (heapClosed_reach H _) hLvR hLv) (hLift0A _ hLvR)
       (liveExprIn_mono_on hLe0A_k (heapClosed_reach H _)
@@ -1031,7 +1067,7 @@ theorem v2Obs_pass5a_afterCty0_walk {Γc : Env}
         (fun q => by simp only [bagAdd, v2BagOfOptPtr, ↓reduceIte, bagEmpty]; omega) hPre1)
   · rw [ite_eq_left hcty0]
     refine ⟨_, v2Obs_p5_mkPi_val_step hMkPi (fvPtrs := [maj]) (fids := [majFid]) (domEs := [mtyE])
-      (by simp) rfl rfl (by simp) hPre (hCty0L hcty0)
+      (by simp) rfl rfl (by simp) hPre hNdL (hCty0L hcty0)
       (TwoZoneReach.root (by
         simp only [rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right hcty0]
         simp only [bagSingle, ↓reduceIte]; omega))
@@ -1068,12 +1104,14 @@ theorem v2Obs_pass5a_afterCty0_walk {Γc : Env}
           unfold v2IndTcSliceMem v2IndTcOuterMem v2IndPosExtraMem
             v2RecBuildExtraMem v2RecFullExtraMem at hm2; fperm hm2), ?_⟩
       dsimp only
-      have hC1E2 : LiveExprIn H2 cty1 cty1E :=
+      obtain ⟨dCty1, hDC1L, hDC1Dom, hCty1L1⟩ := hCty1L hcty1
+      have hC1E2 : LiveExprIn H2 cty1 (v2ObsMkPiReal [majFid] dCty1 (.sort elimU)) :=
         liveExprIn_mono_on hLe12 (heapClosed_reach H1 _) (TwoZoneReach.root (by
           simp only [rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right hcty1]
-          simp only [bagSingle, ↓reduceIte]; omega)) (hCty1L hcty1)
+          simp only [bagSingle, ↓reduceIte]; omega)) hCty1L1
       refine ⟨_, v2Obs_p5_mkPi_val_step hMkPi (fvPtrs := idxArr) (fids := idxFids)
-        (domEs := idxDomEs) (by omega) (by omega) (by omega) (by omega) hPre2 hC1E2
+        (domEs := idxDomEs) (by omega) (by omega) (by omega) (by omega) hPre2
+        (v2ObsLctxNoDup_mono hLe02E hPre2.2.2.2.2.2.2.2.2.1.1.1 hLctx0 hLhR0 hNdL) hC1E2
         (TwoZoneReach.root (by
           simp only [rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right hcty1]
           simp only [bagSingle, ↓reduceIte]; omega))
@@ -1097,7 +1135,11 @@ theorem v2Obs_pass5a_afterCty0_walk {Γc : Env}
           (fun q hq => by simp only [RkeepE, Rkeep, v2ObsRecRkeep, rcSupp, bagAdd] at hq ⊢; omega)
           (heapReach_mono_leOn_sub (heapClosed_reach H _) hLe02E
             (fun _ hq => TwoZoneReach.root hq) p hp))
-      exact hGoOnCty2 cty1 cty2 H3 m3 hLe03E hCty2L
+      exact hGoOnCty2 cty1 cty2 H3 m3 hLe03E
+        (fun hne => let ⟨dCty2, hDC2L, hDC2Dom, hC2L⟩ := hCty2L hne
+          ⟨dCty1, dCty2,
+           ⟨by simpa using hDC1L, fun h0 => hDC1Dom 0 h0 (by simp)⟩,
+           ⟨by omega, hDC2Dom⟩, hC2L⟩)
         (v2_pos_tcPre_rebag (R2 := bagAdd (v2BagOfOptPtr cty1)
           (bagAdd (v2BagOfOptPtr cty2) (bagAdd (v2BagOfOptPtr ngPfx) Rbase)))
           (fun q => by simp only [bagAdd]; omega) hPre3)
@@ -1150,6 +1192,7 @@ private theorem v2Obs_pass5a_onMty_walk {Γc : Env}
       lkIt.ctors ctors)
     (hCtorsR : HeapReach H (rcSupp (v2ObsRecRkeep lh ngPfx Rbase)) ctors)
     (hPfx : LiveNameIn H ngPfx pfxNm)
+    (hFrL : v2ObsLctxFreshAt pfxNm ngC H lctxN) (hNdL : v2ObsLctxNoDup H lctxN)
     (hRn : LiveNameIn H rn (LkName.str lkIt.name "rec".toUTF8.toList))
     (hRnR : HeapReach H (rcSupp (v2ObsRecRkeep lh ngPfx Rbase)) rn)
     (hLv : LiveLevelsIn H lv (lps.map LkLevel.param))
@@ -1265,14 +1308,18 @@ private theorem v2Obs_pass5a_onMty_walk {Γc : Env}
       have hPre5Ng := v2_pos_tcPre_rebag (R2 := bagAdd (v2BagOfOptPtr ngPfx)
         (bagAdd (v2BagOfOptPtr nmt) (bagAdd (v2BagOfOptPtr mty) Rbase)))
         (fun q => by simp only [bagAdd]; omega) hPre5
-      refine ⟨_, v2Obs_p5_mkCdecl_val_step hMkCd hst192 (by omega) hPfx5 (hNmtL hnmt0)
+      refine ⟨_, v2Obs_p5_mkCdecl_val_step hMkCd hst192 (by omega) hPfx5
+        (v2ObsLctxFreshAt_mono hLe05 hPre5Ng.2.2.2.2.2.2.2.2.1.1.1 hLctx0 hLhR0
+          (Nat.le_refl _) hFrL)
+        (v2ObsLctxNoDup_mono hLe05 hPre5Ng.2.2.2.2.2.2.2.2.1.1.1 hLctx0 hLhR0 hNdL)
+        (hNmtL hnmt0)
         (TwoZoneReach.root (by
           simp only [rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right hnmt0]
           simp only [bagSingle, ↓reduceIte]; omega))
         hMty5 (TwoZoneReach.root (by
           simp only [rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right hmty0]
           simp only [bagSingle, ↓reduceIte]; omega))
-        hPre5Ng fun maj H6 lh6 ln6 ng6 lctxN6 m6 hLe56 hng6 _ hMajNe hPre6 => ?_,
+        hPre5Ng fun maj H6 lh6 ln6 ng6 lctxN6 m6 hLe56 hng6 hFrL6 hNdL6 _ hMajNe hPre6 => ?_,
         fun _ _ h => h⟩
       have hPre6Sw := v2_pos_tcPre_rebag (R2 := bagAdd (v2BagOfOptPtr nmt)
         (bagAdd (v2BagOfOptPtr mty) (bagAdd (v2BagOfOptPtr maj)
@@ -1493,6 +1540,10 @@ private theorem v2Obs_pass5a_onMty_walk {Γc : Env}
             have hne := v2_pos_liveName_ne_zero hPfx
             simp only [Rkeep0, v2ObsRecRkeep, rcSupp, bagAdd, v2BagOfOptPtr]
             rw [ite_eq_right hne]; simp only [bagSingle, ↓reduceIte]; omega)) hPfx)
+          (v2ObsLctxFreshAt_mono hLe610 hPre12.2.2.2.2.2.2.2.2.1.1.1 hPre6.2.2.2.2.2.2.2.1 hLhR6
+            (Nat.le_refl _) hFrL6)
+          (v2ObsLctxNoDup_mono hLe610 hPre12.2.2.2.2.2.2.2.2.1.1.1
+            hPre6.2.2.2.2.2.2.2.1 hLhR6 hNdL6)
           (liveNameIn_mono_on hLe010_k (heapClosed_reach H _) hRnR hRn) (hLift010 _ hRnR)
           (liveLevelsIn_mono_on hLe010_k (heapClosed_reach H _) hLvR hLv) (hLift010 _ hLvR)
           (liveExprIn_mono_on hLe810 (heapClosed_reach H8 _) (TwoZoneReach.root (by
@@ -1581,6 +1632,7 @@ theorem v2Obs_pass5a_motive_walk {Γc : Env}
       lkIt.ctors ctors)
     (hCtorsR : HeapReach H (rcSupp (v2ObsRecRkeep lh ngPfx Rbase)) ctors)
     (hPfx : LiveNameIn H ngPfx pfxNm)
+    (hFrL : v2ObsLctxFreshAt pfxNm ngC H lctxN) (hNdL : v2ObsLctxNoDup H lctxN)
     (hRn : LiveNameIn H rn (LkName.str lkIt.name "rec".toUTF8.toList))
     (hRnR : HeapReach H (rcSupp (v2ObsRecRkeep lh ngPfx Rbase)) rn)
     (hLv : LiveLevelsIn H lv (lps.map LkLevel.param))
@@ -1733,8 +1785,8 @@ theorem v2Obs_pass5a_motive_walk {Γc : Env}
         v2Obs_pass5a_onMty_walk hCal hSem4 hEnvIndCl hst192 hst2352 hst2480
           hnpLe hniLe hParEq hIdxEq hctLe hparL htaL hminL htiL huiL hbuL huvL hvvL hxsL hidxL
           hParFL hParDL hIdxFL hIdxDL hParIdxNd hngB hArOk hLps hLpsR hIndNm hIndNmR hIc hIcR
-          hCtors hCtorsR hPfx hRn hRnR hLv hLvR hPar hIdx hElim hParTr hIdxTr hPre hAl hLe04
-          hMtyL hPre4 hErrQ hAfter
+          hCtors hCtorsR hPfx hFrL hNdL hRn hRnR hLv hLvR hPar hIdx hElim hParTr hIdxTr hPre hAl
+          hLe04 hMtyL hPre4 hErrQ hAfter
       dsimp only
       by_cases hmty0 : mty0 = 0#64
       · rw [ite_eq_right (by simp [hmty0])]

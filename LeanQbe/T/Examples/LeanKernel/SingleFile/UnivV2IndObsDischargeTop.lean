@@ -250,17 +250,27 @@ implication!). -/
             isRecB isImpredB isKB hasProjsB hasEtaB hasLEB isNotZeroB m2))
       (fun _ _ _ _ => False)
 
+/-- **Zero-Extra-Hyp Stage-2 Full-State Discharge (`v2Obs_stage2Full_of_callees`)**:
+because tightened `V2IndObsSt2` already carries ALL Stage-3-ready invariants (`F36`, `parFids`,
+`V2IndObsParLctxOk`, `v2ObsLctxFreshAt`, `v2ObsLctxNoDup`, `v2ObsIsPiSort`, exact flags, `isK`
+arity, `isRec = false` domain non-occ, fresh `elimLvl`, `TrExprS`), `V2IndObsStage2FullSpec` is
+100% discharged directly from `V2IndObsStage2Callees` with ZERO extra hypotheses! -/
+theorem v2Obs_stage2Full_of_callees {InBound : Nat → Prop} {budSub : VBudget}
+    {env : Spec.VEnv} {lkenv : LkEnv} {rt pool : BitVec 64} {declV : LkDecl} {Γc : Env}
+    (hCal2 : V2IndObsStage2Callees Γc) :
+    V2IndObsStage2FullSpec InBound budSub env lkenv rt pool declV Γc := by
+  intro st lps lkIt params indices resLvl okInd m1 Q1 _ h1 _ hQ1
+  refine hCal2.1 _ _ _ _ _ _ _ _ (fun r m2 hq => ⟨hq, fun _ _ _ _ _ _ _ _ _ hSt2 _ => ?_⟩) hQ1
+  exact v2Obs_st2_to_fullSt2 h1.2.2.1 h1.2.2.2.1 hSt2
+
 /-- **MR 171 Constructive Stage-2 Lift (`v2Obs_stage2_full_of_mr171`)**:
-executes compiled `v2Obs_stage2_check_flags_and_elim_mr171` to constructively extract
-`lkIt.hasLargeElim = false → lkIt.isK = false`, upgrades `V2IndObsHookGuardClean` via
-`v2Obs_hookGuard_of_clean`, and conjoins with `V2IndObsStage2FullSpec` via `v2ObsEnvConj Γc`! -/
+executes compiled `v2Obs_stage2_check_flags_and_elim_mr171` and lifts `V2IndObsSt2` directly into
+`V2IndObsFullSt2` via `v2Obs_st2_to_fullSt2`! -/
 theorem v2Obs_stage2_full_of_mr171 {InBound : Nat → Prop} {budSub : VBudget}
-    {env : Spec.VEnv} {lkenv : LkEnv} {rt pool st : BitVec 64} {declV : LkDecl}
+    {env : Spec.VEnv} {lkenv : LkEnv} {rt pool st : BitVec 64}
     {lps : List LkName} {lkIt : LkInductiveType} {params indices : List VExpr}
     {resLvl : VLevel} {okInd : List Nat → Prop} {m1 : Mem 64} {Q1 : Post [i32]} {Γc : Env}
     (hCal2 : V2IndObsStage2Callees Γc)
-    (hFull2 : V2IndObsStage2FullSpec InBound budSub env lkenv rt pool declV Γc)
-    (hDecl : ∃ np, declV = .inductDecl lps np [lkIt] false)
     (h1 : v2Stage1CheckOk InBound budSub env lkenv lps lkIt params indices resLvl okInd)
     (hSt1 : V2IndObsSt1 env lkenv rt pool st lps lkIt params indices resLvl okInd m1)
     (hQ1 : Γc "lk_v2_ind_check_flags_and_elim" [i64] [i32] (st, ()) m1 Q1
@@ -274,22 +284,11 @@ theorem v2Obs_stage2_full_of_mr171 {InBound : Nat → Prop} {budSub : VBudget}
             isRecB isImpredB isKB hasProjsB hasEtaB hasLEB isNotZeroB m2))
       (fun _ _ _ _ => False) := by
   have hMr := v2Obs_stage2_check_flags_and_elim_mr171 hCal2 hSt1 hQ1
-  have hLift := hFull2 st lps lkIt params indices resLvl okInd m1 Q1 hDecl h1 hSt1 hQ1
-  refine hCal2.1 _ _ _ _ _ _ _ _ (fun r m2 ⟨⟨hq, hok⟩, ⟨_, hfull⟩⟩ => ⟨hq, fun h0 => ?_⟩)
-    (hCal2.2.1 hMr hLift)
-  obtain ⟨isRecB, isImpredB, isKB, hasProjsB, hasEtaB, hasLEB, isNotZeroB, h2, hNoLEK, hSt2⟩ :=
+  refine hCal2.1 _ _ _ _ _ _ _ _ (fun r m2 ⟨hq, hok⟩ => ⟨hq, fun h0 => ?_⟩) hMr
+  obtain ⟨isRecB, isImpredB, isKB, hasProjsB, hasEtaB, hasLEB, isNotZeroB, h2, _, hSt2⟩ :=
     hok h0
-  have hClean : V2IndObsHookGuardClean env lkenv lps params.length lkIt := by
-    rcases hSt2 with ⟨_, _, _, _, nparams, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, h⟩
-    rcases h with ⟨_, _, hParLen, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hHook⟩
-    rw [← hParLen]
-    exact ⟨hHook.1, hHook.2.1, hHook.2.2.1, hHook.2.2.2.1⟩
-  have hHookUp : V2IndObsHookGuard env lkenv lps params.length lkIt :=
-    v2Obs_hookGuard_of_clean hClean hNoLEK
   exact ⟨isRecB, isImpredB, isKB, hasProjsB, hasEtaB, hasLEB, isNotZeroB, h2,
-    hfull h0 isRecB isImpredB isKB hasProjsB hasEtaB hasLEB isNotZeroB h2 hSt2 hHookUp⟩
+    v2Obs_st2_to_fullSt2 h1.2.2.1 h1.2.2.2.1 hSt2⟩
 
 /-- Pure-`Prop` Stage-3 callee bundle WITH **ZERO assumed `hPosSem`**, **ZERO global `hHeapWf`**,
 and **ZERO vacuous `hPosCtx`**: replaces the Stage-3 positivity contract with compiled
@@ -585,7 +584,6 @@ Every Stage-1/2/3/5 obligation is scoped to `(lps, lkIt)` matching `declV = .ind
         LkExprLevelsBound InBound budSub env lps (fun i => us.getD i 0) lkIt.type) ∧
       V2IndObsStage1Model.{u} InBound budSub env lps okInd) ∧
   V2IndObsStage2Callees Γc ∧
-  V2IndObsStage2FullSpec InBound budSub env lkenv rt pool declV Γc ∧
   V2IndObsStage4Callees rt pool Γc ∧
   (∀ (lps : List LkName) (lkIt : LkInductiveType) (params indices : List VExpr)
       (resLvl : VLevel) (okInd : List Nat → Prop)
@@ -616,7 +614,7 @@ constructively proves ALL 6 components of `UnivV2SimpleIndExtractTop.v2IndStages
 from `V2IndObsClosedBundle` using:
 - `v2Obs_stage1_check_type_castB` + `v2Obs_stage1_checkOk_of_model`,
 - `v2Obs_stage2_full_of_mr171` (`v2Obs_stage2_check_flags_and_elim_mr171` +
-  `v2Obs_hookGuard_of_clean`),
+  `v2Obs_st2_to_fullSt2`),
 - `v2Obs_stage3_check_ctors_castB` + `v2Obs_stage3Callees_of_closed` +
   `v2Obs_stage3_checkOk_of_model`,
 - `v2Obs_stage4_declare_ind_ctors`,
@@ -662,7 +660,7 @@ theorem v2Obs_closedBundle_to_stages_obs.{u} {InBound : Nat → Prop} {budSub : 
         V2IndObsSt4 env lkenv rt pool st lps lkIt params indices resLvl vCtors okInd isRecB
           isImpredB isKB hasProjsB hasEtaB hasLEB isNotZeroB m4)
       (V2IndObsSt5 env lkenv rt pool) := by
-  obtain ⟨_, hS1, hCal2, hFull2, hCal4, hS3, hS5⟩ := hCl
+  obtain ⟨_, hS1, hCal2, hCal4, hS3, hS5⟩ := hCl
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
   · -- Stage 1:
     intro st lps lkIt m0 Q0 ⟨hDecl, hSt0⟩ hQ0
@@ -676,7 +674,7 @@ theorem v2Obs_closedBundle_to_stages_obs.{u} {InBound : Nat → Prop} {budSub : 
   · -- Stage 2 (MR 171):
     intro st lps lkIt params indices resLvl okInd m1 Q1 ⟨hDecl, hEnvCl, hPos, h1Ok, hSt1⟩ hQ1
     refine hCal2.1 _ _ _ _ _ _ _ _ (fun _ _ ⟨hq, hok⟩ => ⟨hq, fun h0 => ?_⟩)
-      (v2Obs_stage2_full_of_mr171 hCal2 hFull2 hDecl h1Ok hSt1 hQ1)
+      (v2Obs_stage2_full_of_mr171 hCal2 h1Ok hSt1 hQ1)
     obtain ⟨isRecB, isImpredB, isKB, hasProjsB, hasEtaB, hasLEB, isNotZeroB, h2Ok, hFullSt2⟩ :=
       hok h0
     exact ⟨isRecB, isImpredB, isKB, hasProjsB, hasEtaB, hasLEB, isNotZeroB, h2Ok,
@@ -688,9 +686,9 @@ theorem v2Obs_closedBundle_to_stages_obs.{u} {InBound : Nat → Prop} {budSub : 
         TrExprS env lkenv lps .empty lkIt.type
           (VExpr.foralls (params ++ indices) (.sort resLvl)) := by
       rcases hFullSt2 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-        _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, h⟩
+        _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, h⟩
       rcases h with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-        _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+        _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
         hKEq, hLEEq, _, _, _, _, _, _, _, hIndTr, _, _, _, _⟩
       exact ⟨hKEq, hLEEq, hIndTr⟩
     obtain ⟨_, _, _, _, hCal3Cl, hParAl, hLctxE, hMod3⟩ :=
@@ -1091,7 +1089,9 @@ private theorem wit_false_stage3ClosedCallees_inhabited (okInd : List Nat → Pr
       fun _ _ _ _ _ _ _ _ _ _ _ _ => witTop_call1,
       witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _,
       witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _,
-      witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _,
+      witTop_has _ _, witTop_has _ _,
+      ⟨witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _⟩,
+      witTop_has _ _, witTop_has _ _,
       witTop_has _ _, witTop_has _ _, witTop_has _ _,
       fun _ _ _ Δ e => wit_trExprCohSub_of_noInd hNoIndTmp Δ e,
       fun _ => trivial, fun _ _ _ _ => trivial,
@@ -1165,9 +1165,9 @@ private theorem wit_false_closedBundle_inhabited :
     ⟨witTop_mono, witTop_conj,
       witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _,
       witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _,
-      witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _,
+      witTop_has _ _, witTop_has _ _, ⟨witTop_has _ _, witTop_has _ _⟩,
+      witTop_has _ _, witTop_has _ _,
       witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _⟩,
-    fun _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial,
     wit_false_pass5Callees_inhabited.1,
     ?_,
     fun lps lkIt _ _ _ _ _ _ ⟨_, hEq⟩ => by
@@ -1190,7 +1190,9 @@ private theorem wit_false_closedBundle_inhabited :
         fun _ _ _ _ _ _ _ _ _ _ _ _ => witTop_call1,
         witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _,
         witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _,
-        witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _,
+        witTop_has _ _, witTop_has _ _,
+        ⟨witTop_has _ _, witTop_has _ _, witTop_has _ _, witTop_has _ _⟩,
+        witTop_has _ _, witTop_has _ _,
         witTop_has _ _, witTop_has _ _, witTop_has _ _,
         fun _ _ _ Δ e => wit_trExprCohSub_of_noInd hNoIndEmpty Δ e,
         fun _ => trivial, fun _ _ _ _ => trivial,
@@ -1310,6 +1312,7 @@ end
 #assert_std3 V2IndObsStage1Model
 #assert_std3 v2Obs_stage1_checkOk_of_model
 #assert_std3 V2IndObsStage2FullSpec
+#assert_std3 v2Obs_stage2Full_of_callees
 #assert_std3 v2Obs_stage2_full_of_mr171
 #assert_std3 V2IndObsStage3ClosedCallees
 #assert_std3 v2Obs_stage3Callees_of_closed

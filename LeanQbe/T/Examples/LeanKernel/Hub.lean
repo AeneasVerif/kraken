@@ -1002,6 +1002,8 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsDischargePass
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsDischargePass5a
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsDischargePos
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsDischargeTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsFullyClosedLctx
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsFullyClosedTcEasy
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsHeader
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage1
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage12
@@ -1063,6 +1065,13 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PinDynWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PinFullLink
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PinRoDecode
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PinRoDecodeTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2QuotAndNonIndSoundDeclContains
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2QuotAndNonIndSoundPlain
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2QuotAndNonIndSoundPlainAddDecl
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2QuotAndNonIndSoundPlainZone
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2QuotAndNonIndSoundQuot
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2QuotAndNonIndSoundQuotArena
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2QuotAndNonIndSoundTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndExtractBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndExtractChecks
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndExtractMono

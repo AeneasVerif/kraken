@@ -1348,6 +1348,786 @@ theorem v2Obs_recTypeExpr_tr {env : Spec.VEnv} {lkenv4 : LkEnv}
     rfl
   exact hRecEq ▸ hRt5Tr
 
+/-! ## 3. Exact Compiled `lk_lctx_mk_pi` (`v2ObsMkPiReal`), `v2ObsBiEq`, & `v2ObsIsPiSort` -/
+
+/-- Structural equivalence up to `LkBinderInfo` on leading `.forallE` binders (matching real
+compiled `lk_expr_infer_implicit`). -/
+@[expose] def v2ObsBiEq : LkExpr → LkExpr → Prop
+  | .forallE u1 d1 b1 _, .forallE u2 d2 b2 _ => u1 = u2 ∧ d1 = d2 ∧ v2ObsBiEq b1 b2
+  | e1, e2 => e1 = e2
+
+theorem v2Obs_biEq_refl : ∀ e : LkExpr, v2ObsBiEq e e
+  | .forallE _ _ b _ => ⟨rfl, rfl, v2Obs_biEq_refl b⟩
+  | .bvar _ | .fvar _ | .mvar _ | .sort _ | .const _ _ | .app _ _ | .lam _ _ _ _
+  | .letE _ _ _ _ _ | .lit _ | .mdata _ _ | .proj _ _ _ => rfl
+
+/-- `TrExprS` is completely invariant under `v2ObsBiEq` (since `TrExprS.forallE` erases binder
+info). -/
+theorem v2Obs_trExprS_biEq {env : Spec.VEnv} {lkenv : LkEnv} {lps : List LkName} :
+    ∀ {Δ : VLCtx} {e1 e2 : LkExpr} {e' : VExpr},
+      v2ObsBiEq e1 e2 → TrExprS env lkenv lps Δ e1 e' → TrExprS env lkenv lps Δ e2 e'
+  | _, .forallE _ _ _ _, .forallE _ _ _ _, _, ⟨_, hd, hb⟩, .forallE ht hbd =>
+    hd ▸ .forallE ht (v2Obs_trExprS_biEq hb hbd)
+  | _, .forallE _ _ _ _, .bvar _, _, h, _ => nomatch h
+  | _, .forallE _ _ _ _, .fvar _, _, h, _ => nomatch h
+  | _, .forallE _ _ _ _, .mvar _, _, h, _ => nomatch h
+  | _, .forallE _ _ _ _, .sort _, _, h, _ => nomatch h
+  | _, .forallE _ _ _ _, .const _ _, _, h, _ => nomatch h
+  | _, .forallE _ _ _ _, .app _ _, _, h, _ => nomatch h
+  | _, .forallE _ _ _ _, .lam _ _ _ _, _, h, _ => nomatch h
+  | _, .forallE _ _ _ _, .letE _ _ _ _ _, _, h, _ => nomatch h
+  | _, .forallE _ _ _ _, .lit _, _, h, _ => nomatch h
+  | _, .forallE _ _ _ _, .mdata _ _, _, h, _ => nomatch h
+  | _, .forallE _ _ _ _, .proj _ _ _, _, h, _ => nomatch h
+  | _, .bvar _, _, _, h, ht => h ▸ ht
+  | _, .fvar _, _, _, h, ht => h ▸ ht
+  | _, .mvar _, _, _, h, ht => h ▸ ht
+  | _, .sort _, _, _, h, ht => h ▸ ht
+  | _, .const _ _, _, _, h, ht => h ▸ ht
+  | _, .app _ _, _, _, h, ht => h ▸ ht
+  | _, .lam _ _ _ _, _, _, h, ht => h ▸ ht
+  | _, .letE _ _ _ _ _, _, _, h, ht => h ▸ ht
+  | _, .lit _, _, _, h, ht => h ▸ ht
+  | _, .mdata _ _, _, _, h, ht => h ▸ ht
+  | _, .proj _ _ _, _, _, h, ht => h ▸ ht
+
+/-- Exact loop step of real compiled `lk_lctx_mk_pi(rt, lctx, n, fvs, body, 0)`: for `k` down to
+`0`, abstracts `decls[k].dom` over `fids.take k` and wraps `.forallE decls[k].un aty cur
+decls[k].bi`. -/
+@[expose] def v2ObsMkPiLoopPure (fids : List LkName)
+    (decls : List (LkName × LkExpr × LkBinderInfo)) : Nat → LkExpr → LkExpr
+  | 0, cur => cur
+  | k + 1, cur =>
+    let d := decls.getD k (.anonymous, .sort .zero, .default)
+    let aty := d.2.1.abstractPure 0 ((fids.take k).map LkExpr.fvar)
+    v2ObsMkPiLoopPure fids decls k (.forallE d.1 aty cur d.2.2)
+
+/-- Exact pure functional model of real compiled `lk_lctx_mk_pi(rt, lctx, n, fvs, body, 0)`! -/
+@[expose] def v2ObsMkPiReal (fids : List LkName)
+    (decls : List (LkName × LkExpr × LkBinderInfo)) (body : LkExpr) : LkExpr :=
+  v2ObsMkPiLoopPure fids decls fids.length (body.abstractPure 0 (fids.map LkExpr.fvar))
+
+end
+
+private theorem v2Obs_vLCtxToVCtx_swapMany (ps rest : List (Option LkName × VLocalDecl))
+    (fids : List LkName) (domVs : List VExpr) (hlen : fids.length = domVs.length) :
+    vLCtxToVCtx (ps ++ ((fids.zip domVs).reverse.map fun p => (some p.1, .vlam p.2)) ++ rest) =
+      vLCtxToVCtx (ps ++ (domVs.reverse.map fun d => (none, .vlam d)) ++ rest) := by
+  simp only [v2Obs_vLCtxToVCtx_append]
+  congr 1; congr 1
+  have hgo : ∀ (xs : List LkName) (ys : List VExpr), xs.length = ys.length →
+      vLCtxToVCtx ((xs.zip ys).reverse.map fun p => (some p.1, .vlam p.2)) =
+        vLCtxToVCtx (ys.reverse.map fun d => (none, .vlam d)) := by
+    intro xs; induction xs with
+    | nil => intro ys h; cases ys; rfl; simp at h
+    | cons x xs ih =>
+      intro ys h; cases ys with
+      | nil => simp at h
+      | cons y ys =>
+        simp only [List.zip_cons_cons, List.reverse_cons, List.map_append, List.map_cons,
+          List.map_nil, v2Obs_vLCtxToVCtx_append, vLCtxToVCtx]
+        rw [ih ys (by simpa using h)]
+  exact hgo fids domVs hlen
+
+private theorem v2Obs_lookupBVar_swapMany (ps rest : List (Option LkName × VLocalDecl))
+    (fids : List LkName) (domVs : List VExpr) (hlen : fids.length = domVs.length) (i : Nat) :
+    vLCtxLookupBVar (ps ++ ((fids.zip domVs).reverse.map fun p => (some p.1, .vlam p.2)) ++ rest) i
+      = vLCtxLookupBVar (ps ++ (domVs.reverse.map fun d => (none, .vlam d)) ++ rest) i := by
+  induction fids generalizing ps rest domVs i with
+  | nil => cases domVs; rfl; simp at hlen
+  | cons f fs ih =>
+    cases domVs with
+    | nil => simp at hlen
+    | cons d ds =>
+      simp only [List.zip_cons_cons, List.reverse_cons, List.map_append, List.map_cons,
+        List.map_nil, List.append_assoc, List.cons_append, List.nil_append]
+      have h2 := v2Obs_lookupBVar_swapName (ps ++ (ds.reverse.map fun x => (none, .vlam x)))
+        rest f d i
+      have hswap := ih (ps := ps) (rest := (some f, .vlam d) :: rest) (domVs := ds)
+        (by simpa using hlen) (i := i)
+      simp only [List.append_assoc] at hswap h2 ⊢
+      exact hswap.trans h2
+
+private theorem v2Obs_lkAbstractScan_none_of_not_mem (off n : Nat) (id : LkName) :
+    ∀ (fs : List LkName) (i : Nat), id ∉ fs →
+      lkAbstractScan off n (.fvar id) (fs.map LkExpr.fvar) i = none
+  | [], _, _ => rfl
+  | f :: fs, i, hni => by
+    have hne : (id == f) = false :=
+      beq_eq_false_iff_ne.mpr fun h => hni (h ▸ List.mem_cons_self)
+    simp only [List.map_cons, lkAbstractScan,
+      v2Obs_lkAbstractScan_none_of_not_mem off n id fs (i + 1)
+        (fun h => hni (List.mem_cons_of_mem _ h)), hne, Bool.false_eq_true, ↓reduceIte]
+
+private theorem v2Obs_lkAbstractScan_mem (off n : Nat) (id : LkName) :
+    ∀ (fs : List LkName) (i : Nat), id ∈ fs →
+      ∃ j, j < fs.length ∧ fs[j]? = some id ∧
+        (∀ k, j < k → k < fs.length → fs[k]? ≠ some id) ∧
+        lkAbstractScan off n (.fvar id) (fs.map LkExpr.fvar) i = some (off + n - (i + j) - 1)
+  | [], _, h => nomatch h
+  | f :: fs, i, h => by
+    by_cases htl : id ∈ fs
+    · obtain ⟨j, hj, hget, hmax, hsc⟩ := v2Obs_lkAbstractScan_mem off n id fs (i + 1) htl
+      refine ⟨j + 1, Nat.succ_lt_succ hj, by simpa using hget, fun k hk1 hk2 => ?_, ?_⟩
+      · cases k with
+        | zero => omega
+        | succ k' => exact hmax k' (by omega) (by simpa using hk2)
+      · simp only [List.map_cons, lkAbstractScan, hsc]
+        congr 2; omega
+    · have hfEq : f = id := (List.mem_cons.mp h).resolve_right htl |>.symm
+      subst hfEq
+      refine ⟨0, Nat.zero_lt_succ _, rfl, fun k hk1 hk2 heq => ?_, ?_⟩
+      · cases k with
+        | zero => omega
+        | succ k' =>
+          have hk' : k' < fs.length := by simpa using hk2
+          rw [List.getElem?_cons_succ, List.getElem?_eq_getElem hk', Option.some.injEq] at heq
+          exact htl (heq ▸ List.getElem_mem hk')
+      · simp only [List.map_cons, lkAbstractScan,
+          v2Obs_lkAbstractScan_none_of_not_mem off n f fs (i + 1) htl, beq_self_eq_true,
+          ↓reduceIte, Nat.add_zero]
+
+private theorem v2Obs_lookupFVar_swapMany_ne (ps rest : List (Option LkName × VLocalDecl))
+    (fids : List LkName) (domVs : List VExpr) (hlen : fids.length = domVs.length)
+    (id : LkName) (hni : id ∉ fids) :
+    vLCtxLookupFVar (ps ++ ((fids.zip domVs).reverse.map fun p => (some p.1, .vlam p.2)) ++ rest)
+      id = vLCtxLookupFVar (ps ++ (domVs.reverse.map fun d => (none, .vlam d)) ++ rest) id := by
+  induction fids generalizing ps domVs rest with
+  | nil => cases domVs; rfl; simp at hlen
+  | cons f fs ih =>
+    cases domVs with
+    | nil => simp at hlen
+    | cons d ds =>
+      have hne : id ≠ f := fun h => hni (h ▸ List.mem_cons_self)
+      have hni' : id ∉ fs := fun h => hni (List.mem_cons_of_mem _ h)
+      simp only [List.zip_cons_cons, List.reverse_cons, List.map_append, List.map_cons,
+        List.map_nil, List.append_assoc, List.cons_append, List.nil_append]
+      have h1 := ih (rest := (some f, .vlam d) :: rest) (ps := ps) (domVs := ds)
+        (by simpa using hlen) hni'
+      have h2 := v2Obs_lookupFVar_swapName_ne (ps ++ (ds.reverse.map fun x => (none, .vlam x)))
+        rest f id d hne
+      simp only [List.append_assoc] at h1 h2 ⊢
+      exact h1.trans h2
+
+private theorem v2Obs_lookupFVar_eq_lookupBVar_many (ps rest : List (Option LkName × VLocalDecl))
+    (fids : List LkName) (domVs : List VExpr) (hlen : fids.length = domVs.length)
+    (id : LkName) (j : Nat) (hj : j < fids.length) (hget : fids[j]? = some id)
+    (hmax : ∀ k, j < k → k < fids.length → fids[k]? ≠ some id)
+    (hFr : ∀ e ∈ ps, ∀ f ∈ fids, e.1 ≠ some f) :
+    vLCtxLookupFVar (ps ++ ((fids.zip domVs).reverse.map fun p => (some p.1, .vlam p.2)) ++ rest)
+      id = vLCtxLookupBVar (ps ++ (domVs.reverse.map fun d => (none, .vlam d)) ++ rest)
+        (ps.length + fids.length - j - 1) := by
+  let named : List (Option LkName × VLocalDecl) :=
+    (fids.zip domVs).reverse.map fun p => (some p.1, VLocalDecl.vlam p.2)
+  let anon : List (Option LkName × VLocalDecl) :=
+    domVs.reverse.map fun d => (none, VLocalDecl.vlam d)
+  have hSplitN : named =
+      (((fids.drop (j + 1)).zip (domVs.drop (j + 1))).reverse.map fun p => (some p.1, .vlam p.2)) ++
+      (some id, .vlam (domVs[j]'(by omega))) ::
+      (((fids.take j).zip (domVs.take j)).reverse.map fun p => (some p.1, .vlam p.2)) := by
+    have hfEq : fids = fids.take j ++ id :: fids.drop (j + 1) := by
+      have hid : fids[j]'hj = id := by
+        rw [List.getElem?_eq_getElem hj] at hget; exact Option.some.inj hget
+      exact (List.take_append_drop j fids).symm.trans
+        (congrArg (fids.take j ++ ·) (hid ▸ List.drop_eq_getElem_cons hj))
+    have hdEq : domVs = domVs.take j ++ (domVs[j]'(by omega)) :: domVs.drop (j + 1) :=
+      (List.take_append_drop j domVs).symm.trans
+        (congrArg (domVs.take j ++ ·) (List.drop_eq_getElem_cons (by omega)))
+    have h1 : fids.zip domVs =
+        (fids.take j).zip (domVs.take j) ++
+        (id, domVs[j]'(by omega)) :: (fids.drop (j + 1)).zip (domVs.drop (j + 1)) := by
+      have h0 : fids.zip domVs =
+          (fids.take j ++ id :: fids.drop (j + 1)).zip
+            (domVs.take j ++ (domVs[j]'(by omega)) :: domVs.drop (j + 1)) := by
+        rw [← hfEq, ← hdEq]
+      rw [h0, List.zip_append (by simp; omega), List.zip_cons_cons]
+    show (fids.zip domVs).reverse.map (fun p => (some p.1, VLocalDecl.vlam p.2)) = _
+    rw [h1, List.reverse_append, List.reverse_cons, List.append_assoc, List.map_append,
+      List.singleton_append, List.map_cons]
+  have hSplitA : anon =
+      ((domVs.drop (j + 1)).reverse.map fun d => (none, .vlam d)) ++
+      (none, .vlam (domVs[j]'(by omega))) ::
+      ((domVs.take j).reverse.map fun d => (none, .vlam d)) := by
+    have hdEq : domVs = domVs.take j ++ (domVs[j]'(by omega)) :: domVs.drop (j + 1) :=
+      (List.take_append_drop j domVs).symm.trans
+        (congrArg (domVs.take j ++ ·) (List.drop_eq_getElem_cons (by omega)))
+    show domVs.reverse.map (fun d => (none, VLocalDecl.vlam d)) = _
+    have h0 : domVs.reverse =
+        (domVs.take j ++ (domVs[j]'(by omega)) :: domVs.drop (j + 1)).reverse :=
+      congrArg List.reverse hdEq
+    rw [h0, List.reverse_append, List.reverse_cons, List.append_assoc, List.map_append,
+      List.singleton_append, List.map_cons]
+  change vLCtxLookupFVar (ps ++ named ++ rest) id =
+    vLCtxLookupBVar (ps ++ anon ++ rest) (ps.length + fids.length - j - 1)
+  rw [hSplitN, hSplitA]
+  have hFrDrop : ∀ e ∈ ps ++ (((fids.drop (j + 1)).zip (domVs.drop (j + 1))).reverse.map
+      fun p => (some p.1, VLocalDecl.vlam p.2)), e.1 ≠ some id := by
+    intro e he
+    rcases List.mem_append.mp he with hp | hd
+    · exact hFr e hp id (by rw [List.getElem?_eq_getElem hj] at hget
+                            exact Option.some.inj hget ▸ List.getElem_mem hj)
+    · rcases List.mem_map.mp hd with ⟨⟨fk, _⟩, hmem, rfl⟩
+      have hfk : fk ∈ fids.drop (j + 1) := (List.of_mem_zip (List.mem_reverse.mp hmem)).1
+      obtain ⟨r, hr, rfl⟩ := List.mem_iff_getElem.mp hfk
+      rw [List.getElem_drop]
+      intro hEq; injection hEq with hEq'; dsimp only at hEq'
+      exact hmax (j + 1 + r) (by omega) (by simp at hr; omega)
+        (by rw [List.getElem?_eq_getElem (by simp at hr; omega), hEq'])
+  have h1 := v2Obs_lookupFVar_eq_lookupBVar_at
+    (ps ++ (((fids.drop (j + 1)).zip (domVs.drop (j + 1))).reverse.map
+      fun p => (some p.1, VLocalDecl.vlam p.2)))
+    ((((fids.take j).zip (domVs.take j)).reverse.map
+      fun p => (some p.1, VLocalDecl.vlam p.2)) ++ rest) id (domVs[j]'(by omega)) hFrDrop
+  have hLenEq : (ps ++ (((fids.drop (j + 1)).zip (domVs.drop (j + 1))).reverse.map
+      fun p => (some p.1, VLocalDecl.vlam p.2))).length = ps.length + fids.length - j - 1 := by
+    simp only [List.length_append, List.length_map, List.length_reverse, List.length_zip,
+      List.length_drop, hlen]
+    omega
+  rw [hLenEq] at h1
+  have h2 := v2Obs_lookupBVar_swapMany ps
+    ((none, VLocalDecl.vlam (domVs[j]'(by omega))) ::
+      (((fids.take j).zip (domVs.take j)).reverse.map
+        fun p => (some p.1, VLocalDecl.vlam p.2)) ++ rest)
+    (fids.drop (j + 1)) (domVs.drop (j + 1)) (by simp [hlen]) (ps.length + fids.length - j - 1)
+  have h3 := v2Obs_lookupBVar_swapMany
+    (ps ++ ((domVs.drop (j + 1)).reverse.map fun d => (none, VLocalDecl.vlam d)) ++
+      [(none, VLocalDecl.vlam (domVs[j]'(by omega)))])
+    rest (fids.take j) (domVs.take j) (by simp [hlen]) (ps.length + fids.length - j - 1)
+  simp only [List.append_assoc, List.cons_append, List.nil_append] at h1 h2 h3 ⊢
+  exact (h1.trans h2).trans h3
+
+public section
+
+/-- **Multi-FVar `abstractPure` Soundness (`v2Obs_trExprS_abstractN`)**:
+simultaneously abstracts `fids.map LkExpr.fvar` at offset `ps.length`, replacing named `.vlam`
+binders `fids` with anonymous `.vlam` binders across ALL `TrExprS` constructors! -/
+theorem v2Obs_trExprS_abstractN {env : Spec.VEnv} {lkenv : LkEnv} {lps : List LkName}
+    {fids : List LkName} {domVs : List VExpr} (hlen : fids.length = domVs.length) :
+    ∀ {ps rest : List (Option LkName × VLocalDecl)} {e : LkExpr} {v : VExpr},
+      (∀ entry ∈ ps, ∀ f ∈ fids, entry.1 ≠ some f) →
+      TrExprS env lkenv lps
+        ⟨ps ++ ((fids.zip domVs).reverse.map fun p => (some p.1, .vlam p.2)) ++ rest⟩ e v →
+      TrExprS env lkenv lps
+        ⟨ps ++ (domVs.reverse.map fun d => (none, .vlam d)) ++ rest⟩
+        (e.abstractPure ps.length (fids.map LkExpr.fvar)) v := by
+  intro ps rest e v hFr htr
+  by_cases hEmpty : fids = []
+  · subst hEmpty; cases domVs
+    · rw [List.map_nil]; unfold LkExpr.abstractPure; simp only [List.isEmpty_nil, ↓reduceIte]
+      exact htr
+    · simp at hlen
+  have hne : (fids.map LkExpr.fvar).isEmpty = false := by
+    cases fids with | nil => exact absurd rfl hEmpty | cons _ _ => rfl
+  generalize hΔ : (⟨ps ++ ((fids.zip domVs).reverse.map fun p => (some p.1, .vlam p.2)) ++ rest⟩ :
+      VLCtx) = Δ at htr
+  induction htr generalizing ps with
+  | @bvar _ i e' hlu =>
+    subst hΔ
+    simp only [LkExpr.abstractPure, hne, Bool.false_eq_true, ↓reduceIte]
+    exact .bvar (by
+      rw [VLCtx.lookupBVar, ← v2Obs_lookupBVar_swapMany ps rest fids domVs hlen i]; exact hlu)
+  | @fvar _ id e' hlu =>
+    subst hΔ
+    simp only [LkExpr.abstractPure, hne, Bool.false_eq_true, ↓reduceIte, List.length_map]
+    by_cases hmem : id ∈ fids
+    · obtain ⟨j, hj, hget, hmax, hsc⟩ :=
+        v2Obs_lkAbstractScan_mem ps.length fids.length id fids 0 hmem
+      simp only [Nat.zero_add] at hsc
+      rw [hsc]
+      have hEq := v2Obs_lookupFVar_eq_lookupBVar_many ps rest fids domVs hlen id j hj hget hmax hFr
+      exact .bvar (by rw [VLCtx.lookupBVar, ← hEq]; exact hlu)
+    · rw [v2Obs_lkAbstractScan_none_of_not_mem ps.length fids.length id fids 0 hmem]
+      exact .fvar (by
+        rw [VLCtx.lookupFVar, ← v2Obs_lookupFVar_swapMany_ne ps rest fids domVs hlen id hmem]
+        exact hlu)
+  | sort hu =>
+    simp only [LkExpr.abstractPure, hne, Bool.false_eq_true, ↓reduceIte]; exact .sort hu
+  | const hus =>
+    simp only [LkExpr.abstractPure, hne, Bool.false_eq_true, ↓reduceIte]; exact .const hus
+  | app _ _ ihf iha =>
+    simp only [LkExpr.abstractPure, hne, Bool.false_eq_true, ↓reduceIte]
+    exact .app (ihf hFr hΔ) (iha hFr hΔ)
+  | @lam _ _ _ _ _ ty' _ _ _ iht ihb =>
+    subst hΔ
+    simp only [LkExpr.abstractPure, hne, Bool.false_eq_true, ↓reduceIte]
+    refine .lam (iht hFr rfl) ?_
+    have hFr' : ∀ entry ∈ (none, VLocalDecl.vlam ty') :: ps, ∀ f ∈ fids, entry.1 ≠ some f :=
+      fun e he f hf => (List.mem_cons.mp he).elim (fun h => by rw [h]; intro hc; cases hc)
+        (fun h => hFr e h f hf)
+    simpa [VLCtx.pushLam] using ihb hFr' rfl
+  | @forallE _ _ _ _ _ ty' _ _ _ iht ihb =>
+    subst hΔ
+    simp only [LkExpr.abstractPure, hne, Bool.false_eq_true, ↓reduceIte]
+    refine .forallE (iht hFr rfl) ?_
+    have hFr' : ∀ entry ∈ (none, VLocalDecl.vlam ty') :: ps, ∀ f ∈ fids, entry.1 ≠ some f :=
+      fun e he f hf => (List.mem_cons.mp he).elim (fun h => by rw [h]; intro hc; cases hc)
+        (fun h => hFr e h f hf)
+    simpa [VLCtx.pushLam] using ihb hFr' rfl
+  | @letE _ _ _ _ _ _ ty' val' _ _ _ _ hty hval _ iht ihv ihb =>
+    subst hΔ
+    simp only [LkExpr.abstractPure, hne, Bool.false_eq_true, ↓reduceIte]
+    have hCtxEq := v2Obs_vLCtxToVCtx_swapMany ps rest fids domVs hlen
+    have hFr' : ∀ entry ∈ (none, VLocalDecl.vlet ty' val') :: ps, ∀ f ∈ fids, entry.1 ≠ some f :=
+      fun e he f hf => (List.mem_cons.mp he).elim (fun h => by rw [h]; intro hc; cases hc)
+        (fun h => hFr e h f hf)
+    exact .letE (iht hFr rfl) (ihv hFr rfl) (by rw [VLCtx.toVCtx, ← hCtxEq]; exact hty)
+      (by rw [VLCtx.toVCtx, ← hCtxEq]; exact hval) (by simpa [VLCtx.pushLet] using ihb hFr' rfl)
+  | lit =>
+    simp only [LkExpr.abstractPure, hne, Bool.false_eq_true, ↓reduceIte]; exact .lit
+  | mdata _ ihe =>
+    simp only [LkExpr.abstractPure, hne, Bool.false_eq_true, ↓reduceIte]; exact .mdata (ihe hFr hΔ)
+  | proj _ hty hpr ihe =>
+    subst hΔ
+    simp only [LkExpr.abstractPure, hne, Bool.false_eq_true, ↓reduceIte]
+    have hCtxEq := v2Obs_vLCtxToVCtx_swapMany ps rest fids domVs hlen
+    exact .proj (ihe hFr rfl) (by rw [VLCtx.toVCtx, ← hCtxEq]; exact hty)
+      (by rw [VLCtx.toVCtx, ← hCtxEq]; exact hpr)
+
+/-- **Multi-Binder Real Compiled `lk_lctx_mk_pi` Soundness (`v2Obs_trExprS_mkPiReal`)**:
+lifts `TrExprS` of every binder domain + body into `VExpr.foralls domVs bodyV` for the EXACT
+compiled `v2ObsMkPiReal fids decls bodyE` output (arbitrary binder names & binder info, with
+domains abstracted over preceding fvars)! -/
+theorem v2Obs_trExprS_mkPiReal {env : Spec.VEnv} {lkenv : LkEnv} {lps : List LkName}
+    {Δ0 : VLCtx} {fids : List LkName} {decls : List (LkName × LkExpr × LkBinderInfo)}
+    {domVs : List VExpr} {bodyE : LkExpr} {bodyV : VExpr}
+    (h1 : fids.length = decls.length) (h2 : fids.length = domVs.length)
+    (hDoms : ∀ k (_hkf : k < fids.length) (hkd : k < decls.length) (hkv : k < domVs.length),
+      TrExprS env lkenv lps (v2ObsPushLams Δ0 (fids.take k) (domVs.take k))
+        (decls[k]'hkd).2.1 (domVs[k]'hkv))
+    (hBody : TrExprS env lkenv lps (v2ObsPushLams Δ0 fids domVs) bodyE bodyV) :
+    TrExprS env lkenv lps Δ0 (v2ObsMkPiReal fids decls bodyE) (VExpr.foralls domVs bodyV) := by
+  have hLoop : ∀ (k : Nat) (hk : k ≤ fids.length) (curE : LkExpr),
+      TrExprS env lkenv lps
+        ⟨((domVs.take k).reverse.map fun d => (none, .vlam d)) ++ Δ0.entries⟩
+        curE (VExpr.foralls (domVs.drop k) bodyV) →
+      TrExprS env lkenv lps Δ0 (v2ObsMkPiLoopPure fids decls k curE)
+        (VExpr.foralls domVs bodyV) := by
+    intro k; induction k with
+    | zero =>
+      intro _ curE hcur
+      simpa [v2ObsMkPiLoopPure] using hcur
+    | succ k ih =>
+      intro hk curE hcur
+      have hkf : k < fids.length := Nat.lt_of_succ_le hk
+      have hkd : k < decls.length := by omega
+      have hkv : k < domVs.length := by omega
+      have hdGet : decls.getD k (.anonymous, .sort .zero, .default) = decls[k]'hkd := by
+        simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hkd]
+      have hDom0 := hDoms k hkf hkd hkv
+      have hDomAbs : TrExprS env lkenv lps
+          ⟨((domVs.take k).reverse.map fun d => (none, .vlam d)) ++ Δ0.entries⟩
+          ((decls[k]'hkd).2.1.abstractPure 0 ((fids.take k).map LkExpr.fvar)) (domVs[k]'hkv) := by
+        have hEq : v2ObsPushLams Δ0 (fids.take k) (domVs.take k) =
+            ⟨[] ++ (((fids.take k).zip (domVs.take k)).reverse.map
+              fun p => (some p.1, .vlam p.2)) ++ Δ0.entries⟩ := by
+          cases hP : v2ObsPushLams Δ0 (fids.take k) (domVs.take k)
+          have he := v2ObsPushLams_entries Δ0 (fids.take k) (domVs.take k)
+          rw [hP] at he; dsimp only at he; rw [he, List.nil_append]
+        rw [hEq] at hDom0
+        have hAbs := v2Obs_trExprS_abstractN (ps := []) (rest := Δ0.entries)
+          (fids := fids.take k) (domVs := domVs.take k) (by simp [h2])
+          (fun _ h => nomatch h) hDom0
+        simpa only [List.nil_append, List.length_nil] using hAbs
+      have hTakeSucc : (domVs.take (k + 1)).reverse = (domVs[k]'hkv) :: (domVs.take k).reverse := by
+        rw [List.take_add_one, List.getElem?_eq_getElem hkv, Option.toList_some,
+          List.reverse_append, List.reverse_singleton, List.singleton_append]
+      have hDropSucc : VExpr.foralls (domVs.drop k) bodyV =
+          .forallE (domVs[k]'hkv) (VExpr.foralls (domVs.drop (k + 1)) bodyV) := by
+        rw [List.drop_eq_getElem_cons hkv]; rfl
+      rw [hTakeSucc, List.map_cons, List.cons_append] at hcur
+      have hPi : TrExprS env lkenv lps
+          ⟨((domVs.take k).reverse.map fun d => (none, .vlam d)) ++ Δ0.entries⟩
+          (.forallE (decls[k]'hkd).1 ((decls[k]'hkd).2.1.abstractPure 0
+            ((fids.take k).map LkExpr.fvar)) curE (decls[k]'hkd).2.2)
+          (VExpr.foralls (domVs.drop k) bodyV) := by
+        rw [hDropSucc]; exact .forallE hDomAbs hcur
+      dsimp only [v2ObsMkPiLoopPure]; rw [hdGet]
+      exact ih (Nat.le_of_succ_le hk) _ hPi
+  have hBodyAbs : TrExprS env lkenv lps
+      ⟨((domVs.take fids.length).reverse.map fun d => (none, .vlam d)) ++ Δ0.entries⟩
+      (bodyE.abstractPure 0 (fids.map LkExpr.fvar))
+      (VExpr.foralls (domVs.drop fids.length) bodyV) := by
+    rw [List.take_of_length_le (by omega), List.drop_eq_nil_of_le (by omega)]
+    have hEq : v2ObsPushLams Δ0 fids domVs =
+        ⟨[] ++ ((fids.zip domVs).reverse.map fun p => (some p.1, .vlam p.2)) ++ Δ0.entries⟩ := by
+      cases hP : v2ObsPushLams Δ0 fids domVs
+      have he := v2ObsPushLams_entries Δ0 fids domVs
+      rw [hP] at he; dsimp only at he; rw [he, List.nil_append]
+    rw [hEq] at hBody
+    have hAbs := v2Obs_trExprS_abstractN (ps := []) (rest := Δ0.entries)
+      (fids := fids) (domVs := domVs) h2 (fun _ h => nomatch h) hBody
+    simpa only [List.nil_append, List.length_nil, VExpr.foralls, List.foldr_nil] using hAbs
+  exact hLoop fids.length (Nat.le_refl _) _ hBodyAbs
+
+/-- **Master Stage-5c Recursor Type Translation (`v2Obs_recTypeExpr_tr_real`)** for real compiled
+`lk_lctx_mk_pi` (`v2ObsMkPiReal`) with arbitrary binder names & binder info! -/
+theorem v2Obs_recTypeExpr_tr_real {env : Spec.VEnv} {lkenv4 : LkEnv}
+    {lps lpsRec : List LkName} {lkIt : LkInductiveType}
+    {params indices : List VExpr} {resLvl : VLevel} {vCtors : List VInductCtor}
+    {isKB hasLEB : Bool} {parFids idxFids minFids : List LkName} {mCFid majFid : LkName}
+    {parDomEs idxDomEs minDomEs : List LkExpr} {elimU : LkLevel}
+    {dCty1 dCty2 dRt1 dRt2 dRt3 dRt4 dRt5 : List (LkName × LkExpr × LkBinderInfo)}
+    (hNdLps : lps.Nodup)
+    (hEnvIndCl :
+      let vIt : VInductType := ⟨lkNameToVName lkIt.name, indices, vCtors⟩
+      let vd : VInductDecl := v2Obs_singleVd lps.length params vIt resLvl hasLEB isKB
+      (vd.addIndTypes env).Closed)
+    (hLpsRec : (hasLEB = false ∧ lpsRec = lps ∧ elimU = .zero) ∨
+      (hasLEB = true ∧ ∃ uNm, uNm ∉ lps ∧ lpsRec = uNm :: lps ∧ elimU = .param uNm))
+    (hParLen : parFids.length = params.length) (hParDLen : parDomEs.length = params.length)
+    (hIdxLen : idxFids.length = indices.length) (hIdxDLen : idxDomEs.length = indices.length)
+    (hMinLen : minFids.length = vCtors.length) (hMinDLen : minDomEs.length = vCtors.length)
+    (hAllNd : (parFids ++ [mCFid] ++ minFids ++ idxFids ++ [majFid]).Nodup)
+    (hParTr :
+      let vIt : VInductType := ⟨lkNameToVName lkIt.name, indices, vCtors⟩
+      let vd : VInductDecl := v2Obs_singleVd lps.length params vIt resLvl hasLEB isKB
+      let paramsRec := params.map vd.shiftRec
+      ∀ k (_hkf : k < parFids.length) (hkd : k < parDomEs.length) (hkp : k < paramsRec.length),
+        TrExprS (vd.addIndTypes env) lkenv4 lpsRec
+          (v2ObsPushLams .empty (parFids.take k) (paramsRec.take k))
+          (parDomEs[k]'hkd) (paramsRec[k]'hkp))
+    (hIdxTr :
+      let vIt : VInductType := ⟨lkNameToVName lkIt.name, indices, vCtors⟩
+      let vd : VInductDecl := v2Obs_singleVd lps.length params vIt resLvl hasLEB isKB
+      let paramsRec := params.map vd.shiftRec
+      let idxsRec := indices.map vd.shiftRec
+      ∀ j (_hjf : j < idxFids.length) (hjd : j < idxDomEs.length) (hji : j < idxsRec.length),
+        (idxDomEs[j]'hjd).structLooseBVarRange = 0 ∧
+        TrExprS (vd.addIndTypes env) lkenv4 lpsRec
+          (v2ObsPushLams (v2ObsPushLams .empty parFids paramsRec)
+            (idxFids.take j) (idxsRec.take j))
+          (idxDomEs[j]'hjd) (idxsRec[j]'hji))
+    (hMinTr :
+      let vIt : VInductType := ⟨lkNameToVName lkIt.name, indices, vCtors⟩
+      let vd : VInductDecl := v2Obs_singleVd lps.length params vIt resLvl hasLEB isKB
+      let paramsRec := params.map vd.shiftRec
+      let Δ2 := (v2ObsPushLams .empty parFids paramsRec).pushLam (some mCFid) (vd.motiveBase vIt)
+      ∀ j (_hjf : j < minFids.length) (hjd : j < minDomEs.length) (hjm : j < vd.minorTele.length),
+        TrExprS (vd.addIndTypes env) lkenv4 lpsRec
+          (v2ObsPushLams Δ2 (minFids.take j) (vd.minorTele.take j))
+          (minDomEs[j]'hjd) (vd.minorTele[j]'hjm))
+    (hD1 : dCty1.length = 1 ∧ ∀ h0 : 0 < dCty1.length, (dCty1[0]'h0).2.1 =
+      v2Obs_lkMkAppN (.const lkIt.name (lps.map LkLevel.param))
+        ((parFids ++ idxFids).map LkExpr.fvar))
+    (hD2 : dCty2.length = idxDomEs.length ∧
+      ∀ k (hk : k < dCty2.length) (hkd : k < idxDomEs.length),
+        (dCty2[k]'hk).2.1 = idxDomEs[k]'hkd)
+    (hDR1 : dRt1.length = 1 ∧ ∀ h0 : 0 < dRt1.length, (dRt1[0]'h0).2.1 =
+      v2Obs_lkMkAppN (.const lkIt.name (lps.map LkLevel.param))
+        ((parFids ++ idxFids).map LkExpr.fvar))
+    (hDR2 : dRt2.length = idxDomEs.length ∧
+      ∀ k (hk : k < dRt2.length) (hkd : k < idxDomEs.length),
+        (dRt2[k]'hk).2.1 = idxDomEs[k]'hkd)
+    (hDR3 : dRt3.length = minDomEs.length ∧
+      ∀ k (hk : k < dRt3.length) (hkd : k < minDomEs.length),
+        (dRt3[k]'hk).2.1 = minDomEs[k]'hkd)
+    (hDR4 : dRt4.length = 1 ∧ ∀ h0 : 0 < dRt4.length, (dRt4[0]'h0).2.1 =
+      v2ObsMkPiReal idxFids dCty2 (v2ObsMkPiReal [majFid] dCty1 (.sort elimU)))
+    (hDR5 : dRt5.length = parDomEs.length ∧
+      ∀ k (hk : k < dRt5.length) (hkd : k < parDomEs.length),
+        (dRt5[k]'hk).2.1 = parDomEs[k]'hkd) :
+    let vIt : VInductType := ⟨lkNameToVName lkIt.name, indices, vCtors⟩
+    let vd : VInductDecl := v2Obs_singleVd lps.length params vIt resLvl hasLEB isKB
+    let ca0E := v2Obs_lkMkAppN (.fvar mCFid) (idxFids.map LkExpr.fvar)
+    let cappE := LkExpr.app ca0E (.fvar majFid)
+    let rt1E := v2ObsMkPiReal [majFid] dRt1 cappE
+    let rt2E := v2ObsMkPiReal idxFids dRt2 rt1E
+    let rt3E := v2ObsMkPiReal minFids dRt3 rt2E
+    let rt4E := v2ObsMkPiReal [mCFid] dRt4 rt3E
+    let rt5E := v2ObsMkPiReal parFids dRt5 rt4E
+    TrExprS (vd.addIndTypes env) lkenv4 lpsRec .empty rt5E (vd.recTypeExpr 0 vIt) := by
+  dsimp only
+  let vIt : VInductType := ⟨lkNameToVName lkIt.name, indices, vCtors⟩
+  let vd : VInductDecl := v2Obs_singleVd lps.length params vIt resLvl hasLEB isKB
+  let envInd := vd.addIndTypes env
+  let paramsRec := params.map vd.shiftRec
+  let idxsRec := indices.map vd.shiftRec
+  let shiftedIdxs := indices.mapIdx (fun j idx => (vd.shiftRec idx).liftN (1 + vCtors.length) j)
+  let mtyE := v2Obs_lkMkAppN (.const lkIt.name (lps.map LkLevel.param))
+    ((parFids ++ idxFids).map LkExpr.fvar)
+  let cty1E := v2ObsMkPiReal [majFid] dCty1 (.sort elimU)
+  let cty2E := v2ObsMkPiReal idxFids dCty2 cty1E
+  let ca0E := v2Obs_lkMkAppN (.fvar mCFid) (idxFids.map LkExpr.fvar)
+  let cappE := LkExpr.app ca0E (.fvar majFid)
+  have hIndLvls : lkLevelsToVLevels lpsRec (lps.map LkLevel.param) = some vd.indLvlsInRec := by
+    rcases hLpsRec with ⟨hF, rfl, _⟩ | ⟨hT, uNm, hnin, rfl, _⟩
+    · simpa [VInductDecl.indLvlsInRec, vd, v2Obs_singleVd, hF] using
+        v2Obs_lkLevelsToVLevels_params hNdLps
+    · have hBase := v2Obs_lkLevelsToVLevels_params hNdLps
+      have hGo : ∀ (us : List LkLevel) (vs : List VLevel),
+          lkLevelsToVLevels lps us = some vs →
+          lkLevelsToVLevels (uNm :: lps) us =
+            some (vs.map (VLevel.inst ((List.range lps.length).map fun i => .param (i + 1)))) := by
+        intro us; induction us with
+        | nil => intro vs h; cases h; rfl
+        | cons u rest ih =>
+          intro vs h; simp only [lkLevelsToVLevels] at h ⊢
+          cases hu : lkLevelToVLevel lps u with
+          | none => rw [hu] at h; cases h
+          | some v0 =>
+            rw [hu] at h; cases hr : lkLevelsToVLevels lps rest with
+            | none => rw [hr] at h; cases h
+            | some vs0 =>
+              rw [hr] at h; cases h
+              rw [v2Obs_lkLevelToVLevel_cons_fresh hnin hu, ih vs0 hr]; rfl
+      have h1 := hGo (lps.map LkLevel.param) (VLevel.params lps.length) hBase
+      have hEq : (VLevel.params lps.length).map
+          (VLevel.inst ((List.range lps.length).map fun i => .param (i + 1))) =
+          (VLevel.params lps.length).map (VLevel.shift 1) := by
+        apply List.ext_getElem (by simp)
+        intro i hi _; simp only [VLevel.params, List.getElem_map, List.getElem_range]
+        simp only [VLevel.inst, List.getD_eq_getElem?_getD, List.getElem?_map,
+          List.getElem?_range (by simpa [VLevel.params] using hi), VLevel.shift]
+        rfl
+      simpa [VInductDecl.indLvlsInRec, vd, v2Obs_singleVd, hT, hEq] using h1
+  have hElimTr : lkLevelToVLevel lpsRec elimU = some vd.elimLevel := by
+    rcases hLpsRec with ⟨hF, rfl, rfl⟩ | ⟨hT, uNm, _, rfl, rfl⟩
+    · simp [VInductDecl.elimLevel, vd, v2Obs_singleVd, hF, lkLevelToVLevel]
+    · simp [VInductDecl.elimLevel, vd, v2Obs_singleVd, hT, lkLevelToVLevel, lkLookupParamIdx]
+  have hNd1 := List.nodup_append.mp hAllNd
+  have hNd2 := List.nodup_append.mp hNd1.1
+  have hNd3 := List.nodup_append.mp hNd2.1
+  have hNd4 := List.nodup_append.mp hNd3.1
+  have hParNd : parFids.Nodup := hNd4.1
+  have hMinNd : minFids.Nodup := hNd3.2.1
+  have hIdxNd : idxFids.Nodup := hNd2.2.1
+  have hParIdxNd : (parFids ++ idxFids).Nodup := List.nodup_append.mpr ⟨hParNd, hIdxNd,
+    fun x hx y hy hxy => hNd2.2.2 x (List.mem_append_left _ (List.mem_append_left _ hx)) y hy hxy⟩
+  have hMidNd : (mCFid :: minFids).Nodup := List.nodup_cons.mpr ⟨
+    fun hm => hNd3.2.2 mCFid (List.mem_append_right _ List.mem_cons_self) mCFid hm rfl, hMinNd⟩
+  let Δ1 := v2ObsPushLams .empty parFids paramsRec
+  have hMotiveTr : TrExprS envInd lkenv4 lpsRec Δ1 cty2E (vd.motiveBase vIt) := by
+    have hMtyBase : TrExprS envInd lkenv4 lpsRec (v2ObsPushLams Δ1 idxFids idxsRec) mtyE
+        (VExpr.apps (.const vIt.name vd.indLvlsInRec)
+          (VExpr.bvars params.length idxsRec.length ++ VExpr.bvars idxsRec.length 0)) := by
+      have hPushEq : v2ObsPushLams Δ1 idxFids idxsRec =
+          v2ObsPushLams .empty (parFids ++ idxFids) (paramsRec ++ idxsRec) := by
+        dsimp only [Δ1]
+        exact (v2ObsPushLams_append .empty (by simp [paramsRec, hParLen])).symm
+      rw [hPushEq]
+      refine v2Obs_trExprS_apps (by simp [idxsRec, hParLen, hIdxLen, VExpr.bvars_length])
+        (.const hIndLvls) fun k h1 h2 => ?_
+      rw [List.getElem_map]; apply TrExprS.fvar
+      have hk' : k < (parFids ++ idxFids).length := by simpa using h1
+      rw [v2ObsPushLams_lookupFVar_in (by simp [paramsRec, idxsRec, hParLen, hIdxLen])
+        hParIdxNd hk']
+      congr 1
+      by_cases hkp : k < params.length
+      · rw [List.getElem_append_left (by rw [VExpr.bvars_length]; exact hkp),
+          v2Obs_bvars_getElem_tr params.length idxsRec.length k hkp]
+        congr 1; simp [idxsRec, hParLen, hIdxLen]; omega
+      · have hkj : k - params.length < idxsRec.length := by
+          simp [idxsRec, hParLen, hIdxLen] at hk' ⊢; omega
+        rw [List.getElem_append_right (by rw [VExpr.bvars_length]; omega)]
+        simp only [VExpr.bvars_length]
+        rw [v2Obs_bvars_getElem_tr idxsRec.length 0 (k - params.length) hkj]
+        congr 1; simp [idxsRec, hParLen, hIdxLen]; omega
+    have hCty1Tr : TrExprS envInd lkenv4 lpsRec (v2ObsPushLams Δ1 idxFids idxsRec) cty1E
+        (.forallE (VExpr.apps (.const vIt.name vd.indLvlsInRec)
+          (VExpr.bvars params.length idxsRec.length ++ VExpr.bvars idxsRec.length 0))
+          (.sort vd.elimLevel)) := by
+      have h1 := v2Obs_trExprS_mkPiReal (Δ0 := v2ObsPushLams Δ1 idxFids idxsRec)
+        (fids := [majFid]) (decls := dCty1)
+        (domVs := [VExpr.apps (.const vIt.name vd.indLvlsInRec)
+          (VExpr.bvars params.length idxsRec.length ++ VExpr.bvars idxsRec.length 0)])
+        (bodyE := .sort elimU) (bodyV := .sort vd.elimLevel) (by simp [hD1.1]) rfl
+        (fun k hkf hkd _ => by
+          have hk0 : k = 0 := by simp at hkf; omega
+          subst hk0; rw [hD1.2 hkd]
+          simpa only [List.take_zero, v2ObsPushLams, List.getElem_cons_zero] using hMtyBase)
+        (.sort hElimTr)
+      simpa [VExpr.foralls, cty1E] using h1
+    exact v2Obs_trExprS_mkPiReal (by omega) (by simp [hIdxLen]; rfl)
+      (fun j hjf hjd hji => by
+        rw [hD2.2 j hjd (by omega)]
+        exact (hIdxTr j hjf (by omega) hji).2) hCty1Tr
+  let Δ2 := Δ1.pushLam (some mCFid) (vd.motiveBase vIt)
+  let Δ3 := v2ObsPushLams Δ2 minFids vd.minorTele
+  let Δ4 := v2ObsPushLams Δ3 idxFids shiftedIdxs
+  let majorTy := VExpr.apps (.const vIt.name vd.indLvlsInRec)
+    (VExpr.bvars params.length (indices.length + 1 + vCtors.length) ++ VExpr.bvars indices.length 0)
+  let Δ5 := Δ4.pushLam (some majFid) majorTy
+  have hMinTeleLen : vd.minorTele.length = vCtors.length := by
+    simp [VInductDecl.minorTele, VInductDecl.allCtors, VInductDecl.allCtors.go, vd,
+      v2Obs_singleVd, vIt]
+  have hCappTr : TrExprS envInd lkenv4 lpsRec Δ5 cappE
+      (VExpr.apps (.bvar (1 + indices.length + vCtors.length))
+        (VExpr.bvars indices.length 1 ++ [.bvar 0])) := by
+    have hRetApp : VExpr.apps (.bvar (1 + indices.length + vCtors.length))
+        (VExpr.bvars indices.length 1 ++ [.bvar 0]) =
+        .app (VExpr.apps (.bvar (1 + indices.length + vCtors.length))
+          (VExpr.bvars indices.length 1)) (.bvar 0) := by
+      simp [VExpr.apps]
+    rw [hRetApp]
+    have hMajLu : Δ5.lookupFVar majFid = some (.bvar 0) :=
+      v2Obs_lookupFVar_pushLam_self Δ4 majFid majorTy
+    have hMcLu2 : Δ2.lookupFVar mCFid = some (.bvar 0) :=
+      v2Obs_lookupFVar_pushLam_self Δ1 mCFid (vd.motiveBase vIt)
+    have hMcLu3 : Δ3.lookupFVar mCFid = some (.bvar vCtors.length) := by
+      have h1 := v2ObsPushLams_lookupFVar_outer (Δ := Δ2) (fs := minFids) (ds := vd.minorTele)
+        (by omega)
+        (fun hm => hNd3.2.2 mCFid (List.mem_append_right _ List.mem_cons_self) mCFid hm rfl)
+        hMcLu2
+      simpa [Δ3, hMinLen] using h1
+    have hMcLu4 : Δ4.lookupFVar mCFid = some (.bvar (vCtors.length + indices.length)) := by
+      have h1 := v2ObsPushLams_lookupFVar_outer (Δ := Δ3) (fs := idxFids) (ds := shiftedIdxs)
+        (by simp [shiftedIdxs, hIdxLen])
+        (fun hm => hNd2.2.2 mCFid
+          (List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self)) mCFid hm rfl)
+        hMcLu3
+      simpa [Δ4, hIdxLen] using h1
+    have hMcLu5 : Δ5.lookupFVar mCFid = some (.bvar (1 + indices.length + vCtors.length)) := by
+      have hne : majFid ≠ mCFid := fun h => hNd1.2.2 mCFid
+        (List.mem_append_left _ (List.mem_append_left _
+          (List.mem_append_right _ List.mem_cons_self)))
+        majFid List.mem_cons_self h.symm
+      have h1 := v2Obs_lookupFVar_pushLam_ne (d := majorTy) hne hMcLu4
+      rw [h1]; congr 2; omega
+    refine .app (v2Obs_trExprS_apps (by simp [hIdxLen, VExpr.bvars_length]) (.fvar hMcLu5)
+      fun j h1 h2 => ?_) (.fvar hMajLu)
+    rw [List.getElem_map]; apply TrExprS.fvar
+    have hj : j < idxFids.length := by simpa using h1
+    have hLu4 := v2ObsPushLams_lookupFVar_in (Δ := Δ3) (fs := idxFids) (ds := shiftedIdxs)
+      (by simp [shiftedIdxs, hIdxLen]) hIdxNd hj
+    have hne : majFid ≠ idxFids[j]'hj := fun h =>
+      hNd1.2.2 (idxFids[j]'hj) (List.mem_append_right _ (List.getElem_mem hj))
+        majFid List.mem_cons_self h.symm
+    have hLu5 := v2Obs_lookupFVar_pushLam_ne (d := majorTy) hne hLu4
+    rw [hLu5, v2Obs_bvars_getElem_tr indices.length 1 j (by omega)]
+    congr 2; omega
+  have hMty4Tr : TrExprS envInd lkenv4 lpsRec Δ4 mtyE majorTy := by
+    refine v2Obs_trExprS_apps (by simp [hParLen, hIdxLen, VExpr.bvars_length]) (.const hIndLvls)
+      fun k h1 h2 => ?_
+    rw [List.getElem_map]; apply TrExprS.fvar
+    by_cases hkp : k < params.length
+    · have hkf : k < parFids.length := by omega
+      rw [List.getElem_append_left hkf]
+      have hLu1 := v2ObsPushLams_lookupFVar_in (Δ := .empty) (fs := parFids) (ds := paramsRec)
+        (by simp [paramsRec, hParLen]) hParNd hkf
+      have hParNeMc : mCFid ≠ parFids[k]'hkf := fun h =>
+        hNd4.2.2 (parFids[k]'hkf) (List.getElem_mem hkf) mCFid List.mem_cons_self h.symm
+      have hLu2 := v2Obs_lookupFVar_pushLam_ne (d := vd.motiveBase vIt) hParNeMc hLu1
+      have hParNotMin : parFids[k]'hkf ∉ minFids := fun hm =>
+        hNd3.2.2 (parFids[k]'hkf) (List.mem_append_left _ (List.getElem_mem hkf)) _ hm rfl
+      have hLu3 := v2ObsPushLams_lookupFVar_outer (Δ := Δ2) (fs := minFids) (ds := vd.minorTele)
+        (by omega) hParNotMin hLu2
+      have hParNotIdx : parFids[k]'hkf ∉ idxFids := fun hm =>
+        hNd2.2.2 (parFids[k]'hkf) (List.mem_append_left _ (List.mem_append_left _
+          (List.getElem_mem hkf))) _ hm rfl
+      have hLu4 := v2ObsPushLams_lookupFVar_outer (Δ := Δ3) (fs := idxFids) (ds := shiftedIdxs)
+        (by simp [shiftedIdxs, hIdxLen]) hParNotIdx hLu3
+      rw [hLu4, List.getElem_append_left (by rw [VExpr.bvars_length]; exact hkp),
+        v2Obs_bvars_getElem_tr params.length (indices.length + 1 + vCtors.length) k hkp]
+      congr 2; omega
+    · rw [List.getElem_append_right (by omega)]
+      have hkj : k - parFids.length < idxFids.length := by simp [hParLen, hIdxLen] at h1; omega
+      have hLu4 := v2ObsPushLams_lookupFVar_in (Δ := Δ3) (fs := idxFids) (ds := shiftedIdxs)
+        (by simp [shiftedIdxs, hIdxLen]) hIdxNd hkj
+      rw [hLu4, List.getElem_append_right (by rw [VExpr.bvars_length]; omega)]
+      simp only [VExpr.bvars_length]
+      rw [v2Obs_bvars_getElem_tr indices.length 0 (k - params.length)
+        (by simp [hParLen, hIdxLen] at h1; omega)]
+      congr 2; omega
+  have hShIdxTr : ∀ j (hjf : j < idxFids.length) (hjd : j < idxDomEs.length)
+      (hjs : j < shiftedIdxs.length),
+      TrExprS envInd lkenv4 lpsRec
+        (v2ObsPushLams Δ3 (idxFids.take j) (shiftedIdxs.take j))
+        (idxDomEs[j]'hjd) (shiftedIdxs[j]'hjs) := by
+    intro j hjf hjd hjs
+    have hji : j < idxsRec.length := by simp [idxsRec, hIdxLen] at hjf ⊢; exact hjf
+    obtain ⟨hbvr, htrJ⟩ := hIdxTr j hjf hjd hji
+    have hMid := v2Obs_trExprS_weakMid hEnvIndCl (Δbase := Δ1)
+      (midFids := mCFid :: minFids) (midVs := vd.motiveBase vIt :: vd.minorTele)
+      (topFids := idxFids.take j) (topVs := idxsRec.take j)
+      (by simp [hMinLen, hMinTeleLen]) (by simp [idxsRec, hIdxLen])
+      (fun f hf entry he => by
+        rw [v2ObsPushLams_entries] at he
+        simp only [VLCtx.empty, List.append_nil, List.mem_map] at he
+        obtain ⟨⟨pf, _⟩, hmem, rfl⟩ := he
+        have hpf : pf ∈ parFids := (List.of_mem_zip (List.mem_reverse.mp hmem)).1
+        intro hEq; injection hEq with hEq'; subst hEq'
+        rcases List.mem_cons.mp hf with rfl | hmf
+        · exact hNd4.2.2 pf hpf pf List.mem_cons_self rfl
+        · exact hNd3.2.2 pf (List.mem_append_left _ hpf) pf hmf rfl)
+      (fun f hf hm => by
+        have hmi : f ∈ idxFids := List.mem_of_mem_take hm
+        rcases List.mem_cons.mp hf with rfl | hmf
+        · exact hNd2.2.2 f (List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self))
+            f hmi rfl
+        · exact hNd2.2.2 f (List.mem_append_right _ hmf) f hmi rfl)
+      hMidNd hbvr htrJ
+    have hMidLenEq : (vd.motiveBase vIt :: vd.minorTele).length = 1 + vCtors.length := by
+      simp [hMinTeleLen]; omega
+    have hTakeEq : (idxsRec.take j).mapIdx (fun k t => t.liftN (1 + vCtors.length) k) =
+        shiftedIdxs.take j := by
+      apply List.ext_getElem (by simp [idxsRec, shiftedIdxs])
+      intro k hk1 hk2
+      simp only [idxsRec, shiftedIdxs, List.getElem_mapIdx, List.getElem_take, List.getElem_map]
+    have hValEq : (idxsRec[j]'hji).liftN (1 + vCtors.length) (idxsRec.take j).length =
+        shiftedIdxs[j]'hjs := by
+      have hTL : (idxsRec.take j).length = j := List.length_take_of_le (Nat.le_of_lt hji)
+      rw [hTL]; simp [idxsRec, shiftedIdxs]
+    rw [hMidLenEq, hTakeEq, hValEq] at hMid
+    simpa [Δ3, Δ2, v2ObsPushLams] using hMid
+  have hRt1Tr : TrExprS envInd lkenv4 lpsRec Δ4
+      (v2ObsMkPiReal [majFid] dRt1 cappE)
+      (VExpr.foralls [majorTy] (VExpr.apps (.bvar (1 + indices.length + vCtors.length))
+        (VExpr.bvars indices.length 1 ++ [.bvar 0]))) :=
+    v2Obs_trExprS_mkPiReal (fids := [majFid]) (decls := dRt1) (domVs := [majorTy])
+      (by simp [hDR1.1]) rfl
+      (fun k hkf hkd _ => by
+        have hk0 : k = 0 := by simp at hkf; omega
+        subst hk0; rw [hDR1.2 hkd]
+        simpa only [List.take_zero, v2ObsPushLams, List.getElem_cons_zero] using hMty4Tr)
+      (by simpa [Δ5, v2ObsPushLams] using hCappTr)
+  have hRt2Tr : TrExprS envInd lkenv4 lpsRec Δ3
+      (v2ObsMkPiReal idxFids dRt2 (v2ObsMkPiReal [majFid] dRt1 cappE))
+      (VExpr.foralls shiftedIdxs (VExpr.foralls [majorTy]
+        (VExpr.apps (.bvar (1 + indices.length + vCtors.length))
+          (VExpr.bvars indices.length 1 ++ [.bvar 0])))) :=
+    v2Obs_trExprS_mkPiReal (by omega) (by simp [shiftedIdxs, hIdxLen])
+      (fun j hjf hjd hjs => by rw [hDR2.2 j hjd (by omega)]; exact hShIdxTr j hjf (by omega) hjs)
+      hRt1Tr
+  have hRt3Tr : TrExprS envInd lkenv4 lpsRec Δ2
+      (v2ObsMkPiReal minFids dRt3
+        (v2ObsMkPiReal idxFids dRt2 (v2ObsMkPiReal [majFid] dRt1 cappE)))
+      (VExpr.foralls vd.minorTele (VExpr.foralls shiftedIdxs (VExpr.foralls [majorTy]
+        (VExpr.apps (.bvar (1 + indices.length + vCtors.length))
+          (VExpr.bvars indices.length 1 ++ [.bvar 0]))))) :=
+    v2Obs_trExprS_mkPiReal (by omega) (by omega)
+      (fun j hjf hjd hjm => by rw [hDR3.2 j hjd (by omega)]; exact hMinTr j hjf (by omega) hjm)
+      hRt2Tr
+  have hRt4Tr : TrExprS envInd lkenv4 lpsRec Δ1
+      (v2ObsMkPiReal [mCFid] dRt4 (v2ObsMkPiReal minFids dRt3
+        (v2ObsMkPiReal idxFids dRt2 (v2ObsMkPiReal [majFid] dRt1 cappE))))
+      (VExpr.foralls [vd.motiveBase vIt] (VExpr.foralls vd.minorTele (VExpr.foralls shiftedIdxs
+        (VExpr.foralls [majorTy] (VExpr.apps (.bvar (1 + indices.length + vCtors.length))
+          (VExpr.bvars indices.length 1 ++ [.bvar 0])))))) :=
+    v2Obs_trExprS_mkPiReal (fids := [mCFid]) (decls := dRt4) (domVs := [vd.motiveBase vIt])
+      (by simp [hDR4.1]) rfl
+      (fun k hkf hkd _ => by
+        have hk0 : k = 0 := by simp at hkf; omega
+        subst hk0; rw [hDR4.2 hkd]; simpa [v2ObsPushLams] using hMotiveTr)
+      (by simpa [Δ2, v2ObsPushLams] using hRt3Tr)
+  have hRt5Tr := v2Obs_trExprS_mkPiReal (Δ0 := .empty) (fids := parFids) (decls := dRt5)
+    (domVs := paramsRec) (by omega) (by simp [paramsRec, hParLen])
+    (fun k hkf hkd hkp => by rw [hDR5.2 k hkd (by omega)]; exact hParTr k hkf (by omega) hkp)
+    hRt4Tr
+  have hMotiveEq : vd.motiveTele = [vd.motiveBase vIt] := by
+    simp [VInductDecl.motiveTele, vd, v2Obs_singleVd, VExpr.liftN_zero]
+  have hRecEq : VExpr.foralls paramsRec (VExpr.foralls [vd.motiveBase vIt]
+      (VExpr.foralls vd.minorTele (VExpr.foralls shiftedIdxs (VExpr.foralls [majorTy]
+        (VExpr.apps (.bvar (1 + indices.length + vCtors.length))
+          (VExpr.bvars indices.length 1 ++ [.bvar 0])))))) =
+      vd.recTypeExpr 0 vIt := by
+    unfold VInductDecl.recTypeExpr
+    have hM1 : vd.types.length = 1 := rfl
+    have hN : vd.allCtors.length = vCtors.length := by
+      simp [VInductDecl.allCtors, VInductDecl.allCtors.go, vd, v2Obs_singleVd, vIt]
+    simp only [hMotiveEq, hM1, hN, Nat.sub_self, Nat.add_zero, v2Obs_foralls_append_tr]
+    rfl
+  exact hRecEq ▸ hRt5Tr
+
 end
 
 #assert_std3 v2ObsMkPiPure
@@ -1362,5 +2142,13 @@ end
 #assert_std3 v2Obs_trExprS_cons_fresh
 #assert_std3 v2Obs_trExprS_weakMid
 #assert_std3 v2Obs_recTypeExpr_tr
+#assert_std3 v2ObsBiEq
+#assert_std3 v2Obs_biEq_refl
+#assert_std3 v2Obs_trExprS_biEq
+#assert_std3 v2ObsMkPiLoopPure
+#assert_std3 v2ObsMkPiReal
+#assert_std3 v2Obs_trExprS_abstractN
+#assert_std3 v2Obs_trExprS_mkPiReal
+#assert_std3 v2Obs_recTypeExpr_tr_real
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsDischargePass5Tr
