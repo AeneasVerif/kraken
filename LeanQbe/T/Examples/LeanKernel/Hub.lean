@@ -1021,6 +1021,13 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage56
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage5Base
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatMvNonIndAddDecl
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatMvNonIndQuotBuild
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatMvNonIndQuotCheck
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatMvNonIndQuotInit
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatMvNonIndQuotInitCore
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatMvNonIndSound
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatMvNonIndZone
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitNb5
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitNb5Env
