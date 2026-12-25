@@ -24,7 +24,7 @@ flip-flops** =
 `4,625` `VexRiscvCore` + `1,120` `VexCacheSrams` + `5,803` `CramAxiSoc`):
 
 1. **Minimal-TCB Root:**
-   - All `6` disk-verified SHA-256 digests (`vex-redacted-clean.v`,
+   - All `6` disk-verified SHA-256 digests (`vex-labeled-redacted-clean.v`,
      `Silicon/Cells/tsmc_seq_wrappers.v`, `Silicon/Cells/tsmc_seq_wrappers_vendor_sync.v`,
      `Silicon/StdCells51.lean`, `stdcells_rtl.v`, `mbdff.v`),
    - Complete TSMC 22ULP cell-library inventory (`114` `tsmcLib` + `12` composite wrappers, `13`
