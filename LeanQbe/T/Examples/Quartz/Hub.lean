@@ -134,6 +134,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Decode
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.GoldenTraces
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.KrakenBridge
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.KrakenBridgeScratch
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Memory
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.State
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Step
