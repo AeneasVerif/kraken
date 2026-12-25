@@ -689,7 +689,252 @@ public structure VkPolyCaps where
     (∀ i, i < 16 * npl → ∃ w, loadVal m i64 (plPtr + BitVec.ofNat 64 (8 * i)) = some w) ∧
     (∀ i, i < 8 * nPolys → ∃ w, loadVal m i64 (poPtr + BitVec.ofNat 64 (8 * i)) = some w)
 
-/-! ## 3. Exit-Insensitive (`Spec.XFree`) Contracts for All `48` Functions -/
+/-- Exact unsigned 128-bit value of a `(lo, hi)` 64-bit word pair. -/
+@[expose] public def vkPolyU128 (lo hi : BitVec 64) : Nat :=
+  hi.toNat * 2 ^ 64 + lo.toNat
+
+/-- Exact unsigned `<= 4`-limb (128-bit) value decoded from `limbs[off .. off + len)`. -/
+@[expose] public def vkPolyPbtNumU128 (limbs : List Nat) (off len : Nat) : Nat :=
+  (if 1 ≤ len then limbs.getD off 0 % 2 ^ 32 else 0) +
+  (if 2 ≤ len then (limbs.getD (off + 1) 0 % 2 ^ 32) * 2 ^ 32 else 0) +
+  (if 3 ≤ len then (limbs.getD (off + 2) 0 % 2 ^ 32) * 2 ^ 64 else 0) +
+  (if len = 4 then (limbs.getD (off + 3) 0 % 2 ^ 32) * 2 ^ 96 else 0)
+
+/-- Component-wise reduced magnitude bound for `brep_vk_decode_pbt_hom4`. -/
+@[expose] public def vkPolyPbtHom4MaxQ (mode i : Nat) : Nat :=
+  if mode = 0 then vkPolyHomBound.toNat
+  else if i < 3 then vkPolyCoordBound.toNat
+  else vkPolyPlaneDBound.toNat
+
+/-- Well-formedness of a 4-tuple of `<= 4`-limb `VkPbtNum`s for vertex (`mode=0`) or plane. -/
+@[expose] public def vkPolyPbtHom4Valid (limbs : List Nat)
+    (nums : Fin 4 → PbtNumModel) (mode : Nat) : Prop :=
+  (∀ i : Fin 4,
+    (nums i).len ≤ 4 ∧ (nums i).off ≤ limbs.length ∧
+    (nums i).len ≤ limbs.length - (nums i).off ∧ (nums i).neg ≤ 1) ∧
+  (mode = 0 → 0 < vkPolyPbtNumU128 limbs (nums 3).off (nums 3).len ∧ (nums 3).neg = 0) ∧
+  (mode ≠ 0 →
+    0 < vkPolyPbtNumU128 limbs (nums 0).off (nums 0).len +
+        vkPolyPbtNumU128 limbs (nums 1).off (nums 1).len +
+        vkPolyPbtNumU128 limbs (nums 2).off (nums 2).len)
+
+/-- Exact 128-bit GCD of all 4 components of a `VkPbtHomPt` / `VkPbtHomPlane`. -/
+@[expose] public def vkPolyPbtHom4Gcd (limbs : List Nat) (nums : Fin 4 → PbtNumModel) : Nat :=
+  Nat.gcd
+    (Nat.gcd
+      (Nat.gcd (vkPolyPbtNumU128 limbs (nums 0).off (nums 0).len)
+               (vkPolyPbtNumU128 limbs (nums 1).off (nums 1).len))
+      (vkPolyPbtNumU128 limbs (nums 2).off (nums 2).len))
+    (vkPolyPbtNumU128 limbs (nums 3).off (nums 3).len)
+
+/-- Exact post-GCD reduced bounds predicate for `brep_vk_decode_pbt_hom4`. -/
+@[expose] public def vkPolyPbtHom4InBounds (limbs : List Nat)
+    (nums : Fin 4 → PbtNumModel) (mode : Nat) : Prop :=
+  let g := vkPolyPbtHom4Gcd limbs nums
+  0 < g ∧
+  (∀ i : Fin 4,
+    vkPolyPbtNumU128 limbs (nums i).off (nums i).len / g ≤ vkPolyPbtHom4MaxQ mode i.val) ∧
+  (mode = 0 → 0 < vkPolyPbtNumU128 limbs (nums 3).off (nums 3).len / g)
+
+/-- Exact reduced signed 64-bit word emitted by `brep_vk_decode_pbt_hom4` for component `i`. -/
+@[expose] public def vkPolyPbtHom4Word (limbs : List Nat)
+    (nums : Fin 4 → PbtNumModel) (mode : Nat) (i : Fin 4) : BitVec 64 :=
+  let q := BitVec.ofNat 64
+    (vkPolyPbtNumU128 limbs (nums i).off (nums i).len / vkPolyPbtHom4Gcd limbs nums)
+  let effNeg := if mode = 2 then 1 - (nums i).neg else (nums i).neg
+  if effNeg ≠ 0 then 0#64 - q else q
+
+/-- Read-only 128-byte 4-tuple of `VkPbtNum` (`VkPbtHomPt` / `VkPbtHomPlane`) at `p`. -/
+@[expose] public def VkPolyPbtNum4ModelRoAt (p : BitVec 64)
+    (nums : Fin 4 → PbtNumModel) (m : Mem 64) : Prop :=
+  ∀ i : Fin 4, VkPolyPbtNumRoAt (p + BitVec.ofNat 64 (32 * i.val)) (nums i) m
+
+/-- Exact signed cross-product component selected by `ecode` (`0..5`). -/
+@[expose] public def vkPolyRadialCrossBv (ax ay az bx by_ bz ecode : BitVec 64) : BitVec 64 :=
+  let c :=
+    if ecode.toNat < 2 then ay * bz - az * by_
+    else if ecode.toNat < 4 then az * bx - ax * bz
+    else ax * by_ - ay * bx
+  if (ecode &&& 1#64) ≠ 0#64 then 0#64 - c else c
+
+/-- Exact CCW half-plane (`0#64` for `[0°, 180°)`, `1#64` for `[180°, 360°)`) wrt `m0`. -/
+@[expose] public def vkPolyRadialHalfBv (m0x m0y m0z mx my mz ecode : BitVec 64) : BitVec 64 :=
+  let c := vkPolyRadialCrossBv m0x m0y m0z mx my mz ecode
+  let d := m0x * mx + m0y * my + m0z * mz
+  if 0 < c.toInt ∨ (c = 0#64 ∧ 0 < d.toInt) then 0#64 else 1#64
+
+/-- Exact deterministic CCW cyclic radial comparator (`-1#64`, `0#64`, `+1#64`). -/
+@[expose] public def vkPolyRadialCmpBv (m0x m0y m0z max may maz mbx mby mbz ecode : BitVec 64) :
+    BitVec 64 :=
+  let ha := vkPolyRadialHalfBv m0x m0y m0z max may maz ecode
+  let hb := vkPolyRadialHalfBv m0x m0y m0z mbx mby mbz ecode
+  if ha.toNat < hb.toNat then 0#64 - 1#64
+  else if hb.toNat < ha.toNat then 1#64
+  else
+    let cab := vkPolyRadialCrossBv max may maz mbx mby mbz ecode
+    if 0 < cab.toInt then 0#64 - 1#64
+    else if cab.toInt < 0 then 1#64
+    else 0#64
+
+/-- Exact unbounded `Int` cross-product component selected by `ecode` (`0..5`). -/
+@[expose] public def vkPolyRadialCrossInt (ax ay az bx by_ bz : Int) (ecode : Nat) : Int :=
+  let c :=
+    if ecode < 2 then ay * bz - az * by_
+    else if ecode < 4 then az * bx - ax * bz
+    else ax * by_ - ay * bx
+  if ecode % 2 = 1 then -c else c
+
+/-- Exact unbounded `Int` CCW half-plane (`0` for `[0°, 180°)`, `1` for `[180°, 360°)`) wrt `m0`. -/
+@[expose] public def vkPolyRadialHalfInt (m0x m0y m0z mx my mz : Int) (ecode : Nat) : Nat :=
+  let c := vkPolyRadialCrossInt m0x m0y m0z mx my mz ecode
+  let d := m0x * mx + m0y * my + m0z * mz
+  if 0 < c ∨ (c = 0 ∧ 0 < d) then 0 else 1
+
+/-- Exact unbounded `Int` CCW cyclic radial comparator (`-1`, `0`, `+1`). -/
+@[expose] public def vkPolyRadialCmpInt (m0x m0y m0z max may maz mbx mby mbz : Int)
+    (ecode : Nat) : Int :=
+  let ha := vkPolyRadialHalfInt m0x m0y m0z max may maz ecode
+  let hb := vkPolyRadialHalfInt m0x m0y m0z mbx mby mbz ecode
+  if ha < hb then -1
+  else if hb < ha then 1
+  else
+    let cab := vkPolyRadialCrossInt max may maz mbx mby mbz ecode
+    if 0 < cab then -1
+    else if cab < 0 then 1
+    else 0
+
+/-- Exact read-only vertex/surface/face/loop word view for radial pinch-edge pairing specs. -/
+@[expose] public def VkPolyRadialGeomAt (vPtr sPtr fPtr lPtr : BitVec 64)
+    (nVerts nPolys : Nat) (vWs sWs fWs lWs : List (BitVec 64)) (m : Mem 64) : Prop :=
+  4 * nVerts ≤ vWs.length ∧ 8 * nPolys ≤ sWs.length ∧
+  4 * nPolys ≤ fWs.length ∧ 4 * nPolys ≤ lWs.length ∧
+  (∀ i, i < 4 * nVerts →
+    loadVal m i64 (vPtr + BitVec.ofNat 64 (8 * i)) = some (vWs.getD i 0#64)) ∧
+  (∀ i, i < 8 * nPolys →
+    loadVal m i64 (sPtr + BitVec.ofNat 64 (8 * i)) = some (sWs.getD i 0#64)) ∧
+  (∀ i, i < 4 * nPolys →
+    loadVal m i64 (fPtr + BitVec.ofNat 64 (8 * i)) = some (fWs.getD i 0#64)) ∧
+  (∀ i, i < 4 * nPolys →
+    loadVal m i64 (lPtr + BitVec.ofNat 64 (8 * i)) = some (lWs.getD i 0#64))
+
+/-- Exact edge-axis code (`0..5`, or `6` if degenerate) for homogeneous edge `va -> vb`. -/
+@[expose] public def vkPolyRadialEdgeCode (vWs : List (BitVec 64)) (va vb : Nat) : BitVec 64 :=
+  let vax := vWs.getD (4 * va) 0#64; let vay := vWs.getD (4 * va + 1) 0#64
+  let vaz := vWs.getD (4 * va + 2) 0#64; let vaw := vWs.getD (4 * va + 3) 0#64
+  let vbx := vWs.getD (4 * vb) 0#64; let vby := vWs.getD (4 * vb + 1) 0#64
+  let vbz := vWs.getD (4 * vb + 2) 0#64; let vbw := vWs.getD (4 * vb + 3) 0#64
+  let ex := vbx * vaw - vax * vbw
+  let ey := vby * vaw - vay * vbw
+  let ez := vbz * vaw - vaz * vbw
+  if 0 < ex.toInt then 0#64
+  else if ex.toInt < 0 then 1#64
+  else if 0 < ey.toInt then 2#64
+  else if ey.toInt < 0 then 3#64
+  else if 0 < ez.toInt then 4#64
+  else if ez.toInt < 0 then 5#64
+  else 6#64
+
+/-- Oriented face-normal vector `M_h = ±N(surf(face(loop(h))))` for half-edge `h` at `va`. -/
+@[expose] public def vkPolyRadialHeVec (sWs fWs lWs heWs : List (BitVec 64))
+    (va : BitVec 64) (h : Nat) : BitVec 64 × BitVec 64 × BitVec 64 :=
+  let v0 := heWs.getD (6 * h) 0#64
+  let lid := (heWs.getD (6 * h + 5) 0#64).toNat
+  let fid := (lWs.getD (4 * lid) 0#64).toNat
+  let sid := (fWs.getD (4 * fid) 0#64).toNat
+  let p0 := sWs.getD (8 * sid + 1) 0#64
+  let p1 := sWs.getD (8 * sid + 2) 0#64
+  let p2 := sWs.getD (8 * sid + 3) 0#64
+  if v0 ≠ va then (0#64 - p0, 0#64 - p1, 0#64 - p2) else (p0, p1, p2)
+
+/-- Exact CCW radial comparator between half-edges `ha`, `hb` around `va -> vb` wrt `h0`. -/
+@[expose] public def vkPolyRadialHeCmp (vWs sWs fWs lWs heWs : List (BitVec 64))
+    (va vb h0 ha hb : BitVec 64) : BitVec 64 :=
+  let m0 := vkPolyRadialHeVec sWs fWs lWs heWs va h0.toNat
+  let ma := vkPolyRadialHeVec sWs fWs lWs heWs va ha.toNat
+  let mb := vkPolyRadialHeVec sWs fWs lWs heWs va hb.toNat
+  vkPolyRadialCmpBv m0.1 m0.2.1 m0.2.2 ma.1 ma.2.1 ma.2.2 mb.1 mb.2.1 mb.2.2
+    (vkPolyRadialEdgeCode vWs va.toNat vb.toNat)
+
+/-- All non-twin half-edge words (`v0,v1,next,prev,loop_id` for `h < nHes`) and all words
+beyond `nHes` are preserved verbatim. -/
+@[expose] public def VkPolyHeNonTwinPreserved (heWs heWs' : List (BitVec 64)) (nHes : Nat) :
+    Prop :=
+  ∀ i, i < heWs.length → (∀ h, h < nHes → i ≠ 6 * h + 2) →
+    heWs'.getD i 0#64 = heWs.getD i 0#64
+
+/-- Valid distinct-angle strictly alternating `2k`-sheet pinch-edge configuration. -/
+@[expose] public def VkPolyPinchEdgeValid (vWs sWs fWs lWs heWs : List (BitVec 64))
+    (va vb : BitVec 64) (sheets : List (BitVec 64)) : Prop :=
+  let h0 := sheets.getD 0 0#64
+  let cmp := fun a b => vkPolyRadialHeCmp vWs sWs fWs lWs heWs va vb h0 a b
+  vkPolyRadialEdgeCode vWs va.toNat vb.toNat ≠ 6#64 ∧
+  (∀ x, x ∈ sheets → x ≠ h0 → (cmp h0 x).toInt < 0) ∧
+  (∀ a, a ∈ sheets → ∀ b, b ∈ sheets → a ≠ b → (cmp a b).toInt ≠ 0) ∧
+  (∀ a, a ∈ sheets → ∀ b, b ∈ sheets → ((cmp a b).toInt < 0 ↔ 0 < (cmp b a).toInt)) ∧
+  (∀ a, a ∈ sheets → ∀ b, b ∈ sheets → ∀ c, c ∈ sheets →
+    (cmp a b).toInt < 0 → (cmp b c).toInt < 0 → (cmp a c).toInt < 0) ∧
+  (∀ sorted : List (BitVec 64), List.Perm sorted sheets →
+    sorted.getD 0 0#64 = h0 →
+    (∀ k, k + 1 < sorted.length →
+      (cmp (sorted.getD k 0#64) (sorted.getD (k + 1) 0#64)).toInt < 0) →
+    ∀ k, k < sorted.length →
+      let kn := if k + 1 = sorted.length then 0 else k + 1
+      (heWs.getD (6 * (sorted.getD k 0#64).toNat) 0#64 = va) ≠
+        (heWs.getD (6 * (sorted.getD kn 0#64).toNat) 0#64 = va))
+
+/-- Ascending list of half-edge indices `< nh` incident to undirected edge `{va, vb}`. -/
+@[expose] public def vkPolyRadialIncident (heWs : List (BitVec 64)) (nh : Nat)
+    (va vb : BitVec 64) : List (BitVec 64) :=
+  ((List.range nh).filter (fun j =>
+    let jv0 := heWs.getD (6 * j) 0#64
+    let jv1 := heWs.getD (6 * j + 1) 0#64
+    decide ((jv0 = va ∧ jv1 = vb) ∨ (jv0 = vb ∧ jv1 = va)))).map (BitVec.ofNat 64)
+
+/-- Valid manifold / strictly alternating `2k`-sheet pinch-edge shell within `auxCap`. -/
+@[expose] public def VkPolyRadialPairable (vWs sWs fWs lWs heWs : List (BitVec 64))
+    (nv np nh auxCap : Nat) : Prop :=
+  1 ≤ nh ∧ nh ≤ vkPolyMaxHes ∧
+  (∀ h, h < nh →
+    let v0 := heWs.getD (6 * h) 0#64
+    let v1 := heWs.getD (6 * h + 1) 0#64
+    let lid := (heWs.getD (6 * h + 5) 0#64).toNat
+    v0.toNat < nv ∧ v1.toNat < nv ∧ v0 ≠ v1 ∧
+    lid < np ∧ (lWs.getD (4 * lid) 0#64).toNat < np ∧
+    (fWs.getD (4 * (lWs.getD (4 * lid) 0#64).toNat) 0#64).toNat < np) ∧
+  (∀ h, h < nh →
+    let v0 := heWs.getD (6 * h) 0#64
+    let v1 := heWs.getD (6 * h + 1) 0#64
+    let va := if v0.toNat > v1.toNat then v1 else v0
+    let vb := if v0.toNat > v1.toNat then v0 else v1
+    let inc := vkPolyRadialIncident heWs nh va vb
+    let fwd := (inc.filter (fun idx => decide (heWs.getD (6 * idx.toNat) 0#64 = va))).length
+    let bwd := (inc.filter (fun idx => decide (heWs.getD (6 * idx.toNat) 0#64 ≠ va))).length
+    inc.length ≤ auxCap ∧ 1 ≤ fwd ∧ fwd = bwd ∧
+    (2 ≤ fwd → VkPolyPinchEdgeValid vWs sWs fWs lWs heWs va vb inc))
+
+/-- Read-only valid topology view for radial pinch-edge comparison & pairing. -/
+@[expose] public def VkPolyRadialTopoRoAt (bufsPtr : BitVec 64)
+    (nVerts nPolys nHes : Nat) (m : Mem 64) : Prop :=
+  ∃ (vPtr sPtr fPtr lPtr hPtr : BitVec 64),
+    nVerts < 2 ^ 56 ∧ nPolys < 2 ^ 56 ∧ nHes < 2 ^ 56 ∧
+    loadVal m i64 bufsPtr = some vPtr ∧
+    loadVal m i64 (bufsPtr + 16#64) = some sPtr ∧
+    loadVal m i64 (bufsPtr + 32#64) = some fPtr ∧
+    loadVal m i64 (bufsPtr + 48#64) = some lPtr ∧
+    loadVal m i64 (bufsPtr + 64#64) = some hPtr ∧
+    (∀ i, i < 4 * nVerts → ∃ w, loadVal m i64 (vPtr + BitVec.ofNat 64 (8 * i)) = some w) ∧
+    (∀ i, i < 8 * nPolys → ∃ w, loadVal m i64 (sPtr + BitVec.ofNat 64 (8 * i)) = some w) ∧
+    (∀ h, h < nHes →
+      ∃ (v0 v1 lid fid sid : BitVec 64),
+        v0.toNat < nVerts ∧ v1.toNat < nVerts ∧
+        lid.toNat < nPolys ∧ fid.toNat < nPolys ∧ sid.toNat < nPolys ∧
+        loadVal m i64 (hPtr + BitVec.ofNat 64 (48 * h)) = some v0 ∧
+        loadVal m i64 (hPtr + BitVec.ofNat 64 (48 * h + 8)) = some v1 ∧
+        loadVal m i64 (hPtr + BitVec.ofNat 64 (48 * h + 40)) = some lid ∧
+        loadVal m i64 (lPtr + BitVec.ofNat 64 (32 * lid.toNat)) = some fid ∧
+        loadVal m i64 (fPtr + BitVec.ofNat 64 (32 * fid.toNat)) = some sid)
+
+/-! ## 3. Exit-Insensitive (`Spec.XFree`) Contracts for All `54` Functions -/
 
 /-- 1. `brep_vk_gcd_u64(a, b) -> gcd(a, b)`. -/
 @[expose] public def brepVkGcdU64Spec : Spec [i64, i64] [i64] :=
@@ -1629,6 +1874,48 @@ each loop is a single simple `next`-cycle of exact length `nHes`. -/
         (VkPolyWordsBuf outPtr 1 ⋆ R) m' →
         Q (rc, ()) m'
 
+/-- 26a. `brep_vk_gcd_u128(alo, ahi, blo, bhi, out_lo, out_hi) -> exact 128-bit `Nat.gcd``. -/
+@[expose] public def brepVkGcdU128Spec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun (alo, ahi, blo, bhi, outLoPtr, outHiPtr, ()) m Q _ =>
+    ∃ (R : Mem 64 → Prop),
+      (VkPolyWordsBuf outLoPtr 1 ⋆ VkPolyWordsBuf outHiPtr 1 ⋆ R) m ∧
+      ∀ (glo ghi : BitVec 64) (m' : Mem 64),
+        vkPolyU128 glo ghi = Nat.gcd (vkPolyU128 alo ahi) (vkPolyU128 blo bhi) →
+        (array64 outLoPtr [glo] ⋆ array64 outHiPtr [ghi] ⋆ R) m' →
+        Q (0#64, ()) m'
+
+/-- 26b. `brep_vk_div_u128_bounded(nlo, nhi, dlo, dhi, max_q) -> exact bounded 128/128 div`. -/
+@[expose] public def brepVkDivU128BoundedSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
+  fun (nlo, nhi, dlo, dhi, maxQ, ()) m Q _ =>
+    let n := vkPolyU128 nlo nhi
+    let d := vkPolyU128 dlo dhi
+    let ret : BitVec 64 :=
+      if d = 0 ∨ n / d > maxQ.toNat then 0xFFFFFFFFFFFFFFFF#64
+      else BitVec.ofNat 64 (n / d)
+    Q (ret, ()) m
+
+/-- 26c. `brep_vk_decode_pbt_hom4(limbs, llen, nums, out, mode) -> exact total <=4-limb decode`. -/
+@[expose] public def brepVkDecodePbtHom4Spec : Spec [i64, i64, i64, i64, i64] [i64] :=
+  fun (limbsPtr, llenBv, numsPtr, outPtr, modeBv, ()) m Q _ =>
+    ∃ (limbs : List Nat) (nums : Fin 4 → PbtNumModel) (R : Mem 64 → Prop),
+      limbs.length = llenBv.toNat ∧
+      (VkPolyWordsBuf outPtr 4 ⋆ R) m ∧
+      (∀ mR, R mR → VkPolyU64RoArrayAt limbsPtr limbs mR ∧
+        VkPolyPbtNum4ModelRoAt numsPtr nums mR) ∧
+      ∀ (rc : BitVec 64) (m' : Mem 64),
+        (rc = 1#64 ∨ rc = 5#64 ∨ rc = 6#64) →
+        (VkPolyWordsBuf outPtr 4 ⋆ R) m' →
+        (rc = 1#64 ↔
+          vkPolyPbtHom4Valid limbs nums modeBv.toNat ∧
+          vkPolyPbtHom4InBounds limbs nums modeBv.toNat) →
+        (rc = 1#64 →
+          (array64 outPtr
+            [ vkPolyPbtHom4Word limbs nums modeBv.toNat 0
+            , vkPolyPbtHom4Word limbs nums modeBv.toNat 1
+            , vkPolyPbtHom4Word limbs nums modeBv.toNat 2
+            , vkPolyPbtHom4Word limbs nums modeBv.toNat 3 ] ⋆ R) m') →
+        Q (rc, ()) m'
+
 /-- 27a. `brep_vk_pbt_collect_verts(pin, work, out_bufs, out_hdr) -> deduplicates PBT verts`. -/
 @[expose] public def brepVkPbtCollectVertsSpec : Spec [i64, i64, i64, i64] [i64] :=
   fun (pinPtr, workPtr, outBufsPtr, outHdrPtr, ()) m Q _ =>
@@ -1668,6 +1955,157 @@ each loop is a single simple `next`-cycle of exact length `nHes`. -/
         (VkPolyWordsBuf auxPtr auxCap ⋆ R) m' →
         Q (retLen, ()) m'
 
+/-- 27c. `brep_vk_radial_cmp(bufs, va, h0, ha, hb, ecode) -> exact CCW cyclic comparator`. -/
+@[expose] public def brepVkRadialCmpSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun (bufsPtr, vaBv, h0Bv, haBv, hbBv, ecodeBv, ()) m Q _ =>
+    ∃ (nVerts nPolys nHes : Nat)
+      (sPtr fPtr lPtr hPtr : BitVec 64)
+      (v00 lid0 fid0 sid0 p00 p01 p02 : BitVec 64)
+      (v0a lida fida sida pa0 pa1 pa2 : BitVec 64)
+      (v0b lidb fidb sidb pb0 pb1 pb2 : BitVec 64),
+      h0Bv.toNat < nHes ∧ haBv.toNat < nHes ∧ hbBv.toNat < nHes ∧
+      VkPolyRadialTopoRoAt bufsPtr nVerts nPolys nHes m ∧
+      loadVal m i64 (bufsPtr + 16#64) = some sPtr ∧
+      loadVal m i64 (bufsPtr + 32#64) = some fPtr ∧
+      loadVal m i64 (bufsPtr + 48#64) = some lPtr ∧
+      loadVal m i64 (bufsPtr + 64#64) = some hPtr ∧
+      loadVal m i64 (hPtr + h0Bv * 48) = some v00 ∧
+      loadVal m i64 (hPtr + h0Bv * 48 + 40) = some lid0 ∧
+      loadVal m i64 (lPtr + lid0 * 32) = some fid0 ∧
+      loadVal m i64 (fPtr + fid0 * 32) = some sid0 ∧
+      loadVal m i64 (sPtr + sid0 * 64 + 8) = some p00 ∧
+      loadVal m i64 (sPtr + sid0 * 64 + 16) = some p01 ∧
+      loadVal m i64 (sPtr + sid0 * 64 + 24) = some p02 ∧
+      loadVal m i64 (hPtr + haBv * 48) = some v0a ∧
+      loadVal m i64 (hPtr + haBv * 48 + 40) = some lida ∧
+      loadVal m i64 (lPtr + lida * 32) = some fida ∧
+      loadVal m i64 (fPtr + fida * 32) = some sida ∧
+      loadVal m i64 (sPtr + sida * 64 + 8) = some pa0 ∧
+      loadVal m i64 (sPtr + sida * 64 + 16) = some pa1 ∧
+      loadVal m i64 (sPtr + sida * 64 + 24) = some pa2 ∧
+      loadVal m i64 (hPtr + hbBv * 48) = some v0b ∧
+      loadVal m i64 (hPtr + hbBv * 48 + 40) = some lidb ∧
+      loadVal m i64 (lPtr + lidb * 32) = some fidb ∧
+      loadVal m i64 (fPtr + fidb * 32) = some sidb ∧
+      loadVal m i64 (sPtr + sidb * 64 + 8) = some pb0 ∧
+      loadVal m i64 (sPtr + sidb * 64 + 16) = some pb1 ∧
+      loadVal m i64 (sPtr + sidb * 64 + 24) = some pb2 ∧
+      let m0x := if v00 ≠ vaBv then 0#64 - p00 else p00
+      let m0y := if v00 ≠ vaBv then 0#64 - p01 else p01
+      let m0z := if v00 ≠ vaBv then 0#64 - p02 else p02
+      let max := if v0a ≠ vaBv then 0#64 - pa0 else pa0
+      let may := if v0a ≠ vaBv then 0#64 - pa1 else pa1
+      let maz := if v0a ≠ vaBv then 0#64 - pa2 else pa2
+      let mbx := if v0b ≠ vaBv then 0#64 - pb0 else pb0
+      let mby := if v0b ≠ vaBv then 0#64 - pb1 else pb1
+      let mbz := if v0b ≠ vaBv then 0#64 - pb2 else pb2
+      Q (vkPolyRadialCmpBv m0x m0y m0z max may maz mbx mby mbz ecodeBv, ()) m
+
+/-- 27d. `brep_vk_pair_pinch_edge(bufs, work, va, vb, cnt) -> radial-sorted 2k-sheet pairing`. -/
+@[expose] public def brepVkPairPinchEdgeSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
+  fun (bufsPtr, workPtr, vaBv, vbBv, cntBv, ()) m Q _ =>
+    ∃ (vPtr sPtr fPtr lPtr hPtr auxPtr : BitVec 64)
+      (vWs sWs fWs lWs auxWs heWs : List (BitVec 64))
+      (nVerts nPolys nHes auxCap heCap : Nat) (R : Mem 64 → Prop),
+      vaBv ≠ vbBv ∧ vaBv.toNat < nVerts ∧ vbBv.toNat < nVerts ∧
+      2 ≤ cntBv.toNat ∧ cntBv.toNat ≤ auxCap ∧ auxCap < 2 ^ 56 ∧
+      nHes ≤ heCap ∧ heCap < 2 ^ 56 ∧ nVerts < 2 ^ 56 ∧ nPolys < 2 ^ 56 ∧
+      auxWs.length = auxCap ∧ heWs.length = 6 * heCap ∧
+      List.Nodup (auxWs.take cntBv.toNat) ∧
+      (∀ k, k < cntBv.toNat →
+        let h := (auxWs.getD k 0#64).toNat
+        h < nHes ∧
+        ((heWs.getD (6 * h) 0#64 = vaBv ∧ heWs.getD (6 * h + 1) 0#64 = vbBv) ∨
+         (heWs.getD (6 * h) 0#64 = vbBv ∧ heWs.getD (6 * h + 1) 0#64 = vaBv))) ∧
+      (∀ h, h < nHes →
+        let lid := (heWs.getD (6 * h + 5) 0#64).toNat
+        (heWs.getD (6 * h) 0#64).toNat < nVerts ∧
+        (heWs.getD (6 * h + 1) 0#64).toNat < nVerts ∧
+        lid < nPolys ∧ (lWs.getD (4 * lid) 0#64).toNat < nPolys ∧
+        (fWs.getD (4 * (lWs.getD (4 * lid) 0#64).toNat) 0#64).toNat < nPolys) ∧
+      (array64 auxPtr auxWs ⋆ array64 hPtr heWs ⋆ R) m ∧
+      (∀ mR, R mR →
+        loadVal mR i64 (workPtr + 16#64) = some auxPtr ∧
+        loadVal mR i64 bufsPtr = some vPtr ∧
+        loadVal mR i64 (bufsPtr + 16#64) = some sPtr ∧
+        loadVal mR i64 (bufsPtr + 32#64) = some fPtr ∧
+        loadVal mR i64 (bufsPtr + 48#64) = some lPtr ∧
+        loadVal mR i64 (bufsPtr + 64#64) = some hPtr ∧
+        VkPolyRadialGeomAt vPtr sPtr fPtr lPtr nVerts nPolys vWs sWs fWs lWs mR) ∧
+      ∀ (rc : BitVec 64) (auxWs' heWs' : List (BitVec 64)) (m' : Mem 64),
+        (rc = 1#64 ∨ rc = 3#64) →
+        auxWs'.length = auxCap → heWs'.length = 6 * heCap →
+        VkPolyHeNonTwinPreserved heWs heWs' nHes →
+        (∀ h, h < nHes → (∀ k, k < cntBv.toNat → (auxWs.getD k 0#64).toNat ≠ h) →
+          heWs'.getD (6 * h + 2) 0#64 = heWs.getD (6 * h + 2) 0#64) →
+        (array64 auxPtr auxWs' ⋆ array64 hPtr heWs' ⋆ R) m' →
+        (rc = 1#64 →
+          vkPolyRadialEdgeCode vWs vaBv.toNat vbBv.toNat ≠ 6#64 ∧
+          List.Perm (auxWs'.take cntBv.toNat) (auxWs.take cntBv.toNat) ∧
+          auxWs'.getD 0 0#64 = auxWs.getD 0 0#64 ∧
+          (∀ k, k + 1 < cntBv.toNat →
+            (vkPolyRadialHeCmp vWs sWs fWs lWs heWs vaBv vbBv (auxWs.getD 0 0#64)
+              (auxWs'.getD k 0#64) (auxWs'.getD (k + 1) 0#64)).toInt < 0) ∧
+          (∀ k, k < cntBv.toNat →
+            let kn := if k + 1 = cntBv.toNat then 0 else k + 1
+            (heWs.getD (6 * (auxWs'.getD k 0#64).toNat) 0#64 = vaBv) ≠
+              (heWs.getD (6 * (auxWs'.getD kn 0#64).toNat) 0#64 = vaBv)) ∧
+          (∀ k, k < cntBv.toNat →
+            let kn := if k + 1 = cntBv.toNat then 0 else k + 1
+            let hk := auxWs'.getD k 0#64
+            let hkn := auxWs'.getD kn 0#64
+            heWs.getD (6 * hk.toNat) 0#64 ≠ vaBv →
+              heWs'.getD (6 * hk.toNat + 2) 0#64 = hkn ∧
+              heWs'.getD (6 * hkn.toNat + 2) 0#64 = hk) ∧
+          (∀ k, k < cntBv.toNat →
+            let h := (auxWs'.getD k 0#64).toNat
+            let tw := (heWs'.getD (6 * h + 2) 0#64).toNat
+            tw < nHes ∧ tw ≠ h ∧
+            (heWs'.getD (6 * tw + 2) 0#64).toNat = h ∧
+            heWs'.getD (6 * tw) 0#64 = heWs'.getD (6 * h + 1) 0#64 ∧
+            heWs'.getD (6 * tw + 1) 0#64 = heWs'.getD (6 * h) 0#64 ∧
+            ∃ k', k' < cntBv.toNat ∧ (auxWs'.getD k' 0#64).toNat = tw)) →
+        (VkPolyPinchEdgeValid vWs sWs fWs lWs heWs vaBv vbBv (auxWs.take cntBv.toNat) →
+          rc = 1#64) →
+        Q (rc, ()) m'
+
+/-- 27e. `brep_vk_pair_twins_radial(bufs, work, n_verts, n_polys, n_hes) -> 2/2k twin matcher`. -/
+@[expose] public def brepVkPairTwinsRadialSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
+  fun (bufsPtr, workPtr, nvBv, npBv, nhBv, ()) m Q _ =>
+    ∃ (vPtr sPtr fPtr lPtr hPtr auxPtr : BitVec 64)
+      (vWs sWs fWs lWs heWs : List (BitVec 64)) (auxCap heCap : Nat) (R : Mem 64 → Prop),
+      nvBv.toNat < 2 ^ 56 ∧ npBv.toNat < 2 ^ 56 ∧ nhBv.toNat ≤ heCap ∧
+      heCap < 2 ^ 56 ∧ auxCap < 2 ^ 56 ∧ heWs.length = 6 * heCap ∧
+      (VkPolyWordsBuf auxPtr auxCap ⋆ array64 hPtr heWs ⋆ R) m ∧
+      (∀ mR, R mR →
+        loadVal mR i64 (workPtr + 16#64) = some auxPtr ∧
+        loadVal mR i64 (workPtr + 24#64) = some (BitVec.ofNat 64 auxCap) ∧
+        loadVal mR i64 bufsPtr = some vPtr ∧
+        loadVal mR i64 (bufsPtr + 16#64) = some sPtr ∧
+        loadVal mR i64 (bufsPtr + 32#64) = some fPtr ∧
+        loadVal mR i64 (bufsPtr + 48#64) = some lPtr ∧
+        loadVal mR i64 (bufsPtr + 64#64) = some hPtr ∧
+        VkPolyRadialGeomAt vPtr sPtr fPtr lPtr nvBv.toNat npBv.toNat vWs sWs fWs lWs mR) ∧
+      ∀ (rc : BitVec 64) (heWs' : List (BitVec 64)) (m' : Mem 64),
+        (rc = 1#64 ∨ rc = 3#64 ∨ rc = 5#64) →
+        heWs'.length = 6 * heCap →
+        VkPolyHeNonTwinPreserved heWs heWs' nhBv.toNat →
+        (VkPolyWordsBuf auxPtr auxCap ⋆ array64 hPtr heWs' ⋆ R) m' →
+        (rc = 1#64 →
+          1 ≤ nhBv.toNat ∧ nhBv.toNat ≤ vkPolyMaxHes ∧
+          ∀ h, h < nhBv.toNat →
+            let v0 := heWs'.getD (6 * h) 0#64
+            let v1 := heWs'.getD (6 * h + 1) 0#64
+            let tw := (heWs'.getD (6 * h + 2) 0#64).toNat
+            v0.toNat < nvBv.toNat ∧ v1.toNat < nvBv.toNat ∧ v0 ≠ v1 ∧
+            tw < nhBv.toNat ∧ tw ≠ h ∧
+            (heWs'.getD (6 * tw + 2) 0#64).toNat = h ∧
+            heWs'.getD (6 * tw) 0#64 = v1 ∧
+            heWs'.getD (6 * tw + 1) 0#64 = v0) →
+        (VkPolyRadialPairable vWs sWs fWs lWs heWs nvBv.toNat npBv.toNat nhBv.toNat auxCap →
+          rc = 1#64) →
+        Q (rc, ()) m'
+
 /-- 27. `brep_vk_pbt_polys_to_shell(pin, work, out_bufs, out_hdr) -> VkPolyShellWf`. -/
 @[expose] public def brepVkPbtPolysToShellSpec : Spec [i64, i64, i64, i64] [i64] :=
   fun (pinPtr, workPtr, outBufsPtr, outHdrPtr, ()) m Q _ =>
@@ -1683,9 +2121,9 @@ each loop is a single simple `next`-cycle of exact length `nHes`. -/
         (rc = 1#64 → VkPolyShellWf sh) →
         Q (rc, ()) m'
 
-/-! ## 4. Canonical `SpecEntry` Table (`brepVKernelPolySpecs`, 48 entries) -/
+/-! ## 4. Canonical `SpecEntry` Table (`brepVKernelPolySpecs`, 54 entries) -/
 
-/-- Exact canonical `SpecEntry` table matching `brepVKernelPoly_fns` 1-for-1 (`48` functions). -/
+/-- Exact canonical `SpecEntry` table matching `brepVKernelPoly_fns` 1-for-1 (`54` functions). -/
 @[expose] public def brepVKernelPolySpecs : List SpecEntry :=
   [ ⟨"brep_vk_gcd_u64", [i64, i64], [i64], brepVkGcdU64Spec, false⟩
   , ⟨"brep_vk_umul64_hi", [i64, i64], [i64], brepVkUmul64HiSpec, false⟩
@@ -1739,9 +2177,17 @@ each loop is a single simple `next`-cycle of exact length `nHes`. -/
   , ⟨"brep_vk_pack_step_export_v2", [i64, i64, i64, i64, i64], [i64],
       brepVkPackStepExportV2Spec, false⟩
   , ⟨"brep_vk_decode_pbt_num", [i64, i64, i64, i64], [i64], brepVkDecodePbtNumSpec, false⟩
+  , ⟨"brep_vk_gcd_u128", [i64, i64, i64, i64, i64, i64], [i64], brepVkGcdU128Spec, false⟩
+  , ⟨"brep_vk_div_u128_bounded", [i64, i64, i64, i64, i64], [i64],
+      brepVkDivU128BoundedSpec, false⟩
+  , ⟨"brep_vk_decode_pbt_hom4", [i64, i64, i64, i64, i64], [i64], brepVkDecodePbtHom4Spec, false⟩
   , ⟨"brep_vk_pbt_collect_verts", [i64, i64, i64, i64], [i64], brepVkPbtCollectVertsSpec, false⟩
   , ⟨"brep_vk_pbt_split_edge", [i64, i64, i64, i64, i64, i64], [i64],
       brepVkPbtSplitEdgeSpec, false⟩
+  , ⟨"brep_vk_radial_cmp", [i64, i64, i64, i64, i64, i64], [i64], brepVkRadialCmpSpec, false⟩
+  , ⟨"brep_vk_pair_pinch_edge", [i64, i64, i64, i64, i64], [i64], brepVkPairPinchEdgeSpec, false⟩
+  , ⟨"brep_vk_pair_twins_radial", [i64, i64, i64, i64, i64], [i64],
+      brepVkPairTwinsRadialSpec, false⟩
   , ⟨"brep_vk_pbt_polys_to_shell", [i64, i64, i64, i64], [i64], brepVkPbtPolysToShellSpec, false⟩
   ]
 

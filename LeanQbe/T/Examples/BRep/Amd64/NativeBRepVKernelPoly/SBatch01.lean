@@ -16,7 +16,7 @@ meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelPoly.Bounds
 
 /-!
-# `BRepVKernelPoly` SysV x86-64 Cert Batch `SBatch01` (`08..17`, `[24..37)`, `13` fns)
+# `BRepVKernelPoly` SysV x86-64 Cert Batch `SBatch01` (`09..19`, `[25..40)`, `15` fns)
 -/
 
 set_option autoImplicit false
@@ -26,11 +26,6 @@ namespace LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelPoly
 open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbe.T.Examples.BRep.Build.VKernelPoly
 open scoped LeanQbe.T
-
-set_option maxRecDepth 2048 in
-seg_cert! cert08 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice8
-  (hints := live) (ext := ext8) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
-  (pruneExt := true) (staged := true)
 
 seg_cert! cert09 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice9
   (hints := live) (ext := ext9) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
@@ -70,6 +65,15 @@ seg_cert! cert16 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice16
 set_option maxRecDepth 2048 in
 seg_cert! cert17 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice17
   (hints := live) (ext := ext17) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true) (staged := true)
+
+seg_cert! cert18 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice18
+  (hints := live) (ext := ext18) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
+  (pruneExt := true)
+
+set_option maxRecDepth 2048 in
+seg_cert! cert19 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice19
+  (hints := live) (ext := ext19) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
   (pruneExt := true) (staged := true)
 
 end LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelPoly

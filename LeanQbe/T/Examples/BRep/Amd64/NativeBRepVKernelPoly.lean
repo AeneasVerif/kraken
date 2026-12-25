@@ -28,8 +28,8 @@ meta import LeanQbe.T.Native.Std3Guard
 # Closed Host-Free SysV x86-64 `byteSem` Realization (`NativeBRepVKernelPoly`)
 
 Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`, `0` `unsafe`:
-* `brepVKernelPolyX64Cert`: sharded SysV x86-64 `LinkedCert` over all `48` functions
-  of `brepVKernelPolyUnit.mod` (`27` slices in `3` `SBatch*` batches).
+* `brepVKernelPolyX64Cert`: sharded SysV x86-64 `LinkedCert` over all `54` functions
+  of `brepVKernelPolyUnit.mod` (`31` slices in `3` `SBatch*` batches).
 * `brepVKernelPolyImg`: kernel-validated relocation-free code image assembled from `6`
   multi-file `ImageCheck` shards exporting `20` symbol(s).
 * `@[native_realization] brepVKernelPolyReal : Realization byteSem brepVKernelPolyUnit`

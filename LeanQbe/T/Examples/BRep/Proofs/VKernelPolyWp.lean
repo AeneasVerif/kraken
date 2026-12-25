@@ -20,6 +20,8 @@ public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyMatWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyMatShellWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyStepWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyStepFinWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyU128Wp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyRadialWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyPbtWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyPbtFinWp
 public import LeanQbe.T.Native.Portable
@@ -32,9 +34,9 @@ meta import LeanQbe.T.Native.Std3Guard
 /-!
 # Closed `ModuleOk` & `QbeUnit` Assembly for `NativeBRepVKernelPoly` (`VKernelPolyWp.lean`)
 
-Wires all `48` `Γ`-parametric FrameCalc V2.10 WP proofs (`20` public API exports + `28` internal
+Wires all `54` `Γ`-parametric FrameCalc V2.10 WP proofs (`20` public API exports + `34` internal
 helpers) across `VKernelPoly{Core,Wf,Conv,Xform,Ear,EarClip,Bsp,BspBuild,BspFin,Mat,MatShell,
-Step,StepFin,Pbt,PbtFin}Wp` into:
+Step,StepFin,U128,Radial,Pbt,PbtFin}Wp` into:
 * `brepVKernelPolyEnv : Env`
 * `brepVKernelPolySegCert : SegCert [] brepVKernelPoly_fns brepVKernelPolySpecs`
 * `brepVKernelPolyMod_checkAcyclic : brepVKernelPolyMod.checkAcyclic = true`
@@ -176,15 +178,30 @@ public theorem brepVKernelPolySegCert :
   have hFac : Γ.Has "brep_vk_step_pack_faces" brepVkStepPackFacesSpec :=
     hOwn.has (e := ⟨"brep_vk_step_pack_faces", [i64, i64, i64], [i64],
       brepVkStepPackFacesSpec, false⟩) (by simp [brepVKernelPolySpecs]) (by xfree)
-  have hDec : Γ.Has "brep_vk_decode_pbt_num" brepVkDecodePbtNumSpec :=
-    hOwn.has (e := ⟨"brep_vk_decode_pbt_num", [i64, i64, i64, i64], [i64],
-      brepVkDecodePbtNumSpec, false⟩) (by simp [brepVKernelPolySpecs]) (by xfree)
+  have hGcd128 : Γ.Has "brep_vk_gcd_u128" brepVkGcdU128Spec :=
+    hOwn.has (e := ⟨"brep_vk_gcd_u128", [i64, i64, i64, i64, i64, i64], [i64],
+      brepVkGcdU128Spec, false⟩) (by simp [brepVKernelPolySpecs]) (by xfree)
+  have hDiv128 : Γ.Has "brep_vk_div_u128_bounded" brepVkDivU128BoundedSpec :=
+    hOwn.has (e := ⟨"brep_vk_div_u128_bounded", [i64, i64, i64, i64, i64], [i64],
+      brepVkDivU128BoundedSpec, false⟩) (by simp [brepVKernelPolySpecs]) (by xfree)
+  have hDec4 : Γ.Has "brep_vk_decode_pbt_hom4" brepVkDecodePbtHom4Spec :=
+    hOwn.has (e := ⟨"brep_vk_decode_pbt_hom4", [i64, i64, i64, i64, i64], [i64],
+      brepVkDecodePbtHom4Spec, false⟩) (by simp [brepVKernelPolySpecs]) (by xfree)
   have hPbtColl : Γ.Has "brep_vk_pbt_collect_verts" brepVkPbtCollectVertsSpec :=
     hOwn.has (e := ⟨"brep_vk_pbt_collect_verts", [i64, i64, i64, i64], [i64],
       brepVkPbtCollectVertsSpec, false⟩) (by simp [brepVKernelPolySpecs]) (by xfree)
   have hPbtSplit : Γ.Has "brep_vk_pbt_split_edge" brepVkPbtSplitEdgeSpec :=
     hOwn.has (e := ⟨"brep_vk_pbt_split_edge", [i64, i64, i64, i64, i64, i64], [i64],
       brepVkPbtSplitEdgeSpec, false⟩) (by simp [brepVKernelPolySpecs]) (by xfree)
+  have hRadCmp : Γ.Has "brep_vk_radial_cmp" brepVkRadialCmpSpec :=
+    hOwn.has (e := ⟨"brep_vk_radial_cmp", [i64, i64, i64, i64, i64, i64], [i64],
+      brepVkRadialCmpSpec, false⟩) (by simp [brepVKernelPolySpecs]) (by xfree)
+  have hPinch : Γ.Has "brep_vk_pair_pinch_edge" brepVkPairPinchEdgeSpec :=
+    hOwn.has (e := ⟨"brep_vk_pair_pinch_edge", [i64, i64, i64, i64, i64], [i64],
+      brepVkPairPinchEdgeSpec, false⟩) (by simp [brepVKernelPolySpecs]) (by xfree)
+  have hPairRad : Γ.Has "brep_vk_pair_twins_radial" brepVkPairTwinsRadialSpec :=
+    hOwn.has (e := ⟨"brep_vk_pair_twins_radial", [i64, i64, i64, i64, i64], [i64],
+      brepVkPairTwinsRadialSpec, false⟩) (by simp [brepVKernelPolySpecs]) (by xfree)
   simp only [TableImpl, brepVKernelPoly_fns, brepVKernelPolySpecs]
   exact ⟨
     ⟨⟨rfl, rfl, rfl⟩, brep_vk_gcd_u64_wp Γ⟩,
@@ -232,9 +249,15 @@ public theorem brepVKernelPolySegCert :
     ⟨⟨rfl, rfl, rfl⟩, brep_vk_step_pack_faces_wp Γ hGcd⟩,
     ⟨⟨rfl, rfl, rfl⟩, brep_vk_pack_step_export_v2_wp Γ hWf hVe hHl hFac⟩,
     ⟨⟨rfl, rfl, rfl⟩, brep_vk_decode_pbt_num_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, brep_vk_pbt_collect_verts_wp Γ hDec hGcd hEq⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_vk_gcd_u128_wp Γ hGcd⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_vk_div_u128_bounded_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_vk_decode_pbt_hom4_wp Γ hGcd128 hDiv128⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_vk_pbt_collect_verts_wp Γ hDec4 hEq⟩,
     ⟨⟨rfl, rfl, rfl⟩, brep_vk_pbt_split_edge_wp Γ hMulHi⟩,
-    ⟨⟨rfl, rfl, rfl⟩, brep_vk_pbt_polys_to_shell_wp Γ hGcd hEq hPair hWf hDec hPbtColl hPbtSplit⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_vk_radial_cmp_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_vk_pair_pinch_edge_wp Γ hRadCmp⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_vk_pair_twins_radial_wp Γ hPinch⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_vk_pbt_polys_to_shell_wp Γ hEq hPairRad hWf hDec4 hPbtColl hPbtSplit⟩,
     trivial⟩
 
 public theorem brepVKernelPolyMod_checkAcyclic : brepVKernelPolyMod.checkAcyclic = true := by
@@ -256,8 +279,10 @@ public theorem brepVKernelPoly_allFns_wf : AllFns Fn.Wf brepVKernelPolyMod.fns :
     brep_vk_cramer_triple_wf, brep_vk_check_pt_in_hspaces_wf, brep_vk_reduce_cramer_vert_wf,
     brep_vk_mat_collect_verts_wf, brep_vk_mat_sort_face_wf, brep_vk_materialize_hspaces_wf,
     brep_vk_step_pack_ve_wf, brep_vk_step_pack_hl_wf, brep_vk_step_pack_faces_wf,
-    brep_vk_pack_step_export_v2_wf, brep_vk_decode_pbt_num_wf, brep_vk_pbt_collect_verts_wf,
-    brep_vk_pbt_split_edge_wf, brep_vk_pbt_polys_to_shell_wf, trivial⟩
+    brep_vk_pack_step_export_v2_wf, brep_vk_decode_pbt_num_wf, brep_vk_gcd_u128_wf,
+    brep_vk_div_u128_bounded_wf, brep_vk_decode_pbt_hom4_wf, brep_vk_pbt_collect_verts_wf,
+    brep_vk_pbt_split_edge_wf, brep_vk_radial_cmp_wf, brep_vk_pair_pinch_edge_wf,
+    brep_vk_pair_twins_radial_wf, brep_vk_pbt_polys_to_shell_wf, trivial⟩
 
 public theorem brepVKernelPolySpecs_sigs :
     brepVKernelPolySpecs.map SpecEntry.sig = brepVKernelPolyMod.fns.map Fn.sig := by

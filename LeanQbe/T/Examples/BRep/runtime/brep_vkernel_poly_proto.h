@@ -5,7 +5,7 @@
  * LP64 ABI-locked C11/C++ extern declarations for the 20 exported kernel-verified
  * SysV x86-64 Stage V1a Canonical Polyhedral VKernel & Glue symbols emitted by
  * `scripts/EmitVKernelPolyAsm.lean` (from `NativeBRepVKernelPoly.brepVKernelPolyReal`,
- * 48 verified pure-GPR fns, <= std3, 0 sorry, 0 relocations):
+ * 54 verified pure-GPR fns, <= std3, 0 sorry, 0 relocations):
  *    1. leanqbe_brep_vk_gcd_u64
  *    2. leanqbe_brep_vk_mul128_hi
  *    3. leanqbe_brep_vk_mul_u64_i64_hi
@@ -386,6 +386,12 @@ BREP_VKPOLY_STATIC_ASSERT(sizeof(VkPolyPbtIn) == 64, "VkPolyPbtIn must be 64 byt
  *    |a,b,c| <= VKPOLY_HSPACE_N_BOUND (2^16), |d| <= VKPOLY_HSPACE_D_BOUND (2^32).
  *  - leanqbe_brep_vk_check_pt_in_hspaces: caller enforces 1 <= k <= VKPOLY_MAX_HSPACES,
  *    bounded planes (|a,b,c| <= 2^16, |d| <= 2^32), and a valid Cramer point (den > 0).
+ *  - leanqbe_brep_vk_pbt_polys_to_shell: decodes up to 4 32-bit limbs (128-bit unsigned
+ *    magnitude) per homogeneous vertex/plane coordinate via exact 128-bit binary Stein GCD
+ *    reduction before checking VKPOLY_HOM_BOUND / VKPOLY_COORD_BOUND / VKPOLY_PLANE_D_BOUND,
+ *    and pairs both 2-sheet manifold edges and 2k-sheet pinch edges via overflow-free exact
+ *    CCW radial-angle sorting (strict angular order + FWD/BWD alternation, pairing each BWD
+ *    sheet with its CCW-next FWD sheet) before verifying full shell WF.
  */
 #if defined(BREP_LINK_VERIFIED_X64_VKERNEL_POLY) || \
     (defined(BREP_LINK_VERIFIED_X64) && (defined(__GNUC__) || defined(__clang__)))
