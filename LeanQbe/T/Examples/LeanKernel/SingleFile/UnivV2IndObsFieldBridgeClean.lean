@@ -66,14 +66,10 @@ open UnivHeapDen hiding LkHeapDen
 open UnivDecodeSpec UnivDecodeHelpersWp UnivArenaTotalSafetyWpBase UnivDeclStepTotalSafeBase
 open UnivDeclStepTotalSafeDec UnivDeclStepTotalSafeEnvBase
 open UnivTcCicEnvWpBase (liveCtor_sep)
-open UnivTcCicEnvWpZoneEx (lkDecExtCoreSpec lkTwoZoneExt_to_liveHeapInv)
+open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_to_liveHeapInv)
 open UnivTcCicUnifiedWpExprEq (lkExprEqvHeapSpec)
 open UnivTcDefEqDeltaWpBase (lkExprAppDecomp)
-open UnivTcDefEqStructWpBase (vLCtxFreshFVar trExprS_open_fvar)
-open UnivTcTotalTermBase (LiveLctxChainMemSafe liveLctxChainMemSafe_mono_on)
-open UnivTcWhnfDeepWpBase (LkLiveObjAtH rcAdd1 rcSupp liveExprIn_ne_zero liveExprIn_liveObjAtH)
-open UnivMpzBoundLeBase (heapReach_mono_leOn_sub)
-open UnivTcBudgetStepSoundBase (sfTcSoundBudgetC)
+open UnivTcWhnfDeepWpBase (rcSupp)
 open UnivV2SimpleIndSoundBase UnivV2SimpleIndSoundHelpers UnivV2SimpleIndSoundTop
 open UnivV2SimpleIndSafeSpecs UnivV2SimpleIndSafeState UnivV2SimpleIndSafeBase
 open UnivV2SimpleIndSafeTcAdapters UnivV2SimpleIndSafePos UnivV2SimpleIndSafeRecArg

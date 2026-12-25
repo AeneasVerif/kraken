@@ -61,7 +61,7 @@ open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_to_liveHeapInv lkDecExtCoreSpec)
 open UnivTcCicUnifiedWpExprEq (lkExprEqvHeapSpec)
 open UnivTcDefEqDeltaWpBase (liveExprIn_liveObjAtH)
 open UnivTcTotalTermBase (LiveLctxChainMemSafe liveLctxChainMemSafe_mono_on)
-open UnivTcWhnfDeepWpBase (LkLiveObjAtH rcSupp)
+open UnivTcWhnfDeepWpBase (rcSupp)
 open UnivMpzBoundLeBase (heapReach_mono_leOn_sub)
 open UnivV2SimpleIndSoundBase UnivV2SimpleIndSoundHelpers UnivV2SimpleIndSoundBuild
 open UnivV2SimpleIndSoundTop

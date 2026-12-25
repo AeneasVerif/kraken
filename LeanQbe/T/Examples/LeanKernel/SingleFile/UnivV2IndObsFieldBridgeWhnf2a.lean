@@ -24,7 +24,7 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# V2 IndObs Field Bridge — Compiled WHNF-Inert & Stage-3 Positivity WHNF
+# V2 IndObs Field Bridge — Shared Two-Zone/Cache Helpers & Inner WHNF-Inert Steppers
   (`SingleFile/UnivV2IndObsFieldBridgeWhnf2a`)
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option autoImplicit false`,
@@ -32,12 +32,12 @@ meta import LeanQbe.T.Native.Std3Guard
 `0` `maxHeartbeats`, **ZERO new open `structure`/`inductive`/`class`/`abbrev .*Hyp`**):
 
 1. **Shared Two-Zone/Cache Helpers (`v2Obs_fb2_*`):** exported for
-   `UnivV2IndObsFieldBridgeInfer` (`fb2_mem_core_fns`, `fb2_td_mem_mono`, `fb2_env_mem_mono`,
-   `fb2_map_es_in_mem`, `fb2_pset_es_in_mem`, `fb2_env_es_in_mem`, `fb2_env_base_in_mem`,
-   `fb2_cacheBuf_ins`, `fb2_setErr_zero`, `fb2_syncEnv_noop`, `fb2_exprTail_step`,
-   `fb2_lift_l2_to_canon`).
-2. **Shared Helpers (`v2Obs_fb2_*`):** exported for `UnivV2IndObsFieldBridgeWhnf2` & `Infer`.
-3. **`v2Obs_fb2_reduceNat_inert`, `v2Obs_fb2_unfoldDef_inert`, `v2Obs_fb2_cacheBuf_upd_c3`, &
+   `UnivV2IndObsFieldBridgeWhnf2` & `UnivV2IndObsFieldBridgeInfer` (`v2Obs_fb2_mem_core_fns`,
+   `v2Obs_fb2_td_mem_mono`, `v2Obs_fb2_env_mem_mono`, `v2Obs_fb2_map_es_in_mem`,
+   `v2Obs_fb2_pset_es_in_mem`, `v2Obs_fb2_env_es_in_mem`, `v2Obs_fb2_env_base_in_mem`,
+   `v2Obs_fb2_cacheBuf_ins`, `v2Obs_fb2_setErr_zero`, `v2Obs_fb2_syncEnv_noop`,
+   `v2Obs_fb2_exprTail_step`, `v2Obs_fb2_lift_l2_to_canon`).
+2. **`v2Obs_fb2_reduceNat_inert`, `v2Obs_fb2_unfoldDef_inert`, `v2Obs_fb2_cacheBuf_upd_c3`, &
    `v2Obs_fb2_whnfCore_inert`:** inner `semAt Γ1b k` WHNF-inert steppers for `Whnf2`!
 -/
 
@@ -51,7 +51,7 @@ set_option framecalc.check true
     s.startsWith "Kraken.X64" || s.startsWith "LeanQbe.T.Amd64" ||
       s.startsWith "Kraken.AArch64" || s.startsWith "LeanQbe.T.Arm64"
   if !arch.isEmpty then
-    throwError "SingleFile.UnivV2IndObsFieldBridgeWhnf2 leaked arch imports: {arch.toList}"
+    throwError "SingleFile.UnivV2IndObsFieldBridgeWhnf2a leaked arch imports: {arch.toList}"
 
 namespace LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsFieldBridgeWhnf2a
 
@@ -61,7 +61,7 @@ open LeanQbe.T.Std.Alloc.Spec LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
 open Runtime.Spec Runtime.LeanObj Runtime.ProofsLeanObj Runtime.ProofsLeanObjDec
   Runtime.ProofsTwoZoneExt
 open Core.Spec Core.Expr Core.Name Core.Level Core.ProofsTwoZone
-open Core.ProofsCoreAlgReplace (lkAppSpineMem lkExprGetAppFnSpec lkExprGetAppNumArgsSpec)
+open Core.ProofsCoreAlgReplace (lkAppSpineMem)
 open Env.Spec Env.Decl Env.ProofsEnv Env.InductiveCicBridge
 open TypeChecker.State TypeChecker.LocalCtxProofs TypeChecker.Whnf TypeChecker.Infer
   TypeChecker.Recursor TypeChecker.Engine TypeChecker.EngineProofs
@@ -82,14 +82,13 @@ open UnivTcCicEnvWpMaps (lkTcUnfoldCoreLiveSpec)
 open UnivTcCicEnvWpCacheBase (lkExpr_eqv_symm)
 open UnivTcFullAssemblyWpBase (sfAssemblyCore_compiledCalleeEnv sfAssemblyCore_extraCompiledSpecs
   sfAssemblyCore_whnfRecCompiledSpecs)
-open UnivTcDefEqDeltaWpBase (LkLiveObjAtH lkExprTag liveExprIn_lkObjTagSpec liveExprIn_appSpine
+open UnivTcDefEqDeltaWpBase (lkExprTag liveExprIn_lkObjTagSpec liveExprIn_appSpine
   lkExprAppDecomp)
 open UnivTcWhnfDeepWpBase (rcAdd1 rcSupp liveExprIn_ne_zero liveExprIn_liveObjAtH)
-open UnivTcTotalTermBase (LiveLctxChainMemSafe LiveLctxEntryMemSafe)
+open UnivTcTotalTermBase (LiveLctxChainMemSafe)
 open UnivMpzBoundLeBase (heapReach_mono_leOn_sub lkHeapReachPart lkHeapReachPart_strictSub)
 open UnivMpzBoundLeCache (lkLiveHeapInv_of_sub)
-open UnivMpzBoundLeEnv (sfMpzBoundLeCompiledEnv sfMpzBoundLe_lift_asm sfMsUnfoldCoreLe2Spec)
-open UnivTcBudgetStepSoundBase (sfTcSoundBudgetC)
+open UnivMpzBoundLeEnv (sfMpzBoundLe_lift_asm sfMsUnfoldCoreLe2Spec)
 open UnivTcBudgetStepMemSafeBase (lkTcFullRecMod_fns_sub_lkSfTcEngineSccMod
   lk_sf_tc_unfold_app_spine_cCall_wp lk_sf_tc_unfold_definition_cCall_wp)
 open UnivV2SimpleIndSoundBase UnivV2SimpleIndSoundHelpers UnivV2SimpleIndSoundTop
@@ -97,7 +96,6 @@ open UnivV2SimpleIndSafeSpecs UnivV2SimpleIndSafeState UnivV2SimpleIndSafeBase
 open UnivV2SimpleIndSafeTcAdapters
 open UnivV2IndObsBase UnivV2IndObsHeader UnivV2IndObsStage1
 open UnivV2IndObsCalleesCloseEnv UnivV2IndObsCalleesCloseSafe
-open UnivV2IndObsFinalCloseTcBridge (v2Obs_liveHeapInv_expr_det v2Obs_canon_has_alloc_free_err_dec)
 open UnivV2IndObsFieldBridgeBase UnivV2IndObsFieldBridgeWhnfCore UnivV2IndObsFieldBridgeWhnf
 open scoped LeanQbe.T.FC
 

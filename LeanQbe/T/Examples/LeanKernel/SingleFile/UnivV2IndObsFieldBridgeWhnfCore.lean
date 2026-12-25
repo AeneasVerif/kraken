@@ -38,10 +38,10 @@ meta import LeanQbe.T.Native.Std3Guard
    - `v2Obs_fb_allocTc_clean_step` & `v2Obs_fb_freeTc_post_step`: thread `v2ObsTcCachesReady` →
      `v2ObsTcCachesOk` across `lk_sf_v2_alloc_tc` and back across `lk_sf_v2_free_tc`.
 2. **`SfTcCaches` Value Invariant & Map Bridges:**
-   - `v2ObsCsCachesOk`, `v2Obs_tcCachesOk_to_cs`, `v2Obs_csCachesOk_to_tc`,
-     `v2Obs_tcCachesOk_mono`.
-3. **Exact Read-Only Nat-Op / Quot-Name Value Helpers:**
-   - `v2Obs_liveName_isNatOp0`, `v2Obs_liveName_isQuotOp0`.
+   - `v2ObsCsCachesOk`, `v2Obs_tcCachesOk_to_cs`, `v2Obs_csCachesOk_to_tc`.
+3. **Exact Read-Only Lctx & Nat-Op / Quot-Name Value Helpers:**
+   - `v2Obs_lctxAllCdecl_isLet0`, `v2Obs_lctxFindDeclFvar_ty`,
+     `v2Obs_liveName_isNatOp0`, `v2Obs_liveName_isQuotOp0`.
 -/
 
 set_option autoImplicit false
@@ -73,15 +73,13 @@ open UnivHeapDen hiding LkHeapDen
 open UnivDecodeSpec UnivDecodeHelpersWp UnivDecodeBridgeWpBase UnivArenaTotalSafetyWpBase
 open UnivDeclStepTotalSafeBase UnivDeclStepTotalSafeDec UnivDeclStepTotalSafeEnvBase
 open UnivTcCicEnvWpBase (liveCtor_sep lkLctxIsLetFvarSpec)
-open UnivTcCicEnvWpZoneEx (lkDecExtCoreSpec lkTwoZoneExt_to_liveHeapInv
-  lkTwoZoneExt_malloc_buf lkTwoZoneExt_free_buf)
+open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_malloc_buf lkTwoZoneExt_free_buf)
 open UnivTcCicEnvWpInv (SfTcCaches)
 open UnivTcTotalTermBase (LiveLctxChainMemSafe LiveLctxEntryMemSafe liveLctxChainMemSafe_mono_on)
 open UnivTcWhnfDeepWpBase (LkLiveObjAtH rcAdd1 rcSupp)
 open UnivTcBudgetStepSoundBase (sfTcSoundBudgetC)
 open UnivTcBudgetStepMemSafeBase (tcMemSafeDagConst)
-open UnivMpzBoundLeBase (heapReach_mono_leOn_sub)
-open UnivTcCacheExitBase (sfMapToLkDecodeMap sfCachesToLkDecodeTc v2_exprMap_clear_step
+open UnivTcCacheExitBase (sfCachesToLkDecodeTc v2_exprMap_clear_step
   v2_exprPset_clear_step lkTcStateClearCachesExt2Spec)
 open UnivSafeSnapTcTotalBase (lkDecodeTcToSfCaches)
 open UnivV2CacheDriverPlug (sfL2_has_tc_state_clear_caches_ext2)

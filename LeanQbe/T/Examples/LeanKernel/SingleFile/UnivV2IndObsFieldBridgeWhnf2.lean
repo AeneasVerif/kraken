@@ -33,9 +33,10 @@ meta import LeanQbe.T.Native.Std3Guard
    compiled `sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro` for ALL `4` WHNF-inert families
    (easy tags `bvar`/`mvar`/`sort`/`forallE`/`lit`, non-let `.fvar`, `.lam`/non-def `.const`, and
    non-def/rec/quot/nat `.app`), with **ZERO semantic TC hypotheses**!
-2. **`v2ObsWhnfPosInertSpec`, `v2Obs_whnfPosInert_of_canon`, &
-   `v2Obs_whnfPos_fieldClosed_of_canon`:** unconditionally discharge Stage-3 `lk_v2_ind_tc_whnf`
-   positivity reflection on WHNF-inert fields with **ZERO `hNonEasy`**!
+2. **`v2ObsWhnfPosInertSpec` & `v2Obs_whnfPosInert_of_canon`:** unconditionally discharge
+   Stage-3 `lk_v2_ind_tc_whnf` positivity reflection on WHNF-inert fields (given `TrExprS`
+   determinism and the pure-data `v2ObsWhnfInert ∧ v2ObsLctxAllCdecl ∧ v2ObsTcCachesReady`
+   precondition) with **ZERO `hNonEasy`**!
 -/
 
 set_option autoImplicit false
@@ -68,10 +69,10 @@ open FullWpL3Plain
 open UnivHeapDen hiding LkHeapDen
 open UnivDecodeSpec UnivDecodeHelpersWp UnivDecodeBridgeWpBase UnivArenaTotalSafetyWpBase
 open UnivDeclStepTotalSafeBase UnivDeclStepTotalSafeDec UnivDeclStepTotalSafeEnvBase
-open UnivTcCicEnvWpZoneEx (lkDecExtCoreSpec lkTwoZoneExt_to_liveHeapInv)
+open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_to_liveHeapInv)
 open UnivTcCicEnvWpCacheBase (lkExpr_eqv_symm)
 open UnivTcFullAssemblyWpBase (sfAssemblyCore_compiledCalleeEnv)
-open UnivTcDefEqDeltaWpBase (LkLiveObjAtH lkExprTag liveExprIn_lkObjTagSpec lkExprAppDecomp)
+open UnivTcDefEqDeltaWpBase (lkExprTag liveExprIn_lkObjTagSpec lkExprAppDecomp)
 open UnivTcWhnfDeepWpBase (rcAdd1 rcSupp liveExprIn_ne_zero liveExprIn_liveObjAtH)
 open UnivTcTotalTermBase (LiveLctxChainMemSafe liveLctxChainMemSafe_mono_on)
 open UnivMpzBoundLeBase (heapReach_mono_leOn_sub)
@@ -1596,52 +1597,11 @@ theorem v2Obs_whnfPosInert_of_canon
     v2Obs_eqv_trExprS (lkExpr_eqv_symm _ _ hEqv) hwTr
   exact (hTrDet hTrCur hCurTr) ▸ hwPos
 
-/-- **Field-Closed Stage-3 `v2ObsWhnfPosSpec` Discharge (`v2Obs_whnfPos_fieldClosed_of_canon`):**
-discharges `v2ObsWhnfPosSpec` directly from `v2Obs_whnfInert_of_canon` + `lkV2IndTcWhnfSpec`
-with **ZERO `hNonEasy` QBE/WP hypothesis** (guarded ONLY by the pure data invariant
-`v2ObsWhnfInert ∧ v2ObsLctxAllCdecl ∧ v2ObsTcCachesReady` on non-positive fields)! -/
-theorem v2Obs_whnfPos_fieldClosed_of_canon
-    {L1Mod L2PlainMod : Module} {semL2Plain : Env → Env}
-    {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
-    (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2PlainMod semL2Plain semL2Plain)
-    (api : SfL2BudgetApi semL2Plain lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
-      stepCost minFloor maxB semAt)
-    (hL2Sub : ∀ f ∈ lkSfTcEngineSccMod.fns, f ∈ L2PlainMod.fns)
-    (ro : RoState) (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
-    (hB128 : minFloor + sfTcSoundBudgetC 0 * (128 + 1) * stepCost ≤ maxB)
-    {envInd : Spec.VEnv} {lkenvTmp : LkEnv} {lps : List LkName}
-    {vd0 : VInductDecl} {rt pool : BitVec 64}
-    (hTrDet : ∀ {Δ e v1 v2},
-      TrExprS envInd lkenvTmp lps Δ e v1 → TrExprS envInd lkenvTmp lps Δ e v2 → v1 = v2)
-    (hSync : ∀ {st envRaw stRaw lh ln te H ext ed td lctxN rest Δ curE curV curFi F m cur},
-      v2IndTcPre st rt pool envRaw stRaw lh ln te H ext ed td lctxN rest F m →
-      LiveExprIn H cur curE → TrExprS envInd lkenvTmp lps Δ curE curV →
-      ¬ vd0.IsPosField curFi curV →
-      v2ObsWhnfInert H ed curE ∧ v2ObsLctxAllCdecl H lctxN ∧
-        v2ObsTcCachesReady H envRaw ed lctxN td) :
-    (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has "lk_v2_ind_tc_whnf"
-      (v2ObsWhnfPosSpec envInd lkenvTmp lps vd0 rt pool) := by
-  have hWhnfSafe :=
-    (v2Obs_canon_has_safe_preFns deps api hL2Sub ro rt pool hL1Le hB128).2.2.2.2.1
-  have hWhnfPosIn := v2Obs_whnfPosInert_of_canon deps api hL2Sub ro hL1Le hB128 (vd0 := vd0)
-    (rt := rt) (pool := pool) hTrDet
-  rintro ⟨st, cur, ⟨⟩⟩ m Q X
-    ⟨envRaw, stRaw, lh, ln, te, H, ext, ed, td, lctxN, rest, Δ, curE, curV, curFi, F,
-     hPre, hCurL, hCurR, hCurTr, hQ⟩
-  by_cases hPos : vd0.IsPosField curFi curV
-  · exact hWhnfSafe (st, cur, ()) m Q X
-      ⟨envRaw, stRaw, lh, ln, te, H, ext, ed, td, lctxN, rest, curE, F, hPre, hCurL, hCurR,
-       fun w _ _ _ _ m1 _ _ _ => hQ w m1 (fun _ _ _ _ _ _ _ _ _ _ _ => hPos)⟩
-  · exact hWhnfPosIn (st, cur, ()) m Q X
-      ⟨envRaw, stRaw, lh, ln, te, H, ext, ed, td, lctxN, rest, Δ, curE, curV, curFi, F,
-       hPre, hCurL, hCurR, hCurTr, hSync hPre hCurL hCurTr hPos, hQ⟩
-
 end
 
 #assert_std3 v2Obs_fb2_lkTcWhnf_inert
 #assert_std3 v2Obs_whnfInert_of_canon
 #assert_std3 v2ObsWhnfPosInertSpec
 #assert_std3 v2Obs_whnfPosInert_of_canon
-#assert_std3 v2Obs_whnfPos_fieldClosed_of_canon
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsFieldBridgeWhnf2

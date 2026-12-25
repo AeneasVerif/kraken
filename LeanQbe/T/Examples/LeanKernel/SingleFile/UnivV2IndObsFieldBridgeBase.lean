@@ -25,7 +25,7 @@ meta import LeanQbe.T.Native.Std3Guard
    exact decidable syntactic criterion characterizing expressions on which compiled
    `lean__tc_whnf` is the identity (easy tags `0/2/3/7/9`, non-let `.fvar` `1`, `.lam` `6`,
    non-defn `.const` `4`, and `.app` `5` headed by non-let `.fvar` or non-defn/non-rec/
-   non-quot/non-Nat-op `.const`) — verified directly on `Nat`, `Option`, `Prod`, and `List`!
+   non-quot/non-Nat-op `.const`) — verified directly on `Nat`!
 2. **All-Cdecl Local Context & TC Cache Soundness Predicates (`v2ObsLctxAllCdecl`,
    `v2ObsTcCachesOk`, `v2ObsTcCachesReady`):**
    pure-`Prop` invariants over `LkDecodeTcStateData` (`c1`, `c2`, `c3`) and `lctxN` that hold
@@ -35,7 +35,8 @@ meta import LeanQbe.T.Native.Std3Guard
    `TrExprS`, `v2ObsWhnfInert`, `v2ObsPiSpineInert`, `structLooseBVarRange`,
    `v2ForallArity`, and `instantiatePure 0 [.fvar fid] false` preservation.
 4. **Compiled WHNF-Inert & `.fvar`-Infer Specs (`v2ObsWhnfInertSpec`, `v2ObsInferFvarSpec`):**
-   pure-`Prop` specs discharged directly in `UnivV2IndObsFieldBridgeWhnf.lean`.
+   pure-`Prop` specs discharged directly in `UnivV2IndObsFieldBridgeWhnf2.lean` and
+   `UnivV2IndObsFieldBridgeInfer.lean`.
 -/
 
 set_option autoImplicit false
@@ -62,9 +63,8 @@ open Spec
 open Kernel SimpleInductV2 Wp
 open UnivHeapDen hiding LkHeapDen
 open UnivDecodeSpec UnivDecodeHelpersWp UnivArenaTotalSafetyWpBase UnivDeclStepTotalSafeBase
-open UnivTcCicEnvWpCacheBase (lkExpr_eqv_symm)
 open UnivTcCicUnifiedWpBase (lkExpr_eqv_trans)
-open UnivTcDefEqDeltaWpBase (lkExprAppDecomp lkExprAppDecomp_eq)
+open UnivTcDefEqDeltaWpBase (lkExprAppDecomp)
 open UnivTcTotalTermBase (LiveLctxChainMemSafe)
 open UnivTcWhnfDeepWpBase (rcSupp)
 open UnivV2SimpleIndSoundBase UnivV2SimpleIndSoundHelpers
@@ -1026,7 +1026,7 @@ returns `r` with `LiveExprIn H' r rE ∧ tyE.eqv rE = true` AND preserves `v2Obs
         (r ≠ 0#64 → tmpErr' = 0#32 ∧ ∃ rE, LiveExprIn H' r rE ∧ tyE.eqv rE = true) →
         Q (r, ()) m'
 
-/-! ## 5. Concrete WHNF-Inertness Verification on `Nat`, `Option`, `Prod`, `List` -/
+/-! ## 5. Concrete WHNF-Inertness Verification on `Nat` -/
 
 /-- Canonical `Nat : Type` `LkInductiveType` (`zero : Nat`, `succ : Nat → Nat`). -/
 @[expose] def v2ObsNatLkIt : LkInductiveType :=
@@ -1040,8 +1040,9 @@ returns `r` with `LiveExprIn H' r rE ∧ tyE.eqv rE = true` AND preserves `v2Obs
   , isImpredicative := false, isK := false
   , hasProjections := false, hasEta := false, hasLargeElim := true }
 
-/-- Concrete `decide` verification: `Nat` has WHNF-inert constructor fields in any `lkenv` where
-`Nat` is not a `.defnInfo` / `.recInfo` (including empty `{}` and post-Stage-3/4 envs!). -/
+/-- Concrete `simp` verification: `Nat` has WHNF-inert constructor fields in any `lkenv` where
+`lkenv.find? v2ObsNatLkIt.name ≠ some (.defnInfo dv)` (including empty `{}` and post-Stage-3/4
+envs!). -/
 theorem v2Obs_nat_ctorFieldsInert {lkenv : LkEnv}
     (hNoDef : ∀ dv, lkenv.find? v2ObsNatLkIt.name ≠ some (.defnInfo dv)) :
     v2ObsCtorFieldsInert lkenv v2ObsNatLkIt = true := by
