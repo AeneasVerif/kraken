@@ -203,6 +203,15 @@ opam exec -- python3 bugfinders/KrakenASL/translate/prepare.py   # outside the s
 lake comparator --config bugfinders/KrakenASL/comparator.json    # needs bwrap (`apt-get install bubblewrap`)
 ```
 
+`lake comparator --paranoid` also runs the independent kernels bundled with the toolchain on the
+export: `leanchecker-paranoid`, `lean4lean`, `nanoda`, `con-leche` and `con-ron`. It takes about
+an hour and is not run in CI. At the last check (Lean v4.37.0), Lean's default and paranoid kernels,
+`lean4lean` (about 40 minutes, single-threaded), `nanoda` and `con-ron` accepted the solution.
+`con-leche` did not finish: it was killed for exceeding the memory limit, at 16 GB and again at
+22 GB, which ends the whole run before `con-ron`, so `con-ron` and Lean's default kernel were
+run on their own, by naming `con-ron` in `external_kernels` of a copy of `comparator.json`. Under
+a memory limit, then, `--paranoid` fails for that reason alone; read its output kernel by kernel.
+
 What a reader must still trust is the challenge's import closure:
 `bugfinders/KrakenASLChallenge.lean` itself, `Statement.lean`, `Scope.lean` and the modules they
 import (listed in `TRUST.md`, "The trusted base"), the Lean toolchain, the translator, and Arm's
