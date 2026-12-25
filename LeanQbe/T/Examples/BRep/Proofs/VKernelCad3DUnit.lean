@@ -26,6 +26,12 @@ import LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DPromoteBspWp
 import LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DPromoteWp
 import LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DLoopWp
 import LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DLoopCheckWp
+import LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCoreWp
+import LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCollectYWp
+import LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousFiberWp
+import LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCollectZWp
+import LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousZStackWp
+import LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousPipelineWp
 import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
@@ -34,9 +40,9 @@ meta import LeanQbe.T.Native.Std3Guard
 # Closed Whole-Module `SegCert`, `ModuleOk`, & `QbeUnit` for `NativeBRepVKernelCad3D`
   (`BRep/Proofs/VKernelCad3DUnit.lean`)
 
-Packages all `29` pure-GPR dual-arch (`Amd64` + `Arm64`) verified constructive 3D Collins CAD
+Packages all `37` pure-GPR dual-arch (`Amd64` + `Arm64`) verified constructive 3D Collins CAD
 constructor & Gap-4a host-glue replacement functions from `BRep/Src/VKernelCad3D.lean`
-(`16` public `[EXPORT]` APIs + `13` internal helpers, `0` externs, `0` exits, `0` rodata,
+(`22` public `[EXPORT]` APIs + `15` internal helpers, `0` externs, `0` exits, `0` rodata,
 acyclic, `<= std3`, `0 sorry`, `100%` `#assert_std3`):
 * `brepVKernelCad3DSegCert : SegCert [] brepVKernelCad3D_fns vkCad3dSpecs`
 * `brepVKernelCad3DMod_ok : ModuleOk brepVKernelCad3DEnv brepVKernelCad3DMod`
@@ -58,8 +64,8 @@ private theorem has_of_own_vkCad3d {Γ : Env} (hOwn : Env.Sat Γ vkCad3dSpecs)
     (hXF : sp.XFree) : Γ.Has nm sp :=
   hOwn.has (e := ⟨nm, as, rs, sp, false⟩) hMem hXF
 
-/-- Complete unconditional `29`-function `SegCert` for `NativeBRepVKernelCad3D`
-(`16` exported + `13` internal helpers, `0` externs/exits/rodata, `<= std3`, `0 sorry`). -/
+/-- Complete unconditional `37`-function `SegCert` for `NativeBRepVKernelCad3D`
+(`22` exported + `15` internal helpers, `0` externs/exits/rodata, `<= std3`, `0 sorry`). -/
 public theorem brepVKernelCad3DSegCert :
     SegCert [] brepVKernelCad3D_fns vkCad3dSpecs := by
   intro Γ _ hOwn
@@ -113,6 +119,20 @@ public theorem brepVKernelCad3DSegCert :
     has_of_own_vkCad3d hOwn (by simp [vkCad3dSpecs]) (fun _ _ _ _ _ h => h)
   have hPair : Γ.Has "brep_vkcad3d_seg2d_pair_ok" vkCad3dSeg2dPairOkSpec :=
     has_of_own_vkCad3d hOwn (by simp [vkCad3dSpecs]) (fun _ _ _ _ _ h => h)
+  have hSqrt : Γ.Has "brep_vkcad3d_isqrt64" vkCad3dIsqrt64Spec :=
+    has_of_own_vkCad3d hOwn (by simp [vkCad3dSpecs]) (fun _ _ _ _ _ h => h)
+  have hFdiv : Γ.Has "brep_vkcad3d_floor_div" vkCad3dFloorDivSpec :=
+    has_of_own_vkCad3d hOwn (by simp [vkCad3dSpecs]) (fun _ _ _ _ _ h => h)
+  have hSortI64 : Γ.Has "brep_vkcad3d_sort_dedup_i64" vkCad3dSortDedupI64Spec :=
+    has_of_own_vkCad3d hOwn (by simp [vkCad3dSpecs]) (fun _ _ _ _ _ h => h)
+  have hColY : Γ.Has "brep_vkcad3d_collect_fiber_y" vkCad3dCollectFiberYSpec :=
+    has_of_own_vkCad3d hOwn (by simp [vkCad3dSpecs]) (fun _ _ _ _ _ h => h)
+  have hFibAuto : Γ.Has "brep_vkcad3d_build_autonomous_fibers" vkCad3dBuildAutonomousFibersSpec :=
+    has_of_own_vkCad3d hOwn (by simp [vkCad3dSpecs]) (fun _ _ _ _ _ h => h)
+  have hColZ : Γ.Has "brep_vkcad3d_collect_cell_z" vkCad3dCollectCellZSpec :=
+    has_of_own_vkCad3d hOwn (by simp [vkCad3dSpecs]) (fun _ _ _ _ _ h => h)
+  have hZStackAuto : Γ.Has "brep_vkcad3d_solve_z_stack_autonomous" vkCad3dSolveZStackAutoSpec :=
+    has_of_own_vkCad3d hOwn (by simp [vkCad3dSpecs]) (fun _ _ _ _ _ h => h)
   simp only [TableImpl, brepVKernelCad3D_fns, vkCad3dSpecs]
   exact ⟨
     ⟨⟨rfl, rfl, rfl⟩, vkCad3d_umul64_hi_wp Γ⟩,
@@ -144,6 +164,15 @@ public theorem brepVKernelCad3DSegCert :
     ⟨⟨rfl, rfl, rfl⟩, vkCad3d_promote_poly_to_pbt_wp Γ hPush hNodes hLoop⟩,
     ⟨⟨rfl, rfl, rfl⟩, vkCad3d_seg2d_pair_ok_wp Γ hCmp⟩,
     ⟨⟨rfl, rfl, rfl⟩, vkCad3d_check_2d_loop_simple_wp Γ hPair⟩,
+    ⟨⟨rfl, rfl, rfl⟩, vkCad3d_isqrt64_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, vkCad3d_floor_div_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, vkCad3d_sort_dedup_i64_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, vkCad3d_collect_fiber_y_wp Γ hSqrt hFdiv⟩,
+    ⟨⟨rfl, rfl, rfl⟩, vkCad3d_build_autonomous_fibers_wp Γ hFdiv hSortI64 hColY⟩,
+    ⟨⟨rfl, rfl, rfl⟩, vkCad3d_collect_cell_z_wp Γ hSqrt hFdiv⟩,
+    ⟨⟨rfl, rfl, rfl⟩, vkCad3d_solve_z_stack_autonomous_wp Γ hColZ⟩,
+    ⟨⟨rfl, rfl, rfl⟩,
+      vkCad3d_build_autonomous_wp Γ hCol hSrt hFibAuto hBas hZStackAuto hLif hAdj hReg hPin⟩,
     trivial⟩
 
 @[expose] public def brepVKernelCad3DEnv : Env :=
@@ -170,13 +199,17 @@ public theorem brepVKernelCad3D_allFns_wf :
     brep_vkcad3d_check_prim_bounds_wf, brep_vkcad3d_check_convex_containment_wf,
     brep_vkcad3d_pbt_push_i64_wf, brep_vkcad3d_promote_bsp_nodes_wf,
     brep_vkcad3d_promote_loop_verts_wf, brep_vkcad3d_promote_poly_to_pbt_wf,
-    brep_vkcad3d_seg2d_pair_ok_wf, brep_vkcad3d_check_2d_loop_simple_wf, trivial⟩
+    brep_vkcad3d_seg2d_pair_ok_wf, brep_vkcad3d_check_2d_loop_simple_wf,
+    brep_vkcad3d_isqrt64_wf, brep_vkcad3d_floor_div_wf, brep_vkcad3d_sort_dedup_i64_wf,
+    brep_vkcad3d_collect_fiber_y_wf, brep_vkcad3d_build_autonomous_fibers_wf,
+    brep_vkcad3d_collect_cell_z_wf, brep_vkcad3d_solve_z_stack_autonomous_wf,
+    brep_vkcad3d_build_autonomous_wf, trivial⟩
 
 public theorem brepVKernelCad3DSpecs_sigs :
     vkCad3dSpecs.map SpecEntry.sig = brepVKernelCad3DMod.fns.map Fn.sig := by
   rfl
 
-/-- Unconditional closed `29`-function `ModuleOk` for `NativeBRepVKernelCad3D`
+/-- Unconditional closed `37`-function `ModuleOk` for `NativeBRepVKernelCad3D`
 (`<= std3`, `0 sorry`). -/
 public theorem brepVKernelCad3DMod_ok :
     ModuleOk brepVKernelCad3DEnv brepVKernelCad3DMod :=

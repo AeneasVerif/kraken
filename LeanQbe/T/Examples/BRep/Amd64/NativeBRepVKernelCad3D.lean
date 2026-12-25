@@ -28,10 +28,10 @@ meta import LeanQbe.T.Native.Std3Guard
 # Closed Host-Free SysV x86-64 `byteSem` Realization (`NativeBRepVKernelCad3D`)
 
 Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`, `0` `unsafe`:
-* `brepVkCad3dX64Cert`: sharded SysV x86-64 `LinkedCert` over all `29` functions
-  of `brepVKernelCad3DUnit.mod` (`23` slices in `3` `SBatch*` batches).
-* `brepVkCad3dImg`: kernel-validated relocation-free code image assembled from `6`
-  multi-file `ImageCheck` shards exporting `16` symbol(s).
+* `brepVkCad3dX64Cert`: sharded SysV x86-64 `LinkedCert` over all `37` functions
+  of `brepVKernelCad3DUnit.mod` (`29` slices in `4` `SBatch*` batches).
+* `brepVkCad3dImg`: kernel-validated relocation-free code image assembled from `8`
+  multi-file `ImageCheck` shards exporting `22` symbol(s).
 * `@[native_realization] brepVkCad3dReal : Realization byteSem brepVKernelCad3DUnit`
   (guarded by `#assert_std3`).
 -/
@@ -47,8 +47,8 @@ open LeanQbe.T.Amd64.Native
 
 open LeanQbe.T.Amd64.AsmV2.ImageCheck in
 x64_chain_image brepVkCad3dImg := brepVkCad3dX64Cert.code
-  from [ds0, ds1, ds2, ds3, ds4, ds5]
-  with [chk0, chk1, chk2, chk3, chk4, chk5]
+  from [ds0, ds1, ds2, ds3, ds4, ds5, ds6, ds7]
+  with [chk0, chk1, chk2, chk3, chk4, chk5, chk6, chk7]
   using brepVkCad3dMeta
   proof brepVkCad3dCode_eq_flatten
 
@@ -56,13 +56,15 @@ public theorem brepVkCad3d_abiClean : abiClean brepVkCad3dX64Cert.code = true :=
   rw [brepVkCad3dCode_eq_flatten]
   refine abiClean_flatten fun ds hds => ?_
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hds
-  rcases hds with rfl | rfl | rfl | rfl | rfl | rfl
+  rcases hds with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact abiClean_ds0
   · exact abiClean_ds1
   · exact abiClean_ds2
   · exact abiClean_ds3
   · exact abiClean_ds4
   · exact abiClean_ds5
+  · exact abiClean_ds6
+  · exact abiClean_ds7
 
 public theorem brepVkCad3d_noBareRelLabel :
     ∀ base : Int64, base.toUInt64.toNat + brepVkCad3dImg.text.size < 2 ^ 64 →
@@ -72,13 +74,15 @@ public theorem brepVkCad3d_noBareRelLabel :
   rw [brepVkCad3dCode_eq_flatten]
   refine noBareRelLabelProg_flatten fun ds hds => ?_
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hds
-  rcases hds with rfl | rfl | rfl | rfl | rfl | rfl
+  rcases hds with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact noBareRel_ds0
   · exact noBareRel_ds1
   · exact noBareRel_ds2
   · exact noBareRel_ds3
   · exact noBareRel_ds4
   · exact noBareRel_ds5
+  · exact noBareRel_ds6
+  · exact noBareRel_ds7
 
 public theorem brepVkCad3dImg_ok : ImageOk brepVkCad3dImg
     ["brep_vkcad3d_cmp_mul128", "brep_vkcad3d_check_surf", "brep_vkcad3d_eval_surf_sign_q",
@@ -87,7 +91,9 @@ public theorem brepVkCad3dImg_ok : ImageOk brepVkCad3dImg
       "brep_vkcad3d_build_adjs_and_sheets", "brep_vkcad3d_regularize_and_extract",
       "brep_vkcad3d_verify_pinch_and_stars", "brep_vkcad3d_build_and_regularize",
       "brep_vkcad3d_check_convex_containment", "brep_vkcad3d_promote_poly_to_pbt",
-      "brep_vkcad3d_check_2d_loop_simple"] :=
+      "brep_vkcad3d_check_2d_loop_simple", "brep_vkcad3d_isqrt64", "brep_vkcad3d_floor_div",
+      "brep_vkcad3d_sort_dedup_i64", "brep_vkcad3d_build_autonomous_fibers",
+      "brep_vkcad3d_solve_z_stack_autonomous", "brep_vkcad3d_build_autonomous"] :=
   ImageOk.of_checkValidNat brepVkCad3dImg.valid
 
 /-- Closed host-free SysV x86-64 `byteSem` realization of `brepVKernelCad3DUnit`
@@ -102,7 +108,9 @@ public theorem brepVkCad3dImg_ok : ImageOk brepVkCad3dImg
       "brep_vkcad3d_build_adjs_and_sheets", "brep_vkcad3d_regularize_and_extract",
       "brep_vkcad3d_verify_pinch_and_stars", "brep_vkcad3d_build_and_regularize",
       "brep_vkcad3d_check_convex_containment", "brep_vkcad3d_promote_poly_to_pbt",
-      "brep_vkcad3d_check_2d_loop_simple"]
+      "brep_vkcad3d_check_2d_loop_simple", "brep_vkcad3d_isqrt64", "brep_vkcad3d_floor_div",
+      "brep_vkcad3d_sort_dedup_i64", "brep_vkcad3d_build_autonomous_fibers",
+      "brep_vkcad3d_solve_z_stack_autonomous", "brep_vkcad3d_build_autonomous"]
     brepVkCad3dImg_ok brepVkCad3dImg.hostOf brepVkCad3dImg.loaded
     brepVkCad3d_abiClean brepVkCad3d_noBareRelLabel
 

@@ -17,9 +17,9 @@
       "unit_open_ns": [
         "LeanQbe.T.Examples.BRep.Proofs"
       ],
-      "fn_count": 29,
-      "est_dirs_x64": 7200,
-      "est_dirs_arm64": 6800,
+      "fn_count": 37,
+      "est_dirs_x64": 9800,
+      "est_dirs_arm64": 9200,
       "max_bound": 4096,
       "chunk_size": 1,
       "max_dirs": 600,
@@ -29,15 +29,15 @@
       "max_seg_dirs": 550,
       "heavy_fn_dirs": 220,
       "staged_fn_dirs": 220,
-      "image_shards": 6,
+      "image_shards": 8,
       "multi_file_image": true,
       "hints_mode": "live",
-      "seg_batches": 3,
+      "seg_batches": 4,
       "inline_sk_into_meta": true,
       "enc_files": 1,
       "chk_files": 1,
       "x64_sort_shards": 0,
-      "x64_sort_slices": 6,
+      "x64_sort_slices": 8,
       "exports": [
         "brep_vkcad3d_cmp_mul128",
         "brep_vkcad3d_check_surf",
@@ -54,7 +54,13 @@
         "brep_vkcad3d_build_and_regularize",
         "brep_vkcad3d_check_convex_containment",
         "brep_vkcad3d_promote_poly_to_pbt",
-        "brep_vkcad3d_check_2d_loop_simple"
+        "brep_vkcad3d_check_2d_loop_simple",
+        "brep_vkcad3d_isqrt64",
+        "brep_vkcad3d_floor_div",
+        "brep_vkcad3d_sort_dedup_i64",
+        "brep_vkcad3d_build_autonomous_fibers",
+        "brep_vkcad3d_solve_z_stack_autonomous",
+        "brep_vkcad3d_build_autonomous"
       ],
       "lifted_specs": []
     }

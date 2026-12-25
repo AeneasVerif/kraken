@@ -1695,10 +1695,482 @@ outside (`sigma_a = 1, sigma_b = 1, in_a = 0, in_b = 0`). -/
           (rc = 1#64 ↔ VkCad3dLoops2DSimple loops segs reqPosBv.toNat) →
           Q (rc, ()) m)
 
-/-! ## 9. Canonical 29-Entry Spec Table (Matching `brepVKernelCad3DMod.fns` Order) -/
+/-! ## 8b. Group 5 Layout Predicates & Total-Correctness Specs (`23`–`30`, Autonomous CAD) -/
 
-/-- Exact canonical `SpecEntry` table for all `29` pure-GPR functions in `brepVKernelCad3DMod`
-(`16` public exports + `13` internal decomposition helpers). -/
+/-- Owned contiguous array of signed 64-bit integers (`i64[0..xs.length)`). -/
+@[expose] public def VkCad3dI64ArrayAt (base : BitVec 64) : List Int → Mem 64 → Prop
+  | [] => emp
+  | v :: rest =>
+      (fun m => vkCad3dInI64 v ∧ cell64 base (BitVec.ofInt 64 v) m) ⋆
+      VkCad3dI64ArrayAt (base + 8#64) rest
+
+/-- Owned 32-byte `BrepVkcad3dFiber2DIn` header at `p` (pointing to `yPtr`). -/
+@[expose] public def VkCad3dFiber2DAt (p yPtr : BitVec 64) (sxQ : Int) (dimX ny : Nat)
+    (m : Mem 64) : Prop :=
+  vkCad3dInI64 sxQ ∧ dimX < 2 ^ 64 ∧ ny < 2 ^ 64 ∧
+  (cell64 p (BitVec.ofInt 64 sxQ) ⋆ cell64 (p + 8#64) (BitVec.ofNat 64 dimX) ⋆
+   cell64 (p + 16#64) yPtr ⋆ cell64 (p + 24#64) (BitVec.ofNat 64 ny)) m
+
+/-- Writable uninitialized `n` 32-byte `BrepVkcad3dFiber2DIn` slots. -/
+@[expose] public def VkCad3dFiber2DSlots (base : BitVec 64) : Nat → Mem 64 → Prop
+  | 0 => emp
+  | n + 1 => VkCad3dWord64Slots base 4 ⋆ VkCad3dFiber2DSlots (base + 32#64) n
+
+/-- Owned 16-byte `BrepVkcad3dZRoot` at `p`. -/
+@[expose] public def VkCad3dZRootAt (p : BitVec 64) (r : VkCad3dZRootModel) (m : Mem 64) : Prop :=
+  vkCad3dInI64 r.zVal ∧ r.surfId < 2 ^ 64 ∧
+  (cell64 p (BitVec.ofInt 64 r.zVal) ⋆ cell64 (p + 8#64) (BitVec.ofNat 64 r.surfId)) m
+
+/-- Owned contiguous array of 16-byte `BrepVkcad3dZRoot`s. -/
+@[expose] public def VkCad3dZRootArrayAt (base : BitVec 64) :
+    List VkCad3dZRootModel → Mem 64 → Prop
+  | [] => emp
+  | r :: rest => VkCad3dZRootAt base r ⋆ VkCad3dZRootArrayAt (base + 16#64) rest
+
+/-- Writable uninitialized `n` 16-byte `BrepVkcad3dZRoot` slots. -/
+@[expose] public def VkCad3dZRootSlots (base : BitVec 64) : Nat → Mem 64 → Prop
+  | 0 => emp
+  | n + 1 => VkCad3dWord64Slots base 2 ⋆ VkCad3dZRootSlots (base + 16#64) n
+
+/-- Owned 16-byte `BrepVkcad3dZStackIn` header at `p`. -/
+@[expose] public def VkCad3dZStackHdrAt (p rPtr : BitVec 64) (nr : Nat) (m : Mem 64) : Prop :=
+  nr < 2 ^ 64 ∧ (cell64 p rPtr ⋆ cell64 (p + 8#64) (BitVec.ofNat 64 nr)) m
+
+/-- Writable uninitialized `n` 16-byte `BrepVkcad3dZStackIn` header slots. -/
+@[expose] public def VkCad3dZStackHdrSlots (base : BitVec 64) : Nat → Mem 64 → Prop
+  | 0 => emp
+  | n + 1 => VkCad3dWord64Slots base 2 ⋆ VkCad3dZStackHdrSlots (base + 16#64) n
+
+/-- Owned 112-byte `BrepVkcad3dAutoCtx` header at `p`. -/
+@[expose] public def VkCad3dAutoCtxHdrAt (p pctxPtr fBufPtr yPoolPtr zsBufPtr zPoolPtr
+    xIntsPtr : BitVec 64) (fCap yCap yUsed zsCap zCap zUsed xCap nxOut : Nat)
+    (m : Mem 64) : Prop :=
+  fCap < 2 ^ 64 ∧ yCap < 2 ^ 64 ∧ yUsed < 2 ^ 64 ∧ zsCap < 2 ^ 64 ∧
+  zCap < 2 ^ 64 ∧ zUsed < 2 ^ 64 ∧ xCap < 2 ^ 64 ∧ nxOut < 2 ^ 64 ∧
+  (cell64 p pctxPtr ⋆ cell64 (p + 8#64) fBufPtr ⋆
+   cell64 (p + 16#64) (BitVec.ofNat 64 fCap) ⋆ cell64 (p + 24#64) yPoolPtr ⋆
+   cell64 (p + 32#64) (BitVec.ofNat 64 yCap) ⋆ cell64 (p + 40#64) (BitVec.ofNat 64 yUsed) ⋆
+   cell64 (p + 48#64) zsBufPtr ⋆ cell64 (p + 56#64) (BitVec.ofNat 64 zsCap) ⋆
+   cell64 (p + 64#64) zPoolPtr ⋆ cell64 (p + 72#64) (BitVec.ofNat 64 zCap) ⋆
+   cell64 (p + 80#64) (BitVec.ofNat 64 zUsed) ⋆ cell64 (p + 88#64) xIntsPtr ⋆
+   cell64 (p + 96#64) (BitVec.ofNat 64 xCap) ⋆
+   cell64 (p + 104#64) (BitVec.ofNat 64 nxOut)) m
+
+/-- Packed owned fiber table `fibers_buf[0..fs.length)` + contiguous `y_pool` backing slices. -/
+@[expose] public def VkCad3dAutoFibersPackAt (fPtr yPtr : BitVec 64) :
+    List VkCad3dFiber2DInModel → Mem 64 → Prop
+  | [] => emp
+  | fi :: rest =>
+      VkCad3dFiber2DAt fPtr yPtr fi.sxQ fi.dimX fi.yVals.length ⋆
+      VkCad3dI64ArrayAt yPtr fi.yVals ⋆
+      VkCad3dAutoFibersPackAt (fPtr + 32#64)
+        (yPtr + BitVec.ofNat 64 (8 * fi.yVals.length)) rest
+
+/-- Exact total `y_pool` elements consumed by `fs`. -/
+@[expose] public def vkCad3dFibersYTotal (fs : List VkCad3dFiber2DInModel) : Nat :=
+  fs.foldl (fun acc fi => acc + fi.yVals.length) 0
+
+/-- 23. `brep_vkcad3d_isqrt64`: exact floor integer square root for all `u64`. -/
+@[expose] public def vkCad3dIsqrt64Spec : Spec [i64] [i64] :=
+  fun (nBv, ()) m Q _ =>
+    Q (BitVec.ofNat 64 (vkCad3dIsqrt64 nBv.toNat), ()) m
+
+/-- 24. `brep_vkcad3d_floor_div`: exact floor division `floor(num / den)` for `|num| < 2^62`. -/
+@[expose] public def vkCad3dFloorDivSpec : Spec [i64, i64] [i64] :=
+  fun (numBv, denBv, ()) m Q _ =>
+    -(2 ^ 62 : Int) < numBv.toInt ∧ numBv.toInt < 2 ^ 62 ∧
+    Q (BitVec.ofInt 64 (vkCad3dFloorDiv numBv.toInt denBv.toNat), ()) m
+
+/-- 25. `brep_vkcad3d_sort_dedup_i64`: exact in-place sort & deduplication of `i64[0..n)`. -/
+@[expose] public def vkCad3dSortDedupI64Spec : Spec [i64, i64] [i64] :=
+  fun (arrPtr, nBv, ()) m Q _ =>
+    ∃ (xs : List Int) (R : Mem 64 → Prop),
+      nBv.toNat = xs.length ∧ xs.length < 2 ^ 60 ∧
+      (VkCad3dI64ArrayAt arrPtr xs ⋆ R) m ∧
+      let res := vkCad3dSortDedupI64 xs
+      ∀ m' : Mem 64,
+        (VkCad3dI64ArrayAt arrPtr res ⋆
+         VkCad3dWord64Slots (arrPtr + BitVec.ofNat 64 (8 * res.length))
+           (xs.length - res.length) ⋆ R) m' →
+        Q (BitVec.ofNat 64 res.length, ()) m'
+
+/-- 26. `brep_vkcad3d_collect_fiber_y`: exact autonomous `y`-event collector for one solid. -/
+@[expose] public def vkCad3dCollectFiberYSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
+  fun (solPtr, sxBv, yOutPtr, yCapBv, curNBv, ()) m Q _ =>
+    ∃ (sol : VkabSolidDescModel) (pref : List Int) (R : Mem 64 → Prop),
+      sol.surfs.length ≤ vkCad3dMaxSurfsProj ∧ sol.nodes.length ≤ vkabMaxNodes ∧
+      (∀ s ∈ sol.surfs, VkabSurfValid s) ∧
+      (∀ nd ∈ sol.nodes, nd.op = vkabCsgLeaf → nd.hasSlab = 1 →
+        vkCad3dInSlab nd.zLo ∧ vkCad3dInSlab nd.zHi) ∧
+      -(32768 : Int) ≤ sxBv.toInt ∧ sxBv.toInt ≤ 32768 ∧
+      curNBv.toNat = pref.length ∧ pref.length ≤ yCapBv.toNat ∧ yCapBv.toNat < 2 ^ 60 ∧
+      (VkCad3dI64ArrayAt yOutPtr pref ⋆
+       VkCad3dWord64Slots (yOutPtr + BitVec.ofNat 64 (8 * pref.length))
+         (yCapBv.toNat - pref.length) ⋆ R) m ∧
+      (∀ m1 P, (P ⋆ R) m1 → VkCad3dSolidDescRoAt solPtr sol m1) ∧
+      let supp := vkCad3dAutoSolidSupported sol = true
+      let ys := vkCad3dCollectFiberY sol sxBv.toInt
+      ∀ (rc : BitVec 64) (m' : Mem 64),
+        (¬ supp → rc = 18446744073709551614#64 → m' = m → Q (rc, ()) m') ∧
+        (supp → pref.length + ys.length ≤ yCapBv.toNat →
+          rc = BitVec.ofNat 64 (pref.length + ys.length) →
+          (VkCad3dI64ArrayAt yOutPtr (pref ++ ys) ⋆
+           VkCad3dWord64Slots (yOutPtr + BitVec.ofNat 64 (8 * (pref.length + ys.length)))
+             (yCapBv.toNat - (pref.length + ys.length)) ⋆ R) m' → Q (rc, ()) m') ∧
+        (supp → yCapBv.toNat < pref.length + ys.length →
+          rc = 18446744073709551615#64 →
+          (VkCad3dWord64Slots yOutPtr yCapBv.toNat ⋆ R) m' → Q (rc, ()) m')
+
+/-- 27. `brep_vkcad3d_build_autonomous_fibers`: total-correctness Stage-2 fiber builder. -/
+@[expose] public def vkCad3dBuildAutonomousFibersSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
+  fun (saPtr, sbPtr, evBufPtr, actxPtr, outNfPtr, ()) m Q _ =>
+    ((saPtr = 0#64 ∨ sbPtr = 0#64 ∨ evBufPtr = 0#64 ∨ actxPtr = 0#64 ∨ outNfPtr = 0#64) ∧
+      Q (BitVec.ofNat 64 vkCad3dErrDegenerate, ()) m) ∨
+    (saPtr ≠ 0#64 ∧ sbPtr ≠ 0#64 ∧ evBufPtr ≠ 0#64 ∧ actxPtr ≠ 0#64 ∧ outNfPtr ≠ 0#64 ∧
+      ∃ (solA solB : VkabSolidDescModel) (evs : List VkCad3dRatEventModel)
+        (evArrPtr ptmpPtr pctxPtr fBufPtr yPoolPtr zsBufPtr zPoolPtr xIntsPtr : BitVec 64)
+        (evCap fCap yCap yUsed0 zsCap zCap zUsed0 xCap nxOut0 : Nat) (R : Mem 64 → Prop),
+        fBufPtr ≠ 0#64 ∧ yPoolPtr ≠ 0#64 ∧ xIntsPtr ≠ 0#64 ∧ evArrPtr ≠ 0#64 ∧
+        0 < solA.surfs.length ∧ solA.surfs.length ≤ vkCad3dMaxSurfsProj ∧
+        0 < solB.surfs.length ∧ solB.surfs.length ≤ vkCad3dMaxSurfsProj ∧
+        0 < solA.nodes.length ∧ solA.nodes.length ≤ vkabMaxNodes ∧
+        0 < solB.nodes.length ∧ solB.nodes.length ≤ vkabMaxNodes ∧
+        (∀ s ∈ solA.surfs, VkabSurfValid s) ∧ (∀ s ∈ solB.surfs, VkabSurfValid s) ∧
+        (∀ nd ∈ solA.nodes, nd.op = vkabCsgLeaf → nd.hasSlab = 1 →
+          vkCad3dInSlab nd.zLo ∧ vkCad3dInSlab nd.zHi) ∧
+        (∀ nd ∈ solB.nodes, nd.op = vkabCsgLeaf → nd.hasSlab = 1 →
+          vkCad3dInSlab nd.zLo ∧ vkCad3dInSlab nd.zHi) ∧
+        0 < evs.length ∧ evs.length ≤ vkCad3dMaxEvents ∧
+        (∀ e ∈ evs, vkCad3dRatEventValid e) ∧
+        fCap ≤ vkCad3dMaxFibers ∧ xCap ≤ 2 * vkCad3dMaxEvents ∧ yCap < 2 ^ 60 ∧
+        (VkCad3dAutoCtxHdrAt actxPtr pctxPtr fBufPtr yPoolPtr zsBufPtr zPoolPtr xIntsPtr
+           fCap yCap yUsed0 zsCap zCap zUsed0 xCap nxOut0 ⋆
+         VkCad3dFiber2DSlots fBufPtr fCap ⋆
+         VkCad3dWord64Slots yPoolPtr yCap ⋆
+         VkCad3dWord64Slots xIntsPtr xCap ⋆
+         VkCad3dWord64Slots outNfPtr 1 ⋆ R) m ∧
+        (∀ m1 P, (P ⋆ R) m1 →
+          VkCad3dSolidDescRoAt saPtr solA m1 ∧ VkCad3dSolidDescRoAt sbPtr solB m1 ∧
+          loadVal m1 i64 evBufPtr = some evArrPtr ∧
+          loadVal m1 i64 (evBufPtr + 8#64) = some (BitVec.ofNat 64 evCap) ∧
+          loadVal m1 i64 (evBufPtr + 16#64) = some (BitVec.ofNat 64 evs.length) ∧
+          loadVal m1 i64 (evBufPtr + 24#64) = some ptmpPtr ∧
+          ∀ (k : Nat) (hk : k < evs.length),
+            VkCad3dRatEventRoAt (evArrPtr + BitVec.ofNat 64 (32 * k)) (evs[k]'hk) m1) ∧
+        let supp := vkCad3dAutoSolidSupported solA = true ∧ vkCad3dAutoSolidSupported solB = true
+        let rawX := vkCad3dExtractXInts evs
+        let xInts := vkCad3dSortDedupI64 rawX
+        let fibers := vkCad3dBuildAutonomousFibers solA solB evs
+        let yNeed := vkCad3dFibersYTotal fibers
+        let maxRawYOk := ∀ (f : Nat) (hf : f < fibers.length),
+          f % 2 = 0 →
+          let prefY := vkCad3dFibersYTotal (fibers.take f)
+          let sx := (fibers[f]'hf).sxQ
+          prefY + (vkCad3dCollectFiberY solA sx).length +
+            (vkCad3dCollectFiberY solB sx).length ≤ yCap ∧
+          (fibers[f]'hf).yVals.length ≤ vkCad3dMaxYPerFiber
+        ∀ (rc : BitVec 64) (m' : Mem 64),
+          (rc = 1#64 ∨ rc = 3#64 ∨ rc = 5#64) →
+          (rc = 1#64 ↔
+            supp ∧ 0 < rawX.length ∧ rawX.length ≤ xCap ∧
+            fibers.length ≤ vkCad3dMaxFibers ∧ fibers.length ≤ fCap ∧ maxRawYOk) →
+          (rc = 1#64 →
+            (VkCad3dAutoCtxHdrAt actxPtr pctxPtr fBufPtr yPoolPtr zsBufPtr zPoolPtr xIntsPtr
+               fCap yCap yNeed zsCap zCap zUsed0 xCap xInts.length ⋆
+             VkCad3dAutoFibersPackAt fBufPtr yPoolPtr fibers ⋆
+             VkCad3dFiber2DSlots (fBufPtr + BitVec.ofNat 64 (32 * fibers.length))
+               (fCap - fibers.length) ⋆
+             VkCad3dWord64Slots (yPoolPtr + BitVec.ofNat 64 (8 * yNeed)) (yCap - yNeed) ⋆
+             VkCad3dI64ArrayAt xIntsPtr xInts ⋆
+             VkCad3dWord64Slots (xIntsPtr + BitVec.ofNat 64 (8 * xInts.length))
+               (xCap - xInts.length) ⋆
+             cell64 outNfPtr (BitVec.ofNat 64 fibers.length) ⋆ R) m') →
+          (rc ≠ 1#64 →
+            ∃ yU' nx',
+              (VkCad3dAutoCtxHdrAt actxPtr pctxPtr fBufPtr yPoolPtr zsBufPtr zPoolPtr xIntsPtr
+                 fCap yCap yU' zsCap zCap zUsed0 xCap nx' ⋆
+               VkCad3dFiber2DSlots fBufPtr fCap ⋆
+               VkCad3dWord64Slots yPoolPtr yCap ⋆
+               VkCad3dWord64Slots xIntsPtr xCap ⋆
+               VkCad3dWord64Slots outNfPtr 1 ⋆ R) m') →
+          Q (rc, ()) m')
+
+/-- 28. `brep_vkcad3d_collect_cell_z`: exact autonomous `z`-root collector for one solid. -/
+@[expose] public def vkCad3dCollectCellZSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun (solPtr, sxBv, syBv, zOutPtr, zCapBv, curNBv, ()) m Q _ =>
+    ∃ (sol : VkabSolidDescModel) (pref : List VkCad3dZRootModel) (R : Mem 64 → Prop),
+      sol.surfs.length ≤ vkCad3dMaxSurfsProj ∧ sol.nodes.length ≤ vkabMaxNodes ∧
+      (∀ s ∈ sol.surfs, VkabSurfValid s ∧ s.surfId < 2 ^ 32) ∧
+      (∀ nd ∈ sol.nodes, nd.op = vkabCsgLeaf → nd.hasSlab = 1 →
+        vkCad3dInSlab nd.zLo ∧ vkCad3dInSlab nd.zHi) ∧
+      -(32768 : Int) ≤ sxBv.toInt ∧ sxBv.toInt ≤ 32768 ∧
+      -(32768 : Int) ≤ syBv.toInt ∧ syBv.toInt ≤ 32768 ∧
+      curNBv.toNat = pref.length ∧ pref.length ≤ zCapBv.toNat ∧ zCapBv.toNat < 2 ^ 59 ∧
+      (VkCad3dZRootArrayAt zOutPtr pref ⋆
+       VkCad3dZRootSlots (zOutPtr + BitVec.ofNat 64 (16 * pref.length))
+         (zCapBv.toNat - pref.length) ⋆ R) m ∧
+      (∀ m1 P, (P ⋆ R) m1 → VkCad3dSolidDescRoAt solPtr sol m1) ∧
+      let supp := vkCad3dAutoSolidSupported sol = true
+      let zs := vkCad3dCollectCellZ sol sxBv.toInt syBv.toInt
+      ∀ (rc : BitVec 64) (m' : Mem 64),
+        (¬ supp → rc = 18446744073709551614#64 → m' = m → Q (rc, ()) m') ∧
+        (supp → pref.length + zs.length ≤ zCapBv.toNat →
+          rc = BitVec.ofNat 64 (pref.length + zs.length) →
+          (VkCad3dZRootArrayAt zOutPtr (pref ++ zs) ⋆
+           VkCad3dZRootSlots (zOutPtr + BitVec.ofNat 64 (16 * (pref.length + zs.length)))
+             (zCapBv.toNat - (pref.length + zs.length)) ⋆ R) m' → Q (rc, ()) m') ∧
+        (supp → zCapBv.toNat < pref.length + zs.length →
+          rc = 18446744073709551615#64 →
+          (VkCad3dZRootSlots zOutPtr zCapBv.toNat ⋆ R) m' → Q (rc, ()) m')
+
+/-- 29. `brep_vkcad3d_solve_z_stack_autonomous`: total-correctness Stage-3 z-stack solver. -/
+@[expose] public def vkCad3dSolveZStackAutoSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun (saPtr, sbPtr, sampPtr, zOutPtr, zCapBv, outNrPtr, ()) m Q _ =>
+    ((saPtr = 0#64 ∨ sbPtr = 0#64 ∨ sampPtr = 0#64 ∨ outNrPtr = 0#64) ∧
+      Q (BitVec.ofNat 64 vkCad3dErrDegenerate, ()) m) ∨
+    (saPtr ≠ 0#64 ∧ sbPtr ≠ 0#64 ∧ sampPtr ≠ 0#64 ∧ outNrPtr ≠ 0#64 ∧
+      ∃ (solA solB : VkabSolidDescModel) (sm : VkCad3dBaseSample2DModel) (R : Mem 64 → Prop),
+        (0 < zCapBv.toNat → zOutPtr ≠ 0#64) ∧ zCapBv.toNat < 2 ^ 59 ∧
+        0 < solA.surfs.length ∧ solA.surfs.length ≤ vkCad3dMaxSurfsProj ∧
+        0 < solB.surfs.length ∧ solB.surfs.length ≤ vkCad3dMaxSurfsProj ∧
+        0 < solA.nodes.length ∧ solA.nodes.length ≤ vkabMaxNodes ∧
+        0 < solB.nodes.length ∧ solB.nodes.length ≤ vkabMaxNodes ∧
+        (∀ s ∈ solA.surfs, VkabSurfValid s ∧ s.surfId < 2 ^ 32) ∧
+        (∀ s ∈ solB.surfs, VkabSurfValid s ∧ s.surfId < 2 ^ 32) ∧
+        (∀ nd ∈ solA.nodes, nd.op = vkabCsgLeaf → nd.hasSlab = 1 →
+          vkCad3dInSlab nd.zLo ∧ vkCad3dInSlab nd.zHi) ∧
+        (∀ nd ∈ solB.nodes, nd.op = vkabCsgLeaf → nd.hasSlab = 1 →
+          vkCad3dInSlab nd.zLo ∧ vkCad3dInSlab nd.zHi) ∧
+        sm.q = 2 ∧ -(32768 : Int) ≤ sm.sxQ ∧ sm.sxQ ≤ 32768 ∧
+        -(32768 : Int) ≤ sm.syQ ∧ sm.syQ ≤ 32768 ∧
+        (VkCad3dZRootSlots zOutPtr zCapBv.toNat ⋆ VkCad3dWord64Slots outNrPtr 1 ⋆ R) m ∧
+        (∀ m1 P, (P ⋆ R) m1 →
+          VkCad3dSolidDescRoAt saPtr solA m1 ∧ VkCad3dSolidDescRoAt sbPtr solB m1 ∧
+          VkCad3dBaseSample2DRoAt sampPtr sm m1) ∧
+        let supp := vkCad3dAutoSolidSupported solA = true ∧ vkCad3dAutoSolidSupported solB = true
+        let rawZ := if sm.dim2 < 2 then []
+          else vkCad3dCollectCellZ solA sm.sxQ sm.syQ ++ vkCad3dCollectCellZ solB sm.sxQ sm.syQ
+        let res := vkCad3dSolveZStackAuto solA solB sm
+        ∀ (rc : BitVec 64) (m' : Mem 64),
+          (rc = 1#64 ∨ rc = 3#64 ∨ rc = 5#64) →
+          (rc = 1#64 ↔
+            (sm.dim2 < 2 ∨ supp) ∧
+            rawZ.length ≤ zCapBv.toNat ∧ res.roots.length ≤ vkCad3dMaxZRoots) →
+          (¬ (sm.dim2 < 2) → ¬ supp →
+            (vkCad3dAutoSolidSupported solA = true →
+              (vkCad3dCollectCellZ solA sm.sxQ sm.syQ).length ≤ zCapBv.toNat) →
+            rc = 3#64) →
+          (rc = 1#64 →
+            (VkCad3dZRootArrayAt zOutPtr res.roots ⋆
+             VkCad3dZRootSlots (zOutPtr + BitVec.ofNat 64 (16 * res.roots.length))
+               (zCapBv.toNat - res.roots.length) ⋆
+             cell64 outNrPtr (BitVec.ofNat 64 res.roots.length) ⋆ R) m') →
+          (rc ≠ 1#64 →
+            (VkCad3dZRootSlots zOutPtr zCapBv.toNat ⋆ VkCad3dWord64Slots outNrPtr 1 ⋆ R) m') →
+          Q (rc, ()) m')
+
+/-- 30. `brep_vkcad3d_build_autonomous`: top-level 1-arg self-contained autonomous 3D Collins CAD
+pipeline CPS contract composing Stages 1–4 with ZERO caller-supplied fibers or z-root tables. -/
+@[expose] public def vkCad3dBuildAutonomousSpec : Spec [i64] [i64] :=
+  fun (actxPtr, ()) m Q _ =>
+    (actxPtr = 0#64 ∧ Q (BitVec.ofNat 64 vkCad3dErrDegenerate, ()) m) ∨
+    (actxPtr ≠ 0#64 ∧
+      ∃ (pctxPtr fBufPtr yPoolPtr zsBufPtr zPoolPtr xIntsPtr : BitVec 64)
+        (fCap yCap yU0 zsCap zCap zU0 xCap nx0 : Nat) (R0 : Mem 64 → Prop),
+        (VkCad3dAutoCtxHdrAt actxPtr pctxPtr fBufPtr yPoolPtr zsBufPtr zPoolPtr xIntsPtr
+           fCap yCap yU0 zsCap zCap zU0 xCap nx0 ⋆ R0) m ∧
+        ((pctxPtr = 0#64 ∧ Q (BitVec.ofNat 64 vkCad3dErrDegenerate, ()) m) ∨
+         (pctxPtr ≠ 0#64 ∧
+          ∃ (fPtr0 lPtr asPtr riPtr roPtr smPtr evPtr exPtr : BitVec 64)
+            (nF0 bCap nbOut0 ncOut0 op nEx fl pad : Nat) (R1 : Mem 64 → Prop),
+            pctxPtr + 8#64 ≠ 0#64 ∧ pctxPtr + 64#64 ≠ 0#64 ∧
+            (VkCad3dPipelineCtxHdrAt pctxPtr fPtr0 lPtr asPtr riPtr roPtr smPtr evPtr exPtr
+               nF0 bCap nbOut0 ncOut0 op nEx fl pad ⋆ R1) m ∧
+            (((fl ≠ vkCad3dCtxActive ∨ 2 < op) ∧
+              Q (BitVec.ofNat 64 vkCad3dErrCertFail, ()) m) ∨
+             (fl = vkCad3dCtxActive ∧ op ≤ 2 ∧
+              (((lPtr = 0#64 ∨ asPtr = 0#64 ∨ riPtr = 0#64 ∨ roPtr = 0#64 ∨
+                 smPtr = 0#64 ∨ evPtr = 0#64 ∨ fBufPtr = 0#64 ∨ yPoolPtr = 0#64 ∨
+                 zsBufPtr = 0#64 ∨ zPoolPtr = 0#64 ∨ xIntsPtr = 0#64) ∧
+                Q (BitVec.ofNat 64 vkCad3dErrDegenerate, ()) m) ∨
+               (lPtr ≠ 0#64 ∧ asPtr ≠ 0#64 ∧ riPtr ≠ 0#64 ∧ roPtr ≠ 0#64 ∧
+                smPtr ≠ 0#64 ∧ evPtr ≠ 0#64 ∧ fBufPtr ≠ 0#64 ∧ yPoolPtr ≠ 0#64 ∧
+                zsBufPtr ≠ 0#64 ∧ zPoolPtr ≠ 0#64 ∧ xIntsPtr ≠ 0#64 ∧
+                ∃ (saPtr sbPtr basePtr : BitVec 64),
+                  loadVal m i64 lPtr = some saPtr ∧
+                  loadVal m i64 (lPtr + 8#64) = some sbPtr ∧
+                  loadVal m i64 (lPtr + 16#64) = some basePtr ∧
+                  (((basePtr = 0#64 ∨ saPtr = 0#64 ∨ sbPtr = 0#64) ∧
+                    Q (BitVec.ofNat 64 vkCad3dErrDegenerate, ()) m) ∨
+                   (basePtr ≠ 0#64 ∧ saPtr ≠ 0#64 ∧ sbPtr ≠ 0#64 ∧
+                    let postExit (nb zu cur : Nat) (mS : Mem 64) : Prop :=
+                      ∃ (c3Ptr baseP' : BitVec 64) (R5 : Mem 64 → Prop),
+                        zu < 2 ^ 64 ∧ cur < 2 ^ 64 ∧
+                        (VkCad3dWord64Slots (actxPtr + 80#64) 1 ⋆
+                         VkCad3dWord64Slots (pctxPtr + 72#64) 1 ⋆ R5) mS ∧
+                        ∀ m6,
+                          (cell64 (actxPtr + 80#64) (BitVec.ofNat 64 zu) ⋆
+                           cell64 (pctxPtr + 72#64) (BitVec.ofNat 64 cur) ⋆ R5) m6 →
+                          loadVal m6 i64 (lPtr + 16#64) = some baseP' ∧
+                          loadVal m6 i64 (lPtr + 48#64) = some c3Ptr ∧
+                          loadVal m6 i64 (pctxPtr + 24#64) = some asPtr ∧
+                          vkCad3dBuildAdjsAndSheetsSpec
+                            (baseP', BitVec.ofNat 64 nb, c3Ptr,
+                             BitVec.ofNat 64 cur, asPtr, ()) m6
+                            (fun (rc4, ()) m7 =>
+                              if rc4 = 1#64 then
+                                ∃ (adP shP : BitVec 64) (naV nsV : Nat)
+                                  (R6 : Mem 64 → Prop),
+                                  naV < 2 ^ 64 ∧ nsV < 2 ^ 64 ∧
+                                  (VkCad3dWord64Slots riPtr 4 ⋆
+                                   VkCad3dWord64Slots (riPtr + 96#64) 1 ⋆ R6) m7 ∧
+                                  (∀ mx P, (P ⋆ R6) mx →
+                                    loadVal mx i64 (pctxPtr + 24#64) = some asPtr ∧
+                                    loadVal mx i64 (pctxPtr + 32#64) = some riPtr ∧
+                                    loadVal mx i64 (pctxPtr + 80#64) =
+                                      some (BitVec.ofNat 64 op) ∧
+                                    loadVal mx i64 asPtr = some adP ∧
+                                    loadVal mx i64 (asPtr + 16#64) =
+                                      some (BitVec.ofNat 64 naV) ∧
+                                    loadVal mx i64 (asPtr + 24#64) = some shP ∧
+                                    loadVal mx i64 (asPtr + 40#64) =
+                                      some (BitVec.ofNat 64 nsV)) ∧
+                                  ∀ m8,
+                                    (cell64 riPtr adP ⋆
+                                     cell64 (riPtr + 8#64) (BitVec.ofNat 64 naV) ⋆
+                                     cell64 (riPtr + 16#64) shP ⋆
+                                     cell64 (riPtr + 24#64) (BitVec.ofNat 64 nsV) ⋆
+                                     cell64 (riPtr + 96#64) (BitVec.ofNat 64 op) ⋆
+                                     R6) m8 →
+                                    loadVal m8 i64 (lPtr + 16#64) = some baseP' ∧
+                                    loadVal m8 i64 (lPtr + 48#64) = some c3Ptr ∧
+                                    loadVal m8 i64 (pctxPtr + 32#64) = some riPtr ∧
+                                    loadVal m8 i64 (pctxPtr + 40#64) = some roPtr ∧
+                                    vkCad3dRegularizeAndExtractSpec
+                                      (baseP', BitVec.ofNat 64 nb, c3Ptr,
+                                       BitVec.ofNat 64 cur, riPtr, roPtr, ()) m8
+                                      (fun (rc5, ()) m9 =>
+                                        if rc5 = 1#64 then
+                                          loadVal m9 i64 (lPtr + 48#64) = some c3Ptr ∧
+                                          loadVal m9 i64 (pctxPtr + 32#64) = some riPtr ∧
+                                          loadVal m9 i64 (pctxPtr + 40#64) = some roPtr ∧
+                                          vkCad3dVerifyPinchAndStarsSpec
+                                            (c3Ptr, BitVec.ofNat 64 cur,
+                                             riPtr, roPtr, ()) m9 Q
+                                            (fun _ _ _ _ => False)
+                                        else Q (rc5, ()) m9)
+                                      (fun _ _ _ _ => False)
+                              else Q (rc4, ()) m7)
+                            (fun _ _ _ _ => False)
+                    let postStep (inv : Nat → Nat → Nat → Mem 64 → Prop)
+                        (b zu cur : Nat) (mS : Mem 64) : Prop :=
+                      zu ≤ zCap ∧
+                      loadVal mS i64 lPtr = some saPtr ∧
+                      loadVal mS i64 (lPtr + 8#64) = some sbPtr ∧
+                      loadVal mS i64 (pctxPtr + 48#64) = some smPtr ∧
+                      vkCad3dSolveZStackAutoSpec
+                        (saPtr, sbPtr, smPtr + BitVec.ofNat 64 (48 * b),
+                         zPoolPtr + BitVec.ofNat 64 (16 * zu),
+                         BitVec.ofNat 64 (zCap - zu),
+                         zsBufPtr + BitVec.ofNat 64 (16 * b) + 8#64, ()) mS
+                        (fun (rcz, ()) mS1 =>
+                          if rcz = 1#64 then
+                            ∃ (nr : Nat) (RS : Mem 64 → Prop),
+                              nr < 2 ^ 64 ∧ zu + nr ≤ zCap ∧
+                              (VkCad3dWord64Slots
+                                (zsBufPtr + BitVec.ofNat 64 (16 * b)) 1 ⋆ RS) mS1 ∧
+                              ∀ mS2,
+                                (cell64 (zsBufPtr + BitVec.ofNat 64 (16 * b))
+                                   (zPoolPtr + BitVec.ofNat 64 (16 * zu)) ⋆ RS) mS2 →
+                                loadVal mS2 i64
+                                  (zsBufPtr + BitVec.ofNat 64 (16 * b) + 8#64) =
+                                  some (BitVec.ofNat 64 nr) ∧
+                                vkCad3dLiftOneStackSpec
+                                  (lPtr, BitVec.ofNat 64 b, BitVec.ofNat 64 cur, ()) mS2
+                                  (fun (rcl, ()) mS3 =>
+                                    if rcl = 1#64 then
+                                      ∃ sl : Nat,
+                                        sl < 2 ^ 64 ∧ cur + sl < 2 ^ 64 ∧
+                                        loadVal mS3 i64 (lPtr + 96#64) =
+                                          some (BitVec.ofNat 64 sl) ∧
+                                        inv (b + 1) (zu + nr) (cur + sl) mS3
+                                    else Q (rcl, ()) mS3)
+                                  (fun _ _ _ _ => False)
+                          else Q (rcz, ()) mS1)
+                        (fun _ _ _ _ => False)
+                    let postBase (rc3 : BitVec 64) (m4 : Mem 64) : Prop :=
+                      if rc3 = 1#64 then
+                        ∃ nb : Nat,
+                          nb < 2 ^ 64 ∧
+                          loadVal m4 i64 (pctxPtr + 64#64) = some (BitVec.ofNat 64 nb) ∧
+                          loadVal m4 i64 (actxPtr + 56#64) =
+                            some (BitVec.ofNat 64 zsCap) ∧
+                          ((zsCap < nb ∧
+                            Q (BitVec.ofNat 64 vkCad3dErrCapacity, ()) m4) ∨
+                           (nb ≤ zsCap ∧
+                            ∃ R4 : Mem 64 → Prop,
+                              (VkCad3dWord64Slots (lPtr + 24#64) 3 ⋆ R4) m4 ∧
+                              (∀ mx P, (P ⋆ R4) mx →
+                                loadVal mx i64 (pctxPtr + 48#64) = some smPtr ∧
+                                loadVal mx i64 (actxPtr + 48#64) = some zsBufPtr) ∧
+                              ∀ m5,
+                                (cell64 (lPtr + 24#64) smPtr ⋆
+                                 cell64 (lPtr + 32#64) (BitVec.ofNat 64 nb) ⋆
+                                 cell64 (lPtr + 40#64) zsBufPtr ⋆ R4) m5 →
+                                loadVal m5 i64 (actxPtr + 48#64) = some zsBufPtr ∧
+                                loadVal m5 i64 (actxPtr + 64#64) = some zPoolPtr ∧
+                                loadVal m5 i64 (actxPtr + 72#64) =
+                                  some (BitVec.ofNat 64 zCap) ∧
+                                ∃ (inv : Nat → Nat → Nat → Mem 64 → Prop),
+                                  inv 0 0 0 m5 ∧
+                                  ∀ b zu cur mS, inv b zu cur mS →
+                                    (b < nb → postStep inv b zu cur mS) ∧
+                                    (b = nb → postExit nb zu cur mS)))
+                      else Q (rc3, ()) m4
+                    let postFib (rc2 : BitVec 64) (m2 : Mem 64) : Prop :=
+                      if rc2 = 1#64 then
+                        ∃ (nF : Nat) (R2 : Mem 64 → Prop),
+                          nF < 2 ^ 64 ∧
+                          (VkCad3dWord64Slots pctxPtr 1 ⋆ R2) m2 ∧
+                          (∀ mx P, (P ⋆ R2) mx →
+                            loadVal mx i64 (actxPtr + 8#64) = some fBufPtr) ∧
+                          ∀ m3, (cell64 pctxPtr fBufPtr ⋆ R2) m3 →
+                            loadVal m3 i64 (actxPtr + 8#64) = some fBufPtr ∧
+                            loadVal m3 i64 (pctxPtr + 8#64) = some (BitVec.ofNat 64 nF) ∧
+                            loadVal m3 i64 (lPtr + 16#64) = some basePtr ∧
+                            loadVal m3 i64 (pctxPtr + 48#64) = some smPtr ∧
+                            loadVal m3 i64 (pctxPtr + 56#64) =
+                              some (BitVec.ofNat 64 bCap) ∧
+                            vkCad3dBuildBase2DSpec
+                              (fBufPtr, BitVec.ofNat 64 nF, basePtr, smPtr,
+                               BitVec.ofNat 64 bCap, pctxPtr + 64#64, ()) m3
+                              (fun (rc3, ()) m4 => postBase rc3 m4)
+                              (fun _ _ _ _ => False)
+                      else Q (rc2, ()) m2
+                    vkCad3dCollectXEventsSpec
+                      (saPtr, sbPtr, exPtr, BitVec.ofNat 64 nEx, evPtr, ()) m
+                      (fun (rc0, ()) m0 =>
+                        if rc0 = 1#64 then
+                          loadVal m0 i64 (pctxPtr + 88#64) = some evPtr ∧
+                          vkCad3dSortDedupEventsSpec (evPtr, ()) m0
+                            (fun (rc1, ()) m1 =>
+                              if rc1 = 1#64 then
+                                loadVal m1 i64 lPtr = some saPtr ∧
+                                loadVal m1 i64 (lPtr + 8#64) = some sbPtr ∧
+                                loadVal m1 i64 (pctxPtr + 88#64) = some evPtr ∧
+                                vkCad3dBuildAutonomousFibersSpec
+                                  (saPtr, sbPtr, evPtr, actxPtr, pctxPtr + 8#64, ()) m1
+                                  (fun (rc2, ()) m2 => postFib rc2 m2)
+                                  (fun _ _ _ _ => False)
+                              else Q (rc1, ()) m1)
+                            (fun _ _ _ _ => False)
+                        else Q (rc0, ()) m0)
+                      (fun _ _ _ _ => False))))))))))
+
+/-! ## 9. Canonical 37-Entry Spec Table (Matching `brepVKernelCad3DMod.fns` Order) -/
+
+/-- Exact canonical `SpecEntry` table for all `37` pure-GPR functions in `brepVKernelCad3DMod`
+(`22` public exports + `15` internal decomposition helpers). -/
 @[expose] public def vkCad3dSpecs : List SpecEntry :=
   [ ⟨"brep_vkcad3d_umul64_hi", [i64, i64], [i64], vkCad3dUmul64HiSpec, false⟩
   , ⟨"brep_vkcad3d_mul128_hi", [i64, i64], [i64], vkCad3dMul128HiSpec, false⟩
@@ -1744,6 +2216,18 @@ outside (`sigma_a = 1, sigma_b = 1, in_a = 0, in_b = 0`). -/
   , ⟨"brep_vkcad3d_promote_poly_to_pbt", [i64, i64], [i64], vkCad3dPromotePolyToPbtSpec, false⟩
   , ⟨"brep_vkcad3d_seg2d_pair_ok", [i64, i64, i64, i64], [i64], vkCad3dSeg2dPairOkSpec, false⟩
   , ⟨"brep_vkcad3d_check_2d_loop_simple", [i64, i64, i64, i64, i64], [i64],
-      vkCad3dCheck2dLoopSimpleSpec, false⟩ ]
+      vkCad3dCheck2dLoopSimpleSpec, false⟩
+  , ⟨"brep_vkcad3d_isqrt64", [i64], [i64], vkCad3dIsqrt64Spec, false⟩
+  , ⟨"brep_vkcad3d_floor_div", [i64, i64], [i64], vkCad3dFloorDivSpec, false⟩
+  , ⟨"brep_vkcad3d_sort_dedup_i64", [i64, i64], [i64], vkCad3dSortDedupI64Spec, false⟩
+  , ⟨"brep_vkcad3d_collect_fiber_y", [i64, i64, i64, i64, i64], [i64],
+      vkCad3dCollectFiberYSpec, false⟩
+  , ⟨"brep_vkcad3d_build_autonomous_fibers", [i64, i64, i64, i64, i64], [i64],
+      vkCad3dBuildAutonomousFibersSpec, false⟩
+  , ⟨"brep_vkcad3d_collect_cell_z", [i64, i64, i64, i64, i64, i64], [i64],
+      vkCad3dCollectCellZSpec, false⟩
+  , ⟨"brep_vkcad3d_solve_z_stack_autonomous", [i64, i64, i64, i64, i64, i64], [i64],
+      vkCad3dSolveZStackAutoSpec, false⟩
+  , ⟨"brep_vkcad3d_build_autonomous", [i64], [i64], vkCad3dBuildAutonomousSpec, false⟩ ]
 
 end LeanQbe.T.Examples.BRep.Spec

@@ -25,7 +25,7 @@ namespace LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCad3D
 open LeanQbe.T.Arm64.AsmV2.ImageCheck
 
 arm64_img_lit brepVkCad3dImg := brepVkCad3dMeta
-  with [enc0, enc1, enc2, enc3, enc4, enc5]
+  with [enc0, enc1, enc2, enc3, enc4, enc5, enc6, enc7]
   exports
     ["brep_vkcad3d_cmp_mul128", "brep_vkcad3d_check_surf", "brep_vkcad3d_eval_surf_sign_q",
       "brep_vkcad3d_classify_csg_q", "brep_vkcad3d_project_z_pair", "brep_vkcad3d_collect_x_events",
@@ -33,6 +33,8 @@ arm64_img_lit brepVkCad3dImg := brepVkCad3dMeta
       "brep_vkcad3d_build_adjs_and_sheets", "brep_vkcad3d_regularize_and_extract",
       "brep_vkcad3d_verify_pinch_and_stars", "brep_vkcad3d_build_and_regularize",
       "brep_vkcad3d_check_convex_containment", "brep_vkcad3d_promote_poly_to_pbt",
-      "brep_vkcad3d_check_2d_loop_simple"]
+      "brep_vkcad3d_check_2d_loop_simple", "brep_vkcad3d_isqrt64", "brep_vkcad3d_floor_div",
+      "brep_vkcad3d_sort_dedup_i64", "brep_vkcad3d_build_autonomous_fibers",
+      "brep_vkcad3d_solve_z_stack_autonomous", "brep_vkcad3d_build_autonomous"]
 
 end LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCad3D
