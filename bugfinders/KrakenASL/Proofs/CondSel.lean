@@ -142,8 +142,14 @@ theorem wrPost_mem (σ : St) (rd : Nat) (v : BitVec 64) : (wrPost σ rd v).mem =
 theorem wrPost_fixed (σ : St) (rd : Nat) (v : BitVec 64) : (wrPost σ rd v).fixed = σ.fixed := by
   unfold wrPost; split <;> rfl
 
+theorem wrPost_frame (σ : St) (rd : Nat) (v : BitVec 64) : (wrPost σ rd v).frame = σ.frame := by
+  unfold wrPost; split <;> rfl
+
 theorem csPost_fixed (σ : St) (rd : Nat) (v : BitVec 64) : (csPost σ rd v).fixed = σ.fixed :=
   wrPost_fixed _ rd v
+
+theorem csPost_frame (σ : St) (rd : Nat) (v : BitVec 64) : (csPost σ rd v).frame = σ.frame :=
+  wrPost_frame _ rd v
 
 theorem cs_arm (s : MachineData) (pc : Int64) (σ : St) (hrel : Rel ⟨s, pc⟩ σ) {w : RegWidth}
     (d n m : RegOrZr w) (cc : CondCode) (op o2 : BitVec 1) (cls : Cls) (f : BitVec w.bits → BitVec w.bits)
@@ -225,7 +231,7 @@ theorem cs_matches_of [Kraken.Labels] {w : RegWidth} (d n m : RegOrZr w) (cc : C
   refine ⟨fun s σ post hs hkr => ?_, fun s σ post hs ha => ?_⟩
   · rw [hk] at hkr
     rw [cs_arm s _ σ hs.rel d n m cc op o2 cls f hc]
-    exact ⟨hs.inv.of_fixed (csPost_fixed ..), csPost_fixed .., _,
+    exact ⟨hs.inv.of_fixed (csPost_fixed ..), csPost_fixed .., csPost_frame .., _,
       rel_post s _ _ σ hs.rel d _ (lr_eq p hs.len).symm, hkr⟩
   · rw [cs_arm s _ σ hs.rel d n m cc op o2 cls f hc] at ha
     rw [hk]

@@ -203,8 +203,8 @@ theorem log_matches_of [Kraken.Labels] {w : RegWidth} (o : Operation w) (dst : R
   · intro s σ post hs hkr
     rw [kraken_log o dst src c cls opc f hk] at hkr
     rw [log_arm σ s p.lower hs.inv hs.rel src _ n immr imms _ hm cls opc f hc]
-    obtain ⟨hi, hf⟩ := AddImm.inv_post σ _ _ hs.inv
-    exact ⟨hi, hf, _, AddImm.rel_post s p.lower p.upper σ hs.rel dst _ (hpc p hs.len), hkr⟩
+    obtain ⟨hi, hf, hfr⟩ := AddImm.inv_post σ _ _ hs.inv
+    exact ⟨hi, hf, hfr, _, AddImm.rel_post s p.lower p.upper σ hs.rel dst _ (hpc p hs.len), hkr⟩
   · intro s σ post hs harm
     rw [log_arm σ s p.lower hs.inv hs.rel src _ n immr imms _ hm cls opc f hc] at harm
     rw [kraken_log o dst src c cls opc f hk]
@@ -385,7 +385,8 @@ theorem ands_matches_of [Kraken.Labels] {w : RegWidth} (dst src : RegOrZr w) (c 
     rw [kraken_ands] at hkr
     rw [ands_arm σ s p.lower hs.rel src _ n immr imms _ hm]
     exact ⟨hs.inv.of_fixed (by unfold andsArm andsPost; split <;> rfl),
-      by unfold andsArm andsPost; split <;> rfl, _, rel_ands s p.lower p.upper σ hs.rel dst _ (hpc p hs.len), hkr⟩
+      by unfold andsArm andsPost; split <;> rfl, by unfold andsArm andsPost; split <;> rfl, _,
+      rel_ands s p.lower p.upper σ hs.rel dst _ (hpc p hs.len), hkr⟩
   · intro s σ post hs harm
     rw [ands_arm σ s p.lower hs.rel src _ n immr imms _ hm] at harm
     rw [kraken_ands]

@@ -67,8 +67,8 @@ file that carries it.
   permissions.
 - GAP-14, other agents writing memory: `SoundFor` and `CompleteFor`, about one step of a single
   agent.
-- GAP-16, no frame condition: `SoundFor`, which constrains only what `Rel`, `Inv` and `St.fixed`
-  read.
+- GAP-16, the frame: `St.frame` in `SoundFor`; it leaves out four bookkeeping fields, and state
+  that is not in `St`.
 
 ### `imprecise`
 
@@ -194,8 +194,8 @@ file that carries it.
   Kraken does not model BTI either.
   Programs whose correctness depends on BTI faults are not covered.
   With the branches proved: the indirect branches write `BTypeNext` (and every branch
-  `Branchtypetaken`), which `Rel` does not relate and `St.fixed` does not include, so the theorems
-  neither depend on nor constrain them.
+  `Branchtypetaken`), which `Rel` does not relate and neither `St.fixed` nor `St.frame` includes,
+  so the theorems neither depend on nor constrain them (GAP-16).
   A Kraken program running on a BTI-enabled, guarded page whose indirect branch targets lack a
   landing pad faults on hardware where the theorems say it runs.
 - **GAP-8 Guarded Control Stack.** `Inv.noGcs` (`NoGcs`): the shadow stack is not enabled at EL0
@@ -329,15 +329,28 @@ file that carries it.
   fails on one).
   Proposed Kraken change: record the features each AArch64 instruction needs, as kraken#249 does
   for x64 (Kraken issue: to be filed).
-- **GAP-16 No frame condition.** Not assumed away, and not modelled.
-  `SoundFor` concludes only that the spec's state after the step meets `Inv`, has the same
-  `St.fixed`, and is related by `Rel` to a Kraken state satisfying `post`.
-  The theorems say nothing about the rest of the spec's state, for example the SIMD and
-  floating-point registers (`_Z`).
-  If an instruction in scope changed such state, in the spec or on a processor, no theorem would
-  notice, and Kraken, whose state does not include it, would not say so.
-  A program whose correctness depends on that state being preserved (for example the AAPCS64
-  callee-saved `d8` to `d15` around Kraken code) is not covered.
+- **GAP-16 The frame.** Soundness says the step changes only Kraken's state and the spec's
+  bookkeeping: `SoundFor` concludes that the spec's state after the step meets `Inv`, has the same
+  `St.fixed` and the same `St.frame`, and is related by `Rel` to a Kraken state satisfying `post`.
+  `St.frame` (`Statement.lean`) is the spec state with the parts an instruction in scope may change
+  erased, so it covers every other field of `St`: the SIMD and floating-point registers (`_Z`), the
+  stack pointers of EL1 to EL3, every `PSTATE` field but `N`, `Z`, `C` and `V`, the control
+  registers, and the implementation's choices. A field a new translation adds to `St` is covered
+  unless it is erased there.
+  Erased, besides what `Rel` relates (`_R`, `SP_EL0`, the PC, the flags and the memory), are four
+  fields of the spec's bookkeeping, which Kraken does not model and no clause of `Inv` reads:
+  `krakenBranched` (the step glue's record that the instruction branched, `Step.lean`),
+  `Branchtypetaken` (the type of the last branch, which only exception and debug code read),
+  `BTypeNext` (the `BTYPE` the next instruction runs with, set by `BR` and `BLR`; GAP-7) and
+  `SPESamplePreviousBranchAddressValid` (cleared by a branch with FEAT_SPE; GAP-3). In-scope
+  instructions write these, so they cannot be in the frame; nothing is claimed about them.
+  The frame is about `St`, the state of the translated slice of Arm's spec. State the
+  architecture has but the slice leaves out is not a field of `St` and is not covered: `FPCR`,
+  `FPSR`, `TPIDR_EL0` and `TPIDRRO_EL0`, the exclusive monitor, `FPMR`, and the SVE and SME
+  registers other than `_Z`. That no instruction in scope reads or writes them rests on the
+  translator's slice (`translate/README.md`): a function that touched them would have kept them.
+  So a program whose correctness depends on, for example, the AAPCS64 callee-saved `d8` to `d15`
+  around Kraken code is covered for those registers (they are in `_Z`), but not for `FPCR`.
 
 **Implementation choices the spec constrains only by an assertion.** Two clauses of `Inv` require
 the processor to obey the spec where the model would let it not.

@@ -147,9 +147,10 @@ table "The environment, clause by clause" in [`Statement.lean`](Statement.lean) 
   misaligned SP fault (`GAPS.md`, "Stack alignment"); nothing for any other instruction.
   `completePre_needed` proves it is needed wherever it is assumed.
 
-Not a condition, but a limit: soundness says nothing about the spec state outside what `Rel`,
-`Inv` and `St.fixed` read, such as the SIMD and floating-point registers (no frame condition,
-GAP-16).
+Not a condition, but a limit of the frame: soundness says the step leaves every part of the spec
+state that `Rel` does not relate unchanged (`St.frame`), but for four fields of the spec's own
+bookkeeping of the step (GAP-16). State the translated spec does not have, such as `FPCR`, `FPSR`,
+`TPIDR_EL0` or the exclusive monitor, is outside it.
 
 ### How Kraken fared
 

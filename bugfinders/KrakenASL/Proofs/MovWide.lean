@@ -221,9 +221,9 @@ theorem rel_post {w} (s : MachineData) (pc pc' : Int64) (σ : St) (hrel : Rel �
   · simp only [movPost]; unfold wr; split <;> exact hrel.mem
 
 theorem inv_post (σ : St) (n : Nat) (v : BitVec 64) (h : Inv σ) :
-    Inv (movPost σ n v) ∧ (movPost σ n v).fixed = σ.fixed := by
+    Inv (movPost σ n v) ∧ (movPost σ n v).fixed = σ.fixed ∧ (movPost σ n v).frame = σ.frame := by
   unfold movPost wr
-  split <;> exact ⟨h.of_fixed rfl, rfl⟩
+  split <;> exact ⟨h.of_fixed rfl, rfl, rfl⟩
 
 theorem mov_matches_of [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (c : ConstExpr) (sh : MovShift w)
     (opc : BitVec 2) (cls : Cls) (hc : MovCls cls opc) (op : Operation w)
@@ -235,8 +235,8 @@ theorem mov_matches_of [Kraken.Labels] {w : RegWidth} (dst : RegOrZr w) (c : Con
   · intro s σ post hs hk
     rw [kraken_mov dst c sh opc op hop] at hk
     rw [arm_mov σ s p.lower hs.rel sh _ dst opc cls hc]
-    obtain ⟨hi, hf⟩ := inv_post σ _ _ hs.inv
-    exact ⟨hi, hf, _, rel_post s p.lower p.upper σ hs.rel dst _ (by rw [hs.len]; simp), hk⟩
+    obtain ⟨hi, hf, hfr⟩ := inv_post σ _ _ hs.inv
+    exact ⟨hi, hf, hfr, _, rel_post s p.lower p.upper σ hs.rel dst _ (by rw [hs.len]; simp), hk⟩
   · intro s σ post hs harm
     rw [arm_mov σ s p.lower hs.rel sh _ dst opc cls hc] at harm
     rw [kraken_mov dst c sh opc op hop]

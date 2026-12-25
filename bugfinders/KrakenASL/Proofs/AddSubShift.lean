@@ -383,7 +383,8 @@ theorem add_matches' [Kraken.Labels] {w : RegWidth} (d n : RegOrZr w) (e : Shift
   refine ⟨fun s σ post hs hk => ?_, fun s σ post hs ha => ?_⟩
   · rw [kraken_add_run] at hk
     rw [harm s σ hs]
-    exact ⟨hs.inv.of_fixed (CondSel.csPost_fixed ..), CondSel.csPost_fixed .., _,
+    exact ⟨hs.inv.of_fixed (CondSel.csPost_fixed ..), CondSel.csPost_fixed ..,
+      CondSel.csPost_frame .., _,
       CondSel.rel_post s _ _ σ hs.rel d _ (Branch.lr_eq p hs.len).symm, hk⟩
   · rw [harm s σ hs.toSetting] at ha
     rw [kraken_add_run]
@@ -402,7 +403,8 @@ theorem sub_matches' [Kraken.Labels] {w : RegWidth} (d n : RegOrZr w) (e : Shift
   refine ⟨fun s σ post hs hk => ?_, fun s σ post hs ha => ?_⟩
   · rw [kraken_sub_run] at hk
     rw [harm s σ hs]
-    exact ⟨hs.inv.of_fixed (CondSel.csPost_fixed ..), CondSel.csPost_fixed .., _,
+    exact ⟨hs.inv.of_fixed (CondSel.csPost_fixed ..), CondSel.csPost_fixed ..,
+      CondSel.csPost_frame .., _,
       CondSel.rel_post s _ _ σ hs.rel d _ (Branch.lr_eq p hs.len).symm, hk⟩
   · rw [harm s σ hs.toSetting] at ha
     rw [kraken_sub_run]
@@ -422,7 +424,8 @@ theorem adds_matches' [Kraken.Labels] {w : RegWidth} (d n : RegOrZr w) (e : Shif
   refine ⟨fun s σ post hs hk => ?_, fun s σ post hs ha => ?_⟩
   · rw [kraken_adds_run] at hk
     rw [harm s σ hs]
-    exact ⟨hs.inv.of_fixed (AddSubImm.flagsFinal_fixed ..), AddSubImm.flagsFinal_fixed .., _,
+    exact ⟨hs.inv.of_fixed (AddSubImm.flagsFinal_fixed ..), AddSubImm.flagsFinal_fixed ..,
+      AddSubImm.flagsFinal_frame .., _,
       AddSubImm.rel_flags s p.lower p.upper σ hs.rel d _ _ (by rw [hs.len]; simp), hk⟩
   · rw [harm s σ hs.toSetting] at ha
     rw [kraken_adds_run]
@@ -442,7 +445,8 @@ theorem subs_matches' [Kraken.Labels] {w : RegWidth} (d n : RegOrZr w) (e : Shif
   refine ⟨fun s σ post hs hk => ?_, fun s σ post hs ha => ?_⟩
   · rw [kraken_subs_run] at hk
     rw [harm s σ hs]
-    exact ⟨hs.inv.of_fixed (AddSubImm.flagsFinal_fixed ..), AddSubImm.flagsFinal_fixed .., _,
+    exact ⟨hs.inv.of_fixed (AddSubImm.flagsFinal_fixed ..), AddSubImm.flagsFinal_fixed ..,
+      AddSubImm.flagsFinal_frame .., _,
       AddSubImm.rel_flags s p.lower p.upper σ hs.rel d _ _ (by rw [hs.len]; simp), hk⟩
   · rw [harm s σ hs.toSetting] at ha
     rw [kraken_subs_run]

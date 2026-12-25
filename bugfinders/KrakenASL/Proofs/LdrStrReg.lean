@@ -469,8 +469,8 @@ theorem ldr_matches [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base : Reg
     obtain ⟨_, σ'⟩ := q
     simp only at hq
     subst hq
-    obtain ⟨hi, hf⟩ := MovWide.inv_post σ _ _ hs.inv
-    exact ⟨hi, hf, _, MovWide.rel_post s p.lower p.upper σ hs.rel dst _ (by rw [hs.len]; simp), hpost⟩
+    obtain ⟨hi, hf, hfr⟩ := MovWide.inv_post σ _ _ hs.inv
+    exact ⟨hi, hf, hfr, _, MovWide.rel_post s p.lower p.upper σ hs.rel dst _ (by rw [hs.len]; simp), hpost⟩
   · rw [kraken_ldr]
     obtain ⟨hi0, hrel0, hsp0, hR0, hadd⟩ := setup s σ hs.toSetting
     have heq := ldr_eq _ hi0 s _ hrel0 w er sh hsh base dst
@@ -536,7 +536,7 @@ theorem str_matches [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : Reg
     obtain ⟨_, σ'⟩ := q
     simp only at hq
     subst hq
-    exact ⟨hs.inv.of_fixed rfl, rfl, _, rel_str s p.lower p.upper σ hs.rel src _ (by rw [hs.len]; simp)
+    exact ⟨hs.inv.of_fixed rfl, rfl, strPost_frame .., _, rel_str s p.lower p.upper σ hs.rel src _ (by rw [hs.len]; simp)
       (mapped_of_loadBytes hbs), hpost⟩
   · rw [kraken_str]
     obtain ⟨hi0, hrel0, hsp0, hR0, hadd⟩ := setup s σ hs.toSetting

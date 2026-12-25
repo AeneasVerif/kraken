@@ -92,18 +92,18 @@ theorem noop_matches [Kraken.Labels] (i : Instr) (p : Std.Rco Int64) (e : Enc)
       (hcls s _ (hs.inv.of_fixed rfl) (Branch.rel_kb s _ σ hs.rel))
   refine ⟨fun s σ post hs hk => ?_, fun s σ post hs harm => ?_⟩
   · rw [hkr] at hk
-    obtain ⟨hi, hf, hr⟩ := Branch.fall_ok s p σ hs.inv hs.rel hs.len
+    obtain ⟨hi, hf, hfr, hr⟩ := Branch.fall_ok s p σ hs.inv hs.rel hs.len
     refine Outcome.All_mono _ (fun q hq => ?_) (fun _ h => h) (hrun s σ hs)
     obtain ⟨_, σ'⟩ := q
     simp only at hq
     subst hq
-    exact ⟨hi, hf, _, hr, hk⟩
+    exact ⟨hi, hf, hfr, _, hr, hk⟩
   · rw [hkr]
     obtain ⟨q, hq, hq'⟩ := Outcome.exists_of_All_All _ (hrun s σ hs.toSetting) harm
     obtain ⟨_, σ'⟩ := q
     simp only at hq'
     subst hq'
-    exact hq _ (Branch.fall_ok s p σ hs.inv hs.rel hs.len).2.2
+    exact hq _ (Branch.fall_ok s p σ hs.inv hs.rel hs.len).2.2.2
 
 theorem dmb_match (crm : BitVec 4) :
     (Cls.encodings .instr_dmb).any (·.matches (barrierWord crm 0b101)) = true := by
@@ -178,12 +178,12 @@ theorem fall_matches [Kraken.Labels] (i : Instr) (p : Std.Rco Int64) (e : Enc)
     SoundForAnyPC i e p ∧ CompleteForAnyPC i e p := by
   refine ⟨fun s σ post hs hk => ?_, fun s σ post hs ha => ?_⟩
   · rw [hkr] at hk
-    obtain ⟨hi, hf, hr⟩ := Branch.fall_ok s p σ hs.inv hs.rel hs.len
+    obtain ⟨hi, hf, hfr, hr⟩ := Branch.fall_ok s p σ hs.inv hs.rel hs.len
     rw [harm]
-    exact ⟨hi, hf, _, hr, hk⟩
+    exact ⟨hi, hf, hfr, _, hr, hk⟩
   · rw [hkr]
     rw [harm] at ha
-    exact ha _ (Branch.fall_ok s p σ hs.inv hs.rel hs.len).2.2
+    exact ha _ (Branch.fall_ok s p σ hs.inv hs.rel hs.len).2.2.2
 
 theorem nop_matches [Kraken.Labels] (w : RegWidth) (p : Std.Rco Int64) (e : Enc)
     (he : e ∈ encode ⟨w, .NOP⟩ (·.interp! p)) :

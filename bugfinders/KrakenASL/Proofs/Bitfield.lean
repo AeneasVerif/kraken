@@ -21,7 +21,7 @@ open Kraken.AArch64
 namespace KrakenASL.Proofs.Bitfield
 
 open KrakenASL KrakenASL.Spec KrakenASL.Asl KrakenASL.Proofs KrakenASL.Proofs.Branch KrakenASL.Proofs.Bitmask
-open KrakenASL.Proofs.CondSel (wrPost csPost csPost_fixed rel_post matches_of Xw_zr_run slice0 wrPost_kb)
+open KrakenASL.Proofs.CondSel (wrPost csPost csPost_fixed csPost_frame rel_post matches_of Xw_zr_run slice0 wrPost_kb)
 
 /-! ## The masks, and Kraken's bitfield moves in terms of them -/
 
@@ -652,7 +652,7 @@ theorem wr_matches_of [Kraken.Labels] {w : RegWidth} (o : Operation w) (d : RegO
   refine ⟨fun s σ post hs hkr => ?_, fun s σ post hs ha => ?_⟩
   · rw [hk] at hkr
     rw [harm s σ hs.rel]
-    exact ⟨hs.inv.of_fixed (csPost_fixed ..), csPost_fixed .., _,
+    exact ⟨hs.inv.of_fixed (csPost_fixed ..), csPost_fixed .., csPost_frame .., _,
       rel_post s _ _ σ hs.rel d _ (lr_eq p hs.len).symm, hkr⟩
   · rw [harm s σ hs.rel] at ha
     rw [hk]

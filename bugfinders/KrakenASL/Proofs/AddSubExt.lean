@@ -440,8 +440,8 @@ theorem add_matches [Kraken.Labels] (w : RegWidth) (dst src1 : RegOrSp w) (er : 
   refine ⟨fun s σ post hs hk' => ?_, fun s σ post hs ha => ?_⟩
   · rw [hk] at hk'
     rw [harm s σ hs]
-    obtain ⟨hi, hf⟩ := AddImm.inv_post σ _ _ hs.inv
-    exact ⟨hi, hf, _, AddImm.rel_post s p.lower p.upper σ hs.rel dst _ (by rw [hs.len]; simp), hk'⟩
+    obtain ⟨hi, hf, hfr⟩ := AddImm.inv_post σ _ _ hs.inv
+    exact ⟨hi, hf, hfr, _, AddImm.rel_post s p.lower p.upper σ hs.rel dst _ (by rw [hs.len]; simp), hk'⟩
   · rw [harm s σ hs.toSetting] at ha
     rw [hk]
     exact ha _ (AddImm.rel_post s p.lower p.upper σ hs.rel dst _ (by rw [hs.len]; simp))
@@ -462,8 +462,8 @@ theorem sub_matches [Kraken.Labels] (w : RegWidth) (dst src1 : RegOrSp w) (er : 
   refine ⟨fun s σ post hs hk' => ?_, fun s σ post hs ha => ?_⟩
   · rw [hk] at hk'
     rw [harm s σ hs]
-    obtain ⟨hi, hf⟩ := AddImm.inv_post σ _ _ hs.inv
-    exact ⟨hi, hf, _, AddImm.rel_post s p.lower p.upper σ hs.rel dst _ (by rw [hs.len]; simp), hk'⟩
+    obtain ⟨hi, hf, hfr⟩ := AddImm.inv_post σ _ _ hs.inv
+    exact ⟨hi, hf, hfr, _, AddImm.rel_post s p.lower p.upper σ hs.rel dst _ (by rw [hs.len]; simp), hk'⟩
   · rw [harm s σ hs.toSetting] at ha
     rw [hk]
     exact ha _ (AddImm.rel_post s p.lower p.upper σ hs.rel dst _ (by rw [hs.len]; simp))
@@ -489,7 +489,7 @@ theorem adds_matches [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (src1 : Re
   refine ⟨fun s σ post hs hk' => ?_, fun s σ post hs ha => ?_⟩
   · rw [hk] at hk'
     rw [harm s σ hs]
-    exact ⟨hs.inv.of_fixed (flagsFinal_fixed ..), flagsFinal_fixed .., _,
+    exact ⟨hs.inv.of_fixed (flagsFinal_fixed ..), flagsFinal_fixed .., flagsFinal_frame .., _,
       rel_flags s p.lower p.upper σ hs.rel dst _ _ (by rw [hs.len]; simp), hk'⟩
   · rw [harm s σ hs.toSetting] at ha
     rw [hk]
@@ -516,7 +516,7 @@ theorem subs_matches [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (src1 : Re
   refine ⟨fun s σ post hs hk' => ?_, fun s σ post hs ha => ?_⟩
   · rw [hk] at hk'
     rw [harm s σ hs]
-    exact ⟨hs.inv.of_fixed (flagsFinal_fixed ..), flagsFinal_fixed .., _,
+    exact ⟨hs.inv.of_fixed (flagsFinal_fixed ..), flagsFinal_fixed .., flagsFinal_frame .., _,
       rel_flags s p.lower p.upper σ hs.rel dst _ _ (by rw [hs.len]; simp), hk'⟩
   · rw [harm s σ hs.toSetting] at ha
     rw [hk]

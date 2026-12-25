@@ -170,7 +170,9 @@ theorem _root_.Kraken.Effects.All.imp {post post' : MachineState → Prop} (x : 
 /-- `SoundFor` without the condition that Kraken's next PC is `Low`. -/
 def SoundForAnyPC [Labels] (i : Instr) (e : Enc) (p : Std.Rco Int64) : Prop :=
   ∀ s σ (post : MachineState → Prop), Setting s p σ → (Kraken.run i s p).All post →
-    (Arm.run e σ).All (fun (_, σ') => Inv σ' ∧ σ'.fixed = σ.fixed ∧ ∃ st', Rel st' σ' ∧ post st')
+    (Arm.run e σ).All
+      (fun (_, σ') => Inv σ' ∧ σ'.fixed = σ.fixed ∧ σ'.frame = σ.frame ∧
+          ∃ st', Rel st' σ' ∧ post st')
       (fun _ => False)
 
 /-- `CompleteFor` without the condition that Kraken's next PC is `Low`. -/
@@ -187,7 +189,7 @@ def MatchesASLAnyPC (i : Instr) : Prop :=
 
 theorem SoundForAnyPC.sound [Labels] {i : Instr} {e : Enc} {p : Std.Rco Int64}
     (h : SoundForAnyPC i e p) : SoundFor i e p := fun s σ _ hs _ hk =>
-  Outcome.All_mono _ (fun _ ⟨hi, hf, st', hr, _, hp⟩ => ⟨hi, hf, st', hr, hp⟩) (fun _ h => h)
+  Outcome.All_mono _ (fun _ ⟨hi, hf, hfr, st', hr, _, hp⟩ => ⟨hi, hf, hfr, st', hr, hp⟩) (fun _ h => h)
     (h s σ _ hs hk)
 
 theorem CompleteForAnyPC.complete [Labels] {i : Instr} {e : Enc} {p : Std.Rco Int64}

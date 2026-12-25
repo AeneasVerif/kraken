@@ -282,7 +282,8 @@ theorem kraken_sound [Labels] (i : Instr) (hx : i.excluded = false)
     (s : MachineData) (σ : St) (hinv : Inv σ) (hrel : Rel ⟨s, p.lower⟩ σ) (hfeat : FeaturesOK e σ)
     (post : MachineState → Prop) (hk : (Kraken.run i s p).All (fun st => Low st.pc.toBitVec ∧ post st)) :
     (Arm.run e σ).All
-      (fun (_, σ') => Inv σ' ∧ σ'.fixed = σ.fixed ∧ ∃ st', Rel st' σ' ∧ post st')
+      (fun (_, σ') => Inv σ' ∧ σ'.fixed = σ.fixed ∧ σ'.frame = σ.frame ∧
+          ∃ st', Rel st' σ' ∧ post st')
       (fun _ => False) :=
   (kraken_matches_asl i hx).1 _ p e he s σ post ⟨hinv, hrel, hlen⟩ hfeat hk
 
@@ -1160,7 +1161,9 @@ theorem features_needed_unsound [Labels] (i : Instr) (hx : i.excluded = false) (
     (hl : Low p.upper.toBitVec) (f : Feature) (hf : f ∈ e.cls.requires) :
     ¬ ∀ s σ (post : MachineState → Prop), Setting s p σ →
       (Kraken.run i s p).All (fun st => Low st.pc.toBitVec ∧ post st) →
-      (Arm.run e σ).All (fun (_, σ') => Inv σ' ∧ σ'.fixed = σ.fixed ∧ ∃ st', Rel st' σ' ∧ post st')
+      (Arm.run e σ).All
+        (fun (_, σ') => Inv σ' ∧ σ'.fixed = σ.fixed ∧ σ'.frame = σ.frame ∧
+            ∃ st', Rel st' σ' ∧ post st')
         (fun _ => False) := by
   intro hS
   obtain ⟨s, σ, hset, -, -, hk, ha⟩ := features_needed i hx _ p e he hp hl f hf

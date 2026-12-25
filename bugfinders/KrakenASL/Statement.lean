@@ -277,6 +277,30 @@ def _root_.KrakenASL.Spec.St.fixed (σ : St) :=
       (σ._PMSCR_EL1, σ._PMSCR_EL2), (σ._BRBCR_EL1, σ._BRBCR_EL2, σ._BRBFCR_EL1)),
     (σ._SCTLR2_EL1, σ._SCTLR2_EL2, σ._EDSCR, σ.oracle_ImpDefInt, σ.oracle_ConstrainUnpredictable))
 
+/-- **What soundness keeps besides Kraken's state: everything else.** The spec state with the parts
+an instruction in scope may change erased: the parts `Rel` relates to Kraken's state (the general
+registers `_R`, `SP_EL0`, the PC, the flags `PSTATE.{N,Z,C,V}` and the memory) and the spec's
+bookkeeping of the step, which Kraken does not model and no clause reads: `krakenBranched` (the
+step glue's record that the instruction branched, `Step.lean`), `Branchtypetaken` (the type of the
+last branch, read only by the exception and debug code the model leaves out), `BTypeNext` (the
+`BTYPE` the next instruction will run with, set by `BR` and `BLR`; GAP-7) and
+`SPESamplePreviousBranchAddressValid` (cleared by a branch when FEAT_SPE is implemented; GAP-3).
+Soundness says the step leaves this unchanged (`σ'.frame = σ.frame` in `SoundFor`), so in-scope
+instructions change nothing else: in particular not the SIMD and floating-point registers (`_Z`),
+the other stack pointers, the other `PSTATE` fields, or any control register. It is written as an
+update of `σ`, so a field a new translation adds to `St` is in the frame unless it is erased here.
+`St.fixed`'s fields are in it too, which `St.fixed` already constrains. State the spec has but the
+translated slice does not (`FPCR`, `FPSR`, `TPIDR_EL0`, the exclusive monitor) is not a field of
+`St`, so nothing is said of it (`GAPS.md`, GAP-16). -/
+def _root_.KrakenASL.Spec.St.frame (σ : St) : St :=
+  { σ with
+    «_R» := St.init.«_R», «_SP_EL0» := St.init.«_SP_EL0», «_PC» := St.init.«_PC», mem := ∅,
+    PSTATE := { σ.PSTATE with
+      N := St.init.PSTATE.N, Z := St.init.PSTATE.Z, C := St.init.PSTATE.C, V := St.init.PSTATE.V },
+    krakenBranched := false, Branchtypetaken := St.init.Branchtypetaken,
+    BTypeNext := St.init.BTypeNext,
+    SPESamplePreviousBranchAddressValid := St.init.SPESamplePreviousBranchAddressValid }
+
 /-! ### (A) The kind of program -/
 
 /-- EL0's addresses are AArch64 addresses: the spec's `AddrTop`, the top bit of an address, is 55
@@ -554,7 +578,7 @@ structure Setting (s : MachineData) (p : Std.Rco Int64) (σ : St) : Prop where
 executions that continue in user space holds of the spec, on a processor that can run `e`
 (`FeaturesOK`). If every outcome of `i` continues at a user-space address (`Low`) and satisfies
 `post`, then every outcome the spec allows is fault-free and not a model failure, keeps `Inv`,
-leaves `St.fixed` alone, and is related to a state satisfying `post`.
+leaves `St.fixed` and `St.frame` alone, and is related to a state satisfying `post`.
 
 The user-space condition is GAP-2. With top-byte-ignore on (as Linux sets it), the spec continues a
 branch to a tagged target at the untagged address, while Kraken's PC keeps the tag, so without the
@@ -563,7 +587,9 @@ falls through continues at `p.upper`, which the same condition covers. -/
 def SoundFor [Labels] (i : Instr) (e : Enc) (p : Std.Rco Int64) : Prop :=
   ∀ s σ (post : MachineState → Prop), Setting s p σ → FeaturesOK e σ →
     (Kraken.run i s p).All (fun st => Low st.pc.toBitVec ∧ post st) →
-    (Arm.run e σ).All (fun (_, σ') => Inv σ' ∧ σ'.fixed = σ.fixed ∧ ∃ st', Rel st' σ' ∧ post st')
+    (Arm.run e σ).All
+      (fun (_, σ') => Inv σ' ∧ σ'.fixed = σ.fixed ∧ σ'.frame = σ.frame ∧
+          ∃ st', Rel st' σ' ∧ post st')
       (fun _ => False)
 
 /-- Whatever Kraken proves about `i` holds of every behaviour Arm's spec allows, for any labels,

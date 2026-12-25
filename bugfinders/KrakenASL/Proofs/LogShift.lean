@@ -287,7 +287,8 @@ theorem ls_matches_of [Kraken.Labels] {w : RegWidth} (d n : RegOrZr w) (src2 : S
   refine ⟨fun s σ post hs hkr => ?_, fun s σ post hs harm => ?_⟩
   · rw [hk, hv] at hkr
     rw [ls_arm s _ σ hs.rel d n src2.reg src2.shift _ ha cls opc nb f hc]
-    exact ⟨hs.inv.of_fixed (CondSel.csPost_fixed ..), CondSel.csPost_fixed .., _,
+    exact ⟨hs.inv.of_fixed (CondSel.csPost_fixed ..), CondSel.csPost_fixed ..,
+      CondSel.csPost_frame .., _,
       CondSel.rel_post s _ _ σ hs.rel d _ (lr_eq p hs.len).symm, hkr⟩
   · rw [ls_arm s _ σ hs.rel d n src2.reg src2.shift _ ha cls opc nb f hc] at harm
     rw [hk, hv]
@@ -401,8 +402,8 @@ theorem lsf_matches_of [Kraken.Labels] {w : RegWidth} (d n : RegOrZr w) (src2 : 
   · rw [hk, hv] at hkr
     rw [lsf_arm s _ σ hs.rel d n src2.reg src2.shift _ ha cls opc nb f hc]
     exact ⟨hs.inv.of_fixed (by unfold Logic.andsArm Logic.andsPost; split <;> rfl),
-      by unfold Logic.andsArm Logic.andsPost; split <;> rfl, _,
-      Logic.rel_ands s _ _ σ hs.rel d _ (lr_eq p hs.len).symm, hkr⟩
+      by unfold Logic.andsArm Logic.andsPost; split <;> rfl,
+      by unfold Logic.andsArm Logic.andsPost; split <;> rfl, _, Logic.rel_ands s _ _ σ hs.rel d _ (lr_eq p hs.len).symm, hkr⟩
   · rw [lsf_arm s _ σ hs.rel d n src2.reg src2.shift _ ha cls opc nb f hc] at harm
     rw [hk, hv]
     exact harm _ (Logic.rel_ands s _ _ σ hs.rel d _ (lr_eq p hs.len).symm)

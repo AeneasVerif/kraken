@@ -223,7 +223,8 @@ theorem carry_matches_of [Kraken.Labels] {w : RegWidth} (d n m : RegOrZr w) (op 
   refine ⟨fun s σ post hs hkr => ?_, fun s σ post hs ha => ?_⟩
   · rw [hk] at hkr
     rw [harm s σ hs]
-    exact ⟨hs.inv.of_fixed (CondSel.csPost_fixed ..), CondSel.csPost_fixed .., _,
+    exact ⟨hs.inv.of_fixed (CondSel.csPost_fixed ..), CondSel.csPost_fixed ..,
+      CondSel.csPost_frame .., _,
       CondSel.rel_post s _ _ σ hs.rel d _ (lr_eq p hs.len).symm, hkr⟩
   · rw [harm s σ hs.toSetting] at ha
     rw [hk]
@@ -255,7 +256,8 @@ theorem carrys_matches_of [Kraken.Labels] {w : RegWidth} (d n m : RegOrZr w) (op
   refine ⟨fun s σ post hs hkr => ?_, fun s σ post hs ha => ?_⟩
   · rw [hk] at hkr
     rw [harm s σ hs]
-    exact ⟨hs.inv.of_fixed (AddSubImm.flagsFinal_fixed ..), AddSubImm.flagsFinal_fixed .., _,
+    exact ⟨hs.inv.of_fixed (AddSubImm.flagsFinal_fixed ..), AddSubImm.flagsFinal_fixed ..,
+      AddSubImm.flagsFinal_frame .., _,
       AddSubImm.rel_flags s p.lower p.upper σ hs.rel d _ _ (lr_eq p hs.len).symm, hkr⟩
   · rw [harm s σ hs.toSetting] at ha
     rw [hk]

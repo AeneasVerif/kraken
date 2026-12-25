@@ -228,8 +228,8 @@ theorem lit_matches [Kraken.Labels] {w : RegWidth} (i : Instr) (dst : RegOrZr w)
     obtain ⟨_, σ'⟩ := q
     simp only at hq
     subst hq
-    obtain ⟨hi, hf⟩ := MovWide.inv_post σ _ _ hs.inv
-    exact ⟨hi, hf, _, MovWide.rel_post s p.lower p.upper σ hs.rel dst _ (by rw [hs.len]; simp), hpost⟩
+    obtain ⟨hi, hf, hfr⟩ := MovWide.inv_post σ _ _ hs.inv
+    exact ⟨hi, hf, hfr, _, MovWide.rel_post s p.lower p.upper σ hs.rel dst _ (by rw [hs.len]; simp), hpost⟩
   · rw [hK]
     obtain ⟨hi0, hrel0, hpc0, hadd⟩ := setup s σ hs.toSetting
     obtain ⟨bs, hbs⟩ : ∃ bs, Mem.loadBytes s.dmem (Kraken.label! l).toBitVec kb = some bs := by

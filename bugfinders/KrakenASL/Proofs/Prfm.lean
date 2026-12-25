@@ -146,18 +146,18 @@ theorem prfm_matches [Kraken.Labels] (op : PrefetchOp) (a : AddrExpr) (p : Std.R
       (hcls s _ (hs.inv.of_fixed rfl) (Branch.rel_kb s _ σ hs.rel))
   refine ⟨fun s σ post hs hk => ?_, fun s σ post hs harm => ?_⟩
   · rw [kraken_prfm] at hk
-    obtain ⟨hi, hf, hr⟩ := Branch.fall_ok s p σ hs.inv hs.rel hs.len
+    obtain ⟨hi, hf, hfr, hr⟩ := Branch.fall_ok s p σ hs.inv hs.rel hs.len
     refine Outcome.All_mono _ (fun q hq => ?_) (fun _ h => h) (hrun s σ hs)
     obtain ⟨_, σ'⟩ := q
     simp only at hq
     subst hq
-    exact ⟨hi, hf, _, hr, hk⟩
+    exact ⟨hi, hf, hfr, _, hr, hk⟩
   · rw [kraken_prfm]
     obtain ⟨q, hq, hq'⟩ := Outcome.exists_of_All_All _ (hrun s σ hs.toSetting) harm
     obtain ⟨_, σ'⟩ := q
     simp only at hq'
     subst hq'
-    exact hq _ (Branch.fall_ok s p σ hs.inv hs.rel hs.len).2.2
+    exact hq _ (Branch.fall_ok s p σ hs.inv hs.rel hs.len).2.2.2
 
 theorem prfm_imm_match (imm12 : BitVec 12) (rn rt : BitVec 5) :
     (Cls.encodings .instr_prfm_imm).any (·.matches (ldStUoffWord MemWidth.W64.sizeField 2 imm12 rn rt)) =

@@ -984,13 +984,13 @@ theorem rel_ld2 {w} (s : MachineData) (pc pc' : Int64) (σ : St) (hrel : Rel ⟨
   MovWide.rel_post _ pc pc' _ (rel_wr s pc σ hrel d1 v1) d2 v2 hpc
 
 theorem wr_inv (σ : St) (h : Inv σ) (t : Nat) (v : BitVec 64) :
-    Inv (MovWide.wr σ t v) ∧ (MovWide.wr σ t v).fixed = σ.fixed := by
-  unfold MovWide.wr; split <;> exact ⟨h.of_fixed rfl, rfl⟩
+    Inv (MovWide.wr σ t v) ∧ (MovWide.wr σ t v).fixed = σ.fixed ∧ (MovWide.wr σ t v).frame = σ.frame := by
+  unfold MovWide.wr; split <;> exact ⟨h.of_fixed rfl, rfl, rfl⟩
 
 theorem wbOpt_inv (ix : Option Index) (σ : St) (h : Inv σ) (n : Nat) (v : BitVec 64) :
-    Inv (wbOpt ix σ n v) ∧ (wbOpt ix σ n v).fixed = σ.fixed := by
+    Inv (wbOpt ix σ n v) ∧ (wbOpt ix σ n v).fixed = σ.fixed ∧ (wbOpt ix σ n v).frame = σ.frame := by
   cases ix with
-  | none => exact ⟨h, rfl⟩
+  | none => exact ⟨h, rfl, rfl⟩
   | some _ => exact wb_inv σ h n v
 
 theorem kb_wr (σ : St) (t : Nat) (v : BitVec 64) : (MovWide.wr σ t v).krakenBranched = σ.krakenBranched := by
@@ -1136,6 +1136,8 @@ theorem ld_core [Kraken.Labels] (i : Instr) {w : RegWidth} (k : Nat) (val : List
         ((val b1).setWidth 64)) (zrField d2).toNat ((val b2).setWidth 64)) ∧
       (MovWide.movPost (MovWide.wr (wbOpt ix σ (regField base).toNat (knew s base c p)) (zrField d1).toNat
         ((val b1).setWidth 64)) (zrField d2).toNat ((val b2).setWidth 64)).fixed = σ.fixed ∧
+      (MovWide.movPost (MovWide.wr (wbOpt ix σ (regField base).toNat (knew s base c p)) (zrField d1).toNat
+        ((val b1).setWidth 64)) (zrField d2).toNat ((val b2).setWidth 64)).frame = σ.frame ∧
       Rel ⟨{ s with regs := ((kregs ix s base c p).setRegOrZr d1 (val b1)).setRegOrZr d2 (val b2) }, p.upper⟩
         (MovWide.movPost (MovWide.wr (wbOpt ix σ (regField base).toNat (knew s base c p)) (zrField d1).toNat
           ((val b1).setWidth 64)) (zrField d2).toNat ((val b2).setWidth 64)) := by
@@ -1143,7 +1145,7 @@ theorem ld_core [Kraken.Labels] (i : Instr) {w : RegWidth} (k : Nat) (val : List
     have h1 := wbOpt_inv ix σ hs.inv (regField base).toNat (knew s base c p)
     have h2 := wr_inv _ h1.1 (zrField d1).toNat ((val b1).setWidth 64)
     have h3 := MovWide.inv_post _ (zrField d2).toNat ((val b2).setWidth 64) h2.1
-    exact ⟨h3.1, h3.2.trans (h2.2.trans h1.2), rel_ld2 _ p.lower p.upper _
+    exact ⟨h3.1, h3.2.1.trans (h2.2.1.trans h1.2.1), h3.2.2.trans (h2.2.2.trans h1.2.2), rel_ld2 _ p.lower p.upper _
       (rel_kregs s p.lower σ hs.rel base c p ix) d1 d2 _ _ (by rw [hs.len]; simp)⟩
   have hcls : ∀ s σ b1 b2, Setting s p σ → StackFine s base →
       Mem.loadBytes s.dmem (kaddrP s base c p ix) k = some b1 →
@@ -1177,8 +1179,8 @@ theorem ld_core [Kraken.Labels] (i : Instr) {w : RegWidth} (k : Nat) (val : List
     obtain ⟨_, σ'⟩ := q
     simp only at hq
     subst hq
-    obtain ⟨h1, h2, h3⟩ := hpost s σ b1 b2 hs
-    exact ⟨h1, h2, _, h3, hpk⟩
+    obtain ⟨h1, h2, h2', h3⟩ := hpost s σ b1 b2 hs
+    exact ⟨h1, h2, h2', _, h3, hpk⟩
   · rw [hkr]
     obtain ⟨hi0, hrel0, hsp0, hR0, hA, hnb⟩ := setup s σ hs.toSetting
     have hst : StackFine s base := by
@@ -1210,7 +1212,7 @@ theorem ld_core [Kraken.Labels] (i : Instr) {w : RegWidth} (k : Nat) (val : List
     obtain ⟨_, σ'⟩ := q
     simp only at hq'
     subst hq'
-    exact hq _ (hpost s σ b1 b2 hs.toSetting).2.2
+    exact hq _ (hpost s σ b1 b2 hs.toSetting).2.2.2
 
 theorem st_core [Kraken.Labels] (i : Instr) {w : RegWidth} (k : Nat) (hk : k = 4 ∨ k = 8)
     (s1 s2 : RegOrZr w) (base : RegOrSp .W64) (c : ConstExpr) (ix : Option Index) (p : Std.Rco Int64)
@@ -1245,6 +1247,9 @@ theorem st_core [Kraken.Labels] (i : Instr) {w : RegWidth} (k : Nat) (hk : k = 4
       (wbOpt ix (strPost σ (kaddrP s base c p ix) (Nat.toBytes (2 * k)
         (stpVal σ k (zrField s1).toNat (zrField s2).toNat))) (regField base).toNat (knew s base c p)).fixed =
         σ.fixed ∧
+      (wbOpt ix (strPost σ (kaddrP s base c p ix) (Nat.toBytes (2 * k)
+        (stpVal σ k (zrField s1).toNat (zrField s2).toNat))) (regField base).toNat (knew s base c p)).frame =
+        σ.frame ∧
       Rel ⟨{ s with regs := kregs ix s base c p, dmem := kmem s }, p.upper⟩
         (wbOpt ix (strPost σ (kaddrP s base c p ix) (Nat.toBytes (2 * k)
           (stpVal σ k (zrField s1).toNat (zrField s2).toNat))) (regField base).toNat (knew s base c p)) := by
@@ -1252,7 +1257,7 @@ theorem st_core [Kraken.Labels] (i : Instr) {w : RegWidth} (k : Nat) (hk : k = 4
     have h0 : Inv (strPost σ (kaddrP s base c p ix) (Nat.toBytes (2 * k)
         (stpVal σ k (zrField s1).toNat (zrField s2).toNat))) := hs.inv.of_fixed rfl
     have h1 := wbOpt_inv ix _ h0 (regField base).toNat (knew s base c p)
-    exact ⟨h1.1, h1.2, rel_kregs { s with dmem := kmem s } p.upper _ (hrelm s σ hs hmk) base c p ix⟩
+    exact ⟨h1.1, h1.2.1, h1.2.2.trans (strPost_frame ..), rel_kregs { s with dmem := kmem s } p.upper _ (hrelm s σ hs hmk) base c p ix⟩
   have hcls : ∀ s σ, Setting s p σ → StackFine s base →
       Asl.Mem.mapped s.dmem (kaddrP s base c p ix) (2 * k) = true →
       (Arm.run ⟨cls, word⟩ σ).All
@@ -1285,8 +1290,8 @@ theorem st_core [Kraken.Labels] (i : Instr) {w : RegWidth} (k : Nat) (hk : k = 4
     obtain ⟨_, σ'⟩ := q
     simp only at hq
     subst hq
-    obtain ⟨h1, h2, h3⟩ := hpost s σ hs hmap
-    exact ⟨h1, h2, _, h3, hpk⟩
+    obtain ⟨h1, h2, h2', h3⟩ := hpost s σ hs hmap
+    exact ⟨h1, h2, h2', _, h3, hpk⟩
   · rw [hkr]
     obtain ⟨hi0, hrel0, hsp0, hR0, hA, hnb⟩ := setup s σ hs.toSetting
     have hst : StackFine s base := by
@@ -1317,7 +1322,7 @@ theorem st_core [Kraken.Labels] (i : Instr) {w : RegWidth} (k : Nat) (hk : k = 4
     obtain ⟨_, σ'⟩ := q
     simp only at hq'
     subst hq'
-    exact hq _ (hpost s σ hs.toSetting hmap).2.2
+    exact hq _ (hpost s σ hs.toSetting hmap).2.2.2
 
 /-! ## Unchecked stack alignment (for `completePre_needed`) -/
 

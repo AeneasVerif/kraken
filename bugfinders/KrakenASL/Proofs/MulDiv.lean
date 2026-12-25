@@ -158,7 +158,7 @@ theorem dp_matches_of [Kraken.Labels] {w : RegWidth} (d : RegOrZr w) (o : Operat
   refine ⟨fun s σ post hs hkr => ?_, fun s σ post hs ha => ?_⟩
   · rw [hk] at hkr
     rw [dp_arm s _ σ hs.rel d _ cls word hm (hc s _)]
-    exact ⟨hs.inv.of_fixed (csPost_fixed ..), csPost_fixed .., _,
+    exact ⟨hs.inv.of_fixed (csPost_fixed ..), csPost_fixed .., csPost_frame .., _,
       rel_post s _ _ σ hs.rel d _ (lr_eq p hs.len).symm, hkr⟩
   · rw [dp_arm s _ σ hs.rel d _ cls word hm (hc s _)] at ha
     rw [hk]

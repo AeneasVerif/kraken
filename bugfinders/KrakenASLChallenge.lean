@@ -49,7 +49,8 @@ public theorem kraken_sound [Labels] (i : Instr) (hx : i.excluded = false)
     (s : MachineData) (σ : St) (hinv : Inv σ) (hrel : Rel ⟨s, p.lower⟩ σ) (hfeat : FeaturesOK e σ)
     (post : MachineState → Prop) (hk : (Kraken.run i s p).All (fun st => Low st.pc.toBitVec ∧ post st)) :
     (Arm.run e σ).All
-      (fun (_, σ') => Inv σ' ∧ σ'.fixed = σ.fixed ∧ ∃ st', Rel st' σ' ∧ post st')
+      (fun (_, σ') => Inv σ' ∧ σ'.fixed = σ.fixed ∧ σ'.frame = σ.frame ∧
+          ∃ st', Rel st' σ' ∧ post st')
       (fun _ => False) := by
   sorry
 

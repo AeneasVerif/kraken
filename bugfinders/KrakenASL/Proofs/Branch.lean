@@ -93,8 +93,8 @@ theorem b_sound [Kraken.Labels] (t : ConstExpr) (p : Std.Rco Int64) (e : Enc)
   obtain ⟨-, hpcw⟩ := pc_v s _ σ hs.rel
   have ht := branch_target t p s σ hs 26 (by decide) (by decide) hf
   rw [b_arm σ hs.inv hpcw _ (by rw [ht]; exact hk.1), ht]
-  obtain ⟨hi, hfx, hr⟩ := taken_ok s _ σ hs.inv hs.rel .BranchType_DIR (t.evalBranchTarget p)
-  exact ⟨hi, hfx, _, hr, hk.2⟩
+  obtain ⟨hi, hfx, hfr, hr⟩ := taken_ok s _ σ hs.inv hs.rel .BranchType_DIR (t.evalBranchTarget p)
+  exact ⟨hi, hfx, hfr, _, hr, hk.2⟩
 
 theorem b_complete [Kraken.Labels] (t : ConstExpr) (p : Std.Rco Int64) (e : Enc)
     (he : e ∈ encode ⟨.W64, .B t⟩ (·.interp! p)) : CompleteFor ⟨.W64, .B t⟩ e p := by
@@ -105,7 +105,7 @@ theorem b_complete [Kraken.Labels] (t : ConstExpr) (p : Std.Rco Int64) (e : Enc)
   obtain ⟨-, hpcw⟩ := pc_v s _ σ hs.rel
   have ht := branch_target t p s σ hs.toSetting 26 (by decide) (by decide) hf
   rw [b_arm σ hs.inv hpcw _ (by rw [ht]; exact hl), ht] at harm
-  exact harm _ (taken_ok s _ σ hs.inv hs.rel .BranchType_DIR _).2.2
+  exact harm _ (taken_ok s _ σ hs.inv hs.rel .BranchType_DIR _).2.2.2
 
 
 theorem matches_bl (imm26 : BitVec 26) :
@@ -189,8 +189,8 @@ theorem bl_arm (σ : St) (h : Inv σ) (hpc : σ._PC.w = 64) (imm26 : BitVec 26)
 theorem link_ok (s : MachineData) (pc : Int64) (σ : St) (h : Inv σ) (hrel : Rel ⟨s, pc⟩ σ) (bt : BranchType)
     (lr t : Int64) :
     Inv (linkPost σ bt lr.toBitVec t.toBitVec) ∧ (linkPost σ bt lr.toBitVec t.toBitVec).fixed = σ.fixed ∧
-      Rel ⟨{ s with regs := s.regs.setXReg .X30 lr.toBitVec }, t⟩ (linkPost σ bt lr.toBitVec t.toBitVec) := by
-  refine ⟨h.of_fixed rfl, rfl, ⟨?_, hrel.sp, hrel.n, hrel.z, hrel.c, hrel.v, rfl, hrel.mem, hrel.memLow⟩⟩
+      (linkPost σ bt lr.toBitVec t.toBitVec).frame = σ.frame ∧ Rel ⟨{ s with regs := s.regs.setXReg .X30 lr.toBitVec }, t⟩ (linkPost σ bt lr.toBitVec t.toBitVec) := by
+  refine ⟨h.of_fixed rfl, rfl, rfl, ⟨?_, hrel.sp, hrel.n, hrel.z, hrel.c, hrel.v, rfl, hrel.mem, hrel.memLow⟩⟩
   intro r
   simp only [linkPost, takenPost, getXReg_setXReg]
   by_cases hr : r = .X30
@@ -226,8 +226,8 @@ theorem bl_sound [Kraken.Labels] (t : ConstExpr) (p : Std.Rco Int64) (e : Enc)
   obtain ⟨hpcv, hpcw⟩ := pc_v s _ σ hs.rel
   have ht := branch_target t p s σ hs 26 (by decide) (by decide) hf
   rw [bl_arm σ hs.inv hpcw _ (by rw [ht]; exact hk.1), ht, hpcv, lr_eq p hs.len]
-  obtain ⟨hi, hfx, hr⟩ := link_ok s _ σ hs.inv hs.rel .BranchType_DIRCALL p.upper (t.evalBranchTarget p)
-  exact ⟨hi, hfx, _, hr, hk.2⟩
+  obtain ⟨hi, hfx, hfr, hr⟩ := link_ok s _ σ hs.inv hs.rel .BranchType_DIRCALL p.upper (t.evalBranchTarget p)
+  exact ⟨hi, hfx, hfr, _, hr, hk.2⟩
 
 theorem bl_complete [Kraken.Labels] (t : ConstExpr) (p : Std.Rco Int64) (e : Enc)
     (he : e ∈ encode ⟨.W64, .BL t⟩ (·.interp! p)) : CompleteFor ⟨.W64, .BL t⟩ e p := by
@@ -238,7 +238,7 @@ theorem bl_complete [Kraken.Labels] (t : ConstExpr) (p : Std.Rco Int64) (e : Enc
   obtain ⟨hpcv, hpcw⟩ := pc_v s _ σ hs.rel
   have ht := branch_target t p s σ hs.toSetting 26 (by decide) (by decide) hf
   rw [bl_arm σ hs.inv hpcw _ (by rw [ht]; exact hl), ht, hpcv, lr_eq p hs.len] at harm
-  exact harm _ (link_ok s _ σ hs.inv hs.rel .BranchType_DIRCALL _ _).2.2
+  exact harm _ (link_ok s _ σ hs.inv hs.rel .BranchType_DIRCALL _ _).2.2.2
 
 theorem matches_br (opc : BitVec 2) (rn : BitVec 5) (cls : Cls) (hc : cls = .instr_br ∧ opc = 0 ∨
     cls = .instr_blr ∧ opc = 1 ∨ cls = .instr_ret ∧ opc = 2) :
@@ -463,13 +463,15 @@ theorem taken_ok' (s : MachineData) (pc : Int64) (σ : St) (h : Inv σ) (hrel : 
     (v : Bits) (t : Int64) :
     Inv (takenPost { σ with BTypeNext := v } bt t.toBitVec) ∧
       (takenPost { σ with BTypeNext := v } bt t.toBitVec).fixed = σ.fixed ∧
+      (takenPost { σ with BTypeNext := v } bt t.toBitVec).frame = σ.frame ∧
       Rel ⟨s, t⟩ (takenPost { σ with BTypeNext := v } bt t.toBitVec) :=
-  ⟨h.of_fixed rfl, rfl, ⟨hrel.gpr, hrel.sp, hrel.n, hrel.z, hrel.c, hrel.v, rfl, hrel.mem, hrel.memLow⟩⟩
+  ⟨h.of_fixed rfl, rfl, rfl, ⟨hrel.gpr, hrel.sp, hrel.n, hrel.z, hrel.c, hrel.v, rfl, hrel.mem, hrel.memLow⟩⟩
 
 theorem link_ok' (s : MachineData) (pc : Int64) (σ : St) (h : Inv σ) (hrel : Rel ⟨s, pc⟩ σ) (bt : BranchType)
     (v : Bits) (lr t : Int64) :
     Inv (linkPost { σ with BTypeNext := v } bt lr.toBitVec t.toBitVec) ∧
       (linkPost { σ with BTypeNext := v } bt lr.toBitVec t.toBitVec).fixed = σ.fixed ∧
+      (linkPost { σ with BTypeNext := v } bt lr.toBitVec t.toBitVec).frame = σ.frame ∧
       Rel ⟨{ s with regs := s.regs.setXReg .X30 lr.toBitVec }, t⟩
         (linkPost { σ with BTypeNext := v } bt lr.toBitVec t.toBitVec) := by
   have hrel' : Rel ⟨s, pc⟩ { σ with BTypeNext := v } :=
@@ -482,8 +484,8 @@ theorem br_sound [Kraken.Labels] (r : RegOrZr .W64) (p : Std.Rco Int64) (e : Enc
   intro s σ post hs _ hk
   rw [kraken_br] at hk
   rw [arm_br σ hs.inv s _ hs.rel r hk.1]
-  obtain ⟨hi, hfx, hr⟩ := taken_ok' s _ σ hs.inv hs.rel .BranchType_INDIR (brBType σ (zrField r)) _
-  exact ⟨hi, hfx, _, hr, hk.2⟩
+  obtain ⟨hi, hfx, hfr, hr⟩ := taken_ok' s _ σ hs.inv hs.rel .BranchType_INDIR (brBType σ (zrField r)) _
+  exact ⟨hi, hfx, hfr, _, hr, hk.2⟩
 
 theorem br_complete [Kraken.Labels] (r : RegOrZr .W64) (p : Std.Rco Int64) (e : Enc)
     (he : e ∈ encode ⟨.W64, .BR r⟩ (·.interp! p)) : CompleteFor ⟨.W64, .BR r⟩ e p := by
@@ -492,7 +494,7 @@ theorem br_complete [Kraken.Labels] (r : RegOrZr .W64) (p : Std.Rco Int64) (e : 
   rw [kraken_br]
   intro hl
   rw [arm_br σ hs.inv s _ hs.rel r hl] at harm
-  exact harm _ (taken_ok' s _ σ hs.inv hs.rel _ _ _).2.2
+  exact harm _ (taken_ok' s _ σ hs.inv hs.rel _ _ _).2.2.2
 
 theorem ret_sound [Kraken.Labels] (r : RegOrZr .W64) (p : Std.Rco Int64) (e : Enc)
     (he : e ∈ encode ⟨.W64, .RET r⟩ (·.interp! p)) : SoundFor ⟨.W64, .RET r⟩ e p := by
@@ -500,8 +502,8 @@ theorem ret_sound [Kraken.Labels] (r : RegOrZr .W64) (p : Std.Rco Int64) (e : En
   intro s σ post hs _ hk
   rw [kraken_ret] at hk
   rw [arm_ret σ hs.inv s _ hs.rel r hk.1]
-  obtain ⟨hi, hfx, hr⟩ := taken_ok' s _ σ hs.inv hs.rel .BranchType_RET (Bits.lit 2 0) _
-  exact ⟨hi, hfx, _, hr, hk.2⟩
+  obtain ⟨hi, hfx, hfr, hr⟩ := taken_ok' s _ σ hs.inv hs.rel .BranchType_RET (Bits.lit 2 0) _
+  exact ⟨hi, hfx, hfr, _, hr, hk.2⟩
 
 theorem ret_complete [Kraken.Labels] (r : RegOrZr .W64) (p : Std.Rco Int64) (e : Enc)
     (he : e ∈ encode ⟨.W64, .RET r⟩ (·.interp! p)) : CompleteFor ⟨.W64, .RET r⟩ e p := by
@@ -510,7 +512,7 @@ theorem ret_complete [Kraken.Labels] (r : RegOrZr .W64) (p : Std.Rco Int64) (e :
   rw [kraken_ret]
   intro hl
   rw [arm_ret σ hs.inv s _ hs.rel r hl] at harm
-  exact harm _ (taken_ok' s _ σ hs.inv hs.rel _ _ _).2.2
+  exact harm _ (taken_ok' s _ σ hs.inv hs.rel _ _ _).2.2.2
 
 theorem blr_sound [Kraken.Labels] (r : RegOrZr .W64) (p : Std.Rco Int64) (e : Enc)
     (he : e ∈ encode ⟨.W64, .BLR r⟩ (·.interp! p)) : SoundFor ⟨.W64, .BLR r⟩ e p := by
@@ -518,8 +520,8 @@ theorem blr_sound [Kraken.Labels] (r : RegOrZr .W64) (p : Std.Rco Int64) (e : En
   intro s σ post hs _ hk
   rw [kraken_blr] at hk
   rw [arm_blr σ hs.inv s _ hs.rel r hk.1, lr_eq p hs.len]
-  obtain ⟨hi, hfx, hr⟩ := link_ok' s _ σ hs.inv hs.rel .BranchType_INDCALL (Bits.lit 2 2) p.upper _
-  exact ⟨hi, hfx, _, hr, hk.2⟩
+  obtain ⟨hi, hfx, hfr, hr⟩ := link_ok' s _ σ hs.inv hs.rel .BranchType_INDCALL (Bits.lit 2 2) p.upper _
+  exact ⟨hi, hfx, hfr, _, hr, hk.2⟩
 
 theorem blr_complete [Kraken.Labels] (r : RegOrZr .W64) (p : Std.Rco Int64) (e : Enc)
     (he : e ∈ encode ⟨.W64, .BLR r⟩ (·.interp! p)) : CompleteFor ⟨.W64, .BLR r⟩ e p := by
@@ -528,15 +530,16 @@ theorem blr_complete [Kraken.Labels] (r : RegOrZr .W64) (p : Std.Rco Int64) (e :
   rw [kraken_blr]
   intro hl
   rw [arm_blr σ hs.inv s _ hs.rel r hl, lr_eq p hs.len] at harm
-  exact harm _ (link_ok' s _ σ hs.inv hs.rel _ _ _ _).2.2
+  exact harm _ (link_ok' s _ σ hs.inv hs.rel _ _ _ _).2.2.2
 
 /-- The state after a branch not taken: the PC advances by 4. -/
 def fallPost (σ : St) : St := { σ with «_PC» := σ._PC.add (Bits.lit 64 4), krakenBranched := false }
 
 theorem fall_ok (s : MachineData) (p : Std.Rco Int64) (σ : St) (h : Inv σ) (hrel : Rel ⟨s, p.lower⟩ σ)
     (hlen : p.upper = p.lower + 4) :
-    Inv (fallPost σ) ∧ (fallPost σ).fixed = σ.fixed ∧ Rel ⟨s, p.upper⟩ (fallPost σ) := by
-  refine ⟨h.of_fixed rfl, rfl, ⟨hrel.gpr, hrel.sp, hrel.n, hrel.z, hrel.c, hrel.v, ?_, hrel.mem, hrel.memLow⟩⟩
+    Inv (fallPost σ) ∧ (fallPost σ).fixed = σ.fixed ∧ (fallPost σ).frame = σ.frame ∧
+      Rel ⟨s, p.upper⟩ (fallPost σ) := by
+  refine ⟨h.of_fixed rfl, rfl, rfl, ⟨hrel.gpr, hrel.sp, hrel.n, hrel.z, hrel.c, hrel.v, ?_, hrel.mem, hrel.memLow⟩⟩
   simp only [fallPost]
   rw [hrel.pc]
   simp only [Bits.add, Bits.lit, Bits.like, bits64, hlen, Int64.toBitVec_add]
@@ -657,6 +660,7 @@ theorem cond_matches [Kraken.Labels] {w} (op : Operation w) (b : MachineData →
   have post_ok : ∀ s σ, Setting s p σ →
       Inv (if b s then takenPost σ bt (t.evalBranchTarget p).toBitVec else fallPost σ) ∧
       (if b s then takenPost σ bt (t.evalBranchTarget p).toBitVec else fallPost σ).fixed = σ.fixed ∧
+      (if b s then takenPost σ bt (t.evalBranchTarget p).toBitVec else fallPost σ).frame = σ.frame ∧
       Rel ⟨s, if b s then t.evalBranchTarget p else p.upper⟩
         (if b s then takenPost σ bt (t.evalBranchTarget p).toBitVec else fallPost σ) := by
     intro s σ hs
@@ -667,13 +671,13 @@ theorem cond_matches [Kraken.Labels] {w} (op : Operation w) (b : MachineData →
   · rw [hkr] at hk
     obtain ⟨c, hc⟩ := key s σ hs (fun hb => by simpa [hb] using hk.1)
     rw [hc, arbIf_All]
-    obtain ⟨hi, hfx, hr⟩ := post_ok s σ hs
-    exact ⟨hi, hfx, _, hr, hk.2⟩
+    obtain ⟨hi, hfx, hfr, hr⟩ := post_ok s σ hs
+    exact ⟨hi, hfx, hfr, _, hr, hk.2⟩
   · rw [hkr]
     intro hl
     obtain ⟨c, hc⟩ := key s σ hs.toSetting (fun hb => by simpa [hb] using hl)
     rw [hc, arbIf_All] at ha
-    exact ha _ (post_ok s σ hs.toSetting).2.2
+    exact ha _ (post_ok s σ hs.toSetting).2.2.2
 
 theorem arm_run_cond (e : Enc) (σ : St) (c b : Bool) (bt : BranchType) (t : BitVec 64)
     (hm : e.cls.encodings.any (·.matches e.word) = true)

@@ -450,8 +450,8 @@ theorem rld_matches [Kraken.Labels] {w : RegWidth} (i : Instr) (dst : RegOrZr w)
     obtain ⟨_, σ'⟩ := q
     simp only at hq
     subst hq
-    obtain ⟨hi, hf⟩ := MovWide.inv_post σ _ _ hs.inv
-    exact ⟨hi, hf, _, MovWide.rel_post s p.lower p.upper σ hs.rel dst _ (by rw [hs.len]; simp), hpost⟩
+    obtain ⟨hi, hf, hfr⟩ := MovWide.inv_post σ _ _ hs.inv
+    exact ⟨hi, hf, hfr, _, MovWide.rel_post s p.lower p.upper σ hs.rel dst _ (by rw [hs.len]; simp), hpost⟩
   · rw [hK]
     obtain ⟨hi0, hrel0, hsp0, hR0, hadd⟩ := setup s σ hs.toSetting
     have hst : StackFine s base := by
@@ -528,7 +528,7 @@ theorem rst_matches [Kraken.Labels] {w : RegWidth} (i : Instr) (src : RegOrZr w)
     obtain ⟨_, σ'⟩ := q
     simp only at hq
     subst hq
-    exact ⟨hs.inv.of_fixed rfl, rfl, _,
+    exact ⟨hs.inv.of_fixed rfl, rfl, LdrStr.strPost_frame .., _,
       rel_st s p.lower p.upper σ hs.rel _ kb _ _ (hV s _ σ hs.rel) (by rw [hs.len]; simp)
         (mapped_of_loadBytes hbs), hpost⟩
   · rw [hK]

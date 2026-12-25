@@ -517,6 +517,9 @@ theorem mem_read (σ : St) (h : Inv σ) (k : Nat) (hk : k = 1 ∨ k = 2 ∨ k = 
 def stored (σ : St) (addr : BitVec 64) (bs : List UInt8) : St :=
   { σ with mem := σ.mem.storeBytes addr bs }
 
+theorem stored_frame (σ : St) (addr : BitVec 64) (bs : List UInt8) :
+    (stored σ addr bs).frame = σ.frame := rfl
+
 @[simp] theorem stored_cu (σ : St) (addr : BitVec 64) (bs : List UInt8) :
     (stored σ addr bs).oracle_ConstrainUnpredictable = σ.oracle_ConstrainUnpredictable := rfl
 

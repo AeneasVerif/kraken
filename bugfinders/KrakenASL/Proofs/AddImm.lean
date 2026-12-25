@@ -189,9 +189,9 @@ theorem rel_post {w} (s : MachineData) (pc pc' : Int64) (σ : St) (hrel : Rel �
   · simp only [addPost, Asl.Bits.add, Asl.Bits.lit, Asl.Bits.like, hpc]; rw [hrel.pc]; rfl
   · simp only [addPost]; split <;> exact hrel.mem
 
-theorem inv_post (σ : St) (rd : Nat) (v : BitVec 64) (h : Inv σ) : Inv (addPost σ rd v) ∧ (addPost σ rd v).fixed = σ.fixed := by
+theorem inv_post (σ : St) (rd : Nat) (v : BitVec 64) (h : Inv σ) : Inv (addPost σ rd v) ∧ (addPost σ rd v).fixed = σ.fixed ∧ (addPost σ rd v).frame = σ.frame := by
   unfold addPost
-  split <;> exact ⟨h.of_fixed rfl, rfl⟩
+  split <;> exact ⟨h.of_fixed rfl, rfl, rfl⟩
 
 theorem encode_add [Kraken.Labels] (w : RegWidth) (dst src1 : RegOrSp w) (c : ConstExpr) (sh : ImmShift) (p : Std.Rco Int64)
     (e : Enc) (he : e ∈ encode ⟨w, .ADD_e dst src1 (.imm ⟨c, sh⟩)⟩ (·.interp! p)) :
@@ -225,8 +225,8 @@ theorem add_sound [Kraken.Labels] (w : RegWidth) (dst src1 : RegOrSp w) (c : Con
   intro s σ post hs hk
   rw [kraken_add_run] at hk
   rw [arm_add w dst src1 c sh s p σ hs hv]
-  obtain ⟨hi, hf⟩ := inv_post σ _ _ hs.inv
-  refine ⟨hi, hf, _, rel_post s p.lower p.upper σ hs.rel dst _ ?_, hk⟩
+  obtain ⟨hi, hf, hfr⟩ := inv_post σ _ _ hs.inv
+  refine ⟨hi, hf, hfr, _, rel_post s p.lower p.upper σ hs.rel dst _ ?_, hk⟩
   rw [hs.len]; simp
 
 theorem add_complete [Kraken.Labels] (w : RegWidth) (dst src1 : RegOrSp w) (c : ConstExpr) (sh : ImmShift)

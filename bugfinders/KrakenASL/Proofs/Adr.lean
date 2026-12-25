@@ -232,9 +232,9 @@ theorem kraken_adrp [Kraken.Labels] (dst : RegOrZr .W64) (t : ConstExpr) (s : Ma
 /-! ## Post-states -/
 
 theorem adrPost_fixed (σ : St) (h : Inv σ) (n : Nat) (v : BitVec 64) :
-    Inv (adrPost σ n v) ∧ (adrPost σ n v).fixed = σ.fixed := by
+    Inv (adrPost σ n v) ∧ (adrPost σ n v).fixed = σ.fixed ∧ (adrPost σ n v).frame = σ.frame := by
   unfold adrPost wr
-  split <;> exact ⟨h.of_fixed rfl, rfl⟩
+  split <;> exact ⟨h.of_fixed rfl, rfl, rfl⟩
 
 /-- The post-states are related: Kraken writes `v` to `dst` (dropped for `XZR`) and moves to `pc'`;
 the spec writes it to register field `zrField dst` and advances the PC by 4. -/
@@ -315,8 +315,8 @@ theorem adr_matches (dst : RegOrZr .W64) (t : ConstExpr) : MatchesASLAnyPC ⟨.W
     intro s σ post hs hk
     rw [kraken_adr] at hk
     rw [arm_adr dst t s p σ hs hf]
-    obtain ⟨hi, hfx⟩ := adrPost_fixed σ hs.inv _ _
-    exact ⟨hi, hfx, _, rel_adr s _ _ σ hs.rel dst _ (pc_succ p hs.len), hk⟩
+    obtain ⟨hi, hfx, hfr⟩ := adrPost_fixed σ hs.inv _ _
+    exact ⟨hi, hfx, hfr, _, rel_adr s _ _ σ hs.rel dst _ (pc_succ p hs.len), hk⟩
   · obtain ⟨hf, rfl⟩ := encode_adr dst t p e he
     intro s σ post hs harm
     rw [arm_adr dst t s p σ hs.toSetting hf] at harm
@@ -329,8 +329,8 @@ theorem adrp_matches (dst : RegOrZr .W64) (t : ConstExpr) : MatchesASLAnyPC ⟨.
     intro s σ post hs hk
     rw [kraken_adrp] at hk
     rw [arm_adrp dst t s p σ hs hf]
-    obtain ⟨hi, hfx⟩ := adrPost_fixed σ hs.inv _ _
-    exact ⟨hi, hfx, _, rel_adr s _ _ σ hs.rel dst _ (pc_succ p hs.len), hk⟩
+    obtain ⟨hi, hfx, hfr⟩ := adrPost_fixed σ hs.inv _ _
+    exact ⟨hi, hfx, hfr, _, rel_adr s _ _ σ hs.rel dst _ (pc_succ p hs.len), hk⟩
   · obtain ⟨hf, rfl⟩ := encode_adrp dst t p e he
     intro s σ post hs harm
     rw [arm_adrp dst t s p σ hs.toSetting hf] at harm

@@ -545,8 +545,8 @@ theorem wb_wr_comm (σ : St) (n t : Nat) (h : NoOverlap n t) (nb v : BitVec 64) 
   by_cases h1 : j = n <;> by_cases h2 : j = t <;> simp [h1, h2] <;> omega
 
 theorem wb_inv (σ : St) (h : Inv σ) (n : Nat) (v : BitVec 64) :
-    Inv (wbSt σ n v) ∧ (wbSt σ n v).fixed = σ.fixed := by
-  unfold wbSt; split <;> exact ⟨h.of_fixed rfl, rfl⟩
+    Inv (wbSt σ n v) ∧ (wbSt σ n v).fixed = σ.fixed ∧ (wbSt σ n v).frame = σ.frame := by
+  unfold wbSt; split <;> exact ⟨h.of_fixed rfl, rfl, rfl⟩
 
 /-! ## The classes' runs -/
 
@@ -713,6 +713,8 @@ theorem ldr_idx_core [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base : Re
           ((BitVec.ofNat w.bits (Nat.ofBytes bs)).setWidth 64)) ∧
       (MovWide.movPost (wbSt σ (regField base).toNat (knew s base c p)) (zrField dst).toNat
           ((BitVec.ofNat w.bits (Nat.ofBytes bs)).setWidth 64)).fixed = σ.fixed ∧
+      (MovWide.movPost (wbSt σ (regField base).toNat (knew s base c p)) (zrField dst).toNat
+          ((BitVec.ofNat w.bits (Nat.ofBytes bs)).setWidth 64)).frame = σ.frame ∧
       Rel ⟨{ s with regs := (Reg64s.setRegOrZr (s.regs.setRegOrSp base (knew s base c p)) dst
           (BitVec.ofNat w.bits (Nat.ofBytes bs))) }, p.upper⟩
         (MovWide.movPost (wbSt σ (regField base).toNat (knew s base c p)) (zrField dst).toNat
@@ -720,7 +722,7 @@ theorem ldr_idx_core [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base : Re
     intro s σ bs hs
     have hw := wb_inv σ hs.inv (regField base).toNat (knew s base c p)
     have hm := MovWide.inv_post _ (zrField dst).toNat ((BitVec.ofNat w.bits (Nat.ofBytes bs)).setWidth 64) hw.1
-    exact ⟨hm.1, hm.2.trans hw.2, MovWide.rel_post _ p.lower p.upper _
+    exact ⟨hm.1, hm.2.1.trans hw.2.1, hm.2.2.trans hw.2.2, MovWide.rel_post _ p.lower p.upper _
       (rel_wb s p.lower σ hs.rel base (knew s base c p)) dst _ (by rw [hs.len]; simp)⟩
   refine ⟨fun s σ post hs hk => ?_, fun s σ post hs harm => ?_⟩
   · rw [kraken_ldr_idx] at hk
@@ -737,8 +739,8 @@ theorem ldr_idx_core [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base : Re
     obtain ⟨_, σ'⟩ := q
     simp only at hq
     subst hq
-    obtain ⟨h1, h2, h3⟩ := hpost s σ bs hs
-    exact ⟨h1, h2, _, h3, hpk⟩
+    obtain ⟨h1, h2, h2', h3⟩ := hpost s σ bs hs
+    exact ⟨h1, h2, h2', _, h3, hpk⟩
   · rw [kraken_ldr_idx]
     obtain ⟨hi0, hrel0, hsp0, hR0, hacc, hnb⟩ := setup s σ hs.toSetting
     have hst : StackFine s base := by
@@ -770,7 +772,7 @@ theorem ldr_idx_core [Kraken.Labels] (w : RegWidth) (dst : RegOrZr w) (base : Re
     obtain ⟨_, σ'⟩ := q
     simp only at hq'
     subst hq'
-    exact hq _ (hpost s σ bs hs.toSetting).2.2
+    exact hq _ (hpost s σ bs hs.toSetting).2.2.2
 
 theorem str_idx_core [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : RegOrSp .W64) (c : ConstExpr)
     (ix : Index) (p : Std.Rco Int64) (cls : Cls) (word : BitVec 32) (hf : simm9Fits (c.interp! p) = true)
@@ -815,13 +817,15 @@ theorem str_idx_core [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : Re
       Inv (wbSt (strPost σ (kaddrIdx s base c p ix) (Nat.toBytes w.bytes (xval σ (zrField src).toNat w.bits).toNat)) (regField base).toNat (knew s base c p)) ∧
       (wbSt (strPost σ (kaddrIdx s base c p ix) (Nat.toBytes w.bytes (xval σ (zrField src).toNat w.bits).toNat)) (regField base).toNat (knew s base c p)).fixed =
         σ.fixed ∧
+      (wbSt (strPost σ (kaddrIdx s base c p ix) (Nat.toBytes w.bytes (xval σ (zrField src).toNat w.bits).toNat)) (regField base).toNat (knew s base c p)).frame =
+        σ.frame ∧
       Rel ⟨{ s with regs := (s.regs.setRegOrSp base (knew s base c p)), dmem := (Mem.storeInt s.dmem
           (kaddrIdx s base c p ix) w.bytes (s.regs.getRegOrZr src).toInt) }, p.upper⟩
         (wbSt (strPost σ (kaddrIdx s base c p ix) (Nat.toBytes w.bytes (xval σ (zrField src).toNat w.bits).toNat)) (regField base).toNat (knew s base c p)) := by
     intro s σ hs hmk
     have hw := wb_inv (strPost σ (kaddrIdx s base c p ix) (Nat.toBytes w.bytes (xval σ (zrField src).toNat w.bits).toNat)) (hs.inv.of_fixed rfl)
       (regField base).toNat (knew s base c p)
-    exact ⟨hw.1, hw.2, rel_wb _ p.upper _
+    exact ⟨hw.1, hw.2.1, hw.2.2.trans (strPost_frame ..), rel_wb _ p.upper _
       (rel_str s p.lower p.upper σ hs.rel src _ (by rw [hs.len]; simp) hmk) base (knew s base c p)⟩
   refine ⟨fun s σ post hs hk => ?_, fun s σ post hs harm => ?_⟩
   · rw [kraken_str_idx] at hk
@@ -831,8 +835,8 @@ theorem str_idx_core [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : Re
     obtain ⟨_, σ'⟩ := q
     simp only at hq
     subst hq
-    obtain ⟨h1, h2, h3⟩ := hpost s σ hs (mapped_of_loadBytes hbs)
-    exact ⟨h1, h2, _, h3, hpk⟩
+    obtain ⟨h1, h2, h2', h3⟩ := hpost s σ hs (mapped_of_loadBytes hbs)
+    exact ⟨h1, h2, h2', _, h3, hpk⟩
   · rw [kraken_str_idx]
     obtain ⟨hi0, hrel0, hsp0, hR0, hacc, hnb⟩ := setup s σ hs.toSetting
     have hst : StackFine s base := by
@@ -857,7 +861,7 @@ theorem str_idx_core [Kraken.Labels] (w : RegWidth) (src : RegOrZr w) (base : Re
     obtain ⟨_, σ'⟩ := q
     simp only at hq'
     subst hq'
-    exact hq _ (hpost s σ hs.toSetting hmap).2.2
+    exact hq _ (hpost s σ hs.toSetting hmap).2.2.2
 
 theorem noOverlap_of {w} (b : RegOrSp .W64) (r : RegOrZr w) (h : sameReg b r = false) :
     NoOverlap (regField b).toNat (zrField r).toNat := by

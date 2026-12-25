@@ -134,7 +134,8 @@ The "no encoding" reasons are checked against GNU as and clang (`translate/check
 - `Statement.lean`
   - **What:** `Low`, `MemLow`, `Inv` (with `AddrTopOK`, `NoGcs`, `NoAlignCheck`, `LittleEndian`,
     `NoPointerCheck`, `NoTagCheckFaults`, `NoSpe`, `NoBrbe`, `ScaGranuleOK`, `Devpage2OK`,
-    `HcxEl2`, `St.fixed`), `bit`, `bits64`, `Rel`, `FeaturesOK`, `Kraken.run`, `Setting`,
+    `HcxEl2`, `St.fixed`), `St.frame`, `bit`, `bits64`, `Rel`, `FeaturesOK`, `Kraken.run`,
+    `Setting`,
     `SoundFor`, `SoundWrtASL`,
     `StackAlignChecked`, `StackOK`, `Instr.spBase`, `CompletePre`, `CompleteSetting`,
     `CompleteFor`, `CompleteWrtASL`,
