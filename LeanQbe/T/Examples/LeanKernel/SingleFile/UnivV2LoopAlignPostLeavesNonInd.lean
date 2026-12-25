@@ -887,11 +887,11 @@ theorem v2AdPost_has_env_add_decl_v2 (ro : RoState) (Ψ : CodeSpecEnv) {Γ0 : En
 /-! ## 2. Aligned `v2HeapInv` Execution Invariant & Non-Inductive Preservation -/
 
 /-- Aligned `v2HeapInv` execution invariant across `lk_env_add_decl` steps: carries `v2AlignEnvInv`,
-`v2AlignTcInv`, `v2HeapInv`, `LkMpzAllocClosedOn H (rcSupp hBag)`, heap-independent `ext`-framing
-(`KeepRawHook`), and the `LkTwoZoneExtInv` + `ed.mem` + `td.mem` + `HookInv` + `ctx` + `ops` memory
-footprint. -/
+`v2AlignTcInv`, `v2HeapInv`, `LkMpzAllocClosedOn H (rcSupp hBag)`, exact hook-memory framing
+(`q ∈ mH` covering `blk`, `pins`, AND dynamic `mvTc` cache buffers!), and the `LkTwoZoneExtInv` +
+`ed.mem` + `td.mem` + `Eq mH` + `ctx` + `ops` memory footprint. -/
 @[expose] def v2AdAlignRunMem (rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI : BitVec 64)
-    (HookInv : DecodeSt → Bag → Mem 64 → Prop) (KeepRawHook : BitVec 64 → Prop)
+    (HookInv : DecodeSt → Bag → Mem 64 → Prop)
     (rest : Bag) (F_out : Mem 64 → Prop)
     (H : LkHeapMap) (ext : AllocMap) (ex hBag : Bag)
     (ed : LkDecodeEnvData) (td : LkDecodeTcStateData) (le errSlot : BitVec 32)
@@ -899,13 +899,13 @@ footprint. -/
   rt ≠ 0#64 ∧ ctxRaw ≠ 0#64 ∧ opsRaw ≠ 0#64 ∧ opsRaw + 48#64 ≠ 0#64 ∧
   v2AlignEnvInv (H, ext) envRaw ed ∧ v2AlignTcInv (H, ext) stRaw envRaw td ∧
   v2HeapInv H (bagAdd ex (bagAdd ed.bag (bagAdd td.bag (bagAdd hBag rest)))) ∧
-  LkMpzAllocClosedOn H (rcSupp hBag) ∧
+  ∃ mH : Mem 64, HookInv (H, ext) hBag mH ∧
   (∀ q c, ext q = some c →
     q = stRaw ∨ q = envRaw ∨ (ed.es ≠ 0#64 ∧ q = ed.es) ∨
-    v2TcCacheBufs td q = some c ∨ KeepRawHook q ∨ q = ctxRaw ∨ q = opsRaw ∨
+    v2TcCacheBufs td q = some c ∨ q ∈ mH ∨ q = ctxRaw ∨ q = opsRaw ∨
     (∀ mF, F_out mF → q ∈ mF)) ∧
   (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
-   ed.mem (H, ext) envRaw ⋆ td.mem (H, ext) stRaw rt 0#64 envRaw ⋆ HookInv (H, ext) hBag ⋆
+   ed.mem (H, ext) envRaw ⋆ td.mem (H, ext) stRaw rt 0#64 envRaw ⋆ Eq mH ⋆
    lkSfCtxMem ctxRaw stRaw hooks 64#64 128#64 le 0#32 ⋆
    lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw errSlot 0#32 ⋆ F_out) m
 
@@ -913,7 +913,7 @@ footprint. -/
 `rest` containing `needRoots`, ZERO new `structure`s!). -/
 @[expose] def v2AdAlignTc4Safe (Ψ_ad : CodeSpecEnv)
     (rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI : BitVec 64)
-    (HookInv : DecodeSt → Bag → Mem 64 → Prop) (KeepRawHook : BitVec 64 → Prop)
+    (HookInv : DecodeSt → Bag → Mem 64 → Prop)
     (needRoots : Bag) (F_out : Mem 64 → Prop) : Prop :=
   (∀ (rest : Bag) (e lp : BitVec 64) (eV : LkExpr) (lpsV : List LkName)
       (safety le errSlot : BitVec 32) (H : LkHeapMap) (ext : AllocMap) (ex hBag : Bag)
@@ -921,15 +921,15 @@ footprint. -/
     (∀ q, 0 < needRoots q → 0 < rest q) →
     LiveExprIn H e eV → HeapReach H (rcSupp rest) e →
     LiveLpsIn H lp lpsV → HeapReach H (rcSupp rest) lp →
-    v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv KeepRawHook
+    v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
       rest F_out H ext ex hBag ed td le errSlot m →
     (∀ (r : BitVec 64) (H' : LkHeapMap) (ext' : AllocMap) (ex' hBag' : Bag)
-        (td' : LkDecodeTcStateData) (le' errOut : BitVec 32) (m' : Mem 64),
+        (ed' : LkDecodeEnvData) (td' : LkDecodeTcStateData) (le' errOut : BitVec 32) (m' : Mem 64),
       LkHeapLeOn (HeapReach H (rcSupp rest)) H H' →
       (r ≠ 0#64 → ∃ rV : LkExpr, LiveExprIn H' r rV) →
-      v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv KeepRawHook
+      v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
         (if r = 0#64 then rest else bagAdd (bagSingle r) rest) F_out
-        H' ext' ex' hBag' ed td' le' errOut m' → Q (r, ()) m') →
+        H' ext' ex' hBag' ed' td' le' errOut m' → Q (r, ()) m') →
     Ψ_ad pChk [i64, i64, i32, i64, i64, i64] [i64]
       (ctxRaw, envRaw, safety, e, lp, opsRaw + 48#64, ()) m Q (fun _ _ _ _ => False)) ∧
   (∀ (rest : Bag) (se oe : BitVec 64) (seV : LkExpr) (safety le errSlot : BitVec 32)
@@ -938,15 +938,15 @@ footprint. -/
     (∀ q, 0 < needRoots q → 0 < rest q) →
     LiveExprIn H se seV → HeapReach H (rcSupp rest) se →
     (oe = 0#64 ∨ (∃ oeV : LkExpr, LiveExprIn H oe oeV) ∧ HeapReach H (rcSupp rest) oe) →
-    v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv KeepRawHook
+    v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
       rest F_out H ext ex hBag ed td le errSlot m →
     (∀ (r : BitVec 64) (H' : LkHeapMap) (ext' : AllocMap) (ex' hBag' : Bag)
-        (td' : LkDecodeTcStateData) (le' errOut : BitVec 32) (m' : Mem 64),
+        (ed' : LkDecodeEnvData) (td' : LkDecodeTcStateData) (le' errOut : BitVec 32) (m' : Mem 64),
       LkHeapLeOn (HeapReach H (rcSupp rest)) H H' →
       (r ≠ 0#64 → ∃ uV : LkLevel, LiveExprIn H' r (.sort uV)) →
-      v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv KeepRawHook
+      v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
         (if r = 0#64 then rest else bagAdd (bagSingle r) rest) F_out
-        H' ext' ex' hBag' ed td' le' errOut m' → Q (r, ()) m') →
+        H' ext' ex' hBag' ed' td' le' errOut m' → Q (r, ()) m') →
     Ψ_ad pES [i64, i64, i32, i64, i64, i64] [i64]
       (ctxRaw, envRaw, safety, se, oe, opsRaw + 48#64, ()) m Q (fun _ _ _ _ => False)) ∧
   (∀ (rest : Bag) (ty : BitVec 64) (tyV : LkExpr) (safety le errSlot : BitVec 32)
@@ -954,13 +954,13 @@ footprint. -/
       (td : LkDecodeTcStateData) (m : Mem 64) (Q : Post [i32]),
     (∀ q, 0 < needRoots q → 0 < rest q) →
     LiveExprIn H ty tyV → HeapReach H (rcSupp rest) ty →
-    v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv KeepRawHook
+    v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
       rest F_out H ext ex hBag ed td le errSlot m →
     (∀ (res : BitVec 32) (H' : LkHeapMap) (ext' : AllocMap) (ex' hBag' : Bag)
-        (td' : LkDecodeTcStateData) (le' errOut : BitVec 32) (m' : Mem 64),
+        (ed' : LkDecodeEnvData) (td' : LkDecodeTcStateData) (le' errOut : BitVec 32) (m' : Mem 64),
       LkHeapLeOn (HeapReach H (rcSupp rest)) H H' →
-      v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv KeepRawHook
-        rest F_out H' ext' ex' hBag' ed td' le' errOut m' → Q (res, ()) m') →
+      v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
+        rest F_out H' ext' ex' hBag' ed' td' le' errOut m' → Q (res, ()) m') →
     Ψ_ad pIP [i64, i64, i32, i64, i64] [i32]
       (ctxRaw, envRaw, safety, ty, opsRaw + 48#64, ()) m Q (fun _ _ _ _ => False)) ∧
   (∀ (rest : Bag) (t s : BitVec 64) (tV sV : LkExpr) (safety le errSlot : BitVec 32)
@@ -969,13 +969,13 @@ footprint. -/
     (∀ q, 0 < needRoots q → 0 < rest q) →
     LiveExprIn H t tV → HeapReach H (rcSupp rest) t →
     LiveExprIn H s sV → HeapReach H (rcSupp rest) s →
-    v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv KeepRawHook
+    v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
       rest F_out H ext ex hBag ed td le errSlot m →
     (∀ (res : BitVec 32) (H' : LkHeapMap) (ext' : AllocMap) (ex' hBag' : Bag)
-        (td' : LkDecodeTcStateData) (le' errOut : BitVec 32) (m' : Mem 64),
+        (ed' : LkDecodeEnvData) (td' : LkDecodeTcStateData) (le' errOut : BitVec 32) (m' : Mem 64),
       LkHeapLeOn (HeapReach H (rcSupp rest)) H H' →
-      v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv KeepRawHook
-        rest F_out H' ext' ex' hBag' ed td' le' errOut m' → Q (res, ()) m') →
+      v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
+        rest F_out H' ext' ex' hBag' ed' td' le' errOut m' → Q (res, ()) m') →
     Ψ_ad pDE [i64, i64, i32, i64, i64, i64] [i32]
       (ctxRaw, envRaw, safety, t, s, opsRaw + 48#64, ()) m Q (fun _ _ _ _ => False))
 
@@ -1290,15 +1290,13 @@ private theorem ni_tcMem_base {H : LkHeapMap} {ext : AllocMap} {stRaw rt pool en
 
 private theorem ni_extSplit_to_envSplit {ext : AllocMap}
     {rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI : BitVec 64}
-    {HookInv : DecodeSt → Bag → Mem 64 → Prop} {KeepRawHook : BitVec 64 → Prop}
-    {F_out : Mem 64 → Prop} {H : LkHeapMap} {hBag : Bag} {ed : LkDecodeEnvData}
+    {F_out : Mem 64 → Prop} {H : LkHeapMap} {ed : LkDecodeEnvData}
     {td : LkDecodeTcStateData} {le errSlot : BitVec 32} {mT mH : Mem 64}
     (hTc : sfSafeTcInv (H, ext) stRaw envRaw td)
-    (hHookBase : ∀ stX hBX mX, HookInv stX hBX mX → ∀ q, KeepRawHook q → q ∈ mX)
-    (hT : td.mem (H, ext) stRaw rt 0#64 envRaw mT) (hH : HookInv (H, ext) hBag mH)
+    (hT : td.mem (H, ext) stRaw rt 0#64 envRaw mT)
     (hSp : ∀ q c, ext q = some c →
       q = stRaw ∨ q = envRaw ∨ (ed.es ≠ 0#64 ∧ q = ed.es) ∨
-      v2TcCacheBufs td q = some c ∨ KeepRawHook q ∨ q = ctxRaw ∨ q = opsRaw ∨
+      v2TcCacheBufs td q = some c ∨ q ∈ mH ∨ q = ctxRaw ∨ q = opsRaw ∨
       (∀ mF, F_out mF → q ∈ mF)) :
     v2EnvExtSplit ext envRaw ed
       (Eq mT ⋆ Eq mH ⋆ lkSfCtxMem ctxRaw stRaw hooks 64#64 128#64 le 0#32 ⋆
@@ -1319,7 +1317,7 @@ private theorem ni_extSplit_to_envSplit {ext : AllocMap}
   · exact Or.inr (Or.inr fun _ hm => sep_mem_of_left
       (by fperm hm : (Eq mH ⋆ (Eq mT ⋆ lkSfCtxMem ctxRaw stRaw hooks 64#64 128#64 le 0#32 ⋆
         lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw errSlot 0#32 ⋆ F_out)) _)
-      fun _ he => he ▸ hHookBase (H, ext) hBag mH hH q hk)
+      fun _ he => he ▸ hk)
   · rw [hEq]
     exact Or.inr (Or.inr fun _ hm => sep_mem_of_left
       (by fperm hm : (lkSfCtxMem ctxRaw stRaw hooks 64#64 128#64 le 0#32 ⋆
@@ -1336,17 +1334,17 @@ private theorem ni_extSplit_to_envSplit {ext : AllocMap}
         lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw errSlot 0#32)) _) hF)
 
 private theorem ni_extSplit_of_add {ext ext' : AllocMap}
-    {envRaw stRaw ctxRaw opsRaw : BitVec 64} {KeepRawHook : BitVec 64 → Prop}
+    {envRaw stRaw ctxRaw opsRaw : BitVec 64} {mH : Mem 64}
     {F_out : Mem 64 → Prop} {ed ed' : LkDecodeEnvData} {td : LkDecodeTcStateData}
     (hSp : ∀ q c, ext q = some c →
       q = stRaw ∨ q = envRaw ∨ (ed.es ≠ 0#64 ∧ q = ed.es) ∨
-      v2TcCacheBufs td q = some c ∨ KeepRawHook q ∨ q = ctxRaw ∨ q = opsRaw ∨
+      v2TcCacheBufs td q = some c ∨ q ∈ mH ∨ q = ctxRaw ∨ q = opsRaw ∨
       (∀ mF, F_out mF → q ∈ mF))
     (hNew : ∀ q c, ext' q = some c → (ed'.es ≠ 0#64 ∧ q = ed'.es) ∨
       ((ed.es ≠ 0#64 → q ≠ ed.es) ∧ ext q = some c)) :
     ∀ q c, ext' q = some c →
       q = stRaw ∨ q = envRaw ∨ (ed'.es ≠ 0#64 ∧ q = ed'.es) ∨
-      v2TcCacheBufs td q = some c ∨ KeepRawHook q ∨ q = ctxRaw ∨ q = opsRaw ∨
+      v2TcCacheBufs td q = some c ∨ q ∈ mH ∨ q = ctxRaw ∨ q = opsRaw ∨
       (∀ mF, F_out mF → q ∈ mF) := fun q c hq => by
   rcases hNew q c hq with hEs' | ⟨hNe, hOld⟩
   · exact Or.inr (Or.inr (Or.inl hEs'))
@@ -1362,26 +1360,23 @@ private theorem ni_extSplit_of_add {ext ext' : AllocMap}
 
 private theorem ni_extSplit_to_extFramed {ext : AllocMap}
     {rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI : BitVec 64}
-    {HookInv : DecodeSt → Bag → Mem 64 → Prop} {KeepRawHook : BitVec 64 → Prop}
-    {F_out : Mem 64 → Prop} {H : LkHeapMap} {hBag : Bag} {ed : LkDecodeEnvData}
-    {td : LkDecodeTcStateData} {le errSlot : BitVec 32}
+    {F_out : Mem 64 → Prop} {H : LkHeapMap} {ed : LkDecodeEnvData}
+    {td : LkDecodeTcStateData} {le errSlot : BitVec 32} {mH : Mem 64}
     (hTc : sfSafeTcInv (H, ext) stRaw envRaw td)
-    (hHookBase : ∀ stX hBX mX, HookInv stX hBX mX → ∀ q, KeepRawHook q → q ∈ mX)
     (hSp : ∀ q c, ext q = some c →
       q = stRaw ∨ q = envRaw ∨ (ed.es ≠ 0#64 ∧ q = ed.es) ∨
-      v2TcCacheBufs td q = some c ∨ KeepRawHook q ∨ q = ctxRaw ∨ q = opsRaw ∨
+      v2TcCacheBufs td q = some c ∨ q ∈ mH ∨ q = ctxRaw ∨ q = opsRaw ∨
       (∀ mF, F_out mF → q ∈ mF)) :
     LkExtFramed ext (ed.mem (H, ext) envRaw ⋆ td.mem (H, ext) stRaw rt 0#64 envRaw ⋆
-      HookInv (H, ext) hBag ⋆ lkSfCtxMem ctxRaw stRaw hooks 64#64 128#64 le 0#32 ⋆
+      Eq mH ⋆ lkSfCtxMem ctxRaw stRaw hooks 64#64 128#64 le 0#32 ⋆
       lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw errSlot 0#32 ⋆ F_out) := by
   intro q c hq mx hmx
   obtain ⟨mT, hm1, hT⟩ :=
     ni_sep_tighten (by fperm hmx : (td.mem (H, ext) stRaw rt 0#64 envRaw ⋆ _) mx)
-  obtain ⟨mH, hm2, hH⟩ := ni_sep_tighten (by fperm hm1 : (HookInv (H, ext) hBag ⋆ _) mx)
   have hEnvSp := ni_extSplit_to_envSplit (rt := rt) (hooks := hooks) (ctxRaw := ctxRaw)
     (opsRaw := opsRaw) (pChk := pChk) (pES := pES) (pIP := pIP) (pDE := pDE) (pAI := pAI)
-    (le := le) (errSlot := errSlot) hTc hHookBase hT hH hSp
-  exact v2EnvExtSplit_to_extFramed hEnvSp q c hq mx (by fperm hm2)
+    (le := le) (errSlot := errSlot) hTc hT hSp
+  exact v2EnvExtSplit_to_extFramed hEnvSp q c hq mx (by fperm hm1)
 
 private theorem ni_alignTcInv_mono {H H' : LkHeapMap} {ext ext' : AllocMap}
     {stRaw envRaw : BitVec 64} {td : LkDecodeTcStateData}
@@ -1454,39 +1449,36 @@ private theorem ni_liveThmVal_monoOn {H H' : LkHeapMap} {S : BitVec 64 → Prop}
     liveLpsIn_mono_on hle hcl (ni_reach_child hp hvC (by simp)) hall⟩
 
 private theorem ni_decPtr_step {rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI ptr :
-    BitVec 64} {HookInv : DecodeSt → Bag → Mem 64 → Prop} {KeepRawHook : BitVec 64 → Prop}
+    BitVec 64} {HookInv : DecodeSt → Bag → Mem 64 → Prop}
     {needRoots rest ex hBag : Bag} {F_out : Mem 64 → Prop} {ed : LkDecodeEnvData}
     {td : LkDecodeTcStateData} {le errSlot : BitVec 32} {H : LkHeapMap} {ext : AllocMap}
     {m : Mem 64} {Q : Post [i32]}
     (hHookMono : ∀ {HA HB : LkHeapMap} {extA extB : AllocMap} {hB : Bag} {mH : Mem 64},
       LkHeapLeOn (HeapReach HA (rcSupp (bagAdd hB needRoots))) HA HB →
-      (∀ q c, q ∈ mH → extA q = some c → extB q = some c) →
+      (∀ q c, (q ∈ mH ∨ q = ctxRaw ∨ q = opsRaw ∨ q = stRaw ∨ q = envRaw) →
+        extA q = some c → extB q = some c) →
+      (∀ q c, q ∈ mH → extB q = some c → extA q = some c) →
       HookInv (HA, extA) hB mH → HookInv (HB, extB) hB mH)
-    (hHookBase : ∀ stX hBX mX, HookInv stX hBX mX → ∀ q, KeepRawHook q → q ∈ mX)
     (hNeed : ∀ q, 0 < needRoots q → 0 < rest q)
     (hRun : v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
-      KeepRawHook (bagAdd (bagSingle ptr) rest) F_out H ext ex hBag ed td le errSlot m)
+      (bagAdd (bagSingle ptr) rest) F_out H ext ex hBag ed td le errSlot m)
     (hCont : ∀ (rc : BitVec 32) (H' : LkHeapMap) (m' : Mem 64),
       LkHeapLeOn (HeapReach H (rcSupp rest)) H H' →
-      v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv KeepRawHook
+      v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
         rest F_out H' ext ex hBag ed td le errSlot m' → Q (rc, ()) m') :
     lkDecExtCoreSpec (rt, ptr, ()) m Q (fun _ _ _ _ => False) := by
-  rcases hRun with ⟨hrtNe, hctxNe, hopsNe, hops48, hEnv, hTc, hInv, hCl, hSp, hm⟩
+  rcases hRun with ⟨hrtNe, hctxNe, hopsNe, hops48, hEnv, hTc, hInv, mH, hH, hSp, hm⟩
   let Rkeep := bagAdd ex (bagAdd ed.bag (bagAdd td.bag (bagAdd hBag rest)))
   have hInv1 : v2HeapInv H (rcAdd1 Rkeep ptr) :=
     v2HeapInv_weaken (fun q => by
       dsimp only [Rkeep, bagAdd, bagSingle, rcAdd1]; split <;> omega) hInv
   have hFr := ni_extSplit_to_extFramed (rt := rt) (hooks := hooks) (pChk := pChk) (pES := pES)
-    (pIP := pIP) (pDE := pDE) (pAI := pAI) (hBag := hBag) (le := le) (errSlot := errSlot)
-    hTc.1 hHookBase hSp
+    (pIP := pIP) (pDE := pDE) (pAI := pAI) (le := le) (errSlot := errSlot) hTc.1 hSp
   refine v2HeapInv_dec hFr hInv1 (by fperm hm) fun rc H' m' hle _ hInv' hm' => ?_
   have hleE : LkHeapLeOn (HeapReach H (rcSupp ed.bag)) H H' :=
     hle.anti fun _ => heapReach_mono_roots fun q hq => by
       dsimp only [Rkeep, rcSupp, bagAdd] at hq ⊢; omega
   have hleT : LkHeapLeOn (HeapReach H (rcSupp td.bag)) H H' :=
-    hle.anti fun _ => heapReach_mono_roots fun q hq => by
-      dsimp only [Rkeep, rcSupp, bagAdd] at hq ⊢; omega
-  have hleH : LkHeapLeOn (HeapReach H (rcSupp hBag)) H H' :=
     hle.anti fun _ => heapReach_mono_roots fun q hq => by
       dsimp only [Rkeep, rcSupp, bagAdd] at hq ⊢; omega
   have hleHN : LkHeapLeOn (HeapReach H (rcSupp (bagAdd hBag needRoots))) H H' :=
@@ -1501,38 +1493,37 @@ private theorem ni_decPtr_step {rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP
     (fun _ hx => ni_envMem_heap_irrel (HB := H') hx) (by fperm hm')
   have hm2 := sep_mono (P := td.mem (H, ext) stRaw rt 0#64 envRaw)
     (fun _ hx => ni_tcMem_heap_irrel (HB := H') hx) (by fperm hm1)
-  have hm3 := sep_mono (P := HookInv (H, ext) hBag)
-    (fun _ hx => hHookMono hleHN (fun _ _ _ h => h) hx) (by fperm hm2)
   exact hCont rc H' m' hleR
     ⟨hrtNe, hctxNe, hopsNe, hops48, v2AlignEnvInv_mono hEnv hInv'.1.1 hleE,
-     ni_alignTcInv_mono hTc hleT, hInv', lkMpzAllocClosedOn_mono hleH hCl, hSp, by fperm hm3⟩
+     ni_alignTcInv_mono hTc hleT, hInv',
+     mH, hHookMono hleHN (fun _ _ _ h => h) (fun _ _ _ h => h) hH, hSp, by fperm hm2⟩
 
 private theorem ni_envStoreConst_step {rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI ci :
-    BitVec 64} {HookInv : DecodeSt → Bag → Mem 64 → Prop} {KeepRawHook : BitVec 64 → Prop}
+    BitVec 64} {HookInv : DecodeSt → Bag → Mem 64 → Prop}
     {needRoots rest ex hBag : Bag} {F_out : Mem 64 → Prop} {ed : LkDecodeEnvData}
     {td : LkDecodeTcStateData} {le errSlot : BitVec 32} {ciV : LkConstInfo}
     {H : LkHeapMap} {ext : AllocMap} {m : Mem 64} {Q : Post [.bool, i32]}
     (hHookMono : ∀ {HA HB : LkHeapMap} {extA extB : AllocMap} {hB : Bag} {mH : Mem 64},
       LkHeapLeOn (HeapReach HA (rcSupp (bagAdd hB needRoots))) HA HB →
-      (∀ q c, q ∈ mH → extA q = some c → extB q = some c) →
+      (∀ q c, (q ∈ mH ∨ q = ctxRaw ∨ q = opsRaw ∨ q = stRaw ∨ q = envRaw) →
+        extA q = some c → extB q = some c) →
+      (∀ q c, q ∈ mH → extB q = some c → extA q = some c) →
       HookInv (HA, extA) hB mH → HookInv (HB, extB) hB mH)
-    (hHookBase : ∀ stX hBX mX, HookInv stX hBX mX → ∀ q, KeepRawHook q → q ∈ mX)
     (hNotRec : ∀ rv, ciV ≠ .recInfo rv)
     (hCi : LiveCInfoIn H ci ciV) (hCiR : HeapReach H (rcSupp rest) ci)
     (hRun : v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
-      KeepRawHook rest F_out H ext ex hBag ed td le errSlot m)
+      rest F_out H ext ex hBag ed td le errSlot m)
     (hCont : ∀ (ok : Bool) (err : BitVec 32) (H' : LkHeapMap) (ext' : AllocMap)
         (ed' : LkDecodeEnvData) (m' : Mem 64),
       LkHeapLeOn (HeapReach H (rcSupp rest)) H H' →
-      v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv KeepRawHook
+      v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
         rest F_out H' ext' ex hBag ed' td le errSlot m' → Q (ok, err, ()) m') :
     lkEnvStoreConstSpec v2EnvAddConstSpec (fun _ _ _ _ => False) v2EnvUpdateCleanSingleSpec
       (rt, 0#64, envRaw, ci, 1#32, ()) m Q (fun _ _ _ _ => False) := by
-  rcases hRun with ⟨hrtNe, hctxNe, hopsNe, hops48, hEnv, hTc, hInv, hCl, hSp, hm⟩
+  rcases hRun with ⟨hrtNe, hctxNe, hopsNe, hops48, hEnv, hTc, hInv, mH, hH, hSp, hm⟩
   dsimp only [lkEnvStoreConstSpec]; rw [ite_eq_left (by decide : (1#32 : BitVec 32) ≠ 0#32)]
   obtain ⟨mT, hm1, hT⟩ := ni_sep_tighten (by fperm hm :
     (td.mem (H, ext) stRaw rt 0#64 envRaw ⋆ _) m)
-  obtain ⟨mH, hm2, hH⟩ := ni_sep_tighten (by fperm hm1 : (HookInv (H, ext) hBag ⋆ _) m)
   let RestF := lkSfCtxMem ctxRaw stRaw hooks 64#64 128#64 le 0#32 ⋆
     lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw errSlot 0#32 ⋆ F_out
   let RnoE := bagAdd ex (bagAdd td.bag (bagAdd hBag rest))
@@ -1542,41 +1533,84 @@ private theorem ni_envStoreConst_step {rt hooks envRaw stRaw ctxRaw opsRaw pChk 
     heapReach_mono_roots (fun q hq => by dsimp only [RnoE, rcSupp, bagAdd] at hq ⊢; omega) hCiR
   have hEnvSp := ni_extSplit_to_envSplit (rt := rt) (hooks := hooks) (ctxRaw := ctxRaw)
     (opsRaw := opsRaw) (pChk := pChk) (pES := pES) (pIP := pIP) (pDE := pDE) (pAI := pAI)
-    (le := le) (errSlot := errSlot) hTc.1 hHookBase hT hH hSp
+    (le := le) (errSlot := errSlot) hTc.1 hT hSp
   dsimp only [lkCps, v2EnvAddConstSpec]
   refine ⟨H, ext, RnoE, ciV, ed,
     Eq mT ⋆ Eq mH ⋆ lkSfCtxMem ctxRaw stRaw hooks 64#64 128#64 le 0#32 ⋆
       lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw errSlot 0#32 ⋆ F_out,
     hrtNe, hEnv.1, hEnv.2,
-    fun rv h => absurd h (hNotRec rv), hCi, hCiRB, hInvB, hEnvSp, by fperm hm2,
+    fun rv h => absurd h (hNotRec rv), hCi, hCiRB, hInvB, hEnvSp, by fperm hm1,
     fun rc H1 ext1 ed1 m1 hsub hKeep hNew hE1 hE2 hInv1 _ hm1' => ?_⟩
   have hKeepT : ∀ q c, q ∈ mT → ext q = some c → ext1 q = some c := fun q c hq hqc =>
-    hKeep q c (fun _ hF => sep_mem_of_left
+    hKeep q c (Or.inr fun _ hF => sep_mem_of_left
       (by fperm hF : (Eq mT ⋆ (Eq mH ⋆ RestF)) _) fun _ he => he ▸ hq) hqc
-  have hKeepH : ∀ q c, q ∈ mH → ext q = some c → ext1 q = some c := fun q c hq hqc =>
-    hKeep q c (fun _ hF => sep_mem_of_left
-      (by fperm hF : (Eq mH ⋆ (Eq mT ⋆ RestF)) _) fun _ he => he ▸ hq) hqc
+  have hKeepH : ∀ q c, (q ∈ mH ∨ q = ctxRaw ∨ q = opsRaw ∨ q = stRaw ∨ q = envRaw) →
+      ext q = some c → ext1 q = some c :=
+    fun q c hq hqc => by
+      rcases hq with hq | rfl | rfl | rfl | rfl
+      · exact hKeep q c (Or.inr fun _ hF => sep_mem_of_left
+          (by fperm hF : (Eq mH ⋆ (Eq mT ⋆ RestF)) _) fun _ he => he ▸ hq) hqc
+      · exact hKeep q c (Or.inr fun _ hF => sep_mem_of_left
+          (by fperm hF : (lkSfCtxMem q stRaw hooks 64#64 128#64 le 0#32 ⋆ (Eq mT ⋆ Eq mH ⋆
+            lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI q errSlot 0#32 ⋆ F_out)) _)
+          fun _ hc => ni_ctxMem_base hc) hqc
+      · exact hKeep q c (Or.inr fun _ hF => sep_mem_of_left
+          (by fperm hF : (lkAddDeclTcOpsMem q pChk pES pIP pDE pAI ctxRaw errSlot 0#32 ⋆
+            (Eq mT ⋆ Eq mH ⋆ lkSfCtxMem ctxRaw stRaw hooks 64#64 128#64 le 0#32 ⋆ F_out)) _)
+          fun _ ho => ni_opsMem_base ho) hqc
+      · exact hKeepT q c (by
+          unfold LkDecodeTcStateData.mem at hT
+          exact sep_mem_of_left (by fperm hT : (cell64 q rt ⋆ _) _) fun _ hc =>
+            region_mem_base (by decide) (cell_to_region (b := 8) hc)) hqc
+      · exact hKeep q c (Or.inl rfl) hqc
+  have hBackH : ∀ q c, q ∈ mH → ext1 q = some c → ext q = some c := fun q c hq hqc => by
+    rcases hNew q c hqc with ⟨hneE, rfl⟩ | ⟨_, hOld⟩
+    · exfalso
+      obtain ⟨mE1, mR1, _, hd1, hE1m, hR1m⟩ := sep_iff.mp (by fperm hm1' :
+        (ed1.mem (H1, ext1) envRaw ⋆ (Eq mH ⋆ _)) m1)
+      have h1m : ed1.es ∈ mE1 := by
+        unfold LkDecodeEnvData.mem at hE1m; rw [ite_eq_right hneE] at hE1m
+        cases ht : ed1.tokEs with
+        | none => rw [ht] at hE1m; exact False.elim hE1m
+        | some c0 =>
+          rw [ht] at hE1m; obtain ⟨hsl, hraw, hsp⟩ := hE1m
+          exact sep_mem_of_left (by fperm hsp :
+            ((lkEnvSlots ed1.es ed1.slots ⋆
+              lkDecodeModel.rawSlack ed1.es (ed1.cap.toNat * 32) c0) ⋆ _) mE1) fun _ hS => by
+            cases hs : ed1.slots with
+            | nil =>
+              have hc0 : ed1.cap.toNat = 0 := by rw [← hsl, hs]; rfl
+              rw [hs, hc0] at hS; simp only [lkEnvSlots, Nat.zero_mul] at hS
+              dsimp only [lkDecodeModel, UnivDecodeBridgeWpBase.lkDecodeRawSlack] at hS
+              simp only [BitVec.add_zero, Nat.sub_zero, emp_sep] at hS
+              exact region_mem_base (by have := hraw.2.2.2.1; omega) hS
+            | cons s _ =>
+              rw [hs] at hS; unfold lkEnvSlots LkEnvSlot.atPtr at hS
+              exact sep_mem_of_left (by fperm hS : (cell64 ed1.es s.name ⋆ _) _) fun _ hc =>
+                region_mem_base (by decide) (cell_to_region (b := 8) hc)
+      have h2m : ed1.es ∈ mR1 := sep_mem_of_left hR1m fun _ he => he ▸ hq
+      have := ExtHashMap.mem_inter_iff.mpr ⟨h1m, h2m⟩
+      rw [← ExtHashMap.inter_eq, hd1] at this; exact ExtHashMap.not_mem_empty this
+    · exact hOld
   have hT1 : td.mem (H1, ext1) stRaw rt 0#64 envRaw mT := ni_tcMem_preserve hKeepT hT
-  have hH1 : HookInv (H1, ext1) hBag mH := hHookMono hsub.to_on hKeepH hH
+  have hH1 : HookInv (H1, ext1) hBag mH := hHookMono hsub.to_on hKeepH hBackH hH
   have hTc1 : v2AlignTcInv (H1, ext1) stRaw envRaw td := ni_alignTcInv_mono hTc hsub.to_on
-  have hCl1 : LkMpzAllocClosedOn H1 (rcSupp hBag) := lkMpzAllocClosedOn_mono hsub.to_on hCl
   have hSp1 := ni_extSplit_of_add hSp hNew
   have hm1a : (LkTwoZoneExtInv rt H1 LkPersistMap.empty ext1 ⋆ ed1.mem (H1, ext1) envRaw ⋆
-      td.mem (H1, ext1) stRaw rt 0#64 envRaw ⋆ HookInv (H1, ext1) hBag ⋆ RestF) m1 := by
+      td.mem (H1, ext1) stRaw rt 0#64 envRaw ⋆ Eq mH ⋆ RestF) m1 := by
     have h1 := sep_mono (P := Eq mT) (fun _ he => he ▸ hT1) (by fperm hm1')
-    have h2 := sep_mono (P := Eq mH) (fun _ he => he ▸ hH1) (by fperm h1)
-    fperm h2
+    fperm h1
   have hInv1' : v2HeapInv H1 (bagAdd ex (bagAdd ed1.bag (bagAdd td.bag (bagAdd hBag rest)))) :=
     v2HeapInv_weaken (fun q => by dsimp only [RnoE, bagAdd]; omega) hInv1
   by_cases hrc : rc ≠ 0#32
   · rw [ite_eq_left hrc]
     exact hCont false (lkQuotErrOfEnvRc rc) H1 ext1 ed1 m1 hsub.to_on
-      ⟨hrtNe, hctxNe, hopsNe, hops48, ⟨hE1, hE2⟩, hTc1, hInv1', hCl1, hSp1,
+      ⟨hrtNe, hctxNe, hopsNe, hops48, ⟨hE1, hE2⟩, hTc1, hInv1', mH, hH1, hSp1,
        by dsimp only [RestF] at hm1a; fperm hm1a⟩
   · rw [ite_eq_right hrc, ite_eq_left (by decide : (1#32 : BitVec 32) ≠ 0#32)]
     dsimp only [v2EnvUpdateCleanSingleSpec]
     refine ⟨hrtNe, H1, ext1, RnoE, ed1, ciV, td.mem (H1, ext1) stRaw rt 0#64 envRaw ⋆
-      HookInv (H1, ext1) hBag ⋆ RestF, ⟨hE1, hE2⟩, liveCInfoIn_mono hsub hCi, hInv1,
+      Eq mH ⋆ RestF, ⟨hE1, hE2⟩, liveCInfoIn_mono hsub hCi, hInv1,
       by fperm hm1a, fun _ ed2 m2 hbag2 hes2 hEnv2 hm2' => ?_⟩
     have hInv2 : v2HeapInv H1 (bagAdd ex (bagAdd ed2.bag (bagAdd td.bag (bagAdd hBag rest)))) := by
       rw [hbag2]; exact hInv1'
@@ -1585,51 +1619,48 @@ private theorem ni_envStoreConst_step {rt hooks envRaw stRaw ctxRaw opsRaw pChk 
       · exact Or.inl h
       · exact Or.inr ⟨fun hne heq => h ⟨hes2 ▸ hne, hes2 ▸ heq⟩, hq⟩)
     exact hCont true 0#32 H1 ext1 ed2 m2 hsub.to_on
-      ⟨hrtNe, hctxNe, hopsNe, hops48, hEnv2, hTc1, hInv2, hCl1, hSp2,
+      ⟨hrtNe, hctxNe, hopsNe, hops48, hEnv2, hTc1, hInv2, mH, hH1, hSp2,
        by dsimp only [RestF] at hm2'; fperm hm2'⟩
 
 private theorem ni_envErase_step {rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI nmPtr :
-    BitVec 64} {HookInv : DecodeSt → Bag → Mem 64 → Prop} {KeepRawHook : BitVec 64 → Prop}
+    BitVec 64} {HookInv : DecodeSt → Bag → Mem 64 → Prop}
     {needRoots rest ex hBag : Bag} {F_out : Mem 64 → Prop} {ed : LkDecodeEnvData}
     {td : LkDecodeTcStateData} {le errSlot : BitVec 32} {nm : LkName}
     {H : LkHeapMap} {ext : AllocMap} {m : Mem 64} {Q : Post [i32]}
     (hHookMono : ∀ {HA HB : LkHeapMap} {extA extB : AllocMap} {hB : Bag} {mH : Mem 64},
       LkHeapLeOn (HeapReach HA (rcSupp (bagAdd hB needRoots))) HA HB →
-      (∀ q c, q ∈ mH → extA q = some c → extB q = some c) →
+      (∀ q c, (q ∈ mH ∨ q = ctxRaw ∨ q = opsRaw ∨ q = stRaw ∨ q = envRaw) →
+        extA q = some c → extB q = some c) →
+      (∀ q c, q ∈ mH → extB q = some c → extA q = some c) →
       HookInv (HA, extA) hB mH → HookInv (HB, extB) hB mH)
-    (hHookBase : ∀ stX hBX mX, HookInv stX hBX mX → ∀ q, KeepRawHook q → q ∈ mX)
     (hNeed : ∀ q, 0 < needRoots q → 0 < rest q)
     (hNm : LiveNameIn H nmPtr nm) (hNmR : HeapReach H (rcSupp rest) nmPtr)
     (hRun : v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
-      KeepRawHook rest F_out H ext ex hBag ed td le errSlot m)
+      rest F_out H ext ex hBag ed td le errSlot m)
     (hCont : ∀ (rc : BitVec 32) (H' : LkHeapMap) (ed' : LkDecodeEnvData) (m' : Mem 64),
       LkHeapLeOn (HeapReach H (rcSupp rest)) H H' →
-      v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv KeepRawHook
+      v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
         rest F_out H' ext ex hBag ed' td le errSlot m' → Q (rc, ()) m') :
     v2EnvEraseSpec (rt, 0#64, envRaw, nmPtr, ()) m Q (fun _ _ _ _ => False) := by
-  rcases hRun with ⟨hrtNe, hctxNe, hopsNe, hops48, hEnv, hTc, hInv, hCl, hSp, hm⟩
+  rcases hRun with ⟨hrtNe, hctxNe, hopsNe, hops48, hEnv, hTc, hInv, mH, hH, hSp, hm⟩
   let RnoE := bagAdd ex (bagAdd td.bag (bagAdd hBag rest))
   have hInvB : v2HeapInv H (bagAdd ed.bag RnoE) :=
     v2HeapInv_weaken (fun q => by dsimp only [RnoE, bagAdd]; omega) hInv
   have hNmRB : HeapReach H (rcSupp RnoE) nmPtr :=
     heapReach_mono_roots (fun q hq => by dsimp only [RnoE, rcSupp, bagAdd] at hq ⊢; omega) hNmR
   have hFr : LkExtFramed ext (ed.mem (H, ext) envRaw ⋆ (td.mem (H, ext) stRaw rt 0#64 envRaw ⋆
-      HookInv (H, ext) hBag ⋆ lkSfCtxMem ctxRaw stRaw hooks 64#64 128#64 le 0#32 ⋆
+      Eq mH ⋆ lkSfCtxMem ctxRaw stRaw hooks 64#64 128#64 le 0#32 ⋆
       lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw errSlot 0#32 ⋆ F_out)) := by
     have h1 := ni_extSplit_to_extFramed (rt := rt) (hooks := hooks) (pChk := pChk) (pES := pES)
-      (pIP := pIP) (pDE := pDE) (pAI := pAI) (hBag := hBag) (le := le) (errSlot := errSlot)
-      hTc.1 hHookBase hSp
+      (pIP := pIP) (pDE := pDE) (pAI := pAI) (le := le) (errSlot := errSlot) hTc.1 hSp
     intro q c hqc mx hmx; exact h1 q c hqc mx (by fperm hmx)
   dsimp only [v2EnvEraseSpec]
-  refine ⟨H, ext, RnoE, nm, ed, td.mem (H, ext) stRaw rt 0#64 envRaw ⋆ HookInv (H, ext) hBag ⋆
+  refine ⟨H, ext, RnoE, nm, ed, td.mem (H, ext) stRaw rt 0#64 envRaw ⋆ Eq mH ⋆
     lkSfCtxMem ctxRaw stRaw hooks 64#64 128#64 le 0#32 ⋆
     lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw errSlot 0#32 ⋆ F_out,
     hEnv.1, hEnv.2, hNm, hNmRB, hInvB, hFr, by fperm hm,
     fun rc H1 ed1 m1 hle _ hesEq hE1 hE2 hInv1 _ hm1 => ?_⟩
   have hleT : LkHeapLeOn (HeapReach H (rcSupp td.bag)) H H1 :=
-    hle.anti fun _ => heapReach_mono_roots fun q hq => by
-      dsimp only [RnoE, rcSupp, bagAdd] at hq ⊢; omega
-  have hleH : LkHeapLeOn (HeapReach H (rcSupp hBag)) H H1 :=
     hle.anti fun _ => heapReach_mono_roots fun q hq => by
       dsimp only [RnoE, rcSupp, bagAdd] at hq ⊢; omega
   have hleHN : LkHeapLeOn (HeapReach H (rcSupp (bagAdd hBag needRoots))) H H1 :=
@@ -1642,125 +1673,128 @@ private theorem ni_envErase_step {rt hooks envRaw stRaw ctxRaw opsRaw pChk pES p
       dsimp only [RnoE, rcSupp, bagAdd] at hq ⊢; omega
   have hm1a := sep_mono (P := td.mem (H, ext) stRaw rt 0#64 envRaw)
     (fun _ hx => ni_tcMem_heap_irrel (HB := H1) hx) (by fperm hm1)
-  have hm1b := sep_mono (P := HookInv (H, ext) hBag)
-    (fun _ hx => hHookMono hleHN (fun _ _ _ h => h) hx) (by fperm hm1a)
   have hInv1' : v2HeapInv H1 (bagAdd ex (bagAdd ed1.bag (bagAdd td.bag (bagAdd hBag rest)))) :=
     v2HeapInv_weaken (fun q => by dsimp only [RnoE, bagAdd]; omega) hInv1
   exact hCont rc H1 ed1 m1 hleR
     ⟨hrtNe, hctxNe, hopsNe, hops48, ⟨hE1, hE2⟩, ni_alignTcInv_mono hTc hleT, hInv1',
-     lkMpzAllocClosedOn_mono hleH hCl, hesEq ▸ hSp, by fperm hm1b⟩
+     mH, hHookMono hleHN (fun _ _ _ h => h) (fun _ _ _ h => h) hH, hesEq ▸ hSp,
+     by fperm hm1a⟩
 
 private theorem ni_tcExprCall_step {Ψ_ad : CodeSpecEnv}
     {rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI off fnPtr e a5 : BitVec 64}
     {fb safety le errSlot : BitVec 32}
-    {HookInv : DecodeSt → Bag → Mem 64 → Prop} {KeepRawHook : BitVec 64 → Prop}
+    {HookInv : DecodeSt → Bag → Mem 64 → Prop}
     {needRoots rest ex hBag : Bag} {F_out : Mem 64 → Prop} {ed : LkDecodeEnvData}
     {td : LkDecodeTcStateData} {H : LkHeapMap} {ext : AllocMap} {m : Mem 64}
     {Q : Post [.bool, i64, i32]} {LiveR : LkHeapMap → BitVec 64 → Prop}
     (hHookMono : ∀ {HA HB : LkHeapMap} {extA extB : AllocMap} {hB : Bag} {mH : Mem 64},
       LkHeapLeOn (HeapReach HA (rcSupp (bagAdd hB needRoots))) HA HB →
-      (∀ q c, q ∈ mH → extA q = some c → extB q = some c) →
+      (∀ q c, (q ∈ mH ∨ q = ctxRaw ∨ q = opsRaw ∨ q = stRaw ∨ q = envRaw) →
+        extA q = some c → extB q = some c) →
+      (∀ q c, q ∈ mH → extB q = some c → extA q = some c) →
       HookInv (HA, extA) hB mH → HookInv (HB, extB) hB mH)
-    (hHookBase : ∀ stX hBX mX, HookInv stX hBX mX → ∀ q, KeepRawHook q → q ∈ mX)
     (hNeed : ∀ q, 0 < needRoots q → 0 < rest q)
     (hOff : (off = 0#64 ∧ fnPtr = pChk) ∨ (off = 8#64 ∧ fnPtr = pES))
     (hRun : v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
-      KeepRawHook rest F_out H ext ex hBag ed td le errSlot m)
+      rest F_out H ext ex hBag ed td le errSlot m)
     (hCall : ∀ (mw : Mem 64),
-      v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv KeepRawHook
+      v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
         rest F_out H ext ex hBag ed td le 0#32 mw →
       Ψ_ad fnPtr [i64, i64, i32, i64, i64, i64] [i64]
         (ctxRaw, envRaw, safety, e, a5, opsRaw + 48#64, ()) mw
         (fun (r, ()) m1 =>
-          ∃ (H1 : LkHeapMap) (ext1 : AllocMap) (ex1 hBag1 : Bag) (td1 : LkDecodeTcStateData)
-            (le1 err1 : BitVec 32),
+          ∃ (H1 : LkHeapMap) (ext1 : AllocMap) (ex1 hBag1 : Bag) (ed1 : LkDecodeEnvData)
+            (td1 : LkDecodeTcStateData) (le1 err1 : BitVec 32),
             LkHeapLeOn (HeapReach H (rcSupp rest)) H H1 ∧
             (r ≠ 0#64 → LiveR H1 r) ∧
             v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
-              KeepRawHook (if r = 0#64 then rest else bagAdd (bagSingle r) rest) F_out
-              H1 ext1 ex1 hBag1 ed td1 le1 err1 m1)
+              (if r = 0#64 then rest else bagAdd (bagSingle r) rest) F_out
+              H1 ext1 ex1 hBag1 ed1 td1 le1 err1 m1)
         (fun _ _ _ _ => False))
     (hCont : ∀ (ok : Bool) (r : BitVec 64) (err : BitVec 32) (H' : LkHeapMap) (ext' : AllocMap)
-        (ex' hBag' : Bag) (td' : LkDecodeTcStateData) (le' es' : BitVec 32) (m' : Mem 64),
+        (ex' hBag' : Bag) (ed' : LkDecodeEnvData) (td' : LkDecodeTcStateData) (le' es' : BitVec 32)
+        (m' : Mem 64),
       LkHeapLeOn (HeapReach H (rcSupp rest)) H H' →
       (ok = true → r ≠ 0#64 ∧ LiveR H' r) →
-      v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv KeepRawHook
+      v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
         (if ok then bagAdd (bagSingle r) rest else rest) F_out
-        H' ext' ex' hBag' ed td' le' es' m' → Q (ok, r, err, ()) m') :
+        H' ext' ex' hBag' ed' td' le' es' m' → Q (ok, r, err, ()) m') :
     v2TcExprCallSpec Ψ_ad off fb (rt, opsRaw, envRaw, safety, e, a5, ()) m Q
       (fun _ _ _ _ => False) := by
-  have hm := hRun.2.2.2.2.2.2.2.2.2
+  rcases hRun with ⟨hrtNe, hctxNe, hopsNe, hops48, hEnv, hTc, hInv, mH, hH, hSp, hm⟩
   have hCell : ∃ R1, (cell64 (opsRaw + off) fnPtr ⋆ cell64 (opsRaw + 40#64) ctxRaw ⋆
       cell (t := i32) (opsRaw + 48#64) errSlot ⋆ R1) m ∧
       ∀ mw, (cell64 (opsRaw + off) fnPtr ⋆ cell64 (opsRaw + 40#64) ctxRaw ⋆
         cell (t := i32) (opsRaw + 48#64) 0#32 ⋆ R1) mw →
-      v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv KeepRawHook
+      v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
         rest F_out H ext ex hBag ed td le 0#32 mw := by
     rcases hOff with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
     · refine ⟨LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ ed.mem (H, ext) envRaw ⋆
-        td.mem (H, ext) stRaw rt 0#64 envRaw ⋆ HookInv (H, ext) hBag ⋆
+        td.mem (H, ext) stRaw rt 0#64 envRaw ⋆ Eq mH ⋆
         lkSfCtxMem ctxRaw stRaw hooks 64#64 128#64 le 0#32 ⋆
         cell64 (opsRaw + 8#64) pES ⋆ cell64 (opsRaw + 16#64) pIP ⋆
         cell64 (opsRaw + 24#64) pDE ⋆ cell64 (opsRaw + 32#64) pAI ⋆
         cell (t := i32) (opsRaw + 52#64) 0#32 ⋆ F_out,
         by unfold lkAddDeclTcOpsMem at hm; rw [BitVec.add_zero]; fperm hm,
-        fun mw hmw => ⟨hRun.1, hRun.2.1, hRun.2.2.1, hRun.2.2.2.1, hRun.2.2.2.2.1,
-          hRun.2.2.2.2.2.1, hRun.2.2.2.2.2.2.1, hRun.2.2.2.2.2.2.2.1, hRun.2.2.2.2.2.2.2.2.1,
+        fun mw hmw => ⟨hrtNe, hctxNe, hopsNe, hops48, hEnv, hTc, hInv, mH, hH, hSp,
           by unfold lkAddDeclTcOpsMem; rw [BitVec.add_zero] at hmw; fperm hmw⟩⟩
     · refine ⟨LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ ed.mem (H, ext) envRaw ⋆
-        td.mem (H, ext) stRaw rt 0#64 envRaw ⋆ HookInv (H, ext) hBag ⋆
+        td.mem (H, ext) stRaw rt 0#64 envRaw ⋆ Eq mH ⋆
         lkSfCtxMem ctxRaw stRaw hooks 64#64 128#64 le 0#32 ⋆
         cell64 opsRaw pChk ⋆ cell64 (opsRaw + 16#64) pIP ⋆
         cell64 (opsRaw + 24#64) pDE ⋆ cell64 (opsRaw + 32#64) pAI ⋆
         cell (t := i32) (opsRaw + 52#64) 0#32 ⋆ F_out,
         by unfold lkAddDeclTcOpsMem at hm; fperm hm,
-        fun mw hmw => ⟨hRun.1, hRun.2.1, hRun.2.2.1, hRun.2.2.2.1, hRun.2.2.2.2.1,
-          hRun.2.2.2.2.2.1, hRun.2.2.2.2.2.2.1, hRun.2.2.2.2.2.2.2.1, hRun.2.2.2.2.2.2.2.2.1,
+        fun mw hmw => ⟨hrtNe, hctxNe, hopsNe, hops48, hEnv, hTc, hInv, mH, hH, hSp,
           by unfold lkAddDeclTcOpsMem; fperm hmw⟩⟩
   obtain ⟨R1, hm1, hPack⟩ := hCell
   refine ⟨fnPtr, ctxRaw, errSlot, R1, hm1, fun mw hmw => ⟨_, hCall mw (hPack mw hmw), ?_⟩⟩
-  rintro raw m1 ⟨H1, ext1, ex1, hBag1, td1, le1, err1, hle1, hLive1, hRun1⟩
-  have hm1' := hRun1.2.2.2.2.2.2.2.2.2
+  rintro raw m1 ⟨H1, ext1, ex1, hBag1, ed1, td1, le1, err1, hle1, hLive1, hRun1⟩
+  obtain ⟨_, _, _, hm1'⟩ := hRun1.2.2.2.2.2.2.2
   refine ⟨err1, _, by unfold lkAddDeclTcOpsMem at hm1'; fperm hm1', ?_⟩
   by_cases hb : err1 ≠ 0#32 ∨ raw = 0#64
   · rw [ite_eq_left hb]
     by_cases hr : raw ≠ 0#64
     · rw [ite_eq_left hr]; rw [ite_eq_right hr] at hRun1
-      exact ni_decPtr_step hHookMono hHookBase hNeed hRun1 fun _ H2 m2 hle2 hRun2 =>
-        hCont false 0#64 _ H2 ext1 ex1 hBag1 td1 le1 err1 m2
+      exact ni_decPtr_step hHookMono hNeed hRun1 fun _ H2 m2 hle2 hRun2 =>
+        hCont false 0#64 _ H2 ext1 ex1 hBag1 ed1 td1 le1 err1 m2
           (lkHeapLeOn_reach_trans hle1 hle2) (fun h => by cases h) hRun2
     · rw [ite_eq_right hr]; have hr0 : raw = 0#64 := Classical.not_not.mp hr
       rw [ite_eq_left hr0] at hRun1
-      exact hCont false 0#64 _ H1 ext1 ex1 hBag1 td1 le1 err1 m1 hle1 (fun h => by cases h) hRun1
+      exact hCont false 0#64 _ H1 ext1 ex1 hBag1 ed1 td1 le1 err1 m1 hle1 (fun h =>
+        by cases h) hRun1
   · rw [ite_eq_right hb]
     have hrne : raw ≠ 0#64 := fun hx => hb (Or.inr hx)
     rw [ite_eq_right hrne] at hRun1
-    exact hCont true raw 0#32 H1 ext1 ex1 hBag1 td1 le1 err1 m1 hle1 (fun _ => ⟨hrne, hLive1 hrne⟩)
+    exact hCont true raw 0#32 H1 ext1 ex1 hBag1 ed1 td1 le1 err1 m1 hle1 (fun _ => ⟨hrne,
+      hLive1 hrne⟩)
       hRun1
 
 private theorem ni_checkConstantVal_step {Ψ_ad : CodeSpecEnv}
     {rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI cvp : BitVec 64}
     {safety le errSlot : BitVec 32} {cv : LkConstantVal}
-    {HookInv : DecodeSt → Bag → Mem 64 → Prop} {KeepRawHook : BitVec 64 → Prop}
+    {HookInv : DecodeSt → Bag → Mem 64 → Prop}
     {needRoots rest ex hBag : Bag} {F_out : Mem 64 → Prop} {ed : LkDecodeEnvData}
     {td : LkDecodeTcStateData} {H : LkHeapMap} {ext : AllocMap} {m : Mem 64}
     {Q : Post [.bool, i32]}
     (hHookMono : ∀ {HA HB : LkHeapMap} {extA extB : AllocMap} {hB : Bag} {mH : Mem 64},
       LkHeapLeOn (HeapReach HA (rcSupp (bagAdd hB needRoots))) HA HB →
-      (∀ q c, q ∈ mH → extA q = some c → extB q = some c) →
+      (∀ q c, (q ∈ mH ∨ q = ctxRaw ∨ q = opsRaw ∨ q = stRaw ∨ q = envRaw) →
+        extA q = some c → extB q = some c) →
+      (∀ q c, q ∈ mH → extB q = some c → extA q = some c) →
       HookInv (HA, extA) hB mH → HookInv (HB, extB) hB mH)
-    (hHookBase : ∀ stX hBX mX, HookInv stX hBX mX → ∀ q, KeepRawHook q → q ∈ mX)
     (hNeed : ∀ q, 0 < needRoots q → 0 < rest q)
     (hTc4 : v2AdAlignTc4Safe Ψ_ad rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
-      KeepRawHook needRoots F_out)
+      needRoots F_out)
     (hcv : cv.Realizes H LkPersistMap.empty cvp) (hcvR : HeapReach H (rcSupp rest) cvp)
     (hRun : v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
-      KeepRawHook rest F_out H ext ex hBag ed td le errSlot m)
+      rest F_out H ext ex hBag ed td le errSlot m)
     (hCont : ∀ (ok : Bool) (err : BitVec 32) (H' : LkHeapMap) (ext' : AllocMap)
-        (ex' hBag' : Bag) (td' : LkDecodeTcStateData) (le' es' : BitVec 32) (m' : Mem 64),
+        (ex' hBag' : Bag) (ed' : LkDecodeEnvData) (td' : LkDecodeTcStateData) (le' es' : BitVec 32)
+        (m' : Mem 64),
       LkHeapLeOn (HeapReach H (rcSupp rest)) H H' →
-      v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv KeepRawHook
-        rest F_out H' ext' ex' hBag' ed td' le' es' m' → Q (ok, err, ()) m') :
+      v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
+        rest F_out H' ext' ex' hBag' ed' td' le' es' m' → Q (ok, err, ()) m') :
     v2LeanCheckConstantValSpec Ψ_ad (rt, 0#64, envRaw, cvp, safety, opsRaw, ()) m Q
       (fun _ _ _ _ => False) := by
   rcases cv with ⟨nm, lps, ty⟩
@@ -1768,17 +1802,17 @@ private theorem ni_checkConstantVal_step {Ψ_ad : CodeSpecEnv}
   have hnpR := ni_reach_child (c := np) hcvR hcvC (by simp)
   have hlpR := ni_reach_child (c := lp) hcvR hcvC (by simp)
   have htpR := ni_reach_child (c := tp) hcvR hcvC (by simp)
-  rcases hRun with ⟨hrtNe, hctxNe, hopsNe, hops48, hEnv, hTc, hInv, hCl, hSp, hm⟩
+  rcases hRun with ⟨hrtNe, hctxNe, hopsNe, hops48, hEnv, hTc, hInv, mH, hH, hSp, hm⟩
   have hRun0 : v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
-      KeepRawHook rest F_out H ext ex hBag ed td le errSlot m :=
-    ⟨hrtNe, hctxNe, hopsNe, hops48, hEnv, hTc, hInv, hCl, hSp, hm⟩
+      rest F_out H ext ex hBag ed td le errSlot m :=
+    ⟨hrtNe, hctxNe, hopsNe, hops48, hEnv, hTc, hInv, mH, hH, hSp, hm⟩
   dsimp only [v2LeanCheckConstantValSpec]
   rw [ite_eq_right (not_or.mpr ⟨hrtNe, not_or.mpr ⟨hEnv.1.1, not_or.mpr ⟨hcvC.1,
     by rw [hcvC.2.1]; decide⟩⟩⟩), ite_eq_right hopsNe]
   refine ⟨pChk, pES, _, by unfold lkAddDeclTcOpsMem at hm; fperm hm, ?_⟩
   by_cases hfn : pChk = 0#64 ∨ pES = 0#64
   · rw [ite_eq_left hfn]
-    exact hCont false 13#32 H ext ex hBag td le errSlot m (LkHeapLeOn.refl _ H) hRun0
+    exact hCont false 13#32 H ext ex hBag ed td le errSlot m (LkHeapLeOn.refl _ H) hRun0
   rw [ite_eq_right hfn]
   have hinv := lkTwoZoneExt_to_liveHeapInv (by fperm hm) hInv.1.2.2.2.2.2.1
   dsimp only [lkCps]
@@ -1794,14 +1828,14 @@ private theorem ni_checkConstantVal_step {Ψ_ad : CodeSpecEnv}
   have hnpRB : HeapReach H (rcSupp RnoE) np :=
     heapReach_mono_roots (fun q hq => by dsimp only [RnoE, rcSupp, bagAdd] at hq ⊢; omega) hnpR
   refine v2_envContains_of_local ⟨rt, H, ext, RnoE, nm, ed,
-    td.mem (H, ext) stRaw rt 0#64 envRaw ⋆ HookInv (H, ext) hBag ⋆
+    td.mem (H, ext) stRaw rt 0#64 envRaw ⋆ Eq mH ⋆
     lkSfCtxMem ctxRaw stRaw hooks 64#64 128#64 le 0#32 ⋆
     lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw errSlot 0#32 ⋆ F_out,
     hEnv.1, hnm, hnpRB, hInvB, by fperm hm, fun c => ?_⟩
   dsimp only [lkExpVoidCps, lkCps, lkExpectOkRcSpec]
   by_cases hc : (if c ≠ 0#32 then 2#32 else 0#32) ≠ 0#32
   · rw [ite_eq_left hc]; simp only [↓reduceIte]
-    exact hCont false _ H ext ex hBag td le errSlot m (LkHeapLeOn.refl _ H) hRun0
+    exact hCont false _ H ext ex hBag ed td le errSlot m (LkHeapLeOn.refl _ H) hRun0
   rw [ite_eq_right hc]; simp only [Bool.true_eq_false, ↓reduceIte]
   -- `lk_check_dup_univ_params`
   dsimp only [lkCheckDupUnivParamsSpec]; rw [ite_eq_right (ni_liveLps_ne_zero hlps)]
@@ -1811,52 +1845,52 @@ private theorem ni_checkConstantVal_step {Ψ_ad : CodeSpecEnv}
   dsimp only [lkExpVoidCps, lkCps, lkExpectOkRcSpec]
   by_cases hnd : (if lps.Nodup then 0#32 else 13#32) ≠ 0#32
   · rw [ite_eq_left hnd]; simp only [↓reduceIte]
-    exact hCont false _ H ext ex hBag td le errSlot m (LkHeapLeOn.refl _ H) hRun0
+    exact hCont false _ H ext ex hBag ed td le errSlot m (LkHeapLeOn.refl _ H) hRun0
   rw [ite_eq_right hnd]; simp only [Bool.true_eq_false, ↓reduceIte]
   -- `v2ExprCheckStructSpec`
   dsimp only [v2ExprCheckStructSpec]
   refine ⟨H, ext, bagAdd ex (bagAdd ed.bag (bagAdd td.bag (bagAdd hBag rest))), ty,
-    ed.mem (H, ext) envRaw ⋆ td.mem (H, ext) stRaw rt 0#64 envRaw ⋆ HookInv (H, ext) hBag ⋆
+    ed.mem (H, ext) envRaw ⋆ td.mem (H, ext) stRaw rt 0#64 envRaw ⋆ Eq mH ⋆
     lkSfCtxMem ctxRaw stRaw hooks 64#64 128#64 le 0#32 ⋆
     lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw errSlot 0#32 ⋆ F_out,
     hInv, hty,
     heapReach_mono_roots (fun q hq => by dsimp only [rcSupp, bagAdd] at hq ⊢; omega) htpR,
     ni_extSplit_to_extFramed (rt := rt) (hooks := hooks) (pChk := pChk) (pES := pES)
-      (pIP := pIP) (pDE := pDE) (pAI := pAI) (hBag := hBag) (le := le) (errSlot := errSlot)
-      hTc.1 hHookBase hSp, by fperm hm, fun rcS m1 hm1 => ?_⟩
+      (pIP := pIP) (pDE := pDE) (pAI := pAI) (le := le) (errSlot := errSlot) hTc.1 hSp,
+    by fperm hm, fun rcS m1 hm1 => ?_⟩
   have hRun1 : v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
-      KeepRawHook rest F_out H ext ex hBag ed td le errSlot m1 :=
-    ⟨hrtNe, hctxNe, hopsNe, hops48, hEnv, hTc, hInv, hCl, hSp, by fperm hm1⟩
+      rest F_out H ext ex hBag ed td le errSlot m1 :=
+    ⟨hrtNe, hctxNe, hopsNe, hops48, hEnv, hTc, hInv, mH, hH, hSp, by fperm hm1⟩
   dsimp only [lkExpVoidCps, lkCps, lkExpectOkRcSpec]
   by_cases hrs : rcS ≠ 0#32
   · rw [ite_eq_left hrs]; simp only [↓reduceIte]
-    exact hCont false _ H ext ex hBag td le errSlot m1 (LkHeapLeOn.refl _ H) hRun1
+    exact hCont false _ H ext ex hBag ed td le errSlot m1 (LkHeapLeOn.refl _ H) hRun1
   rw [ite_eq_right hrs]; simp only [Bool.true_eq_false, ↓reduceIte]
   have hinv1 := lkTwoZoneExt_to_liveHeapInv (by fperm hm1) hInv.1.2.2.2.2.2.1
   refine ni_checkNoMf hinv1 hty fun rcM => ?_
   dsimp only [lkExpVoidCps, lkCps, lkExpectOkRcSpec]
   by_cases hrm : rcM ≠ 0#32
   · rw [ite_eq_left hrm]; simp only [↓reduceIte]
-    exact hCont false _ H ext ex hBag td le errSlot m1 (LkHeapLeOn.refl _ H) hRun1
+    exact hCont false _ H ext ex hBag ed td le errSlot m1 (LkHeapLeOn.refl _ H) hRun1
   rw [ite_eq_right hrm]; simp only [Bool.true_eq_false, ↓reduceIte]
   refine ni_checkNoLb hinv1 hty fun rcL => ?_
   dsimp only [lkExpVoidCps, lkCps, lkExpectOkRcSpec]
   by_cases hrl : rcL ≠ 0#32
   · rw [ite_eq_left hrl]; simp only [↓reduceIte]
-    exact hCont false _ H ext ex hBag td le errSlot m1 (LkHeapLeOn.refl _ H) hRun1
+    exact hCont false _ H ext ex hBag ed td le errSlot m1 (LkHeapLeOn.refl _ H) hRun1
   rw [ite_eq_right hrl]; simp only [Bool.true_eq_false, ↓reduceIte]
   -- `pChk` then `pES` + `lk_dec`!
   dsimp only [lkExpValCps, lkCps]
   refine ni_tcExprCall_step (LiveR := fun Hx r => ∃ rV, LiveExprIn Hx r rV)
-    hHookMono hHookBase hNeed (Or.inl ⟨rfl, rfl⟩) hRun1
+    hHookMono hNeed (Or.inl ⟨rfl, rfl⟩) hRun1
     (fun mw hmw => hTc4.1 rest tp lp ty lps safety le 0#32 H ext ex hBag ed td mw _
       hNeed hty htpR hlps hlpR hmw
-      fun r H2 ext2 ex2 hBag2 td2 le2 err2 m2 hle2 hLive2 hRun2 =>
-        ⟨H2, ext2, ex2, hBag2, td2, le2, err2, hle2, hLive2, hRun2⟩)
-    fun ok1 sortE err1 H2 ext2 ex2 hBag2 td2 le2 es2 m2 hle2 hLive2 hRun2 => ?_
+      fun r H2 ext2 ex2 hBag2 ed2 td2 le2 err2 m2 hle2 hLive2 hRun2 =>
+        ⟨H2, ext2, ex2, hBag2, ed2, td2, le2, err2, hle2, hLive2, hRun2⟩)
+    fun ok1 sortE err1 H2 ext2 ex2 hBag2 ed2 td2 le2 es2 m2 hle2 hLive2 hRun2 => ?_
   dsimp only; cases ok1
   · simp only [↓reduceIte]
-    exact hCont false err1 H2 ext2 ex2 hBag2 td2 le2 es2 m2 hle2 hRun2
+    exact hCont false err1 H2 ext2 ex2 hBag2 ed2 td2 le2 es2 m2 hle2 hRun2
   simp only [Bool.true_eq_false, ↓reduceIte]
   simp only [↓reduceIte] at hRun2
   obtain ⟨_, sortV, hSortV⟩ := hLive2 rfl
@@ -1870,111 +1904,114 @@ private theorem ni_checkConstantVal_step {Ψ_ad : CodeSpecEnv}
       (UnivMpzBoundLeBase.heapReach_mono_leOn_sub (heapClosed_reach _ _) hle2
         (fun _ hq => TwoZoneReach.root hq) tp htpR)
   refine ni_tcExprCall_step (LiveR := fun Hx r => ∃ uV, LiveExprIn Hx r (.sort uV))
-    hHookMono hHookBase hNeed2 (Or.inr ⟨rfl, rfl⟩) hRun2
+    hHookMono hNeed2 (Or.inr ⟨rfl, rfl⟩) hRun2
     (fun mw hmw => hTc4.2.1 (bagAdd (bagSingle sortE) rest) sortE tp sortV safety le2 0#32
-      H2 ext2 ex2 hBag2 ed td2 mw _ hNeed2 hSortV hSortR (Or.inr ⟨⟨ty, hTy2⟩, hTpR2⟩) hmw
-      fun r H3 ext3 ex3 hBag3 td3 le3 err3 m3 hle3 hLive3 hRun3 =>
-        ⟨H3, ext3, ex3, hBag3, td3, le3, err3, hle3, hLive3, hRun3⟩)
-    fun ok2 ens err2 H3 ext3 ex3 hBag3 td3 le3 es3 m3 hle3 _ hRun3 => ?_
+      H2 ext2 ex2 hBag2 ed2 td2 mw _ hNeed2 hSortV hSortR (Or.inr ⟨⟨ty, hTy2⟩, hTpR2⟩) hmw
+      fun r H3 ext3 ex3 hBag3 ed3 td3 le3 err3 m3 hle3 hLive3 hRun3 =>
+        ⟨H3, ext3, ex3, hBag3, ed3, td3, le3, err3, hle3, hLive3, hRun3⟩)
+    fun ok2 ens err2 H3 ext3 ex3 hBag3 ed3 td3 le3 es3 m3 hle3 _ hRun3 => ?_
   have hle03 := lkHeapLeOn_reach_trans hle2 (hle3.anti fun _ => heapReach_mono_roots fun _ =>
     bagAdd_pos_right)
   dsimp only; cases ok2
   · simp only [↓reduceIte]
-    exact ni_decPtr_step hHookMono hHookBase hNeed hRun3 fun _ H4 m4 hle4 hRun4 =>
-      hCont false err2 H4 ext3 ex3 hBag3 td3 le3 es3 m4 (lkHeapLeOn_reach_trans hle03 hle4) hRun4
+    exact ni_decPtr_step hHookMono hNeed hRun3 fun _ H4 m4 hle4 hRun4 =>
+      hCont false err2 H4 ext3 ex3 hBag3 ed3 td3 le3 es3 m4
+        (lkHeapLeOn_reach_trans hle03 hle4) hRun4
   simp only [Bool.true_eq_false, ↓reduceIte]
-  refine ni_decPtr_step hHookMono hHookBase hNeed2 hRun3 fun _ H4 m4 hle4 hRun4 =>
-    ni_decPtr_step hHookMono hHookBase hNeed hRun4 fun _ H5 m5 hle5 hRun5 =>
-      hCont true 0#32 H5 ext3 ex3 hBag3 td3 le3 es3 m5
+  refine ni_decPtr_step hHookMono hNeed2 hRun3 fun _ H4 m4 hle4 hRun4 =>
+    ni_decPtr_step hHookMono hNeed hRun4 fun _ H5 m5 hle5 hRun5 =>
+      hCont true 0#32 H5 ext3 ex3 hBag3 ed3 td3 le3 es3 m5
         (lkHeapLeOn_reach_trans hle03 (lkHeapLeOn_reach_trans
           (hle4.anti fun _ => heapReach_mono_roots fun _ => bagAdd_pos_right) hle5)) hRun5
 
 private theorem ni_checkValHasType_step {Ψ_ad : CodeSpecEnv}
     {rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI cvp valp : BitVec 64}
     {safety le errSlot : BitVec 32} {cv : LkConstantVal} {valV : LkExpr}
-    {HookInv : DecodeSt → Bag → Mem 64 → Prop} {KeepRawHook : BitVec 64 → Prop}
+    {HookInv : DecodeSt → Bag → Mem 64 → Prop}
     {needRoots rest ex hBag : Bag} {F_out : Mem 64 → Prop} {ed : LkDecodeEnvData}
     {td : LkDecodeTcStateData} {H : LkHeapMap} {ext : AllocMap} {m : Mem 64}
     {Q : Post [.bool, i32]}
     (hHookMono : ∀ {HA HB : LkHeapMap} {extA extB : AllocMap} {hB : Bag} {mH : Mem 64},
       LkHeapLeOn (HeapReach HA (rcSupp (bagAdd hB needRoots))) HA HB →
-      (∀ q c, q ∈ mH → extA q = some c → extB q = some c) →
+      (∀ q c, (q ∈ mH ∨ q = ctxRaw ∨ q = opsRaw ∨ q = stRaw ∨ q = envRaw) →
+        extA q = some c → extB q = some c) →
+      (∀ q c, q ∈ mH → extB q = some c → extA q = some c) →
       HookInv (HA, extA) hB mH → HookInv (HB, extB) hB mH)
-    (hHookBase : ∀ stX hBX mX, HookInv stX hBX mX → ∀ q, KeepRawHook q → q ∈ mX)
     (hNeed : ∀ q, 0 < needRoots q → 0 < rest q)
     (hTc4 : v2AdAlignTc4Safe Ψ_ad rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
-      KeepRawHook needRoots F_out)
+      needRoots F_out)
     (hcv : cv.Realizes H LkPersistMap.empty cvp) (hcvR : HeapReach H (rcSupp rest) cvp)
     (hval : LiveExprIn H valp valV) (hvalR : HeapReach H (rcSupp rest) valp)
     (hRun : v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
-      KeepRawHook rest F_out H ext ex hBag ed td le errSlot m)
+      rest F_out H ext ex hBag ed td le errSlot m)
     (hCont : ∀ (ok : Bool) (err : BitVec 32) (H' : LkHeapMap) (ext' : AllocMap)
-        (ex' hBag' : Bag) (td' : LkDecodeTcStateData) (le' es' : BitVec 32) (m' : Mem 64),
+        (ex' hBag' : Bag) (ed' : LkDecodeEnvData) (td' : LkDecodeTcStateData) (le' es' : BitVec 32)
+        (m' : Mem 64),
       LkHeapLeOn (HeapReach H (rcSupp rest)) H H' →
-      v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv KeepRawHook
-        rest F_out H' ext' ex' hBag' ed td' le' es' m' → Q (ok, err, ()) m') :
+      v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
+        rest F_out H' ext' ex' hBag' ed' td' le' es' m' → Q (ok, err, ()) m') :
     v2LeanCheckValHasTypeSpec Ψ_ad (rt, envRaw, cvp, valp, safety, opsRaw, ()) m Q
       (fun _ _ _ _ => False) := by
   rcases cv with ⟨nm, lps, ty⟩
   rcases hcv with ⟨np, lp, tp, hcvC, _, hlps, hty⟩
   have hlpR := ni_reach_child (c := lp) hcvR hcvC (by simp)
   have htpR := ni_reach_child (c := tp) hcvR hcvC (by simp)
-  rcases hRun with ⟨hrtNe, hctxNe, hopsNe, hops48, hEnv, hTc, hInv, hCl, hSp, hm⟩
+  rcases hRun with ⟨hrtNe, hctxNe, hopsNe, hops48, hEnv, hTc, hInv, mH, hH, hSp, hm⟩
   have hRun0 : v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
-      KeepRawHook rest F_out H ext ex hBag ed td le errSlot m :=
-    ⟨hrtNe, hctxNe, hopsNe, hops48, hEnv, hTc, hInv, hCl, hSp, hm⟩
+      rest F_out H ext ex hBag ed td le errSlot m :=
+    ⟨hrtNe, hctxNe, hopsNe, hops48, hEnv, hTc, hInv, mH, hH, hSp, hm⟩
   dsimp only [v2LeanCheckValHasTypeSpec]
   rw [ite_eq_right (not_or.mpr ⟨hrtNe, not_or.mpr ⟨hEnv.1.1, not_or.mpr ⟨hcvC.1,
     by rw [hcvC.2.1]; decide⟩⟩⟩), ite_eq_right hopsNe]
   refine ⟨pChk, pDE, _, by unfold lkAddDeclTcOpsMem at hm; fperm hm, ?_⟩
   by_cases hfn : pChk = 0#64 ∨ pDE = 0#64
   · rw [ite_eq_left hfn]
-    exact hCont false 13#32 H ext ex hBag td le errSlot m (LkHeapLeOn.refl _ H) hRun0
+    exact hCont false 13#32 H ext ex hBag ed td le errSlot m (LkHeapLeOn.refl _ H) hRun0
   rw [ite_eq_right hfn]
   dsimp only [lkCps, v2ExprCheckStructSpec]
   refine ⟨H, ext, bagAdd ex (bagAdd ed.bag (bagAdd td.bag (bagAdd hBag rest))), valV,
-    ed.mem (H, ext) envRaw ⋆ td.mem (H, ext) stRaw rt 0#64 envRaw ⋆ HookInv (H, ext) hBag ⋆
+    ed.mem (H, ext) envRaw ⋆ td.mem (H, ext) stRaw rt 0#64 envRaw ⋆ Eq mH ⋆
     lkSfCtxMem ctxRaw stRaw hooks 64#64 128#64 le 0#32 ⋆
     lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw errSlot 0#32 ⋆ F_out,
     hInv, hval,
     heapReach_mono_roots (fun q hq => by dsimp only [rcSupp, bagAdd] at hq ⊢; omega) hvalR,
     ni_extSplit_to_extFramed (rt := rt) (hooks := hooks) (pChk := pChk) (pES := pES)
-      (pIP := pIP) (pDE := pDE) (pAI := pAI) (hBag := hBag) (le := le) (errSlot := errSlot)
-      hTc.1 hHookBase hSp, by fperm hm, fun rcS m1 hm1 => ?_⟩
+      (pIP := pIP) (pDE := pDE) (pAI := pAI) (le := le) (errSlot := errSlot) hTc.1 hSp,
+    by fperm hm, fun rcS m1 hm1 => ?_⟩
   have hRun1 : v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
-      KeepRawHook rest F_out H ext ex hBag ed td le errSlot m1 :=
-    ⟨hrtNe, hctxNe, hopsNe, hops48, hEnv, hTc, hInv, hCl, hSp, by fperm hm1⟩
+      rest F_out H ext ex hBag ed td le errSlot m1 :=
+    ⟨hrtNe, hctxNe, hopsNe, hops48, hEnv, hTc, hInv, mH, hH, hSp, by fperm hm1⟩
   dsimp only [lkExpVoidCps, lkCps, lkExpectOkRcSpec]
   by_cases hrs : rcS ≠ 0#32
   · rw [ite_eq_left hrs]; simp only [↓reduceIte]
-    exact hCont false _ H ext ex hBag td le errSlot m1 (LkHeapLeOn.refl _ H) hRun1
+    exact hCont false _ H ext ex hBag ed td le errSlot m1 (LkHeapLeOn.refl _ H) hRun1
   rw [ite_eq_right hrs]; simp only [Bool.true_eq_false, ↓reduceIte]
   have hinv1 := lkTwoZoneExt_to_liveHeapInv (by fperm hm1) hInv.1.2.2.2.2.2.1
   refine ni_checkNoMf hinv1 hval fun rcM => ?_
   dsimp only [lkExpVoidCps, lkCps, lkExpectOkRcSpec]
   by_cases hrm : rcM ≠ 0#32
   · rw [ite_eq_left hrm]; simp only [↓reduceIte]
-    exact hCont false _ H ext ex hBag td le errSlot m1 (LkHeapLeOn.refl _ H) hRun1
+    exact hCont false _ H ext ex hBag ed td le errSlot m1 (LkHeapLeOn.refl _ H) hRun1
   rw [ite_eq_right hrm]; simp only [Bool.true_eq_false, ↓reduceIte]
   refine ni_checkNoLb hinv1 hval fun rcL => ?_
   dsimp only [lkExpVoidCps, lkCps, lkExpectOkRcSpec]
   by_cases hrl : rcL ≠ 0#32
   · rw [ite_eq_left hrl]; simp only [↓reduceIte]
-    exact hCont false _ H ext ex hBag td le errSlot m1 (LkHeapLeOn.refl _ H) hRun1
+    exact hCont false _ H ext ex hBag ed td le errSlot m1 (LkHeapLeOn.refl _ H) hRun1
   rw [ite_eq_right hrl]; simp only [Bool.true_eq_false, ↓reduceIte]
   refine ni_liveCtor_fieldGet hinv1 hcvC 1 (by simp) ?_
   refine ni_liveCtor_fieldGet hinv1 hcvC 2 (by simp) ?_
   dsimp only [lkExpValCps, lkCps, List.getElem_cons_zero, List.getElem_cons_succ]
   refine ni_tcExprCall_step (LiveR := fun Hx r => ∃ rV, LiveExprIn Hx r rV)
-    hHookMono hHookBase hNeed (Or.inl ⟨rfl, rfl⟩) hRun1
+    hHookMono hNeed (Or.inl ⟨rfl, rfl⟩) hRun1
     (fun mw hmw => hTc4.1 rest valp lp valV lps safety le 0#32 H ext ex hBag ed td mw _
       hNeed hval hvalR hlps hlpR hmw
-      fun r H2 ext2 ex2 hBag2 td2 le2 err2 m2 hle2 hLive2 hRun2 =>
-        ⟨H2, ext2, ex2, hBag2, td2, le2, err2, hle2, hLive2, hRun2⟩)
-    fun ok1 valTy err1 H2 ext2 ex2 hBag2 td2 le2 es2 m2 hle2 hLive2 hRun2 => ?_
+      fun r H2 ext2 ex2 hBag2 ed2 td2 le2 err2 m2 hle2 hLive2 hRun2 =>
+        ⟨H2, ext2, ex2, hBag2, ed2, td2, le2, err2, hle2, hLive2, hRun2⟩)
+    fun ok1 valTy err1 H2 ext2 ex2 hBag2 ed2 td2 le2 es2 m2 hle2 hLive2 hRun2 => ?_
   dsimp only; cases ok1
   · simp only [↓reduceIte]
-    exact hCont false err1 H2 ext2 ex2 hBag2 td2 le2 es2 m2 hle2 hRun2
+    exact hCont false err1 H2 ext2 ex2 hBag2 ed2 td2 le2 es2 m2 hle2 hRun2
   simp only [Bool.true_eq_false, ↓reduceIte]
   simp only [↓reduceIte] at hRun2
   obtain ⟨_, valTyV, hValTy2⟩ := hLive2 rfl
@@ -1988,40 +2025,43 @@ private theorem ni_checkValHasType_step {Ψ_ad : CodeSpecEnv}
       (UnivMpzBoundLeBase.heapReach_mono_leOn_sub (heapClosed_reach _ _) hle2
         (fun _ hq => TwoZoneReach.root hq) tp htpR)
   dsimp only [lkExpBoolCps, lkCps, lkTcIsDefEqExtSpec]
-  have hm2 := hRun2.2.2.2.2.2.2.2.2.2
+  obtain ⟨mH2, hH2, hSp2, hm2⟩ := hRun2.2.2.2.2.2.2.2
   refine ⟨pDE, ctxRaw, es2, _, by unfold lkAddDeclTcOpsMem at hm2; fperm hm2, fun mw hmw => ?_⟩
   have hRun2w : v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
-      KeepRawHook (bagAdd (bagSingle valTy) rest) F_out H2 ext2 ex2 hBag2 ed td2 le2 0#32 mw :=
+      (bagAdd (bagSingle valTy) rest) F_out H2 ext2 ex2 hBag2 ed2 td2 le2 0#32 mw :=
     ⟨hRun2.1, hRun2.2.1, hRun2.2.2.1, hRun2.2.2.2.1, hRun2.2.2.2.2.1, hRun2.2.2.2.2.2.1,
-     hRun2.2.2.2.2.2.2.1, hRun2.2.2.2.2.2.2.2.1, hRun2.2.2.2.2.2.2.2.2.1,
+     hRun2.2.2.2.2.2.2.1, mH2, hH2, hSp2,
      by unfold lkAddDeclTcOpsMem; fperm hmw⟩
   refine ⟨fun (res, ()) m3 =>
-    ∃ (H3 : LkHeapMap) (ext3 : AllocMap) (ex3 hBag3 : Bag) (td3 : LkDecodeTcStateData)
-      (le3 err3 : BitVec 32),
+    ∃ (H3 : LkHeapMap) (ext3 : AllocMap) (ex3 hBag3 : Bag) (ed3 : LkDecodeEnvData)
+      (td3 : LkDecodeTcStateData) (le3 err3 : BitVec 32),
       LkHeapLeOn (HeapReach H2 (rcSupp (bagAdd (bagSingle valTy) rest))) H2 H3 ∧
       v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
-        KeepRawHook (bagAdd (bagSingle valTy) rest) F_out H3 ext3 ex3 hBag3 ed td3 le3 err3 m3,
+        (bagAdd (bagSingle valTy) rest) F_out H3 ext3 ex3 hBag3 ed3 td3 le3 err3 m3,
     hTc4.2.2.2 (bagAdd (bagSingle valTy) rest) valTy tp valTyV ty safety le2 0#32
-      H2 ext2 ex2 hBag2 ed td2 mw _ hNeed2 hValTy2 hVtR2 hTy2 hTpR2 hRun2w
-      (fun _ H3 ext3 ex3 hBag3 td3 le3 err3 m3 hle3 hRun3 =>
-        ⟨H3, ext3, ex3, hBag3, td3, le3, err3, hle3, hRun3⟩), ?_⟩
-  rintro res m3 ⟨H3, ext3, ex3, hBag3, td3, le3, err3, hle3, hRun3⟩
+      H2 ext2 ex2 hBag2 ed2 td2 mw _ hNeed2 hValTy2 hVtR2 hTy2 hTpR2 hRun2w
+      (fun _ H3 ext3 ex3 hBag3 ed3 td3 le3 err3 m3 hle3 hRun3 =>
+        ⟨H3, ext3, ex3, hBag3, ed3, td3, le3, err3, hle3, hRun3⟩), ?_⟩
+  rintro res m3 ⟨H3, ext3, ex3, hBag3, ed3, td3, le3, err3, hle3, hRun3⟩
   have hle03 := lkHeapLeOn_reach_trans hle2 (hle3.anti fun _ => heapReach_mono_roots fun _ =>
     bagAdd_pos_right)
-  have hm3 := hRun3.2.2.2.2.2.2.2.2.2
+  obtain ⟨_, _, _, hm3⟩ := hRun3.2.2.2.2.2.2.2
   refine ⟨err3, _, by unfold lkAddDeclTcOpsMem at hm3; fperm hm3, ?_⟩
   by_cases he3 : err3 ≠ 0#32
   · rw [ite_eq_left he3]; simp only [↓reduceIte]
-    exact ni_decPtr_step hHookMono hHookBase hNeed hRun3 fun _ H4 m4 hle4 hRun4 =>
-      hCont false err3 H4 ext3 ex3 hBag3 td3 le3 err3 m4 (lkHeapLeOn_reach_trans hle03 hle4) hRun4
+    exact ni_decPtr_step hHookMono hNeed hRun3 fun _ H4 m4 hle4 hRun4 =>
+      hCont false err3 H4 ext3 ex3 hBag3 ed3 td3 le3 err3 m4
+        (lkHeapLeOn_reach_trans hle03 hle4) hRun4
   rw [ite_eq_right he3]; simp only [Bool.true_eq_false, ↓reduceIte]
   cases decide (res ≠ 0#32)
   · simp only [↓reduceIte]
-    exact ni_decPtr_step hHookMono hHookBase hNeed hRun3 fun _ H4 m4 hle4 hRun4 =>
-      hCont false 3#32 H4 ext3 ex3 hBag3 td3 le3 err3 m4 (lkHeapLeOn_reach_trans hle03 hle4) hRun4
+    exact ni_decPtr_step hHookMono hNeed hRun3 fun _ H4 m4 hle4 hRun4 =>
+      hCont false 3#32 H4 ext3 ex3 hBag3 ed3 td3 le3 err3 m4
+        (lkHeapLeOn_reach_trans hle03 hle4) hRun4
   · simp only [Bool.true_eq_false, ↓reduceIte]
-    exact ni_decPtr_step hHookMono hHookBase hNeed hRun3 fun _ H4 m4 hle4 hRun4 =>
-      hCont true 0#32 H4 ext3 ex3 hBag3 td3 le3 err3 m4 (lkHeapLeOn_reach_trans hle03 hle4) hRun4
+    exact ni_decPtr_step hHookMono hNeed hRun3 fun _ H4 m4 hle4 hRun4 =>
+      hCont true 0#32 H4 ext3 ex3 hBag3 ed3 td3 le3 err3 m4
+        (lkHeapLeOn_reach_trans hle03 hle4) hRun4
 
 public section
 
@@ -2033,20 +2073,21 @@ AND `LkMpzAllocClosedOn`, leaving ONLY `v2AdAlignTc4Safe` and the `inductDecl` d
 theorem v2AddDeclNonInd_preserves_align {Ψ_ad : CodeSpecEnv}
     {rt hooks envRaw stRaw declPtr ctxRaw opsRaw pChk pES pIP pDE pAI : BitVec 64}
     {d : LkDecl} {H : LkHeapMap} {ext : AllocMap} {needRoots restRoots ex hBag : Bag}
-    {HookInv : DecodeSt → Bag → Mem 64 → Prop} {KeepRawHook : BitVec 64 → Prop}
+    {HookInv : DecodeSt → Bag → Mem 64 → Prop}
     {ed : LkDecodeEnvData} {td : LkDecodeTcStateData} {le errSlot : BitVec 32}
     {F_out : Mem 64 → Prop} {m : Mem 64}
     (hHookMono : ∀ {HA HB : LkHeapMap} {extA extB : AllocMap} {hB : Bag} {mH : Mem 64},
       LkHeapLeOn (HeapReach HA (rcSupp (bagAdd hB needRoots))) HA HB →
-      (∀ q c, q ∈ mH → extA q = some c → extB q = some c) →
+      (∀ q c, (q ∈ mH ∨ q = ctxRaw ∨ q = opsRaw ∨ q = stRaw ∨ q = envRaw) →
+        extA q = some c → extB q = some c) →
+      (∀ q c, q ∈ mH → extB q = some c → extA q = some c) →
       HookInv (HA, extA) hB mH → HookInv (HB, extB) hB mH)
-    (hHookBase : ∀ stX hBX mX, HookInv stX hBX mX → ∀ q, KeepRawHook q → q ∈ mX)
     (hSup : SfSupportedDecl d)
     (hNeed : ∀ q, 0 < needRoots q → 0 < restRoots q)
     (hden : declPtr ≠ 0#64 ∧ d.Realizes H LkPersistMap.empty declPtr)
     (hrootD : 0 < restRoots declPtr)
     (hTc4 : v2AdAlignTc4Safe Ψ_ad rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
-      KeepRawHook needRoots F_out)
+      needRoots F_out)
     (hIndSafe : ∀ lps nP tys isU, d = .inductDecl lps nP tys isU →
       lkTcAddInductiveExtSpec Ψ_ad (rt, opsRaw, 0#64, envRaw, declPtr, ()) m
         (fun (_ok, _err, ()) m' =>
@@ -2054,23 +2095,24 @@ theorem v2AddDeclNonInd_preserves_align {Ψ_ad : CodeSpecEnv}
             (ed' : LkDecodeEnvData) (td' : LkDecodeTcStateData) (le' es' : BitVec 32),
             LkHeapLeOn (HeapReach H (rcSupp restRoots)) H H' ∧
             v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
-              KeepRawHook restRoots F_out H' ext' ex' hBag' ed' td' le' es' m')
+              restRoots F_out H' ext' ex' hBag' ed' td' le' es' m')
         (fun _ _ _ _ => False))
     (hRun0 : v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
-      KeepRawHook restRoots F_out H ext ex hBag ed td le errSlot m) :
+      restRoots F_out H ext ex hBag ed td le errSlot m) :
     v2EnvAddDeclNonIndSpec Ψ_ad (rt, 0#64, envRaw, declPtr, 1#32, opsRaw, ()) m
       (fun (_rc, ()) m' =>
         ∃ (H' : LkHeapMap) (ext' : AllocMap) (ex' hBag' : Bag)
           (ed' : LkDecodeEnvData) (td' : LkDecodeTcStateData) (le' es' : BitVec 32),
           LkHeapLeOn (HeapReach H (rcSupp restRoots)) H H' ∧
           v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
-            KeepRawHook restRoots F_out H' ext' ex' hBag' ed' td' le' es' m')
+            restRoots F_out H' ext' ex' hBag' ed' td' le' es' m')
       (fun _ _ _ _ => False) := by
   have hrtNe := hRun0.1
   have henvNe := hRun0.2.2.2.2.1.1.1
   have hDeclR : HeapReach H (rcSupp restRoots) declPtr := TwoZoneReach.root hrootD
-  have hinv0 := lkTwoZoneExt_to_liveHeapInv (by fperm hRun0.2.2.2.2.2.2.2.2.2)
-    hRun0.2.2.2.2.2.2.1.1.2.2.2.2.2.1
+  have hinv0 : LkLiveHeapInv rt H m := by
+    obtain ⟨_, _, _, hm0⟩ := hRun0.2.2.2.2.2.2.2
+    exact lkTwoZoneExt_to_liveHeapInv (by fperm hm0) hRun0.2.2.2.2.2.2.1.1.2.2.2.2.2.1
   dsimp only [v2EnvAddDeclNonIndSpec, lkCWrapVoidSpec, lkLeanAddDeclExtSpec, lkCps]
   rw [ite_eq_right (not_or.mpr ⟨hrtNe, not_or.mpr ⟨henvNe, hden.1⟩⟩)]
   cases d with
@@ -2093,10 +2135,10 @@ theorem v2AddDeclNonInd_preserves_align {Ψ_ad : CodeSpecEnv}
     refine ni_liveCtor_ctorGet0 hinv0 hvC ?_
     refine ni_liveCtor_scalarU8 hinv0 hvC ?_
     dsimp only [lkExpVoidCps, lkCps]
-    refine ni_checkConstantVal_step hHookMono hHookBase hNeed hTc4 hcv hcvR hRun0
-      fun ok _ H1 ext1 ex1 hBag1 td1 le1 es1 m1 hle1 hRun1 => ?_
+    refine ni_checkConstantVal_step hHookMono hNeed hTc4 hcv hcvR hRun0
+      fun ok _ H1 ext1 ex1 hBag1 ed1 td1 le1 es1 m1 hle1 hRun1 => ?_
     dsimp only; cases ok
-    · simp only [↓reduceIte]; exact ⟨H1, ext1, ex1, hBag1, ed, td1, le1, es1, hle1, hRun1⟩
+    · simp only [↓reduceIte]; exact ⟨H1, ext1, ex1, hBag1, ed1, td1, le1, es1, hle1, hRun1⟩
     simp only [Bool.true_eq_false, ↓reduceIte]
     have hCi1 : LiveCInfoIn H1 declPtr (.axInfo ⟨cv, isU⟩) :=
       ⟨vp, ni_ctor_mono_on hle1 hDeclR hdeclC,
@@ -2104,7 +2146,7 @@ theorem v2AddDeclNonInd_preserves_align {Ψ_ad : CodeSpecEnv}
        liveCValIn_mono_on hle1 (heapClosed_reach _ _) hcvR hcv⟩
     have hDeclR1 := UnivMpzBoundLeBase.heapReach_mono_leOn_sub (heapClosed_reach _ _) hle1
       (fun _ hq => TwoZoneReach.root hq) declPtr hDeclR
-    exact ni_envStoreConst_step hHookMono hHookBase (fun _ h => by cases h) hCi1 hDeclR1 hRun1
+    exact ni_envStoreConst_step hHookMono (fun _ h => by cases h) hCi1 hDeclR1 hRun1
       fun _ _ H2 ext2 ed2 m2 hle2 hRun2 =>
         ⟨H2, ext2, ex1, hBag1, ed2, td1, le1, es1, lkHeapLeOn_reach_trans hle1 hle2, hRun2⟩
   | defnDecl dv =>
@@ -2129,17 +2171,17 @@ theorem v2AddDeclNonInd_preserves_align {Ψ_ad : CodeSpecEnv}
     dsimp only; by_cases hsaf0 : (safety.toU8.toNat.toUInt8.toBitVec.setWidth 32) = 0#32
     · rw [ite_eq_left hsaf0, ite_eq_left (by decide : (1#32 : BitVec 32) ≠ 0#32)]
       dsimp only [lkExpVoidCps, lkCps]
-      refine ni_checkConstantVal_step hHookMono hHookBase hNeed hTc4 hcv hcvR hRun0
-        fun ok1 _ H1 ext1 ex1 hBag1 td1 le1 es1 m1 hle1 hRun1 => ?_
+      refine ni_checkConstantVal_step hHookMono hNeed hTc4 hcv hcvR hRun0
+        fun ok1 _ H1 ext1 ex1 hBag1 ed1 td1 le1 es1 m1 hle1 hRun1 => ?_
       dsimp only; cases ok1
-      · simp only [↓reduceIte]; exact ⟨H1, ext1, ex1, hBag1, ed, td1, le1, es1, hle1, hRun1⟩
+      · simp only [↓reduceIte]; exact ⟨H1, ext1, ex1, hBag1, ed1, td1, le1, es1, hle1, hRun1⟩
       simp only [Bool.true_eq_false, ↓reduceIte]
       have hCi1 : LiveCInfoIn H1 declPtr (.defnInfo ⟨cv, val, hints, safety, all⟩) :=
         ⟨vp, ni_ctor_mono_on hle1 hDeclR hdeclC,
          ni_liveDefnVal_monoOn hle1 hvpR ⟨cvp, valp, hp, ap, hvC, hcv, hval, hhi, hall⟩⟩
       have hDeclR1 := UnivMpzBoundLeBase.heapReach_mono_leOn_sub (heapClosed_reach _ _) hle1
         (fun _ hq => TwoZoneReach.root hq) declPtr hDeclR
-      refine ni_envStoreConst_step hHookMono hHookBase (fun _ h => by cases h) hCi1 hDeclR1 hRun1
+      refine ni_envStoreConst_step hHookMono (fun _ h => by cases h) hCi1 hDeclR1 hRun1
         fun ok2 _ H2 ext2 ed2 m2 hle2 hRun2 => ?_
       have hle02 := lkHeapLeOn_reach_trans hle1 hle2
       dsimp only; cases ok2
@@ -2152,32 +2194,33 @@ theorem v2AddDeclNonInd_preserves_align {Ψ_ad : CodeSpecEnv}
         (fun _ hq => TwoZoneReach.root hq) cvp hcvR
       have hvalR2 := UnivMpzBoundLeBase.heapReach_mono_leOn_sub (heapClosed_reach _ _) hle02
         (fun _ hq => TwoZoneReach.root hq) valp hvalR
-      refine ni_checkValHasType_step hHookMono hHookBase hNeed hTc4 hcv2 hcvR2 hval2 hvalR2 hRun2
-        fun ok3 _ H3 ext3 ex3 hBag3 td3 le3 es3 m3 hle3 hRun3 => ?_
+      refine ni_checkValHasType_step hHookMono hNeed hTc4 hcv2 hcvR2 hval2 hvalR2 hRun2
+        fun ok3 _ H3 ext3 ex3 hBag3 ed3 td3 le3 es3 m3 hle3 hRun3 => ?_
       have hle03 := lkHeapLeOn_reach_trans hle02 hle3
       dsimp only; cases ok3
       · simp only [↓reduceIte]
         rcases cv with ⟨nm, lps, ty⟩
         rcases hcv with ⟨np, lp, tp, hcvC, hnm, _, _⟩
         have hnpR := ni_reach_child (c := np) hcvR hcvC (by simp)
-        have hinv3 := lkTwoZoneExt_to_liveHeapInv (by fperm hRun3.2.2.2.2.2.2.2.2.2)
-          hRun3.2.2.2.2.2.2.1.1.2.2.2.2.2.1
+        have hinv3 : LkLiveHeapInv rt H3 m3 := by
+          obtain ⟨_, _, _, hm3⟩ := hRun3.2.2.2.2.2.2.2
+          exact lkTwoZoneExt_to_liveHeapInv (by fperm hm3) hRun3.2.2.2.2.2.2.1.1.2.2.2.2.2.1
         refine ni_liveCtor_fieldGet hinv3 (ni_ctor_mono_on hle03 hcvR hcvC)
           0 (by simp) ?_
         have hnm3 := liveNameIn_mono_on hle03 (heapClosed_reach _ _) hnpR hnm
         have hnpR3 := UnivMpzBoundLeBase.heapReach_mono_leOn_sub (heapClosed_reach _ _) hle03
           (fun _ hq => TwoZoneReach.root hq) np hnpR
-        exact ni_envErase_step hHookMono hHookBase hNeed hnm3 hnpR3 hRun3
+        exact ni_envErase_step hHookMono hNeed hnm3 hnpR3 hRun3
           fun _ H4 ed4 m4 hle4 hRun4 =>
             ⟨H4, ext3, ex3, hBag3, ed4, td3, le3, es3, lkHeapLeOn_reach_trans hle03 hle4, hRun4⟩
       · simp only [Bool.true_eq_false, ↓reduceIte]
-        exact ⟨H3, ext3, ex3, hBag3, ed2, td3, le3, es3, hle03, hRun3⟩
+        exact ⟨H3, ext3, ex3, hBag3, ed3, td3, le3, es3, hle03, hRun3⟩
     · rw [ite_eq_right hsaf0, ite_eq_left (by decide : (1#32 : BitVec 32) ≠ 0#32)]
       dsimp only [lkExpVoidCps, lkCps]
-      refine ni_checkConstantVal_step hHookMono hHookBase hNeed hTc4 hcv hcvR hRun0
-        fun ok1 _ H1 ext1 ex1 hBag1 td1 le1 es1 m1 hle1 hRun1 => ?_
+      refine ni_checkConstantVal_step hHookMono hNeed hTc4 hcv hcvR hRun0
+        fun ok1 _ H1 ext1 ex1 hBag1 ed1 td1 le1 es1 m1 hle1 hRun1 => ?_
       dsimp only; cases ok1
-      · simp only [↓reduceIte]; exact ⟨H1, ext1, ex1, hBag1, ed, td1, le1, es1, hle1, hRun1⟩
+      · simp only [↓reduceIte]; exact ⟨H1, ext1, ex1, hBag1, ed1, td1, le1, es1, hle1, hRun1⟩
       simp only [Bool.true_eq_false, ↓reduceIte]
       have hcv1 := liveCValIn_mono_on hle1 (heapClosed_reach _ _) hcvR hcv
       have hval1 := liveExprIn_mono_on hle1 (heapClosed_reach _ _) hvalR hval
@@ -2185,18 +2228,18 @@ theorem v2AddDeclNonInd_preserves_align {Ψ_ad : CodeSpecEnv}
         (fun _ hq => TwoZoneReach.root hq) cvp hcvR
       have hvalR1 := UnivMpzBoundLeBase.heapReach_mono_leOn_sub (heapClosed_reach _ _) hle1
         (fun _ hq => TwoZoneReach.root hq) valp hvalR
-      refine ni_checkValHasType_step hHookMono hHookBase hNeed hTc4 hcv1 hcvR1 hval1 hvalR1 hRun1
-        fun ok2 _ H2 ext2 ex2 hBag2 td2 le2 es2 m2 hle2 hRun2 => ?_
+      refine ni_checkValHasType_step hHookMono hNeed hTc4 hcv1 hcvR1 hval1 hvalR1 hRun1
+        fun ok2 _ H2 ext2 ex2 hBag2 ed2 td2 le2 es2 m2 hle2 hRun2 => ?_
       have hle02 := lkHeapLeOn_reach_trans hle1 hle2
       dsimp only; cases ok2
-      · simp only [↓reduceIte]; exact ⟨H2, ext2, ex2, hBag2, ed, td2, le2, es2, hle02, hRun2⟩
+      · simp only [↓reduceIte]; exact ⟨H2, ext2, ex2, hBag2, ed2, td2, le2, es2, hle02, hRun2⟩
       simp only [Bool.true_eq_false, ↓reduceIte]
       have hCi2 : LiveCInfoIn H2 declPtr (.defnInfo ⟨cv, val, hints, safety, all⟩) :=
         ⟨vp, ni_ctor_mono_on hle02 hDeclR hdeclC,
          ni_liveDefnVal_monoOn hle02 hvpR ⟨cvp, valp, hp, ap, hvC, hcv, hval, hhi, hall⟩⟩
       have hDeclR2 := UnivMpzBoundLeBase.heapReach_mono_leOn_sub (heapClosed_reach _ _) hle02
         (fun _ hq => TwoZoneReach.root hq) declPtr hDeclR
-      exact ni_envStoreConst_step hHookMono hHookBase (fun _ h => by cases h) hCi2 hDeclR2 hRun2
+      exact ni_envStoreConst_step hHookMono (fun _ h => by cases h) hCi2 hDeclR2 hRun2
         fun _ _ H3 ext3 ed3 m3 hle3 hRun3 =>
           ⟨H3, ext3, ex2, hBag2, ed3, td2, le2, es2, lkHeapLeOn_reach_trans hle02 hle3, hRun3⟩
   | thmDecl tv =>
@@ -2217,8 +2260,8 @@ theorem v2AddDeclNonInd_preserves_align {Ψ_ad : CodeSpecEnv}
     dsimp only; rw [ite_eq_right (by decide : ¬ (2#32 : BitVec 32) ≠ 2#32)]
     refine ni_liveCtor_fieldGet hinv0 hdeclC 0 (by simp) ?_
     dsimp only; rw [ite_eq_left (by decide : (1#32 : BitVec 32) ≠ 0#32), ite_eq_right hRun0.2.2.1]
-    refine ⟨pIP, _,
-      by have hm0 := hRun0.2.2.2.2.2.2.2.2.2; unfold lkAddDeclTcOpsMem at hm0; fperm hm0, ?_⟩
+    obtain ⟨_, _, _, hm0⟩ := hRun0.2.2.2.2.2.2.2
+    refine ⟨pIP, _, by unfold lkAddDeclTcOpsMem at hm0; fperm hm0, ?_⟩
     by_cases hip : pIP = 0#64
     · rw [ite_eq_left hip]
       exact ⟨H, ext, ex, hBag, ed, td, le, errSlot, LkHeapLeOn.refl _ H, hRun0⟩
@@ -2230,43 +2273,43 @@ theorem v2AddDeclNonInd_preserves_align {Ψ_ad : CodeSpecEnv}
     refine ni_liveCtor_fieldGet hinv0 hcvC 2 (by simp) ?_
     refine ni_liveCtor_fieldGet hinv0 hvC 1 (by simp) ?_
     dsimp only [lkExpVoidCps, lkCps]
-    refine ni_checkConstantVal_step (cv := ⟨nm, lps, ty⟩) hHookMono hHookBase hNeed hTc4
+    refine ni_checkConstantVal_step (cv := ⟨nm, lps, ty⟩) hHookMono hNeed hTc4
       ⟨np, lp, tp, hcvC, hnm, hlps, hty⟩ hcvR hRun0
-      fun ok1 _ H1 ext1 ex1 hBag1 td1 le1 es1 m1 hle1 hRun1 => ?_
+      fun ok1 _ H1 ext1 ex1 hBag1 ed1 td1 le1 es1 m1 hle1 hRun1 => ?_
     dsimp only; cases ok1
-    · simp only [↓reduceIte]; exact ⟨H1, ext1, ex1, hBag1, ed, td1, le1, es1, hle1, hRun1⟩
+    · simp only [↓reduceIte]; exact ⟨H1, ext1, ex1, hBag1, ed1, td1, le1, es1, hle1, hRun1⟩
     simp only [Bool.true_eq_false, ↓reduceIte]
     dsimp only [lkExpBoolCps, lkCps, lkTcIsPropExtSpec]
     have hty1 := liveExprIn_mono_on hle1 (heapClosed_reach _ _) htpR hty
     have htpR1 := UnivMpzBoundLeBase.heapReach_mono_leOn_sub (heapClosed_reach _ _) hle1
       (fun _ hq => TwoZoneReach.root hq) tp htpR
-    have hm1 := hRun1.2.2.2.2.2.2.2.2.2
+    obtain ⟨mH1, hH1, hSp1, hm1⟩ := hRun1.2.2.2.2.2.2.2
     refine ⟨pIP, ctxRaw, es1, _, by unfold lkAddDeclTcOpsMem at hm1; fperm hm1, fun mw hmw => ?_⟩
     have hRun1w : v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
-        KeepRawHook restRoots F_out H1 ext1 ex1 hBag1 ed td1 le1 0#32 mw :=
+        restRoots F_out H1 ext1 ex1 hBag1 ed1 td1 le1 0#32 mw :=
       ⟨hRun1.1, hRun1.2.1, hRun1.2.2.1, hRun1.2.2.2.1, hRun1.2.2.2.2.1, hRun1.2.2.2.2.2.1,
-       hRun1.2.2.2.2.2.2.1, hRun1.2.2.2.2.2.2.2.1, hRun1.2.2.2.2.2.2.2.2.1,
+       hRun1.2.2.2.2.2.2.1, mH1, hH1, hSp1,
        by unfold lkAddDeclTcOpsMem; fperm hmw⟩
     refine ⟨fun (res, ()) m2 =>
-      ∃ (H2 : LkHeapMap) (ext2 : AllocMap) (ex2 hBag2 : Bag) (td2 : LkDecodeTcStateData)
-        (le2 err2 : BitVec 32),
+      ∃ (H2 : LkHeapMap) (ext2 : AllocMap) (ex2 hBag2 : Bag) (ed2 : LkDecodeEnvData)
+        (td2 : LkDecodeTcStateData) (le2 err2 : BitVec 32),
         LkHeapLeOn (HeapReach H1 (rcSupp restRoots)) H1 H2 ∧
         v2AdAlignRunMem rt hooks envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI HookInv
-          KeepRawHook restRoots F_out H2 ext2 ex2 hBag2 ed td2 le2 err2 m2,
-      hTc4.2.2.1 restRoots tp ty 1#32 le1 0#32 H1 ext1 ex1 hBag1 ed td1 mw _
+          restRoots F_out H2 ext2 ex2 hBag2 ed2 td2 le2 err2 m2,
+      hTc4.2.2.1 restRoots tp ty 1#32 le1 0#32 H1 ext1 ex1 hBag1 ed1 td1 mw _
         hNeed hty1 htpR1 hRun1w
-        (fun _ H2 ext2 ex2 hBag2 td2 le2 err2 m2 hle2 hRun2 =>
-          ⟨H2, ext2, ex2, hBag2, td2, le2, err2, hle2, hRun2⟩), ?_⟩
-    rintro res m2 ⟨H2, ext2, ex2, hBag2, td2, le2, err2, hle2, hRun2⟩
+        (fun _ H2 ext2 ex2 hBag2 ed2 td2 le2 err2 m2 hle2 hRun2 =>
+          ⟨H2, ext2, ex2, hBag2, ed2, td2, le2, err2, hle2, hRun2⟩), ?_⟩
+    rintro res m2 ⟨H2, ext2, ex2, hBag2, ed2, td2, le2, err2, hle2, hRun2⟩
     have hle02 := lkHeapLeOn_reach_trans hle1 hle2
-    have hm2 := hRun2.2.2.2.2.2.2.2.2.2
+    obtain ⟨_, _, _, hm2⟩ := hRun2.2.2.2.2.2.2.2
     refine ⟨err2, _, by unfold lkAddDeclTcOpsMem at hm2; fperm hm2, ?_⟩
     by_cases he2 : err2 ≠ 0#32
     · rw [ite_eq_left he2]; simp only [↓reduceIte]
-      exact ⟨H2, ext2, ex2, hBag2, ed, td2, le2, err2, hle02, hRun2⟩
+      exact ⟨H2, ext2, ex2, hBag2, ed2, td2, le2, err2, hle02, hRun2⟩
     rw [ite_eq_right he2]; simp only [Bool.true_eq_false, ↓reduceIte]
     cases decide (res ≠ 0#32)
-    · simp only [↓reduceIte]; exact ⟨H2, ext2, ex2, hBag2, ed, td2, le2, err2, hle02, hRun2⟩
+    · simp only [↓reduceIte]; exact ⟨H2, ext2, ex2, hBag2, ed2, td2, le2, err2, hle02, hRun2⟩
     simp only [Bool.true_eq_false, ↓reduceIte]
     have hcv2 : LkConstantVal.Realizes H2 LkPersistMap.empty ⟨nm, lps, ty⟩ cvp :=
       liveCValIn_mono_on hle02 (heapClosed_reach _ _) hcvR
@@ -2276,11 +2319,11 @@ theorem v2AddDeclNonInd_preserves_align {Ψ_ad : CodeSpecEnv}
       (fun _ hq => TwoZoneReach.root hq) cvp hcvR
     have hvalR2 := UnivMpzBoundLeBase.heapReach_mono_leOn_sub (heapClosed_reach _ _) hle02
       (fun _ hq => TwoZoneReach.root hq) valp hvalR
-    refine ni_checkValHasType_step hHookMono hHookBase hNeed hTc4 hcv2 hcvR2 hval2 hvalR2 hRun2
-      fun ok3 _ H3 ext3 ex3 hBag3 td3 le3 es3 m3 hle3 hRun3 => ?_
+    refine ni_checkValHasType_step hHookMono hNeed hTc4 hcv2 hcvR2 hval2 hvalR2 hRun2
+      fun ok3 _ H3 ext3 ex3 hBag3 ed3 td3 le3 es3 m3 hle3 hRun3 => ?_
     have hle03 := lkHeapLeOn_reach_trans hle02 hle3
     dsimp only; cases ok3
-    · simp only [↓reduceIte]; exact ⟨H3, ext3, ex3, hBag3, ed, td3, le3, es3, hle03, hRun3⟩
+    · simp only [↓reduceIte]; exact ⟨H3, ext3, ex3, hBag3, ed3, td3, le3, es3, hle03, hRun3⟩
     simp only [Bool.true_eq_false, ↓reduceIte]
     have hCi3 : LiveCInfoIn H3 declPtr (.thmInfo ⟨⟨nm, lps, ty⟩, val, all⟩) :=
       ⟨vp, ni_ctor_mono_on hle03 hDeclR hdeclC,
@@ -2288,7 +2331,7 @@ theorem v2AddDeclNonInd_preserves_align {Ψ_ad : CodeSpecEnv}
          ⟨cvp, valp, ap, hvC, ⟨np, lp, tp, hcvC, hnm, hlps, hty⟩, hval, hall⟩⟩
     have hDeclR3 := UnivMpzBoundLeBase.heapReach_mono_leOn_sub (heapClosed_reach _ _) hle03
       (fun _ hq => TwoZoneReach.root hq) declPtr hDeclR
-    exact ni_envStoreConst_step hHookMono hHookBase (fun _ h => by cases h) hCi3 hDeclR3 hRun3
+    exact ni_envStoreConst_step hHookMono (fun _ h => by cases h) hCi3 hDeclR3 hRun3
       fun _ _ H4 ext4 ed4 m4 hle4 hRun4 =>
         ⟨H4, ext4, ex3, hBag3, ed4, td3, le3, es3, lkHeapLeOn_reach_trans hle03 hle4, hRun4⟩
   | quotDecl =>
@@ -2297,11 +2340,10 @@ theorem v2AddDeclNonInd_preserves_align {Ψ_ad : CodeSpecEnv}
     dsimp only [lkObjTagSpec]; rw [ite_eq_left (by decide)]
     have h4eq : (lkUnbox 9#64).setWidth 32 = 4#32 := by decide
     rw [h4eq, ite_eq_left rfl, ite_eq_right (by decide : ¬ (9#64 : BitVec 64) ≠ 9#64)]
-    rcases hRun0 with ⟨hrtNe, hctxNe, hopsNe, hops48, hEnv, hTc, hInv, hCl, hSp, hm⟩
+    rcases hRun0 with ⟨hrtNe, hctxNe, hopsNe, hops48, hEnv, hTc, hInv, mH, hH, hSp, hm⟩
     dsimp only [v2EnvAddQuotSpec]; rw [ite_eq_right (not_or.mpr ⟨hrtNe, hEnv.1.1⟩)]
     obtain ⟨mT, hm1, hT⟩ := ni_sep_tighten (by fperm hm :
       (td.mem (H, ext) stRaw rt 0#64 envRaw ⋆ _) m)
-    obtain ⟨mH, hm2, hH⟩ := ni_sep_tighten (by fperm hm1 : (HookInv (H, ext) hBag ⋆ _) m)
     let RestF := lkSfCtxMem ctxRaw stRaw hooks 64#64 128#64 le 0#32 ⋆
       lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw errSlot 0#32 ⋆ F_out
     let RnoE := bagAdd ex (bagAdd td.bag (bagAdd hBag restRoots))
@@ -2309,22 +2351,35 @@ theorem v2AddDeclNonInd_preserves_align {Ψ_ad : CodeSpecEnv}
       v2HeapInv_weaken (fun q => by dsimp only [RnoE, bagAdd]; omega) hInv
     have hEnvSp := ni_extSplit_to_envSplit (rt := rt) (hooks := hooks) (ctxRaw := ctxRaw)
       (opsRaw := opsRaw) (pChk := pChk) (pES := pES) (pIP := pIP) (pDE := pDE) (pAI := pAI)
-      (le := le) (errSlot := errSlot) hTc.1 hHookBase hT hH hSp
+      (le := le) (errSlot := errSlot) hTc.1 hT hSp
     refine ⟨H, ext, RnoE, ed,
       Eq mT ⋆ Eq mH ⋆ lkSfCtxMem ctxRaw stRaw hooks 64#64 128#64 le 0#32 ⋆
         lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw errSlot 0#32 ⋆ F_out,
-      hEnv, hInvB, hEnvSp, by fperm hm2,
+      hEnv, hInvB, hEnvSp, by fperm hm1,
       fun rc H1 ext1 ed1 m1 hle1 hKeep hNew _ hEnv1 hInv1 hm1' => ?_⟩
     have hKeepT : ∀ q c, q ∈ mT → ext q = some c → ext1 q = some c := fun q c hq hqc =>
-      hKeep q c (fun _ hF => sep_mem_of_left
+      hKeep q c (Or.inr fun _ hF => sep_mem_of_left
         (by fperm hF : (Eq mT ⋆ (Eq mH ⋆ RestF)) _) fun _ he => he ▸ hq) hqc
-    have hKeepH : ∀ q c, q ∈ mH → ext q = some c → ext1 q = some c := fun q c hq hqc =>
-      hKeep q c (fun _ hF => sep_mem_of_left
-        (by fperm hF : (Eq mH ⋆ (Eq mT ⋆ RestF)) _) fun _ he => he ▸ hq) hqc
+    have hKeepH : ∀ q c, (q ∈ mH ∨ q = ctxRaw ∨ q = opsRaw ∨ q = stRaw ∨ q = envRaw) →
+        ext q = some c → ext1 q = some c :=
+      fun q c hq hqc => by
+        rcases hq with hq | rfl | rfl | rfl | rfl
+        · exact hKeep q c (Or.inr fun _ hF => sep_mem_of_left
+            (by fperm hF : (Eq mH ⋆ (Eq mT ⋆ RestF)) _) fun _ he => he ▸ hq) hqc
+        · exact hKeep q c (Or.inr fun _ hF => sep_mem_of_left
+            (by fperm hF : (lkSfCtxMem q stRaw hooks 64#64 128#64 le 0#32 ⋆ (Eq mT ⋆ Eq mH ⋆
+              lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI q errSlot 0#32 ⋆ F_out)) _)
+            fun _ hc => ni_ctxMem_base hc) hqc
+        · exact hKeep q c (Or.inr fun _ hF => sep_mem_of_left
+            (by fperm hF : (lkAddDeclTcOpsMem q pChk pES pIP pDE pAI ctxRaw errSlot 0#32 ⋆
+              (Eq mT ⋆ Eq mH ⋆ lkSfCtxMem ctxRaw stRaw hooks 64#64 128#64 le 0#32 ⋆ F_out)) _)
+            fun _ ho => ni_opsMem_base ho) hqc
+        · exact hKeepT q c (by
+            unfold LkDecodeTcStateData.mem at hT
+            exact sep_mem_of_left (by fperm hT : (cell64 q rt ⋆ _) _) fun _ hc =>
+              region_mem_base (by decide) (cell_to_region (b := 8) hc)) hqc
+        · exact hKeep q c (Or.inl rfl) hqc
     have hleT : LkHeapLeOn (HeapReach H (rcSupp td.bag)) H H1 :=
-      hle1.anti fun _ => heapReach_mono_roots fun q hq => by
-        dsimp only [RnoE, rcSupp, bagAdd] at hq ⊢; omega
-    have hleH : LkHeapLeOn (HeapReach H (rcSupp hBag)) H H1 :=
       hle1.anti fun _ => heapReach_mono_roots fun q hq => by
         dsimp only [RnoE, rcSupp, bagAdd] at hq ⊢; omega
     have hleHN : LkHeapLeOn (HeapReach H (rcSupp (bagAdd hBag needRoots))) H H1 :=
@@ -2335,13 +2390,41 @@ theorem v2AddDeclNonInd_preserves_align {Ψ_ad : CodeSpecEnv}
     have hleR : LkHeapLeOn (HeapReach H (rcSupp restRoots)) H H1 :=
       hle1.anti fun _ => heapReach_mono_roots fun q hq => by
         dsimp only [RnoE, rcSupp, bagAdd] at hq ⊢; omega
+    have hBackH : ∀ q c, q ∈ mH → ext1 q = some c → ext q = some c := fun q c hq hqc => by
+      rcases hNew q c hqc with ⟨hneE, rfl⟩ | ⟨_, hOld⟩
+      · exfalso
+        obtain ⟨mE1, mR1, _, hd1, hE1m, hR1m⟩ := sep_iff.mp (by fperm hm1' :
+          (ed1.mem (H1, ext1) envRaw ⋆ (Eq mH ⋆ _)) m1)
+        have h1m : ed1.es ∈ mE1 := by
+          unfold LkDecodeEnvData.mem at hE1m; rw [ite_eq_right hneE] at hE1m
+          cases ht : ed1.tokEs with
+          | none => rw [ht] at hE1m; exact False.elim hE1m
+          | some c0 =>
+            rw [ht] at hE1m; obtain ⟨hsl, hraw, hsp⟩ := hE1m
+            exact sep_mem_of_left (by fperm hsp :
+              ((lkEnvSlots ed1.es ed1.slots ⋆
+                lkDecodeModel.rawSlack ed1.es (ed1.cap.toNat * 32) c0) ⋆ _) mE1) fun _ hS => by
+              cases hs : ed1.slots with
+              | nil =>
+                have hc0 : ed1.cap.toNat = 0 := by rw [← hsl, hs]; rfl
+                rw [hs, hc0] at hS; simp only [lkEnvSlots, Nat.zero_mul] at hS
+                dsimp only [lkDecodeModel, UnivDecodeBridgeWpBase.lkDecodeRawSlack] at hS
+                simp only [BitVec.add_zero, Nat.sub_zero, emp_sep] at hS
+                exact region_mem_base (by have := hraw.2.2.2.1; omega) hS
+              | cons s _ =>
+                rw [hs] at hS; unfold lkEnvSlots LkEnvSlot.atPtr at hS
+                exact sep_mem_of_left (by fperm hS : (cell64 ed1.es s.name ⋆ _) _) fun _ hc =>
+                  region_mem_base (by decide) (cell_to_region (b := 8) hc)
+        have h2m : ed1.es ∈ mR1 := sep_mem_of_left hR1m fun _ he => he ▸ hq
+        have := ExtHashMap.mem_inter_iff.mpr ⟨h1m, h2m⟩
+        rw [← ExtHashMap.inter_eq, hd1] at this; exact ExtHashMap.not_mem_empty this
+      · exact hOld
     have hT1 := ni_tcMem_preserve (HB := H1) hKeepT hT
-    have hH1 := hHookMono hleHN hKeepH hH
+    have hH1 := hHookMono hleHN hKeepH hBackH hH
     have hm1a : (LkTwoZoneExtInv rt H1 LkPersistMap.empty ext1 ⋆ ed1.mem (H1, ext1) envRaw ⋆
-        td.mem (H1, ext1) stRaw rt 0#64 envRaw ⋆ HookInv (H1, ext1) hBag ⋆ RestF) m1 := by
+        td.mem (H1, ext1) stRaw rt 0#64 envRaw ⋆ Eq mH ⋆ RestF) m1 := by
       have h1 := sep_mono (P := Eq mT) (fun _ he => he ▸ hT1) (by fperm hm1')
-      have h2 := sep_mono (P := Eq mH) (fun _ he => he ▸ hH1) (by fperm h1)
-      fperm h2
+      fperm h1
     have hInv1' :
         v2HeapInv H1 (bagAdd ex (bagAdd ed1.bag (bagAdd td.bag (bagAdd hBag restRoots)))) :=
       v2HeapInv_weaken (fun q => by dsimp only [RnoE, bagAdd]; omega) hInv1
@@ -2350,12 +2433,12 @@ theorem v2AddDeclNonInd_preserves_align {Ψ_ad : CodeSpecEnv}
     · rw [ite_eq_left hrc]
       exact ⟨H1, ext1, ex, hBag, ed1, td, le, errSlot, hleR,
         ⟨hrtNe, hctxNe, hopsNe, hops48, hEnv1, ni_alignTcInv_mono hTc hleT, hInv1',
-         lkMpzAllocClosedOn_mono hleH hCl, ni_extSplit_of_add hSp hNew,
+         mH, hH1, ni_extSplit_of_add hSp hNew,
          by dsimp only [RestF] at hm1a; fperm hm1a⟩⟩
     · rw [ite_eq_right hrc]
       exact ⟨H1, ext1, ex, hBag, ed1, td, le, errSlot, hleR,
         ⟨hrtNe, hctxNe, hopsNe, hops48, hEnv1, ni_alignTcInv_mono hTc hleT, hInv1',
-         lkMpzAllocClosedOn_mono hleH hCl, ni_extSplit_of_add hSp hNew,
+         mH, hH1, ni_extSplit_of_add hSp hNew,
          by dsimp only [RestF] at hm1a; fperm hm1a⟩⟩
   | inductDecl lps nP tys isU =>
     rcases hden.2 with ⟨_, _, _, hdeclC, _⟩
@@ -2369,12 +2452,39 @@ theorem v2AddDeclNonInd_preserves_align {Ψ_ad : CodeSpecEnv}
       ite_eq_right (by decide : (6#32 : BitVec 32) ≠ 5#32), ite_eq_left rfl]
     exact hIndSafe lps nP tys isU rfl
 
+/-- Monotonicity of `v2EnvAddDeclNonIndSpec Ψ` in its postcondition (`SpecMono`). -/
+theorem v2EnvAddDeclNonIndSpec_mono {Ψ : CodeSpecEnv} : SpecMono (v2EnvAddDeclNonIndSpec Ψ) := by
+  have hFalseM : SpecMono (fun (_ : Tup Val [i64, i64, i64, i64, i32, i64]) (_ : Mem 64)
+      (_ : Post [.bool, i32]) (_ : XPost) => False) := fun _ _ _ _ _ _ h _ => False.elim h
+  have hStoreM : SpecMono (lkEnvStoreConstSpec v2EnvAddConstSpec (fun _ _ _ _ => False)
+      v2EnvUpdateCleanSingleSpec) := by
+    rintro ⟨rt, pool, env, ci, check, ⟨⟩⟩ m Q1 Q2 _ _ h hi
+    dsimp only [lkEnvStoreConstSpec] at h ⊢
+    by_cases hc : check ≠ 0#32
+    · rw [ite_eq_left hc] at h ⊢
+      refine lkCps_mono ni_addConst_mono h fun ⟨rc, ⟨⟩⟩ m' hr => ?_
+      by_cases hrc : rc ≠ 0#32
+      · rw [ite_eq_left hrc] at hr ⊢; exact hi _ _ hr
+      · rw [ite_eq_right hrc, ite_eq_left hc] at hr ⊢
+        exact lkCps_mono ni_updClean_mono hr fun _ _ => hi _ _
+    · rw [ite_eq_right hc] at h ⊢; exact False.elim h
+  have hCvM := v2LeanCheckConstantValSpec_mono Ψ
+  have hVtM := v2LeanCheckValHasTypeSpec_mono Ψ
+  have hAdM := lkLeanAddDeclExtSpec_mono Ψ v2EnvAddQuotSpec_mono
+    (lkLeanAddAxiomGenSpec_mono hCvM hStoreM)
+    (lkLeanAddDefnGenSpec_mono hCvM hVtM hStoreM ni_erase_mono)
+    (lkLeanAddThmGenSpec_mono Ψ hCvM hVtM hStoreM) hFalseM hFalseM
+  rintro xs m Q1 Q2 X1 X2 h hi
+  exact hAdM xs m _ _ X1 X2 h fun ⟨ok, err, ⟨⟩⟩ m' hr => by
+    dsimp only at hr ⊢; cases ok <;> exact hi _ _ hr
+
 end
 
 #assert_std3 v2TcExprCallSpec
 #assert_std3 v2LeanCheckConstantValSpec
 #assert_std3 v2LeanCheckValHasTypeSpec
 #assert_std3 v2EnvAddDeclNonIndSpec
+#assert_std3 v2EnvAddDeclNonIndSpec_mono
 #assert_std3 v2AdPost_has_env_add_decl_v2
 #assert_std3 v2AdAlignRunMem
 #assert_std3 v2AdAlignTc4Safe

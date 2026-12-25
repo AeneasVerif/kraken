@@ -128,7 +128,7 @@ all idempotent, error, OOM, rollback, and 4-constant-install paths! -/
         ∀ (rc : BitVec 32) (H' : LkHeapMap) (ext' : AllocMap) (envD' : LkDecodeEnvData)
           (m' : Mem 64),
           LkHeapLeOn (HeapReach H (rcSupp rest)) H H' →
-          (∀ q c, (∀ mF, F mF → q ∈ mF) → ext q = some c → ext' q = some c) →
+          (∀ q c, (q = envRaw ∨ ∀ mF, F mF → q ∈ mF) → ext q = some c → ext' q = some c) →
           (∀ q c, ext' q = some c →
             (envD'.es ≠ 0#64 ∧ q = envD'.es) ∨
             ((envD.es ≠ 0#64 → q ≠ envD.es) ∧ ext q = some c)) →
@@ -177,7 +177,7 @@ private def q4_leanEnvAddQuotSpec : Spec [i64, i64, i64] [.bool, i32] :=
         ∀ (ok : Bool) (err : BitVec 32) (H' : LkHeapMap) (ext' : AllocMap)
           (envD' : LkDecodeEnvData) (m' : Mem 64),
           LkHeapLeOn (HeapReach H (rcSupp rest)) H H' →
-          (∀ q c, (∀ mF, F mF → q ∈ mF) → ext q = some c → ext' q = some c) →
+          (∀ q c, (q = envRaw ∨ ∀ mF, F mF → q ∈ mF) → ext q = some c → ext' q = some c) →
           (∀ q c, ext' q = some c →
             (envD'.es ≠ 0#64 ∧ q = envD'.es) ∨
             ((envD.es ≠ 0#64 → q ≠ envD.es) ∧ ext q = some c)) →
@@ -544,7 +544,7 @@ private def q4_St (rt envRaw : BitVec 64) (H0 : LkHeapMap) (ext0 : AllocMap) (es
     (rest : Bag) (F : Mem 64 → Prop) (ls : List (BitVec 64)) (H : LkHeapMap) (ext : AllocMap)
     (d : LkDecodeEnvData) (m : Mem 64) : Prop :=
   LkHeapLeOn (HeapReach H0 (rcSupp rest)) H0 H ∧
-  (∀ q c, (∀ mF, F mF → q ∈ mF) → ext0 q = some c → ext q = some c) ∧
+  (∀ q c, (q = envRaw ∨ ∀ mF, F mF → q ∈ mF) → ext0 q = some c → ext q = some c) ∧
   (∀ q c, ext q = some c →
     (d.es ≠ 0#64 ∧ q = d.es) ∨ ((es0 ≠ 0#64 → q ≠ es0) ∧ ext0 q = some c)) ∧
   v2EnvExtSplit ext envRaw d F ∧
@@ -669,7 +669,7 @@ private theorem q4_step_mkCinfo {rt envRaw nm lps ty : BitVec 64} {kind : BitVec
     {ls : List (BitVec 64)} {m2 : Mem 64}
     {onErr : BitVec 32 → Mem 64 → Prop} {onOk : BitVec 64 → Mem 64 → Prop}
     (hle1 : LkHeapLeOn (HeapReach H0 (rcSupp rest)) H0 H2)
-    (hF0 : ∀ q c, (∀ mF, F mF → q ∈ mF) → ext0 q = some c → ext q = some c)
+    (hF0 : ∀ q c, (q = envRaw ∨ ∀ mF, F mF → q ∈ mF) → ext0 q = some c → ext q = some c)
     (hN0 : ∀ q c, ext q = some c →
       (d.es ≠ 0#64 ∧ q = d.es) ∨ ((es0 ≠ 0#64 → q ≠ es0) ∧ ext0 q = some c))
     (hSp : v2EnvExtSplit ext envRaw d F) (hEnv2 : v2AlignEnvInv (H2, ext) envRaw d)

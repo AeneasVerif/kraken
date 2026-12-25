@@ -409,7 +409,7 @@ theorem v2EnvExtSplit_to_extFramed {ext : AllocMap} {envRaw : BitVec 64} {H : Lk
       ∀ (rc : BitVec 32) (H' : LkHeapMap) (ext' : AllocMap) (envData' : LkDecodeEnvData)
         (m' : Mem 64),
         H ⊆_heap H' →
-        (∀ q c, (∀ mF, F mF → q ∈ mF) → ext q = some c → ext' q = some c) →
+        (∀ q c, (q = envRaw ∨ ∀ mF, F mF → q ∈ mF) → ext q = some c → ext' q = some c) →
         (∀ q c, ext' q = some c →
           (envData'.es ≠ 0#64 ∧ q = envData'.es) ∨
           ((envData.es ≠ 0#64 → q ≠ envData.es) ∧ ext q = some c)) →

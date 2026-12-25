@@ -132,7 +132,8 @@ private theorem v2_di_reach_rsrc {H : LkHeapMap} {R Rsrc : Bag} {p : BitVec 64}
         (H' : LkHeapMap) (ext' : AllocMap) (envData' : LkDecodeEnvData) (m' : Mem 64),
         added'.length = 68 → nAdd'.toNat ≤ nAdd0.toNat + 1 + nctors.toNat →
         LkHeapLeOn (HeapReach H0 (rcSupp R)) H0 H' →
-        (∀ q c, (∀ mF, v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
+        (∀ q c, (q = envRaw ∨
+      ∀ mF, v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
           isImp isK hasPrj hasEta hasLE isRec nindices nAdd0 added0 seenCtors F mF → q ∈ mF) →
           ext0 q = some c → ext' q = some c) →
         (∀ q c, ext' q = some c → (envData'.es ≠ 0#64 ∧ q = envData'.es) ∨
@@ -187,7 +188,8 @@ theorem v2_di_add_box_scalar {H : LkHeapMap} {R : Bag} (n : BitVec 64) (h : v2He
         (H' : LkHeapMap) (ext' : AllocMap) (envData' : LkDecodeEnvData) (m' : Mem 64),
         added'.length = 68 → nAdd'.toNat ≤ nAdd0.toNat + 1 + nctors.toNat →
         LkHeapLeOn (HeapReach H0 (rcSupp R)) H0 H' →
-        (∀ q c, (∀ mF, v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
+        (∀ q c, (q = envRaw ∨
+      ∀ mF, v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
           isImp isK hasPrj hasEta hasLE isRec nindices nAdd0 added0 seenCtors F mF → q ∈ mF) →
           ext0 q = some c → ext' q = some c) →
         (∀ q c, ext' q = some c → (envData'.es ≠ 0#64 ∧ q = envData'.es) ∨
@@ -334,7 +336,8 @@ private abbrev v2DiPostQ (Q : Post [i32])
     (ext' : AllocMap) (envData' : LkDecodeEnvData) (m' : Mem 64),
     added'.length = 68 → nAdd'.toNat ≤ nAdd0.toNat + 1 + ctorList.length →
     LkHeapLeOn (HeapReach H0 (rcSupp R)) H0 H' →
-    (∀ q c, (∀ mF, v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
+    (∀ q c, (q = envRaw ∨
+      ∀ mF, v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
       isImp isK hasPrj hasEta hasLE isRec nindices nAdd0 added0 seenCtors F mF → q ∈ mF) →
       ext0 q = some c → ext' q = some c) →
     (∀ q c, ext' q = some c → (envData'.es ≠ 0#64 ∧ q = envData'.es) ∨
@@ -367,7 +370,8 @@ private abbrev v2DiCtorInv
     (LkConstructor.Realizes s.2.2.2.2.2.1 LkPersistMap.empty) s.2.2.1 s.2.1 ∧
   HeapReach s.2.2.2.2.2.1 (rcSupp Rsrc) s.2.1 ∧
   LkHeapLeOn (HeapReach H0 (rcSupp R)) H0 s.2.2.2.2.2.1 ∧
-  (∀ q c, (∀ mF, v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
+  (∀ q c, (q = envRaw ∨
+      ∀ mF, v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
     isImp isK hasPrj hasEta hasLE isRec nindices nAdd0 added0 seenCtors F mF → q ∈ mF) →
     ext0 q = some c → s.2.2.2.2.2.2.1 q = some c) ∧
   (∀ q c, s.2.2.2.2.2.2.1 q = some c → (s.2.2.2.2.2.2.2.es ≠ 0#64 ∧ q = s.2.2.2.2.2.2.2.es) ∨
@@ -396,7 +400,8 @@ private theorem v2_di_oom_q {Q : Post [i32]}
     (hnAddLe : nAddI.toNat ≤ nAdd0.toNat + 1 + ctorList.length)
     (hle0I_R : LkHeapLeOn (HeapReach H0 (rcSupp R)) H0 HI)
     (hleI : LkHeapLeOn (HeapReach HI (rcSupp (bagAdd edI.bag R))) HI H')
-    (hExtKeepI : ∀ q c, (∀ mF, v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors
+    (hExtKeepI : ∀ q c, (q = envRaw ∨
+      ∀ mF, v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors
       nctors isImp isK hasPrj hasEta hasLE isRec nindices nAdd0 added0 seenCtors F mF → q ∈ mF) →
       ext0 q = some c → extI q = some c)
     (hExtNewI : ∀ q c, extI q = some c → (edI.es ≠ 0#64 ∧ q = edI.es) ∨
@@ -469,7 +474,8 @@ private theorem v2_di_ctor_body_wp {Γ : Env} {Q : Post [i32]}
       restC tlP)
     (hcCons : LkTwoZoneCtor HI LkPersistMap.empty cs 1 [c0P, tlP] [])
     (hle0I_R : LkHeapLeOn (HeapReach H0 (rcSupp R)) H0 HI)
-    (hExtKeepI : ∀ q c, (∀ mF, v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors
+    (hExtKeepI : ∀ q c, (q = envRaw ∨
+      ∀ mF, v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors
       nctors isImp isK hasPrj hasEta hasLE isRec nindices nAdd0 added0 seenCtors F mF → q ∈ mF) →
       ext0 q = some c → extI q = some c)
     (hExtNewI : ∀ q c, extI q = some c →
@@ -732,10 +738,13 @@ private theorem v2_di_ctor_body_wp {Γ : Env} {Q : Post [i32]}
               fun q c hq mx hmx => hFrC9 q c hq mx (by
                 have h1 := sep_mono (fun _ => v2_pos_env_mem_mono (HA := HC10) (HB := HC9)) hmx
                 dsimp only [F_ac]; unfold v2DiSliceMem at h1; fperm h1)
-            have hExtKeep10 : ∀ q c, (∀ mF, F_sl0 mF → q ∈ mF) → ext0 q = some c →
+            have hExtKeep10 : ∀ q c, (q = envRaw ∨
+                ∀ mF, F_sl0 mF → q ∈ mF) → ext0 q = some c →
                 extC q = some c := fun q c hq h0 =>
-              hExtKeepC q c (fun mF hmF => v2_di_slice_mem_equiv (a1 := added0) (a2 := addedI)
-                (by omega) hq mF (by dsimp only [F_ac] at hmF; unfold v2DiSliceMem; fperm hmF))
+              hExtKeepC q c (Or.imp_right (fun hq' mF hmF =>
+                v2_di_slice_mem_equiv (a1 := added0) (a2 := addedI)
+                  (by omega) hq' mF (by dsimp only [F_ac] at hmF; unfold v2DiSliceMem; fperm hmF))
+                hq)
                 (hExtKeepI q c hq h0)
             have hExtNew10 : ∀ q c, extC q = some c → (edC.es ≠ 0#64 ∧ q = edC.es) ∨
                 ((envData0.es ≠ 0#64 → q ≠ envData0.es) ∧ ext0 q = some c) := fun q c hq => by
@@ -840,7 +849,8 @@ private theorem v2_di_stage4_wp {Γ : Env} {Q : Post [i32]}
       ctorList ctors)
     (hctorsR9 : HeapReach H9 (rcSupp Rsrc) ctors)
     (hle09_R : LkHeapLeOn (HeapReach H0 (rcSupp R)) H0 H9)
-    (hExtKeep8 : ∀ q c, (∀ mF, v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors
+    (hExtKeep8 : ∀ q c, (q = envRaw ∨
+      ∀ mF, v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors
       nctors
       isImp isK hasPrj hasEta hasLE isRec nindices nAdd0 added0 seenCtors F mF → q ∈ mF) →
       ext0 q = some c → ext8 q = some c)
@@ -865,7 +875,8 @@ private theorem v2_di_stage4_wp {Γ : Env} {Q : Post [i32]}
       (ext' : AllocMap) (envData' : LkDecodeEnvData) (m' : Mem 64),
       added'.length = 68 → nAdd'.toNat ≤ nAdd0.toNat + 1 + ctorList.length →
       LkHeapLeOn (HeapReach H0 (rcSupp R)) H0 H' →
-      (∀ q c, (∀ mF, v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
+      (∀ q c, (q = envRaw ∨
+      ∀ mF, v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
         isImp isK hasPrj hasEta hasLE isRec nindices nAdd0 added0 seenCtors F mF → q ∈ mF) →
         ext0 q = some c → ext' q = some c) →
       (∀ q c, ext' q = some c → (envData'.es ≠ 0#64 ∧ q = envData'.es) ∨
@@ -897,7 +908,8 @@ private theorem v2_di_stage4_wp {Γ : Env} {Q : Post [i32]}
       LkListRealizes HI LkPersistMap.empty (LkConstructor.Realizes HI LkPersistMap.empty) remC cs ∧
       HeapReach HI (rcSupp Rsrc) cs ∧
       LkHeapLeOn (HeapReach H0 (rcSupp R)) H0 HI ∧
-      (∀ q c, (∀ mF, F_sl0 mF → q ∈ mF) → ext0 q = some c → extI q = some c) ∧
+      (∀ q c, (q = envRaw ∨
+      ∀ mF, F_sl0 mF → q ∈ mF) → ext0 q = some c → extI q = some c) ∧
       (∀ q c, extI q = some c → (edI.es ≠ 0#64 ∧ q = edI.es) ∨ ((envData0.es ≠ 0#64 →
         q ≠ envData0.es) ∧ ext0 q = some c)) ∧
       (∀ k (_hk : k < nAddI.toNat) (hkl : k < addedI.length), ∃ nm,
@@ -1389,14 +1401,14 @@ private theorem v2_di_stage3_wp {Γ : Env} {Q : Post [i32]}
               hGet hCnm hCty hTag hCtorMk hCtorU hCiCtor hRsrc hrtNe hnpLe hncLe
               hnAddLe haL0 haL1 hnAdd1 hArAll hindNm0 hindNmR0 hlps0 hlpsR0
               hctors9 hctorsR9 hle09_R
-              (fun q c hq => hExtKeep8 q c (fun mF hmF => hq mF (by
-                dsimp only [F_ac] at hmF; unfold v2DiSliceMem; fperm hmF)))
+              (fun q c hq => hExtKeep8 q c (Or.imp_right (fun hq' mF hmF => hq' mF (by
+                dsimp only [F_ac] at hmF; unfold v2DiSliceMem; fperm hmF)) hq))
               hExtNew8 hAddLive1 hEnv9 hAr9 hInv9 hSp0 hFr9 hm9' hQ
         · obtain ⟨rfl, rfl⟩ := hErr1 hrc1
           sym => fsteps; ftactic =>
             exact hQ rc1 nAdd1 added1 H9 ext8 envData8 m9 haL0 (by omega) hle09_R
-              (fun q c hq => hExtKeep8 q c (fun mF hmF => hq mF (by
-                dsimp only [F_ac] at hmF; unfold v2DiSliceMem; fperm hmF)))
+              (fun q c hq => hExtKeep8 q c (Or.imp_right (fun hq' mF hmF => hq' mF (by
+                dsimp only [F_ac] at hmF; unfold v2DiSliceMem; fperm hmF)) hq))
               hExtNew8
               (fun k hk hkl => by
                 obtain ⟨nm, hnm0, hnmR0⟩ := hAddLive0 k hk hkl

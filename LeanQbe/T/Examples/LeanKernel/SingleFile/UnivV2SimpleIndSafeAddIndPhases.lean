@@ -98,7 +98,7 @@ cleanup (`v2_ai_finish_wp`). -/
     ∃ nm, LiveNameIn H (added[k]'hkl) nm ∧
       HeapReach H (rcSupp (bagAdd stBag R0)) (added[k]'hkl)) ∧
   LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H ∧
-  (∀ q c, q ∈ mF_actual →
+  (∀ q c, (q = stRaw ∨ q = envRaw ∨ q ∈ mF_actual) →
     q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext q = some c) ∧
   sfSafeEnvInv (H, ext) envRaw ed ∧ sfSafeTcInv (H, ext) stRaw envRaw td ∧
   v2EnvRecArityOk (H, ext) ed ∧ td.ngIdx.toNat ≤ 0xFFFFFFFF ∧
@@ -281,7 +281,7 @@ private theorem v2_ai_tcPre_recFull_to_state
         HeapReach H (rcSupp (bagAdd (v2IndStBag minors indices params nMin nIdxInit nPInit mC mMaj
           recNm elimLvl resLvl indConst levels lh ngPfx) R0)) (added[k]'hkl))
     (hle0 : LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H)
-    (hKeep0 : ∀ q c, q ∈ mF_actual →
+    (hKeep0 : ∀ q c, (q = stRaw ∨ q = envRaw ∨ q ∈ mF_actual) →
       q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext q = some c)
     (hPre : v2IndTcPre st rt pool envRaw stRaw lh ln tmpErr H ext ed td lctxN
       (bagAdd (v2BagOfOptPtr ngPfx) (bagAdd (v2BagOfArrPrefix nMin.toNat minors)
@@ -563,21 +563,28 @@ private theorem v2_ai_phase4_step {Γ : Env} {Q : Post [i32]}
       hEnv5 hAr5 hInv5 _ hm5 => ?_⟩
   have hKeepTd45 : ∀ q c, (∀ mT, td4.mem (H4, ext4) stRaw rt pool envRaw mT → q ∈ mT) →
       ext4 q = some c → ext5 q = some c := fun q c hq heq =>
-    hKeep45 q c (fun mX hmX => by
+    hKeep45 q c (Or.inr fun mX hmX => by
       obtain ⟨_, h1⟩ : ∃ R, (td4.mem (H4, ext4) stRaw rt pool envRaw ⋆ R) mX := by
         unfold v2DiSliceMem at hmX; dsimp only [F_di] at hmX; exact ⟨_, by fperm hmX⟩
       exact sep_mem_of_left h1 hq) heq
   have hextSt5 : ext5 st = some stCap :=
-    hKeep45 st stCap (fun mX hmX => by
+    hKeep45 st stCap (Or.inr fun mX hmX => by
       obtain ⟨_, h1⟩ : ∃ R, (cell64 st rt ⋆ R) mX := by
         unfold v2DiSliceMem at hmX; exact ⟨_, by fperm hmX⟩
       exact sep_mem_of_left h1 fun _ => cell64_mem_base) hextSt4
-  have hKeep05 : ∀ q c, q ∈ mF_actual → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 →
-      ext0 q = some c → ext5 q = some c := fun q c hq hbd heq0 =>
-    hKeep45 q c (fun mX hmX => by
-      obtain ⟨_, h1⟩ : ∃ R, (Eq mF_actual ⋆ R) mX := by
-        unfold v2DiSliceMem at hmX; dsimp only [F_di, F_di_outer] at hmX; exact ⟨_, by fperm hmX⟩
-      exact sep_mem_of_left h1 fun _ h => h ▸ hq) (hKeep04 q c hq hbd heq0)
+  have hKeep05 : ∀ q c, (q = stRaw ∨ q = envRaw ∨ q ∈ mF_actual) →
+      q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 →
+      ext0 q = some c → ext5 q = some c := fun q c hq hbd heq0 => by
+    rcases hq with rfl | rfl | hq
+    · exact hKeepTd45 q c (fun _ hT => by
+        unfold LkDecodeTcStateData.mem at hT
+        exact sep_mem_of_left (by fperm hT : (cell64 q rt ⋆ _) _) fun _ => cell64_mem_base)
+        (hKeep04 q c (Or.inl rfl) hbd heq0)
+    · exact hKeep45 q c (Or.inl rfl) (hKeep04 q c (Or.inr (Or.inl rfl)) hbd heq0)
+    · exact hKeep45 q c (Or.inr fun mX hmX => by
+        obtain ⟨_, h1⟩ : ∃ R, (Eq mF_actual ⋆ R) mX := by
+          unfold v2DiSliceMem at hmX; dsimp only [F_di, F_di_outer] at hmX; exact ⟨_, by fperm hmX⟩
+        exact sep_mem_of_left h1 fun _ h => h ▸ hq) (hKeep04 q c (Or.inr (Or.inr hq)) hbd heq0)
   have hle45_base : LkHeapLeOn (HeapReach H4 (rcSupp Rbase)) H4 H5 :=
     hle45.anti fun p hp => heapReach_mono_roots (fun q hq => by
       simp only [rcSupp] at hq ⊢; have := hRbaseLe q; omega) hp
@@ -872,15 +879,21 @@ private theorem v2_ai_phase5_step {Γ : Env} {Q : Post [i32]}
         unfold v2IndTcOuterMem at hmX; exact ⟨_, by fperm hmX⟩
       exact sep_mem_of_left h1 fun _ => cell64_mem_base
   have hextSt6 : ext6 st = some stCap :=
-    hKeep56 st stCap hStInOuter ⟨hstNe, by omega, hstFit⟩ hSt5.1
-  have hKeep06 : ∀ q c, q ∈ mF_actual → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 →
-      ext0 q = some c → ext6 q = some c := fun q c hq hbd heq0 =>
-    hKeep56 q c (fun mX hmX => by
-      obtain ⟨_, h1⟩ : ∃ R, (Eq mF_actual ⋆ R) mX := by
-        unfold v2IndTcOuterMem v2IndPosExtraMem v2RecBuildExtraMem v2RecFullExtraMem at hmX
-        exact ⟨_, by fperm hmX⟩
-      exact sep_mem_of_left h1 fun _ h => h ▸ hq)
-      hbd (hSt5.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 q c hq hbd heq0)
+    hKeep56 st stCap (Or.inr (Or.inr hStInOuter)) ⟨hstNe, by omega, hstFit⟩ hSt5.1
+  have hKeep06 : ∀ q c, (q = stRaw ∨ q = envRaw ∨ q ∈ mF_actual) →
+      q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 →
+      ext0 q = some c → ext6 q = some c := fun q c hq hbd heq0 => by
+    rcases hq with rfl | rfl | hq
+    · exact hKeep56 q c (Or.inl rfl) hbd
+        (hSt5.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 q c (Or.inl rfl) hbd heq0)
+    · exact hKeep56 q c (Or.inr (Or.inl rfl)) hbd
+        (hSt5.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 q c (Or.inr (Or.inl rfl)) hbd heq0)
+    · exact hKeep56 q c (Or.inr (Or.inr fun mX hmX => by
+        obtain ⟨_, h1⟩ : ∃ R, (Eq mF_actual ⋆ R) mX := by
+          unfold v2IndTcOuterMem v2IndPosExtraMem v2RecBuildExtraMem v2RecFullExtraMem at hmX
+          exact ⟨_, by fperm hmX⟩
+        exact sep_mem_of_left h1 fun _ h => h ▸ hq))
+        hbd (hSt5.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 q c (Or.inr (Or.inr hq)) hbd heq0)
   have hle06 : LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H6 :=
     lkHeapLeOn_reach_trans hle05
       (hle56.anti fun p hp => heapReach_mono_roots hR0ToBase hp)
@@ -1088,15 +1101,21 @@ private theorem v2_ai_phase6_step {Γ : Env} {Q : Post [i32]}
         unfold v2IndTcOuterMem at hmX; exact ⟨_, by fperm hmX⟩
       exact sep_mem_of_left h1 fun _ => cell64_mem_base
   have hextSt7 : ext7 st = some stCap :=
-    hKeep67 st stCap hStInOuter ⟨hstNe, by omega, hstFit⟩ hSt6.1
-  have hKeep07 : ∀ q c, q ∈ mF_actual → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 →
-      ext0 q = some c → ext7 q = some c := fun q c hq hbd heq0 =>
-    hKeep67 q c (fun mX hmX => by
-      obtain ⟨_, h1⟩ : ∃ R, (Eq mF_actual ⋆ R) mX := by
-        unfold v2IndTcOuterMem v2IndPosExtraMem v2RecBuildExtraMem v2RecFullExtraMem at hmX
-        exact ⟨_, by fperm hmX⟩
-      exact sep_mem_of_left h1 fun _ h => h ▸ hq)
-      hbd (hSt6.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 q c hq hbd heq0)
+    hKeep67 st stCap (Or.inr (Or.inr hStInOuter)) ⟨hstNe, by omega, hstFit⟩ hSt6.1
+  have hKeep07 : ∀ q c, (q = stRaw ∨ q = envRaw ∨ q ∈ mF_actual) →
+      q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 →
+      ext0 q = some c → ext7 q = some c := fun q c hq hbd heq0 => by
+    rcases hq with rfl | rfl | hq
+    · exact hKeep67 q c (Or.inl rfl) hbd
+        (hSt6.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 q c (Or.inl rfl) hbd heq0)
+    · exact hKeep67 q c (Or.inr (Or.inl rfl)) hbd
+        (hSt6.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 q c (Or.inr (Or.inl rfl)) hbd heq0)
+    · exact hKeep67 q c (Or.inr (Or.inr fun mX hmX => by
+        obtain ⟨_, h1⟩ : ∃ R, (Eq mF_actual ⋆ R) mX := by
+          unfold v2IndTcOuterMem v2IndPosExtraMem v2RecBuildExtraMem v2RecFullExtraMem at hmX
+          exact ⟨_, by fperm hmX⟩
+        exact sep_mem_of_left h1 fun _ h => h ▸ hq))
+        hbd (hSt6.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 q c (Or.inr (Or.inr hq)) hbd heq0)
   have hle67_b : LkHeapLeOn (HeapReach H6 (rcSupp (bagAdd stBag6 R0))) H6 H7 :=
     hle67.anti fun p hp => heapReach_mono_roots
       (fun q hq => by simp only [rcSupp, R_rest6, stBag6, v2IndStBag, bagAdd] at hq ⊢; omega) hp
@@ -1200,7 +1219,7 @@ theorem v2_ai_phases46_wp {Γ : Env} {Q : Post [i32]}
       let F_call := fun oe => sfCtxMem tcCtx stRaw hooks mrdP fuelP errP padP ⋆
         (if outErr = 0#64 then emp else cell (t := i32) outErr oe) ⋆ F
       LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H' →
-      (∀ q c, (∀ mF, F_call oe0 mF → q ∈ mF) →
+      (∀ q c, (q = stRaw ∨ q = envRaw ∨ ∀ mF, F_call oe0 mF → q ∈ mF) →
         q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext' q = some c) →
       sfSafeEnvInv (H', ext') envRaw ed' → sfSafeTcInv (H', ext') stRaw envRaw td' →
       v2EnvRecArityOk (H', ext') ed' → td'.ngIdx.toNat ≤ 0xFFFFFFFF →

@@ -106,6 +106,7 @@ inductives/recursors!); covers all `7` decl kinds (`quotDecl` via `lk_v2_ind_mk_
         (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ envD.mem (H, ext) envRaw ⋆ F) m ∧
         ∀ (rc : BitVec 32) (H' : LkHeapMap) (m' : Mem 64),
           (d ≠ .quotDecl → H' = H ∧ m' = m) →
+          (rc ≠ 0#32 → rc ≠ 2#32 → (∀ ov, d ≠ .opaqueDecl ov) ∧ (∀ vs, d ≠ .mutualDefnDecl vs)) →
           LkHeapLeOn (HeapReach H (rcSupp (bagAdd envD.bag rest))) H H' →
           v2AlignEnvInv (H', ext) envRaw envD →
           v2HeapInv H' (bagAdd envD.bag rest) →
@@ -120,7 +121,7 @@ theorem v2CheckStd3DeclSpec_mono : SpecMono v2CheckStd3DeclSpec := by
   · rw [ite_eq_right hbad] at h ⊢
     rcases h with ⟨H, ext, rest, envD, d, F, hEnv, hDecl, hInv, hFr, hCl, hm, hQ⟩
     exact ⟨H, ext, rest, envD, d, F, hEnv, hDecl, hInv, hFr, hCl, hm,
-      fun rc H' m' h1 h2 h3 h4 h5 => hi _ _ (hQ rc H' m' h1 h2 h3 h4 h5)⟩
+      fun rc H' m' h1 h1s h2 h3 h4 h5 => hi _ _ (hQ rc H' m' h1 h1s h2 h3 h4 h5)⟩
 
 end
 
@@ -433,8 +434,11 @@ private theorem s3_check_std3_decl_wp (Γ : Env)
   have hevNe : envRaw ≠ 0#64 := fun h => hbad (Or.inr (Or.inl h))
   have hdNe : decl ≠ 0#64 := fun h => hbad (Or.inr (Or.inr h))
   rcases hspec with ⟨H, ext, rest, envD, d, F, hEnv, hDecl0, hInv, hFr, hCl, hm, hQ⟩
-  have hQro : (d ≠ .quotDecl) → ∀ rc : BitVec 32, Q (rc, ()) m :=
-    fun _ rc => hQ rc H m (fun _ => ⟨rfl, rfl⟩) (LkHeapLeOn.refl _ H) hEnv hInv hm
+  have hQro : (d ≠ .quotDecl) →
+      ((∀ ov, d ≠ .opaqueDecl ov) ∧ (∀ vs, d ≠ .mutualDefnDecl vs)) →
+      ∀ rc : BitVec 32, Q (rc, ()) m :=
+    fun _ hs rc => hQ rc H m (fun _ => ⟨rfl, rfl⟩) (fun _ _ =>
+      hs) (LkHeapLeOn.refl _ H) hEnv hInv hm
   cases d with
   | quotDecl =>
     unfold Func.wp lk_sf_v2_check_std3_decl_body
@@ -452,7 +456,7 @@ private theorem s3_check_std3_decl_wp (Γ : Env)
         have h0 := sep_mono (P := envD.mem (H, ext) envRaw)
           (fun _ hx => s3_envMem_heap_irrel (HB := H1) hx) (by fperm hm1)
         fperm h0
-      exact hQ 2#32 H1 m1 (fun h => absurd rfl h) hle1 hEnv1 hInv1 hm1'
+      exact hQ 2#32 H1 m1 (fun h => absurd rfl h) (fun _ h => absurd rfl h) hle1 hEnv1 hInv1 hm1'
     · c0_hsteps
       have hle1 : LkHeapLeOn (HeapReach H (rcSupp (bagAdd envD.bag rest))) H H1 := hsub1.to_on
       have hEnv1 : v2AlignEnvInv (H1, ext) envRaw envD :=
@@ -484,10 +488,12 @@ private theorem s3_check_std3_decl_wp (Γ : Env)
         have h0 := sep_mono (P := envD.mem (H1, ext) envRaw)
           (fun _ hx => s3_envMem_heap_irrel (HB := H2) hx) (by fperm hm2)
         fperm h0
-      c0_hsteps; exact hQ ok H2 m2 (fun h => absurd rfl h) hle02 hEnv2 hInv2 hm2'
+      c0_hsteps; exact hQ ok H2 m2 (fun h => absurd rfl h)
+        (fun _ _ => ⟨(fun _ h => by cases h), (fun _ h => by cases h)⟩) hle02 hEnv2 hInv2 hm2'
   | axDecl av =>
     exact s3_check_std3_decl_ax_wp Γ hEq hIff hNe hQt hSc hDk hCanon hGet hS1 hS2
-      hrtNe hevNe hdNe hEnv hDecl0 hInv (hCl (fun h => by cases h)) hm (hQro (fun h => by cases h))
+      hrtNe hevNe hdNe hEnv hDecl0 hInv (hCl (fun h => by cases h)) hm
+      (hQro (fun h => by cases h) ⟨(fun _ h => by cases h), (fun _ h => by cases h)⟩)
   | defnDecl dv =>
     unfold Func.wp lk_sf_v2_check_std3_decl_body
     have hDecl := plug_liveDecl_to_goodMpz hInv.1.1 (hCl (fun h => by cases h)) rfl hDecl0
@@ -511,7 +517,8 @@ private theorem s3_check_std3_decl_wp (Γ : Env)
     rcases dv with ⟨⟨dvNm, dvLps, dvTy⟩, dvVal, dvHints, dvSaf, dvAll⟩
     cases dvSaf with
     | unsafeDef | partialDef =>
-      dsimp only [LkDefSafety.toU8]; c0_hsteps; exact hQro (fun h => by cases h) 0#32
+      dsimp only [LkDefSafety.toU8]; c0_hsteps
+      exact hQro (fun h => by cases h) ⟨(fun _ h => by cases h), (fun _ h => by cases h)⟩ 0#32
     | safeDef =>
       dsimp only [LkDefSafety.toU8]; c0_hsteps; apply wp_call_of_spec; apply hGet
       dsimp only [vals, Arg.val]
@@ -528,24 +535,30 @@ private theorem s3_check_std3_decl_wp (Γ : Env)
         dsimp only [vals, Arg.val, lkScNameIsStr1SoundSpec]
         refine ⟨lkHeapGoodMpz H, mObj, dvNm, _, hRo, hNmR, hM, ?_⟩
         split
-        · c0_hsteps; exact hQro (fun h => by cases h) 0#32
+        · c0_hsteps; exact hQro (fun h => by cases h) ⟨(fun _ h => by cases h), (fun _ h =>
+            by cases h)⟩ 0#32
         · c0_hsteps; apply wp_call_of_spec; apply hS1
           dsimp only [vals, Arg.val, lkScNameIsStr1SoundSpec]
           refine ⟨lkHeapGoodMpz H, mObj, dvNm, _, hRo, hNmR, hM, ?_⟩
           split
-          · c0_hsteps; exact hQro (fun h => by cases h) 0#32
+          · c0_hsteps; exact hQro (fun h => by cases h) ⟨(fun _ h => by cases h), (fun _ h =>
+              by cases h)⟩ 0#32
           · c0_hsteps; apply wp_call_of_spec; apply hS1
             dsimp only [vals, Arg.val, lkScNameIsStr1SoundSpec]
             refine ⟨lkHeapGoodMpz H, mObj, dvNm, _, hRo, hNmR, hM, ?_⟩
             split
-            · c0_hsteps; exact hQro (fun h => by cases h) 0#32
+            · c0_hsteps; exact hQro (fun h => by cases h) ⟨(fun _ h => by cases h), (fun _ h =>
+                by cases h)⟩ 0#32
             · c0_hsteps; apply wp_call_of_spec; apply hS1
               dsimp only [vals, Arg.val, lkScNameIsStr1SoundSpec]
               refine ⟨lkHeapGoodMpz H, mObj, dvNm, _, hRo, hNmR, hM, ?_⟩
               split
-              · c0_hsteps; exact hQro (fun h => by cases h) 0#32
-              · c0_hsteps; exact hQro (fun h => by cases h) 1#32
-      · c0_hsteps; exact hQro (fun h => by cases h) 0#32
+              · c0_hsteps; exact hQro (fun h => by cases h) ⟨(fun _ h => by cases h), (fun _ h =>
+                  by cases h)⟩ 0#32
+              · c0_hsteps; exact hQro (fun h => by cases h) ⟨(fun _ h => by cases h), (fun _ h =>
+                  by cases h)⟩ 1#32
+      · c0_hsteps; exact hQro (fun h => by cases h) ⟨(fun _ h => by cases h), (fun _ h =>
+          by cases h)⟩ 0#32
   | thmDecl tv =>
     unfold Func.wp lk_sf_v2_check_std3_decl_body
     have hDecl := plug_liveDecl_to_goodMpz hInv.1.1 (hCl (fun h => by cases h)) rfl hDecl0
@@ -578,24 +591,30 @@ private theorem s3_check_std3_decl_wp (Γ : Env)
       dsimp only [vals, Arg.val, lkScNameIsStr1SoundSpec]
       refine ⟨lkHeapGoodMpz H, mObj, tv.toConstantVal.name, _, hRo, hNmR, hM, ?_⟩
       split
-      · c0_hsteps; exact hQro (fun h => by cases h) 0#32
+      · c0_hsteps; exact hQro (fun h => by cases h) ⟨(fun _ h => by cases h), (fun _ h =>
+          by cases h)⟩ 0#32
       · c0_hsteps; apply wp_call_of_spec; apply hS1
         dsimp only [vals, Arg.val, lkScNameIsStr1SoundSpec]
         refine ⟨lkHeapGoodMpz H, mObj, tv.toConstantVal.name, _, hRo, hNmR, hM, ?_⟩
         split
-        · c0_hsteps; exact hQro (fun h => by cases h) 0#32
+        · c0_hsteps; exact hQro (fun h => by cases h) ⟨(fun _ h => by cases h), (fun _ h =>
+            by cases h)⟩ 0#32
         · c0_hsteps; apply wp_call_of_spec; apply hS1
           dsimp only [vals, Arg.val, lkScNameIsStr1SoundSpec]
           refine ⟨lkHeapGoodMpz H, mObj, tv.toConstantVal.name, _, hRo, hNmR, hM, ?_⟩
           split
-          · c0_hsteps; exact hQro (fun h => by cases h) 0#32
+          · c0_hsteps; exact hQro (fun h => by cases h) ⟨(fun _ h => by cases h), (fun _ h =>
+              by cases h)⟩ 0#32
           · c0_hsteps; apply wp_call_of_spec; apply hS1
             dsimp only [vals, Arg.val, lkScNameIsStr1SoundSpec]
             refine ⟨lkHeapGoodMpz H, mObj, tv.toConstantVal.name, _, hRo, hNmR, hM, ?_⟩
             split
-            · c0_hsteps; exact hQro (fun h => by cases h) 0#32
-            · c0_hsteps; exact hQro (fun h => by cases h) 1#32
-    · c0_hsteps; exact hQro (fun h => by cases h) 0#32
+            · c0_hsteps; exact hQro (fun h => by cases h) ⟨(fun _ h => by cases h), (fun _ h =>
+                by cases h)⟩ 0#32
+            · c0_hsteps; exact hQro (fun h => by cases h) ⟨(fun _ h => by cases h), (fun _ h =>
+                by cases h)⟩ 1#32
+    · c0_hsteps; exact hQro (fun h => by cases h) ⟨(fun _ h => by cases h), (fun _ h =>
+        by cases h)⟩ 0#32
   | inductDecl lps np tys iu =>
     unfold Func.wp lk_sf_v2_check_std3_decl_body
     have hDecl := plug_liveDecl_to_goodMpz hInv.1.1 (hCl (fun h => by cases h)) rfl hDecl0
@@ -612,7 +631,8 @@ private theorem s3_check_std3_decl_wp (Γ : Env)
     apply wp_call_of_spec; apply hIU; dsimp only [vals, Arg.val]
     refine s3_v2_decl_is_unsafe_induct hRo hCdecl hM ?_
     cases iu with
-    | true => simp only [↓reduceIte]; c0_hsteps; exact hQro (fun h => by cases h) 0#32
+    | true => simp only [↓reduceIte]; c0_hsteps; exact hQro (fun h => by cases h) ⟨(fun _ h =>
+        by cases h), (fun _ h => by cases h)⟩ 0#32
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte]; c0_hsteps
       apply wp_call_of_spec; apply hIndT; dsimp only [vals, Arg.val]
@@ -628,7 +648,8 @@ private theorem s3_check_std3_decl_wp (Γ : Env)
       | nil =>
         rw [LkListRealizes] at hcurT; subst hcurT; clear ihT; c0_hsteps
         apply wp_call_of_spec; apply hSc; dsimp only [vals, Arg.val, lkIsScalarSpec]
-        rw [ite_eq_left (by decide)]; c0_hsteps; exact hQro (fun h => by cases h) 1#32
+        rw [ite_eq_left (by decide)]; c0_hsteps; exact hQro (fun h => by cases h) ⟨(fun _ h =>
+          by cases h), (fun _ h => by cases h)⟩ 1#32
       | cons it its =>
         rcases hcurT with ⟨itp, itsp, hCT, ⟨inmp, ityp, icsp, hCit, hinm, _, hics⟩, hitsR⟩
         obtain ⟨_, hTns⟩ := s3_isScalar_of_ctor hCT; obtain ⟨_, hitns⟩ := s3_isScalar_of_ctor hCit
@@ -681,8 +702,10 @@ private theorem s3_check_std3_decl_wp (Γ : Env)
               apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val]
               refine ro_ctor_get1 hRo hCC hM ?_; c0_hsteps
               exact ihC (csp', cs') m (by simp) hcsR' (by rw [sep_emp])
-            · clear ihC ihT; c0_hsteps; exact hQro (fun h => by cases h) 0#32
-        · clear ihT; c0_hsteps; exact hQro (fun h => by cases h) 0#32
+            · clear ihC ihT; c0_hsteps; exact hQro (fun h => by cases h) ⟨(fun _ h => by cases h),
+                (fun _ h => by cases h)⟩ 0#32
+        · clear ihT; c0_hsteps; exact hQro (fun h => by cases h) ⟨(fun _ h => by cases h),
+            (fun _ h => by cases h)⟩ 0#32
   | opaqueDecl _ | mutualDefnDecl _ =>
     unfold Func.wp lk_sf_v2_check_std3_decl_body
     have hDecl := plug_liveDecl_to_goodMpz hInv.1.1 (hCl (fun h => by cases h)) rfl hDecl0
@@ -696,7 +719,8 @@ private theorem s3_check_std3_decl_wp (Γ : Env)
     rw [ite_eq_right (by simp [hdNs])]; c0_hsteps
     apply wp_call_of_spec; apply hDk; dsimp only [vals, Arg.val]
     refine ro_ctor_tag hRo hCdecl hM ?_; c0_hsteps
-    exact hQro (fun h => by cases h) 0#32
+    exact hQ 0#32 H m (fun _ => ⟨rfl, rfl⟩) (fun h _ =>
+      absurd rfl h) (LkHeapLeOn.refl _ H) hEnv hInv hm
 
 private theorem s3_sfCanonΓL1_xFree (ro : RoState) : EnvXFree (sfCanonΓL1 lkSfRtLiveMod ro) := by
   unfold sfCanonΓL1; exact foldFnEnv_xFree _ _ _ _

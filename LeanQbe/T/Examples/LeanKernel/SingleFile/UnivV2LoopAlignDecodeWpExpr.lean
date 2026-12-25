@@ -334,9 +334,10 @@ private theorem dec_expr_one_wpGuard_ne13 {Γ_info : Env}
 
 public section
 
-/-- **Master No-`.mdata` `lk_sf_dec_expr_one` WP on `lkDecodeModelV2NoMd`:**
+/-- **Master No-`.mdata` `lk_sf_dec_expr_one` WP on `lkDecodeModelV2NoMdGeom G`:**
 reuses `UnivDecodeHelpersWp4.lk_sf_dec_expr_one_univ_wp` with ZERO tag duplication! -/
-theorem lk_sf_dec_expr_one_v2NoMd_wp (Γ : Env)
+theorem lk_sf_dec_expr_one_v2NoMd_wp
+    {G : List LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap.RegionEntry → Prop} (Γ : Env)
     (hConjU8 : ∀ xs m P₁ P₂ E,
       Γ "lk_sf_cur_u8" [i64] [i32] xs m P₁ E →
       univCurU8Spec xs m P₂ (fun _ _ _ _ => False) →
@@ -344,14 +345,15 @@ theorem lk_sf_dec_expr_one_v2NoMd_wp (Γ : Env)
     (hU8 : Γ.Has "lk_sf_cur_u8" univCurU8Spec)
     (hU32 : Γ.Has "lk_sf_cur_u32" univCurU32Spec)
     (hU64 : Γ.Has "lk_sf_cur_u64" univCurU64Spec)
-    (hDecStr : Γ.Has "lk_sf_dec_string" (univDecStringSpec lkDecodeModelV2NoMd))
-    (hIdx : Γ.Has "lk_sf_dec_idx_list" (univDecIdxListSpec lkDecodeModelV2NoMd))
-    (hNatLimbs : Γ.Has "lk_sf_dec_nat_limbs_expr" (univDecNatLimbsExprSpec lkDecodeModelV2NoMd))
+    (hDecStr : Γ.Has "lk_sf_dec_string" (univDecStringSpec (lkDecodeModelV2NoMdGeom G)))
+    (hIdx : Γ.Has "lk_sf_dec_idx_list" (univDecIdxListSpec (lkDecodeModelV2NoMdGeom G)))
+    (hNatLimbs : Γ.Has "lk_sf_dec_nat_limbs_expr"
+      (univDecNatLimbsExprSpec (lkDecodeModelV2NoMdGeom G)))
     (hB : ∀ Γ', (∀ g a b xs m P E, g ≠ "lk_expr_mk_mdata" → Γ g a b xs m P E → Γ' g a b xs m P E) →
-      Γ'.Has "lk_expr_mk_mdata" (lkCtor2ObjSpec lkDecodeModelV2NoMd (fun a b c =>
+      Γ'.Has "lk_expr_mk_mdata" (lkCtor2ObjSpec (lkDecodeModelV2NoMdGeom G) (fun a b c =>
         ∃ e, a = .mdataNil ∧ b = .expr e ∧ c = .expr (.mdata [] e))) →
-      DecodeBaseSpecs lkDecodeModelV2NoMd Γ') :
-    ∀ xs m Q X, univDecExprOneNo13Spec lkDecodeModelV2NoMd xs m Q X →
+      DecodeBaseSpecs (lkDecodeModelV2NoMdGeom G) Γ') :
+    ∀ xs m Q X, univDecExprOneNo13Spec (lkDecodeModelV2NoMdGeom G) xs m Q X →
       Func.wp Γ lk_sf_dec_expr_one.body xs m Q X := by
   rintro ⟨rt, c, tbl, curI, ⟨⟩⟩ m Q X
     ⟨buf, bs, pos, pad, st, np, nn, lp, nl, ep, ne, nps, lps, eps, nvs, lvs, evs, roots, R,
@@ -360,7 +362,7 @@ theorem lk_sf_dec_expr_one_v2NoMd_wp (Γ : Env)
   let Γ₁ : Env := fun g a b ys m' P E =>
     if g = "lk_expr_mk_mdata" then
       ∃ (ha : a = [i64, i64, i64]) (hb : b = [i64]),
-        lkCtor2ObjSpec lkDecodeModelV2NoMd
+        lkCtor2ObjSpec (lkDecodeModelV2NoMdGeom G)
           (fun x y z => ∃ e, x = .mdataNil ∧ y = .expr e ∧ z = .expr (.mdata [] e))
           (ha ▸ ys) m' (hb ▸ P) E
     else Γ g a b ys m' P E
@@ -370,10 +372,10 @@ theorem lk_sf_dec_expr_one_v2NoMd_wp (Γ : Env)
     else False
   have hNe : ∀ g a b ys m' P E, g ≠ "lk_expr_mk_mdata" → Γ g a b ys m' P E → Γ₁ g a b ys m' P E :=
     fun g _ _ _ _ _ _ hne h => by dsimp only [Γ₁]; rw [ite_eq_right hne]; exact h
-  have hMd1 : Γ₁.Has "lk_expr_mk_mdata" (lkCtor2ObjSpec lkDecodeModelV2NoMd (fun a b c =>
+  have hMd1 : Γ₁.Has "lk_expr_mk_mdata" (lkCtor2ObjSpec (lkDecodeModelV2NoMdGeom G) (fun a b c =>
       ∃ e, a = .mdataNil ∧ b = .expr e ∧ c = .expr (.mdata [] e))) :=
     fun ys m' P E h => by dsimp only [Γ₁]; rw [ite_eq_left rfl]; exact ⟨rfl, rfl, h⟩
-  have hwp1 := lk_sf_dec_expr_one_univ_wp lkDecodeModelV2NoMd Γ₁
+  have hwp1 := lk_sf_dec_expr_one_univ_wp (lkDecodeModelV2NoMdGeom G) Γ₁
     (fun ys m' P E h => hNe _ _ _ ys m' P E (by decide) (hU8 ys m' P E h))
     (fun ys m' P E h => hNe _ _ _ ys m' P E (by decide) (hU32 ys m' P E h))
     (fun ys m' P E h => hNe _ _ _ ys m' P E (by decide) (hU64 ys m' P E h))

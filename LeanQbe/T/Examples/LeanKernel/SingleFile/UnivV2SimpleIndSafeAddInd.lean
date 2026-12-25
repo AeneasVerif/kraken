@@ -308,7 +308,7 @@ private theorem v2_ai_early_ret_wp {Γ : Env} {Q : Post [i32]}
       let F_call := fun oe => sfCtxMem tcCtx stRaw hooks mrdP fuelP errP padP ⋆
         (if outErr = 0#64 then emp else cell (t := i32) outErr oe) ⋆ F
       LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H' →
-      (∀ q c, (∀ mF, F_call oe0 mF → q ∈ mF) →
+      (∀ q c, (q = stRaw ∨ q = envRaw ∨ ∀ mF, F_call oe0 mF → q ∈ mF) →
         q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext' q = some c) →
       sfSafeEnvInv (H', ext') envRaw ed' → sfSafeTcInv (H', ext') stRaw envRaw td' →
       v2EnvRecArityOk (H', ext') ed' → td'.ngIdx.toNat ≤ 0xFFFFFFFF →
@@ -480,7 +480,7 @@ private theorem v2_ai_ngen_oom_wp {Γ : Env} {Q : Post [i32]}
       let F_call := fun oe => sfCtxMem tcCtx stRaw hooks mrdP fuelP errP padP ⋆
         (if outErr = 0#64 then emp else cell (t := i32) outErr oe) ⋆ F
       LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H' →
-      (∀ q c, (∀ mF, F_call oe0 mF → q ∈ mF) →
+      (∀ q c, (q = stRaw ∨ q = envRaw ∨ ∀ mF, F_call oe0 mF → q ∈ mF) →
         q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext' q = some c) →
       sfSafeEnvInv (H', ext') envRaw ed' → sfSafeTcInv (H', ext') stRaw envRaw td' →
       v2EnvRecArityOk (H', ext') ed' → td'.ngIdx.toNat ≤ 0xFFFFFFFF →
@@ -656,7 +656,7 @@ private theorem v2_ai_ngen_ok_wp {Γ : Env} {Q : Post [i32]}
       let F_call := fun oe => sfCtxMem tcCtx stRaw hooks mrdP fuelP errP padP ⋆
         (if outErr = 0#64 then emp else cell (t := i32) outErr oe) ⋆ F
       LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H' →
-      (∀ q c, (∀ mF, F_call oe0 mF → q ∈ mF) →
+      (∀ q c, (q = stRaw ∨ q = envRaw ∨ ∀ mF, F_call oe0 mF → q ∈ mF) →
         q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext' q = some c) →
       sfSafeEnvInv (H', ext') envRaw ed' → sfSafeTcInv (H', ext') stRaw envRaw td' →
       v2EnvRecArityOk (H', ext') ed' → td'.ngIdx.toNat ≤ 0xFFFFFFFF →
@@ -811,7 +811,7 @@ theorem v2_ai_init_st_wp {Γ : Env} {Q : Post [i32]}
       let F_call := fun oe => sfCtxMem tcCtx stRaw hooks mrdP fuelP errP padP ⋆
         (if outErr = 0#64 then emp else cell (t := i32) outErr oe) ⋆ F
       LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H' →
-      (∀ q c, (∀ mF, F_call oe0 mF → q ∈ mF) →
+      (∀ q c, (q = stRaw ∨ q = envRaw ∨ ∀ mF, F_call oe0 mF → q ∈ mF) →
         q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext' q = some c) →
       sfSafeEnvInv (H', ext') envRaw ed' → sfSafeTcInv (H', ext') stRaw envRaw td' →
       v2EnvRecArityOk (H', ext') ed' → td'.ngIdx.toNat ≤ 0xFFFFFFFF →

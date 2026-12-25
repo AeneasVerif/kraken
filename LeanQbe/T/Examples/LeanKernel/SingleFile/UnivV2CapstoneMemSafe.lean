@@ -785,7 +785,7 @@ theorem v2IndDispatch_of_wired86_Γ1b
     (hQ : ∀ (ok : Bool) (err : BitVec 32) (H' : LkHeapMap) (ext' : AllocMap)
         (ed' : LkDecodeEnvData) (td' : LkDecodeTcStateData) (errSlot' : BitVec 32) (m' : Mem 64),
       LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H' →
-      (∀ q c, (∀ mF, (lkSfCtxMem ctxRaw stRaw hooks 64#64 128#64 le pad ⋆
+      (∀ q c, (q = stRaw ∨ q = envRaw ∨ ∀ mF, (lkSfCtxMem ctxRaw stRaw hooks 64#64 128#64 le pad ⋆
         lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw 0#32 0#32 ⋆ F_rest) mF → q ∈ mF) →
         q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext' q = some c) →
       sfSafeEnvInv (H', ext') envRaw ed' → sfSafeTcInv (H', ext') stRaw envRaw td' →
@@ -860,7 +860,7 @@ theorem v2IndDispatch_of_wired86_Γ1b
     ∃ (H' : LkHeapMap) (ext' : AllocMap) (ed' : LkDecodeEnvData) (td' : LkDecodeTcStateData)
       (mF' : Mem 64),
       LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H' ∧
-      (∀ q c, (∀ mF, (lkSfCtxMem ctxRaw stRaw hooks 64#64 128#64 le pad ⋆
+      (∀ q c, (q = stRaw ∨ q = envRaw ∨ ∀ mF, (lkSfCtxMem ctxRaw stRaw hooks 64#64 128#64 le pad ⋆
         lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw 0#32 0#32 ⋆ F_rest) mF → q ∈ mF) →
         q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext' q = some c) ∧
       sfSafeEnvInv (H', ext') envRaw ed' ∧ sfSafeTcInv (H', ext') stRaw envRaw td' ∧
@@ -880,7 +880,8 @@ theorem v2IndDispatch_of_wired86_Γ1b
          unfold lkSfCtxMem at hmw; fperm hmw,
       fun rc H' ext' ed' td' m1 hle hKeep hEnv' hTc' hAr' hNg' hInv' ⟨mF', hmF', hSp', hFr', hm1⟩ =>
         ⟨H', ext', ed', td', mF', hle,
-          (fun q c hq hb he => hKeep q c (by dsimp only; rw [hFcall 0#32]; exact hq) hb he),
+          (fun q c hq hb he => hKeep q c (Or.imp_right (Or.imp_right fun hq' => by
+            dsimp only; rw [hFcall 0#32]; exact hq') hq) hb he),
           hEnv', hTc', hAr', hNg', hInv', (by dsimp only at hmF'; rw [← hFcall rc]; exact hmF'),
           hSp', hFr', hm1⟩⟩),
     ?_⟩

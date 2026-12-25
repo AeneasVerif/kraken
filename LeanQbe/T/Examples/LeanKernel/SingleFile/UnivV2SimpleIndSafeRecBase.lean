@@ -228,27 +228,39 @@ theorem v2_rec_build_pres_extKeep
     (hui : ui0.length = ui2.length) (hbu : bu0.length = bu2.length)
     (huv : uv0.length = uv2.length) (hvv : vv0.length = vv2.length)
     (hxs : xs0.length = xs2.length)
-    (hKeep01 : ∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh0 ln0 e0
-      (v2IndPosExtraMem st pool nparams indName indConst ngPfx ng0 nindices params ta0
-        (v2RecBuildExtraMem st levels recNm mC nMin tf0 minors ti0 ui0 bu0 uv0 vv0 xs0 F)) mX →
-      q ∈ mX) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext1 q = some c)
+    (hKeep01 : ∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh0 ln0 e0
+        (v2IndPosExtraMem st pool nparams indName indConst ngPfx ng0 nindices params ta0
+          (v2RecBuildExtraMem st levels recNm mC nMin tf0 minors ti0 ui0 bu0 uv0 vv0 xs0 F)) mX →
+        q ∈ mX) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext1 q = some c)
     (hPres : LkDecodePreservesReach (H1, ext1) (H2, ext2) R
       (fun q => q = stRaw ∨ q = envRaw ∨ (ed.es ≠ 0#64 ∧ q = ed.es) ∨
         ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh2 ln2 e2
           (v2IndPosExtraMem st pool nparams indName indConst ngPfx ng2 nindices params ta2
             (v2RecBuildExtraMem st levels recNm mC nMin tf2 minors ti2 ui2 bu2 uv2 vv2 xs2 F)) mX →
           q ∈ mX)) :
-    ∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh0 ln0 e0
-      (v2IndPosExtraMem st pool nparams indName indConst ngPfx ng0 nindices params ta0
-        (v2RecBuildExtraMem st levels recNm mC nMin tf0 minors ti0 ui0 bu0 uv0 vv0 xs0 F)) mX →
-      q ∈ mX) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext2 q = some c :=
-  fun q c hq ⟨hq0, hc16, hfit⟩ h0 =>
-    (hPres.1.2 q c c (Or.inr (Or.inr (Or.inr fun mX hmX =>
-      v2_rec_build_outer_domEq (lh1 := lh0) (lh2 := lh2) (ln1 := ln0) (ln2 := ln2)
-        (e1 := e0) (e2 := e2) (ng1 := ng0) (ng2 := ng2) (tf1 := tf0) (tf2 := tf2)
-        hta hti hui hbu huv hvv hxs q emp
-        (fun mx hmx => hq mx (by rw [sep_emp] at hmx; exact hmx)) mX (by rw [sep_emp]; exact hmX))))
-      ⟨hKeep01 q c hq ⟨hq0, hc16, hfit⟩ h0, hq0, Nat.le_refl c, hc16, hfit⟩).1
+    ∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh0 ln0 e0
+        (v2IndPosExtraMem st pool nparams indName indConst ngPfx ng0 nindices params ta0
+          (v2RecBuildExtraMem st levels recNm mC nMin tf0 minors ti0 ui0 bu0 uv0 vv0 xs0 F)) mX →
+        q ∈ mX) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext2 q = some c :=
+  fun q c hq ⟨hq0, hc16, hfit⟩ h0 => by
+    have hK : q = stRaw ∨ q = envRaw ∨ (ed.es ≠ 0#64 ∧ q = ed.es) ∨
+        ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh2 ln2 e2
+          (v2IndPosExtraMem st pool nparams indName indConst ngPfx ng2 nindices params ta2
+            (v2RecBuildExtraMem st levels recNm mC nMin tf2 minors ti2 ui2 bu2 uv2 vv2 xs2 F)) mX →
+          q ∈ mX := by
+      rcases hq with rfl | rfl | hq
+      · exact Or.inl rfl
+      · exact Or.inr (Or.inl rfl)
+      · exact Or.inr (Or.inr (Or.inr fun mX hmX =>
+          v2_rec_build_outer_domEq (lh1 := lh0) (lh2 := lh2) (ln1 := ln0) (ln2 := ln2)
+            (e1 := e0) (e2 := e2) (ng1 := ng0) (ng2 := ng2) (tf1 := tf0) (tf2 := tf2)
+            hta hti hui hbu huv hvv hxs q emp
+            (fun mx hmx =>
+              hq mx (by rw [sep_emp] at hmx; exact hmx)) mX (by rw [sep_emp]; exact hmX)))
+    exact (hPres.1.2 q c c hK ⟨hKeep01 q c hq ⟨hq0, hc16, hfit⟩ h0, hq0, Nat.le_refl c, hc16,
+      hfit⟩).1
 
 /-! ## 2. Shared Step Helpers Over `v2IndTcPre` for Recursor Construction & Checking -/
 
@@ -1350,12 +1362,13 @@ theorem v2_rec_full_pres_extKeep
     (hvv : vv0.length = vv2.length) (hxs : xs0.length = xs2.length)
     (hidx : idx0.length = idx2.length) (hadd : add0.length = add2.length)
     (hrul : rul0.length = rul2.length)
-    (hKeep01 : ∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh0 ln0 e0
-      (v2IndPosExtraMem st pool nparams indName indConst ngPfx ng0 nindices params ta0
-        (v2RecBuildExtraMem st levels recNm mC0 nMin0 tf0 min0 ti0 ui0 bu0 uv0 vv0 xs0
-          (v2RecFullExtraMem st lparams origTy ctors elimLvl isK hasLE nIdx0 mMaj0 nAdd0
-            idx0 add0 rul0 F))) mX →
-      q ∈ mX) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext1 q = some c)
+    (hKeep01 : ∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh0 ln0 e0
+        (v2IndPosExtraMem st pool nparams indName indConst ngPfx ng0 nindices params ta0
+          (v2RecBuildExtraMem st levels recNm mC0 nMin0 tf0 min0 ti0 ui0 bu0 uv0 vv0 xs0
+            (v2RecFullExtraMem st lparams origTy ctors elimLvl isK hasLE nIdx0 mMaj0 nAdd0
+              idx0 add0 rul0 F))) mX →
+        q ∈ mX) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext1 q = some c)
     (hPres : LkDecodePreservesReach (H1, ext1) (H2, ext2) R
       (fun q => q = stRaw ∨ q = envRaw ∨ (ed.es ≠ 0#64 ∧ q = ed.es) ∨
         ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh2 ln2 e2
@@ -1364,21 +1377,34 @@ theorem v2_rec_full_pres_extKeep
               (v2RecFullExtraMem st lparams origTy ctors elimLvl isK hasLE nIdx2 mMaj2 nAdd2
                 idx2 add2 rul2 F))) mX →
           q ∈ mX)) :
-    ∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh0 ln0 e0
-      (v2IndPosExtraMem st pool nparams indName indConst ngPfx ng0 nindices params ta0
-        (v2RecBuildExtraMem st levels recNm mC0 nMin0 tf0 min0 ti0 ui0 bu0 uv0 vv0 xs0
-          (v2RecFullExtraMem st lparams origTy ctors elimLvl isK hasLE nIdx0 mMaj0 nAdd0
-            idx0 add0 rul0 F))) mX →
-      q ∈ mX) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext2 q = some c :=
-  fun q c hq ⟨hq0, hc16, hfit⟩ h0 =>
-    (hPres.1.2 q c c (Or.inr (Or.inr (Or.inr fun mX hmX =>
-      v2_rec_full_outer_domEq (lh1 := lh0) (lh2 := lh2) (ln1 := ln0) (ln2 := ln2)
-        (e1 := e0) (e2 := e2) (ng1 := ng0) (ng2 := ng2) (mC1 := mC0) (mC2 := mC2)
-        (nMin1 := nMin0) (nMin2 := nMin2) (tf1 := tf0) (tf2 := tf2) (nIdx1 := nIdx0)
-        (nIdx2 := nIdx2) (mMaj1 := mMaj0) (mMaj2 := mMaj2) (nAdd1 := nAdd0) (nAdd2 := nAdd2)
-        hta hmin hti hui hbu huv hvv hxs hidx hadd hrul q emp
-        (fun mx hmx => hq mx (by rw [sep_emp] at hmx; exact hmx)) mX (by rw [sep_emp]; exact hmX))))
-      ⟨hKeep01 q c hq ⟨hq0, hc16, hfit⟩ h0, hq0, Nat.le_refl c, hc16, hfit⟩).1
+    ∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh0 ln0 e0
+        (v2IndPosExtraMem st pool nparams indName indConst ngPfx ng0 nindices params ta0
+          (v2RecBuildExtraMem st levels recNm mC0 nMin0 tf0 min0 ti0 ui0 bu0 uv0 vv0 xs0
+            (v2RecFullExtraMem st lparams origTy ctors elimLvl isK hasLE nIdx0 mMaj0 nAdd0
+              idx0 add0 rul0 F))) mX →
+        q ∈ mX) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext2 q = some c :=
+  fun q c hq ⟨hq0, hc16, hfit⟩ h0 => by
+    have hK : q = stRaw ∨ q = envRaw ∨ (ed.es ≠ 0#64 ∧ q = ed.es) ∨
+        ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh2 ln2 e2
+          (v2IndPosExtraMem st pool nparams indName indConst ngPfx ng2 nindices params ta2
+            (v2RecBuildExtraMem st levels recNm mC2 nMin2 tf2 min2 ti2 ui2 bu2 uv2 vv2 xs2
+              (v2RecFullExtraMem st lparams origTy ctors elimLvl isK hasLE nIdx2 mMaj2 nAdd2
+                idx2 add2 rul2 F))) mX →
+          q ∈ mX := by
+      rcases hq with rfl | rfl | hq
+      · exact Or.inl rfl
+      · exact Or.inr (Or.inl rfl)
+      · exact Or.inr (Or.inr (Or.inr fun mX hmX =>
+          v2_rec_full_outer_domEq (lh1 := lh0) (lh2 := lh2) (ln1 := ln0) (ln2 := ln2)
+            (e1 := e0) (e2 := e2) (ng1 := ng0) (ng2 := ng2) (mC1 := mC0) (mC2 := mC2)
+            (nMin1 := nMin0) (nMin2 := nMin2) (tf1 := tf0) (tf2 := tf2) (nIdx1 := nIdx0)
+            (nIdx2 := nIdx2) (mMaj1 := mMaj0) (mMaj2 := mMaj2) (nAdd1 := nAdd0) (nAdd2 := nAdd2)
+            hta hmin hti hui hbu huv hvv hxs hidx hadd hrul q emp
+            (fun mx hmx => hq mx (by rw [sep_emp] at hmx; exact hmx)) mX
+            (by rw [sep_emp]; exact hmX)))
+    exact (hPres.1.2 q c c hK ⟨hKeep01 q c hq ⟨hq0, hc16, hfit⟩ h0, hq0, Nat.le_refl c,
+      hc16, hfit⟩).1
 
 end
 

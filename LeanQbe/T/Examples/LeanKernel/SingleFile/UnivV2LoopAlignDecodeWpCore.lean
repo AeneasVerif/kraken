@@ -22,13 +22,14 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# `Core/` Non-`.mdata` Constructor WPs on `lkDecodeModelV2NoMd` (`UnivV2LoopAlignDecodeWpCore`)
+# `Core/` Non-`.mdata` Constructor WPs on `(lkDecodeModelV2NoMdGeom G)`
+(`UnivV2LoopAlignDecodeWpCore`)
 
 Architecture-free (`0` ISA imports, `set_option framecalc.check true`, `XPost := False`,
 `0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, `<= std3`, `#assert_std3` on 100% of
 public declarations) verification of all `18` non-`.mdata` allocating `Core/`
 constructors called by `SingleFile/Decode.lean` directly on their compiled C0 `.body`s over
-`lkDecodeModelV2NoMd` (with OOM `lk_dec` rollbacks via `lkDecObjNoMd_{1..4}_wp`):
+`(lkDecodeModelV2NoMdGeom G)` (with OOM `lk_dec` rollbacks via `lkDecObjNoMd_{1..4}_wp`):
 - `lk_list_cons`, `lk_name_mk_{str,num}`, `lk_level_mk_{succ,max_raw,imax_raw,param}`,
 - `lk_lit_mk_{nat,str}`,
 - `lk_expr_mk_{bvar,sort,const,app,lam,forall,let,lit,proj}`.
@@ -392,13 +393,15 @@ private theorem list_realizes_level_forget {H : LkHeapMap} :
       · exact hu.2
       · exact hall x hx'⟩
 
-private theorem finish_alloc_ctor {rt p : BitVec 64} {H H' : LkHeapMap} {raw : RawMap}
+private theorem finish_alloc_ctor {G : List RegionEntry →
+    Prop} {rt p : BitVec 64} {H H' : LkHeapMap} {raw : RawMap}
     {rest : Bag} {R : Mem 64 → Prop} {m' : Mem 64} {Q : Post [i64]} {v : LkDecVal}
-    (hok : ∀ res st' m', res ≠ 0#64 → lkDecodeModelV2NoMd.PreservesRoots (H, raw) st' rest →
-      lkDecodeModelV2NoMd.den st' res v →
-      (lkDecodeModelV2NoMd.inv rt st' (bagAdd (bagSingle res) rest) ⋆ R) m' → Q (res, ()) m')
+    (hok : ∀ res st' m', res ≠ 0#64 → (lkDecodeModelV2NoMdGeom G).PreservesRoots (H, raw) st' rest →
+      (lkDecodeModelV2NoMdGeom G).den st' res v →
+      ((lkDecodeModelV2NoMdGeom G).inv rt st' (bagAdd (bagSingle res) rest) ⋆ R) m' → Q (res,
+        ()) m')
     (hp_ne : p ≠ 0#64) (hle : H ⊆_heap H') (hv : lkDecodeDenNz (H', raw) p v)
-    (hm' : (lkV2NoMdInv rt (H', raw) (bagAdd (bagSingle p) rest) ⋆ R) m') :
+    (hm' : (lkV2NoMdGeomInv G rt (H', raw) (bagAdd (bagSingle p) rest) ⋆ R) m') :
     Q (p, ()) m' :=
   hok p (H', raw) m' hp_ne ⟨fun _ _ _ h => lkDecodeDenNz_mono hle h, fun _ _ _ h => h⟩ hv hm'
 
@@ -406,16 +409,17 @@ public section
 
 /-! ## 2. `List`, `Name`, `Level`, & `Literal` Constructor WPs (`9` Functions) -/
 
-theorem lk_list_cons_v2NoMd_wp (Γ : Env)
+theorem lk_list_cons_v2NoMd_wp {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2) (Γ : Env)
     (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
-    (hDec : Γ.Has "lk_dec" (lkDecObjSpec lkDecodeModelV2NoMd))
+    (hDec : Γ.Has "lk_dec" (lkDecObjSpec (lkDecodeModelV2NoMdGeom G)))
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec) :
-    ∀ xs m Q X, lkCtor2ObjSpec lkDecodeModelV2NoMd LkDecListConsStep xs m Q X →
+    ∀ xs m Q X, lkCtor2ObjSpec (lkDecodeModelV2NoMdGeom G) LkDecListConsStep xs m Q X →
       Func.wp Γ lk_list_cons.body xs m Q X := by
   dsimp [lk_list_cons]
   rintro ⟨rt, hd, tl, ⟨⟩⟩ m Q X ⟨⟨H, raw⟩, rest, v1, v2, outV, R, hrel, hd1, hd2, hm, hoom, hok⟩
-  obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
-  dsimp only at w hrl hnd hrc hwmem hmpzW hmpzB h10
+  obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hGw, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
+  dsimp only at w hGw hrl hnd hrc hwmem hmpzW hmpzB h10
   have hnm : V2NoMdHeap H := ⟨hmpzW, hmpzB, h10⟩
   unfold Func.wp lk_list_cons_body
   sym => fsteps_nogrp; ftactic =>
@@ -427,11 +431,11 @@ theorem lk_list_cons_v2NoMd_wp (Γ : Env)
          dsimp only [LkDecodeZoneData.mem] at hcomb; framecalc using hcomb,
       fun p m1' hres => ?_⟩
     rcases hres with ⟨rfl, _, hm1⟩ |
-      ⟨regs', cap, _, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
+      ⟨regs', cap, hGeom, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
     · sym => fsteps_nogrp; ftactic =>
         refine lkDecObjNoMd_2_wp hDec ?_ hoom
         have hm1' : (w.mem ⋆ R) m1' := by dsimp only [LkDecodeZoneData.mem]; framecalc using hm1
-        exact lkDecodeInv_with_noMd (sep_mono (fun _ hx => ⟨w, hrl, hnd, hrc, hx⟩) hm1') hnm
+        exact lkV2NoMdGeomInv_pack w hGw hrl hnd hrc hm1' hnm
     · change (MultiHeapInv rt regs' (AllocMap.insert w.live p cap) ⋆ lkRtMetaMem rt _ ⋆
         LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr 1 2 0) ⋆ array64 (p + 8#64) [1#64, 1#64] ⋆
         region (p + 24#64) (cap - 24) ⋆ _) m1' at hm1
@@ -449,9 +453,11 @@ theorem lk_list_cons_v2NoMd_wp (Γ : Env)
               bagAdd (bagSingle hd) (bagAdd (bagSingle tl) rest) := by
             funext q; simp only [bagOfPtrList, bagAdd, bagEmpty]; omega
           have hres :=
-            lkV2NoMdInv_alloc_ctor (m' := m3') (consumed := [hd, tl]) (objs := [hd, tl]) (sc := [])
+            lkV2NoMdInv_alloc_ctor hG (m' := m3') (consumed := [hd, tl]) (objs := [hd, tl]) (sc :=
+              [])
             (tag := 1) (cap := cap) w
-            hnm (by decide) (by rw [hbag]; exact hrl) hnd (by rw [hbag]; exact hrc)
+            (hG _ _ hGeom hGw) hnm (by decide) (by rw [hbag]; exact hrl) hnd
+              (by rw [hbag]; exact hrc)
             (by decide) (by simp [lkMaxCtorNumObjs]) (by decide) hp_ne hp_ns hp_al hal_le hnone
             (fun _ _ _ => rfl)
             (fun c hc => by
@@ -478,24 +484,25 @@ theorem lk_list_cons_v2NoMd_wp (Γ : Env)
           sym => fsteps; tactic =>
             exact finish_alloc_ctor hok hp_ne hres.2.1 hout hres.2.2.2
 
-theorem lk_name_mk_str_v2NoMd_wp (Γ : Env)
+theorem lk_name_mk_str_v2NoMd_wp {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2) (Γ : Env)
     (hNH : Γ.Has "lk_name_hash" lkNameHashSpec)
     (hSH : Γ.Has "lk_string_hash" lkStringHashSpec)
     (hMix : Γ.Has "lk_mix_hash" lkMixHashSpec)
     (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
-    (hDec : Γ.Has "lk_dec" (lkDecObjSpec lkDecodeModelV2NoMd))
+    (hDec : Γ.Has "lk_dec" (lkDecObjSpec (lkDecodeModelV2NoMdGeom G)))
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec) :
-    ∀ xs m Q X, lkCtor2ObjSpec lkDecodeModelV2NoMd (fun a b c =>
+    ∀ xs m Q X, lkCtor2ObjSpec (lkDecodeModelV2NoMdGeom G) (fun a b c =>
         ∃ nm s, a = .name nm ∧ b = .str s ∧ c = .name (.str nm s)) xs m Q X →
       Func.wp Γ lk_name_mk_str.body xs m Q X := by
   dsimp [lk_name_mk_str]
   rintro ⟨rt, pre, s, ⟨⟩⟩ m Q X
     ⟨⟨H, raw⟩, rest, _, _, _, R, ⟨nm, strBs, rfl, rfl, rfl⟩, hd1, hd2, hm, hoom, hok⟩
-  have hNHAt := lkDecodeInv_nameHashAt (lkV2NoMdInv_to_decodeInv hm).1 hd1.2
-  have hStrAt := lkDecodeInv_stringMemAt (lkV2NoMdInv_to_decodeInv hm).1 hd2.2
-  obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
-  dsimp only at w hrl hnd hrc hwmem hmpzW hmpzB h10
+  have hNHAt := lkDecodeInv_nameHashAt (lkV2NoMdGeomInv_to_decodeInv hm).1 hd1.2
+  have hStrAt := lkDecodeInv_stringMemAt (lkV2NoMdGeomInv_to_decodeInv hm).1 hd2.2
+  obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hGw, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
+  dsimp only at w hGw hrl hnd hrc hwmem hmpzW hmpzB h10
   have hnm : V2NoMdHeap H := ⟨hmpzW, hmpzB, h10⟩
   unfold Func.wp lk_name_mk_str_body
   apply wp_call_of_spec; apply hNH; dsimp only [vals, Arg.val]
@@ -511,11 +518,11 @@ theorem lk_name_mk_str_v2NoMd_wp (Γ : Env)
        dsimp only [LkDecodeZoneData.mem] at hcomb; framecalc using hcomb,
     fun p m1' hres => ?_⟩
   rcases hres with ⟨rfl, _, hm1⟩ |
-    ⟨regs', cap, _, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
+    ⟨regs', cap, hGeom, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
   · sym => fsteps_nogrp; ftactic =>
       refine lkDecObjNoMd_2_wp hDec ?_ hoom
       have hm1' : (w.mem ⋆ R) m1' := by dsimp only [LkDecodeZoneData.mem]; framecalc using hm1
-      exact lkDecodeInv_with_noMd (sep_mono (fun _ hx => ⟨w, hrl, hnd, hrc, hx⟩) hm1') hnm
+      exact lkV2NoMdGeomInv_pack w hGw hrl hnd hrc hm1' hnm
   · have hcap32 : 32 ≤ cap := hal_le
     change (MultiHeapInv rt regs' (AllocMap.insert w.live p cap) ⋆ lkRtMetaMem rt _ ⋆
       LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr 1 2 8) ⋆ array64 (p + 8#64) [1#64, 1#64] ⋆
@@ -540,9 +547,9 @@ theorem lk_name_mk_str_v2NoMd_wp (Γ : Env)
         funext q; simp only [bagOfPtrList, bagAdd, bagEmpty]; omega
       have hscLen : (scalarToBytes i64 (LkName.str nm strBs).hash).length = 8 :=
         scalarToBytes_length i64 _
-      have hres := lkV2NoMdInv_alloc_ctor (m' := m4') (consumed := [pre, s]) (objs := [pre, s])
+      have hres := lkV2NoMdInv_alloc_ctor hG (m' := m4') (consumed := [pre, s]) (objs := [pre, s])
         (sc := scalarToBytes i64 (LkName.str nm strBs).hash) (tag := 1) (cap := cap) w
-        hnm (by decide)
+        (hG _ _ hGeom hGw) hnm (by decide)
         (by rw [hbag]; exact hrl) hnd (by rw [hbag]; exact hrc) (by decide)
           (by simp [lkMaxCtorNumObjs])
         (by rw [hscLen]; decide) hp_ne hp_ns hp_al
@@ -565,24 +572,25 @@ theorem lk_name_mk_str_v2NoMd_wp (Γ : Env)
           ⟨hp_ne, pre, s, hres.2.2.1, liveNameIn_mono hres.2.1 hd1.2, liveStrIn_mono hres.2.1 hd2.2⟩
           hres.2.2.2
 
-theorem lk_name_mk_num_v2NoMd_wp (Γ : Env)
+theorem lk_name_mk_num_v2NoMd_wp {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2) (Γ : Env)
     (hNH : Γ.Has "lk_name_hash" lkNameHashSpec)
     (hNumH : Γ.Has "lk_name_num_hash_part" lkNameNumHashPartSpec)
     (hMix : Γ.Has "lk_mix_hash" lkMixHashSpec)
     (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
-    (hDec : Γ.Has "lk_dec" (lkDecObjSpec lkDecodeModelV2NoMd))
+    (hDec : Γ.Has "lk_dec" (lkDecObjSpec (lkDecodeModelV2NoMdGeom G)))
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec) :
-    ∀ xs m Q X, lkCtor2ObjSpec lkDecodeModelV2NoMd (fun a b c =>
+    ∀ xs m Q X, lkCtor2ObjSpec (lkDecodeModelV2NoMdGeom G) (fun a b c =>
         ∃ nm n, a = .name nm ∧ b = .nat n ∧ c = .name (.num nm n)) xs m Q X →
       Func.wp Γ lk_name_mk_num.body xs m Q X := by
   dsimp [lk_name_mk_num]
   rintro ⟨rt, pre, num, ⟨⟩⟩ m Q X
     ⟨⟨H, raw⟩, rest, _, _, _, R, ⟨nm, nVal, rfl, rfl, rfl⟩, hd1, hd2, hm, hoom, hok⟩
-  have hNHAt := lkDecodeInv_nameHashAt (lkV2NoMdInv_to_decodeInv hm).1 hd1.2
-  have hNumAt := lkDecodeInv_nameNumHashPartAt (lkV2NoMdInv_to_decodeInv hm).1 hd2.2
-  obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
-  dsimp only at w hrl hnd hrc hwmem hmpzW hmpzB h10
+  have hNHAt := lkDecodeInv_nameHashAt (lkV2NoMdGeomInv_to_decodeInv hm).1 hd1.2
+  have hNumAt := lkDecodeInv_nameNumHashPartAt (lkV2NoMdGeomInv_to_decodeInv hm).1 hd2.2
+  obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hGw, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
+  dsimp only at w hGw hrl hnd hrc hwmem hmpzW hmpzB h10
   have hnm : V2NoMdHeap H := ⟨hmpzW, hmpzB, h10⟩
   unfold Func.wp lk_name_mk_num_body
   apply wp_call_of_spec; apply hNH; dsimp only [vals, Arg.val]
@@ -598,11 +606,11 @@ theorem lk_name_mk_num_v2NoMd_wp (Γ : Env)
        dsimp only [LkDecodeZoneData.mem] at hcomb; framecalc using hcomb,
     fun p m1' hres => ?_⟩
   rcases hres with ⟨rfl, _, hm1⟩ |
-    ⟨regs', cap, _, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
+    ⟨regs', cap, hGeom, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
   · sym => fsteps_nogrp; ftactic =>
       refine lkDecObjNoMd_2_wp hDec ?_ hoom
       have hm1' : (w.mem ⋆ R) m1' := by dsimp only [LkDecodeZoneData.mem]; framecalc using hm1
-      exact lkDecodeInv_with_noMd (sep_mono (fun _ hx => ⟨w, hrl, hnd, hrc, hx⟩) hm1') hnm
+      exact lkV2NoMdGeomInv_pack w hGw hrl hnd hrc hm1' hnm
   · have hcap32 : 32 ≤ cap := hal_le
     change (MultiHeapInv rt regs' (AllocMap.insert w.live p cap) ⋆ lkRtMetaMem rt _ ⋆
       LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr 2 2 8) ⋆ array64 (p + 8#64) [1#64, 1#64] ⋆
@@ -627,9 +635,10 @@ theorem lk_name_mk_num_v2NoMd_wp (Γ : Env)
         funext q; simp only [bagOfPtrList, bagAdd, bagEmpty]; omega
       have hscLen : (scalarToBytes i64 (LkName.num nm nVal).hash).length = 8 :=
         scalarToBytes_length i64 _
-      have hres := lkV2NoMdInv_alloc_ctor (m' := m4') (consumed := [pre, num]) (objs := [pre, num])
+      have hres := lkV2NoMdInv_alloc_ctor hG (m' := m4') (consumed := [pre, num]) (objs := [pre,
+        num])
         (sc := scalarToBytes i64 (LkName.num nm nVal).hash) (tag := 2) (cap := cap) w
-        hnm (by decide)
+        (hG _ _ hGeom hGw) hnm (by decide)
         (by rw [hbag]; exact hrl) hnd (by rw [hbag]; exact hrc) (by decide)
           (by simp [lkMaxCtorNumObjs])
         (by rw [hscLen]; decide) hp_ne hp_ns hp_al
@@ -653,20 +662,21 @@ theorem lk_name_mk_num_v2NoMd_wp (Γ : Env)
             liveNatIn_mono hres.2.1 hd2.2⟩
           hres.2.2.2
 
-theorem lk_level_mk_succ_v2NoMd_wp (Γ : Env)
+theorem lk_level_mk_succ_v2NoMd_wp {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2) (Γ : Env)
     (hLD : Γ.Has "lk_level_data" lkLevelDataSpec)
-    (hDec : Γ.Has "lk_dec" (lkDecObjSpec lkDecodeModelV2NoMd))
+    (hDec : Γ.Has "lk_dec" (lkDecObjSpec (lkDecodeModelV2NoMdGeom G)))
     (hMix : Γ.Has "lk_mix_hash" lkMixHashSpec)
     (hMkData : Γ.Has "lk_level_mk_data" lkLevelMkDataSpec)
     (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec) :
-    ∀ xs m Q X, lkCtor1ObjSpec lkDecodeModelV2NoMd (fun a b =>
+    ∀ xs m Q X, lkCtor1ObjSpec (lkDecodeModelV2NoMdGeom G) (fun a b =>
         ∃ u, a = .level u ∧ b = .level (.succ u)) xs m Q X →
       Func.wp Γ lk_level_mk_succ.body xs m Q X := by
   dsimp [lk_level_mk_succ]
   rintro ⟨rt, u, ⟨⟩⟩ m Q X ⟨⟨H, raw⟩, rest, _, _, R, ⟨uM, rfl, rfl⟩, hd1, hm, hoom, hok⟩
-  have hAtU := lkDecodeInv_levelDataAt (lkV2NoMdInv_to_decodeInv hm).1 hd1.2.1
+  have hAtU := lkDecodeInv_levelDataAt (lkV2NoMdGeomInv_to_decodeInv hm).1 hd1.2.1
   have hdepU : lkLvlDataDepth uM.data = uM.structDepth :=
     (lkLevel_data_invariant uM hd1.2.2).2.2
   have hdp_tn : ((uM.data >>> (40 : BitVec 64)) + 1#64).toNat = uM.structDepth + 1 := by
@@ -686,8 +696,9 @@ theorem lk_level_mk_succ_v2NoMd_wp (Γ : Env)
       simp only [BitVec.ult, hdp_tn]; unfold lkLevelMaxDepth at hgt; simp [hgt]
     have hdb' : (LkLevel.succ uM).DepthBounded := by
       unfold LkLevel.DepthBounded LkLevel.structDepth; omega
-    obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
-    dsimp only at w hrl hnd hrc hwmem hmpzW hmpzB h10
+    obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hGw, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ :=
+      sep_iff.mp hm
+    dsimp only at w hGw hrl hnd hrc hwmem hmpzW hmpzB h10
     have hnm : V2NoMdHeap H := ⟨hmpzW, hmpzB, h10⟩
     sym => fsteps_nogrp; ftactic =>
       apply wp_call_of_spec; apply hMix; dsimp only [vals, Arg.val, lkMixHashSpec]
@@ -713,11 +724,11 @@ theorem lk_level_mk_succ_v2NoMd_wp (Γ : Env)
              dsimp only [LkDecodeZoneData.mem] at hcomb; framecalc using hcomb,
           fun p m1' hres => ?_⟩
         rcases hres with ⟨rfl, _, hm1⟩ |
-          ⟨regs', cap, _, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
+          ⟨regs', cap, hGeom, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
         · sym => fsteps_nogrp; ftactic =>
             refine lkDecObjNoMd_1_wp hDec ?_ hoom
             have hm1' : (w.mem ⋆ R) m1' := by dsimp only [LkDecodeZoneData.mem]; framecalc using hm1
-            exact lkDecodeInv_with_noMd (sep_mono (fun _ hx => ⟨w, hrl, hnd, hrc, hx⟩) hm1') hnm
+            exact lkV2NoMdGeomInv_pack w hGw hrl hnd hrc hm1' hnm
         · have hcap24 : 24 ≤ cap := hal_le
           change (MultiHeapInv rt regs' (AllocMap.insert w.live p cap) ⋆ lkRtMetaMem rt _ ⋆
             LeanObjHdr.bytesRep.atPtr p (lkMkCtorHdr 1 1 8) ⋆ array64 (p + 8#64) [1#64] ⋆
@@ -745,9 +756,9 @@ theorem lk_level_mk_succ_v2NoMd_wp (Γ : Env)
               funext q; simp only [bagOfPtrList, bagAdd, bagEmpty]; omega
             have hscLen : (scalarToBytes i64 (LkLevel.succ uM).data).length = 8 :=
               scalarToBytes_length i64 _
-            have hres := lkV2NoMdInv_alloc_ctor (m' := m3') (consumed := [u]) (objs := [u])
+            have hres := lkV2NoMdInv_alloc_ctor hG (m' := m3') (consumed := [u]) (objs := [u])
               (sc := scalarToBytes i64 (LkLevel.succ uM).data) (tag := 1) (cap := cap) w
-              hnm (by decide)
+              (hG _ _ hGeom hGw) hnm (by decide)
               (by rw [hbag]; exact hrl) hnd (by rw [hbag]; exact hrc) (by decide)
                 (by simp [lkMaxCtorNumObjs])
               (by rw [hscLen]; decide) hp_ne hp_ns hp_al
@@ -765,9 +776,10 @@ theorem lk_level_mk_succ_v2NoMd_wp (Γ : Env)
               exact finish_alloc_ctor hok hp_ne hres.2.1
                 ⟨hp_ne, ⟨u, hres.2.2.1, liveLevelIn_mono hres.2.1 hd1.2.1⟩, hdb'⟩ hres.2.2.2
 
-private theorem lk_level_mk_bin_obj_aux {Γ : Env}
+private theorem lk_level_mk_bin_obj_aux {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2) {Γ : Env}
     (hLD : Γ.Has "lk_level_data" lkLevelDataSpec)
-    (hDec : Γ.Has "lk_dec" (lkDecObjSpec lkDecodeModelV2NoMd))
+    (hDec : Γ.Has "lk_dec" (lkDecObjSpec (lkDecodeModelV2NoMdGeom G)))
     (hMix : Γ.Has "lk_mix_hash" lkMixHashSpec)
     (hMkData : Γ.Has "lk_level_mk_data" lkLevelMkDataSpec)
     (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
@@ -775,14 +787,14 @@ private theorem lk_level_mk_bin_obj_aux {Γ : Env}
     (hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec)
     (isImax : Bool)
     {rt u v : BitVec 64} {m : Mem 64} {Q : Post [i64]} {X : XPost}
-    (hspec : lkCtor2ObjSpec lkDecodeModelV2NoMd (fun a b c =>
+    (hspec : lkCtor2ObjSpec (lkDecodeModelV2NoMdGeom G) (fun a b c =>
         ∃ uM vM, a = .level uM ∧ b = .level vM ∧
           c = .level (if isImax then .imax uM vM else .max uM vM)) (rt, u, v, ()) m Q X) :
     Func.wp Γ (if isImax then lk_level_mk_imax_raw.body else lk_level_mk_max_raw.body)
       (rt, u, v, ()) m Q X := by
   rcases hspec with ⟨⟨H, raw⟩, rest, _, _, _, R, ⟨uM, vM, rfl, rfl, rfl⟩, hd1, hd2, hm, hoom, hok⟩
-  have hAtU := lkDecodeInv_levelDataAt (lkV2NoMdInv_to_decodeInv hm).1 hd1.2.1
-  have hAtV := lkDecodeInv_levelDataAt (lkV2NoMdInv_to_decodeInv hm).1 hd2.2.1
+  have hAtU := lkDecodeInv_levelDataAt (lkV2NoMdGeomInv_to_decodeInv hm).1 hd1.2.1
+  have hAtV := lkDecodeInv_levelDataAt (lkV2NoMdGeomInv_to_decodeInv hm).1 hd2.2.1
   have hdepU := (lkLevel_data_invariant uM hd1.2.2).2.2
   have hdepV := (lkLevel_data_invariant vM hd2.2.2).2.2
   let md := if (uM.data >>> (40 : BitVec 64)).toNat > (vM.data >>> (40 : BitVec 64)).toNat
@@ -810,9 +822,9 @@ private theorem lk_level_mk_bin_obj_aux {Γ : Env}
           sym => fsteps_nogrp; ftactic => exact lkDecObjNoMd_2_wp hDec hm hoom
         · have hult : (0xFFFFFF#64 : BitVec 64).ult (md + 1#64) = false := by
             simp only [BitVec.ult, hdp_tn]; unfold lkLevelMaxDepth at hgt; simp [hgt]
-          obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hrl, hnd, hrc, hwmem⟩,
+          obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hGw, hrl, hnd, hrc, hwmem⟩,
             hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
-          dsimp only at w hrl hnd hrc hwmem hmpzW hmpzB h10
+          dsimp only at w hGw hrl hnd hrc hwmem hmpzW hmpzB h10
           have hnm : V2NoMdHeap H := ⟨hmpzW, hmpzB, h10⟩
           sym => fsteps_nogrp; ftactic =>
             apply wp_call_of_spec; apply hMix; dsimp only [vals, Arg.val, lkMixHashSpec]
@@ -828,13 +840,12 @@ private theorem lk_level_mk_bin_obj_aux {Γ : Env}
                    dsimp only [LkDecodeZoneData.mem] at hcomb; framecalc using hcomb,
                 fun p m1' hres => ?_⟩
               rcases hres with ⟨rfl, _, hm1⟩ |
-                ⟨regs', cap, _, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
+                ⟨regs', cap, hGeom, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
               · sym => fsteps_nogrp; ftactic =>
                   refine lkDecObjNoMd_2_wp hDec ?_ hoom
                   have hm1' : (w.mem ⋆ R) m1' := by
                     dsimp only [LkDecodeZoneData.mem]; framecalc using hm1
-                  exact lkDecodeInv_with_noMd
-                    (sep_mono (fun _ hx => ⟨w, hrl, hnd, hrc, hx⟩) hm1') hnm
+                  exact lkV2NoMdGeomInv_pack w hGw hrl hnd hrc hm1' hnm
               · have hcap32 : 32 ≤ cap := hal_le
                 obtain ⟨wd, hm2⟩ := lkCtorRegion_split8 (p := p) (off := 24) (cap := cap)
                   (by omega) (by omega) (by framecalc using hm1 : (region (p + 24#64) (cap - 24)
@@ -879,9 +890,9 @@ private theorem lk_level_mk_bin_obj_aux {Γ : Env}
                   have hscLen : (scalarToBytes i64 outL.data).length = 8 :=
                     scalarToBytes_length i64 _
                   have hres :=
-                    lkV2NoMdInv_alloc_ctor (m' := m4') (consumed := [u, v]) (objs := [u, v])
+                    lkV2NoMdInv_alloc_ctor hG (m' := m4') (consumed := [u, v]) (objs := [u, v])
                     (sc := scalarToBytes i64 outL.data) (tag := tagL) (cap := cap) w
-                    hnm (by dsimp only [tagL]; decide)
+                    (hG _ _ hGeom hGw) hnm (by dsimp only [tagL]; decide)
                     (by rw [hbag]; exact hrl) hnd (by rw [hbag]; exact hrc)
                     (by dsimp only [tagL]; decide) (by simp [lkMaxCtorNumObjs])
                     (by rw [hscLen]; decide)
@@ -920,48 +931,51 @@ private theorem lk_level_mk_bin_obj_aux {Γ : Env}
           have hbv : vM.data >>> (40 : BitVec 64) = md := by dsimp only [md]; rw [ite_eq_right hcmp]
           sym => fsteps; tactic => exact ⟨hbv, rfl⟩)
 
-theorem lk_level_mk_max_raw_v2NoMd_wp (Γ : Env)
+theorem lk_level_mk_max_raw_v2NoMd_wp {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2) (Γ : Env)
     (hLD : Γ.Has "lk_level_data" lkLevelDataSpec)
-    (hDec : Γ.Has "lk_dec" (lkDecObjSpec lkDecodeModelV2NoMd))
+    (hDec : Γ.Has "lk_dec" (lkDecObjSpec (lkDecodeModelV2NoMdGeom G)))
     (hMix : Γ.Has "lk_mix_hash" lkMixHashSpec)
     (hMkData : Γ.Has "lk_level_mk_data" lkLevelMkDataSpec)
     (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec) :
-    ∀ xs m Q X, lkCtor2ObjSpec lkDecodeModelV2NoMd (fun a b c =>
+    ∀ xs m Q X, lkCtor2ObjSpec (lkDecodeModelV2NoMdGeom G) (fun a b c =>
         ∃ u v, a = .level u ∧ b = .level v ∧ c = .level (.max u v)) xs m Q X →
       Func.wp Γ lk_level_mk_max_raw.body xs m Q X :=
-  fun _ _ _ _ h => lk_level_mk_bin_obj_aux hLD hDec hMix hMkData hAlloc hSet hSetU64 false h
+  fun _ _ _ _ h => lk_level_mk_bin_obj_aux hG hLD hDec hMix hMkData hAlloc hSet hSetU64 false h
 
-theorem lk_level_mk_imax_raw_v2NoMd_wp (Γ : Env)
+theorem lk_level_mk_imax_raw_v2NoMd_wp {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2) (Γ : Env)
     (hLD : Γ.Has "lk_level_data" lkLevelDataSpec)
-    (hDec : Γ.Has "lk_dec" (lkDecObjSpec lkDecodeModelV2NoMd))
+    (hDec : Γ.Has "lk_dec" (lkDecObjSpec (lkDecodeModelV2NoMdGeom G)))
     (hMix : Γ.Has "lk_mix_hash" lkMixHashSpec)
     (hMkData : Γ.Has "lk_level_mk_data" lkLevelMkDataSpec)
     (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec) :
-    ∀ xs m Q X, lkCtor2ObjSpec lkDecodeModelV2NoMd (fun a b c =>
+    ∀ xs m Q X, lkCtor2ObjSpec (lkDecodeModelV2NoMdGeom G) (fun a b c =>
         ∃ u v, a = .level u ∧ b = .level v ∧ c = .level (.imax u v)) xs m Q X →
       Func.wp Γ lk_level_mk_imax_raw.body xs m Q X :=
-  fun _ _ _ _ h => lk_level_mk_bin_obj_aux hLD hDec hMix hMkData hAlloc hSet hSetU64 true h
+  fun _ _ _ _ h => lk_level_mk_bin_obj_aux hG hLD hDec hMix hMkData hAlloc hSet hSetU64 true h
 
-theorem lk_level_mk_param_v2NoMd_wp (Γ : Env)
+theorem lk_level_mk_param_v2NoMd_wp {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2) (Γ : Env)
     (hNH : Γ.Has "lk_name_hash" lkNameHashSpec)
     (hMix : Γ.Has "lk_mix_hash" lkMixHashSpec)
     (hMkData : Γ.Has "lk_level_mk_data" lkLevelMkDataSpec)
     (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
-    (hDec : Γ.Has "lk_dec" (lkDecObjSpec lkDecodeModelV2NoMd))
+    (hDec : Γ.Has "lk_dec" (lkDecObjSpec (lkDecodeModelV2NoMdGeom G)))
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec) :
-    ∀ xs m Q X, lkCtor1ObjSpec lkDecodeModelV2NoMd (fun a b =>
+    ∀ xs m Q X, lkCtor1ObjSpec (lkDecodeModelV2NoMdGeom G) (fun a b =>
         ∃ nm, a = .name nm ∧ b = .level (.param nm)) xs m Q X →
       Func.wp Γ lk_level_mk_param.body xs m Q X := by
   dsimp [lk_level_mk_param]
   rintro ⟨rt, nmP, ⟨⟩⟩ m Q X ⟨⟨H, raw⟩, rest, _, _, R, ⟨nm, rfl, rfl⟩, hd1, hm, hoom, hok⟩
-  have hNHAt := lkDecodeInv_nameHashAt (lkV2NoMdInv_to_decodeInv hm).1 hd1.2
-  obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
-  dsimp only at w hrl hnd hrc hwmem hmpzW hmpzB h10
+  have hNHAt := lkDecodeInv_nameHashAt (lkV2NoMdGeomInv_to_decodeInv hm).1 hd1.2
+  obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hGw, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
+  dsimp only at w hGw hrl hnd hrc hwmem hmpzW hmpzB h10
   have hnm : V2NoMdHeap H := ⟨hmpzW, hmpzB, h10⟩
   unfold Func.wp lk_level_mk_param_body
   apply wp_call_of_spec; apply hNH; dsimp only [vals, Arg.val]
@@ -976,11 +990,11 @@ theorem lk_level_mk_param_v2NoMd_wp (Γ : Env)
        dsimp only [LkDecodeZoneData.mem] at hcomb; framecalc using hcomb,
     fun p m1' hres => ?_⟩
   rcases hres with ⟨rfl, _, hm1⟩ |
-    ⟨regs', cap, _, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
+    ⟨regs', cap, hGeom, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
   · sym => fsteps_nogrp; ftactic =>
       refine lkDecObjNoMd_1_wp hDec ?_ hoom
       have hm1' : (w.mem ⋆ R) m1' := by dsimp only [LkDecodeZoneData.mem]; framecalc using hm1
-      exact lkDecodeInv_with_noMd (sep_mono (fun _ hx => ⟨w, hrl, hnd, hrc, hx⟩) hm1') hnm
+      exact lkV2NoMdGeomInv_pack w hGw hrl hnd hrc hm1' hnm
   · have hcap24 : 24 ≤ cap := hal_le
     obtain ⟨wd, hm2⟩ := lkCtorRegion_split8 (p := p) (off := 16) (cap := cap)
       (by omega) (by omega) (by framecalc using hm1 : (region (p + 16#64) (cap - 16) ⋆ _) m1')
@@ -997,8 +1011,9 @@ theorem lk_level_mk_param_v2NoMd_wp (Γ : Env)
         funext q; simp only [bagOfPtrList, bagAdd, bagEmpty]; omega
       have hscLen : (scalarToBytes i64 (LkLevel.param nm).data).length = 8 :=
         scalarToBytes_length i64 _
-      have hres := lkV2NoMdInv_alloc_ctor (m' := m3') (consumed := [nmP]) (objs := [nmP])
-        (sc := scalarToBytes i64 (LkLevel.param nm).data) (tag := 4) (cap := cap) w hnm (by decide)
+      have hres := lkV2NoMdInv_alloc_ctor hG (m' := m3') (consumed := [nmP]) (objs := [nmP])
+        (sc := scalarToBytes i64 (LkLevel.param nm).data) (tag := 4) (cap :=
+          cap) w (hG _ _ hGeom hGw) hnm (by decide)
         (by rw [hbag]; exact hrl) hnd (by rw [hbag]; exact hrc) (by decide)
           (by simp [lkMaxCtorNumObjs])
         (by rw [hscLen]; decide) hp_ne hp_ns hp_al
@@ -1016,17 +1031,18 @@ theorem lk_level_mk_param_v2NoMd_wp (Γ : Env)
           ⟨hp_ne, ⟨nmP, hres.2.2.1, liveNameIn_mono hres.2.1 hd1.2⟩,
             by unfold LkLevel.DepthBounded LkLevel.structDepth lkLevelMaxDepth; decide⟩ hres.2.2.2
 
-theorem lk_lit_mk_nat_v2NoMd_wp (Γ : Env)
+theorem lk_lit_mk_nat_v2NoMd_wp {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2) (Γ : Env)
     (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
-    (hDec : Γ.Has "lk_dec" (lkDecObjSpec lkDecodeModelV2NoMd))
+    (hDec : Γ.Has "lk_dec" (lkDecObjSpec (lkDecodeModelV2NoMdGeom G)))
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec) :
-    ∀ xs m Q X, lkCtor1ObjSpec lkDecodeModelV2NoMd (fun a b =>
+    ∀ xs m Q X, lkCtor1ObjSpec (lkDecodeModelV2NoMdGeom G) (fun a b =>
         ∃ n, a = .nat n ∧ b = .lit (.natVal n)) xs m Q X →
       Func.wp Γ lk_lit_mk_nat.body xs m Q X := by
   dsimp [lk_lit_mk_nat]
   rintro ⟨rt, nP, ⟨⟩⟩ m Q X ⟨⟨H, raw⟩, rest, _, _, R, ⟨nVal, rfl, rfl⟩, hd1, hm, hoom, hok⟩
-  obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
-  dsimp only at w hrl hnd hrc hwmem hmpzW hmpzB h10
+  obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hGw, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
+  dsimp only at w hGw hrl hnd hrc hwmem hmpzW hmpzB h10
   have hnm : V2NoMdHeap H := ⟨hmpzW, hmpzB, h10⟩
   unfold Func.wp lk_lit_mk_nat_body
   apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorRegionSpec]
@@ -1037,11 +1053,11 @@ theorem lk_lit_mk_nat_v2NoMd_wp (Γ : Env)
        dsimp only [LkDecodeZoneData.mem] at hcomb; framecalc using hcomb,
     fun p m1' hres => ?_⟩
   rcases hres with ⟨rfl, _, hm1⟩ |
-    ⟨regs', cap, _, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
+    ⟨regs', cap, hGeom, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
   · sym => fsteps_nogrp; ftactic =>
       refine lkDecObjNoMd_1_wp hDec ?_ hoom
       have hm1' : (w.mem ⋆ R) m1' := by dsimp only [LkDecodeZoneData.mem]; framecalc using hm1
-      exact lkDecodeInv_with_noMd (sep_mono (fun _ hx => ⟨w, hrl, hnd, hrc, hx⟩) hm1') hnm
+      exact lkV2NoMdGeomInv_pack w hGw hrl hnd hrc hm1' hnm
   · simp only [show (1 : BitVec 32).toNat = 1 from rfl, List.replicate, array64, sep_emp] at hm1
     sym => fsteps_nogrp; ftactic =>
       apply wp_call_of_spec; apply hSet; dsimp only [vals, Arg.val, lkCtorSetSpec]
@@ -1049,9 +1065,10 @@ theorem lk_lit_mk_nat_v2NoMd_wp (Γ : Env)
       rw [add_off0] at hm2
       have hbag : bagAdd (bagOfPtrList [nP]) rest = bagAdd (bagSingle nP) rest := by
         funext q; simp only [bagOfPtrList, bagAdd, bagEmpty]; omega
-      have hres := lkV2NoMdInv_alloc_ctor (m' := m2') (consumed := [nP]) (objs := [nP]) (sc := [])
+      have hres := lkV2NoMdInv_alloc_ctor hG (m' := m2') (consumed := [nP]) (objs := [nP]) (sc :=
+        [])
         (tag := 0) (cap := cap) w
-        hnm (by decide) (by rw [hbag]; exact hrl) hnd (by rw [hbag]; exact hrc)
+        (hG _ _ hGeom hGw) hnm (by decide) (by rw [hbag]; exact hrl) hnd (by rw [hbag]; exact hrc)
         (by decide) (by simp [lkMaxCtorNumObjs]) (by decide) hp_ne hp_ns hp_al hal_le hnone
           (fun _ _ _ => rfl)
         (fun c hc => by simp at hc; subst hc; exact lkDecodeDen_liveAt hd1.2)
@@ -1064,17 +1081,18 @@ theorem lk_lit_mk_nat_v2NoMd_wp (Γ : Env)
         exact finish_alloc_ctor hok hp_ne hres.2.1
           ⟨hp_ne, nP, hres.2.2.1, liveNatIn_mono hres.2.1 hd1.2⟩ hres.2.2.2
 
-theorem lk_lit_mk_str_v2NoMd_wp (Γ : Env)
+theorem lk_lit_mk_str_v2NoMd_wp {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2) (Γ : Env)
     (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
-    (hDec : Γ.Has "lk_dec" (lkDecObjSpec lkDecodeModelV2NoMd))
+    (hDec : Γ.Has "lk_dec" (lkDecObjSpec (lkDecodeModelV2NoMdGeom G)))
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec) :
-    ∀ xs m Q X, lkCtor1ObjSpec lkDecodeModelV2NoMd (fun a b =>
+    ∀ xs m Q X, lkCtor1ObjSpec (lkDecodeModelV2NoMdGeom G) (fun a b =>
         ∃ s, a = .str s ∧ b = .lit (.strVal s)) xs m Q X →
       Func.wp Γ lk_lit_mk_str.body xs m Q X := by
   dsimp [lk_lit_mk_str]
   rintro ⟨rt, sP, ⟨⟩⟩ m Q X ⟨⟨H, raw⟩, rest, _, _, R, ⟨sVal, rfl, rfl⟩, hd1, hm, hoom, hok⟩
-  obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
-  dsimp only at w hrl hnd hrc hwmem hmpzW hmpzB h10
+  obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hGw, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
+  dsimp only at w hGw hrl hnd hrc hwmem hmpzW hmpzB h10
   have hnm : V2NoMdHeap H := ⟨hmpzW, hmpzB, h10⟩
   unfold Func.wp lk_lit_mk_str_body
   apply wp_call_of_spec; apply hAlloc; dsimp only [vals, Arg.val, lkAllocCtorRegionSpec]
@@ -1085,11 +1103,11 @@ theorem lk_lit_mk_str_v2NoMd_wp (Γ : Env)
        dsimp only [LkDecodeZoneData.mem] at hcomb; framecalc using hcomb,
     fun p m1' hres => ?_⟩
   rcases hres with ⟨rfl, _, hm1⟩ |
-    ⟨regs', cap, _, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
+    ⟨regs', cap, hGeom, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
   · sym => fsteps_nogrp; ftactic =>
       refine lkDecObjNoMd_1_wp hDec ?_ hoom
       have hm1' : (w.mem ⋆ R) m1' := by dsimp only [LkDecodeZoneData.mem]; framecalc using hm1
-      exact lkDecodeInv_with_noMd (sep_mono (fun _ hx => ⟨w, hrl, hnd, hrc, hx⟩) hm1') hnm
+      exact lkV2NoMdGeomInv_pack w hGw hrl hnd hrc hm1' hnm
   · simp only [show (1 : BitVec 32).toNat = 1 from rfl, List.replicate, array64, sep_emp] at hm1
     sym => fsteps_nogrp; ftactic =>
       apply wp_call_of_spec; apply hSet; dsimp only [vals, Arg.val, lkCtorSetSpec]
@@ -1097,9 +1115,10 @@ theorem lk_lit_mk_str_v2NoMd_wp (Γ : Env)
       rw [add_off0] at hm2
       have hbag : bagAdd (bagOfPtrList [sP]) rest = bagAdd (bagSingle sP) rest := by
         funext q; simp only [bagOfPtrList, bagAdd, bagEmpty]; omega
-      have hres := lkV2NoMdInv_alloc_ctor (m' := m2') (consumed := [sP]) (objs := [sP]) (sc := [])
+      have hres := lkV2NoMdInv_alloc_ctor hG (m' := m2') (consumed := [sP]) (objs := [sP]) (sc :=
+        [])
         (tag := 1) (cap := cap) w
-        hnm (by decide) (by rw [hbag]; exact hrl) hnd (by rw [hbag]; exact hrc)
+        (hG _ _ hGeom hGw) hnm (by decide) (by rw [hbag]; exact hrl) hnd (by rw [hbag]; exact hrc)
         (by decide) (by simp [lkMaxCtorNumObjs]) (by decide) hp_ne hp_ns hp_al hal_le hnone
           (fun _ _ _ => rfl)
         (fun c hc => by simp at hc; subst hc; exact lkDecodeDen_liveAt hd1.2)
@@ -1114,14 +1133,15 @@ theorem lk_lit_mk_str_v2NoMd_wp (Γ : Env)
 
 /-! ## 3. All `10` `Expr` Constructor WPs (`lk_expr_mk_{bvar..proj}`) -/
 
-theorem lk_expr_mk_bvar_v2NoMd_wp (Γ : Env)
-    (hDec : Γ.Has "lk_dec" (lkDecObjSpec lkDecodeModelV2NoMd))
+theorem lk_expr_mk_bvar_v2NoMd_wp {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2) (Γ : Env)
+    (hDec : Γ.Has "lk_dec" (lkDecObjSpec (lkDecodeModelV2NoMdGeom G)))
     (hMix : Γ.Has "lk_mix_hash" lkMixHashSpec)
     (hMkData : Γ.Has "lk_expr_mk_data" lkExprMkDataSpec)
     (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec) :
-    ∀ xs m Q X, lkCtor1ObjSpec lkDecodeModelV2NoMd (fun a b =>
+    ∀ xs m Q X, lkCtor1ObjSpec (lkDecodeModelV2NoMdGeom G) (fun a b =>
         ∃ n, a = .nat n ∧ b = .expr (.bvar n)) xs m Q X →
       Func.wp Γ lk_expr_mk_bvar.body xs m Q X := by
   dsimp [lk_expr_mk_bvar]
@@ -1149,9 +1169,9 @@ theorem lk_expr_mk_bvar_v2NoMd_wp (Γ : Env)
       have hule : (0xFFFFF#64 : BitVec 64).ule (idx >>> (1 : BitVec 64)) = false := by
         unfold BitVec.ule; rw [hnEq]; unfold lkExprMaxBvr at hlt
         simp [show ¬ 1048575 ≤ nVal by omega]
-      obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hrl, hnd, hrc, hwmem⟩,
+      obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hGw, hrl, hnd, hrc, hwmem⟩,
         hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
-      dsimp only at w hrl hnd hrc hwmem hmpzW hmpzB h10
+      dsimp only at w hGw hrl hnd hrc hwmem hmpzW hmpzB h10
       have hnm : V2NoMdHeap H := ⟨hmpzW, hmpzB, h10⟩
       sym => fsteps_nogrp; ftactic =>
         apply wp_call_of_spec; apply hMix; dsimp only [vals, Arg.val, lkMixHashSpec]
@@ -1174,12 +1194,12 @@ theorem lk_expr_mk_bvar_v2NoMd_wp (Γ : Env)
                dsimp only [LkDecodeZoneData.mem] at hcomb; framecalc using hcomb,
             fun p m1' hres => ?_⟩
           rcases hres with ⟨rfl, _, hm1⟩ |
-            ⟨regs', cap, _, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
+            ⟨regs', cap, hGeom, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
           · sym => fsteps; tactic =>
               have hm1' : (w.mem ⋆ R) m1' := by
                 dsimp only [LkDecodeZoneData.mem]; framecalc using hm1
               exact hoom (H, raw) (bagSingle idx) m1' (DecodeModel.PreservesRoots.refl _ _)
-                (sep_mono (fun _ hx => ⟨⟨w, hrl, hnd, hrc, hx⟩, hmpzW, hmpzB, h10⟩) hm1')
+                (sep_mono (fun _ hx => ⟨⟨w, hGw, hrl, hnd, hrc, hx⟩, hmpzW, hmpzB, h10⟩) hm1')
           · have hcap24 : 24 ≤ cap := hal_le
             obtain ⟨wd, hm2⟩ := lkCtorRegion_split8 (p := p) (off := 16) (cap := cap)
               (by omega) (by omega) (by framecalc using hm1 : (region (p + 16#64) (cap - 16)
@@ -1203,9 +1223,9 @@ theorem lk_expr_mk_bvar_v2NoMd_wp (Γ : Env)
                 funext q; simp only [bagOfPtrList, bagAdd, bagEmpty]; omega
               have hscLen : (scalarToBytes i64 (LkExpr.bvar nVal).data).length = 8 :=
                 scalarToBytes_length i64 _
-              have hres := lkV2NoMdInv_alloc_ctor (m' := m3') (consumed := [idx]) (objs := [idx])
+              have hres := lkV2NoMdInv_alloc_ctor hG (m' := m3') (consumed := [idx]) (objs := [idx])
                 (sc := scalarToBytes i64 (LkExpr.bvar nVal).data) (tag := 0) (cap := cap) w
-                hnm (by decide)
+                (hG _ _ hGeom hGw) hnm (by decide)
                 (by rw [hbag]; exact hrl) hnd (by rw [hbag]; exact hrc) (by decide)
                   (by simp [lkMaxCtorNumObjs])
                 (by rw [hscLen]; decide) hp_ne hp_ns hp_al
@@ -1222,24 +1242,25 @@ theorem lk_expr_mk_bvar_v2NoMd_wp (Γ : Env)
                 exact finish_alloc_ctor hok hp_ne hres.2.1
                   ⟨hp_ne, idx, hres.2.2.1, liveNatIn_mono hres.2.1 hd1.2, hlt⟩ hres.2.2.2
 
-theorem lk_expr_mk_sort_v2NoMd_wp (Γ : Env)
+theorem lk_expr_mk_sort_v2NoMd_wp {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2) (Γ : Env)
     (hLH : Γ.Has "lk_level_hash" lkLevelHashSpec)
     (hLM : Γ.Has "lk_level_has_mvar" lkLevelHasMVarSpec)
     (hLP : Γ.Has "lk_level_has_param" lkLevelHasParamSpec)
     (hMix : Γ.Has "lk_mix_hash" lkMixHashSpec)
     (hMkData : Γ.Has "lk_expr_mk_data" lkExprMkDataSpec)
     (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
-    (hDec : Γ.Has "lk_dec" (lkDecObjSpec lkDecodeModelV2NoMd))
+    (hDec : Γ.Has "lk_dec" (lkDecObjSpec (lkDecodeModelV2NoMdGeom G)))
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec) :
-    ∀ xs m Q X, lkCtor1ObjSpec lkDecodeModelV2NoMd (fun a b =>
+    ∀ xs m Q X, lkCtor1ObjSpec (lkDecodeModelV2NoMdGeom G) (fun a b =>
         ∃ u, a = .level u ∧ b = .expr (.sort u)) xs m Q X →
       Func.wp Γ lk_expr_mk_sort.body xs m Q X := by
   dsimp [lk_expr_mk_sort]
   rintro ⟨rt, u, ⟨⟩⟩ m Q X ⟨⟨H, raw⟩, rest, _, _, R, ⟨uM, rfl, rfl⟩, hd1, hm, hoom, hok⟩
-  have hAtU := lkDecodeInv_levelDataAt (lkV2NoMdInv_to_decodeInv hm).1 hd1.2.1
-  obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
-  dsimp only at w hrl hnd hrc hwmem hmpzW hmpzB h10
+  have hAtU := lkDecodeInv_levelDataAt (lkV2NoMdGeomInv_to_decodeInv hm).1 hd1.2.1
+  obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hGw, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
+  dsimp only at w hGw hrl hnd hrc hwmem hmpzW hmpzB h10
   have hnm : V2NoMdHeap H := ⟨hmpzW, hmpzB, h10⟩
   let fl1 : BitVec 32 := if lkLvlDataHasMVar uM.data then 4#32 else 0#32
   let fl2 : BitVec 32 := if lkLvlDataHasParam uM.data then fl1 ||| 8#32 else fl1
@@ -1266,11 +1287,11 @@ theorem lk_expr_mk_sort_v2NoMd_wp (Γ : Env)
              dsimp only [LkDecodeZoneData.mem] at hcomb; framecalc using hcomb,
           fun p m1' hres => ?_⟩
         rcases hres with ⟨rfl, _, hm1⟩ |
-          ⟨regs', cap, _, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
+          ⟨regs', cap, hGeom, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
         · sym => fsteps_nogrp; ftactic =>
             refine lkDecObjNoMd_1_wp hDec ?_ hoom
             have hm1' : (w.mem ⋆ R) m1' := by dsimp only [LkDecodeZoneData.mem]; framecalc using hm1
-            exact lkDecodeInv_with_noMd (sep_mono (fun _ hx => ⟨w, hrl, hnd, hrc, hx⟩) hm1') hnm
+            exact lkV2NoMdGeomInv_pack w hGw hrl hnd hrc hm1' hnm
         · have hcap24 : 24 ≤ cap := hal_le
           obtain ⟨wd, hm2⟩ := lkCtorRegion_split8 (p := p) (off := 16) (cap := cap)
             (by omega) (by omega) (by framecalc using hm1 : (region (p + 16#64) (cap - 16) ⋆ _) m1')
@@ -1292,9 +1313,9 @@ theorem lk_expr_mk_sort_v2NoMd_wp (Γ : Env)
               funext q; simp only [bagOfPtrList, bagAdd, bagEmpty]; omega
             have hscLen : (scalarToBytes i64 (LkExpr.sort uM).data).length = 8 :=
               scalarToBytes_length i64 _
-            have hres := lkV2NoMdInv_alloc_ctor (m' := m3') (consumed := [u]) (objs := [u])
+            have hres := lkV2NoMdInv_alloc_ctor hG (m' := m3') (consumed := [u]) (objs := [u])
               (sc := scalarToBytes i64 (LkExpr.sort uM).data) (tag := 3) (cap := cap) w
-              hnm (by decide)
+              (hG _ _ hGeom hGw) hnm (by decide)
               (by rw [hbag]; exact hrl) hnd (by rw [hbag]; exact hrc) (by decide)
                 (by simp [lkMaxCtorNumObjs])
               (by rw [hscLen]; decide) hp_ne hp_ns hp_al
@@ -1322,27 +1343,28 @@ theorem lk_expr_mk_sort_v2NoMd_wp (Γ : Env)
       cases hlm : lkLvlDataHasMVar uM.data <;>
         (sym => fsteps; tactic => exact ⟨by dsimp only [fl1]; simp [hlm], rfl⟩)
 
-theorem lk_expr_mk_const_v2NoMd_wp (Γ : Env)
+theorem lk_expr_mk_const_v2NoMd_wp {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2) (Γ : Env)
     (hNH : Γ.Has "lk_name_hash" lkNameHashSpec)
     (hLLH : Γ.Has "lk_list_level_hash" lkListLevelHashSpec)
     (hLLF : Γ.Has "lk_list_level_flags" lkListLevelFlagsSpec)
     (hMix : Γ.Has "lk_mix_hash" lkMixHashSpec)
     (hMkData : Γ.Has "lk_expr_mk_data" lkExprMkDataSpec)
     (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
-    (hDec : Γ.Has "lk_dec" (lkDecObjSpec lkDecodeModelV2NoMd))
+    (hDec : Γ.Has "lk_dec" (lkDecObjSpec (lkDecodeModelV2NoMdGeom G)))
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec) :
-    ∀ xs m Q X, lkCtor2ObjSpec lkDecodeModelV2NoMd (fun a b c =>
+    ∀ xs m Q X, lkCtor2ObjSpec (lkDecodeModelV2NoMdGeom G) (fun a b c =>
         ∃ nm ls, a = .name nm ∧ b = .levelList ls ∧ c = .expr (.const nm ls)) xs m Q X →
       Func.wp Γ lk_expr_mk_const.body xs m Q X := by
   dsimp [lk_expr_mk_const]
   rintro ⟨rt, nmP, usP, ⟨⟩⟩ m Q X
     ⟨⟨H, raw⟩, rest, _, _, _, R, ⟨nm, us, rfl, rfl, rfl⟩, hd1, hd2, hm, hoom, hok⟩
-  have hNHAt := lkDecodeInv_nameHashAt (lkV2NoMdInv_to_decodeInv hm).1 hd1.2
-  have hLLAt := lkDecodeInv_levelListMemAt (lkV2NoMdInv_to_decodeInv hm).1 hd2.2
+  have hNHAt := lkDecodeInv_nameHashAt (lkV2NoMdGeomInv_to_decodeInv hm).1 hd1.2
+  have hLLAt := lkDecodeInv_levelListMemAt (lkV2NoMdGeomInv_to_decodeInv hm).1 hd2.2
   obtain ⟨hUsReal, hUsDb⟩ := list_realizes_level_forget hd2.2
-  obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
-  dsimp only at w hrl hnd hrc hwmem hmpzW hmpzB h10
+  obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hGw, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
+  dsimp only at w hGw hrl hnd hrc hwmem hmpzW hmpzB h10
   have hnm : V2NoMdHeap H := ⟨hmpzW, hmpzB, h10⟩
   unfold Func.wp lk_expr_mk_const_body
   apply wp_call_of_spec; apply hNH; dsimp only [vals, Arg.val]
@@ -1368,11 +1390,11 @@ theorem lk_expr_mk_const_v2NoMd_wp (Γ : Env)
          dsimp only [LkDecodeZoneData.mem] at hcomb; framecalc using hcomb,
       fun p m1' hres => ?_⟩
     rcases hres with ⟨rfl, _, hm1⟩ |
-      ⟨regs', cap, _, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
+      ⟨regs', cap, hGeom, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
     · sym => fsteps_nogrp; ftactic =>
         refine lkDecObjNoMd_2_wp hDec ?_ hoom
         have hm1' : (w.mem ⋆ R) m1' := by dsimp only [LkDecodeZoneData.mem]; framecalc using hm1
-        exact lkDecodeInv_with_noMd (sep_mono (fun _ hx => ⟨w, hrl, hnd, hrc, hx⟩) hm1') hnm
+        exact lkV2NoMdGeomInv_pack w hGw hrl hnd hrc hm1' hnm
     · have hcap32 : 32 ≤ cap := hal_le
       obtain ⟨wd, hm2⟩ := lkCtorRegion_split8 (p := p) (off := 24) (cap := cap)
         (by omega) (by omega) (by framecalc using hm1 : (region (p + 24#64) (cap - 24) ⋆ _) m1')
@@ -1400,9 +1422,9 @@ theorem lk_expr_mk_const_v2NoMd_wp (Γ : Env)
         have hscLen : (scalarToBytes i64 (LkExpr.const nm us).data).length = 8 :=
           scalarToBytes_length i64 _
         have hres :=
-          lkV2NoMdInv_alloc_ctor (m' := m4') (consumed := [nmP, usP]) (objs := [nmP, usP])
+          lkV2NoMdInv_alloc_ctor hG (m' := m4') (consumed := [nmP, usP]) (objs := [nmP, usP])
           (sc := scalarToBytes i64 (LkExpr.const nm us).data) (tag := 4) (cap := cap) w
-          hnm (by decide)
+          (hG _ _ hGeom hGw) hnm (by decide)
           (by rw [hbag]; exact hrl) hnd (by rw [hbag]; exact hrc) (by decide)
             (by simp [lkMaxCtorNumObjs])
           (by rw [hscLen]; decide) hp_ne hp_ns hp_al
@@ -1430,23 +1452,24 @@ theorem lk_expr_mk_const_v2NoMd_wp (Γ : Env)
                 (fun _ _ h => liveLevelIn_mono hres.2.1 h) hUsReal, hUsDb⟩
             hres.2.2.2
 
-theorem lk_expr_mk_app_v2NoMd_wp (Γ : Env)
+theorem lk_expr_mk_app_v2NoMd_wp {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2) (Γ : Env)
     (hED : Γ.Has "lk_expr_data" lkExprDataSpec)
     (hAppD : Γ.Has "lk_expr_mk_app_data" lkExprMkAppDataSpec)
     (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
-    (hDec : Γ.Has "lk_dec" (lkDecObjSpec lkDecodeModelV2NoMd))
+    (hDec : Γ.Has "lk_dec" (lkDecObjSpec (lkDecodeModelV2NoMdGeom G)))
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec) :
-    ∀ xs m Q X, lkCtor2ObjSpec lkDecodeModelV2NoMd (fun a b c =>
+    ∀ xs m Q X, lkCtor2ObjSpec (lkDecodeModelV2NoMdGeom G) (fun a b c =>
         ∃ f e, a = .expr f ∧ b = .expr e ∧ c = .expr (.app f e)) xs m Q X →
       Func.wp Γ lk_expr_mk_app.body xs m Q X := by
   dsimp [lk_expr_mk_app]
   rintro ⟨rt, fP, aP, ⟨⟩⟩ m Q X
     ⟨⟨H, raw⟩, rest, _, _, _, R, ⟨fM, aM, rfl, rfl, rfl⟩, hd1, hd2, hm, hoom, hok⟩
-  obtain ⟨fHdr, Ff, hmF⟩ := lkDecodeInv_exprObjDataAt (lkV2NoMdInv_to_decodeInv hm).1 hd1.2
-  obtain ⟨aHdr, Fa, hmA⟩ := lkDecodeInv_exprObjDataAt (lkV2NoMdInv_to_decodeInv hm).1 hd2.2
-  obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
-  dsimp only at w hrl hnd hrc hwmem hmpzW hmpzB h10
+  obtain ⟨fHdr, Ff, hmF⟩ := lkDecodeInv_exprObjDataAt (lkV2NoMdGeomInv_to_decodeInv hm).1 hd1.2
+  obtain ⟨aHdr, Fa, hmA⟩ := lkDecodeInv_exprObjDataAt (lkV2NoMdGeomInv_to_decodeInv hm).1 hd2.2
+  obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hGw, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
+  dsimp only at w hGw hrl hnd hrc hwmem hmpzW hmpzB h10
   have hnm : V2NoMdHeap H := ⟨hmpzW, hmpzB, h10⟩
   unfold Func.wp lk_expr_mk_app_body
   apply wp_call_of_spec; apply hED; dsimp only [vals, Arg.val, lkExprDataSpec]
@@ -1462,11 +1485,11 @@ theorem lk_expr_mk_app_v2NoMd_wp (Γ : Env)
        dsimp only [LkDecodeZoneData.mem] at hcomb; framecalc using hcomb,
     fun p m1' hres => ?_⟩
   rcases hres with ⟨rfl, _, hm1⟩ |
-    ⟨regs', cap, _, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
+    ⟨regs', cap, hGeom, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
   · sym => fsteps_nogrp; ftactic =>
       refine lkDecObjNoMd_2_wp hDec ?_ hoom
       have hm1' : (w.mem ⋆ R) m1' := by dsimp only [LkDecodeZoneData.mem]; framecalc using hm1
-      exact lkDecodeInv_with_noMd (sep_mono (fun _ hx => ⟨w, hrl, hnd, hrc, hx⟩) hm1') hnm
+      exact lkV2NoMdGeomInv_pack w hGw hrl hnd hrc hm1' hnm
   · have hcap32 : 32 ≤ cap := hal_le
     obtain ⟨wd, hm2⟩ := lkCtorRegion_split8 (p := p) (off := 24) (cap := cap)
       (by omega) (by omega) (by framecalc using hm1 : (region (p + 24#64) (cap - 24) ⋆ _) m1')
@@ -1488,8 +1511,9 @@ theorem lk_expr_mk_app_v2NoMd_wp (Γ : Env)
         funext q; simp only [bagOfPtrList, bagAdd, bagEmpty]; omega
       have hscLen : (scalarToBytes i64 (LkExpr.app fM aM).data).length = 8 :=
         scalarToBytes_length i64 _
-      have hres := lkV2NoMdInv_alloc_ctor (m' := m4') (consumed := [fP, aP]) (objs := [fP, aP])
-        (sc := scalarToBytes i64 (LkExpr.app fM aM).data) (tag := 5) (cap := cap) w hnm (by decide)
+      have hres := lkV2NoMdInv_alloc_ctor hG (m' := m4') (consumed := [fP, aP]) (objs := [fP, aP])
+        (sc := scalarToBytes i64 (LkExpr.app fM aM).data) (tag := 5) (cap :=
+          cap) w (hG _ _ hGeom hGw) hnm (by decide)
         (by rw [hbag]; exact hrl) hnd (by rw [hbag]; exact hrc) (by decide)
           (by simp [lkMaxCtorNumObjs])
         (by rw [hscLen]; decide) hp_ne hp_ns hp_al
@@ -1513,8 +1537,9 @@ theorem lk_expr_mk_app_v2NoMd_wp (Γ : Env)
             liveExprIn_mono hres.2.1 hd2.2⟩
           hres.2.2.2
 
-private theorem lk_expr_mk_binder_obj_aux {Γ : Env}
-    (hDec : Γ.Has "lk_dec" (lkDecObjSpec lkDecodeModelV2NoMd))
+private theorem lk_expr_mk_binder_obj_aux {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2) {Γ : Env}
+    (hDec : Γ.Has "lk_dec" (lkDecObjSpec (lkDecodeModelV2NoMdGeom G)))
     (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU8 : Γ.Has "lk_ctor_set_uint8" lkCtorSetU8Spec)
@@ -1524,7 +1549,7 @@ private theorem lk_expr_mk_binder_obj_aux {Γ : Env}
     (hMkData : Γ.Has "lk_expr_mk_data" lkExprMkDataSpec)
     (isForall : Bool)
     {rt nmP tyP bdP : BitVec 64} {bi : BitVec 32} {m : Mem 64} {Q : Post [i64]} {X : XPost}
-    (hspec : lkCtor3U32ObjSpec lkDecodeModelV2NoMd (fun a b c bi0 out =>
+    (hspec : lkCtor3U32ObjSpec (lkDecodeModelV2NoMdGeom G) (fun a b c bi0 out =>
         ∃ nm ty bd, a = .name nm ∧ b = .expr ty ∧ c = .expr bd ∧
           out = .expr (if isForall then .forallE nm ty bd (univDecBinderInfo (bi0.toNat % 4))
                        else .lam nm ty bd (univDecBinderInfo (bi0.toNat % 4))))
@@ -1533,10 +1558,10 @@ private theorem lk_expr_mk_binder_obj_aux {Γ : Env}
       (rt, nmP, tyP, bdP, bi, ()) m Q X := by
   rcases hspec with ⟨⟨H, raw⟩, rest, _, _, _, _, R, ⟨nm, tyM, bdM, rfl, rfl, rfl, rfl⟩,
     hd1, hd2, hd3, hm, hoom, hok⟩
-  obtain ⟨tHdr, Ft, hmT⟩ := lkDecodeInv_exprObjDataAt (lkV2NoMdInv_to_decodeInv hm).1 hd2.2
-  obtain ⟨bHdr, Fb, hmB⟩ := lkDecodeInv_exprObjDataAt (lkV2NoMdInv_to_decodeInv hm).1 hd3.2
-  obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
-  dsimp only at w hrl hnd hrc hwmem hmpzW hmpzB h10
+  obtain ⟨tHdr, Ft, hmT⟩ := lkDecodeInv_exprObjDataAt (lkV2NoMdGeomInv_to_decodeInv hm).1 hd2.2
+  obtain ⟨bHdr, Fb, hmB⟩ := lkDecodeInv_exprObjDataAt (lkV2NoMdGeomInv_to_decodeInv hm).1 hd3.2
+  obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hGw, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
+  dsimp only at w hGw hrl hnd hrc hwmem hmpzW hmpzB h10
   have hnm : V2NoMdHeap H := ⟨hmpzW, hmpzB, h10⟩
   let td := tyM.data; let bd := bdM.data
   let bbBv : BitVec 64 :=
@@ -1596,13 +1621,12 @@ private theorem lk_expr_mk_binder_obj_aux {Γ : Env}
                          dsimp only [LkDecodeZoneData.mem] at hcomb; framecalc using hcomb,
                       fun p m1' hres => ?_⟩
                     rcases hres with ⟨rfl, _, hm1⟩ |
-                      ⟨regs', cap, _, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
+                      ⟨regs', cap, hGeom, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
                     · sym => fsteps_nogrp; ftactic =>
                         refine lkDecObjNoMd_3_wp hDec ?_ hoom
                         have hm1' : (w.mem ⋆ R) m1' := by
                           dsimp only [LkDecodeZoneData.mem]; framecalc using hm1
-                        exact lkDecodeInv_with_noMd
-                          (sep_mono (fun _ hx => ⟨w, hrl, hnd, hrc, hx⟩) hm1') hnm
+                        exact lkV2NoMdGeomInv_pack w hGw hrl hnd hrc hm1' hnm
                     · have hcap48 : 48 ≤ cap := hal_le
                       obtain ⟨wd, b8, hm2⟩ := lkCtorRegion_split9 (p := p) (off := 32) (cap := cap)
                         (by omega) (by omega) (by framecalc using hm1 : (region (p + 32#64)
@@ -1658,10 +1682,10 @@ private theorem lk_expr_mk_binder_obj_aux {Γ : Env}
                           have hscLen : (scalarToBytes i64 outE.data ++ [biByte]).length = 9 := by
                             rw [List.length_append, hsl8]; rfl
                           have hres :=
-                            lkV2NoMdInv_alloc_ctor (m' := m6') (consumed := [nmP, tyP, bdP])
+                            lkV2NoMdInv_alloc_ctor hG (m' := m6') (consumed := [nmP, tyP, bdP])
                             (objs := [nmP, tyP,
                               bdP]) (sc := scalarToBytes i64 outE.data ++ [biByte])
-                            (tag := tagB) (cap := cap) w hnm
+                            (tag := tagB) (cap := cap) w (hG _ _ hGeom hGw) hnm
                             (by dsimp only [tagB]; decide) (by rw [hbag]; exact hrl) hnd (by
                               rw [hbag]; exact hrc)
                             (by dsimp only [tagB]; decide) (by simp [lkMaxCtorNumObjs]) (by
@@ -1730,8 +1754,9 @@ private theorem lk_expr_mk_binder_obj_aux {Γ : Env}
               have hbv : 0#64 = bbBv := by dsimp only [bbBv]; rw [ite_eq_right hcmp1]
               sym => fsteps; tactic => exact ⟨hbv, rfl⟩)
 
-theorem lk_expr_mk_lam_v2NoMd_wp (Γ : Env)
-    (hDec : Γ.Has "lk_dec" (lkDecObjSpec lkDecodeModelV2NoMd))
+theorem lk_expr_mk_lam_v2NoMd_wp {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2) (Γ : Env)
+    (hDec : Γ.Has "lk_dec" (lkDecObjSpec (lkDecodeModelV2NoMdGeom G)))
     (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU8 : Γ.Has "lk_ctor_set_uint8" lkCtorSetU8Spec)
@@ -1739,15 +1764,16 @@ theorem lk_expr_mk_lam_v2NoMd_wp (Γ : Env)
     (hED : Γ.Has "lk_expr_data" lkExprDataSpec)
     (hMix32 : Γ.Has "lk_mix_hash32" lkMixHash32Spec)
     (hMkData : Γ.Has "lk_expr_mk_data" lkExprMkDataSpec) :
-    ∀ xs m Q X, lkCtor3U32ObjSpec lkDecodeModelV2NoMd (fun a b c bi out =>
+    ∀ xs m Q X, lkCtor3U32ObjSpec (lkDecodeModelV2NoMdGeom G) (fun a b c bi out =>
         ∃ nm ty bd, a = .name nm ∧ b = .expr ty ∧ c = .expr bd ∧
           out = .expr (.lam nm ty bd (univDecBinderInfo (bi.toNat % 4)))) xs m Q X →
       Func.wp Γ lk_expr_mk_lam.body xs m Q X :=
-  fun _ _ _ _ h => lk_expr_mk_binder_obj_aux hDec hAlloc hSet hSetU8 hSetU64 hED hMix32
+  fun _ _ _ _ h => lk_expr_mk_binder_obj_aux hG hDec hAlloc hSet hSetU8 hSetU64 hED hMix32
     hMkData false h
 
-theorem lk_expr_mk_forall_v2NoMd_wp (Γ : Env)
-    (hDec : Γ.Has "lk_dec" (lkDecObjSpec lkDecodeModelV2NoMd))
+theorem lk_expr_mk_forall_v2NoMd_wp {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2) (Γ : Env)
+    (hDec : Γ.Has "lk_dec" (lkDecObjSpec (lkDecodeModelV2NoMdGeom G)))
     (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU8 : Γ.Has "lk_ctor_set_uint8" lkCtorSetU8Spec)
@@ -1755,15 +1781,17 @@ theorem lk_expr_mk_forall_v2NoMd_wp (Γ : Env)
     (hED : Γ.Has "lk_expr_data" lkExprDataSpec)
     (hMix32 : Γ.Has "lk_mix_hash32" lkMixHash32Spec)
     (hMkData : Γ.Has "lk_expr_mk_data" lkExprMkDataSpec) :
-    ∀ xs m Q X, lkCtor3U32ObjSpec lkDecodeModelV2NoMd (fun a b c bi out =>
+    ∀ xs m Q X, lkCtor3U32ObjSpec (lkDecodeModelV2NoMdGeom G) (fun a b c bi out =>
         ∃ nm ty bd, a = .name nm ∧ b = .expr ty ∧ c = .expr bd ∧
           out = .expr (.forallE nm ty bd (univDecBinderInfo (bi.toNat % 4)))) xs m Q X →
       Func.wp Γ lk_expr_mk_forall.body xs m Q X :=
-  fun _ _ _ _ h => lk_expr_mk_binder_obj_aux hDec hAlloc hSet hSetU8 hSetU64 hED hMix32 hMkData true
+  fun _ _ _ _ h =>
+    lk_expr_mk_binder_obj_aux hG hDec hAlloc hSet hSetU8 hSetU64 hED hMix32 hMkData true
     h
 
-theorem lk_expr_mk_let_v2NoMd_wp (Γ : Env)
-    (hDec : Γ.Has "lk_dec" (lkDecObjSpec lkDecodeModelV2NoMd))
+theorem lk_expr_mk_let_v2NoMd_wp {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2) (Γ : Env)
+    (hDec : Γ.Has "lk_dec" (lkDecObjSpec (lkDecodeModelV2NoMdGeom G)))
     (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU8 : Γ.Has "lk_ctor_set_uint8" lkCtorSetU8Spec)
@@ -1771,7 +1799,7 @@ theorem lk_expr_mk_let_v2NoMd_wp (Γ : Env)
     (hED : Γ.Has "lk_expr_data" lkExprDataSpec)
     (hMix32 : Γ.Has "lk_mix_hash32" lkMixHash32Spec)
     (hMkData : Γ.Has "lk_expr_mk_data" lkExprMkDataSpec) :
-    ∀ xs m Q X, lkCtor4U32ObjSpec lkDecodeModelV2NoMd (fun a b c d nd out =>
+    ∀ xs m Q X, lkCtor4U32ObjSpec (lkDecodeModelV2NoMdGeom G) (fun a b c d nd out =>
         ∃ nm ty val bd, a = .name nm ∧ b = .expr ty ∧ c = .expr val ∧ d = .expr bd ∧
           out = .expr (.letE nm ty val bd (nd ≠ 0#32))) xs m Q X →
       Func.wp Γ lk_expr_mk_let.body xs m Q X := by
@@ -1779,11 +1807,11 @@ theorem lk_expr_mk_let_v2NoMd_wp (Γ : Env)
   rintro ⟨rt, nmP, tyP, valP, bdP, nondep, ⟨⟩⟩ m Q X
     ⟨⟨H, raw⟩, rest, _, _, _, _, _, R, ⟨nm, tyM, valM, bdM, rfl, rfl, rfl, rfl, rfl⟩,
      hd1, hd2, hd3, hd4, hm, hoom, hok⟩
-  obtain ⟨tHdr, Ft, hmT⟩ := lkDecodeInv_exprObjDataAt (lkV2NoMdInv_to_decodeInv hm).1 hd2.2
-  obtain ⟨vHdr, Fv, hmV⟩ := lkDecodeInv_exprObjDataAt (lkV2NoMdInv_to_decodeInv hm).1 hd3.2
-  obtain ⟨bHdr, Fb, hmB⟩ := lkDecodeInv_exprObjDataAt (lkV2NoMdInv_to_decodeInv hm).1 hd4.2
-  obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
-  dsimp only at w hrl hnd hrc hwmem hmpzW hmpzB h10
+  obtain ⟨tHdr, Ft, hmT⟩ := lkDecodeInv_exprObjDataAt (lkV2NoMdGeomInv_to_decodeInv hm).1 hd2.2
+  obtain ⟨vHdr, Fv, hmV⟩ := lkDecodeInv_exprObjDataAt (lkV2NoMdGeomInv_to_decodeInv hm).1 hd3.2
+  obtain ⟨bHdr, Fb, hmB⟩ := lkDecodeInv_exprObjDataAt (lkV2NoMdGeomInv_to_decodeInv hm).1 hd4.2
+  obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hGw, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
+  dsimp only at w hGw hrl hnd hrc hwmem hmpzW hmpzB h10
   have hnm : V2NoMdHeap H := ⟨hmpzW, hmpzB, h10⟩
   let td := tyM.data; let vd := valM.data; let bd := bdM.data
   let ndBv : BitVec 32 := if nondep != 0#32 then 1#32 else 0#32
@@ -1866,14 +1894,14 @@ theorem lk_expr_mk_let_v2NoMd_wp (Γ : Env)
                                  dsimp only [LkDecodeZoneData.mem] at hcomb; framecalc using hcomb,
                               fun p m1' hres => ?_⟩
                             rcases hres with ⟨rfl, _, hm1⟩ |
-                              ⟨regs', cap, _, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone,
+                              ⟨regs', cap, hGeom, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit,
+                                hnone,
                                 hm1⟩
                             · sym => fsteps_nogrp; ftactic =>
                                 refine lkDecObjNoMd_4_wp hDec ?_ hoom
                                 have hm1' : (w.mem ⋆ R) m1' := by
                                   dsimp only [LkDecodeZoneData.mem]; framecalc using hm1
-                                exact lkDecodeInv_with_noMd
-                                  (sep_mono (fun _ hx => ⟨w, hrl, hnd, hrc, hx⟩) hm1') hnm
+                                exact lkV2NoMdGeomInv_pack w hGw hrl hnd hrc hm1' hnm
                             · have hcap56 : 56 ≤ cap := hal_le
                               obtain ⟨wd, b8, hm2⟩ :=
                                 lkCtorRegion_split9 (p := p) (off := 40) (cap := cap)
@@ -1949,13 +1977,14 @@ theorem lk_expr_mk_let_v2NoMd_wp (Γ : Env)
                                       (nondep ≠ 0#32)).data ++ [ndByte]).length = 9 := by
                                   rw [List.length_append, hsl8]; rfl
                                 have hres :=
-                                  lkV2NoMdInv_alloc_ctor (m' := m7') (consumed := [nmP, tyP, valP,
+                                  lkV2NoMdInv_alloc_ctor hG (m' := m7') (consumed := [nmP, tyP,
+                                    valP,
                                   bdP])
                                   (objs := [nmP, tyP, valP, bdP])
                                   (sc := scalarToBytes i64 (LkExpr.letE nm tyM valM bdM
                                     (nondep ≠ 0#32)).data ++ [ndByte])
                                   (tag := 8) (cap := cap) w
-                                  hnm (by decide) (by rw [hbag]; exact hrl) hnd
+                                  (hG _ _ hGeom hGw) hnm (by decide) (by rw [hbag]; exact hrl) hnd
                                   (by rw [hbag]; exact hrc) (by decide) (by simp [lkMaxCtorNumObjs])
                                     (by rw [hscLen]; decide)
                                   hp_ne hp_ns hp_al
@@ -2053,22 +2082,23 @@ theorem lk_expr_mk_let_v2NoMd_wp (Γ : Env)
     · have hne : (nondep != 0#32) = true := bne_iff_ne.mpr hc
       sym => fsteps; tactic => exact ⟨by dsimp only [ndBv]; simp [hne], rfl⟩
 
-theorem lk_expr_mk_lit_v2NoMd_wp (Γ : Env)
+theorem lk_expr_mk_lit_v2NoMd_wp {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2) (Γ : Env)
     (hLH : Γ.Has "lk_lit_hash" lkLitHashSpec)
     (hMix : Γ.Has "lk_mix_hash" lkMixHashSpec)
     (hMkData : Γ.Has "lk_expr_mk_data" lkExprMkDataSpec)
     (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
-    (hDec : Γ.Has "lk_dec" (lkDecObjSpec lkDecodeModelV2NoMd))
+    (hDec : Γ.Has "lk_dec" (lkDecObjSpec (lkDecodeModelV2NoMdGeom G)))
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec) :
-    ∀ xs m Q X, lkCtor1ObjSpec lkDecodeModelV2NoMd (fun a b =>
+    ∀ xs m Q X, lkCtor1ObjSpec (lkDecodeModelV2NoMdGeom G) (fun a b =>
         ∃ l, a = .lit l ∧ b = .expr (.lit l)) xs m Q X →
       Func.wp Γ lk_expr_mk_lit.body xs m Q X := by
   dsimp [lk_expr_mk_lit]
   rintro ⟨rt, lP, ⟨⟩⟩ m Q X ⟨⟨H, raw⟩, rest, _, _, R, ⟨lM, rfl, rfl⟩, hd1, hm, hoom, hok⟩
-  have hLHAt := lkDecodeInv_litHashAt (lkV2NoMdInv_to_decodeInv hm).1 hd1.2
-  obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
-  dsimp only at w hrl hnd hrc hwmem hmpzW hmpzB h10
+  have hLHAt := lkDecodeInv_litHashAt (lkV2NoMdGeomInv_to_decodeInv hm).1 hd1.2
+  obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hGw, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
+  dsimp only at w hGw hrl hnd hrc hwmem hmpzW hmpzB h10
   have hnm : V2NoMdHeap H := ⟨hmpzW, hmpzB, h10⟩
   unfold Func.wp lk_expr_mk_lit_body
   apply wp_call_of_spec; apply hLH; dsimp only [vals, Arg.val, lkLitHashSpec]
@@ -2084,11 +2114,11 @@ theorem lk_expr_mk_lit_v2NoMd_wp (Γ : Env)
          dsimp only [LkDecodeZoneData.mem] at hcomb; framecalc using hcomb,
       fun p m1' hres => ?_⟩
     rcases hres with ⟨rfl, _, hm1⟩ |
-      ⟨regs', cap, _, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
+      ⟨regs', cap, hGeom, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
     · sym => fsteps_nogrp; ftactic =>
         refine lkDecObjNoMd_1_wp hDec ?_ hoom
         have hm1' : (w.mem ⋆ R) m1' := by dsimp only [LkDecodeZoneData.mem]; framecalc using hm1
-        exact lkDecodeInv_with_noMd (sep_mono (fun _ hx => ⟨w, hrl, hnd, hrc, hx⟩) hm1') hnm
+        exact lkV2NoMdGeomInv_pack w hGw hrl hnd hrc hm1' hnm
     · have hcap24 : 24 ≤ cap := hal_le
       obtain ⟨wd, hm2⟩ := lkCtorRegion_split8 (p := p) (off := 16) (cap := cap)
         (by omega) (by omega) (by framecalc using hm1 : (region (p + 16#64) (cap - 16) ⋆ _) m1')
@@ -2105,8 +2135,9 @@ theorem lk_expr_mk_lit_v2NoMd_wp (Γ : Env)
           funext q; simp only [bagOfPtrList, bagAdd, bagEmpty]; omega
         have hscLen : (scalarToBytes i64 (LkExpr.lit lM).data).length = 8 :=
           scalarToBytes_length i64 _
-        have hres := lkV2NoMdInv_alloc_ctor (m' := m3') (consumed := [lP]) (objs := [lP])
-          (sc := scalarToBytes i64 (LkExpr.lit lM).data) (tag := 9) (cap := cap) w hnm (by decide)
+        have hres := lkV2NoMdInv_alloc_ctor hG (m' := m3') (consumed := [lP]) (objs := [lP])
+          (sc := scalarToBytes i64 (LkExpr.lit lM).data) (tag := 9) (cap :=
+            cap) w (hG _ _ hGeom hGw) hnm (by decide)
           (by rw [hbag]; exact hrl) hnd (by rw [hbag]; exact hrc) (by decide)
             (by simp [lkMaxCtorNumObjs])
           (by rw [hscLen]; decide) hp_ne hp_ns hp_al
@@ -2124,8 +2155,9 @@ theorem lk_expr_mk_lit_v2NoMd_wp (Γ : Env)
             ⟨hp_ne, lP, hres.2.2.1, liveLitIn_mono hres.2.1 hd1.2⟩ hres.2.2.2
 
 
-theorem lk_expr_mk_proj_v2NoMd_wp (Γ : Env)
-    (hDec : Γ.Has "lk_dec" (lkDecObjSpec lkDecodeModelV2NoMd))
+theorem lk_expr_mk_proj_v2NoMd_wp {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2) (Γ : Env)
+    (hDec : Γ.Has "lk_dec" (lkDecObjSpec (lkDecodeModelV2NoMdGeom G)))
     (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorRegionSpec)
     (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
     (hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec)
@@ -2134,17 +2166,17 @@ theorem lk_expr_mk_proj_v2NoMd_wp (Γ : Env)
     (hMix32 : Γ.Has "lk_mix_hash32" lkMixHash32Spec)
     (hNH : Γ.Has "lk_name_hash" lkNameHashSpec)
     (hMkData : Γ.Has "lk_expr_mk_data" lkExprMkDataSpec) :
-    ∀ xs m Q X, lkCtor3ObjSpec lkDecodeModelV2NoMd (fun a b c out =>
+    ∀ xs m Q X, lkCtor3ObjSpec (lkDecodeModelV2NoMdGeom G) (fun a b c out =>
         ∃ sn idx e, a = .name sn ∧ b = .nat idx ∧ c = .expr e ∧ out = .expr (.proj sn idx e))
       xs m Q X → Func.wp Γ lk_expr_mk_proj.body xs m Q X := by
   dsimp [lk_expr_mk_proj]
   rintro ⟨rt, snP, idxP, eP, ⟨⟩⟩ m Q X
     ⟨⟨H, raw⟩, rest, _, _, _, _, R, ⟨sn, idx, eM, rfl, rfl, rfl, rfl⟩, hd1, hd2, hd3, hm, hoom, hok⟩
-  have hSnAt := lkDecodeInv_nameHashAt (lkV2NoMdInv_to_decodeInv hm).1 hd1.2
-  have hIdxAt := lkDecodeInv_natModU64At (lkV2NoMdInv_to_decodeInv hm).1 hd2.2
-  obtain ⟨eHdr, Fe, hmE⟩ := lkDecodeInv_exprObjDataAt (lkV2NoMdInv_to_decodeInv hm).1 hd3.2
-  obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
-  dsimp only at w hrl hnd hrc hwmem hmpzW hmpzB h10
+  have hSnAt := lkDecodeInv_nameHashAt (lkV2NoMdGeomInv_to_decodeInv hm).1 hd1.2
+  have hIdxAt := lkDecodeInv_natModU64At (lkV2NoMdGeomInv_to_decodeInv hm).1 hd2.2
+  obtain ⟨eHdr, Fe, hmE⟩ := lkDecodeInv_exprObjDataAt (lkV2NoMdGeomInv_to_decodeInv hm).1 hd3.2
+  obtain ⟨m1, m2, hu, hdS, ⟨⟨w, hGw, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
+  dsimp only at w hGw hrl hnd hrc hwmem hmpzW hmpzB h10
   have hnm : V2NoMdHeap H := ⟨hmpzW, hmpzB, h10⟩
   unfold Func.wp lk_expr_mk_proj_body
   apply wp_call_of_spec; apply hED; dsimp only [vals, Arg.val, lkExprDataSpec]
@@ -2182,11 +2214,11 @@ theorem lk_expr_mk_proj_v2NoMd_wp (Γ : Env)
              dsimp only [LkDecodeZoneData.mem] at hcomb; framecalc using hcomb,
           fun p m1' hres => ?_⟩
         rcases hres with ⟨rfl, _, hm1⟩ |
-          ⟨regs', cap, _, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
+          ⟨regs', cap, hGeom, hp_ne, hp_al, hp_ns, hal_le, _, _, _, hp_fit, hnone, hm1⟩
         · sym => fsteps_nogrp; ftactic =>
             refine lkDecObjNoMd_3_wp hDec ?_ hoom
             have hm1' : (w.mem ⋆ R) m1' := by dsimp only [LkDecodeZoneData.mem]; framecalc using hm1
-            exact lkDecodeInv_with_noMd (sep_mono (fun _ hx => ⟨w, hrl, hnd, hrc, hx⟩) hm1') hnm
+            exact lkV2NoMdGeomInv_pack w hGw hrl hnd hrc hm1' hnm
         · have hcap40 : 40 ≤ cap := hal_le
           obtain ⟨wd, hm2⟩ := lkCtorRegion_split8 (p := p) (off := 32) (cap := cap)
             (by omega) (by omega) (by framecalc using hm1 : (region (p + 32#64) (cap - 32) ⋆ _) m1')
@@ -2221,10 +2253,11 @@ theorem lk_expr_mk_proj_v2NoMd_wp (Γ : Env)
               funext q; simp only [bagOfPtrList, bagAdd, bagEmpty]; omega
             have hscLen : (scalarToBytes i64 (LkExpr.proj sn idx eM).data).length = 8 :=
               scalarToBytes_length i64 _
-            have hres := lkV2NoMdInv_alloc_ctor (m' := m5') (consumed := [snP, idxP, eP])
+            have hres := lkV2NoMdInv_alloc_ctor hG (m' := m5') (consumed := [snP, idxP, eP])
               (objs := [snP, idxP, eP]) (sc := scalarToBytes i64 (LkExpr.proj sn idx eM).data)
               (tag := 11) (cap := cap) w
-              hnm (by decide) (by rw [hbag]; exact hrl) hnd (by rw [hbag]; exact hrc)
+              (hG _ _ hGeom hGw) hnm (by decide) (by rw [hbag]; exact hrl) hnd
+                (by rw [hbag]; exact hrc)
               (by decide) (by simp [lkMaxCtorNumObjs]) (by rw [hscLen]; decide) hp_ne hp_ns hp_al
               (by rw [List.length_cons, List.length_cons, List.length_singleton,
                 hscLen]; exact hal_le)
