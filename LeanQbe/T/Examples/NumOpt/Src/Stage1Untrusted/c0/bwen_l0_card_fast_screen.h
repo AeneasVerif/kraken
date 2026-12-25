@@ -67,7 +67,8 @@ BWEN_FN void l0c_emit_append_scr(L0CardState *st, u64 scr_kind, f64 mu,
   if (st->emit_enabled == 0ULL || fix_len == 0u || st->emit_scr_len >= st->emit_scr_cap) {
     return;
   }
-  if (scr_kind != (u64)L0_EMIT_SCR_RESCREEN && th_slot == 0xFFFFFFFFu) { return; }
+  if (scr_kind != (u64)L0_EMIT_SCR_RESCREEN && scr_kind != (u64)L0_EMIT_SCR_PSD &&
+      th_slot == 0xFFFFFFFFu) { return; }
   u32 sid = (u32)st->emit_scr_len;
   st->emit_scr_len = st->emit_scr_len + 1ULL;
   L0CardEmitScr *sr = &st->emit_scrs[sid];
@@ -76,9 +77,15 @@ BWEN_FN void l0c_emit_append_scr(L0CardState *st, u64 scr_kind, f64 mu,
   sr->theta_slot = th_slot;
   sr->fix_off = fix_off;
   sr->fix_len = fix_len;
+  sr->psd_ctx = L0_PSD_NO_CTX;
   if (scr_kind == (u64)L0_EMIT_SCR_MULTICUT) {
     sr->mc_w_off = st->scr_mc_w_off;
     sr->mc_T = (u8)st->scr_mc_T;
+  } else if (scr_kind == (u64)L0_EMIT_SCR_PSD && st->psd != NULL) {
+    sr->mc_w_off = st->scr_mc_w_off;
+    sr->mc_T = (u8)st->scr_mc_T;
+    sr->theta_slot = st->psd->ev_eta_off;
+    sr->psd_ctx = st->psd->ev_use_ctx;
   } else {
     sr->mc_w_off = 0xFFFFFFFFu;
     sr->mc_T = 0u;

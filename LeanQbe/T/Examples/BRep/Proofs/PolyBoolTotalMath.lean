@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.BRep.Ref.PolyBoolTotal
+public import LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalNestingMath
 import LeanQbe.T.Examples.BRep.Proofs.Bsp3DMath
 import LeanQbe.T.Examples.BRep.Proofs.CRealBridge
 import LeanQbe.T.Examples.Flint.Proofs.RealAlgebra
@@ -673,7 +674,9 @@ public theorem pbtShSplitHom_neg_in_halfspace (pl : HomPlane3) (pts : List HomPt
                       (0 < evalHomPlaneInt p pl ∧ evalHomPlaneInt q pl < 0) := by
           simpa [Bool.or_eq_true, Bool.and_eq_true] using hcr
         have hI := pbt_hom_intersect_on_plane p q pl (hval p hp) (hval q hq) hcross
-        exact ⟨hI.1, by rw [hI.2.1]; exact CReal.le_refl 0⟩
+        have hR := pbt_reduce_hom_pt_val_eq _ hI.1
+        have hV : homPtToPt3 (pbtReduceHomPt _) = homPtToPt3 _ := hR.2.2.2.2.1
+        exact ⟨hR.2.2.1, by rw [hV, hI.2.1]; exact CReal.le_refl 0⟩
       · simp at hvc
 
 /-- Every vertex of the positive homogeneous SH half-polygon has `W > 0` and `0 ≤ eval`. -/
@@ -714,7 +717,9 @@ public theorem pbtShSplitHom_pos_in_halfspace (pl : HomPlane3) (pts : List HomPt
                       (0 < evalHomPlaneInt p pl ∧ evalHomPlaneInt q pl < 0) := by
           simpa [Bool.or_eq_true, Bool.and_eq_true] using hcr
         have hI := pbt_hom_intersect_on_plane p q pl (hval p hp) (hval q hq) hcross
-        exact ⟨hI.1, by rw [hI.2.1]; exact CReal.le_refl 0⟩
+        have hR := pbt_reduce_hom_pt_val_eq _ hI.1
+        have hV : homPtToPt3 (pbtReduceHomPt _) = homPtToPt3 _ := hR.2.2.2.2.1
+        exact ⟨hR.2.2.1, by rw [hV, hI.2.1]; exact CReal.le_refl 0⟩
       · simp at hvc
 
 private theorem list_sum_map_ge_three {n : Nat} {f : Nat → Nat} {i1 i2 i3 : Nat}
