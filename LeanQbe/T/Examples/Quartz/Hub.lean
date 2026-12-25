@@ -204,6 +204,8 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.ZeroGapCore
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.AuditCaveats
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Baochip1xCorrectnessSpec
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.BioCryptoMath
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.BioImageElab
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.BioImageTypes
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.CombAndScalarSMath
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Common
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core3PerCore

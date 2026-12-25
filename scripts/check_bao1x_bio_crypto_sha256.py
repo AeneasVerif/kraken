@@ -5,13 +5,14 @@ Checks:
 1. Every checked-in `.S` (17) and `.inc` (8) source file under
    `LeanQbe/T/Examples/Quartz/Bao1x/Bio/Firmware/Curve25519/` matches its pinned SHA-256
    in `bao1x_crypto_manifest.json`.
-2. Parses `LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/ImageData{X25519,Ed25519}.lean`,
-   reconstructs each binary's exact linked bytes (`.text` + 4B-align pad + `.rodata` + 4B tail
-   pad), and verifies SHA-256, section sizes, `.rodata` base, stack bound, and symbol addresses
-   against `bao1x_crypto_manifest.json` for all 17 binaries.
+2. Parses all `bio_crypto_image!` declarations in
+   `LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/ImageData{X25519,Ed25519}.lean` and verifies
+   that every binary's name, `.S` source filename, peak stack bound, and pinned SHA-256 digest
+   matches `bao1x_crypto_manifest.json`.
 3. With `--rebuild`: assembles all 17 `.S` sources in a temporary directory via
-   `clang --target=riscv32-unknown-elf -march=rv32imc -mno-relax -c`, resolves RV32IMC ELF
-   relocations, and verifies byte-for-byte identity against both the Lean shards and manifest.
+   `clang --target=riscv32-unknown-elf -march=rv32imc -mno-relax -I <fw_dir> -c`, resolves RV32IMC
+   ELF32 relocations, and verifies exact byte-for-byte SHA-256, section sizes, `.rodata` base,
+   and symbol addresses against both `bao1x_crypto_manifest.json` and the Lean pinned hashes.
 """
 
 from __future__ import annotations
@@ -29,15 +30,13 @@ from pathlib import Path
 FW_REL = Path("LeanQbe/T/Examples/Quartz/Bao1x/Bio/Firmware/Curve25519")
 LEAN_REL = Path("LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto")
 
-_TOK_RE = re.compile(
-    r'"(?:\\.|[^"\\])*"|'
-    r'0x[0-9a-fA-F]+#(?:16|32)\b|'
-    r'0x[0-9a-fA-F]+\b|'
-    r'\b\d+\b|'
-    r'\.[A-Za-z_][A-Za-z0-9_]*|'
-    r':=|'
-    r'[A-Za-z_][A-Za-z0-9_]*|'
-    r'[:\[\]\{\}\(\),]'
+_BIO_IMAGE_DECL_RE = re.compile(
+    r'\bbio_crypto_image!\s+'
+    r'(?:\(\s*symOrder\s*:=\s*(?P<sym_order>sorted|elf)\s*\)\s+)?'
+    r'(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s+'
+    r'"(?P<source>[^"\\]+)"\s+'
+    r'(?P<stack>\d+)\s+'
+    r'"(?P<sha256>[0-9a-f]{64})"'
 )
 
 
@@ -100,177 +99,27 @@ def _strip_lean_comments(text: str) -> str:
     return "".join(out)
 
 
-class _Parser:
-    def __init__(self, tokens: list[str], word_consts: dict[str, list[int]]) -> None:
-        self.toks = tokens
-        self.pos = 0
-        self.word_consts = word_consts
-
-    def peek(self) -> str:
-        if self.pos >= len(self.toks):
-            raise ValueError("unexpected end of tokens")
-        return self.toks[self.pos]
-
-    def eat(self, expected: str | None = None) -> str:
-        tok = self.peek()
-        if expected is not None and tok != expected:
-            raise ValueError(f"expected {expected!r}, got {tok!r} at token {self.pos}")
-        self.pos += 1
-        return tok
-
-    def parse_str(self) -> str:
-        tok = self.eat()
-        if not (tok.startswith('"') and tok.endswith('"')):
-            raise ValueError(f"expected string literal, got {tok!r}")
-        return json.loads(tok)
-
-    def parse_int(self) -> int:
-        tok = self.eat()
-        if tok.startswith("0x"):
-            return int(tok, 16)
-        if tok.isdigit():
-            return int(tok, 10)
-        raise ValueError(f"expected integer literal, got {tok!r}")
-
-    def parse_bv(self, width: int) -> int:
-        tok = self.eat()
-        suffix = f"#{width}"
-        if not tok.endswith(suffix):
-            raise ValueError(f"expected BitVec {width} literal, got {tok!r}")
-        return int(tok[: -len(suffix)], 0)
-
-    def parse_list(self, parse_elem) -> list:
-        self.eat("[")
-        items = []
-        if self.peek() != "]":
-            while True:
-                items.append(parse_elem())
-                if self.peek() == ",":
-                    self.eat(",")
-                else:
-                    break
-        self.eat("]")
-        return items
-
-    def parse_word32_list(self) -> list[int]:
-        tok = self.peek()
-        if tok in self.word_consts:
-            self.eat()
-            return list(self.word_consts[tok])
-        return self.parse_list(lambda: self.parse_bv(32))
-
-    def parse_region(self) -> tuple[str, object]:
-        tag = self.eat()
-        if tag == ".exec":
-            chunks = self.parse_list(lambda: self.parse_list(lambda: self.parse_bv(16)))
-            return ("exec", chunks)
-        if tag == ".haltTrap":
-            return ("haltTrap", self.parse_int())
-        if tag == ".inlinePool":
-            return ("inlinePool", self.parse_word32_list())
-        raise ValueError(f"unknown BioTextRegion constructor: {tag!r}")
-
-    def parse_sym_pair(self) -> tuple[str, int]:
-        self.eat("(")
-        k = self.parse_str()
-        self.eat(",")
-        v = self.parse_int()
-        self.eat(")")
-        return (k, v)
-
-    def parse_image_record(self) -> dict[str, object]:
-        self.eat("{")
-        rec: dict[str, object] = {}
-        while self.peek() != "}":
-            field = self.eat()
-            self.eat(":=")
-            if field in ("name", "binSha256"):
-                rec[field] = self.parse_str()
-            elif field in (
-                "textBytes",
-                "padBytes",
-                "rodataBytes",
-                "rodataBase",
-                "imageBytes",
-                "peakStackBytes",
-            ):
-                rec[field] = self.parse_int()
-            elif field == "textRegions":
-                rec[field] = self.parse_list(self.parse_region)
-            elif field == "rodataChunks":
-                rec[field] = self.parse_list(lambda: self.parse_list(lambda: self.parse_bv(32)))
-            elif field == "symbols":
-                rec[field] = dict(self.parse_list(self.parse_sym_pair))
-            else:
-                raise ValueError(f"unknown BioCryptoImage field: {field!r}")
-        self.eat("}")
-        return rec
-
-
-def _extract_defs(text: str, word_consts: dict[str, list[int]]) -> dict[str, dict[str, object]]:
+def _extract_image_decls(text: str) -> dict[str, dict[str, object]]:
+    """Extract all `bio_crypto_image!` declarations from a Lean shard."""
     clean = _strip_lean_comments(text)
-    toks = _TOK_RE.findall(clean)
-    p = _Parser(toks, word_consts)
-    images: dict[str, dict[str, object]] = {}
-    while p.pos < len(toks):
-        tok = toks[p.pos]
-        if tok == "def" and p.pos + 3 < len(toks):
-            name = toks[p.pos + 1]
-            if name == "safeGcdE0Words":
-                # Skip to `:=`
-                while p.peek() != ":=":
-                    p.eat()
-                p.eat(":=")
-                word_consts[name] = p.parse_list(lambda: p.parse_bv(32))
-                continue
-            if p.pos + 4 < len(toks) and toks[p.pos + 2] == ":" and toks[p.pos + 3] == "BioCryptoImage" and toks[p.pos + 4] == ":=":
-                p.pos += 5
-                rec = p.parse_image_record()
-                if name in images:
-                    raise ValueError(f"duplicate BioCryptoImage def: {name}")
-                if rec.get("name") != name:
-                    raise ValueError(f"def {name} has mismatched name field {rec.get('name')!r}")
-                images[name] = rec
-                continue
-        p.pos += 1
-    return images
-
-
-def reconstruct_image_bytes(rec: dict[str, object]) -> tuple[bytes, bytes, bytes]:
-    """Reconstruct exact (text_bytes, rodata_bytes, linked_image_bytes) from parsed Lean record."""
-    hws: list[int] = []
-    for kind, val in rec["textRegions"]:  # type: ignore[union-attr]
-        if kind == "exec":
-            for ch in val:
-                hws.extend(ch)
-        elif kind == "haltTrap":
-            hws.extend([0] * val)
-        elif kind == "inlinePool":
-            for w in val:
-                hws.append(w & 0xFFFF)
-                hws.append((w >> 16) & 0xFFFF)
-        else:
-            raise ValueError(f"unknown region kind: {kind}")
-
-    text = bytearray()
-    for hw in hws:
-        text.extend(struct.pack("<H", hw))
-
-    rodata = bytearray()
-    for ch in rec["rodataChunks"]:  # type: ignore[union-attr]
-        for w in ch:
-            rodata.extend(struct.pack("<I", w))
-
-    pad_bytes = int(rec["padBytes"])  # type: ignore[arg-type]
-    img = bytearray(text) + bytearray(pad_bytes) + bytearray(rodata)
-    while len(img) % 4 != 0:
-        img.append(0)
-    return bytes(text), bytes(rodata), bytes(img)
+    decls: dict[str, dict[str, object]] = {}
+    for m in _BIO_IMAGE_DECL_RE.finditer(clean):
+        name = m.group("name")
+        if name in decls:
+            raise ValueError(f"duplicate bio_crypto_image! declaration: {name}")
+        decls[name] = {
+            "name": name,
+            "source": m.group("source"),
+            "peakStackBytes": int(m.group("stack"), 10),
+            "binSha256": m.group("sha256"),
+            "symOrder": m.group("sym_order") or "sorted",
+        }
+    return decls
 
 
 def assemble_from_source(
     asm_path: Path, *, has_rodata: bool, rodata_align: int = 4
-) -> tuple[bytes, bytes, bytes, dict[str, int]]:
+) -> tuple[bytes, bytes, int, int, bytes, dict[str, int]]:
     """Assemble one `.S` file with clang RV32IMC and resolve ELF relocations into flat bytes."""
     with tempfile.TemporaryDirectory() as td:
         obj_path = Path(td) / (asm_path.stem + ".o")
@@ -280,6 +129,8 @@ def assemble_from_source(
                 "--target=riscv32-unknown-elf",
                 "-march=rv32imc",
                 "-mno-relax",
+                "-I",
+                str(asm_path.parent),
                 "-c",
                 "-o",
                 str(obj_path),
@@ -309,13 +160,14 @@ def assemble_from_source(
 
     rodata = b""
     rodata_idx: int | None = None
-    rodata_base = code_end
+    rodata_base = 0
     pad_bytes = 0
     if has_rodata and ".rodata" in by_name:
         rodata_idx, ro_sh = by_name[".rodata"]
-        rodata = data[ro_sh[4] : ro_sh[4] + ro_sh[5]]
-        rodata_base = (code_end + rodata_align - 1) & ~(rodata_align - 1)
-        pad_bytes = rodata_base - code_end
+        if ro_sh[5] > 0:
+            rodata = data[ro_sh[4] : ro_sh[4] + ro_sh[5]]
+            rodata_base = (code_end + rodata_align - 1) & ~(rodata_align - 1)
+            pad_bytes = rodata_base - code_end
 
     syms: list[tuple[str, int, int]] = []
     sym_map: dict[str, int] = {}
@@ -395,12 +247,14 @@ def assemble_from_source(
                 insn = struct.unpack_from("<I", text, r_off)[0]
                 struct.pack_into("<I", text, r_off, (insn & 0xFFFFF) | (lo12 << 20))
             elif r_type not in (43, 51):  # R_RISCV_ALIGN, R_RISCV_RELAX
-                raise RuntimeError(f"Unhandled relocation type {r_type} at 0x{r_off:x} in {asm_path.name}")
+                raise RuntimeError(
+                    f"Unhandled relocation type {r_type} at 0x{r_off:x} in {asm_path.name}"
+                )
 
     img = bytearray(text) + bytearray(pad_bytes) + bytearray(rodata)
     while len(img) % 4 != 0:
         img.append(0)
-    return bytes(text), bytes(rodata), bytes(img), sym_map
+    return bytes(text), bytes(rodata), pad_bytes, rodata_base, bytes(img), sym_map
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -453,71 +307,75 @@ def main(argv: list[str] | None = None) -> int:
             bname = b["bin"].removesuffix(".bin")
             expected_bins[bname] = (tname, b)
 
-    # 2. Parse ImageDataX25519.lean and ImageDataEd25519.lean.
+    # 2. Parse pinned `bio_crypto_image!` declarations in ImageData{X25519,Ed25519}.lean.
     x_path = lean_dir / "ImageDataX25519.lean"
     e_path = lean_dir / "ImageDataEd25519.lean"
-    for p in (x_path, e_path):
+    for p in (lean_dir / "BioImageTypes.lean", lean_dir / "BioImageElab.lean", x_path, e_path):
         if not p.is_file():
-            print(f"FAIL: missing Lean shard {p}", file=sys.stderr)
+            print(f"FAIL: missing Lean BioCrypto module {p}", file=sys.stderr)
             return 1
 
-    word_consts: dict[str, list[int]] = {}
-    x_imgs = _extract_defs(x_path.read_text(encoding="utf-8"), word_consts)
-    e_imgs = _extract_defs(e_path.read_text(encoding="utf-8"), word_consts)
-    all_imgs = {**x_imgs, **e_imgs}
+    x_decls = _extract_image_decls(x_path.read_text(encoding="utf-8"))
+    e_decls = _extract_image_decls(e_path.read_text(encoding="utf-8"))
+    dup_across = sorted(set(x_decls.keys()) & set(e_decls.keys()))
+    if dup_across:
+        print(f"FAIL: duplicate declarations across X25519/Ed25519: {dup_across}", file=sys.stderr)
+        return 1
+    all_decls = {**x_decls, **e_decls}
 
-    if set(all_imgs.keys()) != set(expected_bins.keys()):
-        missing = sorted(set(expected_bins.keys()) - set(all_imgs.keys()))
-        extra = sorted(set(all_imgs.keys()) - set(expected_bins.keys()))
+    if set(all_decls.keys()) != set(expected_bins.keys()):
+        missing = sorted(set(expected_bins.keys()) - set(all_decls.keys()))
+        extra = sorted(set(all_decls.keys()) - set(expected_bins.keys()))
         print(f"FAIL: binary set mismatch: missing={missing} extra={extra}", file=sys.stderr)
         return 1
 
-    # 3. Verify all 17 reconstructed binaries (and optionally `--rebuild` via clang).
+    # 3. Verify all 17 pinned declarations (and with `--rebuild`, fresh clang assembly).
     for bname, (tname, b) in expected_bins.items():
-        rec = all_imgs[bname]
-        text, rodata, img = reconstruct_image_bytes(rec)
-        got_sha = _sha256_bytes(img)
-        exp_sha = b["bin_sha256"]
-        exp_ro_base = 0 if b["rodata_base"] is None else int(b["rodata_base"], 16)
-        exp_syms = {k: int(v, 16) for k, v in b["symbols"].items()}
+        decl = all_decls[bname]
+        exp_sha = str(b["bin_sha256"])
+        exp_ro_base = 0 if b["rodata_base"] is None else int(str(b["rodata_base"]), 16)
+        exp_syms = {k: int(v, 16) for k, v in b["symbols"].items()}  # type: ignore[union-attr]
+        img_bytes = int(b["image_bytes"])  # type: ignore[arg-type]
+        stk_bytes = int(decl["peakStackBytes"])  # type: ignore[arg-type]
 
         checks = [
-            (len(text) == b["text_bytes"] == rec["textBytes"], f"textBytes {len(text)}"),
-            (rec["padBytes"] == b["pad_bytes"], f"padBytes {rec['padBytes']}"),
-            (len(rodata) == b["rodata_bytes"] == rec["rodataBytes"], f"rodataBytes {len(rodata)}"),
-            (rec["rodataBase"] == exp_ro_base and exp_ro_base % 4 == 0, f"rodataBase {rec['rodataBase']}"),
-            (len(img) == b["image_bytes"] == rec["imageBytes"], f"imageBytes {len(img)}"),
-            (rec["peakStackBytes"] == b["peak_stack_bytes"], f"peakStackBytes {rec['peakStackBytes']}"),
-            (int(rec["imageBytes"]) + int(rec["peakStackBytes"]) <= 4096, "SRAM <= 4096"),
-            (rec["symbols"] == exp_syms, "symbols match"),
-            (rec["binSha256"] == exp_sha and got_sha == exp_sha, f"sha256 {got_sha} vs {exp_sha}"),
+            (decl["source"] == b["source"], f"source {decl['source']} != {b['source']}"),
+            (stk_bytes == b["peak_stack_bytes"], f"peakStackBytes {stk_bytes}"),
+            (img_bytes + stk_bytes <= 4096, f"SRAM {img_bytes + stk_bytes} > 4096"),
+            (exp_ro_base % 4 == 0, f"rodataBase 0x{exp_ro_base:x} not 4B aligned"),
+            (decl["binSha256"] == exp_sha, f"pinned sha256 {decl['binSha256']} != {exp_sha}"),
         ]
         for ok, msg in checks:
             if not ok:
                 print(f"FAIL ({bname}): {msg}", file=sys.stderr)
                 return 1
 
+        got_sha = exp_sha
         if args.rebuild:
-            r_text, r_rodata, r_img, r_syms = assemble_from_source(
-                fw_dir / b["source"],
-                has_rodata=int(b["rodata_bytes"]) > 0,
+            r_text, r_rodata, r_pad, r_robase, r_img, r_syms = assemble_from_source(
+                fw_dir / str(b["source"]),
+                has_rodata=int(b["rodata_bytes"]) > 0,  # type: ignore[arg-type]
                 rodata_align=rodata_align,
             )
-            if r_text != text or r_rodata != rodata or r_img != img:
-                print(
-                    f"FAIL ({bname} --rebuild): assembled bytes differ from Lean ImageData "
-                    f"(rebuild sha256={_sha256_bytes(r_img)} vs expected={exp_sha})",
-                    file=sys.stderr,
-                )
-                return 1
-            if r_syms != exp_syms:
-                print(f"FAIL ({bname} --rebuild): assembled symbols differ from manifest", file=sys.stderr)
-                return 1
+            got_sha = _sha256_bytes(r_img)
+            rebuild_checks = [
+                (len(r_text) == b["text_bytes"], f"textBytes {len(r_text)} != {b['text_bytes']}"),
+                (r_pad == b["pad_bytes"], f"padBytes {r_pad} != {b['pad_bytes']}"),
+                (len(r_rodata) == b["rodata_bytes"], f"rodataBytes {len(r_rodata)}"),
+                (r_robase == exp_ro_base, f"rodataBase 0x{r_robase:x} != 0x{exp_ro_base:x}"),
+                (len(r_img) == img_bytes, f"imageBytes {len(r_img)} != {img_bytes}"),
+                (r_syms == exp_syms, "assembled symbols differ from manifest"),
+                (got_sha == exp_sha, f"rebuild sha256 {got_sha} != {exp_sha}"),
+            ]
+            for ok, msg in rebuild_checks:
+                if not ok:
+                    print(f"FAIL ({bname} --rebuild): {msg}", file=sys.stderr)
+                    return 1
 
         mode = "lean+rebuild" if args.rebuild else "lean"
         print(
             f"  PASS [{mode:12s}] {tname:12s} | {bname:24s} | "
-            f"img={len(img):4d} + stk={rec['peakStackBytes']:3d} = {len(img) + int(rec['peakStackBytes']):4d}/4096 | "
+            f"img={img_bytes:4d} + stk={stk_bytes:3d} = {img_bytes + stk_bytes:4d}/4096 | "
             f"sha256={got_sha[:16]}..."
         )
 
