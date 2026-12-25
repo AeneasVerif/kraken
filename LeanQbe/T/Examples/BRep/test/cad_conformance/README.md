@@ -2,7 +2,7 @@
 
 Clean-room, reproducible 3D B-Rep conformance benchmark exercising LeanQbe's unified
 strict verified-only B-Rep kernel (`libvbrep.a`: **20** kernel-verified SysV x86-64
-`.o` objects, **275** exported `leanqbe_brep_*` symbols, **0** relocations, **0**
+`.o` objects, **281** exported `leanqbe_brep_*` symbols, **0** relocations, **0**
 OpenCASCADE libraries, **0** unverified C11 B-Rep symbols) against **2,178** genuine
 upstream 3D B-Rep tests harvested from **8** open-source CAD test suites and verified
 against independent OpenCASCADE / FreeCAD 1.1.3 (`freecadcmd`) exact ground truth.
@@ -29,20 +29,19 @@ Mirroring `test/oss_corpus/`:
 | **FreeCAD** | `FreeCAD/FreeCAD` (`/usr/lib/freecad/Mod/{Part,PartDesign}`) | `FreeCAD 1.1.3 (Rev 20260725)` | 7 |
 | **Total** | | | **2,178** |
 
-## Verified Results (Stage P5 Cutover)
+## Verified Results (Stage P4 / P5 / Wave G6 Cutover)
 
 - **Conformance:** **`2,178 / 2,178 PASS (100.00%)`**, **`0 MISMATCH`**, **`0 FAIL-CLOSED`**
   - Polyhedral: **`1,098 / 1,098 (100.00%)`**
-  - Curved Analytic: **`1,080 / 1,080 (100.00%)`** (`Plane`, `Cylinder`, `Cone`, `Sphere`, `Torus`, rigid/mirror transforms, polyhedral-to-analytic promotion, arbitrary chained CSG incl. 26-sphere `bug24359`, 22-cylinder `bug25968`, 3-torus `ZP6`)
+  - Curved Analytic: **`1,080 / 1,080 (100.00%)`** (`Plane`, `Cylinder`, `Cone`, `Sphere`, `Torus`, rigid/mirror transforms, polyhedral-to-analytic promotion, live fail-closed `leanqbe_brep_vkcb_{classify_csg_q,lift_uv_and_classify_cells}` witness cross-verification, arbitrary chained CSG incl. 26-sphere `bug24359`, 22-cylinder `bug25968`, 3-torus `ZP6`)
 - **Strict Binary Audit (`scripts/check_strict_verified_only.sh --expect-v5d --allow-no-slvs2`):**
-  `OCCT_LIBS=0`, `UNVERIFIED_BREP_SYMS=0`, `VERIFIED_LEANQBE_BREP_SYMS=275`, `STRICT_VERIFIED_ONLY_AUDIT: PASS`
+  `OCCT_LIBS=0`, `UNVERIFIED_BREP_SYMS=0`, `VERIFIED_LEANQBE_BREP_SYMS=281`, `STRICT_VERIFIED_ONLY_AUDIT: PASS`
 - **Performance (no-STEP evaluation of all 2,178 tests):**
-  `3.08s` total (`p50 = 0.349 ms`, `p95 = 4.268 ms`, `p99 = 9.090 ms`, `max = 624.9 ms`, `675,155` live verified x86-64 calls)
-- **STEP Export + `StepVerify --strict`:** **`2,070 / 2,070 (100.00%)`** non-empty solids (`108` exact empty solids)
-- **FreeCAD 1.1.3 (`freecadcmd`) STEP Round-Trip Validity:**
+  `3.06s` total (`680,208` live verified x86-64 calls; `~717K` with `--export-steps`; `0` ASan/UBSan/LSan findings across all `2,178` tests)
+- **STEP Export + `StepVerify --strict`:** **`2,070 / 2,070 (100.00%)`** non-empty solids (`108` exact empty solids; polyhedral cavity/nested-island solids export via Stage P1b `leanqbe_brep_pbt_build_nesting_tree` + `NativeBRepStepExportV3` `BREP_WITH_VOIDS` + AIC 514 `WR5` `ORIENTED_CLOSED_SHELL`)
+- **FreeCAD 1.1.3 (`freecadcmd`) STEP Round-Trip Validity (`verify_step_roundtrip_freecad.py --workers 8 --require-full`):**
   - **`2,070 / 2,070 (100.00%)`** `Part.Shape.isValid() == True` (`1,040 / 1,040` polyhedral + `1,030 / 1,030` curved analytic)
-  - **`1,030 / 1,030 (100.00%)`** curved analytic exact `optimalBoundingBox()` + volume + surface area round-trip agreement
-  - **`1,036 / 1,040`** polyhedral full `isValid()` + volume + area + bbox agreement (the 4 remaining cases are hollow-cavity solids whose legacy `StepExport` v2 format emits separate positive `MANIFOLD_SOLID_BREP` shells rather than `BREP_WITH_VOIDS`; all 4 have `isValid() == True`, exact surface area, and `bb_err = 0.0`)
+  - **`2,070 / 2,070 (100.00%)`** full `isValid()` + exact `optimalBoundingBox()` + volume + surface area round-trip agreement (`1,040 / 1,040` polyhedral + `1,030 / 1,030` curved analytic!)
 
 ## Reproducing Locally
 
@@ -50,7 +49,7 @@ Mirroring `test/oss_corpus/`:
 export CAD_CONFORMANCE_DIR=/tmp/leanqbe_cad_conformance
 mkdir -p "$CAD_CONFORMANCE_DIR/repos" "$CAD_CONFORMANCE_DIR/bin"
 
-# 1. Build unified libvbrep.a (20 verified .o objects, 275 symbols)
+# 1. Build unified libvbrep.a (20 verified .o objects, 281 symbols)
 make -C LeanQbe/T/Examples/BRep/runtime BUILD_DIR="$CAD_CONFORMANCE_DIR/objs" libvbrep.a
 
 # 2. Build and ELF-audit strict_brep_suite_runner (-DBREP_STRICT_VERIFIED_ONLY)
@@ -72,5 +71,5 @@ freecadcmd LeanQbe/T/Examples/BRep/test/cad_conformance/run_occt_oracle.py
 
 # 4. Run verified conformance suite + 8-way FreeCAD 1.1.3 STEP round-trip audit:
 python3 LeanQbe/T/Examples/BRep/test/cad_conformance/run_verified_suite.py --export-steps
-python3 LeanQbe/T/Examples/BRep/test/cad_conformance/verify_step_roundtrip_freecad.py --workers 8
+python3 LeanQbe/T/Examples/BRep/test/cad_conformance/verify_step_roundtrip_freecad.py --workers 8 --require-full
 ```

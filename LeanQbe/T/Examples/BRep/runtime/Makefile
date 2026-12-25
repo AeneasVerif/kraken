@@ -18,9 +18,9 @@ endif
 FREEFORM_CERT_CFLAGS := -std=c11 -O3 -Wall -Wextra -Werror -I. \
   -DBREP_LINK_VERIFIED_X64 -DBREP_LINK_VERIFIED_X64_CERTS -DBREP_LINK_VERIFIED_X64_STEP_V2
 
-# Stage V5d / Wave G5 / Stage P5 Unified Verified-Only Static Library (`libvbrep.a`):
-# Bundles ALL 20 kernel-verified pure-GPR SysV x86-64 B-Rep `.o` images (`275`
-# exported `leanqbe_brep_*` symbols; `281` with `NativeSlvs2Krawczyk`). Strictly
+# Stage V5d / Wave G5 / Stage P4-P5 Unified Verified-Only Static Library (`libvbrep.a`):
+# Bundles ALL 20 kernel-verified pure-GPR SysV x86-64 B-Rep `.o` images (`281`
+# exported `leanqbe_brep_*` symbols; `287` with `NativeSlvs2Krawczyk`). Strictly
 # EXCLUDES all unverified C11 producers (`brep_exact_core.o`, `brep_profiles.o`,
 # `brep_minkowski.o`, `brep_hlr.o`, `brep_freeform.o`) and optional
 # `verified_brep_bezier_cert_x64.o`.
@@ -118,7 +118,7 @@ $(BUILD_DIR)/libbrep_freeform_certified.a: $(BUILD_DIR)/freeform_certified/brep_
 	rm -f $@
 	$(AR) rcs $@ $^
 
-# Stage V5d / Wave G5 / Stage P5 Unified Verified-Only Static Library (`libvbrep.a`, 20 `.o` images, 275 syms)
+# Stage V5d / Wave G5 / Stage P4-P5 Unified Verified-Only Static Library (`libvbrep.a`, 20 `.o` images, 281 syms)
 # Uses pre-emitted `.o` objects from `VERIFIED_X64_OBJ_DIR` (or `X64_OBJ_DIR`) if present;
 # emits any missing verified `.o` cleanly on demand via `scripts/Emit*.lean`.
 define VBREP_EMIT_RULE

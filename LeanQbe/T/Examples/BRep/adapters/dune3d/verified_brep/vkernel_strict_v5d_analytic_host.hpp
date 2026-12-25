@@ -959,7 +959,7 @@ inline bool produce_analytic_extrude(const std::vector<AnalyticLoop2D> &in_loops
         vb.sol.csg_surfs = {{0u, BREP_VKAB_SURF_CYLINDER, fr.s, cg[0], cg[1], cg[2],
                              fr.u[0], fr.u[1], fr.u[2], fr.v[0], fr.v[1], fr.v[2],
                              fr.w[0], fr.w[1], fr.w[2], rg, 0}};
-        vb.sol.csg_nodes = {{BREP_VKAB_CSG_LEAF, 0ULL, 0ULL, 1ULL, 0LL, snap_g(h), 0ULL, 0ULL}};
+        vb.sol.csg_nodes = {{BREP_VKAB_CSG_LEAF, 0ULL, 0ULL, 1ULL, 0LL, snap_g(h) * (int64_t)fr.s, 0ULL, 0ULL}};
     } else if (loops.size() == 2 && loops[0].is_circle && loops[1].is_circle
                && !loops[0].is_hole && loops[1].is_hole
                && std::hypot(loops[0].cx - loops[1].cx, loops[0].cy - loops[1].cy) < 1e-6) {
@@ -978,8 +978,8 @@ inline bool produce_analytic_extrude(const std::vector<AnalyticLoop2D> &in_loops
              fr.v[0], fr.v[1], fr.v[2], fr.w[0], fr.w[1], fr.w[2], r_in, 0},
         };
         vb.sol.csg_nodes = {
-            {BREP_VKAB_CSG_LEAF, 0ULL, 0ULL, 1ULL, 0LL, snap_g(h), 0ULL, 0ULL},
-            {BREP_VKAB_CSG_LEAF, 1ULL, 0ULL, 1ULL, 0LL, snap_g(h), 0ULL, 0ULL},
+            {BREP_VKAB_CSG_LEAF, 0ULL, 0ULL, 1ULL, 0LL, snap_g(h) * (int64_t)fr.s, 0ULL, 0ULL},
+            {BREP_VKAB_CSG_LEAF, 1ULL, 0ULL, 1ULL, 0LL, snap_g(h) * (int64_t)fr.s, 0ULL, 0ULL},
             {BREP_VKAB_CSG_DIFF, 0ULL, 1ULL, 0ULL, 0LL, 0LL,       0ULL, 0ULL},
         };
     } else {
@@ -1535,7 +1535,7 @@ inline bool produce_analytic_revolve(const AnalyticLoop2D &in_loop,
                 for (int k = 0; k < 3; k++) vb.sol.orig[k] = ax_o[k] + (double)zmn * inv_g * ad[k];
                 vb.sol.csg_coord_scale = cs;
                 vb.sol.csg_surfs = {su};
-                vb.sol.csg_nodes = {{BREP_VKAB_CSG_LEAF, 0ULL, 0ULL, 1ULL, 0LL, zmx - zmn, 0ULL, 0ULL}};
+                vb.sol.csg_nodes = {{BREP_VKAB_CSG_LEAF, 0ULL, 0ULL, 1ULL, 0LL, (zmx - zmn) * (int64_t)su.frame_scale, 0ULL, 0ULL}};
                 break;
             }
         } else if (n_axis == 1 && n_cone == 1 && n_pl == 2) {

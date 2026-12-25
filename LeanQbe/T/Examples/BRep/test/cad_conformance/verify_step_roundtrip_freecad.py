@@ -5,7 +5,7 @@
 multi-CAD conformance suite.
 
 Usage (driver mode via python3):
-  CAD_CONFORMANCE_DIR=/path/to/work_dir python3 verify_step_roundtrip_freecad.py [--workers 8]
+  CAD_CONFORMANCE_DIR=/path/to/work_dir python3 verify_step_roundtrip_freecad.py [--workers 8] [--require-full]
 
 Worker mode (invoked automatically under `freecadcmd` with FC_SHARD & FC_OUT env vars):
   FC_SHARD=shard.json FC_OUT=out.json freecadcmd verify_step_roundtrip_freecad.py
@@ -72,9 +72,12 @@ def run_worker() -> None:
 def run_driver() -> None:
     scr = os.environ.get("CAD_CONFORMANCE_DIR", "/tmp/leanqbe_cad_conformance")
     n_workers = 8
+    require_full = False
     for i, a in enumerate(sys.argv[1:]):
         if a == "--workers" and i + 2 < len(sys.argv):
             n_workers = max(1, int(sys.argv[i + 2]))
+        elif a == "--require-full":
+            require_full = True
 
     oracle = {r["id"]: r for r in (json.loads(l) for l in open(os.path.join(scr, "oracle_all.jsonl")))}
     eval_rows = [json.loads(l) for l in open(os.path.join(scr, "verified_eval_results.jsonl"))]
@@ -130,6 +133,8 @@ def run_driver() -> None:
         ka = sum(1 for r in kr if r.get("valid") and r.get("v_ok") and r.get("a_ok") and r.get("b_ok"))
         print(f"  {kind:16s}: isValid={kv}/{len(kr)} | full={ka}/{len(kr)}")
     if n_val != tot:
+        sys.exit(1)
+    if require_full and n_full != tot:
         sys.exit(1)
 
 

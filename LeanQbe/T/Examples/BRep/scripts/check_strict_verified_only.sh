@@ -25,7 +25,7 @@
 #        - `--v1b-only`: 9 B-Rep families (+ SLVS2: 122 syms, without: 116)
 #        - `--expect-v5c` (default): 12 B-Rep families (+ SLVS2: 175 syms, without: 169)
 #        - `--expect-v5d`: all 20 B-Rep families incl. `vkssi`, `qcsg`, `atotal`,
-#          `vkab`, `vkax`, `vkcb`, `vkcad3d`, `stepv3` (+ SLVS2: 281 syms, without: 275).
+#          `vkab`, `vkax`, `vkcb`, `vkcad3d` (22 exports), `stepv3` (+ SLVS2: 287 syms, without: 281).
 set -euo pipefail
 
 usage() {
@@ -118,9 +118,9 @@ fi
 if [ -z "$MIN_VERIFIED" ]; then
   if [ "$REQUIRE_V5D" -eq 1 ]; then
     if [ "$REQUIRE_SLVS2" -eq 1 ]; then
-      MIN_VERIFIED=281
+      MIN_VERIFIED=287
     else
-      MIN_VERIFIED=275
+      MIN_VERIFIED=281
     fi
   elif [ "$REQUIRE_V5C" -eq 1 ]; then
     if [ "$REQUIRE_SLVS2" -eq 1 ]; then

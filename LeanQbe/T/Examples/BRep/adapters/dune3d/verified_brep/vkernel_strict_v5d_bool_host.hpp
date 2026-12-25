@@ -310,19 +310,21 @@ inline bool build_nested_cavity_diff(const StrictAnalyticSolid &a, const StrictA
     int64_t mb = (int64_t)(gd / (1000000ULL / b.csg_coord_scale));
     auto scale_csg = [&](std::vector<BrepVkabSurf> &ss, std::vector<BrepVkabCsgNode> &nn, int64_t m) -> bool {
         if (m == 1LL) return true;
+        if (m < 1LL) return fail(err, "invalid cavity CSG scale factor");
+        const uint64_t um = (uint64_t)m;
         for (auto &s : ss) {
-            if (uabs_i64(s.cx*m) > BREP_VKAB_COORD_BOUND || uabs_i64(s.cy*m) > BREP_VKAB_COORD_BOUND
-                || uabs_i64(s.cz*m) > BREP_VKAB_COORD_BOUND) return fail(err, "cavity CSG origin overflow");
+            if (uabs_i64(s.cx) > BREP_VKAB_COORD_BOUND / um || uabs_i64(s.cy) > BREP_VKAB_COORD_BOUND / um
+                || uabs_i64(s.cz) > BREP_VKAB_COORD_BOUND / um) return fail(err, "cavity CSG origin overflow");
             s.cx *= m; s.cy *= m; s.cz *= m;
             if (s.kind != BREP_VKAB_SURF_CONE) {
-                if (uabs_i64(s.r1*m) > BREP_VKAB_COORD_BOUND || uabs_i64(s.r2*m) > BREP_VKAB_COORD_BOUND)
+                if (uabs_i64(s.r1) > BREP_VKAB_COORD_BOUND / um || uabs_i64(s.r2) > BREP_VKAB_COORD_BOUND / um)
                     return fail(err, "cavity CSG radius overflow");
                 s.r1 *= m; s.r2 *= m;
             }
         }
         for (auto &nd : nn) {
             if (nd.has_slab != 0ULL) {
-                if (uabs_i64(nd.z_lo*m) > BREP_VKAB_COORD_BOUND || uabs_i64(nd.z_hi*m) > BREP_VKAB_COORD_BOUND)
+                if (uabs_i64(nd.z_lo) > BREP_VKCB_SLAB_BOUND / um || uabs_i64(nd.z_hi) > BREP_VKCB_SLAB_BOUND / um)
                     return fail(err, "cavity CSG slab z_lo/z_hi overflow");
                 nd.z_lo *= m; nd.z_hi *= m;
             }

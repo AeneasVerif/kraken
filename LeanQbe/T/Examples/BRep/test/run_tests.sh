@@ -281,7 +281,7 @@ gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -DBREP_EXPECT_WE
   -o "$BUILD_DIR/verified_vkernel_analytic_bool_weaklink_test"
 "$BUILD_DIR/verified_vkernel_analytic_bool_weaklink_test"
 
-echo "=== 2t2. Emitting & running Wave G4 verified NativeBRepVKernelCad3D x86-64 E2E + Guard-Page suite (16 exports / 29 fns, zero brep_exact_core.c) ==="
+echo "=== 2t2. Emitting & running Wave G4 / Stage P4 verified NativeBRepVKernelCad3D v2 x86-64 E2E + Autonomous + Guard-Page suites (22 exports / 37 fns, zero brep_exact_core.c) ==="
 VKCAD3D_S="$BUILD_DIR/verified_brep_vkernel_cad3d_x64.S"
 VKCAD3D_O="$BUILD_DIR/verified_brep_vkernel_cad3d_x64.o"
 (cd "$REPO_ROOT" && lake env lean --run scripts/EmitVKernelCad3DAsm.lean --out "$VKCAD3D_S" --stats)
@@ -296,16 +296,38 @@ gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -DBREP_EXPECT_WE
   "$SCRIPT_DIR/verified_vkernel_cad3d_e2e_test.c" \
   -o "$BUILD_DIR/verified_vkernel_cad3d_weaklink_test"
 "$BUILD_DIR/verified_vkernel_cad3d_weaklink_test"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_VKCAD3D_X64 \
+  -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_vkernel_cad3d_autonomous_e2e_test.c" "$VKCAD3D_O" \
+  -o "$BUILD_DIR/verified_vkernel_cad3d_autonomous_e2e_test"
+"$BUILD_DIR/verified_vkernel_cad3d_autonomous_e2e_test"
 
-echo "=== 2u. Building unified libvbrep.a (20 B-Rep .o / 275 syms) & running 600-seed verified CSG fuzzer (-O3, ASan, TSan) ==="
+echo "=== 2t3. Emitting & running Stage P2 verified NativeBRepVKernelAnalyticXform x86-64 E2E + Guard-Page suite (6 exports / 17 fns) ==="
 VKAX_S="$BUILD_DIR/verified_brep_vkernel_analytic_xform_x64.S"
 VKAX_O="$BUILD_DIR/verified_brep_vkernel_analytic_xform_x64.o"
 (cd "$REPO_ROOT" && lake env lean --run scripts/EmitVKernelAnalyticXformAsm.lean --out "$VKAX_S" --stats)
 gcc -c "$VKAX_S" -o "$VKAX_O"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_vkernel_analytic_xform_e2e_test.c" "$VKAX_O" \
+  -o "$BUILD_DIR/verified_vkernel_analytic_xform_e2e_test"
+"$BUILD_DIR/verified_vkernel_analytic_xform_e2e_test"
+
+echo "=== 2t4. Emitting & running Stage P3 verified NativeBRepVKernelCurvedBool x86-64 E2E + Guard-Page suite (9 exports / 16 fns) ==="
 VKCB_S="$BUILD_DIR/verified_brep_vkernel_curved_bool_x64.S"
 VKCB_O="$BUILD_DIR/verified_brep_vkernel_curved_bool_x64.o"
 (cd "$REPO_ROOT" && lake env lean --run scripts/EmitVKernelCurvedBoolAsm.lean --out "$VKCB_S" --stats)
 gcc -c "$VKCB_S" -o "$VKCB_O"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_VKCB_X64 -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_vkernel_curved_bool_e2e_test.c" "$VKCB_O" \
+  -o "$BUILD_DIR/verified_vkernel_curved_bool_e2e_test"
+"$BUILD_DIR/verified_vkernel_curved_bool_e2e_test"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -DBREP_EXPECT_WEAK_UNLINKED \
+  -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_vkernel_curved_bool_e2e_test.c" \
+  -o "$BUILD_DIR/verified_vkernel_curved_bool_weaklink_test"
+"$BUILD_DIR/verified_vkernel_curved_bool_weaklink_test"
+
+echo "=== 2u. Building unified libvbrep.a (20 B-Rep .o / 281 syms) & running 600-seed verified CSG fuzzer (-O3, ASan, TSan) ==="
 V5D_OBJS="$BUILD_DIR/v5d_x64_objs"
 mkdir -p "$V5D_OBJS" "$BUILD_DIR/v5d_fuzz_step"
 for f in "$PPROD_O" "$XFORM_O" "$MINKP_O" "$PBT_O" "$VKPOLY_O" "$VKALG_O" \

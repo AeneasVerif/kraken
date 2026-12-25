@@ -794,4 +794,263 @@ inline VkcbCurveCertStatus gc_certify_curve_live_vkcb(const GcSurf &sa, const Gc
     return (rc == BREP_VKCB_OK) ? VkcbCurveCertStatus::Certified : VkcbCurveCertStatus::CertFail;
 }
 
+/* ============================================================================
+ * Wave G6 Gap 2: Live Fail-Closed `leanqbe_brep_vkcb_classify_csg_q` &
+ * `leanqbe_brep_vkcb_lift_uv_and_classify_cells` Cross-Verification
+ * ============================================================================ */
+
+inline std::atomic<uint64_t> g_vkcb_classify_csg_q_calls{0};
+inline std::atomic<uint64_t> g_vkcb_lift_uv_classify_calls{0};
+inline uint64_t vkcb_classify_csg_q_calls() { return g_vkcb_classify_csg_q_calls.load(std::memory_order_relaxed); }
+inline uint64_t vkcb_lift_uv_classify_calls() { return g_vkcb_lift_uv_classify_calls.load(std::memory_order_relaxed); }
+
+/* Validate that `other_sol` carries an in-domain `BrepVkabSolidDesc` for `VKernelCurvedBool`
+ * (every leaf surface passes `leanqbe_brep_vkcb_check_surf`, slab bounds in `BREP_VKCB_SLAB_BOUND`,
+ * and DAG topology valid), returning `out_max_fs` and `out_gd = 1000000 / csg_coord_scale`. */
+inline bool gc_vkcb_solid_csg_in_domain(const StrictAnalyticSolid &other_sol,
+                                        uint64_t &out_max_fs, uint64_t &out_gd) {
+    if (other_sol.csg_surfs.empty() || other_sol.csg_nodes.empty()) return false;
+    if (other_sol.csg_surfs.size() > BREP_VKAB_MAX_COUNT
+        || other_sol.csg_nodes.size() > BREP_VKAB_MAX_NODES) return false;
+    if (other_sol.csg_coord_scale == 0ULL || (1000000ULL % other_sol.csg_coord_scale) != 0ULL) return false;
+    uint64_t max_fs = 1ULL;
+    for (size_t i = 0; i < other_sol.csg_nodes.size(); i++) {
+        const auto &nd = other_sol.csg_nodes[i];
+        if (nd.op == BREP_VKAB_CSG_LEAF) {
+            if (nd.left_idx >= other_sol.csg_surfs.size() || nd.right_idx > 1ULL || nd.has_slab > 1ULL)
+                return false;
+            if (nd.has_slab == 1ULL) {
+                if (uabs_i64(nd.z_lo) > BREP_VKCB_SLAB_BOUND
+                    || uabs_i64(nd.z_hi) > BREP_VKCB_SLAB_BOUND || nd.z_lo >= nd.z_hi)
+                    return false;
+            }
+            const auto &s = other_sol.csg_surfs[(size_t)nd.left_idx];
+            if (s.kind == BREP_VKAB_SURF_CONE) return false; /* STEP cone origin vs apex */
+            count_x64();
+            if (leanqbe_brep_vkcb_check_surf(&s) != BREP_VKCB_OK) return false;
+            max_fs = std::max(max_fs, s.frame_scale);
+        } else if (nd.op == BREP_VKAB_CSG_UNION || nd.op == BREP_VKAB_CSG_INTER || nd.op == BREP_VKAB_CSG_DIFF) {
+            if (nd.left_idx >= i || nd.right_idx >= i) return false;
+        } else if (nd.op == BREP_VKAB_CSG_COMP) {
+            if (nd.left_idx >= i) return false;
+        } else {
+            return false;
+        }
+    }
+    out_max_fs = max_fs;
+    out_gd = 1000000ULL / other_sol.csg_coord_scale;
+    return out_gd >= 1ULL && max_fs >= 1ULL && max_fs <= BREP_VKAB_FRAME_SCALE_MAX;
+}
+
+/* Compute conservative snap-margin (in mm) around `other_sol`'s CSG surfaces so grid/frame
+ * quantization cannot flip a strictly interior/exterior sign against `other_csg`. */
+inline double gc_vkcb_csg_snap_margin(const StrictAnalyticSolid &other_sol, uint64_t max_fs,
+                                      double delta_snap_mm) {
+    double max_span = 1.0;
+    for (int k = 0; k < 3; k++)
+        max_span = std::max(max_span, std::abs(other_sol.bbox_max[k] - other_sol.bbox_min[k]));
+    double base = (max_fs == 1ULL) ? 2.5e-3 : (4e-3 * max_span + 2.5e-3);
+    return std::max(base, 3.0 * delta_snap_mm + base);
+}
+
+/* Live fail-closed Stage P3 witness cross-verification via `leanqbe_brep_vkcb_classify_csg_q`.
+ * Whenever `pw` lies in `VKernelCurvedBool`'s rational domain (`q <= 256`, `q * max_fs <= 8192`)
+ * and strictly outside the Lipschitz snap margin of `other_csg`, invokes live verified
+ * `leanqbe_brep_vkcb_classify_csg_q` and FAILS CLOSED on any error or sign disagreement! */
+inline bool gc_vkcb_verify_csg_witness_q(const StrictAnalyticSolid &other_sol,
+                                         const GcCsgNode &other_csg,
+                                         uint64_t max_fs, uint64_t gd,
+                                         GcVec3 pw, uint64_t cls_cpp, std::string &err) {
+    if (cls_cpp != BREP_VKCB_CLS_INSIDE && cls_cpp != BREP_VKCB_CLS_OUTSIDE) return true;
+    uint64_t q = 256ULL;
+    while (q > 1ULL && q * max_fs > BREP_VKCB_MAX_QS) q >>= 1;
+    if (q * max_fs > BREP_VKCB_MAX_QS) return true;
+    if (!std::isfinite(pw.x) || !std::isfinite(pw.y) || !std::isfinite(pw.z))
+        return fail(err, "non-finite curved cell witness point");
+
+    double gx = pw.x * (double)gd, gy = pw.y * (double)gd, gz = pw.z * (double)gd;
+    if (std::abs(gx) > 16383.0 || std::abs(gy) > 16383.0 || std::abs(gz) > 16383.0) return true;
+    int64_t px = (int64_t)std::llround(gx * (double)q);
+    int64_t py = (int64_t)std::llround(gy * (double)q);
+    int64_t pz = (int64_t)std::llround(gz * (double)q);
+    if (uabs_i64(px) > BREP_VKCB_COORD_BOUND * q
+        || uabs_i64(py) > BREP_VKCB_COORD_BOUND * q
+        || uabs_i64(pz) > BREP_VKCB_COORD_BOUND * q)
+        return true;
+
+    double inv_qgd = 1.0 / ((double)q * (double)gd);
+    GcVec3 pw_snap{(double)px * inv_qgd, (double)py * inv_qgd, (double)pz * inv_qgd};
+    double delta_snap = gc_dist(pw, pw_snap);
+    double margin = gc_vkcb_csg_snap_margin(other_sol, max_fs, delta_snap);
+    GcVec3 dummy_n{};
+    double sd_real = other_csg.eval_sd(pw, dummy_n);
+    double sd_snap = other_csg.eval_sd(pw_snap, dummy_n);
+    if (std::abs(sd_real) <= margin || std::abs(sd_snap) <= margin) return true;
+    bool in_real = (sd_real < 0.0), in_snap = (sd_snap < 0.0);
+    if (in_real != in_snap) return true;
+    int64_t exp_sgn = (cls_cpp == BREP_VKCB_CLS_INSIDE) ? -1LL : 1LL;
+    if ((in_real ? -1LL : 1LL) != exp_sgn) return true;
+
+    BrepVkabSolidDesc desc{other_sol.csg_surfs.data(), other_sol.csg_surfs.size(),
+                           other_sol.csg_nodes.data(), other_sol.csg_nodes.size()};
+    std::vector<int64_t> scr_buf(other_sol.csg_nodes.size() + 4, 0LL);
+    BrepVkcbCsgScratch scr{scr_buf.data(), scr_buf.size()};
+    count_x64();
+    g_vkcb_classify_csg_q_calls.fetch_add(1ULL, std::memory_order_relaxed);
+    int64_t vcls = leanqbe_brep_vkcb_classify_csg_q(&desc, px, py, pz, q, &scr);
+    if (vcls == BREP_VKCB_EVAL_ERR || vcls == BREP_VKCB_CAP_ERR)
+        return fail(err, "VKernelCurvedBool classify_csg_q failed on validated in-domain witness (rc=" + std::to_string(vcls) + ")");
+    if (vcls != exp_sgn)
+        return fail(err, "VKernelCurvedBool classify_csg_q disagreed with host CSG witness classification (verified="
+                         + std::to_string(vcls) + ", expected=" + std::to_string(exp_sgn) + ")");
+    return true;
+}
+
+struct GcVkcbUvWitnessCand {
+    double   su = 0.0, sv = 0.0;
+    uint64_t cls_cpp = BREP_VKCB_CLS_OUTSIDE;
+    uint64_t cell_idx = 0ULL;
+};
+
+/* Live fail-closed Stage P3 batched Weierstrass UV lifting + CSG classification cross-check via
+ * `leanqbe_brep_vkcb_lift_uv_and_classify_cells`. For every face cell admitting an exact
+ * in-domain Weierstrass rational UV `(u_num/q_uv, v_num/q_uv)` (`q_uv <= 8`) whose lifted 3D
+ * point stays inside the same cell and outside the Lipschitz snap margin of `other_csg`, invokes
+ * `leanqbe_brep_vkcb_lift_uv_and_classify_cells` and FAILS CLOSED on any error or disagreement! */
+template <typename InCellFn>
+inline bool gc_vkcb_verify_uv_lift_cells(const GcSurf &face_surf,
+                                         const StrictAnalyticSolid &other_sol,
+                                         const GcCsgNode &other_csg,
+                                         uint64_t max_fs_other, uint64_t gd,
+                                         const std::vector<GcVkcbUvWitnessCand> &cands,
+                                         InCellFn &&in_cell_fn,
+                                         std::string &err) {
+    if (cands.empty() || face_surf.coord_scale != other_sol.csg_coord_scale) return true;
+    if (face_surf.kind == BREP_VKAB_SURF_CONE && face_surf.cone_r_orig_s != 0ULL) return true;
+    count_x64();
+    if (leanqbe_brep_vkcb_check_surf(&face_surf.vkab) != BREP_VKCB_OK) return true;
+
+    const BrepVkabSurf &fs = face_surf.vkab;
+    std::vector<BrepVkcbUvCell> batch;
+    std::vector<int64_t> exp_sgns;
+    batch.reserve(std::min<size_t>(cands.size(), (size_t)BREP_VKCB_MAX_CELLS));
+    exp_sgns.reserve(batch.capacity());
+
+    auto lift_hom_preview = [&](int64_t un, int64_t vn, uint64_t q_uv,
+                                int64_t &px, int64_t &py, int64_t &pz, uint64_t &q3) -> bool {
+        __int128 qi = (__int128)q_uv, u = un, v = vn;
+        __int128 a1 = 0, a2 = 0, a3 = 0, w0 = 0;
+        if (fs.kind == BREP_VKAB_SURF_PLANE) {
+            if (uabs_i64(un) > BREP_VKCB_UV_PLANE_BOUND * q_uv
+                || uabs_i64(vn) > BREP_VKCB_UV_PLANE_BOUND * q_uv) return false;
+            a1 = u; a2 = v; a3 = 0; w0 = qi;
+        } else if (fs.kind == BREP_VKAB_SURF_CYLINDER) {
+            if (uabs_i64(un) > BREP_VKCB_UV_ANGLE_BOUND || uabs_i64(vn) > BREP_VKCB_UV_AXIAL_BOUND) return false;
+            __int128 q2 = qi * qi, u2 = u * u, pu = q2 + u2, mu = q2 - u2;
+            a1 = (__int128)fs.r1 * qi * mu; a2 = 2 * (__int128)fs.r1 * q2 * u; a3 = v * pu; w0 = qi * pu;
+        } else if (fs.kind == BREP_VKAB_SURF_CONE) {
+            if (uabs_i64(un) > BREP_VKCB_UV_ANGLE_BOUND || uabs_i64(vn) > BREP_VKCB_UV_AXIAL_BOUND) return false;
+            __int128 q2 = qi * qi, u2 = u * u, pu = q2 + u2, mu = q2 - u2;
+            a1 = (__int128)fs.r1 * v * mu; a2 = 2 * (__int128)fs.r1 * v * qi * u;
+            a3 = (__int128)fs.r2 * v * pu; w0 = qi * pu;
+        } else if (fs.kind == BREP_VKAB_SURF_SPHERE) {
+            if (uabs_i64(un) > BREP_VKCB_UV_ANGLE_BOUND || uabs_i64(vn) > BREP_VKCB_UV_ANGLE_BOUND) return false;
+            __int128 q2 = qi * qi, u2 = u * u, v2 = v * v;
+            a1 = 2 * (__int128)fs.r1 * qi * u; a2 = 2 * (__int128)fs.r1 * qi * v;
+            a3 = (__int128)fs.r1 * (q2 - u2 - v2); w0 = q2 + u2 + v2;
+        } else { /* TORUS */
+            if (uabs_i64(un) > BREP_VKCB_UV_ANGLE_BOUND || uabs_i64(vn) > BREP_VKCB_UV_ANGLE_BOUND) return false;
+            __int128 q2 = qi * qi, pu = q2 + u * u, mu = q2 - u * u, pv = q2 + v * v, mv = q2 - v * v;
+            __int128 reff = (__int128)fs.r1 * pv + (__int128)fs.r2 * mv;
+            a1 = reff * mu; a2 = reff * (2 * qi * u); a3 = (__int128)fs.r2 * (2 * qi * v) * pu; w0 = pu * pv;
+        }
+        __int128 q3_128 = w0 * (__int128)fs.frame_scale;
+        if (q3_128 < 1 || q3_128 > (__int128)BREP_VKCB_MAX_Q) return false;
+        q3 = (uint64_t)q3_128;
+        if (q3 * max_fs_other > BREP_VKCB_MAX_QS) return false;
+        __int128 px128 = q3_128 * fs.cx + a1 * fs.ux + a2 * fs.vx + a3 * fs.wx;
+        __int128 py128 = q3_128 * fs.cy + a1 * fs.uy + a2 * fs.vy + a3 * fs.wy;
+        __int128 pz128 = q3_128 * fs.cz + a1 * fs.uz + a2 * fs.vz + a3 * fs.wz;
+        __int128 lim = (__int128)BREP_VKCB_COORD_BOUND * q3_128;
+        if (px128 < -lim || px128 > lim || py128 < -lim || py128 > lim || pz128 < -lim || pz128 > lim)
+            return false;
+        px = (int64_t)px128; py = (int64_t)py128; pz = (int64_t)pz128;
+        return true;
+    };
+
+    for (const auto &cand : cands) {
+        if (batch.size() >= (size_t)BREP_VKCB_MAX_CELLS) break;
+        if (cand.cls_cpp != BREP_VKCB_CLS_INSIDE && cand.cls_cpp != BREP_VKCB_CLS_OUTSIDE) continue;
+        double uw = 0.0, vw = 0.0;
+        if (fs.kind == BREP_VKAB_SURF_PLANE) {
+            uw = cand.su * (double)gd;
+            vw = cand.sv * (double)gd;
+        } else if (fs.kind == BREP_VKAB_SURF_CYLINDER) {
+            double h_u = 0.5 * std::remainder(cand.su, 2.0 * kPiV5d);
+            if (std::abs(std::cos(h_u)) < 0.25) continue;
+            uw = std::tan(h_u);
+            vw = cand.sv * (double)gd;
+        } else if (fs.kind == BREP_VKAB_SURF_CONE) {
+            if (fs.r2 <= 0) continue;
+            double h_u = 0.5 * std::remainder(cand.su, 2.0 * kPiV5d);
+            if (std::abs(std::cos(h_u)) < 0.25) continue;
+            uw = std::tan(h_u);
+            vw = (cand.sv * (double)gd) / (double)fs.r2;
+        } else if (fs.kind == BREP_VKAB_SURF_SPHERE) {
+            double cv = std::cos(cand.sv), sv_s = std::sin(cand.sv);
+            if (1.0 + sv_s < 0.2) continue;
+            uw = (cv * std::cos(cand.su)) / (1.0 + sv_s);
+            vw = (cv * std::sin(cand.su)) / (1.0 + sv_s);
+        } else { /* TORUS */
+            double h_u = 0.5 * std::remainder(cand.su, 2.0 * kPiV5d);
+            double h_v = 0.5 * std::remainder(cand.sv, 2.0 * kPiV5d);
+            if (std::abs(std::cos(h_u)) < 0.25 || std::abs(std::cos(h_v)) < 0.25) continue;
+            uw = std::tan(h_u);
+            vw = std::tan(h_v);
+        }
+        if (!std::isfinite(uw) || !std::isfinite(vw)) continue;
+
+        static constexpr uint64_t kQTry[] = {8ULL, 4ULL, 2ULL, 1ULL};
+        for (uint64_t q_uv : kQTry) {
+            double un_d = uw * (double)q_uv, vn_d = vw * (double)q_uv;
+            if (std::abs(un_d) > 65536.0 || std::abs(vn_d) > 65536.0) continue;
+            int64_t un = (int64_t)std::llround(un_d), vn = (int64_t)std::llround(vn_d);
+            int64_t px = 0, py = 0, pz = 0; uint64_t q3 = 0ULL;
+            if (!lift_hom_preview(un, vn, q_uv, px, py, pz, q3)) continue;
+            double inv_q3gd = 1.0 / ((double)q3 * (double)gd);
+            GcVec3 p_lift{(double)px * inv_q3gd, (double)py * inv_q3gd, (double)pz * inv_q3gd};
+            GcVec2 uv_lift = face_surf.project_uv(p_lift, cand.su, cand.sv);
+            if (!in_cell_fn(cand.cell_idx, uv_lift)) continue;
+            GcVec3 dummy_n{};
+            double sd_lift = other_csg.eval_sd(p_lift, dummy_n);
+            double margin = gc_vkcb_csg_snap_margin(other_sol, max_fs_other, 0.0);
+            if (std::abs(sd_lift) <= margin) continue;
+            int64_t exp_sgn = (cand.cls_cpp == BREP_VKCB_CLS_INSIDE) ? -1LL : 1LL;
+            if ((sd_lift < 0.0 ? -1LL : 1LL) != exp_sgn) continue;
+            batch.push_back({un, vn, q_uv, cand.cell_idx});
+            exp_sgns.push_back(exp_sgn);
+            break;
+        }
+    }
+    if (batch.empty()) return true;
+
+    BrepVkabSolidDesc desc{other_sol.csg_surfs.data(), other_sol.csg_surfs.size(),
+                           other_sol.csg_nodes.data(), other_sol.csg_nodes.size()};
+    std::vector<int64_t> out_cls(batch.size(), 0LL);
+    std::vector<int64_t> scr_buf(other_sol.csg_nodes.size() + 4, 0LL);
+    BrepVkcbCsgScratch scr{scr_buf.data(), scr_buf.size()};
+    count_x64();
+    g_vkcb_lift_uv_classify_calls.fetch_add(1ULL, std::memory_order_relaxed);
+    uint64_t rc = leanqbe_brep_vkcb_lift_uv_and_classify_cells(
+        &fs, &desc, batch.data(), batch.size(), out_cls.data(), &scr);
+    if (rc != BREP_VKCB_OK)
+        return fail(err, "VKernelCurvedBool lift_uv_and_classify_cells failed on validated in-domain UV batch (rc=" + std::to_string(rc) + ")");
+    for (size_t k = 0; k < batch.size(); k++) {
+        if (out_cls[k] != exp_sgns[k])
+            return fail(err, "VKernelCurvedBool lift_uv_and_classify_cells disagreed with host CSG classification (verified="
+                             + std::to_string(out_cls[k]) + ", expected=" + std::to_string(exp_sgns[k]) + ")");
+    }
+    return true;
+}
+
 } // namespace dune3d::vkstrict

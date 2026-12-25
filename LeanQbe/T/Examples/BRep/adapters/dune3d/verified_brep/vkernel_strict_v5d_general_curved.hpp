@@ -831,7 +831,10 @@ inline bool build_general_curved_boolean(const StrictAnalyticSolid &a, const Str
     auto process_side = [&](const std::vector<GcFaceData> &fvec,
                             const std::vector<std::vector<GcUvSeg>> &orig_s,
                             const GcCsgNode &other_csg,
-                            std::vector<CandCell> &out_cands) {
+                            const StrictAnalyticSolid &other_sol,
+                            std::vector<CandCell> &out_cands) -> bool {
+        uint64_t other_max_fs = 1ULL, other_gd = 1ULL;
+        const bool other_vkcb_ok = gc_vkcb_solid_csg_in_domain(other_sol, other_max_fs, other_gd);
         for (size_t fi = 0; fi < fvec.size(); fi++) {
             const auto &fd = fvec[fi];
             double uv_span = std::max({fd.u_hi - fd.u_lo, fd.v_hi - fd.v_lo, 1.0});
@@ -866,6 +869,8 @@ inline bool build_general_curved_boolean(const StrictAnalyticSolid &a, const Str
             double face_uv_area = 0.0;
             for (const auto &ol : fd.orig_loops) face_uv_area += ol.signed_area;
             const double min_cell_uv_area = std::max(1e-9, std::abs(face_uv_area) * 1e-6);
+            std::vector<GcVkcbUvWitnessCand> uv_batch;
+            const size_t face_cand_base = out_cands.size();
             for (auto &c : cells) {
                 if (c.outer.signed_area < min_cell_uv_area) continue; /* drop zero-width chord/snap slivers! */
                 c.holes.erase(std::remove_if(c.holes.begin(), c.holes.end(),
@@ -915,12 +920,29 @@ inline bool build_general_curved_boolean(const StrictAnalyticSolid &a, const Str
                     if (n_in > n_coinc && n_in >= n_out) cls = BREP_VKCB_CLS_INSIDE;
                     else if (n_out > n_coinc && n_out > n_in) cls = BREP_VKCB_CLS_OUTSIDE;
                 }
+                /* Live fail-closed Stage P3 rational CSG cross-verification (`leanqbe_brep_vkcb_classify_csg_q`)! */
+                if (other_vkcb_ok) {
+                    if (!gc_vkcb_verify_csg_witness_q(other_sol, other_csg, other_max_fs, other_gd, pw, cls, err))
+                        return false;
+                    uv_batch.push_back({c.witness.u, c.witness.v, cls, (uint64_t)(out_cands.size() - face_cand_base)});
+                }
                 out_cands.push_back({&fd, std::move(c), cls, fd.orient});
             }
+            /* Live fail-closed Stage P3 Weierstrass UV-lift + CSG batch cross-check (`lift_uv_and_classify_cells`)! */
+            if (other_vkcb_ok && !uv_batch.empty()) {
+                auto in_cell = [&](size_t local_idx, GcVec2 uv_pt) -> bool {
+                    return gc_uv_pt_in_cell(out_cands[face_cand_base + local_idx].uv_cell, uv_pt);
+                };
+                if (!gc_vkcb_verify_uv_lift_cells(fd.surf, other_sol, other_csg, other_max_fs, other_gd,
+                                                  uv_batch, in_cell, err))
+                    return false;
+            }
         }
+        return true;
     };
-    process_side(faces_a, orig_segs_a, *csg_b, cands_a);
-    process_side(faces_b, orig_segs_b, *csg_a, cands_b);
+    if (!process_side(faces_a, orig_segs_a, *csg_b, b_work, cands_a)
+        || !process_side(faces_b, orig_segs_b, *csg_a, a_work, cands_b))
+        return false;
 
     /* 4. Live verified Stage P3 Requicha Boolean face selection (`leanqbe_brep_vkcb_select_bool_faces`)! */
     std::vector<BrepVkcbCellClass> cl_a(cands_a.size()), cl_b(cands_b.size());
@@ -1688,6 +1710,28 @@ inline bool build_general_curved_boolean(const StrictAnalyticSolid &a, const Str
     res.exact_area = tot_area;
     res.prim_kind = AnalyticPrimKind::COMPOSITE;
     res.gc_csg = gc_csg_combine(op, csg_a, csg_b);
+    if (!a_work.csg_surfs.empty() && !a_work.csg_nodes.empty()
+        && !b_work.csg_surfs.empty() && !b_work.csg_nodes.empty()
+        && a_work.csg_coord_scale == b_work.csg_coord_scale
+        && a_work.csg_surfs.size() + b_work.csg_surfs.size() <= BREP_VKAB_MAX_COUNT
+        && a_work.csg_nodes.size() + b_work.csg_nodes.size() + 1 <= BREP_VKAB_MAX_NODES) {
+        res.csg_coord_scale = a_work.csg_coord_scale;
+        res.csg_surfs = a_work.csg_surfs;
+        const uint32_t s_off = (uint32_t)res.csg_surfs.size();
+        for (auto s : b_work.csg_surfs) { s.surf_id += s_off; res.csg_surfs.push_back(s); }
+        res.csg_nodes = a_work.csg_nodes;
+        const uint64_t n_off = (uint64_t)res.csg_nodes.size();
+        for (auto nd : b_work.csg_nodes) {
+            if (nd.op == BREP_VKAB_CSG_LEAF) nd.left_idx += s_off;
+            else if (nd.op == BREP_VKAB_CSG_COMP) nd.left_idx += n_off;
+            else { nd.left_idx += n_off; nd.right_idx += n_off; }
+            res.csg_nodes.push_back(nd);
+        }
+        uint64_t csg_op = (op == BREP_VKAB_OP_UNION) ? BREP_VKAB_CSG_UNION
+                        : (op == BREP_VKAB_OP_INTER) ? BREP_VKAB_CSG_INTER
+                                                     : BREP_VKAB_CSG_DIFF;
+        res.csg_nodes.push_back({csg_op, n_off - 1ULL, res.csg_nodes.size() - 1ULL, 0ULL, 0LL, 0LL, 0ULL, 0ULL});
+    }
     for (int k = 0; k < 3; k++) { res.bbox_min[k] = exact_bb.lo[k]; res.bbox_max[k] = exact_bb.hi[k]; }
     out = std::move(res);
     return true;

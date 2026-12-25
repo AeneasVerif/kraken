@@ -550,4 +550,145 @@ inline bool promote_poly_shell_to_analytic(const StrictShell &poly_in,
     return true;
 }
 
+/* Wave G6 Gap 1: Export ANY multi-shell polyhedral `StrictShell` containing cavities
+ * (depth >= 1: 1 outer + k voids, hollow + nested island(s) at depth >= 2, or multiple
+ * disjoint hollow solids) through kernel-verified Stage P1b `leanqbe_brep_pbt_build_nesting_tree`
+ * + Stage V4a `leanqbe_brep_vkab_pack_step_v3_desc` + Stage V4b `leanqbe_brep_stepv3_export`
+ * + `leanqbe_brep_step_verify_bytes --strict`, emitting canonical ISO 10303-21 `BREP_WITH_VOIDS`
+ * with AIC 514 `WR5` `ORIENTED_CLOSED_SHELL('',*,#c,.F.)` void cavities! */
+inline bool export_poly_nested_step_v3_bytes(const std::vector<StrictShell> &raw_comps, uint64_t step_flags,
+                                             std::vector<uint8_t> &out_bytes, std::string &err) {
+    PbtNestForest forest;
+    if (!pbt_build_nesting_forest(raw_comps, forest, err)) return false;
+
+    std::vector<double> anchor_coords;
+    for (const auto &comp : forest.shells) {
+        for (uint64_t i = 0; i < comp.hdr.n_verts; i++) {
+            double x, y, z;
+            vert_to_double(comp, i, x, y, z);
+            anchor_coords.push_back(x);
+            anchor_coords.push_back(y);
+            anchor_coords.push_back(z);
+        }
+    }
+    uint64_t gd = 1ULL, cs = 1000000ULL;
+    if (!choose_vkab_grid_den(anchor_coords, gd, cs, err)) return false;
+
+    VkabShellBuilder vb(cs);
+    auto append_poly_shell = [&](const StrictShell &comp, uint32_t is_void) -> bool {
+        vb.begin_shell(is_void);
+        const size_t nv = (size_t)comp.hdr.n_verts;
+        const size_t nh = (size_t)comp.hdr.n_hes;
+        std::vector<uint32_t> vmap(nv, UINT32_MAX);
+        for (size_t vi = 0; vi < nv; vi++) {
+            double x, y, z;
+            vert_to_double(comp, (uint64_t)vi, x, y, z);
+            if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z))
+                return fail(err, "non-finite polyhedral cavity vertex");
+            int64_t xs = s6_round(x), ys = s6_round(y), zs = s6_round(z);
+            if (uabs_i64(xs) > BREP_VKAX_STEP_COORD_BOUND
+                || uabs_i64(ys) > BREP_VKAX_STEP_COORD_BOUND
+                || uabs_i64(zs) > BREP_VKAX_STEP_COORD_BOUND)
+                return fail(err, "polyhedral cavity vertex exceeds StepExportV3 bound");
+            vmap[vi] = vb.add_vert_s6(xs, ys, zs);
+        }
+        std::vector<int> he_se(nh, 0);
+        for (size_t h = 0; h < nh; h++) {
+            uint64_t tw = comp.hes[h].twin;
+            if (tw >= nh || tw == h || comp.hes[tw].twin != h)
+                return fail(err, "broken half-edge twin in polyhedral cavity shell");
+            if (h < (size_t)tw) {
+                uint32_t vs = vmap[(size_t)comp.hes[h].v0];
+                uint32_t ve = vmap[(size_t)comp.hes[h].v1];
+                if (vs == ve)
+                    return fail(err, "degenerate zero-length edge in polyhedral cavity shell");
+                const auto &ps = vb.sol.verts[vs].pt;
+                const auto &pe = vb.sol.verts[ve].pt;
+                if (ps.x_s == pe.x_s && ps.y_s == pe.y_s && ps.z_s == pe.z_s)
+                    return fail(err, "coincident S6 edge endpoints in polyhedral cavity shell");
+                uint32_t eid = vb.add_edge_line(vs, ve);
+                he_se[h] = (int)(eid + 1u);
+                he_se[(size_t)tw] = -(int)(eid + 1u);
+            }
+        }
+        for (uint64_t f = 0; f < comp.hdr.n_faces; f++) {
+            const VkPolyFace &fc = comp.faces[(size_t)f];
+            if (fc.surf_id >= comp.hdr.n_surfs || fc.n_loops == 0ULL)
+                return fail(err, "invalid face in polyhedral cavity shell");
+            const VkPolySurf &sf = comp.surfs[(size_t)fc.surf_id];
+            if (sf.kind != VKPOLY_SURF_PLANE)
+                return fail(err, "non-planar face in polyhedral cavity shell");
+            double n_in[3] = {(double)sf.p0, (double)sf.p1, (double)sf.p2};
+            if (sf.orient < 0LL) { n_in[0] = -n_in[0]; n_in[1] = -n_in[1]; n_in[2] = -n_in[2]; }
+            std::vector<uint64_t> loop_order;
+            loop_order.reserve((size_t)fc.n_loops);
+            for (uint64_t lk = 0; lk < fc.n_loops; lk++)
+                if (comp.loops[(size_t)(fc.first_loop + lk)].is_hole == 0ULL)
+                    loop_order.push_back(fc.first_loop + lk);
+            for (uint64_t lk = 0; lk < fc.n_loops; lk++)
+                if (comp.loops[(size_t)(fc.first_loop + lk)].is_hole != 0ULL)
+                    loop_order.push_back(fc.first_loop + lk);
+            if (loop_order.empty()) return fail(err, "face has no loops in polyhedral cavity shell");
+            const VkPolyLoop &lp0 = comp.loops[(size_t)loop_order[0]];
+            double p0[3], p1[3];
+            vert_to_double(comp, comp.hes[(size_t)lp0.first_he].v0, p0[0], p0[1], p0[2]);
+            vert_to_double(comp, comp.hes[(size_t)lp0.first_he].v1, p1[0], p1[1], p1[2]);
+            double hint_u[3] = {p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]};
+            VkabIntFrame fr{};
+            if (!make_vkab_frame_from_w(n_in, hint_u, fr, err)) return false;
+            int64_t cx = 0, cy = 0, cz = 0;
+            if (!checked_round_i64(p0[0], (int64_t)gd, (int64_t)BREP_VKAB_COORD_BOUND, cx, err)
+                || !checked_round_i64(p0[1], (int64_t)gd, (int64_t)BREP_VKAB_COORD_BOUND, cy, err)
+                || !checked_round_i64(p0[2], (int64_t)gd, (int64_t)BREP_VKAB_COORD_BOUND, cz, err))
+                return false;
+            /* Fail-closed coplanarity gate: every exported S6 face vertex must lie within 1e-5 mm
+             * of the snapped StepExportV3 plane (rejects non-Pythagorean oblique drift!). */
+            double du_p[3], dv_p[3], dw_p[3];
+            fr.unit_d(du_p, dv_p, dw_p);
+            const double pl_ox = (double)cx * (double)cs * 1e-6;
+            const double pl_oy = (double)cy * (double)cs * 1e-6;
+            const double pl_oz = (double)cz * (double)cs * 1e-6;
+            uint32_t sid = vb.add_surf(BREP_VKAB_SURF_PLANE, fr, cx, cy, cz);
+            std::vector<std::vector<int>> flps;
+            flps.reserve(loop_order.size());
+            for (uint64_t lid : loop_order) {
+                const VkPolyLoop &lp = comp.loops[(size_t)lid];
+                std::vector<int> se;
+                se.reserve((size_t)lp.n_hes);
+                uint64_t cur = lp.first_he;
+                for (uint64_t hk = 0; hk < lp.n_hes; hk++, cur = comp.hes[(size_t)cur].next) {
+                    if (cur >= nh || he_se[(size_t)cur] == 0)
+                        return fail(err, "broken loop half-edge in polyhedral cavity shell");
+                    const auto &vp = vb.sol.verts[vmap[(size_t)comp.hes[(size_t)cur].v0]].pt;
+                    double off = std::abs(((double)vp.x_s * 1e-6 - pl_ox) * dw_p[0]
+                                        + ((double)vp.y_s * 1e-6 - pl_oy) * dw_p[1]
+                                        + ((double)vp.z_s * 1e-6 - pl_oz) * dw_p[2]);
+                    if (!std::isfinite(off) || off > 1e-5)
+                        return fail(err, "polyhedral cavity face vertex exceeds 1e-5 mm off snapped StepExportV3 plane");
+                    se.push_back(he_se[(size_t)cur]);
+                }
+                flps.push_back(std::move(se));
+            }
+            vb.add_face_loops(sid, 1u, 0ULL, 0ULL, flps);
+        }
+        return true;
+    };
+
+    const size_t n_sh = forest.shells.size();
+    for (size_t i = 0; i < n_sh; i++) {
+        if ((forest.depth[i] & 1ULL) != 0ULL) continue;
+        vb.begin_solid();
+        if (!append_poly_shell(forest.shells[i], 0u)) return false;
+        for (size_t c = 0; c < n_sh; c++) {
+            if (forest.parent[c] == (uint64_t)i) {
+                if (!append_poly_shell(forest.shells[c], 1u)) return false;
+            }
+        }
+    }
+
+    StrictAnalyticSolid sol;
+    if (!vb.finalize(sol, err)) return false;
+    return export_analytic_step_bytes(sol, step_flags, out_bytes, err);
+}
+
 } // namespace dune3d::vkstrict

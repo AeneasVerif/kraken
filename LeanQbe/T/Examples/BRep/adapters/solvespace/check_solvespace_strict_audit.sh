@@ -13,8 +13,8 @@
 #      ZERO legacy `CagBridge`/`CagMakeBox`/`CagExportToSShell`).
 #   4. Enforces UNVERIFIED_SRF_BOOL_SYMS=0 (ZERO upstream `src/srf/` B-Rep
 #      Boolean / extrusion / revolution / SSI / raycast / merge symbols!).
-#   5. Requires ALL 19 verified LeanQbe x86-64 families live-linked in defined
-#      text symbols (`T`/`t`/`W`, >= 261 with SLVS2, >= 255 without).
+#   5. Requires ALL 20 verified LeanQbe x86-64 B-Rep families live-linked in defined
+#      text symbols (`T`/`t`/`W`, >= 287 with SLVS2, >= 281 without).
 set -euo pipefail
 
 usage() {
@@ -79,9 +79,9 @@ fi
 
 if [ -z "$MIN_VERIFIED" ]; then
   if [ "$REQUIRE_SLVS2" -eq 1 ]; then
-    MIN_VERIFIED=281
+    MIN_VERIFIED=287
   else
-    MIN_VERIFIED=275
+    MIN_VERIFIED=281
   fi
 fi
 

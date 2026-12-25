@@ -1241,6 +1241,66 @@ int main(int argc, char **argv)
                           && export_analytic_step_bytes(g9_res, BREP_STEP_FLAG_AP214, sb4, err),
                       "18c2. [Stage P3/P5] ZD8, Sphere\\Box 6-caps, ZP6 3-Torus, & G9 StepExportV3 + StepVerify --strict");
             }
+
+            /* 18d. Wave G6 Gap 1: Polyhedral hollow cavity & depth-2 hollow+island STEP v3 BREP_WITH_VOIDS! */
+            {
+                std::vector<uint8_t> b_hol214, b_hol242, b_isl214, b_obl_bad;
+                bool ok_h214 = export_step_bytes(hollow_c, BREP_STEP_FLAG_AP214, b_hol214, err);
+                bool ok_h242 = export_step_bytes(hollow_c, BREP_STEP_FLAG_AP242, b_hol242, err);
+                bool ok_i214 = export_step_bytes(hol_isl, BREP_STEP_FLAG_AP214, b_isl214, err);
+                std::string s_hol(b_hol214.begin(), b_hol214.end());
+                std::string s_isl(b_isl214.begin(), b_isl214.end());
+                /* Negative fail-closed coplanarity probe: 45-deg non-Pythagorean (1,1,0) hollow prism
+                 * exceeds 1e-5 mm off snapped StepExportV3 plane and MUST fail closed! */
+                std::vector<BrepProfSeg> tri_segs = {
+                    {BREP_PPROD_SEG_LINE,   0,   0, 100,   0, 0, 0, 1ULL},
+                    {BREP_PPROD_SEG_LINE, 100,   0,   0, 100, 0, 0, 2ULL},
+                    {BREP_PPROD_SEG_LINE,   0, 100,   0,   0, 0, 0, 3ULL},
+                };
+                std::vector<BrepProfLoop> tri_lps = {{0ULL, 3ULL, 0ULL, 1ULL}};
+                StrictShell obl_prism, obl_void, obl_hol;
+                std::string obl_err;
+                bool obl_built = produce_extrude(tri_lps, tri_segs, 0, 100, 1, 10ULL, 11ULL, obl_prism, err)
+                              && make_box(10, 10, 20, 30, 30, 80, 1, obl_void, err)
+                              && boolean_op(obl_prism, obl_void, BREP_BSP3D_OP_DIFF, obl_hol, err)
+                              && obl_hol.hdr.n_shells == 2ULL;
+                bool obl_rejected = obl_built && !export_step_bytes(obl_hol, BREP_STEP_FLAG_AP214, b_obl_bad, obl_err)
+                                 && obl_err.find("off snapped StepExportV3 plane") != std::string::npos;
+                check(ok_h214 && ok_h242 && ok_i214 && obl_rejected
+                          && s_hol.find("BREP_WITH_VOIDS(") != std::string::npos
+                          && s_hol.find("ORIENTED_CLOSED_SHELL(") != std::string::npos
+                          && s_isl.find("BREP_WITH_VOIDS(") != std::string::npos
+                          && s_isl.find("MANIFOLD_SOLID_BREP(") != std::string::npos,
+                      "18d. [Wave G6 Gap 1] Polyhedral hollow & depth-2 island STEP v3 BREP_WITH_VOIDS + non-Pythagorean oblique fail-closed");
+                maybe_export(step_dir, hollow_c, "st_g6_poly_hollow_void", 0.875, 1, 1e-6);
+                maybe_export(step_dir, hol_isl,  "st_g6_poly_hollow_island", 0.890625, 2, 1e-6);
+            }
+
+            /* 18e. Wave G6 Gap 2: Live fail-closed vkcb_classify_csg_q & vkcb_lift_uv_and_classify_cells! */
+            {
+                AnalyticLoop2D s6_lp{}, c3_lp{true, false, 0, 0, 3.0, {}};
+                s6_lp.segs = {{true,0,-6,0,6,0,0,6,true},{false,0,6,0,-6,0,0,0,true}};
+                const double oc_off[3] = {4.0, 0.0, -8.0};
+                StrictAnalyticSolid sph6_g6, cyl3_g6, out_g6;
+                uint64_t csg_before = vkcb_classify_csg_q_calls();
+                uint64_t uv_before  = vkcb_lift_uv_classify_calls();
+                bool ok_g6 = produce_analytic_revolve(s6_lp, o0, ux, vy, wz, 360.0, true, sph6_g6, err)
+                          && produce_analytic_extrude({c3_lp}, oc_off, ux, vy, wz, 0.0, 16.0, cyl3_g6, err)
+                          && build_general_curved_boolean(sph6_g6, cyl3_g6, BREP_VKAB_OP_DIFF, out_g6, err);
+                uint64_t csg_delta = vkcb_classify_csg_q_calls() - csg_before;
+                uint64_t uv_delta  = vkcb_lift_uv_classify_calls() - uv_before;
+                /* Negative fail-closed probe: corrupt opponent csg_surfs radius so verified classify_csg_q disagrees! */
+                StrictAnalyticSolid cyl3_corrupt = cyl3_g6;
+                if (!cyl3_corrupt.csg_surfs.empty()) cyl3_corrupt.csg_surfs[0].r1 = 12; /* huge mismatch vs r=3 */
+                StrictAnalyticSolid bad_out;
+                std::string bad_err;
+                bool rejected_corrupt = !build_general_curved_boolean(sph6_g6, cyl3_corrupt, BREP_VKAB_OP_DIFF, bad_out, bad_err);
+                check(ok_g6 && csg_delta > 0ULL && uv_delta > 0ULL && rejected_corrupt
+                          && bad_err.find("disagreed") != std::string::npos,
+                      "18e. [Wave G6 Gap 2] Live vkcb_classify_csg_q (+" + std::to_string(csg_delta)
+                          + ") & vkcb_lift_uv_and_classify_cells (+" + std::to_string(uv_delta)
+                          + ") cross-verify + fail-closed on corrupted CSG");
+            }
         }
     }
 
