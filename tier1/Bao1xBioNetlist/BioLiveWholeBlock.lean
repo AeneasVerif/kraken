@@ -86,14 +86,14 @@ meta import LeanQbe.T.Native.Std3Guard
 (`BioLiveWholeBlock`)
 
 Opt-in live-silicon whole-block theorem module (NOT in `defaultTargets` in `tier1/lakefile.toml`
-so CI builds netlist-free placeholder targets without external silicon files).
+so CI builds netlist-free targets without external silicon files).
 
-When built with `BAOCHIP_BIO_NETLIST_DIR` pointing at fabricated `bio_netlist_redacted.v`
-(`9,992,158` B, SHA-256 `1e563262…04c7ef`), executes **`8` verified x86-64 JIT images**
+When built with `BAOCHIP_BIO_NETLIST_DIR` pointing at public `bio-labeled-redacted.v`
+(`10,399,630` B, SHA-256 `8c50c892…a01c483`), executes **`8` verified x86-64 JIT images**
 in-process (`NativeHmacHkdf`, `NativeVerilogSpan`, `NativeElabAig`, `NativeWordAig`,
 `NativeShardCover`, `NativeMulCut`, `Tier1.Host.CecX64`, `Tier1.Host.AriscaCheckX64`):
 1. **`NativeHmacHkdf` (`sha256HashProc` × `1`):** fail-closed SHA-256 verification of
-   `bio_netlist_redacted.v` against `BioArtifacts.bioNetlistSha256`.
+   `bio-labeled-redacted.v` against `BioArtifacts.bioNetlistSha256`.
 2. **Kernel `BijectiveRMap 11849` (`RMapBijectivity.PackedPerm16k`):** proves
    `Live.bijective_rmap_11849 : BijectiveRMap 11849 Live.rmap` directly in Lean's kernel
    (`<= std3`, `0` `_native_obs`).
@@ -104,7 +104,7 @@ in-process (`NativeHmacHkdf`, `NativeVerilogSpan`, `NativeElabAig`, `NativeWordA
 4. **`NativeElabAig` (`elabAigCheckProc` × `1` + `elabToMiterCheckProc` × `1`):** verifies the
    `11,849`-FF `ELAG` v1 lowering and `EMAP` right-half linkage into `origCec2BA`.
 5. **`NativeVerilogSpan` (`verilogSpanCheckProc` × `1`):** certifies `VSP1` contiguous byte-span
-   partitioning over SHA-256-pinned `bio_netlist_redacted.v` and internal `(w, v)`/`ELAG`
+   partitioning over SHA-256-pinned `bio-labeled-redacted.v` and internal `(w, v)`/`ELAG`
    consistency (does not parse Verilog syntax or bind cell semantics; `BioElab`/`BioCells` remain
    in the TCB per `VerilogSpanNative/Spec.lean`).
 6. **`NativeShardCover` (`trimWitnessProc` × `47` + `maskCoverProc` × `1`):** certifies every
@@ -364,14 +364,14 @@ private structure Phase4State where
   tCec          : Nat
   tAr           : Nat
 
-/-- Phase 1: Fail-closed locate + verified x86-64 SHA-256 attestation of `bio_netlist_redacted.v`.
+/-- Phase 1: Fail-closed locate + verified x86-64 SHA-256 attestation of `bio-labeled-redacted.v`.
 -/
 private def phase1AttestNetlistSha256 : MetaM Phase1State := do
   let t0 ← IO.monoMsNow
   let nlPath ← bioNetlistPath
+  unless ← nlPath.pathExists do
+    throwError "BioLiveWholeBlock: `{nlPath}` not found; run fetch_bio_netlist.sh"
   let nlBytes ← IO.FS.readBinFile nlPath
-  if isPlaceholderBytes nlBytes then
-    throwError "BioLiveWholeBlock: refusing to run on in-repo placeholder `{nlPath}`"
   unless nlBytes.size == bioNetlistSize do
     throwError "BioLiveWholeBlock: size mismatch {nlBytes.size} != {bioNetlistSize}"
   declareAttestedBioSha256 "BioLiveWholeBlock" liveNs nlBytes ``bioNetlistSha256Bytes

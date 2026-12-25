@@ -121,9 +121,8 @@ private meta partial def collectDiskHeaders (baseDir : System.FilePath) (src : S
       curMap ← collectDiskHeaders subDir hdrSrc curMap curVisited (depth - 1)
   return curMap
 
-private meta def loadCpp0FileUnit (baseHdrs : Std.HashMap String String) (pathStr : String) :
-    IO (String × Std.HashMap String String) := do
-  let fp : System.FilePath := pathStr
+private meta def loadCpp0FileUnit (baseHdrs : Std.HashMap String String)
+    (fp : System.FilePath) : IO (String × Std.HashMap String String) := do
   let src ← IO.FS.readFile fp
   let dir := fp.parent.getD (System.FilePath.mk ".")
   let hdrs ← collectDiskHeaders dir src baseHdrs
@@ -133,7 +132,8 @@ private meta def loadCpp0FileUnit (baseHdrs : Std.HashMap String String) (pathSt
 
 /-- Register a C++0 header loaded from disk in `C0.c0HeaderExt`. -/
 meta def elabCpp0HeaderFile (name : String) (pathStr : String) : CommandElabM Unit := do
-  let src ← IO.FS.readFile pathStr
+  let fp ← resolveRepoFilePath pathStr
+  let src ← IO.FS.readFile fp
   elabCpp0Header name src
 
 /-- Compile inline C++0 source with the full 7-pass pipeline and elaborate all definitions
@@ -166,7 +166,8 @@ meta def elabCpp0File (modPrefix? : Option Name) (pathStr : String)
     (realFnPtr : Bool := true)
     (contextParam? : Option ContextParamCfg := none) : CommandElabM Unit := do
   let baseHdrs := getC0Headers (← getEnv)
-  let (src, hdrs) ← loadCpp0FileUnit baseHdrs pathStr
+  let fp ← resolveRepoFilePath pathStr
+  let (src, hdrs) ← loadCpp0FileUnit baseHdrs fp
   let (tu, fnAttrs) ← match compileCpp0ToC0WithAttrs src hdrs (realFnPtr := realFnPtr)
       (contextParam? := contextParam?) with
     | .ok r => pure r
@@ -186,7 +187,9 @@ public meta def elabCpp0Files (modPrefix? : Option Name) (paths : List String)
     (realFnPtr : Bool := true)
     (contextParam? : Option ContextParamCfg := none) : CommandElabM Unit := do
   let baseHdrs := getC0Headers (← getEnv)
-  let units ← paths.mapM fun p => liftIO (loadCpp0FileUnit baseHdrs p)
+  let units ← paths.mapM fun p => do
+    let fp ← resolveRepoFilePath p
+    liftIO (loadCpp0FileUnit baseHdrs fp)
   let (tu, fnAttrs) ← match compileCpp0MultiToC0WithAttrs units (realFnPtr := realFnPtr)
       (contextParam? := contextParam?) with
     | .ok r => pure r
@@ -236,7 +239,8 @@ meta def elabCpp0FileAndRecordBytes (modPrefix? : Option Name)
     (realFnPtr : Bool := true)
     (contextParam? : Option ContextParamCfg := none) : CommandElabM Unit := do
   let baseHdrs := getC0Headers (← getEnv)
-  let (src, hdrs) ← loadCpp0FileUnit baseHdrs pathStr
+  let fp ← resolveRepoFilePath pathStr
+  let (src, hdrs) ← loadCpp0FileUnit baseHdrs fp
   let (tu, fnAttrs) ← match compileCpp0ToC0WithAttrs src hdrs (realFnPtr := realFnPtr)
       (contextParam? := contextParam?) with
     | .ok r => pure r

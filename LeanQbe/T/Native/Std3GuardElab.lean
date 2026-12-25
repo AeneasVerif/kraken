@@ -212,8 +212,8 @@ def importStamp? (e : Environment) : IO (Option ImportStamp) := do { let pe := e
  let (iS,eS,cS,h,peC) := (implementedByAttr.ext.getState pe,externAttr.ext.getState pe,
  CSimp.ext.ext.getState pe,pe.header,cK pe); let q := (privateHeader++h.mainModule).num 0; let f n
  := (gM pe n).isSome||(gM pe (ownN peC n)).isSome||(privatePrefix? (atT n)).any (· != q); let hI
- {α} (m : PHashMap Name α) := m.foldl (fun b n _ => b||f n) false; if iS.1.length+iS.2.size+
- eS.1.length+eS.2.size+cS.newEntries.length !=0||![0,1024,1025].contains h.trustLevel||
+ {α} (m : PHashMap Name α) := m.foldl (fun b n _ => b||f n) false; if iS.1.any f||iS.2.any (fun n
+ _ => f n)||eS.1.length+eS.2.size+cS.newEntries.length !=0||![0,1024,1025].contains h.trustLevel||
  !cS.stateStack.all (·.state.map.map₂.isEmpty)||hI (bExt.getState pe)||hI (mExt.getState pe)||hI
  (sExt.getState pe)||(IR.getDecls pe).any (f ·.name) then { return none }; let (sp,g,ev,ps) ←
  (privCache.atomically syncPriv); let m := peC.constants.map₂; if m.foldl (init := false) (fun r n

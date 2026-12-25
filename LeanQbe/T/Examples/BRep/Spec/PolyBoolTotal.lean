@@ -124,6 +124,12 @@ write directly into `&arena->tmp[k]`!). -/
       [ limbsPtr, BitVec.ofNat 64 st.len, BitVec.ofNat 64 st.cap, tmpPtr ] ⋆
      PbtU64ArrayAt limbsPtr st.limbs) m
 
+/-- Owned `BrepPbtArena` header + limb array + `k` leading scratch `BrepPbtNum` slots
+(`tmp[0..k-1]`, leaving `tmp[k..7]` in the caller's frame `R`!). -/
+@[expose] public def PbtArenaPrefixAt (arenaPtr limbsPtr tmpPtr : BitVec 64)
+    (st : PbtArenaState) (k : Nat) : Mem 64 → Prop :=
+  PbtArenaLimbsAt arenaPtr limbsPtr tmpPtr st ⋆ PbtNumSlots tmpPtr k
+
 /-- Full owned `BrepPbtArena` including its `8`-slot `tmp[0..7]` scratch array. -/
 @[expose] public def PbtArenaAt (arenaPtr : BitVec 64) (st : PbtArenaState) : Mem 64 → Prop :=
   fun m =>
@@ -352,6 +358,43 @@ separately so `filter_poly_in_bsp` can mutate `work[]`). -/
   hes.length < 2 ^ 57 ∧
   ∀ (i : Nat) (hi : i < hes.length),
     PbtCellHeRoAt (base + BitVec.ofNat 64 (64 * i)) (hes[i]'hi) m
+
+/-- Read-only contiguous `i64` array starting at `base` (stride `8`). -/
+@[expose] public def PbtI64RoArrayAt (base : BitVec 64) (xs : List Int) (m : Mem 64) : Prop :=
+  xs.length < 2 ^ 60 ∧
+  ∀ (i : Nat) (hi : i < xs.length),
+    -(2 ^ 63 : Int) ≤ xs[i]'hi ∧ xs[i]'hi < 2 ^ 63 ∧
+    loadVal m i64 (base + BitVec.ofNat 64 (8 * i)) = some (BitVec.ofInt 64 (xs[i]'hi))
+
+/-- Read-only 32-byte `BrepPbtNestForestView` header + read-only `parent[]`, `depth[]`,
+`in_shell[]` arrays. -/
+@[expose] public def PbtNestForestViewRoAt (p : BitVec 64) (n : Nat)
+    (parent depth inSh : List Nat) (m : Mem 64) : Prop :=
+  ∃ (parentPtr depthPtr inShPtr : BitVec 64),
+    n < 2 ^ 60 ∧
+    parent.length = n ∧ depth.length = n ∧ inSh.length = n ∧
+    loadVal m i64 p = some parentPtr ∧
+    loadVal m i64 (p + 8#64) = some depthPtr ∧
+    loadVal m i64 (p + 16#64) = some inShPtr ∧
+    loadVal m i64 (p + 24#64) = some (BitVec.ofNat 64 n) ∧
+    PbtU64RoArrayAt parentPtr parent m ∧
+    PbtU64RoArrayAt depthPtr depth m ∧
+    PbtU64RoArrayAt inShPtr inSh m
+
+/-- Owned 48-byte `BrepPbtNestedBoolOut` at `p`. -/
+@[expose] public def PbtNestedBoolOutAt (p : BitVec 64) (o : PbtNestedBoolOutModel) :
+    Mem 64 → Prop :=
+  fun m =>
+    o.inSolidA < 2 ^ 64 ∧ o.inSolidB < 2 ^ 64 ∧ o.inResult < 2 ^ 64 ∧
+    o.surviveAAtCell < 2 ^ 64 ∧ o.surviveBAtCell < 2 ^ 64 ∧ o.flipBOp < 2 ^ 64 ∧
+    array64 p
+      [ BitVec.ofNat 64 o.inSolidA, BitVec.ofNat 64 o.inSolidB
+      , BitVec.ofNat 64 o.inResult, BitVec.ofNat 64 o.surviveAAtCell
+      , BitVec.ofNat 64 o.surviveBAtCell, BitVec.ofNat 64 o.flipBOp ] m
+
+/-- Writable uninitialized 48-byte `BrepPbtNestedBoolOut` slot at `p`. -/
+@[expose] public def PbtNestedBoolOutSlot (p : BitVec 64) : Mem 64 → Prop :=
+  fun m => ∃ ws : List (BitVec 64), ws.length = 6 ∧ array64 p ws m
 
 /-- Helper: decode a `PbtPolyModel` vertex slice inside `(st, verts)` to `List HomPt3`. -/
 @[expose] public def pbtPolyVerts (limbs : List Nat) (verts : List PbtHomPtModel)
@@ -593,6 +636,225 @@ homogeneous straddling-edge intersection `homEdgeIsect p0 p1 e0 e1` (`W* > 0`). 
           res.toHomPt3 st'.limbs = target ∧
           (PbtArenaAt arenaPtr st' ⋆ PbtHomPtAt outPtr res ⋆ R) m') →
         (rc ≠ 1#64 → (PbtArenaAt arenaPtr st' ⋆ PbtHomPtSlot outPtr ⋆ R) m') →
+        Q (rc, ()) m'
+
+/-- 8a. Internal helper: `brep_pbt_bi_gcd_u64(a, b)` computes exact 64-bit unsigned GCD. -/
+@[expose] public def brepPbtBiGcdU64Spec : Spec [i64, i64] [i64] :=
+  fun (aBv, bBv, ()) m Q _ =>
+    Q (BitVec.ofNat 64 (Nat.gcd aBv.toNat bBv.toNat), ()) m
+
+/-- 8b. Internal helper: `brep_pbt_divrem_shl1(limbs, r_off, rlen, bit)` shifts `limbs[r_off..)`
+left by 1 bit and inserts `bit ∈ {0, 1}` in place, returning the new canonical `rlen'`. -/
+@[expose] public def brepPbtDivremShl1Spec : Spec [i64, i64, i64, i64] [i64] :=
+  fun (limbsPtr, rOffBv, rlenBv, bitBv, ()) m Q _ =>
+    ∃ (limbs : List Nat) (R : Mem 64 → Prop),
+      limbs.length ≤ pbtMaxCount ∧
+      bitBv.toNat ≤ 1 ∧
+      rOffBv.toNat + rlenBv.toNat < limbs.length ∧
+      (∀ k, k < rlenBv.toNat → limbs.getD (rOffBv.toNat + k) 0 < pbtLimbBase) ∧
+      (0 < rlenBv.toNat → 0 < limbs.getD (rOffBv.toNat + rlenBv.toNat - 1) 0) ∧
+      (PbtU64ArrayAt limbsPtr limbs ⋆ R) m ∧
+      ∀ (rlen' : Nat) (limbs' : List Nat) (m' : Mem 64),
+        limbs'.length = limbs.length →
+        rlen' ≤ rlenBv.toNat + 1 →
+        (∀ i, i < limbs.length → (i < rOffBv.toNat ∨ rOffBv.toNat + rlen' ≤ i) →
+          limbs'.getD i 0 = limbs.getD i 0) →
+        (∀ k, k < rlen' → limbs'.getD (rOffBv.toNat + k) 0 < pbtLimbBase) →
+        (0 < rlen' → 0 < limbs'.getD (rOffBv.toNat + rlen' - 1) 0) →
+        pbtLimbsVal ((limbs'.drop rOffBv.toNat).take rlen') =
+          2 * pbtLimbsVal ((limbs.drop rOffBv.toNat).take rlenBv.toNat) + bitBv.toNat →
+        (PbtU64ArrayAt limbsPtr limbs' ⋆ R) m' →
+        Q (BitVec.ofNat 64 rlen', ()) m'
+
+/-- 8c. Internal helper: `brep_pbt_divrem_sub_trim(limbs, r_off, rlen, boff, blen)` performs
+in-place `r -= b` (when `r ≥ b`) and trims leading zero limbs, returning new canonical `rlen'`. -/
+@[expose] public def brepPbtDivremSubTrimSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
+  fun (limbsPtr, rOffBv, rlenBv, bOffBv, bLenBv, ()) m Q _ =>
+    ∃ (limbs : List Nat) (R : Mem 64 → Prop),
+      limbs.length ≤ pbtMaxCount ∧
+      bOffBv.toNat + bLenBv.toNat ≤ rOffBv.toNat ∧
+      rOffBv.toNat + rlenBv.toNat ≤ limbs.length ∧
+      bLenBv.toNat ≤ rlenBv.toNat ∧
+      (∀ k, k < rlenBv.toNat → limbs.getD (rOffBv.toNat + k) 0 < pbtLimbBase) ∧
+      (∀ k, k < bLenBv.toNat → limbs.getD (bOffBv.toNat + k) 0 < pbtLimbBase) ∧
+      pbtLimbsVal ((limbs.drop bOffBv.toNat).take bLenBv.toNat) ≤
+        pbtLimbsVal ((limbs.drop rOffBv.toNat).take rlenBv.toNat) ∧
+      (PbtU64ArrayAt limbsPtr limbs ⋆ R) m ∧
+      ∀ (rlen' : Nat) (limbs' : List Nat) (m' : Mem 64),
+        limbs'.length = limbs.length →
+        rlen' ≤ rlenBv.toNat →
+        (∀ i, i < limbs.length → (i < rOffBv.toNat ∨ rOffBv.toNat + rlenBv.toNat ≤ i) →
+          limbs'.getD i 0 = limbs.getD i 0) →
+        (∀ k, k < rlen' → limbs'.getD (rOffBv.toNat + k) 0 < pbtLimbBase) →
+        (0 < rlen' → 0 < limbs'.getD (rOffBv.toNat + rlen' - 1) 0) →
+        pbtLimbsVal ((limbs'.drop rOffBv.toNat).take rlen') =
+          pbtLimbsVal ((limbs.drop rOffBv.toNat).take rlenBv.toNat) -
+          pbtLimbsVal ((limbs.drop bOffBv.toNat).take bLenBv.toNat) →
+        (PbtU64ArrayAt limbsPtr limbs' ⋆ R) m' →
+        Q (BitVec.ofNat 64 rlen', ()) m'
+
+/-- 8d. Internal helper: `brep_pbt_divrem_core_loop(limbs, a, b, q_off, r_off)` zeroes
+`limbs[q_off .. q_off + a.len + b.len]` and runs exact restoring division `|a| = q * |b| + r`. -/
+@[expose] public def brepPbtDivremCoreLoopSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
+  fun (limbsPtr, aPtr, bPtr, qOffBv, rOffBv, ()) m Q _ =>
+    ∃ (limbs : List Nat) (a b : PbtNumModel) (R : Mem 64 → Prop),
+      limbs.length ≤ pbtMaxCount ∧
+      0 < a.len ∧ 0 < b.len ∧
+      a.off + a.len ≤ qOffBv.toNat ∧ b.off + b.len ≤ qOffBv.toNat ∧
+      rOffBv.toNat = qOffBv.toNat + a.len ∧
+      qOffBv.toNat + a.len + b.len + 1 ≤ limbs.length ∧
+      PbtNumWf limbs a ∧ PbtNumWf limbs b ∧
+      (PbtU64ArrayAt limbsPtr limbs ⋆ R) m ∧
+      (∀ mR, R mR → PbtNumRoAt aPtr a mR ∧ PbtNumRoAt bPtr b mR) ∧
+      ∀ (rlen : Nat) (limbs' : List Nat) (m' : Mem 64),
+        limbs'.length = limbs.length →
+        rlen ≤ b.len →
+        (∀ i, i < qOffBv.toNat → limbs'.getD i 0 = limbs.getD i 0) →
+        (∀ k, k < a.len → limbs'.getD (qOffBv.toNat + k) 0 < pbtLimbBase) →
+        (∀ k, k < rlen → limbs'.getD (rOffBv.toNat + k) 0 < pbtLimbBase) →
+        (0 < rlen → 0 < limbs'.getD (rOffBv.toNat + rlen - 1) 0) →
+        pbtLimbsVal ((limbs'.drop qOffBv.toNat).take a.len) *
+            pbtLimbsVal (pbtNumSlice limbs b) +
+          pbtLimbsVal ((limbs'.drop rOffBv.toNat).take rlen) =
+            pbtLimbsVal (pbtNumSlice limbs a) →
+        pbtLimbsVal ((limbs'.drop rOffBv.toNat).take rlen) <
+          pbtLimbsVal (pbtNumSlice limbs b) →
+        (PbtU64ArrayAt limbsPtr limbs' ⋆ R) m' →
+        Q (BitVec.ofNat 64 rlen, ()) m'
+
+/-- 8e. Internal helper: `brep_pbt_bi_divrem_mag(arena, a, b, out_q, out_r) -> {1, 5, 6}` computes
+exact unsigned multi-limb division `|a| = q * |b| + r` (`0 ≤ r < |b|`), with **TOTAL CORRECTNESS**:
+whenever `0 < b.len` and `pbtDivArenaBound a.len b.len ≤ st.cap - st.len`, ALWAYS returns `1#64`! -/
+@[expose] public def brepPbtBiDivremMagSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
+  fun (arenaPtr, aPtr, bPtr, outQPtr, outRPtr, ()) m Q _ =>
+    ∃ (limbsPtr tmpPtr : BitVec 64) (st : PbtArenaState) (a b : PbtNumModel)
+      (R : Mem 64 → Prop),
+      PbtNumInArena st a ∧ PbtNumInArena st b ∧
+      (PbtArenaLimbsAt arenaPtr limbsPtr tmpPtr st ⋆ PbtNumSlot outQPtr ⋆
+       PbtNumSlot outRPtr ⋆ R) m ∧
+      (∀ mR, R mR → PbtNumRoAt aPtr a mR ∧ PbtNumRoAt bPtr b mR) ∧
+      let va := pbtLimbsVal (pbtNumSlice st.limbs a)
+      let vb := pbtLimbsVal (pbtNumSlice st.limbs b)
+      let hasRoom : Prop :=
+        a.len ≤ pbtMaxCount ∧ b.len ≤ pbtMaxCount ∧
+        pbtDivArenaBound a.len b.len ≤ st.cap - st.len
+      ∀ (rc : BitVec 64) (st' : PbtArenaState) (m' : Mem 64),
+        (rc = 1#64 ∨ rc = 5#64 ∨ rc = 6#64) →
+        st'.Wf → st.Extends st' →
+        (rc = 6#64 ↔ b.len = 0) →
+        (b.len = 0 → rc = 6#64 ∧ st' = st ∧ m' = m) →
+        (0 < b.len → hasRoom → rc = 1#64) →
+        (rc = 1#64 → 0 < b.len ∧
+          st'.len ≤ st.len + pbtDivArenaBound a.len b.len ∧
+          ∃ q r : PbtNumModel,
+            PbtNumInArena st' q ∧ PbtNumInArena st' r ∧
+            q.neg = 0 ∧ r.neg = 0 ∧
+            q.len ≤ a.len ∧ r.len ≤ b.len ∧
+            pbtLimbsVal (pbtNumSlice st'.limbs q) = va / vb ∧
+            pbtLimbsVal (pbtNumSlice st'.limbs r) = va % vb ∧
+            (PbtArenaLimbsAt arenaPtr limbsPtr tmpPtr st' ⋆
+             PbtNumAt outQPtr q ⋆ PbtNumAt outRPtr r ⋆ R) m') →
+        (rc ≠ 1#64 →
+          (PbtArenaLimbsAt arenaPtr limbsPtr tmpPtr st' ⋆
+           PbtNumSlot outQPtr ⋆ PbtNumSlot outRPtr ⋆ R) m') →
+        Q (rc, ()) m'
+
+/-- 8f. `brep_pbt_bi_divexact(arena, a, b, out_q) -> {1, 5, 6}` computes exact signed division
+`a / b` (using only `tmp[0..1]`), with **TOTAL CORRECTNESS**: whenever `0 < b.len`,
+`pbtNumVal st.limbs b ∣ pbtNumVal st.limbs a`, and `pbtDivArenaBound a.len b.len ≤ st.cap - st.len`,
+ALWAYS returns `1#64`! -/
+@[expose] public def brepPbtBiDivexactSpec : Spec [i64, i64, i64, i64] [i64] :=
+  fun (arenaPtr, aPtr, bPtr, outQPtr, ()) m Q _ =>
+    ∃ (limbsPtr tmpPtr : BitVec 64) (st : PbtArenaState) (a b : PbtNumModel)
+      (R : Mem 64 → Prop),
+      PbtNumInArena st a ∧ PbtNumInArena st b ∧
+      (PbtArenaPrefixAt arenaPtr limbsPtr tmpPtr st 2 ⋆ PbtNumSlot outQPtr ⋆ R) m ∧
+      (∀ mR, R mR → PbtNumRoAt aPtr a mR ∧ PbtNumRoAt bPtr b mR) ∧
+      let za := pbtNumVal st.limbs a
+      let zb := pbtNumVal st.limbs b
+      let exactDiv : Prop := 0 < b.len ∧ zb ∣ za
+      let hasRoom : Prop :=
+        a.len ≤ pbtMaxCount ∧ b.len ≤ pbtMaxCount ∧
+        pbtDivArenaBound a.len b.len ≤ st.cap - st.len
+      ∀ (rc : BitVec 64) (st' : PbtArenaState) (m' : Mem 64),
+        (rc = 1#64 ∨ rc = 5#64 ∨ rc = 6#64) →
+        st'.Wf → st.Extends st' →
+        (rc = 6#64 → ¬ exactDiv) →
+        (exactDiv → hasRoom → rc = 1#64) →
+        (rc = 1#64 → exactDiv ∧
+          st'.len ≤ st.len + pbtDivArenaBound a.len b.len ∧
+          ∃ q : PbtNumModel,
+            PbtNumInArena st' q ∧
+            q.len ≤ a.len ∧
+            pbtNumVal st'.limbs q * zb = za ∧
+            pbtNumVal st'.limbs q = za / zb ∧
+            (PbtArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 2 ⋆ PbtNumAt outQPtr q ⋆ R) m') →
+        (rc ≠ 1#64 →
+          (PbtArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 2 ⋆ PbtNumSlot outQPtr ⋆ R) m') →
+        Q (rc, ()) m'
+
+/-- 8g. `brep_pbt_bi_gcd(arena, a, b, out_g) -> {1, 5}` computes exact arbitrary-precision
+non-negative Euclidean `gcd(|a|, |b|)` (using only `tmp[0..3]`, ZERO artificial iteration cap!),
+with **TOTAL CORRECTNESS**: whenever `a.len, b.len ≤ pbtMaxCount` and
+`pbtGcdArenaBound a.len b.len ≤ st.cap - st.len`, ALWAYS returns `1#64`! -/
+@[expose] public def brepPbtBiGcdSpec : Spec [i64, i64, i64, i64] [i64] :=
+  fun (arenaPtr, aPtr, bPtr, outGPtr, ()) m Q _ =>
+    ∃ (limbsPtr tmpPtr : BitVec 64) (st : PbtArenaState) (a b : PbtNumModel)
+      (R : Mem 64 → Prop),
+      PbtNumInArena st a ∧ PbtNumInArena st b ∧
+      (PbtArenaPrefixAt arenaPtr limbsPtr tmpPtr st 4 ⋆ PbtNumSlot outGPtr ⋆ R) m ∧
+      (∀ mR, R mR → PbtNumRoAt aPtr a mR ∧ PbtNumRoAt bPtr b mR) ∧
+      let ga : Nat := Nat.gcd (pbtLimbsVal (pbtNumSlice st.limbs a))
+                              (pbtLimbsVal (pbtNumSlice st.limbs b))
+      let hasRoom : Prop :=
+        a.len ≤ pbtMaxCount ∧ b.len ≤ pbtMaxCount ∧
+        pbtGcdArenaBound a.len b.len ≤ st.cap - st.len
+      ∀ (rc : BitVec 64) (st' : PbtArenaState) (m' : Mem 64),
+        (rc = 1#64 ∨ rc = 5#64) →
+        st'.Wf → st.Extends st' →
+        (hasRoom → rc = 1#64) →
+        (rc = 1#64 →
+          st'.len ≤ st.len + pbtGcdArenaBound a.len b.len ∧
+          ∃ g : PbtNumModel,
+            PbtNumInArena st' g ∧ g.neg = 0 ∧
+            g.len ≤ max a.len b.len ∧
+            pbtLimbsVal (pbtNumSlice st'.limbs g) = ga ∧
+            pbtNumVal st'.limbs g = (ga : Int) ∧
+            (PbtArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 4 ⋆ PbtNumAt outGPtr g ⋆ R) m') →
+        (rc = 5#64 →
+          (PbtArenaPrefixAt arenaPtr limbsPtr tmpPtr st' 4 ⋆ PbtNumSlot outGPtr ⋆ R) m') →
+        Q (rc, ()) m'
+
+/-- 8h. `brep_pbt_reduce_hom_pt(arena, pt) -> {1, 5, 6}` divides `(X, Y, Z, W)` in place by
+`g = gcd(W, |X|, |Y|, |Z|) > 0`, with **TOTAL CORRECTNESS**:
+* `rc = 6#64 ↔ ¬ (0 < pt.w.len ∧ pt.w.neg = 0)` (`m' = m` on invalid input),
+* whenever `0 < pt.w.len ∧ pt.w.neg = 0` and `pbtReduceHomPtArenaBound maxL ≤ st.cap - st.len`,
+  ALWAYS returns `1#64` and yields `res.toHomPt3 st'.limbs = pbtReduceHomPt (pt.toHomPt3 st.limbs)`
+  with `pbtHomPtGcd = 1`! -/
+@[expose] public def brepPbtReduceHomPtSpec : Spec [i64, i64] [i64] :=
+  fun (arenaPtr, ptPtr, ()) m Q _ =>
+    ∃ (st : PbtArenaState) (pt : PbtHomPtModel) (R : Mem 64 → Prop),
+      PbtHomPtInArena st pt ∧
+      (PbtArenaAt arenaPtr st ⋆ PbtHomPtAt ptPtr pt ⋆ R) m ∧
+      let valid : Prop := 0 < pt.w.len ∧ pt.w.neg = 0
+      let maxL : Nat := max (max pt.x.len pt.y.len) (max pt.z.len pt.w.len)
+      let hasRoom : Prop :=
+        maxL ≤ pbtMaxCount ∧ pbtReduceHomPtArenaBound maxL ≤ st.cap - st.len
+      let target : HomPt3 := pbtReduceHomPt (pt.toHomPt3 st.limbs)
+      ∀ (rc : BitVec 64) (st' : PbtArenaState) (m' : Mem 64),
+        (rc = 1#64 ∨ rc = 5#64 ∨ rc = 6#64) →
+        st'.Wf → st.Extends st' →
+        (rc = 6#64 ↔ ¬ valid) →
+        (¬ valid → rc = 6#64 ∧ st' = st ∧ m' = m) →
+        (valid → hasRoom → rc = 1#64) →
+        (rc = 1#64 → valid ∧
+          st'.len ≤ st.len + pbtReduceHomPtArenaBound maxL ∧
+          ∃ res : PbtHomPtModel,
+            PbtHomPtValidInArena st' res ∧
+            res.toHomPt3 st'.limbs = target ∧
+            (PbtArenaAt arenaPtr st' ⋆ PbtHomPtAt ptPtr res ⋆ R) m') →
+        (rc ≠ 1#64 →
+          (PbtArenaAt arenaPtr st' ⋆ PbtHomPtAt ptPtr pt ⋆ R) m') →
         Q (rc, ()) m'
 
 /-- 9. `brep_pbt_copy_pt(dst, src) -> 1`: 16-word `BrepPbtHomPt` copy helper. -/
@@ -1052,7 +1314,92 @@ partitions faces into `nShells` disjoint watertight 2-manifold closed shells via
         (rc = 6#64 → m' = m) →
         Q (rc, ()) m'
 
-/-- Complete `21`-function `SpecEntry` table aligned 1-to-1 with `brepPolyBoolTotal_fns`. -/
+/-- 17a. Internal helper: `brep_pbt_validate_nesting_input(n, vol_sign, contains) -> {1, 6}`
+certifies **EXACT BICONDITIONAL TOTAL CORRECTNESS**: `rc = 1#64 ↔ PbtNestingInputValid`. -/
+@[expose] public def brepPbtValidateNestingInputSpec : Spec [i64, i64, i64] [i64] :=
+  fun (nBv, volSignPtr, containsPtr, ()) m Q _ =>
+    ∃ (volSign : List Int) (contains : List Nat),
+      nBv.toNat < 2 ^ 30 ∧
+      volSign.length = nBv.toNat ∧
+      contains.length = nBv.toNat * nBv.toNat ∧
+      PbtI64RoArrayAt volSignPtr volSign m ∧
+      PbtU64RoArrayAt containsPtr contains m ∧
+      ∀ (rc : BitVec 64),
+        (rc = 1#64 ∨ rc = 6#64) →
+        (rc = 1#64 ↔ PbtNestingInputValid nBv.toNat volSign contains) →
+        Q (rc, ()) m
+
+/-- 17. `brep_pbt_build_nesting_tree(n, vol_sign, contains, out_parent, out_depth) -> {1, 6}`
+builds the unique arbitrary-depth shell nesting forest with **EXACT BICONDITIONAL TOTAL
+CORRECTNESS**: `rc = 1#64 ↔ PbtNestingInputValid`, writing exact `pbtBuildNestingParent` &
+`pbtBuildNestingDepth` on `1#64` and preserving `m' = m` on `6#64`. -/
+@[expose] public def brepPbtBuildNestingTreeSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
+  fun (nBv, volSignPtr, containsPtr, outParentPtr, outDepthPtr, ()) m Q _ =>
+    ∃ (volSign : List Int) (contains : List Nat) (R : Mem 64 → Prop),
+      nBv.toNat < 2 ^ 30 ∧
+      volSign.length = nBv.toNat ∧
+      contains.length = nBv.toNat * nBv.toNat ∧
+      (PbtU64Slots outParentPtr nBv.toNat ⋆ PbtU64Slots outDepthPtr nBv.toNat ⋆ R) m ∧
+      (∀ mR, R mR → PbtI64RoArrayAt volSignPtr volSign mR ∧
+        PbtU64RoArrayAt containsPtr contains mR) ∧
+      ∀ (rc : BitVec 64) (m' : Mem 64),
+        (rc = 1#64 ∨ rc = 6#64) →
+        (rc = 1#64 ↔ PbtNestingInputValid nBv.toNat volSign contains) →
+        (rc = 1#64 →
+          (PbtU64ArrayAt outParentPtr (pbtBuildNestingParent nBv.toNat contains) ⋆
+           PbtU64ArrayAt outDepthPtr (pbtBuildNestingDepth nBv.toNat contains) ⋆ R) m') →
+        (rc = 6#64 → m' = m) →
+        Q (rc, ()) m'
+
+/-- 18a. Internal helper: `brep_pbt_eval_forest_parity(fv) -> {0, 1, 6}` validates a nesting forest
+and membership bitvector with **EXACT BICONDITIONAL TOTAL CORRECTNESS**: returns `0#64` or `1#64`
+(`pbtForestParityMem`) iff `PbtNestForestViewValid`, else `6#64`. -/
+@[expose] public def brepPbtEvalForestParitySpec : Spec [i64] [i64] :=
+  fun (fvPtr, ()) m Q _ =>
+    ∃ (n : Nat) (parent depth inSh : List Nat),
+      PbtNestForestViewRoAt fvPtr n parent depth inSh m ∧
+      ∀ (rc : BitVec 64),
+        (rc = 0#64 ∨ rc = 1#64 ∨ rc = 6#64) →
+        (rc ≠ 6#64 ↔ PbtNestForestViewValid n parent depth inSh) →
+        (PbtNestForestViewValid n parent depth inSh →
+          pbtForestParityMem n depth inSh ≤ 1 ∧
+          rc = BitVec.ofNat 64 (pbtForestParityMem n depth inSh)) →
+        Q (rc, ()) m
+
+/-- 18. `brep_pbt_eval_nested_bool_mask(forest_A, forest_B, op, out, out_flags_A, out_flags_B)`
+evaluates exact arbitrary-depth parity-depth solid membership & regularized Boolean truth/survival/
+orientation flags with **EXACT BICONDITIONAL TOTAL CORRECTNESS**:
+`rc = 1#64 ↔ (op ≤ 2 ∧ PbtNestForestViewValid A ∧ PbtNestForestViewValid B)`. -/
+@[expose] public def brepPbtEvalNestedBoolMaskSpec :
+    Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun (fvAPtr, fvBPtr, opBv, outPtr, flagsAPtr, flagsBPtr, ()) m Q _ =>
+    ∃ (nA nB : Nat) (parA depA inShA parB depB inShB : List Nat) (R : Mem 64 → Prop),
+      (PbtNestedBoolOutSlot outPtr ⋆ PbtU64Slots flagsAPtr nA ⋆
+       PbtU64Slots flagsBPtr nB ⋆ R) m ∧
+      (∀ mR, R mR →
+        PbtNestForestViewRoAt fvAPtr nA parA depA inShA mR ∧
+        PbtNestForestViewRoAt fvBPtr nB parB depB inShB mR) ∧
+      let valid : Prop :=
+        opBv.toNat ≤ 2 ∧
+        PbtNestForestViewValid nA parA depA inShA ∧
+        PbtNestForestViewValid nB parB depB inShB
+      let inA := pbtForestParityMem nA depA inShA
+      let inB := pbtForestParityMem nB depB inShB
+      let flagsA := (List.range nA).map fun i =>
+        pbtNestedShellFlagA opBv.toNat inB (depA.getD i 0) (inShA.getD i 0)
+      let flagsB := (List.range nB).map fun j =>
+        pbtNestedShellFlagB opBv.toNat inA (depB.getD j 0) (inShB.getD j 0)
+      ∀ (rc : BitVec 64) (m' : Mem 64),
+        (rc = 1#64 ∨ rc = 6#64) →
+        (rc = 1#64 ↔ valid) →
+        (rc = 1#64 →
+          (PbtNestedBoolOutAt outPtr (pbtEvalNestedBoolOut opBv.toNat inA inB) ⋆
+           PbtU64ArrayAt flagsAPtr flagsA ⋆
+           PbtU64ArrayAt flagsBPtr flagsB ⋆ R) m') →
+        (rc = 6#64 → m' = m) →
+        Q (rc, ()) m'
+
+/-- Complete `34`-function `SpecEntry` table aligned 1-to-1 with `brepPolyBoolTotal_fns`. -/
 @[expose] public def brepPolyBoolTotalSpecs : List SpecEntry :=
   [ { name := "brep_pbt_bi_cmp_mag", as := [i64, i64, i64, i64, i64], rs := [i64],
       spec := brepPbtBiCmpMagSpec }
@@ -1074,6 +1421,22 @@ partitions faces into `nShells` disjoint watertight 2-manifold closed shells via
       spec := brepPbtHomPtEqSpec }
   , { name := "brep_pbt_hom_edge_isect", as := [i64, i64, i64, i64, i64, i64], rs := [i64],
       spec := brepPbtHomEdgeIsectSpec }
+  , { name := "brep_pbt_bi_gcd_u64", as := [i64, i64], rs := [i64],
+      spec := brepPbtBiGcdU64Spec }
+  , { name := "brep_pbt_divrem_shl1", as := [i64, i64, i64, i64], rs := [i64],
+      spec := brepPbtDivremShl1Spec }
+  , { name := "brep_pbt_divrem_sub_trim", as := [i64, i64, i64, i64, i64], rs := [i64],
+      spec := brepPbtDivremSubTrimSpec }
+  , { name := "brep_pbt_divrem_core_loop", as := [i64, i64, i64, i64, i64], rs := [i64],
+      spec := brepPbtDivremCoreLoopSpec }
+  , { name := "brep_pbt_bi_divrem_mag", as := [i64, i64, i64, i64, i64], rs := [i64],
+      spec := brepPbtBiDivremMagSpec }
+  , { name := "brep_pbt_bi_divexact", as := [i64, i64, i64, i64], rs := [i64],
+      spec := brepPbtBiDivexactSpec }
+  , { name := "brep_pbt_bi_gcd", as := [i64, i64, i64, i64], rs := [i64],
+      spec := brepPbtBiGcdSpec }
+  , { name := "brep_pbt_reduce_hom_pt", as := [i64, i64], rs := [i64],
+      spec := brepPbtReduceHomPtSpec }
   , { name := "brep_pbt_copy_pt", as := [i64, i64], rs := [i64],
       spec := brepPbtCopyPtSpec }
   , { name := "brep_pbt_sh_emit_side", as := [i64, i64, i64, i64], rs := [i64],
@@ -1098,6 +1461,14 @@ partitions faces into `nShells` disjoint watertight 2-manifold closed shells via
       spec := brepPbtPairPinchEdgeSpec }
   , { name := "brep_pbt_extract_cellular_shells", as := [i64, i64, i64, i64, i64, i64], rs := [i64],
       spec := brepPbtExtractCellularShellsSpec }
+  , { name := "brep_pbt_validate_nesting_input", as := [i64, i64, i64], rs := [i64],
+      spec := brepPbtValidateNestingInputSpec }
+  , { name := "brep_pbt_build_nesting_tree", as := [i64, i64, i64, i64, i64], rs := [i64],
+      spec := brepPbtBuildNestingTreeSpec }
+  , { name := "brep_pbt_eval_forest_parity", as := [i64], rs := [i64],
+      spec := brepPbtEvalForestParitySpec }
+  , { name := "brep_pbt_eval_nested_bool_mask", as := [i64, i64, i64, i64, i64, i64], rs := [i64],
+      spec := brepPbtEvalNestedBoolMaskSpec }
   ]
 
 end LeanQbe.T.Examples.BRep.Spec

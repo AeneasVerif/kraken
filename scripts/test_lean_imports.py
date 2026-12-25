@@ -522,5 +522,70 @@ class TestSingleImportLongLineHardening(unittest.TestCase):
         self.assertEqual([x["line"] for x in rep5["long_lines"]], [2])
 
 
+class TestBareRepoReadFileGuard(unittest.TestCase):
+    """Regression guard rejecting bare CWD-relative `IO.FS.read[Bin]File` in `LeanQbe/`."""
+
+    def test_rejects_bare_repo_relative_reads_in_leanqbe(self) -> None:
+        bad_cases = (
+            'let s ← IO.FS.readFile "LeanQbe/T/LeanLCNF/c0/lcnf_c0_rt.h"\n',
+            'let b ← IO.FS.readBinFile "tier1/foo.bin"\n',
+            'let s ← IO.FS.readFile ("native/foo.h")\n',
+            'let s ← IO.FS.readFile <| "attest/a.txt"\n',
+            'let s ← IO.FS.readFile (System.FilePath.mk "examples/a.c")\n',
+            'let s ← IO.FS.readFile\n  "tools/config.json"\n',
+        )
+        for idx, snippet in enumerate(bad_cases):
+            with self.subTest(case=idx, snippet=snippet):
+                errs = li.check_bare_repo_read_file("LeanQbe/T/Demo.lean", f"module\n{snippet}")
+                self.assertEqual(len(errs), 1, f"expected 1 error for {snippet!r}, got {errs}")
+                self.assertIn("resolveRepoFilePath", errs[0])
+
+    def test_allows_resolved_paths_comments_strings_and_non_leanqbe(self) -> None:
+        ok_src = (
+            "module\n"
+            '-- IO.FS.readFile "LeanQbe/T/LeanLCNF/c0/lcnf_c0_rt.h"\n'
+            '/- IO.FS.readBinFile "tier1/foo.bin" -/\n'
+            'def doc : String := "IO.FS.readFile \\"LeanQbe/a.h\\""\n'
+            'def f := do\n'
+            '  let p ← resolveRepoFilePath "LeanQbe/T/LeanLCNF/c0/lcnf_c0_rt.h"\n'
+            '  let _ ← IO.FS.readFile p\n'
+            '  let _ ← IO.FS.readFile "/proc/cpuinfo"\n'
+            '  pure ()\n'
+        )
+        self.assertEqual(li.check_bare_repo_read_file("LeanQbe/T/Ok.lean", ok_src), [])
+        # Files outside LeanQbe/ (e.g., LeanQbeTest/) are not flagged by this guard.
+        self.assertEqual(
+            li.check_bare_repo_read_file(
+                "LeanQbeTest/T/Ok.lean",
+                'module\ndef f := IO.FS.readFile "native/Test/VerifiedKernelTest.lean"\n',
+            ),
+            [],
+        )
+
+    def test_preflight_hygiene_wires_bare_repo_read_guard(self) -> None:
+        repo = _RatchetGitRepo()
+        try:
+            base = repo.setup_base({"LeanQbe/T/A.lean": "module\ndef ok : Nat := 1\n"})
+            repo.apply_head(
+                {
+                    "LeanQbe/T/A.lean": (
+                        "module\n"
+                        'def bad : IO String := IO.FS.readFile "LeanQbe/T/LeanLCNF/c0/lcnf_c0_rt.h"\n'
+                    )
+                }
+            )
+            _, errs = li.run_preflight_lean_hygiene(repo.root, base)
+            self.assertTrue(
+                any("resolveRepoFilePath" in e for e in errs),
+                f"expected bare repo read error, got: {errs}",
+            )
+        finally:
+            repo.close()
+
+    def test_repo_wide_leanqbe_has_zero_bare_repo_reads(self) -> None:
+        errs = li.scan_bare_repo_read_files(REPO_ROOT)
+        self.assertEqual(errs, [], f"unexpected bare CWD-relative reads in LeanQbe/: {errs}")
+
+
 if __name__ == "__main__":
     unittest.main()

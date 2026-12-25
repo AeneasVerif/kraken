@@ -36,10 +36,10 @@ meta import LeanQbe.T.Native.Std3Guard
 
 Opt-in Tier-1 theorem module (NOT in `defaultTargets` in `tier1/lakefile.toml`, so CI without the
 external netlist stays green). When built with `BAOCHIP_BIO_NETLIST_DIR` pointing at the external
-SHA-256-pinned `bio_netlist_redacted.v`:
+SHA-256-pinned `bio-labeled-redacted.v`:
 
 1. Reads the external netlist **once** fail-closed via S0's `BioNetlistLocate.bioNetlistPath`
-   (rejecting the in-repo placeholder and checking exact byte size `9,992,158`), then attests
+   (checking exact byte size `10,399,630`), then attests
    SHA-256 directly on the **exact in-memory `nlBytes` buffer** via LeanQbe's in-process verified
    x86-64 JIT `NativeHmacHkdf.sha256HashProc` (~20 ms, zero external `sha256sum` subprocess, zero
    TOCTOU file re-open), declaring `Live.bioNetlist_sha256_verified` (`<= std3` + `1`
@@ -104,7 +104,7 @@ end
 meta section
 
 /-- Fast native-`String.splitOn` extractor isolating `module <name> ... endmodule` blocks directly
-from the in-memory verified `nlBytes` buffer (zero TOCTOU file re-open, ~968 module chunks instead
+from the in-memory verified `nlBytes` buffer (zero TOCTOU file re-open, ~971 module chunks instead
 of 10M-byte bytecode loops). -/
 private def extractWantedModulesFast (bytes : ByteArray) (wanted : List String) : String :=
   Id.run do
@@ -130,9 +130,9 @@ run_meta do
   -- 1. Single-read fail-closed locate + exact size + verified x86-64 JIT SHA-256 attestation
   --    (zero external subprocesses, zero TOCTOU file re-open)
   let nlPath ← bioNetlistPath
+  unless ← nlPath.pathExists do
+    throwError "BioLivePioDividerThm: `{nlPath}` not found; run fetch_bio_netlist.sh"
   let nlBytes ← IO.FS.readBinFile nlPath
-  if isPlaceholderBytes nlBytes then
-    throwError "BioLivePioDividerThm: refusing to run on in-repo placeholder `{nlPath}`"
   unless nlBytes.size == bioNetlistSize do
     throwError "BioLivePioDividerThm: size mismatch {nlBytes.size} != {bioNetlistSize}"
   let (shaRes, hShaPost) ← Core.withCurrHeartbeats <|

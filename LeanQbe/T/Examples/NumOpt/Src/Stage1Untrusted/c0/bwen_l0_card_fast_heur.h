@@ -761,6 +761,13 @@ BWEN_FN void l0c_eval_node(L0CardState *st, u8 *assign, u64 k1,
         st->ev_ws_len = nz_ws;
         return;
       }
+      if (iv_is_finite(st->cert.D_lo) && (!have_mid_th || st->cert.D_lo > mid_best_d_lo)) {
+        mid_best_d_lo = st->cert.D_lo;
+        mid_best_mu = st->cert_mu;
+        u64 ti = 0ULL;
+        while (ti < n) { st->mc_thetas[ti] = st->theta_buf[ti]; ti = ti + 1ULL; }
+        have_mid_th = true;
+      }
       k_sv = 0ULL;
       while (k_sv < ws_len) { st->ws_idx[k_sv] = st->cand_supp2[k_sv]; k_sv = k_sv + 1ULL; }
     }

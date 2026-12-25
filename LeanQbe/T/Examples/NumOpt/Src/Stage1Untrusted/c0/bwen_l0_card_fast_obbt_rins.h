@@ -694,7 +694,7 @@ BWEN_FN void l0c_obbt_init(L0CardState *st) {
   BwenProb *prob = st->prob_mut;
   u64 n = prob->n; u64 p = prob->p;
   prob->hi = st->orig_hi;
-  st->obbt_nonneg_ok = 0ULL; st->obbt_emit_cnt = 0ULL;
+  st->obbt_nonneg_ok = 0ULL; st->obbt_emit_cnt = 0ULL; st->emit_kkt_len = 0ULL;
   st->obbt_tightened_cnt = 0ULL; st->obbt_pool_len = 0ULL;
   st->obbt_P_cut = iv_pinf(); st->obbt_best_P_hi = iv_pinf();
   u64 j = 0ULL; bool ok = true;
@@ -703,7 +703,9 @@ BWEN_FN void l0c_obbt_init(L0CardState *st) {
     if (!iv_is_finite(prob->lo[j]) || !(prob->lo[j] >= 0.0)) { ok = false; }
     j = j + 1ULL;
   }
-  if ((st->flags & L0_CARD_FAST_FLAG_OBBT) == 0ULL || !ok) { return; }
+  if ((st->flags & (L0_CARD_FAST_FLAG_OBBT | L0_CARD_FAST_FLAG_KKT_OBBT)) == 0ULL || !ok) {
+    return;
+  }
   u64 tot = n * p; u64 i = 0ULL;
   while (i < tot) {
     if (!iv_is_finite(prob->X[i]) || !(prob->X[i] >= 0.0)) { ok = false; break; }
@@ -843,6 +845,31 @@ BWEN_FN bool l0c_emit_obbt_ops(const L0CardState *st, u64 *w, u64 cap_w,
   u64 oi = 0ULL;
   while (oi < st->obbt_emit_cnt) {
     u64 omode = st->obbt_emit_mode[oi];
+    if (omode == L0C1_OBBT_DUAL_KKT) {
+      u32 tsl = st->obbt_emit_th_slot[oi];
+      if (tsl == 0xFFFFFFFFu || st->obbt_emit_kkt_off == NULL ||
+          st->obbt_emit_kkt_len == NULL || st->emit_kkt_col == NULL ||
+          st->emit_kkt_tau == NULL) { return false; }
+      u64 koff = (u64)st->obbt_emit_kkt_off[oi];
+      u64 nk = (u64)st->obbt_emit_kkt_len[oi];
+      u64 need_w = 4ULL + n + 2ULL * nk;
+      if (koff + nk > st->emit_kkt_len || pos + need_w > cap_w) { return false; }
+      w[pos] = L0C1_OP_OBBT_TIGHTEN; pos = pos + 1ULL;
+      w[pos] = L0C1_OBBT_DUAL_KKT; pos = pos + 1ULL;
+      w[pos] = c0_f64_to_bits(st->obbt_emit_mu[oi]); pos = pos + 1ULL;
+      w[pos] = nk; pos = pos + 1ULL;
+      const f64 *th = st->emit_thetas + (u64)tsl * (n + 1ULL);
+      u64 i = 0ULL;
+      while (i < n) { w[pos] = c0_f64_to_bits(th[1ULL + i]); pos = pos + 1ULL; i = i + 1ULL; }
+      u64 k = 0ULL;
+      while (k < nk) {
+        w[pos] = (u64)st->emit_kkt_col[koff + k]; pos = pos + 1ULL;
+        w[pos] = c0_f64_to_bits(st->emit_kkt_tau[koff + k]); pos = pos + 1ULL;
+        k = k + 1ULL;
+      }
+      nev = nev + 1ULL; oi = oi + 1ULL;
+      continue;
+    }
     bool use_dual = (omode == L0C1_OBBT_DUAL_XJ);
     u32 tsl = st->obbt_emit_th_slot[oi];
     u64 need_w = 3ULL + (use_dual ? n : 0ULL);

@@ -1480,6 +1480,50 @@ def _batch_diff_changed_lines(
     return out
 
 
+BARE_REPO_READ_FILE_RE = re.compile(
+    r"\bIO\.FS\.read(?:Bin)?File\s*(?:\(\s*|\<\|\s*|\$\s*)?"
+    r"(?:System\.FilePath\.mk\s+)?"
+    r'(?<!\\)"((?:LeanQbe|tier1|native|attest|examples|tools)/[^"\n]*)"'
+)
+
+
+def check_bare_repo_read_file(rel_path: str, text: str) -> list[str]:
+    """Reject bare CWD-relative `IO.FS.read[Bin]File "<repo-dir>/..."` in `LeanQbe/**/*.lean`."""
+    norm = rel_path.lstrip("./")
+    if not norm.startswith("LeanQbe/") or not norm.endswith(".lean"):
+        return []
+    if "IO.FS.read" not in text:
+        return []
+    no_cmts = strip_comments_only(text)
+    if "IO.FS.read" not in no_cmts:
+        return []
+    errs: list[str] = []
+    for m in BARE_REPO_READ_FILE_RE.finditer(no_cmts):
+        lineno = no_cmts.count("\n", 0, m.start()) + 1
+        bad_path = m.group(1)
+        snippet = " ".join(m.group(0).split())
+        errs.append(
+            f"{rel_path}:{lineno}: bare CWD-relative file read `{snippet}` "
+            f"(path `{bad_path}`); use `LeanQbe.T.Frontend.C0.resolveRepoFilePath` "
+            "so sub-package builds (e.g. `cd tier1 && lake build ...`) work from any CWD"
+        )
+    return errs
+
+
+def scan_bare_repo_read_files(root: Path) -> list[str]:
+    """Scan all tracked/working-tree `LeanQbe/**/*.lean` files for bare CWD-relative reads."""
+    errs: list[str] = []
+    root_str = os.fspath(root)
+    for rel_str in list_lean_file_strs(root, "LeanQbe"):
+        full_str = os.path.join(root_str, rel_str)
+        if not os.path.isfile(full_str):
+            continue
+        with open(full_str, "r", encoding="utf-8") as fh:
+            text = fh.read()
+        errs.extend(check_bare_repo_read_file(rel_str, text))
+    return errs
+
+
 def _hygiene_worker(
     args: tuple[str, str, set[str] | None],
 ) -> tuple[str, dict[str, object] | None, list[str]]:
@@ -1500,6 +1544,7 @@ def _hygiene_worker(
         if tracked_lean is not None
         else []
     )
+    imp_errs.extend(check_bare_repo_read_file(rel_path, text))
     return rel_path, rep, imp_errs
 
 

@@ -330,3 +330,32 @@ LeanQbe.T.Examples.Clipper2.Proofs.TriangulationE2EMath LeanQbe.T.Examples.Clipp
 LeanQbe.T.Examples.Clipper2.Proofs.TriangulationE2EMath LeanQbe.T.Examples.Clipper2.Proofs.pathsArea2I64_192_exact
 LeanQbe.T.Examples.Clipper2.Proofs.TriangulationE2EMath LeanQbe.T.Examples.Clipper2.Proofs.triangulateOrientNorm_positive_exact
 LeanQbe.T.Examples.Clipper2.Proofs.TriangulationE2EMath LeanQbe.T.Examples.Clipper2.Proofs.pinchLowermost_192bit_orient_witness
+
+# Milestones 1-3: Erosion/Dilation Sandwich, Boundary Integrity, Full Booleans, Ideal Triangulation Partition & Global Offset Sandwiches
+LeanQbe.T.Examples.Clipper2.Proofs.EngineSandwichMath LeanQbe.T.Examples.Clipper2.Proofs.ringWindQ_halfPlane_zero
+LeanQbe.T.Examples.Clipper2.Proofs.EngineSandwichMath LeanQbe.T.Examples.Clipper2.Proofs.winding_homotopy_invariant
+LeanQbe.T.Examples.Clipper2.Proofs.EngineSandwichMath LeanQbe.T.Examples.Clipper2.Proofs.snapUnion1_erosion_dilation_sandwich
+LeanQbe.T.Examples.Clipper2.Proofs.EngineSandwichMath LeanQbe.T.Examples.Clipper2.Proofs.snapUnionK_erosion_dilation_sandwich
+LeanQbe.T.Examples.Clipper2.Proofs.EngineSandwichMath LeanQbe.T.Examples.Clipper2.Proofs.snapUnionK_clipper64_constants
+LeanQbe.T.Examples.Clipper2.Proofs.EngineSandwichMath LeanQbe.T.Examples.Clipper2.Proofs.snapUnionK_hausdorff_boundary_bound
+LeanQbe.T.Examples.Clipper2.Proofs.EngineSandwichMath LeanQbe.T.Examples.Clipper2.Proofs.snapUnion_untouched_edge_exact
+LeanQbe.T.Examples.Clipper2.Proofs.EngineSandwichMath LeanQbe.T.Examples.Clipper2.Proofs.snapRing_area_error_bound
+LeanQbe.T.Examples.Clipper2.Proofs.EngineSandwichMath LeanQbe.T.Examples.Clipper2.Proofs.snapSubdivRing_area_error_bound
+LeanQbe.T.Examples.Clipper2.Proofs.EngineSandwichMath LeanQbe.T.Examples.Clipper2.Proofs.getLineIntersectPtExact_withinLinf_half
+LeanQbe.T.Examples.Clipper2.Proofs.EngineSandwichMath LeanQbe.T.Examples.Clipper2.Proofs.getLineIntersectPtExactWithSnap_withinLinf_threeHalf
+LeanQbe.T.Examples.Clipper2.Proofs.EngineBoundaryMath LeanQbe.T.Examples.Clipper2.Proofs.boolEdgesExactQ_winding_eq
+LeanQbe.T.Examples.Clipper2.Proofs.EngineBoundaryMath LeanQbe.T.Examples.Clipper2.Proofs.boolEdgesExactQ_boundary_integrity
+LeanQbe.T.Examples.Clipper2.Proofs.EngineBoundaryPolyMath LeanQbe.T.Examples.Clipper2.Proofs.boolOpExactQ_set_algebra
+LeanQbe.T.Examples.Clipper2.Proofs.EngineBoundaryPolyMath LeanQbe.T.Examples.Clipper2.Proofs.hotPixel_no_inversion
+LeanQbe.T.Examples.Clipper2.Proofs.EngineBoundaryPolyMath LeanQbe.T.Examples.Clipper2.Proofs.polyTree_paths_winding_equiv
+LeanQbe.T.Examples.Clipper2.Proofs.TriangulationPartitionMath LeanQbe.T.Examples.Clipper2.Proofs.triWindQ_pos_indicator
+LeanQbe.T.Examples.Clipper2.Proofs.TriangulationPartitionMath LeanQbe.T.Examples.Clipper2.Proofs.earClip_step_winding_partition
+LeanQbe.T.Examples.Clipper2.Proofs.TriangulationPartitionMath LeanQbe.T.Examples.Clipper2.Proofs.flip_preserves_winding_partition
+LeanQbe.T.Examples.Clipper2.Proofs.TriangulationPartitionMath LeanQbe.T.Examples.Clipper2.Proofs.forceLegalLoop_preserves_winding_and_boundary
+LeanQbe.T.Examples.Clipper2.Proofs.TriangulationPartitionMath LeanQbe.T.Examples.Clipper2.Proofs.triangulateEarAndForceLegal_ideal_spec
+LeanQbe.T.Examples.Clipper2.Proofs.TriangulationPartitionMath LeanQbe.T.Examples.Clipper2.Proofs.convexPolygon_ideal_triangulation_spec
+LeanQbe.T.Examples.Clipper2.Proofs.OffsetGlobalMath LeanQbe.T.Examples.Clipper2.Proofs.convexOffset_outer_disk_containment
+LeanQbe.T.Examples.Clipper2.Proofs.OffsetGlobalMath LeanQbe.T.Examples.Clipper2.Proofs.convexOffset_round_inner_sandwich
+LeanQbe.T.Examples.Clipper2.Proofs.OffsetGlobalMath LeanQbe.T.Examples.Clipper2.Proofs.convexOffset_square_and_miter_sandwiches
+LeanQbe.T.Examples.Clipper2.Proofs.OffsetGlobalMath LeanQbe.T.Examples.Clipper2.Proofs.openPath_endCaps_exact_envelopes
+LeanQbe.T.Examples.Clipper2.Proofs.OffsetGlobalMath LeanQbe.T.Examples.Clipper2.Proofs.offsetGlobal_nonvacuous_witnesses

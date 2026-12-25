@@ -1,0 +1,9 @@
+# One per line: <module to import> <fully qualified constant>.
+# Zero-hypothesis Bernstein-Yang 590-step divstep2 convergence & Fermat inversion for p25519 (<= std3).
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.SafeGcdConvergence LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.feMul_feInvChain_proved
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.SafeGcdConvergence LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.divstep2_step_gcd
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.SafeGcdConvergence LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.divstep2_iter_gcd
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.SafeGcdConvergence LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.divstep2_590_converges
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.SafeGcdConvergence LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.safeGcd590Assumptions_proved
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.SafeGcdConvergence LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.safeGcdInv590_eq_feInvChain_unconditional
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.SafeGcdConvergence LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.x25519_1core_refines_spec_unconditional

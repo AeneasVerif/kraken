@@ -112,6 +112,41 @@ public initialize c0HeaderExt :
 public def getC0Headers (env : Lean.Environment) : Std.HashMap String String :=
   c0HeaderExt.getState env
 
+private def walkRepoAncestors (rel : System.FilePath) :
+    Nat → Option System.FilePath → IO (Option System.FilePath)
+  | 0, _ | _, none => pure none
+  | n + 1, some dir => do
+    let cand := dir / rel
+    if ← cand.pathExists then
+      return some cand
+    match dir.parent with
+    | some p => if p == dir then pure none else walkRepoAncestors rel n (some p)
+    | none => pure none
+
+private def resolveRepoFilePathIO (fileName rel : String) : IO System.FilePath := do
+  let fp : System.FilePath := rel
+  if fp.isAbsolute || (← fp.pathExists) then
+    return fp
+  let anchor : System.FilePath ←
+    try IO.FS.realPath fileName catch _ => pure (System.FilePath.mk fileName)
+  if let some found ← walkRepoAncestors fp 12 anchor.parent then
+    return found
+  for pfx in (["..", "../..", "../../.."] : List System.FilePath) do
+    let cand := pfx / fp
+    if ← cand.pathExists then
+      return cand
+  let cwd ← IO.currentDir
+  throw <| IO.userError
+    s!"resolveRepoFilePath: cannot find '{rel}' (cwd: '{cwd}', file: '{fileName}')"
+
+/-- Resolve a repo-root-relative path `rel` independently of the current working directory.
+Checks `rel` directly, then walks up to 12 ancestor directories from the current Lean file
+(`getFileName`), then tries `..`, `../..`, `../../..`. -/
+public def resolveRepoFilePath {m : Type → Type} [Monad m] [MonadLiftT IO m] [Lean.MonadLog m]
+    (rel : String) : m System.FilePath := do
+  let fileName ← Lean.MonadLog.getFileName
+  liftM (m := IO) (resolveRepoFilePathIO fileName rel)
+
 /-- Transient per-module `LFn` cache mapping `<fn>_body` names to lowered `LFn` ASTs so
 `ProjectElab` can emit `c0_wf_of_denote` without kernel `toTFlat` reification (`0` `.olean` B). -/
 public initialize c0LFnExt : EnvExtension (NameMap LFn) ←
@@ -1861,7 +1896,9 @@ public def parseC0DeclOpts (opts? : Option (TSyntax ``c0DeclOpts)) :
   let pfx? : Option Name := if pfxOpt.getNumArgs == 1 then some (pfxOpt.getArg 0).getId else none
   let strLit : TSyntax `str := ⟨stx.getArg 3⟩
   let cfg ← parseC0DeclOpts opts?
-  let src ← if isFile then IO.FS.readFile strLit.getString else pure strLit.getString
+  let src ← if isFile then
+      IO.FS.readFile (← resolveRepoFilePath strLit.getString)
+    else pure strLit.getString
   elabC0Module pfx? src
     (emitWf := cfg.emitWf) (pruneInline := cfg.pruneInline)
     (flattenElseIf := cfg.flattenElseIf) (balancedSwitch := cfg.balancedSwitch)
