@@ -1029,6 +1029,10 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitNb5
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitNb5Env
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatPosWitWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatSoundCb
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatSoundCbExec
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatSoundCbLive
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatSoundCbRecog
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Layer1bGlue
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Layer1bGlueTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LoopAlignDecodeWp
