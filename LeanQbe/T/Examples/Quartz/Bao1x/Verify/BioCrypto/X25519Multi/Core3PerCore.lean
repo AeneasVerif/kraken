@@ -648,363 +648,149 @@ theorem c1_3core_divsteps_n_matmul (c : BioCoreState) (sh : BioSharedState)
     have s0 := kraken_mul32_step c1_3core_matmul_img 0x0bcc#32 0x0bcc rf0 .x14 .x13 .x26 u2 u1
       h_u2 h_u1 (by decide) rfl (by decide) (by decide) rfl
     generalize hrf1 : rf0.set .x14 (u2 * u1) = rf1 at s0
-    have h1_x14 : rf1.get .x14 = u2 * u1 := by
-      rw [← hrf1]
-      simp
-    have h1_v2  : rf1.get .x8  = v2 := by
-      rw [← hrf1]
-      simp [h_v2]
-    have h1_q1  : rf1.get .x5  = q1 := by
-      rw [← hrf1]
-      simp [h_q1]
-    have h1_u2  : rf1.get .x13 = u2 := by
-      rw [← hrf1]
-      simp [h_u2]
-    have h1_v1  : rf1.get .x27 = v1 := by
-      rw [← hrf1]
-      simp [h_v1]
-    have h1_r1  : rf1.get .x6  = r1 := by
-      rw [← hrf1]
-      simp [h_r1]
-    have h1_q2  : rf1.get .x15 = q2 := by
-      rw [← hrf1]
-      simp [h_q2]
-    have h1_r2  : rf1.get .x9  = r2 := by
-      rw [← hrf1]
-      simp [h_r2]
-    have h1_u1  : rf1.get .x26 = u1 := by
-      rw [← hrf1]
-      simp [h_u1]
+    have h1_x14 : rf1.get .x14 = u2 * u1 := by rw [← hrf1]; simp
+    have h1_v2  : rf1.get .x8  = v2 := by rw [← hrf1]; simp [h_v2]
+    have h1_q1  : rf1.get .x5  = q1 := by rw [← hrf1]; simp [h_q1]
+    have h1_u2  : rf1.get .x13 = u2 := by rw [← hrf1]; simp [h_u2]
+    have h1_v1  : rf1.get .x27 = v1 := by rw [← hrf1]; simp [h_v1]
+    have h1_r1  : rf1.get .x6  = r1 := by rw [← hrf1]; simp [h_r1]
+    have h1_q2  : rf1.get .x15 = q2 := by rw [← hrf1]; simp [h_q2]
+    have h1_r2  : rf1.get .x9  = r2 := by rw [← hrf1]; simp [h_r2]
+    have h1_u1  : rf1.get .x26 = u1 := by rw [← hrf1]; simp [h_u1]
     have s1 := kraken_mul32_step c1_3core_matmul_img 0x0bcc#32 0x0bd0 rf1 .x3 .x8 .x5 v2 q1
       h1_v2 h1_q1 (by decide) rfl (by decide) (by decide) rfl
     generalize hrf2 : rf1.set .x3 (v2 * q1) = rf2 at s1
-    have h2_x3  : rf2.get .x3  = v2 * q1 := by
-      rw [← hrf2]
-      simp
-    have h2_x14 : rf2.get .x14 = u2 * u1 := by
-      rw [← hrf2]
-      simp [h1_x14]
-    have h2_u2  : rf2.get .x13 = u2 := by
-      rw [← hrf2]
-      simp [h1_u2]
-    have h2_v1  : rf2.get .x27 = v1 := by
-      rw [← hrf2]
-      simp [h1_v1]
-    have h2_v2  : rf2.get .x8  = v2 := by
-      rw [← hrf2]
-      simp [h1_v2]
-    have h2_r1  : rf2.get .x6  = r1 := by
-      rw [← hrf2]
-      simp [h1_r1]
-    have h2_q2  : rf2.get .x15 = q2 := by
-      rw [← hrf2]
-      simp [h1_q2]
-    have h2_r2  : rf2.get .x9  = r2 := by
-      rw [← hrf2]
-      simp [h1_r2]
-    have h2_u1  : rf2.get .x26 = u1 := by
-      rw [← hrf2]
-      simp [h1_u1]
-    have h2_q1  : rf2.get .x5  = q1 := by
-      rw [← hrf2]
-      simp [h1_q1]
+    have h2_x3  : rf2.get .x3  = v2 * q1 := by rw [← hrf2]; simp
+    have h2_x14 : rf2.get .x14 = u2 * u1 := by rw [← hrf2]; simp [h1_x14]
+    have h2_u2  : rf2.get .x13 = u2 := by rw [← hrf2]; simp [h1_u2]
+    have h2_v1  : rf2.get .x27 = v1 := by rw [← hrf2]; simp [h1_v1]
+    have h2_v2  : rf2.get .x8  = v2 := by rw [← hrf2]; simp [h1_v2]
+    have h2_r1  : rf2.get .x6  = r1 := by rw [← hrf2]; simp [h1_r1]
+    have h2_q2  : rf2.get .x15 = q2 := by rw [← hrf2]; simp [h1_q2]
+    have h2_r2  : rf2.get .x9  = r2 := by rw [← hrf2]; simp [h1_r2]
+    have h2_u1  : rf2.get .x26 = u1 := by rw [← hrf2]; simp [h1_u1]
+    have h2_q1  : rf2.get .x5  = q1 := by rw [← hrf2]; simp [h1_q1]
     have s2 := kraken_add32_step c1_3core_matmul_img 0x0bcc#32 0x0bd4 rf2 .x14 .x14 .x3 _ _
       h2_x14 h2_x3 (by decide) rfl (by decide) (by decide) rfl
     generalize hrf3 : rf2.set .x14 (u2 * u1 + v2 * q1) = rf3 at s2
-    have h3_x14 : rf3.get .x14 = u2 * u1 + v2 * q1 := by
-      rw [← hrf3]
-      simp
-    have h3_u2  : rf3.get .x13 = u2 := by
-      rw [← hrf3]
-      simp [h2_u2]
-    have h3_v1  : rf3.get .x27 = v1 := by
-      rw [← hrf3]
-      simp [h2_v1]
-    have h3_v2  : rf3.get .x8  = v2 := by
-      rw [← hrf3]
-      simp [h2_v2]
-    have h3_r1  : rf3.get .x6  = r1 := by
-      rw [← hrf3]
-      simp [h2_r1]
-    have h3_q2  : rf3.get .x15 = q2 := by
-      rw [← hrf3]
-      simp [h2_q2]
-    have h3_r2  : rf3.get .x9  = r2 := by
-      rw [← hrf3]
-      simp [h2_r2]
-    have h3_u1  : rf3.get .x26 = u1 := by
-      rw [← hrf3]
-      simp [h2_u1]
-    have h3_q1  : rf3.get .x5  = q1 := by
-      rw [← hrf3]
-      simp [h2_q1]
+    have h3_x14 : rf3.get .x14 = u2 * u1 + v2 * q1 := by rw [← hrf3]; simp
+    have h3_u2  : rf3.get .x13 = u2 := by rw [← hrf3]; simp [h2_u2]
+    have h3_v1  : rf3.get .x27 = v1 := by rw [← hrf3]; simp [h2_v1]
+    have h3_v2  : rf3.get .x8  = v2 := by rw [← hrf3]; simp [h2_v2]
+    have h3_r1  : rf3.get .x6  = r1 := by rw [← hrf3]; simp [h2_r1]
+    have h3_q2  : rf3.get .x15 = q2 := by rw [← hrf3]; simp [h2_q2]
+    have h3_r2  : rf3.get .x9  = r2 := by rw [← hrf3]; simp [h2_r2]
+    have h3_u1  : rf3.get .x26 = u1 := by rw [← hrf3]; simp [h2_u1]
+    have h3_q1  : rf3.get .x5  = q1 := by rw [← hrf3]; simp [h2_q1]
     have s3 := kraken_mul32_step c1_3core_matmul_img 0x0bcc#32 0x0bd8 rf3 .x3 .x13 .x27 u2 v1
       h3_u2 h3_v1 (by decide) rfl (by decide) (by decide) rfl
     generalize hrf4 : rf3.set .x3 (u2 * v1) = rf4 at s3
-    have h4_x3  : rf4.get .x3  = u2 * v1 := by
-      rw [← hrf4]
-      simp
-    have h4_x14 : rf4.get .x14 = u2 * u1 + v2 * q1 := by
-      rw [← hrf4]
-      simp [h3_x14]
-    have h4_v2  : rf4.get .x8  = v2 := by
-      rw [← hrf4]
-      simp [h3_v2]
-    have h4_r1  : rf4.get .x6  = r1 := by
-      rw [← hrf4]
-      simp [h3_r1]
-    have h4_q2  : rf4.get .x15 = q2 := by
-      rw [← hrf4]
-      simp [h3_q2]
-    have h4_v1  : rf4.get .x27 = v1 := by
-      rw [← hrf4]
-      simp [h3_v1]
-    have h4_r2  : rf4.get .x9  = r2 := by
-      rw [← hrf4]
-      simp [h3_r2]
-    have h4_u1  : rf4.get .x26 = u1 := by
-      rw [← hrf4]
-      simp [h3_u1]
-    have h4_q1  : rf4.get .x5  = q1 := by
-      rw [← hrf4]
-      simp [h3_q1]
+    have h4_x3  : rf4.get .x3  = u2 * v1 := by rw [← hrf4]; simp
+    have h4_x14 : rf4.get .x14 = u2 * u1 + v2 * q1 := by rw [← hrf4]; simp [h3_x14]
+    have h4_v2  : rf4.get .x8  = v2 := by rw [← hrf4]; simp [h3_v2]
+    have h4_r1  : rf4.get .x6  = r1 := by rw [← hrf4]; simp [h3_r1]
+    have h4_q2  : rf4.get .x15 = q2 := by rw [← hrf4]; simp [h3_q2]
+    have h4_v1  : rf4.get .x27 = v1 := by rw [← hrf4]; simp [h3_v1]
+    have h4_r2  : rf4.get .x9  = r2 := by rw [← hrf4]; simp [h3_r2]
+    have h4_u1  : rf4.get .x26 = u1 := by rw [← hrf4]; simp [h3_u1]
+    have h4_q1  : rf4.get .x5  = q1 := by rw [← hrf4]; simp [h3_q1]
     have s4 := kraken_mul32_step c1_3core_matmul_img 0x0bcc#32 0x0bdc rf4 .x4 .x8 .x6 v2 r1
       h4_v2 h4_r1 (by decide) rfl (by decide) (by decide) rfl
     generalize hrf5 : rf4.set .x4 (v2 * r1) = rf5 at s4
-    have h5_x4  : rf5.get .x4  = v2 * r1 := by
-      rw [← hrf5]
-      simp
-    have h5_x3  : rf5.get .x3  = u2 * v1 := by
-      rw [← hrf5]
-      simp [h4_x3]
-    have h5_x14 : rf5.get .x14 = u2 * u1 + v2 * q1 := by
-      rw [← hrf5]
-      simp [h4_x14]
-    have h5_q2  : rf5.get .x15 = q2 := by
-      rw [← hrf5]
-      simp [h4_q2]
-    have h5_v1  : rf5.get .x27 = v1 := by
-      rw [← hrf5]
-      simp [h4_v1]
-    have h5_r2  : rf5.get .x9  = r2 := by
-      rw [← hrf5]
-      simp [h4_r2]
-    have h5_r1  : rf5.get .x6  = r1 := by
-      rw [← hrf5]
-      simp [h4_r1]
-    have h5_u1  : rf5.get .x26 = u1 := by
-      rw [← hrf5]
-      simp [h4_u1]
-    have h5_q1  : rf5.get .x5  = q1 := by
-      rw [← hrf5]
-      simp [h4_q1]
+    have h5_x4  : rf5.get .x4  = v2 * r1 := by rw [← hrf5]; simp
+    have h5_x3  : rf5.get .x3  = u2 * v1 := by rw [← hrf5]; simp [h4_x3]
+    have h5_x14 : rf5.get .x14 = u2 * u1 + v2 * q1 := by rw [← hrf5]; simp [h4_x14]
+    have h5_q2  : rf5.get .x15 = q2 := by rw [← hrf5]; simp [h4_q2]
+    have h5_v1  : rf5.get .x27 = v1 := by rw [← hrf5]; simp [h4_v1]
+    have h5_r2  : rf5.get .x9  = r2 := by rw [← hrf5]; simp [h4_r2]
+    have h5_r1  : rf5.get .x6  = r1 := by rw [← hrf5]; simp [h4_r1]
+    have h5_u1  : rf5.get .x26 = u1 := by rw [← hrf5]; simp [h4_u1]
+    have h5_q1  : rf5.get .x5  = q1 := by rw [← hrf5]; simp [h4_q1]
     have s5 := kraken_add32_step c1_3core_matmul_img 0x0bcc#32 0x0be0 rf5 .x3 .x3 .x4 _ _
       h5_x3 h5_x4 (by decide) rfl (by decide) (by decide) rfl
     generalize hrf6 : rf5.set .x3 (u2 * v1 + v2 * r1) = rf6 at s5
-    have h6_x3  : rf6.get .x3  = u2 * v1 + v2 * r1 := by
-      rw [← hrf6]
-      simp
-    have h6_x14 : rf6.get .x14 = u2 * u1 + v2 * q1 := by
-      rw [← hrf6]
-      simp [h5_x14]
-    have h6_q2  : rf6.get .x15 = q2 := by
-      rw [← hrf6]
-      simp [h5_q2]
-    have h6_v1  : rf6.get .x27 = v1 := by
-      rw [← hrf6]
-      simp [h5_v1]
-    have h6_r2  : rf6.get .x9  = r2 := by
-      rw [← hrf6]
-      simp [h5_r2]
-    have h6_r1  : rf6.get .x6  = r1 := by
-      rw [← hrf6]
-      simp [h5_r1]
-    have h6_u1  : rf6.get .x26 = u1 := by
-      rw [← hrf6]
-      simp [h5_u1]
-    have h6_q1  : rf6.get .x5  = q1 := by
-      rw [← hrf6]
-      simp [h5_q1]
+    have h6_x3  : rf6.get .x3  = u2 * v1 + v2 * r1 := by rw [← hrf6]; simp
+    have h6_x14 : rf6.get .x14 = u2 * u1 + v2 * q1 := by rw [← hrf6]; simp [h5_x14]
+    have h6_q2  : rf6.get .x15 = q2 := by rw [← hrf6]; simp [h5_q2]
+    have h6_v1  : rf6.get .x27 = v1 := by rw [← hrf6]; simp [h5_v1]
+    have h6_r2  : rf6.get .x9  = r2 := by rw [← hrf6]; simp [h5_r2]
+    have h6_r1  : rf6.get .x6  = r1 := by rw [← hrf6]; simp [h5_r1]
+    have h6_u1  : rf6.get .x26 = u1 := by rw [← hrf6]; simp [h5_u1]
+    have h6_q1  : rf6.get .x5  = q1 := by rw [← hrf6]; simp [h5_q1]
     have s6 := kraken_mul32_step c1_3core_matmul_img 0x0bcc#32 0x0be4 rf6 .x4 .x15 .x27 q2 v1
       h6_q2 h6_v1 (by decide) rfl (by decide) (by decide) rfl
     generalize hrf7 : rf6.set .x4 (q2 * v1) = rf7 at s6
-    have h7_x4  : rf7.get .x4  = q2 * v1 := by
-      rw [← hrf7]
-      simp
-    have h7_r2  : rf7.get .x9  = r2 := by
-      rw [← hrf7]
-      simp [h6_r2]
-    have h7_r1  : rf7.get .x6  = r1 := by
-      rw [← hrf7]
-      simp [h6_r1]
-    have h7_q2  : rf7.get .x15 = q2 := by
-      rw [← hrf7]
-      simp [h6_q2]
-    have h7_u1  : rf7.get .x26 = u1 := by
-      rw [← hrf7]
-      simp [h6_u1]
-    have h7_q1  : rf7.get .x5  = q1 := by
-      rw [← hrf7]
-      simp [h6_q1]
-    have h7_x14 : rf7.get .x14 = u2 * u1 + v2 * q1 := by
-      rw [← hrf7]
-      simp [h6_x14]
-    have h7_x3  : rf7.get .x3  = u2 * v1 + v2 * r1 := by
-      rw [← hrf7]
-      simp [h6_x3]
-    have h7_v1  : rf7.get .x27 = v1 := by
-      rw [← hrf7]
-      simp [h6_v1]
+    have h7_x4  : rf7.get .x4  = q2 * v1 := by rw [← hrf7]; simp
+    have h7_r2  : rf7.get .x9  = r2 := by rw [← hrf7]; simp [h6_r2]
+    have h7_r1  : rf7.get .x6  = r1 := by rw [← hrf7]; simp [h6_r1]
+    have h7_q2  : rf7.get .x15 = q2 := by rw [← hrf7]; simp [h6_q2]
+    have h7_u1  : rf7.get .x26 = u1 := by rw [← hrf7]; simp [h6_u1]
+    have h7_q1  : rf7.get .x5  = q1 := by rw [← hrf7]; simp [h6_q1]
+    have h7_x14 : rf7.get .x14 = u2 * u1 + v2 * q1 := by rw [← hrf7]; simp [h6_x14]
+    have h7_x3  : rf7.get .x3  = u2 * v1 + v2 * r1 := by rw [← hrf7]; simp [h6_x3]
+    have h7_v1  : rf7.get .x27 = v1 := by rw [← hrf7]; simp [h6_v1]
     have s7 := kraken_mul32_step c1_3core_matmul_img 0x0bcc#32 0x0be8 rf7 .x6 .x9 .x6 r2 r1
       h7_r2 h7_r1 (by decide) rfl (by decide) (by decide) rfl
     generalize hrf8 : rf7.set .x6 (r2 * r1) = rf8 at s7
-    have h8_x6  : rf8.get .x6  = r2 * r1 := by
-      rw [← hrf8]
-      simp
-    have h8_x4  : rf8.get .x4  = q2 * v1 := by
-      rw [← hrf8]
-      simp [h7_x4]
-    have h8_q2  : rf8.get .x15 = q2 := by
-      rw [← hrf8]
-      simp [h7_q2]
-    have h8_u1  : rf8.get .x26 = u1 := by
-      rw [← hrf8]
-      simp [h7_u1]
-    have h8_r2  : rf8.get .x9  = r2 := by
-      rw [← hrf8]
-      simp [h7_r2]
-    have h8_q1  : rf8.get .x5  = q1 := by
-      rw [← hrf8]
-      simp [h7_q1]
-    have h8_x14 : rf8.get .x14 = u2 * u1 + v2 * q1 := by
-      rw [← hrf8]
-      simp [h7_x14]
-    have h8_x3  : rf8.get .x3  = u2 * v1 + v2 * r1 := by
-      rw [← hrf8]
-      simp [h7_x3]
-    have h8_v1  : rf8.get .x27 = v1 := by
-      rw [← hrf8]
-      simp [h7_v1]
+    have h8_x6  : rf8.get .x6  = r2 * r1 := by rw [← hrf8]; simp
+    have h8_x4  : rf8.get .x4  = q2 * v1 := by rw [← hrf8]; simp [h7_x4]
+    have h8_q2  : rf8.get .x15 = q2 := by rw [← hrf8]; simp [h7_q2]
+    have h8_u1  : rf8.get .x26 = u1 := by rw [← hrf8]; simp [h7_u1]
+    have h8_r2  : rf8.get .x9  = r2 := by rw [← hrf8]; simp [h7_r2]
+    have h8_q1  : rf8.get .x5  = q1 := by rw [← hrf8]; simp [h7_q1]
+    have h8_x14 : rf8.get .x14 = u2 * u1 + v2 * q1 := by rw [← hrf8]; simp [h7_x14]
+    have h8_x3  : rf8.get .x3  = u2 * v1 + v2 * r1 := by rw [← hrf8]; simp [h7_x3]
+    have h8_v1  : rf8.get .x27 = v1 := by rw [← hrf8]; simp [h7_v1]
     have s8 := kraken_add32_step c1_3core_matmul_img 0x0bcc#32 0x0bec rf8 .x6 .x6 .x4 _ _
       h8_x6 h8_x4 (by decide) rfl (by decide) (by decide) rfl
     generalize hrf9 : rf8.set .x6 (r2 * r1 + q2 * v1) = rf9 at s8
-    have h9_x6  : rf9.get .x6  = r2 * r1 + q2 * v1 := by
-      rw [← hrf9]
-      simp
-    have h9_q2  : rf9.get .x15 = q2 := by
-      rw [← hrf9]
-      simp [h8_q2]
-    have h9_u1  : rf9.get .x26 = u1 := by
-      rw [← hrf9]
-      simp [h8_u1]
-    have h9_r2  : rf9.get .x9  = r2 := by
-      rw [← hrf9]
-      simp [h8_r2]
-    have h9_q1  : rf9.get .x5  = q1 := by
-      rw [← hrf9]
-      simp [h8_q1]
-    have h9_x14 : rf9.get .x14 = u2 * u1 + v2 * q1 := by
-      rw [← hrf9]
-      simp [h8_x14]
-    have h9_x3  : rf9.get .x3  = u2 * v1 + v2 * r1 := by
-      rw [← hrf9]
-      simp [h8_x3]
-    have h9_v1  : rf9.get .x27 = v1 := by
-      rw [← hrf9]
-      simp [h8_v1]
+    have h9_x6  : rf9.get .x6  = r2 * r1 + q2 * v1 := by rw [← hrf9]; simp
+    have h9_q2  : rf9.get .x15 = q2 := by rw [← hrf9]; simp [h8_q2]
+    have h9_u1  : rf9.get .x26 = u1 := by rw [← hrf9]; simp [h8_u1]
+    have h9_r2  : rf9.get .x9  = r2 := by rw [← hrf9]; simp [h8_r2]
+    have h9_q1  : rf9.get .x5  = q1 := by rw [← hrf9]; simp [h8_q1]
+    have h9_x14 : rf9.get .x14 = u2 * u1 + v2 * q1 := by rw [← hrf9]; simp [h8_x14]
+    have h9_x3  : rf9.get .x3  = u2 * v1 + v2 * r1 := by rw [← hrf9]; simp [h8_x3]
+    have h9_v1  : rf9.get .x27 = v1 := by rw [← hrf9]; simp [h8_v1]
     have s9 := kraken_mul32_step c1_3core_matmul_img 0x0bcc#32 0x0bf0 rf9 .x4 .x15 .x26 q2 u1
       h9_q2 h9_u1 (by decide) rfl (by decide) (by decide) rfl
     generalize hrf10 : rf9.set .x4 (q2 * u1) = rf10 at s9
-    have h10_x4  : rf10.get .x4  = q2 * u1 := by
-      rw [← hrf10]
-      simp
-    have h10_r2  : rf10.get .x9  = r2 := by
-      rw [← hrf10]
-      simp [h9_r2]
-    have h10_q1  : rf10.get .x5  = q1 := by
-      rw [← hrf10]
-      simp [h9_q1]
-    have h10_x6  : rf10.get .x6  = r2 * r1 + q2 * v1 := by
-      rw [← hrf10]
-      simp [h9_x6]
-    have h10_x14 : rf10.get .x14 = u2 * u1 + v2 * q1 := by
-      rw [← hrf10]
-      simp [h9_x14]
-    have h10_x3  : rf10.get .x3  = u2 * v1 + v2 * r1 := by
-      rw [← hrf10]
-      simp [h9_x3]
-    have h10_u1  : rf10.get .x26 = u1 := by
-      rw [← hrf10]
-      simp [h9_u1]
-    have h10_v1  : rf10.get .x27 = v1 := by
-      rw [← hrf10]
-      simp [h9_v1]
+    have h10_x4  : rf10.get .x4  = q2 * u1 := by rw [← hrf10]; simp
+    have h10_r2  : rf10.get .x9  = r2 := by rw [← hrf10]; simp [h9_r2]
+    have h10_q1  : rf10.get .x5  = q1 := by rw [← hrf10]; simp [h9_q1]
+    have h10_x6  : rf10.get .x6  = r2 * r1 + q2 * v1 := by rw [← hrf10]; simp [h9_x6]
+    have h10_x14 : rf10.get .x14 = u2 * u1 + v2 * q1 := by rw [← hrf10]; simp [h9_x14]
+    have h10_x3  : rf10.get .x3  = u2 * v1 + v2 * r1 := by rw [← hrf10]; simp [h9_x3]
+    have h10_u1  : rf10.get .x26 = u1 := by rw [← hrf10]; simp [h9_u1]
+    have h10_v1  : rf10.get .x27 = v1 := by rw [← hrf10]; simp [h9_v1]
     have s10 := kraken_mul32_step c1_3core_matmul_img 0x0bcc#32 0x0bf4 rf10 .x5 .x9 .x5 r2 q1
       h10_r2 h10_q1 (by decide) rfl (by decide) (by decide) rfl
     generalize hrf11 : rf10.set .x5 (r2 * q1) = rf11 at s10
-    have h11_x5  : rf11.get .x5  = r2 * q1 := by
-      rw [← hrf11]
-      simp
-    have h11_x4  : rf11.get .x4  = q2 * u1 := by
-      rw [← hrf11]
-      simp [h10_x4]
-    have h11_x6  : rf11.get .x6  = r2 * r1 + q2 * v1 := by
-      rw [← hrf11]
-      simp [h10_x6]
-    have h11_x14 : rf11.get .x14 = u2 * u1 + v2 * q1 := by
-      rw [← hrf11]
-      simp [h10_x14]
-    have h11_x3  : rf11.get .x3  = u2 * v1 + v2 * r1 := by
-      rw [← hrf11]
-      simp [h10_x3]
-    have h11_u1  : rf11.get .x26 = u1 := by
-      rw [← hrf11]
-      simp [h10_u1]
-    have h11_v1  : rf11.get .x27 = v1 := by
-      rw [← hrf11]
-      simp [h10_v1]
+    have h11_x5  : rf11.get .x5  = r2 * q1 := by rw [← hrf11]; simp
+    have h11_x4  : rf11.get .x4  = q2 * u1 := by rw [← hrf11]; simp [h10_x4]
+    have h11_x6  : rf11.get .x6  = r2 * r1 + q2 * v1 := by rw [← hrf11]; simp [h10_x6]
+    have h11_x14 : rf11.get .x14 = u2 * u1 + v2 * q1 := by rw [← hrf11]; simp [h10_x14]
+    have h11_x3  : rf11.get .x3  = u2 * v1 + v2 * r1 := by rw [← hrf11]; simp [h10_x3]
+    have h11_u1  : rf11.get .x26 = u1 := by rw [← hrf11]; simp [h10_u1]
+    have h11_v1  : rf11.get .x27 = v1 := by rw [← hrf11]; simp [h10_v1]
     have s11 := kraken_add16_step c1_3core_matmul_img 0x0bcc#32 0x0bf8 rf11 .x5 .x5 .x4 _ _
       h11_x5 h11_x4 (by decide) rfl (by decide) (by decide) rfl
     generalize hrf12 : rf11.set .x5 (r2 * q1 + q2 * u1) = rf12 at s11
-    have h12_x5  : rf12.get .x5  = r2 * q1 + q2 * u1 := by
-      rw [← hrf12]
-      simp
-    have h12_x6  : rf12.get .x6  = r2 * r1 + q2 * v1 := by
-      rw [← hrf12]
-      simp [h11_x6]
-    have h12_x14 : rf12.get .x14 = u2 * u1 + v2 * q1 := by
-      rw [← hrf12]
-      simp [h11_x14]
-    have h12_x3  : rf12.get .x3  = u2 * v1 + v2 * r1 := by
-      rw [← hrf12]
-      simp [h11_x3]
-    have h12_u1  : rf12.get .x26 = u1 := by
-      rw [← hrf12]
-      simp [h11_u1]
-    have h12_v1  : rf12.get .x27 = v1 := by
-      rw [← hrf12]
-      simp [h11_v1]
+    have h12_x5  : rf12.get .x5  = r2 * q1 + q2 * u1 := by rw [← hrf12]; simp
+    have h12_x6  : rf12.get .x6  = r2 * r1 + q2 * v1 := by rw [← hrf12]; simp [h11_x6]
+    have h12_x14 : rf12.get .x14 = u2 * u1 + v2 * q1 := by rw [← hrf12]; simp [h11_x14]
+    have h12_x3  : rf12.get .x3  = u2 * v1 + v2 * r1 := by rw [← hrf12]; simp [h11_x3]
+    have h12_u1  : rf12.get .x26 = u1 := by rw [← hrf12]; simp [h11_u1]
+    have h12_v1  : rf12.get .x27 = v1 := by rw [← hrf12]; simp [h11_v1]
     have s12 := kraken_add16_step c1_3core_matmul_img 0x0bcc#32 0x0bfa rf12 .x8 .x0 .x14 0#32 _
       rfl h12_x14 (by decide) rfl (by decide) (by decide) rfl
     generalize hrf13 : rf12.set .x8 (0#32 + (u2 * u1 + v2 * q1)) = rf13 at s12
-    have h13_x8  : rf13.get .x8  = u2 * u1 + v2 * q1 := by
-      rw [← hrf13]
-      simp
-    have h13_x3  : rf13.get .x3  = u2 * v1 + v2 * r1 := by
-      rw [← hrf13]
-      simp [h12_x3]
-    have h13_x5  : rf13.get .x5  = r2 * q1 + q2 * u1 := by
-      rw [← hrf13]
-      simp [h12_x5]
-    have h13_x6  : rf13.get .x6  = r2 * r1 + q2 * v1 := by
-      rw [← hrf13]
-      simp [h12_x6]
-    have h13_u1  : rf13.get .x26 = u1 := by
-      rw [← hrf13]
-      simp [h12_u1]
-    have h13_v1  : rf13.get .x27 = v1 := by
-      rw [← hrf13]
-      simp [h12_v1]
+    have h13_x8  : rf13.get .x8  = u2 * u1 + v2 * q1 := by rw [← hrf13]; simp
+    have h13_x3  : rf13.get .x3  = u2 * v1 + v2 * r1 := by rw [← hrf13]; simp [h12_x3]
+    have h13_x5  : rf13.get .x5  = r2 * q1 + q2 * u1 := by rw [← hrf13]; simp [h12_x5]
+    have h13_x6  : rf13.get .x6  = r2 * r1 + q2 * v1 := by rw [← hrf13]; simp [h12_x6]
+    have h13_u1  : rf13.get .x26 = u1 := by rw [← hrf13]; simp [h12_u1]
+    have h13_v1  : rf13.get .x27 = v1 := by rw [← hrf13]; simp [h12_v1]
     have s13 := kraken_add16_step c1_3core_matmul_img 0x0bcc#32 0x0bfc rf13 .x9 .x0 .x3 0#32 _
       rfl h13_x3 (by decide) rfl (by decide) (by decide) rfl
     generalize hrf14 : rf13.set .x9 (0#32 + (u2 * v1 + v2 * r1)) = rf14 at s13
@@ -1014,21 +800,11 @@ theorem c1_3core_divsteps_n_matmul (c : BioCoreState) (sh : BioSharedState)
       .step _ _ s6 fun _ h => h ▸ .step _ _ s7 fun _ h => h ▸ .step _ _ s8 fun _ h => h ▸
       .step _ _ s9 fun _ h => h ▸ .step _ _ s10 fun _ h => h ▸ .step _ _ s11 fun _ h => h ▸
       .step _ _ s12 fun _ h => h ▸ .step _ _ s13 fun _ h => h ▸ .done _ ⟨rfl, rfl⟩,
-      by
-        rw [← hrf14]
-        simp [h13_x8],
-      by
-        rw [← hrf14]
-        simp,
-      by
-        rw [← hrf14]
-        simp [h13_x5],
-      by
-        rw [← hrf14]
-        simp [h13_x6],
-      by
-        rw [← hrf14]
-        simp [h13_u1],
+      by rw [← hrf14]; simp [h13_x8],
+      by rw [← hrf14]; simp,
+      by rw [← hrf14]; simp [h13_x5],
+      by rw [← hrf14]; simp [h13_x6],
+      by rw [← hrf14]; simp [h13_u1],
       by
         rw [← hrf14]
         simp [h13_v1]⟩

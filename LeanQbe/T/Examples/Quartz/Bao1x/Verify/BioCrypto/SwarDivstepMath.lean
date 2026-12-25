@@ -46,7 +46,8 @@ structure DivstepState where
   mat : SwarMat
   deriving DecidableEq, Repr
 
-/-- Single step of standard Bernstein-Yang `divstep2` parameterized by odd integer `d = 2 * delta`. -/
+/-- Single step of standard Bernstein-Yang `divstep2` parameterized by odd integer
+`d = 2 * delta`. -/
 def byDivstep2Step (s : DivstepState) : DivstepState :=
   if s.m > 0 ∧ s.g % 2 ≠ 0 then
     ⟨2 - s.m, s.g, (s.g - s.f) / 2,
@@ -366,7 +367,8 @@ theorem mDivstep2N_col_bounds (k : Nat) (m f g : Int) :
     simp only [mDivstep2N, mDivstep2Step]
     by_cases h1 : s.m < 0 ∧ s.g % 2 ≠ 0
     · rw [ite_eq_left_of_eq_true _ _ (eq_true h1)]
-      exact ih (n + 1) _ (divstepColBound_step_S hu) (divstepColBound_step_S hv) (fun hn => by omega)
+      exact ih (n + 1) _ (divstepColBound_step_S hu) (divstepColBound_step_S hv)
+        (fun hn => by omega)
     · rw [ite_eq_right_of_eq_false _ _ (eq_false h1)]
       by_cases h2 : s.g % 2 ≠ 0
       · rw [ite_eq_left_of_eq_true _ _ (eq_true h2)]
@@ -375,7 +377,8 @@ theorem mDivstep2N_col_bounds (k : Nat) (m f g : Int) :
           (divstepColBound_step_O hv (fun hn => (h0 hn).2))
           (fun hn => by omega)
       · rw [ite_eq_right_of_eq_false _ _ (eq_false h2)]
-        exact ih (n + 1) _ (divstepColBound_step_E hu) (divstepColBound_step_E hv) (fun hn => by omega)
+        exact ih (n + 1) _ (divstepColBound_step_E hu) (divstepColBound_step_E hv)
+          (fun hn => by omega)
 
 /-- Exact unconstrained `k`-step entry bounds for `k ≥ 1`:
 `u, v ∈ [-2^(k-1), 2^k]` and `q, r ∈ [-2^(k-1), 2^k - 1]`. -/
@@ -720,7 +723,8 @@ theorem divstep2SwarStep_preserves_pack (s : DivstepState) (k : Nat)
     Int.ofNat_dvd.mpr (Nat.pow_dvd_pow 2 (by omega))
   have hg_par : g0.toNat % 2 = 1 ↔ s.g % 2 ≠ 0 := by
     have hdvd : (2 * (2 ^ (k - 1) : Int)) ∣ ((g0.toNat : Int) - s.g) :=
-      Int.dvd_iff_emod_eq_zero.mpr (by rw [← hpow]; exact Int.emod_eq_emod_iff_emod_sub_eq_zero.mp hg0)
+      Int.dvd_iff_emod_eq_zero.mpr
+        (by rw [← hpow]; exact Int.emod_eq_emod_iff_emod_sub_eq_zero.mp hg0)
     rcases hdvd with ⟨q, hq⟩
     have : (g0.toNat : Int) - s.g = 2 * ((2 ^ (k - 1) : Int) * q) := by rw [hq, Int.mul_assoc]
     omega
@@ -730,7 +734,8 @@ theorem divstep2SwarStep_preserves_pack (s : DivstepState) (k : Nat)
       if s.g % 2 ≠ 0 then BitVec.allOnes 32 else 0#32 := by
     rw [bv32_neg_mask_a3]
     by_cases h : s.g % 2 ≠ 0
-    · rw [ite_eq_left_of_eq_true _ _ (eq_true h), ite_eq_left_of_eq_true _ _ (eq_true (hg_par.mpr h))]
+    · rw [ite_eq_left_of_eq_true _ _ (eq_true h),
+        ite_eq_left_of_eq_true _ _ (eq_true (hg_par.mpr h))]
     · have h0 : ¬(g0.toNat % 2 = 1) := fun ht => h (hg_par.mp ht)
       rw [ite_eq_right_of_eq_false _ _ (eq_false h), ite_eq_right_of_eq_false _ _ (eq_false h0)]
   have hm_mask : (BitVec.ofInt 32 s.m).sshiftRight 31 =
@@ -743,7 +748,8 @@ theorem divstep2SwarStep_preserves_pack (s : DivstepState) (k : Nat)
     have hdiv_eq : ((x.toNat / 2 : Nat) : Int) % (2 ^ (k - 1) : Int) =
         (z / 2) % (2 ^ (k - 1) : Int) := by
       have hdvd : (2 * (2 ^ (k - 1) : Int)) ∣ ((x.toNat : Int) - z) :=
-        Int.dvd_iff_emod_eq_zero.mpr (by rw [← hpow]; exact Int.emod_eq_emod_iff_emod_sub_eq_zero.mp hxz)
+        Int.dvd_iff_emod_eq_zero.mpr
+          (by rw [← hpow]; exact Int.emod_eq_emod_iff_emod_sub_eq_zero.mp hxz)
       rcases hdvd with ⟨q, hq⟩
       have h1 : (x.toNat : Int) - z = 2 * ((2 ^ (k - 1) : Int) * q) := by rw [hq, Int.mul_assoc]
       have h2 : ((x.toNat / 2 : Nat) : Int) - z / 2 = (2 ^ (k - 1) : Int) * q := by omega
@@ -759,7 +765,8 @@ theorem divstep2SwarStep_preserves_pack (s : DivstepState) (k : Nat)
       a % (2 ^ (k - 1) : Int) = b % (2 ^ (k - 1) : Int) := by
     intro a b hab
     have hdvd : (2 * (2 ^ (k - 1) : Int)) ∣ (a - b) :=
-      Int.dvd_iff_emod_eq_zero.mpr (by rw [← hpow]; exact Int.emod_eq_emod_iff_emod_sub_eq_zero.mp hab)
+      Int.dvd_iff_emod_eq_zero.mpr
+        (by rw [← hpow]; exact Int.emod_eq_emod_iff_emod_sub_eq_zero.mp hab)
     rcases hdvd with ⟨q, hq⟩
     have hmul : a - b = (2 ^ (k - 1) : Int) * (2 * q) := by
       rw [hq, Int.mul_assoc, Int.mul_left_comm]
@@ -928,7 +935,8 @@ theorem unpackSignedQR_sound (q r : Int)
     rw [hq_shl, bv32_sra16_mul65536 q hq_lo hq_hi]
   rw [hq_eq]
   refine Prod.ext rfl ?_
-  have hsub : BitVec.ofInt 32 (q + 65536 * r) - BitVec.ofInt 32 q = BitVec.ofInt 32 (65536 * r) := by
+  have hsub :
+      BitVec.ofInt 32 (q + 65536 * r) - BitVec.ofInt 32 q = BitVec.ofInt 32 (65536 * r) := by
     rw [bv32_ofInt_sub]; congr 1; omega
   rw [hsub, bv32_sra16_mul65536 r hr_lo hr_hi]
 

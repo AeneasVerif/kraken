@@ -471,7 +471,8 @@ theorem comb2x4_reconstruct (r : Nat) (hr : r < 2 ^ 255) :
   rw [hrec, Int.toNat_natCast]
   exact oddAdjustL_mod_L r
 
-/-! ### 4.2 Phase B `scalar_s`: Algebraic Barrett `(r + h * a) mod L` (`ed25519_4core_scalar_s.S`) -/
+/-! ### 4.2 Phase B `scalar_s`: Algebraic Barrett `(r + h * a) mod L`
+(`ed25519_4core_scalar_s.S`) -/
 
 /-- Firmware `const_mu_L` low 128-bit constant (`ed25519_4core_tables.inc:415`). -/
 def edMuLo : Nat := 0xb2106215d086329a7ed9ce5a30a2c131
@@ -635,7 +636,8 @@ theorem barrettReduceL_correct (T : Nat) (hT : T < 2 ^ 508) :
   rw [hS0]
   have hmod_base : (T - q * edL) % edL = T % edL := by
     have hT_eq : T = (T - q * edL) + q * edL := (Nat.sub_add_cancel hlo).symm
-    calc (T - q * edL) % edL = ((T - q * edL) + q * edL) % edL := (Nat.add_mul_mod_self_right ..).symm
+    calc (T - q * edL) % edL
+        = ((T - q * edL) + q * edL) % edL := (Nat.add_mul_mod_self_right ..).symm
       _ = T % edL := congrArg (· % edL) hT_eq.symm
   rw [← hmod_base]
   unfold csubL

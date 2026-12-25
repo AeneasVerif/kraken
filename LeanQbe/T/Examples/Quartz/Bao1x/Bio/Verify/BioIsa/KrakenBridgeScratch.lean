@@ -9,6 +9,7 @@ import Kraken.RISCV.Regs
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.FrameCalc.WnfTactics
 meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # `x26`/`x27` Scratch-GPR Extension for `BioIsa.KrakenBridge` (`BioIsa.KrakenBridgeScratch`)
@@ -1859,13 +1860,7 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 #guard_msgs (whitespace := lax) in
 #print axioms bioCore_runs_of_kraken_scratch_eventually_anyEnv
 
-/--
-info:
-'LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.bioCore_runs_of_kraken_rv32im_scratch_eventually_anyEnv'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms bioCore_runs_of_kraken_rv32im_scratch_eventually_anyEnv
+#assert_std3 bioCore_runs_of_kraken_rv32im_scratch_eventually_anyEnv
 
 /--
 info: 'LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.bio_scratch_x26_x27_witness'
