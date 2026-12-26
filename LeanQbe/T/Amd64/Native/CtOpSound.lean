@@ -92,7 +92,7 @@ public theorem regMm_beq_false {m1 m2 : RegMm} (h : m1 ≠ m2) : (m1 == m2) = fa
 @[expose] public def ctCheckOp (scrSizes : List Nat) (frameBound : Nat) (env : CtEnv)
     {w : Width} (op : Operation w) : Option InstrStepResult :=
   match op with
-  | .cld | .std | .movs _ | .stos _ | .div _ | .idiv _ => none
+  | .cld | .std | .cwd | .movs _ | .stos _ | .div _ | .idiv _ => none
   | .mov dst src => do
     let t ← checkReadOpd env w src; some (.fall (← checkWriteDst scrSizes frameBound env w dst t))
   | .movsx (w' := w') dst src | .movzx (w' := w') dst src => do

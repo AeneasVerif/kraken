@@ -12,7 +12,8 @@ namespace LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S3
 
 open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 
-@[expose] def _regs : Array armIsa.Reg := #[(XRegOrSp.reg (XReg.X0)), (XRegOrSp.reg (XReg.X1))]
+@[expose] def _regs : Array armIsa.Reg := #[
+  (XRegOrSp.reg (XReg.X19)), (XRegOrSp.reg (XReg.X0)), (XRegOrSp.reg (XReg.X20))]
 @[expose] def _vregs : Array armIsa.VReg := #[]
 @[expose] def _conds : Array armIsa.Cond := #[]
 @[expose] def _locs : Array (Loc armIsa.Reg armIsa.VReg armIsa.Cond) := #[
@@ -24,7 +25,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 @[expose] def hint_toy_step3 : armIsa.Hints := _decH #["110001060000000030000000"]
 @[expose] def ext_toy_step3 : List (SigEntry × Nat) := []
 
-@[expose] def hint_toy_main : armIsa.Hints := _decH #["1400302300023100221112600000000F0002000"]
+@[expose] def hint_toy_main : armIsa.Hints := _decH #["14002020010202112600000000F000020200"]
 @[expose] def ext_toy_main : List (SigEntry × Nat) :=
   [(("toy_mix2", [i64, i64], [i64]), 16),
    (("toy_step3", [i64], [i64]), 0)]

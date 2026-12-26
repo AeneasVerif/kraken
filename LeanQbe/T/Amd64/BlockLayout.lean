@@ -62,7 +62,7 @@ def x64OpStraightPure {w : Width} : Operation w → Bool
   | .lzcnt _ d | .tzcnt _ d | .bsr _ d | .popcnt _ d | .xchg d _
   | .shlx _ d _ | .shrx _ d _ | .sarx _ d _ =>
     x64RmPure d
-  | .movs _ | .stos _ | .bswap _ | .cld | .std | .nop _ | .nopalign _ _ => true
+  | .movs _ | .stos _ | .bswap _ | .cld | .std | .cwd | .nop _ | .nopalign _ _ => true
   | .lea _ a | .prefetch _ a => x64AddrPure a
   | .imul dst? s1 s2 =>
     (match dst? with | some d => x64RmPure d | none => true) && x64RmPure s1 && x64OpdPure s2

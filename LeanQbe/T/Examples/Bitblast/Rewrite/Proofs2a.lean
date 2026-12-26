@@ -5,8 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Bitblast.Rewrite.Proofs1b
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.HeadRules
+import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -18,16 +18,12 @@ Defines shared index-arithmetic helpers, uniform BV unary/binary rewriter specs 
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
-set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Rewrite
 
 open Std Std.ExtHashMap
 open Std.Tactic.BVDecide
-open LeanQbe.T
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T FC.Head
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Ref.BVProg
 open LeanQbe.T.Examples.Bitblast.Spec
@@ -104,7 +100,9 @@ theorem ok_getElem_eq_getD {ok : List (BitVec 64)} {k : Nat} (hk : k < ok.length
 
 theorem ofNat_mask64_eq_allOnes {w : Nat} (hw : w ≤ 64) :
     BitVec.ofNat w (mask64 w).toNat = BitVec.allOnes w := by
-  let _ := hw; bv_bit_grind
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_ofNat, BitVec.testBit_toNat, mask64_getLsbD, BitVec.getLsbD_allOnes,
+    hi, Nat.lt_of_lt_of_le hi hw, and_self, decide_true, Bool.true_and]
 
 private theorem ndW_idx_lt {cap x d : Nat} (hx : x < cap) (hd : d < 5) : 5 * x + d < 5 * cap := by
   have h5 : 5 * x + 5 ≤ 5 * cap := by rw [← Nat.mul_succ]; exact Nat.mul_le_mul_left 5 hx
@@ -132,39 +130,6 @@ theorem ndW_idx0_eq {s : RwState} {cap : Nat} (hCap : cap < 0x0FFFFFFF)
     by simpa only [Nat.add_zero] using ndW_idx_arith hCap hx (d := 0) (by decide)
   rw [ndW_of_getElem (hLen ▸ Nat.mul_lt_mul_of_pos_left hx (by decide))]
   exact congrArg BitVec.toNat (by simpa only [h0] using h)
-
-private theorem ndW_idx1_eq {s : RwState} {cap : Nat} (hCap : cap < 0x0FFFFFFF)
-    {x : BitVec 32} (hx : x.toNat < cap) (hLen : s.outNd.length = 5 * cap) (c : BitVec 32)
-    {hbi : (x.toNat % 2 ^ 64 * (5 % 2 ^ 64) + 1) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 <
-      s.outNd.length}
-    (h : s.outNd[(x.toNat % 2 ^ 64 * (5 % 2 ^ 64) + 1) % 2 ^ 64 *
-      (4 % 2 ^ 64) % 2 ^ 64 / 4]'hbi = c) :
-    ndW s.outNd (5 * x.toNat + 1) = c.toNat := by
-  have h1 := ndW_idx_arith hCap hx (d := 1) (by decide)
-  rw [ndW_of_getElem (hLen ▸ ndW_idx_lt hx (by decide))]
-  exact congrArg BitVec.toNat (by simpa only [h1] using h)
-
-private theorem ndW_idx2_eq {s : RwState} {cap : Nat} (hCap : cap < 0x0FFFFFFF)
-    {x : BitVec 32} (hx : x.toNat < cap) (hLen : s.outNd.length = 5 * cap) (c : BitVec 32)
-    {hbi : (x.toNat % 2 ^ 64 * (5 % 2 ^ 64) + 2) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 <
-      s.outNd.length}
-    (h : s.outNd[(x.toNat % 2 ^ 64 * (5 % 2 ^ 64) + 2) % 2 ^ 64 *
-      (4 % 2 ^ 64) % 2 ^ 64 / 4]'hbi = c) :
-    ndW s.outNd (5 * x.toNat + 2) = c.toNat := by
-  have h2 := ndW_idx_arith hCap hx (d := 2) (by decide)
-  rw [ndW_of_getElem (hLen ▸ ndW_idx_lt hx (by decide))]
-  exact congrArg BitVec.toNat (by simpa only [h2] using h)
-
-private theorem ndW_idx3_eq {s : RwState} {cap : Nat} (hCap : cap < 0x0FFFFFFF)
-    {x : BitVec 32} (hx : x.toNat < cap) (hLen : s.outNd.length = 5 * cap) (c : BitVec 32)
-    {hbi : (x.toNat % 2 ^ 64 * (5 % 2 ^ 64) + 3) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 <
-      s.outNd.length}
-    (h : s.outNd[(x.toNat % 2 ^ 64 * (5 % 2 ^ 64) + 3) % 2 ^ 64 *
-      (4 % 2 ^ 64) % 2 ^ 64 / 4]'hbi = c) :
-    ndW s.outNd (5 * x.toNat + 3) = c.toNat := by
-  have h3 := ndW_idx_arith hCap hx (d := 3) (by decide)
-  rw [ndW_of_getElem (hLen ▸ ndW_idx_lt hx (by decide))]
-  exact congrArg BitVec.toNat (by simpa only [h3] using h)
 
 /-! ## 2. Uniform BV Rewriter Contracts -/
 
@@ -318,37 +283,259 @@ theorem emit_bin_finish_wp {evalOp : ∀ {w : Nat}, BitVec w → BitVec w → Bi
 
 end
 
-/-! ## 3. Context Boxes & Reusable Tail Helpers -/
+/-! ## 3. `FC.Head` Micro-Kit & Reusable Tail Helpers -/
 
 private theorem ndW_eq_of_getElem {nd : List (BitVec 32)} {k : Nat} {hk : k < nd.length}
     {c : BitVec 32} (h : nd[k]'hk = c) : ndW nd k = c.toNat := by
   rw [ndW_of_getElem hk, h]
 
 private theorem outDag_ok_bounds {cfg : RwCfg} {s : RwState} (hInv : OutDagInv cfg s)
-    {x : Nat} (hx : x < s.nn) :
-    x < s.ok0.length ∧ x < s.ok1.length := by
+    {x : Nat} (hx : x < s.nn) : x < s.ok0.length ∧ x < s.ok1.length := by
   rw [hInv.ok0Len, hInv.ok1Len]
   exact ⟨Nat.lt_of_lt_of_le hx hInv.nnLe, Nat.lt_of_lt_of_le hx hInv.nnLe⟩
 
-private theorem outDag_nd_bounds {cfg : RwCfg} {s : RwState} (hInv : OutDagInv cfg s)
-    {x : Nat} (hx : x < s.nn) :
-    5 * x + 3 < s.outNd.length ∧ 5 * x + 2 < s.outNd.length := by
-  have hle := Nat.lt_of_lt_of_le hx hInv.nnLe
+private theorem outDag_nd_off_lt {cfg : RwCfg} {s : RwState} (hInv : OutDagInv cfg s)
+    {x d : Nat} (hx : x < s.nn) (hd : d < 5) : 5 * x + d < s.outNd.length := by
   rw [hInv.outNdLen]
-  exact ⟨ndW_idx_lt hle (by decide), ndW_idx_lt hle (by decide)⟩
+  exact ndW_idx_lt (Nat.lt_of_lt_of_le hx hInv.nnLe) hd
 
-private structure OptNotCtx (cfg : RwCfg) (s : RwState) (w a : BitVec 32)
-    (ea : BVExpr w.toNat) (R : Mem 64 → Prop) (Q : Post [i32]) where
-  hCfg : RwCfgWf cfg
-  hInv : OutDagInv cfg s
-  ha   : a.toNat < s.nn
-  hga  : s.ndMap.get? a.toNat = some (.bv w.toNat ea)
-  hQ   : ∀ (res : BitVec 32) (s' : RwState) (mem' : Mem 64),
-    OutDagInv cfg s' → OutDagExt s s' → (RwMem cfg s' ⋆ R) mem' →
-    (res ≠ rwErr → res.toNat < s'.nn ∧
-      ∃ e' : BVExpr w.toNat, s'.ndMap.get? res.toNat = some (.bv w.toNat e') ∧
-        ∀ env, e'.eval env = ~~~(ea.eval env)) →
-    Q (res, ()) mem'
+private theorem outDag_nd0_lt {cfg : RwCfg} {s : RwState} (hInv : OutDagInv cfg s)
+    {x : Nat} (hx : x < s.nn) : 5 * x < s.outNd.length :=
+  outDag_nd_off_lt hInv hx (d := 0) (by decide)
+
+private theorem bv32_zext64_eq_ofNat (x : BitVec 32) :
+    x.setWidth 64 = BitVec.ofNat 64 x.toNat := by
+  apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat]
+
+private theorem ofNat_and64 {w : Nat} (hw : w ≤ 64) (a b : BitVec 64) :
+    BitVec.ofNat w ((a &&& mask64 w) &&& (b &&& mask64 w)).toNat =
+      BitVec.ofNat w (a &&& mask64 w).toNat &&& BitVec.ofNat w (b &&& mask64 w).toNat := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_ofNat, BitVec.testBit_toNat, BitVec.getLsbD_and, mask64_getLsbD,
+    hi, Nat.lt_of_lt_of_le hi hw, and_self, decide_true, Bool.true_and, Bool.and_true]
+
+private theorem ofNat_or64 {w : Nat} (hw : w ≤ 64) (a b : BitVec 64) :
+    BitVec.ofNat w ((a &&& mask64 w) ||| (b &&& mask64 w)).toNat =
+      BitVec.ofNat w (a &&& mask64 w).toNat ||| BitVec.ofNat w (b &&& mask64 w).toNat := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_ofNat, BitVec.testBit_toNat, BitVec.getLsbD_or, BitVec.getLsbD_and,
+    mask64_getLsbD, hi, Nat.lt_of_lt_of_le hi hw, and_self, decide_true, Bool.true_and,
+    Bool.and_true]
+
+section MicroKit
+variable {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+
+private theorem rwMem_st {cfg : RwCfg} {s : RwState} {R : Mem 64 → Prop}
+    (hm : (RwMem cfg s ⋆ R) m) :
+    ∃ R', (array (t := i64) cfg.stPtr (rwStWords cfg s) ⋆ R') m := by
+  unfold RwMem at hm; rw [sep_assoc, sep_assoc, sep_assoc, sep_assoc, sep_assoc] at hm
+  exact ⟨_, hm⟩
+
+private theorem rwMem_nd {cfg : RwCfg} {s : RwState} {R : Mem 64 → Prop}
+    (hm : (RwMem cfg s ⋆ R) m) :
+    ∃ R', (array (t := i32) cfg.outNdPtr s.outNd ⋆ R') m := by
+  unfold RwMem at hm
+  rw [sep_assoc, sep_assoc, sep_assoc, sep_comm (_ ⋆ _) (array (t := i32) cfg.outNdPtr s.outNd),
+    sep_assoc] at hm; exact ⟨_, hm⟩
+
+private theorem rwMem_ok0 {cfg : RwCfg} {s : RwState} {R : Mem 64 → Prop}
+    (hm : (RwMem cfg s ⋆ R) m) :
+    ∃ R', (array (t := i64) cfg.ok0Ptr s.ok0 ⋆ R') m := by
+  unfold RwMem at hm
+  rw [sep_assoc, sep_assoc, sep_comm _ (array (t := i64) cfg.ok0Ptr s.ok0), sep_assoc] at hm
+  exact ⟨_, hm⟩
+
+private theorem rwMem_ok1 {cfg : RwCfg} {s : RwState} {R : Mem 64 → Prop}
+    (hm : (RwMem cfg s ⋆ R) m) :
+    ∃ R', (array (t := i64) cfg.ok1Ptr s.ok1 ⋆ R') m := by
+  unfold RwMem at hm
+  rw [sep_assoc, sep_comm _ (array (t := i64) cfg.ok1Ptr s.ok1), sep_assoc] at hm; exact ⟨_, hm⟩
+
+private theorem wp_ld_st {cfg : RwCfg} {s : RwState} {R : Mem 64 → Prop} {idx : BitVec 64}
+    {k : Val i64 → Expr Val Cont rs} (hlt : idx.toNat < 16) (hm : (RwMem cfg s ⋆ R) m)
+    (hk : wp Γ Q X (k ((rwStWords cfg s)[idx.toNat]'hlt)) m) :
+    wp Γ Q X (.let_ (Op.mk (.mul i64) (.imm idx, .imm 8, ())) fun p1 =>
+      .let_ (Op.mk (.add i64) (.var cfg.stPtr, .var p1.1, ())) fun p2 =>
+        .load i64 (.var p2.1) k) m := by
+  refine head_wp_mul rfl rfl <| head_wp_add rfl rfl <| head_wp_load rfl ?_ hk
+  obtain ⟨R', hst⟩ := rwMem_st hm
+  have haddr : cfg.stPtr + idx * 8#64 = cfg.stPtr + BitVec.ofNat 64 (i64.bytes * idx.toNat) := by
+    congr 1; apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_mul, show (8#64 : BitVec 64).toNat = 8 from rfl, BitVec.toNat_ofNat,
+      Nat.mul_comm]; rfl
+  exact haddr ▸ loadVal_array (t := i64) (by decide) hlt hst
+
+private theorem wp_ld_ok0 {cfg : RwCfg} {s : RwState} {R : Mem 64 → Prop} {x : BitVec 32}
+    {k : Val i64 → Expr Val Cont rs}
+    (hInv : OutDagInv cfg s) (hx : x.toNat < s.nn) (hm : (RwMem cfg s ⋆ R) m)
+    (hk : wp Γ Q X (k (s.ok0[x.toNat]'(outDag_ok_bounds hInv hx).1)) m) :
+    wp Γ Q X (.let_ (Op.mk (.zext 32 64) (.var x, ())) fun p0 =>
+      .let_ (Op.mk (.mul i64) (.var p0.1, .imm 8, ())) fun p1 =>
+        .let_ (Op.mk (.add i64) (.var cfg.ok0Ptr, .var p1.1, ())) fun p2 =>
+          .load i64 (.var p2.1) k) m := by
+  refine head_wp_zext rfl (by decide) <| head_wp_mul rfl rfl <| head_wp_add rfl rfl <|
+    head_wp_load rfl ?_ hk
+  obtain ⟨R', hok⟩ := rwMem_ok0 hm
+  have haddr : cfg.ok0Ptr + x.setWidth 64 * 8#64 =
+      cfg.ok0Ptr + BitVec.ofNat 64 (i64.bytes * x.toNat) := by
+    congr 1; rw [bv32_zext64_eq_ofNat, show (8#64 : BitVec 64) = BitVec.ofNat 64 8 from rfl,
+      ← BitVec.ofNat_mul, Nat.mul_comm]; rfl
+  exact haddr ▸ loadVal_array (t := i64) (by decide) (outDag_ok_bounds hInv hx).1 hok
+
+private theorem wp_ld_ok1 {cfg : RwCfg} {s : RwState} {R : Mem 64 → Prop} {x : BitVec 32}
+    {k : Val i64 → Expr Val Cont rs}
+    (hInv : OutDagInv cfg s) (hx : x.toNat < s.nn) (hm : (RwMem cfg s ⋆ R) m)
+    (hk : wp Γ Q X (k (s.ok1[x.toNat]'(outDag_ok_bounds hInv hx).2)) m) :
+    wp Γ Q X (.let_ (Op.mk (.zext 32 64) (.var x, ())) fun p0 =>
+      .let_ (Op.mk (.mul i64) (.var p0.1, .imm 8, ())) fun p1 =>
+        .let_ (Op.mk (.add i64) (.var cfg.ok1Ptr, .var p1.1, ())) fun p2 =>
+          .load i64 (.var p2.1) k) m := by
+  refine head_wp_zext rfl (by decide) <| head_wp_mul rfl rfl <| head_wp_add rfl rfl <|
+    head_wp_load rfl ?_ hk
+  obtain ⟨R', hok⟩ := rwMem_ok1 hm
+  have haddr : cfg.ok1Ptr + x.setWidth 64 * 8#64 =
+      cfg.ok1Ptr + BitVec.ofNat 64 (i64.bytes * x.toNat) := by
+    congr 1; rw [bv32_zext64_eq_ofNat, show (8#64 : BitVec 64) = BitVec.ofNat 64 8 from rfl,
+      ← BitVec.ofNat_mul, Nat.mul_comm]; rfl
+  exact haddr ▸ loadVal_array (t := i64) (by decide) (outDag_ok_bounds hInv hx).2 hok
+
+private theorem wp_ld_bb0 {cfg : RwCfg} {s : RwState} {R : Mem 64 → Prop} {x : BitVec 32}
+    {k : Val i32 → Expr Val Cont rs}
+    (hInv : OutDagInv cfg s) (hx : x.toNat < s.nn) (hm : (RwMem cfg s ⋆ R) m)
+    (hk : wp Γ Q X (k (s.outNd[5 * x.toNat]'(outDag_nd0_lt hInv hx))) m) :
+    wp Γ Q X (.let_ (Op.mk (.mul i64) (.var (x.setWidth 64 * 5#64), .imm 4, ())) fun p1 =>
+      .let_ (Op.mk (.add i64) (.var cfg.outNdPtr, .var p1.1, ())) fun p2 =>
+        .load i32 (.var p2.1) k) m := by
+  refine head_wp_mul rfl rfl <| head_wp_add rfl rfl <| head_wp_load rfl ?_ hk
+  obtain ⟨R', hnd⟩ := rwMem_nd hm
+  have haddr : cfg.outNdPtr + x.setWidth 64 * 5#64 * 4#64 =
+      cfg.outNdPtr + BitVec.ofNat 64 (i32.bytes * (5 * x.toNat)) := by
+    congr 1; rw [bv32_zext64_eq_ofNat, show (5#64 : BitVec 64) = BitVec.ofNat 64 5 from rfl,
+      show (4#64 : BitVec 64) = BitVec.ofNat 64 4 from rfl, ← BitVec.ofNat_mul,
+      ← BitVec.ofNat_mul, Nat.mul_comm x.toNat 5, Nat.mul_comm _ 4]; rfl
+  exact haddr ▸ loadVal_array (t := i32) (by decide) (outDag_nd0_lt hInv hx) hnd
+
+private theorem wp_ld_bb_off {cfg : RwCfg} {s : RwState} {R : Mem 64 → Prop} {x : BitVec 32}
+    (d : Nat) {k : Val i32 → Expr Val Cont rs}
+    (hInv : OutDagInv cfg s) (hx : x.toNat < s.nn) (hd : d < 5) (hm : (RwMem cfg s ⋆ R) m)
+    (hk : wp Γ Q X (k (s.outNd[5 * x.toNat + d]'(outDag_nd_off_lt hInv hx hd))) m) :
+    wp Γ Q X (.let_ (Op.mk (.add i64) (.var (x.setWidth 64 * 5#64), .imm (BitVec.ofNat 64 d), ()))
+      fun p1 =>
+      .let_ (Op.mk (.mul i64) (.var p1.1, .imm 4, ())) fun p2 =>
+        .let_ (Op.mk (.add i64) (.var cfg.outNdPtr, .var p2.1, ())) fun p3 =>
+          .load i32 (.var p3.1) k) m := by
+  refine head_wp_add rfl rfl <| head_wp_mul rfl rfl <| head_wp_add rfl rfl <|
+    head_wp_load rfl ?_ hk
+  obtain ⟨R', hnd⟩ := rwMem_nd hm
+  have haddr : cfg.outNdPtr + (x.setWidth 64 * 5#64 + BitVec.ofNat 64 d) * 4#64 =
+      cfg.outNdPtr + BitVec.ofNat 64 (i32.bytes * (5 * x.toNat + d)) := by
+    congr 1; rw [bv32_zext64_eq_ofNat, show (5#64 : BitVec 64) = BitVec.ofNat 64 5 from rfl,
+      show (4#64 : BitVec 64) = BitVec.ofNat 64 4 from rfl,
+      ← BitVec.ofNat_mul, ← BitVec.ofNat_add, ← BitVec.ofNat_mul,
+      Nat.mul_comm x.toNat 5, Nat.mul_comm _ 4]; rfl
+  exact haddr ▸ loadVal_array (t := i32) (by decide) (outDag_nd_off_lt hInv hx hd) hnd
+
+private theorem wp_ld_nd0 {cfg : RwCfg} {s : RwState} {R : Mem 64 → Prop} {x : BitVec 32}
+    {k : Val i32 → Expr Val Cont rs}
+    (hInv : OutDagInv cfg s) (hx : x.toNat < s.nn) (hm : (RwMem cfg s ⋆ R) m)
+    (hk : wp Γ Q X (k (s.outNd[5 * x.toNat]'(outDag_nd0_lt hInv hx))) m) :
+    wp Γ Q X (.let_ (Op.mk (.zext 32 64) (.var x, ())) fun p0 =>
+      .let_ (Op.mk (.mul i64) (.var p0.1, .imm 5, ())) fun p1 =>
+        .let_ (Op.mk (.mul i64) (.var p1.1, .imm 4, ())) fun p2 =>
+          .let_ (Op.mk (.add i64) (.var cfg.outNdPtr, .var p2.1, ())) fun p3 =>
+            .load i32 (.var p3.1) k) m :=
+  head_wp_zext rfl (by decide) <| head_wp_mul rfl rfl <| wp_ld_bb0 hInv hx hm hk
+
+private theorem wp_ld_nd_off {cfg : RwCfg} {s : RwState} {R : Mem 64 → Prop} {x : BitVec 32}
+    (d : Nat) {k : Val i32 → Expr Val Cont rs}
+    (hInv : OutDagInv cfg s) (hx : x.toNat < s.nn) (hd : d < 5) (hm : (RwMem cfg s ⋆ R) m)
+    (hk : wp Γ Q X (k (s.outNd[5 * x.toNat + d]'(outDag_nd_off_lt hInv hx hd))) m) :
+    wp Γ Q X (.let_ (Op.mk (.zext 32 64) (.var x, ())) fun p0 =>
+      .let_ (Op.mk (.mul i64) (.var p0.1, .imm 5, ())) fun p1 =>
+        .let_ (Op.mk (.add i64) (.var p1.1, .imm (BitVec.ofNat 64 d), ())) fun p2 =>
+          .let_ (Op.mk (.mul i64) (.var p2.1, .imm 4, ())) fun p3 =>
+            .let_ (Op.mk (.add i64) (.var cfg.outNdPtr, .var p3.1, ())) fun p4 =>
+              .load i32 (.var p4.1) k) m :=
+  head_wp_zext rfl (by decide) <| head_wp_mul rfl rfl <| wp_ld_bb_off d hInv hx hd hm hk
+
+private theorem wp_join0_eq {bodies : Tup Cont [[]] → Blocks Val Cont rs [[]]}
+    {entry : Tup Cont [[]] → Expr Val Cont rs}
+    (hbody : ∀ (J : Cont []), wp Γ Q X (Blocks.get (bodies (J, ())) .here ()) m)
+    (hentry : ∀ (J : Cont []), J () m → wp Γ Q X (entry (J, ())) m) :
+    wp Γ Q X (.group (sig := [[]]) bodies entry) m :=
+  wp_join0 (· = m) (fun J _ hm => hm ▸ hbody J) (fun J hJ => hentry J (hJ m rfl))
+
+private theorem wp_jnz_b {b : Bool} {e₁ e₂ : Expr Val Cont rs}
+    (ht : b = true → wp Γ Q X e₁ m) (hf : b = false → wp Γ Q X e₂ m) :
+    wp Γ Q X (.jnz (.var b) e₁ e₂) m := head_wp_jnz rfl ht hf
+
+private theorem wp_jnz_eq_vv {n : Nat} {va vb : BitVec n} {e₁ e₂ : Expr Val Cont rs}
+    (ht : va = vb → wp Γ Q X e₁ m) (hf : va ≠ vb → wp Γ Q X e₂ m) :
+    wp Γ Q X (.let_ (Op.mk (.cmp .eq (.bits n) .bool rfl) (.var va, .var vb, ()))
+      fun p => .jnz (.var p.1) e₁ e₂) m :=
+  head_wp_cmp_eq rfl rfl <| wp_jnz_iff (va = vb) beq_iff_eq ht hf
+
+private theorem wp_jnz_eq_vi {n : Nat} {va vb : BitVec n} {e₁ e₂ : Expr Val Cont rs}
+    (ht : va = vb → wp Γ Q X e₁ m) (hf : va ≠ vb → wp Γ Q X e₂ m) :
+    wp Γ Q X (.let_ (Op.mk (.cmp .eq (.bits n) .bool rfl) (.var va, .imm vb, ()))
+      fun p => .jnz (.var p.1) e₁ e₂) m :=
+  head_wp_cmp_eq rfl rfl <| wp_jnz_iff (va = vb) beq_iff_eq ht hf
+
+private theorem wp_jnz_ule_vi {n : Nat} {va vb : BitVec n} {e₁ e₂ : Expr Val Cont rs}
+    (ht : va.toNat ≤ vb.toNat → wp Γ Q X e₁ m) (hf : vb.toNat < va.toNat → wp Γ Q X e₂ m) :
+    wp Γ Q X (.let_ (Op.mk (.cmp .ule (.bits n) .bool rfl) (.var va, .imm vb, ()))
+      fun p => .jnz (.var p.1) e₁ e₂) m :=
+  head_wp_cmp_ule rfl rfl <|
+    wp_jnz_decide (va.toNat ≤ vb.toNat) rfl ht fun h => hf (Nat.lt_of_not_le h)
+
+private theorem wp_jnz_ugt_vv {n : Nat} {va vb : BitVec n} {e₁ e₂ : Expr Val Cont rs}
+    (ht : vb.toNat < va.toNat → wp Γ Q X e₁ m) (hf : va.toNat ≤ vb.toNat → wp Γ Q X e₂ m) :
+    wp Γ Q X (.let_ (Op.mk (.cmp .ugt (.bits n) .bool rfl) (.var va, .var vb, ()))
+      fun p => .jnz (.var p.1) e₁ e₂) m :=
+  head_wp_cmp_ugt rfl rfl <|
+    wp_jnz_decide (vb.toNat < va.toNat) rfl ht fun h => hf (Nat.le_of_not_lt h)
+
+private theorem wp_and_vv {n : Nat} {va vb : BitVec n} {k : K1 rs (.bits n)}
+    (h : wp Γ Q X (k (va &&& vb, ())) m) :
+    wp Γ Q X (.let_ (Op.mk (.and (.bits n)) (.var va, .var vb, ())) k) m := head_wp_and rfl rfl h
+
+private theorem wp_or_vv {n : Nat} {va vb : BitVec n} {k : K1 rs (.bits n)}
+    (h : wp Γ Q X (k (va ||| vb, ())) m) :
+    wp Γ Q X (.let_ (Op.mk (.or (.bits n)) (.var va, .var vb, ())) k) m := head_wp_or rfl rfl h
+
+private theorem wp_not_v {n : Nat} {va : BitVec n} {k : K1 rs (.bits n)}
+    (h : wp Γ Q X (k (~~~va, ())) m) :
+    wp Γ Q X (.let_ (Op.mk (.not (.bits n)) (.var va, ())) k) m := head_wp_not_bits rfl h
+
+private theorem wp_mul_vi {n : Nat} {va vb : BitVec n} {k : K1 rs (.bits n)}
+    (h : wp Γ Q X (k (va * vb, ())) m) :
+    wp Γ Q X (.let_ (Op.mk (.mul (.bits n)) (.var va, .imm vb, ())) k) m := head_wp_mul rfl rfl h
+
+private theorem wp_zext_v {n w : Nat} {va : BitVec n} {k : K1 rs (.bits w)} (hle : n ≤ w)
+    (h : wp Γ Q X (k (va.setWidth w, ())) m) :
+    wp Γ Q X (.let_ (Op.mk (.zext n w) (.var va, ())) k) m := head_wp_zext rfl hle h
+
+private theorem wp_call_mask64 {w : BitVec 32} {k : Tup Val [i64] → Expr Val Cont rs}
+    (hMask : Γ.Has "rw_mask64" rwMask64Spec)
+    (hk : wp Γ Q X (k (mask64 w.toNat, ())) m) :
+    wp Γ Q X (.call (as := [i32]) (bs := [i64]) "rw_mask64" (.var w, ()) k) m :=
+  head_wp_call rfl (hMask (w, ()) m _ X hk)
+
+private theorem wp_call_isConst {cfg : RwCfg} {s : RwState} {R : Mem 64 → Prop} {idx w : BitVec 32}
+    {k : Tup Val [.bool] → Expr Val Cont rs}
+    (hIsC : Γ.Has "rw_is_const" rwIsConstSpec)
+    (hCfg : RwCfgWf cfg) (hInv : OutDagInv cfg s) (hm : (RwMem cfg s ⋆ R) m)
+    (hidx : idx.toNat < s.nn)
+    (hk : ∀ b : Bool,
+      (b = true → w.toNat ≤ 64 ∧
+        ((s.ok0.getD idx.toNat 0#64 ||| s.ok1.getD idx.toNat 0#64) &&& mask64 w.toNat) =
+          mask64 w.toNat) →
+      wp Γ Q X (k (b, ())) m) :
+    wp Γ Q X (.call (as := [i64, i32, i32]) (bs := [.bool]) "rw_is_const"
+      (.var cfg.stPtr, .var idx, .var w, ()) k) m :=
+  head_wp_call rfl (hIsC (cfg.stPtr, idx, w, ()) m _ X ⟨cfg, s, R, rfl, hCfg, hInv, hm, hidx, hk⟩)
+
+end MicroKit
 
 private theorem reassoc_bin_const_wp {evalOp : ∀ {w : Nat}, BitVec w → BitVec w → BitVec w}
     {cfg : RwCfg} {s : RwState} {w a : BitVec 32} {ea0 eb0 ex : BVExpr w.toNat}
@@ -357,14 +544,13 @@ private theorem reassoc_bin_const_wp {evalOp : ∀ {w : Nat}, BitVec w → BitVe
     (hConst : Γ.Has "rw_emit_const64" rwEmitConst64Spec)
     (hFin : Γ.Has "rw_finish_bv" rwFinishBvSpec)
     (hBox : OptBinCtx evalOp cfg s w ea0 eb0 R Q) (hm : (RwMem cfg s ⋆ R) mem)
-    (opImm : Int) (bop : BVBinOp) (cval k0v k1v : BitVec 64)
-    (hlo : opAnd ≤ (BitVec.ofInt 32 opImm).toNat)
-    (hhi : (BitVec.ofInt 32 opImm).toNat ≤ opUmod)
+    (opImm : BitVec 32) (bop : BVBinOp) (cval k0v k1v : BitVec 64)
+    (hlo : opAnd ≤ opImm.toNat) (hhi : opImm.toNat ≤ opUmod)
     (ha : a.toNat < s.nn) (hx_lt : ndW s.outNd (5 * a.toNat + 2) < a.toNat)
     (hgx : s.ndMap.get? (ndW s.outNd (5 * a.toNat + 2)) = some (.bv w.toNat ex))
     (hdec : ∀ (cw : BinTree Nat) (nm : BinTree ProgNode) (xi yi : Nat) (ey : BVExpr w.toNat),
       nm.get? xi = some (.bv w.toNat ex) → nm.get? yi = some (.bv w.toNat ey) →
-      decodeNode cfg.vars cw nm (BitVec.ofInt 32 opImm).toNat w.toNat xi yi 0 =
+      decodeNode cfg.vars cw nm opImm.toNat w.toNat xi yi 0 =
         some (.bv w.toNat (.bin ex bop ey)))
     (hreassoc : ∀ (enc : BVExpr w.toNat),
       (∀ env, enc.eval env = BitVec.ofNat w.toNat cval.toNat) →
@@ -372,61 +558,43 @@ private theorem reassoc_bin_const_wp {evalOp : ∀ {w : Nat}, BitVec w → BitVe
     (hkb : ∀ env, KnownBitsSound w.toNat k0v k1v (evalOp (ea0.eval env) (eb0.eval env))) :
     wp Γ Q X
       (Expr.call (as := [i64, i32, i64]) (bs := [i32]) "rw_emit_const64"
-        (Arg.var cfg.stPtr, Arg.var w, Arg.var cval, ()) fun p =>
-        Expr.let_
-          { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
-            args := (Arg.var p.fst, Arg.imm 4294967295, ()) } fun p_1 =>
-          Expr.jnz (Arg.var p_1.fst) (Expr.ret (Arg.imm 4294967295, ()))
-            (Expr.let_
-              { sig := [i64, i64], code := OpCode.add i64,
-                args := (Arg.var (BitVec.setWidth 64 a * 5#64), Arg.imm 2, ()) } fun p_2 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.mul i64,
-                  args := (Arg.var p_2.fst, Arg.imm 4, ()) } fun p_3 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var cfg.outNdPtr, Arg.var p_3.fst, ()) } fun p_4 =>
-                  Expr.load i32 (Arg.var p_4.fst) fun ld =>
-                    Expr.call (as := [i64, i32, i32, i32, i32, i32]) (bs := [i32]) "rw_emit_raw"
-                      (Arg.var cfg.stPtr, Arg.imm opImm, Arg.var w, Arg.var ld, Arg.var p.fst,
-                        Arg.imm 0, ()) fun p_5 =>
-                      Expr.call (as := [i64, i32, i32, i64, i64]) (bs := [i32]) "rw_finish_bv"
-                        (Arg.var cfg.stPtr, Arg.var p_5.fst, Arg.var w,
-                          Arg.var k0v, Arg.var k1v, ())
-                        fun p_6 => Expr.ret (Arg.var p_6.fst, ()))) mem := by
-  have hndCapLt := hBox.hCfg.ndCapLt; have hnnLe := hBox.hInv.nnLe
-  refine wp_call_of_spec _ _ (hConst (cfg.stPtr, w, cval, ()) mem _ X ?_)
-  refine ⟨cfg, s, R, rfl, hBox.hCfg, hBox.hInv, hm, ?_⟩
+        (.var cfg.stPtr, .var w, .var cval, ()) fun p =>
+      eLet2 (cmp32 .eq) (.var p.fst) (.imm 4294967295) fun p1 =>
+      Expr.jnz (.var p1.fst) (Expr.ret (.imm 4294967295, ()))
+        (ldBbOffExpr cfg.outNdPtr (a.setWidth 64 * 5#64) 2 fun ld =>
+        Expr.call (as := [i64, i32, i32, i32, i32, i32]) (bs := [i32]) "rw_emit_raw"
+          (.var cfg.stPtr, .imm opImm, .var w, .var ld, .var p.fst, .imm 0, ()) fun p5 =>
+        callRet [i64, i32, i32, i64, i64] "rw_finish_bv"
+          (.var cfg.stPtr, .var p5.fst, .var w, .var k0v, .var k1v, ()))) mem := by
+  refine head_wp_call rfl (hConst (cfg.stPtr, w, cval, ()) mem _ X
+    ⟨cfg, s, R, rfl, hBox.hCfg, hBox.hInv, hm, ?_⟩)
   intro nc s1 m1 hInv1 hExt1 hm1 hres1
-  sym =>
-    fsteps_nogrp
-    · ftactic => exact hBox.hQ rwErr s1 m1 hInv1 hExt1 hm1 (fun h => (h rfl).elim)
-    · ftactic =>
-      obtain ⟨_, hnc_lt, enc, hgnc, hevnc⟩ := hres1 (by assumption)
-      have ha_lt1 : a.toNat < s1.nn := Nat.lt_of_lt_of_le ha hExt1.nnLe
-      have hnd1 := (outDag_nd_bounds hInv1 ha_lt1).2
-      have hnd0 := (outDag_nd_bounds hBox.hInv ha).2
-      let xn := s1.outNd[5 * a.toNat + 2]'hnd1
-      have hxn_eq : xn = s.outNd[5 * a.toNat + 2]'hnd0 := by
-        have hgd := (hExt1.ndEq a.toNat ha).1 2 (by decide)
-        simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hnd1,
-          List.getElem?_eq_getElem hnd0, Option.getD_some] at hgd
-        exact hgd
-      have hxn_nat : xn.toNat = ndW s.outNd (5 * a.toNat + 2) := by
-        rw [hxn_eq, ndW_of_getElem hnd0]
-      have hxn_lt1 : xn.toNat < s1.nn := by
-        rw [hxn_nat]; exact Nat.lt_of_lt_of_le (Nat.lt_trans hx_lt ha) hExt1.nnLe
-      have hgx1 : s1.ndMap.get? xn.toNat = some (.bv w.toNat ex) := by
-        rw [hxn_nat, (hExt1.ndEq _ (Nat.lt_trans hx_lt ha)).2]; exact hgx
-      have hBox1 : OptBinCtx evalOp cfg s1 w ea0 eb0 R Q :=
-        ⟨hBox.hCfg, hInv1, fun res s' m' hi he hm' hr =>
-          hBox.hQ res s' m' hi (hExt1.trans he) hm' hr⟩
-      have hnnLe1 := hInv1.nnLe; have hndLen1 := hInv1.outNdLen
-      have hre := hreassoc enc hevnc
-      unfold RwMem at hm1
-      sym => fsteps_nogrp; ftactic =>
-      exact emit_bin_finish_wp hRaw hFin hBox1 hm1 (BitVec.ofInt 32 opImm) bop k0v k1v
-        hlo hhi hxn_lt1 hnc_lt hgx1 hgnc (hdec s1.cwMap s1.ndMap _ _ enc hgx1 hgnc) hre hkb
+  refine wp_jnz_eq_vi
+    (fun _ => head_wp_ret rfl <| hBox.hQ rwErr s1 m1 hInv1 hExt1 hm1 (fun h => (h rfl).elim))
+    (fun hne => ?_)
+  obtain ⟨_, hnc_lt, enc, hgnc, hevnc⟩ := hres1 hne
+  have ha_lt1 : a.toNat < s1.nn := Nat.lt_of_lt_of_le ha hExt1.nnLe
+  refine wp_ld_bb_off 2 hInv1 ha_lt1 (by decide) hm1 ?_
+  have hnd1 := outDag_nd_off_lt hInv1 ha_lt1 (d := 2) (by decide)
+  have hnd0 := outDag_nd_off_lt hBox.hInv ha (d := 2) (by decide)
+  let xn := s1.outNd[5 * a.toNat + 2]'hnd1
+  have hxn_eq : xn = s.outNd[5 * a.toNat + 2]'hnd0 := by
+    have hgd := (hExt1.ndEq a.toNat ha).1 2 (by decide)
+    simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hnd1,
+      List.getElem?_eq_getElem hnd0, Option.getD_some] at hgd
+    exact hgd
+  have hxn_nat : xn.toNat = ndW s.outNd (5 * a.toNat + 2) := by
+    rw [hxn_eq, ndW_of_getElem hnd0]
+  have hxn_lt1 : xn.toNat < s1.nn := by
+    rw [hxn_nat]; exact Nat.lt_of_lt_of_le (Nat.lt_trans hx_lt ha) hExt1.nnLe
+  have hgx1 : s1.ndMap.get? xn.toNat = some (.bv w.toNat ex) := by
+    rw [hxn_nat, (hExt1.ndEq _ (Nat.lt_trans hx_lt ha)).2]; exact hgx
+  have hBox1 : OptBinCtx evalOp cfg s1 w ea0 eb0 R Q :=
+    ⟨hBox.hCfg, hInv1, fun res s' m' hi he hm' hr =>
+      hBox.hQ res s' m' hi (hExt1.trans he) hm' hr⟩
+  exact emit_bin_finish_wp hRaw hFin hBox1 hm1 opImm bop k0v k1v
+    hlo hhi hxn_lt1 hnc_lt hgx1 hgnc (hdec s1.cwMap s1.ndMap _ _ enc hgx1 hgnc)
+    (hreassoc enc hevnc) hkb
 
 private theorem ret_opt_not_wp {evalOp : ∀ {w : Nat}, BitVec w → BitVec w → BitVec w}
     {cfg : RwCfg} {s : RwState} {w x : BitVec 32} {ea0 eb0 ex : BVExpr w.toNat}
@@ -435,20 +603,18 @@ private theorem ret_opt_not_wp {evalOp : ∀ {w : Nat}, BitVec w → BitVec w �
     (hBox : OptBinCtx evalOp cfg s w ea0 eb0 R Q) (hm : (RwMem cfg s ⋆ R) mem)
     (hx : x.toNat < s.nn) (hgx : s.ndMap.get? x.toNat = some (.bv w.toNat ex))
     (hev : ∀ env, ~~~(ex.eval env) = evalOp (ea0.eval env) (eb0.eval env)) :
-    wp Γ Q X (Expr.call (as := [i64, i32, i32]) (bs := [i32]) "rw_opt_not"
-      (Arg.var cfg.stPtr, Arg.var w, Arg.var x, ())
-      fun r => Expr.ret (Arg.var r.fst, ())) mem := by
-  refine wp_call_of_spec _ _ (hNot (cfg.stPtr, w, x, ()) mem _ X ?_)
-  refine ⟨cfg, s, ex, R, rfl, hBox.hCfg, hBox.hInv, hm, hx, hgx, ?_⟩
+    wp Γ Q X (callRet [i64, i32, i32] "rw_opt_not" (.var cfg.stPtr, .var w, .var x, ())) mem := by
+  refine head_wp_call_ret rfl rfl (hNot (cfg.stPtr, w, x, ()) mem _ X
+    ⟨cfg, s, ex, R, rfl, hBox.hCfg, hBox.hInv, hm, hx, hgx, ?_⟩)
   intro res s' m' hInv' hExt' hm' hres
-  refine hBox.hQ res s' m' hInv' hExt' hm' ?_
-  intro hne; obtain ⟨hlt, e', hget, hev'⟩ := hres hne
+  refine hBox.hQ res s' m' hInv' hExt' hm' fun hne => ?_
+  obtain ⟨hlt, e', hget, hev'⟩ := hres hne
   exact ⟨hlt, e', hget, fun env => by rw [hev' env, hev env]⟩
 
 private theorem wp_not_pair_check {cfg : RwCfg} {s : RwState} {a b : BitVec 32}
     {R : Mem 64 → Prop} {Q : Post [i32]} {X : XPost} {Γ : Env} {mem : Mem 64}
     {JZ J1 : Cont []}
-    (hCfg : RwCfgWf cfg) (hInv : OutDagInv cfg s) (hm : (RwMem cfg s ⋆ R) mem)
+    (hInv : OutDagInv cfg s) (hm : (RwMem cfg s ⋆ R) mem)
     (ha : a.toNat < s.nn) (hb : b.toNat < s.nn)
     (hHitA : ndW s.outNd (5 * a.toNat) = opNot → ndW s.outNd (5 * a.toNat + 2) = b.toNat →
       JZ () mem)
@@ -456,154 +622,73 @@ private theorem wp_not_pair_check {cfg : RwCfg} {s : RwState} {a b : BitVec 32}
       JZ () mem)
     (hMiss : J1 () mem) :
     wp Γ Q X
-      (Expr.group (sig := [[]])
-        (fun _Js =>
-          Blocks.cons (ts := [])
-            (fun _ =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.mul i64,
-                  args := (Arg.var (BitVec.setWidth 64 b * 5#64), Arg.imm 4, ()) } fun p1 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var cfg.outNdPtr, Arg.var p1.fst, ()) } fun p2 =>
-                  Expr.load i32 (Arg.var p2.fst) fun ld0 =>
-                    Expr.let_
-                      { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
-                        args := (Arg.var ld0, Arg.imm 10, ()) } fun p3 =>
-                      Expr.jnz (Arg.var p3.fst)
-                        (Expr.let_
-                          { sig := [i64, i64], code := OpCode.add i64,
-                            args := (Arg.var (BitVec.setWidth 64 b * 5#64), Arg.imm 2, ()) }
-                          fun p4 =>
-                          Expr.let_
-                            { sig := [i64, i64], code := OpCode.mul i64,
-                              args := (Arg.var p4.fst, Arg.imm 4, ()) } fun p5 =>
-                            Expr.let_
-                              { sig := [i64, i64], code := OpCode.add i64,
-                                args := (Arg.var cfg.outNdPtr, Arg.var p5.fst, ()) } fun p6 =>
-                              Expr.load i32 (Arg.var p6.fst) fun ld2 =>
-                                Expr.let_
-                                  { sig := [i32, i32],
-                                    code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
-                                    args := (Arg.var ld2, Arg.var a, ()) } fun p7 =>
-                                  Expr.jnz (Arg.var p7.fst) (Expr.jump JZ ()) (Expr.jump J1 ()))
-                        (Expr.jump J1 ()))
-            Blocks.nil)
+      (eGrp1 []
+        (fun _ =>
+          eLet2 (OpCode.mul i64) (.var (b.setWidth 64 * 5#64)) (.imm 4) fun p1 =>
+          eLet2 (OpCode.add i64) (.var cfg.outNdPtr) (.var p1.fst) fun p2 =>
+          Expr.load i32 (.var p2.fst) fun ld0 =>
+          eLet2 (cmp32 .eq) (.var ld0) (.imm 10) fun p3 =>
+          Expr.jnz (.var p3.fst)
+            (ldBbOffExpr cfg.outNdPtr (b.setWidth 64 * 5#64) 2 fun ld2 =>
+            eLet2 (cmp32 .eq) (.var ld2) (.var a) fun p7 =>
+            Expr.jnz (.var p7.fst) (Expr.jump JZ ()) (Expr.jump J1 ()))
+            (Expr.jump J1 ()))
         fun Js =>
-          Expr.let_
-            { sig := [i64, i64], code := OpCode.mul i64,
-              args := (Arg.var (BitVec.setWidth 64 a * 5#64), Arg.imm 4, ()) } fun p1 =>
-            Expr.let_
-              { sig := [i64, i64], code := OpCode.add i64,
-                args := (Arg.var cfg.outNdPtr, Arg.var p1.fst, ()) } fun p2 =>
-              Expr.load i32 (Arg.var p2.fst) fun ld0 =>
-                Expr.let_
-                  { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
-                    args := (Arg.var ld0, Arg.imm 10, ()) } fun p3 =>
-                  Expr.jnz (Arg.var p3.fst)
-                    (Expr.let_
-                      { sig := [i64, i64], code := OpCode.add i64,
-                        args := (Arg.var (BitVec.setWidth 64 a * 5#64), Arg.imm 2, ()) }
-                      fun p4 =>
-                      Expr.let_
-                        { sig := [i64, i64], code := OpCode.mul i64,
-                          args := (Arg.var p4.fst, Arg.imm 4, ()) } fun p5 =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.add i64,
-                            args := (Arg.var cfg.outNdPtr, Arg.var p5.fst, ()) } fun p6 =>
-                          Expr.load i32 (Arg.var p6.fst) fun ld2 =>
-                            Expr.let_
-                              { sig := [i32, i32],
-                                code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
-                                args := (Arg.var ld2, Arg.var b, ()) } fun p7 =>
-                              Expr.jnz (Arg.var p7.fst) (Expr.jump JZ ()) (Expr.jump Js.fst ()))
-                    (Expr.jump Js.fst ())) mem := by
-  have hndCapLt := hCfg.ndCapLt; have hnnLe := hInv.nnLe; have hndLen := hInv.outNdLen
-  unfold RwMem at hm
-  refine wp_join_state (ts := []) (fun _ : Unit => ()) (fun _ mN => mN = mem) ?_ ?_
-  · intro _JN _ mN rfl
-    sym =>
-      fsteps_nogrp
-      ftactic =>
-        rename_i hop_b
-        exact hHitB (ndW_eq_of_getElem hop_b) (ndW_eq_of_getElem hc)
-  · intro JN hJN
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-        rename_i hop_a
-        exact hHitA (ndW_eq_of_getElem hop_a) (ndW_eq_of_getElem hc)
-      · ftactic => exact hJN () mem rfl
-      · ftactic => exact hJN () mem rfl
+          eLet2 (OpCode.mul i64) (.var (a.setWidth 64 * 5#64)) (.imm 4) fun p1 =>
+          eLet2 (OpCode.add i64) (.var cfg.outNdPtr) (.var p1.fst) fun p2 =>
+          Expr.load i32 (.var p2.fst) fun ld0 =>
+          eLet2 (cmp32 .eq) (.var ld0) (.imm 10) fun p3 =>
+          Expr.jnz (.var p3.fst)
+            (ldBbOffExpr cfg.outNdPtr (a.setWidth 64 * 5#64) 2 fun ld2 =>
+            eLet2 (cmp32 .eq) (.var ld2) (.var b) fun p7 =>
+            Expr.jnz (.var p7.fst) (Expr.jump JZ ()) (Expr.jump Js.fst ()))
+            (Expr.jump Js.fst ())) mem := by
+  refine wp_join0_eq (fun _ => ?_) (fun JN hJN => ?_)
+  · exact wp_ld_bb0 hInv hb hm <|
+      wp_jnz_eq_vi (fun hop => wp_ld_bb_off 2 hInv hb (by decide) hm <|
+        wp_jnz_eq_vv (fun hc => head_wp_jump rfl rfl <|
+            hHitB (ndW_eq_of_getElem hop) (ndW_eq_of_getElem hc))
+          (fun _ => head_wp_jump rfl rfl hMiss))
+        (fun _ => head_wp_jump rfl rfl hMiss)
+  · exact wp_ld_bb0 hInv ha hm <|
+      wp_jnz_eq_vi (fun hop => wp_ld_bb_off 2 hInv ha (by decide) hm <|
+        wp_jnz_eq_vv (fun hc => head_wp_jump rfl rfl <|
+            hHitA (ndW_eq_of_getElem hop) (ndW_eq_of_getElem hc))
+          (fun _ => head_wp_jump rfl rfl hJN))
+        (fun _ => head_wp_jump rfl rfl hJN)
 
 private theorem wp_absorb_bin_check {cfg : RwCfg} {s : RwState} {u v : BitVec 32}
     {R : Mem 64 → Prop} {Q : Post [i32]} {X : XPost} {Γ : Env} {mem : Mem 64}
     {J : Cont []}
-    (hCfg : RwCfgWf cfg) (hInv : OutDagInv cfg s) (hm : (RwMem cfg s ⋆ R) mem)
-    (opImm : Int) (hu : u.toNat < s.nn)
-    (hHit : ndW s.outNd (5 * u.toNat) = (BitVec.ofInt 32 opImm).toNat →
+    (hInv : OutDagInv cfg s) (hm : (RwMem cfg s ⋆ R) mem)
+    (opImm : BitVec 32) (hu : u.toNat < s.nn)
+    (hHit : ndW s.outNd (5 * u.toNat) = opImm.toNat →
       (ndW s.outNd (5 * u.toNat + 2) = v.toNat ∨ ndW s.outNd (5 * u.toNat + 3) = v.toNat) →
       Q (v, ()) mem)
     (hMiss : J () mem) :
     wp Γ Q X
-      (Expr.let_
-        { sig := [i64, i64], code := OpCode.mul i64,
-          args := (Arg.var (BitVec.setWidth 64 u * 5#64), Arg.imm 4, ()) } fun p1 =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.add i64,
-            args := (Arg.var cfg.outNdPtr, Arg.var p1.fst, ()) } fun p2 =>
-          Expr.load i32 (Arg.var p2.fst) fun ld0 =>
-            Expr.let_
-              { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
-                args := (Arg.var ld0, Arg.imm opImm, ()) } fun p3 =>
-              Expr.jnz (Arg.var p3.fst)
-                (Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var (BitVec.setWidth 64 u * 5#64), Arg.imm 2, ()) } fun p4 =>
-                  Expr.let_
-                    { sig := [i64, i64], code := OpCode.mul i64,
-                      args := (Arg.var p4.fst, Arg.imm 4, ()) } fun p5 =>
-                    Expr.let_
-                      { sig := [i64, i64], code := OpCode.add i64,
-                        args := (Arg.var cfg.outNdPtr, Arg.var p5.fst, ()) } fun p6 =>
-                      Expr.load i32 (Arg.var p6.fst) fun ld2 =>
-                        Expr.let_
-                          { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
-                            args := (Arg.var ld2, Arg.var v, ()) } fun p7 =>
-                          Expr.jnz (Arg.var p7.fst) (Expr.ret (Arg.var v, ()))
-                            (Expr.let_
-                              { sig := [i64, i64], code := OpCode.add i64,
-                                args := (Arg.var (BitVec.setWidth 64 u * 5#64), Arg.imm 3, ()) }
-                              fun p8 =>
-                              Expr.let_
-                                { sig := [i64, i64], code := OpCode.mul i64,
-                                  args := (Arg.var p8.fst, Arg.imm 4, ()) } fun p9 =>
-                                Expr.let_
-                                  { sig := [i64, i64], code := OpCode.add i64,
-                                    args := (Arg.var cfg.outNdPtr, Arg.var p9.fst, ()) }
-                                  fun p10 =>
-                                  Expr.load i32 (Arg.var p10.fst) fun ld3 =>
-                                    Expr.let_
-                                      { sig := [i32, i32],
-                                        code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
-                                        args := (Arg.var ld3, Arg.var v, ()) } fun p11 =>
-                                      Expr.jnz (Arg.var p11.fst) (Expr.ret (Arg.var v, ()))
-                                        (Expr.jump J ())))
-                (Expr.jump J ())) mem := by
-  have hndCapLt := hCfg.ndCapLt; have hnnLe := hInv.nnLe; have hndLen := hInv.outNdLen
-  unfold RwMem at hm
-  sym =>
-    fsteps_nogrp
-    · ftactic =>
-      rename_i hop_u
-      exact ndW_eq_of_getElem hop_u
-    · ftactic =>
-      exact .inl (ndW_eq_of_getElem hc)
-    · ftactic =>
-      rename_i hop_u _
-      exact ndW_eq_of_getElem hop_u
-    · ftactic =>
-      exact .inr (ndW_eq_of_getElem hc)
+      (eLet2 (OpCode.mul i64) (.var (u.setWidth 64 * 5#64)) (.imm 4) fun p1 =>
+      eLet2 (OpCode.add i64) (.var cfg.outNdPtr) (.var p1.fst) fun p2 =>
+      Expr.load i32 (.var p2.fst) fun ld0 =>
+      eLet2 (cmp32 .eq) (.var ld0) (.imm opImm) fun p3 =>
+      Expr.jnz (.var p3.fst)
+        (ldBbOffExpr cfg.outNdPtr (u.setWidth 64 * 5#64) 2 fun ld2 =>
+        eLet2 (cmp32 .eq) (.var ld2) (.var v) fun p7 =>
+        Expr.jnz (.var p7.fst) (Expr.ret (.var v, ()))
+          (ldBbOffExpr cfg.outNdPtr (u.setWidth 64 * 5#64) 3 fun ld3 =>
+          eLet2 (cmp32 .eq) (.var ld3) (.var v) fun p11 =>
+          Expr.jnz (.var p11.fst) (Expr.ret (.var v, ())) (Expr.jump J ())))
+        (Expr.jump J ())) mem :=
+  wp_ld_bb0 hInv hu hm <|
+    wp_jnz_eq_vi (fun hop => wp_ld_bb_off 2 hInv hu (by decide) hm <|
+      wp_jnz_eq_vv
+        (fun hc => head_wp_ret rfl <| hHit (ndW_eq_of_getElem hop) (.inl (ndW_eq_of_getElem hc)))
+        (fun _ => wp_ld_bb_off 3 hInv hu (by decide) hm <|
+          wp_jnz_eq_vv
+            (fun hc => head_wp_ret rfl <|
+              hHit (ndW_eq_of_getElem hop) (.inr (ndW_eq_of_getElem hc)))
+            (fun _ => head_wp_jump rfl rfl hMiss)))
+      (fun _ => head_wp_jump rfl rfl hMiss)
 
 private theorem wp_xor_cancel_check {cfg : RwCfg} {s : RwState} {w u v : BitVec 32}
     {ea0 eb0 eu ev : BVExpr w.toNat}
@@ -616,105 +701,44 @@ private theorem wp_xor_cancel_check {cfg : RwCfg} {s : RwState} {w u v : BitVec 
     (hcomm : ∀ env, eu.eval env ^^^ ev.eval env = ea0.eval env ^^^ eb0.eval env)
     (hMiss : J () mem) :
     wp Γ Q X
-      (Expr.let_
-        { sig := [i64, i64], code := OpCode.mul i64,
-          args := (Arg.var (BitVec.setWidth 64 u * 5#64), Arg.imm 4, ()) } fun p1 =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.add i64,
-            args := (Arg.var cfg.outNdPtr, Arg.var p1.fst, ()) } fun p2 =>
-          Expr.load i32 (Arg.var p2.fst) fun ld0 =>
-            Expr.let_
-              { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
-                args := (Arg.var ld0, Arg.imm 5, ()) } fun p3 =>
-              Expr.jnz (Arg.var p3.fst)
-                (Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var (BitVec.setWidth 64 u * 5#64), Arg.imm 2, ()) } fun p4 =>
-                  Expr.let_
-                    { sig := [i64, i64], code := OpCode.mul i64,
-                      args := (Arg.var p4.fst, Arg.imm 4, ()) } fun p5 =>
-                    Expr.let_
-                      { sig := [i64, i64], code := OpCode.add i64,
-                        args := (Arg.var cfg.outNdPtr, Arg.var p5.fst, ()) } fun p6 =>
-                      Expr.load i32 (Arg.var p6.fst) fun ld2 =>
-                        Expr.let_
-                          { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
-                            args := (Arg.var ld2, Arg.var v, ()) } fun p7 =>
-                          Expr.jnz (Arg.var p7.fst)
-                            (Expr.let_
-                              { sig := [i64, i64], code := OpCode.add i64,
-                                args := (Arg.var (BitVec.setWidth 64 u * 5#64), Arg.imm 3, ()) }
-                              fun p8 =>
-                              Expr.let_
-                                { sig := [i64, i64], code := OpCode.mul i64,
-                                  args := (Arg.var p8.fst, Arg.imm 4, ()) } fun p9 =>
-                                Expr.let_
-                                  { sig := [i64, i64], code := OpCode.add i64,
-                                    args := (Arg.var cfg.outNdPtr, Arg.var p9.fst, ()) }
-                                  fun p10 =>
-                                  Expr.load i32 (Arg.var p10.fst) fun ld3 =>
-                                    Expr.ret (Arg.var ld3, ()))
-                            (Expr.let_
-                              { sig := [i64, i64], code := OpCode.add i64,
-                                args := (Arg.var (BitVec.setWidth 64 u * 5#64), Arg.imm 3, ()) }
-                              fun p8 =>
-                              Expr.let_
-                                { sig := [i64, i64], code := OpCode.mul i64,
-                                  args := (Arg.var p8.fst, Arg.imm 4, ()) } fun p9 =>
-                                Expr.let_
-                                  { sig := [i64, i64], code := OpCode.add i64,
-                                    args := (Arg.var cfg.outNdPtr, Arg.var p9.fst, ()) }
-                                  fun p10 =>
-                                  Expr.load i32 (Arg.var p10.fst) fun ld3 =>
-                                    Expr.let_
-                                      { sig := [i32, i32],
-                                        code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
-                                        args := (Arg.var ld3, Arg.var v, ()) } fun p11 =>
-                                      Expr.jnz (Arg.var p11.fst)
-                                        (Expr.let_
-                                          { sig := [i64, i64], code := OpCode.add i64,
-                                            args := (Arg.var (BitVec.setWidth 64 u * 5#64),
-                                              Arg.imm 2, ()) } fun p12 =>
-                                          Expr.let_
-                                            { sig := [i64, i64], code := OpCode.mul i64,
-                                              args := (Arg.var p12.fst, Arg.imm 4, ()) }
-                                            fun p13 =>
-                                            Expr.let_
-                                              { sig := [i64, i64], code := OpCode.add i64,
-                                                args := (Arg.var cfg.outNdPtr, Arg.var p13.fst,
-                                                  ()) } fun p14 =>
-                                              Expr.load i32 (Arg.var p14.fst) fun ld2' =>
-                                                Expr.ret (Arg.var ld2', ()))
-                                        (Expr.jump J ())))
-                (Expr.jump J ())) mem := by
-  have hndCapLt := hBox.hCfg.ndCapLt; have hnnLe := hBox.hInv.nnLe
-  have hndLen := hBox.hInv.outNdLen
-  have ⟨hnd3, hnd2⟩ := outDag_nd_bounds hBox.hInv hu
-  unfold RwMem at hm
-  sym =>
-    fsteps_nogrp
-    · ftactic =>
-      rename_i hop_u
-      have hop_x : ndW s.outNd (5 * u.toNat) = opXor := ndW_eq_of_getElem hop_u
-      have harg := ndW_eq_of_getElem hc
-      obtain ⟨_, h3lt, e2, e3, hg2, hg3, _, _, hxor, _, _⟩ :=
-        outDag_inv_bin hBox.hInv hu hgu hop_x (by decide) (by decide)
-      rw [harg, hgv] at hg2; cases hg2
-      refine hBox.hQ _ s mem hBox.hInv (OutDagExt.refl s) hm ?_
-      intro _; rw [← ndW_of_getElem hnd3]
-      exact ⟨Nat.lt_trans h3lt hu, e3, hg3, fun env => by
-        rw [← hcomm env, hxor rfl env, BitVec.xor_comm (ev.eval env), rw_xor_cancel_right]⟩
-    · ftactic =>
-      rename_i hop_u _
-      have hop_x : ndW s.outNd (5 * u.toNat) = opXor := ndW_eq_of_getElem hop_u
-      have harg := ndW_eq_of_getElem hc
-      obtain ⟨h2lt, _, e2, e3, hg2, hg3, _, _, hxor, _, _⟩ :=
-        outDag_inv_bin hBox.hInv hu hgu hop_x (by decide) (by decide)
-      rw [harg, hgv] at hg3; cases hg3
-      refine hBox.hQ _ s mem hBox.hInv (OutDagExt.refl s) hm ?_
-      intro _; rw [← ndW_of_getElem hnd2]
-      exact ⟨Nat.lt_trans h2lt hu, e2, hg2, fun env => by
-        rw [← hcomm env, hxor rfl env, rw_xor_cancel_right]⟩
+      (eLet2 (OpCode.mul i64) (.var (u.setWidth 64 * 5#64)) (.imm 4) fun p1 =>
+      eLet2 (OpCode.add i64) (.var cfg.outNdPtr) (.var p1.fst) fun p2 =>
+      Expr.load i32 (.var p2.fst) fun ld0 =>
+      eLet2 (cmp32 .eq) (.var ld0) (.imm 5) fun p3 =>
+      Expr.jnz (.var p3.fst)
+        (ldBbOffExpr cfg.outNdPtr (u.setWidth 64 * 5#64) 2 fun ld2 =>
+        eLet2 (cmp32 .eq) (.var ld2) (.var v) fun p7 =>
+        Expr.jnz (.var p7.fst)
+          (ldBbOffExpr cfg.outNdPtr (u.setWidth 64 * 5#64) 3 fun ld3 => Expr.ret (.var ld3, ()))
+          (ldBbOffExpr cfg.outNdPtr (u.setWidth 64 * 5#64) 3 fun ld3 =>
+          eLet2 (cmp32 .eq) (.var ld3) (.var v) fun p11 =>
+          Expr.jnz (.var p11.fst)
+            (ldBbOffExpr cfg.outNdPtr (u.setWidth 64 * 5#64) 2 fun ld2' =>
+              Expr.ret (.var ld2', ()))
+            (Expr.jump J ())))
+        (Expr.jump J ())) mem := by
+  have hnd2 := outDag_nd_off_lt hBox.hInv hu (d := 2) (by decide)
+  have hnd3 := outDag_nd_off_lt hBox.hInv hu (d := 3) (by decide)
+  refine wp_ld_bb0 hBox.hInv hu hm <|
+    wp_jnz_eq_vi (fun hop_u => ?_) (fun _ => head_wp_jump rfl rfl hMiss)
+  have hop_x : ndW s.outNd (5 * u.toNat) = opXor := ndW_eq_of_getElem hop_u
+  obtain ⟨h2lt, h3lt, e2, e3, hg2, hg3, _, _, hxor, _, _⟩ :=
+    outDag_inv_bin hBox.hInv hu hgu hop_x (by decide) (by decide)
+  refine wp_ld_bb_off 2 hBox.hInv hu (by decide) hm <| wp_jnz_eq_vv (fun hc => ?_) (fun _ => ?_)
+  · refine wp_ld_bb_off 3 hBox.hInv hu (by decide) hm <| head_wp_ret rfl ?_
+    rw [ndW_eq_of_getElem hc, hgv] at hg2; cases hg2
+    refine hBox.hQ (s.outNd[5 * u.toNat + 3]'hnd3) s mem hBox.hInv (OutDagExt.refl s) hm fun _ => ?_
+    rw [← ndW_of_getElem hnd3]
+    exact ⟨Nat.lt_trans h3lt hu, e3, hg3, fun env => by
+      rw [← hcomm env, hxor rfl env, BitVec.xor_comm (ev.eval env), rw_xor_cancel_right]⟩
+  · refine wp_ld_bb_off 3 hBox.hInv hu (by decide) hm <|
+      wp_jnz_eq_vv (fun hc => ?_) (fun _ => head_wp_jump rfl rfl hMiss)
+    refine wp_ld_bb_off 2 hBox.hInv hu (by decide) hm <| head_wp_ret rfl ?_
+    rw [ndW_eq_of_getElem hc, hgv] at hg3; cases hg3
+    refine hBox.hQ (s.outNd[5 * u.toNat + 2]'hnd2) s mem hBox.hInv (OutDagExt.refl s) hm fun _ => ?_
+    rw [← ndW_of_getElem hnd2]
+    exact ⟨Nat.lt_trans h2lt hu, e2, hg2, fun env => by
+      rw [← hcomm env, hxor rfl env, rw_xor_cancel_right]⟩
 
 /-! ## 4. WP Proofs: `rw_opt_not`, `rw_opt_and`, `rw_opt_or`, `rw_opt_xor` -/
 
@@ -726,87 +750,61 @@ public theorem rw_opt_not_wp (Γ : Env)
     ∀ xs m Q X, rwOptNotSpec xs m Q X → Func.wp Γ rw_opt_not_body xs m Q X := by
   rintro ⟨stPtr, w, a, ⟨⟩⟩ mem Q X ⟨cfg, s, ea, R, rfl, hCfg, hInv, hm, ha, hga, hQ⟩
   dsimp only [Func.wp, rw_opt_not_body]
-  have hndCapLt := hCfg.ndCapLt; have hnnLe := hInv.nnLe
-  have hndLen := hInv.outNdLen; have hok0Len := hInv.ok0Len; have hok1Len := hInv.ok1Len
-  have ⟨_, hnd2⟩ := outDag_nd_bounds hInv ha
+  have hnd2 := outDag_nd_off_lt hInv ha (d := 2) (by decide)
   have ⟨ha_ok0, ha_ok1⟩ := outDag_ok_bounds hInv ha
-  have hBox : OptNotCtx cfg s w a ea R Q := ⟨hCfg, hInv, ha, hga, hQ⟩
-  clear hCfg hInv hga hQ
-  unfold RwMem rwStWords at hm
-  sym =>
-    fsteps_nogrp
-    · ftactic =>
-      have hop_not : ndW s.outNd (5 * a.toNat) = opNot := ndW_eq_of_getElem hc
-      obtain ⟨hx_lt, ex, hgx, hev⟩ := outDag_inv_not hBox.hInv ha hBox.hga hop_not
-      refine hBox.hQ _ s mem hBox.hInv (OutDagExt.refl s) hm ?_
-      intro _; rw [← ndW_of_getElem hnd2]
-      exact ⟨Nat.lt_trans hx_lt ha, ex, hgx, fun env => by rw [hev env, rw_not_not]⟩
-    · ftactic =>
-      refine wp_join_state (ts := [i64, i64]) (fun (k0, k1) => (k0, k1, ()))
-        (fun (k0, k1) mJ => mJ = mem ∧
-          ∀ env, KnownBitsSound w.toNat k0 k1 (~~~(ea.eval env))) ?_ ?_
-      · intro _J ⟨k0, k1⟩ mJ ⟨rfl, hkb⟩
-        have ⟨hta, hwa, _⟩ := outDag_bv_info hBox.hInv ha hBox.hga
-        have hwf := nodeArgsOk_bvUn (inBs := cfg.inBs) (nc := s.nc) (op := opNot) (b := 0)
-          (by decide) (by decide) ha hta hwa
-        have hdec : decodeNode cfg.vars s.cwMap s.ndMap 10 w.toNat a.toNat 0 0 =
-            some (.bv w.toNat (.un .not ea)) :=
-          mkBvUn_eq_some.mpr ⟨_, hBox.hga, rfl⟩
-        refine wp_call_of_spec _ _ (hRaw (cfg.stPtr, 10#32, w, a, 0#32, 0#32, ()) mJ _ X ?_)
-        refine ⟨cfg, s, .bv w.toNat (.un .not ea), R, rfl, hBox.hCfg, hBox.hInv, hm,
-          hwf, hdec, ?_⟩
-        intro idx s1 m1 hInv1 hExt1 hm1 hres1
-        refine wp_call_of_spec _ _ (hFin (cfg.stPtr, idx, w, k0, k1, ()) m1 _ X ?_)
-        refine ⟨cfg, s1, R, rfl, hBox.hCfg, hInv1, hm1, ?_, ?_⟩
-        · intro hne
-          obtain ⟨hlt1, hget1⟩ := hres1 hne
-          exact ⟨hlt1, .un .not ea, hget1, hkb⟩
-        · intro res s2 m2 hInv2 hExt2 hm2 hres2
-          refine hBox.hQ res s2 m2 hInv2 (hExt1.trans hExt2) hm2 ?_
-          intro hne
-          obtain ⟨hne1, hlt2, e0, e', hget0, hget', hev'⟩ := hres2 hne
-          obtain ⟨_, hget1⟩ := hres1 hne1
-          rw [hget1] at hget0; cases hget0
-          exact ⟨hlt2, e', hget', hev'⟩
-      · intro J hJ
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-            have hw64 : w.toNat ≤ 64 := by wnf_omega
-            refine wp_call_of_spec _ _ (hMask (w, ()) mem _ X ?_)
-            dsimp (config := { zeta := false }) only [rwMask64Spec]
-            sym =>
-              fsteps_nogrp
-              · ftactic =>
-                have ⟨_, _, hkb_a⟩ := outDag_bv_info hBox.hInv ha hBox.hga
-                have hfull : (((s.ok1[a.toNat]'ha_ok1 &&& mask64 w.toNat) |||
-                    (s.ok0[a.toNat]'ha_ok0 &&& mask64 w.toNat)) &&& mask64 w.toNat) =
-                    mask64 w.toNat := by assumption
-                have hkb_n : ∀ env, KnownBitsSound w.toNat
-                    (s.ok1[a.toNat]'ha_ok1 &&& mask64 w.toNat)
-                    (s.ok0[a.toNat]'ha_ok0 &&& mask64 w.toNat) (~~~(ea.eval env)) := by
-                  intro env
-                  rw [ok_getElem_eq_getD ha_ok1, ok_getElem_eq_getD ha_ok0]
-                  exact kb_not (hkb_a env)
-                refine wp_call_of_spec _ _ (hConst (cfg.stPtr, w,
-                  s.ok0[a.toNat]'ha_ok0 &&& mask64 w.toNat, ()) mem _ X ?_)
-                refine ⟨cfg, s, R, rfl, hBox.hCfg, hBox.hInv, hm, ?_⟩
-                intro res s' m' hInv' hExt' hm' hres
-                refine hBox.hQ res s' m' hInv' hExt' hm' ?_
-                intro hne; obtain ⟨_, hlt, e', hget, hev⟩ := hres hne
-                exact ⟨hlt, e', hget, fun env => by
-                  rw [hev env]; exact (kb_is_const hw64 (hkb_n env) hfull).symm⟩
-              · ftactic =>
-                have ⟨_, _, hkb_a⟩ := outDag_bv_info hBox.hInv ha hBox.hga
-                refine hJ (_, _) mem ⟨rfl, fun env => ?_⟩
-                rw [ok_getElem_eq_getD ha_ok1, ok_getElem_eq_getD ha_ok0]
-                exact kb_not (hkb_a env)
-          · ftactic => exact hJ (0#64, 0#64) mem ⟨rfl, fun _ => kb_top _ _⟩
+  refine wp_ld_st (by decide) hm <| wp_ld_nd0 hInv ha hm <|
+    wp_jnz_eq_vi (fun hc => ?_) (fun _ => ?_)
+  · refine wp_ld_nd_off 2 hInv ha (by decide) hm <| head_wp_ret rfl ?_
+    obtain ⟨hx_lt, ex, hgx, hev⟩ := outDag_inv_not hInv ha hga (ndW_eq_of_getElem hc)
+    refine hQ (s.outNd[5 * a.toNat + 2]'hnd2) s mem hInv (OutDagExt.refl s) hm fun _ => ?_
+    rw [← ndW_of_getElem hnd2]
+    exact ⟨Nat.lt_trans hx_lt ha, ex, hgx, fun env => by rw [hev env, rw_not_not]⟩
+  · refine wp_join_state (ts := [i64, i64]) (fun p : BitVec 64 × BitVec 64 => (p.1, p.2, ()))
+      (fun p mJ => mJ = mem ∧ ∀ env, KnownBitsSound w.toNat p.1 p.2 (~~~(ea.eval env))) ?_ ?_
+    · intro _J ⟨k0, k1⟩ mJ ⟨rfl, hkb⟩
+      have ⟨hta, hwa, _⟩ := outDag_bv_info hInv ha hga
+      have hwf := nodeArgsOk_bvUn (inBs := cfg.inBs) (nc := s.nc) (op := opNot) (b := 0)
+        (by decide) (by decide) ha hta hwa
+      have hdec : decodeNode cfg.vars s.cwMap s.ndMap 10 w.toNat a.toNat 0 0 =
+          some (.bv w.toNat (.un .not ea)) := mkBvUn_eq_some.mpr ⟨_, hga, rfl⟩
+      refine head_wp_call rfl (hRaw (cfg.stPtr, 10#32, w, a, 0#32, 0#32, ()) mJ _ X
+        ⟨cfg, s, .bv w.toNat (.un .not ea), R, rfl, hCfg, hInv, hm, hwf, hdec, ?_⟩)
+      intro idx s1 m1 hInv1 hExt1 hm1 hres1
+      refine head_wp_call_ret rfl rfl (hFin (cfg.stPtr, idx, w, k0, k1, ()) m1 _ X
+        ⟨cfg, s1, R, rfl, hCfg, hInv1, hm1, ?_, ?_⟩)
+      · intro hne; obtain ⟨hlt1, hget1⟩ := hres1 hne; exact ⟨hlt1, .un .not ea, hget1, hkb⟩
+      · intro res s2 m2 hInv2 hExt2 hm2 hres2
+        refine hQ res s2 m2 hInv2 (hExt1.trans hExt2) hm2 fun hne => ?_
+        obtain ⟨hne1, hlt2, e0, e', hget0, hget', hev'⟩ := hres2 hne
+        obtain ⟨_, hget1⟩ := hres1 hne1; rw [hget1] at hget0; cases hget0
+        exact ⟨hlt2, e', hget', hev'⟩
+    · intro J hJ
+      refine wp_jnz_ule_vi (fun hw64 => ?_)
+        (fun _ => head_wp_jump rfl rfl <| hJ (0#64, 0#64) mem ⟨rfl, fun _ => kb_top _ _⟩)
+      refine wp_call_mask64 hMask <| wp_ld_st (by decide) hm <| wp_ld_ok1 hInv ha hm <| wp_and_vv <|
+        wp_ld_st (by decide) hm <| wp_ld_ok0 hInv ha hm <| wp_and_vv <| wp_or_vv <| wp_and_vv <|
+        wp_jnz_eq_vv (fun hfull => ?_) (fun _ => ?_)
+      · have ⟨_, _, hkb_a⟩ := outDag_bv_info hInv ha hga
+        have hkb_n : ∀ env, KnownBitsSound w.toNat
+            (s.ok1[a.toNat]'ha_ok1 &&& mask64 w.toNat)
+            (s.ok0[a.toNat]'ha_ok0 &&& mask64 w.toNat) (~~~(ea.eval env)) := fun env => by
+          rw [ok_getElem_eq_getD ha_ok1, ok_getElem_eq_getD ha_ok0]; exact kb_not (hkb_a env)
+        refine head_wp_call_ret rfl rfl (hConst (cfg.stPtr, w,
+          s.ok0[a.toNat]'ha_ok0 &&& mask64 w.toNat, ()) mem _ X
+          ⟨cfg, s, R, rfl, hCfg, hInv, hm, ?_⟩)
+        intro res s' m' hInv' hExt' hm' hres
+        refine hQ res s' m' hInv' hExt' hm' fun hne => ?_
+        obtain ⟨_, hlt, e', hget, hev⟩ := hres hne
+        exact ⟨hlt, e', hget, fun env => by
+          rw [hev env]; exact (kb_is_const hw64 (hkb_n env) hfull).symm⟩
+      · have ⟨_, _, hkb_a⟩ := outDag_bv_info hInv ha hga
+        refine head_wp_jump rfl rfl <| hJ (_, _) mem ⟨rfl, fun env => ?_⟩
+        rw [ok_getElem_eq_getD ha_ok1, ok_getElem_eq_getD ha_ok0]; exact kb_not (hkb_a env)
 
-/-! ### Helper for `rw_opt_and` / `rw_opt_or` / `rw_opt_xor` Commutative Swap -/
+/-! ### Semantic Helpers for `rw_opt_and` / `rw_opt_or` / `rw_opt_xor` -/
 
 private theorem opt_and_not_pair {cfg : RwCfg} {s : RwState} (hInv : OutDagInv cfg s)
-    {w : Nat} {a b : BitVec 32} {ea eb : BVExpr w} (ha : a.toNat < s.nn) (_hb : b.toNat < s.nn)
+    {w : Nat} {a b : BitVec 32} {ea eb : BVExpr w} (ha : a.toNat < s.nn)
     (hga : s.ndMap.get? a.toNat = some (.bv w ea))
     (hgb : s.ndMap.get? b.toNat = some (.bv w eb))
     (hop : ndW s.outNd (5 * a.toNat) = opNot) (harg : ndW s.outNd (5 * a.toNat + 2) = b.toNat) :
@@ -832,7 +830,7 @@ private theorem opt_and_or_absorb {cfg : RwCfg} {s : RwState} (hInv : OutDagInv 
     intro env; rw [hor' env, BitVec.or_comm]; exact rw_and_or_absorb _ _
 
 private theorem opt_or_not_pair {cfg : RwCfg} {s : RwState} (hInv : OutDagInv cfg s)
-    {w : Nat} {a b : BitVec 32} {ea eb : BVExpr w} (ha : a.toNat < s.nn) (_hb : b.toNat < s.nn)
+    {w : Nat} {a b : BitVec 32} {ea eb : BVExpr w} (ha : a.toNat < s.nn)
     (hga : s.ndMap.get? a.toNat = some (.bv w ea))
     (hgb : s.ndMap.get? b.toNat = some (.bv w eb))
     (hop : ndW s.outNd (5 * a.toNat) = opNot) (harg : ndW s.outNd (5 * a.toNat + 2) = b.toNat) :
@@ -858,7 +856,7 @@ private theorem opt_or_and_absorb {cfg : RwCfg} {s : RwState} (hInv : OutDagInv 
     intro env; rw [hand' env, BitVec.and_comm]; exact rw_or_and_absorb _ _
 
 private theorem opt_xor_not_pair {cfg : RwCfg} {s : RwState} (hInv : OutDagInv cfg s)
-    {w : Nat} {a b : BitVec 32} {ea eb : BVExpr w} (ha : a.toNat < s.nn) (_hb : b.toNat < s.nn)
+    {w : Nat} {a b : BitVec 32} {ea eb : BVExpr w} (ha : a.toNat < s.nn)
     (hga : s.ndMap.get? a.toNat = some (.bv w ea))
     (hgb : s.ndMap.get? b.toNat = some (.bv w eb))
     (hop : ndW s.outNd (5 * a.toNat) = opNot) (harg : ndW s.outNd (5 * a.toNat + 2) = b.toNat) :
@@ -877,254 +875,136 @@ public theorem rw_opt_and_wp (Γ : Env)
   rintro ⟨stPtr, w, a0, b0, ⟨⟩⟩ mem Q X
     ⟨cfg, s, ea0, eb0, R, rfl, hCfg, hInv, hm, ha0, hb0, hga0, hgb0, hQ⟩
   dsimp only [Func.wp, rw_opt_and_body]
-  have hndCapLt := hCfg.ndCapLt; have hnnLe := hInv.nnLe
-  have hndLen := hInv.outNdLen; have hok0Len := hInv.ok0Len; have hok1Len := hInv.ok1Len
   have hBox : OptBinCtx (· &&& ·) cfg s w ea0 eb0 R Q := ⟨hCfg, hInv, hQ⟩
   clear hCfg hInv hQ
-  -- Join after `if (a > b) swap(a, b)`
   refine wp_join_state (ts := [i32, i32]) (fun p : BitVec 32 × BitVec 32 => (p.1, p.2, ()))
     (fun p mJ => mJ = mem ∧ p.1.toNat < s.nn ∧ p.2.toNat < s.nn ∧
       ∃ ea eb : BVExpr w.toNat,
         s.ndMap.get? p.1.toNat = some (.bv w.toNat ea) ∧
         s.ndMap.get? p.2.toNat = some (.bv w.toNat eb) ∧
-        ∀ env, ea.eval env &&& eb.eval env = ea0.eval env &&& eb0.eval env) ?_ ?_
-  · intro _J ⟨a, b⟩ mJ ⟨rfl, ha, hb, ea, eb, hga, hgb, hcomm⟩
-    dsimp only at ha hb hga hgb ⊢
-    have hSem : s.ndMap.get? a.toNat = some (.bv w.toNat ea) ∧
-        s.ndMap.get? b.toNat = some (.bv w.toNat eb) ∧
-        ∀ env, ea.eval env &&& eb.eval env = ea0.eval env &&& eb0.eval env :=
-      ⟨hga, hgb, hcomm⟩
-    clear hga hgb hcomm ha0 hb0 hga0 hgb0
-    unfold RwMem rwStWords at hm
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-        -- a == b -> return a
-        have hab : a = b := by assumption
-        subst hab
-        obtain ⟨hga, hgb, hcomm⟩ := hSem
-        rw [hga] at hgb; cases hgb
-        exact hBox.hQ a s mJ hBox.hInv (OutDagExt.refl s) hm
-          (fun _ => ⟨ha, ea, hga, fun env => by rw [← hcomm env, rw_and_self]⟩)
-      · ftactic =>
-        -- After `if (a == b)`, join over `if (w <= 64u) { not-pair }`
-        refine wp_join_state (ts := []) (fun _ : Unit => ()) (fun _ mJ1 => mJ1 = mJ) ?_ ?_
-        · intro _J1 _ mJ1 rfl
-          -- Join over `if (nd[bb] == OR && ...)`
-          refine wp_join_state (ts := []) (fun _ : Unit => ())
-            (fun _ mJ2 => mJ2 = mJ1) ?_ ?_
-          · intro _J2 _ mJ2 rfl
-            -- Join over `if (nd[ab] == OR && ...)`
-            refine wp_join_state (ts := []) (fun _ : Unit => ())
-              (fun _ mJ3 => mJ3 = mJ2) ?_ ?_
-            · intro _J3 _ mJ3 rfl
-              -- Final join over `if (w <= 64u)` computing (k0, k1)
-              sym => fsteps_nogrp; ftactic =>
-              refine wp_join_state (ts := [i64, i64])
-                (fun p : BitVec 64 × BitVec 64 => (p.1, p.2, ()))
-                (fun p mJ4 => mJ4 = mJ3 ∧
-                  ∀ env, KnownBitsSound w.toNat p.1 p.2
-                    (ea0.eval env &&& eb0.eval env)) ?_ ?_
-              · intro _J4 ⟨k0, k1⟩ mJ4 ⟨rfl, hkb⟩
-                obtain ⟨hga, hgb, hcomm⟩ := hSem
-                exact emit_bin_finish_wp hRaw hFin hBox hm 3#32 .and k0 k1
-                  (by decide) (by decide) ha hb hga hgb
-                  (mkBvBin_eq_some.mpr ⟨_, _, hga, hgb, rfl⟩)
-                  hcomm hkb
-              · intro J4 hJ4
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                    have hw64 : w.toNat ≤ 64 := by wnf_omega
-                    refine wp_call_of_spec _ _ (hMask (w, ()) mJ3 _ X ?_)
-                    dsimp (config := { zeta := false }) only [rwMask64Spec]
-                    obtain ⟨hga, hgb, hcomm⟩ := hSem
-                    have ⟨_, _, hkba⟩ := outDag_bv_info hBox.hInv ha hga
-                    have ⟨_, _, hkbb⟩ := outDag_bv_info hBox.hInv hb hgb
-                    let m := mask64 w.toNat
-                    let k0 := (s.ok0.getD a.toNat 0#64 |||
-                      s.ok0.getD b.toNat 0#64) &&& m
-                    let k1 := (s.ok1.getD a.toNat 0#64 &&&
-                      s.ok1.getD b.toNat 0#64) &&& m
-                    have hkb_ab : ∀ env, KnownBitsSound w.toNat k0 k1
-                        (ea0.eval env &&& eb0.eval env) := fun env => by
-                      rw [← hcomm env]; exact kb_and (hkba env) (hkbb env)
-                    clear hkba hkbb
-                    have ⟨ha_ok0, ha_ok1⟩ := outDag_ok_bounds hBox.hInv ha
-                    have ⟨hb_ok0, hb_ok1⟩ := outDag_ok_bounds hBox.hInv hb
-                    have hk0_eq : (s.ok0[a.toNat]'ha_ok0 |||
-                        s.ok0[b.toNat]'hb_ok0) &&& m = k0 := by
-                      simp only [k0, m, ok_getElem_eq_getD ha_ok0,
-                        ok_getElem_eq_getD hb_ok0]
-                    have hk1_eq : (s.ok1[a.toNat]'ha_ok1 &&&
-                        s.ok1[b.toNat]'hb_ok1) &&& m = k1 := by
-                      simp only [k1, m, ok_getElem_eq_getD ha_ok1,
-                        ok_getElem_eq_getD hb_ok1]
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic =>
-                        have hfull : ((k0 ||| k1) &&& m) = m := by
-                          rw [← hk0_eq, ← hk1_eq]; exact hc
-                        rw [hk1_eq]
-                        exact ret_const64_wp hConst hBox hm k1
-                          (fun env => kb_is_const hw64 (hkb_ab env) hfull)
-                      · ftactic =>
-                        refine wp_join_state (ts := []) (fun _ : Unit => ())
-                          (fun _ mJ5 => mJ5 = mJ3) ?_ ?_
-                        · intro _J5 _ mJ5 rfl
-                          refine wp_join_state (ts := [])
-                            (fun _ : Unit => ())
-                            (fun _ mJ6 => mJ6 = mJ5) ?_ ?_
-                          · intro _J6 _ mJ6 rfl
-                            rw [hk0_eq, hk1_eq]
-                            exact hJ4 (k0, k1) mJ6 ⟨rfl, hkb_ab⟩
-                          · intro J6 hJ6
-                            refine wp_call_of_spec _ _
-                              (hIsC (cfg.stPtr, a, w, ()) mJ5 _ X ?_)
-                            refine ⟨cfg, s, R, rfl, hBox.hCfg, hBox.hInv,
-                              hm, ha, ?_⟩
-                            intro isca hisca
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic =>
-                                have hta : isca = true := by assumption
-                                have ⟨_, hfulla⟩ := hisca hta
-                                have habs : (((s.ok1[a.toNat]'ha_ok1 &&& m)
-                                    ||| s.ok0[b.toNat]'hb_ok0) &&& m) = m := by
-                                  assumption
-                                have hcva := outDag_const_val hBox.hInv
-                                  ha hw64 hga hfulla
-                                have ⟨_, _, hkbb⟩ := outDag_bv_info
-                                  hBox.hInv hb hgb
-                                have habs' : (((s.ok1.getD a.toNat 0#64 &&& m)
-                                    ||| s.ok0.getD b.toNat 0#64) &&& m) = m := by
-                                  rwa [← ok_getElem_eq_getD ha_ok1, ← ok_getElem_eq_getD hb_ok0]
-                                exact hBox.hQ b s mJ5 hBox.hInv
-                                  (OutDagExt.refl s) hm (fun _ =>
-                                    ⟨hb, eb, hgb, fun env => by
-                                      rw [← hcomm env, hcva env, BitVec.and_comm]
-                                      exact (kb_and_absorb hw64 (hkbb env) habs').symm⟩)
-                              · ftactic => exact hJ6 () mJ5 rfl
-                              · ftactic => exact hJ6 () mJ5 rfl
-                        · intro J5 hJ5
-                          sym => fsteps_nogrp; ftactic =>
-                          refine wp_call_of_spec _ _
-                            (hIsC (cfg.stPtr, b, w, ()) mJ3 _ X ?_)
-                          refine ⟨cfg, s, R, rfl, hBox.hCfg, hBox.hInv,
-                            hm, hb, ?_⟩
-                          intro iscb hiscb
-                          sym =>
-                            fsteps_nogrp
-                            · ftactic =>
-                              have htb : iscb = true := by assumption
-                              have ⟨_, hfullb⟩ := hiscb htb
-                              have habs : (((s.ok1[b.toNat]'hb_ok1 &&& m)
-                                  ||| s.ok0[a.toNat]'ha_ok0) &&& m) = m := by
-                                assumption
-                              have hcvb := outDag_const_val hBox.hInv
-                                hb hw64 hgb hfullb
-                              have ⟨_, _, hkba⟩ := outDag_bv_info
-                                hBox.hInv ha hga
-                              have habs' : (((s.ok1.getD b.toNat 0#64 &&& m)
-                                  ||| s.ok0.getD a.toNat 0#64) &&& m) = m := by
-                                rwa [← ok_getElem_eq_getD hb_ok1, ← ok_getElem_eq_getD ha_ok0]
-                              exact hBox.hQ a s mJ3 hBox.hInv
-                                (OutDagExt.refl s) hm (fun _ =>
-                                  ⟨ha, ea, hga, fun env => by
-                                    rw [← hcomm env, hcvb env]
-                                    exact (kb_and_absorb hw64 (hkba env) habs').symm⟩)
-                            · ftactic =>
-                              have htb : iscb = true := by assumption
-                              have ⟨_, hfullb⟩ := hiscb htb
-                              have hop_and : ndW s.outNd (5 * a.toNat) = opAnd :=
-                                ndW_eq_of_getElem hc
-                              obtain ⟨hx_lt, hc1_lt, ex, ec1, hgx, hgc1, hand_ev, _, _, _, _⟩ :=
-                                outDag_inv_bin hBox.hInv ha hga hop_and (by decide) (by decide)
-                              have hand_ev' := hand_ev rfl
-                              have ⟨hnd3, _⟩ := outDag_nd_bounds hBox.hInv ha
-                              generalize hc1_eq : s.outNd[5 * a.toNat + 3]'hnd3 = c1n
-                              have hc1_nat : c1n.toNat = ndW s.outNd (5 * a.toNat + 3) :=
-                                (ndW_eq_of_getElem hc1_eq).symm
-                              have hc1_lt' : c1n.toNat < s.nn := by
-                                rw [hc1_nat]; exact Nat.lt_trans hc1_lt ha
-                              refine wp_call_of_spec _ _
-                                (hIsC (cfg.stPtr, c1n, w, ()) mJ3 _ X ?_)
-                              refine ⟨cfg, s, R, rfl, hBox.hCfg, hBox.hInv,
-                                hm, hc1_lt', ?_⟩
-                              intro iscc1 hiscc1
-                              sym =>
-                                fsteps_nogrp
-                                · ftactic =>
-                                  have ⟨_, hfullc1⟩ := hiscc1 (by assumption)
-                                  have hc1_ok1 := (outDag_ok_bounds hBox.hInv hc1_lt').2
-                                  let c1v := s.ok1[c1n.toNat]'hc1_ok1 &&& m
-                                  let cbv := s.ok1[b.toNat]'hb_ok1 &&& m
-                                  have hcvb := outDag_const_val hBox.hInv hb hw64 hgb hfullb
-                                  have hcvc1 := outDag_const_val hBox.hInv hc1_lt' hw64
-                                    (by rwa [hc1_nat]) hfullc1
-                                  simp only [hc1_eq]
-                                  rw [hk0_eq, hk1_eq]
-                                  exact reassoc_bin_const_wp hRaw hConst hFin hBox hm 3 .and
-                                    (c1v &&& cbv) k0 k1 (by decide) (by decide) ha hx_lt hgx
-                                    (fun _ _ _ _ _ hx' hy' =>
-                                      mkBvBin_eq_some.mpr ⟨_, _, hx', hy', rfl⟩)
-                                    (fun enc hevnc env => by
-                                      dsimp (config := { zeta := false }) only
-                                        [BVExpr.eval, BVBinOp.eval]
-                                      rw [hevnc env, ← hcomm env, hand_ev' env, hcvb env,
-                                        hcvc1 env]
-                                      simp only [c1v, cbv, m, ok_getElem_eq_getD hc1_ok1,
-                                        ok_getElem_eq_getD hb_ok1]
-                                      bv_bit_grind)
-                                    hkb_ab
-                                · ftactic => exact hJ5 () mJ3 rfl
-                            · ftactic => exact hJ5 () mJ3 rfl
-                            · ftactic => exact hJ5 () mJ3 rfl
-                  · ftactic => exact hJ4 (0#64, 0#64) mJ3 ⟨rfl, fun _ => kb_top _ _⟩
-            · intro J3 hJ3
-              obtain ⟨hga, hgb, hcomm⟩ := hSem
-              exact wp_absorb_bin_check hBox.hCfg hBox.hInv hm 4 ha
-                (fun hop harg => hBox.hQ b s mJ2 hBox.hInv (OutDagExt.refl s) hm (fun _ =>
-                  ⟨hb, eb, hgb, fun env => by
-                    rw [← hcomm env, BitVec.and_comm]
-                    exact (opt_and_or_absorb hBox.hInv ha hgb hga hop harg env).symm⟩))
-                (hJ3 () mJ2 rfl)
-          · intro J2 hJ2
-            obtain ⟨hga, hgb, hcomm⟩ := hSem
-            exact wp_absorb_bin_check hBox.hCfg hBox.hInv hm 4 hb
-              (fun hop harg => hBox.hQ a s mJ1 hBox.hInv (OutDagExt.refl s) hm (fun _ =>
-                ⟨ha, ea, hga, fun env => by
-                  rw [← hcomm env]
-                  exact (opt_and_or_absorb hBox.hInv hb hga hgb hop harg env).symm⟩))
-              (hJ2 () mJ1 rfl)
-        · intro J1 hJ1
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-              refine wp_join_state (ts := []) (fun _ : Unit => ())
-                (fun _ mZ => mZ = mJ ∧
-                  ∀ env, ea0.eval env &&& eb0.eval env = 0#w.toNat) ?_ ?_
-              · intro _JZ _ mZ ⟨rfl, hzero⟩
-                exact ret_const64_wp hConst hBox hm 0#64 hzero
-              · intro JZ hJZ
-                obtain ⟨hga, hgb, hcomm⟩ := hSem
-                exact wp_not_pair_check hBox.hCfg hBox.hInv hm ha hb
-                  (fun hop harg => hJZ () mJ ⟨rfl, fun env => by
-                    rw [← hcomm env]
-                    exact opt_and_not_pair hBox.hInv ha hb hga hgb hop harg env⟩)
-                  (fun hop harg => hJZ () mJ ⟨rfl, fun env => by
-                    rw [← hcomm env, BitVec.and_comm]
-                    exact opt_and_not_pair hBox.hInv hb ha hgb hga hop harg env⟩)
-                  (hJ1 () mJ rfl)
-            · ftactic => exact hJ1 () mJ rfl
+        ∀ env, ea.eval env &&& eb.eval env = ea0.eval env &&& eb0.eval env) ?_ ?_; rotate_left
   · intro J hJ
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-        exact hJ (b0, a0) mem ⟨rfl, hb0, ha0, eb0, ea0, hgb0, hga0,
-          fun env => BitVec.and_comm _ _⟩
-      · ftactic =>
-        exact hJ (a0, b0) mem ⟨rfl, ha0, hb0, ea0, eb0, hga0, hgb0, fun _ => rfl⟩
+    exact wp_jnz_ugt_vv
+      (fun _ => head_wp_jump rfl rfl <|
+        hJ (b0, a0) mem ⟨rfl, hb0, ha0, eb0, ea0, hgb0, hga0, fun _ => BitVec.and_comm _ _⟩)
+      (fun _ => head_wp_jump rfl rfl <|
+        hJ (a0, b0) mem ⟨rfl, ha0, hb0, ea0, eb0, hga0, hgb0, fun _ => rfl⟩)
+  intro _J ⟨a, b⟩ mJ ⟨rfl, ha, hb, ea, eb, hga, hgb, hcomm⟩; dsimp only at ha hb hga hgb ⊢
+  clear ha0 hb0 hga0 hgb0
+  refine wp_jnz_eq_vv (fun hab => ?_) (fun _ => ?_)
+  · dsimp only at hab; subst hab; rw [hga] at hgb; cases hgb
+    exact head_wp_ret rfl <| hBox.hQ a s mJ hBox.hInv (OutDagExt.refl s) hm fun _ =>
+      ⟨ha, ea, hga, fun env => by rw [← hcomm env, rw_and_self]⟩
+  refine wp_ld_st (by decide) hm <| wp_zext_v (by decide) <| wp_mul_vi <|
+    wp_zext_v (by decide) <| wp_mul_vi ?_
+  refine wp_join0_eq (fun _ => ?_) (fun J1 hJ1 => ?_); rotate_left
+  · refine wp_jnz_ule_vi (fun _ => ?_) (fun _ => head_wp_jump rfl rfl hJ1)
+    refine wp_join0 (fun mZ => mZ = mJ ∧ ∀ env, ea0.eval env &&& eb0.eval env = 0#w.toNat)
+      (fun _ _ ⟨rfl, hzero⟩ => ret_const64_wp hConst hBox hm 0#64 hzero) (fun JZ hJZ => ?_)
+    exact wp_not_pair_check hBox.hInv hm ha hb
+      (fun hop harg => hJZ mJ ⟨rfl, fun env => by
+        rw [← hcomm env]; exact opt_and_not_pair hBox.hInv ha hga hgb hop harg env⟩)
+      (fun hop harg => hJZ mJ ⟨rfl, fun env => by
+        rw [← hcomm env, BitVec.and_comm]
+        exact opt_and_not_pair hBox.hInv hb hgb hga hop harg env⟩)
+      hJ1
+  refine wp_join0_eq (fun _ => ?_) (fun J2 hJ2 => ?_); rotate_left
+  · exact wp_absorb_bin_check hBox.hInv hm 4#32 hb
+      (fun hop harg => hBox.hQ a s mJ hBox.hInv (OutDagExt.refl s) hm fun _ =>
+        ⟨ha, ea, hga, fun env => by
+          rw [← hcomm env]; exact (opt_and_or_absorb hBox.hInv hb hga hgb hop harg env).symm⟩)
+      hJ2
+  refine wp_join0_eq (fun _ => ?_) (fun J3 hJ3 => ?_); rotate_left
+  · exact wp_absorb_bin_check hBox.hInv hm 4#32 ha
+      (fun hop harg => hBox.hQ b s mJ hBox.hInv (OutDagExt.refl s) hm fun _ =>
+        ⟨hb, eb, hgb, fun env => by
+          rw [← hcomm env, BitVec.and_comm]
+          exact (opt_and_or_absorb hBox.hInv ha hgb hga hop harg env).symm⟩)
+      hJ3
+  refine wp_ld_st (by decide) hm <| wp_ld_st (by decide) hm ?_
+  refine wp_join_state (ts := [i64, i64]) (fun p : BitVec 64 × BitVec 64 => (p.1, p.2, ()))
+    (fun p mJ4 => mJ4 = mJ ∧ ∀ env, KnownBitsSound w.toNat p.1 p.2 (ea0.eval env &&& eb0.eval env))
+    ?_ ?_
+  · intro _J4 ⟨k0, k1⟩ mJ4 ⟨rfl, hkb⟩
+    exact emit_bin_finish_wp hRaw hFin hBox hm 3#32 .and k0 k1 (by decide) (by decide) ha hb hga
+      hgb (mkBvBin_eq_some.mpr ⟨_, _, hga, hgb, rfl⟩) hcomm hkb
+  intro J4 hJ4
+  refine wp_jnz_ule_vi (fun hw64 => ?_)
+    (fun _ => head_wp_jump rfl rfl <| hJ4 (0#64, 0#64) mJ ⟨rfl, fun _ => kb_top _ _⟩)
+  have ⟨_, _, hkba⟩ := outDag_bv_info hBox.hInv ha hga
+  have ⟨_, _, hkbb⟩ := outDag_bv_info hBox.hInv hb hgb
+  have ⟨ha_ok0, ha_ok1⟩ := outDag_ok_bounds hBox.hInv ha
+  have ⟨hb_ok0, hb_ok1⟩ := outDag_ok_bounds hBox.hInv hb
+  let m := mask64 w.toNat
+  let k0 := (s.ok0.getD a.toNat 0#64 ||| s.ok0.getD b.toNat 0#64) &&& m
+  let k1 := (s.ok1.getD a.toNat 0#64 &&& s.ok1.getD b.toNat 0#64) &&& m
+  have hkb_ab : ∀ env, KnownBitsSound w.toNat k0 k1 (ea0.eval env &&& eb0.eval env) := fun env => by
+    rw [← hcomm env]; exact kb_and (hkba env) (hkbb env)
+  have hk0_eq : (s.ok0[a.toNat]'ha_ok0 ||| s.ok0[b.toNat]'hb_ok0) &&& m = k0 := by
+    simp only [k0, m, ok_getElem_eq_getD ha_ok0, ok_getElem_eq_getD hb_ok0]
+  have hk1_eq : (s.ok1[a.toNat]'ha_ok1 &&& s.ok1[b.toNat]'hb_ok1) &&& m = k1 := by
+    simp only [k1, m, ok_getElem_eq_getD ha_ok1, ok_getElem_eq_getD hb_ok1]
+  refine wp_call_mask64 hMask <| wp_ld_ok0 hBox.hInv ha hm <| wp_ld_ok0 hBox.hInv hb hm <|
+    wp_or_vv <| wp_and_vv <| wp_ld_ok1 hBox.hInv ha hm <| wp_ld_ok1 hBox.hInv hb hm <|
+    wp_and_vv <| wp_and_vv <| wp_or_vv <| wp_and_vv <|
+    wp_jnz_eq_vv (fun hfull => ?_) (fun _ => ?_)
+  · rw [hk0_eq, hk1_eq] at hfull
+    rw [hk1_eq]
+    exact ret_const64_wp hConst hBox hm k1 (fun env => kb_is_const hw64 (hkb_ab env) hfull)
+  refine wp_join0_eq (fun _ => ?_) (fun J5 hJ5 => ?_); rotate_left
+  · refine wp_call_isConst hIsC hBox.hCfg hBox.hInv hm hb fun iscb hiscb =>
+      wp_jnz_b (fun htb => ?_) (fun _ => head_wp_jump rfl rfl hJ5)
+    have ⟨_, hfullb⟩ := hiscb htb
+    refine wp_ld_ok1 hBox.hInv hb hm <| wp_and_vv <| wp_ld_ok0 hBox.hInv ha hm <|
+      wp_or_vv <| wp_and_vv <| wp_jnz_eq_vv (fun habs => ?_) (fun _ => ?_)
+    · have hcvb := outDag_const_val hBox.hInv hb hw64 hgb hfullb
+      have habs' : (((s.ok1.getD b.toNat 0#64 &&& m) ||| s.ok0.getD a.toNat 0#64) &&& m) = m := by
+        rwa [← ok_getElem_eq_getD hb_ok1, ← ok_getElem_eq_getD ha_ok0]
+      exact head_wp_ret rfl <| hBox.hQ a s mJ hBox.hInv (OutDagExt.refl s) hm fun _ =>
+        ⟨ha, ea, hga, fun env => by
+          rw [← hcomm env, hcvb env]; exact (kb_and_absorb hw64 (hkba env) habs').symm⟩
+    · refine wp_ld_bb0 hBox.hInv ha hm <|
+        wp_jnz_eq_vi (fun hop => ?_) (fun _ => head_wp_jump rfl rfl hJ5)
+      obtain ⟨hx_lt, hc1_lt, ex, ec1, hgx, hgc1, hand_ev, _, _, _, _⟩ :=
+        outDag_inv_bin hBox.hInv ha hga (ndW_eq_of_getElem hop) (by decide) (by decide)
+      refine wp_ld_bb_off 3 hBox.hInv ha (by decide) hm ?_
+      generalize hc1_eq : s.outNd[5 * a.toNat + 3]'_ = c1n
+      have hc1_nat : c1n.toNat = ndW s.outNd (5 * a.toNat + 3) := (ndW_eq_of_getElem hc1_eq).symm
+      have hc1_lt' : c1n.toNat < s.nn := by rw [hc1_nat]; exact Nat.lt_trans hc1_lt ha
+      refine wp_call_isConst hIsC hBox.hCfg hBox.hInv hm hc1_lt' fun iscc1 hiscc1 =>
+        wp_jnz_b (fun htc1 => ?_) (fun _ => head_wp_jump rfl rfl hJ5)
+      have ⟨_, hfullc1⟩ := hiscc1 htc1
+      have hc1_ok1 := (outDag_ok_bounds hBox.hInv hc1_lt').2
+      refine wp_ld_bb_off 3 hBox.hInv ha (by decide) hm ?_
+      simp only [hc1_eq]
+      refine wp_ld_ok1 hBox.hInv hc1_lt' hm <| wp_and_vv <| wp_and_vv ?_
+      have hcvb := outDag_const_val hBox.hInv hb hw64 hgb hfullb
+      have hcvc1 := outDag_const_val hBox.hInv hc1_lt' hw64 (by rwa [hc1_nat]) hfullc1
+      rw [hk0_eq, hk1_eq]
+      exact reassoc_bin_const_wp hRaw hConst hFin hBox hm 3#32 .and _ k0 k1
+        (by decide) (by decide) ha hx_lt hgx
+        (fun _ _ _ _ _ hx' hy' => mkBvBin_eq_some.mpr ⟨_, _, hx', hy', rfl⟩)
+        (fun enc hevnc env => by
+          dsimp only [BVExpr.eval, BVBinOp.eval]
+          rw [hevnc env, ← hcomm env, hand_ev rfl env, hcvb env, hcvc1 env,
+            ok_getElem_eq_getD hc1_ok1, ok_getElem_eq_getD hb_ok1, ofNat_and64 hw64,
+            BitVec.and_assoc])
+        hkb_ab
+  refine wp_join0_eq (fun _ => ?_) (fun J6 hJ6 => ?_)
+  · rw [hk0_eq, hk1_eq]; exact head_wp_jump rfl rfl <| hJ4 (k0, k1) mJ ⟨rfl, hkb_ab⟩
+  refine wp_call_isConst hIsC hBox.hCfg hBox.hInv hm ha fun isca hisca =>
+    wp_jnz_b (fun hta => ?_) (fun _ => head_wp_jump rfl rfl hJ6)
+  have ⟨_, hfulla⟩ := hisca hta
+  refine wp_ld_ok1 hBox.hInv ha hm <| wp_and_vv <| wp_ld_ok0 hBox.hInv hb hm <|
+    wp_or_vv <| wp_and_vv <|
+    wp_jnz_eq_vv (fun habs => ?_) (fun _ => head_wp_jump rfl rfl hJ6)
+  have hcva := outDag_const_val hBox.hInv ha hw64 hga hfulla
+  have habs' : (((s.ok1.getD a.toNat 0#64 &&& m) ||| s.ok0.getD b.toNat 0#64) &&& m) = m := by
+    rwa [← ok_getElem_eq_getD ha_ok1, ← ok_getElem_eq_getD hb_ok0]
+  exact head_wp_ret rfl <| hBox.hQ b s mJ hBox.hInv (OutDagExt.refl s) hm fun _ =>
+    ⟨hb, eb, hgb, fun env => by
+      rw [← hcomm env, hcva env, BitVec.and_comm]
+      exact (kb_and_absorb hw64 (hkbb env) habs').symm⟩
 
 public theorem rw_opt_or_wp (Γ : Env)
     (hMask : Γ.Has "rw_mask64" rwMask64Spec)
@@ -1136,8 +1016,6 @@ public theorem rw_opt_or_wp (Γ : Env)
   rintro ⟨stPtr, w, a0, b0, ⟨⟩⟩ mem Q X
     ⟨cfg, s, ea0, eb0, R, rfl, hCfg, hInv, hm, ha0, hb0, hga0, hgb0, hQ⟩
   dsimp only [Func.wp, rw_opt_or_body]
-  have hndCapLt := hCfg.ndCapLt; have hnnLe := hInv.nnLe
-  have hndLen := hInv.outNdLen; have hok0Len := hInv.ok0Len; have hok1Len := hInv.ok1Len
   have hBox : OptBinCtx (· ||| ·) cfg s w ea0 eb0 R Q := ⟨hCfg, hInv, hQ⟩
   clear hCfg hInv hQ
   refine wp_join_state (ts := [i32, i32]) (fun p : BitVec 32 × BitVec 32 => (p.1, p.2, ()))
@@ -1145,232 +1023,133 @@ public theorem rw_opt_or_wp (Γ : Env)
       ∃ ea eb : BVExpr w.toNat,
         s.ndMap.get? p.1.toNat = some (.bv w.toNat ea) ∧
         s.ndMap.get? p.2.toNat = some (.bv w.toNat eb) ∧
-        ∀ env, ea.eval env ||| eb.eval env = ea0.eval env ||| eb0.eval env) ?_ ?_
-  · intro _J ⟨a, b⟩ mJ ⟨rfl, ha, hb, ea, eb, hga, hgb, hcomm⟩
-    dsimp only at ha hb hga hgb ⊢
-    have hSem : s.ndMap.get? a.toNat = some (.bv w.toNat ea) ∧
-        s.ndMap.get? b.toNat = some (.bv w.toNat eb) ∧
-        ∀ env, ea.eval env ||| eb.eval env = ea0.eval env ||| eb0.eval env := ⟨hga, hgb, hcomm⟩
-    clear hga hgb hcomm ha0 hb0 hga0 hgb0
-    unfold RwMem rwStWords at hm
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-        have hab : a = b := by assumption
-        subst hab
-        obtain ⟨hga, hgb, hcomm⟩ := hSem; rw [hga] at hgb; cases hgb
-        exact hBox.hQ a s mJ hBox.hInv (OutDagExt.refl s) hm
-          (fun _ => ⟨ha, ea, hga, fun env => by rw [← hcomm env, rw_or_self]⟩)
-      · ftactic =>
-        refine wp_join_state (ts := []) (fun _ : Unit => ()) (fun _ mJ1 => mJ1 = mJ) ?_ ?_
-        · intro _J1 _ mJ1 rfl
-          refine wp_join_state (ts := []) (fun _ : Unit => ()) (fun _ mJ2 => mJ2 = mJ1) ?_ ?_
-          · intro _J2 _ mJ2 rfl
-            refine wp_join_state (ts := []) (fun _ : Unit => ()) (fun _ mJ3 => mJ3 = mJ2) ?_ ?_
-            · intro _J3 _ mJ3 rfl
-              sym => fsteps_nogrp; ftactic =>
-              refine wp_join_state (ts := [i64, i64])
-                (fun p : BitVec 64 × BitVec 64 => (p.1, p.2, ()))
-                (fun p mJ4 => mJ4 = mJ3 ∧
-                  ∀ env, KnownBitsSound w.toNat p.1 p.2
-                    (ea0.eval env ||| eb0.eval env)) ?_ ?_
-              · intro _J4 ⟨k0, k1⟩ mJ4 ⟨rfl, hkb⟩
-                obtain ⟨hga, hgb, hcomm⟩ := hSem
-                exact emit_bin_finish_wp hRaw hFin hBox hm 4#32 .or k0 k1
-                  (by decide) (by decide) ha hb hga hgb
-                  (mkBvBin_eq_some.mpr ⟨_, _, hga, hgb, rfl⟩)
-                  hcomm hkb
-              · intro J4 hJ4
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                    have hw64 : w.toNat ≤ 64 := by wnf_omega
-                    refine wp_call_of_spec _ _ (hMask (w, ()) mJ3 _ X ?_)
-                    dsimp (config := { zeta := false }) only [rwMask64Spec]
-                    obtain ⟨hga, hgb, hcomm⟩ := hSem
-                    have ⟨_, _, hkba⟩ := outDag_bv_info hBox.hInv ha hga
-                    have ⟨_, _, hkbb⟩ := outDag_bv_info hBox.hInv hb hgb
-                    let m := mask64 w.toNat
-                    let k0 := (s.ok0.getD a.toNat 0#64 &&&
-                      s.ok0.getD b.toNat 0#64) &&& m
-                    let k1 := (s.ok1.getD a.toNat 0#64 |||
-                      s.ok1.getD b.toNat 0#64) &&& m
-                    have hkb_ab : ∀ env, KnownBitsSound w.toNat k0 k1
-                        (ea0.eval env ||| eb0.eval env) := fun env => by
-                      rw [← hcomm env]; exact kb_or (hkba env) (hkbb env)
-                    clear hkba hkbb
-                    have ⟨ha_ok0, ha_ok1⟩ := outDag_ok_bounds hBox.hInv ha
-                    have ⟨hb_ok0, hb_ok1⟩ := outDag_ok_bounds hBox.hInv hb
-                    have hk0_eq : (s.ok0[a.toNat]'ha_ok0 &&&
-                        s.ok0[b.toNat]'hb_ok0) &&& m = k0 := by
-                      simp only [k0, m, ok_getElem_eq_getD ha_ok0,
-                        ok_getElem_eq_getD hb_ok0]
-                    have hk1_eq : (s.ok1[a.toNat]'ha_ok1 |||
-                        s.ok1[b.toNat]'hb_ok1) &&& m = k1 := by
-                      simp only [k1, m, ok_getElem_eq_getD ha_ok1,
-                        ok_getElem_eq_getD hb_ok1]
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic =>
-                        have hfull : ((k0 ||| k1) &&& m) = m := by
-                          rw [← hk0_eq, ← hk1_eq]; exact hc
-                        rw [hk1_eq]
-                        exact ret_const64_wp hConst hBox hm k1
-                          (fun env => kb_is_const hw64 (hkb_ab env) hfull)
-                      · ftactic =>
-                        refine wp_join_state (ts := []) (fun _ : Unit => ())
-                          (fun _ mJ5 => mJ5 = mJ3) ?_ ?_
-                        · intro _J5 _ mJ5 rfl
-                          refine wp_join_state (ts := []) (fun _ : Unit => ())
-                            (fun _ mJ6 => mJ6 = mJ5) ?_ ?_
-                          · intro _J6 _ mJ6 rfl
-                            rw [hk0_eq, hk1_eq]
-                            exact hJ4 (k0, k1) mJ6 ⟨rfl, hkb_ab⟩
-                          · intro J6 hJ6
-                            refine wp_call_of_spec _ _
-                              (hIsC (cfg.stPtr, a, w, ()) mJ5 _ X ?_)
-                            refine ⟨cfg, s, R, rfl, hBox.hCfg, hBox.hInv, hm, ha, ?_⟩
-                            intro isca hisca
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic =>
-                                have hta : isca = true := by assumption
-                                have ⟨_, hfulla⟩ := hisca hta
-                                have habs : (((s.ok1[a.toNat]'ha_ok1 &&& m)
-                                    &&& ~~~(s.ok1[b.toNat]'hb_ok1)) &&& m) = 0#64 := by
-                                  assumption
-                                have hcva := outDag_const_val hBox.hInv ha hw64 hga hfulla
-                                have ⟨_, _, hkbb⟩ := outDag_bv_info hBox.hInv hb hgb
-                                have habs' : (((s.ok1.getD a.toNat 0#64 &&& m)
-                                    &&& ~~~(s.ok1.getD b.toNat 0#64)) &&& m) = 0#64 := by
-                                  rwa [← ok_getElem_eq_getD ha_ok1, ← ok_getElem_eq_getD hb_ok1]
-                                exact hBox.hQ b s mJ5 hBox.hInv
-                                  (OutDagExt.refl s) hm (fun _ =>
-                                    ⟨hb, eb, hgb, fun env => by
-                                      rw [← hcomm env, hcva env, BitVec.or_comm]
-                                      exact (kb_or_absorb hw64 (hkbb env) habs').symm⟩)
-                              · ftactic => exact hJ6 () mJ5 rfl
-                              · ftactic => exact hJ6 () mJ5 rfl
-                        · intro J5 hJ5
-                          sym => fsteps_nogrp; ftactic =>
-                          refine wp_call_of_spec _ _
-                            (hIsC (cfg.stPtr, b, w, ()) mJ3 _ X ?_)
-                          refine ⟨cfg, s, R, rfl, hBox.hCfg, hBox.hInv, hm, hb, ?_⟩
-                          intro iscb hiscb
-                          sym =>
-                            fsteps_nogrp
-                            · ftactic =>
-                              have htb : iscb = true := by assumption
-                              have ⟨_, hfullb⟩ := hiscb htb
-                              have habs : (((s.ok1[b.toNat]'hb_ok1 &&& m)
-                                  &&& ~~~(s.ok1[a.toNat]'ha_ok1)) &&& m) = 0#64 := by
-                                assumption
-                              have hcvb := outDag_const_val hBox.hInv hb hw64 hgb hfullb
-                              have ⟨_, _, hkba⟩ := outDag_bv_info hBox.hInv ha hga
-                              have habs' : (((s.ok1.getD b.toNat 0#64 &&& m)
-                                  &&& ~~~(s.ok1.getD a.toNat 0#64)) &&& m) = 0#64 := by
-                                rwa [← ok_getElem_eq_getD hb_ok1, ← ok_getElem_eq_getD ha_ok1]
-                              exact hBox.hQ a s mJ3 hBox.hInv
-                                (OutDagExt.refl s) hm (fun _ =>
-                                  ⟨ha, ea, hga, fun env => by
-                                    rw [← hcomm env, hcvb env]
-                                    exact (kb_or_absorb hw64 (hkba env) habs').symm⟩)
-                            · ftactic =>
-                              have htb : iscb = true := by assumption
-                              have ⟨_, hfullb⟩ := hiscb htb
-                              have hop_or : ndW s.outNd (5 * a.toNat) = opOr :=
-                                ndW_eq_of_getElem hc
-                              obtain ⟨hx_lt, hc1_lt, ex, ec1, hgx, hgc1, _, hor_ev, _, _, _⟩ :=
-                                outDag_inv_bin hBox.hInv ha hga hop_or (by decide) (by decide)
-                              have hor_ev' := hor_ev rfl
-                              have ⟨hnd3, _⟩ := outDag_nd_bounds hBox.hInv ha
-                              generalize hc1_eq : s.outNd[5 * a.toNat + 3]'hnd3 = c1n
-                              have hc1_nat : c1n.toNat = ndW s.outNd (5 * a.toNat + 3) :=
-                                (ndW_eq_of_getElem hc1_eq).symm
-                              have hc1_lt' : c1n.toNat < s.nn := by
-                                rw [hc1_nat]; exact Nat.lt_trans hc1_lt ha
-                              refine wp_call_of_spec _ _
-                                (hIsC (cfg.stPtr, c1n, w, ()) mJ3 _ X ?_)
-                              refine ⟨cfg, s, R, rfl, hBox.hCfg, hBox.hInv, hm, hc1_lt', ?_⟩
-                              intro iscc1 hiscc1
-                              sym =>
-                                fsteps_nogrp
-                                · ftactic =>
-                                  have ⟨_, hfullc1⟩ := hiscc1 (by assumption)
-                                  have hc1_ok1 := (outDag_ok_bounds hBox.hInv hc1_lt').2
-                                  let c1v := s.ok1[c1n.toNat]'hc1_ok1 &&& m
-                                  let cbv := s.ok1[b.toNat]'hb_ok1 &&& m
-                                  have hcvb := outDag_const_val hBox.hInv hb hw64 hgb hfullb
-                                  have hcvc1 := outDag_const_val hBox.hInv hc1_lt' hw64
-                                    (by rwa [hc1_nat]) hfullc1
-                                  simp only [hc1_eq]
-                                  rw [hk0_eq, hk1_eq]
-                                  exact reassoc_bin_const_wp hRaw hConst hFin hBox hm 4 .or
-                                    (c1v ||| cbv) k0 k1 (by decide) (by decide) ha hx_lt hgx
-                                    (fun _ _ _ _ _ hx' hy' =>
-                                      mkBvBin_eq_some.mpr ⟨_, _, hx', hy', rfl⟩)
-                                    (fun enc hevnc env => by
-                                      dsimp (config := { zeta := false }) only
-                                        [BVExpr.eval, BVBinOp.eval]
-                                      rw [hevnc env, ← hcomm env, hor_ev' env, hcvb env,
-                                        hcvc1 env]
-                                      simp only [c1v, cbv, m, ok_getElem_eq_getD hc1_ok1,
-                                        ok_getElem_eq_getD hb_ok1]
-                                      bv_bit_grind)
-                                    hkb_ab
-                                · ftactic => exact hJ5 () mJ3 rfl
-                            · ftactic => exact hJ5 () mJ3 rfl
-                            · ftactic => exact hJ5 () mJ3 rfl
-                  · ftactic => exact hJ4 (0#64, 0#64) mJ3 ⟨rfl, fun _ => kb_top _ _⟩
-            · intro J3 hJ3
-              obtain ⟨hga, hgb, hcomm⟩ := hSem
-              exact wp_absorb_bin_check hBox.hCfg hBox.hInv hm 3 ha
-                (fun hop harg => hBox.hQ b s mJ2 hBox.hInv (OutDagExt.refl s) hm (fun _ =>
-                  ⟨hb, eb, hgb, fun env => by
-                    rw [← hcomm env, BitVec.or_comm]
-                    exact (opt_or_and_absorb hBox.hInv ha hgb hga hop harg env).symm⟩))
-                (hJ3 () mJ2 rfl)
-          · intro J2 hJ2
-            obtain ⟨hga, hgb, hcomm⟩ := hSem
-            exact wp_absorb_bin_check hBox.hCfg hBox.hInv hm 3 hb
-              (fun hop harg => hBox.hQ a s mJ1 hBox.hInv (OutDagExt.refl s) hm (fun _ =>
-                ⟨ha, ea, hga, fun env => by
-                  rw [← hcomm env]
-                  exact (opt_or_and_absorb hBox.hInv hb hga hgb hop harg env).symm⟩))
-              (hJ2 () mJ1 rfl)
-        · intro J1 hJ1
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-              have hw64 : w.toNat ≤ 64 := by wnf_omega
-              refine wp_join_state (ts := []) (fun _ : Unit => ())
-                (fun _ mZ => mZ = mJ ∧
-                  ∀ env, ea0.eval env ||| eb0.eval env = BitVec.allOnes w.toNat) ?_ ?_
-              · intro _JZ _ mZ ⟨rfl, hall⟩
-                sym => fsteps_nogrp; ftactic =>
-                refine wp_call_of_spec _ _ (hMask (w, ()) mZ _ X ?_)
-                dsimp (config := { zeta := false }) only [rwMask64Spec]
-                exact ret_const64_wp hConst hBox hm (mask64 w.toNat) (fun env => by
-                  rw [hall env, ofNat_mask64_eq_allOnes hw64])
-              · intro JZ hJZ
-                obtain ⟨hga, hgb, hcomm⟩ := hSem
-                exact wp_not_pair_check hBox.hCfg hBox.hInv hm ha hb
-                  (fun hop harg => hJZ () mJ ⟨rfl, fun env => by
-                    rw [← hcomm env]
-                    exact opt_or_not_pair hBox.hInv ha hb hga hgb hop harg env⟩)
-                  (fun hop harg => hJZ () mJ ⟨rfl, fun env => by
-                    rw [← hcomm env, BitVec.or_comm]
-                    exact opt_or_not_pair hBox.hInv hb ha hgb hga hop harg env⟩)
-                  (hJ1 () mJ rfl)
-            · ftactic => exact hJ1 () mJ rfl
+        ∀ env, ea.eval env ||| eb.eval env = ea0.eval env ||| eb0.eval env) ?_ ?_; rotate_left
   · intro J hJ
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-        exact hJ (b0, a0) mem ⟨rfl, hb0, ha0, eb0, ea0, hgb0, hga0,
-          fun env => BitVec.or_comm _ _⟩
-      · ftactic =>
-        exact hJ (a0, b0) mem ⟨rfl, ha0, hb0, ea0, eb0, hga0, hgb0, fun _ => rfl⟩
+    exact wp_jnz_ugt_vv
+      (fun _ => head_wp_jump rfl rfl <|
+        hJ (b0, a0) mem ⟨rfl, hb0, ha0, eb0, ea0, hgb0, hga0, fun _ => BitVec.or_comm _ _⟩)
+      (fun _ => head_wp_jump rfl rfl <|
+        hJ (a0, b0) mem ⟨rfl, ha0, hb0, ea0, eb0, hga0, hgb0, fun _ => rfl⟩)
+  intro _J ⟨a, b⟩ mJ ⟨rfl, ha, hb, ea, eb, hga, hgb, hcomm⟩; dsimp only at ha hb hga hgb ⊢
+  clear ha0 hb0 hga0 hgb0
+  refine wp_jnz_eq_vv (fun hab => ?_) (fun _ => ?_)
+  · dsimp only at hab; subst hab; rw [hga] at hgb; cases hgb
+    exact head_wp_ret rfl <| hBox.hQ a s mJ hBox.hInv (OutDagExt.refl s) hm fun _ =>
+      ⟨ha, ea, hga, fun env => by rw [← hcomm env, rw_or_self]⟩
+  refine wp_ld_st (by decide) hm <| wp_zext_v (by decide) <| wp_mul_vi <|
+    wp_zext_v (by decide) <| wp_mul_vi ?_
+  refine wp_join0_eq (fun _ => ?_) (fun J1 hJ1 => ?_); rotate_left
+  · refine wp_jnz_ule_vi (fun hw64 => ?_) (fun _ => head_wp_jump rfl rfl hJ1)
+    refine wp_join0
+      (fun mZ => mZ = mJ ∧ ∀ env, ea0.eval env ||| eb0.eval env = BitVec.allOnes w.toNat)
+      (fun _ _ ⟨rfl, hall⟩ => wp_call_mask64 hMask <|
+        ret_const64_wp hConst hBox hm (mask64 w.toNat) fun env => by
+          rw [hall env, ofNat_mask64_eq_allOnes hw64])
+      (fun JZ hJZ => ?_)
+    exact wp_not_pair_check hBox.hInv hm ha hb
+      (fun hop harg => hJZ mJ ⟨rfl, fun env => by
+        rw [← hcomm env]; exact opt_or_not_pair hBox.hInv ha hga hgb hop harg env⟩)
+      (fun hop harg => hJZ mJ ⟨rfl, fun env => by
+        rw [← hcomm env, BitVec.or_comm]
+        exact opt_or_not_pair hBox.hInv hb hgb hga hop harg env⟩)
+      hJ1
+  refine wp_join0_eq (fun _ => ?_) (fun J2 hJ2 => ?_); rotate_left
+  · exact wp_absorb_bin_check hBox.hInv hm 3#32 hb
+      (fun hop harg => hBox.hQ a s mJ hBox.hInv (OutDagExt.refl s) hm fun _ =>
+        ⟨ha, ea, hga, fun env => by
+          rw [← hcomm env]; exact (opt_or_and_absorb hBox.hInv hb hga hgb hop harg env).symm⟩)
+      hJ2
+  refine wp_join0_eq (fun _ => ?_) (fun J3 hJ3 => ?_); rotate_left
+  · exact wp_absorb_bin_check hBox.hInv hm 3#32 ha
+      (fun hop harg => hBox.hQ b s mJ hBox.hInv (OutDagExt.refl s) hm fun _ =>
+        ⟨hb, eb, hgb, fun env => by
+          rw [← hcomm env, BitVec.or_comm]
+          exact (opt_or_and_absorb hBox.hInv ha hgb hga hop harg env).symm⟩)
+      hJ3
+  refine wp_ld_st (by decide) hm <| wp_ld_st (by decide) hm ?_
+  refine wp_join_state (ts := [i64, i64]) (fun p : BitVec 64 × BitVec 64 => (p.1, p.2, ()))
+    (fun p mJ4 => mJ4 = mJ ∧ ∀ env, KnownBitsSound w.toNat p.1 p.2 (ea0.eval env ||| eb0.eval env))
+    ?_ ?_
+  · intro _J4 ⟨k0, k1⟩ mJ4 ⟨rfl, hkb⟩
+    exact emit_bin_finish_wp hRaw hFin hBox hm 4#32 .or k0 k1 (by decide) (by decide) ha hb hga
+      hgb (mkBvBin_eq_some.mpr ⟨_, _, hga, hgb, rfl⟩) hcomm hkb
+  intro J4 hJ4
+  refine wp_jnz_ule_vi (fun hw64 => ?_)
+    (fun _ => head_wp_jump rfl rfl <| hJ4 (0#64, 0#64) mJ ⟨rfl, fun _ => kb_top _ _⟩)
+  have ⟨_, _, hkba⟩ := outDag_bv_info hBox.hInv ha hga
+  have ⟨_, _, hkbb⟩ := outDag_bv_info hBox.hInv hb hgb
+  have ⟨ha_ok0, ha_ok1⟩ := outDag_ok_bounds hBox.hInv ha
+  have ⟨hb_ok0, hb_ok1⟩ := outDag_ok_bounds hBox.hInv hb
+  let m := mask64 w.toNat
+  let k0 := (s.ok0.getD a.toNat 0#64 &&& s.ok0.getD b.toNat 0#64) &&& m
+  let k1 := (s.ok1.getD a.toNat 0#64 ||| s.ok1.getD b.toNat 0#64) &&& m
+  have hkb_ab : ∀ env, KnownBitsSound w.toNat k0 k1 (ea0.eval env ||| eb0.eval env) := fun env => by
+    rw [← hcomm env]; exact kb_or (hkba env) (hkbb env)
+  have hk0_eq : (s.ok0[a.toNat]'ha_ok0 &&& s.ok0[b.toNat]'hb_ok0) &&& m = k0 := by
+    simp only [k0, m, ok_getElem_eq_getD ha_ok0, ok_getElem_eq_getD hb_ok0]
+  have hk1_eq : (s.ok1[a.toNat]'ha_ok1 ||| s.ok1[b.toNat]'hb_ok1) &&& m = k1 := by
+    simp only [k1, m, ok_getElem_eq_getD ha_ok1, ok_getElem_eq_getD hb_ok1]
+  refine wp_call_mask64 hMask <| wp_ld_ok0 hBox.hInv ha hm <| wp_ld_ok0 hBox.hInv hb hm <|
+    wp_and_vv <| wp_and_vv <| wp_ld_ok1 hBox.hInv ha hm <| wp_ld_ok1 hBox.hInv hb hm <|
+    wp_or_vv <| wp_and_vv <| wp_or_vv <| wp_and_vv <|
+    wp_jnz_eq_vv (fun hfull => ?_) (fun _ => ?_)
+  · rw [hk0_eq, hk1_eq] at hfull
+    rw [hk1_eq]
+    exact ret_const64_wp hConst hBox hm k1 (fun env => kb_is_const hw64 (hkb_ab env) hfull)
+  refine wp_join0_eq (fun _ => ?_) (fun J5 hJ5 => ?_); rotate_left
+  · refine wp_call_isConst hIsC hBox.hCfg hBox.hInv hm hb fun iscb hiscb =>
+      wp_jnz_b (fun htb => ?_) (fun _ => head_wp_jump rfl rfl hJ5)
+    have ⟨_, hfullb⟩ := hiscb htb
+    refine wp_ld_ok1 hBox.hInv hb hm <| wp_and_vv <| wp_ld_ok1 hBox.hInv ha hm <|
+      wp_not_v <| wp_and_vv <| wp_and_vv <| wp_jnz_eq_vi (fun habs => ?_) (fun _ => ?_)
+    · have hcvb := outDag_const_val hBox.hInv hb hw64 hgb hfullb
+      have habs' : (((s.ok1.getD b.toNat 0#64 &&& m) &&& ~~~(s.ok1.getD a.toNat 0#64)) &&& m) =
+          0#64 := by rwa [← ok_getElem_eq_getD hb_ok1, ← ok_getElem_eq_getD ha_ok1]
+      exact head_wp_ret rfl <| hBox.hQ a s mJ hBox.hInv (OutDagExt.refl s) hm fun _ =>
+        ⟨ha, ea, hga, fun env => by
+          rw [← hcomm env, hcvb env]; exact (kb_or_absorb hw64 (hkba env) habs').symm⟩
+    · refine wp_ld_bb0 hBox.hInv ha hm <|
+        wp_jnz_eq_vi (fun hop => ?_) (fun _ => head_wp_jump rfl rfl hJ5)
+      obtain ⟨hx_lt, hc1_lt, ex, ec1, hgx, hgc1, _, hor_ev, _, _, _⟩ :=
+        outDag_inv_bin hBox.hInv ha hga (ndW_eq_of_getElem hop) (by decide) (by decide)
+      refine wp_ld_bb_off 3 hBox.hInv ha (by decide) hm ?_
+      generalize hc1_eq : s.outNd[5 * a.toNat + 3]'_ = c1n
+      have hc1_nat : c1n.toNat = ndW s.outNd (5 * a.toNat + 3) := (ndW_eq_of_getElem hc1_eq).symm
+      have hc1_lt' : c1n.toNat < s.nn := by rw [hc1_nat]; exact Nat.lt_trans hc1_lt ha
+      refine wp_call_isConst hIsC hBox.hCfg hBox.hInv hm hc1_lt' fun iscc1 hiscc1 =>
+        wp_jnz_b (fun htc1 => ?_) (fun _ => head_wp_jump rfl rfl hJ5)
+      have ⟨_, hfullc1⟩ := hiscc1 htc1
+      have hc1_ok1 := (outDag_ok_bounds hBox.hInv hc1_lt').2
+      refine wp_ld_bb_off 3 hBox.hInv ha (by decide) hm ?_
+      simp only [hc1_eq]
+      refine wp_ld_ok1 hBox.hInv hc1_lt' hm <| wp_and_vv <| wp_or_vv ?_
+      have hcvb := outDag_const_val hBox.hInv hb hw64 hgb hfullb
+      have hcvc1 := outDag_const_val hBox.hInv hc1_lt' hw64 (by rwa [hc1_nat]) hfullc1
+      rw [hk0_eq, hk1_eq]
+      exact reassoc_bin_const_wp hRaw hConst hFin hBox hm 4#32 .or _ k0 k1
+        (by decide) (by decide) ha hx_lt hgx
+        (fun _ _ _ _ _ hx' hy' => mkBvBin_eq_some.mpr ⟨_, _, hx', hy', rfl⟩)
+        (fun enc hevnc env => by
+          dsimp only [BVExpr.eval, BVBinOp.eval]
+          rw [hevnc env, ← hcomm env, hor_ev rfl env, hcvb env, hcvc1 env,
+            ok_getElem_eq_getD hc1_ok1, ok_getElem_eq_getD hb_ok1, ofNat_or64 hw64,
+            BitVec.or_assoc])
+        hkb_ab
+  refine wp_join0_eq (fun _ => ?_) (fun J6 hJ6 => ?_)
+  · rw [hk0_eq, hk1_eq]; exact head_wp_jump rfl rfl <| hJ4 (k0, k1) mJ ⟨rfl, hkb_ab⟩
+  refine wp_call_isConst hIsC hBox.hCfg hBox.hInv hm ha fun isca hisca =>
+    wp_jnz_b (fun hta => ?_) (fun _ => head_wp_jump rfl rfl hJ6)
+  have ⟨_, hfulla⟩ := hisca hta
+  refine wp_ld_ok1 hBox.hInv ha hm <| wp_and_vv <| wp_ld_ok1 hBox.hInv hb hm <|
+    wp_not_v <| wp_and_vv <| wp_and_vv <|
+    wp_jnz_eq_vi (fun habs => ?_) (fun _ => head_wp_jump rfl rfl hJ6)
+  have hcva := outDag_const_val hBox.hInv ha hw64 hga hfulla
+  have habs' : (((s.ok1.getD a.toNat 0#64 &&& m) &&& ~~~(s.ok1.getD b.toNat 0#64)) &&& m) =
+      0#64 := by rwa [← ok_getElem_eq_getD ha_ok1, ← ok_getElem_eq_getD hb_ok1]
+  exact head_wp_ret rfl <| hBox.hQ b s mJ hBox.hInv (OutDagExt.refl s) hm fun _ =>
+    ⟨hb, eb, hgb, fun env => by
+      rw [← hcomm env, hcva env, BitVec.or_comm]
+      exact (kb_or_absorb hw64 (hkbb env) habs').symm⟩
 
 public theorem rw_opt_xor_wp (Γ : Env)
     (hMask : Γ.Has "rw_mask64" rwMask64Spec)
@@ -1383,8 +1162,6 @@ public theorem rw_opt_xor_wp (Γ : Env)
   rintro ⟨stPtr, w, a0, b0, ⟨⟩⟩ mem Q X
     ⟨cfg, s, ea0, eb0, R, rfl, hCfg, hInv, hm, ha0, hb0, hga0, hgb0, hQ⟩
   dsimp only [Func.wp, rw_opt_xor_body]
-  have hndCapLt := hCfg.ndCapLt; have hnnLe := hInv.nnLe
-  have hndLen := hInv.outNdLen; have hok0Len := hInv.ok0Len; have hok1Len := hInv.ok1Len
   have hBox : OptBinCtx (· ^^^ ·) cfg s w ea0 eb0 R Q := ⟨hCfg, hInv, hQ⟩
   clear hCfg hInv hQ
   refine wp_join_state (ts := [i32, i32]) (fun p : BitVec 32 × BitVec 32 => (p.1, p.2, ()))
@@ -1392,193 +1169,114 @@ public theorem rw_opt_xor_wp (Γ : Env)
       ∃ ea eb : BVExpr w.toNat,
         s.ndMap.get? p.1.toNat = some (.bv w.toNat ea) ∧
         s.ndMap.get? p.2.toNat = some (.bv w.toNat eb) ∧
-        ∀ env, ea.eval env ^^^ eb.eval env = ea0.eval env ^^^ eb0.eval env) ?_ ?_
-  · intro _J ⟨a, b⟩ mJ ⟨rfl, ha, hb, ea, eb, hga, hgb, hcomm⟩
-    dsimp only at ha hb hga hgb ⊢
-    have hSem : s.ndMap.get? a.toNat = some (.bv w.toNat ea) ∧
-        s.ndMap.get? b.toNat = some (.bv w.toNat eb) ∧
-        ∀ env, ea.eval env ^^^ eb.eval env = ea0.eval env ^^^ eb0.eval env := ⟨hga, hgb, hcomm⟩
-    clear hga hgb hcomm ha0 hb0 hga0 hgb0
-    unfold RwMem rwStWords at hm
-    sym => fsteps_nogrp; ftactic =>
-    refine wp_join_state (ts := []) (fun _ : Unit => ()) (fun _ mJ0 => mJ0 = mJ) ?_ ?_
-    · intro _J0 _ mJ0 rfl
-      sym => fsteps_nogrp; ftactic =>
-      refine wp_join_state (ts := []) (fun _ : Unit => ()) (fun _ mJ1 => mJ1 = mJ0) ?_ ?_
-      · intro _J1 _ mJ1 rfl
-        refine wp_join_state (ts := []) (fun _ : Unit => ()) (fun _ mJ2 => mJ2 = mJ1) ?_ ?_
-        · intro _J2 _ mJ2 rfl
-          refine wp_join_state (ts := []) (fun _ : Unit => ()) (fun _ mJ3 => mJ3 = mJ2) ?_ ?_
-          · intro _J3 _ mJ3 rfl
-            sym => fsteps_nogrp; ftactic =>
-            refine wp_join_state (ts := [i64, i64])
-              (fun p : BitVec 64 × BitVec 64 => (p.1, p.2, ()))
-              (fun p mJ4 => mJ4 = mJ3 ∧
-                ∀ env, KnownBitsSound w.toNat p.1 p.2
-                  (ea0.eval env ^^^ eb0.eval env)) ?_ ?_
-            · intro _J4 ⟨k0, k1⟩ mJ4 ⟨rfl, hkb⟩
-              obtain ⟨hga, hgb, hcomm⟩ := hSem
-              exact emit_bin_finish_wp hRaw hFin hBox hm 5#32 .xor k0 k1
-                (by decide) (by decide) ha hb hga hgb
-                (mkBvBin_eq_some.mpr ⟨_, _, hga, hgb, rfl⟩)
-                hcomm hkb
-            · intro J4 hJ4
-              sym =>
-                fsteps_nogrp
-                · ftactic =>
-                  have hw64 : w.toNat ≤ 64 := by wnf_omega
-                  refine wp_call_of_spec _ _ (hMask (w, ()) mJ3 _ X ?_)
-                  dsimp (config := { zeta := false }) only [rwMask64Spec]
-                  obtain ⟨hga, hgb, hcomm⟩ := hSem
-                  have ⟨_, _, hkba⟩ := outDag_bv_info hBox.hInv ha hga
-                  have ⟨_, _, hkbb⟩ := outDag_bv_info hBox.hInv hb hgb
-                  let m := mask64 w.toNat
-                  let k0 := ((s.ok0.getD a.toNat 0#64 &&& s.ok0.getD b.toNat 0#64) |||
-                    (s.ok1.getD a.toNat 0#64 &&& s.ok1.getD b.toNat 0#64)) &&& m
-                  let k1 := ((s.ok0.getD a.toNat 0#64 &&& s.ok1.getD b.toNat 0#64) |||
-                    (s.ok1.getD a.toNat 0#64 &&& s.ok0.getD b.toNat 0#64)) &&& m
-                  have hkb_ab : ∀ env, KnownBitsSound w.toNat k0 k1
-                      (ea0.eval env ^^^ eb0.eval env) := fun env => by
-                    rw [← hcomm env]; exact kb_xor (hkba env) (hkbb env)
-                  clear hkba hkbb
-                  have ⟨ha_ok0, ha_ok1⟩ := outDag_ok_bounds hBox.hInv ha
-                  have ⟨hb_ok0, hb_ok1⟩ := outDag_ok_bounds hBox.hInv hb
-                  have hk0_eq : ((s.ok0[a.toNat]'ha_ok0 &&& s.ok0[b.toNat]'hb_ok0) |||
-                      (s.ok1[a.toNat]'ha_ok1 &&& s.ok1[b.toNat]'hb_ok1)) &&& m = k0 := by
-                    simp only [k0, m, ok_getElem_eq_getD ha_ok0, ok_getElem_eq_getD hb_ok0,
-                      ok_getElem_eq_getD ha_ok1, ok_getElem_eq_getD hb_ok1]
-                  have hk1_eq : ((s.ok0[a.toNat]'ha_ok0 &&& s.ok1[b.toNat]'hb_ok1) |||
-                      (s.ok1[a.toNat]'ha_ok1 &&& s.ok0[b.toNat]'hb_ok0)) &&& m = k1 := by
-                    simp only [k1, m, ok_getElem_eq_getD ha_ok0, ok_getElem_eq_getD hb_ok0,
-                      ok_getElem_eq_getD ha_ok1, ok_getElem_eq_getD hb_ok1]
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                      have hfull : ((k0 ||| k1) &&& m) = m := by
-                        rw [← hk0_eq, ← hk1_eq]; exact hc
-                      rw [hk1_eq]
-                      exact ret_const64_wp hConst hBox hm k1
-                        (fun env => kb_is_const hw64 (hkb_ab env) hfull)
-                    · ftactic =>
-                      refine wp_join_state (ts := []) (fun _ : Unit => ())
-                        (fun _ mJ5 => mJ5 = mJ3) ?_ ?_
-                      · intro _J5 _ mJ5 rfl
-                        refine wp_join_state (ts := []) (fun _ : Unit => ())
-                          (fun _ mJ6 => mJ6 = mJ5) ?_ ?_
-                        · intro _J6 _ mJ6 rfl
-                          rw [hk0_eq, hk1_eq]
-                          exact hJ4 (k0, k1) mJ6 ⟨rfl, hkb_ab⟩
-                        · intro J6 hJ6
-                          refine wp_call_of_spec _ _
-                            (hIsC (cfg.stPtr, a, w, ()) mJ5 _ X ?_)
-                          refine ⟨cfg, s, R, rfl, hBox.hCfg, hBox.hInv, hm, ha, ?_⟩
-                          intro isca hisca
-                          sym =>
-                            fsteps_nogrp
-                            · ftactic =>
-                              have hta : isca = true := by assumption
-                              have ⟨_, hfulla⟩ := hisca hta
-                              have hz : (s.ok1[a.toNat]'ha_ok1 &&& m) = 0#64 := by assumption
-                              have hcva := outDag_const_val hBox.hInv ha hw64 hga hfulla
-                              have hz' : (s.ok1.getD a.toNat 0#64 &&& m) = 0#64 := by
-                                rwa [← ok_getElem_eq_getD ha_ok1]
-                              exact hBox.hQ b s mJ5 hBox.hInv (OutDagExt.refl s) hm
-                                (fun _ => ⟨hb, eb, hgb, fun env => by
-                                  rw [← hcomm env, hcva env, hz']
-                                  change eb.eval env = 0#w.toNat ^^^ eb.eval env
-                                  rw [BitVec.zero_xor]⟩)
-                            · ftactic =>
-                              have ⟨_, hfulla⟩ := hisca (by assumption)
-                              have hall : (s.ok1[a.toNat]'ha_ok1 &&& m) = m := by assumption
-                              have hcva := outDag_const_val hBox.hInv ha hw64 hga hfulla
-                              have hall' : (s.ok1.getD a.toNat 0#64 &&& m) = m := by
-                                rwa [← ok_getElem_eq_getD ha_ok1]
-                              exact ret_opt_not_wp hNot hBox hm hb hgb fun env => by
-                                rw [← hcomm env, hcva env, hall',
-                                  ofNat_mask64_eq_allOnes hw64, BitVec.xor_comm, rw_xor_allOnes]
-                            · ftactic => exact hJ6 () mJ5 rfl
-                            · ftactic => exact hJ6 () mJ5 rfl
-                      · intro J5 hJ5
-                        sym => fsteps_nogrp; ftactic =>
-                        refine wp_call_of_spec _ _
-                          (hIsC (cfg.stPtr, b, w, ()) mJ3 _ X ?_)
-                        refine ⟨cfg, s, R, rfl, hBox.hCfg, hBox.hInv, hm, hb, ?_⟩
-                        intro iscb hiscb
-                        sym =>
-                          fsteps_nogrp
-                          · ftactic =>
-                            have ⟨_, hfullb⟩ := hiscb (by assumption)
-                            have hz : (s.ok1[b.toNat]'hb_ok1 &&& m) = 0#64 := by assumption
-                            have hcvb := outDag_const_val hBox.hInv hb hw64 hgb hfullb
-                            have hz' : (s.ok1.getD b.toNat 0#64 &&& m) = 0#64 := by
-                              rwa [← ok_getElem_eq_getD hb_ok1]
-                            exact hBox.hQ a s mJ3 hBox.hInv (OutDagExt.refl s) hm
-                              (fun _ => ⟨ha, ea, hga, fun env => by
-                                rw [← hcomm env, hcvb env, hz']
-                                change ea.eval env = ea.eval env ^^^ 0#w.toNat
-                                rw [rw_xor_zero]⟩)
-                          · ftactic =>
-                            have ⟨_, hfullb⟩ := hiscb (by assumption)
-                            have hall : (s.ok1[b.toNat]'hb_ok1 &&& m) = m := by assumption
-                            have hcvb := outDag_const_val hBox.hInv hb hw64 hgb hfullb
-                            have hall' : (s.ok1.getD b.toNat 0#64 &&& m) = m := by
-                              rwa [← ok_getElem_eq_getD hb_ok1]
-                            exact ret_opt_not_wp hNot hBox hm ha hga fun env => by
-                              rw [← hcomm env, hcvb env, hall',
-                                ofNat_mask64_eq_allOnes hw64, rw_xor_allOnes]
-                          · ftactic => exact hJ5 () mJ3 rfl
-                          · ftactic => exact hJ5 () mJ3 rfl
-                · ftactic => exact hJ4 (0#64, 0#64) mJ3 ⟨rfl, fun _ => kb_top _ _⟩
-          · intro J3 hJ3
-            obtain ⟨hga, hgb, hcomm⟩ := hSem
-            exact wp_xor_cancel_check hBox hm hb hgb hga
-              (fun env => by rw [BitVec.xor_comm, hcomm env]) (hJ3 () mJ2 rfl)
-        · intro J2 hJ2
-          obtain ⟨hga, hgb, hcomm⟩ := hSem
-          exact wp_xor_cancel_check hBox hm ha hga hgb hcomm (hJ2 () mJ1 rfl)
-      · intro J1 hJ1
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-            have hw64 : w.toNat ≤ 64 := by wnf_omega
-            refine wp_join_state (ts := []) (fun _ : Unit => ())
-              (fun _ mZ => mZ = mJ0 ∧
-                ∀ env, ea0.eval env ^^^ eb0.eval env = BitVec.allOnes w.toNat) ?_ ?_
-            · intro _JZ _ mZ ⟨rfl, hall⟩
-              sym => fsteps_nogrp; ftactic =>
-              refine wp_call_of_spec _ _ (hMask (w, ()) mZ _ X ?_)
-              dsimp (config := { zeta := false }) only [rwMask64Spec]
-              exact ret_const64_wp hConst hBox hm (mask64 w.toNat) (fun env => by
-                rw [hall env, ofNat_mask64_eq_allOnes hw64])
-            · intro JZ hJZ
-              obtain ⟨hga, hgb, hcomm⟩ := hSem
-              exact wp_not_pair_check hBox.hCfg hBox.hInv hm ha hb
-                (fun hop harg => hJZ () mJ0 ⟨rfl, fun env => by
-                  rw [← hcomm env]
-                  exact opt_xor_not_pair hBox.hInv ha hb hga hgb hop harg env⟩)
-                (fun hop harg => hJZ () mJ0 ⟨rfl, fun env => by
-                  rw [← hcomm env, BitVec.xor_comm]
-                  exact opt_xor_not_pair hBox.hInv hb ha hgb hga hop harg env⟩)
-                (hJ1 () mJ0 rfl)
-          · ftactic => exact hJ1 () mJ0 rfl
-    · intro J0 hJ0
-      sym =>
-        fsteps_nogrp
-        · ftactic =>
-          have hab : a = b := by assumption
-          subst hab
-          obtain ⟨hga, hgb, hcomm⟩ := hSem; rw [hga] at hgb; cases hgb
-          exact ret_const64_wp hConst hBox hm 0#64 (fun env => by
-            rw [← hcomm env, rw_xor_self]; rfl)
-        · ftactic => exact hJ0 () mJ rfl
-        · ftactic => exact hJ0 () mJ rfl
+        ∀ env, ea.eval env ^^^ eb.eval env = ea0.eval env ^^^ eb0.eval env) ?_ ?_; rotate_left
   · intro J hJ
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-        exact hJ (b0, a0) mem ⟨rfl, hb0, ha0, eb0, ea0, hgb0, hga0,
-          fun env => BitVec.xor_comm _ _⟩
-      · ftactic =>
-        exact hJ (a0, b0) mem ⟨rfl, ha0, hb0, ea0, eb0, hga0, hgb0, fun _ => rfl⟩
+    exact wp_jnz_ugt_vv
+      (fun _ => head_wp_jump rfl rfl <|
+        hJ (b0, a0) mem ⟨rfl, hb0, ha0, eb0, ea0, hgb0, hga0, fun _ => BitVec.xor_comm _ _⟩)
+      (fun _ => head_wp_jump rfl rfl <|
+        hJ (a0, b0) mem ⟨rfl, ha0, hb0, ea0, eb0, hga0, hgb0, fun _ => rfl⟩)
+  intro _J ⟨a, b⟩ mJ ⟨rfl, ha, hb, ea, eb, hga, hgb, hcomm⟩; dsimp only at ha hb hga hgb ⊢
+  clear ha0 hb0 hga0 hgb0
+  refine wp_join0_eq (fun _ => ?_) (fun J0 hJ0 => ?_); rotate_left
+  · refine wp_jnz_ule_vi (fun _ => wp_jnz_eq_vv (fun hab => ?_)
+        (fun _ => head_wp_jump rfl rfl hJ0))
+      (fun _ => head_wp_jump rfl rfl hJ0)
+    dsimp only at hab; subst hab; rw [hga] at hgb; cases hgb
+    exact ret_const64_wp hConst hBox hm 0#64 fun env => by rw [← hcomm env, rw_xor_self]; rfl
+  refine wp_ld_st (by decide) hm <| wp_zext_v (by decide) <| wp_mul_vi <|
+    wp_zext_v (by decide) <| wp_mul_vi ?_
+  refine wp_join0_eq (fun _ => ?_) (fun J1 hJ1 => ?_); rotate_left
+  · refine wp_jnz_ule_vi (fun hw64 => ?_) (fun _ => head_wp_jump rfl rfl hJ1)
+    refine wp_join0
+      (fun mZ => mZ = mJ ∧ ∀ env, ea0.eval env ^^^ eb0.eval env = BitVec.allOnes w.toNat)
+      (fun _ _ ⟨rfl, hall⟩ => wp_call_mask64 hMask <|
+        ret_const64_wp hConst hBox hm (mask64 w.toNat) fun env => by
+          rw [hall env, ofNat_mask64_eq_allOnes hw64])
+      (fun JZ hJZ => ?_)
+    exact wp_not_pair_check hBox.hInv hm ha hb
+      (fun hop harg => hJZ mJ ⟨rfl, fun env => by
+        rw [← hcomm env]; exact opt_xor_not_pair hBox.hInv ha hga hgb hop harg env⟩)
+      (fun hop harg => hJZ mJ ⟨rfl, fun env => by
+        rw [← hcomm env, BitVec.xor_comm]
+        exact opt_xor_not_pair hBox.hInv hb hgb hga hop harg env⟩)
+      hJ1
+  refine wp_join0_eq (fun _ => ?_) (fun J2 hJ2 => ?_); rotate_left
+  · exact wp_xor_cancel_check hBox hm ha hga hgb hcomm hJ2
+  refine wp_join0_eq (fun _ => ?_) (fun J3 hJ3 => ?_); rotate_left
+  · exact wp_xor_cancel_check hBox hm hb hgb hga
+      (fun env => by rw [BitVec.xor_comm, hcomm env]) hJ3
+  refine wp_ld_st (by decide) hm <| wp_ld_st (by decide) hm ?_
+  refine wp_join_state (ts := [i64, i64]) (fun p : BitVec 64 × BitVec 64 => (p.1, p.2, ()))
+    (fun p mJ4 => mJ4 = mJ ∧
+      ∀ env, KnownBitsSound w.toNat p.1 p.2 (ea0.eval env ^^^ eb0.eval env)) ?_ ?_
+  · intro _J4 ⟨k0, k1⟩ mJ4 ⟨rfl, hkb⟩
+    exact emit_bin_finish_wp hRaw hFin hBox hm 5#32 .xor k0 k1 (by decide) (by decide) ha hb hga
+      hgb (mkBvBin_eq_some.mpr ⟨_, _, hga, hgb, rfl⟩) hcomm hkb
+  intro J4 hJ4
+  refine wp_jnz_ule_vi (fun hw64 => ?_)
+    (fun _ => head_wp_jump rfl rfl <| hJ4 (0#64, 0#64) mJ ⟨rfl, fun _ => kb_top _ _⟩)
+  have ⟨_, _, hkba⟩ := outDag_bv_info hBox.hInv ha hga
+  have ⟨_, _, hkbb⟩ := outDag_bv_info hBox.hInv hb hgb
+  have ⟨ha_ok0, ha_ok1⟩ := outDag_ok_bounds hBox.hInv ha
+  have ⟨hb_ok0, hb_ok1⟩ := outDag_ok_bounds hBox.hInv hb
+  let m := mask64 w.toNat
+  let k0 := ((s.ok0.getD a.toNat 0#64 &&& s.ok0.getD b.toNat 0#64) |||
+    (s.ok1.getD a.toNat 0#64 &&& s.ok1.getD b.toNat 0#64)) &&& m
+  let k1 := ((s.ok0.getD a.toNat 0#64 &&& s.ok1.getD b.toNat 0#64) |||
+    (s.ok1.getD a.toNat 0#64 &&& s.ok0.getD b.toNat 0#64)) &&& m
+  have hkb_ab : ∀ env, KnownBitsSound w.toNat k0 k1 (ea0.eval env ^^^ eb0.eval env) := fun env => by
+    rw [← hcomm env]; exact kb_xor (hkba env) (hkbb env)
+  have hk0_eq : ((s.ok0[a.toNat]'ha_ok0 &&& s.ok0[b.toNat]'hb_ok0) |||
+      (s.ok1[a.toNat]'ha_ok1 &&& s.ok1[b.toNat]'hb_ok1)) &&& m = k0 := by
+    simp only [k0, m, ok_getElem_eq_getD ha_ok0, ok_getElem_eq_getD hb_ok0,
+      ok_getElem_eq_getD ha_ok1, ok_getElem_eq_getD hb_ok1]
+  have hk1_eq : ((s.ok0[a.toNat]'ha_ok0 &&& s.ok1[b.toNat]'hb_ok1) |||
+      (s.ok1[a.toNat]'ha_ok1 &&& s.ok0[b.toNat]'hb_ok0)) &&& m = k1 := by
+    simp only [k1, m, ok_getElem_eq_getD ha_ok0, ok_getElem_eq_getD hb_ok0,
+      ok_getElem_eq_getD ha_ok1, ok_getElem_eq_getD hb_ok1]
+  refine wp_call_mask64 hMask <|
+    wp_ld_ok0 hBox.hInv ha hm <| wp_ld_ok0 hBox.hInv hb hm <| wp_and_vv <|
+    wp_ld_ok1 hBox.hInv ha hm <| wp_ld_ok1 hBox.hInv hb hm <| wp_and_vv <| wp_or_vv <| wp_and_vv <|
+    wp_ld_ok0 hBox.hInv ha hm <| wp_ld_ok1 hBox.hInv hb hm <| wp_and_vv <|
+    wp_ld_ok1 hBox.hInv ha hm <| wp_ld_ok0 hBox.hInv hb hm <| wp_and_vv <| wp_or_vv <| wp_and_vv <|
+    wp_or_vv <| wp_and_vv <| wp_jnz_eq_vv (fun hfull => ?_) (fun _ => ?_)
+  · rw [hk0_eq, hk1_eq] at hfull
+    rw [hk1_eq]
+    exact ret_const64_wp hConst hBox hm k1 (fun env => kb_is_const hw64 (hkb_ab env) hfull)
+  refine wp_join0_eq (fun _ => ?_) (fun J5 hJ5 => ?_); rotate_left
+  · refine wp_call_isConst hIsC hBox.hCfg hBox.hInv hm hb fun iscb hiscb =>
+      wp_jnz_b (fun htb => ?_) (fun _ => head_wp_jump rfl rfl hJ5)
+    have ⟨_, hfullb⟩ := hiscb htb
+    have hcvb := outDag_const_val hBox.hInv hb hw64 hgb hfullb
+    refine wp_ld_ok1 hBox.hInv hb hm <| wp_and_vv <|
+      wp_jnz_eq_vi (fun hz => ?_) (fun _ => wp_jnz_eq_vv (fun hall => ?_)
+        (fun _ => head_wp_jump rfl rfl hJ5))
+    · have hz' : (s.ok1.getD b.toNat 0#64 &&& m) = 0#64 := by rwa [← ok_getElem_eq_getD hb_ok1]
+      exact head_wp_ret rfl <| hBox.hQ a s mJ hBox.hInv (OutDagExt.refl s) hm fun _ =>
+        ⟨ha, ea, hga, fun env => by
+          rw [← hcomm env, hcvb env, hz']
+          change ea.eval env = ea.eval env ^^^ 0#w.toNat; rw [rw_xor_zero]⟩
+    · have hall' : (s.ok1.getD b.toNat 0#64 &&& m) = m := by rwa [← ok_getElem_eq_getD hb_ok1]
+      exact ret_opt_not_wp hNot hBox hm ha hga fun env => by
+        rw [← hcomm env, hcvb env, hall', ofNat_mask64_eq_allOnes hw64, rw_xor_allOnes]
+  refine wp_join0_eq (fun _ => ?_) (fun J6 hJ6 => ?_)
+  · rw [hk0_eq, hk1_eq]; exact head_wp_jump rfl rfl <| hJ4 (k0, k1) mJ ⟨rfl, hkb_ab⟩
+  refine wp_call_isConst hIsC hBox.hCfg hBox.hInv hm ha fun isca hisca =>
+    wp_jnz_b (fun hta => ?_) (fun _ => head_wp_jump rfl rfl hJ6)
+  have ⟨_, hfulla⟩ := hisca hta
+  have hcva := outDag_const_val hBox.hInv ha hw64 hga hfulla
+  refine wp_ld_ok1 hBox.hInv ha hm <| wp_and_vv <|
+    wp_jnz_eq_vi (fun hz => ?_) (fun _ => wp_jnz_eq_vv (fun hall => ?_)
+      (fun _ => head_wp_jump rfl rfl hJ6))
+  · have hz' : (s.ok1.getD a.toNat 0#64 &&& m) = 0#64 := by rwa [← ok_getElem_eq_getD ha_ok1]
+    exact head_wp_ret rfl <| hBox.hQ b s mJ hBox.hInv (OutDagExt.refl s) hm fun _ =>
+      ⟨hb, eb, hgb, fun env => by
+        rw [← hcomm env, hcva env, hz']
+        change eb.eval env = 0#w.toNat ^^^ eb.eval env; rw [BitVec.zero_xor]⟩
+  · have hall' : (s.ok1.getD a.toNat 0#64 &&& m) = m := by rwa [← ok_getElem_eq_getD ha_ok1]
+    exact ret_opt_not_wp hNot hBox hm hb hgb fun env => by
+      rw [← hcomm env, hcva env, hall', ofNat_mask64_eq_allOnes hw64,
+        BitVec.xor_comm, rw_xor_allOnes]
 
 end LeanQbe.T.Examples.Bitblast.Rewrite

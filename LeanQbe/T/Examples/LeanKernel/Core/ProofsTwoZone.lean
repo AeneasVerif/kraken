@@ -1297,7 +1297,14 @@ theorem lkRepProbeLookup_sound {f : Nat → LkExpr → LkExpr}
   induction fuel generalizing idx with
   | zero => exact absurd rfl hne
   | succ k ih =>
-    unfold lkRepProbeLookup at hne ⊢
+    have hstep : lkRepProbeLookup slots mask key off idx (k + 1) =
+        match slots[idx]? with
+        | none => 0#64
+        | some ent =>
+          if ent.key = 0#64 then 0#64
+          else if ent.key = key ∧ ent.offset = off then ent.val
+          else lkRepProbeLookup slots mask key off ((idx + 1) &&& mask) k := rfl
+    rw [hstep] at hne ⊢
     cases hget : slots[idx]? with
     | none => simp [hget] at hne
     | some ent =>

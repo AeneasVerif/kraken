@@ -64,6 +64,17 @@ def L0C1FeasR {R : Type u} [ArchimedeanField R] {P : UnifiedProb} {lam0 : RVec P
   (l0c1HasMinEff flags = true → MinEffectFeasR dmin β) ∧
   (l0c1HasCompDist flags = true → CompDisjointFeasR compId β)
 
+/-- Unbounded-box real-valued (`[ArchimedeanField R]`) `L0C1` feasibility directly on `UnifiedProb`
+with arbitrary `Option Rat` bounds (finite boxes, nonnegative half-lines `[0, +∞)^p`, unconstrained
+`(-∞, +∞)^p`, and zero-curvature columns — ZERO `hlo`/`hhi`/`hcurv`). -/
+def L0C1UnboundedFeasR {R : Type u} [ArchimedeanField R]
+    (P : UnifiedProb) (flags : BitVec 64) (K : Nat) (dmin : Rat)
+    (compId : Fin P.p → Nat) (β : Fin P.p → R) : Prop :=
+  P.BoxFeasR β ∧
+  CardFeasR (l0c1CardMode flags K) β ∧
+  (l0c1HasMinEff flags = true → MinEffectFeasR dmin β) ∧
+  (l0c1HasCompDist flags = true → CompDisjointFeasR compId β)
+
 end
 
 private theorem unifiedL0Obj_eq_primalL0Obj {P : UnifiedProb} {lam0 : RVec P.p}
@@ -205,6 +216,47 @@ private theorem l0c1_exists_rat_approx {R : Type u} [ArchimedeanField R]
     hqS, hqNear⟩
   dsimp only [δ] at hqM; rwa [ite_eq_left hme] at hqM
 
+private theorem l0c1UnboundedFeas_to_R {R : Type u} [ArchimedeanField R]
+    {P : UnifiedProb} {flags : BitVec 64} {K : Nat} {dmin : Rat} {compId : Fin P.p → Nat}
+    {β : RVec P.p} (hβ : L0C1Feas P flags K dmin compId β) :
+    L0C1UnboundedFeasR (R := R) P flags K dmin compId (fun j => ofRat (β j)) := by
+  refine ⟨(P.boxFeasR_ofRat_iff β).mpr hβ.1,
+    (L0BwenProb.cardFeasR_ofRat_iff (l0c1CardMode flags K) β).mpr hβ.2.1,
+    fun hme => (L0BwenProb.minEffectFeasR_ofRat_iff dmin β).mpr (hβ.2.2.1 hme),
+    fun hcd j₁ j₂ hne hcid => ?_⟩
+  rcases hβ.2.2.2 hcd j₁ j₂ hne hcid with h1 | h2
+  · exact Or.inl (by dsimp only; rw [h1]; exact ofRat_zero)
+  · exact Or.inr (by dsimp only; rw [h2]; exact ofRat_zero)
+
+private theorem l0c1_unbounded_exists_rat_approx {R : Type u} [ArchimedeanField R]
+    {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64} {nComps K : Nat} {dmin : Rat}
+    {compId : Fin P.p → Nat}
+    (hVal : L0C1ValidProb P lam0 flags nComps compId)
+    (hdmin : l0c1HasMinEff flags = true → 0 ≤ dmin)
+    {β' : Fin P.p → R}
+    (hβ' : L0C1UnboundedFeasR P flags K dmin compId β')
+    {ε : R} (hε : 0 < ε) :
+    ∃ q : RVec P.p,
+      L0C1Feas P flags K dmin compId q ∧
+      (∀ j : Fin P.p, q j = 0 ↔ β' j = 0) ∧
+      absR (P.l0ObjR lam0 (fun j => ofRat (q j)) - P.l0ObjR lam0 β') < ε := by
+  let δ : Rat := if l0c1HasMinEff flags then dmin else 0
+  have hδ0 : 0 ≤ δ := by
+    dsimp only [δ]; by_cases h : l0c1HasMinEff flags = true
+    · simp only [h, ↓reduceIte]; exact hdmin h
+    · simp only [h, Bool.false_eq_true, ↓reduceIte]; exact Rat.le_refl
+  have hmeR : MinEffectFeasR δ β' := by
+    dsimp only [δ]; by_cases h : l0c1HasMinEff flags = true
+    · simp only [h, ↓reduceIte]; exact hβ'.2.2.1 h
+    · simp only [h, Bool.false_eq_true, ↓reduceIte]
+      intro j; exact Or.inr (by rw [ofRat_zero]; exact absR_nonneg (β' j))
+  obtain ⟨q, hqB, hqS, hqC, hqM, hqNear⟩ :=
+    P.exists_rat_approx_l0_same_supp lam0 hVal.2.1 hδ0 β' hβ'.1 hmeR hε
+  refine ⟨q, ⟨hqB, cardFeas_of_eq' hβ'.2.1 hqC, fun hme => ?_,
+    fun hcd => compDisjoint_of_supp (hβ'.2.2.2 hcd) hqS⟩,
+    hqS, hqNear⟩
+  dsimp only [δ] at hqM; rwa [ite_eq_left hme] at hqM
+
 public section
 
 /-- **Universal `ℚ^p → R^p` Lift for `L0C1` Best-`M` Rashomon Certificates (`<= std3`):**
@@ -335,9 +387,127 @@ theorem l0c1_global_opt_lift_to_archimedean {R : Type u} [ArchimedeanField R]
   exact ⟨hgap1, le_trans (by rw [sub_eq_add_neg, sub_eq_add_neg]; exact add_le_add_right hObjR _)
     hgap1⟩
 
+/-- **Unbounded-Box Universal `ℚ^p → R^p` Lift for `L0C1` Best-`M` Rashomon (`<= std3`):**
+Works on arbitrary `Option Rat` bounds (incl. `[0, +∞)^p` and `(-∞, +∞)^p`) and zero-curvature
+columns (ZERO `hlo`/`hhi`/`hcurv`) via `UnifiedProb.exists_rat_approx_l0_same_supp`. -/
+theorem l0c1_rashomon_unbounded_lift_to_archimedean {R : Type u} [ArchimedeanField R]
+    {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64} {nComps K M : Nat} {dmin tol : Rat}
+    {compId : Fin P.p → Nat} {pool : TopMPool P.p}
+    (hVal : L0C1ValidProb P lam0 flags nComps compId)
+    (hdmin : l0c1HasMinEff flags = true → 0 ≤ dmin)
+    (hPV : L0C1PoolValid P lam0 flags K dmin compId M pool)
+    (hDom : ∀ β : RVec P.p, L0C1Feas P flags K dmin compId β →
+      (∀ a : Nat, a < pool.len → ¬ suppEq β (pool.beta a)) →
+      pool.len = M ∧ 0 < M ∧
+        pool.pHi (M - 1) - unifiedL0Obj P lam0 β ≤ tol ∧
+        unifiedL0Obj P lam0 (pool.beta (M - 1)) - unifiedL0Obj P lam0 β ≤ tol)
+    (hPerS : ∀ a : Nat, a < pool.len →
+      ∀ β : RVec P.p, L0C1Feas P flags K dmin compId β → suppEq β (pool.beta a) →
+        pool.pHi a - unifiedL0Obj P lam0 β ≤ tol ∧
+        unifiedL0Obj P lam0 (pool.beta a) - unifiedL0Obj P lam0 β ≤ tol) :
+    (∀ a : Nat, a < pool.len →
+      L0C1UnboundedFeasR (R := R) P flags K dmin compId (fun j => ofRat (pool.beta a j)) ∧
+      P.l0ObjR lam0 (fun j => ofRat (R := R) (pool.beta a j)) ≤ ofRat (R := R) (pool.pHi a)) ∧
+    (∀ β' : Fin P.p → R, L0C1UnboundedFeasR P flags K dmin compId β' →
+      (∀ a : Nat, a < pool.len → ¬ suppEqR β' (fun j => ofRat (pool.beta a j))) →
+      pool.len = M ∧ 0 < M ∧
+        ofRat (R := R) (pool.pHi (M - 1)) - P.l0ObjR lam0 β' ≤ ofRat tol ∧
+        P.l0ObjR lam0 (fun j => ofRat (pool.beta (M - 1) j)) - P.l0ObjR lam0 β' ≤ ofRat tol) ∧
+    (∀ a : Nat, a < pool.len →
+      ∀ β' : Fin P.p → R, L0C1UnboundedFeasR P flags K dmin compId β' →
+        suppEqR β' (fun j => ofRat (pool.beta a j)) →
+        ofRat (R := R) (pool.pHi a) - P.l0ObjR lam0 β' ≤ ofRat tol ∧
+        P.l0ObjR lam0 (fun j => ofRat (pool.beta a j)) - P.l0ObjR lam0 β' ≤ ofRat tol) := by
+  have hEntry : ∀ a : Nat, a < pool.len →
+      L0C1UnboundedFeasR (R := R) P flags K dmin compId (fun j => ofRat (pool.beta a j)) ∧
+      P.l0ObjR lam0 (fun j => ofRat (R := R) (pool.beta a j)) ≤ ofRat (R := R) (pool.pHi a) :=
+    fun a ha => by
+    have ⟨hf, hle⟩ := hPV.2.1 a ha
+    refine ⟨l0c1UnboundedFeas_to_R hf, ?_⟩
+    rw [P.l0ObjR_ofRat]; exact ofRat_le hle
+  refine ⟨hEntry, ?_, ?_⟩
+  · intro β' hβ' hnot
+    obtain ⟨q0, hq0F, hq0S, _⟩ :=
+      l0c1_unbounded_exists_rat_approx hVal hdmin hβ' (zero_lt_one (R := R))
+    have hq0Not : ∀ a < pool.len, ¬ suppEq q0 (pool.beta a) := fun a ha hsq =>
+      hnot a ha fun j => by rw [ofRat_eq_zero_iff]; exact (hq0S j).symm.trans (hsq j)
+    have ⟨hfull, hMpos, _, _⟩ := hDom q0 hq0F hq0Not
+    have hbound : ofRat (R := R) (pool.pHi (M - 1) - tol) ≤ P.l0ObjR lam0 β' := by
+      apply le_of_forall_pos_lt; intro ε hε
+      obtain ⟨q, hqF, hqS, hnear⟩ :=
+        l0c1_unbounded_exists_rat_approx hVal hdmin hβ' hε
+      have hqNot : ∀ a < pool.len, ¬ suppEq q (pool.beta a) := fun a ha hsq =>
+        hnot a ha fun j => by rw [ofRat_eq_zero_iff]; exact (hqS j).symm.trans (hsq j)
+      have hqOpt := (hDom q hqF hqNot).2.2.1
+      have hbd : ofRat (R := R) (pool.pHi (M - 1) - tol) ≤
+          P.l0ObjR lam0 (fun j => ofRat (q j)) := by
+        rw [P.l0ObjR_ofRat]; exact ofRat_le (by change _ ≤ unifiedL0Obj P lam0 q; grind)
+      exact arch_sub_lt_of_near hbd hnear
+    rw [ofRat_sub] at hbound
+    have hobjM := (hEntry (M - 1) (by omega)).2
+    have hgap1 : ofRat (R := R) (pool.pHi (M - 1)) - P.l0ObjR lam0 β' ≤ ofRat tol :=
+      arch_gap_of_sub_le hbound
+    have hgap2 :
+        P.l0ObjR lam0 (fun j => ofRat (pool.beta (M - 1) j)) - P.l0ObjR lam0 β' ≤ ofRat tol :=
+      le_trans (by rw [sub_eq_add_neg, sub_eq_add_neg]; exact add_le_add_right hobjM _) hgap1
+    exact ⟨hfull, hMpos, hgap1, hgap2⟩
+  · intro a ha β' hβ' hsupp
+    have hbound : ofRat (R := R) (pool.pHi a - tol) ≤ P.l0ObjR lam0 β' := by
+      apply le_of_forall_pos_lt; intro ε hε
+      obtain ⟨q, hqF, hqS, hnear⟩ :=
+        l0c1_unbounded_exists_rat_approx hVal hdmin hβ' hε
+      have hqSupp : suppEq q (pool.beta a) := fun j => by
+        have hs := hsupp j; rw [ofRat_eq_zero_iff] at hs; exact (hqS j).trans hs
+      have hqOpt := (hPerS a ha q hqF hqSupp).1
+      have hbd : ofRat (R := R) (pool.pHi a - tol) ≤ P.l0ObjR lam0 (fun j => ofRat (q j)) := by
+        rw [P.l0ObjR_ofRat]; exact ofRat_le (by change _ ≤ unifiedL0Obj P lam0 q; grind)
+      exact arch_sub_lt_of_near hbd hnear
+    rw [ofRat_sub] at hbound
+    have hobjA := (hEntry a ha).2
+    have hgap1 : ofRat (R := R) (pool.pHi a) - P.l0ObjR lam0 β' ≤ ofRat tol :=
+      arch_gap_of_sub_le hbound
+    have hgap2 : P.l0ObjR lam0 (fun j => ofRat (pool.beta a j)) - P.l0ObjR lam0 β' ≤ ofRat tol :=
+      le_trans (by rw [sub_eq_add_neg, sub_eq_add_neg]; exact add_le_add_right hobjA _) hgap1
+    exact ⟨hgap1, hgap2⟩
+
+/-- **Unbounded-Box Universal `ℚ^p → R^p` Lift for `L0C1` `M = 1` Global Optimality (`<= std3`):**
+Works on arbitrary `Option Rat` bounds (ZERO `hlo`/`hhi`/`hcurv`). -/
+theorem l0c1_global_opt_unbounded_lift_to_archimedean {R : Type u} [ArchimedeanField R]
+    {P : UnifiedProb} {lam0 : RVec P.p} {flags : BitVec 64} {nComps K : Nat} {dmin tol : Rat}
+    {compId : Fin P.p → Nat} {βOut : RVec P.p} {pHi : Rat}
+    (hVal : L0C1ValidProb P lam0 flags nComps compId)
+    (hdmin : l0c1HasMinEff flags = true → 0 ≤ dmin)
+    (hOutF : L0C1Feas P flags K dmin compId βOut)
+    (hOutP : unifiedL0Obj P lam0 βOut ≤ pHi)
+    (hOpt : ∀ γ : RVec P.p, L0C1Feas P flags K dmin compId γ →
+      pHi - unifiedL0Obj P lam0 γ ≤ tol ∧ unifiedL0Obj P lam0 βOut - unifiedL0Obj P lam0 γ ≤ tol) :
+    L0C1UnboundedFeasR (R := R) P flags K dmin compId (fun j => ofRat (βOut j)) ∧
+    P.l0ObjR lam0 (fun j => ofRat (R := R) (βOut j)) ≤ ofRat (R := R) pHi ∧
+    ∀ β' : Fin P.p → R, L0C1UnboundedFeasR P flags K dmin compId β' →
+      ofRat (R := R) pHi - P.l0ObjR lam0 β' ≤ ofRat tol ∧
+      P.l0ObjR lam0 (fun j => ofRat (βOut j)) - P.l0ObjR lam0 β' ≤ ofRat tol := by
+  have hFeasR := l0c1UnboundedFeas_to_R (R := R) hOutF
+  have hObjR : P.l0ObjR lam0 (fun j => ofRat (R := R) (βOut j)) ≤ ofRat (R := R) pHi := by
+    rw [P.l0ObjR_ofRat]; exact ofRat_le hOutP
+  refine ⟨hFeasR, hObjR, fun β' hβ' => ?_⟩
+  have hbound : ofRat (R := R) (pHi - tol) ≤ P.l0ObjR lam0 β' := by
+    apply le_of_forall_pos_lt; intro ε hε
+    obtain ⟨q, hqF, _, hnear⟩ :=
+      l0c1_unbounded_exists_rat_approx hVal hdmin hβ' hε
+    have hqOpt := (hOpt q hqF).1
+    have hbd : ofRat (R := R) (pHi - tol) ≤ P.l0ObjR lam0 (fun j => ofRat (q j)) := by
+      rw [P.l0ObjR_ofRat]; exact ofRat_le (by change _ ≤ unifiedL0Obj P lam0 q; grind)
+    exact arch_sub_lt_of_near hbd hnear
+  rw [ofRat_sub] at hbound
+  have hgap1 : ofRat (R := R) pHi - P.l0ObjR lam0 β' ≤ ofRat tol := arch_gap_of_sub_le hbound
+  exact ⟨hgap1, le_trans (by rw [sub_eq_add_neg, sub_eq_add_neg]; exact add_le_add_right hObjR _)
+    hgap1⟩
+
 end
 
 #assert_std3 l0c1_rashomon_lift_to_archimedean
 #assert_std3 l0c1_global_opt_lift_to_archimedean
+#assert_std3 l0c1_rashomon_unbounded_lift_to_archimedean
+#assert_std3 l0c1_global_opt_unbounded_lift_to_archimedean
 
 end LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ArchimedeanLift

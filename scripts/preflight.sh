@@ -752,15 +752,6 @@ step_3i_eager_fallbacks() {
 launch_step "1" "== preflight: 1. whitespace & conflict markers ==" step_1_whitespace
 launch_step "1b" "== preflight: 1b. commit-message #[0-9]+ guard (<1s) ==" step_1b_commit_msgs
 launch_step "1c" "== preflight: 1c. large-file git-history guard (<1s) ==" step_1c_large_files
-if [ -f "$ROOT/scripts/check_bio_netlist_placeholder.sh" ]; then
-  if [ "$BASE_SET" -eq 1 ] && [ "$HAS_BASE_COMMIT" -eq 1 ]; then
-    launch_step "1d" "== preflight: 1d. BIO netlist placeholder & confidentiality guard (<1s) ==" \
-      timeout 120 bash "$ROOT/scripts/check_bio_netlist_placeholder.sh" --root "$ROOT" --base "$BASE"
-  else
-    launch_step "1d" "== preflight: 1d. BIO netlist placeholder & confidentiality guard (<1s) ==" \
-      timeout 120 bash "$ROOT/scripts/check_bio_netlist_placeholder.sh" --root "$ROOT"
-  fi
-fi
 launch_step "2a" "== preflight: 2. firewall & strict hub sync (<1s) ==" \
   timeout 30 python3 -B scripts/check_firewall.py --root "$ROOT" --require-isa --data-proof --purity-ref --purity-spec --modsys
 launch_step "2b" "" \

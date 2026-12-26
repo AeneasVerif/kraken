@@ -1,0 +1,58 @@
+{
+  "kind": "dual_arch_native_sharded",
+  "version": 1,
+  "native_ns_prefix": "LeanQbe.T.Examples.BRep",
+  "default_shard_dir_threshold": 6000,
+  "targets": [
+    {
+      "id": "BRepVKernelFillet",
+      "enabled": true,
+      "stem": "brepVkFillet",
+      "build_ns": "LeanQbe.T.Examples.BRep.Build.VKernelFillet",
+      "native_name": "NativeBRepVKernelFillet",
+      "src_mod": "LeanQbe.T.Examples.BRep.Src.VKernelFillet",
+      "src_mod_sym": "brepVKernelFilletMod",
+      "unit_mod": "LeanQbe.T.Examples.BRep.Proofs.VKernelFilletWp",
+      "unit_sym": "brepVKernelFilletUnit",
+      "unit_open_ns": [
+        "LeanQbe.T.Examples.BRep.Proofs"
+      ],
+      "fn_count": 24,
+      "est_dirs_x64": 5000,
+      "est_dirs_arm64": 4800,
+      "max_bound": 4096,
+      "chunk_size": 1,
+      "max_dirs": 600,
+      "seg_size": 8,
+      "flat_batch_size": 160,
+      "auto_slice": true,
+      "max_seg_dirs": 550,
+      "heavy_fn_dirs": 220,
+      "staged_fn_dirs": 220,
+      "image_shards": 6,
+      "multi_file_image": true,
+      "hints_mode": "live",
+      "seg_batches": 2,
+      "inline_sk_into_meta": true,
+      "enc_files": 1,
+      "chk_files": 1,
+      "x64_sort_shards": 0,
+      "x64_sort_slices": 6,
+      "exports": [
+        "brep_vkfillet_check_plane",
+        "brep_vkfillet_check_box",
+        "brep_vkfillet_plane_plane_cyl",
+        "brep_vkfillet_plane_cyl_torus",
+        "brep_vkfillet_3plane_sphere",
+        "brep_vkfillet_check_cyl_g1_cert",
+        "brep_vkfillet_check_torus_g1_cert",
+        "brep_vkfillet_check_sphere_g1_cert",
+        "brep_vkfillet_eval_rounded_box_sdf_sign",
+        "brep_vkfillet_check_shell_watertight",
+        "brep_vkfillet_produce_rounded_box",
+        "brep_vkfillet_produce_filleted_box"
+      ],
+      "lifted_specs": []
+    }
+  ]
+}
