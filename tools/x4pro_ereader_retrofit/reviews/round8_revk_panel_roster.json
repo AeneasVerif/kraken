@@ -1,0 +1,52 @@
+[
+  {
+    "reviewer": "R1",
+    "round": "8_revk",
+    "requested_model": "opus-5.5-max",
+    "conversation_id": "bd59a568-c2c5-4744-acfe-177ee23e30b1",
+    "output_json": "reviews/round8_revk_r1_opus_5_5_max.json",
+    "metadata_models": [
+      "\"planModel\": \"MODEL_PLACEHOLDER_M371\","
+    ]
+  },
+  {
+    "reviewer": "R2",
+    "round": "8_revk",
+    "requested_model": "fable-5.2-max",
+    "conversation_id": "397ed269-414b-4049-88bf-7daebe2c1a76",
+    "output_json": "reviews/round8_revk_r2_fable_5_2_max.json",
+    "metadata_models": [
+      "\"planModel\": \"MODEL_PLACEHOLDER_M504\","
+    ]
+  },
+  {
+    "reviewer": "R3",
+    "round": "8_revk",
+    "requested_model": "gemini-4-neon-high",
+    "conversation_id": "9e321d85-6b65-4e07-ab31-0dd3643577f2",
+    "output_json": "reviews/round8_revk_r3_gemini_4_neon.json",
+    "metadata_models": [
+      "\"planModel\": \"MODEL_PLACEHOLDER_M685\","
+    ]
+  },
+  {
+    "reviewer": "R4",
+    "round": "8_revk",
+    "requested_model": "hydrogen-l-tf-high",
+    "conversation_id": "d908da97-1d14-4506-b1b3-129c5582f906",
+    "output_json": "reviews/round8_revk_r4_gemini_4_hydrogen.json",
+    "metadata_models": [
+      "\"planModel\": \"MODEL_PLACEHOLDER_M483\","
+    ]
+  },
+  {
+    "reviewer": "R5",
+    "round": "8_revk",
+    "requested_model": "gemini-4-carbon-cyber-permissive",
+    "conversation_id": "dcb41bbd-4e58-4253-876c-cbd6ee1b3303",
+    "output_json": "reviews/round8_revk_r5_gemini_4_carbon.json",
+    "metadata_models": [
+      "\"planModel\": \"MODEL_PLACEHOLDER_M520\","
+    ]
+  }
+]

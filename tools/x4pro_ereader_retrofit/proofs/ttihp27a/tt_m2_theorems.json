@@ -1,0 +1,116 @@
+{
+  "target_silicon": "TTIHP27a (tt_um_tv0bio_harvard, Pass-5D 1,264-FF = 171 AON + 1,093 Clock-Gated, ihp-sg13cmos5l + RM_IHPSG13_1P_256x32_c2_bm_bist)",
+  "target_devices": [
+    "Board 1: BaoInk-X4P Rev C (Baochip-1x + TTIHP27a Drop-In Companion)",
+    "Board 2: TTInk-X4P Rev D (Standalone TTIHP27a 4x2 + ESP32-C5 with SN74LVC2G32 + BIO-9 CS2# Demux)"
+  ],
+  "wave": "Wave-4 Milestone M2: Closed-Loop Post-P&R Silicon Trace Transfer & 3-Batch EPD Framebuffer Fidelity",
+  "proof_file": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/ttihp27a/Ttihp27aSiliconTraceClosure.lean",
+  "runner_script": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/ttihp27a/check_tt_m2.sh",
+  "log_file": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/ttihp27a/tt_m2_check.log",
+  "lean_toolchain": "leanprover/lean4:nightly-2026-12-07",
+  "axiom_policy": "<= std3 ([propext, Classical.choice, Quot.sound]); 0 sorry, 0 admit, 0 native_decide, 0 bv_decide, 0 custom axioms; verified with #assert_std3 and #print axioms",
+  "check_elapsed_seconds": 99,
+  "warnings": 0,
+  "errors": 0,
+  "public_theorem_count": 12,
+  "ttihp27a_suite_combined_count": 55,
+  "theorems": [
+    {
+      "name": "Ttihp27aSiliconTraceClosure.x4pro_coupled_silicon_sram_trace_equiv",
+      "pillar": "1_ClosedLoop_PostPnR_Silicon_SRAM_Transfer",
+      "composed_modules": ["SocHarvardTraceBridge", "SocHarvard", "SramModel", "SiliconMiterBridge", "TraceEquiv"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Directly composes SocHarvardTraceBridge.tv0BioHarvard_silicon_sram_coupled_equiv and exists_related_quartzInit: from ANY arbitrary 1,264-FF power-on bitvector a0 and initial foundry RM_IHPSG13_1P_256x32 SRAM ram0, forward-indexed closed-loop execution of any ZeroGap-certified post-P&R siliconStep coupled with ihpSram1pStep stays StatesRelated, maintains bit-identical foundry SRAM state, and produces bit-for-bit identical 104-bit TT+SRAM boundary outputs on every cycle t."
+    },
+    {
+      "name": "Ttihp27aSiliconTraceClosure.x4pro_coupled_silicon_t2_hiz_and_sram_preserve",
+      "pillar": "1_ClosedLoop_PostPnR_Silicon_SRAM_Transfer",
+      "composed_modules": ["SocHarvardTraceBridge", "SocHarvard", "SramModel"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Multi-cycle T2 Hi-Z transfer on coupled post-P&R silicon + foundry SRAM: whenever !rst_n || !ena at any cycle t, physical post-P&R silicon pads hold uio_oe = 0x00 and uio_out = 0x00; whenever !rst_n, additionally sram_wen = 0 and sram_ren = 0 and foundry SRAM memory array is preserved verbatim across the reset edge (ram_{t+1}.mem = ram_t.mem)."
+    },
+    {
+      "name": "Ttihp27aSiliconTraceClosure.x4pro_coupled_silicon_t4_flash_ro_transfer",
+      "pillar": "1_ClosedLoop_PostPnR_Silicon_SRAM_Transfer",
+      "composed_modules": ["SocHarvardTraceBridge", "SocHarvard", "QspiHarvard", "PeriphsHarvard", "SramModel"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Multi-cycle T4 Flash read-only transfer across arbitrary N-cycle coupled post-P&R silicon execution (bootPort = 00): bootPort = 00 and bootSampled = 1 hold inductively on every cycle t <= N, active physical CS0# (uio_out[0] = 0) unconditionally implies qspi.isWrite = 0, qspi.rawActQ = 0, and cmdByte in {0x03, 0xEB}, and external W25Q128JV Flash memory is never corrupted by writes (coupledSiliconFlashRun ... N = fl0)."
+    },
+    {
+      "name": "Ttihp27aSiliconTraceClosure.x4pro_coupled_silicon_r7_three_way_cs_mutex_transfer",
+      "pillar": "1_ClosedLoop_PostPnR_Silicon_SRAM_Transfer",
+      "composed_modules": ["SocHarvardTraceBridge", "SocHarvard", "QspiHarvard", "PeriphsHarvard", "SramModel"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Multi-cycle R7 3-way CS# mutual exclusion transfer on coupled post-P&R silicon + foundry SRAM: CS0# (uio_out[0]), CS1# (uio_out[6]), and CS2# (uio_out[7]) NEVER have >= 2 active LOW simultaneously (both per-cycle under [R87-M1] uioBioEn[7:6] = 0 on raw uio_out when rst_n = ena = 1 and on pulled-up effectivePadCsN unconditionally, AND inductively across arbitrary N cycles from Stage-6 ioLock = 1)."
+    },
+    {
+      "name": "Ttihp27aSiliconTraceClosure.x4pro_coupled_silicon_wfe_sleep_dark_park_and_i2c_hiz_transfer",
+      "pillar": "1_ClosedLoop_PostPnR_Silicon_SRAM_Transfer",
+      "composed_modules": ["SocHarvardTraceBridge", "SocHarvard", "WfePatAon", "MixedSigHarvard", "PeriphsHarvard", "CoreHarvard", "SramModel"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Multi-cycle autonomous WFE deep-sleep frontlight dark-park & 2N7002DW I2C Hi-Z transfer on coupled post-P&R silicon + foundry SRAM: proves pre-sleep dac.en = 0 or (mode != 0, level = 0) parks dac.outQ = 0; across arbitrary N quiet sleep cycles, hardware sustains clk_en = 0, freezes all 1,093 gated FFs and the entire 1 KB foundry SRAM (ram_N = ram0), holds physical post-P&R pads uo_out[7] = 0 (frontlight OFF, including glitch-free wake cycle N) and uo_out[3:2] = 0 (2N7002DW I2C MOSFETs OFF / Hi-Z, interference-free Baochip-1x I2C0 ownership)."
+    },
+    {
+      "name": "Ttihp27aSiliconTraceClosure.x4pro_coupled_silicon_sram_pin_contract_transfer",
+      "pillar": "1_ClosedLoop_PostPnR_Silicon_SRAM_Transfer",
+      "composed_modules": ["SocHarvardTraceBridge", "SocHarvard", "SramModel"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Multi-cycle foundry SRAM pin-contract transfer on coupled post-P&R silicon + RM_IHPSG13_1P_256x32: from arbitrary power-on a0 and ram0, at EVERY cycle t physical silicon satisfies IhpSram1pPinsOk (A_DLY = 1, A_BIST_{EN,MEN,WEN,REN} = 0), exact power-gating lockstep sram_men = clk_en, and bit-identical SRAM state."
+    },
+    {
+      "name": "Ttihp27aSiliconTraceClosure.x4pro_board2_cs2_demux_two_way_and_four_way_silicon_mutex",
+      "pillar": "2_Board2_SN74LVC2G32_CS2_Demux_Mutex",
+      "composed_modules": ["SocHarvardTraceBridge", "SocHarvard", "QspiHarvard", "PeriphsHarvard", "CoreHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Board-2 (TTInk-X4P TT27a-4x2 + C5) SN74LVC2G32 + SN74LVC1G04 2-way CS2# demux driven by BIO-9 (uo_out[5]): proves EPD CS# and microSD CS# can NEVER both be LOW simultaneously on any cycle, proves U_EPD_BUF (SN74LVC1G125) tri-state isolation when microSD is selected, and composes with coupled post-P&R silicon R7 + bio9En = 1 to prove full 4-way {Flash CS0#, PSRAM CS1#, EPD CS#, microSD CS#} mutual exclusion."
+    },
+    {
+      "name": "Ttihp27aSiliconTraceClosure.x4pro_qspi_rawSpi_wire_serialization_exact",
+      "pillar": "3_Executable_RawSpi_PSRAM_EPD_Fidelity",
+      "composed_modules": ["QspiHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Direct QspiHarvard.qspiHarvardStep Mode-0 RAW_SPI wire bridge: launching sb/sh/sw on CS2# (rawCsHold = 1) loads nxt.dataReg = qspiTxDataInit wdata, nxt.cnt = 7/15/31, and nxt.cs2ActQ = 1; DATA falling edges shift dataReg[31] onto SD0/MOSI left-shifting by 1; and MSB-first wire serialization/deserialization (independent of arbitrary MISO bits) recovers exact little-endian byte slices [b0], [b0,b1], and [b0,b1,b2,b3]."
+    },
+    {
+      "name": "Ttihp27aSiliconTraceClosure.x4pro_psram_42_slot_model_and_isolation",
+      "pillar": "3_Executable_RawSpi_PSRAM_EPD_Fidelity",
+      "composed_modules": ["QspiHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Executable Aps6404lPsramModel (42 x 48,000 B slots in [0x0040_0000, 0x0060_0000)): proves chunked sw + tail sb AND mixed sw + optional sh + sb RawSpiWireChannel streaming emit the exact bit-by-bit MSB-first SPI wire stream of psramSliceBytes, proves pixel coordinate bounds (epdPixelByteOff < 48,000, epdPixelBitIdx < 8), and proves strict pairwise slot isolation."
+    },
+    {
+      "name": "Ttihp27aSiliconTraceClosure.x4pro_epd_3batch_wire_protocol_and_uc8279_49b_lut",
+      "pillar": "3_Executable_RawSpi_PSRAM_EPD_Fidelity",
+      "composed_modules": ["QspiHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Executable SPI-wire-level 3-batch EpdPanelModel (SSD1677, UC8179, UC8279): proves CS2# = 1 deselection preserves all RAM/LUT/DC state, proves UC8279 0x20 49-byte LUT bank upload (12x sw + 1x sb unbroken CS2# frame) populates lut49Buf[0..48] byte-for-byte with zero RAM alteration, proves UC8279 0x11 DSP cleanly stops data transfer without altering RAM/LUT, and certifies concrete GC16/DU2/held waveforms have exact 0 net DC impulse."
+    },
+    {
+      "name": "Ttihp27aSiliconTraceClosure.x4pro_psram_to_epd_pixel_exact_fidelity",
+      "pillar": "3_Executable_RawSpi_PSRAM_EPD_Fidelity",
+      "composed_modules": ["QspiHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "End-to-end pixel-for-pixel PSRAM-to-EPD framebuffer fidelity across ALL 3 XTEink X4 Pro batch controllers (SSD1677 0x24/0x26/0x22/0x20, UC8179 0x10/0x13/0x12, UC8279 0x10/0x13/0x11 DSP/0x12): streaming any n-byte slice via sw bursts + tail sb over RawSpiWireChannel from APS6404L slot s : Fin 42 writes the exact bit-for-bit pixel array at every (x, y) coordinate (including full 800x480 = 384,000-pixel page), preserves untouched offsets, complementary RAM plane, and lut49Buf, and preserves 0 net DC charge when triggered with any balanced LUT."
+    },
+    {
+      "name": "Ttihp27aSiliconTraceClosure.x4pro_wave4_m2_silicon_trace_and_epd_master_certificate",
+      "pillar": "4_Wave4_M2_Master_Certificate",
+      "composed_modules": ["SocHarvardTraceBridge", "SocHarvard", "SramModel", "QspiHarvard", "PeriphsHarvard", "WfePatAon", "MixedSigHarvard", "CoreHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Unified Wave-4 M2 master certificate combining closed-loop post-P&R silicon + foundry SRAM transfer (T2 Hi-Z + SRAM pin contract), Board-2 SN74LVC2G32 2-way CS2# demux mutual exclusion, and end-to-end 3-batch pixel-for-pixel PSRAM-to-EPD framebuffer fidelity with 0 net DC charge."
+    }
+  ]
+}

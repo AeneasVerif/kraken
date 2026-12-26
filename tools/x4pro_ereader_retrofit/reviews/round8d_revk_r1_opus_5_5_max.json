@@ -1,0 +1,115 @@
+{
+  "reviewer": "R1",
+  "model": "opus-5.5-max",
+  "round": "8d_revk",
+  "board1_verdict": "CONDITIONAL_PASS",
+  "board2_verdict": "CONDITIONAL_PASS",
+  "drivers_and_proofs_verdict": "CONDITIONAL_PASS",
+  "overall_verdict": "CONDITIONAL_PASS",
+  "critical_count": 0,
+  "high_count": 0,
+  "medium_count": 0,
+  "low_count": 12,
+  "closed_round8c_findings": [
+    "R1R8c-H1 (== R2K8c-M1 == R3-8C-M1 == R5-8C-M01; P1_3 floating in sleep) - CLOSED. Both TT firmwares: zero PULL_EN1=0x07 writes (PULL_EN1 stays 0x0F from init). Sleep entry: INT_MASK1 = 0x88 (Wi-Fi off) or 0x08 (Wi-Fi on) is written BEFORE PULL_SEL1 = 0x07 (P1_3 100 kOhm pull-down), then INT_STATUS1 + IN1 are flushed. Wake: the wake source is captured, then PULL_SEL1 = 0x0F, 768-cycle (16 us) settle, IN1 flush, INT_MASK1 = 0x00. P1_3 is driven to 0 V with 0 uA in both slot states, with no float and no spurious wake. PCAL6416A datasheet: PULL_SEL bit 0 selects the 100 kOhm pull-down; tau <= 150 kOhm x ~15 pF = 2.25 us, so 16 us >= 7 tau. TB physical NC-switch/pull model with float->X and p13_float_err=0 in all 4 runs.",
+    "Regression guards: verify_c_to_lean_parity.py now requires PULL_SEL1 0x07/0x0F + P1_3 in INT_MASK1 and FAILS on any PULL_EN1=0x07; check_rev_e_contract_parity.py rejects 'PULL_EN1=0x07' in the P1_3 contract note"
+  ],
+  "remaining_checkpoints": [
+    "SLEEP-SMU G10 (bench): B2 autonomous silent-C5 deep sleep <= 250 uA with a card INSERTED and with the slot EMPTY (no spurious INT#); B1 Power-Down with and without a card",
+    "SD-CD-POLARITY-HW: on both boards confirm SD_CD_N HIGH with a card / LOW when empty (DMM + firmware readback)",
+    "B2-BOOTSTRAP-HW: WIFI_SW_ON at POR / SW_RST / SW_PROG (<=332 uA) / sleep; SW_RST recovery; blank-C5 'hold PROG + tap RST'",
+    "C5-SILICON: UART0 1 Mbps + CTS, SYSTIMER delays, 5 s auto-off including the PREPARE_OFF failure path, OSC_SLOW with real FOUT, B1 XTAL32K start-up",
+    "B1-ITWT / BOOT-CHAIN: PB15 retention through Baochip Power-Down",
+    "HDI-CAM (B1 PRE-FAB): IPC-4761 Type VII VIPPO for the 40 WLCSP microvias; 0.050 mm HDI annular ring",
+    "U1 ballmap / LAY-22 / RF-VNA: unchanged",
+    "SDF-GLS (R1-L27)",
+    "Courtyard-vs-outline DFM sign-off (R1R8b-L3)"
+  ],
+  "findings": [
+    {
+      "id": "R1R8c-L1",
+      "severity": "LOW",
+      "target": "fw/esp32c5_boot c5_power_down_zero_ua() / B2 5 s auto-off; fw/ttihp27a g_wifi_sync_active (unchanged in 8d)",
+      "title": "Carried: Wi-Fi power-down robustness (no WAKE pulse before PREPARE_OFF; U0TXD parked even on failure; g_wifi_sync_active latches on a stalled transfer; TT idle sleep cuts the C5 rail regardless of USB activity)",
+      "detail": "fw/esp32c5_boot and the relevant TT logic are byte-identical to Round 8c; see my Round-8c report for the mechanism and the suggested hardening."
+    },
+    {
+      "id": "R1R8b-L1",
+      "severity": "LOW",
+      "target": "pcb_tt27a_c5/thermal_power_budget.json, docs/TESTING_PLAN.md, TTInk Sheet 1",
+      "title": "Carried: the 730.3 uA 'Wi-Fi 6 iTWT push standby' figure is unsupported (AXC 71 kOhm loads omitted) and unreachable with the current firmware",
+      "detail": "Unchanged (PCB tree and publication PDFs are byte-identical to 8c). Documentation accuracy only."
+    },
+    {
+      "id": "R1R8b-L2",
+      "severity": "LOW",
+      "target": "pcb_bao1x_c5 deep-sleep budget (R_SD_CD_PU 47 kOhm)",
+      "title": "Carried (B1 part): the empty-slot current through R_SD_CD_PU (about 70.6 uA) is still unbudgeted",
+      "detail": "The B2 part is now closed cleanly by the 8d pull-down-in-sleep scheme (0 uA in both slot states, no float). B1 is unchanged: about 590.4 uA with an empty slot against 519.75 uA budgeted, still within the 650 uA G10 limit."
+    },
+    {
+      "id": "R1R8b-L3",
+      "severity": "LOW",
+      "target": "pcb_bao1x_c5 / pcb_tt27a_c5 placement vs Edge.Cuts",
+      "title": "Carried: courtyards cross the true routed outline (4 footprints on B1, 10 on B2; maximum 0.236 mm at J_EPD)",
+      "detail": "The PCB trees are byte-identical to Rounds 8b/8c. Copper stays at least 0.292 mm from the edge. Needs DFM sign-off with the assembler."
+    },
+    {
+      "id": "R1R8b-L4",
+      "severity": "LOW",
+      "target": "fw/esp32c5_boot slow clock; RTC_FOUT_32K",
+      "title": "Carried: 32 kHz robustness (B2 edge counter never re-verified; FOUT Hi-Z leaves U_FOUT_BUF.A floating; B1 XTAL32K promoted after a fixed 500 ms)",
+      "detail": "Unchanged."
+    },
+    {
+      "id": "R1R8b-L5",
+      "severity": "LOW",
+      "target": "fw/esp32c5_boot cold boot; fw/ttihp27a Wi-Fi enable",
+      "title": "Carried (partial): double TT reset on a TT reboot while Wi-Fi is off; no runtime Wi-Fi re-enable path",
+      "detail": "The unbounded 500 ms retry loop (8c) remains in place; the double reset and the missing re-enable path are unchanged."
+    },
+    {
+      "id": "R1R8b-L6",
+      "severity": "LOW",
+      "target": "sim/ttihp27a/tb_ttink_x4p_reve.sv",
+      "title": "Narrowed: the TB now models the DM3NW NC switch + PCAL pull physically (X on float, p13_float_err), but there is still no empty-slot co-sim case and the C5 is still behavioural",
+      "detail": "sd_card_inserted is a constant 1 in all 4 runs, so the empty-slot branch of the new model (switch closed to GND, and the 33 uA awake pull-up path) is never exercised. The Baochip host tests do cover both polarities. The C5 FSM still has no ROM latency or 0xAA timeout, and the rails are digital."
+    },
+    {
+      "id": "R1R8b-L7",
+      "severity": "LOW",
+      "target": "proofs/boot/BootAndBridgeProof.lean",
+      "title": "Carried: revKWifiSwOnBootstrap / Theorem 19 are definitional (spec equals model)",
+      "detail": "Byte-identical Lean source."
+    },
+    {
+      "id": "R1-L21",
+      "severity": "LOW",
+      "target": "both boards ANT1 keep-out",
+      "title": "Carried: H1 plated hole/annulus 2.339 mm from the ANT1 body",
+      "detail": "PCB unchanged."
+    },
+    {
+      "id": "R1-L23r",
+      "severity": "LOW",
+      "target": "fw/baochip1x Stage-B anti-rollback",
+      "title": "Carried: Stage-B anti-rollback floor is software-only",
+      "detail": "fw/baochip1x is byte-identical to Round 8c (Stage-B d904d281..., signed by x4p1)."
+    },
+    {
+      "id": "R1-L27",
+      "severity": "LOW",
+      "target": "sim/ttihp27a GLS inputs",
+      "title": "Carried: functional GLS on routed.nl.v == pre_drt.nl.v (sha256 3f89089d...), no SDF",
+      "detail": "Unchanged."
+    },
+    {
+      "id": "R1-L28",
+      "severity": "LOW",
+      "target": "pcb_bao1x_c5 USBCONN / CW2017 TS",
+      "title": "Carried: CW2017 fixed TS resistor; B1 USBCONN coupled fraction 0.87",
+      "detail": "PCB unchanged."
+    }
+  ],
+  "summary": "Round-8d surgical delta verified independently. Only fw/ttihp27a (two .c files plus build outputs), the co-sim TB/runner/logs, docs checkers/contract/TESTING_PLAN and the M3b/M6 Lean re-seals changed; pcb_*, pcb_common, fw/baochip1x, fw/esp32c5_boot and docs/publication are byte-identical to 8c. R1R8c-H1 is closed. PULL_EN1 is never cleared. In sleep, P1_3 is masked first and then switched to the PCAL 100 kOhm pull-down (PULL_SEL1=0x07), so it is driven to 0 V with 0 uA whether the slot is empty or holds a card. On wake the firmware captures the wake source, restores the pull-up, waits 16 us, flushes IN1 and unmasks. The TT prod image (20,244 B 3af49a41, ELF 69145500, .text.hot 310 B 02af3923, D-TCM 176 B) rebuilds byte-identically. Re-ran the 4/4 Dec-24 4x2 co-sim with the new physical DM3NW-switch/PCAL-pull float model: Runs A/B/C at 1,836,377 cycles with A==B DIFF_EMPTY, silent-C5 Run D at 18,595,155 cycles, p13_float_err=0, slp_pd_p13=1 and wake_pu_p13=1 in all runs, all four logs byte-identical to the delivered ones, and 23/23 closure flags true. Lean: 266/266 <= std3, 0 warnings; TopSpecProvenanceData and Ttihp27aProdElfHotData regenerate byte-identically. Parity 33/33 (now failing on any PULL_EN1=0x07), contract 8/8, ATE 24/24, pcb_common 31/31. No CRITICAL, HIGH or MEDIUM issues remain. The 12 LOWs are carried documentation/robustness/DFM items, and the remaining checkpoints are bench/silicon bring-up gates. All four verdicts are CONDITIONAL_PASS."
+}

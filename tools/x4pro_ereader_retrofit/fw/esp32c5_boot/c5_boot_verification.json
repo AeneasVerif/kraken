@@ -1,0 +1,329 @@
+{
+  "project": "TTInk-X4P / BaoInk-X4P Rev K Bootable ESP32-C5HF4 Companion Firmware (0xE9 chip_id=0x0017 + LP_CLKRST 32k + CTS# + WAKE_TT# + Single-Master I2C0)",
+  "board_revision": "Rev K",
+  "status": "PASS",
+  "soc_reg_reference_doc": {
+    "path": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/docs/datasheets/esp32c5_soc_reg_reference.md",
+    "pinned_espidf_commit_sha": "be3962c13405c525d8c5c5875ab1c0ef4b37b984",
+    "sha256": "ea11928e211bb6a944355d37df278f05196e36231bea54bd8f0734ebfc6f3da2",
+    "size_bytes": 33254
+  },
+  "rv32imac_build": {
+    "compiler": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/bin/clang",
+    "linker": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/bin/ld.lld",
+    "linker_script": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/esp32c5_boot/c5_companion.ld",
+    "target_flags": "--target=riscv32 -march=rv32imac -mabi=ilp32 -Os -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wmissing-prototypes -ffreestanding -nostdlib -fno-builtin -ffunction-sections -fdata-sections -I/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/esp32c5_boot",
+    "elf_path": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/esp32c5_boot/build/c5_companion_firmware.elf",
+    "elf_size_bytes": 22964,
+    "elf_sha256": "de4db9ca266cc3a4d0d15be0e594db6b1f8384d4f92c104c920bd789cec5a2ea",
+    "bin_path": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/esp32c5_boot/build/c5_companion_firmware.bin",
+    "bin_size_bytes": 11792,
+    "bin_sha256": "e4b0eb7d5fcc4642c66923c18e8683491f0c408629677b9908e89ae04fc671b9",
+    "image_magic_hex": "0xE9",
+    "esp_chip_id_hex": "0x0017",
+    "entry_symbol": "_c5_start",
+    "entry_addr_hex": "0x40800000",
+    "object_path": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/esp32c5_boot/build/c5_tt_boot_mux.o",
+    "object_sha256": "910f284a77cc33cbafad2180046775b42f82daceabde8139d30d69e5d39c6075",
+    "warnings_count": 0,
+    "elf_summary": {
+      "text": 11708,
+      "data": 0,
+      "bss": 1844,
+      "dec": 13552
+    },
+    "elf_sections": {
+      ".text": {
+        "size_bytes": 10932,
+        "vma_start_hex": "0x40800000",
+        "vma_end_hex": "0x40802AB4"
+      },
+      ".rodata": {
+        "size_bytes": 776,
+        "vma_start_hex": "0x40802AB4",
+        "vma_end_hex": "0x40802DBC"
+      },
+      ".data": {
+        "size_bytes": 0,
+        "vma_start_hex": "0x40802DBC",
+        "vma_end_hex": "0x40802DBC"
+      },
+      ".bss": {
+        "size_bytes": 1844,
+        "vma_start_hex": "0x40802DBC",
+        "vma_end_hex": "0x408034F0"
+      },
+      ".riscv.attributes": {
+        "size_bytes": 78,
+        "vma_start_hex": "0x00000000",
+        "vma_end_hex": "0x0000004E"
+      },
+      ".comment": {
+        "size_bytes": 133,
+        "vma_start_hex": "0x00000000",
+        "vma_end_hex": "0x00000085"
+      }
+    },
+    "object_size": {
+      "text": 12884,
+      "data": 0,
+      "bss": 0,
+      "dec": 12884
+    },
+    "public_header_functions_total": 53,
+    "public_header_functions_defined_in_objects": 53,
+    "public_header_functions_linked_in_elf": 35
+  },
+  "esp32c5_flash_artifacts": {
+    "chip_id_hex": "0x0017",
+    "chip_name": "ESP32-C5",
+    "bootloader_2nd_stage": {
+      "flash_offset_hex": "0x00002000",
+      "elf_path": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/esp32c5_boot/build/c5_2nd_stage_bootloader.elf",
+      "elf_size_bytes": 6796,
+      "elf_sha256": "32588d3222d8181ba3206f5f492997e2103a7c92a63bf97a853e803567d4828d",
+      "elf_summary": {
+        "text": 1056,
+        "data": 0,
+        "bss": 0,
+        "dec": 1056
+      },
+      "bin_path": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/esp32c5_boot/build/c5_2nd_stage_bootloader.bin",
+      "bin_size_bytes": 1136,
+      "bin_sha256": "e1136bcdbf230313ad22f02e45eba632c10d06eaa6e66c2a42e5117b9db2c93c",
+      "verification": {
+        "valid": true,
+        "magic_hex": "0xE9",
+        "chip_id_hex": "0x0017",
+        "entry_addr_hex": "0x40850000",
+        "segment_count": 2,
+        "segments": [
+          {
+            "index": 0,
+            "load_addr": 1082458112,
+            "load_addr_hex": "0x40850000",
+            "end_addr": 1082458832,
+            "end_addr_hex": "0x408502D0",
+            "data_len": 720
+          },
+          {
+            "index": 1,
+            "load_addr": 1082458832,
+            "load_addr_hex": "0x408502D0",
+            "end_addr": 1082459168,
+            "end_addr_hex": "0x40850420",
+            "data_len": 336
+          }
+        ],
+        "xor_checksum_hex": "0x04",
+        "body_sha256": "3afa2c4339d5d3a51570e69a46b0c03e93e3956da94025057a3a626009d45d50",
+        "file_sha256": "e1136bcdbf230313ad22f02e45eba632c10d06eaa6e66c2a42e5117b9db2c93c",
+        "size_bytes": 1136,
+        "esptool_cli_verified": false
+      }
+    },
+    "partition_table": {
+      "flash_offset_hex": "0x00008000",
+      "bin_path": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/esp32c5_boot/build/partition_table.bin",
+      "bin_size_bytes": 3072,
+      "bin_sha256": "7f00b6c042a89b15b0cac534f82ed988caf29278ff5700b0c511eb1b5bb7c820",
+      "verification": {
+        "valid": true,
+        "md5_verified": true,
+        "entry_count": 3,
+        "factory_offset_hex": "0x00010000",
+        "factory_size_bytes": 1048576
+      }
+    },
+    "factory_app": {
+      "target_board": "Board 2 (TTInk-X4P, -DC5_TARGET_BOARD=2)",
+      "flash_offset_hex": "0x00010000",
+      "rom_direct_boot_compatible_at_0x2000": true,
+      "elf_path": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/esp32c5_boot/build/c5_companion_firmware.elf",
+      "elf_size_bytes": 22964,
+      "elf_sha256": "de4db9ca266cc3a4d0d15be0e594db6b1f8384d4f92c104c920bd789cec5a2ea",
+      "bin_path": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/esp32c5_boot/build/c5_companion_firmware.bin",
+      "b2_alias_bin_path": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/esp32c5_boot/build/c5_companion_b2_ttink.bin",
+      "bin_size_bytes": 11792,
+      "bin_sha256": "e4b0eb7d5fcc4642c66923c18e8683491f0c408629677b9908e89ae04fc671b9",
+      "verification": {
+        "valid": true,
+        "magic_hex": "0xE9",
+        "chip_id_hex": "0x0017",
+        "entry_addr_hex": "0x40800000",
+        "segment_count": 2,
+        "segments": [
+          {
+            "index": 0,
+            "load_addr": 1082130432,
+            "load_addr_hex": "0x40800000",
+            "end_addr": 1082141364,
+            "end_addr_hex": "0x40802AB4",
+            "data_len": 10932
+          },
+          {
+            "index": 1,
+            "load_addr": 1082141364,
+            "load_addr_hex": "0x40802AB4",
+            "end_addr": 1082142140,
+            "end_addr_hex": "0x40802DBC",
+            "data_len": 776
+          }
+        ],
+        "xor_checksum_hex": "0x7C",
+        "body_sha256": "718147323e50c5e5278a3adbeb05f0e42f3387cf4dc3f8eaafae9fe06502fbff",
+        "file_sha256": "e4b0eb7d5fcc4642c66923c18e8683491f0c408629677b9908e89ae04fc671b9",
+        "size_bytes": 11792,
+        "esptool_cli_verified": false
+      }
+    },
+    "factory_app_b1_baoink": {
+      "target_board": "Board 1 (BaoInk-X4P, -DC5_TARGET_BOARD=1)",
+      "flash_offset_hex": "0x00010000",
+      "rom_direct_boot_compatible_at_0x2000": true,
+      "elf_path": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/esp32c5_boot/build/c5_companion_b1_baoink.elf",
+      "elf_size_bytes": 13640,
+      "elf_sha256": "22ebea230476a3e2bd832aa0145eb8585de0eec76788214553f5aee4bfd9b0e6",
+      "elf_summary": {
+        "text": 4948,
+        "data": 0,
+        "bss": 1836,
+        "dec": 6784
+      },
+      "bin_path": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/esp32c5_boot/build/c5_companion_b1_baoink.bin",
+      "bin_size_bytes": 5024,
+      "bin_sha256": "73fc8dd43dc169d7f47e5a3d921db2c918b0cf639d8fbd84a7e5250ee16c5b88",
+      "verification": {
+        "valid": true,
+        "magic_hex": "0xE9",
+        "chip_id_hex": "0x0017",
+        "entry_addr_hex": "0x40800000",
+        "segment_count": 1,
+        "segments": [
+          {
+            "index": 0,
+            "load_addr": 1082130432,
+            "load_addr_hex": "0x40800000",
+            "end_addr": 1082135380,
+            "end_addr_hex": "0x40801354",
+            "data_len": 4948
+          }
+        ],
+        "xor_checksum_hex": "0xB4",
+        "body_sha256": "edc2357daffc7ed8feafb8726f052c80ed641d678be002851a7a1a697d82d6a3",
+        "file_sha256": "73fc8dd43dc169d7f47e5a3d921db2c918b0cf639d8fbd84a7e5250ee16c5b88",
+        "size_bytes": 5024,
+        "esptool_cli_verified": false
+      }
+    },
+    "sram_and_flash_isolation": {
+      "non_overlapping": true,
+      "app_sram_span_hex": [
+        "0x40800000",
+        "0x408034F0"
+      ],
+      "bootloader_sram_span_hex": [
+        "0x40850000",
+        "0x40850420"
+      ],
+      "rom_stack_start_hex": "0x4085E5A0",
+      "flash_layout_non_overlapping": true
+    },
+    "sram_and_flash_isolation_b1": {
+      "non_overlapping": true,
+      "app_sram_span_hex": [
+        "0x40800000",
+        "0x40801A80"
+      ],
+      "bootloader_sram_span_hex": [
+        "0x40850000",
+        "0x40850420"
+      ],
+      "rom_stack_start_hex": "0x4085E5A0",
+      "flash_layout_non_overlapping": true
+    },
+    "negative_tamper_checks_passed": true,
+    "flash_manifests": {
+      "flash_args_path": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/esp32c5_boot/build/flash_args",
+      "flash_args_sha256": "c0cc1b2c5fc3e8cc28aee80bfeea9062855dc70478ca90fb0f8499c514bf5620",
+      "flash_args_json_path": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/esp32c5_boot/build/flash_args.json",
+      "flash_args_json_sha256": "317361bffd7cb83ad0278f37dc810d45487f0e00bd461880bb50586db9410ea3",
+      "flash_args_b1_path": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/esp32c5_boot/build/flash_args_b1",
+      "flash_args_b1_sha256": "1a4ad1f987bbadcb42779cd40bc622f4a8745f47014c9f139f8234f5863fe694",
+      "flash_args_b1_json_path": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/esp32c5_boot/build/flash_args_b1.json",
+      "flash_args_b1_json_sha256": "6281af0889f3455d74f593b2458fa32c42ec793fad7e054c9e19f9344d915144"
+    }
+  },
+  "psram_book_arena": {
+    "base_hex": "0x00440000",
+    "size_bytes": 1835008,
+    "ceiling_hex": "0x00600000",
+    "fits_socharvard_2mib_ispsram_0x00600000": true,
+    "strictly_below_mmio_0x00800000": true
+  },
+  "host_mock_verification": {
+    "binary": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/esp32c5_boot/build/test_c5_tt_boot_mux",
+    "sanitizers": [
+      "AddressSanitizer",
+      "UndefinedBehaviorSanitizer"
+    ],
+    "suites_passed": 21,
+    "suites_failed": 0,
+    "cases": [
+      "test_01_rev_k_pin_contract_and_unified_crc16",
+      "test_02_cold_boot_q_sel_rst_and_sn74lvc74_ttlatch",
+      "test_03_s4_vuln1_negative_reject_and_safe_deselect",
+      "test_04_single_master_i2c0_and_zero_ua_shutdown",
+      "test_05_uart0_and_spi_framed_0x8408_crc16_book_push",
+      "test_06_wifi6_ble5_sync_fsm_and_auto_poweroff",
+      "test_07_usb_serial_jtag_console_commands",
+      "test_08_book_burst256_streaming_and_4p5x_speedup",
+      "test_09_burst256_crc_corrupt_nak_retry_and_seq_dedup",
+      "test_10_dual_channel_cool_warm_frontlight_mux_handoff",
+      "test_11_ledc_10bit_gamma_pwm_and_psram_arena_bounds",
+      "test_12_esp_hosted_if_priv_c5_slave_rpc_responder",
+      "test_13_new2_underflow_guard_2phase_spi_and_bm_ledc_mmio",
+      "test_14_baremetal_fail_closed_no_radio",
+      "test_15_esp32c5_official_reg_map_and_hw_wdt",
+      "test_16_rev_k_uart0_cts_flow_control_stall_resume_and_timeout",
+      "test_17_rev_k_wake_tt_n_pcal6416a_1g74_and_lp_clkrst_32k",
+      "test_18_rev_k_non_overlapping_gpio25_26_ttlatch_vs_sd_bus_sel",
+      "test_19_board2_cold_boot_static_fout_1s_retry_and_deferred_osc_slow",
+      "test_20_uart0_reg_update_pcr_sclk_systimer_16m_and_board1_xtal32k_pmu",
+      "test_21_board2_autonomous_idle_auto_off_5000ms_and_boot_retry_backoff"
+    ],
+    "coverage": {
+      "rev_k_esp32_c5hf4_pin_contract_1to1_and_zero_jtag_touch": true,
+      "q_sel_rst_gpio23_active_high_inverter_and_gpio6_sel_inc": true,
+      "rev_k_sn74lvc74abqar_dual_dff_gpio24_25_26_shared_sys_rst_n": true,
+      "rev_k_single_master_i2c0_zero_c5_i2c_contention_and_tps22919_0p1ua_off": true,
+      "exact_n_sel_inc_pulses_0_to_1023": true,
+      "s4_vuln1_post_ena_rst_hold_ge_4_and_8_cycles_48mhz": true,
+      "s4_vuln1_negative_reject_1_2_3_cycles": true,
+      "s4_vuln1_hot_reselect_and_safe_deselect": true,
+      "unified_1mbps_uart0_48mhz_xtal_and_0xaa_handshake": true,
+      "unified_0x8408_reflected_crc16_matches_ttihp27a_clmul": true,
+      "wifi6_5ghz_sta_ble5_sync_fsm_and_auto_poweroff": true,
+      "usb_serial_jtag_console_command_handler": true,
+      "c5_cmd_book_burst256_psram_4p5x_speedup_and_legacy56_compat": true,
+      "c5_burst256_crc_corrupt_nak_retry_and_seq_idempotency_dedup": true,
+      "c5_cmd_set_fl_dual_cool_warm_u_fl_mux_and_qdacpwm10_handoff": true,
+      "r1_m19_esp32c5_ledc_25khz_10bit_gamma_pwm_duties_0_to_1023": true,
+      "s2_opt9_dedicated_1p75mib_psram_book_arena_bounds_0x00440000_to_0x00600000": true,
+      "r1_m20_esp_hosted_12b_spi_slave_if_priv_0x10_0x20_rpc_responder": true,
+      "new2_book_burst256_unsigned_underflow_attack_rejected_zero_writes": true,
+      "new7_split_transaction_2phase_esp_hosted_spi2_slave_handshake_data_ready": true,
+      "new8_baremetal_ledc_pcr_gpio_matrix_para_up_duty_start_verified": true,
+      "r1_m20_r2j_m1_baremetal_fail_closed_no_radio_zero_fake_ip_zero_placeholder_books": true,
+      "r1_h14_r1_l24_esp32c5_official_reg_map_and_timg0_timg1_lpwdt_swd_watchdog": true,
+      "k6_c5_uart0_cts_gpio7_hardware_flow_control_stall_resume_zero_overruns": true,
+      "k2_k3_k6_c5_wake_tt_n_gpio15_active_low_wake_and_lp_clkrst_0x600b0400_32k": true,
+      "rev_k_non_overlapping_gpio25_26_u_ttlatch_vs_sd_bus_sel_c5_protocol": true,
+      "r1r8_h2_r2k8_h1_board2_cold_boot_static_fout_1s_retry_and_deferred_osc_slow": true,
+      "r1r8_h3_r1r8_l3_uart0_reg_update_pcr_sclk_systimer_16m_and_board1_xtal32k_pmu": true,
+      "r2k8b_m1_r1r8b_l5_board2_autonomous_idle_auto_off_5000ms_and_boot_retry_backoff": true,
+      "r1_h14_r2j_m1_bootable_0xe9_chip_0x0017_2nd_stage_bl_partition_table_and_factory_app": true,
+      "linked_freestanding_rv32imac_c5_companion_firmware_elf_and_bin": true
+    }
+  }
+}

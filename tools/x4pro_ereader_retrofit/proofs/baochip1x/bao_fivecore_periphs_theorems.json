@@ -1,0 +1,220 @@
+{
+  "project": "BaoInk-X4P Rev C — Baochip-1x FiveCore Dual-Silicon Composition & Peripheral Protocol Proofs (Track W3-B)",
+  "proof_file": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/baochip1x/BaoX4ProFiveCoreAndPeriphsProof.lean",
+  "runner_script": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/baochip1x/check_bao_fivecore_periphs.sh",
+  "verification_log": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/baochip1x/bao_fivecore_periphs.log",
+  "lean_binary": "/usr/local/google/home/andreser/.elan/toolchains/leanprover--lean4-nightly---nightly-2026-12-07/bin/lean",
+  "lean_path": "/usr/local/google/home/andreser/kraken/leanqbe/wt/bao1x-fivecore-3a/.lake/build/lib/lean",
+  "status": "PASSED",
+  "exit_code": 0,
+  "warnings": 0,
+  "sorry_count": 0,
+  "admit_count": 0,
+  "native_decide_count": 0,
+  "bv_decide_count": 0,
+  "custom_axiom_count": 0,
+  "std3_guard": "#assert_std3 (LeanQbe.T.Native.Std3Guard.checkDeclStd3) + #print axioms (21/21 PASS)",
+  "total_public_theorems": 21,
+  "dual_silicon_ffs": {
+    "cram_axi_vexriscv": 11548,
+    "bio_bdma_4core": 11849,
+    "total": 23397
+  },
+  "bio_kernels_checked": {
+    "bio_core3_dma_words": 14,
+    "bio_core3_dma_bytes": 56,
+    "bio_core0_wifi_spi_words": 46,
+    "bio_core0_wifi_spi_bytes": 184
+  },
+  "theorems": [
+    {
+      "name": "BaoX4ProFiveCoreAndPeriphs.x4pro_bio_14w_dma_and_46w_wifi_errata_free",
+      "category": "1_fivecore_dual_silicon",
+      "line": 123,
+      "hardware_linkage": "BioIsa.Asm (checkBioWords, checkBioRefinableWords) + AmbaBus.imemWordAddr_props",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Kernel-checked static errata freedom (checkBioWords = true and checkBioRefinableWords = true) on verbatim C 14-word BIO Core 3 Mem2Mem DMA and 46-word BIO Core 0 ESP32-C5 SPI kernels plus M0 IMEM alignment and decoding."
+    },
+    {
+      "name": "BaoX4ProFiveCoreAndPeriphs.x4pro_fivecore_dual_silicon_and_amba_composition",
+      "category": "1_fivecore_dual_silicon",
+      "line": 156,
+      "hardware_linkage": "Baochip1xAudit (11,548 FF) + BioBdmaTypes (11,849 FF) + AmbaBus + FiveCoreBioHardwareBridge + FiveCoreVexStage1Proof",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Composes the exact 23,397-FF dual-silicon flop count (11,548 cram_axi + 11,849 qBioBdma), AmbaBus store/load totality, qCramAxiSoc M0 p_axi_* pin wiring, 100-cycle closed-loop IMEM load witness, and X4 Pro A6 Bao1xBusAssumptions."
+    },
+    {
+      "name": "BaoX4ProFiveCoreAndPeriphs.x4pro_ifram_static_layout_disjoint_and_tamper_safe",
+      "category": "1_fivecore_dual_silicon",
+      "line": 252,
+      "hardware_linkage": "Arch.Soc.AddrMap (axiM0Base..axiM0End) + bao_x4p_regs.h 13 static DMA buffers",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Proves all 13 static DMA regions in IFRAM0 (32 KiB) and IFRAM1 (28 KiB) are pairwise disjoint, lie in legal IFRAM & AXI M0 without 32-bit wrap, and are disjoint from RRC, EVC, SDIO, boot1 IFRAM0 (0x5001_F000), boot/security RRAM, Main SRAM, AORAM errata, and BIO M0."
+    },
+    {
+      "name": "BaoX4ProFiveCoreAndPeriphs.x4pro_qBioBdma_bdma_filter_tamper_exclusion",
+      "category": "1_fivecore_dual_silicon",
+      "line": 354,
+      "hardware_linkage": "TopDatasheetLift.qBioBdmaSiliconWrap_bdma_protected_exclusion (11,849-FF qBioBdma) + bao_bio_dma_init 4 windows",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Directly instantiates qBioBdmaSiliconWrap_bdma_protected_exclusion on the 11,849-FF qBioBdma with bao_sd_spi_bio_dma.c's exact 4 whitelist windows (SRAM, usable IFRAM0, IFRAM1, user RRAM), proving zero external BDMA reads/writes on axim or bridge_cut ever reach any X4 Pro tamper/forbidden address."
+    },
+    {
+      "name": "BaoX4ProFiveCoreAndPeriphs.x4pro_qBioBdma_host_imem_exclusion_and_load",
+      "category": "1_fivecore_dual_silicon",
+      "line": 426,
+      "hardware_linkage": "TopDatasheetLift.stepBioBdmaClosedLoop_imem_enabled_noninterference + TopImemLoadLift + AmbaBus.imem_load_verify_sound",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Unites enabled-core host APB IMEM write exclusion on 11,849-FF stepBioBdmaClosedLoop, disabled-core 9-cycle IMEM load & readback witness, and double-read verify soundness in AmbaBus."
+    },
+    {
+      "name": "BaoX4ProFiveCoreAndPeriphs.gt911_strap_addr_bijection_and_probe_complete",
+      "category": "2_gt911_touch",
+      "line": 514,
+      "hardware_linkage": "Goodix GT911 reset-strap FSM (PA0 TOUCH_RST_N, PA1 TOUCH_INT_N, I2C0 0x5D/0x14)",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Proves exact 0x5D (INT=0) vs 0x14 (INT=1) strap bijection, floating-input INT release after 60 ms self-load, and 2-pass probe discovery completeness."
+    },
+    {
+      "name": "BaoX4ProFiveCoreAndPeriphs.gt911_power_sequencing_pa2_pb0_mandatory",
+      "category": "2_gt911_touch",
+      "line": 564,
+      "hardware_linkage": "PA2 (PERIPH_RAIL_LATCH) + PB0 (TOUCH_PWR_EN_N active-LOW) + KPC disable",
+      "axioms": [],
+      "std3_verified": true,
+      "summary": "Proves VDD_3V3_TOUCH is powered iff PA2=1 and PB0=0 (unpowered if either wrong), monotonic init ordering (KPC=0 -> PA2=1 -> PB0=0), and power-off cutting VDD_3V3_TOUCH while preserving PA2."
+    },
+    {
+      "name": "BaoX4ProFiveCoreAndPeriphs.gt911_revc_my181fpcc_pinout_bijection_no_short",
+      "category": "2_gt911_touch",
+      "line": 613,
+      "hardware_linkage": "Rev C J_TOUCH MY181FPCC 6-pin 0.5mm ZIF (drc_audit_report.json TOUCH-01)",
+      "axioms": ["propext", "Classical.choice"],
+      "std3_verified": true,
+      "summary": "Proves exact 6-pin bijection (1:GND, 2:RST, 3:SCL, 4:SDA, 5:INT, 6:VDD), zero power/signal aliasing, and maximum pin separation (|pin(VDD)-pin(GND)| = 5, non-adjacent)."
+    },
+    {
+      "name": "BaoX4ProFiveCoreAndPeriphs.gt911_poll_0x814E_status_clear_liveness_and_cksum",
+      "category": "2_gt911_touch",
+      "line": 674,
+      "hardware_linkage": "GT911 0x814E status clear, 0x8150 coords (800x480), 0x8047..0x80FF checksum",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Proves 0x814E unconditional status-clear-after-read liveness (ready -> reg814E'=0x00, intReleased=true, n<=4), clamped 800x480 transform bounds, and exact mod-256 config checksum patch invariance."
+    },
+    {
+      "name": "BaoX4ProFiveCoreAndPeriphs.bm8563_bcd_dec_roundtrip_bijection",
+      "category": "3_bm8563_rtc",
+      "line": 734,
+      "hardware_linkage": "BM8563 / PCF8563 bao_bcd_to_dec & bao_dec_to_bcd",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Proves exact round-trip bijection bcdToDec (decToBcd n) = n for all n < 100 and decToBcd (bcdToDec b) = b for all valid BCD bytes."
+    },
+    {
+      "name": "BaoX4ProFiveCoreAndPeriphs.bm8563_datetime_masking_vl_and_clkout",
+      "category": "3_bm8563_rtc",
+      "line": 850,
+      "hardware_linkage": "BM8563 I2C0 0x51 regs 0x02..0x08 (VL bit-7, century bit-7) + 0x0D CLKOUT + internal 32.768 kHz RTC",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Proves exact 7-byte setTime/getTime round-trip across all valid dates (1900..2099), VL bit-7 integrity detection + unconditional VL clear on setTime, CLKOUT (0x0D) = 0x00 disable, and exact 1 Hz internal 32.768 kHz divider (FD=0x3FFF)."
+    },
+    {
+      "name": "BaoX4ProFiveCoreAndPeriphs.usb_msc_cbw_csw_header_and_tag_invariant",
+      "category": "4_usb_msc_bot",
+      "line": 1067,
+      "hardware_linkage": "Corigine USB 2.0 HS UDC SCSI BOT CBW (0x43425355, 31 B) / CSW (0x53425355, 13 B)",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Proves exact LE32 pack/unpack round-trip, 13-byte CSW wire length, rejection of invalid CBW signatures with zero SD I/O, and exact dCSWTag = dCBWTag echo across all SCSI opcodes."
+    },
+    {
+      "name": "BaoX4ProFiveCoreAndPeriphs.usb_msc_read10_write10_bounds_no_wrap_zero_io",
+      "category": "4_usb_msc_bot",
+      "line": 1101,
+      "hardware_linkage": "SCSI READ_10 (0x28) / WRITE_10 (0x2A) + SPIM1 SD overflow-free LBA guard",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Proves overflow-free 32-bit LBA bounds equivalence (lba + count <= sectorCount < 2^32, blocking concrete 0xFFFF_FFFF + 1 wraparound attack) and out-of-bounds READ_10/WRITE_10 cleanly returning CSW_STATUS_FAILED + Sense 0x05/0x21/0x00 with zero SD I/O."
+    },
+    {
+      "name": "BaoX4ProFiveCoreAndPeriphs.usb_msc_eject_unconditionally_forces_pc13_se0",
+      "category": "4_usb_msc_bot",
+      "line": 1149,
+      "hardware_linkage": "SCSI START_STOP_UNIT (0x1B loej=1, start=0) -> PC13 EMS4000RSW SE0",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Proves host eject (START_STOP_UNIT loej=1, start=0) marks ejected=true, emits CSW OK, unconditionally forces PC13 LOW (EMS4000RSW SE0 >= 200 ms), and causes subsequent TEST_UNIT_READY to report NOT READY (0x02/0x3A)."
+    },
+    {
+      "name": "BaoX4ProFiveCoreAndPeriphs.esp_hosted_checksum_exact_and_single_byte_detect",
+      "category": "5_esp_hosted_wifi",
+      "line": 1244,
+      "hardware_linkage": "ESP32-C5 ESP-Hosted 16-bit additive header+payload checksum (esp_hosted_checksum)",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Proves 16-bit additive checksum append homomorphism, zeroed checksum-field TX/RX verification soundness, and unconditional 100% single-byte corruption detection across any frame position."
+    },
+    {
+      "name": "BaoX4ProFiveCoreAndPeriphs.esp_hosted_payload_cap_ifram0_and_handshake_seq",
+      "category": "5_esp_hosted_wifi",
+      "line": 1324,
+      "hardware_linkage": "ESP-Hosted 1600 B payload cap, 32 KiB IFRAM0 [0x5000_0000, 0x5000_8000), PB8 HANDSHAKE / PB9 DATA_READY (INTCR1/2)",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Proves <= 1600 B payload (<= 1612 B frame) fits cleanly inside 32 KiB IFRAM0 with zero overflow or tamper overlap, blocks SPI transfers without powered & HANDSHAKE=1, clears reversed INTFR bits 6/5, and bounds RX copy <= rxMax."
+    },
+    {
+      "name": "BaoX4ProFiveCoreAndPeriphs.esp32c5_pb15_zero_ua_offline_power_gate_trace",
+      "category": "5_esp_hosted_wifi",
+      "line": 1438,
+      "hardware_linkage": "PB15 (WIFI_PWR_EN_N) -> TPS22918 load switch Q_WIFI + PB4..PB10 back-feed float",
+      "axioms": [],
+      "std3_verified": true,
+      "summary": "Across arbitrary Wi-Fi command traces, proves PB15=1 <-> WIFI_SW_ON=0, guarantees 0 uA offline current with BIO Core 0 stopped and all 7 ESP32-C5 pads (PB4..PB10) floated with pull-ups off."
+    },
+    {
+      "name": "BaoX4ProFiveCoreAndPeriphs.revc_pa7_adc3_divider_390k_100k_window_safe",
+      "category": "6_revc_hvlipo_safety",
+      "line": 1494,
+      "hardware_linkage": "Rev C PA7 ADC3 390k/100k VBAT divider (drc_audit_report.json BAO-09)",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Exact rational proof that 390k/100k maps [3000, 4350] mV strictly into [300, 1000] mV (612..888 mV nominal; 602..902 mV under worst-case +-1% resistor tolerance)."
+    },
+    {
+      "name": "BaoX4ProFiveCoreAndPeriphs.revc_cw2017_hvlipo_exact_non_overflowing",
+      "category": "6_revc_hvlipo_safety",
+      "line": 1544,
+      "hardware_linkage": "CellWise CW2017 (I2C0 0x63) 14-bit VCELL formula across 3000..4350 mV HV-LiPo",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Proves CW2017 (raw*5+8)>>4 is monotonic, non-overflowing (uint32 <= 81923, uint16 <= 5120), nearest-mV rounded, exact at 3000/3800/4350 mV landmarks, and surjective onto every integer mV in [3000, 4350]."
+    },
+    {
+      "name": "BaoX4ProFiveCoreAndPeriphs.revc_bq25185dlhr_tw236257_voltage_and_charge_rate_safe",
+      "category": "6_revc_hvlipo_safety",
+      "line": 1611,
+      "hardware_linkage": "TW 236257 (1100 mAh / 4.18 Wh / 4.35 V) + BQ25185DLHR (33.0k / 604R) + MT3406 bucks (PWR-03/PWR-04)",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Proves R_ILIM_VSET=33.0k (+-1%) locks V_BATREG=4.35 V / ILIM=1100 mA and R_ISET=604R (+-1%) locks I_CHG=497 mA (<= 502 mA < 550 mA 0.5C ceiling) with >= 603 mA PowerPath headroom, plus exact MT3406 buck voltages (3.318 V, 0.8592 V)."
+    },
+    {
+      "name": "BaoX4ProFiveCoreAndPeriphs.baoX4Pro_fiveCore_and_periphs_master_certificate",
+      "category": "7_master_certificate",
+      "line": 1665,
+      "hardware_linkage": "End-to-end 6-pillar composition (23,397-FF FiveCore + GT911 + BM8563 + USB MSC + ESP-Hosted + Rev C HV-LiPo)",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "summary": "Master certificate uniting all 6 formal verification pillars into a single machine-checked <= std3 theorem."
+    }
+  ]
+}
