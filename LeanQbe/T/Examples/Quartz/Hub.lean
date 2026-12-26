@@ -598,6 +598,19 @@ public import LeanQbe.T.Examples.Quartz.TinySilicon.Verify.LatchPhaseReductionTe
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Verify.ZeroGapBuilder
 public import LeanQbe.T.Examples.Quartz.Transform
 public import LeanQbe.T.Examples.Quartz.Wf
+public import LeanQbe.T.Examples.Quartz.X4ProRetrofit
+public import LeanQbe.T.Examples.Quartz.X4ProRetrofit.BoardNetlistClosureP1
+public import LeanQbe.T.Examples.Quartz.X4ProRetrofit.BoardNetlistClosureProof
+public import LeanQbe.T.Examples.Quartz.X4ProRetrofit.BoardNetlistData
+public import LeanQbe.T.Examples.Quartz.X4ProRetrofit.BoardNetlistDataBao1x
+public import LeanQbe.T.Examples.Quartz.X4ProRetrofit.BoardNetlistDataCore
+public import LeanQbe.T.Examples.Quartz.X4ProRetrofit.BoardNetlistDataRevC
+public import LeanQbe.T.Examples.Quartz.X4ProRetrofit.BoardNetlistDataTt27a
+public import LeanQbe.T.Examples.Quartz.X4ProRetrofit.BootAndBridgeCore
+public import LeanQbe.T.Examples.Quartz.X4ProRetrofit.BootAndBridgeProof
+public import LeanQbe.T.Examples.Quartz.X4ProRetrofit.EReaderDriverSpecsProof
+public import LeanQbe.T.Examples.Quartz.X4ProRetrofit.Ttihp27aProdElfHotData
+public import LeanQbe.T.Examples.Quartz.X4ProRetrofit.Ttihp27aProdElfHotProof
 
 set_option autoImplicit false
 

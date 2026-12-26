@@ -1,0 +1,276 @@
+{
+  "project": "BaoInk-X4P Rev E — Milestone M8: Baochip-1x 11,548-FF Silicon Compiled-Binary Secure-Boot, Constant-Time Crypto & Watchdog Kernel Proofs (Bao1xEndToEnd)",
+  "proof_file": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/baochip1x/BaoX4ProBootSiliconKernelsProof.lean",
+  "runner_script": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/baochip1x/check_bao_boot_silicon_kernels.sh",
+  "verification_log": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/baochip1x/bao_boot_silicon_kernels.log",
+  "lean_binary": "/usr/local/google/home/andreser/.elan/toolchains/leanprover--lean4-nightly---nightly-2026-11-08/bin/lean",
+  "lean_version": "4.37.0-nightly-2026-11-08 (commit da4295ad1dd83a62bf4acadeec58da06852b19b2)",
+  "lean_path": "/usr/local/google/home/andreser/kraken/leanqbe/wt/feat-bao1x-zero-gap-bridge/.lake/build/lib/lean",
+  "toolchain_note": "Same nightly-2026-11-08 Lean binary and feat-bao1x-zero-gap-bridge .olean set as Milestone M1 (BaoX4ProSiliconKernelsProof.lean), passing both kernel verification and transitive #assert_std3.",
+  "status": "PASSED",
+  "exit_code": 0,
+  "elapsed_seconds": 320,
+  "peak_rss_kb": 2966552,
+  "warnings": 0,
+  "sorry_count": 0,
+  "admit_count": 0,
+  "native_decide_count": 0,
+  "bv_decide_count": 0,
+  "custom_axiom_count": 0,
+  "tcb_firewall": "TCB_FIREWALL_OK: 17 exported theorems audited, 0 forbidden transitive type dependencies (zero Kraken.*, zero compiler/IL/isel/assembler, zero CoreStepGuard/PipeGhost/Bao1xEndToEndCore in public theorem types)",
+  "std3_guard": "#assert_std3 (LeanQbe.T.Native.Std3Guard) + #print axioms (17/17 PASS, strictly <= {propext, Classical.choice, Quot.sound})",
+  "total_public_theorems": 17,
+  "silicon_target": {
+    "soc": "Baochip-1x cram_axi + VexRiscvAxi4 (qBaochip1xSiliconWrap)",
+    "flip_flops": 11548,
+    "has_no_padding": true,
+    "srams": 18,
+    "clock_domains": 5
+  },
+  "compiled_rv32im_kernels": {
+    "ctEq4WordsKernelBytes": {
+      "driver_source": "fw/baochip1x/bao_ed25519.c & fw/baochip1x/bao_boot_stage.c (constant-time 4-word Ed25519 signature/pubkey compare)",
+      "instructions": 9,
+      "bytes": 36,
+      "padded_bytes": 52,
+      "words_hex": [
+        "0x00e542b3",
+        "0x00f5c333",
+        "0x0062e2b3",
+        "0x01064333",
+        "0x0062e2b3",
+        "0x0116c333",
+        "0x0062e2b3",
+        "0x0012b513",
+        "0x00008067"
+      ],
+      "branch_free_constant_time": true,
+      "live_vexriscv_cycles": 14,
+      "live_witnesses": [
+        "BAO_BOOT1_ROOT_PUBKEY words[0..3] match -> 1 (14 cyc, kernel_rfl + 11,548-FF whole-chip entry step)",
+        "1-bit-flipped root pubkey (0x3a0764c8 vs 0x3a0764c9) -> 0 (exact 14 cyc via 2-trace CT live transfer)",
+        "ALL 2^256 8-word inputs (w0..w3, v0..v3) -> ctEq4WordsSpec in exact 14 cyc via 2-trace CT live transfer"
+      ]
+    },
+    "bootHdrGateKernelBytes": {
+      "driver_source": "fw/baochip1x/bao_boot_stage.c (.boot_sig header magic/alignment/bounds/overflow security gate)",
+      "instructions": 12,
+      "bytes": 48,
+      "padded_bytes": 64,
+      "words_hex": [
+        "0x00d542b3",
+        "0x0035f313",
+        "0x0062e2b3",
+        "0x00e5b333",
+        "0x0062e2b3",
+        "0x00c583b3",
+        "0x0077b333",
+        "0x0062e2b3",
+        "0x0012b293",
+        "0x0075b333",
+        "0x0062f533",
+        "0x00008067"
+      ],
+      "branch_free_constant_time": true,
+      "live_vexriscv_cycles": 17,
+      "live_witnesses": [
+        "Valid .boot_sig (0x42414F31, 0x60060300, 64 KiB) -> 1 (17 cyc, kernel_rfl + 11,548-FF whole-chip entry step)",
+        "32-bit wraparound attack (image_size=0xFFFFFC00) -> 0 (exact 17 cyc via 2-trace CT live transfer)",
+        "ALL 2^96 headers (magic, entry_addr, image_size) -> bootHdrGateSpec in exact 17 cyc via 2-trace CT live transfer"
+      ]
+    },
+    "wdtReloadKernelBytes": {
+      "driver_source": "fw/baochip1x/bao_boot_stage.c (CMSDK Watchdog reload ticks at 43.75 MHz PCLK = 43750 ticks/ms)",
+      "instructions": 4,
+      "bytes": 16,
+      "padded_bytes": 32,
+      "words_hex": [
+        "0x0000b2b7",
+        "0xae628293",
+        "0x02550533",
+        "0x00008067"
+      ],
+      "uses_rv32im_mul": true,
+      "live_vexriscv_cycles": 9,
+      "live_witnesses": [
+        "timeout_ms=5000 -> 218,750,000 ticks (9 cyc, real RV32IM mul, kernel_rfl + 11,548-FF whole-chip entry step)"
+      ]
+    },
+    "total_instructions": 25,
+    "total_bytes": 100,
+    "total_live_kernel_checked_core_cycles": 40,
+    "total_live_kernel_checked_chip_entry_steps": 3
+  },
+  "theorems": [
+    {
+      "name": "BaoX4ProBootSiliconKernels.bao1xVexCore_runs_ctEq4Words_correct",
+      "category": "5_ct_ed25519_compare_kernel",
+      "tier": "Tier1_VexCoreBusStep",
+      "line": 2101,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Proves 36-byte branch-free RV32I ctEq4WordsKernelBytes on 3-clock-domain VexCoreBusStep returns a0=1 iff w0=v0 && w1=v1 && w2=v2 && w3=v3 (else 0) for all 2^256 inputs, preserving sp, x0=0, s0..s11, DebugAclkIdle, codeMem, and all M2 SRAM."
+    },
+    {
+      "name": "BaoX4ProBootSiliconKernels.bao1xQuartz_runs_ctEq4Words_correct",
+      "category": "5_ct_ed25519_compare_kernel",
+      "tier": "Tier2_QuartzChipClosedRun_11548FF",
+      "line": 2144,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Lifts ctEq4WordsKernelBytes end-to-end onto the 11,548-FF 5-clock-domain 18-SRAM qBaochip1xSiliconWrap Quartz RTL (QuartzChipClosedRun), preserving debugResetSync=(0,0) and all M2 SRAM."
+    },
+    {
+      "name": "BaoX4ProBootSiliconKernels.bao1xSilicon_runs_ctEq4Words_correct",
+      "category": "5_ct_ed25519_compare_kernel",
+      "tier": "Tier3_SiliconChipClosedRun_GateNetlist",
+      "line": 2189,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Lifts ctEq4WordsKernelBytes across BijectiveRMap + SiliconStepEquiv onto the synthesized 11,548-FF TSMC 22nm gate-level netlist SiliconChipClosedRun."
+    },
+    {
+      "name": "BaoX4ProBootSiliconKernels.ctEq4WordsKernel_spec",
+      "category": "5_ct_ed25519_compare_kernel",
+      "tier": "Tier4_Baochip1xSiliconCorrectness",
+      "line": 2240,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Direct Baochip1xSiliconCorrectness certificate corollary for ctEq4WordsKernelBytes proving exact 128-bit equality iff a0=1 (else 0), full 256-bit (8-word) Ed25519 root-pubkey/R-point bitwise-AND composition, and M2 SRAM non-interference."
+    },
+    {
+      "name": "BaoX4ProBootSiliconKernels.ctEq4WordsKernel_constant_time",
+      "category": "5_ct_ed25519_compare_kernel",
+      "tier": "Hardware_2Trace_ConstantTime_Hyperproperty",
+      "line": 5691,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "True 2-trace hardware constant-time hyperproperty directly on live 4,625-FF VexRiscvAxi4 RTL (VexCoreBusStep): any two executions on arbitrary secret 8-word inputs produce bit-for-bit identical PC, Fetch/Decomp/ICache/CSR (mcycle & minstret), WriteBack commit schedule, IBus/ICache SRAM commands, zero DBus/DCache traffic, external bus state, and identical return cycle count t1 = t2."
+    },
+    {
+      "name": "BaoX4ProBootSiliconKernels.bao1xVexCore_runs_bootHdrGate_correct",
+      "category": "6_boot_sig_header_gate_kernel",
+      "tier": "Tier1_VexCoreBusStep",
+      "line": 2301,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Proves 48-byte branch-free RV32I bootHdrGateKernelBytes on VexCoreBusStep returns 1 iff magic=0x42414F31, entryAddr 4-byte aligned, entryAddr>=0x60060300, imageSize!=0, entryAddr+imageSize<2^32 (no 32-bit wrap), and entryAddr+imageSize<=0x60160000."
+    },
+    {
+      "name": "BaoX4ProBootSiliconKernels.bao1xQuartz_runs_bootHdrGate_correct",
+      "category": "6_boot_sig_header_gate_kernel",
+      "tier": "Tier2_QuartzChipClosedRun_11548FF",
+      "line": 2358,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Lifts bootHdrGateKernelBytes end-to-end onto the 11,548-FF qBaochip1xSiliconWrap QuartzChipClosedRun with all 4 fail-closed invariants and M2 SRAM preservation."
+    },
+    {
+      "name": "BaoX4ProBootSiliconKernels.bao1xSilicon_runs_bootHdrGate_correct",
+      "category": "6_boot_sig_header_gate_kernel",
+      "tier": "Tier3_SiliconChipClosedRun_GateNetlist",
+      "line": 2407,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Lifts bootHdrGateKernelBytes onto the synthesized 11,548-FF gate-level netlist SiliconChipClosedRun."
+    },
+    {
+      "name": "BaoX4ProBootSiliconKernels.bao1xSilicon_runs_bootHdrGate_of_cert",
+      "category": "6_boot_sig_header_gate_kernel",
+      "tier": "Tier4_Baochip1xSiliconCorrectness",
+      "line": 2462,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Direct Baochip1xSiliconCorrectness certificate corollary for bootHdrGateKernelBytes including explicit rejection of 0x60060300 + 0xFFFFFC00 32-bit wraparound and acceptance of canonical 64 KiB boot1 image."
+    },
+    {
+      "name": "BaoX4ProBootSiliconKernels.bootHdrGateKernel_constant_time",
+      "category": "6_boot_sig_header_gate_kernel",
+      "tier": "Hardware_2Trace_ConstantTime_Hyperproperty",
+      "line": 5728,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "True 2-trace hardware constant-time hyperproperty directly on live 4,625-FF VexRiscvAxi4 RTL (VexCoreBusStep) proving identical cycle-by-cycle PC, microarchitectural control/cache/CSR state, IBus/ICache SRAM trace, zero DBus/DCache activity, and identical return cycle count t1 = t2 across all valid and tampered .boot_sig headers."
+    },
+    {
+      "name": "BaoX4ProBootSiliconKernels.bao1xVexCore_runs_wdtReload_correct",
+      "category": "7_cmsdk_wdt_reload_kernel",
+      "tier": "Tier1_VexCoreBusStep",
+      "line": 2527,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Proves 16-byte RV32IM (real mul) wdtReloadKernelBytes on VexCoreBusStep computes exact a0 = timeoutMs * 43750 with zero 32-bit unsigned overflow (a0.toNat = timeoutMs.toNat * 43750) for all 1 <= timeoutMs <= 98000."
+    },
+    {
+      "name": "BaoX4ProBootSiliconKernels.bao1xQuartz_runs_wdtReload_correct",
+      "category": "7_cmsdk_wdt_reload_kernel",
+      "tier": "Tier2_QuartzChipClosedRun_11548FF",
+      "line": 2564,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Lifts wdtReloadKernelBytes end-to-end onto the 11,548-FF qBaochip1xSiliconWrap QuartzChipClosedRun with zero-overflow guarantee and M2 SRAM preservation."
+    },
+    {
+      "name": "BaoX4ProBootSiliconKernels.bao1xSilicon_runs_wdtReload_correct",
+      "category": "7_cmsdk_wdt_reload_kernel",
+      "tier": "Tier3_SiliconChipClosedRun_GateNetlist",
+      "line": 2603,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Lifts wdtReloadKernelBytes onto the synthesized 11,548-FF gate-level netlist SiliconChipClosedRun."
+    },
+    {
+      "name": "BaoX4ProBootSiliconKernels.bao1xSilicon_runs_wdtReload_of_cert",
+      "category": "7_cmsdk_wdt_reload_kernel",
+      "tier": "Tier4_Baochip1xSiliconCorrectness",
+      "line": 2648,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Direct Baochip1xSiliconCorrectness certificate corollary for wdtReloadKernelBytes proving overflow-free tick calculation across [1, 98000] ms including 5000 ms -> 218,750,000 ticks and 90000 ms -> 3,937,500,000 ticks."
+    },
+    {
+      "name": "BaoX4ProBootSiliconKernels.bao1x_boot_ctEq4Words_live_witness",
+      "category": "8_live_hardware_nonvacuity_witnesses",
+      "tier": "Live_qVexRiscvCore_And_11548FF_Chip",
+      "line": 7113,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Kernel-checked live silicon execution witnesses for ctEq4WordsKernelBytes: 14-cycle BAO_BOOT1_ROOT_PUBKEY match -> 1 (kernel_rfl), 14-cycle 1-bit flipped mismatch -> 0, universal 14-cycle live execution across ALL 2^256 8-word inputs via 2-trace CT live transfer, plus live 11,548-FF qBaochip1xSiliconWrap whole-chip entry step under Bao1xCleanPins."
+    },
+    {
+      "name": "BaoX4ProBootSiliconKernels.bao1x_boot_hdrGate_and_wdt_live_witness",
+      "category": "8_live_hardware_nonvacuity_witnesses",
+      "tier": "Live_qVexRiscvCore_And_11548FF_Chip",
+      "line": 7144,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Kernel-checked live silicon execution witnesses for bootHdrGateKernelBytes and wdtReloadKernelBytes: 17-cycle valid .boot_sig header -> 1 (kernel_rfl), 17-cycle 0xFFFFFC00 wraparound rejection -> 0, universal 17-cycle live execution across ALL 2^96 headers via 2-trace CT live transfer, 9-cycle wdtReload(5000 ms) -> 218,750,000 ticks (real RV32IM mul), plus live 11,548-FF qBaochip1xSiliconWrap whole-chip entry steps for BOTH kernels."
+    },
+    {
+      "name": "BaoX4ProBootSiliconKernels.baoBootSiliconKernels_master_certificate",
+      "category": "9_master_m8_silicon_certificate",
+      "tier": "Master_Baochip1xSiliconCorrectness_Certificate",
+      "line": 7176,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Master M8 certificate uniting exact 11,548-FF no-padding silicon flop count, exact 100-byte / 25-instruction RV32IM secure-boot/crypto/WDT inventory, universal Baochip1xSiliconCorrectness execution of all 3 kernels with M2 SRAM non-interference, true 2-trace hardware constant-time hyperproperty on VexCoreBusStep, and all live multi-cycle (40 core cycles + 3 whole-chip 11,548-FF entry steps) non-vacuity witnesses."
+    }
+  ]
+}

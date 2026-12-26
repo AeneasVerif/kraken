@@ -1,0 +1,752 @@
+{
+  "project": "BaoInk-X4P & TTInk-X4P Rev K \u2014 Mechanical C-to-Lean Parity Audit",
+  "timestamp_utc": "2026-12-26T00:32:18Z",
+  "overall_status": "PASS",
+  "summary": {
+    "total": 33,
+    "passed": 33,
+    "drift_detected": 0,
+    "failed": 0,
+    "skipped_not_yet_present": 0
+  },
+  "baochip1x_all_present_bit_exact": true,
+  "checks": [
+    {
+      "id": "PAR-BIO-DMA-14W",
+      "category": "BIO Core 3 DMA IMEM",
+      "description": "BAO_BIO_CORE3_DMA_IMEM (14 words) bit-for-bit parity: bao_sd_spi_bio_dma.c == BaoX4ProFiveCoreAndPeriphsProof.lean",
+      "status": "PASS",
+      "details": {
+        "c_source": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/baochip1x/bao_sd_spi_bio_dma.c",
+        "lean_source": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/baochip1x/BaoX4ProFiveCoreAndPeriphsProof.lean",
+        "c_words": 14,
+        "lean_words": 14,
+        "words_hex": [
+          "0x00098513",
+          "0x00098593",
+          "0x00098613",
+          "0x00060E63",
+          "0x0005A683",
+          "0x00D52023",
+          "0x00458593",
+          "0x00450513",
+          "0xFFF60613",
+          "0xFE0616E3",
+          "0x00800713",
+          "0x00070E13",
+          "0x00050913",
+          "0xFCDFF06F"
+        ],
+        "mismatches": []
+      }
+    },
+    {
+      "id": "PAR-BIO-DMA-14W-CLOSURE",
+      "category": "BIO Core 3 DMA IMEM",
+      "description": "BAO_BIO_CORE3_DMA_IMEM (14 words) parity against BaoX4ProBioClosureProof.lean (baoBioCore3DmaWords)",
+      "status": "PASS",
+      "details": {
+        "lean_def": "baoBioCore3DmaWords",
+        "words": 14,
+        "mismatches": []
+      }
+    },
+    {
+      "id": "PAR-BIO-WIFI-46W",
+      "category": "BIO Core 0 ESP32-C5 SPI IMEM",
+      "description": "BAO_BIO_CORE0_SPI_IMEM (46 words) bit-for-bit parity: bao_frontlight_wifi_companion.c == BaoX4ProFiveCoreAndPeriphsProof.lean",
+      "status": "PASS",
+      "details": {
+        "c_source": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/baochip1x/bao_frontlight_wifi_companion.c",
+        "lean_source": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/baochip1x/BaoX4ProFiveCoreAndPeriphsProof.lean",
+        "c_words": 46,
+        "lean_words": 46,
+        "first4_hex": [
+          "0x0F000513",
+          "0x00050D13",
+          "0x0B000593",
+          "0x00058C13"
+        ],
+        "last4_hex": [
+          "0x00000A13",
+          "0x08000713",
+          "0x00070A93",
+          "0xF6DFF06F"
+        ],
+        "mismatches": []
+      }
+    },
+    {
+      "id": "PAR-BIO-BOTH-TOP-IMEM-11849FF",
+      "category": "BIO TopImemLoadLift (11,849-FF)",
+      "description": "Both BAO_BIO_CORE3_DMA_IMEM (14w) & BAO_BIO_CORE0_SPI_IMEM (46w) bit-for-bit parity against BaoX4ProBioTopImemLoadProof.lean",
+      "status": "PASS",
+      "details": {
+        "lean_source": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/baochip1x/BaoX4ProBioTopImemLoadProof.lean",
+        "dma_def": "baoBioCore3DmaWords",
+        "wifi_def": "baoBioCore0WifiSpiWords"
+      }
+    },
+    {
+      "id": "PAR-BIO-WIFI-46W-CLOSURE",
+      "category": "BIO Core 0 ESP32-C5 SPI IMEM",
+      "description": "BAO_BIO_CORE0_SPI_IMEM (46 words) parity against BaoX4ProBioWifiSpiProof.lean (baoBioCore0WifiSpiWords)",
+      "status": "PASS",
+      "details": {
+        "lean_source": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/baochip1x/BaoX4ProBioWifiSpiProof.lean",
+        "lean_def": "baoBioCore0WifiSpiWords",
+        "words": 46,
+        "mismatches": []
+      }
+    },
+    {
+      "id": "PAR-CW2017-FORMULA",
+      "category": "CW2017 Fuel Gauge",
+      "description": "CW2017 VCELL formula bit-exact across bao_i2c_sensors.h, x4pro_companion_fw.c, contract, and Lean proofs (16,384/16,384)",
+      "status": "PASS",
+      "details": {
+        "contract_formula": "(raw14 * 5 + 8) >> 4",
+        "bao_c": "((raw14 & 0x3FFF) * 5 + 8) >> 4",
+        "tt_c": "(raw14 * 5 + 8) >> 4",
+        "lean_drivers": "(raw.toNat * 5 + 8) / 16",
+        "lean_fivecore": "(raw.toNat * 5 + 8) / 16",
+        "exhaustive_16384_match": true
+      }
+    },
+    {
+      "id": "PAR-FL-GAMMA-101",
+      "category": "Frontlight Gamma LUT",
+      "description": "101-entry Frontlight gamma=1.6554 LUT bit-for-bit parity: C == Lean == round(65535*(p/100)^1.6554) + TTIHP27a 50% anchor",
+      "status": "PASS",
+      "details": {
+        "entries": 101,
+        "gamma_contract": 1.6554,
+        "tt_50pct_anchor": 20804,
+        "lut_50": 20804,
+        "mismatches": []
+      }
+    },
+    {
+      "id": "PAR-XTEINK-DETECT-9IDS",
+      "category": "EPD XteinkDetect",
+      "description": "All 9 XteinkDetect VER[2] batch IDs (2 UC8179 + 7 UC8279) match across bao_epd_driver.c, x4pro_companion_fw.c, and BaoX4ProDriversProof.lean",
+      "status": "PASS",
+      "details": {
+        "uc8179_c": [
+          "0x01",
+          "0x40"
+        ],
+        "uc8179_lean": [
+          "0x01",
+          "0x40"
+        ],
+        "uc8279_c": [
+          "0x02",
+          "0x03",
+          "0x41",
+          "0x42",
+          "0x67",
+          "0x68",
+          "0x69"
+        ],
+        "uc8279_tt_c": [
+          "0x02",
+          "0x03",
+          "0x41",
+          "0x42",
+          "0x67",
+          "0x68",
+          "0x69"
+        ],
+        "uc8279_lean": [
+          "0x02",
+          "0x03",
+          "0x41",
+          "0x42",
+          "0x67",
+          "0x68",
+          "0x69"
+        ]
+      }
+    },
+    {
+      "id": "PAR-IFRAM-BOUNDS",
+      "category": "IFRAM0/IFRAM1 Memory Map",
+      "description": "IFRAM0/IFRAM1 base, usable size & boot1 ceiling match across bao_x4p_regs.h, bao_x4p.ld, BaoX4ProDriversProof.lean, and BaoX4ProFiveCoreAndPeriphsProof.lean",
+      "status": "PASS",
+      "details": {
+        "ifram0_base": "0x50000000",
+        "ifram0_usable_size": "0x0001F000",
+        "ifram0_boot1_base": "0x5001F000",
+        "ifram1_base": "0x50020000",
+        "ifram1_size": "0x00020000",
+        "ld_match": true,
+        "lean_drivers_match": true,
+        "lean_fivecore_match": true
+      }
+    },
+    {
+      "id": "PAR-IFRAM-STATIC-13",
+      "category": "IFRAM0/IFRAM1 Static DMA Map",
+      "description": "All 13 BAO_DMA_* buffer base addresses match between bao_x4p_regs.h and BaoX4ProFiveCoreAndPeriphsProof.lean",
+      "status": "PASS",
+      "details": {
+        "count": 13,
+        "regions": [
+          {
+            "EPD_CMD": "0x50000000"
+          },
+          {
+            "EPD_TX0": "0x50001000"
+          },
+          {
+            "EPD_TX1": "0x50002000"
+          },
+          {
+            "I2C0_CMD": "0x50003000"
+          },
+          {
+            "I2C0_TX": "0x50003400"
+          },
+          {
+            "I2C0_RX": "0x50003800"
+          },
+          {
+            "SD_CMD": "0x50004000"
+          },
+          {
+            "SD_TX": "0x50004400"
+          },
+          {
+            "SD_RX": "0x50004800"
+          },
+          {
+            "UART0_TX": "0x50006000"
+          },
+          {
+            "UART0_RX": "0x50007000"
+          },
+          {
+            "UDC_BASE": "0x50020000"
+          },
+          {
+            "MSC_BOUNCE": "0x50025000"
+          }
+        ],
+        "mismatches": []
+      }
+    },
+    {
+      "id": "PAR-BDMA-FILTER-4WIN",
+      "category": "BDMA Hardware Whitelist",
+      "description": "All 4 BDMA hardware filter (base_page, page_count) windows match between bao_sd_spi_bio_dma.c and BaoX4ProFiveCoreAndPeriphsProof.lean",
+      "status": "PASS",
+      "details": {
+        "c_windows": [
+          [
+            "0x61000",
+            "0x00200"
+          ],
+          [
+            "0x50000",
+            "0x0001F"
+          ],
+          [
+            "0x50020",
+            "0x00020"
+          ],
+          [
+            "0x60060",
+            "0x0037A"
+          ]
+        ],
+        "lean_windows": [
+          [
+            "0x61000",
+            "0x00200"
+          ],
+          [
+            "0x50000",
+            "0x0001F"
+          ],
+          [
+            "0x50020",
+            "0x00020"
+          ],
+          [
+            "0x60060",
+            "0x0037A"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "PAR-REVC-PERIPH-CONSTS",
+      "category": "Rev C Peripheral & HV-LiPo Constants",
+      "description": "GT911, MY181FPCC pinout, BM8563, USB MSC CBW/CSW, ESP-Hosted & Rev C 4.35V HV-LiPo constants match C, contract, DRC & Lean",
+      "status": "PASS",
+      "details": {
+        "checked_constants": 11,
+        "gt911_pinout": [
+          "1:GND",
+          "2:RST",
+          "3:SCL",
+          "4:SDA",
+          "5:INT",
+          "6:VDD"
+        ],
+        "drc_checks": {
+          "TOUCH-01": "J_TOUCH=[('1', 'GND'), ('2', 'TOUCH_RST_N'), ('3', 'I2C0_SCL'), ('4', 'I2C0_SDA'), ('5', 'TOUCH_INT_N'), ('6', 'VDD_3V3_TOUCH')]",
+          "BAO-09": "3.00V->0.612V, 4.35V->0.888V (R=390k/100k)",
+          "PWR-04": "U_CHG=BQ25185DLHR, R_ILIM_VSET=33.0k (4.35V/1.1A), I_CHG=496.7mA"
+        },
+        "mismatches": {}
+      }
+    },
+    {
+      "id": "PAR-TT-QSPI-HOLD",
+      "category": "TTIHP27a MMIO Config Words",
+      "description": "QSPI_CACHE_CFG boot XIP (0x0801) and EPD RAW_SPI 24MHz HOLD (0x1A0D) match between C/ELF and Ttihp27aX4ProDriversProof.lean",
+      "status": "PASS",
+      "details": {
+        "c_QSPI_EPD_HOLD_CFG": "0x00001A0D",
+        "lean_qcfgEpdRawHold24M": "0x00001A0D",
+        "lean_qcfgEpdRawHold_12M": "0x00001A0F",
+        "elf_boot_qcfgQuadXip": "0x00000801",
+        "lean_qcfgQuadXip": "0x00000801"
+      }
+    },
+    {
+      "id": "PAR-TT-QSPI-IDLE-RELEASE",
+      "category": "TTIHP27a MMIO Config Words",
+      "description": "QSPI_CACHE_CFG EPD CS2# release word (24 MHz 0x0A01 & 12 MHz 0x0A03): C QSPI_EPD_IDLE_CFG == Ttihp27aX4ProFwClosure.lean (qcfgEpdRawRelease24M)",
+      "status": "PASS",
+      "details": {
+        "c_QSPI_EPD_IDLE_CFG": "0x00000A01",
+        "lean_qcfgEpdRawRelease24M_fwClosure": "0x00000A01",
+        "lean_qcfgEpdRawRelease_12M": "0x00000A03",
+        "xor_diff": "0x00000000"
+      }
+    },
+    {
+      "id": "PAR-TT-IO-CFG",
+      "category": "TTIHP27a MMIO Config Words",
+      "description": "IO_CFG runtime word (0x00E00161) bit-for-bit parity: x4pro_companion_fw.c == Ttihp27aX4ProDriversProof.lean (ioCfgRun)",
+      "status": "PASS",
+      "details": {
+        "c_io_cfg_make_p5d_args": [
+          1,
+          0,
+          0,
+          1,
+          1,
+          1,
+          0,
+          0,
+          0,
+          0
+        ],
+        "c_IO_CFG": "0x00E00161",
+        "lean_ioCfgRun": "0x00E00161"
+      }
+    },
+    {
+      "id": "PAR-TT-WFE-CFG",
+      "category": "TTIHP27a MMIO Config Words",
+      "description": "WFE_CFG clear-and-arm word (0x00000088, ui_in[3] TT_WAKE_INT_N + clearCause) bit-for-bit parity: C == Lean",
+      "status": "PASS",
+      "details": {
+        "c_WFE_CFG": "0x00000088",
+        "lean_wfeCfgClearArm": "0x00000088"
+      }
+    },
+    {
+      "id": "PAR-TT-DAC-PWM-CFG",
+      "category": "TTIHP27a MMIO Config Words",
+      "description": "DAC_PWM_CFG deep-sleep park (0x00001400) & 50% gamma (0x00001545, level=325) bit-for-bit parity: C == Lean",
+      "status": "PASS",
+      "details": {
+        "c_DAC_PWM_CFG_off": "0x00001400",
+        "lean_dacPwmCfgOff": "0x00001400",
+        "fl_duty_50pct": 325,
+        "c_DAC_PWM_CFG_50pct": "0x00001545",
+        "lean_dacPwmCfgPwm1_325": "0x00001545"
+      }
+    },
+    {
+      "id": "PAR-TT-ADC-CFG-RES",
+      "category": "TTIHP27a MMIO Config Words",
+      "description": "ADC_CFG_RES VBAT/NTC conversion word (cosim 0x0011 & prod 0x0017): C x4pro_companion_fw.c == Ttihp27aX4ProFwClosure.lean (adcCfgVbatNtcCosim)",
+      "status": "PASS",
+      "details": {
+        "c_ADC_CFG_MAKE_args": {
+          "go": 1,
+          "divSel": 0,
+          "winSel": 0,
+          "pinSel": 2
+        },
+        "c_ADC_CFG_RES": "0x00000011",
+        "lean_adcCfgVbatNtcCosim_fwClosure": "0x00000011",
+        "lean_adcCfgVbatNtcProd_fwClosure": "0x00000017",
+        "lean_adcCfgVbatNtc_driversProof": "0x00000017",
+        "xor_diff": "0x00000000"
+      }
+    },
+    {
+      "id": "PAR-REVF-TT-FW",
+      "category": "Rev K Round-8d Standalone TTIHP27a & Baochip NC SD_CD / Sleep PULL_SEL1=0x07 Pull-Down Firmware",
+      "description": "Rev K Round-8d ttink_x4p_reve_prod_fw.c & bao_sd_spi_bio_dma.c MMIO/PCAL6416A/RX8130CE/1.75MiB-PSRAM/NC SD_CD (!=0)/PULL_SEL1=0x07+PULL_EN1=0x0F+INT_MASK1(P1_3) parity vs Lean & C",
+      "status": "PASS",
+      "details": {
+        "cosim": {
+          "QSPI_EPD_HOLD_CFG": "0x00001A0D",
+          "QSPI_EPD_IDLE_CFG": "0x00000A01",
+          "UART_BAUD_1MBPS_DIV": 48,
+          "C5_BOOT_READY_BYTE": "0xAA",
+          "ADC_CFG_RES": "0x00000011",
+          "ok": true
+        },
+        "prod": {
+          "QSPI_EPD_HOLD_CFG": "0x00001A0D",
+          "QSPI_EPD_IDLE_CFG": "0x00000A01",
+          "UART_BAUD_1MBPS_DIV": 48,
+          "C5_BOOT_READY_BYTE": "0xAA",
+          "ADC_CFG_RES": "0x00000011",
+          "ok": true
+        }
+      }
+    },
+    {
+      "id": "PAR-REVF-C5-BOOT-M7",
+      "category": "Rev K Round-8d ESP32-C5 Boot-Mux, 1.75 MiB PSRAM Arena & CRC-16/X-25 (+ C-source 5s Idle Auto-Off)",
+      "description": "c5_tt_boot_mux.{h,c} clocks/S4-VULN-1/0x8408 CRC-16/PCAL6416A/RX8130CE/1.75MiB PSRAM/CTS# == BootAndBridgeProof.lean (M7); C-source C5_B2_IDLE_AUTO_OFF_MS=5000 & backoff=500ms",
+      "status": "PASS",
+      "details": {
+        "c5_xtal_hz": 48000000,
+        "c5_uart_baud": 1000000,
+        "s4_min_cyc": 4,
+        "s4_def_cyc": 8,
+        "boot_ready": "0xAA",
+        "pcal6416a_addr": "0x20",
+        "rx8130ce_addr": "0x32",
+        "psram_book_arena_size": "0x001C0000",
+        "c_source_b2_idle_auto_off_ms": 5000,
+        "c_source_boot_retry_backoff_ms": 500
+      }
+    },
+    {
+      "id": "PAR-REVF-BAO-BOOT-M7M8",
+      "category": "Rev J Baochip-1x Stage-A/B Cold-Boot & M8 Silicon Gate",
+      "description": "bao_boot_stage.h Stage-A (0x6006_0000) / Stage-B (0x6006_8300) .boot_sig/brownout/WDT constants == M7 & M8",
+      "status": "PASS",
+      "details": {
+        "magic": "0x42414F31",
+        "hdr_size": 768,
+        "entry": "0x60068300",
+        "brownout_mv": 3100,
+        "wdt_default_ms": 5000
+      }
+    },
+    {
+      "id": "PAR-REVF-BAO-SIGNED-BIN",
+      "category": "Rev J Two-Hop 768 B SignatureInFlash (Real Ed25519ph) on Stage-A & Stage-B",
+      "description": "Hop-1 Stage-A (Loader=4, developer::PUB) -> Hop-2 Stage-B (App=0x100000, Stage-A pubkeys[0] 'x4p1') cryptographically verified via libsodium Ed25519ph (Stage-B rejects developer::PUB)",
+      "status": "PASS",
+      "details": {
+        "stage_a_boot0": {
+          "bytes": 30800,
+          "jal": "0x3000006F",
+          "entry_jal": "0x1000006F",
+          "aad_len": 0,
+          "version": "0x100",
+          "magic": [
+            "0x79756D79",
+            "0x42616F33"
+          ],
+          "signed_len": 30668,
+          "function_code": "0x4",
+          "pk0_hex": "3d595cf7b8148d3ca3956a06fe79813c5cada681dcf9a3e0e7bfc44929ab4d8f",
+          "pk0_tag": "x4p1",
+          "slots_1_to_3_zeroed": true,
+          "ok": true
+        },
+        "stage_b_app": {
+          "bytes": 68572,
+          "jal": "0x3000006F",
+          "entry_jal": "0x1000006F",
+          "aad_len": 0,
+          "version": "0x100",
+          "magic": [
+            "0x79756D79",
+            "0x42616F33"
+          ],
+          "signed_len": 68440,
+          "function_code": "0x100000",
+          "pk0_hex": "3d595cf7b8148d3ca3956a06fe79813c5cada681dcf9a3e0e7bfc44929ab4d8f",
+          "pk0_tag": "x4p1",
+          "slots_1_to_3_zeroed": true,
+          "ok": true
+        },
+        "hop1_ed25519ph_boot1_dev_slot3_ok": true,
+        "hop2_ed25519ph_stage_a_x4p1_ok": true,
+        "hop2_rejects_dev_slot3": true,
+        "hop2_rejects_rfc8032_test1": true,
+        "shared_x4p1_root_pubkey_match": true,
+        "fw_verification_status": "PASS"
+      }
+    },
+    {
+      "id": "PAR-REVF-BOARD-NETLIST-SHA",
+      "category": "Rev K Frozen PCB Netlist Provenance",
+      "description": "All 3 frozen netlist.json files (Rev C + BaoInk-X4P Rev K + TTInk-X4P Rev K) match BoardNetlistData.lean SHA-256 bit-for-bit",
+      "status": "PASS",
+      "details": {
+        "boardRevCDualSha256": {
+          "disk_sha256": "c8dacbb1bbb5a49003af1838d19a9a74a9340e4f267fe6439d0e9601a4a28b00",
+          "lean_sha256": "c8dacbb1bbb5a49003af1838d19a9a74a9340e4f267fe6439d0e9601a4a28b00",
+          "match": true
+        },
+        "boardBao1xC5Sha256": {
+          "disk_sha256": "6ea0170a4056283d3661874cf94850420b3cdec98d6d17cb722642dbb836f36c",
+          "lean_sha256": "6ea0170a4056283d3661874cf94850420b3cdec98d6d17cb722642dbb836f36c",
+          "match": true
+        },
+        "boardTt27aC5Sha256": {
+          "disk_sha256": "e7d0861a232e95cfb8ba40142670ec88193e0b1d802acc439b07ad7c29877b17",
+          "lean_sha256": "e7d0861a232e95cfb8ba40142670ec88193e0b1d802acc439b07ad7c29877b17",
+          "match": true
+        }
+      }
+    },
+    {
+      "id": "PAR-REVF-TT-COSIM-PROD",
+      "category": "Rev K Standalone TTInk-X4P Co-Sim & Prod ELF",
+      "description": "Rev K ttink_x4p_reve_fw.elf & ttink_x4p_reve_prod_fw.elf present + 4/4 Dec-24 4x2 RTL/GLS/stress/prod co-sim PASS @ 1.0 Mbps",
+      "status": "PASS",
+      "details": {
+        "elf_cosim_exists": true,
+        "elf_prod_exists": true,
+        "overall_pass": true,
+        "rtl_gls_cycle_exact_match": true,
+        "uart_baud_mbps": 1.0
+      }
+    },
+    {
+      "id": "PAR-M9-EREADER-SPECS",
+      "category": "M9 E-Reader Driver Specs C-to-Lean Integer Parity",
+      "description": "Exact parsed integer parity between bao_epd_driver.h/bao_fat32.h/bao_ereader_policy.h and EReaderDriverSpecsProof.lean",
+      "status": "PASS",
+      "details": {
+        "checked_count": 13,
+        "mismatches": []
+      }
+    },
+    {
+      "id": "PAR-M7-REVI-BOOT0",
+      "category": "M7 Rev K Round-8b Hardware, Rev K GPIOs, 16k TPS22919 PD, Y_TT Wake-Latch, Default-ON WIFI_SW_ON & Boot0 Parity",
+      "description": "BootAndBridgeProof.lean Rev K Round-8b SN74LVC74 + 4x TPS22919 (16k R_PU -> 198 mV < 350 mV) + Rev K GPIOs + default-ON WIFI_SW_ON + Y_TT wake-latch + Boot0 parity vs netlist",
+      "status": "PASS",
+      "details": {
+        "b1_u_wifi_sw_mpn": "TPS22919DCKR",
+        "b1_r_wifi_en_pd": "1.0k",
+        "b1_wifi_lvl1": "SN74AXC4T774RSVR",
+        "b1_wifi_lvl2": "SN74AXC4T774RSVR"
+      }
+    },
+    {
+      "id": "PAR-M1M8-SHIPPED-KERNELS",
+      "category": "All 7/7 M1/M8 Silicon-Verified Kernels Linked Verbatim (R1-H11)",
+      "description": "Byte-for-byte presence of all 7 Lean-verified RV32IM machine-code kernels (216 B) inside BOTH bao_boot0_rom.bin and bao_x4p_firmware.bin",
+      "status": "PASS",
+      "details": {
+        "cw2017MvKernelBytes": {
+          "suite": "M1",
+          "bytes": 20,
+          "boot0_offset": "0x4d4",
+          "app_offset": "0x4d4",
+          "ok": true
+        },
+        "flWarmCoolSplitKernelBytes": {
+          "suite": "M1",
+          "bytes": 44,
+          "boot0_offset": "0x4e8",
+          "app_offset": "0x4e8",
+          "ok": true
+        },
+        "mscLbaBoundsKernelBytes": {
+          "suite": "M1",
+          "bytes": 32,
+          "boot0_offset": "0x514",
+          "app_offset": "0x514",
+          "ok": true
+        },
+        "gt911TransformKernelBytes": {
+          "suite": "M1",
+          "bytes": 20,
+          "boot0_offset": "0x534",
+          "app_offset": "0x534",
+          "ok": true
+        },
+        "ctEq4WordsKernelBytes": {
+          "suite": "M8",
+          "bytes": 36,
+          "boot0_offset": "0x548",
+          "app_offset": "0x548",
+          "ok": true
+        },
+        "bootHdrGateKernelBytes": {
+          "suite": "M8",
+          "bytes": 48,
+          "boot0_offset": "0x56c",
+          "app_offset": "0x56c",
+          "ok": true
+        },
+        "wdtReloadKernelBytes": {
+          "suite": "M8",
+          "bytes": 16,
+          "boot0_offset": "0x59c",
+          "app_offset": "0x59c",
+          "ok": true
+        }
+      }
+    },
+    {
+      "id": "PAR-REVI-BOOT0-EXTERNAL-KEY",
+      "category": "Rev J VexRiscv 37-CSR Whitelist (0 PMP), 0 Stage-B RRAM Writers, A/B ARB & HSM Root Key",
+      "description": "Both ELFs access strictly {0x300,0x305,0x341,0x342,0x343} (0 PMP CSRs, matching Lean CsrTrap.CsrId.all), 0 RRAM writers in Stage-B, dual-slot A/B 0x6016_0000/0x6016_0020, external HSM key",
+      "status": "PASS",
+      "details": {
+        "boot0_bytes": 30800,
+        "boot0_sha256": "795a9ffef91bbcdbcfba8eaa2a5cdf39da9ff6ccb0393ae628ad312016d28b26",
+        "app_signer_pubkey": "3d595cf7b8148d3ca3956a06fe79813c5cada681dcf9a3e0e7bfc44929ab4d8f",
+        "pubkey_pinned_in_boot0_slot0": true,
+        "rfc8032_dev_key_rejected": true,
+        "xous_dev_slot3_rejected_on_stage_b": true,
+        "rfc8032_dev_seed_absent": true,
+        "stage_a_zicsr_count": 9,
+        "stage_a_csrs": [
+          "0x300",
+          "0x305",
+          "0x341",
+          "0x342",
+          "0x343"
+        ],
+        "stage_b_zicsr_count": 7,
+        "stage_b_csrs": [
+          "0x300",
+          "0x305",
+          "0x341",
+          "0x342",
+          "0x343"
+        ],
+        "pmp_csr_violations": 0,
+        "stage_a_has_rram_writer": true,
+        "stage_b_rram_writer_leaks": [],
+        "nv_arb_slot_a": "0x60160000",
+        "nv_arb_slot_b": "0x60160020"
+      }
+    },
+    {
+      "id": "PAR-REVI-CW2017-AND-PROD-COSIM",
+      "category": "Rev K Round-8d Unified CW2017 Header & 4/4 Shipped Prod FW Co-Sim (Silent-C5 Sleep & P1_3 Pull-Down Zero-Float)",
+      "description": "common_cw2017_regs.h authentic reg map + 4/4 Dec-24 4x2 co-sim PASS including Run D 18.6M-cycle unmodified ttink_x4p_reve_prod_fw.hex + silent-C5 sleep / PULL_SEL1=0x07 / p13_float_errors=0",
+      "status": "PASS",
+      "details": {
+        "cw2017_header_exists": true,
+        "runs_passed": 4,
+        "runs_total": 4,
+        "run_d_pass": true,
+        "run_d_cycles": 18595155,
+        "run_d_sd1_contention_errors": 0,
+        "run_d_sw_rst_pinhole_recovery_ok": true,
+        "run_d_ytt_glitch_pulses_rejected": 1,
+        "run_d_silent_c5_sleep_ok": true,
+        "run_d_sleep_pull_sel1_0x07_pd_p13_ok": true,
+        "run_d_wake_pull_sel1_0x0f_pu_p13_ok": true,
+        "run_d_p13_float_errors": 0
+      }
+    },
+    {
+      "id": "PAR-REVI-GERBER-POLYGON-IPC356",
+      "category": "Rev K 6-Layer Physical Gerber Polygon Netlist & Strict 74-Col IPC-D-356A (R1-C01/R2K-L3)",
+      "description": "Both Rev K PCBs pass 6-layer RS-274X Gerber polygon netlist (0 shorts, 0 opens, 0 paste-over-via) + independently audited strict 74-col data records (<=80-col file) IPC-D-356A",
+      "status": "PASS",
+      "details": {
+        "bao1x_c5": {
+          "overall_pass": true,
+          "gerber_netlist_pass": true,
+          "shorted_nets": 0,
+          "open_nets": 0,
+          "paste_over_via_mm2": 0.0,
+          "min_diff_net_clearance_mm": 0.0956,
+          "ipc356_records_317": 646,
+          "ipc356_records_327": 778,
+          "ipc356_data_record_max_cols": 74,
+          "ipc356_max_cols": 78,
+          "ipc356_sha256": "c6ba784be0b09a1d",
+          "ok": true
+        },
+        "tt27a_c5": {
+          "overall_pass": true,
+          "gerber_netlist_pass": true,
+          "shorted_nets": 0,
+          "open_nets": 0,
+          "paste_over_via_mm2": 0.0,
+          "min_diff_net_clearance_mm": 0.0981,
+          "ipc356_records_317": 644,
+          "ipc356_records_327": 950,
+          "ipc356_data_record_max_cols": 74,
+          "ipc356_max_cols": 78,
+          "ipc356_sha256": "bac6424fa49ff569",
+          "ok": true
+        }
+      }
+    },
+    {
+      "id": "PAR-M3B-TT-SHIPPED-PROD-ELF-SHA",
+      "category": "M3b Shipped TTIHP27a Production ELF SHA-256 Parity (R1-H11)",
+      "description": "Ttihp27aProdElfHotData.lean pins the exact SHA-256 of the shipped fw/ttihp27a/build_reve_prod/ttink_x4p_reve_prod_fw.elf",
+      "status": "PASS",
+      "details": {
+        "elf_path": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/ttihp27a/build_reve_prod/ttink_x4p_reve_prod_fw.elf",
+        "disk_elf_sha256": "691455004616ff5c9bb218e72ccf68a289a18adc5ab1d876e79c2c4294177003",
+        "lean_elf_sha256": "691455004616ff5c9bb218e72ccf68a289a18adc5ab1d876e79c2c4294177003",
+        "match": true
+      }
+    },
+    {
+      "id": "PAR-REVJ-C5-FLASH-BUNDLE-AND-NO-RADIO",
+      "category": "Rev K Round-8b Official ESP32-C5 MMIO, Per-Board 0xE9/0x0017 Flash Bundles & Fail-Closed NO_RADIO",
+      "description": "Official ESP32-C5 MMIO/SYSTIMER/UART_REG_UPDATE/PCR_32K_SEL=2/slow_clk_sel=3, bootable 0xE9 (chip_id=0x0017) B1 & B2 bundles, & fail-closed C5_ERR_NO_RADIO (-19)",
+      "status": "PASS",
+      "details": {
+        "bootloader_bytes": 1136,
+        "partition_table_bytes": 3072,
+        "companion_b2_bytes": 11792,
+        "companion_b1_bytes": 5024,
+        "companion_b2_sha256": "e4b0eb7d5fcc4642",
+        "companion_b1_sha256": "73fc8dd43dc169d7",
+        "c5_err_no_radio": "-19",
+        "hosted_status_no_radio": "0x13u"
+      }
+    },
+    {
+      "id": "PAR-REVK-DESIGN-A-AND-QFN64-CLOSURES",
+      "category": "Rev K Round-8b QFN-64, Design A, Default-ON WIFI_SW_ON, R_LVL_TX/URX_SER, R_YTT_BYP & 4x TPS22919",
+      "description": "Board 1/2 Round-8b QFN_TT_IHP_REV25A, PCAL6416AHF, RX8130CE, 1G17/1G74 (DNP R_YTT_BYP Y_TT_CLR_N<->GND), default-ON Q_PROG_WEN/R_WIFI_DEF_PU, R_LVL_TX/URX_SER, 10pF 32k caps & M4 parity",
+      "status": "PASS",
+      "details": {
+        "b2_u_tt_mpn": "TTIHP27A-QFN64-TV0BIO",
+        "b2_u_ioexp_mpn": "PCAL6416AHF,128",
+        "b2_u_rtc_mpn": "RX8130CE B6",
+        "b2_u_ytt_ff_mpn": "SN74LVC1G74DCUR",
+        "b2_r_ytt_byp_dnp": true,
+        "b2_q_prog_wen_mpn": "SI2301CDS-T1-GE3",
+        "b2_r_lvl_urx_ser": "470R 1%",
+        "b1_r_lvl_tx_ser": "470R",
+        "b2_q_i2c_c5_absent": true,
+        "b2_u_ioexp_in_absent": true
+      }
+    }
+  ]
+}

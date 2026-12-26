@@ -1,0 +1,801 @@
+{
+  "project": "BaoInk-X4P & TTInk-X4P Rev K \u2014 Unified Machine-Checked Formal Verification Manifest (M6)",
+  "timestamp_utc": "2026-12-26T00:32:20Z",
+  "trusted_base": {
+    "unified_lean_toolchain": "leanprover/lean4:nightly-2026-12-07",
+    "baochip1x_m1_m8_fivecore_m3_m3b_m4_m6_m7_m9": {
+      "worktree": "/usr/local/google/home/andreser/kraken/leanqbe/wt/audit-fix-branch",
+      "lean_toolchain": "leanprover/lean4:nightly-2026-12-07",
+      "git_commit": "8f48c6e1f0a488a8d9122f1e1cf2ee7732e5fd39",
+      "git_tracked_dirty_files": 0,
+      "std3_guard_olean_sha256": "539bd3bba31afe2be293fc683ce91ef1e6be2c588fc1353d7f1990a150ccce70"
+    },
+    "ttihp27a_w2_w3_m2_socharvard": {
+      "worktree": "/usr/local/google/home/andreser/kraken/leanqbe/wt/feat-tv0bio-harvard-pass5d-l438",
+      "lean_toolchain": "leanprover/lean4:nightly-2026-12-07",
+      "git_commit": "e78a987bbff9c92a74941f54f0d3e0d356c6d364",
+      "git_tracked_dirty_files": 0,
+      "std3_guard_olean_sha256": "539bd3bba31afe2be293fc683ce91ef1e6be2c588fc1353d7f1990a150ccce70"
+    }
+  },
+  "axiom_ceiling": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "all_suites_std3_clean": true,
+  "suite_count": 16,
+  "total_suite_theorems": 255,
+  "theorems_by_platform": {
+    "baochip1x": 112,
+    "ttihp27a": 71,
+    "board": 24,
+    "boot_bridge": 20,
+    "ereader": 28
+  },
+  "c_to_lean_parity": {
+    "total": 33,
+    "passed": 33,
+    "drift_detected": 0,
+    "failed": 0,
+    "skipped_not_yet_present": 0
+  },
+  "c_to_lean_parity_status": "PASS",
+  "suites": [
+    {
+      "id": "BAO-W2-DRIVERS",
+      "platform": "baochip1x",
+      "milestone": "Wave-2",
+      "lean_file": "proofs/baochip1x/BaoX4ProDriversProof.lean",
+      "lean_sha256": "6135e530b85fc28f5c45ff0d2b7aff9772ceac4b669f96957b587551959ce1b0",
+      "log_file": "proofs/baochip1x/bao_proof_check.log",
+      "log_sha256": "ca254793be1de54f8cd329fe01d1b831309cc2e5cf857337e0f1191507c288a3",
+      "runner": "proofs/baochip1x/check_bao_proofs.sh",
+      "toolchain": "Lean 4.38.0-nightly-2026-12-07 (audit-fix-branch)",
+      "theorem_count": 23,
+      "warnings": 0,
+      "errors": 0,
+      "hygiene_violations": [],
+      "tcb_firewall_required": false,
+      "tcb_firewall_ok": true,
+      "std3_clean": true,
+      "theorems": [
+        "BaoX4ProDrivers.x4ProBioSpiImemLoaded_loadWords",
+        "BaoX4ProDrivers.x4ProBioSpi_wellFormed",
+        "BaoX4ProDrivers.x4ProBioSpi_blocks_empty_fifo0",
+        "BaoX4ProDrivers.x4ProBioSpi_blocks_without_quantum",
+        "BaoX4ProDrivers.x4ProBioSpi_transaction_spec",
+        "BaoX4ProDrivers.x4ProBioSpi_epd_and_wifi_pin_disjoint",
+        "BaoX4ProDrivers.x4ProBioSpi_qPicoRv32_rtl_transaction_refines",
+        "BaoX4ProDrivers.x4ProBioSpi_qPicoRv32_rtl_stream_safety",
+        "BaoX4ProDrivers.legalIfram_in_axiM0_and_tamper_disjoint",
+        "BaoX4ProDrivers.corigineTrbRing_advance_preserves_wf_and_wrap",
+        "BaoX4ProDrivers.corigineTrbRing_iter_advance_dma_and_tamper_safe",
+        "BaoX4ProDrivers.corigineTrbRing_full_cycle_toggles_pcs",
+        "BaoX4ProDrivers.coriginePei_epcx_and_20k_ifram_layout_safe",
+        "BaoX4ProDrivers.usb_disconnect_forces_pc13_se0",
+        "BaoX4ProDrivers.xteinkDetect_exhaustive_disjoint_and_lut_ver",
+        "BaoX4ProDrivers.epdBusyPolarity_mapping_exact",
+        "BaoX4ProDrivers.ts3a5018_dual_cpu_epd_bus_mutex",
+        "BaoX4ProDrivers.microsd_spim1_errata_and_anti_backfeed",
+        "BaoX4ProDrivers.cw2017Mv_monotonic_bounded_nearest",
+        "BaoX4ProDrivers.frontlight_gamma_mono_bound_conservation",
+        "BaoX4ProDrivers.frontlight_deep_sleep_park_safety",
+        "BaoX4ProDrivers.ttSupervisor_s4_vuln1_trace_safe",
+        "BaoX4ProDrivers.ttSupervisor_s4_vuln1_liveness_witness"
+      ]
+    },
+    {
+      "id": "BAO-W3-FIVECORE",
+      "platform": "baochip1x",
+      "milestone": "Wave-3",
+      "lean_file": "proofs/baochip1x/BaoX4ProFiveCoreAndPeriphsProof.lean",
+      "lean_sha256": "4003ae268f9bddc73c7b820c0fe2c327b395be572a2533933650149bbc0e05bb",
+      "log_file": "proofs/baochip1x/bao_fivecore_periphs.log",
+      "log_sha256": "5008a5308c98fbb19fdd21358897fdf29be6b3b808218367441d7d6df7e1e40a",
+      "runner": "proofs/baochip1x/check_bao_fivecore_periphs.sh",
+      "toolchain": "Lean 4.38.0-nightly-2026-12-07 (audit-fix-branch)",
+      "theorem_count": 21,
+      "warnings": 0,
+      "errors": 0,
+      "hygiene_violations": [],
+      "tcb_firewall_required": false,
+      "tcb_firewall_ok": true,
+      "std3_clean": true,
+      "theorems": [
+        "BaoX4ProFiveCoreAndPeriphs.x4pro_bio_14w_dma_and_46w_wifi_errata_free",
+        "BaoX4ProFiveCoreAndPeriphs.x4pro_fivecore_dual_silicon_and_amba_composition",
+        "BaoX4ProFiveCoreAndPeriphs.x4pro_ifram_static_layout_disjoint_and_tamper_safe",
+        "BaoX4ProFiveCoreAndPeriphs.x4pro_qBioBdma_bdma_filter_tamper_exclusion",
+        "BaoX4ProFiveCoreAndPeriphs.x4pro_qBioBdma_host_imem_exclusion_and_load",
+        "BaoX4ProFiveCoreAndPeriphs.gt911_strap_addr_bijection_and_probe_complete",
+        "BaoX4ProFiveCoreAndPeriphs.gt911_power_sequencing_pa2_pb0_mandatory",
+        "BaoX4ProFiveCoreAndPeriphs.gt911_revc_my181fpcc_pinout_bijection_no_short",
+        "BaoX4ProFiveCoreAndPeriphs.gt911_poll_0x814E_status_clear_liveness_and_cksum",
+        "BaoX4ProFiveCoreAndPeriphs.bm8563_bcd_dec_roundtrip_bijection",
+        "BaoX4ProFiveCoreAndPeriphs.bm8563_datetime_masking_vl_and_clkout",
+        "BaoX4ProFiveCoreAndPeriphs.usb_msc_cbw_csw_header_and_tag_invariant",
+        "BaoX4ProFiveCoreAndPeriphs.usb_msc_read10_write10_bounds_no_wrap_zero_io",
+        "BaoX4ProFiveCoreAndPeriphs.usb_msc_eject_unconditionally_forces_pc13_se0",
+        "BaoX4ProFiveCoreAndPeriphs.esp_hosted_checksum_exact_and_single_byte_detect",
+        "BaoX4ProFiveCoreAndPeriphs.esp_hosted_payload_cap_ifram0_and_handshake_seq",
+        "BaoX4ProFiveCoreAndPeriphs.esp32c5_pb15_zero_ua_offline_power_gate_trace",
+        "BaoX4ProFiveCoreAndPeriphs.revc_pa7_adc3_divider_390k_100k_window_safe",
+        "BaoX4ProFiveCoreAndPeriphs.revc_cw2017_hvlipo_exact_non_overflowing",
+        "BaoX4ProFiveCoreAndPeriphs.revc_bq25185dlhr_tw236257_voltage_and_charge_rate_safe",
+        "BaoX4ProFiveCoreAndPeriphs.baoX4Pro_fiveCore_and_periphs_master_certificate"
+      ]
+    },
+    {
+      "id": "BAO-W3-DMA-RTL",
+      "platform": "baochip1x",
+      "milestone": "Wave-3",
+      "lean_file": "proofs/baochip1x/BaoX4ProBioClosureProof.lean",
+      "lean_sha256": "29aa155c69bc47577c3fdfdfec1b773b8e0219ac077558d4baa77d44d0ea7e58",
+      "log_file": "proofs/baochip1x/bao_bio_closure.log",
+      "log_sha256": "378a7a88c624e27f3ca6f540f5dc50caf7a65312f7b2f63ae4a208fc4e662654",
+      "runner": "proofs/baochip1x/check_bao_bio_closure.sh",
+      "toolchain": "Lean 4.38.0-nightly-2026-12-07 (audit-fix-branch)",
+      "theorem_count": 8,
+      "warnings": 0,
+      "errors": 0,
+      "hygiene_violations": [],
+      "tcb_firewall_required": false,
+      "tcb_firewall_ok": true,
+      "std3_clean": true,
+      "theorems": [
+        "BaoX4ProBioClosure.baoBioCore3Dma_exact_asm_and_errata_free",
+        "BaoX4ProBioClosure.baoBioCore3Dma_imem_loadWords",
+        "BaoX4ProBioClosure.baoBioCore3Dma_blocks_empty_fifo3",
+        "BaoX4ProBioClosure.baoBioCore3Dma_zero_length_spec",
+        "BaoX4ProBioClosure.baoBioCore3Dma_kword_copy_spec",
+        "BaoX4ProBioClosure.baoBioCore3Dma_bdma_filter_anti_tamper",
+        "BaoX4ProBioClosure.baoBioCore3Dma_qPicoRv32_rtl_kword_refines",
+        "BaoX4ProBioClosure.baoBioCore3Dma_qPicoRv32_rtl_stream_safety"
+      ]
+    },
+    {
+      "id": "BAO-W3-TOP-IMEM",
+      "platform": "baochip1x",
+      "milestone": "Wave-3",
+      "lean_file": "proofs/baochip1x/BaoX4ProBioTopImemLoadProof.lean",
+      "lean_sha256": "b9eee45b7919aad0bb1776d0e513b1dcd13f5a4b9d5d2717cea932f7fd149fa9",
+      "log_file": "proofs/baochip1x/bao_bio_top_imem_load.log",
+      "log_sha256": "033b928bad74f1be460c59b3ad80cb53a3fb7b33687bc798c3bfcb239f821e89",
+      "runner": "proofs/baochip1x/check_bao_bio_closure.sh",
+      "toolchain": "Lean 4.38.0-nightly-2026-12-07 (audit-fix-branch)",
+      "theorem_count": 3,
+      "warnings": 0,
+      "errors": 0,
+      "hygiene_violations": [],
+      "tcb_firewall_required": false,
+      "tcb_firewall_ok": true,
+      "std3_clean": true,
+      "theorems": [
+        "BaoX4ProBioTopImemLoad.baoBioCore3Dma_11849ff_closedLoop_imem_load",
+        "BaoX4ProBioTopImemLoad.baoBioCore0WifiSpi_11849ff_closedLoop_imem_load",
+        "BaoX4ProBioTopImemLoad.baoBioBothRealKernels_errata_free"
+      ]
+    },
+    {
+      "id": "BAO-W3-WIFI-RTL",
+      "platform": "baochip1x",
+      "milestone": "Wave-3",
+      "lean_file": "proofs/baochip1x/BaoX4ProBioWifiSpiProof.lean",
+      "lean_sha256": "8d736524132f46f69c04f42dbe632d2cb3308b343de7f1912f2db3e743e02503",
+      "log_file": "proofs/baochip1x/bao_bio_wifi_spi.log",
+      "log_sha256": "1428661e7c943f262659c9e292639f2cd4bb909ec349849613363f725fe16ed3",
+      "runner": "proofs/baochip1x/check_bao_bio_wifi_spi.sh",
+      "toolchain": "Lean 4.38.0-nightly-2026-12-07 (audit-fix-branch)",
+      "theorem_count": 8,
+      "warnings": 0,
+      "errors": 0,
+      "hygiene_violations": [],
+      "tcb_firewall_required": false,
+      "tcb_firewall_ok": true,
+      "std3_clean": true,
+      "theorems": [
+        "BaoX4ProBioWifiSpi.baoBioCore0WifiSpi_exact_words_and_errata_free",
+        "BaoX4ProBioWifiSpi.baoBioCore0WifiSpi_imem_loadWords",
+        "BaoX4ProBioWifiSpi.baoBioCore0WifiSpi_init_pins_and_isolation",
+        "BaoX4ProBioWifiSpi.baoBioCore0WifiSpi_blocks_empty_fifo0",
+        "BaoX4ProBioWifiSpi.baoBioCore0WifiSpi_zero_byte_cs_strobe_spec",
+        "BaoX4ProBioWifiSpi.baoBioCore0WifiSpi_single_byte_mode0_bitloop_spec",
+        "BaoX4ProBioWifiSpi.baoBioCore0WifiSpi_qPicoRv32_rtl_init_refines",
+        "BaoX4ProBioWifiSpi.baoBioCore0WifiSpi_qPicoRv32_rtl_stream_safety"
+      ]
+    },
+    {
+      "id": "BAO-M1-SILICON-KERNELS",
+      "platform": "baochip1x",
+      "milestone": "M1",
+      "lean_file": "proofs/baochip1x/BaoX4ProSiliconKernelsProof.lean",
+      "lean_sha256": "0684a81a0a46896de3826dc0d8874f4ca217f6fbbeaf47f562a4bfa9e292835c",
+      "log_file": "proofs/baochip1x/bao_silicon_kernels.log",
+      "log_sha256": "1f110e7f39d17e98fe9a3d542c986b31714573efe34bd626ae6a6b9ceee348a0",
+      "runner": "proofs/baochip1x/check_bao_silicon_kernels.sh",
+      "toolchain": "Lean 4.38.0-nightly-2026-12-07 (audit-fix-branch)",
+      "theorem_count": 20,
+      "warnings": 0,
+      "errors": 0,
+      "hygiene_violations": [],
+      "tcb_firewall_required": true,
+      "tcb_firewall_ok": true,
+      "std3_clean": true,
+      "theorems": [
+        "BaoX4ProSiliconKernels.bao1xVexCore_runs_cw2017Mv_correct",
+        "BaoX4ProSiliconKernels.bao1xQuartz_runs_cw2017Mv_correct",
+        "BaoX4ProSiliconKernels.bao1xSilicon_runs_cw2017Mv_correct",
+        "BaoX4ProSiliconKernels.bao1xSilicon_runs_cw2017Mv_of_cert",
+        "BaoX4ProSiliconKernels.bao1xVexCore_runs_flWarmCoolSplit_correct",
+        "BaoX4ProSiliconKernels.bao1xQuartz_runs_flWarmCoolSplit_correct",
+        "BaoX4ProSiliconKernels.bao1xSilicon_runs_flWarmCoolSplit_correct",
+        "BaoX4ProSiliconKernels.bao1xSilicon_runs_flWarmCoolSplit_of_cert",
+        "BaoX4ProSiliconKernels.bao1xVexCore_runs_mscLbaBounds_correct",
+        "BaoX4ProSiliconKernels.bao1xQuartz_runs_mscLbaBounds_correct",
+        "BaoX4ProSiliconKernels.bao1xSilicon_runs_mscLbaBounds_correct",
+        "BaoX4ProSiliconKernels.bao1xSilicon_runs_mscLbaBounds_of_cert",
+        "BaoX4ProSiliconKernels.bao1xVexCore_runs_gt911Transform_correct",
+        "BaoX4ProSiliconKernels.bao1xQuartz_runs_gt911Transform_correct",
+        "BaoX4ProSiliconKernels.bao1xSilicon_runs_gt911Transform_correct",
+        "BaoX4ProSiliconKernels.bao1xSilicon_runs_gt911Transform_of_cert",
+        "BaoX4ProSiliconKernels.gt911Transform_bijection_and_bounds",
+        "BaoX4ProSiliconKernels.bao1x_x4pro_cw2017_live_nonvacuity_witness",
+        "BaoX4ProSiliconKernels.bao1x_x4pro_msc_gt911_fl_live_nonvacuity_witness",
+        "BaoX4ProSiliconKernels.bao1x_x4pro_silicon_kernels_master_certificate"
+      ]
+    },
+    {
+      "id": "BAO-M5-NONINTERFERENCE",
+      "platform": "baochip1x",
+      "milestone": "M5",
+      "lean_file": "proofs/baochip1x/BaoX4ProNoninterferenceProof.lean",
+      "lean_sha256": "b04d8158f16198e9a51b630df48cbb4b3de6d3ea870f5d42ebfcadf628ca86ed",
+      "log_file": "proofs/baochip1x/bao_noninterference.log",
+      "log_sha256": "7d41791d9e426b28c0d92fc711af3ffcc0bf67a75d59ba24e8363fa709650753",
+      "runner": "proofs/baochip1x/check_bao_noninterference.sh",
+      "toolchain": "Lean 4.38.0-nightly-2026-12-07 (audit-fix-branch)",
+      "theorem_count": 12,
+      "warnings": 0,
+      "errors": 0,
+      "hygiene_violations": [],
+      "tcb_firewall_required": false,
+      "tcb_firewall_ok": true,
+      "std3_clean": true,
+      "theorems": [
+        "BaoX4ProNoninterference.x4pro_silicon_coreuser_vault_vs_untrusted_isolation",
+        "BaoX4ProNoninterference.x4pro_silicon_atpg_and_jtag_debug_noninterference",
+        "BaoX4ProNoninterference.x4pro_silicon_irq1_usb_irq12_i2c0_w1c_and_irq_spec",
+        "BaoX4ProNoninterference.x4pro_silicon_mailbox_zero_rdw_and_fifo_abort_inv",
+        "BaoX4ProNoninterference.x4pro_qBioBdma_vault_filter_secret_exclusion",
+        "BaoX4ProNoninterference.x4pro_qBioBdma_two_trace_wifi_spi_secret_noninterference",
+        "BaoX4ProNoninterference.x4pro_qBioBdma_two_trace_core3_dma_and_core0_wifi_imem_isolation",
+        "BaoX4ProNoninterference.x4pro_bio_core0_wifi_46w_cross_core_pin_fifo_mem_isolation",
+        "BaoX4ProNoninterference.x4pro_ereader_vault_two_trace_offline_and_usb_noninterference",
+        "BaoX4ProNoninterference.x4pro_usb_msc_vault_partition_isolation_two_trace",
+        "BaoX4ProNoninterference.x4pro_drivers_constant_time_and_zero_wire_leakage",
+        "BaoX4ProNoninterference.x4pro_m5_noninterference_master_certificate"
+      ]
+    },
+    {
+      "id": "TT-W2-DRIVERS",
+      "platform": "ttihp27a",
+      "milestone": "Wave-2",
+      "lean_file": "proofs/ttihp27a/Ttihp27aX4ProDriversProof.lean",
+      "lean_sha256": "3a4de63c3b455d36ddd74c38e891b84ef0ea39a79e115c538feb555125755692",
+      "log_file": "proofs/ttihp27a/tt_proof_check.log",
+      "log_sha256": "fe8d732ba29beb157bd256555edb9319f474a7599e78386c6713e4e902a72c26",
+      "runner": "proofs/ttihp27a/check_tt_proofs.sh",
+      "toolchain": "Lean 4.38.0-nightly-2026-12-07 (feat-tv0bio-harvard-pass5d-l438)",
+      "theorem_count": 27,
+      "warnings": 0,
+      "errors": 0,
+      "hygiene_violations": [],
+      "tcb_firewall_required": false,
+      "tcb_firewall_ok": true,
+      "std3_clean": true,
+      "theorems": [
+        "Ttihp27aX4ProDriversProof.x4pro_register_bitfields_exact",
+        "Ttihp27aX4ProDriversProof.x4pro_soc_silicon_ff_partition",
+        "Ttihp27aX4ProDriversProof.x4pro_qspi_t4_flash_read_only",
+        "Ttihp27aX4ProDriversProof.x4pro_qspi_r7_three_way_cs_mutex",
+        "Ttihp27aX4ProDriversProof.x4pro_qspi_epd_rawCsHold_burst_and_precs_deadtime",
+        "Ttihp27aX4ProDriversProof.x4pro_qspi_r84h1_epd_cs2_release_tCsh_safe",
+        "Ttihp27aX4ProDriversProof.x4pro_qspi_pass5d_f_rxLate_and_quad_hygiene",
+        "Ttihp27aX4ProDriversProof.x4pro_pinmux_r87m1_board_compliance",
+        "Ttihp27aX4ProDriversProof.x4pro_pinmux_sleep_frontlight_hardware_park",
+        "Ttihp27aX4ProDriversProof.x4pro_frontlight_pwm1_true_zero_park",
+        "Ttihp27aX4ProDriversProof.x4pro_frontlight_pwm1_true_100pct_max",
+        "Ttihp27aX4ProDriversProof.x4pro_frontlight_pwm1_monotonic",
+        "Ttihp27aX4ProDriversProof.x4pro_adc_vbat_ntc_feedback_and_abort",
+        "Ttihp27aX4ProDriversProof.x4pro_adc_vbat_ntc_decim_bound_and_epd_lut_safe",
+        "Ttihp27aX4ProDriversProof.x4pro_t1_t2_reset_and_tile_deselect_hiz",
+        "Ttihp27aX4ProDriversProof.x4pro_t2_post_pnr_silicon_hiz_transfer",
+        "Ttihp27aX4ProDriversProof.x4pro_wfe_sleep_entry_and_clock_gating",
+        "Ttihp27aX4ProDriversProof.x4pro_wfe_ui3_wake_int_n_wakes",
+        "Ttihp27aX4ProDriversProof.x4pro_r87m2_clearCause_zero_spurious_bounce",
+        "Ttihp27aX4ProDriversProof.x4pro_psram_42_slots_capacity_and_alignment",
+        "Ttihp27aX4ProDriversProof.x4pro_psram_slot_isolation_and_no_alias",
+        "Ttihp27aX4ProDriversProof.x4pro_epd_waveform_dc_balance_algebra",
+        "Ttihp27aX4ProDriversProof.x4pro_epd_gc16_du2_waveforms_zero_dc_bias",
+        "Ttihp27aX4ProDriversProof.x4pro_gt911_touch_transform_bounds_and_bijection",
+        "Ttihp27aX4ProDriversProof.x4pro_gt911_home_key_invariant",
+        "Ttihp27aX4ProDriversProof.x4pro_firmware_isa_refines_kraken",
+        "Ttihp27aX4ProDriversProof.x4pro_ttihp27a_companion_master_certificate"
+      ]
+    },
+    {
+      "id": "TT-W3-FW-CLOSURE",
+      "platform": "ttihp27a",
+      "milestone": "Wave-3",
+      "lean_file": "proofs/ttihp27a/Ttihp27aX4ProFwClosure.lean",
+      "lean_sha256": "fc539c693872ec686c7eb79538ec2032cffc084f7d5193cc311de8fdba88cbe5",
+      "log_file": "proofs/ttihp27a/tt_closure_check.log",
+      "log_sha256": "675ce35d5745e481b2739ae0716967b11041a1159293ba715f98e576b6e339cf",
+      "runner": "proofs/ttihp27a/check_tt_closure.sh",
+      "toolchain": "Lean 4.38.0-nightly-2026-12-07 (feat-tv0bio-harvard-pass5d-l438)",
+      "theorem_count": 16,
+      "warnings": 0,
+      "errors": 0,
+      "hygiene_violations": [],
+      "tcb_firewall_required": false,
+      "tcb_firewall_ok": true,
+      "std3_clean": true,
+      "theorems": [
+        "Ttihp27aX4ProFwClosure.x4pro_elf_hot_stream_byte_exact",
+        "Ttihp27aX4ProFwClosure.x4pro_elf_hot_qRvcZcbDecomp_and_zero_halt",
+        "Ttihp27aX4ProFwClosure.x4pro_elf_hot_refines_kraken_and_bio",
+        "Ttihp27aX4ProFwClosure.x4pro_elf_hot_r84h1_icache_residency_and_zero_conflict",
+        "Ttihp27aX4ProFwClosure.x4pro_i2c_2n7002_open_drain_bridge_laws",
+        "Ttihp27aX4ProFwClosure.x4pro_i2c_2n7002_reset_deselect_and_warmrst_hiz",
+        "Ttihp27aX4ProFwClosure.x4pro_i2c_2n7002_wfe_deep_sleep_multi_cycle_ownership",
+        "Ttihp27aX4ProFwClosure.x4pro_revc_hvlipo_adc_decim_strict_interior",
+        "Ttihp27aX4ProFwClosure.x4pro_revc_tw236257_hvlipo_voltage_range_and_bands",
+        "Ttihp27aX4ProFwClosure.x4pro_uc8279_49b_lut_raw_spi_r7_and_r84h1_safe",
+        "Ttihp27aX4ProFwClosure.x4pro_csr_7c0_survives_warm_reset_and_w1c_clears",
+        "Ttihp27aX4ProFwClosure.x4pro_wdtLock_t3_kills_dbg_and_freezes_ioCfg_across_warm_reset",
+        "Ttihp27aX4ProFwClosure.x4pro_wdt_warm_reset_dark_park_and_epd_cs2_release",
+        "Ttihp27aX4ProFwClosure.x4pro_cosim_and_prod_qspi_release_tCsh_r7_t4_parity",
+        "Ttihp27aX4ProFwClosure.x4pro_cosim_and_prod_adc_cfg_bounds_and_bands_parity",
+        "Ttihp27aX4ProFwClosure.x4pro_wave3_elf_to_rtl_closure_master_certificate"
+      ]
+    },
+    {
+      "id": "TT-M2-SILICON-TRACE",
+      "platform": "ttihp27a",
+      "milestone": "M2",
+      "lean_file": "proofs/ttihp27a/Ttihp27aSiliconTraceClosure.lean",
+      "lean_sha256": "e4b5239c4047ef062d9da8e7b4774af99905501f4f54fb286aff63a801df2e3c",
+      "log_file": "proofs/ttihp27a/tt_m2_check.log",
+      "log_sha256": "a56ac111680d41fd534a675f14710c3303d447567430298fd7dd946c92a67cd4",
+      "runner": "proofs/ttihp27a/check_tt_m2.sh",
+      "toolchain": "Lean 4.38.0-nightly-2026-12-07 (feat-tv0bio-harvard-pass5d-l438)",
+      "theorem_count": 12,
+      "warnings": 0,
+      "errors": 0,
+      "hygiene_violations": [],
+      "tcb_firewall_required": false,
+      "tcb_firewall_ok": true,
+      "std3_clean": true,
+      "theorems": [
+        "Ttihp27aSiliconTraceClosure.x4pro_coupled_silicon_sram_trace_equiv",
+        "Ttihp27aSiliconTraceClosure.x4pro_coupled_silicon_t2_hiz_and_sram_preserve",
+        "Ttihp27aSiliconTraceClosure.x4pro_coupled_silicon_t4_flash_ro_transfer",
+        "Ttihp27aSiliconTraceClosure.x4pro_coupled_silicon_r7_three_way_cs_mutex_transfer",
+        "Ttihp27aSiliconTraceClosure.x4pro_coupled_silicon_wfe_sleep_dark_park_and_i2c_hiz_transfer",
+        "Ttihp27aSiliconTraceClosure.x4pro_coupled_silicon_sram_pin_contract_transfer",
+        "Ttihp27aSiliconTraceClosure.x4pro_board2_cs2_demux_two_way_and_four_way_silicon_mutex",
+        "Ttihp27aSiliconTraceClosure.x4pro_qspi_rawSpi_wire_serialization_exact",
+        "Ttihp27aSiliconTraceClosure.x4pro_psram_42_slot_model_and_isolation",
+        "Ttihp27aSiliconTraceClosure.x4pro_epd_3batch_wire_protocol_and_uc8279_49b_lut",
+        "Ttihp27aSiliconTraceClosure.x4pro_psram_to_epd_pixel_exact_fidelity",
+        "Ttihp27aSiliconTraceClosure.x4pro_wave4_m2_silicon_trace_and_epd_master_certificate"
+      ]
+    },
+    {
+      "id": "TT-M3-HOTLOOP-EXEC",
+      "platform": "ttihp27a",
+      "milestone": "M3",
+      "lean_file": "proofs/ttihp27a/Ttihp27aHotLoopExecProof.lean",
+      "lean_sha256": "91be58d8c15246b980782c9862da283ec5a711d0500aaa46392d56bfc0a7f19a",
+      "log_file": "proofs/ttihp27a/tt_m3_check.log",
+      "log_sha256": "5e27b33aaa2dba75dd5cbddb62be25015d51b2957e234eb2dc389157ad68aff8",
+      "runner": "proofs/ttihp27a/check_tt_m3.sh",
+      "toolchain": "Lean 4.38.0-nightly-2026-12-07 (audit-fix-branch)",
+      "theorem_count": 10,
+      "warnings": 0,
+      "errors": 0,
+      "hygiene_violations": [],
+      "tcb_firewall_required": false,
+      "tcb_firewall_ok": true,
+      "std3_clean": true,
+      "theorems": [
+        "Ttihp27aHotLoopExecProof.x4pro_epd_raw_txn_cfg_closed_and_unique_exit",
+        "Ttihp27aHotLoopExecProof.x4pro_epd_raw_txn_icache_zero_evict_multi_step",
+        "Ttihp27aHotLoopExecProof.x4pro_epd_raw_txn_pass0_prewarm_safe",
+        "Ttihp27aHotLoopExecProof.x4pro_epd_raw_txn_pass1_entry_cs2_hold_and_cmd_safe",
+        "Ttihp27aHotLoopExecProof.x4pro_epd_raw_txn_word_burst_loop_safe",
+        "Ttihp27aHotLoopExecProof.x4pro_epd_raw_txn_halfword_and_byte_tail_safe",
+        "Ttihp27aHotLoopExecProof.x4pro_epd_raw_txn_rx_byte_loop_safe",
+        "Ttihp27aHotLoopExecProof.x4pro_epd_raw_txn_epilogue_cs2_release_safe",
+        "Ttihp27aHotLoopExecProof.x4pro_epd_raw_txn_len0_cmd_only_exec_safe",
+        "Ttihp27aHotLoopExecProof.x4pro_epd_raw_txn_compiled_exec_safe"
+      ]
+    },
+    {
+      "id": "TT-M3B-PROD-ELF-HOT",
+      "platform": "ttihp27a",
+      "milestone": "M3b",
+      "lean_file": "proofs/ttihp27a/Ttihp27aProdElfHotProof.lean",
+      "lean_sha256": "4b6d1fa4525b96c85af9786d3167eaccdfd1f81853a503b5d0e311fd389705ac",
+      "log_file": "proofs/ttihp27a/tt_prod_elf_hot_check.log",
+      "log_sha256": "c419fa3df31518a0bb33277179181b30b7915148cdd5075b3a230ad097c05873",
+      "runner": "proofs/ttihp27a/check_tt_prod_elf_hot.sh",
+      "toolchain": "Lean 4.38.0-nightly-2026-12-07 (audit-fix-branch)",
+      "theorem_count": 6,
+      "warnings": 0,
+      "errors": 0,
+      "hygiene_violations": [],
+      "tcb_firewall_required": false,
+      "tcb_firewall_ok": true,
+      "std3_clean": true,
+      "theorems": [
+        "Ttihp27aProdElfHotProof.prod_elf_hot_bytes_lossless_and_itcm_bounded",
+        "Ttihp27aProdElfHotProof.prod_elf_hot_icache_lines_conflict_free",
+        "Ttihp27aProdElfHotProof.prod_elf_hot_all_instrs_legal_tv0harvard",
+        "Ttihp27aProdElfHotProof.prod_elf_hot_cfg_closed_and_returns_only_via_ra",
+        "Ttihp27aProdElfHotProof.prod_elf_hot_icache_zero_evict_multi_step",
+        "Ttihp27aProdElfHotProof.prod_elf_hot_master_certificate"
+      ]
+    },
+    {
+      "id": "BOARD-M4-NETLIST",
+      "platform": "board",
+      "milestone": "M4",
+      "lean_file": "proofs/board/BoardNetlistClosureProof.lean",
+      "lean_sha256": "7d529de58d056ec891d2aa3b9a64b95537dc9b7287ef8ecd9a9cf3ad068b48fc",
+      "log_file": "proofs/board/board_netlist_proof.log",
+      "log_sha256": "ede488e5b4426e87624ba4f5d736cb0041ef564f0a66fc067c30921a01da6f0d",
+      "runner": "proofs/board/check_board_netlist_proof.sh",
+      "toolchain": "Lean 4.38.0-nightly-2026-12-07 (audit-fix-branch)",
+      "theorem_count": 24,
+      "warnings": 0,
+      "errors": 0,
+      "hygiene_violations": [],
+      "tcb_firewall_required": false,
+      "tcb_firewall_ok": true,
+      "std3_clean": true,
+      "theorems": [
+        "BoardNetlistClosure.pinConnOf_mem_netConnsOf",
+        "BoardNetlistClosure.distinctPowerDomains_implies_no_direct_short",
+        "BoardNetlistClosure.distinctPowerDomainsTransitive_implies_no_zero_ohm_path",
+        "BoardNetlistClosure.distinctPassiveDcDomains_implies_no_passive_dc_path",
+        "BoardNetlistClosure.baochip_wms_and_vdd2v5_isolation_both_boards",
+        "BoardNetlistClosure.baochip_ems4000rsw_usb_se0_bridge_both_boards",
+        "BoardNetlistClosure.baochip_microsd_spim1_and_zero_sdio_errata_both_boards",
+        "BoardNetlistClosure.baochip_bucks_and_pa7_adc3_dividers_both_boards",
+        "BoardNetlistClosure.baochip_charger_bq25185_and_status_both_boards",
+        "BoardNetlistClosure.all_boards_epd_1v8_isolation_bs1_and_boost_polarity",
+        "BoardNetlistClosure.all_boards_j_touch_oem_my181fpcc_pinout_exact",
+        "BoardNetlistClosure.all_boards_bq25185_and_3v3_buck_common_safety",
+        "BoardNetlistClosure.ttihp27a_bootport00_and_faultin_pulldowns_both_boards",
+        "BoardNetlistClosure.ttihp27a_r87m1_cs1_cs2_dedicated_and_vpwr_1v25_both_boards",
+        "BoardNetlistClosure.ttihp27a_revc_dual_cpu_ts3a5018_mux_and_1g125_isolation",
+        "BoardNetlistClosure.ttihp27a_open_drain_2n7002dw_i2c_bridge_both_boards",
+        "BoardNetlistClosure.tt27a_c5_standalone_isolation_cs_demux_latch_and_passfets",
+        "BoardNetlistClosure.revf_both_boards_esp32c5hf4_datasheet_pinout_exact",
+        "BoardNetlistClosure.revf_both_boards_rtc_gauge_esd_usb_datasheet_pinout_exact",
+        "BoardNetlistClosure.revf_both_boards_power_tree_and_dual_tps61165_frontlight_exact",
+        "BoardNetlistClosure.revf_tt27a_c5_glue_mux_latch_ioexp_cmp_mem_pinout_exact",
+        "BoardNetlistClosure.revf_bao1x_c5_wifi_dbg_zero_backfeed_and_u1_pinout_exact",
+        "BoardNetlistClosure.revf_all_boards_zero_cross_domain_power_shorts",
+        "BoardNetlistClosure.whole_board_netlist_closure_master_certificate"
+      ]
+    },
+    {
+      "id": "BOOT-M7-SECURE-BRIDGE",
+      "platform": "boot_bridge",
+      "milestone": "M7",
+      "lean_file": "proofs/boot/BootAndBridgeProof.lean",
+      "lean_sha256": "d607650c944aa790d7c75089accfaa10429f3dc91a2e4b0b47035777dee32774",
+      "log_file": "proofs/boot/boot_bridge.log",
+      "log_sha256": "5fd42ac1ee54653d21cc665c69017312f1ee39564447e551adbd1acb9f86c43c",
+      "runner": "proofs/boot/check_boot_bridge.sh",
+      "toolchain": "Lean 4.38.0-nightly-2026-12-07 (audit-fix-branch)",
+      "theorem_count": 20,
+      "warnings": 0,
+      "errors": 0,
+      "hygiene_violations": [],
+      "tcb_firewall_required": false,
+      "tcb_firewall_ok": true,
+      "std3_clean": true,
+      "theorems": [
+        "BootAndBridge.crc16_clmul_single_byte_eq_hdlc",
+        "BootAndBridge.crc16_clmul_two_byte_eq_hdlc",
+        "BootAndBridge.c5_hdlc_eq_ttihp27a_zbkc_clmul",
+        "BootAndBridge.crc16_x25_standard_check_vector",
+        "BootAndBridge.crc16_x25_single_bit_error_detection",
+        "BootAndBridge.c5_reve_gpio_partition_disjoint_and_nc_safe",
+        "BootAndBridge.c5_q_sel_rst_inverter_polarity",
+        "BootAndBridge.c5_s4_vuln1_cold_boot_select_safe",
+        "BootAndBridge.c5_s4_vuln1_safe_deselect_and_poweroff_guard",
+        "BootAndBridge.c5_bridge_frame_bounds_and_crc_soundness",
+        "BootAndBridge.bao_boot_header_verify_fail_closed",
+        "BootAndBridge.bao_boot_aoram_erratum_safe_and_ifram_preserves_boot1",
+        "BootAndBridge.bao_boot_battery_brownout_and_recovery_gate",
+        "BootAndBridge.bao_boot_wdt_ticks_no_overflow_and_fail_closed_halt",
+        "BootAndBridge.rev_i_sn74lvc74_shared_por_and_tps22919_1k_por_pulldown",
+        "BootAndBridge.bao_boot0_anti_rollback_non_dev_key_and_header_coverage",
+        "BootAndBridge.bao_vendor_sig_in_flash_two_hop_csr_whitelist_and_ab_arb",
+        "BootAndBridge.esp32c5_official_mmio_boot_image_and_no_radio_fail_closed",
+        "BootAndBridge.rev_k_ytt_wake_latch_psram_arena_and_single_master_i2c0",
+        "BootAndBridge.boot_and_bridge_master_certificate"
+      ]
+    },
+    {
+      "id": "BAO-M8-BOOT-SILICON-KERNELS",
+      "platform": "baochip1x",
+      "milestone": "M8",
+      "lean_file": "proofs/baochip1x/BaoX4ProBootSiliconKernelsProof.lean",
+      "lean_sha256": "99c4872578951569324a7d04e3f55f54e1c1e07c032c072e87ec28cb6b49aed8",
+      "log_file": "proofs/baochip1x/bao_boot_silicon_kernels.log",
+      "log_sha256": "8d92a5ca3c87c0b68a93a260082a5b8dfbe16b19ea7e06315398a46ef01c13a4",
+      "runner": "proofs/baochip1x/check_bao_boot_silicon_kernels.sh",
+      "toolchain": "Lean 4.38.0-nightly-2026-12-07 (audit-fix-branch)",
+      "theorem_count": 17,
+      "warnings": 0,
+      "errors": 0,
+      "hygiene_violations": [],
+      "tcb_firewall_required": true,
+      "tcb_firewall_ok": true,
+      "std3_clean": true,
+      "theorems": [
+        "BaoX4ProBootSiliconKernels.bao1xVexCore_runs_ctEq4Words_correct",
+        "BaoX4ProBootSiliconKernels.bao1xQuartz_runs_ctEq4Words_correct",
+        "BaoX4ProBootSiliconKernels.bao1xSilicon_runs_ctEq4Words_correct",
+        "BaoX4ProBootSiliconKernels.ctEq4WordsKernel_spec",
+        "BaoX4ProBootSiliconKernels.ctEq4WordsKernel_constant_time",
+        "BaoX4ProBootSiliconKernels.bao1xVexCore_runs_bootHdrGate_correct",
+        "BaoX4ProBootSiliconKernels.bao1xQuartz_runs_bootHdrGate_correct",
+        "BaoX4ProBootSiliconKernels.bao1xSilicon_runs_bootHdrGate_correct",
+        "BaoX4ProBootSiliconKernels.bao1xSilicon_runs_bootHdrGate_of_cert",
+        "BaoX4ProBootSiliconKernels.bootHdrGateKernel_constant_time",
+        "BaoX4ProBootSiliconKernels.bao1xVexCore_runs_wdtReload_correct",
+        "BaoX4ProBootSiliconKernels.bao1xQuartz_runs_wdtReload_correct",
+        "BaoX4ProBootSiliconKernels.bao1xSilicon_runs_wdtReload_correct",
+        "BaoX4ProBootSiliconKernels.bao1xSilicon_runs_wdtReload_of_cert",
+        "BaoX4ProBootSiliconKernels.bao1x_boot_ctEq4Words_live_witness",
+        "BaoX4ProBootSiliconKernels.bao1x_boot_hdrGate_and_wdt_live_witness",
+        "BaoX4ProBootSiliconKernels.baoBootSiliconKernels_master_certificate"
+      ]
+    },
+    {
+      "id": "EREADER-M9-DRIVER-SPECS",
+      "platform": "ereader",
+      "milestone": "M9",
+      "lean_file": "proofs/ereader/EReaderDriverSpecsProof.lean",
+      "lean_sha256": "962a77162f383f9302f5ae8c728c159fbc0874c9d1574468f78df866d0eccfe0",
+      "log_file": "proofs/ereader/ereader_specs_check.log",
+      "log_sha256": "417d3c695475c86c6ed0bbeeeda4bc7b669bd227e97bc236f26721fce9bd51ec",
+      "runner": "proofs/ereader/check_ereader_specs.sh",
+      "toolchain": "Lean 4.38.0-nightly-2026-12-07 (audit-fix-branch)",
+      "theorem_count": 28,
+      "warnings": 0,
+      "errors": 0,
+      "hygiene_violations": [],
+      "tcb_firewall_required": false,
+      "tcb_firewall_ok": true,
+      "std3_clean": true,
+      "theorems": [
+        "EReaderDriverSpecs.ssd1677AlignWindow_covers_rect",
+        "EReaderDriverSpecs.ssd1677AlignWindow_exact_bytes_bounded",
+        "EReaderDriverSpecs.uc8279_ptl_gate_offset_in_bounds",
+        "EReaderDriverSpecs.epd_rotate180_involution",
+        "EReaderDriverSpecs.epd_portrait_landscape_bijection",
+        "EReaderDriverSpecs.epdSmartStep_fastStreak_bounded",
+        "EReaderDriverSpecs.epdSmartStep_no_infinite_fast_without_scrub",
+        "EReaderDriverSpecs.epdSmartStep_temp_jump_forces_scrub",
+        "EReaderDriverSpecs.epdSmartStep_dtm1_ghost_free_invariant",
+        "EReaderDriverSpecs.epdSmartRun_trace_invariants",
+        "EReaderDriverSpecs.epd_tsset_clamp_in_safe_operating_range",
+        "EReaderDriverSpecs.gray4_planes_bijection",
+        "EReaderDriverSpecs.atkinson_weights_bounded_conservation",
+        "EReaderDriverSpecs.atkinson_threshold_monotonic",
+        "EReaderDriverSpecs.fat32Walk_terminates_and_rejects_cycles",
+        "EReaderDriverSpecs.fat32Walk_exact_on_acyclic_chain",
+        "EReaderDriverSpecs.fat32ClusterToLba_no_u32_overflow_and_injective",
+        "EReaderDriverSpecs.storage_fat32_usb_msc_mutual_exclusion",
+        "EReaderDriverSpecs.storageMutexRun_trace_invariant",
+        "EReaderDriverSpecs.mscPartialSectorRmw_frame_property",
+        "EReaderDriverSpecs.gt911_transform_800x480_in_bounds",
+        "EReaderDriverSpecs.gt911_palm_rejection_and_gesture_determinism",
+        "EReaderDriverSpecs.button_debouncer_rejects_single_sample_glitch",
+        "EReaderDriverSpecs.book_sync_sliding_window_idempotent",
+        "EReaderDriverSpecs.bookSyncRun_trace_safety",
+        "EReaderDriverSpecs.ereader_sleep_low_batt_blocks_rush_loads",
+        "EReaderDriverSpecs.ereader_sleep_wake_roundtrip_preserves_reading_state",
+        "EReaderDriverSpecs.ereader_driver_specs_master_certificate"
+      ]
+    }
+  ],
+  "pinned_artifacts": [
+    {
+      "path": "fw/common_cw2017_regs.h",
+      "sha256": "6bb8f4d4405997ee4612e0e632ea71e3182e9ff5687b9fc2bc1c69405ef8c40c"
+    },
+    {
+      "path": "fw/baochip1x/bao_sd_spi_bio_dma.c",
+      "sha256": "1cca7e2d6442400a45f0dfe71e341b2c4703add0c173b5a17bb7c3b8e8645147"
+    },
+    {
+      "path": "fw/baochip1x/bao_frontlight_wifi_companion.c",
+      "sha256": "671e4ec43d869f006f5f244c12db8cc3f5cbcdd962ab4ff4a23c64225f648ee3"
+    },
+    {
+      "path": "fw/baochip1x/bao_epd_driver.h",
+      "sha256": "13913e40783b9f5a5904e1c9acb495c5196cc1c75a7b0668ee6d39e25e06bb87"
+    },
+    {
+      "path": "fw/baochip1x/bao_epd_driver.c",
+      "sha256": "cf7d721ae98458bec9d40b317c13b3ecfc7efb7d795e2beb7accc2278be2a478"
+    },
+    {
+      "path": "fw/baochip1x/bao_ed25519.c",
+      "sha256": "31461dfb47a428d5b5a45056a2455bde4dff95e2d3c3d48cf7226ae456009a20"
+    },
+    {
+      "path": "fw/baochip1x/bao_boot_stage.h",
+      "sha256": "737bbddf6eb00f1af4aff815ad27b81ef0d9c3f254f7ef7f49b25fddec613f68"
+    },
+    {
+      "path": "fw/baochip1x/bao_boot_stage.c",
+      "sha256": "e69d59b9db6c4e281b89b397f5dac56f6e2ef40433e5c990b9a553b939d1d175"
+    },
+    {
+      "path": "fw/baochip1x/bao_verified_kernels.h",
+      "sha256": "d7549a18520273c2cb38fa93c6940c3daea41092adca5a0a507d9c87e7ef0ec6"
+    },
+    {
+      "path": "fw/baochip1x/bao_verified_kernels.S",
+      "sha256": "2e2d3b20d383d084d8068e982de874a97f05ad011651dd5d6c39d46e684dbcef"
+    },
+    {
+      "path": "fw/baochip1x/bao_fat32.h",
+      "sha256": "68d19e38b2b6d00d68db66ef9b262fa06ae5d061caf1be84614d52375123bce6"
+    },
+    {
+      "path": "fw/baochip1x/bao_fat32.c",
+      "sha256": "9ecf43d325ddd24b5456dc8879971ff00b0eba770da1db085a83dcfa95b774ea"
+    },
+    {
+      "path": "fw/baochip1x/bao_ereader_policy.h",
+      "sha256": "f7e81509929546efb6886de01606b093aeaaca8cb5f6aa515fa27fc59a12e098"
+    },
+    {
+      "path": "fw/baochip1x/bao_ereader_policy.c",
+      "sha256": "4745d6171384dd72d40b9e34d91c7099873d39b83d2a3fc0a63474c211f1dbd8"
+    },
+    {
+      "path": "fw/baochip1x/bao_boot0_rom.bin",
+      "sha256": "795a9ffef91bbcdbcfba8eaa2a5cdf39da9ff6ccb0393ae628ad312016d28b26"
+    },
+    {
+      "path": "fw/baochip1x/bao_boot0_rom.elf",
+      "sha256": "9a2e4d6d2a044997d74a132aa735afa6677795a8ee682d3be15cd077fed4e4a4"
+    },
+    {
+      "path": "fw/baochip1x/bao_x4p_firmware.bin",
+      "sha256": "d904d2812f32d1814167caf3fbd5d4823283cfa6e069c9780c60229a7f5abb1f"
+    },
+    {
+      "path": "fw/baochip1x/bao_x4p_firmware.elf",
+      "sha256": "f0a40dd86da515b8ee63f611155bb9a79193c133e2a120e76fddd1d61b52e0cd"
+    },
+    {
+      "path": "fw/ttihp27a/x4pro_companion_fw.c",
+      "sha256": "1fc6efa39be38b1cba067482f78200e8ab276efddbec50761b715fd918f08026"
+    },
+    {
+      "path": "fw/ttihp27a/build/x4pro_companion_fw.elf",
+      "sha256": "d597ca69d391afbdd5d555a5b2f3479c43068b85dd82316c725ed869033def9a"
+    },
+    {
+      "path": "fw/ttihp27a/ttink_x4p_reve_fw.c",
+      "sha256": "9c9afb97183f6e0f2efd058ececc2afd6646f3cdb5ae28011a0513a7825d15f8"
+    },
+    {
+      "path": "fw/ttihp27a/build_reve/ttink_x4p_reve_fw.elf",
+      "sha256": "1fdfe8a6410a0c12236d1b430a7944db93ded4caaa016a0134f85b6bae45e9d0"
+    },
+    {
+      "path": "fw/ttihp27a/ttink_x4p_reve_prod_fw.c",
+      "sha256": "ffc1f0cc1d31baf715e06c23f124d7b5652aa025366893fae5f0f96900a3069b"
+    },
+    {
+      "path": "fw/ttihp27a/build_reve_prod/ttink_x4p_reve_prod_fw.elf",
+      "sha256": "691455004616ff5c9bb218e72ccf68a289a18adc5ab1d876e79c2c4294177003"
+    },
+    {
+      "path": "fw/ttihp27a/build_reve_prod/ttink_x4p_reve_prod_fw.bin",
+      "sha256": "3af49a41efab2e0237e02f4489dd9c0a3908ff30c8468c31f4bf58d71db0ec03"
+    },
+    {
+      "path": "fw/esp32c5_boot/c5_tt_boot_mux.h",
+      "sha256": "9fd42ca32b2e005746355648fb97bffa16a38a5b11c7ff13b202e805b33b0f08"
+    },
+    {
+      "path": "fw/esp32c5_boot/c5_tt_boot_mux.c",
+      "sha256": "b47dddf9ed95b8ac66d83a3f66a993e46d0ff235e0031779e87ac555b7a68e4b"
+    },
+    {
+      "path": "fw/esp32c5_boot/build/c5_2nd_stage_bootloader.bin",
+      "sha256": "e1136bcdbf230313ad22f02e45eba632c10d06eaa6e66c2a42e5117b9db2c93c"
+    },
+    {
+      "path": "fw/esp32c5_boot/build/partition_table.bin",
+      "sha256": "7f00b6c042a89b15b0cac534f82ed988caf29278ff5700b0c511eb1b5bb7c820"
+    },
+    {
+      "path": "fw/esp32c5_boot/build/c5_companion_firmware.bin",
+      "sha256": "e4b0eb7d5fcc4642c66923c18e8683491f0c408629677b9908e89ae04fc671b9"
+    },
+    {
+      "path": "fw/esp32c5_boot/build/c5_companion_b1_baoink.bin",
+      "sha256": "73fc8dd43dc169d7f47e5a3d921db2c918b0cf639d8fbd84a7e5250ee16c5b88"
+    },
+    {
+      "path": "fw/esp32c5_boot/build/c5_companion_b2_ttink.bin",
+      "sha256": "e4b0eb7d5fcc4642c66923c18e8683491f0c408629677b9908e89ae04fc671b9"
+    },
+    {
+      "path": "sim/ttihp27a/ttink_reve_cosim_results.json",
+      "sha256": "021c577562a834730a8b1bce5dcca2f03168960c7b54c6d0093a130676dc2bf0"
+    },
+    {
+      "path": "pcb/netlist.json",
+      "sha256": "c8dacbb1bbb5a49003af1838d19a9a74a9340e4f267fe6439d0e9601a4a28b00"
+    },
+    {
+      "path": "pcb_bao1x_c5/netlist.json",
+      "sha256": "6ea0170a4056283d3661874cf94850420b3cdec98d6d17cb722642dbb836f36c"
+    },
+    {
+      "path": "pcb_bao1x_c5/bom.csv",
+      "sha256": "6caed8551cba9441d7e7fcb2af0b9ddc1f47e8ce02e404b9c6f0ba2e5be5d518"
+    },
+    {
+      "path": "pcb_bao1x_c5/bom_pcba.csv",
+      "sha256": "a9405b5378a746f8ed54605f363385a4e0d1105582295bd00f075818da2976a0"
+    },
+    {
+      "path": "pcb_bao1x_c5/drc_audit_report.json",
+      "sha256": "46f49e65d9fbe9845a6808eb0dae7a0c48aadff063a43ff56f9d62ea74380537"
+    },
+    {
+      "path": "pcb_bao1x_c5/cam/bao1x_c5-IPC-D-356.ipc",
+      "sha256": "c6ba784be0b09a1df6b670a42f0bd35ddc00d684ac72b7a1d0417c6444c412d3"
+    },
+    {
+      "path": "pcb_tt27a_c5/netlist.json",
+      "sha256": "e7d0861a232e95cfb8ba40142670ec88193e0b1d802acc439b07ad7c29877b17"
+    },
+    {
+      "path": "pcb_tt27a_c5/bom.csv",
+      "sha256": "fcc736e374150b27402c7c9baa9ce2c43ad23a2f87b9181ca0978ce85e46eee6"
+    },
+    {
+      "path": "pcb_tt27a_c5/bom_pcba.csv",
+      "sha256": "9cf42800c92d30b11f07b38644e46e753a4c778ea6643ce6e99ab5839a86ac36"
+    },
+    {
+      "path": "pcb_tt27a_c5/drc_audit_report.json",
+      "sha256": "94077300a46d9822283576351c45baf79b52dffbaec63d129d3d1995da83830e"
+    },
+    {
+      "path": "pcb_tt27a_c5/cam/ttink_x4p_reve-IPC-D-356.ipc",
+      "sha256": "bac6424fa49ff5690f9642fa69b8eff418aed02b01a8fec7ff19ddb6361540df"
+    }
+  ],
+  "m6_top_spec_theorems": 11,
+  "grand_total_theorems": 266
+}

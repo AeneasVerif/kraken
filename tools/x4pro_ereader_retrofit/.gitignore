@@ -1,0 +1,26 @@
+# Generated CAD, CAM, firmware, simulation, PDF, and Lean artifacts
+out/
+build/
+build_reve/
+build_reve_prod/
+cam/
+cam_panel/
+obj_rtl_vl/
+.olean/
+__pycache__/
+*.pyc
+*.kicad_pcb
+*.kicad_sch
+netlist.json
+*.elf
+*.bin
+*.hex
+*.o
+*.so
+*.dis
+*.vvp
+*.pdf
+*.svg
+*.png
+*.log
+sim_reve_rtl_vl
