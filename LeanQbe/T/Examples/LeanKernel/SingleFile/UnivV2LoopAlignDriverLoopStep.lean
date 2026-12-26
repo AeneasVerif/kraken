@@ -54,7 +54,6 @@ open Core.Spec Core.ProofsTwoZone
 open Env.Decl Env.Spec Env.ProofsEnv Env.AddDecl Env.AddDeclProofs
 open Env.QuotProofs (SpecMono lkCps)
 open TypeChecker.Spec
-open TypeChecker.EngineWpState (lkTcEnvVerTag)
 open Kernel KernelV2 SimpleInductV2 Wp Wp2 NativeBinCb NativeBinMulti NativeBinWpCore NativeBinWp
 open FullWpCanon FullWpDecode FullWpL1Check FullWpL2Api FullWpL3Plain
 open UnivHeapDen hiding LkHeapDen
@@ -68,17 +67,15 @@ open UnivMpzBoundLeBase (allocMapUnion_none_iff)
 open UnivAddDeclIndWpBase (region_mem_iff)
 open UnivAddDeclIndWp (SfSupportedDecl)
 open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_malloc_buf lkTwoZoneExt_free_buf)
-open UnivTcCicUnifiedWpBase (lkEnvLiveMemVerCov)
 open UnivTcWhnfDeepWpBase (rcAdd1 rcSupp rcFull)
 open UnivTcWhnfDeepWpInstBase (allocMapUnion)
 open UnivTcBudgetStepMemSafeBase (tcMemSafeDagConst)
 open UnivModeVTotalSafeBase hiding sfSafeEnvInv
 open UnivModeVRootedCbSafeGate4 (SfNativeBinTableMem)
-open UnivSafeSnapTcTotalBase (sfSafeEnvInv_to_lkEnvLiveMemVerCov)
 open UnivV2AccelTcSafeCbLifts (sfV2AccelCbEnv)
 open UnivV2AccelTcSafeTop (sfV2AdTcEnv)
 open UnivV2AccelTcPlugRo (LkMpzAllocClosedOn lkMpzAllocClosedOn_mono)
-open UnivV2SimpleIndSafeState (v2EnvRecArityOk v2HeapInv v2HeapInv_weaken)
+open UnivV2SimpleIndSafeState (v2HeapInv v2HeapInv_weaken)
 open UnivV2SimpleIndSafeSpecs (v2TcCacheBufs v2ExtFramedSplit)
 open UnivV2SimpleIndSafeTcAdapters (v2ExtFramed_of_split)
 open UnivAddIndTotalSafeBase (lkDecodeTcStateData_preserve_on lkDecodeEnvData_preserve_on)

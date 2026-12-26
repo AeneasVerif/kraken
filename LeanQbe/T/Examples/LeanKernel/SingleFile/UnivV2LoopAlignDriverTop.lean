@@ -49,14 +49,13 @@ open UnivDecodeSpec UnivDecodeBridgeWpBase UnivDecodeHelpersWp UnivDecodeHelpers
 open UnivDecodeHelpersWp7 UnivDecodeHelpersWp8 UnivDecodeHelpersWp9
 open UnivArenaDriverWpBase UnivArenaDriverWpExt UnivArenaDriverWpModeV
 open UnivArenaTotalSafetyWpBase UnivArenaTotalSafetyWpLoop
-open UnivTcCicEnvWpZoneEx (lkDecExtCoreSpec lkDecExtCoreSpec_mono lkTwoZoneExt_free_buf)
-open UnivTcWhnfDeepWpBase (rcAdd1 rcSupp)
+open UnivTcWhnfDeepWpBase (rcSupp)
 open UnivTcBudgetStepMemSafeBase (tcMemSafeDagConst)
 open UnivModeVRootedCbSafeGate4 (SfNativeBinTableMem)
 open UnivV2AccelTcSafeCbLifts (sfV2AccelCbEnv)
 open UnivV2AccelTcSafeTop (sfV2AdTcEnv)
 open UnivV2AccelTcPlugRo (LkMpzAllocClosedOn)
-open UnivV2SimpleIndSafeState (v2HeapInv v2HeapInv_weaken v2HeapInv_dec)
+open UnivV2SimpleIndSafeState (v2HeapInv v2HeapInv_weaken)
 open UnivV2SimpleIndSafeTop (sfV2SimpleIndEnv)
 open UnivV2DriverWpRo UnivV2DriverWpDeclStep UnivV2DriverWpLoop UnivV2DriverWpModeV
 open UnivV2DriverWpTopBase UnivV2DriverWpTop
@@ -67,7 +66,6 @@ open UnivV2LoopAlignPostLeavesBase
 open UnivV2LoopAlignPostLeavesGuard UnivV2LoopAlignPostLeavesStd3 UnivV2LoopAlignPostLeavesNonInd
 open UnivV2LoopAlignDriverBase UnivV2LoopAlignDriverLoopStepBase UnivV2LoopAlignDriverLoopStep
 open UnivV2LoopAlignDriverLoop UnivV2LoopAlignDriverDom UnivV2LoopAlignDriverTopBase
-open UnivV2Std3GateWpTop (lkV2IndMkShortNameEqSpec)
 open scoped LeanQbe.T.FC
 
 -- Strict architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!

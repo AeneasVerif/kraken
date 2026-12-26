@@ -79,12 +79,11 @@ open UnivModeVRootedCbSafeLifts
 open UnivModeVTotalSafeCb
 open UnivProofGateCoreSafeBase
 open UnivTcCicEnvWpZoneEx (lkDecExtCoreSpec)
-open UnivTcCicEnvWpCtors
-  (lkLitMkExtSpec lkExprMkLitExtSpec lkExprMkAppExtSpec lkExprMkConstExtSpec
-   lkLitMkExtSpec_mono lkExprMkLitExtSpec_mono)
+open UnivTcCicEnvWpCtors (lkLitMkExtSpec lkExprMkLitExtSpec lkExprMkAppExtSpec lkExprMkConstExtSpec
+  lkLitMkExtSpec_mono lkExprMkLitExtSpec_mono)
 open UnivTcCicUnifiedWpExprEq (lkExprEqualHeapSpec)
 open UnivTcMemSafeLowerBase
-open UnivMpzBoundLeEnv (sfMpzBoundLeCompiledEnv sfMpzBoundLe_lift_asm sfMpzBoundLe_lift_totalTerm)
+open UnivMpzBoundLeEnv (sfMpzBoundLe_lift_asm sfMpzBoundLe_lift_totalTerm)
 open UnivTcBudgetStepSoundL1 (sfTcReachL1Fns sfL1L2_checks_all)
 open UnivTcBudgetStepSoundScc (sfBudSccCovers_b sfCheckDisj5)
 open UnivV2AccelTcSafeTopBridgeBase (lkTcDestroyExtCoreSpec lkTcDestroyExtCoreSpec_mono)

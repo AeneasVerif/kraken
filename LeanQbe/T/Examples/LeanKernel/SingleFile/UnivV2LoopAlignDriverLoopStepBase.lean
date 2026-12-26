@@ -51,10 +51,9 @@ open LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
 open Runtime.Spec Runtime.ProofsLeanObj Runtime.ProofsLeanObjDec Runtime.ProofsTwoZoneExt
 open Core.Spec Core.ProofsTwoZone
 open Env.Decl Env.Spec Env.ProofsEnv Env.AddDecl Env.AddDeclProofs
-open Env.QuotProofs (SpecMono lkCps)
+open Env.QuotProofs (lkCps)
 open TypeChecker.Spec TypeChecker.LocalCtxProofs
-open TypeChecker.EngineWpState (lkTcEnvVerTag lkExprMapMem lkExprPsetMem
-  LkExprMapSlot LkExprPsetSlot)
+open TypeChecker.EngineWpState (lkExprMapMem lkExprPsetMem LkExprMapSlot LkExprPsetSlot)
 open Kernel KernelV2 SimpleInductV2 Wp Wp2 NativeBinCb NativeBinMulti NativeBinWpCore
 open FullWpCanon FullWpDecode FullWpL1Check FullWpL2Api FullWpL3Plain
 open UnivHeapDen hiding LkHeapDen
@@ -65,22 +64,13 @@ open UnivArenaTotalSafetyWpBase UnivArenaTotalSafetyWpLoop
 open UnivDeclStepTotalSafeBase UnivDeclStepTotalSafeDec
 open UnivAddDeclIndWpBase (region_mem_iff)
 open UnivAddIndTotalSafeBase (lkDecodeTcStateData_preserve_on)
-open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_malloc_buf lkTwoZoneExt_free_buf)
+open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_free_buf)
 open UnivTcCicUnifiedWpBase (lkEnvLiveMemVerCov)
-open UnivTcWhnfDeepWpBase (rcAdd1 rcSupp rcFull)
-open UnivTcWhnfDeepWpInstBase (allocMapUnion)
-open UnivTcBudgetStepMemSafeBase (tcMemSafeDagConst)
+open UnivTcWhnfDeepWpBase (rcSupp)
 open UnivModeVTotalSafeBase hiding sfSafeEnvInv sfSafeExprMapInv sfSafeExprPsetInv
-open UnivModeVRootedCbSafeGate4 (SfNativeBinTableMem)
 open UnivSafeSnapTcTotalBase (sfSafeEnvInv_to_lkEnvLiveMemVerCov)
-open UnivV2AccelTcSafeCbLifts (sfV2AccelCbEnv)
-open UnivV2AccelTcSafeTop (sfV2AdTcEnv)
 open UnivV2AccelTcPlugRo (LkMpzAllocClosedOn lkMpzAllocClosedOn_mono)
-open UnivV2SimpleIndSafeState (v2EnvRecArityOk v2HeapInv v2HeapInv_weaken)
 open UnivV2SimpleIndSafeSpecs (v2TcCacheBufs v2ExtFramedSplit)
-open UnivV2SimpleIndSafeTcAdapters (v2ExtFramed_of_split)
-open UnivV2SimpleIndSafeTop (sfV2SimpleIndEnv)
-open UnivV2CapstoneMemSafe (v2IndDispatch_of_wired86_Γ1b)
 open UnivV2DriverWpRo UnivV2DriverWpDeclStep UnivV2DriverWpLoop
 open UnivV2LoopInvAlignState
 open UnivV2LoopAlignPostLeavesBase UnivV2LoopAlignPostLeavesGuard

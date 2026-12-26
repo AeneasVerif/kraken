@@ -61,7 +61,6 @@ open SingleFile.UnivArenaDriverWpBase
 open SingleFile.UnivArenaDriverWpExt
 open SingleFile.UnivArenaSnapWpBase
 open SingleFile.UnivModeVRootedCbSafeGate4 (SfNativeBinTableMem)
-open SingleFile.UnivTcBudgetStepMemSafeBase (tcMemSafeDagConst)
 open SingleFile.UnivTcBudgetStepSoundScc (sfBudSccCovers_b sfCheckSccOnce)
 open SingleFile.UnivV2CapstoneWireGates
 open SingleFile.UnivV2AccelTcSafeCbLifts (sfV2AccelCbEnv lkSfV2CbAll_fns)

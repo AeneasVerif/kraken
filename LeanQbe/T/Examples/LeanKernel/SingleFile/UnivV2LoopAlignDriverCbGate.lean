@@ -64,30 +64,25 @@ open UnivDecodeSpec UnivDecodeHelpersWp UnivDecodeHelpersWp7 UnivDecodeHelpersWp
 open UnivDecodeBridgeWpBase (lkDecodeModel lkDecodeDenNz_mono_on)
 open UnivArenaTotalSafetyWpLoop (SfModeVRootsIn sfModeVRootsBag modeVBlobDen_preserve_of_den)
 open UnivModeVRootedCbSafeGate4 (SfNativeBinTableMem)
-open UnivTcCicEnvWpInv (SfTcDyn SfTcCaches SfMapSemOk SfPsetSemOk sfTcCaches_extFramed)
-open UnivTcCicEnvWpZoneEx
-  (lkDecExtCoreSpec lkDecExtCoreSpec_mono lkTwoZoneExt_malloc_buf lkTwoZoneExt_free_buf)
-open UnivTcCicUnifiedWpBase
-  (rcUnit lkEnvLiveMemVerCov lkEnvLiveMemVerCov_to_ver lkEnvLiveMemVerCov_mono_on sfTcCachesMapRc)
+open UnivTcCicEnvWpInv (SfTcDyn SfTcCaches SfMapSemOk SfPsetSemOk)
+open UnivTcCicEnvWpZoneEx (lkDecExtCoreSpec lkTwoZoneExt_malloc_buf lkTwoZoneExt_free_buf)
+open UnivTcCicUnifiedWpBase (rcUnit lkEnvLiveMemVerCov lkEnvLiveMemVerCov_to_ver
+  lkEnvLiveMemVerCov_mono_on sfTcCachesMapRc)
 open UnivTcCicUnifiedWpExprEq (lkExprEqualHeapSpec)
-open UnivTcWhnfDeepWpBase
-  (rcAdd1 rcSupp rcFull rcSupp_sub_add1 LkRcInv heapReach_mono_root heapReach_of_heapLeOn
-   liveFootprint_reach)
-open UnivTcDefEqDeltaWpBase (LkHeapNoDanglingH LkLiveObjAtH)
+open UnivTcWhnfDeepWpBase (rcAdd1 rcSupp rcFull rcSupp_sub_add1 heapReach_mono_root)
+open UnivTcDefEqDeltaWpBase (LkLiveObjAtH)
 open UnivTcWhnfDeepWpInstBase (allocMapUnion)
 open UnivAlgNatRecWpBase (LkAlgHeapInvLe)
 open UnivTcTotalTermBase UnivTcTotalTermEnv
 open UnivMpzBoundLeBase UnivMpzBoundLePin UnivMpzBoundLeReach
-open UnivMpzBoundLeEnv (sfMpzBoundLeCompiledEnv)
 open UnivTcBudgetStepMemSafeBase UnivTcBudgetStepMemSafeTop
 open UnivTcCacheExitBase (sfCachesToLkDecodeTc sfMemSafeCachesWf_to_lkDecodeTc)
 open UnivSafeSnapTcTotalBase (lkDecodeTcToSfCaches sfSafeTcInv_to_sfTcCaches)
 open UnivV2SimpleIndSafeState (v2HeapInv)
 open UnivV2SimpleIndSafeSpecs (v2TcCacheBufs v2TcClearCachesSpec)
 open UnivV2AccelTcSafeBase (lkSfV2AccelCtxMem)
-open UnivV2AccelTcSafeTopBridgeBase
-  (lkTcDestroyExtCoreSpec lkTcDestroyExtCoreSpec_mono lkTcClearErrExtCoreSpec
-   sfV2AdMkCfg sfV2AdBridge_tcMem_to_region120)
+open UnivV2AccelTcSafeTopBridgeBase (lkTcDestroyExtCoreSpec lkTcDestroyExtCoreSpec_mono
+  lkTcClearErrExtCoreSpec sfV2AdMkCfg sfV2AdBridge_tcMem_to_region120)
 open UnivV2AccelTcSafeNb5Wp (lkSfV2NbVerifyExpTySpec)
 open UnivV2AccelTcPlugRo UnivV2AccelTcPlugBridge UnivV2AccelTcPlugOps
 open UnivV2Layer1bGlue (sfMpzBoundLe_budgetApi_7entries_Γ1b_rawExt)

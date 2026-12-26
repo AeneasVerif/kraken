@@ -63,17 +63,16 @@ open UnivArenaTotalSafetyWpBase
 open UnivArenaTotalSafetyWpLoop (SfModeVRootsIn modeVBlobDen_preserve_of_den)
 open UnivDeclStepTotalSafeBase UnivDeclStepTotalSafeDec
 open UnivModeVRootedCbSafeGate4 (SfNativeBinTableMem)
-open UnivTcCicEnvWpInv (SfTcCaches)
-open UnivTcCicUnifiedWpBase
-  (rcUnit lkEnvLiveMemVerCov lkEnvLiveMemVerCov_to_ver lkEnvLiveMemVerCov_mono_on sfTcCachesMapRc)
-open UnivTcWhnfDeepWpBase (rcAdd1 rcSupp rcFull heapReach_mono_root)
+open UnivTcCicUnifiedWpBase (rcUnit lkEnvLiveMemVerCov lkEnvLiveMemVerCov_to_ver
+  lkEnvLiveMemVerCov_mono_on sfTcCachesMapRc)
+open UnivTcWhnfDeepWpBase (rcAdd1 rcSupp rcFull)
 open UnivTcDefEqDeltaWpBase (LkLiveObjAtH)
 open UnivTcWhnfDeepWpInstBase (allocMapUnion)
-open UnivTcTotalTermBase (MsStep RcReachMs)
+open UnivTcTotalTermBase (RcReachMs)
 open UnivTcTotalTermEnv (AllocFramedIn)
-open UnivMpzBoundLeBase (LkHeapStrictSub lkHeapReachPart)
-open UnivMpzBoundLeReach
-  (lkHeapMaskTwoZone liveExprIn_mask_iff liveLpsIn_mask_iff rcReachMs_mask_iff heapReach_mask_iff)
+open UnivMpzBoundLeBase (lkHeapReachPart)
+open UnivMpzBoundLeReach (lkHeapMaskTwoZone liveExprIn_mask_iff liveLpsIn_mask_iff
+  rcReachMs_mask_iff)
 open UnivTcBudgetStepMemSafeBase (tcMemSafeDagConst)
 open UnivTcBudgetStepSoundScc (sfBudSccCovers_b sfCheckDisj5)
 open UnivSafeSnapTcTotalBase (lkDecodeTcToSfCaches sfSafeTcInv_to_sfTcCaches)

@@ -68,10 +68,8 @@ open UnivV2AccelTcSafeBase (lkSfV2AccelCtxMem)
 open UnivV2AccelTcSafeCbLifts (sfV2AccelCbEnv)
 open UnivV2AccelTcSafeTop (sfV2AdTcEnv)
 open UnivV2AccelTcPlugRo (LkMpzAllocClosedOn lkMpzAllocClosedOn_mono)
-open UnivV2SimpleIndSafeState (v2EnvRecArityOk v2HeapInv v2HeapInv_weaken)
+open UnivV2SimpleIndSafeState (v2HeapInv v2HeapInv_weaken)
 open UnivV2SimpleIndSafeSpecs (v2TcCacheBufs v2ExtFramedSplit)
-open UnivV2SimpleIndSafeTcAdapters (v2ExtFramed_of_split)
-open UnivAddIndTotalSafeBase (lkDecodeTcStateData_preserve_on)
 open UnivV2SimpleIndSafeTop (sfV2SimpleIndEnv)
 open UnivV2DriverWpRo UnivV2DriverWpDeclStep
 open UnivV2DriverWpLoop hiding lkSfV2AccelCtxMem

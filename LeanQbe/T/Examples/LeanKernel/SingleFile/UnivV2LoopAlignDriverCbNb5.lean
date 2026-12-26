@@ -58,7 +58,6 @@ open NativeBinWp NativeBinMulti
 open UnivHeapDen hiding LkHeapDen
 open UnivDecodeSpec UnivDecodeHelpersWp UnivDecodeHelpersWp7 UnivDecodeHelpersWp8
 open UnivDecodeBridgeWpBase (lkDecodeModel)
-open UnivArenaDriverWpModeV (lkSfVerifyEnvPinnedRealSpec)
 open UnivArenaTotalSafetyWpLoop (SfModeVRootsIn sfModeVRootsBag modeVBlobDen_preserve_of_den)
 open UnivModeVTotalSafeRo (lkDecodeObjsRo_ctor_ro)
 open UnivModeVTotalSafeGates (lkSfNbStrEqSliceRealSpec)
@@ -67,18 +66,15 @@ open UnivTcCicRuntimeWpBase (lkLiveHeapInv_extract_expr_data)
 open UnivTcCicEnvWpBase (liveCtor_sep liveCtor_field_cell64)
 open UnivTcCicEnvWpInv (SfTcCaches)
 open UnivTcCicEnvWpZoneEx (lkDecExtCoreSpec lkTwoZoneExt_to_liveHeapInv)
-open UnivTcCicEnvWpCtors
-  (lkLitMkExtSpec lkExprMkLitExtSpec lkExprMkAppExtSpec lkExprMkConstExtSpec)
+open UnivTcCicEnvWpCtors (lkLitMkExtSpec lkExprMkLitExtSpec lkExprMkAppExtSpec lkExprMkConstExtSpec)
 open UnivTcCicUnifiedWpBase (rcUnit lkEnvLiveMemVerCov lkEnvLiveMemVerCov_mono_on sfTcCachesMapRc)
 open UnivTcCicUnifiedWpExprEq (lkExprEqualHeapSpec)
-open UnivTcWhnfDeepWpBase
-  (rcAdd1 rcSupp rcFull rcSupp_sub_add1 rcAdd1_self_pos LkRcInv heapReach_mono_root)
-open UnivTcDefEqDeltaWpBase (LkHeapNoDanglingH LkLiveObjAtH)
+open UnivTcWhnfDeepWpBase (rcAdd1 rcSupp rcFull rcSupp_sub_add1 rcAdd1_self_pos heapReach_mono_root)
+open UnivTcDefEqDeltaWpBase (LkLiveObjAtH)
 open UnivTcWhnfDeepWpInstBase (allocMapUnion)
 open UnivAlgNatRecWpBase (LkAlgHeapInvLe)
 open UnivTcTotalTermBase UnivTcTotalTermEnv
 open UnivMpzBoundLeBase UnivMpzBoundLeCoreOps UnivMpzBoundLePin UnivMpzBoundLeReach
-open UnivMpzBoundLeEnv (sfMpzBoundLeCompiledEnv)
 open UnivMpzBoundLePart3a (SfMemSafeAccelReachExtOk)
 open UnivTcBudgetStepMemSafeBase UnivTcBudgetStepMemSafeTop
 open UnivV2SimpleIndSafeSpecs (v2TcClearCachesSpec)
@@ -86,10 +82,10 @@ open UnivV2AccelTcSafeBase (lkSfV2AccelCtxMem)
 open UnivV2AccelTcSafeTopBridgeBase (lkTcDestroyExtCoreSpec)
 open UnivV2AccelTcSafeCbLifts (sfV2AccelCbEnv)
 open UnivV2AccelTcSafeModeVWp (lkSfV2AccelCbSpec)
-open UnivV2AccelTcSafeNb5Wp
-  (lkSfV2NbVerifyExpTySpec lkSfV2NativeBinCbSpec lkSfV2Nb5TableFindSpec lkSfV2IsBaMkNameSpec)
-open UnivV2AccelTcSafeNb5Wp2
-  (lkSfV2Nb5RecognizeSpec lkSfV2Nb5CheckProofSpec lkSfV2Nb5RunBinSpec lkSfV2NativeBin5CbSpec)
+open UnivV2AccelTcSafeNb5Wp (lkSfV2NbVerifyExpTySpec lkSfV2NativeBinCbSpec lkSfV2Nb5TableFindSpec
+  lkSfV2IsBaMkNameSpec)
+open UnivV2AccelTcSafeNb5Wp2 (lkSfV2Nb5RecognizeSpec lkSfV2Nb5CheckProofSpec lkSfV2Nb5RunBinSpec
+  lkSfV2NativeBin5CbSpec)
 open UnivV2AccelTcPlugRo UnivV2AccelTcPlugRo2 UnivV2AccelTcPlugRo3 UnivV2AccelTcPlugStd3
 open UnivV2AccelTcPlugBridge UnivV2AccelTcPlugGate UnivV2AccelTcPlugOps UnivV2AccelTcPlugNb4
 open UnivV2AccelTcPlugNb5RecMr128

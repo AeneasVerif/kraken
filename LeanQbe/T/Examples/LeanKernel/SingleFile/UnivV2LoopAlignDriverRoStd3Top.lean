@@ -56,7 +56,6 @@ open UnivAlgNatRecWpBase (LkAlgHeapInvLe)
 open UnivArenaDriverWpBase
 open UnivModeVTotalSafeRo UnivModeVTotalSafeGates UnivModeVRootedCbSafeLifts
 open UnivTcCicUnifiedWpBase (lkEnvLiveMemVerCov)
-open UnivTcWhnfDeepWpBase (rcSupp)
 open UnivV2AccelTcPlugRo UnivV2AccelTcPlugRo2 UnivV2AccelTcPlugRo3 UnivV2AccelTcPlugStd3
 open UnivV2LoopAlignDriverRoStd3
 open scoped LeanQbe.T.FC

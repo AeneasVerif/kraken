@@ -63,11 +63,11 @@ open UnivDecodeSpec UnivDecodeBridgeWpBase UnivDecodeHelpersWp UnivDecodeHelpers
 open UnivDecodeHelpersWp7 UnivDecodeHelpersWp8 UnivDecodeHelpersWp9
 open UnivArenaDriverWpBase UnivArenaDriverWpExt UnivArenaDriverWpModeV
 open UnivArenaTotalSafetyWpBase UnivArenaTotalSafetyWpLoop
-open UnivTcCicEnvWpZoneEx (lkDecExtCoreSpec lkDecExtCoreSpec_mono lkTwoZoneExt_free_buf)
-open UnivTcWhnfDeepWpBase (rcAdd1 rcSupp)
+open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_free_buf)
+open UnivTcWhnfDeepWpBase (rcSupp)
 open UnivV2AccelTcPlugRo (LkMpzAllocClosedOn)
-open UnivV2SimpleIndSafeState (v2HeapInv v2HeapInv_weaken v2HeapInv_dec)
-open UnivV2Std3GateWpTop (lkV2IndMkShortNameEqSpec sfV2Std3GateEnv sfV2Std3GateFns)
+open UnivV2SimpleIndSafeState (v2HeapInv)
+open UnivV2Std3GateWpTop (sfV2Std3GateEnv sfV2Std3GateFns)
 open UnivV2DriverWpRo UnivV2DriverWpDeclStep UnivV2DriverWpLoop UnivV2DriverWpModeV
 open UnivV2DriverWpTopBase UnivV2DriverWpTop
 open UnivV2DriverBodyCloseChain

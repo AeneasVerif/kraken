@@ -32,7 +32,7 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# V2 Loop Invariant Alignment — Zero-`hEnvSub` `lk_sf_check_expr_std3` Safe-Miss Discharge
+# V2 Loop Invariant Alignment — Zero-`hEnvSub` `lk_ro_cinfo_is_safe_decl` & Canonical Std3 Leaves
 (`SingleFile/UnivV2LoopAlignDriverRoStd3`)
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
@@ -40,17 +40,19 @@ meta import LeanQbe.T.Native.Std3Guard
 `0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, **ZERO new public/open `structure`/`inductive`/
 `class`/`abbrev .*Hyp`**):
 
-Removes `LkMpzAllocClosedOn` / `hEnvSub` completely from `lk_sf_check_expr_std3` so Mode-V Kissat
+Base read-only std3 leaf WPs removing `LkMpzAllocClosedOn` / `hEnvSub` so Mode-V Kissat
 acceleration remains unconditionally memory-safe after `SimpleInductV2` adds arbitrary inductive,
 ctor, and recursor constants to `env`:
-1. `lkRoNameIsStd3AxSafeSpec` (`lk_ro_name_is_std3_axiom_safe_wp`),
-   `lkRoCinfoIsSafeDeclSafeSpec` (`lk_ro_cinfo_is_safe_decl_safe_wp`),
-   `lkSfCheckCanonStd3AxSafeSpec` (`lk_sf_check_canon_std3_axiom_safe_wp`):
-   strictly read-only total-safety WPs directly over `LkDecodeObjsRo (lkHeapGoodMpz H) mObjOk` +
+1. `lkRoNameIsStd3AxSafeSpec` (`lkRoNameIsStd3AxSafeSpec_mono`),
+   `lkRoCinfoIsSafeDeclSafeSpec` (`lkRoCinfoIsSafeDeclSafeSpec_mono`), and
+   `lkSfCheckCanonStd3AxSafeSpec` (`lkSfCheckCanonStd3AxSafeSpec_mono`):
+   strictly read-only total-safety specs directly over `LkDecodeObjsRo (lkHeapGoodMpz H) mObjOk` +
    `LkBadMpzRo H mObjBad` (`LiveCInfoIn H`, ZERO `mpAlloc < 2^31` required!).
-2. `lkSfStd3NoEnvClSpecs`, `lkSfCheckExprStd3NoEnvClSpec`, `sfCanonΓL1_has_check_expr_std3_noEnvCl`,
-   and `plug_checkExprStd3_noEnvCl`: complete compiled `lk_sf_check_expr_std3` total-safety
-   discharge with ZERO `LkMpzAllocClosedOn` and ZERO `hEnvSub`!
+2. `sfCanonΓL1_has_cinfo_safe_and_canon_ax`: lifts both `lk_ro_cinfo_is_safe_decl` and
+   `lk_sf_check_canon_std3_axiom` directly into `sfCanonΓL1 lkSfRtLiveMod ro`.
+
+See `UnivV2LoopAlignDriverRoStd3Top.lean` for `lkSfStd3SafeSpecs`, `lkSfCheckExprStd3SafeSpec`,
+and `plug_checkExprStd3_noEnvCl`.
 -/
 
 set_option autoImplicit false
@@ -66,7 +68,7 @@ open Core.Spec Core.Expr Core.ExprMap Core.ProofsTwoZone Core.FullCert
 open Env.Decl Env.Spec Env.ProofsEnv Env.Std3CleanCacheC0 Env.Std3CleanCacheWp
 open Env.ProofsUpstreamBase Env.WhnfCore Env.C0pp1Prelude Env.Quot
 open TypeChecker.LocalCtx
-open TypeChecker.EngineWpState (SpecMono lkCps lkCps_mono)
+open TypeChecker.EngineWpState (SpecMono lkCps)
 open Accel.Hook.Codec Accel.Hook.Spec Accel.Hook.ProofGateSpec
 open Accel.Hook.ProofGate Accel.Hook.EnvPinned Accel.Hook.DispatchWp Accel.Hook.Cert
 open Accel.Hook.DispatchWpCert
@@ -74,14 +76,10 @@ open Accel.Hook.ProofsBase Accel.Hook.Proofs Accel.Hook.ProofGateCoreProofs
 open Kernel Decode Wp WpDecode FullWpBadHdr FullWpL1Check FullWpL1Env FullWpL1Clean
 open FullWpCanon FullWpEmbed
 open UnivHeapDen hiding LkHeapDen
-open UnivAlgNatRecWpBase (LkAlgHeapInvLe)
 open UnivCanonAxiomsWp
 open UnivArenaDriverWpBase UnivModeVTotalSafeRo UnivModeVTotalSafeGates UnivModeVRootedCbSafeLifts
-open UnivTcWhnfDeepWpBase (rcSupp)
-open UnivTcCicUnifiedWpBase (lkEnvLiveMemVerCov)
 open UnivV2AccelTcPlugRo UnivV2AccelTcPlugRo2 UnivV2AccelTcPlugRo3
 open UnivV2AccelTcPlugBridge UnivV2AccelTcPlugStd3
-open UnivLeafQuotSafeBase (sfCanonΓL1_has_env_is_entry_clean_q)
 open scoped LeanQbe.T.FC
 
 attribute [local irreducible] sfCanonΓL1

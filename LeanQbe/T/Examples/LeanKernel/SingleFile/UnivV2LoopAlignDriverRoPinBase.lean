@@ -33,7 +33,7 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# V2 Loop Invariant Alignment — Zero-`hEnvSub` `lk_sf_verify_env_pinned` Safe-Miss Discharge
+# V2 Loop Invariant Alignment — Zero-`hEnvSub` RO Equality Base WPs
 (`SingleFile/UnivV2LoopAlignDriverRoPinBase`)
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
@@ -41,19 +41,20 @@ meta import LeanQbe.T.Native.Std3Guard
 `0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, **ZERO new public/open `structure`/`inductive`/
 `class`/`abbrev .*Hyp`**):
 
-Removes `LkMpzAllocClosedOn` / `hEnvSub` completely from `lk_sf_verify_env_pinned` so Mode-V Kissat
-acceleration remains unconditionally memory-safe after `SimpleInductV2` adds arbitrary inductive,
-ctor, and recursor constants to `env`:
-1. Safe-miss total-safety WPs over `LkDecodeObjsRo (lkHeapGoodMpz H) mObjOk` + `LkBadMpzRo H
-mObjBad`
-   (`LiveCInfoIn H`, ZERO `mpAlloc < 2^31` required!) for `lk_ro_list_name_eq`,
-   `lk_ro_level_eq_buf`,
-   `lk_ro_list_level_eq_buf`, `lk_ro_lit_eq`, `lk_ro_expr_leaf_eq`, `lk_ro_expr_eq`,
-   `lk_ro_check_cval`, `lk_ro_check_rec_rules`, and `lk_ro_check_pin_entry`.
-2. `lkSfVerifyEnvPinnedSafeSpec` (`_mono`) + `sfCanonΓL1_has_verify_env_pinned_safe` +
-   `plug_verifyEnvPinned_noEnvCl`: complete compiled `lk_sf_verify_env_pinned` discharge over
-   `LkTwoZoneExtInv + LkAlgHeapInvLe + lkEnvLiveMemVerCov` with **ZERO `LkMpzAllocClosedOn`** and
-   **ZERO `hEnvSub`**!
+Base read-only structural-equality WPs for `lk_sf_verify_env_pinned` over
+`LkDecodeObjsRo (lkHeapGoodMpz H) mObjOk` + `LkBadMpzRo H mObjBad` (ZERO `mpAlloc < 2^31` /
+`LkMpzAllocClosedOn` / `hEnvSub` required!):
+1. `rpListNameEqSafeSpec` and `rpExprEqSafeSpec`: total-safety safe-miss specs for
+   `lk_ro_list_name_eq` and `lk_ro_expr_eq` (with internal WPs for `lk_ro_level_eq_buf`,
+   `lk_ro_list_level_eq_buf`, `lk_ro_lit_eq`, and `lk_ro_expr_leaf_eq`).
+2. `sfCanonΓL1_has_ro_pin_base_safe`: lifts all 8 read-only structural-equality leaves
+   (`lk_ro_is_ptr`, `lk_ro_get_tag`, `lk_ro_ctor_get`, `lk_ro_ctor_get_u8`,
+   `lk_ro_nat_eq_small`, `lk_ro_name_eq`, `lk_ro_list_name_eq`, `lk_ro_expr_eq`) directly
+   into `sfCanonΓL1 lkSfRtLiveMod ro`.
+
+See `UnivV2LoopAlignDriverRoPin.lean` for the downstream pin-checker WPs (`lk_ro_check_cval`,
+`lk_ro_check_rec_rules`, `lk_ro_check_pin_entry`), `lkSfVerifyEnvPinnedSafeSpec`,
+`sfCanonΓL1_has_verify_env_pinned_safe`, and `plug_verifyEnvPinned_noEnvCl`.
 -/
 
 set_option autoImplicit false
@@ -68,7 +69,6 @@ open Runtime.LeanObj Runtime.Spec Runtime.ProofsLeanObj Runtime.ProofsTwoZoneExt
 open Core.Spec Core.Expr Core.ProofsTwoZone
 open Env.Decl Env.Spec Env.ProofsEnv Env.Std3CleanCacheC0 Env.Std3CleanCacheWp
 open Env.ProofsUpstreamBase
-open TypeChecker.EngineWpState (SpecMono lkCps lkCps_mono)
 open Accel.Hook.Codec Accel.Hook.Spec Accel.Hook.ProofGateSpec
 open Accel.Hook.ProofGate Accel.Hook.EnvPinned Accel.Hook.DispatchWp Accel.Hook.Cert
 open Accel.Hook.DispatchWpCert
@@ -77,10 +77,8 @@ open Accel.Hook.ProofGateCoreProofs
 open Kernel Decode Wp WpDecode FullWpBadHdr FullWpL1Check FullWpL1Env FullWpL1Clean
 open FullWpCanon FullWpEmbed
 open UnivHeapDen hiding LkHeapDen
-open UnivAlgNatRecWpBase (LkAlgHeapInvLe)
 open UnivArenaDriverWpBase UnivArenaDriverWpModeV
 open UnivModeVTotalSafeRo UnivModeVTotalSafeGates UnivModeVRootedCbSafeLifts
-open UnivTcCicUnifiedWpBase (lkEnvLiveMemVerCov)
 open UnivV2AccelTcPlugRo UnivV2AccelTcPlugRo2 UnivV2AccelTcPlugRo3 UnivV2AccelTcPlugBridge
 open scoped LeanQbe.T.FC
 
