@@ -657,6 +657,14 @@ private def delabRmRegRegOp (stem : String) (aw : Width) : X64DelabM (TSyntax `x
   let src2 ← withNaryArg 3 (delabRegOrMemOperand aw)
   `(x64_instr| $op:x64_rm_reg_reg_op $src2:x64_operand, $src1:x64_reg, $dst:x64_reg)
 
+/-- Delaborate `xadd` or `cmpxchg`. -/
+private def delabXaddOp (stem : String) (aw : Width) (sfx : String) :
+    X64DelabM (TSyntax `x64_instr) := do
+  let op := mkSuffixed `x64_xadd_op stem sfx
+  let dst ← withNaryArg 1 (delabRegOrMemOperand aw)
+  let src ← withNaryArg 2 delabReg
+  `(x64_instr| $op:x64_xadd_op $src:x64_reg, $dst:x64_operand)
+
 /-- Delaborate an `Operation w` inside `Instr.regular aw w op` into an `x64_instr`. -/
 private def delabOperation (aw : Width) (w? : Option Width) : X64DelabM (TSyntax `x64_instr) := do
   let sfx := widthSuffix w?
@@ -771,6 +779,8 @@ private def delabOperation (aw : Width) (w? : Option Width) : X64DelabM (TSyntax
     let src : TSyntax `x64_reg_or_mem ← `(x64_reg_or_mem| $src:x64_reg)
     let src : TSyntax `x64_operand ← `(x64_operand| $src:x64_reg_or_mem)
     `(x64_instr| $op:x64_xchg_op $src:x64_operand, $dst:x64_operand)
+  | Operation.xadd _ _ _ => delabXaddOp "xadd" aw sfx
+  | Operation.cmpxchg _ _ _ => delabXaddOp "cmpxchg" aw sfx
   | Operation.rorx _ _ _ _ =>
     let op := mkSuffixed `x64_rorx_op "rorx" ""
     let dst ← withNaryArg 1 delabReg
