@@ -405,6 +405,22 @@ structure StatusFlags.from_result.Remaining where
     zf := result == BitVec.zero _
     sf := result.msb, cf := f.cf, af := f.af, of := f.of }
 
+/-- The status flags of `a + b`, as `add` sets them. -/
+@[kstep] def StatusFlags.from_add {w} (a b : BitVec w) : StatusFlags :=
+  let v := a + b
+  .from_result v {
+    cf := v.unsigned != a.unsigned + b.unsigned
+    af := (v.take 4).unsigned != (a.take 4).unsigned + (b.take 4).unsigned,
+    of := v.signed != a.signed + b.signed }
+
+/-- The status flags of `a - b`, as `sub` and `cmp` set them. -/
+@[kstep] def StatusFlags.from_sub {w} (a b : BitVec w) : StatusFlags :=
+  let v := a - b
+  .from_result v {
+    cf := v.unsigned != a.unsigned - b.unsigned
+    af := (v.take 4).unsigned != (a.take 4).unsigned - (b.take 4).unsigned,
+    of := v.signed != a.signed - b.signed }
+
 
 
 /-- A string instruction's pointer register, read at the address size. -/
@@ -818,31 +834,24 @@ set_option maxHeartbeats 1000000
     next { (s.setReg dst v) with status := { cf := false, pf := false, af := false, zf, sf := false, of := false } })
   -- Without `lock`: a load, then a store; not atomic.
   | .xadd dst src =>
-    dst.interp s p (fun a s =>
-    let b := s.regs.get src
-    let v := a + b
-    let status := .from_result v {
-      cf := v.unsigned != a.unsigned + b.unsigned
-      af := (v.take 4).unsigned != (a.take 4).unsigned + (b.take 4).unsigned,
-      of := v.signed != a.signed + b.signed }
-    let s := { s with status }
-    -- When `dst` is `src` itself (`xadd %eax, %eax`), it ends with the sum.
-    s.set dst v p (fun s => next (if dst == .reg src then s else s.setReg src a)))
+    dst.interp s p (fun old_dst s =>
+    let old_src := s.regs.get src
+    let sum := old_dst + old_src
+    let s := { s with status := .from_add old_dst old_src }
+    -- `xadd %rax, (%rax)` stores to (%rax) computed *before* `%rax` is updated.
+    s.set dst sum p (fun s => next (if dst == .reg src then s else s.setReg src old_dst)))
   -- Without `lock`: a load, then a store; not atomic. A memory destination is
   -- written even when the comparison fails, with its old value.
   | .cmpxchg dst src =>
-    let acc := s.regs.get (.low .rax w)
-    dst.interp s p (fun a s =>
-    let v := acc - a
-    let status := .from_result v {
-      cf := v.unsigned != acc.unsigned - a.unsigned
-      af := (v.take 4).unsigned != (acc.take 4).unsigned - (a.take 4).unsigned,
-      of := v.signed != acc.signed - a.signed }
-    let s := { s with status }
-    if a == acc then s.set dst (s.regs.get src) p next
+    let accumulator := s.regs.get (.low .rax w)
+    dst.interp s p (fun old_dst s =>
+    let difference := accumulator - old_dst
+    let s := { s with status := .from_sub accumulator old_dst }
+    if difference == 0 then s.set dst (s.regs.get src) p next
     else match dst with
-      | .reg _ => next (s.setReg (.low .rax w) a)
-      | .mem _ => s.set dst a p (fun s => next (s.setReg (.low .rax w) a)))
+      | .reg _ => next (s.setReg (.low .rax w) old_dst)
+      -- `cmpxchg %rbx, (%rax)` computes the memory operand *before* `%rax` is updated.
+      | .mem _ => s.set dst old_dst p (fun s => next (s.setReg (.low .rax w) old_dst)))
   | .bt a b => s.bitTest a b p none next
   | .bts dst src => s.bitTest dst src p (some (· ||| ·)) next
   | .btr dst src => s.bitTest dst src p (some (fun a m => a &&& ~~~m)) next

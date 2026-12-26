@@ -34,3 +34,13 @@ movq $-1, %r11
 movq $-2, %rax
 movl $7, %r12d
 cmpxchgl %r12d, %r11d       # rax = 0xffffffff, r11 = -1, ZF = 0
+
+# Failure on memory whose base is the accumulator: the old value is stored
+# back to the address rax held before cmpxchg wrote rax. `cmp` then sets the
+# flags, which depended on the address.
+movq $42, -24(%rsp)
+leaq -24(%rsp), %rax
+movq $1, %rbx
+cmpxchgq %rbx, (%rax)       # fails; rax = 42, mem = 42
+movq -24(%rsp), %r13
+cmpq %r13, %rax
