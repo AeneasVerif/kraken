@@ -27,7 +27,12 @@ meta import LeanQbe.T.Native.Std3Guard
 
 1. **Decidable Zero-Hook Grand-Fusion Domain (`lkSfV2SingleFileStd3NoMDataNoDefnThmIndDom`):**
    accepts `100%` of malformed streams, valid empty `LKSF` streams (`[]`), AND all `.mdata`-free
-   `axDecl`/`quotDecl`/`opaqueDecl`/`mutualDefnDecl` streams (`noDefnThmInd`).
+   `axDecl`/`quotDecl`/`opaqueDecl`/`mutualDefnDecl` streams (`noDefnThmInd`). Note: starting
+   from the empty initial env, valid empty `LKSF` (`[]`) is accepted (`rc = 0`,
+   `SfStreamSoundDeclContainsCastB8 []`), while all malformed streams and all non-empty
+   `axDecl`/`quotDecl`/`opaqueDecl`/`mutualDefnDecl`-headed streams from the empty initial env
+   are rejected (`rc ≠ 0`) by `lk_sf_v2_check_std3_decl` with total memory safety (`XPost := False`,
+   `0` leaks).
 2. **Sound Acyclic Wrapper Chain (`gfAdPost_has_single_file_std3_sound`):**
    upgrades `v2AlignAdPost_has_single_file_std3` directly onto `v2CheckStd3DeclSoundSpec`
    (certifying `rc = 1#32 → LkDeclStd3GateOk H' envD d` on `LkTwoZoneExtInv + v2HeapInv +
@@ -1090,7 +1095,10 @@ private theorem gf_tcState_destroy_free_step {rt stRaw envRaw : BitVec 64} {stCa
 
 /-- **Zero-Hook `lk_sf_v2_check_file_from_empty` Fusion (`gfZeroHyp_checkFileFromEmpty_sound`):**
 works for BOTH Plain (`hooks = 0#64`) AND LIVE Mode-V (`hooks = blk + 400#64 ≠ 0#64`) with
-ZERO soundness hooks and ZERO memory-safety hooks across every `noDefnThmInd` declaration list! -/
+ZERO soundness hooks and ZERO memory-safety hooks across every `noDefnThmInd` declaration list!
+Starting from the empty initial env, `[]` is accepted (`rc = 0`,
+`SfStreamSoundDeclContainsCastB8 []`), while any non-empty `noDefnThmInd`-headed stream is
+rejected (`rc ≠ 0`) by `lk_sf_v2_check_std3_decl` with total memory safety (`0` leaks). -/
 public theorem gfZeroHyp_checkFileFromEmpty_sound {ro : RoState} {Ψ_ad : CodeSpecEnv}
     {rt declsPtr nDecls hooks : BitVec 64} {dPtrs : List (BitVec 64)} {ds : List LkDecl}
     {H : LkHeapMap} {ext : AllocMap} {hBag rest : Bag} {mH : Mem 64} {m : Mem 64}

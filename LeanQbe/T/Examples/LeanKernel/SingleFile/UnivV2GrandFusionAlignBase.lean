@@ -38,8 +38,9 @@ Base memory, framing, and teardown helpers for `UnivV2GrandFusionAlignLoop`:
   `gfa_mvBlkMid_to_region416`, `gfa_array64_get_cell`, `gfa_mpzClosed_anti`,
   `gfa_split_tcBufs`, `gfa_decls_pos`, `gfa_blk_add_ne0`, `gfa_env_mem_erase`,
   `gfa_mvBlk_out_add_slack`, `gfa_mvBlk_out_drop_slack`, `gfa_env_es_mem`,
-  `gfa_tc_not_buf_of`, `gfa_tc_base_not_buf`, `gfa_out_same_dom`, `gfa_decls_free_st`,
-  `gfa_decls_after_loop`: Mode-V block framing and post-loop teardown helpers!
+  `gfa_tc_not_buf_of`, `gfa_tc_base_not_buf`, `gfa_out_same_dom`, `gfa_mvBlk_init_roDisj`,
+  `gfa_decls_free_st`, `gfa_decls_after_loop`: Mode-V block framing, RO-disjointness, and
+  post-loop teardown helpers!
 -/
 
 set_option autoImplicit false
@@ -1063,8 +1064,98 @@ public theorem gfa_decls_after_loop
     hEnv4 hInv4 (lkMpzAllocClosedOn_mono hleR4 hCl') hBlk4' (hKeepD stRaw stCap hStNotBuf hStE')
     (fun c hc => hKeepD envRaw c hEnvNotBuf (hEnvK' c hc)) hSp4 hm4'
 
-/-! ## 1. Aligned Mode-V Declaration Loop Fusing MR 201 Zero-Hook Safety + Soundness -/
-
+public theorem gfa_mvBlk_init_roDisj {roMem : Mem 64}
+    {blk mvPtr rsl ev csH pins np nbTbl jitExecFn : BitVec 64} {pad2 : BitVec 32}
+    {mRest m2 m3 : Mem 64}
+    (hdisj2 : m2.inter roMem = ∅)
+    (hm2 : (region (blk + 216#64) 416 ⋆
+      lkSfModeVSpecMem mvPtr rsl ev 0#64 0#64 0#64 csH pins np 1#32 pad2 ⋆ Eq mRest) m2)
+    (hm3 : (lkSfModeVSpecMem mvPtr rsl ev 0#64 0#64 0#64 csH pins np 1#32 pad2 ⋆
+      lkSfHookCfgMem (blk + 216#64) rsl ev pins np ⋆
+      lkSfWpTriggerMem (blk + 248#64) 0#32 0#32 0#64 0#64 0#64 0#64 0#64 ⋆
+      lkSfModeVCtxMem (blk + 296#64) blk (blk + 216#64) (blk + 248#64)
+        0#64 0#64 0#64 csH jitExecFn 0#64 0#64 64#64 128#64 0#64 ⋆
+      lkSfNativeBinTrigMem (blk + 448#64) 0#64 0#64 0#64 0#64 0#64 0#64 0#64 ⋆
+      lkSfNativeBinCtxMem (blk + 504#64) blk pins np nbTbl 1#64 (blk + 448#64) (blk + 624#64)
+        0#64 0#64 0#64 64#64 128#64 0#64 ⋆
+      lkSfV2AccelCtxMem (blk + 608#64) (blk + 296#64) (blk + 504#64) ⋆
+      array64 (blk + 624#64) [csH] ⋆ region (blk + 400#64) 48 ⋆ Eq mRest) m3) :
+    m3.inter roMem = ∅ := by
+  have hArrReg : ∀ (p : BitVec 64) (xs : List (BitVec 64)) (m1 : Mem 64),
+      xs.length * 8 ≤ 2 ^ 64 → array64 p xs m1 → region p (xs.length * 8) m1 :=
+        fun p xs m1 hfit ha => by
+    have := sf_array64_to_region (base := p) (vs := xs) hfit (R := emp) (by rw [sep_emp]; exact ha)
+    rwa [sep_emp] at this
+  have h1 := UnivArenaDriverWpModeV.lkSfModeVBlockMid_to_region184 (by fperm hm3)
+  have h3 := sep_mono (P := lkSfNativeBinTrigMem (blk + 448#64) 0#64 0#64 0#64 0#64 0#64 0#64 0#64)
+    (fun m1 hx => hArrReg (blk + 448#64) [0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64] m1 (by simp)
+      (by unfold lkSfNativeBinTrigMem at hx
+          simp only [array64_cons, array64_nil, sep_emp, BitVec.add_assoc, BitVec.reduceAdd] at hx ⊢
+          fperm hx)) (by fperm h1)
+  have h4 := sep_mono (P := lkSfNativeBinCtxMem (blk + 504#64) blk pins np nbTbl 1#64
+      (blk + 448#64) (blk + 624#64) 0#64 0#64 0#64 64#64 128#64 0#64)
+    (fun m1 hx => hArrReg (blk + 504#64) [blk, pins, np, nbTbl, 1#64, blk + 448#64, blk + 624#64,
+      0#64, 0#64, 0#64, 64#64, 128#64, 0#64] m1 (by simp)
+      (by unfold lkSfNativeBinCtxMem at hx
+          simp only [array64_cons, array64_nil, sep_emp, BitVec.add_assoc, BitVec.reduceAdd] at hx ⊢
+          fperm hx)) (by fperm h3)
+  have h5 := sep_mono (P := lkSfV2AccelCtxMem (blk + 608#64) (blk + 296#64) (blk + 504#64))
+    (fun m1 hx => hArrReg (blk + 608#64) [blk + 296#64, blk + 504#64] m1 (by simp)
+      (by unfold lkSfV2AccelCtxMem at hx
+          simp only [array64_cons, array64_nil, sep_emp, BitVec.add_assoc, BitVec.reduceAdd] at hx ⊢
+          fperm hx)) (by fperm h4)
+  have h6 := sep_mono (P := array64 (blk + 624#64) [csH])
+    (fun m1 hx => hArrReg (blk + 624#64) [csH] m1 (by simp) hx) (by fperm h5)
+  have m232 := dl_reg_join (a := blk + 216#64) (n1 := 184) (n2 := 48) (by decide)
+    (by rw [show blk + 216#64 + BitVec.ofNat 64 184 = blk + 400#64 by bv_omega]; fperm h6)
+  have m288 := dl_reg_join (a := blk + 216#64) (n1 := 232) (n2 := 56) (by decide)
+    (by rw [show blk + 216#64 + BitVec.ofNat 64 232 = blk + 448#64 by bv_omega]; fperm m232)
+  have m392 := dl_reg_join (a := blk + 216#64) (n1 := 288) (n2 := 104) (by decide)
+    (by rw [show blk + 216#64 + BitVec.ofNat 64 288 = blk + 504#64 by bv_omega]; fperm m288)
+  have m408 := dl_reg_join (a := blk + 216#64) (n1 := 392) (n2 := 16) (by decide)
+    (by rw [show blk + 216#64 + BitVec.ofNat 64 392 = blk + 608#64 by bv_omega]; fperm m392)
+  have m416 : (region (blk + 216#64) 416 ⋆
+      (lkSfModeVSpecMem mvPtr rsl ev 0#64 0#64 0#64 csH pins np 1#32 pad2 ⋆ Eq mRest)) m3 := by
+    have h := dl_reg_join (a := blk + 216#64) (n1 := 408) (n2 := 8) (by decide)
+      (by rw [show blk + 216#64 + BitVec.ofNat 64 408 = blk + 624#64 by bv_omega]; fperm m408)
+    fperm h
+  obtain ⟨mRg2, m2b, hu2, _, hRg2, h2b⟩ := sep_iff.mp (by fperm hm2 :
+    (region (blk + 216#64) 416 ⋆
+      (lkSfModeVSpecMem mvPtr rsl ev 0#64 0#64 0#64 csH pins np 1#32 pad2 ⋆ Eq mRest)) m2)
+  obtain ⟨mMv2, mR2, hu2b, _, hMv2, hR2⟩ := sep_iff.mp h2b; subst hR2
+  obtain ⟨mRg3, m3b, hu3, _, hRg3, h3b⟩ := sep_iff.mp m416
+  obtain ⟨mMv3, mR3, hu3b, _, hMv3, hR3⟩ := sep_iff.mp h3b; subst hR3
+  have hMvEq : mMv3 = mMv2 := by
+    have hEqD : ∀ {p : Mem 64} (a b : Mem 64), Eq p a → Eq p b → a = b :=
+      fun _ _ ha hb => ha.symm.trans hb
+    have hSD : ∀ {P1 P2 : Mem 64 → Prop},
+        (∀ a b, P1 a → P1 b → a = b) → (∀ a b, P2 a → P2 b → a = b) →
+        ∀ a b, (P1 ⋆ P2) a → (P1 ⋆ P2) b → a = b := by
+      intro P1 P2 hp1 hp2 a b ha hb
+      obtain ⟨a1, a2, hua, _, ha1, ha2⟩ := sep_iff.mp ha
+      obtain ⟨b1, b2, hub, _, hb1, hb2⟩ := sep_iff.mp hb
+      rw [← hua, ← hub, hp1 a1 b1 ha1 hb1, hp2 a2 b2 ha2 hb2]
+    unfold lkSfModeVSpecMem cell64 cell at hMv2 hMv3
+    exact hSD (hSD (hSD (hSD (hSD (hSD (hSD (hSD (hSD hEqD hEqD) hEqD) hEqD) hEqD) hEqD)
+      hEqD) hEqD) hEqD) hEqD mMv3 mMv2 hMv3 hMv2
+  apply ExtHashMap.ext_getElem?; intro k
+  rw [ExtHashMap.inter_eq, ExtHashMap.getElem?_inter, ExtHashMap.getElem?_empty]
+  by_cases hkr : k ∈ roMem
+  · rw [ite_eq_left hkr]; refine ExtHashMap.getElem?_eq_none fun hk3 => ?_
+    have hk2 : k ∈ m2 := by
+      rw [← hu3, ← hu3b, ExtHashMap.union_eq, ExtHashMap.union_eq, ExtHashMap.mem_union_iff,
+        ExtHashMap.mem_union_iff] at hk3
+      rw [← hu2, ← hu2b, ExtHashMap.union_eq, ExtHashMap.union_eq, ExtHashMap.mem_union_iff,
+        ExtHashMap.mem_union_iff]
+      rcases hk3 with h | h | h
+      · exact Or.inl ((UnivAddDeclIndWpBase.region_mem_iff hRg2 k).mpr
+          ((UnivAddDeclIndWpBase.region_mem_iff hRg3 k).mp h))
+      · exact Or.inr (Or.inl (hMvEq ▸ h))
+      · exact Or.inr (Or.inr h)
+    have hi : k ∈ m2.inter roMem := by
+      rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff]; exact ⟨hk2, hkr⟩
+    rw [hdisj2] at hi; exact ExtHashMap.not_mem_empty hi
+  · rw [ite_eq_right hkr]
 
 #assert_std3 gfa_safeAtDecls
 #assert_std3 gfa_sfEnvLiveCore_to_loopInv
@@ -1087,5 +1178,6 @@ public theorem gfa_decls_after_loop
 #assert_std3 gfa_out_same_dom
 #assert_std3 gfa_decls_free_st
 #assert_std3 gfa_decls_after_loop
+#assert_std3 gfa_mvBlk_init_roDisj
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2GrandFusionAlignBase

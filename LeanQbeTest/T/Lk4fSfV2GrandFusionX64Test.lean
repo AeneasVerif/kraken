@@ -33,30 +33,38 @@ the **REAL compiled `1,345`-function, `670 KB`, `8 MiB`-stack Kissat-enabled x86
 `lkSfV2KissatX64Img`** under **`Amd64.Native.byteSemRoRel8M`**, discharging ALL
 `v2ObsEnvAll` / `v2ObsEnvPostMono` / `v2ObsCodeSpecAll` / `v2ObsCodeSpecMono` obligations
 unconditionally via `UnivV2GrandFusionAll` (`0` `hA0`, `0` `hM0`, `0` `hSemA`, `0` `hSemM`,
-`0` `hΨA`, `0` `hΨM`, `0` memory-safety hooks, BOTH Plain AND REAL LIVE Kissat Mode-V
-`hooks = blk + 400#64 ≠ 0#64`):
+`0` `hΨA`, `0` `hΨM`, `0` memory-safety hooks). Because `lk_sf_v2_check_single_file_std3`
+unconditionally loads the built-in `2,018`-byte `mv_kissat` blob (`mvLen = 2018#64 ≠ 0#64`),
+every theorem below exercises the **REAL LIVE Kissat Mode-V branch** (`hooks = blk + 400#64 ≠
+0#64`, with `lkSfV2X64CanonΓPlain` as the Pass-1 callback env; note only
+`gfZeroHyp_checkFileFromEmpty_sound` covers both `hooks = 0#64` and `hooks ≠ 0#64`):
 
 1. **`lkSfV2KissatX64_v2Std3_zeroHyp_grandFusion_byteSemRoRel8M`**:
    **ONLY `hSlabFit : slabLen < 2 ^ 64`!** Simultaneous total memory safety (`XPost := False`,
    `0` leaks, `8`-byte `hits`) + full semantic soundness + declaration containment + logical
    consistency (`lkSfV2SingleFileStd3DeclContainsPost`) over
-   `lkSfV2SingleFileStd3NoMDataNoDefnThmIndDom slabLen maxNativeArenaBytes`!
+   `lkSfV2SingleFileStd3NoMDataNoDefnThmIndDom slabLen maxNativeArenaBytes`. Starting from the
+   empty initial env, valid empty `LKSF` (`[]`) is accepted (`rc = 0`,
+   `SfStreamSoundDeclContainsCastB8 []`), while all malformed streams and all non-empty
+   `axDecl`/`quotDecl`/`opaqueDecl`/`mutualDefnDecl`-headed streams from the empty initial env
+   are proved to be rejected (`rc ≠ 0`) by `lk_sf_v2_check_std3_decl` with total memory safety.
 2. **`lkSfV2KissatX64_v2Std3_nonInd_grandFusion_byteSemRoRel8M`** (Pillar A):
    Over `lkSfV2SingleFileStd3NoMDataNoIndDom slabLen maxNativeArenaBytes` (ALL `4` non-inductive
    decl kinds `axDecl`, `defnDecl`, `thmDecl`, `quotDecl` BOTH `quotInit = false` AND `true` +
-   malformed streams, BOTH Plain AND LIVE Kissat Mode-V), ZERO memory-safety hooks, ZERO
-   `hA0`/`hM0`/`hSemA`/`hSemM`/`hΨA`, ZERO inductive obligations!
+   malformed streams, REAL LIVE Kissat Mode-V `hooks = blk + 400#64 ≠ 0#64`), ZERO memory-safety
+   hooks, ZERO `hA0`/`hM0`/`hSemA`/`hSemM`/`hΨA`, ZERO inductive obligations!
 3. **`lkSfV2KissatX64_v2Std3_all5_grandFusion_byteSemRoRel8M`** (Pillar B):
    Over `lkSfV2SingleFileStd3NoMDataDom slabLen maxNativeArenaBytes` (ALL `5` decl kinds including
-   `.inductDecl` and `bs_kissat*`, BOTH Plain AND LIVE Kissat Mode-V), ZERO memory-safety hooks,
-   ZERO `hA0`/`hM0`/`hSemA`/`hSemM`/`hΨA`!
+   `.inductDecl` and `bs_kissat*`, REAL LIVE Kissat Mode-V `hooks = blk + 400#64 ≠ 0#64`), ZERO
+   memory-safety hooks, ZERO `hA0`/`hM0`/`hSemA`/`hSemM`/`hΨA`!
 4. **`lkSfV2GrandFusionX64_zero_hyp_witness`**:
    Compile-time `#eval`-verified **ZERO-hypothesis** (`raw & Meta.whnf isForall = false`) witness
    instantiating Grand Fusion directly on `lkSfV2KissatX64Img` under `Amd64.Native.byteSemRoRel8M`
-   on concrete empty `LKSF`, concrete non-inductive `.axDecl` `LKSF`, adversarial malformed
-   `bs_kissat_bad_hdr` (`obs.rc ≠ 0#64`), real 10-decl `bs_kissat`, `v2ObsEnvAll` +
-   `v2ObsCodeSpecAll`, simultaneous UNSAT+SAT `bvSolveVerifiedBin`, and dynamic 12-pin
-   `mv_kissat_cic`!
+   (REAL LIVE Kissat Mode-V branch) on concrete empty `LKSF` (`rc = 0` accepted), concrete
+   non-inductive `.axDecl` `LKSF` (rejected from empty initial env by `lk_sf_v2_check_std3_decl`
+   with total memory safety), adversarial malformed `bs_kissat_bad_hdr` (`obs.rc ≠ 0#64`), real
+   10-decl `bs_kissat`, `v2ObsEnvAll` + `v2ObsCodeSpecAll`, simultaneous UNSAT+SAT
+   `bvSolveVerifiedBin`, and dynamic 12-pin `mv_kissat_cic`!
 -/
 
 set_option autoImplicit false
@@ -86,6 +94,7 @@ open SingleFile.NativeBinWp
 open SingleFile.FullWpCanon SingleFile.FullWpL1Env SingleFile.FullWpL2Api SingleFile.FullWpL3Plain
 open SingleFile.UnivHeapDen hiding LkHeapDen
 open SingleFile.UnivDecodeSpec SingleFile.UnivDecodeHelpersWp
+open SingleFile.UnivDecodeHelpersWp7 (PinEntryTuple)
 open SingleFile.UnivArenaDriverWpBase SingleFile.UnivArenaDriverWpExt
 open SingleFile.UnivArenaTotalSafetyWpBase (LkDecodeEnvData LkDecodeTcStateData)
 open SingleFile.UnivArenaSnapWpBase
@@ -96,11 +105,14 @@ open SingleFile.UnivKissat10ModeVStepsAccel (kissatUnsatBA kissatFuelBA
 open SingleFile.UnivSingleFileTopWp (sfDecodeFilePure_bs_kissat_bad_hdr)
 open SingleFile.UnivSingleFileDeclLoop (SfDeclLoopInvCastB)
 open SingleFile.UnivTcBudgetStepSoundScc (sfBudSccCovers_b sfCheckSccOnce)
+open SingleFile.UnivTcWhnfDeepWpBase (rcSupp)
 open SingleFile.UnivTcFullCicBase SingleFile.UnivTcFullCicCastEnv
 open SingleFile.UnivV2CapstoneWireGates
 open SingleFile.UnivV2AccelTcSafeCbLifts (sfV2AccelCbEnv lkSfV2CbAll_fns)
 open SingleFile.UnivV2AccelTcSafeTop (sfV2AdTcEnv)
+open SingleFile.UnivV2AccelTcPlugRo (LkMpzAllocClosedOn)
 open SingleFile.UnivV2SimpleIndSafeState (v2HeapInv)
+open SingleFile.UnivV2SimpleIndSafeSpecs (v2ExtFramedSplit)
 open SingleFile.UnivV2SimpleIndSafeTop (sfV2SimpleIndEnv)
 open SingleFile.UnivV2Std3GateWpTop (LkEnvDataReflectsLkEnv)
 open SingleFile.UnivV2IndObsBase (v2ObsEnvPostMono v2ObsEnvXMono v2ObsEnvAll
@@ -112,6 +124,7 @@ open SingleFile.UnivV2DriverBodyCloseChain
 open SingleFile.UnivV2LoopInvAlignState SingleFile.UnivV2LoopInvAlignDecode
 open SingleFile.UnivV2LoopAlignPostLeavesGuard SingleFile.UnivV2LoopAlignDriverRoDisj
 open SingleFile.UnivV2LoopAlignDriverBase SingleFile.UnivV2LoopAlignDriverTopBase
+open SingleFile.UnivV2LoopAlignDriverLoopStepBase (v2MvBlkMem)
 open SingleFile.UnivV2LoopAlignDriverTop
 open SingleFile.UnivV2QuotAndNonIndSoundDeclContains
 open SingleFile.UnivV2GrandFusionAll SingleFile.UnivV2GrandFusionLoop
@@ -132,108 +145,6 @@ open scoped LeanQbe.T.FC
 #eval LeanQbeTest.T.Common.AxiomAudit.checkEnvNoArm "Lk4fSfV2GrandFusionX64Test"
 
 /-! ## 1. RO-Disjointness Lifting & `v2ObsEnvAll` / `v2ObsCodeSpecAll` Closure -/
-
-private theorem gf_env_semScc_roDisj_lift {roMem : Mem 64} {M : Module} {Γ₁ Γ₂ : Env}
-    (hwf : ∀ f ∈ M.fns, f.Wf ∧ v2DrvFnNoStackalloc f = true)
-    (hΓ : ∀ g a b xs m P E, m.inter roMem = ∅ → Γ₁ g a b xs m P E →
-      Γ₂ g a b xs m (fun r m' => m'.inter roMem = ∅ ∧ P r m') E) :
-    ∀ g a b xs m P E, m.inter roMem = ∅ → Env.semScc M Γ₁ g a b xs m P E →
-      Env.semScc M Γ₂ g a b xs m (fun r m' => m'.inter roMem = ∅ ∧ P r m') E := by
-  let S₂ := Env.semScc M Γ₂
-  let H : Env := fun g a b xs m P E =>
-    m.inter roMem = ∅ → S₂ g a b xs m (fun r m' => m'.inter roMem = ∅ ∧ P r m') E
-  have hpre : Env.le (Env.sccOp M Γ₁ H) H := by
-    intro g a b xs m P E ⟨hsig, fn, hmem, hnm, ha, hr, hwp⟩ hd; subst hr
-    have ⟨hfWf, hfNo⟩ := hwf fn hmem
-    have hstep : ∀ g0 a0 b0 xs0 m0 P0 E0, m0.inter roMem = ∅ →
-        Env.sccStep M H Γ₁ g0 a0 b0 xs0 m0 P0 E0 →
-        Env.sccStep M S₂ Γ₂ g0 a0 b0 xs0 m0 (fun r m' => m'.inter roMem = ∅ ∧ P0 r m') E0 := by
-      intro g0 a0 b0 xs0 m0 P0 E0 hd0 h0
-      rcases h0 with ⟨hf, hh⟩ | hExt
-      · exact Or.inl ⟨hf, hh hd0⟩
-      · exact Or.inr ⟨hExt.1, hΓ g0 a0 b0 xs0 m0 P0 E0 hd0 hExt.2⟩
-    exact Env.lfp_pre (sccOp_mono M Γ₂) g a fn.rs xs m _ E
-      ⟨hsig, fn, hmem, hnm, ha, rfl, v2Drv_wp_noStackalloc_roDisj_lift hfWf hfNo hstep hd hwp⟩
-  intro g a b xs m P E hd hS; exact Env.lfp_le hpre g a b xs m P E hS hd
-
-private theorem gf_budgetEnv_semScc_roDisj_lift {roMem : Mem 64} {BM : BudgetModule} {Γ₁ Γ₂ : Env}
-    (hwf : ∀ bf ∈ BM.fns, bf.toFn.Wf ∧ v2DrvFnNoStackalloc bf.toFn = true)
-    (hΓ : ∀ g a b xs m P E, m.inter roMem = ∅ → Γ₁ g a b xs m P E →
-      Γ₂ g a b xs m (fun r m' => m'.inter roMem = ∅ ∧ P r m') E) :
-    ∀ sb g a b xs m P E, m.inter roMem = ∅ → BudgetEnv.semScc BM Γ₁ sb g a b xs m P E →
-      BudgetEnv.semScc BM Γ₂ sb g a b xs m (fun r m' => m'.inter roMem = ∅ ∧ P r m') E := by
-  let S₂ := BudgetEnv.semScc BM Γ₂
-  let H : BudgetEnv := fun sb g a b xs m P E =>
-    m.inter roMem = ∅ → S₂ sb g a b xs m (fun r m' => m'.inter roMem = ∅ ∧ P r m') E
-  have hpre : BudgetEnv.le (BudgetEnv.sccOp BM Γ₁ H) H := by
-    intro sb g a b xs m P E ⟨bfn, hmem, hnm, ha, hr, hmax, hmin, hwp⟩ hd; subst hr
-    have ⟨hfWf, hfNo⟩ := hwf bfn hmem
-    have hstep : ∀ g0 a0 b0 xs0 m0 P0 E0, m0.inter roMem = ∅ →
-        BudgetEnv.callSlot BM bfn (BudgetEnv.const Γ₁) H sb g0 a0 b0 xs0 m0 P0 E0 →
-        BudgetEnv.callSlot BM bfn (BudgetEnv.const Γ₂) S₂ sb g0 a0 b0 xs0 m0
-          (fun r m' => m'.inter roMem = ∅ ∧ P0 r m') E0 := by
-      intro g0 a0 b0 xs0 m0 P0 E0 hd0 h0
-      unfold BudgetEnv.callSlot BudgetEnv.sccStep BudgetEnv.const at h0 ⊢
-      rcases h0 with ⟨h1, h2⟩ | ⟨h3, h4⟩
-      · exact Or.inl ⟨h1, h2 hd0⟩
-      · exact Or.inr ⟨h3, hΓ g0 a0 b0 xs0 m0 P0 E0 hd0 h4⟩
-    exact BudgetEnv.lfp_closed (BudgetEnv.sccOp_mono BM Γ₂) sb g a bfn.toFn.rs xs m _ E
-      ⟨bfn, hmem, hnm, ha, rfl, hmax, hmin,
-       v2Drv_wp_noStackalloc_roDisj_lift hfWf hfNo hstep hd hwp⟩
-  intro sb g a b xs m P E hd hS; exact BudgetEnv.lfp_le hpre sb g a b xs m P E hS hd
-
-private theorem gf_chunkTables_roDisj_lift {roMem : Mem 64} {T : Target} {lt : LegalTarget}
-    {tables : List CallTable} {exits : List Sym} {nX : Nat} (extSigs : List SigEntry)
-    (c : ChunkTables T lt tables exits nX) {Γ₁ Γ₂ : Env}
-    (hwf : ∀ f ∈ c.fns, f.Wf ∧ v2DrvFnNoStackalloc f = true)
-    (hΓ : ∀ g a b xs m P E, m.inter roMem = ∅ → Γ₁ g a b xs m P E →
-      Γ₂ g a b xs m (fun r m' => m'.inter roMem = ∅ ∧ P r m') E) :
-    ∀ g a b xs m P E, m.inter roMem = ∅ → c.sem extSigs Γ₁ g a b xs m P E →
-      c.sem extSigs Γ₂ g a b xs m (fun r m' => m'.inter roMem = ∅ ∧ P r m') E := by
-  have hAcyc : ∀ {M : Module}, (∀ f ∈ M.fns, f.Wf ∧ v2DrvFnNoStackalloc f = true) →
-      ∀ g a b xs m P E, m.inter roMem = ∅ →
-        ((g, a, b) ∈ M.fns.map Fn.sig ∧ Env.semScc M Γ₁ g a b xs m P E) ∨
-        ((g, a, b) ∈ (externsOfSigs extSigs).map Extern.sig ∧ Γ₁ g a b xs m P E) →
-        ((g, a, b) ∈ M.fns.map Fn.sig ∧
-          Env.semScc M Γ₂ g a b xs m (fun r m' => m'.inter roMem = ∅ ∧ P r m') E) ∨
-        ((g, a, b) ∈ (externsOfSigs extSigs).map Extern.sig ∧
-          Γ₂ g a b xs m (fun r m' => m'.inter roMem = ∅ ∧ P r m') E) := by
-    intro M hw g a b xs m P E hd h
-    rcases h with ⟨hf, h1⟩ | ⟨he, h2⟩
-    · exact Or.inl ⟨hf, gf_env_semScc_roDisj_lift hw hΓ g a b xs m P E hd h1⟩
-    · exact Or.inr ⟨he, hΓ g a b xs m P E hd h2⟩
-  have hRec : ∀ {BM : BudgetModule},
-      (∀ bf ∈ BM.fns, bf.toFn.Wf ∧ v2DrvFnNoStackalloc bf.toFn = true) →
-      ∀ {eb maxB} g a b xs m P E, m.inter roMem = ∅ →
-        ((g, a, b) ∈ BM.fnSigs ∧ BudgetEnv.semScc BM Γ₁ (budgetBound eb maxB g) g a b xs m P E) ∨
-        ((g, a, b) ∈ BM.extSigs ∧ Γ₁ g a b xs m P E) →
-        ((g, a, b) ∈ BM.fnSigs ∧ BudgetEnv.semScc BM Γ₂ (budgetBound eb maxB g) g a b xs m
-          (fun r m' => m'.inter roMem = ∅ ∧ P r m') E) ∨
-        ((g, a, b) ∈ BM.extSigs ∧ Γ₂ g a b xs m (fun r m' => m'.inter roMem = ∅ ∧ P r m') E) := by
-    intro BM hw eb maxB g a b xs m P E hd h
-    rcases h with ⟨hf, h1⟩ | ⟨he, h2⟩
-    · exact Or.inl ⟨hf, gf_budgetEnv_semScc_roDisj_lift hw hΓ _ g a b xs m P E hd h1⟩
-    · exact Or.inr ⟨he, hΓ g a b xs m P E hd h2⟩
-  cases c with
-  | legacy lc _ => cases lc with
-    | acyc _ => exact hAcyc hwf
-    | recBudgetSCC _ _ _ _ _ _ => exact hRec (fun bf hbf => hwf bf.toFn (List.mem_map_of_mem hbf))
-  | acyc _ => exact hAcyc hwf
-  | recBudgetSCC _ _ _ _ _ _ => exact hRec (fun bf hbf => hwf bf.toFn (List.mem_map_of_mem hbf))
-
-private theorem gf_semChunksTables_roDisj_lift {roMem : Mem 64} {T : Target} {lt : LegalTarget}
-    {tables : List CallTable} {exits : List Sym} {nX : Nat} :
-    ∀ (cs : List (ChunkTables T lt tables exits nX)) (extSigs : List SigEntry) {Γ₁ Γ₂ : Env},
-      (∀ f ∈ sccChunksFnsTables cs, f.Wf ∧ v2DrvFnNoStackalloc f = true) →
-      (∀ g a b xs m P E, m.inter roMem = ∅ → Γ₁ g a b xs m P E →
-        Γ₂ g a b xs m (fun r m' => m'.inter roMem = ∅ ∧ P r m') E) →
-      ∀ g a b xs m P E, m.inter roMem = ∅ → semChunksTables extSigs Γ₁ cs g a b xs m P E →
-        semChunksTables extSigs Γ₂ cs g a b xs m (fun r m' => m'.inter roMem = ∅ ∧ P r m') E
-  | [], _, _, _, _, hΓ => hΓ
-  | c :: cs, extSigs, _, _, hwf, hΓ =>
-    gf_semChunksTables_roDisj_lift cs (c.fns.map Fn.sig ++ extSigs)
-      (fun f hf => hwf f (List.mem_append_right _ hf))
-      (gf_chunkTables_roDisj_lift extSigs c (fun f hf => hwf f (List.mem_append_left _ hf)) hΓ)
 
 private theorem gf_tcEngine_noStackalloc :
     ∀ f ∈ lkSfTcEngine_fns, f.Wf ∧ v2DrvFnNoStackalloc f = true := by
@@ -475,6 +386,49 @@ private def gfΓraw (ro : RoState) : Env :=
 
 private def gfΓ (ro : RoState) : Env :=
   fun g a b xs m P E => m.inter ro.mem = ∅ ∧ gfΓraw ro g a b xs m P E
+
+private theorem gf_pre_roDisj (ro : RoState) :
+    ∀ g a b xs m P E, m.inter ro.mem = ∅ → gfΓpre ro g a b xs m P E →
+      gfΓpre ro g a b xs m (fun r m' => m'.inter ro.mem = ∅ ∧ P r m') E := by
+  have hΨ1b : ∀ p a b xs m P E, m.inter ro.mem = ∅ → gfΨ1b ro p a b xs m P E →
+      gfΨ1b ro p a b xs m (fun r m' => m'.inter ro.mem = ∅ ∧ P r m') E := by
+    intro p a b xs m P E hd h _; obtain ⟨hca, ha, hb, hpl⟩ := h hd; subst ha; subst hb
+    exact ⟨hca, rfl, rfl, gf_canonPlain_roDisj ro _ _ _ xs m P E hd hpl⟩
+  have h1b := v2Drv_foldFnEnv_roDisj_lift (gf_sfCanonΓL1_roDisj ro) hΨ1b
+    lkSfAccHookMod.fns lkSfAccHook_fns_wf
+  have h2 : ∀ g a b xs m P E, m.inter ro.mem = ∅ → gfΓ2 ro g a b xs m P E →
+      gfΓ2 ro g a b xs m (fun r m' => m'.inter ro.mem = ∅ ∧ P r m') E := by
+    intro g a b xs m P E hd h; dsimp only [gfΓ2, extendSemEnv] at h ⊢
+    by_cases hm : g ∈ lkSfV2TcX64BudgetMod.toModule.fns.map Fn.name
+    · rw [ite_eq_left hm] at h ⊢; exact gf_tcCert_roDisj_lift h1b g a b xs m P _ hd h
+    · rw [ite_eq_right hm] at h ⊢; exact h1b g a b xs m P _ hd h
+  have hNb := v2Drv_foldFnEnv_roDisj_lift h2 (gf_nativeBins_roDisj ro)
+    lkSfV2NbHelperMod.fns lkSfV2NbHelper_fns_wf
+  have hSp3b : lkSfV2AdLayer_fns = lkSfV2AdPre_fns ++ lkSfV2AdPost_fns := by
+    dsimp only [lkSfV2AdLayer_fns, lkSfV2AdPre_fns, lkSfV2AdPost_fns]; simp only [List.append_assoc]
+  exact v2Drv_foldFnEnv_roDisj_lift (Ψ₁ := lkSfBotCodeSpec) (Ψ₂ := lkSfBotCodeSpec) hNb
+    (fun _ _ _ _ _ _ _ _ h => False.elim h) lkSfV2AdPre_fns
+    (fun f hf => lkSfV2AdLayer_fns_wf f (hSp3b ▸ List.mem_append_left _ hf))
+
+private theorem gf_Ψad_roDisj (ro : RoState) :
+    ∀ p a b xs m P E, m.inter ro.mem = ∅ → gfΨad ro p a b xs m P E →
+      gfΨad ro p a b xs m (fun r m' => m'.inter ro.mem = ∅ ∧ P r m') E := by
+  intro p a b xs m P E hd h
+  rcases h with ⟨g, hg, hca, ha, hb, h1⟩ | ⟨hca, ha, hb, h2⟩ | ⟨hca, ha, hb, h3⟩ |
+      ⟨hca, ha, hb, h4⟩ | h5
+  · subst ha; subst hb; exact Or.inl ⟨g, hg, hca, rfl, rfl, gf_pre_roDisj ro _ _ _ _ m P E hd h1⟩
+  · subst ha; subst hb
+    exact Or.inr (Or.inl ⟨hca, rfl, rfl, gf_pre_roDisj ro _ _ _ _ m P E hd h2⟩)
+  · subst ha; subst hb
+    exact Or.inr (Or.inr (Or.inl ⟨hca, rfl, rfl, gf_canonPlain_roDisj ro _ _ _ _ m P E hd h3⟩))
+  · subst ha; subst hb
+    exact Or.inr (Or.inr (Or.inr (Or.inl ⟨hca, rfl, rfl, gf_pre_roDisj ro _ _ _ _ m P E hd h4⟩)))
+  · rcases h5 with hNb | ⟨ha, hb, hca, hvm⟩
+    · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
+        (gf_nativeBins_roDisj ro p a b xs m P E hd hNb)))))
+    · subst ha; subst hb
+      exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, hca,
+        gf_canonPlain_roDisj ro _ _ _ _ m P E hd hvm⟩))))
 
 private theorem gf_tcNames_iff (s : Sym) :
     s ∈ lkSfV2TcX64BudgetMod.toModule.fns.map Fn.name ↔ s ∈ lkSfTcEngine_fns.map Fn.name := by
@@ -2082,8 +2036,12 @@ Simultaneously proves `Amd64.Native.byteSemRoRel8M` (`8 MiB` stack) total memory
 `XPost := False`, `8`-byte `hits` output) + full semantic soundness + declaration containment +
 logical consistency (`lkSfV2SingleFileStd3DeclContainsPost`: `obs.rc = 0#64 →
 SfBytesSoundDeclContainsCastB8 bs`) over
-`lkSfV2SingleFileStd3NoMDataNoDefnThmIndDom slabLen maxNativeArenaBytes` (BOTH Plain AND REAL
-LIVE Kissat Mode-V `hooks = blk + 400#64 ≠ 0#64`)! -/
+`lkSfV2SingleFileStd3NoMDataNoDefnThmIndDom slabLen maxNativeArenaBytes`, executing the REAL LIVE
+Kissat Mode-V branch (`mvLen = 2018#64 ≠ 0#64`, `hooks = blk + 400#64 ≠ 0#64`)! Starting from the
+empty initial env, valid empty `LKSF` (`[]`) is accepted (`rc = 0`,
+`SfStreamSoundDeclContainsCastB8 []`), while all malformed streams and all non-empty
+`axDecl`/`quotDecl`/`opaqueDecl`/`mutualDefnDecl`-headed streams from the empty initial env are
+proved to be rejected (`rc ≠ 0`) by `lk_sf_v2_check_std3_decl` with total memory safety. -/
 theorem lkSfV2KissatX64_v2Std3_zeroHyp_grandFusion_byteSemRoRel8M
     {slabLen : Nat} (hSlabFit : slabLen < 2 ^ 64) :
     lkSfV2KissatX64Img.Spec Amd64.Native.byteSemRoRel8M
@@ -2106,10 +2064,13 @@ theorem lkSfV2KissatX64_v2Std3_zeroHyp_grandFusion_byteSemRoRel8M
 `lkSfV2KissatX64Img` (`lkSfV2KissatX64_v2Std3_nonInd_grandFusion_byteSemRoRel8M`):**
 over `lkSfV2SingleFileStd3NoMDataNoIndDom slabLen maxNativeArenaBytes` (ALL `4` non-inductive
 declaration kinds `axDecl`, `defnDecl`, `thmDecl`, `quotDecl` BOTH `quotInit = false` AND `true` +
-100% of malformed streams, BOTH Plain AND REAL LIVE Kissat Mode-V `hooks = blk + 400#64 ≠ 0#64`),
-simultaneously proves total memory safety (`XPost := False`, `0` leaks, `8`-byte `hits`) + full
-semantic soundness + declaration containment + logical consistency with **ZERO memory-safety
-hooks**, **ZERO `hA0`/`hM0`/`hSemA`/`hSemM`/`hΨA`/`hΨM`**, and **ZERO inductive obligations**! -/
+100% of malformed streams, executing the REAL LIVE Kissat Mode-V branch `mvLen = 2018#64 ≠ 0#64`,
+`hooks = blk + 400#64 ≠ 0#64`), simultaneously proves total memory safety (`XPost := False`, `0`
+leaks, `8`-byte `hits`) + full semantic soundness + declaration containment + logical consistency
+with **ZERO memory-safety hooks**, **ZERO `hA0`/`hM0`/`hSemA`/`hSemM`/`hΨA`/`hΨM`**, and
+**ZERO inductive obligations**! All 6 live loop invariants (`v2MvBlkMem`, `0 < rest_i dP`,
+`LkMpzAllocClosedOn`, `v2ExtFramedSplit`, `rt ≠ 0#64`, `m_i.inter ro.mem = ∅`) are threaded into
+`hDeclSoundNonInd`. -/
 theorem lkSfV2KissatX64_v2Std3_nonInd_grandFusion_byteSemRoRel8M
     {slabLen : Nat} (hSlabFit : slabLen < 2 ^ 64)
     (hDeclSoundNonInd : ∀ (baseAddr : Int64),
@@ -2118,16 +2079,25 @@ theorem lkSfV2KissatX64_v2Std3_nonInd_grandFusion_byteSemRoRel8M
       let ro := lkSfV2KissatX64Img.roStateAtWith baseAddr (fun _ => none)
       let Ψ_ad := lkSfV2AdCodeSpec lkSfV2X64CanonΓPlain lkSfV2X64CanonΓPre
         (lkSfCoreVmCodeSpec lkSfV2X64CanonΓPlain) ro
-      ∀ (rt blk envRaw stRaw dP : BitVec 64) (d : LkDecl)
+      ∀ (rt blk envRaw stRaw dP pCb pExec nbTbl pins np rsl ev csH : BitVec 64)
+        (blkCap pinCap : Nat) (pes : List PinEntryTuple) (mvM : UnivModeVBlob) (d : LkDecl)
         (budSub bud : VBudget) (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop)
-        (lkenv : LkEnv) (env : Spec.VEnv) (H_i H_s : LkHeapMap) (ext_i : AllocMap)
+        (lkenv : LkEnv) (env : Spec.VEnv) (H_i H_s : LkHeapMap) (ext_i ext_out : AllocMap)
         (ex_i hBag_i rest_i : Bag) (ed_i : LkDecodeEnvData) (td_i : LkDecodeTcStateData)
-        (mH_i m_i : Mem 64),
+        (mOut_i mH_i m_i : Mem 64),
+      ro.codeAddr "lk_sf_v2_accel_cb" = some pCb →
+      ro.codeAddr "lk_sf_corevm_exec_cb" = some pExec →
+      ro.addr "lk_sf_native_bin_table" = some nbTbl →
       (∀ lps np tys iu, d ≠ .inductDecl lps np tys iu) →
-      dP ≠ 0#64 → LiveDeclIn H_i dP d →
+      rt ≠ 0#64 → dP ≠ 0#64 → LiveDeclIn H_i dP d → 0 < rest_i dP →
       v2AlignEnvInv (H_i, ext_i) envRaw ed_i →
       v2AlignTcInv (H_i, ext_i) stRaw envRaw td_i →
       v2HeapInv H_i (bagAdd ex_i (bagAdd ed_i.bag (bagAdd td_i.bag (bagAdd hBag_i rest_i)))) →
+      LkMpzAllocClosedOn H_i (rcSupp rest_i) →
+      v2MvBlkMem rt blk pCb pExec nbTbl pins np rsl ev csH blkCap pinCap pes mvM ext_out mOut_i
+        (H_i, ext_i) hBag_i mH_i →
+      v2ExtFramedSplit ext_i 0#64 stRaw envRaw ed_i td_i (Eq mH_i) →
+      m_i.inter ro.mem = ∅ →
       LkEnvDataReflectsLkEnv H_s ed_i lkenv →
       SfDeclLoopInvCastB rt envRaw budSub bud oc lkenv env H_s m_i →
       (LkTwoZoneExtInv rt H_i LkPersistMap.empty ext_i ⋆
@@ -2163,6 +2133,7 @@ theorem lkSfV2KissatX64_v2Std3_nonInd_grandFusion_byteSemRoRel8M
     (gfΨad ro) (Γ0 := gfΓpre ro)
     UnivLeafQuotSafeWitness.lkSfRtLiveMod_fns_nodup (foldFnEnv_xFree _ _ _ _)
     h1E h1Ro hShort hGd hStInit hStDest hHkInit hΨAdM hΨAdA hM0 hA0
+    (gf_pre_roDisj ro) (gf_Ψad_roDisj ro)
     (gf_nativeBins_mono ro) (gf_x64_Ψ1b_mono ro hDisjCb) (fun _ _ _ _ _ _ _ h => h)
     (fun _ _ _ _ _ _ _ h => h)
     (fun x m0 Q1 Q2 _ _ h hImp => gf_x64_l2Plain_pm ro _ _ _ x m0 Q1 Q2 _ hImp h)
@@ -2176,20 +2147,26 @@ theorem lkSfV2KissatX64_v2Std3_nonInd_grandFusion_byteSemRoRel8M
     (fun xs m0 Q X h hd => ⟨hCbAddr, rfl, rfl,
       gf_accelCbEnv_le_canonPlain ro _ _ _ xs m0 Q X (h hd)⟩)
     hAdRo hAdOps
-    (fun rt blk envRaw stRaw dP d budSub bud oc lkenv env H_i H_s ext_i ex_i hBag_i rest_i ed_i
-        td_i mH_i m_i hni hne hld hE hT hI hR hL hm =>
+    (fun rt blk envRaw stRaw dP pins np rsl ev csH blkCap pinCap pes mvM d budSub bud oc lkenv
+        env H_i H_s ext_i ext_out ex_i hBag_i rest_i ed_i td_i mOut_i mH_i m_i
+        hni hrt hne hld hrtD hE hT hI hCl hBlk hSp hDisj hR hL hm =>
       gf_declOutSpec_lift_canonToGf ro _ _ _ _
-        (hDeclSoundNonInd baseAddr halign hfit rt blk envRaw stRaw dP d budSub bud oc lkenv env
-          H_i H_s ext_i ex_i hBag_i rest_i ed_i td_i mH_i m_i hni hne hld hE hT hI hR hL hm))
+        (hDeclSoundNonInd baseAddr halign hfit rt blk envRaw stRaw dP pCb pExec tblPtr pins np
+          rsl ev csH blkCap pinCap pes mvM d budSub bud oc lkenv env H_i H_s ext_i ext_out
+          ex_i hBag_i rest_i ed_i td_i mOut_i mH_i m_i hCbAddr hExAddr hTblAddr hni hrt hne
+          hld hrtD hE hT hI hCl hBlk hSp hDisj hR hL hm))
     hSlabFit (by unfold maxNativeArenaBytes; decide)
 
 /-- **Headline 3 (Pillar B) — All-5-Decl-Kinds End-to-End X64 Grand Fusion on Real `1,345`-fn
 `lkSfV2KissatX64Img` (`lkSfV2KissatX64_v2Std3_all5_grandFusion_byteSemRoRel8M`):**
 over the ENTIRE `lkSfV2SingleFileStd3NoMDataDom slabLen maxNativeArenaBytes` (ALL `5` declaration
-kinds including `.inductDecl` and `bs_kissat*`, BOTH Plain AND REAL LIVE Kissat Mode-V
-`hooks = blk + 400#64 ≠ 0#64`), simultaneously proves total memory safety (`XPost := False`,
-`0` leaks, `8`-byte `hits`) + full semantic soundness + declaration containment + logical
-consistency with **ZERO memory-safety hooks** and **ZERO `hA0`/`hM0`/`hSemA`/`hSemM`/`hΨA`**! -/
+kinds including `.inductDecl` and `bs_kissat*`, executing the REAL LIVE Kissat Mode-V branch
+`mvLen = 2018#64 ≠ 0#64`, `hooks = blk + 400#64 ≠ 0#64`), simultaneously proves total memory
+safety (`XPost := False`, `0` leaks, `8`-byte `hits`) + full semantic soundness + declaration
+containment + logical consistency with **ZERO memory-safety hooks** and **ZERO
+`hA0`/`hM0`/`hSemA`/`hSemM`/`hΨA`**! All 6 live loop invariants (`v2MvBlkMem`, `0 < rest_i dP`,
+`LkMpzAllocClosedOn`, `v2ExtFramedSplit`, `rt ≠ 0#64`, `m_i.inter ro.mem = ∅`) are threaded into
+`hDeclSound`. -/
 theorem lkSfV2KissatX64_v2Std3_all5_grandFusion_byteSemRoRel8M
     {slabLen : Nat} (hSlabFit : slabLen < 2 ^ 64)
     (hDeclSound : ∀ (baseAddr : Int64),
@@ -2198,15 +2175,24 @@ theorem lkSfV2KissatX64_v2Std3_all5_grandFusion_byteSemRoRel8M
       let ro := lkSfV2KissatX64Img.roStateAtWith baseAddr (fun _ => none)
       let Ψ_ad := lkSfV2AdCodeSpec lkSfV2X64CanonΓPlain lkSfV2X64CanonΓPre
         (lkSfCoreVmCodeSpec lkSfV2X64CanonΓPlain) ro
-      ∀ (rt blk envRaw stRaw dP : BitVec 64) (d : LkDecl)
+      ∀ (rt blk envRaw stRaw dP pCb pExec nbTbl pins np rsl ev csH : BitVec 64)
+        (blkCap pinCap : Nat) (pes : List PinEntryTuple) (mvM : UnivModeVBlob) (d : LkDecl)
         (budSub bud : VBudget) (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop)
-        (lkenv : LkEnv) (env : Spec.VEnv) (H_i H_s : LkHeapMap) (ext_i : AllocMap)
+        (lkenv : LkEnv) (env : Spec.VEnv) (H_i H_s : LkHeapMap) (ext_i ext_out : AllocMap)
         (ex_i hBag_i rest_i : Bag) (ed_i : LkDecodeEnvData) (td_i : LkDecodeTcStateData)
-        (mH_i m_i : Mem 64),
-      dP ≠ 0#64 → LiveDeclIn H_i dP d →
+        (mOut_i mH_i m_i : Mem 64),
+      ro.codeAddr "lk_sf_v2_accel_cb" = some pCb →
+      ro.codeAddr "lk_sf_corevm_exec_cb" = some pExec →
+      ro.addr "lk_sf_native_bin_table" = some nbTbl →
+      rt ≠ 0#64 → dP ≠ 0#64 → LiveDeclIn H_i dP d → 0 < rest_i dP →
       v2AlignEnvInv (H_i, ext_i) envRaw ed_i →
       v2AlignTcInv (H_i, ext_i) stRaw envRaw td_i →
       v2HeapInv H_i (bagAdd ex_i (bagAdd ed_i.bag (bagAdd td_i.bag (bagAdd hBag_i rest_i)))) →
+      LkMpzAllocClosedOn H_i (rcSupp rest_i) →
+      v2MvBlkMem rt blk pCb pExec nbTbl pins np rsl ev csH blkCap pinCap pes mvM ext_out mOut_i
+        (H_i, ext_i) hBag_i mH_i →
+      v2ExtFramedSplit ext_i 0#64 stRaw envRaw ed_i td_i (Eq mH_i) →
+      m_i.inter ro.mem = ∅ →
       LkEnvDataReflectsLkEnv H_s ed_i lkenv →
       SfDeclLoopInvCastB rt envRaw budSub bud oc lkenv env H_s m_i →
       (LkTwoZoneExtInv rt H_i LkPersistMap.empty ext_i ⋆
@@ -2241,6 +2227,7 @@ theorem lkSfV2KissatX64_v2Std3_all5_grandFusion_byteSemRoRel8M
     (gfΨad ro) (Γ0 := gfΓpre ro)
     UnivLeafQuotSafeWitness.lkSfRtLiveMod_fns_nodup (foldFnEnv_xFree _ _ _ _)
     h1E h1Ro hShort hGd hStInit hStDest hHkInit hΨAdM hΨAdA hM0 hA0
+    (gf_pre_roDisj ro) (gf_Ψad_roDisj ro)
     (gf_nativeBins_mono ro) (gf_x64_Ψ1b_mono ro hDisjCb) (fun _ _ _ _ _ _ _ h => h)
     (fun _ _ _ _ _ _ _ h => h)
     (fun x m0 Q1 Q2 _ _ h hImp => gf_x64_l2Plain_pm ro _ _ _ x m0 Q1 Q2 _ hImp h)
@@ -2254,11 +2241,14 @@ theorem lkSfV2KissatX64_v2Std3_all5_grandFusion_byteSemRoRel8M
     (fun xs m0 Q X h hd => ⟨hCbAddr, rfl, rfl,
       gf_accelCbEnv_le_canonPlain ro _ _ _ xs m0 Q X (h hd)⟩)
     hAdRo hAdOps
-    (fun rt blk envRaw stRaw dP d budSub bud oc lkenv env H_i H_s ext_i ex_i hBag_i rest_i ed_i
-        td_i mH_i m_i hne hld hE hT hI hR hL hm =>
+    (fun rt blk envRaw stRaw dP pins np rsl ev csH blkCap pinCap pes mvM d budSub bud oc lkenv
+        env H_i H_s ext_i ext_out ex_i hBag_i rest_i ed_i td_i mOut_i mH_i m_i
+        hrt hne hld hrtD hE hT hI hCl hBlk hSp hDisj hR hL hm =>
       gf_declOutSpec_lift_canonToGf ro _ _ _ _
-        (hDeclSound baseAddr halign hfit rt blk envRaw stRaw dP d budSub bud oc lkenv env
-          H_i H_s ext_i ex_i hBag_i rest_i ed_i td_i mH_i m_i hne hld hE hT hI hR hL hm))
+        (hDeclSound baseAddr halign hfit rt blk envRaw stRaw dP pCb pExec tblPtr pins np rsl ev
+          csH blkCap pinCap pes mvM d budSub bud oc lkenv env H_i H_s ext_i ext_out ex_i hBag_i
+          rest_i ed_i td_i mOut_i mH_i m_i hCbAddr hExAddr hTblAddr hrt hne hld hrtD hE hT hI
+          hCl hBlk hSp hDisj hR hL hm))
     hSlabFit (by unfold maxNativeArenaBytes; decide)
 
 /-! ## 5. Compile-Time `#eval`-Verified ZERO-Hypothesis Concrete X64 Grand Fusion Witness -/
@@ -2346,9 +2336,11 @@ at concrete `slabLen := 1024 * 1024`:
 1. Full zero-hook `lkSfV2KissatX64Img.Spec Amd64.Native.byteSemRoRel8M ...
    lkSfV2SingleFileStd3DeclContainsPost` (simultaneous total memory safety + semantic soundness +
    declaration containment + logical consistency `¬ ∃ t, HasTypeCastB ... False`);
-2. Concrete valid empty `LKSF` byte stream (`Returns → lkSfV2SingleFileStd3DeclContainsPost`);
+2. Concrete valid empty `LKSF` byte stream (`Returns → lkSfV2SingleFileStd3DeclContainsPost`,
+   accepted from the empty initial env);
 3. Concrete non-inductive `.axDecl` `LKSF` byte stream (`Returns →
-   lkSfV2SingleFileStd3DeclContainsPost`);
+   lkSfV2SingleFileStd3DeclContainsPost`; rejected `rc ≠ 0` from the empty initial env by
+   `lk_sf_v2_check_std3_decl` with total memory safety);
 4. Adversarial malformed stream `bs_kissat_bad_hdr` (`Returns → obs.outs.size = 1 ∧
    obs.outs[0]!.length = 8 ∧ obs.rc ≠ 0#64`);
 5. Real 10-decl `bs_kissat` total memory safety (`lkSfV2SingleFileStd3NoMDataDom = true` +

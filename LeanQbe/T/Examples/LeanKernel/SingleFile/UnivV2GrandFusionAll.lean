@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LoopAlignDriverRoDisj
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinWp
 public import LeanQbe.T.MainLinkScc
 import LeanQbe.T.FlatLemmas
@@ -33,6 +34,11 @@ meta import LeanQbe.T.Native.Std3Guard
 3. **Singleton Native-Bin `v2ObsCodeSpecMono` & `v2ObsCodeSpecAll`
    (`gf_nativeBinsCodeSpec_mono`, `gf_nativeBinsCodeSpec_all`):**
    eliminates `hΨA` for `lkSfNativeBinsCodeSpec ro [bin]` unconditionally!
+4. **SCC & Linked-Certificate RO-Disjointness Lifting (`gf_env_semScc_roDisj_lift`,
+   `gf_budgetEnv_semScc_roDisj_lift`, `gf_chunkTables_roDisj_lift`,
+   `gf_semChunksTables_roDisj_lift`):**
+   zero-`stackalloc` RO-disjointness (`m.inter roMem = ∅`) preservation across `Env.semScc`,
+   `BudgetEnv.semScc`, `ChunkTables.sem`, and `semChunksTables`.
 -/
 
 set_option autoImplicit false
@@ -46,6 +52,7 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinCb
 open LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinWpCore
 open LeanQbe.T.Examples.LeanKernel.SingleFile.NativeBinWp
 open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsBase
+open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LoopAlignDriverRoDisj
 open scoped LeanQbe.T.FC
 
 -- Strict architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
@@ -1233,6 +1240,110 @@ theorem gf_nativeBinsCodeSpec_all (ro : RoState) (bin : VerifiedNativeBin) :
     · rw [ExtHashMap.getElem?_eq_none hk] at hu; simpa using hu
   exact hki m' (sep_mono_r (fun _ he => by rw [← he, hEqR]; exact hmRi) hm')
 
+/-! ## 4. Zero-`stackalloc` SCC & Chunk-Table RO-Disjointness Lifting -/
+
+theorem gf_env_semScc_roDisj_lift {roMem : Mem 64} {M : Module} {Γ₁ Γ₂ : Env}
+    (hwf : ∀ f ∈ M.fns, f.Wf ∧ v2DrvFnNoStackalloc f = true)
+    (hΓ : ∀ g a b xs m P E, m.inter roMem = ∅ → Γ₁ g a b xs m P E →
+      Γ₂ g a b xs m (fun r m' => m'.inter roMem = ∅ ∧ P r m') E) :
+    ∀ g a b xs m P E, m.inter roMem = ∅ → Env.semScc M Γ₁ g a b xs m P E →
+      Env.semScc M Γ₂ g a b xs m (fun r m' => m'.inter roMem = ∅ ∧ P r m') E := by
+  let S₂ := Env.semScc M Γ₂
+  let H : Env := fun g a b xs m P E =>
+    m.inter roMem = ∅ → S₂ g a b xs m (fun r m' => m'.inter roMem = ∅ ∧ P r m') E
+  have hpre : Env.le (Env.sccOp M Γ₁ H) H := by
+    intro g a b xs m P E ⟨hsig, fn, hmem, hnm, ha, hr, hwp⟩ hd; subst hr
+    have ⟨hfWf, hfNo⟩ := hwf fn hmem
+    have hstep : ∀ g0 a0 b0 xs0 m0 P0 E0, m0.inter roMem = ∅ →
+        Env.sccStep M H Γ₁ g0 a0 b0 xs0 m0 P0 E0 →
+        Env.sccStep M S₂ Γ₂ g0 a0 b0 xs0 m0 (fun r m' => m'.inter roMem = ∅ ∧ P0 r m') E0 := by
+      intro g0 a0 b0 xs0 m0 P0 E0 hd0 h0
+      rcases h0 with ⟨hf, hh⟩ | hExt
+      · exact Or.inl ⟨hf, hh hd0⟩
+      · exact Or.inr ⟨hExt.1, hΓ g0 a0 b0 xs0 m0 P0 E0 hd0 hExt.2⟩
+    exact Env.lfp_pre (sccOp_mono M Γ₂) g a fn.rs xs m _ E
+      ⟨hsig, fn, hmem, hnm, ha, rfl, v2Drv_wp_noStackalloc_roDisj_lift hfWf hfNo hstep hd hwp⟩
+  intro g a b xs m P E hd hS; exact Env.lfp_le hpre g a b xs m P E hS hd
+
+theorem gf_budgetEnv_semScc_roDisj_lift {roMem : Mem 64} {BM : BudgetModule} {Γ₁ Γ₂ : Env}
+    (hwf : ∀ bf ∈ BM.fns, bf.toFn.Wf ∧ v2DrvFnNoStackalloc bf.toFn = true)
+    (hΓ : ∀ g a b xs m P E, m.inter roMem = ∅ → Γ₁ g a b xs m P E →
+      Γ₂ g a b xs m (fun r m' => m'.inter roMem = ∅ ∧ P r m') E) :
+    ∀ sb g a b xs m P E, m.inter roMem = ∅ → BudgetEnv.semScc BM Γ₁ sb g a b xs m P E →
+      BudgetEnv.semScc BM Γ₂ sb g a b xs m (fun r m' => m'.inter roMem = ∅ ∧ P r m') E := by
+  let S₂ := BudgetEnv.semScc BM Γ₂
+  let H : BudgetEnv := fun sb g a b xs m P E =>
+    m.inter roMem = ∅ → S₂ sb g a b xs m (fun r m' => m'.inter roMem = ∅ ∧ P r m') E
+  have hpre : BudgetEnv.le (BudgetEnv.sccOp BM Γ₁ H) H := by
+    intro sb g a b xs m P E ⟨bfn, hmem, hnm, ha, hr, hmax, hmin, hwp⟩ hd; subst hr
+    have ⟨hfWf, hfNo⟩ := hwf bfn hmem
+    have hstep : ∀ g0 a0 b0 xs0 m0 P0 E0, m0.inter roMem = ∅ →
+        BudgetEnv.callSlot BM bfn (BudgetEnv.const Γ₁) H sb g0 a0 b0 xs0 m0 P0 E0 →
+        BudgetEnv.callSlot BM bfn (BudgetEnv.const Γ₂) S₂ sb g0 a0 b0 xs0 m0
+          (fun r m' => m'.inter roMem = ∅ ∧ P0 r m') E0 := by
+      intro g0 a0 b0 xs0 m0 P0 E0 hd0 h0
+      unfold BudgetEnv.callSlot BudgetEnv.sccStep BudgetEnv.const at h0 ⊢
+      rcases h0 with ⟨h1, h2⟩ | ⟨h3, h4⟩
+      · exact Or.inl ⟨h1, h2 hd0⟩
+      · exact Or.inr ⟨h3, hΓ g0 a0 b0 xs0 m0 P0 E0 hd0 h4⟩
+    exact BudgetEnv.lfp_closed (BudgetEnv.sccOp_mono BM Γ₂) sb g a bfn.toFn.rs xs m _ E
+      ⟨bfn, hmem, hnm, ha, rfl, hmax, hmin,
+       v2Drv_wp_noStackalloc_roDisj_lift hfWf hfNo hstep hd hwp⟩
+  intro sb g a b xs m P E hd hS; exact BudgetEnv.lfp_le hpre sb g a b xs m P E hS hd
+
+theorem gf_chunkTables_roDisj_lift {roMem : Mem 64} {T : Target} {lt : LegalTarget}
+    {tables : List CallTable} {exits : List Sym} {nX : Nat} (extSigs : List SigEntry)
+    (c : ChunkTables T lt tables exits nX) {Γ₁ Γ₂ : Env}
+    (hwf : ∀ f ∈ c.fns, f.Wf ∧ v2DrvFnNoStackalloc f = true)
+    (hΓ : ∀ g a b xs m P E, m.inter roMem = ∅ → Γ₁ g a b xs m P E →
+      Γ₂ g a b xs m (fun r m' => m'.inter roMem = ∅ ∧ P r m') E) :
+    ∀ g a b xs m P E, m.inter roMem = ∅ → c.sem extSigs Γ₁ g a b xs m P E →
+      c.sem extSigs Γ₂ g a b xs m (fun r m' => m'.inter roMem = ∅ ∧ P r m') E := by
+  have hAcyc : ∀ {M : Module}, (∀ f ∈ M.fns, f.Wf ∧ v2DrvFnNoStackalloc f = true) →
+      ∀ g a b xs m P E, m.inter roMem = ∅ →
+        ((g, a, b) ∈ M.fns.map Fn.sig ∧ Env.semScc M Γ₁ g a b xs m P E) ∨
+        ((g, a, b) ∈ (externsOfSigs extSigs).map Extern.sig ∧ Γ₁ g a b xs m P E) →
+        ((g, a, b) ∈ M.fns.map Fn.sig ∧
+          Env.semScc M Γ₂ g a b xs m (fun r m' => m'.inter roMem = ∅ ∧ P r m') E) ∨
+        ((g, a, b) ∈ (externsOfSigs extSigs).map Extern.sig ∧
+          Γ₂ g a b xs m (fun r m' => m'.inter roMem = ∅ ∧ P r m') E) := by
+    intro M hw g a b xs m P E hd h
+    rcases h with ⟨hf, h1⟩ | ⟨he, h2⟩
+    · exact Or.inl ⟨hf, gf_env_semScc_roDisj_lift hw hΓ g a b xs m P E hd h1⟩
+    · exact Or.inr ⟨he, hΓ g a b xs m P E hd h2⟩
+  have hRec : ∀ {BM : BudgetModule},
+      (∀ bf ∈ BM.fns, bf.toFn.Wf ∧ v2DrvFnNoStackalloc bf.toFn = true) →
+      ∀ {eb maxB} g a b xs m P E, m.inter roMem = ∅ →
+        ((g, a, b) ∈ BM.fnSigs ∧ BudgetEnv.semScc BM Γ₁ (budgetBound eb maxB g) g a b xs m P E) ∨
+        ((g, a, b) ∈ BM.extSigs ∧ Γ₁ g a b xs m P E) →
+        ((g, a, b) ∈ BM.fnSigs ∧ BudgetEnv.semScc BM Γ₂ (budgetBound eb maxB g) g a b xs m
+          (fun r m' => m'.inter roMem = ∅ ∧ P r m') E) ∨
+        ((g, a, b) ∈ BM.extSigs ∧ Γ₂ g a b xs m (fun r m' => m'.inter roMem = ∅ ∧ P r m') E) := by
+    intro BM hw eb maxB g a b xs m P E hd h
+    rcases h with ⟨hf, h1⟩ | ⟨he, h2⟩
+    · exact Or.inl ⟨hf, gf_budgetEnv_semScc_roDisj_lift hw hΓ _ g a b xs m P E hd h1⟩
+    · exact Or.inr ⟨he, hΓ g a b xs m P E hd h2⟩
+  cases c with
+  | legacy lc _ => cases lc with
+    | acyc _ => exact hAcyc hwf
+    | recBudgetSCC _ _ _ _ _ _ => exact hRec (fun bf hbf => hwf bf.toFn (List.mem_map_of_mem hbf))
+  | acyc _ => exact hAcyc hwf
+  | recBudgetSCC _ _ _ _ _ _ => exact hRec (fun bf hbf => hwf bf.toFn (List.mem_map_of_mem hbf))
+
+theorem gf_semChunksTables_roDisj_lift {roMem : Mem 64} {T : Target} {lt : LegalTarget}
+    {tables : List CallTable} {exits : List Sym} {nX : Nat} :
+    ∀ (cs : List (ChunkTables T lt tables exits nX)) (extSigs : List SigEntry) {Γ₁ Γ₂ : Env},
+      (∀ f ∈ sccChunksFnsTables cs, f.Wf ∧ v2DrvFnNoStackalloc f = true) →
+      (∀ g a b xs m P E, m.inter roMem = ∅ → Γ₁ g a b xs m P E →
+        Γ₂ g a b xs m (fun r m' => m'.inter roMem = ∅ ∧ P r m') E) →
+      ∀ g a b xs m P E, m.inter roMem = ∅ → semChunksTables extSigs Γ₁ cs g a b xs m P E →
+        semChunksTables extSigs Γ₂ cs g a b xs m (fun r m' => m'.inter roMem = ∅ ∧ P r m') E
+  | [], _, _, _, _, hΓ => hΓ
+  | c :: cs, extSigs, _, _, hwf, hΓ =>
+    gf_semChunksTables_roDisj_lift cs (c.fns.map Fn.sig ++ extSigs)
+      (fun f hf => hwf f (List.mem_append_right _ hf))
+      (gf_chunkTables_roDisj_lift extSigs c (fun f hf => hwf f (List.mem_append_left _ hf)) hΓ)
+
 end
 
 #assert_std3 gf_func_wp_all_3env
@@ -1243,5 +1354,9 @@ end
 #assert_std3 gf_linkedCertSccTables_sem_all
 #assert_std3 gf_nativeBinsCodeSpec_mono
 #assert_std3 gf_nativeBinsCodeSpec_all
+#assert_std3 gf_env_semScc_roDisj_lift
+#assert_std3 gf_budgetEnv_semScc_roDisj_lift
+#assert_std3 gf_chunkTables_roDisj_lift
+#assert_std3 gf_semChunksTables_roDisj_lift
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2GrandFusionAll

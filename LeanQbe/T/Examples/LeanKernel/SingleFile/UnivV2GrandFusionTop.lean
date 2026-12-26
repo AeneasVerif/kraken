@@ -40,11 +40,14 @@ meta import LeanQbe.T.Native.Std3Guard
    - ZERO soundness hooks AND ZERO memory-safety hooks over
      `lkSfV2SingleFileStd3NoMDataNoDefnThmIndDom slabLen maxArena` (100% of malformed streams,
      valid empty `LKSF` streams `[]`, and all `.mdata`-free
-     `axDecl`/`quotDecl`/`opaqueDecl`/`mutualDefnDecl` streams, covering BOTH Plain AND REAL
-     LIVE Kissat Mode-V `hooks = blk + 400#64 ≠ 0#64`!).
-   - Simultaneously proves total memory safety (`XPost := False`, `0` leaks, `8`-byte `hits`) AND
-     `rc = 0#64 → SfBytesSoundDeclContainsCastB8 bs` (semantic soundness, declaration containment,
-     and logical consistency `¬ ∃ t, HasTypeCastB ... False`).
+     `axDecl`/`quotDecl`/`opaqueDecl`/`mutualDefnDecl` streams), executing the REAL LIVE Kissat
+     Mode-V branch (`mvLen = 2018#64 ≠ 0#64`, `hooks = blk + 400#64 ≠ 0#64`; note only
+     `gfZeroHyp_checkFileFromEmpty_sound` covers both `hooks = 0#64` and `hooks ≠ 0#64`).
+   - Starting from the empty initial env, valid empty `LKSF` (`[]`) is accepted (`rc = 0`,
+     `SfStreamSoundDeclContainsCastB8 []`), while all malformed streams and all non-empty
+     `axDecl`/`quotDecl`/`opaqueDecl`/`mutualDefnDecl`-headed streams from the empty initial env
+     are proved to be rejected (`rc ≠ 0`) by `lk_sf_v2_check_std3_decl` with total memory safety
+     (`XPost := False`, `0` leaks, `8`-byte `hits`).
 3. **Headline 2 & 3 — All-5-Decl-Kinds & All-4-Non-Inductive Aligned Grand Fusion
    (`gfAll5_checkSingleFileStd3_grandFusion`, `gfNonInd_checkSingleFileStd3_grandFusion`):**
    - Fuses MR 201's 100% ZERO-MEMORY-SAFETY-HOOK aligned driver loop (`v2AlignMvDeclStepSafe`,
@@ -52,7 +55,8 @@ meta import LeanQbe.T.Native.Std3Guard
      `sfV2CapstoneDeclOutSpec` + `lkEnvDataReflectsLkEnv_of_sfEnvLiveCore` across the ENTIRE
      `lkSfV2SingleFileStd3NoMDataDom` (ALL 5 decl kinds including `.inductDecl`, covering
      `bs_kissat*`) and `lkSfV2SingleFileStd3NoMDataNoIndDom` (ALL 4 non-inductive decl kinds),
-     covering BOTH Plain AND REAL LIVE Kissat Mode-V (`hooks = blk + 400#64 ≠ 0#64`)!
+     executing the REAL LIVE Kissat Mode-V branch (`mvLen = 2018#64 ≠ 0#64`,
+     `hooks = blk + 400#64 ≠ 0#64`)!
 -/
 
 set_option autoImplicit false
@@ -89,6 +93,7 @@ open UnivV2AccelTcSafeCbLifts (sfV2AccelCbEnv)
 open UnivV2AccelTcSafeTop (sfV2AdTcEnv)
 open UnivV2AccelTcPlugRo (LkMpzAllocClosedOn)
 open UnivV2SimpleIndSafeState (v2HeapInv v2HeapInv_weaken)
+open UnivV2SimpleIndSafeSpecs (v2ExtFramedSplit)
 open UnivV2SimpleIndSafeTop (sfV2SimpleIndEnv)
 open UnivV2Std3GateWpTop (LkEnvDataReflectsLkEnv)
 open UnivV2DriverWpRo UnivV2DriverWpDeclStep
@@ -105,6 +110,7 @@ open UnivV2LoopAlignPostLeavesBase
 open UnivV2LoopAlignPostLeavesGuard UnivV2LoopAlignPostLeavesStd3 UnivV2LoopAlignPostLeavesNonInd
 open UnivV2LoopAlignDriverBase UnivV2LoopAlignDriverLoopStepBase UnivV2LoopAlignDriverLoopStep
 open UnivV2LoopAlignDriverLoop UnivV2LoopAlignDriverDom UnivV2LoopAlignDriverTopBase
+open UnivV2LoopAlignDriverRoDisj (v2Drv_has_roDisj_of_pres)
 open UnivV2LoopAlignDriverTop
 open UnivV2QuotAndNonIndSoundDeclContains
 open UnivV2GrandFusionAll UnivV2GrandFusionStd3Gate UnivV2GrandFusionLoop
@@ -695,11 +701,15 @@ public section
 **ZERO soundness hooks! ZERO memory-safety hooks!** Over
 `lkSfV2SingleFileStd3NoMDataNoDefnThmIndDom slabLen maxArena` (100% of malformed streams, valid
 empty `LKSF` streams `[]`, AND all `.mdata`-free
-`axDecl`/`quotDecl`/`opaqueDecl`/`mutualDefnDecl` streams, covering BOTH Plain AND REAL LIVE
-Mode-V `hooks = blk + 400#64 ≠ 0#64`), simultaneously proves:
+`axDecl`/`quotDecl`/`opaqueDecl`/`mutualDefnDecl` streams), executing the REAL LIVE Kissat
+Mode-V branch (`mvLen = 2018#64 ≠ 0#64`, `hooks = blk + 400#64 ≠ 0#64`), simultaneously proves:
 1. Total Memory Safety (`XPost := False`, `0` leaks, `8`-byte `hits` output), AND
 2. End-to-End Semantic Soundness + Declaration Containment + Logical Consistency
-   (`lkSfV2SingleFileStd3DeclContainsPost`: `obs.rc = 0#64 → SfBytesSoundDeclContainsCastB8 bs`)! -/
+   (`lkSfV2SingleFileStd3DeclContainsPost`: `obs.rc = 0#64 → SfBytesSoundDeclContainsCastB8 bs`)!
+Note: starting from the empty initial env, valid empty `LKSF` (`[]`) is accepted (`rc = 0`,
+`SfStreamSoundDeclContainsCastB8 []`), while all malformed streams and all non-empty
+`axDecl`/`quotDecl`/`opaqueDecl`/`mutualDefnDecl`-headed streams from the empty initial env are
+proved to be rejected (`rc ≠ 0`) by `lk_sf_v2_check_std3_decl` with total memory safety. -/
 theorem gfZeroHyp_checkSingleFileStd3_grandFusion
     (ro : RoState) (Ψ_ad : CodeSpecEnv) {Γ0 : Env}
     {pCb pExec nbTbl cntPtr mvPtr mvLenPtr : BitVec 64} {slabLen maxArena : Nat}
@@ -757,17 +767,22 @@ private theorem gf_adPost_has_single_file_std3_declOut
     (hL1Ro : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) Γ0)
     (hStInit : Γ0.Has "lk_tc_state_init" lkTcStateInitExtSpec)
     (hStDest : Γ0.Has "lk_tc_state_destroy" lkTcStateDestroyExtSpec)
-    (hHkInit : Γ0.Has "lk_cpp0_accel_hooks_init" lkCpp0AccelHooksInitSpec) :
+    (hHkInit : Γ0.Has "lk_cpp0_accel_hooks_init" lkCpp0AccelHooksInitSpec)
+    (hM0 : v2ObsEnvPostMono Γ0)
+    (hPresΓ0 : ∀ g a b xs m P E, m.inter ro.mem = ∅ → Γ0 g a b xs m P E →
+      Γ0 g a b xs m (fun r m' => m'.inter ro.mem = ∅ ∧ P r m') E) :
     let Γfin := foldFnEnv ro Ψ Γ0 lkSfV2AdPostFns
     let S_decl := sfV2CapstoneDeclOutSpec ro Ψ Γ0
-    let S_declsH := lkSfCheckDeclsHooksSpec c0MheapMallocSpec c0MheapFreeSpec
-      lkTcStateInitExtSpec lkTcStateDestroyExtSpec S_decl
-    let S_file := lkSfCheckFileFromEmptySpec c0MheapMallocSpec c0MheapFreeSpec
-      sfEnvInitSpec lkEnvDestroyExtSpec S_declsH
+    let S_declsH := lkSfCheckDeclsHooksSpec (lkSfV2RoDisjSpec ro.mem c0MheapMallocSpec)
+      c0MheapFreeSpec (lkSfV2RoDisjSpec ro.mem lkTcStateInitExtSpec)
+      lkTcStateDestroyExtSpec S_decl
+    let S_file := lkSfCheckFileFromEmptySpec (lkSfV2RoDisjSpec ro.mem c0MheapMallocSpec)
+      c0MheapFreeSpec (lkSfV2RoDisjSpec ro.mem sfEnvInitSpec) lkEnvDestroyExtSpec S_declsH
     let S_modeV := lkSfV2CheckFileModeVWithJitSpec ro
       (lkSfV2NativeBinTablePtrRoSpec ro) (lkSfV2NativeBinTableCountRoSpec ro)
-      c0MheapMallocSpec c0MheapFreeSpec lkTcStateInitExtSpec lkTcStateDestroyExtSpec
-      lkCpp0AccelHooksInitSpec S_file
+      (lkSfV2RoDisjSpec ro.mem c0MheapMallocSpec) c0MheapFreeSpec
+      (lkSfV2RoDisjSpec ro.mem lkTcStateInitExtSpec) lkTcStateDestroyExtSpec
+      (lkSfV2RoDisjSpec ro.mem lkCpp0AccelHooksInitSpec) S_file
     let S_run := lkSfV2RunArenaDecodedSpec ro
       (dtDomPresSpec S_dom (lkSfV2RoDisjSpec ro.mem c0MheapMallocSpec)) c0MheapFreeSpec
       (dtDomPresSpec S_dom (lkSfV2RoDisjSpec ro.mem
@@ -797,9 +812,16 @@ private theorem gf_adPost_has_single_file_std3_declOut
   have hL1RoHas : ∀ {g as bs} {S : Spec as bs},
       (sfCanonΓL1 lkSfRtLiveMod ro).Has g S → Γ0.Has g S :=
     fun h xs m Q X hs => hL1Ro _ _ _ xs m Q X (h xs m Q X hs)
-  have hMal := hL1RoHas (FullWpBadHdr.sfCanonΓL1_has_mheap_malloc ro hndRt)
   have hFree := hL1RoHas (FullWpBadHdr.sfCanonΓL1_has_mheap_free ro hndRt)
-  have hEnvInit := hL1RoHas (FullWpL1Check.sfCanonΓL1_has_env_init ro hndRt)
+  have hEnvInitRo := hL1RoHas (UnivV2CapstoneWireGates.sfCanonΓL1_has_roDisj_of_has ro
+    (FullWpL1Check.sfCanonΓL1_has_env_init ro hndRt))
+  have hStInitRo : Γ0.Has "lk_tc_state_init" (lkSfV2RoDisjSpec ro.mem lkTcStateInitExtSpec) :=
+    v2Drv_has_roDisj_of_pres hPresΓ0 (fun g a b xs m P Q E h hImp => hM0 g a b xs m P Q E hImp h)
+      hStInit
+  have hHkInitRo : Γ0.Has "lk_cpp0_accel_hooks_init"
+      (lkSfV2RoDisjSpec ro.mem lkCpp0AccelHooksInitSpec) :=
+    v2Drv_has_roDisj_of_pres hPresΓ0 (fun g a b xs m P Q E h hImp => hM0 g a b xs m P Q E hImp h)
+      hHkInit
   have hEnvDest := hL1RoHas (UnivArenaDriverWpExt.sfCanonΓL1_has_env_destroy_ext ro hndRt)
   have hRtInit := hL1RoHas (UnivV2CapstoneWireGates.sfCanonΓL1_has_roDisj_of_has ro
     (FullWpBadHdr.sfCanonΓL1_has_rt_init ro hndRt))
@@ -827,10 +849,14 @@ private theorem gf_adPost_has_single_file_std3_declOut
   have hDeclAt : (foldFnEnv ro Ψ Γ0 lkSfV2AdPostPreDeclsHooks).Has "lk_sf_v2_check_decl_hooks"
       S_decl := sfV2CapstoneDeclOutSpec_has ro Ψ Γ0
   have hDeclM : SpecMono S_decl := sfV2CapstoneDeclOutSpec_mono ro Ψ hxb
-  have hDeclsM := lkSfCheckDeclsHooksSpec_mono c0MheapMallocSpec_mono_d2 c0MheapFreeSpec_mono_d2
-    lkTcStateInitExtSpec_mono lkTcStateDestroyExtSpec_mono hDeclM
-  have hFileM := lkSfCheckFileFromEmptySpec_mono c0MheapMallocSpec_mono_d2 c0MheapFreeSpec_mono_d2
-    sfEnvInitSpec_mono_d2 lkEnvDestroyExtSpec_mono hDeclsM
+  have hMalRoM := lkSfV2RoDisjSpec_mono ro.mem c0MheapMallocSpec_mono_d2
+  have hStInitRoM := lkSfV2RoDisjSpec_mono ro.mem lkTcStateInitExtSpec_mono
+  have hEnvInitRoM := lkSfV2RoDisjSpec_mono ro.mem sfEnvInitSpec_mono_d2
+  have hHkInitRoM := lkSfV2RoDisjSpec_mono ro.mem lkCpp0AccelHooksInitSpec_mono_m
+  have hDeclsM := lkSfCheckDeclsHooksSpec_mono hMalRoM c0MheapFreeSpec_mono_d2
+    hStInitRoM lkTcStateDestroyExtSpec_mono hDeclM
+  have hFileM := lkSfCheckFileFromEmptySpec_mono hMalRoM c0MheapFreeSpec_mono_d2
+    hEnvInitRoM lkEnvDestroyExtSpec_mono hDeclsM
   have hTblPtrM : SpecMono (lkSfV2NativeBinTablePtrRoSpec ro) := by
     rintro ⟨⟩ m Q1 Q2 _ _ ⟨p, hp, hq⟩ hi; exact ⟨p, hp, hi _ _ hq⟩
   have hTblCntM : SpecMono (lkSfV2NativeBinTableCountRoSpec ro) := by
@@ -840,8 +866,8 @@ private theorem gf_adPost_has_single_file_std3_declOut
   have hMvPtrM : SpecMono (lkSfV2BuiltinMvPtrRoSpec ro) := by
     rintro ⟨⟩ m Q1 Q2 _ _ ⟨p, hp, hq⟩ hi; exact ⟨p, hp, hi _ _ hq⟩
   have hMvM := @lkSfV2CheckFileModeVWithJitSpec_mono ro _ _ _ _ _ _ _ _ hTblPtrM hTblCntM
-    c0MheapMallocSpec_mono_d2 c0MheapFreeSpec_mono_d2 lkTcStateInitExtSpec_mono
-    lkTcStateDestroyExtSpec_mono lkCpp0AccelHooksInitSpec_mono_m hFileM
+    hMalRoM c0MheapFreeSpec_mono_d2 hStInitRoM
+    lkTcStateDestroyExtSpec_mono hHkInitRoM hFileM
   have hMalDomM := dtDomPresSpec_mono S_dom (lkSfV2RoDisjSpec_mono ro.mem c0MheapMallocSpec_mono_d2)
   have hDecFM : SpecMono (dtDomPresSpec S_dom (lkSfV2RoDisjSpec ro.mem
       (univDecodeFileNo13Spec (lkDecodeModelV2NoMdGeom G)))) :=
@@ -957,19 +983,20 @@ private theorem gf_adPost_has_single_file_std3_declOut
     dsimp only [pFE]; rw [foldFnEnv_append ro Ψ hxb]
     refine hFoldPrev (fs := [lk_sf_v2_check_decls]) (extendFnEnv_xFree _ _ _ _) ?_ (by decide)
     exact hExtSelf hDeclsM fun xs m Q hs =>
-      lk_sf_v2_check_decls_hooks_wp ro _ Ψ c0MheapMallocSpec_mono_d2 c0MheapFreeSpec_mono_d2
-        lkTcStateInitExtSpec_mono lkTcStateDestroyExtSpec_mono hDeclM
-        (hPreNot hSp1 hMal (by decide)) (hPreNot hSp1 hFree (by decide))
-        (hPreNot hSp1 hStInit (by decide)) (hPreNot hSp1 hStDest (by decide)) hDeclAt xs m Q _ hs
+      lk_sf_v2_check_decls_hooks_wp ro _ Ψ hMalRoM c0MheapFreeSpec_mono_d2
+        hStInitRoM lkTcStateDestroyExtSpec_mono hDeclM
+        (hPreNot hSp1 hMalRo (by decide)) (hPreNot hSp1 hFree (by decide))
+        (hPreNot hSp1 hStInitRo (by decide)) (hPreNot hSp1 hStDest (by decide)) hDeclAt xs m Q _ hs
   have hFile2 : (foldFnEnv ro Ψ Γ0 pMV).Has "lk_sf_v2_check_file_from_empty" S_file := by
     dsimp only [pMV]; rw [foldFnEnv_append ro Ψ hxb]
     refine hFoldPrev (fs := [lk_sf_v2_check_decls_native, lk_sf_v2_check_file_native])
       (extendFnEnv_xFree _ _ _ _) ?_ (by decide)
     exact hExtSelf hFileM fun xs m Q hs =>
-      lk_sf_v2_check_file_from_empty_wp ro _ Ψ c0MheapMallocSpec_mono_d2 c0MheapFreeSpec_mono_d2
-        sfEnvInitSpec_mono_d2 lkEnvDestroyExtSpec_mono hDeclsM
-        (hPreNot hSp2 hMal (by decide)) (hPreNot hSp2 hFree (by decide))
-        (hPreNot hSp2 hEnvInit (by decide)) (hPreNot hSp2 hEnvDest (by decide)) hDecls1 xs m Q _ hs
+      lk_sf_v2_check_file_from_empty_wp ro _ Ψ hMalRoM c0MheapFreeSpec_mono_d2
+        hEnvInitRoM lkEnvDestroyExtSpec_mono hDeclsM
+        (hPreNot hSp2 hMalRo (by decide)) (hPreNot hSp2 hFree (by decide))
+        (hPreNot hSp2 hEnvInitRo (by decide)) (hPreNot hSp2 hEnvDest (by decide)) hDecls1
+        xs m Q _ hs
   let pRo0 := lkAddDecl_fns ++ lkSfV2ModeVSrc_fns ++ lkSfV2NbCbSrc_fns
   have hTblPtr2 : (foldFnEnv ro Ψ Γ0 pMV).Has "lk_sf_v2_native_bin_table_ptr"
       (lkSfV2NativeBinTablePtrRoSpec ro) := by
@@ -999,11 +1026,11 @@ private theorem gf_adPost_has_single_file_std3_declOut
     refine hFoldPrev (fs := [lk_sf_v2_check_file_mode_v]) (extendFnEnv_xFree _ _ _ _) ?_ (by decide)
     exact hExtSelf hMvM fun xs m Q hs =>
       lk_sf_v2_check_file_mode_v_with_jit_wp ro _ Ψ hTblPtrM hTblCntM
-        c0MheapMallocSpec_mono_d2 c0MheapFreeSpec_mono_d2 lkTcStateInitExtSpec_mono
-        lkTcStateDestroyExtSpec_mono lkCpp0AccelHooksInitSpec_mono_m hFileM
-        hTblPtr2 hTblCnt2 (hPreNot hSp3 hMal (by decide)) (hPreNot hSp3 hFree (by decide))
-        (hPreNot hSp3 hStInit (by decide)) (hPreNot hSp3 hStDest (by decide))
-        (hPreNot hSp3 hHkInit (by decide)) hFile2 xs m Q _ hs
+        hMalRoM c0MheapFreeSpec_mono_d2 hStInitRoM
+        lkTcStateDestroyExtSpec_mono hHkInitRoM hFileM
+        hTblPtr2 hTblCnt2 (hPreNot hSp3 hMalRo (by decide)) (hPreNot hSp3 hFree (by decide))
+        (hPreNot hSp3 hStInitRo (by decide)) (hPreNot hSp3 hStDest (by decide))
+        (hPreNot hSp3 hHkInitRo (by decide)) hFile2 xs m Q _ hs
   have hFile3 : (foldFnEnv ro Ψ Γ0 pRA).Has "lk_sf_v2_check_file_from_empty" S_file := by
     dsimp only [pRA]; rw [foldFnEnv_append ro Ψ hxb]
     exact hFoldPrev (foldFnEnv_xFree _ _ _ _) hFile2 (by decide)
@@ -1100,6 +1127,10 @@ private theorem gf_top_align_shell
     (hHkInit : Γ0.Has "lk_cpp0_accel_hooks_init" lkCpp0AccelHooksInitSpec)
     (hΨAdM : v2ObsCodeSpecMono Ψ_ad) (hΨAdA : v2ObsCodeSpecAll Ψ_ad)
     (hM0 : v2ObsEnvPostMono Γ0) (hA0 : v2ObsEnvAll Γ0)
+    (hPresΓ0 : ∀ g a b xs m P E, m.inter ro.mem = ∅ → Γ0 g a b xs m P E →
+      Γ0 g a b xs m (fun r m' => m'.inter ro.mem = ∅ ∧ P r m') E)
+    (hPresΨad : ∀ p a b xs m P E, m.inter ro.mem = ∅ → Ψ_ad p a b xs m P E →
+      Ψ_ad p a b xs m (fun r m' => m'.inter ro.mem = ∅ ∧ P r m') E)
     (hΨM : ∀ p a b, SpecMono (Ψ_inner p a b))
     (hΨM1 : ∀ p a b, SpecMono (Ψ_tc p a b))
     (hΨLe : ∀ p a b x m0 P E, Ψ_tc p a b x m0 P E → Ψ1b p a b x m0 P E)
@@ -1158,15 +1189,21 @@ private theorem gf_top_align_shell
           (fun _ _ _ _ => False) →
         Ψ_ad pAI [i64, i64, i64, i64, i64, i64] [i32] xs m0 Q0 X0))
     (hAdOps : ∃ pChk pES pIP pDE pAI, lkSfV2AdOpsRoMatch ro pChk pES pIP pDE pAI)
-    (hDeclSound : ∀ (rt blk envRaw stRaw dP : BitVec 64) (d : LkDecl)
+    (hDeclSound : ∀ (rt blk envRaw stRaw dP pins np rsl ev csH : BitVec 64)
+        (blkCap pinCap : Nat) (pes : List PinEntryTuple) (mvM : UnivModeVBlob) (d : LkDecl)
         (budSub bud : VBudget) (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop)
-        (lkenv : LkEnv) (env : Spec.VEnv) (H_i H_s : LkHeapMap) (ext_i : AllocMap)
+        (lkenv : LkEnv) (env : Spec.VEnv) (H_i H_s : LkHeapMap) (ext_i ext_out : AllocMap)
         (ex_i hBag_i rest_i : Bag) (ed_i : LkDecodeEnvData) (td_i : LkDecodeTcStateData)
-        (mH_i m_i : Mem 64),
-      P_decl d → dP ≠ 0#64 → LiveDeclIn H_i dP d →
+        (mOut_i mH_i m_i : Mem 64),
+      P_decl d → rt ≠ 0#64 → dP ≠ 0#64 → LiveDeclIn H_i dP d → 0 < rest_i dP →
       v2AlignEnvInv (H_i, ext_i) envRaw ed_i →
       v2AlignTcInv (H_i, ext_i) stRaw envRaw td_i →
       v2HeapInv H_i (bagAdd ex_i (bagAdd ed_i.bag (bagAdd td_i.bag (bagAdd hBag_i rest_i)))) →
+      LkMpzAllocClosedOn H_i (rcSupp rest_i) →
+      v2MvBlkMem rt blk pCb pExec nbTbl pins np rsl ev csH blkCap pinCap pes mvM ext_out mOut_i
+        (H_i, ext_i) hBag_i mH_i →
+      v2ExtFramedSplit ext_i 0#64 stRaw envRaw ed_i td_i (Eq mH_i) →
+      m_i.inter ro.mem = ∅ →
       LkEnvDataReflectsLkEnv H_s ed_i lkenv →
       SfDeclLoopInvCastB rt envRaw budSub bud oc lkenv env H_s m_i →
       (LkTwoZoneExtInv rt H_i LkPersistMap.empty ext_i ⋆
@@ -1190,28 +1227,32 @@ private theorem gf_top_align_shell
   refine gf_top_arena_driver_core ro Ψ_ad Dom (fun _ ds => ∀ d ∈ ds, P_decl d) hDomProps
     hMvAddr hMvNe hMvMem hMvLenAddr hMvLenMem hExAddr hSlabFit hArenaFit
     (fun G hG S_dom => gf_adPost_has_single_file_std3_declOut hG S_dom ro Ψ_ad hxb hL1Ro
-      hStInit hStDest hHkInit)
+      hStInit hStDest hHkInit hM0 hPresΓ0)
     fun hdisj6 hDeclAll hslabNe habOff16 hPinsNe hnp1 hnpLe hPesL hPinCap hPinNw hPinE hLenP
         hLenD hFitD hArrOut hDecls hDeclsInRest hMvDen hCsD hInv hCl hSp hm hQ =>
       gfAlign_checkFileModeVWithJit_sound api apiPlain ro Ψ_inner Ψ_tc Ψ_ind Ψ1b Ψ_ad hnd hxb
-        hL1 hL1Ro hShortNm hGd hΨAdM hΨAdA hM0 hA0 hΨM hΨM1 hΨLe hΨNb hCkM hDqM hTbl hTblAddr
-        hCntAddr (let ⟨_, hmRo⟩ := hCntMem; loadVal_roLoadMem_of_ro hdisj6 (loadVal_cell64 hmRo))
+        hL1 hL1Ro hShortNm hGd hΨAdM hΨAdA hM0 hA0 hPresΓ0 hPresΨad hΨM hΨM1 hΨLe hΨNb hCkM
+        hDqM hTbl hTblAddr hCntAddr
+        (let ⟨_, hmRo⟩ := hCntMem; loadVal_roLoadMem_of_ro hdisj6 (loadVal_cell64 hmRo))
         hCbAddr hB hBP hPresPlain hMonoPlain hPresΨ hCb0 hTblNe hCb hAdRo hAdOps
-        (fun blk envRaw stRaw dP d budSub bud oc lkenv env H_i H_s ext_i ex_i hBag_i ed_i
-            td_i mH_i m_i hdMem => hDeclSound _ blk envRaw stRaw dP d budSub bud oc lkenv env
-          H_i H_s ext_i ex_i hBag_i _ ed_i td_i mH_i m_i (hDeclAll d hdMem))
-        hslabNe habOff16 hPinsNe hnp1 hnpLe hPesL hPinCap hPinNw hPinE hLenP hLenD hFitD hArrOut
-        hDecls hDeclsInRest hMvDen hCsD hInv hCl hSp hm hQ
+        (fun blk envRaw stRaw dP d budSub bud oc lkenv env H_i H_s ext_i ext_out ex_i hBag_i
+            ed_i td_i blkCap mOut_i mH_i m_i hdMem =>
+          hDeclSound _ blk envRaw stRaw dP _ _ _ _ _ blkCap _ _ _ d budSub bud oc lkenv env
+            H_i H_s ext_i ext_out ex_i hBag_i _ ed_i td_i mOut_i mH_i m_i
+            (hDeclAll d hdMem) hslabNe)
+        hslabNe habOff16 hdisj6 hPinsNe hnp1 hnpLe hPesL hPinCap hPinNw hPinE hLenP hLenD hFitD
+        hArrOut hDecls hDeclsInRest hMvDen hCsD hInv hCl hSp hm hQ
 
 public section
 
 /-- **All-5-Decl-Kinds End-to-End Aligned Grand Fusion (`gfAll5_checkSingleFileStd3_grandFusion`):**
 over the ENTIRE `lkSfV2SingleFileStd3NoMDataDom slabLen maxArena` (covering ALL 5 supported
-declaration kinds including `.inductDecl`, `bs_kissat*`, and 100% of malformed streams, BOTH
-Plain AND REAL LIVE Kissat Mode-V `hooks = blk + 400#64 ≠ 0#64`!), fuses MR 201's 100%
-ZERO-MEMORY-SAFETY-HOOK `v2AlignMvDeclStepSafe` with per-declaration semantic soundness +
-declaration containment via `v2ObsEnvConj` (`UnivV2GrandFusionAll`) + `sfV2CapstoneDeclOutSpec`
-(`0` `hStepPlainSafe`, `0` `hStepMvSafe`, `0` `hS3QuotSound`, `0` `hGdSound`!) to prove
+declaration kinds including `.inductDecl`, `bs_kissat*`, and 100% of malformed streams,
+executing the REAL LIVE Kissat Mode-V branch `mvLen = 2018#64 ≠ 0#64`,
+`hooks = blk + 400#64 ≠ 0#64`!), fuses MR 201's 100% ZERO-MEMORY-SAFETY-HOOK
+`v2AlignMvDeclStepSafe` with per-declaration semantic soundness + declaration containment via
+`v2ObsEnvConj` (`UnivV2GrandFusionAll`) + `sfV2CapstoneDeclOutSpec` (`0` `hStepPlainSafe`,
+`0` `hStepMvSafe`, `0` `hS3QuotSound`, `0` `hGdSound`!) to prove
 `lkSfV2SingleFileStd3DeclContainsPost`! -/
 theorem gfAll5_checkSingleFileStd3_grandFusion
     {semL2 semL2Plain : Env → Env} {stepCost minFloor maxB stepCostP minFloorP maxBP : Nat}
@@ -1237,6 +1278,10 @@ theorem gfAll5_checkSingleFileStd3_grandFusion
     (hHkInit : Γ0.Has "lk_cpp0_accel_hooks_init" lkCpp0AccelHooksInitSpec)
     (hΨAdM : v2ObsCodeSpecMono Ψ_ad) (hΨAdA : v2ObsCodeSpecAll Ψ_ad)
     (hM0 : v2ObsEnvPostMono Γ0) (hA0 : v2ObsEnvAll Γ0)
+    (hPresΓ0 : ∀ g a b xs m P E, m.inter ro.mem = ∅ → Γ0 g a b xs m P E →
+      Γ0 g a b xs m (fun r m' => m'.inter ro.mem = ∅ ∧ P r m') E)
+    (hPresΨad : ∀ p a b xs m P E, m.inter ro.mem = ∅ → Ψ_ad p a b xs m P E →
+      Ψ_ad p a b xs m (fun r m' => m'.inter ro.mem = ∅ ∧ P r m') E)
     (hΨM : ∀ p a b, SpecMono (Ψ_inner p a b))
     (hΨM1 : ∀ p a b, SpecMono (Ψ_tc p a b))
     (hΨLe : ∀ p a b x m0 P E, Ψ_tc p a b x m0 P E → Ψ1b p a b x m0 P E)
@@ -1295,15 +1340,21 @@ theorem gfAll5_checkSingleFileStd3_grandFusion
           (fun _ _ _ _ => False) →
         Ψ_ad pAI [i64, i64, i64, i64, i64, i64] [i32] xs m0 Q0 X0))
     (hAdOps : ∃ pChk pES pIP pDE pAI, lkSfV2AdOpsRoMatch ro pChk pES pIP pDE pAI)
-    (hDeclSound : ∀ (rt blk envRaw stRaw dP : BitVec 64) (d : LkDecl)
+    (hDeclSound : ∀ (rt blk envRaw stRaw dP pins np rsl ev csH : BitVec 64)
+        (blkCap pinCap : Nat) (pes : List PinEntryTuple) (mvM : UnivModeVBlob) (d : LkDecl)
         (budSub bud : VBudget) (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop)
-        (lkenv : LkEnv) (env : Spec.VEnv) (H_i H_s : LkHeapMap) (ext_i : AllocMap)
+        (lkenv : LkEnv) (env : Spec.VEnv) (H_i H_s : LkHeapMap) (ext_i ext_out : AllocMap)
         (ex_i hBag_i rest_i : Bag) (ed_i : LkDecodeEnvData) (td_i : LkDecodeTcStateData)
-        (mH_i m_i : Mem 64),
-      dP ≠ 0#64 → LiveDeclIn H_i dP d →
+        (mOut_i mH_i m_i : Mem 64),
+      rt ≠ 0#64 → dP ≠ 0#64 → LiveDeclIn H_i dP d → 0 < rest_i dP →
       v2AlignEnvInv (H_i, ext_i) envRaw ed_i →
       v2AlignTcInv (H_i, ext_i) stRaw envRaw td_i →
       v2HeapInv H_i (bagAdd ex_i (bagAdd ed_i.bag (bagAdd td_i.bag (bagAdd hBag_i rest_i)))) →
+      LkMpzAllocClosedOn H_i (rcSupp rest_i) →
+      v2MvBlkMem rt blk pCb pExec nbTbl pins np rsl ev csH blkCap pinCap pes mvM ext_out mOut_i
+        (H_i, ext_i) hBag_i mH_i →
+      v2ExtFramedSplit ext_i 0#64 stRaw envRaw ed_i td_i (Eq mH_i) →
+      m_i.inter ro.mem = ∅ →
       LkEnvDataReflectsLkEnv H_s ed_i lkenv →
       SfDeclLoopInvCastB rt envRaw budSub bud oc lkenv env H_s m_i →
       (LkTwoZoneExtInv rt H_i LkPersistMap.empty ext_i ⋆
@@ -1328,19 +1379,22 @@ theorem gfAll5_checkSingleFileStd3_grandFusion
   gf_top_align_shell api apiPlain ro Ψ_inner Ψ_tc Ψ_ind Ψ1b Ψ_ad
     (lkSfV2SingleFileStd3NoMDataDom slabLen maxArena) (fun _ => True)
     (fun _ h => ⟨h, fun _ _ _ _ _ _ => trivial⟩)
-    hnd hxb hL1 hL1Ro hShortNm hGd hStInit hStDest hHkInit hΨAdM hΨAdA hM0 hA0 hΨM hΨM1 hΨLe
-    hΨNb hCkM hDqM hTbl hTblAddr hCntAddr hCntMem hMvAddr hMvNe hMvMem hMvLenAddr hMvLenMem
-    hCbAddr hExAddr hB hBP hPresPlain hMonoPlain hPresΨ hCb0 hTblNe hCb hAdRo hAdOps
-    (fun rt blk envRaw stRaw dP d budSub bud oc lkenv env H_i H_s ext_i ex_i hBag_i rest_i ed_i
-        td_i mH_i m_i _ => hDeclSound rt blk envRaw stRaw dP d budSub bud oc lkenv env H_i H_s
-      ext_i ex_i hBag_i rest_i ed_i td_i mH_i m_i) hSlabFit hArenaFit
+    hnd hxb hL1 hL1Ro hShortNm hGd hStInit hStDest hHkInit hΨAdM hΨAdA hM0 hA0 hPresΓ0 hPresΨad
+    hΨM hΨM1 hΨLe hΨNb hCkM hDqM hTbl hTblAddr hCntAddr hCntMem hMvAddr hMvNe hMvMem hMvLenAddr
+    hMvLenMem hCbAddr hExAddr hB hBP hPresPlain hMonoPlain hPresΨ hCb0 hTblNe hCb hAdRo hAdOps
+    (fun rt blk envRaw stRaw dP pins np rsl ev csH blkCap pinCap pes mvM d budSub bud oc lkenv
+        env H_i H_s ext_i ext_out ex_i hBag_i rest_i ed_i td_i mOut_i mH_i m_i _ =>
+      hDeclSound rt blk envRaw stRaw dP pins np rsl ev csH blkCap pinCap pes mvM d budSub bud oc
+        lkenv env H_i H_s ext_i ext_out ex_i hBag_i rest_i ed_i td_i mOut_i mH_i m_i)
+    hSlabFit hArenaFit
 
 /-- **All-4 Non-Inductive Decl Kinds End-to-End Aligned Grand Fusion
 (`gfNonInd_checkSingleFileStd3_grandFusion`):**
 over `lkSfV2SingleFileStd3NoMDataNoIndDom slabLen maxArena` (covering all 4 non-inductive decl
 kinds `axDecl`, `defnDecl`, `thmDecl`, `quotDecl` BOTH `quotInit = false` AND `true` + 100% of
-malformed streams, BOTH Plain AND REAL LIVE Kissat Mode-V `hooks = blk + 400#64 ≠ 0#64`!),
-with **ZERO memory-safety hooks** and **ZERO inductive obligations**! -/
+malformed streams, executing the REAL LIVE Kissat Mode-V branch `mvLen = 2018#64 ≠ 0#64`,
+`hooks = blk + 400#64 ≠ 0#64`!), with **ZERO memory-safety hooks** and **ZERO inductive
+obligations**! -/
 theorem gfNonInd_checkSingleFileStd3_grandFusion
     {semL2 semL2Plain : Env → Env} {stepCost minFloor maxB stepCostP minFloorP maxBP : Nat}
     {semAt semAtP : Env → Nat → Env}
@@ -1365,6 +1419,10 @@ theorem gfNonInd_checkSingleFileStd3_grandFusion
     (hHkInit : Γ0.Has "lk_cpp0_accel_hooks_init" lkCpp0AccelHooksInitSpec)
     (hΨAdM : v2ObsCodeSpecMono Ψ_ad) (hΨAdA : v2ObsCodeSpecAll Ψ_ad)
     (hM0 : v2ObsEnvPostMono Γ0) (hA0 : v2ObsEnvAll Γ0)
+    (hPresΓ0 : ∀ g a b xs m P E, m.inter ro.mem = ∅ → Γ0 g a b xs m P E →
+      Γ0 g a b xs m (fun r m' => m'.inter ro.mem = ∅ ∧ P r m') E)
+    (hPresΨad : ∀ p a b xs m P E, m.inter ro.mem = ∅ → Ψ_ad p a b xs m P E →
+      Ψ_ad p a b xs m (fun r m' => m'.inter ro.mem = ∅ ∧ P r m') E)
     (hΨM : ∀ p a b, SpecMono (Ψ_inner p a b))
     (hΨM1 : ∀ p a b, SpecMono (Ψ_tc p a b))
     (hΨLe : ∀ p a b x m0 P E, Ψ_tc p a b x m0 P E → Ψ1b p a b x m0 P E)
@@ -1423,16 +1481,22 @@ theorem gfNonInd_checkSingleFileStd3_grandFusion
           (fun _ _ _ _ => False) →
         Ψ_ad pAI [i64, i64, i64, i64, i64, i64] [i32] xs m0 Q0 X0))
     (hAdOps : ∃ pChk pES pIP pDE pAI, lkSfV2AdOpsRoMatch ro pChk pES pIP pDE pAI)
-    (hDeclSoundNonInd : ∀ (rt blk envRaw stRaw dP : BitVec 64) (d : LkDecl)
+    (hDeclSoundNonInd : ∀ (rt blk envRaw stRaw dP pins np rsl ev csH : BitVec 64)
+        (blkCap pinCap : Nat) (pes : List PinEntryTuple) (mvM : UnivModeVBlob) (d : LkDecl)
         (budSub bud : VBudget) (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop)
-        (lkenv : LkEnv) (env : Spec.VEnv) (H_i H_s : LkHeapMap) (ext_i : AllocMap)
+        (lkenv : LkEnv) (env : Spec.VEnv) (H_i H_s : LkHeapMap) (ext_i ext_out : AllocMap)
         (ex_i hBag_i rest_i : Bag) (ed_i : LkDecodeEnvData) (td_i : LkDecodeTcStateData)
-        (mH_i m_i : Mem 64),
+        (mOut_i mH_i m_i : Mem 64),
       (∀ lps np tys iu, d ≠ .inductDecl lps np tys iu) →
-      dP ≠ 0#64 → LiveDeclIn H_i dP d →
+      rt ≠ 0#64 → dP ≠ 0#64 → LiveDeclIn H_i dP d → 0 < rest_i dP →
       v2AlignEnvInv (H_i, ext_i) envRaw ed_i →
       v2AlignTcInv (H_i, ext_i) stRaw envRaw td_i →
       v2HeapInv H_i (bagAdd ex_i (bagAdd ed_i.bag (bagAdd td_i.bag (bagAdd hBag_i rest_i)))) →
+      LkMpzAllocClosedOn H_i (rcSupp rest_i) →
+      v2MvBlkMem rt blk pCb pExec nbTbl pins np rsl ev csH blkCap pinCap pes mvM ext_out mOut_i
+        (H_i, ext_i) hBag_i mH_i →
+      v2ExtFramedSplit ext_i 0#64 stRaw envRaw ed_i td_i (Eq mH_i) →
+      m_i.inter ro.mem = ∅ →
       LkEnvDataReflectsLkEnv H_s ed_i lkenv →
       SfDeclLoopInvCastB rt envRaw budSub bud oc lkenv env H_s m_i →
       (LkTwoZoneExtInv rt H_i LkPersistMap.empty ext_i ⋆
@@ -1458,9 +1522,9 @@ theorem gfNonInd_checkSingleFileStd3_grandFusion
     (lkSfV2SingleFileStd3NoMDataNoIndDom slabLen maxArena)
     (fun d => ∀ lps np tys iu, d ≠ .inductDecl lps np tys iu)
     (fun _ h => lkSfV2SingleFileStd3NoMDataNoIndDom_props h)
-    hnd hxb hL1 hL1Ro hShortNm hGd hStInit hStDest hHkInit hΨAdM hΨAdA hM0 hA0 hΨM hΨM1 hΨLe
-    hΨNb hCkM hDqM hTbl hTblAddr hCntAddr hCntMem hMvAddr hMvNe hMvMem hMvLenAddr hMvLenMem
-    hCbAddr hExAddr hB hBP hPresPlain hMonoPlain hPresΨ hCb0 hTblNe hCb hAdRo hAdOps
+    hnd hxb hL1 hL1Ro hShortNm hGd hStInit hStDest hHkInit hΨAdM hΨAdA hM0 hA0 hPresΓ0 hPresΨad
+    hΨM hΨM1 hΨLe hΨNb hCkM hDqM hTbl hTblAddr hCntAddr hCntMem hMvAddr hMvNe hMvMem hMvLenAddr
+    hMvLenMem hCbAddr hExAddr hB hBP hPresPlain hMonoPlain hPresΨ hCb0 hTblNe hCb hAdRo hAdOps
     hDeclSoundNonInd hSlabFit hArenaFit
 
 end
