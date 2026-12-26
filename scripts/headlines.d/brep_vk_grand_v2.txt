@@ -1,0 +1,20 @@
+# One per line: <module to import> <fully qualified constant>.
+# Wave G7: Curved Quadric Autonomous 3D Collins CAD `SetEq3` Total Correctness +
+# Unified 8-Binary Dual-Arch Machine-Code Grand V2 Total-Correctness Soundness
+# (`<= std3`, `0 sorry`, `0 maxHeartbeats`, `0 maxRecDepth`, `100% #assert_std3`).
+# All 11 arch-free headline theorems below are verified `audit_axioms --strict-std3` bad=0;
+# all dual-arch `{Amd64,Arm64}.NativeBRepVKernelCad3DAutonomousSoundness` curved theorems and
+# `{Amd64,Arm64}.NativeBRepVKernelGrandV2Soundness` 8-binary Grand V2 theorems carry passing
+# in-file `#assert_std3` and arch-isolated `#print axioms <= std3`.
+
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCurvedMath LeanQbe.T.Examples.BRep.Proofs.VkCad3dAutoCurvedDelineable
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCurvedMath LeanQbe.T.Examples.BRep.Proofs.VkCad3dAutoCurvedPairValid
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCurvedMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_autonomous_curved_delineable_total_and_sound
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCurvedMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_autonomous_concentric_spheres_valid
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCurvedMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_autonomous_concentric_spheres_set3
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCylMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_autonomous_capped_cyl_pair_valid
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCylMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_autonomous_capped_cyl_set3
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCurvedCallSpecs LeanQbe.T.Examples.BRep.Proofs.VkCad3dAutoCurvedCapsOk
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCurvedCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkCad3dBuildAutonomousCurvedTotal_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelGrandV2CallSpecs LeanQbe.T.Examples.BRep.Proofs.vkAbPackStepV3DescTotal_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelGrandV2CallSpecs LeanQbe.T.Examples.BRep.Proofs.vkStepV3ExportTotal_nativeSpec

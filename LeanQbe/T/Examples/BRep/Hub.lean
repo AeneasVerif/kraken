@@ -218,6 +218,9 @@ public import LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCollectYWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCollectZWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCoreMath
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCoreWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCurvedCallSpecs
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCurvedMath
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousCylMath
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousDelineabilityMath
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousFiberWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAutonomousMath
@@ -277,6 +280,7 @@ public import LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelFilletShellWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelFilletWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelFlintBridge
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelGrandV2CallSpecs
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelHlrCoreWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelHlrProdWp
