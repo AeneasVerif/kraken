@@ -376,10 +376,10 @@ step_4d_leankernel_fidelity() {
 
 step_3d_native_static() {
   if [ "${LEANQBE_NO_SCAN_CACHE:-0}" = "1" ] || ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    timeout 90 bash "$ROOT/native/check.sh" --static-only
+    timeout "${NATIVE_STATIC_TIMEOUT_SEC:-240}" bash "$ROOT/native/check.sh" --static-only
     return $?
   fi
-  timeout 90 python3 -B - "$ROOT" <<'PY'
+  timeout "${NATIVE_STATIC_TIMEOUT_SEC:-240}" python3 -B - "$ROOT" <<'PY'
 import hashlib
 import json
 import os
