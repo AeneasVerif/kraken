@@ -33,6 +33,12 @@ verifying its linked binary SHA-256 digest. -/
 syntax (name := bioCryptoImageCmd)
   "bio_crypto_image! " ("(" &"symOrder" " := " ident ") ")? ident str num str : command
 
+/-- Elaborate a Baochip-1x BIO NIST P-256 RV32IMC `.S` firmware file in-process via
+`Kraken.RISCV.GasAssembler.assembleFileWithDirs` into a pure kernel
+`@[expose] public def <name> : BioCryptoImage`, verifying its linked binary SHA-256 digest. -/
+syntax (name := bioP256ImageCmd)
+  "bio_p256_image! " ("(" &"symOrder" " := " ident ") ")? ident str num str : command
+
 end
 
 meta section
@@ -41,6 +47,9 @@ open Lean Elab Command
 
 private def bioFwDir : System.FilePath :=
   "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Firmware/Curve25519"
+
+private def bioP256FwDir : System.FilePath :=
+  "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Firmware/P256"
 
 /-! ## 1. Little-Endian `ByteArray` Helpers -/
 
@@ -167,7 +176,8 @@ private def matchesE0At (hws : Array UInt16) (i : Nat) : Bool := Id.run do
       return false
   return true
 
-private def partitionTextRegions (text : ByteArray) : Array ParsedRegion := Id.run do
+private def partitionTextRegions (text : ByteArray) (checkE0 : Bool := true) :
+    Array ParsedRegion := Id.run do
   let n := text.size / 2
   let mut hws : Array UInt16 := Array.mkEmpty n
   for i in [:n] do
@@ -177,7 +187,7 @@ private def partitionTextRegions (text : ByteArray) : Array ParsedRegion := Id.r
   let mut curChunk : Array UInt16 := #[]
   let mut i := 0
   while i < n do
-    if matchesE0At hws i then
+    if checkE0 && matchesE0At hws i then
       if !curChunk.isEmpty then
         curChunks := curChunks.push curChunk
         curChunk := #[]
@@ -275,6 +285,37 @@ private def mkBioImageExpr (imgName : String) (regions : Array ParsedRegion)
     mkListExpr symTy symExprs
   ]
 
+private def padTo4 (bs : ByteArray) : ByteArray := Id.run do
+  let mut out := bs
+  while out.size % 4 != 0 do
+    out := out.push 0
+  return out
+
+private def emitBioImageDecl (nameId : Ident) (assembled : Kraken.RISCV.GasAssembler.AssembledImage)
+    (peakStackBytes : Nat) (gotSha : String) (keepElfOrder checkE0 : Bool) : CommandElabM Unit := do
+  let imgName := nameId.getId.toString
+  let regions := partitionTextRegions assembled.textBytes checkE0
+  let roChunks := partitionRodataChunks (padTo4 assembled.rodataBytes)
+  let symbols :=
+    if keepElfOrder then assembled.elfSymbols.toArray
+    else assembled.symbols.toArray.qsort fun a b => a.2 < b.2 || (a.2 == b.2 && a.1 < b.1)
+  let valExpr := mkBioImageExpr imgName regions roChunks
+    assembled.textBytes.size assembled.padBytes assembled.rodataBytes.size assembled.rodataBase
+    assembled.imageBytes.size peakStackBytes gotSha symbols
+  let fullName := (← getCurrNamespace) ++ nameId.getId
+  liftCoreM do
+    let decl : Declaration := .defnDecl {
+      name := fullName
+      levelParams := []
+      type := mkConst ``BioCryptoImage
+      value := valExpr
+      hints := .regular (getMaxHeight (← getEnv) valExpr + 1)
+      safety := .safe
+    }
+    withExporting do
+      addDecl decl (forceExpose := true)
+      compileDecl decl
+
 @[command_elab bioCryptoImageCmd]
 public def elabBioCryptoImage : CommandElab := fun stx => do
   let `(bioCryptoImageCmd|
@@ -306,27 +347,42 @@ public def elabBioCryptoImage : CommandElab := fun stx => do
   if gotSha != expectedSha then
     throwError m!"bio_crypto_image!: SHA-256 mismatch for {imgName} ({srcName}):\n" ++
       m!"  got:      {gotSha}\n  expected: {expectedSha}"
-  let regions := partitionTextRegions assembled.textBytes
-  let roChunks := partitionRodataChunks assembled.rodataBytes
-  let symbols :=
-    if keepElfOrder then assembled.elfSymbols.toArray
-    else assembled.symbols.toArray.qsort fun a b => a.2 < b.2 || (a.2 == b.2 && a.1 < b.1)
-  let valExpr := mkBioImageExpr imgName regions roChunks
-    assembled.textBytes.size assembled.padBytes assembled.rodataBytes.size assembled.rodataBase
-    assembled.imageBytes.size peakStackBytes gotSha symbols
-  let fullName := (← getCurrNamespace) ++ nameId.getId
-  liftCoreM do
-    let decl : Declaration := .defnDecl {
-      name := fullName
-      levelParams := []
-      type := mkConst ``BioCryptoImage
-      value := valExpr
-      hints := .regular (getMaxHeight (← getEnv) valExpr + 1)
-      safety := .safe
-    }
-    withExporting do
-      addDecl decl (forceExpose := true)
-      compileDecl decl
+  emitBioImageDecl nameId assembled peakStackBytes gotSha keepElfOrder true
+
+@[command_elab bioP256ImageCmd]
+public def elabBioP256Image : CommandElab := fun stx => do
+  let `(bioP256ImageCmd|
+      bio_p256_image! $[(symOrder := $ordId?:ident)]? $nameId:ident
+        $srcLit:str $stkLit:num $shaLit:str) := stx
+    | throwUnsupportedSyntax
+  let keepElfOrder ← match ordId?.map (·.getId.toString) with
+    | none | some "sorted" => pure false
+    | some "elf" => pure true
+    | some other =>
+      throwError "bio_p256_image!: unsupported symOrder '{other}' (expected 'sorted' or 'elf')"
+  let imgName := nameId.getId.toString
+  let srcName := srcLit.getString
+  let peakStackBytes := stkLit.getNat
+  let expectedSha := shaLit.getString
+  let srcPath := bioP256FwDir / System.FilePath.mk srcName
+  if !(← liftIO srcPath.pathExists) then
+    throwError "bio_p256_image!: missing firmware source {srcPath}"
+  let parent := srcPath.parent.getD bioP256FwDir
+  let incDirs := [parent, bioP256FwDir, bioP256FwDir / "exp_comba_mul"]
+  let res ← liftIO (Kraken.RISCV.GasAssembler.assembleFileWithDirs srcPath incDirs 4)
+  let assembled ← match res with
+    | .ok img => pure img
+    | .error err => throwError "bio_p256_image!: {srcName}: {err}"
+  if assembled.textBytes.size % 2 != 0 then
+    throwError "bio_p256_image!: {srcName} .text size {assembled.textBytes.size} is odd"
+  if assembled.rodataBytes.size % 2 != 0 then
+    throwError
+      "bio_p256_image!: {srcName} .rodata size {assembled.rodataBytes.size} is odd"
+  let gotSha := sha256Hex assembled.imageBytes
+  if gotSha != expectedSha then
+    throwError m!"bio_p256_image!: SHA-256 mismatch for {imgName} ({srcName}):\n" ++
+      m!"  got:      {gotSha}\n  expected: {expectedSha}"
+  emitBioImageDecl nameId assembled peakStackBytes gotSha keepElfOrder false
 
 end
 

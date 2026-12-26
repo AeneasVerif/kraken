@@ -374,8 +374,61 @@ private def lookupAssoc {α : Type} (k : String) : List (String × α) → Optio
   | [] => none
   | (k', v) :: rest => if k == k' then some v else lookupAssoc k rest
 
-/-- Substitute object-like C macros on identifier token boundaries. -/
-private def substCppMacros (defs : List (String × String)) (line : String) : String :=
+/-- Substitute object-like C macros on identifier token boundaries (single level). -/
+private def substCppObjOnce (defs : List (String × String)) (line : String) : String × Bool :=
+  let cs := line.toList.toArray
+  let rec go (f i : Nat) (inStr : Bool) (changed : Bool) (acc : Array Char) :
+      Array Char × Bool :=
+    match f with
+    | 0 => (acc, changed)
+    | f + 1 =>
+      if h : i < cs.size then
+        let c := cs[i]
+        if inStr then
+          if c == '\\' && i + 1 < cs.size then
+            go f (i + 2) true changed ((acc.push c).push cs[i + 1]!)
+          else
+            go f (i + 1) (c != '"') changed (acc.push c)
+        else if c == '"' then
+          go f (i + 1) true changed (acc.push c)
+        else if isIdentStart c then
+          let rec scanId (j : Nat) : Nat :=
+            if hj : j < cs.size then
+              if isIdentChar cs[j] then scanId (j + 1) else j
+            else j
+          termination_by cs.size - j
+          let j := scanId (i + 1)
+          let id := String.ofList (cs.extract i j).toList
+          match lookupAssoc id defs with
+          | some rep => go f j false true (acc ++ rep.toList.toArray)
+          | none => go f j false changed (acc ++ cs.extract i j)
+        else
+          go f (i + 1) false changed (acc.push c)
+      else (acc, changed)
+  let (out, changed) := go (cs.size + 1) 0 false false #[]
+  (String.ofList out.toList, changed)
+
+/-- Substitute object-like and function-like C macros on identifier token boundaries. -/
+private def substCppMacros (defs : List (String × String))
+    (fnDefs : List (String × List String × String) := []) (line : String) : String :=
+  let rec skipWs (cs : Array Char) (i : Nat) : Nat :=
+    if h : i < cs.size then
+      if isSpace cs[i] then skipWs cs (i + 1) else i
+    else i
+  termination_by cs.size - i
+  let rec findCloseParen (cs : Array Char) (i depth : Nat) (inStr : Bool) : Option Nat :=
+    if h : i < cs.size then
+      let c := cs[i]
+      if inStr then
+        if c == '\\' && i + 1 < cs.size then findCloseParen cs (i + 2) depth true
+        else findCloseParen cs (i + 1) depth (c != '"')
+      else if c == '"' then findCloseParen cs (i + 1) depth true
+      else if c == '(' then findCloseParen cs (i + 1) (depth + 1) false
+      else if c == ')' then
+        if depth == 0 then some i else findCloseParen cs (i + 1) (depth - 1) false
+      else findCloseParen cs (i + 1) depth false
+    else none
+  termination_by cs.size - i
   let rec pass (fuel : Nat) (s : String) : String :=
     match fuel with
     | 0 => s
@@ -403,9 +456,33 @@ private def substCppMacros (defs : List (String × String)) (line : String) : St
               termination_by cs.size - j
               let j := scanId (i + 1)
               let id := String.ofList (cs.extract i j).toList
-              match lookupAssoc id defs with
-              | some rep => go f j false true (acc ++ rep.toList.toArray)
-              | none => go f j false changed (acc ++ cs.extract i j)
+              let kOpen := skipWs cs j
+              match lookupAssoc id fnDefs with
+              | some (params, body) =>
+                if hk : kOpen < cs.size then
+                  if cs[kOpen] == '(' then
+                    match findCloseParen cs (kOpen + 1) 0 false with
+                    | some kClose =>
+                      let inner := String.ofList (cs.extract (kOpen + 1) kClose).toList
+                      let rawArgs :=
+                        if trimStr inner == "" && params.isEmpty then []
+                        else (splitTopLevel ',' inner).map trimStr
+                      let pDefs := params.zip rawArgs
+                      let rep := (substCppObjOnce pDefs body).1
+                      go f (kClose + 1) false true (acc ++ rep.toList.toArray)
+                    | none => go f j false changed (acc ++ cs.extract i j)
+                  else
+                    match lookupAssoc id defs with
+                    | some rep => go f j false true (acc ++ rep.toList.toArray)
+                    | none => go f j false changed (acc ++ cs.extract i j)
+                else
+                  match lookupAssoc id defs with
+                  | some rep => go f j false true (acc ++ rep.toList.toArray)
+                  | none => go f j false changed (acc ++ cs.extract i j)
+              | none =>
+                match lookupAssoc id defs with
+                | some rep => go f j false true (acc ++ rep.toList.toArray)
+                | none => go f j false changed (acc ++ cs.extract i j)
             else
               go f (i + 1) false changed (acc.push c)
           else (acc, changed)
@@ -415,10 +492,46 @@ private def substCppMacros (defs : List (String × String)) (line : String) : St
   pass 8 line
 
 private structure CppState where
-  defs  : List (String × String) := []
+  defs   : List (String × String) := []
+  fnDefs : List (String × List String × String) := []
   /-- Conditional stack: `(parentActive, thisActive, branchTaken)`. -/
-  conds : List (Bool × Bool × Bool) := []
-  out   : Array String := #[]
+  conds  : List (Bool × Bool × Bool) := []
+  out    : Array String := #[]
+
+private def parseCppDefine (arg : String) :
+    Sum (String × String) (String × List String × String) :=
+  let t := trimStr arg
+  let cs := t.toList.toArray
+  let rec scanId (i : Nat) : Nat :=
+    if h : i < cs.size then
+      if isIdentChar cs[i] then scanId (i + 1) else i
+    else i
+  termination_by cs.size - i
+  let j := scanId 0
+  let nm := String.ofList (cs.extract 0 j).toList
+  if hj : j < cs.size then
+    if cs[j] == '(' then
+      let rec findClose (k : Nat) : Option Nat :=
+        if hk : k < cs.size then
+          if cs[k] == ')' then some k else findClose (k + 1)
+        else none
+      termination_by cs.size - k
+      match findClose (j + 1) with
+      | some kClose =>
+        let pStr := String.ofList (cs.extract (j + 1) kClose).toList
+        let params :=
+          if trimStr pStr == "" then []
+          else (splitTopLevel ',' pStr).map trimStr
+        let body := trimStr (String.ofList (cs.extract (kClose + 1) cs.size).toList)
+        Sum.inr (nm, params, body)
+      | none =>
+        let (n2, v2) := splitFirstWord arg
+        Sum.inl (n2, v2)
+    else
+      let (n2, v2) := splitFirstWord arg
+      Sum.inl (n2, v2)
+  else
+    Sum.inl (nm, "")
 
 private def CppState.isActive (st : CppState) : Bool :=
   match st.conds with
@@ -493,12 +606,15 @@ private def preprocessCpp (src : String) (includes : List (String × String)) :
           | [] => throw "unmatched #endif"
         | some ("define", arg) =>
           if s.isActive then
-            let (nm, val) := splitFirstWord arg
-            s := { s with defs := (nm, val) :: s.defs }
+            match parseCppDefine arg with
+            | .inl (nm, val) => s := { s with defs := (nm, val) :: s.defs }
+            | .inr (nm, ps, body) => s := { s with fnDefs := (nm, ps, body) :: s.fnDefs }
         | some ("undef", arg) =>
           if s.isActive then
             let nm := (splitFirstWord arg).1
-            s := { s with defs := s.defs.filter (·.1 != nm) }
+            s := { s with
+              defs := s.defs.filter (·.1 != nm)
+              fnDefs := s.fnDefs.filter (·.1 != nm) }
         | some ("include", arg) =>
           if s.isActive then
             match extractQuoted arg with
@@ -511,7 +627,7 @@ private def preprocessCpp (src : String) (includes : List (String × String)) :
                 s ← runLines depth incLines s
         | _ =>
           if s.isActive then
-            let expanded := substCppMacros s.defs line
+            let expanded := substCppMacros s.defs s.fnDefs line
             s := { s with out := s.out.push expanded }
       pure s
   let initLines := (stripCComments src).splitOn "\n"
@@ -842,11 +958,17 @@ private inductive RelocMod where
   | none
   | hi (expr : String)
   | lo (expr : String)
+  | pcrelHi (expr : String)
+  | pcrelLo (lbl : String)
   deriving Repr
 
 private def parseRelocExpr (s : String) : RelocMod :=
   let t := trimStr s
-  if t.startsWith "%hi(" && t.endsWith ")" then
+  if t.startsWith "%pcrel_hi(" && t.endsWith ")" then
+    .pcrelHi (trimStr ((t.drop 10).dropEnd 1).toString)
+  else if t.startsWith "%pcrel_lo(" && t.endsWith ")" then
+    .pcrelLo (trimStr ((t.drop 10).dropEnd 1).toString)
+  else if t.startsWith "%hi(" && t.endsWith ")" then
     .hi (trimStr ((t.drop 4).dropEnd 1).toString)
   else if t.startsWith "%lo(" && t.endsWith ")" then
     .lo (trimStr ((t.drop 4).dropEnd 1).toString)
@@ -1059,13 +1181,24 @@ private def resolveTargetOffset (expr : String) (itemIdx : Nat) (pc : Nat)
 /-- Lower a parsed instruction (mnemonic + operands) to verified halfwords at `(itemIdx, pc)`. -/
 private def lowerInstr (mn : String) (args : List String) (rvc : Bool) (itemIdx pc : Nat)
     (symAddr : String → Option Nat) (numLabels : Array (Nat × Nat × Nat))
-    (equs : List (String × Int)) (allowRelocCompress : Bool := false) :
+    (equs : List (String × Int)) (allowRelocCompress : Bool := false)
+    (pcrelTargets : Nat → Option String := fun _ => none) :
     Except String (List (BitVec 16)) := do
   let lookupSym (nm : String) : Option Int :=
     match symAddr nm with
     | some a => some (a : Int)
     | none => lookupAssoc nm equs
   let evalImm (e : String) : Except String Int := evalExpr e lookupSym
+  let evalPcrelLo (lbl : String) : Except String Int := do
+    match symAddr lbl with
+    | none => throw s!"unknown %pcrel_lo label '{lbl}'"
+    | some auipcPc =>
+      match pcrelTargets auipcPc with
+      | none => pure 0
+      | some targetExpr =>
+        let target ← evalImm targetExpr
+        let (_, lo) := splitHiLo (target - (auipcPc : Int))
+        pure lo
   let evalTarget (e : String) : Except String Int :=
     resolveTargetOffset e itemIdx pc symAddr numLabels equs
   let enc (ins : Instr) (allowC : Bool := true) := encodeInstrVerified rvc allowC ins
@@ -1188,9 +1321,15 @@ private def lowerInstr (mn : String) (args : List String) (rvc : Bool) (itemIdx 
       enc ⟨.LUI rd (.int64 (Int64.ofInt u))⟩
   | "auipc", [rdS, immS] =>
     let rd ← parseRegE rdS
-    let v ← evalImm immS
-    let u := ((v % (2 ^ 20 : Int)) + (2 ^ 20 : Int)) % (2 ^ 20 : Int)
-    enc ⟨.AUIPC rd (.int64 (Int64.ofInt u))⟩ false
+    match parseRelocExpr immS with
+    | .pcrelHi expr =>
+      let target ← evalImm expr
+      let (hi, _) := splitHiLo (target - (pc : Int))
+      enc ⟨.AUIPC rd (.int64 (Int64.ofInt hi))⟩ false
+    | _ =>
+      let v ← evalImm immS
+      let u := ((v % (2 ^ 20 : Int)) + (2 ^ 20 : Int)) % (2 ^ 20 : Int)
+      enc ⟨.AUIPC rd (.int64 (Int64.ofInt u))⟩ false
   -- Branches (base + pseudo)
   | "beq", [r1, r2, tgt] => branch2 r1 r2 tgt .BEQ
   | "bne", [r1, r2, tgt] => branch2 r1 r2 tgt .BNE
@@ -1219,6 +1358,9 @@ private def lowerInstr (mn : String) (args : List String) (rvc : Bool) (itemIdx 
       let target ← evalImm expr
       let (_, lo) := splitHiLo target
       enc ⟨.LW rd { base := base, offset := .int64 (Int64.ofInt lo) }⟩ allowRelocCompress
+    | .pcrelLo lbl =>
+      let lo ← evalPcrelLo lbl
+      enc ⟨.LW rd { base := base, offset := .int64 (Int64.ofInt lo) }⟩ allowRelocCompress
     | _ =>
       let off ← evalImm offS
       enc ⟨.LW rd { base := base, offset := .int64 (Int64.ofInt off) }⟩
@@ -1235,6 +1377,9 @@ private def lowerInstr (mn : String) (args : List String) (rvc : Bool) (itemIdx 
       let target ← evalImm expr
       let (_, lo) := splitHiLo target
       enc ⟨.SW rs2 { base := base, offset := .int64 (Int64.ofInt lo) }⟩ allowRelocCompress
+    | .pcrelLo lbl =>
+      let lo ← evalPcrelLo lbl
+      enc ⟨.SW rs2 { base := base, offset := .int64 (Int64.ofInt lo) }⟩ allowRelocCompress
     | _ =>
       let off ← evalImm offS
       enc ⟨.SW rs2 { base := base, offset := .int64 (Int64.ofInt off) }⟩
@@ -1246,6 +1391,9 @@ private def lowerInstr (mn : String) (args : List String) (rvc : Bool) (itemIdx 
     | .lo expr =>
       let target ← evalImm expr
       let (_, lo) := splitHiLo target
+      enc ⟨.ADDI rd rs1 (.int64 (Int64.ofInt lo))⟩ allowRelocCompress
+    | .pcrelLo lbl =>
+      let lo ← evalPcrelLo lbl
       enc ⟨.ADDI rd rs1 (.int64 (Int64.ofInt lo))⟩ allowRelocCompress
     | _ =>
       let v ← evalImm immS
@@ -1504,6 +1652,15 @@ def assembleSource (src : String) (includes : List (String × String) := [])
   let mut numLabels : Array (Nat × Nat × Nat) := #[]
   let mut textLen : Nat := 0
   let mut converged := false
+  let buildPcrelTargets (offs : Array Nat) : Nat → Option String :=
+    let pairs := (List.range textItems.size).filterMap fun i =>
+      match textItems[i]! with
+      | .instr "auipc" [_, immS] _ =>
+        match parseRelocExpr immS with
+        | .pcrelHi expr => some (offs[i]!, expr)
+        | _ => none
+      | _ => none
+    fun pc => (pairs.find? (fun p => p.1 == pc)).map Prod.snd
   for _ in List.range 16 do
     if !converged then
       let (offs, syms, nums, tLen) := layoutSection textItems sizes
@@ -1514,12 +1671,13 @@ def assembleSource (src : String) (includes : List (String × String) := [])
       let roBase := if roBytes.size > 0 then alignUp tLen rodataAlign else 0
       let allSyms := syms ++ roLocalSyms.map (fun (nm, o) => (nm, roBase + o))
       let symAddr (nm : String) : Option Nat := lookupAssoc nm allSyms
+      let pcrelTargets := buildPcrelTargets offs
       let mut changed := false
       let mut newSizes := sizes
       for i in List.range textItems.size do
         match textItems[i]! with
         | .instr mn args rvc =>
-          let hws ← lowerInstr mn args rvc i offs[i]! symAddr nums equs
+          let hws ← lowerInstr mn args rvc i offs[i]! symAddr nums equs false pcrelTargets
           let sz := hws.length * 2
           if sz != sizes[i]! then
             newSizes := newSizes.set! i sz
@@ -1532,6 +1690,7 @@ def assembleSource (src : String) (includes : List (String × String) := [])
   let padBytes := if roBytes.size > 0 then rodataBase - textLen else 0
   let allSyms := textSyms ++ roLocalSyms.map (fun (nm, o) => (nm, rodataBase + o))
   let symAddr (nm : String) : Option Nat := lookupAssoc nm allSyms
+  let pcrelTargets := buildPcrelTargets textOffs
   let lookup (nm : String) : Option Int :=
     match symAddr nm with
     | some a => some (a : Int)
@@ -1591,7 +1750,7 @@ def assembleSource (src : String) (includes : List (String × String) := [])
       let h2 ← encodeInstrVerified false false ⟨.JALR .x1 .x1 (.int64 (Int64.ofInt lo))⟩
       textBa := pushHalfwords textBa (h1 ++ h2)
     | .instr mn args rvc =>
-      let hws ← lowerInstr mn args rvc i pc symAddr numLabels equs
+      let hws ← lowerInstr mn args rvc i pc symAddr numLabels equs false pcrelTargets
       textBa := pushHalfwords textBa hws
   -- Re-emit `.rodata` with full symbol table in case `.rodata` references symbols.
   let (roBytesFinal, _) ← emitRodata roItems equs symAddr
@@ -1612,17 +1771,38 @@ def assembleSource (src : String) (includes : List (String × String) := [])
 
 /-! ## IO File Driver -/
 
+private def loadIncludesRec (fuel : Nat) (dir : System.FilePath) (rel : String)
+    (acc : List (String × String)) : IO (List (String × String)) := do
+  match fuel with
+  | 0 => pure acc
+  | fuel + 1 =>
+    if !(← dir.isDir) then pure acc
+    else
+      let mut out := acc
+      for e in (← dir.readDir) do
+        let relPath := if rel.isEmpty then e.fileName else s!"{rel}/{e.fileName}"
+        if ← e.path.isDir then
+          out ← loadIncludesRec fuel e.path relPath out
+        else if e.fileName.endsWith ".inc" || e.fileName.endsWith ".h" ||
+            e.fileName.endsWith ".S" then
+          let content ← IO.FS.readFile e.path
+          out := (relPath, content) :: out
+      pure out
+
+/-- Load `.inc`/`.h`/`.S` files from multiple search directories (recursively) and assemble
+`srcPath` via `assembleSource`. Earlier directories in `includeDirs` take precedence. -/
+def assembleFileWithDirs (srcPath : System.FilePath) (includeDirs : List System.FilePath)
+    (rodataAlign : Nat := 4) : IO (Except String AssembledImage) := do
+  let src ← IO.FS.readFile srcPath
+  let mut incs : List (String × String) := []
+  for d in includeDirs.reverse do
+    incs ← loadIncludesRec 8 d "" incs
+  pure (assembleSource src incs rodataAlign)
+
 /-- Load all `.inc` files from `dir` and assemble `srcPath` via `assembleSource`. -/
 def assembleFile (srcPath : System.FilePath) (includeDir : Option System.FilePath := none)
     (rodataAlign : Nat := 4) : IO (Except String AssembledImage) := do
-  let src ← IO.FS.readFile srcPath
   let dir := includeDir.getD (srcPath.parent.getD ".")
-  let entries ← dir.readDir
-  let mut incs : List (String × String) := []
-  for e in entries do
-    if e.fileName.endsWith ".inc" || e.fileName.endsWith ".h" || e.fileName.endsWith ".S" then
-      let content ← IO.FS.readFile e.path
-      incs := (e.fileName, content) :: incs
-  pure (assembleSource src incs rodataAlign)
+  assembleFileWithDirs srcPath [dir] rodataAlign
 
 end Kraken.RISCV.GasAssembler
