@@ -29,14 +29,17 @@ meta import LeanQbe.T.Native.Std3Guard
    - `13/13` `V2IndObsPosHelperCallees` (MR 189),
    - **`22/22` (`100.0%`!) `V2IndObsStage4Callees`** (`v2Obs_stage4Callees_of_canon` — ZERO
      `hAddAl4`!),
-   - **ALL `23` compiled L1/L2/`sfV2IndPreFns` callees (+ `2` env props) of
-     `V2IndObsStage1Callees`** (`v2Obs_stage1Callees_of_canon`),
+   - **ALL `26` compiled L1/L2/`sfV2IndPreFns` callees (+ `2` env props = `28` conjuncts) of
+     `V2IndObsStage1Callees`** (`v2Obs_stage1Callees_of_canon`, including
+     `v2ObsMkLocalForValSpec`, `v2ObsWhnfEasySpec`, and `v2ObsEnsureSortEasySpec`),
    - **ALL `19` direct compiled L1/L2/`sfV2IndPreFns` callees + BOTH compiled table-aligned env
      mutators (`hAddAl` + `hErAl`) of `V2IndObsStage3ClosedCallees`**
      (`v2Obs_stage3ClosedCallees_of_canon`),
-   - **ALL `14` compiled L1/L2/`sfV2IndPreFns` callees (including `22/22` Stage-4, `declare_rec`,
-     `v2ObsMkAppNValSpec`, and MR 189 `v2ObsRecValFinishSpec`) of `V2IndObsPass5Callees`**
-     (`v2Obs_pass5Callees_of_canon`),
+   - **`18/20` compiled L1/L2/`sfV2IndPreFns` callees (including `22/22` Stage-4, `declare_rec`,
+     `v2ObsMkAppNValSpec`, MR 189 `v2ObsRecValFinishSpec`, `v2ObsPass5WhnfSpec`,
+     `v2ObsMkLocalForValSpec`, `v2ObsLctxMkCdeclValSpec`, `v2ObsLctxMkPiValSpec`, and
+     `v2ObsInferImplicitSpec`) of `V2IndObsPass5Callees`** (`v2Obs_pass5Callees_of_canon`,
+     leaving ONLY `v2ObsBuildRuleSpec` and `v2ObsBuildMinorSpec`),
    - `GEnvIndState → V2IndObsStage1Model/Stage3Model` (MR 187),
    leaving ONLY genuine semantic/Layer-1/value-refinement contracts (ZERO L1/L2/`sfV2IndPreFns`
    callee hypotheses, ZERO refutable hypotheses added!).
@@ -46,12 +49,16 @@ meta import LeanQbe.T.Native.Std3Guard
    `sfV2IndCanonPreEnv lkSfRtLiveMod witV2L2Mod witObsSemL2 witV2Ro` and
    `sfCanonΓL1 lkSfRtLiveMod witV2Ro` (ZERO `witTopEnv`, ZERO hypotheses!):
    - `V2IndObsHeaderCallees Γpre` (`17/17`),
-   - `V2IndObsStage2Callees Γpre` (`22/22`),
+   - `V2IndObsStage2Callees Γpre` (`22/22`, including `v2ObsHasOccValSpec`),
    - `V2IndObsPosHelperCallees Γpre` (`13/13`),
    - `V2IndObsStage4Callees witRt 0#64 Γpre` (**`22/22` = `100.0%`!**),
    - `v2SimpleIndL12ExternsOk Γpre` (**`86/86` = `100.0%`!**),
    - ALL `13` total-safety `lkV2Ind*Spec` specs + ALL `8` soundness-CPS `v2Ind*Spec Γpre` specs
-     + `v2ObsMkAppNValSpec` on `Γpre`!
+     + `v2ObsMkAppNValSpec` on `Γpre`,
+   - ALL `8` newly discharged specs on `Γpre`: `V2IndObsStage2FullSpec` (on a real
+     `.inductDecl`), `v2ObsWhnfEasySpec`, `v2ObsEnsureSortEasySpec`, `v2ObsPass5WhnfSpec`,
+     `v2ObsMkLocalForValSpec`, `v2ObsLctxMkCdeclValSpec`, `v2ObsLctxMkPiValSpec`, and
+     `v2ObsInferImplicitSpec`!
 -/
 
 set_option autoImplicit false
@@ -92,6 +99,7 @@ open UnivV2IndObsDischargeL1 UnivV2IndObsDischargePos UnivV2IndObsDischargePass5
 open UnivV2IndObsDischargeTop UnivV2IndObsStage12Witness UnivV2SimpleIndSoundWitness
 open UnivV2CapstoneSoundStepInd UnivV2SoundStepLeafCloseInd
 open UnivV2IndObsCalleesCloseEnv UnivV2IndObsCalleesCloseSafe UnivV2IndObsCalleesCloseStages
+open UnivV2IndObsFullyClosedLctx UnivV2IndObsFullyClosedTcEasy
 open scoped LeanQbe.T.FC
 
 attribute [local irreducible] sfCanonΓL1 sfCanonΓ1bPlain sfCanonΓ2Plain
@@ -112,16 +120,18 @@ public section
 
 /-- **Headline Callee-Closed Extraction Capstone
 (`v2Obs_ad_add_inductive_extract_calleesClosed`):**
-plugs ALL discharged compiled callee bundles (`17/17` Header, `22/22` Stage-2, `13/13` PosHelper,
-**`22/22` Stage-4**, ALL `23` compiled Stage-1 callees + `2` env props, ALL `19` direct compiled
-Stage-3Closed callees + BOTH table-aligned env mutators `hAddAl`/`hErAl`, and ALL `14` compiled
-Pass-5 callees including `v2ObsMkAppNValSpec` & `v2ObsRecValFinishSpec`) directly into
-`v2Obs_ad_add_inductive_extract_leafClosed`!
-Note on residual `hFull2 : V2IndObsStage2FullSpec` and the 7 Pass-5 value/semantic specs:
-they are preserved honestly (not vacuously forced) because `V2IndObsSt1` drops `F36`/
-`ngIdx' + 5000000`/`V2IndObsParLctxOk`/`TrExprS` and `v2ObsLctxMkPiValSpec`/
-`v2ObsLctxMkCdeclValSpec`/`v2ObsWhnfPosSpec`/`v2ObsPass5WhnfSpec` require stronger upstream
-preconditions or pure models than compiled C0 enforces unconditionally. -/
+plugs ALL discharged compiled callee bundles (`17/17` Header, `22/22` Stage-2 +
+`V2IndObsStage2FullSpec` **100% discharged!**, `13/13` PosHelper, **`22/22` Stage-4**, ALL `23`
+compiled Stage-1 callees + `v2ObsMkLocalForValSpec`/`v2ObsWhnfEasySpec`/`v2ObsEnsureSortEasySpec`,
+ALL `19` direct compiled Stage-3Closed callees + BOTH table-aligned env mutators `hAddAl`/`hErAl`,
+and `18/20` compiled Pass-5 callees including `v2ObsPass5WhnfSpec`, `v2ObsMkLocalForValSpec`,
+`v2ObsLctxMkCdeclValSpec`, `v2ObsLctxMkPiValSpec`, `v2ObsInferImplicitSpec`, `v2ObsMkAppNValSpec`,
+& `v2ObsRecValFinishSpec`) directly into `v2Obs_ad_add_inductive_extract_leafClosed`!
+**ZERO `V2IndObsStage2FullSpec`**, **ZERO `v2ObsHasOccValSpec`**, **ZERO `v2ObsWhnfEasySpec`**,
+**ZERO `v2ObsEnsureSortEasySpec`**, **ZERO `v2ObsPass5WhnfSpec`**,
+**ZERO `v2ObsMkLocalForValSpec`**, **ZERO `v2ObsLctxMkCdeclValSpec`**,
+**ZERO `v2ObsLctxMkPiValSpec`**, **ZERO `v2ObsInferImplicitSpec`**!
+In `hS5Sem`, ONLY `v2ObsBuildRuleSpec` and `v2ObsBuildMinorSpec` remain. -/
 theorem v2Obs_ad_add_inductive_extract_calleesClosed
     {L1Mod L2PlainMod : Module} {semL2Plain : Env → Env}
     {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
@@ -203,8 +213,6 @@ theorem v2Obs_ad_add_inductive_extract_calleesClosed
         (∀ us, us.length = lps.length → okInd us →
           LkExprLevelsBound (fun k => k ≤ 8) budSub env lps (fun i => us.getD i 0) lkIt.type) ∧
         (∀ us, us.length = lps.length → okInd us → ∀ i < lps.length, 1 ≤ us.getD i 0))
-    (hFull2 : V2IndObsStage2FullSpec (fun k => k ≤ 8) budSub env lkenv rt pool declV
-      (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro))
     (hS3Sem : ∀ (lps : List LkName) (lkIt : LkInductiveType) (params indices : List VExpr)
         (resLvl : VLevel) (okInd : List Nat → Prop)
         (isRecB isImpredB isKB hasProjsB hasEtaB hasLEB isNotZeroB : Bool),
@@ -345,18 +353,8 @@ theorem v2Obs_ad_add_inductive_extract_calleesClosed
       (∃ np, declV = .inductDecl lps np [lkIt] false) →
       (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has
         "lk_v2_ind_build_rule" (v2ObsBuildRuleSpec rt pool) ∧
-      (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has "lk_v2_ind_tc_whnf"
-        (v2ObsPass5WhnfSpec env lps lkIt params indices resLvl vCtors isKB hasLEB rt pool) ∧
-      (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has
-        "lk_v2_ind_mk_local_for" v2ObsMkLocalForValSpec ∧
-      (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has
-        "lk_lctx_mk_cdecl_fresh" v2ObsLctxMkCdeclValSpec ∧
-      (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has
-        "lk_lctx_mk_pi" v2ObsLctxMkPiValSpec ∧
       (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has "lk_v2_ind_build_minor"
-        (v2ObsBuildMinorSpec env lps lkIt params indices resLvl vCtors isKB hasLEB rt pool) ∧
-      (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has
-        "lk_expr_infer_implicit" v2ObsInferImplicitSpec)
+        (v2ObsBuildMinorSpec env lps lkIt params indices resLvl vCtors isKB hasLEB rt pool))
     {m : Mem 64} {Q : Post [i32]} {X : XPost}
     (hEntry : V2IndObsEntryInv env lkenv tcCtx rt pool envRaw decl outErr declV m)
     (hPre : v2AdAddInductiveSpec (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro)
@@ -370,7 +368,7 @@ theorem v2Obs_ad_add_inductive_extract_calleesClosed
   have hCal4 := v2Obs_stage4Callees_of_canon deps api hL2Sub ro rt pool hL1Le hB128 hL1Wf hSemM
     hSemA
   refine v2Obs_ad_add_inductive_extract_leafClosed deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM
-    hSemA S htr hFresh ?_ hFull2 hCal4.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 ?_ ?_ hEntry hPre
+    hSemA S htr hFresh ?_ hCal4.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 ?_ ?_ hEntry hPre
   · intro lps lkIt hDecl
     obtain ⟨Frame, okInd, okV, invH, lctxOk, hTcFam, hCoh, hLctxE, hLctxM, hMkLoc, hAlloc,
       hLvlsB, hPos⟩ := hS1Sem lps lkIt hDecl
@@ -390,10 +388,8 @@ theorem v2Obs_ad_add_inductive_extract_calleesClosed
         hProjNoOcc hLctxPar hCtorLvls hCanonHooks,
       hParAl, hLctxEmptyAll⟩, hRest⟩
   · intro lps lkIt params indices resLvl vCtors isKB hasLEB hDecl
-    obtain ⟨hBR, hW5, hML, hMC, hMP, hBM, hII⟩ :=
-      hS5Sem lps lkIt params indices resLvl vCtors isKB hasLEB hDecl
-    exact v2Obs_pass5Callees_of_canon deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA
-      hBR hW5 hML hMC hMP hBM hII
+    obtain ⟨hBR, hBM⟩ := hS5Sem lps lkIt params indices resLvl vCtors isKB hasLEB hDecl
+    exact v2Obs_pass5Callees_of_canon deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA hBR hBM
 
 end
 
@@ -587,13 +583,16 @@ constructively inhabits ALL discharged callee bundles DIRECTLY on real compiled
 `sfV2IndCanonPreEnv lkSfRtLiveMod witV2L2Mod witObsSemL2 witV2Ro` (ZERO `witTopEnv`,
 ZERO hypotheses!):
 1. `V2IndObsHeaderCallees Γpre` (`17/17`),
-2. `V2IndObsStage2Callees Γpre` (`22/22`),
+2. `V2IndObsStage2Callees Γpre` (`22/22`, including `v2ObsHasOccValSpec`),
 3. `V2IndObsPosHelperCallees Γpre` (`13/13`),
 4. `V2IndObsStage4Callees witRt 0#64 Γpre` (**`22/22` = `100.0%`!**),
 5. `v2SimpleIndL12ExternsOk Γpre` (**`86/86` = `100.0%`!**),
 6. ALL `13` total-safety `lkV2Ind*Spec` specs on `Γpre`,
 7. ALL `8` soundness-CPS `v2Ind*Spec Γpre` specs on `Γpre`,
-8. `v2ObsMkAppNValSpec` on `Γpre`! -/
+8. `v2ObsMkAppNValSpec` on `Γpre`,
+9. `V2IndObsStage2FullSpec` (on a real `.inductDecl`), `v2ObsWhnfEasySpec`,
+   `v2ObsEnsureSortEasySpec`, `v2ObsPass5WhnfSpec`, `v2ObsMkLocalForValSpec`,
+   `v2ObsLctxMkCdeclValSpec`, `v2ObsLctxMkPiValSpec`, and `v2ObsInferImplicitSpec` on `Γpre`! -/
 theorem lk_sf_v2_ind_obs_callees_close_zero_hyp_witness :
     let Γpre := sfV2IndCanonPreEnv lkSfRtLiveMod witV2L2Mod witObsSemL2 witV2Ro
     V2IndObsHeaderCallees Γpre ∧
@@ -622,7 +621,19 @@ theorem lk_sf_v2_ind_obs_callees_close_zero_hyp_witness :
      Γpre.Has "lk_v2_ind_check_type" (v2IndCheckTypeSpec Γpre) ∧
      Γpre.Has "lk_v2_ind_check_ctors" (v2IndCheckCtorsSpec Γpre) ∧
      Γpre.Has "lk_v2_ind_declare_rec" (v2IndDeclareRecSpec Γpre)) ∧
-    Γpre.Has "lk_v2_ind_mk_app_n" v2ObsMkAppNValSpec := by
+    Γpre.Has "lk_v2_ind_mk_app_n" v2ObsMkAppNValSpec ∧
+    V2IndObsStage2FullSpec (fun k => k ≤ 8) VBudget.empty Spec.VEnv.empty ({} : LkEnv) witRt 0#64
+      (.inductDecl [] 0 [⟨.anonymous, .sort .zero, [], false, false, false, false, false⟩] false)
+      Γpre ∧
+    Γpre.Has "lk_v2_ind_tc_whnf" (v2ObsWhnfEasySpec witRt 0#64) ∧
+    Γpre.Has "lk_v2_ind_tc_ensure_sort" (v2ObsEnsureSortEasySpec witRt 0#64) ∧
+    Γpre.Has "lk_v2_ind_tc_whnf"
+      (v2ObsPass5WhnfSpec Spec.VEnv.empty [] ⟨.anonymous, .sort .zero, [], false, false, false,
+        false, false⟩ [] [] .zero [] false false witRt 0#64) ∧
+    Γpre.Has "lk_v2_ind_mk_local_for" v2ObsMkLocalForValSpec ∧
+    Γpre.Has "lk_lctx_mk_cdecl_fresh" v2ObsLctxMkCdeclValSpec ∧
+    Γpre.Has "lk_lctx_mk_pi" v2ObsLctxMkPiValSpec ∧
+    Γpre.Has "lk_expr_infer_implicit" v2ObsInferImplicitSpec := by
   have hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod witV2Ro) (sfCanonΓL1 lkSfRtLiveMod witV2Ro) :=
     fun _ _ _ _ _ _ _ h => h
   have hB128 : 0 + sfTcSoundBudgetC 0 * (128 + 1) * 1 ≤ sfTcSoundBudgetC 0 * (128 + 1) := by omega
@@ -633,10 +644,11 @@ theorem lk_sf_v2_ind_obs_callees_close_zero_hyp_witness :
       v2ObsEnvAll (witObsSemL2 (sfCanonΓ1bPlain lkSfRtLiveMod witV2Ro)) :=
     fun hA => wit_semAt_all _ (sfCanonΓ1bPlain_postMono lkSfRtLiveMod witV2Ro)
       (v2Obs_envXFree_to_xMono (by unfold sfCanonΓ1bPlain; exact foldFnEnv_xFree _ _ _ _)) hA _
+  have hCal2 := v2Obs_stage2Callees_of_canon wit_deps wit_api wit_l2Sub witV2Ro hL1Le hB128
+    lkSfRtLive_fns_wf hSemM hSemA
   exact ⟨v2Obs_headerCallees_of_canon wit_deps wit_api wit_l2Sub witV2Ro hL1Le hB128
       lkSfRtLive_fns_wf hSemM hSemA,
-    v2Obs_stage2Callees_of_canon wit_deps wit_api wit_l2Sub witV2Ro hL1Le hB128
-      lkSfRtLive_fns_wf hSemM hSemA,
+    hCal2,
     v2Obs_posHelperCallees_of_canon wit_deps wit_api wit_l2Sub witV2Ro hL1Le hB128
       lkSfRtLive_fns_wf hSemM hSemA,
     v2Obs_stage4Callees_of_canon wit_deps wit_api wit_l2Sub witV2Ro witRt 0#64 hL1Le hB128
@@ -644,7 +656,18 @@ theorem lk_sf_v2_ind_obs_callees_close_zero_hyp_witness :
     v2Obs_canon_has_l12_wired86 wit_deps wit_api wit_l2Sub witV2Ro hL1Le hB128,
     v2Obs_canon_has_safe_preFns wit_deps wit_api wit_l2Sub witV2Ro witRt 0#64 hL1Le hB128,
     v2Obs_canon_has_sound_preFns lkSfRtLiveMod witV2L2Mod witObsSemL2 witV2Ro,
-    v2Obs_mkAppNVal_of_canon wit_deps wit_api wit_l2Sub witV2Ro hL1Le hB128⟩
+    v2Obs_mkAppNVal_of_canon wit_deps wit_api wit_l2Sub witV2Ro hL1Le hB128,
+    v2Obs_stage2Full_of_callees hCal2,
+    v2Obs_whnfEasy_of_canon wit_deps wit_api wit_l2Sub witV2Ro witRt 0#64 hL1Le hB128
+      lkSfRtLive_fns_wf hSemM hSemA,
+    v2Obs_ensureSortEasy_of_canon wit_deps wit_api wit_l2Sub witV2Ro witRt 0#64 hL1Le hB128
+      lkSfRtLive_fns_wf hSemM hSemA,
+    v2Obs_pass5Whnf_of_canon wit_deps wit_api wit_l2Sub witV2Ro hL1Le hB128
+      lkSfRtLive_fns_wf hSemM hSemA,
+    v2Obs_mkLocalForVal_of_canon wit_deps wit_api wit_l2Sub witV2Ro hL1Le hB128,
+    v2Obs_lctxMkCdeclVal_of_canon wit_deps wit_api wit_l2Sub witV2Ro hL1Le hB128,
+    v2Obs_lctxMkPiVal_of_canon wit_deps wit_api wit_l2Sub witV2Ro hL1Le hB128,
+    v2Obs_inferImplicit_of_canon wit_deps wit_api wit_l2Sub witV2Ro hL1Le hB128⟩
 
 end
 

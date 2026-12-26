@@ -78,7 +78,7 @@ private def v2BrUxsExit (st rt pool envRaw stRaw lh ln nparams indName indConst 
       (∀ k (_hk : k < nxsX.toNat) (hkl : k < xsX.length),
         ∃ fid, LiveExprIn HX (xsX[k]'hkl) (.fvar fid)) ∧
       LiveLctxChainMemSafe HX lctxNL xsH ∧ LiveLctxChainMemSafe HX lctxNodes lh ∧
-      LkHeapLeOn (HeapReach HL (rcSupp Riter)) HL HX ∧
+      LkHeapLeOn (HeapReach HL (rcSupp (bagAdd ed0.bag Riter))) HL HX ∧
       (∀ q c, (q = stRaw ∨ q = envRaw ∨
       ∀ mY, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
         (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
@@ -107,7 +107,7 @@ private def v2BrUxsInv (st rt pool envRaw stRaw lh ln nparams indName indConst n
     (∀ k (_hk : k < nxsX.toNat) (hkl : k < xsX.length),
       ∃ fid, LiveExprIn HX (xsX[k]'hkl) (.fvar fid)) ∧
     LiveLctxChainMemSafe HX lctxNL xsH ∧ LiveLctxChainMemSafe HX lctxNodes lh ∧
-    LkHeapLeOn (HeapReach HL (rcSupp Riter)) HL HX ∧
+    LkHeapLeOn (HeapReach HL (rcSupp (bagAdd ed0.bag Riter))) HL HX ∧
     (∀ q c, (q = stRaw ∨ q = envRaw ∨
       ∀ mY, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
       (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
@@ -151,7 +151,7 @@ private theorem v2_br_u_xs_step_wp {Γ : Env} {Q : Post [i64]}
     (hInst : Γ.Has "lk_expr_instantiate1" v2ExprInst1Spec)
     (hWhnf : Γ.Has "lk_v2_ind_tc_whnf" (lkV2IndTcWhnfSpec rt pool))
     (hNgNe : st + 192#64 ≠ 0#64)
-    (hta0 : ta0.length = 32) (_hti0 : ti0.length = 16) (hui0 : ui0.length = 16)
+    (hta0 : ta0.length = 32) (hui0 : ui0.length = 16)
     (hbu0 : bu0.length = 64) (huv0 : uv0.length = 64) (hvv0 : vv0.length = 64) (hxs0 : xs0.length =
       32)
     (htaX : taX.length = 32) (huiL : uiL.length = 16)
@@ -167,12 +167,12 @@ private theorem v2_br_u_xs_step_wp {Γ : Env} {Q : Post [i64]}
       ∃ fid, LiveExprIn HX (xsX[k]'hkl) (.fvar fid))
     (hPfx0 : LiveNameIn H0 ngPfx pfxNm)
     (hSXX : LiveLctxChainMemSafe HX lctxNL xsH) (hSLX : LiveLctxChainMemSafe HX lctxNodes lh)
-    (hle0L : LkHeapLeOn (HeapReach H0 (rcSupp (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr
-      ngPfx) rest)))) H0 HL)
-    (hleLX : LkHeapLeOn (HeapReach HL (rcSupp (bagAdd (v2BagOfOptPtr xsH) (bagAdd (v2BagOfOptPtr
-      cur1) (bagAdd (v2BagOfArrPrefix nv.toNat vvL)
+    (hle0L : LkHeapLeOn (HeapReach H0 (rcSupp (bagAdd ed0.bag (bagAdd (v2BagOfOptPtr lh)
+      (bagAdd (v2BagOfOptPtr ngPfx) rest))))) H0 HL)
+    (hleLX : LkHeapLeOn (HeapReach HL (rcSupp (bagAdd ed0.bag (bagAdd (v2BagOfOptPtr xsH)
+      (bagAdd (v2BagOfOptPtr cur1) (bagAdd (v2BagOfArrPrefix nv.toNat vvL)
         (bagAdd (v2BagOfArrPrefix nbu1.toNat bu1)
-          (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr ngPfx) rest)))))))) HL HX)
+          (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr ngPfx) rest))))))))) HL HX)
     (hKeepX : ∀ q c, (q = stRaw ∨ q = envRaw ∨
       ∀ mY, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
       (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
@@ -202,8 +202,11 @@ private theorem v2_br_u_xs_step_wp {Γ : Env} {Q : Post [i64]}
   have hJxs_b : Unit → _ := fun () => hJxs; clear hJxs
   have ihX_b : Unit → _ := fun () => ihX; clear ihX
   have hle0X : LkHeapLeOn (HeapReach H0 (rcSupp Rkeep)) H0 HX :=
-    lkHeapLeOn_reach_trans hle0L (hleLX.anti fun p hp =>
-      heapReach_mono_roots (fun q hq => by simp only [rcSupp, Rkeep, bagAdd] at hq ⊢; omega) hp)
+    lkHeapLeOn_reach_trans
+      (hle0L.anti fun p hp => heapReach_mono_roots (fun q hq => by
+        simp only [rcSupp, Rkeep, bagAdd] at hq ⊢; omega) hp)
+      (hleLX.anti fun p hp =>
+        heapReach_mono_roots (fun q hq => by simp only [rcSupp, Rkeep, bagAdd] at hq ⊢; omega) hp)
   have hpfxX := liveNameIn_mono_on hle0X v2Step
     (TwoZoneReach.root (by
       simp only [rcSupp, Rkeep, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right
@@ -227,7 +230,7 @@ private theorem v2_br_u_xs_step_wp {Γ : Env} {Q : Post [i64]}
     · omega
     · rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by
         omega)]; omega
-  have hleX1_it : LkHeapLeOn (HeapReach HX (rcSupp Riter)) HX H1 :=
+  have hleX1_it : LkHeapLeOn (HeapReach HX (rcSupp (bagAdd ed0.bag Riter))) HX H1 :=
     hleX1.anti fun p hp => heapReach_mono_roots (fun q hq => by
       simp only [rcSupp, Riter, Rkeep, bagAdd] at hq ⊢; omega) hp
   have hleL1 := lkHeapLeOn_reach_trans hleLX hleX1_it
@@ -343,8 +346,8 @@ private theorem v2_br_u_xs_step_wp {Γ : Env} {Q : Post [i64]}
       sym => fsteps; ftactic =>
         apply wp_call_of_spec; dsimp only [vals, Arg.val]
         refine v2_pos_dec_extra_step hDec huTyNe hTc2_d fun _ H3 m3 hle23 hTc3 => ?_
-        have hle13_xs : LkHeapLeOn (HeapReach H1 (rcSupp (bagAdd (v2BagOfArrPrefix (nxsX +
-          1#64).toNat xsN) Riter))) H1 H3 :=
+        have hle13_xs : LkHeapLeOn (HeapReach H1 (rcSupp (bagAdd ed0.bag (bagAdd
+          (v2BagOfArrPrefix (nxsX + 1#64).toNat xsN) Riter)))) H1 H3 :=
           lkHeapLeOn_reach_trans (hle12.anti fun _ _ => trivial)
             (hle23.anti fun p hp => heapReach_mono_roots (fun q hq => by
               simp only [rcSupp, bagAdd] at hq ⊢; omega) hp)
@@ -386,8 +389,8 @@ private theorem v2_br_u_xs_step_wp {Γ : Env} {Q : Post [i64]}
               fun uTyN te4 H4 ext4 td4 m4 hPres34 hu0 hu1 hTc4 => ?_
             have hKeep4 := v2_rec_build_pres_extKeep (by omega) (by omega) (by omega) (by omega) (by
               omega) (by omega) (by omega) hKeepX hPres34
-            have hle34_xs : LkHeapLeOn (HeapReach H3 (rcSupp (bagAdd (v2BagOfArrPrefix (nxsX +
-              1#64).toNat xsN) Riter))) H3 H4 :=
+            have hle34_xs : LkHeapLeOn (HeapReach H3 (rcSupp (bagAdd ed0.bag (bagAdd
+              (v2BagOfArrPrefix (nxsX + 1#64).toNat xsN) Riter)))) H3 H4 :=
               hPres34.2.anti fun p hp => heapReach_mono_roots (fun q hq => by
                 simp only [rcSupp, bagAdd] at hq ⊢; omega) hp
             have hTc4_d := v2_pos_tcPre_rebag (R2 := bagAdd (v2BagOfOptPtr inst)
@@ -397,8 +400,8 @@ private theorem v2_br_u_xs_step_wp {Γ : Env} {Q : Post [i64]}
             sym => fsteps; ftactic =>
               apply wp_call_of_spec; dsimp only [vals, Arg.val]
               refine v2_pos_dec_extra_step hDec hinstZ hTc4_d fun _ H5 m5 hle45 hTc5 => ?_
-              have hle35_xs : LkHeapLeOn (HeapReach H3 (rcSupp (bagAdd (v2BagOfArrPrefix (nxsX +
-                1#64).toNat xsN) Riter))) H3 H5 :=
+              have hle35_xs : LkHeapLeOn (HeapReach H3 (rcSupp (bagAdd ed0.bag (bagAdd
+                (v2BagOfArrPrefix (nxsX + 1#64).toNat xsN) Riter)))) H3 H5 :=
                 lkHeapLeOn_reach_trans hle34_xs
                   (hle45.anti fun p hp => heapReach_mono_roots (fun q hq => by
                     simp only [rcSupp, bagAdd] at hq ⊢; omega) hp)
@@ -475,7 +478,7 @@ private theorem v2_br_u_xs_wp {Γ : Env} {Q : Post [i64]}
     (hNgNe : st + 192#64 ≠ 0#64) (hUiNe : st + 2480#64 ≠ 0#64)
     (hnpLe : nparams.toNat ≤ 16) (hniLe : nindices.toNat ≤ 16) (hnMinLe : nMin.toNat ≤ 64)
     (hpL : params.length = 16) (hminL : minors.length = 64)
-    (hta0 : ta0.length = 32) (hti0 : ti0.length = 16) (hui0 : ui0.length = 16)
+    (hta0 : ta0.length = 32) (hui0 : ui0.length = 16)
     (hbu0 : bu0.length = 64) (huv0 : uv0.length = 64) (hvv0 : vv0.length = 64) (hxs0 : xs0.length =
       32)
     (htaL : taL.length = 32) (huiL : uiL.length = 16) (hbu1L : bu1.length = 64)
@@ -516,8 +519,8 @@ private theorem v2_br_u_xs_wp {Γ : Env} {Q : Post [i64]}
           (minors[k]'hkl))
     (hPfx0 : LiveNameIn H0 ngPfx pfxNm)
     (hXsLctx : LiveLctxChainMemSafe HL lctxNL xsH) (hSavedL : LiveLctxChainMemSafe HL lctxNodes lh)
-    (hle0L : LkHeapLeOn (HeapReach H0 (rcSupp (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr
-      ngPfx) rest)))) H0 HL)
+    (hle0L : LkHeapLeOn (HeapReach H0 (rcSupp (bagAdd ed0.bag (bagAdd (v2BagOfOptPtr lh)
+      (bagAdd (v2BagOfOptPtr ngPfx) rest))))) H0 HL)
     (hKeepL : ∀ q c, (q = stRaw ∨ q = envRaw ∨
       ∀ mY, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
       (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
@@ -605,7 +608,7 @@ private theorem v2_br_u_xs_wp {Γ : Env} {Q : Post [i64]}
                     (recLvls := recLvls) (cnmP := cnmP) (cur0 := cur0) (i1 := i1) (rc1 := rc1)
                     (uTy0 := uTy0) (xsNum := xsNum) (J1 := J1) (J2 := J2) (L2 := L2) (Jxs :=
                       Jxs) (Lx := Lx)
-                    hDec hGet hMkLoc hInst hWhnf hNgNe hta0 hti0 hui0 hbu0 huv0 hvv0 hxs0
+                    hDec hGet hMkLoc hInst hWhnf hNgNe hta0 hui0 hbu0 huv0 hvv0 hxs0
                     htaX huiL hbu1L huv1L hvvL hxsXL hNgBud hnbuLe hnuLe huiLt (by omega)
                     hngLLe hngXLe huTyNe (hEqE ▸ huTyE) hxsLive hPfx0 hSXX hSLX hle0L hleLX
                     hKeepX hTcX (fun v m hv => hJxs_b () v m hv) (fun s m hlt hP hInv =>
@@ -642,7 +645,7 @@ private theorem v2_br_loop2_wp {Γ : Env} {Q : Post [i64]}
     (hNgNe : st + 192#64 ≠ 0#64) (hUiNe : st + 2480#64 ≠ 0#64)
     (hnpLe : nparams.toNat ≤ 16) (hniLe : nindices.toNat ≤ 16) (hnMinLe : nMin.toNat ≤ 64)
     (hpL : params.length = 16) (hminL : minors.length = 64)
-    (hta0 : ta0.length = 32) (hti0 : ti0.length = 16) (hui0 : ui0.length = 16)
+    (hta0 : ta0.length = 32) (hui0 : ui0.length = 16)
     (hbu0 : bu0.length = 64) (huv0 : uv0.length = 64) (hvv0 : vv0.length = 64) (hxs0 : xs0.length =
       32)
     (hta1 : ta1.length = 32) (hbu1L : bu1.length = 64) (huv1L : uv1.length = 64)
@@ -678,8 +681,8 @@ private theorem v2_br_loop2_wp {Γ : Env} {Q : Post [i64]}
           (minors[k]'hkl))
     (hPfx0 : LiveNameIn H0 ngPfx pfxNm)
     (hSaved1 : LiveLctxChainMemSafe H1 lctxNodes lh)
-    (hle01 : LkHeapLeOn (HeapReach H0 (rcSupp (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr
-      ngPfx) rest)))) H0 H1)
+    (hle01 : LkHeapLeOn (HeapReach H0 (rcSupp (bagAdd ed0.bag (bagAdd (v2BagOfOptPtr lh)
+      (bagAdd (v2BagOfOptPtr ngPfx) rest))))) H0 H1)
     (hKeep1 : ∀ q c, (q = stRaw ∨ q = envRaw ∨
       ∀ mY, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
       (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
@@ -744,7 +747,7 @@ private theorem v2_br_loop2_wp {Γ : Env} {Q : Post [i64]}
           have hKeep2 := v2_rec_build_pres_extKeep (by omega) (by omega) (by omega) (by omega) (by
             omega) (by omega) (by omega) hKeepL hPresL2
           have hleL2 := hPresL2.2
-          have hleL2_k : LkHeapLeOn (HeapReach HL (rcSupp Rkeep)) HL H2 :=
+          have hleL2_k : LkHeapLeOn (HeapReach HL (rcSupp (bagAdd ed0.bag Rkeep))) HL H2 :=
             hleL2.anti fun p hp => heapReach_mono_roots (fun q hq => by
               simp only [rcSupp, Rkeep, bagAdd] at hq ⊢; omega) hp
           have hle02 := lkHeapLeOn_reach_trans hle0L hleL2_k
@@ -817,7 +820,7 @@ private theorem v2_br_loop2_wp {Γ : Env} {Q : Post [i64]}
                       simp only [rcSupp, Rkeep, bagAdd] at hq ⊢; omega) hp)
                     (hle34.anti fun p hp => heapReach_mono_roots (fun q hq => by
                       simp only [rcSupp, Rkeep, bagAdd] at hq ⊢; omega) hp)
-                have hle24_k : LkHeapLeOn (HeapReach H2 (rcSupp Rkeep)) H2 H4 :=
+                have hle24_k : LkHeapLeOn (HeapReach H2 (rcSupp (bagAdd ed0.bag Rkeep))) H2 H4 :=
                   hle24.anti fun p hp => heapReach_mono_roots (fun q hq => by
                     simp only [rcSupp, bagAdd] at hq ⊢; omega) hp
                 have hle04 := lkHeapLeOn_reach_trans hle02 hle24_k
@@ -907,7 +910,7 @@ private theorem v2_br_loop2_wp {Γ : Env} {Q : Post [i64]}
                       (cnmP := cnmP) (cur0 := cur0) (cur1 := cur1) (i1 := i1) (rc1 := rc1)
                       (J1 := J1) (J2 := J2) (L2 := L2)
                       hTag hDec hInc hDecArr hValApp hMkAppN hMkConst hMkApp hMkLam hGet hMkLoc
-                      hInst hWhnf hNgNe hUiNe hnpLe hniLe hnMinLe hpL hminL hta0 hti0 hui0 hbu0 huv0
+                      hInst hWhnf hNgNe hUiNe hnpLe hniLe hnMinLe hpL hminL hta0 hui0 hbu0 huv0
                       hvv0 hxs0 htaL huiL hbu1L huv1L hvvL hxsLL hNgBud hnbuLe hnuLe huiLt hnvLe
                       hngLLe hbuLive5 hvvLive5 huIL5 huInBu huTy0Z
                       (liveExprIn_mono_on hle45 (fun _ _ _ _ => trivial) trivial huTy0E4)
@@ -961,7 +964,7 @@ private def v2BrLoop1Inv (st rt pool envRaw stRaw lh ln nparams indName indConst
     (∀ k (_hk : k < nu.toNat) (hkl : k < uvI.length),
       ∃ j, j < nbu.toNat ∧ ∃ (hjl : j < buI.length), uvI[k]'hkl = buI[j]'hjl) ∧
     LiveLctxChainMemSafe HI lctxNodes lh ∧
-    LkHeapLeOn (HeapReach H0 (rcSupp Rkeep)) H0 HI ∧
+    LkHeapLeOn (HeapReach H0 (rcSupp (bagAdd ed0.bag Rkeep))) H0 HI ∧
     (∀ q c, (q = stRaw ∨ q = envRaw ∨
       ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
       (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
@@ -1001,9 +1004,8 @@ private theorem v2_br_loop1_field_wp {Γ : Env} {Q : Post [i64]}
     (hMkLoc : Γ.Has "lk_v2_ind_mk_local_for" lkV2IndMkLocalForSpec)
     (hInst : Γ.Has "lk_expr_instantiate1" v2ExprInst1Spec)
     (hNgNe : st + 192#64 ≠ 0#64) (hnpLe : nparams.toNat ≤ 16) (hniLe : nindices.toNat ≤ 16)
-    (hpL : params.length = 16) (hta0 : ta0.length = 32) (_hti0 : ti0.length = 16)
-    (_hui0 : ui0.length = 16) (hbu0 : bu0.length = 64) (huv0 : uv0.length = 64)
-    (_hvv0 : vv0.length = 64) (_hxs0 : xs0.length = 32)
+    (hpL : params.length = 16) (hta0 : ta0.length = 32)
+    (hbu0 : bu0.length = 64) (huv0 : uv0.length = 64)
     (htaI : taI.length = 32) (hbuI : buI.length = 64) (huvI : uvI.length = 64)
     (hNgBud : ngIdx0.toNat + 20000 ≤ 0xFFFFFFFF)
     (hArHi : v2ForallArity c0.type ≤ nparams.toNat + 64)
@@ -1027,8 +1029,8 @@ private theorem v2_br_loop1_field_wp {Γ : Env} {Q : Post [i64]}
         HeapReach H0 (rcSupp (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr ngPfx) rest)))
           (params[k]'hkl))
     (hSavedI : LiveLctxChainMemSafe HI lctxNodes lh)
-    (hle0I : LkHeapLeOn (HeapReach H0 (rcSupp (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr
-      ngPfx) rest)))) H0 HI)
+    (hle0I : LkHeapLeOn (HeapReach H0 (rcSupp (bagAdd ed0.bag (bagAdd (v2BagOfOptPtr lh)
+      (bagAdd (v2BagOfOptPtr ngPfx) rest))))) H0 HI)
     (hKeepI : ∀ q c, (q = stRaw ∨ q = envRaw ∨
       ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
       (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
@@ -1079,7 +1081,7 @@ private theorem v2_br_loop1_field_wp {Γ : Env} {Q : Post [i64]}
     rcases hng1 with rfl | rfl; · omega
     · rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by
         omega)]; omega
-  have hleI1_k : LkHeapLeOn (HeapReach HI (rcSupp Rkeep)) HI H1 :=
+  have hleI1_k : LkHeapLeOn (HeapReach HI (rcSupp (bagAdd ed0.bag Rkeep))) HI H1 :=
     hleI1.anti fun p hp => heapReach_mono_roots (fun q hq => by
       simp only [rcSupp, Rkeep, bagAdd] at hq ⊢; omega) hp
   have hle01 := lkHeapLeOn_reach_trans hle0I hleI1_k
@@ -1198,13 +1200,16 @@ private theorem v2_br_loop1_field_wp {Γ : Env} {Q : Post [i64]}
         lkTwoZoneExt_to_liveHeapInv (by have hm := hTc1s.2.2.2.2.2.2.2.2.2.2.2; fperm hm :
           (LkTwoZoneExtInv rt H1 LkPersistMap.empty extI ⋆ _) m1s)
             hTc1s.2.2.2.2.2.2.2.2.1.1.2.2.2.2.2.1
-      have hIndC1 := liveExprIn_mono_on hle01 v2Step hIndCR0 hIndC0
-      have hIndCR1 := v2RMono hle01 hIndCR0
-      have hIndNm1 := liveNameIn_mono_on hle01 v2Step hIndNmR0 hIndNm0
-      have hIndNmR1 := v2RMono hle01 hIndNmR0
-      have hpfx1 := liveNameIn_mono_on hle01 v2Step
+      have hle01_r : LkHeapLeOn (HeapReach H0 (rcSupp Rkeep)) H0 H1 :=
+        hle01.anti fun p hp => heapReach_mono_roots (fun q hq => by
+          simp only [rcSupp, Rkeep, bagAdd] at hq ⊢; omega) hp
+      have hIndC1 := liveExprIn_mono_on hle01_r v2Step hIndCR0 hIndC0
+      have hIndCR1 := v2RMono hle01_r hIndCR0
+      have hIndNm1 := liveNameIn_mono_on hle01_r v2Step hIndNmR0 hIndNm0
+      have hIndNmR1 := v2RMono hle01_r hIndNmR0
+      have hpfx1 := liveNameIn_mono_on hle01_r v2Step
         (TwoZoneReach.root (by
-          simp only [rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right
+          simp only [rcSupp, Rkeep, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right
             (v2_pos_liveName_ne_zero hPfx0)]; simp only [bagSingle, ↓reduceIte]; omega)) hPfx0
       apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val]
       refine hGetD1 (by decide) m1s hLh1 _ _ ?_
@@ -1214,20 +1219,20 @@ private theorem v2_br_loop1_field_wp {Γ : Env} {Q : Post [i64]}
           simp only [rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right hcurNe]; simp only [bagSingle,
           ↓reduceIte]; omega)) hedD1)
         hIndC1 (heapReach_mono_roots (fun q hq => by
-          simp only [rcSupp, bagAdd] at hq ⊢; omega) hIndCR1)
+          simp only [rcSupp, Rkeep, bagAdd] at hq ⊢; omega) hIndCR1)
         hIndNm1 (heapReach_mono_roots (fun q hq => by
-          simp only [rcSupp, bagAdd] at hq ⊢; omega) hIndNmR1)
+          simp only [rcSupp, Rkeep, bagAdd] at hq ⊢; omega) hIndNmR1)
         hpfx1
         (fun k hk hkl => by
           obtain ⟨fid, hfk, hfkR⟩ := hPar0 k hk hkl
-          exact ⟨.fvar fid, liveExprIn_mono_on hle01 v2Step hfkR hfk,
-            heapReach_mono_roots (fun q hq => by simp only [rcSupp, bagAdd] at hq ⊢; omega)
-              (v2RMono hle01 hfkR)⟩)
+          exact ⟨.fvar fid, liveExprIn_mono_on hle01_r v2Step hfkR hfk,
+            heapReach_mono_roots (fun q hq => by simp only [rcSupp, Rkeep, bagAdd] at hq ⊢; omega)
+              (v2RMono hle01_r hfkR)⟩)
         fun isR te2 ng2 ta2 H2 ext2 td2 m2 hta2 hng2 hPres12 hTc2 => ?_
       have hKeep2 := v2_rec_build_pres_extKeep (by omega) (by omega) (by omega) (by omega) (by
         omega) (by omega) (by omega) hKeepI hPres12
       have hle12 := hPres12.2
-      have hle12_k : LkHeapLeOn (HeapReach H1 (rcSupp Rkeep)) H1 H2 :=
+      have hle12_k : LkHeapLeOn (HeapReach H1 (rcSupp (bagAdd ed0.bag Rkeep))) H1 H2 :=
         hle12.anti fun p hp => heapReach_mono_roots (fun q hq => by
           simp only [rcSupp, Rkeep, bagAdd] at hq ⊢; omega) hp
       have hle02 := lkHeapLeOn_reach_trans hle01 hle12_k
@@ -1313,7 +1318,7 @@ private theorem v2_br_loop1_field_wp {Γ : Env} {Q : Post [i64]}
                   lkHeapLeOn_reach_trans (hle23.anti fun _ _ => trivial)
                     (hle34.anti fun p hp => heapReach_mono_roots (fun q hq => by
                       simp only [rcSupp, bagAdd] at hq ⊢; omega) hp)
-                have hle24_k : LkHeapLeOn (HeapReach H2 (rcSupp Rkeep)) H2 H4 :=
+                have hle24_k : LkHeapLeOn (HeapReach H2 (rcSupp (bagAdd ed0.bag Rkeep))) H2 H4 :=
                   hle24.anti fun p hp => heapReach_mono_roots (fun q hq => by
                     simp only [rcSupp, bagAdd] at hq ⊢; omega) hp
                 have hle04 := lkHeapLeOn_reach_trans hle02 hle24_k
@@ -1437,9 +1442,8 @@ private theorem v2_br_loop1_wp {Γ : Env} {Q : Post [i64]}
     (hMkLoc : Γ.Has "lk_v2_ind_mk_local_for" lkV2IndMkLocalForSpec)
     (hInst : Γ.Has "lk_expr_instantiate1" v2ExprInst1Spec)
     (hNgNe : st + 192#64 ≠ 0#64) (hnpLe : nparams.toNat ≤ 16) (hniLe : nindices.toNat ≤ 16)
-    (hpL : params.length = 16) (hta0 : ta0.length = 32) (hti0 : ti0.length = 16)
-    (hui0 : ui0.length = 16) (hbu0 : bu0.length = 64) (huv0 : uv0.length = 64)
-    (hvv0 : vv0.length = 64) (hxs0 : xs0.length = 32)
+    (hpL : params.length = 16) (hta0 : ta0.length = 32)
+    (hbu0 : bu0.length = 64) (huv0 : uv0.length = 64)
     (hNgBud : ngIdx0.toNat + 20000 ≤ 0xFFFFFFFF)
     (hArHi : v2ForallArity c0.type ≤ nparams.toNat + 64)
     (hcur0Ne : cur0 ≠ 0#64) (hcur0b : LiveExprIn H0b cur0 c0.type)
@@ -1551,8 +1555,11 @@ private theorem v2_br_loop1_wp {Γ : Env} {Q : Post [i64]}
                 sym => fsteps; ftactic =>
                   simp only [hiDiv]
                   obtain ⟨fidP, hparE0, hparR0⟩ := hPar0 i.toNat hip (by omega)
-                  have hparEI := liveExprIn_mono_on hle0I v2Step hparR0 hparE0
-                  have hparRI := v2RMono hle0I hparR0
+                  have hle0I_r : LkHeapLeOn (HeapReach H0 (rcSupp Rkeep)) H0 HI :=
+                    hle0I.anti fun p hp => heapReach_mono_roots (fun q hq => by
+                      simp only [rcSupp, Rkeep, bagAdd] at hq ⊢; omega) hp
+                  have hparEI := liveExprIn_mono_on hle0I_r v2Step hparR0 hparE0
+                  have hparRI := v2RMono hle0I_r hparR0
                   apply wp_call_of_spec; dsimp only [vals, Arg.val]
                   refine v2_pos_inst1_step hInst hbE
                     (TwoZoneReach.step (TwoZoneReach.root (by
@@ -1560,7 +1567,7 @@ private theorem v2_br_loop1_wp {Γ : Env} {Q : Post [i64]}
                         v2BagOfOptPtr]; rw [ite_eq_right hcurNe]; simp only [bagSingle,
                       ↓reduceIte]; omega)) hedB)
                     hparEI (heapReach_mono_roots (fun q hq => by
-                      simp only [rcSupp, bagAdd] at hq ⊢; omega) hparRI)
+                      simp only [rcSupp, Rkeep, bagAdd] at hq ⊢; omega) hparRI)
                     hTcI fun nxt H1 m1 hleI1 hnxtE hTc1 => ?_
                   have hTc1_d := v2_pos_tcPre_rebag (R2 := bagAdd (v2BagOfOptPtr cur)
                     (bagAdd (v2BagOfOptPtr nxt) (bagAdd (v2BagOfArrPrefix nbu.toNat buI) Rkeep)))
@@ -1574,7 +1581,8 @@ private theorem v2_br_loop1_wp {Γ : Env} {Q : Post [i64]}
                       lkHeapLeOn_reach_trans (hleI1.anti fun _ _ => trivial) (hle12.anti fun p hp =>
                         heapReach_mono_roots (fun q hq => by
                           simp only [rcSupp, bagAdd] at hq ⊢; omega) hp)
-                    have hleI2_k : LkHeapLeOn (HeapReach HI (rcSupp Rkeep)) HI H2 :=
+                    have hleI2_k : LkHeapLeOn (HeapReach HI (rcSupp (bagAdd ed0.bag Rkeep))) HI
+                        H2 :=
                       hleI2.anti fun p hp => heapReach_mono_roots (fun q hq => by
                         simp only [rcSupp, Rkeep, bagAdd] at hq ⊢; omega) hp
                     have hle02 := lkHeapLeOn_reach_trans hle0I hleI2_k
@@ -1615,8 +1623,8 @@ private theorem v2_br_loop1_wp {Γ : Env} {Q : Post [i64]}
                 exact v2_br_loop1_field_wp (Q := Q) (cnstr := cnstr) (cidx := cidx) (recLvls :=
                   recLvls) (cnmP := cnmP)
                   (cur0 := cur0) (J1 := J1) (L1 := L1) (Js1 := Js1)
-                  hDec hRecArg hGet hMkLoc hInst hNgNe hnpLe hniLe hpL hta0 hti0 hui0 hbu0 huv0
-                  hvv0 hxs0 htaI hbuI huvI hNgBud hArHi (by omega) (hnbuGe (by omega))
+                  hDec hRecArg hGet hMkLoc hInst hNgNe hnpLe hniLe hpL hta0 hbu0 huv0
+                  htaI hbuI huvI hNgBud hArHi (by omega) (hnbuGe (by omega))
                   (by rw [hEqE] at hArSum; simp [v2ForallArity] at hArSum; omega) hnuLe hngILe
                     hcurNe
                   (hEqE ▸ hcurE) hbuLiveI huvInBuI hIndNm0 hIndNmR0 hIndC0 hIndCR0 hPfx0 hPar0
@@ -1662,7 +1670,7 @@ theorem lk_v2_ind_build_rule_wp {Γ : Env} {rt pool : BitVec 64}
   obtain ⟨envRaw, stRaw, lh, ln, nparams, indName, indConst, ngPfx, ngIdx0, nindices, levels,
     recNm, mC, nMin, tmpFv, tmpErr0, params, ta0, minors, ti0, ui0, bu0, uv0, vv0, xs0, lctxNodes,
     H0, ext0, ed0, td0, rest, indNm, recNmV, pfxNm, mCFid, indConstE, recLvlUs, c0, F,
-    hNgNe, hUiNe, hnpLe, hniLe, hnMinLe, hcidxLt, hpL, hta0, hmin0, hti0, hui0, hbu0, huv0, hvv0,
+    hNgNe, hUiNe, hnpLe, hniLe, hnMinLe, hcidxLt, hpL, hta0, hmin0, _, hui0, hbu0, huv0, hvv0,
     hxs0, hNgBud, _hArLo, hArHi, hc0, hc0R, hIndNm0, hIndNmR0, hIndC0, hIndCR0, hRecNm0, hRecNmR0,
     hRecLvls0, hRecLvlDb, hRecLvlsR0, hmC0, hmCR0, hPfx0, hPar0, hMin0, hTc0, hQ⟩ := hSpec
   refine wp_mono (Q := Q) (X := fun _ _ _ _ => False) (fun _ _ h => h) (fun _ _ _ _ h =>
@@ -1756,14 +1764,14 @@ theorem lk_v2_ind_build_rule_wp {Γ : Env} {rt pool : BitVec 64}
               exact v2_br_loop2_wp (Q := Q) (cnstr := cnstr) (cidx := cidx) (recLvls := recLvls)
                 (cnmP := cnmP) (cur0 := cur0) (i1 := i1) (rc1 := rc1) (J1 := J1) (J2 := J2)
                 hTag hDec hInc hDecArr hValApp hMkAppN hMkConst hMkApp hMkLam hGet hMkLoc hInst
-                hInfer hWhnf hNgNe hUiNe hnpLe hniLe hnMinLe hpL hmin0 hta0 hti0 hui0 hbu0 huv0
+                hInfer hWhnf hNgNe hUiNe hnpLe hniLe hnMinLe hpL hmin0 hta0 hui0 hbu0 huv0
                 hvv0 hxs0 hta1 hbu1L huv1L hNgBud hnbuLe hnuLe hng1Le hbuLive1 huvInBu hIndNm0
                 hIndNmR0 hIndC0 hIndCR0 hRecNm0 hRecNmR0 hRecLvls0 hRecLvlDb hRecLvlsR0 hmC0 hmCR0
                 hPar0 hMin0 hPfx0 hSaved1 hle01 hKeep1 hTc1 hJ2))
         (fun J1 hJ1 => by
           exact v2_br_loop1_wp (Q := Q) (cnstr := cnstr) (cidx := cidx) (recLvls := recLvls)
             (cnmP := cnmP) (J1 := J1) hTag hDec hRecArg hGet hMkLoc hInst hNgNe hnpLe hniLe hpL
-            hta0 hti0 hui0 hbu0 huv0 hvv0 hxs0 hNgBud hArHi hcur0Ne hcur0b hle00b hIndNm0 hIndNmR0
+            hta0 hbu0 huv0 hNgBud hArHi hcur0Ne hcur0b hle00b hIndNm0 hIndNmR0
             hIndC0 hIndCR0 hPfx0 hPar0 hTc0b hJ1)
 
 end

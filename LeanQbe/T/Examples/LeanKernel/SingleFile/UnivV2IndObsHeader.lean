@@ -601,30 +601,33 @@ theorem v2Obs_ngen_init_refine {Γc : Env}
     {env : Spec.VEnv} {lkenv : LkEnv}
     {st rt pool envRaw stRaw lparams nparams indType indName origTy ctors nctors : BitVec 64}
     {isNz0 isImp0 isK0 hasPrj0 hasEta0 hasLE0 isRec0 tmpErr0 : BitVec 32}
-    {params0 ta : List (BitVec 64)}
+    {params0 ta seen0 added0 idx0 min0 : List (BitVec 64)}
     {H0 : LkHeapMap} {ext0 : AllocMap} {envData : LkDecodeEnvData} {td0 : LkDecodeTcStateData}
     {lps : List LkName} {lkIt : LkInductiveType} {rest : Bag}
     {F : Mem 64 → Prop} {m42 : Mem 64} {Q0 : Post [i32]}
-    (hLpsNd : lps.Nodup)
-    (hst192 : st + 192#64 ≠ 0#64) (hnpLe : nparams.toNat ≤ 16)
+    (hLpsNd : lps.Nodup) (hPiSort : v2ObsIsPiSort lkIt.type = true)
+    (hst192 : st + 192#64 ≠ 0#64) (hst2352 : st + 2352#64 ≠ 0#64)
+    (hst2480 : st + 2480#64 ≠ 0#64) (hnpLe : nparams.toNat ≤ 16)
     (hncEq : nctors.toNat = lkIt.ctors.length) (hncLe : lkIt.ctors.length ≤ 64)
     (hparL : params0.length = 16) (htaL : ta.length = 32)
+    (hseenL : seen0.length = 64) (haddL : added0.length = 68)
+    (hidxL : idx0.length = 16) (hminL : min0.length = 64)
     (hrtNe : rt ≠ 0#64) (hCtxNe : st + 4912#64 ≠ 0#64) (hLctxNe : st + 168#64 ≠ 0#64)
     (hEnv0 : sfSafeEnvInv (H0, ext0) envRaw envData)
     (hTc0 : sfSafeTcInv (H0, ext0) stRaw envRaw td0)
     (hAr0 : v2EnvRecArityOk (H0, ext0) envData)
     (hNg0 : td0.ngIdx.toNat ≤ 0xFFFFFFFF)
     (hLps0 : LiveLpsIn H0 lparams lps)
-    (hLpsR : HeapReach H0 (rcSupp (bagAdd envData.bag rest)) lparams)
+    (hLpsR : HeapReach H0 (rcSupp rest) lparams)
     (hIndT0 : LkInductiveType.Realizes H0 LkPersistMap.empty lkIt indType)
-    (hIndTR : HeapReach H0 (rcSupp (bagAdd envData.bag rest)) indType)
+    (hIndTR : HeapReach H0 (rcSupp rest) indType)
     (hIndNm0 : LiveNameIn H0 indName lkIt.name)
     (hIndNmR : HeapReach H0 (rcSupp rest) indName)
     (hOrig0 : LiveExprIn H0 origTy lkIt.type)
-    (hOrigR : HeapReach H0 (rcSupp (bagAdd envData.bag rest)) origTy)
+    (hOrigR : HeapReach H0 (rcSupp rest) origTy)
     (hCtors0 : LkListRealizes H0 LkPersistMap.empty (LkConstructor.Realizes H0 LkPersistMap.empty)
       lkIt.ctors ctors)
-    (hCtorsR : HeapReach H0 (rcSupp (bagAdd envData.bag rest)) ctors)
+    (hCtorsR : HeapReach H0 (rcSupp rest) ctors)
     (hInv0 : v2HeapInv H0 (bagAdd td0.bag (bagAdd envData.bag rest)))
     (hSp0 : v2ExtFramedSplit ext0 0#64 stRaw envRaw envData td0
       (v2IndTcOuterMem st rt pool envRaw stRaw 1#64 0#64 tmpErr0
@@ -637,7 +640,8 @@ theorem v2Obs_ngen_init_refine {Γc : Env}
            cell64 (st + 120#64) 0#64 ⋆ cell (t := i32) (st + 140#64) isImp0 ⋆
            cell (t := i32) (st + 144#64) isK0 ⋆ cell (t := i32) (st + 148#64) hasPrj0 ⋆
            cell (t := i32) (st + 152#64) hasEta0 ⋆ cell (t := i32) (st + 156#64) hasLE0 ⋆
-           cell (t := i32) (st + 160#64) isRec0 ⋆ F))))
+           cell (t := i32) (st + 160#64) isRec0 ⋆
+           v2ObsStage36TailMem st 0#64 0#64 0#64 0#64 0#64 0#64 idx0 min0 added0 seen0 F))))
     (hFr0 : LkExtFramed ext0
       (td0.mem (H0, ext0) stRaw rt pool envRaw ⋆ envData.mem (H0, ext0) envRaw ⋆
        v2IndTcOuterMem st rt pool envRaw stRaw 1#64 0#64 tmpErr0
@@ -650,7 +654,8 @@ theorem v2Obs_ngen_init_refine {Γc : Env}
            cell64 (st + 120#64) 0#64 ⋆ cell (t := i32) (st + 140#64) isImp0 ⋆
            cell (t := i32) (st + 144#64) isK0 ⋆ cell (t := i32) (st + 148#64) hasPrj0 ⋆
            cell (t := i32) (st + 152#64) hasEta0 ⋆ cell (t := i32) (st + 156#64) hasLE0 ⋆
-           cell (t := i32) (st + 160#64) isRec0 ⋆ F))))
+           cell (t := i32) (st + 160#64) isRec0 ⋆
+           v2ObsStage36TailMem st 0#64 0#64 0#64 0#64 0#64 0#64 idx0 min0 added0 seen0 F))))
     (hm42 : (LkTwoZoneExtInv rt H0 LkPersistMap.empty ext0 ⋆
       td0.mem (H0, ext0) stRaw rt pool envRaw ⋆ envData.mem (H0, ext0) envRaw ⋆
       v2IndTcOuterMem st rt pool envRaw stRaw 1#64 0#64 tmpErr0
@@ -663,7 +668,8 @@ theorem v2Obs_ngen_init_refine {Γc : Env}
            cell64 (st + 120#64) 0#64 ⋆ cell (t := i32) (st + 140#64) isImp0 ⋆
            cell (t := i32) (st + 144#64) isK0 ⋆ cell (t := i32) (st + 148#64) hasPrj0 ⋆
            cell (t := i32) (st + 152#64) hasEta0 ⋆ cell (t := i32) (st + 156#64) hasLE0 ⋆
-           cell (t := i32) (st + 160#64) isRec0 ⋆ F))) m42)
+           cell (t := i32) (st + 160#64) isRec0 ⋆
+           v2ObsStage36TailMem st 0#64 0#64 0#64 0#64 0#64 0#64 idx0 min0 added0 seen0 F))) m42)
     (hAl42 : V2IndObsEnvTableAligned m42 envData lkenv)
     (hHook : V2IndObsHookGuard env lkenv lps nparams.toNat lkIt)
     (hQ0 : Γc "lk_ngen_init_kernel_fresh" [i64, i64] [i32] (rt, st + 192#64, ()) m42 Q0
@@ -671,6 +677,7 @@ theorem v2Obs_ngen_init_refine {Γc : Env}
     Γc "lk_ngen_init_kernel_fresh" [i64, i64] [i32] (rt, st + 192#64, ()) m42
       (fun r m43 => Q0 r m43 ∧ (r.1 ≠ 0#32 → V2IndObsSt0 env lkenv rt pool st lps lkIt m43))
       (fun _ _ _ _ => False) := by
+  let F36 := v2ObsStage36TailMem st 0#64 0#64 0#64 0#64 0#64 0#64 idx0 min0 added0 seen0 F
   let Rtot := bagAdd td0.bag (bagAdd envData.bag rest)
   let Frest := td0.mem (H0, ext0) stRaw rt pool envRaw ⋆ envData.mem (H0, ext0) envRaw ⋆
       v2IndTcOuterMem st rt pool envRaw stRaw 1#64 0#64 tmpErr0
@@ -682,7 +689,7 @@ theorem v2Obs_ngen_init_refine {Γc : Env}
            cell64 (st + 120#64) 0#64 ⋆ cell (t := i32) (st + 140#64) isImp0 ⋆
            cell (t := i32) (st + 144#64) isK0 ⋆ cell (t := i32) (st + 148#64) hasPrj0 ⋆
            cell (t := i32) (st + 152#64) hasEta0 ⋆ cell (t := i32) (st + 156#64) hasLE0 ⋆
-           cell (t := i32) (st + 160#64) isRec0 ⋆ F))
+           cell (t := i32) (st + 160#64) isRec0 ⋆ F36))
   have hFrPerm : LkExtFramed ext0 (region (st + 192#64) 16 ⋆ Frest) := by
     intro q c hq mx hmx
     exact hFr0 q c hq mx (by dsimp only [Frest, v2IndTcOuterMem] at hmx ⊢; fperm hmx)
@@ -714,8 +721,8 @@ theorem v2Obs_ngen_init_refine {Γc : Env}
       sfSafeTcInv_preserve hTc0 (v2Obs_decodePres_of_le hLe _ (fun _ => True))
     have hAr' : v2EnvRecArityOk (H', ext0) envData :=
       v2Obs_v2EnvRecArityOk_mono hLe hEnv0 hWfH' hAr0
-    have hRkeepSub : ∀ q, rcSupp (bagAdd envData.bag rest) q →
-        rcSupp (bagAdd envData.bag (bagAdd (v2BagOfOptPtr pfx) rest)) q := by
+    have hRkeepSub : ∀ q, rcSupp rest q →
+        rcSupp (bagAdd (v2BagOfOptPtr pfx) rest) q := by
       intro q hq; dsimp only [rcSupp, bagAdd] at hq ⊢; omega
     have hRestSub : ∀ q, rcSupp rest q →
         rcSupp (bagAdd td0.bag (bagAdd envData.bag (bagAdd (v2BagOfOptPtr pfx) rest))) q := by
@@ -774,7 +781,7 @@ theorem v2Obs_ngen_init_refine {Γc : Env}
                cell64 (st + 120#64) 0#64 ⋆ cell (t := i32) (st + 140#64) isImp0 ⋆
                cell (t := i32) (st + 144#64) isK0 ⋆ cell (t := i32) (st + 148#64) hasPrj0 ⋆
                cell (t := i32) (st + 152#64) hasEta0 ⋆ cell (t := i32) (st + 156#64) hasLE0 ⋆
-               cell (t := i32) (st + 160#64) isRec0 ⋆ F)))) := by
+               cell (t := i32) (st + 160#64) isRec0 ⋆ F36)))) := by
       intro q c hq
       rcases hSp0 q c hq with h | h | h | h | h | hF
       · exact Or.inl h
@@ -796,10 +803,11 @@ theorem v2Obs_ngen_init_refine {Γc : Env}
                cell64 (st + 120#64) 0#64 ⋆ cell (t := i32) (st + 140#64) isImp0 ⋆
                cell (t := i32) (st + 144#64) isK0 ⋆ cell (t := i32) (st + 148#64) hasPrj0 ⋆
                cell (t := i32) (st + 152#64) hasEta0 ⋆ cell (t := i32) (st + 156#64) hasLE0 ⋆
-               cell (t := i32) (st + 160#64) isRec0 ⋆ F))) mx := by
+               cell (t := i32) (st + 160#64) isRec0 ⋆ F36))) mx := by
           unfold v2IndTcOuterMem v2IndPosExtraMem at hmx; fperm hmx
         obtain ⟨mx', hmx', hiff⟩ := hDomNg _ mx hmx1
-        exact (hiff q).mpr (hF mx' (by unfold v2IndTcOuterMem; fperm hmx'))
+        exact (hiff q).mpr (hF mx'
+          (by unfold v2IndTcOuterMem; dsimp only [F36] at hmx'; fperm hmx'))
     have hFrSlice : LkExtFramed ext0
         (v2IndTcSliceMem st rt pool envRaw stRaw 1#64 0#64 tmpErr0 H' ext0 envData td0
           (v2IndPosExtraMem st pool nparams indName 0#64 pfx 0#64 0#64 params0 ta
@@ -809,7 +817,7 @@ theorem v2Obs_ngen_init_refine {Γc : Env}
                cell64 (st + 120#64) 0#64 ⋆ cell (t := i32) (st + 140#64) isImp0 ⋆
                cell (t := i32) (st + 144#64) isK0 ⋆ cell (t := i32) (st + 148#64) hasPrj0 ⋆
                cell (t := i32) (st + 152#64) hasEta0 ⋆ cell (t := i32) (st + 156#64) hasLE0 ⋆
-               cell (t := i32) (st + 160#64) isRec0 ⋆ F)))) := by
+               cell (t := i32) (st + 160#64) isRec0 ⋆ F36)))) := by
       intro q c hq mx hmx
       exact v2ExtFramed_of_split hSp' q c hq mx (by unfold v2IndTcSliceMem at hmx; fperm hmx)
     have hInvSt1 : v2HeapInv H'
@@ -834,7 +842,7 @@ theorem v2Obs_ngen_init_refine {Γc : Env}
              cell64 (st + 120#64) 0#64 ⋆ cell (t := i32) (st + 140#64) isImp0 ⋆
              cell (t := i32) (st + 144#64) isK0 ⋆ cell (t := i32) (st + 148#64) hasPrj0 ⋆
              cell (t := i32) (st + 152#64) hasEta0 ⋆ cell (t := i32) (st + 156#64) hasLE0 ⋆
-             cell (t := i32) (st + 160#64) isRec0 ⋆ F))) m43 := by
+             cell (t := i32) (st + 160#64) isRec0 ⋆ F36))) m43 := by
       refine ⟨hrtNe, hCtxNe, hLctxNe, hEnv', hTc', hAr', hNg0, LiveLctxChainMemSafe.nil,
         hInvSt1, hSp', hFrSlice, ?_⟩
       have h1 := sep_mono hTdMem' (by dsimp only [Frest] at hm43; fperm hm43 :
@@ -843,10 +851,11 @@ theorem v2Obs_ngen_init_refine {Γc : Env}
       unfold v2IndTcSliceMem v2IndTcOuterMem v2IndPosExtraMem
       unfold v2IndTcOuterMem at h2
       fperm h2
-    refine ⟨hLpsNd, envRaw, stRaw, lparams, nparams, indType, indName, origTy, ctors, nctors,
-      pfx, 0#64, isNz0, isImp0, isK0, hasPrj0, hasEta0, hasLE0, isRec0, tmpErr0, params0, ta,
-      H', ext0, envData, td0, pfxNm, rest, F,
-      hst192, hnpLe, hncEq, hncLe, hparL, htaL, by decide,
+    refine ⟨hLpsNd, hPiSort, envRaw, stRaw, lparams, nparams, indType, indName, origTy, ctors,
+      nctors, pfx, 0#64, isNz0, isImp0, isK0, hasPrj0, hasEta0, hasLE0, isRec0, tmpErr0,
+      params0, ta, seen0, added0, idx0, min0, H', ext0, envData, td0, pfxNm, rest, F,
+      hst192, hst2352, hst2480, hnpLe, hncEq, hncLe, hparL, htaL, hseenL, haddL, hidxL, hminL,
+      by decide,
       liveLpsIn_mono hLe hLps0,
       heapReach_mono_roots hRkeepSub (heapReach_mono_le_sub hLe lparams hLpsR),
       v2Obs_indType_realizes_le hLe hIndT0,
@@ -1048,6 +1057,7 @@ private theorem v2Obs_header_init_walk {Γc : Env} {env : Spec.VEnv} {lkenv : Lk
     (hSp0 : v2ExtFramedSplit ext0 0#64 stRaw envRaw ed0 td0 (Eq mF_actual))
     (hAl16 : V2IndObsEnvTableAligned m16 ed0 lkenv)
     (hHook : V2IndObsHookGuard env lkenv lps np.toNat lkIt)
+    (hPiSort : v2ObsIsPiSort lkIt.type = true)
     (hm16 : (LkTwoZoneExtInv rt H0 LkPersistMap.empty (ext0.insert st stCap) ⋆ region st stCap ⋆
       td0.mem (H0, ext0) stRaw rt pool envRaw ⋆ ed0.mem (H0, ext0) envRaw ⋆ Eq mF_actual) m16)
     (hPipeExt : ∀ (m43 : Mem 64),
@@ -1081,7 +1091,7 @@ private theorem v2Obs_header_init_walk {Γc : Env} {env : Spec.VEnv} {lkenv : Lk
     nz0, im0, ik0, hp0, he0, hl0, ir0, te0, npi0, ni0, nii0, mm0, mc0, nm0, na0, tf0,
     par0, idx0, min0, add0, seen0, ta0, ti0, ui0, bu0, uv0, vv0, xs0, ra0,
     cs0, ch0, cm0, cf0, ce0, cp0,
-    hparL, _, _, _, _, htaL, _, _, _, _, _, _, _, hmUnp⟩ :=
+    hparL, hidxL, hminL, haddL, hseenL, htaL, htiL, huiL, hbuL, huvL, hvvL, hxsL, hraL, hmUnp⟩ :=
     v2_region4952_to_indSt (by fperm hmRegSp)
   obtain ⟨lh0, ln0, lpL0, hmLc0⟩ :=
     v2Obs_region24_to_lctx (by fperm hmUnp : (region (st + 168#64) 24 ⋆ _) m16)
@@ -1200,6 +1210,12 @@ private theorem v2Obs_header_init_walk {Γc : Env} {env : Spec.VEnv} {lkenv : Lk
   have hst192 : st + 192#64 ≠ 0#64 := by
     intro h0; have : (st + 192#64).toNat = 0 := congrArg BitVec.toNat h0
     rw [BitVec.toNat_add] at this; simp only [BitVec.toNat_ofNat] at this; omega
+  have hst2352 : st + 2352#64 ≠ 0#64 := by
+    intro h0; have : (st + 2352#64).toNat = 0 := congrArg BitVec.toNat h0
+    rw [BitVec.toNat_add] at this; simp only [BitVec.toNat_ofNat] at this; omega
+  have hst2480 : st + 2480#64 ≠ 0#64 := by
+    intro h0; have : (st + 2480#64).toNat = 0 := congrArg BitVec.toNat h0
+    rw [BitVec.toNat_add] at this; simp only [BitVec.toNat_ofNat] at this; omega
   have hst4912 : st + 4912#64 ≠ 0#64 := by
     intro h0; have : (st + 4912#64).toNat = 0 := congrArg BitVec.toNat h0
     rw [BitVec.toNat_add] at this; simp only [BitVec.toNat_ofNat] at this; omega
@@ -1220,16 +1236,9 @@ private theorem v2Obs_header_init_walk {Γc : Env} {env : Spec.VEnv} {lkenv : Lk
   have hTd01 : ∀ mx, td0.mem (H0, ext0) stRaw rt pool envRaw mx →
       td0.mem (H0, ext1) stRaw rt pool envRaw mx := fun _ h =>
     v2_tc_mem_mono_ext (fun q c _ hq => hKeep01 q c hq) h
-  let Ftail := cell64 (st + 24#64) stRaw ⋆ cell64 (st + 32#64) hooks ⋆
-    cell64 (st + 224#64) 0#64 ⋆ cell64 (st + 232#64) 0#64 ⋆
-    cell64 (st + 240#64) 0#64 ⋆ cell64 (st + 248#64) 0#64 ⋆
-    cell64 (st + 256#64) 0#64 ⋆ cell64 (st + 264#64) 0#64 ⋆
-    array64 (st + 400#64) idx0 ⋆ array64 (st + 528#64) min0 ⋆
-    array64 (st + 1040#64) add0 ⋆ array64 (st + 1584#64) seen0 ⋆
-    array64 (st + 2352#64) ti0 ⋆ array64 (st + 2480#64) ui0 ⋆
-    array64 (st + 2608#64) bu0 ⋆ array64 (st + 3120#64) uv0 ⋆
-    array64 (st + 3632#64) vv0 ⋆ array64 (st + 4144#64) xs0 ⋆
-    array64 (st + 4400#64) ra0 ⋆ region (st + 4952#64) (stCap - 4952) ⋆ Eq mF_actual
+  let FtailInner := cell64 (st + 24#64) stRaw ⋆ cell64 (st + 32#64) hooks ⋆
+    region (st + 4952#64) (stCap - 4952) ⋆ Eq mF_actual
+  let Ftail := v2ObsStage36TailMem st 0#64 0#64 0#64 0#64 0#64 0#64 idx0 min0 add0 seen0 FtailInner
   have hm42_full : (LkTwoZoneExtInv rt H0 LkPersistMap.empty ext1 ⋆
       td0.mem (H0, ext1) stRaw rt pool envRaw ⋆ ed0.mem (H0, ext1) envRaw ⋆
       v2IndTcOuterMem st rt pool envRaw stRaw 1#64 0#64 0#32
@@ -1246,16 +1255,43 @@ private theorem v2Obs_header_init_walk {Γc : Env} {env : Spec.VEnv} {lkenv : Lk
     have h1 := sep_mono hTd01 (by dsimp only [RestArrs] at hm42; fperm hm42 :
       (td0.mem (H0, ext0) stRaw rt pool envRaw ⋆ _) m42)
     have h2 := sep_mono hEd01 (by fperm h1 : (ed0.mem (H0, ext0) envRaw ⋆ _) m42)
-    unfold v2IndTcOuterMem v2CtExtraMem sfCtxMem; dsimp only [Ftail]
-    rw [BitVec.add_assoc st 4912#64 8#64, BitVec.add_assoc st 4912#64 16#64,
-      BitVec.add_assoc st 4912#64 24#64, BitVec.add_assoc st 4912#64 32#64,
-      BitVec.add_assoc st 4912#64 36#64,
-      show (4912#64 : BitVec 64) + 8#64 = 4920#64 by decide,
-      show (4912#64 : BitVec 64) + 16#64 = 4928#64 by decide,
-      show (4912#64 : BitVec 64) + 24#64 = 4936#64 by decide,
-      show (4912#64 : BitVec 64) + 32#64 = 4944#64 by decide,
-      show (4912#64 : BitVec 64) + 36#64 = 4948#64 by decide]
-    fperm h2
+    have hScr : (v2ObsRecScratchMem st FtailInner ⋆
+        (LkTwoZoneExtInv rt H0 LkPersistMap.empty ext1 ⋆
+         td0.mem (H0, ext1) stRaw rt pool envRaw ⋆ ed0.mem (H0, ext1) envRaw ⋆
+         cell64 st rt ⋆ cell64 (st + 16#64) envRaw ⋆ cell (t := i32) (st + 164#64) 0#32 ⋆
+         sfLocalCtxMem (st + 168#64) 1#64 0#64 pool ⋆
+         sfCtxMem (st + 4912#64) stRaw 0#64 64#64 128#64 0#32 0#32 ⋆
+         cell64 (st + 8#64) pool ⋆ cell64 (st + 48#64) np ⋆ cell64 (st + 64#64) indName ⋆
+         cell64 (st + 104#64) 0#64 ⋆ region (st + 192#64) 16 ⋆
+         cell64 (st + 216#64) 0#64 ⋆ array64 (st + 272#64) par0 ⋆
+         array64 (st + 2096#64) ta0 ⋆ cell64 (st + 40#64) lpsPtr ⋆
+         cell64 (st + 72#64) origTy ⋆ cell64 (st + 96#64) 0#64 ⋆
+         cell64 (st + 112#64) 0#64 ⋆ cell64 (st + 128#64) 0#64 ⋆
+         cell (t := i32) (st + 136#64) 0#32 ⋆ cell64 (st + 208#64) 0#64 ⋆
+         cell64 (st + 56#64) itPtr ⋆ cell64 (st + 80#64) ctPtr ⋆ cell64 (st + 88#64) nc ⋆
+         cell64 (st + 120#64) 0#64 ⋆ cell (t := i32) (st + 140#64) 0#32 ⋆
+         cell (t := i32) (st + 144#64) 0#32 ⋆ cell (t := i32) (st + 148#64) 0#32 ⋆
+         cell (t := i32) (st + 152#64) 0#32 ⋆ cell (t := i32) (st + 156#64) 0#32 ⋆
+         cell (t := i32) (st + 160#64) 0#32 ⋆
+         cell64 (st + 224#64) 0#64 ⋆ cell64 (st + 232#64) 0#64 ⋆
+         cell64 (st + 240#64) 0#64 ⋆ cell64 (st + 248#64) 0#64 ⋆
+         cell64 (st + 256#64) 0#64 ⋆ cell64 (st + 264#64) 0#64 ⋆
+         array64 (st + 400#64) idx0 ⋆ array64 (st + 528#64) min0 ⋆
+         array64 (st + 1040#64) add0 ⋆ array64 (st + 1584#64) seen0)) m42 := by
+      refine sep_mono (fun _ ha => ⟨ti0, ui0, bu0, uv0, vv0, xs0, ra0,
+        htiL, huiL, hbuL, huvL, hvvL, hxsL, hraL, ha⟩) ?_
+      dsimp only [FtailInner]; unfold sfCtxMem
+      rw [BitVec.add_assoc st 4912#64 8#64, BitVec.add_assoc st 4912#64 16#64,
+        BitVec.add_assoc st 4912#64 24#64, BitVec.add_assoc st 4912#64 32#64,
+        BitVec.add_assoc st 4912#64 36#64,
+        show (4912#64 : BitVec 64) + 8#64 = 4920#64 by decide,
+        show (4912#64 : BitVec 64) + 16#64 = 4928#64 by decide,
+        show (4912#64 : BitVec 64) + 24#64 = 4936#64 by decide,
+        show (4912#64 : BitVec 64) + 32#64 = 4944#64 by decide,
+        show (4912#64 : BitVec 64) + 36#64 = 4948#64 by decide]
+      fperm h2
+    unfold v2IndTcOuterMem v2CtExtraMem; dsimp only [Ftail]; unfold v2ObsStage36TailMem
+    fperm hScr
   have hInv0Swap : v2HeapInv H0 (bagAdd ed0.bag (bagAdd td0.bag R0)) := by
     have hEq : bagAdd ed0.bag (bagAdd td0.bag R0) = bagAdd td0.bag (bagAdd ed0.bag R0) := by
       funext q; dsimp only [bagAdd]; omega
@@ -1295,8 +1331,15 @@ private theorem v2Obs_header_init_walk {Γc : Env} {env : Spec.VEnv} {lkenv : Lk
       · exact Or.inr (Or.inr (Or.inr (Or.inl h)))
       · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h))))
       · refine Or.inr (Or.inr (Or.inr (Or.inr (Or.inr fun mx hmx => ?_))))
+        have hmx1 : ∃ R, (v2ObsRecScratchMem st FtailInner ⋆ R) mx :=
+          ⟨_, by unfold v2IndTcOuterMem v2CtExtraMem at hmx; dsimp only [Ftail] at hmx
+                 unfold v2ObsStage36TailMem at hmx; fperm hmx⟩
+        obtain ⟨_, hmx1⟩ := hmx1
+        obtain ⟨mS, mR, huS, hdS, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hmS⟩, hmR⟩ :=
+          sep_iff.mp hmx1
         have hmx' : ∃ R, (Eq mF_actual ⋆ R) mx :=
-          ⟨_, by unfold v2IndTcOuterMem v2CtExtraMem at hmx; dsimp only [Ftail] at hmx; fperm hmx⟩
+          ⟨_, by have h2 := sep_iff.mpr ⟨mS, mR, huS, hdS, hmS, hmR⟩
+                 dsimp only [FtailInner] at h2; fperm h2⟩
         obtain ⟨_, hmx'⟩ := hmx'
         exact sep_mem_of_left hmx' (fun _ h => hF _ h)
   have hFr1 : LkExtFramed ext1
@@ -1313,15 +1356,11 @@ private theorem v2Obs_header_init_walk {Γc : Env} {env : Spec.VEnv} {lkenv : Lk
            cell (t := i32) (st + 152#64) 0#32 ⋆ cell (t := i32) (st + 156#64) 0#32 ⋆
            cell (t := i32) (st + 160#64) 0#32 ⋆ Ftail))) :=
     v2ExtFramed_of_split hSp1
-  have hR0Sub : ∀ q, rcSupp R0 q → rcSupp (bagAdd ed0.bag R0) q := by
-    intro q hq; dsimp only [rcSupp, bagAdd] at hq ⊢; omega
   have hNgenStep := v2Obs_call1_strengthen
     (P := fun r m43 => r ≠ 0#32 → V2IndObsSt0 env lkenv rt pool st lps lkIt m43) h42 (fun Q0 hq =>
-    v2Obs_ngen_init_refine hConj hNgen hLpsNd hst192 hnpLe hncEq hncLe
-      hparL htaL hrtNe hst4912 hst168 hEnv1 hTc1 hAr1 hNg0
-      hLps0 (heapReach_mono_roots hR0Sub hLpsR0) hIndT0 (heapReach_mono_roots hR0Sub hIndTR0)
-      hIndNm0 hIndNmR0
-      hOrig0 (heapReach_mono_roots hR0Sub hOrigR0) hCtors0 (heapReach_mono_roots hR0Sub hCtorsR0)
+    v2Obs_ngen_init_refine hConj hNgen hLpsNd hPiSort hst192 hst2352 hst2480 hnpLe hncEq hncLe
+      hparL htaL hseenL haddL hidxL hminL hrtNe hst4912 hst168 hEnv1 hTc1 hAr1 hNg0
+      hLps0 hLpsR0 hIndT0 hIndTR0 hIndNm0 hIndNmR0 hOrig0 hOrigR0 hCtors0 hCtorsR0
       hInv0 hSp1 hFr1 hm42_full hAl42 hHook hq)
   refine v2Call1_mono hNgenStep fun ok m43 ⟨h43, hSt0Of⟩ => ?_
   refine v2Obs_if_mono h43
@@ -1638,11 +1677,12 @@ theorem v2Obs_header_walk_decl {Γc : Env} {env : Spec.VEnv} {lkenv : LkEnv}
             v2Obs_envTableAligned_of_subHeap hEnv0 (fun _ o _ ho => ⟨o, ho, rfl, rfl, rfl, rfl⟩)
               hInv0Swap hInv0Swap (by fperm hm0) hm16Al hAl0
           have hHook : V2IndObsHookGuard env lkenv lps (npPtr >>> 1).toNat lkIt := by
-            rw [hNpShift]; exact hHook0 lps np lkIt rfl
+            rw [hNpShift]; exact (hHook0 lps np lkIt rfl).1
+          have hPiSort : v2ObsIsPiSort lkIt.type = true := (hHook0 lps np lkIt rfl).2
           exact v2Obs_header_init_walk hConj hInm hIty hLctx hNgen
             hrtNe hstNe hcap4952 hstFit hstNone hnpLe hLpsNd hncEq hncLe
             hEnv0 hTc0 hAr0 hNg0 hInv0 hLps0 hLpsR0 hIndT_copy hIndTR0 hcInd hIndNm0 hOrig0 hCtors0
-            hmFCall hSp0' hAl16 hHook hm16
+            hmFCall hSp0' hAl16 hHook hPiSort hm16
             (fun m43 hSt0 hp => hPipeExt st lps lkIt m43 ⟨np, rfl⟩ hLpsNd hSt0 hp)
             h16
 

@@ -5,12 +5,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsDischargeTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsFullyClosedLctx
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Layer1bGlue
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireIndBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireInd2Builders
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireInd2Lctx
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneWireInd2AlgNameBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivGEnvIndDecl
+import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaDriverWpModeV
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
@@ -70,8 +72,9 @@ open Spec.TcEnvMetaCastCore Spec.TcEnvMetaCastInv Spec.CallSafeAdequacy
 open Kernel SimpleInductV2 Wp FullWpCanon FullWpBadHdr FullWpL1Env FullWpL1Env2
 open FullWpL2Api FullWpL3Plain
 open UnivHeapDen hiding LkHeapDen
-open UnivArenaDriverWpBase
+open UnivArenaDriverWpBase UnivArenaDriverWpModeV
 open UnivTcCicEnvWpZoneEx (lkDecExtCoreSpec)
+open UnivTcCicEnvWpBridges (lkExprEqvExtSpec)
 open UnivTcCicEnvWpCompiled (sfLowerExtraSpecs sfLowerBaseEnv)
 open UnivTcFullCicBase (LkExprLevelsBound)
 open UnivTcFullCicCastEnv (TrEnvCastB)
@@ -87,7 +90,7 @@ open UnivGEnvIndBase UnivGEnvIndSound UnivGEnvIndDecl
 open UnivV2SimpleIndSoundBase UnivV2SimpleIndSoundHelpers UnivV2SimpleIndSoundChecks
 open UnivV2SimpleIndSoundTop
 open UnivV2SimpleIndSafeBase UnivV2SimpleIndSafeSpecs UnivV2SimpleIndSafeL1
-open UnivV2SimpleIndSafeChecks1
+open UnivV2SimpleIndSafePos UnivV2SimpleIndSafeChecks1
 open UnivV2SimpleIndExtractTop
 open UnivV2CapstoneWireIndBase
 open UnivV2CapstoneWireInd2Builders UnivV2CapstoneWireInd2Lctx
@@ -96,6 +99,7 @@ open UnivV2IndObsBase UnivV2IndObsHeader UnivV2IndObsStage1 UnivV2IndObsStage12
 open UnivV2IndObsStage3Base UnivV2IndObsStage3Walk UnivV2IndObsStage3TeleBase
 open UnivV2IndObsStage3Main UnivV2IndObsStage4
 open UnivV2IndObsDischargeL1 UnivV2IndObsDischargePass5Base UnivV2IndObsDischargeTop
+open UnivV2IndObsFullyClosedLctx
 
 -- Strict architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
 #eval show Lean.CoreM Unit from do
@@ -550,15 +554,459 @@ theorem v2Obs_headerCallees_of_canon
     lift (sfCanonΓL1_has_lctx_init ro hnd),
     lift (sfCanonΓL1_has_v2_ngen_init ro hnd)⟩
 
-/-! ## 2. Compiled `V2IndObsStage2Callees` Discharge (`22/22`, `0` Extern Hyps!) -/
+/-! ## 2. Compiled `V2IndObsPosHelperCallees` & `V2IndObsStage2Callees` (`0` Extern Hyps!) -/
+
+end
+
+private theorem ind_sfCanonΓL1_has_expr_eqv_v2 (ro : RoState) :
+    (sfCanonΓL1 lkSfRtLiveMod ro).Has "lk_expr_eqv" v2ExprEqvSpec := by
+  have hSig : (sfTcReachL1Fns.map Fn.sig).contains
+      ("lk_expr_eqv", [i64, i64, i64, i64], [i32]) = true := by t_kernel_rfl
+  have hHeap := ind_sfCanonΓL1_has_reachL1_sig ro hSig
+    (sfMpzBoundLe_lift_asm (sfAssemblyCore_compiledCalleeEnv sfBotCodeSpec).hExprEqvHeap)
+  exact fun xs m Q X hs => hHeap xs m Q X (v2_exprEqv_of_heap hs)
+
+private theorem ind_sfLowerExtraSpecs_nodup (Ψ : CodeSpecEnv) :
+    ((sfLowerExtraSpecs Ψ).map SpecEntry.name).Nodup := by
+  have h : (sfLowerExtraSpecs Ψ).map SpecEntry.name =
+      [ "lk_drop_children", "lk_dec", "lk_lit_mk_nat", "lk_expr_mk_lit", "lk_name_mk_str"
+      , "lk_expr_mk_const", "lk_expr_mk_app", "lk_list_cons", "lk_mk_const_str1"
+      , "lk_mk_const_str2", "lk_level_mk_succ", "lk_expr_mk_sort", "lk_nat_sub"
+      , "lk_expr_instantiate_lparams", "lk_expr_eq_core", "lk_expr_eqv", "lk_hmap_insert"
+      , "lk_level_check_with_vis", "lk_level_check_structural", "lk_str_lit_to_ctor"
+      , "lk_expr_map_find", "lk_expr_map_insert", "lk_expr_pset_contains_ordered"
+      , "lk_expr_pset_contains", "lk_expr_pset_insert", "lk_lit_type", "lk_is_str_oflist_app"
+      , "lk_lctx_find_decl", "lk_lctx_find_decl_fvar", "lk_lctx_is_let_fvar"
+      , "lk_lctx_get_let_value", "lk_lctx_whnf_fvar", "lk_sf_env_is_quot_init"
+      , "lk_sf_env_find_local", "lk_env_find_rt", "lk_tc_check_level", "lk_tc_is_nat_succ"
+      , "lk_tc_is_delta", "lk_apply_rev_args", "lk_tc_unfold_definition_core"
+      , "lk_tc_unfold_definition", "lk_sf_tc_unfold_app_spine", "lk_cpp0_try_reduce_accel"
+      , "lk_cpp0_try_reduce_accel_gated", "lk_tc_accel_dispatch"
+      , "lk_sf_tc_unfold_definition" ] := rfl
+  rw [h]; decide
+
+private theorem ind_sfCanonΓL1_has_expr_eqv_ext (ro : RoState) :
+    (sfCanonΓL1 lkSfRtLiveMod ro).Has "lk_expr_eqv" lkExprEqvExtSpec := by
+  have hSig : (sfTcReachL1Fns.map Fn.sig).contains
+      ("lk_expr_eqv", [i64, i64, i64, i64], [i32]) = true := by t_kernel_rfl
+  exact ind_sfCanonΓL1_has_reachL1_sig ro hSig
+    (sfMpzBoundLe_lift_asm (fun xs m Q X hs =>
+      Or.inl (Or.inl (Or.inr
+        (Env.Sat.has_of_noExit_false
+          (e := { name := "lk_expr_eqv", as := [i64, i64, i64, i64], rs := [i32],
+                  spec := lkExprEqvExtSpec })
+          (Env.Sat.ofTable_self (ind_sfLowerExtraSpecs_nodup sfBotCodeSpec))
+          (by
+            dsimp only [sfLowerExtraSpecs]
+            repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+          rfl xs m Q X hs)))))
+
+private theorem ind_hasOccSpec_restrict {Γ1 Γ2 : Env}
+    (hAg : ∀ g ∈ (["lk_is_scalar", "c0_mheap_malloc", "c0_mheap_free", "lk_obj_tag",
+        "lk_ctor_get", "lk_name_eq"] : List Sym),
+      ∀ as bs xs m P E, Γ1 g as bs xs m P E → Γ2 g as bs xs m P E) :
+    ∀ xs m Q X, v2IndHasOccSpec Γ1 xs m Q X → v2IndHasOccSpec Γ2 xs m Q X := by
+  have cG : ∀ {fn as bs xs m K}, fn ∈ (["lk_is_scalar", "c0_mheap_malloc", "c0_mheap_free",
+      "lk_obj_tag", "lk_ctor_get", "lk_name_eq"] : List Sym) →
+      v2Call Γ1 fn as bs xs K m → v2Call Γ2 fn as bs xs K m :=
+    fun hm ⟨P, h1, h2⟩ => ⟨P, hAg _ hm _ _ _ _ _ _ h1, h2⟩
+  have cG1 : ∀ {fn as r xs m K}, fn ∈ (["lk_is_scalar", "c0_mheap_malloc", "c0_mheap_free",
+      "lk_obj_tag", "lk_ctor_get", "lk_name_eq"] : List Sym) →
+      v2Call1 Γ1 fn as r xs K m → v2Call1 Γ2 fn as r xs K m :=
+    fun hm ⟨P, h1, h2⟩ => ⟨P, hAg _ hm _ _ _ _ _ _ h1, h2⟩
+  have hLp : ∀ {pool indN stk Q1 Q2 k sp m}, (∀ r m', Q1 r m' → Q2 r m') →
+      v2IndHasOccLoop Γ1 pool indN stk Q1 k sp m →
+      v2IndHasOccLoop Γ2 pool indN stk Q2 k sp m := by
+    intro pool indN stk Q1 Q2 k
+    induction k with
+    | zero => intro sp m hQ ⟨h1, h2⟩; exact ⟨h1, hQ _ _ h2⟩
+    | succ n ih =>
+      intro sp m hQ h; dsimp only [v2IndHasOccLoop] at h ⊢
+      by_cases hu : (0#64 : BitVec 64).ult sp = true
+      · rw [ite_eq_left hu] at h ⊢
+        refine v2Rd64_mono h fun cur m0 h0 => ?_
+        by_cases hc0 : cur = 0#64
+        · rw [ite_eq_left hc0] at h0 ⊢; exact ih hQ h0
+        · rw [ite_eq_right hc0] at h0 ⊢
+          refine v2Call1_mono (cG1 (by decide) h0) fun sc m1 h1 => ?_
+          by_cases hsc : sc ≠ 0#32
+          · rw [ite_eq_left hsc] at h1 ⊢; exact ih hQ h1
+          · rw [ite_eq_right hsc] at h1 ⊢
+            refine v2Call1_mono (cG1 (by decide) h1) fun tag m2 h2 => ?_
+            by_cases h4 : tag = 4#32
+            · rw [ite_eq_left h4] at h2 ⊢
+              refine v2Call1_mono (cG1 (by decide) h2) fun cn m3 h3 =>
+                v2Call1_mono (cG1 (by decide) h3) fun eq m4 h4' => ?_
+              by_cases heq : eq ≠ 0#32
+              · rw [ite_eq_left heq] at h4' ⊢; exact hQ _ _ h4'
+              · rw [ite_eq_right heq] at h4' ⊢; exact ih hQ h4'
+            · rw [ite_eq_right h4] at h2 ⊢
+              by_cases h5 : tag = 5#32
+              · rw [ite_eq_left h5] at h2 ⊢
+                by_cases ho : (512#64 : BitVec 64).ult ((sp - 1#64) + 2#64) = true
+                · rw [ite_eq_left ho] at h2 ⊢; exact hQ _ _ h2
+                · rw [ite_eq_right ho] at h2 ⊢
+                  exact v2Call1_mono (cG1 (by decide) h2) fun _ _ h3 =>
+                    v2Wr64_mono h3 fun _ h4' =>
+                      v2Call1_mono (cG1 (by decide) h4') fun _ _ h5' =>
+                        v2Wr64_mono h5' fun _ h6 => ih hQ h6
+              · rw [ite_eq_right h5] at h2 ⊢
+                by_cases h67 : tag = 6#32 ∨ tag = 7#32
+                · rw [ite_eq_left h67] at h2 ⊢
+                  by_cases ho : (512#64 : BitVec 64).ult ((sp - 1#64) + 2#64) = true
+                  · rw [ite_eq_left ho] at h2 ⊢; exact hQ _ _ h2
+                  · rw [ite_eq_right ho] at h2 ⊢
+                    exact v2Call1_mono (cG1 (by decide) h2) fun _ _ h3 =>
+                      v2Wr64_mono h3 fun _ h4' =>
+                        v2Call1_mono (cG1 (by decide) h4') fun _ _ h5' =>
+                          v2Wr64_mono h5' fun _ h6 => ih hQ h6
+                · rw [ite_eq_right h67] at h2 ⊢
+                  by_cases h8 : tag = 8#32
+                  · rw [ite_eq_left h8] at h2 ⊢
+                    by_cases ho : (512#64 : BitVec 64).ult ((sp - 1#64) + 3#64) = true
+                    · rw [ite_eq_left ho] at h2 ⊢; exact hQ _ _ h2
+                    · rw [ite_eq_right ho] at h2 ⊢
+                      exact v2Call1_mono (cG1 (by decide) h2) fun _ _ h3 =>
+                        v2Wr64_mono h3 fun _ h4' =>
+                          v2Call1_mono (cG1 (by decide) h4') fun _ _ h5' =>
+                            v2Wr64_mono h5' fun _ h6 =>
+                              v2Call1_mono (cG1 (by decide) h6) fun _ _ h7 =>
+                                v2Wr64_mono h7 fun _ h8' => ih hQ h8'
+                  · rw [ite_eq_right h8] at h2 ⊢
+                    by_cases h10 : tag = 10#32
+                    · rw [ite_eq_left h10] at h2 ⊢
+                      by_cases ho : (512#64 : BitVec 64).ult ((sp - 1#64) + 1#64) = true
+                      · rw [ite_eq_left ho] at h2 ⊢; exact hQ _ _ h2
+                      · rw [ite_eq_right ho] at h2 ⊢
+                        exact v2Call1_mono (cG1 (by decide) h2) fun _ _ h3 =>
+                          v2Wr64_mono h3 fun _ h4' => ih hQ h4'
+                    · rw [ite_eq_right h10] at h2 ⊢
+                      by_cases h11 : tag = 11#32
+                      · rw [ite_eq_left h11] at h2 ⊢
+                        by_cases ho : (512#64 : BitVec 64).ult ((sp - 1#64) + 1#64) = true
+                        · rw [ite_eq_left ho] at h2 ⊢; exact hQ _ _ h2
+                        · rw [ite_eq_right ho] at h2 ⊢
+                          exact v2Call1_mono (cG1 (by decide) h2) fun _ _ h3 =>
+                            v2Wr64_mono h3 fun _ h4' => ih hQ h4'
+                      · rw [ite_eq_right h11] at h2 ⊢; exact ih hQ h2
+      · rw [ite_eq_right hu] at h ⊢; exact hQ _ _ h
+  rintro ⟨rt, pool, indN, e, ⟨⟩⟩ m Q _ h; dsimp only [v2IndHasOccSpec] at h ⊢
+  by_cases he : e = 0#64
+  · rw [ite_eq_left he] at h ⊢; exact h
+  · rw [ite_eq_right he] at h ⊢
+    refine v2Call1_mono (cG1 (by decide) h) fun sc m1 h1 => ?_
+    by_cases hsc : sc ≠ 0#32
+    · rw [ite_eq_left hsc] at h1 ⊢; exact h1
+    · rw [ite_eq_right hsc] at h1 ⊢
+      refine v2Call1_mono (cG1 (by decide) h1) fun raw m2 h2 => ?_
+      by_cases hr : raw = 0#64
+      · rw [ite_eq_left hr] at h2 ⊢; exact h2
+      · rw [ite_eq_right hr] at h2 ⊢
+        refine v2Wr64_mono h2 fun m3 ⟨k, hk⟩ => ⟨k, hLp (fun res m4 h4 => cG (by decide) h4) hk⟩
+
+private theorem ind_isValidAppSpec_restrict {Γ1 Γ2 : Env}
+    (hAg : ∀ g ∈ (["lk_is_scalar", "lk_obj_tag", "lk_ctor_get", "lk_expr_eqv",
+        "lk_v2_ind_has_occ"] : List Sym),
+      ∀ as bs xs m P E, Γ1 g as bs xs m P E → Γ2 g as bs xs m P E) :
+    ∀ xs m Q X, v2IndIsValidAppSpec Γ1 xs m Q X → v2IndIsValidAppSpec Γ2 xs m Q X := by
+  have cG1 : ∀ {fn as r xs m K}, fn ∈ (["lk_is_scalar", "lk_obj_tag", "lk_ctor_get",
+      "lk_expr_eqv", "lk_v2_ind_has_occ"] : List Sym) →
+      v2Call1 Γ1 fn as r xs K m → v2Call1 Γ2 fn as r xs K m :=
+    fun hm ⟨P, h1, h2⟩ => ⟨P, hAg _ hm _ _ _ _ _ _ h1, h2⟩
+  have hUnw : ∀ {st onD1 onD2 onF k cur cnt m}, (∀ c n m', onD1 c n m' → onD2 c n m') →
+      v2IndValidAppUnwind Γ1 st onD1 onF k cur cnt m →
+      v2IndValidAppUnwind Γ2 st onD2 onF k cur cnt m := by
+    intro st onD1 onD2 onF k; induction k with
+    | zero =>
+      intro cur cnt m hD h; dsimp only [v2IndValidAppUnwind] at h ⊢
+      refine v2Call1_mono (cG1 (by decide) h) fun sc m1 h1 => ?_
+      by_cases hsc : sc ≠ 0#32
+      · rw [ite_eq_left hsc] at h1 ⊢; exact hD _ _ _ h1
+      · rw [ite_eq_right hsc] at h1 ⊢
+        exact v2Call1_mono (cG1 (by decide) h1) fun _ _ ⟨hn, hd⟩ => ⟨hn, hD _ _ _ hd⟩
+    | succ n ih =>
+      intro cur cnt m hD h; dsimp only [v2IndValidAppUnwind] at h ⊢
+      refine v2Call1_mono (cG1 (by decide) h) fun sc m1 h1 => ?_
+      by_cases hsc : sc ≠ 0#32
+      · rw [ite_eq_left hsc] at h1 ⊢; exact hD _ _ _ h1
+      · rw [ite_eq_right hsc] at h1 ⊢
+        refine v2Call1_mono (cG1 (by decide) h1) fun tag m2 h2 => ?_
+        by_cases ht : tag ≠ 5#32
+        · rw [ite_eq_left ht] at h2 ⊢; exact hD _ _ _ h2
+        · rw [ite_eq_right ht] at h2 ⊢
+          by_cases hge : ¬ (cnt.ult 32#64 = true)
+          · rw [ite_eq_left hge] at h2 ⊢; exact h2
+          · rw [ite_eq_right hge] at h2 ⊢
+            exact v2Call1_mono (cG1 (by decide) h2) fun _ _ h3 =>
+              v2Wr64_mono h3 fun _ h4 =>
+                v2Call1_mono (cG1 (by decide) h4) fun _ _ h5 => ih hD h5
+  have hPar : ∀ {st onD1 onD2 onR k i m}, (∀ i' m', onD1 i' m' → onD2 i' m') →
+      v2IndValidAppParams Γ1 st onD1 onR k i m →
+      v2IndValidAppParams Γ2 st onD2 onR k i m := by
+    intro st onD1 onD2 onR k; induction k with
+    | zero =>
+      intro i m hD h; dsimp only [v2IndValidAppParams] at h ⊢
+      exact v2Rd64_mono h fun _ _ ⟨hn, hd⟩ => ⟨hn, hD _ _ hd⟩
+    | succ n ih =>
+      intro i m hD h; dsimp only [v2IndValidAppParams] at h ⊢
+      refine v2Rd64_mono h fun np m1 h1 => ?_
+      by_cases hu : i.ult np = true
+      · rw [ite_eq_left hu] at h1 ⊢
+        refine v2Rd64_mono h1 fun _ _ h2 => v2Rd64_mono h2 fun _ _ h3 =>
+          v2Rd64_mono h3 fun _ _ h4 => v2Rd64_mono h4 fun _ _ h5 =>
+            v2Call1_mono (cG1 (by decide) h5) fun heq m2 h6 => ?_
+        by_cases h2' : heq = 2#32
+        · rw [ite_eq_left h2'] at h6 ⊢; exact h6
+        · rw [ite_eq_right h2'] at h6 ⊢
+          by_cases h0' : heq = 0#32
+          · rw [ite_eq_left h0'] at h6 ⊢; exact h6
+          · rw [ite_eq_right h0'] at h6 ⊢; exact ih hD h6
+      · rw [ite_eq_right hu] at h1 ⊢; exact hD _ _ h1
+  have hIdxs : ∀ {st cnt out Q k i m},
+      v2IndValidAppIdxs Γ1 st cnt out Q k i m →
+      v2IndValidAppIdxs Γ2 st cnt out Q k i m := by
+    intro st cnt out Q k; induction k with
+    | zero => intro i m h; exact h
+    | succ n ih =>
+      intro i m h; dsimp only [v2IndValidAppIdxs] at h ⊢
+      by_cases hu : i.ult cnt = true
+      · rw [ite_eq_left hu] at h ⊢
+        refine v2Rd64_mono h fun _ _ h1 => v2Rd64_mono h1 fun _ _ h2 =>
+          v2Rd64_mono h2 fun _ _ h3 => v2Rd64_mono h3 fun _ _ h4 =>
+            v2Call1_mono (cG1 (by decide) h4) fun ho m1 h5 => ?_
+        by_cases h2' : ho = 2#32
+        · rw [ite_eq_left h2'] at h5 ⊢; exact h5
+        · rw [ite_eq_right h2'] at h5 ⊢
+          by_cases h0' : ho ≠ 0#32
+          · rw [ite_eq_left h0'] at h5 ⊢; exact h5
+          · rw [ite_eq_right h0'] at h5 ⊢
+            by_cases hout : out = 0#64
+            · rw [ite_eq_left hout] at h5 ⊢; exact ih h5
+            · rw [ite_eq_right hout] at h5 ⊢
+              exact v2Rd64_mono h5 fun _ _ h6 => v2Rd64_mono h6 fun _ _ h7 =>
+                v2Wr64_mono h7 fun _ h8 => ih h8
+      · rw [ite_eq_right hu] at h ⊢; exact h
+  rintro ⟨st, t, out, ⟨⟩⟩ m Q _ h; dsimp only [v2IndIsValidAppSpec] at h ⊢
+  refine v2Rd64_mono h fun np0 _ h0 => v2Rd64_mono h0 fun ni0 _ ⟨k1, hk1⟩ => ⟨k1, ?_⟩
+  refine hUnw (fun cur cnt m1 h1 => ?_) hk1
+  by_cases hc : cnt ≠ np0 + ni0
+  · rw [ite_eq_left hc] at h1 ⊢; exact h1
+  · rw [ite_eq_right hc] at h1 ⊢
+    rcases h1 with ⟨k2, hk2⟩; refine ⟨k2, ?_⟩
+    have hRev : ∀ {k lo hi m2} {K1 K2 : Mem 64 → Prop}, (∀ m', K1 m' → K2 m') →
+        v2IndValidAppRev st K1 k lo hi m2 → v2IndValidAppRev st K2 k lo hi m2 := by
+      intro k; induction k with
+      | zero => intro lo hi m2 K1 K2 hK ⟨h1, h2⟩; exact ⟨h1, hK _ h2⟩
+      | succ n ih =>
+        intro lo hi m2 K1 K2 hK h; dsimp only [v2IndValidAppRev] at h ⊢
+        by_cases hu : (lo + 1#64).ult hi = true
+        · rw [ite_eq_left hu] at h ⊢
+          exact v2Rd64_mono h fun _ _ h1 => v2Rd64_mono h1 fun _ _ h2 =>
+            v2Wr64_mono h2 fun _ h3 => v2Wr64_mono h3 fun _ h4 => ih hK h4
+        · rw [ite_eq_right hu] at h ⊢; exact hK _ h
+    refine hRev (fun m2 h2 =>
+      v2Rd64_mono h2 fun _ _ h3 => v2Rd64_mono h3 fun _ _ h4 => v2Rd64_mono h4 fun _ _ h5 =>
+        v2Call1_mono (cG1 (by decide) h5) fun heq m3 h6 => ?_) hk2
+    by_cases h2' : heq = 2#32
+    · rw [ite_eq_left h2'] at h6 ⊢; exact h6
+    · rw [ite_eq_right h2'] at h6 ⊢
+      by_cases h0' : heq = 0#32
+      · rw [ite_eq_left h0'] at h6 ⊢; exact h6
+      · rw [ite_eq_right h0'] at h6 ⊢
+        rcases h6 with ⟨k3, hk3⟩
+        exact ⟨k3, hPar (fun _ _ ⟨k4, hk4⟩ => ⟨k4, hIdxs hk4⟩) hk3⟩
+
+public section
+
+/-- **Complete `13/13` Compiled `V2IndObsPosHelperCallees` Discharge
+(`v2Obs_posHelperCallees_of_canon_core`, `0` Extern Hyps!):**
+discharges ALL `13` obligations of `V2IndObsPosHelperCallees (sfV2IndCanonPreEnv ...)` directly
+from real compiled `sfCanonΓL1 lkSfRtLiveMod ro`, `sfMpzBoundLeCompiledEnv`, and `sfV2IndPreFns`
+(`lk_v2_ind_has_occ` BOTH specs + `lk_v2_ind_is_valid_app` BOTH specs)! -/
+theorem v2Obs_posHelperCallees_of_canon_core
+    {L1Mod L2PlainMod : Module} {semL2Plain : Env → Env}
+    {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
+    (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2PlainMod semL2Plain semL2Plain)
+    (api : SfL2BudgetApi semL2Plain lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
+      stepCost minFloor maxB semAt)
+    (hL2Sub : ∀ f ∈ lkSfTcEngineSccMod.fns, f ∈ L2PlainMod.fns)
+    (ro : RoState) (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
+    (hB128 : minFloor + sfTcSoundBudgetC 0 * (128 + 1) * stepCost ≤ maxB)
+    (hL1Wf : ∀ f ∈ L1Mod.fns, f.Wf)
+    (hSemM : v2ObsEnvPostMono (sfCanonΓ1bPlain L1Mod ro) →
+      v2ObsEnvPostMono (semL2Plain (sfCanonΓ1bPlain L1Mod ro)))
+    (hSemA : v2ObsEnvAll (sfCanonΓ1bPlain L1Mod ro) →
+      v2ObsEnvAll (semL2Plain (sfCanonΓ1bPlain L1Mod ro))) :
+    V2IndObsPosHelperCallees (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro) := by
+  have hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup :=
+    UnivLeafQuotSafeWitness.lkSfRtLiveMod_fns_nodup
+  have hGet := sfCanonΓL1_has_v2_getters ro hnd
+  have hx0 : EnvXFree (sfV2IndL1L2Base ro) := sfV2IndL1L2Base_xFree ro
+  let Γ2 := sfCanonΓ2Plain L1Mod L2PlainMod semL2Plain ro
+  have hx2 : EnvXFree Γ2 := by unfold Γ2 sfCanonΓ2Plain; exact extendSemEnv_xFree _ _ _
+  have liftL1 : ∀ {nm : Sym} {as bs : List Ty} {S : Spec as bs},
+      (sfCanonΓL1 lkSfRtLiveMod ro).Has nm S →
+      (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has nm S :=
+    fun h => ind_lift_base_to_canon deps api hL2Sub ro hL1Le hB128 (ind_lift_l1_to_preBase ro h)
+  let pOcc := lkSfV2SyncSrc_fns ++ [lk_v2_ind_dec_arr, lk_v2_ind_mk_short_str,
+    lk_v2_ind_mk_short_name, lk_v2_ind_name_in_list, lk_v2_ind_check_dup_lparams,
+    lk_v2_ind_check_no_mvar_fvar, lk_v2_ind_mk_app_n]
+  let sufOcc := [lk_v2_ind_tc_whnf, lk_v2_ind_tc_infer, lk_v2_ind_tc_check,
+    lk_v2_ind_tc_ensure_sort, lk_v2_ind_tc_is_def_eq, lk_v2_ind_mk_local_for,
+    lk_v2_ind_is_valid_app, lk_v2_ind_check_positivity, lk_v2_ind_is_rec_arg] ++
+    lkSfV2IndCheckSrc_fns ++ lkSfV2IndBuildSrc_fns ++ [lk_v2_ind_declare_rec, lk_v2_ind_check_rec]
+  have hSpOcc : sfV2IndPreFns = pOcc ++ lk_v2_ind_has_occ :: sufOcc := rfl
+  let pVal := pOcc ++ [lk_v2_ind_has_occ, lk_v2_ind_tc_whnf, lk_v2_ind_tc_infer,
+    lk_v2_ind_tc_check, lk_v2_ind_tc_ensure_sort, lk_v2_ind_tc_is_def_eq, lk_v2_ind_mk_local_for]
+  let sufVal := [lk_v2_ind_check_positivity, lk_v2_ind_is_rec_arg] ++
+    lkSfV2IndCheckSrc_fns ++ lkSfV2IndBuildSrc_fns ++ [lk_v2_ind_declare_rec, lk_v2_ind_check_rec]
+  have hSpVal : sfV2IndPreFns = pVal ++ lk_v2_ind_is_valid_app :: sufVal := by
+    dsimp only [sfV2IndPreFns, pVal, pOcc, sufVal, lkSfV2IndHelperSrc_fns]
+    simp only [List.append_assoc, List.cons_append, List.nil_append]
+  have hOccSafeBase : (sfV2IndPreEnv ro sfBotCodeSpec (sfV2IndL1L2Base ro)).Has
+      "lk_v2_ind_has_occ" lkV2IndHasOccSpec :=
+    ind_preEnv_has_of_split hx0 hSpOcc (fun xs' m' Q' hs' =>
+      UnivV2SimpleIndSafeBase.lk_v2_ind_has_occ_wp _
+        (by intro a b c d e; rw [foldFnEnv_eq_of_not_mem (by decide)]
+            exact hx0 _ _ _ _ _ _ _ _ (ind_l1_to_base hGet.1 a b c d e))
+        (by intro a b c d e; rw [foldFnEnv_eq_of_not_mem (by decide)]
+            exact hx0 _ _ _ _ _ _ _ _
+              (ind_l1_to_base (sfCanonΓL1_has_mheap_malloc ro hnd) a b c d e))
+        (by intro a b c d e; rw [foldFnEnv_eq_of_not_mem (by decide)]
+            exact hx0 _ _ _ _ _ _ _ _
+              (ind_l1_to_base (sfCanonΓL1_has_mheap_free ro hnd) a b c d e))
+        (by intro a b c d e; rw [foldFnEnv_eq_of_not_mem (by decide)]
+            exact hx0 _ _ _ _ _ _ _ _
+              (ind_l1_to_base (FullWpL1Env.sfCanonΓL1_has_obj_tag ro hnd) a b c d e))
+        (by intro a b c d e; rw [foldFnEnv_eq_of_not_mem (by decide)]
+            exact hx0 _ _ _ _ _ _ _ _
+              (ind_l1_to_base (FullWpL1Env.sfCanonΓL1_has_ctor_get ro hnd) a b c d e))
+        (by intro a b c d e; rw [foldFnEnv_eq_of_not_mem (by decide)]
+            exact hx0 _ _ _ _ _ _ _ _ (ind_l1_to_base (ind_sfCanonΓL1_has_name_eq ro) a b c d e))
+        xs' m' Q' _ hs') (fun _ _ _ _ _ h => h)
+  have hOccSafe : (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has
+      "lk_v2_ind_has_occ" lkV2IndHasOccSpec :=
+    ind_lift_base_to_canon deps api hL2Sub ro hL1Le hB128 hOccSafeBase
+  have hOccSound : (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has
+      "lk_v2_ind_has_occ"
+      (v2IndHasOccSpec (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro)) := by
+    have hPre : (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has "lk_v2_ind_has_occ"
+        (v2IndHasOccSpec (foldFnEnv ro sfBotCodeSpec Γ2 pOcc)) :=
+      ind_preEnv_has_of_split hx2 hSpOcc (fun xs m Q hs =>
+        UnivV2SimpleIndSoundHelpers.lk_v2_ind_has_occ_wp (v2EnvSub_refl _) xs m Q _ hs)
+        (fun _ _ _ _ _ h => h)
+    have hAg : ∀ g ∈ (["lk_is_scalar", "c0_mheap_malloc", "c0_mheap_free", "lk_obj_tag",
+        "lk_ctor_get", "lk_name_eq"] : List Sym),
+        ∀ as bs xs m P E,
+          sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro g as bs xs m P E →
+          foldFnEnv ro sfBotCodeSpec Γ2 pOcc g as bs xs m P E := by
+      intro g hg as bs xs m P E h
+      have hnin : g ∉ (lk_v2_ind_has_occ :: sufOcc).map Fn.name := by
+        have hNames : (lk_v2_ind_has_occ :: sufOcc).map Fn.name =
+            ["lk_v2_ind_has_occ", "lk_v2_ind_tc_whnf", "lk_v2_ind_tc_infer", "lk_v2_ind_tc_check",
+             "lk_v2_ind_tc_ensure_sort", "lk_v2_ind_tc_is_def_eq", "lk_v2_ind_mk_local_for",
+             "lk_v2_ind_is_valid_app", "lk_v2_ind_check_positivity", "lk_v2_ind_is_rec_arg",
+             "lk_v2_ind_destroy", "lk_v2_ind_add_const", "lk_v2_ind_check_type",
+             "lk_v2_ind_check_flags_and_elim", "lk_v2_ind_check_ctors",
+             "lk_v2_ind_declare_ind_ctors", "lk_v2_ind_build_minor", "lk_v2_ind_build_rule",
+             "lk_v2_ind_declare_rec", "lk_v2_ind_check_rec"] := rfl
+        rw [hNames]
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hg
+        rcases hg with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+      unfold sfV2IndCanonPreEnv sfV2IndPreEnv at h
+      rw [hSpOcc, foldFnEnv_append _ _ hx2, foldFnEnv_eq_of_not_mem hnin] at h
+      exact foldFnEnv_xFree _ _ _ _ _ _ _ _ _ _ _ E h
+    exact fun xs m Q X hs => hPre xs m Q X (ind_hasOccSpec_restrict hAg xs m Q X hs)
+  have hValSafe : (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has
+      "lk_v2_ind_is_valid_app" lkV2IndIsValidAppSpec := by
+    have hL1InPVal : ∀ {g as bs} {S : Spec as bs},
+        (sfCanonΓL1 lkSfRtLiveMod ro).Has g S →
+        (["lk_is_scalar", "lk_obj_tag", "lk_ctor_get", "lk_expr_eqv"] : List Sym).contains g =
+          true →
+        (foldFnEnv ro sfBotCodeSpec (sfV2IndL1L2Base ro) pVal).Has g S := by
+      intro g as bs S hG hIn xs m Q X hs
+      have hnin : g ∉ pVal.map Fn.name := by
+        have hN : pVal.map Fn.name =
+            ["lk_sf_v2_tc_err_to_ad_err", "lk_sf_v2_sync_ctx_env", "lk_sf_v2_alloc_tc",
+             "lk_sf_v2_free_tc", "lk_v2_ind_dec_arr", "lk_v2_ind_mk_short_str",
+             "lk_v2_ind_mk_short_name", "lk_v2_ind_name_in_list", "lk_v2_ind_check_dup_lparams",
+             "lk_v2_ind_check_no_mvar_fvar", "lk_v2_ind_mk_app_n", "lk_v2_ind_has_occ",
+             "lk_v2_ind_tc_whnf", "lk_v2_ind_tc_infer", "lk_v2_ind_tc_check",
+             "lk_v2_ind_tc_ensure_sort", "lk_v2_ind_tc_is_def_eq", "lk_v2_ind_mk_local_for"] := rfl
+        rw [hN]
+        have hm := List.contains_iff_mem.mp hIn
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+        rcases hm with rfl | rfl | rfl | rfl <;> decide
+      rw [foldFnEnv_eq_of_not_mem hnin]
+      exact hx0 _ _ _ _ _ _ _ _ (ind_l1_to_base hG xs m Q X hs)
+    have hOccInPVal : (foldFnEnv ro sfBotCodeSpec (sfV2IndL1L2Base ro) pVal).Has
+        "lk_v2_ind_has_occ" lkV2IndHasOccSpec := by
+      intro xs m Q X hs
+      have h2 := hOccSafeBase xs m Q X hs
+      unfold sfV2IndPreEnv at h2
+      rw [hSpVal, foldFnEnv_append _ _ hx0, foldFnEnv_eq_of_not_mem (by
+        have hN : (lk_v2_ind_is_valid_app :: sufVal).map Fn.name =
+            ["lk_v2_ind_is_valid_app", "lk_v2_ind_check_positivity", "lk_v2_ind_is_rec_arg",
+             "lk_v2_ind_destroy", "lk_v2_ind_add_const", "lk_v2_ind_check_type",
+             "lk_v2_ind_check_flags_and_elim", "lk_v2_ind_check_ctors",
+             "lk_v2_ind_declare_ind_ctors", "lk_v2_ind_build_minor", "lk_v2_ind_build_rule",
+             "lk_v2_ind_declare_rec", "lk_v2_ind_check_rec"] := rfl
+        rw [hN]; decide)] at h2
+      exact foldFnEnv_xFree _ _ _ _ _ _ _ _ _ _ _ X h2
+    refine ind_lift_base_to_canon deps api hL2Sub ro hL1Le hB128
+      (ind_preEnv_has_of_split hx0 hSpVal (fun xs m Q hs =>
+        UnivV2SimpleIndSafePos.lk_v2_ind_is_valid_app_wp _
+          (hL1InPVal hGet.1 (by decide))
+          (hL1InPVal (FullWpL1Env.sfCanonΓL1_has_obj_tag ro hnd) (by decide))
+          (hL1InPVal (FullWpL1Env.sfCanonΓL1_has_ctor_get ro hnd) (by decide))
+          (hL1InPVal (ind_sfCanonΓL1_has_expr_eqv_v2 ro) (by decide))
+          hOccInPVal xs m Q hs) (fun _ _ _ _ _ h => h))
+  have hValSound : (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has
+      "lk_v2_ind_is_valid_app"
+      (v2IndIsValidAppSpec (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro)) := by
+    have hPre : (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has "lk_v2_ind_is_valid_app"
+        (v2IndIsValidAppSpec (foldFnEnv ro sfBotCodeSpec Γ2 pVal)) :=
+      ind_preEnv_has_of_split hx2 hSpVal (fun xs m Q hs =>
+        UnivV2SimpleIndSoundHelpers.lk_v2_ind_is_valid_app_wp (v2EnvSub_refl _) xs m Q _ hs)
+        (fun _ _ _ _ _ h => h)
+    have hAg : ∀ g ∈ (["lk_is_scalar", "lk_obj_tag", "lk_ctor_get", "lk_expr_eqv",
+        "lk_v2_ind_has_occ"] : List Sym),
+        ∀ as bs xs m P E,
+          sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro g as bs xs m P E →
+          foldFnEnv ro sfBotCodeSpec Γ2 pVal g as bs xs m P E := by
+      intro g hg as bs xs m P E h
+      have hnin : g ∉ (lk_v2_ind_is_valid_app :: sufVal).map Fn.name := by
+        have hN : (lk_v2_ind_is_valid_app :: sufVal).map Fn.name =
+            ["lk_v2_ind_is_valid_app", "lk_v2_ind_check_positivity", "lk_v2_ind_is_rec_arg",
+             "lk_v2_ind_destroy", "lk_v2_ind_add_const", "lk_v2_ind_check_type",
+             "lk_v2_ind_check_flags_and_elim", "lk_v2_ind_check_ctors",
+             "lk_v2_ind_declare_ind_ctors", "lk_v2_ind_build_minor", "lk_v2_ind_build_rule",
+             "lk_v2_ind_declare_rec", "lk_v2_ind_check_rec"] := rfl
+        rw [hN]
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hg
+        rcases hg with rfl | rfl | rfl | rfl | rfl <;> decide
+      unfold sfV2IndCanonPreEnv sfV2IndPreEnv at h
+      rw [hSpVal, foldFnEnv_append _ _ hx2, foldFnEnv_eq_of_not_mem hnin] at h
+      exact foldFnEnv_xFree _ _ _ _ _ _ _ _ _ _ _ E h
+    exact fun xs m Q X hs => hPre xs m Q X (ind_isValidAppSpec_restrict hAg xs m Q X hs)
+  exact ⟨sfV2IndCanonPreEnv_postMono L1Mod L2PlainMod semL2Plain ro hSemM,
+    sfV2IndCanonPreEnv_conj L1Mod L2PlainMod semL2Plain ro hL1Wf hSemM hSemA,
+    hOccSound, hOccSafe, hValSound, hValSafe,
+    liftL1 hGet.1,
+    liftL1 (FullWpL1Env.sfCanonΓL1_has_obj_tag ro hnd),
+    liftL1 (FullWpL1Env.sfCanonΓL1_has_ctor_get ro hnd),
+    liftL1 (sfCanonΓL1_has_name_eq_ro ro hnd),
+    liftL1 (ind_sfCanonΓL1_has_expr_eqv_ext ro),
+    liftL1 (sfCanonΓL1_has_mheap_malloc ro hnd),
+    liftL1 (sfCanonΓL1_has_mheap_free ro hnd)⟩
 
 /-- **Complete `22/22` Compiled `V2IndObsStage2Callees` Discharge
 (`v2Obs_stage2Callees_of_canon`):** proves ALL `22` obligations of
 `V2IndObsStage2Callees (sfV2IndCanonPreEnv ...)` directly from real compiled
 `sfCanonΓL1 lkSfRtLiveMod ro`, `sfMpzBoundLeCompiledEnv`, and compiled
-`SimpleInductV2` WPs (`lk_v2_ind_has_occ`, `lk_v2_ind_mk_short_name`, `lk_v2_ind_name_in_list`,
-`lk_v2_ind_check_flags_and_elim` — BOTH `lkV2IndCheckFlagsSpec` AND
-`v2IndCheckFlagsAndElimSpec`) with **ZERO** extern hypotheses! -/
+`SimpleInductV2` WPs (`lk_v2_ind_has_occ` BOTH safe & `v2ObsHasOccValSpec`,
+`lk_v2_ind_mk_short_name`, `lk_v2_ind_name_in_list`, `lk_v2_ind_check_flags_and_elim` — BOTH
+`lkV2IndCheckFlagsSpec` AND `v2IndCheckFlagsAndElimSpec`) with **ZERO** extern hypotheses! -/
 theorem v2Obs_stage2Callees_of_canon
     {L1Mod L2PlainMod : Module} {semL2Plain : Env → Env}
     {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
@@ -808,7 +1256,11 @@ theorem v2Obs_stage2Callees_of_canon
     liftL1 (FullWpL1Env.sfCanonΓL1_has_obj_tag ro hnd),
     liftL1 (FullWpL1Env.sfCanonΓL1_has_ctor_get ro hnd),
     liftL1 hGet.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-    ind_lift_base_to_canon deps api hL2Sub ro hL1Le hB128 hOccBase,
+    ⟨ind_lift_base_to_canon deps api hL2Sub ro hL1Le hB128 hOccBase,
+      v2Obs_hasOccVal_of_posHelper
+        (v2Obs_posHelperCallees_of_canon_core deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA)
+        (v2Obs_envXFree_to_xMono (by
+          unfold sfV2IndCanonPreEnv sfV2IndPreEnv; exact foldFnEnv_xFree _ _ _ _))⟩,
     ind_lift_base_to_canon deps api hL2Sub ro hL1Le hB128 hMkNmBase,
     liftL1 (sfCanonΓL1_has_inc ro hnd),
     liftL1 (sfCanonΓL1_has_dec_ext_core ro hnd),
@@ -1589,8 +2041,6 @@ theorem v2Obs_ad_add_inductive_extract_compiled_discharged
         (∀ us, us.length = lps.length → okInd us →
           LkExprLevelsBound (fun k => k ≤ 8) budSub env lps (fun i => us.getD i 0) lkIt.type) ∧
         (∀ us, us.length = lps.length → okInd us → ∀ i < lps.length, 1 ≤ us.getD i 0))
-    (hFull2 : V2IndObsStage2FullSpec (fun k => k ≤ 8) budSub env lkenv rt pool declV
-      (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro))
     (hCal4 : V2IndObsStage4Callees rt pool (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro))
     (hS3Cal : ∀ (lps : List LkName) (lkIt : LkInductiveType) (params indices : List VExpr)
         (resLvl : VLevel) (okInd : List Nat → Prop)
@@ -1653,12 +2103,12 @@ theorem v2Obs_ad_add_inductive_extract_compiled_discharged
         ∃ (vd : VInductDecl) (okInd : List Nat → Prop) (lkenv' : LkEnv),
           v2IndExtractOutcome.{10} (fun k => k ≤ 8) budSub bud env (fun _ _ _ _ _ _ => False)
             vd okInd lkenv')) X := by
+  have hCal2 := v2Obs_stage2Callees_of_canon deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA
   have hCl : V2IndObsClosedBundle.{10} (fun k => k ≤ 8) budSub env lkenv rt pool declV
       (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro) := by
     refine ⟨v2Obs_headerCallees_of_canon deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA,
       fun lps lkIt hDecl => ?_,
-      v2Obs_stage2Callees_of_canon deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA,
-      hFull2, hCal4,
+      hCal2, hCal4,
       fun lps lkIt params indices resLvl okInd isRecB isImpredB isKB hasProjsB hasEtaB hasLEB
           isNotZeroB hDecl h1 h2 hK hLE hTr hPos => ?_,
       hS5Cal⟩
@@ -1674,6 +2124,7 @@ theorem v2Obs_ad_add_inductive_extract_compiled_discharged
 end
 
 #assert_std3 v2Obs_headerCallees_of_canon
+#assert_std3 v2Obs_posHelperCallees_of_canon_core
 #assert_std3 v2Obs_stage2Callees_of_canon
 #assert_std3 v2Obs_stage1Model_of_gEnvIndState
 #assert_std3 v2Obs_nonRec_eraseInd_dummy_of_stage1

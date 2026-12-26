@@ -155,17 +155,31 @@ end
 
 /-! ## 2. Compiled `v2IndPosTail` & `v2IndPosLoop` Walkers (ZERO `hSpecTriv`!) -/
 
+private def v2ObsPosNgPost (st ngBase : BitVec 64) (m : Mem 64) : Prop :=
+  ∃ ngEnd Rng, ngBase.toNat ≤ ngEnd.toNat ∧ (cell64 (st + 200#64) ngEnd ⋆ Rng) m
+
+private theorem v2Obs_posMem_ngGe {st pool nparams indName indConst ngPfx ngBase ngIdx nindices :
+    BitVec 64} {par ta : List (BitVec 64)} {F : Mem 64 → Prop} {m : Mem 64}
+    (hge : ngBase.toNat ≤ ngIdx.toNat)
+    (hm : ∃ Rng, (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx nindices
+      par ta F ⋆ Rng) m) : v2ObsPosNgPost st ngBase m := by
+  obtain ⟨Rng, hm⟩ := hm
+  unfold v2IndPosExtraMem sfNameGenMem at hm
+  rw [BitVec.add_assoc st 192#64 8#64, show (192#64 : BitVec 64) + 8#64 = 200#64 by decide] at hm
+  exact ⟨ngIdx, _, hge, by fperm hm⟩
+
 private theorem v2Obs_posTail_walk {Γc : Env}
     {st rt pool envRaw stRaw lh ln sh sn cur steps : BitVec 64} {te rc : BitVec 32}
     {H : LkHeapMap} {ext : AllocMap} {envData : LkDecodeEnvData} {td : LkDecodeTcStateData}
-    {lctxN lctxNSav : List (BitVec 64)} {Rrest : Bag} {F : Mem 64 → Prop} {m : Mem 64}
+    {lctxN lctxNSav : List (BitVec 64)} {Rrest : Bag} {F Qmem : Mem 64 → Prop} {m : Mem 64}
     {P : Prop}
     (hDec : Γc.Has "lk_dec" lkDecExtCoreSpec)
     (hSav : LiveLctxChainMemSafe H lctxNSav sh)
     (hPre : v2IndTcPre st rt pool envRaw stRaw lh ln te H ext envData td lctxN
       (bagAdd (v2BagOfOptPtr cur) (bagAdd (v2BagOfOptPtr sh) Rrest)) F m)
+    (hMem : ∀ m', (∃ Rng, (F ⋆ Rng) m') → Qmem m')
     (hOk : (steps.ult 256#64 = true ∧ rc = 0#32) → P) :
-    v2IndPosTail Γc st rt sh sn (fun r _ => r.1 = 0#32 → P) cur steps rc m := by
+    v2IndPosTail Γc st rt sh sn (fun r m' => (r.1 = 0#32 → P) ∧ Qmem m') cur steps rc m := by
   let rc1 : BitVec 32 := if ¬ (steps.ult 256#64 = true) ∧ rc = 0#32 then 13#32 else rc
   have hRc1 : rc1 = 0#32 → P := fun h0 => by
     by_cases hc : ¬ (steps.ult 256#64 = true) ∧ rc = 0#32
@@ -180,7 +194,7 @@ private theorem v2Obs_posTail_walk {Γc : Env}
       v2Rd64 (st + 168#64) (fun oldH =>
         v2Wr64 (st + 168#64) sh (v2Wr64 (st + 176#64) sn
           (v2Call Γc "lk_dec" [i64, i64] [i32] (rt, oldH, ())
-            (fun _ _ => rc1 = 0#32 → P)))) m1 := by
+            (fun _ m4 => (rc1 = 0#32 → P) ∧ Qmem m4)))) m1 := by
     intro H1 m1 _ hPre1
     obtain ⟨_, _, _, _, _, _, _, hLc1, hInv1, hSp1, _, hm1⟩ := hPre1
     have hLhNe : lh ≠ 0#64 := (v2_pos_lctx_live_info hLc1).1
@@ -238,7 +252,8 @@ private theorem v2Obs_posTail_walk {Γc : Env}
       rw [BitVec.add_assoc st 168#64 8#64, BitVec.add_assoc st 168#64 16#64,
         show (168#64 : BitVec 64) + 8#64 = 176#64 by decide,
         show (168#64 : BitVec 64) + 16#64 = 184#64 by decide]; fperm hm3
-    exact ⟨_, hDec (rt, lh, ()) m3 _ _ (v2HeapInv_dec hFr3 hInvD hm3Tz fun _ _ _ _ _ _ _ => hRc1),
+    exact ⟨_, hDec (rt, lh, ()) m3 _ _ (v2HeapInv_dec hFr3 hInvD hm3Tz fun _ _ m4 _ _ _ hm4 =>
+      ⟨hRc1, hMem m4 ⟨_, by unfold v2IndTcSliceMem v2IndTcOuterMem at hm4; fperm hm4⟩⟩),
       fun _ _ h => h⟩
   unfold v2IndPosTail
   by_cases hc0 : cur ≠ 0#64
@@ -516,6 +531,7 @@ private theorem v2Obs_posLoop_nonPi_step
         , largeElim := hasLEB, isK := isKB }
       TrExprS (vd0.addIndTypes env)
         (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)) lps Δ wE wV)
+    {ngBase : BitVec 64} (hngGe : ngBase.toNat ≤ ngIdx.toNat)
     (hPre3 : v2IndTcPre st rt pool envRaw stRaw lh ln te1 H2 ext1 envData td1 lctxN
       (bagAdd (v2BagOfOptPtr w) (bagAdd (v2BagOfOptPtr sh) (bagAdd (v2BagOfOptPtr ngPfx) rest)))
       (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx nindices par ta F) m3) :
@@ -524,7 +540,8 @@ private theorem v2Obs_posLoop_nonPi_step
       { uvars := lps.length, params := params, types := [vIt0], level := resLvl
       , largeElim := hasLEB, isK := isKB }
     v2Call1 Γc "lk_v2_ind_is_valid_app" [i64, i64, i64] i32 (st, w, 0#64, ())
-      (fun vid => v2IndPosTail Γc st rt sh sn (fun r _ => r.1 = 0#32 → vd0.IsPosField curFi curV)
+      (fun vid => v2IndPosTail Γc st rt sh sn
+        (fun r m' => (r.1 = 0#32 → vd0.IsPosField curFi curV) ∧ v2ObsPosNgPost st ngBase m')
         w steps (if vid = 2#32 then 15#32 else if vid = 0#32 then 13#32 else 0#32)) m3 := by
   dsimp only
   let vIt0 : VInductType := ⟨lkNameToVName lkIt.name, indices, []⟩
@@ -599,7 +616,7 @@ private theorem v2Obs_posLoop_nonPi_step
      fun q c hq mx hmx => hFrVa ta5 hta5L q c hq mx (by
        unfold v2IndTcSliceMem v2IndTcOuterMem v2IndPosExtraMem at hmx; dsimp only [Fva]; fperm hmx),
      by unfold v2IndTcSliceMem v2IndTcOuterMem v2IndPosExtraMem; dsimp only [Fva] at hm5; fperm hm5⟩
-  refine v2Obs_posTail_walk hDec hSav2 hPre5 fun ⟨_, hrc0⟩ => ?_
+  refine v2Obs_posTail_walk hDec hSav2 hPre5 (fun _ => v2Obs_posMem_ngGe hngGe) fun ⟨_, hrc0⟩ => ?_
   have hvid1 : vid = 1#32 := by
     rcases hvidR with rfl | rfl | rfl
     · simp at hrc0
@@ -783,6 +800,7 @@ private theorem v2Obs_posLoop_pi_step {Frame : Type} {InBound : Nat → Prop} {b
       LiveExprIn H2 (par[j]'hjl) (.fvar (parFids[j]'hjf)) ∧
       HeapReach H2 (rcSupp (bagAdd (v2BagOfOptPtr sh) (bagAdd (v2BagOfOptPtr ngPfx) rest)))
         (par[j]'hjl))
+    {ngBase : BitVec 64} (hngGe : ngBase.toNat ≤ ngIdx.toNat)
     (hPre3 : v2IndTcPre st rt pool envRaw stRaw lh ln te1 H2 ext1 envData td1 lctxN
       (bagAdd (v2BagOfOptPtr w) (bagAdd (v2BagOfOptPtr sh) (bagAdd (v2BagOfOptPtr ngPfx) rest)))
       (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx nindices par ta F) m3)
@@ -795,7 +813,8 @@ private theorem v2Obs_posLoop_pi_step {Frame : Type} {InBound : Nat → Prop} {b
         { uvars := lps.length, params := params, types := [vIt0], level := resLvl
         , largeElim := hasLEB, isK := isKB }
       let Rkeep := bagAdd (v2BagOfOptPtr sh) (bagAdd (v2BagOfOptPtr ngPfx) rest)
-      steps'.toNat + k = 256 → ngIdx'.toNat + k ≤ 0xFFFFFFFF → ta'.length = 32 → cur' ≠ 0#64 →
+      steps'.toNat + k = 256 → ngBase.toNat ≤ ngIdx'.toNat → ngIdx'.toNat + k ≤ 0xFFFFFFFF →
+      ta'.length = 32 → cur' ≠ 0#64 →
       LiveExprIn H' cur' curE' → lkExprLC curE' →
       TrExprS (vd0.addIndTypes env)
         (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)) lps Δ' curE' curV' →
@@ -817,13 +836,15 @@ private theorem v2Obs_posLoop_pi_step {Frame : Type} {InBound : Nat → Prop} {b
         (bagAdd (v2BagOfOptPtr cur') Rkeep)
         (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx' nindices par ta' F) m' →
       v2IndPosLoop Γc st rt
-        (v2IndPosTail Γc st rt sh sn (fun r _ => r.1 = 0#32 → vd0.IsPosField curFi' curV'))
+        (v2IndPosTail Γc st rt sh sn
+          (fun r m' => (r.1 = 0#32 → vd0.IsPosField curFi' curV') ∧ v2ObsPosNgPost st ngBase m'))
         k cur' steps' 0#32 m') :
     let vIt0 : VInductType := ⟨lkNameToVName lkIt.name, indices, []⟩
     let vd0 : VInductDecl :=
       { uvars := lps.length, params := params, types := [vIt0], level := resLvl
       , largeElim := hasLEB, isK := isKB }
-    let onDone := v2IndPosTail Γc st rt sh sn (fun r _ => r.1 = 0#32 → vd0.IsPosField curFi curV)
+    let onDone := v2IndPosTail Γc st rt sh sn
+      (fun r m' => (r.1 = 0#32 → vd0.IsPosField curFi curV) ∧ v2ObsPosNgPost st ngBase m')
     v2Rd64 (st + 8#64) (fun pool2 =>
       v2Rd64 (st + 64#64) (fun inm2 =>
         v2Call1 Γc "lk_ctor_get" [i64, i32] i64 (w, 1#32, ()) (fun dom m5 =>
@@ -877,11 +898,13 @@ private theorem v2Obs_posLoop_pi_step {Frame : Type} {InBound : Nat → Prop} {b
     ⟨b1, b2, b3, b4, b5, b6, b7, b8, hInv2, b10, hFr2, hm6⟩
   by_cases hdho2 : dho = 2#32
   · rw [ite_eq_left hdho2]
-    exact v2Obs_posTail_walk hDec hSav2 hPre6 fun ⟨_, h0⟩ => absurd h0 (by decide)
+    exact v2Obs_posTail_walk hDec hSav2 hPre6 (fun _ => v2Obs_posMem_ngGe hngGe)
+      fun ⟨_, h0⟩ => absurd h0 (by decide)
   · rw [ite_eq_right hdho2]
     by_cases hdhoNe : dho ≠ 0#32
     · rw [ite_eq_left hdhoNe]
-      exact v2Obs_posTail_walk hDec hSav2 hPre6 fun ⟨_, h0⟩ => absurd h0 (by decide)
+      exact v2Obs_posTail_walk hDec hSav2 hPre6 (fun _ => v2Obs_posMem_ngGe hngGe)
+        fun ⟨_, h0⟩ => absurd h0 (by decide)
     · rw [ite_eq_right hdhoNe]
       have hDomNoOcc : vd0.hasIndOcc domWV = false :=
         v2Obs_hasIndOcc_of_noOcc (decl := vd0) rfl hNonLit
@@ -938,13 +961,18 @@ private theorem v2Obs_posLoop_pi_step {Frame : Type} {InBound : Nat → Prop} {b
             (TwoZoneReach.root (by
               simp only [Rkeep, rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right hc.1]
               simp only [bagSingle, ↓reduceIte]; omega)) (.cons hnin hc hEnt hRest)
+      have hng7Ge : ngBase.toNat ≤ ng7.toNat := by
+        rcases hng7 with rfl | rfl
+        · exact hngGe
+        · rw [BitVec.toNat_add]; simp [Nat.mod_eq_of_lt (by omega : ngIdx.toNat + 1 < 2 ^ 64)]
+          omega
       by_cases hloc0b : loc = 0#64
       · rw [ite_eq_left hloc0b]
         have hBag0 : bagAdd (v2BagOfOptPtr 0#64) (bagAdd (v2BagOfOptPtr w) Rkeep) =
             bagAdd (v2BagOfOptPtr w) Rkeep := by
           funext q; simp only [bagAdd, v2BagOfOptPtr, ↓reduceIte, bagEmpty]; omega
         exact v2Obs_posTail_walk hDec hSav7 (hBag0 ▸ hloc0b ▸ hPre7)
-          fun ⟨_, h0⟩ => absurd h0 (by decide)
+          (fun _ => v2Obs_posMem_ngGe hng7Ge) fun ⟨_, h0⟩ => absurd h0 (by decide)
       · rw [ite_eq_right hloc0b]
         obtain ⟨fid, hLocL7, _, _, hFreshFid, hLctx7⟩ := hlocNe hloc0b
         have hLh7 := lkTwoZoneExt_to_liveHeapInv (by fperm hPre7.2.2.2.2.2.2.2.2.2.2.2 :
@@ -1044,7 +1072,8 @@ private theorem v2Obs_posLoop_pi_step {Frame : Type} {InBound : Nat → Prop} {b
                 simp only [bagSingle, ↓reduceIte]; omega)) (.cons hnin hc hEnt hRest)
         by_cases hn0b : nxt = 0#64
         · rw [ite_eq_left hn0b]
-          exact v2Obs_posTail_walk hDec hSav11 (hn0b ▸ hPre11) fun ⟨_, h0⟩ => absurd h0 (by decide)
+          exact v2Obs_posTail_walk hDec hSav11 (hn0b ▸ hPre11) (fun _ => v2Obs_posMem_ngGe hng7Ge)
+            fun ⟨_, h0⟩ => absurd h0 (by decide)
         · rw [ite_eq_right hn0b]
           have hNxtL10 : LiveExprIn H10 nxt (bdW.instantiatePure 0 [.fvar fid] false) :=
             liveExprIn_mono_on hLe910 (heapClosed_reach H9 _) (TwoZoneReach.root (by
@@ -1099,7 +1128,7 @@ private theorem v2Obs_posLoop_pi_step {Frame : Type} {InBound : Nat → Prop} {b
             (H' := H11) (ext' := ext1) (td' := td1) (Δ' := Δ.pushLam (some fid) domWV)
             (curE' := bdW.instantiatePure 0 [.fvar fid] false) (curV' := bdWV)
             (curFi' := curFi + 1) (m' := m11)
-            (by omega) hNg11 htaL hn0b hNxtL11 hNxtLc hNxtTr hNxtTy hAllLam' hParLu'
+            (by omega) hng7Ge hNg11 htaL hn0b hNxtL11 hNxtLc hNxtTr hNxtTy hAllLam' hParLu'
             hLctx11 hSav11
             (liveNameIn_mono_on hLe211_k (heapClosed_reach H2 _) (TwoZoneReach.root (by
               have hne := v2_pos_liveName_ne_zero hPfx2
@@ -1118,7 +1147,8 @@ private theorem v2Obs_posLoop_pi_step {Frame : Type} {InBound : Nat → Prop} {b
                  (fun _ hq => TwoZoneReach.root hq) (par[j]'hjl) (hParLive2 j hj hjl hjf).2⟩)
             hPre11
           exact v2Obs_posLoop_mono k _ _ nxt (steps + 1#64) 0#32 m11
-            (fun _ _ h h0 => hPosOfW (v2Obs_isPosField_forallE hDomNoOcc (h h0))) hRec
+            (fun _ _ ⟨h, hng⟩ => ⟨fun h0 => hPosOfW (v2Obs_isPosField_forallE hDomNoOcc (h h0)),
+              hng⟩) hRec
 
 private theorem v2Obs_posLoop_walk {Frame : Type} {InBound : Nat → Prop} {budSub : VBudget}
     {env : Spec.VEnv} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {lkenv : LkEnv}
@@ -1130,7 +1160,7 @@ private theorem v2Obs_posLoop_walk {Frame : Type} {InBound : Nat → Prop} {budS
     {invHInd : (Nat → Nat) → BitVec 64 → LkHeapMap → Frame → VLCtx → List LkName → Nat →
       Mem 64 → Prop}
     {lctxOkInd : LkHeapMap → List (BitVec 64) → BitVec 64 → VLCtx → Prop}
-    {F : Mem 64 → Prop} {Γc : Env}
+    {F : Mem 64 → Prop} {Γc : Env} {ngBase : BitVec 64}
     (hPosHelp : V2IndObsPosHelperCallees Γc)
     (hS1Cal :
       let vIt0 : VInductType := ⟨lkNameToVName lkIt.name, indices, []⟩
@@ -1183,6 +1213,7 @@ private theorem v2Obs_posLoop_walk {Frame : Type} {InBound : Nat → Prop} {budS
       {td : LkDecodeTcStateData} {Δ : VLCtx} {curE : LkExpr} {curV : VExpr}
       {curFi : Nat} {m : Mem 64},
       steps.toNat + k = 256 →
+      ngBase.toNat ≤ ngIdx.toNat →
       ngIdx.toNat + k ≤ 0xFFFFFFFF →
       ta.length = 32 →
       cur ≠ 0#64 → LiveExprIn H cur curE → lkExprLC curE →
@@ -1206,7 +1237,8 @@ private theorem v2Obs_posLoop_walk {Frame : Type} {InBound : Nat → Prop} {budS
         (bagAdd (v2BagOfOptPtr cur) Rkeep)
         (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx nindices par ta F) m →
       v2IndPosLoop Γc st rt
-        (v2IndPosTail Γc st rt sh sn (fun r _ => r.1 = 0#32 → vd0.IsPosField curFi curV))
+        (v2IndPosTail Γc st rt sh sn
+          (fun r m' => (r.1 = 0#32 → vd0.IsPosField curFi curV) ∧ v2ObsPosNgPost st ngBase m'))
         k cur steps 0#32 m := by
   dsimp only
   let vIt0 : VInductType := ⟨lkNameToVName lkIt.name, indices, []⟩
@@ -1223,12 +1255,13 @@ private theorem v2Obs_posLoop_walk {Frame : Type} {InBound : Nat → Prop} {budS
   intro k; induction k with
   | zero =>
     intro lh ln ngIdx cur steps te ta lctxN H ext td Δ curE curV curFi m
-      hSum _ _ _ _ _ _ _ _ _ _ hSav _ _ _ _ _ _ hPre
+      hSum hngGe _ _ _ _ _ _ _ _ _ _ hSav _ _ _ _ _ _ hPre
     have hGe : ¬ (steps.ult 256#64 = true) := by simp [BitVec.ult]; omega
-    exact ⟨hGe, v2Obs_posTail_walk hDec hSav hPre fun ⟨hult, _⟩ => absurd hult hGe⟩
+    exact ⟨hGe, v2Obs_posTail_walk hDec hSav hPre (fun _ => v2Obs_posMem_ngGe hngGe)
+      fun ⟨hult, _⟩ => absurd hult hGe⟩
   | succ k ih =>
     intro lh ln ngIdx cur steps te ta lctxN H ext td Δ curE curV curFi m
-      hSum hngB htaL hCurNe hCurL hCurLc hCurTr hCurTy hAllLam hParLu hLctx hSav
+      hSum hngGe hngB htaL hCurNe hCurL hCurLc hCurTr hCurTy hAllLam hParLu hLctx hSav
       hPfx hIndNm hIndNmR hIc hIcR hParLive hPre
     have hUlt : steps.ult 256#64 = true := by simp [BitVec.ult]; omega
     unfold v2IndPosLoop
@@ -1281,7 +1314,8 @@ private theorem v2Obs_posLoop_walk {Frame : Type} {InBound : Nat → Prop} {budS
       have hPre2_ := hPre2
       obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hm2⟩ := hPre2_
       refine ⟨te1, _, by unfold v2IndTcSliceMem v2IndTcOuterMem at hm2; fperm hm2, ?_⟩
-      exact v2Obs_posTail_walk hDec hSav2 (hw0b ▸ hPre2) fun ⟨_, h0⟩ => absurd h0 hteNe
+      exact v2Obs_posTail_walk hDec hSav2 (hw0b ▸ hPre2) (fun _ => v2Obs_posMem_ngGe hngGe)
+        fun ⟨_, h0⟩ => absurd h0 hteNe
     · rw [ite_eq_right hw0b]
       obtain ⟨_, wE, wV, hwL1, hwLc, hwTr, hwDeq⟩ := hwNe hw0b
       have hwL2 : LiveExprIn H2 w wE :=
@@ -1351,7 +1385,8 @@ private theorem v2Obs_posLoop_walk {Frame : Type} {InBound : Nat → Prop} {budS
         ⟨b1, b2, b3, b4, b5, b6, b7, b8, hInv2, b10, hFr2, hm3⟩
       by_cases hho2 : ho = 2#32
       · rw [ite_eq_left hho2]
-        exact v2Obs_posTail_walk hDec hSav2 hPre3 fun ⟨_, h0⟩ => absurd h0 (by decide)
+        exact v2Obs_posTail_walk hDec hSav2 hPre3 (fun _ => v2Obs_posMem_ngGe hngGe)
+          fun ⟨_, h0⟩ => absurd h0 (by decide)
       · rw [ite_eq_right hho2]
         by_cases hho0 : ho = 0#32
         · rw [ite_eq_left hho0]
@@ -1359,7 +1394,7 @@ private theorem v2Obs_posLoop_walk {Frame : Type} {InBound : Nat → Prop} {budS
             v2Obs_hasIndOcc_of_noOcc (decl := vd0) rfl hNonLit
               (fun htr hno hpr => hProjNoOcc htr hno hpr)
               (v2Obs_lctxNoIndOcc_of_allLam hAllLam) hwTr (hNoW hho0)
-          exact v2Obs_posTail_walk hDec hSav2 hPre3 fun _ =>
+          exact v2Obs_posTail_walk hDec hSav2 hPre3 (fun _ => v2Obs_posMem_ngGe hngGe) fun _ =>
             hPosW hw0b te1 H1 ext1 td1 wE wV hPost1 hwL1 hwTr (v2Obs_isPosField_of_noOcc hNoOccW)
         · rw [ite_eq_right hho0]
           -- Step 4: `tag := lk_obj_tag(w)`
@@ -1389,12 +1424,12 @@ private theorem v2Obs_posLoop_walk {Frame : Type} {InBound : Nat → Prop} {budS
               exact v2Obs_posLoop_pi_step hPosHelp hS1Cal hNonLit hProjNoOcc
                 (hPosW hw0b te1 H1 ext1 td1 _ _ hPost1 hwL1 (.forallE hDomWTr hBdWTr)) hst192
                 hSum hngB htaL hw0b hwL2 hwLc hwR2a hDomWTr hBdWTr hwDeq hAllLam hParLu
-                hLctx2 hSav2 hPfx2 hIndNm2 hIndNmR2 hIndNmR2a hIc2 hIcR2 hParLive2 hPre3 ih
+                hLctx2 hSav2 hPfx2 hIndNm2 hIndNmR2 hIndNmR2a hIc2 hIcR2 hParLive2 hngGe hPre3 ih
           · rw [ite_eq_right htg7]
             exact v2Obs_posLoop_nonPi_step hPosHelp hDec hEqvH hNonLit hProjNoOcc
               (hPosW hw0b te1 H1 ext1 td1 wE wV hPost1 hwL1 hwTr)
               hNd hnpLe hniLe hParLen hIdxLen hparL htaL hFidsL hAllLam hParLu hSav2
-              hwL2 hwR2a hIndNm2 hIndNmR2a hIc2 hIcR2 hParLive2 hwTr hPre3
+              hwL2 hwR2a hIndNm2 hIndNmR2a hIc2 hIcR2 hParLive2 hwTr hngGe hPre3
 
 public section
 
@@ -1499,6 +1534,7 @@ theorem v2Obs_checkPositivity_walk {Frame : Type} {InBound : Nat → Prop} {budS
       (fun prc m' => ∃ te' ng' ta' H' ext' td',
         v2IndPosPost st rt pool envRaw stRaw lh ln te' nparams indName indConst ngPfx ngIdx ng'
           nindices par ta' H H' ext ext' envData td' lctxN rest F m' ∧
+        ngIdx.toNat ≤ ng'.toNat ∧
         (prc = 0#32 → vd0.IsPosField fi domV)) m := by
   dsimp only
   let vIt0 : VInductType := ⟨lkNameToVName lkIt.name, indices, []⟩
@@ -1520,7 +1556,8 @@ theorem v2Obs_checkPositivity_walk {Frame : Type} {InBound : Nat → Prop} {budS
        .const lkIt.name (lps.map LkLevel.param), domE, F, hPosPre, hDomL, hDomR,
        fun _ te' ng' ta' H' ext' td' m' hp => ⟨te', ng', ta', H', ext', td', hp⟩⟩
   have hSem : Γc "lk_v2_ind_check_positivity" [i64, i64] [i32] (st, dom, ()) m
-      (fun r _ => r.1 = 0#32 → vd0.IsPosField fi domV) (fun _ _ _ _ => False) := by
+      (fun r m' => (r.1 = 0#32 → vd0.IsPosField fi domV) ∧ v2ObsPosNgPost st ngIdx m')
+      (fun _ _ _ _ => False) := by
     refine hPosSpec (st, dom, ()) m _ _ ?_
     obtain ⟨hst192, hngB, hnpLe, hniLe, hparL, htaL, hPfx, hIndNm, _, hIc, _, _, hPre⟩ := hPosPre
     have hm0 := hPre.2.2.2.2.2.2.2.2.2.2.2
@@ -1579,11 +1616,11 @@ theorem v2Obs_checkPositivity_walk {Frame : Type} {InBound : Nat → Prop} {budS
           (TwoZoneReach.root (by
             simp only [Rkeep, rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right hc.1]
             simp only [bagSingle, ↓reduceIte]; omega)) (.cons hnin hc hEnt hRest)
-    refine ⟨256, v2Obs_posLoop_walk hPosHelp hS1Cal hEqvH hNonLit hProjNoOcc hWhnfPos
-      hNd hst192 hnpLe hniLe hParLen hIdxLen hparL hFidsL 256 (lh := lh) (ln := ln)
+    refine ⟨256, v2Obs_posLoop_walk (ngBase := ngIdx) hPosHelp hS1Cal hEqvH hNonLit hProjNoOcc
+      hWhnfPos hNd hst192 hnpLe hniLe hParLen hIdxLen hparL hFidsL 256 (lh := lh) (ln := ln)
       (ngIdx := ngIdx) (cur := dom) (steps := 0#64) (te := tmpErr) (ta := ta) (lctxN := lctxN)
       (H := H2) (ext := ext) (td := td) (Δ := Δ) (curE := domE) (curV := domV) (curFi := fi)
-      (m := m2) (by decide) hngB htaL hDomNe
+      (m := m2) (by decide) (Nat.le_refl _) hngB htaL hDomNe
       (liveExprIn_mono_on hLe02 (heapClosed_reach H _) hDomR hDomL)
       hDomLc hDomTr hDomTy hAllLam hParLu
       (hLctxMono hLe02_k (heapClosed_reach H _) (TwoZoneReach.root (by
@@ -1606,8 +1643,28 @@ theorem v2Obs_checkPositivity_walk {Frame : Type} {InBound : Nat → Prop} {budS
          heapReach_mono_leOn_sub (heapClosed_reach H _) hLe02_k
            (fun _ hq => TwoZoneReach.root hq) (par[j]'hjl) (hParFids j hj hjl hjf).2⟩)
       hPre2⟩
-  exact ⟨_, hConj hSafe hSem, fun _ _ ⟨⟨te', ng', ta', H', ext', td', hp⟩, hpos⟩ =>
-    ⟨te', ng', ta', H', ext', td', hp, hpos⟩⟩
+  exact ⟨_, hConj hSafe hSem, fun _ m' ⟨⟨te', ng', ta', H', ext', td', hp⟩, hpos, hng⟩ => by
+    obtain ⟨ngEnd, Rng, hge, hmEnd⟩ := hng
+    have hmPost := hp.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+    unfold v2IndTcSliceMem v2IndTcOuterMem v2IndPosExtraMem sfNameGenMem at hmPost
+    rw [BitVec.add_assoc st 192#64 8#64, show (192#64 : BitVec 64) + 8#64 = 200#64 by decide]
+      at hmPost
+    have hNgCell : (cell64 (st + 200#64) ng' ⋆
+        (LkTwoZoneExtInv rt H' LkPersistMap.empty ext' ⋆
+          cell64 st rt ⋆ cell64 (st + 16#64) envRaw ⋆ cell (t := i32) (st + 164#64) te' ⋆
+          sfLocalCtxMem (st + 168#64) lh ln pool ⋆
+          sfCtxMem (st + 4912#64) stRaw 0#64 64#64 128#64 0#32 0#32 ⋆
+          cell64 (st + 8#64) pool ⋆ cell64 (st + 48#64) nparams ⋆
+          cell64 (st + 64#64) indName ⋆ cell64 (st + 104#64) indConst ⋆
+          cell64 (st + 192#64) ngPfx ⋆ cell64 (st + 216#64) nindices ⋆
+          array64 (st + 272#64) par ⋆ array64 (st + 2096#64) ta' ⋆ F ⋆
+          td'.mem (H', ext') stRaw rt pool envRaw ⋆ envData.mem (H', ext') envRaw)) m' := by
+      fperm hmPost
+    have hEq : ng' = ngEnd :=
+      v2Obs_cell_eq_of_sep (t := i64) hNgCell hmEnd (by decide) fun x y hxy => by
+        have h := congrArg (scalarFromBytes i64) hxy
+        rwa [scalarFromBytes_toBytes i64 rfl, scalarFromBytes_toBytes i64 rfl] at h
+    exact ⟨te', ng', ta', H', ext', td', hp, hEq ▸ hge, hpos⟩⟩
 
 end
 

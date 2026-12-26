@@ -48,8 +48,8 @@ Base read-only structural-equality WPs for `lk_sf_verify_env_pinned` over
    `lk_ro_list_name_eq` and `lk_ro_expr_eq` (with internal WPs for `lk_ro_level_eq_buf`,
    `lk_ro_list_level_eq_buf`, `lk_ro_lit_eq`, and `lk_ro_expr_leaf_eq`).
 2. `sfCanonΓL1_has_ro_pin_base_safe`: lifts all 8 read-only structural-equality leaves
-   (`lk_ro_is_ptr`, `lk_ro_get_tag`, `lk_ro_ctor_get`, `lk_ro_ctor_get_u8`,
-   `lk_ro_nat_eq_small`, `lk_ro_name_eq`, `lk_ro_list_name_eq`, `lk_ro_expr_eq`) directly
+   (`lk_ro_is_ptr`, `lk_ro_obj_tag`, `lk_ro_ctor_get`, `lk_ro_ctor_get_u8`,
+   `lk_ro_nat_eq`, `lk_ro_name_eq`, `lk_ro_list_name_eq`, `lk_ro_expr_eq`) directly
    into `sfCanonΓL1 lkSfRtLiveMod ro`.
 
 See `UnivV2LoopAlignDriverRoPin.lean` for the downstream pin-checker WPs (`lk_ro_check_cval`,
