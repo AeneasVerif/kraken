@@ -8,15 +8,12 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Fa1Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Fa2Helpers
 public import LeanQbe.T.Examples.Kissat.Spec.Definition
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.KittenScrOff
-import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Examples.Kissat.Proofs.Definition.RegBounds
 import LeanQbe.T.Logic.FrameCalc.HeadRules
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 
 /-!
-# Modular FrameCalc Phases & Framed Contracts for `kissat_def_kitten_solve`
+# Modular `FC.Head` Phases & Framed Contracts for `kissat_def_kitten_solve`
 (`Proofs.Definition.Fa2SolvePhases`)
 
 Provides:
@@ -29,7 +26,6 @@ Provides:
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Definition
 
@@ -37,7 +33,6 @@ open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open FC.Head
-open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Definition
 
@@ -159,44 +154,122 @@ public abbrev SolveFrame :=
         (Eq (h'.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ Fr ⋆ R) m' →
         Q (r, ()) m'
 
+private theorem sep_r4 {A B C D : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C ⋆ D) m) : (A ⋆ B ⋆ (C ⋆ D)) m :=
+  sep_assoc (A ⋆ B) C D ▸ h
+
+private theorem sep_l4 {A B C D : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ (C ⋆ D)) m) : (A ⋆ B ⋆ C ⋆ D) m :=
+  (sep_assoc (A ⋆ B) C D).symm ▸ h
+
 public theorem backtrack_with_le_canon :
     (defKittenBacktrackSpecWith (fun _ _ _ _ => True)).Le defKittenBacktrackSpec := by
   rintro ⟨hp, tl, ⟨⟩⟩ m Q X ⟨h, scr, Fr, R, _, hok, hm, hQ⟩
-  refine ⟨h, scr, Fr ⋆ R, hok, by simpa only [sep_assoc] using hm, fun scr' m' h1 h2 h3 hm' =>
-    hQ scr' m' h1 h2 h3 (by simpa only [sep_assoc] using hm')⟩
+  exact ⟨h, scr, Fr ⋆ R, hok, sep_r4 hm, fun scr' m' h1 h2 h3 hm' =>
+    hQ scr' m' h1 h2 h3 (sep_l4 hm')⟩
 
 public theorem assign_with_le_canon :
     (defKittenAssignSpecWith (fun _ _ _ _ => True)).Le defKittenAssignSpec := by
   rintro ⟨hp, lit, rsn, ⟨⟩⟩ m Q X ⟨h, scr, Fr, R, _, hok, hm, hQ⟩
-  refine ⟨h, scr, Fr ⋆ R, hok, by simpa only [sep_assoc] using hm,
-    fun scr' m' h1 h2 h3 h4 hm' =>
-      hQ scr' m' h1 h2 h3 h4 (by simpa only [sep_assoc] using hm')⟩
+  exact ⟨h, scr, Fr ⋆ R, hok, sep_r4 hm, fun scr' m' h1 h2 h3 h4 hm' =>
+    hQ scr' m' h1 h2 h3 h4 (sep_l4 hm')⟩
 
 public theorem propagate_with_le_canon :
     (defKittenPropagateSpecWith (fun _ _ _ _ => True)).Le defKittenPropagateSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, scr, Fr, R, _, hok, hm, hQ⟩
-  refine ⟨h, scr, Fr ⋆ R, hok, by simpa only [sep_assoc] using hm,
+  exact ⟨h, scr, Fr ⋆ R, hok, sep_r4 hm,
     fun r scr' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 hm' =>
-      hQ r scr' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13
-        (by simpa only [sep_assoc] using hm')⟩
+      hQ r scr' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 (sep_l4 hm')⟩
 
 public theorem analyze_with_le_canon :
     (defKittenAnalyzeSpecWith (fun _ _ _ _ => True)).Le defKittenAnalyzeSpec := by
   rintro ⟨hp, cid, ⟨⟩⟩ m Q X ⟨h, scr, Fr, R, _, hok, hm, hQ⟩
-  refine ⟨h, scr, Fr ⋆ R, hok, by simpa only [sep_assoc] using hm,
+  exact ⟨h, scr, Fr ⋆ R, hok, sep_r4 hm,
     fun ok scr' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 hm' =>
-      hQ ok scr' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14
-        (by simpa only [sep_assoc] using hm')⟩
+      hQ ok scr' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 (sep_l4 hm')⟩
 
 public theorem solve_canon_le_with :
     defKittenSolveSpec.Le (defKittenSolveSpecWith (fun _ _ _ _ => True)) := by
   rintro ⟨hp, tl, ⟨⟩⟩ m Q X ⟨h, scr, R, hok, hnc, hm, hQ⟩
-  refine ⟨h, scr, emp, R, trivial, hok, hnc, by simpa only [sep_emp, sep_assoc] using hm,
+  exact ⟨h, scr, emp, R, trivial, hok, hnc,
+    by rw [sep_emp]; exact hm,
     fun r scr' fl' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 hm' =>
-      hQ r scr' fl' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10
-        (by simpa only [sep_emp, sep_assoc] using hm')⟩
+      hQ r scr' fl' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 (by rw [sep_emp] at hm'; exact hm')⟩
 
 /-! ## 2. Semantic Step Helpers for `kissat_def_kitten_solve` -/
+
+private theorem ne_hdr1 {i a : Nat} (hi : i < 4224) : 4224 + a ≠ i :=
+  Nat.ne_of_gt (k_hdr_lt_kbase hi)
+
+private theorem ne_hdr2 {i a b : Nat} (hi : i < 4224) : 4224 + a + b ≠ i :=
+  (k_hdr_ne_reg hi).symm
+
+private theorem ne_hdr3 {i a b c : Nat} (hi : i < 4224) : 4224 + a + b + c ≠ i :=
+  Nat.ne_of_gt (Nat.lt_of_lt_of_le (k_hdr_lt_reg hi) (Nat.le_add_right _ _))
+
+private theorem u32_reg (k c : Nat) {mv x : Nat} (hx : x < c * mv) (hmv : mv ≤ 8192)
+    (h : 4224 + (k + c) * 8192 < 2 ^ 32 := by decide) :
+    4224 + k * mv + x < 2 ^ 32 := by
+  have h1 : k * mv + x < (k + c) * mv := by
+    rw [Nat.add_mul]; exact Nat.add_lt_add_left hx _
+  exact Nat.lt_of_lt_of_le (Nat.add_assoc 4224 (k * mv) x ▸ Nat.add_lt_add_left h1 4224)
+    (Nat.le_of_lt (Nat.lt_of_le_of_lt
+      (Nat.add_le_add_left (Nat.mul_le_mul_left _ hmv) 4224) h))
+
+private theorem dk6_off_add_lt_alen {scr : List (BitVec 32)} {cid k : Nat}
+    (hend : dk6End scr cid ≤ (scr[fkhAlen]?.getD 0#32).toNat) (hk : k < dk6Sz scr cid) :
+    dk6Off scr cid + k < (scr[fkhAlen]?.getD 0#32).toNat :=
+  Nat.lt_of_lt_of_le (Nat.add_lt_add_left hk _) (Nat.le_trans (Nat.le_add_right _ _) hend)
+
+private theorem dk6_set_hdr_core {scr : List (BitVec 32)} {idx : Nat} {val : BitVec 32}
+    (hinv : DefK6Inv scr) (hlo : idx < 4224)
+    (hmv_ne : fkhMaxV ≠ idx) (hnv_ne : fkhNv ≠ idx) (hnc_ne : fkhNc ≠ idx)
+    (honc_ne : fkhOrigNc ≠ idx) (hal_ne : fkhAlen ≠ idx) (hac_ne : fkhAcap ≠ idx)
+    (hnu_ne : fkhNunits ≠ idx) :
+    let scr' := scr.set idx val
+    FidK6BufOk scr' ∧ DefK6ClausesOk scr' ∧ DefK6UnitsOk scr' ∧
+    (∃ chs, DefK6WatchesOkWith scr' chs) ∧ DefK6FlagsClean scr' ∧
+    DefK6OrigPres scr scr' ∧
+    (∀ c < (scr[fkhNc]?.getD 0#32).toNat,
+      dk6Sz scr' c = dk6Sz scr c ∧ ∀ k, dk6Lit scr' c k = dk6Lit scr c k) := by
+  intro scr'
+  have hne : ∀ j, j ≠ idx → scr'[j]? = scr[j]? := fun _ h => List.getElem?_set_ne h.symm
+  have hmv : scr'[fkhMaxV]? = scr[fkhMaxV]? := hne _ hmv_ne
+  have hnv : scr'[fkhNv]? = scr[fkhNv]? := hne _ hnv_ne
+  have hnc : scr'[fkhNc]? = scr[fkhNc]? := hne _ hnc_ne
+  have honc : scr'[fkhOrigNc]? = scr[fkhOrigNc]? := hne _ honc_ne
+  have hcl_eq : ∀ c < (scr[fkhNc]?.getD 0#32).toNat,
+      scr'[4224 + 29 * (scr[fkhMaxV]?.getD 0#32).toNat + c]? =
+        scr[4224 + 29 * (scr[fkhMaxV]?.getD 0#32).toNat + c]? ∧
+      scr'[4224 + 33 * (scr[fkhMaxV]?.getD 0#32).toNat + c]? =
+        scr[4224 + 33 * (scr[fkhMaxV]?.getD 0#32).toNat + c]? ∧
+      scr'[4224 + 37 * (scr[fkhMaxV]?.getD 0#32).toNat + c]? =
+        scr[4224 + 37 * (scr[fkhMaxV]?.getD 0#32).toNat + c]? :=
+    fun _ _ => ⟨hne _ (ne_hdr2 hlo), hne _ (ne_hdr2 hlo), hne _ (ne_hdr2 hlo)⟩
+  have hsz_eq : ∀ c < (scr[fkhNc]?.getD 0#32).toNat, dk6Sz scr' c = dk6Sz scr c := fun c h => by
+    dsimp only [dk6Sz, dk6Meta]; rw [hmv, (hcl_eq c h).2.1]
+  have hlit_eq : ∀ c < (scr[fkhNc]?.getD 0#32).toNat, ∀ k, dk6Lit scr' c k = dk6Lit scr c k :=
+    fun c h k => by
+      dsimp only [dk6Lit, dk6Off]; rw [hmv, (hcl_eq c h).1]
+      exact congrArg (fun o => (o.getD 0#32).toNat) (hne _ (ne_hdr3 hlo))
+  refine ⟨fidK6BufOk_of_pres hinv.1 List.length_set hmv hnc (hne _ hal_ne) (hne _ hac_ne)
+      (fun c h => ⟨(hcl_eq c h).1, by rw [(hcl_eq c h).2.1], by rw [(hcl_eq c h).2.1],
+        (hcl_eq c h).2.2⟩),
+    dk6_clauses_congr hmv hnv hnc honc (hne _ hal_ne) hcl_eq
+      (fun _ _ => hne _ (ne_hdr2 hlo)) hinv.2.1,
+    dk6_units_congr hmv (by rw [hnc]; exact Nat.le_refl _) (hne _ hnu_ne)
+      (fun _ _ => hne _ (ne_hdr2 hlo)) (fun c h => by rw [(hcl_eq c h).2.1]) hinv.2.2.1,
+    let ⟨chs, hch⟩ := hinv.2.2.2.1
+    ⟨chs, dk6_watches_congr hmv hnv (by rw [hnc]; exact Nat.le_refl _)
+      (fun _ _ => ⟨hne _ (ne_hdr2 hlo), hne _ (ne_hdr2 hlo)⟩)
+      (fun _ _ => ⟨hne _ (ne_hdr2 hlo), hne _ (ne_hdr2 hlo)⟩)
+      (fun c h => ⟨hsz_eq c h, fun _ => ⟨hlit_eq c h 0, hlit_eq c h 1⟩⟩) hch⟩,
+    dk6_flagsClean_congr hmv hnv (fun _ _ => by rw [hne _ (ne_hdr2 hlo)]) hinv.2.2.2.2.2,
+    ⟨honc, hmv, fun c hc => by
+      have hlt : c < (scr[fkhNc]?.getD 0#32).toNat := Nat.lt_of_lt_of_le hc hinv.2.1.2.1
+      refine ⟨by dsimp only [dk6Aux]; rw [hmv, (hcl_eq c hlt).2.2], hsz_eq c hlt,
+        fun k hk => ⟨k, by rw [hsz_eq c hlt]; exact hk, hlit_eq c hlt k⟩⟩⟩,
+    fun c h => ⟨hsz_eq c h, hlit_eq c h⟩⟩
 
 /-- Setting `fkhQsearch` (4202), `fkhTicks` (4204), or `fkhTickLim` (4205) preserves
 `DefK6Inv` and `DefK6OrigPres`. -/
@@ -204,69 +277,31 @@ public theorem dk6_inv_of_set_solve_hdr {scr : List (BitVec 32)} {idx : Nat} {va
     (hidx : idx = fkhQsearch ∨ idx = fkhTicks ∨ idx = fkhTickLim)
     (hinv : DefK6Inv scr) :
     DefK6Inv (scr.set idx val) ∧ DefK6OrigPres scr (scr.set idx val) := by
+  have hlo : idx < 4224 := by rcases hidx with rfl | rfl | rfl <;> decide
+  have hneq : fkhMaxV ≠ idx ∧ fkhNv ≠ idx ∧ fkhNc ≠ idx ∧ fkhOrigNc ≠ idx ∧
+      fkhAlen ≠ idx ∧ fkhAcap ≠ idx ∧ fkhNunits ≠ idx ∧ fkhLvl ≠ idx ∧
+      fkhTrlEnd ≠ idx ∧ fkhIncons ≠ idx := by
+    rcases hidx with rfl | rfl | rfl <;> decide
   have hne : ∀ j, j ≠ idx → (scr.set idx val)[j]? = scr[j]? :=
     fun _ h => List.getElem?_set_ne h.symm
-  have hlo : idx < 4224 := by rcases hidx with rfl | rfl | rfl <;> decide
-  have hneq : ∀ k, k ∈ [fkhNv, fkhNc, fkhOrigNc, fkhLvl, fkhTrlEnd, fkhIncons,
-      fkhAlen, fkhAcap, fkhNunits, fkhMaxV] → k ≠ idx := by
-    intro k hk; rcases hidx with rfl | rfl | rfl <;> simp at hk <;>
-      rcases hk with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-  have hcl_eq : ∀ cid < (scr[fkhNc]?.getD 0#32).toNat,
-      (scr.set idx val)[4224 + 29 * (scr[fkhMaxV]?.getD 0#32).toNat + cid]? =
-        scr[4224 + 29 * (scr[fkhMaxV]?.getD 0#32).toNat + cid]? ∧
-      (scr.set idx val)[4224 + 33 * (scr[fkhMaxV]?.getD 0#32).toNat + cid]? =
-        scr[4224 + 33 * (scr[fkhMaxV]?.getD 0#32).toNat + cid]? ∧
-      (scr.set idx val)[4224 + 37 * (scr[fkhMaxV]?.getD 0#32).toNat + cid]? =
-        scr[4224 + 37 * (scr[fkhMaxV]?.getD 0#32).toNat + cid]? :=
-    fun _ _ => ⟨hne _ (by omega), hne _ (by omega), hne _ (by omega)⟩
-  have hmv : (scr.set idx val)[fkhMaxV]? = scr[fkhMaxV]? :=
-    hne fkhMaxV (hneq fkhMaxV (by simp))
-  have hnc : (scr.set idx val)[fkhNc]? = scr[fkhNc]? :=
-    hne fkhNc (hneq fkhNc (by simp))
-  have hsz_eq : ∀ cid < (scr[fkhNc]?.getD 0#32).toNat,
-      dk6Sz (scr.set idx val) cid = dk6Sz scr cid := fun cid h => by
-    dsimp only [dk6Sz, dk6Meta]; rw [hmv, (hcl_eq cid h).2.1]
-  have hlit_eq : ∀ cid < (scr[fkhNc]?.getD 0#32).toNat, ∀ k,
-      dk6Lit (scr.set idx val) cid k = dk6Lit scr cid k := fun cid h k => by
-    dsimp only [dk6Lit, dk6Off]; rw [hmv, (hcl_eq cid h).1]
-    have hgt : 4224 + 47 * (scr[fkhMaxV]?.getD 0#32).toNat +
-        (scr[4224 + 29 * (scr[fkhMaxV]?.getD 0#32).toNat + cid]?.getD 0#32).toNat + k ≠ idx := by
-      omega
-    exact congrArg (fun o => (o.getD 0#32).toNat) (hne _ hgt)
-  have hbuf' : FidK6BufOk (scr.set idx val) :=
-    fidK6BufOk_of_pres hinv.1 List.length_set hmv hnc
-      (hne fkhAlen (hneq fkhAlen (by simp))) (hne fkhAcap (hneq fkhAcap (by simp)))
-      (fun cid h => ⟨(hcl_eq cid h).1, by rw [(hcl_eq cid h).2.1],
-        by rw [(hcl_eq cid h).2.1], (hcl_eq cid h).2.2⟩)
-  refine ⟨⟨hbuf',
-    dk6_clauses_congr hmv (hne _ (hneq _ (by simp))) hnc (hne _ (hneq _ (by simp)))
-      (hne _ (hneq _ (by simp))) hcl_eq (fun _ _ => hne _ (by omega)) hinv.2.1,
-    dk6_units_congr hmv (by rw [hnc]; exact Nat.le_refl _) (hne _ (hneq _ (by simp)))
-      (fun _ _ => hne _ (by omega)) (fun cid h => by rw [(hcl_eq cid h).2.1]) hinv.2.2.1,
-    let ⟨chs, hch⟩ := hinv.2.2.2.1
-    ⟨chs, dk6_watches_congr hmv (hne _ (hneq _ (by simp))) (by rw [hnc]; exact Nat.le_refl _)
-      (fun _ _ => ⟨hne _ (by omega), hne _ (by omega)⟩)
-      (fun _ _ => ⟨hne _ (by omega), hne _ (by omega)⟩)
-      (fun cid h => ⟨hsz_eq cid h, fun _ => ⟨hlit_eq cid h 0, hlit_eq cid h 1⟩⟩) hch⟩,
-    dk6_trail_congr hmv (hne _ (hneq _ (by simp))) (by rw [hnc]; exact Nat.le_refl _)
-      (hne _ (hneq _ (by simp))) (hne _ (hneq _ (by simp))) (hne _ (hneq _ (by simp)))
-      (fun _ _ => ⟨hne _ (by omega), hne _ (by omega)⟩)
-      (fun _ _ => hne _ (by omega)) (fun _ _ => hne _ (by omega))
-      (fun cid h => ⟨hsz_eq cid h, fun j hj => ⟨j, hj, hlit_eq cid h j⟩,
+  have ⟨hbuf, hcl, hun, hwa, hfl, horig, hsl⟩ :=
+    dk6_set_hdr_core (val := val) hinv hlo hneq.1 hneq.2.1 hneq.2.2.1 hneq.2.2.2.1
+      hneq.2.2.2.2.1 hneq.2.2.2.2.2.1 hneq.2.2.2.2.2.2.1
+  have hnc : (scr.set idx val)[fkhNc]? = scr[fkhNc]? := hne _ hneq.2.2.1
+  refine ⟨⟨hbuf, hcl, hun, hwa,
+    dk6_trail_congr (hne _ hneq.1) (hne _ hneq.2.1) (by rw [hnc]; exact Nat.le_refl _)
+      (hne _ hneq.2.2.2.2.2.2.2.1) (hne _ hneq.2.2.2.2.2.2.2.2.1) (hne _ hneq.2.2.2.2.2.2.2.2.2)
+      (fun _ _ => ⟨hne _ (ne_hdr1 hlo), hne _ (ne_hdr2 hlo)⟩)
+      (fun _ _ => hne _ (ne_hdr2 hlo)) (fun _ _ => hne _ (ne_hdr2 hlo))
+      (fun c h => ⟨(hsl c h).1, fun j hj => ⟨j, hj, (hsl c h).2 j⟩,
         fun l ⟨m, hm, hlm⟩ =>
-          ⟨m, by rw [hsz_eq cid h]; exact hm, by rw [hlit_eq cid h m]; exact hlm⟩⟩)
-      hinv.2.2.2.2.1,
-    dk6_flagsClean_congr hmv (hne _ (hneq _ (by simp)))
-      (fun _ _ => by rw [hne _ (by omega)]) hinv.2.2.2.2.2⟩,
-    ⟨hne _ (hneq _ (by simp)), hmv, fun cid hcid => by
-      have hlt : cid < (scr[fkhNc]?.getD 0#32).toNat := Nat.lt_of_lt_of_le hcid hinv.2.1.2.1
-      refine ⟨by dsimp only [dk6Aux]; rw [hmv, (hcl_eq cid hlt).2.2], hsz_eq cid hlt,
-        fun k hk => ⟨k, by rw [hsz_eq cid hlt]; exact hk, hlit_eq cid hlt k⟩⟩⟩⟩
+          ⟨m, by rw [(hsl c h).1]; exact hm, by rw [(hsl c h).2 m]; exact hlm⟩⟩)
+      hinv.2.2.2.2.1, hfl⟩, horig⟩
 
 /-- After `kissat_def_kitten_backtrack(h, 0)`, preserves `DefK6Inv`, `DefK6OrigPres`,
 and sets `scr'[fkhLvl] = 0#32`. -/
 private theorem dk6_inv_of_solve_bt0 {scra scrb : List (BitVec 32)}
-    (hokb : FidK6BufOk scrb) (hinv : DefK6Inv scra) (hlen : scrb.length = scra.length)
+    (hokb : FidK6BufOk scrb) (hinv : DefK6Inv scra) (_hlen : scrb.length = scra.length)
     (hpres : ∀ idx < scra.length,
       (idx < 4195 ∨ (4199 ≤ idx ∧ idx < 4202) ∨ (4203 ≤ idx ∧ idx < 4224) ∨
         (4224 + 2 * (scra[fkhMaxV]?.getD 0#32).toNat ≤ idx ∧
@@ -278,21 +313,19 @@ private theorem dk6_inv_of_solve_bt0 {scra scrb : List (BitVec 32)}
   have hfit := fidK6BufOk_fit hinv.1
   have hnc_le := hinv.1.2.2.2.2.1
   have hal_le := hinv.1.2.2.2.2.2.1
-  have hmv_lo := fidK6BufOk_mv_lo hinv.1
   have hbt' := hbt hinv.2.1 hinv.2.2.2.2.1 (Or.inl rfl)
   have hmv : scrb[fkhMaxV]? = scra[fkhMaxV]? :=
-    hpres fkhMaxV (by unfold fkhMaxV; omega) (Or.inr (Or.inr (Or.inl (by unfold fkhMaxV; omega))))
+    hpres fkhMaxV (k_hdr_lt hfit rfl) (Or.inr (Or.inr (Or.inl (by decide))))
   have hnv : scrb[fkhNv]? = scra[fkhNv]? :=
-    hpres fkhNv (by unfold fkhNv; omega) (Or.inl (by unfold fkhNv; omega))
+    hpres fkhNv (k_hdr_lt hfit rfl) (Or.inl (by decide))
   have hnc : scrb[fkhNc]? = scra[fkhNc]? :=
-    hpres fkhNc (by unfold fkhNc; omega) (Or.inl (by unfold fkhNc; omega))
+    hpres fkhNc (k_hdr_lt hfit rfl) (Or.inl (by decide))
   have honc : scrb[fkhOrigNc]? = scra[fkhOrigNc]? :=
-    hpres fkhOrigNc (by unfold fkhOrigNc; omega) (Or.inl (by unfold fkhOrigNc; omega))
+    hpres fkhOrigNc (k_hdr_lt hfit rfl) (Or.inl (by decide))
   have halen : scrb[fkhAlen]? = scra[fkhAlen]? :=
-    hpres fkhAlen (by unfold fkhAlen; omega) (Or.inr (Or.inr (Or.inl (by unfold fkhAlen; omega))))
+    hpres fkhAlen (k_hdr_lt hfit rfl) (Or.inr (Or.inr (Or.inl (by decide))))
   have hnu : scrb[fkhNunits]? = scra[fkhNunits]? :=
-    hpres fkhNunits (by unfold fkhNunits; omega)
-      (Or.inr (Or.inr (Or.inl (by unfold fkhNunits; omega))))
+    hpres fkhNunits (k_hdr_lt hfit rfl) (Or.inr (Or.inr (Or.inl (by decide))))
   have hhi : ∀ idx < scra.length, 4224 + 11 * (scra[fkhMaxV]?.getD 0#32).toNat ≤ idx →
       scrb[idx]? = scra[idx]? :=
     fun idx hi hge => hpres idx hi (Or.inr (Or.inr (Or.inr (Or.inr hge))))
@@ -302,41 +335,48 @@ private theorem dk6_inv_of_solve_bt0 {scra scrb : List (BitVec 32)}
       scrb[4224 + 33 * (scra[fkhMaxV]?.getD 0#32).toNat + cid]? =
         scra[4224 + 33 * (scra[fkhMaxV]?.getD 0#32).toNat + cid]? ∧
       scrb[4224 + 37 * (scra[fkhMaxV]?.getD 0#32).toNat + cid]? =
-        scra[4224 + 37 * (scra[fkhMaxV]?.getD 0#32).toNat + cid]? :=
-    fun cid hc => ⟨hhi _ (by omega) (by omega), hhi _ (by omega) (by omega),
-      hhi _ (by omega) (by omega)⟩
+        scra[4224 + 37 * (scra[fkhMaxV]?.getD 0#32).toNat + cid]? := fun cid hc =>
+    have hc4 := Nat.lt_of_lt_of_le hc hnc_le
+    ⟨hhi _ (k_reg_lt_len 29 4 hc4 hfit rfl) (k_reg_ge_base 11 29 rfl),
+     hhi _ (k_reg_lt_len 33 4 hc4 hfit rfl) (k_reg_ge_base 11 33 rfl),
+     hhi _ (k_reg_lt_len 37 4 hc4 hfit rfl) (k_reg_ge_base 11 37 rfl)⟩
   have hsz_eq : ∀ cid < (scra[fkhNc]?.getD 0#32).toNat, dk6Sz scrb cid = dk6Sz scra cid :=
     fun cid h => by dsimp only [dk6Sz, dk6Meta]; rw [hmv, (hcl_eq cid h).2.1]
   have hlit_eq : ∀ cid < (scra[fkhNc]?.getD 0#32).toNat, ∀ k < dk6Sz scra cid,
       dk6Lit scrb cid k = dk6Lit scra cid k := fun cid h k hk => by
-    have hend := (hinv.2.1.2.2.1 cid h).1
-    have hka : dk6Off scra cid + k < (scra[fkhAlen]?.getD 0#32).toNat := by
-      unfold dk6End at hend; split at hend <;> omega
+    have hka := dk6_off_add_lt_alen (hinv.2.1.2.2.1 cid h).1 hk
     dsimp only [dk6Lit, dk6Off] at hka ⊢; rw [hmv, (hcl_eq cid h).1]
-    have hidx_lt : 4224 + 47 * (scra[fkhMaxV]?.getD 0#32).toNat +
-        (scra[4224 + 29 * (scra[fkhMaxV]?.getD 0#32).toNat + cid]?.getD 0#32).toNat + k <
-        scra.length := by omega
-    have hidx_ge : 4224 + 11 * (scra[fkhMaxV]?.getD 0#32).toNat ≤
-        4224 + 47 * (scra[fkhMaxV]?.getD 0#32).toNat +
-        (scra[4224 + 29 * (scra[fkhMaxV]?.getD 0#32).toNat + cid]?.getD 0#32).toNat + k := by omega
-    exact congrArg (fun o => (o.getD 0#32).toNat) (hhi _ hidx_lt hidx_ge)
+    exact congrArg (fun o => (o.getD 0#32).toNat)
+      (hhi _ (k_ar2_lt_len (Nat.lt_of_lt_of_le hka hal_le) hfit)
+        (Nat.le_trans (k_reg_ge_base 11 47 rfl) (Nat.le_add_right _ _)))
   have hnv_le : (scra[fkhNv]?.getD 0#32).toNat ≤ (scra[fkhMaxV]?.getD 0#32).toNat := hinv.2.1.1
   refine ⟨⟨hokb,
     dk6_clauses_congr hmv hnv hnc honc halen hcl_eq
-      (fun k hk => hhi _ (by omega) (by omega)) hinv.2.1,
+      (fun k hk => hhi _ (k_ar_lt_len (Nat.lt_of_lt_of_le hk hal_le) hfit)
+        (k_reg_ge_base 11 47 rfl)) hinv.2.1,
     dk6_units_congr hmv (by rw [hnc]; exact Nat.le_refl _) hnu
-      (fun ui hui => hhi _ (by have := hinv.2.2.1.1; omega) (by omega))
+      (fun ui hui => hhi _ (k_reg_lt_len 41 2 (Nat.lt_of_lt_of_le hui hinv.2.2.1.1) hfit rfl)
+        (k_reg_ge_base 11 41 rfl))
       (fun cid h => by rw [(hcl_eq cid h).2.1]) hinv.2.2.1,
     let ⟨chs, hch⟩ := hinv.2.2.2.1
     ⟨chs, dk6_watches_congr hmv hnv (by rw [hnc]; exact Nat.le_refl _)
-      (fun l hl => ⟨hhi _ (by omega) (by omega), hhi _ (by omega) (by omega)⟩)
-      (fun w hw => ⟨hhi _ (by omega) (by omega), hhi _ (by omega) (by omega)⟩)
+      (fun l hl =>
+        have hl2 := Nat.lt_of_lt_of_le hl (n_mul2_le hnv_le)
+        ⟨hhi _ (k_reg_lt_len 11 2 hl2 hfit rfl) (k_reg_ge_base 11 11 rfl),
+         hhi _ (k_reg_lt_len 45 2 hl2 hfit rfl) (k_reg_ge_base 11 45 rfl)⟩)
+      (fun w hw =>
+        have hw8 := n_2lt8 hw hnc_le
+        ⟨hhi _ (k_reg_lt_len 13 8 hw8 hfit rfl) (k_reg_ge_base 11 13 rfl),
+         hhi _ (k_reg_lt_len 21 8 hw8 hfit rfl) (k_reg_ge_base 11 21 rfl)⟩)
       (fun cid h => ⟨hsz_eq cid h, fun h2 =>
-        ⟨hlit_eq cid h 0 (by omega), hlit_eq cid h 1 (by omega)⟩⟩) hch⟩,
+        ⟨hlit_eq cid h 0 (Nat.lt_of_lt_of_le (by decide) h2),
+         hlit_eq cid h 1 (Nat.lt_of_lt_of_le (by decide) h2)⟩⟩) hch⟩,
     hbt'.1,
     dk6_flagsClean_congr hmv hnv (fun v hv => by
-      rw [hpres (4224 + 6 * (scra[fkhMaxV]?.getD 0#32).toNat + v) (by omega)
-        (Or.inr (Or.inr (Or.inr (Or.inl ⟨by omega, by omega⟩))))]) hinv.2.2.2.2.2⟩,
+      have hv1 := k_mul1 (Nat.lt_of_lt_of_le hv hnv_le)
+      rw [hpres (4224 + 6 * (scra[fkhMaxV]?.getD 0#32).toNat + v) (k_reg_lt_len 6 1 hv1 hfit rfl)
+        (Or.inr (Or.inr (Or.inr (Or.inl
+          ⟨k_reg_ge_base 2 6 rfl, k_reg_lt_base 6 1 9 hv1 rfl⟩))))]) hinv.2.2.2.2.2⟩,
     ⟨honc, hmv, fun cid hcid => by
       have hlt : cid < (scra[fkhNc]?.getD 0#32).toNat := Nat.lt_of_lt_of_le hcid hinv.2.1.2.1
       refine ⟨by dsimp only [dk6Aux]; rw [hmv, (hcl_eq cid hlt).2.2], hsz_eq cid hlt,
@@ -360,15 +400,9 @@ private theorem dk6_origPres_of_assign_frame {scra scrb : List (BitVec 32)}
     dsimp only [dk6Sz, dk6Meta]; rw [hmv, hce.2.1]
   refine ⟨by dsimp only [dk6Aux]; rw [hmv, hce.2.2], hsz,
     fun k hk => ⟨k, by rw [hsz]; exact hk, ?_⟩⟩
-  have hend := (hcl.2.2.1 cid hlt).1
-  have hka : dk6Off scra cid + k < (scra[fkhAlen]?.getD 0#32).toNat := by
-    unfold dk6End at hend; split at hend <;> omega
-  dsimp only [dk6Lit, dk6Off]; rw [hmv, hce.1]
-  have heq : 4224 + 47 * (scra[fkhMaxV]?.getD 0#32).toNat +
-      (scra[4224 + 29 * (scra[fkhMaxV]?.getD 0#32).toNat + cid]?.getD 0#32).toNat + k =
-      4224 + 47 * (scra[fkhMaxV]?.getD 0#32).toNat + (dk6Off scra cid + k) := by
-    dsimp only [dk6Off]; omega
-  rw [heq, hfr.2.2.2.2.2.2.2.2.2 _ hka]
+  have hka := dk6_off_add_lt_alen (hcl.2.2.1 cid hlt).1 hk
+  dsimp only [dk6Lit, dk6Off] at hka ⊢; rw [hmv, hce.1, Nat.add_assoc]
+  exact congrArg (fun o => (o.getD 0#32).toNat) (hfr.2.2.2.2.2.2.2.2.2 _ hka)
 
 /-- Recording a level-0 falsified clause `cid ≠ 0xFFFFFFFF` into `scr[fkhIncons]` preserves
 `DefK6Inv`, `DefK6OrigPres`, and witnesses `scr'[fkhIncons] ≠ 0xFFFFFFFF`. -/
@@ -384,50 +418,26 @@ public theorem dk6_inv_of_set_incons_lvl0 {scr : List (BitVec 32)} {cid : BitVec
     scr'[fkhIncons]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 := by
   intro scr'
   have hmin := fidK6BufOk_min_len hinv.1
+  have hlo : fkhIncons < 4224 := by decide
   have hne : ∀ j, j ≠ fkhIncons → scr'[j]? = scr[j]? := fun _ h => List.getElem?_set_ne h.symm
-  have hmv : scr'[fkhMaxV]? = scr[fkhMaxV]? := hne fkhMaxV (by decide)
-  have hnv : scr'[fkhNv]? = scr[fkhNv]? := hne fkhNv (by decide)
-  have hnc : scr'[fkhNc]? = scr[fkhNc]? := hne fkhNc (by decide)
-  have hcl_eq : ∀ c < (scr[fkhNc]?.getD 0#32).toNat,
-      scr'[4224 + 29 * (scr[fkhMaxV]?.getD 0#32).toNat + c]? =
-        scr[4224 + 29 * (scr[fkhMaxV]?.getD 0#32).toNat + c]? ∧
-      scr'[4224 + 33 * (scr[fkhMaxV]?.getD 0#32).toNat + c]? =
-        scr[4224 + 33 * (scr[fkhMaxV]?.getD 0#32).toNat + c]? ∧
-      scr'[4224 + 37 * (scr[fkhMaxV]?.getD 0#32).toNat + c]? =
-        scr[4224 + 37 * (scr[fkhMaxV]?.getD 0#32).toNat + c]? :=
-    fun _ _ => ⟨hne _ (by unfold fkhIncons; omega), hne _ (by unfold fkhIncons; omega),
-      hne _ (by unfold fkhIncons; omega)⟩
-  have hsz_eq : ∀ c < (scr[fkhNc]?.getD 0#32).toNat, dk6Sz scr' c = dk6Sz scr c := fun c h => by
-    dsimp only [dk6Sz, dk6Meta]; rw [hmv, (hcl_eq c h).2.1]
-  have hlit_eq : ∀ c < (scr[fkhNc]?.getD 0#32).toNat, ∀ k, dk6Lit scr' c k = dk6Lit scr c k :=
-    fun c h k => by
-      dsimp only [dk6Lit, dk6Off]; rw [hmv, (hcl_eq c h).1]
-      have hgt : 4224 + 47 * (scr[fkhMaxV]?.getD 0#32).toNat +
-          (scr[4224 + 29 * (scr[fkhMaxV]?.getD 0#32).toNat + c]?.getD 0#32).toNat + k ≠
-          fkhIncons := by unfold fkhIncons; omega
-      exact congrArg (fun o => (o.getD 0#32).toNat) (hne _ hgt)
-  have hbuf' : FidK6BufOk scr' :=
-    fidK6BufOk_of_pres hinv.1 List.length_set hmv hnc (hne fkhAlen (by decide))
-      (hne fkhAcap (by decide))
-      (fun c h => ⟨(hcl_eq c h).1, by rw [(hcl_eq c h).2.1], by rw [(hcl_eq c h).2.1],
-        (hcl_eq c h).2.2⟩)
+  have ⟨hbuf, hcl, hun, hwa, hfl, horig, hsl⟩ :=
+    dk6_set_hdr_core (val := cid) hinv hlo (by decide) (by decide) (by decide) (by decide)
+      (by decide) (by decide) (by decide)
   have hinc_eq : scr'[fkhIncons]?.getD 0xFFFFFFFF#32 = cid := by
-    rw [List.getElem?_set_self (by unfold fidK6MinLen fkhIncons at *; omega), Option.getD_some]
+    rw [List.getElem?_set_self (Nat.lt_of_lt_of_le (by decide : fkhIncons < fidK6MinLen) hmin),
+      Option.getD_some]
   have htr : DefK6TrailOk scr' := by
     have ht := hinv.2.2.2.2.1
     dsimp only [DefK6TrailOk, DefK6TrailOkAt] at ht ⊢
-    rw [hmv, hnv, hnc, hne fkhLvl (by decide), hne fkhTrlEnd (by decide), hinc_eq]
-    have hvar : ∀ v, scr'[4224 + v]? = scr[4224 + v]? := fun _ =>
-      hne _ (by unfold fkhIncons; omega)
+    rw [hne fkhMaxV (by decide), hne fkhNv (by decide), hne fkhNc (by decide),
+      hne fkhLvl (by decide), hne fkhTrlEnd (by decide), hinc_eq]
+    have hvar : ∀ v, scr'[4224 + v]? = scr[4224 + v]? := fun _ => hne _ (ne_hdr1 hlo)
     have hrsn : ∀ v, scr'[4224 + (scr[fkhMaxV]?.getD 0#32).toNat + v]? =
-        scr[4224 + (scr[fkhMaxV]?.getD 0#32).toNat + v]? :=
-      fun _ => hne _ (by unfold fkhIncons; omega)
+        scr[4224 + (scr[fkhMaxV]?.getD 0#32).toNat + v]? := fun _ => hne _ (ne_hdr2 hlo)
     have htrl : ∀ i, scr'[4224 + 5 * (scr[fkhMaxV]?.getD 0#32).toNat + i]? =
-        scr[4224 + 5 * (scr[fkhMaxV]?.getD 0#32).toNat + i]? :=
-      fun _ => hne _ (by unfold fkhIncons; omega)
+        scr[4224 + 5 * (scr[fkhMaxV]?.getD 0#32).toNat + i]? := fun _ => hne _ (ne_hdr2 hlo)
     have hval : ∀ l, scr'[4224 + 9 * (scr[fkhMaxV]?.getD 0#32).toNat + l]? =
-        scr[4224 + 9 * (scr[fkhMaxV]?.getD 0#32).toNat + l]? :=
-      fun _ => hne _ (by unfold fkhIncons; omega)
+        scr[4224 + 9 * (scr[fkhMaxV]?.getD 0#32).toNat + l]? := fun _ => hne _ (ne_hdr2 hlo)
     refine ⟨ht.1, ht.2.1, fun l hl => by rw [hval]; exact ht.2.2.1 l hl,
       fun l hl => by rw [hval, hval]; exact ht.2.2.2.1 l hl,
       fun l hl => by
@@ -443,13 +453,13 @@ public theorem dk6_inv_of_set_incons_lvl0 {scr : List (BitVec 32)} {cid : BitVec
         rcases ht.2.2.2.2.2.2.2.2.2.1 i hi with hdec | ⟨hrlt, ⟨k, hk, hlk⟩, hoth⟩
         · exact Or.inl hdec
         · refine Or.inr ⟨hrlt,
-            ⟨k, by rw [hsz_eq _ hrlt]; exact hk, by rw [hlit_eq _ hrlt k]; exact hlk⟩,
+            ⟨k, by rw [(hsl _ hrlt).1]; exact hk, by rw [(hsl _ hrlt).2 k]; exact hlk⟩,
             fun k0 hk0 hne' => ?_⟩
-          rw [hsz_eq _ hrlt] at hk0; rw [hlit_eq _ hrlt k0] at hne' ⊢
+          rw [(hsl _ hrlt).1] at hk0; rw [(hsl _ hrlt).2 k0] at hne' ⊢
           rcases hoth k0 hk0 hne' with ⟨j, hji, hj⟩
           exact ⟨j, hji, by rw [htrl]; exact hj⟩,
       fun _ => ⟨hcid_lt, fun k hk => ?_⟩⟩
-    rw [hsz_eq _ hcid_lt] at hk; rw [hlit_eq _ hcid_lt k]
+    rw [(hsl _ hcid_lt).1] at hk; rw [(hsl _ hcid_lt).2 k]
     rcases hfals k hk with ⟨i, hi, hti⟩
     have hli_lv := (ht.2.2.2.2.2.1 i hi).2.2.2.1
     have hdv : dk6Lit scr cid.toNat k / 2 =
@@ -457,26 +467,8 @@ public theorem dk6_inv_of_set_incons_lvl0 {scr : List (BitVec 32)} {cid : BitVec
       rw [hti, fa1_nat_xor1_div2]
     refine ⟨i, hi, by rw [htrl]; exact hti, ?_⟩
     rw [hvar, hdv]; rw [hlvl0, show (0#32 : BitVec 32).toNat = 0 from rfl] at hli_lv
-    exact BitVec.eq_of_toNat_eq (by rw [show (0#32 : BitVec 32).toNat = 0 from rfl]; omega)
-  refine ⟨⟨hbuf',
-    dk6_clauses_congr hmv hnv hnc (hne _ (by decide)) (hne _ (by decide)) hcl_eq
-      (fun _ _ => hne _ (by unfold fkhIncons; omega)) hinv.2.1,
-    dk6_units_congr hmv (by rw [hnc]; exact Nat.le_refl _) (hne _ (by decide))
-      (fun _ _ => hne _ (by unfold fkhIncons; omega))
-      (fun c h => by rw [(hcl_eq c h).2.1]) hinv.2.2.1,
-    let ⟨chs, hch⟩ := hinv.2.2.2.1
-    ⟨chs, dk6_watches_congr hmv hnv (by rw [hnc]; exact Nat.le_refl _)
-      (fun _ _ => ⟨hne _ (by unfold fkhIncons; omega), hne _ (by unfold fkhIncons; omega)⟩)
-      (fun _ _ => ⟨hne _ (by unfold fkhIncons; omega), hne _ (by unfold fkhIncons; omega)⟩)
-      (fun c h => ⟨hsz_eq c h, fun _ => ⟨hlit_eq c h 0, hlit_eq c h 1⟩⟩) hch⟩,
-    htr,
-    dk6_flagsClean_congr hmv hnv (fun _ _ => by rw [hne _ (by unfold fkhIncons; omega)])
-      hinv.2.2.2.2.2⟩,
-    ⟨hne _ (by decide), hmv, fun c hc => by
-      have hlt : c < (scr[fkhNc]?.getD 0#32).toNat := Nat.lt_of_lt_of_le hc hinv.2.1.2.1
-      refine ⟨by dsimp only [dk6Aux]; rw [hmv, (hcl_eq c hlt).2.2], hsz_eq c hlt,
-        fun k hk => ⟨k, by rw [hsz_eq c hlt]; exact hk, hlit_eq c hlt k⟩⟩⟩,
-    by rw [hinc_eq]; exact hcid_ne⟩
+    exact BitVec.eq_of_toNat_eq (Nat.eq_zero_of_le_zero hli_lv)
+  exact ⟨⟨hbuf, hcl, hun, hwa, htr, hfl⟩, horig, by rw [hinc_eq]; exact hcid_ne⟩
 
 /-- Decision-level increment step in `solvePickExpr`: establishes `DefK6AssignPre` for
 `(best <<< 1) ||| ph` with reason `0xFFFFFFFF` and preserves `DefK6OrigPres`. -/
@@ -492,74 +484,59 @@ private theorem dk6_dec_step_ok {scra : List (BitVec 32)} {mv best ph lvl : BitV
   have hmin := fidK6BufOk_min_len hinv.1
   have hmv_hi := fidK6BufOk_mv_hi hinv.1; rw [hmv] at hmv_hi
   have hnv_le := hinv.2.1.1; rw [hmv] at hnv_le
+  have hlo : fkhLvl < 4224 := by decide
   have hne : ∀ j, j ≠ fkhLvl → scrb[j]? = scra[j]? := fun _ h => List.getElem?_set_ne h.symm
-  have hmv' : scrb[fkhMaxV]? = scra[fkhMaxV]? := hne fkhMaxV (by decide)
-  have hnv' : scrb[fkhNv]? = scra[fkhNv]? := hne fkhNv (by decide)
-  have hnc' : scrb[fkhNc]? = scra[fkhNc]? := hne fkhNc (by decide)
-  have hcl_eq : ∀ c < (scra[fkhNc]?.getD 0#32).toNat,
-      scrb[4224 + 29 * (scra[fkhMaxV]?.getD 0#32).toNat + c]? =
-        scra[4224 + 29 * (scra[fkhMaxV]?.getD 0#32).toNat + c]? ∧
-      scrb[4224 + 33 * (scra[fkhMaxV]?.getD 0#32).toNat + c]? =
-        scra[4224 + 33 * (scra[fkhMaxV]?.getD 0#32).toNat + c]? ∧
-      scrb[4224 + 37 * (scra[fkhMaxV]?.getD 0#32).toNat + c]? =
-        scra[4224 + 37 * (scra[fkhMaxV]?.getD 0#32).toNat + c]? :=
-    fun _ _ => ⟨hne _ (by unfold fkhLvl; omega), hne _ (by unfold fkhLvl; omega),
-      hne _ (by unfold fkhLvl; omega)⟩
-  have hsz_eq : ∀ c < (scra[fkhNc]?.getD 0#32).toNat, dk6Sz scrb c = dk6Sz scra c := fun c h => by
-    dsimp only [dk6Sz, dk6Meta]; rw [hmv', (hcl_eq c h).2.1]
-  have hlit_eq : ∀ c < (scra[fkhNc]?.getD 0#32).toNat, ∀ k, dk6Lit scrb c k = dk6Lit scra c k :=
-    fun c h k => by
-      dsimp only [dk6Lit, dk6Off]; rw [hmv', (hcl_eq c h).1]
-      have hgt : 4224 + 47 * (scra[fkhMaxV]?.getD 0#32).toNat +
-          (scra[4224 + 29 * (scra[fkhMaxV]?.getD 0#32).toNat + c]?.getD 0#32).toNat + k ≠
-          fkhLvl := by unfold fkhLvl; omega
-      exact congrArg (fun o => (o.getD 0#32).toNat) (hne _ hgt)
+  have ⟨_, hcl, hun, hwa, hfl, horig, hsl⟩ :=
+    dk6_set_hdr_core (val := lvl + 1#32) hinv hlo (by decide) (by decide) (by decide) (by decide)
+      (by decide) (by decide) (by decide)
   have ht := hinv.2.2.2.2.1
-  have hlvl_le_te : lvl.toNat ≤ (scra[fkhTrlEnd]?.getD 0#32).toNat := by
-    rw [hlvl]; exact ht.2.1
+  have hlvl_le_te : lvl.toNat ≤ (scra[fkhTrlEnd]?.getD 0#32).toNat := by rw [hlvl]; exact ht.2.1
   have hte_le_nv : (scra[fkhTrlEnd]?.getD 0#32).toNat ≤ (scra[fkhNv]?.getD 0#32).toNat := ht.1
-  have hlvl1_n : (lvl + 1#32).toNat = lvl.toNat + 1 := fa2_bv32_add1_toNat (by omega)
+  have hlvl1_n : (lvl + 1#32).toNat = lvl.toNat + 1 :=
+    fa2_bv32_add1_toNat (Nat.lt_of_le_of_lt (Nat.succ_le_succ
+      (Nat.le_trans hlvl_le_te (Nat.le_trans hte_le_nv (Nat.le_trans hnv_le hmv_hi)))) (by decide))
   have hlvl_b : scrb[fkhLvl]?.getD 0#32 = lvl + 1#32 := by
-    rw [List.getElem?_set_self (by unfold fidK6MinLen fkhLvl at *; omega), Option.getD_some]
+    rw [List.getElem?_set_self (Nat.lt_of_lt_of_le (by decide : fkhLvl < fidK6MinLen) hmin),
+      Option.getD_some]
   have hlit_n : lit.toNat = 2 * best.toNat + ph.toNat := by
-    have hsh : (best <<< 1#32).toNat = 2 * best.toNat := fa2_bv32_shl1_toNat (by omega)
-    have hph_cases : ph = 0#32 ∨ ph = 1#32 := by
-      rcases Nat.le_one_iff_eq_zero_or_eq_one.mp hph with h0 | h1
-      · left; exact BitVec.eq_of_toNat_eq h0
-      · right; exact BitVec.eq_of_toNat_eq h1
-    rcases hph_cases with rfl | rfl
-    · simp only [lit, BitVec.or_zero, hsh]; rfl
-    · change ((best <<< 1#32) ||| 1#32).toNat = 2 * best.toNat + 1
-      rw [BitVec.toNat_or, hsh, show (1#32 : BitVec 32).toNat = 1 from rfl]
-      apply Nat.eq_of_testBit_eq; intro k
-      rw [Nat.testBit_or]
-      cases k with
-      | zero => simp [Nat.testBit_zero]
-      | succ k =>
-        simp only [Nat.testBit_succ, Nat.div_eq_of_lt (by decide : 1 < 2), Nat.zero_testBit,
-          Bool.or_false, show (2 * best.toNat + 1) / 2 = best.toNat by omega,
-          show (2 * best.toNat) / 2 = best.toNat by omega]
+    have h2b : 2 * best.toNat + 1 < 2 ^ 32 :=
+      Nat.lt_of_le_of_lt (Nat.succ_le_succ (Nat.mul_le_mul_left 2
+        (Nat.le_trans (Nat.le_of_lt hbest_lt) (Nat.le_trans hnv_le hmv_hi)))) (by decide)
+    rcases Nat.le_one_iff_eq_zero_or_eq_one.mp hph with h0 | h1
+    · have hp0 : ph = 0#32 := BitVec.eq_of_toNat_eq h0
+      rw [h0, Nat.add_zero]; dsimp only [lit]; rw [hp0, BitVec.or_zero]
+      exact fa1_bv32_shl1 (Nat.lt_of_le_of_lt (Nat.le_succ _) h2b)
+    · have hp1 : ph = 1#32 := BitVec.eq_of_toNat_eq h1
+      rw [h1]; dsimp only [lit]; rw [hp1]; exact fa1_bv32_shl1_or1 h2b
+  have h2b_lt : 2 * best.toNat < 2 * (scra[fkhNv]?.getD 0#32).toNat :=
+    Nat.mul_lt_mul_of_pos_left hbest_lt (by decide)
+  have hlit_lt : lit.toNat < 2 * (scra[fkhNv]?.getD 0#32).toNat := by
+    rw [hlit_n]
+    have h1 : 2 * best.toNat + 2 ≤ 2 * (scra[fkhNv]?.getD 0#32).toNat := by
+      have h := Nat.mul_le_mul_left 2 (Nat.succ_le_of_lt hbest_lt)
+      rwa [Nat.mul_succ] at h
+    exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left (Nat.lt_succ_of_le hph) _) h1
   have hval_lit : scra[4224 + 9 * mv.toNat + lit.toNat]?.getD 0#32 = 0#32 := by
-    exact Classical.byContradiction fun hne0 => by
-      have ⟨i, hi, hdiv⟩ := (ht.2.2.2.2.1 lit.toNat (by omega)).mp (by rw [hmv]; exact hne0)
-      have hne2 := (ht.2.2.2.2.1 (2 * best.toNat) (by omega)).mpr
-        ⟨i, hi, by rw [hdiv]; omega⟩
-      rw [hmv, hunass] at hne2; exact hne2 rfl
+    refine Classical.byContradiction fun hne0 => ?_
+    have ⟨i, hi, hdiv⟩ := (ht.2.2.2.2.1 lit.toNat hlit_lt).mp (by rw [hmv]; exact hne0)
+    have hdiv_eq : lit.toNat / 2 = (2 * best.toNat) / 2 := by
+      rw [hlit_n, Nat.mul_add_div (by decide : 0 < 2),
+        Nat.div_eq_of_lt (Nat.lt_succ_of_le hph), Nat.add_zero,
+        Nat.mul_div_right _ (by decide)]
+    have hne2 := (ht.2.2.2.2.1 (2 * best.toNat) h2b_lt).mpr ⟨i, hi, hdiv.trans hdiv_eq⟩
+    rw [hmv, hunass] at hne2; exact hne2 rfl
   have htr1 : DefK6TrailOkAt scrb 1 := by
     dsimp only [DefK6TrailOkAt] at ht ⊢
-    rw [hmv', hnv', hnc', hlvl_b, hne fkhTrlEnd (by decide), hne fkhIncons (by decide)]
-    have hvar : ∀ v, scrb[4224 + v]? = scra[4224 + v]? := fun _ =>
-      hne _ (by unfold fkhLvl; omega)
+    rw [hne fkhMaxV (by decide), hne fkhNv (by decide), hne fkhNc (by decide),
+      hlvl_b, hne fkhTrlEnd (by decide), hne fkhIncons (by decide)]
+    have hvar : ∀ v, scrb[4224 + v]? = scra[4224 + v]? := fun _ => hne _ (ne_hdr1 hlo)
     have hrsn : ∀ v, scrb[4224 + (scra[fkhMaxV]?.getD 0#32).toNat + v]? =
-        scra[4224 + (scra[fkhMaxV]?.getD 0#32).toNat + v]? :=
-      fun _ => hne _ (by unfold fkhLvl; omega)
+        scra[4224 + (scra[fkhMaxV]?.getD 0#32).toNat + v]? := fun _ => hne _ (ne_hdr2 hlo)
     have htrl : ∀ i, scrb[4224 + 5 * (scra[fkhMaxV]?.getD 0#32).toNat + i]? =
-        scra[4224 + 5 * (scra[fkhMaxV]?.getD 0#32).toNat + i]? :=
-      fun _ => hne _ (by unfold fkhLvl; omega)
+        scra[4224 + 5 * (scra[fkhMaxV]?.getD 0#32).toNat + i]? := fun _ => hne _ (ne_hdr2 hlo)
     have hval : ∀ l, scrb[4224 + 9 * (scra[fkhMaxV]?.getD 0#32).toNat + l]? =
-        scra[4224 + 9 * (scra[fkhMaxV]?.getD 0#32).toNat + l]? :=
-      fun _ => hne _ (by unfold fkhLvl; omega)
-    refine ⟨ht.1, by rw [hlvl1_n]; omega,
+        scra[4224 + 9 * (scra[fkhMaxV]?.getD 0#32).toNat + l]? := fun _ => hne _ (ne_hdr2 hlo)
+    refine ⟨ht.1, by rw [hlvl1_n]; exact Nat.add_le_add_right hlvl_le_te 1,
       fun l hl => by rw [hval]; exact ht.2.2.1 l hl,
       fun l hl => by rw [hval, hval]; exact ht.2.2.2.1 l hl,
       fun l hl => by
@@ -570,7 +547,7 @@ private theorem dk6_dec_step_ok {scra : List (BitVec 32)} {mv best ph lvl : BitV
         rw [htrl, hval, hval, hvar]
         have hi0 := ht.2.2.2.2.2.1 i hi
         refine ⟨hi0.1, hi0.2.1, hi0.2.2.1, ?_, hi0.2.2.2.2⟩
-        rw [hlvl1_n, ← hlvl] at *; omega,
+        rw [hlvl1_n]; exact Nat.le_trans (hlvl ▸ hi0.2.2.2.1) (Nat.le_succ _),
       fun i j hij hj => by rw [htrl, htrl, hvar, hvar]; exact ht.2.2.2.2.2.2.1 i j hij hj,
       fun v hv => by rw [hval, hvar, hrsn]; exact ht.2.2.2.2.2.2.2.1 v hv,
       fun i j hji hi => by rw [htrl, htrl, hvar, hvar, hrsn]; exact ht.2.2.2.2.2.2.2.2.1 i j hji hi,
@@ -579,40 +556,24 @@ private theorem dk6_dec_step_ok {scra : List (BitVec 32)} {mv best ph lvl : BitV
         rcases ht.2.2.2.2.2.2.2.2.2.1 i hi with hdec | ⟨hrlt, ⟨k, hk, hlk⟩, hoth⟩
         · exact Or.inl hdec
         · refine Or.inr ⟨hrlt,
-            ⟨k, by rw [hsz_eq _ hrlt]; exact hk, by rw [hlit_eq _ hrlt k]; exact hlk⟩,
+            ⟨k, by rw [(hsl _ hrlt).1]; exact hk, by rw [(hsl _ hrlt).2 k]; exact hlk⟩,
             fun k0 hk0 hne' => ?_⟩
-          rw [hsz_eq _ hrlt] at hk0; rw [hlit_eq _ hrlt k0] at hne' ⊢
+          rw [(hsl _ hrlt).1] at hk0; rw [(hsl _ hrlt).2 k0] at hne' ⊢
           rcases hoth k0 hk0 hne' with ⟨j, hji, hj⟩
           exact ⟨j, hji, by rw [htrl]; exact hj⟩,
       fun hinc => by
         have ⟨hielt, hiall⟩ := ht.2.2.2.2.2.2.2.2.2.2 hinc
         refine ⟨hielt, fun k hk => ?_⟩
-        rw [hsz_eq _ hielt] at hk; rw [hlit_eq _ hielt k]
+        rw [(hsl _ hielt).1] at hk; rw [(hsl _ hielt).2 k]
         rcases hiall k hk with ⟨i, hi, hti, hl0⟩
         exact ⟨i, hi, by rw [htrl]; exact hti, by rw [hvar]; exact hl0⟩⟩
-  refine ⟨⟨dk6_clauses_congr hmv' hnv' hnc' (hne _ (by decide)) (hne _ (by decide)) hcl_eq
-      (fun _ _ => hne _ (by unfold fkhLvl; omega)) hinv.2.1,
-    dk6_units_congr hmv' (by rw [hnc']; exact Nat.le_refl _) (hne _ (by decide))
-      (fun _ _ => hne _ (by unfold fkhLvl; omega)) (fun c h => by rw [(hcl_eq c h).2.1]) hinv.2.2.1,
-    let ⟨chs, hch⟩ := hinv.2.2.2.1
-    ⟨chs, dk6_watches_congr hmv' hnv' (by rw [hnc']; exact Nat.le_refl _)
-      (fun _ _ => ⟨hne _ (by unfold fkhLvl; omega), hne _ (by unfold fkhLvl; omega)⟩)
-      (fun _ _ => ⟨hne _ (by unfold fkhLvl; omega), hne _ (by unfold fkhLvl; omega)⟩)
-      (fun c h => ⟨hsz_eq c h, fun _ => ⟨hlit_eq c h 0, hlit_eq c h 1⟩⟩) hch⟩,
-    dk6_flagsClean_congr hmv' hnv' (fun _ _ => by rw [hne _ (by unfold fkhLvl; omega)])
-      hinv.2.2.2.2.2,
-    by simpa only [ite_true] using htr1,
-    by rw [hnv']; omega,
-    by rw [hmv', hmv, hne _ (by unfold fkhLvl; omega)]; exact hval_lit,
-    Or.inl ⟨rfl, by rw [hlvl_b, hlvl1_n]; omega, fun i hi => by
+  refine ⟨⟨hcl, hun, hwa, hfl, by rw [ite_eq_left rfl]; exact htr1,
+    by rw [hne fkhNv (by decide)]; exact hlit_lt,
+    by rw [hne fkhMaxV (by decide), hmv, hne _ (ne_hdr2 hlo)]; exact hval_lit,
+    Or.inl ⟨rfl, by rw [hlvl_b, hlvl1_n]; exact Nat.succ_pos _, fun i hi => by
       rw [hne fkhTrlEnd (by decide)] at hi
-      rw [hmv', hlvl_b, hlvl1_n, hne _ (by unfold fkhLvl; omega), hne _ (by unfold fkhLvl; omega)]
-      have := (ht.2.2.2.2.2.1 i hi).2.2.2.1
-      rw [← hlvl] at this; omega⟩⟩,
-    ⟨hne _ (by decide), hmv', fun c hc => by
-      have hlt : c < (scra[fkhNc]?.getD 0#32).toNat := Nat.lt_of_lt_of_le hc hinv.2.1.2.1
-      refine ⟨by dsimp only [dk6Aux]; rw [hmv', (hcl_eq c hlt).2.2], hsz_eq c hlt,
-        fun k hk => ⟨k, by rw [hsz_eq c hlt]; exact hk, hlit_eq c hlt k⟩⟩⟩⟩
+      rw [hne fkhMaxV (by decide), hlvl_b, hlvl1_n, hne _ (ne_hdr2 hlo), hne _ (ne_hdr1 hlo)]
+      exact Nat.lt_succ_of_le (hlvl ▸ (ht.2.2.2.2.2.1 i hi).2.2.2.1)⟩⟩, horig⟩
 
 /-! ## 3. Call-Site & Store-Step Helpers -/
 
@@ -625,7 +586,8 @@ public theorem solve_step_set {h : FullHdr} {hp : BitVec 64} {Fr R : Mem 64 → 
     (hm : (Eq (h.At hp) ⋆ (array (t := i32) h.scratch_buf pk ⋆ (Fr ⋆ R))) m) :
     FidSolveInv scr0 mv nc0 pk ∧
       (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf pk ⋆ Fr ⋆ R) m :=
-  ⟨hpk ▸ fidSolveInv_set hk idx val hlo hhi h4206 h4207 h4214, by simpa only [sep_assoc] using hm⟩
+  ⟨hpk ▸ fidSolveInv_set hk idx val hlo hhi h4206 h4207 h4214,
+    sep_l4 ((sep_assoc (Eq (h.At hp)) _ _).symm ▸ hm)⟩
 
 public theorem solve_call_backtrack {Γ : Env} {P : SolveFrame} {hp : BitVec 64} {h : FullHdr}
     {Fr R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {scr0 scra : List (BitVec 32)}
@@ -807,31 +769,27 @@ private theorem dk6_unit_step_incons {scra : List (BitVec 32)} {mv ucid off ul :
   have hnc_le := hinv.1.2.2.2.2.1; rw [hmv] at hnc_le
   have ⟨hcid_lt, hsz1⟩ := hinv.2.2.1.2 ui hui
   rw [hmv, ← hucid] at hcid_lt hsz1
-  have hcid_ne : ucid ≠ 0xFFFFFFFF#32 := by
-    intro h; rw [h] at hcid_lt; change 4294967295 < _ at hcid_lt; omega
+  have hcid_ne : ucid ≠ 0xFFFFFFFF#32 := fun h =>
+    n_ne_lt_d (Nat.lt_of_lt_of_le hcid_lt (Nat.le_trans hnc_le (Nat.mul_le_mul_left 4 hmv_hi)))
+      rfl (congrArg BitVec.toNat h)
   refine dk6_inv_of_set_incons_lvl0 hinv hlvl0 hcid_ne hcid_lt (fun k hk => ?_)
-  have hk0 : k = 0 := by omega
+  have hk0 : k = 0 := Nat.lt_one_iff.mp (hsz1 ▸ hk)
   subst hk0
   have hlit0 : dk6Lit scra ucid.toNat 0 = ul.toNat := by
     dsimp only [dk6Lit, dk6Off]; rw [hmv, ← hoff, Nat.add_zero, ← hul]
   rw [hlit0]
   have ht := hinv.2.2.2.2.1
   have hval_xor : scra[4224 + 9 * mv.toNat + (ul.toNat ^^^ 1)]?.getD 0#32 = 1#32 := by
-    have hinvol : (ul.toNat ^^^ 1) ^^^ 1 = ul.toNat := by
-      have := fa1_nat_xor1_eq ul.toNat; have := fa1_nat_xor1_eq (ul.toNat ^^^ 1); omega
-    have := (ht.2.2.2.1 (ul.toNat ^^^ 1) (fa1_nat_xor1_lt hul_lt)).mpr
-    rw [hmv, hinvol] at this; exact this hval2
+    have h := (ht.2.2.2.1 (ul.toNat ^^^ 1) (fa1_nat_xor1_lt hul_lt)).mpr
+    rw [hmv, fa1_nat_xor1_inv] at h; exact h hval2
   have ⟨i, hi, hdiv⟩ := (ht.2.2.2.2.1 (ul.toNat ^^^ 1) (fa1_nat_xor1_lt hul_lt)).mp
     (by rw [hmv, hval_xor]; decide)
   have htrl1 := (ht.2.2.2.2.2.1 i hi).2.1
   rw [hmv] at htrl1 hdiv ⊢
   refine ⟨i, hi, ?_⟩
-  have hcases : (scra[4224 + 5 * mv.toNat + i]?.getD 0#32).toNat = ul.toNat ^^^ 1 ∨
-      (scra[4224 + 5 * mv.toNat + i]?.getD 0#32).toNat = ul.toNat := by
-    have := fa1_nat_xor1_eq ul.toNat; omega
-  rcases hcases with h1 | h2
+  rcases n_eq_or_xor1 hdiv with h1 | h2
   · exact h1
-  · rw [h2, hval2] at htrl1; cases htrl1
+  · rw [fa1_nat_xor1_inv] at h2; rw [h2, hval2] at htrl1; cases htrl1
 
 private theorem dk6_unit_step_assign_pre {scra : List (BitVec 32)} {mv ucid off ul : BitVec 32}
     {ui : Nat} (hinv : DefK6Inv scra) (hmv : scra[fkhMaxV]?.getD 0#32 = mv)
@@ -846,16 +804,17 @@ private theorem dk6_unit_step_assign_pre {scra : List (BitVec 32)} {mv ucid off 
   have hnc_le := hinv.1.2.2.2.2.1; rw [hmv] at hnc_le
   have ⟨hcid_lt, hsz1⟩ := hinv.2.2.1.2 ui hui
   rw [hmv, ← hucid] at hcid_lt hsz1
-  have hcid_ne : ucid ≠ 0xFFFFFFFF#32 := by
-    intro h; rw [h] at hcid_lt; change 4294967295 < _ at hcid_lt; omega
+  have hcid_ne : ucid ≠ 0xFFFFFFFF#32 := fun h =>
+    n_ne_lt_d (Nat.lt_of_lt_of_le hcid_lt (Nat.le_trans hnc_le (Nat.mul_le_mul_left 4 hmv_hi)))
+      rfl (congrArg BitVec.toNat h)
   have hlit0 : dk6Lit scra ucid.toNat 0 = ul.toNat := by
     dsimp only [dk6Lit, dk6Off]; rw [hmv, ← hoff, Nat.add_zero, ← hul]
   refine ⟨hinv.2.1, hinv.2.2.1, hinv.2.2.2.1, hinv.2.2.2.2.2,
-    (by split <;> first | exact absurd ‹_› hcid_ne | exact hinv.2.2.2.2.1),
+    by rw [ite_eq_right hcid_ne]; exact hinv.2.2.2.2.1,
     hul_lt, by rw [hmv]; exact hval0,
-    Or.inr ⟨hcid_ne, hcid_lt, ⟨0, by omega, hlit0⟩, fun k hk hne => by
-      have : k = 0 := by omega
-      subst this; exact (hne hlit0).elim⟩⟩
+    Or.inr ⟨hcid_ne, hcid_lt, ⟨0, hsz1 ▸ (by decide : 0 < 1), hlit0⟩, fun k hk hne => by
+      have hk0 : k = 0 := Nat.lt_one_iff.mp (hsz1 ▸ hk)
+      subst hk0; exact (hne hlit0).elim⟩⟩
 
 public theorem solve_unit_loop_wp {Γ : Env} {P : SolveFrame} {hp : BitVec 64} {h : FullHdr}
     {Fr R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {scr0 scr_in : List (BitVec 32)}
@@ -903,49 +862,58 @@ public theorem solve_unit_loop_wp {Γ : Env} {P : SolveFrame} {hp : BitVec 64} {
   have hmv_a : scra[fkhMaxV]?.getD 0#32 = mv := by rw [hka.2.2.2.2.1, hmv_eq]
   have hnv_a : scra[fkhNv]?.getD 0#32 = nv := by rw [hka.2.2.2.2.2.2.2, hnv_eq]
   refine scr_jnz_ult (fun hidx_lt => ?_) (fun _ => hCont scra ma hka hsema hma)
-  have hma' : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scra ⋆ (Fr ⋆ R)) ma := by
-    simpa only [sep_assoc] using hma
-  have hidx1 : (idx + 1#32).toNat = idx.toNat + 1 := fa2_bv32_add1_toNat (by omega)
-  have hi_uni : 4224 + 41 * mv.toNat + idx.toNat < scra.length := by omega
-  refine scr_off_load_wp (scr_off_k_add 41 (by omega)) hi_uni hma' ?_
+  have hma' : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scra ⋆ (Fr ⋆ R)) ma := sep_r4 hma
+  have hmv_hi : mv.toNat ≤ 8192 := by have := fidK6BufOk_mv_hi hka.1; rwa [hmv_a] at this
+  have hidx_2m := Nat.lt_of_lt_of_le hidx_lt hnuni_le
+  have hidx1 : (idx + 1#32).toNat = idx.toNat + 1 :=
+    fa2_bv32_add1_toNat (n_succ_lt_u32 2 hidx_2m hmv_hi rfl)
+  have hi_uni : 4224 + 41 * mv.toNat + idx.toNat < scra.length :=
+    hla.symm ▸ k_reg_lt_len 41 2 hidx_2m hfit rfl
+  refine scr_off_load_wp (scr_off_k_add_lt 41 (hla ▸ hi_uni) hlt_cap) hi_uni hma' ?_
   generalize huc : scra[4224 + 41 * mv.toNat + idx.toNat]'hi_uni = ucid
   refine wp_join0 (fun mb => ∃ scrb, UMem scrb mb)
     (fun _ mb ⟨scrb, hkb, hnunb, hacb, hsemb, hmb⟩ => by
       rw [Blocks.get_here]
       refine head_wp_add (va := idx) (vb := 1#32) rfl rfl ?_; dsimp only
-      exact head_wp_jump rfl rfl (hL1 (idx + 1#32, scrb) mb (by dsimp only; rw [hidx1]; omega)
-        ⟨by dsimp only; rw [hidx1]; omega, hkb, hnunb, hacb, hsemb, hmb⟩))
+      exact head_wp_jump rfl rfl (hL1 (idx + 1#32, scrb) mb
+        (by dsimp only; rw [hidx1]; exact Nat.sub_lt_sub_left hidx_lt (Nat.lt_succ_self _))
+        ⟨by dsimp only; rw [hidx1]; exact Nat.succ_le_of_lt hidx_lt,
+          hkb, hnunb, hacb, hsemb, hmb⟩))
     (fun _ hJ1 => ?_)
   refine scr_jnz_ult (fun huc_lt => ?_)
     (fun _ => head_wp_jump rfl rfl (hJ1 ma ⟨scra, hka, hnuna, haca, hsema, hma⟩))
-  have hi_off : 4224 + 29 * mv.toNat + ucid.toNat < scra.length := by omega
-  refine scr_off_load_wp (scr_off_k_add 29 (by omega)) hi_off hma' ?_
+  have hi_off : 4224 + 29 * mv.toNat + ucid.toNat < scra.length :=
+    hla.symm ▸ k_reg_lt_len 29 4 (Nat.lt_of_lt_of_le huc_lt hnc_le) hfit rfl
+  refine scr_off_load_wp (scr_off_k_add_lt 29 (hla ▸ hi_off) hlt_cap) hi_off hma' ?_
   generalize hoff : scra[4224 + 29 * mv.toNat + ucid.toNat]'hi_off = off
   refine wp_join0 (fun mb => ∃ scrb, UMem scrb mb)
     (fun _ mb h_pack => by rw [Blocks.get_here]; exact head_wp_jump rfl rfl (hJ1 mb h_pack))
     (fun _ hJ2 => ?_)
   refine scr_jnz_ult (fun hoff_lt => ?_)
     (fun _ => head_wp_jump rfl rfl (hJ2 ma ⟨scra, hka, hnuna, haca, hsema, hma⟩))
-  have hi_ar : 4224 + 47 * mv.toNat + off.toNat < scra.length := by omega
-  refine scr_off_load_wp (scr_off_k_add 47 (by omega)) hi_ar hma' ?_
+  have hi_ar : 4224 + 47 * mv.toNat + off.toNat < scra.length :=
+    hla.symm ▸ k_ar_lt_len hoff_lt hfit
+  refine scr_off_load_wp (scr_off_k_add_lt 47 (hla ▸ hi_ar) hlt_cap) hi_ar hma' ?_
   generalize hul : scra[4224 + 47 * mv.toNat + off.toNat]'hi_ar = ul
   refine wp_join0 (fun mb => ∃ scrb, UMem scrb mb)
     (fun _ mb h_pack => by rw [Blocks.get_here]; exact head_wp_jump rfl rfl (hJ2 mb h_pack))
     (fun _ hJ3 => ?_)
-  have h2nv : (nv <<< (1 : Nat)).toNat = 2 * nv.toNat := scr_bv32_shl1_nat (by omega)
+  have h2nv : (nv <<< (1 : Nat)).toNat = 2 * nv.toNat :=
+    scr_bv32_shl1_nat (n_mul_u32 2 (Nat.le_trans hnv_le hmv_hi) rfl)
   refine head_wp_shl_imm (va := nv) (c := 1) rfl rfl ?_; dsimp only
   refine scr_jnz_ult (fun hul_lt => ?_)
     (fun _ => head_wp_jump rfl rfl (hJ3 ma ⟨scra, hka, hnuna, haca, hsema, hma⟩))
   have hul_2nv : ul.toNat < 2 * nv.toNat := by rw [← h2nv]; exact hul_lt
-  have hi_val : 4224 + 9 * mv.toNat + ul.toNat < scra.length := by omega
-  refine scr_off_load_wp (scr_off_k_add 9 (by omega)) hi_val hma' ?_
+  have hi_val : 4224 + 9 * mv.toNat + ul.toNat < scra.length :=
+    hla.symm ▸ k_reg_lt_len 9 2 (Nat.lt_of_lt_of_le hul_2nv (n_mul2_le hnv_le)) hfit rfl
+  refine scr_off_load_wp (scr_off_k_add_lt 9 (hla ▸ hi_val) hlt_cap) hi_val hma' ?_
   generalize huv : scra[4224 + 9 * mv.toNat + ul.toNat]'hi_val = uv
   refine scr_jnz_eq_imm (fun huv2 => ?_) (fun _ => ?_)
-  · have h4199 : 4199 < scra.length := by omega
+  · have h4199 : 4199 < scra.length := hla.symm ▸ k_hdr_lt hfit rfl
     refine scr_imm_store_wp (n := 4199) rfl h4199 hma' fun mf hmf => head_wp_ret rfl ?_
     refine hQret 20#64 (scra.set 4199 ucid) mf
       (fidSolveInv_set hka 4199 ucid (by decide) (by decide) (by decide) (by decide) (by decide))
-      (fun hinv0 => ?_) (by simpa only [sep_assoc] using hmf)
+      (fun hinv0 => ?_) (sep_l4 hmf)
     have ⟨hinva, horiga, hlvl0⟩ := hsema hinv0
     have h1 := dk6_unit_step_incons (ucid := ucid) (off := off) (ul := ul) hinva hmv_a hlvl0
       (Nat.lt_of_lt_of_le hidx_lt hnuna)
@@ -1083,38 +1051,42 @@ private theorem solve_scan_heap_wp {Γ : Env} {hp : BitVec 64} {h : FullHdr}
         best.toNat < nv.toNat ∧ scr[4224 + 9 * mv.toNat + 2 * best.toNat]?.getD 0#32 = 0#32) →
       J_exit (cur, best, cnt, ()) m_in) :
     wp Γ Q X (solveScanHeapExpr J_exit h.scratch_buf mv nv miss start) m_in := by
+  have hm' : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr ⋆ (Fr ⋆ R)) m_in := sep_r4 hm
   dsimp only [solveScanHeapExpr, solveScrOffPtr, solveScrPtr]
   refine wp_while_state_pure (ts := [i32, i32]) (α := BitVec 32 × BitVec 32)
     (fun st => (st.1, st.2, ())) (fun st => nv.toNat - st.2.toNat)
-    (fun st => st.2.toNat ≤ nv.toNat) ?_ ?_
-  · intro _ hLh
-    sym =>
-      fsteps_nogrp
-      ftactic => exact hLh (start, 0#32) (Nat.zero_le _)
-  · rintro _ ⟨cur, cnt⟩ hcnt_le hLh
-    dsimp only at hcnt_le hLh
-    rw [Blocks.get_here]
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-        refine fun _ => ⟨by assumption, ?_⟩
-        have hcur_lt : cur.toNat < nv.toNat := by assumption
-        have hsh : (cur <<< (1 : Nat)).toNat = 2 * cur.toNat := by
-          have := fa2_bv32_shl1_toNat (x := cur) (by omega); exact this
-        have hi_eq : (4224 + 9 % 2 ^ 32 * mv.toNat + (cur <<< (1 : Nat)).toNat) % 2 ^ 32 =
-            4224 + 9 * mv.toNat + 2 * cur.toNat := by rw [hsh]; omega
-        rw [fa2_list_getElem?_getD_eq (by omega)]
-        exact (by congr 1; exact hi_eq.symm :
-          scr[4224 + 9 * mv.toNat + 2 * cur.toNat]'(by omega) =
-          scr[(4224 + 9 % 2 ^ 32 * mv.toNat + (cur <<< (1 : Nat)).toNat) % 2 ^ 32]'(by
-            rw [hi_eq]; omega)).trans hc
-      · ftactic =>
-        have hcnt_lt : cnt.toNat < nv.toNat := by assumption
-        have hcnt1 : (cnt + 1#32).toNat = cnt.toNat + 1 := fa2_bv32_add1_toNat (by omega)
-        exact hLh (_, cnt + 1#32) (by dsimp only; rw [hcnt1]; omega)
-          (by dsimp only; rw [hcnt1]; omega)
-      · ftactic => exact fun hn => (hn hmiss).elim
-      · ftactic => exact fun hn => (hn hmiss).elim
+    (fun st => st.2.toNat ≤ nv.toNat)
+    (fun _ hLh => head_wp_jump rfl rfl (hLh (start, 0#32) (Nat.zero_le _))) ?_
+  rintro _ ⟨cur, cnt⟩ hcnt_le hLh
+  dsimp only at hcnt_le hLh; rw [Blocks.get_here]; dsimp only
+  refine scr_jnz_ult (fun hcur_lt => ?_)
+    (fun _ => head_wp_jump rfl rfl (hJ cur miss cnt fun hn => (hn hmiss).elim))
+  refine scr_jnz_ult (fun hcnt_lt => ?_)
+    (fun _ => head_wp_jump rfl rfl (hJ cur miss cnt fun hn => (hn hmiss).elim))
+  have hcur_mv := Nat.lt_of_lt_of_le hcur_lt hnv_le
+  have h2cur_lt : 2 * cur.toNat < 2 * mv.toNat := Nat.mul_lt_mul_of_pos_left hcur_mv (by decide)
+  have hsh : (cur <<< (1 : Nat)).toNat = 2 * cur.toNat :=
+    scr_bv32_shl1_nat (n_mul_u32 2 (Nat.le_trans (Nat.le_of_lt hcur_mv) hmv_hi) rfl)
+  refine head_wp_shl_imm (va := cur) (c := 1) rfl rfl ?_; dsimp only
+  have hi_v2 : 4224 + 9 * mv.toNat + 2 * cur.toNat < scr.length :=
+    k_reg_lt_len0 9 2 h2cur_lt hlen rfl
+  have ho_v2 : (4224#32 + 9#32 * mv + (cur <<< (1 : Nat))).toNat =
+      4224 + 9 * mv.toNat + 2 * cur.toNat := by
+    rw [← hsh]; exact scr_off_k_add 9 (hsh.symm ▸ u32_reg 9 2 h2cur_lt hmv_hi)
+  refine scr_off_load_wp ho_v2 hi_v2 hm' ?_
+  refine scr_jnz_eq_imm
+    (fun hv0 => head_wp_jump rfl rfl (hJ cur cur cnt fun _ =>
+      ⟨hcur_lt, by rw [fa2_list_getElem?_getD_eq hi_v2]; exact hv0⟩))
+    (fun _ => ?_)
+  have hi_nxt : 4224 + 2 * mv.toNat + cur.toNat < scr.length :=
+    k_reg_lt_len0 2 1 (k_mul1 hcur_mv) hlen rfl
+  refine scr_off_load_wp (scr_off_k_add 2 (u32_reg 2 1 (k_mul1 hcur_mv) hmv_hi)) hi_nxt hm' ?_
+  have hcnt1 : (cnt + 1#32).toNat = cnt.toNat + 1 :=
+    fa2_bv32_add1_toNat (n_succ_lt_u32 1 (k_mul1 (Nat.lt_of_lt_of_le hcnt_lt hnv_le)) hmv_hi rfl)
+  refine head_wp_add (va := cnt) (vb := 1#32) rfl rfl ?_; dsimp only
+  exact head_wp_jump rfl rfl (hLh (_, cnt + 1#32)
+    (by dsimp only; rw [hcnt1]; exact Nat.sub_lt_sub_left hcnt_lt (Nat.lt_succ_self _))
+    (by dsimp only; rw [hcnt1]; exact Nat.succ_le_of_lt hcnt_lt))
 
 public theorem solve_pick_wp {Γ : Env} {P : SolveFrame} {hp : BitVec 64} {h : FullHdr}
     {Fr R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {J_main : Cont [i32]}
@@ -1140,143 +1112,129 @@ public theorem solve_pick_wp {Γ : Env} {P : SolveFrame} {hp : BitVec 64} {h : F
       (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrb ⋆ Fr ⋆ R) mb →
       J_main (confl, ()) mb) :
     wp Γ Q X (solvePickExpr J_main h.scratch_buf hp mv nv cur0) ma := by
+  have _ := hmv_lo
   have hmv_s : scra[fkhMaxV]?.getD 0#32 = mv := by rw [hka.2.2.2.2.1, hmv_eq]
   have hnv_s : scra[fkhNv]?.getD 0#32 = nv := by rw [hka.2.2.2.2.2.2.2, hnv_eq]
-  have hlen_scr : 4224 + 47 * mv.toNat ≤ scra.length := by
-    have := hka.1.2.2.1; rw [hmv_s] at this; omega
+  have hlen_scr : 4224 + 47 * mv.toNat ≤ scra.length :=
+    Nat.le_trans (Nat.le_add_right _ _) (hmv_s ▸ hka.1.2.2.1)
+  have hma' : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scra ⋆ (Fr ⋆ R)) ma := sep_r4 hma
   let PickOk : BitVec 32 → Prop := fun b =>
     b ≠ 4294967295#32 →
       b.toNat < nv.toNat ∧ scra[4224 + 9 * mv.toNat + 2 * b.toNat]?.getD 0#32 = 0#32
   dsimp only [solvePickExpr, solveScrOffPtr, solveScrImmPtr, solveScrPtr]
   refine wp_join_state_pure (ts := [i32, i32, i32]) (α := BitVec 32 × BitVec 32 × BitVec 32)
-    (fun st => (st.1, st.2.1, st.2.2, ())) (fun st => PickOk st.2.1) ?_ ?_
-  · rintro _ ⟨cur1, best1, cnt1⟩ hbest1
-    dsimp only at hbest1
-    rw [Blocks.get_here]
-    refine wp_join_state_pure (ts := [i32, i32, i32]) (α := BitVec 32 × BitVec 32 × BitVec 32)
-      (fun st => (st.1, st.2.1, st.2.2, ())) (fun st => PickOk st.2.1) ?_ ?_
-    · rintro _ ⟨cur2, best2, cnt2⟩ hbest2
-      dsimp only at hbest2
-      rw [Blocks.get_here]
+    (fun st => (st.1, st.2.1, st.2.2, ())) (fun st => PickOk st.2.1) ?_
+    (fun _ hJ1 => solve_scan_heap_wp hmv_hi hnv_le hlen_scr hma rfl
+      fun cur best cnt hb => hJ1 (cur, best, cnt) hb)
+  rintro _ ⟨cur1, best1, cnt1⟩ hbest1
+  dsimp only at hbest1; rw [Blocks.get_here]; dsimp only
+  refine wp_join_state_pure (ts := [i32, i32, i32]) (α := BitVec 32 × BitVec 32 × BitVec 32)
+    (fun st => (st.1, st.2.1, st.2.2, ())) (fun st => PickOk st.2.1) ?_ (fun _ hJ2 => ?_)
+  · rintro _ ⟨cur2, best2, cnt2⟩ hbest2
+    dsimp only at hbest2; rw [Blocks.get_here]; dsimp only
+    refine wp_join_state_pure (ts := [i32, i32]) (α := BitVec 32 × BitVec 32)
+      (fun st => (st.1, st.2, ())) (fun st => PickOk st.2) ?_ (fun _ hJ3 => ?_)
+    · rintro _ ⟨_, best⟩ hbest
+      dsimp only at hbest; rw [Blocks.get_here]; dsimp only
+      refine scr_jnz_eq_imm
+        (fun _ => head_wp_ret rfl (hQret 10#64 scra ma hka
+          (fun hinv0 => let ⟨hi, ho⟩ := hsema hinv0; ⟨hi, ho, fun h => by cases h⟩) hma))
+        (fun hbest_ne => ?_)
+      have ⟨hbest_lt, hbest_un⟩ := hbest hbest_ne
+      have hbest_mv := Nat.lt_of_lt_of_le hbest_lt hnv_le
+      have h4202 : 4202 < scra.length := k_hdr_lt0 hlen_scr rfl
+      refine scr_imm_store_wp (n := 4202) rfl h4202 hma' fun m1 hm1 => ?_
+      have hi_ph : 4224 + 6 * mv.toNat + best.toNat < (scra.set 4202 best).length :=
+        scr_len_set_lt (k_reg_lt_len0 6 1 (k_mul1 hbest_mv) hlen_scr rfl)
+      refine scr_off_load_wp (scr_off_k_add 6 (u32_reg 6 1 (k_mul1 hbest_mv) hmv_hi)) hi_ph hm1 ?_
+      have h4213 : 4213 < (scra.set 4202 best).length :=
+        scr_len_set_lt (k_hdr_lt0 hlen_scr rfl)
+      refine scr_imm_load_wp (n := 4213) rfl h4213 hm1 ?_
+      refine head_wp_xor rfl rfl <| head_wp_and rfl rfl ?_; dsimp only
+      refine scr_imm_ptr_wp (n := 4195) rfl ?_
+      have h4195 : 4195 < (scra.set 4202 best).length :=
+        scr_len_set_lt (k_hdr_lt0 hlen_scr rfl)
+      refine scr_imm_load_wp (n := 4195) rfl h4195 hm1 ?_
+      refine head_wp_add rfl rfl ?_; dsimp only
+      refine scr_store_at_wp h4195 hm1 fun m2 hm2 => ?_
+      refine head_wp_shl_imm (va := best) (c := 1) rfl rfl <| head_wp_or rfl rfl ?_; dsimp only
+      have hka1 := fidSolveInv_set hka 4202 best (by decide) (by decide)
+        (by decide) (by decide) (by decide)
+      refine solve_call_assign hAsgn hP
+        (fidSolveInv_set hka1 4195 _ (by decide) (by decide) (by decide) (by decide) (by decide))
+        (sep_l4 hm2) ?_
+      intro scrc mc hkc _ _ hsem_bc hmc
+      refine solve_call_propagate hProp hP hkc hmc ?_
+      intro confl scrd md hkd _ hprop_cd hmd
+      refine hJmain confl scrd md hkd (fun hinv0 => ?_) hmd
+      have ⟨hinva, horiga⟩ := hsema hinv0
+      have ⟨hinva1, horig_a1⟩ :=
+        dk6_inv_of_set_solve_hdr (idx := 4202) (val := best) (Or.inl rfl) hinva
+      have hmv_a1 : (scra.set 4202 best)[fkhMaxV]?.getD 0#32 = mv := by
+        rw [List.getElem?_set_ne (by decide), hmv_s]
+      have hnv_a1 : (scra.set 4202 best)[fkhNv]?.getD 0#32 = nv := by
+        rw [List.getElem?_set_ne (by decide), hnv_s]
+      have hun_a1 : (scra.set 4202 best)[4224 + 9 * mv.toNat + 2 * best.toNat]?.getD 0#32 =
+          0#32 := by
+        rw [List.getElem?_set_ne (k_hdr_ne_reg_d rfl)]; exact hbest_un
+      have hph_le : ((((scra.set 4202 best)[4224 + 6 * mv.toNat + best.toNat]'hi_ph ^^^
+          (scra.set 4202 best)[4213]'h4213) &&& 1#32) : BitVec 32).toNat ≤ 1 := by
+        rw [BitVec.toNat_and]; exact Nat.and_le_right
+      have hlvl_a1 : (scra.set 4202 best)[4195]'h4195 =
+          (scra.set 4202 best)[fkhLvl]?.getD 0#32 :=
+        (fa2_list_getElem?_getD_eq h4195).symm
+      have ⟨hpre_b, horig_12⟩ :=
+        dk6_dec_step_ok hinva1 hmv_a1 (by rw [hnv_a1]; exact hbest_lt) hun_a1 hph_le hlvl_a1
+      have ⟨hinvc, horig_bc⟩ := hsem_bc hpre_b
+      have ⟨hinvd, horig_cd, hconfl⟩ := hprop_cd hinvc
+      refine ⟨hinvd,
+        dk6_origPres_trans horiga (dk6_origPres_trans horig_a1
+          (dk6_origPres_trans horig_12 (dk6_origPres_trans horig_bc horig_cd))),
+        by rw [horig_cd.2.1]; exact hconfl⟩
+    · refine scr_jnz_eq_imm (fun hmiss => ?_)
+        (fun _ => head_wp_jump rfl rfl (hJ3 (cur2, best2) hbest2))
       refine wp_join_state_pure (ts := [i32, i32]) (α := BitVec 32 × BitVec 32)
-        (fun st => (st.1, st.2, ())) (fun st => PickOk st.2) ?_ ?_
-      · rintro _ ⟨_, best⟩ hbest
-        dsimp only at hbest
-        rw [Blocks.get_here]
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-            exact hQret 10#64 scra ma hka
-              (fun hinv0 => let ⟨hi, ho⟩ := hsema hinv0; ⟨hi, ho, fun h => by cases h⟩) hma
-          · ftactic =>
-            rename_i m1_st pk1 hpk1 _ _ m2_st pk2 hpk2 _ hm2_st
-            have ⟨hbest_lt, hbest_un⟩ := hbest hc
-            have hka1 : FidSolveInv scr0 (scr0[fkhMaxV]?.getD 0#32).toNat
-                (scr0[fkhOrigNc]?.getD 0#32).toNat _ :=
-              fidSolveInv_set hka 4202 best (by decide) (by decide)
-                (by decide) (by decide) (by decide)
-            change pk1 = scra.set 4202 best at hpk1
-            change pk2 = pk1.set 4195 _ at hpk2
-            have hstep := solve_step_set (hk := hpk1 ▸ hka1)
-              (idx := 4195) (by decide) (by decide) (by decide) (by decide) (by decide)
-              hpk2 hm2_st
-            refine solve_call_assign hAsgn hP hstep.1 hstep.2 ?_
-            intro scrc mc hkc _ _ hsem_bc hmc
-            refine solve_call_propagate hProp hP hkc hmc ?_
-            intro confl scrd md hkd _ hprop_cd hmd
-            refine hJmain confl scrd md hkd (fun hinv0 => ?_) hmd
-            have ⟨hinva, horiga⟩ := hsema hinv0
-            have ⟨hinva1, horig_a1⟩ :=
-              dk6_inv_of_set_solve_hdr (idx := 4202) (val := best) (Or.inl rfl) hinva
-            have hmv_a1 : (scra.set 4202 best)[fkhMaxV]?.getD 0#32 = mv := by
-              rw [List.getElem?_set_ne (by decide), hmv_s]
-            have hnv_a1 : (scra.set 4202 best)[fkhNv]?.getD 0#32 = nv := by
-              rw [List.getElem?_set_ne (by decide), hnv_s]
-            have hun_a1 : (scra.set 4202 best)[4224 + 9 * mv.toNat + 2 * best.toNat]?.getD 0#32 =
-                0#32 := by
-              rw [List.getElem?_set_ne (by omega)]; exact hbest_un
-            have hi6 : (4224#32 + 6#32 * mv + best).toNat = 4224 + 6 * mv.toNat + best.toNat :=
-              fa1_k6_off_add mv best (k := 6) hmv_hi (by decide) (by omega)
-            have hph_le : (((pk1[(4224#32 + 6#32 * mv + best).toNat]'(by
-                rw [hpk1, List.length_set, hi6]; omega) ^^^
-                pk1[16852 / 4]'(by rw [hpk1, List.length_set]; omega)) &&&
-                1#32) : BitVec 32).toNat ≤ 1 := by
-              rw [BitVec.toNat_and]; exact Nat.and_le_right
-            have hlvl_a1 : pk1[4195]'(by rw [hpk1, List.length_set]; omega) =
-                (scra.set 4202 best)[fkhLvl]?.getD 0#32 := by
-              subst hpk1; exact (fa2_list_getElem?_getD_eq (by rw [List.length_set]; omega)).symm
-            have ⟨hpre_b, horig_12⟩ :=
-              dk6_dec_step_ok hinva1 hmv_a1 (by rw [hnv_a1]; exact hbest_lt) hun_a1 hph_le hlvl_a1
-            have ⟨hinvc, horig_bc⟩ := hsem_bc (by subst hpk2; subst hpk1; exact hpre_b)
-            have ⟨hinvd, horig_cd, hconfl⟩ := hprop_cd hinvc
-            refine ⟨hinvd,
-              dk6_origPres_trans horiga
-                (dk6_origPres_trans horig_a1
-                  (dk6_origPres_trans (by subst hpk2; subst hpk1; exact horig_12)
-                    (dk6_origPres_trans horig_bc horig_cd))),
-              by simpa only [horig_cd.2.1] using hconfl⟩
-      · intro _ hJ3
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-            have hmiss : best2 = 4294967295#32 := hc
-            refine wp_join_state_pure (ts := [i32, i32]) (α := BitVec 32 × BitVec 32)
-              (fun st => (st.1, st.2, ())) (fun st => PickOk st.2) ?_ ?_
-            · rintro _ ⟨cur3, best3⟩ h3
-              rw [Blocks.get_here]; exact hJ3 (cur3, best3) h3
-            · intro _ hJ3i
-              refine wp_while_state_pure (ts := [i32]) (α := BitVec 32)
-                (fun cur => (cur, ())) (fun cur => nv.toNat - cur.toNat)
-                (fun cur => cur.toNat ≤ nv.toNat) ?_ ?_
-              · intro _ hL3
-                sym =>
-                  fsteps_nogrp
-                  ftactic => exact Nat.zero_le _
-              · rintro _ cur hcur_le hL3
-                rw [Blocks.get_here]
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                    refine hJ3i (cur, cur) (fun _ => ⟨by assumption, ?_⟩)
-                    have hcur_lt : cur.toNat < nv.toNat := by assumption
-                    have hsh : (cur <<< (1 : Nat)).toNat = 2 * cur.toNat := by
-                      have := fa2_bv32_shl1_toNat (x := cur) (by omega); exact this
-                    have hi_eq :
-                        (4224 + 9 % 2 ^ 32 * mv.toNat + (cur <<< (1 : Nat)).toNat) % 2 ^ 32 =
-                        4224 + 9 * mv.toNat + 2 * cur.toNat := by rw [hsh]; omega
-                    dsimp only
-                    rw [fa2_list_getElem?_getD_eq (by omega)]
-                    exact (by congr 1; exact hi_eq.symm :
-                      scra[4224 + 9 * mv.toNat + 2 * cur.toNat]'(by omega) =
-                      scra[(4224 + 9 % 2 ^ 32 * mv.toNat + (cur <<< (1 : Nat)).toNat) % 2 ^ 32]'(by
-                        rw [hi_eq]; omega)).trans hc
-                  · ftactic =>
-                    have hcur_lt : cur.toNat < nv.toNat := by assumption
-                    have hcur1 : (cur + 1).toNat = cur.toNat + 1 :=
-                      fa2_bv32_add1_toNat (by omega)
-                    rw [hcur1]; omega
-                  · ftactic =>
-                    have hcur_lt : cur.toNat < nv.toNat := by assumption
-                    have hcur1 : (cur + 1).toNat = cur.toNat + 1 :=
-                      fa2_bv32_add1_toNat (by omega)
-                    rw [hcur1]; omega
-                  · ftactic => exact hJ3i (cur, best2) (fun hn => (hn hmiss).elim)
-          · ftactic => exact hJ3 (cur2, best2) hbest2
-    · intro _ hJ2
-      sym =>
-        fsteps_nogrp
-        · ftactic =>
-          have hmiss : best1 = 4294967295#32 := hc
-          refine wp_join_state_pure (ts := [i32, i32, i32]) (α := BitVec 32 × BitVec 32 × BitVec 32)
-            (fun st => (st.1, st.2.1, st.2.2, ())) (fun st => PickOk st.2.1) ?_ ?_
-          · rintro _ ⟨cur2, best2, cnt2⟩ h2
-            rw [Blocks.get_here]; exact hJ2 (cur2, best2, cnt2) h2
-          · intro _ hJ2i
-            exact solve_scan_heap_wp hmv_hi hnv_le hlen_scr hma hmiss
-              (fun cur best cnt hb => hJ2i (cur, best, cnt) hb)
-        · ftactic => exact hJ2 (cur1, best1, cnt1) hbest1
-  · intro _ hJ1
-    exact solve_scan_heap_wp hmv_hi hnv_le hlen_scr hma rfl
-      (fun cur best cnt hb => hJ1 (cur, best, cnt) hb)
+        (fun st => (st.1, st.2, ())) (fun st => PickOk st.2)
+        (fun _ ⟨cur3, best3⟩ h3 => by
+          rw [Blocks.get_here]; exact head_wp_jump rfl rfl (hJ3 (cur3, best3) h3))
+        (fun _ hJ3i => ?_)
+      refine wp_while_state_pure (ts := [i32]) (α := BitVec 32)
+        (fun cur => (cur, ())) (fun cur => nv.toNat - cur.toNat)
+        (fun cur => cur.toNat ≤ nv.toNat)
+        (fun _ hL3 => head_wp_jump rfl rfl (hL3 0#32 (Nat.zero_le _))) ?_
+      rintro _ cur hcur_le hL3
+      rw [Blocks.get_here]; dsimp only
+      refine scr_jnz_ult (fun hcur_lt => ?_)
+        (fun _ => head_wp_jump rfl rfl (hJ3i (cur, best2) fun hn => (hn hmiss).elim))
+      have hcur_mv := Nat.lt_of_lt_of_le hcur_lt hnv_le
+      have h2cur_lt : 2 * cur.toNat < 2 * mv.toNat := Nat.mul_lt_mul_of_pos_left hcur_mv (by decide)
+      have hsh : (cur <<< (1 : Nat)).toNat = 2 * cur.toNat :=
+        scr_bv32_shl1_nat (n_mul_u32 2 (Nat.le_trans (Nat.le_of_lt hcur_mv) hmv_hi) rfl)
+      refine head_wp_shl_imm (va := cur) (c := 1) rfl rfl ?_; dsimp only
+      have hi_v2 : 4224 + 9 * mv.toNat + 2 * cur.toNat < scra.length :=
+        k_reg_lt_len0 9 2 h2cur_lt hlen_scr rfl
+      have ho_v2 : (4224#32 + 9#32 * mv + (cur <<< (1 : Nat))).toNat =
+          4224 + 9 * mv.toNat + 2 * cur.toNat := by
+        rw [← hsh]; exact scr_off_k_add 9 (hsh.symm ▸ u32_reg 9 2 h2cur_lt hmv_hi)
+      refine scr_off_load_wp ho_v2 hi_v2 hma' ?_
+      refine scr_jnz_eq_imm
+        (fun hv0 => head_wp_jump rfl rfl (hJ3i (cur, cur) fun _ =>
+          ⟨hcur_lt, by rw [fa2_list_getElem?_getD_eq hi_v2]; exact hv0⟩))
+        (fun _ => ?_)
+      have hcur1 : (cur + 1#32).toNat = cur.toNat + 1 :=
+        fa2_bv32_add1_toNat (n_succ_lt_u32 1 (k_mul1 hcur_mv) hmv_hi rfl)
+      refine head_wp_add (va := cur) (vb := 1#32) rfl rfl ?_; dsimp only
+      exact head_wp_jump rfl rfl (hL3 (cur + 1#32)
+        (by rw [hcur1]; exact Nat.sub_lt_sub_left hcur_lt (Nat.lt_succ_self _))
+        (by rw [hcur1]; exact Nat.succ_le_of_lt hcur_lt))
+  · refine scr_jnz_eq_imm (fun hmiss => ?_)
+      (fun _ => head_wp_jump rfl rfl (hJ2 (cur1, best1, cnt1) hbest1))
+    refine scr_imm_load_wp (n := 4201) rfl (k_hdr_lt0 hlen_scr rfl) hma' ?_
+    refine wp_join_state_pure (ts := [i32, i32, i32]) (α := BitVec 32 × BitVec 32 × BitVec 32)
+      (fun st => (st.1, st.2.1, st.2.2, ())) (fun st => PickOk st.2.1)
+      (fun _ ⟨cur2, best2, cnt2⟩ h2 => by
+        rw [Blocks.get_here]; exact head_wp_jump rfl rfl (hJ2 (cur2, best2, cnt2) h2))
+      (fun _ hJ2i => solve_scan_heap_wp hmv_hi hnv_le hlen_scr hma hmiss
+        fun cur best cnt hb => hJ2i (cur, best, cnt) hb)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Definition

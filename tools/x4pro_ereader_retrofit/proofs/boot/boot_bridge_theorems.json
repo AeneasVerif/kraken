@@ -1,0 +1,133 @@
+{
+  "milestone": "Milestone M7 — Cross-MCU CRC-16/X-25, ESP32-C5HF4 Tile-Mux S4-VULN-1 & Baochip-1x Verified Cold-Boot",
+  "suite": "BootAndBridge",
+  "namespace": "BootAndBridge",
+  "proof_file": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/boot/BootAndBridgeProof.lean",
+  "runner_script": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/boot/check_boot_bridge.sh",
+  "log_file": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/boot/boot_bridge.log",
+  "c_sources": [
+    "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/esp32c5_boot/c5_tt_boot_mux.h",
+    "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/esp32c5_boot/c5_tt_boot_mux.c",
+    "/usr/local/google/home/andreser/kraken/leanqbe/main/LeanQbe/T/Examples/Quartz/TinySilicon/Tv0BioHarvard/demos/sdk/tv0bio.h",
+    "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/baochip1x/bao_boot_stage.h",
+    "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/baochip1x/bao_boot_stage.c",
+    "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/baochip1x/bao_x4p_regs.h",
+    "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/baochip1x/bao_x4p_board.h",
+    "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/baochip1x/bao_x4p_main.c"
+  ],
+  "lean_toolchain": "Lean 4.38.0-nightly-2026-12-07",
+  "lean_path": "/usr/local/google/home/andreser/kraken/leanqbe/wt/feat-tv0bio-harvard-pass5d-l438/.lake/build/lib/lean",
+  "axioms_ceiling": ["propext", "Classical.choice", "Quot.sound"],
+  "axiom_policy": "<= std3; 0 sorry, 0 admit, 0 native_decide, 0 bv_decide, 0 custom axioms, 0 unsafe, 0 warnings; verified with BOTH #assert_std3 AND #print axioms",
+  "total_theorems": 15,
+  "passed_theorems": 15,
+  "warnings": 0,
+  "elapsed_seconds": 44,
+  "theorems": [
+    {
+      "name": "BootAndBridge.crc16_clmul_single_byte_eq_hdlc",
+      "pillar": "A_Cross_MCU_CRC16_X25_Equivalence",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Proves via F_2 linearity and basis decomposition (zero bv_decide) that for ALL crc : BitVec 16 and b : BitVec 8, the TTIHP27a single-byte Zbkc CLMUL Barrett step (MU16C_24 = 0x00111, P16C = 0x11021, rv_brev8) equals bitrev16 (hdlcByteStep (bitrev16 crc) b)."
+    },
+    {
+      "name": "BootAndBridge.crc16_clmul_two_byte_eq_hdlc",
+      "pillar": "A_Cross_MCU_CRC16_X25_Equivalence",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Proves via F_2 linearity and basis decomposition that for ALL crc : BitVec 16 and b0 b1 : BitVec 8, the TTIHP27a 2-byte unrolled Zbkc CLMUL Barrett step (MU16C_32 = 0x11130, P16C = 0x11021, rv_brev8) equals bitrev16 (hdlcByteStep (hdlcByteStep (bitrev16 crc) b0) b1)."
+    },
+    {
+      "name": "BootAndBridge.c5_hdlc_eq_ttihp27a_zbkc_clmul",
+      "pillar": "A_Cross_MCU_CRC16_X25_Equivalence",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Universal arbitrary-length equivalence: for EVERY byte list bs : List (BitVec 8) of any length (empty, odd, even, or multi-kilobyte), ESP32-C5 c5_crc16_hdlc bs = TTIHP27a Zbkc CLMUL tv_crc16_ccitt_clmul bs."
+    },
+    {
+      "name": "BootAndBridge.crc16_x25_standard_check_vector",
+      "pillar": "A_Cross_MCU_CRC16_X25_Equivalence",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Verifies both c5Crc16Hdlc and ttihp27aCrc16Clmul evaluate to exact 0x906E#16 on ASCII '123456789' and exact 0x0000#16 on empty []."
+    },
+    {
+      "name": "BootAndBridge.crc16_x25_single_bit_error_detection",
+      "pillar": "A_Cross_MCU_CRC16_X25_Equivalence",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Proves 100% single-bit error detection across arbitrary-length frames: flipping any single bit bitIdx < 8 in any byte strictly changes both c5Crc16Hdlc and ttihp27aCrc16Clmul."
+    },
+    {
+      "name": "BootAndBridge.c5_reve_gpio_partition_disjoint_and_nc_safe",
+      "pillar": "B_ESP32C5_TileMux_S4VULN1_and_Bridge",
+      "axioms": ["propext"],
+      "std3_asserted": true,
+      "summary": "Verifies all 18 Rev E ESP32-C5HF4 functional GPIOs are pairwise distinct, < 32, strictly disjoint from JTAG (GPIO2..5) and internal-flash NC pins (GPIO16..22), and confirms exact 5:1 CPU/TT clock ratio (240M/48M) and exact 48 divisor for 1.000 Mbps UART0 (0.00% error with TTIHP27a UART_CTRL = 48)."
+    },
+    {
+      "name": "BootAndBridge.c5_q_sel_rst_inverter_polarity",
+      "pillar": "B_ESP32C5_TileMux_S4VULN1_and_Bridge",
+      "axioms": ["propext"],
+      "std3_asserted": true,
+      "summary": "Proves exact Q_SEL_RST NFET inverter polarity (c5Gpio1 = true <-> ttSelRstN = false) and RC pull-up rise margin (5 us >= 2 us mux pulse width)."
+    },
+    {
+      "name": "BootAndBridge.c5_s4_vuln1_cold_boot_select_safe",
+      "pillar": "B_ESP32C5_TileMux_S4VULN1_and_Bridge",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Formally executes c5_tt_cold_boot_select_tile on the 2x SN74LVC2G74DCUR + 10-bit tile-mux hardware trace model: rejects tileIndex > 1023 (C5_ERR_INVAL) and 0 < hold < 4 (C5_ERR_S4_VULN_1), selects exact muxCounter = tileIndex, holds (ENA=1, RST_N=0) >= 4 cycles @ 48 MHz before latching (1,1), and NEVER visits forbidden glitch state (ENA=0, RST_N=1) at any step."
+    },
+    {
+      "name": "BootAndBridge.c5_s4_vuln1_safe_deselect_and_poweroff_guard",
+      "pillar": "B_ESP32C5_TileMux_S4VULN1_and_Bridge",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Proves c5_tt_safe_deselect_tile transitions safely through (ENA,0) with >= 8 cycles @ 48 MHz hold before (0,0) without visiting (0,1); proves c5_power_down_zero_ua refuses (C5_ERR_NOT_LATCHED) unless latched (1,1) and boot-ready, cuts TPS22918 (0x20 P4=1), returns SD/FL muxes to TTIHP27a (0x20 P7=0, 0x21 P7=0), and preserves 0x20 P5 = PSRAM_PWR_EN_N (zero CHIP_PU self-reset)."
+    },
+    {
+      "name": "BootAndBridge.c5_bridge_frame_bounds_and_crc_soundness",
+      "pillar": "B_ESP32C5_TileMux_S4VULN1_and_Bridge",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Proves Rev E framed UART packet layout (0x54 0x54 + 6B hdr + <=520B payload + 2B CRC <= 528B), cross-MCU CRC agreement on every frame body, overflow-free chunking completeness (total_chunks * 512 >= total_len and tight), and BOOK_BEGIN/CHUNK/COMMIT payload bounds <= 520B."
+    },
+    {
+      "name": "BootAndBridge.bao_boot_header_verify_fail_closed",
+      "pillar": "C_Baochip1x_Verified_ColdBoot_Stage",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Proves bao_boot_verify_header_with_key returns BAO_OK iff EVERY magic/version/alignment/RRAM-bounds/tamper/header-CRC32/payload-CRC32/pinned-root-pubkey/Ed25519 predicate holds, and returns a strictly negative error code (BAO_ERR_BAD_HEADER=-20, BAO_ERR_CRC=-10, BAO_ERR_BAD_SIG=-23) on ANY violation."
+    },
+    {
+      "name": "BootAndBridge.bao_boot_aoram_erratum_safe_and_ifram_preserves_boot1",
+      "pillar": "C_Baochip1x_Verified_ColdBoot_Stage",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Proves all 5 safe AORAM cookie and trap-log slots (0x5030_0010, 0x5030_0020..0x5030_002C) stay inside [0x5030_0010, 0x5030_1FFF] and avoid erratum addresses 0x5030_0000 and 0x5030_2000; proves zeroing usable IFRAM0/1 strictly preserves every byte of boot1 reserved IFRAM0 [0x5001_F000, 0x5002_0000); verifies all 12 tamper/DMA guard checks."
+    },
+    {
+      "name": "BootAndBridge.bao_boot_battery_brownout_and_recovery_gate",
+      "pillar": "C_Baochip1x_Verified_ColdBoot_Stage",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Proves PC13 recovery precedence (RECOVERY_DFU + SE0 USB disconnect), OVP cutoff (>4420 mV), brownout power-down (<3100 mV w/o VBUS -> LOW_BATT_POWERDOWN, no app/Wi-Fi), trickle-charge boot (<3100 mV w/ VBUS/charging, Wi-Fi deferred), and normal boot Wi-Fi voltage gate (>=3200 mV)."
+    },
+    {
+      "name": "BootAndBridge.bao_boot_wdt_ticks_no_overflow_and_fail_closed_halt",
+      "pillar": "C_Baochip1x_Verified_ColdBoot_Stage",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Proves CMSDK Watchdog 32-bit reload overflow-freedom for all timeout_ms in [1, 98000] (incl. 5000 ms default @ 43.75 MHz PCLK), exact unlock/load/re-lock postconditions of bao_wdt_arm, and complete fail-closed cold-boot security: any header, Ed25519, clock, or tamper failure halts with all heavy rails OFF, PA2 unlatched, WDT disabled, and 0xBAD5EC01 in safe AORAM."
+    },
+    {
+      "name": "BootAndBridge.boot_and_bridge_master_certificate",
+      "pillar": "Master_M7_Certificate",
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "End-to-end Milestone M7 master certificate composing Pillar A (universal cross-MCU CRC-16/X-25 equivalence & 1-bit error detection), Pillar B (Rev E ESP32-C5HF4 GPIO/Q_SEL_RST/S4-VULN-1/power-off/bridge bounds), and Pillar C (Baochip-1x Rev E verified cold-boot, AORAM/IFRAM safety, battery/recovery gate, WDT, and fail-closed halt)."
+    }
+  ]
+}

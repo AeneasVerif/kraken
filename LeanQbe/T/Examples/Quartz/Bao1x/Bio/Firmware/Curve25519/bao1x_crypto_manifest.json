@@ -1,0 +1,710 @@
+{
+  "toolchain": "clang --target=riscv32-unknown-elf -march=rv32imc -mno-relax -c",
+  "rodata_alignment_bytes": 4,
+  "targets": {
+    "x25519_1bio": {
+      "cores": [
+        0
+      ],
+      "cycles_x31": 7303327,
+      "includes": {},
+      "binaries": [
+        {
+          "source": "x25519_tput_1core_sg.S",
+          "source_sha256": "e10700e5ef83d45bfcd9b1efecff9479cb0a9b28cab324338f6c31f2d851a6d0",
+          "bin": "x25519_tput_1core_sg.bin",
+          "bin_sha256": "e18dc20727d478ade4a283812068f94a4460fedff2a8df45527caaa0f0dba8e0",
+          "text_bytes": 3856,
+          "pad_bytes": 0,
+          "rodata_bytes": 0,
+          "rodata_base": null,
+          "image_bytes": 3856,
+          "peak_stack_bytes": 240,
+          "total_sram_bytes": 4096,
+          "headroom_bytes": 0,
+          "errata_std": 0,
+          "errata_ext_x20": 0,
+          "symbols": {
+            "main": "0x06b2",
+            "fe_cswap_xz": "0x0006",
+            "fe_e_t2": "0x003c",
+            "fe_addsub": "0x00e4",
+            "copy_w": "0x018e",
+            "fe_sqr": "0x019c",
+            "zero_w": "0x08b4",
+            "fe_mul": "0x0928",
+            "fe_freeze": "0x08c0",
+            "init_p": "0x089e",
+            "divsteps_n": "0x0dbc",
+            "sg_update_fg": "0x0e52",
+            "sg_update_de": "0x0ea8",
+            "push8_x18": "0x0dae",
+            "sg_mac_u": "0x0e20",
+            "sg_mac_tail": "0x0e34",
+            "_start": "0x0000"
+          }
+        }
+      ],
+      "fifo_io": {
+        "host_in": {
+          "FIFO0": "scalar k (8w)",
+          "FIFO1": "u-coord (8w)"
+        },
+        "host_out": {
+          "FIFO2": "result (8w)",
+          "FIFO3": "x31_cycles (1w)"
+        }
+      },
+      "fifo_scratchpad": "FIFO0(x16): ladder [cnt,k_word,swap]; FIFO1(x17): k[6..0]+start_cycle; FIFO2(x18): fe_mul [a1,a2,a0,ra]+fe_freeze; FIFO3(x19): x1 (8w)",
+      "events": "None (1 core; x26 & x27 100% free GPRs)"
+    },
+    "x25519_3bio": {
+      "cores": [
+        0,
+        1,
+        2
+      ],
+      "cycles_x31": 2482149,
+      "includes": {
+        "x25519_3core_common.inc": "473acdcb89cedc6dfaff98a4a608d21dc28a6f84c0edd3a7bfa62ee11f5324b6",
+        "x25519_3core_safegcd.inc": "2c114976c129b710f2da4144a24c018054ff38ad348cdbdea680bdf1f2926c5f"
+      },
+      "binaries": [
+        {
+          "source": "x25519_3core_c0.S",
+          "source_sha256": "ac8f4de0aff99830647debfe945041705253984828b2e6ef8fdfa15a66fd7cb6",
+          "bin": "x25519_3core_c0.bin",
+          "bin_sha256": "da8064cdb19d03bce227f21ef91ea3ed809c0762c7bab825279eb4ff57056c7f",
+          "text_bytes": 3868,
+          "pad_bytes": 0,
+          "rodata_bytes": 0,
+          "rodata_base": null,
+          "image_bytes": 3868,
+          "peak_stack_bytes": 208,
+          "total_sram_bytes": 4076,
+          "headroom_bytes": 20,
+          "errata_std": 0,
+          "errata_ext_x20": 0,
+          "symbols": {
+            "main": "0x0b58",
+            "fe_e_t2": "0x0008",
+            "fe_mul": "0x0108",
+            "fe_sqr": "0x0598",
+            "fe_sqr_reg": "0x05b0",
+            "sg_limb0": "0x0ab4",
+            "sg_update_fg": "0x0aec",
+            "_start": "0x0000"
+          }
+        },
+        {
+          "source": "x25519_3core_c1.S",
+          "source_sha256": "5c6bde958f4d53efdd358ef256c6c2c8a613b7cadb4e413de45a70498c3ecf29",
+          "bin": "x25519_3core_c1.bin",
+          "bin_sha256": "a5fabe652fc4030465fe50f487d458752b7c3cb1397106a1c8095310c0bb19e6",
+          "text_bytes": 3930,
+          "pad_bytes": 0,
+          "rodata_bytes": 0,
+          "rodata_base": null,
+          "image_bytes": 3932,
+          "peak_stack_bytes": 156,
+          "total_sram_bytes": 4088,
+          "headroom_bytes": 8,
+          "errata_std": 0,
+          "errata_ext_x20": 0,
+          "symbols": {
+            "main": "0x0c04",
+            "fe_mul_bfifo": "0x0008",
+            "fe_mul": "0x01c4",
+            "fe_sqr": "0x0648",
+            "fe_sqr_reg": "0x0648",
+            "divsteps_swar_half": "0x0b4c",
+            "divsteps_n": "0x0bbc",
+            "_start": "0x0000"
+          }
+        },
+        {
+          "source": "x25519_3core_c2.S",
+          "source_sha256": "3b8aabd7f17005eaca4dc1e9c8f9fa0d9096202a953e8470adf6f03d38257271",
+          "bin": "x25519_3core_c2.bin",
+          "bin_sha256": "0a7bcdbfb2f60a02fb1fd5d769246907934c81230f4d674fae2943d1f92de7e0",
+          "text_bytes": 3760,
+          "pad_bytes": 0,
+          "rodata_bytes": 0,
+          "rodata_base": null,
+          "image_bytes": 3760,
+          "peak_stack_bytes": 196,
+          "total_sram_bytes": 3956,
+          "headroom_bytes": 140,
+          "errata_std": 0,
+          "errata_ext_x20": 0,
+          "symbols": {
+            "main": "0x0a68",
+            "fe_mul_mem": "0x0008",
+            "fe_mul": "0x0024",
+            "fe_sqr": "0x04c0",
+            "fe_sqr_reg": "0x04c0",
+            "sg_update_de": "0x09c4",
+            "fe_freeze": "0x0e4a",
+            "_start": "0x0000"
+          }
+        }
+      ],
+      "fifo_io": {
+        "host_in": {
+          "FIFO0": "scalar k (8w)",
+          "FIFO1": "u-coord (8w)"
+        },
+        "host_out": {
+          "FIFO2": "result (8w)",
+          "FIFO3": "x31_cycles (1w)"
+        }
+      },
+      "events": {
+        "bit0 (1)": "Startup FIFO1 free: C0 sets after popping u, C1 waits once before ladder",
+        "bits 1&2 (2 <-> 4, alternating)": "CB vs E on FIFO3(x19): C2 sets after CB[6]->x19, C0 waits & clears before fe_e_t2"
+      }
+    },
+    "x25519_4bio": {
+      "cores": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "cycles_x31": 1979013,
+      "includes": {
+        "x25519_4core_common.inc": "5604d766a05d38851d5710b865858a0edbfde96f9c7766e1e4f63f149c612a4c",
+        "x25519_4core_safegcd.inc": "fa73c865621c20a82e131a7c2ffc27da1cfa3edb4318cef378136460e366f880"
+      },
+      "binaries": [
+        {
+          "source": "x25519_4core_c0.S",
+          "source_sha256": "1d124b79abb10ab9ba074611371beef9be4262553b6d24476d7410fdfd00e9ad",
+          "bin": "x25519_4core_c0.bin",
+          "bin_sha256": "b6039fd47e6c0acf96a25752a010586caa66a7d2218ad11930e44a8f6176a90d",
+          "text_bytes": 3882,
+          "pad_bytes": 0,
+          "rodata_bytes": 0,
+          "rodata_base": null,
+          "image_bytes": 3884,
+          "peak_stack_bytes": 204,
+          "total_sram_bytes": 4088,
+          "headroom_bytes": 8,
+          "errata_std": 0,
+          "errata_ext_x20": 0,
+          "symbols": {
+            "main": "0x0c90",
+            "fe_add_x16": "0x0008",
+            "fe_sqr": "0x0550",
+            "fe_mul": "0x00e4",
+            "fe_mul_3rows_push": "0x0328",
+            "divsteps_swar_half": "0x0a50",
+            "divsteps_n": "0x0bb4",
+            "fe_freeze": "0x0bf4",
+            "_start": "0x0000"
+          }
+        },
+        {
+          "source": "x25519_4core_c1.S",
+          "source_sha256": "b86e12ce3a15b14edb4767bc56a6a88b486d5127804253b725ed17d48783b4ef",
+          "bin": "x25519_4core_c1.bin",
+          "bin_sha256": "e52790b52f732f674d922538bffac70979037697c08883f153e41e1992278f26",
+          "text_bytes": 3816,
+          "pad_bytes": 0,
+          "rodata_bytes": 0,
+          "rodata_base": null,
+          "image_bytes": 3816,
+          "peak_stack_bytes": 236,
+          "total_sram_bytes": 4052,
+          "headroom_bytes": 44,
+          "errata_std": 0,
+          "errata_ext_x20": 0,
+          "symbols": {
+            "main": "0x0c48",
+            "fe_sub_x17_a_push_x19": "0x0008",
+            "fe_sqr": "0x06ac",
+            "fe_sub": "0x00fc",
+            "fe_madd_a24": "0x01b0",
+            "fe_mul": "0x0218",
+            "sg_update_fg": "0x0bac",
+            "_start": "0x0000"
+          }
+        },
+        {
+          "source": "x25519_4core_c2.S",
+          "source_sha256": "782320c08c3ddbb1cc6078c24983434c0c1227a8a57b8d1b86060bf920fbaa7b",
+          "bin": "x25519_4core_c2.bin",
+          "bin_sha256": "f5774161c17d7a0dc8fe063a099b8ec63c9c7fd7e7fdeb483b8ac5906579966e",
+          "text_bytes": 3868,
+          "pad_bytes": 0,
+          "rodata_bytes": 0,
+          "rodata_base": null,
+          "image_bytes": 3868,
+          "peak_stack_bytes": 200,
+          "total_sram_bytes": 4068,
+          "headroom_bytes": 28,
+          "errata_std": 0,
+          "errata_ext_x20": 0,
+          "symbols": {
+            "main": "0x0d58",
+            "fe_add_x18": "0x0008",
+            "fe_sqr": "0x079c",
+            "fe_sub_x18_b": "0x00d0",
+            "fe_mul": "0x01a8",
+            "fe_mul_3rows_push": "0x0574",
+            "sg_update_de": "0x0c9c",
+            "_start": "0x0000"
+          }
+        },
+        {
+          "source": "x25519_4core_c3.S",
+          "source_sha256": "4d50800dd1a7e26796dd297c72f5c7b937c6d1157445cf553bdc4b690cd6a65f",
+          "bin": "x25519_4core_c3.bin",
+          "bin_sha256": "773380b466fabf7b38ee17e6527a592f7c41dfed10aefef90172e319c36d10db",
+          "text_bytes": 3934,
+          "pad_bytes": 0,
+          "rodata_bytes": 0,
+          "rodata_base": null,
+          "image_bytes": 3936,
+          "peak_stack_bytes": 156,
+          "total_sram_bytes": 4092,
+          "headroom_bytes": 4,
+          "errata_std": 0,
+          "errata_ext_x20": 0,
+          "symbols": {
+            "main": "0x0e84",
+            "fe_add_x19": "0x0008",
+            "fe_sub_x19_a": "0x00d4",
+            "fe_sqr": "0x0984",
+            "fe_mul": "0x01a8",
+            "fe_mul_lo2_3way": "0x0578",
+            "_start": "0x0000"
+          }
+        }
+      ],
+      "fifo_io": {
+        "host_in": {
+          "FIFO0": "scalar k (8w)",
+          "FIFO1": "u-coord (8w)"
+        },
+        "host_out": {
+          "FIFO2": "result (8w)",
+          "FIFO3": "x31_cycles (1w)"
+        }
+      },
+      "events": {
+        "bit0 (1)": "Startup FIFO1 free: C0 sets after popping u, C1 waits once",
+        "bits 1&2 (2 <-> 4, alternating)": "Ladder iteration barrier: C3 clears prev(barrier|x3|aa) & sets cur barrier; C0,C1,C2 wait",
+        "bits 3&4 (8 <-> 16, alternating)": "ev_x3_done (x19 x3 vs B & x18 z3 vs A): C3 sets inside limb 6 of fe_add_x19; C0 & C1 wait before A/B push; C3 clears next iter",
+        "bits 5&6 (32 <-> 64, alternating)": "ev_aa_done (x17 AA vs split-z3 rows 2..4): C1 sets after popping AA[7]; C2 waits before fe_mul_3rows_push; C3 clears next iter",
+        "bits 7,8,9 (128,256,512)": "SafeGCD x19 3-event causal token ring: C1(set 8)->C2(clr 8,set 9)->C0(clr 9,set 7)->C1(clr 7)"
+      }
+    },
+    "ed25519_1bio": {
+      "cores": [
+        0
+      ],
+      "cycles_x31": 2574549,
+      "includes": {},
+      "binaries": [
+        {
+          "source": "ed25519_1core.S",
+          "source_sha256": "c59654c0824dfd5bfc7446ebff90fcb52337bebd6f110af5836f2eff9c52a547",
+          "bin": "ed25519_1core.bin",
+          "bin_sha256": "c04cf2a4ffbbe8e36cf0826057f9ad01d5d5978534ea224fcdd27587a3104171",
+          "text_bytes": 2296,
+          "pad_bytes": 0,
+          "rodata_bytes": 1568,
+          "rodata_base": "0x08f8",
+          "image_bytes": 3864,
+          "peak_stack_bytes": 208,
+          "total_sram_bytes": 4072,
+          "headroom_bytes": 24,
+          "errata_std": 0,
+          "errata_ext_x20": 0,
+          "symbols": {
+            "main": "0x04e8",
+            "fe_dbl": "0x0006",
+            "fe_add": "0x0008",
+            "fe_sub": "0x0074",
+            "push8_x18": "0x00da",
+            "fe_sqr": "0x00e8",
+            "fe_mul_ip": "0x00ea",
+            "fe_mul": "0x00ec",
+            "pop_comb_bits": "0x0414",
+            "zero_w8": "0x042c",
+            "zero_w": "0x042e",
+            "ext_madd": "0x043a",
+            "comb_table_0": "0x0918",
+            "const_L": "0x08f8",
+            "comb_table_1": "0x0c18",
+            "fe_freeze": "0x070a",
+            "copy_w8": "0x082c",
+            "init_p": "0x0816",
+            "divsteps_n": "0x083c",
+            "sg_update_fg": "0x08a6",
+            "sg_update_de": "0x07a6",
+            "copy_w": "0x082e",
+            "_start": "0x0000"
+          }
+        }
+      ],
+      "fifo_io": {
+        "host_in": {
+          "FIFO0": "scalar r (8w)"
+        },
+        "host_out": {
+          "FIFO2": "encode(R) (8w)",
+          "FIFO3": "x31_cycles (1w)"
+        }
+      },
+      "fifo_scratchpad": "FIFO0(x16): rotated k_bits (8w); FIFO1(x17): ext_madd state+cnt (7w); FIFO2(x18): fe_mul [a1,a0,ra]+fe_freeze+SafeGCD q/r; FIFO3(x19): start_cycle",
+      "events": "None (1 core; x26 & x27 100% free GPRs)"
+    },
+    "ed25519_3bio": {
+      "cores": [
+        0,
+        1,
+        2
+      ],
+      "cycles_x31": 640194,
+      "includes": {
+        "ed25519_3core_common.inc": "dfc1e77d454435bf56feb566d3055caa5d710b214bf26eef570a0b161a2edd39",
+        "ed25519_3core_tables.inc": "577a4e4eb492c9eae94e946ea367a4aa06ded9e76e842c6c61ce42c4f9d7e205"
+      },
+      "binaries": [
+        {
+          "source": "ed25519_3core_c0.S",
+          "source_sha256": "13178baf5ff9b56b7e27705b4799d9d4a7dc19cfcb75d822742414e6baa29bcb",
+          "bin": "ed25519_3core_c0.bin",
+          "bin_sha256": "3773b40d380a2fc128feff275b247510ef67539c13df496dcd9708db94623cae",
+          "text_bytes": 1866,
+          "pad_bytes": 2,
+          "rodata_bytes": 2048,
+          "rodata_base": "0x074c",
+          "image_bytes": 3916,
+          "peak_stack_bytes": 176,
+          "total_sram_bytes": 4092,
+          "headroom_bytes": 4,
+          "errata_std": 0,
+          "errata_ext_x20": 0,
+          "symbols": {
+            "main": "0x0614",
+            "fe_sub_ba_fifo": "0x0008",
+            "fe_add_fifo": "0x007c",
+            "fe_sub_s_fifo": "0x00e0",
+            "fe_sqr": "0x012a",
+            "fe_mul": "0x012c",
+            "fe_mul_a_fifo": "0x0474",
+            "fe_freeze": "0x049c",
+            "sg_update_de": "0x04e8",
+            "c0_pop_x16": "0x0586",
+            "c0_push_x17": "0x059a",
+            "c0_push_x18_7f": "0x05ae",
+            "c0_push_x18": "0x05be",
+            "c0_pop_x18": "0x05d2",
+            "c0_addsub_ct": "0x05e8",
+            "c0_madd_core": "0x05f2",
+            "tbl_ymx": "0x074c",
+            "_start": "0x0000"
+          }
+        },
+        {
+          "source": "ed25519_3core_c1.S",
+          "source_sha256": "0dc725d77e116091f8e19f4763988f4af099eaac017bf1389e638ffa81b52a0a",
+          "bin": "ed25519_3core_c1.bin",
+          "bin_sha256": "1bce506da125922a1fa08926d6edbcb0f0b7b3c90002679a3fddb0f50bc66bc7",
+          "text_bytes": 1806,
+          "pad_bytes": 2,
+          "rodata_bytes": 2080,
+          "rodata_base": "0x0710",
+          "image_bytes": 3888,
+          "peak_stack_bytes": 208,
+          "total_sram_bytes": 4096,
+          "headroom_bytes": 0,
+          "errata_std": 0,
+          "errata_ext_x20": 0,
+          "symbols": {
+            "main": "0x05a4",
+            "fe_sub_ba_fifo": "0x0008",
+            "fe_add_fifo": "0x007c",
+            "fe_sqr": "0x00e2",
+            "fe_mul": "0x00e4",
+            "fe_mul_a_fifo": "0x042c",
+            "sg_limb0_reg": "0x043c",
+            "sg_update_fg8": "0x046a",
+            "sg_update_fg": "0x046c",
+            "c1_pop_x17": "0x04d6",
+            "c1_push_x19_7f": "0x04ea",
+            "c1_push_x19": "0x04fa",
+            "c1_pop_x19": "0x050e",
+            "c1_addsub_ct": "0x0524",
+            "c1_madd_core": "0x052e",
+            "tbl_ypx": "0x0710",
+            "c1_get_both_cmds": "0x054e",
+            "const_L": "0x0f10",
+            "_start": "0x0000"
+          }
+        },
+        {
+          "source": "ed25519_3core_c2.S",
+          "source_sha256": "4c3d1b4a0ff6fae9c2396b098581a0c04bd0a5c9e5446f5271cf784ca096410a",
+          "bin": "ed25519_3core_c2.bin",
+          "bin_sha256": "a40c055fbc64e94acc9ecd810c5730e7fb60a032968cc40545b79a8baec5a02a",
+          "text_bytes": 1840,
+          "pad_bytes": 0,
+          "rodata_bytes": 2080,
+          "rodata_base": "0x0730",
+          "image_bytes": 3920,
+          "peak_stack_bytes": 176,
+          "total_sram_bytes": 4096,
+          "headroom_bytes": 0,
+          "errata_std": 0,
+          "errata_ext_x20": 0,
+          "symbols": {
+            "main": "0x059e",
+            "fe_dbl": "0x0008",
+            "fe_sqr": "0x0066",
+            "fe_mul": "0x0068",
+            "fe_mul_a_fifo": "0x03b0",
+            "divsteps_swar_half": "0x03c0",
+            "divsteps_n": "0x0474",
+            "c2_push_x18_7f": "0x04b2",
+            "c2_push_x18": "0x04bc",
+            "c2_pop_x19": "0x04cc",
+            "c2_tbl_a2": "0x04dc",
+            "tbl_2dxy": "0x0730",
+            "c2_add_prefold7": "0x04e8",
+            "c2_madd_fg": "0x050c",
+            "const_inv2_590": "0x0f30",
+            "_start": "0x0000"
+          }
+        }
+      ],
+      "fifo_io": {
+        "host_in": {
+          "FIFO0": "scalar r (8w)"
+        },
+        "host_out": {
+          "FIFO2": "encode(R) (8w)",
+          "FIFO3": "x31_cycles (1w)"
+        }
+      },
+      "events": {
+        "bit0 (1)": "C2 sets after draining x18/x19 in W0/init; C0 waits & clears before next push",
+        "bit1 (2)": "C1 sets after draining x19 in W3/W4; C2 waits & clears before c2_pop_x19 in W4",
+        "bit2 (4)": "C2 sets strictly AFTER popping cmd_hi,cmd_lo<-x17 in W2; C1 waits & clears before W2/W3"
+      }
+    },
+    "ed25519_4bio": {
+      "cores": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "cycles_x31_phase_a": 541483,
+      "cycles_x31_phase_b": 6865,
+      "cycles_x31_combined": 548348,
+      "includes": {
+        "ed25519_4core_common.inc": "ec5af72b70ee9542481e9d235e82ffea4784f134f97546e265a57460cf71da25",
+        "ed25519_4core_tables.inc": "577a4e4eb492c9eae94e946ea367a4aa06ded9e76e842c6c61ce42c4f9d7e205"
+      },
+      "binaries": [
+        {
+          "source": "ed25519_4core_c0.S",
+          "source_sha256": "405c577c4742238c925890aa262f7cad9e0bd9efc7a9fe062b000e8f0438e1f1",
+          "bin": "ed25519_4core_c0.bin",
+          "bin_sha256": "0d8c8b4c7997b7b901f60699770353ccb1004134579feac0fa40ed5db21ae927",
+          "text_bytes": 1898,
+          "pad_bytes": 2,
+          "rodata_bytes": 2048,
+          "rodata_base": "0x076c",
+          "image_bytes": 3948,
+          "peak_stack_bytes": 144,
+          "total_sram_bytes": 4092,
+          "headroom_bytes": 4,
+          "errata_std": 0,
+          "errata_ext_x20": 0,
+          "symbols": {
+            "main": "0x06ae",
+            "c0_zero8": "0x0006",
+            "fe_sub_ba_fifo": "0x0014",
+            "fe_add_fifo": "0x0088",
+            "fe_mul_a_fifo": "0x00ec",
+            "fe_mul": "0x00fc",
+            "fe_sqr": "0x00fa",
+            "sg_update_de": "0x05a2",
+            "c0_pop_x16": "0x062c",
+            "c0_push_x18": "0x063c",
+            "c0_push_x18_n": "0x063e",
+            "c0_mul_0_32": "0x064a",
+            "c0_tbl_a2": "0x0654",
+            "tbl_ymx": "0x076c",
+            "c0_wait_ev2": "0x065e",
+            "c0_addsub_ct": "0x0668",
+            "c0_madd": "0x0672",
+            "_start": "0x0000"
+          }
+        },
+        {
+          "source": "ed25519_4core_c1.S",
+          "source_sha256": "d663cc890f3163f960ad340bb9a7cd0ab0a8663f84cdf70690194f4ba3640be3",
+          "bin": "ed25519_4core_c1.bin",
+          "bin_sha256": "bc0a66248618e06257242ae9895325a0244f0129a754100ecada05fffc200d80",
+          "text_bytes": 1888,
+          "pad_bytes": 0,
+          "rodata_bytes": 2048,
+          "rodata_base": "0x0760",
+          "image_bytes": 3936,
+          "peak_stack_bytes": 144,
+          "total_sram_bytes": 4080,
+          "headroom_bytes": 16,
+          "errata_std": 0,
+          "errata_ext_x20": 0,
+          "symbols": {
+            "main": "0x06a6",
+            "c1_pop_x17": "0x0006",
+            "fe_sub_ba_fifo": "0x0014",
+            "fe_add_fifo": "0x0088",
+            "fe_mul_a_fifo": "0x00ec",
+            "fe_mul": "0x00fc",
+            "fe_sqr": "0x00fa",
+            "sg_update_de": "0x05a4",
+            "c1_push_x19": "0x062e",
+            "c1_push_x19_s1": "0x0634",
+            "c1_zero8": "0x0640",
+            "c1_addsub_ct": "0x0650",
+            "c1_madd": "0x065a",
+            "tbl_ypx": "0x0760",
+            "_start": "0x0000"
+          }
+        },
+        {
+          "source": "ed25519_4core_c2.S",
+          "source_sha256": "c026de0619b4ca47321cf4413bff9f14f84155dbdd2c0b22a862733357420977",
+          "bin": "ed25519_4core_c2.bin",
+          "bin_sha256": "766a4441c4e132111aaa04ed891f3b960cdf3ccbccfbedb8b6ff6a18c3518ead",
+          "text_bytes": 3750,
+          "pad_bytes": 2,
+          "rodata_bytes": 64,
+          "rodata_base": "0x0ea8",
+          "image_bytes": 3816,
+          "peak_stack_bytes": 264,
+          "total_sram_bytes": 4080,
+          "headroom_bytes": 16,
+          "errata_std": 0,
+          "errata_ext_x20": 0,
+          "symbols": {
+            "main": "0x0ca4",
+            "fe_dbl": "0x0008",
+            "fe_add": "0x0054",
+            "fe_sub": "0x0108",
+            "cswap32": "0x01d8",
+            "fe_freeze": "0x01fc",
+            "fe_sqr": "0x024e",
+            "fe_mul": "0x0250",
+            "divsteps_swar_half": "0x0710",
+            "c2_pop_x18": "0x0ac0",
+            "c2_pop_x19": "0x0adc",
+            "c2_wait_ev": "0x0af0",
+            "c2_sub_pop_x18_push_x16": "0x0af8",
+            "c2_push_x16": "0x0b68",
+            "c2_push_x17": "0x0b78",
+            "c2_push_x18": "0x0b88",
+            "c2_push_x19": "0x0baa",
+            "c2_get_cmd": "0x0bcc",
+            "c2_madd": "0x0c18",
+            "const_L": "0x0ea8",
+            "const_inv2_590": "0x0ec8",
+            "_start": "0x0000"
+          }
+        },
+        {
+          "source": "ed25519_4core_c3.S",
+          "source_sha256": "886690158b7ea6d7ec1bee9473d692047456490afcc1f5dd1bf282ecbbf55e78",
+          "bin": "ed25519_4core_c3.bin",
+          "bin_sha256": "2297d75478887faf603ba93094997f9a03241b37bf83babbde5db601980e6c50",
+          "text_bytes": 1912,
+          "pad_bytes": 0,
+          "rodata_bytes": 2048,
+          "rodata_base": "0x0778",
+          "image_bytes": 3960,
+          "peak_stack_bytes": 136,
+          "total_sram_bytes": 4096,
+          "headroom_bytes": 0,
+          "errata_std": 0,
+          "errata_ext_x20": 0,
+          "symbols": {
+            "main": "0x066a",
+            "c3_wait_ev": "0x0006",
+            "fe_mul_a_fifo": "0x0010",
+            "fe_mul": "0x0020",
+            "fe_sqr": "0x001e",
+            "sg_limb0": "0x04c8",
+            "sg_update_fg": "0x04fe",
+            "c3_pop_x19": "0x0568",
+            "c3_pop_x16": "0x0576",
+            "c3_push_x18": "0x0588",
+            "c3_add_x18_x19": "0x05a4",
+            "c3_sub_pop_x19_push_x17": "0x0602",
+            "c3_madd_s1": "0x0654",
+            "tbl_2dxy": "0x0778",
+            "_start": "0x0000"
+          }
+        },
+        {
+          "source": "ed25519_4core_scalar_s.S",
+          "source_sha256": "7ab5e9eb3ea90a8f8fa43054b7dd05cf176d251f985d7b63bc75c35580fc706c",
+          "bin": "ed25519_4core_scalar_s.bin",
+          "bin_sha256": "9fa2149fe0b19faff5ed50f7debc1f2c31edf52cb82531e0576e6832d6a87742",
+          "text_bytes": 3748,
+          "pad_bytes": 0,
+          "rodata_bytes": 64,
+          "rodata_base": "0x0ea4",
+          "image_bytes": 3812,
+          "peak_stack_bytes": 272,
+          "total_sram_bytes": 4084,
+          "headroom_bytes": 12,
+          "errata_std": 0,
+          "errata_ext_x20": 0,
+          "symbols": {
+            "main": "0x0140",
+            "csub_L_regs": "0x0008",
+            "const_mu_L": "0x0ec4",
+            "const_L": "0x0ea4",
+            "_start": "0x0000"
+          }
+        }
+      ],
+      "fifo_io": {
+        "phase_a": {
+          "host_in": {
+            "FIFO0": "scalar r (8w)"
+          },
+          "host_out": {
+            "FIFO2": "encode(R) (8w)",
+            "FIFO3": "x31_cycles (1w)"
+          }
+        },
+        "phase_b_scalar_s": {
+          "host_in": {
+            "FIFO0": "h (8w), a (8w), r (8w)"
+          },
+          "host_out": {
+            "FIFO2": "S (8w)",
+            "FIFO3": "x31_cycles (1w)"
+          }
+        }
+      },
+      "events": {
+        "bit0 (1)": "C0->C3 handshake in madd/dbl",
+        "bit1 (2)": "C1->C3 handshake in madd/dbl",
+        "bit2 (4)": "C2->C0 completion / phase handoff (incl. Phase 5 encode(R)->x18 done -> C0 trap)",
+        "bit3 (8)": "C3->C2: (a) MUL_A_FIFO_EV after draining H[4..7]<-x17; (b) pt_dbl after draining X[7..0]<-x18 before C2 pops G_neg<-x18",
+        "bit4 (16)": "C0->C2: MUL_A_FIFO_EV after draining F_eff[4..7]<-x18 before C2 broadcasts next cmd",
+        "bit5 (32)": "C1->C2: MUL_A_FIFO_EV after draining G_eff[4..7]<-x19 before C2 broadcasts next cmd"
+      }
+    }
+  }
+}

@@ -220,13 +220,15 @@ H1_SCOPE_RE = re.compile(
 H1_CLAIMS_GF: frozenset[str] = frozenset({"LeanQbe/Claims/X64/LcnfRuntime.lean"})
 
 J1_TIER0_ROOTS: tuple[str, ...] = (
-    "LeanQbe", "LeanQbeTest", "LeanQbeBootstrap0Test", "Kraken", "scripts", "test", "tools",
+    "LeanQbe", "LeanQbeTest", "LeanQbeBootstrap0Test", "Kraken",
+    "JasminRISCV", "PlvRISCV", "float_soundness", "scripts", "test", "tools",
 )
 J1_TIER0_TOP_FILES: frozenset[str] = frozenset(
     (
         "LeanQbe.lean LeanQbeAmd64.lean LeanQbeArm64.lean LeanQbeBootstrap0.lean "
         "LeanQbeClaimsCore.lean LeanQbeClaimsX64.lean LeanQbeClaimsArm64.lean "
         "LeanQbeBedrock2.lean Kraken.lean KrakenAArch64.lean KrakenRISCV.lean "
+        "JasminRISCV.lean PlvRISCV.lean "
         "Main.lean MainArm64.lean Att2Intel.lean Bedrock2C.lean "
         "KrakenRunnerX64.lean KrakenRunnerAArch64.lean KrakenRunnerRISCV.lean "
         "scripts/AuditAxioms.lean scripts/AuditAxiomsIR.lean"

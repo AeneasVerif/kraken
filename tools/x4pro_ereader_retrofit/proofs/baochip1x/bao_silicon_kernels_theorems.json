@@ -1,0 +1,272 @@
+{
+  "project": "BaoInk-X4P Rev C — Milestone M1: Baochip-1x 11,548-FF Silicon Compiled-Binary Driver Kernel Proofs (Bao1xEndToEnd)",
+  "proof_file": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/baochip1x/BaoX4ProSiliconKernelsProof.lean",
+  "runner_script": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/baochip1x/check_bao_silicon_kernels.sh",
+  "verification_log": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/baochip1x/bao_silicon_kernels.log",
+  "lean_binary": "/usr/local/google/home/andreser/.elan/toolchains/leanprover--lean4-nightly---nightly-2026-11-08/bin/lean",
+  "lean_version": "4.37.0-nightly-2026-11-08 (commit da4295ad1dd83a62bf4acadeec58da06852b19b2)",
+  "lean_path": "/usr/local/google/home/andreser/kraken/leanqbe/wt/feat-bao1x-zero-gap-bridge/.lake/build/lib/lean",
+  "toolchain_note": "Prebuilt Bao1xEndToEnd*/Bao1xEndToEndCore/Bao1xConcreteWitness/Std3Guard .oleans were built with nightly-2026-11-08; feat-bao1x-zero-gap-bridge provides a 100% internally consistent nightly-2026-11-08 olean set passing both kernel verification and transitive #assert_std3.",
+  "status": "PASSED",
+  "exit_code": 0,
+  "elapsed_seconds": 471,
+  "warnings": 0,
+  "sorry_count": 0,
+  "admit_count": 0,
+  "native_decide_count": 0,
+  "bv_decide_count": 0,
+  "custom_axiom_count": 0,
+  "tcb_firewall": "TCB_FIREWALL_OK: 20 exported theorems audited, 0 forbidden transitive type dependencies (zero Kraken.*, zero compiler/IL/isel/assembler, zero CoreStepGuard/PipeGhost/Bao1xEndToEndCore in public theorem types)",
+  "std3_guard": "#assert_std3 (LeanQbe.T.Native.Std3Guard) + #print axioms (20/20 PASS, strictly <= {propext, Classical.choice, Quot.sound})",
+  "total_public_theorems": 20,
+  "silicon_target": {
+    "soc": "Baochip-1x cram_axi + VexRiscvAxi4 (qBaochip1xSiliconWrap)",
+    "flip_flops": 11548,
+    "has_no_padding": true,
+    "srams": 18,
+    "clock_domains": 5
+  },
+  "compiled_rv32im_kernels": {
+    "cw2017MvKernelBytes": {
+      "driver_source": "fw/baochip1x/bao_i2c_sensors.h:83 (bao_cw2017_raw14_to_mv)",
+      "instructions": 5,
+      "bytes": 20,
+      "padded_bytes": 36,
+      "words_hex": ["0x00251293", "0x00550533", "0x00850513", "0x00455513", "0x00008067"],
+      "live_vexriscv_cycles": 11,
+      "live_witnesses": ["raw14=12160 -> 3800 mV (11 cyc)", "raw14=13920 -> 4350 mV (11 cyc + 11,548-FF whole-chip entry step)"]
+    },
+    "flWarmCoolSplitKernelBytes": {
+      "driver_source": "fw/baochip1x/bao_frontlight_wifi_companion.c:107-108 (fl_split_warm_cool)",
+      "instructions": 11,
+      "bytes": 44,
+      "padded_bytes": 60,
+      "words_hex": ["0x02b502b3", "0x03228293", "0x0022d293", "0x00001337", "0x47b30313", "0x026282b3", "0x0112d293", "0x405505b3", "0x01059313", "0x00536533", "0x00008067"],
+      "live_vexriscv_cycles": 22,
+      "live_witnesses": ["total10=1023, warmPct=50 -> 0x01ff0200 (cool=511, warm=512, 22 cyc, 2x RV32IM mul)"]
+    },
+    "mscLbaBoundsKernelBytes": {
+      "driver_source": "fw/baochip1x/bao_usb_msc_udc.c:492-527 (READ_10/WRITE_10 LBA bounds)",
+      "instructions": 8,
+      "bytes": 32,
+      "padded_bytes": 48,
+      "words_hex": ["0x00a632b3", "0x40a60333", "0x00b333b3", "0x00b03e33", "0x0072e2b3", "0x0012b293", "0x01c2f533", "0x00008067"],
+      "live_vexriscv_cycles": 13,
+      "live_witnesses": ["lba=0xFFFF_FFFF, count=1, total=32768 -> 0 (wraparound rejected, 13 cyc)"]
+    },
+    "gt911TransformKernelBytes": {
+      "driver_source": "fw/baochip1x/bao_i2c_sensors.c:381-388 (GT911 swapXY + flipY)",
+      "instructions": 5,
+      "bytes": 20,
+      "padded_bytes": 36,
+      "words_hex": ["0x1df00293", "0x40b282b3", "0x01029293", "0x00a2e533", "0x00008067"],
+      "live_vexriscv_cycles": 11,
+      "live_witnesses": ["rx=600, ry=100 -> 0x017b0258 (x'=379, y'=600, 11 cyc)"]
+    },
+    "total_instructions": 29,
+    "total_bytes": 116,
+    "total_live_kernel_checked_cycles": 68
+  },
+  "theorems": [
+    {
+      "name": "BaoX4ProSiliconKernels.bao1xVexCore_runs_cw2017Mv_correct",
+      "category": "1_cw2017_mv_kernel",
+      "tier": "Tier1_VexCoreBusStep",
+      "line": 2019,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Proves 20-byte RV32I cw2017MvKernelBytes on 3-clock-domain VexCoreBusStep returns ((raw14*5)+8)>>>4 = (raw14*5+8)/16 mV for all raw14 < 16384, preserving sp, x0=0, s0..s11, DebugAclkIdle, codeMem, and all M2 SRAM bytes."
+    },
+    {
+      "name": "BaoX4ProSiliconKernels.bao1xQuartz_runs_cw2017Mv_correct",
+      "category": "1_cw2017_mv_kernel",
+      "tier": "Tier2_QuartzChipClosedRun_11548FF",
+      "line": 2054,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Lifts cw2017MvKernelBytes end-to-end onto the 11,548-FF 5-clock-domain 18-SRAM qBaochip1xSiliconWrap Quartz RTL (QuartzChipClosedRun), preserving debugResetSync=(0,0) and all M2 SRAM."
+    },
+    {
+      "name": "BaoX4ProSiliconKernels.bao1xSilicon_runs_cw2017Mv_correct",
+      "category": "1_cw2017_mv_kernel",
+      "tier": "Tier3_SiliconChipClosedRun_GateNetlist",
+      "line": 2091,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Lifts cw2017MvKernelBytes across BijectiveRMap + SiliconStepEquiv onto the synthesized 11,548-FF TSMC 22nm gate-level netlist SiliconChipClosedRun."
+    },
+    {
+      "name": "BaoX4ProSiliconKernels.bao1xSilicon_runs_cw2017Mv_of_cert",
+      "category": "1_cw2017_mv_kernel",
+      "tier": "Tier4_Baochip1xSiliconCorrectness",
+      "line": 2135,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Direct Baochip1xSiliconCorrectness certificate corollary for cw2017MvKernelBytes including TW 236257 HV-LiPo calibration checkpoints 12160 -> 3800 mV and 13920 -> 4350 mV."
+    },
+    {
+      "name": "BaoX4ProSiliconKernels.bao1xVexCore_runs_flWarmCoolSplit_correct",
+      "category": "2_frontlight_warm_cool_kernel",
+      "tier": "Tier1_VexCoreBusStep",
+      "line": 2182,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Proves 44-byte RV32IM (mul) flWarmCoolSplitKernelBytes on VexCoreBusStep computes exact warm10=(total10*warmPct+50)/100, cool10=total10-warm10, packed a0=(cool10<<<16)|||warm10, a1=cool10, and exact flux conservation warm10+cool10=total10 for all total10<=1023, warmPct<=100."
+    },
+    {
+      "name": "BaoX4ProSiliconKernels.bao1xQuartz_runs_flWarmCoolSplit_correct",
+      "category": "2_frontlight_warm_cool_kernel",
+      "tier": "Tier2_QuartzChipClosedRun_11548FF",
+      "line": 2223,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Lifts flWarmCoolSplitKernelBytes end-to-end onto the 11,548-FF qBaochip1xSiliconWrap QuartzChipClosedRun with exact flux conservation and M2 SRAM preservation."
+    },
+    {
+      "name": "BaoX4ProSiliconKernels.bao1xSilicon_runs_flWarmCoolSplit_correct",
+      "category": "2_frontlight_warm_cool_kernel",
+      "tier": "Tier3_SiliconChipClosedRun_GateNetlist",
+      "line": 2266,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Lifts flWarmCoolSplitKernelBytes onto the synthesized 11,548-FF gate-level netlist SiliconChipClosedRun."
+    },
+    {
+      "name": "BaoX4ProSiliconKernels.bao1xSilicon_runs_flWarmCoolSplit_of_cert",
+      "category": "2_frontlight_warm_cool_kernel",
+      "tier": "Tier4_Baochip1xSiliconCorrectness",
+      "line": 2317,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Direct Baochip1xSiliconCorrectness certificate corollary proving exact warm/cool split and flux conservation directly on 11,548-FF silicon."
+    },
+    {
+      "name": "BaoX4ProSiliconKernels.bao1xVexCore_runs_mscLbaBounds_correct",
+      "category": "3_usb_msc_lba_bounds_kernel",
+      "tier": "Tier1_VexCoreBusStep",
+      "line": 2362,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Proves 32-byte branch-free constant-time RV32I mscLbaBoundsKernelBytes on VexCoreBusStep returns 1 iff count != 0 && lba.toNat + count.toNat <= totalSectors.toNat (explicitly rejecting lba=0xFFFF_FFFF, count=1 wraparound)."
+    },
+    {
+      "name": "BaoX4ProSiliconKernels.bao1xQuartz_runs_mscLbaBounds_correct",
+      "category": "3_usb_msc_lba_bounds_kernel",
+      "tier": "Tier2_QuartzChipClosedRun_11548FF",
+      "line": 2404,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Lifts mscLbaBoundsKernelBytes onto the 11,548-FF qBaochip1xSiliconWrap QuartzChipClosedRun with overflow-free wraparound immunity and M2 SRAM preservation."
+    },
+    {
+      "name": "BaoX4ProSiliconKernels.bao1xSilicon_runs_mscLbaBounds_correct",
+      "category": "3_usb_msc_lba_bounds_kernel",
+      "tier": "Tier3_SiliconChipClosedRun_GateNetlist",
+      "line": 2448,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Lifts mscLbaBoundsKernelBytes onto the synthesized 11,548-FF gate-level netlist SiliconChipClosedRun."
+    },
+    {
+      "name": "BaoX4ProSiliconKernels.bao1xSilicon_runs_mscLbaBounds_of_cert",
+      "category": "3_usb_msc_lba_bounds_kernel",
+      "tier": "Tier4_Baochip1xSiliconCorrectness",
+      "line": 2500,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Direct Baochip1xSiliconCorrectness certificate corollary proving overflow-free USB MSC LBA bounds checking and unconditional 0xFFFF_FFFF+1 wraparound rejection on 11,548-FF silicon."
+    },
+    {
+      "name": "BaoX4ProSiliconKernels.bao1xVexCore_runs_gt911Transform_correct",
+      "category": "4_gt911_touch_transform_kernel",
+      "tier": "Tier1_VexCoreBusStep",
+      "line": 2543,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Proves 20-byte RV32I gt911TransformKernelBytes on VexCoreBusStep computes ((479-ry)<<<16)|||rx strictly within [0,480) x [0,800) for all rx<800, ry<480, preserving sp, s0..s11, x0=0, and all M2 SRAM."
+    },
+    {
+      "name": "BaoX4ProSiliconKernels.bao1xQuartz_runs_gt911Transform_correct",
+      "category": "4_gt911_touch_transform_kernel",
+      "tier": "Tier2_QuartzChipClosedRun_11548FF",
+      "line": 2584,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Lifts gt911TransformKernelBytes onto the 11,548-FF qBaochip1xSiliconWrap QuartzChipClosedRun."
+    },
+    {
+      "name": "BaoX4ProSiliconKernels.bao1xSilicon_runs_gt911Transform_correct",
+      "category": "4_gt911_touch_transform_kernel",
+      "tier": "Tier3_SiliconChipClosedRun_GateNetlist",
+      "line": 2627,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Lifts gt911TransformKernelBytes onto the synthesized 11,548-FF gate-level netlist SiliconChipClosedRun."
+    },
+    {
+      "name": "BaoX4ProSiliconKernels.bao1xSilicon_runs_gt911Transform_of_cert",
+      "category": "4_gt911_touch_transform_kernel",
+      "tier": "Tier4_Baochip1xSiliconCorrectness",
+      "line": 2677,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Direct Baochip1xSiliconCorrectness certificate corollary proving GT911 swapXY+flipY transform bounds directly on 11,548-FF silicon."
+    },
+    {
+      "name": "BaoX4ProSiliconKernels.gt911Transform_bijection_and_bounds",
+      "category": "4_gt911_touch_transform_kernel",
+      "tier": "Algebraic_Bijection",
+      "line": 2720,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Proves exact injectivity and surjectivity (bijection [0,800) x [0,480) <-> [0,480) x [0,800)) of gt911TransformPackedSpec."
+    },
+    {
+      "name": "BaoX4ProSiliconKernels.bao1x_x4pro_cw2017_live_nonvacuity_witness",
+      "category": "5_live_hardware_nonvacuity_witnesses",
+      "tier": "Live_qVexRiscvCore_And_11548FF_Chip",
+      "line": 3489,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Kernel-checked live execution witnesses via kernel_rfl: 11-cycle cw2017(12160)=3800 mV, 11-cycle cw2017(13920)=4350 mV (TW 236257 HV-LiPo) on Core.qVexRiscvCore + 16 cache SRAMs + M2 bus, plus live 11,548-FF qBaochip1xSiliconWrap whole-chip entry step under Bao1xCleanPins."
+    },
+    {
+      "name": "BaoX4ProSiliconKernels.bao1x_x4pro_msc_gt911_fl_live_nonvacuity_witness",
+      "category": "5_live_hardware_nonvacuity_witnesses",
+      "tier": "Live_qVexRiscvCore",
+      "line": 3501,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Kernel-checked live execution witnesses via kernel_rfl on Core.qVexRiscvCore + 16 cache SRAMs + M2 bus: 13-cycle mscLbaBounds(0xFFFF_FFFF, 1, 32768)=0 wraparound rejection, 11-cycle gt911Transform(600, 100)=0x017b0258, and 22-cycle flWarmCoolSplit(1023, 50)=0x01ff0200 (exercising 2x RV32IM mul)."
+    },
+    {
+      "name": "BaoX4ProSiliconKernels.bao1x_x4pro_silicon_kernels_master_certificate",
+      "category": "6_master_m1_silicon_certificate",
+      "tier": "Master_Baochip1xSiliconCorrectness_Certificate",
+      "line": 3511,
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_verified": true,
+      "tcb_free": true,
+      "summary": "Master M1 certificate uniting exact 11,548-FF no-padding silicon flop count, exact 116-byte / 29-instruction RV32IM kernel inventory, universal Baochip1xSiliconCorrectness execution of all 4 X4 Pro driver kernels with M2 SRAM non-interference, and all 5 live multi-cycle (68-cycle) + whole-chip non-vacuity witnesses."
+    }
+  ]
+}

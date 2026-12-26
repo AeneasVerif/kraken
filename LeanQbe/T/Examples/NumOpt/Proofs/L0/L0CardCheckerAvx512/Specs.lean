@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.NumOpt.Src.L0.L0CardCheckerAvx512
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.Specs
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.DepthPsdSpecs
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Frontend.C0.ProjectElab
 meta import LeanQbe.T.Frontend.C0.ProjectElab
@@ -29,6 +30,7 @@ open LeanQbe.T.Examples.NumOpt.Src.L0CardCheckerAvx512
 open LeanQbe.T.Examples.NumOpt.Proofs
 open LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.Specs
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.DepthPsdSpecs
 
 @[expose] public section
 
@@ -41,7 +43,10 @@ def l0CardCheckerAvx512Fns : List Fn :=
    l0c1_mc_prep_cuts, l0c1_mc_fill_cj, l0c1_step_multicut,
    l0c1_step_branch, l0c1_step_sos1, l0c1_step_infeas_collapse,
    l0c1_step_buffer_leaf, l0c1_obbt_check_nonneg, l0c1_obbt_dual_radius,
+   l0c1_obbt_apply_kkt, l0c1_step_obbt_kkt,
    l0c1_step_obbt, l0c1_certify_unseen_x, l0c1_init_root_node, l0c1_step_frontier_defer,
+   l0c1_psd_extra_bytes, l0c1_psd_init, l0c1_coord_conj_hi_rho, l0c1_psd_check_sdd,
+   l0c1_step_node_psd, l0c1_psd_fill_cj, l0c1_psd_finish_prune,
    l0c1_replay_stream, bwen_l0_card_check_bytes,
    bwen_l0_card_check_v8_bytes]
 

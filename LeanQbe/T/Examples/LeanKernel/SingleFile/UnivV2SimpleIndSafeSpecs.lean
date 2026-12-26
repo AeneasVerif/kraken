@@ -23,7 +23,7 @@ specification layer defining:
 1. Exact `ext` partition predicate `v2ExtFramedSplit` matching `MR 128` (`RawBaseFramedIn` +
    `SfTcMemSafeInvAtMemReachEx`) 1-to-1, plus `v2PlainTc5SafeEx`;
 2. `v2FvarInLctx` helper ensuring `lk_lctx_find_decl` / `lk_lctx_get_type` succeed on live fvars;
-3. Clean, uniform `v2HeapInv`-native `Spec` definitions + `SpecMono` proofs for every Layer-1 and
+3. Clean, uniform `v2HeapInv`-based `Spec` definitions + `SpecMono` proofs for every Layer-1 and
    Layer-2 extern called by `TcAdapters`, `Checks`, `Rec`, and `Entry`.
 -/
 

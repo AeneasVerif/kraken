@@ -1,0 +1,20 @@
+# One per line: <module to import> <fully qualified constant>.
+# Baochip-1x BIO KrakenBridge x26/x27 scratch-GPR extension (<= std3; 18 entries).
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.KrakenBridgeScratch LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.isRv32eScratchReg_of_lt16
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.KrakenBridgeScratch LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.isPureRv32eBioInstr_implies_scratch
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.KrakenBridgeScratch LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.isPureRv32eScratchBioInstr_implies_wellFormed
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.KrakenBridgeScratch LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.isPureRv32eScratchBioInstr_implies_refinable
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.KrakenBridgeScratch LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.BioCoreState.toScratchRegFile_get_lt16
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.KrakenBridgeScratch LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.BioCoreState.toScratchRegFile_get_x26
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.KrakenBridgeScratch LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.BioCoreState.toScratchRegFile_get_x27
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.KrakenBridgeScratch LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.bioImagePureRv32e_implies_scratch
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.KrakenBridgeScratch LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.bioImagePureRv32e32_implies_scratch
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.KrakenBridgeScratch LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.bioImagePureRv32eScratch_of_check
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.KrakenBridgeScratch LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.bioImagePureRv32e32Scratch_of_check
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.KrakenBridgeScratch LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.stepCore_env_irrelevant_of_pureRv32eScratch
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.KrakenBridgeScratch LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.stepCore_simulates_byteStep1_scratch
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.KrakenBridgeScratch LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.bioCore_runs_of_kraken_scratch_eventually_anyEnv
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.KrakenBridgeScratch LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.bioCore_runs_of_kraken_scratch_eventually
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.KrakenBridgeScratch LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.bioCore_runs_of_kraken_rv32im_scratch_eventually_anyEnv
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.KrakenBridgeScratch LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.bioCore_runs_of_kraken_rv32im_scratch_eventually
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.KrakenBridgeScratch LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.bio_scratch_x26_x27_witness

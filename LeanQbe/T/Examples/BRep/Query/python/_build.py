@@ -34,11 +34,14 @@ mode `0o700`, or `PYBREP_CACHE_DIR` outside the repository tree).
 
 from __future__ import annotations
 
+import argparse
 import concurrent.futures
 import hashlib
 import importlib.util
+import json
 import os
 import platform
+import re
 import shutil
 import stat
 import subprocess
@@ -208,6 +211,71 @@ FLINT_UNITS = (
 )
 
 _LAST_BUILD_INFO: dict[str, Any] = {}
+_LAST_STRICT_BUILD_INFO: dict[str, Any] = {}
+
+STRICT_VERIFIED_X64_STEMS: tuple[str, ...] = (
+    "verified_brep_profile_prod_x64",
+    "verified_brep_xform_prod_x64",
+    "verified_brep_minkowski_prod_x64",
+    "verified_brep_bsp3d_x64",
+    "verified_brep_poly_bool_total_x64",
+    "verified_brep_dcel2d_x64",
+    "verified_brep_vkernel_poly_x64",
+    "verified_brep_vkernel_alg_x64",
+    "verified_brep_vkernel_curved_ssi_x64",
+    "verified_brep_quadric_csg_prod_x64",
+    "verified_brep_analytic_total_x64",
+    "verified_brep_vkernel_analytic_bool_x64",
+    "verified_brep_vkernel_analytic_xform_x64",
+    "verified_brep_vkernel_curved_bool_x64",
+    "verified_brep_vkernel_cad3d_x64",
+    "verified_brep_vkernel_fillet_x64",
+    "verified_brep_vkernel_hlr_x64",
+    "verified_brep_step_export_x64",
+    "verified_brep_step_export_v3_x64",
+    "verified_brep_step_verify_x64",
+    "verified_slvs2_krawczyk_x64",
+)
+
+STRICT_REQUIRED_BREP_FAMILIES: tuple[str, ...] = (
+    "leanqbe_brep_prof_",
+    "leanqbe_brep_xform_",
+    "leanqbe_brep_minkp_",
+    "leanqbe_brep_bsp3d_",
+    "leanqbe_brep_pbt_",
+    "leanqbe_brep_dcel2d_",
+    "leanqbe_brep_vk_",
+    "leanqbe_brep_vkalg_",
+    "leanqbe_brep_vkssi_",
+    "leanqbe_brep_qcsg_",
+    "leanqbe_brep_atotal_",
+    "leanqbe_brep_vkab_",
+    "leanqbe_brep_vkax_",
+    "leanqbe_brep_vkcb_",
+    "leanqbe_brep_vkcad3d_",
+    "leanqbe_brep_vkfillet_",
+    "leanqbe_brep_vkhlr_",
+    "leanqbe_brep_step_",
+    "leanqbe_brep_stepv_",
+    "leanqbe_brep_stepv3_",
+)
+
+_STRICT_ALLOWED_IMG_BASE_RE = re.compile(
+    r"^brep_(profile_prod|xform_prod|minkowski_prod|bsp3d|poly_bool_total|dcel2d_cert|"
+    r"vkernel_poly|vkernel_alg|vkernel_curved_ssi|quadric_csg_prod|analytic_total|"
+    r"vkernel_analytic_bool|vkernel_analytic_xform|vkernel_curved_bool|vkernel_cad3d|vkernel_fillet|vkernel_hlr|step_export|step_export_v3|"
+    r"step_verify)_img_base$"
+)
+_STRICT_FORBIDDEN_BREP_RE = re.compile(
+    r"^(brep_|c11_)|SolidModelVerified|brep_freeform_|brep_hlr_|brep_minkowski_|"
+    r"brep_exact_core|^leanqbe_brep_(bezier|helix|lathe)_|^brep_bezier_cert_img_base$"
+)
+_STRICT_FORBIDDEN_OCCT_RE = re.compile(
+    r"(^|[^A-Za-z0-9_])(TopoDS_|BRepAlgo|BRepPrim|BRepBuilderAPI|BRepOffsetAPI|"
+    r"BRepFilletAPI|BRepTools|STEPControl_|STEPCAFControl_|Standard_Transient|"
+    r"gp_Pnt|gp_Vec|HLRBRep_)"
+)
+_STRICT_OCCT_LIB_RE = re.compile(r"(libTK|libocct)", re.IGNORECASE)
 
 
 def detect_repo_root() -> Path:
@@ -1162,7 +1230,332 @@ def get_build_info() -> dict[str, Any]:
     return dict(_LAST_BUILD_INFO)
 
 
+def get_strict_build_info() -> dict[str, Any]:
+    """Return metadata from the most recent `ensure_strict_bridge_library()` call."""
+    return dict(_LAST_STRICT_BUILD_INFO)
+
+
+def is_strict_verified_only_env() -> bool:
+    """Return True iff `BREP_STRICT_VERIFIED_ONLY` is set to a truthy value."""
+    return os.environ.get("BREP_STRICT_VERIFIED_ONLY", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+
+
+def audit_strict_library(
+    binary_path: Path | str,
+    *,
+    require_slvs2: bool = True,
+) -> dict[str, Any]:
+    """Audit an ELF shared library or executable for `-DBREP_STRICT_VERIFIED_ONLY` purity.
+
+    Fails closed (raises RuntimeError) if:
+      - Not an unstripped ELF EXEC/DYN image
+      - Any OpenCASCADE dynamic library (`libTK*`, `libocct*`) or static OCCT symbol is present
+      - Any unverified `^brep_` (except verified `*_img_base` labels), `^c11_`,
+        `brep_exact_core`, `brep_minkowski_`, `brep_hlr_`, `brep_freeform_`, or
+        `leanqbe_brep_(bezier|helix|lathe)_` symbol is present
+      - Any required verified `leanqbe_brep_*` (or `leanqbe_slvs2_*`) family is missing
+    """
+    path = Path(binary_path)
+    if not path.is_file():
+        raise FileNotFoundError(f"Strict audit target not found: {path}")
+
+    hdr = _run_cmd(["readelf", "-h", str(path)]).stdout
+    if not re.search(r"^\s*Type:\s*(EXEC|DYN)\b", hdr, re.MULTILINE):
+        raise RuntimeError(f"Strict audit target is not an ELF EXEC/DYN image: {path}")
+
+    occt_libs: list[str] = []
+    ldd_proc = subprocess.run(["ldd", str(path)], capture_output=True, text=True, check=False)
+    for line in ldd_proc.stdout.splitlines():
+        if _STRICT_OCCT_LIB_RE.search(line):
+            occt_libs.append(f"[ldd] {line.strip()}")
+    dyn_proc = subprocess.run(["readelf", "-d", str(path)], capture_output=True, text=True, check=False)
+    for line in dyn_proc.stdout.splitlines():
+        if "(NEEDED)" in line and _STRICT_OCCT_LIB_RE.search(line):
+            occt_libs.append(f"[elf] {line.strip()}")
+
+    nm_out = _run_cmd(["nm", "-C", str(path)]).stdout
+    if not nm_out.strip():
+        raise RuntimeError(f"Missing or empty .symtab in {path} (stripped binary cannot be audited)")
+
+    all_syms: list[str] = []
+    def_text_syms: list[str] = []
+    for raw_line in nm_out.splitlines():
+        parts = raw_line.split(None, 2)
+        if len(parts) >= 3 and re.match(r"^[0-9a-fA-F]+$", parts[0]):
+            sym_type, sym_name = parts[1], parts[2].strip()
+            all_syms.append(sym_name)
+            if sym_type in ("T", "t", "W"):
+                def_text_syms.append(sym_name)
+        elif len(parts) >= 2 and parts[0] in ("U", "w", "v"):
+            all_syms.append(parts[1].strip())
+
+    if not all_syms or not def_text_syms:
+        raise RuntimeError(f"Parsed zero symbols from {path}")
+
+    forbidden_brep: list[str] = []
+    forbidden_occt: list[str] = []
+    for sym in all_syms:
+        if not _STRICT_ALLOWED_IMG_BASE_RE.match(sym) and _STRICT_FORBIDDEN_BREP_RE.search(sym):
+            forbidden_brep.append(sym)
+        if _STRICT_FORBIDDEN_OCCT_RE.search(sym):
+            forbidden_occt.append(sym)
+
+    required_fams = list(STRICT_REQUIRED_BREP_FAMILIES)
+    if require_slvs2:
+        required_fams.append("leanqbe_slvs2_")
+
+    family_counts: dict[str, int] = {}
+    missing_fams: list[str] = []
+    for fam in required_fams:
+        cnt = sum(1 for s in def_text_syms if s.startswith(fam))
+        family_counts[fam] = cnt
+        if cnt == 0:
+            missing_fams.append(fam)
+
+    verified_brep_syms = sum(
+        1
+        for s in def_text_syms
+        if s.startswith("leanqbe_brep_")
+        and not re.match(r"^leanqbe_brep_(bezier|helix|lathe)_", s)
+    )
+    verified_slvs2_syms = sum(1 for s in def_text_syms if s.startswith("leanqbe_slvs2_"))
+    verified_total = verified_brep_syms + verified_slvs2_syms
+    min_expected = 287 if require_slvs2 else 281
+
+    report = {
+        "target": str(path),
+        "ok": (
+            len(occt_libs) == 0
+            and len(forbidden_brep) == 0
+            and len(forbidden_occt) == 0
+            and len(missing_fams) == 0
+            and verified_total >= min_expected
+        ),
+        "occt_libs": len(occt_libs) + len(forbidden_occt),
+        "unverified_brep_syms": len(forbidden_brep),
+        "verified_brep_syms": verified_brep_syms,
+        "verified_slvs2_syms": verified_slvs2_syms,
+        "verified_total_syms": verified_total,
+        "min_expected_syms": min_expected,
+        "family_counts": family_counts,
+        "missing_families": missing_fams,
+        "forbidden_brep_sample": forbidden_brep[:16],
+        "forbidden_occt_sample": (occt_libs + forbidden_occt)[:16],
+    }
+    if not report["ok"]:
+        raise RuntimeError(f"STRICT_VERIFIED_ONLY_AUDIT FAILED for {path}: {json.dumps(report)}")
+    return report
+
+
+def resolve_strict_x64_inputs(
+    obj_dir: Path | str | None = None,
+) -> tuple[Path | None, list[Path], str]:
+    """Locate pre-emitted verified x86-64 `libvbrep_full.a` or all 18 `.o` objects.
+
+    Checks (in priority order):
+      1. Explicit `obj_dir` argument
+      2. `VERIFIED_X64_OBJ_DIR` environment variable
+      3. `PYBREP_VERIFIED_X64_OBJ_DIR` environment variable
+    """
+    candidates: list[Path] = []
+    if obj_dir is not None:
+        candidates.append(Path(obj_dir).expanduser())
+    for env_key in ("VERIFIED_X64_OBJ_DIR", "PYBREP_VERIFIED_X64_OBJ_DIR"):
+        raw = os.environ.get(env_key, "").strip()
+        if raw:
+            candidates.append(Path(raw).expanduser())
+
+    for cand in candidates:
+        full_a = cand / "libvbrep_full.a"
+        objs = [cand / f"{stem}.o" for stem in STRICT_VERIFIED_X64_STEMS]
+        if full_a.is_file():
+            h_inputs = objs if all(p.is_file() for p in objs) else [full_a]
+            return full_a, objs if all(p.is_file() for p in objs) else [], _hash_files("strict_full_a", h_inputs)
+        if all(p.is_file() for p in objs):
+            return None, objs, _hash_files("strict_19_objs", objs)
+
+    raise FileNotFoundError(
+        "Strict verified x86-64 objects not found. Set VERIFIED_X64_OBJ_DIR to a directory "
+        "containing libvbrep_full.a or all 19 verified_*_x64.o objects."
+    )
+
+
+def ensure_strict_bridge_library(
+    force: bool = False,
+    obj_dir: Path | str | None = None,
+    out_path: Path | str | None = None,
+) -> Path:
+    """Build, cache, and `nm`-audit `-DBREP_STRICT_VERIFIED_ONLY` `libpybrep_strict.so`."""
+    override = os.environ.get("PYBREP_STRICT_SO", "").strip()
+    if override and not force and out_path is None:
+        ov_path = Path(override)
+        if ov_path.is_file():
+            audit = audit_strict_library(ov_path, require_slvs2=True)
+            _LAST_STRICT_BUILD_INFO.clear()
+            _LAST_STRICT_BUILD_INFO.update(
+                {
+                    "so_path": str(ov_path),
+                    "strict_verified_only": True,
+                    "cache_hit": True,
+                    "audit": audit,
+                }
+            )
+            return ov_path
+
+    if platform.machine().lower() not in ("x86_64", "amd64"):
+        raise RuntimeError(
+            f"libpybrep_strict.so links verified SysV x86-64 objects and requires x86_64 "
+            f"(got {platform.machine()})"
+        )
+
+    cache_dir = resolve_cache_dir()
+    full_a, strict_objs, obj_hash = resolve_strict_x64_inputs(obj_dir=obj_dir)
+    strict_sources = [
+        PYTHON_DIR / "pybrep_bridge_strict.c",
+        PYTHON_DIR / "pybrep_bridge_strict_analytic.inc",
+        PYTHON_DIR / "pybrep_bridge_strict_step.inc",
+        PYTHON_DIR / "pybrep_bridge_strict_poly.inc",
+        PYTHON_DIR / "pybrep_bridge_strict_mesh.inc",
+        BREP_RUNTIME_DIR / "brep_vkernel_poly_proto.h",
+        BREP_RUNTIME_DIR / "brep_vkernel_alg_proto.h",
+        BREP_RUNTIME_DIR / "brep_vkernel_curved_ssi_proto.h",
+        BREP_RUNTIME_DIR / "brep_vkernel_analytic_bool_proto.h",
+        BREP_RUNTIME_DIR / "brep_vkernel_cad3d_proto.h",
+        BREP_RUNTIME_DIR / "brep_vkernel_fillet_proto.h",
+        BREP_RUNTIME_DIR / "brep_vkernel_hlr_proto.h",
+        BREP_RUNTIME_DIR / "brep_step_v2_proto.h",
+        BREP_RUNTIME_DIR / "brep_step_export_v3_proto.h",
+    ]
+    strict_hash = _hash_files(f"pybrep_strict_v2_{obj_hash}", strict_sources)
+    hashed_so = cache_dir / f"libpybrep_strict_{strict_hash}.so"
+    canonical_so = Path(out_path).expanduser().resolve() if out_path is not None else (cache_dir / "libpybrep_strict.so")
+    if out_path is not None:
+        repo_resolved = detect_repo_root().resolve()
+        if canonical_so == repo_resolved or canonical_so.is_relative_to(repo_resolved):
+            raise ValueError(f"Refusing to emit strict shared library inside repository tree: {canonical_so}")
+
+    cache_hit = hashed_so.is_file() and not force
+    if not cache_hit:
+        tmp_so = cache_dir / f".libpybrep_strict_{strict_hash}.{os.getpid()}.tmp.so"
+        cmd = [
+            "gcc",
+            "-std=c11",
+            "-DBREP_STRICT_VERIFIED_ONLY",
+            "-fPIC",
+            "-shared",
+            "-O3",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            f"-I{BREP_RUNTIME_DIR}",
+            f"-I{PYTHON_DIR}",
+            str(PYTHON_DIR / "pybrep_bridge_strict.c"),
+        ]
+        if full_a is not None:
+            cmd.extend(["-Wl,--whole-archive", str(full_a), "-Wl,--no-whole-archive"])
+        else:
+            cmd.extend(str(p) for p in strict_objs)
+        cmd.extend(["-lm", "-o", str(tmp_so)])
+        try:
+            _run_cmd(cmd)
+            audit = audit_strict_library(tmp_so, require_slvs2=True)
+            os.replace(tmp_so, hashed_so)
+        finally:
+            if tmp_so.exists():
+                try:
+                    tmp_so.unlink()
+                except OSError:
+                    pass
+    else:
+        audit = audit_strict_library(hashed_so, require_slvs2=True)
+
+    if canonical_so != hashed_so:
+        canonical_so.parent.mkdir(parents=True, exist_ok=True)
+        tmp_copy = canonical_so.parent / f".{canonical_so.name}.{os.getpid()}.tmp"
+        shutil.copy2(hashed_so, tmp_copy)
+        os.replace(tmp_copy, canonical_so)
+    audit["target"] = str(canonical_so)
+
+    _LAST_STRICT_BUILD_INFO.clear()
+    _LAST_STRICT_BUILD_INFO.update(
+        {
+            "so_path": str(canonical_so),
+            "hashed_so_path": str(hashed_so),
+            "cache_dir": str(cache_dir),
+            "strict_hash": strict_hash,
+            "strict_verified_only": True,
+            "verified_x64_enabled": True,
+            "archive_path": str(full_a) if full_a is not None else None,
+            "verified_x64_objs": [str(p) for p in strict_objs],
+            "opt_level": "-O3",
+            "cache_hit": cache_hit,
+            "audit": audit,
+        }
+    )
+    return canonical_so
+
+
+def _main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Build & audit pybrep_query C11 / strict verified shared library.")
+    ap.add_argument(
+        "--strict-verified-only",
+        action="store_true",
+        help="Build & nm-audit -DBREP_STRICT_VERIFIED_ONLY libpybrep_strict.so exclusively against verified x86-64 objects.",
+    )
+    ap.add_argument(
+        "--obj-dir",
+        default=None,
+        help="Directory containing libvbrep_full.a or all 18 verified_*_x64.o objects (overrides VERIFIED_X64_OBJ_DIR).",
+    )
+    ap.add_argument("--out", default=None, help="Optional output path for libpybrep_strict.so (outside repo).")
+    ap.add_argument("--force", action="store_true", help="Force rebuild bypassing cache.")
+    ap.add_argument("--audit-only", default=None, help="Audit an existing ELF binary/shared library and exit.")
+    ap.add_argument("--allow-no-slvs2", action="store_true", help="Used with --audit-only when auditing BRep-only binaries.")
+    ap.add_argument("--json", action="store_true", help="Emit JSON build/audit summary.")
+    args = ap.parse_args(argv)
+
+    if args.audit_only:
+        rep = audit_strict_library(Path(args.audit_only), require_slvs2=not args.allow_no_slvs2)
+        if args.json:
+            print(json.dumps(rep, indent=2))
+        else:
+            print(
+                f"STRICT_VERIFIED_ONLY_AUDIT: PASS ({rep['target']}: "
+                f"{rep['verified_total_syms']} verified syms, "
+                f"{rep['unverified_brep_syms']} unverified brep syms, "
+                f"{rep['occt_libs']} OCCT libs)"
+            )
+        return 0
+
+    if args.strict_verified_only or is_strict_verified_only_env():
+        out_so = ensure_strict_bridge_library(force=args.force, obj_dir=args.obj_dir, out_path=args.out)
+        info = get_strict_build_info()
+        if args.json:
+            print(json.dumps(info, indent=2))
+        else:
+            aud = info["audit"]
+            print(f"Built/audited strict verified library: {out_so}")
+            print(
+                f"STRICT_VERIFIED_ONLY_AUDIT: PASS "
+                f"(verified={aud['verified_total_syms']} [brep={aud['verified_brep_syms']}, slvs2={aud['verified_slvs2_syms']}], "
+                f"unverified_brep={aud['unverified_brep_syms']}, occt_libs={aud['occt_libs']})"
+            )
+        return 0
+
+    out_so = ensure_bridge_library(force=args.force)
+    info = get_build_info()
+    if args.json:
+        print(json.dumps(info, indent=2))
+    else:
+        print(f"Built/cached bridge library: {out_so}")
+        print(info)
+    return 0
+
+
 if __name__ == "__main__":
-    out_so = ensure_bridge_library()
-    print(f"Built/cached bridge library: {out_so}")
-    print(get_build_info())
+    raise SystemExit(_main())

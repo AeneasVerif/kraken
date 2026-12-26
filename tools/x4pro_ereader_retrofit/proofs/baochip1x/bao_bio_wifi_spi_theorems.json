@@ -1,0 +1,56 @@
+{
+  "suite": "Baochip-1x BIO Core 0 Wi-Fi SPI Master Kernel Code-to-RTL Verification",
+  "files": [
+    "proofs/baochip1x/BaoX4ProBioWifiSpiProof.lean"
+  ],
+  "c_source": "fw/baochip1x/bao_frontlight_wifi_companion.c:205-218",
+  "runner": "proofs/baochip1x/check_bao_bio_wifi_spi.sh",
+  "log": "proofs/baochip1x/bao_bio_wifi_spi.log",
+  "toolchain": "Lean 4.38.0-nightly-2026-12-07",
+  "lean_path": "/usr/local/google/home/andreser/kraken/leanqbe/wt/bao1x-fivecore-3a/.lake/build/lib/lean",
+  "axioms_ceiling": ["propext", "Classical.choice", "Quot.sound"],
+  "total_theorems": 8,
+  "passed_theorems": 8,
+  "theorems": [
+    {
+      "name": "BaoX4ProBioWifiSpi.baoBioCore0WifiSpi_exact_words_and_errata_free",
+      "file": "BaoX4ProBioWifiSpiProof.lean",
+      "summary": "Verbatim 46-word BAO_BIO_CORE0_SPI_IMEM matches RV32I+BIO assembly bit-for-bit, has length 46, and passes both Tier-2 checkBioWords and Tier-1 checkBioRefinableWords"
+    },
+    {
+      "name": "BaoX4ProBioWifiSpi.baoBioCore0WifiSpi_imem_loadWords",
+      "file": "BaoX4ProBioWifiSpiProof.lean",
+      "summary": "Loading the 46 verbatim words at word 0 satisfies baoBioCore0WifiSpiImemLoaded, and loading into fresh empty IMEM automatically guarantees NoQuantaRdAt at word 46 (184#32)"
+    },
+    {
+      "name": "BaoX4ProBioWifiSpi.baoBioCore0WifiSpi_init_pins_and_isolation",
+      "file": "BaoX4ProBioWifiSpiProof.lean",
+      "summary": "First 8 steps (pc 0..28 -> 32) set gpioMask = 0x0F0, configure BIO4/5/7 as outputs and BIO6 as input ((dir & 0x0F0) = 0x0B0), park CS# HIGH and SCLK/MOSI LOW ((out & 0x0F0) = 0x080), and preserve all non-0x0F0 GPIO bits, FIFOs, extMem, imems, filter, irqCfg, eventBits, fifoEvents, and sibling cores"
+    },
+    {
+      "name": "BaoX4ProBioWifiSpi.baoBioCore0WifiSpi_blocks_empty_fifo0",
+      "file": "BaoX4ProBioWifiSpiProof.lean",
+      "summary": "At pc = 32 (mv a0, x16), empty FIFO 0 blocks cleanly with .blocked (.fifoEmpty 0) and zero state mutation across arbitrary step counts"
+    },
+    {
+      "name": "BaoX4ProBioWifiSpi.baoBioCore0WifiSpi_zero_byte_cs_strobe_spec",
+      "file": "BaoX4ProBioWifiSpiProof.lean",
+      "summary": "For any header word with nbytes = 0, assert_cs = 1, deassert_cs = 1, BioMachine asserts CS# LOW (BIO7=0, BIO4=0, BIO5=0), blocks on quantum when quantum = false, skips the byte loop, deasserts CS# HIGH (BIO7=1), preserves all non-0x0F0 GPIO pins and non-FIFO0 state, and returns to pc = 32 with TraceStepPrecond"
+    },
+    {
+      "name": "BaoX4ProBioWifiSpi.baoBioCore0WifiSpi_single_byte_mode0_bitloop_spec",
+      "file": "BaoX4ProBioWifiSpiProof.lean",
+      "summary": "Full-duplex 8-bit Mode-0 SPI shift loop (pc 72..156 -> 160) shifts any symbolic TX byte MSB-first onto BIO5 with SCLK low->high->low on BIO4 across 16 quantum half-periods, captures any 8-bit MISO sequence on BIO6 MSB-first into x14, pushes rxByte to FIFO 1, preserves ~0x0F0 GPIO pins and non-FIFO0/1 state"
+    },
+    {
+      "name": "BaoX4ProBioWifiSpi.baoBioCore0WifiSpi_qPicoRv32_rtl_init_refines",
+      "file": "BaoX4ProBioWifiSpiProof.lean",
+      "summary": "Direct code-to-RTL refinement of the 8-instruction Wi-Fi SPI init sequence on fabricated 1,202-FF qPicoRv32 Quartz RTL from hardware reset with trap = 0, CoreBoundaryRel, gpioMask = 0x0F0, (dir & 0x0F0) = 0x0B0, (out & 0x0F0) = 0x080, and exact non-0x0F0 pin preservation"
+    },
+    {
+      "name": "BaoX4ProBioWifiSpi.baoBioCore0WifiSpi_qPicoRv32_rtl_stream_safety",
+      "file": "BaoX4ProBioWifiSpiProof.lean",
+      "summary": "Unbounded n-step streaming safety directly on fabricated 1,202-FF qPicoRv32 RTL from reset under arbitrary BusLive wait states and envs: trap = 0, CoreBoundaryRel, and unconditional preservation of all non-0x0F0 GPIO out/dir pins, FIFOs 2 & 3, imems, extMem, filter, irqCfg, eventBits, and fifoEvents"
+    }
+  ]
+}

@@ -2,7 +2,7 @@
  * Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
  * Released under Apache 2.0 license as described in the file LICENSE.
  *
- * LP64 ABI-locked C11/C++ extern declarations for the 15 exported kernel-verified
+ * LP64 ABI-locked C11/C++ extern declarations for the 20 exported kernel-verified
  * SysV x86-64 Track-T1 Arbitrary-Precision Total Polyhedral B-Rep Boolean functions
  * emitted by `scripts/EmitPolyBoolTotalAsm.lean` (from
  * `NativeBRepPolyBoolTotal.brepPolyBoolTotalReal`, `<= std3`, `0 sorry`, `0` relocations):
@@ -21,6 +21,11 @@
  *  13. leanqbe_brep_pbt_dihedral_lt
  *  14. leanqbe_brep_pbt_pair_pinch_edge
  *  15. leanqbe_brep_pbt_extract_cellular_shells
+ *  16. leanqbe_brep_pbt_bi_divexact
+ *  17. leanqbe_brep_pbt_bi_gcd
+ *  18. leanqbe_brep_pbt_reduce_hom_pt
+ *  19. leanqbe_brep_pbt_build_nesting_tree
+ *  20. leanqbe_brep_pbt_eval_nested_bool_mask
  *
  * Linkage policy:
  *   - `-DBREP_LINK_VERIFIED_X64_POLY_BOOL_TOTAL`: strong externs (hard-requires
@@ -57,6 +62,9 @@ extern "C" {
 #define BREP_PBT_SPLIT_BACK     1ULL
 #define BREP_PBT_SPLIT_FRONT    2ULL
 #define BREP_PBT_SPLIT_BOTH     3ULL
+
+#define BREP_PBT_NEST_MAX_SHELLS 1024ULL
+#define BREP_PBT_NO_PARENT       0xFFFFFFFFFFFFFFFFULL
 
 typedef struct {
     uint64_t off;
@@ -230,6 +238,40 @@ BREP_PBT_STATIC_ASSERT(sizeof(BrepPbtCellHe) == 64, "BrepPbtCellHe must be 64 by
 BREP_PBT_STATIC_ASSERT(offsetof(BrepPbtCellHe, twin) == 24, "BrepPbtCellHe.twin");
 BREP_PBT_STATIC_ASSERT(offsetof(BrepPbtCellHe, prev) == 40, "BrepPbtCellHe.prev");
 
+typedef struct {
+    const uint64_t *parent;
+    const uint64_t *depth;
+    const uint64_t *in_shell;
+    uint64_t        n_shells;
+} BrepPbtNestForestView;
+
+BREP_PBT_STATIC_ASSERT(sizeof(BrepPbtNestForestView) == 32,
+                       "BrepPbtNestForestView must be 32 bytes");
+BREP_PBT_STATIC_ASSERT(offsetof(BrepPbtNestForestView, parent) == 0,
+                       "BrepPbtNestForestView.parent");
+BREP_PBT_STATIC_ASSERT(offsetof(BrepPbtNestForestView, depth) == 8,
+                       "BrepPbtNestForestView.depth");
+BREP_PBT_STATIC_ASSERT(offsetof(BrepPbtNestForestView, in_shell) == 16,
+                       "BrepPbtNestForestView.in_shell");
+BREP_PBT_STATIC_ASSERT(offsetof(BrepPbtNestForestView, n_shells) == 24,
+                       "BrepPbtNestForestView.n_shells");
+
+typedef struct {
+    uint64_t in_solid_A;
+    uint64_t in_solid_B;
+    uint64_t in_result;
+    uint64_t survive_A_at_cell;
+    uint64_t survive_B_at_cell;
+    uint64_t flip_B_op;
+} BrepPbtNestedBoolOut;
+
+BREP_PBT_STATIC_ASSERT(sizeof(BrepPbtNestedBoolOut) == 48,
+                       "BrepPbtNestedBoolOut must be 48 bytes");
+BREP_PBT_STATIC_ASSERT(offsetof(BrepPbtNestedBoolOut, in_solid_A) == 0,
+                       "BrepPbtNestedBoolOut.in_solid_A");
+BREP_PBT_STATIC_ASSERT(offsetof(BrepPbtNestedBoolOut, flip_B_op) == 40,
+                       "BrepPbtNestedBoolOut.flip_B_op");
+
 #if defined(BREP_LINK_VERIFIED_X64_POLY_BOOL_TOTAL)
 #define BREP_PBT_WEAK_ATTR
 #elif defined(BREP_LINK_VERIFIED_X64) && (defined(__GNUC__) || defined(__clang__))
@@ -287,6 +329,76 @@ extern uint64_t leanqbe_brep_pbt_extract_cellular_shells(const BrepPbtCellHe *he
                                                          uint64_t n_faces, uint64_t *face_shell,
                                                          uint64_t *queue,
                                                          uint64_t *n_shells_out) BREP_PBT_WEAK_ATTR;
+/* Stage P1b verified mid-BSP GCD reduction & arbitrary-depth shell nesting exports: */
+
+/* 16. Exact signed arbitrary-precision division (`*out_q = a / b`, fails closed if `b == 0` or
+ * `b` does not divide `a` evenly).
+ * Preconditions: `a` and `b` are well-formed numbers in `arena`; `out_q` is disjoint from
+ * `arena`, `arena->limbs`, `arena->tmp[0..1]`, `a`, and `b`; `arena->tmp` provides at least 2
+ * scratch slots (`tmp[0..1]`, overwritten).
+ * Returns: `BREP_OK (1)` on exact division (writes normalized `*out_q`), `BREP_ERR_CAPACITY (5)`
+ * on arena exhaustion (`*out_q` untouched), or `BREP_ERR_CERT_FAIL (6)` iff `b == 0` or `a % b != 0`
+ * (`*out_q` untouched). */
+extern uint64_t leanqbe_brep_pbt_bi_divexact(BrepPbtArena *arena, const BrepPbtNum *a,
+                                             const BrepPbtNum *b,
+                                             BrepPbtNum *out_q) BREP_PBT_WEAK_ATTR;
+
+/* 17. Arbitrary-precision unsigned Euclidean GCD (`*out_g = gcd(|a|, |b|)` >= 0, zero artificial
+ * iteration cap).
+ * Preconditions: `a` and `b` are well-formed numbers in `arena`; `out_g` is disjoint from
+ * `arena`, `arena->limbs`, `arena->tmp[0..3]`, `a`, and `b`; `arena->tmp` provides at least 4
+ * scratch slots (`tmp[0..3]`, overwritten).
+ * Returns: `BREP_OK (1)` when arena headroom is sufficient (writes normalized non-negative
+ * `*out_g`), or `BREP_ERR_CAPACITY (5)` on arena exhaustion (`*out_g` untouched). */
+extern uint64_t leanqbe_brep_pbt_bi_gcd(BrepPbtArena *arena, const BrepPbtNum *a,
+                                        const BrepPbtNum *b,
+                                        BrepPbtNum *out_g) BREP_PBT_WEAK_ATTR;
+
+/* 18. In-place exact homogeneous lowest-terms reduction: divides `(pt->x, pt->y, pt->z, pt->w)`
+ * by `g = gcd(w, |x|, |y|, |z|)` so `w' > 0` and `gcd(w', |x'|, |y'|, |z'|) == 1`.
+ * Preconditions: `pt->{x,y,z,w}` are well-formed numbers in `arena`; `pt` is disjoint from
+ * `arena`, `arena->limbs`, and `arena->tmp[0..7]`; `arena->tmp` provides all 8 scratch slots
+ * (`tmp[0..7]`, overwritten).
+ * Returns: `BREP_OK (1)` on success (`*pt` updated in-place; zero arena limbs allocated when
+ * `w == 1`), `BREP_ERR_CAPACITY (5)` on arena exhaustion (`*pt` untouched), or
+ * `BREP_ERR_CERT_FAIL (6)` iff `pt->w <= 0` (`*pt` and `arena` untouched). */
+extern uint64_t leanqbe_brep_pbt_reduce_hom_pt(BrepPbtArena *arena,
+                                               BrepPbtHomPt *pt) BREP_PBT_WEAK_ATTR;
+
+/* 19. Arbitrary-depth (`d >= 0`, `n <= BREP_PBT_NEST_MAX_SHELLS`) polyhedral shell nesting forest
+ * validator & builder.
+ * Preconditions: `vol_sign[0..n-1]`, `contains[0..n*n-1]` (row-major strict containment matrix),
+ * `out_parent[0..n-1]`, and `out_depth[0..n-1]` are valid; output arrays `out_parent` and
+ * `out_depth` are mutually disjoint and disjoint from `vol_sign` and `contains`.
+ * Returns: `BREP_OK (1)` iff the input satisfies `PbtNestingInputValid` (`n <= 1024`, binary
+ * irreflexive/asymmetric/transitive/tree-ordered `contains`, and alternating volume sign
+ * `vol_sign[k] == (-1)^depth[k]`), writing unique immediate `out_parent[i]` (`BREP_PBT_NO_PARENT`
+ * for roots) and exact `out_depth[i]`; otherwise `BREP_ERR_CERT_FAIL (6)` with both output arrays
+ * completely untouched. */
+extern uint64_t leanqbe_brep_pbt_build_nesting_tree(uint64_t n, const int64_t *vol_sign,
+                                                    const uint64_t *contains,
+                                                    uint64_t *out_parent,
+                                                    uint64_t *out_depth) BREP_PBT_WEAK_ATTR;
+
+/* 20. Arbitrary-depth parity-depth Boolean membership & per-shell inclusion-exclusion mask
+ * evaluator for solids A (`nA = forest_A->n_shells`) and B (`nB = forest_B->n_shells`).
+ * Preconditions: `forest_A` and `forest_B` point to valid `BrepPbtNestForestView` headers and
+ * backing arrays; outputs `out`, `out_flags_A[0..nA-1]`, and `out_flags_B[0..nB-1]` are mutually
+ * disjoint and disjoint from all input views/arrays.
+ * Returns: `BREP_OK (1)` iff `op <= 2` (`0=UNION, 1=INTER, 2=DIFF`) and both forest views satisfy
+ * `PbtNestForestViewValid` (well-formed acyclic parent/depth forest, upward-closed binary
+ * `in_shell`, no two active shells at equal depth), writing `*out` and per-shell flag words:
+ *   - bit 0 (`0x1`): shell survives at this cell (`out->survive_A_at_cell` / `survive_B_at_cell`),
+ *   - bit 1 (`0x2`): orientation flip (`depth_A[i] & 1` for A; `(depth_B[j] ^ flip_B_op) & 1`
+ *     for B, where `flip_B_op = (op == DIFF ? 1 : 0)`),
+ *   - bit 2 (`0x4`): shell membership bit (`in_shell_A[i]` / `in_shell_B[j]`);
+ * otherwise returns `BREP_ERR_CERT_FAIL (6)` with `out`, `out_flags_A`, and `out_flags_B`
+ * completely untouched. */
+extern uint64_t leanqbe_brep_pbt_eval_nested_bool_mask(const BrepPbtNestForestView *forest_A,
+                                                       const BrepPbtNestForestView *forest_B,
+                                                       uint64_t op, BrepPbtNestedBoolOut *out,
+                                                       uint64_t *out_flags_A,
+                                                       uint64_t *out_flags_B) BREP_PBT_WEAK_ATTR;
 #endif
 
 #ifdef __cplusplus
