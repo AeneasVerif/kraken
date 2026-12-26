@@ -189,7 +189,8 @@ private theorem v2_dr_5b_build_minor_step {Γ : Env} {Q : Post [i64]}
       bu2.length = 64 → uv2.length = 64 → vv2.length = 64 → xs2.length = 32 →
       ng2.toNat ≤ ngI.toNat + 20000 →
       LkHeapLeOn (HeapReach HI (rcSupp RkeepM)) HI H3 →
-      (∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lhI lnI teI
+      (∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lhI lnI teI
         (v2DrExtra st pool nparams indName indConst ngPfx ngI nindices levels recNm mC1 nMinI
           tmpFv1 lparams origTy ctors elimLvl nIdxInit1 mMaj1 nAdd0 isK hasLE
           params taI minI tiI uiI buI uvI vvI xsI indices1 added0 rulesArr0 F) mX → q ∈ mX) →
@@ -674,13 +675,14 @@ theorem v2_dr_pass5b_wp {Γ : Env} {Q : Post [i32]}
               ext3 :=
             fun q c hq hbd heq0 =>
               hKeepI3 q c
-                (v2_dr_outer_dom_transfer (lh1 := lh0) (lh2 := lhI) (ln1 := ln0) (ln2 := lnI)
+                (Or.imp_right (Or.imp_right (v2_dr_outer_dom_transfer (lh1 := lh0) (lh2 := lhI)
+                  (ln1 := ln0) (ln2 := lnI)
                   (ng1 := ngIdx0) (ng2 := ngI) (mC1 := 0#64) (mC2 := mC1)
                   (nMin1 := 0#64) (nMin2 := nMinI) (tf1 := tmpFv0) (tf2 := tmpFv1)
                   (nIdx1 := 0#64) (nIdx2 := nIdxInit1) (mMaj1 := 0#64) (mMaj2 := mMaj1)
                   (nAdd1 := nAdd0) (nAdd2 := nAdd0) (e1 := tmpErr0) (e2 := teI)
                   (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-                  (by omega) (by omega) (by omega) rfl (by omega) hq)
+                  (by omega) (by omega) (by omega) rfl (by omega))) hq)
                 hbd (hKeepI q c hq hbd heq0)
           by_cases hmfv0 : mfv = 0#64
           · subst hmfv0

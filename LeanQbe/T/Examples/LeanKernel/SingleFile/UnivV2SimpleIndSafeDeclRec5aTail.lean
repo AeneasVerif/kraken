@@ -207,7 +207,8 @@ theorem v2_dr_pass5a_tail_wp {Γ : Env} {Q : Post [i32]}
         HeapReach H1 (rcSupp (bagAdd (v2BagOfArrPrefix nIdxInit1.toNat indices1)
           (bagAdd (v2BagOfOptPtr ngPfx) rest))) (indices1[k]'hkl))
     (hle01 : LkHeapLeOn (HeapReach H0 (rcSupp (bagAdd (v2BagOfOptPtr ngPfx) rest))) H0 H1)
-    (hKeep1 : ∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh0 ln0 tmpErr0
+    (hKeep1 : ∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh0 ln0 tmpErr0
       (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
         (v2RecBuildExtraMem st levels recNm 0#64 0#64 tmpFv0 minors0 ti0 ui0 bu0 uv0 vv0 xs0
           (v2RecFullExtraMem st lparams origTy ctors elimLvl isK hasLE 0#64 0#64 nAdd0
@@ -233,7 +234,8 @@ theorem v2_dr_pass5a_tail_wp {Γ : Env} {Q : Post [i32]}
       nIdxInit'.toNat ≤ nindices.toNat → nMin'.toNat ≤ ctorList.length →
       nAdd'.toNat ≤ nAdd0.toNat + 1 → ng'.toNat ≤ ngIdx0.toNat + 2600000 →
       LkHeapLeOn (HeapReach H0 (rcSupp (bagAdd (v2BagOfOptPtr ngPfx) rest))) H0 H' →
-      (∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh0 ln0 tmpErr0
+      (∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh0 ln0 tmpErr0
         (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
           (v2RecBuildExtraMem st levels recNm 0#64 0#64 tmpFv0 minors0 ti0 ui0 bu0 uv0 vv0 xs0
             (v2RecFullExtraMem st lparams origTy ctors elimLvl isK hasLE 0#64 0#64 nAdd0

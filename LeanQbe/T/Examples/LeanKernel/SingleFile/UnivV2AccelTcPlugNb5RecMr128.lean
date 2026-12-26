@@ -364,33 +364,72 @@ private theorem mr5_strEqSlice_ro (ro : RoState) {H : LkHeapMap} {mOk m : Mem 64
   · rw [ite_eq_left heq]; exact hQ 1#32 (Or.inr rfl)
   · rw [ite_eq_right heq]; exact hQ 0#32 (Or.inl rfl)
 
+private theorem mr5_ro_sep_to_roLoadMem {P Rro : Mem 64 → Prop} {roMem m : Mem 64}
+    (hRo : (P ⋆ Rro) roMem) (hDisj : m.inter roMem = ∅) :
+    ∃ R, (P ⋆ R) (roLoadMem roMem m) := by
+  have hd : roMem.inter m = ∅ := by
+    apply Std.ExtHashMap.ext_getElem?; intro k
+    have h := congrArg (fun mp => mp[k]?) hDisj
+    simp only [Std.ExtHashMap.inter_eq, Std.ExtHashMap.getElem?_inter,
+      Std.ExtHashMap.getElem?_empty] at h ⊢
+    by_cases hr : k ∈ roMem
+    · by_cases hm : k ∈ m
+      · rw [ite_eq_left hr, Std.ExtHashMap.getElem?_eq_some_getElem hm] at h; cases h
+      · rw [ite_eq_right hm]
+    · rw [Std.ExtHashMap.getElem?_eq_none hr]; split <;> rfl
+  have h1 := sep_iff.mpr ⟨roMem, m, rfl, hd, hRo, rfl⟩
+  exact ⟨Rro ⋆ Eq m, by unfold roLoadMem; fperm h1⟩
+
+private theorem mr5_trig_sameDom {nbTrig a0 a1 a2 a3 a4 a5 a6 b0 b1 b2 b3 b4 b5 b6 : BitVec 64}
+    {m1 m2 : Mem 64}
+    (h1 : lkSfNativeBinTrigMem nbTrig a0 a1 a2 a3 a4 a5 a6 m1)
+    (h2 : lkSfNativeBinTrigMem nbTrig b0 b1 b2 b3 b4 b5 b6 m2) :
+    ∀ k, k ∈ m1 ↔ k ∈ m2 := by
+  have hC : ∀ {p x y : BitVec 64} (a b : Mem 64),
+      cell64 p x a → cell64 p y b → ∀ k, k ∈ a ↔ k ∈ b := fun _ _ ha hb k =>
+    (UnivAddDeclIndWpBase.region_mem_iff (cell_to_region (b := 8) ha) k).trans
+      (UnivAddDeclIndWpBase.region_mem_iff (cell_to_region (b := 8) hb) k).symm
+  have hS : ∀ {P1 P2 Q1 Q2 : Mem 64 → Prop},
+      (∀ a b, P1 a → P2 b → ∀ k, k ∈ a ↔ k ∈ b) →
+      (∀ a b, Q1 a → Q2 b → ∀ k, k ∈ a ↔ k ∈ b) →
+      ∀ a b, (P1 ⋆ Q1) a → (P2 ⋆ Q2) b → ∀ k, k ∈ a ↔ k ∈ b := by
+    intro P1 P2 Q1 Q2 hP hQ a b ha hb k
+    obtain ⟨a1, a2, hua, _, ha1, ha2⟩ := sep_iff.mp ha
+    obtain ⟨b1, b2, hub, _, hb1, hb2⟩ := sep_iff.mp hb
+    rw [← hua, ← hub, Std.ExtHashMap.union_eq, Std.ExtHashMap.union_eq,
+      Std.ExtHashMap.mem_union_iff, Std.ExtHashMap.mem_union_iff, hP a1 b1 ha1 hb1 k,
+      hQ a2 b2 ha2 hb2 k]
+  unfold lkSfNativeBinTrigMem at h1 h2
+  exact hS (hS (hS (hS (hS (hS hC hC) hC) hC) hC) hC) hC m1 m2 h1 h2
+
 private theorem mr5_tableFind_ro (ro : RoState) {H : LkHeapMap} {mOk m : Mem 64}
     {tbl symStr : BitVec 64} {sBs : List UInt8} {F : Mem 64 → Prop} {Q : Post [i64]}
     (hRo : LkDecodeObjsRo (lkHeapGoodMpz H) mOk) (hStr : LiveStrIn H symStr sBs)
-    (hm : (Eq mOk ⋆ SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆ F) m)
+    (hm : (Eq mOk ⋆ F) m)
+    (hTblRo : ∃ Rt, (SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆ Rt) (roLoadMem ro.mem m))
     (hQ : ∀ idx : BitVec 64, (idx = 0#64 ∨ idx = 1#64) → Q (idx, ()) m) :
     lkCps (lkSfV2Nb5TableFindSpec ro (lkSfNbFindSegStartSpec ro) (lkSfNbStrEqSliceRealSpec ro))
       (tbl, 1#64, symStr, ()) Q m := by
-  obtain ⟨mT, mR, huT, hdT, ⟨_, entries, hEntL, hEntOk, hmT⟩, hmR⟩ := sep_iff.mp (by fperm hm :
-    (SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆ (Eq mOk ⋆ F)) m)
+  obtain ⟨Rt, hmTblRo⟩ := hTblRo
+  obtain ⟨mT, mR, huT, hdT, ⟨_, entries, hEntL, hEntOk, hmT⟩, hmR⟩ := sep_iff.mp hmTblRo
   rcases entries with _ | ⟨⟨ent, trigBs⟩, _ | _⟩ <;> try (simp at hEntL)
   obtain ⟨_, _, _, hTrigEq, _⟩ := hEntOk 0 (by decide) (by simp)
   have hTrigTn : ent.trigLen.toNat = trigBs.length := hTrigEq.symm
   have hTrigLt : trigBs.length < 2 ^ 64 := hTrigTn ▸ ent.trigLen.isLt
-  have hmFull : (lkSfNativeBinEntryMem tbl ent ⋆ bytes ent.trigPtr trigBs ⋆ Eq mOk ⋆ F) m := by
+  have hmFull : (lkSfNativeBinEntryMem tbl ent ⋆ bytes ent.trigPtr trigBs ⋆ Rt)
+      (roLoadMem ro.mem m) := by
     have h0 := sep_iff.mpr ⟨mT, mR, huT, hdT, hmT, hmR⟩
     simp only [List.map_cons, List.map_nil, lkSfNativeBinTableMem, SfNativeBinTrigsMem,
       sep_emp] at h0
     fperm h0
   dsimp only [lkSfV2Nb5TableFindSpec, lkSfV2Nb5TableFindLoopSpec, lkCps]
   refine ⟨[ent], rfl, by decide, ?_, ?_⟩
-  · have h1 := rb_sep_to_roLoadMem (roMem := ro.mem) (by fperm hmFull :
-      (lkSfNativeBinEntryMem tbl ent ⋆ _) m)
-    simpa [BitVec.add_zero] using h1
+  · exact ⟨bytes ent.trigPtr trigBs ⋆ Rt, by simpa [BitVec.add_zero] using (by fperm hmFull)⟩
   by_cases hgood : ent.fnPtr ≠ 0#64 ∧ ent.outLen = 0#64 ∧ ent.trigPtr ≠ 0#64 ∧ ent.trigLen ≠ 0#64
   · rw [ite_eq_left hgood]
-    obtain ⟨Rbs, hmbsRo⟩ := rb_sep_to_roLoadMem (roMem := ro.mem) (by fperm hmFull :
-      (bytes ent.trigPtr trigBs ⋆ _) m)
+    have hmbsRo : (bytes ent.trigPtr trigBs ⋆ (lkSfNativeBinEntryMem tbl ent ⋆ Rt))
+        (roLoadMem ro.mem m) := by fperm hmFull
+    let Rbs := lkSfNativeBinEntryMem tbl ent ⋆ Rt
     refine ⟨trigBs, Rbs, by rw [hTrigTn]; exact Nat.le_refl _, hTrigLt, hmbsRo, ?_⟩; dsimp only
     let ssN : Nat := findSegStartPure trigBs ent.trigLen.toNat
     have hssLe : ssN ≤ trigBs.length := by
@@ -407,9 +446,8 @@ private theorem mr5_tableFind_ro (ro : RoState) {H : LkHeapMap} {mOk m : Mem 64}
     have hEntCells : ∃ R1, (cell64 (tbl + BitVec.ofNat 64 (0 * 40)) ent.trigPtr ⋆
         cell64 (tbl + BitVec.ofNat 64 (0 * 40) + 8#64) ent.trigLen ⋆ R1) (roLoadMem ro.mem m) := by
       unfold lkSfNativeBinEntryMem at hmFull
-      obtain ⟨R1, hR1⟩ := rb_sep_to_roLoadMem (roMem := ro.mem) (by fperm hmFull :
-        ((cell64 tbl ent.trigPtr ⋆ cell64 (tbl + 8#64) ent.trigLen) ⋆ _) m)
-      exact ⟨R1, by simpa [BitVec.add_zero] using (by fperm hR1)⟩
+      exact ⟨_, by simpa [BitVec.add_zero] using (by fperm hmFull :
+        (cell64 tbl ent.trigPtr ⋆ cell64 (tbl + 8#64) ent.trigLen ⋆ _) (roLoadMem ro.mem m))⟩
     refine ⟨hEntCells, ?_⟩
     have hKFull : (∃ R2, (cell64 (tbl + BitVec.ofNat 64 (0 * 40)) ent.trigPtr ⋆
           cell64 (tbl + BitVec.ofNat 64 (0 * 40) + 8#64) ent.trigLen ⋆ R2) (roLoadMem ro.mem m)) ∧
@@ -447,7 +485,7 @@ private theorem mr5_tableFind_ro (ro : RoState) {H : LkHeapMap} {mOk m : Mem 64}
 private theorem mr5_recTail_ro (ro : RoState)
     {rt tbl nbTrig nb0 nb1 nb2 nb3 nb4 nb5 nb6 aHwpP b0LP b1LP wLP : BitVec 64}
     {aHwpE : LkExpr} {n0 n1 nw : Nat} {H : LkHeapMap} {ext : AllocMap}
-    {S : BitVec 64 → Prop} {mOk mBad m : Mem 64} {F Fz : Mem 64 → Prop} {Q : Post [i32]}
+    {S : BitVec 64 → Prop} {mOk mBad m : Mem 64} {P_tbl F Fz : Mem 64 → Prop} {Q : Post [i32]}
     (hRo : LkDecodeObjsRo (lkHeapGoodMpz H) mOk) (hBad : LkBadMpzRo H mBad)
     (haHwpL : LiveExprIn H aHwpP aHwpE)
     (hb0LL : LiveLitIn H b0LP (.natVal n0)) (hb1LL : LiveLitIn H b1LP (.natVal n1))
@@ -455,23 +493,24 @@ private theorem mr5_recTail_ro (ro : RoState)
     (hRb0L : HeapReach H S b0LP) (hRb1L : HeapReach H S b1LP)
     (hBack : ∀ a0 a1 a2 a3 a4 a5 a6 m',
       (Eq mOk ⋆ Eq mBad ⋆ lkSfNativeBinTrigMem nbTrig a0 a1 a2 a3 a4 a5 a6 ⋆
-        SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆ Fz ⋆ F) m' →
+        P_tbl ⋆ Fz ⋆ F) m' →
       (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
-        SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆
-        lkSfNativeBinTrigMem nbTrig a0 a1 a2 a3 a4 a5 a6 ⋆ F) m')
+        P_tbl ⋆ lkSfNativeBinTrigMem nbTrig a0 a1 a2 a3 a4 a5 a6 ⋆ F) m')
+    (hTblAt : ∀ a0 a1 a2 a3 a4 a5 a6 m5,
+      (Eq mOk ⋆ Eq mBad ⋆ lkSfNativeBinTrigMem nbTrig a0 a1 a2 a3 a4 a5 a6 ⋆
+        P_tbl ⋆ Fz ⋆ F) m5 →
+      ∃ Rt, (SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆ Rt) (roLoadMem ro.mem m5))
     (hm0 : (Eq mOk ⋆ Eq mBad ⋆ lkSfNativeBinTrigMem nbTrig nb0 nb1 nb2 nb3 nb4 nb5 nb6 ⋆
-      SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆ Fz ⋆ F) m)
+      P_tbl ⋆ Fz ⋆ F) m)
     (hFail : ∀ w0 w1 w2 w3 w4 w5 w6 m',
       (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
-        SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆
-        lkSfNativeBinTrigMem nbTrig w0 w1 w2 w3 w4 w5 w6 ⋆ F) m' → Q (0#32, ()) m')
+        P_tbl ⋆ lkSfNativeBinTrigMem nbTrig w0 w1 w2 w3 w4 w5 w6 ⋆ F) m' → Q (0#32, ()) m')
     (hOk : ∀ (b0N b1N : BitVec 64) (b0 b1 : ByteArray) (workCap : Nat) (m' : Mem 64),
       b0.size + b1.size + workCap ≤ qbe3MaxBytes → workCap ≤ bvSolveVerifiedBin.maxWorkCap →
       LiveNatIn H b0N n0 → LiveNatIn H b1N n1 → HeapReach H S b0N → HeapReach H S b1N →
       encodeBytesU8 b0.data.toList = n0 → encodeBytesU8 b1.data.toList = n1 →
       (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
-        SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆
-        lkSfNativeBinTrigMem nbTrig 0#64 b0N b1N (BitVec.ofNat 64 b0.size)
+        P_tbl ⋆ lkSfNativeBinTrigMem nbTrig 0#64 b0N b1N (BitVec.ofNat 64 b0.size)
           (BitVec.ofNat 64 b1.size) (BitVec.ofNat 64 workCap) aHwpP ⋆ F) m' →
       Q (1#32, ()) m') :
     lkSfV2Nb5RecTailSpec ro lkRoIsPtrSpec lkRoExprIsGroundSpec lkRoCtorGetSpec
@@ -494,7 +533,7 @@ private theorem mr5_recTail_ro (ro : RoState)
   refine ⟨b0N, Rb0g, hmb0g, b1N, Rb1g, hmb1g, nb5, _,
     by unfold lkSfNativeBinTrigMem at hm0; framecalc using hm0, fun m3 hm3 => ?_⟩
   have hm3' : (Eq mOk ⋆ Eq mBad ⋆ lkSfNativeBinTrigMem nbTrig nb0 nb1 nb2 nb3 nb4 0#64 nb6 ⋆
-      SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆ Fz ⋆ F) m3 := by
+      P_tbl ⋆ Fz ⋆ F) m3 := by
     unfold lkSfNativeBinTrigMem; framecalc using hm3
   obtain ⟨Rwg, hmwg⟩ := hGet0 hctW (by fperm hm3' : (Eq mOk ⋆ _) m3)
   refine ⟨wN, Rwg, hmwg, ?_⟩
@@ -508,10 +547,10 @@ private theorem mr5_recTail_ro (ro : RoState)
     dsimp only; rw [ite_eq_right (by decide : ¬ (1#32 : BitVec 32) = 0#32)]
     have hm5' : (Eq mOk ⋆ Eq mBad ⋆
         lkSfNativeBinTrigMem nbTrig nb0 nb1 nb2 nb3 nb4 (BitVec.ofNat 64 nw) nb6 ⋆
-        SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆ Fz ⋆ F) m5 := by
+        P_tbl ⋆ Fz ⋆ F) m5 := by
       unfold lkSfNativeBinTrigMem; framecalc using hm5
-    obtain ⟨mT, mR, huT, hdT, ⟨_, entries, hEntL, hEntOk, hmT⟩, hmR⟩ := sep_iff.mp (by fperm hm5' :
-      (SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆ _) m5)
+    obtain ⟨Rt5, hmTbl5⟩ := hTblAt _ _ _ _ _ _ _ m5 hm5'
+    obtain ⟨mT, mR, huT, hdT, ⟨_, entries, hEntL, hEntOk, hmT⟩, hmR⟩ := sep_iff.mp hmTbl5
     rcases entries with _ | ⟨⟨ent, trigBs⟩, _ | _⟩ <;> try (simp at hEntL)
     obtain ⟨_, hMaxW, _, _, _⟩ := hEntOk 0 (by decide) (by simp)
     have hMaxRo : ∃ Rmw, (cell64 (tbl + 0#64 * 40#64 + 24#64) ent.maxWork ⋆ Rmw)
@@ -519,9 +558,8 @@ private theorem mr5_recTail_ro (ro : RoState)
       have h0 := sep_iff.mpr ⟨mT, mR, huT, hdT, hmT, hmR⟩
       unfold lkSfNativeBinTableMem lkSfNativeBinEntryMem at h0
       simp only [List.map_cons, List.map_nil] at h0
-      have h1 := rb_sep_to_roLoadMem (roMem := ro.mem) (by fperm h0 :
-        (cell64 (tbl + 24#64) ent.maxWork ⋆ _) m5)
-      simpa [BitVec.add_zero] using h1
+      exact ⟨_, by simpa [BitVec.add_zero] using (by fperm h0 :
+        (cell64 (tbl + 24#64) ent.maxWork ⋆ _) (roLoadMem ro.mem m5))⟩
     obtain ⟨Rmw, hmMw⟩ := hMaxRo
     refine ⟨BitVec.ofNat 64 nw, ent.maxWork, _, Rmw,
       by unfold lkSfNativeBinTrigMem at hm5'; framecalc using hm5', hmMw, ?_⟩
@@ -559,7 +597,7 @@ private theorem mr5_recTail_ro (ro : RoState)
         have hm7' : (Eq mOk ⋆ Eq mBad ⋆
             lkSfNativeBinTrigMem nbTrig nb0 nb1 nb2 (BitVec.ofNat 64 l0)
               (BitVec.ofNat 64 l1) (BitVec.ofNat 64 nw) nb6 ⋆
-            SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆ Fz ⋆ F) m7 := by
+            P_tbl ⋆ Fz ⋆ F) m7 := by
           unfold lkSfNativeBinTrigMem; framecalc using hm7
         refine ⟨BitVec.ofNat 64 l0, BitVec.ofNat 64 l1, BitVec.ofNat 64 nw, _,
           by unfold lkSfNativeBinTrigMem at hm7'; framecalc using hm7', ?_⟩
@@ -651,30 +689,31 @@ private theorem mr5_recTail_ro (ro : RoState)
 private theorem mr5_recArgs_ro (ro : RoState)
     {rt tbl nbTrig nb0 nb1 nb2 nb3 nb4 nb5 nb6 aHwpP aWP aB1P aB0P : BitVec 64}
     {aHwpE aWE aB1E aB0E : LkExpr} {H : LkHeapMap} {ext : AllocMap}
-    {S : BitVec 64 → Prop} {mOk mBad m : Mem 64} {F Fz : Mem 64 → Prop} {Q : Post [i32]}
+    {S : BitVec 64 → Prop} {mOk mBad m : Mem 64} {P_tbl F Fz : Mem 64 → Prop} {Q : Post [i32]}
     (hRo : LkDecodeObjsRo (lkHeapGoodMpz H) mOk) (hBad : LkBadMpzRo H mBad)
     (haHwpL : LiveExprIn H aHwpP aHwpE) (haWL : LiveExprIn H aWP aWE)
     (haB1L : LiveExprIn H aB1P aB1E) (haB0L : LiveExprIn H aB0P aB0E)
     (hRaB1 : HeapReach H S aB1P) (hRaB0 : HeapReach H S aB0P)
     (hBack : ∀ a0 a1 a2 a3 a4 a5 a6 m',
       (Eq mOk ⋆ Eq mBad ⋆ lkSfNativeBinTrigMem nbTrig a0 a1 a2 a3 a4 a5 a6 ⋆
-        SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆ Fz ⋆ F) m' →
+        P_tbl ⋆ Fz ⋆ F) m' →
       (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
-        SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆
-        lkSfNativeBinTrigMem nbTrig a0 a1 a2 a3 a4 a5 a6 ⋆ F) m')
+        P_tbl ⋆ lkSfNativeBinTrigMem nbTrig a0 a1 a2 a3 a4 a5 a6 ⋆ F) m')
+    (hTblAt : ∀ a0 a1 a2 a3 a4 a5 a6 m5,
+      (Eq mOk ⋆ Eq mBad ⋆ lkSfNativeBinTrigMem nbTrig a0 a1 a2 a3 a4 a5 a6 ⋆
+        P_tbl ⋆ Fz ⋆ F) m5 →
+      ∃ Rt, (SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆ Rt) (roLoadMem ro.mem m5))
     (hm0 : (Eq mOk ⋆ Eq mBad ⋆ lkSfNativeBinTrigMem nbTrig nb0 nb1 nb2 nb3 nb4 nb5 nb6 ⋆
-      SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆ Fz ⋆ F) m)
+      P_tbl ⋆ Fz ⋆ F) m)
     (hFail : ∀ w0 w1 w2 w3 w4 w5 w6 m',
       (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
-        SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆
-        lkSfNativeBinTrigMem nbTrig w0 w1 w2 w3 w4 w5 w6 ⋆ F) m' → Q (0#32, ()) m')
+        P_tbl ⋆ lkSfNativeBinTrigMem nbTrig w0 w1 w2 w3 w4 w5 w6 ⋆ F) m' → Q (0#32, ()) m')
     (hOk : ∀ (b0N b1N : BitVec 64) (b0 b1 : ByteArray) (workCap n0 n1 : Nat) (m' : Mem 64),
       b0.size + b1.size + workCap ≤ qbe3MaxBytes → workCap ≤ bvSolveVerifiedBin.maxWorkCap →
       LiveNatIn H b0N n0 → LiveNatIn H b1N n1 → HeapReach H S b0N → HeapReach H S b1N →
       encodeBytesU8 b0.data.toList = n0 → encodeBytesU8 b1.data.toList = n1 →
       (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
-        SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆
-        lkSfNativeBinTrigMem nbTrig 0#64 b0N b1N (BitVec.ofNat 64 b0.size)
+        P_tbl ⋆ lkSfNativeBinTrigMem nbTrig 0#64 b0N b1N (BitVec.ofNat 64 b0.size)
           (BitVec.ofNat 64 b1.size) (BitVec.ofNat 64 workCap) aHwpP ⋆ F) m' →
       Q (1#32, ()) m') :
     lkSfV2Nb5RecArgsSpec ro lkRoIsPtrSpec lkRoObjTagSpec lkRoExprIsGroundSpec lkRoCtorGetSpec
@@ -685,7 +724,7 @@ private theorem mr5_recArgs_ro (ro : RoState)
   have hm := hBack _ _ _ _ _ _ _ _ hm0
   have hLift : ∀ {P : Mem 64 → Prop}, (∃ R, (P ⋆ R) mOk) → ∃ R', (P ⋆ R') m := fun {P} ⟨R, hp⟩ =>
     ⟨R ⋆ (Eq mBad ⋆ lkSfNativeBinTrigMem nbTrig nb0 nb1 nb2 nb3 nb4 nb5 nb6 ⋆
-      SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆ Fz ⋆ F), by
+      P_tbl ⋆ Fz ⋆ F), by
       have h1 := sep_mono (P := Eq mOk) (P' := P ⋆ R) (fun _ hx =>
         hx ▸ hp) (by fperm hm0 : (Eq mOk ⋆ _) m)
       fperm h1⟩
@@ -858,7 +897,7 @@ private theorem mr5_recArgs_ro (ro : RoState)
                           hctB1, by simp⟩))
                           (Or.inl ⟨_, _, _, hctL1, by simp⟩)
                       exact mr5_recTail_ro ro hRo hBad haHwpL hb0LL hb1LL hwLL hRb0L hRb1L hBack
-                        hm0 hFail fun b0N b1N b0 b1 wc m' h1 h2 h3 h4 h5 h6 h7 h8 hm' =>
+                        hTblAt hm0 hFail fun b0N b1N b0 b1 wc m' h1 h2 h3 h4 h5 h6 h7 h8 hm' =>
                           hOk b0N b1N b0 b1 wc n0 n1 m' h1 h2 h3 h4 h5 h6 h7 h8 hm'
               | _ => rw [htL1,
                   ite_eq_left (by dsimp only [mr5_exprTag]; decide)]; exact hFail _ _ _ _ _ _ _ m hm
@@ -875,25 +914,26 @@ private theorem mr5_recArgs_ro (ro : RoState)
   | _ => rw [htB0,
       ite_eq_left (by dsimp only [mr5_exprTag]; decide)]; exact hFail _ _ _ _ _ _ _ m hm
 
-public section
-
-/-- MR 128 no-depth, no-`mpAlloc`-bound total safety bridge for `lkSfV2Nb5RecognizeSpec` over
-`LkTwoZoneExtInv + LkAlgHeapInvLe` using `Env.ProofsUpstreamBase.lkNameEqSpec`,
-`lkRoNatToU64SafeSpec`, and `lkRoSizedBytesLenSafeSpec`. -/
-theorem plug_nb5Recognize_mr128 {M : Nat} (ro : RoState)
+private theorem mr5_nb5Recognize_core {M : Nat} (ro : RoState)
     {rt e ev tbl nbTrig nb0 nb1 nb2 nb3 nb4 nb5 nb6 : BitVec 64}
     {eE : LkExpr} {evNm : LkName} {H : LkHeapMap} {R : BitVec 64 → Nat}
-    {S : BitVec 64 → Prop} {ext : AllocMap} {F : Mem 64 → Prop}
+    {S : BitVec 64 → Prop} {ext : AllocMap} {P_tbl F : Mem 64 → Prop}
     {m : Mem 64} {Q : Post [i32]}
     (hev0 : ev ≠ 0#64) (hSt : LkAlgHeapInvLe M H R)
     (heL : LiveExprIn H e eE) (hRE : HeapReach H S e)
     (hEvL : LiveNameIn H ev evNm)
     (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
-           SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆
+           P_tbl ⋆
            lkSfNativeBinTrigMem nbTrig nb0 nb1 nb2 nb3 nb4 nb5 nb6 ⋆ F) m)
+    (hTblAt : ∀ (mOk mBad mFz : Mem 64) a0 a1 a2 a3 a4 a5 a6 m5,
+      (Eq mOk ⋆ Eq mBad ⋆ lkSfNativeBinTrigMem nbTrig nb0 nb1 nb2 nb3 nb4 nb5 nb6 ⋆
+        P_tbl ⋆ Eq mFz ⋆ F) m →
+      (Eq mOk ⋆ Eq mBad ⋆ lkSfNativeBinTrigMem nbTrig a0 a1 a2 a3 a4 a5 a6 ⋆
+        P_tbl ⋆ Eq mFz ⋆ F) m5 →
+      ∃ Rt, (SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆ Rt) (roLoadMem ro.mem m5))
     (hFail : ∀ w0 w1 w2 w3 w4 w5 w6 m',
       (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
-       SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆
+       P_tbl ⋆
        lkSfNativeBinTrigMem nbTrig w0 w1 w2 w3 w4 w5 w6 ⋆ F) m' → Q (0#32, ()) m')
     (hOk : ∀ (e1P e2P e3P e4P aSymP aWP aHwpP b0N b1N : BitVec 64)
         (b0 b1 : ByteArray) (workCap n0 n1 : Nat) (aSymE aWE aHwpE : LkExpr) (m' : Mem 64),
@@ -909,7 +949,7 @@ theorem plug_nb5Recognize_mr128 {M : Nat} (ro : RoState)
       (∃ s3 b0, LkTwoZoneCtor H LkPersistMap.empty e3P 5 [e4P, b0] s3) →
       (∃ s4 hd, LkTwoZoneCtor H LkPersistMap.empty e4P 5 [hd, aSymP] s4) →
       (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
-       SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆
+       P_tbl ⋆
        lkSfNativeBinTrigMem nbTrig 0#64 b0N b1N (BitVec.ofNat 64 b0.size)
          (BitVec.ofNat 64 b1.size) (BitVec.ofNat 64 workCap) aHwpP ⋆ F) m' →
       Q (1#32, ()) m') :
@@ -922,27 +962,32 @@ theorem plug_nb5Recognize_mr128 {M : Nat} (ro : RoState)
   obtain ⟨w, mOk, mBad, hRo, hBad, hmSp, hRepack⟩ :=
     plug_twoZoneExt_split_goodMpz hSt (by fperm hm :
       (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
-        (SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆
+        (P_tbl ⋆
           lkSfNativeBinTrigMem nbTrig nb0 nb1 nb2 nb3 nb4 nb5 nb6 ⋆ F)) m)
   let Fz : Mem 64 → Prop := MultiHeapInv rt w.regs w.live ⋆ lkRtMetaMem rt w.rm ⋆
     lkDelStackMem w.rm [] w.dsRest w.dsCapBytes ⋆ lkHeapObjsMem LkHeapMap.empty []
+  obtain ⟨mFz, mRest0, huFz, hdFz, hmFz, hmRest0⟩ := sep_iff.mp (by
+    dsimp only [Fz]; fperm hmSp :
+    (Fz ⋆ (Eq mOk ⋆ Eq mBad ⋆ lkSfNativeBinTrigMem nbTrig nb0 nb1 nb2 nb3 nb4 nb5 nb6 ⋆
+      P_tbl ⋆ F)) m)
   have hm0 : (Eq mOk ⋆ Eq mBad ⋆ lkSfNativeBinTrigMem nbTrig nb0 nb1 nb2 nb3 nb4 nb5 nb6 ⋆
-      SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆ Fz ⋆ F) m := by
-    dsimp only [Fz]; framecalc using hmSp
+      P_tbl ⋆ Eq mFz ⋆ F) m := by
+    have h1 := sep_iff.mpr ⟨mFz, mRest0, huFz, hdFz, rfl, hmRest0⟩; fperm h1
   have hBack : ∀ a0 a1 a2 a3 a4 a5 a6 m',
       (Eq mOk ⋆ Eq mBad ⋆ lkSfNativeBinTrigMem nbTrig a0 a1 a2 a3 a4 a5 a6 ⋆
-        SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆ Fz ⋆ F) m' →
+        P_tbl ⋆ Eq mFz ⋆ F) m' →
       (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
-       SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆
+       P_tbl ⋆
        lkSfNativeBinTrigMem nbTrig a0 a1 a2 a3 a4 a5 a6 ⋆ F) m' :=
          fun a0 a1 a2 a3 a4 a5 a6 m' hm' => by
-    have h1 := hRepack w.regs (SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆
+    have hmFz' := sep_mono (P := Eq mFz) (fun _ he => he ▸ hmFz) (by fperm hm' : (Eq mFz ⋆ _) m')
+    have h1 := hRepack w.regs (P_tbl ⋆
         lkSfNativeBinTrigMem nbTrig a0 a1 a2 a3 a4 a5 a6 ⋆
-          F) m' (by dsimp only [Fz] at hm'; framecalc using hm')
+          F) m' (by dsimp only [Fz] at hmFz'; framecalc using hmFz')
     framecalc using h1
   have hLift : ∀ {P : Mem 64 → Prop}, (∃ R, (P ⋆ R) mOk) → ∃ R', (P ⋆ R') m := fun {P} ⟨R, hp⟩ =>
     ⟨R ⋆ (Eq mBad ⋆ lkSfNativeBinTrigMem nbTrig nb0 nb1 nb2 nb3 nb4 nb5 nb6 ⋆
-      SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆ Fz ⋆ F), by
+      P_tbl ⋆ Eq mFz ⋆ F), by
       have h1 := sep_mono (P := Eq mOk) (P' := P ⋆ R) (fun _ hx =>
         hx ▸ hp) (by fperm hm0 : (Eq mOk ⋆ _) m)
       fperm h1⟩
@@ -1085,7 +1130,8 @@ theorem plug_nb5Recognize_mr128 {M : Nat} (ro : RoState)
                   rw [htSL, ite_eq_right (by decide : ¬ (1#32 : BitVec 32) ≠ 1#32)]
                   obtain ⟨Rss, hmss⟩ := hCtor1 hctSL
                   refine ⟨symStrP, Rss, by rw [hA0]; exact hmss, ?_⟩
-                  refine mr5_tableFind_ro ro hRo hsymStrL (by fperm hm0) fun idx hidx => ?_
+                  refine mr5_tableFind_ro ro hRo hsymStrL (by fperm hm0)
+                    (hTblAt mOk mBad mFz _ _ _ _ _ _ _ m hm0 hm0) fun idx hidx => ?_
                   rcases hidx with rfl | rfl
                   · rw [ite_eq_right (by decide : ¬ ((0#64 : BitVec 64).ult 1#64) = false)]
                     have hRe1 : HeapReach H S e1P :=
@@ -1106,8 +1152,10 @@ theorem plug_nb5Recognize_mr128 {M : Nat} (ro : RoState)
                       TwoZoneReach.step hRe3 (Or.inl ⟨_, _, _, hct3, by simp⟩)
                     have hRaSym : HeapReach H S aSymP :=
                       TwoZoneReach.step hRe4 (Or.inl ⟨_, _, _, hct4, by simp⟩)
-                    refine mr5_recArgs_ro ro hRo hBad haHwpL haWL haB1L haB0L hRaB1 hRaB0 hBack hm0
-                      hFail fun b0N b1N b0 b1 wc n0 n1 m' h1 h2 h3 h4 h5 h6 h7 h8 hm' =>
+                    refine mr5_recArgs_ro ro hRo hBad haHwpL haWL haB1L haB0L hRaB1 hRaB0 hBack
+                      (fun a0 a1 a2 a3 a4 a5 a6 m5 hm5 =>
+                        hTblAt mOk mBad mFz a0 a1 a2 a3 a4 a5 a6 m5 hm0 hm5)
+                      hm0 hFail fun b0N b1N b0 b1 wc n0 n1 m' h1 h2 h3 h4 h5 h6 h7 h8 hm' =>
                         hOk e1P e2P e3P e4P aSymP aWP aHwpP b0N b1N b0 b1 wc n0 n1
                           (.lit (.strVal symBs)) aWE aHwpE m' h1 h2 h3 h4 h5 h6 h7 h8
                           ⟨symLP, hctS, ⟨symStrP, hctSL, hsymStrL⟩⟩ hRaSym haWL hRaW haHwpL hRaHwp
@@ -1127,6 +1175,164 @@ theorem plug_nb5Recognize_mr128 {M : Nat} (ro : RoState)
     | _ => rw [ht1,
         ite_eq_left (by dsimp only [mr5_exprTag]; decide)]; exact hFail _ _ _ _ _ _ _ m hm
   | _ => rw [ht0, ite_eq_left (by dsimp only [mr5_exprTag]; decide)]; exact hFail _ _ _ _ _ _ _ m hm
+
+public section
+
+/-- MR 128 no-depth, no-`mpAlloc`-bound total safety bridge for `lkSfV2Nb5RecognizeSpec` over
+`LkTwoZoneExtInv + LkAlgHeapInvLe` using `Env.ProofsUpstreamBase.lkNameEqSpec`,
+`lkRoNatToU64SafeSpec`, and `lkRoSizedBytesLenSafeSpec`. -/
+theorem plug_nb5Recognize_mr128 {M : Nat} (ro : RoState)
+    {rt e ev tbl nbTrig nb0 nb1 nb2 nb3 nb4 nb5 nb6 : BitVec 64}
+    {eE : LkExpr} {evNm : LkName} {H : LkHeapMap} {R : BitVec 64 → Nat}
+    {S : BitVec 64 → Prop} {ext : AllocMap} {F : Mem 64 → Prop}
+    {m : Mem 64} {Q : Post [i32]}
+    (hev0 : ev ≠ 0#64) (hSt : LkAlgHeapInvLe M H R)
+    (heL : LiveExprIn H e eE) (hRE : HeapReach H S e)
+    (hEvL : LiveNameIn H ev evNm)
+    (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
+           SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆
+           lkSfNativeBinTrigMem nbTrig nb0 nb1 nb2 nb3 nb4 nb5 nb6 ⋆ F) m)
+    (hFail : ∀ w0 w1 w2 w3 w4 w5 w6 m',
+      (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
+       SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆
+       lkSfNativeBinTrigMem nbTrig w0 w1 w2 w3 w4 w5 w6 ⋆ F) m' → Q (0#32, ()) m')
+    (hOk : ∀ (e1P e2P e3P e4P aSymP aWP aHwpP b0N b1N : BitVec 64)
+        (b0 b1 : ByteArray) (workCap n0 n1 : Nat) (aSymE aWE aHwpE : LkExpr) (m' : Mem 64),
+      b0.size + b1.size + workCap ≤ qbe3MaxBytes → workCap ≤ bvSolveVerifiedBin.maxWorkCap →
+      LiveNatIn H b0N n0 → LiveNatIn H b1N n1 → HeapReach H S b0N → HeapReach H S b1N →
+      encodeBytesU8 b0.data.toList = n0 → encodeBytesU8 b1.data.toList = n1 →
+      LiveExprIn H aSymP aSymE → HeapReach H S aSymP →
+      LiveExprIn H aWP aWE → HeapReach H S aWP →
+      LiveExprIn H aHwpP aHwpE → HeapReach H S aHwpP →
+      LkTwoZoneCtor H LkPersistMap.empty e 5 [e1P, aHwpP] (scalarToBytes i64 eE.data) →
+      (∃ s1, LkTwoZoneCtor H LkPersistMap.empty e1P 5 [e2P, aWP] s1) →
+      (∃ s2 b1, LkTwoZoneCtor H LkPersistMap.empty e2P 5 [e3P, b1] s2) →
+      (∃ s3 b0, LkTwoZoneCtor H LkPersistMap.empty e3P 5 [e4P, b0] s3) →
+      (∃ s4 hd, LkTwoZoneCtor H LkPersistMap.empty e4P 5 [hd, aSymP] s4) →
+      (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
+       SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆
+       lkSfNativeBinTrigMem nbTrig 0#64 b0N b1N (BitVec.ofNat 64 b0.size)
+         (BitVec.ofNat 64 b1.size) (BitVec.ofNat 64 workCap) aHwpP ⋆ F) m' →
+      Q (1#32, ()) m') :
+    lkCps (lkSfV2Nb5RecognizeSpec ro lkRoIsPtrSpec lkRoObjTagSpec lkRoExprIsGroundSpec
+        lkRoCtorGetSpec Env.ProofsUpstreamBase.lkNameEqSpec
+        (lkSfV2Nb5TableFindSpec ro (lkSfNbFindSegStartSpec ro) (lkSfNbStrEqSliceRealSpec ro))
+        (lkSfV2IsBaMkNameSpec ro lkRoIsPtrSpec lkRoObjTagSpec lkRoCtorGetSpec)
+        lkRoNatToU64SafeSpec lkRoSizedBytesLenSafeSpec)
+      (e, ev, tbl, 1#64, nbTrig, ()) Q m :=
+  mr5_nb5Recognize_core ro hev0 hSt heL hRE hEvL hm
+    (fun mOk mBad mFz a0 a1 a2 a3 a4 a5 a6 m5 _ hm5 =>
+      rb_sep_to_roLoadMem (roMem := ro.mem) (by fperm hm5 :
+        (SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆
+          (Eq mOk ⋆ Eq mBad ⋆ lkSfNativeBinTrigMem nbTrig a0 a1 a2 a3 a4 a5 a6 ⋆
+           Eq mFz ⋆ F)) m5))
+    hFail hOk
+
+/-- `.rodata`-table counterpart of `plug_nb5Recognize_mr128`: reads `SfNativeBinTableMem` directly
+from `ro.mem` using `m.inter ro.mem = ∅` (zero table bytes in mutable memory `m`)! -/
+theorem plug_nb5Recognize_ro_mr128 {M : Nat} (ro : RoState)
+    {rt e ev tbl nbTrig nb0 nb1 nb2 nb3 nb4 nb5 nb6 : BitVec 64}
+    {eE : LkExpr} {evNm : LkName} {H : LkHeapMap} {R : BitVec 64 → Nat}
+    {S : BitVec 64 → Prop} {ext : AllocMap} {F : Mem 64 → Prop}
+    {m : Mem 64} {Q : Post [i32]}
+    (hTblRo : ∃ Rro, (SfNativeBinTableMem ro [bvSolveVerifiedBin] tbl ⋆ Rro) ro.mem)
+    (hDisjRo : m.inter ro.mem = ∅)
+    (hev0 : ev ≠ 0#64) (hSt : LkAlgHeapInvLe M H R)
+    (heL : LiveExprIn H e eE) (hRE : HeapReach H S e)
+    (hEvL : LiveNameIn H ev evNm)
+    (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
+           lkSfNativeBinTrigMem nbTrig nb0 nb1 nb2 nb3 nb4 nb5 nb6 ⋆ F) m)
+    (hFail : ∀ w0 w1 w2 w3 w4 w5 w6 m',
+      (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
+       lkSfNativeBinTrigMem nbTrig w0 w1 w2 w3 w4 w5 w6 ⋆ F) m' → Q (0#32, ()) m')
+    (hOk : ∀ (e1P e2P e3P e4P aSymP aWP aHwpP b0N b1N : BitVec 64)
+        (b0 b1 : ByteArray) (workCap n0 n1 : Nat) (aSymE aWE aHwpE : LkExpr) (m' : Mem 64),
+      b0.size + b1.size + workCap ≤ qbe3MaxBytes → workCap ≤ bvSolveVerifiedBin.maxWorkCap →
+      LiveNatIn H b0N n0 → LiveNatIn H b1N n1 → HeapReach H S b0N → HeapReach H S b1N →
+      encodeBytesU8 b0.data.toList = n0 → encodeBytesU8 b1.data.toList = n1 →
+      LiveExprIn H aSymP aSymE → HeapReach H S aSymP →
+      LiveExprIn H aWP aWE → HeapReach H S aWP →
+      LiveExprIn H aHwpP aHwpE → HeapReach H S aHwpP →
+      LkTwoZoneCtor H LkPersistMap.empty e 5 [e1P, aHwpP] (scalarToBytes i64 eE.data) →
+      (∃ s1, LkTwoZoneCtor H LkPersistMap.empty e1P 5 [e2P, aWP] s1) →
+      (∃ s2 b1, LkTwoZoneCtor H LkPersistMap.empty e2P 5 [e3P, b1] s2) →
+      (∃ s3 b0, LkTwoZoneCtor H LkPersistMap.empty e3P 5 [e4P, b0] s3) →
+      (∃ s4 hd, LkTwoZoneCtor H LkPersistMap.empty e4P 5 [hd, aSymP] s4) →
+      (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
+       lkSfNativeBinTrigMem nbTrig 0#64 b0N b1N (BitVec.ofNat 64 b0.size)
+         (BitVec.ofNat 64 b1.size) (BitVec.ofNat 64 workCap) aHwpP ⋆ F) m' →
+      Q (1#32, ()) m') :
+    lkCps (lkSfV2Nb5RecognizeSpec ro lkRoIsPtrSpec lkRoObjTagSpec lkRoExprIsGroundSpec
+        lkRoCtorGetSpec Env.ProofsUpstreamBase.lkNameEqSpec
+        (lkSfV2Nb5TableFindSpec ro (lkSfNbFindSegStartSpec ro) (lkSfNbStrEqSliceRealSpec ro))
+        (lkSfV2IsBaMkNameSpec ro lkRoIsPtrSpec lkRoObjTagSpec lkRoCtorGetSpec)
+        lkRoNatToU64SafeSpec lkRoSizedBytesLenSafeSpec)
+      (e, ev, tbl, 1#64, nbTrig, ()) Q m := by
+  obtain ⟨Rro, hmRo⟩ := hTblRo
+  obtain ⟨mTr, mF, huF, hdF, hmTr, hF⟩ := sep_iff.mp (by fperm hm :
+    ((LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
+      lkSfNativeBinTrigMem nbTrig nb0 nb1 nb2 nb3 nb4 nb5 nb6) ⋆ F) m)
+  refine mr5_nb5Recognize_core ro (P_tbl := emp) (F := Eq mF) hev0 hSt heL hRE hEvL
+    (by have h1 := sep_iff.mpr ⟨mTr, mF, huF, hdF, hmTr, rfl⟩
+        have h2 : (emp ⋆ (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
+          lkSfNativeBinTrigMem nbTrig nb0 nb1 nb2 nb3 nb4 nb5 nb6 ⋆ Eq mF)) m := by
+          rw [emp_sep]; fperm h1
+        fperm h2)
+    (fun mOk mBad mFz a0 a1 a2 a3 a4 a5 a6 m5 hm0 hm5 => by
+      have hm0' : (lkSfNativeBinTrigMem nbTrig nb0 nb1 nb2 nb3 nb4 nb5 nb6 ⋆
+          (Eq mOk ⋆ Eq mBad ⋆ Eq mFz ⋆ Eq mF)) m := by
+        have t : (emp ⋆ (lkSfNativeBinTrigMem nbTrig nb0 nb1 nb2 nb3 nb4 nb5 nb6 ⋆
+          (Eq mOk ⋆ Eq mBad ⋆ Eq mFz ⋆ Eq mF))) m := by fperm hm0
+        rwa [emp_sep] at t
+      have hm5' : (lkSfNativeBinTrigMem nbTrig a0 a1 a2 a3 a4 a5 a6 ⋆
+          (Eq mOk ⋆ Eq mBad ⋆ Eq mFz ⋆ Eq mF)) m5 := by
+        have t : (emp ⋆ (lkSfNativeBinTrigMem nbTrig a0 a1 a2 a3 a4 a5 a6 ⋆
+          (Eq mOk ⋆ Eq mBad ⋆ Eq mFz ⋆ Eq mF))) m5 := by fperm hm5
+        rwa [emp_sep] at t
+      obtain ⟨mT0, mR0, hu0, _, hT0, hR0⟩ := sep_iff.mp hm0'
+      obtain ⟨mT5, mR5, hu5, _, hT5, hR5⟩ := sep_iff.mp hm5'
+      have hReq : mR5 = mR0 := by
+        obtain ⟨x1, y1, hux1, _, hx1, hy1⟩ := sep_iff.mp hR5
+        obtain ⟨x2, y2, hux2, _, hx2, hy2⟩ := sep_iff.mp hR0
+        obtain ⟨p1, q1, hup1, _, hp1, hq1⟩ := sep_iff.mp hx1
+        obtain ⟨p2, q2, hup2, _, hp2, hq2⟩ := sep_iff.mp hx2
+        obtain ⟨r1, s1, hur1, _, hr1, hs1⟩ := sep_iff.mp hp1
+        obtain ⟨r2, s2, hur2, _, hr2, hs2⟩ := sep_iff.mp hp2
+        subst hr1; subst hr2; subst hs1; subst hs2; subst hq1; subst hq2; subst hy1; subst hy2
+        rw [← hux1, ← hux2, ← hup1, ← hup2, ← hur1, ← hur2]
+      have hDisj5 : m5.inter ro.mem = ∅ := by
+        apply Std.ExtHashMap.ext_getElem?; intro k
+        have h := congrArg (fun mp => mp[k]?) hDisjRo
+        simp only [Std.ExtHashMap.inter_eq, Std.ExtHashMap.getElem?_inter,
+          Std.ExtHashMap.getElem?_empty] at h ⊢
+        by_cases hr : k ∈ ro.mem
+        · rw [ite_eq_left hr] at h ⊢
+          have hnm : k ∉ m := fun hk => by
+            rw [Std.ExtHashMap.getElem?_eq_some_getElem hk] at h; cases h
+          have hnm5 : k ∉ m5 := fun hk5 => hnm (by
+            rw [← hu5, Std.ExtHashMap.union_eq, Std.ExtHashMap.mem_union_iff, hReq] at hk5
+            rw [← hu0, Std.ExtHashMap.union_eq, Std.ExtHashMap.mem_union_iff]
+            exact hk5.imp (mr5_trig_sameDom hT5 hT0 k).mp id)
+          exact Std.ExtHashMap.getElem?_eq_none hnm5
+        · rw [ite_eq_right hr]
+      exact mr5_ro_sep_to_roLoadMem hmRo hDisj5)
+    (fun w0 w1 w2 w3 w4 w5 w6 m' hm' =>
+      hFail w0 w1 w2 w3 w4 w5 w6 m' (by
+        have t : (emp ⋆ (Eq mF ⋆ (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
+          lkSfNativeBinTrigMem nbTrig w0 w1 w2 w3 w4 w5 w6))) m' := by fperm hm'
+        rw [emp_sep] at t
+        have h1 := sep_mono (P := Eq mF) (fun _ he => he ▸ hF) t
+        fperm h1))
+    (fun e1P e2P e3P e4P aSymP aWP aHwpP b0N b1N b0 b1 wc n0 n1 aSymE aWE aHwpE m'
+        h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 hm' =>
+      hOk e1P e2P e3P e4P aSymP aWP aHwpP b0N b1N b0 b1 wc n0 n1 aSymE aWE aHwpE m'
+        h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 (by
+        have t : (emp ⋆ (Eq mF ⋆ (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
+          lkSfNativeBinTrigMem nbTrig 0#64 b0N b1N (BitVec.ofNat 64 b0.size)
+            (BitVec.ofNat 64 b1.size) (BitVec.ofNat 64 wc) aHwpP))) m' := by fperm hm'
+        rw [emp_sep] at t
+        have h20 := sep_mono (P := Eq mF) (fun _ he => he ▸ hF) t
+        fperm h20))
 
 /-- MR 128 pin-scan bridge for `lkSfV2Nb5PinScanLoopSpec` over
 `LkTwoZoneExtInv + LkAlgHeapInvLe + LkMpzAllocClosedOn`. -/
@@ -1178,6 +1384,7 @@ theorem plug_nb5PinScan_mr128 {M : Nat} (ro : RoState)
 end -- public section
 
 #assert_std3 plug_nb5Recognize_mr128
+#assert_std3 plug_nb5Recognize_ro_mr128
 #assert_std3 plug_nb5PinScan_mr128
 
 run_meta do

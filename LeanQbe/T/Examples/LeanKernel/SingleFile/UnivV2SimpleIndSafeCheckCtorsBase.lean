@@ -217,7 +217,8 @@ ctors!). -/
         (m' : Mem 64),
         ta'.length = 32 → seen'.length = 64 → ng'.toNat ≤ ngIdx0.toNat + 2000000 →
         LkHeapLeOn (HeapReach H0 (rcSupp Rkeep)) H0 H' →
-        (∀ q c, (∀ mF, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
+        (∀ q c, (q = stRaw ∨ q = envRaw ∨ ∀ mF,
+          v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
           (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
             (v2CcExtraMem st lparams origTy ctors resLvl recNm isImp hasPrj hasLE seen0 F)) mF →
               q ∈ mF) →
@@ -406,7 +407,8 @@ theorem v2_cc_env_add_const_step {Γ : Env}
     (hQ : ∀ (rc : BitVec 32) (H' : LkHeapMap) (ext' : AllocMap) (envData' : LkDecodeEnvData) (m' :
       Mem 64),
       H ⊆_heap H' →
-      (∀ q c, (∀ mF, v2IndTcOuterMem st rt pool envRaw stRaw lh ln te F mF → q ∈ mF) →
+      (∀ q c, (q = stRaw ∨ q = envRaw ∨
+        ∀ mF, v2IndTcOuterMem st rt pool envRaw stRaw lh ln te F mF → q ∈ mF) →
         ext q = some c → ext' q = some c) →
       (∀ q c, ext' q = some c → (envData'.es ≠ 0#64 ∧ q = envData'.es) ∨
         ((envData.es ≠ 0#64 → q ≠ envData.es) ∧ ext q = some c)) →
@@ -434,10 +436,17 @@ theorem v2_cc_env_add_const_step {Γ : Env}
       (v2BagOfOptPtr lh) rest)) := by
       funext q; simp only [RnonEnv, bagAdd]; omega
     exact hEq ▸ hInv'
-  have hExtKeepOuter : ∀ q c, (∀ mF, v2IndTcOuterMem st rt pool envRaw stRaw lh ln te F mF →
-    q ∈ mF) →
-      ext q = some c → ext' q = some c := fun q c hq =>
-    hExtKeep q c fun mX hmX => sep_mem_of_left hmX hq
+  have hExtKeepOuter : ∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mF, v2IndTcOuterMem st rt pool envRaw stRaw lh ln te F mF → q ∈ mF) →
+      ext q = some c → ext' q = some c := fun q c hq => by
+    rcases hq with rfl | rfl | hq
+    · exact hExtKeep q c (Or.inr fun mX hmX => sep_mem_of_left
+        (by fperm hmX : (td.mem (H, ext) q rt pool envRaw ⋆ _) mX) fun _ hT => by
+        unfold LkDecodeTcStateData.mem at hT
+        exact sep_mem_of_left (by fperm hT : (cell64 q rt ⋆ _) _) fun _ hc =>
+          region_mem_base (by decide) (cell_to_region (b := 8) hc))
+    · exact hExtKeep q c (Or.inl rfl)
+    · exact hExtKeep q c (Or.inr fun mX hmX => sep_mem_of_left hmX hq)
   have hTc' : sfSafeTcInv (H', ext') stRaw envRaw td :=
     sfSafeTcInv_preserve (KeepRaw := fun _ => False) hTc
       (lkDecodePreservesOn_of_heapLeOn (hsub.anti fun _ _ => trivial) fun _ _ h => False.elim h)
@@ -454,8 +463,8 @@ theorem v2_cc_env_add_const_step {Γ : Env}
       v2IndTcSliceMem st rt pool envRaw stRaw lh ln te H' ext' envData' td F) m' := by
     have hKeepTd : ∀ q c, (∀ mT, td.mem (H, ext) stRaw rt pool envRaw mT → q ∈ mT) →
         ext q = some c → ext' q = some c := fun q c hq =>
-      hExtKeep q c fun mX hmX => sep_mem_of_left (by fperm hmX : (td.mem (H,
-        ext) stRaw rt pool envRaw ⋆ _) mX) hq
+      hExtKeep q c (Or.inr fun mX hmX => sep_mem_of_left (by fperm hmX : (td.mem (H,
+        ext) stRaw rt pool envRaw ⋆ _) mX) hq)
     have h1 := sep_mono (fun _ => v2_tc_mem_mono_ext (HA := H) (HB := H') (extA := ext) (extB :=
       ext') hKeepTd)
       (by fperm hm')
@@ -868,26 +877,38 @@ theorem v2_cc_pres_extKeep {st rt pool envRaw stRaw lh ln lparams nparams indNam
     {H1 H2 : LkHeapMap} {ext0 ext1 ext2 : AllocMap} {ed : LkDecodeEnvData}
     {R : Bag} {F : Mem 64 → Prop}
     (hta0 : ta0.length = ta2.length) (hs0 : seen0.length = seen2.length)
-    (hKeep01 : ∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
-      (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
-        (v2CcExtraMem st lparams origTy ctors resLvl recNm isImp hasPrj hasLE seen0 F)) mX →
-      q ∈ mX) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext1 q = some c)
+    (hKeep01 : ∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
+        (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
+          (v2CcExtraMem st lparams origTy ctors resLvl recNm isImp hasPrj hasLE seen0 F)) mX →
+        q ∈ mX) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext1 q = some c)
     (hPres : LkDecodePreservesReach (H1, ext1) (H2, ext2) R
       (fun q => q = stRaw ∨ q = envRaw ∨ (ed.es ≠ 0#64 ∧ q = ed.es) ∨
         ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh2 ln2 e2
           (v2IndPosExtraMem st pool nparams indName indConst ngPfx ng2 nindices params ta2
             (v2CcExtraMem st lparams origTy ctors resLvl recNm isImp hasPrj hasLE seen2 F)) mX →
           q ∈ mX)) :
-    ∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
-      (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
-        (v2CcExtraMem st lparams origTy ctors resLvl recNm isImp hasPrj hasLE seen0 F)) mX →
-      q ∈ mX) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext2 q = some c :=
-  fun q c hq ⟨hq0, hc16, hfit⟩ h0 =>
-    (hPres.1.2 q c c (Or.inr (Or.inr (Or.inr fun mX hmX =>
-      v2_cc_outer_domEq (lh1 := lh) (lh2 := lh2) (ln1 := ln) (ln2 := ln2)
-        (e1 := tmpErr0) (e2 := e2) (ng1 := ngIdx0) (ng2 := ng2) hta0 hs0 q emp
-        (fun mx hmx => hq mx (by rw [sep_emp] at hmx; exact hmx)) mX (by rw [sep_emp]; exact hmX))))
-      ⟨hKeep01 q c hq ⟨hq0, hc16, hfit⟩ h0, hq0, Nat.le_refl c, hc16, hfit⟩).1
+    ∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
+        (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
+          (v2CcExtraMem st lparams origTy ctors resLvl recNm isImp hasPrj hasLE seen0 F)) mX →
+        q ∈ mX) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext2 q = some c :=
+  fun q c hq ⟨hq0, hc16, hfit⟩ h0 => by
+    have hK : q = stRaw ∨ q = envRaw ∨ (ed.es ≠ 0#64 ∧ q = ed.es) ∨
+        ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh2 ln2 e2
+          (v2IndPosExtraMem st pool nparams indName indConst ngPfx ng2 nindices params ta2
+            (v2CcExtraMem st lparams origTy ctors resLvl recNm isImp hasPrj hasLE seen2 F)) mX →
+          q ∈ mX := by
+      rcases hq with rfl | rfl | hq
+      · exact Or.inl rfl
+      · exact Or.inr (Or.inl rfl)
+      · exact Or.inr (Or.inr (Or.inr fun mX hmX =>
+          v2_cc_outer_domEq (lh1 := lh) (lh2 := lh2) (ln1 := ln) (ln2 := ln2)
+            (e1 := tmpErr0) (e2 := e2) (ng1 := ngIdx0) (ng2 := ng2) hta0 hs0 q emp
+            (fun mx hmx => hq mx (by rw [sep_emp] at hmx; exact hmx)) mX
+            (by rw [sep_emp]; exact hmX)))
+    exact (hPres.1.2 q c c hK ⟨hKeep01 q c hq ⟨hq0, hc16, hfit⟩ h0, hq0, Nat.le_refl c,
+      hc16, hfit⟩).1
 
 theorem v2_cc_frame_te {st rt pool envRaw stRaw lh ln : BitVec 64} {te : BitVec 32}
     {H : LkHeapMap} {ext : AllocMap} {ed : LkDecodeEnvData} {td : LkDecodeTcStateData}

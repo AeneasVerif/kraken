@@ -125,11 +125,12 @@ public section
         nIdxInit'.toNat ≤ nindices.toNat → nMin'.toNat ≤ ctorList.length →
         nAdd'.toNat ≤ nAdd0.toNat + 1 → ng'.toNat ≤ ngIdx0.toNat + 2600000 →
         LkHeapLeOn (HeapReach H0 (rcSupp Rbase)) H0 H' →
-        (∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
-          (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
-            (v2RecBuildExtraMem st levels recNm 0#64 0#64 tmpFv minors0 ti0 ui0 bu0 uv0 vv0 xs0
-              (v2RecFullExtraMem st lparams origTy ctors elimLvl isK hasLE 0#64 0#64 nAdd0
-                indices0 added0 rulesArr0 F))) mX → q ∈ mX) →
+        (∀ q c, (q = stRaw ∨ q = envRaw ∨
+          ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
+            (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
+              (v2RecBuildExtraMem st levels recNm 0#64 0#64 tmpFv minors0 ti0 ui0 bu0 uv0 vv0 xs0
+                (v2RecFullExtraMem st lparams origTy ctors elimLvl isK hasLE 0#64 0#64 nAdd0
+                  indices0 added0 rulesArr0 F))) mX → q ∈ mX) →
           q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext' q = some c) →
         (∀ k (_hk : k < nAdd'.toNat) (hkl : k < added'.length),
           ∃ nm, LiveNameIn H' (added'[k]'hkl) nm ∧
@@ -507,11 +508,12 @@ theorem v2_dr_add_const_step {Γ : Env}
             indices added rulesArr F))) m)
     (hQ : ∀ rc nAdd' added' H' ext' ed' m',
       H ⊆_heap H' →
-      (∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln te
-        (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx nindices params ta
-          (v2RecBuildExtraMem st levels recNm mC nMin tmpFv minors ti ui bu uv vv xs
-            (v2RecFullExtraMem st lparams origTy ctors elimLvl isK hasLE nIdxInit mMaj nAdd
-              indices added rulesArr F))) mX → q ∈ mX) →
+      (∀ q c, (q = stRaw ∨ q = envRaw ∨
+        ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln te
+          (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx nindices params ta
+            (v2RecBuildExtraMem st levels recNm mC nMin tmpFv minors ti ui bu uv vv xs
+              (v2RecFullExtraMem st lparams origTy ctors elimLvl isK hasLE nIdxInit mMaj nAdd
+                indices added rulesArr F))) mX → q ∈ mX) →
         ext q = some c → ext' q = some c) →
       (rc = 0#32 → nAdd.toNat < 68 ∧ nAdd' = nAdd + 1#64 ∧ added' = added.set nAdd.toNat nm) →
       (rc ≠ 0#32 → nAdd' = nAdd ∧ added' = added) →
@@ -572,21 +574,33 @@ theorem v2_dr_add_const_step {Γ : Env}
     intro mx; unfold v2IndTcOuterMem v2IndPosExtraMem v2RecBuildExtraMem v2RecFullExtraMem
     dsimp only [Fother]; unfold v2RecBuildExtraMem
     constructor <;> (intro h; fperm h)
-  have hKeepOuter : ∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln te
-      (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx nindices params ta
-        (v2RecBuildExtraMem st levels recNm mC nMin tmpFv minors ti ui bu uv vv xs
-          (v2RecFullExtraMem st lparams origTy ctors elimLvl isK hasLE nIdxInit mMaj nAdd
-            indices added rulesArr F))) mX → q ∈ mX) → ext q = some c → ext' q = some c := by
+  have hKeepOuter : ∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln te
+        (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx nindices params ta
+          (v2RecBuildExtraMem st levels recNm mC nMin tmpFv minors ti ui bu uv vv xs
+            (v2RecFullExtraMem st lparams origTy ctors elimLvl isK hasLE nIdxInit mMaj nAdd
+              indices added rulesArr F))) mX → q ∈ mX) → ext q = some c → ext' q = some c := by
     intro q c hq heq
-    refine hKeep q c (fun mF hmF => ?_) heq
-    have hmF' : ((cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envRaw ⋆
-        cell64 (st + 256#64) nAdd ⋆ array64 (st + 1040#64) added ⋆ Fother) ⋆
-        td.mem (H, ext) stRaw rt pool envRaw) mF := by dsimp only [Fadd] at hmF; fperm hmF
-    exact sep_mem_of_left hmF' fun m1 hm1 => hq m1 ((hOuterPerm m1).2 hm1)
+    rcases hq with rfl | rfl | hq
+    · refine hKeep q c (Or.inr fun mF hmF => ?_) heq
+      have hmF' : (td.mem (H, ext) q rt pool envRaw ⋆
+          (cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envRaw ⋆
+            cell64 (st + 256#64) nAdd ⋆ array64 (st + 1040#64) added ⋆ Fother)) mF := by
+        dsimp only [Fadd] at hmF; fperm hmF
+      exact sep_mem_of_left hmF' fun _ hT => by
+        unfold LkDecodeTcStateData.mem at hT
+        exact sep_mem_of_left (by fperm hT : (cell64 q rt ⋆ _) _) fun _ hc =>
+          region_mem_base (by decide) (cell_to_region (b := 8) hc)
+    · exact hKeep q c (Or.inl rfl) heq
+    · refine hKeep q c (Or.inr fun mF hmF => ?_) heq
+      have hmF' : ((cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envRaw ⋆
+          cell64 (st + 256#64) nAdd ⋆ array64 (st + 1040#64) added ⋆ Fother) ⋆
+          td.mem (H, ext) stRaw rt pool envRaw) mF := by dsimp only [Fadd] at hmF; fperm hmF
+      exact sep_mem_of_left hmF' fun m1 hm1 => hq m1 ((hOuterPerm m1).2 hm1)
   have hKeepTd : ∀ q c, (∀ mT, td.mem (H, ext) stRaw rt pool envRaw mT → q ∈ mT) →
       ext q = some c → ext' q = some c := by
     intro q c hq heq
-    refine hKeep q c (fun mF hmF => ?_) heq
+    refine hKeep q c (Or.inr fun mF hmF => ?_) heq
     have hmF' : (td.mem (H, ext) stRaw rt pool envRaw ⋆
         (cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envRaw ⋆
           cell64 (st + 256#64) nAdd ⋆ array64 (st + 1040#64) added ⋆ Fother)) mF := by
@@ -847,10 +861,11 @@ abbrev v2DrKeep (st rt pool envRaw stRaw lh0 ln0 nparams indName indConst ngPfx 
     (tmpErr0 isK hasLE : BitVec 32)
     (params ta0 minors0 ti0 ui0 bu0 uv0 vv0 xs0 indices0 added0 rulesArr0 : List (BitVec 64))
     (F : Mem 64 → Prop) (ext0 ext1 : AllocMap) : Prop :=
-  ∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh0 ln0 tmpErr0
-    (v2DrExtra st pool nparams indName indConst ngPfx ngIdx0 nindices levels recNm 0#64 0#64
-      tmpFv0 lparams origTy ctors elimLvl 0#64 0#64 nAdd0 isK hasLE
-      params ta0 minors0 ti0 ui0 bu0 uv0 vv0 xs0 indices0 added0 rulesArr0 F) mX → q ∈ mX) →
+  ∀ q c, (q = stRaw ∨ q = envRaw ∨
+    ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh0 ln0 tmpErr0
+      (v2DrExtra st pool nparams indName indConst ngPfx ngIdx0 nindices levels recNm 0#64 0#64
+        tmpFv0 lparams origTy ctors elimLvl 0#64 0#64 nAdd0 isK hasLE
+        params ta0 minors0 ti0 ui0 bu0 uv0 vv0 xs0 indices0 added0 rulesArr0 F) mX → q ∈ mX) →
     q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext1 q = some c
 
 /-- Shared continuation postcondition of `lk_v2_ind_declare_rec` across Passes 5a–5d. -/
@@ -1008,10 +1023,11 @@ private theorem v2_dr_pass5d_add_post {Q : Post [i32]}
     (hKeep1 : v2DrKeep st rt pool envRaw stRaw lh0 ln0 nparams indName indConst ngPfx ngIdx0
       nindices levels recNm tmpFv0 lparams origTy ctors elimLvl nAdd0 tmpErr0 isK hasLE
       params ta0 minors0 ti0 ui0 bu0 uv0 vv0 xs0 indices0 added0 rulesArr0 F ext0 ext1)
-    (hKeep89 : ∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh1 ln1 te1
-      (v2DrExtra st pool nparams indName indConst ngPfx ng1 nindices levels recNm mC1 nMin1
-        tmpFv1 lparams origTy ctors elimLvl nIdxInit1 mMaj1 nAdd0 isK hasLE
-        params ta1 minors1 ti1 ui1 bu1 uv1 vv1 xs1 indices1 added0 rulesArr1 F) mX → q ∈ mX) →
+    (hKeep89 : ∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh1 ln1 te1
+        (v2DrExtra st pool nparams indName indConst ngPfx ng1 nindices levels recNm mC1 nMin1
+          tmpFv1 lparams origTy ctors elimLvl nIdxInit1 mMaj1 nAdd0 isK hasLE
+          params ta1 minors1 ti1 ui1 bu1 uv1 vv1 xs1 indices1 added0 rulesArr1 F) mX → q ∈ mX) →
       ext1 q = some c → ext9 q = some c)
     (hOk9 : rc = 0#32 →
       nAdd0.toNat < 68 ∧ nAdd' = nAdd0 + 1#64 ∧ added' = added0.set nAdd0.toNat recNm)
@@ -1039,13 +1055,14 @@ private theorem v2_dr_pass5d_add_post {Q : Post [i32]}
       params ta0 minors0 ti0 ui0 bu0 uv0 vv0 xs0 indices0 added0 rulesArr0 F ext0 ext9 :=
     fun q c hq hbd heq0 =>
       hKeep89 q c
-        (v2_dr_outer_dom_transfer (lh1 := lh0) (lh2 := lh1) (ln1 := ln0) (ln2 := ln1)
+        (Or.imp_right (Or.imp_right (v2_dr_outer_dom_transfer (lh1 := lh0) (lh2 := lh1)
+          (ln1 := ln0) (ln2 := ln1)
           (ng1 := ngIdx0) (ng2 := ng1) (mC1 := 0#64) (mC2 := mC1)
           (nMin1 := 0#64) (nMin2 := nMin1) (tf1 := tmpFv0) (tf2 := tmpFv1)
           (nIdx1 := 0#64) (nIdx2 := nIdxInit1) (mMaj1 := 0#64) (mMaj2 := mMaj1)
           (nAdd1 := nAdd0) (nAdd2 := nAdd0) (e1 := tmpErr0) (e2 := te1)
           (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-          (by omega) (by omega) (by omega) rfl (by omega) hq)
+          (by omega) (by omega) (by omega) rfl (by omega))) hq)
         (hKeep1 q c hq hbd heq0)
   have hAddL' : added'.length = 68 := by
     by_cases hrc : rc = 0#32

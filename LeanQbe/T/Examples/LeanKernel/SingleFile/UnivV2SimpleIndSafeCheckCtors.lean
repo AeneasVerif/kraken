@@ -75,7 +75,8 @@ private def v2CcOuterExitPost (st rt pool envRaw stRaw lh ln lparams nparams ind
       (HF : LkHeapMap) (extF : AllocMap) (edF : LkDecodeEnvData) (tdF : LkDecodeTcStateData),
       taF.length = 32 ∧ seenF.length = 64 ∧ ngF.toNat ≤ ngIdx0.toNat + 2000000 ∧
       LkHeapLeOn (HeapReach H0 (rcSupp Rkeep)) H0 HF ∧
-      (∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
+      (∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
         (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
           (v2CcExtraMem st lparams origTy ctors resLvl recNm isImp hasPrj hasLE seen0 F)) mX →
         q ∈ mX) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → extF q = some c) ∧
@@ -121,7 +122,8 @@ private theorem v2_cc_post_loop_wp {Γ : Env} {Q : Post [i32]}
       LkHeapLeOn (HeapReach H0 (rcSupp (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr ngPfx)
         rest))))
         H0 H' →
-      (∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
+      (∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
         (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
           (v2CcExtraMem st lparams origTy ctors resLvl recNm isImp hasPrj hasLE seen0 F)) mX →
         q ∈ mX) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext' q = some c) →
@@ -190,7 +192,8 @@ private def v2CcOuterInv (st rt pool envRaw stRaw lh ln lparams nparams indName 
     LkListRealizes HI LkPersistMap.empty (LkConstructor.Realizes HI LkPersistMap.empty) remC cs ∧
     HeapReach HI (rcSupp Rkeep) cs ∧
     LkHeapLeOn (HeapReach H0 (rcSupp Rkeep)) H0 HI ∧
-    (∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
+    (∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
       (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
         (v2CcExtraMem st lparams origTy ctors resLvl recNm isImp hasPrj hasLE seen0 F)) mX →
       q ∈ mX) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → extI q = some c) ∧
@@ -267,7 +270,8 @@ private def v2CcInnerExitPost (st rt pool envRaw stRaw lh ln lparams nparams ind
       LiveLctxChainMemSafe HF lctxNodes lh ∧
       LkHeapLeOn (HeapReach H0 (rcSupp Rkeep)) H0 HF ∧
       LkHeapLeOn (HeapReach HI (rcSupp Rkeep)) HI HF ∧
-      (∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
+      (∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
         (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
           (v2CcExtraMem st lparams origTy ctors resLvl recNm isImp hasPrj hasLE seen0 F)) mX →
         q ∈ mX) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → extF q = some c) ∧
@@ -295,7 +299,8 @@ private def v2CcInnerInv (st rt pool envRaw stRaw lh ln lparams nparams indName 
     (∀ x, x ∈ lctxNodes → x ∈ lctxNL) ∧
     LkHeapLeOn (HeapReach H0 (rcSupp Rkeep)) H0 HL ∧
     LkHeapLeOn (HeapReach HI (rcSupp Rkeep)) HI HL ∧
-    (∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
+    (∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
       (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
         (v2CcExtraMem st lparams origTy ctors resLvl recNm isImp hasPrj hasLE seen0 F)) mX →
       q ∈ mX) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → extL q = some c) ∧
@@ -559,7 +564,8 @@ private abbrev v2CcExtKeepFn (st rt pool envRaw stRaw lh ln lparams nparams indN
     ctors indConst ngPfx ngIdx0 nindices resLvl recNm : BitVec 64)
     (isImp hasPrj hasLE tmpErr0 : BitVec 32) (params ta0 seen0 : List (BitVec 64))
     (ext0 extL : AllocMap) (F : Mem 64 → Prop) : Prop :=
-  ∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
+  ∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
     (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
       (v2CcExtraMem st lparams origTy ctors resLvl recNm isImp hasPrj hasLE seen0 F)) mX →
     q ∈ mX) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → extL q = some c
@@ -1034,7 +1040,8 @@ private theorem v2_cc_inner_loop_wp {Γ : Env} {Q : Post [i32]}
       ngPfx) rest)))) H0 HA)
     (hleIA : LkHeapLeOn (HeapReach HI (rcSupp (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr
       ngPfx) rest)))) HI HA)
-    (hExtKeepA : ∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
+    (hExtKeepA : ∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
       (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
         (v2CcExtraMem st lparams origTy ctors resLvl recNm isImp hasPrj hasLE seen0 F)) mX →
       q ∈ mX) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → extA q = some c)
@@ -1331,7 +1338,8 @@ private theorem v2_cc_ctor_inner_wp {Γ : Env} {Q : Post [i32]}
       restC tlP)
     (hle0I : LkHeapLeOn (HeapReach H0 (rcSupp (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr
       ngPfx) rest)))) H0 HI)
-    (hExtKeepI : ∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
+    (hExtKeepI : ∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
       (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
         (v2CcExtraMem st lparams origTy ctors resLvl recNm isImp hasPrj hasLE seen0 F)) mX →
       q ∈ mX) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → extI q = some c)
@@ -1545,7 +1553,8 @@ private theorem v2_cc_outer_loop_wp {Γ : Env} {Q : Post [i32]}
           (params[k]'hkl))
     (hle08_k : LkHeapLeOn (HeapReach H0 (rcSupp (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr
       ngPfx) rest)))) H0 H8)
-    (hExtKeep7 : ∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
+    (hExtKeep7 : ∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
       (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
         (v2CcExtraMem st lparams origTy ctors resLvl recNm isImp hasPrj hasLE seen0 F)) mX →
       q ∈ mX) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext7 q = some c)

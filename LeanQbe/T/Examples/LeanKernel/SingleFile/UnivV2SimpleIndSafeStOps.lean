@@ -630,8 +630,9 @@ theorem lk_v2_ind_mk_local_for_wp (Γ : Env)
       ∀ (rc : BitVec 32) (nAdd' : BitVec 64) (added' : List (BitVec 64)) (H' : LkHeapMap)
         (ext' : AllocMap) (envData' : LkDecodeEnvData) (m' : Mem 64),
         H ⊆_heap H' →
-        (∀ q c, (∀ mF, (cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 16#64) envRaw ⋆
-          cell64 (st + 256#64) nAdd ⋆ array64 (st + 1040#64) added ⋆ F) mF → q ∈ mF) →
+        (∀ q c, (q = envRaw ∨ ∀ mF, (cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆
+          cell64 (st + 16#64) envRaw ⋆ cell64 (st + 256#64) nAdd ⋆
+          array64 (st + 1040#64) added ⋆ F) mF → q ∈ mF) →
           ext q = some c → ext' q = some c) →
         (∀ q c, ext' q = some c →
           (envData'.es ≠ 0#64 ∧ q = envData'.es) ∨

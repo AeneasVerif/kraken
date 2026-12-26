@@ -410,7 +410,7 @@ private theorem l2_env_rehash_step {rt envRaw newCap : BitVec 64} {H : LkHeapMap
     (hOk : ∀ (ext' : AllocMap) (d' : LkDecodeEnvData) (m' : Mem 64),
       d'.es ≠ 0#64 → d'.bag = d.bag →
       (∀ s ∈ d'.slots, (s.state &&& 3#64) = 1#64 → s ∈ d.slots) →
-      (∀ q c, (∀ mF, F mF → q ∈ mF) → ext q = some c → ext' q = some c) →
+      (∀ q c, (q = envRaw ∨ ∀ mF, F mF → q ∈ mF) → ext q = some c → ext' q = some c) →
       (∀ q c, ext' q = some c → (d'.es ≠ 0#64 ∧ q = d'.es) ∨
         ((d.es ≠ 0#64 → q ≠ d.es) ∧ ext q = some c)) →
       sfSafeEnvInv (H, ext') envRaw d' → v2EnvRecArityOk (H, ext') d' →
@@ -475,7 +475,7 @@ private theorem l2_env_rehash_step {rt envRaw newCap : BitVec 64} {H : LkHeapMap
           else lkEnvSlots d.es d.slots ⋆
             region (d.es + BitVec.ofNat 64 (d.cap.toNat * 32)) (oldAlloc - d.cap.toNat * 32)) ⋆
          Rw) m ∧
-        (∀ q, (∀ mF0, F mF0 → q ∈ mF0) → d.es ≠ 0#64 → q ≠ d.es) := by
+        (∀ q, (q = envRaw ∨ ∀ mF0, F mF0 → q ∈ mF0) → d.es ≠ 0#64 → q ≠ d.es) := by
       unfold LkDecodeEnvData.mem at hEmW
       by_cases hes : d.es = 0#64
       · rw [ite_eq_left hes] at hEmW
@@ -516,8 +516,12 @@ private theorem l2_env_rehash_step {rt envRaw newCap : BitVec 64} {H : LkHeapMap
               (lkEnvFullMem envRaw d.es d.cap d.len d.tombs d.qi d.tl d.ver 0#64 d.upGen ⋆ F))
               mEFW := by
             have t := sep_iff.mpr ⟨mEW, mFW, huEW, hdEW, hMemE, hFmW⟩; fperm t
-          refine sep_disjoint_mem_ne hsep hEsMem fun _ hQ0 =>
-            sep_mem_of_left (sep_cast hQ0 (sep_comm _ _)) hq
+          refine sep_disjoint_mem_ne hsep hEsMem fun _ hQ0 => by
+            rcases hq with rfl | hq
+            · unfold lkEnvFullMem lkEnvStructMem at hQ0
+              exact sep_mem_of_left (by fperm hQ0 : (cell64 q d.es ⋆ _) _) fun _ hc =>
+                region_mem_base (by decide) (cell_to_region (b := 8) hc)
+            · exact sep_mem_of_left (sep_cast hQ0 (sep_comm _ _)) hq
     refine ⟨d.es, d.cap, d.len, d.tombs, d.qi, d.tl, d.ver, 0#64, d.upGen, Rw, ?_⟩
     rw [ite_eq_right hbad]
     refine ⟨w.regs, w.live, d.slots, oldAlloc, hPre.1, hPre.2.1, fun m1 _ hm1 => ?_,
@@ -761,7 +765,8 @@ private theorem l2_env_rehash_step {rt envRaw newCap : BitVec 64} {H : LkHeapMap
               h1.2.2.2.2.2.2.2.2.2.2.2.2
       have hAr' : v2EnvRecArityOk (H, ext') d' := fun s rv hs hu hci =>
         hAr s rv (hSubSlots s hs hu) hu hci
-      have hKeepF : ∀ q c, (∀ mF0, F mF0 → q ∈ mF0) → ext q = some c → ext' q = some c := by
+      have hKeepF : ∀ q c, (q = envRaw ∨ ∀ mF0, F mF0 → q ∈ mF0) → ext q = some c →
+          ext' q = some c := by
         intro q c hq hqc
         have hqn : q ≠ ne := fun h => by rw [h, hneExtNone] at hqc; cases hqc
         dsimp only [ext']; by_cases hes : d.es = 0#64

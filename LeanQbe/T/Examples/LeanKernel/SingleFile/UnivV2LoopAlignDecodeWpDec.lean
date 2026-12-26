@@ -49,6 +49,7 @@ open SingleFile.UnivDecodeBridgeWpOps
 open SingleFile.UnivDecodeBridgeWpDec
 open SingleFile.UnivDecodeBridgeWpDec2
 open SingleFile.UnivV2LoopInvAlignState
+open SingleFile.UnivV2LoopAlignDecodeWpDecGeom
 open SingleFile.UnivV2LoopAlignDecodeWpOps
 open scoped LeanQbe.T.FC
 
@@ -433,30 +434,34 @@ private theorem lkDecode_worklistDrop_noMd_ok {rest : Bag} {H0 : LkHeapMap} :
         rw [hspQ]; simp only [countPtr]; omega
       rw [hsum]; exact hrc1 q o hq
 
-private theorem lkDecodeZone_unpack' {rt : BitVec 64} {H Hq : LkHeapMap} {Q : List (BitVec 64)}
-    {raw : RawMap} {extraObjs : Nat} {popLive : AllocMap} {F : Mem 64 → Prop} {m : Mem 64}
-    (hm : (LkDecodeZoneCoreInv rt H Hq Q raw extraObjs popLive ⋆ F) m) :
-    ∃ w : LkDecodeZoneData rt H Hq Q raw extraObjs popLive, (w.mem ⋆ F) m := by
-  obtain ⟨m1, m2, hu, hd, ⟨w, hw⟩, hF⟩ := sep_iff.mp hm
-  exact ⟨w, sep_iff.mpr ⟨m1, m2, hu, hd, hw, hF⟩⟩
+private theorem lkDecodeZone_unpack' {G : List RegionEntry → Prop} {rt : BitVec 64}
+    {H Hq : LkHeapMap} {Q : List (BitVec 64)} {raw : RawMap} {extraObjs : Nat}
+    {popLive : AllocMap} {F : Mem 64 → Prop} {m : Mem 64}
+    (hm : (LkDecodeZoneCoreGeomInv G rt H Hq Q raw extraObjs popLive ⋆ F) m) :
+    ∃ w : LkDecodeZoneData rt H Hq Q raw extraObjs popLive, G w.regs ∧ (w.mem ⋆ F) m := by
+  obtain ⟨m1, m2, hu, hd, ⟨w, hGw, hw⟩, hF⟩ := sep_iff.mp hm
+  exact ⟨w, hGw, sep_iff.mpr ⟨m1, m2, hu, hd, hw, hF⟩⟩
 
 public section
 
-/-- **Master `lk_dec` Discharge onto `lkDecodeModelV2NoMd` (`lk_dec_obj_v2NoMd_wp`):**
-unconditionally discharges `lkDecObjSpec lkDecodeModelV2NoMd` against compiled `lk_dec.body`! -/
-theorem lk_dec_obj_v2NoMd_wp (Γ : Env)
-    (hDropChildren : Γ.Has "lk_drop_children" lkDropChildrenDisjSpec)
+/-- **Master `lk_dec` Discharge onto `lkDecodeModelV2NoMdGeom G` (`lk_dec_obj_v2NoMd_wp`):**
+unconditionally discharges `lkDecObjSpec (lkDecodeModelV2NoMdGeom G)` against compiled `lk_dec.body`
+with full ST RC worklist conservation, `V2NoMdHeap` preservation, and `SameRegionsGeom`-invariant
+`G w.regs` preservation! -/
+theorem lk_dec_obj_v2NoMd_wp {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2) (Γ : Env)
+    (hDropChildren : Γ.Has "lk_drop_children" (lkDropChildrenGeomSpec G))
     (hFree : Γ.Has "c0_mheap_free" c0MheapFreeSpec) :
-    ∀ xs m Qpost X, lkDecObjSpec lkDecodeModelV2NoMd xs m Qpost X →
+    ∀ xs m Qpost X, lkDecObjSpec (lkDecodeModelV2NoMdGeom G) xs m Qpost X →
       Func.wp Γ lk_dec.body xs m Qpost X := by
   rintro ⟨rt, o, ⟨⟩⟩ m Qpost X ⟨⟨H, raw⟩, rest, R, hm, hk⟩
-  dsimp only [lkDecodeModelV2NoMd] at hm
-  obtain ⟨m1, m2, hu, hd, ⟨⟨w, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
-  dsimp only at w hrl hnd hrc hwmem hmpzW hmpzB h10
+  dsimp only [lkDecodeModelV2NoMdGeom] at hm
+  obtain ⟨m1, m2, hu, hd, ⟨⟨w, hGw, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
+  dsimp only at w hGw hrl hnd hrc hwmem hmpzW hmpzB h10
   have hnm : V2NoMdHeap H := ⟨hmpzW, hmpzB, h10⟩
-  have hmCore : (LkDecodeZoneCoreInv rt H LkHeapMap.empty [] raw 0 AllocMap.empty ⋆ R) m :=
-    sep_iff.mpr ⟨m1, m2, hu, hd, ⟨w, hwmem⟩, hR⟩
-  apply lk_dec_disj_wp Γ hDropChildren hFree (rt, o, ()) m Qpost X
+  have hmCore : (LkDecodeZoneCoreGeomInv G rt H LkHeapMap.empty [] raw 0 AllocMap.empty ⋆ R) m :=
+    sep_iff.mpr ⟨m1, m2, hu, hd, ⟨w, hGw, hwmem⟩, hR⟩
+  apply lk_dec_geom_wp hG Γ hDropChildren hFree (rt, o, ()) m Qpost X
   refine ⟨H, raw, R, hmCore, ?_⟩
   rcases hrl o (bagAdd_pos_left (bagSingle_pos o)) with rfl | hsc | ⟨eo, hHo⟩
   · left
@@ -467,12 +472,11 @@ theorem lk_dec_obj_v2NoMd_wp (Γ : Env)
       | none => rfl
       | some o0 => exact absurd rfl (w.objWf 0#64 o0 (Or.inl h0)).1
     rw [hEq] at hm'
-    obtain ⟨w', hmW'⟩ := lkDecodeZone_unpack' hm'
+    obtain ⟨w', hGw', hmW'⟩ := lkDecodeZone_unpack' hm'
     refine hk 0#32 (H, raw) bagEmpty m' (DecodeModel.PreservesRoots.refl _ _) ?_
     rw [bagAdd_empty_left]
-    refine lkDecodeInv_with_noMd
-      (sep_mono (fun _ hx => ⟨w', fun q hq => hrl q (bagAdd_pos_right hq), hnd,
-        fun q obj hq => ?_, hx⟩) hmW') hnm
+    refine lkV2NoMdGeomInv_pack w' hGw' (fun q hq => hrl q (bagAdd_pos_right hq)) hnd
+      (fun q obj hq => ?_) hmW' hnm
     have hperm := internalRefsAux_perm (H := H) (p := q) w'.nd w.nd
       (fun x => (w'.domH x).symm.trans (w.domH x))
     have hq0 : q ≠ 0#64 := (w.objWf q obj (Or.inl hq)).1
@@ -486,12 +490,11 @@ theorem lk_dec_obj_v2NoMd_wp (Γ : Env)
       | none => rfl
       | some o0 => have h1 := (w.objWf o o0 (Or.inl h0)).2.1; rw [hsc] at h1; cases h1
     rw [hEq] at hm'
-    obtain ⟨w', hmW'⟩ := lkDecodeZone_unpack' hm'
+    obtain ⟨w', hGw', hmW'⟩ := lkDecodeZone_unpack' hm'
     refine hk 0#32 (H, raw) bagEmpty m' (DecodeModel.PreservesRoots.refl _ _) ?_
     rw [bagAdd_empty_left]
-    refine lkDecodeInv_with_noMd
-      (sep_mono (fun _ hx => ⟨w', fun q hq => hrl q (bagAdd_pos_right hq), hnd,
-        fun q obj hq => ?_, hx⟩) hmW') hnm
+    refine lkV2NoMdGeomInv_pack w' hGw' (fun q hq => hrl q (bagAdd_pos_right hq)) hnd
+      (fun q obj hq => ?_) hmW' hnm
     have hperm := internalRefsAux_perm (H := H) (p := q) w'.nd w.nd
       (fun x => (w'.domH x).symm.trans (w.domH x))
     have hqo : q ≠ o := fun heq => by
@@ -565,19 +568,18 @@ theorem lk_dec_obj_v2NoMd_wp (Γ : Env)
         hHo, hlast, lkDecode_worklistDrop_noMd_ok _ o eo (H.erase o) LkHeapMap.empty [] hDrop0
           (v2NoMdHeap_erase hnm o) v2NoMdHeap_empty,
         fun H' m' ⟨⟨hle', hrl', hnoD', hrc'⟩, hnm'⟩ hm' => ?_⟩
-      obtain ⟨w', hmW'⟩ := lkDecodeZone_unpack' hm'
+      obtain ⟨w', hGw', hmW'⟩ := lkDecodeZone_unpack' hm'
       refine hk 1#32 (H', raw) bagEmpty m'
         ⟨fun q v hq hd =>
             lkDecodeDenNz_mono_on hle' (heapClosed_reach H _) (TwoZoneReach.root hq) hd,
          fun _ _ _ h => h⟩ ?_
       rw [bagAdd_empty_left]
-      exact lkDecodeInv_with_noMd
-        (sep_mono (fun _ hx => ⟨w', hrl', hnoD', hrc' w'.addrs w'.nd w'.domH, hx⟩) hmW') hnm'
+      exact lkV2NoMdGeomInv_pack w' hGw' hrl' hnoD' (hrc' w'.addrs w'.nd w'.domH) hmW' hnm'
     · left
       refine ⟨Or.inr (Or.inr ⟨eo, hHo, Bool.eq_false_iff.mpr hlast⟩), fun m' hm' => ?_⟩
       let H' := H.decSharedAt o
       have hle' : H ⊆_heap H' := lkHeapLe_of_decSharedAt H o
-      obtain ⟨w', hmW'⟩ := lkDecodeZone_unpack' hm'
+      obtain ⟨w', hGw', hmW'⟩ := lkDecodeZone_unpack' hm'
       refine hk 0#32 (H', raw) bagEmpty m'
         ⟨fun q v _ hd => lkDecodeDenNz_mono hle' hd, fun _ _ _ h => h⟩ ?_
       rw [bagAdd_empty_left]
@@ -599,15 +601,14 @@ theorem lk_dec_obj_v2NoMd_wp (Γ : Env)
           dsimp only [H']; rw [hH'Eq]; by_cases hro : r = o
           · subst r; rw [lkHeapMap_insert_self, hHo]; rfl
           · rw [lkHeapMap_insert_ne _ hro]
-      refine lkDecodeInv_with_noMd (sep_mono (fun _ hx =>
-        ⟨w', fun r hr => hlive' r (hrl r (bagAdd_pos_right hr)),
-         fun q obj hq c hc => by
+      refine lkV2NoMdGeomInv_pack w' hGw' (fun r hr => hlive' r (hrl r (bagAdd_pos_right hr)))
+        (fun q obj hq c hc => by
            dsimp only [H'] at hq; rw [hH'Eq] at hq; by_cases hqo : q = o
            · subst q; rw [lkHeapMap_insert_self, Option.some.injEq] at hq; subst hq
              exact hlive' c (hnd o eo hHo c hc)
-           · rw [lkHeapMap_insert_ne _ hqo] at hq; exact hlive' c (hnd q obj hq c hc),
-         fun q obj hq => ?_, hx⟩) hmW') (v2NoMdHeap_decSharedAt hnm o)
-      dsimp only at hq; rw [hchSame q]; dsimp only [H'] at hq; rw [hH'Eq] at hq
+           · rw [lkHeapMap_insert_ne _ hqo] at hq; exact hlive' c (hnd q obj hq c hc))
+        (fun q obj hq => ?_) hmW' (v2NoMdHeap_decSharedAt hnm o)
+      rw [hchSame q]; dsimp only [H'] at hq; rw [hH'Eq] at hq
       by_cases hqo : q = o
       · subst q; rw [lkHeapMap_insert_self, Option.some.injEq] at hq; subst hq
         rcases hrc o eo hHo with hst | ⟨heq, hgt0, hlt31⟩
@@ -626,23 +627,25 @@ theorem lk_dec_obj_v2NoMd_wp (Γ : Env)
         have hb : bagAdd (bagSingle o) rest q = rest q := by simp [bagAdd, bagSingle, hqo]
         rw [← hb]; exact hrc q obj hq
 
-theorem lkDecObjNoMd_1_wp {Γ : Env} (hDec : Γ.Has "lk_dec" (lkDecObjSpec lkDecodeModelV2NoMd))
+theorem lkDecObjNoMd_1_wp {G : List RegionEntry → Prop} {Γ : Env}
+    (hDec : Γ.Has "lk_dec" (lkDecObjSpec (lkDecodeModelV2NoMdGeom G)))
     {rt a : BitVec 64} {st : DecodeSt} {rest : Bag} {R : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
-    (hm : (lkV2NoMdInv rt st (bagAdd (bagSingle a) rest) ⋆ R) m)
-    (hoom : ∀ st' extra m', lkDecodeModelV2NoMd.PreservesRoots st st' rest →
-      (lkV2NoMdInv rt st' (bagAdd extra rest) ⋆ R) m' → Q (0#64, ()) m') :
+    (hm : (lkV2NoMdGeomInv G rt st (bagAdd (bagSingle a) rest) ⋆ R) m)
+    (hoom : ∀ st' extra m', (lkDecodeModelV2NoMdGeom G).PreservesRoots st st' rest →
+      (lkV2NoMdGeomInv G rt st' (bagAdd extra rest) ⋆ R) m' → Q (0#64, ()) m') :
     wp Γ Q X (.call "lk_dec" (as := [i64, i64]) (bs := [i32]) (.var rt, .var a, ())
       fun _ => .ret (.imm 0, ())) m := by
   apply wp_call_of_spec; apply hDec; dsimp only [vals, Arg.val, lkDecObjSpec]
   exact ⟨st, rest, R, hm, fun _ st' extra m' hp hm' => hoom st' extra m' hp hm'⟩
 
-theorem lkDecObjNoMd_2_wp {Γ : Env} (hDec : Γ.Has "lk_dec" (lkDecObjSpec lkDecodeModelV2NoMd))
+theorem lkDecObjNoMd_2_wp {G : List RegionEntry → Prop} {Γ : Env}
+    (hDec : Γ.Has "lk_dec" (lkDecObjSpec (lkDecodeModelV2NoMdGeom G)))
     {rt a b : BitVec 64} {st : DecodeSt} {rest : Bag} {R : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
-    (hm : (lkV2NoMdInv rt st (bagAdd (bagSingle a) (bagAdd (bagSingle b) rest)) ⋆ R) m)
-    (hoom : ∀ st' extra m', lkDecodeModelV2NoMd.PreservesRoots st st' rest →
-      (lkV2NoMdInv rt st' (bagAdd extra rest) ⋆ R) m' → Q (0#64, ()) m') :
+    (hm : (lkV2NoMdGeomInv G rt st (bagAdd (bagSingle a) (bagAdd (bagSingle b) rest)) ⋆ R) m)
+    (hoom : ∀ st' extra m', (lkDecodeModelV2NoMdGeom G).PreservesRoots st st' rest →
+      (lkV2NoMdGeomInv G rt st' (bagAdd extra rest) ⋆ R) m' → Q (0#64, ()) m') :
     wp Γ Q X (.call "lk_dec" (as := [i64, i64]) (bs := [i32]) (.var rt, .var a, ())
       fun _ => .call "lk_dec" (as := [i64, i64]) (bs := [i32]) (.var rt, .var b, ())
       fun _ => .ret (.imm 0, ())) m := by
@@ -658,13 +661,14 @@ theorem lkDecObjNoMd_2_wp {Γ : Env} (hDec : Γ.Has "lk_dec" (lkDecObjSpec lkDec
     ((DecodeModel.PreservesRoots.of_add_right hp1).trans
       (DecodeModel.PreservesRoots.of_add_right hp2)) hm2
 
-theorem lkDecObjNoMd_3_wp {Γ : Env} (hDec : Γ.Has "lk_dec" (lkDecObjSpec lkDecodeModelV2NoMd))
+theorem lkDecObjNoMd_3_wp {G : List RegionEntry → Prop} {Γ : Env}
+    (hDec : Γ.Has "lk_dec" (lkDecObjSpec (lkDecodeModelV2NoMdGeom G)))
     {rt a b c : BitVec 64} {st : DecodeSt} {rest : Bag} {R : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
-    (hm : (lkV2NoMdInv rt st (bagAdd (bagSingle a) (bagAdd (bagSingle b)
+    (hm : (lkV2NoMdGeomInv G rt st (bagAdd (bagSingle a) (bagAdd (bagSingle b)
       (bagAdd (bagSingle c) rest))) ⋆ R) m)
-    (hoom : ∀ st' extra m', lkDecodeModelV2NoMd.PreservesRoots st st' rest →
-      (lkV2NoMdInv rt st' (bagAdd extra rest) ⋆ R) m' → Q (0#64, ()) m') :
+    (hoom : ∀ st' extra m', (lkDecodeModelV2NoMdGeom G).PreservesRoots st st' rest →
+      (lkV2NoMdGeomInv G rt st' (bagAdd extra rest) ⋆ R) m' → Q (0#64, ()) m') :
     wp Γ Q X (.call "lk_dec" (as := [i64, i64]) (bs := [i32]) (.var rt, .var a, ())
       fun _ => .call "lk_dec" (as := [i64, i64]) (bs := [i32]) (.var rt, .var b, ())
       fun _ => .call "lk_dec" (as := [i64, i64]) (bs := [i32]) (.var rt, .var c, ())
@@ -681,13 +685,14 @@ theorem lkDecObjNoMd_3_wp {Γ : Env} (hDec : Γ.Has "lk_dec" (lkDecObjSpec lkDec
       ((DecodeModel.PreservesRoots.of_add_right (DecodeModel.PreservesRoots.of_add_right hp1)).trans
         (DecodeModel.PreservesRoots.of_add_right hp2)) (by rwa [← bagAdd_assoc] at hm2)
 
-theorem lkDecObjNoMd_4_wp {Γ : Env} (hDec : Γ.Has "lk_dec" (lkDecObjSpec lkDecodeModelV2NoMd))
+theorem lkDecObjNoMd_4_wp {G : List RegionEntry → Prop} {Γ : Env}
+    (hDec : Γ.Has "lk_dec" (lkDecObjSpec (lkDecodeModelV2NoMdGeom G)))
     {rt a b c d : BitVec 64} {st : DecodeSt} {rest : Bag} {R : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
-    (hm : (lkV2NoMdInv rt st (bagAdd (bagSingle a) (bagAdd (bagSingle b)
+    (hm : (lkV2NoMdGeomInv G rt st (bagAdd (bagSingle a) (bagAdd (bagSingle b)
       (bagAdd (bagSingle c) (bagAdd (bagSingle d) rest)))) ⋆ R) m)
-    (hoom : ∀ st' extra m', lkDecodeModelV2NoMd.PreservesRoots st st' rest →
-      (lkV2NoMdInv rt st' (bagAdd extra rest) ⋆ R) m' → Q (0#64, ()) m') :
+    (hoom : ∀ st' extra m', (lkDecodeModelV2NoMdGeom G).PreservesRoots st st' rest →
+      (lkV2NoMdGeomInv G rt st' (bagAdd extra rest) ⋆ R) m' → Q (0#64, ()) m') :
     wp Γ Q X (.call "lk_dec" (as := [i64, i64]) (bs := [i32]) (.var rt, .var a, ())
       fun _ => .call "lk_dec" (as := [i64, i64]) (bs := [i32]) (.var rt, .var b, ())
       fun _ => .call "lk_dec" (as := [i64, i64]) (bs := [i32]) (.var rt, .var c, ())
@@ -706,13 +711,14 @@ theorem lkDecObjNoMd_4_wp {Γ : Env} (hDec : Γ.Has "lk_dec" (lkDecObjSpec lkDec
         (DecodeModel.PreservesRoots.of_add_right hp1))).trans
         (DecodeModel.PreservesRoots.of_add_right hp2)) (by rwa [← bagAdd_assoc] at hm2)
 
-theorem lkDecObjNoMd_5_wp {Γ : Env} (hDec : Γ.Has "lk_dec" (lkDecObjSpec lkDecodeModelV2NoMd))
+theorem lkDecObjNoMd_5_wp {G : List RegionEntry → Prop} {Γ : Env}
+    (hDec : Γ.Has "lk_dec" (lkDecObjSpec (lkDecodeModelV2NoMdGeom G)))
     {rt a b c d e : BitVec 64} {st : DecodeSt} {rest : Bag} {R : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
-    (hm : (lkV2NoMdInv rt st (bagAdd (bagSingle a) (bagAdd (bagSingle b)
+    (hm : (lkV2NoMdGeomInv G rt st (bagAdd (bagSingle a) (bagAdd (bagSingle b)
       (bagAdd (bagSingle c) (bagAdd (bagSingle d) (bagAdd (bagSingle e) rest))))) ⋆ R) m)
-    (hoom : ∀ st' extra m', lkDecodeModelV2NoMd.PreservesRoots st st' rest →
-      (lkV2NoMdInv rt st' (bagAdd extra rest) ⋆ R) m' → Q (0#64, ()) m') :
+    (hoom : ∀ st' extra m', (lkDecodeModelV2NoMdGeom G).PreservesRoots st st' rest →
+      (lkV2NoMdGeomInv G rt st' (bagAdd extra rest) ⋆ R) m' → Q (0#64, ()) m') :
     wp Γ Q X (.call "lk_dec" (as := [i64, i64]) (bs := [i32]) (.var rt, .var a, ())
       fun _ => .call "lk_dec" (as := [i64, i64]) (bs := [i32]) (.var rt, .var b, ())
       fun _ => .call "lk_dec" (as := [i64, i64]) (bs := [i32]) (.var rt, .var c, ())

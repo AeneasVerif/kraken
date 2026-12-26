@@ -104,7 +104,8 @@ public section
         uv'.length = 64 → vv'.length = 64 → xs'.length = 32 →
         ng'.toNat ≤ ngIdx0.toNat + 20000 →
         LkHeapLeOn (HeapReach H0 (rcSupp (bagAdd ed0.bag Rkeep))) H0 H' →
-        (∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
+        (∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
           (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
             (v2RecBuildExtraMem st levels recNm mC nMin tmpFv minors ti0 ui0 bu0 uv0 vv0 xs0 F))
           mX → q ∈ mX) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 →
@@ -216,7 +217,8 @@ public section
     uv'.length = 64 → vv'.length = 64 → xs'.length = 32 →
     ng'.toNat ≤ ngIdx0.toNat + 20000 →
     LkHeapLeOn (HeapReach H0 (rcSupp (bagAdd ed0.bag Rkeep))) H0 H' →
-    (∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
+    (∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
       (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
         (v2RecBuildExtraMem st levels recNm mC nMin tmpFv minors ti0 ui0 bu0 uv0 vv0 xs0 F))
       mX → q ∈ mX) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 →
@@ -249,7 +251,8 @@ public section
         ∃ j, j < nbu1.toNat ∧ ∃ (hjl : j < bu1.length), uv1[k]'hkl = bu1[j]'hjl) ∧
       LiveLctxChainMemSafe H1 lctxNodes lh ∧
       LkHeapLeOn (HeapReach H0 (rcSupp (bagAdd ed0.bag Rkeep))) H0 H1 ∧
-      (∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
+      (∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
         (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
           (v2RecBuildExtraMem st levels recNm mC nMin tmpFv minors ti0 ui0 bu0 uv0 vv0 xs0 F))
         mX → q ∈ mX) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 →
@@ -277,7 +280,8 @@ public section
         ∃ vE, LiveExprIn H2 (vv2[k]'hkl) vE) ∧
       LiveLctxChainMemSafe H2 lctxNodes lh ∧
       LkHeapLeOn (HeapReach H0 (rcSupp (bagAdd ed0.bag Rkeep))) H0 H2 ∧
-      (∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
+      (∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
         (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
           (v2RecBuildExtraMem st levels recNm mC nMin tmpFv minors ti0 ui0 bu0 uv0 vv0 xs0 F))
         mX → q ∈ mX) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 →
@@ -308,7 +312,8 @@ public section
       ∃ vE, LiveExprIn HI (vvI[k]'hkl) vE) ∧
     LiveLctxChainMemSafe HI lctxNodes lh ∧
     LkHeapLeOn (HeapReach H0 (rcSupp (bagAdd ed0.bag Rkeep))) H0 HI ∧
-    (∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
+    (∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
       (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
         (v2RecBuildExtraMem st levels recNm mC nMin tmpFv minors ti0 ui0 bu0 uv0 vv0 xs0 F)) mX →
       q ∈ mX) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → extI q = some c) ∧
@@ -345,7 +350,8 @@ theorem v2_br_cleanup_wp {Γ : Env} {Q : Post [i64]}
     (hSaved2 : LiveLctxChainMemSafe H2 lctxNodes lh)
     (hle02 : LkHeapLeOn (HeapReach H0 (rcSupp (bagAdd ed0.bag (bagAdd (v2BagOfOptPtr lh)
       (bagAdd (v2BagOfOptPtr ngPfx) rest))))) H0 H2)
-    (hKeep2 : ∀ q c, (∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
+    (hKeep2 : ∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mX, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
       (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
         (v2RecBuildExtraMem st levels recNm mC nMin tmpFv minors ti0 ui0 bu0 uv0 vv0 xs0 F)) mX →
       q ∈ mX) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext2 q = some c)
@@ -1175,7 +1181,8 @@ theorem v2_br_u_post_wp {Γ : Env} {Q : Post [i64]}
       (bagAdd (v2BagOfOptPtr cur1)
         (bagAdd (v2BagOfArrPrefix nv.toNat vvL) (bagAdd (v2BagOfArrPrefix nbu1.toNat bu1)
           (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr ngPfx) rest))))))))) HL HVi)
-    (hKeepX : ∀ q c, (∀ mY, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
+    (hKeepX : ∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mY, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
       (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
         (v2RecBuildExtraMem st levels recNm mC nMin tmpFv minors ti0 ui0 bu0 uv0 vv0 xs0 F)) mY →
       q ∈ mY) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → extX q = some c)
@@ -1949,7 +1956,8 @@ private theorem v2_br_u_vi_inner_wp {Γ : Env} {Q : Post [i64]}
       (bagAdd (v2BagOfOptPtr cur1)
         (bagAdd (v2BagOfArrPrefix nv.toNat vvL) (bagAdd (v2BagOfArrPrefix nbu1.toNat bu1)
           (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr ngPfx) rest))))))))) HL HX)
-    (hKeepX : ∀ q c, (∀ mY, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0 (v2IndPosExtraMem
+    (hKeepX : ∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mY, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0 (v2IndPosExtraMem
       st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0 (v2RecBuildExtraMem st
       levels recNm mC nMin tmpFv minors ti0 ui0 bu0 uv0 vv0 xs0 F)) mY → q ∈ mY) → q ≠ 0#64 ∧
       16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → extX q = some c)
@@ -2071,7 +2079,8 @@ theorem v2_br_u_vi_wp {Γ : Env} {Q : Post [i64]}
       (bagAdd (v2BagOfOptPtr cur1)
         (bagAdd (v2BagOfArrPrefix nv.toNat vvL) (bagAdd (v2BagOfArrPrefix nbu1.toNat bu1)
           (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr ngPfx) rest))))))))) HL HX)
-    (hKeepX : ∀ q c, (∀ mY, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
+    (hKeepX : ∀ q c, (q = stRaw ∨ q = envRaw ∨
+      ∀ mY, v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr0
       (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx0 nindices params ta0
         (v2RecBuildExtraMem st levels recNm mC nMin tmpFv minors ti0 ui0 bu0 uv0 vv0 xs0 F)) mY →
       q ∈ mY) → q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → extX q = some c)

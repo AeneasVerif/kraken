@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LoopInvAlignState
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivDecodeBridgeWpDec2
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LoopAlignDecodeWpDecGeom
 import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj
 import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObjDec
 import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObjDecOom
@@ -80,6 +81,174 @@ canonical `.mpz` well-formedness, strict `< lkMaxMpzLimbs`, and zero tag-10 (`.m
   UnivTcWhnfDeepWpBase.LkHeapMpzWf H ∧
   LkHeapMpzBoundWf H ∧
   (∀ p o, H p = some o → o.hdr.tag.toNat ≠ 10)
+
+/-- `lkV2NoMdInv` refined with a `SameRegionsGeom`-preserved region predicate `G`. -/
+@[expose] def lkV2NoMdGeomInv (G : List RegionEntry → Prop) (rt : BitVec 64)
+    (st : DecodeSt) (roots : Bag) : Mem 64 → Prop :=
+  fun m =>
+    (∃ w : LkDecodeZoneData rt st.1 LkHeapMap.empty [] st.2 0 AllocMap.empty,
+      G w.regs ∧ (∀ q, 0 < roots q → LkDecodeLiveAt st.1 q) ∧
+      LkDecodeNoDangling st.1 ∧ LkDecodeRcCons st.1 w.addrs roots ∧ w.mem m) ∧
+    UnivTcWhnfDeepWpBase.LkHeapMpzWf st.1 ∧
+    LkHeapMpzBoundWf st.1 ∧
+    (∀ p o, st.1 p = some o → o.hdr.tag.toNat ≠ 10)
+
+/-- Geometry-preserving `DecodeModel` refinement (`lkDecodeModelV2NoMdGeom G`). -/
+@[expose] def lkDecodeModelV2NoMdGeom (G : List RegionEntry → Prop) : DecodeModel where
+  St := DecodeSt
+  RawTok := Nat
+  inv := lkV2NoMdGeomInv G
+  rawLive := lkDecodeRawLive
+  rawSlack := lkDecodeRawSlack
+  den := lkDecodeDenNz
+  den_ne_zero := lkDecodeDenNz_ne_zero
+  den_bvar_lt := lkDecodeDenNz_bvar_lt
+  den_level_depth := lkDecodeDenNz_level_depth
+  scalar_intro := fun rt st roots p v R m hsc hm => by
+    obtain ⟨m1, m2, hu, hd, ⟨⟨w, hGw, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpz, h10⟩, hr⟩ :=
+      sep_iff.mp hm
+    have hscP : isTaggedScalar p = true ∧ lkDecodeDenNz st p v := by
+      cases hsc with
+      | natZero => exact ⟨by decide, by decide, Or.inl (Or.inl ⟨by decide, by decide⟩)⟩
+      | nameAnon => exact ⟨by decide, by decide, rfl⟩
+      | levelZero =>
+        exact ⟨by decide, by decide, rfl,
+          by unfold LkLevel.DepthBounded LkLevel.structDepth lkLevelMaxDepth; decide⟩
+      | nameListNil | levelListNil | ctorListNil | indTypeListNil | mdataNil
+      | rhOpaque | rhAbbrev | declQuot => exact ⟨by decide, by decide, rfl⟩
+    refine ⟨st, ⟨fun _ _ _ h => h, fun _ _ _ h => h⟩, hscP.2,
+      sep_iff.mpr ⟨m1, m2, hu, hd, ⟨⟨w, hGw, fun q hq => ?_, hnd, fun q o ho => ?_, hwmem⟩,
+        hmpzW, hmpz, h10⟩, hr⟩⟩
+    · dsimp only [bagAdd, bagSingle] at hq
+      by_cases hqp : q = p
+      · subst hqp; exact Or.inr (Or.inl hscP.1)
+      · rw [ite_eq_right hqp, Nat.zero_add] at hq; exact hrl q hq
+    · have hns := (w.objWf q o (Or.inl ho)).2.1
+      have hne : q ≠ p := fun heq => by rw [heq, hscP.1] at hns; cases hns
+      have hb : bagAdd (bagSingle p) roots q = roots q := by
+        simp only [bagAdd, bagSingle, ite_eq_right hne, Nat.zero_add]
+      rw [hb]; exact hrc q o ho
+
+theorem lkV2NoMdGeomInv_true_eq :
+    lkV2NoMdGeomInv (fun _ => True) = lkV2NoMdInv := by
+  funext rt st roots m; apply propext; constructor
+  · rintro ⟨⟨w, _, hrl, hnd, hrc, hw⟩, h1, h2, h3⟩; exact ⟨⟨w, hrl, hnd, hrc, hw⟩, h1, h2, h3⟩
+  · rintro ⟨⟨w, hrl, hnd, hrc, hw⟩, h1, h2, h3⟩
+    exact ⟨⟨w, trivial, hrl, hnd, hrc, hw⟩, h1, h2, h3⟩
+
+theorem multiHeapInv_sameRegionsGeom_of_mem {rt : BitVec 64}
+    {regs1 regs2 : List RegionEntry} {live1 live2 : AllocMap}
+    {R1 R2 : Mem 64 → Prop} {m : Mem 64}
+    (h1 : (MultiHeapInv rt regs1 live1 ⋆ R1) m)
+    (h2 : (MultiHeapInv rt regs2 live2 ⋆ R2) m) :
+    SameRegionsGeom regs1 regs2 := by
+  obtain ⟨m1, mR1, hu1, hd1, ⟨st1, hwf1, rfl, _, hm1⟩, _⟩ := sep_iff.mp h1
+  obtain ⟨m2, mR2, hu2, hd2, ⟨st2, hwf2, rfl, _, hm2⟩, _⟩ := sep_iff.mp h2
+  have hL : ∀ {a v1 v2 : BitVec 64} {Ra Rb : Mem 64 → Prop},
+      (cell64 a v1 ⋆ Ra) m → (cell64 a v2 ⋆ Rb) m → v1 = v2 := fun ha hb => by
+    have ha' := loadVal_cell64 ha; have hb' := loadVal_cell64 hb
+    rw [ha'] at hb'; exact Option.some.inj hb'
+  have hArr : ∀ {base : BitVec 64} {xs : List (BitVec 64)} {i : Nat} (hi : i < xs.length)
+      {Ra : Mem 64 → Prop}, (array64 base xs ⋆ Ra) m →
+      ∃ Rb, (cell64 (base + BitVec.ofNat 64 (i * 8)) (xs[i]'hi) ⋆ Rb) m := by
+    intro base xs; induction xs generalizing base with
+    | nil => intro i hi; cases hi
+    | cons x tl ih =>
+      intro i hi Ra hmA
+      cases i with
+      | zero =>
+        simp only [Nat.zero_mul, BitVec.add_zero, List.getElem_cons_zero]
+        rw [array64_cons] at hmA; exact ⟨_, by fperm hmA⟩
+      | succ k =>
+        rw [array64_cons] at hmA
+        obtain ⟨Rb, hRb⟩ := ih (base := base + 8#64) (Nat.lt_of_succ_lt_succ hi) (by fperm hmA)
+        exact ⟨Rb, by simpa [show base + 8#64 + BitVec.ofNat 64 (k * 8) =
+          base + BitVec.ofNat 64 ((k + 1) * 8) by bv_omega] using hRb⟩
+  have hm1' : (mheapMem rt st1 ⋆ Eq mR1) m := sep_iff.mpr ⟨m1, mR1, hu1, hd1, hm1, rfl⟩
+  have hm2' : (mheapMem rt st2 ⋆ Eq mR2) m := sep_iff.mpr ⟨m2, mR2, hu2, hd2, hm2, rfl⟩
+  unfold mheapMem at hm1' hm2'
+  have hLenBv : BitVec.ofNat 64 st1.regs.length = BitVec.ofNat 64 st2.regs.length :=
+    hL (by fperm hm1') (by fperm hm2')
+  have hLenEq : st2.regs.length = st1.regs.length := by
+    have h1n := congrArg BitVec.toNat hLenBv
+    have hM1 : st1.regs.length ≤ mheapMaxRegions := hwf1.1
+    have hM2 : st2.regs.length ≤ mheapMaxRegions := hwf2.1
+    unfold mheapMaxRegions at hM1 hM2
+    rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
+      Nat.mod_eq_of_lt (by omega)] at h1n
+    exact h1n.symm
+  refine ⟨hLenEq, fun i hi hi' => ?_⟩
+  have hM1 : st1.regs.length ≤ mheapMaxRegions := hwf1.1
+  have hbi1 : i < st1.bases.length := by rw [hwf1.2.2.1]; omega
+  have hbi2 : i < st2.bases.length := by rw [hwf2.2.2.1]; omega
+  have hei1 : i < st1.ends.length := by rw [hwf1.2.2.2.1]; omega
+  have hei2 : i < st2.ends.length := by rw [hwf2.2.2.2.1]; omega
+  have hr1 := hwf1.2.2.2.2.2.2.2 i hi
+  have hr2 := hwf2.2.2.2.2.2.2.2 i hi'
+  obtain ⟨_, hB1⟩ := hArr hbi1 (by fperm hm1')
+  obtain ⟨_, hB2⟩ := hArr hbi2 (by fperm hm2')
+  have hBaseEq : (st2.regs[i]'hi').base = (st1.regs[i]'hi).base := by
+    have he := hL hB1 hB2
+    have g1 : st1.bases.getD i 0#64 = st1.bases[i]'hbi1 := by
+      simp [List.getD, List.getElem?_eq_getElem hbi1]
+    have g2 : st2.bases.getD i 0#64 = st2.bases[i]'hbi2 := by
+      simp [List.getD, List.getElem?_eq_getElem hbi2]
+    rw [← hr2.2.2.1, ← hr1.2.2.1, g1, g2]; exact he.symm
+  obtain ⟨_, hE1⟩ := hArr hei1 (by fperm hm1')
+  obtain ⟨_, hE2⟩ := hArr hei2 (by fperm hm2')
+  have hEndEq : (st2.regs[i]'hi').base + BitVec.ofNat 64 (st2.regs[i]'hi').cap =
+      (st1.regs[i]'hi).base + BitVec.ofNat 64 (st1.regs[i]'hi).cap := by
+    have he := hL hE1 hE2
+    have g1 : st1.ends.getD i 0#64 = st1.ends[i]'hei1 := by
+      simp [List.getD, List.getElem?_eq_getElem hei1]
+    have g2 : st2.ends.getD i 0#64 = st2.ends[i]'hei2 := by
+      simp [List.getD, List.getElem?_eq_getElem hei2]
+    rw [← hr2.2.2.2, ← hr1.2.2.2, g1, g2]; exact he.symm
+  have hCapEq : (st2.regs[i]'hi').cap = (st1.regs[i]'hi).cap := by
+    rw [hBaseEq] at hEndEq
+    have h1n := congrArg BitVec.toNat hEndEq
+    have hfit1 := hr1.1.2.2.2.1; have hfit2 := hr2.1.2.2.2.1
+    rw [hBaseEq] at hfit2
+    rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
+      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at h1n
+    omega
+  have hHEq : (st2.regs[i]'hi').h = (st1.regs[i]'hi).h := by
+    rw [hr2.1.2.1, hr1.1.2.1, hBaseEq]
+  exact ⟨hHEq, hBaseEq, hCapEq⟩
+
+theorem lkV2NoMdGeomInv_to_decodeInv {G : List RegionEntry → Prop}
+    {rt : BitVec 64} {st : DecodeSt} {roots : Bag} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (lkV2NoMdGeomInv G rt st roots ⋆ R) m) :
+    (lkDecodeInv rt st roots ⋆ R) m ∧ V2NoMdHeap st.1 := by
+  obtain ⟨m1, m2, hu, hd, ⟨⟨w, _, hrl, hnd, hrc, hw⟩, h1, h2, h3⟩, hR⟩ := sep_iff.mp hm
+  exact ⟨sep_iff.mpr ⟨m1, m2, hu, hd, ⟨w, hrl, hnd, hrc, hw⟩, hR⟩, ⟨h1, h2, h3⟩⟩
+
+theorem lkDecodeInv_with_noMdGeom {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2)
+    {rt : BitVec 64} {st : DecodeSt} {roots : Bag} {regs' : List RegionEntry} {live' : AllocMap}
+    {R Rmh : Mem 64 → Prop} {m : Mem 64}
+    (hm : (lkDecodeInv rt st roots ⋆ R) m) (hnm : V2NoMdHeap st.1)
+    (hmh : (MultiHeapInv rt regs' live' ⋆ Rmh) m) (hGr : G regs') :
+    (lkV2NoMdGeomInv G rt st roots ⋆ R) m := by
+  obtain ⟨m1, m2, hu, hd, ⟨w, hrl, hnd, hrc, hw⟩, hR⟩ := sep_iff.mp hm
+  have hmW : (MultiHeapInv rt w.regs w.live ⋆
+      (lkRtMetaMem rt w.rm ⋆ lkDelStackMem w.rm [] w.dsRest w.dsCapBytes ⋆
+       lkHeapObjsMem st.1 w.addrs ⋆ lkHeapObjsMem LkHeapMap.empty [] ⋆ R)) m := by
+    have h0 := sep_iff.mpr ⟨m1, m2, hu, hd, hw, hR⟩
+    unfold LkDecodeZoneData.mem at h0; fperm h0
+  have hGeom := multiHeapInv_sameRegionsGeom_of_mem hmh hmW
+  exact sep_iff.mpr ⟨m1, m2, hu, hd, ⟨⟨w, hG _ _ hGeom hGr, hrl, hnd, hrc, hw⟩,
+    hnm.1, hnm.2.1, hnm.2.2⟩, hR⟩
+
+theorem lkV2NoMdGeomInv_pack {G : List RegionEntry → Prop}
+    {rt : BitVec 64} {H : LkHeapMap} {raw : RawMap} {roots : Bag} {R : Mem 64 → Prop} {m : Mem 64}
+    (w : LkDecodeZoneData rt H LkHeapMap.empty [] raw 0 AllocMap.empty)
+    (hGw : G w.regs) (hrl : ∀ q, 0 < roots q → LkDecodeLiveAt H q)
+    (hnd : LkDecodeNoDangling H) (hrc : LkDecodeRcCons H w.addrs roots)
+    (hm : (w.mem ⋆ R) m) (hnm : V2NoMdHeap H) :
+    (lkV2NoMdGeomInv G rt (H, raw) roots ⋆ R) m :=
+  sep_mono (fun _ hx => ⟨⟨w, hGw, hrl, hnd, hrc, hx⟩, hnm.1, hnm.2.1, hnm.2.2⟩) hm
 
 theorem lkV2NoMdInv_to_decodeInv {rt : BitVec 64} {st : DecodeSt} {roots : Bag}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -245,12 +414,14 @@ theorem v2NoMdHeap_insert_from {H1 H2 : LkHeapMap} {p : BitVec 64} {eo : LkHeapO
 
 /-! ## 2. Primitive `lkDecodeModelV2NoMd` Heap-Transition Lemmas -/
 
-theorem lkV2NoMdInv_mheap_malloc {rt sz : BitVec 64} {m : Mem 64} {Q : Post [i64]} {X : XPost}
-    (hspec : mheapMallocObjSpec lkDecodeModelV2NoMd (rt, sz, ()) m Q X) :
+theorem lkV2NoMdInv_mheap_malloc {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2)
+    {rt sz : BitVec 64} {m : Mem 64} {Q : Post [i64]} {X : XPost}
+    (hspec : mheapMallocObjSpec (lkDecodeModelV2NoMdGeom G) (rt, sz, ()) m Q X) :
     c0MheapMallocSpec (rt, sz, ()) m Q X := by
   rcases hspec with ⟨hpos, ⟨H, raw⟩, roots, R, hm, hoom, hok⟩
-  obtain ⟨m1, m2, hu, hd, ⟨⟨w, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
-  dsimp only at w hrl hnd hrc hwmem hmpzW hmpzB h10
+  obtain ⟨m1, m2, hu, hd, ⟨⟨w, hGw, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
+  dsimp only at w hGw hrl hnd hrc hwmem hmpzW hmpzB h10
   have hnm : V2NoMdHeap H := ⟨hmpzW, hmpzB, h10⟩
   dsimp only [c0MheapMallocSpec]
   refine ⟨w.regs, w.live, lkRtMetaMem rt w.rm ⋆ lkDelStackMem w.rm [] w.dsRest w.dsCapBytes ⋆
@@ -263,10 +434,10 @@ theorem lkV2NoMdInv_mheap_malloc {rt sz : BitVec 64} {m : Mem 64} {Q : Post [i64
       framecalc using hcomb,
     fun p m' hres => ?_⟩
   rcases hres with ⟨rfl, _, hm'⟩ |
-    ⟨regs', cap, _, hp_ne, hp_al, hsz_le, _, hcap16, _, hp_fit, hp_none, hm'⟩
+    ⟨regs', cap, hGeom, hp_ne, hp_al, hsz_le, _, hcap16, _, hp_fit, hp_none, hm'⟩
   · refine hoom (H, raw) m' (DecodeModel.PreservesRoots.refl _ _) ?_
     have hm1' : (w.mem ⋆ R) m' := by dsimp only [LkDecodeZoneData.mem]; framecalc using hm'
-    exact lkDecodeInv_with_noMd (sep_mono (fun _ hx => ⟨w, hrl, hnd, hrc, hx⟩) hm1') hnm
+    exact lkV2NoMdGeomInv_pack w hGw hrl hnd hrc hm1' hnm
   · have hp_notA : p ∉ w.addrs := fun h => by
       have ⟨_, h1⟩ := (w.domH p).mpr h; have := (w.objWf p _ (Or.inl h1)).2.2.2.2.1
       rw [hp_none] at this; nomatch this
@@ -324,35 +495,36 @@ theorem lkV2NoMdInv_mheap_malloc {rt sz : BitVec 64} {m : Mem 64} {Q : Post [i64
         (region p sz.toNat ⋆ region (p + BitVec.ofNat 64 sz.toNat) (cap - sz.toNat)) :=
       (region_merge_eq (by omega : sz.toNat + (cap - sz.toNat) = cap) (by omega)).symm
     rw [hsp] at hm'
-    have hpack : (lkV2NoMdInv rt (H, raw') roots ⋆ region p sz.toNat ⋆
+    have hpack : (lkV2NoMdGeomInv G rt (H, raw') roots ⋆ region p sz.toNat ⋆
         lkDecodeRawSlack p sz.toNat cap ⋆ R) m' := by
       have hm1' : (w'.mem ⋆ (region p sz.toNat ⋆ lkDecodeRawSlack p sz.toNat cap ⋆ R)) m' := by
         dsimp only [LkDecodeZoneData.mem, w', lkDecodeRawSlack]; framecalc using hm'
-      have hpackD : (lkDecodeInv rt (H, raw') roots ⋆
-          (region p sz.toNat ⋆ lkDecodeRawSlack p sz.toNat cap ⋆ R)) m' :=
-        sep_mono (fun _ hx => ⟨w', hrl, hnd, hrc, hx⟩) hm1'
-      have hpack0 := lkDecodeInv_with_noMd hpackD hnm
+      have hpack0 := lkV2NoMdGeomInv_pack w' (hG _ _ hGeom hGw) hrl hnd hrc hm1' hnm
       framecalc using hpack0
     refine hok p (H, raw') cap m' hp_ne
       ⟨fun _ _ _ h => h, fun q szq tk hq => ?_⟩
       ⟨AllocMap.insert_self _ _ _, hp_ne, hsz_le, hcap16, hp_fit⟩
       (fun q szq tk hq heq => by
-        dsimp only [lkDecodeModelV2NoMd, lkDecodeRawLive] at hq
+        dsimp only [lkDecodeModelV2NoMdGeom, lkDecodeRawLive] at hq
         subst heq; rw [hp_raw_none] at hq; cases hq.1)
       hpack
-    dsimp only [lkDecodeModelV2NoMd, lkDecodeRawLive] at hq ⊢
+    dsimp only [lkDecodeModelV2NoMdGeom, lkDecodeRawLive] at hq ⊢
     have hqne : q ≠ p := fun heq => by subst heq; rw [hp_raw_none] at hq; cases hq.1
     exact ⟨by dsimp only [raw']; rw [AllocMap.insert_ne _ hqne]; exact hq.1, hq.2⟩
 
-theorem lkV2NoMdInv_mheap_free {rt p : BitVec 64} {m : Mem 64} {Q : Post []} {X : XPost}
-    (hspec : mheapFreeObjSpec lkDecodeModelV2NoMd (rt, p, ()) m Q X) :
+theorem lkV2NoMdInv_mheap_free {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2)
+    {rt p : BitVec 64} {m : Mem 64} {Q : Post []} {X : XPost}
+    (hspec : mheapFreeObjSpec (lkDecodeModelV2NoMdGeom G) (rt, p, ()) m Q X) :
     c0MheapFreeSpec (rt, p, ()) m Q X := by
-  dsimp only [mheapFreeObjSpec, lkDecodeModelV2NoMd, lkDecodeRawLive] at hspec
+  dsimp only [mheapFreeObjSpec, lkDecodeModelV2NoMdGeom, lkDecodeRawLive] at hspec
   rcases hspec with ⟨⟨H, raw⟩, roots, sz, cap, R, ⟨hrawp, hp_ne, hsz_le, hcap16, hp_fit⟩, hm, hk⟩
-  have hm0 : (lkV2NoMdInv rt (H, raw) roots ⋆ (region p sz ⋆ lkDecodeRawSlack p sz cap ⋆ R)) m := by
+  have hm0 : (lkV2NoMdGeomInv G rt (H, raw) roots ⋆
+      (region p sz ⋆ lkDecodeRawSlack p sz cap ⋆ R)) m := by
     framecalc using hm
-  obtain ⟨m1, m2, hu, hd, ⟨⟨w, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm0
-  dsimp only at w hrl hnd hrc hwmem hmpzW hmpzB h10
+  obtain ⟨m1, m2, hu, hd, ⟨⟨w, hGw, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ :=
+    sep_iff.mp hm0
+  dsimp only at w hGw hrl hnd hrc hwmem hmpzW hmpzB h10
   have hnm : V2NoMdHeap H := ⟨hmpzW, hmpzB, h10⟩
   have hlive_p : w.live p = some cap := w.rawInLive p cap hrawp
   have ⟨hp_H, _, hp_neDS, hp_notMpz⟩ := w.rawDisj p cap hrawp
@@ -372,7 +544,7 @@ theorem lkV2NoMdInv_mheap_free {rt p : BitVec 64} {m : Mem 64} {Q : Post []} {X 
         lkHeapObjsMem H w.addrs ⋆ lkHeapObjsMem LkHeapMap.empty []) ⋆
         (region p cap ⋆ R)) m := sep_iff.mpr ⟨m1, m2, hu, hd, hwmem, hmReg⟩
     framecalc using hcomb,
-    fun regs' m' _ hm' => ?_⟩
+    fun regs' m' hGeom hm' => ?_⟩
   let raw' : RawMap := AllocMap.erase raw p
   let w' : LkDecodeZoneData rt H LkHeapMap.empty [] raw' 0 AllocMap.empty :=
     { w with
@@ -419,22 +591,23 @@ theorem lkV2NoMdInv_mheap_free {rt p : BitVec 64} {m : Mem 64} {Q : Post []} {X 
   refine hk (H, raw') m' ⟨fun _ _ _ h => h, fun q szq tk hne hq =>
       ⟨by dsimp only [raw']; rw [AllocMap.erase_ne _ hne]; exact hq.1, hq.2⟩⟩ ?_
   have hm1' : (w'.mem ⋆ R) m' := by dsimp only [LkDecodeZoneData.mem, w']; framecalc using hm'
-  exact lkDecodeInv_with_noMd (sep_mono (fun _ hx => ⟨w', hrl, hnd, hrc, hx⟩) hm1') hnm
+  exact lkV2NoMdGeomInv_pack w' (hG _ _ hGeom hGw) hrl hnd hrc hm1' hnm
 
-theorem lkV2NoMdInv_inc {o : BitVec 64} {m : Mem 64} {Q : Post []} {X : XPost}
-    (hspec : lkIncObjSpec lkDecodeModelV2NoMd (o, ()) m Q X) :
+theorem lkV2NoMdInv_inc {G : List RegionEntry → Prop}
+    {o : BitVec 64} {m : Mem 64} {Q : Post []} {X : XPost}
+    (hspec : lkIncObjSpec (lkDecodeModelV2NoMdGeom G) (o, ()) m Q X) :
     lkIncSpec (o, ()) m Q X := by
-  dsimp only [lkIncObjSpec, lkDecodeModelV2NoMd] at hspec
+  dsimp only [lkIncObjSpec, lkDecodeModelV2NoMdGeom] at hspec
   rcases hspec with ⟨rt, ⟨H, raw⟩, roots, R, hpos, hm, hk⟩
-  obtain ⟨m1, m2, hu, hd, ⟨⟨w, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
-  dsimp only at w hrl hnd hrc hwmem hmpzW hmpzB h10
+  obtain ⟨m1, m2, hu, hd, ⟨⟨w, hGw, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
+  dsimp only at w hGw hrl hnd hrc hwmem hmpzW hmpzB h10
   have hnm : V2NoMdHeap H := ⟨hmpzW, hmpzB, h10⟩
   dsimp only [lkIncSpec]
   by_cases hskip : o = 0#64 ∨ isTaggedScalar o = true
   · rw [ite_eq_left hskip]
     refine hk (H, raw) m (DecodeModel.PreservesRoots.refl _ _) ?_
     refine sep_iff.mpr ⟨m1, m2, hu, hd,
-      ⟨⟨w, fun q hq => ?_, hnd, fun q eo heo => ?_, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩
+      ⟨⟨w, hGw, fun q hq => ?_, hnd, fun q eo heo => ?_, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩
     · dsimp only [bagAdd, bagSingle] at hq
       by_cases hqo : q = o
       · subst q; rcases hskip with rfl | hsc
@@ -596,13 +769,15 @@ theorem lkV2NoMdInv_inc {o : BitVec 64} {m : Mem 64} {Q : Post []} {X : XPost}
     have hm1' : (w'.mem ⋆ R) m' := by
       dsimp only [LkDecodeZoneData.mem, w']
       rw [hsplit', ← hcongr]; unfold LkHeapObj.atPtr; dsimp only [eo']; framecalc using hm'
-    exact lkDecodeInv_with_noMd (sep_mono (fun _ hx => ⟨w', hrl', hnoD', hrc', hx⟩) hm1') hnm'
+    exact lkV2NoMdGeomInv_pack w' hGw hrl' hnoD' hrc' hm1' hnm'
 
-theorem lkV2NoMdInv_alloc_ctor {rt p : BitVec 64} {H : LkHeapMap} {raw : RawMap}
+theorem lkV2NoMdInv_alloc_ctor {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2)
+    {rt p : BitVec 64} {H : LkHeapMap} {raw : RawMap}
     {rest : Bag} {consumed objs : List (BitVec 64)} {sc : List UInt8}
     {tag cap : Nat} {regs' : List RegionEntry} {R : Mem 64 → Prop} {m' : Mem 64}
     (w : LkDecodeZoneData rt H LkHeapMap.empty [] raw 0 AllocMap.empty)
-    (hnm : V2NoMdHeap H) (htag10 : tag ≠ 10)
+    (hGr' : G regs') (hnm : V2NoMdHeap H) (htag10 : tag ≠ 10)
     (hrl : ∀ q, 0 < bagAdd (bagOfPtrList consumed) rest q → LkDecodeLiveAt H q)
     (hnd : LkDecodeNoDangling H)
     (hrc : LkDecodeRcCons H w.addrs (bagAdd (bagOfPtrList consumed) rest))
@@ -627,15 +802,16 @@ theorem lkV2NoMdInv_alloc_ctor {rt p : BitVec 64} {H : LkHeapMap} {raw : RawMap}
     let H' := H.insert p eo
     H p = none ∧ H ⊆_heap H' ∧
     LkTwoZoneCtor H' LkPersistMap.empty p tag objs sc ∧
-    (lkV2NoMdInv rt (H', raw) (bagAdd (bagSingle p) rest) ⋆ R) m' := by
+    (lkV2NoMdGeomInv G rt (H', raw) (bagAdd (bagSingle p) rest) ⋆ R) m' := by
   have hres := lkDecodeInv_alloc_ctor w hrl hnd hrc htag hno hsc hp_ne hp_sc hp_al hcap_le
     hp_none hch_eq hch_live hm'
   have htagNe10 : (lkMkCtorHdr tag objs.length sc.length).tag.toNat ≠ 10 := by
     dsimp only [lkMkCtorHdr]
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold lkMaxCtorTag at htag; omega)]
     exact htag10
-  exact ⟨hres.1, hres.2.1, hres.2.2.1, lkDecodeInv_with_noMd hres.2.2.2
-    (v2NoMdHeap_insert_nonMpz hnm htagNe10 fun _ _ _ _ _ h => by cases h)⟩
+  exact ⟨hres.1, hres.2.1, hres.2.2.1, lkDecodeInv_with_noMdGeom hG hres.2.2.2
+    (v2NoMdHeap_insert_nonMpz hnm htagNe10 fun _ _ _ _ _ h => by cases h)
+    (by fperm hm') hGr'⟩
 
 private theorem univUtf8Len_le' : ∀ bs : List UInt8, univUtf8Len bs ≤ bs.length
   | [] => by simp [univUtf8Len]
@@ -643,13 +819,16 @@ private theorem univUtf8Len_le' : ∀ bs : List UInt8, univUtf8Len bs ≤ bs.len
     have ih := univUtf8Len_le' bs; dsimp only [univUtf8Len]; simp only [List.length_cons]
     split <;> omega
 
-theorem lkV2NoMdInv_alloc_string {rt sz cap ul : BitVec 64} {m : Mem 64} {Q : Post [i64]}
-    {X : XPost} (hspec : lkAllocStringObjSpec lkDecodeModelV2NoMd (rt, sz, cap, ul, ()) m Q X) :
+theorem lkV2NoMdInv_alloc_string {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2)
+    {rt sz cap ul : BitVec 64} {m : Mem 64} {Q : Post [i64]}
+    {X : XPost} (hspec : lkAllocStringObjSpec (lkDecodeModelV2NoMdGeom G) (rt, sz, cap, ul,
+      ()) m Q X) :
     lkAllocStringSpec (rt, sz, cap, ul, ()) m Q X := by
-  dsimp only [lkAllocStringObjSpec, lkDecodeModelV2NoMd] at hspec
+  dsimp only [lkAllocStringObjSpec, lkDecodeModelV2NoMdGeom] at hspec
   rcases hspec with ⟨strBs, ⟨H, raw⟩, roots, R, hsz, hcap, hul, hlen, hm, hoom, hok⟩
-  obtain ⟨m1, m2, hu, hd, ⟨⟨w, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
-  dsimp only at w hrl hnd hrc hwmem hmpzW hmpzB h10
+  obtain ⟨m1, m2, hu, hd, ⟨⟨w, hGw, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
+  dsimp only at w hGw hrl hnd hrc hwmem hmpzW hmpzB h10
   have hnm : V2NoMdHeap H := ⟨hmpzW, hmpzB, h10⟩
   have hsz_nat : sz.toNat = strBs.length + 1 := by
     rw [hsz, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
@@ -667,11 +846,11 @@ theorem lkV2NoMdInv_alloc_string {rt sz cap ul : BitVec 64} {m : Mem 64} {Q : Po
       dsimp only [LkDecodeZoneData.mem] at hcomb; framecalc using hcomb,
     fun s m' hres => ?_⟩
   rcases hres with ⟨rfl, _, hm'⟩ |
-    ⟨regs', allocCapN, _, hs_ne, hs_al, hs_sc, htot_le, _, _, _, hs_fit, hs_none, hm'⟩
+    ⟨regs', allocCapN, hGeom, hs_ne, hs_al, hs_sc, htot_le, _, _, _, hs_fit, hs_none, hm'⟩
   · refine hoom (H, raw) bagEmpty m' (DecodeModel.PreservesRoots.refl _ _) ?_
     rw [bagAdd_empty_left]
     have hm1' : (w.mem ⋆ R) m' := by dsimp only [LkDecodeZoneData.mem]; framecalc using hm'
-    exact lkDecodeInv_with_noMd (sep_mono (fun _ hx => ⟨w, hrl, hnd, hrc, hx⟩) hm1') hnm
+    exact lkV2NoMdGeomInv_pack w hGw hrl hnd hrc hm1' hnm
   · let Pstr : Mem 64 → Prop :=
       MultiHeapInv rt regs' (AllocMap.insert w.live s allocCapN) ⋆
       lkRtMetaMem rt { w.rm with liveObjs := (BitVec.ofNat 64 w.rm.liveObjs + 1#64).toNat } ⋆
@@ -724,17 +903,20 @@ theorem lkV2NoMdInv_alloc_string {rt sz cap ul : BitVec 64} {m : Mem 64} {Q : Po
       ⟨hs_ne, hs_ne, hs_sc, by omega, Or.inl ⟨eo, strBs.length + 1, strBs.length + 1,
         univUtf8Len strBs, lkHeapMap_insert_self _ _ _,
         by dsimp only [eo, lkMkStringHdr, lkTagString]; decide, rfl, rfl⟩⟩,
-      lkDecodeInv_with_noMd hres.2.2
+      lkDecodeInv_with_noMdGeom hG hres.2.2
         (v2NoMdHeap_insert_nonMpz hnm (by dsimp only [eo, lkMkStringHdr, lkTagString]; decide)
-          fun _ _ _ _ _ h => by cases h)⟩
+          fun _ _ _ _ _ h => by cases h)
+        (by dsimp only [Pstr] at hm''; fperm hm'') (hG _ _ hGeom hGw)⟩
 
-theorem lkV2NoMdInv_nat_from_u64 {rt n : BitVec 64} {m : Mem 64} {Q : Post [i64]} {X : XPost}
-    (hspec : lkNatFromU64ObjSpec lkDecodeModelV2NoMd (rt, n, ()) m Q X) :
+theorem lkV2NoMdInv_nat_from_u64 {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2)
+    {rt n : BitVec 64} {m : Mem 64} {Q : Post [i64]} {X : XPost}
+    (hspec : lkNatFromU64ObjSpec (lkDecodeModelV2NoMdGeom G) (rt, n, ()) m Q X) :
     lkNatFromU64Spec (rt, n, ()) m Q X := by
-  dsimp only [lkNatFromU64ObjSpec, lkDecodeModelV2NoMd] at hspec
+  dsimp only [lkNatFromU64ObjSpec, lkDecodeModelV2NoMdGeom] at hspec
   rcases hspec with ⟨⟨H, raw⟩, roots, R, hm, hoom, hok⟩
-  obtain ⟨m1, m2, hu, hd, ⟨⟨w, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
-  dsimp only at w hrl hnd hrc hwmem hmpzW hmpzB h10
+  obtain ⟨m1, m2, hu, hd, ⟨⟨w, hGw, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
+  dsimp only at w hGw hrl hnd hrc hwmem hmpzW hmpzB h10
   have hnm : V2NoMdHeap H := ⟨hmpzW, hmpzB, h10⟩
   dsimp only [lkNatFromU64Spec]
   by_cases hsm : n.toNat ≤ lkMaxSmallNat
@@ -746,7 +928,7 @@ theorem lkV2NoMdInv_nat_from_u64 {rt n : BitVec 64} {m : Mem 64} {Q : Post [i64]
     refine hok (lkBox n) (H, raw) m hne (DecodeModel.PreservesRoots.refl _ _)
       ⟨hne, Or.inl (Or.inl ⟨hsm, hboxEq⟩)⟩ ?_
     refine sep_iff.mpr ⟨m1, m2, hu, hd,
-      ⟨⟨w, fun q hq => ?_, hnd, fun q eo heo => ?_, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩
+      ⟨⟨w, hGw, fun q hq => ?_, hnd, fun q eo heo => ?_, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩
     · dsimp only [bagAdd, bagSingle] at hq
       by_cases hqb : q = lkBox n
       · subst hqb; exact Or.inr (Or.inl hsc)
@@ -763,8 +945,8 @@ theorem lkV2NoMdInv_nat_from_u64 {rt n : BitVec 64} {m : Mem 64} {Q : Post [i64]
         have hcomb : (w.mem ⋆ R) m := sep_iff.mpr ⟨m1, m2, hu, hd, hwmem, hR⟩
         dsimp only [LkDecodeZoneData.mem] at hcomb; framecalc using hcomb,
       fun p m' hres => ?_⟩
-    rcases hres with ⟨rfl, regs', _, hm'⟩ |
-      ⟨regs', lp, lcap, zcap, _, hp_ne, hp_sc, hp_al, hlp_ne, hlp_p, hlp_al,
+    rcases hres with ⟨rfl, regs', hGeom, hm'⟩ |
+      ⟨regs', lp, lcap, zcap, hGeom, hp_ne, hp_sc, hp_al, hlp_ne, hlp_p, hlp_al,
        hlcap8, hzcap24, hlp_none, hp_none, hm'⟩
     · refine hoom (H, raw) bagEmpty m' (DecodeModel.PreservesRoots.refl _ _) ?_
       rw [bagAdd_empty_left]
@@ -772,7 +954,7 @@ theorem lkV2NoMdInv_nat_from_u64 {rt n : BitVec 64} {m : Mem 64} {Q : Post [i64]
         { w with regs := regs' }
       have hm1' : (w1.mem ⋆ R) m' := by
         dsimp only [LkDecodeZoneData.mem, w1]; framecalc using hm'
-      exact lkDecodeInv_with_noMd (sep_mono (fun _ hx => ⟨w1, hrl, hnd, hrc, hx⟩) hm1') hnm
+      exact lkV2NoMdGeomInv_pack w1 (hG _ _ hGeom hGw) hrl hnd hrc hm1' hnm
     · have hmh_live : ∃ F', (MultiHeapInv rt regs' ((w.live.insert lp lcap).insert p zcap) ⋆
           F') m' := ⟨_, by framecalc using hm'⟩
       have hlcap_lt : lcap < 2 ^ 64 := by
@@ -817,10 +999,10 @@ theorem lkV2NoMdInv_nat_from_u64 {rt n : BitVec 64} {m : Mem 64} {Q : Post [i64]
         ⟨hp_ne, Or.inl (Or.inr ⟨by omega, eo, 1#32, 1#32, lp, [n], lcap,
           lkHeapMap_insert_self _ _ _, by dsimp only [eo, lkMkMpzHdr, lkTagMpz]; decide, rfl,
           hlp_ne, by simp, by simp, by simpa using hnNe0, by simp [limbsVal]⟩)⟩
-        (lkDecodeInv_with_noMd hres.2.2
+        (lkDecodeInv_with_noMdGeom hG hres.2.2
           (v2NoMdHeap_insert_mpz hnm (by dsimp only [eo, lkMkMpzHdr, lkTagMpz]; decide) rfl
             hlp_ne (by simp) (by simp) (by simpa using hnNe0)
-            (by simp [lkMaxMpzLimbs])))
+            (by simp [lkMaxMpzLimbs])) (by fperm hm') (hG _ _ hGeom hGw))
 
 private theorem limbsVal_lt_pow64' : ∀ ws : List (BitVec 64), limbsVal ws < 2 ^ (64 * ws.length)
   | [] => by simp [limbsVal]
@@ -833,14 +1015,17 @@ private theorem limbsVal_lt_pow64' : ∀ ws : List (BitVec 64), limbsVal ws < 2 
       simpa [Nat.mul_add] using this
     omega
 
-theorem lkV2NoMdInv_alloc_mpz_limbs {rt src nl : BitVec 64} {m : Mem 64} {Q : Post [i64]}
-    {X : XPost} (hspec : lkAllocMpzLimbsObjSpec lkDecodeModelV2NoMd (rt, src, nl, ()) m Q X) :
+theorem lkV2NoMdInv_alloc_mpz_limbs {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2)
+    {rt src nl : BitVec 64} {m : Mem 64} {Q : Post [i64]}
+    {X : XPost} (hspec : lkAllocMpzLimbsObjSpec (lkDecodeModelV2NoMdGeom G) (rt, src, nl,
+      ()) m Q X) :
     lkAllocMpzLimbsSpec (rt, src, nl, ()) m Q X := by
-  dsimp only [lkAllocMpzLimbsObjSpec, lkDecodeModelV2NoMd] at hspec
+  dsimp only [lkAllocMpzLimbsObjSpec, lkDecodeModelV2NoMdGeom] at hspec
   rcases hspec with ⟨ws, ⟨H, raw⟩, roots, R, hlen, hpos, hle, hm, hoom, hok⟩
-  have hm0 : (lkV2NoMdInv rt (H, raw) roots ⋆ (array64 src ws ⋆ R)) m := by framecalc using hm
-  obtain ⟨m1, m2, hu, hd, ⟨⟨w, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm0
-  dsimp only at w hrl hnd hrc hwmem hmpzW hmpzB h10
+  have hm0 : (lkV2NoMdGeomInv G rt (H, raw) roots ⋆ (array64 src ws ⋆ R)) m := by framecalc using hm
+  obtain ⟨m1, m2, hu, hd, ⟨⟨w, hGw, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm0
+  dsimp only at w hGw hrl hnd hrc hwmem hmpzW hmpzB h10
   have hnm : V2NoMdHeap H := ⟨hmpzW, hmpzB, h10⟩
   have hnotGt : ¬ lkMaxMpzLimbs < nl.toNat := by unfold lkMaxMpzLimbs; omega
   dsimp only [lkAllocMpzLimbsSpec]; rw [ite_eq_right hnotGt]
@@ -856,7 +1041,7 @@ theorem lkV2NoMdInv_alloc_mpz_limbs {rt src nl : BitVec 64} {m : Mem 64} {Q : Po
   dsimp only [LkNatOut] at hres
   by_cases hsm : univLimbsToNat (ws.map BitVec.toNat) ≤ lkMaxSmallNat
   · rw [ite_eq_left hsm] at hres
-    rcases hres with ⟨rfl, regs', _, hm'⟩
+    rcases hres with ⟨rfl, regs', hGeom, hm'⟩
     have hne := lkBox_ne_zero (BitVec.ofNat 64 (univLimbsToNat (ws.map BitVec.toNat)))
     have hsc := lkBox_isTaggedScalar (BitVec.ofNat 64 (univLimbsToNat (ws.map BitVec.toNat)))
     let w1 : LkDecodeZoneData rt H LkHeapMap.empty [] raw 0 AllocMap.empty :=
@@ -865,28 +1050,26 @@ theorem lkV2NoMdInv_alloc_mpz_limbs {rt src nl : BitVec 64} {m : Mem 64} {Q : Po
       ⟨hne, Or.inl (Or.inl ⟨hsm, rfl⟩)⟩ ?_
     have hm1' : (w1.mem ⋆ (array64 src ws ⋆ R)) m' := by
       dsimp only [LkDecodeZoneData.mem, w1]; framecalc using hm'
-    have hpack : (lkDecodeInv rt (H, raw)
-        (bagAdd (bagSingle (lkBox (BitVec.ofNat 64
-          (univLimbsToNat (ws.map BitVec.toNat))))) roots) ⋆
-        (array64 src ws ⋆ R)) m' :=
-      sep_mono (fun _ hx => ⟨w1, fun q hq => by
+    have hpackN := lkV2NoMdGeomInv_pack
+      (roots := bagAdd (bagSingle (lkBox (BitVec.ofNat 64 (univLimbsToNat (ws.map BitVec.toNat)))))
+        roots) w1 (hG _ _ hGeom hGw)
+      (fun q hq => by
         dsimp only [bagAdd, bagSingle] at hq
         by_cases hqb : q = lkBox (BitVec.ofNat 64 (univLimbsToNat (ws.map BitVec.toNat)))
         · subst hqb; exact Or.inr (Or.inl hsc)
-        · rw [ite_eq_right hqb, Nat.zero_add] at hq; exact hrl q hq,
-        hnd, fun q eo heo => by
+        · rw [ite_eq_right hqb, Nat.zero_add] at hq; exact hrl q hq)
+      hnd (fun q eo heo => by
         have hns := (w.objWf q eo (Or.inl heo)).2.1
         have hqb : q ≠ lkBox (BitVec.ofNat 64 (univLimbsToNat (ws.map BitVec.toNat))) :=
           fun heq => by rw [heq, hsc] at hns; cases hns
         have hb : bagAdd (bagSingle (lkBox (BitVec.ofNat 64
             (univLimbsToNat (ws.map BitVec.toNat)))))
             roots q = roots q := by simp only [bagAdd, bagSingle, ite_eq_right hqb, Nat.zero_add]
-        rw [hb]; exact hrc q eo heo, hx⟩) hm1'
-    have hpackN := lkDecodeInv_with_noMd hpack hnm
+        rw [hb]; exact hrc q eo heo) hm1' hnm
     framecalc using hpackN
   · rw [ite_eq_right hsm] at hres
-    rcases hres with ⟨rfl, regs', _, hm'⟩ |
-      ⟨regs', lp, limbs, lcap, zcap, _, hp_ne, hp_sc, hp_al, hlp_ne, hlp_p, hlp_al,
+    rcases hres with ⟨rfl, regs', hGeom, hm'⟩ |
+      ⟨regs', lp, limbs, lcap, zcap, hGeom, hp_ne, hp_sc, hp_al, hlp_ne, hlp_p, hlp_al,
        hlimLen, hlimPos, hlimTop, hlimVal, hlcapLe, hzcap24, hlp_none, hp_none, hm'⟩
     · refine hoom (H, raw) bagEmpty m' (DecodeModel.PreservesRoots.refl _ _) ?_
       rw [bagAdd_empty_left]
@@ -894,9 +1077,7 @@ theorem lkV2NoMdInv_alloc_mpz_limbs {rt src nl : BitVec 64} {m : Mem 64} {Q : Po
         { w with regs := regs' }
       have hm1' : (w1.mem ⋆ (array64 src ws ⋆ R)) m' := by
         dsimp only [LkDecodeZoneData.mem, w1]; framecalc using hm'
-      have hpackD : (lkDecodeInv rt (H, raw) roots ⋆ (array64 src ws ⋆ R)) m' :=
-        sep_mono (fun _ hx => ⟨w1, hrl, hnd, hrc, hx⟩) hm1'
-      have hpack := lkDecodeInv_with_noMd hpackD hnm
+      have hpack := lkV2NoMdGeomInv_pack w1 (hG _ _ hGeom hGw) hrl hnd hrc hm1' hnm
       framecalc using hpack
     · have hlimBound : limbs.length ≤ ws.length := by
         have h1 : limbsVal limbs = limbsVal ws := by rw [hlimVal, limbsVal_eq_univLimbsToNat]
@@ -976,10 +1157,10 @@ theorem lkV2NoMdInv_alloc_mpz_limbs {rt src nl : BitVec 64} {m : Mem 64} {Q : Po
             (array64 src ws ⋆ R)) m' := by
             dsimp only [eo]; framecalc using hm'
           exact hm1)
-      have hpackN := lkDecodeInv_with_noMd hres.2.2
+      have hpackN := lkDecodeInv_with_noMdGeom hG hres.2.2
         (v2NoMdHeap_insert_mpz hnm (by dsimp only [eo, lkMkMpzHdr, lkTagMpz]; decide) rfl
           hlp_ne (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]) hlimPos hlimTop
-          hlimLtMax)
+          hlimLtMax) (by fperm hm') (hG _ _ hGeom hGw)
       refine hok p (H.insert p eo, raw) m' hp_ne
         ⟨fun q v _ hd => lkDecodeDenNz_mono hres.2.1 hd, fun _ _ _ h => h⟩
         ⟨hp_ne, Or.inl (Or.inr ⟨by omega, eo, BitVec.ofNat 32 limbs.length,
@@ -989,13 +1170,15 @@ theorem lkV2NoMdInv_alloc_mpz_limbs {rt src nl : BitVec 64} {m : Mem 64} {Q : Po
           hlimPos, hlimTop, hlimVal⟩)⟩
         (by framecalc using hpackN)
 
-theorem lkV2NoMdInv_rh_regular {rt : BitVec 64} {hh : BitVec 32} {m : Mem 64} {Q : Post [i64]}
-    {X : XPost} (hspec : lkRhRegularObjSpec lkDecodeModelV2NoMd (rt, hh, ()) m Q X) :
+theorem lkV2NoMdInv_rh_regular {G : List RegionEntry → Prop}
+    (hG : ∀ r1 r2, SameRegionsGeom r1 r2 → G r1 → G r2)
+    {rt : BitVec 64} {hh : BitVec 32} {m : Mem 64} {Q : Post [i64]}
+    {X : XPost} (hspec : lkRhRegularObjSpec (lkDecodeModelV2NoMdGeom G) (rt, hh, ()) m Q X) :
     lkRhMkRegularSpec (rt, hh, ()) m Q X := by
-  dsimp only [lkRhRegularObjSpec, lkDecodeModelV2NoMd] at hspec
+  dsimp only [lkRhRegularObjSpec, lkDecodeModelV2NoMdGeom] at hspec
   rcases hspec with ⟨⟨H, raw⟩, roots, R, hm, hoom, hok⟩
-  obtain ⟨m1, m2, hu, hd, ⟨⟨w, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
-  dsimp only at w hrl hnd hrc hwmem hmpzW hmpzB h10
+  obtain ⟨m1, m2, hu, hd, ⟨⟨w, hGw, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
+  dsimp only at w hGw hrl hnd hrc hwmem hmpzW hmpzB h10
   have hnm : V2NoMdHeap H := ⟨hmpzW, hmpzB, h10⟩
   dsimp only [lkRhMkRegularSpec]
   refine ⟨w.regs, w.live, w.rm, lkDelStackMem w.rm [] w.dsRest w.dsCapBytes ⋆
@@ -1005,19 +1188,21 @@ theorem lkV2NoMdInv_rh_regular {rt : BitVec 64} {hh : BitVec 32} {m : Mem 64} {Q
       dsimp only [LkDecodeZoneData.mem] at hcomb; framecalc using hcomb,
     fun p m' hres => ?_⟩
   rcases hres with ⟨rfl, _, hm'⟩ |
-    ⟨regs', cap, _, hp_ne, hp_al, hp_sc, h16, _, hp_none, hm'⟩
+    ⟨regs', cap, hGeom, hp_ne, hp_al, hp_sc, h16, _, hp_none, hm'⟩
   · refine hoom (H, raw) bagEmpty m' (DecodeModel.PreservesRoots.refl _ _) ?_
     rw [bagAdd_empty_left]
     have hm1' : (w.mem ⋆ R) m' := by dsimp only [LkDecodeZoneData.mem]; framecalc using hm'
-    exact lkDecodeInv_with_noMd (sep_mono (fun _ hx => ⟨w, hrl, hnd, hrc, hx⟩) hm1') hnm
+    exact lkV2NoMdGeomInv_pack w hGw hrl hnd hrc hm1' hnm
   · have hrl0 : ∀ q, 0 < bagAdd (bagOfPtrList []) roots q → LkDecodeLiveAt H q := by
       intro q hq; rw [bagOfPtrList, bagAdd_empty_left] at hq; exact hrl q hq
     have hrc0 : LkDecodeRcCons H w.addrs (bagAdd (bagOfPtrList []) roots) := by
       rw [bagOfPtrList, bagAdd_empty_left]; exact hrc
     have hscLen : (scalarToBytes i32 hh).length = 4 := scalarToBytes_length i32 hh
     have hcellEq : cell (t := i32) (p + 8#64) hh = bytes (p + 8#64) (scalarToBytes i32 hh) := rfl
-    have hres := lkV2NoMdInv_alloc_ctor (consumed := []) (objs := []) (sc := scalarToBytes i32 hh)
-      (tag := 2) (cap := cap) w hnm (by decide) hrl0 hnd hrc0 (by decide) (by decide)
+    have hres := lkV2NoMdInv_alloc_ctor hG (consumed := []) (objs := []) (sc :=
+      scalarToBytes i32 hh)
+      (tag := 2) (cap :=
+        cap) w (hG _ _ hGeom hGw) hnm (by decide) hrl0 hnd hrc0 (by decide) (by decide)
       (by rw [hscLen]; decide) hp_ne hp_sc hp_al (by rw [List.length_nil, hscLen]; exact h16)
       hp_none (fun _ _ _ => rfl) (fun _ hc => by cases hc)
       (by
@@ -1044,15 +1229,16 @@ theorem lkV2NoMdInv_rh_regular {rt : BitVec 64} {hh : BitVec 32} {m : Mem 64} {Q
       ⟨fun q v _ hd => lkDecodeDenNz_mono hres.2.1 hd, fun _ _ _ h => h⟩
       ⟨hp_ne, hres.2.2.1⟩ hres.2.2.2
 
-theorem lkV2NoMdInv_induct_val_finish_live {rt o nn : BitVec 64} {fl : BitVec 32}
+theorem lkV2NoMdInv_induct_val_finish_live {G : List RegionEntry → Prop}
+    {rt o nn : BitVec 64} {fl : BitVec 32}
     {H : LkHeapMap} {raw : RawMap} {rest : Bag} {cv : LkConstantVal} {np nidx nnM : Nat}
     {all ctors : List LkName} {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
     (hoNe : o ≠ 0#64)
     (hpart : LkInductValPartialLive H o cv np nidx all ctors)
     (hnn : lkDecodeDenNz (H, raw) nn (.nat nnM))
-    (hm : (lkV2NoMdInv rt (H, raw) (bagAdd (bagSingle o) (bagAdd (bagSingle nn) rest)) ⋆ R) m)
+    (hm : (lkV2NoMdGeomInv G rt (H, raw) (bagAdd (bagSingle o) (bagAdd (bagSingle nn) rest)) ⋆ R) m)
     (hk : ∀ (H' : LkHeapMap) (m' : Mem 64),
-      lkDecodeModelV2NoMd.PreservesRoots (H, raw) (H', raw) rest →
+      (lkDecodeModelV2NoMdGeom G).PreservesRoots (H, raw) (H', raw) rest →
       let f := fl.toNat
       let iv : LkInductiveVal :=
         { toConstantVal := cv, numParams := np, numIndices := nidx, all := all, ctors := ctors
@@ -1062,12 +1248,12 @@ theorem lkV2NoMdInv_induct_val_finish_live {rt o nn : BitVec 64} {fl : BitVec 32
         , hasProjections := (f &&& 16) != 0, hasEta := (f &&& 32) != 0
         , hasLargeElim := (f &&& 64) != 0, isReflexive := false }
       lkDecodeDenNz (H', raw) o (.inductVal iv) →
-      (lkV2NoMdInv rt (H', raw) (bagAdd (bagSingle o) rest) ⋆ R) m' → Q (o, ()) m') :
+      (lkV2NoMdGeomInv G rt (H', raw) (bagAdd (bagSingle o) rest) ⋆ R) m' → Q (o, ()) m') :
     lkInductValFinishSpec (rt, o, nn, fl, ()) m Q X := by
   rcases hpart with ⟨eo, cvp, npp, nip, ap, ctp, _, hns, hHo, hrc1, htag, hoth, hpay,
     hcv, hnp, hni, hall, hcts⟩
-  obtain ⟨m1, m2, hu, hd, ⟨⟨w, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
-  dsimp only at w hrl hnd hrc hwmem hmpzW hmpzB h10
+  obtain ⟨m1, m2, hu, hd, ⟨⟨w, hGw, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
+  dsimp only at w hGw hrl hnd hrc hwmem hmpzW hmpzB h10
   have hnm : V2NoMdHeap H := ⟨hmpzW, hmpzB, h10⟩
   have ho_mem : o ∈ w.addrs := (w.domH o).mp ⟨eo, hHo⟩
   have hwf_o := w.objWf o eo (Or.inl hHo)
@@ -1354,23 +1540,24 @@ theorem lkV2NoMdInv_induct_val_finish_live {rt o nn : BitVec 64} {fl : BitVec 32
     dsimp only [Frest] at hm'; framecalc using hm'
   exact hk H' m' hPres ⟨hoNe, rfl, cvp, npp, nip, ap, ctp, nn, hct', hcv', hnp', hni', hall',
     hcts', hnn'⟩
-    (lkDecodeInv_with_noMd (sep_mono (fun _ hx => ⟨w', hrl', hnoD', hrc', hx⟩) hm1') hnm')
+    (lkV2NoMdGeomInv_pack w' hGw hrl' hnoD' hrc' hm1' hnm')
 
-theorem lkV2NoMdInv_ctor_val_set_unsafe_live {rt o : BitVec 64} {iu : BitVec 32}
+theorem lkV2NoMdInv_ctor_val_set_unsafe_live {G : List RegionEntry → Prop}
+    {rt o : BitVec 64} {iu : BitVec 32}
     {H : LkHeapMap} {raw : RawMap} {rest : Bag} {cv : LkConstantVal} {ind : LkName}
     {cidx np nf : Nat} {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
     (hoNe : o ≠ 0#64)
     (hpart : LkCtorValPartialLive H o cv ind cidx np nf)
-    (hm : (lkV2NoMdInv rt (H, raw) (bagAdd (bagSingle o) rest) ⋆ R) m)
+    (hm : (lkV2NoMdGeomInv G rt (H, raw) (bagAdd (bagSingle o) rest) ⋆ R) m)
     (hk : ∀ (H' : LkHeapMap) (m' : Mem 64),
-      lkDecodeModelV2NoMd.PreservesRoots (H, raw) (H', raw) rest →
+      (lkDecodeModelV2NoMdGeom G).PreservesRoots (H, raw) (H', raw) rest →
       lkDecodeDenNz (H', raw) o (.ctorVal ⟨cv, ind, cidx, np, nf, iu ≠ 0#32⟩) →
-      (lkV2NoMdInv rt (H', raw) (bagAdd (bagSingle o) rest) ⋆ R) m' → Q (o, ()) m') :
+      (lkV2NoMdGeomInv G rt (H', raw) (bagAdd (bagSingle o) rest) ⋆ R) m' → Q (o, ()) m') :
     lkCtorValSetUnsafeSpec (o, iu, ()) m Q X := by
   rcases hpart with ⟨eo, cvp, indp, cidxp, npp, nfp, _, hns, hHo, hrc1, htag, hoth, hpay,
     hcv, hind, hcidx, hnp, hnf⟩
-  obtain ⟨m1, m2, hu, hd, ⟨⟨w, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
-  dsimp only at w hrl hnd hrc hwmem hmpzW hmpzB h10
+  obtain ⟨m1, m2, hu, hd, ⟨⟨w, hGw, hrl, hnd, hrc, hwmem⟩, hmpzW, hmpzB, h10⟩, hR⟩ := sep_iff.mp hm
+  dsimp only at w hGw hrl hnd hrc hwmem hmpzW hmpzB h10
   have hnm : V2NoMdHeap H := ⟨hmpzW, hmpzB, h10⟩
   have ho_mem : o ∈ w.addrs := (w.domH o).mp ⟨eo, hHo⟩
   have hwf_o := w.objWf o eo (Or.inl hHo)
@@ -1533,11 +1720,18 @@ theorem lkV2NoMdInv_ctor_val_set_unsafe_live {rt o : BitVec 64} {iu : BitVec 32}
     liveNatIn_mono_on hleOn (hch_ne _ (by simp)) hcidx,
     liveNatIn_mono_on hleOn (hch_ne _ (by simp)) hnp,
     liveNatIn_mono_on hleOn (hch_ne _ (by simp)) hnf⟩
-    (lkDecodeInv_with_noMd (sep_mono (fun _ hx => ⟨w', hrl', hnoD', hrc', hx⟩) hm1') hnm')
+    (lkV2NoMdGeomInv_pack w' hGw hrl' hnoD' hrc' hm1' hnm')
 
 end
 
 #assert_std3 V2NoMdHeap
+#assert_std3 lkV2NoMdGeomInv
+#assert_std3 lkDecodeModelV2NoMdGeom
+#assert_std3 lkV2NoMdGeomInv_true_eq
+#assert_std3 multiHeapInv_sameRegionsGeom_of_mem
+#assert_std3 lkV2NoMdGeomInv_to_decodeInv
+#assert_std3 lkDecodeInv_with_noMdGeom
+#assert_std3 lkV2NoMdGeomInv_pack
 #assert_std3 lkV2NoMdInv_to_decodeInv
 #assert_std3 lkDecodeInv_with_noMd
 #assert_std3 v2NoMdHeap_empty

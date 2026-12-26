@@ -18,17 +18,20 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Linear Mode-V `lk_sf_dec_pin_one` WP on `lkDecodeModelV2NoMd` (`UnivV2LoopAlignDecodeWpPin`)
+# Linear Mode-V `lk_sf_dec_pin_one` WP on `(lkDecodeModelV2NoMdGeom G)`
+(`UnivV2LoopAlignDecodeWpPin`)
 
 Architecture-free (`0` ISA imports, `set_option framecalc.check true`, `XPost := False`,
 `0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, `<= std3`, `#assert_std3` on 100% of
 public declarations) Mode-V pin decoder WP directly on compiled
 `SingleFile/Decode.lean`'s `lk_sf_dec_pin_one.body`:
 - **`PinNoMdSpecs`** (internal `private structure`, not exported): zero-mock linear Mode-V spec
-  bundle extending `DecodeBaseSpecs lkDecodeModelV2NoMd Γ` with the REAL compiled C0 specs from
+  bundle extending `DecodeBaseSpecs (lkDecodeModelV2NoMdGeom G) Γ` with the REAL compiled C0 specs
+  from
   `UnivV2LoopAlignDecodeWpEnv` (`lk_quot_val_mk`, linear `lk_induct_val_mk`/`lk_induct_val_finish`,
   linear `lk_ctor_val_mk`/`lk_ctor_val_set_unsafe`, and `lk_cinfo_mk_{defn,thm,quot,induct,ctor}`).
-- **`lk_sf_dec_pin_one_v2NoMd_wp`:** discharges `univDecPinOneSpec lkDecodeModelV2NoMd` across all 5
+- **`lk_sf_dec_pin_one_v2NoMd_wp`:** discharges `univDecPinOneSpec (lkDecodeModelV2NoMdGeom G)`
+across all 5
   kinds (`0` thmInfo, `1` defnInfo, `2` inductInfo, `3` ctorInfo, `5` quotInfo), invalid pin kinds,
   and all EOF/bounds/OOM rollback paths, plugging directly into
   `UnivDecodeHelpersWp8.lk_sf_dec_mode_v_spec_univ_wp` and
@@ -41,6 +44,7 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LoopAlignDecodeWpPin
 
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Index64 LeanQbe.T.Rep LeanQbe.T.Native
+open LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
 open LeanQbe.T.Examples.LeanKernel.Core.Spec
 open LeanQbe.T.Examples.LeanKernel.Env.Spec
 open LeanQbe.T.Examples.LeanKernel.SingleFile.Decode
@@ -72,36 +76,39 @@ open scoped LeanQbe.T.FC
     throwError "SingleFile.UnivV2LoopAlignDecodeWpPin leaked arch imports: {arch.toList}"
 
 section
-private abbrev dmMd : DecodeModel := lkDecodeModelV2NoMd
+private abbrev dmMd (G : List RegionEntry → Prop) : DecodeModel := lkDecodeModelV2NoMdGeom G
 
-private structure PinNoMdSpecs (Γ : Env) extends DecodeBaseSpecs dmMd Γ where
-  hQuotValMk : Γ.Has "lk_quot_val_mk" (lkCtor1U32ObjSpec dmMd fun a qk out =>
+private structure PinNoMdSpecs (G : List RegionEntry →
+    Prop) (Γ : Env) extends DecodeBaseSpecs (dmMd G) Γ where
+  hQuotValMk : Γ.Has "lk_quot_val_mk" (lkCtor1U32ObjSpec (dmMd G) fun a qk out =>
     ∃ cv, a = .cval cv ∧ out = .quotVal ⟨cv, univDecQuotKindClamp qk.toNat⟩)
-  hInductValMk : Γ.Has "lk_induct_val_mk" lkInductValMkLiveNoMdSpec
-  hInductValFinish : Γ.Has "lk_induct_val_finish" lkInductValFinishLiveNoMdSpec
-  hCtorValMk : Γ.Has "lk_ctor_val_mk" lkCtorValMkLiveNoMdSpec
-  hCtorValSetUnsafe : Γ.Has "lk_ctor_val_set_unsafe" lkCtorValSetUnsafeLiveNoMdSpec
-  hCinfoDefn : Γ.Has "lk_cinfo_mk_defn" (lkCtor1ObjSpec dmMd fun a out =>
+  hInductValMk : Γ.Has "lk_induct_val_mk" (lkInductValMkLiveNoMdSpec G)
+  hInductValFinish : Γ.Has "lk_induct_val_finish" (lkInductValFinishLiveNoMdSpec G)
+  hCtorValMk : Γ.Has "lk_ctor_val_mk" (lkCtorValMkLiveNoMdSpec G)
+  hCtorValSetUnsafe : Γ.Has "lk_ctor_val_set_unsafe" (lkCtorValSetUnsafeLiveNoMdSpec G)
+  hCinfoDefn : Γ.Has "lk_cinfo_mk_defn" (lkCtor1ObjSpec (dmMd G) fun a out =>
     ∃ v, a = .defnVal v ∧ out = .cinfo (.defnInfo v))
-  hCinfoThm : Γ.Has "lk_cinfo_mk_thm" (lkCtor1ObjSpec dmMd fun a out =>
+  hCinfoThm : Γ.Has "lk_cinfo_mk_thm" (lkCtor1ObjSpec (dmMd G) fun a out =>
     ∃ v, a = .thmVal v ∧ out = .cinfo (.thmInfo v))
-  hCinfoQuot : Γ.Has "lk_cinfo_mk_quot" (lkCtor1ObjSpec dmMd fun a out =>
+  hCinfoQuot : Γ.Has "lk_cinfo_mk_quot" (lkCtor1ObjSpec (dmMd G) fun a out =>
     ∃ v, a = .quotVal v ∧ out = .cinfo (.quotInfo v))
-  hCinfoInduct : Γ.Has "lk_cinfo_mk_induct" (lkCtor1ObjSpec dmMd fun a out =>
+  hCinfoInduct : Γ.Has "lk_cinfo_mk_induct" (lkCtor1ObjSpec (dmMd G) fun a out =>
     ∃ v, a = .inductVal v ∧ out = .cinfo (.inductInfo v))
-  hCinfoCtor : Γ.Has "lk_cinfo_mk_ctor" (lkCtor1ObjSpec dmMd fun a out =>
+  hCinfoCtor : Γ.Has "lk_cinfo_mk_ctor" (lkCtor1ObjSpec (dmMd G) fun a out =>
     ∃ v, a = .ctorVal v ∧ out = .cinfo (.ctorInfo v))
 
 /-! ## 1. Spec Monotonicity & Shared Pin-Decoding Helpers -/
 
-private theorem lkInductValMkLiveNoMdSpec_mono : SfSpecMono lkInductValMkLiveNoMdSpec := by
+private theorem lkInductValMkLiveNoMdSpec_mono {G : List RegionEntry →
+    Prop} : SfSpecMono (lkInductValMkLiveNoMdSpec G) := by
   rintro ⟨rt, cv, np, ni, all, cts, ⟨⟩⟩ m Q1 Q2 _ _
     ⟨st, rest, cvM, npM, niM, allM, ctsM, R, h1, h2, h3, h4, h5, hm, hoom, hok⟩ imp
   exact ⟨st, rest, cvM, npM, niM, allM, ctsM, R, h1, h2, h3, h4, h5, hm,
     fun st' ex m' hp hm' => imp _ _ (hoom st' ex m' hp hm'),
     fun r st' m' hr hp hd hm' => imp _ _ (hok r st' m' hr hp hd hm')⟩
 
-private theorem lkInductValFinishLiveNoMdSpec_mono : SfSpecMono lkInductValFinishLiveNoMdSpec := by
+private theorem lkInductValFinishLiveNoMdSpec_mono {G : List RegionEntry →
+    Prop} : SfSpecMono (lkInductValFinishLiveNoMdSpec G) := by
   rintro ⟨rt, o, nn, fl, ⟨⟩⟩ m Q1 Q2 _ _ h imp
   dsimp only [lkInductValFinishLiveNoMdSpec] at h ⊢
   by_cases ho : o = 0#64
@@ -113,15 +120,16 @@ private theorem lkInductValFinishLiveNoMdSpec_mono : SfSpecMono lkInductValFinis
     exact ⟨st, rest, cv, np, ni, nnM, all, cts, R, h1, h2, hm,
       fun st' m' hp hd hm' => imp _ _ (hk st' m' hp hd hm')⟩
 
-private theorem lkCtorValMkLiveNoMdSpec_mono : SfSpecMono lkCtorValMkLiveNoMdSpec := by
+private theorem lkCtorValMkLiveNoMdSpec_mono {G : List RegionEntry →
+    Prop} : SfSpecMono (lkCtorValMkLiveNoMdSpec G) := by
   rintro ⟨rt, cv, ind, cidx, np, nf, ⟨⟩⟩ m Q1 Q2 _ _
     ⟨st, rest, cvM, indM, cidxM, npM, nfM, R, h1, h2, h3, h4, h5, hm, hoom, hok⟩ imp
   exact ⟨st, rest, cvM, indM, cidxM, npM, nfM, R, h1, h2, h3, h4, h5, hm,
     fun st' ex m' hp hm' => imp _ _ (hoom st' ex m' hp hm'),
     fun r st' m' hr hp hd hm' => imp _ _ (hok r st' m' hr hp hd hm')⟩
 
-private theorem lkCtorValSetUnsafeLiveNoMdSpec_mono :
-    SfSpecMono lkCtorValSetUnsafeLiveNoMdSpec := by
+private theorem lkCtorValSetUnsafeLiveNoMdSpec_mono {G : List RegionEntry → Prop} :
+    SfSpecMono (lkCtorValSetUnsafeLiveNoMdSpec G) := by
   rintro ⟨o, iu, ⟨⟩⟩ m Q1 Q2 _ _ h imp
   dsimp only [lkCtorValSetUnsafeLiveNoMdSpec] at h ⊢
   by_cases ho : o = 0#64
@@ -135,12 +143,13 @@ private theorem bag_swap_head2 (a b c : Bag) :
     bagAdd a (bagAdd b c) = bagAdd b (bagAdd a c) := by
   funext q; dsimp only [bagAdd]; omega
 
-private theorem pin_opt_dec1_wp {Γ : Env} (hDec : Γ.Has "lk_dec" (lkDecObjSpec dmMd))
+private theorem pin_opt_dec1_wp {G : List RegionEntry →
+    Prop} {Γ : Env} (hDec : Γ.Has "lk_dec" (lkDecObjSpec (dmMd G)))
     {rt a : BitVec 64} {st : DecodeSt} {ex0 roots : Bag} {F : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [i32]} {X : XPost} {tail : Expr Val Cont [i32]}
-    (hm : (dmMd.inv rt st (bagAdd (bagOfOpt a) (bagAdd ex0 roots)) ⋆ F) m)
-    (hk : ∀ st1 ex1 m1, dmMd.PreservesRoots st st1 roots →
-      (dmMd.inv rt st1 (bagAdd ex1 roots) ⋆ F) m1 → wp Γ Q X tail m1) :
+    (hm : ((dmMd G).inv rt st (bagAdd (bagOfOpt a) (bagAdd ex0 roots)) ⋆ F) m)
+    (hk : ∀ st1 ex1 m1, (dmMd G).PreservesRoots st st1 roots →
+      ((dmMd G).inv rt st1 (bagAdd ex1 roots) ⋆ F) m1 → wp Γ Q X tail m1) :
     wp Γ Q X (Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => tail) Blocks.nil)
       (fun Js => Expr.let_
         { sig := [i64, i64], code := OpCode.cmp CmpOp.ne i64 Ty.bool (by decide),
@@ -157,36 +166,37 @@ private theorem pin_opt_dec1_wp {Γ : Env} (hDec : Γ.Has "lk_dec" (lkDecObjSpec
       clear hJd hk; subst ha0; sym => fsteps
     · sym => fsteps; ftactic =>
         rw [bagOfOpt_ne_zero ha0] at hm
-        refine sf_wp_call_m hDec (lkDecObjSpec_mono dmMd) ?_ (fun _ _ h => h)
+        refine sf_wp_call_m hDec (lkDecObjSpec_mono (dmMd G)) ?_ (fun _ _ h => h)
         refine ⟨st, bagAdd ex0 roots, F, hm, fun _ st1 ex1 m1 hp1 hm1 => ?_⟩
         rw [← bagAdd_assoc] at hm1
         have hgo : _Jd () m1 := hJd () m1 (hk st1 (bagAdd ex1 ex0) m1
           (DecodeModel.PreservesRoots.of_add_right hp1) hm1)
         clear hJd hk; sym => fsteps
 
-private theorem pin_dec3_cps {Γ : Env} (hDec : Γ.Has "lk_dec" (lkDecObjSpec dmMd))
+private theorem pin_dec3_cps {G : List RegionEntry →
+    Prop} {Γ : Env} (hDec : Γ.Has "lk_dec" (lkDecObjSpec (dmMd G)))
     {rt a b cObj : BitVec 64} {st : DecodeSt} {roots : Bag} {F : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [i32]} {X : XPost} {k : Expr Val Cont [i32]}
-    (hm : (dmMd.inv rt st (bagAdd (bagSingle a) (bagAdd (bagSingle b)
+    (hm : ((dmMd G).inv rt st (bagAdd (bagSingle a) (bagAdd (bagSingle b)
         (bagAdd (bagSingle cObj) roots))) ⋆ F) m)
-    (hk : ∀ st3 ex3 m3, dmMd.PreservesRoots st st3 roots →
-      (dmMd.inv rt st3 (bagAdd ex3 roots) ⋆ F) m3 → wp Γ Q X k m3) :
+    (hk : ∀ st3 ex3 m3, (dmMd G).PreservesRoots st st3 roots →
+      ((dmMd G).inv rt st3 (bagAdd ex3 roots) ⋆ F) m3 → wp Γ Q X k m3) :
     wp Γ Q X (Expr.call (as := [i64, i64]) (bs := [i32]) "lk_dec" (Arg.var rt, Arg.var a, ())
       fun _ => Expr.call (as := [i64, i64]) (bs := [i32]) "lk_dec" (Arg.var rt, Arg.var b, ())
       fun _ => Expr.call (as := [i64, i64]) (bs := [i32]) "lk_dec" (Arg.var rt, Arg.var cObj, ())
       fun _ => k) m := by
-  refine sf_wp_call_m hDec (lkDecObjSpec_mono dmMd) ?_ (fun _ _ h => h)
+  refine sf_wp_call_m hDec (lkDecObjSpec_mono (dmMd G)) ?_ (fun _ _ h => h)
   refine ⟨st, bagAdd (bagSingle b) (bagAdd (bagSingle cObj) roots), F, hm,
     fun _ st1 ex1 m1 hp1 hm1 => ?_⟩
   rw [bag_swap_head2] at hm1
-  refine sf_wp_call_m hDec (lkDecObjSpec_mono dmMd) ?_ (fun _ _ h => h)
+  refine sf_wp_call_m hDec (lkDecObjSpec_mono (dmMd G)) ?_ (fun _ _ h => h)
   refine ⟨st1, bagAdd ex1 (bagAdd (bagSingle cObj) roots), F, hm1,
     fun _ st2 ex2 m2 hp2 hm2 => ?_⟩
   have hsw : bagAdd ex2 (bagAdd ex1 (bagAdd (bagSingle cObj) roots)) =
       bagAdd (bagSingle cObj) (bagAdd (bagAdd ex2 ex1) roots) := by
     funext q; dsimp only [bagAdd]; omega
   rw [hsw] at hm2
-  refine sf_wp_call_m hDec (lkDecObjSpec_mono dmMd) ?_ (fun _ _ h => h)
+  refine sf_wp_call_m hDec (lkDecObjSpec_mono (dmMd G)) ?_ (fun _ _ h => h)
   refine ⟨st2, bagAdd (bagAdd ex2 ex1) roots, F, hm2, fun _ st3 ex3 m3 hp3 hm3 => ?_⟩
   rw [← bagAdd_assoc] at hm3
   exact hk st3 (bagAdd ex3 (bagAdd ex2 ex1)) m3
@@ -194,21 +204,21 @@ private theorem pin_dec3_cps {Γ : Env} (hDec : Γ.Has "lk_dec" (lkDecObjSpec dm
       (DecodeModel.PreservesRoots.of_add_right (DecodeModel.PreservesRoots.of_add_right hp2))).trans
       (DecodeModel.PreservesRoots.of_add_right hp3)) hm3
 
-private theorem pin_store_ci_wp {Γ : Env}
-    (hInc : Γ.Has "lk_inc" (lkIncObjSpec dmMd))
+private theorem pin_store_ci_wp {G : List RegionEntry → Prop} {Γ : Env}
+    (hInc : Γ.Has "lk_inc" (lkIncObjSpec (dmMd G)))
     {rt c tbl out ci ni : BitVec 64} {pk : BitVec 32} {m0 mF : Mem 64}
-    {Q : Post [i32]} {X : XPost} (E : PinOneCtx dmMd rt c tbl out m0 Q)
+    {Q : Post [i32]} {X : XPost} (E : PinOneCtx (dmMd G) rt c tbl out m0 Q)
     {posF : Nat} {stF : DecodeSt} {exF : Bag}
     (hposF : posF ≤ E.bs.length) (hniLt : ni.toNat < E.nps.length)
     (hniSz : ni.toNat < E.nvs.size)
     (hdenN0 : lkDecodeDenNz E.st (E.nps[ni.toNat]'hniLt) (.name (E.nvs[ni.toNat]'hniSz)))
     (hnmPosR : 0 < E.roots (E.nps[ni.toNat]'hniLt))
-    (hpF : dmMd.PreservesRoots E.st stF E.roots)
-    (hmF : (dmMd.inv rt stF (bagAdd exF E.roots) ⋆ E.sfCur posF 0#32) mF)
+    (hpF : (dmMd G).PreservesRoots E.st stF E.roots)
+    (hmF : ((dmMd G).inv rt stF (bagAdd exF E.roots) ⋆ E.sfCur posF 0#32) mF)
     (hOk : ci ≠ 0#64 → exF = bagSingle ci ∧
       ∃ pM : UnivPinSpec, univDecPinOne E.nvs E.evs (E.bs.drop E.pos) =
         some (pM, E.bs.drop posF) ∧ pM.name = E.nvs[ni.toNat]'hniSz ∧
-        dmMd.denCinfo stF ci pM.expected ∧ pk.toNat = pM.pinKind) :
+        (dmMd G).denCinfo stF ci pM.expected ∧ pk.toNat = pM.pinKind) :
     wp Γ Q X (Expr.let_
       { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool (by decide),
         args := (Arg.var ci, Arg.imm (t := i64) 0, ()) } fun p34 =>
@@ -265,7 +275,7 @@ private theorem pin_store_ci_wp {Γ : Env}
     have hKeepF : ∃ _ : Unit, _ := ⟨(), hmF⟩; clear hmF
     sym => fsteps; ftactic =>
       rcases hKeepF with ⟨_, hmF⟩; clear hmFNm
-      refine sf_wp_call_m hInc (lkIncObjSpec_mono dmMd) ?_ (fun _ _ h => h)
+      refine sf_wp_call_m hInc (lkIncObjSpec_mono (dmMd G)) ?_ (fun _ _ h => h)
       refine ⟨rt, stF, bagAdd (bagSingle ci) E.roots, E.sfCur posF 0#32,
         bagAdd_pos_right hnmPosR, hmF, fun st8 m8 hp8 hm8 => ?_⟩
       clear hmF
@@ -281,30 +291,31 @@ private theorem pin_store_ci_wp {Γ : Env}
             (hpF.trans (DecodeModel.PreservesRoots.of_add_right hp8))
             (by unfold univPinEntryMem; rw [bagAdd_assoc]; framecalc)
             (fun h => absurd h (by decide)) fun _ =>
-            ⟨rfl, rfl, dmMd.den_ne_zero E.st _ _ hdenN0, hci0, rfl, rfl, pM, hdecP,
+            ⟨rfl, rfl, (dmMd G).den_ne_zero E.st _ _ hdenN0, hci0, rfl, rfl, pM, hdecP,
               by rw [hnmEq]; exact hp8.1 _ _ (bagAdd_pos_right hnmPosR)
                    (hpF.1 _ _ hnmPosR hdenN0),
               hp8.1 _ _ (bagAdd_pos_left (bagSingle_pos ci)) hdenCi, hpkP⟩
 
-private theorem pin_2_finish_live_wp {Γ : Env} (hMV : PinNoMdSpecs Γ)
+private theorem pin_2_finish_live_wp {G : List RegionEntry →
+    Prop} {Γ : Env} (hMV : PinNoMdSpecs G Γ)
     {rt c tbl out cv npN niN allO ctsO nnN : BitVec 64} {fl : BitVec 32}
     {m0 mC : Mem 64} {Q : Post [i32]} {X : XPost}
-    (E : PinOneCtx dmMd rt c tbl out m0 Q)
+    (E : PinOneCtx (dmMd G) rt c tbl out m0 Q)
     {pos10 : Nat} {stC : DecodeSt} {cvM : LkConstantVal} {npV nidxV nnV : BitVec 64}
     {allM ctsM : List LkName} {J : Cont [i64]}
     (hpos10 : pos10 ≤ E.bs.length)
-    (hp0C : dmMd.PreservesRoots E.st stC E.roots)
+    (hp0C : (dmMd G).PreservesRoots E.st stC E.roots)
     (hdenCv : lkDecodeDenNz stC cv (.cval cvM)) (hdenNp : lkDecodeDenNz stC npN (.nat npV.toNat))
     (hdenNi : lkDecodeDenNz stC niN (.nat nidxV.toNat))
     (hdenAll : lkDecodeDenNz stC allO (.nameList allM))
     (hdenCts : lkDecodeDenNz stC ctsO (.nameList ctsM))
     (hdenNn : lkDecodeDenNz stC nnN (.nat nnV.toNat))
-    (hmC : (dmMd.inv rt stC (bagAdd (bagSingle cv) (bagAdd (bagSingle npN)
+    (hmC : ((dmMd G).inv rt stC (bagAdd (bagSingle cv) (bagAdd (bagSingle npN)
       (bagAdd (bagSingle niN) (bagAdd (bagSingle allO) (bagAdd (bagSingle ctsO)
         (bagAdd (bagSingle nnN) E.roots)))))) ⋆ E.sfCur pos10 0#32) mC)
     (hAfterCi : ∀ (ci : BitVec 64) (stF : DecodeSt) (exF : Bag) (mF : Mem 64),
-      dmMd.PreservesRoots E.st stF E.roots →
-      (dmMd.inv rt stF (bagAdd exF E.roots) ⋆ E.sfCur pos10 0#32) mF →
+      (dmMd G).PreservesRoots E.st stF E.roots →
+      ((dmMd G).inv rt stF (bagAdd exF E.roots) ⋆ E.sfCur pos10 0#32) mF →
       (ci ≠ 0#64 → exF = bagSingle ci ∧
         let f := fl.toNat
         let iv : LkInductiveVal :=
@@ -314,7 +325,7 @@ private theorem pin_2_finish_live_wp {Γ : Env} (hMV : PinNoMdSpecs Γ)
           , isImpredicative := (f &&& 4) != 0, isK := (f &&& 8) != 0
           , hasProjections := (f &&& 16) != 0, hasEta := (f &&& 32) != 0
           , hasLargeElim := (f &&& 64) != 0, isReflexive := false }
-        dmMd.denCinfo stF ci (.inductInfo iv)) →
+        (dmMd G).denCinfo stF ci (.inductInfo iv)) →
       wp Γ Q X (Expr.jump J (Arg.var ci, ())) mF) :
     wp Γ Q X (Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64]) "lk_induct_val_mk"
       (Arg.var rt, Arg.var cv, Arg.var npN, Arg.var niN, Arg.var allO, Arg.var ctsO, ())
@@ -343,7 +354,7 @@ private theorem pin_2_finish_live_wp {Γ : Env} (hMV : PinNoMdSpecs Γ)
       dsimp only [sfCps, lkInductValFinishLiveNoMdSpec, vals, Arg.val]; rw [ite_eq_left rfl]
       refine ⟨stO, bagAdd exO E.roots, E.sfCur pos10 0#32, hmO, fun stF exF mF hpF hmF => ?_⟩
       rw [← bagAdd_assoc] at hmF
-      change (dmMd.inv _ _ _ ⋆ _) mF at hmF
+      change ((dmMd G).inv _ _ _ ⋆ _) mF at hmF
       dsimp only [PinOneCtx.sfCur] at hmF; unfold sfCursorMem at hmF; sym => fsteps; ftactic =>
         exact E.fail hpos10 ((hp0C.trans (DecodeModel.PreservesRoots.of_add_right hpO)).trans
           (DecodeModel.PreservesRoots.of_add_right hpF))
@@ -357,7 +368,7 @@ private theorem pin_2_finish_live_wp {Γ : Env} (hMV : PinNoMdSpecs Γ)
     fun stE mE hpE hdenIvF hmE => ?_⟩
   sym => fsteps; ftactic =>
     refine sf_wp_call_m hMV.hCinfoInduct
-      (lkCtor1ObjSpec_mono dmMd _) ?_ (fun _ _ h => h)
+      (lkCtor1ObjSpec_mono (dmMd G) _) ?_ (fun _ _ h => h)
     refine ⟨stE, E.roots, _, _, E.sfCur pos10 0#32, ⟨_, rfl, rfl⟩, hdenIvF, hmE,
       fun stO exO mO hpO hmO => hAfterCi 0#64 stO exO mO
         (((hp0C.trans (DecodeModel.PreservesRoots.of_add_right hpD)).trans hpE).trans hpO) hmO
@@ -366,26 +377,27 @@ private theorem pin_2_finish_live_wp {Γ : Env} (hMV : PinNoMdSpecs Γ)
         (((hp0C.trans (DecodeModel.PreservesRoots.of_add_right hpD)).trans hpE).trans hpF) hmF
         (fun _ => ⟨rfl, hdenCi⟩)⟩
 
-private theorem pin_3_finish_live_wp {Γ : Env} (hMV : PinNoMdSpecs Γ)
+private theorem pin_3_finish_live_wp {G : List RegionEntry →
+    Prop} {Γ : Env} (hMV : PinNoMdSpecs G Γ)
     {rt c tbl out cv indP ciN npN nfN : BitVec 64} {iu : BitVec 32}
     {m0 mD : Mem 64} {Q : Post [i32]} {X : XPost}
-    (E : PinOneCtx dmMd rt c tbl out m0 Q)
+    (E : PinOneCtx (dmMd G) rt c tbl out m0 Q)
     {pos9 : Nat} {stD : DecodeSt} {cvM : LkConstantVal} {indM : LkName}
     {cidxV npV nfV : BitVec 64} {J : Cont [i64]}
     (hpos9 : pos9 ≤ E.bs.length)
-    (hp0D : dmMd.PreservesRoots E.st stD E.roots)
+    (hp0D : (dmMd G).PreservesRoots E.st stD E.roots)
     (hdenCv : lkDecodeDenNz stD cv (.cval cvM)) (hdenInd : lkDecodeDenNz stD indP (.name indM))
     (hdenCiN : lkDecodeDenNz stD ciN (.nat cidxV.toNat))
     (hdenNpN : lkDecodeDenNz stD npN (.nat npV.toNat))
     (hdenNfN : lkDecodeDenNz stD nfN (.nat nfV.toNat))
-    (hmD : (dmMd.inv rt stD (bagAdd (bagSingle cv) (bagAdd (bagSingle indP)
+    (hmD : ((dmMd G).inv rt stD (bagAdd (bagSingle cv) (bagAdd (bagSingle indP)
       (bagAdd (bagSingle ciN) (bagAdd (bagSingle npN) (bagAdd (bagSingle nfN) E.roots))))) ⋆
       E.sfCur pos9 0#32) mD)
     (hAfterCi : ∀ (ci : BitVec 64) (stF : DecodeSt) (exF : Bag) (mF : Mem 64),
-      dmMd.PreservesRoots E.st stF E.roots →
-      (dmMd.inv rt stF (bagAdd exF E.roots) ⋆ E.sfCur pos9 0#32) mF →
+      (dmMd G).PreservesRoots E.st stF E.roots →
+      ((dmMd G).inv rt stF (bagAdd exF E.roots) ⋆ E.sfCur pos9 0#32) mF →
       (ci ≠ 0#64 → exF = bagSingle ci ∧
-        dmMd.denCinfo stF ci (.ctorInfo ⟨cvM, indM, cidxV.toNat, npV.toNat, nfV.toNat,
+        (dmMd G).denCinfo stF ci (.ctorInfo ⟨cvM, indM, cidxV.toNat, npV.toNat, nfV.toNat,
           iu ≠ 0#32⟩)) →
       wp Γ Q X (Expr.jump J (Arg.var ci, ())) mF) :
     wp Γ Q X (Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64]) "lk_ctor_val_mk"
@@ -412,7 +424,7 @@ private theorem pin_3_finish_live_wp {Γ : Env} (hMV : PinNoMdSpecs Γ)
       refine sf_wp_call_m hMV.hCtorValSetUnsafe lkCtorValSetUnsafeLiveNoMdSpec_mono ?_
         (fun _ _ h => h)
       dsimp only [sfCps, lkCtorValSetUnsafeLiveNoMdSpec, vals, Arg.val]; rw [ite_eq_left rfl]
-      change (dmMd.inv _ _ _ ⋆ _) mO at hmO
+      change ((dmMd G).inv _ _ _ ⋆ _) mO at hmO
       dsimp only [PinOneCtx.sfCur] at hmO; unfold sfCursorMem at hmO; sym => fsteps; ftactic =>
         exact E.fail hpos9 (hp0D.trans hpO)
           (by dsimp only [PinOneCtx.sfCur]; unfold sfCursorMem; framecalc),
@@ -424,7 +436,7 @@ private theorem pin_3_finish_live_wp {Γ : Env} (hMV : PinNoMdSpecs Γ)
     hpartCt, hmE, fun stF mF hpF hdenCtF hmF => ?_⟩
   sym => fsteps; ftactic =>
     refine sf_wp_call_m hMV.hCinfoCtor
-      (lkCtor1ObjSpec_mono dmMd _) ?_ (fun _ _ h => h)
+      (lkCtor1ObjSpec_mono (dmMd G) _) ?_ (fun _ _ h => h)
     refine ⟨stF, E.roots, _, _, E.sfCur pos9 0#32, ⟨_, rfl, rfl⟩, hdenCtF, hmF,
       fun stO exO mO hpO hmO => hAfterCi 0#64 stO exO mO
         (((hp0D.trans hpE).trans hpF).trans hpO) hmO (fun h => absurd rfl h),
@@ -433,13 +445,13 @@ private theorem pin_3_finish_live_wp {Γ : Env} (hMV : PinNoMdSpecs Γ)
 
 /-! ## 2. All 4 Dispatch Cases of `lk_sf_dec_pin_one` over `PinNoMdSpecs` -/
 
-private theorem dec_pin_live_0_5_inv_wp {Γ : Env}
+private theorem dec_pin_live_0_5_inv_wp {G : List RegionEntry → Prop} {Γ : Env}
     (hU8 : Γ.Has "lk_sf_cur_u8" univCurU8Spec)
     (hU32 : Γ.Has "lk_sf_cur_u32" univCurU32Spec)
-    (hIdx : Γ.Has "lk_sf_dec_idx_list" (univDecIdxListSpec dmMd))
-    (hMV : PinNoMdSpecs Γ)
+    (hIdx : Γ.Has "lk_sf_dec_idx_list" (univDecIdxListSpec (dmMd G)))
+    (hMV : PinNoMdSpecs G Γ)
     {rt c tbl out : BitVec 64} {m : Mem 64} {Q : Post [i32]} {X : XPost}
-    (E : PinOneCtx dmMd rt c tbl out m Q) (hlt : E.pos < E.bs.length)
+    (E : PinOneCtx (dmMd G) rt c tbl out m Q) (hlt : E.pos < E.bs.length)
     (hcvOk : pinHasValidCval E.nvs E.ne.toNat (E.bs.drop (E.pos + 1)))
     (hpk : let t := (E.bs[E.pos]'hlt).toBitVec.setWidth 32
       t ≠ 1#32 ∧ t ≠ 2#32 ∧ t ≠ 3#32) :
@@ -449,7 +461,7 @@ private theorem dec_pin_live_0_5_inv_wp {Γ : Env}
   have hlen1 := pin_u32_len_ge hd1; have hlen2 := pin_u32_len_ge hd2
   dsimp [lk_sf_dec_pin_one]; unfold Func.wp lk_sf_dec_pin_one_body
   refine sf_wp_call_m hU8 univCurU8Spec_mono ?_ (fun _ _ h => h)
-  refine ⟨E.buf, E.bs, E.pos, 0#32, E.pad, dmMd.inv rt E.st E.roots ⋆ E.Ftbl,
+  refine ⟨E.buf, E.bs, E.pos, 0#32, E.pad, (dmMd G).inv rt E.st E.roots ⋆ E.Ftbl,
     E.hpos, E.hfit, by have hm0 := E.hm; dsimp only [PinOneCtx.Ftbl]; framecalc using hm0,
     fun pk pos1 err1 m1 hpos1 hm1 herr1 hu8 => ?_⟩
   have he1 : err1 = 0#32 := herr1.mpr ⟨rfl, by omega⟩; subst he1
@@ -462,7 +474,7 @@ private theorem dec_pin_live_0_5_inv_wp {Γ : Env}
   unfold sfCursorMem at hm1; sym => fsteps; ftactic =>
     refine sf_wp_call_m hU32 univCurU32Spec_mono ?_ (fun _ _ h => h)
     refine ⟨E.buf, E.bs, pos1, 0#32, E.pad,
-      dmMd.inv rt E.st E.roots ⋆ E.Ftbl, hpos1, E.hfit,
+      (dmMd G).inv rt E.st E.roots ⋆ E.Ftbl, hpos1, E.hfit,
       by unfold sfCursorMem; framecalc using hm1, fun ni32 pos2 err2 m2 hpos2 hm2 herr2 hu1 => ?_⟩
     clear hm1; apply FC.Head.head_wp_zext rfl (by decide); dsimp only [Arg.val]
     have he2 : err2 = 0#32 := herr2.mpr ⟨rfl, hpos1Ge⟩; subst he2
@@ -482,7 +494,7 @@ private theorem dec_pin_live_0_5_inv_wp {Γ : Env}
     clear hm2 hm2Np; sym => fsteps_nogrp; ftactic =>
       rintro ⟨_J0, ⟨⟩⟩ ⟨_, _⟩; rcases hKeepNp with ⟨_, hm2Np⟩; sym => fsteps; ftactic =>
         rcases hKeep2 with ⟨_, hm2⟩; clear hm2Np
-        refine sf_wp_call_m hIdx (univDecIdxListSpec_mono dmMd) ?_ (fun _ _ h => h)
+        refine sf_wp_call_m hIdx (univDecIdxListSpec_mono (dmMd G)) ?_ (fun _ _ h => h)
         refine ⟨LkName, LkDecVal.name, LkDecVal.nameList, E.buf, E.bs, pos2, 0#32, E.pad,
           E.st, E.nps, E.nvs, E.roots,
           lkSfDecTablesMem tbl E.np E.nn E.lp E.nl E.ep E.ne ⋆ array64 E.ep E.eps ⋆
@@ -503,7 +515,7 @@ private theorem dec_pin_live_0_5_inv_wp {Γ : Env}
           sym => fsteps; ftactic =>
             refine sf_wp_call_m hU32 univCurU32Spec_mono ?_ (fun _ _ h => h)
             refine ⟨E.buf, E.bs, pos3, 0#32, E.pad,
-              dmMd.inv rt st3 (bagAdd (bagSingle lps) E.roots) ⋆ E.Ftbl, hpos3, E.hfit,
+              (dmMd G).inv rt st3 (bagAdd (bagSingle lps) E.roots) ⋆ E.Ftbl, hpos3, E.hfit,
               by dsimp only [PinOneCtx.Ftbl]; framecalc using hm3,
               fun ti32 pos4 err4 m4 hpos4 hm4 herr4 hu2 => ?_⟩
             clear hm3; apply FC.Head.head_wp_zext rfl (by decide); dsimp only [Arg.val]
@@ -519,16 +531,16 @@ private theorem dec_pin_live_0_5_inv_wp {Γ : Env}
             have hdenE0 := E.htdE.2.1 ti.toNat htiSz htiLt
             have hnmPosR : 0 < E.roots (E.nps[ni.toNat]'hniLt) :=
               E.hsubN _
-                (bagOfNzList_pos_of_getElem hniLt (dmMd.den_ne_zero E.st _ _ hdenN0))
+                (bagOfNzList_pos_of_getElem hniLt ((dmMd G).den_ne_zero E.st _ _ hdenN0))
             have htyPosR : 0 < E.roots (E.eps[ti.toNat]'htiLt) :=
               E.hsubE _
-                (bagOfNzList_pos_of_getElem htiLt (dmMd.den_ne_zero E.st _ _ hdenE0))
+                (bagOfNzList_pos_of_getElem htiLt ((dmMd G).den_ne_zero E.st _ _ hdenE0))
             unfold sfCursorMem at hm4
             obtain ⟨Rchk4, hm4Chk⟩ := E.chk_ne_name_cell (stX := st3)
               (bX := bagAdd (bagSingle lps) E.roots) (posX := pos4) (mX := m4)
               hniLt (by framecalc using hm4)
             have hKeep4 :
-              ∃ _ : Unit, (dmMd.inv rt st3 (bagAdd (bagSingle lps) E.roots) ⋆
+              ∃ _ : Unit, ((dmMd G).inv rt st3 (bagAdd (bagSingle lps) E.roots) ⋆
                 E.sfCur pos4 0#32) m4 :=
               ⟨(), by dsimp only [PinOneCtx.sfCur]; unfold sfCursorMem; framecalc using hm4⟩
             have hKeep4C : ∃ _ : Unit, _ := ⟨(), hm4Chk⟩; clear hm4 hm4Chk
@@ -536,7 +548,7 @@ private theorem dec_pin_live_0_5_inv_wp {Γ : Env}
               rintro ⟨_J1, ⟨⟩⟩ ⟨_, _⟩; rcases hKeep4C with ⟨_, hm4Chk⟩; sym => fsteps; ftactic =>
                 rcases hKeep4 with ⟨_, hm4⟩; clear hm4Chk
                 refine sf_wp_call_m hMV.hInc
-                  (lkIncObjSpec_mono dmMd) ?_ (fun _ _ h => h)
+                  (lkIncObjSpec_mono (dmMd G)) ?_ (fun _ _ h => h)
                 refine ⟨rt, st3, bagAdd (bagSingle lps) E.roots, E.sfCur pos4 0#32,
                   bagAdd_pos_right hnmPosR, hm4, fun st5 m5 hp5 hm5 => ?_⟩
                 clear hm4
@@ -545,12 +557,12 @@ private theorem dec_pin_live_0_5_inv_wp {Γ : Env}
                 have hKeep5 : ∃ _ : Unit, _ := ⟨(), hm5⟩; clear hm5; sym => fsteps; ftactic =>
                   rcases hKeep5 with ⟨_, hm5⟩; clear hm5Ty
                   refine sf_wp_call_m hMV.hInc
-                    (lkIncObjSpec_mono dmMd) ?_ (fun _ _ h => h)
+                    (lkIncObjSpec_mono (dmMd G)) ?_ (fun _ _ h => h)
                   refine ⟨rt, st5, bagAdd (bagSingle (E.nps[ni.toNat]'hniLt))
                       (bagAdd (bagSingle lps) E.roots), E.sfCur pos4 0#32,
                     bagAdd_pos_right (bagAdd_pos_right htyPosR), hm5, fun st6 m6 hp6 hm6 => ?_⟩
                   clear hm5
-                  have hp36 : dmMd.PreservesRoots E.st st6 E.roots :=
+                  have hp36 : (dmMd G).PreservesRoots E.st st6 E.roots :=
                     (hp3.trans (DecodeModel.PreservesRoots.of_add_right hp5)).trans
                       (DecodeModel.PreservesRoots.of_add_right
                         (DecodeModel.PreservesRoots.of_add_right hp6))
@@ -574,7 +586,7 @@ private theorem dec_pin_live_0_5_inv_wp {Γ : Env}
                       let cvM : LkConstantVal :=
                         { name := E.nvs[ni.toNat]'hniSz, levelParams := lpsM
                         , type := E.evs[ti.toNat]'htiSz }
-                      refine sf_wp_call_m hMV.hCvalMk (lkCtor3ObjSpec_mono dmMd _) ?_
+                      refine sf_wp_call_m hMV.hCvalMk (lkCtor3ObjSpec_mono (dmMd G) _) ?_
                         (fun _ _ h => h)
                       refine ⟨st6, E.roots, .name (E.nvs[ni.toNat]'hniSz), .nameList lpsM,
                         .expr (E.evs[ti.toNat]'htiSz), .cval cvM, E.sfCur pos4 0#32,
@@ -592,19 +604,19 @@ private theorem dec_pin_live_0_5_inv_wp {Γ : Env}
                             exact E.fail hpos4 (hp36.trans hpO)
                               (by dsimp only [PinOneCtx.sfCur]; unfold sfCursorMem; framecalc),
                         fun cv st7 m7 hcvNe hp7 hdenCv hm7 => ?_⟩
-                      have hp07 : dmMd.PreservesRoots E.st st7 E.roots :=
+                      have hp07 : (dmMd G).PreservesRoots E.st st7 E.roots :=
                         hp36.trans hp7
                       sym => fsteps_nogrp; ftactic =>
                         rintro ⟨_Jci, ⟨⟩⟩ ⟨hJci, _⟩; dsimp only [Blocks.get] at hJci
                         have hAfterCi (ci : BitVec 64) (posF : Nat) (stF : DecodeSt) (exF : Bag)
                             (mF : Mem 64) (hposF : posF ≤ E.bs.length)
-                            (hpF : dmMd.PreservesRoots E.st stF E.roots)
-                            (hmF : (dmMd.inv rt stF (bagAdd exF E.roots) ⋆
+                            (hpF : (dmMd G).PreservesRoots E.st stF E.roots)
+                            (hmF : ((dmMd G).inv rt stF (bagAdd exF E.roots) ⋆
                               E.sfCur posF 0#32) mF)
                             (hOk : ci ≠ 0#64 → exF = bagSingle ci ∧
                               ∃ pM : UnivPinSpec, univDecPinOne E.nvs E.evs (E.bs.drop E.pos) =
                                 some (pM, E.bs.drop posF) ∧ pM.name = cvM.name ∧
-                                dmMd.denCinfo stF ci pM.expected ∧ pk.toNat = pM.pinKind) :
+                                (dmMd G).denCinfo stF ci pM.expected ∧ pk.toNat = pM.pinKind) :
                             _Jci (ci, ()) mF := by
                           apply hJci; clear hJci
                           exact pin_store_ci_wp hMV.hInc E hposF hniLt hniSz hdenN0 hnmPosR
@@ -615,7 +627,7 @@ private theorem dec_pin_live_0_5_inv_wp {Γ : Env}
                           sym => fsteps; ftactic =>
                             refine sf_wp_call_m hU32 univCurU32Spec_mono ?_ (fun _ _ h => h)
                             refine ⟨E.buf, E.bs, pos4, 0#32, E.pad,
-                              dmMd.inv rt st7 (bagAdd (bagSingle cv) E.roots) ⋆ E.Ftbl,
+                              (dmMd G).inv rt st7 (bagAdd (bagSingle cv) E.roots) ⋆ E.Ftbl,
                             hpos4,
                               E.hfit, by dsimp only [PinOneCtx.sfCur] at hm7; framecalc using hm7,
                               fun vi32 pos5 err5 m5 hpos5 hm5 herr5 hu3 => ?_⟩
@@ -638,7 +650,7 @@ private theorem dec_pin_live_0_5_inv_wp {Γ : Env}
                                   rcases hKeep5 with ⟨_, hm5⟩; clear hKeep5C; apply hJv
                                   sym => fsteps; ftactic =>
                                     refine sf_wp_call_m hMV.hDec
-                                      (lkDecObjSpec_mono dmMd)
+                                      (lkDecObjSpec_mono (dmMd G))
                                       ?_ (fun _ _ h => h)
                                     refine ⟨st7, E.roots, E.sfCur pos5 err5,
                                       by dsimp only [PinOneCtx.sfCur]; unfold sfCursorMem
@@ -665,13 +677,13 @@ private theorem dec_pin_live_0_5_inv_wp {Γ : Env}
                               have hdenV0 := E.htdE.2.1 vi.toNat hviSz hviLt
                               have hvPosR : 0 < E.roots (E.eps[vi.toNat]'hviLt) :=
                                 E.hsubE _ (bagOfNzList_pos_of_getElem hviLt
-                                  (dmMd.den_ne_zero E.st _ _ hdenV0))
+                                  ((dmMd G).den_ne_zero E.st _ _ hdenV0))
                               rcases hKeep5 with ⟨_, hm5⟩; clear hm5Chk
                               obtain ⟨Rv5, hm5V⟩ : ∃ Rv5, (cell (t := i32) (c + 24#64) 0#32 ⋆
                                   cell64 (tbl + 40#64) E.ne ⋆ cell64 (tbl + 32#64) E.ep ⋆
                                   cell64 (E.ep + vi * 8#64) (E.eps[vi.toNat]'hviLt) ⋆ Rv5) m5 := by
                                 have h1 := univ_array64_cell_at hviLt (Nat.le_of_lt E.hfitEp)
-                                  (R := dmMd.inv rt st7 (bagAdd (bagSingle cv) E.roots) ⋆
+                                  (R := (dmMd G).inv rt st7 (bagAdd (bagSingle cv) E.roots) ⋆
                                     cell64 c E.buf ⋆
                                     cell64 (c + 8#64) (BitVec.ofNat 64 E.bs.length) ⋆
                                     cell64 (c + 16#64) (BitVec.ofNat 64 pos5) ⋆
@@ -686,7 +698,7 @@ private theorem dec_pin_live_0_5_inv_wp {Γ : Env}
                                   (by have := E.hfitE; omega)] at h1
                                 unfold lkSfDecTablesMem at h1; exact ⟨_, by framecalc using h1⟩
                               have hKeep5b : ∃ _ : Unit,
-                                  (dmMd.inv rt st7 (bagAdd (bagSingle cv)
+                                  ((dmMd G).inv rt st7 (bagAdd (bagSingle cv)
                                   E.roots) ⋆ E.sfCur pos5 0#32) m5 :=
                                 ⟨(), by dsimp only [PinOneCtx.sfCur]; unfold sfCursorMem
                                         framecalc using hm5⟩
@@ -696,7 +708,7 @@ private theorem dec_pin_live_0_5_inv_wp {Γ : Env}
                                 sym => fsteps; ftactic =>
                                   rcases hKeep5b with ⟨_, hm5⟩; clear hm5V
                                   refine sf_wp_call_m hMV.hInc
-                                    (lkIncObjSpec_mono dmMd) ?_
+                                    (lkIncObjSpec_mono (dmMd G)) ?_
                                     (fun _ _ h => h)
                                   refine ⟨rt, st7, bagAdd (bagSingle cv) E.roots, E.sfCur pos5 0#32,
                                     bagAdd_pos_right hvPosR, hm5, fun st8 m8 hp8 hm8 => ?_⟩
@@ -708,12 +720,12 @@ private theorem dec_pin_live_0_5_inv_wp {Γ : Env}
                                   sym => fsteps; ftactic =>
                                     rcases hKeep8 with ⟨_, hm8⟩; clear hm8V
                                     refine sf_wp_call_scalar hMV.hListNil ?_
-                                    obtain ⟨st9, hp9, hdenAll, hm9⟩ := dmMd.scalar_intro
+                                    obtain ⟨st9, hp9, hdenAll, hm9⟩ := (dmMd G).scalar_intro
                                       rt st8 (bagAdd (bagSingle (E.eps[vi.toNat]'hviLt))
                                         (bagAdd (bagSingle cv) E.roots)) 1#64 (.nameList [])
                                       (E.sfCur pos5 0#32) m8 LkDecScalarVal.nameListNil hm8
                                     clear hm8
-                                    have hp09 : dmMd.PreservesRoots E.st st9 E.roots :=
+                                    have hp09 : (dmMd G).PreservesRoots E.st st9 E.roots :=
                                       (hp07.trans
                                         (DecodeModel.PreservesRoots.of_add_right hp8)).trans
                                         (DecodeModel.PreservesRoots.of_add_right
@@ -725,7 +737,7 @@ private theorem dec_pin_live_0_5_inv_wp {Γ : Env}
                                             E.roots)) := by funext q; dsimp only [bagAdd]; omega
                                     rw [hbag3] at hm9
                                     refine sf_wp_call_m hMV.hThmValMk
-                                      (lkCtor3ObjSpec_mono dmMd _) ?_ (fun _ _ h => h)
+                                      (lkCtor3ObjSpec_mono (dmMd G) _) ?_ (fun _ _ h => h)
                                     refine ⟨st9, E.roots, .cval cvM,
                                       .expr (E.evs[vi.toNat]'hviSz), .nameList [],
                                       .thmVal ⟨cvM, E.evs[vi.toNat]'hviSz, []⟩, E.sfCur pos5 0#32,
@@ -745,7 +757,7 @@ private theorem dec_pin_live_0_5_inv_wp {Γ : Env}
                                       fun tv st10 m10 htvNe hp10 hdenTv hm10 => ?_⟩
                                     sym => fsteps; ftactic =>
                                       refine sf_wp_call_m hMV.hCinfoThm
-                                        (lkCtor1ObjSpec_mono dmMd _) ?_ (fun _ _ h => h)
+                                        (lkCtor1ObjSpec_mono (dmMd G) _) ?_ (fun _ _ h => h)
                                       refine ⟨st10, E.roots, _,
                                         .cinfo (.thmInfo ⟨cvM, E.evs[vi.toNat]'hviSz, []⟩),
                                         E.sfCur pos5 0#32, ⟨_, rfl, rfl⟩, hdenTv, hm10,
@@ -770,7 +782,7 @@ private theorem dec_pin_live_0_5_inv_wp {Γ : Env}
                             sym => fsteps; ftactic =>
                               refine sf_wp_call_m hU8 univCurU8Spec_mono ?_ (fun _ _ h => h)
                               refine ⟨E.buf, E.bs, pos4, 0#32, E.pad,
-                                dmMd.inv rt st7 (bagAdd (bagSingle cv) E.roots) ⋆ E.Ftbl,
+                                (dmMd G).inv rt st7 (bagAdd (bagSingle cv) E.roots) ⋆ E.Ftbl,
                                 hpos4, E.hfit,
                                 by dsimp only [PinOneCtx.sfCur] at hm7; framecalc using hm7,
                                 fun qk pos5 err5 m5 hpos5 hm5 herr5 huq => ?_⟩
@@ -778,7 +790,7 @@ private theorem dec_pin_live_0_5_inv_wp {Γ : Env}
                               by_cases he5 : err5 ≠ 0#32
                               · clear hAfterCi; sym => fsteps; ftactic =>
                                   refine sf_wp_call_m hMV.hDec
-                                    (lkDecObjSpec_mono dmMd) ?_
+                                    (lkDecObjSpec_mono (dmMd G)) ?_
                                     (fun _ _ h => h)
                                   refine ⟨st7, E.roots, E.sfCur pos5 err5,
                                     by dsimp only [PinOneCtx.sfCur]; unfold sfCursorMem
@@ -789,7 +801,7 @@ private theorem dec_pin_live_0_5_inv_wp {Γ : Env}
                                 obtain ⟨_, huqEq⟩ := huq rfl
                                 sym => fsteps; ftactic =>
                                   refine sf_wp_call_m hMV.hQuotValMk
-                                    (lkCtor1U32ObjSpec_mono dmMd _) ?_ (fun _ _ h => h)
+                                    (lkCtor1U32ObjSpec_mono (dmMd G) _) ?_ (fun _ _ h => h)
                                   refine ⟨st7, E.roots, .cval cvM,
                                     .quotVal ⟨cvM, univDecQuotKindClamp qk.toNat⟩,
                                     E.sfCur pos5 0#32, ⟨_, rfl, rfl⟩, hdenCv,
@@ -804,7 +816,7 @@ private theorem dec_pin_live_0_5_inv_wp {Γ : Env}
                                     fun qv st8 m8 hqvNe hp8 hdenQv hm8 => ?_⟩
                                   sym => fsteps; ftactic =>
                                     refine sf_wp_call_m hMV.hCinfoQuot
-                                      (lkCtor1ObjSpec_mono dmMd _) ?_ (fun _ _ h => h)
+                                      (lkCtor1ObjSpec_mono (dmMd G) _) ?_ (fun _ _ h => h)
                                     refine ⟨st8, E.roots, _,
                                       .cinfo (.quotInfo ⟨cvM, univDecQuotKindClamp qk.toNat⟩),
                                       E.sfCur pos5 0#32, ⟨_, rfl, rfl⟩, hdenQv, hm8,
@@ -823,7 +835,7 @@ private theorem dec_pin_live_0_5_inv_wp {Γ : Env}
                                           dsimp only [Option.bind]; rw [huqEq]; rfl⟩
                           · clear hAfterCi; sym => fsteps; ftactic =>
                               refine sf_wp_call_m hMV.hDec
-                                (lkDecObjSpec_mono dmMd) ?_
+                                (lkDecObjSpec_mono (dmMd G)) ?_
                                 (fun _ _ h => h)
                               refine ⟨st7, E.roots, E.sfCur pos4 0#32, hm7,
                                 fun _ stD exD mD hpD hmD => ?_⟩
@@ -832,14 +844,14 @@ private theorem dec_pin_live_0_5_inv_wp {Γ : Env}
                                 exact E.fail hpos4 (hp07.trans hpD)
                                   (by dsimp only [PinOneCtx.sfCur]; unfold sfCursorMem; framecalc)
 
-private theorem dec_pin_live_1_wp {Γ : Env}
+private theorem dec_pin_live_1_wp {G : List RegionEntry → Prop} {Γ : Env}
     (hU8 : Γ.Has "lk_sf_cur_u8" univCurU8Spec)
     (hU32 : Γ.Has "lk_sf_cur_u32" univCurU32Spec)
-    (hIdx : Γ.Has "lk_sf_dec_idx_list" (univDecIdxListSpec dmMd))
-    (hHints : Γ.Has "lk_sf_dec_hints" (univDecHintsSpec dmMd))
-    (hMV : PinNoMdSpecs Γ)
+    (hIdx : Γ.Has "lk_sf_dec_idx_list" (univDecIdxListSpec (dmMd G)))
+    (hHints : Γ.Has "lk_sf_dec_hints" (univDecHintsSpec (dmMd G)))
+    (hMV : PinNoMdSpecs G Γ)
     {rt c tbl out : BitVec 64} {m : Mem 64} {Q : Post [i32]} {X : XPost}
-    (E : PinOneCtx dmMd rt c tbl out m Q) (hlt : E.pos < E.bs.length)
+    (E : PinOneCtx (dmMd G) rt c tbl out m Q) (hlt : E.pos < E.bs.length)
     (hcvOk : pinHasValidCval E.nvs E.ne.toNat (E.bs.drop (E.pos + 1)))
     (hpk : (E.bs[E.pos]'hlt).toBitVec.setWidth 32 = 1#32) :
     Func.wp Γ lk_sf_dec_pin_one.body (rt, c, tbl, out, ()) m Q X := by
@@ -848,7 +860,7 @@ private theorem dec_pin_live_1_wp {Γ : Env}
   have hlen1 := pin_u32_len_ge hd1; have hlen2 := pin_u32_len_ge hd2
   dsimp [lk_sf_dec_pin_one]; unfold Func.wp lk_sf_dec_pin_one_body
   refine sf_wp_call_m hU8 univCurU8Spec_mono ?_ (fun _ _ h => h)
-  refine ⟨E.buf, E.bs, E.pos, 0#32, E.pad, dmMd.inv rt E.st E.roots ⋆ E.Ftbl,
+  refine ⟨E.buf, E.bs, E.pos, 0#32, E.pad, (dmMd G).inv rt E.st E.roots ⋆ E.Ftbl,
     E.hpos, E.hfit, by have hm0 := E.hm; dsimp only [PinOneCtx.Ftbl]; framecalc using hm0,
     fun pk pos1 err1 m1 hpos1 hm1 herr1 hu8 => ?_⟩
   have he1 : err1 = 0#32 := herr1.mpr ⟨rfl, by omega⟩; subst he1
@@ -861,7 +873,7 @@ private theorem dec_pin_live_1_wp {Γ : Env}
   unfold sfCursorMem at hm1; sym => fsteps; ftactic =>
     refine sf_wp_call_m hU32 univCurU32Spec_mono ?_ (fun _ _ h => h)
     refine ⟨E.buf, E.bs, pos1, 0#32, E.pad,
-      dmMd.inv rt E.st E.roots ⋆ E.Ftbl, hpos1, E.hfit,
+      (dmMd G).inv rt E.st E.roots ⋆ E.Ftbl, hpos1, E.hfit,
       by unfold sfCursorMem; framecalc using hm1, fun ni32 pos2 err2 m2 hpos2 hm2 herr2 hu1 => ?_⟩
     clear hm1; apply FC.Head.head_wp_zext rfl (by decide); dsimp only [Arg.val]
     have he2 : err2 = 0#32 := herr2.mpr ⟨rfl, hpos1Ge⟩; subst he2
@@ -881,7 +893,7 @@ private theorem dec_pin_live_1_wp {Γ : Env}
     clear hm2 hm2Np; sym => fsteps_nogrp; ftactic =>
       rintro ⟨_J0, ⟨⟩⟩ ⟨_, _⟩; rcases hKeepNp with ⟨_, hm2Np⟩; sym => fsteps; ftactic =>
         rcases hKeep2 with ⟨_, hm2⟩; clear hm2Np
-        refine sf_wp_call_m hIdx (univDecIdxListSpec_mono dmMd) ?_ (fun _ _ h => h)
+        refine sf_wp_call_m hIdx (univDecIdxListSpec_mono (dmMd G)) ?_ (fun _ _ h => h)
         refine ⟨LkName, LkDecVal.name, LkDecVal.nameList, E.buf, E.bs, pos2, 0#32, E.pad,
           E.st, E.nps, E.nvs, E.roots,
           lkSfDecTablesMem tbl E.np E.nn E.lp E.nl E.ep E.ne ⋆ array64 E.ep E.eps ⋆
@@ -902,7 +914,7 @@ private theorem dec_pin_live_1_wp {Γ : Env}
           sym => fsteps; ftactic =>
             refine sf_wp_call_m hU32 univCurU32Spec_mono ?_ (fun _ _ h => h)
             refine ⟨E.buf, E.bs, pos3, 0#32, E.pad,
-              dmMd.inv rt st3 (bagAdd (bagSingle lps) E.roots) ⋆ E.Ftbl, hpos3, E.hfit,
+              (dmMd G).inv rt st3 (bagAdd (bagSingle lps) E.roots) ⋆ E.Ftbl, hpos3, E.hfit,
               by dsimp only [PinOneCtx.Ftbl]; framecalc using hm3,
               fun ti32 pos4 err4 m4 hpos4 hm4 herr4 hu2 => ?_⟩
             clear hm3; apply FC.Head.head_wp_zext rfl (by decide); dsimp only [Arg.val]
@@ -918,16 +930,16 @@ private theorem dec_pin_live_1_wp {Γ : Env}
             have hdenE0 := E.htdE.2.1 ti.toNat htiSz htiLt
             have hnmPosR : 0 < E.roots (E.nps[ni.toNat]'hniLt) :=
               E.hsubN _
-                (bagOfNzList_pos_of_getElem hniLt (dmMd.den_ne_zero E.st _ _ hdenN0))
+                (bagOfNzList_pos_of_getElem hniLt ((dmMd G).den_ne_zero E.st _ _ hdenN0))
             have htyPosR : 0 < E.roots (E.eps[ti.toNat]'htiLt) :=
               E.hsubE _
-                (bagOfNzList_pos_of_getElem htiLt (dmMd.den_ne_zero E.st _ _ hdenE0))
+                (bagOfNzList_pos_of_getElem htiLt ((dmMd G).den_ne_zero E.st _ _ hdenE0))
             unfold sfCursorMem at hm4
             obtain ⟨Rchk4, hm4Chk⟩ := E.chk_ne_name_cell (stX := st3)
               (bX := bagAdd (bagSingle lps) E.roots) (posX := pos4) (mX := m4)
               hniLt (by framecalc using hm4)
             have hKeep4 :
-              ∃ _ : Unit, (dmMd.inv rt st3 (bagAdd (bagSingle lps) E.roots) ⋆
+              ∃ _ : Unit, ((dmMd G).inv rt st3 (bagAdd (bagSingle lps) E.roots) ⋆
                 E.sfCur pos4 0#32) m4 :=
               ⟨(), by dsimp only [PinOneCtx.sfCur]; unfold sfCursorMem; framecalc using hm4⟩
             have hKeep4C : ∃ _ : Unit, _ := ⟨(), hm4Chk⟩; clear hm4 hm4Chk
@@ -935,7 +947,7 @@ private theorem dec_pin_live_1_wp {Γ : Env}
               rintro ⟨_J1, ⟨⟩⟩ ⟨_, _⟩; rcases hKeep4C with ⟨_, hm4Chk⟩; sym => fsteps; ftactic =>
                 rcases hKeep4 with ⟨_, hm4⟩; clear hm4Chk
                 refine sf_wp_call_m hMV.hInc
-                  (lkIncObjSpec_mono dmMd) ?_ (fun _ _ h => h)
+                  (lkIncObjSpec_mono (dmMd G)) ?_ (fun _ _ h => h)
                 refine ⟨rt, st3, bagAdd (bagSingle lps) E.roots, E.sfCur pos4 0#32,
                   bagAdd_pos_right hnmPosR, hm4, fun st5 m5 hp5 hm5 => ?_⟩
                 clear hm4
@@ -944,12 +956,12 @@ private theorem dec_pin_live_1_wp {Γ : Env}
                 have hKeep5 : ∃ _ : Unit, _ := ⟨(), hm5⟩; clear hm5; sym => fsteps; ftactic =>
                   rcases hKeep5 with ⟨_, hm5⟩; clear hm5Ty
                   refine sf_wp_call_m hMV.hInc
-                    (lkIncObjSpec_mono dmMd) ?_ (fun _ _ h => h)
+                    (lkIncObjSpec_mono (dmMd G)) ?_ (fun _ _ h => h)
                   refine ⟨rt, st5, bagAdd (bagSingle (E.nps[ni.toNat]'hniLt))
                       (bagAdd (bagSingle lps) E.roots), E.sfCur pos4 0#32,
                     bagAdd_pos_right (bagAdd_pos_right htyPosR), hm5, fun st6 m6 hp6 hm6 => ?_⟩
                   clear hm5
-                  have hp36 : dmMd.PreservesRoots E.st st6 E.roots :=
+                  have hp36 : (dmMd G).PreservesRoots E.st st6 E.roots :=
                     (hp3.trans (DecodeModel.PreservesRoots.of_add_right hp5)).trans
                       (DecodeModel.PreservesRoots.of_add_right
                         (DecodeModel.PreservesRoots.of_add_right hp6))
@@ -973,7 +985,7 @@ private theorem dec_pin_live_1_wp {Γ : Env}
                       let cvM : LkConstantVal :=
                         { name := E.nvs[ni.toNat]'hniSz, levelParams := lpsM
                         , type := E.evs[ti.toNat]'htiSz }
-                      refine sf_wp_call_m hMV.hCvalMk (lkCtor3ObjSpec_mono dmMd _) ?_
+                      refine sf_wp_call_m hMV.hCvalMk (lkCtor3ObjSpec_mono (dmMd G) _) ?_
                         (fun _ _ h => h)
                       refine ⟨st6, E.roots, .name (E.nvs[ni.toNat]'hniSz), .nameList lpsM,
                         .expr (E.evs[ti.toNat]'htiSz), .cval cvM, E.sfCur pos4 0#32,
@@ -991,19 +1003,19 @@ private theorem dec_pin_live_1_wp {Γ : Env}
                             exact E.fail hpos4 (hp36.trans hpO)
                               (by dsimp only [PinOneCtx.sfCur]; unfold sfCursorMem; framecalc),
                         fun cv st7 m7 hcvNe hp7 hdenCv hm7 => ?_⟩
-                      have hp07 : dmMd.PreservesRoots E.st st7 E.roots :=
+                      have hp07 : (dmMd G).PreservesRoots E.st st7 E.roots :=
                         hp36.trans hp7
                       sym => fsteps_nogrp; ftactic =>
                         rintro ⟨_Jci, ⟨⟩⟩ ⟨hJci, _⟩; dsimp only [Blocks.get] at hJci
                         have hAfterCi (ci : BitVec 64) (posF : Nat) (stF : DecodeSt) (exF : Bag)
                             (mF : Mem 64) (hposF : posF ≤ E.bs.length)
-                            (hpF : dmMd.PreservesRoots E.st stF E.roots)
-                            (hmF : (dmMd.inv rt stF (bagAdd exF E.roots) ⋆
+                            (hpF : (dmMd G).PreservesRoots E.st stF E.roots)
+                            (hmF : ((dmMd G).inv rt stF (bagAdd exF E.roots) ⋆
                               E.sfCur posF 0#32) mF)
                             (hOk : ci ≠ 0#64 → exF = bagSingle ci ∧
                               ∃ pM : UnivPinSpec, univDecPinOne E.nvs E.evs (E.bs.drop E.pos) =
                                 some (pM, E.bs.drop posF) ∧ pM.name = cvM.name ∧
-                                dmMd.denCinfo stF ci pM.expected ∧ 1 = pM.pinKind) :
+                                (dmMd G).denCinfo stF ci pM.expected ∧ 1 = pM.pinKind) :
                             _Jci (ci, ()) mF := by
                           apply hJci; clear hJci
                           exact pin_store_ci_wp hMV.hInc E hposF hniLt hniSz hdenN0 hnmPosR
@@ -1012,7 +1024,7 @@ private theorem dec_pin_live_1_wp {Γ : Env}
                         sym => fsteps; ftactic =>
                           refine sf_wp_call_m hU32 univCurU32Spec_mono ?_ (fun _ _ h => h)
                           refine ⟨E.buf, E.bs, pos4, 0#32, E.pad,
-                            dmMd.inv rt st7 (bagAdd (bagSingle cv) E.roots) ⋆ E.Ftbl,
+                            (dmMd G).inv rt st7 (bagAdd (bagSingle cv) E.roots) ⋆ E.Ftbl,
                             hpos4,
                             E.hfit, by dsimp only [PinOneCtx.sfCur] at hm7; framecalc using hm7,
                             fun vi32 pos5 err5 m5 hpos5 hm5 herr5 hu3 => ?_⟩
@@ -1035,7 +1047,7 @@ private theorem dec_pin_live_1_wp {Γ : Env}
                                 rcases hKeep5 with ⟨_, hm5⟩; clear hKeep5C; apply hJv
                                 sym => fsteps; ftactic =>
                                   refine sf_wp_call_m hMV.hDec
-                                    (lkDecObjSpec_mono dmMd) ?_
+                                    (lkDecObjSpec_mono (dmMd G)) ?_
                                     (fun _ _ h => h)
                                   refine ⟨st7, E.roots, E.sfCur pos5 err5,
                                     by dsimp only [PinOneCtx.sfCur]; unfold sfCursorMem
@@ -1062,13 +1074,13 @@ private theorem dec_pin_live_1_wp {Γ : Env}
                             have hdenV0 := E.htdE.2.1 vi.toNat hviSz hviLt
                             have hvPosR : 0 < E.roots (E.eps[vi.toNat]'hviLt) :=
                               E.hsubE _ (bagOfNzList_pos_of_getElem hviLt
-                                (dmMd.den_ne_zero E.st _ _ hdenV0))
+                                ((dmMd G).den_ne_zero E.st _ _ hdenV0))
                             have hKeep5C : ∃ _ : Unit, _ := ⟨(), hm5Chk⟩; clear hm5Chk
                             sym => fsteps_nogrp; ftactic =>
                               rintro ⟨_Jv, ⟨⟩⟩ ⟨_, _⟩; rcases hKeep5C with ⟨_, hm5Chk⟩
                               sym => fsteps; ftactic =>
                                 rcases hKeep5 with ⟨_, hm5⟩; clear hm5Chk
-                                refine sf_wp_call_m hHints (univDecHintsSpec_mono dmMd) ?_
+                                refine sf_wp_call_m hHints (univDecHintsSpec_mono (dmMd G)) ?_
                                   (fun _ _ h => h)
                                 refine ⟨E.buf, E.bs, pos5, E.pad, st7,
                                   bagAdd (bagSingle cv) E.roots, E.Ftbl, hpos5, E.hfit,
@@ -1079,7 +1091,7 @@ private theorem dec_pin_live_1_wp {Γ : Env}
                                 · subst hh0; clear hAfterCi; sym => fsteps; ftactic =>
                                     rw [bagAdd_swap2] at hm6
                                     refine sf_wp_call_m hMV.hDec
-                                      (lkDecObjSpec_mono dmMd)
+                                      (lkDecObjSpec_mono (dmMd G))
                                       ?_ (fun _ _ h => h)
                                     refine ⟨st8, bagAdd ex8 E.roots, E.sfCur pos6 err6,
                                       by dsimp only [PinOneCtx.sfCur]; framecalc using hm6,
@@ -1093,7 +1105,7 @@ private theorem dec_pin_live_1_wp {Γ : Env}
                                   subst he60; subst hex8; sym => fsteps; ftactic =>
                                     refine sf_wp_call_m hU8 univCurU8Spec_mono ?_ (fun _ _ h => h)
                                     refine ⟨E.buf, E.bs, pos6, 0#32, E.pad,
-                                      dmMd.inv rt st8 (bagAdd (bagSingle hints)
+                                      (dmMd G).inv rt st8 (bagAdd (bagSingle hints)
                                         (bagAdd (bagSingle cv) E.roots)) ⋆ E.Ftbl, hpos6, E.hfit,
                                       by framecalc using hm6,
                                       fun saf pos7 err7 m7 hpos7 hm7 herr7 hu8s => ?_⟩
@@ -1102,7 +1114,7 @@ private theorem dec_pin_live_1_wp {Γ : Env}
                                     · clear hAfterCi; sym => fsteps; ftactic =>
                                         rw [bagAdd_swap2] at hm7
                                         refine sf_wp_call_m hMV.hDec
-                                          (lkDecObjSpec_mono dmMd) ?_ (fun _ _ h => h)
+                                          (lkDecObjSpec_mono (dmMd G)) ?_ (fun _ _ h => h)
                                         refine ⟨st8, bagAdd (bagSingle hints) E.roots,
                                           E.sfCur pos7 err7,
                                           by dsimp only [PinOneCtx.sfCur]; unfold sfCursorMem
@@ -1110,7 +1122,7 @@ private theorem dec_pin_live_1_wp {Γ : Env}
                                           fun _ stD1 exD1 mD1 hpD1 hmD1 => ?_⟩
                                         rw [bagAdd_swap2] at hmD1; sym => fsteps; ftactic =>
                                           refine sf_wp_call_m hMV.hDec
-                                            (lkDecObjSpec_mono dmMd) ?_ (fun _ _ h => h)
+                                            (lkDecObjSpec_mono (dmMd G)) ?_ (fun _ _ h => h)
                                           refine ⟨stD1, bagAdd exD1 E.roots, E.sfCur pos7 err7,
                                             hmD1, fun _ stD2 exD2 mD2 hpD2 hmD2 => ?_⟩
                                           rw [← bagAdd_assoc] at hmD2; sym => fsteps; ftactic =>
@@ -1127,7 +1139,7 @@ private theorem dec_pin_live_1_wp {Γ : Env}
                                           Rv7) m7 := by
                                         have h1 := univ_array64_cell_at hviLt
                                           (Nat.le_of_lt E.hfitEp)
-                                          (R := dmMd.inv rt st8 (bagAdd (bagSingle hints)
+                                          (R := (dmMd G).inv rt st8 (bagAdd (bagSingle hints)
                                               (bagAdd (bagSingle cv) E.roots)) ⋆ cell64 c E.buf ⋆
                                             cell64 (c + 8#64) (BitVec.ofNat 64 E.bs.length) ⋆
                                             cell64 (c + 16#64) (BitVec.ofNat 64 pos7) ⋆
@@ -1144,7 +1156,7 @@ private theorem dec_pin_live_1_wp {Γ : Env}
                                         unfold lkSfDecTablesMem at h1
                                         exact ⟨_, by framecalc using h1⟩
                                       have hKeep7 :
-                                        ∃ _ : Unit, (dmMd.inv rt st8 (bagAdd
+                                        ∃ _ : Unit, ((dmMd G).inv rt st8 (bagAdd
                                           (bagSingle hints) (bagAdd (bagSingle cv) E.roots)) ⋆
                                           E.sfCur pos7 0#32) m7 :=
                                         ⟨(), by dsimp only [PinOneCtx.sfCur]; unfold sfCursorMem
@@ -1152,7 +1164,7 @@ private theorem dec_pin_live_1_wp {Γ : Env}
                                       clear hm7; sym => fsteps; ftactic =>
                                         rcases hKeep7 with ⟨_, hm7⟩; clear hm7V
                                         refine sf_wp_call_m hMV.hInc
-                                          (lkIncObjSpec_mono dmMd) ?_ (fun _ _ h => h)
+                                          (lkIncObjSpec_mono (dmMd G)) ?_ (fun _ _ h => h)
                                         refine ⟨rt, st8, bagAdd (bagSingle hints)
                                             (bagAdd (bagSingle cv) E.roots), E.sfCur pos7 0#32,
                                           bagAdd_pos_right (bagAdd_pos_right hvPosR), hm7,
@@ -1166,7 +1178,7 @@ private theorem dec_pin_live_1_wp {Γ : Env}
                                           rcases hKeep9 with ⟨_, hm9⟩; clear hm9V
                                           refine sf_wp_call_scalar hMV.hListNil ?_
                                           obtain ⟨st10, hp10, hdenAll, hm10⟩ :=
-                                            dmMd.scalar_intro rt st9
+                                            (dmMd G).scalar_intro rt st9
                                             (bagAdd (bagSingle (E.eps[vi.toNat]'hviLt))
                                               (bagAdd (bagSingle hints)
                                                 (bagAdd (bagSingle cv) E.roots)))
@@ -1174,7 +1186,7 @@ private theorem dec_pin_live_1_wp {Γ : Env}
                                             LkDecScalarVal.nameListNil hm9
                                           clear hm9
                                           have hp010 :
-                                              dmMd.PreservesRoots E.st st10 E.roots :=
+                                              (dmMd G).PreservesRoots E.st st10 E.roots :=
                                             ((hp07.trans (DecodeModel.PreservesRoots.of_add_right
                                               hp8)).trans (DecodeModel.PreservesRoots.of_add_right
                                                 (DecodeModel.PreservesRoots.of_add_right
@@ -1191,7 +1203,7 @@ private theorem dec_pin_live_1_wp {Γ : Env}
                                             funext q; dsimp only [bagAdd]; omega
                                           rw [hbag4] at hm10
                                           refine sf_wp_call_m hMV.hDefnValMk
-                                            (lkDefnValMkObjSpec_mono dmMd) ?_
+                                            (lkDefnValMkObjSpec_mono (dmMd G)) ?_
                                             (fun _ _ h => h)
                                           refine ⟨st10, E.roots, cvM, E.evs[vi.toNat]'hviSz, hM, [],
                                             E.sfCur pos7 0#32,
@@ -1219,7 +1231,7 @@ private theorem dec_pin_live_1_wp {Γ : Env}
                                             fun dv st11 m11 hdvNe hp11 hdenDv hm11 => ?_⟩
                                           sym => fsteps; ftactic =>
                                             refine sf_wp_call_m hMV.hCinfoDefn
-                                              (lkCtor1ObjSpec_mono dmMd _) ?_
+                                              (lkCtor1ObjSpec_mono (dmMd G) _) ?_
                                               (fun _ _ h => h)
                                             refine ⟨st11, E.roots, _,
                                               .cinfo (.defnInfo ⟨cvM, E.evs[vi.toNat]'hviSz, hM,
@@ -1247,14 +1259,14 @@ private theorem dec_pin_live_1_wp {Γ : Env}
                                                   dsimp only [Option.bind]; rw [hhDec]
                                                   dsimp only [Option.bind]; rw [hu8sEq]; rfl⟩
 
-private theorem dec_pin_live_2_wp {Γ : Env}
+private theorem dec_pin_live_2_wp {G : List RegionEntry → Prop} {Γ : Env}
     (hU8 : Γ.Has "lk_sf_cur_u8" univCurU8Spec)
     (hU32 : Γ.Has "lk_sf_cur_u32" univCurU32Spec)
     (hU64 : Γ.Has "lk_sf_cur_u64" univCurU64Spec)
-    (hIdx : Γ.Has "lk_sf_dec_idx_list" (univDecIdxListSpec dmMd))
-    (hMV : PinNoMdSpecs Γ)
+    (hIdx : Γ.Has "lk_sf_dec_idx_list" (univDecIdxListSpec (dmMd G)))
+    (hMV : PinNoMdSpecs G Γ)
     {rt c tbl out : BitVec 64} {m : Mem 64} {Q : Post [i32]} {X : XPost}
-    (E : PinOneCtx dmMd rt c tbl out m Q) (hlt : E.pos < E.bs.length)
+    (E : PinOneCtx (dmMd G) rt c tbl out m Q) (hlt : E.pos < E.bs.length)
     (hcvOk : pinHasValidCval E.nvs E.ne.toNat (E.bs.drop (E.pos + 1)))
     (hpk : (E.bs[E.pos]'hlt).toBitVec.setWidth 32 = 2#32) :
     Func.wp Γ lk_sf_dec_pin_one.body (rt, c, tbl, out, ()) m Q X := by
@@ -1263,7 +1275,7 @@ private theorem dec_pin_live_2_wp {Γ : Env}
   have hlen1 := pin_u32_len_ge hd1; have hlen2 := pin_u32_len_ge hd2
   dsimp [lk_sf_dec_pin_one]; unfold Func.wp lk_sf_dec_pin_one_body
   refine sf_wp_call_m hU8 univCurU8Spec_mono ?_ (fun _ _ h => h)
-  refine ⟨E.buf, E.bs, E.pos, 0#32, E.pad, dmMd.inv rt E.st E.roots ⋆ E.Ftbl,
+  refine ⟨E.buf, E.bs, E.pos, 0#32, E.pad, (dmMd G).inv rt E.st E.roots ⋆ E.Ftbl,
     E.hpos, E.hfit, by have hm0 := E.hm; dsimp only [PinOneCtx.Ftbl]; framecalc using hm0,
     fun pk pos1 err1 m1 hpos1 hm1 herr1 hu8 => ?_⟩
   have he1 : err1 = 0#32 := herr1.mpr ⟨rfl, by omega⟩; subst he1
@@ -1276,7 +1288,7 @@ private theorem dec_pin_live_2_wp {Γ : Env}
   unfold sfCursorMem at hm1; sym => fsteps; ftactic =>
     refine sf_wp_call_m hU32 univCurU32Spec_mono ?_ (fun _ _ h => h)
     refine ⟨E.buf, E.bs, pos1, 0#32, E.pad,
-      dmMd.inv rt E.st E.roots ⋆ E.Ftbl, hpos1, E.hfit,
+      (dmMd G).inv rt E.st E.roots ⋆ E.Ftbl, hpos1, E.hfit,
       by unfold sfCursorMem; framecalc using hm1, fun ni32 pos2 err2 m2 hpos2 hm2 herr2 hu1 => ?_⟩
     clear hm1; apply FC.Head.head_wp_zext rfl (by decide); dsimp only [Arg.val]
     have he2 : err2 = 0#32 := herr2.mpr ⟨rfl, hpos1Ge⟩; subst he2
@@ -1296,7 +1308,7 @@ private theorem dec_pin_live_2_wp {Γ : Env}
     clear hm2 hm2Np; sym => fsteps_nogrp; ftactic =>
       rintro ⟨_J0, ⟨⟩⟩ ⟨_, _⟩; rcases hKeepNp with ⟨_, hm2Np⟩; sym => fsteps; ftactic =>
         rcases hKeep2 with ⟨_, hm2⟩; clear hm2Np
-        refine sf_wp_call_m hIdx (univDecIdxListSpec_mono dmMd) ?_ (fun _ _ h => h)
+        refine sf_wp_call_m hIdx (univDecIdxListSpec_mono (dmMd G)) ?_ (fun _ _ h => h)
         refine ⟨LkName, LkDecVal.name, LkDecVal.nameList, E.buf, E.bs, pos2, 0#32, E.pad,
           E.st, E.nps, E.nvs, E.roots,
           lkSfDecTablesMem tbl E.np E.nn E.lp E.nl E.ep E.ne ⋆ array64 E.ep E.eps ⋆
@@ -1317,7 +1329,7 @@ private theorem dec_pin_live_2_wp {Γ : Env}
           sym => fsteps; ftactic =>
             refine sf_wp_call_m hU32 univCurU32Spec_mono ?_ (fun _ _ h => h)
             refine ⟨E.buf, E.bs, pos3, 0#32, E.pad,
-              dmMd.inv rt st3 (bagAdd (bagSingle lps) E.roots) ⋆ E.Ftbl, hpos3, E.hfit,
+              (dmMd G).inv rt st3 (bagAdd (bagSingle lps) E.roots) ⋆ E.Ftbl, hpos3, E.hfit,
               by dsimp only [PinOneCtx.Ftbl]; framecalc using hm3,
               fun ti32 pos4 err4 m4 hpos4 hm4 herr4 hu2 => ?_⟩
             clear hm3; apply FC.Head.head_wp_zext rfl (by decide); dsimp only [Arg.val]
@@ -1333,16 +1345,16 @@ private theorem dec_pin_live_2_wp {Γ : Env}
             have hdenE0 := E.htdE.2.1 ti.toNat htiSz htiLt
             have hnmPosR : 0 < E.roots (E.nps[ni.toNat]'hniLt) :=
               E.hsubN _
-                (bagOfNzList_pos_of_getElem hniLt (dmMd.den_ne_zero E.st _ _ hdenN0))
+                (bagOfNzList_pos_of_getElem hniLt ((dmMd G).den_ne_zero E.st _ _ hdenN0))
             have htyPosR : 0 < E.roots (E.eps[ti.toNat]'htiLt) :=
               E.hsubE _
-                (bagOfNzList_pos_of_getElem htiLt (dmMd.den_ne_zero E.st _ _ hdenE0))
+                (bagOfNzList_pos_of_getElem htiLt ((dmMd G).den_ne_zero E.st _ _ hdenE0))
             unfold sfCursorMem at hm4
             obtain ⟨Rchk4, hm4Chk⟩ := E.chk_ne_name_cell (stX := st3)
               (bX := bagAdd (bagSingle lps) E.roots) (posX := pos4) (mX := m4)
               hniLt (by framecalc using hm4)
             have hKeep4 :
-              ∃ _ : Unit, (dmMd.inv rt st3 (bagAdd (bagSingle lps) E.roots) ⋆
+              ∃ _ : Unit, ((dmMd G).inv rt st3 (bagAdd (bagSingle lps) E.roots) ⋆
                 E.sfCur pos4 0#32) m4 :=
               ⟨(), by dsimp only [PinOneCtx.sfCur]; unfold sfCursorMem; framecalc using hm4⟩
             have hKeep4C : ∃ _ : Unit, _ := ⟨(), hm4Chk⟩; clear hm4 hm4Chk
@@ -1350,7 +1362,7 @@ private theorem dec_pin_live_2_wp {Γ : Env}
               rintro ⟨_J1, ⟨⟩⟩ ⟨_, _⟩; rcases hKeep4C with ⟨_, hm4Chk⟩; sym => fsteps; ftactic =>
                 rcases hKeep4 with ⟨_, hm4⟩; clear hm4Chk
                 refine sf_wp_call_m hMV.hInc
-                  (lkIncObjSpec_mono dmMd) ?_ (fun _ _ h => h)
+                  (lkIncObjSpec_mono (dmMd G)) ?_ (fun _ _ h => h)
                 refine ⟨rt, st3, bagAdd (bagSingle lps) E.roots, E.sfCur pos4 0#32,
                   bagAdd_pos_right hnmPosR, hm4, fun st5 m5 hp5 hm5 => ?_⟩
                 clear hm4
@@ -1359,12 +1371,12 @@ private theorem dec_pin_live_2_wp {Γ : Env}
                 have hKeep5 : ∃ _ : Unit, _ := ⟨(), hm5⟩; clear hm5; sym => fsteps; ftactic =>
                   rcases hKeep5 with ⟨_, hm5⟩; clear hm5Ty
                   refine sf_wp_call_m hMV.hInc
-                    (lkIncObjSpec_mono dmMd) ?_ (fun _ _ h => h)
+                    (lkIncObjSpec_mono (dmMd G)) ?_ (fun _ _ h => h)
                   refine ⟨rt, st5, bagAdd (bagSingle (E.nps[ni.toNat]'hniLt))
                       (bagAdd (bagSingle lps) E.roots), E.sfCur pos4 0#32,
                     bagAdd_pos_right (bagAdd_pos_right htyPosR), hm5, fun st6 m6 hp6 hm6 => ?_⟩
                   clear hm5
-                  have hp36 : dmMd.PreservesRoots E.st st6 E.roots :=
+                  have hp36 : (dmMd G).PreservesRoots E.st st6 E.roots :=
                     (hp3.trans (DecodeModel.PreservesRoots.of_add_right hp5)).trans
                       (DecodeModel.PreservesRoots.of_add_right
                         (DecodeModel.PreservesRoots.of_add_right hp6))
@@ -1388,7 +1400,7 @@ private theorem dec_pin_live_2_wp {Γ : Env}
                       let cvM : LkConstantVal :=
                         { name := E.nvs[ni.toNat]'hniSz, levelParams := lpsM
                         , type := E.evs[ti.toNat]'htiSz }
-                      refine sf_wp_call_m hMV.hCvalMk (lkCtor3ObjSpec_mono dmMd _) ?_
+                      refine sf_wp_call_m hMV.hCvalMk (lkCtor3ObjSpec_mono (dmMd G) _) ?_
                         (fun _ _ h => h)
                       refine ⟨st6, E.roots, .name (E.nvs[ni.toNat]'hniSz), .nameList lpsM,
                         .expr (E.evs[ti.toNat]'htiSz), .cval cvM, E.sfCur pos4 0#32,
@@ -1406,19 +1418,19 @@ private theorem dec_pin_live_2_wp {Γ : Env}
                             exact E.fail hpos4 (hp36.trans hpO)
                               (by dsimp only [PinOneCtx.sfCur]; unfold sfCursorMem; framecalc),
                         fun cv st7 m7 hcvNe hp7 hdenCv hm7 => ?_⟩
-                      have hp07 : dmMd.PreservesRoots E.st st7 E.roots :=
+                      have hp07 : (dmMd G).PreservesRoots E.st st7 E.roots :=
                         hp36.trans hp7
                       sym => fsteps_nogrp; ftactic =>
                         rintro ⟨_Jci, ⟨⟩⟩ ⟨hJci, _⟩; dsimp only [Blocks.get] at hJci
                         have hAfterCi (ci : BitVec 64) (posF : Nat) (stF : DecodeSt) (exF : Bag)
                             (mF : Mem 64) (hposF : posF ≤ E.bs.length)
-                            (hpF : dmMd.PreservesRoots E.st stF E.roots)
-                            (hmF : (dmMd.inv rt stF (bagAdd exF E.roots) ⋆
+                            (hpF : (dmMd G).PreservesRoots E.st stF E.roots)
+                            (hmF : ((dmMd G).inv rt stF (bagAdd exF E.roots) ⋆
                               E.sfCur posF 0#32) mF)
                             (hOk : ci ≠ 0#64 → exF = bagSingle ci ∧
                               ∃ pM : UnivPinSpec, univDecPinOne E.nvs E.evs (E.bs.drop E.pos) =
                                 some (pM, E.bs.drop posF) ∧ pM.name = cvM.name ∧
-                                dmMd.denCinfo stF ci pM.expected ∧ 2 = pM.pinKind) :
+                                (dmMd G).denCinfo stF ci pM.expected ∧ 2 = pM.pinKind) :
                             _Jci (ci, ()) mF := by
                           apply hJci; clear hJci
                           exact pin_store_ci_wp hMV.hInc E hposF hniLt hniSz hdenN0 hnmPosR
@@ -1427,14 +1439,14 @@ private theorem dec_pin_live_2_wp {Γ : Env}
                         sym => fsteps; ftactic =>
                           refine sf_wp_call_m hU64 univCurU64Spec_mono ?_ (fun _ _ h => h)
                           refine ⟨E.buf, E.bs, pos4, 0#32, E.pad,
-                            dmMd.inv rt st7 (bagAdd (bagSingle cv) E.roots) ⋆ E.Ftbl,
+                            (dmMd G).inv rt st7 (bagAdd (bagSingle cv) E.roots) ⋆ E.Ftbl,
                             hpos4,
                             E.hfit, by dsimp only [PinOneCtx.sfCur] at hm7; framecalc using hm7,
                             fun npV pos5 err5 m5 hpos5 hm5 herr5 hu64a => ?_⟩
                           clear hm7
                           refine sf_wp_call_m hU64 univCurU64Spec_mono ?_ (fun _ _ h => h)
                           refine ⟨E.buf, E.bs, pos5, err5, E.pad,
-                            dmMd.inv rt st7 (bagAdd (bagSingle cv) E.roots) ⋆ E.Ftbl,
+                            (dmMd G).inv rt st7 (bagAdd (bagSingle cv) E.roots) ⋆ E.Ftbl,
                             hpos5,
                             E.hfit, hm5, fun nidxV pos6 err6 m6 hpos6 hm6 herr6 hu64b => ?_⟩
                           clear hm5
@@ -1445,7 +1457,7 @@ private theorem dec_pin_live_2_wp {Γ : Env}
                           have hKeep6 : ∃ _ : Unit, _ := ⟨(), hm6⟩; clear hm6
                           sym => fsteps; ftactic =>
                             rcases hKeep6 with ⟨_, hm6⟩; clear hm6Np
-                            refine sf_wp_call_m hIdx (univDecIdxListSpec_mono dmMd) ?_
+                            refine sf_wp_call_m hIdx (univDecIdxListSpec_mono (dmMd G)) ?_
                               (fun _ _ h => h)
                             refine ⟨LkName, LkDecVal.name, LkDecVal.nameList, E.buf, E.bs, pos6,
                               err6, E.pad, st7, E.nps, E.nvs, bagAdd (bagSingle cv) E.roots,
@@ -1461,7 +1473,7 @@ private theorem dec_pin_live_2_wp {Γ : Env}
                             · subst hall0; clear hAfterCi; sym => fsteps; ftactic =>
                                 rw [bagAdd_swap2] at hm7
                                 refine sf_wp_call_m hMV.hDec
-                                  (lkDecObjSpec_mono dmMd) ?_
+                                  (lkDecObjSpec_mono (dmMd G)) ?_
                                   (fun _ _ h => h)
                                 refine ⟨st8, bagAdd ex8 E.roots, E.sfCur pos7 err7,
                                   by dsimp only [PinOneCtx.sfCur, PinOneCtx.Ftbl]
@@ -1475,7 +1487,7 @@ private theorem dec_pin_live_2_wp {Γ : Env}
                               subst he60; subst he70; subst hex8
                               have ⟨he50, _⟩ := herr6.mp rfl
                               have ⟨_, hu64aEq⟩ := hu64a he50; have ⟨_, hu64bEq⟩ := hu64b rfl
-                              have hp08 : dmMd.PreservesRoots E.st st8 E.roots :=
+                              have hp08 : (dmMd G).PreservesRoots E.st st8 E.roots :=
                                 hp07.trans (DecodeModel.PreservesRoots.of_add_right hp8)
                               obtain ⟨Rnp7, hm7Np⟩ : ∃ Rnp7, (cell64 tbl E.np ⋆
                                   cell64 (tbl + 8#64) E.nn ⋆ Rnp7) m7 := by
@@ -1483,7 +1495,7 @@ private theorem dec_pin_live_2_wp {Γ : Env}
                               have hKeep7 : ∃ _ : Unit, _ := ⟨(), hm7⟩; clear hm7
                               sym => fsteps; ftactic =>
                                 rcases hKeep7 with ⟨_, hm7⟩; clear hm7Np
-                                refine sf_wp_call_m hIdx (univDecIdxListSpec_mono dmMd) ?_
+                                refine sf_wp_call_m hIdx (univDecIdxListSpec_mono (dmMd G)) ?_
                                   (fun _ _ h => h)
                                 refine ⟨LkName, LkDecVal.name, LkDecVal.nameList, E.buf, E.bs, pos7,
                                   0#32, E.pad, st8, E.nps, E.nvs,
@@ -1506,7 +1518,7 @@ private theorem dec_pin_live_2_wp {Γ : Env}
                                       funext q; dsimp only [bagAdd]; omega
                                     rw [hsw1] at hm8
                                     refine sf_wp_call_m hMV.hDec
-                                      (lkDecObjSpec_mono dmMd)
+                                      (lkDecObjSpec_mono (dmMd G))
                                       ?_ (fun _ _ h => h)
                                     refine ⟨st9, bagAdd (bagSingle allO) (bagAdd ex9 E.roots),
                                       E.sfCur pos8 err8,
@@ -1515,7 +1527,7 @@ private theorem dec_pin_live_2_wp {Γ : Env}
                                       fun _ stD1 exD1 mD1 hpD1 hmD1 => ?_⟩
                                     rw [bag_swap_head2] at hmD1; sym => fsteps; ftactic =>
                                       refine sf_wp_call_m hMV.hDec
-                                        (lkDecObjSpec_mono dmMd)
+                                        (lkDecObjSpec_mono (dmMd G))
                                         ?_ (fun _ _ h => h)
                                       refine ⟨stD1, bagAdd exD1 (bagAdd ex9 E.roots),
                                         E.sfCur pos8 err8, hmD1,
@@ -1533,7 +1545,7 @@ private theorem dec_pin_live_2_wp {Γ : Env}
                                             (DecodeModel.PreservesRoots.of_add_right hpD2))) hmD2
                                 · obtain ⟨_, he80, hex9, ctsM, hctsDec, hdenCts⟩ := hctsOk hcts0
                                   subst he80; subst hex9
-                                  have hp09 : dmMd.PreservesRoots E.st st9 E.roots :=
+                                  have hp09 : (dmMd G).PreservesRoots E.st st9 E.roots :=
                                     hp08.trans (DecodeModel.PreservesRoots.of_add_right
                                       (DecodeModel.PreservesRoots.of_add_right hp9))
                                   let r9 := bagAdd (bagSingle ctsO) (bagAdd (bagSingle allO)
@@ -1541,13 +1553,13 @@ private theorem dec_pin_live_2_wp {Γ : Env}
                                   sym => fsteps; ftactic =>
                                     refine sf_wp_call_m hU64 univCurU64Spec_mono ?_ (fun _ _ h => h)
                                     refine ⟨E.buf, E.bs, pos8, 0#32, E.pad,
-                                      dmMd.inv rt st9 r9 ⋆ E.Ftbl, hpos8, E.hfit,
+                                      (dmMd G).inv rt st9 r9 ⋆ E.Ftbl, hpos8, E.hfit,
                                       by dsimp only [r9, PinOneCtx.Ftbl]; framecalc using hm8,
                                       fun nnV pos9 err9 m9 hpos9 hm9 herr9 hu64c => ?_⟩
                                     clear hm8
                                     refine sf_wp_call_m hU8 univCurU8Spec_mono ?_ (fun _ _ h => h)
                                     refine ⟨E.buf, E.bs, pos9, err9, E.pad,
-                                      dmMd.inv rt st9 r9 ⋆ E.Ftbl, hpos9, E.hfit, hm9,
+                                      (dmMd G).inv rt st9 r9 ⋆ E.Ftbl, hpos9, E.hfit, hm9,
                                       fun fl pos10 err10 m10 hpos10 hm10 herr10 hufl => ?_⟩
                                     clear hm9; unfold sfCursorMem at hm10
                                     by_cases he10 : err10 ≠ 0#32
@@ -1585,11 +1597,11 @@ private theorem dec_pin_live_2_wp {Γ : Env}
                                           fun nnN stC exC mC hpC hnnOk hmC => ?_
                                         clear hmB
                                         let prR :=
-                                          @DecodeModel.PreservesRoots.of_add_right dmMd
-                                        have hp9C : dmMd.PreservesRoots st9 stC r9 :=
+                                          @DecodeModel.PreservesRoots.of_add_right (dmMd G)
+                                        have hp9C : (dmMd G).PreservesRoots st9 stC r9 :=
                                           (hpA.trans (prR (prR hpB))).trans
                                             (prR (prR (prR (prR hpC))))
-                                        have hp0C : dmMd.PreservesRoots E.st stC E.roots :=
+                                        have hp0C : (dmMd G).PreservesRoots E.st stC E.roots :=
                                           hp09.trans (prR (prR (prR hp9C)))
                                         by_cases hnat0 : npN = 0#64 ∨ niN = 0#64 ∨ nnN = 0#64
                                         · clear hAfterCi
@@ -1695,14 +1707,14 @@ private theorem dec_pin_live_2_wp {Γ : Env}
                                                   dsimp only [Option.bind]; rw [huflEq]; rfl
                                                 clear hAfterCi; sym => fsteps
 
-private theorem dec_pin_live_3_wp {Γ : Env}
+private theorem dec_pin_live_3_wp {G : List RegionEntry → Prop} {Γ : Env}
     (hU8 : Γ.Has "lk_sf_cur_u8" univCurU8Spec)
     (hU32 : Γ.Has "lk_sf_cur_u32" univCurU32Spec)
     (hU64 : Γ.Has "lk_sf_cur_u64" univCurU64Spec)
-    (hIdx : Γ.Has "lk_sf_dec_idx_list" (univDecIdxListSpec dmMd))
-    (hMV : PinNoMdSpecs Γ)
+    (hIdx : Γ.Has "lk_sf_dec_idx_list" (univDecIdxListSpec (dmMd G)))
+    (hMV : PinNoMdSpecs G Γ)
     {rt c tbl out : BitVec 64} {m : Mem 64} {Q : Post [i32]} {X : XPost}
-    (E : PinOneCtx dmMd rt c tbl out m Q) (hlt : E.pos < E.bs.length)
+    (E : PinOneCtx (dmMd G) rt c tbl out m Q) (hlt : E.pos < E.bs.length)
     (hcvOk : pinHasValidCval E.nvs E.ne.toNat (E.bs.drop (E.pos + 1)))
     (hpk : (E.bs[E.pos]'hlt).toBitVec.setWidth 32 = 3#32) :
     Func.wp Γ lk_sf_dec_pin_one.body (rt, c, tbl, out, ()) m Q X := by
@@ -1711,7 +1723,7 @@ private theorem dec_pin_live_3_wp {Γ : Env}
   have hlen1 := pin_u32_len_ge hd1; have hlen2 := pin_u32_len_ge hd2
   dsimp [lk_sf_dec_pin_one]; unfold Func.wp lk_sf_dec_pin_one_body
   refine sf_wp_call_m hU8 univCurU8Spec_mono ?_ (fun _ _ h => h)
-  refine ⟨E.buf, E.bs, E.pos, 0#32, E.pad, dmMd.inv rt E.st E.roots ⋆ E.Ftbl,
+  refine ⟨E.buf, E.bs, E.pos, 0#32, E.pad, (dmMd G).inv rt E.st E.roots ⋆ E.Ftbl,
     E.hpos, E.hfit, by have hm0 := E.hm; dsimp only [PinOneCtx.Ftbl]; framecalc using hm0,
     fun pk pos1 err1 m1 hpos1 hm1 herr1 hu8 => ?_⟩
   have he1 : err1 = 0#32 := herr1.mpr ⟨rfl, by omega⟩; subst he1
@@ -1724,7 +1736,7 @@ private theorem dec_pin_live_3_wp {Γ : Env}
   unfold sfCursorMem at hm1; sym => fsteps; ftactic =>
     refine sf_wp_call_m hU32 univCurU32Spec_mono ?_ (fun _ _ h => h)
     refine ⟨E.buf, E.bs, pos1, 0#32, E.pad,
-      dmMd.inv rt E.st E.roots ⋆ E.Ftbl, hpos1, E.hfit,
+      (dmMd G).inv rt E.st E.roots ⋆ E.Ftbl, hpos1, E.hfit,
       by unfold sfCursorMem; framecalc using hm1, fun ni32 pos2 err2 m2 hpos2 hm2 herr2 hu1 => ?_⟩
     clear hm1; apply FC.Head.head_wp_zext rfl (by decide); dsimp only [Arg.val]
     have he2 : err2 = 0#32 := herr2.mpr ⟨rfl, hpos1Ge⟩; subst he2
@@ -1744,7 +1756,7 @@ private theorem dec_pin_live_3_wp {Γ : Env}
     clear hm2 hm2Np; sym => fsteps_nogrp; ftactic =>
       rintro ⟨_J0, ⟨⟩⟩ ⟨_, _⟩; rcases hKeepNp with ⟨_, hm2Np⟩; sym => fsteps; ftactic =>
         rcases hKeep2 with ⟨_, hm2⟩; clear hm2Np
-        refine sf_wp_call_m hIdx (univDecIdxListSpec_mono dmMd) ?_ (fun _ _ h => h)
+        refine sf_wp_call_m hIdx (univDecIdxListSpec_mono (dmMd G)) ?_ (fun _ _ h => h)
         refine ⟨LkName, LkDecVal.name, LkDecVal.nameList, E.buf, E.bs, pos2, 0#32, E.pad,
           E.st, E.nps, E.nvs, E.roots,
           lkSfDecTablesMem tbl E.np E.nn E.lp E.nl E.ep E.ne ⋆ array64 E.ep E.eps ⋆
@@ -1765,7 +1777,7 @@ private theorem dec_pin_live_3_wp {Γ : Env}
           sym => fsteps; ftactic =>
             refine sf_wp_call_m hU32 univCurU32Spec_mono ?_ (fun _ _ h => h)
             refine ⟨E.buf, E.bs, pos3, 0#32, E.pad,
-              dmMd.inv rt st3 (bagAdd (bagSingle lps) E.roots) ⋆ E.Ftbl, hpos3, E.hfit,
+              (dmMd G).inv rt st3 (bagAdd (bagSingle lps) E.roots) ⋆ E.Ftbl, hpos3, E.hfit,
               by dsimp only [PinOneCtx.Ftbl]; framecalc using hm3,
               fun ti32 pos4 err4 m4 hpos4 hm4 herr4 hu2 => ?_⟩
             clear hm3; apply FC.Head.head_wp_zext rfl (by decide); dsimp only [Arg.val]
@@ -1781,16 +1793,16 @@ private theorem dec_pin_live_3_wp {Γ : Env}
             have hdenE0 := E.htdE.2.1 ti.toNat htiSz htiLt
             have hnmPosR : 0 < E.roots (E.nps[ni.toNat]'hniLt) :=
               E.hsubN _
-                (bagOfNzList_pos_of_getElem hniLt (dmMd.den_ne_zero E.st _ _ hdenN0))
+                (bagOfNzList_pos_of_getElem hniLt ((dmMd G).den_ne_zero E.st _ _ hdenN0))
             have htyPosR : 0 < E.roots (E.eps[ti.toNat]'htiLt) :=
               E.hsubE _
-                (bagOfNzList_pos_of_getElem htiLt (dmMd.den_ne_zero E.st _ _ hdenE0))
+                (bagOfNzList_pos_of_getElem htiLt ((dmMd G).den_ne_zero E.st _ _ hdenE0))
             unfold sfCursorMem at hm4
             obtain ⟨Rchk4, hm4Chk⟩ := E.chk_ne_name_cell (stX := st3)
               (bX := bagAdd (bagSingle lps) E.roots) (posX := pos4) (mX := m4)
               hniLt (by framecalc using hm4)
             have hKeep4 :
-              ∃ _ : Unit, (dmMd.inv rt st3 (bagAdd (bagSingle lps) E.roots) ⋆
+              ∃ _ : Unit, ((dmMd G).inv rt st3 (bagAdd (bagSingle lps) E.roots) ⋆
                 E.sfCur pos4 0#32) m4 :=
               ⟨(), by dsimp only [PinOneCtx.sfCur]; unfold sfCursorMem; framecalc using hm4⟩
             have hKeep4C : ∃ _ : Unit, _ := ⟨(), hm4Chk⟩; clear hm4 hm4Chk
@@ -1798,7 +1810,7 @@ private theorem dec_pin_live_3_wp {Γ : Env}
               rintro ⟨_J1, ⟨⟩⟩ ⟨_, _⟩; rcases hKeep4C with ⟨_, hm4Chk⟩; sym => fsteps; ftactic =>
                 rcases hKeep4 with ⟨_, hm4⟩; clear hm4Chk
                 refine sf_wp_call_m hMV.hInc
-                  (lkIncObjSpec_mono dmMd) ?_ (fun _ _ h => h)
+                  (lkIncObjSpec_mono (dmMd G)) ?_ (fun _ _ h => h)
                 refine ⟨rt, st3, bagAdd (bagSingle lps) E.roots, E.sfCur pos4 0#32,
                   bagAdd_pos_right hnmPosR, hm4, fun st5 m5 hp5 hm5 => ?_⟩
                 clear hm4
@@ -1807,12 +1819,12 @@ private theorem dec_pin_live_3_wp {Γ : Env}
                 have hKeep5 : ∃ _ : Unit, _ := ⟨(), hm5⟩; clear hm5; sym => fsteps; ftactic =>
                   rcases hKeep5 with ⟨_, hm5⟩; clear hm5Ty
                   refine sf_wp_call_m hMV.hInc
-                    (lkIncObjSpec_mono dmMd) ?_ (fun _ _ h => h)
+                    (lkIncObjSpec_mono (dmMd G)) ?_ (fun _ _ h => h)
                   refine ⟨rt, st5, bagAdd (bagSingle (E.nps[ni.toNat]'hniLt))
                       (bagAdd (bagSingle lps) E.roots), E.sfCur pos4 0#32,
                     bagAdd_pos_right (bagAdd_pos_right htyPosR), hm5, fun st6 m6 hp6 hm6 => ?_⟩
                   clear hm5
-                  have hp36 : dmMd.PreservesRoots E.st st6 E.roots :=
+                  have hp36 : (dmMd G).PreservesRoots E.st st6 E.roots :=
                     (hp3.trans (DecodeModel.PreservesRoots.of_add_right hp5)).trans
                       (DecodeModel.PreservesRoots.of_add_right
                         (DecodeModel.PreservesRoots.of_add_right hp6))
@@ -1836,7 +1848,7 @@ private theorem dec_pin_live_3_wp {Γ : Env}
                       let cvM : LkConstantVal :=
                         { name := E.nvs[ni.toNat]'hniSz, levelParams := lpsM
                         , type := E.evs[ti.toNat]'htiSz }
-                      refine sf_wp_call_m hMV.hCvalMk (lkCtor3ObjSpec_mono dmMd _) ?_
+                      refine sf_wp_call_m hMV.hCvalMk (lkCtor3ObjSpec_mono (dmMd G) _) ?_
                         (fun _ _ h => h)
                       refine ⟨st6, E.roots, .name (E.nvs[ni.toNat]'hniSz), .nameList lpsM,
                         .expr (E.evs[ti.toNat]'htiSz), .cval cvM, E.sfCur pos4 0#32,
@@ -1854,19 +1866,19 @@ private theorem dec_pin_live_3_wp {Γ : Env}
                             exact E.fail hpos4 (hp36.trans hpO)
                               (by dsimp only [PinOneCtx.sfCur]; unfold sfCursorMem; framecalc),
                         fun cv st7 m7 hcvNe hp7 hdenCv hm7 => ?_⟩
-                      have hp07 : dmMd.PreservesRoots E.st st7 E.roots :=
+                      have hp07 : (dmMd G).PreservesRoots E.st st7 E.roots :=
                         hp36.trans hp7
                       sym => fsteps_nogrp; ftactic =>
                         rintro ⟨_Jci, ⟨⟩⟩ ⟨hJci, _⟩; dsimp only [Blocks.get] at hJci
                         have hAfterCi (ci : BitVec 64) (posF : Nat) (stF : DecodeSt) (exF : Bag)
                             (mF : Mem 64) (hposF : posF ≤ E.bs.length)
-                            (hpF : dmMd.PreservesRoots E.st stF E.roots)
-                            (hmF : (dmMd.inv rt stF (bagAdd exF E.roots) ⋆
+                            (hpF : (dmMd G).PreservesRoots E.st stF E.roots)
+                            (hmF : ((dmMd G).inv rt stF (bagAdd exF E.roots) ⋆
                               E.sfCur posF 0#32) mF)
                             (hOk : ci ≠ 0#64 → exF = bagSingle ci ∧
                               ∃ pM : UnivPinSpec, univDecPinOne E.nvs E.evs (E.bs.drop E.pos) =
                                 some (pM, E.bs.drop posF) ∧ pM.name = cvM.name ∧
-                                dmMd.denCinfo stF ci pM.expected ∧ 3 = pM.pinKind) :
+                                (dmMd G).denCinfo stF ci pM.expected ∧ 3 = pM.pinKind) :
                             _Jci (ci, ()) mF := by
                           apply hJci; clear hJci
                           exact pin_store_ci_wp hMV.hInc E hposF hniLt hniSz hdenN0 hnmPosR
@@ -1876,7 +1888,7 @@ private theorem dec_pin_live_3_wp {Γ : Env}
                           let r7 := bagAdd (bagSingle cv) E.roots
                           refine sf_wp_call_m hU32 univCurU32Spec_mono ?_ (fun _ _ h => h)
                           refine ⟨E.buf, E.bs, pos4, 0#32, E.pad,
-                            dmMd.inv rt st7 r7 ⋆ E.Ftbl,
+                            (dmMd G).inv rt st7 r7 ⋆ E.Ftbl,
                             hpos4, E.hfit, by dsimp only [r7, PinOneCtx.sfCur] at hm7 ⊢
                                               framecalc using hm7,
                             fun ind32 pos5 err5 m5 hpos5 hm5 herr5 hu3 => ?_⟩
@@ -1884,22 +1896,22 @@ private theorem dec_pin_live_3_wp {Γ : Env}
                           dsimp only [Arg.val]
                           refine sf_wp_call_m hU64 univCurU64Spec_mono ?_ (fun _ _ h => h)
                           refine ⟨E.buf, E.bs, pos5, err5, E.pad,
-                            dmMd.inv rt st7 r7 ⋆ E.Ftbl,
+                            (dmMd G).inv rt st7 r7 ⋆ E.Ftbl,
                             hpos5, E.hfit, hm5, fun cidxV pos6 err6 m6 hpos6 hm6 herr6 hu64a => ?_⟩
                           clear hm5
                           refine sf_wp_call_m hU64 univCurU64Spec_mono ?_ (fun _ _ h => h)
                           refine ⟨E.buf, E.bs, pos6, err6, E.pad,
-                            dmMd.inv rt st7 r7 ⋆ E.Ftbl,
+                            (dmMd G).inv rt st7 r7 ⋆ E.Ftbl,
                             hpos6, E.hfit, hm6, fun npV pos7 err7 m7 hpos7 hm7 herr7 hu64b => ?_⟩
                           clear hm6
                           refine sf_wp_call_m hU64 univCurU64Spec_mono ?_ (fun _ _ h => h)
                           refine ⟨E.buf, E.bs, pos7, err7, E.pad,
-                            dmMd.inv rt st7 r7 ⋆ E.Ftbl,
+                            (dmMd G).inv rt st7 r7 ⋆ E.Ftbl,
                             hpos7, E.hfit, hm7, fun nfV pos8 err8 m8 hpos8 hm8 herr8 hu64c => ?_⟩
                           clear hm7
                           refine sf_wp_call_m hU8 univCurU8Spec_mono ?_ (fun _ _ h => h)
                           refine ⟨E.buf, E.bs, pos8, err8, E.pad,
-                            dmMd.inv rt st7 r7 ⋆ E.Ftbl,
+                            (dmMd G).inv rt st7 r7 ⋆ E.Ftbl,
                             hpos8, E.hfit, hm8, fun iu pos9 err9 m9 hpos9 hm9 herr9 hui => ?_⟩
                           clear hm8
                           let indI : BitVec 64 := ind32.setWidth 64
@@ -1919,7 +1931,7 @@ private theorem dec_pin_live_3_wp {Γ : Env}
                                 rcases hKeep9 with ⟨_, hm9⟩; clear hKeep9C; apply hJ3
                                 sym => fsteps; ftactic =>
                                   refine sf_wp_call_m hMV.hDec
-                                    (lkDecObjSpec_mono dmMd) ?_
+                                    (lkDecObjSpec_mono (dmMd G)) ?_
                                     (fun _ _ h => h)
                                   refine ⟨st7, E.roots, E.sfCur pos9 err9,
                                     by dsimp only [r7, PinOneCtx.sfCur] at hm9 ⊢
@@ -1950,7 +1962,7 @@ private theorem dec_pin_live_3_wp {Γ : Env}
                             have hdenInd0 := E.htdN.2.1 indI.toNat hindSz hindLt
                             have hindPosR : 0 < E.roots (E.nps[indI.toNat]'hindLt) :=
                               E.hsubN _ (bagOfNzList_pos_of_getElem hindLt
-                                (dmMd.den_ne_zero E.st _ _ hdenInd0))
+                                ((dmMd G).den_ne_zero E.st _ _ hdenInd0))
                             have hKeep9C : ∃ _ : Unit, _ := ⟨(), hm9Chk⟩; clear hm9Chk
                             sym => fsteps_nogrp; ftactic =>
                               rintro ⟨_J3, ⟨⟩⟩ ⟨_, _⟩; rcases hKeep9C with ⟨_, hm9Chk⟩
@@ -1967,14 +1979,14 @@ private theorem dec_pin_live_3_wp {Γ : Env}
                                 refine nat_u64_opt_cps hMV.hNatU64 (F := E.sfCur pos9 0#32) hmB
                                   fun nfN stC exC mC hpC hnfOk hmC => ?_
                                 clear hmB
-                                have hp7C : dmMd.PreservesRoots st7 stC r7 :=
+                                have hp7C : (dmMd G).PreservesRoots st7 stC r7 :=
                                   (hpA.trans (DecodeModel.PreservesRoots.of_add_right
                                     (DecodeModel.PreservesRoots.of_add_right hpB))).trans
                                     (DecodeModel.PreservesRoots.of_add_right
                                       (DecodeModel.PreservesRoots.of_add_right
                                         (DecodeModel.PreservesRoots.of_add_right
                                           (DecodeModel.PreservesRoots.of_add_right hpC))))
-                                have hp0C : dmMd.PreservesRoots E.st stC E.roots :=
+                                have hp0C : (dmMd G).PreservesRoots E.st stC E.roots :=
                                   hp07.trans (DecodeModel.PreservesRoots.of_add_right hp7C)
                                 by_cases hnat0 : ciN = 0#64 ∨ npN = 0#64 ∨ nfN = 0#64
                                 · clear hAfterCi
@@ -2003,7 +2015,7 @@ private theorem dec_pin_live_3_wp {Γ : Env}
                                         funext q; dsimp only [r7, bagAdd]; omega
                                       rw [hsw] at hm3'
                                       refine sf_wp_call_m hMV.hDec
-                                        (lkDecObjSpec_mono dmMd) ?_ (fun _ _ h => h)
+                                        (lkDecObjSpec_mono (dmMd G)) ?_ (fun _ _ h => h)
                                       refine ⟨st3', bagAdd ex3' E.roots, E.sfCur pos9 0#32, hm3',
                                         fun _ stF exF mF hpF hmF => ?_⟩
                                       rw [← bagAdd_assoc] at hmF
@@ -2050,7 +2062,7 @@ private theorem dec_pin_live_3_wp {Γ : Env}
                                         (bagSingle npN) (bagAdd bagEmpty (bagAdd (bagSingle ciN)
                                           (bagAdd bagEmpty r7)))))
                                       refine sf_wp_call_m hMV.hInc
-                                        (lkIncObjSpec_mono dmMd) ?_ (fun _ _ h => h)
+                                        (lkIncObjSpec_mono (dmMd G)) ?_ (fun _ _ h => h)
                                       refine ⟨rt, stC, rC, E.sfCur pos9 0#32,
                                         by dsimp only [rC, r7]
                                            exact bagAdd_pos_right (bagAdd_pos_right
@@ -2058,7 +2070,7 @@ private theorem dec_pin_live_3_wp {Γ : Env}
                                                (bagAdd_pos_right (bagAdd_pos_right hindPosR)))))),
                                         hmC, fun stD mD hpD hmD => ?_⟩
                                       clear hmC
-                                      have hp0D : dmMd.PreservesRoots E.st stD E.roots :=
+                                      have hp0D : (dmMd G).PreservesRoots E.st stD E.roots :=
                                         hp0C.trans (DecodeModel.PreservesRoots.of_add_right
                                           (DecodeModel.PreservesRoots.of_add_right
                                             (DecodeModel.PreservesRoots.of_add_right
@@ -2144,37 +2156,40 @@ end
 
 public section
 
-/-- **Master Zero-Mock Real-C0 `lk_sf_dec_pin_one` WP on `lkDecodeModelV2NoMd`:**
-discharges `univDecPinOneSpec lkDecodeModelV2NoMd` directly on compiled `lk_sf_dec_pin_one.body`
-from `PinNoMdSpecs Γ` (ZERO mocks, ZERO uninhabited specs, plugs directly into
+/-- **Master Zero-Mock Real-C0 `lk_sf_dec_pin_one` WP on `(lkDecodeModelV2NoMdGeom G)`:**
+discharges `univDecPinOneSpec (lkDecodeModelV2NoMdGeom G)` directly on compiled
+`lk_sf_dec_pin_one.body`
+from `PinNoMdSpecs G Γ` (ZERO mocks, ZERO uninhabited specs, plugs directly into
 `UnivDecodeHelpersWp8.lk_sf_dec_mode_v_spec_univ_wp` and
 `UnivV2LoopAlignDecodeWpMv.lk_sf_decode_mode_v_blob_no13_wp`)! -/
-theorem lk_sf_dec_pin_one_v2NoMd_wp (Γ : Env)
+theorem lk_sf_dec_pin_one_v2NoMd_wp {G : List RegionEntry → Prop} (Γ : Env)
     (hU8 : Γ.Has "lk_sf_cur_u8" univCurU8Spec)
     (hU32 : Γ.Has "lk_sf_cur_u32" univCurU32Spec)
     (hU64 : Γ.Has "lk_sf_cur_u64" univCurU64Spec)
-    (hIdx : Γ.Has "lk_sf_dec_idx_list" (univDecIdxListSpec lkDecodeModelV2NoMd))
-    (hHints : Γ.Has "lk_sf_dec_hints" (univDecHintsSpec lkDecodeModelV2NoMd))
-    (hB : DecodeBaseSpecs lkDecodeModelV2NoMd Γ)
-    (hQuotValMk : Γ.Has "lk_quot_val_mk" (lkCtor1U32ObjSpec lkDecodeModelV2NoMd fun a qk out =>
+    (hIdx : Γ.Has "lk_sf_dec_idx_list" (univDecIdxListSpec (lkDecodeModelV2NoMdGeom G)))
+    (hHints : Γ.Has "lk_sf_dec_hints" (univDecHintsSpec (lkDecodeModelV2NoMdGeom G)))
+    (hB : DecodeBaseSpecs (lkDecodeModelV2NoMdGeom G) Γ)
+    (hQuotValMk :
+      Γ.Has "lk_quot_val_mk" (lkCtor1U32ObjSpec (lkDecodeModelV2NoMdGeom G) fun a qk out =>
       ∃ cv, a = .cval cv ∧ out = .quotVal ⟨cv, univDecQuotKindClamp qk.toNat⟩))
-    (hInductValMk : Γ.Has "lk_induct_val_mk" lkInductValMkLiveNoMdSpec)
-    (hInductValFinish : Γ.Has "lk_induct_val_finish" lkInductValFinishLiveNoMdSpec)
-    (hCtorValMk : Γ.Has "lk_ctor_val_mk" lkCtorValMkLiveNoMdSpec)
-    (hCtorValSetUnsafe : Γ.Has "lk_ctor_val_set_unsafe" lkCtorValSetUnsafeLiveNoMdSpec)
-    (hCinfoDefn : Γ.Has "lk_cinfo_mk_defn" (lkCtor1ObjSpec lkDecodeModelV2NoMd fun a out =>
+    (hInductValMk : Γ.Has "lk_induct_val_mk" (lkInductValMkLiveNoMdSpec G))
+    (hInductValFinish : Γ.Has "lk_induct_val_finish" (lkInductValFinishLiveNoMdSpec G))
+    (hCtorValMk : Γ.Has "lk_ctor_val_mk" (lkCtorValMkLiveNoMdSpec G))
+    (hCtorValSetUnsafe : Γ.Has "lk_ctor_val_set_unsafe" (lkCtorValSetUnsafeLiveNoMdSpec G))
+    (hCinfoDefn : Γ.Has "lk_cinfo_mk_defn" (lkCtor1ObjSpec (lkDecodeModelV2NoMdGeom G) fun a out =>
       ∃ v, a = .defnVal v ∧ out = .cinfo (.defnInfo v)))
-    (hCinfoThm : Γ.Has "lk_cinfo_mk_thm" (lkCtor1ObjSpec lkDecodeModelV2NoMd fun a out =>
+    (hCinfoThm : Γ.Has "lk_cinfo_mk_thm" (lkCtor1ObjSpec (lkDecodeModelV2NoMdGeom G) fun a out =>
       ∃ v, a = .thmVal v ∧ out = .cinfo (.thmInfo v)))
-    (hCinfoQuot : Γ.Has "lk_cinfo_mk_quot" (lkCtor1ObjSpec lkDecodeModelV2NoMd fun a out =>
+    (hCinfoQuot : Γ.Has "lk_cinfo_mk_quot" (lkCtor1ObjSpec (lkDecodeModelV2NoMdGeom G) fun a out =>
       ∃ v, a = .quotVal v ∧ out = .cinfo (.quotInfo v)))
-    (hCinfoInduct : Γ.Has "lk_cinfo_mk_induct" (lkCtor1ObjSpec lkDecodeModelV2NoMd fun a out =>
+    (hCinfoInduct :
+      Γ.Has "lk_cinfo_mk_induct" (lkCtor1ObjSpec (lkDecodeModelV2NoMdGeom G) fun a out =>
       ∃ v, a = .inductVal v ∧ out = .cinfo (.inductInfo v)))
-    (hCinfoCtor : Γ.Has "lk_cinfo_mk_ctor" (lkCtor1ObjSpec lkDecodeModelV2NoMd fun a out =>
+    (hCinfoCtor : Γ.Has "lk_cinfo_mk_ctor" (lkCtor1ObjSpec (lkDecodeModelV2NoMdGeom G) fun a out =>
       ∃ v, a = .ctorVal v ∧ out = .cinfo (.ctorInfo v))) :
-    ∀ xs m Q X, univDecPinOneSpec lkDecodeModelV2NoMd xs m Q X →
+    ∀ xs m Q X, univDecPinOneSpec (lkDecodeModelV2NoMdGeom G) xs m Q X →
       Func.wp Γ lk_sf_dec_pin_one.body xs m Q X := by
-  let hMV : PinNoMdSpecs Γ :=
+  let hMV : PinNoMdSpecs G Γ :=
     { toDecodeBaseSpecs := hB, hQuotValMk := hQuotValMk, hInductValMk := hInductValMk
     , hInductValFinish := hInductValFinish, hCtorValMk := hCtorValMk
     , hCtorValSetUnsafe := hCtorValSetUnsafe, hCinfoDefn := hCinfoDefn
@@ -2183,7 +2198,7 @@ theorem lk_sf_dec_pin_one_v2NoMd_wp (Γ : Env)
   rintro ⟨rt, c, tbl, out, ⟨⟩⟩ m Q X
     ⟨buf, bs, pos, pad, st, np, nn, lp, nl, ep, ne, nps, eps, nvs, evs, oNm, oCi, oResv, oPk, oPad,
      roots, R, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, hm, hk⟩
-  let E : PinOneCtx lkDecodeModelV2NoMd rt c tbl out m Q :=
+  let E : PinOneCtx (lkDecodeModelV2NoMdGeom G) rt c tbl out m Q :=
     ⟨buf, bs, pos, pad, st, np, nn, lp, nl, ep, ne, nps, eps, nvs, evs, oNm, oCi, oResv, oPk, oPad,
      roots, R, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, hm, hk⟩
   by_cases hlt : pos < bs.length

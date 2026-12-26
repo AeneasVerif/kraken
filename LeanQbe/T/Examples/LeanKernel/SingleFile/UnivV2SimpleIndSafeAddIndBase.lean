@@ -95,7 +95,7 @@ public section
       ∀ (rc : BitVec 32) (H' : LkHeapMap) (ext' : AllocMap) (ed' : LkDecodeEnvData)
         (td' : LkDecodeTcStateData) (m' : Mem 64),
         LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H' →
-        (∀ q c, (∀ mF, F_call oe0 mF → q ∈ mF) →
+        (∀ q c, (q = stRaw ∨ q = envRaw ∨ ∀ mF, F_call oe0 mF → q ∈ mF) →
           q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext' q = some c) →
         sfSafeEnvInv (H', ext') envRaw ed' → sfSafeTcInv (H', ext') stRaw envRaw td' →
         v2EnvRecArityOk (H', ext') ed' → td'.ngIdx.toNat ≤ 0xFFFFFFFF →
@@ -144,8 +144,9 @@ caller's `Rsrc` (`Rsrc ⊆ R`, independent of TC caches `td.bag`). -/
         (H' : LkHeapMap) (ext' : AllocMap) (envData' : LkDecodeEnvData) (m' : Mem 64),
         added'.length = 68 → nAdd'.toNat ≤ nAdd0.toNat + 1 + nctors.toNat →
         LkHeapLeOn (HeapReach H0 (rcSupp R)) H0 H' →
-        (∀ q c, (∀ mF, v2DiSliceMem st rt pool envRaw lparams nparams indName origTy ctors nctors
-          isImp isK hasPrj hasEta hasLE isRec nindices nAdd0 added0 seenCtors F mF → q ∈ mF) →
+        (∀ q c, (q = envRaw ∨ ∀ mF, v2DiSliceMem st rt pool envRaw lparams nparams indName origTy
+          ctors nctors isImp isK hasPrj hasEta hasLE isRec nindices nAdd0 added0 seenCtors F mF →
+          q ∈ mF) →
           ext0 q = some c → ext' q = some c) →
         (∀ q c, ext' q = some c → (envData'.es ≠ 0#64 ∧ q = envData'.es) ∨
           ((envData0.es ≠ 0#64 → q ≠ envData0.es) ∧ ext0 q = some c)) →
@@ -535,7 +536,7 @@ theorem v2_ai_finish_wp {Γ : Env} {Q : Post [i32]}
         HeapReach H (rcSupp (bagAdd (v2IndStBag minors indices params nMin nIdxInit nPInit mC mMaj
           recNm elimLvl resLvl indConst levels lh ngPfx) R0)) (added[k]'hkl))
     (hle0 : LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H)
-    (hKeep0 : ∀ q c, q ∈ mF_actual →
+    (hKeep0 : ∀ q c, (q = stRaw ∨ q = envRaw ∨ q ∈ mF_actual) →
       q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext q = some c)
     (hmFCall : (sfCtxMem tcCtx stRaw hooks mrdP fuelP errP padP ⋆
       (if outErr = 0#64 then emp else cell (t := i32) outErr oe0) ⋆ F) mF_actual)
@@ -566,7 +567,7 @@ theorem v2_ai_finish_wp {Γ : Env} {Q : Post [i32]}
       let F_call := fun oe => sfCtxMem tcCtx stRaw hooks mrdP fuelP errP padP ⋆
         (if outErr = 0#64 then emp else cell (t := i32) outErr oe) ⋆ F
       LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H' →
-      (∀ q c, (∀ mF, F_call oe0 mF → q ∈ mF) →
+      (∀ q c, (q = stRaw ∨ q = envRaw ∨ ∀ mF, F_call oe0 mF → q ∈ mF) →
         q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c → ext' q = some c) →
       sfSafeEnvInv (H', ext') envRaw ed' → sfSafeTcInv (H', ext') stRaw envRaw td' →
       v2EnvRecArityOk (H', ext') ed' → td'.ngIdx.toNat ≤ 0xFFFFFFFF →
@@ -653,6 +654,29 @@ theorem v2_ai_finish_wp {Γ : Env} {Q : Post [i32]}
       unfold v2IndStHdrMem at hm; exact ⟨_, by fperm hm⟩
     obtain ⟨m1, m2, _, hd, hm1, hm2⟩ := sep_iff.mp hmSplit
     exact sep_disjoint_mem_ne (sep_iff.mpr ⟨m1, m2, rfl, hd, hm1, hm2⟩) hq
+      (fun _ h => sep_mem_of_left h fun _ => v2_ai_cell64_mem_base) rfl
+  have hStRawNeSt : stRaw ≠ st := hNotStTd stRaw fun _ hT => by
+    unfold LkDecodeTcStateData.mem at hT
+    exact sep_mem_of_left (by fperm hT : (cell64 stRaw rt ⋆ _) _) fun _ => v2_ai_cell64_mem_base
+  have hEnvRawNeSt : envRaw ≠ st := by
+    intro heq; subst heq
+    obtain ⟨_, hmSplit⟩ : ∃ R, (ed.mem (H, ext) envRaw ⋆ (cell64 envRaw rt ⋆ R)) m := by
+      unfold v2IndStHdrMem at hm; exact ⟨_, by fperm hm⟩
+    obtain ⟨m1, m2, _, hd, hm1, hm2⟩ := sep_iff.mp hmSplit
+    exact sep_disjoint_mem_ne (sep_iff.mpr ⟨m1, m2, rfl, hd, hm1, hm2⟩)
+      (fun _ hE => by
+        unfold LkDecodeEnvData.mem at hE
+        by_cases hes : ed.es = 0#64
+        · rw [ite_eq_left hes] at hE; unfold lkEnvFullMem lkEnvStructMem at hE
+          exact sep_mem_of_left (by fperm hE.2.2 : (cell64 envRaw 0#64 ⋆ _) _)
+            fun _ => v2_ai_cell64_mem_base
+        · rw [ite_eq_right hes] at hE
+          cases ht : ed.tokEs with
+          | none => rw [ht] at hE; exact False.elim hE
+          | some _ =>
+            rw [ht] at hE; unfold lkEnvFullMem lkEnvStructMem at hE
+            exact sep_mem_of_left (by fperm hE.2.2 : (cell64 envRaw ed.es ⋆ _) _)
+              fun _ => v2_ai_cell64_mem_base)
       (fun _ h => sep_mem_of_left h fun _ => v2_ai_cell64_mem_base) rfl
   have hDoDestroy : ∀ (doRb : BitVec 32) (ed1 : LkDecodeEnvData) (m1 : Mem 64),
       ed1.bag = ed.bag → ed1.es = ed.es →
@@ -746,11 +770,17 @@ theorem v2_ai_finish_wp {Γ : Env} {Q : Post [i32]}
        td.mem (H', AllocMap.erase ext st) stRaw rt pool envRaw ⋆
        ed'.mem (H', AllocMap.erase ext st) envRaw ⋆ Eq mF_actual) mD)
     (fun _JD () mD ⟨H', ed', hle0', hEs', hEnv', hTc', hAr', hInv', hmD⟩ => by
-      have hKeepFinal : ∀ q c, (∀ mF, F_call oe0 mF → q ∈ mF) →
+      have hKeepFinal : ∀ q c, (q = stRaw ∨ q = envRaw ∨ ∀ mF, F_call oe0 mF → q ∈ mF) →
           q ≠ 0#64 ∧ 16 ≤ c ∧ q.toNat + c < 2 ^ 64 → ext0 q = some c →
           (AllocMap.erase ext st) q = some c := fun q c hq hbd heq0 => by
-        have hqIn : q ∈ mF_actual := hq mF_actual hmFCall
-        simp only [AllocMap.erase, hNotSt q hqIn, ↓reduceIte]; exact hKeep0 q c hqIn hbd heq0
+        rcases hq with rfl | rfl | hq
+        · simp only [AllocMap.erase, hStRawNeSt, ↓reduceIte]
+          exact hKeep0 q c (Or.inl rfl) hbd heq0
+        · simp only [AllocMap.erase, hEnvRawNeSt, ↓reduceIte]
+          exact hKeep0 q c (Or.inr (Or.inl rfl)) hbd heq0
+        · have hqIn : q ∈ mF_actual := hq mF_actual hmFCall
+          simp only [AllocMap.erase, hNotSt q hqIn, ↓reduceIte]
+          exact hKeep0 q c (Or.inr (Or.inr hqIn)) hbd heq0
       -- `if ((u64)out_err != 0ULL) { *out_err = rc; } return rc;`
       refine wp_join_group (ts := [])
         (fun () mF =>

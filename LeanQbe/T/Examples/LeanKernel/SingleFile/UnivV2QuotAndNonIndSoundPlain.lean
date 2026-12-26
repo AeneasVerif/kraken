@@ -213,7 +213,8 @@ theorem sfV2Plain_align_to_envAddQuot_v2_uncond (ro : RoState) {Γ0 : Env}
         (LkTwoZoneExtInv rt H2 LkPersistMap.empty ext ⋆ ed.mem (H2, ext) envPtr ⋆ F_ctx) m3 := by
       have hm := hRun.2.2.2.2.2.2.2; dsimp only [F_ctx]; fperm hm
     exact ⟨H2, ext, Rfull, ed, F_ctx, hRun.2.2.2.1, hInvE, pl_run_envExtSplit hRun, hm3',
-      fun rc H' ext' ed' m' a b c d e f g => hQ rc H' ext' ed' m' a b c d e f g⟩
+      fun rc H' ext' ed' m' a b c d e f g =>
+        hQ rc H' ext' ed' m' a (fun q cq hq => b q cq (Or.inr hq)) c d e f g⟩
   exact pl_has_apply hL1 (sfCanonΓL1_has_v2_env_add_quot ro hnd) hSpec
 
 /-! ## 2. Unified Non-Inductive `sfEnvAddDecl0Spec` on Aligned Plain-Mode State -/

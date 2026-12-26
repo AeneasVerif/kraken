@@ -597,7 +597,8 @@ theorem sfV2Plain_sfEnvAddConst0Spec_of_align {rt envPtr ciPtr : BitVec 64} {H :
             · exact Or.inl rfl
             · exact absurd rfl (hne hes0)
             · exact Or.inr (Or.inr hF0)
-        hQ rc H' ext' ed' m' hle.to_on hK hN hSp' ⟨hE', hAr'⟩ hI' hm'⟩
+        hQ rc H' ext' ed' m' hle.to_on (fun q c hq => hK q c (Or.inr hq)) hN hSp'
+          ⟨hE', hAr'⟩ hI' hm'⟩
   dsimp only [lkSfEnvAddConstLocalSpec, lkSfEnvInsertCoreLocalSpec, lkCps,
     TypeChecker.EngineWpState.lkCps] at hLoc
   dsimp only [lkEnvInsertCoreSpec]

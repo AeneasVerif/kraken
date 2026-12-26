@@ -990,6 +990,390 @@ theorem plug_nb4RunBin_mr128 {M : Nat} {ro : RoState} {Ψ : CodeSpecEnv}
     exact lkCps_mono UnivArenaDriverWpBase.c0MheapFreeSpec_mono_d2 h3 fun _ _ hx => hx.choose_spec
   rw [ite_eq_right h10] at h3 ⊢; exact h3
 
+private theorem pn_ro_sep_to_roLoadMem {P Rro : Mem 64 → Prop} {roMem m : Mem 64}
+    (hRo : (P ⋆ Rro) roMem) (hDisj : m.inter roMem = ∅) :
+    ∃ R, (P ⋆ R) (roLoadMem roMem m) := by
+  have hd : roMem.inter m = ∅ := by
+    apply Std.ExtHashMap.ext_getElem?; intro k
+    have h := congrArg (fun mp => mp[k]?) hDisj
+    simp only [Std.ExtHashMap.inter_eq, Std.ExtHashMap.getElem?_inter,
+      Std.ExtHashMap.getElem?_empty] at h ⊢
+    by_cases hr : k ∈ roMem
+    · by_cases hm : k ∈ m
+      · rw [ite_eq_left hr, Std.ExtHashMap.getElem?_eq_some_getElem hm] at h; cases h
+      · rw [ite_eq_right hm]
+    · rw [Std.ExtHashMap.getElem?_eq_none hr]; split <;> rfl
+  have h1 := sep_iff.mpr ⟨roMem, m, rfl, hd, hRo, rfl⟩
+  exact ⟨Rro ⋆ Eq m, by unfold roLoadMem; fperm h1⟩
+
+/-- `.rodata`-table counterpart of `plug_nbExecRaw_mr128`: reads `cell64 (tbl + 16) fnPtr` directly
+from `ro.mem` via RO-disjoint `S_allocCp` & `S_allocWork` (zero table bytes in mutable `m`)! -/
+theorem plug_nbExecRaw_ro_mr128 {M : Nat} {ro : RoState} {Ψ : CodeSpecEnv}
+    {rt tbl nctx trBuf fnPtr b0N b1N : BitVec 64} {b0 b1 : ByteArray} {workCap n0 n1 : Nat}
+    {H : LkHeapMap} {R : BitVec 64 → Nat} {ext : AllocMap} {F : Mem 64 → Prop}
+    {m : Mem 64} {K_oom : BitVec 64 → BitVec 64 → Mem 64 → Prop} {K_ok : BitVec 64 → Mem 64 → Prop}
+    (hΨNb : ∀ p a b xs m Q X, lkSfNativeBinsCodeSpec ro [bvSolveVerifiedBin] p a b xs m Q X →
+      Ψ p a b xs m Q X)
+    (hAddr : ro.codeAddr bvSolveVerifiedBin.fn = some fnPtr)
+    (hCellRo : ∃ Rro, (cell64 (tbl + 0#64 * 40#64 + 16#64) fnPtr ⋆ Rro) ro.mem)
+    (hDisjRo : m.inter ro.mem = ∅)
+    (hfit : b0.size + b1.size + workCap ≤ qbe3MaxBytes)
+    (hwLe : workCap ≤ bvSolveVerifiedBin.maxWorkCap)
+    (hSt : LkAlgHeapInvLe M H R)
+    (hn0 : LiveNatIn H b0N n0) (hn1 : LiveNatIn H b1N n1)
+    (hEnc0 : encodeBytesU8 b0.data.toList = n0) (hEnc1 : encodeBytesU8 b1.data.toList = n1)
+    (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
+           cell64 (nctx + 40#64) trBuf ⋆ cell64 (nctx + 24#64) tbl ⋆
+           cell64 trBuf 0#64 ⋆ cell64 (trBuf + 8#64) b0N ⋆ cell64 (trBuf + 16#64) b1N ⋆
+           cell64 (trBuf + 24#64) (BitVec.ofNat 64 b0.size) ⋆
+           cell64 (trBuf + 32#64) (BitVec.ofNat 64 b1.size) ⋆
+           cell64 (trBuf + 40#64) (BitVec.ofNat 64 workCap) ⋆ F) m)
+    (hOom : ∀ v0' v1' m',
+      (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
+       cell64 (nctx + 40#64) trBuf ⋆ cell64 (nctx + 24#64) tbl ⋆
+       cell64 trBuf 0#64 ⋆ cell64 (trBuf + 8#64) b0N ⋆ cell64 (trBuf + 16#64) b1N ⋆
+       cell64 (trBuf + 24#64) v0' ⋆ cell64 (trBuf + 32#64) v1' ⋆
+       cell64 (trBuf + 40#64) (BitVec.ofNat 64 workCap) ⋆ F) m' → K_oom v0' v1' m')
+    (hOk : ∀ (rc : BitVec 64) (m' : Mem 64),
+      (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
+       cell64 (nctx + 40#64) trBuf ⋆ cell64 (nctx + 24#64) tbl ⋆
+       cell64 trBuf 0#64 ⋆ cell64 (trBuf + 8#64) b0N ⋆ cell64 (trBuf + 16#64) b1N ⋆
+       cell64 (trBuf + 24#64) (BitVec.ofNat 64 b0.size) ⋆
+       cell64 (trBuf + 32#64) (BitVec.ofNat 64 b1.size) ⋆
+       cell64 (trBuf + 40#64) (BitVec.ofNat 64 workCap) ⋆ F) m' → K_ok rc m') :
+    let S_ac : Spec [i64, i64, i64] [i64] := fun args m0 Q0 X0 =>
+      m0.inter ro.mem = ∅ ∧
+      lkSfNbAllocCopyBufSpec c0MheapMallocSpec c0MheapFreeSpec lkRoSizedBytesCopySafeSpec
+        args m0 (fun r m1 => m1.inter ro.mem = ∅ → Q0 r m1) X0
+    let S_aw : Spec [i64, i64] [i64] := fun args m0 Q0 X0 =>
+      m0.inter ro.mem = ∅ ∧
+      lkSfNbAllocZeroWorkSpec c0MheapMallocSpec lkSfNbZeroBytesSpec
+        args m0 (fun r m1 => m1.inter ro.mem = ∅ → Q0 r m1) X0
+    lkCps S_ac (rt, b0N, trBuf + 24#64, ()) (fun (b0Raw, ()) m1 =>
+      if b0Raw = 0#64 then ∃ v0', K_oom v0' (BitVec.ofNat 64 b1.size) m1
+      else ∃ (b1N' : BitVec 64) (R1 : Mem 64 → Prop), (cell64 (trBuf + 16#64) b1N' ⋆ R1) m1 ∧
+        lkCps S_ac (rt, b1N', trBuf + 32#64, ()) (fun (b1Raw, ()) m2 =>
+          if b1Raw = 0#64 then
+            lkCps c0MheapFreeSpec (rt, b0Raw, ()) (fun () m3 =>
+              ∃ v1', K_oom (BitVec.ofNat 64 b0.size) v1' m3) m2
+          else lkCps S_aw (rt, BitVec.ofNat 64 workCap, ()) (fun (workRaw, ()) m3 =>
+            if workRaw = 0#64 then
+              lkCps c0MheapFreeSpec (rt, b1Raw, ()) (fun () m4 =>
+              lkCps c0MheapFreeSpec (rt, b0Raw, ()) (fun () m5 =>
+                K_oom (BitVec.ofNat 64 b0.size) (BitVec.ofNat 64 b1.size) m5) m4) m3
+            else ∃ (fnPtr' : BitVec 64) (Rf : Mem 64 → Prop),
+              (cell64 (tbl + 0#64 * 40#64 + 16#64) fnPtr' ⋆ Rf) (roLoadMem ro.mem m3) ∧
+              Ψ fnPtr' qbe3Sig [i64]
+                (b0Raw, BitVec.ofNat 64 b0.size, b1Raw, BitVec.ofNat 64 b1.size,
+                 workRaw, BitVec.ofNat 64 workCap, ()) m3
+                (fun (rc, ()) m4 =>
+                  lkCps c0MheapFreeSpec (rt, workRaw, ()) (fun () m5 =>
+                  lkCps c0MheapFreeSpec (rt, b1Raw, ()) (fun () m6 =>
+                  lkCps c0MheapFreeSpec (rt, b0Raw, ()) (fun () m7 =>
+                    K_ok rc m7) m6) m5) m4)
+                (fun _ _ _ _ => False)) m2) m1) m := by
+  obtain ⟨Rro, hmCellRo⟩ := hCellRo
+  obtain ⟨w, mObjOk, mObjBad, hRoOk, hBad, hmSp, hRepackSp⟩ :=
+    plug_twoZoneExt_split_goodMpz hSt (by fperm hm)
+  let RtMeta : Mem 64 → Prop :=
+    lkRtMetaMem rt w.rm ⋆ lkDelStackMem w.rm [] w.dsRest w.dsCapBytes ⋆
+    lkHeapObjsMem LkHeapMap.empty []
+  have hmUnp : (MultiHeapInv rt w.regs w.live ⋆
+      cell64 (nctx + 40#64) trBuf ⋆ cell64 (nctx + 24#64) tbl ⋆
+      cell64 trBuf 0#64 ⋆ cell64 (trBuf + 8#64) b0N ⋆ cell64 (trBuf + 16#64) b1N ⋆
+      cell64 (trBuf + 24#64) (BitVec.ofNat 64 b0.size) ⋆
+      cell64 (trBuf + 32#64) (BitVec.ofNat 64 b1.size) ⋆
+      cell64 (trBuf + 40#64) (BitVec.ofNat 64 workCap) ⋆ Eq mObjOk ⋆ Eq mObjBad ⋆
+      RtMeta ⋆ F) m := by
+    dsimp only [RtMeta]; framecalc using hmSp
+  have hRepack : ∀ rgs' v0' v1' m',
+      (MultiHeapInv rt rgs' w.live ⋆
+       cell64 (nctx + 40#64) trBuf ⋆ cell64 (nctx + 24#64) tbl ⋆
+       cell64 trBuf 0#64 ⋆ cell64 (trBuf + 8#64) b0N ⋆ cell64 (trBuf + 16#64) b1N ⋆
+       cell64 (trBuf + 24#64) v0' ⋆ cell64 (trBuf + 32#64) v1' ⋆
+       cell64 (trBuf + 40#64) (BitVec.ofNat 64 workCap) ⋆ Eq mObjOk ⋆ Eq mObjBad ⋆
+       RtMeta ⋆ F) m' →
+      (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
+       cell64 (nctx + 40#64) trBuf ⋆ cell64 (nctx + 24#64) tbl ⋆
+       cell64 trBuf 0#64 ⋆ cell64 (trBuf + 8#64) b0N ⋆ cell64 (trBuf + 16#64) b1N ⋆
+       cell64 (trBuf + 24#64) v0' ⋆ cell64 (trBuf + 32#64) v1' ⋆
+       cell64 (trBuf + 40#64) (BitVec.ofNat 64 workCap) ⋆ F) m' := fun rgs' v0' v1' m' hm' => by
+    have h1 := hRepackSp rgs'
+      (cell64 (nctx + 40#64) trBuf ⋆ cell64 (nctx + 24#64) tbl ⋆
+       cell64 trBuf 0#64 ⋆ cell64 (trBuf + 8#64) b0N ⋆ cell64 (trBuf + 16#64) b1N ⋆
+       cell64 (trBuf + 24#64) v0' ⋆ cell64 (trBuf + 32#64) v1' ⋆
+       cell64 (trBuf + 40#64) (BitVec.ofNat 64 workCap) ⋆ F) m'
+      (by dsimp only [RtMeta] at hm'; framecalc using hm')
+    fperm h1
+  have hQbeLt : qbe3MaxBytes < 2 ^ 64 := by decide
+  have hwToNat : (BitVec.ofNat 64 workCap).toNat = workCap := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hEraseIns : ∀ (lv : AllocMap) (p : BitVec 64) (c : Nat), lv p = none →
+      AllocMap.erase (lv.insert p c) p = lv := fun lv p c h => by
+    funext q; by_cases hq : q = p
+    · subst hq; simp [AllocMap.erase, h]
+    · simp [AllocMap.erase, AllocMap.insert, hq]
+  refine ⟨hDisjRo, ?_⟩
+  refine pn_allocCopyBuf_mObj
+    (Rf := cell64 (nctx + 40#64) trBuf ⋆ cell64 (nctx + 24#64) tbl ⋆
+      cell64 trBuf 0#64 ⋆ cell64 (trBuf + 8#64) b0N ⋆ cell64 (trBuf + 16#64) b1N ⋆
+      cell64 (trBuf + 32#64) (BitVec.ofNat 64 b1.size) ⋆
+      cell64 (trBuf + 40#64) (BitVec.ofNat 64 workCap) ⋆ RtMeta ⋆ F)
+    (by omega) hEnc0 hRoOk hBad hn0 (by fperm hmUnp)
+    (fun rgs' v0' m1 _ hm1 _ => by
+      dsimp only; rw [ite_eq_left rfl]
+      exact ⟨v0', hOom v0' (BitVec.ofNat 64 b1.size) m1
+        (hRepack rgs' v0' (BitVec.ofNat 64 b1.size) m1 (by fperm hm1))⟩)
+    fun p0 cap0 rgs1 m1 _ hp0 hle0 hnw0 hlv0 hm1 hDisj1 => ?_
+  dsimp only; rw [ite_eq_right hp0]
+  refine ⟨b1N, _, by framecalc using hm1, hDisj1, ?_⟩
+  refine pn_allocCopyBuf_mObj
+    (Rf := bytes p0 b0.data.toList ⋆ region (p0 + BitVec.ofNat 64 b0.size) (cap0 - b0.size) ⋆
+      cell64 (nctx + 40#64) trBuf ⋆ cell64 (nctx + 24#64) tbl ⋆
+      cell64 trBuf 0#64 ⋆ cell64 (trBuf + 8#64) b0N ⋆ cell64 (trBuf + 16#64) b1N ⋆
+      cell64 (trBuf + 24#64) (BitVec.ofNat 64 b0.size) ⋆
+      cell64 (trBuf + 40#64) (BitVec.ofNat 64 workCap) ⋆ RtMeta ⋆ F)
+    (by omega) hEnc1 hRoOk hBad hn1 (by fperm hm1)
+    (fun rgs2 v1' m2 _ hm2 _ => by
+      dsimp only; rw [ite_eq_left rfl]
+      have hrg0 : (region p0 b0.size ⋆
+          (MultiHeapInv rt rgs2 (w.live.insert p0 cap0) ⋆
+           cell64 (trBuf + 32#64) v1' ⋆ Eq mObjOk ⋆ Eq mObjBad ⋆
+           region (p0 + BitVec.ofNat 64 b0.size) (cap0 - b0.size) ⋆
+           cell64 (nctx + 40#64) trBuf ⋆ cell64 (nctx + 24#64) tbl ⋆
+           cell64 trBuf 0#64 ⋆ cell64 (trBuf + 8#64) b0N ⋆ cell64 (trBuf + 16#64) b1N ⋆
+           cell64 (trBuf + 24#64) (BitVec.ofNat 64 b0.size) ⋆
+           cell64 (trBuf + 40#64) (BitVec.ofNat 64 workCap) ⋆ RtMeta ⋆ F)) m2 :=
+        sep_mono (P := bytes p0 b0.data.toList)
+          (fun _ h => ⟨b0.data.toList, by rw [Array.length_toList]; rfl, h.symm⟩)
+          (by fperm hm2)
+      have hmg0 := sf_region_merge (a := p0) (n₁ := b0.size) (n₂ := cap0 - b0.size) (by omega)
+        (by fperm hrg0)
+      rw [Nat.add_sub_of_le hle0] at hmg0
+      refine ⟨rgs2, w.live.insert p0 cap0,
+        cell64 (trBuf + 32#64) v1' ⋆ Eq mObjOk ⋆ Eq mObjBad ⋆
+        cell64 (nctx + 40#64) trBuf ⋆ cell64 (nctx + 24#64) tbl ⋆
+        cell64 trBuf 0#64 ⋆ cell64 (trBuf + 8#64) b0N ⋆ cell64 (trBuf + 16#64) b1N ⋆
+        cell64 (trBuf + 24#64) (BitVec.ofNat 64 b0.size) ⋆
+        cell64 (trBuf + 40#64) (BitVec.ofNat 64 workCap) ⋆ RtMeta ⋆ F, ?_⟩; rw [ite_eq_right hp0]
+      refine ⟨cap0, AllocMap.insert_self _ _ _, by fperm hmg0, fun rgs3 m3 _ hm3 => ?_⟩
+      rw [hEraseIns w.live p0 cap0 hlv0] at hm3
+      exact ⟨v1', hOom (BitVec.ofNat 64 b0.size) v1' m3
+        (hRepack rgs3 (BitVec.ofNat 64 b0.size) v1' m3 (by fperm hm3))⟩)
+    fun p1 cap1 rgs2 m2 _ hp1 hle1 hnw1 hlv1 hm2 hDisj2 => ?_
+  dsimp only; rw [ite_eq_right hp1]
+  let Fbuf : Mem 64 → Prop :=
+    cell64 (nctx + 40#64) trBuf ⋆ cell64 (nctx + 24#64) tbl ⋆
+    cell64 trBuf 0#64 ⋆ cell64 (trBuf + 8#64) b0N ⋆ cell64 (trBuf + 16#64) b1N ⋆
+    cell64 (trBuf + 24#64) (BitVec.ofNat 64 b0.size) ⋆
+    cell64 (trBuf + 32#64) (BitVec.ofNat 64 b1.size) ⋆
+    cell64 (trBuf + 40#64) (BitVec.ofNat 64 workCap) ⋆ Eq mObjOk ⋆ Eq mObjBad ⋆ RtMeta ⋆ F
+  have hFreeB1B0 : ∀ rgsX mX,
+      (MultiHeapInv rt rgsX ((w.live.insert p0 cap0).insert p1 cap1) ⋆
+       region p0 b0.size ⋆ region (p0 + BitVec.ofNat 64 b0.size) (cap0 - b0.size) ⋆
+       region p1 b1.size ⋆ region (p1 + BitVec.ofNat 64 b1.size) (cap1 - b1.size) ⋆ Fbuf) mX →
+      ∀ (K2 : Mem 64 → Prop),
+        (∀ mY, (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
+          cell64 (nctx + 40#64) trBuf ⋆ cell64 (nctx + 24#64) tbl ⋆
+          cell64 trBuf 0#64 ⋆ cell64 (trBuf + 8#64) b0N ⋆ cell64 (trBuf + 16#64) b1N ⋆
+          cell64 (trBuf + 24#64) (BitVec.ofNat 64 b0.size) ⋆
+          cell64 (trBuf + 32#64) (BitVec.ofNat 64 b1.size) ⋆
+          cell64 (trBuf + 40#64) (BitVec.ofNat 64 workCap) ⋆ F) mY → K2 mY) →
+        lkCps c0MheapFreeSpec (rt, p1, ()) (fun _ mA =>
+          lkCps c0MheapFreeSpec (rt, p0, ()) (fun _ mB => K2 mB) mA) mX := by
+    intro rgsX mX hmX K2 hK2
+    have hmg1 := sf_region_merge (a := p1) (n₁ := b1.size) (n₂ := cap1 - b1.size) (by omega)
+      (by fperm hmX)
+    rw [Nat.add_sub_of_le hle1] at hmg1
+    refine ⟨rgsX, (w.live.insert p0 cap0).insert p1 cap1,
+      region p0 b0.size ⋆ region (p0 + BitVec.ofNat 64 b0.size) (cap0 - b0.size) ⋆ Fbuf, ?_⟩
+    rw [ite_eq_right hp1]
+    refine ⟨cap1, AllocMap.insert_self _ _ _, by framecalc using hmg1, fun rgsA mA _ hmA => ?_⟩
+    rw [hEraseIns (w.live.insert p0 cap0) p1 cap1 hlv1] at hmA
+    have hmg0 := sf_region_merge (a := p0) (n₁ := b0.size) (n₂ := cap0 - b0.size) (by omega)
+      (by fperm hmA)
+    rw [Nat.add_sub_of_le hle0] at hmg0
+    refine ⟨rgsA, w.live.insert p0 cap0, Fbuf, ?_⟩; rw [ite_eq_right hp0]
+    refine ⟨cap0, AllocMap.insert_self _ _ _, by framecalc using hmg0, fun rgsB mB _ hmB => ?_⟩
+    rw [hEraseIns w.live p0 cap0 hlv0] at hmB
+    exact hK2 mB (hRepack rgsB _ _ mB (by dsimp only [Fbuf] at hmB; framecalc using hmB))
+  refine ⟨hDisj2, ?_⟩
+  dsimp only [lkSfNbAllocZeroWorkSpec, lkCps]
+  let capW : BitVec 64 := if (0#64 : BitVec 64).ult (BitVec.ofNat 64 workCap)
+    then BitVec.ofNat 64 workCap else 1#64
+  have hcapWLe : workCap ≤ capW.toNat := by
+    dsimp only [capW]; by_cases h0 : (0#64 : BitVec 64).ult (BitVec.ofNat 64 workCap) = true
+    · rw [ite_eq_left h0, hwToNat]; exact Nat.le_refl _
+    · rw [ite_eq_right h0]; simp only [BitVec.ult, decide_eq_true_eq, hwToNat] at h0
+      rw [show (0#64 : BitVec 64).toNat = 0 from rfl] at h0
+      rw [show (1#64 : BitVec 64).toNat = 1 from rfl]; omega
+  refine ⟨rgs2, (w.live.insert p0 cap0).insert p1 cap1,
+    bytes p0 b0.data.toList ⋆ region (p0 + BitVec.ofNat 64 b0.size) (cap0 - b0.size) ⋆
+    bytes p1 b1.data.toList ⋆ region (p1 + BitVec.ofNat 64 b1.size) (cap1 - b1.size) ⋆ Fbuf,
+    by dsimp only [Fbuf]; fperm hm2, fun pw m3 hresW => ?_⟩
+  rcases hresW with ⟨rfl, _, hm3⟩ |
+      ⟨rgs3, cap2, _, hpw0, _, hcap2Ge, _, _, _, hnw2, hlv2, hm3⟩
+  · dsimp only; rw [ite_eq_left rfl]; intro _
+    have hm3r : (MultiHeapInv rt rgs2 ((w.live.insert p0 cap0).insert p1 cap1) ⋆
+        region p0 b0.size ⋆ region (p0 + BitVec.ofNat 64 b0.size) (cap0 - b0.size) ⋆
+        region p1 b1.size ⋆ region (p1 + BitVec.ofNat 64 b1.size) (cap1 - b1.size) ⋆ Fbuf) m3 := by
+      have h0 := sep_mono (P := bytes p0 b0.data.toList) (P' := region p0 b0.size)
+        (fun _ h => ⟨b0.data.toList, by simp, h.symm⟩) (by fperm hm3)
+      have h1 := sep_mono (P := bytes p1 b1.data.toList) (P' := region p1 b1.size)
+        (fun _ h => ⟨b1.data.toList, by simp, h.symm⟩) (by fperm h0)
+      fperm h1
+    exact hFreeB1B0 rgs2 m3 hm3r _ fun mY hmY => hOom _ _ mY hmY
+  dsimp only; rw [ite_eq_right hpw0]
+  have hwcLe2 : workCap ≤ cap2 := Nat.le_trans hcapWLe hcap2Ge
+  have hspW := sf_region_split (a := pw) (n₁ := workCap) (n₂ := cap2 - workCap) (by omega)
+    (by rw [Nat.add_sub_of_le hwcLe2]; fperm hm3)
+  dsimp only [lkSfNbZeroBytesSpec]
+  refine ⟨MultiHeapInv rt rgs3 (((w.live.insert p0 cap0).insert p1 cap1).insert pw cap2) ⋆
+    region (pw + BitVec.ofNat 64 workCap) (cap2 - workCap) ⋆
+    bytes p0 b0.data.toList ⋆ region (p0 + BitVec.ofNat 64 b0.size) (cap0 - b0.size) ⋆
+    bytes p1 b1.data.toList ⋆ region (p1 + BitVec.ofNat 64 b1.size) (cap1 - b1.size) ⋆ Fbuf,
+    by omega, by rw [hwToNat]; fperm hspW, fun m3z hm3z hDisj3 => ?_⟩
+  have hzb : bytes pw (List.replicate (BitVec.ofNat 64 workCap).toNat 0) =
+      bytes pw (zeroByteArray workCap).data.toList := by
+    rw [hwToNat]; simp [zeroByteArray]
+  rw [hzb] at hm3z
+  rw [ite_eq_right hpw0]
+  obtain ⟨RfRo, hmRo⟩ := pn_ro_sep_to_roLoadMem hmCellRo hDisj3
+  have hwpKissat : Qbe3WpSingleton bvSolveVerifiedBin.unit.mod bvSolveVerifiedBin.fn
+      b0 b1 (zeroByteArray workCap) :=
+    UnivModeVRootedCbSafeKissat.bvSolve_universal_qbe3WpSingleton b0 b1 workCap hfit
+  refine ⟨fnPtr, RfRo, hmRo, hΨNb _ _ _ _ _ _ _
+    ⟨bvSolveVerifiedBin, List.mem_cons_self, rfl, rfl, hAddr, ?_⟩⟩
+  have hNoWrap3 : ArenaNoWrap [(p0, b0.data.toList), (p1, b1.data.toList),
+      (pw, (zeroByteArray workCap).data.toList)] := by
+    intro e he; simp only [List.mem_cons, List.not_mem_nil, or_false] at he
+    rcases he with rfl | rfl | rfl <;> simp [zeroByteArray] <;> omega
+  refine ⟨b0, b1, workCap, hwpKissat, _, rfl, rfl, rfl, hp0, hp1, hpw0,
+    by omega, hfit, hwLe, hNoWrap3,
+    by dsimp only [Fbuf, RtMeta, bytes] at hm3z ⊢; framecalc using hm3z, fun m4 hm4 => ?_⟩
+  have hmgW := sf_region_merge (a := pw) (n₁ := workCap) (n₂ := cap2 - workCap) (by omega)
+    (by fperm hm4)
+  rw [Nat.add_sub_of_le hwcLe2] at hmgW
+  refine ⟨rgs3, ((w.live.insert p0 cap0).insert p1 cap1).insert pw cap2,
+    region p0 b0.size ⋆ region (p0 + BitVec.ofNat 64 b0.size) (cap0 - b0.size) ⋆
+    region p1 b1.size ⋆ region (p1 + BitVec.ofNat 64 b1.size) (cap1 - b1.size) ⋆ Fbuf, ?_⟩
+  rw [ite_eq_right hpw0]
+  refine ⟨cap2, AllocMap.insert_self _ _ _,
+    by dsimp only [Fbuf, RtMeta]; framecalc using hmgW, fun rgs4 m5 _ hm5 => ?_⟩
+  rw [hEraseIns ((w.live.insert p0 cap0).insert p1 cap1) pw cap2 hlv2] at hm5
+  exact hFreeB1B0 rgs4 m5 (by framecalc using hm5) _ fun m7 hm7 =>
+    hOk (evalNativeBinRc bvSolveVerifiedBin.unit.mod bvSolveVerifiedBin.fn b0 b1 workCap
+      hwpKissat).toBitVec m7 hm7
+
+/-- `.rodata`-table counterpart of `plug_nb5RunBin_mr128`: reads `cell64 (tbl + 16) fnPtr` directly
+from `ro.mem` via RO-disjoint `S_allocCp` & `S_allocWork` (zero table bytes in mutable `m`)! -/
+theorem plug_nb5RunBin_ro_mr128 {M : Nat} {ro : RoState} {Ψ : CodeSpecEnv}
+    {rt wctx nctx trBuf tbl fnPtr b0N b1N : BitVec 64}
+    {b0 b1 : ByteArray} {workCap n0 n1 : Nat}
+    {H : LkHeapMap} {R : BitVec 64 → Nat} {ext : AllocMap} {F : Mem 64 → Prop}
+    {m : Mem 64} {Q : Post [i64]}
+    (hΨNb : ∀ p a b xs m Q X, lkSfNativeBinsCodeSpec ro [bvSolveVerifiedBin] p a b xs m Q X →
+      Ψ p a b xs m Q X)
+    (hAddr : ro.codeAddr bvSolveVerifiedBin.fn = some fnPtr)
+    (hCellRo : ∃ Rro, (cell64 (tbl + 0#64 * 40#64 + 16#64) fnPtr ⋆ Rro) ro.mem)
+    (hDisjRo : m.inter ro.mem = ∅)
+    (hfit : b0.size + b1.size + workCap ≤ qbe3MaxBytes)
+    (hwLe : workCap ≤ bvSolveVerifiedBin.maxWorkCap)
+    (hSt : LkAlgHeapInvLe M H R) (hB : LkHeapMpzBoundWfOnReach H (rcSupp R))
+    (hFr : LkExtFramed ext
+      (cell64 (nctx + 40#64) trBuf ⋆
+       cell64 (nctx + 24#64) tbl ⋆ cell64 trBuf 0#64 ⋆ cell64 (trBuf + 8#64) b0N ⋆
+       cell64 (trBuf + 16#64) b1N ⋆ cell64 (trBuf + 24#64) (BitVec.ofNat 64 b0.size) ⋆
+       cell64 (trBuf + 32#64) (BitVec.ofNat 64 b1.size) ⋆
+       cell64 (trBuf + 40#64) (BitVec.ofNat 64 workCap) ⋆ F))
+    (hn0 : LiveNatIn H b0N n0) (hn1 : LiveNatIn H b1N n1)
+    (hEnc0 : encodeBytesU8 b0.data.toList = n0) (hEnc1 : encodeBytesU8 b1.data.toList = n1)
+    (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
+           cell64 (nctx + 40#64) trBuf ⋆ cell64 (nctx + 24#64) tbl ⋆
+           cell64 trBuf 0#64 ⋆ cell64 (trBuf + 8#64) b0N ⋆ cell64 (trBuf + 16#64) b1N ⋆
+           cell64 (trBuf + 24#64) (BitVec.ofNat 64 b0.size) ⋆
+           cell64 (trBuf + 32#64) (BitVec.ofNat 64 b1.size) ⋆
+           cell64 (trBuf + 40#64) (BitVec.ofNat 64 workCap) ⋆ F) m)
+    (hOom : ∀ H' v0' v1' m', LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+      LkAlgHeapInvLe M H' R → LkHeapMpzBoundWfOnReach H' (rcSupp R) →
+      (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆
+       cell64 (nctx + 40#64) trBuf ⋆ cell64 (nctx + 24#64) tbl ⋆
+       cell64 trBuf 0#64 ⋆ cell64 (trBuf + 8#64) b0N ⋆ cell64 (trBuf + 16#64) b1N ⋆
+       cell64 (trBuf + 24#64) v0' ⋆ cell64 (trBuf + 32#64) v1' ⋆
+       cell64 (trBuf + 40#64) (BitVec.ofNat 64 workCap) ⋆ F) m' →
+      sfPropOomToWctx wctx 15#32 m' fun m'' => Q (0#64, ()) m'')
+    (hOk : ∀ outE H' m' (outExpr : LkExpr), outE ≠ 0#64 →
+      LkHeapLeOn (HeapReach H (rcSupp R)) H H' →
+      LkAlgHeapInvLe M H' (rcAdd1 R outE) →
+      LkHeapMpzBoundWfOnReach H' (rcSupp (rcAdd1 R outE)) →
+      LiveExprIn H' outE outExpr → lkDataIsGround outExpr.data = true →
+      (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆
+       cell64 (nctx + 40#64) trBuf ⋆ cell64 (nctx + 24#64) tbl ⋆
+       cell64 trBuf 0#64 ⋆ cell64 (trBuf + 8#64) b0N ⋆ cell64 (trBuf + 16#64) b1N ⋆
+       cell64 (trBuf + 24#64) (BitVec.ofNat 64 b0.size) ⋆
+       cell64 (trBuf + 32#64) (BitVec.ofNat 64 b1.size) ⋆
+       cell64 (trBuf + 40#64) (BitVec.ofNat 64 workCap) ⋆ F) m' → Q (outE, ()) m') :
+    let S_ac : Spec [i64, i64, i64] [i64] := fun args m0 Q0 X0 =>
+      m0.inter ro.mem = ∅ ∧
+      lkSfNbAllocCopyBufSpec c0MheapMallocSpec c0MheapFreeSpec lkRoSizedBytesCopySafeSpec
+        args m0 (fun r m1 => m1.inter ro.mem = ∅ → Q0 r m1) X0
+    let S_aw : Spec [i64, i64] [i64] := fun args m0 Q0 X0 =>
+      m0.inter ro.mem = ∅ ∧
+      lkSfNbAllocZeroWorkSpec c0MheapMallocSpec lkSfNbZeroBytesSpec
+        args m0 (fun r m1 => m1.inter ro.mem = ∅ → Q0 r m1) X0
+    lkCps (lkSfV2Nb5RunBinSpec ro Ψ S_ac S_aw c0MheapFreeSpec
+        lkNatFromU64Spec (lkCpp0MkNatLitExprSpec (lkLitMkExtSpec 0) lkExprMkLitExtSpec))
+      (rt, wctx, nctx, ()) Q m := by
+  dsimp only [lkCps, lkSfV2Nb5RunBinSpec]
+  refine ⟨trBuf, tbl, 0#64, b0N, BitVec.ofNat 64 b0.size, BitVec.ofNat 64 b1.size,
+    BitVec.ofNat 64 workCap, _, by framecalc using hm, ?_⟩
+  have hExec := plug_nbExecRaw_ro_mr128 (F := F)
+    (K_oom := fun v0' v1' m' => sfPropOomToWctx wctx 15#32 m' fun m'' => Q (0#64, ()) m'')
+    (K_ok := fun rc m7 =>
+      lkCps lkNatFromU64Spec (rt, rc, ()) (fun (rcNat, ()) m8 =>
+        if rcNat = 0#64 then sfPropOomToWctx wctx 15#32 m8 fun m9 => Q (0#64, ()) m9
+        else lkCps (lkCpp0MkNatLitExprSpec (lkLitMkExtSpec 0) lkExprMkLitExtSpec)
+            (rt, rcNat, ()) (fun (outE, ()) m9 =>
+          if outE = 0#64 then sfPropOomToWctx wctx 15#32 m9 fun m10 => Q (0#64, ()) m10
+          else Q (outE, ()) m9) m8) m7)
+    hΨNb hAddr hCellRo hDisjRo hfit hwLe hSt hn0 hn1 hEnc0 hEnc1 hm
+    (fun v0' v1' m' hm' => hOom H v0' v1' m' (LkHeapLeOn.refl _ _) hSt hB hm')
+    fun rc m7 hm7 => by
+      refine plug_natFromU64_mr128
+        hSt hB (by fperm hm7) fun rcNat H1 m8 hle1 hSt1 hB1 hm8 hrcNat => ?_
+      dsimp only
+      by_cases hrn0 : rcNat = 0#64
+      · rw [ite_eq_left hrn0]; subst hrn0; rw [ite_eq_left rfl] at hSt1 hB1
+        exact hOom H1 _ _ m8 hle1 hSt1 hB1 (by fperm hm8)
+      rw [ite_eq_right hrn0]; rw [ite_eq_right hrn0] at hSt1 hB1
+      refine plug_mkNatLit_mr128 (fun q c hq mx hmx => hFr q c hq mx (by fperm hmx))
+        hSt1 hB1 (hrcNat hrn0) hm8 fun outE H2 m9 hle2 hSt2 hB2 hm9 hout => ?_
+      have hle02 : LkHeapLeOn (HeapReach H (rcSupp R)) H H2 := pn_heapLeOn_trans hle1 hle2
+      dsimp only
+      by_cases ho0 : outE = 0#64
+      · rw [ite_eq_left ho0]; subst ho0; rw [ite_eq_left rfl] at hSt2 hB2
+        exact hOom H2 _ _ m9 hle02 hSt2 hB2 (by fperm hm9)
+      · rw [ite_eq_right ho0]; rw [ite_eq_right ho0] at hSt2 hB2
+        exact hOk outE H2 m9 _ ho0 hle02 hSt2 hB2 (hout ho0).2 (lkDataIsGround_lit _)
+          (by fperm hm9)
+  have hAcRoM : SpecMono (fun args m0 Q0 X0 => m0.inter ro.mem = ∅ ∧
+      lkSfNbAllocCopyBufSpec c0MheapMallocSpec c0MheapFreeSpec lkRoSizedBytesCopySafeSpec
+        args m0 (fun r m1 => m1.inter ro.mem = ∅ → Q0 r m1) X0) :=
+    fun args m0 _ _ X1 X2 ⟨hd, hs⟩ hi =>
+      ⟨hd, pn_allocCopyBufSafe_mono args m0 _ _ X1 X2 hs fun r m1 h h1 => hi r m1 (h h1)⟩
+  refine lkCps_mono hAcRoM hExec fun ⟨b0Raw, ⟨⟩⟩ m1 h1 => ?_
+  dsimp only at h1 ⊢
+  by_cases h0 : b0Raw = 0#64
+  · rw [ite_eq_left h0] at h1 ⊢; exact h1.choose_spec
+  rw [ite_eq_right h0] at h1 ⊢
+  rcases h1 with ⟨b1N', R1, hm1, h2⟩
+  refine ⟨b1N', R1, hm1, lkCps_mono hAcRoM h2 fun ⟨b1Raw, ⟨⟩⟩ m2 h3 => ?_⟩
+  dsimp only at h3 ⊢
+  by_cases h10 : b1Raw = 0#64
+  · rw [ite_eq_left h10] at h3 ⊢
+    exact lkCps_mono UnivArenaDriverWpBase.c0MheapFreeSpec_mono_d2 h3 fun _ _ hx => hx.choose_spec
+  rw [ite_eq_right h10] at h3 ⊢; exact h3
+
 /-- **MR 128 5-Arg NativeBin Runner (`plug_nb5RunBin_mr128`):**
 discharges `lkSfV2Nb5RunBinSpec` over `LkTwoZoneExtInv + LkAlgHeapInvLe + LkHeapMpzBoundWfOnReach`!
 -/
@@ -1522,8 +1906,10 @@ end
 /-! ## Direct `#assert_std3` Guard on 100% of Public Declarations -/
 
 #assert_std3 plug_nbExecRaw_mr128
+#assert_std3 plug_nbExecRaw_ro_mr128
 #assert_std3 plug_nb4RunBin_mr128
 #assert_std3 plug_nb5RunBin_mr128
+#assert_std3 plug_nb5RunBin_ro_mr128
 #assert_std3 plug_nb4Recognize_noDepth
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2AccelTcPlugNb4

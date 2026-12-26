@@ -1910,7 +1910,8 @@ private theorem qi_addConstLocal_exact_step {rt envRaw ciPtr : BitVec 64} {H : L
     UnivV2CapstoneWireIndLast2.v2_envAddConst_of_local
       ⟨H, ext, R, .quotInfo qv, d, F, hrtNe, hEnv.1, hEnv.2, (fun _ h => by cases h),
        hci, hciR, hInv, hSp, hm, fun rc H' ext' d' m' hsub hK hN hE1 hE2 hI' _ hm' =>
-        ⟨H', ext', d', hsub, hK, hN, v2EnvExtSplit_of_add hSp hN, ⟨hE1, hE2⟩, hI', hm'⟩⟩
+        ⟨H', ext', d', hsub, (fun q c hq => hK q c (Or.inr hq)), hN,
+          v2EnvExtSplit_of_add hSp hN, ⟨hE1, hE2⟩, hI', hm'⟩⟩
   have hinv0 := lkTwoZoneExt_to_liveHeapInv (by fperm hm) hInv.1.2.2.2.2.2.1
   rcases hci with ⟨vp0, hCci0, cvp0, hCqv0, nmp0, lpp0, typ0, hCcv0, hNm0, hLps0, hTy0⟩
   have hciNe : ¬ (rt = 0#64 ∨ envRaw = 0#64 ∨ ciPtr = 0#64 ∨ isTaggedScalar ciPtr = true) :=

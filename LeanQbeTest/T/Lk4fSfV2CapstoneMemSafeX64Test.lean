@@ -614,7 +614,9 @@ theorem lkSfV2X64_indDispatch_wired86_Γ1b (ro : RoState)
       (lkSfCoreVmCodeSpec lkSfV2X64CanonΓPlain) ro)
     cmX64_rtLive_nodup hB (fun xs m0 Q0 X0 h => hLeCode hAI xs m0 Q0 X0 h)
     hOpsNe hOps48Ne hAINe hrtNe hCtxNe hEnvNe hStNe hDeclNe
-    hEnv hTc hAr hNg hDecl hDeclR hInv hSplit hFr hm hQ
+    hEnv hTc hAr hNg hDecl hDeclR hInv hSplit hFr hm
+    (fun ok err H' ext' ed' td' errSlot' m' hle hKeep =>
+      hQ ok err H' ext' ed' td' errSlot' m' hle (fun q c hq => hKeep q c (Or.inr (Or.inr hq))))
 
 /-! ## 2. Unconditional `0`-`hΓ1b`, `0`-`hCacheWfBridge` Plain & Mode-V `4`-Adapters on X64 -/
 
