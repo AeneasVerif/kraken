@@ -1032,4 +1032,3 @@ theorem edZMul_edOddAdjust_equiv_edScalarmultBase {r : Nat} (hr : ValidCombScala
 end
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio
-
