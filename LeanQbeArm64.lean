@@ -439,6 +439,7 @@ public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelFillet.Lit
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelFillet.Meta
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelFillet.SBatch00
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelFillet.SBatch01
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelGrandV2Soundness
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelHlr
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelPoly
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelPoly.Bounds
