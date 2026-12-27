@@ -829,10 +829,10 @@ private theorem sp_addDecl_ax
             LkHeapLeOn (HeapReach H0 (rcSupp R_keep)) H0 H_post ∧
             invH (fun i => us.getD i 0) tc H_post Fr .empty lps0 128 m1 ∧
             LiveFootprint H_post (HeapReach H_post (rcSupp R_keep))) ∧
-        (∀ {tc r H_tc Fr lps0 m2} {us : List Nat},
+        (∀ {tc H_tc Fr lps0 m2} {us : List Nat},
           tc ≠ 0#64 → us.length = lps0.length → okVal us →
           invH (fun i => us.getD i 0) tc H_tc Fr .empty lps0 128 m2 →
-          v2NonIndTcFreePreMem rt stRaw (blk + 400#64) tc (opsRaw + 48#64) r H_tc m2))
+          v2NonIndTcFreePreMem rt stRaw (blk + 400#64) tc (opsRaw + 48#64) 0#64 H_tc m2))
     (hChkTr : ∀ {H0 : LkHeapMap} {extA : AllocMap} {exA hBA restA : Bag}
         {edA : LkDecodeEnvData} {tdA : LkDecodeTcStateData}
         {ePtr lpPtr : BitVec 64} {eE : LkExpr} {lps0 : List LkName} {m0 : Mem 64},
@@ -1166,10 +1166,10 @@ private theorem sp_addDecl_defn
             LkHeapLeOn (HeapReach H0 (rcSupp R_keep)) H0 H_post ∧
             invH (fun i => us.getD i 0) tc H_post Fr .empty lps0 128 m1 ∧
             LiveFootprint H_post (HeapReach H_post (rcSupp R_keep))) ∧
-        (∀ {tc r H_tc Fr lps0 m2} {us : List Nat},
+        (∀ {tc H_tc Fr lps0 m2} {us : List Nat},
           tc ≠ 0#64 → us.length = lps0.length → okVal us →
           invH (fun i => us.getD i 0) tc H_tc Fr .empty lps0 128 m2 →
-          v2NonIndTcFreePreMem rt stRaw (blk + 400#64) tc (opsRaw + 48#64) r H_tc m2))
+          v2NonIndTcFreePreMem rt stRaw (blk + 400#64) tc (opsRaw + 48#64) 0#64 H_tc m2))
     (hChkTr : ∀ {H0 : LkHeapMap} {extA : AllocMap} {exA hBA restA : Bag}
         {edA : LkDecodeEnvData} {tdA : LkDecodeTcStateData}
         {ePtr lpPtr : BitVec 64} {eE : LkExpr} {lps0 : List LkName} {m0 : Mem 64},
@@ -1633,10 +1633,10 @@ private theorem sp_addDecl_thm
             LkHeapLeOn (HeapReach H0 (rcSupp R_keep)) H0 H_post ∧
             invH (fun i => us.getD i 0) tc H_post Fr .empty lps0 128 m1 ∧
             LiveFootprint H_post (HeapReach H_post (rcSupp R_keep))) ∧
-        (∀ {tc r H_tc Fr lps0 m2} {us : List Nat},
+        (∀ {tc H_tc Fr lps0 m2} {us : List Nat},
           tc ≠ 0#64 → us.length = lps0.length → okVal us →
           invH (fun i => us.getD i 0) tc H_tc Fr .empty lps0 128 m2 →
-          v2NonIndTcFreePreMem rt stRaw (blk + 400#64) tc (opsRaw + 48#64) r H_tc m2))
+          v2NonIndTcFreePreMem rt stRaw (blk + 400#64) tc (opsRaw + 48#64) 0#64 H_tc m2))
     (hChkTr : ∀ {H0 : LkHeapMap} {extA : AllocMap} {exA hBA restA : Bag}
         {edA : LkDecodeEnvData} {tdA : LkDecodeTcStateData}
         {ePtr lpPtr : BitVec 64} {eE : LkExpr} {lps0 : List LkName} {m0 : Mem 64},
@@ -2055,10 +2055,10 @@ theorem gfNi_addDecl_nonInd_sound
             LkHeapLeOn (HeapReach H0 (rcSupp R_keep)) H0 H_post ∧
             invH (fun i => us.getD i 0) tc H_post Fr .empty lps0 128 m1 ∧
             LiveFootprint H_post (HeapReach H_post (rcSupp R_keep))) ∧
-        (∀ {tc r H_tc Fr lps0 m2} {us : List Nat},
+        (∀ {tc H_tc Fr lps0 m2} {us : List Nat},
           tc ≠ 0#64 → us.length = lps0.length → okVal us →
           invH (fun i => us.getD i 0) tc H_tc Fr .empty lps0 128 m2 →
-          v2NonIndTcFreePreMem rt stRaw (blk + 400#64) tc (opsRaw + 48#64) r H_tc m2))
+          v2NonIndTcFreePreMem rt stRaw (blk + 400#64) tc (opsRaw + 48#64) 0#64 H_tc m2))
     (hChkTr : ∀ {budSub0 bud0 : VBudget} {H0 : LkHeapMap} {extA : AllocMap}
         {exA hBA restA : Bag} {edA : LkDecodeEnvData} {tdA : LkDecodeTcStateData}
         {ePtr lpPtr : BitVec 64} {eE : LkExpr} {lps0 : List LkName} {m0 : Mem 64},

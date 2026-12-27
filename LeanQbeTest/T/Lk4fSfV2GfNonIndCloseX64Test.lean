@@ -2132,10 +2132,10 @@ theorem lkSfV2KissatX64_v2Std3_nonInd_closed_byteSemRoRel8M
             LkHeapLeOn (HeapReach H0 (rcSupp R_keep)) H0 H_post ∧
             invH (fun i => us.getD i 0) tc H_post Fr .empty lps0 128 m1 ∧
             LiveFootprint H_post (HeapReach H_post (rcSupp R_keep))) ∧
-        (∀ {tc r H_tc Fr lps0 m2} {us : List Nat},
+        (∀ {tc H_tc Fr lps0 m2} {us : List Nat},
           tc ≠ 0#64 → us.length = lps0.length → okVal us →
           invH (fun i => us.getD i 0) tc H_tc Fr .empty lps0 128 m2 →
-          v2NonIndTcFreePreMem rt stRaw (blk + 400#64) tc (opsRaw + 48#64) r H_tc m2))
+          v2NonIndTcFreePreMem rt stRaw (blk + 400#64) tc (opsRaw + 48#64) 0#64 H_tc m2))
     (hChkTr : ∀ (baseAddr : Int64),
       baseAddr.toUInt64.toNat % 4096 = 0 →
       baseAddr.toUInt64.toNat + lkSfV2KissatX64Img.text.size < 2 ^ 64 →

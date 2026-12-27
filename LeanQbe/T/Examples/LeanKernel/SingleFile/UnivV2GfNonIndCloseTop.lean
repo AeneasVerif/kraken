@@ -1274,10 +1274,10 @@ theorem gfNi_checkDeclHooks_nonInd_closed
             LkHeapLeOn (HeapReach H0 (rcSupp R_keep)) H0 H_post ∧
             invH (fun i => us.getD i 0) tc H_post Fr .empty lps0 128 m1 ∧
             LiveFootprint H_post (HeapReach H_post (rcSupp R_keep))) ∧
-        (∀ {tc r H_tc Fr lps0 m2} {us : List Nat},
+        (∀ {tc H_tc Fr lps0 m2} {us : List Nat},
           tc ≠ 0#64 → us.length = lps0.length → okVal us →
           invH (fun i => us.getD i 0) tc H_tc Fr .empty lps0 128 m2 →
-          v2NonIndTcFreePreMem rt stRaw (blk + 400#64) tc (opsRaw + 48#64) r H_tc m2))
+          v2NonIndTcFreePreMem rt stRaw (blk + 400#64) tc (opsRaw + 48#64) 0#64 H_tc m2))
     (hChkTr : ∀ {pChk pES pIP pDE pAI ctxRaw opsRaw : BitVec 64} {cCap oCap : Nat}
         {budSub0 bud0 : VBudget} {H0 : LkHeapMap} {extA : AllocMap}
         {exA hBA restA : Bag} {edA : LkDecodeEnvData} {tdA : LkDecodeTcStateData}
@@ -1734,10 +1734,10 @@ theorem gfNonInd_checkSingleFileStd3_closed
             LkHeapLeOn (HeapReach H0 (rcSupp R_keep)) H0 H_post ∧
             invH (fun i => us.getD i 0) tc H_post Fr .empty lps0 128 m1 ∧
             LiveFootprint H_post (HeapReach H_post (rcSupp R_keep))) ∧
-        (∀ {tc r H_tc Fr lps0 m2} {us : List Nat},
+        (∀ {tc H_tc Fr lps0 m2} {us : List Nat},
           tc ≠ 0#64 → us.length = lps0.length → okVal us →
           invH (fun i => us.getD i 0) tc H_tc Fr .empty lps0 128 m2 →
-          v2NonIndTcFreePreMem rt stRaw (blk + 400#64) tc (opsRaw + 48#64) r H_tc m2))
+          v2NonIndTcFreePreMem rt stRaw (blk + 400#64) tc (opsRaw + 48#64) 0#64 H_tc m2))
     (hChkTr : ∀ {rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI : BitVec 64}
         {cCap oCap : Nat} {budSub bud : VBudget}
         {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {lkenv : LkEnv} {env : Spec.VEnv}

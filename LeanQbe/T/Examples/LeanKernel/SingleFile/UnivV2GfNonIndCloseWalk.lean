@@ -1142,10 +1142,10 @@ public theorem gfNi_checkConstantVal_sound
         LkHeapLeOn (HeapReach H0 (rcSupp R_keep)) H0 H1 ∧
         invH (fun i => us.getD i 0) tc H1 Fr .empty lps0 128 m1 ∧
         LiveFootprint H1 (HeapReach H1 (rcSupp R_keep)))
-    (hExitInv : ∀ {tc r H_tc Fr lps0 m2} {us : List Nat},
+    (hExitInv : ∀ {tc H_tc Fr lps0 m2} {us : List Nat},
       tc ≠ 0#64 → us.length = lps0.length → okVal us →
       invH (fun i => us.getD i 0) tc H_tc Fr .empty lps0 128 m2 →
-      v2NonIndTcFreePreMem rt stRaw (blk + 400#64) tc (opsRaw + 48#64) r H_tc m2)
+      v2NonIndTcFreePreMem rt stRaw (blk + 400#64) tc (opsRaw + 48#64) 0#64 H_tc m2)
     (hcv : cv.Realizes H2 LkPersistMap.empty cvalPtr)
     (hRcvR : HeapReach H2 Roots cvalPtr)
     (hRcv : HeapReach H2 (fun q => 0 < rest q) cvalPtr)
@@ -1460,10 +1460,10 @@ public theorem gfNi_checkValHasType_sound
         LkHeapLeOn (HeapReach H0 (rcSupp R_keep)) H0 H1 ∧
         invH (fun i => us.getD i 0) tc H1 Fr .empty lps0 128 m1 ∧
         LiveFootprint H1 (HeapReach H1 (rcSupp R_keep)))
-    (hExitInv : ∀ {tc r H_tc Fr lps0 m2} {us : List Nat},
+    (hExitInv : ∀ {tc H_tc Fr lps0 m2} {us : List Nat},
       tc ≠ 0#64 → us.length = lps0.length → okVal us →
       invH (fun i => us.getD i 0) tc H_tc Fr .empty lps0 128 m2 →
-      v2NonIndTcFreePreMem rt stRaw (blk + 400#64) tc (opsRaw + 48#64) r H_tc m2)
+      v2NonIndTcFreePreMem rt stRaw (blk + 400#64) tc (opsRaw + 48#64) 0#64 H_tc m2)
     (hcv : cv.Realizes H LkPersistMap.empty cvalPtr)
     (hRcv : HeapReach H (fun q => 0 < rest q) cvalPtr)
     (hval : LiveExprIn H valPtr valE) (hRval : HeapReach H (fun q => 0 < rest q) valPtr)
