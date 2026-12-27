@@ -4,7 +4,7 @@
 #define FIFO_PUSH_REG x17
 #define NEED_FE_SUB_S_FIFO
 #define MUL_A_FIFO    x18
-#define RED_UNROLL7
+/* #define RED_UNROLL7 */
 #define SUB_S_1X
 #define NEED_FE_FREEZE
 #define NEED_SAFEGCD_DE
@@ -42,6 +42,12 @@ c0_push_x18:
     .align 1
 c0_pop_x18:
     FIFO_POP_2X x18, a0
+    ret
+    .align 1
+c0_wait_ev:
+    mv      x27, a0
+    mv      a1, x30
+    mv      x29, a0
     ret
 
     .balign 4
@@ -94,9 +100,7 @@ main:
     jal     ra, fe_sub_ba_fifo
     jal     ra, c0_push_x18     /* E_init -> C2 */
     li      a0, 1               /* wait ev0 (C2 pushed X2 = 2*E_init -> x18) */
-    mv      x27, a0
-    mv      a1, x30
-    mv      x29, a0
+    jal     ra, c0_wait_ev
     mv      a0, sp
     jal     ra, c0_pop_x18      /* X2 -> 0(sp) */
 
@@ -112,17 +116,19 @@ main:
     mv      a1, sp
     jal     ra, fe_sqr
 
-    /* === W0->W1: fused A<->B -> H'=A+B (32(sp)) -> x17(C1); fused E'=H'-pop(S<-x18) -> 64(sp)! === */
+    /* === W0->W1: fused A<->B -> H'=A+B (32(sp)); wait ev0, E'=H'-pop(S<-x18), then H'->x17! === */
     addi    a0, sp, 32
     mv      a1, sp
     jal     ra, fe_add_fifo
-    jal     ra, c0_push_x17     /* H' -> C1 */
+    li      a0, 1
+    jal     ra, c0_wait_ev      /* wait ev0 (C2 pushed S -> x18) */
     addi    a1, sp, 32
     addi    a0, sp, 64
     jal     ra, fe_sub_s_fifo   /* E' = H'(32) - pop(S<-x18) -> 64(sp)! */
+    addi    a0, sp, 32
+    jal     ra, c0_push_x17     /* H' -> C1 (AFTER draining S <- x18!) */
 
     /* === W1: T1 = E' * H' -> 32(sp), push T1 -> x18 (C2) === */
-    addi    a0, sp, 32
     addi    a1, sp, 64
     mv      a2, a0
     jal     ra, fe_mul
@@ -140,10 +146,14 @@ main:
     mv      a3, x16
     sw      a3, 100(sp)
     jal     ra, c0_madd_core
+    li      a0, 1
+    jal     ra, c0_wait_ev      /* wait ev0 (C2 pushed F_h -> x18) */
     addi    a0, sp, 64
     jal     ra, c0_pop_x18      /* F_h <- C2 -> 64(sp) */
     addi    a0, sp, 32
     jal     ra, c0_push_x18     /* E_h -> C2 */
+    li      a0, 16
+    mv      x28, a0             /* set ev4 (E_h ready on x18) */
 
     /* === W4: X2 = E_h * F_h -> 0(sp) === */
     mv      a0, sp
@@ -155,9 +165,13 @@ main:
     /* === W5 + W6 (madd_lo): c0_madd_core -> E_l(32(sp)), X3 = F_l(<-x18) * E_l -> 0(sp) === */
     lw      a4, 100(sp)
     jal     ra, c0_madd_core
+    li      a0, 1
+    jal     ra, c0_wait_ev      /* wait ev0 (C2 pushed F_l -> x18) */
     mv      a0, sp
     addi    a2, sp, 32
     jal     ra, fe_mul_a_fifo
+    li      a0, 16
+    mv      x28, a0             /* set ev4 (F_l drained from x18) */
 
     /* Loop control: j-- */
     lw      t0, 96(sp)

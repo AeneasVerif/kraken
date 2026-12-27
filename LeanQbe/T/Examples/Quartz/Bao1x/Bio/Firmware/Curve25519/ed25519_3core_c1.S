@@ -3,7 +3,7 @@
 #define FIFO_POP_REG  x17
 #define FIFO_PUSH_REG x16
 #define MUL_A_FIFO    x19
-#define RED_UNROLL7
+/* #define RED_UNROLL7 */
 #define NEED_SAFEGCD_FG
 #define NEED_TABLE_YPX
 #define NEED_CONST_L
@@ -36,6 +36,13 @@ c1_push_x19:
     .align 1
 c1_pop_x19:
     FIFO_POP_2X x19, a0
+    ret
+    .align 1
+c1_wait_ev:
+    c.nop
+    mv      x27, a0
+    mv      a1, x30
+    mv      x29, a0
     ret
 
     .balign 4
@@ -138,6 +145,8 @@ main:
     addi    a1, a1, 4
     addi    a2, a2, -1
     bnez    a2, .Lc1_odd
+    slli    t0, t0, 31
+    or      gp, gp, t0
     sw      gp, 124(sp)
     li      a3, 128
     sw      a3, 128(sp)
@@ -155,9 +164,7 @@ main:
     jal     ra, fe_add_fifo
     jal     ra, c1_push_x19     /* H_init -> C2 */
     li      a0, 2               /* wait ev1 (C2 pushed Y2 = 2*H_init -> x19) */
-    mv      x27, a0
-    mv      a1, x30
-    mv      x29, a0
+    jal     ra, c1_wait_ev
     mv      a0, sp
     jal     ra, c1_pop_x19      /* Y2 -> 0(sp) */
 
@@ -171,13 +178,14 @@ main:
     mv      a1, sp
     jal     ra, fe_sqr
 
-    /* === W0->W1: fused B<->A -> G'=A-B (64(sp)) -> x19 (limb-7-first!); pop H'<-x17 (C0) -> 32(sp) === */
+    /* === W0->W1: fused B<->A -> G'=A-B (64(sp)); pop H'<-x17 (C0) -> 32(sp); THEN push G'->x19! === */
     addi    a0, sp, 64
     mv      a1, sp
     jal     ra, fe_sub_ba_fifo
-    jal     ra, c1_push_x19_7f
     addi    a0, sp, 32
     jal     ra, c1_pop_x17
+    addi    a0, sp, 64
+    jal     ra, c1_push_x19_7f
 
     /* === W1: Y1 = G' * H' -> 0(sp) === */
     mv      a0, sp
@@ -192,9 +200,7 @@ main:
 
     /* Wait ev2 (C2 popped G'<-x19 and pushed F'->x19), then W2: Z1 = F'(<-x19) * G'(64(sp)) -> 32(sp) */
     li      a0, 4
-    mv      x27, a0
-    mv      a1, x30
-    mv      x29, a0
+    jal     ra, c1_wait_ev
     addi    a0, sp, 32
     addi    a2, sp, 64
     jal     ra, fe_mul_a_fifo
@@ -205,10 +211,14 @@ main:
     mv      x16, a4
     mv      x16, a3
     jal     ra, c1_push_x19_7f  /* Z1 (limb-7-first!) -> C2 */
+    li      a0, 8
+    mv      x28, a0             /* set ev3 (Z1 ready on x19) */
 
     /* === W2->W4 (madd_hi): c1_madd_core -> H_h(32(sp)) === */
     lw      a4, 136(sp)
     jal     ra, c1_madd_core
+    li      a0, 4
+    jal     ra, c1_wait_ev      /* wait ev2 (C2 pushed G_h -> x19) */
     addi    a0, sp, 64
     jal     ra, c1_pop_x19
     addi    a0, sp, 32
@@ -226,9 +236,13 @@ main:
     /* === W5 + W6 (madd_lo): c1_madd_core -> H_l(32(sp)), Y3 = G_l(<-x19) * H_l -> 0(sp) === */
     lw      a4, 140(sp)
     jal     ra, c1_madd_core
+    li      a0, 4
+    jal     ra, c1_wait_ev      /* wait ev2 (C2 pushed G_l -> x19) */
     mv      a0, sp
     addi    a2, sp, 32
     jal     ra, fe_mul_a_fifo
+    li      a0, 2
+    mv      x28, a0             /* set ev1 (G_l drained from x19) */
 
     /* Loop control: j-- */
     lw      t0, 132(sp)
@@ -324,4 +338,5 @@ main:
 .Lc1_done:
     j       .Lc1_done
 
+    .balign 16
 #include "ed25519_3core_tables.inc"

@@ -1,6 +1,6 @@
 /* Core 2 (Opt v1): Ed25519 3-Core Signed 2x6-Comb (w=6, t=2, d=22), 7-Wave Zero-Bubble Schedule */
 #define NO_FE_ADDSUB
-#define RED_UNROLL7
+/* #define RED_UNROLL7 */
 #define FE_DBL_COMPACT
 #define DIVSTEPS_2X
 #define MUL_A_FIFO x18
@@ -30,6 +30,16 @@ c2_push_x18:
     .align 1
 c2_pop_x19:
     FIFO_POP_C x19, a0
+    ret
+    .align 1
+c2_push_x19:
+    FIFO_PUSH_C x19, a0
+    ret
+    .align 1
+c2_wait_ev:
+    mv      x27, a0
+    mv      a1, x30
+    mv      x29, a0
     ret
 
     .align 1
@@ -110,6 +120,10 @@ c2_madd_fg:
     sw      s1, 64(a0)
     j       .Lfg_push
 .Lfg_mul:
+    li      a0, 1
+    mv      x28, a0             /* set ev0 (F -> x18 ready) */
+    li      a0, 4
+    mv      x28, a0             /* set ev2 (G -> x19 ready; staggered from ev0!) */
     mv      a0, sp
     addi    a1, sp, 32
     addi    a2, sp, 64
@@ -143,7 +157,7 @@ main:
     mv      x28, a3
     addi    a1, sp, 64
     jal     ra, fe_dbl
-    FIFO_PUSH_C x19, a0
+    jal     ra, c2_push_x19
     li      a3, 2
     mv      x28, a3
 
@@ -190,8 +204,10 @@ main:
     mv      a1, a0
     jal     ra, fe_sqr
     jal     ra, c2_push_x18_7f
+    li      a3, 1
+    mv      x28, a3             /* set ev0 (S ready on x18; preserves a0=sp+32!) */
 
-    /* === W1: Z2 = Z0^2 -> 32(sp); W1->W2 FUSED single-pass F' = 2*Z2 + pop(G'<-x19) -> x16, x19! === */
+    /* === W1: Z2 = Z0^2 -> 32(sp); W1->W2 FUSED single-pass F' = 2*Z2 + pop(G'<-x19) -> x16, mem -> x19! === */
     mv      a1, sp
     jal     ra, fe_sqr
     lw      a3, 60(sp)          /* Z2[7] */
@@ -223,15 +239,17 @@ main:
     add     a3, a3, a4          /* 2B (0->2) */
     mv      x16, a3             /* 2B (2->0) */
     sltu    a4, a3, a4          /* 4B (0) c2 */
-    mv      x19, a3             /* 2B (0->2) */
+    sw      a3, 0(a0)           /* 2B (0->2) save F'[i] until G'<-x19 is drained! */
     add     t0, t0, s1          /* 2B (2->0) */
     add     t0, t0, a4          /* 2B (0->2) */
     addi    a0, a0, 4           /* 2B (2->0) */
     addi    s0, s0, -1          /* 2B (0->2) */
     bnez    s0, 1b              /* 2B (2->0) */
     add     a5, a5, t0
+    sw      a5, 0(a0)
     mv      x16, a5
-    mv      x19, a5
+    addi    a0, sp, 32
+    jal     ra, c2_push_x19     /* push F'[0..7] -> x19 AFTER G'<-x19 drained! */
     mv      a4, x17
     mv      a3, x17
     sw      a4, 100(sp)
@@ -244,21 +262,23 @@ main:
     addi    a0, sp, 64
     jal     ra, fe_mul_a_fifo
 
-    /* === W2->W3 + W3: D_h = 2*pop(Z1<-x19) -> 0(sp), c2_madd_fg(cmd_hi) -> Z2h(0(sp)) === */
+    /* === W2->W3 + W3: wait ev3, D_h = 2*pop(Z1<-x19) -> 0(sp), c2_madd_fg(cmd_hi) -> Z2h(0(sp)) === */
+    li      a0, 8
+    jal     ra, c2_wait_ev      /* wait ev3 (C1 drained F' & pushed Z1 -> x19) */
     mv      a0, sp
     li      a1, 0
     jal     ra, fe_dbl
     lw      a4, 100(sp)
     jal     ra, c2_madd_fg
 
-    /* === W4: wait ev1 (mask=2), pop H_h<-x19 -> 64(sp), T2 = E_h(<-x18) * H_h(64) -> 32(sp) === */
+    /* === W4: wait ev1 (mask=2), pop H_h<-x19 -> 64(sp), wait ev4 (mask=16), T2 = E_h(<-x18) * H_h(64) -> 32(sp) === */
     li      a0, 2
-    mv      x27, a0
-    mv      a1, x30
-    mv      x29, a0
+    jal     ra, c2_wait_ev
     addi    a0, sp, 64
     jal     ra, c2_pop_x19
     mv      a2, a0
+    li      a0, 16
+    jal     ra, c2_wait_ev      /* wait ev4 (C0 pushed E_h -> x18; preserves a2!) */
     addi    a0, sp, 32
     jal     ra, fe_mul_a_fifo
 
@@ -277,6 +297,10 @@ main:
     /* === W5->W6 + W6: c2_madd_fg(cmd_lo) -> Z3 at 0(sp)! === */
     lw      a4, 104(sp)
     jal     ra, c2_madd_fg
+    li      a0, 16
+    jal     ra, c2_wait_ev      /* wait ev4 (C0 drained F_l <- x18) */
+    li      a0, 2
+    jal     ra, c2_wait_ev      /* wait ev1 (C1 drained G_l <- x19) */
 
     /* Loop control: j-- */
     lw      t0, 96(sp)
@@ -323,14 +347,14 @@ main:
     addi    t2, t2, -1
     jal     ra, divsteps_n
 
-    mv      x17, s0
-    mv      x17, s1
-    mv      x17, t0
-    mv      x17, t1
     mv      x16, s0
     mv      x16, s1
     mv      x16, t0
     mv      x16, t1
+    mv      x17, s0
+    mv      x17, s1
+    mv      x17, t0
+    mv      x17, t1
 
     beqz    t2, .Lc2_done
 
