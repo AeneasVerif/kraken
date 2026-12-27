@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.OnlineS.SubrBarrett
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.OnlineS.ObsTrace
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.OnlineS.ObsCheck
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesBioMachine
 import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean
 import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems
@@ -37,119 +39,6 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit
 @[expose] public section
 
 /-! ## 1. Full `.text` Slice & Static Word-Level Purity / `qPicoRv32` Certificates -/
-
-/-- Word indices of all pure RV32IMC + `{x26, x27}` instructions in `p256_1core_online_s`
-(all executable words `0..866` except the 8 BIO FIFO/clock IO words). -/
-def isPureOnlineSWordIdx (i : Nat) : Bool :=
-  i < 867 && i != 828 && i != 830 && i != 832 && i != 834 &&
-  i != 839 && i != 853 && i != 861 && i != 865
-
-/-- The exact 8 word indices containing compressed 16-bit instruction pairs in `.text`. -/
-def isCompressedOnlineSWordIdx (i : Nat) : Bool :=
-  i == 296 || i == 311 || i == 388 || i == 493 || i == 494 || i == 729 || i == 730 || i == 824
-
-/-- Pure arithmetic check that `pc` is a valid pure RV32IMC + `{x26, x27}` instruction fetch
-address inside `p256_1core_online_s` (`0-mis32`, never inside a 32-bit instruction). -/
-def IsPureOnlineSPc (pc : BitVec 32) : Prop :=
-  isPureOnlineSWordIdx (pc.toNat / 4) = true ∧
-  (pc.toNat % 4 = 0 ∨ (pc.toNat % 4 = 2 ∧ isCompressedOnlineSWordIdx (pc.toNat / 4) = true))
-
-instance (pc : BitVec 32) : Decidable (IsPureOnlineSPc pc) := by
-  unfold IsPureOnlineSPc; infer_instance
-
-/-- Static per-word `bioRefinableInstr` check. -/
-def checkWordRefinable (w : BitVec 32) : Bool :=
-  let lo := w.extractLsb' 0 16
-  if lo.extractLsb' 0 2 == 3#2 then
-    match bioDecode lo w with
-    | some d => bioRefinableInstr d
-    | none => false
-  else
-    let hi := w.extractLsb' 16 16
-    (match bioDecode lo (0#16 ++ lo) with
-      | some d => bioRefinableInstr d
-      | none => false) &&
-    (match bioDecode hi (0#16 ++ hi) with
-      | some d => bioRefinableInstr d
-      | none => false)
-
-/-- Static per-word `NoQuantaRdWord` check via `decodeStage1Eval`. -/
-noncomputable def checkNoQuantaWord (m : BitVec 32) : Bool :=
-  let dec := decodeStage1Eval m
-  (dec.decoded_rs1 != 20#5) && (dec.decoded_rs2 != 20#5)
-
-noncomputable def checkWordNoQuanta (w : BitVec 32) : Bool :=
-  let lo := w.extractLsb' 0 16
-  checkNoQuantaWord w &&
-  (if lo.extractLsb' 0 2 == 3#2 then true
-   else checkNoQuantaWord (0#16 ++ w.extractLsb' 16 16))
-
-/-- Static per-word branch-target alignment & bounds check (`tgt % 4 = 0 ∧ tgt / 4 < 868`). -/
-def checkOpBranchSafe (pc : BitVec 32) (op : Operation) : Bool :=
-  match op with
-  | .BEQ _ _ (.int64 imm) | .BNE _ _ (.int64 imm) | .BLT _ _ (.int64 imm)
-  | .BGE _ _ (.int64 imm) | .BLTU _ _ (.int64 imm) | .BGEU _ _ (.int64 imm) =>
-    let tgt := (pc + imm.toBitVec.setWidth 32) &&& ~~~1#32
-    (tgt.toNat % 4 == 0) && (tgt.toNat / 4 < 868)
-  | _ => true
-
-def checkWordBranchSafe (i : Nat) (w : BitVec 32) : Bool :=
-  let lo := w.extractLsb' 0 16
-  let pc := BitVec.ofNat 32 (4 * i)
-  if lo.extractLsb' 0 2 == 3#2 then
-    match bioDecode lo w with
-    | some d => checkOpBranchSafe pc d.instr.op
-    | none => false
-  else
-    let hi := w.extractLsb' 16 16
-    (match bioDecode lo (0#16 ++ lo) with
-      | some d => checkOpBranchSafe pc d.instr.op
-      | none => false) &&
-    (match bioDecode hi (0#16 ++ hi) with
-      | some d => checkOpBranchSafe (pc + 2#32) d.instr.op
-      | none => false)
-
-/-- Check that word `i` satisfies purity (when pure), compressed-pair shape (when compressed),
-refinability, and branch-target safety. -/
-def checkOnlineSWordMeta (i : Nat) (w : BitVec 32) : Bool :=
-  let lo := w.extractLsb' 0 16
-  let hi := w.extractLsb' 16 16
-  (!isPureOnlineSWordIdx i || checkWordPure32 w) &&
-  (!isCompressedOnlineSWordIdx i ||
-    (!(lo.extractLsb' 0 2 == 3#2) && !(hi.extractLsb' 0 2 == 3#2))) &&
-  ((lo.extractLsb' 0 2 == 3#2) || isCompressedOnlineSWordIdx i) &&
-  checkWordRefinable w &&
-  checkWordBranchSafe i w
-
-theorem onlineS_words_meta_ok :
-    (List.zipWith checkOnlineSWordMeta (List.range 867) (onlineSImemWords.take 867)).all id =
-      true := by
-  decide +kernel
-
-theorem onlineS_words_noQuanta_ok :
-    (onlineSImemWords.take 869).all checkWordNoQuanta = true := by
-  decide +kernel
-
-theorem onlineS_word867_eq :
-    onlineSImemWords[867]'(by rw [onlineSImemWords_length]; omega) = 0#32 := by decide +kernel
-
-private theorem onlineSWord_meta {i : Nat} (hi : i < 867) :
-    checkOnlineSWordMeta i
-      (onlineSImemWords[i]'(by rw [onlineSImemWords_length]; omega)) = true := by
-  have hlen := onlineSImemWords_length
-  have hmem : (List.zipWith checkOnlineSWordMeta (List.range 867)
-      (onlineSImemWords.take 867))[i]'(by simp [List.length_zipWith, hlen]; omega) ∈
-      List.zipWith checkOnlineSWordMeta (List.range 867) (onlineSImemWords.take 867) :=
-    List.getElem_mem ..
-  simpa [List.getElem_zipWith, List.getElem_range, List.getElem_take] using
-    List.all_eq_true.mp onlineS_words_meta_ok _ hmem
-
-private theorem onlineSWord_noQuanta {i : Nat} (hi : i < 869) :
-    checkWordNoQuanta (onlineSImemWords[i]'(by rw [onlineSImemWords_length]; omega)) = true := by
-  have hlen := onlineSImemWords_length
-  have hmem : (onlineSImemWords.take 869)[i]'(by rw [List.length_take, hlen]; omega) ∈
-      onlineSImemWords.take 869 := List.getElem_mem ..
-  simpa [List.getElem_take] using List.all_eq_true.mp onlineS_words_noQuanta_ok _ hmem
 
 private theorem localWord0_eq_imem (sh : BioSharedState) (idx : Nat) (hidx : idx < 1024) :
     bioReadWord32 0 sh (BitVec.ofNat 32 (4 * idx)) =
@@ -195,19 +84,6 @@ private theorem fetchAt_aligned {sh : BioSharedState} (him : OnlineSImemLoaded s
     generalize onlineSImemWords[i]'(by rw [onlineSImemWords_length]; exact hi) = w
     wnf_bv
 
-/-- Every `.fetch` in `L` is a valid pure instruction PC and every `.store` targets the 304 B
-stack `[0x0ed0, 0x1000)`. -/
-def LeakSafe (L : LeakTrace 32) : Prop :=
-  (∀ pc sz, .fetch pc sz ∈ L → IsPureOnlineSPc pc) ∧
-  (∀ addr mw, .store addr mw ∈ L → 0x0ed0 ≤ addr.toNat ∧ addr.toNat < 0x1000)
-
-theorem leakSafe_nil : LeakSafe [] := ⟨(fun _ _ h => nomatch h), (fun _ _ h => nomatch h)⟩
-
-theorem leakSafe_append {a b : LeakTrace 32} (ha : LeakSafe a) (hb : LeakSafe b) :
-    LeakSafe (a ++ b) :=
-  ⟨fun pc sz hm => (List.mem_append.mp hm).elim (ha.1 pc sz) (hb.1 pc sz),
-   fun addr mw hm => (List.mem_append.mp hm).elim (ha.2 addr mw) (hb.2 addr mw)⟩
-
 private theorem fetchAt_hi16 {sh : BioSharedState} (him : OnlineSImemLoaded sh.imems)
     {i : Nat} (hi : i < 876) :
     let w := onlineSImemWords[i]'(by rw [onlineSImemWords_length]; exact hi)
@@ -215,17 +91,13 @@ private theorem fetchAt_hi16 {sh : BioSharedState} (him : OnlineSImemLoaded sh.i
   have hw := (fetchAt_aligned him hi).1
   have hw2 : bioReadWord32 0 sh (BitVec.ofNat 32 (4 * i) + 2#32) =
       onlineSImemWords[i]'(by rw [onlineSImemWords_length]; exact hi) := by
-    rw [← hw]
-    unfold bioReadWord32 routeAddr
+    rw [← hw]; unfold bioReadWord32 routeAddr
     rw [show (BitVec.ofNat 32 (4 * i) + 2#32) &&& ~~~3#32 =
       BitVec.ofNat 32 (4 * i) &&& ~~~3#32 by wnf_omega]
   have hb2 : (BitVec.ofNat 32 (4 * i) + 2#32).getLsbD 1 = true := by
     simp only [BitVec.getLsbD, BitVec.toNat_add, BitVec.toNat_ofNat,
-      Nat.testBit_eq_decide_div_mod_eq, decide_eq_true_eq]
-    omega
-  unfold bioFetchHalf bioReadHalf
-  rw [hw2, hb2]
-  rfl
+      Nat.testBit_eq_decide_div_mod_eq, decide_eq_true_eq]; omega
+  unfold bioFetchHalf bioReadHalf; rw [hw2, hb2]; rfl
 
 private theorem pc_eq_word_plus {pc : BitVec 32} :
     (pc.toNat % 4 = 0 → pc = BitVec.ofNat 32 (4 * (pc.toNat / 4))) ∧
@@ -239,6 +111,9 @@ private theorem bioDecode_of_purePc {sh : BioSharedState} (him : OnlineSImemLoad
     ∃ d, bioDecode (bioFetchHalf 0 sh pc) (bioFetchWord32 0 sh pc) = some d ∧
       isPureRv32eScratchBioInstr d = true ∧ bioRefinableInstr d = true ∧
       checkOpBranchSafe pc d.instr.op = true ∧
+      decodeMemAccessSpec (bioFetchHalf 0 sh pc) (bioFetchWord32 0 sh pc) =
+        opMemAccessSpec d.instr.op ∧
+      isRv32Int64MemOp d.instr.op = true ∧
       pc.toNat + d.size ≤ 4 * 867 ∧
       ((pc + BitVec.ofNat 32 d.size).toNat % 4 = 0 ∨
         ((pc + BitVec.ofNat 32 d.size).toNat % 4 = 2 ∧
@@ -247,6 +122,7 @@ private theorem bioDecode_of_purePc {sh : BioSharedState} (him : OnlineSImemLoad
     have h1 := hp.1; unfold isPureOnlineSWordIdx at h1
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h1; exact h1.1.1.1.1.1.1.1.1
   have hm := onlineSWord_meta hi867
+  have hmd := onlineSWord_memDecode hi867
   unfold checkOnlineSWordMeta at hm
   simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hm
   have hpureW : checkWordPure32
@@ -264,16 +140,18 @@ private theorem bioDecode_of_purePc {sh : BioSharedState} (him : OnlineSImemLoad
     have hf := fetchAt_aligned him (by omega : pc.toNat / 4 < 876)
     rw [hpcEq, hf.2.1, hf.2.2]
     unfold checkWordPure32 at hpureW; unfold checkWordRefinable at hrefW
-    unfold checkWordBranchSafe at hbrW
+    unfold checkWordBranchSafe at hbrW; unfold checkWordMemDecode at hmd
     change (if ((w.extractLsb' 0 16).extractLsb' 0 2 == 3#2) = true then _ else _) = true at hpureW
     change (if ((w.extractLsb' 0 16).extractLsb' 0 2 == 3#2) = true then _ else _) = true at hrefW
     change (if ((w.extractLsb' 0 16).extractLsb' 0 2 == 3#2) = true then _ else _) = true at hbrW
+    change (if ((w.extractLsb' 0 16).extractLsb' 0 2 == 3#2) = true then _ else _) = true at hmd
     by_cases h32 : ((w.extractLsb' 0 16).extractLsb' 0 2 == 3#2) = true
-    · simp only [h32, ↓reduceIte] at hpureW hrefW hbrW
+    · simp only [h32, ↓reduceIte] at hpureW hrefW hbrW hmd
       cases hdec : bioDecode (w.extractLsb' 0 16) w with
       | none => rw [hdec] at hpureW; cases hpureW
       | some d =>
-        rw [hdec] at hpureW hrefW hbrW
+        rw [hdec] at hpureW hrefW hbrW hmd
+        simp only [Bool.and_eq_true, beq_iff_eq] at hmd
         have hsz4 : d.size = 4 := by
           unfold bioDecode at hdec; rw [ite_eq_left h32] at hdec
           cases hd32 : decode32 .RV32 w with
@@ -281,18 +159,23 @@ private theorem bioDecode_of_purePc {sh : BioSharedState} (him : OnlineSImemLoad
           | some ins =>
             rw [hd32] at hdec; dsimp only at hdec
             split at hdec <;> cases hdec; rfl
-        refine ⟨d, rfl, hpureW, hrefW, hbrW, ?_, Or.inl ?_⟩
+        refine ⟨d, rfl, hpureW, hrefW, hbrW, hmd.1, hmd.2, ?_, Or.inl ?_⟩
         · rw [hsz4]; simp only [BitVec.toNat_ofNat]; omega
         · rw [hsz4]; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-    · simp only [h32, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at hpureW hrefW hbrW
+    · simp only [h32, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at hpureW hrefW hbrW hmd
       have hbdEq : bioDecode (w.extractLsb' 0 16) w =
           bioDecode (w.extractLsb' 0 16) (0#16 ++ w.extractLsb' 0 16) := by
         unfold bioDecode; rw [ite_eq_right h32, ite_eq_right h32]
-      rw [hbdEq]
+      have hdmEq : decodeMemAccessSpec (w.extractLsb' 0 16) w =
+          decodeMemAccessSpec (w.extractLsb' 0 16) (0#16 ++ w.extractLsb' 0 16) :=
+        decodeMemAccessSpec_of_lo16_non32 _ _ (Bool.eq_false_iff.mpr h32)
+      rw [hbdEq, hdmEq]
       cases hdec : bioDecode (w.extractLsb' 0 16) (0#16 ++ w.extractLsb' 0 16) with
       | none => rw [hdec] at hpureW; cases hpureW.1
       | some d =>
-        rw [hdec] at hpureW hrefW hbrW
+        rw [hdec] at hpureW hrefW hbrW hmd
+        have hmd1 := hmd.1
+        simp only [Bool.and_eq_true, beq_iff_eq] at hmd1
         have hsz2 : d.size = 2 := by
           unfold bioDecode at hdec; rw [ite_eq_right h32] at hdec
           cases hd16 : decode16 .RV32 (w.extractLsb' 0 16) with
@@ -302,7 +185,7 @@ private theorem bioDecode_of_purePc {sh : BioSharedState} (him : OnlineSImemLoad
             split at hdec <;> cases hdec; rfl
         have hcompHere : isCompressedOnlineSWordIdx (pc.toNat / 4) = true :=
           hcompOr32.resolve_left h32
-        refine ⟨d, rfl, hpureW.1, hrefW.1, hbrW.1, ?_, Or.inr ⟨?_, ?_⟩⟩
+        refine ⟨d, rfl, hpureW.1, hrefW.1, hbrW.1, hmd1.1, hmd1.2, ?_, Or.inr ⟨?_, ?_⟩⟩
         · rw [hsz2]; simp only [BitVec.toNat_ofNat]; omega
         · rw [hsz2]; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
         · rw [hsz2]
@@ -318,20 +201,27 @@ private theorem bioDecode_of_purePc {sh : BioSharedState} (him : OnlineSImemLoad
     have hfHi := fetchAt_hi16 him (by omega : pc.toNat / 4 < 876)
     rw [hpcEq, hfHi]
     unfold checkWordPure32 at hpureW; unfold checkWordRefinable at hrefW
-    unfold checkWordBranchSafe at hbrW
+    unfold checkWordBranchSafe at hbrW; unfold checkWordMemDecode at hmd
     change (if ((w.extractLsb' 0 16).extractLsb' 0 2 == 3#2) = true then _ else _) = true at hpureW
     change (if ((w.extractLsb' 0 16).extractLsb' 0 2 == 3#2) = true then _ else _) = true at hrefW
     change (if ((w.extractLsb' 0 16).extractLsb' 0 2 == 3#2) = true then _ else _) = true at hbrW
-    simp only [hnot32.1, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at hpureW hrefW hbrW
+    change (if ((w.extractLsb' 0 16).extractLsb' 0 2 == 3#2) = true then _ else _) = true at hmd
+    simp only [hnot32.1, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at hpureW hrefW hbrW hmd
     have hbdEq : bioDecode (w.extractLsb' 16 16)
         (bioFetchWord32 0 sh (BitVec.ofNat 32 (4 * (pc.toNat / 4)) + 2#32)) =
         bioDecode (w.extractLsb' 16 16) (0#16 ++ w.extractLsb' 16 16) := by
       unfold bioDecode; simp [hnot32.2]
-    rw [hbdEq]
+    have hdmEq : decodeMemAccessSpec (w.extractLsb' 16 16)
+        (bioFetchWord32 0 sh (BitVec.ofNat 32 (4 * (pc.toNat / 4)) + 2#32)) =
+        decodeMemAccessSpec (w.extractLsb' 16 16) (0#16 ++ w.extractLsb' 16 16) :=
+      decodeMemAccessSpec_of_lo16_non32 _ _ hnot32.2
+    rw [hbdEq, hdmEq]
     cases hdec : bioDecode (w.extractLsb' 16 16) (0#16 ++ w.extractLsb' 16 16) with
     | none => rw [hdec] at hpureW; cases hpureW.2
     | some d =>
-      rw [hdec] at hpureW hrefW hbrW
+      rw [hdec] at hpureW hrefW hbrW hmd
+      have hmd2 := hmd.2
+      simp only [Bool.and_eq_true, beq_iff_eq] at hmd2
       have hsz2 : d.size = 2 := by
         unfold bioDecode at hdec; simp only [hnot32.2, Bool.false_eq_true, ↓reduceIte] at hdec
         cases hd16 : decode16 .RV32 (w.extractLsb' 16 16) with
@@ -339,7 +229,7 @@ private theorem bioDecode_of_purePc {sh : BioSharedState} (him : OnlineSImemLoad
         | some ins =>
           rw [hd16] at hdec; dsimp only at hdec
           split at hdec <;> cases hdec; rfl
-      refine ⟨d, rfl, hpureW.2, hrefW.2, hbrW.2, ?_, Or.inl ?_⟩
+      refine ⟨d, rfl, hpureW.2, hrefW.2, hbrW.2, hmd2.1, hmd2.2, ?_, Or.inl ?_⟩
       · rw [hsz2]; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
       · rw [hsz2]; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
 
@@ -389,32 +279,35 @@ private theorem noQuantaRdAt_of_imem {sh : BioSharedState} (him : OnlineSImemLoa
 
 /-! ## 2. `OnlineSExec` Judgment & One-Shot `CtReach` → `OnlineSExec` Lifter -/
 
-/-- Strengthened `CoreIoExec` on BIO Core 0 carrying per-step `OnlineSImemLoaded` preservation
-and `StepPrecondStream` (for direct `qPicoRv32` lifting). -/
+/-- Strengthened `CoreIoExec` on BIO Core 0 carrying per-step `OnlineSImemLoaded` preservation,
+`StepPrecondStream` (for direct `qPicoRv32` lifting), and exact zero-Kraken `BioObsStep`
+observation trace (`pc`, data-memory load/store address & width, and step status). -/
 structure OnlineSExec (c₀ : BioCoreState) (sh₀ : BioSharedState)
     (clks : List (BitVec 30)) (c₁ : BioCoreState) (sh₁ : BioSharedState)
-    (ops : List BioIoOp) (pcs : List (BitVec 32)) : Prop where
+    (ops : List BioIoOp) (pcs : List (BitVec 32)) (obs : List BioObsStep) : Prop where
   io : CoreIoExec 0 c₀ sh₀ clks c₁ sh₁ ops pcs
   imem_at : ∀ k, k ≤ clks.length →
     OnlineSImemLoaded (bioCoreSteps 0 c₀ sh₀ (nonQuantumEnvs (clks.take k))).2.imems
   pre_at : ∀ k, k < clks.length → ∀ e : BioCoreEnv,
     let (ck, shk) := bioCoreSteps 0 c₀ sh₀ (nonQuantumEnvs (clks.take k))
     StepPrecondStream 0 ck shk e
+  obs_eq : bioCoreObsTrace 0 c₀ sh₀ (nonQuantumEnvs clks) = obs
 
-theorem OnlineSExec.imem_end {c₀ c₁ sh₀ sh₁ clks ops pcs}
-    (h : OnlineSExec c₀ sh₀ clks c₁ sh₁ ops pcs) : OnlineSImemLoaded sh₁.imems := by
+theorem OnlineSExec.imem_end {c₀ c₁ sh₀ sh₁ clks ops pcs obs}
+    (h : OnlineSExec c₀ sh₀ clks c₁ sh₁ ops pcs obs) : OnlineSImemLoaded sh₁.imems := by
   have h1 := h.imem_at clks.length (Nat.le_refl _)
   rwa [List.take_length, h.io.run_eq] at h1
 
 theorem OnlineSExec.trans {c₀ c₁ c₂ : BioCoreState} {sh₀ sh₁ sh₂ : BioSharedState}
     {clks₁ clks₂ : List (BitVec 30)} {ops₁ ops₂ : List BioIoOp} {pcs₁ pcs₂ : List (BitVec 32)}
-    (h₁ : OnlineSExec c₀ sh₀ clks₁ c₁ sh₁ ops₁ pcs₁)
-    (h₂ : OnlineSExec c₁ sh₁ clks₂ c₂ sh₂ ops₂ pcs₂) :
-    OnlineSExec c₀ sh₀ (clks₁ ++ clks₂) c₂ sh₂ (ops₁ ++ ops₂) (pcs₁ ++ pcs₂) := by
+    {obs₁ obs₂ : List BioObsStep}
+    (h₁ : OnlineSExec c₀ sh₀ clks₁ c₁ sh₁ ops₁ pcs₁ obs₁)
+    (h₂ : OnlineSExec c₁ sh₁ clks₂ c₂ sh₂ ops₂ pcs₂ obs₂) :
+    OnlineSExec c₀ sh₀ (clks₁ ++ clks₂) c₂ sh₂ (ops₁ ++ ops₂) (pcs₁ ++ pcs₂) (obs₁ ++ obs₂) := by
   have hEnvApp : ∀ a b : List (BitVec 30),
       nonQuantumEnvs (a ++ b) = nonQuantumEnvs a ++ nonQuantumEnvs b := fun a b => by
     simp [nonQuantumEnvs]
-  refine ⟨h₁.io.trans h₂.io, fun k hk => ?_, fun k hk e => ?_⟩
+  refine ⟨h₁.io.trans h₂.io, fun k hk => ?_, fun k hk e => ?_, ?_⟩
   · by_cases hle : k ≤ clks₁.length
     · rw [List.take_append_of_le_length hle]; exact h₁.imem_at k hle
     · have hk2 : k - clks₁.length ≤ clks₂.length := by simp at hk; omega
@@ -427,13 +320,26 @@ theorem OnlineSExec.trans {c₀ c₁ c₂ : BioCoreState} {sh₀ sh₁ sh₂ : B
       rw [List.take_append, List.take_of_length_le (by omega), hEnvApp, bioCoreSteps_append,
         h₁.io.run_eq]
       exact h₂.pre_at (k - clks₁.length) hk2 e
+  · have happ := bioCoreObsTrace_append_steps 0 c₀ sh₀ (nonQuantumEnvs clks₁) (nonQuantumEnvs clks₂)
+    rw [h₁.io.run_eq] at happ
+    rw [hEnvApp, happ, h₁.obs_eq, h₂.obs_eq]
+
+private theorem OnlineSExec.refl {c₀ : BioCoreState} {sh₀ : BioSharedState}
+    (him : OnlineSImemLoaded sh₀.imems) : OnlineSExec c₀ sh₀ [] c₀ sh₀ [] [] [] :=
+  ⟨CoreIoExec.refl 0 c₀ sh₀, fun k hk => by
+    have hk0 : k = 0 := by simp at hk; omega
+    subst hk0; exact him, (fun _ hk => nomatch hk), rfl⟩
 
 theorem OnlineSExec.single {c₀ c₁ : BioCoreState} {sh₀ sh₁ : BioSharedState}
-    {clk : BitVec 30} {ops : List BioIoOp}
+    {clk : BitVec 30} {ops : List BioIoOp} {ma : Option (Bool × BitVec 32 × Nat)}
+    {st : StepStatus}
     (hio : CoreIoExec 0 c₀ sh₀ [clk] c₁ sh₁ ops [c₀.pc])
     (him0 : OnlineSImemLoaded sh₀.imems) (him1 : OnlineSImemLoaded sh₁.imems)
-    (hpre : ∀ e : BioCoreEnv, StepPrecondStream 0 c₀ sh₀ e) :
-    OnlineSExec c₀ sh₀ [clk] c₁ sh₁ ops [c₀.pc] :=
+    (hpre : ∀ e : BioCoreEnv, StepPrecondStream 0 c₀ sh₀ e)
+    (hma : bioCoreMemAccess 0 c₀ sh₀ = ma)
+    (hst : (stepCore 0 c₀ sh₀ { quantum := false, clkCount := clk }).2.2 = st) :
+    OnlineSExec c₀ sh₀ [clk] c₁ sh₁ ops [c₀.pc]
+      [{ pc := c₀.pc, memAccess := ma, status := some st }] :=
   ⟨hio, fun k hk => by
     cases k with
     | zero => exact him0
@@ -442,7 +348,13 @@ theorem OnlineSExec.single {c₀ c₁ : BioCoreState} {sh₀ sh₁ : BioSharedSt
       subst hm; simpa [List.take_length, hio.run_eq] using him1,
    fun k hk e => by
     have hk0 : k = 0 := by simp at hk; omega
-    subst hk0; exact hpre e⟩
+    subst hk0; exact hpre e,
+   by
+    simp only [nonQuantumEnvs, List.map_cons, List.map_nil, bioCoreObsTrace, hma]
+    rcases h : stepCore 0 c₀ sh₀ { quantum := false, clkCount := clk } with ⟨c', sh', s⟩
+    rw [h] at hst
+    subst hst
+    rfl⟩
 
 private theorem routeAddr_local_lt (cfg : FilterConfig) {a : BitVec 32} (h : a.toNat < 0x1000) :
     routeAddr cfg a = .localRam ((a &&& ~~~3#32).extractLsb' 2 10) := by
@@ -749,10 +661,16 @@ private theorem stepCore_pure_imem_ext_pre {img : ByteArray} {baseAddr : BitVec 
     (∀ env : BioCoreEnv,
       (stepCore 0 core sh env).2.1.extMem = sh.extMem ∧
       OnlineSImemLoaded (stepCore 0 core sh env).2.1.imems ∧
-      StepPrecondStream 0 core sh env) := by
+      StepPrecondStream 0 core sh env) ∧
+    (let Δ := byteStepDelta Config.rv32imc CtProfile.bao1x img baseAddr ks;
+      bioCoreMemAccess 0 core sh = memAccessOfLeakEvents Δ ∧
+      ∃ sz tail, Δ = .fetch (ks.pc.toBitVec.setWidth 32) sz :: tail ∧
+        (tail = [] ∨ (∃ a mw, tail = [.load a mw]) ∨ (∃ a mw, tail = [.store a mw]) ∨
+          (∃ e, tail = [e] ∧ e.isFetch = false ∧
+            (∀ a mw, e ≠ .load a mw) ∧ (∀ a mw, e ≠ .store a mw)))) := by
   letI : Kraken.Labels := ⟨fun _ => none⟩
   have hpcAl : core.pc &&& ~~~1#32 = core.pc := by have := hrel.pcEven; wnf_omega
-  obtain ⟨d, hdec, hpure, href, hbr, hpcBnd, hnextAl⟩ := bioDecode_of_purePc him hp
+  obtain ⟨d, hdec, hpure, href, hbr, hdm, hint, hpcBnd, hnextAl⟩ := bioDecode_of_purePc him hp
   have hwf := isPureRv32eScratchBioInstr_implies_wellFormed hpure
   have hsup : isBioSupportedOp d.instr.op = true := (bioDecode_spec hdec).1
   obtain ⟨ks', hr, _⟩ := byteStepRel_exists hstep
@@ -794,7 +712,9 @@ private theorem stepCore_pure_imem_ext_pre {img : ByteArray} {baseAddr : BitVec 
   have hfd' : fetchDecode Config.rv32imc img baseAddr ks.pc = some (d.size, d.instr) := by
     rw [hMatch.1, hMatch.2]; exact hfd
   have hStoreBnd := storeAddr_of_leakSafe_step hrel hfd' hpure (bioDecode_spec hdec).2.2.1 hsafe
-  intro env
+  have hObsStep :=
+    memAccessOfLeakEvents_op_eq hrel hpure (by rwa [hpcAl]) hint (by rwa [hMatch.1, hMatch.2])
+  refine ⟨fun env => ?_, hObsStep.1, d.size, hObsStep.2⟩
   have hImAndExt : (stepCore 0 core sh env).2.1.extMem = sh.extMem ∧
       OnlineSImemLoaded (stepCore 0 core sh env).2.1.imems := by
     rw [stepCore_eq_clean_of_wellFormed 0 core sh env hrel.notTrapped hrel.noPending
@@ -969,8 +889,9 @@ private theorem onlineSExec_of_ct_aux {img : ByteArray} {baseAddr : BitVec 32}
     (hev : Eventually (byteStepCT Config.rv32imc CtProfile.bao1x img baseAddr) Q ⟨ks₀, k₀⟩)
     (hSafeQ : ∀ stF Ls, Q stF → stF.leak = k₀ ++ Ls → LeakSafe Ls) :
     ∃ (L : LeakTrace 32) (core' : BioCoreState) (sh' : BioSharedState) (ks' : MachineState 32),
+      StartsWithFetchOrNil L ∧
       (∀ clks : List (BitVec 30), clks.length = (fetchPcsOfLeak L).length →
-        OnlineSExec core₀ sh₀ clks core' sh' [] (fetchPcsOfLeak L)) ∧
+        OnlineSExec core₀ sh₀ clks core' sh' [] (fetchPcsOfLeak L) (obsTraceOfLeak L)) ∧
       BioKrakenRelScratch 0 img baseAddr core' sh' ks' ∧
       OnlineSImemLoaded sh'.imems ∧
       Q ⟨ks', k₀ ++ L⟩ ∧
@@ -980,12 +901,10 @@ private theorem onlineSExec_of_ct_aux {img : ByteArray} {baseAddr : BitVec 32}
   induction hev generalizing core₀ sh₀ ks₀ k₀ with
   | done st hq =>
     cases hst₀
-    exact ⟨[], core₀, sh₀, ks₀,
+    exact ⟨[], core₀, sh₀, ks₀, Or.inl rfl,
       (fun clks hcl => by
         cases clks with
-        | nil => exact ⟨CoreIoExec.refl 0 core₀ sh₀, fun k hk => by
-            have hk0 : k = 0 := by simp at hk; omega
-            subst hk0; exact him₀, fun _ hk => nomatch hk⟩
+        | nil => exact OnlineSExec.refl him₀
         | cons _ _ => cases hcl),
       hrel₀, him₀, (by simpa using hq), (fun _ => Iff.rfl),
       ⟨fun _ _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl⟩⟩
@@ -1013,12 +932,13 @@ private theorem onlineSExec_of_ct_aux {img : ByteArray} {baseAddr : BitVec 32}
           dsimp only [Δ]; rw [hΔeq]; simp
         have hp := hsafeΔ.1 _ _ hmem
         rwa [hpcSW] at hp
-      obtain ⟨d, hdec, hpure, _, _, _, _⟩ := bioDecode_of_purePc him₀ hpPc
+      obtain ⟨d, hdec, hpure, _, _, _, _, _, _⟩ := bioDecode_of_purePc him₀ hpPc
       have hbio : match bioDecode (bioFetchHalf 0 sh₀ core₀.pc) (bioFetchWord32 0 sh₀ core₀.pc) with
           | some d => isPureRv32eScratchBioInstr d = true | none => False := by
         rw [hdec]; exact hpure
       have hsim := stepCore_simulates_byteStep1_scratch (env := {}) hrel₀ hin hstep1 hbio
-      have hiep := stepCore_pure_imem_ext_pre him₀ hrel₀ hin hstep1 hsafeΔ hpPc
+      obtain ⟨hiep, hmaEq, szΔ, tailΔ, hΔshape, htailΔ⟩ :=
+        stepCore_pure_imem_ext_pre him₀ hrel₀ hin hstep1 hsafeΔ hpPc
       rcases hst : stepCore 0 core₀ sh₀ {} with ⟨c1, sh1, st1⟩
       dsimp only at hsim; rw [hst] at hsim
       rcases hsim with ⟨rfl, hfif, hgp, hevb, hfev, hflt, hirq, hoth, hoff,
@@ -1040,22 +960,31 @@ private theorem onlineSExec_of_ct_aux {img : ByteArray} {baseAddr : BitVec 32}
           have hSL := hSafeQ stF (Δ ++ Ls) hqF (by simpa [List.append_assoc] using hLk)
           exact ⟨fun pc sz hm => hSL.1 pc sz (List.mem_append_right _ hm),
             fun a mw hm => hSL.2 a mw (List.mem_append_right _ hm)⟩
-      obtain ⟨L', core', sh', ks', hExec', hrel', him', hQ', hdom', hoff'⟩ :=
+      obtain ⟨L', core', sh', ks', hHead', hExec', hrel', him', hQ', hdom', hoff'⟩ :=
         ih ⟨ks1, k₀ ++ Δ⟩ hmid1 him1 hrel1 hSafeQ' rfl
-      refine ⟨Δ ++ L', core', sh', ks', fun clks hcl => ?_, hrel', him',
+      have hΔshape' : Δ = .fetch core₀.pc szΔ :: tailΔ := by rwa [hpcSW] at hΔshape
+      have hObsApp : obsTraceOfLeak (Δ ++ L') =
+          [{ pc := core₀.pc, memAccess := memAccessOfLeakEvents Δ, status := some .stepped }] ++
+            obsTraceOfLeak L' :=
+        obsTraceOfLeak_append_step hΔshape' hHead' htailΔ
+      have hHeadAll : StartsWithFetchOrNil (Δ ++ L') :=
+        Or.inr ⟨core₀.pc, szΔ, tailΔ ++ L', by rw [hΔshape', List.cons_append]⟩
+      refine ⟨Δ ++ L', core', sh', ks', hHeadAll, fun clks hcl => ?_, hrel', him',
         by simpa [List.append_assoc] using hQ', fun a => (hdom' a).trans (hdom1 a),
         ⟨fun a hna hf =>
           (hoff'.1 a (fun h => hna ((hdom1 a).mp h)) (hflt ▸ hf)).trans (hoff.1 a hna hf),
          fun w hw => (hoff'.2.1 w fun k hk hm => hw k hk ((hdom1 _).mp hm)).trans (hoff.2.1 w hw),
          fun w hw => (hoff'.2.2 w fun k hk hm => hw k hk ((hdom1 _).mp hm)).trans (hoff.2.2 w hw)⟩⟩
       rw [fetchPcsOfLeak_append, hΔpc] at hcl ⊢
+      rw [hObsApp]
       cases clks with
       | nil => simp at hcl
       | cons clk rest =>
-        have h1 : OnlineSExec core₀ sh₀ [clk] c1 sh1 [] [core₀.pc] :=
+        have h1 : OnlineSExec core₀ sh₀ [clk] c1 sh1 [] [core₀.pc]
+            [{ pc := core₀.pc, memAccess := memAccessOfLeakEvents Δ, status := some .stepped }] :=
           OnlineSExec.single (CoreIoExec.single (by rw [hirr]; exact ⟨rfl, rfl⟩)
             hrel₀.notTrapped hnoq hnog ⟨hfif, hevb, hfev, hext1, hflt, hirq⟩ hgp hoth)
-            him₀ him1 (fun e => (hiep e).2.2)
+            him₀ him1 (fun e => (hiep e).2.2) hmaEq (by rw [hirr])
         simpa using h1.trans (hExec' rest (by simp at hcl; exact hcl))
     · have hΔnil : byteStepDelta Config.rv32imc CtProfile.bao1x img baseAddr ks₀ = [] := by
         unfold byteStepDelta fetchDecode; simp [hin]
@@ -1084,7 +1013,7 @@ theorem onlineSExec_of_ctReach {img : ByteArray} {baseAddr : BitVec 32}
     (hsafe : LeakSafe Δ) :
     ∃ (core' : BioCoreState) (sh' : BioSharedState),
       (∀ clks : List (BitVec 30), clks.length = (fetchPcsOfLeak Δ).length →
-        OnlineSExec core₀ sh₀ clks core' sh' [] (fetchPcsOfLeak Δ)) ∧
+        OnlineSExec core₀ sh₀ clks core' sh' [] (fetchPcsOfLeak Δ) (obsTraceOfLeak Δ)) ∧
       core'.trapped = false ∧ core'.pendingWb = none ∧
       core'.pc = BitVec.ofNat 32 pc₁ ∧
       (∀ r : Reg, r.toNat < 16 → core'.regs.get r = regs'.get r) ∧
@@ -1107,7 +1036,7 @@ theorem onlineSExec_of_ctReach {img : ByteArray} {baseAddr : BitVec 32}
       bioLocalSramDom_implies_noAliasDom (bioLocalSramDom_mkOnlineSMem st),
       hcode, codeDisj_mkOnlineSMem st hhi⟩,
      core₀.toScratchRegFile_get_x26, core₀.toScratchRegFile_get_x27⟩
-  obtain ⟨L', core', sh', ks', hExec, hrel', him', ⟨hksEq, hLk⟩, _, _⟩ :=
+  obtain ⟨L', core', sh', ks', _, hExec, hrel', him', ⟨hksEq, hLk⟩, _, _⟩ :=
     onlineSExec_of_ct_aux him₀ hrel₀ (hreach.to_eventually []) (fun stF Ls ⟨_, hL⟩ hL2 => by
       simp only [List.nil_append] at hL hL2; rwa [← hL, hL2] at hsafe)
   simp only [List.nil_append] at hLk
@@ -1164,7 +1093,9 @@ private theorem onlineSExec_decode_aligned_mv {sh : BioSharedState}
     ∃ d, bioDecode (bioFetchHalf 0 sh (BitVec.ofNat 32 (4 * i)))
         (bioFetchWord32 0 sh (BitVec.ofNat 32 (4 * i))) = some d ∧
       bioWellFormedInstr d = true ∧ bioRefinableInstr d = true ∧
-      d.size = 4 ∧ d.instr.op = .ADDI rd rs (.int64 0) := by
+      d.size = 4 ∧ d.instr.op = .ADDI rd rs (.int64 0) ∧
+      decodeMemAccessSpec (bioFetchHalf 0 sh (BitVec.ofNat 32 (4 * i)))
+        (bioFetchWord32 0 sh (BitVec.ofNat 32 (4 * i))) = none := by
   have hlt : i < onlineSImemWords.length := by rw [onlineSImemWords_length]; omega
   unfold checkIoMv at hchk; rw [dite_eq_left hlt] at hchk
   have hf := fetchAt_aligned him (by omega : i < 876)
@@ -1174,7 +1105,45 @@ private theorem onlineSExec_decode_aligned_mv {sh : BioSharedState}
   | some d =>
     rw [hd] at hchk
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hchk
-    exact ⟨d, rfl, hchk.1.1.1, hchk.1.1.2, hchk.1.2, hchk.2⟩
+    have hmd := onlineSWord_memDecode hi
+    unfold checkWordMemDecode at hmd
+    have h32 : (((onlineSImemWords[i]'hlt).extractLsb' 0 16).extractLsb' 0 2 == 3#2) = true := by
+      by_cases h32 : (((onlineSImemWords[i]'hlt).extractLsb' 0 16).extractLsb' 0 2 == 3#2) = true
+      · exact h32
+      · exfalso
+        unfold bioDecode at hd; rw [ite_eq_right h32] at hd
+        cases hd16 : decode16 .RV32 ((onlineSImemWords[i]'hlt).extractLsb' 0 16) with
+        | none => rw [hd16] at hd; cases hd
+        | some ins =>
+          rw [hd16] at hd; dsimp only at hd
+          split at hd <;> cases hd; cases hchk.1.2
+    simp only [h32, ↓reduceIte, hd, Bool.and_eq_true, beq_iff_eq] at hmd
+    refine ⟨d, rfl, hchk.1.1.1, hchk.1.1.2, hchk.1.2, hchk.2, ?_⟩
+    rw [hmd.1, hchk.2]; rfl
+
+private theorem onlineSExec_mv_single {c c' : BioCoreState} {sh sh' : BioSharedState}
+    {i : Nat} {rd rs : Reg} {op : BioIoOp} (clk : BitVec 30) (hi : i < 867)
+    (hnt : c.trapped = false) (hnp : c.pendingWb = none)
+    (hpc : c.pc = BitVec.ofNat 32 (4 * i)) (him : OnlineSImemLoaded sh.imems)
+    (hchk : checkIoMv i rd rs = true) (him' : OnlineSImemLoaded sh'.imems)
+    (hmk : ∀ d,
+      bioDecode (bioFetchHalf 0 sh (c.pc &&& ~~~1#32))
+        (bioFetchWord32 0 sh (c.pc &&& ~~~1#32)) = some d →
+      bioWellFormedInstr d = true → d.size = 4 → d.instr.op = .ADDI rd rs (.int64 0) →
+      CoreIoExec 0 c sh [clk] c' sh' [op] [BitVec.ofNat 32 (4 * i)] ∧
+      (stepCore 0 c sh { quantum := false, clkCount := clk }).2.2 = .stepped) :
+    OnlineSExec c sh [clk] c' sh' [op] [BitVec.ofNat 32 (4 * i)]
+      [mkStepObs (BitVec.ofNat 32 (4 * i))] := by
+  have hpcAl : c.pc &&& ~~~1#32 = BitVec.ofNat 32 (4 * i) := by rw [hpc]; wnf_omega
+  obtain ⟨d, hdec, hwf, href, hsz, hop, hdm⟩ := onlineSExec_decode_aligned_mv him hi hchk
+  have hdec' : bioDecode (bioFetchHalf 0 sh (c.pc &&& ~~~1#32))
+      (bioFetchWord32 0 sh (c.pc &&& ~~~1#32)) = some d := by rwa [hpcAl]
+  obtain ⟨hio, hst⟩ := hmk d hdec' hwf hsz hop
+  have hma : bioCoreMemAccess 0 c sh = none := by
+    unfold bioCoreMemAccess; dsimp only; rw [hnt, hpcAl, hdm]; rfl
+  rw [← hpc]
+  exact OnlineSExec.single (by rwa [hpc]) him him'
+    (stepPrecondStream_of_mv_io him hi hnt hnp hpc hdec' href hsz hop) hma hst
 
 private theorem onlineSExec_fifoPop_at {c : BioCoreState} {sh : BioSharedState}
     {i : Nat} {fid : FifoId} {rd : Reg} {v : BitVec 32} {rest : List (BitVec 32)}
@@ -1186,18 +1155,17 @@ private theorem onlineSExec_fifoPop_at {c : BioCoreState} {sh : BioSharedState}
     (hent : (sh.fifos.get fid).entries = v :: rest) :
     let c' : BioCoreState := { c with pc := BitVec.ofNat 32 (4 * (i + 1)), regs := c.regs.set rd v }
     let sh' : BioSharedState := { sh with fifos := sh.fifos.set fid (sh.fifos.get fid).pop.2 }
-    OnlineSExec c sh [clk] c' sh' [.fifoPop fid v] [BitVec.ofNat 32 (4 * i)] := by
-  have hpcAl : c.pc &&& ~~~1#32 = BitVec.ofNat 32 (4 * i) := by rw [hpc]; wnf_omega
-  obtain ⟨d, hdec, hwf, href, hsz, hop⟩ := onlineSExec_decode_aligned_mv him hi hchk
-  have hdec' : bioDecode (bioFetchHalf 0 sh (c.pc &&& ~~~1#32))
-      (bioFetchWord32 0 sh (c.pc &&& ~~~1#32)) = some d := by rwa [hpcAl]
-  have hio := coreIoExec_fifoPop clk hnt hnp hdec' hwf hop hrd0 hrd16 hent
-  have hNext : ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32 =
-      BitVec.ofNat 32 (4 * (i + 1)) := by rw [hpcAl, hsz]; wnf_omega
-  rw [hNext] at hio
-  rw [← hpc]
-  exact OnlineSExec.single hio him him
-    (stepPrecondStream_of_mv_io him hi hnt hnp hpc hdec' href hsz hop)
+    OnlineSExec c sh [clk] c' sh' [.fifoPop fid v] [BitVec.ofNat 32 (4 * i)]
+      [mkStepObs (BitVec.ofNat 32 (4 * i))] :=
+  onlineSExec_mv_single clk hi hnt hnp hpc him hchk him fun d hdec hwf hsz hop => by
+    have hNext : ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32 =
+        BitVec.ofNat 32 (4 * (i + 1)) := by rw [hpc, hsz]; wnf_omega
+    have hio := coreIoExec_fifoPop clk hnt hnp hdec hwf hop hrd0 hrd16 hent
+    rw [hNext, hpc] at hio
+    refine ⟨hio, ?_⟩
+    rw [stepCore_eq_clean_of_wellFormed 0 c sh _ hnt hnp hdec hwf, hop]
+    exact congrArg (fun p => p.2.2) (stepCoreCleanOp_mv_popFifo_ok 0 c sh _ fid rd d.size hrd0
+      hrd16 (by simp [BioFifo.readable, hent]))
 
 private theorem onlineSExec_fifoPush_at {c : BioCoreState} {sh : BioSharedState}
     {i : Nat} {fid : FifoId} {rs : Reg}
@@ -1209,18 +1177,16 @@ private theorem onlineSExec_fifoPush_at {c : BioCoreState} {sh : BioSharedState}
     let c' : BioCoreState := { c with pc := BitVec.ofNat 32 (4 * (i + 1)) }
     let sh' : BioSharedState :=
       { sh with fifos := sh.fifos.set fid ((sh.fifos.get fid).push (c.regs.get rs)) }
-    OnlineSExec c sh [clk] c' sh' [.fifoPush fid (c.regs.get rs)] [BitVec.ofNat 32 (4 * i)] := by
-  have hpcAl : c.pc &&& ~~~1#32 = BitVec.ofNat 32 (4 * i) := by rw [hpc]; wnf_omega
-  obtain ⟨d, hdec, hwf, href, hsz, hop⟩ := onlineSExec_decode_aligned_mv him hi hchk
-  have hdec' : bioDecode (bioFetchHalf 0 sh (c.pc &&& ~~~1#32))
-      (bioFetchWord32 0 sh (c.pc &&& ~~~1#32)) = some d := by rwa [hpcAl]
-  have hio := coreIoExec_fifoPush clk hnt hnp hdec' hwf hop hrs hw
-  have hNext : ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32 =
-      BitVec.ofNat 32 (4 * (i + 1)) := by rw [hpcAl, hsz]; wnf_omega
-  rw [hNext] at hio
-  rw [← hpc]
-  exact OnlineSExec.single hio him him
-    (stepPrecondStream_of_mv_io him hi hnt hnp hpc hdec' href hsz hop)
+    OnlineSExec c sh [clk] c' sh' [.fifoPush fid (c.regs.get rs)] [BitVec.ofNat 32 (4 * i)]
+      [mkStepObs (BitVec.ofNat 32 (4 * i))] :=
+  onlineSExec_mv_single clk hi hnt hnp hpc him hchk him fun d hdec hwf hsz hop => by
+    have hNext : ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32 =
+        BitVec.ofNat 32 (4 * (i + 1)) := by rw [hpc, hsz]; wnf_omega
+    have hio := coreIoExec_fifoPush clk hnt hnp hdec hwf hop hrs hw
+    rw [hNext, hpc] at hio
+    refine ⟨hio, ?_⟩
+    rw [stepCore_eq_clean_of_wellFormed 0 c sh _ hnt hnp hdec hwf, hop]
+    exact congrArg (fun p => p.2.2) (stepCoreCleanOp_mv_pushFifo_ok 0 c sh _ fid rs d.size hrs hw)
 
 private theorem onlineSExec_clkRead_at {c : BioCoreState} {sh : BioSharedState}
     {i : Nat} {rd : Reg} (clk : BitVec 30) (hi : i < 867)
@@ -1231,23 +1197,22 @@ private theorem onlineSExec_clkRead_at {c : BioCoreState} {sh : BioSharedState}
     let clk32 : BitVec 32 := 0#2 ++ clk
     let c' : BioCoreState :=
       { c with pc := BitVec.ofNat 32 (4 * (i + 1)), regs := c.regs.set rd clk32 }
-    OnlineSExec c sh [clk] c' sh [.clkRead clk32] [BitVec.ofNat 32 (4 * i)] := by
-  have hpcAl : c.pc &&& ~~~1#32 = BitVec.ofNat 32 (4 * i) := by rw [hpc]; wnf_omega
-  obtain ⟨d, hdec, hwf, href, hsz, hop⟩ := onlineSExec_decode_aligned_mv him hi hchk
-  have hdec' : bioDecode (bioFetchHalf 0 sh (c.pc &&& ~~~1#32))
-      (bioFetchWord32 0 sh (c.pc &&& ~~~1#32)) = some d := by rwa [hpcAl]
-  have hio := coreIoExec_clkRead (cid := 0) clk hnt hnp hdec' hwf hop hrd0 hrd16
-  have hNext : ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32 =
-      BitVec.ofNat 32 (4 * (i + 1)) := by rw [hpcAl, hsz]; wnf_omega
-  rw [hNext] at hio
-  rw [← hpc]
-  exact OnlineSExec.single hio him him
-    (stepPrecondStream_of_mv_io him hi hnt hnp hpc hdec' href hsz hop)
+    OnlineSExec c sh [clk] c' sh [.clkRead clk32] [BitVec.ofNat 32 (4 * i)]
+      [mkStepObs (BitVec.ofNat 32 (4 * i))] :=
+  onlineSExec_mv_single clk hi hnt hnp hpc him hchk him fun d hdec hwf hsz hop => by
+    have hNext : ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32 =
+        BitVec.ofNat 32 (4 * (i + 1)) := by rw [hpc, hsz]; wnf_omega
+    have hio := coreIoExec_clkRead (cid := 0) clk hnt hnp hdec hwf hop hrd0 hrd16
+    rw [hNext, hpc] at hio
+    refine ⟨hio, ?_⟩
+    rw [stepCore_eq_clean_of_wellFormed 0 c sh _ hnt hnp hdec hwf, hop,
+      stepCoreCleanOp_readClkId 0 c sh _ rd d.size hrd0 hrd16]
 
 private theorem onlineSExec_halt_0d8c {c : BioCoreState} {sh : BioSharedState}
     (clk : BitVec 30) (hnt : c.trapped = false) (hnp : c.pendingWb = none)
     (hpc : c.pc = 0x0d8c#32) (him : OnlineSImemLoaded sh.imems) :
-    OnlineSExec c sh [clk] { c with trapped := true } sh [.halt] [0x0d8c#32] := by
+    OnlineSExec c sh [clk] { c with trapped := true } sh [.halt] [0x0d8c#32]
+      [{ pc := 0x0d8c#32, memAccess := none, status := some .trapped }] := by
   have hpcAl : c.pc &&& ~~~1#32 = BitVec.ofNat 32 (4 * 867) := by rw [hpc]; decide
   have hf := fetchAt_aligned him (by decide : 867 < 876)
   rw [onlineS_word867_eq] at hf
@@ -1275,8 +1240,13 @@ private theorem onlineSExec_halt_0d8c {c : BioCoreState} {sh : BioSharedState}
     simp only [Bool.and_eq_true, bne_iff_ne] at h0
     rcases h0 with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩
     exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12⟩
+  have hma : bioCoreMemAccess 0 c sh = none := by
+    unfold bioCoreMemAccess; dsimp only; rw [hnt, hpcAl, hf.2.1, hf.2.2]
+    rw [show decodeMemAccessSpec (BitVec.extractLsb' 0 16 0#32) 0#32 = none by decide]; rfl
+  have hst : (stepCore 0 c sh { quantum := false, clkCount := clk }).2.2 = .trapped := by
+    unfold stepCore; simp only [hnt, Bool.false_eq_true, ↓reduceIte, hnp, hdecNone]
   rw [← hpc]
-  exact OnlineSExec.single hio him him hpre
+  exact OnlineSExec.single hio him him hpre hma hst
 
 /-! ## 4. Compositional `LeakSafe onlineSComputeLeak` Certificate -/
 
@@ -1295,44 +1265,40 @@ private theorem stackStoreSafe {idx : Nat} (hi : idx < 76) :
     (0x0ed0#32 + BitVec.ofNat 32 (4 * idx)).toNat < 0x1000 := by
   simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
 
+private theorem isPureOnlineSPc_word_off {sw off : Nat} (h4 : off % 4 = 0)
+    (h : sw + off / 4 < 825) :
+    IsPureOnlineSPc (BitVec.ofNat 32 (4 * sw + off)) := by
+  rw [show 4 * sw + off = 4 * (sw + off / 4) by omega]
+  exact isPureOnlineSPc_word (Or.inl h)
+
 private theorem leakSafe_wmac0 {sw : Nat} (h : sw + 5 ≤ 825) : LeakSafe (wmac0Leak (4 * sw)) := by
-  refine ⟨fun pc sz hm => ?_, fun a mw hm => by simp [wmac0Leak] at hm⟩
+  refine ⟨fun pc sz hm => ?_, fun _ _ hm => by simp [wmac0Leak] at hm⟩
   simp only [wmac0Leak, List.mem_cons, List.not_mem_nil, or_false, LeakEvent.fetch.injEq] at hm
   rcases hm with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩
   · exact isPureOnlineSPc_word (Or.inl (by omega))
-  · simpa [Nat.mul_add] using isPureOnlineSPc_word (sw := sw + 1) (Or.inl (by omega))
-  · simpa [Nat.mul_add] using isPureOnlineSPc_word (sw := sw + 2) (Or.inl (by omega))
-  · simpa [Nat.mul_add] using isPureOnlineSPc_word (sw := sw + 3) (Or.inl (by omega))
-  · simpa [Nat.mul_add] using isPureOnlineSPc_word (sw := sw + 4) (Or.inl (by omega))
+  all_goals exact isPureOnlineSPc_word_off (by decide) (by omega)
 
 private theorem leakSafe_wmac {sw : Nat} (h : sw + 8 ≤ 825) : LeakSafe (wmacLeak (4 * sw)) := by
-  refine ⟨fun pc sz hm => ?_, fun a mw hm => by simp [wmacLeak] at hm⟩
+  refine ⟨fun pc sz hm => ?_, fun _ _ hm => by simp [wmacLeak] at hm⟩
   simp only [wmacLeak, List.mem_cons, List.not_mem_nil, or_false, LeakEvent.fetch.injEq] at hm
   rcases hm with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ |
     ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩
   · exact isPureOnlineSPc_word (Or.inl (by omega))
-  · simpa [Nat.mul_add] using isPureOnlineSPc_word (sw := sw + 1) (Or.inl (by omega))
-  · simpa [Nat.mul_add] using isPureOnlineSPc_word (sw := sw + 2) (Or.inl (by omega))
-  · simpa [Nat.mul_add] using isPureOnlineSPc_word (sw := sw + 3) (Or.inl (by omega))
-  · simpa [Nat.mul_add] using isPureOnlineSPc_word (sw := sw + 4) (Or.inl (by omega))
-  · simpa [Nat.mul_add] using isPureOnlineSPc_word (sw := sw + 5) (Or.inl (by omega))
-  · simpa [Nat.mul_add] using isPureOnlineSPc_word (sw := sw + 6) (Or.inl (by omega))
-  · simpa [Nat.mul_add] using isPureOnlineSPc_word (sw := sw + 7) (Or.inl (by omega))
+  all_goals exact isPureOnlineSPc_word_off (by decide) (by omega)
 
 private theorem leakSafe_fetch2 {sw : Nat} (h : sw + 2 ≤ 825) : LeakSafe (fetch2Leak (4 * sw)) := by
-  refine ⟨fun pc sz hm => ?_, fun a mw hm => by simp [fetch2Leak] at hm⟩
+  refine ⟨fun pc sz hm => ?_, fun _ _ hm => by simp [fetch2Leak] at hm⟩
   simp only [fetch2Leak, List.mem_cons, List.not_mem_nil, or_false, LeakEvent.fetch.injEq] at hm
   rcases hm with ⟨rfl, _⟩ | ⟨rfl, _⟩
   · exact isPureOnlineSPc_word (Or.inl (by omega))
-  · simpa [Nat.mul_add] using isPureOnlineSPc_word (sw := sw + 1) (Or.inl (by omega))
+  · exact isPureOnlineSPc_word_off (by decide) (by omega)
 
 private theorem leakSafe_fetch3 {sw : Nat} (h : sw + 3 ≤ 825) : LeakSafe (fetch3Leak (4 * sw)) := by
-  refine ⟨fun pc sz hm => ?_, fun a mw hm => by simp [fetch3Leak] at hm⟩
+  refine ⟨fun pc sz hm => ?_, fun _ _ hm => by simp [fetch3Leak] at hm⟩
   simp only [fetch3Leak, List.mem_cons, List.not_mem_nil, or_false, LeakEvent.fetch.injEq] at hm
   rcases hm with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩
   · exact isPureOnlineSPc_word (Or.inl (by omega))
-  · simpa [Nat.mul_add] using isPureOnlineSPc_word (sw := sw + 1) (Or.inl (by omega))
-  · simpa [Nat.mul_add] using isPureOnlineSPc_word (sw := sw + 2) (Or.inl (by omega))
+  all_goals exact isPureOnlineSPc_word_off (by decide) (by omega)
 
 private def checkLeakEventSafe : LeakEvent 32 → Bool
   | .fetch pc _ => decide (IsPureOnlineSPc pc)
@@ -1418,33 +1384,32 @@ private theorem leakSafe_mul_8x8_mac {aIdx bIdx : Nat} {mode : Bool} {ra : BitVe
       (leakSafe_p2_4x (by omega))) (leakSafe_of_all (by decide))) (leakSafe_p2_4x (by omega))
 
 private theorem leakSafe_csub_N_9 {ra : BitVec 32} : LeakSafe (csub_N_9_leak ra) := by
-  have hMem : ∀ sw idx, sw + 7 ≤ 825 → idx < 8 → LeakSafe (csubNMemLeak sw idx) :=
-      fun sw idx h1 h2 => by
-    refine ⟨fun pc sz hm => ?_, fun a mw hm => ?_⟩
-    · simp only [csubNMemLeak, List.mem_cons, List.not_mem_nil, or_false, false_or,
-        LeakEvent.fetch.injEq, reduceCtorEq] at hm
-      rcases hm with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩
-      all_goals exact isPureOnlineSPc_word (Or.inl (by omega))
-    · simp only [csubNMemLeak, List.mem_cons, List.not_mem_nil, or_false, false_or,
-        LeakEvent.store.injEq, reduceCtorEq] at hm
-      rcases hm with ⟨rfl, _⟩; exact stackStoreSafe (by omega)
-  have hFf : ∀ sw idx, sw + 7 ≤ 825 → idx < 8 → LeakSafe (csubNFfLeak sw idx) :=
-      fun sw idx h1 h2 => by
-    refine ⟨fun pc sz hm => ?_, fun a mw hm => ?_⟩
-    · simp only [csubNFfLeak, List.mem_cons, List.not_mem_nil, or_false,
-        LeakEvent.fetch.injEq, reduceCtorEq] at hm
-      rcases hm with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩
-      all_goals exact isPureOnlineSPc_word (Or.inl (by omega))
-    · simp only [csubNFfLeak, List.mem_cons, List.not_mem_nil, or_false, false_or,
-        LeakEvent.store.injEq, reduceCtorEq] at hm
-      rcases hm with ⟨rfl, _⟩; exact stackStoreSafe (by omega)
+  have hM : ∀ sw idx, sw + 7 ≤ 825 → idx < 8 →
+      LeakSafe (csubNMemLeak sw idx) ∧ LeakSafe (csubNFfLeak sw idx) := fun sw idx h1 h2 =>
+    ⟨⟨fun pc sz hm => by
+        simp only [csubNMemLeak, List.mem_cons, List.not_mem_nil, or_false, false_or,
+          LeakEvent.fetch.injEq, reduceCtorEq] at hm
+        rcases hm with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩
+        all_goals exact isPureOnlineSPc_word (Or.inl (by omega)),
+      fun a mw hm => by
+        simp only [csubNMemLeak, List.mem_cons, List.not_mem_nil, or_false, false_or,
+          LeakEvent.store.injEq, reduceCtorEq] at hm
+        rcases hm with ⟨rfl, _⟩; exact stackStoreSafe (by omega)⟩,
+     ⟨fun pc sz hm => by
+        simp only [csubNFfLeak, List.mem_cons, List.not_mem_nil, or_false,
+          LeakEvent.fetch.injEq, reduceCtorEq] at hm
+        rcases hm with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩
+        all_goals exact isPureOnlineSPc_word (Or.inl (by omega)),
+      fun a mw hm => by
+        simp only [csubNFfLeak, List.mem_cons, List.not_mem_nil, or_false, false_or,
+          LeakEvent.store.injEq, reduceCtorEq] at hm
+        rcases hm with ⟨rfl, _⟩; exact stackStoreSafe (by omega)⟩⟩
   have hSel : ∀ sw idx, sw + 4 ≤ 825 → (idx = 5 → sw = 388) → LeakSafe (cselNRegLeak sw idx) :=
     fun sw idx h1 h5 => by
       unfold cselNRegLeak
       refine leakSafe_append ?_ ⟨fun pc sz hm => ?_, fun _ _ hm => by simp at hm⟩
       · by_cases hi5 : idx = 5
-        · subst hi5; have := h5 rfl; subst this
-          exact leakSafe_of_all (by decide)
+        · subst hi5; rw [h5 rfl]; exact leakSafe_of_all (by decide)
         · have hb : (idx == 5) = false := beq_false_of_ne hi5
           refine ⟨fun pc sz hm => ?_, fun _ _ hm => by simp [hb] at hm⟩
           simp only [hb, Bool.false_eq_true, ↓reduceIte, List.mem_cons, List.not_mem_nil, or_false,
@@ -1455,10 +1420,9 @@ private theorem leakSafe_csub_N_9 {ra : BitVec 32} : LeakSafe (csub_N_9_leak ra)
           exact isPureOnlineSPc_word (Or.inl (by omega))
   unfold csub_N_9_leak
   repeat (refine leakSafe_append ?_ ?_)
-  all_goals
-    first
-    | exact hMem _ _ (by omega) (by omega)
-    | exact hFf _ _ (by omega) (by omega)
+  all_goals first
+    | exact (hM _ _ (by omega) (by omega)).1
+    | exact (hM _ _ (by omega) (by omega)).2
     | exact hSel _ _ (by omega) (by omega)
     | exact leakSafe_of_all (by
         simp only [List.all_cons, List.all_nil, checkLeakEventSafe, Bool.and_true]; decide)
@@ -1469,26 +1433,17 @@ private theorem leakSafe_barrettStep1 : LeakSafe barrettStep1Leak := by
     (leakSafe_of_all (by decide))
 
 private theorem leakSafe_barrettStep2 : LeakSafe barrettStep2Leak := by
-  unfold barrettStep2Leak
-  refine leakSafe_append ?_ ?_
-  · unfold barrettStep2LoLeak
-    repeat (refine leakSafe_append ?_ ?_)
-    all_goals first
-      | exact leakSafe_fetch2 (by omega)
-      | exact leakSafe_fetch3 (by omega)
-      | exact leakSafe_of_all (by decide)
-  · unfold barrettStep2HiLeak
-    repeat (refine leakSafe_append ?_ ?_)
-    all_goals first
-      | exact leakSafe_fetch2 (by omega)
-      | exact leakSafe_fetch3 (by omega)
-      | exact leakSafe_of_all (by decide)
+  unfold barrettStep2Leak barrettStep2LoLeak barrettStep2HiLeak
+  repeat (refine leakSafe_append ?_ ?_)
+  all_goals first
+    | exact leakSafe_fetch2 (by omega)
+    | exact leakSafe_fetch3 (by omega)
+    | exact leakSafe_of_all (by decide)
 
 private theorem leakSafe_barrettStep3 : LeakSafe barrettStep3Leak := by
   unfold barrettStep3Leak
   repeat (refine leakSafe_append ?_ ?_)
-  all_goals
-    first
+  all_goals first
     | exact leakSafe_p1_4x (by omega)
     | exact leakSafe_p1Step (by omega) (by omega)
     | exact leakSafe_wmac0 (by omega)
@@ -1497,20 +1452,12 @@ private theorem leakSafe_barrettStep3 : LeakSafe barrettStep3Leak := by
     | exact leakSafe_of_all (by decide)
 
 private theorem leakSafe_barrettStep4 : LeakSafe barrettStep4Leak := by
-  unfold barrettStep4Leak
-  refine leakSafe_append (leakSafe_append (leakSafe_of_all (by decide)) ?_) ?_
-  · unfold barrettStep4MidLeak
-    repeat (refine leakSafe_append ?_ ?_)
-    all_goals first
-      | exact leakSafe_fetch2 (by omega)
-      | exact leakSafe_fetch3 (by omega)
-      | exact leakSafe_of_all (by decide)
-  · unfold barrettStep4HiLeak
-    repeat (refine leakSafe_append ?_ ?_)
-    all_goals first
-      | exact leakSafe_fetch2 (by omega)
-      | exact leakSafe_fetch3 (by omega)
-      | exact leakSafe_of_all (by decide)
+  unfold barrettStep4Leak barrettStep4MidLeak barrettStep4HiLeak
+  repeat (refine leakSafe_append ?_ ?_)
+  all_goals first
+    | exact leakSafe_fetch2 (by omega)
+    | exact leakSafe_fetch3 (by omega)
+    | exact leakSafe_of_all (by decide)
 
 private theorem leakSafe_barrettStep5 {outIdx : Nat} {ra : BitVec 32} (ho : outIdx + 8 ≤ 76) :
     LeakSafe (barrettStep5Leak outIdx ra) := by
@@ -1606,7 +1553,8 @@ private theorem onlineS_prologue_exec {c₀ : BioCoreState} {sh₀ : BioSharedSt
     (hst : readBioWords 0 sh₀ 0x0ed0#32 76 = List.ofFn st₀) :
     ∃ (c₁ : BioCoreState) (sh₁ : BioSharedState),
       (∀ clks : List (BitVec 30), clks.length = 5 →
-        OnlineSExec c₀ sh₀ clks c₁ sh₁ [] [0x0000#32, 0x0004#32, 0x0ce4#32, 0x0ce8#32, 0x0cec#32]) ∧
+        OnlineSExec c₀ sh₀ clks c₁ sh₁ [] [0x0000#32, 0x0004#32, 0x0ce4#32, 0x0ce8#32, 0x0cec#32]
+          prologueObs) ∧
       c₁.trapped = false ∧ c₁.pendingWb = none ∧ c₁.pc = 0x0cf0#32 ∧
       c₁.regs.get .x2 = 0x0ed0#32 ∧ c₁.regs.get .x10 = 0x0ed0#32 ∧ c₁.regs.get .x11 = 8#32 ∧
       OnlineSImemLoaded sh₁.imems ∧ readBioWords 0 sh₁ 0x0ed0#32 76 = List.ofFn st₀ ∧
@@ -1658,7 +1606,7 @@ private theorem onlineS_prologue_exec {c₀ : BioCoreState} {sh₀ : BioSharedSt
   · have hSp : clks = clks.take 2 ++ clks.drop 2 := (List.take_append_drop 2 clks).symm
     have h1 := hExA (clks.take 2) (by simp [fetchPcsOfLeak, hcl])
     have h2 := hExB (clks.drop 2) (by simp [fetchPcsOfLeak, hcl])
-    rw [hSp]; simpa [fetchPcsOfLeak] using h1.trans h2
+    rw [hSp]; simpa [fetchPcsOfLeak, obsTraceOfLeak, prologueObs, mkStepObs] using h1.trans h2
   · rw [hregB .x2 (by decide)]; dsimp only [r4, r3, r2]
     rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
       RegFile.get_set_same _ (by decide)]
@@ -1678,7 +1626,9 @@ private theorem onlineSExec_sw13_mainPre {c : BioCoreState} {sh : BioSharedState
     (haddr : c.regs.get .x10 + off.toBitVec.setWidth 32 =
       0x0ed0#32 + BitVec.ofNat 32 (4 * idx.val)) :
     ∃ (c' : BioCoreState) (sh' : BioSharedState),
-      (∀ clk : BitVec 30, OnlineSExec c sh [clk] c' sh' [] [BitVec.ofNat 32 pc]) ∧
+      (∀ clk : BitVec 30, OnlineSExec c sh [clk] c' sh' [] [BitVec.ofNat 32 pc]
+        [mkStepObs (BitVec.ofNat 32 pc)
+          (some (true, 0x0ed0#32 + BitVec.ofNat 32 (4 * idx.val), 4))]) ∧
       c'.trapped = false ∧ c'.pendingWb = none ∧ c'.pc = BitVec.ofNat 32 (pc + 4) ∧
       (∀ r : Reg, r.toNat < 16 → c'.regs.get r = c.regs.get r) ∧
       OnlineSImemLoaded sh'.imems ∧
@@ -1697,9 +1647,51 @@ private theorem onlineSExec_sw13_mainPre {c : BioCoreState} {sh : BioSharedState
       (regs' := c.toScratchRegFile) (pc₀ := pc) (pc₁ := pc + 4)
       (by rw [onlineSSliceImg_size (by decide)]; decide) (by omega) hpcEven hpcLt hnt hnp hpc him
       (onlineSSlice_codeMatches him (by decide)) hst hstStep hSafe
-  refine ⟨c', sh', fun clk => by simpa [fetchPcsOfLeak] using hEx [clk] rfl,
+  refine ⟨c', sh', fun clk => by
+      simpa [fetchPcsOfLeak, obsTraceOfLeak, memWidthBytes, mkStepObs] using hEx [clk] rfl,
     hnt', hnp', hpc', fun r hr => (hreg' r hr).trans (c.toScratchRegFile_get_lt16 hr),
     him', hst', hfif'⟩
+
+/-- Shared 2-step `mv x13, fifo[fid]; sw x13, off(x10)` helper inside `.Lpop_in`. -/
+private theorem onlineSExec_popSw13_mainPre {c : BioCoreState} {sh : BioSharedState}
+    {st : Fin 76 → BitVec 32} {i : Nat} {fid : FifoId} {off : Int64} {idx : Fin 76}
+    {v : BitVec 32} {vs : List (BitVec 32)}
+    (hi : i < 867) (hchk : checkIoMv i .x13 (fifoReg fid) = true)
+    (hpPure : IsPureOnlineSPc (BitVec.ofNat 32 (4 * (i + 1))))
+    (hTab : (4 * (i + 1), 4, ⟨.SW .x13 { base := .x10, offset := .int64 off }⟩) ∈ mainPreTable)
+    (hnt : c.trapped = false) (hnp : c.pendingWb = none)
+    (hpc : c.pc = BitVec.ofNat 32 (4 * i)) (him : OnlineSImemLoaded sh.imems)
+    (hst : readBioWords 0 sh 0x0ed0#32 76 = List.ofFn st)
+    (hF : (sh.fifos.get fid).entries = v :: vs)
+    (haddr : c.regs.get .x10 + off.toBitVec.setWidth 32 =
+      0x0ed0#32 + BitVec.ofNat 32 (4 * idx.val)) :
+    ∃ (c' : BioCoreState) (sh' : BioSharedState),
+      (∀ clk0 clk1 : BitVec 30,
+        OnlineSExec c sh [clk0, clk1] c' sh' [.fifoPop fid v]
+          [BitVec.ofNat 32 (4 * i), BitVec.ofNat 32 (4 * (i + 1))]
+          [mkStepObs (BitVec.ofNat 32 (4 * i)),
+           mkStepObs (BitVec.ofNat 32 (4 * (i + 1)))
+             (some (true, 0x0ed0#32 + BitVec.ofNat 32 (4 * idx.val), 4))]) ∧
+      c'.trapped = false ∧ c'.pendingWb = none ∧ c'.pc = BitVec.ofNat 32 (4 * (i + 2)) ∧
+      (∀ r : Reg, r.toNat < 16 → r ≠ .x13 → c'.regs.get r = c.regs.get r) ∧
+      OnlineSImemLoaded sh'.imems ∧
+      readBioWords 0 sh' 0x0ed0#32 76 = List.ofFn (stackSet st idx v) ∧
+      sh'.fifos = sh.fifos.set fid (sh.fifos.get fid).pop.2 := by
+  have hP := fun clk => onlineSExec_fifoPop_at (i := i) (fid := fid) (rd := .x13) clk
+    hi hnt hnp hpc him hchk (by decide) (by decide) hF
+  let cA : BioCoreState := { c with pc := BitVec.ofNat 32 (4 * (i + 1)), regs := c.regs.set .x13 v }
+  let shA : BioSharedState := { sh with fifos := sh.fifos.set fid (sh.fifos.get fid).pop.2 }
+  obtain ⟨cB, shB, hS, hntB, hnpB, hpcB, hregB, himB, hstB, hfifB⟩ :=
+    onlineSExec_sw13_mainPre (c := cA) (sh := shA) (st := st) (pc := 4 * (i + 1)) (off := off)
+      (idx := idx) (by omega) (by omega) hpPure hTab hnt hnp rfl him hst
+      (by dsimp only [cA]; rw [BioRegs.get_set_of_ne _ (by decide)]; exact haddr)
+  have hr13 : cA.regs.get .x13 = v :=
+    BioRegs.get_set_same c.regs (r := .x13) (by decide) (by decide) v
+  rw [hr13] at hstB
+  refine ⟨cB, shB, fun c0 c1 => by simpa using (hP c0).trans (hS c1), hntB, hnpB,
+    by rwa [show 4 * (i + 1) + 4 = 4 * (i + 2) by omega] at hpcB, fun r hr h13 => ?_,
+    himB, hstB, hfifB⟩
+  rw [hregB r hr]; dsimp only [cA]; rw [BioRegs.get_set_of_ne _ h13.symm]
 
 def popIterPcs : List (BitVec 32) :=
   [ 0x0cf0#32, 0x0cf4#32, 0x0cf8#32, 0x0cfc#32, 0x0d00#32, 0x0d04#32
@@ -1721,7 +1713,7 @@ private theorem onlineS_pop_iter_exec {c₀ : BioCoreState} {sh₀ : BioSharedSt
       ⟨36 + k, by omega⟩ d0) ⟨k, by omega⟩ z0) ⟨52 + k, by omega⟩ k0
     ∃ (c₁ : BioCoreState) (sh₁ : BioSharedState) (ops : List BioIoOp),
       (∀ clks : List (BitVec 30), clks.length = 11 →
-        OnlineSExec c₀ sh₀ clks c₁ sh₁ ops popIterPcs) ∧
+        OnlineSExec c₀ sh₀ clks c₁ sh₁ ops popIterPcs (popIterObs k)) ∧
       c₁.trapped = false ∧ c₁.pendingWb = none ∧
       c₁.pc = (if k + 1 < 8 then 0x0cf0#32 else 0x0d1c#32) ∧
       c₁.regs.get .x2 = 0x0ed0#32 ∧
@@ -1734,72 +1726,39 @@ private theorem onlineS_pop_iter_exec {c₀ : BioCoreState} {sh₀ : BioSharedSt
       f.entries = x :: xs → f.pop.2.entries = xs := fun f x xs he => by
     cases f; simp only at he; simp [BioFifo.pop, he]
   have ⟨hM0, hM1, hM2, hM3, _, _, _, _⟩ := ioMvs_ok
-  -- 1. pop FIFO0 -> x13, sw 176(a0)
-  have hP0 := fun clk => onlineSExec_fifoPop_at (i := 828) (fid := 0) (rd := .x13) clk
-    (by decide) hnt hnp hpc him hM0 (by decide) (by decide) hF0
-  let c1a : BioCoreState := { c₀ with pc := 0x0cf4#32, regs := c₀.regs.set .x13 r0 }
-  let sh1a : BioSharedState := { sh₀ with fifos := sh₀.fifos.set 0 (sh₀.fifos.get 0).pop.2 }
-  have hst1a : readBioWords 0 sh1a 0x0ed0#32 76 = List.ofFn st₀ := hst
-  have ha0_1a : c1a.regs.get .x10 = 0x0ed0#32 + BitVec.ofNat 32 (4 * k) := by
-    dsimp only [c1a]; rw [BioRegs.get_set_of_ne _ (by decide), ha0]
-  obtain ⟨c1b, sh1b, hS1, hnt1b, hnp1b, hpc1b, hreg1b, him1b, hst1b, hfif1b⟩ :=
-    onlineSExec_sw13_mainPre (c := c1a) (sh := sh1a) (st := st₀) (pc := 0x0cf4) (off := 176)
-      (idx := ⟨44 + k, by omega⟩) (by decide) (by decide) (by decide) (by simp [mainPreTable])
-      hnt hnp rfl him hst1a (by rw [ha0_1a]; wnf_omega)
-  have hr13_1a : c1a.regs.get .x13 = r0 :=
-    BioRegs.get_set_same c₀.regs (r := .x13) (by decide) (by decide) r0
-  rw [hr13_1a] at hst1b
+  obtain ⟨c1b, sh1b, hPS0, hnt1b, hnp1b, hpc1b, hreg1b, him1b, hst1b, hfif1b⟩ :=
+    onlineSExec_popSw13_mainPre (i := 828) (fid := 0) (off := 176) (idx := ⟨44 + k, by omega⟩)
+      (by decide) hM0 (by decide) (by simp [mainPreTable]) hnt hnp hpc him hst hF0
+      (by rw [ha0]; wnf_omega)
   let st1 := stackSet st₀ ⟨44 + k, by omega⟩ r0
-  -- 2. pop FIFO1 -> x13, sw 144(a0)
   have hF1_1b : (sh1b.fifos.get 1).entries = d0 :: dR := by
-    rw [hfif1b]; dsimp only [sh1a]; rw [Vec4.get_set_of_ne _ (by decide)]; exact hF1
-  have hP1 := fun clk => onlineSExec_fifoPop_at (i := 830) (fid := 1) (rd := .x13) clk
-    (by decide) hnt1b hnp1b hpc1b him1b hM1 (by decide) (by decide) hF1_1b
-  let c2a : BioCoreState := { c1b with pc := 0x0cfc#32, regs := c1b.regs.set .x13 d0 }
-  let sh2a : BioSharedState := { sh1b with fifos := sh1b.fifos.set 1 (sh1b.fifos.get 1).pop.2 }
-  have ha0_2a : c2a.regs.get .x10 = 0x0ed0#32 + BitVec.ofNat 32 (4 * k) := by
-    dsimp only [c2a]; rw [BioRegs.get_set_of_ne _ (by decide), hreg1b .x10 (by decide), ha0_1a]
-  obtain ⟨c2b, sh2b, hS2, hnt2b, hnp2b, hpc2b, hreg2b, him2b, hst2b, hfif2b⟩ :=
-    onlineSExec_sw13_mainPre (c := c2a) (sh := sh2a) (st := st1) (pc := 0x0cfc) (off := 144)
-      (idx := ⟨36 + k, by omega⟩) (by decide) (by decide) (by decide) (by simp [mainPreTable])
-      hnt1b hnp1b rfl him1b hst1b (by rw [ha0_2a]; wnf_omega)
-  have hr13_2a : c2a.regs.get .x13 = d0 :=
-    BioRegs.get_set_same c1b.regs (r := .x13) (by decide) (by decide) d0
-  rw [hr13_2a] at hst2b
+    rw [hfif1b, Vec4.get_set_of_ne _ (by decide)]; exact hF1
+  obtain ⟨c2b, sh2b, hPS1, hnt2b, hnp2b, hpc2b, hreg2b, him2b, hst2b, hfif2b⟩ :=
+    onlineSExec_popSw13_mainPre (i := 830) (fid := 1) (off := 144) (idx := ⟨36 + k, by omega⟩)
+      (by decide) hM1 (by decide) (by simp [mainPreTable]) hnt1b hnp1b hpc1b him1b hst1b hF1_1b
+      (by rw [hreg1b .x10 (by decide) (by decide), ha0]; wnf_omega)
   let st2 := stackSet st1 ⟨36 + k, by omega⟩ d0
-  -- 3. pop FIFO2 -> x13, sw 0(a0)
   have hF2_2b : (sh2b.fifos.get 2).entries = z0 :: zR := by
-    rw [hfif2b]; dsimp only [sh2a]; rw [Vec4.get_set_of_ne _ (by decide), hfif1b]
-    dsimp only [sh1a]; rw [Vec4.get_set_of_ne _ (by decide)]; exact hF2
-  have hP2 := fun clk => onlineSExec_fifoPop_at (i := 832) (fid := 2) (rd := .x13) clk
-    (by decide) hnt2b hnp2b hpc2b him2b hM2 (by decide) (by decide) hF2_2b
-  let c3a : BioCoreState := { c2b with pc := 0x0d04#32, regs := c2b.regs.set .x13 z0 }
-  let sh3a : BioSharedState := { sh2b with fifos := sh2b.fifos.set 2 (sh2b.fifos.get 2).pop.2 }
-  have ha0_3a : c3a.regs.get .x10 = 0x0ed0#32 + BitVec.ofNat 32 (4 * k) := by
-    dsimp only [c3a]; rw [BioRegs.get_set_of_ne _ (by decide), hreg2b .x10 (by decide), ha0_2a]
-  obtain ⟨c3b, sh3b, hS3, hnt3b, hnp3b, hpc3b, hreg3b, him3b, hst3b, hfif3b⟩ :=
-    onlineSExec_sw13_mainPre (c := c3a) (sh := sh3a) (st := st2) (pc := 0x0d04) (off := 0)
-      (idx := ⟨k, by omega⟩) (by decide) (by decide) (by decide) (by simp [mainPreTable])
-      hnt2b hnp2b rfl him2b hst2b (by rw [ha0_3a]; wnf_omega)
-  have hr13_3a : c3a.regs.get .x13 = z0 :=
-    BioRegs.get_set_same c2b.regs (r := .x13) (by decide) (by decide) z0
-  rw [hr13_3a] at hst3b
+    rw [hfif2b, Vec4.get_set_of_ne _ (by decide), hfif1b, Vec4.get_set_of_ne _ (by decide)]
+    exact hF2
+  obtain ⟨c3b, sh3b, hPS2, hnt3b, hnp3b, hpc3b, hreg3b, him3b, hst3b, hfif3b⟩ :=
+    onlineSExec_popSw13_mainPre (i := 832) (fid := 2) (off := 0) (idx := ⟨k, by omega⟩)
+      (by decide) hM2 (by decide) (by simp [mainPreTable]) hnt2b hnp2b hpc2b him2b hst2b hF2_2b
+      (by rw [hreg2b .x10 (by decide) (by decide), hreg1b .x10 (by decide) (by decide), ha0]
+          wnf_omega)
   let st3 := stackSet st2 ⟨k, by omega⟩ z0
-  -- 4. pop FIFO3 -> x13, then 4 steps: sw 208(a0); addi a0, +4; addi a1, -1; bnez a1, -40
   have hF3_3b : (sh3b.fifos.get 3).entries = k0 :: kR := by
-    rw [hfif3b]; dsimp only [sh3a]; rw [Vec4.get_set_of_ne _ (by decide), hfif2b]
-    dsimp only [sh2a]; rw [Vec4.get_set_of_ne _ (by decide), hfif1b]
-    dsimp only [sh1a]; rw [Vec4.get_set_of_ne _ (by decide)]; exact hF3
+    rw [hfif3b, Vec4.get_set_of_ne _ (by decide), hfif2b, Vec4.get_set_of_ne _ (by decide),
+      hfif1b, Vec4.get_set_of_ne _ (by decide)]
+    exact hF3
   have hP3 := fun clk => onlineSExec_fifoPop_at (i := 834) (fid := 3) (rd := .x13) clk
     (by decide) hnt3b hnp3b hpc3b him3b hM3 (by decide) (by decide) hF3_3b
   let c4a : BioCoreState := { c3b with pc := 0x0d0c#32, regs := c3b.regs.set .x13 k0 }
   let sh4a : BioSharedState := { sh3b with fifos := sh3b.fifos.set 3 (sh3b.fifos.get 3).pop.2 }
   have hreg4a : ∀ r : Reg, r.toNat < 16 → r ≠ .x13 → c4a.regs.get r = c₀.regs.get r :=
       fun r hr h13 => by
-    dsimp only [c4a]; rw [BioRegs.get_set_of_ne _ h13.symm, hreg3b r hr]
-    dsimp only [c3a]; rw [BioRegs.get_set_of_ne _ h13.symm, hreg2b r hr]
-    dsimp only [c2a]; rw [BioRegs.get_set_of_ne _ h13.symm, hreg1b r hr]
-    dsimp only [c1a]; rw [BioRegs.get_set_of_ne _ h13.symm]
+    dsimp only [c4a]
+    rw [BioRegs.get_set_of_ne _ h13.symm, hreg3b r hr h13, hreg2b r hr h13, hreg1b r hr h13]
   have sA := ct_step_sw_stack (img := mainPreImg) (baseAddr := 0x0ce4#32)
     (regs := c4a.toScratchRegFile) (st := st3) (csrs := {}) (pc := 0x0d0c) (sz := 4)
     (rs2 := .x13) (base := .x10) (off := 208) (idx := ⟨52 + k, by omega⟩) (by omega)
@@ -1861,9 +1820,10 @@ private theorem onlineS_pop_iter_exec {c₀ : BioCoreState} {sh₀ : BioSharedSt
   · match clks, hcl with
     | k0c :: k1c :: k2c :: k3c :: k4c :: k5c :: k6c :: rest, hcl =>
       have h4 := hS4 rest (by simp only [List.length_cons] at hcl; simp [fetchPcsOfLeak]; omega)
-      have hAll := ((((((hP0 k0c).trans (hS1 k1c)).trans (hP1 k2c)).trans (hS2 k3c)).trans
-        (hP2 k4c)).trans (hS3 k5c)).trans ((hP3 k6c).trans h4)
-      simpa [popIterPcs, fetchPcsOfLeak, List.append_assoc] using hAll
+      have hAll := (((hPS0 k0c k1c).trans (hPS1 k2c k3c)).trans (hPS2 k4c k5c)).trans
+        ((hP3 k6c).trans h4)
+      simpa [popIterPcs, popIterObs, mkStepObs, fetchPcsOfLeak, obsTraceOfLeak, memWidthBytes,
+        List.append_assoc] using hAll
   · rw [hpc4b]; dsimp only [taken]; by_cases hlt : k + 1 < 8 <;> simp [hlt]
   · rw [hreg4b .x2 (by decide)]; dsimp only [rC, rB]
     rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
@@ -1871,15 +1831,17 @@ private theorem onlineS_pop_iter_exec {c₀ : BioCoreState} {sh₀ : BioSharedSt
   · rw [hreg4b .x10 (by decide)]; dsimp only [rC, rB]
     rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)]
   · rw [hreg4b .x11 (by decide)]; exact RegFile.get_set_same rB (by decide) _
-  · rw [hfif4b]; dsimp only [sh4a]; rw [Vec4.get_set_of_ne _ (by decide), hfif3b]
-    dsimp only [sh3a]; rw [Vec4.get_set_of_ne _ (by decide), hfif2b]
-    dsimp only [sh2a]; rw [Vec4.get_set_of_ne _ (by decide), hfif1b]
-    dsimp only [sh1a]; rw [Vec4.get_set_same]; exact hPopEnt _ r0 rR hF0
-  · rw [hfif4b]; dsimp only [sh4a]; rw [Vec4.get_set_of_ne _ (by decide), hfif3b]
-    dsimp only [sh3a]; rw [Vec4.get_set_of_ne _ (by decide), hfif2b]
-    dsimp only [sh2a]; rw [Vec4.get_set_same]; exact hPopEnt _ d0 dR hF1_1b
-  · rw [hfif4b]; dsimp only [sh4a]; rw [Vec4.get_set_of_ne _ (by decide), hfif3b]
-    dsimp only [sh3a]; rw [Vec4.get_set_same]; exact hPopEnt _ z0 zR hF2_2b
+  · rw [hfif4b]; dsimp only [sh4a]
+    rw [Vec4.get_set_of_ne _ (by decide), hfif3b, Vec4.get_set_of_ne _ (by decide),
+      hfif2b, Vec4.get_set_of_ne _ (by decide), hfif1b, Vec4.get_set_same]
+    exact hPopEnt _ r0 rR hF0
+  · rw [hfif4b]; dsimp only [sh4a]
+    rw [Vec4.get_set_of_ne _ (by decide), hfif3b, Vec4.get_set_of_ne _ (by decide),
+      hfif2b, Vec4.get_set_same]
+    exact hPopEnt _ d0 dR hF1_1b
+  · rw [hfif4b]; dsimp only [sh4a]
+    rw [Vec4.get_set_of_ne _ (by decide), hfif3b, Vec4.get_set_same]
+    exact hPopEnt _ z0 zR hF2_2b
   · rw [hfif4b]; dsimp only [sh4a]; rw [Vec4.get_set_same]; exact hPopEnt _ k0 kR hF3_3b
 
 private theorem onlineS_pop_loop_aux :
@@ -1898,7 +1860,8 @@ private theorem onlineS_pop_loop_aux :
       (_hF2 : (sh₀.fifos.get 2).entries = z) (_hF3 : (sh₀.fifos.get 3).entries = kInv),
       ∃ (c₁ : BioCoreState) (sh₁ : BioSharedState) (st₁ : Fin 76 → BitVec 32) (ops : List BioIoOp),
         (∀ clks : List (BitVec 30), clks.length = 11 * m →
-          OnlineSExec c₀ sh₀ clks c₁ sh₁ ops (List.replicate m popIterPcs).flatten) ∧
+          OnlineSExec c₀ sh₀ clks c₁ sh₁ ops (List.replicate m popIterPcs).flatten
+            (popLoopObs m k)) ∧
         c₁.trapped = false ∧ c₁.pendingWb = none ∧ c₁.pc = 0x0d1c#32 ∧
         c₁.regs.get .x2 = 0x0ed0#32 ∧ OnlineSImemLoaded sh₁.imems ∧
         readBioWords 0 sh₁ 0x0ed0#32 76 = List.ofFn st₁ ∧
@@ -1915,11 +1878,7 @@ private theorem onlineS_pop_loop_aux :
     simp only [Nat.lt_irrefl, ↓reduceIte] at hpc
     refine ⟨c₀, sh₀, st₀, [], fun clks hcl => ?_, hnt, hnp, hpc, hsp, him, hst,
       fun _ _ _ _ _ => rfl, rfl, rfl, rfl, rfl, hF0, hF1, hF2, hF3⟩
-    cases clks with
-    | nil => exact ⟨CoreIoExec.refl 0 c₀ sh₀, fun j hj => by
-        have hj0 : j = 0 := by simp at hj; omega
-        subst hj0; exact him, fun _ hj => nomatch hj⟩
-    | cons _ _ => simp at hcl
+    cases clks with | nil => exact OnlineSExec.refl him | cons _ _ => simp at hcl
   | m + 1, k, hkm, c₀, sh₀, st₀, r, d, z, kInv, hrL, hdL, hzL, hkL, hnt, hnp, hpc, hsp, ha0, ha1,
       him, hst, hF0, hF1, hF2, hF3 => by
     rcases r with _ | ⟨r0, rR⟩; · simp at hrL
@@ -1960,7 +1919,7 @@ private theorem onlineS_pop_loop_aux :
     refine ⟨cB, shB, stB, opsA ++ opsB, fun clks hcl => ?_, hntB, hnpB, hpcB, hspB, himB, hstB,
       fun i h1 h2 h3 h4 => ?_, ?_, ?_, ?_, ?_, h0B, h1B, h2B, h3B⟩
     · have hSp : clks = clks.take 11 ++ clks.drop 11 := (List.take_append_drop 11 clks).symm
-      rw [hSp, List.replicate_succ, List.flatten_cons]
+      rw [hSp, List.replicate_succ, List.flatten_cons, popLoopObs]
       exact (hExA (clks.take 11) (by simp [hcl]; omega)).trans
         (hExB (clks.drop 11) (by simp [hcl]; omega))
     · rw [hstFrB i (by omega) (by omega) (by omega) (by omega)]
@@ -2025,7 +1984,7 @@ private theorem onlineS_epilogue_pre_push_exec {c₀ : BioCoreState} {sh₀ : Bi
     (hst : readBioWords 0 sh₀ 0x0ed0#32 76 = List.ofFn st) :
     ∃ (c₁ : BioCoreState) (sh₁ : BioSharedState),
       (∀ clks : List (BitVec 30), clks.length = 6 →
-        OnlineSExec c₀ sh₀ clks c₁ sh₁ [] epiloguePrePushPcs) ∧
+        OnlineSExec c₀ sh₀ clks c₁ sh₁ [] epiloguePrePushPcs epiloguePrePushObs) ∧
       c₁.trapped = false ∧ c₁.pendingWb = none ∧ c₁.pc = 0x0d70#32 ∧
       c₁.regs.get .x2 = 0x0ed0#32 ∧ c₁.regs.get .x13 = 0#2 ++ (endClk - startClk) ∧
       c₁.regs.get .x10 = 0x0ed0#32 + BitVec.ofNat 32 (4 * 36) ∧ c₁.regs.get .x11 = 8#32 ∧
@@ -2083,8 +2042,10 @@ private theorem onlineS_epilogue_pre_push_exec {c₀ : BioCoreState} {sh₀ : Bi
       (by rw [onlineSSliceImg_size (by decide)]; decide) (by decide) (by decide) (by decide)
       hnt hnp hpc him (onlineSSlice_codeMatches him (by decide)) hst hCt
       (leakSafe_of_all (by decide))
-  refine ⟨c₁, sh₁, fun clks hcl => by simpa [epiloguePrePushPcs, fetchPcsOfLeak] using hEx clks (by
-    simpa [fetchPcsOfLeak] using hcl), hnt₁, hnp₁, hpc₁, ?_, ?_, ?_, ?_, him₁, hst₁, hfif₁⟩
+  refine ⟨c₁, sh₁, fun clks hcl => by
+    simpa [epiloguePrePushPcs, epiloguePrePushObs, mkStepObs, fetchPcsOfLeak, obsTraceOfLeak,
+      memWidthBytes] using hEx clks (by simpa [fetchPcsOfLeak] using hcl),
+    hnt₁, hnp₁, hpc₁, ?_, ?_, ?_, ?_, him₁, hst₁, hfif₁⟩
   · rw [hreg₁ .x2 (by decide)]; dsimp only [r5, r4]
     rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide), hr3_sp]
   · rw [hreg₁ .x13 (by decide)]; dsimp only [r5, r4, r3]
@@ -2110,7 +2071,8 @@ private theorem onlineS_push_loop_aux :
       (_hF2 : (sh₀.fifos.get 2).entries = pre),
       ∃ (c₁ : BioCoreState) (sh₁ : BioSharedState) (ops : List BioIoOp),
         (∀ clks : List (BitVec 30), clks.length = 5 * m →
-          OnlineSExec c₀ sh₀ clks c₁ sh₁ ops (List.replicate m pushIterPcs).flatten) ∧
+          OnlineSExec c₀ sh₀ clks c₁ sh₁ ops (List.replicate m pushIterPcs).flatten
+            (pushLoopObs m k)) ∧
         c₁.trapped = false ∧ c₁.pendingWb = none ∧ c₁.pc = 0x0d84#32 ∧
         c₁.regs.get .x2 = 0x0ed0#32 ∧ c₁.regs.get .x13 = c₀.regs.get .x13 ∧
         OnlineSImemLoaded sh₁.imems ∧ readBioWords 0 sh₁ 0x0ed0#32 76 = List.ofFn st ∧
@@ -2120,11 +2082,7 @@ private theorem onlineS_push_loop_aux :
     simp only [Nat.lt_irrefl, ↓reduceIte] at hpc
     refine ⟨c₀, sh₀, [], fun clks hcl => ?_, hnt, hnp, hpc, hsp, rfl, him, hst,
       by simp [stackSlice, hF2], fun _ _ => rfl⟩
-    cases clks with
-    | nil => exact ⟨CoreIoExec.refl 0 c₀ sh₀, fun j hj => by
-        have hj0 : j = 0 := by simp at hj; omega
-        subst hj0; exact him, fun _ hj => nomatch hj⟩
-    | cons _ _ => simp at hcl
+    cases clks with | nil => exact OnlineSExec.refl him | cons _ _ => simp at hcl
   | m + 1, k, hkm, c₀, sh₀, st, pre, hpre, hnt, hnp, hpc, hsp, ha0, ha1, him, hst, hF2 => by
     simp only [Nat.zero_lt_succ, ↓reduceIte] at hpc
     -- 1. lw a4, 0(a0) at 0x0d70
@@ -2219,9 +2177,10 @@ private theorem onlineS_push_loop_aux :
         have hC := hExC (rest.take 3) (by simp [fetchPcsOfLeak, hRL])
         have hD := hExD (rest.drop 3) (by simp [hRL])
         have hSp : rest = rest.take 3 ++ rest.drop 3 := (List.take_append_drop 3 rest).symm
-        rw [hSp, List.replicate_succ, List.flatten_cons]
+        rw [hSp, List.replicate_succ, List.flatten_cons, pushLoopObs]
         have h1 := hExA [k0c] (by simp [fetchPcsOfLeak])
-        simpa [pushIterPcs, fetchPcsOfLeak, List.append_assoc] using
+        simpa [pushIterPcs, pushIterObs, mkStepObs, fetchPcsOfLeak, obsTraceOfLeak, memWidthBytes,
+          List.append_assoc] using
           ((h1.trans (hPush k1c)).trans hC).trans hD
     · rw [ha13D, hregC .x13 (by decide)]; dsimp only [r2, r1]
       rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
@@ -2238,6 +2197,19 @@ private theorem onlineS_push_loop_aux :
         rw [stackSlice_getElem _ _ _ _ (by omega)]
         congr 1; exact Fin.ext (by dsimp only; omega)
     · rw [hOthD f hf, hfifC]; dsimp only [shB]; rw [Vec4.get_set_of_ne _ hf.symm, hfifA]
+
+/-- Exact secret-independent full observation trace (`pc`, data-memory load/store effective
+address & byte width, and step status) of `p256_1core_online_s` (`pc = 0` to halt at `0x0d8c`). -/
+noncomputable def onlineSFullObs : List BioObsStep :=
+  prologueObs ++
+  popLoopObs 8 0 ++
+  [mkStepObs 0x0d1c#32] ++
+  obsTraceOfLeak onlineSComputeLeak ++
+  [mkStepObs 0x0d54#32] ++
+  epiloguePrePushObs ++
+  pushLoopObs 8 0 ++
+  [mkStepObs 0x0d84#32, mkStepObs 0x0d88#32,
+   { pc := 0x0d8c#32, memAccess := none, status := some .trapped }]
 
 /-- Exact secret-independent PC trace of the full `p256_1core_online_s` execution (`pc = 0` to
 halt at `0x0d8c`). -/
@@ -2313,7 +2285,7 @@ theorem onlineS_core0_full_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
     let startClk := clks.getD 93 0#30
     let endClk := clks.getD (94 + nComp) 0#30
     ∃ (c' : BioCoreState) (sh' : BioSharedState) (ops : List BioIoOp) (sWords : List (BitVec 32)),
-      OnlineSExec c₀ sh₀ clks c' sh' ops onlineSFullPcs ∧
+      OnlineSExec c₀ sh₀ clks c' sh' ops onlineSFullPcs onlineSFullObs ∧
       c'.trapped = true ∧ c'.pc = 0x0d8c#32 ∧
       OnlineSImemLoaded sh'.imems ∧
       (sh'.fifos.get 0).entries = [] ∧ (sh'.fifos.get 1).entries = [] ∧
@@ -2330,47 +2302,29 @@ theorem onlineS_core0_full_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
   have hst₀ : readBioWords 0 sh₀ 0x0ed0#32 76 = List.ofFn st₀ := by
     apply List.ext_getElem (by rw [readBioWords_length, List.length_ofFn])
     intro i hi _; simp only [List.getElem_ofFn, st₀]
-  -- Split `clks` at exact boundaries: 5 | 88 | 1 | 2926 | 1 | 6 | 40 | 3
+  have hSplit : ∀ n (hn : n < clks.length),
+      clks.drop n = clks.getD n 0#30 :: clks.drop (n + 1) := fun n hn => by
+    rw [List.drop_eq_getElem_cons hn, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hn]; rfl
   let clks1 := clks.take 5
-  let r1 := clks.drop 5
-  let clks2 := r1.take 88
-  let r2 := r1.drop 88
+  let clks2 := (clks.drop 5).take 88
   let startClk := clks.getD 93 0#30
-  let clks4 := (r2.drop 1).take 2926
-  let r4 := (r2.drop 1).drop 2926
+  let clks4 := (clks.drop 94).take 2926
   let endClk := clks.getD 3020 0#30
-  let clks6 := (r4.drop 1).take 6
-  let r6 := (r4.drop 1).drop 6
-  let clks7 := r6.take 40
-  let clks8 := r6.drop 40
-  have hr2L : r2 = clks.drop 93 := by
-    dsimp only [r2, r1]; rw [List.drop_drop]
-  have hr2Head : r2 = startClk :: r2.drop 1 := by
-    have hgt : 93 < clks.length := by omega
-    have hget : clks[93]'hgt = startClk := by
-      simp [startClk, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hgt]
-    rw [hr2L, List.drop_eq_getElem_cons hgt, hget, List.drop_succ_cons, List.drop_zero]
-  have hr4L : r4 = clks.drop 3020 := by
-    dsimp only [r4]; rw [hr2L, List.drop_drop, List.drop_drop]
-  have hr4Head : r4 = endClk :: r4.drop 1 := by
-    have hgt : 3020 < clks.length := by omega
-    have hget : clks[3020]'hgt = endClk := by
-      simp [endClk, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hgt]
-    rw [hr4L, List.drop_eq_getElem_cons hgt, hget, List.drop_succ_cons, List.drop_zero]
-  have hclks8L : clks8.length = 3 := by
-    have h8L : clks8 = clks.drop 3067 := by
-      dsimp only [clks8, r6]; rw [hr4L, List.drop_drop, List.drop_drop, List.drop_drop]
-    rw [h8L, List.length_drop]; omega
+  let clks6 := (clks.drop 3021).take 6
+  let clks7 := (clks.drop 3027).take 40
+  let clks8 := clks.drop 3067
+  have hclks8L : clks8.length = 3 := by simp [clks8, hClksL]
   rcases h8 : clks8 with _ | ⟨c8a, _ | ⟨c8b, _ | ⟨c8c, _ | _⟩⟩⟩
   all_goals try (simp [h8] at hclks8L)
   have hClksEq : clks = clks1 ++ clks2 ++ [startClk] ++ clks4 ++ [endClk] ++ clks6 ++ clks7 ++
       ([c8a] ++ [c8b] ++ [c8c]) := by
-    have h1 : clks = clks1 ++ r1 := (List.take_append_drop 5 clks).symm
-    have h2 : r1 = clks2 ++ r2 := (List.take_append_drop 88 r1).symm
-    have h3 : r2.drop 1 = clks4 ++ r4 := (List.take_append_drop 2926 (r2.drop 1)).symm
-    have h4 : r4.drop 1 = clks6 ++ r6 := (List.take_append_drop 6 (r4.drop 1)).symm
-    have h5 : r6 = clks7 ++ clks8 := (List.take_append_drop 40 r6).symm
-    rw [h1, h2, hr2Head, h3, hr4Head, h4, h5, h8]; simp [List.append_assoc]
+    have hCut : ∀ a b : Nat, clks.drop a = (clks.drop a).take b ++ clks.drop (a + b) :=
+      fun a b => by
+        rw [← List.drop_drop, List.take_append_drop]
+    have h0 : clks = clks1 ++ clks.drop 5 := (List.take_append_drop 5 clks).symm
+    rw [h0, hCut 5 88, hSplit 93 (by omega), hCut 94 2926, hSplit 3020 (by omega),
+      hCut 3021 6, hCut 3027 40, show clks.drop 3067 = [c8a, c8b, c8c] from h8]
+    simp [clks2, clks4, clks6, clks7, startClk, endClk, List.append_assoc]
   -- Phase 1: prologue (5 steps)
   obtain ⟨c1, sh1, hEx1, hnt1, hnp1, hpc1, hsp1, ha01, ha11, him1, hst1, hfif1⟩ :=
     onlineS_prologue_exec hnt hnp hpc him hst₀
@@ -2437,15 +2391,18 @@ theorem onlineS_core0_full_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
   -- Stitch all phases
   have hAll :=
     (((((((hEx1 clks1 (by simp [clks1]; omega)).trans
-      (hEx2 clks2 (by simp [clks2, r1]; omega))).trans hClk1).trans
-      (hEx4 clks4 (by simp [clks4, hr2L, hNComp]; omega))).trans hClk2).trans
-      (hEx6 clks6 (by simp [clks6, hr4L]; omega))).trans
-      (hEx7 clks7 (by simp [clks7, r6, hr4L]; omega))).trans
+      (hEx2 clks2 (by simp [clks2]; omega))).trans hClk1).trans
+      (hEx4 clks4 (by simp [clks4, hNComp]; omega))).trans hClk2).trans
+      (hEx6 clks6 (by simp [clks6]; omega))).trans
+      (hEx7 clks7 (by simp [clks7]; omega))).trans
       ((hPush3.trans (hEx9 [c8b] (by simp [fetchPcsOfLeak]))).trans hHalt)
   have hAll' : OnlineSExec c₀ sh₀ clks { c9 with trapped := true } sh9
       ([] ++ ops2 ++ [.clkRead (0#2 ++ startClk)] ++ [] ++ [.clkRead (0#2 ++ endClk)] ++ [] ++
-        ops7 ++ ([.fifoPush 3 (c7.regs.get .x13)] ++ [] ++ [.halt])) onlineSFullPcs := by
-    rw [hClksEq]; simpa [onlineSFullPcs, fetchPcsOfLeak, List.append_assoc] using hAll
+        ops7 ++ ([.fifoPush 3 (c7.regs.get .x13)] ++ [] ++ [.halt]))
+      onlineSFullPcs onlineSFullObs := by
+    rw [hClksEq]
+    simpa [onlineSFullPcs, onlineSFullObs, mkStepObs, fetchPcsOfLeak, obsTraceOfLeak,
+      List.append_assoc] using hAll
   refine ⟨{ c9 with trapped := true }, sh9, _, stackSlice stComp 36 8 (by decide), hAll',
     rfl, hpc9, him9, ?_, ?_, ?_, stackSlice_length .., hSval, hSlt, ?_⟩
   · rw [hfif9]; dsimp only [sh8]; rw [Vec4.get_set_of_ne _ (by decide), hOth7 0 (by decide),

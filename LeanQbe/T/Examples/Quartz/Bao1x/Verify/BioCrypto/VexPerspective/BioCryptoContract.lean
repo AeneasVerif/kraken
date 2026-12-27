@@ -667,17 +667,98 @@ abbrev BioSystemX25519Contract (t : BioCryptoTarget) :=
     (fun inp => inp.1.length = 8 ∧ inp.2.length = 8)
     feedX25519Inputs (fun inp => x25519SpecWords inp.1 inp.2)
 
+/-- Valid input predicate for Ed25519 Phase A (`[r]B`) BIO contracts (`ValidCombScalar`
+domain: all odd 256-bit scalars and all scalars with `r + edL < 2^256`, covering every
+RFC 8032 nonce `r < edL` and every clamped scalar `a < 2^255`). -/
+def ValidEdBaseWords (r : List (BitVec 32)) : Prop :=
+  let rv := Ed25519.leBytesToNat (words32ToBytes r)
+  r.length = 8 ∧ ((rv % 2 = 1 ∧ rv < 2 ^ 256) ∨ rv + Ed25519.edL < 2 ^ 256)
+
+/-- Valid input predicate for Ed25519 Phase B (`ed25519_4core_scalar_s`, `S = (r + h·a) mod L`)
+BIO contracts: 8-word inputs satisfying the Barrett-508 bound `r + h·a < 2^508` (covering every
+RFC 8032 signing triple with `r < edL`, `h < edL`, `a < 2^255`). -/
+def ValidEdScalarSWords
+    (inp : List (BitVec 32) × List (BitVec 32) × List (BitVec 32)) : Prop :=
+  inp.1.length = 8 ∧ inp.2.1.length = 8 ∧ inp.2.2.length = 8 ∧
+  Ed25519.leBytesToNat (words32ToBytes inp.1) +
+    Ed25519.leBytesToNat (words32ToBytes inp.2.1) *
+    Ed25519.leBytesToNat (words32ToBytes inp.2.2) < 2 ^ 508
+
+theorem leBytesToNat_edScalarReduceBytes_lt (bs : List UInt8) :
+    Ed25519.leBytesToNat (Ed25519.edScalarReduceBytes bs) < Ed25519.edL := by
+  have hLPos : 0 < Ed25519.edL := by decide +kernel
+  have hLt256 : Ed25519.edL < 2 ^ (8 * 32) := by decide +kernel
+  have hMod := Nat.mod_lt (Ed25519.leBytesToNat bs) hLPos
+  rw [Ed25519.edScalarReduceBytes, Ed25519.leBytesToNat_natToLEBytes,
+    Nat.mod_eq_of_lt (Nat.lt_trans hMod hLt256)]
+  exact hMod
+
+theorem leBytesToNat_clampScalar_lt (s : Nat) :
+    Ed25519.leBytesToNat (Ed25519.natToLEBytes 32 (Ed25519.clampScalarNat s)) < 2 ^ 255 := by
+  have hClamp : Ed25519.clampScalarNat s < 2 ^ 255 := by
+    unfold Ed25519.clampScalarNat
+    exact Nat.or_lt_two_pow (Nat.mod_lt _ (by decide +kernel)) (by decide +kernel)
+  have h255 : 2 ^ 255 < 2 ^ (8 * 32) := by decide +kernel
+  rw [Ed25519.leBytesToNat_natToLEBytes, Nat.mod_eq_of_lt (Nat.lt_trans hClamp h255)]
+  exact hClamp
+
+theorem validEdBaseWords_edScalarReduceBytes (bs : List UInt8) :
+    ValidEdBaseWords (bytesToWords32 (Ed25519.edScalarReduceBytes bs)) := by
+  have hLen : (bytesToWords32 (Ed25519.edScalarReduceBytes bs)).length = 8 := by
+    rw [bytesToWords32_length, edScalarReduceBytes_length]
+  have hBytes : words32ToBytes (bytesToWords32 (Ed25519.edScalarReduceBytes bs)) =
+      Ed25519.edScalarReduceBytes bs :=
+    words32ToBytes_bytesToWords32 _ (by rw [edScalarReduceBytes_length])
+  have hLt := leBytesToNat_edScalarReduceBytes_lt bs
+  have h2L : Ed25519.edL + Ed25519.edL < 2 ^ 256 := by decide +kernel
+  refine ⟨hLen, Or.inr ?_⟩
+  rw [hBytes]
+  exact Nat.lt_trans (Nat.add_lt_add_right hLt _) h2L
+
+theorem validEdScalarSWords_of_sign_inputs (rBs hBs : List UInt8) (s : Nat) :
+    ValidEdScalarSWords
+      (bytesToWords32 (Ed25519.edScalarReduceBytes rBs),
+       bytesToWords32 (Ed25519.edScalarReduceBytes hBs),
+       bytesToWords32 (Ed25519.natToLEBytes 32 (Ed25519.clampScalarNat s))) := by
+  have hRLen : (bytesToWords32 (Ed25519.edScalarReduceBytes rBs)).length = 8 := by
+    rw [bytesToWords32_length, edScalarReduceBytes_length]
+  have hHLen : (bytesToWords32 (Ed25519.edScalarReduceBytes hBs)).length = 8 := by
+    rw [bytesToWords32_length, edScalarReduceBytes_length]
+  have hALen :
+      (bytesToWords32 (Ed25519.natToLEBytes 32 (Ed25519.clampScalarNat s))).length = 8 := by
+    rw [bytesToWords32_length, natToLEBytes_length]
+  have hRB : words32ToBytes (bytesToWords32 (Ed25519.edScalarReduceBytes rBs)) =
+      Ed25519.edScalarReduceBytes rBs :=
+    words32ToBytes_bytesToWords32 _ (by rw [edScalarReduceBytes_length])
+  have hHB : words32ToBytes (bytesToWords32 (Ed25519.edScalarReduceBytes hBs)) =
+      Ed25519.edScalarReduceBytes hBs :=
+    words32ToBytes_bytesToWords32 _ (by rw [edScalarReduceBytes_length])
+  have hAB : words32ToBytes (bytesToWords32 (Ed25519.natToLEBytes 32 (Ed25519.clampScalarNat s))) =
+      Ed25519.natToLEBytes 32 (Ed25519.clampScalarNat s) :=
+    words32ToBytes_bytesToWords32 _ (by rw [natToLEBytes_length])
+  have hR := leBytesToNat_edScalarReduceBytes_lt rBs
+  have hH := leBytesToNat_edScalarReduceBytes_lt hBs
+  have hA := leBytesToNat_clampScalar_lt s
+  have hProd : Ed25519.leBytesToNat (Ed25519.edScalarReduceBytes hBs) *
+      Ed25519.leBytesToNat (Ed25519.natToLEBytes 32 (Ed25519.clampScalarNat s)) ≤
+      Ed25519.edL * 2 ^ 255 :=
+    Nat.mul_le_mul (Nat.le_of_lt hH) (Nat.le_of_lt hA)
+  have hCap : Ed25519.edL + Ed25519.edL * 2 ^ 255 < 2 ^ 508 := by decide +kernel
+  refine ⟨hRLen, hHLen, hALen, ?_⟩
+  rw [hRB, hHB, hAB]
+  exact Nat.lt_trans (Nat.add_lt_add_of_lt_of_le hR hProd) hCap
+
 /-- Zero-Kraken-TCB Ed25519 Phase A (`[r]B`) `BioSystem` contract for target
 `t ∈ {ed25519_1bio, 3bio, 4bio}`. -/
 abbrev BioSystemEdBaseContract (t : BioCryptoTarget) :=
   BioCryptoOpContract (List (BitVec 32)) t.coreMask (TargetImemsLoaded t)
-    (fun r => r.length = 8) feedEdBaseInputs edScalarmultBaseSpecWords
+    ValidEdBaseWords feedEdBaseInputs edScalarmultBaseSpecWords
 
 /-- Zero-Kraken-TCB Ed25519 Phase B (`ed25519_4core_scalar_s` on core 0, mask `1`) contract. -/
 abbrev BioSystemEdScalarSContract :=
   BioCryptoOpContract (List (BitVec 32) × List (BitVec 32) × List (BitVec 32))
     phaseBCoreMask PhaseBImemLoaded
-    (fun inp => inp.1.length = 8 ∧ inp.2.1.length = 8 ∧ inp.2.2.length = 8)
+    ValidEdScalarSWords
     feedEdScalarSInputs (fun inp => edScalarMulAddSpecWords inp.1 inp.2.1 inp.2.2)
 
 /-- Unified zero-Kraken-TCB `BioSystemCryptoContract` indexed by all 6 `BioCryptoTarget`s:
