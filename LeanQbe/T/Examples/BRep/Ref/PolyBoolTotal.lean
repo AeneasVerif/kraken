@@ -145,6 +145,35 @@ noncomputable def homPtToPt3 (p : HomPt3) : Pt3 :=
    CReal.ofRat (p.y : Rat) / rw,
    CReal.ofRat (p.z : Rat) / rw)
 
+/-- Alias for exact `CReal³` rational point denotation of a homogeneous point. -/
+noncomputable abbrev PbtHomPtVal (p : HomPt3) : Pt3 := homPtToPt3 p
+
+/-- Exact unsigned 4-coordinate GCD `gcd(gcd(gcd(|w|, |x|), |y|), |z|)` of a homogeneous point. -/
+def pbtHomPtGcd (p : HomPt3) : Nat :=
+  Nat.gcd (Nat.gcd (Nat.gcd p.w.natAbs p.x.natAbs) p.y.natAbs) p.z.natAbs
+
+/-- Exact homogeneous GCD reduction dividing `(x, y, z, w)` by `pbtHomPtGcd p` (`w > 0`). -/
+def pbtReduceHomPt (p : HomPt3) : HomPt3 :=
+  let g := pbtHomPtGcd p
+  if g ≤ 1 then p
+  else ⟨p.x / (g : Int), p.y / (g : Int), p.z / (g : Int), p.w / (g : Int)⟩
+
+/-- Exact arena limb headroom sufficient for `brep_pbt_bi_divrem_mag` / `brep_pbt_bi_divexact`. -/
+def pbtDivArenaBound (alen blen : Nat) : Nat :=
+  alen + blen + 1
+
+/-- Exact Euclidean potential `Nat.log2(a * b) + 1 + [a < b]` strictly decreasing every step. -/
+def pbtGcdStepsBound (a b : Nat) : Nat :=
+  if b = 0 then 0 else Nat.log2 (a * b) + 1 + (if a < b then 1 else 0)
+
+/-- Exact arena limb headroom sufficient for total `brep_pbt_bi_gcd` (zero artificial iter cap). -/
+def pbtGcdArenaBound (alen blen : Nat) : Nat :=
+  (32 * (alen + blen) + 2) * (2 * max alen blen + 1) + 2
+
+/-- Exact arena limb headroom sufficient for total `brep_pbt_reduce_hom_pt` at max limb len. -/
+def pbtReduceHomPtArenaBound (maxLimbs : Nat) : Nat :=
+  3 * pbtGcdArenaBound maxLimbs maxLimbs + 4 * pbtDivArenaBound maxLimbs maxLimbs
+
 /-- Embed a `HomPlane3` as an arbitrary-precision `Plane3D` (same `(a,b,c,d)` integers!). -/
 def HomPlane3.toPlane3D (pl : HomPlane3) : Plane3D :=
   ⟨pl.a, pl.b, pl.c, pl.d⟩
@@ -182,20 +211,24 @@ noncomputable def homEdgeIsectParam (p0 p1 : HomPt3) (e0 e1 : Int) : CReal :=
   let w1 : CReal := CReal.ofRat (p1.w : Rat)
   (s1 * w1) / (s0 * w0 + s1 * w1)
 
-/-- Single-edge emission for negative closed half-space (`eval ≤ 0`) in homogeneous SH split. -/
+/-- Single-edge emission for negative closed half-space (`eval ≤ 0`) in homogeneous SH split,
+immediately applying exact mid-BSP homogeneous GCD reduction `pbtReduceHomPt`. -/
 def pbtShEmitEdgeNeg (pl : HomPlane3) (p0 p1 : HomPt3) : List HomPt3 :=
   let e0 := evalHomPlaneInt p0 pl
   let e1 := evalHomPlaneInt p1 pl
   let v0 := if e0 ≤ 0 then [p0] else []
-  let vc := if (e0 < 0 && 0 < e1) || (0 < e0 && e1 < 0) then [homEdgeIsect p0 p1 e0 e1] else []
+  let vc := if (e0 < 0 && 0 < e1) || (0 < e0 && e1 < 0)
+    then [pbtReduceHomPt (homEdgeIsect p0 p1 e0 e1)] else []
   v0 ++ vc
 
-/-- Single-edge emission for positive closed half-space (`eval ≥ 0`) in homogeneous SH split. -/
+/-- Single-edge emission for positive closed half-space (`eval ≥ 0`) in homogeneous SH split,
+immediately applying exact mid-BSP homogeneous GCD reduction `pbtReduceHomPt`. -/
 def pbtShEmitEdgePos (pl : HomPlane3) (p0 p1 : HomPt3) : List HomPt3 :=
   let e0 := evalHomPlaneInt p0 pl
   let e1 := evalHomPlaneInt p1 pl
   let v0 := if 0 ≤ e0 then [p0] else []
-  let vc := if (e0 < 0 && 0 < e1) || (0 < e0 && e1 < 0) then [homEdgeIsect p0 p1 e0 e1] else []
+  let vc := if (e0 < 0 && 0 < e1) || (0 < e0 && e1 < 0)
+    then [pbtReduceHomPt (homEdgeIsect p0 p1 e0 e1)] else []
   v0 ++ vc
 
 /-- Split classification outcome for `brep_pbt_sh_split_poly_hom`. -/
@@ -545,6 +578,201 @@ structure PolySolidRep where
 /-- Exact Requicha regularized `Set3` denotation of a `PolySolidRep`. -/
 def PolySolidSet3 (S : PolySolidRep) : Set3 :=
   (pbtFlatToBspTree S.bspNodes S.bspPlanes 0).toSet3
+
+/-! ## 5. Arbitrary-Depth Polyhedral Shell Nesting Forest & Parity-Depth Boolean Semantics -/
+
+/-- Maximum shell count supported by `brep_pbt_build_nesting_tree` / `eval_nested_bool_mask`. -/
+def pbtNestMaxShells : Nat := 1024
+
+/-- Root sentinel for `parent[i]` (`UINT64_MAX = 2^64 - 1`). -/
+def pbtNoParent : Nat := 0xFFFFFFFFFFFFFFFF
+
+/-- Exact strict-ancestor count `#{a < n | contains[a * n + k] = 1}` for shell `k`. -/
+def pbtNestingAncestorCount (n : Nat) (contains : List Nat) (k : Nat) : Nat :=
+  (List.range n).foldl (fun acc a =>
+    if contains.getD (a * n + k) 0 == 1 then acc + 1 else acc) 0
+
+/-- Exact input validity predicate certified iff `brep_pbt_build_nesting_tree` returns `BREP_OK`:
+* `n ≤ pbtNestMaxShells`
+* `volSign.length = n` with every entry in `{+1, -1}`
+* `contains.length = n * n` with every entry in `{0, 1}`
+* Irreflexive, asymmetric, transitive, tree-ordered (ancestors of any node are linearly ordered)
+* Alternating volume-sign parity `volSign[k] = (-1)^depth[k]` at ALL depths `d ≥ 0`. -/
+def PbtNestingInputValid (n : Nat) (volSign : List Int) (contains : List Nat) : Prop :=
+  n ≤ pbtNestMaxShells ∧
+  volSign.length = n ∧
+  contains.length = n * n ∧
+  (∀ i, i < n → volSign.getD i 0 = 1 ∨ volSign.getD i 0 = -1) ∧
+  (∀ i j, i < n → j < n → contains.getD (i * n + j) 0 ≤ 1) ∧
+  (∀ i, i < n → contains.getD (i * n + i) 0 = 0) ∧
+  (∀ i j, i < n → j < n →
+    contains.getD (i * n + j) 0 = 1 → contains.getD (j * n + i) 0 = 0) ∧
+  (∀ i j k, i < n → j < n → k < n →
+    contains.getD (i * n + j) 0 = 1 → contains.getD (j * n + k) 0 = 1 →
+    contains.getD (i * n + k) 0 = 1) ∧
+  (∀ i j k, i < n → j < n → k < n →
+    contains.getD (i * n + k) 0 = 1 → contains.getD (j * n + k) 0 = 1 → i ≠ j →
+    contains.getD (i * n + j) 0 = 1 ∨ contains.getD (j * n + i) 0 = 1) ∧
+  (∀ k, k < n →
+    volSign.getD k 0 =
+      if pbtNestingAncestorCount n contains k % 2 = 0 then 1 else -1)
+
+/-- Pure mathematical depth array produced by `brep_pbt_build_nesting_tree`. -/
+def pbtBuildNestingDepth (n : Nat) (contains : List Nat) : List Nat :=
+  (List.range n).map (pbtNestingAncestorCount n contains)
+
+/-- Pure mathematical immediate parent of shell `k` (unique `a < n` with `contains[a,k]=1` and
+`depth[a] + 1 = depth[k]`, or `pbtNoParent` when `depth[k] = 0`). -/
+def pbtBuildNestingParentAt (n : Nat) (contains : List Nat) (k : Nat) : Nat :=
+  let dk := pbtNestingAncestorCount n contains k
+  if dk = 0 then pbtNoParent
+  else
+    (List.range n).foldl (fun par a =>
+      if contains.getD (a * n + k) 0 == 1 &&
+         pbtNestingAncestorCount n contains a + 1 == dk then a else par) pbtNoParent
+
+/-- Pure mathematical parent array produced by `brep_pbt_build_nesting_tree`. -/
+def pbtBuildNestingParent (n : Nat) (contains : List Nat) : List Nat :=
+  (List.range n).map (pbtBuildNestingParentAt n contains)
+
+/-- Well-formedness of an arbitrary-depth nesting forest `(parent, depth)` of `n` shells
+(implies strict acyclicity because `depth[parent[i]] + 1 = depth[i]`). -/
+def PbtNestingForestWf (n : Nat) (parent depth : List Nat) : Prop :=
+  n ≤ pbtNestMaxShells ∧
+  parent.length = n ∧
+  depth.length = n ∧
+  ∀ i, i < n →
+    depth.getD i 0 < n ∧
+    ((parent.getD i 0 = pbtNoParent ∧ depth.getD i 0 = 0) ∨
+     (parent.getD i 0 < n ∧
+      depth.getD (parent.getD i 0) 0 + 1 = depth.getD i 0))
+
+/-- Iterated parent walk (`k` steps upward from `i`, returning `none` upon hitting a root). -/
+def pbtParentIter (parent : List Nat) : Nat → Nat → Option Nat
+  | 0, i => some i
+  | k + 1, i =>
+      let p := parent.getD i pbtNoParent
+      if p = pbtNoParent then none else pbtParentIter parent k p
+
+/-- Consistency of a point/cell membership bitvector `inSh` with nesting forest `(parent, depth)`:
+each entry is in `{0, 1}`, upward-closed along `parent`, and at most one active shell per depth
+(equivalently, active shells form a single root-to-node chain of arbitrary length `L ≥ 0`). -/
+def PbtShellMemConsistent (n : Nat) (parent depth inSh : List Nat) : Prop :=
+  inSh.length = n ∧
+  (∀ i, i < n → inSh.getD i 0 ≤ 1) ∧
+  (∀ i, i < n → parent.getD i 0 < n → inSh.getD i 0 = 1 →
+    inSh.getD (parent.getD i 0) 0 = 1) ∧
+  (∀ i j, i < n → j < n → i < j →
+    inSh.getD i 0 = 1 → inSh.getD j 0 = 1 →
+    depth.getD i 0 ≠ depth.getD j 0)
+
+/-- Full validity of a `BrepPbtNestForestView` (`PbtNestingForestWf` + `PbtShellMemConsistent`). -/
+def PbtNestForestViewValid (n : Nat) (parent depth inSh : List Nat) : Prop :=
+  PbtNestingForestWf n parent depth ∧ PbtShellMemConsistent n parent depth inSh
+
+/-- Number of active even-depth shells in `(depth, inSh)`. -/
+def pbtForestCountEven (n : Nat) (depth inSh : List Nat) : Nat :=
+  (List.range n).foldl (fun acc i =>
+    if inSh.getD i 0 == 1 && depth.getD i 0 % 2 == 0 then acc + 1 else acc) 0
+
+/-- Number of active odd-depth shells in `(depth, inSh)`. -/
+def pbtForestCountOdd (n : Nat) (depth inSh : List Nat) : Nat :=
+  (List.range n).foldl (fun acc i =>
+    if inSh.getD i 0 == 1 && depth.getD i 0 % 2 == 1 then acc + 1 else acc) 0
+
+/-- Parity-depth solid membership (`even_count - odd_count`, provably in `{0, 1}` when valid). -/
+def pbtForestParityMem (n : Nat) (depth inSh : List Nat) : Nat :=
+  pbtForestCountEven n depth inSh - pbtForestCountOdd n depth inSh
+
+/-- Exact Boolean truth table on `{0, 1}` for `op ∈ {0=UNION, 1=INTER, 2=DIFF}`. -/
+def pbtBoolOpNat (op a b : Nat) : Nat :=
+  if op = 0 then (if a = 1 ∨ b = 1 then 1 else 0)
+  else if op = 1 then (if a = 1 ∧ b = 1 then 1 else 0)
+  else (if a = 1 ∧ b = 0 then 1 else 0)
+
+/-- Exact propositional Boolean truth table for `op : BoolOp`. -/
+def pbtBoolOpProp : BoolOp → Prop → Prop → Prop
+  | .union, a, b => a ∨ b
+  | .inter, a, b => a ∧ b
+  | .diff,  a, b => a ∧ ¬ b
+
+/-- Convert numeric C0 op tag (`0/1/2`) to `BoolOp`. -/
+def pbtOpToBoolOp (op : Nat) : BoolOp :=
+  if op = 0 then .union else if op = 1 then .inter else .diff
+
+/-- Per-shell survival/flip/membership bitmask for solid `A`:
+bit 0 = survive_A, bit 1 = depth_A[i] % 2, bit 2 = in_shell_A[i]. -/
+def pbtNestedShellFlagA (op inB depI inShI : Nat) : Nat :=
+  let survA := if op = 1 then inB else 1 - inB
+  survA + 2 * (depI % 2) + 4 * inShI
+
+/-- Per-shell survival/flip/membership bitmask for solid `B`:
+bit 0 = survive_B, bit 1 = (depth_B[j] + [op=DIFF]) % 2, bit 2 = in_shell_B[j]. -/
+def pbtNestedShellFlagB (op inA depJ inShJ : Nat) : Nat :=
+  let survB := if op = 0 then 1 - inA else inA
+  let flpB := if op = 2 then 1 - (depJ % 2) else depJ % 2
+  survB + 2 * flpB + 4 * inShJ
+
+/-- Pure LP64 model of 48-byte `BrepPbtNestedBoolOut`. -/
+structure PbtNestedBoolOutModel where
+  inSolidA       : Nat
+  inSolidB       : Nat
+  inResult       : Nat
+  surviveAAtCell : Nat
+  surviveBAtCell : Nat
+  flipBOp        : Nat
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Exact mathematical output of `brep_pbt_eval_nested_bool_mask` for valid inputs. -/
+def pbtEvalNestedBoolOut (op inA inB : Nat) : PbtNestedBoolOutModel :=
+  { inSolidA := inA
+  , inSolidB := inB
+  , inResult := pbtBoolOpNat op inA inB
+  , surviveAAtCell := if op = 1 then inB else 1 - inB
+  , surviveBAtCell := if op = 0 then 1 - inA else inA
+  , flipBOp := if op = 2 then 1 else 0 }
+
+/-- Exact recursive inclusion-exclusion set semantics of subtree rooted at shell `r` at arbitrary
+depth `d ≥ 0`: `Subtree(r) = S_r \ ⋃_{parent(c) = r} Subtree(c)`. -/
+def NestedSubtreeSet3 (parent : List Nat) (shells : List Set3) : Nat → Nat → Set3
+  | 0, _ => fun _ => False
+  | fuel + 1, r => fun p =>
+      (shells.getD r (fun _ => False)) p ∧
+      ∀ c, c < parent.length → parent.getD c pbtNoParent = r →
+        ¬ NestedSubtreeSet3 parent shells fuel c p
+
+/-- Exact recursive inclusion-exclusion set semantics of an entire arbitrary-depth nesting forest:
+`⋃_{root r} NestedSubtreeSet3(r)`. -/
+def NestedForestSet3 (parent : List Nat) (shells : List Set3) : Set3 :=
+  fun p => ∃ r, r < parent.length ∧ parent.getD r pbtNoParent = pbtNoParent ∧
+    NestedSubtreeSet3 parent shells parent.length r p
+
+/-- Geometric realization hypothesis connecting a valid nesting forest `(parent, depth)` with a
+finite family of regular closed sets `shells` (`S_j ⊂ int(S_i)` for parent `i`, mutually disjoint
+siblings at the same parent, including roots). -/
+def PbtNestedShellGeom (n : Nat) (parent depth : List Nat) (shells : List Set3) : Prop :=
+  PbtNestingForestWf n parent depth ∧
+  shells.length = n ∧
+  (∀ i, i < n → IsRegularClosed (shells.getD i (fun _ => False))) ∧
+  (∀ i, i < n → parent.getD i pbtNoParent < n →
+    ∀ p : Pt3, (shells.getD i (fun _ => False)) p →
+      Interior (shells.getD (parent.getD i pbtNoParent) (fun _ => False)) p) ∧
+  (∀ i j, i < n → j < n → i ≠ j →
+    parent.getD i pbtNoParent = parent.getD j pbtNoParent →
+    ∀ p : Pt3, (shells.getD i (fun _ => False)) p →
+      ¬ (shells.getD j (fun _ => False)) p)
+
+/-- Point-membership indicator `in_shell(p)` for a list of `Set3` shells (classical prop -> 0/1). -/
+noncomputable def pbtPointShellMem (shells : List Set3) (p : Pt3) : List Nat :=
+  shells.map fun S => @ite Nat (S p) (Classical.propDecidable (S p)) 1 0
+
+/-- Parity-depth set denotation computed directly by `brep_pbt_eval_forest_parity` on `shells`. -/
+noncomputable def pbtParitySet3 (n : Nat) (depth : List Nat) (shells : List Set3) : Set3 :=
+  fun p => pbtForestParityMem n depth (pbtPointShellMem shells p) = 1
+
+/-- Regularized solid denotation of an arbitrary-depth nested polyhedral solid. -/
+def NestedSolidRegSet3 (parent : List Nat) (shells : List Set3) : Set3 :=
+  Regularize (NestedForestSet3 parent shells)
 
 end
 

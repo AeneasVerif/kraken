@@ -173,7 +173,7 @@ class TestHubIsolationAndNoLegacy(unittest.TestCase):
         super().setUpClass()
         _install_repo_import_cache(cls)
     def test_no_legacy_libs_or_imports(self) -> None:
-        self.assertEqual(len(sh.ALL_HUBS), 16)
+        self.assertEqual(len(sh.ALL_HUBS), 17)
         for hub in sh.ALL_HUBS:
             self.assertNotIn("Legacy", hub)
         self.assertFalse((REPO_ROOT / "LeanQbeLegacyTest").exists())
@@ -363,6 +363,26 @@ class TestSelectTests(unittest.TestCase):
             st.select_suites(["tier1/Examples/NativeCec/CecCore.lean"]),
             ["./scripts/tier1_check.sh"],
         )
+        self.assertEqual(
+            st.select_suites(["LeanQbe/T/Examples/Sundance/Src/DtQuant.lean"]),
+            ["./scripts/tier1_check.sh --suite sundance"],
+        )
+        self.assertEqual(
+            st.select_suites(["LeanQbe/T/Examples/Cpc/Wire/DtWire.lean"]),
+            ["./scripts/tier1_check.sh --suite sundance"],
+        )
+        self.assertEqual(
+            st.select_suites(["LeanQbe/T/Amd64/Examples/NativeCheckCoreExt.lean"]),
+            ["./scripts/tier1_check.sh --suite sundance"],
+        )
+        self.assertEqual(
+            st.select_suites([
+                "LeanQbe/T/Examples/Sundance/Src/DtQuant.lean",
+                "tier1/Tier1/PostKit.lean",
+            ]),
+            ["./scripts/tier1_check.sh"],
+        )
+        self.assertIn("./scripts/tier1_check.sh", st.select_suites(["lean-toolchain"]))
         self.assertEqual(
             st.select_suites(["examples/collatz_onefile/CollatzOneFile.lean"]),
             ["./scripts/native_ci.sh"],

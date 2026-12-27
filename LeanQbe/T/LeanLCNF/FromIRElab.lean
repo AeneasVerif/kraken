@@ -75,6 +75,15 @@ def irCtor (i : IR.CtorInfo) : LcCtor :=
 def irParam (p : IR.Param) : Except String LcParam := do
   pure { id := p.x.idx, ty := ← irTy p.ty, borrow := p.borrow }
 
+/-- Bootstrap `@[extern]` stubs in `Init` whose exact-ABI Lean `@[export]` implementation (`fdecl`)
+lives in `Init` and can be redirected directly at IR extraction time (preserving scalar return
+types like `u8`/`u32` and borrow flags without widening through `rtCall1`). -/
+private def externImplAlias? (n : Name) : Option Name :=
+  if n == `String.Internal.any then some `String.Internal.anyImpl
+  else if n == `String.Internal.contains then some `String.Internal.containsImpl
+  else if n == `String.Internal.front then some `String.Internal.frontImpl
+  else none
+
 /-- Convert a `Lean.IR.Expr` bound at type `ty` to `LcVal`. -/
 def irVal (ty : IR.IRType) : IR.Expr → Except String LcVal
   | .ctor i ys => .ok (.ctor (irCtor i) (ys.toList.map irArg))
@@ -83,8 +92,8 @@ def irVal (ty : IR.IRType) : IR.Expr → Except String LcVal
   | .proj i x => .ok (.oproj i x.idx)
   | .uproj i x => .ok (.uproj i x.idx)
   | .sproj n o x => .ok (.sproj n o x.idx)
-  | .fap c ys => .ok (.fap c.toString (ys.toList.map irArg))
-  | .pap c ys => .ok (.pap c.toString (ys.toList.map irArg))
+  | .fap c ys => .ok (.fap ((externImplAlias? c).getD c).toString (ys.toList.map irArg))
+  | .pap c ys => .ok (.pap ((externImplAlias? c).getD c).toString (ys.toList.map irArg))
   | .ap x ys => .ok (.ap x.idx (ys.toList.map irArg))
   | .box t x => return .box (← irTy t) x.idx
   | .unbox x => .ok (.unbox x.idx)
@@ -139,7 +148,9 @@ mutual
 /-- Collect all direct `fap`/`pap` target `Name`s referenced in `b`. -/
 def irRefs (acc : Array Name) : IR.FnBody → Array Name
   | .vdecl _ _ e b =>
-    let acc := match e with | .fap c _ | .pap c _ => acc.push c | _ => acc
+    let acc := match e with
+      | .fap c _ | .pap c _ => acc.push ((externImplAlias? c).getD c)
+      | _ => acc
     irRefs acc b
   | .jdecl _ _ v b => irRefs (irRefs acc v) b
   | .set _ _ _ b | .setTag _ _ b | .uset _ _ _ b | .sset _ _ _ _ _ b

@@ -77,6 +77,27 @@ private def busy : MachineData :=
 #guard (runOp .std busy >>= runOp .std) == some { busy with df := true }
 #guard (runOp .std busy >>= runOp .cld) == some busy
 
+-- `cwd`/`cdq`/`cqo` sign-extend `%ax`/`%eax`/`%rax` into `%dx`/`%edx`/`%rdx` without touching flags.
+private def runOpW {w : Width} (op : Operation w) (s : MachineData) : Option MachineData :=
+  let : Labels := ⟨fun _ => none⟩
+  let : AddressSize := ⟨.W64⟩
+  match op.interp ⟨0, 1⟩ s (fun s => .done ⟨s, 1⟩) (fun _ _ => .unimplemented "jump") with
+  | .done st => some st.data
+  | _ => none
+
+#guard runOpW (w := .W64) .cwd { busy with regs := { rax := 0x8000000000000000, rdx := 0x1234 } } ==
+  some { busy with regs := { rax := 0x8000000000000000, rdx := 0xffffffffffffffff } }
+#guard runOpW (w := .W64) .cwd { busy with regs := { rax := 0x7fffffffffffffff, rdx := 0x1234 } } ==
+  some { busy with regs := { rax := 0x7fffffffffffffff, rdx := 0 } }
+#guard runOpW (w := .W32) .cwd { busy with regs := { rax := 0x0000000080000000, rdx := 0x1234567800000000 } } ==
+  some { busy with regs := { rax := 0x0000000080000000, rdx := 0x00000000ffffffff } }
+#guard runOpW (w := .W32) .cwd { busy with regs := { rax := 0xffffffff7fffffff, rdx := 0x12345678deadbeef } } ==
+  some { busy with regs := { rax := 0xffffffff7fffffff, rdx := 0 } }
+#guard runOpW (w := .W16) .cwd { busy with regs := { rax := 0x0000000000008000, rdx := 0x12345678deadbeef } } ==
+  some { busy with regs := { rax := 0x0000000000008000, rdx := 0x12345678deadffff } }
+#guard runOpW (w := .W16) .cwd { busy with regs := { rax := 0xffffffffffff7fff, rdx := 0x12345678deadbeef } } ==
+  some { busy with regs := { rax := 0xffffffffffff7fff, rdx := 0x12345678dead0000 } }
+
 #guard ([PrefetchLevel.t0, .t1, .t2, .nta].all fun h =>
   runOp (.prefetch h ⟨none, none, .int64 0⟩) busy == some busy &&
   letI : Labels := ⟨fun _ => none⟩

@@ -7,30 +7,25 @@ module
 import Bao1xBioNetlist.BioNetlistLocate
 import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts
 import LeanQbe.T.Examples.Crypto.Sha256.Spec
-import LeanQbe.T.Examples.Cec.Netlist.Parser
 
 /-!
 # CI-Safe & Live Self-Test Executable for `BioNetlistLocate`
 
-- **Always runs (CI-safe, placeholder-only):**
+- **Always runs (CI-safe, no external netlist required):**
   1. Cross-checks `BioNetlistLocate.sha256Hex` against the 3 NIST FIPS 180-4 test vectors and
      Tier-0 `LeanQbe.T.Examples.Crypto.Sha256.sha256Digest`.
-  2. Reads the checked-in placeholder `Bio/Netlist/bio_netlist_redacted.v` and asserts exact size
-     (`293` B), SHA-256, `isPlaceholderBytes = true`, and rejection by both `parseDesign` and
-     `parseModule` in `LeanQbe.T.Examples.Cec.Netlist.Parser` (never an empty design).
-  3. Asserts fail-closed rejection on placeholder bytes, wrong size, wrong SHA-256, and unknown
-     companion names.
-  4. When `BAOCHIP_BIO_NETLIST_DIR` is unset, calls `readBioNetlist` directly and asserts it fails
-     with an error mentioning `"placeholder"` and `"BAOCHIP_BIO_NETLIST_DIR"`.
+  2. Asserts fail-closed rejection on wrong size, wrong SHA-256, and unknown companion names.
+  3. When `BAOCHIP_BIO_NETLIST_DIR` is unset (and no untracked local fallback exists), calls
+     `readBioNetlist` directly and asserts it fails closed with an actionable error mentioning
+     `"does not exist"`, `"fetch_bio_netlist.sh"`, and `"BAOCHIP_BIO_NETLIST_DIR"`.
 - **Live mode (when `BAOCHIP_BIO_NETLIST_DIR` is set):**
-  5. Calls `readBioNetlist (checkSha := true)` and `readBioCompanion` on all 4 non-public
+  4. Calls `readBioNetlist (checkSha := true)` and `readBioCompanion` on all 4 public
      companions, asserting exact size and SHA-256 of all 5 external files.
 -/
 
 set_option autoImplicit false
 
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts
-open LeanQbe.T.Examples.Cec.Netlist
 open BioNetlistLocate
 
 private def containsSubstr (haystack needle : String) : Bool :=
@@ -55,36 +50,7 @@ private def checkSha256Vectors : IO Unit := do
     assertTrue s!"Spec agreement `{msg}` got {gotHex} != {specHex}" (gotHex == specHex)
   IO.println "OK: SHA-256 pure-Lean ByteArray implementation matches NIST FIPS 180-4 & Tier-0 spec"
 
-private def checkPlaceholderAndParser : IO Unit := do
-  let some phPath ← locateBioRepoAsset bioNetlistFileName
-    | throw <| IO.userError s!"could not locate in-repo placeholder `{bioNetlistRepoRelPath}`"
-  let phBytes ← IO.FS.readBinFile phPath
-  assertTrue s!"placeholder size {phBytes.size} != {placeholderByteSize}"
-    (phBytes.size == placeholderByteSize)
-  assertTrue "isPlaceholderBytes on repo placeholder" (isPlaceholderBytes phBytes)
-  let phSha := sha256Hex phBytes
-  assertTrue s!"placeholder sha256 {phSha} != {placeholderSha256}" (phSha == placeholderSha256)
-  let phStr := String.fromUTF8! phBytes
-  assertTrue "placeholder string matches BioArtifacts.placeholderLine" (phStr == placeholderLine)
-  match parseDesign phStr with
-  | .ok d =>
-    throw <| IO.userError <|
-      s!"FAIL: Cec.Netlist.Parser.parseDesign silently accepted placeholder " ++
-      s!"({d.modules.length} mods)"
-  | .error e =>
-    IO.println s!"OK: Cec.Netlist.Parser.parseDesign rejected placeholder: {e}"
-  match parseModule phStr with
-  | .ok m =>
-    throw <| IO.userError <|
-      s!"FAIL: Cec.Netlist.Parser.parseModule silently accepted placeholder " ++
-      s!"(mod `{m.name}`)"
-  | .error e =>
-    IO.println s!"OK: Cec.Netlist.Parser.parseModule rejected placeholder: {e}"
-  match validateBioNetlistBytes phPath.toString phBytes true with
-  | .ok _ => throw <| IO.userError "FAIL: validateBioNetlistBytes accepted placeholder"
-  | .error e =>
-    assertTrue s!"placeholder error missing 'placeholder': {e}" (containsSubstr e "placeholder")
-    assertTrue s!"placeholder error missing '{bioEnvDirVar}': {e}" (containsSubstr e bioEnvDirVar)
+private def checkNegativeValidation : IO Unit := do
   match validateBioNetlistBytes "synthetic-small" "module top; endmodule\n".toUTF8 true with
   | .ok _ => throw <| IO.userError "FAIL: validateBioNetlistBytes accepted wrong size"
   | .error e =>
@@ -101,11 +67,11 @@ private def checkPlaceholderAndParser : IO Unit := do
   catch e =>
     unknownRejected := containsSubstr e.toString "unknown BIO companion"
   assertTrue "readBioCompanion rejects unknown companion name" unknownRejected
-  IO.println "OK: placeholder, parser rejection, and negative validation checks passed"
+  IO.println "OK: negative validation checks (size, SHA-256, unknown companion) passed"
 
 public def main : IO Unit := do
   checkSha256Vectors
-  checkPlaceholderAndParser
+  checkNegativeValidation
   match ← bioExternalDir with
   | none =>
     let mut gotErr : Option String := none
@@ -115,20 +81,21 @@ public def main : IO Unit := do
       gotErr := some e.toString
     match gotErr with
     | none =>
-      throw <| IO.userError "FAIL: readBioNetlist succeeded with only placeholder present"
+      throw <| IO.userError "FAIL: readBioNetlist succeeded without BAOCHIP_BIO_NETLIST_DIR"
     | some msg =>
-      assertTrue s!"readBioNetlist error missing 'placeholder': {msg}"
-        (containsSubstr msg "placeholder")
+      assertTrue s!"readBioNetlist error missing 'does not exist': {msg}"
+        (containsSubstr msg "does not exist")
+      assertTrue s!"readBioNetlist error missing 'fetch_bio_netlist.sh': {msg}"
+        (containsSubstr msg "fetch_bio_netlist.sh")
       assertTrue s!"readBioNetlist error missing '{bioEnvDirVar}': {msg}"
         (containsSubstr msg bioEnvDirVar)
-      IO.println s!"OK [placeholder-only mode]: readBioNetlist failed closed: {msg}"
+      IO.println s!"OK [CI mode]: readBioNetlist failed closed: {msg}"
   | some dir =>
     let t0 ← IO.monoMsNow
     let nlBytes ← readBioNetlist true
     let t1 ← IO.monoMsNow
     assertTrue s!"live netlist size {nlBytes.size} != {bioNetlistSize}"
       (nlBytes.size == bioNetlistSize)
-    assertTrue "live netlist is not placeholder" (!isPlaceholderBytes nlBytes)
     IO.println <| s!"OK [live mode]: {dir / bioNetlistFileName} " ++
       s!"({nlBytes.size} B, sha256={bioNetlistSha256.take 16}..., {t1 - t0}ms)"
     for pin in bioCompanionPins do

@@ -37,6 +37,7 @@ cat > "$OUT/emit_stage_c.lean" <<'EOF'
 import LeanQbe.T.Bootstrap0.StageC
 import LeanQbe.T.Bootstrap0.Compiler0
 import LeanQbe.T.Bootstrap0.Bridge0
+import LeanQbe.T.Frontend.C0.Lower
 import LeanQbe.T.Driver
 import LeanQbe.T.Amd64.Isa
 import LeanQbe.T.Amd64.PrintAsm0
@@ -79,7 +80,7 @@ def main (args : List String) : IO UInt32 := do
     | .error e =>
       IO.eprintln s!"Driver.compileFns failed: {e}"
       return 1
-  let asmFull := printModule0 fnNames dirsFull
+  let asmFull := Driver.emitAsm (fun c => Kraken.X64.toATT c ++ "\n") fns dirsFull
   IO.FS.writeFile s!"{outDir}/stage_c_full_leanqbe.s" asmFull
 
   -- 3. Optional 1,000-iteration compile benchmark (gated behind STAGE_C_BENCH=1)

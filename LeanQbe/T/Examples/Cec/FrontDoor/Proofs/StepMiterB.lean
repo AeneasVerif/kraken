@@ -14,6 +14,8 @@ import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.TailrecLoop
 import LeanQbe.T.Logic.Arith
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # WP Soundness Proofs for `fd_fill_tables` (`FrontDoor/Proofs/StepMiterB.lean`)
@@ -686,31 +688,32 @@ private theorem fd_fill_tables_pc_loop (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32
           rw [hPvFin] at hm
           exact hm
 
-/-- FrameCalc V2 WP soundness for `fd_fill_tables`. -/
-public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) :
-    ∀ xs m Q X, fdFillTablesSpec xs m Q X → Func.wp Γ fd_fill_tables_body xs m Q X := by
-  rintro ⟨cx, ⟨⟩⟩ m Q X
-    ⟨s, rmapBs, cec2Bs, piVal, r1Latch, lnxt0, out0, lnxt1, out1,
-      hdr0, hdr1, rm, aig0Bs, aig1Bs, R, hInit, hm, hQ⟩
-  rcases hInit with ⟨⟨hM0Max, hM0Sum⟩, ⟨hM1Max, hM1Sum⟩, t2⟩
-  have hRmap := t2.1
-  have t6 := t2.2.2.2.2
-  have hI0 := t6.2.1
-  have hL0 := t6.2.2.1
-  have t11 := t6.2.2.2.2.2
-  have hL1 := t11.2.2.1
-  have t18 := t11.2.2.2.2.2.2.2
-  have hNP := t18.1
-  have hNPiM := t18.2.1
-  have hNGM := t18.2.2.1
-  have hMaxN := t18.2.2.2.2.2.1
-  have t26 := t18.2.2.2.2.2.2.2.2
-  have hPiLen := t26.1
-  have hR1Len := t26.2.1
-  have hLay := t26.2.2.2.2.2.2
-  have hRmLen := hLay.2.2.1
-  have hRmNw := hLay.2.2.2.2.2.2.2.1
-  clear t2 t6 t11 t18 t26 hLay
+/-- Separated-arena FrameCalc V2 WP soundness for `fd_fill_tables` (independent of `work_cap` and
+`ctxPtr` contiguity). -/
+public theorem fd_fill_tables_sep_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec)
+    (cx : BitVec 64) (m : Mem 64) (Q : Post []) (X : XPost)
+    (s : FdCtxState) (rmapBs cec2Bs : List UInt8) (piVal r1Latch : List (BitVec 32))
+    (hdr0 hdr1 : AigerHdr) (rm : RMap) (Rrem : Mem 64 → Prop)
+    (hM0Max : hdr0.M ≤ aigerMaxM) (hM0Sum : hdr0.M = hdr0.I + hdr0.L + hdr0.A)
+    (hM1Max : hdr1.M ≤ aigerMaxM) (hM1Sum : hdr1.M = hdr1.I + hdr1.L + hdr1.A)
+    (hRmap : parseRMap rmapBs hdr0.I hdr0.L hdr1.L = some rm)
+    (hI0 : s.I0.toNat = hdr0.I) (hL0 : s.L0.toNat = hdr0.L) (hL1 : s.L1.toNat = hdr1.L)
+    (hNP : s.n_pi_const.toNat = rm.piConsts.length)
+    (hNPiM : s.n_pi_m.toNat = hdr0.I + hdr0.L + rm.nFree)
+    (hNGM : s.n_gates_m.toNat = hdr0.A + hdr1.A)
+    (hMaxN : s.n_pi_m.toNat + 1 + s.n_gates_m.toNat < fdCecMaxNodesNat)
+    (hPiLen : piVal.length = hdr0.I) (hR1Len : r1Latch.length = hdr1.L)
+    (hRmLen : s.rmap_len.toNat = rmapBs.length)
+    (hRmNw : s.rmap_len ≠ 0#64 → s.rmap_ptr ≠ 0#64 ∧ s.rmap_ptr.toNat + s.rmap_len.toNat < 2 ^ 64)
+    (hm0 : (Eq ((toFdCtx s).At cx) ⋆ array (t := i32) s.pi_val piVal ⋆
+      bytesMem s.rmap_ptr rmapBs ⋆ bytesMem s.work_ptr cec2Bs ⋆
+      array (t := i32) s.remap1_latch r1Latch ⋆ Rrem) m)
+    (hQ' : ∀ (m' : Mem 64),
+      (Eq ((toFdCtx s).At cx) ⋆ array (t := i32) s.pi_val (fdPiValList rm hdr0.I) ⋆
+        array (t := i32) s.remap1_latch (fdRemap1LatchList hdr0.I hdr0.L rm) ⋆
+        bytesMem s.rmap_ptr rmapBs ⋆ bytesMem s.work_ptr cec2Bs ⋆ Rrem) m' →
+      Q () m') :
+    Func.wp Γ fd_fill_tables_body (cx, ()) m Q X := by
   have hRmWf := parseRMap_wf hRmap
   have hRmSz : rm.entries.size = hdr1.L := hRmWf.entries_sz
   unfold aigerMaxM at hM0Max hM1Max
@@ -719,19 +722,6 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
   have hMaxN' : hdr0.I + hdr0.L + rm.nFree + 1 + (hdr0.A + hdr1.A) < 67108864 := by
     rw [← hNPiM, ← hNGM]; exact hMaxN
   clear hNPiM hNGM hMaxN hM0Max hM0Sum hM1Max hM1Sum
-  obtain ⟨Rrem, hFr⟩ := fdArenaMem_frame_fill s cx rmapBs cec2Bs lnxt0 out0 lnxt1 out1 R
-  have hm0 : (Eq ((toFdCtx s).At cx) ⋆ array (t := i32) s.pi_val piVal ⋆
-      bytesMem s.rmap_ptr rmapBs ⋆ bytesMem s.work_ptr cec2Bs ⋆
-      array (t := i32) s.remap1_latch r1Latch ⋆ Rrem) m := by
-    rw [hFr piVal r1Latch] at hm; fperm hm
-  have hQ' : ∀ (m' : Mem 64),
-      (Eq ((toFdCtx s).At cx) ⋆ array (t := i32) s.pi_val (fdPiValList rm hdr0.I) ⋆
-        array (t := i32) s.remap1_latch (fdRemap1LatchList hdr0.I hdr0.L rm) ⋆
-        bytesMem s.rmap_ptr rmapBs ⋆ bytesMem s.work_ptr cec2Bs ⋆ Rrem) m' →
-      Q () m' := by
-    intro m' hm'
-    exact hQ m' ((hFr _ _).symm ▸ hm')
-  clear hm hQ hFr lnxt0 out0 lnxt1 out1
   obtain ⟨Rloop, hRloop⟩ : ∃ rl, rl = (bytesMem s.rmap_ptr rmapBs ⋆
       bytesMem s.work_ptr cec2Bs ⋆ array (t := i32) s.remap1_latch r1Latch ⋆ Rrem) :=
     ⟨_, rfl⟩
@@ -1040,5 +1030,26 @@ public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) 
                     tactic =>
                       exact fd_fill_tables_pc_loop Γ hRd hLen hPvNone hNP hRmLen
                         hRmLenEq hL1 hPc hQ' hm
+
+/-- FrameCalc V2 WP soundness for `fd_fill_tables`. -/
+public theorem fd_fill_tables_wp (Γ : Env) (hRd : Γ.Has "fd_rd32" fdRd32Spec) :
+    ∀ xs m Q X, fdFillTablesSpec xs m Q X → Func.wp Γ fd_fill_tables_body xs m Q X := by
+  rintro ⟨cx, ⟨⟩⟩ m Q X
+    ⟨s, rmapBs, cec2Bs, piVal, r1Latch, lnxt0, out0, lnxt1, out1,
+      hdr0, hdr1, rm, aig0Bs, aig1Bs, R, hInit, hm, hQ⟩
+  rcases hInit with ⟨⟨hM0Max, hM0Sum⟩, ⟨hM1Max, hM1Sum⟩, t2⟩
+  have t6 := t2.2.2.2.2
+  have t11 := t6.2.2.2.2.2
+  have t18 := t11.2.2.2.2.2.2.2
+  have t26 := t18.2.2.2.2.2.2.2.2
+  have hLay := t26.2.2.2.2.2.2
+  obtain ⟨Rrem, hFr⟩ := fdArenaMem_frame_fill s cx rmapBs cec2Bs lnxt0 out0 lnxt1 out1 R
+  refine fd_fill_tables_sep_wp Γ hRd cx m Q X s rmapBs cec2Bs piVal r1Latch hdr0 hdr1 rm Rrem
+    hM0Max hM0Sum hM1Max hM1Sum t2.1 t6.2.1 t6.2.2.1 t11.2.2.1 t18.1 t18.2.1 t18.2.2.1
+    t18.2.2.2.2.2.1 t26.1 t26.2.1 hLay.2.2.1 hLay.2.2.2.2.2.2.2.1 ?_ ?_
+  · rw [hFr piVal r1Latch] at hm; fperm hm
+  · intro m' hm'; exact hQ m' ((hFr _ _).symm ▸ hm')
+
+#assert_std3 fd_fill_tables_sep_wp
 
 end LeanQbe.T.Examples.Cec.FrontDoor.Proofs

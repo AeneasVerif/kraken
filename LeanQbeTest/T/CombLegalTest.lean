@@ -300,14 +300,14 @@ theorem skipWs1Qbe_spec_comb {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       wp_unfold; rw [ptr_step_1]
       exact ih (i + 1) m (by omega)
         ⟨by omega, by omega, by
-          dsimp only [skipWs] at hinv ⊢; rw [hdrop_i, Examples.Dimacs.skipWs.eq_2] at hinv
+          rw [hdrop_i, Examples.Dimacs.skipWs.eq_2] at hinv
           have hws' : Examples.Dimacs.isDimacsWs bs[i] = true := hws
           simpa [hws'] using hinv, rfl⟩
     · intro hnws
       wp_unfold
       exact hJdone i m
         ⟨hi1, hi2, by
-          dsimp only [skipWs] at hinv ⊢; rw [hdrop_i, Examples.Dimacs.skipWs.eq_2] at hinv
+          rw [hdrop_i, Examples.Dimacs.skipWs.eq_2] at hinv
           have hnws' : ¬ Examples.Dimacs.isDimacsWs bs[i] = true := hnws
           simpa [hnws', ← hdrop_i] using hinv, rfl⟩
   · intro hnws0; wp_unfold; exact hfail (by rw [hdrop0]; simp [skipWs1, hnws0])

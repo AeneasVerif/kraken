@@ -410,6 +410,12 @@ private theorem x64OpStraightPure_zip {w : Width} {L1 L2 L3 : Labels} [AddressSi
           undef_zip ha hb fun _ ha hb => undef_zip ha hb fun _ ha hb => hn _ ha hb
   case div | idiv =>
     exact rm_zip hp h1 h2 fun _ _ h1' h2' => by cases w <;> exact divErr_undef_zip h1' h2' hn
+  case cwd =>
+    cases w
+    · exact undef_zip h1 h2 fun _ => hn _
+    · exact hn _ h1 h2
+    · exact hn _ h1 h2
+    · exact hn _ h1 h2
   case test =>
     obtain ⟨ha, hb⟩ := band_true hp
     exact rm_zip ha h1 h2 fun _ _ h1' h2' =>
