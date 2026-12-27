@@ -36,16 +36,16 @@ bio_crypto_image! (symOrder := elf) ed25519_3core_c2 "ed25519_3core_c2.S" 176
   "a67385625eac185fec6a480f8e740c27d785acb7d41c11f4a8081fb0ed325563"
 
 bio_crypto_image! ed25519_4core_c0 "ed25519_4core_c0.S" 144
-  "0d8c8b4c7997b7b901f60699770353ccb1004134579feac0fa40ed5db21ae927"
+  "318a63cbf8be9d6ea785b8dd21b2a66d2158dc109654d4c47eb575da48e8b92d"
 
 bio_crypto_image! ed25519_4core_c1 "ed25519_4core_c1.S" 144
-  "bc0a66248618e06257242ae9895325a0244f0129a754100ecada05fffc200d80"
+  "f613e600a715c5baff0554dc98c9493aed54ee3931805dd609fd004d11cca3fd"
 
 bio_crypto_image! ed25519_4core_c2 "ed25519_4core_c2.S" 264
-  "766a4441c4e132111aaa04ed891f3b960cdf3ccbccfbedb8b6ff6a18c3518ead"
+  "b53c817ede51a944e6b6426ce737534911c0b41e90ea5beac4baf07e717c80b1"
 
 bio_crypto_image! ed25519_4core_c3 "ed25519_4core_c3.S" 136
-  "2297d75478887faf603ba93094997f9a03241b37bf83babbde5db601980e6c50"
+  "69c0ae6aa9a4634017d54520aaf7273e816bad7bf856da1a04d6141b121e32d3"
 
 bio_crypto_image! ed25519_4core_scalar_s "ed25519_4core_scalar_s.S" 272
   "9fa2149fe0b19faff5ed50f7debc1f2c31edf52cb82531e0576e6832d6a87742"

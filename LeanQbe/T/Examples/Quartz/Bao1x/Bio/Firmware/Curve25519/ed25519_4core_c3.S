@@ -6,7 +6,6 @@
 #define NO_FE_ADD
 #define NO_FE_SUB
 #define MUL_FAST_J0
-#define RED_2X_REG
 #define NEED_SAFEGCD_FG
 #define NEED_TABLE_2DXY
 #define MUL_A_FIFO x17
@@ -147,6 +146,8 @@ c3_sub_pop_x19_push_x17:
     .align 1
 c3_madd_s1:
     sw      ra, 68(sp)
+    li      a0, 512             /* wait ev9 (C2 pushed cmd -> x19; C1 drained G <- x19!) */
+    jal     ra, c3_wait_ev
     mv      a4, x19             /* cmd <- C2 */
     andi    a3, a4, 0x7ff
     addi    a2, a3, %lo(tbl_2dxy)/* tbl_2dxy < 2048 -> single 4B addi! */
@@ -315,7 +316,9 @@ main:
     addi    a1, sp, 36
     addi    a2, sp, 72
     jal     ra, sg_update_fg
-    mv      x19, a5             /* f_sign -> C2 via x19 (100% race-free!) */
+    mv      x19, a5             /* f_sign -> C2 via x19 */
+    li      a0, 8               /* signal ev3 (f_sign ready on x19 for C2) */
+    mv      x28, a0
 
 .Lc3_done:
     j       .Lc3_done

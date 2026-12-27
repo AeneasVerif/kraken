@@ -7,7 +7,6 @@
 #define FIFO_POP_REG  x16
 #define FIFO_PUSH_REG x17
 #define MUL_FAST_J0
-#define RED_2X_REG
 #define NEED_SAFEGCD_DE_COMPACT
 #define NEED_TABLE_YMX
 #define MUL_A_FIFO x18
@@ -57,6 +56,7 @@ c0_tbl_a2:
     ret
 c0_wait_ev2:
     li      a0, 4
+c0_wait_ev:
     mv      x27, a0
     mv      a1, x30
     mv      x29, a0
@@ -72,6 +72,8 @@ c0_addsub_ct:
     .align 1
 c0_madd:
     sw      ra, 72(sp)
+    li      a0, 64              /* wait ev6 (C2 pushed cmd -> x16 & x17) */
+    jal     ra, c0_wait_ev
     mv      a4, x16             /* cmd <- C2 */
     sw      a4, 68(sp)
 
@@ -120,6 +122,8 @@ main:
     jal     ra, c0_push_x18
 
     /* === j = 21 Init from T_hi[idx_21] (bit 263 == 1 => neg == 0 ALWAYS!) === */
+    li      a0, 64              /* wait ev6 (C2 pushed cmd_hi_21 -> x16 & x17) */
+    jal     ra, c0_wait_ev
     mv      a4, x16             /* cmd_hi_21 <- C2 */
     jal     ra, c0_tbl_a2
     mv      a1, a2              /* a1 = &tbl_ymx[idx] */
@@ -169,6 +173,7 @@ main:
     mv      x17, a4
     addi    a0, sp, 32          /* pop F' <- x16 (C2) FIRST (overlaps C2 fused sub!) */
     jal     ra, c0_pop_x16
+    jal     ra, c0_wait_ev2     /* wait ev2 (C1 drained G_neg <- x17 before E_neg pop!) */
     mv      a0, sp              /* pop E_neg <- x17 (C3) -> 0(sp) */
     li      a1, 8
 2:  mv      a4, x17
@@ -176,6 +181,8 @@ main:
     addi    a0, a0, 4
     addi    a1, a1, -1
     bnez    a1, 2b
+    li      a0, 16              /* signal ev4 (pt_dbl FIFOs x16..x19 drained) */
+    mv      x28, a0
     jal     ra, c0_mul_0_32
 
     /* madd_hi (is_hi = 1) */
@@ -199,6 +206,8 @@ main:
     sw      a3, 96(sp)
 
 .Lc0_sg_loop:
+    li      a0, 16              /* signal ev4 (e0/e_prev drained; x16/x17 clear) */
+    mv      x28, a0
     mv      s0, x16
     mv      s1, x16
     mv      a0, sp              /* in-place d' -> 0(sp)! */
