@@ -192,17 +192,17 @@ theorem c0AddSubCtTr_commEvents (neg : Bool) (loc rem : List (BitVec 32))
     (hl : loc.length = 8) (hr : rem.length = 8) :
     c0CommTrace (c0AddSubCtTr neg loc rem) =
       (List.replicate 8 [C0CommEvent.fifoPush 1, C0CommEvent.fifoPop 0]).flatten := by
-  rcases loc with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | 
+  rcases loc with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ |
       ⟨a3, _ | ⟨a4, _ | ⟨a5, _ | ⟨a6, _ | ⟨a7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
     try cases hl
-  rcases rem with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | 
+  rcases rem with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ |
       ⟨b3, _ | ⟨b4, _ | ⟨b5, _ | ⟨b6, _ | ⟨b7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
     try cases hr
   cases neg <;> rfl
 
 theorem c0PopX16Tr_commEvents (ws : List (BitVec 32)) (h : ws.length = 8) :
     c0CommTrace (c0PopX16Tr ws) = List.replicate 8 (.fifoPop 0) := by
-  rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | 
+  rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ |
       ⟨w3, _ | ⟨w4, _ | ⟨w5, _ | ⟨w6, _ | ⟨w7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
     try cases h
   rfl
@@ -223,7 +223,7 @@ theorem c0PushX18Tr_commEvents (ws : List (BitVec 32)) (h : ws.length = 8) :
 
 theorem c0PopX16Tr_pcs (ws : List (BitVec 32)) (h : ws.length = 8) :
     (c0PopX16Tr ws).map Prod.fst = (c0PopX16Tr (List.replicate 8 0#32)).map Prod.fst := by
-  rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | 
+  rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ |
       ⟨w3, _ | ⟨w4, _ | ⟨w5, _ | ⟨w6, _ | ⟨w7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
     try cases h
   rfl
@@ -310,7 +310,7 @@ theorem c0MaddTr_commEvents (h : Fin 2) (idx : Fin 32) (neg : Bool)
         [C0CommEvent.fifoPop 2, .fifoPop 2, .fifoPop 2, .fifoPop 2,
          .fifoPop 2, .fifoPop 2, .fifoPop 2, .fifoPop 2, .evSet 16#24] := by
     intro ws hws
-    rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | 
+    rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ |
       ⟨w3, _ | ⟨w4, _ | ⟨w5, _ | ⟨w6, _ | ⟨w7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
       try cases hws
     have hne1 : ((0 : CoreId) = 1) = False := by decide
@@ -327,7 +327,7 @@ theorem c0MaddTr_commEvents (h : Fin 2) (idx : Fin 32) (neg : Bool)
         [(0x68a#32, .pure), (0x68c#32, .evSet 1#24)]) =
       List.replicate 8 (.fifoPush 0) ++ [.evSet 1#24] := by
     intro ws hws
-    rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | 
+    rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ |
       ⟨w3, _ | ⟨w4, _ | ⟨w5, _ | ⟨w6, _ | ⟨w7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
       try cases hws
     rfl
@@ -348,13 +348,13 @@ theorem c0PtDblTr_pcs (X A B Gneg F' Eneg : List (BitVec 32))
     (c0PtDblTr X A B Gneg F' Eneg).map Prod.fst =
       (c0PtDblTr (List.replicate 8 0#32) (List.replicate 8 0#32) (List.replicate 8 0#32)
         (List.replicate 8 0#32) (List.replicate 8 0#32) (List.replicate 8 0#32)).map Prod.fst := by
-  rcases X with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | 
+  rcases X with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ |
       ⟨x3, _ | ⟨x4, _ | ⟨x5, _ | ⟨x6, _ | ⟨x7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
     try cases hX
-  rcases Gneg with _ | ⟨g0, _ | ⟨g1, _ | ⟨g2, _ | 
+  rcases Gneg with _ | ⟨g0, _ | ⟨g1, _ | ⟨g2, _ |
       ⟨g3, _ | ⟨g4, _ | ⟨g5, _ | ⟨g6, _ | ⟨g7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
     try cases hG
-  rcases Eneg with _ | ⟨e0, _ | ⟨e1, _ | ⟨e2, _ | 
+  rcases Eneg with _ | ⟨e0, _ | ⟨e1, _ | ⟨e2, _ |
       ⟨e3, _ | ⟨e4, _ | ⟨e5, _ | ⟨e6, _ | ⟨e7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
     try cases hE
   simp only [c0PtDblTr, List.map_append, feSubBaFifoTr_pcs 1 0 A B hA hB, c0PopX16Tr_pcs F' hF,
@@ -368,13 +368,13 @@ theorem c0PtDblTr_commEvents (X A B Gneg F' Eneg : List (BitVec 32))
       c0CommTrace (c0PtDblTr (List.replicate 8 0#32) (List.replicate 8 0#32)
         (List.replicate 8 0#32) (List.replicate 8 0#32) (List.replicate 8 0#32)
         (List.replicate 8 0#32)) := by
-  rcases X with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | 
+  rcases X with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ |
       ⟨x3, _ | ⟨x4, _ | ⟨x5, _ | ⟨x6, _ | ⟨x7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
     try cases hX
-  rcases Gneg with _ | ⟨g0, _ | ⟨g1, _ | ⟨g2, _ | 
+  rcases Gneg with _ | ⟨g0, _ | ⟨g1, _ | ⟨g2, _ |
       ⟨g3, _ | ⟨g4, _ | ⟨g5, _ | ⟨g6, _ | ⟨g7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
     try cases hG
-  rcases Eneg with _ | ⟨e0, _ | ⟨e1, _ | ⟨e2, _ | 
+  rcases Eneg with _ | ⟨e0, _ | ⟨e1, _ | ⟨e2, _ |
       ⟨e3, _ | ⟨e4, _ | ⟨e5, _ | ⟨e6, _ | ⟨e7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
     try cases hE
   have hsub : c0CommTrace (feSubBaFifoTr 1 0 A B) =
@@ -2160,7 +2160,7 @@ theorem c0_pt_dbl_exec (c0 : BioCoreState) (im0 : Imem)
         coreImemLoaded 0 im ∧ c.trapped = false ∧ c.pendingWb = none ∧
         c.pc = 0x710#32 ∧ c.regs.X2 = 0x0fb0#32) := by
   have hXLen : X.length = 8 := by rw [← hX, readWords_length]
-  rcases X with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | 
+  rcases X with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ |
       ⟨x3, _ | ⟨x4, _ | ⟨x5, _ | ⟨x6, _ | ⟨x7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
     try cases hXLen
   have h28_64 : (28 : Int64).toBitVec.setWidth 32 = 28#32 := by decide
@@ -2331,7 +2331,7 @@ theorem c0_pt_dbl_exec (c0 : BioCoreState) (im0 : Imem)
   dsimp only
   generalize hGeq : pfSub8 B (reduce512_8 (win4Mul16 [x0, x1, x2, x3, x4, x5, x6, x7]
       [x0, x1, x2, x3, x4, x5, x6, x7])) = Gval at hGLen hGneg ⊢
-  rcases Gval with _ | ⟨g0, _ | ⟨g1, _ | ⟨g2, _ | 
+  rcases Gval with _ | ⟨g0, _ | ⟨g1, _ | ⟨g2, _ |
       ⟨g3, _ | ⟨g4, _ | ⟨g5, _ | ⟨g6, _ | ⟨g7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
     try cases hGLen
   have hGneg' : readWords im2 0x0fb0#32 8 = [g0, g1, g2, g3, g4, g5, g6, g7] := hGneg

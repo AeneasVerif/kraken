@@ -1933,4 +1933,3 @@ theorem ed4BuildWitnesses_valid_and_spec (rWords : List (BitVec 32)) (hr : rWord
 end
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_4Bio
-
