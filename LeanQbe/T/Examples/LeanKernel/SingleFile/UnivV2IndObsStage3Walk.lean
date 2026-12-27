@@ -448,6 +448,7 @@ constructor `TrExprS` translations! -/
   (∀ {H lctxN lh Δpar},
     LiveLctxChainMemSafe H lctxN lh → Δpar.toVCtx = params.reverse →
     (∀ entry ∈ Δpar.entries, match entry.2 with | .vlam _ => True | .vlet _ _ => False) →
+    (∀ entry ∈ Δpar.entries, ∀ f, entry.1 = some f → v2FvarInLctx H lctxN f) →
     lctxOkInd H lctxN lh Δpar) ∧
   (∀ c ∈ lkIt.ctors,
     (∀ us, us.length = lps.length → okInd us →

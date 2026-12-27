@@ -84,7 +84,8 @@ open UnivV2SimpleIndSafePos UnivV2SimpleIndSafeChecks1
 open UnivV2IndObsBase UnivV2IndObsHeader UnivV2IndObsStage3Walk UnivV2IndObsStage4
 open UnivV2IndObsDischargeL1
 open UnivV2IndObsFinalCloseTcBridge (v2Obs_liveHeapInv_expr_det)
-open UnivV2IndObsFieldBridgeBase UnivV2IndObsFieldBridgeC1 UnivV2IndObsFieldBridgeClean
+open UnivV2IndObsFieldBridgeBase UnivV2IndObsFieldBridgeWhnfCore
+open UnivV2IndObsFieldBridgeC1 UnivV2IndObsFieldBridgeClean
 open scoped LeanQbe.T.FC
 
 /-! ## 1. Pure-Data Invariant Bridges & Initial-State Non-Vacuity -/
@@ -137,6 +138,53 @@ theorem v2ObsWire_tcCachesReadyAt_of_verNe {pfxNm : LkName} {ng envRaw : BitVec 
     (hNe : td.envVer ≠ lkTcEnvVerTag envRaw ed.ver) :
     v2ObsTcCachesReadyAt pfxNm ng H envRaw ed lctxN td :=
   Or.inl hNe
+
+/-- Any stale `td.envVer ≠ lkTcEnvVerTag envRaw ed.ver` immediately satisfies
+`v2ObsTcWhnfReady` (by `Or.inl`, unconditionally!). -/
+theorem v2ObsWire_tcWhnfReady_of_verNe {envRaw : BitVec 64} {H : LkHeapMap}
+    {ed : LkDecodeEnvData} {td : LkDecodeTcStateData}
+    (hNe : td.envVer ≠ lkTcEnvVerTag envRaw ed.ver) :
+    v2ObsTcWhnfReady H envRaw ed td :=
+  Or.inl hNe
+
+/-- `v2ObsCtorTypeClean lkenv e = true` implies `v2ObsExprClean e = true`. -/
+theorem v2ObsWire_ctorTypeClean_to_exprClean {lkenv : LkEnv} :
+    ∀ {e : LkExpr}, v2ObsCtorTypeClean lkenv e = true → v2ObsExprClean e = true
+  | .forallE _ dom bd _, h => by
+    simp only [v2ObsCtorTypeClean, Bool.and_eq_true] at h
+    simp only [v2ObsExprClean, Bool.and_eq_true]
+    exact ⟨h.1.1.2, v2ObsWire_ctorTypeClean_to_exprClean h.2⟩
+  | .bvar _, _ | .fvar _, _ | .mvar _, _ | .sort _, _ | .const _ _, _ | .lit _, _ => rfl
+  | .app _ _, h | .lam _ _ _ _, h | .letE _ _ _ _ _, h | .mdata _ _, h | .proj _ _ _, h =>
+    (Bool.and_eq_true _ _ ▸ h).2
+
+/-- On an all-`cdecl` live local context (`v2ObsLctxAllCdecl`), `v2FvarInLctx` directly yields
+`∃ tyE, v2ObsLctxFvarTy H lctxN fid tyE`. -/
+theorem v2ObsWire_fvarInLctx_to_fvarTy {H : LkHeapMap} {lctxN : List (BitVec 64)}
+    {fid : LkName} (hCd : v2ObsLctxAllCdecl H lctxN) (hIn : v2FvarInLctx H lctxN fid) :
+    ∃ tyE, v2ObsLctxFvarTy H lctxN fid tyE := by
+  obtain ⟨p, dp, np, hp, hcP, hEnt⟩ := hIn
+  obtain ⟨dp0, np0, sc0, hcP0, ip0, fp0, up0, tp0, scD0, hcD0⟩ := hCd p hp
+  have hEqP : dp0 = dp := by
+    rcases hcP.2.2 with ⟨o1, ho1, _, _, hp1⟩ | ⟨_, h, _⟩
+    · rcases hcP0.2.2 with ⟨o2, ho2, _, _, hp2⟩ | ⟨_, h, _⟩
+      · rw [ho1] at ho2; cases ho2; rw [hp1] at hp2; cases hp2; rfl
+      · cases h
+    · cases h
+  subst hEqP
+  have hDetTag : ∀ {q : BitVec 64} {t1 t2 : Nat} {os1 os2 : List (BitVec 64)}
+      {sc1 sc2 : List UInt8},
+      LkTwoZoneCtor H LkPersistMap.empty q t1 os1 sc1 →
+      LkTwoZoneCtor H LkPersistMap.empty q t2 os2 sc2 → t1 = t2 := fun ha hb => by
+    rcases ha.2.2 with ⟨o1, ho1, ht1, _, _⟩ | ⟨_, h, _⟩
+    · rcases hb.2.2 with ⟨o2, ho2, ht2, _, _⟩ | ⟨_, h, _⟩
+      · rw [ho1] at ho2; cases ho2; exact ht1.symm.trans ht2
+      · cases h
+    · cases h
+  rcases hEnt with ⟨ip, fp, up, tp, idx, un, tyE, bi, hcD, hIdx, hFp, hUp, hTy⟩ |
+    ⟨_, _, _, _, _, _, _, _, _, hcD, _, _, _, _, _⟩
+  · exact ⟨tyE, p, dp0, np, ip, fp, up, tp, idx, un, bi, hp, hcP, hcD, hIdx, hFp, hUp, hTy⟩
+  · exact absurd (hDetTag hcD0 hcD) (by decide)
 
 /-- **Initial-State Non-Vacuity (`v2ObsWire_init_state_ok`):**
 shows that the real initial state of `lk_sf_v2_ad_add_inductive` (any clean `lkenv` +
@@ -758,6 +806,93 @@ theorem v2ObsWire_mem_tcCachesReadyAt_transfer {pfxNm : LkName} {ng rt pool envR
         (.fvar (.num pfxNm k)) hk2
       exact hFr1 s hs1 hst k hk1
 
+/-- Transfer `v2ObsTcWhnfReady` (`c2`/`c3`-only) across ANY two realizations of `(envRaw, stRaw)`
+in the same memory `m`! -/
+theorem v2ObsWire_mem_tcWhnfReady_transfer {rt pool envRaw stRaw : BitVec 64} {H1 H2 : LkHeapMap}
+    {ext1 ext2 : AllocMap} {ed1 ed2 : LkDecodeEnvData} {td1 td2 : LkDecodeTcStateData}
+    {Re1 Re2 Rt1 Rt2 : Mem 64 → Prop} {m : Mem 64}
+    (hLh1 : LkLiveHeapInv rt H1 m) (hLh2 : LkLiveHeapInv rt H2 m)
+    (hEnv1 : sfSafeEnvInv (H1, ext1) envRaw ed1) (hEnv2 : sfSafeEnvInv (H2, ext2) envRaw ed2)
+    (hTc1 : sfSafeTcInv (H1, ext1) stRaw envRaw td1)
+    (hTc2 : sfSafeTcInv (H2, ext2) stRaw envRaw td2)
+    (hEd1 : (ed1.mem (H1, ext1) envRaw ⋆ Re1) m) (hEd2 : (ed2.mem (H2, ext2) envRaw ⋆ Re2) m)
+    (hTd1 : (td1.mem (H1, ext1) stRaw rt pool envRaw ⋆ Rt1) m)
+    (hTd2 : (td2.mem (H2, ext2) stRaw rt pool envRaw ⋆ Rt2) m)
+    (hRdy1 : v2ObsTcWhnfReady H1 envRaw ed1 td1) :
+    v2ObsTcWhnfReady H2 envRaw ed2 td2 := by
+  obtain ⟨_, _, hverE, hslE⟩ := v2ObsWire_mem_envData_eq hEnv1 hEnv2 hEd1 hEd2
+  have hVerT := v2ObsWire_mem_tdEnvVer_eq hTd1 hTd2
+  rcases hRdy1 with hStale | hOk1
+  · exact Or.inl (by rw [← hVerT, ← hverE]; exact hStale)
+  · right
+    have hC2Eq := wb_exprMap_slots_eq hTc1.2.2.2.2.2.1 hTc2.2.2.2.2.2.1
+      (by unfold LkDecodeTcStateData.mem at hTd1; fperm hTd1)
+      (by unfold LkDecodeTcStateData.mem at hTd2; fperm hTd2)
+    have hC3Eq := wb_exprMap_slots_eq hTc1.2.2.2.2.2.2.1 hTc2.2.2.2.2.2.2.1
+      (by unfold LkDecodeTcStateData.mem at hTd1; fperm hTd1)
+      (by unfold LkDecodeTcStateData.mem at hTd2; fperm hTd2)
+    have hBackInert : ∀ {e : LkExpr},
+        v2ObsWhnfCacheInert H2 ed2 e → v2ObsWhnfCacheInert H1 ed1 e := by
+      have hSlot2 : ∀ s ∈ ed1.slots, (s.state &&& 3#64) = 1#64 →
+          ∀ nm ci, LiveNameIn H1 s.name nm → LiveCInfoIn H1 s.cinfo ci →
+          LiveNameIn H2 s.name nm ∧ LiveCInfoIn H2 s.cinfo ci := by
+        intro s hs1 hu nm ci hnm1 hci1
+        have hs2 : s ∈ ed2.slots := hslE ▸ hs1
+        by_cases hes2 : ed2.es = 0#64
+        · rw [(hEnv2.2.1 hes2).2.2.2.1] at hs2; cases hs2
+        · obtain ⟨nm2, ci2, hnm2, _, hci2, _⟩ :=
+            (hEnv2.2.2 hes2).2.2.2.2.2.2.2.2.2.2.1 s hs2 hu
+          rw [v2ObsWire_liveHeapInv_name_det hLh1 hLh2 hnm1 hnm2,
+            v2ObsWire_liveHeapInv_cinfo_det hLh1 hLh2 hci1 hci2]
+          exact ⟨hnm2, hci2⟩
+      intro e hIn; cases e with
+      | bvar _ | mvar _ | sort _ | forallE _ _ _ _ | lit _ | fvar _ | lam _ _ _ _
+        | letE _ _ _ _ _ | mdata _ _ | proj _ _ _ => exact hIn
+      | const nm _ =>
+        intro s hs1 hu hnm1 ci hci1 dv heq
+        obtain ⟨hnm2, hci2⟩ := hSlot2 s hs1 hu nm ci hnm1 hci1
+        exact hIn s (hslE ▸ hs1) hu hnm2 ci hci2 dv heq
+      | app f a =>
+        dsimp only [v2ObsWhnfCacheInert] at hIn ⊢
+        cases hhd : (UnivTcDefEqDeltaWpBase.lkExprAppDecomp (.app f a)).1 with
+        | const nm _ =>
+          rw [hhd] at hIn
+          exact ⟨hIn.1, hIn.2.1, fun s hs1 hu hnm1 ci hci1 =>
+            let ⟨hnm2, hci2⟩ := hSlot2 s hs1 hu nm ci hnm1 hci1
+            hIn.2.2 s (hslE ▸ hs1) hu hnm2 ci hci2⟩
+        | bvar _ | fvar _ | mvar _ | sort _ | app _ _ | lam _ _ _ _ | forallE _ _ _ _
+          | letE _ _ _ _ _ | lit _ | mdata _ _ | proj _ _ _ =>
+          rw [hhd] at hIn; exact hIn
+    have hMapSlot : ∀ {d1 d2 : LkDecodeExprMapData},
+        sfSafeExprMapInv (H1, ext1) d1 → sfSafeExprMapInv (H2, ext2) d2 →
+        d1.slots = d2.slots →
+        ∀ s ∈ d2.slots, s.st = 1#32 → ∀ kE, LiveExprIn H2 s.key kE →
+          s ∈ d1.slots ∧ LiveExprIn H1 s.key kE ∧
+          ∀ vE, LiveExprIn H1 s.val vE → LiveExprIn H2 s.val vE := by
+      intro d1 d2 hM1 hM2 hEqS s hs2 hst kE hk2
+      have hs1 : s ∈ d1.slots := hEqS ▸ hs2
+      by_cases hes1 : d1.es = 0#64
+      · rw [(hM1.1 hes1).2.2.1] at hs1; cases hs1
+      · by_cases hes2 : d2.es = 0#64
+        · rw [(hM2.1 hes2).2.2.1] at hs2; cases hs2
+        · obtain ⟨⟨k1, hk1⟩, ⟨v1, hv1⟩⟩ := (hM1.2 hes1).2.2.2.2.2.2.2.2.2.2 s hs1 hst
+          obtain ⟨_, ⟨v2, hv2⟩⟩ := (hM2.2 hes2).2.2.2.2.2.2.2.2.2.2 s hs2 hst
+          have hEqK := v2Obs_liveHeapInv_expr_det hLh1 hLh2 hk1 hk2
+          subst hEqK
+          refine ⟨hs1, hk1, fun vE hv1' => ?_⟩
+          have hEqV1 := v2Obs_liveHeapInv_expr_det hLh1 hLh1 hv1 hv1'
+          have hEqV2 := v2Obs_liveHeapInv_expr_det hLh1 hLh2 hv1 hv2
+          rwa [← hEqV1, hEqV2]
+    refine ⟨fun s hs hst kE hk2 hIn2 => ?_, fun s hs hst kE hk2 hIn2 => ?_⟩
+    · obtain ⟨hs1, hk1, hVal⟩ := hMapSlot hTc1.2.2.2.2.2.1 hTc2.2.2.2.2.2.1 hC2Eq.2.2 s hs hst kE
+        hk2
+      obtain ⟨vE, hv1, heqv⟩ := hOk1.1 s hs1 hst kE hk1 (hBackInert hIn2)
+      exact ⟨vE, hVal vE hv1, heqv⟩
+    · obtain ⟨hs1, hk1, hVal⟩ := hMapSlot hTc1.2.2.2.2.2.2.1 hTc2.2.2.2.2.2.2.1 hC3Eq.2.2 s hs hst
+        kE hk2
+      obtain ⟨vE, hv1, heqv⟩ := hOk1.2 s hs1 hst kE hk1 (hBackInert hIn2)
+      exact ⟨vE, hVal vE hv1, heqv⟩
+
 /-! ## 3. Strengthened, Genuinely Maintained Pipeline State Invariants -/
 
 /-- Strengthened entry invariant extending `V2IndObsEntryInv` with `v2ObsEnvSlotsMatch` (automatic
@@ -933,6 +1068,9 @@ end
 #assert_std3 v2ObsWire_envSlotsMatch_of_reflects
 #assert_std3 v2ObsWire_envVer_add_ne
 #assert_std3 v2ObsWire_tcCachesReadyAt_of_verNe
+#assert_std3 v2ObsWire_tcWhnfReady_of_verNe
+#assert_std3 v2ObsWire_ctorTypeClean_to_exprClean
+#assert_std3 v2ObsWire_fvarInLctx_to_fvarTy
 #assert_std3 v2ObsWire_init_state_ok
 #assert_std3 v2ObsWire_liveHeapInv_name_det
 #assert_std3 v2ObsWire_liveHeapInv_cinfo_det
@@ -941,6 +1079,7 @@ end
 #assert_std3 v2ObsWire_mem_lctxAllCdecl_transfer
 #assert_std3 v2ObsWire_mem_tdEnvVer_eq
 #assert_std3 v2ObsWire_mem_tcCachesReadyAt_transfer
+#assert_std3 v2ObsWire_mem_tcWhnfReady_transfer
 #assert_std3 V2IndObsWireEntryInv
 #assert_std3 V2IndObsWireSt0
 #assert_std3 V2IndObsWireSt1

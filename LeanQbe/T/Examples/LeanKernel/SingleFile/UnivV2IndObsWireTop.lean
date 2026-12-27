@@ -33,35 +33,40 @@ meta import LeanQbe.T.Native.Std3Guard
 `XPost := False`, `<= std3`, `100%` direct `#assert_std3`, `0` `sorry`, `0` `unsafe`,
 `0` `maxHeartbeats`, **ZERO new public/open `structure`/`inductive`/`class`/`abbrev .*Hyp`**):
 
-1. **Clean, Non-Vacuous End-to-End 6-Stage Extraction
-   (`v2ObsWire_ad_add_inductive_extract_declContains`):**
+1. **End-to-End 6-Stage Extraction (`v2ObsWire_ad_add_inductive_extract_declContains`):**
    wires ALL 6 compiled inductive stages (`v2ObsWire_header_walk_decl` →
    `v2ObsWire_stage1_check_type` → `v2ObsWire_stage2_check_flags_and_elim` →
    `v2ObsWire_stage3_check_ctors` → `v2ObsWire_stage4_declare_ind_ctors` →
    `v2ObsWire_stage5_declare_rec_of_canon` → `v2Obs_stage6_check_rec`) into
-   `v2AdPipeline_extract.{10}` over `sfV2IndCanonΓ` from `V2IndObsWireEntryInv` with:
+   `v2AdPipeline_extract.{10}` over `sfV2IndCanonΓ` from `V2IndObsWireEntryInv` + `hS1` +
+   `v2ObsWireIndStage3Sem` with:
    - **ZERO `hFieldBr`** (Stage 5 recursor-rule & minor-premise construction discharged directly by
-     `v2ObsWire_stage5_declare_rec_of_canon`!),
+     `v2ObsWire_stage5_declare_rec_of_canon`),
    - **ZERO `hNonEasy`** (Stage 3 positivity discharged directly by
-     `v2ObsWire_checkPositivity_of_canon` via `v2ObsWire_posEnv_stage3Callees`!),
-   - **ZERO uninhabitable `hSync`** (Stage 4's `1 + ctors.length` version bumps automatically
-     discharge `v2ObsTcCachesReadyAt` via `v2ObsWire_envVer_add_ne` +
-     `v2ObsWire_tcCachesReadyAt_of_verNe`!).
+     `v2ObsWire_checkPositivity_of_canon` via `v2ObsWire_posEnv_stage3Callees` +
+     `v2ObsWireS3WhnfCacheOk`),
+   - **ZERO uninhabitable `hSync`** (Stage 3's temporary `axInfo` insert and Stage 4's
+     `1 + ctors.length` version bumps automatically establish cache readiness via
+     `v2ObsWire_envVer_add_ne` + `v2ObsWire_tcWhnfReady_of_verNe` /
+     `v2ObsWire_tcCachesReadyAt_of_verNe`).
 2. **Wired ALL-5-Supported-Decl-Kinds Aligned Plain (`hooks = 0#64`) & LIVE Kissat Mode-V
    (`hooks = blk + 400#64 ≠ 0#64`) `hAdSound` with Declaration Containment
    (`sfV2Plain_hAdSound_all5_wired`, `sfV2KissatMv_hAdSound_all5_wired`):**
    derives `V2IndObsWireEntryInv` directly from `LkEnvDataReflectsLkEnv`
    (`v2ObsWire_envSlotsMatch_of_reflects`) + `v2ObsCtorFieldsClean`, unifying all 5 supported
    declaration kinds (`axDecl`, `defnDecl`, `thmDecl`, `quotDecl` for both `quotInit = false/true`,
-   and `.inductDecl`) with **ZERO `hFieldBr`, ZERO `hNonEasy`, ZERO `hSync`**!
+   and `.inductDecl`) with **ZERO `hFieldBr`, ZERO `hNonEasy`, ZERO `hSync`**.
 3. **Compile-Time `#eval`-Verified `0`-Hyp Constructive Master Witness on Real `Nat : Type`
    (`lk_sf_v2_ind_obs_wire_zero_hyp_witness`, `raw` & `Meta.whnf` `isForall = false`,
    `#assert_std3`):**
-   constructively inhabits ALL 4 strengthened pure-data invariants (`v2ObsWire_init_state_ok`),
-   Stage-4→5 version-bump cache invalidation (`v2ObsWire_envVer_add_ne`), full compiled Stage-3
-   positivity (`v2ObsWire_checkPositivity_of_canon`, `0` `hNonEasy`), AND full compiled Stage-5
-   recursor declaration (`v2ObsWire_stage5_declare_rec_of_canon`, `0` `hFieldBr`, `0` `hSync`) on
-   real **`Nat : Type` (`zero : Nat`, `succ : Nat → Nat`)** on real compiled `sfV2IndCanonPreEnv`!
+   constructively proves 7 non-trivial conjuncts (all with `Meta.whnf` `isTrue = false` and
+   `isFalse = false`): initial-state invariant habitation via `v2ObsWire_init_state_ok`,
+   `IsPosField` and `Closed` on `Nat`, Stage-4→5 version-bump cache invalidation
+   (`v2ObsWire_envVer_add_ne`), full compiled Stage-3 positivity
+   (`v2ObsWire_checkPositivity_of_canon`, `0` `hNonEasy`), full compiled Stage-5 recursor
+   declaration (`v2ObsWire_stage5_declare_rec_of_canon`, `0` `hFieldBr`, `0` `hSync`), and
+   `VEnvContainsDecl` on real **`Nat : Type` (`zero : Nat`, `succ : Nat → Nat`)** on real
+   compiled `sfV2IndCanonPreEnv`.
 -/
 
 set_option autoImplicit false
@@ -143,6 +148,7 @@ open UnivV2CapstoneSoundStepInd
 open UnivV2Std3GateWpBase UnivV2Std3GateWpTop
 open UnivV2SimpleIndSoundBase UnivV2SimpleIndSoundTop UnivV2SimpleIndExtractTop
 open UnivV2SimpleIndSafeState UnivV2SimpleIndSafeSpecs UnivV2SimpleIndSafeBase
+open UnivV2SimpleIndSafeChecksBase (v2FvarInLctx)
 open UnivV2SimpleIndSafeTcAdapters
 open UnivV2LoopInvAlignState (v2AlignEnvInv v2AlignTcInv)
 open UnivV2LoopInvAlignKissatAd4 (v2AdMvKissatRunMem)
@@ -168,7 +174,7 @@ open UnivV2IndObsStage13SemTop
 open UnivV2IndObsFieldBridgeBase UnivV2IndObsFieldBridgeC1 UnivV2IndObsFieldBridgeClean
 open UnivV2IndObsFieldBridgeTop
 open UnivV2IndObsWireBase UnivV2IndObsWirePos UnivV2IndObsWireStages02 UnivV2IndObsWireStage1
-open UnivV2IndObsWireStage3 UnivV2IndObsWireStage4 UnivV2IndObsWirePass5
+open UnivV2IndObsWireStage3a UnivV2IndObsWireStage3 UnivV2IndObsWireStage4 UnivV2IndObsWirePass5
 open scoped LeanQbe.T.FC
 
 attribute [local irreducible] sfCanonΓL1 sfCanonΓ1bPlain sfCanonΓ2Plain sfV2IndCanonPreEnv
@@ -178,10 +184,15 @@ attribute [local irreducible] sfCanonΓL1 sfCanonΓ1bPlain sfCanonΓ2Plain sfV2I
 public section
 
 /-- **Wired Stage-3 Semantic Premises (`v2ObsWireIndStage3Sem` — ZERO `hNonEasy`, ZERO `hFieldBr`,
-ZERO `hSync`!):**
-clean replacement for MR 198's `v2ObsIndStage3Sem` where Stage-3 strict positivity is discharged
-directly by `v2ObsWire_checkPositivity_of_canon` (requiring only `hLctxOkFvar` and pure-data
-`hS3CacheOk` instead of `hNonEasy`). -/
+ZERO `hSync`):**
+replacement for `v2ObsIndStage3Sem` where Stage-3 strict positivity is discharged by
+`v2ObsWire_checkPositivity_of_canon` instead of `hNonEasy`. Carries:
+- Stage-3 TC lowering/coherence/alloc-free invariants (`TcLower*InvH`, `TrExprCohSub`, `hMkLoc`,
+  `hAllocInv`, `hFreePre`, `hCtorLvls`, `hCanonHooks`, `V2IndObsCtorParamAlign`, model side
+  conditions),
+- consistent local-context fvar invariant (`hLctxOkFvar` + `v2FvarInLctx`-guarded `hLctxPar`), and
+- `c2`/`c3`-only WHNF cache-readiness preservation (`v2ObsWireS3WhnfCacheOk`) across the 4
+  compiled Stage-3 TC calls (`tc_check`, `tc_is_def_eq`, `tc_infer`, `tc_ensure_sort`). -/
 @[expose] def v2ObsWireIndStage3Sem (L1Mod L2PlainMod : Module) (semL2Plain : Env → Env)
     (ro : RoState) (rt pool : BitVec 64) (budSub : VBudget) (env : Spec.VEnv) (lkenv : LkEnv)
     (declV : LkDecl) : Prop :=
@@ -224,7 +235,7 @@ directly by `v2ObsWire_checkPositivity_of_canon` (requiring only `hLctxOkFvar` a
       (∀ {S0 H H' lctxN lh Δ}, LkHeapLeOn S0 H H' → HeapClosed H S0 → S0 lh →
         lctxOkInd H lctxN lh Δ → lctxOkInd H' lctxN lh Δ) ∧
       (∀ H lctxN lh Δ, lctxOkInd H lctxN lh Δ →
-        ∀ entry ∈ Δ.entries, ∀ f, entry.1 = some f → ∃ tyE, v2ObsLctxFvarTy H lctxN f tyE) ∧
+        ∀ entry ∈ Δ.entries, ∀ f, entry.1 = some f → v2FvarInLctx H lctxN f) ∧
       (∀ {st piExpr lh ln ngPfx ngIdx H ext0 R lctxN pfxNm un domE bdE bi Δ A F m},
         st + 168#64 ≠ 0#64 → st + 192#64 ≠ 0#64 → ngIdx.toNat ≤ 0xFFFFFFFF →
         LiveLctxChainMemSafe H lctxN lh → lctxOkInd H lctxN lh Δ →
@@ -252,21 +263,7 @@ directly by `v2ObsWire_checkPositivity_of_canon` (requiring only `hLctxOkFvar` a
         tc0 ≠ 0#64 → us.length = lps'.length → okInd us →
         invHInd (fun i => us.getD i 0) tc0 H_tc Fr Δ lps' 128 m2 →
         v2ObsTcFreePreMem st rt tc0 r H_tc m2) ∧
-      (∀ {st' envRaw' stRaw' lh' ln' dty' : BitVec 64} {te' : BitVec 32}
-          {H' : LkHeapMap} {ext' : AllocMap} {ed' : LkDecodeEnvData} {td' : LkDecodeTcStateData}
-          {lctxN' : List (BitVec 64)} {rest' : Bag} {pfxNm' : LkName} {ng' : BitVec 64}
-          {dtyE' : LkExpr} {F' : Mem 64 → Prop} {m' : Mem 64},
-        v2IndTcPre st' rt pool envRaw' stRaw' lh' ln' te' H' ext' ed' td' lctxN' rest' F' m' →
-        v2ObsEnvSlotsMatch H' ed' lkenvTmp → v2ObsLctxAllCdecl H' lctxN' →
-        v2ObsLctxFreshAt pfxNm' ng' H' lctxN' → LiveExprIn H' dty' dtyE' →
-        HeapReach H' (rcSupp (bagAdd ed'.bag (bagAdd (v2BagOfOptPtr lh') rest'))) dty' →
-        sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro "lk_v2_ind_tc_ensure_sort"
-          [i64, i64] [i64] (st', dty', ()) m'
-          (fun ds m1 => ds.1 ≠ 0#64 → ∀ te1 H1 ext1 td1,
-            v2IndTcPost st' rt pool envRaw' stRaw' lh' ln' ds.1 te1 H' H1 ext' ext1 ed' td1 lctxN'
-              rest' F' m1 →
-            v2ObsTcCachesReadyAt pfxNm' ng' H1 envRaw' ed' lctxN' td1)
-          (fun _ _ _ _ => False)) ∧
+      v2ObsWireS3WhnfCacheOk L1Mod L2PlainMod semL2Plain ro rt pool lkenvTmp ∧
       (lkNameToVName lkIt.name ≠ vNameNatZero ∧ lkNameToVName lkIt.name ≠ vNameNatSucc ∧
        lkNameToVName lkIt.name ≠ vNameChar ∧ lkNameToVName lkIt.name ≠ vNameListNil ∧
        lkNameToVName lkIt.name ≠ vNameListCons ∧ lkNameToVName lkIt.name ≠ vNameCharOfNat ∧
@@ -278,6 +275,7 @@ directly by `v2ObsWire_checkPositivity_of_canon` (requiring only `hLctxOkFvar` a
       (∀ {H lctxN lh Δpar},
         LiveLctxChainMemSafe H lctxN lh → Δpar.toVCtx = params.reverse →
         (∀ entry ∈ Δpar.entries, match entry.2 with | .vlam _ => True | .vlet _ _ => False) →
+        (∀ entry ∈ Δpar.entries, ∀ f, entry.1 = some f → v2FvarInLctx H lctxN f) →
         lctxOkInd H lctxN lh Δpar) ∧
       (∀ c ∈ lkIt.ctors,
         (∀ us, us.length = lps'.length → okInd us →
@@ -1614,32 +1612,31 @@ private theorem wt_wit_deps :
 public section
 
 /-- **Compile-Time `#eval`-Verified `0`-Hypothesis Master Witness (`raw` & `Meta.whnf`
-`isForall = false`, `<= std3`) (`lk_sf_v2_ind_obs_wire_zero_hyp_witness`):**
-constructively inhabits ALL 4 strengthened pure-data invariants, automatic Stage-4→5 version-bump
-cache invalidation, full compiled Stage-3 positivity (`0` `hNonEasy`), AND full compiled Stage-5
-recursor declaration (`0` `hFieldBr`, `0` `hSync`) DIRECTLY on real **`Nat : Type` (`zero : Nat`,
+`isForall = false`, every conjunct `whnf isTrue = false` & `isFalse = false`, `<= std3`)
+(`lk_sf_v2_ind_obs_wire_zero_hyp_witness`):**
+constructively proves 7 non-trivial conjuncts DIRECTLY on real **`Nat : Type` (`zero : Nat`,
 `succ : Nat → Nat`)** on real compiled
 `Γpre := sfV2IndCanonPreEnv lkSfRtLiveMod witV2L2Mod witObsSemL2 witV2Ro`:
-1. Non-vacuity of all 4 strengthened invariants (`v2ObsEnvSlotsMatch`, `v2ObsLctxAllCdecl`,
-   `v2ObsTcCachesReadyAt`, `v2ObsCtorFieldsClean ({} : LkEnv) v2ObsNatLkIt = true`) +
-   `v2Obs_nat_isPosField` + `v2Obs_nat_envIndCl` on real `Nat`,
-2. Exact version-bump cache invalidation (`v2ObsWire_envVer_add_ne` for `1 ≤ d ≤ 133`),
-3. Full compiled Stage-3 positivity (`Γpre.Has "lk_v2_ind_check_positivity"
+1. Simultaneous habitation of all 4 initial-state invariants (`v2ObsEnvSlotsMatch`,
+   `v2ObsLctxAllCdecl`, `v2ObsTcCachesReadyAt`, `v2ObsCtorFieldsClean ({} : LkEnv) v2ObsNatLkIt =
+   true`) instantiated directly via `v2ObsWire_init_state_ok`,
+2. Exact strict positivity of every constructor field of `Nat` (`v2Obs_nat_isPosField`),
+3. Environment closedness `(vdNat.addIndTypes Spec.VEnv.empty).Closed` (`v2Obs_nat_envIndCl`),
+4. Exact version-bump cache invalidation (`v2ObsWire_envVer_add_ne` for `1 ≤ d ≤ 133`),
+5. Full compiled Stage-3 positivity (`Γpre.Has "lk_v2_ind_check_positivity"
    (v2ObsWireCheckPositivitySpec Spec.VEnv.empty ({} : LkEnv) [] v2ObsNatLkIt [] [] (.succ .zero)
-     false true witRt 0#64)` — `0` hyps, `0` `hNonEasy`!),
-4. Full compiled Stage-5 recursor-rule & minor-premise declaration
+     false true witRt 0#64)` — `0` hyps, `0` `hNonEasy`),
+6. Full compiled Stage-5 recursor-rule & minor-premise declaration
    (`v2ObsWire_stage5_declare_rec_of_canon` instantiated on real `Nat` with `v2ObsNatVCtors` and
-   `v2Obs_nat_envIndCl` — `0` hyps, `0` `hFieldBr`, `0` `hSync`!),
-5. Exact `VEnvContainsDecl` on real `Nat` (`vEnvContainsDecl_induct_of_addInduct`) and
-   `SfSupportedDecl` across all 5 supported declaration kinds (`axDecl`, `defnDecl`, `thmDecl`,
-   `quotDecl`, `inductDecl`)! -/
+   `v2Obs_nat_envIndCl` — `0` hyps, `0` `hFieldBr`, `0` `hSync`),
+7. Exact `VEnvContainsDecl` on real `Nat` (`vEnvContainsDecl_induct_of_addInduct`). -/
 theorem lk_sf_v2_ind_obs_wire_zero_hyp_witness :
     let Γpre := sfV2IndCanonPreEnv lkSfRtLiveMod witV2L2Mod witObsSemL2 witV2Ro
     let vItNat : VInductType := ⟨lkNameToVName v2ObsNatLkIt.name, [], v2ObsNatVCtors⟩
     let vdNat : VInductDecl := v2Obs_singleVd 0 [] vItNat (.succ .zero) true false
     (∃ (H : LkHeapMap) (ed : LkDecodeEnvData) (td : LkDecodeTcStateData),
       v2ObsEnvSlotsMatch H ed ({} : LkEnv) ∧ v2ObsLctxAllCdecl H [] ∧
-      v2ObsTcCachesReadyAt .anonymous 0#64 H 0#64 ed [] td ∧
+      v2ObsTcCachesReadyAt .anonymous 0#64 H 1#64 ed [] td ∧
       v2ObsCtorFieldsClean ({} : LkEnv) v2ObsNatLkIt = true) ∧
     (∀ vC ∈ v2ObsNatVCtors, ∀ k (hk : k < vC.fields.length),
       vdNat.IsPosField k (vC.fields[k]'hk)) ∧
@@ -1661,9 +1658,7 @@ theorem lk_sf_v2_ind_obs_wire_zero_hyp_witness :
             (.succ .zero) v2ObsNatVCtors okInd isRecB isImpredB false hasProjsB hasEtaB true
             isNotZeroB m5))
         (fun _ _ _ _ => False)) ∧
-    VEnvContainsDecl (vdNat.addInduct Spec.VEnv.empty) (.inductDecl [] 0 [v2ObsNatLkIt] false) ∧
-    SfSupportedDecl (.inductDecl [] 0 [v2ObsNatLkIt] false) ∧
-    SfSupportedDecl .quotDecl := by
+    VEnvContainsDecl (vdNat.addInduct Spec.VEnv.empty) (.inductDecl [] 0 [v2ObsNatLkIt] false) := by
   have hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod witV2Ro) (sfCanonΓL1 lkSfRtLiveMod witV2Ro) :=
     fun _ _ _ _ _ _ _ h => h
   have hB128 : 0 + sfTcSoundBudgetC 0 * (128 + 1) * 1 ≤ sfTcSoundBudgetC 0 * (128 + 1) := by omega
@@ -1677,10 +1672,15 @@ theorem lk_sf_v2_ind_obs_wire_zero_hyp_witness :
   have hCleanNat : v2ObsCtorFieldsClean ({} : LkEnv) v2ObsNatLkIt = true :=
     v2Obs_nat_ctorFieldsClean fun _ h => by simp [LkEnv.find?] at h
   have hNatFresh : Spec.VEnv.empty.constants (lkNameToVName v2ObsNatLkIt.name) = none := rfl
-  refine ⟨⟨LkHeapMap.empty, LkDecodeEnvData.empty, LkDecodeTcStateData.init 0#64 0#64,
-      (fun _ hs => nomatch hs), (fun _ hp => nomatch hp),
-      Or.inr ⟨⟨(fun _ hs => nomatch hs), (fun _ hs => nomatch hs), (fun _ hs => nomatch hs)⟩,
-        (fun _ hs => nomatch hs)⟩, hCleanNat⟩,
+  have hInitNat := v2ObsWire_init_state_ok (H := LkHeapMap.empty) (ext := fun _ => none)
+    (envRaw := 1#64) (ng := 0#64) (ed := LkDecodeEnvData.empty)
+    (td := LkDecodeTcStateData.init 0#64 0#64) (lkenv := ({} : LkEnv))
+    (lkIt := v2ObsNatLkIt) (pfxNm := .anonymous)
+    ⟨by decide, fun _ => ⟨rfl, rfl, rfl, rfl, rfl⟩, fun h => absurd rfl h⟩
+    (fun _ _ h => nomatch h) (fun _ _ ⟨_, hs, _⟩ => nomatch hs)
+    (Or.inr ⟨(fun _ hs => nomatch hs), (fun _ hs => nomatch hs), (fun _ hs => nomatch hs)⟩)
+    hCleanNat
+  refine ⟨⟨LkHeapMap.empty, LkDecodeEnvData.empty, LkDecodeTcStateData.init 0#64 0#64, hInitNat⟩,
     v2Obs_nat_isPosField,
     v2Obs_nat_envIndCl,
     fun envRaw v_td d hEnvNe hd1 hd133 => v2ObsWire_envVer_add_ne hEnvNe (by omega) (by omega),
@@ -1691,7 +1691,7 @@ theorem lk_sf_v2_ind_obs_wire_zero_hyp_witness :
         (resLvl := .succ .zero) (vCtors := v2ObsNatVCtors) (isKB := false) (hasLEB := true)
         wt_wit_deps wt_wit_api wt_wit_l2Sub witV2Ro hL1Le hB128 lkSfRtLive_fns_wf hSemM hSemA
         hNatFresh v2Obs_nat_envIndCl hSt4 hQ4,
-    ?_, trivial, trivial⟩
+    ?_⟩
   refine vEnvContainsDecl_induct_of_addInduct fun it hit => ?_
   rcases List.mem_singleton.mp hit with rfl
   refine ⟨⟨lkNameToVName v2ObsNatLkIt.name, [], v2ObsNatVCtors⟩, List.mem_singleton_self _, rfl,

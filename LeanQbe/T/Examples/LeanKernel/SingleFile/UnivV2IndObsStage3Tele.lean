@@ -1829,7 +1829,11 @@ private theorem v2Obs_ctorTeleLoop_walk {Frame : Type} {InBound : Nat → Prop} 
               params := by rw [List.take_of_length_le]; omega
             have hCtxPar : (Δ.pushLam (some (parFids[i.toNat]'(by omega)))
                 (params[i.toNat]'(by omega))).toVCtx = params.reverse := by rw [hCtx', hTakeAll]
-            refine ⟨by simp; omega, by simpa using hCtxPar, hLctxPar hSav' hCtxPar hLam',
+            refine ⟨by simp; omega, by simpa using hCtxPar,
+              hLctxPar hSav' hCtxPar hLam' (fun entry hentry f hf => by
+                obtain ⟨j, hj, hjf, hEq⟩ := hParFr' entry hentry
+                cases Option.some.inj (hEq.symm.trans hf)
+                exact (hParL' j (by omega) (by omega) hjf).2.1),
               fun j hj hjf => by simpa [hiEq] using hParLu' j (by omega) hjf,
               by simpa [hDropNil, VExpr.foralls] using hFullTr,
               fun us hlen hok => ⟨trivial, hNxtTy us hlen hok⟩⟩)
@@ -2314,7 +2318,8 @@ theorem v2Obs_ctorOnFresh_walk {Frame : Type} {InBound : Nat → Prop} {budSub :
             (fun hnp0 => by
               have hP0 : params = [] := List.eq_nil_of_length_eq_zero (by simp at hnp0; omega)
               subst hP0
-              refine ⟨by simp, rfl, hLctxPar hSav8 rfl (fun _ h => nomatch h),
+              refine ⟨by simp, rfl,
+                hLctxPar hSav8 rfl (fun _ h => nomatch h) (fun _ h => nomatch h),
                 (fun _ hj _ => by simp at hnp0; omega), by simpa [VExpr.foralls] using hT0Tr,
                 fun us hlen hok => ⟨trivial, by
                   simpa [VExpr.foralls, VLCtx.toVCtx, VLCtx.empty, vLCtxToVCtx] using

@@ -426,7 +426,8 @@ theorem v2Obs_stage3Callees_of_closed {Frame : Type} {InBound : Nat → Prop} {b
     hCanonHooks⟩
   refine ⟨hPosHelp, hS1Cal, hCcSpec, hCcSafe, hInfSpec, hInfSafe, hDeqSafe, hPosSafe, hEqvH,
     hGeq1, hGeq2, hNZ, hCval, hAxVal, hCiAx, hEnvAdd, hEnvEr, hLctxTy, hCtorNm, hCtorTy,
-    hNonLit, hProjNoOcc, hAddAl, hErAl, ?_, hLctxPar, hCtorLvls, hCanonHooks⟩
+    hNonLit, hProjNoOcc, hAddAl, hErAl, ?_, (fun h1 h2 h3 _ => hLctxPar h1 h2 h3), hCtorLvls,
+    hCanonHooks⟩
   intro st envRaw stRaw lh ln tmpErr nparams indName indConst ngPfx ngIdx nindices par ta H ext
     envData td lctxN rest pfxNm dom domE domV Δ fi F m parFids hNd hParLen hIdxLen hFidsL hPosPre
     hParFids hIndNmRk hIcRk hDomL hDomR hDomLc hDomTr hDomTy hAllLam hParLu hLctx _

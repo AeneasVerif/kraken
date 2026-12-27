@@ -20,7 +20,7 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# V2 IndObs End-to-End Wire — Header, Stage 1, and Stage 2 (`SingleFile/UnivV2IndObsWireStages02`)
+# V2 IndObs End-to-End Wire — Header and Stage 2 (`SingleFile/UnivV2IndObsWireStages02`)
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option autoImplicit false`,
 `XPost := False`, `<= std3`, `100%` direct `#assert_std3`, `0` `sorry`, `0` `unsafe`,
@@ -29,15 +29,10 @@ meta import LeanQbe.T.Native.Std3Guard
 1. **Header (`v2ObsWire_header_walk_decl`):**
    lifts `V2IndObsWireEntryInv` → `V2IndObsWireSt0` via `v2Obs_header_walk_decl` + read-only/frame
    env-slot preservation (`v2ObsEnvSlotsMatch`).
-2. **Stage 1 (`v2ObsWire_stage1_check_type`):**
-   lifts `V2IndObsWireSt0` → `v2Stage1CheckOkCastB ∧ V2IndObsWireSt1` by conjoining
-   `v2Obs_stage1_check_type_castB` with a pure-data walk of `v2IndCheckTypeSpec` threading
-   `v2ObsEnvSlotsMatch`, `v2ObsLctxAllCdecl`, and `td1.envVer = lkTcEnvVerTag envRaw ed1.ver`
-   (via `v2ObsWire_tcEnsureSort_ver_of_canon`).
-3. **Stage 2 (`v2ObsWire_stage2_check_flags_and_elim`):**
+2. **Stage 2 (`v2ObsWire_stage2_check_flags_and_elim`):**
    lifts `V2IndObsWireSt1` → `v2Stage2CheckOk ∧ (lkIt.hasLargeElim = false → lkIt.isK = false) ∧
    V2IndObsWireSt2` via `v2Obs_stage2_full_of_mr171` + `lkV2IndCheckFlagsSpec` (`0` env/lctx/TC
-   mutations!).
+   mutations!). (Stage 1 `v2ObsWire_stage1_check_type` lives in `UnivV2IndObsWireStage1`.)
 -/
 
 set_option autoImplicit false
