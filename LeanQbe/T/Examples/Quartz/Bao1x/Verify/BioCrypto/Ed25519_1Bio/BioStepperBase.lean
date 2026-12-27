@@ -128,16 +128,26 @@ theorem BioCoreExec.to_bioCoreRunEnvs {cid pcs c sh c' sh' envs}
     bioCoreRunEnvs cid c sh envs = (c', sh') := by
   induction h with
   | nil => rfl
-  | step _ hst _ ih => dsimp only [bioCoreRunEnvs]; rw [hst]; exact ih
-  | trapStep _ hst => dsimp only [bioCoreRunEnvs]; rw [hst]
+  | step _ hst _ ih =>
+    dsimp only [bioCoreRunEnvs]
+    rw [hst]
+    exact ih
+  | trapStep _ hst =>
+    dsimp only [bioCoreRunEnvs]
+    rw [hst]
 
 theorem BioCoreExec.to_bioCoreSteps_fn {cid pcs c sh c' sh' envs}
     (h : BioCoreExec cid pcs c sh c' sh' envs) :
     bioCoreSteps cid c sh envs = (c', sh') := by
   induction h with
   | nil => rfl
-  | step _ hst _ ih => dsimp only [bioCoreSteps]; rw [hst]; exact ih
-  | trapStep _ hst => dsimp only [bioCoreSteps]; rw [hst]
+  | step _ hst _ ih =>
+    dsimp only [bioCoreSteps]
+    rw [hst]
+    exact ih
+  | trapStep _ hst =>
+    dsimp only [bioCoreSteps]
+    rw [hst]
 
 /-- Lift `BioCoreExec` directly to four-core `BioSystemSteps` on any enabled core `cid`. -/
 theorem BioCoreExec.to_bioSystemSteps {cid pcs c sh c' sh' envs}
@@ -152,23 +162,29 @@ theorem BioCoreExec.to_bioSystemSteps {cid pcs c sh c' sh' envs}
     simp only [List.map_nil]
     have hset : sys₀.cores.set cid c = sys₀.cores := by
       rw [← hc]
-      rcases cid with ⟨n, hn⟩; cases sys₀.cores
+      rcases cid with ⟨n, hn⟩
+      cases sys₀.cores
       match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => rfl
     have heq : ({ sys₀ with cores := sys₀.cores.set cid c, shared := sh } : BioSystem) = sys₀ := by
-      cases sys₀; simp_all
-    rw [heq]; exact .nil sys₀
+      cases sys₀
+      simp_all
+    rw [heq]
+    exact .nil sys₀
   | @step pcs c c₁ c₂ sh sh₁ sh₂ env rest _ hst _ ih =>
     have hq0 : env.quantum = false := hqu env (by simp)
     have henv : (⟨false, env.clkCount⟩ : BioCoreEnv) = env := by
-      cases env; simp_all
+      cases env
+      simp_all
     let sys₁ : BioSystem := { sys₀ with cores := sys₀.cores.set cid c₁, shared := sh₁ }
     have hstep : (stepSystem sys₀ (.coreStep cid env.clkCount)).1 = sys₁ := by
       dsimp only [stepSystem, sys₁]
-      rw [hen, Bool.not_true, hc, hsh, henv, hst]; rfl
+      rw [hen, Bool.not_true, hc, hsh, henv, hst]
+      rfl
     have ih' := ih sys₁ hen (Vec4.get_set_same _ _ _) rfl (fun e he => hqu e (by simp [he]))
     have hset2 : sys₁.cores.set cid c₂ = sys₀.cores.set cid c₂ := by
       dsimp only [sys₁]
-      rcases cid with ⟨n, hn⟩; cases sys₀.cores
+      rcases cid with ⟨n, hn⟩
+      cases sys₀.cores
       match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => rfl
     simp only [List.map_cons]
     refine .cons hstep ?_
@@ -176,11 +192,13 @@ theorem BioCoreExec.to_bioSystemSteps {cid pcs c sh c' sh' envs}
   | @trapStep c c₁ sh sh₁ env _ hst =>
     have hq0 : env.quantum = false := hqu env (by simp)
     have henv : (⟨false, env.clkCount⟩ : BioCoreEnv) = env := by
-      cases env; simp_all
+      cases env
+      simp_all
     let sys₁ : BioSystem := { sys₀ with cores := sys₀.cores.set cid c₁, shared := sh₁ }
     have hstep : (stepSystem sys₀ (.coreStep cid env.clkCount)).1 = sys₁ := by
       dsimp only [stepSystem, sys₁]
-      rw [hen, Bool.not_true, hc, hsh, henv, hst]; rfl
+      rw [hen, Bool.not_true, hc, hsh, henv, hst]
+      rfl
     exact .cons hstep (.nil sys₁)
 
 private theorem bioCoreSteps_append (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
@@ -200,7 +218,9 @@ private theorem bioCoreExec_stepPrecond_at {cid pcs c sh c' sh' envs}
       let (ck, shk) := bioCoreSteps cid c sh (envs.take k)
       StepPrecondStream cid ck shk e := by
   induction h with
-  | nil => intro k hk; cases hk
+  | nil =>
+    intro k hk
+    cases hk
   | step hpre hst _ ih =>
     intro k hk e
     cases k with
@@ -251,7 +271,9 @@ theorem qPicoRv32_of_bioCoreExec_family
     rintro c sh t ⟨k, pre, hkLe, hpreLen, hpreRun⟩
     by_cases hlt : k < N
     · let full := pre ++ List.replicate (N - k) ({} : BioCoreEnv)
-      have hfullLen : full.length = N := by simp [full, hpreLen]; omega
+      have hfullLen : full.length = N := by
+        simp [full, hpreLen]
+        omega
       have ⟨he, _⟩ := hexec full hfullLen
       have htake : full.take k = pre := by
         simp [full, ← hpreLen]
@@ -330,11 +352,13 @@ theorem bioReadWord32_img (cid : CoreId) (sh : BioSharedState) (img : BioCryptoI
     (h4k : img.imageBytes ≤ 0x1000) :
     bioReadWord32 cid sh (BitVec.ofNat 32 off) = (bioImgWords img).getD (off / 4) 0#32 := by
   have hoff : (BitVec.ofNat 32 off).toNat < 0x1000 := by
-    simp only [BitVec.toNat_ofNat]; omega
+    simp only [BitVec.toNat_ofNat]
+    omega
   rw [bioReadWord32_local_of_lt cid sh _ hoff]
   have hidx : (BitVec.ofNat 32 off).extractLsb' 2 10 = BitVec.ofNat 10 (off / 4) := by
     apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]; omega
+    simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
+    omega
   rw [hidx]
   exact hload (off / 4) hlt
 
@@ -352,7 +376,8 @@ theorem bioReadHalf_img (cid : CoreId) (sh : BioSharedState) (img : BioCryptoIma
     | zero => rfl
     | succ k =>
       have : k = 0 := by omega
-      subst this; rfl
+      subst this
+      rfl
   rw [hb1]
 
 theorem bioFetchHalf_img (cid : CoreId) (sh : BioSharedState) (img : BioCryptoImage)
@@ -391,7 +416,8 @@ theorem picoLatchedWord_img (cid : CoreId) (sh : BioSharedState) (img : BioCrypt
     | zero => rfl
     | succ k =>
       have : k = 0 := by omega
-      subst this; rfl
+      subst this
+      rfl
   rw [hb1]
   rfl
 
@@ -403,6 +429,12 @@ inductive SReg where
   | x8 | x9 | x10 | x11 | x12 | x13 | x14 | x15
   | x26 | x27
   deriving Repr, BEq, DecidableEq
+
+instance : LawfulBEq SReg where
+  eq_of_beq {a b} h := by
+    cases a <;> cases b <;> first | rfl | exact False.elim (Bool.false_ne_true h)
+  rfl {a} := by
+    cases a <;> rfl
 
 def SReg.toReg : SReg → Reg
   | .x0 => .x0 | .x1 => .x1 | .x2 => .x2 | .x3 => .x3
@@ -661,8 +693,183 @@ def fastOpReady (stackLo : Nat) (op : FastOp) (fs : FastState) : Prop :=
   | .pushClk fid => (fs.getFifo fid).writable = true
   | _ => True
 
-/-! ## 4. Soundness of `execFastOp` w.r.t. `BioIsa.stepCore` (Zero Simp Bombs!) -/
+/-! ## 4. Shared Abbreviations, Framing Predicates & `FastOp` Frame Lemmas -/
 
+abbrev w32 (n : Nat) : BitVec 32 := BitVec.ofNat 32 (4 * n)
+abbrev a10 (n : Nat) : BitVec 10 := BitVec.ofNat 10 n
+abbrev FifosEq (s₁ s₂ : FastState) : Prop :=
+  s₁.f0 = s₂.f0 ∧ s₁.f1 = s₂.f1 ∧ s₁.f2 = s₂.f2 ∧ s₁.f3 = s₂.f3
+abbrev F013Eq (s₁ s₂ : FastState) : Prop :=
+  s₁.f0 = s₂.f0 ∧ s₁.f1 = s₂.f1 ∧ s₁.f3 = s₂.f3
+abbrev RegsFrame (clob : List SReg) (s₁ s₂ : FastState) : Prop :=
+  ∀ r, r ∉ clob → s₁.getR r = s₂.getR r
+abbrev MemFrameRange (lo hi : Nat) (s₁ s₂ : FastState) : Prop :=
+  ∀ a : BitVec 10, a.toNat < lo ∨ hi ≤ a.toNat → s₁.mem a = s₂.mem a
+
+theorem bv10_ne {a b : Nat} (ha : a < 1024) (hb : b < 1024) (h : a ≠ b) : a10 a ≠ a10 b := by
+  intro he
+  have := congrArg BitVec.toNat he
+  simp only [a10, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb] at this
+  omega
+
+theorem getR_with_pc (fs : FastState) (p : BitVec 32) (r : SReg) :
+    ({ fs with pc := p } : FastState).getR r = fs.getR r := rfl
+theorem mem_with_pc (fs : FastState) (p : BitVec 32) :
+    ({ fs with pc := p } : FastState).mem = fs.mem := rfl
+theorem f0_with_pc (fs : FastState) (p : BitVec 32) :
+    ({ fs with pc := p } : FastState).f0 = fs.f0 := rfl
+theorem f1_with_pc (fs : FastState) (p : BitVec 32) :
+    ({ fs with pc := p } : FastState).f1 = fs.f1 := rfl
+theorem f2_with_pc (fs : FastState) (p : BitVec 32) :
+    ({ fs with pc := p } : FastState).f2 = fs.f2 := rfl
+theorem f3_with_pc (fs : FastState) (p : BitVec 32) :
+    ({ fs with pc := p } : FastState).f3 = fs.f3 := rfl
+
+theorem getR_setR_same (fs : FastState) (r : SReg) (v : BitVec 32) (hr : r ≠ .x0) :
+    (fs.setR r v).getR r = v := by
+  cases r <;> first | exact absurd rfl hr | rfl
+
+theorem getR_setR_ne (fs : FastState) (r1 r2 : SReg) (v : BitVec 32) (hne : r1 ≠ r2) :
+    (fs.setR r1 v).getR r2 = fs.getR r2 := by
+  cases r1 <;> cases r2 <;> first | exact absurd rfl hne | rfl
+
+theorem mem_setR (fs : FastState) (r : SReg) (v : BitVec 32) :
+    (fs.setR r v).mem = fs.mem := by cases r <;> rfl
+theorem f0_setR (fs : FastState) (r : SReg) (v : BitVec 32) :
+    (fs.setR r v).f0 = fs.f0 := by cases r <;> rfl
+theorem f1_setR (fs : FastState) (r : SReg) (v : BitVec 32) :
+    (fs.setR r v).f1 = fs.f1 := by cases r <;> rfl
+theorem f2_setR (fs : FastState) (r : SReg) (v : BitVec 32) :
+    (fs.setR r v).f2 = fs.f2 := by cases r <;> rfl
+theorem f3_setR (fs : FastState) (r : SReg) (v : BitVec 32) :
+    (fs.setR r v).f3 = fs.f3 := by cases r <;> rfl
+
+theorem getR_writeMem (fs : FastState) (a : BitVec 10) (v : BitVec 32) (r : SReg) :
+    (fs.writeMem a v).getR r = fs.getR r := by cases r <;> rfl
+theorem mem_writeMem_same (fs : FastState) (a : BitVec 10) (v : BitVec 32) :
+    (fs.writeMem a v).mem a = v := by simp [FastState.writeMem]
+theorem mem_writeMem_ne (fs : FastState) (a a' : BitVec 10) (v : BitVec 32) (h : a' ≠ a) :
+    (fs.writeMem a v).mem a' = fs.mem a' := by simp [FastState.writeMem, h]
+theorem f0_writeMem (fs : FastState) (a : BitVec 10) (v : BitVec 32) :
+    (fs.writeMem a v).f0 = fs.f0 := rfl
+theorem f1_writeMem (fs : FastState) (a : BitVec 10) (v : BitVec 32) :
+    (fs.writeMem a v).f1 = fs.f1 := rfl
+theorem f2_writeMem (fs : FastState) (a : BitVec 10) (v : BitVec 32) :
+    (fs.writeMem a v).f2 = fs.f2 := rfl
+theorem f3_writeMem (fs : FastState) (a : BitVec 10) (v : BitVec 32) :
+    (fs.writeMem a v).f3 = fs.f3 := rfl
+
+theorem getR_setFifo (fs : FastState) (fid : Fin 4) (f : BioFifo) (r : SReg) :
+    (fs.setFifo fid f).getR r = fs.getR r := by
+  rcases fid with ⟨n, hn⟩
+  cases r <;> match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => rfl
+
+theorem mem_setFifo (fs : FastState) (fid : Fin 4) (f : BioFifo) :
+    (fs.setFifo fid f).mem = fs.mem := by
+  rcases fid with ⟨n, hn⟩
+  match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => rfl
+
+theorem FifosEq.refl (s : FastState) : FifosEq s s := ⟨rfl, rfl, rfl, rfl⟩
+theorem FifosEq.symm {s₁ s₂ : FastState} (h : FifosEq s₁ s₂) : FifosEq s₂ s₁ :=
+  ⟨h.1.symm, h.2.1.symm, h.2.2.1.symm, h.2.2.2.symm⟩
+theorem FifosEq.trans {s₁ s₂ s₃ : FastState} (h1 : FifosEq s₁ s₂) (h2 : FifosEq s₂ s₃) :
+    FifosEq s₁ s₃ :=
+  ⟨h1.1.trans h2.1, h1.2.1.trans h2.2.1, h1.2.2.1.trans h2.2.2.1, h1.2.2.2.trans h2.2.2.2⟩
+theorem FifosEq.f013 {s₁ s₂ : FastState} (h : FifosEq s₁ s₂) : F013Eq s₁ s₂ :=
+  ⟨h.1, h.2.1, h.2.2.2⟩
+theorem FifosEq.of_with_pc (s : FastState) (p : BitVec 32) :
+    FifosEq { s with pc := p } s := ⟨rfl, rfl, rfl, rfl⟩
+theorem FifosEq.of_setR (s : FastState) (r : SReg) (v : BitVec 32) :
+    FifosEq (s.setR r v) s := ⟨f0_setR s r v, f1_setR s r v, f2_setR s r v, f3_setR s r v⟩
+theorem FifosEq.of_writeMem (s : FastState) (a : BitVec 10) (v : BitVec 32) :
+    FifosEq (s.writeMem a v) s := ⟨rfl, rfl, rfl, rfl⟩
+
+theorem F013Eq.refl (s : FastState) : F013Eq s s := ⟨rfl, rfl, rfl⟩
+theorem F013Eq.symm {s₁ s₂ : FastState} (h : F013Eq s₁ s₂) : F013Eq s₂ s₁ :=
+  ⟨h.1.symm, h.2.1.symm, h.2.2.symm⟩
+theorem F013Eq.trans {s₁ s₂ s₃ : FastState} (h1 : F013Eq s₁ s₂) (h2 : F013Eq s₂ s₃) :
+    F013Eq s₁ s₃ := ⟨h1.1.trans h2.1, h1.2.1.trans h2.2.1, h1.2.2.trans h2.2.2⟩
+theorem F013Eq.of_with_pc (s : FastState) (p : BitVec 32) :
+    F013Eq { s with pc := p } s := ⟨rfl, rfl, rfl⟩
+theorem F013Eq.of_setR (s : FastState) (r : SReg) (v : BitVec 32) :
+    F013Eq (s.setR r v) s := ⟨f0_setR s r v, f1_setR s r v, f3_setR s r v⟩
+theorem F013Eq.of_writeMem (s : FastState) (a : BitVec 10) (v : BitVec 32) :
+    F013Eq (s.writeMem a v) s := ⟨rfl, rfl, rfl⟩
+theorem F013Eq.of_setFifo2 (s : FastState) (f : BioFifo) :
+    F013Eq (s.setFifo 2 f) s := ⟨rfl, rfl, rfl⟩
+
+def FastOp.dstReg? : FastOp → Option SReg
+  | .add d _ _ | .sub d _ _ | .and_ d _ _ | .or_ d _ _ | .xor_ d _ _ | .sltu d _ _
+  | .mul d _ _ | .mulh d _ _ | .mulhsu d _ _ | .mulhu d _ _
+  | .addi d _ _ | .andi d _ _ | .xori d _ _ | .sltiu d _ _
+  | .slli d _ _ | .srli d _ _ | .srai d _ _ | .lui d _ | .lw d _ _
+  | .jal d _ | .jalr d _ _ | .fifoPop d _ | .readClk d => some d
+  | .sw _ _ _ | .beq _ _ _ | .bne _ _ _ | .bge _ _ _ | .bltu _ _ _
+  | .fifoPush _ _ | .pushClk _ => none
+
+def FastOp.writesMem : FastOp → Bool
+  | .sw _ _ _ => true
+  | _ => false
+
+def FastOp.writesFifo : FastOp → Bool
+  | .fifoPop _ _ | .fifoPush _ _ | .pushClk _ => true
+  | _ => false
+
+def FastOp.writesFifo013 : FastOp → Bool
+  | .fifoPop _ fid | .fifoPush fid _ | .pushClk fid => fid.val != 2
+  | _ => false
+
+def FastOp.isAlu : FastOp → Bool
+  | .lw _ _ _ | .sw _ _ _ | .fifoPop _ _ | .fifoPush _ _ | .pushClk _ => false
+  | _ => true
+
+theorem execFastOp_mem_of_noMem (cid : CoreId) (env : BioCoreEnv) (op : FastOp)
+    (sz : Nat) (fs : FastState) (h : op.writesMem = false) :
+    (execFastOp cid env op sz fs).mem = fs.mem := by
+  cases op <;> simp_all [FastOp.writesMem, execFastOp, mem_with_pc, mem_setR, mem_setFifo]
+
+theorem execFastOp_fifos_of_noFifo (cid : CoreId) (env : BioCoreEnv) (op : FastOp)
+    (sz : Nat) (fs : FastState) (h : op.writesFifo = false) :
+    FifosEq (execFastOp cid env op sz fs) fs := by
+  cases op <;>
+    simp_all [FastOp.writesFifo, execFastOp, FifosEq, f0_with_pc, f1_with_pc, f2_with_pc,
+      f3_with_pc, f0_setR, f1_setR, f2_setR, f3_setR, f0_writeMem, f1_writeMem,
+      f2_writeMem, f3_writeMem]
+
+theorem execFastOp_f013_of_noFifo013 (cid : CoreId) (env : BioCoreEnv) (op : FastOp)
+    (sz : Nat) (fs : FastState) (h : op.writesFifo013 = false) :
+    F013Eq (execFastOp cid env op sz fs) fs := by
+  cases op with
+  | fifoPop _ fid =>
+    rcases fid with ⟨n, hn⟩
+    match n, hn with
+    | 2, _ => exact ⟨f0_setR _ _ _, f1_setR _ _ _, f3_setR _ _ _⟩
+    | 0, _ | 1, _ | 3, _ => simp [FastOp.writesFifo013] at h
+  | fifoPush fid _ | pushClk fid =>
+    rcases fid with ⟨n, hn⟩
+    match n, hn with
+    | 2, _ => exact ⟨rfl, rfl, rfl⟩
+    | 0, _ | 1, _ | 3, _ => simp [FastOp.writesFifo013] at h
+  | _ => exact (execFastOp_fifos_of_noFifo cid env _ sz fs rfl).f013
+
+theorem execFastOp_getR_of_ne (cid : CoreId) (env : BioCoreEnv) (op : FastOp)
+    (sz : Nat) (fs : FastState) (r : SReg) (h : (op.dstReg? != some r) = true) :
+    (execFastOp cid env op sz fs).getR r = fs.getR r := by
+  cases op with
+  | sw _ _ _ | beq _ _ _ | bne _ _ _ | bge _ _ _ | bltu _ _ _ =>
+    simp [execFastOp, getR_with_pc, getR_writeMem]
+  | fifoPush _ _ | pushClk _ =>
+    simp [execFastOp, getR_with_pc, getR_setFifo]
+  | fifoPop d _ =>
+    have hne : d ≠ r := by simpa [FastOp.dstReg?] using h
+    simp [execFastOp, getR_with_pc, getR_setR_ne _ _ _ _ hne, getR_setFifo]
+  | add d _ _ | sub d _ _ | and_ d _ _ | or_ d _ _ | xor_ d _ _ | sltu d _ _
+  | mul d _ _ | mulh d _ _ | mulhsu d _ _ | mulhu d _ _
+  | addi d _ _ | andi d _ _ | xori d _ _ | sltiu d _ _
+  | slli d _ _ | srli d _ _ | srai d _ _ | lui d _ | lw d _ _
+  | jal d _ | jalr d _ _ | readClk d =>
+    have hne : d ≠ r := by simpa [FastOp.dstReg?] using h
+    simp [execFastOp, getR_with_pc, getR_setR_ne _ _ _ _ hne]
 
 end
 

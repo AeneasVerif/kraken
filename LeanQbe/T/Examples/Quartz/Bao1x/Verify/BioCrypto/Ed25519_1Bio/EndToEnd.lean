@@ -66,6 +66,14 @@ private theorem core1_full_len_eq :
   have h2 : core1FullPcs = core1PreTrapPcs ++ [0x00000708#32] := rfl
   rw [h2, List.length_append, h1]
 
+private theorem core1_clk_indices_lt :
+    4 < core1PreTrapPcs.length ∧ 5 + core1BodyPcs.length < core1PreTrapPcs.length := by
+  have h := core1_pretrap_len_local
+  generalize core1PreTrapPcs.length = nPre at h ⊢
+  generalize core1BodyPcs.length = nBody at h ⊢
+  generalize core1EncodePostClkPcs.length = nPost at h
+  omega
+
 /-! ## 2. Top-Level ZERO-Kraken Headlines for `ed25519_1core.bin` -/
 
 /-- **Headline 1 (`ed25519_1core_bioCoreExec`, ZERO Kraken types):**
@@ -103,22 +111,12 @@ theorem ed25519_1core_bioCoreExec
         ((envs.getD (5 + core1BodyPcs.length) {}).clkCount - (envs.getD 4 {}).clkCount)] ∧
       BioImageLoaded cid sh' ed25519_1core ∧
       BioSharedFrame cid sh₀ sh' := by
-  obtain ⟨nPre, hnPre⟩ : ∃ n : Nat, n = core1PreTrapPcs.length := ⟨_, rfl⟩
-  obtain ⟨nBody, hnBody⟩ : ∃ n : Nat, n = core1BodyPcs.length := ⟨_, rfl⟩
-  obtain ⟨nPost, hnPost⟩ : ∃ n : Nat, n = core1EncodePostClkPcs.length := ⟨_, rfl⟩
-  have hPreEq : nPre = 5 + nBody + (1 + nPost) := by
-    rw [hnPre, hnBody, hnPost]
-    exact core1_pretrap_len_local
-  have hFullLen : core1FullPcs.length = nPre + 1 := by
-    rw [hnPre]
-    exact core1_full_len_eq
-  obtain ⟨ePre, hePre⟩ : ∃ xs, xs = envs.take nPre := ⟨_, rfl⟩
-  obtain ⟨eTail, heTail⟩ : ∃ xs, xs = envs.drop nPre := ⟨_, rfl⟩
-  have hSp : envs = ePre ++ eTail := by
-    rw [hePre, heTail]
-    exact (List.take_append_drop nPre envs).symm
+  have hFullLen : core1FullPcs.length = core1PreTrapPcs.length + 1 := core1_full_len_eq
+  obtain ⟨ePre, hePre⟩ : ∃ xs, xs = envs.take core1PreTrapPcs.length := ⟨_, rfl⟩
+  obtain ⟨eTail, heTail⟩ : ∃ xs, xs = envs.drop core1PreTrapPcs.length := ⟨_, rfl⟩
+  have hSp : envs = ePre ++ eTail := hePre ▸ heTail ▸ (List.take_append_drop _ envs).symm
   have htL : ePre.length = core1PreTrapPcs.length := by
-    rw [hePre, List.length_take, ← hnPre]
+    rw [hePre, List.length_take]
     omega
   have hdL : eTail.length = 1 := by
     rw [heTail, List.length_drop]
@@ -126,8 +124,7 @@ theorem ed25519_1core_bioCoreExec
   rcases hd : eTail with _ | ⟨eTrap, _ | _⟩
   · simp only [hd, List.length_nil] at hdL
     omega
-  · -- Construct initial `FastState` coupled to `(c₀, sh₀)`
-    let fs₀ : FastState :=
+  · let fs₀ : FastState :=
       { pc := 0#32, regs := c₀.regs, x26 := c₀.gpioMask, x27 := c₀.eventMask,
         mem := fun a => (sh₀.imems.get cid).readWord a,
         f0 := sh₀.fifos.e0, f1 := sh₀.fifos.e1, f2 := sh₀.fifos.e2, f3 := sh₀.fifos.e3 }
@@ -136,41 +133,26 @@ theorem ed25519_1core_bioCoreExec
         hPc, rfl, rfl, rfl, fun _ => rfl, by
           rcases h : sh₀.fifos with ⟨_, _, _, _⟩
           simp only [fs₀, h]⟩
-    have hIm₀ : Core1ImemOk fs₀ := by
-      intro w hw
-      have hlt : w < ed25519_1core.imageBytes / 4 := by
-        have hdiv : ed25519_1core.imageBytes / 4 = 966 := by decide
-        omega
-      exact (hLoad w hlt).trans (core1Tree_get w (by omega)).symm
+    have hIm₀ : Core1ImemOk fs₀ := fun w hw =>
+      (hLoad w (show w < ed25519_1core.imageBytes / 4 by
+        have : ed25519_1core.imageBytes / 4 = 966 := by decide
+        omega)).trans (core1Tree_get w (by omega)).symm
     have ⟨fs₁, hExec₁, hPc₁, hF0₁, hF1₁, hF2L₁, hF2B₁, hF3₁, _⟩ :=
       core1_full_exec_spec cid hSG fs₀ ePre r hrL hValid htL hIm₀ rfl hF0 hF1 hF2 hF3
     have ⟨c', sh', hFullExec, hTr, hPc', hRel', hLoad', hFr'⟩ :=
       hExec₁.finishTrap eTrap hPc₁ c₀ sh₀ hRel₀ hLoad
-    have hClk4 : ePre.getD 4 {} = envs.getD 4 {} := by
+    have hClk (k : Nat) (hk : k < core1PreTrapPcs.length) : ePre.getD k {} = envs.getD k {} := by
       rw [hePre]
-      simp only [List.getD_eq_getElem?_getD,
-        List.getElem?_take_of_lt (by omega : 4 < nPre)]
-    have hClkEnd : ePre.getD (5 + core1BodyPcs.length) {} =
-        envs.getD (5 + core1BodyPcs.length) {} := by
-      rw [hePre, ← hnBody]
-      simp only [List.getD_eq_getElem?_getD,
-        List.getElem?_take_of_lt (by omega : 5 + nBody < nPre)]
+      simp only [List.getD_eq_getElem?_getD, List.getElem?_take_of_lt hk]
     have hF3' : sh'.fifos.e3.entries = [(0#2 : BitVec 2) ++
         ((envs.getD (5 + core1BodyPcs.length) {}).clkCount - (envs.getD 4 {}).clkCount)] := by
-      rw [hRel'.fifosEq, hF3₁, hClk4, hClkEnd]
-    refine ⟨c', sh', ?_, hTr, hPc', ?_, ?_, ?_, ?_, ?_, hF3', hLoad', hFr'⟩
-    · rw [hSp, hd]
-      exact hFullExec
-    · rw [hRel'.fifosEq]
-      exact hF0₁
-    · rw [hRel'.fifosEq]
-      exact hF1₁
-    · rw [hRel'.fifosEq]
-      exact hF2L₁
-    · rw [hRel'.fifosEq]
-      exact hF2B₁
-    · rw [hF3']
-      rfl
+      rw [hRel'.fifosEq, hF3₁, hClk 4 core1_clk_indices_lt.1,
+        hClk (5 + core1BodyPcs.length) core1_clk_indices_lt.2]
+    exact ⟨c', sh', hSp.symm ▸ hd ▸ hFullExec, hTr, hPc', hRel'.fifosEq.symm ▸ hF0₁,
+      hRel'.fifosEq.symm ▸ hF1₁, hRel'.fifosEq.symm ▸ hF2L₁, hRel'.fifosEq.symm ▸ hF2B₁,
+      (by
+        rw [hF3']
+        rfl), hF3', hLoad', hFr'⟩
   · simp only [hd, List.length_cons] at hdL
     omega
 
@@ -248,25 +230,16 @@ theorem ed25519_1core_bioSystemSteps
       clks.map fun clk => BioEvent.coreStep cid0 clk := by
     simp only [envs, List.map_map]
     rfl
-  obtain ⟨nPre, hnPre⟩ : ∃ n : Nat, n = core1PreTrapPcs.length := ⟨_, rfl⟩
-  obtain ⟨nBody, hnBody⟩ : ∃ n : Nat, n = core1BodyPcs.length := ⟨_, rfl⟩
-  obtain ⟨nPost, hnPost⟩ : ∃ n : Nat, n = core1EncodePostClkPcs.length := ⟨_, rfl⟩
-  have hPreEq : nPre = 5 + nBody + (1 + nPost) := by
-    rw [hnPre, hnBody, hnPost]
-    exact core1_pretrap_len_local
-  have hFullLen : core1FullPcs.length = nPre + 1 := by
-    rw [hnPre]
-    exact core1_full_len_eq
-  have hClkAt : ∀ k : Nat, k < clks.length → (envs.getD k {}).clkCount = clks.getD k 0#30 := by
-    intro k hk
+  have hFullLen : core1FullPcs.length = core1PreTrapPcs.length + 1 := core1_full_len_eq
+  have hClkAt (k : Nat) (hk : k < clks.length) : (envs.getD k {}).clkCount = clks.getD k 0#30 := by
     simp only [envs, List.getD_eq_getElem?_getD, List.getElem?_map,
       List.getElem?_eq_getElem hk, Option.map_some, Option.getD_some]
   rw [hMapEq] at hSys
   rw [hClkAt (5 + core1BodyPcs.length) (by
-        rw [hLen, hFullLen, ← hnBody]
+        have := core1_clk_indices_lt.2
         omega),
     hClkAt 4 (by
-        rw [hLen, hFullLen]
+        have := core1_clk_indices_lt.1
         omega)] at hF3'
   exact ⟨c', sh', hSys, hTr, hPc', hF2L, hBytes, hF3L, hF3', hLoad', hFr'⟩
 
@@ -434,6 +407,23 @@ theorem bioSystemSteps_core0_fair_terminates (clks : List (BitVec 30)) (sys₀ s
   cases hi
   exact ⟨hNil, hPost⟩
 
+private theorem core0_trapped_set (sys₀ : BioSystem) (c' : BioCoreState) (sh' : BioSharedState)
+    (hTr : c'.trapped = true) :
+    ({ sys₀ with cores := sys₀.cores.set ⟨0, by decide⟩ c', shared := sh' }.cores.get
+      ⟨0, by decide⟩).trapped = true := by
+  cases sys₀.cores
+  exact hTr
+
+private abbrev core1Post (r : List (BitVec 32)) (s : BioSystem) : Prop :=
+  (s.cores.get ⟨0, by decide⟩).trapped = true ∧
+  words32ToBytes s.shared.fifos.e2.entries = edScalarmultBaseSpec (words32ToBytes r) ∧
+  s.shared.fifos.e3.entries.length = 1
+
+private abbrev scalarSPost (h a r : List (BitVec 32)) (s : BioSystem) : Prop :=
+  (s.cores.get ⟨0, by decide⟩).trapped = true ∧
+  words32ToBytes s.shared.fifos.e2.entries =
+    edScalarMulAddBytes (words32ToBytes h) (words32ToBytes a) (words32ToBytes r)
+
 /-- **Headline 6 (`ed25519_1core_core0_safely`, ZERO Kraken-RISCV types):**
 `Safely` partial-correctness theorem for `ed25519_1core.bin` running on BIO core 0. -/
 theorem ed25519_1core_core0_safely
@@ -457,15 +447,8 @@ theorem ed25519_1core_core0_safely
   have ⟨c', sh', hSys, hTr, _, _, hBytes, hF3L, _, _, _⟩ :=
     ed25519_1core_bioSystemSteps hSG sys₀ clks r hrL hValid hLen
       hEn hNotTrapped hNoPending hPc hLoad hF0 hF1 hF2 hF3
-  let sysF : BioSystem := { sys₀ with cores := sys₀.cores.set ⟨0, by decide⟩ c', shared := sh' }
-  have hTrF : (sysF.cores.get ⟨0, by decide⟩).trapped = true := by
-    cases sys₀.cores
-    exact hTr
-  exact bioSystemSteps_core0_safely clks sys₀ sysF hSys
-    (fun s => (s.cores.get ⟨0, by decide⟩).trapped = true ∧
-      words32ToBytes s.shared.fifos.e2.entries = edScalarmultBaseSpec (words32ToBytes r) ∧
-      s.shared.fifos.e3.entries.length = 1)
-    ⟨hTrF, hBytes, hF3L⟩
+  exact bioSystemSteps_core0_safely clks sys₀ _ hSys (core1Post r)
+    ⟨core0_trapped_set sys₀ c' sh' hTr, hBytes, hF3L⟩
 
 /-- **Headline 7 (`ed25519_1core_core0_fair_terminates`, ZERO Kraken-RISCV types):**
 `LiveRank` fair-termination theorem for `ed25519_1core.bin` running on BIO core 0. -/
@@ -493,15 +476,8 @@ theorem ed25519_1core_core0_fair_terminates
   have ⟨c', sh', hSys, hTr, _, _, hBytes, hF3L, _, _, _⟩ :=
     ed25519_1core_bioSystemSteps hSG sys₀ clks r hrL hValid hLen
       hEn hNotTrapped hNoPending hPc hLoad hF0 hF1 hF2 hF3
-  let sysF : BioSystem := { sys₀ with cores := sys₀.cores.set ⟨0, by decide⟩ c', shared := sh' }
-  have hTrF : (sysF.cores.get ⟨0, by decide⟩).trapped = true := by
-    cases sys₀.cores
-    exact hTr
-  exact bioSystemSteps_core0_fair_terminates clks sys₀ sysF hSys
-    (fun s => (s.cores.get ⟨0, by decide⟩).trapped = true ∧
-      words32ToBytes s.shared.fifos.e2.entries = edScalarmultBaseSpec (words32ToBytes r) ∧
-      s.shared.fifos.e3.entries.length = 1)
-    ⟨hTrF, hBytes, hF3L⟩ t hInit hStep hFair
+  exact bioSystemSteps_core0_fair_terminates clks sys₀ _ hSys (core1Post r)
+    ⟨core0_trapped_set sys₀ c' sh' hTr, hBytes, hF3L⟩ t hInit hStep hFair
 
 /-- **Headline 8 (`ed25519_4core_scalar_s_core0_safely`, ZERO Kraken-RISCV types):**
 `Safely` partial-correctness theorem for `ed25519_4core_scalar_s.bin` running on BIO core 0. -/
@@ -529,15 +505,8 @@ theorem ed25519_4core_scalar_s_core0_safely
   have ⟨c', sh', hSys, hTr, _, hBytes, _, _, _⟩ :=
     ed25519_4core_scalar_s_bioSystemSteps_core0 sys₀ clks r h a rTail hTail
       hrL hhL haL hBound hLen hEn hNotTrapped hNoPending hPc hLoad hF0 hF1 hF2 hF3
-  let sysF : BioSystem := { sys₀ with cores := sys₀.cores.set ⟨0, by decide⟩ c', shared := sh' }
-  have hTrF : (sysF.cores.get ⟨0, by decide⟩).trapped = true := by
-    cases sys₀.cores
-    exact hTr
-  exact bioSystemSteps_core0_safely clks sys₀ sysF hSys
-    (fun s => (s.cores.get ⟨0, by decide⟩).trapped = true ∧
-      words32ToBytes s.shared.fifos.e2.entries =
-        edScalarMulAddBytes (words32ToBytes h) (words32ToBytes a) (words32ToBytes r))
-    ⟨hTrF, hBytes⟩
+  exact bioSystemSteps_core0_safely clks sys₀ _ hSys (scalarSPost h a r)
+    ⟨core0_trapped_set sys₀ c' sh' hTr, hBytes⟩
 
 /-- **Headline 9 (`ed25519_4core_scalar_s_core0_fair_terminates`, ZERO Kraken-RISCV types):**
 `LiveRank` fair-termination theorem for `ed25519_4core_scalar_s.bin` running on BIO core 0. -/
@@ -568,15 +537,8 @@ theorem ed25519_4core_scalar_s_core0_fair_terminates
   have ⟨c', sh', hSys, hTr, _, hBytes, _, _, _⟩ :=
     ed25519_4core_scalar_s_bioSystemSteps_core0 sys₀ clks r h a rTail hTail
       hrL hhL haL hBound hLen hEn hNotTrapped hNoPending hPc hLoad hF0 hF1 hF2 hF3
-  let sysF : BioSystem := { sys₀ with cores := sys₀.cores.set ⟨0, by decide⟩ c', shared := sh' }
-  have hTrF : (sysF.cores.get ⟨0, by decide⟩).trapped = true := by
-    cases sys₀.cores
-    exact hTr
-  exact bioSystemSteps_core0_fair_terminates clks sys₀ sysF hSys
-    (fun s => (s.cores.get ⟨0, by decide⟩).trapped = true ∧
-      words32ToBytes s.shared.fifos.e2.entries =
-        edScalarMulAddBytes (words32ToBytes h) (words32ToBytes a) (words32ToBytes r))
-    ⟨hTrF, hBytes⟩ t hInit hStep hFair
+  exact bioSystemSteps_core0_fair_terminates clks sys₀ _ hSys (scalarSPost h a r)
+    ⟨core0_trapped_set sys₀ c' sh' hTr, hBytes⟩ t hInit hStep hFair
 
 end
 
