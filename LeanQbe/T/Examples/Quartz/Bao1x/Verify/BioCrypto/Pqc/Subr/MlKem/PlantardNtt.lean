@@ -89,24 +89,20 @@ theorem plantardMulU32_exact (a : BitVec 32) (ha : a.toNat < 65536) (z : Nat) (h
   have huLt : (a * (BitVec.ofNat 32 z * 0x6ba8f301#32)).toNat < 2 ^ 32 := BitVec.isLt _
   have huMod : (a * (BitVec.ofNat 32 z * 0x6ba8f301#32)).toNat =
       (a.toNat * z * 0x6ba8f301) % 2 ^ 32 := by
-    have hzLt : z < 2 ^ 32 := Nat.lt_trans hz (by decide)
-    have hqLt : 0x6ba8f301 < 2 ^ 32 := by decide
     rw [BitVec.toNat_mul, BitVec.toNat_mul, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt hzLt, Nat.mod_eq_of_lt hqLt, Nat.mul_mod_mod, Nat.mul_assoc]
+      Nat.mod_eq_of_lt (Nat.lt_trans hz (by decide)),
+      Nat.mod_eq_of_lt (by decide : 0x6ba8f301 < 2 ^ 32), Nat.mul_mod_mod, Nat.mul_assoc]
   generalize (a * (BitVec.ofNat 32 z * 0x6ba8f301#32)).toNat = u at huLt huMod ⊢
   have hdivLt : (u * 3329) / 2 ^ 32 < 3329 :=
     Nat.div_lt_of_lt_mul (Nat.mul_lt_mul_of_pos_right huLt (by decide))
-  have hyEq : (BitVec.ofNat 32 ((u * 3329) / 2 ^ 32)).toNat = (u * 3329) / 2 ^ 32 := by
-    rw [BitVec.toNat_ofNat]
-    exact Nat.mod_eq_of_lt (Nat.lt_trans hdivLt (by decide))
-  rw [hyEq]
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hdivLt (by decide))]
   refine ⟨hdivLt, ?_⟩
-  have hqinv : (0x6ba8f301 * 3329) % 2 ^ 32 = 1 := by decide
   have hazLt : a.toNat * z < 2 ^ 32 :=
     Nat.lt_of_le_of_lt (Nat.mul_le_mul (Nat.le_of_lt_succ ha) (Nat.le_of_lt_succ hz)) (by decide)
   have hrem : (u * 3329) % 2 ^ 32 = a.toNat * z := by
     rw [huMod, Nat.mod_mul_mod, Nat.mul_assoc (a.toNat * z),
-      Nat.mul_mod (a.toNat * z) (0x6ba8f301 * 3329), hqinv, Nat.mul_one,
+      Nat.mul_mod (a.toNat * z) (0x6ba8f301 * 3329),
+      show (0x6ba8f301 * 3329) % 2 ^ 32 = 1 by decide, Nat.mul_one,
       Nat.mod_mod, Nat.mod_eq_of_lt hazLt]
   have hdm := Nat.div_add_mod (u * 3329) (2 ^ 32)
   rw [hrem, Nat.mul_comm (2 ^ 32)] at hdm
@@ -119,28 +115,23 @@ For ANY 16-bit lane `a < 65536` and ANY `zeta : Nat`, Unsigned Plantard with enc
 theorem plantardMulU32_twiddle_exact (a : BitVec 32) (ha : a.toNat < 65536) (zeta : Nat) :
     (plantardMulU32 a (plantardZu (plantardTwiddle zeta))).toNat =
       (a.toNat * zeta) % mlkemQ := by
-  have hzLt : plantardTwiddle zeta < mlkemQ := by
-    unfold plantardTwiddle mlkemQ
-    omega
-  obtain ⟨hyLt, hcong⟩ := plantardMulU32_exact a ha (plantardTwiddle zeta) hzLt
+  obtain ⟨hyLt, hcong⟩ := plantardMulU32_exact a ha (plantardTwiddle zeta)
+    (by
+        unfold plantardTwiddle mlkemQ
+        omega)
   generalize (plantardMulU32 a (plantardZu (plantardTwiddle zeta))).toNat = y at hyLt hcong ⊢
-  change y < 3329 at hyLt
-  change (y * 2 ^ 32 + a.toNat * plantardTwiddle zeta) % 3329 = 0 at hcong
-  change y = (a.toNat * zeta) % 3329
+  unfold mlkemQ at hyLt hcong ⊢
   have hr2 : 2 ^ 32 % 3329 = 1353 := by decide
   have hinv : (1353 * 1929) % 3329 = 1 := by decide
   have hzMod : (plantardTwiddle zeta + 1353 * zeta) % 3329 = 0 := by
     unfold plantardTwiddle mlkemQ
-    rw [hr2]
-    have h1 : (1353 * (zeta % 3329)) % 3329 = (1353 * zeta) % 3329 := by
-      rw [Nat.mul_mod, Nat.mod_mod, ← Nat.mul_mod]
-    rw [h1]
+    rw [hr2, show (1353 * (zeta % 3329)) % 3329 = (1353 * zeta) % 3329 by
+      rw [Nat.mul_mod, Nat.mod_mod, ← Nat.mul_mod]]
     omega
   have hstep1 : (y * 1353 + a.toNat * plantardTwiddle zeta) % 3329 = 0 := by
-    have hmod : (y * 2 ^ 32 + a.toNat * plantardTwiddle zeta) % 3329 =
-        (y * 1353 + a.toNat * plantardTwiddle zeta) % 3329 := by
-      rw [Nat.add_mod, Nat.mul_mod y (2 ^ 32), hr2, Nat.mod_mul_mod, ← Nat.add_mod]
-    rwa [hmod] at hcong
+    rwa [show (y * 2 ^ 32 + a.toNat * plantardTwiddle zeta) % 3329 =
+      (y * 1353 + a.toNat * plantardTwiddle zeta) % 3329 by
+        rw [Nat.add_mod, Nat.mul_mod y (2 ^ 32), hr2, Nat.mod_mul_mod, ← Nat.add_mod]] at hcong
   have hstep2 : (y * 1353) % 3329 = (a.toNat * (1353 * zeta)) % 3329 := by
     have hsum : (a.toNat * plantardTwiddle zeta + a.toNat * (1353 * zeta)) % 3329 = 0 := by
       rw [← Nat.mul_add, Nat.mul_mod, hzMod, Nat.mul_zero]
@@ -157,8 +148,7 @@ theorem plantardMulU32_twiddle_exact (a : BitVec 32) (ha : a.toNat < 65536) (zet
       show a.toNat * (1353 * zeta) * 1929 = (a.toNat * zeta) * (1353 * 1929) by
         rw [Nat.mul_comm 1353 zeta, ← Nat.mul_assoc, Nat.mul_assoc (a.toNat * zeta) 1353 1929],
       Nat.mul_mod _ (1353 * 1929), hinv, Nat.mul_one, Nat.mod_mod]
-  rw [hL, hR] at hmul
-  exact hmul
+  rwa [hL, hR] at hmul
 
 /-- Canonical reduction corollary: `SCALE_1 = 0x0013afb8` reduces any `a < 65536` to `a % 3329`. -/
 theorem plantardMulU32_scale1 (a : BitVec 32) (ha : a.toNat < 65536) :
@@ -210,25 +200,29 @@ All 128 16-bit entries in `.Ltw_table` inside `k4_1bio_{512,768,1024}_c{0..3}` e
 `plantardTwiddle (MlKem768.nttRoot i)` for every `i < 128`! -/
 theorem rodata1BioTable_matches_fips203_nttRoot :
     ∀ i < 128, (readU16LE rodata1BioTable (32 + 2 * i)).toNat = plantardTwiddle (nttRoot i) := by
-  have hpow : ∀ e < 128, powModFast mlkemZeta 8 e mlkemQ = powMod mlkemZeta e mlkemQ := by
-    have h64 : (List.range 64).all (fun e =>
-        powModFast mlkemZeta 8 e mlkemQ == powMod mlkemZeta e mlkemQ) = true := by decide
-    have h64b : (List.range 64).all (fun e =>
+  have hcert : ∀ i < 128,
+      powModFast mlkemZeta 8 (bitRev7 i) mlkemQ = powMod mlkemZeta (bitRev7 i) mlkemQ := by
+    have h1 : (List.range 64).all (fun e =>
+        (powModFast mlkemZeta 8 e mlkemQ == powMod mlkemZeta e mlkemQ) &&
+        decide (bitRev7 e < 128) && decide (bitRev7 (64 + e) < 128)) = true := by decide
+    have h2 : (List.range 64).all (fun e =>
         powModFast mlkemZeta 8 (64 + e) mlkemQ == powMod mlkemZeta (64 + e) mlkemQ) = true := by
       decide
-    intro e he
-    by_cases hlt : e < 64
-    · exact beq_iff_eq.mp (List.all_eq_true.mp h64 e (List.mem_range.mpr hlt))
-    · have := beq_iff_eq.mp (List.all_eq_true.mp h64b (e - 64) (List.mem_range.mpr (by omega)))
-      simpa [show 64 + (e - 64) = e by omega] using this
-  have hbrLt : ∀ i < 128, bitRev7 i < 128 := by
-    have h64 : (List.range 64).all (fun i => decide (bitRev7 i < 128)) = true := by decide
-    have h64b : (List.range 64).all (fun i => decide (bitRev7 (64 + i) < 128)) = true := by decide
     intro i hi
-    by_cases hlt : i < 64
-    · exact of_decide_eq_true (List.all_eq_true.mp h64 i (List.mem_range.mpr hlt))
-    · have := of_decide_eq_true (List.all_eq_true.mp h64b (i - 64) (List.mem_range.mpr (by omega)))
-      simpa [show 64 + (i - 64) = i by omega] using this
+    have hbr : bitRev7 i < 128 := by
+      by_cases hlt : i < 64
+      · have hc := List.all_eq_true.mp h1 i (List.mem_range.mpr hlt)
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+        exact hc.1.2
+      · have hc := List.all_eq_true.mp h1 (i - 64) (List.mem_range.mpr (by omega))
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+        simpa [show 64 + (i - 64) = i by omega] using hc.2
+    by_cases hlt : bitRev7 i < 64
+    · have hc := List.all_eq_true.mp h1 (bitRev7 i) (List.mem_range.mpr hlt)
+      simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      exact hc.1.1
+    · have hc := List.all_eq_true.mp h2 (bitRev7 i - 64) (List.mem_range.mpr (by omega))
+      simpa [show 64 + (bitRev7 i - 64) = bitRev7 i by omega] using beq_iff_eq.mp hc
   have hwalk : ∀ n idx xs, checkTwiddleBytesN n idx xs = true →
       ∃ hlen : xs.length = 2 * n, ∀ k (hk : k < n),
         (xs[2 * k]'(by omega)).toNat + 256 * (xs[2 * k + 1]'(by omega)).toNat =
@@ -242,24 +236,21 @@ theorem rodata1BioTable_matches_fips203_nttRoot :
       | cons _ _ => cases hc
     | succ m ih =>
       intro idx xs hc
-      cases xs with
-      | nil => cases hc
-      | cons b0 rest =>
-        cases rest with
-        | nil => cases hc
-        | cons b1 tail =>
-          simp only [checkTwiddleBytesN, Bool.and_eq_true, beq_iff_eq] at hc
-          obtain ⟨hl, hall⟩ := ih (idx + 1) tail hc.2
-          refine ⟨?_, fun k hk => ?_⟩
-          · simp [hl]
-            omega
-          cases k with
-          | zero => simpa using hc.1
-          | succ k' =>
-            have hrec := hall k' (Nat.lt_of_succ_lt_succ hk)
-            simpa [Nat.mul_succ, Nat.add_assoc, Nat.add_comm 1 k'] using hrec
-  have hchk : checkTwiddleBytesN 128 0 (rodata1BioTable.data.toList.drop 32) = true := by decide
-  obtain ⟨hlen, hall⟩ := hwalk 128 0 _ hchk
+      rcases xs with _ | ⟨b0, _ | ⟨b1, tail⟩⟩
+      · cases hc
+      · cases hc
+      · simp only [checkTwiddleBytesN, Bool.and_eq_true, beq_iff_eq] at hc
+        obtain ⟨hl, hall⟩ := ih (idx + 1) tail hc.2
+        refine ⟨by
+            simp [hl]
+            omega, fun k hk => ?_⟩
+        cases k with
+        | zero => simpa using hc.1
+        | succ k' =>
+          simpa [Nat.mul_succ, Nat.add_assoc, Nat.add_comm 1 k'] using
+            hall k' (Nat.lt_of_succ_lt_succ hk)
+  obtain ⟨hlen, hall⟩ := hwalk 128 0 _ (by decide :
+    checkTwiddleBytesN 128 0 (rodata1BioTable.data.toList.drop 32) = true)
   have hsz : rodata1BioTable.size = 288 := by
     rw [List.length_drop] at hlen
     change rodata1BioTable.data.toList.length = 288
@@ -269,32 +260,22 @@ theorem rodata1BioTable_matches_fips203_nttRoot :
         (ba.data.toList.drop d)[k]'(by
           rw [List.length_drop, Array.length_toList]
           change k < ba.size - d
-          omega) := by
-    intro ba d k hk
+          omega) := fun ba d k hk => by
     unfold byteAt
     rw [dite_eq_left hk]
     change ba.data.toList[d + k]'hk = _
     simp [List.getElem_drop]
   have hreadU16 : ∀ (ba : ByteArray) (off : Nat),
       (readU16LE ba off).toNat =
-        (byteAt ba off).toNat + 256 * (byteAt ba (off + 1)).toNat := by
-    intro ba off
+        (byteAt ba off).toNat + 256 * (byteAt ba (off + 1)).toNat := fun ba off => by
     unfold readU16LE
     generalize byteAt ba off = u0
     generalize byteAt ba (off + 1) = u1
     change (u1.toBitVec ++ u0.toBitVec).toNat = u0.toBitVec.toNat + 256 * u1.toBitVec.toNat
     wnf_omega
   intro i hi
-  have h0 : 32 + 2 * i < rodata1BioTable.size := by omega
-  have h1 : 32 + (2 * i + 1) < rodata1BioTable.size := by omega
-  have hb0 := hbyteAt rodata1BioTable 32 (2 * i) h0
-  have hb1 : byteAt rodata1BioTable (32 + 2 * i + 1) =
-      (rodata1BioTable.data.toList.drop 32)[2 * i + 1]'(by
-        rw [hlen]
-        omega) := by
-    rw [Nat.add_assoc]
-    exact hbyteAt rodata1BioTable 32 (2 * i + 1) h1
-  rw [hreadU16, hb0, hb1, hall i hi, Nat.zero_add, hpow _ (hbrLt i hi)]
+  rw [hreadU16, hbyteAt rodata1BioTable 32 (2 * i) (by omega), Nat.add_assoc,
+    hbyteAt rodata1BioTable 32 (2 * i + 1) (by omega), hall i hi, Nat.zero_add, hcert i hi]
   rfl
 
 /-! ## 2. Position-Independent Relocation Lemma & SWAR `plantard_mul` (`36/81` Binaries!) -/
@@ -318,15 +299,13 @@ theorem fetchDecode_reloc {subr : ByteArray} {baseAddr : BitVec 32} {off : Nat}
     (hoff : off < subr.size) :
     fetchDecode Config.rv32imc subr baseAddr (pc64 (baseAddr + BitVec.ofNat 32 off)) =
       fetchDecode Config.rv32imc subr 0#32 (Int64.ofNat off) := by
-  have h1 : (baseAddr + BitVec.ofNat 32 off).toNat = baseAddr.toNat + off := by
+  have hpc1 : (pc64 (baseAddr + BitVec.ofNat 32 off)).toUInt64.toNat = baseAddr.toNat + off := by
+    rw [pc64_toUInt64_toNat]
     simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
     omega
-  have hpc1 : (pc64 (baseAddr + BitVec.ofNat 32 off)).toUInt64.toNat = baseAddr.toNat + off := by
-    rw [pc64_toUInt64_toNat, h1]
   have hpc0 : (Int64.ofNat off).toUInt64.toNat = off := by
-    have : off < 2 ^ 64 := by omega
     simp only [Int64.ofNat, UInt64.toNat, BitVec.toNat_ofNat]
-    exact Nat.mod_eq_of_lt this
+    exact Nat.mod_eq_of_lt (by omega)
   have hin1 : pcInImage baseAddr subr.size (pc64 (baseAddr + BitVec.ofNat 32 off)) :=
     ⟨hfit,
      by
@@ -346,11 +325,11 @@ theorem fetchDecode_reloc {subr : ByteArray} {baseAddr : BitVec 32} {off : Nat}
        rw [hpc0]
        simp
        omega⟩
-  have hmod : (baseAddr.toNat + off) % 2 = off % 2 := by omega
-  have hsub1 : baseAddr.toNat + off - baseAddr.toNat = off := by omega
-  have hsub0 : off - (0#32 : BitVec 32).toNat = off := by simp
   unfold fetchDecode
-  simp only [hin1, hin0, ↓reduceIte, Config.rv32imc, Config.ialign, hpc1, hpc0, hmod, hsub1, hsub0]
+  simp only [hin1, hin0, ↓reduceIte, Config.rv32imc, Config.ialign, hpc1, hpc0,
+    show (baseAddr.toNat + off) % 2 = off % 2 by omega,
+    show baseAddr.toNat + off - baseAddr.toNat = off by omega,
+    show off - (0#32 : BitVec 32).toNat = off by simp]
 
 /-- SWAR 2×16-bit packed Unsigned Plantard specification on a 32-bit word `w`:
 reduces both low 16-bit lane `w[15:0]` and high 16-bit lane `w[31:16]` in parallel! -/
@@ -366,37 +345,28 @@ theorem swarPlantardSpec_lanes (w : BitVec 32) (zeta : Nat) :
     (out.extractLsb' 16 16).toNat = ((w.extractLsb' 16 16).toNat * zeta) % mlkemQ ∧
     (out.extractLsb' 0 16).toNat < mlkemQ ∧
     (out.extractLsb' 16 16).toNat < mlkemQ := by
-  let zu := plantardZu (plantardTwiddle zeta)
-  have hloLt : (w &&& 0x0000FFFF#32).toNat < 65536 := by wnf_omega
-  have hhiLt : (w >>> 16).toNat < 65536 := by wnf_omega
-  have hloEq : (w &&& 0x0000FFFF#32).toNat = (w.extractLsb' 0 16).toNat := by wnf_omega
-  have hhiEq : (w >>> 16).toNat = (w.extractLsb' 16 16).toNat := by wnf_omega
-  have hpLo := plantardMulU32_twiddle_exact (w &&& 0x0000FFFF#32) hloLt zeta
-  have hpHi := plantardMulU32_twiddle_exact (w >>> 16) hhiLt zeta
-  let lo := plantardMulU32 (w &&& 0x0000FFFF#32) zu
-  let hi := plantardMulU32 (w >>> 16) zu
-  have hloBound : lo.toNat < 3329 := by
-    change (plantardMulU32 (w &&& 0x0000FFFF#32) (plantardZu (plantardTwiddle zeta))).toNat < 3329
-    rw [hpLo]
-    exact Nat.mod_lt _ (by decide)
-  have hhiBound : hi.toNat < 3329 := by
-    change (plantardMulU32 (w >>> 16) (plantardZu (plantardTwiddle zeta))).toNat < 3329
-    rw [hpHi]
-    exact Nat.mod_lt _ (by decide)
-  have hex0 : (((hi <<< 16) ||| lo).extractLsb' 0 16).toNat = lo.toNat := by wnf_omega
-  have hex1 : (((hi <<< 16) ||| lo).extractLsb' 16 16).toNat = hi.toNat := by wnf_omega
-  dsimp only [swarPlantardSpec]
+  have hpLo := plantardMulU32_twiddle_exact (w &&& 0x0000FFFF#32) (by wnf_omega) zeta
+  have hpHi := plantardMulU32_twiddle_exact (w >>> 16) (by wnf_omega) zeta
+  let lo := plantardMulU32 (w &&& 0x0000FFFF#32) (plantardZu (plantardTwiddle zeta))
+  let hi := plantardMulU32 (w >>> 16) (plantardZu (plantardTwiddle zeta))
+  have hloBound : lo.toNat < 3329 := hpLo ▸ Nat.mod_lt _ (by decide)
+  have hhiBound : hi.toNat < 3329 := hpHi ▸ Nat.mod_lt _ (by decide)
   change (((hi <<< 16) ||| lo).extractLsb' 0 16).toNat = _ ∧
     (((hi <<< 16) ||| lo).extractLsb' 16 16).toNat = _ ∧
     (((hi <<< 16) ||| lo).extractLsb' 0 16).toNat < _ ∧
     (((hi <<< 16) ||| lo).extractLsb' 16 16).toNat < _
-  rw [hex0, hex1]
-  change (plantardMulU32 (w &&& 0x0000FFFF#32) (plantardZu (plantardTwiddle zeta))).toNat = _ ∧
-    (plantardMulU32 (w >>> 16) (plantardZu (plantardTwiddle zeta))).toNat = _ ∧
-    (plantardMulU32 (w &&& 0x0000FFFF#32) (plantardZu (plantardTwiddle zeta))).toNat < _ ∧
-    (plantardMulU32 (w >>> 16) (plantardZu (plantardTwiddle zeta))).toNat < _
-  rw [hpLo, hpHi, hloEq, hhiEq]
+  rw [show (((hi <<< 16) ||| lo).extractLsb' 0 16).toNat = lo.toNat by wnf_omega,
+    show (((hi <<< 16) ||| lo).extractLsb' 16 16).toNat = hi.toNat by wnf_omega,
+    hpLo, hpHi,
+    show (w &&& 0x0000FFFF#32).toNat = (w.extractLsb' 0 16).toNat by wnf_omega,
+    show (w >>> 16).toNat = (w.extractLsb' 16 16).toNat by wnf_omega]
   exact ⟨rfl, rfl, Nat.mod_lt _ (by decide), Nat.mod_lt _ (by decide)⟩
+
+private theorem pc64_step (baseAddr : BitVec 32) (k sz : Nat) :
+    Int64.ofBitVec (((pc64 (baseAddr + BitVec.ofNat 32 k)).toBitVec.setWidth 32 +
+      BitVec.ofNat 32 sz).zeroExtend 64) = pc64 (baseAddr + BitVec.ofNat 32 (k + sz)) := by
+  rw [pc64_setWidth32, BitVec.add_assoc, ← BitVec.ofNat_add]
+  rfl
 
 /-- Helper matching Kraken's RV32M `MULHU` semantics with `plantardMulU32`. -/
 private theorem rvMulhu_eq_plantardMulU32 (a zu : BitVec 32) :
@@ -443,45 +413,33 @@ theorem checkStraightLineBlock_reloc {subr : ByteArray} {baseAddr : BitVec 32}
     rcases hd with ⟨sz, ins⟩
     simp only [List.map_cons, List.sum_cons] at hbound
     simp only [checkStraightLineBlock, Bool.and_eq_true, decide_eq_true_eq] at h0 ⊢
-    have hpcStep :
-        Int64.ofBitVec (((pc64 (baseAddr + BitVec.ofNat 32 off)).toBitVec.setWidth 32 +
-          BitVec.ofNat 32 sz).zeroExtend 64) =
-        pc64 (baseAddr + BitVec.ofNat 32 (off + sz)) := by
-      rw [pc64_setWidth32, BitVec.add_assoc, ← BitVec.ofNat_add]
-      rfl
     have hpcStep0 :
         Int64.ofBitVec (((Int64.ofNat off).toBitVec.setWidth 32 +
-          BitVec.ofNat 32 sz).zeroExtend 64) =
-        Int64.ofNat (off + sz) := by
-      have h32 : off + sz < 2 ^ 32 := by omega
-      change Int64.ofBitVec _ = Int64.ofBitVec (BitVec.ofNat 64 (off + sz))
+          BitVec.ofNat 32 sz).zeroExtend 64) = Int64.ofNat (off + sz) := by
       apply congrArg Int64.ofBitVec
       apply BitVec.eq_of_toNat_eq
       unfold BitVec.zeroExtend
-      have hoffBv : (Int64.ofNat off).toBitVec = BitVec.ofNat 64 off := rfl
-      rw [hoffBv]
+      change (((Int64.ofNat off).toBitVec.setWidth 32 + BitVec.ofNat 32 sz).setWidth 64).toNat =
+        (BitVec.ofNat 64 (off + sz)).toNat
+      rw [show (Int64.ofNat off).toBitVec = BitVec.ofNat 64 off from rfl]
       simp only [BitVec.toNat_setWidth, BitVec.toNat_add, BitVec.toNat_ofNat]
-      have h1 : off % 2 ^ 64 % 2 ^ 32 = off := by omega
-      have h2 : sz % 2 ^ 32 = sz := by omega
-      rw [h1, h2]
       omega
     have hszPos : off < subr.size := by
       have hfd := h0.1
       unfold fetchDecode at hfd
       split at hfd
       · rename_i hin
-        have := hin.2.2
+        have hlt := hin.2.2
         have hpc0 : (Int64.ofNat off).toUInt64.toNat = off := by
-          have : off < 2 ^ 64 := by omega
           simp only [Int64.ofNat, UInt64.toNat, BitVec.toNat_ofNat]
-          exact Nat.mod_eq_of_lt this
-        rw [hpc0] at this
-        simpa using this
+          exact Nat.mod_eq_of_lt (by omega)
+        rw [hpc0] at hlt
+        simpa using hlt
       · cases hfd
     refine ⟨?_, ?_⟩
     · rw [fetchDecode_reloc hal hfit hszPos]
       exact h0.1
-    · rw [hpcStep]
+    · rw [pc64_step]
       rw [hpcStep0] at h0
       exact ih (off + sz) ⟨by omega, by omega⟩ h0.2
 
@@ -516,10 +474,8 @@ theorem subrFnSwarPl_hasPubLeak (baseAddr : BitVec 32)
         ms'.data.dmem = s.dmem)
       (fun ra => fnSwarPlLeak baseAddr ra.1) := by
   have hsz32 : subrFnSwarPl.size = 32 := rfl
-  have hchk0 : checkStraightLineBlock Config.rv32imc subrFnSwarPl 0#32 (Int64.ofNat 0)
-      fnSwarPlBlock = true := by decide
   have hchk := checkStraightLineBlock_reloc (subr := subrFnSwarPl) hal (hsz32.symm ▸ hfit)
-    fnSwarPlBlock 0 (by decide) hchk0
+    fnSwarPlBlock 0 (by decide) (by decide)
   have hfdJr : fetchDecode Config.rv32imc subrFnSwarPl baseAddr (pc64 (baseAddr + 30#32)) =
       some (2, ⟨.JALR .x0 .ra 0⟩) := by
     rw [show (30#32 : BitVec 32) = BitVec.ofNat 32 30 from rfl,
@@ -529,33 +485,26 @@ theorem subrFnSwarPl_hasPubLeak (baseAddr : BitVec 32)
   dsimp only
   rcases s with ⟨⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16,
     x17, x18, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x30, x31⟩, dm, csrs⟩
-  have hpc0 : pc64 baseAddr = pc64 (baseAddr + BitVec.ofNat 32 0) := by simp [pc64]
-  rw [hpc0]
+  rw [show pc64 baseAddr = pc64 (baseAddr + BitVec.ofNat 32 0) by simp [pc64]]
   apply straightLineBlock_cont hchk
   dsimp only [fnSwarPlBlock, execStraightLineCT, execDecodedCT, execDecoded, Instr.interp,
     Directive.interp, Operation.interp, MachineData.setReg, ConstExpr.interp!, RegFile.get,
     RegFile.set, Operation.leakEvents, Operation.ctClass, CtProfile.bao1x, Config.rv32imc,
     Config.bits, Xlen.bits, Kraken.Effects.All, List.cons_append, List.nil_append]
-  have hpcStep : ∀ k sz : Nat,
-      Int64.ofBitVec (((pc64 (baseAddr + BitVec.ofNat 32 k)).toBitVec.setWidth 32 +
-        BitVec.ofNat 32 sz).zeroExtend 64) =
-      pc64 (baseAddr + BitVec.ofNat 32 (k + sz)) := fun k sz => by
-    rw [pc64_setWidth32, BitVec.add_assoc, ← BitVec.ofNat_add]
-    rfl
   refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
-  simp only [hpcStep, Nat.zero_add, Nat.reduceAdd, ↓reduceIte, List.nil_append]
+  simp only [pc64_step, Nat.zero_add, Nat.reduceAdd, ↓reduceIte, List.nil_append]
   refine byteStepCT_fetch_step hfdJr ?_
   kstep_bct_norm
-  have hadd0 : ra.1 + (0 : Int64).toBitVec.setWidth 32 = ra.1 := BitVec.add_zero ra.1
   have hpcRa :
       BitVec.setWidth 32 (Int64.ofBitVec (BitVec.zeroExtend 64 (ra.1 &&& ~~~1#32))).toBitVec =
       ra.1 &&& ~~~1#32 := pc64_setWidth32 (ra.1 &&& ~~~1#32)
-  have heven : (ra.1 &&& ~~~1#32).toNat % 2 = 0 := by wnf_omega
-  simp only [hadd0, hpcRa, ↓reduceIte, heven, Kraken.Effects.All]
-  refine .done _ ⟨rfl, ⟨?_, rfl, rfl, rfl, rfl, rfl⟩, ?_⟩
-  · simp only [swarPlantardSpec, rvMulhu_eq_plantardMulU32]
-    rfl
-  · simp only [fnSwarPlLeak, pc64_setWidth32, BitVec.add_zero]
+  simp only [show ra.1 + (0 : Int64).toBitVec.setWidth 32 = ra.1 from BitVec.add_zero ra.1,
+    hpcRa, ↓reduceIte, show (ra.1 &&& ~~~1#32).toNat % 2 = 0 by wnf_omega, Kraken.Effects.All]
+  refine .done _ ⟨rfl,
+    ⟨by
+       simp only [swarPlantardSpec, rvMulhu_eq_plantardMulU32]
+       rfl,
+    rfl, rfl, rfl, rfl, rfl⟩, by simp only [fnSwarPlLeak, pc64_setWidth32, BitVec.add_zero]⟩
 
 /-- **Machine-Code Proof 1 (`fn_swar_pl`, Position-Independent Relocatable CT + Functional):**
 Verifies `subrFnSwarPl` (32B) ONCE at ANY valid even `baseAddr` in `CTByteSem`
@@ -629,14 +578,11 @@ theorem k4_mlkem3_fnSwarPl_ct :
           ms'.data.dmem = s.dmem) := by
   intro pair hmem img baseAddr
   have hsub := k4_mlkem3_swar_subimages pair hmem
-  have hal : baseAddr.toNat % 2 = 0 := by
-    have hall : allMlKem3WithSwarOff.all (fun q => q.2.toNat % 2 == 0) = true := by decide
-    exact beq_iff_eq.mp (List.all_eq_true.mp hall pair hmem)
-  have hfit : baseAddr.toNat + 32 ≤ 2 ^ 32 := by
-    have hall : allMlKem3WithSwarOff.all (fun q => decide (q.2.toNat + 32 ≤ 2 ^ 32)) = true := by
-      decide
-    exact of_decide_eq_true (List.all_eq_true.mp hall pair hmem)
-  have hpub := (subrFnSwarPl_hasPubLeak baseAddr hal hfit).2
+  have hall : allMlKem3WithSwarOff.all (fun q =>
+      (q.2.toNat % 2 == 0) && decide (q.2.toNat + 32 ≤ 2 ^ 32)) = true := by decide
+  have hp := List.all_eq_true.mp hall pair hmem
+  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hp
+  have hpub := (subrFnSwarPl_hasPubLeak baseAddr hp.1 hp.2).2
   refine ⟨fun ra => fnSwarPlLeak baseAddr ra.1, fun ra => ra.2, fun ra sec k₀ _ => ?_⟩
   exact eventually_byteStepCT_subimage hsub
     (hpub ⟨ra.1, fun hin => ra.2 (hsub.pcInImage_mono hin)⟩ sec k₀ trivial)
@@ -690,61 +636,38 @@ theorem subrSplit4SwarGsPl_hasPubLeak (baseAddr : BitVec 32)
         ms'.data.dmem = s.dmem)
       (fun pub => split4SwarGsPlLeak baseAddr pub.2 pub.1.1) := by
   have hsz40 : subrSplit4SwarGsPl.size = 40 := rfl
-  have hchk0 : checkStraightLineBlock Config.rv32imc subrSplit4SwarGsPl 0#32 (Int64.ofNat 8)
-      split4SwarPlBlock = true := by decide
   have hchk := checkStraightLineBlock_reloc (subr := subrSplit4SwarGsPl) hal (hsz40.symm ▸ hfit)
-    split4SwarPlBlock 8 (by decide) hchk0
-  have hfd0 : fetchDecode Config.rv32imc subrSplit4SwarGsPl baseAddr (pc64 (baseAddr + 0#32)) =
-      some (2, ⟨.SUB .s0 .s0 .s1⟩) := by
-    rw [show (0#32 : BitVec 32) = BitVec.ofNat 32 0 from rfl,
-      fetchDecode_reloc (subr := subrSplit4SwarGsPl) hal (hsz40.symm ▸ hfit) (by decide)]
-    decide
-  have hfd2 : fetchDecode Config.rv32imc subrSplit4SwarGsPl baseAddr (pc64 (baseAddr + 2#32)) =
-      some (2, ⟨.LW .s1 ⟨.sp, 24⟩⟩) := by
-    rw [show (2#32 : BitVec 32) = BitVec.ofNat 32 2 from rfl,
-      fetchDecode_reloc (subr := subrSplit4SwarGsPl) hal (hsz40.symm ▸ hfit) (by decide)]
-    decide
-  have hfd4 : fetchDecode Config.rv32imc subrSplit4SwarGsPl baseAddr (pc64 (baseAddr + 4#32)) =
-      some (2, ⟨.ADD .s0 .s0 .s1⟩) := by
-    rw [show (4#32 : BitVec 32) = BitVec.ofNat 32 4 from rfl,
-      fetchDecode_reloc (subr := subrSplit4SwarGsPl) hal (hsz40.symm ▸ hfit) (by decide)]
-    decide
-  have hfd6 : fetchDecode Config.rv32imc subrSplit4SwarGsPl baseAddr (pc64 (baseAddr + 6#32)) =
-      some (2, ⟨.JAL .x0 (.int64 2)⟩) := by
-    rw [show (6#32 : BitVec 32) = BitVec.ofNat 32 6 from rfl,
-      fetchDecode_reloc (subr := subrSplit4SwarGsPl) hal (hsz40.symm ▸ hfit) (by decide)]
-    decide
-  have hfd38 : fetchDecode Config.rv32imc subrSplit4SwarGsPl baseAddr (pc64 (baseAddr + 38#32)) =
-      some (2, ⟨.JALR .x0 .ra 0⟩) := by
-    rw [show (38#32 : BitVec 32) = BitVec.ofNat 32 38 from rfl,
-      fetchDecode_reloc (subr := subrSplit4SwarGsPl) hal (hsz40.symm ▸ hfit) (by decide)]
-    decide
+    split4SwarPlBlock 8 (by decide) (by decide)
+  have hfd : ∀ (off : Nat) (r : Option (Nat × Instr)), off < 40 →
+      fetchDecode Config.rv32imc subrSplit4SwarGsPl 0#32 (Int64.ofNat off) = r →
+      fetchDecode Config.rv32imc subrSplit4SwarGsPl baseAddr
+        (pc64 (baseAddr + BitVec.ofNat 32 off)) = r := fun off r hoff h0 => by
+    rw [fetchDecode_reloc (subr := subrSplit4SwarGsPl) hal (hsz40.symm ▸ hfit) hoff]
+    exact h0
+  have hfd0 := hfd 0 (some (2, ⟨.SUB .s0 .s0 .s1⟩)) (by decide) (by decide)
+  have hfd2 := hfd 2 (some (2, ⟨.LW .s1 ⟨.sp, 24⟩⟩)) (by decide) (by decide)
+  have hfd4 := hfd 4 (some (2, ⟨.ADD .s0 .s0 .s1⟩)) (by decide) (by decide)
+  have hfd6 := hfd 6 (some (2, ⟨.JAL .x0 (.int64 2)⟩)) (by decide) (by decide)
+  have hfd38 := hfd 38 (some (2, ⟨.JALR .x0 .ra 0⟩)) (by decide) (by decide)
   refine ByteHasPubLeakAt.of_nil (fun pub => pub.1.2)
     fun ⟨ra, sp⟩ ⟨u, v, zu, bias, R, s⟩ ⟨hspAl, hmem⟩ => ?_
   dsimp only at hmem ⊢
   rcases s with ⟨⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16,
     x17, x18, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x30, x31⟩, dm, csrs⟩
   dsimp only at hmem
-  have hpcStep : ∀ k sz : Nat,
-      Int64.ofBitVec (((pc64 (baseAddr + BitVec.ofNat 32 k)).toBitVec.setWidth 32 +
-        BitVec.ofNat 32 sz).zeroExtend 64) =
-      pc64 (baseAddr + BitVec.ofNat 32 (k + sz)) := fun k sz => by
-    rw [pc64_setWidth32, BitVec.add_assoc, ← BitVec.ofNat_add]
-    rfl
-  have hpc0 : pc64 baseAddr = pc64 (baseAddr + BitVec.ofNat 32 0) := by simp [pc64]
-  rw [hpc0]
+  rw [show pc64 baseAddr = pc64 (baseAddr + BitVec.ofNat 32 0) by simp [pc64]]
   refine byteStepCT_fetch_step hfd0 ?_
   kstep_bct_norm
-  simp only [hpcStep, Nat.zero_add]
+  simp only [pc64_step, Nat.zero_add]
   refine byteStepCT_fetch_step hfd2 ?_
   kstep_bct_norm
-  have hsp24 : sp + (24 : Int64).toBitVec.setWidth 32 = sp + 24#32 := rfl
-  rw [hsp24, load_all_u32_sep (v := bias) hmem hspAl]
+  rw [show sp + (24 : Int64).toBitVec.setWidth 32 = sp + 24#32 from rfl,
+    load_all_u32_sep (v := bias) hmem hspAl]
   kstep_bct_norm
-  simp only [hpcStep, Nat.reduceAdd]
+  simp only [pc64_step, Nat.reduceAdd]
   refine byteStepCT_fetch_step hfd4 ?_
   kstep_bct_norm
-  simp only [hpcStep, Nat.reduceAdd]
+  simp only [pc64_step, Nat.reduceAdd]
   refine byteStepCT_fetch_step hfd6 ?_
   kstep_bct_norm
   have hjal8 : BitVec.setWidth 32 (pc64 (baseAddr + 6#32) + (2 : Int64)).toBitVec =
@@ -752,30 +675,29 @@ theorem subrSplit4SwarGsPl_hasPubLeak (baseAddr : BitVec 32)
     unfold pc64
     rw [Int64.toBitVec_add, Int64.toBitVec_ofBitVec]
     wnf_omega
-  have hjalEv : (baseAddr + 8#32).toNat % 2 = 0 := by wnf_omega
-  simp only [hjal8, pc64_setWidth32, ↓reduceIte, hjalEv, Kraken.Effects.All]
-  have hpc8 : Int64.ofBitVec (BitVec.zeroExtend 64 (baseAddr + 8#32)) =
-      pc64 (baseAddr + BitVec.ofNat 32 8) := rfl
-  rw [hpc8]
+  simp only [hjal8, pc64_setWidth32, ↓reduceIte, show (baseAddr + 8#32).toNat % 2 = 0 by wnf_omega,
+    Kraken.Effects.All]
+  rw [show Int64.ofBitVec (BitVec.zeroExtend 64 (baseAddr + 8#32)) =
+    pc64 (baseAddr + BitVec.ofNat 32 8) from rfl]
   apply straightLineBlock_cont hchk
   dsimp only [split4SwarPlBlock, execStraightLineCT, execDecodedCT, execDecoded, Instr.interp,
     Directive.interp, Operation.interp, MachineData.setReg, ConstExpr.interp!, RegFile.get,
     RegFile.set, Operation.leakEvents, Operation.ctClass, CtProfile.bao1x, Config.rv32imc,
     Config.bits, Xlen.bits, Kraken.Effects.All, List.cons_append, List.nil_append]
   refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
-  simp only [hpcStep, Nat.reduceAdd, ↓reduceIte, List.nil_append]
+  simp only [pc64_step, Nat.reduceAdd, ↓reduceIte, List.nil_append]
   refine byteStepCT_fetch_step hfd38 ?_
   kstep_bct_norm
-  have haddRa : ra.1 + (0 : Int64).toBitVec.setWidth 32 = ra.1 := BitVec.add_zero ra.1
   have hpcRa :
       BitVec.setWidth 32 (Int64.ofBitVec (BitVec.zeroExtend 64 (ra.1 &&& ~~~1#32))).toBitVec =
       ra.1 &&& ~~~1#32 := pc64_setWidth32 (ra.1 &&& ~~~1#32)
-  have heven : (ra.1 &&& ~~~1#32).toNat % 2 = 0 := by wnf_omega
-  simp only [haddRa, hpcRa, ↓reduceIte, heven, Kraken.Effects.All]
-  refine .done _ ⟨rfl, ⟨?_, rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_⟩
-  · simp only [swarPlantardSpec, rvMulhu_eq_plantardMulU32, BitVec.signExtend_eq]
-    rfl
-  · simp only [split4SwarGsPlLeak, pc64_setWidth32, BitVec.add_zero]
+  simp only [show ra.1 + (0 : Int64).toBitVec.setWidth 32 = ra.1 from BitVec.add_zero ra.1,
+    hpcRa, ↓reduceIte, show (ra.1 &&& ~~~1#32).toNat % 2 = 0 by wnf_omega, Kraken.Effects.All]
+  refine .done _ ⟨rfl,
+    ⟨by
+       simp only [swarPlantardSpec, rvMulhu_eq_plantardMulU32, BitVec.signExtend_eq]
+       rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
+    by simp only [split4SwarGsPlLeak, pc64_setWidth32, BitVec.add_zero]⟩
 
 /-- **Relocation Corollary (`fn_swar_gs_sp` + `fn_swar_pl` across ALL 12 `k4_split4_*` binaries!):**
 Combined with `k4_1bio_fnSwarPl_ct` (12) and `k4_mlkem3_fnSwarPl_ct` (12), certifies SWAR

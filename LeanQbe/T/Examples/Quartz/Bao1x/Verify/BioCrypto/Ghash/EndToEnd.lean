@@ -510,24 +510,17 @@ private theorem btPow2Leak_adjNe (base k : Nat) (z : BitVec 32) (hz : z ≠ 0x27
     | zero =>
       simp only [btPow2Leak, btPow2IterLeak, KrakenKit.fetchPcsOfLeak, adjNe, Bool.and_eq_true,
         bne_iff_ne]
-      exact ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide,
-        by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
-        by decide, by decide, by decide, by decide, by decide, by decide, by decide, hz.symm⟩
+      repeat first | exact hz.symm | constructor | decide
     | succ k'' =>
       simp only [btPow2Leak, KrakenKit.fetchPcsOfLeak_append, adjNe_append,
         btPow2Leak_head? base (k'' + 1) (by omega), Option.getD_some, Bool.and_eq_true]
-      refine ⟨?_, ih⟩
-      simp [btPow2IterLeak, KrakenKit.fetchPcsOfLeak, adjNe]
+      exact ⟨by simp [btPow2IterLeak, KrakenKit.fetchPcsOfLeak, adjNe], ih⟩
 
 private theorem btInnerLeak_head? (base p j n : Nat) (hn : 1 ≤ n) :
     (KrakenKit.fetchPcsOfLeak (btInnerLeak base p j n)).head? = some 0x292#32 := by
   cases n with
   | zero => omega
-  | succ n' =>
-    cases n' with
-    | zero => simp [btInnerLeak, btInnerIterLeak, KrakenKit.fetchPcsOfLeak]
-    | succ n'' =>
-      simp [btInnerLeak, btInnerIterLeak, KrakenKit.fetchPcsOfLeak]
+  | succ n' => cases n' <;> simp [btInnerLeak, btInnerIterLeak, KrakenKit.fetchPcsOfLeak]
 
 private theorem btInnerLeak_adjNe (base p j n : Nat) (z : BitVec 32) (hz : z ≠ 0x2ae#32) :
     adjNe (KrakenKit.fetchPcsOfLeak (btInnerLeak base p j n)) z = true := by
@@ -538,13 +531,11 @@ private theorem btInnerLeak_adjNe (base p j n : Nat) (z : BitVec 32) (hz : z ≠
     | zero =>
       simp only [btInnerLeak, btInnerIterLeak, KrakenKit.fetchPcsOfLeak, adjNe, Bool.and_eq_true,
         bne_iff_ne]
-      exact ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide,
-        by decide, by decide, by decide, by decide, by decide, by decide, by decide, hz.symm⟩
+      repeat first | exact hz.symm | constructor | decide
     | succ n'' =>
       simp only [btInnerLeak, KrakenKit.fetchPcsOfLeak_append, adjNe_append,
         btInnerLeak_head? base p (j + 1) (n'' + 1) (by omega), Option.getD_some, Bool.and_eq_true]
-      refine ⟨?_, ih (j + 1)⟩
-      simp [btInnerIterLeak, KrakenKit.fetchPcsOfLeak, adjNe]
+      exact ⟨by simp [btInnerIterLeak, KrakenKit.fetchPcsOfLeak, adjNe], ih (j + 1)⟩
 
 private theorem btOuterIterLeak_adjNe (base p : Nat) (cont : Bool) (z : BitVec 32)
     (hz : z ≠ 0x2b4#32) :
@@ -565,11 +556,8 @@ private theorem btOuterLoopLeak_head? (base p n : Nat) (hn : 1 ≤ n) :
   cases n with
   | zero => omega
   | succ n' =>
-    cases n' with
-    | zero => simp [btOuterLoopLeak, btOuterIterLeak, KrakenKit.fetchPcsOfLeak_append,
-        KrakenKit.fetchPcsOfLeak]
-    | succ n'' => simp [btOuterLoopLeak, btOuterIterLeak, KrakenKit.fetchPcsOfLeak_append,
-        KrakenKit.fetchPcsOfLeak]
+    cases n' <;> simp [btOuterLoopLeak, btOuterIterLeak, KrakenKit.fetchPcsOfLeak_append,
+      KrakenKit.fetchPcsOfLeak]
 
 private theorem btOuterLoopLeak_adjNe (base p n : Nat) (z : BitVec 32) (hz : z ≠ 0x2b4#32) :
     adjNe (KrakenKit.fetchPcsOfLeak (btOuterLoopLeak base p n)) z = true := by
@@ -593,14 +581,16 @@ private theorem buildTableLeak_adjNe (base w : Nat) (hw : 2 ≤ w) (ra z : BitVe
     adjNe (KrakenKit.fetchPcsOfLeak (buildTableLeak base w ra)) z = true := by
   simp only [buildTableLeak, KrakenKit.fetchPcsOfLeak_append, adjNe_append,
     KrakenKit.fetchPcsOfLeak, Bool.and_eq_true]
-  refine ⟨⟨⟨⟨?_, btPow2Leak_adjNe base w 0x272#32 (by decide)⟩, ?_⟩,
+  refine ⟨⟨⟨⟨by
+      rw [btPow2Leak_head? base w (by omega)]
+      simp [adjNe],
+    btPow2Leak_adjNe base w 0x272#32 (by decide)⟩,
+    by
+      rw [btOuterLoopLeak_head? base 2 (w - 1) (by omega)]
+      simp [adjNe]⟩,
     btOuterLoopLeak_adjNe base 2 (w - 1) 0x2b8#32 (by decide)⟩, ?_⟩
-  · rw [btPow2Leak_head? base w (by omega)]
-    simp [adjNe]
-  · rw [btOuterLoopLeak_head? base 2 (w - 1) (by omega)]
-    simp [adjNe]
-  · simp only [adjNe, Bool.and_eq_true, bne_iff_ne]
-    exact ⟨by decide, by decide, by decide, by decide, hz.symm⟩
+  simp only [adjNe, Bool.and_eq_true, bne_iff_ne]
+  exact ⟨by decide, by decide, by decide, by decide, hz.symm⟩
 
 private theorem rebuildTablesCoreLeak_head? :
     (KrakenKit.fetchPcsOfLeak rebuildTablesCoreLeak).head? = some 0x84#32 := by
@@ -610,14 +600,10 @@ private theorem rebuildTablesCoreLeak_adjNe (z : BitVec 32) (hz : z ≠ 0x2c0#32
     adjNe (KrakenKit.fetchPcsOfLeak rebuildTablesCoreLeak) z = true := by
   simp only [rebuildTablesCoreLeak, KrakenKit.fetchPcsOfLeak_append, adjNe_append,
     KrakenKit.fetchPcsOfLeak, buildTableLeak_head?, Option.getD_some, Bool.and_eq_true]
-  refine ⟨⟨⟨⟨⟨⟨⟨?_, buildTableLeak_adjNe 76 6 (by omega) 0x9c#32 0x9c#32 (by decide)⟩, ?_⟩,
-    buildTableLeak_adjNe 332 6 (by omega) 0x9c#32 0x9c#32 (by decide)⟩, ?_⟩,
-    buildTableLeak_adjNe 588 6 (by omega) 0x9c#32 0x9c#32 (by decide)⟩, ?_⟩,
-    buildTableLeak_adjNe 12 4 (by omega) 0xac#32 z hz⟩
-  · simp [adjNe]
-  · simp [adjNe]
-  · simp [adjNe]
-  · simp [adjNe]
+  exact ⟨⟨⟨⟨⟨⟨⟨by simp [adjNe], buildTableLeak_adjNe 76 6 (by omega) 0x9c#32 0x9c#32 (by decide)⟩,
+    by simp [adjNe]⟩, buildTableLeak_adjNe 332 6 (by omega) 0x9c#32 0x9c#32 (by decide)⟩,
+    by simp [adjNe]⟩, buildTableLeak_adjNe 588 6 (by omega) 0x9c#32 0x9c#32 (by decide)⟩,
+    by simp [adjNe]⟩, buildTableLeak_adjNe 12 4 (by omega) 0xac#32 z hz⟩
 
 private theorem blockLoopPcs_head? (n : Nat) (hn : 1 ≤ n) :
     (blockLoopPcs n).head? = some 0x11c#32 := by
@@ -701,37 +687,24 @@ private theorem coreStatusTrace_eq_replicate_stepped {sys : BioSystem}
     (hAdj : adjNe pcs c₁.pc = true) :
     coreStatusTrace sys (clks.map fun clk => BioEvent.coreStep 3 clk) =
       List.replicate clks.length (some .stepped) := by
-  have hAux : ∀ (k : Nat) (hk : k ≤ clks.length) (s : BioSystem),
+  have hAux : ∀ m k (hk : k ≤ clks.length), clks.length - k = m → ∀ s : BioSystem,
       s.coreEnabled.get 3 = true →
       s.cores.get 3 = (bioCoreSteps 3 (sys.cores.get 3) sys.shared
         (nonQuantumEnvs (clks.take k))).1 →
       s.shared = (bioCoreSteps 3 (sys.cores.get 3) sys.shared
         (nonQuantumEnvs (clks.take k))).2 →
       coreStatusTrace s ((clks.drop k).map fun clk => BioEvent.coreStep 3 clk) =
-        List.replicate (clks.length - k) (some .stepped) := by
-    intro k
-    suffices ∀ m, ∀ k (hk : k ≤ clks.length), clks.length - k = m → ∀ s,
-        s.coreEnabled.get 3 = true →
-        s.cores.get 3 = (bioCoreSteps 3 (sys.cores.get 3) sys.shared
-          (nonQuantumEnvs (clks.take k))).1 →
-        s.shared = (bioCoreSteps 3 (sys.cores.get 3) sys.shared
-          (nonQuantumEnvs (clks.take k))).2 →
-        coreStatusTrace s ((clks.drop k).map fun clk => BioEvent.coreStep 3 clk) =
-          List.replicate m (some .stepped) from
-      fun hk s he hc hs => this (clks.length - k) k hk rfl s he hc hs
+        List.replicate m (some .stepped) := by
     intro m
     induction m with
     | zero =>
       intro k hk hm s _ _ _
-      have hge : clks.length ≤ k := by omega
-      simp [List.drop_of_length_le hge, coreStatusTrace]
+      simp [List.drop_of_length_le (show clks.length ≤ k by omega), coreStatusTrace]
     | succ m' ih =>
       intro k hk hm s he hc hs
       have hlt : k < clks.length := by omega
-      have hdrop : clks.drop k = clks[k] :: clks.drop (k + 1) := List.drop_eq_getElem_cons hlt
-      rw [hdrop, List.map_cons, coreStatusTrace, List.replicate_succ]
+      rw [List.drop_eq_getElem_cons hlt, List.map_cons, coreStatusTrace, List.replicate_succ]
       have hSafe := hEx.prefix_safe k hlt
-      have hPcK := hEx.pcs_at k hlt
       have hEnvNext : nonQuantumEnvs (clks.take (k + 1)) =
           nonQuantumEnvs (clks.take k) ++ [{ quantum := false, clkCount := clks[k] }] := by
         simp only [nonQuantumEnvs, List.take_succ_eq_append_getElem hlt, List.map_append,
@@ -744,32 +717,24 @@ private theorem coreStatusTrace_eq_replicate_stepped {sys : BioSystem}
         rcases hRunK : bioCoreSteps 3 (sys.cores.get 3) sys.shared (nonQuantumEnvs (clks.take k))
           with ⟨ck, shk⟩
         rw [hRunK] at hc hs
-        dsimp only at hc hs
         rw [hEnvNext, bioCoreSteps_append, hRunK]
-        dsimp only
+        dsimp only at hc hs ⊢
         rw [← hc, ← hs]
         rfl
       have hPcNe : (stepCore 3 (s.cores.get 3) s.shared
           { quantum := false, clkCount := clks[k] }).1.pc ≠ (s.cores.get 3).pc := by
-        have hAdjK := adjNe_getElem hAdj k (hEx.pcs_len.symm ▸ hlt)
         have hNextPc : (stepCore 3 (s.cores.get 3) s.shared
             { quantum := false, clkCount := clks[k] }).1.pc =
             (if h2 : k + 1 < pcs.length then pcs[k + 1] else c₁.pc) := by
-          have h1 := congrArg (fun p => p.1.pc) hNextStep.symm
-          rw [h1]
+          rw [congrArg (fun p => p.1.pc) hNextStep.symm]
           by_cases h2 : k + 1 < clks.length
-          · have h2p : k + 1 < pcs.length := hEx.pcs_len.symm ▸ h2
-            simp only [h2p, ↓reduceDIte]
+          · simp only [show k + 1 < pcs.length from hEx.pcs_len.symm ▸ h2, ↓reduceDIte]
             exact hEx.pcs_at (k + 1) h2
-          · have h2p : ¬ k + 1 < pcs.length := hEx.pcs_len.symm ▸ h2
-            have heq : k + 1 = clks.length := by omega
-            simp only [h2p, ↓reduceDIte]
-            rw [heq, List.take_length, hEx.run_eq]
-        rw [hNextPc, hc, hPcK]
-        exact hAdjK.symm
-      have hSt : (stepCore 3 (s.cores.get 3) s.shared
-          { quantum := false, clkCount := clks[k] }).2.2 = .stepped :=
-        stepCore_status_stepped_of_pc_ne (hc ▸ hSafe.1) (hc ▸ hSafe.2.1) hPcNe
+          · simp only [show ¬ k + 1 < pcs.length from hEx.pcs_len.symm ▸ h2, ↓reduceDIte]
+            rw [show k + 1 = clks.length by omega, List.take_length, hEx.run_eq]
+        rw [hNextPc, hc, hEx.pcs_at k hlt]
+        exact (adjNe_getElem hAdj k (hEx.pcs_len.symm ▸ hlt)).symm
+      have hSt := stepCore_status_stepped_of_pc_ne (hc ▸ hSafe.1) (hc ▸ hSafe.2.1) hPcNe
       have hSys : stepSystem s (.coreStep 3 clks[k]) =
           ({ s with
               cores := s.cores.set 3
@@ -783,7 +748,7 @@ private theorem coreStatusTrace_eq_replicate_stepped {sys : BioSystem}
       congr 1
       exact ih (k + 1) (by omega) (by omega) _ he
         (by rw [Vec4.get_set_same, hNextStep]) (by rw [hNextStep])
-  simpa using hAux 0 (Nat.zero_le _) sys hen rfl rfl
+  simpa using hAux clks.length 0 (Nat.zero_le _) (by omega) sys hen rfl rfl
 
 private theorem ghashUpdateSteps_eq (n : Nat) (resetY : Bool) :
     (updatePcs n resetY).length = ghashUpdateSteps n resetY := by
@@ -896,21 +861,10 @@ private theorem bioCoreExec3_to_qPicoRv32 {c₀ : BioCoreState} {sh₀ : BioShar
       cases hst : (stepCore 3 c sh e1).2.2 with
       | blocked r =>
         cases r with
-        | quantum =>
-          intro _
-          rwa [hst] at hbp
-        | fifoFull _ =>
-          intro _
-          rwa [hst] at hbp
-        | fifoEmpty _ | event | disabled | trapped =>
-          intro h
-          cases h
-      | blockedWriteback _ =>
-        intro _
-        rwa [hst] at hbp
-      | stepped | trapped =>
-        intro h
-        cases h
+        | quantum | fifoFull _ => exact fun _ => by rwa [hst] at hbp
+        | _ => exact fun h => nomatch h
+      | blockedWriteback _ => exact fun _ => by rwa [hst] at hbp
+      | _ => exact fun h => nomatch h
     have hRun1 : bioCoreSteps 3 c₀ sh₀ (nonQuantumEnvs (pre ++ [e1.clkCount])) = (c1, sh1) := by
       have hEnv1 : nonQuantumEnvs (pre ++ [e1.clkCount]) = nonQuantumEnvs pre ++ [e1] := by
         simp only [nonQuantumEnvs, List.map_append, List.map_cons, List.map_nil]
@@ -1313,6 +1267,44 @@ theorem ghash_c3_persistent_multijob_exec
         rwa [hAdd] at hPollFin
       · simpa only [List.foldl_cons, hNext, hStep1.2.2] using hFold
 
+private theorem ct_traces_of_exec3_pair {bio₁ bio₂ : BioSystem} {clks : List (BitVec 30)}
+    {c1' c2' : BioCoreState} {sh1' sh2' : BioSharedState} {pcs : List (BitVec 32)}
+    (hOtherPc : ∀ c : CoreId, c ≠ 3 → (bio₁.cores.get c).pc = (bio₂.cores.get c).pc)
+    (hEn₁ : bio₁.coreEnabled.get 3 = true) (hEn₂ : bio₂.coreEnabled.get 3 = true)
+    (hEx1 : BioCoreExec3 (bio₁.cores.get 3) bio₁.shared clks c1' sh1' pcs)
+    (hEx2 : BioCoreExec3 (bio₂.cores.get 3) bio₂.shared clks c2' sh2' pcs)
+    (hPc1 : c1'.pc = 0x10#32) (hPc2 : c2'.pc = 0x10#32)
+    (hAdj : adjNe pcs 0x10#32 = true) :
+    (∀ st₁ st₂ : ImemRamState, ∀ inp : ImemRamIn,
+      (qImemRam.stepFn st₁.toQ inp.toQ).2 = (qImemRam.stepFn st₂.toQ inp.toQ).2) ∧
+    (∀ cid : CoreId,
+      corePcTrace cid bio₁ (clks.map fun clk => BioEvent.coreStep 3 clk) =
+        corePcTrace cid bio₂ (clks.map fun clk => BioEvent.coreStep 3 clk)) ∧
+    coreStatusTrace bio₁ (clks.map fun clk => BioEvent.coreStep 3 clk) =
+      coreStatusTrace bio₂ (clks.map fun clk => BioEvent.coreStep 3 clk) := by
+  refine ⟨fun st₁ st₂ inp => qImemRam_obs_irrelevant st₁ st₂ inp, fun cid => ?_, ?_⟩
+  · by_cases hc3 : cid = 3
+    · subst hc3
+      let f : Fin (clks.length + 1) → BitVec 32 := fun i =>
+        if hlt : i.val < clks.length then pcs[i.val]'(hEx1.pcs_len.symm ▸ hlt) else 0x10#32
+      have hRun : ∀ (bio : BioSystem) (c' : BioCoreState) (sh' : BioSharedState),
+          bio.coreEnabled.get 3 = true →
+          BioCoreExec3 (bio.cores.get 3) bio.shared clks c' sh' pcs → c'.pc = 0x10#32 →
+          corePcTrace 3 bio (clks.map fun clk => BioEvent.coreStep 3 clk) = List.ofFn f :=
+        fun bio c' sh' hEn hEx hPc => corePcTrace_coreRun_self bio 3 clks hEn f fun k hk => by
+          dsimp only [f]
+          by_cases hlt : k < clks.length
+          · simp only [hlt, ↓reduceDIte]
+            exact hEx.pcs_at k hlt
+          · have hkEq : k = clks.length := by omega
+            subst hkEq
+            simp only [Nat.lt_irrefl, ↓reduceDIte, List.take_length, hEx.run_eq, hPc]
+      exact (hRun bio₁ c1' sh1' hEn₁ hEx1 hPc1).trans (hRun bio₂ c2' sh2' hEn₂ hEx2 hPc2).symm
+    · rw [corePcTrace_coreRun_other bio₁ 3 cid hc3 clks hEn₁,
+          corePcTrace_coreRun_other bio₂ 3 cid hc3 clks hEn₂, hOtherPc cid hc3]
+  · rw [coreStatusTrace_eq_replicate_stepped hEn₁ hEx1 (hPc1 ▸ hAdj),
+        coreStatusTrace_eq_replicate_stepped hEn₂ hEx2 (hPc2 ▸ hAdj)]
+
 /-- **Headline 6a (`ghash_c3_ct_and_private_sram`, ZERO Kraken TCB):**
 Universal secret-independent **4-core `BioSystem.corePcTrace` + `coreStatusTrace` equality** for
 BOTH `GhashUpdate` and `GhashOneShot` across arbitrary secret keys `H₁, H₂`, arbitrary accumulators
@@ -1362,49 +1354,11 @@ theorem ghash_c3_ct_and_private_sram
   obtain ⟨c2', sh2', hEx2, hPoll2', _, _, _, _, _, _, _⟩ :=
     ghash_core3_ghash_exec_blocks hRelImp clks (hSameLen ▸ hLen) hPoll₂ hNew₂ hOp₂ hPtr₂ hNum₂
       hF0₂ hF1₂ hBuf₂ hDma₂ hK₂
-  refine ⟨fun st₁ st₂ inp => qImemRam_obs_irrelevant st₁ st₂ inp, fun cid => ?_, ?_⟩
-  · by_cases hc3 : cid = 3
-    · subst hc3
-      let pcs1 := if isOneShot then oneShotPcs blocks₁.length reloadH resetY
-                  else updatePcs blocks₁.length resetY
-      let f : Fin (clks.length + 1) → BitVec 32 := fun i =>
-        if hlt : i.val < clks.length then pcs1[i.val]'(hEx1.pcs_len.symm ▸ hlt)
-        else 0x10#32
-      have hT1 := corePcTrace_coreRun_self bio₁ 3 clks hEn₁ f fun k hk => by
-        dsimp only [f]
-        by_cases hlt : k < clks.length
-        · simp only [hlt, ↓reduceDIte]
-          exact hEx1.pcs_at k hlt
-        · have hkEq : k = clks.length := by omega
-          subst hkEq
-          simp only [Nat.lt_irrefl, ↓reduceDIte, List.take_length, hEx1.run_eq, hPoll1'.2.2.1]
-      have hT2 := corePcTrace_coreRun_self bio₂ 3 clks hEn₂ f fun k hk => by
-        dsimp only [f]
-        by_cases hlt : k < clks.length
-        · simp only [hlt, ↓reduceDIte]
-          rw [hEx2.pcs_at k hlt]
-          dsimp only [pcs1]
-          simp only [hSameLen]
-        · have hkEq : k = clks.length := by omega
-          subst hkEq
-          simp only [Nat.lt_irrefl, ↓reduceDIte, List.take_length, hEx2.run_eq, hPoll2'.2.2.1]
-      exact hT1.trans hT2.symm
-    · rw [corePcTrace_coreRun_other bio₁ 3 cid hc3 clks hEn₁,
-          corePcTrace_coreRun_other bio₂ 3 cid hc3 clks hEn₂, hOtherPc cid hc3]
-  · have hAdj1 : adjNe (if isOneShot then oneShotPcs blocks₁.length reloadH resetY
-        else updatePcs blocks₁.length resetY) c1'.pc = true := by
-      rw [hPoll1'.2.2.1]
+  exact ct_traces_of_exec3_pair hOtherPc hEn₁ hEn₂ hEx1 (hSameLen.symm ▸ hEx2)
+    hPoll1'.2.2.1 hPoll2'.2.2.1 (by
       cases isOneShot with
       | false => exact updatePcs_adjNe blocks₁.length hBuf₁.1 resetY
-      | true => exact oneShotPcs_adjNe blocks₁.length hBuf₁.1 reloadH resetY
-    have hAdj2 : adjNe (if isOneShot then oneShotPcs blocks₂.length reloadH resetY
-        else updatePcs blocks₂.length resetY) c2'.pc = true := by
-      rw [hPoll2'.2.2.1]
-      cases isOneShot with
-      | false => exact updatePcs_adjNe blocks₂.length hBuf₂.1 resetY
-      | true => exact oneShotPcs_adjNe blocks₂.length hBuf₂.1 reloadH resetY
-    rw [coreStatusTrace_eq_replicate_stepped hEn₁ hEx1 hAdj1,
-        coreStatusTrace_eq_replicate_stepped hEn₂ hEx2 hAdj2]
+      | true => exact oneShotPcs_adjNe blocks₁.length hBuf₁.1 reloadH resetY)
 
 /-- **Headline 6b (`ghash_c3_setKey_ct`, ZERO Kraken TCB):**
 Universal secret-independent **4-core `BioSystem.corePcTrace` + `coreStatusTrace` equality** for
@@ -1440,33 +1394,8 @@ theorem ghash_c3_setKey_ct
   obtain ⟨c2', sh2', hEx2, hPoll2', _, _, _, _, _, _⟩ :=
     ghash_core3_setKey_exec clks (hLen.trans ghashSetKeySteps_eq.symm)
       hPoll₂ hNew₂ hOp₂ (mkH _ _ hK₂)
-  refine ⟨fun st₁ st₂ inp => qImemRam_obs_irrelevant st₁ st₂ inp, fun cid => ?_, ?_⟩
-  · by_cases hc3 : cid = 3
-    · subst hc3
-      let f : Fin (clks.length + 1) → BitVec 32 := fun i =>
-        if hlt : i.val < clks.length then setKeyPcs[i.val]'(hEx1.pcs_len.symm ▸ hlt)
-        else 0x10#32
-      have hT1 := corePcTrace_coreRun_self bio₁ 3 clks hEn₁ f fun k hk => by
-        dsimp only [f]
-        by_cases hlt : k < clks.length
-        · simp only [hlt, ↓reduceDIte]
-          exact hEx1.pcs_at k hlt
-        · have hkEq : k = clks.length := by omega
-          subst hkEq
-          simp only [Nat.lt_irrefl, ↓reduceDIte, List.take_length, hEx1.run_eq, hPoll1'.2.2.1]
-      have hT2 := corePcTrace_coreRun_self bio₂ 3 clks hEn₂ f fun k hk => by
-        dsimp only [f]
-        by_cases hlt : k < clks.length
-        · simp only [hlt, ↓reduceDIte]
-          exact hEx2.pcs_at k hlt
-        · have hkEq : k = clks.length := by omega
-          subst hkEq
-          simp only [Nat.lt_irrefl, ↓reduceDIte, List.take_length, hEx2.run_eq, hPoll2'.2.2.1]
-      exact hT1.trans hT2.symm
-    · rw [corePcTrace_coreRun_other bio₁ 3 cid hc3 clks hEn₁,
-          corePcTrace_coreRun_other bio₂ 3 cid hc3 clks hEn₂, hOtherPc cid hc3]
-  · rw [coreStatusTrace_eq_replicate_stepped hEn₁ hEx1 (hPoll1'.2.2.1 ▸ setKeyPcs_adjNe),
-        coreStatusTrace_eq_replicate_stepped hEn₂ hEx2 (hPoll2'.2.2.1 ▸ setKeyPcs_adjNe)]
+  exact ct_traces_of_exec3_pair hOtherPc hEn₁ hEn₂ hEx1 hEx2
+    hPoll1'.2.2.1 hPoll2'.2.2.1 setKeyPcs_adjNe
 
 /-- **Headline 7a (`ghash_c3_qPicoRv32_boot`, ZERO Kraken TCB):**
 Direct fabricated `1,202`-FF Quartz `qPicoRv32` (`runPicoCoreStream 3` + `CoreBoundaryRel 3`) lift
@@ -1700,7 +1629,8 @@ theorem ghash_c3_fair_terminates
       | host _ => cases (hE ▸ hevk)
   -- Apply `Kraken.leadsTo_rank_zero_of_wf1` on real countdown rank `ghashStepRank steps evs`!
   have hMono : ∀ i, ghashStepRank steps evs (i + 1) ≤ ghashStepRank steps evs i := fun i => by
-    simp only [ghashStepRank, countCore3Steps]; split <;> omega
+    simp only [ghashStepRank, countCore3Steps]
+    split <;> omega
   have hWf : Kraken.WeakFairOn
       (fun i => 0 < ghashStepRank steps evs i)
       (fun i => ghashStepRank steps evs (i + 1) < ghashStepRank steps evs i) := by
@@ -1715,36 +1645,23 @@ theorem ghash_c3_fair_terminates
   have hExEq : ∃ j, countCore3Steps evs j = steps := by
     suffices h : ∀ n, steps ≤ countCore3Steps evs n → ∃ j, countCore3Steps evs j = steps from
       h j0 (by
-        simp only [ghashStepRank] at hj0
-        omega)
+          simp only [ghashStepRank] at hj0
+          omega)
     intro n
     induction n with
     | zero =>
       intro hGe
-      refine ⟨0, ?_⟩
-      simp [countCore3Steps] at hGe ⊢
-      omega
+      exact ⟨0, by
+        simp [countCore3Steps] at hGe ⊢
+        omega⟩
     | succ k ih =>
       intro hGe
       by_cases hk : steps ≤ countCore3Steps evs k
       · exact ih hk
-      · refine ⟨k + 1, ?_⟩
-        simp only [countCore3Steps] at hGe ⊢
-        cases hEk : evs k with
-        | coreStep cid _ =>
-          by_cases h3 : cid = 3
-          · subst h3
-            simp only [hEk] at hGe ⊢
-            omega
-          · rcases cid with ⟨n, hn⟩
-            match n, hn with
-            | 0, _ | 1, _ | 2, _ =>
-              simp only [hEk] at hGe ⊢
-              omega
-            | 3, _ => exact absurd rfl h3
-        | _ =>
-          simp only [hEk] at hGe ⊢
-          omega
+      · have hinc : countCore3Steps evs (k + 1) ≤ countCore3Steps evs k + 1 := by
+          simp only [countCore3Steps]
+          split <;> omega
+        exact ⟨k + 1, by omega⟩
   obtain ⟨j, hjEq⟩ := hExEq
   have hInvJ := hTrInv j (Nat.le_of_eq hjEq)
   have hRes := ghash_c3_ghash_exec hRelImp (clksUpTo evs j) (by rw [clksUpTo_length, hjEq])
@@ -1828,40 +1745,17 @@ private theorem ghashInitExtMem_dma_word (i : Nat)
     (hi : i < (ghashBlocksToWords (katTc2Blocks.map words4ToGhashBlock)).length) :
     ghashInitExtMem.readWord ((0x50000080#32 + BitVec.ofNat 32 (4 * i)).extractLsb' 2 30) =
       (ghashBlocksToWords (katTc2Blocks.map words4ToGhashBlock))[i] := by
+  have h8 : ∀ j : Fin 8,
+      ghashInitExtMem.readWord ((0x50000080#32 + BitVec.ofNat 32 (4 * j.val)).extractLsb' 2 30) =
+        (ghashBlocksToWords (katTc2Blocks.map words4ToGhashBlock)).getD j.val 0#32 := by
+    decide +kernel
   have hL : (ghashBlocksToWords (katTc2Blocks.map words4ToGhashBlock)).length = 8 := by
     decide +kernel
-  have hi8 : i < 8 := hL ▸ hi
-  match i, hi8 with
-  | 0, _ => exact (by decide +kernel :
-      ghashInitExtMem.readWord ((0x50000080#32 + BitVec.ofNat 32 0).extractLsb' 2 30) =
-        (ghashBlocksToWords (katTc2Blocks.map words4ToGhashBlock))[0]'(by decide +kernel))
-  | 1, _ => exact (by decide +kernel :
-      ghashInitExtMem.readWord ((0x50000080#32 + BitVec.ofNat 32 4).extractLsb' 2 30) =
-        (ghashBlocksToWords (katTc2Blocks.map words4ToGhashBlock))[1]'(by decide +kernel))
-  | 2, _ => exact (by decide +kernel :
-      ghashInitExtMem.readWord ((0x50000080#32 + BitVec.ofNat 32 8).extractLsb' 2 30) =
-        (ghashBlocksToWords (katTc2Blocks.map words4ToGhashBlock))[2]'(by decide +kernel))
-  | 3, _ => exact (by decide +kernel :
-      ghashInitExtMem.readWord ((0x50000080#32 + BitVec.ofNat 32 12).extractLsb' 2 30) =
-        (ghashBlocksToWords (katTc2Blocks.map words4ToGhashBlock))[3]'(by decide +kernel))
-  | 4, _ => exact (by decide +kernel :
-      ghashInitExtMem.readWord ((0x50000080#32 + BitVec.ofNat 32 16).extractLsb' 2 30) =
-        (ghashBlocksToWords (katTc2Blocks.map words4ToGhashBlock))[4]'(by decide +kernel))
-  | 5, _ => exact (by decide +kernel :
-      ghashInitExtMem.readWord ((0x50000080#32 + BitVec.ofNat 32 20).extractLsb' 2 30) =
-        (ghashBlocksToWords (katTc2Blocks.map words4ToGhashBlock))[5]'(by decide +kernel))
-  | 6, _ => exact (by decide +kernel :
-      ghashInitExtMem.readWord ((0x50000080#32 + BitVec.ofNat 32 24).extractLsb' 2 30) =
-        (ghashBlocksToWords (katTc2Blocks.map words4ToGhashBlock))[6]'(by decide +kernel))
-  | 7, _ => exact (by decide +kernel :
-      ghashInitExtMem.readWord ((0x50000080#32 + BitVec.ofNat 32 28).extractLsb' 2 30) =
-        (ghashBlocksToWords (katTc2Blocks.map words4ToGhashBlock))[7]'(by decide +kernel))
+  simpa [List.getD, hi] using h8 ⟨i, hL ▸ hi⟩
 
 /-- **Headline 10 (`ghash_c3_init_exists`, ZERO Kraken TCB):**
-Concrete **non-vacuity witness** constructing an explicit reset `BioCoreState`, `BioSharedState`,
-`FilterConfig` (IFRAM0 Window 0 = 124 KiB `[0x5000_0000, 0x5001_F000)`, `periGutter = 0x5000_004C`),
-Core 3 IMEM loaded with `ghash_shoup22_dma_c3`, and NIST SP 800-38D TC2 mailbox + DMA buffer,
-proving ALL hypotheses of boot and end-to-end `GhashOneShot` are simultaneously satisfiable! -/
+Concrete non-vacuity witness constructing an explicit reset `BioCoreState`, `BioSharedState`,
+`FilterConfig`, Core 3 IMEM, and NIST SP 800-38D TC2 mailbox + DMA buffer. -/
 theorem ghash_c3_init_exists :
     ∃ (c₀ : BioCoreState) (sh₀ : BioSharedState),
       c₀.trapped = false ∧ c₀.pendingWb = none ∧ c₀.pc = 0#32 ∧
@@ -1886,42 +1780,15 @@ theorem ghash_c3_init_exists :
   let c₀ : BioCoreState := { pc := 0#32, trapped := false, pendingWb := none }
   let sh₀ : BioSharedState :=
     { imems := (Vec4.replicate {}).set 3 im3, filter := flt, extMem := ghashInitExtMem }
-  refine ⟨c₀, sh₀, rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · intro idx hidx
-    have hlen : (imemWordsOfImage ghash_shoup22_dma_c3).length = 177 := ghashImemWords_length
-    change (((Vec4.replicate {}).set 3 im3).get 3).readWord (BitVec.ofNat 10 idx) = _
-    rw [Vec4.get_set_same]
-    simpa using loadImemWords_read (imemWordsOfImage ghash_shoup22_dma_c3) 0 idx hidx (by omega)
-  · refine ⟨rfl, rfl, by decide, by decide, rfl, rfl, rfl, rfl⟩
-  · change ghashInitExtMem.readWord ((0x50000004#32).extractLsb' 2 30) = 1#32
-    decide +kernel
-  · change ghashInitExtMem.readWord ((0x50000008#32).extractLsb' 2 30) = 0#32
-    decide +kernel
-  · change ghashInitExtMem.readWord ((0x5000000C#32 + BitVec.ofNat 32 0).extractLsb' 2 30) = 3#32
-    decide +kernel
-  · change ghashInitExtMem.readWord ((0x5000000C#32 + BitVec.ofNat 32 8).extractLsb' 2 30) =
-      0x50000080#32
-    decide +kernel
-  · change ghashInitExtMem.readWord ((0x5000000C#32 + BitVec.ofNat 32 12).extractLsb' 2 30) = 2#32
-    decide +kernel
-  · change (ghashInitExtMem.readWord
-      ((0x5000000C#32 + BitVec.ofNat 32 16).extractLsb' 2 30)).getLsbD 0 = true
-    decide +kernel
-  · change (ghashInitExtMem.readWord
-      ((0x5000000C#32 + BitVec.ofNat 32 16).extractLsb' 2 30)).getLsbD 1 = true
-    decide +kernel
-  · unfold ghashMbHKey
-    apply congrArg words4ToGhashBlock
-    change (ghashInitExtMem.readWord ((0x5000000C#32 + BitVec.ofNat 32 20).extractLsb' 2 30),
-      ghashInitExtMem.readWord ((0x5000000C#32 + BitVec.ofNat 32 24).extractLsb' 2 30),
-      ghashInitExtMem.readWord ((0x5000000C#32 + BitVec.ofNat 32 28).extractLsb' 2 30),
-      ghashInitExtMem.readWord ((0x5000000C#32 + BitVec.ofNat 32 32).extractLsb' 2 30)) = katTc2H
-    decide +kernel
-  · refine ⟨by decide, by decide, by decide, by decide, ?_⟩
-    unfold ghashWindow0End
-    dsimp only [sh₀, flt, katTc2Blocks]
-    decide
-  · exact ghashInitExtMem_dma_word
+  refine ⟨c₀, sh₀, rfl, rfl, rfl, ?_, ⟨rfl, rfl, by decide, by decide, rfl, rfl, rfl, rfl⟩,
+    by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+    by decide +kernel, by decide +kernel, by decide +kernel,
+    ⟨by decide, by decide, by decide, by decide, by decide⟩, ghashInitExtMem_dma_word⟩
+  intro idx hidx
+  have hlen : (imemWordsOfImage ghash_shoup22_dma_c3).length = 177 := ghashImemWords_length
+  change (((Vec4.replicate {}).set 3 im3).get 3).readWord (BitVec.ofNat 10 idx) = _
+  rw [Vec4.get_set_same]
+  simpa using loadImemWords_read (imemWordsOfImage ghash_shoup22_dma_c3) 0 idx hidx (by omega)
 
 end
 

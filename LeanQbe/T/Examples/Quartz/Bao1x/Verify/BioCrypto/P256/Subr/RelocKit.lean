@@ -131,7 +131,8 @@ private theorem list_drop_take_append {α : Type} (xs ys : List α) (skip count 
       rw [h0, List.take_zero, List.append_nil]
     · simp only [hrem, ↓reduceIte]
       have h1 : count - (xs.drop skip).length = count - ((xs.drop skip).take count).length := by
-        simp [List.length_drop, hlen]; omega
+        simp [List.length_drop, hlen]
+        omega
       rw [h1]
   · simp only [h, ↓reduceIte, List.drop_append]
     have h1 : xs.drop skip = [] := List.drop_eq_nil_iff.mpr (by omega)
@@ -140,7 +141,9 @@ private theorem list_drop_take_append {α : Type} (xs ys : List α) (skip count 
 private theorem chunksSliceHws_eq (cs : List (List (BitVec 16))) :
     ∀ skip count, chunksSliceHws cs skip count = (cs.flatten.drop skip).take count := by
   induction cs with
-  | nil => intro skip count; cases count <;> simp [chunksSliceHws]
+  | nil =>
+    intro skip count
+    cases count <;> simp [chunksSliceHws]
   | cons c rest ih =>
     intro skip count
     cases count with
@@ -153,7 +156,8 @@ private theorem chunksSliceHws_eq (cs : List (List (BitVec 16))) :
       · dsimp only
         split
         · rfl
-        · rw [ih 0]; simp
+        · rw [ih 0]
+          simp
       · exact ih (skip - c.length) (k + 1)
 
 private theorem regionToHalfwords_len (r : BioTextRegion) :
@@ -169,7 +173,9 @@ private theorem regionToHalfwords_len (r : BioTextRegion) :
     simp only [BioTextRegion.toHalfwords, List.length_flatten, List.map_map]
     induction ws with
     | nil => rfl
-    | cons w rest ih => simp [word32ToHalfwords, ih]; omega
+    | cons w rest ih =>
+      simp [word32ToHalfwords, ih]
+      omega
 
 private theorem regionsToHalfwords_len_eq (rs : List BioTextRegion) :
     (regionsToHalfwords rs).length = bioRegionsHwLen rs := by
@@ -184,7 +190,9 @@ private theorem regionsSliceHws_eq (rs : List BioTextRegion) :
     ∀ skip count,
       regionsSliceHws rs skip count = ((regionsToHalfwords rs).drop skip).take count := by
   induction rs with
-  | nil => intro skip count; cases count <;> simp [regionsSliceHws, regionsToHalfwords]
+  | nil =>
+    intro skip count
+    cases count <;> simp [regionsSliceHws, regionsToHalfwords]
   | cons r rest ih =>
     intro skip count
     cases count with
@@ -199,7 +207,8 @@ private theorem regionsSliceHws_eq (rs : List BioTextRegion) :
         · rw [chunksSliceHws_eq]
           split
           · rfl
-          · rw [ih 0]; simp [regionsToHalfwords]
+          · rw [ih 0]
+            simp [regionsToHalfwords]
         · exact ih (skip - (cs.map List.length).sum) (k + 1)
       | haltTrap n =>
         simp only [regionsSliceHws, regionsToHalfwords, List.map_cons, List.flatten_cons]
@@ -212,7 +221,8 @@ private theorem regionsSliceHws_eq (rs : List BioTextRegion) :
           rw [hdt, List.length_replicate]
           split
           · rfl
-          · rw [ih 0]; simp [regionsToHalfwords]
+          · rw [ih 0]
+            simp [regionsToHalfwords]
         · exact ih (skip - n) (k + 1)
       | inlinePool ws =>
         simp only [regionsSliceHws, regionsToHalfwords, List.map_cons, List.flatten_cons,
@@ -222,7 +232,8 @@ private theorem regionsSliceHws_eq (rs : List BioTextRegion) :
         split
         · split
           · rfl
-          · rw [ih 0]; simp [regionsToHalfwords]
+          · rw [ih 0]
+            simp [regionsToHalfwords]
         · exact ih (skip - (ws.map word32ToHalfwords).flatten.length) (k + 1)
 
 private theorem bioHalfwordsToBytes_fold_eq (hws : List (BitVec 16)) (ba : ByteArray) :
@@ -263,7 +274,9 @@ private theorem bioHalfwordsToBytes_fold_eq (hws : List (BitVec 16)) (ba : ByteA
       by_cases hlt : j < ba.size
       · rw [dite_eq_left hlt]
         simp only [hlt, ↓reduceIte]
-        have hlt1 : j < (ba.push b0).size := by simp [ByteArray.size_push]; omega
+        have hlt1 : j < (ba.push b0).size := by
+          simp [ByteArray.size_push]
+          omega
         change ((ba.data.push b0).push b1)[j] = ba.data[j]
         rw [Array.getElem_push_lt hlt1, Array.getElem_push_lt hlt]
       · by_cases heq : j = ba.size
@@ -298,7 +311,9 @@ private theorem bioHalfwordsToBytes_fold_eq (hws : List (BitVec 16)) (ba : ByteA
         simp only [hge, ↓reduceIte]
         have h01 : i = 0 ∨ i = 1 := by omega
         rcases h01 with rfl | rfl <;> simp [b0, b1]
-      · have hi' : i - 2 < 2 * rest.length := by simp at hi; omega
+      · have hi' : i - 2 < 2 * rest.length := by
+          simp at hi
+          omega
         have heq : ba.size + i = ba'.size + (i - 2) := by omega
         rw [heq, ihSuf (i - 2) hi']
         have hdiv : i / 2 = (i - 2) / 2 + 1 := by omega
@@ -326,17 +341,26 @@ theorem subImageAt_bioImage_of_hwSlice {img : BioCryptoImage} {subrHws : List (B
     simpa [bioHalfwordsToBytes] using hsub.1
   have hstartLt : startOff < 2 ^ 32 := by omega
   have hsubBaseNat : (BitVec.ofNat 32 startOff).toNat = startOff := by
-    simp only [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt hstartLt
+    simp only [BitVec.toNat_ofNat]
+    exact Nat.mod_eq_of_lt hstartLt
   have htake : (img.textHalfwords.drop (startOff / 2)).take subrHws.length = subrHws := by
     rw [BioCryptoImage.textHalfwords, ← regionsSliceHws_eq]
     exact hslice
   have hbound : startOff + subrHws.length * 2 ≤ 2 * img.textHalfwords.length := by
-    rw [hlenImg]; omega
+    rw [hlenImg]
+    omega
   have hstartLt : startOff < 2 ^ 32 := by omega
   have hsubBaseNat : (BitVec.ofNat 32 startOff).toNat = startOff := by
-    simp only [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt hstartLt
-  refine ⟨by rw [hszImg, hlenImg]; simp only [BitVec.toNat_ofNat]; omega,
-    by simp, by rw [hszImg, hszSub, hlenImg, hsubBaseNat]; simp only [BitVec.toNat_ofNat]; omega,
+    simp only [BitVec.toNat_ofNat]
+    exact Nat.mod_eq_of_lt hstartLt
+  refine ⟨(by
+      rw [hszImg, hlenImg]
+      simp only [BitVec.toNat_ofNat]
+      omega),
+    by simp, (by
+      rw [hszImg, hszSub, hlenImg, hsubBaseNat]
+      simp only [BitVec.toNat_ofNat]
+      omega),
     fun i hi => ?_⟩
   rw [hszSub] at hi
   rw [hsubBaseNat, show (0#32 : BitVec 32).toNat = 0 from rfl, Nat.sub_zero]
@@ -352,7 +376,8 @@ theorem subImageAt_bioImage_of_hwSlice {img : BioCryptoImage} {subrHws : List (B
   have hltImg : (startOff + i) / 2 < img.textHalfwords.length := by omega
   have hhw : img.textHalfwords[(startOff + i) / 2]'hltImg = subrHws[i / 2]'hltSub := by
     have hget : ((img.textHalfwords.drop (startOff / 2)).take subrHws.length)[i / 2]'(by
-        rw [htake]; exact hltSub) = subrHws[i / 2]'hltSub := by
+        rw [htake]
+        exact hltSub) = subrHws[i / 2]'hltSub := by
       simp only [htake]
     rw [List.getElem_take, List.getElem_drop] at hget
     simpa only [hdiv] using hget
@@ -485,14 +510,22 @@ theorem fetchDecode_reloc {subr : ByteArray} {subrBase : BitVec 32} {off sz : Na
         · rename_i h4
           simp only [h4, ↓reduceIte]
           cases hd : decode32 .RV32 (readU32LE subr off) with
-          | none => rw [hd] at hdec; cases hdec
-          | some i => rw [hd] at hdec; exact hdec
+          | none =>
+            rw [hd] at hdec
+            cases hdec
+          | some i =>
+            rw [hd] at hdec
+            exact hdec
         · cases hdec
       · rename_i h16
         simp only [h16]
         cases hd : decode16 .RV32 (readU16LE subr off) with
-        | none => rw [hd] at hdec; cases hdec
-        | some i => rw [hd] at hdec; exact hdec
+        | none =>
+          rw [hd] at hdec
+          cases hdec
+        | some i =>
+          rw [hd] at hdec
+          exact hdec
     · cases hdec
   · cases hdec
 
@@ -714,7 +747,9 @@ theorem reloc_alu_step {subr : ByteArray} {subrBase : BitVec 32} {off sz : Nat} 
         MachineData.setReg, Operation.leakEvents, Operation.ctClass, Kraken.Effects.All]
       rw [hpc32, pcAt_add_off]
       exact hcont
-    | _ => simp only [isAluOp32] at halu; cases halu
+    | _ =>
+      simp only [isAluOp32] at halu
+      cases halu
 
 /-- **Relocatable Multi-Instruction Reflective ALU-Block Rule (`reloc_aluBlock_step`):**
 steps a concrete list `ops` of pure-ALU RV32IM instructions in ONE theorem call from a single
@@ -736,7 +771,9 @@ theorem reloc_aluBlock_step {subr : ByteArray} {subrBase : BitVec 32} {off : Nat
     rcases hd with ⟨sz, op⟩
     simp only [List.length_cons, decodeAluBlock] at hblk
     cases hdec : decodeAt subr off with
-    | none => rw [hdec] at hblk; cases hblk
+    | none =>
+      rw [hdec] at hblk
+      cases hblk
     | some p =>
       rcases p with ⟨sz', ins⟩
       rw [hdec] at hblk
@@ -902,7 +939,9 @@ theorem reloc_jal_step {subr : ByteArray} {subrBase : BitVec 32} {off sz : Nat}
     MachineData.setReg, ConstExpr.evalBranchTarget, Operation.leakEvents, Operation.ctClass,
     Kraken.Effects.All]
   have hbt : pcAt subrBase off + delta = pcAt subrBase ((off : Int) + delta.toInt).toNat := by
-    conv => lhs; rw [← int64_ofInt_toInt delta]
+    conv =>
+      lhs
+      rw [← int64_ofInt_toInt delta]
     exact pcAt_add_int hlo hhi (by omega)
   have hev := pcAt_even hal hpar
   change Kraken.Effects.All
@@ -917,6 +956,57 @@ theorem reloc_jal_step {subr : ByteArray} {subrBase : BitVec 32} {off sz : Nat}
       else _)
   rw [hbt, hev, ite_eq_left rfl, pcAt_nextPc, pcAt_setWidth32, pcAt_setWidth32, pcAt_setWidth32]
   exact hcont
+
+private theorem reloc_branch_common {subr : ByteArray} {subrBase : BitVec 32} {off sz : Nat}
+    {delta : Int64} {op : Operation} {taken : Bool}
+    {d : MachineData 32} {tr : LeakTrace 32} {post : MachineStateCT 32 → Prop}
+    (hal : subrBase.toNat % 2 = 0) (hfit : subrBase.toNat + subr.size ≤ 2 ^ 32)
+    (hoff : off < subr.size)
+    (hdec : decodeAt subr off = some (sz, ⟨op⟩))
+    (hop :
+      (∃ r1 r2, op = .BNE r1 r2 (.int64 delta) ∧ taken = (d.regs.get r1 != d.regs.get r2)) ∨
+      (∃ r1 r2, op = .BEQ r1 r2 (.int64 delta) ∧ taken = (d.regs.get r1 == d.regs.get r2)) ∨
+      (∃ r1 r2, op = .BGE r1 r2 (.int64 delta) ∧ taken = !(d.regs.get r1).slt (d.regs.get r2)))
+    (hlo : taken = true → 0 ≤ (off : Int) + delta.toInt)
+    (hhi : taken = true → subrBase.toNat + ((off : Int) + delta.toInt).toNat < 2 ^ 32)
+    (hpar : taken = true → ((off : Int) + delta.toInt).toNat % 2 = 0)
+    (hcont :
+      let nextPc :=
+        if taken then pcAt subrBase ((off : Int) + delta.toInt).toNat
+        else pcAt subrBase (off + sz)
+      Eventually (byteStepCT Config.rv32imc CtProfile.bao1x subr subrBase) post
+        ⟨⟨d, nextPc⟩, tr ++ [.fetch (subrBase + BitVec.ofNat 32 off) sz, .branch taken]⟩) :
+    Eventually (byteStepCT Config.rv32imc CtProfile.bao1x subr subrBase) post
+      ⟨⟨d, pcAt subrBase off⟩, tr⟩ := by
+  refine byteStepCT_fetch_step (fetchDecode_reloc hal hfit hoff hdec) ?_
+  rcases hop with ⟨r1, r2, rfl, htk⟩ | ⟨r1, r2, rfl, htk⟩ | ⟨r1, r2, rfl, htk⟩
+  all_goals
+    dsimp only [execDecodedCT, execDecoded, Instr.interp, Directive.interp, Operation.interp,
+      ConstExpr.evalBranchTarget, Operation.leakEvents, Operation.ctClass, Operation.isTaken,
+      Kraken.Effects.All]
+    rw [pcAt_nextPc, pcAt_setWidth32, ← htk]
+    cases ht : taken with
+    | false =>
+      simp only [ht, Bool.false_eq_true, ↓reduceIte] at hcont ⊢
+      exact hcont
+    | true =>
+      simp only [ht, ↓reduceIte] at hcont ⊢
+      have hbt : pcAt subrBase off + delta = pcAt subrBase ((off : Int) + delta.toInt).toNat := by
+        conv =>
+          lhs
+          rw [← int64_ofInt_toInt delta]
+        exact pcAt_add_int (hlo ht) (hhi ht) (by omega)
+      have hev := pcAt_even hal (hpar ht)
+      rw [hbt]
+      change Kraken.Effects.All _
+        (if ((pcAt subrBase ((off : Int) + delta.toInt).toNat).toBitVec.setWidth 32).toNat % 2 = 0
+          then Kraken.Effects.done
+            { data := d,
+              pc := Int64.ofBitVec (((pcAt subrBase
+                ((off : Int) + delta.toInt).toNat).toBitVec.setWidth 32).zeroExtend 64) }
+          else _)
+      rw [hev, ite_eq_left rfl, pcAt_setWidth32]
+      exact hcont
 
 /-- Relocatable conditional branch (`BNE rs1, rs2, delta`) step under `CtProfile.bao1x`. -/
 theorem reloc_bne_step {subr : ByteArray} {subrBase : BitVec 32} {off sz : Nat}
@@ -937,32 +1027,8 @@ theorem reloc_bne_step {subr : ByteArray} {subrBase : BitVec 32} {off sz : Nat}
       Eventually (byteStepCT Config.rv32imc CtProfile.bao1x subr subrBase) post
         ⟨⟨d, nextPc⟩, tr ++ [.fetch (subrBase + BitVec.ofNat 32 off) sz, .branch taken]⟩) :
     Eventually (byteStepCT Config.rv32imc CtProfile.bao1x subr subrBase) post
-      ⟨⟨d, pcAt subrBase off⟩, tr⟩ := by
-  refine byteStepCT_fetch_step (fetchDecode_reloc hal hfit hoff hdec) ?_
-  dsimp only [execDecodedCT, execDecoded, Instr.interp, Directive.interp, Operation.interp,
-    ConstExpr.evalBranchTarget, Operation.leakEvents, Operation.ctClass, Operation.isTaken,
-    Kraken.Effects.All]
-  rw [pcAt_nextPc, pcAt_setWidth32]
-  cases ht : (d.regs.get rs1 != d.regs.get rs2) with
-  | false =>
-    simp only [ht, Bool.false_eq_true, ↓reduceIte] at hcont ⊢
-    exact hcont
-  | true =>
-    simp only [ht, ↓reduceIte] at hcont ⊢
-    have hbt : pcAt subrBase off + delta = pcAt subrBase ((off : Int) + delta.toInt).toNat := by
-      conv => lhs; rw [← int64_ofInt_toInt delta]
-      exact pcAt_add_int (hlo ht) (hhi ht) (by omega)
-    have hev := pcAt_even hal (hpar ht)
-    rw [hbt]
-    change Kraken.Effects.All _
-      (if ((pcAt subrBase ((off : Int) + delta.toInt).toNat).toBitVec.setWidth 32).toNat % 2 = 0
-        then Kraken.Effects.done
-          { data := d,
-            pc := Int64.ofBitVec (((pcAt subrBase
-              ((off : Int) + delta.toInt).toNat).toBitVec.setWidth 32).zeroExtend 64) }
-        else _)
-    rw [hev, ite_eq_left rfl, pcAt_setWidth32]
-    exact hcont
+      ⟨⟨d, pcAt subrBase off⟩, tr⟩ :=
+  reloc_branch_common hal hfit hoff hdec (Or.inl ⟨rs1, rs2, rfl, rfl⟩) hlo hhi hpar hcont
 
 /-- Relocatable conditional branch (`BEQ rs1, rs2, delta`) step under `CtProfile.bao1x`. -/
 theorem reloc_beq_step {subr : ByteArray} {subrBase : BitVec 32} {off sz : Nat}
@@ -983,32 +1049,8 @@ theorem reloc_beq_step {subr : ByteArray} {subrBase : BitVec 32} {off sz : Nat}
       Eventually (byteStepCT Config.rv32imc CtProfile.bao1x subr subrBase) post
         ⟨⟨d, nextPc⟩, tr ++ [.fetch (subrBase + BitVec.ofNat 32 off) sz, .branch taken]⟩) :
     Eventually (byteStepCT Config.rv32imc CtProfile.bao1x subr subrBase) post
-      ⟨⟨d, pcAt subrBase off⟩, tr⟩ := by
-  refine byteStepCT_fetch_step (fetchDecode_reloc hal hfit hoff hdec) ?_
-  dsimp only [execDecodedCT, execDecoded, Instr.interp, Directive.interp, Operation.interp,
-    ConstExpr.evalBranchTarget, Operation.leakEvents, Operation.ctClass, Operation.isTaken,
-    Kraken.Effects.All]
-  rw [pcAt_nextPc, pcAt_setWidth32]
-  cases ht : (d.regs.get rs1 == d.regs.get rs2) with
-  | false =>
-    simp only [ht, Bool.false_eq_true, ↓reduceIte] at hcont ⊢
-    exact hcont
-  | true =>
-    simp only [ht, ↓reduceIte] at hcont ⊢
-    have hbt : pcAt subrBase off + delta = pcAt subrBase ((off : Int) + delta.toInt).toNat := by
-      conv => lhs; rw [← int64_ofInt_toInt delta]
-      exact pcAt_add_int (hlo ht) (hhi ht) (by omega)
-    have hev := pcAt_even hal (hpar ht)
-    rw [hbt]
-    change Kraken.Effects.All _
-      (if ((pcAt subrBase ((off : Int) + delta.toInt).toNat).toBitVec.setWidth 32).toNat % 2 = 0
-        then Kraken.Effects.done
-          { data := d,
-            pc := Int64.ofBitVec (((pcAt subrBase
-              ((off : Int) + delta.toInt).toNat).toBitVec.setWidth 32).zeroExtend 64) }
-        else _)
-    rw [hev, ite_eq_left rfl, pcAt_setWidth32]
-    exact hcont
+      ⟨⟨d, pcAt subrBase off⟩, tr⟩ :=
+  reloc_branch_common hal hfit hoff hdec (Or.inr (Or.inl ⟨rs1, rs2, rfl, rfl⟩)) hlo hhi hpar hcont
 
 /-- Relocatable conditional branch (`BGE rs1, rs2, delta`) step under `CtProfile.bao1x`. -/
 theorem reloc_bge_step {subr : ByteArray} {subrBase : BitVec 32} {off sz : Nat}
@@ -1030,32 +1072,8 @@ theorem reloc_bge_step {subr : ByteArray} {subrBase : BitVec 32} {off sz : Nat}
       Eventually (byteStepCT Config.rv32imc CtProfile.bao1x subr subrBase) post
         ⟨⟨d, nextPc⟩, tr ++ [.fetch (subrBase + BitVec.ofNat 32 off) sz, .branch taken]⟩) :
     Eventually (byteStepCT Config.rv32imc CtProfile.bao1x subr subrBase) post
-      ⟨⟨d, pcAt subrBase off⟩, tr⟩ := by
-  refine byteStepCT_fetch_step (fetchDecode_reloc hal hfit hoff hdec) ?_
-  dsimp only [execDecodedCT, execDecoded, Instr.interp, Directive.interp, Operation.interp,
-    ConstExpr.evalBranchTarget, Operation.leakEvents, Operation.ctClass, Operation.isTaken,
-    Kraken.Effects.All]
-  rw [pcAt_nextPc, pcAt_setWidth32]
-  cases ht : (!(d.regs.get rs1).slt (d.regs.get rs2)) with
-  | false =>
-    simp only [ht, Bool.false_eq_true, ↓reduceIte] at hcont ⊢
-    exact hcont
-  | true =>
-    simp only [ht, ↓reduceIte] at hcont ⊢
-    have hbt : pcAt subrBase off + delta = pcAt subrBase ((off : Int) + delta.toInt).toNat := by
-      conv => lhs; rw [← int64_ofInt_toInt delta]
-      exact pcAt_add_int (hlo ht) (hhi ht) (by omega)
-    have hev := pcAt_even hal (hpar ht)
-    rw [hbt]
-    change Kraken.Effects.All _
-      (if ((pcAt subrBase ((off : Int) + delta.toInt).toNat).toBitVec.setWidth 32).toNat % 2 = 0
-        then Kraken.Effects.done
-          { data := d,
-            pc := Int64.ofBitVec (((pcAt subrBase
-              ((off : Int) + delta.toInt).toNat).toBitVec.setWidth 32).zeroExtend 64) }
-        else _)
-    rw [hev, ite_eq_left rfl, pcAt_setWidth32]
-    exact hcont
+      ⟨⟨d, pcAt subrBase off⟩, tr⟩ :=
+  reloc_branch_common hal hfit hoff hdec (Or.inr (Or.inr ⟨rs1, rs2, rfl, rfl⟩)) hlo hhi hpar hcont
 
 
 /-! ## 4. Compact BitVec Carry/Borrow & Offset Helpers -/
@@ -1233,7 +1251,9 @@ theorem decodeAt_bioHalfwordsToBytes (hws : List (BitVec 16)) (off : Nat) (he : 
   · have h2 : off + 2 ≤ 2 * hws.length := by omega
     simp only [h2, ↓reduceIte, List.getElem?_eq_getElem h1]
     have hu16 : readU16LE (bioHalfwordsToBytes hws) off = hws[off / 2] := by
-      conv => lhs; rw [hoff]
+      conv =>
+        lhs
+        rw [hoff]
       exact readU16LE_bioHalfwordsToBytes hws (off / 2) h1
     rw [hu16]
     split
@@ -1241,7 +1261,9 @@ theorem decodeAt_bioHalfwordsToBytes (hws : List (BitVec 16)) (off : Nat) (he : 
       · have h4 : off + 4 ≤ 2 * hws.length := by omega
         simp only [h4, ↓reduceIte, List.getElem?_eq_getElem h3]
         have hu32 : readU32LE (bioHalfwordsToBytes hws) off = hws[off / 2 + 1] ++ hws[off / 2] := by
-          conv => lhs; rw [hoff]
+          conv =>
+            lhs
+            rw [hoff]
           exact readU32LE_bioHalfwordsToBytes hws (off / 2) h3
         rw [hu32]
       · have h4 : ¬ (off + 4 ≤ 2 * hws.length) := by omega
@@ -1264,7 +1286,9 @@ theorem decodeAluBlock_of_hws {hws : List (BitVec 16)} {off : Nat} {ops : List (
       decodeAluBlock (bioHalfwordsToBytes hws) off n = decodeHwsAluBlock hws (off / 2) n := by
     intro n
     induction n with
-    | zero => intro _ _; rfl
+    | zero =>
+      intro _ _
+      rfl
     | succ m ih =>
       intro off he'
       unfold decodeAluBlock decodeHwsAluBlock
@@ -1276,13 +1300,17 @@ theorem decodeAluBlock_of_hws {hws : List (BitVec 16)} {off : Nat} {ops : List (
         have hsz2 : sz = 2 ∨ sz = 4 := by
           unfold decodeHwsAt at hdec
           cases h0 : hws[off / 2]? with
-          | none => rw [h0] at hdec; cases hdec
+          | none =>
+            rw [h0] at hdec
+            cases hdec
           | some hw =>
             rw [h0] at hdec
             dsimp only at hdec
             split at hdec
             · cases h1 : hws[off / 2 + 1]? with
-              | none => rw [h1] at hdec; cases hdec
+              | none =>
+                rw [h1] at hdec
+                cases hdec
               | some hi =>
                 rw [h1] at hdec
                 cases hd : decode32 .RV32 (hi ++ hw) <;> simp [hd] at hdec

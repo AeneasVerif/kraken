@@ -101,7 +101,8 @@ theorem rvMulh_toInt (a b : BitVec 32) :
     exact Nat.mod_eq_of_lt (by omega)
   rw [BitVec.toInt_eq_toNat_cond, hhi_nat]
   have hq : ((p64.toNat / 2 ^ 32 : Nat) : Int) = (p64.toNat : Int) / 2 ^ 32 := by
-    rw [Int.natCast_ediv]; rfl
+    rw [Int.natCast_ediv]
+    rfl
   rw [hq, hp64_nat]
   split <;> split <;> omega
 
@@ -186,7 +187,9 @@ theorem fetchDecode_reloc {subr : ByteArray} {base : BitVec 32} {off sz : Nat} {
   by_cases hin0 : pcInImage 0#32 subr.size (Int64.ofNat off)
   · simp only [hin0, ↓reduceIte] at h0
     have hoffLt : off < subr.size := by
-      have := hin0.2.2; rw [hpc0] at this; simpa using this
+      have := hin0.2.2
+      rw [hpc0] at this
+      simpa using this
     have hpcB : (Int64.ofNat (base.toNat + off)).toUInt64.toNat = base.toNat + off := by
       have : base.toNat + off < 2 ^ 64 := by omega
       simp [Int64.ofNat, UInt64.toNat, Nat.mod_eq_of_lt this]
@@ -195,10 +198,13 @@ theorem fetchDecode_reloc {subr : ByteArray} {base : BitVec 32} {off sz : Nat} {
     simp only [hinB, ↓reduceIte]
     have hsub : (Int64.ofNat (base.toNat + off)).toUInt64.toNat - base.toNat =
         (Int64.ofNat off).toUInt64.toNat - (0#32).toNat := by
-      rw [hpcB, hpc0]; simp
+      rw [hpcB, hpc0]
+      simp
     have hal : (Int64.ofNat (base.toNat + off)).toUInt64.toNat % Config.rv32imc.ialign = 0 ↔
         (Int64.ofNat off).toUInt64.toNat % Config.rv32imc.ialign = 0 := by
-      rw [hpcB, hpc0]; simp [Config.ialign]; omega
+      rw [hpcB, hpc0]
+      simp [Config.ialign]
+      omega
     simp only [hal, hsub]
     exact h0
   · simp only [hin0, ↓reduceIte] at h0
@@ -221,16 +227,27 @@ private theorem fetchDecode_sz_bound {subr : ByteArray} {off sz : Nat} {ins : In
           · rename_i h4
             simp only [Config.rv32imc, Config.hasExt32] at h0
             cases hdec : decode32 .RV32 (readU32LE subr off) with
-            | none => rw [hdec] at h0; cases h0
-            | some _ => rw [hdec] at h0; cases h0; exact h4
+            | none =>
+              rw [hdec] at h0
+              cases h0
+            | some _ =>
+              rw [hdec] at h0
+              cases h0
+              exact h4
           · cases h0
         · rename_i h2 _
           cases hdec : decode16 .RV32 (readU16LE subr off) with
-          | none => rw [hdec] at h0; cases h0
-          | some _ => rw [hdec] at h0; cases h0; exact h2
+          | none =>
+            rw [hdec] at h0
+            cases h0
+          | some _ =>
+            rw [hdec] at h0
+            cases h0
+            exact h2
       · cases h0
     · cases h0
-  · simp only [hin, ↓reduceIte] at h0; cases h0
+  · simp only [hin, ↓reduceIte] at h0
+    cases h0
 
 private theorem int64_ofNat_toBitVec_toNat (n : Nat) (hn : n < 2 ^ 64) :
     (Int64.ofNat n).toBitVec.toNat = n := by
@@ -277,6 +294,26 @@ theorem eventually_mono {α : Type} {step : α → (α → Prop) → Prop} {P Q 
 private theorem regFile_get_set_ne (rf : RegFile 32) {r1 r2 : Reg} (hne : r1 ≠ r2)
     (v : BitVec 32) : (rf.set r1 v).get r2 = rf.get r2 := by
   cases r1 <;> cases r2 <;> first | exact absurd rfl hne | rfl
+
+private theorem rf_ne2 {rf : RegFile 32} {r1 r2 r : Reg} {v1 v2 x : BitVec 32}
+    (h : rf.get r = x) (h1 : r1 ≠ r := by decide) (h2 : r2 ≠ r := by decide) :
+    ((rf.set r1 v1).set r2 v2).get r = x := by
+  rw [regFile_get_set_ne _ h2, regFile_get_set_ne _ h1, h]
+
+private theorem rf_ne3 {rf : RegFile 32} {r1 r2 r3 r : Reg} {v1 v2 v3 x : BitVec 32}
+    (h : rf.get r = x) (h1 : r1 ≠ r := by decide) (h2 : r2 ≠ r := by decide)
+    (h3 : r3 ≠ r := by decide) : (((rf.set r1 v1).set r2 v2).set r3 v3).get r = x := by
+  rw [regFile_get_set_ne _ h3, regFile_get_set_ne _ h2, regFile_get_set_ne _ h1, h]
+
+private theorem fetchDecode_reloc_at {subr : ByteArray} {off k sz : Nat} {ins : Instr}
+    (hoff : off < 4096) (heven : off % 2 = 0) (hsz : subr.size ≤ 256) (hk : k < 2 ^ 32)
+    (h0 : fetchDecode Config.rv32imc subr 0#32 (Int64.ofNat k) = some (sz, ins)) :
+    fetchDecode Config.rv32imc subr (BitVec.ofNat 32 off) (Int64.ofNat (off + k)) =
+      some (sz, ins) := by
+  have hb : (BitVec.ofNat 32 off).toNat = off := by
+    simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : off < 2 ^ 32)]
+  have h := fetchDecode_reloc (base := BitVec.ofNat 32 off) (by omega) (by omega) hk h0
+  rwa [hb] at h
 
 /-- Position-independent relocation for `checkStraightLineBlock`: check a straight-line block
 ONCE at `base = 0#32` (`by decide`) and transfer to ANY even `base` with ZERO case-splitting! -/
@@ -344,8 +381,11 @@ theorem resident_montRedOne_ct_correct (e : BioCryptoImage × Nat × Nat × Nat)
   have hbaseNat : (BitVec.ofNat 32 e.2.2.2).toNat = e.2.2.2 := by
     simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : e.2.2.2 < 2 ^ 32)]
   have hfit : (BitVec.ofNat 32 e.2.2.2).toNat + residentMontRedOneSubr.size < 2 ^ 32 := by
-    rw [hbaseNat, show residentMontRedOneSubr.size = 12 by decide]; omega
-  have heven : (BitVec.ofNat 32 e.2.2.2).toNat % 2 = 0 := by rw [hbaseNat]; exact hoffProps.2
+    rw [hbaseNat, show residentMontRedOneSubr.size = 12 by decide]
+    omega
+  have heven : (BitVec.ofNat 32 e.2.2.2).toNat % 2 = 0 := by
+    rw [hbaseNat]
+    exact hoffProps.2
   have hchk0 : checkStraightLineBlock Config.rv32imc residentMontRedOneSubr 0#32 (Int64.ofNat 0)
       residentMontRedOneBlock = true := by decide
   have hchk := checkStraightLineBlock_reloc hfit heven 0 residentMontRedOneBlock (by decide) hchk0
@@ -514,13 +554,21 @@ theorem mldsaR4CtSpec_mod_eq (a0 a1 a2 a3 z0 z1 z2 : BitVec 32)
   have hu1 := hadd a1 (rv32MontMul a3 z0) (hbndAdd a1.toInt _ hb.2 h1lo h1hi).1
   have hu3 := hsub a1 (rv32MontMul a3 z0) (hbndAdd a1.toInt _ hb.2 h1lo h1hi).2
   have hy0 := hadd (a0 + rv32MontMul a2 z0) (rv32MontMul (a1 + rv32MontMul a3 z0) z1)
-    (by rw [hu0]; exact (hbndAdd2 a0.toInt _ _ hb.1 h0lo h0hi h2lo h2hi).1)
+    (by
+        rw [hu0]
+        exact (hbndAdd2 a0.toInt _ _ hb.1 h0lo h0hi h2lo h2hi).1)
   have hy1 := hsub (a0 + rv32MontMul a2 z0) (rv32MontMul (a1 + rv32MontMul a3 z0) z1)
-    (by rw [hu0]; exact (hbndAdd2 a0.toInt _ _ hb.1 h0lo h0hi h2lo h2hi).2.1)
+    (by
+        rw [hu0]
+        exact (hbndAdd2 a0.toInt _ _ hb.1 h0lo h0hi h2lo h2hi).2.1)
   have hy2 := hadd (a0 - rv32MontMul a2 z0) (rv32MontMul (a1 - rv32MontMul a3 z0) z2)
-    (by rw [hu2]; exact (hbndAdd2 a0.toInt _ _ hb.1 h0lo h0hi h3lo h3hi).2.2.1)
+    (by
+        rw [hu2]
+        exact (hbndAdd2 a0.toInt _ _ hb.1 h0lo h0hi h3lo h3hi).2.2.1)
   have hy3 := hsub (a0 - rv32MontMul a2 z0) (rv32MontMul (a1 - rv32MontMul a3 z0) z2)
-    (by rw [hu2]; exact (hbndAdd2 a0.toInt _ _ hb.1 h0lo h0hi h3lo h3hi).2.2.2)
+    (by
+        rw [hu2]
+        exact (hbndAdd2 a0.toInt _ _ hb.1 h0lo h0hi h3lo h3hi).2.2.2)
   rw [hy0, hy1, hy2, hy3, hu0, hu2]
   have hmod2 : (rv32MontMul (a1 + rv32MontMul a3 z0) z1).toInt % mldsaQ =
       ((a1.toInt + a3.toInt * z0.toInt * mldsaInvPow32) * z1.toInt * mldsaInvPow32) % mldsaQ := by
@@ -560,7 +608,11 @@ private theorem step_reloc_block6 {subr : ByteArray} {off k : Nat}
   have hbaseNat : (BitVec.ofNat 32 off).toNat = off := by
     simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : off < 2 ^ 32)]
   have hchk := checkStraightLineBlock_reloc (base := BitVec.ofNat 32 off)
-    (by rw [hbaseNat]; exact hfit) (by rw [hbaseNat]; exact heven) k block (by omega) hchk0
+    (by
+        rw [hbaseNat]
+        exact hfit) (by
+            rw [hbaseNat]
+            exact heven) k block (by omega) hchk0
   rw [hbaseNat, ← hpc] at hchk
   exact straightLineBlock_sound hchk hexec
 
@@ -574,13 +626,15 @@ private theorem step_r4ct_bfly {subr : ByteArray} {off k sz6 : Nat}
     (hchk0 : checkStraightLineBlock Config.rv32imc subr 0#32 (Int64.ofNat k)
       [ (4, ⟨.MULH rtmp rb rz⟩), (4, ⟨.MUL rb rb rzqi⟩), (4, ⟨.MULH rb rb .x26⟩),
         (4, ⟨.SUB rtmp rtmp rb⟩), (4, ⟨.SUB rb ra' rtmp⟩), (sz6, ⟨.ADD ra' ra' rtmp⟩) ] = true)
-    (hsz6 : sz6 = 4 ∨ sz6 = 2)
-    (hra0 : ra' ≠ .x0) (hrb0 : rb ≠ .x0) (hrt0 : rtmp ≠ .x0)
-    (hd1 : ra' ≠ rb) (hd2 : ra' ≠ rtmp) (hd3 : rb ≠ rtmp)
-    (hd5 : rzqi ≠ rtmp) (hd8 : rb ≠ .x26) (hd9 : rtmp ≠ .x26)
     (d : MachineData 32) (tr : LeakTrace 32)
     (hq : d.regs.get .x26 = 8380417#32)
-    (hzqi : d.regs.get rzqi = d.regs.get rz * 58728449#32) :
+    (hzqi : d.regs.get rzqi = d.regs.get rz * 58728449#32)
+    (hsz6 : sz6 = 4 ∨ sz6 = 2 := by decide)
+    (hra0 : ra' ≠ .x0 := by decide) (hrb0 : rb ≠ .x0 := by decide)
+    (hrt0 : rtmp ≠ .x0 := by decide)
+    (hd1 : ra' ≠ rb := by decide) (hd2 : ra' ≠ rtmp := by decide)
+    (hd3 : rb ≠ rtmp := by decide) (hd5 : rzqi ≠ rtmp := by decide)
+    (hd8 : rb ≠ .x26 := by decide) (hd9 : rtmp ≠ .x26 := by decide) :
     let a := d.regs.get ra'
     let b := d.regs.get rb
     let z := d.regs.get rz
@@ -600,61 +654,32 @@ private theorem step_r4ct_bfly {subr : ByteArray} {off k sz6 : Nat}
     CtProfile.bao1x, Config.rv32imc, Config.bits, Xlen.bits, Kraken.Effects.All,
     List.cons_append, List.nil_append]
   refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
-  have h1 : (d.regs.set rtmp (rvMulh (d.regs.get rb) (d.regs.get rz))).get rb = d.regs.get rb :=
-    regFile_get_set_ne _ (Ne.symm hd3) _
-  have h2 : (d.regs.set rtmp (rvMulh (d.regs.get rb) (d.regs.get rz))).get rzqi =
-      d.regs.get rz * 58728449#32 := by rw [regFile_get_set_ne _ (Ne.symm hd5), hzqi]
-  have h3 : (((d.regs.set rtmp (rvMulh (d.regs.get rb) (d.regs.get rz))).set rb
-      (d.regs.get rb * (d.regs.get rz * 58728449#32))).get rb) =
-      d.regs.get rb * (d.regs.get rz * 58728449#32) := RegFile.get_set_same _ hrb0 _
-  have h4 : (((d.regs.set rtmp (rvMulh (d.regs.get rb) (d.regs.get rz))).set rb
-      (d.regs.get rb * (d.regs.get rz * 58728449#32))).get .x26) = 8380417#32 := by
-    rw [regFile_get_set_ne _ hd8, regFile_get_set_ne _ hd9, hq]
-  have h5 : ∀ v1 v2 : BitVec 32,
-      (((d.regs.set rtmp v1).set rb v2).set rb (rvMulh v2 8380417#32)).get rtmp = v1 :=
-    fun v1 v2 => by
-    rw [regFile_get_set_ne _ hd3, regFile_get_set_ne _ hd3, RegFile.get_set_same _ hrt0]
-  have h6 : ∀ v1 v2 : BitVec 32,
-      (((d.regs.set rtmp v1).set rb v2).set rb (rvMulh v2 8380417#32)).get rb =
-        rvMulh v2 8380417#32 := fun v1 v2 => RegFile.get_set_same _ hrb0 _
-  have h7 : ∀ v1 v2 v3 : BitVec 32,
-      ((((d.regs.set rtmp v1).set rb v2).set rb v3).set rtmp (v1 - v3)).get ra' = d.regs.get ra' :=
-    fun v1 v2 v3 => by
-      rw [regFile_get_set_ne _ (Ne.symm hd2), regFile_get_set_ne _ (Ne.symm hd1),
-        regFile_get_set_ne _ (Ne.symm hd1), regFile_get_set_ne _ (Ne.symm hd2)]
-  have h8 : ∀ v1 v2 v3 : BitVec 32,
-      ((((d.regs.set rtmp v1).set rb v2).set rb v3).set rtmp (v1 - v3)).get rtmp = v1 - v3 :=
-    fun v1 v2 v3 => RegFile.get_set_same _ hrt0 _
-  have h9 : ∀ v1 v2 v3 v4 : BitVec 32,
-      (((((d.regs.set rtmp v1).set rb v2).set rb v3).set rtmp v4).set rb (d.regs.get ra' - v4)).get
-        ra' = d.regs.get ra' := fun v1 v2 v3 v4 => by
-    rw [regFile_get_set_ne _ (Ne.symm hd1), regFile_get_set_ne _ (Ne.symm hd2),
-      regFile_get_set_ne _ (Ne.symm hd1), regFile_get_set_ne _ (Ne.symm hd1),
-      regFile_get_set_ne _ (Ne.symm hd2)]
-  have h10 : ∀ v1 v2 v3 v4 : BitVec 32,
-      (((((d.regs.set rtmp v1).set rb v2).set rb v3).set rtmp v4).set rb (d.regs.get ra' - v4)).get
-        rtmp = v4 := fun v1 v2 v3 v4 => by
-    rw [regFile_get_set_ne _ hd3, RegFile.get_set_same _ hrt0]
+  simp only [RegFile.get_set_same _ hrb0, RegFile.get_set_same _ hrt0,
+    regFile_get_set_ne _ (Ne.symm hd1),
+    regFile_get_set_ne _ (Ne.symm hd2),
+    regFile_get_set_ne _ hd3, regFile_get_set_ne _ (Ne.symm hd3),
+    regFile_get_set_ne _ (Ne.symm hd5), regFile_get_set_ne _ hd8, regFile_get_set_ne _ hd9,
+    hq, hzqi]
   have hrf : ∀ v1 v2 v3 : BitVec 32,
       ((((((d.regs.set rtmp v1).set rb v2).set rb v3).set rtmp (v1 - v3)).set rb
         (d.regs.get ra' - (v1 - v3))).set ra' (d.regs.get ra' + (v1 - v3))) =
       ((d.regs.set rtmp (v1 - v3)).set rb (d.regs.get ra' - (v1 - v3))).set ra'
-        (d.regs.get ra' + (v1 - v3)) := by
-    intro v1 v2 v3
+        (d.regs.get ra' + (v1 - v3)) := fun v1 v2 v3 => by
     apply RegFile.ext
     intro r
-    by_cases hr1 : r = ra'
-    · subst hr1; simp [RegFile.get_set_same _ hra0]
-    · by_cases hr2 : r = rb
-      · subst hr2
-        simp [regFile_get_set_ne _ (Ne.symm hr1), RegFile.get_set_same _ hrb0]
-      · by_cases hr3 : r = rtmp
-        · subst hr3
-          simp [regFile_get_set_ne _ (Ne.symm hr1), regFile_get_set_ne _ (Ne.symm hr2),
+    by_cases h1 : r = ra'
+    · subst h1
+      simp [RegFile.get_set_same _ hra0]
+    · by_cases h2 : r = rb
+      · subst h2
+        simp [regFile_get_set_ne _ (Ne.symm h1), RegFile.get_set_same _ hrb0]
+      · by_cases h3 : r = rtmp
+        · subst h3
+          simp [regFile_get_set_ne _ (Ne.symm h1), regFile_get_set_ne _ (Ne.symm h2),
             RegFile.get_set_same _ hrt0]
-        · simp [regFile_get_set_ne _ (Ne.symm hr1), regFile_get_set_ne _ (Ne.symm hr2),
-            regFile_get_set_ne _ (Ne.symm hr3)]
-  rw [h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hrf]
+        · simp [regFile_get_set_ne _ (Ne.symm h1), regFile_get_set_ne _ (Ne.symm h2),
+            regFile_get_set_ne _ (Ne.symm h3)]
+  rw [hrf]
   have hpc1 := reloc_pcAdd hoff (a := k) (b := 4) (by omega)
   have hpc2 := reloc_pcAdd hoff (a := k + 4) (b := 4) (by omega)
   have hpc3 := reloc_pcAdd hoff (a := k + 8) (b := 4) (by omega)
@@ -694,14 +719,9 @@ theorem resident_r4_ct3_ct_correct (e : BioCryptoImage × Nat × Nat × Nat)
   have hoffProps : e.2.1 < 4096 ∧ e.2.1 % 2 = 0 := by
     simp only [residentNttEntries, List.mem_cons, List.not_mem_nil, or_false] at he
     rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-  have hbaseNat : (BitVec.ofNat 32 e.2.1).toNat = e.2.1 := by
-    simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : e.2.1 < 2 ^ 32)]
   have hsz96 : residentR4Ct3Subr.size = 96 := by decide
-  have hret0 : fetchDecode Config.rv32imc residentR4Ct3Subr 0#32 (Int64.ofNat 94) =
-      some (2, ⟨.JALR .x0 .ra (.int64 0)⟩) := by decide
-  have hret := fetchDecode_reloc (base := BitVec.ofNat 32 e.2.1)
-    (by rw [hbaseNat, hsz96]; omega) (by rw [hbaseNat]; exact hoffProps.2) (by decide) hret0
-  rw [hbaseNat] at hret
+  have hret := fetchDecode_reloc_at (subr := residentR4Ct3Subr) (k := 94) (sz := 2)
+    (ins := ⟨.JALR .x0 .ra (.int64 0)⟩) hoffProps.1 hoffProps.2 (by decide) (by decide) (by decide)
   rcases s with ⟨⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16,
     x17, x18, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x30, x31⟩, dm, csrs⟩
   let base : BitVec 32 := BitVec.ofNat 32 e.2.1
@@ -712,9 +732,7 @@ theorem resident_r4_ct3_ct_correct (e : BioCryptoImage × Nat × Nat × Nat)
       dmem := dm, csrs := csrs }
   have hb1 := step_r4ct_bfly (subr := residentR4Ct3Subr) (off := e.2.1) (k := 0) (sz6 := 4)
     (rtmp := .a4) (ra' := .a0) (rb := .a2) (rz := .t0) (rzqi := .gp) hoffProps.1 hoffProps.2
-    (by decide) (by omega) (by decide) (Or.inl rfl)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) d0 [] rfl rfl
+    (by decide) (by omega) (by decide) d0 [] rfl rfl
   dsimp only at hb1
   generalize hd1 : ({ d0 with regs := _ } : MachineData 32) = d1 at hb1
   generalize hL1 : ([] ++ _ : LeakTrace 32) = L1 at hb1
@@ -724,12 +742,11 @@ theorem resident_r4_ct3_ct_correct (e : BioCryptoImage × Nat × Nat × Nat)
       d1.regs.get .t1 = z1 ∧ d1.regs.get .tp = z1 * 58728449#32 ∧
       d1.regs.get .t2 = z2 ∧ d1.regs.get .s1 = z2 * 58728449#32 ∧
       d1.regs.get .x26 = 8380417#32 ∧ d1.regs.get .ra = ra := by
-    rw [← hd1]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    rw [← hd1]
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hb2 := step_r4ct_bfly (subr := residentR4Ct3Subr) (off := e.2.1) (k := 24) (sz6 := 4)
     (rtmp := .a4) (ra' := .a1) (rb := .a3) (rz := .t0) (rzqi := .gp) hoffProps.1 hoffProps.2
-    (by decide) (by omega) (by decide) (Or.inl rfl)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) d1 L1 hr1.2.2.2.2.2.2.2.2.2.2.1
+    (by decide) (by omega) (by decide) d1 L1 hr1.2.2.2.2.2.2.2.2.2.2.1
     (by rw [hr1.2.2.2.2.1, hr1.2.2.2.2.2.1])
   dsimp only at hb2
   generalize hd2 : ({ d1 with regs := _ } : MachineData 32) = d2 at hb2
@@ -742,30 +759,16 @@ theorem resident_r4_ct3_ct_correct (e : BioCryptoImage × Nat × Nat × Nat)
       d2.regs.get .t2 = z2 ∧ d2.regs.get .s1 = z2 * 58728449#32 ∧
       d2.regs.get .x26 = 8380417#32 ∧ d2.regs.get .ra = ra := by
     rw [← hd2]
-    exact ⟨by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr1.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr1.2.1,
+    exact ⟨rf_ne3 hr1.1, rf_ne3 hr1.2.1,
       by rw [RegFile.get_set_same _ (by decide), hr1.2.2.1, hr1.2.2.2.1, hr1.2.2.2.2.1],
       by rw [regFile_get_set_ne _ (by decide), RegFile.get_set_same _ (by decide),
         hr1.2.2.1, hr1.2.2.2.1, hr1.2.2.2.2.1],
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr1.2.2.2.2.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr1.2.2.2.2.2.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr1.2.2.2.2.2.2.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr1.2.2.2.2.2.2.2.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr1.2.2.2.2.2.2.2.2.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr1.2.2.2.2.2.2.2.2.2.2.2⟩
+      rf_ne3 hr1.2.2.2.2.2.2.1, rf_ne3 hr1.2.2.2.2.2.2.2.1, rf_ne3 hr1.2.2.2.2.2.2.2.2.1,
+      rf_ne3 hr1.2.2.2.2.2.2.2.2.2.1, rf_ne3 hr1.2.2.2.2.2.2.2.2.2.2.1,
+      rf_ne3 hr1.2.2.2.2.2.2.2.2.2.2.2⟩
   have hb3 := step_r4ct_bfly (subr := residentR4Ct3Subr) (off := e.2.1) (k := 48) (sz6 := 4)
     (rtmp := .a4) (ra' := .a0) (rb := .a1) (rz := .t1) (rzqi := .tp) hoffProps.1 hoffProps.2
-    (by decide) (by omega) (by decide) (Or.inl rfl)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) d2 L2 hr2.2.2.2.2.2.2.2.2.1
+    (by decide) (by omega) (by decide) d2 L2 hr2.2.2.2.2.2.2.2.2.1
     (by rw [hr2.2.2.2.2.1, hr2.2.2.2.2.2.1])
   dsimp only at hb3
   generalize hd3 : ({ d2 with regs := _ } : MachineData 32) = d3 at hb3
@@ -776,27 +779,16 @@ theorem resident_r4_ct3_ct_correct (e : BioCryptoImage × Nat × Nat × Nat)
       d3.regs.get .a3 = a1 - rv32MontMul a3 z0 ∧
       d3.regs.get .t2 = z2 ∧ d3.regs.get .s1 = z2 * 58728449#32 ∧
       d3.regs.get .x26 = 8380417#32 ∧ d3.regs.get .ra = ra := by
-    rw [← hd3]; dsimp only [mldsaR4CtSpec]
+    rw [← hd3]
+    dsimp only [mldsaR4CtSpec]
     exact ⟨by rw [RegFile.get_set_same _ (by decide), hr2.1, hr2.2.2.1, hr2.2.2.2.2.1],
       by rw [regFile_get_set_ne _ (by decide), RegFile.get_set_same _ (by decide),
         hr2.1, hr2.2.2.1, hr2.2.2.2.2.1],
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr2.2.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr2.2.2.2.2.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr2.2.2.2.2.2.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr2.2.2.2.2.2.2.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr2.2.2.2.2.2.2.2.2.2⟩
+      rf_ne3 hr2.2.1, rf_ne3 hr2.2.2.2.1, rf_ne3 hr2.2.2.2.2.2.2.1, rf_ne3 hr2.2.2.2.2.2.2.2.1,
+      rf_ne3 hr2.2.2.2.2.2.2.2.2.1, rf_ne3 hr2.2.2.2.2.2.2.2.2.2⟩
   have hb4 := step_r4ct_bfly (subr := residentR4Ct3Subr) (off := e.2.1) (k := 72) (sz6 := 2)
     (rtmp := .a4) (ra' := .a2) (rb := .a3) (rz := .t2) (rzqi := .s1) hoffProps.1 hoffProps.2
-    (by decide) (by omega) (by decide) (Or.inr rfl)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) d3 L3 hr3.2.2.2.2.2.2.1
+    (by decide) (by omega) (by decide) d3 L3 hr3.2.2.2.2.2.2.1
     (by rw [hr3.2.2.2.2.1, hr3.2.2.2.2.2.1])
   dsimp only at hb4
   generalize hd4 : ({ d3 with regs := _ } : MachineData 32) = d4 at hb4
@@ -807,35 +799,31 @@ theorem resident_r4_ct3_ct_correct (e : BioCryptoImage × Nat × Nat × Nat)
       List.length_nil]
   refine ⟨Lall, hlen, eventually_byteStepCT_subimage hsub ?_⟩
   change Eventually _ _ (⟨⟨d0, Int64.ofNat (e.2.1 + 0)⟩, []⟩ : MachineStateCT 32)
-  refine eventually_bind hb1 ?_; rintro _ rfl
-  refine eventually_bind hb2 ?_; rintro _ rfl
-  refine eventually_bind hb3 ?_; rintro _ rfl
-  refine eventually_bind hb4 ?_; rintro _ rfl
+  refine eventually_bind hb1 ?_
+  rintro _ rfl
+  refine eventually_bind hb2 ?_
+  rintro _ rfl
+  refine eventually_bind hb3 ?_
+  rintro _ rfl
+  refine eventually_bind hb4 ?_
+  rintro _ rfl
   refine step_jalr_ret_ct hret ?_
   have hraEq : d4.regs.X1 = ra := by
     rw [← hd4]
-    change (((d3.regs.set _ _).set _ _).set _ _).get .ra = ra
-    rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-      regFile_get_set_ne _ (by decide)]
-    exact hr3.2.2.2.2.2.2.2
+    exact rf_ne3 hr3.2.2.2.2.2.2.2
   have hdmem : d4.dmem = dm := by rw [← hd4, ← hd3, ← hd2, ← hd1]
   have hregs : d4.regs.X10 = (mldsaR4CtSpec a0 a1 a2 a3 z0 z1 z2).1 ∧
       d4.regs.X11 = (mldsaR4CtSpec a0 a1 a2 a3 z0 z1 z2).2.1 ∧
       d4.regs.X12 = (mldsaR4CtSpec a0 a1 a2 a3 z0 z1 z2).2.2.1 ∧
       d4.regs.X13 = (mldsaR4CtSpec a0 a1 a2 a3 z0 z1 z2).2.2.2 := by
-    rw [← hd4]; dsimp only [mldsaR4CtSpec]
-    refine ⟨?_, ?_, ?_, ?_⟩
-    · change (((d3.regs.set _ _).set _ _).set _ _).get .a0 = _
-      rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr3.1
-    · change (((d3.regs.set _ _).set _ _).set _ _).get .a1 = _
-      rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr3.2.1
-    · change (((d3.regs.set _ _).set _ _).set _ _).get .a2 = _
-      rw [RegFile.get_set_same _ (by decide), hr3.2.2.1, hr3.2.2.2.1, hr3.2.2.2.2.1]
-    · change (((d3.regs.set _ _).set _ _).set _ _).get .a3 = _
-      rw [regFile_get_set_ne _ (by decide), RegFile.get_set_same _ (by decide),
-        hr3.2.2.1, hr3.2.2.2.1, hr3.2.2.2.2.1]
+    rw [← hd4]
+    dsimp only [mldsaR4CtSpec]
+    exact ⟨rf_ne3 hr3.1, rf_ne3 hr3.2.1,
+      by change (((d3.regs.set _ _).set _ _).set _ _).get .a2 = _
+         rw [RegFile.get_set_same _ (by decide), hr3.2.2.1, hr3.2.2.2.1, hr3.2.2.2.2.1],
+      by change (((d3.regs.set _ _).set _ _).set _ _).get .a3 = _
+         rw [regFile_get_set_ne _ (by decide), RegFile.get_set_same _ (by decide),
+           hr3.2.2.1, hr3.2.2.2.1, hr3.2.2.2.2.1]⟩
   rw [hraEq, reloc_pcStep hoffProps.1 (by decide)]
   exact ⟨rfl, hregs.1, hregs.2.1, hregs.2.2.1, hregs.2.2.2, hdmem, rfl⟩
 
@@ -850,15 +838,18 @@ private theorem step_r4gs_bfly {subr : ByteArray} {off k sz6 : Nat}
       [ (4, ⟨.SUB rtmp rb ra'⟩), (4, ⟨.ADD ra' ra' rb⟩),
         (4, ⟨.MULH rb rtmp rz⟩), (4, ⟨.MUL rtmp rtmp rzqi⟩),
         (4, ⟨.MULH rtmp rtmp .x26⟩), (sz6, ⟨.SUB rb rb rtmp⟩) ] = true)
-    (hsz6 : sz6 = 4 ∨ sz6 = 2)
-    (hra0 : ra' ≠ .x0) (hrb0 : rb ≠ .x0) (hrt0 : rtmp ≠ .x0)
-    (hd1 : ra' ≠ rb) (hd2 : ra' ≠ rtmp) (hd3 : rb ≠ rtmp)
-    (hd4 : rz ≠ rtmp) (hd5 : rz ≠ ra') (hd6 : rz ≠ rb)
-    (hd7 : rzqi ≠ rtmp) (hd8 : rzqi ≠ ra') (hd9 : rzqi ≠ rb)
-    (hd10 : rtmp ≠ .x26) (hd11 : ra' ≠ .x26) (hd12 : rb ≠ .x26)
     (d : MachineData 32) (tr : LeakTrace 32)
     (hq : d.regs.get .x26 = 8380417#32)
-    (hzqi : d.regs.get rzqi = d.regs.get rz * 58728449#32) :
+    (hzqi : d.regs.get rzqi = d.regs.get rz * 58728449#32)
+    (hsz6 : sz6 = 4 ∨ sz6 = 2 := by decide)
+    (hra0 : ra' ≠ .x0 := by decide) (hrb0 : rb ≠ .x0 := by decide)
+    (hrt0 : rtmp ≠ .x0 := by decide)
+    (hd1 : ra' ≠ rb := by decide) (hd2 : ra' ≠ rtmp := by decide)
+    (hd3 : rb ≠ rtmp := by decide) (hd4 : rz ≠ rtmp := by decide)
+    (hd5 : rz ≠ ra' := by decide) (hd6 : rz ≠ rb := by decide)
+    (hd7 : rzqi ≠ rtmp := by decide) (hd8 : rzqi ≠ ra' := by decide)
+    (hd9 : rzqi ≠ rb := by decide) (hd10 : rtmp ≠ .x26 := by decide)
+    (hd11 : ra' ≠ .x26 := by decide) (hd12 : rb ≠ .x26 := by decide) :
     let a := d.regs.get ra'
     let b := d.regs.get rb
     let z := d.regs.get rz
@@ -879,63 +870,32 @@ private theorem step_r4gs_bfly {subr : ByteArray} {off k sz6 : Nat}
     CtProfile.bao1x, Config.rv32imc, Config.bits, Xlen.bits, Kraken.Effects.All,
     List.cons_append, List.nil_append]
   refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
+  simp only [RegFile.get_set_same _ hrb0, RegFile.get_set_same _ hrt0,
+    regFile_get_set_ne _ hd2, regFile_get_set_ne _ (Ne.symm hd2),
+    regFile_get_set_ne _ hd3, regFile_get_set_ne _ (Ne.symm hd3),
+    regFile_get_set_ne _ (Ne.symm hd4), regFile_get_set_ne _ (Ne.symm hd5),
+    regFile_get_set_ne _ (Ne.symm hd7), regFile_get_set_ne _ (Ne.symm hd8),
+    regFile_get_set_ne _ (Ne.symm hd9), regFile_get_set_ne _ hd10,
+    regFile_get_set_ne _ hd11, regFile_get_set_ne _ hd12, hq, hzqi]
   have hrf : ∀ v0 v1 v2 v3 v4 : BitVec 32,
       ((((((d.regs.set rtmp v0).set ra' v1).set rb v2).set rtmp v3).set rtmp v4).set rb (v2 - v4)) =
-      ((d.regs.set rtmp v4).set ra' v1).set rb (v2 - v4) := by
-    intro v0 v1 v2 v3 v4
+      ((d.regs.set rtmp v4).set ra' v1).set rb (v2 - v4) := fun v0 v1 v2 v3 v4 => by
     apply RegFile.ext
     intro r
-    by_cases hr1 : r = rb
-    · subst hr1; simp [RegFile.get_set_same _ hrb0]
-    · by_cases hr2 : r = ra'
-      · subst hr2; simp [regFile_get_set_ne _ (Ne.symm hr1), regFile_get_set_ne _ (Ne.symm hd2),
+    by_cases h1 : r = rb
+    · subst h1
+      simp [RegFile.get_set_same _ hrb0]
+    · by_cases h2 : r = ra'
+      · subst h2
+        simp [regFile_get_set_ne _ (Ne.symm h1), regFile_get_set_ne _ (Ne.symm hd2),
           RegFile.get_set_same _ hra0]
-      · by_cases hr3 : r = rtmp
-        · subst hr3; simp [regFile_get_set_ne _ (Ne.symm hr1), regFile_get_set_ne _ (Ne.symm hr2),
+      · by_cases h3 : r = rtmp
+        · subst h3
+          simp [regFile_get_set_ne _ (Ne.symm h1), regFile_get_set_ne _ (Ne.symm h2),
             RegFile.get_set_same _ hrt0]
-        · simp [regFile_get_set_ne _ (Ne.symm hr1), regFile_get_set_ne _ (Ne.symm hr2),
-            regFile_get_set_ne _ (Ne.symm hr3)]
-  have g1 : (d.regs.set rtmp (d.regs.get rb - d.regs.get ra')).get ra' = d.regs.get ra' :=
-    regFile_get_set_ne _ (Ne.symm hd2) _
-  have g2 : (d.regs.set rtmp (d.regs.get rb - d.regs.get ra')).get rb = d.regs.get rb :=
-    regFile_get_set_ne _ (Ne.symm hd3) _
-  have g3 : ((d.regs.set rtmp (d.regs.get rb - d.regs.get ra')).set ra'
-      (d.regs.get ra' + d.regs.get rb)).get rtmp = d.regs.get rb - d.regs.get ra' := by
-    rw [regFile_get_set_ne _ hd2, RegFile.get_set_same _ hrt0]
-  have g4 : ((d.regs.set rtmp (d.regs.get rb - d.regs.get ra')).set ra'
-      (d.regs.get ra' + d.regs.get rb)).get rz = d.regs.get rz := by
-    rw [regFile_get_set_ne _ (Ne.symm hd5), regFile_get_set_ne _ (Ne.symm hd4)]
-  have g5 : (((d.regs.set rtmp (d.regs.get rb - d.regs.get ra')).set ra'
-      (d.regs.get ra' + d.regs.get rb)).set rb
-      (rvMulh (d.regs.get rb - d.regs.get ra') (d.regs.get rz))).get rtmp =
-      d.regs.get rb - d.regs.get ra' := by
-    rw [regFile_get_set_ne _ hd3, regFile_get_set_ne _ hd2,
-      RegFile.get_set_same _ hrt0]
-  have g6 : (((d.regs.set rtmp (d.regs.get rb - d.regs.get ra')).set ra'
-      (d.regs.get ra' + d.regs.get rb)).set rb
-      (rvMulh (d.regs.get rb - d.regs.get ra') (d.regs.get rz))).get rzqi =
-      d.regs.get rz * 58728449#32 := by
-    rw [regFile_get_set_ne _ (Ne.symm hd9), regFile_get_set_ne _ (Ne.symm hd8),
-      regFile_get_set_ne _ (Ne.symm hd7), hzqi]
-  have g7 : ∀ v1 v2 v3 : BitVec 32,
-      ((((d.regs.set rtmp v1).set ra' v2).set rb v3).set rtmp
-        ((d.regs.get rb - d.regs.get ra') * (d.regs.get rz * 58728449#32))).get rtmp =
-      (d.regs.get rb - d.regs.get ra') * (d.regs.get rz * 58728449#32) := fun _ _ _ =>
-    RegFile.get_set_same _ hrt0 _
-  have g8 : ∀ v1 v2 v3 v4 : BitVec 32,
-      ((((d.regs.set rtmp v1).set ra' v2).set rb v3).set rtmp v4).get .x26 = 8380417#32 :=
-    fun _ _ _ _ => by
-      rw [regFile_get_set_ne _ hd10, regFile_get_set_ne _ hd12,
-        regFile_get_set_ne _ hd11, regFile_get_set_ne _ hd10, hq]
-  have g9 : ∀ v1 v2 v3 v4 v5 : BitVec 32,
-      (((((d.regs.set rtmp v1).set ra' v2).set rb v3).set rtmp v4).set rtmp v5).get rb = v3 :=
-    fun _ _ _ _ _ => by
-      rw [regFile_get_set_ne _ (Ne.symm hd3), regFile_get_set_ne _ (Ne.symm hd3),
-        RegFile.get_set_same _ hrb0]
-  have g10 : ∀ v1 v2 v3 v4 v5 : BitVec 32,
-      (((((d.regs.set rtmp v1).set ra' v2).set rb v3).set rtmp v4).set rtmp v5).get rtmp = v5 :=
-    fun _ _ _ _ _ => RegFile.get_set_same _ hrt0 _
-  rw [g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, hrf]
+        · simp [regFile_get_set_ne _ (Ne.symm h1), regFile_get_set_ne _ (Ne.symm h2),
+            regFile_get_set_ne _ (Ne.symm h3)]
+  rw [hrf]
   have hpc1 := reloc_pcAdd hoff (a := k) (b := 4) (by omega)
   have hpc2 := reloc_pcAdd hoff (a := k + 4) (b := 4) (by omega)
   have hpc3 := reloc_pcAdd hoff (a := k + 8) (b := 4) (by omega)
@@ -975,14 +935,9 @@ theorem resident_r4_gs3_ct_correct (e : BioCryptoImage × Nat × Nat × Nat)
   have hoffProps : e.2.2.1 < 4096 ∧ e.2.2.1 % 2 = 0 := by
     simp only [residentNttEntries, List.mem_cons, List.not_mem_nil, or_false] at he
     rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-  have hbaseNat : (BitVec.ofNat 32 e.2.2.1).toNat = e.2.2.1 := by
-    simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : e.2.2.1 < 2 ^ 32)]
   have hsz96 : residentR4Gs3Subr.size = 96 := by decide
-  have hret0 : fetchDecode Config.rv32imc residentR4Gs3Subr 0#32 (Int64.ofNat 94) =
-      some (2, ⟨.JALR .x0 .ra (.int64 0)⟩) := by decide
-  have hret := fetchDecode_reloc (base := BitVec.ofNat 32 e.2.2.1)
-    (by rw [hbaseNat, hsz96]; omega) (by rw [hbaseNat]; exact hoffProps.2) (by decide) hret0
-  rw [hbaseNat] at hret
+  have hret := fetchDecode_reloc_at (subr := residentR4Gs3Subr) (k := 94) (sz := 2)
+    (ins := ⟨.JALR .x0 .ra (.int64 0)⟩) hoffProps.1 hoffProps.2 (by decide) (by decide) (by decide)
   rcases s with ⟨⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16,
     x17, x18, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x30, x31⟩, dm, csrs⟩
   let base : BitVec 32 := BitVec.ofNat 32 e.2.2.1
@@ -993,10 +948,7 @@ theorem resident_r4_gs3_ct_correct (e : BioCryptoImage × Nat × Nat × Nat)
       dmem := dm, csrs := csrs }
   have hb1 := step_r4gs_bfly (subr := residentR4Gs3Subr) (off := e.2.2.1) (k := 0) (sz6 := 4)
     (rtmp := .a4) (ra' := .a0) (rb := .a1) (rz := .t2) (rzqi := .s1) hoffProps.1 hoffProps.2
-    (by omega) (by decide) (by decide) (Or.inl rfl)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    d0 [] rfl rfl
+    (by omega) (by decide) (by decide) d0 [] rfl rfl
   dsimp only at hb1
   generalize hd1 : ({ d0 with regs := _ } : MachineData 32) = d1 at hb1
   generalize hL1 : ([] ++ _ : LeakTrace 32) = L1 at hb1
@@ -1005,13 +957,12 @@ theorem resident_r4_gs3_ct_correct (e : BioCryptoImage × Nat × Nat × Nat)
       d1.regs.get .t0 = z0 ∧ d1.regs.get .gp = z0 * 58728449#32 ∧
       d1.regs.get .t1 = z1 ∧ d1.regs.get .tp = z1 * 58728449#32 ∧
       d1.regs.get .x26 = 8380417#32 ∧ d1.regs.get .ra = ra := by
-    rw [← hd1]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    rw [← hd1]
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hb2 := step_r4gs_bfly (subr := residentR4Gs3Subr) (off := e.2.2.1) (k := 24) (sz6 := 4)
     (rtmp := .a4) (ra' := .a2) (rb := .a3) (rz := .t1) (rzqi := .tp) hoffProps.1 hoffProps.2
-    (by omega) (by decide) (by decide) (Or.inl rfl)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    d1 L1 hr1.2.2.2.2.2.2.2.2.1 (by rw [hr1.2.2.2.2.2.2.1, hr1.2.2.2.2.2.2.2.1])
+    (by omega) (by decide) (by decide) d1 L1 hr1.2.2.2.2.2.2.2.2.1 (by rw [hr1.2.2.2.2.2.2.1,
+      hr1.2.2.2.2.2.2.2.1])
   dsimp only at hb2
   generalize hd2 : ({ d1 with regs := _ } : MachineData 32) = d2 at hb2
   generalize hL2 : (L1 ++ _ : LeakTrace 32) = L2 at hb2
@@ -1020,27 +971,16 @@ theorem resident_r4_gs3_ct_correct (e : BioCryptoImage × Nat × Nat × Nat)
       d2.regs.get .t0 = z0 ∧ d2.regs.get .gp = z0 * 58728449#32 ∧
       d2.regs.get .x26 = 8380417#32 ∧ d2.regs.get .ra = ra := by
     rw [← hd2]
-    exact ⟨by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr1.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr1.2.1,
+    exact ⟨rf_ne3 hr1.1, rf_ne3 hr1.2.1,
       by rw [regFile_get_set_ne _ (by decide), RegFile.get_set_same _ (by decide),
         hr1.2.2.1, hr1.2.2.2.1],
       by rw [RegFile.get_set_same _ (by decide), hr1.2.2.1, hr1.2.2.2.1, hr1.2.2.2.2.2.2.1],
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr1.2.2.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr1.2.2.2.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr1.2.2.2.2.2.2.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr1.2.2.2.2.2.2.2.2.2⟩
+      rf_ne3 hr1.2.2.2.2.1, rf_ne3 hr1.2.2.2.2.2.1, rf_ne3 hr1.2.2.2.2.2.2.2.2.1,
+      rf_ne3 hr1.2.2.2.2.2.2.2.2.2⟩
   have hb3 := step_r4gs_bfly (subr := residentR4Gs3Subr) (off := e.2.2.1) (k := 48) (sz6 := 4)
     (rtmp := .a4) (ra' := .a0) (rb := .a2) (rz := .t0) (rzqi := .gp) hoffProps.1 hoffProps.2
-    (by omega) (by decide) (by decide) (Or.inl rfl)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    d2 L2 hr2.2.2.2.2.2.2.1 (by rw [hr2.2.2.2.2.1, hr2.2.2.2.2.2.1])
+    (by omega) (by decide) (by decide) d2 L2 hr2.2.2.2.2.2.2.1 (by rw [hr2.2.2.2.2.1,
+      hr2.2.2.2.2.2.1])
   dsimp only at hb3
   generalize hd3 : ({ d2 with regs := _ } : MachineData 32) = d3 at hb3
   generalize hL3 : (L2 ++ _ : LeakTrace 32) = L3 at hb3
@@ -1050,28 +990,17 @@ theorem resident_r4_gs3_ct_correct (e : BioCryptoImage × Nat × Nat × Nat)
       d3.regs.get .a3 = rv32MontMul (a3 - a2) z1 ∧
       d3.regs.get .t0 = z0 ∧ d3.regs.get .gp = z0 * 58728449#32 ∧
       d3.regs.get .x26 = 8380417#32 ∧ d3.regs.get .ra = ra := by
-    rw [← hd3]; dsimp only [mldsaR4GsSpec]
+    rw [← hd3]
+    dsimp only [mldsaR4GsSpec]
     exact ⟨by rw [regFile_get_set_ne _ (by decide), RegFile.get_set_same _ (by decide),
         hr2.1, hr2.2.2.1],
       by rw [RegFile.get_set_same _ (by decide), hr2.1, hr2.2.2.1, hr2.2.2.2.2.1],
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr2.2.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr2.2.2.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr2.2.2.2.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr2.2.2.2.2.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr2.2.2.2.2.2.2.2⟩
+      rf_ne3 hr2.2.1, rf_ne3 hr2.2.2.2.1, rf_ne3 hr2.2.2.2.2.1, rf_ne3 hr2.2.2.2.2.2.1,
+      rf_ne3 hr2.2.2.2.2.2.2.1, rf_ne3 hr2.2.2.2.2.2.2.2⟩
   have hb4 := step_r4gs_bfly (subr := residentR4Gs3Subr) (off := e.2.2.1) (k := 72) (sz6 := 2)
     (rtmp := .a4) (ra' := .a1) (rb := .a3) (rz := .t0) (rzqi := .gp) hoffProps.1 hoffProps.2
-    (by omega) (by decide) (by decide) (Or.inr rfl)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    d3 L3 hr3.2.2.2.2.2.2.1 (by rw [hr3.2.2.2.2.1, hr3.2.2.2.2.2.1])
+    (by omega) (by decide) (by decide) d3 L3 hr3.2.2.2.2.2.2.1 (by rw [hr3.2.2.2.2.1,
+      hr3.2.2.2.2.2.1])
   dsimp only at hb4
   generalize hd4 : ({ d3 with regs := _ } : MachineData 32) = d4 at hb4
   generalize hL4 : (L3 ++ _ : LeakTrace 32) = L4 at hb4
@@ -1081,35 +1010,32 @@ theorem resident_r4_gs3_ct_correct (e : BioCryptoImage × Nat × Nat × Nat)
       List.length_nil]
   refine ⟨Lall, hlen, eventually_byteStepCT_subimage hsub ?_⟩
   change Eventually _ _ (⟨⟨d0, Int64.ofNat (e.2.2.1 + 0)⟩, []⟩ : MachineStateCT 32)
-  refine eventually_bind hb1 ?_; rintro _ rfl
-  refine eventually_bind hb2 ?_; rintro _ rfl
-  refine eventually_bind hb3 ?_; rintro _ rfl
-  refine eventually_bind hb4 ?_; rintro _ rfl
+  refine eventually_bind hb1 ?_
+  rintro _ rfl
+  refine eventually_bind hb2 ?_
+  rintro _ rfl
+  refine eventually_bind hb3 ?_
+  rintro _ rfl
+  refine eventually_bind hb4 ?_
+  rintro _ rfl
   refine step_jalr_ret_ct hret ?_
   have hraEq : d4.regs.X1 = ra := by
     rw [← hd4]
-    change (((d3.regs.set _ _).set _ _).set _ _).get .ra = ra
-    rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-      regFile_get_set_ne _ (by decide)]
-    exact hr3.2.2.2.2.2.2.2
+    exact rf_ne3 hr3.2.2.2.2.2.2.2
   have hdmem : d4.dmem = dm := by rw [← hd4, ← hd3, ← hd2, ← hd1]
   have hregs : d4.regs.X10 = (mldsaR4GsSpec a0 a1 a2 a3 z0 z1 z2).1 ∧
       d4.regs.X11 = (mldsaR4GsSpec a0 a1 a2 a3 z0 z1 z2).2.1 ∧
       d4.regs.X12 = (mldsaR4GsSpec a0 a1 a2 a3 z0 z1 z2).2.2.1 ∧
       d4.regs.X13 = (mldsaR4GsSpec a0 a1 a2 a3 z0 z1 z2).2.2.2 := by
-    rw [← hd4]; dsimp only [mldsaR4GsSpec]
-    refine ⟨?_, ?_, ?_, ?_⟩
-    · change (((d3.regs.set _ _).set _ _).set _ _).get .a0 = _
-      rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr3.1
-    · change (((d3.regs.set _ _).set _ _).set _ _).get .a1 = _
-      rw [regFile_get_set_ne _ (by decide), RegFile.get_set_same _ (by decide),
-        hr3.2.2.1, hr3.2.2.2.1]
-    · change (((d3.regs.set _ _).set _ _).set _ _).get .a2 = _
-      rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr3.2.1
-    · change (((d3.regs.set _ _).set _ _).set _ _).get .a3 = _
-      rw [RegFile.get_set_same _ (by decide), hr3.2.2.1, hr3.2.2.2.1, hr3.2.2.2.2.1]
+    rw [← hd4]
+    dsimp only [mldsaR4GsSpec]
+    exact ⟨rf_ne3 hr3.1,
+      by change (((d3.regs.set _ _).set _ _).set _ _).get .a1 = _
+         rw [regFile_get_set_ne _ (by decide), RegFile.get_set_same _ (by decide),
+           hr3.2.2.1, hr3.2.2.2.1],
+      rf_ne3 hr3.2.1,
+      by change (((d3.regs.set _ _).set _ _).set _ _).get .a3 = _
+         rw [RegFile.get_set_same _ (by decide), hr3.2.2.1, hr3.2.2.2.1, hr3.2.2.2.2.1]⟩
   rw [hraEq, reloc_pcStep hoffProps.1 (by decide)]
   exact ⟨rfl, hregs.1, hregs.2.1, hregs.2.2.1, hregs.2.2.2, hdmem, rfl⟩
 
@@ -1147,12 +1073,20 @@ theorem swar_uplant_ct_correct (img : BioCryptoImage) (off : Nat)
   have hchk0 : checkStraightLineBlock Config.rv32imc swarUplantSubr 0#32 (Int64.ofNat 0)
       swarUplantBlock = true := by decide
   have hchk := checkStraightLineBlock_reloc (base := BitVec.ofNat 32 off)
-    (by rw [hbaseNat, hsz32]; omega) (by rw [hbaseNat]; exact heven) 0 swarUplantBlock
+    (by
+        rw [hbaseNat, hsz32]
+        omega) (by
+            rw [hbaseNat]
+            exact heven) 0 swarUplantBlock
     (by decide) hchk0
   have hret0 : fetchDecode Config.rv32imc swarUplantSubr 0#32 (Int64.ofNat 30) =
       some (2, ⟨.JALR .x0 .ra (.int64 0)⟩) := by decide
   have hret := fetchDecode_reloc (base := BitVec.ofNat 32 off)
-    (by rw [hbaseNat, hsz32]; omega) (by rw [hbaseNat]; exact heven) (by decide) hret0
+    (by
+        rw [hbaseNat, hsz32]
+        omega) (by
+            rw [hbaseNat]
+            exact heven) (by decide) hret0
   rw [hbaseNat, Nat.add_zero] at hchk
   rw [hbaseNat] at hret
   let base : BitVec 32 := BitVec.ofNat 32 off
@@ -1205,13 +1139,17 @@ theorem swar_uplant_ct_correct (img : BioCryptoImage) (off : Nat)
   rintro _ rfl
   refine step_jalr_ret_ct hret ?_
   have hloV : loV.toNat = packed.toNat % 2 ^ 16 := by
-    dsimp only [loV]; wnf_omega
+    dsimp only [loV]
+    wnf_omega
   have hhiV : hiV.toNat = packed.toNat / 2 ^ 16 := by
-    dsimp only [hiV]; wnf_omega
+    dsimp only [hiV]
+    wnf_omega
   have hpLo : pLo.toNat = plantardU q.toNat (packed.toNat % 2 ^ 16) zu.toNat := by
-    dsimp only [pLo]; rw [rv32_plantardU_eq_math, hloV]
+    dsimp only [pLo]
+    rw [rv32_plantardU_eq_math, hloV]
   have hpHi : pHi.toNat = plantardU q.toNat (packed.toNat / 2 ^ 16) zu.toNat := by
-    dsimp only [pHi]; rw [rv32_plantardU_eq_math, hhiV]
+    dsimp only [pHi]
+    rw [rv32_plantardU_eq_math, hhiV]
   have hpLoLt : pLo.toNat < 2 ^ 16 := by
     rw [hpLo]
     by_cases hq0 : q.toNat = 0
@@ -1229,7 +1167,14 @@ theorem swar_uplant_ct_correct (img : BioCryptoImage) (off : Nat)
     wnf_omega
   dsimp only [rMid, Lall]
   rw [reloc_pcStep hoff (k := 30) (by decide), houtNat]
-  exact ⟨rfl, by rw [← hpLo]; omega, by rw [← hpHi]; omega, rfl, rfl⟩
+  exact ⟨rfl,
+      (by
+        rw [← hpLo]
+        omega),
+      (by
+        rw [← hpHi]
+        omega),
+      rfl, rfl⟩
 
 /-- Concrete instantiation of `swar_uplant_ct_correct` for BOTH `w7_fnt257_fused` (`q = 257`)
 and `w7_ntt769_fused` (`q = 769`), connecting straight to `MlKemPlantardMath`! -/
@@ -1310,14 +1255,8 @@ private theorem step_load_tw_qinv {off k szLw disp : Nat} {ptw : BitVec 32} {z :
     Eventually (byteStepCT Config.rv32imc CtProfile.bao1x mldsaR4CtSubr base)
       (· = ⟨⟨{ d with regs := r' }, Int64.ofNat (off + (k + szLw + 4))⟩, L⟩)
       ⟨⟨d, Int64.ofNat (off + k)⟩, tr⟩ := by
-  have hbaseNat : (BitVec.ofNat 32 off).toNat = off := by
-    simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : off < 2 ^ 32)]
-  have hsz112 : mldsaR4CtSubr.size = 112 := by decide
-  have hfd1' := fetchDecode_reloc (base := BitVec.ofNat 32 off) (by rw [hbaseNat, hsz112]; omega)
-    (by rw [hbaseNat]; exact heven) (by omega) hfd1
-  have hfd2' := fetchDecode_reloc (base := BitVec.ofNat 32 off) (by rw [hbaseNat, hsz112]; omega)
-    (by rw [hbaseNat]; exact heven) (by omega) hfd2
-  rw [hbaseNat] at hfd1' hfd2'
+  have hfd1' := fetchDecode_reloc_at hoff heven (by decide) (by omega) hfd1
+  have hfd2' := fetchDecode_reloc_at hoff heven (by decide) (by omega) hfd2
   have hdispEq : BitVec.setWidth 32 (Int64.toBitVec (Int64.ofNat disp)) = BitVec.ofNat 32 disp := by
     rcases hdisp with rfl | rfl | rfl <;> decide
   refine byteStepCT_fetch_step hfd1' ?_
@@ -1364,24 +1303,18 @@ theorem mldsa_r4_ct_ct_correct (img : BioCryptoImage) (off : Nat)
           st.ms.data.regs.X9 = y2 ∧ st.ms.data.regs.X10 = y3 ∧
           st.ms.data.dmem = s.dmem ∧ st.leak = L)
         ⟨⟨{ s with regs := r0 }, Int64.ofNat off⟩, []⟩ := by
-  have hbaseNat : (BitVec.ofNat 32 off).toNat = off := by
-    simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : off < 2 ^ 32)]
   have hsz112 : mldsaR4CtSubr.size = 112 := by decide
-  have hret0 : fetchDecode Config.rv32imc mldsaR4CtSubr 0#32 (Int64.ofNat 110) =
-      some (2, ⟨.JALR .x0 .ra (.int64 0)⟩) := by decide
-  have hret := fetchDecode_reloc (base := BitVec.ofNat 32 off)
-    (by rw [hbaseNat, hsz112]; omega) (by rw [hbaseNat]; exact heven) (by decide) hret0
-  rw [hbaseNat] at hret
-  have hal4 : isAligned .W32 (ptw + 4#32) = true := by
-    rw [isAligned_iff_mod] at hal ⊢
-    dsimp only [MemWidth.bytes] at hal ⊢
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat]
-    have := ptw.isLt; omega
-  have hal8 : isAligned .W32 (ptw + 8#32) = true := by
-    rw [isAligned_iff_mod] at hal ⊢
-    dsimp only [MemWidth.bytes] at hal ⊢
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat]
-    have := ptw.isLt; omega
+  have hret := fetchDecode_reloc_at (subr := mldsaR4CtSubr) (k := 110) (sz := 2)
+    (ins := ⟨.JALR .x0 .ra (.int64 0)⟩) hoff heven (by decide) (by decide) (by decide)
+  have halAdd : ∀ c : Nat, c % 4 = 0 → isAligned .W32 (ptw + BitVec.ofNat 32 c) = true :=
+    fun c hc => by
+      rw [isAligned_iff_mod] at hal ⊢
+      dsimp only [MemWidth.bytes] at hal ⊢
+      rw [BitVec.toNat_add, BitVec.toNat_ofNat]
+      have := ptw.isLt
+      omega
+  have hal4 := halAdd 4 (by decide)
+  have hal8 := halAdd 8 (by decide)
   rcases s with ⟨⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16,
     x17, x18, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x30, x31⟩, dm, csrs⟩
   dsimp only at hmem
@@ -1392,22 +1325,28 @@ theorem mldsa_r4_ct_ct_correct (img : BioCryptoImage) (off : Nat)
       dmem := dm, csrs := csrs }
   have hmem0 : dm =⋆ Eq (z0.At (ptw + BitVec.ofNat 32 0)) ⋆
       (Eq (z1.At (ptw + 4#32)) ⋆ Eq (z2.At (ptw + 8#32)) ⋆ R) := by
-    rw [BitVec.add_zero]; ecancel
+    rw [BitVec.add_zero]
+    ecancel
   have hmem4 : dm =⋆ Eq (z1.At (ptw + BitVec.ofNat 32 4)) ⋆
       (Eq (z0.At ptw) ⋆ Eq (z2.At (ptw + 8#32)) ⋆ R) := by ecancel
   have hmem8 : dm =⋆ Eq (z2.At (ptw + BitVec.ofNat 32 8)) ⋆
       (Eq (z0.At ptw) ⋆ Eq (z1.At (ptw + 4#32)) ⋆ R) := by ecancel
   have hl0 := step_load_tw_qinv (off := off) (k := 0) (szLw := 4) (disp := 0) hoff heven
     (by decide) (Or.inl rfl) (by decide) (by decide) d0 [] rfl rfl (Or.inl rfl) hmem0
-    (by rw [show BitVec.ofNat 32 0 = 0#32 from rfl, BitVec.add_zero]; exact hal)
+    (by
+        rw [show BitVec.ofNat 32 0 = 0#32 from rfl, BitVec.add_zero]
+        exact hal)
   dsimp only at hl0
   generalize hd1 : ({ d0 with regs := _ } : MachineData 32) = d1 at hl0
   generalize hL1 : ([] ++ _ : LeakTrace 32) = L1 at hl0
   have hb1 := step_r4ct_bfly (subr := mldsaR4CtSubr) (off := off) (k := 8) (sz6 := 4)
     (rtmp := .x27) (ra' := .t2) (rb := .s1) (rz := .a4) (rzqi := .a5) hoff heven
-    (by decide) (by omega) (by decide) (Or.inl rfl) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) d1 L1
-    (by rw [← hd1]; rfl) (by rw [← hd1]; rfl)
+    (by decide) (by omega) (by decide) d1 L1
+    (by
+        rw [← hd1]
+        rfl) (by
+            rw [← hd1]
+            rfl)
   dsimp only at hb1
   generalize hd2 : ({ d1 with regs := _ } : MachineData 32) = d2 at hb1
   generalize hL2 : (L1 ++ _ : LeakTrace 32) = L2 at hb1
@@ -1417,11 +1356,11 @@ theorem mldsa_r4_ct_ct_correct (img : BioCryptoImage) (off : Nat)
       d2.regs.get .a5 = z0.toBitVec * 58728449#32 ∧ d2.regs.get .a2 = ptw ∧
       d2.regs.get .a3 = 58728449#32 ∧ d2.regs.get .x26 = 8380417#32 ∧ d2.regs.get .ra = ra ∧
       d2.dmem = dm := by
-    rw [← hd2, ← hd1]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    rw [← hd2, ← hd1]
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hb2 := step_r4ct_bfly (subr := mldsaR4CtSubr) (off := off) (k := 32) (sz6 := 2)
     (rtmp := .x27) (ra' := .s0) (rb := .a0) (rz := .a4) (rzqi := .a5) hoff heven
-    (by decide) (by omega) (by decide) (Or.inr rfl) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) d2 L2
+    (by decide) (by omega) (by decide) d2 L2
     hr2.2.2.2.2.2.2.2.2.1 (by rw [hr2.2.2.2.2.1, hr2.2.2.2.2.2.1])
   dsimp only at hb2
   generalize hd3 : ({ d2 with regs := _ } : MachineData 32) = d3 at hb2
@@ -1433,22 +1372,12 @@ theorem mldsa_r4_ct_ct_correct (img : BioCryptoImage) (off : Nat)
       d3.regs.get .a2 = ptw ∧ d3.regs.get .a3 = 58728449#32 ∧
       d3.regs.get .x26 = 8380417#32 ∧ d3.regs.get .ra = ra ∧ d3.dmem = dm := by
     rw [← hd3]
-    exact ⟨by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr2.2.1,
+    exact ⟨rf_ne3 hr2.1, rf_ne3 hr2.2.1,
       by rw [RegFile.get_set_same _ (by decide), hr2.2.2.1, hr2.2.2.2.1, hr2.2.2.2.2.1],
       by rw [regFile_get_set_ne _ (by decide), RegFile.get_set_same _ (by decide),
         hr2.2.2.1, hr2.2.2.2.1, hr2.2.2.2.2.1],
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr2.2.2.2.2.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr2.2.2.2.2.2.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr2.2.2.2.2.2.2.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr2.2.2.2.2.2.2.2.2.2.1,
-      hr2.2.2.2.2.2.2.2.2.2.2⟩
+      rf_ne3 hr2.2.2.2.2.2.2.1, rf_ne3 hr2.2.2.2.2.2.2.2.1, rf_ne3 hr2.2.2.2.2.2.2.2.2.1,
+      rf_ne3 hr2.2.2.2.2.2.2.2.2.2.1, hr2.2.2.2.2.2.2.2.2.2.2⟩
   have hl4 := step_load_tw_qinv (off := off) (k := 54) (szLw := 2) (disp := 4) hoff heven
     (by decide) (Or.inr rfl) (by decide) (by decide) d3 L3
     hr3.2.2.2.2.1 hr3.2.2.2.2.2.1 (Or.inr (Or.inl rfl)) (hr3.2.2.2.2.2.2.2.2 ▸ hmem4) hal4
@@ -1463,25 +1392,14 @@ theorem mldsa_r4_ct_ct_correct (img : BioCryptoImage) (off : Nat)
       d4.regs.get .a2 = ptw ∧ d4.regs.get .a3 = 58728449#32 ∧
       d4.regs.get .x26 = 8380417#32 ∧ d4.regs.get .ra = ra ∧ d4.dmem = dm := by
     rw [← hd4]
-    exact ⟨by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide)]; exact hr3.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide)]; exact hr3.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide)]; exact hr3.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide)]; exact hr3.2.2.2.1,
+    exact ⟨rf_ne2 hr3.1, rf_ne2 hr3.2.1, rf_ne2 hr3.2.2.1, rf_ne2 hr3.2.2.2.1,
       by rw [regFile_get_set_ne _ (by decide), RegFile.get_set_same _ (by decide)],
       RegFile.get_set_same _ (r := .a5) (by decide) _,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide)]
-         exact hr3.2.2.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide)]
-         exact hr3.2.2.2.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide)]
-         exact hr3.2.2.2.2.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide)]
-         exact hr3.2.2.2.2.2.2.2.1,
-      hr3.2.2.2.2.2.2.2.2⟩
+      rf_ne2 hr3.2.2.2.2.1, rf_ne2 hr3.2.2.2.2.2.1, rf_ne2 hr3.2.2.2.2.2.2.1,
+      rf_ne2 hr3.2.2.2.2.2.2.2.1, hr3.2.2.2.2.2.2.2.2⟩
   have hb3 := step_r4ct_bfly (subr := mldsaR4CtSubr) (off := off) (k := 60) (sz6 := 2)
     (rtmp := .x27) (ra' := .t2) (rb := .s0) (rz := .a4) (rzqi := .a5) hoff heven
-    (by decide) (by omega) (by decide) (Or.inr rfl) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) d4 L4
+    (by decide) (by omega) (by decide) d4 L4
     hr4.2.2.2.2.2.2.2.2.1 (by rw [hr4.2.2.2.2.1, hr4.2.2.2.2.2.1])
   dsimp only at hb3
   generalize hd5 : ({ d4 with regs := _ } : MachineData 32) = d5 at hb3
@@ -1492,22 +1410,13 @@ theorem mldsa_r4_ct_ct_correct (img : BioCryptoImage) (off : Nat)
       d5.regs.get .a0 = a1 - rv32MontMul a3 z0.toBitVec ∧
       d5.regs.get .a2 = ptw ∧ d5.regs.get .a3 = 58728449#32 ∧
       d5.regs.get .x26 = 8380417#32 ∧ d5.regs.get .ra = ra ∧ d5.dmem = dm := by
-    rw [← hd5]; dsimp only [mldsaR4CtSpec]
+    rw [← hd5]
+    dsimp only [mldsaR4CtSpec]
     exact ⟨by rw [RegFile.get_set_same _ (by decide), hr4.1, hr4.2.2.1, hr4.2.2.2.2.1],
       by rw [regFile_get_set_ne _ (by decide), RegFile.get_set_same _ (by decide),
         hr4.1, hr4.2.2.1, hr4.2.2.2.2.1],
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr4.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr4.2.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr4.2.2.2.2.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr4.2.2.2.2.2.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr4.2.2.2.2.2.2.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr4.2.2.2.2.2.2.2.2.2.1, hr4.2.2.2.2.2.2.2.2.2.2⟩
+      rf_ne3 hr4.2.1, rf_ne3 hr4.2.2.2.1, rf_ne3 hr4.2.2.2.2.2.2.1, rf_ne3 hr4.2.2.2.2.2.2.2.1,
+      rf_ne3 hr4.2.2.2.2.2.2.2.2.1, rf_ne3 hr4.2.2.2.2.2.2.2.2.2.1, hr4.2.2.2.2.2.2.2.2.2.2⟩
   have hl8 := step_load_tw_qinv (off := off) (k := 82) (szLw := 2) (disp := 8) hoff heven
     (by decide) (Or.inr rfl) (by decide) (by decide) d5 L5
     hr5.2.2.2.2.1 hr5.2.2.2.2.2.1 (Or.inr (Or.inr rfl)) (hr5.2.2.2.2.2.2.2.2 ▸ hmem8) hal8
@@ -1521,21 +1430,13 @@ theorem mldsa_r4_ct_ct_correct (img : BioCryptoImage) (off : Nat)
       d6.regs.get .a4 = z2.toBitVec ∧ d6.regs.get .a5 = z2.toBitVec * 58728449#32 ∧
       d6.regs.get .x26 = 8380417#32 ∧ d6.regs.get .ra = ra ∧ d6.dmem = dm := by
     rw [← hd6]
-    exact ⟨by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide)]; exact hr5.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide)]; exact hr5.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide)]; exact hr5.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide)]; exact hr5.2.2.2.1,
+    exact ⟨rf_ne2 hr5.1, rf_ne2 hr5.2.1, rf_ne2 hr5.2.2.1, rf_ne2 hr5.2.2.2.1,
       by rw [regFile_get_set_ne _ (by decide), RegFile.get_set_same _ (by decide)],
       RegFile.get_set_same _ (r := .a5) (by decide) _,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide)]
-         exact hr5.2.2.2.2.2.2.1,
-      by rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide)]
-         exact hr5.2.2.2.2.2.2.2.1,
-      hr5.2.2.2.2.2.2.2.2⟩
+      rf_ne2 hr5.2.2.2.2.2.2.1, rf_ne2 hr5.2.2.2.2.2.2.2.1, hr5.2.2.2.2.2.2.2.2⟩
   have hb4 := step_r4ct_bfly (subr := mldsaR4CtSubr) (off := off) (k := 88) (sz6 := 2)
     (rtmp := .x27) (ra' := .s1) (rb := .a0) (rz := .a4) (rzqi := .a5) hoff heven
-    (by decide) (by omega) (by decide) (Or.inr rfl) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) d6 L6
+    (by decide) (by omega) (by decide) d6 L6
     hr6.2.2.2.2.2.2.1 (by rw [hr6.2.2.2.2.1, hr6.2.2.2.2.2.1])
   dsimp only at hb4
   generalize hd7 : ({ d6 with regs := _ } : MachineData 32) = d7 at hb4
@@ -1546,38 +1447,39 @@ theorem mldsa_r4_ct_ct_correct (img : BioCryptoImage) (off : Nat)
       List.length_cons, List.length_nil]
   refine ⟨Lall, hlen, eventually_byteStepCT_subimage hsub ?_⟩
   change Eventually _ _ (⟨⟨d0, Int64.ofNat (off + 0)⟩, []⟩ : MachineStateCT 32)
-  refine eventually_bind hl0 ?_; rintro _ rfl
-  refine eventually_bind hb1 ?_; rintro _ rfl
-  refine eventually_bind hb2 ?_; rintro _ rfl
-  refine eventually_bind hl4 ?_; rintro _ rfl
-  refine eventually_bind hb3 ?_; rintro _ rfl
-  refine eventually_bind hl8 ?_; rintro _ rfl
-  refine eventually_bind hb4 ?_; rintro _ rfl
+  refine eventually_bind hl0 ?_
+  rintro _ rfl
+  refine eventually_bind hb1 ?_
+  rintro _ rfl
+  refine eventually_bind hb2 ?_
+  rintro _ rfl
+  refine eventually_bind hl4 ?_
+  rintro _ rfl
+  refine eventually_bind hb3 ?_
+  rintro _ rfl
+  refine eventually_bind hl8 ?_
+  rintro _ rfl
+  refine eventually_bind hb4 ?_
+  rintro _ rfl
   refine step_jalr_ret_ct hret ?_
   have hraEq : d7.regs.X1 = ra := by
     rw [← hd7]
-    change (((d6.regs.set _ _).set _ _).set _ _).get .ra = ra
-    rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-      regFile_get_set_ne _ (by decide)]
-    exact hr6.2.2.2.2.2.2.2.1
-  have hdmem : d7.dmem = dm := by rw [← hd7]; exact hr6.2.2.2.2.2.2.2.2
+    exact rf_ne3 hr6.2.2.2.2.2.2.2.1
+  have hdmem : d7.dmem = dm := by
+    rw [← hd7]
+    exact hr6.2.2.2.2.2.2.2.2
   have hregs : d7.regs.X7 = (mldsaR4CtSpec a0 a1 a2 a3 z0.toBitVec z1.toBitVec z2.toBitVec).1 ∧
       d7.regs.X8 = (mldsaR4CtSpec a0 a1 a2 a3 z0.toBitVec z1.toBitVec z2.toBitVec).2.1 ∧
       d7.regs.X9 = (mldsaR4CtSpec a0 a1 a2 a3 z0.toBitVec z1.toBitVec z2.toBitVec).2.2.1 ∧
       d7.regs.X10 = (mldsaR4CtSpec a0 a1 a2 a3 z0.toBitVec z1.toBitVec z2.toBitVec).2.2.2 := by
-    rw [← hd7]; dsimp only [mldsaR4CtSpec]
-    refine ⟨?_, ?_, ?_, ?_⟩
-    · change (((d6.regs.set _ _).set _ _).set _ _).get .t2 = _
-      rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr6.1
-    · change (((d6.regs.set _ _).set _ _).set _ _).get .s0 = _
-      rw [regFile_get_set_ne _ (by decide), regFile_get_set_ne _ (by decide),
-        regFile_get_set_ne _ (by decide)]; exact hr6.2.1
-    · change (((d6.regs.set _ _).set _ _).set _ _).get .s1 = _
-      rw [RegFile.get_set_same _ (by decide), hr6.2.2.1, hr6.2.2.2.1, hr6.2.2.2.2.1]
-    · change (((d6.regs.set _ _).set _ _).set _ _).get .a0 = _
-      rw [regFile_get_set_ne _ (by decide), RegFile.get_set_same _ (by decide),
-        hr6.2.2.1, hr6.2.2.2.1, hr6.2.2.2.2.1]
+    rw [← hd7]
+    dsimp only [mldsaR4CtSpec]
+    exact ⟨rf_ne3 hr6.1, rf_ne3 hr6.2.1,
+      by change (((d6.regs.set _ _).set _ _).set _ _).get .s1 = _
+         rw [RegFile.get_set_same _ (by decide), hr6.2.2.1, hr6.2.2.2.1, hr6.2.2.2.2.1],
+      by change (((d6.regs.set _ _).set _ _).set _ _).get .a0 = _
+         rw [regFile_get_set_ne _ (by decide), RegFile.get_set_same _ (by decide),
+           hr6.2.2.1, hr6.2.2.2.1, hr6.2.2.2.2.1]⟩
   rw [hraEq, reloc_pcStep hoff (by decide)]
   exact ⟨rfl, hregs.1, hregs.2.1, hregs.2.2.1, hregs.2.2.2, hdmem, rfl⟩
 

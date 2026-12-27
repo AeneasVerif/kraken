@@ -69,7 +69,9 @@ private theorem fifoReg_props (fid : FifoId) :
   rcases fid with ⟨n, hn⟩
   have h4 : n = 0 ∨ n = 1 ∨ n = 2 ∨ n = 3 := by omega
   rcases h4 with rfl | rfl | rfl | rfl <;>
-    exact ⟨by simp [fifoReg], by simp [fifoReg]; decide⟩
+    exact ⟨by simp [fifoReg], (by
+      simp [fifoReg]
+      decide)⟩
 
 private theorem popMaskedFifos_zero' (sh : BioSharedState) : popMaskedFifos sh 0#4 = sh := by
   cases sh
@@ -111,6 +113,35 @@ private theorem opArchRd_cmv (rd rs : Reg) (hrd0 : rd ≠ .x0) :
   rw [reg_beq_x0_false hrd0]
   rfl
 
+private theorem coreIoExec_of_stepCore_gpio {cid : CoreId} {c c₁ : BioCoreState}
+    {sh sh' : BioSharedState} {ev : BioIoOp} (clk : BitVec 30)
+    (hnt : c.trapped = false)
+    (hstep : ∃ f : BioCoreEnv → BioCoreState,
+      f { quantum := false, clkCount := clk } = c₁ ∧
+      ∀ (g : GpioState) (e : BioCoreEnv),
+        stepCore cid c { sh with gpio := g } e = (f e, { sh' with gpio := g }, .stepped))
+    (hgpio : sh'.gpio = sh.gpio)
+    (himem : ∀ o : CoreId, o ≠ cid → sh'.imems.get o = sh.imems.get o)
+    (hcomm : SharedCommStateEq sh' (applyBioIoOps sh [ev])) :
+    CoreIoExec cid c sh [clk] c₁ sh' [ev] [c.pc] := by
+  rcases hstep with ⟨f, hf, hstep⟩
+  exact CoreIoExec.single (by
+      rw [hstep sh.gpio]
+      exact ⟨hf, by
+        cases sh'
+        cases hgpio
+        rfl⟩) hnt
+    (noQuantumAccess_of_stepCore_nonQuantum cid c sh clk
+      (by
+          rw [hstep sh.gpio]
+          intro h
+          cases h)
+      (by
+          rw [hstep sh.gpio]
+          intro h
+          cases h))
+    (fun env g => by rw [hstep g env, hstep sh.gpio env]) hcomm hgpio himem
+
 private theorem archEventRd_cmv_reg (rd rs : Reg) :
     archEventRd (.ADD rd .x0 rs) = (rs == .x30) := by
   unfold archEventRd opSrcRegs
@@ -149,45 +180,23 @@ theorem coreIoExec_cmv_fifoPop {cid : CoreId} {c : BioCoreState} {sh : BioShared
         popMaskedFifos shg (archFifoRdMask (.ADD rd .x0 (fifoReg fid))) =
           { shg with fifos := shg.fifos.set fid (shg.fifos.get fid).pop.2 } ∧
         readBioReg cid c shg e (fifoReg fid) = (shg.fifos.get fid).peek := by
-      rcases fid with ⟨n, hn⟩
-      have h4 : n = 0 ∨ n = 1 ∨ n = 2 ∨ n = 3 := by omega
-      rcases h4 with rfl | rfl | rfl | rfl
-      · have hm : archFifoRdMask (.ADD rd .x0 (fifoReg ⟨0, hn⟩)) = 1#4 := by
-          rw [archFifoRdMask_cmv_reg]; rfl
-        have hr0 : (sh.fifos.get 0).readable = true := hr
-        refine ⟨?_, ?_, rfl⟩
-        · unfold checkArchReadBlock
-          rw [hm, archEventRd_cmv_reg]
-          simp [fifoReg, firstEmptyFifo, shg, hr0, show (Reg.x16 == Reg.x30) = false by decide]
-        · rw [hm]; cases sh with | mk fs _ _ _ _ _ _ _ =>
-            cases fs; simp [shg, popMaskedFifos, Vec4.get, Vec4.set]
-      · have hm : archFifoRdMask (.ADD rd .x0 (fifoReg ⟨1, hn⟩)) = 2#4 := by
-          rw [archFifoRdMask_cmv_reg]; rfl
-        have hr1 : (sh.fifos.get 1).readable = true := hr
-        refine ⟨?_, ?_, rfl⟩
-        · unfold checkArchReadBlock
-          rw [hm, archEventRd_cmv_reg]
-          simp [fifoReg, firstEmptyFifo, shg, hr1, show (Reg.x17 == Reg.x30) = false by decide]
-        · rw [hm]; cases sh with | mk fs _ _ _ _ _ _ _ =>
-            cases fs; simp [shg, popMaskedFifos, Vec4.get, Vec4.set]
-      · have hm : archFifoRdMask (.ADD rd .x0 (fifoReg ⟨2, hn⟩)) = 4#4 := by
-          rw [archFifoRdMask_cmv_reg]; rfl
-        have hr2 : (sh.fifos.get 2).readable = true := hr
-        refine ⟨?_, ?_, rfl⟩
-        · unfold checkArchReadBlock
-          rw [hm, archEventRd_cmv_reg]
-          simp [fifoReg, firstEmptyFifo, shg, hr2, show (Reg.x18 == Reg.x30) = false by decide]
-        · rw [hm]; cases sh with | mk fs _ _ _ _ _ _ _ =>
-            cases fs; simp [shg, popMaskedFifos, Vec4.get, Vec4.set]
-      · have hm : archFifoRdMask (.ADD rd .x0 (fifoReg ⟨3, hn⟩)) = 8#4 := by
-          rw [archFifoRdMask_cmv_reg]; rfl
-        have hr3 : (sh.fifos.get 3).readable = true := hr
-        refine ⟨?_, ?_, rfl⟩
-        · unfold checkArchReadBlock
-          rw [hm, archEventRd_cmv_reg]
-          simp [fifoReg, firstEmptyFifo, shg, hr3, show (Reg.x19 == Reg.x30) = false by decide]
-        · rw [hm]; cases sh with | mk fs _ _ _ _ _ _ _ =>
-            cases fs; simp [shg, popMaskedFifos, Vec4.get, Vec4.set]
+      have h4 : fid = 0 ∨ fid = 1 ∨ fid = 2 ∨ fid = 3 := by
+        rcases fid with ⟨n, hn⟩
+        match n, hn with
+        | 0, _ => exact .inl rfl | 1, _ => exact .inr (.inl rfl)
+        | 2, _ => exact .inr (.inr (.inl rfl)) | 3, _ => exact .inr (.inr (.inr rfl))
+      rcases h4 with rfl | rfl | rfl | rfl <;>
+        refine ⟨by
+          unfold checkArchReadBlock
+          rw [archFifoRdMask_cmv_reg, archEventRd_cmv_reg,
+            show (fifoReg _ == Reg.x30) = false by decide]
+          simp [fifoReg, fifoMaskOfReg, firstEmptyFifo, shg, hr],
+        by
+          rw [archFifoRdMask_cmv_reg]
+          cases sh with | mk fs _ _ _ _ _ _ _ =>
+          cases fs
+          simp [fifoReg, fifoMaskOfReg, shg, popMaskedFifos, Vec4.get, Vec4.set],
+        rfl⟩
     unfold stepCoreCleanOp
     dsimp only
     rw [hpop.1, hpop.2.1, opArchRd_cmv _ _ hrd0, execBioDatapathOp_cmv _ _ _ _ _ _ _ hrd0]
@@ -201,11 +210,8 @@ theorem coreIoExec_cmv_fifoPop {cid : CoreId} {c : BioCoreState} {sh : BioShared
     rw [hget, checkWriteBlock_lt16 _ _ hrd16]
     dsimp only
     rw [applyDeviceWrite_lt16 _ _ hrd16 hrd0 v]
-  exact CoreIoExec.single (by rw [hstep sh.gpio]; exact ⟨rfl, rfl⟩) hnt
-    (noQuantumAccess_of_stepCore_nonQuantum cid c sh clk
-      (by rw [hstep sh.gpio]; intro h; cases h) (by rw [hstep sh.gpio]; intro h; cases h))
-    (fun env g => by rw [hstep g env, hstep sh.gpio env])
-    (sharedCommStateEq_refl _) rfl (fun _ _ => rfl)
+  exact coreIoExec_of_stepCore_gpio clk hnt ⟨_, rfl, hstep⟩ rfl (fun _ _ => rfl)
+    (sharedCommStateEq_refl _)
 
 /-- 1-step BIO IO rule for compressed **`c.mv x(16+fid), rs`** (`fifoPush`). -/
 theorem coreIoExec_cmv_fifoPush {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
@@ -244,7 +250,12 @@ theorem coreIoExec_cmv_fifoPush {cid : CoreId} {c : BioCoreState} {sh : BioShare
       rcases fid with ⟨n, hn⟩
       have h4 : n = 0 ∨ n = 1 ∨ n = 2 ∨ n = 3 := by omega
       rcases h4 with rfl | rfl | rfl | rfl <;>
-        exact ⟨by unfold checkWriteBlock; dsimp only [fifoReg, shg]; rw [hw]; rfl, rfl⟩
+        exact ⟨(by
+          unfold checkWriteBlock
+          dsimp only [fifoReg, shg]
+          rw [hw]
+          rfl),
+        rfl⟩
     unfold stepCoreCleanOp
     dsimp only
     rw [checkArchReadBlock_cmv_lt16 c shg _ hrs, archFifoRdMask_cmv_lt16 _ hrs,
@@ -254,11 +265,8 @@ theorem coreIoExec_cmv_fifoPush {cid : CoreId} {c : BioCoreState} {sh : BioShare
     rw [hget, hcw.1]
     dsimp only
     rw [hcw.2]
-  exact CoreIoExec.single (by rw [hstep sh.gpio]; exact ⟨rfl, rfl⟩) hnt
-    (noQuantumAccess_of_stepCore_nonQuantum cid c sh clk
-      (by rw [hstep sh.gpio]; intro h; cases h) (by rw [hstep sh.gpio]; intro h; cases h))
-    (fun env g => by rw [hstep g env, hstep sh.gpio env])
-    (sharedCommStateEq_refl _) rfl (fun _ _ => rfl)
+  exact coreIoExec_of_stepCore_gpio clk hnt ⟨_, rfl, hstep⟩ rfl (fun _ _ => rfl)
+    (sharedCommStateEq_refl _)
 
 /-- 1-step BIO IO rule for compressed **`c.mv rd, x31`** (`clkRead`). -/
 theorem coreIoExec_cmv_clkRead {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
@@ -284,7 +292,8 @@ theorem coreIoExec_cmv_clkRead {cid : CoreId} {c : BioCoreState} {sh : BioShared
         (bioFetchWord32 cid shg (c.pc &&& ~~~1#32)) = some d := hdec
     rw [stepCore_eq_clean_of_wellFormed cid c shg e hnt hnp hdecg hwf, hop]
     have hm : archFifoRdMask (.ADD rd .x0 .x31) = 0#4 := by
-      rw [archFifoRdMask_cmv_reg]; rfl
+      rw [archFifoRdMask_cmv_reg]
+      rfl
     have hrb : checkArchReadBlock c shg (.ADD rd .x0 .x31) = none := by
       unfold checkArchReadBlock
       rw [hm, archEventRd_cmv_reg]
@@ -304,11 +313,8 @@ theorem coreIoExec_cmv_clkRead {cid : CoreId} {c : BioCoreState} {sh : BioShared
     rw [hget, checkWriteBlock_lt16 _ _ hrd16]
     dsimp only
     rw [applyDeviceWrite_lt16 _ _ hrd16 hrd0 _]
-  exact CoreIoExec.single (by rw [hstep sh.gpio]; exact ⟨rfl, rfl⟩) hnt
-    (noQuantumAccess_of_stepCore_nonQuantum cid c sh clk
-      (by rw [hstep sh.gpio]; intro h; cases h) (by rw [hstep sh.gpio]; intro h; cases h))
-    (fun env g => by rw [hstep g env, hstep sh.gpio env])
-    (sharedCommStateEq_refl _) rfl (fun _ _ => rfl)
+  exact coreIoExec_of_stepCore_gpio clk hnt ⟨_, rfl, hstep⟩ rfl (fun _ _ => rfl)
+    (sharedCommStateEq_refl _)
 
 /-! ## 2. `w5_ovl3_probe` & `w6_ovl_probe` `ByteIsConstantTimeAt` (`CtProfile.bao1x`) Proofs -/
 
@@ -388,13 +394,17 @@ theorem w6_ovl_probe_prefix_ct (prof : CtProfile) (v10 v11 : BitVec 32) (tw0 twL
   kstep_bct ⟨.ADDI .a2 .a2 (.int64 (-264))⟩
   change Eventually _ _ (⟨⟨_, 0x08⟩, [.fetch 0x00#32 4, .fetch 0x04#32 4]⟩ : MachineStateCT 32)
   kstep_bct ⟨.LW .a3 ⟨.a2, 0⟩⟩
-  rw [load_all_u32_sep (v := tw0) (by change dm =⋆ Eq (tw0.At 0x0ef8#32) ⋆ _; ecancel) (by decide)]
+  rw [load_all_u32_sep (v := tw0) (by
+      change dm =⋆ Eq (tw0.At 0x0ef8#32) ⋆ _
+      ecancel) (by decide)]
   kstep_bct_norm
   change Eventually _ _ (⟨⟨_, 0x0c⟩,
     [.fetch 0x00#32 4, .fetch 0x04#32 4, .fetch 0x08#32 4, .load 0x0ef8#32 .W32]⟩ :
     MachineStateCT 32)
   kstep_bct ⟨.LW .a4 ⟨.a2, 260⟩⟩
-  rw [load_all_u32_sep (v := twLast) (by change dm =⋆ Eq (twLast.At 0x0ffc#32) ⋆ _; ecancel)
+  rw [load_all_u32_sep (v := twLast) (by
+      change dm =⋆ Eq (twLast.At 0x0ffc#32) ⋆ _
+      ecancel)
     (by decide)]
   kstep_bct_norm
   change Eventually _ _ (⟨⟨_, 0x10⟩,
@@ -411,6 +421,41 @@ theorem w6_ovl_probe_prefix_ct (prof : CtProfile) (v10 v11 : BitVec 32) (tw0 twL
     exact .done _ ⟨rfl, rfl, rfl, rfl, by simp [BitVec.signExtend_eq],
       by simp [BitVec.signExtend_eq], rfl, rfl⟩
 
+private def w6ProbeRetLeak : LeakTrace 32 :=
+  [ .fetch 0x2c#32 4, .fetch 0x30#32 4, .fetch 0x34#32 4, .jalr 0x0eb8#32 ]
+
+private theorem w6_ovl_probe_return_subr_ct (prof : CtProfile) (s : MachineData 32)
+    (tr : LeakTrace 32) :
+    Eventually (byteStepCT Config.rv32imc prof w6OvlProbeSuffixSubr 0x20#32)
+      (fun st => st.ms.pc = 0x0eb8 ∧ st.ms.data.regs.X1 = 0x0eb8#32 ∧
+        st.ms.data.regs.X15 = s.regs.X15 ∧ st.ms.data.dmem = s.dmem ∧
+        st.leak = tr ++ w6ProbeRetLeak)
+      ⟨⟨s, 0x2c⟩, tr⟩ := by
+  rcases s with ⟨⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16,
+    x17, x18, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x30, x31⟩, dm, csrs⟩
+  kstep_bct ⟨.LUI .ra (.int64 1)⟩
+  change Eventually _ _ (⟨⟨_, 0x30⟩, tr ++ [.fetch 0x2c#32 4]⟩ : MachineStateCT 32)
+  kstep_bct ⟨.ADDI .ra .ra (.int64 (-328))⟩
+  rw [show BitVec.signExtend 32 (BitVec.setWidth 32 (Int64.toBitVec 1) <<< 12) +
+      BitVec.setWidth 32 (-328 : Int64).toBitVec = 0x0eb8#32 by decide]
+  change Eventually _ _ (⟨⟨_, 0x34⟩, tr ++ [.fetch 0x2c#32 4] ++ [.fetch 0x30#32 4]⟩ :
+    MachineStateCT 32)
+  refine byteStepCT_fetch_step (sz := 4) (ins := ⟨.JALR .x0 .ra (.int64 0)⟩) (by decide) ?_
+  unfold execDecodedCT execDecoded
+  dsimp only [Instr.interp, Directive.interp, Operation.interp]
+  simp only [MachineData.setReg, RegFile.get, RegFile.set, ConstExpr.interp!,
+    Operation.leakEvents, Operation.ctClass, Config.bits, Config.ialign,
+    Xlen.bits, Kraken.Effects.All, ↓reduceIte,
+    show (0x0eb8#32 + BitVec.setWidth 32 (Int64.toBitVec 0) &&& ~~~1#32) = 0x0eb8#32 by decide,
+    show (BitVec.setWidth 32 (Int64.ofBitVec (BitVec.zeroExtend 64 0x0eb8#32)).toBitVec).toNat %
+      2 = 0 by decide,
+    show Int64.ofBitVec (BitVec.zeroExtend 64
+      (BitVec.setWidth 32 (Int64.ofBitVec (BitVec.zeroExtend 64 0x0eb8#32)).toBitVec)) =
+      0x0eb8 by decide]
+  exact .done _ ⟨rfl, rfl, rfl, rfl, by
+    simp only [w6ProbeRetLeak, List.cons_append, List.nil_append, List.append_assoc]
+    rfl⟩
+
 /-- **`w6_ovl_probe` Suffix Return Proof (`0x2c..0x38`):**
 On Cores 1–3 (and Core 0 after wait loop), loads `x1 := 0x0eb8` and jumps back to
 `_overlay_loader`. -/
@@ -419,27 +464,10 @@ theorem w6_ovl_probe_return_ct (prof : CtProfile) (s : MachineData 32) :
       (fun st => st.ms.pc = 0x0eb8 ∧ st.ms.data.regs.X1 = 0x0eb8#32 ∧
         st.ms.data.dmem = s.dmem ∧
         st.leak = [ .fetch 0x2c#32 4, .fetch 0x30#32 4, .fetch 0x34#32 4, .jalr 0x0eb8#32 ])
-      ⟨⟨s, 0x2c⟩, []⟩ := by
-  have hsub : SubImageAt (bioImageTextBytes w6_ovl_probe) w6OvlProbeSuffixSubr 0#32 0x20#32 :=
-    subImageAt_of_checkBio (by decide)
-  refine eventually_byteStepCT_subimage hsub ?_
-  rcases s with ⟨⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16,
-    x17, x18, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x30, x31⟩, dm, csrs⟩
-  kstep_bct ⟨.LUI .ra (.int64 1)⟩
-  change Eventually _ _ (⟨⟨_, 0x30⟩, [.fetch 0x2c#32 4]⟩ : MachineStateCT 32)
-  kstep_bct ⟨.ADDI .ra .ra (.int64 (-328))⟩
-  have hra : BitVec.signExtend 32 (BitVec.setWidth 32 (Int64.toBitVec 1) <<< 12) +
-      BitVec.setWidth 32 (-328 : Int64).toBitVec = 0x0eb8#32 := by decide
-  rw [hra]
-  change Eventually _ _ (⟨⟨_, 0x34⟩, [.fetch 0x2c#32 4, .fetch 0x30#32 4]⟩ : MachineStateCT 32)
-  kstep_bct ⟨.JALR .x0 .ra (.int64 0)⟩
-  split
-  · exact .done _ ⟨by dsimp only; decide, rfl, rfl, by
-      rw [show (0x0eb8#32 + BitVec.setWidth 32 (Int64.toBitVec 0) &&& ~~~1#32) = 0x0eb8#32 by
-        decide]
-      rfl⟩
-  · rename_i hne
-    exact absurd (by decide) hne
+      ⟨⟨s, 0x2c⟩, []⟩ :=
+  eventually_byteStepCT_subimage (subImageAt_of_checkBio (by decide))
+    (ovl_mono (w6_ovl_probe_return_subr_ct prof s []) fun _ ⟨h1, h2, _, h4, h5⟩ =>
+      ⟨h1, h2, h4, h5⟩)
 
 private noncomputable def w6ProbeLoopLeak : Nat → LeakTrace 32
   | 0 => []
@@ -459,9 +487,6 @@ private theorem w6ProbeLoopLeak_length : ∀ n, (w6ProbeLoopLeak n).length = 3 *
     rw [w6ProbeLoopLeak_succ2, List.length_append, w6ProbeLoopLeak_length (k + 1)]
     change 3 + 3 * (k + 1) = 3 * (k + 2)
     omega
-
-private def w6ProbeRetLeak : LeakTrace 32 :=
-  [ .fetch 0x2c#32 4, .fetch 0x30#32 4, .fetch 0x34#32 4, .jalr 0x0eb8#32 ]
 
 private theorem step_bne_x0_back4_ct {prof : CtProfile} {subr : ByteArray} {base : BitVec 32}
     {d : MachineData 32} {tr : LeakTrace 32} {Q : MachineStateCT 32 → Prop}
@@ -524,7 +549,9 @@ private theorem w6_probe_wait_loop_ct (prof : CtProfile) (d : MachineData 32) :
       some (4, ⟨.BNE .a5 .x0 (.int64 (-4))⟩) := by decide
   intro k
   induction k with
-  | zero => intro hk; omega
+  | zero =>
+    intro hk
+    omega
   | succ m ih =>
     intro _ hm32 tr
     refine step_addi_a5_dec_ct hfdDec ?_
@@ -533,7 +560,9 @@ private theorem w6_probe_wait_loop_ct (prof : CtProfile) (d : MachineData 32) :
       rw [BitVec.ofNat_add, BitVec.add_assoc, show (1#32 + 4294967295#32 : BitVec 32) = 0#32 by
         decide, BitVec.add_zero]
     have hset2 : ∀ u v : BitVec 32, (d.regs.set .a5 u).set .a5 v = d.regs.set .a5 v := by
-      intro u v; cases d.regs; rfl
+      intro u v
+      cases d.regs
+      rfl
     rw [h15, hsub1, hset2]
     refine step_bne_x0_back4_ct hfdBne ?_ ?_
     · intro hz
@@ -583,52 +612,21 @@ theorem w6_ovl_probe_wait_return_ct (prof : CtProfile) (s : MachineData 32) :
     dsimp only [Instr.interp, Directive.interp, Operation.interp]
     simp only [MachineData.setReg, RegFile.get, ConstExpr.interp!, Operation.leakEvents,
       Operation.ctClass, Config.rv32imc, Config.bits, Xlen.bits, Kraken.Effects.All]
-    exact .done _ ⟨by dsimp only; decide, by
-      dsimp only
-      rw [show (0#32 + BitVec.setWidth 32 (Int64.toBitVec 250)) = 250#32 by decide],
-      by dsimp only; rw [show BitVec.setWidth 32 (Int64.toBitVec 32) = 0x20#32 by decide]; rfl⟩
-  have hret : ∀ (d1 : MachineData 32) (tr1 : LeakTrace 32),
-      d1.regs.X15 = 0#32 → d1.dmem = s.dmem →
-      Eventually (byteStepCT Config.rv32imc prof w6OvlProbeSuffixSubr 0x20#32)
-        (fun st => st.ms.pc = 0x0eb8 ∧ st.ms.data.regs.X1 = 0x0eb8#32 ∧
-          st.ms.data.regs.X15 = 0#32 ∧ st.ms.data.dmem = s.dmem ∧ st.leak = tr1 ++ w6ProbeRetLeak)
-        ⟨⟨d1, 0x2c⟩, tr1⟩ := by
-    intro d1 tr1 hx15 hdm
-    have hbase := w6_ovl_probe_return_ct prof d1
-    -- shift prefix trace tr1 onto w6_ovl_probe_return_ct directly via subr steps
-    rcases d1 with ⟨⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16,
-      x17, x18, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x30, x31⟩, dm, csrs⟩
-    dsimp only at hx15 hdm; subst hx15 hdm
-    kstep_bct ⟨.LUI .ra (.int64 1)⟩
-    change Eventually _ _ (⟨⟨_, 0x30⟩, tr1 ++ [.fetch 0x2c#32 4]⟩ : MachineStateCT 32)
-    kstep_bct ⟨.ADDI .ra .ra (.int64 (-328))⟩
-    have hra : BitVec.signExtend 32 (BitVec.setWidth 32 (Int64.toBitVec 1) <<< 12) +
-        BitVec.setWidth 32 (-328 : Int64).toBitVec = 0x0eb8#32 := by decide
-    rw [hra]
-    change Eventually _ _ (⟨⟨_, 0x34⟩, tr1 ++ [.fetch 0x2c#32 4] ++ [.fetch 0x30#32 4]⟩ :
-      MachineStateCT 32)
-    refine byteStepCT_fetch_step (sz := 4) (ins := ⟨.JALR .x0 .ra (.int64 0)⟩) (by decide) ?_
-    unfold execDecodedCT execDecoded
-    dsimp only [Instr.interp, Directive.interp, Operation.interp]
-    simp only [MachineData.setReg, RegFile.get, RegFile.set, ConstExpr.interp!,
-      Operation.leakEvents, Operation.ctClass, Config.bits, Config.ialign,
-      Xlen.bits, Kraken.Effects.All, ↓reduceIte]
-    have h0eb8 : (0x0eb8#32 + BitVec.setWidth 32 (Int64.toBitVec 0) &&& ~~~1#32) = 0x0eb8#32 := by
-      decide
-    have hpc0eb8 : Int64.ofBitVec (BitVec.zeroExtend 64
-        (BitVec.setWidth 32 (Int64.ofBitVec (BitVec.zeroExtend 64 0x0eb8#32)).toBitVec)) =
-        0x0eb8 := by decide
-    have hal :
-        (BitVec.setWidth 32 (Int64.ofBitVec (BitVec.zeroExtend 64 0x0eb8#32)).toBitVec).toNat %
-        2 = 0 := by decide
-    simp only [h0eb8, hal, hpc0eb8, ↓reduceIte, Kraken.Effects.All]
-    exact .done _ ⟨rfl, rfl, rfl, rfl, by
-      simp only [w6ProbeRetLeak, List.cons_append, List.nil_append, List.append_assoc]; rfl⟩
+    exact .done _ ⟨(by
+        dsimp only
+        decide),
+      (by
+        dsimp only
+        rw [show (0#32 + BitVec.setWidth 32 (Int64.toBitVec 250)) = 250#32 by decide]),
+      (by
+        dsimp only
+        rw [show BitVec.setWidth 32 (Int64.toBitVec 32) = 0x20#32 by decide]
+        rfl)⟩
   refine ovl_bind hinit ?_
   rintro ⟨⟨d0, pc0⟩, tr0⟩ ⟨rfl, rfl, rfl⟩
   refine ovl_bind (w6_probe_wait_loop_ct prof s 250 (by decide) (by decide) [.fetch 0x20#32 4]) ?_
   rintro ⟨⟨d1, pc1⟩, tr1⟩ ⟨rfl, rfl, htr1⟩
-  refine ovl_mono (hret _ tr1 rfl rfl) fun st ⟨h1, h2, h3, h4, h5⟩ =>
+  refine ovl_mono (w6_ovl_probe_return_subr_ct prof _ tr1) fun st ⟨h1, h2, h3, h4, h5⟩ =>
     ⟨h1, h2, h3, h4, by
       dsimp only at htr1
       rw [h5, htr1]

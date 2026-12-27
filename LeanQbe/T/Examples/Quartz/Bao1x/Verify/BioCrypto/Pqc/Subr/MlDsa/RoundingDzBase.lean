@@ -54,7 +54,8 @@ theorem rv32_caddq_eq (a : BitVec 32)
   dsimp only [mldsaQ] at hlo hhi ⊢
   have hlt : a.toNat < 2 ^ 32 := a.isLt
   have h1 : a.toInt = if a.toNat < 2 ^ 31 then (a.toNat : Int) else (a.toNat : Int) - 2 ^ 32 := by
-    rw [BitVec.toInt_eq_toNat_cond]; split <;> omega
+    rw [BitVec.toInt_eq_toNat_cond]
+    split <;> omega
   have hmask : (a.sshiftRight 31 &&& 8380417#32) =
       if a.toNat < 2 ^ 31 then 0#32 else 8380417#32 := by
     have hmsb : a.msb = decide (2 ^ 31 ≤ a.toNat) := by
@@ -68,7 +69,8 @@ theorem rv32_caddq_eq (a : BitVec 32)
     have hsr : (a.sshiftRight 31).getLsbD i = a.msb := by
       rw [BitVec.getLsbD_sshiftRight, decide_eq_false (by omega : ¬ 32 ≤ i)]
       by_cases hi0 : i = 0
-      · subst hi0; simpa using (BitVec.msb_eq_getLsbD_last a).symm
+      · subst hi0
+        simpa using (BitVec.msb_eq_getLsbD_last a).symm
       · simp [show ¬ (31 + i < 32) by omega]
     rw [BitVec.getLsbD_and, hsr, hmsb]
     by_cases h : a.toNat < 2 ^ 31
@@ -85,26 +87,37 @@ theorem rv32_caddq_eq (a : BitVec 32)
   by_cases h : a.toNat < 2 ^ 31
   · rw [ite_eq_left h] at h1 hcNat
     have hltQ : (a + (a.sshiftRight 31 &&& 8380417#32)).toNat < 8380417 := by
-      rw [hcNat]; omega
+      rw [hcNat]
+      omega
     have hmod : a.toInt % ((8380417 : Nat) : Int) = (a.toNat : Int) := by
-      rw [h1]; exact Int.emod_eq_of_lt (by omega) (by omega)
+      rw [h1]
+      exact Int.emod_eq_of_lt (by omega) (by omega)
     refine ⟨by rw [hcNat, hmod], hltQ, ?_⟩
     rw [BitVec.toInt_eq_toNat_cond,
       ite_eq_left (Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left hltQ (by decide)) (by decide))]
   · rw [ite_eq_right h] at h1 hcNat
-    have hge : 2 ^ 32 - 8380417 < a.toNat := by clear hcNat; omega
+    have hge : 2 ^ 32 - 8380417 < a.toNat := by
+      clear hcNat
+      omega
     have hcEq : (a + (a.sshiftRight 31 &&& 8380417#32)).toNat =
         a.toNat + 8380417 - 2 ^ 32 := hcNat.trans (caddq_neg_mod a.toNat hge hlt)
     clear hcNat
     have hltQ : (a + (a.sshiftRight 31 &&& 8380417#32)).toNat < 8380417 :=
       hcEq ▸ caddq_neg_lt a.toNat hlt
-    have hcast : ((a.toNat + 8380417 - 2 ^ 32 : Nat) : Int) = (a.toNat : Int) + 8380417 - 2 ^ 32 :=
-      by clear hcEq hltQ; omega
+    have hcast : ((a.toNat + 8380417 - 2 ^ 32 : Nat) : Int) =
+        (a.toNat : Int) + 8380417 - 2 ^ 32 := by
+      clear hcEq hltQ
+      omega
     have hmod : a.toInt % ((8380417 : Nat) : Int) = (a.toNat : Int) + 8380417 - 2 ^ 32 := by
       rw [show a.toInt = ((a.toNat : Int) + 8380417 - 2 ^ 32) + ((8380417 : Nat) : Int) * (-1) by
-          clear hcEq hltQ hcast; omega,
+          clear hcEq hltQ hcast
+          omega,
         Int.add_mul_emod_self_left,
-        Int.emod_eq_of_lt (by clear hcEq hltQ hcast; omega) (by clear hcEq hltQ hcast; omega)]
+        Int.emod_eq_of_lt (by
+            clear hcEq hltQ hcast
+            omega) (by
+                clear hcEq hltQ hcast
+                omega)]
     refine ⟨by rw [hcEq, hmod, hcast], hltQ, ?_⟩
     rw [BitVec.toInt_eq_toNat_cond,
       ite_eq_left (Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left hltQ (by decide)) (by decide))]
@@ -142,6 +155,35 @@ private theorem magic_div_523776 {n : Nat} (hn : n < 8380417 + 261887) :
   exact Nat.div_eq_of_lt_le (m := n * 268697857) (n := 2 ^ 32 * 2 ^ 15) (k := q)
     (by omega) (by omega)
 
+private theorem rv32_caddq_mulh_nat {c : BitVec 32} (hcLtQ : c.toNat < 8380417)
+    (hcInt : c.toInt = (c.toNat : Int)) {off mult : Nat}
+    (hoff : off < 300000) (hmult : mult < 400000000) :
+    (rvMulh (c + BitVec.ofNat 32 off) (BitVec.ofNat 32 mult)).toNat =
+      ((c.toNat + off) * mult) / 2 ^ 32 := by
+  have haddNat : (c + BitVec.ofNat 32 off).toNat = c.toNat + off := by
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : off < 2 ^ 32)]
+    exact Nat.mod_eq_of_lt (by omega)
+  have haddInt : (c + BitVec.ofNat 32 off).toInt = (c.toNat : Int) + off := by
+    rw [BitVec.toInt_eq_toNat_cond, haddNat, ite_eq_left (by omega)]
+    omega
+  have hm := rvMulh_toInt (c + BitVec.ofNat 32 off) (BitVec.ofNat 32 mult)
+  have hmi : (BitVec.ofNat 32 mult).toInt = mult := by
+    rw [BitVec.toInt_eq_toNat_cond, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega : mult < 2 ^ 32), ite_eq_left (by omega)]
+  rw [haddInt, hmi] at hm
+  have hlt := (rvMulh (c + BitVec.ofNat 32 off) (BitVec.ofNat 32 mult)).isLt
+  rw [BitVec.toInt_eq_toNat_cond] at hm
+  have hprod : (c.toNat + off) * mult < 2 ^ 31 * 2 ^ 32 := by
+    have h1 := Nat.mul_le_mul (show c.toNat + off ≤ 9000000 by omega) (show mult ≤ 400000000 by
+      omega)
+    omega
+  have hcast : ((c.toNat : Int) + (off : Int)) * (mult : Int) = ↑((c.toNat + off) * mult) := by
+    simp [Int.natCast_mul, Int.natCast_add]
+  rw [hcast] at hm
+  generalize (rvMulh (c + BitVec.ofNat 32 off) (BitVec.ofNat 32 mult)).toNat = m at hm hlt ⊢
+  generalize (c.toNat + off) * mult = prod at hm hprod ⊢
+  split at hm <;> omega
+
 theorem rv32Decomp44_eq_math (a : BitVec 32)
     (hlo : -(mldsaQ : Int) < a.toInt) (hhi : a.toInt < mldsaQ) :
     let (r1, r0) := rv32Decomp44 a
@@ -152,34 +194,28 @@ theorem rv32Decomp44_eq_math (a : BitVec 32)
   have hcLtQ : c.toNat < 8380417 := hcq.2.1
   have hcInt : c.toInt = (c.toNat : Int) := hcq.2.2
   clear hcq hlo hhi
-  have haddNat : (c + 95231#32).toNat = c.toNat + 95231 := by
-    rw [BitVec.toNat_add, show (95231#32 : BitVec 32).toNat = 95231 by decide]
-    exact Nat.mod_eq_of_lt (by omega)
-  have haddInt : (c + 95231#32).toInt = (c.toNat : Int) + 95231 := by
-    rw [BitVec.toInt_eq_toNat_cond, haddNat, ite_eq_left (by omega)]
-    omega
   have hmulh : (rvMulh (c + 95231#32) 369459553#32).toNat =
-      ((c.toNat + 95231) * 369459553) / 2 ^ 32 := by
-    have hm := rvMulh_toInt (c + 95231#32) 369459553#32
-    rw [haddInt, show (369459553#32 : BitVec 32).toInt = 369459553 by decide] at hm
-    have hlt := (rvMulh (c + 95231#32) 369459553#32).isLt
-    rw [BitVec.toInt_eq_toNat_cond] at hm
-    generalize (rvMulh (c + 95231#32) 369459553#32).toNat = m at hm hlt ⊢
-    generalize c.toNat = cn at hm hcLtQ ⊢
-    split at hm <;> omega
+      ((c.toNat + 95231) * 369459553) / 2 ^ 32 :=
+    rv32_caddq_mulh_nat hcLtQ hcInt (off := 95231) (mult := 369459553) (by decide) (by decide)
   let r1Raw := (rvMulh (c + 95231#32) 369459553#32).ushiftRight 14
   have hr1RawNat : r1Raw.toNat = (c.toNat + 95231) / 190464 := by
     dsimp only [r1Raw]
     rw [bv32_ushiftRight_toNat, hmulh, Nat.div_div_eq_div_mul]
     exact magic_div_190464 (by omega)
-  have hr1RawBnd : r1Raw.toNat ≤ 44 := by rw [hr1RawNat]; omega
+  have hr1RawBnd : r1Raw.toNat ≤ 44 := by
+    rw [hr1RawNat]
+    omega
   have hr0RawInt :
       (c - r1Raw * 190464#32).toInt = (c.toNat : Int) - (r1Raw.toNat : Int) * 190464 := by
     have hprod : (r1Raw * 190464#32).toNat = r1Raw.toNat * 190464 := by
       rw [BitVec.toNat_mul, show (190464#32 : BitVec 32).toNat = 190464 by decide]
       exact Nat.mod_eq_of_lt (by omega)
     rw [BitVec.toInt_sub, hcInt, BitVec.toInt_eq_toNat_cond, hprod, ite_eq_left (by omega)]
-    exact Int.bmod_eq_of_le (by clear hcMod hmulh; omega) (by clear hcMod hmulh; omega)
+    exact Int.bmod_eq_of_le (by
+        clear hcMod hmulh
+        omega) (by
+            clear hcMod hmulh
+            omega)
   have hult : r1Raw.ult 44#32 = decide (r1Raw.toNat < 44) := by simp [BitVec.ult]
   change (let lt44 : BitVec 32 := if r1Raw.ult 44#32 then 1#32 else 0#32
     (((r1Raw &&& (0#32 - lt44)).toNat : Int), ((c - r1Raw * 190464#32) - (lt44 ^^^ 1#32)).toInt)) =
@@ -195,14 +231,26 @@ theorem rv32Decomp44_eq_math (a : BitVec 32)
     · rw [hr0RawInt]
       have hre : (r1Raw.toNat : Int) * ((2 * 95232 : Nat) : Int) +
           ((c.toNat : Int) - (r1Raw.toNat : Int) * 190464) = (c.toNat : Int) := by
-        clear hcMod hmulh; omega
+        clear hcMod hmulh
+        omega
       rw [hre, hcMod, Int.emod_emod]
-    · rw [hr0RawInt]; clear hcMod hmulh; omega
-    · rw [hr0RawInt]; clear hcMod hmulh; omega
-    · rw [hr0RawInt]; clear hcMod hmulh; intro _; omega
-    · clear hcMod hmulh; omega
-    · clear hcMod hmulh; omega
-  · have hEq44 : r1Raw.toNat = 44 := by clear hcMod hmulh; omega
+    · rw [hr0RawInt]
+      clear hcMod hmulh
+      omega
+    · rw [hr0RawInt]
+      clear hcMod hmulh
+      omega
+    · rw [hr0RawInt]
+      clear hcMod hmulh
+      intro _
+      omega
+    · clear hcMod hmulh
+      omega
+    · clear hcMod hmulh
+      omega
+  · have hEq44 : r1Raw.toNat = 44 := by
+      clear hcMod hmulh
+      omega
     have hltF : r1Raw.ult 44#32 = false := by rw [hult, decide_eq_false h44]
     simp only [hltF, Bool.false_eq_true, ↓reduceIte]
     have hx : (0#32 ^^^ 1#32 : BitVec 32) = 1#32 := by decide
@@ -211,17 +259,28 @@ theorem rv32Decomp44_eq_math (a : BitVec 32)
     have hr0Sub1 : ((c - r1Raw * 190464#32) - 1#32).toInt =
         (c.toNat : Int) - 8380416 - 1 := by
       rw [BitVec.toInt_sub, hr0RawInt, hEq44, show (1#32 : BitVec 32).toInt = 1 by decide]
-      exact Int.bmod_eq_of_le (by clear hcMod hmulh; omega) (by clear hcMod hmulh; omega)
+      exact Int.bmod_eq_of_le (by
+          clear hcMod hmulh
+          omega) (by
+              clear hcMod hmulh
+              omega)
     apply decompose_unique a.toInt 95232 44 _ _ (by decide) (by decide)
     · rw [hr0Sub1]
       have hre : ((0#32 : BitVec 32).toNat : Int) * ((2 * 95232 : Nat) : Int) +
           ((c.toNat : Int) - 8380416 - 1) = (c.toNat : Int) + (mldsaQ : Int) * (-1) := by
         rw [show (0#32 : BitVec 32).toNat = 0 by decide]
-        dsimp only [mldsaQ]; clear hcMod hmulh; omega
+        dsimp only [mldsaQ]
+        clear hcMod hmulh
+        omega
       rw [hre, Int.add_mul_emod_self_left, hcMod, Int.emod_emod]
-    · rw [hr0Sub1]; clear hcMod hmulh; omega
-    · rw [hr0Sub1]; clear hcMod hmulh; omega
-    · intro hne; exact absurd rfl hne
+    · rw [hr0Sub1]
+      clear hcMod hmulh
+      omega
+    · rw [hr0Sub1]
+      clear hcMod hmulh
+      omega
+    · intro hne
+      exact absurd rfl hne
     · decide
     · decide
 
@@ -247,27 +306,17 @@ theorem rv32Decomp6587_eq_math (a : BitVec 32)
   have hcLtQ : c.toNat < 8380417 := hcq.2.1
   have hcInt : c.toInt = (c.toNat : Int) := hcq.2.2
   clear hcq hlo hhi
-  have haddNat : (c + 261887#32).toNat = c.toNat + 261887 := by
-    rw [BitVec.toNat_add, show (261887#32 : BitVec 32).toNat = 261887 by decide]
-    exact Nat.mod_eq_of_lt (by omega)
-  have haddInt : (c + 261887#32).toInt = (c.toNat : Int) + 261887 := by
-    rw [BitVec.toInt_eq_toNat_cond, haddNat, ite_eq_left (by omega)]
-    omega
   have hmulh : (rvMulh (c + 261887#32) 268697857#32).toNat =
-      ((c.toNat + 261887) * 268697857) / 2 ^ 32 := by
-    have hm := rvMulh_toInt (c + 261887#32) 268697857#32
-    rw [haddInt, show (268697857#32 : BitVec 32).toInt = 268697857 by decide] at hm
-    have hlt := (rvMulh (c + 261887#32) 268697857#32).isLt
-    rw [BitVec.toInt_eq_toNat_cond] at hm
-    generalize (rvMulh (c + 261887#32) 268697857#32).toNat = m at hm hlt ⊢
-    generalize c.toNat = cn at hm hcLtQ ⊢
-    split at hm <;> omega
+      ((c.toNat + 261887) * 268697857) / 2 ^ 32 :=
+    rv32_caddq_mulh_nat hcLtQ hcInt (off := 261887) (mult := 268697857) (by decide) (by decide)
   let r1Raw := (rvMulh (c + 261887#32) 268697857#32).ushiftRight 15
   have hr1RawNat : r1Raw.toNat = (c.toNat + 261887) / 523776 := by
     dsimp only [r1Raw]
     rw [bv32_ushiftRight_toNat, hmulh, Nat.div_div_eq_div_mul]
     exact magic_div_523776 (by omega)
-  have hr1RawBnd : r1Raw.toNat ≤ 16 := by rw [hr1RawNat]; omega
+  have hr1RawBnd : r1Raw.toNat ≤ 16 := by
+    rw [hr1RawNat]
+    omega
   have hr0RawInt :
       (c - r1Raw * 523776#32).toInt = (c.toNat : Int) - (r1Raw.toNat : Int) * 523776 := by
     have hprod : (r1Raw * 523776#32).toNat = r1Raw.toNat * 523776 := by
@@ -282,7 +331,9 @@ theorem rv32Decomp6587_eq_math (a : BitVec 32)
   have hwrapNat : (r1Raw.ushiftRight 4).toNat = r1Raw.toNat / 16 := by
     rw [bv32_ushiftRight_toNat]
   have hwrapInt : (r1Raw.ushiftRight 4).toInt = (r1Raw.toNat / 16 : Nat) := by
-    rw [BitVec.toInt_eq_toNat_cond, hwrapNat, ite_eq_left (by clear hcMod hmulh hr1RawNat; omega)]
+    rw [BitVec.toInt_eq_toNat_cond, hwrapNat, ite_eq_left (by
+        clear hcMod hmulh hr1RawNat
+        omega)]
   have hr1Mod : (r1Raw &&& 15#32).toNat = r1Raw.toNat % 16 := by
     rw [BitVec.toNat_and, show (15#32 : BitVec 32).toNat = 2 ^ 4 - 1 by decide,
       Nat.and_two_pow_sub_one_eq_mod]
@@ -306,7 +357,9 @@ theorem rv32Decomp6587_eq_math (a : BitVec 32)
     intro cn q1 _ _ _
     dsimp only [mldsaQ]
     by_cases h16 : q1 = 16
-    · subst h16; simp only [↓reduceIte]; refine ⟨by omega, by omega, by omega, fun _ => by omega,
+    · subst h16
+      simp only [↓reduceIte]
+      refine ⟨by omega, by omega, by omega, fun _ => by omega,
         by omega, by omega⟩
     · simp only [h16, ↓reduceIte]
       have hlt16 : q1 < 16 := by omega
@@ -321,11 +374,16 @@ theorem rv32Decomp6587_eq_math (a : BitVec 32)
     split
     · rw [Int.add_mul_emod_self_left, hcMod, Int.emod_emod]
     · rw [hcMod, Int.emod_emod]
-  · rw [hr0Int]; exact hp.2.1
-  · rw [hr0Int]; exact hp.2.2.1
-  · rw [hr1Mod, hr0Int]; exact hp.2.2.2.1
-  · rw [hr1Mod]; exact hp.2.2.2.2.1
-  · rw [hr1Mod]; exact hp.2.2.2.2.2
+  · rw [hr0Int]
+    exact hp.2.1
+  · rw [hr0Int]
+    exact hp.2.2.1
+  · rw [hr1Mod, hr0Int]
+    exact hp.2.2.2.1
+  · rw [hr1Mod]
+    exact hp.2.2.2.2.1
+  · rw [hr1Mod]
+    exact hp.2.2.2.2.2
 
 /-! ## 2. Pure RV32IM `UseHint` & Infinity-Norm Range-Check Equivalence -/
 
@@ -361,11 +419,13 @@ private theorem mod_2p32_add_sub_lt (cn p bound : Nat) (_hcn : cn < 2 ^ 30) (_hp
   · have hmod : (2 ^ 32 + cn - p + (2 ^ 32 - 1)) % 2 ^ 32 = cn - p - 1 := by
       have heq : 2 ^ 32 + cn - p + (2 ^ 32 - 1) = (cn - p - 1) + 2 ^ 32 * 2 := by omega
       rw [heq, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt (by omega)]
-    rw [hmod]; omega
+    rw [hmod]
+    omega
   · have hmod : (2 ^ 32 + cn - p + (2 ^ 32 - 1)) % 2 ^ 32 = 2 ^ 32 + cn - p - 1 := by
       have heq : 2 ^ 32 + cn - p + (2 ^ 32 - 1) = (2 ^ 32 + cn - p - 1) + 2 ^ 32 * 1 := by omega
       rw [heq, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt (by omega)]
-    rw [hmod]; omega
+    rw [hmod]
+    omega
 
 private theorem useHint_gt0_6587 (cn q1 : Nat) (hcn : cn < 8380417)
     (hq1 : q1 = (cn + 261887) / 523776) :
@@ -422,21 +482,8 @@ theorem rv32UseHint6587_eq_math (h : Bool) (a : BitVec 32)
   · rfl
   · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     have hr1RawNat : r1Raw.toNat = (c.toNat + 261887) / 523776 := by
-      have haddNat : (c + 261887#32).toNat = c.toNat + 261887 := by
-        rw [BitVec.toNat_add, show (261887#32 : BitVec 32).toNat = 261887 by decide]
-        exact Nat.mod_eq_of_lt (by omega)
-      have haddInt : (c + 261887#32).toInt = (c.toNat : Int) + 261887 := by
-        rw [BitVec.toInt_eq_toNat_cond, haddNat, ite_eq_left (by omega)]
-        omega
-      have hmulh : (rvMulh (c + 261887#32) 268697857#32).toNat =
-          ((c.toNat + 261887) * 268697857) / 2 ^ 32 := by
-        have hm := rvMulh_toInt (c + 261887#32) 268697857#32
-        rw [haddInt, show (268697857#32 : BitVec 32).toInt = 268697857 by decide] at hm
-        have hlt := (rvMulh (c + 261887#32) 268697857#32).isLt
-        rw [BitVec.toInt_eq_toNat_cond] at hm
-        generalize (rvMulh (c + 261887#32) 268697857#32).toNat = m at hm hlt ⊢
-        generalize c.toNat = cn at hm hcLtQ ⊢
-        split at hm <;> omega
+      have hmulh :=
+        rv32_caddq_mulh_nat hcLtQ hcInt (off := 261887) (mult := 268697857) (by decide) (by decide)
       dsimp only [r1Raw]
       rw [bv32_ushiftRight_toNat, hmulh, Nat.div_div_eq_div_mul]
       exact magic_div_523776 (by omega)
@@ -472,7 +519,9 @@ theorem rv32UseHint6587_eq_math (h : Bool) (a : BitVec 32)
           (2 ^ 32 + c.toNat - r1.toNat * 523776 + (2 ^ 32 - 1)) % 2 ^ 32 := by
         rw [BitVec.toNat_add, BitVec.toNat_sub, hprod,
           show (4294967295#32 : BitVec 32).toNat = 2 ^ 32 - 1 by decide, Nat.mod_add_mod]
-        congr 1; clear hr1RawNat hr0Eq; omega
+        congr 1
+        clear hr1RawNat hr0Eq
+        omega
       simp only [BitVec.ult, hsub, hr0Eq, hr1Nat,
         show (261888#32 : BitVec 32).toNat = 261888 by decide]
       exact useHint_gt0_6587 c.toNat r1Raw.toNat hcLtQ hr1RawNat
@@ -500,7 +549,8 @@ theorem rv32UseHint6587_eq_math (h : Bool) (a : BitVec 32)
         show (15#32 : BitVec 32).toNat = 2 ^ 4 - 1 by decide,
         Nat.and_two_pow_sub_one_eq_mod]
       by_cases hz : r1.toNat = 0
-      · rw [hz]; decide
+      · rw [hz]
+        decide
       · have hmod : (r1.toNat + (2 ^ 32 - 1)) % 2 ^ 32 = r1.toNat - 1 := by omega
         rw [hmod, Nat.mod_eq_of_lt (by omega : r1.toNat - 1 < 16)]
         omega
@@ -513,12 +563,16 @@ private theorem useHint44_step_eq (r1 : BitVec 32) (hr1 : r1.toNat < 44) (pos : 
   cases pos
   · simp only [Bool.false_eq_true, ↓reduceIte]
     by_cases hz : r1 = 0#32
-    · rw [ite_eq_left hz, hz]; decide
-    · have htn : r1.toNat ≠ 0 := fun h0 => hz (BitVec.eq_of_toNat_eq (by rw [h0]; rfl))
+    · rw [ite_eq_left hz, hz]
+      decide
+    · have htn : r1.toNat ≠ 0 := fun h0 => hz (BitVec.eq_of_toNat_eq (by
+        rw [h0]
+        rfl))
       rw [ite_eq_right hz, BitVec.toNat_add,
         show (4294967295#32 : BitVec 32).toNat = 2 ^ 32 - 1 by decide]
       have hmod : (r1.toNat + (2 ^ 32 - 1)) % 2 ^ 32 = r1.toNat - 1 := by omega
-      rw [hmod]; omega
+      rw [hmod]
+      omega
   · simp only [↓reduceIte]
     by_cases h43 : r1 + 1#32 = 44#32
     · have htn : r1.toNat = 43 := by
@@ -527,10 +581,14 @@ private theorem useHint44_step_eq (r1 : BitVec 32) (hr1 : r1.toNat < 44) (pos : 
           show (44#32 : BitVec 32).toNat = 44 by decide,
           Nat.mod_eq_of_lt (by omega : r1.toNat + 1 < 2 ^ 32)] at this
         omega
-      rw [ite_eq_left h43, htn]; decide
+      rw [ite_eq_left h43, htn]
+      decide
     · have htn : r1.toNat ≠ 43 := by
-        intro h43'; apply h43; apply BitVec.eq_of_toNat_eq
-        rw [BitVec.toNat_add, h43']; decide
+        intro h43'
+        apply h43
+        apply BitVec.eq_of_toNat_eq
+        rw [BitVec.toNat_add, h43']
+        decide
       rw [ite_eq_right h43, BitVec.toNat_add,
         show (1#32 : BitVec 32).toNat = 1 by decide,
         Nat.mod_eq_of_lt (by omega : r1.toNat + 1 < 2 ^ 32)]
@@ -557,21 +615,8 @@ theorem rv32UseHint44_eq_math (h : Bool) (a : BitVec 32)
   · rfl
   · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     have hr1RawNat : r1Raw.toNat = (c.toNat + 95231) / 190464 := by
-      have haddNat : (c + 95231#32).toNat = c.toNat + 95231 := by
-        rw [BitVec.toNat_add, show (95231#32 : BitVec 32).toNat = 95231 by decide]
-        exact Nat.mod_eq_of_lt (by omega)
-      have haddInt : (c + 95231#32).toInt = (c.toNat : Int) + 95231 := by
-        rw [BitVec.toInt_eq_toNat_cond, haddNat, ite_eq_left (by omega)]
-        omega
-      have hmulh : (rvMulh (c + 95231#32) 369459553#32).toNat =
-          ((c.toNat + 95231) * 369459553) / 2 ^ 32 := by
-        have hm := rvMulh_toInt (c + 95231#32) 369459553#32
-        rw [haddInt, show (369459553#32 : BitVec 32).toInt = 369459553 by decide] at hm
-        have hlt := (rvMulh (c + 95231#32) 369459553#32).isLt
-        rw [BitVec.toInt_eq_toNat_cond] at hm
-        generalize (rvMulh (c + 95231#32) 369459553#32).toNat = m at hm hlt ⊢
-        generalize c.toNat = cn at hm hcLtQ ⊢
-        split at hm <;> omega
+      have hmulh :=
+        rv32_caddq_mulh_nat hcLtQ hcInt (off := 95231) (mult := 369459553) (by decide) (by decide)
       dsimp only [r1Raw]
       rw [bv32_ushiftRight_toNat, hmulh, Nat.div_div_eq_div_mul]
       exact magic_div_190464 (by omega)
@@ -585,7 +630,8 @@ theorem rv32UseHint44_eq_math (h : Bool) (a : BitVec 32)
         rw [show (0#32 - 1#32 : BitVec 32) = BitVec.allOnes 32 by decide, BitVec.and_allOnes]
       · rw [decide_eq_false h44]
         simp only [h44, Bool.false_eq_true, ↓reduceIte]
-        rw [show (0#32 - 0#32 : BitVec 32) = 0#32 by decide, BitVec.and_zero]; rfl
+        rw [show (0#32 - 0#32 : BitVec 32) = 0#32 by decide, BitVec.and_zero]
+        rfl
     have hr1Lt44 : r1.toNat < 44 := by split at hr1Nat <;> omega
     have hr1RawLe : r1Raw.toNat ≤ 44 := by omega
     have hgt0 : (c - r1 * 190464#32 + 4294967295#32).ult 95232#32 =
@@ -620,7 +666,9 @@ theorem rv32UseHint44_eq_math (h : Bool) (a : BitVec 32)
           (2 ^ 32 + c.toNat - r1.toNat * 190464 + (2 ^ 32 - 1)) % 2 ^ 32 := by
         rw [BitVec.toNat_add, BitVec.toNat_sub, hprod,
           show (4294967295#32 : BitVec 32).toNat = 2 ^ 32 - 1 by decide, Nat.mod_add_mod]
-        congr 1; clear hr1RawNat hr0Eq; omega
+        congr 1
+        clear hr1RawNat hr0Eq
+        omega
       simp only [BitVec.ult, hsub, hr0Eq, hr1Nat,
         show (95232#32 : BitVec 32).toNat = 95232 by decide]
       exact useHint_gt0_44 c.toNat r1Raw.toNat hcLtQ hr1RawNat
@@ -664,16 +712,20 @@ theorem rv32_rangeCheck_iff (v : BitVec 32) (bound : Nat)
       -(bound : Int) < v.toInt ∧ v.toInt < (bound : Int) := by
   have hvlt := v.isLt
   have h1 : v.toInt = if v.toNat < 2 ^ 31 then (v.toNat : Int) else (v.toNat : Int) - 2 ^ 32 := by
-    rw [BitVec.toInt_eq_toNat_cond]; split <;> omega
+    rw [BitVec.toInt_eq_toNat_cond]
+    split <;> omega
   simp only [BitVec.ult, BitVec.toNat_add, BitVec.toNat_ofNat,
     Nat.mod_eq_of_lt (by omega : bound - 1 < 2 ^ 32),
     Nat.mod_eq_of_lt (by omega : 2 * bound - 1 < 2 ^ 32), decide_eq_true_eq]
   split at h1
-  · rw [Nat.mod_eq_of_lt (by omega : v.toNat + (bound - 1) < 2 ^ 32)]; omega
+  · rw [Nat.mod_eq_of_lt (by omega : v.toNat + (bound - 1) < 2 ^ 32)]
+    omega
   · have hge : 2 ^ 32 - 2 ^ 30 ≤ v.toNat := by omega
     by_cases hwrap : v.toNat + (bound - 1) < 2 ^ 32
-    · rw [Nat.mod_eq_of_lt hwrap]; omega
-    · rw [show (v.toNat + (bound - 1)) % 2 ^ 32 = v.toNat + (bound - 1) - 2 ^ 32 by omega]; omega
+    · rw [Nat.mod_eq_of_lt hwrap]
+      omega
+    · rw [show (v.toNat + (bound - 1)) % 2 ^ 32 = v.toNat + (bound - 1) - 2 ^ 32 by omega]
+      omega
 
 /-! ## 3. Shared Relocatable `byteStepCT` Stepping Helpers -/
 
@@ -724,7 +776,9 @@ theorem execStraightLineCT_split {prof : CtProfile}
     (h2 : execStraightLineCT Config.rv32imc prof st1 b2 Q) :
     execStraightLineCT Config.rv32imc prof st (b1 ++ b2) Q := by
   induction b1 generalizing st with
-  | nil => subst h1; exact h2
+  | nil =>
+    subst h1
+    exact h2
   | cons hd tl ih =>
     rcases hd with ⟨sz, ins⟩
     dsimp only [List.cons_append, execStraightLineCT, execDecodedCT] at h1 ⊢
