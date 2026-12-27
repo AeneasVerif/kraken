@@ -278,6 +278,9 @@ public import LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedSsiWpBase
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelFilletCoreWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelFilletShellWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2CallSpecs
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2Math
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2Wp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelFilletWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelFlintBridge
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelGrandV2CallSpecs
@@ -384,6 +387,7 @@ public import LeanQbe.T.Examples.BRep.Ref.VKernelCad3D
 public import LeanQbe.T.Examples.BRep.Ref.VKernelCurvedBool
 public import LeanQbe.T.Examples.BRep.Ref.VKernelCurvedSsi
 public import LeanQbe.T.Examples.BRep.Ref.VKernelFillet
+public import LeanQbe.T.Examples.BRep.Ref.VKernelFilletV2
 public import LeanQbe.T.Examples.BRep.Ref.VKernelHlr
 public import LeanQbe.T.Examples.BRep.Ref.VKernelPoly
 public import LeanQbe.T.Examples.BRep.Spec.AnalyticTotal

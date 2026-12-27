@@ -17,9 +17,9 @@
       "unit_open_ns": [
         "LeanQbe.T.Examples.BRep.Proofs"
       ],
-      "fn_count": 24,
-      "est_dirs_x64": 5000,
-      "est_dirs_arm64": 4800,
+      "fn_count": 31,
+      "est_dirs_x64": 6800,
+      "est_dirs_arm64": 6500,
       "max_bound": 4096,
       "chunk_size": 1,
       "max_dirs": 600,
@@ -50,7 +50,12 @@
         "brep_vkfillet_eval_rounded_box_sdf_sign",
         "brep_vkfillet_check_shell_watertight",
         "brep_vkfillet_produce_rounded_box",
-        "brep_vkfillet_produce_filleted_box"
+        "brep_vkfillet_produce_filleted_box",
+        "brep_vkfillet_chamfer_dihedral_plane",
+        "brep_vkfillet_chamfer_cyl_countersink",
+        "brep_vkfillet_blend_dihedral_cyl",
+        "brep_vkfillet_blend_plane_cyl_torus",
+        "brep_vkfillet_blend_corner_sphere_general"
       ],
       "lifted_specs": []
     }

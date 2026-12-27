@@ -28,10 +28,10 @@ meta import LeanQbe.T.Native.Std3Guard
 # Closed Host-Free SysV x86-64 `byteSem` Realization (`NativeBRepVKernelFillet`)
 
 Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`, `0` `unsafe`:
-* `brepVkFilletX64Cert`: sharded SysV x86-64 `LinkedCert` over all `24` functions
-  of `brepVKernelFilletUnit.mod` (`15` slices in `2` `SBatch*` batches).
+* `brepVkFilletX64Cert`: sharded SysV x86-64 `LinkedCert` over all `31` functions
+  of `brepVKernelFilletUnit.mod` (`21` slices in `2` `SBatch*` batches).
 * `brepVkFilletImg`: kernel-validated relocation-free code image assembled from `6`
-  multi-file `ImageCheck` shards exporting `12` symbol(s).
+  multi-file `ImageCheck` shards exporting `17` symbol(s).
 * `@[native_realization] brepVkFilletReal : Realization byteSem brepVKernelFilletUnit`
   (guarded by `#assert_std3`).
 -/
@@ -86,7 +86,9 @@ public theorem brepVkFilletImg_ok : ImageOk brepVkFilletImg
       "brep_vkfillet_check_cyl_g1_cert", "brep_vkfillet_check_torus_g1_cert",
       "brep_vkfillet_check_sphere_g1_cert", "brep_vkfillet_eval_rounded_box_sdf_sign",
       "brep_vkfillet_check_shell_watertight", "brep_vkfillet_produce_rounded_box",
-      "brep_vkfillet_produce_filleted_box"] :=
+      "brep_vkfillet_produce_filleted_box", "brep_vkfillet_chamfer_dihedral_plane",
+      "brep_vkfillet_chamfer_cyl_countersink", "brep_vkfillet_blend_dihedral_cyl",
+      "brep_vkfillet_blend_plane_cyl_torus", "brep_vkfillet_blend_corner_sphere_general"] :=
   ImageOk.of_checkValidNat brepVkFilletImg.valid
 
 /-- Closed host-free SysV x86-64 `byteSem` realization of `brepVKernelFilletUnit`
@@ -100,7 +102,9 @@ public theorem brepVkFilletImg_ok : ImageOk brepVkFilletImg
       "brep_vkfillet_check_cyl_g1_cert", "brep_vkfillet_check_torus_g1_cert",
       "brep_vkfillet_check_sphere_g1_cert", "brep_vkfillet_eval_rounded_box_sdf_sign",
       "brep_vkfillet_check_shell_watertight", "brep_vkfillet_produce_rounded_box",
-      "brep_vkfillet_produce_filleted_box"]
+      "brep_vkfillet_produce_filleted_box", "brep_vkfillet_chamfer_dihedral_plane",
+      "brep_vkfillet_chamfer_cyl_countersink", "brep_vkfillet_blend_dihedral_cyl",
+      "brep_vkfillet_blend_plane_cyl_torus", "brep_vkfillet_blend_corner_sphere_general"]
     brepVkFilletImg_ok brepVkFilletImg.hostOf brepVkFilletImg.loaded
     brepVkFillet_abiClean brepVkFillet_noBareRelLabel
 
