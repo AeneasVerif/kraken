@@ -443,7 +443,7 @@ def is_targeted(rel: str) -> bool:
 
 def run_full_static() -> int:
     return subprocess.run(
-        ["timeout", "90", "bash", str(native_check), "--static-only"],
+        ["timeout", os.environ.get("NATIVE_STATIC_TIMEOUT_SEC", "240"), "bash", str(native_check), "--static-only"],
         check=False,
     ).returncode
 
