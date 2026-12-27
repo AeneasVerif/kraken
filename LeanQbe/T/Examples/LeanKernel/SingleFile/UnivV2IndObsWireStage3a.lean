@@ -1,0 +1,1660 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsWirePos
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsWireTcVer
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage3Main
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage13SemProps
+import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsCalleesCloseStages
+import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsCalleesCloseSafe
+import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SoundStepLeafCloseInd
+import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsFieldBridgeClean
+import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsFinalCloseTcBridge
+import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivLeafQuotSafeWitness
+import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMpzBoundLeEnv
+import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullAssemblyWpBase
+import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcBudgetStepSoundL1
+import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Layer1bGlue
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Native.Std3Guard
+import Kraken.Separation
+meta import Lean
+meta import LeanQbe.T.Native.Std3Guard
+
+/-!
+# V2 IndObs End-to-End Wire — Stage-3 Positivity Environment & Version Tracker
+  (`SingleFile/UnivV2IndObsWireStage3a`)
+
+100% architecture-free (`0` ISA imports `#eval` guard, `set_option autoImplicit false`,
+`XPost := False`, `<= std3`, `100%` direct `#assert_std3`, `0` `sorry`, `0` `unsafe`,
+`0` `maxHeartbeats`, **ZERO new public/open `structure`/`inductive`/`class`/`abbrev .*Hyp`**):
+
+1. **`ws3PosGuard` & `ws3_posEnv`:**
+   intercepts `"lk_v2_ind_check_positivity"` with the pure-data invariants (`v2ObsPiSpineInert`,
+   `v2ObsEnvSlotsMatch`, `v2ObsLctxAllCdecl`, `v2ObsLctxFreshAt`, `v2ObsLctxNoDup`,
+   `v2ObsTcCachesReadyAt`) so `v2ObsWire_checkPositivity_of_canon` discharges Stage 3's
+   `V2IndObsStage3Callees` with **ZERO `hNonEasy`**!
+2. **`v2ObsWire_posEnv_stage3Callees`:**
+   constructs full `V2IndObsStage3Callees ... (ws3_posEnv Γc ...)` directly from compiled
+   `sfV2IndCanonPreEnv` + `v2ObsWire_checkPositivity_of_canon` (**ZERO `hNonEasy`, ZERO `hSync`**).
+3. **`v2ObsWire_checkPositivity_ver_of_canon`:**
+   proves that compiled `lk_v2_ind_check_positivity` on `sfV2IndCanonPreEnv` preserves
+   `prc = 0#32 → td'.envVer = lkTcEnvVerTag envRaw ed.ver` via `v2ObsWire_tcWhnf_ver_of_canon`.
+4. **`v2ObsWire_isPosField_of_wfCastB` & `v2ObsWire_ctorFieldsClean_setConst_ax`:**
+   pure helpers extracting `IsPosField` from `V2IndObsCtorFieldsWFCastB` and lifting
+   `v2ObsCtorFieldsClean` across the temporary Stage-3 `axInfo` entry.
+-/
+
+set_option autoImplicit false
+set_option framecalc.check true
+
+#eval show Lean.CoreM Unit from do
+  let mods := (← Lean.getEnv).allImportedModuleNames
+  let arch := mods.filter fun m =>
+    let s := m.toString
+    s.startsWith "Kraken.X64" || s.startsWith "LeanQbe.T.Amd64" ||
+      s.startsWith "Kraken.AArch64" || s.startsWith "LeanQbe.T.Arm64"
+  if !arch.isEmpty then
+    throwError "SingleFile.UnivV2IndObsWireStage3a leaked arch imports: {arch.toList}"
+
+namespace LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsWireStage3a
+
+open _root_.Std _root_.Std.ExtHashMap
+open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Rep LeanQbe.T.Native
+open LeanQbe.T.Std.Alloc.Spec LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
+open Runtime.Spec Runtime.LeanObj Runtime.ProofsLeanObj Runtime.ProofsTwoZoneExt
+open Core.Spec Core.Expr Core.Name Core.Level Core.ProofsTwoZone
+open Env.Spec Env.Decl Env.ProofsEnv Env.InductiveCicBridge Env.DeclCicBridge
+open TypeChecker.EngineWpState
+open Spec Spec.Model Spec.ModelCastBase Spec.TcEnvMetaCastCore
+open Kernel SimpleInductV2 Wp FullWpCanon FullWpL1Env FullWpL1Env2 FullWpL2Api FullWpL3Plain
+open UnivHeapDen hiding LkHeapDen
+open UnivDecodeSpec UnivDecodeHelpersWp UnivArenaTotalSafetyWpBase
+open UnivDeclStepTotalSafeBase UnivDeclStepTotalSafeDec UnivDeclStepTotalSafeEnvBase
+open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_to_liveHeapInv lkDecExtCoreSpec)
+open UnivTcDefEqDeltaWpBase (liveExprIn_liveObjAtH)
+open UnivTcTotalTermBase (LiveLctxChainMemSafe)
+open UnivTcWhnfDeepWpBase (rcAdd1 rcSupp)
+open UnivMpzBoundLeBase (heapReach_mono_leOn_sub)
+open UnivTcBudgetStepSoundBase (sfTcSoundBudgetC)
+open UnivTcFullCicBase (TcInferPreCastB lkExprLC LkExprLevelsBound)
+open UnivV2SoundStepLeafCloseDet (LkCoreObjsRo lkLiveHeapInvCore_iff_at
+  lkLiveHeapInvCoreAt_split_mObj sameMem_ctor_eq sameMem_name_det)
+open UnivV2SimpleIndSoundBase UnivV2SimpleIndSoundHelpers UnivV2SimpleIndSoundChecks
+open UnivV2SimpleIndSoundCtors UnivV2SimpleIndSoundTop
+open UnivV2SimpleIndSafeBase UnivV2SimpleIndSafeState UnivV2SimpleIndSafeSpecs
+open UnivV2SimpleIndSafePos UnivV2SimpleIndSafeChecksBase UnivV2SimpleIndSafeTcAdapters
+open UnivV2SimpleIndSafeChecks1 UnivV2SimpleIndSafeCheckCtorsBase
+open UnivV2IndObsBase UnivV2IndObsHeader UnivV2IndObsStage1 UnivV2IndObsStage1Loop
+open UnivV2IndObsStage1Walk UnivV2IndObsStage12 UnivV2IndObsStage3Base UnivV2IndObsStage3Pos
+open UnivV2IndObsStage3Walk UnivV2IndObsStage3TeleBase UnivV2IndObsStage3Main
+open UnivV2IndObsStage4 (v2Obs_lkenv_setConst_self_s4 v2Obs_lkenv_setConst_ne_s4)
+open UnivV2IndObsDischargePass5Base (v2Obs_p5_inst1_step)
+open UnivV2IndObsCalleesCloseEnv UnivV2IndObsCalleesCloseSafe UnivV2IndObsCalleesCloseStages
+open UnivV2SoundStepLeafCloseInd
+open UnivV2IndObsFinalCloseTcBridge (v2Obs_liveHeapInv_expr_det)
+open UnivV2IndObsFieldBridgeBase UnivV2IndObsFieldBridgeC1 UnivV2IndObsFieldBridgeClean
+open UnivV2IndObsFieldBridgeRecArg (v2Obs_canon_has_exprEqv)
+open UnivMpzBoundLeEnv (sfMpzBoundLeCompiledEnv sfMpzBoundLeExtraSpecs sfMpzBoundLe_lift_asm
+  sfMpzBoundLe_lift_extra)
+open UnivTcFullAssemblyWpBase (sfAssemblyCore_compiledCalleeEnv)
+open UnivTcBudgetStepSoundL1 (sfTcReachL1Fns)
+open UnivV2Layer1bGlue (sfMpzBoundLeCompiledEnv_reachL1_le_sfCanonΓL1)
+open UnivV2IndObsWireBase UnivV2IndObsWireEnv UnivV2IndObsWireTcVer UnivV2IndObsWirePos
+open scoped LeanQbe.T.FC
+
+attribute [local irreducible] sfCanonΓL1 sfCanonΓ1bPlain sfCanonΓ2Plain sfV2IndCanonPreEnv
+
+/-! ## 1. Pure Helpers: Same-Memory `lctx` Transfer, `IsPosField`, & Clean-Ctor Preservation -/
+
+private theorem ws3a_liveHeapInv_split_ro {rt : BitVec 64} {H : LkHeapMap} {m : Mem 64}
+    (h : LkLiveHeapInv rt H m) :
+    ∃ mObj R, LkCoreObjsRo H mObj ∧ (Eq mObj ⋆ R) m := by
+  obtain ⟨F, hm⟩ := h
+  obtain ⟨mA, mB, hu, hd, hA, hB⟩ := sep_iff.mp hm
+  obtain ⟨_, hA'⟩ := lkLiveHeapInvCore_iff_at.mp hA
+  obtain ⟨_, _, mObj, hRo, hmSp, _⟩ := lkLiveHeapInvCoreAt_split_mObj
+    (sep_iff.mpr ⟨mA, mB, hu, hd, hA', hB⟩)
+  exact ⟨mObj, _, hRo, by fperm hmSp⟩
+
+private theorem ws3a_mem_lctxFresh_noDup_transfer {rt lh : BitVec 64} {H1 H2 : LkHeapMap}
+    {lctxN1 lctxN2 : List (BitVec 64)} {pfxNm : LkName} {ng : BitVec 64} {m : Mem 64}
+    (hLh1 : LkLiveHeapInv rt H1 m) (hLh2 : LkLiveHeapInv rt H2 m)
+    (hLc1 : LiveLctxChainMemSafe H1 lctxN1 lh) (hLc2 : LiveLctxChainMemSafe H2 lctxN2 lh)
+    (hCd1 : v2ObsLctxAllCdecl H1 lctxN1)
+    (hFr1 : v2ObsLctxFreshAt pfxNm ng H1 lctxN1) (hNd1 : v2ObsLctxNoDup H1 lctxN1) :
+    v2ObsLctxFreshAt pfxNm ng H2 lctxN2 ∧ v2ObsLctxNoDup H2 lctxN2 := by
+  obtain ⟨hEqL, _⟩ := v2ObsWire_mem_lctxAllCdecl_transfer hLh1 hLh2 hLc1 hLc2 hCd1
+  subst hEqL
+  obtain ⟨mObj1, _, hRo1, hm1⟩ := ws3a_liveHeapInv_split_ro hLh1
+  obtain ⟨mObj2, _, hRo2, hm2⟩ := ws3a_liveHeapInv_split_ro hLh2
+  have hNodeBack : ∀ q ∈ lctxN1, ∀ dp2 np2 sc2 fid2,
+      LkTwoZoneCtor H2 LkPersistMap.empty q 0 [dp2, np2] sc2 →
+      UnivTcTotalTermBase.LiveLctxEntryMemSafe H2 dp2 fid2 →
+      ∃ dp1 np1 sc1, LkTwoZoneCtor H1 LkPersistMap.empty q 0 [dp1, np1] sc1 ∧
+        UnivTcTotalTermBase.LiveLctxEntryMemSafe H1 dp1 fid2 := by
+    have go : ∀ {p : BitVec 64} {ns : List (BitVec 64)},
+        LiveLctxChainMemSafe H1 ns p →
+        ∀ q ∈ ns, ∀ dp2 np2 sc2 fid2,
+          LkTwoZoneCtor H2 LkPersistMap.empty q 0 [dp2, np2] sc2 →
+          UnivTcTotalTermBase.LiveLctxEntryMemSafe H2 dp2 fid2 →
+          ∃ dp1 np1 sc1, LkTwoZoneCtor H1 LkPersistMap.empty q 0 [dp1, np1] sc1 ∧
+            UnivTcTotalTermBase.LiveLctxEntryMemSafe H1 dp1 fid2 := by
+      intro p ns h1; induction h1 with
+      | nil => intro _ h; cases h
+      | @cons p dp1 np1 rest fid1 _ hc1 hent1 _ ih =>
+        intro q hq dp2 np2 sc2 fid2 hc2 hent2
+        rcases List.mem_cons.mp hq with rfl | htl
+        · obtain ⟨_, hOs, _⟩ := sameMem_ctor_eq hRo1 hRo2 hm1 hm2 hc1 hc2
+          injection hOs with hdp _; subst hdp
+          have hFidEq : fid1 = fid2 := by
+            rcases hent1 with ⟨_, fp1, _, _, _, _, _, _, hcD1, _, hf1, _, _⟩ |
+              ⟨_, fp1, _, _, _, _, _, _, _, hcD1, _, hf1, _, _, _⟩ <;>
+            rcases hent2 with ⟨_, fp2, _, _, _, _, _, _, hcD2, _, hf2, _, _⟩ |
+              ⟨_, fp2, _, _, _, _, _, _, _, hcD2, _, hf2, _, _, _⟩
+            · obtain ⟨_, hOsD, _⟩ := sameMem_ctor_eq hRo1 hRo2 hm1 hm2 hcD1 hcD2
+              injection hOsD with _ h1; injection h1 with hfp _; subst hfp
+              exact sameMem_name_det hRo1 hRo2 hm1 hm2 hf1 hf2
+            · exact absurd (sameMem_ctor_eq hRo1 hRo2 hm1 hm2 hcD1 hcD2).1 (by decide)
+            · exact absurd (sameMem_ctor_eq hRo1 hRo2 hm1 hm2 hcD1 hcD2).1 (by decide)
+            · obtain ⟨_, hOsD, _⟩ := sameMem_ctor_eq hRo1 hRo2 hm1 hm2 hcD1 hcD2
+              injection hOsD with _ h1; injection h1 with hfp _; subst hfp
+              exact sameMem_name_det hRo1 hRo2 hm1 hm2 hf1 hf2
+          subst hFidEq
+          exact ⟨dp1, np1, _, hc1, hent1⟩
+        · exact ih q htl dp2 np2 sc2 fid2 hc2 hent2
+    exact go hLc1
+  refine ⟨fun q hq dp2 np2 sc2 fid2 hc2 hent2 k hfid => ?_,
+    fun q1 hq1 q2 hq2 dp1 np1 sc1 dp2 np2 sc2 fid hc1 hent1 hc2 hent2 => ?_⟩
+  · obtain ⟨dp1, np1, sc1, hc1, hent1⟩ := hNodeBack q hq dp2 np2 sc2 fid2 hc2 hent2
+    exact hFr1 q hq dp1 np1 sc1 fid2 hc1 hent1 k hfid
+  · obtain ⟨dp1', np1', sc1', hc1', hent1'⟩ := hNodeBack q1 hq1 dp1 np1 sc1 fid hc1 hent1
+    obtain ⟨dp2', np2', sc2', hc2', hent2'⟩ := hNodeBack q2 hq2 dp2 np2 sc2 fid hc2 hent2
+    exact hNd1 q1 hq1 q2 hq2 dp1' np1' sc1' dp2' np2' sc2' fid hc1' hent1' hc2' hent2'
+
+private theorem ws3a_lookupFVar_mem_entries : ∀ {es : List (Option LkName × VLocalDecl)}
+    {fid : LkName} {v : VExpr},
+    vLCtxLookupFVar es fid = some v → ∃ entry ∈ es, entry.1 = some fid
+  | [], _, _, h => by simp [vLCtxLookupFVar] at h
+  | (some fv, .vlam A) :: rest, id, v, h => by
+    unfold vLCtxLookupFVar at h
+    by_cases he : fv == id
+    · exact ⟨(some fv, .vlam A), List.mem_cons_self, congrArg some (eq_of_beq he)⟩
+    · simp only [he, Bool.false_eq_true, ↓reduceIte, Option.map_eq_some_iff] at h
+      obtain ⟨w, hw, _⟩ := h
+      obtain ⟨e, hm, h1⟩ := ws3a_lookupFVar_mem_entries hw
+      exact ⟨e, List.mem_cons_of_mem _ hm, h1⟩
+  | (none, .vlam _) :: rest, id, v, h => by
+    unfold vLCtxLookupFVar at h
+    simp only [Option.map_eq_some_iff] at h
+    obtain ⟨w, hw, _⟩ := h
+    obtain ⟨e, hm, h1⟩ := ws3a_lookupFVar_mem_entries hw
+    exact ⟨e, List.mem_cons_of_mem _ hm, h1⟩
+  | (some fv, .vlet A val) :: rest, id, v, h => by
+    unfold vLCtxLookupFVar at h
+    by_cases he : fv == id
+    · exact ⟨(some fv, .vlet A val), List.mem_cons_self, congrArg some (eq_of_beq he)⟩
+    · simp only [he, Bool.false_eq_true, ↓reduceIte] at h
+      obtain ⟨e, hm, h1⟩ := ws3a_lookupFVar_mem_entries h
+      exact ⟨e, List.mem_cons_of_mem _ hm, h1⟩
+  | (none, .vlet _ _) :: rest, id, v, h => by
+    unfold vLCtxLookupFVar at h
+    obtain ⟨e, hm, h1⟩ := ws3a_lookupFVar_mem_entries h
+    exact ⟨e, List.mem_cons_of_mem _ hm, h1⟩
+
+private theorem ws3a_lctx_lh_reach {H : LkHeapMap} {lh : BitVec 64} {lctxN : List (BitVec 64)}
+    (hLctx : LiveLctxChainMemSafe H lctxN lh) (hne : lh ≠ 1#64) :
+    HeapReach H (rcSupp (v2BagOfOptPtr lh)) lh := by
+  cases hLctx with
+  | nil => exact absurd rfl hne
+  | cons _ hc _ _ =>
+    exact TwoZoneReach.root (by
+      simp only [rcSupp, v2BagOfOptPtr]; rw [ite_eq_right hc.1]
+      simp only [bagSingle, ↓reduceIte]; omega)
+
+public section
+
+/-- Extract `vd.IsPosField (fi + k) fs[k]` for every field directly from
+`V2IndObsCtorFieldsWFCastB`. -/
+theorem v2ObsWire_isPosField_of_wfCastB {InBound : Nat → Prop} {bud : VBudget}
+    {vd : VInductDecl} {envInd : Spec.VEnv}
+    {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {v : Nat → Nat} :
+    ∀ {fi : Nat} {Γ fs : List VExpr} {us : List VLevel},
+      V2IndObsCtorFieldsWFCastB InBound bud vd envInd oc v fi Γ fs us →
+      ∀ k (hk : k < fs.length), vd.IsPosField (fi + k) (fs[k]'hk)
+  | _, _, [], [], _, _, hk => nomatch hk
+  | _, _, [], _ :: _, h, _, _ => False.elim h
+  | _, _, _ :: _, [], h, _, _ => False.elim h
+  | fi, Γ, f :: fs, _ :: us, ⟨_, _, _, _, hpos, _⟩, 0, _ => by simpa using hpos
+  | fi, Γ, f :: fs, _ :: us, ⟨_, _, _, _, _, hrest⟩, k + 1, hk => by
+    have hk' : k < fs.length := Nat.lt_of_succ_lt_succ hk
+    have h := v2ObsWire_isPosField_of_wfCastB hrest k hk'
+    have hEq : fi + 1 + k = fi + (k + 1) := by omega
+    rw [hEq] at h; simpa using h
+
+/-- Adding the temporary Stage-3 `axInfo` entry preserves `v2ObsCtorFieldsClean`. -/
+theorem v2ObsWire_ctorFieldsClean_setConst_ax {lkenv : LkEnv} {lkIt : LkInductiveType}
+    {av : LkAxiomVal} (hClean : v2ObsCtorFieldsClean lkenv lkIt = true) :
+    v2ObsCtorFieldsClean (lkenv.setConst (.axInfo av)) lkIt = true := by
+  let lkenv' := lkenv.setConst (.axInfo av)
+  have hDefM : ∀ nm,
+      (match lkenv.find? nm with | some (.defnInfo _) => false | _ => true) = true →
+      (match lkenv'.find? nm with | some (.defnInfo _) => false | _ => true) = true := by
+    intro nm hm
+    by_cases hEq : nm = (LkConstInfo.axInfo av).name
+    · rw [hEq, v2Obs_lkenv_setConst_self_s4]
+    · rw [v2Obs_lkenv_setConst_ne_s4 hEq]; exact hm
+  have hDefRecM : ∀ nm,
+      (match lkenv.find? nm with
+        | some (.defnInfo _) | some (.recInfo _) => false | _ => true) = true →
+      (match lkenv'.find? nm with
+        | some (.defnInfo _) | some (.recInfo _) => false | _ => true) = true := by
+    intro nm hm
+    by_cases hEq : nm = (LkConstInfo.axInfo av).name
+    · rw [hEq, v2Obs_lkenv_setConst_self_s4]
+    · rw [v2Obs_lkenv_setConst_ne_s4 hEq]; exact hm
+  have hWhnf : ∀ e, v2ObsWhnfInertOpenOn lkenv e = true → v2ObsWhnfInertOpenOn lkenv' e = true := by
+    intro e; cases e with
+    | bvar _ | mvar _ | sort _ | forallE _ _ _ _ | lit _ | fvar _ | lam _ _ _ _ => exact id
+    | const nm _ => exact hDefM nm
+    | app f a =>
+      intro h; dsimp only [v2ObsWhnfInertOpenOn] at h ⊢
+      cases hhd : (UnivTcDefEqDeltaWpBase.lkExprAppDecomp (.app f a)).1 with
+      | const nm _ =>
+        rw [hhd] at h; simp only [Bool.and_eq_true] at h ⊢
+        exact ⟨h.1, hDefRecM nm h.2⟩
+      | bvar _ | fvar _ => rfl
+      | mvar _ | sort _ | app _ _ | lam _ _ _ _ | forallE _ _ _ _
+        | letE _ _ _ _ _ | lit _ | mdata _ _ | proj _ _ _ =>
+        rw [hhd] at h; cases h
+    | letE _ _ _ _ _ | mdata _ _ | proj _ _ _ => intro h; cases h
+  have hPi : ∀ e, v2ObsPiSpineInert lkenv e = true → v2ObsPiSpineInert lkenv' e = true := by
+    intro e; induction e with
+    | forallE _ _ bd _ _ ihb => exact ihb
+    | bvar _ | fvar _ | mvar _ | sort _ | const _ _ | app _ _ | lam _ _ _ _
+      | letE _ _ _ _ _ | lit _ | mdata _ _ | proj _ _ _ => exact hWhnf _
+  have hCt : ∀ e, v2ObsCtorTypeClean lkenv e = true → v2ObsCtorTypeClean lkenv' e = true := by
+    intro e; induction e with
+    | forallE _ dom bd _ _ ihb =>
+      intro hc; simp only [v2ObsCtorTypeClean, Bool.and_eq_true] at hc ⊢
+      exact ⟨⟨⟨hPi dom hc.1.1.1, hc.1.1.2⟩, hc.1.2⟩, ihb hc.2⟩
+    | bvar _ | fvar _ | mvar _ | sort _ | const _ _ | app _ _ | lam _ _ _ _
+      | letE _ _ _ _ _ | lit _ | mdata _ _ | proj _ _ _ =>
+      intro hc; simp only [v2ObsCtorTypeClean, Bool.and_eq_true] at hc ⊢
+      exact ⟨hWhnf _ hc.1, hc.2⟩
+  exact List.all_eq_true.mpr fun c hc => hCt c.type (List.all_eq_true.mp hClean c hc)
+
+/-! ## 2. Guarded Positivity Environment (`ws3_posEnv`) & `0`-`hNonEasy` Stage-3 Callees -/
+
+/-- Pure-data guard supplied at every `"lk_v2_ind_check_positivity"` call site inside Stage 3. -/
+@[expose] def ws3PosGuard (lkenvTmp : LkEnv) (rt pool st st' dom : BitVec 64)
+    (m : Mem 64) : Prop :=
+  st' = st ∧
+  ∃ (envRaw stRaw lh ngPfx ngIdx : BitVec 64) (H : LkHeapMap) (ext : AllocMap)
+    (ed : LkDecodeEnvData) (td : LkDecodeTcStateData) (lctxN : List (BitVec 64))
+    (pfxNm : LkName) (domE : LkExpr) (R1 R2 R3 : Mem 64 → Prop),
+    (cell64 (st + 16#64) envRaw ⋆ cell64 (st + 168#64) lh ⋆
+     cell64 (st + 192#64) ngPfx ⋆ cell64 (st + 200#64) ngIdx ⋆
+     cell64 (st + 4912#64) stRaw ⋆ R1) m ∧
+    LkLiveHeapInv rt H m ∧ sfSafeEnvInv (H, ext) envRaw ed ∧
+    sfSafeTcInv (H, ext) stRaw envRaw td ∧
+    LiveLctxChainMemSafe H lctxN lh ∧ LiveNameIn H ngPfx pfxNm ∧
+    LiveExprIn H dom domE ∧
+    (ed.mem (H, ext) envRaw ⋆ R2) m ∧
+    (td.mem (H, ext) stRaw rt pool envRaw ⋆ R3) m ∧
+    v2ObsPiSpineInert lkenvTmp domE = true ∧
+    v2ObsEnvSlotsMatch H ed lkenvTmp ∧
+    v2ObsLctxAllCdecl H lctxN ∧
+    v2ObsLctxFreshAt pfxNm ngIdx H lctxN ∧
+    v2ObsLctxNoDup H lctxN ∧
+    v2ObsTcCachesReadyAt pfxNm ngIdx H envRaw ed lctxN td
+
+/-- Domain-equality transfer for `array64 arr` when two equal-length lists replace each other. -/
+theorem v2ObsWire_array64_dom_eq :
+    ∀ {arr : BitVec 64} {xs ys : List (BitVec 64)} {F : Mem 64 → Prop} {q : BitVec 64},
+      xs.length = ys.length →
+      ∀ mx, (array64 arr ys ⋆ F) mx → (∀ m0, (array64 arr xs ⋆ F) m0 → q ∈ m0) → q ∈ mx
+  | _, [], [], _, _, _, mx, hmx, h0 => h0 mx hmx
+  | arr, x :: xs, y :: ys, F, q, hlen, mx, hmx, h0 =>
+    v2Obs_cell64_dom_eq arr x y (F := array64 (arr + 8#64) ys ⋆ F) mx
+      (by simp only [array64] at hmx; fperm hmx) fun m1 hm1 =>
+      v2ObsWire_array64_dom_eq (arr := arr + 8#64) (xs := xs) (ys := ys) (F := cell64 arr x ⋆ F)
+        (Nat.succ.inj hlen) m1 (by fperm hm1) fun m2 hm2 =>
+        h0 m2 (by simp only [array64]; fperm hm2)
+
+/-- Stage-3 environment wrapper guarding `"lk_v2_ind_check_positivity"` with `ws3PosGuard`
+(enabling `v2ObsWire_checkPositivity_of_canon` with **ZERO `hNonEasy`**!). -/
+@[expose] def ws3_posEnv (Γc : Env) (lkenvTmp : LkEnv) (rt pool st : BitVec 64) : Env :=
+  fun f as bs xs m Q X =>
+    if f = "lk_v2_ind_check_ctors" ∨ f = "lk_v2_ind_check_type" then True
+    else if h : f = "lk_v2_ind_check_positivity" ∧ as = [i64, i64] ∧ bs = [i32] then
+      let args := h.2.1 ▸ xs
+      ws3PosGuard lkenvTmp rt pool st args.1 args.2.1 m → Γc f as bs xs m Q X
+    else Γc f as bs xs m Q X
+
+end
+
+private theorem ws3a_posEnv_eq_ne (Γc : Env) (lkenvTmp : LkEnv) (rt pool st : BitVec 64)
+    {f : Sym} (h1 : f ≠ "lk_v2_ind_check_ctors") (h2 : f ≠ "lk_v2_ind_check_type")
+    (h3 : f ≠ "lk_v2_ind_check_positivity") :
+    ws3_posEnv Γc lkenvTmp rt pool st f = Γc f := by
+  funext as bs xs m Q X; unfold ws3_posEnv
+  rw [ite_eq_right (fun hc => hc.elim h1 h2), dite_eq_right (fun hc => h3 hc.1)]
+
+private theorem ws3a_posEnv_postMono {Γc : Env} {lkenvTmp : LkEnv} {rt pool st : BitVec 64}
+    (hM : v2ObsEnvPostMono Γc) : v2ObsEnvPostMono (ws3_posEnv Γc lkenvTmp rt pool st) := by
+  intro f as bs xs m Q1 Q2 X himp h
+  unfold ws3_posEnv at h ⊢
+  by_cases h1 : f = "lk_v2_ind_check_ctors" ∨ f = "lk_v2_ind_check_type"
+  · rw [ite_eq_left h1]; trivial
+  · rw [ite_eq_right h1] at h ⊢
+    by_cases h2 : f = "lk_v2_ind_check_positivity" ∧ as = [i64, i64] ∧ bs = [i32]
+    · rw [dite_eq_left h2] at h ⊢; exact fun hg => hM f as bs xs m Q1 Q2 X himp (h hg)
+    · rw [dite_eq_right h2] at h ⊢; exact hM f as bs xs m Q1 Q2 X himp h
+
+private theorem ws3a_posEnv_all {Γc : Env} {lkenvTmp : LkEnv} {rt pool st : BitVec 64}
+    (hA : v2ObsEnvAll Γc) : v2ObsEnvAll (ws3_posEnv Γc lkenvTmp rt pool st) := by
+  intro ι hne f as bs xs m Qs X hAll
+  unfold ws3_posEnv at hAll ⊢
+  by_cases h1 : f = "lk_v2_ind_check_ctors" ∨ f = "lk_v2_ind_check_type"
+  · rw [ite_eq_left h1]; trivial
+  · rw [ite_eq_right h1]
+    by_cases h2 : f = "lk_v2_ind_check_positivity" ∧ as = [i64, i64] ∧ bs = [i32]
+    · rw [dite_eq_left h2]
+      exact fun hg => hA fun i => by
+        have hi := hAll i; rw [ite_eq_right h1, dite_eq_left h2] at hi; exact hi hg
+    · rw [dite_eq_right h2]
+      exact hA fun i => by
+        have hi := hAll i; rw [ite_eq_right h1, dite_eq_right h2] at hi; exact hi
+
+private theorem ws3a_tcExprWrap_eq (Γc : Env) (lkenvTmp : LkEnv) (rt pool st0 : BitVec 64)
+    {as : List Ty} {fn : Sym} (h1 : fn ≠ "lk_v2_ind_check_ctors")
+    (h2 : fn ≠ "lk_v2_ind_check_type") (h3 : fn ≠ "lk_v2_ind_check_positivity")
+    (mkArgs : BitVec 64 → Tup Val as) (errF : BitVec 32) (st : BitVec 64)
+    (Q : Post [i64]) (m : Mem 64) :
+    v2IndTcExprWrapSpec (ws3_posEnv Γc lkenvTmp rt pool st0) fn mkArgs errF st Q m =
+    v2IndTcExprWrapSpec Γc fn mkArgs errF st Q m := by
+  have e1 := ws3a_posEnv_eq_ne Γc lkenvTmp rt pool st0 (f := "lk_sf_v2_alloc_tc") (by decide)
+    (by decide) (by decide)
+  have e2 := ws3a_posEnv_eq_ne Γc lkenvTmp rt pool st0 (f := fn) h1 h2 h3
+  have e3 := ws3a_posEnv_eq_ne Γc lkenvTmp rt pool st0 (f := "lk_sf_v2_free_tc") (by decide)
+    (by decide) (by decide)
+  have e4 := ws3a_posEnv_eq_ne Γc lkenvTmp rt pool st0 (f := "lk_sf_v2_tc_err_to_ad_err")
+    (by decide) (by decide) (by decide)
+  have e5 := ws3a_posEnv_eq_ne Γc lkenvTmp rt pool st0 (f := "lk_dec") (by decide)
+    (by decide) (by decide)
+  unfold v2IndTcExprWrapSpec v2IndTcExprTail v2Call1 v2Call0 v2Call
+  simp only [e1, e2, e3, e4, e5]
+
+private theorem ws3a_hasOccSpec_eq (Γc : Env) (lkenvTmp : LkEnv) (rt pool st0 : BitVec 64) :
+    v2IndHasOccSpec (ws3_posEnv Γc lkenvTmp rt pool st0) = v2IndHasOccSpec Γc := by
+  have eSc := ws3a_posEnv_eq_ne Γc lkenvTmp rt pool st0 (f := "lk_is_scalar") (by decide)
+    (by decide) (by decide)
+  have eTg := ws3a_posEnv_eq_ne Γc lkenvTmp rt pool st0 (f := "lk_obj_tag") (by decide)
+    (by decide) (by decide)
+  have eGt := ws3a_posEnv_eq_ne Γc lkenvTmp rt pool st0 (f := "lk_ctor_get") (by decide)
+    (by decide) (by decide)
+  have eNe := ws3a_posEnv_eq_ne Γc lkenvTmp rt pool st0 (f := "lk_name_eq") (by decide)
+    (by decide) (by decide)
+  have eMa := ws3a_posEnv_eq_ne Γc lkenvTmp rt pool st0 (f := "c0_mheap_malloc") (by decide)
+    (by decide) (by decide)
+  have eFr := ws3a_posEnv_eq_ne Γc lkenvTmp rt pool st0 (f := "c0_mheap_free") (by decide)
+    (by decide) (by decide)
+  have hLoop : ∀ pool' ind' raw' onD k,
+      v2IndHasOccLoop (ws3_posEnv Γc lkenvTmp rt pool st0) pool' ind' raw' onD k =
+      v2IndHasOccLoop Γc pool' ind' raw' onD k := by
+    intro pool' ind' raw' onD k; induction k with
+    | zero => rfl
+    | succ k ih =>
+      funext sp m; unfold v2IndHasOccLoop v2Call1 v2Call
+      simp only [ih, eSc, eTg, eGt, eNe]
+  funext ⟨rt', pool', ind', e', ⟨⟩⟩ m Q X
+  unfold v2IndHasOccSpec v2Call1 v2Call0 v2Call
+  simp only [hLoop, eSc, eMa, eFr]
+
+private theorem ws3a_isValidAppSpec_eq (Γc : Env) (lkenvTmp : LkEnv) (rt pool st0 : BitVec 64) :
+    v2IndIsValidAppSpec (ws3_posEnv Γc lkenvTmp rt pool st0) = v2IndIsValidAppSpec Γc := by
+  have eSc := ws3a_posEnv_eq_ne Γc lkenvTmp rt pool st0 (f := "lk_is_scalar") (by decide)
+    (by decide) (by decide)
+  have eTg := ws3a_posEnv_eq_ne Γc lkenvTmp rt pool st0 (f := "lk_obj_tag") (by decide)
+    (by decide) (by decide)
+  have eGt := ws3a_posEnv_eq_ne Γc lkenvTmp rt pool st0 (f := "lk_ctor_get") (by decide)
+    (by decide) (by decide)
+  have eEq := ws3a_posEnv_eq_ne Γc lkenvTmp rt pool st0 (f := "lk_expr_eqv") (by decide)
+    (by decide) (by decide)
+  have eHo := ws3a_posEnv_eq_ne Γc lkenvTmp rt pool st0 (f := "lk_v2_ind_has_occ") (by decide)
+    (by decide) (by decide)
+  have hUnw : ∀ st' onD onF k,
+      v2IndValidAppUnwind (ws3_posEnv Γc lkenvTmp rt pool st0) st' onD onF k =
+      v2IndValidAppUnwind Γc st' onD onF k := by
+    intro st' onD onF k; induction k with
+    | zero => funext cur cnt m; unfold v2IndValidAppUnwind v2Call1 v2Call; simp only [eSc, eTg]
+    | succ k ih =>
+      funext cur cnt m; unfold v2IndValidAppUnwind v2Call1 v2Call; simp only [ih, eSc, eTg, eGt]
+  have hPar : ∀ st' onD onR k,
+      v2IndValidAppParams (ws3_posEnv Γc lkenvTmp rt pool st0) st' onD onR k =
+      v2IndValidAppParams Γc st' onD onR k := by
+    intro st' onD onR k; induction k with
+    | zero => rfl
+    | succ k ih => funext j m; unfold v2IndValidAppParams v2Call1 v2Call; simp only [ih, eEq]
+  have hIdx : ∀ st' cnt out' Q k,
+      v2IndValidAppIdxs (ws3_posEnv Γc lkenvTmp rt pool st0) st' cnt out' Q k =
+      v2IndValidAppIdxs Γc st' cnt out' Q k := by
+    intro st' cnt out' Q k; induction k with
+    | zero => rfl
+    | succ k ih => funext j m; unfold v2IndValidAppIdxs v2Call1 v2Call; simp only [ih, eHo]
+  funext ⟨st', t', out', ⟨⟩⟩ m Q X
+  unfold v2IndIsValidAppSpec v2Call1 v2Call
+  simp only [hUnw, hPar, hIdx, eEq]
+
+private theorem ws3a_sfCanonΓL1_has_reachL1_sig (ro : RoState) {nm : Sym} {as bs : List Ty}
+    {S : Spec as bs} (hSig : (sfTcReachL1Fns.map Fn.sig).contains (nm, as, bs) = true)
+    (hHas : (sfMpzBoundLeCompiledEnv sfBotCodeSpec).Has nm S) :
+    (sfCanonΓL1 lkSfRtLiveMod ro).Has nm S := by
+  intro xs m Q X hs
+  obtain ⟨f, hf, hEq⟩ := List.mem_map.mp (List.contains_iff_mem.mp hSig)
+  cases f with
+  | mk fn fa fr fb =>
+    dsimp only [Fn.sig] at hEq
+    rcases Prod.mk.inj hEq with ⟨rfl, h2⟩; rcases Prod.mk.inj h2 with ⟨rfl, rfl⟩
+    exact sfMpzBoundLeCompiledEnv_reachL1_le_sfCanonΓL1 ro
+      (fun _ _ _ _ _ _ _ _ _ h => h.elim) hf (hHas xs m Q X hs)
+
+private theorem ws3a_l1_to_canon
+    {L1Mod L2PlainMod : Module} {semL2Plain : Env → Env}
+    {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
+    (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2PlainMod semL2Plain semL2Plain)
+    (api : SfL2BudgetApi semL2Plain lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
+      stepCost minFloor maxB semAt)
+    (hL2Sub : ∀ f ∈ lkSfTcEngineSccMod.fns, f ∈ L2PlainMod.fns)
+    (ro : RoState) (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
+    (hB128 : minFloor + sfTcSoundBudgetC 0 * (128 + 1) * stepCost ≤ maxB)
+    {nm : Sym} {as bs : List Ty} {S : Spec as bs}
+    (hHas : (sfCanonΓL1 lkSfRtLiveMod ro).Has nm S) :
+    (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has nm S := by
+  intro xs m Q X hs
+  have h1 : sfCanonΓL1 lkSfRtLiveMod ro nm as bs xs m Q (fun _ _ _ _ => False) := by
+    have hX : EnvXFree (sfCanonΓL1 lkSfRtLiveMod ro) := by
+      unfold sfCanonΓL1; exact foldFnEnv_xFree _ _ _ _
+    exact hX nm as bs xs m Q X (fun _ _ _ _ => False) (hHas xs m Q X hs)
+  have hDom : EnvDomSub (sfCanonΓL1 lkSfRtLiveMod ro) (lkSfRtLiveMod.fns.map Fn.name) := by
+    unfold sfCanonΓL1
+    simpa only [List.append_nil] using
+      envDomSub_foldFn (ro := ro) (Ψ := sfBotCodeSpec) (fns := lkSfRtLiveMod.fns) envDomSub_bot
+  exact sfV2IndPreEnv_l1l2_le_canon deps api hL2Sub ro hL1Le hB128 nm as bs xs m Q X
+    (sfV2IndL1L2Base_le_preEnv ro sfBotCodeSpec nm as bs xs m Q X
+      (Or.inl ⟨hDom nm as bs xs m Q _ h1, h1⟩))
+
+public section
+
+/-- Compiled `lk_level_normalizes_to_zero` on `sfV2IndCanonPreEnv`. -/
+theorem v2ObsWire_canon_has_level_norm_zero
+    {L1Mod L2PlainMod : Module} {semL2Plain : Env → Env}
+    {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
+    (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2PlainMod semL2Plain semL2Plain)
+    (api : SfL2BudgetApi semL2Plain lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
+      stepCost minFloor maxB semAt)
+    (hL2Sub : ∀ f ∈ lkSfTcEngineSccMod.fns, f ∈ L2PlainMod.fns)
+    (ro : RoState) (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
+    (hB128 : minFloor + sfTcSoundBudgetC 0 * (128 + 1) * stepCost ≤ maxB) :
+    (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has "lk_level_normalizes_to_zero"
+      Core.ProofsCoreAlgLevel2.lkLevelNormalizesToZeroSpec :=
+  ws3a_l1_to_canon deps api hL2Sub ro hL1Le hB128
+    (ws3a_sfCanonΓL1_has_reachL1_sig ro (by t_kernel_rfl)
+      (sfMpzBoundLe_lift_asm (sfAssemblyCore_compiledCalleeEnv sfBotCodeSpec).hRtCore.normZero_has))
+
+/-- Compiled `lk_level_is_geq` (`lkLevelIsGeqLeSpec`) on `sfV2IndCanonPreEnv`. -/
+theorem v2ObsWire_canon_has_level_is_geq_le
+    {L1Mod L2PlainMod : Module} {semL2Plain : Env → Env}
+    {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
+    (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2PlainMod semL2Plain semL2Plain)
+    (api : SfL2BudgetApi semL2Plain lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
+      stepCost minFloor maxB semAt)
+    (hL2Sub : ∀ f ∈ lkSfTcEngineSccMod.fns, f ∈ L2PlainMod.fns)
+    (ro : RoState) (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
+    (hB128 : minFloor + sfTcSoundBudgetC 0 * (128 + 1) * stepCost ≤ maxB) :
+    (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has "lk_level_is_geq"
+      UnivMpzBoundLeLvlGeq.lkLevelIsGeqLeSpec := by
+  refine ws3a_l1_to_canon deps api hL2Sub ro hL1Le hB128
+    (ws3a_sfCanonΓL1_has_reachL1_sig ro (by t_kernel_rfl)
+      (sfMpzBoundLe_lift_extra (nm := "lk_level_is_geq") (as := [i64, i64, i64, i64])
+        (bs := [i32]) (S := UnivMpzBoundLeLvlGeq.lkLevelIsGeqLeSpec) ?_))
+  dsimp only [sfMpzBoundLeExtraSpecs]
+  repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)
+
+/-- **`0`-`hNonEasy` Stage-3 Callees in `ws3_posEnv` (`v2ObsWire_posEnv_stage3Callees`):**
+constructs full `V2IndObsStage3Callees` over `ws3_posEnv (sfV2IndCanonPreEnv ...)` using
+`v2ObsWire_checkPositivity_of_canon` (**ZERO `hNonEasy`, ZERO `hSync`!**). -/
+theorem v2ObsWire_posEnv_stage3Callees
+    {L1Mod L2PlainMod : Module} {semL2Plain : Env → Env}
+    {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
+    (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2PlainMod semL2Plain semL2Plain)
+    (api : SfL2BudgetApi semL2Plain lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
+      stepCost minFloor maxB semAt)
+    (hL2Sub : ∀ f ∈ lkSfTcEngineSccMod.fns, f ∈ L2PlainMod.fns)
+    (ro : RoState) (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
+    (hB128 : minFloor + sfTcSoundBudgetC 0 * (128 + 1) * stepCost ≤ maxB)
+    (hL1Wf : ∀ f ∈ L1Mod.fns, f.Wf)
+    (hSemM : v2ObsEnvPostMono (sfCanonΓ1bPlain L1Mod ro) →
+      v2ObsEnvPostMono (semL2Plain (sfCanonΓ1bPlain L1Mod ro)))
+    (hSemA : v2ObsEnvAll (sfCanonΓ1bPlain L1Mod ro) →
+      v2ObsEnvAll (semL2Plain (sfCanonΓ1bPlain L1Mod ro)))
+    {Frame : Type} {InBound : Nat → Prop} {budSub : VBudget}
+    {env : Spec.VEnv} {lkenv : LkEnv} {rt pool st0 : BitVec 64}
+    {lps : List LkName} {lkIt : LkInductiveType} {params indices : List VExpr}
+    {resLvl : VLevel} {okInd : List Nat → Prop} {okV : List LkName → Prop}
+    {isKB hasLEB : Bool}
+    {invHInd : (Nat → Nat) → BitVec 64 → LkHeapMap → Frame → VLCtx → List LkName → Nat →
+      Mem 64 → Prop}
+    {lctxOkInd : LkHeapMap → List (BitVec 64) → BitVec 64 → VLCtx → Prop}
+    (hIndAbs : lkenv.find? lkIt.name = none)
+    (hS1Cal :
+      let vIt0 : VInductType := ⟨lkNameToVName lkIt.name, indices, []⟩
+      let vd0 : VInductDecl :=
+        { uvars := lps.length, params := params, types := [vIt0], level := resLvl
+        , largeElim := hasLEB, isK := isKB }
+      V2IndObsStage1Callees InBound (addIndTypesBudget budSub vd0 okInd) (vd0.addIndTypes env)
+        (fun _ _ _ _ _ _ => False) (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩))
+        rt pool lps okInd okV invHInd lctxOkInd
+        (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro))
+    (hLctxOkFvar : ∀ H lctxN lh Δ, lctxOkInd H lctxN lh Δ →
+      ∀ entry ∈ Δ.entries, ∀ f, entry.1 = some f → ∃ tyE, v2ObsLctxFvarTy H lctxN f tyE)
+    (hNonLit :
+      lkNameToVName lkIt.name ≠ vNameNatZero ∧ lkNameToVName lkIt.name ≠ vNameNatSucc ∧
+      lkNameToVName lkIt.name ≠ vNameChar ∧ lkNameToVName lkIt.name ≠ vNameListNil ∧
+      lkNameToVName lkIt.name ≠ vNameListCons ∧ lkNameToVName lkIt.name ≠ vNameCharOfNat ∧
+      lkNameToVName lkIt.name ≠ vNameStringOfList)
+    (hProjNoOcc :
+      let vIt0 : VInductType := ⟨lkNameToVName lkIt.name, indices, []⟩
+      let vd0 : VInductDecl :=
+        { uvars := lps.length, params := params, types := [vIt0], level := resLvl
+        , largeElim := hasLEB, isK := isKB }
+      ∀ {Δ' sname idx e e' eTy projE projTy},
+        TrExprS (vd0.addIndTypes env)
+          (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)) lps Δ' e e' →
+        vd0.hasIndOcc e' = false →
+        TrProj (vd0.addIndTypes env)
+          (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)) lps.length Δ'.toVCtx
+          sname idx e' eTy projE projTy →
+        vd0.hasIndOcc projE = false)
+    (hLctxPar : ∀ {H lctxN lh Δpar},
+      LiveLctxChainMemSafe H lctxN lh → Δpar.toVCtx = params.reverse →
+      (∀ entry ∈ Δpar.entries, match entry.2 with | .vlam _ => True | .vlet _ _ => False) →
+      lctxOkInd H lctxN lh Δpar)
+    (hCtorLvls :
+      let vIt0 : VInductType := ⟨lkNameToVName lkIt.name, indices, []⟩
+      let vd0 : VInductDecl :=
+        { uvars := lps.length, params := params, types := [vIt0], level := resLvl
+        , largeElim := hasLEB, isK := isKB }
+      let envInd := vd0.addIndTypes env
+      let budInd := addIndTypesBudget budSub vd0 okInd
+      let lkenvTmp := lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)
+      ∀ c ∈ lkIt.ctors,
+        (∀ us, us.length = lps.length → okInd us →
+          LkExprLevelsBound InBound budInd envInd lps (fun i => us.getD i 0) c.type) ∧
+        (∀ Δ e, lkExprLC e →
+          (∀ us, us.length = lps.length → okInd us →
+            ∃ e' T, TrExprS envInd lkenvTmp lps Δ e e' ∧
+              HasTypeCastB InBound budInd envInd (fun _ _ _ _ _ _ => False) lps.length
+                (fun i => us.getD i 0) Δ.toVCtx e' T) →
+          ∀ us, us.length = lps.length → okInd us →
+            TcInferPreCastB InBound budInd envInd (fun _ _ _ _ _ _ => False) lkenvTmp lps
+              (fun i => us.getD i 0) Δ true e))
+    (hCanonHooks : ∀ (vCtors : List VInductCtor),
+      vCtors.map VInductCtor.name = lkIt.ctors.map (fun c => lkNameToVName c.name) →
+      let vIt : VInductType := ⟨lkNameToVName lkIt.name, indices, vCtors⟩
+      let vd : VInductDecl :=
+        { uvars := lps.length, params := params, types := [vIt], level := resLvl
+        , largeElim := hasLEB, isK := isKB }
+      V2IndObsCanonHooksOk env vd) :
+    let lkenvTmp := lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)
+    V2IndObsStage3Callees InBound budSub env (fun _ _ _ _ _ _ => False) lkenv rt pool lps lkIt
+      params indices resLvl okInd okV isKB hasLEB invHInd lctxOkInd
+      (ws3_posEnv (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro) lkenvTmp rt pool st0) := by
+  let Γc := sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro
+  let lkenvTmp := lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)
+  let Γp := ws3_posEnv Γc lkenvTmp rt pool st0
+  have hSub : v2EnvSub Γc Γp := fun f as bs xs m Q X h => by
+    unfold Γp ws3_posEnv
+    by_cases h1 : f = "lk_v2_ind_check_ctors" ∨ f = "lk_v2_ind_check_type"
+    · rw [ite_eq_left h1]; trivial
+    · rw [ite_eq_right h1]
+      by_cases h2 : f = "lk_v2_ind_check_positivity" ∧ as = [i64, i64] ∧ bs = [i32]
+      · rw [dite_eq_left h2]; exact fun _ => h
+      · rw [dite_eq_right h2]; exact h
+  have hHasSub : ∀ {f as bs} {S : Spec as bs}, Γc.Has f S → Γp.Has f S :=
+    fun h xs m Q X hS => hSub _ _ _ _ _ _ _ (h xs m Q X hS)
+  have hnd := UnivLeafQuotSafeWitness.lkSfRtLiveMod_fns_nodup
+  have hPosHelpΓc := v2Obs_posHelperCallees_of_canon deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM
+    hSemA
+  obtain ⟨_, hEL, hDC, hET⟩ := v2Obs_canon_has_l12_wired86 deps api hL2Sub ro hL1Le hB128
+  obtain ⟨_, _, _, _, _, hInfS, _, _, hDeqS, _, hPosS, _, _⟩ :=
+    v2Obs_canon_has_safe_preFns deps api hL2Sub ro rt pool hL1Le hB128
+  obtain ⟨_, hInfC, _, _, _, _, _, _⟩ := v2Obs_canon_has_sound_preFns L1Mod L2PlainMod semL2Plain ro
+  have hPosHelpP : V2IndObsPosHelperCallees Γp := by
+    obtain ⟨h1, _, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩ := hPosHelpΓc
+    have hAllΓc : v2ObsEnvAll Γc := sfV2IndCanonPreEnv_all L1Mod L2PlainMod semL2Plain ro hL1Wf
+      hSemM hSemA
+    have hAllP : v2ObsEnvAll Γp := ws3a_posEnv_all hAllΓc
+    refine ⟨ws3a_posEnv_postMono h1, v2ObsEnvAll_to_conj (ws3a_posEnv_postMono h1) hAllP,
+      ?_, hHasSub h4, ?_, hHasSub h6, hHasSub h7, hHasSub h8,
+      hHasSub h9, hHasSub h10, hHasSub h11, hHasSub h12, hHasSub h13⟩
+    · intro xs m Q X hS; rw [ws3a_hasOccSpec_eq] at hS; exact hHasSub h3 xs m Q X hS
+    · intro xs m Q X hS; rw [ws3a_isValidAppSpec_eq] at hS; exact hHasSub h5 xs m Q X hS
+  let vIt0 : VInductType := ⟨lkNameToVName lkIt.name, indices, []⟩
+  let vd0 : VInductDecl :=
+    { uvars := lps.length, params := params, types := [vIt0], level := resLvl
+    , largeElim := hasLEB, isK := isKB }
+  have hS1Γp : V2IndObsStage1Callees InBound (addIndTypesBudget budSub vd0 okInd)
+      (vd0.addIndTypes env) (fun _ _ _ _ _ _ => False) lkenvTmp rt pool lps okInd okV invHInd
+      lctxOkInd Γp := by
+    obtain ⟨hM, hA, hFam, _, hS2, hS3, hS4, hS5, hS6, hS7, hS8, hS9, hS10, hS11, hS12, hS13,
+      hS14, hS15, hS16, hS17, hS18, hS19, hS20, hS21, hS22, hS23, hS24, hS25, hS26, hS27,
+      hS28⟩ := hS1Cal
+    have hFamP : V2IndObsTcFamily InBound (addIndTypesBudget budSub vd0 okInd)
+        (vd0.addIndTypes env) (fun _ _ _ _ _ _ => False) lkenvTmp lps okInd okV invHInd Γp := by
+      obtain ⟨hNE, hOkV, hAll⟩ := hFam
+      refine ⟨hNE, hOkV, fun us hl hok => ?_⟩
+      obtain ⟨hMeta, hTc⟩ := hAll us hl hok
+      refine ⟨hMeta, fun tc => ?_⟩
+      obtain ⟨⟨h1, h2, h3, h4, h5, h6⟩, hEs⟩ := hTc tc
+      refine ⟨⟨fun h1a h2a h3a h4a h5a h6a h7a =>
+                hSub _ _ _ _ _ _ _ (h1 h1a h2a h3a h4a h5a h6a h7a),
+              fun h1a h2a h3a h4a h5a h6a h7a h8a =>
+                hSub _ _ _ _ _ _ _ (h2 h1a h2a h3a h4a h5a h6a h7a h8a),
+              fun h1a h2a h3a h4a h5a h6a h7a h8a h9a h10a h11a h12a h13a h14a h15a =>
+                hSub _ _ _ _ _ _ _
+                  (h3 h1a h2a h3a h4a h5a h6a h7a h8a h9a h10a h11a h12a h13a h14a h15a),
+              fun h1a h2a h3a h4a h5a h6a h7a h8a h9a =>
+                hSub _ _ _ _ _ _ _ (h4 h1a h2a h3a h4a h5a h6a h7a h8a h9a),
+              fun h1a h2a h3a h4a h5a h6a h7a h8a h9a h10a =>
+                let ⟨ha, hb⟩ := h5 h1a h2a h3a h4a h5a h6a h7a h8a h9a h10a
+                ⟨hSub _ _ _ _ _ _ _ ha, hSub _ _ _ _ _ _ _ hb⟩,
+              fun h1a h2a h3a h4a h5a h6a h7a h8a =>
+                hSub _ _ _ _ _ _ _ (h6 h1a h2a h3a h4a h5a h6a h7a h8a)⟩,
+        fun h1a h2a h3a h4a h5a h6a h7a h8a =>
+          hSub _ _ _ _ _ _ _ (hEs h1a h2a h3a h4a h5a h6a h7a h8a)⟩
+    refine ⟨ws3a_posEnv_postMono hM, ws3a_posEnv_all hA, hFamP,
+      (fun _ _ _ _ _ => by
+        dsimp only [Γp]; unfold ws3_posEnv; rw [ite_eq_left (Or.inr rfl)]; trivial),
+      hHasSub hS2, hHasSub hS3, hHasSub hS4,
+      (fun m H ext R indName indNm F h1 h2 h3 h4 h5 =>
+        let ⟨Q, hQ, hk⟩ := hS5 m H ext R indName indNm F h1 h2 h3 h4 h5
+        ⟨Q, hSub _ _ _ _ _ _ _ hQ, hk⟩),
+      hHasSub hS6, hHasSub hS7, hHasSub hS8,
+      (fun ⟨st, e, lp, ⟨⟩⟩ m Q X hS => by
+        dsimp only [v2IndTcCheckSpec] at hS
+        rw [ws3a_tcExprWrap_eq Γc lkenvTmp rt pool st0 (by decide) (by decide) (by decide)] at hS
+        exact hHasSub hS9 (st, e, lp, ()) m Q X hS),
+      hHasSub hS10,
+      (fun ⟨st, e, ⟨⟩⟩ m Q X hS => by
+        dsimp only [v2IndTcWhnfSpec] at hS
+        rw [ws3a_tcExprWrap_eq Γc lkenvTmp rt pool st0 (by decide) (by decide) (by decide)] at hS
+        exact hHasSub hS11 (st, e, ()) m Q X hS),
+      hHasSub hS12,
+      (fun ⟨st, e, ⟨⟩⟩ m Q X hS => by
+        dsimp only [v2IndTcEnsureSortSpec] at hS
+        rw [ws3a_tcExprWrap_eq Γc lkenvTmp rt pool st0 (by decide) (by decide) (by decide)] at hS
+        exact hHasSub hS13 (st, e, ()) m Q X hS),
+      hHasSub hS14, hHasSub hS15, hHasSub hS16, hHasSub hS17,
+      ⟨hHasSub hS18.1, hHasSub hS18.2.1, hHasSub hS18.2.2.1, hHasSub hS18.2.2.2⟩,
+      hHasSub hS19, hHasSub hS20, hHasSub hS21, hHasSub hS22, hHasSub hS23, hS24, hS25, hS26,
+      (fun h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 =>
+        let ⟨Q, hQ, hk⟩ := hS27 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11
+        ⟨Q, hSub _ _ _ _ _ _ _ hQ, hk⟩),
+      ?_⟩
+    intro st envRaw stRaw lh ln H ext ed td lctxN rest Δ F m0 h1 h2
+    obtain ⟨Q, hQ, hk⟩ := hS28 h1 h2
+    refine ⟨Q, hSub _ _ _ _ _ _ _ hQ, fun tc m1 hq => ?_⟩
+    obtain ⟨hA1, hA2⟩ := hk tc m1 hq
+    refine ⟨hA1, fun htc => ?_⟩
+    obtain ⟨hB1, hB2⟩ := hA2 htc
+    refine ⟨hB1, fun r m2 errF h2' => ?_⟩
+    obtain ⟨te, R2, hm2, ⟨Qf, hQf, hkf⟩⟩ := hB2 r m2 errF h2'
+    refine ⟨te, R2, hm2, Qf, hSub _ _ _ _ _ _ _ hQf, fun _ m3 hqf => ?_⟩
+    obtain ⟨hFail, hOk⟩ := hkf () m3 hqf
+    refine ⟨fun hf => ?_, hOk⟩
+    have hF := hFail hf
+    unfold v2IndTcExprTail at hF ⊢
+    rw [ite_eq_left hf] at hF ⊢
+    have hAft : ∀ m1,
+        (if te ≠ 0#32 then v2Call1 Γc "lk_sf_v2_tc_err_to_ad_err" [i32] i32 (te, ())
+          (fun ae => v2Wr32 (st + 164#64) ae ((fun r' _ => r'.fst = 0#64) (0#64, ()))) m1
+         else v2Wr32 (st + 164#64) errF ((fun r' _ => r'.fst = 0#64) (0#64, ())) m1) →
+        (if te ≠ 0#32 then v2Call1 Γp "lk_sf_v2_tc_err_to_ad_err" [i32] i32 (te, ())
+          (fun ae => v2Wr32 (st + 164#64) ae ((fun r' _ => r'.fst = 0#64) (0#64, ()))) m1
+         else v2Wr32 (st + 164#64) errF ((fun r' _ => r'.fst = 0#64) (0#64, ())) m1) := by
+      intro m1 ha
+      by_cases hte : te ≠ 0#32
+      · rw [ite_eq_left hte] at ha ⊢
+        obtain ⟨Qe, hQe, hke⟩ := ha
+        exact ⟨Qe, hSub _ _ _ _ _ _ _ hQe, hke⟩
+      · rw [ite_eq_right hte] at ha ⊢; exact ha
+    by_cases hr0 : r = 0#64
+    · rw [ite_eq_left hr0] at hF ⊢; exact hAft m3 hF
+    · rw [ite_eq_right hr0] at hF ⊢
+      obtain ⟨rt', Rrt, hmrt, Qd, hQd, hkd⟩ := hF
+      exact ⟨rt', Rrt, hmrt, Qd, hSub _ _ _ _ _ _ _ hQd, fun u m4 hqd => hAft m4 (hkd u m4 hqd)⟩
+  have hWirePos := v2ObsWire_checkPositivity_of_canon (env := env) (lkenv := lkenv) (lps := lps)
+    (lkIt := lkIt) (params := params) (indices := indices) (resLvl := resLvl) (isKB := isKB)
+    (hasLEB := hasLEB) (rt := rt) (pool := pool) deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA
+  refine ⟨hPosHelpP, hS1Γp,
+    (fun _ _ _ _ _ => by unfold ws3_posEnv; rw [ite_eq_left (Or.inl rfl)]; trivial),
+    (fun _ _ _ _ _ => by unfold ws3_posEnv; rw [ite_eq_left (Or.inl rfl)]; trivial),
+    (fun ⟨st, e, ⟨⟩⟩ m Q X hS => by
+      dsimp only [v2IndTcInferSpec] at hS
+      rw [ws3a_tcExprWrap_eq Γc lkenvTmp rt pool st0 (by decide) (by decide) (by decide)] at hS
+      exact hHasSub hInfC (st, e, ()) m Q X hS),
+    hHasSub hInfS, hHasSub hDeqS, hHasSub hPosS,
+    hHasSub (v2Obs_canon_has_exprEqv deps api hL2Sub ro hL1Le hB128),
+    hHasSub hEL.2.2.2.1,
+    hHasSub (v2ObsWire_canon_has_level_is_geq_le deps api hL2Sub ro hL1Le hB128),
+    hHasSub (v2ObsWire_canon_has_level_norm_zero deps api hL2Sub ro hL1Le hB128),
+    hHasSub hDC.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    hHasSub hDC.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    hHasSub hDC.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    hHasSub hET.2.2.1, hHasSub hET.2.2.2.1,
+    hHasSub hEL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    hHasSub hDC.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    hHasSub hDC.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    hNonLit, hProjNoOcc, ?_, ?_, ?_, hLctxPar, hCtorLvls, hCanonHooks⟩
+  · intro envRaw ciPtr H ext R ci envData F m hrtNe hEnv hAr hRecAr hCi hCiR hInv hSp hm hAl
+    obtain ⟨P, hP, hk⟩ := sfCanonΓL1_has_v2Obs_envAddConst_aligned (pool := pool) ro hnd hrtNe
+      hEnv hAr hRecAr hCi hCiR hInv hSp hm hAl
+    have hHasAdd : (sfCanonΓL1 lkSfRtLiveMod ro).Has "lk_env_add_const"
+        (fun (xs' : Tup Val [i64, i64, i64, i64]) m' (Q' : Post [i32]) (X' : XPost) =>
+          xs' = (rt, pool, envRaw, ciPtr, ()) ∧ m' = m ∧ Q' = P ∧
+          X' = fun _ _ _ _ => False) := by
+      rintro _ _ _ _ ⟨rfl, rfl, rfl, rfl⟩; exact hP
+    exact ⟨P, hSub _ _ _ _ _ _ _ (ws3a_l1_to_canon deps api hL2Sub ro hL1Le hB128 hHasAdd
+      (rt, pool, envRaw, ciPtr, ()) m P (fun _ _ _ _ => False) ⟨rfl, rfl, rfl, rfl⟩), hk⟩
+  · intro envRaw nmPtr H ext R nm envData F m hEnv hAr hNm hNmR hInv hFr hm hAl hnmEq
+    obtain ⟨P, hP, hk⟩ := sfCanonΓL1_has_v2Obs_envErase_aligned (pool := pool) ro hnd
+      (ci := .axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩) hnmEq.symm (hnmEq ▸ hIndAbs) hEnv hAr
+      hNm hNmR hInv hFr hm hAl
+    have hHasEr : (sfCanonΓL1 lkSfRtLiveMod ro).Has "lk_env_erase"
+        (fun (xs' : Tup Val [i64, i64, i64, i64]) m' (Q' : Post [i32]) (X' : XPost) =>
+          xs' = (rt, pool, envRaw, nmPtr, ()) ∧ m' = m ∧ Q' = P ∧
+          X' = fun _ _ _ _ => False) := by
+      rintro _ _ _ _ ⟨rfl, rfl, rfl, rfl⟩; exact hP
+    exact ⟨P, hSub _ _ _ _ _ _ _ (ws3a_l1_to_canon deps api hL2Sub ro hL1Le hB128 hHasEr
+      (rt, pool, envRaw, nmPtr, ()) m P (fun _ _ _ _ => False) ⟨rfl, rfl, rfl, rfl⟩), hk⟩
+  · intro st envRaw stRaw lh ln tmpErr nparams indName indConst ngPfx ngIdx nindices par ta H ext
+      envData td lctxN rest pfxNm dom domE domV Δ fi F m parFids hNd hParL hIdxL hFidsL hPosPre
+      hParFids hIndNmRk hIcRk hDomL hDomR hDomLc hDomTr _ hAllLam hParLu hLctxOk _
+    refine ⟨fun r m' => ∃ te' ng' ta' H' ext' td',
+      v2IndPosPost st rt pool envRaw stRaw lh ln te' nparams indName indConst ngPfx ngIdx ng'
+        nindices par ta' H H' ext ext' envData td' lctxN rest F m' ∧
+      ngIdx.toNat ≤ ng'.toNat ∧ (r.1 = 0#32 →
+        ({ uvars := lps.length, params := params,
+           types := [⟨lkNameToVName lkIt.name, indices, []⟩],
+           level := resLvl, largeElim := hasLEB, isK := isKB } : VInductDecl).IsPosField fi domV),
+      ?_, fun _ _ h => h⟩
+    unfold ws3_posEnv
+    rw [ite_eq_right (by decide), dite_eq_left ⟨rfl, rfl, rfl⟩]
+    dsimp only
+    intro ⟨hstEq, envRaw1, stRaw1, lh1, ngPfx1, ngIdx1, H1, ext1, ed1, td1, lctxN1, pfxNm1, domE1,
+      R1, R2, R3, hCells1, hLh1, hEnv1, hTc1, hLc1, hPfx1, hDom1, hEd1, hTd1, hPi1, hSlot1, hCd1,
+      hFr1, hNd1, hRdy1⟩
+    subst hstEq
+    have hPre := hPosPre.2.2.2.2.2.2.2.2.2.2.2.2
+    have hm := hPre.2.2.2.2.2.2.2.2.2.2.2
+    have hLh : LkLiveHeapInv rt H m :=
+      lkTwoZoneExt_to_liveHeapInv (by fperm hm) hPre.2.2.2.2.2.2.2.2.1.1.2.2.2.2.2.1
+    have hCells : (cell64 (st + 16#64) envRaw ⋆ cell64 (st + 168#64) lh ⋆
+        cell64 (st + 192#64) ngPfx ⋆ cell64 (st + 200#64) ngIdx ⋆
+        cell64 (st + 4912#64) stRaw ⋆
+        (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ td.mem (H, ext) stRaw rt pool envRaw ⋆
+         envData.mem (H, ext) envRaw ⋆ cell64 st rt ⋆ cell (t := i32) (st + 164#64) tmpErr ⋆
+         cell64 (st + 168#64 + 8#64) ln ⋆ cell64 (st + 168#64 + 16#64) pool ⋆
+         cell64 (st + 4912#64 + 8#64) 0#64 ⋆ cell64 (st + 4912#64 + 16#64) 64#64 ⋆
+         cell64 (st + 4912#64 + 24#64) 128#64 ⋆ cell (t := i32) (st + 4912#64 + 32#64) 0#32 ⋆
+         cell (t := i32) (st + 4912#64 + 36#64) 0#32 ⋆ cell64 (st + 8#64) pool ⋆
+         cell64 (st + 48#64) nparams ⋆ cell64 (st + 64#64) indName ⋆
+         cell64 (st + 104#64) indConst ⋆ cell64 (st + 216#64) nindices ⋆
+         array64 (st + 272#64) par ⋆ array64 (st + 2096#64) ta ⋆ F)) m := by
+      unfold v2IndTcSliceMem v2IndTcOuterMem v2IndPosExtraMem sfLocalCtxMem sfNameGenMem sfCtxMem
+        at hm
+      rw [BitVec.add_assoc st 192#64 8#64, show (192#64 : BitVec 64) + 8#64 = 200#64 by decide]
+        at hm
+      fperm hm
+    have hEqEnv : envRaw1 = envRaw :=
+      Option.some.inj ((loadVal_cell64 (by fperm hCells1)).symm.trans
+        (loadVal_cell64 (by fperm hCells)))
+    have hEqLh : lh1 = lh :=
+      Option.some.inj ((loadVal_cell64 (by fperm hCells1)).symm.trans
+        (loadVal_cell64 (by fperm hCells)))
+    have hEqNgPfx : ngPfx1 = ngPfx :=
+      Option.some.inj ((loadVal_cell64 (by fperm hCells1)).symm.trans
+        (loadVal_cell64 (by fperm hCells)))
+    have hEqNgIdx : ngIdx1 = ngIdx :=
+      Option.some.inj ((loadVal_cell64 (by fperm hCells1)).symm.trans
+        (loadVal_cell64 (by fperm hCells)))
+    have hEqSt : stRaw1 = stRaw :=
+      Option.some.inj ((loadVal_cell64 (by fperm hCells1)).symm.trans
+        (loadVal_cell64 (by fperm hCells)))
+    subst envRaw1; subst lh1; subst ngPfx1; subst ngIdx1; subst stRaw1
+    have hPfxEq : pfxNm1 = pfxNm :=
+      v2ObsWire_liveHeapInv_name_det hLh1 hLh hPfx1 hPosPre.2.2.2.2.2.2.1
+    have hDomEq : domE1 = domE := v2Obs_liveHeapInv_expr_det hLh1 hLh hDom1 hDomL
+    subst pfxNm1; subst domE1
+    have hEdM : (envData.mem (H, ext) envRaw ⋆
+        (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ td.mem (H, ext) stRaw rt pool envRaw ⋆
+         v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr
+           (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx nindices par ta F)))
+        m := by unfold v2IndTcSliceMem at hm; fperm hm
+    have hTdM : (td.mem (H, ext) stRaw rt pool envRaw ⋆
+        (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ envData.mem (H, ext) envRaw ⋆
+         v2IndTcOuterMem st rt pool envRaw stRaw lh ln tmpErr
+           (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx nindices par ta F)))
+        m := by unfold v2IndTcSliceMem at hm; fperm hm
+    have hSlot := v2ObsWire_mem_envSlotsMatch_transfer hLh1 hLh hEnv1 hPre.2.2.2.1 hEd1 hEdM hSlot1
+    have ⟨_, hCd⟩ := v2ObsWire_mem_lctxAllCdecl_transfer hLh1 hLh hLc1 hPre.2.2.2.2.2.2.2.1 hCd1
+    have ⟨hFr, hNdL⟩ := ws3a_mem_lctxFresh_noDup_transfer hLh1 hLh hLc1 hPre.2.2.2.2.2.2.2.1 hCd1
+      hFr1 hNd1
+    have hRdy := v2ObsWire_mem_tcCachesReadyAt_transfer hLh1 hLh hEnv1 hPre.2.2.2.1 hTc1
+      hPre.2.2.2.2.1 hLc1 hPre.2.2.2.2.2.2.2.1 hEd1 hEdM hTd1 hTdM hRdy1
+    have hΔInLctx : ∀ entry ∈ Δ.entries, ∀ f, entry.1 = some f →
+        ∃ tyE, v2ObsLctxFvarTy H lctxN f tyE := hLctxOkFvar H lctxN lh Δ hLctxOk
+    have hParInLctx : ∀ f ∈ parFids, ∃ tyE, v2ObsLctxFvarTy H lctxN f tyE := by
+      intro f hf
+      obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.mp hf
+      obtain ⟨e, he, h1⟩ := ws3a_lookupFVar_mem_entries (hParLu j (by omega) hj)
+      exact hΔInLctx e he _ h1
+    refine hWirePos (st, dom, ()) m _ _ ⟨envRaw, stRaw, lh, ln, nparams, indName, indConst, ngPfx,
+      ngIdx, nindices, tmpErr, par, ta, lctxN, H, ext, envData, td, rest, parFids, pfxNm, domE,
+      domV, Δ, fi, F, hNd, hParL, hIdxL, hFidsL, hNonLit, hProjNoOcc, hPosPre, hParFids,
+      hIndNmRk, hIcRk, hDomL, hDomR, hDomLc, hPi1, hDomTr, hAllLam, hParLu, hParInLctx, hΔInLctx,
+      hSlot, hCd, hFr, hNdL, hRdy, fun prc te' ng' ta' H' ext' td' m' hp hng _ _ _ _ _ hpos =>
+        ⟨te', ng', ta', H', ext', td', hp, hng, hpos⟩⟩
+
+/-! ## 3. Compiled `lk_v2_ind_check_positivity` Version Preservation -/
+
+private theorem ws3a_posTail_ver {Γc : Env}
+    {st rt pool envRaw stRaw sh sn lh ln ngBase ngCur : BitVec 64}
+    {cur steps : BitVec 64} {te rc : BitVec 32} {H : LkHeapMap} {ext : AllocMap}
+    {ed : LkDecodeEnvData} {td : LkDecodeTcStateData} {lctxN : List (BitVec 64)}
+    {rest : Bag} {F : Mem 64 → Prop} {m : Mem 64}
+    (hDec : Γc.Has "lk_dec" lkDecExtCoreSpec)
+    (hNgGe : ngBase.toNat ≤ ngCur.toNat)
+    (hNgF : ∀ mF, F mF → ∃ Rng, (cell64 (st + 200#64) ngCur ⋆ Rng) mF)
+    (hVer : rc = 0#32 → td.envVer = lkTcEnvVerTag envRaw ed.ver)
+    (hPre : v2IndTcPre st rt pool envRaw stRaw lh ln te H ext ed td lctxN
+      (bagAdd (v2BagOfOptPtr cur) (bagAdd (v2BagOfOptPtr sh) rest)) F m) :
+    v2IndPosTail Γc st rt sh sn
+      (fun r m' =>
+        (∃ ngOut Rng, ngBase.toNat ≤ ngOut.toNat ∧ (cell64 (st + 200#64) ngOut ⋆ Rng) m') ∧
+        (r.1 = 0#32 → ∃ Rv,
+          (cell64 (stRaw + 208#64) (lkTcEnvVerTag envRaw ed.ver) ⋆ Rv) m'))
+      cur steps rc m := by
+  have hRest : ∀ (H1 : LkHeapMap) (m1 : Mem 64),
+      (LkTwoZoneExtInv rt H1 LkPersistMap.empty ext ⋆
+        v2IndTcSliceMem st rt pool envRaw stRaw lh ln te H1 ext ed td F) m1 →
+      v2HeapInv H1 (bagAdd td.bag (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh)
+        (bagAdd (v2BagOfOptPtr sh) rest)))) →
+      LkExtFramed ext (v2IndTcSliceMem st rt pool envRaw stRaw lh ln te H1 ext ed td F) →
+      (v2Rd64 (st + 168#64) (fun oldH => v2Wr64 (st + 168#64) sh (v2Wr64 (st + 176#64) sn
+        (v2Call Γc "lk_dec" [i64, i64] [i32] (rt, oldH, ()) fun _ m' =>
+          (∃ ngOut Rng, ngBase.toNat ≤ ngOut.toNat ∧ (cell64 (st + 200#64) ngOut ⋆ Rng) m') ∧
+          ((if ¬ (steps.ult 256#64 = true) ∧ rc = 0#32 then 13#32 else rc) = 0#32 →
+            ∃ Rv, (cell64 (stRaw + 208#64) (lkTcEnvVerTag envRaw ed.ver) ⋆ Rv) m'))))) m1 := by
+    intro H1 m1 hm1 hInv1 hFr1
+    have hm1Sp : (cell64 (st + 168#64) lh ⋆ cell64 (st + 176#64) ln ⋆
+        (LkTwoZoneExtInv rt H1 LkPersistMap.empty ext ⋆ td.mem (H1, ext) stRaw rt pool envRaw ⋆
+         ed.mem (H1, ext) envRaw ⋆ cell64 st rt ⋆ cell64 (st + 16#64) envRaw ⋆
+         cell (t := i32) (st + 164#64) te ⋆ cell64 (st + 184#64) pool ⋆
+         sfCtxMem (st + 4912#64) stRaw 0#64 64#64 128#64 0#32 0#32 ⋆ F)) m1 := by
+      unfold v2IndTcSliceMem v2IndTcOuterMem sfLocalCtxMem at hm1
+      rw [BitVec.add_assoc st 168#64 8#64, BitVec.add_assoc st 168#64 16#64,
+        show (168#64 : BitVec 64) + 8#64 = 176#64 by decide,
+        show (168#64 : BitVec 64) + 16#64 = 184#64 by decide] at hm1
+      fperm hm1
+    refine ⟨lh, _, by fperm hm1Sp,
+      ⟨lh, cell64 (st + 176#64) ln ⋆
+        (LkTwoZoneExtInv rt H1 LkPersistMap.empty ext ⋆ td.mem (H1, ext) stRaw rt pool envRaw ⋆
+         ed.mem (H1, ext) envRaw ⋆ cell64 st rt ⋆ cell64 (st + 16#64) envRaw ⋆
+         cell (t := i32) (st + 164#64) te ⋆ cell64 (st + 184#64) pool ⋆
+         sfCtxMem (st + 4912#64) stRaw 0#64 64#64 128#64 0#32 0#32 ⋆ F),
+        by fperm hm1Sp, fun m2 hm2 =>
+      ⟨ln, cell64 (st + 168#64) sh ⋆
+        (LkTwoZoneExtInv rt H1 LkPersistMap.empty ext ⋆ td.mem (H1, ext) stRaw rt pool envRaw ⋆
+         ed.mem (H1, ext) envRaw ⋆ cell64 st rt ⋆ cell64 (st + 16#64) envRaw ⋆
+         cell (t := i32) (st + 164#64) te ⋆ cell64 (st + 184#64) pool ⋆
+         sfCtxMem (st + 4912#64) stRaw 0#64 64#64 128#64 0#32 0#32 ⋆ F),
+        by fperm hm2, fun m3 hm3 => ?_⟩⟩⟩
+    have hLhNe0 : lh ≠ 0#64 := by
+      cases hPre.2.2.2.2.2.2.2.1 with
+      | nil => decide
+      | cons _ hc _ _ => exact hc.1
+    have hInvD : v2HeapInv H1 (rcAdd1 (bagAdd td.bag (bagAdd ed.bag
+        (bagAdd (v2BagOfOptPtr sh) rest))) lh) := by
+      have hEq : rcAdd1 (bagAdd td.bag (bagAdd ed.bag (bagAdd (v2BagOfOptPtr sh) rest))) lh =
+          bagAdd td.bag (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh)
+            (bagAdd (v2BagOfOptPtr sh) rest))) := by
+        funext q; simp only [rcAdd1, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right hLhNe0]
+        simp only [bagSingle]; split <;> omega
+      exact hEq ▸ hInv1
+    have hFr3 : LkExtFramed ext (td.mem (H1, ext) stRaw rt pool envRaw ⋆
+        ed.mem (H1, ext) envRaw ⋆ cell64 st rt ⋆ cell64 (st + 16#64) envRaw ⋆
+        cell (t := i32) (st + 164#64) te ⋆ cell64 (st + 168#64) sh ⋆ cell64 (st + 176#64) sn ⋆
+        cell64 (st + 184#64) pool ⋆
+        sfCtxMem (st + 4912#64) stRaw 0#64 64#64 128#64 0#32 0#32 ⋆ F) := by
+      intro q c hqc mx hmx
+      exact v2Obs_cell64_dom_eq (st + 168#64) lh sh
+        (F := td.mem (H1, ext) stRaw rt pool envRaw ⋆ ed.mem (H1, ext) envRaw ⋆ cell64 st rt ⋆
+          cell64 (st + 16#64) envRaw ⋆ cell (t := i32) (st + 164#64) te ⋆ cell64 (st + 176#64) sn ⋆
+          cell64 (st + 184#64) pool ⋆
+          sfCtxMem (st + 4912#64) stRaw 0#64 64#64 128#64 0#32 0#32 ⋆ F)
+        mx (by fperm hmx) fun my hmy =>
+        v2Obs_cell64_dom_eq (st + 176#64) ln sn
+          (F := td.mem (H1, ext) stRaw rt pool envRaw ⋆ ed.mem (H1, ext) envRaw ⋆ cell64 st rt ⋆
+            cell64 (st + 16#64) envRaw ⋆ cell (t := i32) (st + 164#64) te ⋆
+            cell64 (st + 168#64) lh ⋆ cell64 (st + 184#64) pool ⋆
+            sfCtxMem (st + 4912#64) stRaw 0#64 64#64 128#64 0#32 0#32 ⋆ F)
+          my (by fperm hmy) fun mz hmz => hFr1 q c hqc mz (by
+            unfold v2IndTcSliceMem v2IndTcOuterMem sfLocalCtxMem
+            rw [BitVec.add_assoc st 168#64 8#64, BitVec.add_assoc st 168#64 16#64,
+              show (168#64 : BitVec 64) + 8#64 = 176#64 by decide,
+              show (168#64 : BitVec 64) + 16#64 = 184#64 by decide]; fperm hmz)
+    refine ⟨_, hDec (rt, lh, ()) m3 _ _ (v2HeapInv_dec hFr3 hInvD (by fperm hm3)
+      fun _ H2 m4 _ _ _ hm4 => ?_), fun _ _ h => h⟩
+    refine ⟨?_, fun hrc0 => ?_⟩
+    · obtain ⟨mF, mR, hu, hd, hmF, _⟩ := sep_iff.mp (by fperm hm4 : (F ⋆ _) m4)
+      obtain ⟨Rng, hRng⟩ := hNgF mF hmF
+      have h1 : ((cell64 (st + 200#64) ngCur ⋆ Rng) ⋆ Eq mR) m4 :=
+        sep_iff.mpr ⟨mF, mR, hu, hd, hRng, rfl⟩
+      exact ⟨ngCur, Rng ⋆ Eq mR, hNgGe, by fperm h1⟩
+    · have hrcEq : rc = 0#32 := by split at hrc0; exact absurd hrc0 (by decide); exact hrc0
+      exact ⟨_, by rw [← hVer hrcEq]; unfold LkDecodeTcStateData.mem at hm4; fperm hm4⟩
+  unfold v2IndPosTail
+  by_cases hc0 : cur ≠ 0#64
+  · rw [ite_eq_left hc0]
+    exact ⟨_, v2_pos_dec_extra_step hDec hc0 hPre fun _ H1 m1 _ hPre1 =>
+      hRest H1 m1 hPre1.2.2.2.2.2.2.2.2.2.2.2 hPre1.2.2.2.2.2.2.2.2.1
+        hPre1.2.2.2.2.2.2.2.2.2.2.1, fun _ _ h => h⟩
+  · rw [ite_eq_right hc0]
+    have hcZ : cur = 0#64 := Classical.not_not.mp hc0
+    have hInv0 : v2HeapInv H (bagAdd td.bag (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh)
+        (bagAdd (v2BagOfOptPtr sh) rest)))) := by
+      have hEq : bagAdd td.bag (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh)
+          (bagAdd (v2BagOfOptPtr cur) (bagAdd (v2BagOfOptPtr sh) rest)))) =
+          bagAdd td.bag (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh)
+            (bagAdd (v2BagOfOptPtr sh) rest))) := by
+        funext q; rw [hcZ]; simp only [v2BagOfOptPtr, ↓reduceIte, bagAdd, bagEmpty]; omega
+      exact hEq ▸ hPre.2.2.2.2.2.2.2.2.1
+    exact hRest H m hPre.2.2.2.2.2.2.2.2.2.2.2 hInv0 hPre.2.2.2.2.2.2.2.2.2.2.1
+
+private theorem ws3a_leOn_trans {H1 H2 H3 : LkHeapMap} {R1 R2 R3 : Bag}
+    (h12 : LkHeapLeOn (HeapReach H1 (rcSupp R1)) H1 H2)
+    (h23 : LkHeapLeOn (HeapReach H2 (rcSupp R2)) H2 H3)
+    (hSub1 : ∀ q, R3 q ≤ R1 q) (hSub2 : ∀ q, R3 q ≤ R2 q) :
+    LkHeapLeOn (HeapReach H1 (rcSupp R3)) H1 H3 :=
+  LkHeapLeOn.trans (h12.anti fun _ => heapReach_mono_roots fun q hq => by
+    have := hSub1 q; simp only [rcSupp] at hq ⊢; omega)
+    (h23.anti fun p hp => heapReach_mono_roots
+      (fun q hq => by have := hSub2 q; simp only [rcSupp] at hq ⊢; omega)
+      (heapReach_mono_leOn_sub (heapClosed_reach H1 _)
+        (h12.anti fun _ => heapReach_mono_roots fun q hq => by
+          have := hSub1 q; simp only [rcSupp] at hq ⊢; omega)
+        (fun _ hq => TwoZoneReach.root hq) p hp))
+
+private theorem ws3a_posLoop_valApp_ver {Γc : Env}
+    {st rt pool envRaw stRaw lh ln nparams indName indConst ngPfx ngIdx ngC nindices lhC lnC
+      w steps : BitVec 64} {te1 : BitVec 32} {par taC lctxC : List (BitVec 64)}
+    {H2' : LkHeapMap} {ext1' : AllocMap} {ed : LkDecodeEnvData} {td1' : LkDecodeTcStateData}
+    {rest : Bag} {indNm : LkName} {icE wE : LkExpr} {F : Mem 64 → Prop} {m3 : Mem 64}
+    (hDec : Γc.Has "lk_dec" lkDecExtCoreSpec)
+    (hValAppS : Γc.Has "lk_v2_ind_is_valid_app" lkV2IndIsValidAppSpec)
+    (hnpLe : nparams.toNat ≤ 16) (hniLe : nindices.toNat ≤ 16)
+    (hparL : par.length = 16) (htaC : taC.length = 32)
+    (hngGe : ngIdx.toNat ≤ ngC.toNat) (hVer1 : td1'.envVer = lkTcEnvVerTag envRaw ed.ver)
+    (hwL2 : LiveExprIn H2' w wE) (hIndNm2 : LiveNameIn H2' indName indNm)
+    (hIndNmR2 : HeapReach H2' (rcSupp (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh)
+      (bagAdd (v2BagOfOptPtr ngPfx) rest)))) indName)
+    (hIc2 : LiveExprIn H2' indConst icE)
+    (hIcR2 : HeapReach H2' (rcSupp (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh)
+      (bagAdd (v2BagOfOptPtr ngPfx) rest)))) indConst)
+    (hwR2a : HeapReach H2' (rcSupp (bagAdd td1'.bag (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lhC)
+      (bagAdd (v2BagOfOptPtr w) (bagAdd (v2BagOfOptPtr lh)
+        (bagAdd (v2BagOfOptPtr ngPfx) rest))))))) w)
+    (hPar2 : ∀ j (_hj : j < nparams.toNat) (hjl : j < par.length), ∃ pe,
+      LiveExprIn H2' (par[j]'hjl) pe ∧ HeapReach H2' (rcSupp (bagAdd ed.bag
+        (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr ngPfx) rest)))) (par[j]'hjl))
+    (hNgExtra : ∀ (ngX : BitVec 64) (taX : List (BitVec 64)) (mF : Mem 64),
+      v2IndPosExtraMem st pool nparams indName indConst ngPfx ngX nindices par taX F mF →
+      ∃ Rng, (cell64 (st + 200#64) ngX ⋆ Rng) mF)
+    (hPre3 : v2IndTcPre st rt pool envRaw stRaw lhC lnC te1 H2' ext1' ed td1' lctxC
+      (bagAdd (v2BagOfOptPtr w) (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr ngPfx) rest)))
+      (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngC nindices par taC F) m3) :
+    v2Call1 Γc "lk_v2_ind_is_valid_app" [i64, i64, i64] i32 (st, w, 0#64, ()) (fun vid m4 =>
+      v2IndPosTail Γc st rt lh ln
+        (fun r m' =>
+          (∃ ngOut Rng, ngIdx.toNat ≤ ngOut.toNat ∧ (cell64 (st + 200#64) ngOut ⋆ Rng) m') ∧
+          (r.1 = 0#32 → ∃ Rv,
+            (cell64 (stRaw + 208#64) (lkTcEnvVerTag envRaw ed.ver) ⋆ Rv) m'))
+        w steps (if vid = 2#32 then 15#32 else if vid = 0#32 then 13#32 else 0#32) m4) m3 := by
+  let R2all := bagAdd td1'.bag (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lhC)
+    (bagAdd (v2BagOfOptPtr w) (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr ngPfx) rest)))))
+  have hIndR2a : HeapReach H2' (rcSupp R2all) indName :=
+    heapReach_mono_roots (fun q hq => by simp only [R2all, rcSupp, bagAdd] at hq ⊢; omega) hIndNmR2
+  let Fva := td1'.mem (H2', ext1') stRaw rt pool envRaw ⋆ ed.mem (H2', ext1') envRaw ⋆
+    cell64 (st + 16#64) envRaw ⋆ cell (t := i32) (st + 164#64) te1 ⋆
+    sfLocalCtxMem (st + 168#64) lhC lnC pool ⋆
+    sfCtxMem (st + 4912#64) stRaw 0#64 64#64 128#64 0#32 0#32 ⋆
+    sfNameGenMem (st + 192#64) ngPfx ngC ⋆ F
+  have hF3eq : v2IndTcSliceMem st rt pool envRaw stRaw lhC lnC te1 H2' ext1' ed td1'
+      (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngC nindices par taC F) =
+      (cell64 st rt ⋆ cell64 (st + 8#64) pool ⋆ cell64 (st + 48#64) nparams ⋆
+       cell64 (st + 64#64) indName ⋆ cell64 (st + 104#64) indConst ⋆
+       cell64 (st + 216#64) nindices ⋆ array64 (st + 272#64) par ⋆
+       array64 (st + 2096#64) taC ⋆ Fva) := by
+    funext mx; apply propext
+    unfold v2IndTcSliceMem v2IndTcOuterMem v2IndPosExtraMem; dsimp only [Fva]
+    constructor <;> intro h <;> fperm h
+  refine v2Obs_call1_of_has hValAppS ⟨rt, pool, nparams, indName, indConst, nindices, par, taC, [],
+    H2', ext1', R2all, wE, icE, indNm, Fva, hnpLe, hniLe, hparL, htaC, (fun h => absurd rfl h),
+    hPre3.2.2.2.2.2.2.2.2.1, hwL2, hwR2a, hIc2,
+    heapReach_mono_roots (fun q hq => by simp only [R2all, rcSupp, bagAdd] at hq ⊢; omega) hIcR2,
+    hIndNm2, hIndR2a,
+    (fun j hj hjl => let ⟨pe, hL, hR⟩ := hPar2 j hj hjl
+      ⟨pe, hL, heapReach_mono_roots (fun q hq => by
+        simp only [R2all, rcSupp, bagAdd] at hq ⊢; omega) hR⟩),
+    (fun q c hqc mx hmx => hPre3.2.2.2.2.2.2.2.2.2.2.1 q c hqc mx (by
+      rw [hF3eq]; simp only [ite_true, sep_emp] at hmx; fperm hmx)),
+    (by have hm3 := hPre3.2.2.2.2.2.2.2.2.2.2.2
+        rw [hF3eq] at hm3; simp only [ite_true, sep_emp]; fperm hm3),
+    fun vid ta4 _ m4 _ hta4L _ _ hm4 => ?_⟩
+  dsimp only
+  have hSp4 := v2Obs_extSplit_dom_eq (F2 := v2IndTcOuterMem st rt pool envRaw stRaw lhC lnC te1
+    (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngC nindices par ta4 F))
+    hPre3.2.2.2.2.2.2.2.2.2.1 fun q mx hmx hq => by
+      unfold v2IndTcOuterMem v2IndPosExtraMem at hmx
+      exact v2ObsWire_array64_dom_eq (arr := st + 2096#64) (xs := taC) (ys := ta4) (by omega)
+        mx (by fperm hmx) fun my hmy => hq my (by
+          unfold v2IndTcOuterMem v2IndPosExtraMem; fperm hmy)
+  have hPre4 : v2IndTcPre st rt pool envRaw stRaw lhC lnC te1 H2' ext1' ed td1' lctxC
+      (bagAdd (v2BagOfOptPtr w) (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr ngPfx) rest)))
+      (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngC nindices par ta4 F) m4 :=
+    ⟨hPre3.1, hPre3.2.1, hPre3.2.2.1, hPre3.2.2.2.1, hPre3.2.2.2.2.1, hPre3.2.2.2.2.2.1,
+     hPre3.2.2.2.2.2.2.1, hPre3.2.2.2.2.2.2.2.1, hPre3.2.2.2.2.2.2.2.2.1, hSp4,
+     fun q c hq mx hmx => v2ExtFramed_of_split (H := H2') (rt := rt) (pool := pool) hSp4 q c hq
+       mx (by unfold v2IndTcSliceMem at hmx; fperm hmx),
+     by simp only [ite_true, sep_emp] at hm4
+        unfold v2IndTcSliceMem v2IndTcOuterMem v2IndPosExtraMem; dsimp only [Fva] at hm4
+        fperm hm4⟩
+  exact ws3a_posTail_ver hDec hngGe (hNgExtra ngC ta4) (fun _ => hVer1) hPre4
+
+private theorem ws3a_posLoop_ver
+    {L1Mod L2PlainMod : Module} {semL2Plain : Env → Env}
+    {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
+    (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2PlainMod semL2Plain semL2Plain)
+    (api : SfL2BudgetApi semL2Plain lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
+      stepCost minFloor maxB semAt)
+    (hL2Sub : ∀ f ∈ lkSfTcEngineSccMod.fns, f ∈ L2PlainMod.fns)
+    (ro : RoState) (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
+    (hB128 : minFloor + sfTcSoundBudgetC 0 * (128 + 1) * stepCost ≤ maxB)
+    (hL1Wf : ∀ f ∈ L1Mod.fns, f.Wf)
+    (hSemM : v2ObsEnvPostMono (sfCanonΓ1bPlain L1Mod ro) →
+      v2ObsEnvPostMono (semL2Plain (sfCanonΓ1bPlain L1Mod ro)))
+    (hSemA : v2ObsEnvAll (sfCanonΓ1bPlain L1Mod ro) →
+      v2ObsEnvAll (semL2Plain (sfCanonΓ1bPlain L1Mod ro)))
+    {st rt pool envRaw stRaw lh ln nparams indName indConst ngPfx ngIdx nindices : BitVec 64}
+    {par : List (BitVec 64)} {ed : LkDecodeEnvData} {rest : Bag}
+    {pfxNm indNm : LkName} {icE : LkExpr} {F : Mem 64 → Prop}
+    (hst192 : st + 192#64 ≠ 0#64) (hnpLe : nparams.toNat ≤ 16) (hniLe : nindices.toNat ≤ 16)
+    (hparL : par.length = 16) :
+    let Γc := sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro
+    ∀ (k : Nat) (cur steps lhC lnC ngC : BitVec 64) (teC : BitVec 32)
+      (taC lctxC : List (BitVec 64)) (HC : LkHeapMap) (extC : AllocMap)
+      (tdC : LkDecodeTcStateData) (curE : LkExpr) (mC : Mem 64),
+      256 - steps.toNat ≤ k → steps.toNat ≤ 256 →
+      ngIdx.toNat ≤ ngC.toNat → ngC.toNat + k ≤ 0xFFFFFFFF → taC.length = 32 →
+      (steps.toNat > 0 → tdC.envVer = lkTcEnvVerTag envRaw ed.ver) →
+      cur ≠ 0#64 → LiveExprIn HC cur curE →
+      LiveNameIn HC ngPfx pfxNm → LiveNameIn HC indName indNm →
+      HeapReach HC (rcSupp (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh)
+        (bagAdd (v2BagOfOptPtr ngPfx) rest)))) indName →
+      LiveExprIn HC indConst icE →
+      HeapReach HC (rcSupp (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh)
+        (bagAdd (v2BagOfOptPtr ngPfx) rest)))) indConst →
+      (∀ j (_hj : j < nparams.toNat) (hjl : j < par.length), ∃ pe,
+        LiveExprIn HC (par[j]'hjl) pe ∧ HeapReach HC (rcSupp (bagAdd ed.bag
+          (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr ngPfx) rest)))) (par[j]'hjl)) →
+      v2IndTcPre st rt pool envRaw stRaw lhC lnC teC HC extC ed tdC lctxC
+        (bagAdd (v2BagOfOptPtr cur) (bagAdd (v2BagOfOptPtr lh)
+          (bagAdd (v2BagOfOptPtr ngPfx) rest)))
+        (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngC nindices par taC F) mC →
+      v2IndPosLoop Γc st rt
+        (v2IndPosTail Γc st rt lh ln
+          (fun r m' =>
+            (∃ ngOut Rng, ngIdx.toNat ≤ ngOut.toNat ∧ (cell64 (st + 200#64) ngOut ⋆ Rng) m') ∧
+            (r.1 = 0#32 → ∃ Rv,
+              (cell64 (stRaw + 208#64) (lkTcEnvVerTag envRaw ed.ver) ⋆ Rv) m')))
+        k cur steps 0#32 mC := by
+  dsimp only
+  let Γc := sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro
+  have hSafeAll := v2Obs_canon_has_safe_preFns deps api hL2Sub ro rt pool hL1Le hB128
+  have hL12 := v2Obs_canon_has_l12_wired86 deps api hL2Sub ro hL1Le hB128
+  have hPosHelp := v2Obs_posHelperCallees_of_canon deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA
+  have hHasOccS : Γc.Has "lk_v2_ind_has_occ" lkV2IndHasOccSpec := hPosHelp.2.2.2.1
+  have hMkLocS := hSafeAll.2.2.2.2.2.2.2.2.2.1
+  have hValAppS : Γc.Has "lk_v2_ind_is_valid_app" lkV2IndIsValidAppSpec := hPosHelp.2.2.2.2.2.1
+  have hTag := hL12.1.2.2.2.1; have hGet := hL12.1.2.2.2.2.1
+  have hDec := hL12.1.2.2.2.2.2.2.1; have hInst := hL12.2.1.2.2.2.2.2.2.2.2.2.2.2.1
+  have hNgExtra : ∀ (ngX : BitVec 64) (taX : List (BitVec 64)) (mF : Mem 64),
+      v2IndPosExtraMem st pool nparams indName indConst ngPfx ngX nindices par taX F mF →
+      ∃ Rng, (cell64 (st + 200#64) ngX ⋆ Rng) mF := by
+    intro ngX taX mF hmF; unfold v2IndPosExtraMem sfNameGenMem at hmF
+    rw [BitVec.add_assoc st 192#64 8#64, show (192#64 : BitVec 64) + 8#64 = 200#64 by decide]
+      at hmF
+    exact ⟨_, by fperm hmF⟩
+  intro k; induction k with
+  | zero =>
+    intro cur steps lhC lnC ngC teC taC lctxC HC extC tdC curE mC hbd hle hngGe _ _ hV _ _ _
+      _ _ _ _ _ hPreC
+    have h256 : steps.toNat = 256 := by omega
+    exact ⟨by simp [BitVec.ult, h256], ws3a_posTail_ver hDec hngGe (hNgExtra ngC taC)
+      (fun _ => hV (by omega)) hPreC⟩
+  | succ k ih =>
+    intro cur steps lhC lnC ngC teC taC lctxC HC extC tdC curE mC hbd hle hngGe hngC htaC hV
+      hcurNe hcurL hPfxC hIndNmC hIndNmRC hIcC hIcRC hParC hPreC
+    unfold v2IndPosLoop
+    by_cases hlt : steps.ult 256#64 = true
+    · rw [ite_eq_left hlt]
+      have hstLt : steps.toNat < 256 := by simpa [BitVec.ult] using hlt
+      have hCurRC : HeapReach HC (rcSupp (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lhC)
+          (bagAdd (v2BagOfOptPtr cur) (bagAdd (v2BagOfOptPtr lh)
+            (bagAdd (v2BagOfOptPtr ngPfx) rest)))))) cur := TwoZoneReach.root (by
+        simp only [rcSupp, bagAdd, v2BagOfOptPtr, ite_eq_right hcurNe, bagSingle, ↓reduceIte]
+        omega)
+      refine v2Call1_mono (v2ObsWire_tcWhnf_ver_of_canon deps api hL2Sub ro hL1Le hB128 hL1Wf
+        hSemM hSemA hPreC hcurL hCurRC) fun w m1 ⟨te1, H1', ext1', td1', hPost1, hw0, hwNe⟩ => ?_
+      have hPre1' := v2Obs_tcPost_to_tcPre hPreC.1 hPreC.2.1 hPreC.2.2.1 hPost1
+      have hPre1Sw := v2_pos_tcPre_rebag (R2 := bagAdd (v2BagOfOptPtr cur)
+        (bagAdd (v2BagOfOptPtr w) (bagAdd (v2BagOfOptPtr lh)
+          (bagAdd (v2BagOfOptPtr ngPfx) rest)))) (fun q => by simp only [bagAdd]; omega) hPre1'
+      refine ⟨_, v2_pos_dec_extra_step hDec hcurNe hPre1Sw fun _ H2' m2 hLe12' hPre2' => ?_,
+        fun _ _ h => h⟩
+      have hLeC2 : LkHeapLeOn (HeapReach HC (rcSupp (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh)
+          (bagAdd (v2BagOfOptPtr ngPfx) rest))))) HC H2' :=
+        ws3a_leOn_trans hPost1.1.2 hLe12' (fun q => by simp only [bagAdd]; omega)
+          (fun q => by simp only [bagAdd]; omega)
+      by_cases hwz : w = 0#64
+      · rw [ite_eq_left hwz]
+        have hm2 := hPre2'.2.2.2.2.2.2.2.2.2.2.2
+        refine ⟨te1, _, by unfold v2IndTcSliceMem v2IndTcOuterMem at hm2; fperm hm2, ?_⟩
+        exact ws3a_posTail_ver hDec hngGe (hNgExtra ngC taC) (fun h => absurd h (hw0 hwz))
+          (hwz ▸ hPre2')
+      · rw [ite_eq_right hwz]
+        obtain ⟨_, hVer1, wE, hwL1⟩ := hwNe hwz
+        have hwL2 : LiveExprIn H2' w wE := liveExprIn_mono_on hLe12' (heapClosed_reach H1' _)
+          (TwoZoneReach.root (by
+            simp only [rcSupp, bagAdd, v2BagOfOptPtr, ite_eq_right hwz, bagSingle, ↓reduceIte]
+            omega)) hwL1
+        have hIndNm2 : LiveNameIn H2' indName indNm :=
+          liveNameIn_mono_on hLeC2 (heapClosed_reach HC _) hIndNmRC hIndNmC
+        have hIndNmR2 : HeapReach H2' (rcSupp (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh)
+            (bagAdd (v2BagOfOptPtr ngPfx) rest)))) indName :=
+          heapReach_mono_leOn_sub (heapClosed_reach HC _) hLeC2 (fun _ hq => TwoZoneReach.root hq)
+            indName hIndNmRC
+        have hPfx2 : LiveNameIn H2' ngPfx pfxNm :=
+          liveNameIn_mono_on hLeC2 (heapClosed_reach HC _) (TwoZoneReach.root (by
+            have hne := v2_pos_liveName_ne_zero hPfxC
+            simp only [rcSupp, bagAdd, v2BagOfOptPtr, ite_eq_right hne, bagSingle, ↓reduceIte]
+            omega)) hPfxC
+        have hIc2 : LiveExprIn H2' indConst icE :=
+          liveExprIn_mono_on hLeC2 (heapClosed_reach HC _) hIcRC hIcC
+        have hIcR2 : HeapReach H2' (rcSupp (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh)
+            (bagAdd (v2BagOfOptPtr ngPfx) rest)))) indConst :=
+          heapReach_mono_leOn_sub (heapClosed_reach HC _) hLeC2 (fun _ hq => TwoZoneReach.root hq)
+            indConst hIcRC
+        have hPar2 : ∀ j (_hj : j < nparams.toNat) (hjl : j < par.length), ∃ pe,
+            LiveExprIn H2' (par[j]'hjl) pe ∧ HeapReach H2' (rcSupp (bagAdd ed.bag
+              (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr ngPfx) rest)))) (par[j]'hjl) :=
+          fun j hj hjl => let ⟨pe, hL, hR⟩ := hParC j hj hjl
+            ⟨pe, liveExprIn_mono_on hLeC2 (heapClosed_reach HC _) hR hL,
+              heapReach_mono_leOn_sub (heapClosed_reach HC _) hLeC2
+                (fun _ hq => TwoZoneReach.root hq) _ hR⟩
+        have hm2 := hPre2'.2.2.2.2.2.2.2.2.2.2.2
+        refine ⟨pool, _, by
+            unfold v2IndTcSliceMem v2IndTcOuterMem v2IndPosExtraMem at hm2; fperm hm2,
+          ⟨indName, _, by
+            unfold v2IndTcSliceMem v2IndTcOuterMem v2IndPosExtraMem at hm2; fperm hm2, ?_⟩⟩
+        let R2all := bagAdd td1'.bag (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lhC)
+          (bagAdd (v2BagOfOptPtr w) (bagAdd (v2BagOfOptPtr lh)
+            (bagAdd (v2BagOfOptPtr ngPfx) rest)))))
+        have hIndR2a : HeapReach H2' (rcSupp R2all) indName :=
+          heapReach_mono_roots (fun q hq => by simp only [R2all, rcSupp, bagAdd] at hq ⊢; omega)
+            hIndNmR2
+        have hwR2a : HeapReach H2' (rcSupp R2all) w := TwoZoneReach.root (by
+          simp only [R2all, rcSupp, bagAdd, v2BagOfOptPtr, ite_eq_right hwz, bagSingle, ↓reduceIte]
+          omega)
+        refine v2Obs_call1_of_has hHasOccS ⟨H2', ext1', R2all, indNm, wE, _,
+          hPre2'.2.2.2.2.2.2.2.2.1, hPre2'.2.2.2.2.2.2.2.2.2.2.1, hIndNm2, hIndR2a, hwL2, hwR2a,
+          hm2, fun ho m3 _ hm3 => ?_⟩
+        dsimp only
+        have hPre3 : v2IndTcPre st rt pool envRaw stRaw lhC lnC te1 H2' ext1' ed td1' lctxC
+            (bagAdd (v2BagOfOptPtr w) (bagAdd (v2BagOfOptPtr lh)
+              (bagAdd (v2BagOfOptPtr ngPfx) rest)))
+            (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngC nindices par taC F) m3 :=
+          ⟨hPre2'.1, hPre2'.2.1, hPre2'.2.2.1, hPre2'.2.2.2.1, hPre2'.2.2.2.2.1, hPre2'.2.2.2.2.2.1,
+           hPre2'.2.2.2.2.2.2.1, hPre2'.2.2.2.2.2.2.2.1, hPre2'.2.2.2.2.2.2.2.2.1,
+           hPre2'.2.2.2.2.2.2.2.2.2.1, hPre2'.2.2.2.2.2.2.2.2.2.2.1, hm3⟩
+        by_cases hho2 : ho = 2#32
+        · rw [ite_eq_left hho2]
+          exact ws3a_posTail_ver hDec hngGe (hNgExtra ngC taC) (fun h => absurd h (by decide))
+            hPre3
+        · rw [ite_eq_right hho2]
+          by_cases hho0 : ho = 0#32
+          · rw [ite_eq_left hho0]
+            exact ws3a_posTail_ver hDec hngGe (hNgExtra ngC taC) (fun _ => hVer1) hPre3
+          · rw [ite_eq_right hho0]
+            have hLh3 : LkLiveHeapInv rt H2' m3 :=
+              lkTwoZoneExt_to_liveHeapInv (by fperm hm3) hPre3.2.2.2.2.2.2.2.2.1.1.2.2.2.2.2.1
+            obtain ⟨tag, hTagSpec, hTagIff⟩ := v2Obs_ctor_tag_of_liveExpr hLh3 hwL2
+            refine v2Call1_mono (v2Obs_call1_of_has (k := fun t mx => t = tag ∧ mx = m3) hTag
+              hTagSpec) fun t mx ⟨htEq, hmx⟩ => ?_
+            cases htEq; cases hmx
+            by_cases htg7 : tag = 7#32
+            · rw [ite_eq_left htg7]
+              obtain ⟨unE, dE, bE, biE, rfl⟩ := hTagIff.mp htg7
+              have hwL2' := hwL2; obtain ⟨_, dP, bP, hcW, _, hdL2, hbL2⟩ := hwL2
+              have ⟨eD, _, _, hGetD⟩ := v2_ctor_obj_cell64 (rt := rt) hcW (k := 1) (by simp)
+                (by simp)
+              have ⟨eB, _, _, _⟩ := v2_ctor_obj_cell64 (rt := rt) hcW (k := 2) (by simp) (by simp)
+              refine ⟨pool, _, by
+                  unfold v2IndTcSliceMem v2IndTcOuterMem v2IndPosExtraMem at hm3; fperm hm3,
+                ⟨indName, _, by
+                  unfold v2IndTcSliceMem v2IndTcOuterMem v2IndPosExtraMem at hm3; fperm hm3, ?_⟩⟩
+              refine v2Call1_mono (v2Obs_call1_of_has (k := fun d mx => d = dP ∧ mx = m3) hGet
+                (hGetD (by decide) m3 hLh3 _ _ ⟨rfl, rfl⟩)) fun d mx ⟨hdEq, hmx⟩ => ?_
+              cases hdEq; cases hmx
+              refine v2Obs_call1_of_has hHasOccS ⟨H2', ext1', R2all, indNm, dE, _,
+                hPre3.2.2.2.2.2.2.2.2.1, hPre3.2.2.2.2.2.2.2.2.2.2.1, hIndNm2, hIndR2a, hdL2,
+                TwoZoneReach.step hwR2a eD, hm3, fun dho m4 _ hm4 => ?_⟩
+              dsimp only
+              have hPre4 : v2IndTcPre st rt pool envRaw stRaw lhC lnC te1 H2' ext1' ed td1' lctxC
+                  (bagAdd (v2BagOfOptPtr w) (bagAdd (v2BagOfOptPtr lh)
+                    (bagAdd (v2BagOfOptPtr ngPfx) rest)))
+                  (v2IndPosExtraMem st pool nparams indName indConst ngPfx ngC nindices par taC F)
+                  m4 :=
+                ⟨hPre3.1, hPre3.2.1, hPre3.2.2.1, hPre3.2.2.2.1, hPre3.2.2.2.2.1, hPre3.2.2.2.2.2.1,
+                 hPre3.2.2.2.2.2.2.1, hPre3.2.2.2.2.2.2.2.1, hPre3.2.2.2.2.2.2.2.2.1,
+                 hPre3.2.2.2.2.2.2.2.2.2.1, hPre3.2.2.2.2.2.2.2.2.2.2.1, hm4⟩
+              by_cases hdho2 : dho = 2#32
+              · rw [ite_eq_left hdho2]
+                exact ws3a_posTail_ver hDec hngGe (hNgExtra ngC taC) (fun h => absurd h (by decide))
+                  hPre4
+              · rw [ite_eq_right hdho2]
+                by_cases hdho0 : dho ≠ 0#32
+                · rw [ite_eq_left hdho0]
+                  exact ws3a_posTail_ver hDec hngGe (hNgExtra ngC taC)
+                    (fun h => absurd h (by decide)) hPre4
+                · rw [ite_eq_right hdho0]
+                  let Rloc := bagAdd td1'.bag (bagAdd ed.bag (bagAdd (v2BagOfOptPtr w)
+                    (bagAdd (v2BagOfOptPtr lh) rest)))
+                  have hInvLoc : v2HeapInv H2' (bagAdd (v2BagOfOptPtr lhC)
+                      (bagAdd (v2BagOfOptPtr ngPfx) Rloc)) := by
+                    have hEq : bagAdd (v2BagOfOptPtr lhC) (bagAdd (v2BagOfOptPtr ngPfx) Rloc) =
+                        R2all := by funext q; dsimp only [Rloc, R2all]; simp only [bagAdd]; omega
+                    exact hEq ▸ hPre4.2.2.2.2.2.2.2.2.1
+                  have hwRLoc : HeapReach H2' (rcSupp Rloc) w := TwoZoneReach.root (by
+                    simp only [Rloc, rcSupp, bagAdd, v2BagOfOptPtr, ite_eq_right hwz, bagSingle,
+                      ↓reduceIte]; omega)
+                  let FLoc := cell64 (st + 16#64) envRaw ⋆ cell (t := i32) (st + 164#64) te1 ⋆
+                    sfCtxMem (st + 4912#64) stRaw 0#64 64#64 128#64 0#32 0#32 ⋆
+                    cell64 (st + 8#64) pool ⋆ cell64 (st + 48#64) nparams ⋆
+                    cell64 (st + 64#64) indName ⋆ cell64 (st + 104#64) indConst ⋆
+                    cell64 (st + 216#64) nindices ⋆ array64 (st + 272#64) par ⋆
+                    array64 (st + 2096#64) taC ⋆ F ⋆
+                    td1'.mem (H2', ext1') stRaw rt pool envRaw ⋆ ed.mem (H2', ext1') envRaw
+                  refine v2Obs_call1_of_has hMkLocS ⟨rt, lhC, lnC, pool, ngPfx, ngC, H2', ext1',
+                    Rloc, lctxC, pfxNm, unE, dE, bE, biE, FLoc, hPre4.2.2.1, hst192, by omega,
+                    hPre4.2.2.2.2.2.2.2.1, hPfx2, hwL2', hwRLoc, hInvLoc,
+                    (fun q c hqc mx hmx => hPre4.2.2.2.2.2.2.2.2.2.2.1 q c hqc mx (by
+                      unfold v2IndTcSliceMem v2IndTcOuterMem v2IndPosExtraMem
+                      dsimp only [FLoc] at hmx; fperm hmx)),
+                    (by unfold v2IndTcSliceMem v2IndTcOuterMem v2IndPosExtraMem at hm4
+                        dsimp only [FLoc]; fperm hm4),
+                    fun loc H3' lh3 ln3 ng3 lctx3 m5 hLe23 hng3 hLc3 hInv3 hLocF hm5 => ?_⟩
+                  dsimp only
+                  have hLe23T : LkHeapLeOn (HeapReach H2' (rcSupp R2all)) H2' H3' :=
+                    hLe23.anti fun _ => heapReach_mono_roots fun q hq => by
+                      dsimp only [Rloc, R2all] at hq ⊢; simp only [rcSupp, bagAdd] at hq ⊢; omega
+                  have hPre5 : v2IndTcPre st rt pool envRaw stRaw lh3 ln3 te1 H3' ext1' ed td1'
+                      lctx3 (bagAdd (v2BagOfOptPtr loc) (bagAdd (v2BagOfOptPtr w)
+                        (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr ngPfx) rest))))
+                      (v2IndPosExtraMem st pool nparams indName indConst ngPfx ng3 nindices par taC
+                        F) m5 := by
+                    have hInv5 : v2HeapInv H3' (bagAdd td1'.bag (bagAdd ed.bag
+                        (bagAdd (v2BagOfOptPtr lh3) (bagAdd (v2BagOfOptPtr loc)
+                          (bagAdd (v2BagOfOptPtr w) (bagAdd (v2BagOfOptPtr lh)
+                            (bagAdd (v2BagOfOptPtr ngPfx) rest))))))) := by
+                      have hEq : bagAdd td1'.bag (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh3)
+                          (bagAdd (v2BagOfOptPtr loc) (bagAdd (v2BagOfOptPtr w)
+                            (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr ngPfx) rest))))))
+                          = bagAdd (v2BagOfOptPtr loc) (bagAdd (v2BagOfOptPtr lh3)
+                            (bagAdd (v2BagOfOptPtr ngPfx) Rloc)) := by
+                        funext q; dsimp only [Rloc]; simp only [bagAdd]; omega
+                      exact hEq ▸ hInv3
+                    have hEnv5 := sfSafeEnvInv_preserve (KeepRaw := fun _ => True) hPre4.2.2.2.1
+                      (lkDecodePreservesOn_of_heapLeOn (hLe23T.anti fun _ => heapReach_mono_roots
+                        fun q hq => by simp only [R2all, rcSupp, bagAdd] at hq ⊢; omega)
+                        (fun _ _ _ h => h)) hInv5.1.1
+                    have hTc5 := sfSafeTcInv_preserve (KeepRaw := fun _ => True) hPre4.2.2.2.2.1
+                      (lkDecodePreservesOn_of_heapLeOn (hLe23T.anti fun _ => heapReach_mono_roots
+                        fun q hq => by simp only [R2all, rcSupp, bagAdd] at hq ⊢; omega)
+                        (fun _ _ _ h => h))
+                    have hAr5 := v2_pos_envRecArityOk_mono (R := bagEmpty) hPre4.2.2.2.1
+                      hPre4.2.2.2.2.2.1 hInv5.1.1 (hLe23T.anti fun _ => heapReach_mono_roots
+                        fun q hq => by simp only [R2all, rcSupp, bagAdd, bagEmpty] at hq ⊢; omega)
+                    have hSp5 := v2Obs_extSplit_dom_eq (F2 := v2IndTcOuterMem st rt pool envRaw
+                      stRaw lh3 ln3 te1 (v2IndPosExtraMem st pool nparams indName indConst ngPfx
+                        ng3 nindices par taC F)) hPre4.2.2.2.2.2.2.2.2.2.1 fun q mx hmx hq => by
+                        unfold v2IndTcOuterMem v2IndPosExtraMem sfLocalCtxMem sfNameGenMem at hmx
+                        rw [BitVec.add_assoc st 168#64 8#64, BitVec.add_assoc st 168#64 16#64,
+                          show (168#64 : BitVec 64) + 8#64 = 176#64 by decide,
+                          show (168#64 : BitVec 64) + 16#64 = 184#64 by decide] at hmx
+                        exact v2Obs_cell64_dom_eq (st + 168#64) lhC lh3 (F := cell64 st rt ⋆
+                          cell64 (st + 16#64) envRaw ⋆ cell (t := i32) (st + 164#64) te1 ⋆
+                          cell64 (st + 176#64) ln3 ⋆ cell64 (st + 184#64) pool ⋆
+                          sfCtxMem (st + 4912#64) stRaw 0#64 64#64 128#64 0#32 0#32 ⋆
+                          cell64 (st + 8#64) pool ⋆ cell64 (st + 48#64) nparams ⋆
+                          cell64 (st + 64#64) indName ⋆ cell64 (st + 104#64) indConst ⋆
+                          cell64 (st + 192#64) ngPfx ⋆ cell64 (st + 192#64 + 8#64) ng3 ⋆
+                          cell64 (st + 216#64) nindices ⋆ array64 (st + 272#64) par ⋆
+                          array64 (st + 2096#64) taC ⋆ F) mx (by fperm hmx) fun mA hmA =>
+                          v2Obs_cell64_dom_eq (st + 176#64) lnC ln3 (F := cell64 st rt ⋆
+                            cell64 (st + 16#64) envRaw ⋆ cell (t := i32) (st + 164#64) te1 ⋆
+                            cell64 (st + 168#64) lhC ⋆ cell64 (st + 184#64) pool ⋆
+                            sfCtxMem (st + 4912#64) stRaw 0#64 64#64 128#64 0#32 0#32 ⋆
+                            cell64 (st + 8#64) pool ⋆ cell64 (st + 48#64) nparams ⋆
+                            cell64 (st + 64#64) indName ⋆ cell64 (st + 104#64) indConst ⋆
+                            cell64 (st + 192#64) ngPfx ⋆ cell64 (st + 192#64 + 8#64) ng3 ⋆
+                            cell64 (st + 216#64) nindices ⋆ array64 (st + 272#64) par ⋆
+                            array64 (st + 2096#64) taC ⋆ F) mA (by fperm hmA) fun mB hmB =>
+                            v2Obs_cell64_dom_eq (st + 192#64 + 8#64) ngC ng3 (F := cell64 st rt ⋆
+                              cell64 (st + 16#64) envRaw ⋆ cell (t := i32) (st + 164#64) te1 ⋆
+                              cell64 (st + 168#64) lhC ⋆ cell64 (st + 176#64) lnC ⋆
+                              cell64 (st + 184#64) pool ⋆
+                              sfCtxMem (st + 4912#64) stRaw 0#64 64#64 128#64 0#32 0#32 ⋆
+                              cell64 (st + 8#64) pool ⋆ cell64 (st + 48#64) nparams ⋆
+                              cell64 (st + 64#64) indName ⋆ cell64 (st + 104#64) indConst ⋆
+                              cell64 (st + 192#64) ngPfx ⋆ cell64 (st + 216#64) nindices ⋆
+                              array64 (st + 272#64) par ⋆ array64 (st + 2096#64) taC ⋆ F)
+                              mB (by fperm hmB) fun mC hmC => hq mC (by
+                                unfold v2IndTcOuterMem v2IndPosExtraMem sfLocalCtxMem sfNameGenMem
+                                rw [BitVec.add_assoc st 168#64 8#64,
+                                  BitVec.add_assoc st 168#64 16#64,
+                                  show (168#64 : BitVec 64) + 8#64 = 176#64 by decide,
+                                  show (168#64 : BitVec 64) + 16#64 = 184#64 by decide]
+                                fperm hmC)
+                    have hm5' : (LkTwoZoneExtInv rt H3' LkPersistMap.empty ext1' ⋆
+                        v2IndTcSliceMem st rt pool envRaw stRaw lh3 ln3 te1 H3' ext1' ed td1'
+                          (v2IndPosExtraMem st pool nparams indName indConst ngPfx ng3 nindices par
+                            taC F)) m5 := by
+                      have h1a := sep_mono (fun _ => v2_pos_tc_mem_mono (HA := H2') (HB := H3'))
+                        (by dsimp only [FLoc] at hm5; fperm hm5 :
+                          (td1'.mem (H2', ext1') stRaw rt pool envRaw ⋆ _) m5)
+                      have h2a := sep_mono (fun _ => v2_pos_env_mem_mono (HA := H2') (HB := H3'))
+                        (by fperm h1a : (ed.mem (H2', ext1') envRaw ⋆ _) m5)
+                      unfold v2IndTcSliceMem v2IndTcOuterMem v2IndPosExtraMem; fperm h2a
+                    exact ⟨hPre4.1, hPre4.2.1, hPre4.2.2.1, hEnv5, hTc5, hAr5, hPre4.2.2.2.2.2.2.1,
+                      hLc3, hInv5, hSp5, fun q c hq mx hmx => v2ExtFramed_of_split (H := H3')
+                        (rt := rt) (pool := pool) hSp5 q c hq mx (by
+                          unfold v2IndTcSliceMem at hmx; fperm hmx), hm5'⟩
+                  have hng3Ge : ngIdx.toNat ≤ ng3.toNat := by
+                    rcases hng3 with rfl | rfl
+                    · exact hngGe
+                    · rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+                        Nat.mod_eq_of_lt (by omega)]; omega
+                  by_cases hloc0 : loc = 0#64
+                  · rw [ite_eq_left hloc0]
+                    have hPre5' := v2_pos_tcPre_rebag (R2 := bagAdd (v2BagOfOptPtr w)
+                      (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr ngPfx) rest)))
+                      (fun q => by rw [hloc0]; simp only [bagAdd, v2BagOfOptPtr, ↓reduceIte,
+                        bagEmpty]; omega) hPre5
+                    exact ws3a_posTail_ver hDec hng3Ge (hNgExtra ng3 taC)
+                      (fun h => absurd h (by decide)) hPre5'
+                  · rw [ite_eq_right hloc0]
+                    obtain ⟨fid, _, hLocL3, _⟩ := hLocF.2 hloc0
+                    have hLh5 : LkLiveHeapInv rt H3' m5 :=
+                      lkTwoZoneExt_to_liveHeapInv (by fperm hPre5.2.2.2.2.2.2.2.2.2.2.2)
+                        hPre5.2.2.2.2.2.2.2.2.1.1.2.2.2.2.2.1
+                    have hcW3 := lkTwoZoneCtor_monoOn hLe23T.to_lkHeapMonoOn hwR2a hcW
+                    have ⟨eB3, _, _, hGetB3⟩ := v2_ctor_obj_cell64 (rt := rt) hcW3 (k := 2)
+                      (by simp) (by simp)
+                    refine v2Call1_mono (v2Obs_call1_of_has (k := fun b mx => b = bP ∧ mx = m5)
+                      hGet (hGetB3 (by decide) m5 hLh5 _ _ ⟨rfl, rfl⟩)) fun b mx ⟨hbEq, hmx⟩ => ?_
+                    cases hbEq; cases hmx
+                    have hbL3 : LiveExprIn H3' bP bE :=
+                      liveExprIn_mono_on hLe23T (heapClosed_reach H2' _)
+                        (TwoZoneReach.step hwR2a eB) hbL2
+                    have hwR5 : HeapReach H3' (rcSupp (bagAdd td1'.bag (bagAdd ed.bag
+                        (bagAdd (v2BagOfOptPtr lh3) (bagAdd (v2BagOfOptPtr loc)
+                          (bagAdd (v2BagOfOptPtr w) (bagAdd (v2BagOfOptPtr lh)
+                            (bagAdd (v2BagOfOptPtr ngPfx) rest)))))))) w := TwoZoneReach.root (by
+                      simp only [rcSupp, bagAdd, v2BagOfOptPtr, ite_eq_right hwz, bagSingle,
+                        ↓reduceIte]; omega)
+                    have hLocR5 : HeapReach H3' (rcSupp (bagAdd td1'.bag (bagAdd ed.bag
+                        (bagAdd (v2BagOfOptPtr lh3) (bagAdd (v2BagOfOptPtr loc)
+                          (bagAdd (v2BagOfOptPtr w) (bagAdd (v2BagOfOptPtr lh)
+                            (bagAdd (v2BagOfOptPtr ngPfx) rest)))))))) loc := TwoZoneReach.root (by
+                      simp only [rcSupp, bagAdd, v2BagOfOptPtr, ite_eq_right hloc0, bagSingle,
+                        ↓reduceIte]; omega)
+                    refine ⟨_, v2Obs_p5_inst1_step hInst hPre5 hbL3 (TwoZoneReach.step hwR5 eB3)
+                      hLocL3 hLocR5 fun nxt H4' m6 hLe34 hNxtL4 hPre6 => ?_, fun _ _ h => h⟩
+                    have hPre6Sw := v2_pos_tcPre_rebag (R2 := bagAdd (v2BagOfOptPtr loc)
+                      (bagAdd (v2BagOfOptPtr w) (bagAdd (v2BagOfOptPtr nxt)
+                        (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr ngPfx) rest)))))
+                      (fun q => by simp only [bagAdd]; omega) hPre6
+                    refine ⟨_, v2_pos_dec_extra_step hDec hloc0 hPre6Sw
+                      fun _ H5' m7 hLe45 hPre7 => ?_, fun _ _ h => h⟩
+                    refine ⟨_, v2_pos_dec_extra_step hDec hwz hPre7
+                      fun _ H6' m8 hLe56 hPre8 => ?_, fun _ _ h => h⟩
+                    have hLe24 := ws3a_leOn_trans hLe23T hLe34
+                      (R3 := bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh)
+                        (bagAdd (v2BagOfOptPtr ngPfx) rest)))
+                      (fun q => by simp only [R2all, bagAdd]; omega)
+                      (fun q => by simp only [bagAdd]; omega)
+                    have hLe25 := ws3a_leOn_trans hLe24 hLe45
+                      (R3 := bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh)
+                        (bagAdd (v2BagOfOptPtr ngPfx) rest)))
+                      (fun _ => Nat.le_refl _) (fun q => by simp only [bagAdd]; omega)
+                    have hLe26 := ws3a_leOn_trans hLe25 hLe56
+                      (R3 := bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh)
+                        (bagAdd (v2BagOfOptPtr ngPfx) rest)))
+                      (fun _ => Nat.le_refl _) (fun q => by simp only [bagAdd]; omega)
+                    by_cases hnxt0 : nxt = 0#64
+                    · rw [ite_eq_left hnxt0]
+                      exact ws3a_posTail_ver hDec hng3Ge (hNgExtra ng3 taC)
+                        (fun h => absurd h (by decide)) (hnxt0 ▸ hPre8)
+                    · rw [ite_eq_right hnxt0]
+                      have hLe46 := ws3a_leOn_trans hLe45 hLe56 (R3 := v2BagOfOptPtr nxt)
+                        (fun q => by simp only [bagAdd]; omega)
+                        (fun q => by simp only [bagAdd]; omega)
+                      have hNxtL6 := liveExprIn_mono_on hLe46 (heapClosed_reach H4' _)
+                        (TwoZoneReach.root (by
+                          simp only [rcSupp, v2BagOfOptPtr, ite_eq_right hnxt0, bagSingle,
+                            ↓reduceIte]; omega)) (hNxtL4 hnxt0)
+                      have hst1 : (steps + 1#64).toNat = steps.toNat + 1 := by
+                        rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+                          Nat.mod_eq_of_lt (by omega)]
+                      have hng3B : ng3.toNat + k ≤ 0xFFFFFFFF := by
+                        rcases hng3 with rfl | rfl
+                        · omega
+                        · rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+                            Nat.mod_eq_of_lt (by omega)]; omega
+                      exact ih nxt (steps + 1#64) lh3 ln3 ng3 te1 taC lctx3 H6' ext1' td1' _ m8
+                        (by omega) (by omega) hng3Ge hng3B htaC (fun _ => hVer1) hnxt0 hNxtL6
+                        (liveNameIn_mono_on hLe26 (heapClosed_reach H2' _) (TwoZoneReach.root (by
+                          have hne := v2_pos_liveName_ne_zero hPfx2
+                          simp only [rcSupp, bagAdd, v2BagOfOptPtr, ite_eq_right hne, bagSingle,
+                            ↓reduceIte]; omega)) hPfx2)
+                        (liveNameIn_mono_on hLe26 (heapClosed_reach H2' _) hIndNmR2 hIndNm2)
+                        (heapReach_mono_leOn_sub (heapClosed_reach H2' _) hLe26
+                          (fun _ hq => TwoZoneReach.root hq) indName hIndNmR2)
+                        (liveExprIn_mono_on hLe26 (heapClosed_reach H2' _) hIcR2 hIc2)
+                        (heapReach_mono_leOn_sub (heapClosed_reach H2' _) hLe26
+                          (fun _ hq => TwoZoneReach.root hq) indConst hIcR2)
+                        (fun j hj hjl => let ⟨pe, hL, hR⟩ := hPar2 j hj hjl
+                          ⟨pe, liveExprIn_mono_on hLe26 (heapClosed_reach H2' _) hR hL,
+                            heapReach_mono_leOn_sub (heapClosed_reach H2' _) hLe26
+                              (fun _ hq => TwoZoneReach.root hq) _ hR⟩) hPre8
+            · rw [ite_eq_right htg7]
+              exact ws3a_posLoop_valApp_ver hDec hValAppS hnpLe hniLe hparL htaC hngGe hVer1 hwL2
+                hIndNm2 hIndNmR2 hIc2 hIcR2 hwR2a hPar2 hNgExtra hPre3
+    · rw [ite_eq_right hlt]
+      exact ws3a_posTail_ver hDec hngGe (hNgExtra ngC taC)
+        (fun _ => hV (by simp [BitVec.ult] at hlt; omega)) hPreC
+
+/-- Compiled `lk_v2_ind_check_positivity` on `sfV2IndCanonPreEnv` upgraded with
+`prc = 0#32 → td'.envVer = lkTcEnvVerTag envRaw envData.ver`! -/
+theorem v2ObsWire_checkPositivity_ver_of_canon
+    {L1Mod L2PlainMod : Module} {semL2Plain : Env → Env}
+    {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
+    (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2PlainMod semL2Plain semL2Plain)
+    (api : SfL2BudgetApi semL2Plain lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
+      stepCost minFloor maxB semAt)
+    (hL2Sub : ∀ f ∈ lkSfTcEngineSccMod.fns, f ∈ L2PlainMod.fns)
+    (ro : RoState) (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
+    (hB128 : minFloor + sfTcSoundBudgetC 0 * (128 + 1) * stepCost ≤ maxB)
+    (hL1Wf : ∀ f ∈ L1Mod.fns, f.Wf)
+    (hSemM : v2ObsEnvPostMono (sfCanonΓ1bPlain L1Mod ro) →
+      v2ObsEnvPostMono (semL2Plain (sfCanonΓ1bPlain L1Mod ro)))
+    (hSemA : v2ObsEnvAll (sfCanonΓ1bPlain L1Mod ro) →
+      v2ObsEnvAll (semL2Plain (sfCanonΓ1bPlain L1Mod ro)))
+    {st rt pool envRaw stRaw lh ln nparams indName indConst ngPfx ngIdx nindices dom : BitVec 64}
+    {tmpErr : BitVec 32} {par ta lctxN : List (BitVec 64)}
+    {H : LkHeapMap} {ext : AllocMap} {ed : LkDecodeEnvData} {td : LkDecodeTcStateData}
+    {rest : Bag} {pfxNm indNm : LkName} {icE domE : LkExpr} {F : Mem 64 → Prop} {m : Mem 64}
+    (hPosPre : v2IndPosPre st rt pool envRaw stRaw lh ln tmpErr nparams indName indConst ngPfx
+      ngIdx nindices par ta H ext ed td lctxN rest pfxNm indNm icE F m)
+    (hDomL : LiveExprIn H dom domE)
+    (hDomR : HeapReach H (rcSupp (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh)
+      (bagAdd (v2BagOfOptPtr ngPfx) rest)))) dom) :
+    v2Call1 (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro)
+      "lk_v2_ind_check_positivity" [i64, i64] i32 (st, dom, ())
+      (fun prc m' => ∃ te' ng' ta' H' ext' td',
+        v2IndPosPost st rt pool envRaw stRaw lh ln te' nparams indName indConst ngPfx ngIdx ng'
+          nindices par ta' H H' ext ext' ed td' lctxN rest F m' ∧
+        ngIdx.toNat ≤ ng'.toNat ∧
+        (prc = 0#32 → td'.envVer = lkTcEnvVerTag envRaw ed.ver)) m := by
+  let Γc := sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro
+  have hConj : v2ObsEnvConj Γc :=
+    sfV2IndCanonPreEnv_conj L1Mod L2PlainMod semL2Plain ro hL1Wf hSemM hSemA
+  have hSafeAll := v2Obs_canon_has_safe_preFns deps api hL2Sub ro rt pool hL1Le hB128
+  have hSoundAll := v2Obs_canon_has_sound_preFns L1Mod L2PlainMod semL2Plain ro
+  have hL12 := v2Obs_canon_has_l12_wired86 deps api hL2Sub ro hL1Le hB128
+  have hPosSafe := hSafeAll.2.2.2.2.2.2.2.2.2.2.1
+  have hPosSpec := hSoundAll.2.2.2.2.1
+  have hInc := hL12.1.2.2.2.2.2.1
+  have h1 : v2Call1 Γc "lk_v2_ind_check_positivity" [i64, i64] i32 (st, dom, ())
+      (fun prc m' => ∃ te' ng' ta' H' ext' td',
+        v2IndPosPost st rt pool envRaw stRaw lh ln te' nparams indName indConst ngPfx ngIdx ng'
+          nindices par ta' H H' ext ext' ed td' lctxN rest F m') m :=
+    v2Obs_call1_of_has hPosSafe ⟨envRaw, stRaw, lh, ln, tmpErr, nparams, indName, indConst, ngPfx,
+      ngIdx, nindices, par, ta, H, ext, ed, td, lctxN, rest, pfxNm, indNm, icE, domE, F, hPosPre,
+      hDomL, hDomR, fun _ te' ng' ta' H' ext' td' m' hp => ⟨te', ng', ta', H', ext', td', hp⟩⟩
+  have h2 : v2Call1 Γc "lk_v2_ind_check_positivity" [i64, i64] i32 (st, dom, ())
+      (fun prc m' =>
+        (∃ ngOut Rng, ngIdx.toNat ≤ ngOut.toNat ∧ (cell64 (st + 200#64) ngOut ⋆ Rng) m') ∧
+        (prc = 0#32 → ∃ Rv,
+          (cell64 (stRaw + 208#64) (lkTcEnvVerTag envRaw ed.ver) ⋆ Rv) m')) m := by
+    refine ⟨_, hPosSpec (st, dom, ()) m _ _ ?_, fun _ _ h => h⟩
+    obtain ⟨hst192, hngB, hnpLe, hniLe, hparL, htaL, hPfx, hIndNm, hIndNmR, hIc, hIcR, hPar0,
+      hPre⟩ := hPosPre
+    have hm0 := hPre.2.2.2.2.2.2.2.2.2.2.2
+    have hLhInfo := v2_pos_lctx_live_info hPre.2.2.2.2.2.2.2.1
+    have hDomNe : dom ≠ 0#64 := (v2Obs_liveExpr_ctor_s1 hDomL).1
+    have hm0Ln : (cell64 (st + 176#64) ln ⋆
+        (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ td.mem (H, ext) stRaw rt pool envRaw ⋆
+         ed.mem (H, ext) envRaw ⋆ cell64 st rt ⋆ cell64 (st + 16#64) envRaw ⋆
+         cell (t := i32) (st + 164#64) tmpErr ⋆ cell64 (st + 168#64) lh ⋆
+         cell64 (st + 184#64) pool ⋆
+         sfCtxMem (st + 4912#64) stRaw 0#64 64#64 128#64 0#32 0#32 ⋆
+         v2IndPosExtraMem st pool nparams indName indConst ngPfx ngIdx nindices par ta F)) m := by
+      unfold v2IndTcSliceMem v2IndTcOuterMem sfLocalCtxMem at hm0
+      rw [BitVec.add_assoc st 168#64 8#64, BitVec.add_assoc st 168#64 16#64,
+        show (168#64 : BitVec 64) + 8#64 = 176#64 by decide,
+        show (168#64 : BitVec 64) + 16#64 = 184#64 by decide] at hm0
+      fperm hm0
+    dsimp only [v2IndCheckPositivitySpec]
+    refine ⟨rt, _, by fperm hm0Ln, ⟨lh, _, by fperm hm0Ln, ⟨ln, _, hm0Ln, ?_⟩⟩⟩
+    dsimp only
+    refine ⟨_, v2_pos_inc_step hInc hLhInfo.1 hPre hLhInfo.2.1
+      (Or.inr (Or.inr (TwoZoneReach.root (by
+        simp only [rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right hLhInfo.1]
+        simp only [bagSingle, ↓reduceIte]; omega))))
+      fun m1 hLe01 hPre1 => ?_, fun _ _ h => h⟩
+    let H1 := H.incAtN lh 1
+    have hDomL1 : LiveExprIn H1 dom domE := liveExprIn_mono_on hLe01 (heapClosed_reach H _) hDomR
+      hDomL
+    have hDomR1 : HeapReach H1 (rcSupp (bagAdd td.bag (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh)
+        (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr ngPfx) rest)))))) dom :=
+      heapReach_mono_roots (fun q hq => by simp only [rcSupp, bagAdd] at hq ⊢; omega)
+        (heapReach_mono_leOn_sub (heapClosed_reach H _) hLe01 (fun _ hq => TwoZoneReach.root hq)
+          dom hDomR)
+    refine ⟨_, v2_pos_inc_step hInc hDomNe hPre1 (liveExprIn_liveObjAtH hDomL1)
+      (Or.inr (Or.inr hDomR1)) fun m2 hLe12 hPre2 => ?_, fun _ _ h => h⟩
+    let H2 := H1.incAtN dom 1
+    let Rkeep := bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr ngPfx) rest)
+    have hLe02 : LkHeapLeOn (HeapReach H (rcSupp (bagAdd ed.bag Rkeep))) H H2 :=
+      ws3a_leOn_trans hLe01 hLe12 (fun q => by simp only [Rkeep, bagAdd]; omega)
+        (fun q => by simp only [Rkeep, bagAdd]; omega)
+    exact ⟨256, ws3a_posLoop_ver deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA hst192 hnpLe
+      hniLe hparL 256 dom 0#64 lh ln ngIdx tmpErr ta lctxN H2 ext td domE m2 (by decide)
+      (by decide) (Nat.le_refl _) hngB htaL (fun h => by simp at h) hDomNe
+      (liveExprIn_mono_on hLe02 (heapClosed_reach H _) hDomR hDomL)
+      (liveNameIn_mono_on hLe02 (heapClosed_reach H _) (TwoZoneReach.root (by
+        have hne := v2_pos_liveName_ne_zero hPfx
+        simp only [Rkeep, rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right hne]
+        simp only [bagSingle, ↓reduceIte]; omega)) hPfx)
+      (liveNameIn_mono_on hLe02 (heapClosed_reach H _) hIndNmR hIndNm)
+      (heapReach_mono_leOn_sub (heapClosed_reach H _) hLe02
+        (fun _ hq => TwoZoneReach.root hq) indName hIndNmR)
+      (liveExprIn_mono_on hLe02 (heapClosed_reach H _) hIcR hIc)
+      (heapReach_mono_leOn_sub (heapClosed_reach H _) hLe02
+        (fun _ hq => TwoZoneReach.root hq) indConst hIcR)
+      (fun j hj hjl => let ⟨pe, hL, hR⟩ := hPar0 j hj hjl
+        ⟨pe, liveExprIn_mono_on hLe02 (heapClosed_reach H _) hR hL,
+          heapReach_mono_leOn_sub (heapClosed_reach H _) hLe02
+            (fun _ hq => TwoZoneReach.root hq) _ hR⟩)
+      hPre2⟩
+  refine v2Call1_mono (v2Obs_call1_conj hConj h1 h2) fun prc m' ⟨⟨te', ng', ta', H', ext', td',
+      hP⟩, ⟨hNgOut, hV⟩⟩ => ⟨te', ng', ta', H', ext', td', hP, ?_, fun h0 => ?_⟩
+  · obtain ⟨ngOut, Rng, hNgGe, hRng⟩ := hNgOut
+    have hNgM : ∃ Rn, (cell64 (st + 200#64) ng' ⋆ Rn) m' :=
+      ⟨_, by have hm' := hP.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+             unfold v2IndTcSliceMem v2IndTcOuterMem v2IndPosExtraMem sfNameGenMem at hm'
+             rw [BitVec.add_assoc st 192#64 8#64,
+               show (192#64 : BitVec 64) + 8#64 = 200#64 by decide] at hm'
+             fperm hm'⟩
+    obtain ⟨_, hNgM⟩ := hNgM
+    have hEq : ng' = ngOut :=
+      Option.some.inj ((loadVal_cell64 hNgM).symm.trans (loadVal_cell64 hRng))
+    exact hEq ▸ hNgGe
+  · obtain ⟨Rv, hRv⟩ := hV h0
+    have hTdM : ∃ Rt, (cell64 (stRaw + 208#64) td'.envVer ⋆ Rt) m' :=
+      ⟨_, by have hm' := hP.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+             unfold v2IndTcSliceMem LkDecodeTcStateData.mem at hm'; fperm hm'⟩
+    obtain ⟨_, hTdM⟩ := hTdM
+    exact Option.some.inj ((loadVal_cell64 hTdM).symm.trans (loadVal_cell64 hRv))
+
+end
+
+#assert_std3 v2ObsWire_isPosField_of_wfCastB
+#assert_std3 v2ObsWire_ctorFieldsClean_setConst_ax
+#assert_std3 v2ObsWire_array64_dom_eq
+#assert_std3 ws3PosGuard
+#assert_std3 ws3_posEnv
+#assert_std3 v2ObsWire_canon_has_level_norm_zero
+#assert_std3 v2ObsWire_canon_has_level_is_geq_le
+#assert_std3 v2ObsWire_posEnv_stage3Callees
+#assert_std3 v2ObsWire_checkPositivity_ver_of_canon
+
+end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsWireStage3a
