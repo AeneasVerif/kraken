@@ -683,4 +683,3 @@ theorem ntt769_invNtt_multiplyNTTs_ntt (a b : Poly) :
 end
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.Math
-
