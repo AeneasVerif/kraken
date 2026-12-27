@@ -192,7 +192,9 @@ theorem sg_ctrl_step (cid : CoreId) (k : Nat) (hk : k < sgCtrlSpecs.length)
   have htree : checkFastBlockTree core1Tree ed25519_1core.imageBytes [(off, op, sz)] = true := by
     have h1 := core1_sg_cert.2
     simp only [checkFastBlockTree, List.all_eq_true] at h1 ⊢
-    intro x hx; simp only [List.mem_singleton] at hx; subst hx
+    intro x hx
+    simp only [List.mem_singleton] at hx
+    subst hx
     exact h1 _ (hget ▸ List.getElem_mem hk)
   exact Core1Pure.of_step cid off op sz fs htree hcf hpc hr
 
@@ -215,12 +217,15 @@ private theorem bv32_mask_lsb (g : BitVec 32) :
   rw [bv32_sshiftRight31_eq, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
   have hg := g.isLt
   have hint : g.toInt % 2 = 1 ↔ g.toNat % 2 = 1 := by
-    rw [BitVec.toInt_eq_toNat_cond]; split <;> omega
+    rw [BitVec.toInt_eq_toNat_cond]
+    split <;> omega
   by_cases h : g.toInt % 2 = 1
   · have h1 : g.toNat % 2 = 1 := hint.mp h
     have hlt : ¬ (g.toNat * 2 ^ 31 % 2 ^ 32 < 2 ^ 31) := by omega
     simp only [h, hlt, ↓reduceIte]
-  · have h0 : g.toNat % 2 = 0 := by have := hint.mpr; omega
+  · have h0 : g.toNat % 2 = 0 := by
+      have := hint.mpr
+      omega
     have hlt : g.toNat * 2 ^ 31 % 2 ^ 32 < 2 ^ 31 := by omega
     simp only [h, hlt, ↓reduceIte]
 
@@ -229,16 +234,21 @@ theorem bv32_mask_sign (a : BitVec 32) :
   rw [bv32_sshiftRight31_eq]
   have ha := a.isLt
   have hneg : a.toInt < 0 ↔ ¬ a.toNat < 2 ^ 31 := by
-    rw [BitVec.toInt_eq_toNat_cond]; split <;> omega
+    rw [BitVec.toInt_eq_toNat_cond]
+    split <;> omega
   by_cases h : a.toInt < 0
-  · have h1 := hneg.mp h; simp only [h, h1, ↓reduceIte]
+  · have h1 := hneg.mp h
+    simp only [h, h1, ↓reduceIte]
   · have h1 : a.toNat < 2 ^ 31 := by
-      by_cases ht : a.toNat < 2 ^ 31; exact ht; exact False.elim (h (hneg.mpr ht))
+      by_cases ht : a.toNat < 2 ^ 31
+      exact ht
+      exact False.elim (h (hneg.mpr ht))
     simp only [h, h1, ↓reduceIte]
 
 theorem bv32_ofInt_toInt_exact {x : Int} (hlo : -(2 ^ 31 : Int) ≤ x) (hhi : x < 2 ^ 31) :
     (BitVec.ofInt 32 x).toInt = x := by
-  rw [BitVec.toInt_ofInt]; exact Int.bmod_eq_of_le (by omega) (by omega)
+  rw [BitVec.toInt_ofInt]
+  exact Int.bmod_eq_of_le (by omega) (by omega)
 
 private theorem bv32_ofInt_add (x y : Int) :
     BitVec.ofInt 32 x + BitVec.ofInt 32 y = BitVec.ofInt 32 (x + y) :=
@@ -249,25 +259,38 @@ private theorem bv32_ofInt_neg (x : Int) : -(BitVec.ofInt 32 x) = BitVec.ofInt 3
 
 private theorem bv32_ofInt_sub (x y : Int) :
     BitVec.ofInt 32 x - BitVec.ofInt 32 y = BitVec.ofInt 32 (x - y) := by
-  rw [BitVec.sub_eq_add_neg, bv32_ofInt_neg, bv32_ofInt_add]; congr 1
+  rw [BitVec.sub_eq_add_neg, bv32_ofInt_neg, bv32_ofInt_add]
+  congr 1
 
 private theorem bv32_ofInt_shl1 (x : Int) :
     BitVec.ofInt 32 x <<< 1 = BitVec.ofInt 32 (2 * x) := by
   have h : BitVec.ofInt 32 x <<< 1 = BitVec.ofInt 32 x + BitVec.ofInt 32 x := by
-    apply BitVec.eq_of_toNat_eq; simp [Nat.shiftLeft_eq]; omega
-  rw [h, bv32_ofInt_add]; congr 1; omega
+    apply BitVec.eq_of_toNat_eq
+    simp [Nat.shiftLeft_eq]
+    omega
+  rw [h, bv32_ofInt_add]
+  congr 1
+  omega
 
 theorem bv32_ofInt_0 : BitVec.ofInt 32 0 = 0#32 := by
-  apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_ofInt]; decide
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_ofInt]
+  decide
 
 theorem bv32_ofInt_1 : BitVec.ofInt 32 1 = 1#32 := by
-  apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_ofInt]; decide
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_ofInt]
+  decide
 
 theorem bv32_ofInt_neg1 : BitVec.ofInt 32 (-1) = 0xffffffff#32 := by
-  apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_ofInt]; decide
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_ofInt]
+  decide
 
 private theorem bv32_ofInt_neg2 : BitVec.ofInt 32 (-2) = 0xfffffffe#32 := by
-  apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_ofInt]; decide
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_ofInt]
+  decide
 
 private theorem bv32_and_all (x : BitVec 32) : x &&& 0xffffffff#32 = x := by
   rw [show (0xffffffff#32 : BitVec 32) = BitVec.allOnes 32 by decide, BitVec.and_allOnes]
@@ -277,7 +300,9 @@ private theorem bv32_not_add_one (x : BitVec 32) : (x ^^^ 0xffffffff#32) - 0xfff
     rw [show (0xffffffff#32 : BitVec 32) = BitVec.allOnes 32 by decide, BitVec.xor_allOnes]
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_sub, BitVec.toNat_neg, hxor, BitVec.toNat_not]
-  have hx := x.isLt; simp only [BitVec.toNat_ofNat]; omega
+  have hx := x.isLt
+  simp only [BitVec.toNat_ofNat]
+  omega
 
 private theorem bv32_not_add_m1 (x : BitVec 32) :
     (x ^^^ 0xffffffff#32) + 0xffffffff#32 = -x + 0xfffffffe#32 := by
@@ -287,7 +312,8 @@ private theorem bv32_not_add_m1 (x : BitVec 32) :
     apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_sub]
     have := (x ^^^ 0xffffffff#32).isLt
-    simp only [BitVec.toNat_ofNat]; omega
+    simp only [BitVec.toNat_ofNat]
+    omega
   rw [h2, h1]
 
 private theorem int_dvd32_bmod (x : Int) : (2 : Int) ^ 32 ∣ (x.bmod (2 ^ 32) - x) := by
@@ -300,11 +326,13 @@ private theorem bv32_sshiftRight1_mod {x : BitVec 32} {g : Int} {k : Nat}
     (hmod : 2 ^ k ∣ (x.toInt - 2 * g)) :
     2 ^ (k - 1) ∣ ((x.sshiftRight 1).toInt - g) := by
   have hsr : (x.sshiftRight 1).toInt = x.toInt / 2 := by
-    rw [BitVec.toInt_sshiftRight, Int.shiftRight_eq_div_pow]; rfl
+    rw [BitVec.toInt_sshiftRight, Int.shiftRight_eq_div_pow]
+    rfl
   rw [hsr]
   rcases hmod with ⟨q, hq⟩
   have hpow : (2 : Int) ^ k = 2 * 2 ^ (k - 1) := by
-    rw [show k = (k - 1) + 1 by omega, Int.pow_succ]; grind
+    rw [show k = (k - 1) + 1 by omega, Int.pow_succ]
+    grind
   rw [hpow] at hq
   refine ⟨q, ?_⟩
   have hdiv : 2 * (x.toInt / 2) = x.toInt := by omega
@@ -316,261 +344,79 @@ theorem execOpsPure_cons (op : FastOp) (ops : List FastOp) (fs : FastState) :
 
 theorem execOpsPure_nil (fs : FastState) : execOpsPure [] fs = fs := rfl
 
+local syntax "fstep" : tactic
+local macro_rules
+  | `(tactic| fstep) =>
+    `(tactic| (
+      try dsimp only [execFastOp]
+      simp only [execOpsPure, execOpPure, ↓getR_with_pc, ↓mem_with_pc,
+        ↓f0_with_pc, ↓f1_with_pc, ↓f2_with_pc, ↓f3_with_pc, ↓getR_setFifo, ↓getR_writeMem,
+        ↓mem_setR, ↓mem_setFifo, ↓f0_setR, ↓f1_setR, ↓f2_setR, ↓f3_setR,
+        core1_getR_setR_ite, core1_getR_x0, BitVec.zero_add, eq_self, reduceCtorEq,
+        ↓reduceIte, ite_true, ite_false]))
+
 /-- Generic 8-op `divsteps_n` pair-update (`and_, xor_, sub, xor_, and_, xor_, add, post`) in O(1)
 kernel term size (no exponential `execOpsPure` nesting). -/
-theorem opsReady_of_alu (img : Nat) (ops : List FastOp) (fs : FastState)
-    (h : ops.all (fun op => match op with
-      | .lw .. | .sw .. | .fifoPop .. | .fifoPush .. | .pushClk .. => false
-      | _ => true) = true) :
-    opsReady img ops fs := by
-  induction ops generalizing fs with
-  | nil => trivial
-  | cons op rest ih =>
-    simp only [List.all_cons, Bool.and_eq_true] at h
-    refine ⟨?_, ih (execOpPure op fs) h.2⟩
-    cases op <;> first | trivial | cases h.1
-
 private theorem divsteps_pair_exec (rA rB : SReg) (postOp : FastOp) (s : FastState)
-    (mG mS : BitVec 32)
-    (h13 : s.getR .x13 = mG) (h14 : s.getR .x14 = mS)
+    (mG mS : BitVec 32) (h13 : s.getR .x13 = mG) (h14 : s.getR .x14 = mS)
     (hA0 : rA ≠ .x0) (hA15 : rA ≠ .x15) (hA3 : rA ≠ .x3)
-    (hB0 : rB ≠ .x0) (hB15 : rB ≠ .x15) (hB3 : rB ≠ .x3)
-    (hAB : rA ≠ rB) :
+    (hB0 : rB ≠ .x0) (hB15 : rB ≠ .x15) (hB3 : rB ≠ .x3) (hAB : rA ≠ rB) :
     ∃ s2 : FastState,
       execOpsPure [.and_ .x15 rA .x13, .xor_ .x15 .x15 .x14, .sub .x15 .x15 .x14,
         .xor_ .x3 rA rB, .and_ .x3 .x3 .x14, .xor_ rA rA .x3, .add rB rB .x15, postOp] s =
         execOpPure postOp s2 ∧
       s2.getR rA = (s.getR rA ^^^ ((s.getR rA ^^^ s.getR rB) &&& mS)) ∧
       s2.getR rB = s.getR rB + (((s.getR rA &&& mG) ^^^ mS) - mS) ∧
-      (∀ r : SReg, r ≠ .x15 → r ≠ .x3 → r ≠ rA → r ≠ rB → s2.getR r = s.getR r) ∧
-      s2.mem = s.mem ∧ s2.f0 = s.f0 ∧ s2.f1 = s.f1 ∧ s2.f2 = s.f2 ∧ s2.f3 = s.f3 := by
-  obtain ⟨s1, hs1eq⟩ : ∃ x, x = execOpsPure [.and_ .x15 rA .x13, .xor_ .x15 .x15 .x14,
-      .sub .x15 .x15 .x14] s := ⟨_, rfl⟩
-  obtain ⟨s1a, hs1aeq⟩ : ∃ x, x = execOpsPure [.xor_ .x3 rA rB, .and_ .x3 .x3 .x14] s1 := ⟨_, rfl⟩
-  obtain ⟨s2, hs2eq⟩ : ∃ x, x = execOpsPure [.xor_ rA rA .x3, .add rB rB .x15] s1a := ⟨_, rfl⟩
-  have hs1 : s1.getR .x15 = ((s.getR rA &&& mG) ^^^ mS) - mS ∧
-      (∀ r, r ≠ .x15 → s1.getR r = s.getR r) ∧
-      s1.mem = s.mem ∧ s1.f0 = s.f0 ∧ s1.f1 = s.f1 ∧ s1.f2 = s.f2 ∧ s1.f3 = s.f3 := by
-    rw [hs1eq]; dsimp only [execOpsPure, execOpPure]
-    refine ⟨?_, fun r hr => by
-      rw [getR_setR_ne _ _ _ _ (Ne.symm hr), getR_setR_ne _ _ _ _ (Ne.symm hr),
-        getR_setR_ne _ _ _ _ (Ne.symm hr)],
-      by simp [mem_setR], by simp [f0_setR], by simp [f1_setR], by simp [f2_setR],
-        by simp [f3_setR]⟩
-    simp only [core1_getR_setR_ite, reduceCtorEq, ↓reduceIte, h13, h14]
-  have hs1A : s1.getR rA = s.getR rA := hs1.2.1 rA hA15
-  have hs1B : s1.getR rB = s.getR rB := hs1.2.1 rB hB15
-  have hs114 : s1.getR .x14 = mS := (hs1.2.1 .x14 (by decide)).trans h14
-  have hs1a : s1a.getR .x3 = (s.getR rA ^^^ s.getR rB) &&& mS ∧
-      (∀ r, r ≠ .x3 → s1a.getR r = s1.getR r) ∧
-      s1a.mem = s.mem ∧ s1a.f0 = s.f0 ∧ s1a.f1 = s.f1 ∧ s1a.f2 = s.f2 ∧ s1a.f3 = s.f3 := by
-    rw [hs1aeq]; dsimp only [execOpsPure, execOpPure]
-    refine ⟨?_, fun r hr => by
-      rw [getR_setR_ne _ _ _ _ (Ne.symm hr), getR_setR_ne _ _ _ _ (Ne.symm hr)],
-      by simp [mem_setR, hs1.2.2.1], by simp [f0_setR, hs1.2.2.2.1],
-        by simp [f1_setR, hs1.2.2.2.2.1],
-      by simp [f2_setR, hs1.2.2.2.2.2.1], by simp [f3_setR, hs1.2.2.2.2.2.2]⟩
-    rw [getR_setR_same _ _ _ (by decide), getR_setR_same _ _ _ (by decide),
-      getR_setR_ne _ _ _ _ (by decide), hs1A, hs1B, hs114]
-  have hApp8 : execOpsPure [.and_ .x15 rA .x13, .xor_ .x15 .x15 .x14, .sub .x15 .x15 .x14,
-      .xor_ .x3 rA rB, .and_ .x3 .x3 .x14, .xor_ rA rA .x3, .add rB rB .x15, postOp] s =
-      execOpPure postOp s2 := by
-    rw [show ([.and_ .x15 rA .x13, .xor_ .x15 .x15 .x14, .sub .x15 .x15 .x14,
+      RegsFrame [.x15, .x3, rA, rB] s2 s ∧ s2.mem = s.mem ∧ FifosEq s2 s := by
+  let p1 : List FastOp := [.and_ .x15 rA .x13, .xor_ .x15 .x15 .x14, .sub .x15 .x15 .x14]
+  let p2 : List FastOp := [.xor_ .x3 rA rB, .and_ .x3 .x3 .x14]
+  let p3 : List FastOp := [.xor_ rA rA .x3, .add rB rB .x15]
+  obtain ⟨s1, hs1eq⟩ : ∃ x, x = execOpsPure p1 s := ⟨_, rfl⟩
+  obtain ⟨s1a, hs1aeq⟩ : ∃ x, x = execOpsPure p2 s1 := ⟨_, rfl⟩
+  obtain ⟨s2, hs2eq⟩ : ∃ x, x = execOpsPure p3 s1a := ⟨_, rfl⟩
+  have hs1F : ∀ r, r ≠ .x15 → s1.getR r = s.getR r := fun r hr =>
+    hs1eq ▸ execOpsPure_getR_of_noWrite _ s r (by simp [p1, FastOp.dstReg?, hr.symm])
+  have hs1_15 : s1.getR .x15 = ((s.getR rA &&& mG) ^^^ mS) - mS := by
+    rw [hs1eq]
+    dsimp only [p1]
+    fstep
+    rw [h13, h14]
+  have hs1aF : ∀ r, r ≠ .x3 → s1a.getR r = s1.getR r := fun r hr =>
+    hs1aeq ▸ execOpsPure_getR_of_noWrite _ s1 r (by simp [p2, FastOp.dstReg?, hr.symm])
+  have hs1a_3 : s1a.getR .x3 = (s.getR rA ^^^ s.getR rB) &&& mS := by
+    rw [hs1aeq]
+    dsimp only [p2]
+    fstep
+    rw [hs1F rA hA15, hs1F rB hB15, hs1F .x14 (by decide), h14]
+  refine ⟨s2, ?_, ?_, ?_, fun r hr => ?_,
+    (hs2eq ▸ execOpsPure_mem_of_noMem _ s1a rfl).trans
+      ((hs1aeq ▸ execOpsPure_mem_of_noMem _ s1 rfl).trans (hs1eq ▸
+        execOpsPure_mem_of_noMem _ s rfl)),
+    (hs2eq ▸ execOpsPure_fifos_of_noFifo _ s1a rfl).trans
+      ((hs1aeq ▸ execOpsPure_fifos_of_noFifo _ s1 rfl).trans (hs1eq ▸
+        execOpsPure_fifos_of_noFifo _ s rfl))⟩
+  · rw [show ([.and_ .x15 rA .x13, .xor_ .x15 .x15 .x14, .sub .x15 .x15 .x14,
         .xor_ .x3 rA rB, .and_ .x3 .x3 .x14, .xor_ rA rA .x3, .add rB rB .x15,
           postOp] : List FastOp) =
-      [.and_ .x15 rA .x13, .xor_ .x15 .x15 .x14, .sub .x15 .x15 .x14] ++
-      ([.xor_ .x3 rA rB, .and_ .x3 .x3 .x14] ++
-       ([.xor_ rA rA .x3, .add rB rB .x15] ++ [postOp])) from rfl,
-      execOpsPure_append, ← hs1eq, execOpsPure_append, ← hs1aeq, execOpsPure_append, ← hs2eq,
-      execOpsPure_cons, execOpsPure_nil]
-  have hs1aA : s1a.getR rA = s.getR rA := (hs1a.2.1 rA hA3).trans hs1A
-  have hs1aB : s1a.getR rB = s.getR rB := (hs1a.2.1 rB hB3).trans hs1B
-  have hs1a15 : s1a.getR .x15 = ((s.getR rA &&& mG) ^^^ mS) - mS :=
-    (hs1a.2.1 .x15 (by decide)).trans hs1.1
-  refine ⟨s2, hApp8, ?_, ?_, fun r h15 h3 hA hB => ?_,
-    by rw [hs2eq]; dsimp only [execOpsPure, execOpPure]; simp [mem_setR, hs1a.2.2.1],
-    by rw [hs2eq]; dsimp only [execOpsPure, execOpPure]; simp [f0_setR, hs1a.2.2.2.1],
-    by rw [hs2eq]; dsimp only [execOpsPure, execOpPure]; simp [f1_setR, hs1a.2.2.2.2.1],
-    by rw [hs2eq]; dsimp only [execOpsPure, execOpPure]; simp [f2_setR, hs1a.2.2.2.2.2.1],
-    by rw [hs2eq]; dsimp only [execOpsPure, execOpPure]; simp [f3_setR, hs1a.2.2.2.2.2.2]⟩
-  · rw [hs2eq]; dsimp only [execOpsPure, execOpPure]
-    rw [getR_setR_ne _ _ _ _ (Ne.symm hAB), getR_setR_same _ _ _ hA0, hs1aA, hs1a.1]
-  · rw [hs2eq]; dsimp only [execOpsPure, execOpPure]
-    rw [getR_setR_same _ _ _ hB0, getR_setR_ne _ _ _ _ hAB, getR_setR_ne _ _ _ _ hA15, hs1aB,
-      hs1a15]
-  · rw [hs2eq]; dsimp only [execOpsPure, execOpPure]
-    rw [getR_setR_ne _ _ _ _ (Ne.symm hB), getR_setR_ne _ _ _ _ (Ne.symm hA),
-      hs1a.2.1 r h3, hs1.2.1 r h15]
-
-private theorem divsteps_blk1 (cid : CoreId) (s : FastState) (mG mS : BitVec 32)
-    (hpc : s.pc = 0x00000844#32)
-    (hmG : (s.getR .x12 <<< 31).sshiftRight 31 = mG)
-    (hmS : (s.getR .x10).sshiftRight 31 &&& mG = mS) :
-    ∃ t1 : FastState, Core1Pure cid (fastBlockPcs (decodeRangeTree core1Tree 0x844 6)) s t1 ∧
-      t1.pc = 0x00000854#32 ∧ t1.getR .x13 = mG ∧ t1.getR .x14 = mS ∧
-      t1.getR .x10 = (s.getR .x10 ^^^ mS) + 0xffffffff#32 ∧
-      (∀ r : SReg, r ≠ .x13 → r ≠ .x14 → r ≠ .x10 → t1.getR r = s.getR r) ∧
-      t1.mem = s.mem ∧ t1.f0 = s.f0 ∧ t1.f1 = s.f1 ∧ t1.f2 = s.f2 ∧ t1.f3 = s.f3 := by
-  have hC8 := cert_sg_blk 8 (by decide) _ _ _ _ rfl
-  have hB1 :=
-    Core1Pure.of_straight cid _ 0x844 0x854 _ s hC8.1 hC8.2.1 hC8.2.2 hpc
-    (opsReady_of_alu _ _ _ rfl)
-  obtain ⟨t1a, ht1aeq⟩ : ∃ x,
-    x = execOpsPure [.slli .x13 .x12 31, .srai .x14 .x10 31, .srai .x13 .x13 31] s := ⟨_, rfl⟩
-  obtain ⟨t1b, ht1beq⟩ : ∃ x, x = execOpsPure [.and_ .x14 .x14 .x13, .xor_ .x10 .x10 .x14,
-      .addi .x10 .x10 0xffffffff#32] t1a := ⟨_, rfl⟩
-  have hsp : execOpsPure [.slli .x13 .x12 31, .srai .x14 .x10 31, .srai .x13 .x13 31,
-      .and_ .x14 .x14 .x13, .xor_ .x10 .x10 .x14, .addi .x10 .x10 0xffffffff#32] s = t1b := by
-    rw [show ([.slli .x13 .x12 31, .srai .x14 .x10 31, .srai .x13 .x13 31,
-        .and_ .x14 .x14 .x13, .xor_ .x10 .x10 .x14, .addi .x10 .x10 0xffffffff#32] : List FastOp) =
-      [.slli .x13 .x12 31, .srai .x14 .x10 31, .srai .x13 .x13 31] ++
-      [.and_ .x14 .x14 .x13, .xor_ .x10 .x10 .x14, .addi .x10 .x10 0xffffffff#32] from rfl,
-      execOpsPure_append, ← ht1aeq, ← ht1beq]
-  have h1a : t1a.getR .x13 = mG ∧ t1a.getR .x14 = (s.getR .x10).sshiftRight 31 ∧
-      (∀ r, r ≠ .x13 → r ≠ .x14 → t1a.getR r = s.getR r) ∧
-      t1a.mem = s.mem ∧ t1a.f0 = s.f0 ∧ t1a.f1 = s.f1 ∧ t1a.f2 = s.f2 ∧ t1a.f3 = s.f3 := by
-    rw [ht1aeq]; dsimp only [execOpsPure, execOpPure]
-    refine ⟨?_, ?_, fun r ha hb => by rw [getR_setR_ne _ _ _ _ (Ne.symm ha),
-        getR_setR_ne _ _ _ _ (Ne.symm hb), getR_setR_ne _ _ _ _ (Ne.symm ha)],
-      by simp [mem_setR], by simp [f0_setR], by simp [f1_setR], by simp [f2_setR],
-        by simp [f3_setR]⟩
-    · rw [getR_setR_same _ _ _ (by decide), getR_setR_ne _ _ _ _ (by decide),
-        getR_setR_same _ _ _ (by decide), hmG]
-    · rw [getR_setR_ne _ _ _ _ (by decide), getR_setR_same _ _ _ (by decide),
-        getR_setR_ne _ _ _ _ (by decide)]
-  rw [hsp] at hB1
-  refine ⟨{ t1b with pc := 0x00000854#32 }, hB1, rfl, ?_, ?_, ?_, fun r ha hb hc => ?_,
-    by rw [mem_with_pc, ht1beq]; dsimp only [execOpsPure, execOpPure]; simp [mem_setR, h1a.2.2.2.1],
-    by rw [f0_with_pc, ht1beq]; dsimp only [execOpsPure, execOpPure]; simp [f0_setR, h1a.2.2.2.2.1],
-    by rw [f1_with_pc, ht1beq]; dsimp only [execOpsPure, execOpPure]; simp [f1_setR,
-      h1a.2.2.2.2.2.1],
-    by rw [f2_with_pc, ht1beq]; dsimp only [execOpsPure, execOpPure]; simp [f2_setR,
-      h1a.2.2.2.2.2.2.1],
-    by rw [f3_with_pc, ht1beq]; dsimp only [execOpsPure, execOpPure]; simp [f3_setR,
-      h1a.2.2.2.2.2.2.2]⟩
-  · rw [getR_with_pc, ht1beq]; dsimp only [execOpsPure, execOpPure]
-    rw [getR_setR_ne _ _ _ _ (by decide), getR_setR_ne _ _ _ _ (by decide),
-      getR_setR_ne _ _ _ _ (by decide), h1a.1]
-  · rw [getR_with_pc, ht1beq]; dsimp only [execOpsPure, execOpPure]
-    rw [getR_setR_ne _ _ _ _ (by decide), getR_setR_ne _ _ _ _ (by decide),
-      getR_setR_same _ _ _ (by decide), h1a.2.1, h1a.1, hmS]
-  · rw [getR_with_pc, ht1beq]; dsimp only [execOpsPure, execOpPure]
-    rw [getR_setR_same _ _ _ (by decide), getR_setR_same _ _ _ (by decide),
-      getR_setR_ne _ _ _ _ (by decide), getR_setR_same _ _ _ (by decide),
-      h1a.2.2.1 .x10 (by decide) (by decide), h1a.2.1, h1a.1, hmS]
-  · rw [getR_with_pc, ht1beq]; dsimp only [execOpsPure, execOpPure]
-    rw [getR_setR_ne _ _ _ _ (Ne.symm hc), getR_setR_ne _ _ _ _ (Ne.symm hc),
-      getR_setR_ne _ _ _ _ (Ne.symm hb), h1a.2.2.1 r ha hb]
-
-private theorem divsteps_blk2 (cid : CoreId) (t1 : FastState) (mG mS : BitVec 32)
-    (hpc : t1.pc = 0x00000854#32) (h13 : t1.getR .x13 = mG) (h14 : t1.getR .x14 = mS) :
-    ∃ t2 : FastState, Core1Pure cid (fastBlockPcs (decodeRangeTree core1Tree 0x854 8)) t1 t2 ∧
-      t2.pc = 0x0000086c#32 ∧
-      t2.getR .x11 = (t1.getR .x11 ^^^ ((t1.getR .x11 ^^^ t1.getR .x12) &&& mS)) ∧
-      t2.getR .x12 = (t1.getR .x12 + (((t1.getR .x11 &&& mG) ^^^ mS) - mS)).sshiftRight 1 ∧
-      (∀ r : SReg, r ≠ .x15 → r ≠ .x3 → r ≠ .x11 → r ≠ .x12 → t2.getR r = t1.getR r) ∧
-      t2.mem = t1.mem ∧ t2.f0 = t1.f0 ∧ t2.f1 = t1.f1 ∧ t2.f2 = t1.f2 ∧ t2.f3 = t1.f3 := by
-  have hC9 := cert_sg_blk 9 (by decide) _ _ _ _ rfl
-  have hB :=
-    Core1Pure.of_straight cid _ 0x854 0x86c _ t1 hC9.1 hC9.2.1 hC9.2.2 hpc
-    (opsReady_of_alu _ _ _ rfl)
-  have ⟨p2s, hp2e, hp2A, hp2B, hp2F, hp2m, hp2f0, hp2f1, hp2f2, hp2f3⟩ :=
-    divsteps_pair_exec .x11 .x12 (.srai .x12 .x12 1) t1 mG mS h13 h14
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-  rw [hp2e] at hB
-  refine ⟨{ execOpPure (.srai .x12 .x12 1) p2s with pc := 0x0000086c#32 }, hB, rfl, ?_, ?_,
-    fun r ha hb hc hd => ?_,
-    by rw [mem_with_pc]; dsimp only [execOpPure]; rw [mem_setR, hp2m],
-    by rw [f0_with_pc]; dsimp only [execOpPure]; rw [f0_setR, hp2f0],
-    by rw [f1_with_pc]; dsimp only [execOpPure]; rw [f1_setR, hp2f1],
-    by rw [f2_with_pc]; dsimp only [execOpPure]; rw [f2_setR, hp2f2],
-    by rw [f3_with_pc]; dsimp only [execOpPure]; rw [f3_setR, hp2f3]⟩
-  · rw [getR_with_pc]; dsimp only [execOpPure]; rw [getR_setR_ne _ _ _ _ (by decide), hp2A]
-  · rw [getR_with_pc]; dsimp only [execOpPure]; rw [getR_setR_same _ _ _ (by decide), hp2B]
-  · rw [getR_with_pc]
-    dsimp only [execOpPure]
-    rw [getR_setR_ne _ _ _ _ (Ne.symm hd), hp2F r ha hb hc hd]
-
-private theorem divsteps_blk3 (cid : CoreId) (t2 : FastState) (mG mS : BitVec 32)
-    (hpc : t2.pc = 0x0000086c#32) (h13 : t2.getR .x13 = mG) (h14 : t2.getR .x14 = mS) :
-    ∃ t3 : FastState, Core1Pure cid (fastBlockPcs (decodeRangeTree core1Tree 0x86c 8)) t2 t3 ∧
-      t3.pc = 0x00000884#32 ∧
-      t3.getR .x8 = (t2.getR .x8 ^^^ ((t2.getR .x8 ^^^ t2.getR .x5) &&& mS)) <<< 1 ∧
-      t3.getR .x5 = t2.getR .x5 + (((t2.getR .x8 &&& mG) ^^^ mS) - mS) ∧
-      (∀ r : SReg, r ≠ .x15 → r ≠ .x3 → r ≠ .x8 → r ≠ .x5 → t3.getR r = t2.getR r) ∧
-      t3.mem = t2.mem ∧ t3.f0 = t2.f0 ∧ t3.f1 = t2.f1 ∧ t3.f2 = t2.f2 ∧ t3.f3 = t2.f3 := by
-  have hC10 := cert_sg_blk 10 (by decide) _ _ _ _ rfl
-  have hB :=
-    Core1Pure.of_straight cid _ 0x86c 0x884 _ t2 hC10.1 hC10.2.1 hC10.2.2 hpc
-    (opsReady_of_alu _ _ _ rfl)
-  have ⟨p3s, hp3e, hp3A, hp3B, hp3F, hp3m, hp3f0, hp3f1, hp3f2, hp3f3⟩ :=
-    divsteps_pair_exec .x8 .x5 (.slli .x8 .x8 1) t2 mG mS h13 h14
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-  rw [hp3e] at hB
-  refine ⟨{ execOpPure (.slli .x8 .x8 1) p3s with pc := 0x00000884#32 }, hB, rfl, ?_, ?_,
-    fun r ha hb hc hd => ?_,
-    by rw [mem_with_pc]; dsimp only [execOpPure]; rw [mem_setR, hp3m],
-    by rw [f0_with_pc]; dsimp only [execOpPure]; rw [f0_setR, hp3f0],
-    by rw [f1_with_pc]; dsimp only [execOpPure]; rw [f1_setR, hp3f1],
-    by rw [f2_with_pc]; dsimp only [execOpPure]; rw [f2_setR, hp3f2],
-    by rw [f3_with_pc]; dsimp only [execOpPure]; rw [f3_setR, hp3f3]⟩
-  · rw [getR_with_pc]; dsimp only [execOpPure]; rw [getR_setR_same _ _ _ (by decide), hp3A]
-  · rw [getR_with_pc]; dsimp only [execOpPure]; rw [getR_setR_ne _ _ _ _ (by decide), hp3B]
-  · rw [getR_with_pc]
-    dsimp only [execOpPure]
-    rw [getR_setR_ne _ _ _ _ (Ne.symm hc), hp3F r ha hb hc hd]
-
-private theorem divsteps_blk4 (cid : CoreId) (t3 : FastState) (mG mS : BitVec 32)
-    (hpc : t3.pc = 0x00000884#32) (h13 : t3.getR .x13 = mG) (h14 : t3.getR .x14 = mS) :
-    ∃ t4 : FastState, Core1Pure cid (fastBlockPcs (decodeRangeTree core1Tree 0x884 9)) t3 t4 ∧
-      t4.pc = 0x000008a0#32 ∧
-      t4.getR .x9 = (t3.getR .x9 ^^^ ((t3.getR .x9 ^^^ t3.getR .x6) &&& mS)) <<< 1 ∧
-      t4.getR .x6 = t3.getR .x6 + (((t3.getR .x9 &&& mG) ^^^ mS) - mS) ∧
-      t4.getR .x7 = t3.getR .x7 + 0xffffffff#32 ∧
-      (∀ r : SReg, r ≠ .x15 → r ≠ .x3 → r ≠ .x9 → r ≠ .x6 → r ≠ .x7 → t4.getR r = t3.getR r) ∧
-      t4.mem = t3.mem ∧ t4.f0 = t3.f0 ∧ t4.f1 = t3.f1 ∧ t4.f2 = t3.f2 ∧ t4.f3 = t3.f3 := by
-  have hC11 := cert_sg_blk 11 (by decide) _ _ _ _ rfl
-  have hB :=
-    Core1Pure.of_straight cid _ 0x884 0x8a0 _ t3 hC11.1 hC11.2.1 hC11.2.2 hpc
-    (opsReady_of_alu _ _ _ rfl)
-  have ⟨p4s, hp4e, hp4A, hp4B, hp4F, hp4m, hp4f0, hp4f1, hp4f2, hp4f3⟩ :=
-    divsteps_pair_exec .x9 .x6 (.slli .x9 .x9 1) t3 mG mS h13 h14
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-  have ht4eq : execOpsPure [.and_ .x15 .x9 .x13, .xor_ .x15 .x15 .x14, .sub .x15 .x15 .x14,
-      .xor_ .x3 .x9 .x6, .and_ .x3 .x3 .x14, .xor_ .x9 .x9 .x3,
-      .add .x6 .x6 .x15, .slli .x9 .x9 1, .addi .x7 .x7 0xffffffff#32] t3 =
-      execOpPure (.addi .x7 .x7 0xffffffff#32) (execOpPure (.slli .x9 .x9 1) p4s) := by
-    rw [show ([.and_ .x15 .x9 .x13, .xor_ .x15 .x15 .x14, .sub .x15 .x15 .x14,
-        .xor_ .x3 .x9 .x6, .and_ .x3 .x3 .x14, .xor_ .x9 .x9 .x3,
-        .add .x6 .x6 .x15, .slli .x9 .x9 1, .addi .x7 .x7 0xffffffff#32] : List FastOp) =
-      [.and_ .x15 .x9 .x13, .xor_ .x15 .x15 .x14, .sub .x15 .x15 .x14,
-        .xor_ .x3 .x9 .x6, .and_ .x3 .x3 .x14, .xor_ .x9 .x9 .x3,
-        .add .x6 .x6 .x15, .slli .x9 .x9 1] ++ [.addi .x7 .x7 0xffffffff#32] from rfl,
-      execOpsPure_append, hp4e, execOpsPure_cons, execOpsPure_nil]
-  rw [ht4eq] at hB
-  refine ⟨
-    { execOpPure (.addi .x7 .x7 0xffffffff#32) (execOpPure (.slli .x9 .x9 1) p4s) with
-      pc := 0x000008a0#32 },
-    hB, rfl, ?_, ?_, ?_, fun r ha hb hc hd he => ?_,
-    by rw [mem_with_pc]; dsimp only [execOpPure]; rw [mem_setR, mem_setR, hp4m],
-    by rw [f0_with_pc]; dsimp only [execOpPure]; rw [f0_setR, f0_setR, hp4f0],
-    by rw [f1_with_pc]; dsimp only [execOpPure]; rw [f1_setR, f1_setR, hp4f1],
-    by rw [f2_with_pc]; dsimp only [execOpPure]; rw [f2_setR, f2_setR, hp4f2],
-    by rw [f3_with_pc]; dsimp only [execOpPure]; rw [f3_setR, f3_setR, hp4f3]⟩
-  · rw [getR_with_pc]; dsimp only [execOpPure]
-    rw [getR_setR_ne _ _ _ _ (by decide), getR_setR_same _ _ _ (by decide), hp4A]
-  · rw [getR_with_pc]; dsimp only [execOpPure]
-    rw [getR_setR_ne _ _ _ _ (by decide), getR_setR_ne _ _ _ _ (by decide), hp4B]
-  · rw [getR_with_pc]; dsimp only [execOpPure]
-    rw [getR_setR_same _ _ _ (by decide), getR_setR_ne _ _ _ _ (by decide),
-      hp4F .x7 (by decide) (by decide) (by decide) (by decide)]
-  · rw [getR_with_pc]; dsimp only [execOpPure]
-    rw [getR_setR_ne _ _ _ _ (Ne.symm he), getR_setR_ne _ _ _ _ (Ne.symm hc), hp4F r ha hb hc hd]
+      p1 ++ (p2 ++ (p3 ++ [postOp])) from rfl,
+      execOpsPure_append, ← hs1eq, execOpsPure_append, ← hs1aeq, execOpsPure_append, ← hs2eq]
+    rfl
+  · rw [hs2eq]
+    dsimp only [p3, execOpsPure, execOpPure]
+    rw [getR_setR_ne _ _ _ _ hAB.symm, getR_setR_same _ _ _ hA0, hs1aF rA hA3, hs1F rA hA15, hs1a_3]
+  · rw [hs2eq]
+    dsimp only [p3, execOpsPure, execOpPure]
+    rw [getR_setR_same _ _ _ hB0, getR_setR_ne _ _ _ _ hAB, getR_setR_ne _ _ _ _ hA15,
+      hs1aF rB hB3, hs1F rB hB15, hs1aF .x15 (by decide), hs1_15]
+  · simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
+    rw [hs2eq]
+    dsimp only [p3, execOpsPure, execOpPure]
+    rw [getR_setR_ne _ _ _ _ (Ne.symm hr.2.2.2), getR_setR_ne _ _ _ _ (Ne.symm hr.2.2.1),
+      hs1aF r hr.2.1, hs1F r hr.1]
 
 /-- Single-step register transformation of the 4 straight blocks of `divsteps_n` (`0x844..0x8a0`).
 -/
-private theorem divsteps_body_step (cid : CoreId) (s : FastState)
-    (mG mS : BitVec 32)
+private theorem divsteps_body_step (cid : CoreId) (s : FastState) (mG mS : BitVec 32)
     (hpc : s.pc = 0x00000844#32)
     (hmG : (s.getR .x12 <<< 31).sshiftRight 31 = mG)
     (hmS : (s.getR .x10).sshiftRight 31 &&& mG = mS) :
@@ -590,76 +436,206 @@ private theorem divsteps_body_step (cid : CoreId) (s : FastState)
       t4.getR .x6 = s.getR .x6 + (((s.getR .x9 &&& mG) ^^^ mS) - mS) ∧
       t4.getR .x7 = s.getR .x7 + 0xffffffff#32 ∧
       t4.getR .x1 = s.getR .x1 ∧ t4.getR .x2 = s.getR .x2 ∧ t4.getR .x26 = s.getR .x26 ∧
-      t4.mem = s.mem ∧ t4.f0 = s.f0 ∧ t4.f1 = s.f1 ∧ t4.f2 = s.f2 ∧ t4.f3 = s.f3 := by
-  have ⟨t1, hB1, h1pc, h1_13, h1_14, h1_10, h1F, h1m, h1f0, h1f1, h1f2, h1f3⟩ :=
-    divsteps_blk1 cid s mG mS hpc hmG hmS
-  have ⟨t2, hB2, h2pc, h2_11, h2_12, h2F, h2m, h2f0, h2f1, h2f2, h2f3⟩ :=
-    divsteps_blk2 cid t1 mG mS h1pc h1_13 h1_14
-  have h2_13 := (h2F .x13 (by decide) (by decide) (by decide) (by decide)).trans h1_13
-  have h2_14 := (h2F .x14 (by decide) (by decide) (by decide) (by decide)).trans h1_14
-  have ⟨t3, hB3, h3pc, h3_8, h3_5, h3F, h3m, h3f0, h3f1, h3f2, h3f3⟩ :=
-    divsteps_blk3 cid t2 mG mS h2pc h2_13 h2_14
-  have h3_13 := (h3F .x13 (by decide) (by decide) (by decide) (by decide)).trans h2_13
-  have h3_14 := (h3F .x14 (by decide) (by decide) (by decide) (by decide)).trans h2_14
-  have ⟨t4, hB4, h4pc, h4_9, h4_6, h4_7, h4F, h4m, h4f0, h4f1, h4f2, h4f3⟩ :=
-    divsteps_blk4 cid t3 mG mS h3pc h3_13 h3_14
-  have h1_11 := h1F .x11 (by decide) (by decide) (by decide)
-  have h1_12 := h1F .x12 (by decide) (by decide) (by decide)
-  have h2_8 :=
-    (h2F .x8 (by decide) (by decide) (by decide) (by decide)).trans (h1F .x8 (by decide) (by decide)
-    (by decide))
-  have h2_5 :=
-    (h2F .x5 (by decide) (by decide) (by decide) (by decide)).trans (h1F .x5 (by decide) (by decide)
-    (by decide))
-  have h3_9 := (h3F .x9 (by decide) (by decide) (by decide) (by decide)).trans
-    ((h2F .x9 (by decide) (by decide) (by decide) (by decide)).trans (h1F .x9 (by decide)
-      (by decide) (by decide)))
-  have h3_6 := (h3F .x6 (by decide) (by decide) (by decide) (by decide)).trans
-    ((h2F .x6 (by decide) (by decide) (by decide) (by decide)).trans (h1F .x6 (by decide)
-      (by decide) (by decide)))
-  have h3_7 := (h3F .x7 (by decide) (by decide) (by decide) (by decide)).trans
-    ((h2F .x7 (by decide) (by decide) (by decide) (by decide)).trans (h1F .x7 (by decide)
-      (by decide) (by decide)))
-  rw [h1_11, h1_12] at h2_11 h2_12
-  rw [h2_8, h2_5] at h3_8 h3_5
-  rw [h3_9, h3_6] at h4_9 h4_6
-  rw [h3_7] at h4_7
-  refine ⟨t4, ((hB1.trans hB2).trans hB3).trans hB4, h4pc,
-    (h4F .x10 (by decide) (by decide) (by decide) (by decide) (by decide)).trans
-      ((h3F .x10 (by decide) (by decide) (by decide) (by decide)).trans
-        ((h2F .x10 (by decide) (by decide) (by decide) (by decide)).trans h1_10)),
-    (h4F .x11 (by decide) (by decide) (by decide) (by decide) (by decide)).trans
-      ((h3F .x11 (by decide) (by decide) (by decide) (by decide)).trans h2_11),
-    (h4F .x12 (by decide) (by decide) (by decide) (by decide) (by decide)).trans
-      ((h3F .x12 (by decide) (by decide) (by decide) (by decide)).trans h2_12),
-    (h4F .x8 (by decide) (by decide) (by decide) (by decide) (by decide)).trans h3_8,
-    (h4F .x5 (by decide) (by decide) (by decide) (by decide) (by decide)).trans h3_5,
-    h4_9, h4_6, h4_7,
-    (h4F .x1 (by decide) (by decide) (by decide) (by decide) (by decide)).trans
-      ((h3F .x1 (by decide) (by decide) (by decide) (by decide)).trans
-        ((h2F .x1 (by decide) (by decide) (by decide) (by decide)).trans
-          (h1F .x1 (by decide) (by decide) (by decide)))),
-    (h4F .x2 (by decide) (by decide) (by decide) (by decide) (by decide)).trans
-      ((h3F .x2 (by decide) (by decide) (by decide) (by decide)).trans
-        ((h2F .x2 (by decide) (by decide) (by decide) (by decide)).trans
-          (h1F .x2 (by decide) (by decide) (by decide)))),
-    (h4F .x26 (by decide) (by decide) (by decide) (by decide) (by decide)).trans
-      ((h3F .x26 (by decide) (by decide) (by decide) (by decide)).trans
-        ((h2F .x26 (by decide) (by decide) (by decide) (by decide)).trans
-          (h1F .x26 (by decide) (by decide) (by decide)))),
-    h4m.trans (h3m.trans (h2m.trans h1m)),
-    h4f0.trans (h3f0.trans (h2f0.trans h1f0)),
-    h4f1.trans (h3f1.trans (h2f1.trans h1f1)),
-    h4f2.trans (h3f2.trans (h2f2.trans h1f2)),
-    h4f3.trans (h3f3.trans (h2f3.trans h1f3))⟩
+      t4.mem = s.mem ∧ FifosEq t4 s := by
+  have hC8 := cert_sg_blk 8 (by decide) _ _ _ _ rfl
+  have hC9 := cert_sg_blk 9 (by decide) _ _ _ _ rfl
+  have hC10 := cert_sg_blk 10 (by decide) _ _ _ _ rfl
+  have hC11 := cert_sg_blk 11 (by decide) _ _ _ _ rfl
+  -- Block 1 (`0x844..0x854`)
+  let o1a : List FastOp := [.slli .x13 .x12 31, .srai .x14 .x10 31, .srai .x13 .x13 31]
+  let o1b : List FastOp :=
+    [.and_ .x14 .x14 .x13, .xor_ .x10 .x10 .x14, .addi .x10 .x10 0xffffffff#32]
+  have hB1 :=
+    Core1Pure.of_straight cid _ 0x844 0x854 _ s hC8.1 hC8.2.1 hC8.2.2 hpc
+      (opsReady_of_alu _ _ _ rfl)
+  obtain ⟨t1a, ht1a⟩ : ∃ x, x = execOpsPure o1a s := ⟨_, rfl⟩
+  obtain ⟨t1b, ht1b⟩ : ∃ x, x = execOpsPure o1b t1a := ⟨_, rfl⟩
+  have ht1eq : execOpsPure [.slli .x13 .x12 31, .srai .x14 .x10 31, .srai .x13 .x13 31,
+      .and_ .x14 .x14 .x13, .xor_ .x10 .x10 .x14, .addi .x10 .x10 0xffffffff#32] s = t1b := by
+    rw [show ([.slli .x13 .x12 31, .srai .x14 .x10 31, .srai .x13 .x13 31,
+        .and_ .x14 .x14 .x13, .xor_ .x10 .x10 .x14, .addi .x10 .x10 0xffffffff#32] : List FastOp) =
+      o1a ++ o1b from rfl, execOpsPure_append, ← ht1a, ← ht1b]
+  obtain ⟨t1, ht1⟩ : ∃ x : FastState, x = { t1b with pc := 0x00000854#32 } := ⟨_, rfl⟩
+  rw [ht1eq, ← ht1] at hB1
+  have h1a13 : t1a.getR .x13 = mG := by
+    rw [ht1a]
+    dsimp only [o1a]
+    fstep
+    exact hmG
+  have h1a14 : t1a.getR .x14 = (s.getR .x10).sshiftRight 31 := by
+    rw [ht1a]
+    dsimp only [o1a]
+    fstep
+  have h1aF : RegsFrame [.x13, .x14] t1a s := ht1a ▸ execOpsPure_getR_frame _ s _ rfl
+  have h1bF : RegsFrame [.x13, .x14, .x10] t1b t1a := ht1b ▸ execOpsPure_getR_frame _ t1a _ rfl
+  have h1F : RegsFrame [.x13, .x14, .x10] t1 s := fun r hr => by
+    rw [ht1, getR_with_pc]
+    exact (h1bF r hr).trans (h1aF r (by
+        simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr ⊢
+        exact ⟨hr.1, hr.2.1⟩))
+  have h1_13 : t1.getR .x13 = mG := by
+    rw [ht1, getR_with_pc, ht1b]
+    dsimp only [o1b]
+    fstep
+    exact h1a13
+  have h1_14 : t1.getR .x14 = mS := by
+    rw [ht1, getR_with_pc, ht1b]
+    dsimp only [o1b]
+    fstep
+    rw [h1a14, h1a13, hmS]
+  have h1_10 : t1.getR .x10 = (s.getR .x10 ^^^ mS) + 0xffffffff#32 := by
+    rw [ht1, getR_with_pc, ht1b]
+    dsimp only [o1b]
+    fstep
+    rw [h1aF .x10 (by decide), h1a14, h1a13, hmS]
+  have h1m : t1.mem = s.mem := by
+    rw [ht1, mem_with_pc, ht1b, ht1a]
+    exact (execOpsPure_mem_of_noMem _ _ rfl).trans (execOpsPure_mem_of_noMem _ s rfl)
+  have h1f : FifosEq t1 s := by
+    rw [ht1, ht1b, ht1a]
+    exact (FifosEq.of_with_pc _ _).trans
+      ((execOpsPure_fifos_of_noFifo _ _ rfl).trans (execOpsPure_fifos_of_noFifo _ s rfl))
+  -- Block 2 (`0x854..0x86c`)
+  have hB2 :=
+    Core1Pure.of_straight cid _ 0x854 0x86c _ t1 hC9.1 hC9.2.1 hC9.2.2 (by rw [ht1])
+      (opsReady_of_alu _ _ _ rfl)
+  have ⟨p2, hp2e, hp2A, hp2B, hp2F, hp2m, hp2f⟩ :=
+    divsteps_pair_exec .x11 .x12 (.srai .x12 .x12 1) t1 mG mS
+    h1_13 h1_14 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+  obtain ⟨t2, ht2⟩ : ∃ x : FastState,
+    x = { execOpPure (.srai .x12 .x12 1) p2 with pc := 0x0000086c#32 } := ⟨_, rfl⟩
+  rw [hp2e, ← ht2] at hB2
+  have h2F : RegsFrame [.x15, .x3, .x11, .x12] t2 t1 := fun r hr => by
+    rw [ht2, getR_with_pc]
+    fstep
+    have h12 : r ≠ .x12 := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
+      exact hr.2.2.2
+    simp only [h12, ↓reduceIte]
+    exact hp2F r hr
+  -- Block 3 (`0x86c..0x884`)
+  have hB3 :=
+    Core1Pure.of_straight cid _ 0x86c 0x884 _ t2 hC10.1 hC10.2.1 hC10.2.2 (by rw [ht2])
+      (opsReady_of_alu _ _ _ rfl)
+  have ⟨p3, hp3e, hp3A, hp3B, hp3F, hp3m, hp3f⟩ :=
+    divsteps_pair_exec .x8 .x5 (.slli .x8 .x8 1) t2 mG mS
+    ((h2F .x13 (by decide)).trans h1_13) ((h2F .x14 (by decide)).trans h1_14)
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+  obtain ⟨t3, ht3⟩ : ∃ x : FastState,
+    x = { execOpPure (.slli .x8 .x8 1) p3 with pc := 0x00000884#32 } := ⟨_, rfl⟩
+  rw [hp3e, ← ht3] at hB3
+  have h3F : RegsFrame [.x15, .x3, .x8, .x5] t3 t2 := fun r hr => by
+    rw [ht3, getR_with_pc]
+    fstep
+    have h8 : r ≠ .x8 := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
+      exact hr.2.2.1
+    simp only [h8, ↓reduceIte]
+    exact hp3F r hr
+  -- Block 4 (`0x884..0x8a0`)
+  have hB4 :=
+    Core1Pure.of_straight cid _ 0x884 0x8a0 _ t3 hC11.1 hC11.2.1 hC11.2.2 (by rw [ht3])
+      (opsReady_of_alu _ _ _ rfl)
+  have ⟨p4, hp4e, hp4A, hp4B, hp4F, hp4m, hp4f⟩ :=
+    divsteps_pair_exec .x9 .x6 (.slli .x9 .x9 1) t3 mG mS
+    ((h3F .x13 (by decide)).trans ((h2F .x13 (by decide)).trans h1_13))
+    ((h3F .x14 (by decide)).trans ((h2F .x14 (by decide)).trans h1_14))
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+  have ht4eq : execOpsPure [.and_ .x15 .x9 .x13, .xor_ .x15 .x15 .x14, .sub .x15 .x15 .x14,
+      .xor_ .x3 .x9 .x6, .and_ .x3 .x3 .x14, .xor_ .x9 .x9 .x3,
+      .add .x6 .x6 .x15, .slli .x9 .x9 1, .addi .x7 .x7 0xffffffff#32] t3 =
+      execOpPure (.addi .x7 .x7 0xffffffff#32) (execOpPure (.slli .x9 .x9 1) p4) := by
+    rw [show ([.and_ .x15 .x9 .x13, .xor_ .x15 .x15 .x14, .sub .x15 .x15 .x14,
+        .xor_ .x3 .x9 .x6, .and_ .x3 .x3 .x14, .xor_ .x9 .x9 .x3,
+        .add .x6 .x6 .x15, .slli .x9 .x9 1, .addi .x7 .x7 0xffffffff#32] : List FastOp) =
+      [.and_ .x15 .x9 .x13, .xor_ .x15 .x15 .x14, .sub .x15 .x15 .x14,
+        .xor_ .x3 .x9 .x6, .and_ .x3 .x3 .x14, .xor_ .x9 .x9 .x3,
+        .add .x6 .x6 .x15, .slli .x9 .x9 1] ++ [.addi .x7 .x7 0xffffffff#32] from rfl,
+      execOpsPure_append, hp4e, execOpsPure_cons, execOpsPure_nil]
+  obtain ⟨t4, ht4⟩ : ∃ x : FastState,
+    x = { execOpPure (.addi .x7 .x7 0xffffffff#32) (execOpPure (.slli .x9 .x9 1) p4) with pc :=
+      0x000008a0#32 } := ⟨_, rfl⟩
+  rw [ht4eq, ← ht4] at hB4
+  have h4F : RegsFrame [.x15, .x3, .x9, .x6, .x7] t4 t3 := fun r hr => by
+    rw [ht4, getR_with_pc]
+    dsimp only [execOpPure]
+    simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
+    rw [getR_setR_ne _ _ _ _ (Ne.symm hr.2.2.2.2), getR_setR_ne _ _ _ _ (Ne.symm hr.2.2.1)]
+    exact hp4F r (by
+        simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
+        exact ⟨hr.1, hr.2.1, hr.2.2.1, hr.2.2.2.1⟩)
+  refine ⟨t4, ((hB1.trans hB2).trans hB3).trans hB4, by rw [ht4],
+    (h4F .x10 (by decide)).trans
+      ((h3F .x10 (by decide)).trans ((h2F .x10 (by decide)).trans h1_10)),
+    (h4F .x11 (by decide)).trans ((h3F .x11 (by decide)).trans (by
+        rw [ht2, getR_with_pc]
+        fstep
+        rw [hp2A, h1F .x11 (by decide), h1F .x12 (by decide)])),
+    (h4F .x12 (by decide)).trans ((h3F .x12 (by decide)).trans (by
+        rw [ht2, getR_with_pc]
+        fstep
+        rw [hp2B, h1F .x11 (by decide), h1F .x12 (by decide)])),
+    (h4F .x8 (by decide)).trans (by
+        rw [ht3, getR_with_pc]
+        fstep
+        rw [hp3A, (h2F .x8 (by decide)).trans (h1F .x8 (by decide)),
+          (h2F .x5 (by decide)).trans (h1F .x5 (by decide))]),
+    (h4F .x5 (by decide)).trans (by
+        rw [ht3, getR_with_pc]
+        fstep
+        rw [hp3B, (h2F .x8 (by decide)).trans (h1F .x8 (by decide)),
+          (h2F .x5 (by decide)).trans (h1F .x5 (by decide))]),
+    by
+      rw [ht4, getR_with_pc]
+      dsimp only [execOpPure]
+      rw [getR_setR_ne _ _ _ _ (by decide), getR_setR_same _ _ _ (by decide), hp4A,
+        (h3F .x9 (by decide)).trans ((h2F .x9 (by decide)).trans (h1F .x9 (by decide))),
+          (h3F .x6 (by decide)).trans ((h2F .x6 (by decide)).trans (h1F .x6 (by decide)))],
+    by
+      rw [ht4, getR_with_pc]
+      dsimp only [execOpPure]
+      rw [getR_setR_ne _ _ _ _ (by decide), getR_setR_ne _ _ _ _ (by decide), hp4B,
+        (h3F .x9 (by decide)).trans ((h2F .x9 (by decide)).trans (h1F .x9 (by decide))),
+          (h3F .x6 (by decide)).trans ((h2F .x6 (by decide)).trans (h1F .x6 (by decide)))],
+    by
+      rw [ht4, getR_with_pc]
+      dsimp only [execOpPure]
+      rw [getR_setR_same _ _ _ (by decide), getR_setR_ne _ _ _ _ (by decide), hp4F .x7 (by decide),
+        (h3F .x7 (by decide)).trans ((h2F .x7 (by decide)).trans (h1F .x7 (by decide)))],
+    (h4F .x1 (by decide)).trans
+      ((h3F .x1 (by decide)).trans ((h2F .x1 (by decide)).trans (h1F .x1 (by decide)))),
+    (h4F .x2 (by decide)).trans
+      ((h3F .x2 (by decide)).trans ((h2F .x2 (by decide)).trans (h1F .x2 (by decide)))),
+    (h4F .x26 (by decide)).trans
+      ((h3F .x26 (by decide)).trans ((h2F .x26 (by decide)).trans (h1F .x26 (by decide)))),
+    by
+      rw [ht4, mem_with_pc]
+      dsimp only [execOpPure]
+      rw [mem_setR, mem_setR, hp4m, ht3, mem_with_pc]
+      dsimp only [execOpPure]
+      rw [mem_setR, hp3m, ht2, mem_with_pc]
+      dsimp only [execOpPure]
+      rw [mem_setR, hp2m, h1m],
+    by have h4f : FifosEq t4 t3 := by
+         rw [ht4]
+         dsimp only [execOpPure]
+         exact (FifosEq.of_with_pc _ _).trans
+           ((FifosEq.of_setR _ _ _).trans ((FifosEq.of_setR _ _ _).trans hp4f))
+       have h3f : FifosEq t3 t2 := by
+         rw [ht3]
+         dsimp only [execOpPure]
+         exact (FifosEq.of_with_pc _ _).trans ((FifosEq.of_setR _ _ _).trans hp3f)
+       have h2f : FifosEq t2 t1 := by
+         rw [ht2]
+         dsimp only [execOpPure]
+         exact (FifosEq.of_with_pc _ _).trans ((FifosEq.of_setR _ _ _).trans hp2f)
+       exact h4f.trans (h3f.trans (h2f.trans h1f))⟩
 
 private def DivstepsInv (fs : FastState) (d0 f0 g0 : Int) (n : Nat) (retPc : BitVec 32)
     (j : Nat) (s : FastState) : Prop :=
-  j ≤ n ∧
-  s.pc = (if j < n then 0x00000844#32 else 0x000008a4#32) ∧
+  j ≤ n ∧ s.pc = (if j < n then 0x00000844#32 else 0x000008a4#32) ∧
   s.getR .x1 = retPc ∧ s.getR .x2 = fs.getR .x2 ∧ s.getR .x26 = fs.getR .x26 ∧
-  s.getR .x7 = BitVec.ofNat 32 (n - j) ∧
-  s.mem = fs.mem ∧ s.f0 = fs.f0 ∧ s.f1 = fs.f1 ∧ s.f2 = fs.f2 ∧ s.f3 = fs.f3 ∧
+  s.getR .x7 = BitVec.ofNat 32 (n - j) ∧ s.mem = fs.mem ∧ FifosEq s fs ∧
   let (dj, fj, gj, mj) := divstep2Iter j d0 f0 g0
   s.getR .x10 = BitVec.ofInt 32 (-(dj + 1) / 2) ∧
   2 ^ (n - j) ∣ ((s.getR .x11).toInt - fj) ∧
@@ -672,62 +648,63 @@ private theorem divsteps_loop_step (cid : CoreId) (fs : FastState) (d0 f0 g0 : I
     (hd0 : d0 % 2 = 1) (hf0 : f0 % 2 = 1) (hdB : iabs d0 + 2 * (n : Int) < 2 ^ 30)
     (j : Nat) (s : FastState) (hjn : j < n) (hI : DivstepsInv fs d0 f0 g0 n retPc j s) :
     ∃ s', Core1Pure cid divstepsStepPcs s s' ∧ DivstepsInv fs d0 f0 g0 n retPc (j + 1) s' := by
-  rcases hI with ⟨_, hpcj, hra', hx2', hx26', hx7', hmem', hf0', hf1', hf2', hf3', hIt⟩
+  rcases hI with ⟨_, hpcj, hra', hx2', hx26', hx7', hmem', hf', hIt⟩
   have hpc844 : s.pc = 0x00000844#32 := by simpa [hjn] using hpcj
   have hpr := divstep2Iter_props j d0 f0 g0 hd0 hf0
   rcases hdj : divstep2Iter j d0 f0 g0 with ⟨dj, fj, gj, mj⟩
   simp only [hdj] at hIt hpr
   rcases hIt with ⟨hx10, hdivF, hdivG, hx8, hx9, hx5, hx6⟩
-  have h2nj : 2 ∣ (2 : Int) ^ (n - j) := by
-    refine ⟨2 ^ (n - j - 1), ?_⟩; rw [show n - j = (n - j - 1) + 1 by omega, Int.pow_succ]; grind
+  have h2nj : 2 ∣ (2 : Int) ^ (n - j) :=
+    ⟨2 ^ (n - j - 1), by
+        rw [show n - j = (n - j - 1) + 1 by omega, Int.pow_succ]
+        grind⟩
   have hgPar : (s.getR .x12).toInt % 2 = gj % 2 := by
-    have hd2 := Int.dvd_trans h2nj hdivG; rcases hd2 with ⟨q, hq⟩; omega
-  have hdRng : -(2 ^ 31 : Int) ≤ -(dj + 1) / 2 ∧ -(dj + 1) / 2 < 2 ^ 31 := by
-    have := hpr.2.1; unfold iabs at this hdB; omega
-  have hx10Int : (s.getR .x10).toInt = -(dj + 1) / 2 := by
-    rw [hx10]; exact bv32_ofInt_toInt_exact hdRng.1 hdRng.2
+    rcases Int.dvd_trans h2nj hdivG with ⟨q, hq⟩
+    omega
   have hdPosIff : (s.getR .x10).toInt < 0 ↔ 0 < dj := by
-    rw [hx10Int]; have := hpr.1; omega
+    have h1 := hpr.2.1
+    have h2 := hpr.1
+    unfold iabs at h1 hdB
+    rw [hx10, bv32_ofInt_toInt_exact (by omega) (by omega)]
+    omega
   let mG : BitVec 32 := if gj % 2 = 1 then 0xffffffff#32 else 0#32
   let mS : BitVec 32 := if 0 < dj ∧ gj % 2 = 1 then 0xffffffff#32 else 0#32
   have hmG : ((s.getR .x12) <<< 31).sshiftRight 31 = mG := by rw [bv32_mask_lsb, hgPar]
   have hmS : (s.getR .x10).sshiftRight 31 &&& mG = mS := by
-    rw [bv32_mask_sign]; dsimp only [mG, mS]
+    rw [bv32_mask_sign]
+    dsimp only [mG, mS]
     by_cases hg : gj % 2 = 1 <;> by_cases hd : 0 < dj
-    · have h1 : (s.getR .x10).toInt < 0 := hdPosIff.mpr hd
-      simp [hg, hd, h1]
-    · have h1 : ¬ (s.getR .x10).toInt < 0 := fun hc => hd (hdPosIff.mp hc)
-      simp [hg, hd, h1]
+    · simp [hg, hd, hdPosIff.mpr hd]
+    · simp [hg, hd, show ¬(s.getR .x10).toInt < 0 from fun hc => hd (hdPosIff.mp hc)]
     · simp [hg]
     · simp [hg]
   have ⟨t4, hBody, h4pc, h4x10, h4x11, h4x12, h4x8, h4x5, h4x9, h4x6, h4x7,
-      h4x1, h4x2, h4x26, h4m, h4f0, h4f1, h4f2, h4f3⟩ :=
-    divsteps_body_step cid s mG mS hpc844 hmG hmS
+      h4x1, h4x2, h4x26, h4m, h4f⟩ := divsteps_body_step cid s mG mS hpc844 hmG hmS
   have h4x7' : t4.getR .x7 = BitVec.ofNat 32 (n - (j + 1)) := by
     rw [h4x7, hx7']
-    have hdec := bv32_dec_ofNat (n - j) 0 (by omega) (by omega)
-    simpa [show n - j - 1 = n - (j + 1) by omega] using hdec
+    simpa [show n - j - 1 = n - (j + 1) by omega] using bv32_dec_ofNat (n - j) 0 (by omega)
+      (by omega)
   have hBr :=
     sg_ctrl_step cid 6 (by decide) 0x8a0 (.bne .x7 .x0 0xffffffa4#32) 4 t4 rfl rfl h4pc trivial
   have hBrPc : (execFastOp cid {} (.bne .x7 .x0 0xffffffa4#32) 4 t4).pc =
       if j + 1 < n then 0x00000844#32 else 0x000008a4#32 := by
-    dsimp only [execFastOp]; rw [h4x7', h4pc, core1_getR_x0]
+    dsimp only [execFastOp]
+    rw [h4x7', h4pc, core1_getR_x0]
     by_cases hlt : j + 1 < n
-    · have hne := bv32_ofNat_ne_zero (n - (j + 1)) (by omega) (by omega)
-      simp [hlt, hne]
-    · have heq : n - (j + 1) = 0 := by omega
-      simp [hlt, heq]
-  have hExec : Core1Pure cid divstepsStepPcs s (execFastOp cid {}
-    (.bne .x7 .x0 0xffffffa4#32) 4 t4) := by
-    have heq : ((((fastBlockPcs (decodeRangeTree core1Tree 0x844 6) ++
+    · simp [hlt, bv32_ofNat_ne_zero (n - (j + 1)) (by omega) (by omega)]
+    · simp [hlt, show n - (j + 1) = 0 by omega]
+  have hExec : Core1Pure cid divstepsStepPcs s
+    (execFastOp cid {} (.bne .x7 .x0 0xffffffa4#32) 4 t4) := by
+    have hPcs : ((((fastBlockPcs (decodeRangeTree core1Tree 0x844 6) ++
         fastBlockPcs (decodeRangeTree core1Tree 0x854 8)) ++
         fastBlockPcs (decodeRangeTree core1Tree 0x86c 8)) ++
-        fastBlockPcs (decodeRangeTree core1Tree 0x884 9)) ++ [0x000008a0#32]) = divstepsStepPcs :=
-          by
-      dsimp only [divstepsStepPcs]
-    exact heq ▸ (hBody.trans hBr)
+        fastBlockPcs (decodeRangeTree core1Tree 0x884 9)) ++ [0x000008a0#32]) =
+          divstepsStepPcs := by
+      simp only [divstepsStepPcs, List.append_assoc]
+    exact hPcs ▸ (hBody.trans hBr)
+  clear hBody hBr
   refine ⟨_, hExec, by omega, hBrPc, h4x1.trans hra', h4x2.trans hx2', h4x26.trans hx26',
-    h4x7', h4m.trans hmem', h4f0.trans hf0', h4f1.trans hf1', h4f2.trans hf2', h4f3.trans hf3', ?_⟩
+    h4x7', h4m.trans hmem', h4f.trans hf', ?_⟩
   have hBrR : ∀ r, (execFastOp cid {} (.bne .x7 .x0 0xffffffa4#32) 4 t4).getR r = t4.getR r :=
     fun _ => rfl
   simp only [divstep2Iter, hdj, hBrR]
@@ -736,119 +713,132 @@ private theorem divsteps_loop_step (cid : CoreId) (fs : FastState) (d0 f0 g0 : I
   have hdivG1 : (2 : Int) ^ (n - (j + 1)) ∣ ((s.getR .x12).toInt - gj) :=
     Int.dvd_trans ⟨2, by rw [show n - j = (n - (j + 1)) + 1 by omega, Int.pow_succ]⟩ hdivG
   have hsub1 : n - j - 1 = n - (j + 1) := by omega
-  have hpow32 : (2 : Int) ^ (n - j) ∣ 2 ^ 32 :=
-    ⟨2 ^ (32 - (n - j)), by rw [← Int.pow_add]; congr 1; omega⟩
+  have hpow32 : (2 : Int) ^ (n - j) ∣ 2 ^ 32 := ⟨2 ^ (32 - (n - j)), by
+      rw [← Int.pow_add]
+      congr 1
+      omega⟩
+  have hshr_of (bv : BitVec 32) (g' : Int) (hdv : (2 : Int) ^ (n - j) ∣ (bv.toInt - 2 * g')) :
+      (2 : Int) ^ (n - (j + 1)) ∣ ((bv.sshiftRight 1).toInt - g') := by
+    have hev : bv.toInt % 2 = 0 := by
+      rcases Int.dvd_trans h2nj hdv with ⟨q, hq⟩
+      omega
+    rw [← hsub1]
+    exact bv32_sshiftRight1_mod (by omega) (by omega) hev hdv
+  have hxor_swap (a b : BitVec 32) : a ^^^ (a ^^^ b) = b := by
+    rw [← BitVec.xor_assoc, BitVec.xor_self, BitVec.zero_xor]
   by_cases hg : gj % 2 = 1
   · by_cases hd : 0 < dj
-    · have hc : 0 < dj ∧ gj % 2 = 1 := ⟨hd, hg⟩
-      rw [divstep2Spec, ite_eq_left_of_eq_true _ _ (eq_true hc)]
+    · rw [divstep2Spec, ite_eq_left_of_eq_true _ _ (eq_true ⟨hd, hg⟩)]
       dsimp only [divstep2MatStep, DivstepMat.mul]
       simp only [hg, hd, ↓reduceIte, Int.zero_mul, Int.one_mul, Int.neg_mul, Int.zero_add]
       have hmGv : mG = 0xffffffff#32 := by simp [mG, hg]
       have hmSv : mS = 0xffffffff#32 := by simp [mS, hg, hd]
-      have hx10' : t4.getR .x10 = BitVec.ofInt 32 (-(2 - dj + 1) / 2) := by
-        rw [h4x10, hmSv, hx10, bv32_not_add_m1, bv32_ofInt_neg, ← bv32_ofInt_neg2, bv32_ofInt_add]
-        congr 1; have := hpr.1; omega
-      have hsubB : (s.getR .x12 + (((s.getR .x11 &&& mG) ^^^ mS) - mS)) =
+      have hsubB : s.getR .x12 + (((s.getR .x11 &&& mG) ^^^ mS) - mS) =
         s.getR .x12 - s.getR .x11 := by
-        rw [hmGv, hmSv, bv32_and_all, bv32_not_add_one]; exact (BitVec.sub_eq_add_neg _ _).symm
-      have hsubDiv : (2 : Int) ^ (n - j) ∣ ((s.getR .x12 - s.getR .x11).toInt -
-        2 * ((gj - fj) / 2)) := by
-        have h2g : 2 * ((gj - fj) / 2) = gj - fj := by have := hpr.2.2.1; omega
-        rw [h2g]
-        have hbv : (2 : Int) ^ 32 ∣ ((s.getR .x12 - s.getR .x11).toInt -
-          ((s.getR .x12).toInt - (s.getR .x11).toInt)) := by
-          rw [BitVec.toInt_sub]; exact int_dvd32_bmod _
-        have h1 := Int.dvd_trans hpow32 hbv
-        have h2 : (2 : Int) ^ (n - j) ∣ (((s.getR .x12).toInt - (s.getR .x11).toInt) - (gj - fj)) :=
-          by
-          rcases hdivG with ⟨q1, hq1⟩; rcases hdivF with ⟨q2, hq2⟩; exact ⟨q1 - q2, by grind⟩
-        rcases h1 with ⟨q1, hq1⟩; rcases h2 with ⟨q2, hq2⟩; exact ⟨q1 + q2, by grind⟩
-      have hsubEv : (s.getR .x12 - s.getR .x11).toInt % 2 = 0 := by
-        have h1 := Int.dvd_trans h2nj hsubDiv; rcases h1 with ⟨q, hq⟩; omega
-      refine ⟨hx10', ?_, ?_, ?_, ?_, ?_, ?_⟩
-      · rw [h4x11, hmSv, bv32_and_all]
-        have : s.getR .x11 ^^^ (s.getR .x11 ^^^ s.getR .x12) = s.getR .x12 := by
-          rw [← BitVec.xor_assoc, BitVec.xor_self, BitVec.zero_xor]
-        rw [this]; exact hdivG1
-      · rw [h4x12, hsubB, ← hsub1]
-        exact bv32_sshiftRight1_mod (by omega) (by omega) hsubEv hsubDiv
-      · rw [h4x8, hmSv, bv32_and_all]
-        have : s.getR .x8 ^^^ (s.getR .x8 ^^^ s.getR .x5) = s.getR .x5 := by
-          rw [← BitVec.xor_assoc, BitVec.xor_self, BitVec.zero_xor]
-        rw [this, hx5, bv32_ofInt_shl1]
-      · rw [h4x9, hmSv, bv32_and_all]
-        have : s.getR .x9 ^^^ (s.getR .x9 ^^^ s.getR .x6) = s.getR .x6 := by
-          rw [← BitVec.xor_assoc, BitVec.xor_self, BitVec.zero_xor]
-        rw [this, hx6, bv32_ofInt_shl1]
-      · rw [h4x5, hmGv, hmSv, bv32_and_all, bv32_not_add_one, hx5, hx8, bv32_ofInt_neg,
-          bv32_ofInt_add]
-        congr 1; omega
-      · rw [h4x6, hmGv, hmSv, bv32_and_all, bv32_not_add_one, hx6, hx9, bv32_ofInt_neg,
-          bv32_ofInt_add]
-        congr 1; omega
-    · have hc : ¬ (0 < dj ∧ gj % 2 = 1) := by omega
-      rw [divstep2Spec, ite_eq_right_of_eq_false _ _ (eq_false hc)]
+        rw [hmGv, hmSv, bv32_and_all, bv32_not_add_one]
+        exact (BitVec.sub_eq_add_neg _ _).symm
+      refine ⟨by rw [h4x10, hmSv, hx10, bv32_not_add_m1, bv32_ofInt_neg, ← bv32_ofInt_neg2,
+        bv32_ofInt_add]
+                 congr 1
+                 have := hpr.1
+                 omega,
+        by
+          rw [h4x11, hmSv, bv32_and_all, hxor_swap]
+          exact hdivG1,
+        by
+          rw [h4x12, hsubB]
+          refine hshr_of _ _ ?_
+          rw [show 2 * ((gj - fj) / 2) = gj - fj by
+            have := hpr.2.2.1
+            omega]
+          have hbv : (2 : Int) ^ 32 ∣
+            ((s.getR .x12 - s.getR .x11).toInt - ((s.getR .x12).toInt - (s.getR .x11).toInt)) := by
+            rw [BitVec.toInt_sub]
+            exact int_dvd32_bmod _
+          rcases Int.dvd_trans hpow32 hbv with ⟨q1, hq1⟩
+          rcases hdivG with ⟨q2, hq2⟩
+          rcases hdivF with ⟨q3, hq3⟩
+          exact ⟨q1 + q2 - q3, by grind⟩,
+        by rw [h4x8, hmSv, bv32_and_all, hxor_swap, hx5, bv32_ofInt_shl1],
+        by rw [h4x9, hmSv, bv32_and_all, hxor_swap, hx6, bv32_ofInt_shl1],
+        by
+          rw [h4x5, hmGv, hmSv, bv32_and_all, bv32_not_add_one, hx5, hx8, bv32_ofInt_neg,
+            bv32_ofInt_add]
+          congr 1
+          omega,
+        by
+          rw [h4x6, hmGv, hmSv, bv32_and_all, bv32_not_add_one, hx6, hx9, bv32_ofInt_neg,
+            bv32_ofInt_add]
+          congr 1
+          omega⟩
+    · rw [divstep2Spec, ite_eq_right_of_eq_false _ _ (eq_false (by omega))]
       dsimp only [divstep2MatStep, DivstepMat.mul]
       simp only [hg, hd, ↓reduceIte, Int.zero_mul, Int.one_mul, Int.add_zero]
       have hmGv : mG = 0xffffffff#32 := by simp [mG, hg]
       have hmSv : mS = 0#32 := by simp [mS, hd]
-      have hx10' : t4.getR .x10 = BitVec.ofInt 32 (-(dj + 2 + 1) / 2) := by
-        rw [h4x10, hmSv, BitVec.xor_zero, hx10, ← bv32_ofInt_neg1, bv32_ofInt_add]
-        congr 1; have := hpr.1; omega
-      have haddB : (s.getR .x12 + (((s.getR .x11 &&& mG) ^^^ mS) - mS)) =
+      have haddB : s.getR .x12 + (((s.getR .x11 &&& mG) ^^^ mS) - mS) =
         s.getR .x12 + s.getR .x11 := by
         rw [hmGv, hmSv, bv32_and_all, BitVec.xor_zero, BitVec.sub_zero]
-      have haddDiv : (2 : Int) ^ (n - j) ∣ ((s.getR .x12 +
-        s.getR .x11).toInt - 2 * ((gj + fj) / 2)) := by
-        have h2g : 2 * ((gj + fj) / 2) = gj + fj := by have := hpr.2.2.1; omega
-        rw [h2g]
-        have hbv : (2 : Int) ^ 32 ∣ ((s.getR .x12 + s.getR .x11).toInt - ((s.getR .x12).toInt +
-          (s.getR .x11).toInt)) := by
-          rw [BitVec.toInt_add]; exact int_dvd32_bmod _
-        have h1 := Int.dvd_trans hpow32 hbv
-        have h2 : (2 : Int) ^ (n - j) ∣ (((s.getR .x12).toInt + (s.getR .x11).toInt) - (gj + fj)) :=
-          by
-          rcases hdivG with ⟨q1, hq1⟩; rcases hdivF with ⟨q2, hq2⟩; exact ⟨q1 + q2, by grind⟩
-        rcases h1 with ⟨q1, hq1⟩; rcases h2 with ⟨q2, hq2⟩; exact ⟨q1 + q2, by grind⟩
-      have haddEv : (s.getR .x12 + s.getR .x11).toInt % 2 = 0 := by
-        have h1 := Int.dvd_trans h2nj haddDiv; rcases h1 with ⟨q, hq⟩; omega
-      refine ⟨hx10', ?_, ?_, ?_, ?_, ?_, ?_⟩
-      · rw [h4x11, hmSv, BitVec.and_zero, BitVec.xor_zero]; exact hdivF1
-      · rw [h4x12, haddB, ← hsub1]
-        exact bv32_sshiftRight1_mod (by omega) (by omega) haddEv haddDiv
-      · rw [h4x8, hmSv, BitVec.and_zero, BitVec.xor_zero, hx8, bv32_ofInt_shl1]
-      · rw [h4x9, hmSv, BitVec.and_zero, BitVec.xor_zero, hx9, bv32_ofInt_shl1]
-      · rw [h4x5, hmGv, hmSv, bv32_and_all, BitVec.xor_zero, BitVec.sub_zero, hx5, hx8,
-          bv32_ofInt_add]
-        congr 1; omega
-      · rw [h4x6, hmGv, hmSv, bv32_and_all, BitVec.xor_zero, BitVec.sub_zero, hx6, hx9,
-          bv32_ofInt_add]
-        congr 1; omega
-  · have hge : gj % 2 = 0 := by omega
-    have hc : ¬ (0 < dj ∧ gj % 2 = 1) := by omega
-    rw [divstep2Spec, ite_eq_right_of_eq_false _ _ (eq_false hc)]
+      refine ⟨by rw [h4x10, hmSv, BitVec.xor_zero, hx10, ← bv32_ofInt_neg1, bv32_ofInt_add]
+                 congr 1
+                 have := hpr.1
+                 omega,
+        by
+          rw [h4x11, hmSv, BitVec.and_zero, BitVec.xor_zero]
+          exact hdivF1,
+        by
+          rw [h4x12, haddB]
+          refine hshr_of _ _ ?_
+          rw [show 2 * ((gj + fj) / 2) = gj + fj by
+            have := hpr.2.2.1
+            omega]
+          have hbv : (2 : Int) ^ 32 ∣
+            ((s.getR .x12 + s.getR .x11).toInt - ((s.getR .x12).toInt + (s.getR .x11).toInt)) := by
+            rw [BitVec.toInt_add]
+            exact int_dvd32_bmod _
+          rcases Int.dvd_trans hpow32 hbv with ⟨q1, hq1⟩
+          rcases hdivG with ⟨q2, hq2⟩
+          rcases hdivF with ⟨q3, hq3⟩
+          exact ⟨q1 + q2 + q3, by grind⟩,
+        by rw [h4x8, hmSv, BitVec.and_zero, BitVec.xor_zero, hx8, bv32_ofInt_shl1],
+        by rw [h4x9, hmSv, BitVec.and_zero, BitVec.xor_zero, hx9, bv32_ofInt_shl1],
+        by
+          rw [h4x5, hmGv, hmSv, bv32_and_all, BitVec.xor_zero, BitVec.sub_zero, hx5, hx8,
+            bv32_ofInt_add]
+          congr 1
+          omega,
+        by
+          rw [h4x6, hmGv, hmSv, bv32_and_all, BitVec.xor_zero, BitVec.sub_zero, hx6, hx9,
+            bv32_ofInt_add]
+          congr 1
+          omega⟩
+  · rw [divstep2Spec, ite_eq_right_of_eq_false _ _ (eq_false (by omega))]
     dsimp only [divstep2MatStep, DivstepMat.mul]
     simp only [hg, ↓reduceIte, Int.zero_mul, Int.one_mul, Int.zero_add, Int.add_zero]
-    rw [hge, Int.zero_mul, Int.add_zero]
+    rw [show gj % 2 = 0 by omega, Int.zero_mul, Int.add_zero]
     have hmGv : mG = 0#32 := by simp [mG, hg]
     have hmSv : mS = 0#32 := by simp [mS, hg]
-    have hx10' : t4.getR .x10 = BitVec.ofInt 32 (-(dj + 2 + 1) / 2) := by
-      rw [h4x10, hmSv, BitVec.xor_zero, hx10, ← bv32_ofInt_neg1, bv32_ofInt_add]
-      congr 1; have := hpr.1; omega
-    have hzeroB : (s.getR .x12 + (((s.getR .x11 &&& mG) ^^^ mS) - mS)) = s.getR .x12 := by
-      rw [hmGv, hmSv]; simp
-    have hdiv2 : (2 : Int) ^ (n - j) ∣ ((s.getR .x12).toInt - 2 * (gj / 2)) := by
-      rw [show 2 * (gj / 2) = gj by omega]; exact hdivG
-    have hev : (s.getR .x12).toInt % 2 = 0 := by omega
-    refine ⟨hx10', ?_, ?_, ?_, ?_, ?_, ?_⟩
-    · rw [h4x11, hmSv, BitVec.and_zero, BitVec.xor_zero]; exact hdivF1
-    · rw [h4x12, hzeroB, ← hsub1]
-      exact bv32_sshiftRight1_mod (by omega) (by omega) hev hdiv2
-    · rw [h4x8, hmSv, BitVec.and_zero, BitVec.xor_zero, hx8, bv32_ofInt_shl1]
-    · rw [h4x9, hmSv, BitVec.and_zero, BitVec.xor_zero, hx9, bv32_ofInt_shl1]
-    · rw [h4x5, hmGv, hmSv]; simp [hx5]
-    · rw [h4x6, hmGv, hmSv]; simp [hx6]
+    refine ⟨by rw [h4x10, hmSv, BitVec.xor_zero, hx10, ← bv32_ofInt_neg1, bv32_ofInt_add]
+               congr 1
+               have := hpr.1
+               omega,
+      by
+        rw [h4x11, hmSv, BitVec.and_zero, BitVec.xor_zero]
+        exact hdivF1,
+      by
+        rw [h4x12, hmGv, hmSv]
+        simp only [BitVec.and_zero, BitVec.xor_zero, BitVec.sub_zero, BitVec.add_zero]
+        exact hshr_of _ _ (by
+          rw [show 2 * (gj / 2) = gj by omega]
+          exact hdivG),
+      by rw [h4x8, hmSv, BitVec.and_zero, BitVec.xor_zero, hx8, bv32_ofInt_shl1],
+      by rw [h4x9, hmSv, BitVec.and_zero, BitVec.xor_zero, hx9, bv32_ofInt_shl1],
+      by
+        rw [h4x5, hmGv, hmSv]
+        simp [hx5],
+      by
+        rw [h4x6, hmGv, hmSv]
+        simp [hx6]⟩
 
 /-- Complete `divsteps_n` specification (`0x83c..0x8a4`): executes `n` constant-time `divstep2`
 steps (`1 ≤ n ≤ 30`), returning updated `a0 = -(d_n + 1)/2` and 2×2 matrix `(s0, s1, t0, t1)`. -/
@@ -867,31 +857,33 @@ theorem core1_divsteps_n_spec (cid : CoreId) (fs : FastState)
     ∃ fs', Core1Pure cid (divstepsNPcs n) fs fs' ∧
       fs'.pc = retPc ∧
       fs'.getR .x10 = BitVec.ofInt 32 (-(dn + 1) / 2) ∧
-      fs'.getR .x8 = BitVec.ofInt 32 m.u ∧
-      fs'.getR .x9 = BitVec.ofInt 32 m.v ∧
-      fs'.getR .x5 = BitVec.ofInt 32 m.q ∧
-      fs'.getR .x6 = BitVec.ofInt 32 m.r ∧
-      fs'.getR .x2 = fs.getR .x2 ∧
-      fs'.getR .x26 = fs.getR .x26 ∧
-      fs'.mem = fs.mem ∧ fs'.f0 = fs.f0 ∧ fs'.f1 = fs.f1 ∧ fs'.f2 = fs.f2 ∧ fs'.f3 = fs.f3 := by
+      fs'.getR .x8 = BitVec.ofInt 32 m.u ∧ fs'.getR .x9 = BitVec.ofInt 32 m.v ∧
+      fs'.getR .x5 = BitVec.ofInt 32 m.q ∧ fs'.getR .x6 = BitVec.ofInt 32 m.r ∧
+      fs'.getR .x2 = fs.getR .x2 ∧ fs'.getR .x26 = fs.getR .x26 ∧
+      fs'.mem = fs.mem ∧ FifosEq fs' fs := by
   have hC7 := cert_sg_blk 7 (by decide) _ _ _ _ rfl
   have hInit := Core1Pure.of_straight cid _ 0x83c 0x844 _ fs hC7.1 hC7.2.1 hC7.2.2 hpc
-    (by simp [opsReady, fastOpReady])
-  let s0 := { execOpsPure [.addi .x8 .x0 1#32, .addi .x9 .x0 0#32,
-      .addi .x5 .x0 0#32, .addi .x6 .x0 1#32] fs with pc := 0x00000844#32 }
+    (opsReady_of_alu _ _ _ rfl)
+  obtain ⟨s0a, hs0a⟩ : ∃ x, x = execOpsPure [.addi .x8 .x0 1#32, .addi .x9 .x0 0#32,
+      .addi .x5 .x0 0#32, .addi .x6 .x0 1#32] fs := ⟨_, rfl⟩
+  rw [← hs0a] at hInit
+  let s0 := { s0a with pc := 0x00000844#32 }
+  have hs0m : s0a.mem = fs.mem := hs0a ▸ execOpsPure_mem_of_noMem _ fs rfl
+  have hs0f : FifosEq s0a fs := hs0a ▸ execOpsPure_fifos_of_noFifo _ fs rfl
   have hInv0 : DivstepsInv fs d0 f0 g0 n retPc 0 s0 := by
     have hdiv32 : ∀ x : Int, (2 : Int) ^ n ∣ ((BitVec.ofInt 32 x).toInt - x) := by
-      intro x; rw [BitVec.toInt_ofInt]
-      exact Int.dvd_trans ⟨2 ^ (32 - n), by rw [← Int.pow_add]; congr 1; omega⟩ (int_dvd32_bmod x)
-    refine ⟨by omega, by simp [s0, show 0 < n by omega], ?_, ?_, ?_, ?_,
-      by dsimp only [s0, execOpsPure, execOpPure]; simp [mem_setR],
-      by dsimp only [s0, execOpsPure, execOpPure]; simp [f0_setR],
-      by dsimp only [s0, execOpsPure, execOpPure]; simp [f1_setR],
-      by dsimp only [s0, execOpsPure, execOpPure]; simp [f2_setR],
-      by dsimp only [s0, execOpsPure, execOpPure]; simp [f3_setR],
+      intro x
+      rw [BitVec.toInt_ofInt]
+      exact Int.dvd_trans ⟨2 ^ (32 - n), by
+        rw [← Int.pow_add]
+        congr 1
+        omega⟩ (int_dvd32_bmod x)
+    refine ⟨by omega, by simp [s0, show 0 < n by omega], ?_, ?_, ?_, ?_, hs0m, hs0f,
       ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    all_goals dsimp only [s0, execOpsPure, execOpPure, divstep2Iter, DivstepMat.id]
-    all_goals simp only [getR_with_pc, core1_getR_setR_ite, core1_getR_x0, reduceCtorEq, ↓reduceIte,
+    all_goals dsimp only [s0, divstep2Iter, DivstepMat.id]
+    all_goals rw [getR_with_pc, hs0a]
+    all_goals dsimp only [execOpsPure, execOpPure]
+    all_goals simp only [core1_getR_setR_ite, core1_getR_x0, reduceCtorEq, ↓reduceIte,
       BitVec.zero_add, hra, ha0, ha1, ha2, ht2, Nat.sub_zero]
     · exact hdiv32 f0
     · exact hdiv32 g0
@@ -899,38 +891,19 @@ theorem core1_divsteps_n_spec (cid : CoreId) (fs : FastState)
     · exact bv32_ofInt_0.symm
     · exact bv32_ofInt_0.symm
     · exact bv32_ofInt_1.symm
-  have hLoopAll : ∀ k, k ≤ n →
-      ∃ s', Core1Pure cid ((List.range k).flatMap fun _ => divstepsStepPcs) s0 s' ∧
-        DivstepsInv fs d0 f0 g0 n retPc k s' := by
-    intro k
-    induction k with
-    | zero => intro _; exact ⟨s0, Core1Pure.refl cid s0, hInv0⟩
-    | succ k ih =>
-      intro hk
-      have ⟨s1, hex1, hI1⟩ := ih (by omega)
-      have ⟨s2, hex2, hI2⟩ :=
-        divsteps_loop_step cid fs d0 f0 g0 n retPc hn30 hd0 hf0 hdB k s1 (by omega) hI1
-      refine ⟨s2, ?_, hI2⟩
-      rw [List.range_succ, List.flatMap_append, List.flatMap_cons, List.flatMap_nil,
-        List.append_nil]
-      exact hex1.trans hex2
-  have ⟨sEnd, hLoop, hInvEnd⟩ := hLoopAll n (Nat.le_refl n)
-  rcases hInvEnd with ⟨_, hpcEnd, hraEnd, hx2End, hx26End, _, hmemEnd, hf0End, hf1End, hf2End,
-    hf3End, hItEnd⟩
+  have ⟨sEnd, hLoop, _, hpcEnd, hraEnd, hx2End, hx26End, _, hmemEnd, hfEnd, hItEnd⟩ :=
+    core1_range_loop cid divstepsStepPcs (DivstepsInv fs d0 f0 g0 n retPc) n s0 hInv0
+      (divsteps_loop_step cid fs d0 f0 g0 n retPc hn30 hd0 hf0 hdB)
   have hpc8a4 : sEnd.pc = 0x000008a4#32 := by simpa using hpcEnd
   have hRet :=
     sg_ctrl_step cid 7 (by decide) 0x8a4 (.jalr .x0 .x1 0#32) 2 sEnd rfl rfl hpc8a4 trivial
-  have hRetPc : (execFastOp cid {} (.jalr .x0 .x1 0#32) 2 sEnd).pc = retPc := by
-    dsimp only [execFastOp]; rw [hraEnd, BitVec.add_zero, hretAl]
+  rw [execFastOp_jalr_ret _ _ _ _ hraEnd hretAl] at hRet
   rcases hdn : divstep2Iter n d0 f0 g0 with ⟨dn, fn, gn, mn⟩
   simp only [hdn] at hItEnd ⊢
-  refine ⟨execFastOp cid {} (.jalr .x0 .x1 0#32) 2 sEnd, ?_, hRetPc,
+  refine ⟨{ sEnd with pc := retPc }, ?_, rfl,
     hItEnd.1, hItEnd.2.2.2.1, hItEnd.2.2.2.2.1, hItEnd.2.2.2.2.2.1, hItEnd.2.2.2.2.2.2,
-    hx2End, hx26End, hmemEnd, hf0End, hf1End, hf2End, hf3End⟩
-  have heq : (fastBlockPcs (decodeRangeTree core1Tree 0x83c 4) ++
-      ((List.range n).flatMap fun _ => divstepsStepPcs)) ++ [0x000008a4#32] = divstepsNPcs n := by
-    dsimp only [divstepsNPcs]
-  exact heq ▸ ((hInit.trans hLoop).trans hRet)
+    hx2End, hx26End, hmemEnd, hfEnd⟩
+  exact (hInit.trans hLoop).trans hRet
 
 /-! ## 3. `.Lsg_mac_step` / `.Lsg_mac_acc` & `sg_update_fg` (`0x774..0x7a4`, `0x8a6..0x8f6`) -/
 
@@ -943,49 +916,54 @@ private theorem bv64_split_toInt (p : BitVec 64) :
 
 private theorem bv32_signExtend64_mod (a : BitVec 32) :
     (a.signExtend 64).toNat % 2 ^ 32 = a.toNat := by
-  rw [BitVec.toNat_signExtend]; have ha := a.isLt
+  rw [BitVec.toNat_signExtend]
+  have ha := a.isLt
   cases a.msb <;> simp <;> omega
 
 private theorem bv32_zeroExtend64_toNat (a : BitVec 32) :
     (a.zeroExtend 64).toNat = a.toNat := by
   have h : a.zeroExtend 64 = a.setWidth 64 := rfl
-  rw [h, BitVec.toNat_setWidth]; exact Nat.mod_eq_of_lt (Nat.lt_trans a.isLt (by decide))
+  rw [h, BitVec.toNat_setWidth]
+  exact Nat.mod_eq_of_lt (Nat.lt_trans a.isLt (by decide))
 
 theorem bv32_mul_mulhsu_exact (u x : BitVec 32) :
     ((u * x).toNat : Int) + 2 ^ 32 * (rvMulhsu u x).toInt = u.toInt * x.toNat := by
   let p : BitVec 64 := u.signExtend 64 * x.zeroExtend 64
   have hlo : p.extractLsb' 0 32 = u * x := by
     apply BitVec.eq_of_toNat_eq
-    have hu := bv32_signExtend64_mod u
-    have hx := bv32_zeroExtend64_toNat x
-    simp only [p, BitVec.extractLsb'_toNat, Nat.shiftRight_zero, BitVec.toNat_mul, hx]
-    rw [Nat.mod_mod_of_dvd _ (by decide : 2 ^ 32 ∣ 2 ^ 64), Nat.mul_mod, hu,
+    simp only [p, BitVec.extractLsb'_toNat, Nat.shiftRight_zero, BitVec.toNat_mul,
+      bv32_zeroExtend64_toNat]
+    rw [Nat.mod_mod_of_dvd _ (by decide : 2 ^ 32 ∣ 2 ^ 64), Nat.mul_mod, bv32_signExtend64_mod u,
       Nat.mod_eq_of_lt x.isLt]
-  have hhi : p.extractLsb' 32 32 = rvMulhsu u x := rfl
   have hpInt : p.toInt = u.toInt * x.toNat := by
     have huS : (u.signExtend 64).toInt = u.toInt := BitVec.toInt_signExtend_of_le (by decide)
     have hxZ : (x.zeroExtend 64).toInt = x.toNat := by
       rw [BitVec.toInt_eq_toNat_cond, bv32_zeroExtend64_toNat]
-      have hx := x.isLt
+      have := x.isLt
       rw [ite_eq_left_of_eq_true _ _ (eq_true (by omega))]
-    have hbnd : -(2 ^ 63 : Int) ≤ u.toInt * x.toNat ∧ u.toInt * x.toNat < 2 ^ 63 := by
-      have h1 : -(2 ^ 31 : Int) ≤ u.toInt := by simpa using u.le_toInt
-      have h2 : u.toInt < 2 ^ 31 := by simpa using u.toInt_lt
-      have hx := x.isLt
-      have h3 : (0 : Int) ≤ x.toNat ∧ (x.toNat : Int) ≤ 2 ^ 32 - 1 := by omega
-      constructor
-      · have ha := Int.mul_le_mul_of_nonneg_right h1 h3.1
-        have hb := Int.mul_le_mul_of_nonpos_left (by decide : -(2 ^ 31 : Int) ≤ 0) h3.2
+    have h1 : -(2 ^ 31 : Int) ≤ u.toInt := by simpa using u.le_toInt
+    have h2 : u.toInt < 2 ^ 31 := by simpa using u.toInt_lt
+    have hx := x.isLt
+    have hloB : -(2 ^ 63 : Int) ≤ u.toInt * x.toNat := by
+      have ha := Int.mul_le_mul_of_nonneg_right h1 (by omega : (0 : Int) ≤ x.toNat)
+      have hb :=
+        Int.mul_le_mul_of_nonpos_left (by decide : -(2 ^ 31 : Int) ≤ 0)
+          (by omega : (x.toNat : Int) ≤ 2 ^ 32 - 1)
+      omega
+    have hhiB : u.toInt * x.toNat < 2 ^ 63 := by
+      by_cases hu0 : 0 ≤ u.toInt
+      · have :=
+          Int.mul_le_mul (by omega : u.toInt ≤ 2 ^ 31 - 1)
+            (by omega : (x.toNat : Int) ≤ 2 ^ 32 - 1) (by omega) (by decide)
         omega
-      · by_cases hu0 : 0 ≤ u.toInt
-        · have := Int.mul_le_mul (by omega : u.toInt ≤ 2 ^ 31 - 1) h3.2 h3.1 (by decide)
-          omega
-        · have : u.toInt * x.toNat ≤ 0 := Int.mul_nonpos_of_nonpos_of_nonneg (by omega) h3.1
-          omega
+      · have :=
+          Int.mul_nonpos_of_nonpos_of_nonneg (by omega : u.toInt ≤ 0)
+            (by omega : (0 : Int) ≤ x.toNat)
+        omega
     rw [show p = u.signExtend 64 * x.zeroExtend 64 from rfl, BitVec.toInt_mul, huS, hxZ]
     exact Int.bmod_eq_of_le (by omega) (by omega)
   have hsp := bv64_split_toInt p
-  rw [hlo, hhi, hpInt] at hsp
+  rw [hlo, hpInt] at hsp
   exact hsp
 
 theorem bv32_mul_mulh_exact (u x : BitVec 32) :
@@ -996,44 +974,35 @@ theorem bv32_mul_mulh_exact (u x : BitVec 32) :
     simp only [p, BitVec.extractLsb'_toNat, Nat.shiftRight_zero, BitVec.toNat_mul]
     rw [Nat.mod_mod_of_dvd _ (by decide : 2 ^ 32 ∣ 2 ^ 64), Nat.mul_mod,
       bv32_signExtend64_mod u, bv32_signExtend64_mod x]
-  have hhi : p.extractLsb' 32 32 = rvMulh u x := rfl
   have hpInt : p.toInt = u.toInt * x.toInt := by
     have huS : (u.signExtend 64).toInt = u.toInt := BitVec.toInt_signExtend_of_le (by decide)
     have hxS : (x.signExtend 64).toInt = x.toInt := BitVec.toInt_signExtend_of_le (by decide)
-    have hbnd : -(2 ^ 63 : Int) ≤ u.toInt * x.toInt ∧ u.toInt * x.toInt < 2 ^ 63 := by
-      have hu1 : -(2 ^ 31 : Int) ≤ u.toInt := by simpa using u.le_toInt
-      have hu2 : u.toInt < 2 ^ 31 := by simpa using u.toInt_lt
-      have hx1 : -(2 ^ 31 : Int) ≤ x.toInt := by simpa using x.le_toInt
-      have hx2 : x.toInt < 2 ^ 31 := by simpa using x.toInt_lt
-      have habs : iabs u.toInt * iabs x.toInt ≤ 2 ^ 31 * 2 ^ 31 :=
-        Int.mul_le_mul (by unfold iabs; omega) (by unfold iabs; omega) (iabs_nonneg _) (by decide)
-      have hmul : iabs (u.toInt * x.toInt) = iabs u.toInt * iabs x.toInt := by
-        unfold iabs
-        by_cases h1 : u.toInt < 0 <;> by_cases h2 : x.toInt < 0
-        · have : 0 < u.toInt * x.toInt := Int.mul_pos_of_neg_of_neg h1 h2
-          simp [h1, h2, show ¬ u.toInt * x.toInt < 0 by omega, Int.neg_mul_neg]
-        · have hle : u.toInt * x.toInt ≤ 0 :=
-            Int.mul_nonpos_of_nonpos_of_nonneg (by omega) (by omega)
-          by_cases h0 : u.toInt * x.toInt < 0
-          · simp [h1, h2, h0, Int.neg_mul]
-          · have hx0 : x.toInt = 0 := by
-              rcases Int.mul_eq_zero.mp (by omega : u.toInt * x.toInt = 0) with h | h <;> omega
-            simp [h1, hx0]
-        · have hle : u.toInt * x.toInt ≤ 0 :=
-            Int.mul_nonpos_of_nonneg_of_nonpos (by omega) (by omega)
-          by_cases h0 : u.toInt * x.toInt < 0
-          · simp [h1, h2, h0, Int.mul_neg]
-          · have hu0 : u.toInt = 0 := by
-              rcases Int.mul_eq_zero.mp (by omega : u.toInt * x.toInt = 0) with h | h <;> omega
-            simp [h2, hu0]
-        · have : 0 ≤ u.toInt * x.toInt := Int.mul_nonneg (by omega) (by omega)
-          simp [h1, h2, show ¬ u.toInt * x.toInt < 0 by omega]
-      have hle : iabs (u.toInt * x.toInt) ≤ 2 ^ 31 * 2 ^ 31 := hmul ▸ habs
-      unfold iabs at hle; omega
+    have hu1 : -(2 ^ 31 : Int) ≤ u.toInt := by simpa using u.le_toInt
+    have hu2 : u.toInt < 2 ^ 31 := by simpa using u.toInt_lt
+    have hx1 : -(2 ^ 31 : Int) ≤ x.toInt := by simpa using x.le_toInt
+    have hx2 : x.toInt < 2 ^ 31 := by simpa using x.toInt_lt
+    have habs : iabs u.toInt * iabs x.toInt ≤ 2 ^ 31 * 2 ^ 31 :=
+      Int.mul_le_mul (by
+          unfold iabs
+          omega) (by
+              unfold iabs
+              omega) (iabs_nonneg _) (by decide)
+    have hmul : iabs (u.toInt * x.toInt) = iabs u.toInt * iabs x.toInt := by
+      by_cases h1 : 0 ≤ u.toInt
+      · rw [iabs_mul_nonneg h1, show iabs u.toInt = u.toInt by
+          unfold iabs
+          omega]
+      · rw [show u.toInt * x.toInt = -((-u.toInt) * x.toInt) by grind, iabs_neg,
+          iabs_mul_nonneg (by omega),
+          show iabs u.toInt = -u.toInt by
+            unfold iabs
+            omega]
+    have hle : iabs (u.toInt * x.toInt) ≤ 2 ^ 31 * 2 ^ 31 := hmul ▸ habs
+    unfold iabs at hle
     rw [show p = u.signExtend 64 * x.signExtend 64 from rfl, BitVec.toInt_mul, huS, hxS]
     exact Int.bmod_eq_of_le (by omega) (by omega)
   have hsp := bv64_split_toInt p
-  rw [hlo, hhi, hpInt] at hsp
+  rw [hlo, hpInt] at hsp
   exact hsp
 
 theorem sg_mac_acc_arith (lo1 hi1 lo2 hi2 cin : BitVec 32)
@@ -1047,53 +1016,51 @@ theorem sg_mac_acc_arith (lo1 hi1 lo2 hi2 cin : BitVec 32)
       ((lo1.toNat : Int) + 2 ^ 32 * hi1.toInt) +
       ((lo2.toNat : Int) + 2 ^ 32 * hi2.toInt) + cin.toInt := by
   intro s1 c1 s2 c2 hi'
-  have hc1 : (lo1.toNat : Int) + lo2.toNat = s1.toNat + 2 ^ 32 * c1.toNat := by
-    dsimp only [s1, c1]
-    have h1 := lo1.isLt; have h2 := lo2.isLt
-    by_cases hlt : lo1 + lo2 < lo2
-    · simp only [hlt, ↓reduceIte, BitVec.toNat_add, BitVec.toNat_ofNat]
-      have hlt' : (lo1.toNat + lo2.toNat) % 2 ^ 32 < lo2.toNat := by simpa [BitVec.lt_def] using hlt
-      omega
-    · simp only [hlt, ↓reduceIte, BitVec.toNat_add, BitVec.toNat_ofNat]
-      have hge' : ¬ (lo1.toNat + lo2.toNat) % 2 ^ 32 < lo2.toNat := by
-        simpa [BitVec.lt_def] using hlt
-      omega
-  have hc2 : (s1.toNat : Int) + cin.toNat = s2.toNat + 2 ^ 32 * c2.toNat := by
-    dsimp only [s2, c2]
-    have h1 := s1.isLt; have h2 := cin.isLt
-    by_cases hlt : s1 + cin < cin
-    · simp only [hlt, ↓reduceIte, BitVec.toNat_add, BitVec.toNat_ofNat]
-      have hlt' : (s1.toNat + cin.toNat) % 2 ^ 32 < cin.toNat := by simpa [BitVec.lt_def] using hlt
-      omega
-    · simp only [hlt, ↓reduceIte, BitVec.toNat_add, BitVec.toNat_ofNat]
-      have hge' : ¬ (s1.toNat + cin.toNat) % 2 ^ 32 < cin.toNat := by
-        simpa [BitVec.lt_def] using hlt
-      omega
+  have hAddC (a b : BitVec 32) : (a.toNat : Int) + b.toNat =
+      (a + b).toNat + 2 ^ 32 * (if a + b < b then 1#32 else 0#32).toNat := by
+    have := a.isLt
+    have := b.isLt
+    simp only [BitVec.lt_def, BitVec.toNat_add]
+    split <;> simp only [BitVec.toNat_ofNat] <;> omega
+  have hc1 := hAddC lo1 lo2
+  have hc2 := hAddC s1 cin
   have hsr : (cin.sshiftRight 31).toInt = if cin.toInt < 0 then -1 else 0 := by
-    rw [bv32_mask_sign]; by_cases h : cin.toInt < 0 <;> simp [h]
+    rw [bv32_mask_sign]
+    by_cases h : cin.toInt < 0 <;> simp [h]
   have hcin : (cin.toNat : Int) = cin.toInt - 2 ^ 32 * (cin.sshiftRight 31).toInt := by
-    rw [hsr, BitVec.toInt_eq_toNat_cond]; have := cin.isLt; split <;> omega
+    rw [hsr, BitVec.toInt_eq_toNat_cond]
+    have := cin.isLt
+    split <;> omega
   have hc1n : (c1.toNat : Int) = 0 ∨ (c1.toNat : Int) = 1 := by
-    dsimp only [c1]; split <;> simp
+    dsimp only [c1]
+    split <;> simp
   have hc2n : (c2.toNat : Int) = 0 ∨ (c2.toNat : Int) = 1 := by
-    dsimp only [c2]; split <;> simp
+    dsimp only [c2]
+    split <;> simp
   have hhiInt : hi'.toInt =
     (cin.sshiftRight 31).toInt + hi1.toInt + hi2.toInt + c1.toNat + c2.toNat := by
     have hsum : hi' =
-      BitVec.ofInt 32 ((cin.sshiftRight 31).toInt + hi1.toInt + hi2.toInt + c1.toNat + c2.toNat) :=
-      by
+      BitVec.ofInt 32
+        ((cin.sshiftRight 31).toInt + hi1.toInt + hi2.toInt + c1.toNat + c2.toNat) := by
       dsimp only [hi']
       rw [← @BitVec.ofInt_toInt 32 (cin.sshiftRight 31), ← @BitVec.ofInt_toInt 32 hi1,
         ← @BitVec.ofInt_toInt 32 hi2,
         show c1 = BitVec.ofInt 32 c1.toNat by
-          apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_ofInt]; omega,
+          apply BitVec.eq_of_toNat_eq
+          rw [BitVec.toNat_ofInt]
+          omega,
         show c2 = BitVec.ofInt 32 c2.toNat by
-          apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_ofInt]; omega]
-      repeat rw [bv32_ofInt_add]
-      congr 1; grind
-    rw [hsum]
-    apply bv32_ofInt_toInt_exact <;> (unfold iabs at hbnd; rw [hsr]; split <;> omega)
+          apply BitVec.eq_of_toNat_eq
+          rw [BitVec.toNat_ofInt]
+          omega]
+      simp only [bv32_ofInt_add]
+      congr 1
+      grind
+    rw [hsum, hsr]
+    unfold iabs at hbnd
+    apply bv32_ofInt_toInt_exact <;> split <;> omega
   rw [hhiInt]
+  dsimp only [s1, s2, c1, c2] at hc1 hc2 ⊢
   omega
 
 /-- Signed `L`-limb value stored at `baseW..baseW+L-1` in `fs.mem` (limbs `0..L-2` unsigned,
@@ -1115,7 +1082,9 @@ theorem memSignedVal_eq_prefix (fs : FastState) (baseW : Nat) :
   | k + 1 => by
     rw [memSignedVal, memUnsignedVal, memSignedVal_eq_prefix fs (baseW + 1) k]
     have hpow : (2 : Int) ^ (32 * (k + 1)) = 2 ^ 32 * 2 ^ (32 * k) := by
-      rw [← Int.pow_add]; congr 1; omega
+      rw [← Int.pow_add]
+      congr 1
+      omega
     rw [hpow, show baseW + 1 + k = baseW + (k + 1) by omega]
     grind
 
@@ -1131,7 +1100,9 @@ theorem memUnsignedVal_snoc (fs : FastState) (baseW : Nat) :
         (fs.mem (BitVec.ofNat 10 baseW)).toNat + 2 ^ 32 * memUnsignedVal fs (baseW + 1) k := rfl
     rw [h1, h2, memUnsignedVal_snoc fs (baseW + 1) k]
     have hpow : (2 : Int) ^ (32 * (k + 1)) = 2 ^ 32 * 2 ^ (32 * k) := by
-      rw [← Int.pow_add]; congr 1; omega
+      rw [← Int.pow_add]
+      congr 1
+      omega
     rw [hpow, show baseW + 1 + k = baseW + (k + 1) by omega]
     grind
 
@@ -1156,13 +1127,16 @@ private theorem memUnsignedVal_range (fs : FastState) (baseW : Nat) :
     have ih := memUnsignedVal_range fs baseW j
     rw [memUnsignedVal_snoc]
     have hlt := (fs.mem (BitVec.ofNat 10 (baseW + j))).isLt
-    have hpow : (2 : Int) ^ (32 * (j + 1)) = 2 ^ (32 * j) * 2 ^ 32 := by rw [← Int.pow_add]; congr 1
+    have hpow : (2 : Int) ^ (32 * (j + 1)) = 2 ^ (32 * j) * 2 ^ 32 := by
+      rw [← Int.pow_add]
+      congr 1
     have hpos : (0 : Int) < 2 ^ (32 * j) := int_pow_pos (by decide) (32 * j)
     have hm1 : 0 ≤ 2 ^ (32 * j) * ((fs.mem (BitVec.ofNat 10 (baseW + j))).toNat : Int) :=
       Int.mul_nonneg (Int.le_of_lt hpos) (by omega)
     have hm2 : 2 ^ (32 * j) * ((fs.mem (BitVec.ofNat 10 (baseW + j))).toNat : Int) ≤
         2 ^ (32 * j) * (2 ^ 32 - 1) := Int.mul_le_mul_of_nonneg_left (by omega) (Int.le_of_lt hpos)
-    rw [hpow]; omega
+    rw [hpow]
+    omega
 
 theorem memSignedVal_range (fs : FastState) (baseW k : Nat) :
     -(2 ^ (32 * (k + 1) - 1) : Int) ≤ memSignedVal fs baseW (k + 1) ∧
@@ -1172,13 +1146,17 @@ theorem memSignedVal_range (fs : FastState) (baseW k : Nat) :
   have ht1 : -(2 ^ 31 : Int) ≤ (fs.mem (BitVec.ofNat 10 (baseW + k))).toInt := by
     simpa using (fs.mem (BitVec.ofNat 10 (baseW + k))).le_toInt
   have ht2 : (fs.mem (BitVec.ofNat 10 (baseW + k))).toInt ≤ 2 ^ 31 - 1 := by
-    have := (fs.mem (BitVec.ofNat 10 (baseW + k))).toInt_lt; simp at this; omega
+    have := (fs.mem (BitVec.ofNat 10 (baseW + k))).toInt_lt
+    simp at this
+    omega
   have hpow : (2 : Int) ^ (32 * (k + 1) - 1) = 2 ^ (32 * k) * 2 ^ 31 := by
-    rw [← Int.pow_add]; congr 1
+    rw [← Int.pow_add]
+    congr 1
   have hpos : (0 : Int) < 2 ^ (32 * k) := int_pow_pos (by decide) (32 * k)
   have hm1 := Int.mul_le_mul_of_nonneg_left ht1 (Int.le_of_lt hpos)
   have hm2 := Int.mul_le_mul_of_nonneg_left ht2 (Int.le_of_lt hpos)
-  rw [hpow]; omega
+  rw [hpow]
+  omega
 
 theorem memSignedVal_congr {fs1 fs2 : FastState} {baseW k : Nat}
     (h : ∀ j < k + 1,
@@ -1208,25 +1186,33 @@ theorem memSignedVal_shrink {fs : FastState} {baseW L1 L2 : Nat}
         rcases ih with ⟨q, hq⟩
         have hcd' : c ≤ d' := h
         have hpow : (2 : Int) ^ (32 * d') = 2 ^ (32 * c) * 2 ^ (32 * (d' - c)) := by
-          rw [← Int.pow_add]; congr 1; omega
+          rw [← Int.pow_add]
+          congr 1
+          omega
         refine ⟨q + 2 ^ (32 * (d' - c)) * (fs.mem (BitVec.ofNat 10 (baseW + d'))).toNat, ?_⟩
-        rw [hpow]; grind
+        rw [hpow]
+        grind
     have hda : a' ≤ b' := by omega
     rw [memSignedVal_eq_prefix, memSignedVal_eq_prefix]
     by_cases heq : a' = b'
-    · subst heq; exact ⟨0, by omega⟩
+    · subst heq
+      exact ⟨0, by omega⟩
     · have hlt : a' + 1 ≤ b' := by omega
       have h1 := hpre (a' + 1) b' hlt
       rw [memUnsignedVal_snoc] at h1
       have htop : ((fs.mem (BitVec.ofNat 10 (baseW + a'))).toNat : Int) -
           (fs.mem (BitVec.ofNat 10 (baseW + a'))).toInt =
           2 ^ 32 * (if (fs.mem (BitVec.ofNat 10 (baseW + a'))).toInt < 0 then 1 else 0) := by
-        rw [BitVec.toInt_eq_toNat_cond]; have := (fs.mem (BitVec.ofNat 10 (baseW + a'))).isLt
+        rw [BitVec.toInt_eq_toNat_cond]
+        have := (fs.mem (BitVec.ofNat 10 (baseW + a'))).isLt
         split <;> omega
       have hpow1 : (2 : Int) ^ (32 * b') = 2 ^ (32 * (a' + 1)) * 2 ^ (32 * (b' - (a' + 1))) := by
-        rw [← Int.pow_add]; congr 1; omega
+        rw [← Int.pow_add]
+        congr 1
+        omega
       have hpow2 : (2 : Int) ^ (32 * (a' + 1)) = 2 ^ (32 * a') * 2 ^ 32 := by
-        rw [← Int.pow_add]; congr 1
+        rw [← Int.pow_add]
+        congr 1
       rcases h1 with ⟨q, hq⟩
       refine ⟨q + 2 ^ (32 * (b' - (a' + 1))) * (fs.mem (BitVec.ofNat 10 (baseW + b'))).toInt +
         (if (fs.mem (BitVec.ofNat 10 (baseW + a'))).toInt < 0 then 1 else 0), ?_⟩
@@ -1243,57 +1229,38 @@ theorem memSignedVal_shrink {fs : FastState} {baseW L1 L2 : Nat}
           2 ^ (32 * (a' +
             1)) * (2 ^ (32 * (b' - (a' + 1))) * (fs.mem (BitVec.ofNat 10 (baseW + b'))).toInt) := by
             grind
-      rw [this, hq, htop, ← Int.mul_assoc, ← hpow2]; grind
+      rw [this, hq, htop, ← Int.mul_assoc, ← hpow2]
+      grind
   have hrng : -(2 ^ (32 * L1 - 1) : Int) ≤ memSignedVal fs baseW L1 ∧
       memSignedVal fs baseW L1 < 2 ^ (32 * L1 - 1) := by
     obtain ⟨k, rfl⟩ : ∃ k, L1 = k + 1 := ⟨L1 - 1, by omega⟩
-    rw [memSignedVal_eq_prefix]
-    have hu : 0 ≤ memUnsignedVal fs baseW k ∧ memUnsignedVal fs baseW k < 2 ^ (32 * k) := by
-      clear hmod hval
-      induction k with
-      | zero => simp [memUnsignedVal]
-      | succ j ih =>
-        rw [memUnsignedVal_snoc]
-        have hlt := (fs.mem (BitVec.ofNat 10 (baseW + j))).isLt
-        have hpow : (2 : Int) ^ (32 * (j + 1)) = 2 ^ (32 * j) * 2 ^ 32 := by
-          rw [← Int.pow_add]; congr 1
-        have hpos : (0 : Int) < 2 ^ (32 * j) := int_pow_pos (by decide) (32 * j)
-        have hm1 : 0 ≤ 2 ^ (32 * j) * ((fs.mem (BitVec.ofNat 10 (baseW + j))).toNat : Int) :=
-          Int.mul_nonneg (Int.le_of_lt hpos) (by omega)
-        have hm2 : 2 ^ (32 * j) * ((fs.mem (BitVec.ofNat 10 (baseW + j))).toNat : Int) ≤
-            2 ^ (32 * j) * (2 ^ 32 - 1) :=
-              Int.mul_le_mul_of_nonneg_left (by omega) (Int.le_of_lt hpos)
-        rw [hpow]; grind
-    have ht1 : -(2 ^ 31 : Int) ≤ (fs.mem (BitVec.ofNat 10 (baseW + k))).toInt := by
-      simpa using (fs.mem (BitVec.ofNat 10 (baseW + k))).le_toInt
-    have ht2 : (fs.mem (BitVec.ofNat 10 (baseW + k))).toInt ≤ 2 ^ 31 - 1 := by
-      have := (fs.mem (BitVec.ofNat 10 (baseW + k))).toInt_lt; simp at this; omega
-    have hpow : (2 : Int) ^ (32 * (k + 1) - 1) = 2 ^ (32 * k) * 2 ^ 31 := by
-      rw [← Int.pow_add]; congr 1
-    have hpos : (0 : Int) < 2 ^ (32 * k) := int_pow_pos (by decide) (32 * k)
-    have hm1 := Int.mul_le_mul_of_nonneg_left ht1 (Int.le_of_lt hpos)
-    have hm2 := Int.mul_le_mul_of_nonneg_left ht2 (Int.le_of_lt hpos)
-    rw [hpow]; grind
+    exact memSignedVal_range fs baseW k
   rcases hmod L1 L2 h1 h12 with ⟨q, hq⟩
   have hpow : (2 : Int) ^ (32 * L1) = 2 * 2 ^ (32 * L1 - 1) := by
-    rw [show 32 * L1 = (32 * L1 - 1) + 1 by omega, Int.pow_succ]; grind
+    rw [show 32 * L1 = (32 * L1 - 1) + 1 by omega, Int.pow_succ]
+    grind
   have hpos : (0 : Int) < 2 ^ (32 * L1 - 1) := int_pow_pos (by decide) (32 * L1 - 1)
   have hdiff : iabs (memSignedVal fs baseW L2 - memSignedVal fs baseW L1) < 2 ^ (32 * L1) := by
-    rw [hpow]; unfold iabs at hval ⊢; omega
+    rw [hpow]
+    unfold iabs at hval ⊢
+    omega
   have hq0 : q = 0 := by
     rw [hq] at hdiff
     by_cases hqp : 1 ≤ q
     · have :=
         Int.mul_le_mul_of_nonneg_left hqp (Int.le_of_lt (int_pow_pos (by decide : (0 : Int) <
         2) (32 * L1)))
-      unfold iabs at hdiff; omega
+      unfold iabs at hdiff
+      omega
     · by_cases hqn : q ≤ -1
       · have :=
           Int.mul_le_mul_of_nonneg_left hqn (Int.le_of_lt (int_pow_pos (by decide : (0 : Int) <
           2) (32 * L1)))
-        unfold iabs at hdiff; omega
+        unfold iabs at hdiff
+        omega
       · omega
-  rw [hq0, Int.mul_zero] at hq; omega
+  rw [hq0, Int.mul_zero] at hq
+  omega
 
 
 end

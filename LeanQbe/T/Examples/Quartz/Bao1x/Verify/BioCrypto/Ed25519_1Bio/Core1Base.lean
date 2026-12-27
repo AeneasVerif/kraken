@@ -154,9 +154,11 @@ theorem Core1Pure.trans {cid pcs₁ pcs₂ fs₀ fs₁ fs₂}
   have hsp : envs = envs.take pcs₁.length ++ envs.drop pcs₁.length :=
     (List.take_append_drop pcs₁.length envs).symm
   have ht : (envs.take pcs₁.length).length = pcs₁.length := by
-    simp [List.length_take]; simp at hlen; omega
+    simp only [List.length_take, List.length_append] at hlen ⊢
+    omega
   have hd : (envs.drop pcs₁.length).length = pcs₂.length := by
-    simp [List.length_drop]; simp at hlen; omega
+    simp only [List.length_drop, List.length_append] at hlen ⊢
+    omega
   rw [hsp]
   exact (h1 _ ht).trans (h2 _ hd)
 
@@ -183,7 +185,8 @@ theorem Core1Pure.of_straight (cid : CoreId) (blk : List FastEntry) (startOff en
   fun envs hlen => by
     have hlen' : envs.length = blk.length := by simpa [fastBlockPcs] using hlen
     have hrFull : opsReady ed25519_1core.imageBytes (blk.map fun e => e.2.1) fs := by
-      rw [← opsReady_stripNops, hOps]; exact hr
+      rw [← opsReady_stripNops, hOps]
+      exact hr
     have ⟨hR, hEq⟩ :=
       execFastBlock_eq_execOpsPure cid ed25519_1core.imageBytes blk envs fs startOff endOff
         hStr hlen' hpc hrFull
@@ -203,7 +206,9 @@ theorem Core1Pure.iter (cid : CoreId) (stepPcs : Nat → List (BitVec 32))
       ∃ fs', Core1Pure cid ((List.range n).flatMap stepPcs) fs fs' ∧ Inv n fs' := by
   intro n
   induction n with
-  | zero => intro fs h0; exact ⟨fs, Core1Pure.refl cid fs, h0⟩
+  | zero =>
+    intro fs h0
+    exact ⟨fs, Core1Pure.refl cid fs, h0⟩
   | succ k ih =>
     intro fs h0
     have ⟨fs1, hex1, hk⟩ := ih fs h0
@@ -212,6 +217,93 @@ theorem Core1Pure.iter (cid : CoreId) (stepPcs : Nat → List (BitVec 32))
     rw [List.range_succ, List.flatMap_append, List.flatMap_cons, List.flatMap_nil, List.append_nil]
     exact hex1.trans hex2
 
+/-- Generic `Core1Pure` loop combinator for fixed-trace loops (`n` iterations). -/
+theorem core1_range_loop (cid : CoreId) (stepPcs : List (BitVec 32))
+    (Inv : Nat → FastState → Prop) (n : Nat) (s0 : FastState) (h0 : Inv 0 s0)
+    (hStep : ∀ i s, i < n → Inv i s → ∃ s', Core1Pure cid stepPcs s s' ∧ Inv (i + 1) s') :
+    ∃ s', Core1Pure cid ((List.range n).flatMap fun _ => stepPcs) s0 s' ∧ Inv n s' := by
+  suffices ∀ k ≤ n, ∃ s', Core1Pure cid ((List.range k).flatMap fun _ => stepPcs) s0 s' ∧ Inv k s'
+    from this n (Nat.le_refl n)
+  intro k hk
+  induction k with
+  | zero => exact ⟨s0, Core1Pure.refl _ _, h0⟩
+  | succ m ih =>
+    have ⟨sm, hexm, him⟩ := ih (by omega)
+    have ⟨sm1, hexm1, him1⟩ := hStep m sm (by omega) him
+    refine ⟨sm1, ?_, him1⟩
+    rw [List.range_succ, List.flatMap_append, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+    exact hexm.trans hexm1
+
+/-- Computable `FastOp` equality for fast kernel-checked straight-line block specs. -/
+def eqFastOp : FastOp → FastOp → Bool
+  | .add a b c, .add a' b' c' | .sub a b c, .sub a' b' c' | .and_ a b c, .and_ a' b' c'
+  | .or_ a b c, .or_ a' b' c' | .xor_ a b c, .xor_ a' b' c' | .sltu a b c, .sltu a' b' c'
+  | .mul a b c, .mul a' b' c' | .mulh a b c, .mulh a' b' c' | .mulhsu a b c, .mulhsu a' b' c'
+  | .mulhu a b c, .mulhu a' b' c' => (a == a') && (b == b') && (c == c')
+  | .addi a b i, .addi a' b' i' | .andi a b i, .andi a' b' i' | .xori a b i, .xori a' b' i'
+  | .sltiu a b i, .sltiu a' b' i' | .lw a b i, .lw a' b' i' | .sw a b i, .sw a' b' i'
+  | .jalr a b i, .jalr a' b' i' | .beq a b i, .beq a' b' i' | .bne a b i, .bne a' b' i'
+  | .bge a b i, .bge a' b' i' | .bltu a b i, .bltu a' b' i' => (a == a') && (b == b') && (i == i')
+  | .slli a b s, .slli a' b' s' | .srli a b s, .srli a' b' s' | .srai a b s, .srai a' b' s' =>
+    (a == a') && (b == b') && (s == s')
+  | .lui a i, .lui a' i' | .jal a i, .jal a' i' => (a == a') && (i == i')
+  | .fifoPop a f, .fifoPop a' f' => (a == a') && (f == f')
+  | .fifoPush f a, .fifoPush f' a' => (f == f') && (a == a')
+  | .readClk a, .readClk a' => a == a'
+  | .pushClk f, .pushClk f' => f == f'
+  | _, _ => false
+
+theorem eqFastOp_eq {a b : FastOp} (h : eqFastOp a b = true) : a = b := by
+  cases a <;> cases b <;>
+    first
+    | exact False.elim (Bool.false_ne_true h)
+    | (simp only [eqFastOp, Bool.and_eq_true, beq_iff_eq] at h
+       try rcases h with ⟨⟨rfl, rfl⟩, rfl⟩
+       try rcases h with ⟨rfl, rfl⟩
+       try subst h
+       rfl)
+
+def listEqFastOp : List FastOp → List FastOp → Bool
+  | [], [] => true
+  | x :: xs, y :: ys => eqFastOp x y && listEqFastOp xs ys
+  | _, _ => false
+
+theorem listEqFastOp_eq {xs ys : List FastOp} (h : listEqFastOp xs ys = true) : xs = ys := by
+  induction xs generalizing ys with
+  | nil => cases ys with | nil => rfl | cons _ _ => exact False.elim (Bool.false_ne_true h)
+  | cons x xs ih =>
+    cases ys with
+    | nil => exact False.elim (Bool.false_ne_true h)
+    | cons y ys =>
+      simp only [listEqFastOp, Bool.and_eq_true] at h
+      rw [eqFastOp_eq h.1, ih h.2]
+
+/-- Single-pass kernel checker for `(off, n, endOff, ops)` straight-line blocks in
+`ed25519_1core`. -/
+noncomputable def checkBlockSpec (t : WordTree) (s : Nat × Nat × Nat × List FastOp) : Bool :=
+  let (off, n, endOff, ops) := s
+  let blk := decodeRangeTree t off n
+  checkFastBlockTree t ed25519_1core.imageBytes blk &&
+  checkStraightBlock blk off endOff &&
+  listEqFastOp (stripNops (blk.map fun e => e.2.1)) ops
+
+theorem checkBlockSpec_sound {t off n endOff ops}
+    (h : checkBlockSpec t (off, n, endOff, ops) = true) :
+    checkFastBlockTree t ed25519_1core.imageBytes (decodeRangeTree t off n) = true ∧
+    checkStraightBlock (decodeRangeTree t off n) off endOff = true ∧
+    stripNops ((decodeRangeTree t off n).map fun e => e.2.1) = ops := by
+  dsimp only [checkBlockSpec] at h
+  rw [Bool.and_eq_true, Bool.and_eq_true] at h
+  exact ⟨h.1.1, h.1.2, listEqFastOp_eq h.2⟩
+
+theorem Core1Pure.of_blockSpec (cid : CoreId) {off n endOff ops}
+    (h : checkBlockSpec core1Tree (off, n, endOff, ops) = true) (fs : FastState)
+    (hpc : fs.pc = BitVec.ofNat 32 off) (hr : opsReady ed25519_1core.imageBytes ops fs) :
+    Core1Pure cid (fastBlockPcs (decodeRangeTree core1Tree off n)) fs
+      { execOpsPure ops fs with pc := BitVec.ofNat 32 endOff } := by
+  have hs := checkBlockSpec_sound h
+  exact Core1Pure.of_straight cid _ off endOff ops fs hs.1 hs.2.1 hs.2.2 hpc hr
+
 /-! ## 3. Abstract `FastState` Rewrite & 8-Limb Memory Slice Helpers -/
 
 theorem core1_getR_setR_ite (fs : FastState) (rd r : SReg) (v : BitVec 32) :
@@ -219,35 +311,23 @@ theorem core1_getR_setR_ite (fs : FastState) (rd r : SReg) (v : BitVec 32) :
   by_cases h : r = rd
   · subst h
     by_cases h0 : r = .x0
-    · subst h0; rfl
-    · simp only [↓reduceIte, h0]; exact getR_setR_same fs r v h0
-  · simp only [h, ↓reduceIte]; exact getR_setR_ne fs rd r v (Ne.symm h)
+    · subst h0
+      rfl
+    · simp only [↓reduceIte, h0]
+      exact getR_setR_same fs r v h0
+  · simp only [h, ↓reduceIte]
+    exact getR_setR_ne fs rd r v (Ne.symm h)
 
 theorem core1_getR_x0 (fs : FastState) : fs.getR .x0 = 0#32 := rfl
 
 theorem core1_mem_writeMem_ite (fs : FastState) (a b : BitVec 10) (v : BitVec 32) :
     (fs.writeMem a v).mem b = if b = a then v else fs.mem b := by
   by_cases h : b = a
-  · subst h; simp only [↓reduceIte]; exact mem_writeMem_same fs b v
-  · simp only [h, ↓reduceIte]; exact mem_writeMem_ne fs a b v h
-
-theorem getR_with_pc (fs : FastState) (p : BitVec 32) (r : SReg) :
-    ({ fs with pc := p } : FastState).getR r = fs.getR r := rfl
-
-theorem mem_with_pc (fs : FastState) (p : BitVec 32) :
-    ({ fs with pc := p } : FastState).mem = fs.mem := rfl
-
-theorem f0_with_pc (fs : FastState) (p : BitVec 32) :
-    ({ fs with pc := p } : FastState).f0 = fs.f0 := rfl
-
-theorem f1_with_pc (fs : FastState) (p : BitVec 32) :
-    ({ fs with pc := p } : FastState).f1 = fs.f1 := rfl
-
-theorem f2_with_pc (fs : FastState) (p : BitVec 32) :
-    ({ fs with pc := p } : FastState).f2 = fs.f2 := rfl
-
-theorem f3_with_pc (fs : FastState) (p : BitVec 32) :
-    ({ fs with pc := p } : FastState).f3 = fs.f3 := rfl
+  · subst h
+    simp only [↓reduceIte]
+    exact mem_writeMem_same fs b v
+  · simp only [h, ↓reduceIte]
+    exact mem_writeMem_ne fs a b v h
 
 /-- Read an 8-word (256-bit) little-endian slice from `fs.mem` starting at word index `baseW`. -/
 def memSlice8 (fs : FastState) (baseW : Nat) : List (BitVec 32) :=
@@ -269,7 +349,8 @@ theorem memSlice8_congr {fs1 fs2 : FastState} {baseW : Nat}
     (h : ∀ i : Nat,
       i < 8 → fs1.mem (BitVec.ofNat 10 (baseW + i)) = fs2.mem (BitVec.ofNat 10 (baseW + i))) :
     memSlice8 fs1 baseW = memSlice8 fs2 baseW := by
-  have h0 := h 0 (by decide); simp only [Nat.add_zero] at h0
+  have h0 := h 0 (by decide)
+  simp only [Nat.add_zero] at h0
   simp only [memSlice8, h0, h 1 (by decide), h 2 (by decide), h 3 (by decide),
     h 4 (by decide), h 5 (by decide), h 6 (by decide), h 7 (by decide)]
 
@@ -292,26 +373,18 @@ theorem memVal8_with_pc (fs : FastState) (p : BitVec 32) (baseW : Nat) :
     memVal8 { fs with pc := p } baseW = memVal8 fs baseW := rfl
 
 /-- Helper: word-index extraction from `4 * w + 4 * k` for `w + k < 1024`. -/
-theorem extractWordIdx_add (w k : Nat) (h : w + k < 1024) :
+theorem extractWordIdx_add (w k : Nat) (_h : w + k < 1024) :
     (BitVec.ofNat 32 (4 * w) + BitVec.ofNat 32 (4 * k)).extractLsb' 2 10 =
       BitVec.ofNat 10 (w + k) := by
   apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.extractLsb'_toNat, BitVec.toNat_add, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega : 4 * w < 2 ^ 32),
-    Nat.mod_eq_of_lt (by omega : 4 * k < 2 ^ 32),
-    Nat.mod_eq_of_lt (by omega : 4 * w + 4 * k < 2 ^ 32),
-    Nat.mod_eq_of_lt (by omega : w + k < 2 ^ 10)]
+  simp only [BitVec.extractLsb'_toNat, BitVec.toNat_add, BitVec.toNat_ofNat]
   omega
 
 /-- Helper: aligned pointer addition `4 * w + 4 * k = 4 * (w + k)`. -/
-theorem bv32_ptr_add (w k : Nat) (h : w + k ≤ 1024) :
+theorem bv32_ptr_add (w k : Nat) (_h : w + k ≤ 1024) :
     BitVec.ofNat 32 (4 * w) + BitVec.ofNat 32 (4 * k) = BitVec.ofNat 32 (4 * (w + k)) := by
   apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega : 4 * w < 2 ^ 32),
-    Nat.mod_eq_of_lt (by omega : 4 * k < 2 ^ 32),
-    Nat.mod_eq_of_lt (by omega : 4 * w + 4 * k < 2 ^ 32),
-    Nat.mod_eq_of_lt (by omega : 4 * (w + k) < 2 ^ 32)]
+  simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
   omega
 
 /-- Helper: aligned pointer subtraction `4 * w + (-4 * k) = 4 * (w - k)`. -/
@@ -320,66 +393,31 @@ theorem bv32_ptr_sub (w k : Nat) (hk : k ≤ w) (hw : w ≤ 1024) :
       BitVec.ofNat 32 (4 * (w - k)) := by
   apply BitVec.eq_of_toNat_eq
   simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-  have h1 : 4 * w < 2 ^ 32 := by omega
-  have h2 : 4 * (w - k) < 2 ^ 32 := by omega
-  by_cases hk0 : k = 0
-  · subst hk0; simp [Nat.mod_eq_of_lt h1]
-  · have h3 : 2 ^ 32 - 4 * k < 2 ^ 32 := by omega
-    rw [Nat.mod_eq_of_lt h1, Nat.mod_eq_of_lt h3, Nat.mod_eq_of_lt h2]
-    have h4 : 4 * w + (2 ^ 32 - 4 * k) = 4 * (w - k) + 2 ^ 32 := by omega
-    rw [h4, Nat.add_mod_right, Nat.mod_eq_of_lt h2]
+  omega
 
 /-- Hardware 30-bit cycle delta masking (`((cid++clk1) - (cid++clk0)) << 2 >> 2`). -/
 theorem core1_clk_delta_30bit (cid : BitVec 2) (c0 c1 : BitVec 30) :
     (((cid ++ c1) - (cid ++ c0)) <<< 2) >>> 2 = (0#2 : BitVec 2) ++ (c1 - c0) := by
-  have hor : ∀ (a b : Nat), b < 2 ^ 30 → (a * 2 ^ 30 ||| b) = a * 2 ^ 30 + b := by
-    intro a b hb
-    apply Nat.eq_of_testBit_eq; intro i
-    rw [Nat.testBit_or]
+  have hcat (c : BitVec 30) : (cid ++ c).toNat = cid.toNat * 2 ^ 30 + c.toNat := by
+    rw [BitVec.toNat_append, Nat.shiftLeft_eq]
+    apply Nat.eq_of_testBit_eq
+    intro i
+    rw [Nat.testBit_or, Nat.mul_comm _ (2 ^ 30), Nat.testBit_two_pow_mul_add _ c.isLt,
+      Nat.testBit_two_pow_mul]
     by_cases hi : i < 30
-    · have ha : (a * 2 ^ 30).testBit i = false := by
-        rw [Nat.testBit, Nat.shiftRight_eq_div_pow]
-        have hd : 2 ^ 30 = 2 ^ i * 2 ^ (30 - i) := by rw [← Nat.pow_add]; congr 1; omega
-        have hev : 2 ^ (30 - i) % 2 = 0 := by
-          have : 30 - i = (29 - i) + 1 := by omega
-          rw [this, Nat.pow_succ]; omega
-        rw [hd, ← Nat.mul_assoc, Nat.mul_comm a (2 ^ i), Nat.mul_assoc,
-          Nat.mul_div_right _ (Nat.pow_pos (by decide))]
-        have : (a * 2 ^ (30 - i)) % 2 = 0 := by rw [Nat.mul_mod, hev]; simp
-        simp [this]
-      have hadd : (a * 2 ^ 30 + b).testBit i = b.testBit i := by
-        rw [Nat.testBit, Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow]
-        have hd : 2 ^ 30 = 2 ^ i * 2 ^ (30 - i) := by rw [← Nat.pow_add]; congr 1; omega
-        have h2ev : 2 ^ (30 - i) % 2 = 0 := by
-          have : 30 - i = (29 - i) + 1 := by omega
-          rw [this, Nat.pow_succ]; omega
-        have hev : (a * 2 ^ (30 - i)) % 2 = 0 := by rw [Nat.mul_mod, h2ev]; simp
-        rw [hd, ← Nat.mul_assoc, Nat.mul_comm a (2 ^ i), Nat.mul_assoc,
-          Nat.mul_add_div (Nat.pow_pos (by decide))]
-        rw [Nat.and_comm 1, Nat.and_one_is_mod, Nat.and_comm 1, Nat.and_one_is_mod,
-          Nat.add_mod, hev, Nat.zero_add, Nat.mod_mod]
-      rw [ha, Bool.false_or, hadd]
-    · have hbl : b.testBit i = false :=
-        Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hb (Nat.pow_le_pow_right (by decide) (by omega)))
-      have hadd : (a * 2 ^ 30 + b).testBit i = (a * 2 ^ 30).testBit i := by
-        rw [Nat.testBit, Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow]
-        have hd : 2 ^ i = 2 ^ 30 * 2 ^ (i - 30) := by rw [← Nat.pow_add]; congr 1; omega
-        rw [hd, ← Nat.div_div_eq_div_mul, ← Nat.div_div_eq_div_mul,
-          Nat.mul_comm a (2 ^ 30), Nat.mul_add_div (Nat.pow_pos (by decide)),
-          Nat.div_eq_of_lt hb, Nat.add_zero, Nat.mul_div_right _ (Nat.pow_pos (by decide))]
-      rw [hbl, Bool.or_false, hadd]
+    · simp [hi, show ¬(30 ≤ i) by omega]
+    · have hf : c.toNat.testBit i = false :=
+        Nat.testBit_lt_two_pow
+          (Nat.lt_of_lt_of_le c.isLt (Nat.pow_le_pow_right (by decide) (by omega)))
+      simp [hi, show 30 ≤ i by omega, hf]
   apply BitVec.eq_of_toNat_eq
-  have hc0 : c0.toNat < 2 ^ 30 := c0.isLt
-  have hc1 : c1.toNat < 2 ^ 30 := c1.isLt
-  have hcid : cid.toNat < 4 := cid.isLt
-  have hcat0 : (cid ++ c0).toNat = cid.toNat * 2 ^ 30 + c0.toNat := by
-    rw [BitVec.toNat_append, Nat.shiftLeft_eq]; exact hor _ _ hc0
-  have hcat1 : (cid ++ c1).toNat = cid.toNat * 2 ^ 30 + c1.toNat := by
-    rw [BitVec.toNat_append, Nat.shiftLeft_eq]; exact hor _ _ hc1
+  have hc0 := c0.isLt
+  have hc1 := c1.isLt
+  have hcid := cid.isLt
   have hcatR : ((0#2 : BitVec 2) ++ (c1 - c0)).toNat = (c1 - c0).toNat := by
-    rw [BitVec.toNat_append, Nat.shiftLeft_eq]; simp
+    simp [BitVec.toNat_append]
   rw [BitVec.toNat_ushiftRight, BitVec.toNat_shiftLeft, BitVec.toNat_sub,
-    hcat0, hcat1, hcatR, BitVec.toNat_sub]
+    hcat c0, hcat c1, hcatR, BitVec.toNat_sub]
   simp only [Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow]
   omega
 
@@ -403,9 +441,10 @@ theorem Core1Exec.finishTrap {cid pcs fs₀ fs₁ envs}
   refine ⟨{ c₁ with trapped := true }, sh₁, hex1.transExec hTrap, rfl,
     hRel₁.pcEq.trans hPcEnd, ?_, hLoad₁, hFr₁⟩
   have hnt := hRel₁.notTrapped
-  have hceq : ({ ({ c₁ with trapped := true } : BioCoreState) with trapped :=
-    false } : BioCoreState) = c₁ := by
-    cases c₁; simp_all
+  have hceq : ({ ({ c₁ with trapped := true } : BioCoreState) with trapped := false } :
+      BioCoreState) = c₁ := by
+    cases c₁
+    simp_all
   rw [hceq]
   exact hRel₁
 

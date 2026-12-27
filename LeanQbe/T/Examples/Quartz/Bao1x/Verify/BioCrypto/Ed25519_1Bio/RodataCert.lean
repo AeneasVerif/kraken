@@ -84,16 +84,11 @@ theorem ed25519_sign_inputs_lt_pow508 {r h a : Nat}
 theorem barrett508_q_sparse_eq (q1 : Nat) :
     (q1 * 2 ^ 256 + q1 * edMu508Lo - q1 * 2 ^ 129) / 2 ^ 256 =
       (q1 * edMu508) / 2 ^ 256 := by
-  have hmul : q1 * 2 ^ 256 + q1 * edMu508Lo - q1 * 2 ^ 129 = q1 * edMu508 := by
-    rw [edMu508_algebraic_eq]
-    have hge : 2 ^ 129 ≤ 2 ^ 256 := by decide +kernel
-    have h1 : q1 * (2 ^ 256 - 2 ^ 129 + edMu508Lo) =
-        q1 * 2 ^ 256 - q1 * 2 ^ 129 + q1 * edMu508Lo := by
-      rw [Nat.mul_add, Nat.mul_sub]
-    rw [h1]
-    have hle : q1 * 2 ^ 129 ≤ q1 * 2 ^ 256 := Nat.mul_le_mul_left q1 hge
-    omega
-  rw [hmul]
+  have hge : 2 ^ 129 ≤ 2 ^ 256 := by decide +kernel
+  have hle : q1 * 2 ^ 129 ≤ q1 * 2 ^ 256 := Nat.mul_le_mul_left q1 hge
+  rw [edMu508_algebraic_eq, Nat.mul_add, Nat.mul_sub]
+  congr 1
+  omega
 
 /-- **Exact Barrett-508 Reduction Theorem (`barrett508_exact`):**
 For EVERY `T < 2 ^ 508`, letting `q1 = T / 2^252` and `q = (q1 * edMu508) / 2^256`:
@@ -120,71 +115,61 @@ theorem barrett508_exact (T : Nat) (hT : T < 2 ^ 508) :
   have hmuLt : edMu508 < 2 ^ 256 := by decide +kernel
   have hq : q < 2 ^ 256 := by
     have hmuPos : 0 < edMu508 := by decide +kernel
-    have hprod : q1 * edMu508 < 2 ^ 256 * 2 ^ 256 :=
-      Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_right hq1 hmuPos)
-        (Nat.mul_le_mul_left _ (Nat.le_of_lt hmuLt))
-    exact Nat.div_lt_of_lt_mul hprod
+    exact Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_right hq1 hmuPos)
+      (Nat.mul_le_mul_left _ (Nat.le_of_lt hmuLt)))
   have hqL_le : q * edL ≤ T := by
     have h1 : q * 2 ^ 256 ≤ q1 * edMu508 := by
-      rw [Nat.mul_comm]; exact Nat.mul_div_le _ _
+      rw [Nat.mul_comm]
+      exact Nat.mul_div_le _ _
     have h2 : q1 * 2 ^ 252 ≤ T := by
-      rw [Nat.mul_comm]; exact Nat.mul_div_le _ _
-    have h3 : q * edL * 2 ^ 508 ≤ T * 2 ^ 508 := by
-      calc q * edL * 2 ^ 508
-          = (q * 2 ^ 256) * edL * 2 ^ 252 := by rw [← h508]; ac_rfl
-        _ ≤ (q1 * edMu508) * edL * 2 ^ 252 :=
-            Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ h1)
-        _ = (q1 * 2 ^ 252) * (edMu508 * edL) := by ac_rfl
-        _ ≤ T * 2 ^ 508 := Nat.mul_le_mul h2 edMu508_mul_edL_le
+      rw [Nat.mul_comm]
+      exact Nat.mul_div_le _ _
+    have h3 : q * edL * 2 ^ 508 ≤ T * 2 ^ 508 := calc
+      q * edL * 2 ^ 508 = (q * 2 ^ 256) * edL * 2 ^ 252 := by
+        rw [← h508]
+        ac_rfl
+      _ ≤ (q1 * edMu508) * edL * 2 ^ 252 := Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ h1)
+      _ = (q1 * 2 ^ 252) * (edMu508 * edL) := by ac_rfl
+      _ ≤ T * 2 ^ 508 := Nat.mul_le_mul h2 edMu508_mul_edL_le
     exact Nat.le_of_mul_le_mul_right h3 h508pos
   have hrem_lt : T - q * edL < 3 * edL := by
-    have hT_lt : T < (q1 + 1) * 2 ^ 252 := by
-      have hdm := Nat.div_add_mod T (2 ^ 252)
-      have hml := Nat.mod_lt T h252pos
-      have : (q1 + 1) * 2 ^ 252 = 2 ^ 252 * q1 + 2 ^ 252 := by
-        rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm]
+    have hdivLt (x m : Nat) (hm : 0 < m) : x < (x / m + 1) * m := by
+      have := Nat.div_add_mod x m
+      have := Nat.mod_lt x hm
+      rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm]
       omega
-    have hq1mu_lt : q1 * edMu508 < (q + 1) * 2 ^ 256 := by
-      have hdm := Nat.div_add_mod (q1 * edMu508) (2 ^ 256)
-      have hml := Nat.mod_lt (q1 * edMu508) h256pos
-      have : (q + 1) * 2 ^ 256 = 2 ^ 256 * q + 2 ^ 256 := by
-        rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm]
-      omega
-    have hA : T * 2 ^ 508 < (q1 + 1) * 2 ^ 252 * (edMu508 + 1) * edL := by
-      have hpos : 0 < (q1 + 1) * 2 ^ 252 := Nat.mul_pos (Nat.succ_pos _) h252pos
-      calc T * 2 ^ 508
-          < ((q1 + 1) * 2 ^ 252) * 2 ^ 508 := Nat.mul_lt_mul_of_pos_right hT_lt h508pos
-        _ < ((q1 + 1) * 2 ^ 252) * ((edMu508 + 1) * edL) :=
-            Nat.mul_lt_mul_of_pos_left edMu508_plus1_mul_edL_gt hpos
-        _ = (q1 + 1) * 2 ^ 252 * (edMu508 + 1) * edL := by ac_rfl
+    have hT_lt : T < (q1 + 1) * 2 ^ 252 := hdivLt T _ h252pos
+    have hq1mu_lt : q1 * edMu508 < (q + 1) * 2 ^ 256 := hdivLt _ _ h256pos
+    have hA : T * 2 ^ 508 < (q1 + 1) * 2 ^ 252 * (edMu508 + 1) * edL := calc
+      T * 2 ^ 508 < ((q1 + 1) * 2 ^ 252) * 2 ^ 508 := Nat.mul_lt_mul_of_pos_right hT_lt h508pos
+      _ < ((q1 + 1) * 2 ^ 252) * ((edMu508 + 1) * edL) :=
+          Nat.mul_lt_mul_of_pos_left edMu508_plus1_mul_edL_gt (Nat.mul_pos (Nat.succ_pos _) h252pos)
+      _ = (q1 + 1) * 2 ^ 252 * (edMu508 + 1) * edL := by ac_rfl
     have hB : (q1 + 1) * (edMu508 + 1) * 2 ^ 252 < (q + 3) * 2 ^ 508 := by
       have hexp : (q1 + 1) * (edMu508 + 1) = q1 * edMu508 + q1 + edMu508 + 1 := by
-        rw [Nat.add_mul, Nat.mul_add, Nat.one_mul, Nat.mul_one]; omega
-      rw [hexp, ← h508]
-      have hsum : q1 * edMu508 + q1 + edMu508 + 1 < (q + 3) * 2 ^ 256 := by
-        have hq3 : (q + 3) * 2 ^ 256 = (q + 1) * 2 ^ 256 + 2 ^ 256 + 2 ^ 256 := by
-          rw [show q + 3 = q + 1 + 1 + 1 by omega, Nat.add_mul, Nat.add_mul, Nat.one_mul]
+        rw [Nat.add_mul, Nat.mul_add, Nat.one_mul, Nat.mul_one]
         omega
+      have hq3 : (q + 3) * 2 ^ 256 = (q + 1) * 2 ^ 256 + 2 ^ 256 + 2 ^ 256 := by
+        rw [show q + 3 = q + 1 + 1 + 1 by omega, Nat.add_mul, Nat.add_mul, Nat.one_mul]
+      rw [hexp, ← h508]
       calc (q1 * edMu508 + q1 + edMu508 + 1) * 2 ^ 252
-          < ((q + 3) * 2 ^ 256) * 2 ^ 252 := Nat.mul_lt_mul_of_pos_right hsum h252pos
+          < ((q + 3) * 2 ^ 256) * 2 ^ 252 := Nat.mul_lt_mul_of_pos_right (by omega) h252pos
         _ = (q + 3) * (2 ^ 252 * 2 ^ 256) := by ac_rfl
-    have hB' : (q1 + 1) * 2 ^ 252 * (edMu508 + 1) * edL < (q + 3) * edL * 2 ^ 508 := by
-      calc (q1 + 1) * 2 ^ 252 * (edMu508 + 1) * edL
-          = ((q1 + 1) * (edMu508 + 1) * 2 ^ 252) * edL := by ac_rfl
-        _ < ((q + 3) * 2 ^ 508) * edL := Nat.mul_lt_mul_of_pos_right hB edL_pos
-        _ = (q + 3) * edL * 2 ^ 508 := by ac_rfl
+    have hB' : (q1 + 1) * 2 ^ 252 * (edMu508 + 1) * edL < (q + 3) * edL * 2 ^ 508 := calc
+      (q1 + 1) * 2 ^ 252 * (edMu508 + 1) * edL = ((q1 + 1) * (edMu508 + 1) * 2 ^ 252) * edL := by
+        ac_rfl
+      _ < ((q + 3) * 2 ^ 508) * edL := Nat.mul_lt_mul_of_pos_right hB edL_pos
+      _ = (q + 3) * edL * 2 ^ 508 := by ac_rfl
     have hT_lt3 : T < (q + 3) * edL := Nat.lt_of_mul_lt_mul_right (Nat.lt_trans hA hB')
     have : (q + 3) * edL = q * edL + 3 * edL := Nat.add_mul q 3 edL
     omega
   have hrem_256 : T - q * edL < 2 ^ 256 := Nat.lt_trans hrem_lt edL_mul3_lt
   have hmod : (T - q * edL) % edL = T % edL := by
     have h1 : T = (T - q * edL) + q * edL := (Nat.sub_add_cancel hqL_le).symm
-    have h2 : ((T - q * edL) + q * edL) % edL = (T - q * edL) % edL :=
-      Nat.add_mul_mod_self_right _ _ _
-    rw [← h2, ← h1]
+    rw [h1, Nat.add_mul_mod_self_right, ← h1]
   have hcsub : csubL (csubL (T - q * edL)) = T % edL := by
     unfold csubL
-    have hsubMod : ∀ x, edL ≤ x → (x - edL) % edL = x % edL := fun x hx => by
+    have hsubMod (x : Nat) (hx : edL ≤ x) : (x - edL) % edL = x % edL := by
       rw [← Nat.add_mod_right (x - edL) edL, Nat.sub_add_cancel hx]
     by_cases h1 : edL ≤ T - q * edL
     · simp only [h1, ↓reduceIte]
@@ -237,7 +222,8 @@ private theorem chunk8Limbs_getD :
     | w0 :: w1 :: w2 :: w3 :: w4 :: w5 :: w6 :: w7 :: _ => rfl
     | [] | [_] | [_, _] | [_, _, _] | [_, _, _, _]
     | [_, _, _, _, _] | [_, _, _, _, _, _] | [_, _, _, _, _, _, _] =>
-      simp only [List.length_cons, List.length_nil] at hlen; omega
+      simp only [List.length_cons, List.length_nil] at hlen
+      omega
   | succ k ih =>
     intro hlen
     match ws with
@@ -248,10 +234,13 @@ private theorem chunk8Limbs_getD :
         rw [show 8 * (k + 1) = 8 * k + 8 by omega]
         simp only [List.drop_succ_cons]
       rw [hdrop]
-      exact ih rest (by simp only [List.length_cons] at hlen; omega)
+      exact ih rest (by
+        simp only [List.length_cons] at hlen
+        omega)
     | [] | [_] | [_, _] | [_, _, _] | [_, _, _, _]
     | [_, _, _, _, _] | [_, _, _, _, _, _] | [_, _, _, _, _, _, _] =>
-      simp only [List.length_cons, List.length_nil] at hlen; omega
+      simp only [List.length_cons, List.length_nil] at hlen
+      omega
 
 /-- Precomputed table of `2^i * B` for `i = 0..255` via repeated `edPointDouble`. -/
 def edBasePow2 : Nat → ExtPoint
@@ -485,7 +474,8 @@ theorem ed25519_1core_comb_rodata_cert (c : Fin 2) (idx : Fin 8) :
         fun f => by
     rw [← combRodataFeVals_eq, chunk8Limbs_getD _ _ (by omega), List.drop_drop]
     unfold combRodataFe
-    congr 3; omega
+    congr 3
+    omega
   have h00 := hfe ⟨0, by decide⟩
   have h01 := hfe ⟨1, by decide⟩
   have h02 := hfe ⟨2, by decide⟩
@@ -591,16 +581,20 @@ private theorem signedBitSum_eq (k : Nat) :
       omega
     have hpow : ((2 ^ (m + 1) : Nat) : Int) = 2 * ((2 ^ m : Nat) : Int) := by
       have : 2 ^ (m + 1) = 2 * 2 ^ m := by rw [Nat.pow_succ, Nat.mul_comm]
-      rw [this, Int.natCast_mul]; rfl
+      rw [this, Int.natCast_mul]
+      rfl
     have hpowI : (2 : Int) ^ m = ((2 ^ m : Nat) : Int) := by
-      rw [Int.natCast_pow]; rfl
+      rw [Int.natCast_pow]
+      rfl
     by_cases hb : (k / 2 ^ m) % 2 = 1
     · simp only [hb, ↓reduceIte, Nat.one_mul] at hmod ⊢
-      rw [hmod, Int.natCast_add, hpow, hpowI]; omega
+      rw [hmod, Int.natCast_add, hpow, hpowI]
+      omega
     · have hb0 : (k / 2 ^ m) % 2 = 0 := by omega
       simp only [hb, ↓reduceIte]
       simp only [hb0, Nat.zero_mul, Nat.add_zero] at hmod
-      rw [hmod, hpow, hpowI]; omega
+      rw [hmod, hpow, hpowI]
+      omega
 
 private theorem combStepScalar_bits (c : Fin 2) (b0 b1 b2 b3 : Nat)
     (hb0 : b0 < 2) (hb1 : b1 < 2) (hb2 : b2 < 2) (hb3 : b3 < 2) :
@@ -625,7 +619,8 @@ private theorem combStepScalar_bits (c : Fin 2) (b0 b1 b2 b3 : Nat)
   | 1, _, 0, _, 1, _, 0, _ | 1, _, 0, _, 1, _, 1, _
   | 1, _, 1, _, 0, _, 0, _ | 1, _, 1, _, 0, _, 1, _
   | 1, _, 1, _, 1, _, 0, _ | 1, _, 1, _, 1, _, 1, _ =>
-    simp; try omega
+    simp
+    try omega
 
 private theorem combStepScalar_eq (k : Nat) (c : Fin 2) (j : Nat) :
     let sh := 32 * c.val + j
@@ -706,7 +701,8 @@ private theorem foldl_range_shift_eq (g : Nat → Int) (a b c : Nat) (h : c = a 
     (List.range c).foldl (fun acc i => acc + g i) 0 =
       (List.range a).foldl (fun acc i => acc + g i) 0 +
       (List.range b).foldl (fun acc i => acc + g (a + i)) 0 := by
-  subst h; exact foldl_range_shift_sum g a b
+  subst h
+  exact foldl_range_shift_sum g a b
 
 private theorem foldl_range_rev_sum (f : Nat → Int) (n : Nat) :
     (List.range n).foldl (fun acc t => acc + f (n - 1 - t)) 0 =
@@ -720,9 +716,11 @@ private theorem foldl_range_rev_sum (f : Nat → Int) (n : Nat) :
       rw [h1, List.foldl_cons, List.foldl_map]
       have hcongr : (List.range m).foldl (fun acc x => acc + f (m - (x + 1))) (0 + f (m - 0)) =
           (List.range m).foldl (fun acc x => acc + f (m - 1 - x)) (0 + f m) := by
-        congr 1; funext acc x
+        congr 1
+        funext acc x
         rw [show m - (x + 1) = m - 1 - x by omega]
-      rw [hcongr, foldl_add_init]; omega
+      rw [hcongr, foldl_add_init]
+      omega
     simp only [Nat.add_sub_cancel]
     rw [hL, ih, List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
     omega
@@ -732,33 +730,20 @@ private theorem foldl_range_8blocks (g : Nat → Int) (m : Nat) :
       (g (7 * m + j) + g (5 * m + j) + g (3 * m + j) + g (1 * m + j) +
        g (6 * m + j) + g (4 * m + j) + g (2 * m + j) + g j)) 0 =
     (List.range (8 * m)).foldl (fun acc i => acc + g i) 0 := by
-  have hsplit : ∀ (l : List Nat) (a b : Nat → Int),
+  have hsplit (l : List Nat) (a b : Nat → Int) :
       l.foldl (fun acc i => acc + (a i + b i)) 0 =
       l.foldl (fun acc i => acc + a i) 0 + l.foldl (fun acc i => acc + b i) 0 := by
-    intro l a b
-    have aux : ∀ (init1 init2 : Int),
+    have aux (init1 init2 : Int) :
         l.foldl (fun acc i => acc + (a i + b i)) (init1 + init2) =
         l.foldl (fun acc i => acc + a i) init1 + l.foldl (fun acc i => acc + b i) init2 := by
-      induction l with
-      | nil => intros; rfl
+      induction l generalizing init1 init2 with
+      | nil => rfl
       | cons x xs ih =>
-        intro init1 init2
-        simp only [List.foldl_cons]
-        have heq : init1 + init2 + (a x + b x) = (init1 + a x) + (init2 + b x) := by omega
-        rw [heq, ih]
+        simp only [List.foldl_cons, show init1 + init2 + (a x + b x) =
+          (init1 + a x) + (init2 + b x) by omega]
+        exact ih _ _
     simpa using aux 0 0
-  rw [hsplit (List.range m) (fun j => g (7 * m + j) + g (5 * m + j) + g (3 * m + j) +
-      g (1 * m + j) + g (6 * m + j) + g (4 * m + j) + g (2 * m + j)) (fun j => g j)]
-  rw [hsplit (List.range m) (fun j => g (7 * m + j) + g (5 * m + j) + g (3 * m + j) +
-      g (1 * m + j) + g (6 * m + j) + g (4 * m + j)) (fun j => g (2 * m + j))]
-  rw [hsplit (List.range m) (fun j => g (7 * m + j) + g (5 * m + j) + g (3 * m + j) +
-      g (1 * m + j) + g (6 * m + j)) (fun j => g (4 * m + j))]
-  rw [hsplit (List.range m) (fun j => g (7 * m + j) + g (5 * m + j) + g (3 * m + j) +
-      g (1 * m + j)) (fun j => g (6 * m + j))]
-  rw [hsplit (List.range m) (fun j => g (7 * m + j) + g (5 * m + j) + g (3 * m + j))
-      (fun j => g (1 * m + j))]
-  rw [hsplit (List.range m) (fun j => g (7 * m + j) + g (5 * m + j)) (fun j => g (3 * m + j))]
-  rw [hsplit (List.range m) (fun j => g (7 * m + j)) (fun j => g (5 * m + j))]
+  repeat rw [hsplit (List.range m)]
   rw [foldl_range_shift_eq g (7 * m) m (8 * m) (by omega),
       foldl_range_shift_eq g (6 * m) m (7 * m) (by omega),
       foldl_range_shift_eq g (5 * m) m (6 * m) (by omega),
@@ -767,14 +752,6 @@ private theorem foldl_range_8blocks (g : Nat → Int) (m : Nat) :
       foldl_range_shift_eq g (2 * m) m (3 * m) (by omega),
       foldl_range_shift_eq g (1 * m) m (2 * m) (by omega),
       show 1 * m = m by omega]
-  generalize (List.range m).foldl (fun acc i => acc + g i) 0 = s0
-  generalize (List.range m).foldl (fun acc i => acc + g (m + i)) 0 = s1
-  generalize (List.range m).foldl (fun acc i => acc + g (2 * m + i)) 0 = s2
-  generalize (List.range m).foldl (fun acc i => acc + g (3 * m + i)) 0 = s3
-  generalize (List.range m).foldl (fun acc i => acc + g (4 * m + i)) 0 = s4
-  generalize (List.range m).foldl (fun acc i => acc + g (5 * m + i)) 0 = s5
-  generalize (List.range m).foldl (fun acc i => acc + g (6 * m + i)) 0 = s6
-  generalize (List.range m).foldl (fun acc i => acc + g (7 * m + i)) 0 = s7
   omega
 
 theorem combScalarAccum_32_eq {r : Nat} (hr : ValidCombScalar r) :
@@ -786,17 +763,13 @@ theorem combScalarAccum_32_eq {r : Nat} (hr : ValidCombScalar r) :
   rw [h1]
   let g : Nat → Int := fun i =>
     (if (k / 2 ^ i) % 2 = 1 then (1 : Int) else -1) * (2 : Int) ^ i
-  have hstep : ∀ j : Nat,
+  have hstep (j : Nat) :
       (combStepScalar ⟨1, by decide⟩ (combDigit k ⟨1, by decide⟩ j) +
        combStepScalar ⟨0, by decide⟩ (combDigit k ⟨0, by decide⟩ j)) * (2 : Int) ^ j =
       g (7 * 32 + j) + g (5 * 32 + j) + g (3 * 32 + j) + g (1 * 32 + j) +
       g (6 * 32 + j) + g (4 * 32 + j) + g (2 * 32 + j) + g j := by
-    intro j
-    rw [Int.add_mul]
-    have hc1 := combStepScalar_eq k ⟨1, by decide⟩ j
-    have hc0 := combStepScalar_eq k ⟨0, by decide⟩ j
-    dsimp only [g] at hc1 hc0 ⊢
-    rw [hc1, hc0]
+    rw [Int.add_mul, combStepScalar_eq k ⟨1, by decide⟩ j, combStepScalar_eq k ⟨0, by decide⟩ j]
+    dsimp only [g]
     rw [show 192 + (32 * 1 + j) = 7 * 32 + j by omega,
         show 128 + (32 * 1 + j) = 5 * 32 + j by omega,
         show 64 + (32 * 1 + j) = 3 * 32 + j by omega,
@@ -805,14 +778,6 @@ theorem combScalarAccum_32_eq {r : Nat} (hr : ValidCombScalar r) :
         show 128 + (32 * 0 + j) = 4 * 32 + j by omega,
         show 64 + (32 * 0 + j) = 2 * 32 + j by omega,
         show 32 * 0 + j = j by omega]
-    generalize g (7 * 32 + j) = a7
-    generalize g (5 * 32 + j) = a5
-    generalize g (3 * 32 + j) = a3
-    generalize g (1 * 32 + j) = a1
-    generalize g (6 * 32 + j) = a6
-    generalize g (4 * 32 + j) = a4
-    generalize g (2 * 32 + j) = a2
-    generalize g j = a0
     omega
   have hrev := foldl_range_rev_sum (fun j =>
       (combStepScalar ⟨1, by decide⟩ (combDigit k ⟨1, by decide⟩ j) +
@@ -825,21 +790,13 @@ theorem combScalarAccum_32_eq {r : Nat} (hr : ValidCombScalar r) :
       (List.range 32).foldl (fun (acc : Int) t =>
       acc + (combStepScalar ⟨1, by decide⟩ (combDigit k ⟨1, by decide⟩ (31 - t)) +
              combStepScalar ⟨0, by decide⟩ (combDigit k ⟨0, by decide⟩ (31 - t))) *
-        (2 : Int) ^ (31 - t)) 0 from rfl, hrev]
-  have hcongr : (List.range 32).foldl (fun acc j => acc +
-      (combStepScalar ⟨1, by decide⟩ (combDigit k ⟨1, by decide⟩ j) +
-       combStepScalar ⟨0, by decide⟩ (combDigit k ⟨0, by decide⟩ j)) * (2 : Int) ^ j) 0 =
-      (List.range 32).foldl (fun acc j => acc +
-        (g (7 * 32 + j) + g (5 * 32 + j) + g (3 * 32 + j) + g (1 * 32 + j) +
-         g (6 * 32 + j) + g (4 * 32 + j) + g (2 * 32 + j) + g j)) 0 :=
+        (2 : Int) ^ (31 - t)) 0 from rfl, hrev,
     congrArg (fun f => (List.range 32).foldl f 0)
-      (funext fun acc => funext fun j => congrArg (acc + ·) (hstep j))
-  rw [hcongr, foldl_range_8blocks g 32]
+      (funext fun acc => funext fun j => congrArg (acc + ·) (hstep j)),
+    foldl_range_8blocks g 32]
   have h256' : (List.range (8 * 32)).foldl (fun acc i => acc + g i) 0 =
       2 * (k : Int) - ((2 ^ 256 : Nat) : Int) + 1 := by
-    have := signedBitSum_eq k (8 * 32)
-    rw [show 2 ^ (8 * 32) = 2 ^ 256 from rfl, Nat.mod_eq_of_lt hkLt] at this
-    exact this
+    simpa [Nat.mod_eq_of_lt hkLt] using signedBitSum_eq k (8 * 32)
   rw [h256']
   have hEqI : (2 : Int) * (k : Int) + 1 = (edOddAdjust r : Int) + ((2 ^ 256 : Nat) : Int) := by
     exact_mod_cast hkEq

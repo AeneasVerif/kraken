@@ -212,13 +212,16 @@ theorem feMul_red_prefold_exact (p7 p15 : BitVec 32) :
   have hm := bv32_mul_mulhu p15 38#32
   simp only [show (38#32 : BitVec 32).toNat = 38 from rfl] at hm
   have ha := bv32_add_carry p7 (p15 * 38#32)
-  have hhiLt : (rvMulhu p15 38#32).toNat ≤ 37 := by have := p15.isLt; omega
+  have hhiLt : (rvMulhu p15 38#32).toNat ≤ 37 := by
+    have := p15.isLt
+    omega
   have hcLt : (if p7 + p15 * 38#32 < p15 * 38#32 then 1#32 else 0#32).toNat ≤ 1 := by
     split <;> decide
   have hhVal : (rvMulhu p15 38#32 + (if p7 + p15 * 38#32 < p15 * 38#32 then 1#32 else 0#32)).toNat =
       (rvMulhu p15 38#32).toNat + (if p7 + p15 * 38#32 < p15 * 38#32 then 1#32 else 0#32).toNat :=
         by
-    rw [BitVec.toNat_add]; omega
+    rw [BitVec.toNat_add]
+    omega
   have hs31 : ((p7 + p15 * 38#32) >>> 31).toNat = (p7 + p15 * 38#32).toNat / 2 ^ 31 := by
     simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
   have htop : (((rvMulhu p15 38#32 + (if p7 + p15 * 38#32 <
@@ -231,26 +234,35 @@ theorem feMul_red_prefold_exact (p7 p15 : BitVec 32) :
       p15 * 38#32 then 1#32 else 0#32)).toNat * 2 < 2 ^ 32 := by omega
     rw [Nat.mod_eq_of_lt hlt2]
     have hb01 : (p7 + p15 * 38#32).toNat / 2 ^ 31 = 0 ∨ (p7 + p15 * 38#32).toNat / 2 ^ 31 = 1 := by
-      have := (p7 + p15 * 38#32).isLt; omega
+      have := (p7 + p15 * 38#32).isLt
+      omega
     rcases hb01 with h0 | h1
     · rw [h0, Nat.or_zero, Nat.add_zero, Nat.mul_comm]
     · rw [h1]
-      apply Nat.eq_of_testBit_eq; intro i; cases i with
+      apply Nat.eq_of_testBit_eq
+      intro i
+      cases i with
       | zero => simp [Nat.testBit_zero]
       | succ k =>
         rw [Nat.testBit_or, show (1 : Nat).testBit (k + 1) = false by
           rw [Nat.testBit_lt_two_pow (by
             have : 2 ^ 1 ≤ 2 ^ (k + 1) :=
-              Nat.pow_le_pow_right (by decide : 0 < 2) (by omega : 1 ≤ k + 1); omega)],
+              Nat.pow_le_pow_right (by decide : 0 < 2) (by omega : 1 ≤ k + 1)
+            omega)],
           Bool.or_false, Nat.testBit_succ, Nat.testBit_succ]
-        congr 1; omega
+        congr 1
+        omega
   have hlo31 : (((p7 + p15 * 38#32) <<< 1) >>> 1).toNat = (p7 + p15 * 38#32).toNat % 2 ^ 31 := by
     simp only [BitVec.toNat_ushiftRight, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq,
-      Nat.shiftRight_eq_div_pow]; have := (p7 + p15 * 38#32).isLt; omega
+      Nat.shiftRight_eq_div_pow]
+    have := (p7 + p15 * 38#32).isLt
+    omega
   have hcEq : (if p7 + p15 * 38#32 < p15 * 38#32 then 1#32 else 0#32).toNat =
       if p7 + p15 * 38#32 < p15 * 38#32 then 1 else 0 := by split <;> rfl
   refine ⟨by omega, by omega, ?_, by omega⟩
-  rw [BitVec.toNat_mul, htop]; simp only [BitVec.toNat_ofNat]; omega
+  rw [BitVec.toNat_mul, htop]
+  simp only [BitVec.toNat_ofNat]
+  omega
 
 theorem feMul_red_step_exact (lo hi cin : BitVec 32) (_hcin : cin.toNat ≤ 1463) :
     let plo := hi * 38#32
@@ -266,7 +278,9 @@ theorem feMul_red_step_exact (lo hi cin : BitVec 32) (_hcin : cin.toNat ≤ 1463
   simp only [show (38#32 : BitVec 32).toNat = 38 from rfl] at hm
   have h1 := bv32_add_carry (hi * 38#32) cin
   have h2 := bv32_add_carry lo (hi * 38#32 + cin)
-  have hphi : (rvMulhu hi 38#32).toNat ≤ 37 := by have := hi.isLt; omega
+  have hphi : (rvMulhu hi 38#32).toNat ≤ 37 := by
+    have := hi.isLt
+    omega
   have hc1 : (if hi * 38#32 + cin < cin then 1#32 else 0#32).toNat =
       if hi * 38#32 + cin < cin then 1 else 0 := by split <;> rfl
   have hc2 : (if lo + (hi * 38#32 + cin) < hi * 38#32 + cin then 1#32 else 0#32).toNat =
@@ -305,7 +319,9 @@ theorem bv32_wmac_pp_exact (w ai y cin : BitVec 32) :
       if w + (ai * y + cin) < ai * y + cin then 1 else 0 := by split <;> rfl
   have hsumLt : (rvMulhu ai y).toNat + (if ai * y + cin < cin then 1 else 0) +
       (if w + (ai * y + cin) < ai * y + cin then 1 else 0) < 2 ^ 32 := by
-    have := w.isLt; have := cin.isLt; omega
+    have := w.isLt
+    have := cin.isLt
+    omega
   have hcout : ((rvMulhu ai y + (if ai * y + cin < cin then 1#32 else 0#32)) +
       (if w + (ai * y + cin) < ai * y + cin then 1#32 else 0#32)).toNat =
       (rvMulhu ai y).toNat + (if ai * y + cin < cin then 1#32 else 0#32).toNat +
@@ -362,27 +378,36 @@ theorem execOpsPure_core1P2Step (fs : FastState) (dstW srcW idx : Nat)
     (∀ a : BitVec 10, a ≠ BitVec.ofNat 10 (dstW + idx) → s'.mem a = fs.mem a) ∧
     (∀ r, r ∈ [.x2, .x8, .x9, .x3, .x4, .x10, .x11, .x12] → s'.getR r = fs.getR r) ∧
     s'.f0 = fs.f0 ∧ s'.f1 = fs.f1 ∧ s'.f2 = fs.f2 ∧ s'.f3 = fs.f3 := by
-  subst hb; subst hsp
+  subst hb
+  subst hsp
   have h1 := extractWordIdx_add srcW idx hsHi
   have h2 := extractWordIdx_add dstW idx hdHi
   have hlwS := bv32_lw_ready srcW (4 * idx) (by omega) (by omega)
   have hlwD := bv32_lw_ready dstW (4 * idx) (by omega) (by omega)
-  have hswOk :=
-    bv32_sw_ready dstW (4 * idx) (by rw [core1_imageBytes_eq]; omega) (by omega) (by omega)
-  -- Split `core1P2StepOps` into prefix (11 ops) + 3 `core1WmacPpOps`
+  have hswOk := bv32_sw_ready dstW (4 * idx) (core1_imageBytes_eq ▸ by omega) (by omega) (by omega)
   dsimp only [core1P2StepOps]
   simp only [opsReady_append, execOpsPure_append]
   let pref : List FastOp :=
     [.lw .x27 .x12 (BitVec.ofNat 32 (4 * idx)), .mul .x13 .x8 .x27, .mulhu .x1 .x8 .x27,
-    .lw .x14 .x11 (BitVec.ofNat 32 (4 * idx)), .add .x13 .x13 .x14, .sltu .x15 .x13 .x14,
-    .add .x13 .x13 w0, .sw .x13 .x11 (BitVec.ofNat 32 (4 * idx)), .sltu .x14 .x13 w0,
-    .add .x1 .x1 .x15, .add .x1 .x1 .x14]
+     .lw .x14 .x11 (BitVec.ofNat 32 (4 * idx)), .add .x13 .x13 .x14, .sltu .x15 .x13 .x14,
+     .add .x13 .x13 w0, .sw .x13 .x11 (BitVec.ofNat 32 (4 * idx)), .sltu .x14 .x13 w0,
+     .add .x1 .x1 .x15, .add .x1 .x1 .x14]
   obtain ⟨sp, hsp_eq⟩ : ∃ x, x = execOpsPure pref fs := ⟨_, rfl⟩
   rw [← hsp_eq]
-  have hw0ne : w0 ≠ .x1 ∧ w0 ≠ .x13 ∧ w0 ≠ .x14 ∧ w0 ≠ .x15 ∧ w0 ≠ .x27 ∧ w0 ≠ .x8 ∧ w0 ≠ .x9 ∧
-    w0 ≠ .x3 ∧ w0 ≠ .x4 := by
-    rcases hwPerm with ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl,
-      rfl, rfl, rfl⟩ <;> decide
+  have hwDisj (r : SReg) (hr : r ∈ [w0, w1, w2, w3]) :
+      r ≠ .x0 ∧ r ≠ .x1 ∧ r ≠ .x2 ∧ r ≠ .x3 ∧ r ≠ .x4 ∧ r ≠ .x8 ∧ r ≠ .x9 ∧
+      r ≠ .x10 ∧ r ≠ .x11 ∧ r ≠ .x12 ∧ r ≠ .x13 ∧ r ≠ .x14 ∧ r ≠ .x15 ∧ r ≠ .x27 := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
+    rcases hwPerm with ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ |
+      ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ <;>
+      rcases hr with rfl | rfl | rfl | rfl <;> decide
+  have hwNe : w0 ≠ w1 ∧ w0 ≠ w2 ∧ w0 ≠ w3 ∧ w1 ≠ w2 ∧ w1 ≠ w3 ∧ w2 ≠ w3 := by
+    rcases hwPerm with ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ |
+      ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ <;> decide
+  have h0d := hwDisj w0 (by simp)
+  have h1d := hwDisj w1 (by simp)
+  have h2d := hwDisj w2 (by simp)
+  have h3d := hwDisj w3 (by simp)
   have hPref : opsReady ed25519_1core.imageBytes pref fs ∧
       (sp.mem (BitVec.ofNat 10 (dstW + idx))).toNat + 2 ^ 32 * (sp.getR .x1).toNat =
         (fs.mem (BitVec.ofNat 10 (dstW + idx))).toNat + (fs.getR w0).toNat +
@@ -391,179 +416,101 @@ theorem execOpsPure_core1P2Step (fs : FastState) (dstW srcW idx : Nat)
       (∀ a, a ≠ BitVec.ofNat 10 (dstW + idx) → sp.mem a = fs.mem a) ∧
       (∀ r, r ≠ .x27 → r ≠ .x13 → r ≠ .x14 → r ≠ .x15 → r ≠ .x1 → sp.getR r = fs.getR r) ∧
       sp.f0 = fs.f0 ∧ sp.f1 = fs.f1 ∧ sp.f2 = fs.f2 ∧ sp.f3 = fs.f3 := by
-    have hEx0 : ((fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx)) +
-      fs.mem (BitVec.ofNat 10 (dstW + idx))) +
-        fs.getR w0).toNat +
-          2 ^ 32 * ((rvMulhu (fs.getR .x8) (fs.mem (BitVec.ofNat 10 (srcW + idx))) +
-          (if fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx)) +
-            fs.mem (BitVec.ofNat 10 (dstW + idx)) <
-              fs.mem (BitVec.ofNat 10 (dstW + idx)) then 1#32 else 0#32)) +
-          (if fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx)) +
-            fs.mem (BitVec.ofNat 10 (dstW + idx)) + fs.getR w0 <
-              fs.getR w0 then 1#32 else 0#32)).toNat =
-        (fs.mem (BitVec.ofNat 10 (dstW + idx))).toNat + (fs.getR w0).toNat +
-        (fs.getR .x8).toNat * (fs.mem (BitVec.ofNat 10 (srcW + idx))).toNat := by
-      have hm := bv32_mul_mulhu (fs.getR .x8) (fs.mem (BitVec.ofNat 10 (srcW + idx)))
-      have ha1' :=
-        bv32_add_carry (fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW +
-        idx))) (fs.mem (BitVec.ofNat 10 (dstW + idx)))
-      have ha2' :=
-        bv32_add_carry (fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx)) +
-        fs.mem (BitVec.ofNat 10 (dstW + idx))) (fs.getR w0)
-      have hprod : (fs.getR .x8).toNat * (fs.mem (BitVec.ofNat 10 (srcW + idx))).toNat ≤
-          (2 ^ 32 - 1) * (2 ^ 32 - 1) :=
-        Nat.mul_le_mul (Nat.le_sub_one_of_lt (fs.getR .x8).isLt)
-          (Nat.le_sub_one_of_lt (fs.mem (BitVec.ofNat 10 (srcW + idx))).isLt)
-      have hc1 : (if fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx)) +
-        fs.mem (BitVec.ofNat 10 (dstW + idx)) <
-          fs.mem (BitVec.ofNat 10 (dstW + idx)) then 1#32 else 0#32).toNat =
-          if fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx)) +
-            fs.mem (BitVec.ofNat 10 (dstW + idx)) <
-            fs.mem (BitVec.ofNat 10 (dstW + idx)) then 1 else 0 := by split <;> rfl
-      have hc2 : (if fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx)) +
-        fs.mem (BitVec.ofNat 10 (dstW + idx)) + fs.getR w0 <
-          fs.getR w0 then 1#32 else 0#32).toNat =
-          if fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx)) +
-            fs.mem (BitVec.ofNat 10 (dstW + idx)) + fs.getR w0 <
-            fs.getR w0 then 1 else 0 := by split <;> rfl
-      have hsumLt : (rvMulhu (fs.getR .x8) (fs.mem (BitVec.ofNat 10 (srcW + idx)))).toNat +
-          (if fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx)) +
-            fs.mem (BitVec.ofNat 10 (dstW + idx)) <
-            fs.mem (BitVec.ofNat 10 (dstW + idx)) then 1 else 0) +
-          (if fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx)) +
-            fs.mem (BitVec.ofNat 10 (dstW + idx)) + fs.getR w0 <
-            fs.getR w0 then 1 else 0) < 2 ^ 32 := by
-        have := (fs.mem (BitVec.ofNat 10 (dstW + idx))).isLt
-        have := (fs.getR w0).isLt; omega
-      have hs : ((rvMulhu (fs.getR .x8) (fs.mem (BitVec.ofNat 10 (srcW + idx))) +
-          (if fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx)) +
-            fs.mem (BitVec.ofNat 10 (dstW + idx)) <
-              fs.mem (BitVec.ofNat 10 (dstW + idx)) then 1#32 else 0#32)) +
-          (if fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx)) +
-            fs.mem (BitVec.ofNat 10 (dstW + idx)) + fs.getR w0 <
-              fs.getR w0 then 1#32 else 0#32)).toNat =
-          (rvMulhu (fs.getR .x8) (fs.mem (BitVec.ofNat 10 (srcW + idx)))).toNat +
-          (if fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx)) +
-            fs.mem (BitVec.ofNat 10 (dstW + idx)) <
-              fs.mem (BitVec.ofNat 10 (dstW + idx)) then 1#32 else 0#32).toNat +
-          (if fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx)) +
-            fs.mem (BitVec.ofNat 10 (dstW + idx)) + fs.getR w0 <
-              fs.getR w0 then 1#32 else 0#32).toNat := by
-        rw [BitVec.toNat_add, BitVec.toNat_add, hc1, hc2,
-          Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-      rw [hs, hc1, hc2]
-      generalize (rvMulhu (fs.getR .x8) (fs.mem (BitVec.ofNat 10 (srcW + idx)))).toNat = H at hm ⊢
-      generalize (fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx))).toNat = L at hm ha1' ⊢
-      generalize (fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx)) +
-        fs.mem (BitVec.ofNat 10 (dstW + idx))).toNat = A at ha1' ha2' ⊢
-      generalize (fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx)) +
-        fs.mem (BitVec.ofNat 10 (dstW + idx)) + fs.getR w0).toNat = W at ha2' ⊢
-      generalize (if fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx)) +
-        fs.mem (BitVec.ofNat 10 (dstW + idx)) <
-          fs.mem (BitVec.ofNat 10 (dstW + idx)) then 1 else 0) = C1 at ha1' ⊢
-      generalize (if fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx)) +
-        fs.mem (BitVec.ofNat 10 (dstW + idx)) + fs.getR w0 <
-          fs.getR w0 then 1 else 0) = C2 at ha2' ⊢
-      omega
-    rw [hsp_eq]; dsimp only [pref, opsReady, execOpsPure, execOpPure, fastOpReady]
+    have hEx0 := bv32_wmac_pp_exact (fs.getR w0) (fs.getR .x8)
+      (fs.mem (BitVec.ofNat 10 (srcW + idx))) (fs.mem (BitVec.ofNat 10 (dstW + idx)))
+    have hcomm : fs.getR w0 + (fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx)) +
+        fs.mem (BitVec.ofNat 10 (dstW + idx))) =
+        (fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx)) +
+          fs.mem (BitVec.ofNat 10 (dstW + idx))) + fs.getR w0 := BitVec.add_comm _ _
+    have hltComm : ((fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx)) +
+        fs.mem (BitVec.ofNat 10 (dstW + idx))) + fs.getR w0 <
+          fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx)) +
+            fs.mem (BitVec.ofNat 10 (dstW + idx))) ↔
+        ((fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx)) +
+          fs.mem (BitVec.ofNat 10 (dstW + idx))) + fs.getR w0 < fs.getR w0) := by
+      have ha := bv32_add_carry (fs.getR w0)
+        (fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx)) +
+          fs.mem (BitVec.ofNat 10 (dstW + idx)))
+      have hb := bv32_add_carry
+        (fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx)) +
+          fs.mem (BitVec.ofNat 10 (dstW + idx))) (fs.getR w0)
+      rw [hcomm] at ha
+      by_cases c1 : fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx)) +
+          fs.mem (BitVec.ofNat 10 (dstW + idx)) + fs.getR w0 <
+          fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx)) +
+            fs.mem (BitVec.ofNat 10 (dstW + idx)) <;>
+        by_cases c2 : fs.getR .x8 * fs.mem (BitVec.ofNat 10 (srcW + idx)) +
+          fs.mem (BitVec.ofNat 10 (dstW + idx)) + fs.getR w0 < fs.getR w0 <;>
+        simp only [c1, c2, ↓reduceIte] at ha hb ⊢ <;> omega
+    dsimp only at hEx0
+    simp only [hcomm, hltComm] at hEx0
+    rw [hsp_eq]
+    dsimp only [pref, opsReady, execOpsPure, execOpPure, fastOpReady]
     simp only [core1_getR_setR_ite, getR_writeMem, core1_mem_writeMem_ite, mem_setR,
       f0_setR, f1_setR, f2_setR, f3_setR, f0_writeMem, f1_writeMem, f2_writeMem, f3_writeMem,
-      reduceCtorEq, ↓reduceIte, ha1, ha2, h1, h2, hlwS.1, hlwS.2, hlwD.1, hlwD.2,
-      hswOk.1, hw0ne.1, hw0ne.2.1, hw0ne.2.2.1,
-      hw0ne.2.2.2.1, hw0ne.2.2.2.2.1, true_and, and_true]
-    refine ⟨hEx0, fun a hne => by simp [hne], fun r h27 h13 h14 h15 h1 => ?_⟩
+      reduceCtorEq, ↓reduceIte, ha1, ha2, h1, h2, hlwS.1, hlwS.2, hlwD.1, hlwD.2, hswOk.1,
+      h0d.2.1, h0d.2.2.2.2.2.2.2.2.2.2.1, h0d.2.2.2.2.2.2.2.2.2.2.2.1,
+      h0d.2.2.2.2.2.2.2.2.2.2.2.2.1, h0d.2.2.2.2.2.2.2.2.2.2.2.2.2, true_and, and_true]
+    refine ⟨by omega, fun a hne => by simp [hne], fun r h27 h13 h14 h15 h1 => ?_⟩
     simp [h27, h13, h14, h15, h1]
-  -- Apply `execOpsPure_core1WmacPp` 3 times!
   have hW1 := execOpsPure_core1WmacPp sp .x9 w1 .x1 .x14
-    (by decide) (by decide)
-      (by rcases hwPerm with
-      ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;>
-      decide) (by decide)
-    (by rcases hwPerm with
-      ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;> decide)
-    (by rcases hwPerm with
-      ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;> decide)
-    (by rcases hwPerm with
-      ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;> decide)
-    (by rcases hwPerm with
-      ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;> decide)
-    (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by rcases hwPerm with
-      ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;>
-      decide) (by decide)
-    (by rcases hwPerm with
-      ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;>
-      decide) (by decide)
+    (by decide) (by decide) h1d.2.2.2.2.2.2.1.symm (by decide)
+    h1d.2.2.2.2.2.2.2.2.2.2.1 h1d.2.2.2.2.2.2.2.2.2.2.2.2.1 h1d.2.2.2.2.2.2.2.2.2.2.2.2.2
+    h1d.2.2.2.2.2.2.2.2.2.2.2.1 (by decide) (by decide) (by decide) (by decide) (by decide)
+    h1d.2.1.symm (by decide) h1d.1 (by decide)
   obtain ⟨s1, hs1⟩ : ∃ x, x = execOpsPure (core1WmacPpOps .x9 w1 .x1 .x14) sp := ⟨_, rfl⟩
   rw [← hs1] at hW1 ⊢
   have hW2 := execOpsPure_core1WmacPp s1 .x3 w2 .x14 .x1
-    (by decide) (by decide)
-      (by rcases hwPerm with
-      ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;>
-      decide) (by decide)
-    (by rcases hwPerm with
-      ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;> decide)
-    (by rcases hwPerm with
-      ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;> decide)
-    (by rcases hwPerm with
-      ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;> decide)
-    (by rcases hwPerm with
-      ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;> decide)
-    (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by rcases hwPerm with
-      ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;>
-      decide) (by decide)
-    (by rcases hwPerm with
-      ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;>
-      decide) (by decide)
+    (by decide) (by decide) h2d.2.2.2.1.symm (by decide)
+    h2d.2.2.2.2.2.2.2.2.2.2.1 h2d.2.2.2.2.2.2.2.2.2.2.2.2.1 h2d.2.2.2.2.2.2.2.2.2.2.2.2.2
+    h2d.2.1 (by decide) (by decide) (by decide) (by decide) (by decide)
+    h2d.2.2.2.2.2.2.2.2.2.2.2.1.symm (by decide) h2d.1 (by decide)
   obtain ⟨s2, hs2⟩ : ∃ x, x = execOpsPure (core1WmacPpOps .x3 w2 .x14 .x1) s1 := ⟨_, rfl⟩
   rw [← hs2] at hW2 ⊢
   have hW3 := execOpsPure_core1WmacPp s2 .x4 w3 .x1 w0
-    (by decide) (by decide)
-      (by rcases hwPerm with
-      ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;> decide)
-    (by rcases hwPerm with
-      ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;> decide)
-    (by rcases hwPerm with
-      ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;> decide)
-    (by rcases hwPerm with
-      ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;> decide)
-    (by rcases hwPerm with
-      ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;> decide)
-    (by rcases hwPerm with
-      ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;> decide)
-    (by rcases hwPerm with
-      ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;> decide)
-    (by rcases hwPerm with
-      ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;> decide)
-    (by rcases hwPerm with
-      ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;> decide)
-    (by decide) (by decide)
-    (by rcases hwPerm with
-      ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;> decide)
-    (by rcases hwPerm with
-      ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;> decide)
-    (by rcases hwPerm with
-      ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;> decide)
-    (by rcases hwPerm with
-      ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;> decide)
+    (by decide) (by decide) h3d.2.2.2.2.1.symm h0d.2.2.2.2.1.symm
+    h3d.2.2.2.2.2.2.2.2.2.2.1 h3d.2.2.2.2.2.2.2.2.2.2.2.2.1 h3d.2.2.2.2.2.2.2.2.2.2.2.2.2
+    hwNe.2.2.1.symm h0d.2.2.2.2.2.2.2.2.2.2.1 h0d.2.2.2.2.2.2.2.2.2.2.2.2.1
+    h0d.2.2.2.2.2.2.2.2.2.2.2.2.2 (by decide) (by decide) h3d.2.1.symm h0d.2.1.symm h3d.1 h0d.1
   obtain ⟨s3, hs3⟩ : ∃ x, x = execOpsPure (core1WmacPpOps .x4 w3 .x1 w0) s2 := ⟨_, rfl⟩
   rw [← hs3] at hW3 ⊢
+  have hKeep (r : SReg) (h13 : r ≠ .x13) (h14 : r ≠ .x14) (h15 : r ≠ .x15)
+      (h1 : r ≠ .x1) (h27 : r ≠ .x27) (hw0 : r ≠ w0) (hw1 : r ≠ w1) (hw2 : r ≠ w2)
+      (hw3 : r ≠ w3) : s3.getR r = fs.getR r :=
+    (hW3.2.2.1 r h13 h15 hw3 hw0).trans ((hW2.2.2.1 r h13 h15 hw2 h1).trans
+      ((hW1.2.2.1 r h13 h15 hw1 h14).trans (hPref.2.2.2.2.1 r h27 h13 h14 h15 h1)))
   refine ⟨⟨⟨⟨hPref.1, hW1.1⟩, hW2.1⟩, hW3.1⟩, ?_,
-    fun a hne => by rw [hW3.2.2.2.1, hW2.2.2.2.1, hW1.2.2.2.1]; exact hPref.2.2.2.1 a hne,
+    fun a hne => by
+      rw [hW3.2.2.2.1, hW2.2.2.2.1, hW1.2.2.2.1]
+      exact hPref.2.2.2.1 a hne,
     fun r hr => by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-      rcases hwPerm with ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;>
-        rcases hr with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;>
-        exact (hW3.2.2.1 _ (by decide) (by decide) (by decide) (by decide)).trans
-          ((hW2.2.2.1 _ (by decide) (by decide) (by decide) (by decide)).trans
-            ((hW1.2.2.1 _ (by decide) (by decide) (by decide) (by decide)).trans
-              (hPref.2.2.2.2.1 _ (by decide) (by decide) (by decide) (by decide) (by decide)))),
+      rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+        first
+        | exact hKeep _ (by decide) (by decide) (by decide) (by decide) (by decide)
+            h0d.2.2.1.symm h1d.2.2.1.symm h2d.2.2.1.symm h3d.2.2.1.symm
+        | exact hKeep _ (by decide) (by decide) (by decide) (by decide) (by decide)
+            h0d.2.2.2.2.2.1.symm h1d.2.2.2.2.2.1.symm h2d.2.2.2.2.2.1.symm h3d.2.2.2.2.2.1.symm
+        | exact hKeep _ (by decide) (by decide) (by decide) (by decide) (by decide)
+            h0d.2.2.2.2.2.2.1.symm h1d.2.2.2.2.2.2.1.symm h2d.2.2.2.2.2.2.1.symm
+            h3d.2.2.2.2.2.2.1.symm
+        | exact hKeep _ (by decide) (by decide) (by decide) (by decide) (by decide)
+            h0d.2.2.2.1.symm h1d.2.2.2.1.symm h2d.2.2.2.1.symm h3d.2.2.2.1.symm
+        | exact hKeep _ (by decide) (by decide) (by decide) (by decide) (by decide)
+            h0d.2.2.2.2.1.symm h1d.2.2.2.2.1.symm h2d.2.2.2.2.1.symm h3d.2.2.2.2.1.symm
+        | exact hKeep _ (by decide) (by decide) (by decide) (by decide) (by decide)
+            h0d.2.2.2.2.2.2.2.1.symm h1d.2.2.2.2.2.2.2.1.symm h2d.2.2.2.2.2.2.2.1.symm
+            h3d.2.2.2.2.2.2.2.1.symm
+        | exact hKeep _ (by decide) (by decide) (by decide) (by decide) (by decide)
+            h0d.2.2.2.2.2.2.2.2.1.symm h1d.2.2.2.2.2.2.2.2.1.symm h2d.2.2.2.2.2.2.2.2.1.symm
+            h3d.2.2.2.2.2.2.2.2.1.symm
+        | exact hKeep _ (by decide) (by decide) (by decide) (by decide) (by decide)
+            h0d.2.2.2.2.2.2.2.2.2.1.symm h1d.2.2.2.2.2.2.2.2.2.1.symm
+            h2d.2.2.2.2.2.2.2.2.2.1.symm h3d.2.2.2.2.2.2.2.2.2.1.symm,
     by rw [hW3.2.2.2.2.1, hW2.2.2.2.2.1, hW1.2.2.2.2.1, hPref.2.2.2.2.2.1],
     by rw [hW3.2.2.2.2.2.1, hW2.2.2.2.2.2.1, hW1.2.2.2.2.2.1, hPref.2.2.2.2.2.2.1],
     by rw [hW3.2.2.2.2.2.2.1, hW2.2.2.2.2.2.2.1, hW1.2.2.2.2.2.2.1, hPref.2.2.2.2.2.2.2.1],
     by rw [hW3.2.2.2.2.2.2.2, hW2.2.2.2.2.2.2.2, hW1.2.2.2.2.2.2.2, hPref.2.2.2.2.2.2.2.2]⟩
-  -- Combine the 4 limb MAC equations into 128-bit MAC!
   have e0 := hPref.2.1
   have e1 := hW1.2.1
   have e2 := hW2.2.1
@@ -576,57 +523,55 @@ theorem execOpsPure_core1P2Step (fs : FastState) (dstW srcW idx : Nat)
       sp.getR .x27 = fs.mem (BitVec.ofNat 10 (srcW + idx)) ∧
       s1.getR .x27 = fs.mem (BitVec.ofNat 10 (srcW + idx)) ∧
       s2.getR .x27 = fs.mem (BitVec.ofNat 10 (srcW + idx)) := by
-    rcases hwPerm with ⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩|⟨rfl,rfl,rfl,rfl⟩ <;>
-    exact ⟨by rw [hW3.2.2.2.1, hW2.2.2.2.1, hW1.2.2.2.1],
-      (hW3.2.2.1 _ (by decide) (by decide) (by decide) (by decide)).trans (hW2.2.2.1 _ (by decide)
-        (by decide) (by decide) (by decide)),
-      hW3.2.2.1 _ (by decide) (by decide) (by decide) (by decide),
-      hPref.2.2.2.2.1 _ (by decide) (by decide) (by decide) (by decide) (by decide),
-      (hW1.2.2.1 _ (by decide) (by decide) (by decide)
-        (by decide)).trans (hPref.2.2.2.2.1 _ (by decide) (by decide) (by decide) (by decide)
-        (by decide)),
-      (hW2.2.2.1 _ (by decide) (by decide) (by decide)
-        (by decide)).trans ((hW1.2.2.1 _ (by decide) (by decide) (by decide)
-        (by decide)).trans (hPref.2.2.2.2.1 _ (by decide) (by decide) (by decide) (by decide)
-        (by decide))),
-      hPref.2.2.2.2.1 _ (by decide) (by decide) (by decide) (by decide) (by decide),
-      (hW1.2.2.1 _ (by decide) (by decide) (by decide)
-        (by decide)).trans (hPref.2.2.2.2.1 _ (by decide) (by decide) (by decide) (by decide)
-        (by decide)),
-      (hW2.2.2.1 _ (by decide) (by decide) (by decide)
-        (by decide)).trans ((hW1.2.2.1 _ (by decide) (by decide) (by decide)
-        (by decide)).trans (hPref.2.2.2.2.1 _ (by decide) (by decide) (by decide) (by decide)
-        (by decide))),
+    refine ⟨by rw [hW3.2.2.2.1, hW2.2.2.2.1, hW1.2.2.2.1],
+      (hW3.2.2.1 w1 h1d.2.2.2.2.2.2.2.2.2.2.1 h1d.2.2.2.2.2.2.2.2.2.2.2.2.1 hwNe.2.2.2.2.1
+        hwNe.1.symm).trans (hW2.2.2.1 w1 h1d.2.2.2.2.2.2.2.2.2.2.1 h1d.2.2.2.2.2.2.2.2.2.2.2.2.1
+        hwNe.2.2.2.1 h1d.2.1),
+      hW3.2.2.1 w2 h2d.2.2.2.2.2.2.2.2.2.2.1 h2d.2.2.2.2.2.2.2.2.2.2.2.2.1 hwNe.2.2.2.2.2
+        hwNe.2.1.symm,
+      hPref.2.2.2.2.1 w1 h1d.2.2.2.2.2.2.2.2.2.2.2.2.2 h1d.2.2.2.2.2.2.2.2.2.2.1
+        h1d.2.2.2.2.2.2.2.2.2.2.2.1 h1d.2.2.2.2.2.2.2.2.2.2.2.2.1 h1d.2.1,
+      (hW1.2.2.1 w2 h2d.2.2.2.2.2.2.2.2.2.2.1 h2d.2.2.2.2.2.2.2.2.2.2.2.2.1 hwNe.2.2.2.1.symm
+        h2d.2.2.2.2.2.2.2.2.2.2.2.1).trans (hPref.2.2.2.2.1 w2 h2d.2.2.2.2.2.2.2.2.2.2.2.2.2
+        h2d.2.2.2.2.2.2.2.2.2.2.1 h2d.2.2.2.2.2.2.2.2.2.2.2.1 h2d.2.2.2.2.2.2.2.2.2.2.2.2.1
+        h2d.2.1),
+      (hW2.2.2.1 w3 h3d.2.2.2.2.2.2.2.2.2.2.1 h3d.2.2.2.2.2.2.2.2.2.2.2.2.1 hwNe.2.2.2.2.2.symm
+        h3d.2.1).trans ((hW1.2.2.1 w3 h3d.2.2.2.2.2.2.2.2.2.2.1 h3d.2.2.2.2.2.2.2.2.2.2.2.2.1
+        hwNe.2.2.2.2.1.symm h3d.2.2.2.2.2.2.2.2.2.2.2.1).trans (hPref.2.2.2.2.1 w3
+        h3d.2.2.2.2.2.2.2.2.2.2.2.2.2 h3d.2.2.2.2.2.2.2.2.2.2.1 h3d.2.2.2.2.2.2.2.2.2.2.2.1
+        h3d.2.2.2.2.2.2.2.2.2.2.2.2.1 h3d.2.1)),
+      hPref.2.2.2.2.1 .x9 (by decide) (by decide) (by decide) (by decide) (by decide),
+      (hW1.2.2.1 .x3 (by decide) (by decide) h1d.2.2.2.1.symm (by decide)).trans
+        (hPref.2.2.2.2.1 .x3 (by decide) (by decide) (by decide) (by decide) (by decide)),
+      (hW2.2.2.1 .x4 (by decide) (by decide) h2d.2.2.2.2.1.symm (by decide)).trans
+        ((hW1.2.2.1 .x4 (by decide) (by decide) h1d.2.2.2.2.1.symm (by decide)).trans
+        (hPref.2.2.2.2.1 .x4 (by decide) (by decide) (by decide) (by decide) (by decide))),
       hPref.2.2.1,
-      (hW1.2.2.1 .x27 (by decide) (by decide) (by decide) (by decide)).trans hPref.2.2.1,
-      (hW2.2.2.1 .x27 (by decide) (by decide) (by decide)
-        (by decide)).trans ((hW1.2.2.1 .x27 (by decide) (by decide) (by decide)
+      (hW1.2.2.1 .x27 (by decide) (by decide) h1d.2.2.2.2.2.2.2.2.2.2.2.2.2.symm (by decide)).trans
+        hPref.2.2.1,
+      (hW2.2.2.1 .x27 (by decide) (by decide) h2d.2.2.2.2.2.2.2.2.2.2.2.2.2.symm (by decide)).trans
+        ((hW1.2.2.1 .x27 (by decide) (by decide) h1d.2.2.2.2.2.2.2.2.2.2.2.2.2.symm
         (by decide)).trans hPref.2.2.1)⟩
   rw [hregs.1, hregs.2.1, hregs.2.2.1]
   rw [hregs.2.2.2.1, hregs.2.2.2.2.2.2.1, hregs.2.2.2.2.2.2.2.2.2.1] at e1
   rw [hregs.2.2.2.2.1, hregs.2.2.2.2.2.2.2.1, hregs.2.2.2.2.2.2.2.2.2.2.1] at e2
   rw [hregs.2.2.2.2.2.1, hregs.2.2.2.2.2.2.2.2.1, hregs.2.2.2.2.2.2.2.2.2.2.2] at e3
+  have halg {B d0 o1 o2 o3 o4 c0 c1 c2 m0 i0 i1 i2 i3 a0 a1 a2 a3 y : Nat}
+      (he0 : d0 + B * c0 = m0 + i0 + a0 * y) (he1 : o1 + B * c1 = i1 + a1 * y + c0)
+      (he2 : o2 + B * c2 = i2 + a2 * y + c1) (he3 : o3 + B * o4 = i3 + a3 * y + c2) :
+      d0 + B * (o1 + B * (o2 + B * (o3 + B * (o4 + B * 0)))) =
+      m0 + (i0 + B * (i1 + B * (i2 + B * (i3 + B * 0)))) +
+      (a0 + B * (a1 + B * (a2 + B * (a3 + B * 0)))) * y := by
+    have z0 := congrArg Int.ofNat he0
+    have z1 := congrArg Int.ofNat he1
+    have z2 := congrArg Int.ofNat he2
+    have z3 := congrArg Int.ofNat he3
+    apply Int.ofNat.inj
+    simp only [Int.ofNat_eq_natCast, Int.natCast_add, Int.natCast_mul, Int.ofNat_zero]
+      at z0 z1 z2 z3 ⊢
+    grobner
   dsimp only [limbs32Val]
-  generalize (sp.mem (BitVec.ofNat 10 (dstW + idx))).toNat = d0 at e0 ⊢
-  generalize (s1.getR w1).toNat = o1 at e1 ⊢; generalize (s2.getR w2).toNat = o2 at e2 ⊢
-  generalize (s3.getR w3).toNat = o3 at e3 ⊢; generalize (s3.getR w0).toNat = o4 at e3 ⊢
-  generalize (sp.getR .x1).toNat = c0 at e0 e1; generalize (s1.getR .x14).toNat = c1 at e1 e2
-  generalize (s2.getR .x1).toNat = c2 at e2 e3
-  generalize (fs.mem (BitVec.ofNat 10 (dstW + idx))).toNat = m0 at e0 ⊢
-  generalize (fs.getR w0).toNat = i0 at e0 ⊢; generalize (fs.getR w1).toNat = i1 at e1 ⊢
-  generalize (fs.getR w2).toNat = i2 at e2 ⊢; generalize (fs.getR w3).toNat = i3 at e3 ⊢
-  generalize (fs.getR .x8).toNat = a0 at e0 ⊢; generalize (fs.getR .x9).toNat = a1 at e1 ⊢
-  generalize (fs.getR .x3).toNat = a2 at e2 ⊢; generalize (fs.getR .x4).toNat = a3 at e3 ⊢
-  generalize (fs.mem (BitVec.ofNat 10 (srcW + idx))).toNat = y at e0 e1 e2 e3 ⊢
-  have h1' := congrArg (2 ^ 32 * ·) e1
-  have h2' := congrArg (2 ^ 64 * ·) e2
-  have h3' := congrArg (2 ^ 96 * ·) e3
-  have p64 : 2 ^ 32 * 2 ^ 32 = 2 ^ 64 := by rw [← Nat.pow_add]
-  have p96 : 2 ^ 64 * 2 ^ 32 = 2 ^ 96 := by rw [← Nat.pow_add]
-  have p128 : 2 ^ 96 * 2 ^ 32 = 2 ^ 128 := by rw [← Nat.pow_add]
-  simp only [Nat.mul_add, Nat.add_mul, Nat.mul_zero, Nat.add_zero, ← Nat.mul_assoc, p64, p96,
-    p128] at h1' h2' h3' ⊢
-  omega
+  exact halg (B := 2 ^ 32) e0 e1 e2 e3
 
 end
 
