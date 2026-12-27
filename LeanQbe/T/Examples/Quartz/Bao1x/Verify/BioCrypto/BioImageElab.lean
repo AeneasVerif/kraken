@@ -39,6 +39,18 @@ syntax (name := bioCryptoImageCmd)
 syntax (name := bioP256ImageCmd)
   "bio_p256_image! " ("(" &"symOrder" " := " ident ") ")? ident str num str : command
 
+/-- Optional modifier for `bio_pqc_image!`. -/
+declare_syntax_cat bioPqcOpt
+syntax "(" &"defs" " := " "[" str,* "]" ")" : bioPqcOpt
+syntax "(" &"rodataSplit" " := " num ")" : bioPqcOpt
+syntax "(" &"symOrder" " := " ident ")" : bioPqcOpt
+
+/-- Elaborate a Baochip-1x BIO PQC (ML-KEM / ML-DSA) RV32IMC `.S` firmware file in-process via
+`Kraken.RISCV.GasAssembler.assembleSource` into a pure kernel
+`@[expose] public def <name> : BioCryptoImage`, verifying its linked binary SHA-256 digest. -/
+syntax (name := bioPqcImageCmd)
+  "bio_pqc_image! " bioPqcOpt* ident str num str : command
+
 end
 
 meta section
@@ -50,6 +62,9 @@ private def bioFwDir : System.FilePath :=
 
 private def bioP256FwDir : System.FilePath :=
   "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Firmware/P256"
+
+private def bioPqcFwDir : System.FilePath :=
+  "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Firmware/Pqc"
 
 /-! ## 1. Little-Endian `ByteArray` Helpers -/
 
@@ -382,6 +397,64 @@ public def elabBioP256Image : CommandElab := fun stx => do
   if gotSha != expectedSha then
     throwError m!"bio_p256_image!: SHA-256 mismatch for {imgName} ({srcName}):\n" ++
       m!"  got:      {gotSha}\n  expected: {expectedSha}"
+  emitBioImageDecl nameId assembled peakStackBytes gotSha keepElfOrder false
+
+@[command_elab bioPqcImageCmd]
+public def elabBioPqcImage : CommandElab := fun stx => do
+  let `(bioPqcImageCmd|
+      bio_pqc_image! $opts:bioPqcOpt* $nameId:ident $srcLit:str $stkLit:num $shaLit:str) := stx
+    | throwUnsupportedSyntax
+  let mut keepElfOrder := false
+  let mut defsList : List (String × String) := []
+  let mut splitOff? : Option Nat := none
+  for opt in opts do
+    match opt with
+    | `(bioPqcOpt| (defs := [$defLits,*])) =>
+      defsList := defsList ++ (defLits.getElems.toList.map fun s => (s.getString, "1"))
+    | `(bioPqcOpt| (rodataSplit := $sLit:num)) =>
+      splitOff? := some sLit.getNat
+    | `(bioPqcOpt| (symOrder := $ordId:ident)) =>
+      match ordId.getId.toString with
+      | "sorted" => keepElfOrder := false
+      | "elf" => keepElfOrder := true
+      | other =>
+        throwError "bio_pqc_image!: unsupported symOrder '{other}' (expected 'sorted' or 'elf')"
+    | _ => throwUnsupportedSyntax
+  let imgName := nameId.getId.toString
+  let srcName := srcLit.getString
+  let peakStackBytes := stkLit.getNat
+  let expectedSha := shaLit.getString
+  let srcPath := bioPqcFwDir / System.FilePath.mk srcName
+  if !(← liftIO srcPath.pathExists) then
+    throwError "bio_pqc_image!: missing firmware source {srcPath}"
+  let src ← liftIO (IO.FS.readFile srcPath)
+  let assembled0 ← match Kraken.RISCV.GasAssembler.assembleSource src [] 4 defsList with
+    | .ok img => pure img
+    | .error err => throwError "bio_pqc_image!: {srcName}: {err}"
+  let gotSha := sha256Hex assembled0.imageBytes
+  if gotSha != expectedSha then
+    throwError m!"bio_pqc_image!: SHA-256 mismatch for {imgName} ({srcName}):\n" ++
+      m!"  got:      {gotSha}\n  expected: {expectedSha}"
+  let assembled ← match splitOff? with
+    | none => pure assembled0
+    | some off =>
+      if !assembled0.rodataBytes.isEmpty then
+        throwError "bio_pqc_image!: {srcName}: rodataSplit used with non-empty .rodata"
+      if off % 4 != 0 || off > assembled0.textBytes.size ||
+          (assembled0.textBytes.size - off) % 4 != 0 then
+        throwError "bio_pqc_image!: {srcName}: invalid rodataSplit {off}"
+      pure {
+        assembled0 with
+        textBytes := assembled0.textBytes.extract 0 off
+        padBytes := 0
+        rodataBytes := assembled0.textBytes.extract off assembled0.textBytes.size
+        rodataBase := off
+      }
+  if assembled.textBytes.size % 2 != 0 then
+    throwError "bio_pqc_image!: {srcName} .text size {assembled.textBytes.size} is odd"
+  if assembled.rodataBytes.size % 4 != 0 then
+    throwError
+      "bio_pqc_image!: {srcName} .rodata size {assembled.rodataBytes.size} not 4-byte aligned"
   emitBioImageDecl nameId assembled peakStackBytes gotSha keepElfOrder false
 
 end

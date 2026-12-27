@@ -563,9 +563,9 @@ private def evalCppCond (defs : List (String × String)) (expr : String) : Excep
   let v ← evalExpr expr lookup isDef
   pure (v != 0)
 
-/-- Run C preprocessing on `src` with an in-memory map of `#include`d files. -/
-private def preprocessCpp (src : String) (includes : List (String × String)) :
-    Except String (Array String) := do
+/-- Run C preprocessing on `src` with an in-memory map of `#include`d files and initial `-D` defs. -/
+private def preprocessCpp (src : String) (includes : List (String × String))
+    (initDefs : List (String × String) := []) : Except String (Array String) := do
   let rec runLines (depth : Nat) (lines : List String) (st : CppState) :
       Except String CppState := do
     match depth with
@@ -631,7 +631,7 @@ private def preprocessCpp (src : String) (includes : List (String × String)) :
             s := { s with out := s.out.push expanded }
       pure s
   let initLines := (stripCComments src).splitOn "\n"
-  let fin ← runLines 32 initLines {}
+  let fin ← runLines 32 initLines { defs := initDefs }
   if !fin.conds.isEmpty then throw "unterminated #if/#ifdef block"
   pure fin.out
 
@@ -998,6 +998,7 @@ private inductive AsmItem where
   | label (name : String)
   | numLabel (num : Nat)
   | align (bytes : Nat) (rvc : Bool)
+  | org (addr : Nat)
   | wordData (exprs : List String)
   | halfData (exprs : List String)
   | byteData (exprs : List String)
@@ -1013,6 +1014,7 @@ private def parseItems (stmts : Array String) (equs : List (String × Int)) :
     Except String (Array AsmItem × Array AsmItem × List String) := do
   let mut curSec := Section.text
   let mut rvc := true
+  let mut rvcStack : List Bool := []
   let mut textItems : Array AsmItem := #[]
   let mut roItems : Array AsmItem := #[]
   let mut globals : List String := []
@@ -1042,12 +1044,22 @@ private def parseItems (stmts : Array String) (equs : List (String × Int)) :
         let opt := (splitFirstWord rest).1.toLower
         if opt == "rvc" then rvc := true
         else if opt == "norvc" then rvc := false
+        else if opt == "push" then rvcStack := rvc :: rvcStack
+        else if opt == "pop" then
+          match rvcStack with
+          | prev :: tl =>
+            rvc := prev
+            rvcStack := tl
+          | [] => pure ()
       else if kwl == ".align" || kwl == ".p2align" then
         let p ← evalGasExpr equs ((splitTopLevel ',' rest).headD "0" |> trimStr)
         emit? := some (.align (2 ^ p.toNat) rvc)
       else if kwl == ".balign" then
         let bytes ← evalGasExpr equs ((splitTopLevel ',' rest).headD "1" |> trimStr)
         emit? := some (.align bytes.toNat rvc)
+      else if kwl == ".org" then
+        let addr ← evalGasExpr equs ((splitTopLevel ',' rest).headD "0" |> trimStr)
+        emit? := some (.org addr.toNat)
       else if kwl == ".word" || kwl == ".4byte" then
         let exprs := (splitTopLevel ',' rest).map trimStr |>.filter (fun s => !s.isEmpty)
         emit? := some (.wordData exprs)
@@ -1100,7 +1112,8 @@ private def splitHiLo (addr : Int) : Int × Int :=
   let hi := (((addr - lo) / 4096) % (2 ^ 20 : Int) + (2 ^ 20 : Int)) % (2 ^ 20 : Int)
   (hi, lo)
 
-/-- Check if `v32` is representable as `c.li rd, imm6; c.slli rd, shamt` (LLVM `RISCVMatInt`). -/
+/-- Check if `v32` is representable as `c.li rd, imm6; c.slli rd, shamt` (LLVM `RISCVMatInt`:
+strips all trailing zeros via `ctz`, then checks `isInt<6>(v32 >> ctz)`). -/
 private def tryCLiCSlli (v32 : Int) : Option (Int × Nat) :=
   let rec go (sh : Nat) : Option (Int × Nat) :=
     if sh > 31 then none
@@ -1108,7 +1121,8 @@ private def tryCLiCSlli (v32 : Int) : Option (Int × Nat) :=
       let d : Int := 2 ^ sh
       if v32 % d == 0 then
         let k := v32 / d
-        if -32 ≤ k && k < 32 && k != 0 then some (k, sh)
+        if k % 2 != 0 then
+          if -32 ≤ k && k < 32 then some (k, sh) else none
         else go (sh + 1)
       else none
   termination_by 32 - sh
@@ -1153,23 +1167,29 @@ private def encodeInstrVerified (rvc allowCompress : Bool) (ins : Instr) :
   | some hws => pure hws
   | none => throw s!"failed to encode instruction {repr ins'}"
 
+/-- Resolve a numeric local label reference (`1b`, `2f`) to its byte address. -/
+private def resolveNumLabelAddr (num : Nat) (isFwd : Bool) (itemIdx : Nat)
+    (numLabels : Array (Nat × Nat × Nat)) : Except String Nat := do
+  if isFwd then
+    match numLabels.find? (fun (idx, k, _) => k == num && idx > itemIdx) with
+    | some (_, _, addr) => pure addr
+    | none => throw s!"unresolved forward numeric label {num}f"
+  else
+    let mut best : Option Nat := none
+    for (idx, k, addr) in numLabels do
+      if k == num && idx ≤ itemIdx then best := some addr
+    match best with
+    | some addr => pure addr
+    | none => throw s!"unresolved backward numeric label {num}b"
+
 /-- Resolve a branch/jump target expression to a PC-relative byte offset. -/
 private def resolveTargetOffset (expr : String) (itemIdx : Nat) (pc : Nat)
     (symAddr : String → Option Nat) (numLabels : Array (Nat × Nat × Nat))
     (equs : List (String × Int)) : Except String Int := do
   match parseNumLabelRef expr with
   | some (num, isFwd) =>
-    if isFwd then
-      match numLabels.find? (fun (idx, k, _) => k == num && idx > itemIdx) with
-      | some (_, _, addr) => pure ((addr : Int) - (pc : Int))
-      | none => throw s!"unresolved forward numeric label {num}f"
-    else
-      let mut best : Option Nat := none
-      for (idx, k, addr) in numLabels do
-        if k == num && idx ≤ itemIdx then best := some addr
-      match best with
-      | some addr => pure ((addr : Int) - (pc : Int))
-      | none => throw s!"unresolved backward numeric label {num}b"
+    let addr ← resolveNumLabelAddr num isFwd itemIdx numLabels
+    pure ((addr : Int) - (pc : Int))
   | none =>
     let lookup (nm : String) : Option Int :=
       match symAddr nm with
@@ -1190,15 +1210,18 @@ private def lowerInstr (mn : String) (args : List String) (rvc : Bool) (itemIdx 
     | none => lookupAssoc nm equs
   let evalImm (e : String) : Except String Int := evalExpr e lookupSym
   let evalPcrelLo (lbl : String) : Except String Int := do
-    match symAddr lbl with
-    | none => throw s!"unknown %pcrel_lo label '{lbl}'"
-    | some auipcPc =>
-      match pcrelTargets auipcPc with
-      | none => pure 0
-      | some targetExpr =>
-        let target ← evalImm targetExpr
-        let (_, lo) := splitHiLo (target - (auipcPc : Int))
-        pure lo
+    let auipcPc ← match parseNumLabelRef lbl with
+      | some (num, isFwd) => resolveNumLabelAddr num isFwd itemIdx numLabels
+      | none =>
+        match symAddr lbl with
+        | some a => pure a
+        | none => throw s!"unknown %pcrel_lo label '{lbl}'"
+    match pcrelTargets auipcPc with
+    | none => pure 0
+    | some targetExpr =>
+      let target ← evalImm targetExpr
+      let (_, lo) := splitHiLo (target - (auipcPc : Int))
+      pure lo
   let evalTarget (e : String) : Except String Int :=
     resolveTargetOffset e itemIdx pc symAddr numLabels equs
   let enc (ins : Instr) (allowC : Bool := true) := encodeInstrVerified rvc allowC ins
@@ -1272,7 +1295,7 @@ private def lowerInstr (mn : String) (args : List String) (rvc : Bool) (itemIdx 
     if -2048 ≤ v32 && v32 < 2048 then
       enc ⟨.ADDI rd .x0 (.int64 (Int64.ofInt v32))⟩
     else
-      match if rvc && rd != .x0 then tryCLiCSlli v32 else none with
+      match if rd != .x0 then tryCLiCSlli v32 else none with
       | some (k, sh) =>
         let h1 ← enc ⟨.ADDI rd .x0 (.int64 (Int64.ofInt k))⟩
         let h2 ← enc ⟨.SLLI rd rd sh⟩
@@ -1474,10 +1497,10 @@ private def lowerInstr (mn : String) (args : List String) (rvc : Bool) (itemIdx 
   | "c.swsp", [rs2S, memS] => cMem rs2S memS .SW
   | "c.j", [tgt] =>
     let d ← evalTarget tgt
-    enc16Only ⟨.JAL .x0 (.int64 (Int64.ofInt d))⟩
+    encodeInstrVerified true true ⟨.JAL .x0 (.int64 (Int64.ofInt d))⟩
   | "c.jal", [tgt] =>
     let d ← evalTarget tgt
-    enc16Only ⟨.JAL .x1 (.int64 (Int64.ofInt d))⟩
+    encodeInstrVerified true true ⟨.JAL .x1 (.int64 (Int64.ofInt d))⟩
   | "c.jr", [rs1S] =>
     let rs1 ← parseRegE rs1S
     enc16Only ⟨.JALR .x0 rs1 (.int64 0)⟩
@@ -1487,11 +1510,11 @@ private def lowerInstr (mn : String) (args : List String) (rvc : Bool) (itemIdx 
   | "c.beqz", [r1, tgt] =>
     let rs1 ← parseRegE r1
     let d ← evalTarget tgt
-    enc16Only ⟨.BEQ rs1 .x0 (.int64 (Int64.ofInt d))⟩
+    encodeInstrVerified true true ⟨.BEQ rs1 .x0 (.int64 (Int64.ofInt d))⟩
   | "c.bnez", [r1, tgt] =>
     let rs1 ← parseRegE r1
     let d ← evalTarget tgt
-    enc16Only ⟨.BNE rs1 .x0 (.int64 (Int64.ofInt d))⟩
+    encodeInstrVerified true true ⟨.BNE rs1 .x0 (.int64 (Int64.ofInt d))⟩
   | _, _ => throw s!"unsupported instruction '{mn}' with args {repr args}"
 
 /-! ## Stage 5: Iterative Relaxation Layout & Byte Emission -/
@@ -1515,7 +1538,7 @@ private def alignUp (off align : Nat) : Nat :=
 /-- Optimistic initial byte-size estimate for an item in `.text` (used before layout converges). -/
 private def initItemSize (it : AsmItem) (equs : List (String × Int)) : Except String Nat := do
   match it with
-  | .label _ | .numLabel _ | .align _ _ => pure 0
+  | .label _ | .numLabel _ | .align _ _ | .org _ => pure 0
   | .wordData es => pure (es.length * 4)
   | .halfData es => pure (es.length * 2)
   | .byteData es => pure es.length
@@ -1541,6 +1564,9 @@ private def layoutSection (items : Array AsmItem) (sizes : Array Nat) :
       | .align a _ =>
         let pc' := alignUp pc a
         go (i + 1) pc' (offs.push pc) syms nums
+      | .org target =>
+        let pc' := if target > pc then target else pc
+        go (i + 1) pc' (offs.push pc) syms nums
       | _ =>
         let sz := sizes[i]!
         go (i + 1) (pc + sz) (offs.push pc) syms nums
@@ -1564,6 +1590,8 @@ private def emitRodata (items : Array AsmItem) (equs : List (String × Int))
     | .numLabel _ => pure ()
     | .align a _ =>
       let target := alignUp ba.size a
+      while ba.size < target do ba := ba.push 0
+    | .org target =>
       while ba.size < target do ba := ba.push 0
     | .wordData es =>
       for e in es do
@@ -1621,12 +1649,13 @@ private def orderElfSymbols (stmts : Array String) (globals : List String)
 linked Bao1x image (`.text` + 4B-align pad + `.rodata` + 4B tail pad) using exclusively the
 verified `encode16` / `encode32` codec. -/
 def assembleSource (src : String) (includes : List (String × String) := [])
-    (rodataAlign : Nat := 4) : Except String AssembledImage := do
-  let ppLines ← preprocessCpp src includes
+    (rodataAlign : Nat := 4) (defs : List (String × String) := []) :
+    Except String AssembledImage := do
+  let ppLines ← preprocessCpp src includes defs
   let (stmts, equs) ← expandGasLines ppLines.toList includes
   let (textItems, roItems, globals) ← parseItems stmts equs
-  -- Pre-compute `.rodata` local offsets (independent of `.text` size).
-  let (roBytes, roLocalSyms) ← emitRodata roItems equs (fun _ => none)
+  -- Pre-compute `.rodata` local offsets (independent of `.text` size; dummy 0 for forward symbols).
+  let (roBytes, roLocalSyms) ← emitRodata roItems equs (fun _ => some 0)
   -- Initialize optimistic sizes for `.text`.
   let mut sizes : Array Nat := Array.mkEmpty textItems.size
   for it in textItems do
@@ -1716,6 +1745,10 @@ def assembleSource (src : String) (includes : List (String × String) := [])
           textBa := pushU16LE textBa 0x0000#16
       else if rem > 0 then
         for _ in List.range rem do textBa := textBa.push 0
+    | .org target =>
+      if target < textBa.size then
+        throw s!".org target {target} < current offset {textBa.size}"
+      while textBa.size < target do textBa := textBa.push 0
     | .wordData es =>
       for e in es do
         let v ← evalExpr e lookup
@@ -1792,17 +1825,19 @@ private def loadIncludesRec (fuel : Nat) (dir : System.FilePath) (rel : String)
 /-- Load `.inc`/`.h`/`.S` files from multiple search directories (recursively) and assemble
 `srcPath` via `assembleSource`. Earlier directories in `includeDirs` take precedence. -/
 def assembleFileWithDirs (srcPath : System.FilePath) (includeDirs : List System.FilePath)
-    (rodataAlign : Nat := 4) : IO (Except String AssembledImage) := do
+    (rodataAlign : Nat := 4) (defs : List (String × String) := []) :
+    IO (Except String AssembledImage) := do
   let src ← IO.FS.readFile srcPath
   let mut incs : List (String × String) := []
   for d in includeDirs.reverse do
     incs ← loadIncludesRec 8 d "" incs
-  pure (assembleSource src incs rodataAlign)
+  pure (assembleSource src incs rodataAlign defs)
 
 /-- Load all `.inc` files from `dir` and assemble `srcPath` via `assembleSource`. -/
 def assembleFile (srcPath : System.FilePath) (includeDir : Option System.FilePath := none)
-    (rodataAlign : Nat := 4) : IO (Except String AssembledImage) := do
+    (rodataAlign : Nat := 4) (defs : List (String × String) := []) :
+    IO (Except String AssembledImage) := do
   let dir := includeDir.getD (srcPath.parent.getD ".")
-  assembleFileWithDirs srcPath [dir] rodataAlign
+  assembleFileWithDirs srcPath [dir] rodataAlign defs
 
 end Kraken.RISCV.GasAssembler
