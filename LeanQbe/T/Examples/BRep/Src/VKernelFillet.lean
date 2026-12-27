@@ -71,8 +71,17 @@ c0_header! "brep_vkernel_fillet_types.h" "
 
 #define BREP_VKFILLET_SURF_PLANE      1ULL
 #define BREP_VKFILLET_SURF_CYLINDER   2ULL
+#define BREP_VKFILLET_SURF_CONE       3ULL
 #define BREP_VKFILLET_SURF_SPHERE     4ULL
 #define BREP_VKFILLET_SURF_TORUS      5ULL
+
+#define BREP_VKFILLET_V2_COORD_BOUND  16384ULL
+#define BREP_VKFILLET_V2_COORD_BOUND_I 16384LL
+#define BREP_VKFILLET_V2_COORD_SPAN   32768ULL
+#define BREP_VKFILLET_V2_DIST_MAX     1024LL
+#define BREP_VKFILLET_V2_Q_MAX        16LL
+#define BREP_VKFILLET_V2_RMAJ_MAX     32768LL
+#define BREP_VKFILLET_V2_U32_LIMIT    4294967296ULL
 
 #define BREP_VKFILLET_HE_LINE         0ULL
 #define BREP_VKFILLET_HE_ARC          1ULL
@@ -284,6 +293,293 @@ typedef struct {
 _Static_assert(sizeof(BrepVkFilletCounts) == 64, \"BrepVkFilletCounts must be 64 bytes\");
 _Static_assert(offsetof(BrepVkFilletCounts, euler) == 40, \"BrepVkFilletCounts.euler\");
 _Static_assert(offsetof(BrepVkFilletCounts, n_spheres) == 56, \"BrepVkFilletCounts.n_spheres\");
+
+/* V2 Exact Orthonormal Frame (80 B): U.U=V.V=W.W=s^2, mutually orthogonal, det=s^3. */
+typedef struct {
+  u64 frame_scale; /* offset 0: s in [1, 128] */
+  i64 ux;          /* offset 8  */
+  i64 uy;          /* offset 16 */
+  i64 uz;          /* offset 24 */
+  i64 vx;          /* offset 32 */
+  i64 vy;          /* offset 40 */
+  i64 vz;          /* offset 48 */
+  i64 wx;          /* offset 56 */
+  i64 wy;          /* offset 64 */
+  i64 wz;          /* offset 72 */
+} BrepVkFilletFrame;
+_Static_assert(sizeof(BrepVkFilletFrame) == 80, \"BrepVkFilletFrame must be 80 bytes\");
+_Static_assert(offsetof(BrepVkFilletFrame, wx) == 56, \"BrepVkFilletFrame.wx\");
+
+/* V2 Export 13 In (128 B): General Dihedral Planar Edge Chamfer input. */
+typedef struct {
+  i64 p0x;    /* offset 0   */
+  i64 p0y;    /* offset 8   */
+  i64 p0z;    /* offset 16  */
+  i64 n1x;    /* offset 24  */
+  i64 n1y;    /* offset 32  */
+  i64 n1z;    /* offset 40  */
+  i64 s1;     /* offset 48  */
+  i64 n2x;    /* offset 56  */
+  i64 n2y;    /* offset 64  */
+  i64 n2z;    /* offset 72  */
+  i64 s2;     /* offset 80  */
+  i64 norm_q; /* offset 88  */
+  i64 d1_num; /* offset 96  */
+  i64 d2_num; /* offset 104 */
+  i64 den;    /* offset 112 */
+  i64 convex; /* offset 120 */
+} BrepVkFilletDihedralChamferIn;
+_Static_assert(sizeof(BrepVkFilletDihedralChamferIn) == 128, \"DihedralChamferIn 128B\");
+_Static_assert(offsetof(BrepVkFilletDihedralChamferIn, d1_num) == 96, \"DihedralChamferIn.d1\");
+
+/* V2 Export 13 Out (192 B): General Dihedral Planar Edge Chamfer output + trim lines. */
+typedef struct {
+  u64 surf_kind;     /* offset 0   */
+  i64 orient;        /* offset 8   */
+  i64 ax;            /* offset 16  */
+  i64 ay;            /* offset 24  */
+  i64 az;            /* offset 32  */
+  i64 cross_sq;      /* offset 40  */
+  i64 nbx;           /* offset 48  */
+  i64 nby;           /* offset 56  */
+  i64 nbz;           /* offset 64  */
+  i64 d_bevel_num;   /* offset 72  */
+  i64 d_bevel_den;   /* offset 80  */
+  i64 clearance_num; /* offset 88  */
+  i64 q1x;           /* offset 96  */
+  i64 q1y;           /* offset 104 */
+  i64 q1z;           /* offset 112 */
+  i64 q2x;           /* offset 120 */
+  i64 q2y;           /* offset 128 */
+  i64 q2z;           /* offset 136 */
+  i64 q_den;         /* offset 144 */
+  i64 cpx;           /* offset 152 */
+  i64 cpy;           /* offset 160 */
+  i64 cpz;           /* offset 168 */
+  i64 cp_den;        /* offset 176 */
+  u64 cert_ok;       /* offset 184 */
+} BrepVkFilletDihedralChamferOut;
+_Static_assert(sizeof(BrepVkFilletDihedralChamferOut) == 192, \"DihedralChamferOut 192B\");
+_Static_assert(offsetof(BrepVkFilletDihedralChamferOut, q1x) == 96, \"DihedralChamferOut.q1x\");
+_Static_assert(offsetof(BrepVkFilletDihedralChamferOut, cert_ok) == 184, \"DihedralChamferOut.ok\");
+
+/* V2 Export 14 In (112 B): Circular-Hole & Boss Conical Countersink input. */
+typedef struct {
+  i64 ccx;     /* offset 0   */
+  i64 ccy;     /* offset 8   */
+  i64 ccz;     /* offset 16  */
+  i64 r_cyl;   /* offset 24  */
+  i64 cyl_out; /* offset 32: +1 outer boss, -1 inner hole */
+  i64 cpx;     /* offset 40  */
+  i64 cpy;     /* offset 48  */
+  i64 cpz;     /* offset 56  */
+  i64 wpx;     /* offset 64  */
+  i64 wpy;     /* offset 72  */
+  i64 wpz;     /* offset 80  */
+  i64 d_ax;    /* offset 88  */
+  i64 d_rad;   /* offset 96  */
+  u64 surf_id; /* offset 104 */
+} BrepVkFilletCountersinkIn;
+_Static_assert(sizeof(BrepVkFilletCountersinkIn) == 112, \"CountersinkIn 112B\");
+_Static_assert(offsetof(BrepVkFilletCountersinkIn, d_ax) == 88, \"CountersinkIn.d_ax\");
+
+/* V2 Export 14 Out (240 B): Conical Countersink BrepVkabSurf-compatible output. */
+typedef struct {
+  u64 surf_kind;   /* offset 0:   BREP_VKFILLET_SURF_CONE (3) */
+  u64 surf_id;     /* offset 8    */
+  u64 frame_scale; /* offset 16   */
+  i64 ux;          /* offset 24   */
+  i64 uy;          /* offset 32   */
+  i64 uz;          /* offset 40   */
+  i64 vx;          /* offset 48   */
+  i64 vy;          /* offset 56   */
+  i64 vz;          /* offset 64   */
+  i64 wx;          /* offset 72   */
+  i64 wy;          /* offset 80   */
+  i64 wz;          /* offset 88   */
+  i64 r1;          /* offset 96:  d_rad */
+  i64 r2;          /* offset 104: d_ax  */
+  i64 apex_x_num;  /* offset 112  */
+  i64 apex_y_num;  /* offset 120  */
+  i64 apex_z_num;  /* offset 128  */
+  i64 apex_den;    /* offset 136  */
+  i64 o0_x_num;    /* offset 144  */
+  i64 o0_y_num;    /* offset 152  */
+  i64 o0_z_num;    /* offset 160  */
+  i64 o0_den;      /* offset 168  */
+  i64 r_plane;     /* offset 176  */
+  i64 r_cyl;       /* offset 184  */
+  i64 z_lo_num;    /* offset 192  */
+  i64 z_hi_num;    /* offset 200  */
+  i64 z_den;       /* offset 208  */
+  i64 plane_sgn;   /* offset 216  */
+  i64 cyl_out;     /* offset 224  */
+  u64 cert_ok;     /* offset 232  */
+} BrepVkFilletCountersinkOut;
+_Static_assert(sizeof(BrepVkFilletCountersinkOut) == 240, \"CountersinkOut 240B\");
+_Static_assert(offsetof(BrepVkFilletCountersinkOut, apex_x_num) == 112, \"CountersinkOut.apex\");
+_Static_assert(offsetof(BrepVkFilletCountersinkOut, cert_ok) == 232, \"CountersinkOut.cert_ok\");
+
+/* V2 Export 15 In (112 B): General Dihedral Cylindrical Rolling-Ball Fillet input. */
+typedef struct {
+  i64 p0x;    /* offset 0   */
+  i64 p0y;    /* offset 8   */
+  i64 p0z;    /* offset 16  */
+  i64 n1x;    /* offset 24  */
+  i64 n1y;    /* offset 32  */
+  i64 n1z;    /* offset 40  */
+  i64 s1;     /* offset 48  */
+  i64 n2x;    /* offset 56  */
+  i64 n2y;    /* offset 64  */
+  i64 n2z;    /* offset 72  */
+  i64 s2;     /* offset 80  */
+  i64 norm_q; /* offset 88  */
+  i64 radius; /* offset 96  */
+  i64 convex; /* offset 104 */
+} BrepVkFilletDihedralCylIn;
+_Static_assert(sizeof(BrepVkFilletDihedralCylIn) == 112, \"DihedralCylIn 112B\");
+_Static_assert(offsetof(BrepVkFilletDihedralCylIn, radius) == 96, \"DihedralCylIn.radius\");
+
+/* V2 Export 15 Out (192 B): General Dihedral Cylindrical Fillet output + G1 cert. */
+typedef struct {
+  u64 surf_kind; /* offset 0   */
+  i64 orient;    /* offset 8   */
+  i64 radius;    /* offset 16  */
+  i64 norm_q;    /* offset 24  */
+  i64 r_sq;      /* offset 32  */
+  i64 denom;     /* offset 40  */
+  i64 c0x;       /* offset 48  */
+  i64 c0y;       /* offset 56  */
+  i64 c0z;       /* offset 64  */
+  i64 ax;        /* offset 72  */
+  i64 ay;        /* offset 80  */
+  i64 az;        /* offset 88  */
+  i64 l1x;       /* offset 96  */
+  i64 l1y;       /* offset 104 */
+  i64 l1z;       /* offset 112 */
+  i64 l1_denom;  /* offset 120 */
+  i64 l2x;       /* offset 128 */
+  i64 l2y;       /* offset 136 */
+  i64 l2z;       /* offset 144 */
+  i64 l2_denom;  /* offset 152 */
+  i64 g1_dot1;   /* offset 160 */
+  i64 g1_dot2;   /* offset 168 */
+  u64 cert_ok;   /* offset 176 */
+  u64 pad0;      /* offset 184 */
+} BrepVkFilletDihedralCylOut;
+_Static_assert(sizeof(BrepVkFilletDihedralCylOut) == 192, \"DihedralCylOut 192B\");
+_Static_assert(offsetof(BrepVkFilletDihedralCylOut, l1x) == 96, \"DihedralCylOut.l1x\");
+_Static_assert(offsetof(BrepVkFilletDihedralCylOut, cert_ok) == 176, \"DihedralCylOut.cert_ok\");
+
+/* V2 Export 16 In (112 B): General Frame Plane-Cylinder Toroidal Rolling-Ball Fillet input. */
+typedef struct {
+  i64 ccx;     /* offset 0   */
+  i64 ccy;     /* offset 8   */
+  i64 ccz;     /* offset 16  */
+  i64 r_cyl;   /* offset 24  */
+  i64 cyl_out; /* offset 32  */
+  i64 cpx;     /* offset 40  */
+  i64 cpy;     /* offset 48  */
+  i64 cpz;     /* offset 56  */
+  i64 wpx;     /* offset 64  */
+  i64 wpy;     /* offset 72  */
+  i64 wpz;     /* offset 80  */
+  i64 radius;  /* offset 88  */
+  i64 convex;  /* offset 96  */
+  u64 pad0;    /* offset 104 */
+} BrepVkFilletPlaneCylTorusIn;
+_Static_assert(sizeof(BrepVkFilletPlaneCylTorusIn) == 112, \"PlaneCylTorusIn 112B\");
+_Static_assert(offsetof(BrepVkFilletPlaneCylTorusIn, radius) == 88, \"PlaneCylTorusIn.radius\");
+
+/* V2 Export 16 Out (224 B): General Frame Plane-Cylinder Toroidal Fillet output + G1 cert. */
+typedef struct {
+  u64 surf_kind;   /* offset 0   */
+  i64 orient;      /* offset 8   */
+  u64 frame_scale; /* offset 16  */
+  i64 ux;          /* offset 24  */
+  i64 uy;          /* offset 32  */
+  i64 uz;          /* offset 40  */
+  i64 vx;          /* offset 48  */
+  i64 vy;          /* offset 56  */
+  i64 vz;          /* offset 64  */
+  i64 wx;          /* offset 72  */
+  i64 wy;          /* offset 80  */
+  i64 wz;          /* offset 88  */
+  i64 ctor_x_num;  /* offset 96  */
+  i64 ctor_y_num;  /* offset 104 */
+  i64 ctor_z_num;  /* offset 112 */
+  i64 ctor_den;    /* offset 120 */
+  i64 o0_x_num;    /* offset 128 */
+  i64 o0_y_num;    /* offset 136 */
+  i64 o0_z_num;    /* offset 144 */
+  i64 r_maj;       /* offset 152 */
+  i64 r_min;       /* offset 160 */
+  i64 r_cyl;       /* offset 168 */
+  i64 axial_off;   /* offset 176 */
+  i64 plane_sgn;   /* offset 184 */
+  i64 cyl_out;     /* offset 192 */
+  u64 non_spindle; /* offset 200 */
+  u64 cert_ok;     /* offset 208 */
+  u64 pad0;        /* offset 216 */
+} BrepVkFilletPlaneCylTorusOut;
+_Static_assert(sizeof(BrepVkFilletPlaneCylTorusOut) == 224, \"PlaneCylTorusOut 224B\");
+_Static_assert(offsetof(BrepVkFilletPlaneCylTorusOut, r_maj) == 152, \"PlaneCylTorusOut.r_maj\");
+_Static_assert(offsetof(BrepVkFilletPlaneCylTorusOut, cert_ok) == 208, \"PlaneCylTorusOut.ok\");
+
+/* V2 Export 17 In (144 B): General 3-Plane Corner Spherical Blend input. */
+typedef struct {
+  i64 p0x;    /* offset 0   */
+  i64 p0y;    /* offset 8   */
+  i64 p0z;    /* offset 16  */
+  i64 n1x;    /* offset 24  */
+  i64 n1y;    /* offset 32  */
+  i64 n1z;    /* offset 40  */
+  i64 s1;     /* offset 48  */
+  i64 n2x;    /* offset 56  */
+  i64 n2y;    /* offset 64  */
+  i64 n2z;    /* offset 72  */
+  i64 s2;     /* offset 80  */
+  i64 n3x;    /* offset 88  */
+  i64 n3y;    /* offset 96  */
+  i64 n3z;    /* offset 104 */
+  i64 s3;     /* offset 112 */
+  i64 norm_q; /* offset 120 */
+  i64 radius; /* offset 128 */
+  i64 convex; /* offset 136 */
+} BrepVkFilletCornerSphereIn;
+_Static_assert(sizeof(BrepVkFilletCornerSphereIn) == 144, \"CornerSphereIn 144B\");
+_Static_assert(offsetof(BrepVkFilletCornerSphereIn, radius) == 128, \"CornerSphereIn.radius\");
+
+/* V2 Export 17 Out (192 B): General 3-Plane Corner Spherical Blend output + G1 cert. */
+typedef struct {
+  u64 surf_kind; /* offset 0   */
+  i64 orient;    /* offset 8   */
+  i64 radius;    /* offset 16  */
+  i64 norm_q;    /* offset 24  */
+  i64 r_sq;      /* offset 32  */
+  i64 denom;     /* offset 40  */
+  i64 cx;        /* offset 48  */
+  i64 cy;        /* offset 56  */
+  i64 cz;        /* offset 64  */
+  i64 p1x;       /* offset 72  */
+  i64 p1y;       /* offset 80  */
+  i64 p1z;       /* offset 88  */
+  i64 p1_denom;  /* offset 96  */
+  i64 p2x;       /* offset 104 */
+  i64 p2y;       /* offset 112 */
+  i64 p2z;       /* offset 120 */
+  i64 p2_denom;  /* offset 128 */
+  i64 p3x;       /* offset 136 */
+  i64 p3y;       /* offset 144 */
+  i64 p3z;       /* offset 152 */
+  i64 p3_denom;  /* offset 160 */
+  i64 det_raw;   /* offset 168 */
+  u64 cert_ok;   /* offset 176 */
+  u64 pad0;      /* offset 184 */
+} BrepVkFilletCornerSphereOut;
+_Static_assert(sizeof(BrepVkFilletCornerSphereOut) == 192, \"CornerSphereOut 192B\");
+_Static_assert(offsetof(BrepVkFilletCornerSphereOut, p1x) == 72, \"CornerSphereOut.p1x\");
+_Static_assert(offsetof(BrepVkFilletCornerSphereOut, cert_ok) == 176, \"CornerSphereOut.ok\");
 
 #endif
 "
@@ -1485,9 +1781,493 @@ u64 brep_vkfillet_produce_filleted_box(const BrepVkFilletBox *box,
   }
   return BREP_ERR_CERT_FAIL;
 }
+
+/* 21. V2 internal helper: validate scaled-normal vector ||n||^2 == q * s^2. */
+u64 brep_vkfillet_check_qnorm(i64 nx, i64 ny, i64 nz, i64 s, i64 q) {
+  if (((u64)nx + BREP_VKFILLET_NORM_BOUND) > BREP_VKFILLET_NORM_SPAN) return BREP_ERR_CERT_FAIL;
+  if (((u64)ny + BREP_VKFILLET_NORM_BOUND) > BREP_VKFILLET_NORM_SPAN) return BREP_ERR_CERT_FAIL;
+  if (((u64)nz + BREP_VKFILLET_NORM_BOUND) > BREP_VKFILLET_NORM_SPAN) return BREP_ERR_CERT_FAIL;
+  if (s < 1LL) return BREP_ERR_CERT_FAIL;
+  if (s > BREP_VKFILLET_NORM_BOUND_I) return BREP_ERR_CERT_FAIL;
+  if (q < 1LL) return BREP_ERR_CERT_FAIL;
+  if (q > BREP_VKFILLET_V2_Q_MAX) return BREP_ERR_CERT_FAIL;
+  if (nx * nx + ny * ny + nz * nz != q * s * s) return BREP_ERR_CERT_FAIL;
+  return BREP_OK;
+}
+
+/* 22. V2 internal helper: validate right-handed orthonormal frame (s in [1, 128]). */
+u64 brep_vkfillet_check_frame(const BrepVkFilletFrame *fr) {
+  u64 sc_u = fr->frame_scale;
+  i64 ux = fr->ux; i64 uy = fr->uy; i64 uz = fr->uz;
+  i64 vx = fr->vx; i64 vy = fr->vy; i64 vz = fr->vz;
+  i64 wx = fr->wx; i64 wy = fr->wy; i64 wz = fr->wz;
+  if (sc_u < 1ULL) return BREP_ERR_CERT_FAIL;
+  if (sc_u > BREP_VKFILLET_NORM_BOUND) return BREP_ERR_CERT_FAIL;
+  if (((u64)ux + BREP_VKFILLET_NORM_BOUND) > BREP_VKFILLET_NORM_SPAN) return BREP_ERR_CERT_FAIL;
+  if (((u64)uy + BREP_VKFILLET_NORM_BOUND) > BREP_VKFILLET_NORM_SPAN) return BREP_ERR_CERT_FAIL;
+  if (((u64)uz + BREP_VKFILLET_NORM_BOUND) > BREP_VKFILLET_NORM_SPAN) return BREP_ERR_CERT_FAIL;
+  if (((u64)vx + BREP_VKFILLET_NORM_BOUND) > BREP_VKFILLET_NORM_SPAN) return BREP_ERR_CERT_FAIL;
+  if (((u64)vy + BREP_VKFILLET_NORM_BOUND) > BREP_VKFILLET_NORM_SPAN) return BREP_ERR_CERT_FAIL;
+  if (((u64)vz + BREP_VKFILLET_NORM_BOUND) > BREP_VKFILLET_NORM_SPAN) return BREP_ERR_CERT_FAIL;
+  if (((u64)wx + BREP_VKFILLET_NORM_BOUND) > BREP_VKFILLET_NORM_SPAN) return BREP_ERR_CERT_FAIL;
+  if (((u64)wy + BREP_VKFILLET_NORM_BOUND) > BREP_VKFILLET_NORM_SPAN) return BREP_ERR_CERT_FAIL;
+  if (((u64)wz + BREP_VKFILLET_NORM_BOUND) > BREP_VKFILLET_NORM_SPAN) return BREP_ERR_CERT_FAIL;
+  i64 sc = (i64)sc_u;
+  i64 s2 = sc * sc;
+  if (ux * ux + uy * uy + uz * uz != s2) return BREP_ERR_CERT_FAIL;
+  if (vx * vx + vy * vy + vz * vz != s2) return BREP_ERR_CERT_FAIL;
+  if (wx * wx + wy * wy + wz * wz != s2) return BREP_ERR_CERT_FAIL;
+  if (ux * vx + uy * vy + uz * vz != 0LL) return BREP_ERR_CERT_FAIL;
+  if (vx * wx + vy * wy + vz * wz != 0LL) return BREP_ERR_CERT_FAIL;
+  if (wx * ux + wy * uy + wz * uz != 0LL) return BREP_ERR_CERT_FAIL;
+  i64 cx = uy * vz - uz * vy;
+  i64 cy = uz * vx - ux * vz;
+  i64 cz = ux * vy - uy * vx;
+  if (cx * wx + cy * wy + cz * wz != s2 * sc) return BREP_ERR_CERT_FAIL;
+  return BREP_OK;
+}
+
+/* 23. [V2 EXPORT 13] General Dihedral Planar Edge Chamfer (arbitrary angle, sym/asym). */
+u64 brep_vkfillet_chamfer_dihedral_plane(const BrepVkFilletDihedralChamferIn *inp,
+                                         BrepVkFilletDihedralChamferOut *out) {
+  i64 p0x = inp->p0x; i64 p0y = inp->p0y; i64 p0z = inp->p0z;
+  i64 n1x = inp->n1x; i64 n1y = inp->n1y; i64 n1z = inp->n1z; i64 s1 = inp->s1;
+  i64 n2x = inp->n2x; i64 n2y = inp->n2y; i64 n2z = inp->n2z; i64 s2 = inp->s2;
+  i64 q   = inp->norm_q;
+  i64 d1  = inp->d1_num; i64 d2 = inp->d2_num; i64 den = inp->den;
+  i64 cvx = inp->convex;
+  if (((u64)p0x + BREP_VKFILLET_V2_COORD_BOUND) > BREP_VKFILLET_V2_COORD_SPAN) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (((u64)p0y + BREP_VKFILLET_V2_COORD_BOUND) > BREP_VKFILLET_V2_COORD_SPAN) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (((u64)p0z + BREP_VKFILLET_V2_COORD_BOUND) > BREP_VKFILLET_V2_COORD_SPAN) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (brep_vkfillet_check_qnorm(n1x, n1y, n1z, s1, q) != BREP_OK) return BREP_ERR_DEGENERATE;
+  if (brep_vkfillet_check_qnorm(n2x, n2y, n2z, s2, q) != BREP_OK) return BREP_ERR_DEGENERATE;
+  if (d1 < 1LL) return BREP_ERR_DEGENERATE;
+  if (d1 > BREP_VKFILLET_V2_DIST_MAX) return BREP_ERR_DEGENERATE;
+  if (d2 < 1LL) return BREP_ERR_DEGENERATE;
+  if (d2 > BREP_VKFILLET_V2_DIST_MAX) return BREP_ERR_DEGENERATE;
+  if (den < 1LL) return BREP_ERR_DEGENERATE;
+  if (den > BREP_VKFILLET_V2_DIST_MAX) return BREP_ERR_DEGENERATE;
+  if (((u64)cvx + 1ULL) > 2ULL) return BREP_ERR_DEGENERATE;
+  if (cvx == 0LL) return BREP_ERR_DEGENERATE;
+  i64 ax = n1y * n2z - n1z * n2y;
+  i64 ay = n1z * n2x - n1x * n2z;
+  i64 az = n1x * n2y - n1y * n2x;
+  i64 csq = ax * ax + ay * ay + az * az;
+  if (csq <= 0LL) return BREP_ERR_DEGENERATE;
+  i64 dot12 = n1x * n2x + n1y * n2y + n1z * n2z;
+  i64 n1sq = q * s1 * s1;
+  i64 n2sq = q * s2 * s2;
+  i64 v1x = n1sq * n2x - dot12 * n1x;
+  i64 v1y = n1sq * n2y - dot12 * n1y;
+  i64 v1z = n1sq * n2z - dot12 * n1z;
+  i64 v2x = n2sq * n1x - dot12 * n2x;
+  i64 v2y = n2sq * n1y - dot12 * n2y;
+  i64 v2z = n2sq * n1z - dot12 * n2z;
+  i64 qden = den * csq;
+  i64 k1 = cvx * d1 * q * s2;
+  i64 k2 = cvx * d2 * q * s1;
+  i64 q1x = qden * p0x - k1 * v1x;
+  i64 q1y = qden * p0y - k1 * v1y;
+  i64 q1z = qden * p0z - k1 * v1z;
+  i64 q2x = qden * p0x - k2 * v2x;
+  i64 q2y = qden * p0y - k2 * v2y;
+  i64 q2z = qden * p0z - k2 * v2z;
+  i64 w1 = d1 * s2;
+  i64 w2 = d2 * s1;
+  i64 nbx = w2 * n2x + w1 * n1x;
+  i64 nby = w2 * n2y + w1 * n1y;
+  i64 nbz = w2 * n2z + w1 * n1z;
+  i64 clr = q * d1 * d2 * s1 * s2;
+  i64 db_num = den * (nbx * p0x + nby * p0y + nbz * p0z) - cvx * clr;
+  out->surf_kind     = BREP_VKFILLET_SURF_PLANE;
+  out->orient        = cvx;
+  out->ax            = ax;
+  out->ay            = ay;
+  out->az            = az;
+  out->cross_sq      = csq;
+  out->nbx           = nbx;
+  out->nby           = nby;
+  out->nbz           = nbz;
+  out->d_bevel_num   = db_num;
+  out->d_bevel_den   = den;
+  out->clearance_num = clr;
+  out->q1x           = q1x;
+  out->q1y           = q1y;
+  out->q1z           = q1z;
+  out->q2x           = q2x;
+  out->q2y           = q2y;
+  out->q2z           = q2z;
+  out->q_den         = qden;
+  out->cpx           = q1x + q2x;
+  out->cpy           = q1y + q2y;
+  out->cpz           = q1z + q2z;
+  out->cp_den        = qden + qden;
+  out->cert_ok       = 1ULL;
+  return BREP_OK;
+}
+
+/* 24. [V2 EXPORT 14] Circular-Hole & Boss Conical Countersink (Plane n Cyl -> CONE). */
+u64 brep_vkfillet_chamfer_cyl_countersink(const BrepVkFilletFrame *fr,
+                                          const BrepVkFilletCountersinkIn *inp,
+                                          BrepVkFilletCountersinkOut *out) {
+  if (brep_vkfillet_check_frame(fr) != BREP_OK) return BREP_ERR_DEGENERATE;
+  i64 ccx = inp->ccx; i64 ccy = inp->ccy; i64 ccz = inp->ccz;
+  i64 rcyl = inp->r_cyl; i64 cout = inp->cyl_out;
+  i64 cpx = inp->cpx; i64 cpy = inp->cpy; i64 cpz = inp->cpz;
+  i64 wpx = inp->wpx; i64 wpy = inp->wpy; i64 wpz = inp->wpz;
+  i64 dax = inp->d_ax; i64 drad = inp->d_rad;
+  u64 sid = inp->surf_id;
+  if (((u64)ccx + BREP_VKFILLET_V2_COORD_BOUND) > BREP_VKFILLET_V2_COORD_SPAN) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (((u64)ccy + BREP_VKFILLET_V2_COORD_BOUND) > BREP_VKFILLET_V2_COORD_SPAN) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (((u64)ccz + BREP_VKFILLET_V2_COORD_BOUND) > BREP_VKFILLET_V2_COORD_SPAN) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (((u64)cpx + BREP_VKFILLET_V2_COORD_BOUND) > BREP_VKFILLET_V2_COORD_SPAN) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (((u64)cpy + BREP_VKFILLET_V2_COORD_BOUND) > BREP_VKFILLET_V2_COORD_SPAN) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (((u64)cpz + BREP_VKFILLET_V2_COORD_BOUND) > BREP_VKFILLET_V2_COORD_SPAN) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (((u64)wpx + BREP_VKFILLET_NORM_BOUND) > BREP_VKFILLET_NORM_SPAN) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (((u64)wpy + BREP_VKFILLET_NORM_BOUND) > BREP_VKFILLET_NORM_SPAN) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (((u64)wpz + BREP_VKFILLET_NORM_BOUND) > BREP_VKFILLET_NORM_SPAN) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (rcyl < 1LL) return BREP_ERR_DEGENERATE;
+  if (rcyl > BREP_VKFILLET_V2_COORD_BOUND_I) return BREP_ERR_DEGENERATE;
+  if (((u64)cout + 1ULL) > 2ULL) return BREP_ERR_DEGENERATE;
+  if (cout == 0LL) return BREP_ERR_DEGENERATE;
+  if (dax < 1LL) return BREP_ERR_DEGENERATE;
+  if (dax > BREP_VKFILLET_V2_COORD_BOUND_I) return BREP_ERR_DEGENERATE;
+  if (drad < 1LL) return BREP_ERR_DEGENERATE;
+  if (drad > BREP_VKFILLET_V2_COORD_BOUND_I) return BREP_ERR_DEGENERATE;
+  if (sid >= BREP_VKFILLET_V2_U32_LIMIT) return BREP_ERR_DEGENERATE;
+  i64 r_pl = rcyl - cout * drad;
+  if (r_pl < 1LL) return BREP_ERR_DEGENERATE;
+  if (r_pl > BREP_VKFILLET_V2_COORD_BOUND_I) return BREP_ERR_DEGENERATE;
+  u64 sc_u = fr->frame_scale;
+  i64 ux = fr->ux; i64 uy = fr->uy; i64 uz = fr->uz;
+  i64 vx = fr->vx; i64 vy = fr->vy; i64 vz = fr->vz;
+  i64 wx = fr->wx; i64 wy = fr->wy; i64 wz = fr->wz;
+  i64 dot_w = wpx * wx + wpy * wy + wpz * wz;
+  i64 ps = 1LL;
+  if (dot_w < 0LL) ps = 0LL - 1LL;
+  if (wpx != ps * wx) return BREP_ERR_DEGENERATE;
+  if (wpy != ps * wy) return BREP_ERR_DEGENERATE;
+  if (wpz != ps * wz) return BREP_ERR_DEGENERATE;
+  i64 sc = (i64)sc_u;
+  i64 s2 = sc * sc;
+  i64 dw = (cpx - ccx) * wx + (cpy - ccy) * wy + (cpz - ccz) * wz;
+  i64 o0x = s2 * ccx + dw * wx;
+  i64 o0y = s2 * ccy + dw * wy;
+  i64 o0z = s2 * ccz + dw * wz;
+  i64 ak = cout * ps * sc * r_pl * dax;
+  i64 apx = drad * o0x + ak * wx;
+  i64 apy = drad * o0y + ak * wy;
+  i64 apz = drad * o0z + ak * wz;
+  i64 z_pl = r_pl * dax;
+  i64 z_cy = rcyl * dax;
+  i64 z_lo = z_pl;
+  i64 z_hi = z_cy;
+  if (z_cy < z_pl) {
+    z_lo = z_cy;
+    z_hi = z_pl;
+  }
+  out->surf_kind   = BREP_VKFILLET_SURF_CONE;
+  out->surf_id     = sid;
+  out->frame_scale = sc_u;
+  out->ux          = ux;
+  out->uy          = uy;
+  out->uz          = uz;
+  out->vx          = vx;
+  out->vy          = vy;
+  out->vz          = vz;
+  out->wx          = wx;
+  out->wy          = wy;
+  out->wz          = wz;
+  out->r1          = drad;
+  out->r2          = dax;
+  out->apex_x_num  = apx;
+  out->apex_y_num  = apy;
+  out->apex_z_num  = apz;
+  out->apex_den    = s2 * drad;
+  out->o0_x_num    = o0x;
+  out->o0_y_num    = o0y;
+  out->o0_z_num    = o0z;
+  out->o0_den      = s2;
+  out->r_plane     = r_pl;
+  out->r_cyl       = rcyl;
+  out->z_lo_num    = z_lo;
+  out->z_hi_num    = z_hi;
+  out->z_den       = drad;
+  out->plane_sgn   = ps;
+  out->cyl_out     = cout;
+  out->cert_ok     = 1ULL;
+  return BREP_OK;
+}
+
+/* 25. [V2 EXPORT 15] General Dihedral Plane-Plane Cylindrical Rolling-Ball Fillet. */
+u64 brep_vkfillet_blend_dihedral_cyl(const BrepVkFilletDihedralCylIn *inp,
+                                     BrepVkFilletDihedralCylOut *out) {
+  i64 p0x = inp->p0x; i64 p0y = inp->p0y; i64 p0z = inp->p0z;
+  i64 n1x = inp->n1x; i64 n1y = inp->n1y; i64 n1z = inp->n1z; i64 s1 = inp->s1;
+  i64 n2x = inp->n2x; i64 n2y = inp->n2y; i64 n2z = inp->n2z; i64 s2 = inp->s2;
+  i64 q   = inp->norm_q;
+  i64 r   = inp->radius;
+  i64 cvx = inp->convex;
+  if (((u64)p0x + BREP_VKFILLET_V2_COORD_BOUND) > BREP_VKFILLET_V2_COORD_SPAN) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (((u64)p0y + BREP_VKFILLET_V2_COORD_BOUND) > BREP_VKFILLET_V2_COORD_SPAN) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (((u64)p0z + BREP_VKFILLET_V2_COORD_BOUND) > BREP_VKFILLET_V2_COORD_SPAN) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (brep_vkfillet_check_qnorm(n1x, n1y, n1z, s1, q) != BREP_OK) return BREP_ERR_DEGENERATE;
+  if (brep_vkfillet_check_qnorm(n2x, n2y, n2z, s2, q) != BREP_OK) return BREP_ERR_DEGENERATE;
+  if (r < 1LL) return BREP_ERR_DEGENERATE;
+  if (r > BREP_VKFILLET_V2_COORD_BOUND_I) return BREP_ERR_DEGENERATE;
+  if (((u64)cvx + 1ULL) > 2ULL) return BREP_ERR_DEGENERATE;
+  if (cvx == 0LL) return BREP_ERR_DEGENERATE;
+  i64 ax = n1y * n2z - n1z * n2y;
+  i64 ay = n1z * n2x - n1x * n2z;
+  i64 az = n1x * n2y - n1y * n2x;
+  i64 denom = ax * ax + ay * ay + az * az;
+  if (denom <= 0LL) return BREP_ERR_DEGENERATE;
+  i64 e1 = (0LL - cvx) * q * r * s1;
+  i64 e2 = (0LL - cvx) * q * r * s2;
+  i64 ux = e1 * n2x - e2 * n1x;
+  i64 uy = e1 * n2y - e2 * n1y;
+  i64 uz = e1 * n2z - e2 * n1z;
+  i64 c0x = denom * p0x + (uy * az - uz * ay);
+  i64 c0y = denom * p0y + (uz * ax - ux * az);
+  i64 c0z = denom * p0z + (ux * ay - uy * ax);
+  i64 k1 = cvx * r * denom;
+  out->surf_kind = BREP_VKFILLET_SURF_CYLINDER;
+  out->orient    = cvx;
+  out->radius    = r;
+  out->norm_q    = q;
+  out->r_sq      = q * r * r;
+  out->denom     = denom;
+  out->c0x       = c0x;
+  out->c0y       = c0y;
+  out->c0z       = c0z;
+  out->ax        = ax;
+  out->ay        = ay;
+  out->az        = az;
+  out->l1x       = s1 * c0x + k1 * n1x;
+  out->l1y       = s1 * c0y + k1 * n1y;
+  out->l1z       = s1 * c0z + k1 * n1z;
+  out->l1_denom  = denom * s1;
+  out->l2x       = s2 * c0x + k1 * n2x;
+  out->l2y       = s2 * c0y + k1 * n2y;
+  out->l2z       = s2 * c0z + k1 * n2z;
+  out->l2_denom  = denom * s2;
+  out->g1_dot1   = e1;
+  out->g1_dot2   = e2;
+  out->cert_ok   = 1ULL;
+  out->pad0      = 0ULL;
+  return BREP_OK;
+}
+
+/* 26. [V2 EXPORT 16] General Frame Plane-Cylinder Toroidal Rolling-Ball Fillet. */
+u64 brep_vkfillet_blend_plane_cyl_torus(const BrepVkFilletFrame *fr,
+                                        const BrepVkFilletPlaneCylTorusIn *inp,
+                                        BrepVkFilletPlaneCylTorusOut *out) {
+  if (brep_vkfillet_check_frame(fr) != BREP_OK) return BREP_ERR_DEGENERATE;
+  i64 ccx = inp->ccx; i64 ccy = inp->ccy; i64 ccz = inp->ccz;
+  i64 rcyl = inp->r_cyl; i64 cout = inp->cyl_out;
+  i64 cpx = inp->cpx; i64 cpy = inp->cpy; i64 cpz = inp->cpz;
+  i64 wpx = inp->wpx; i64 wpy = inp->wpy; i64 wpz = inp->wpz;
+  i64 r   = inp->radius; i64 cvx = inp->convex;
+  if (((u64)ccx + BREP_VKFILLET_V2_COORD_BOUND) > BREP_VKFILLET_V2_COORD_SPAN) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (((u64)ccy + BREP_VKFILLET_V2_COORD_BOUND) > BREP_VKFILLET_V2_COORD_SPAN) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (((u64)ccz + BREP_VKFILLET_V2_COORD_BOUND) > BREP_VKFILLET_V2_COORD_SPAN) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (((u64)cpx + BREP_VKFILLET_V2_COORD_BOUND) > BREP_VKFILLET_V2_COORD_SPAN) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (((u64)cpy + BREP_VKFILLET_V2_COORD_BOUND) > BREP_VKFILLET_V2_COORD_SPAN) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (((u64)cpz + BREP_VKFILLET_V2_COORD_BOUND) > BREP_VKFILLET_V2_COORD_SPAN) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (((u64)wpx + BREP_VKFILLET_NORM_BOUND) > BREP_VKFILLET_NORM_SPAN) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (((u64)wpy + BREP_VKFILLET_NORM_BOUND) > BREP_VKFILLET_NORM_SPAN) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (((u64)wpz + BREP_VKFILLET_NORM_BOUND) > BREP_VKFILLET_NORM_SPAN) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (rcyl < 1LL) return BREP_ERR_DEGENERATE;
+  if (rcyl > BREP_VKFILLET_V2_COORD_BOUND_I) return BREP_ERR_DEGENERATE;
+  if (r < 1LL) return BREP_ERR_DEGENERATE;
+  if (r > BREP_VKFILLET_V2_COORD_BOUND_I) return BREP_ERR_DEGENERATE;
+  if (((u64)cout + 1ULL) > 2ULL) return BREP_ERR_DEGENERATE;
+  if (cout == 0LL) return BREP_ERR_DEGENERATE;
+  if (((u64)cvx + 1ULL) > 2ULL) return BREP_ERR_DEGENERATE;
+  if (cvx == 0LL) return BREP_ERR_DEGENERATE;
+  i64 rmaj = rcyl - cvx * cout * r;
+  if (rmaj <= r) return BREP_ERR_DEGENERATE;
+  if (rmaj > BREP_VKFILLET_V2_RMAJ_MAX) return BREP_ERR_DEGENERATE;
+  u64 sc_u = fr->frame_scale;
+  i64 ux = fr->ux; i64 uy = fr->uy; i64 uz = fr->uz;
+  i64 vx = fr->vx; i64 vy = fr->vy; i64 vz = fr->vz;
+  i64 wx = fr->wx; i64 wy = fr->wy; i64 wz = fr->wz;
+  i64 dot_w = wpx * wx + wpy * wy + wpz * wz;
+  i64 ps = 1LL;
+  if (dot_w < 0LL) ps = 0LL - 1LL;
+  if (wpx != ps * wx) return BREP_ERR_DEGENERATE;
+  if (wpy != ps * wy) return BREP_ERR_DEGENERATE;
+  if (wpz != ps * wz) return BREP_ERR_DEGENERATE;
+  i64 sc = (i64)sc_u;
+  i64 s2 = sc * sc;
+  i64 dw = (cpx - ccx) * wx + (cpy - ccy) * wy + (cpz - ccz) * wz;
+  i64 o0x = s2 * ccx + dw * wx;
+  i64 o0y = s2 * ccy + dw * wy;
+  i64 o0z = s2 * ccz + dw * wz;
+  i64 aoff = (0LL - cvx) * ps * r;
+  i64 ct_k = aoff * sc;
+  out->surf_kind   = BREP_VKFILLET_SURF_TORUS;
+  out->orient      = cvx;
+  out->frame_scale = sc_u;
+  out->ux          = ux;
+  out->uy          = uy;
+  out->uz          = uz;
+  out->vx          = vx;
+  out->vy          = vy;
+  out->vz          = vz;
+  out->wx          = wx;
+  out->wy          = wy;
+  out->wz          = wz;
+  out->ctor_x_num  = o0x + ct_k * wx;
+  out->ctor_y_num  = o0y + ct_k * wy;
+  out->ctor_z_num  = o0z + ct_k * wz;
+  out->ctor_den    = s2;
+  out->o0_x_num    = o0x;
+  out->o0_y_num    = o0y;
+  out->o0_z_num    = o0z;
+  out->r_maj       = rmaj;
+  out->r_min       = r;
+  out->r_cyl       = rcyl;
+  out->axial_off   = aoff;
+  out->plane_sgn   = ps;
+  out->cyl_out     = cout;
+  out->non_spindle = 1ULL;
+  out->cert_ok     = 1ULL;
+  out->pad0        = 0ULL;
+  return BREP_OK;
+}
+
+/* 27. [V2 EXPORT 17] General 3-Plane Corner Spherical Blend (Cramer + norm_q). */
+u64 brep_vkfillet_blend_corner_sphere_general(const BrepVkFilletCornerSphereIn *inp,
+                                              BrepVkFilletCornerSphereOut *out) {
+  i64 p0x = inp->p0x; i64 p0y = inp->p0y; i64 p0z = inp->p0z;
+  i64 n1x = inp->n1x; i64 n1y = inp->n1y; i64 n1z = inp->n1z; i64 s1 = inp->s1;
+  i64 n2x = inp->n2x; i64 n2y = inp->n2y; i64 n2z = inp->n2z; i64 s2 = inp->s2;
+  i64 n3x = inp->n3x; i64 n3y = inp->n3y; i64 n3z = inp->n3z; i64 s3 = inp->s3;
+  i64 q   = inp->norm_q;
+  i64 r   = inp->radius;
+  i64 cvx = inp->convex;
+  if (((u64)p0x + BREP_VKFILLET_V2_COORD_BOUND) > BREP_VKFILLET_V2_COORD_SPAN) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (((u64)p0y + BREP_VKFILLET_V2_COORD_BOUND) > BREP_VKFILLET_V2_COORD_SPAN) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (((u64)p0z + BREP_VKFILLET_V2_COORD_BOUND) > BREP_VKFILLET_V2_COORD_SPAN) {
+    return BREP_ERR_DEGENERATE;
+  }
+  if (brep_vkfillet_check_qnorm(n1x, n1y, n1z, s1, q) != BREP_OK) return BREP_ERR_DEGENERATE;
+  if (brep_vkfillet_check_qnorm(n2x, n2y, n2z, s2, q) != BREP_OK) return BREP_ERR_DEGENERATE;
+  if (brep_vkfillet_check_qnorm(n3x, n3y, n3z, s3, q) != BREP_OK) return BREP_ERR_DEGENERATE;
+  if (r < 1LL) return BREP_ERR_DEGENERATE;
+  if (r > BREP_VKFILLET_V2_COORD_BOUND_I) return BREP_ERR_DEGENERATE;
+  if (((u64)cvx + 1ULL) > 2ULL) return BREP_ERR_DEGENERATE;
+  if (cvx == 0LL) return BREP_ERR_DEGENERATE;
+  i64 w1x = n2y * n3z - n2z * n3y;
+  i64 w1y = n2z * n3x - n2x * n3z;
+  i64 w1z = n2x * n3y - n2y * n3x;
+  i64 det = n1x * w1x + n1y * w1y + n1z * w1z;
+  if (det == 0LL) return BREP_ERR_DEGENERATE;
+  i64 w2x = n3y * n1z - n3z * n1y;
+  i64 w2y = n3z * n1x - n3x * n1z;
+  i64 w2z = n3x * n1y - n3y * n1x;
+  i64 w3x = n1y * n2z - n1z * n2y;
+  i64 w3y = n1z * n2x - n1x * n2z;
+  i64 w3z = n1x * n2y - n1y * n2x;
+  i64 e1 = (0LL - cvx) * q * r * s1;
+  i64 e2 = (0LL - cvx) * q * r * s2;
+  i64 e3 = (0LL - cvx) * q * r * s3;
+  i64 ox = e1 * w1x + e2 * w2x + e3 * w3x;
+  i64 oy = e1 * w1y + e2 * w2y + e3 * w3y;
+  i64 oz = e1 * w1z + e2 * w2z + e3 * w3z;
+  i64 denom = det;
+  i64 cx = denom * p0x + ox;
+  i64 cy = denom * p0y + oy;
+  i64 cz = denom * p0z + oz;
+  if (det < 0LL) {
+    denom = 0LL - det;
+    cx = denom * p0x - ox;
+    cy = denom * p0y - oy;
+    cz = denom * p0z - oz;
+  }
+  i64 k = cvx * r * denom;
+  out->surf_kind = BREP_VKFILLET_SURF_SPHERE;
+  out->orient    = cvx;
+  out->radius    = r;
+  out->norm_q    = q;
+  out->r_sq      = q * r * r;
+  out->denom     = denom;
+  out->cx        = cx;
+  out->cy        = cy;
+  out->cz        = cz;
+  out->p1x       = s1 * cx + k * n1x;
+  out->p1y       = s1 * cy + k * n1y;
+  out->p1z       = s1 * cz + k * n1z;
+  out->p1_denom  = denom * s1;
+  out->p2x       = s2 * cx + k * n2x;
+  out->p2y       = s2 * cy + k * n2y;
+  out->p2z       = s2 * cz + k * n2z;
+  out->p2_denom  = denom * s2;
+  out->p3x       = s3 * cx + k * n3x;
+  out->p3y       = s3 * cy + k * n3y;
+  out->p3z       = s3 * cz + k * n3z;
+  out->p3_denom  = denom * s3;
+  out->det_raw   = det;
+  out->cert_ok   = 1ULL;
+  out->pad0      = 0ULL;
+  return BREP_OK;
+}
 "
 
-/-- Closed, acyclic, zero-extern, pure-GPR Stage V5b Rolling-Ball Fillet C0 module (`24` fns). -/
+/-- Closed, acyclic, zero-extern, pure-GPR Stage V5b Rolling-Ball Fillet C0 module (`31` fns). -/
 def brepVKernelFilletMod : Module :=
   { fns := brepVKernelFillet_fns, externs := [], exits := [] }
 

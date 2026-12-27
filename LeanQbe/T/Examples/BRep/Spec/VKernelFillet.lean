@@ -8,6 +8,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Examples.BRep.Ref.VKernelFillet
+public import LeanQbe.T.Examples.BRep.Ref.VKernelFilletV2
 
 /-!
 # Arch-Free `Spec.XFree` Separation-Logic Contracts for Stage V5b Rolling-Ball Fillet Producer
@@ -810,6 +811,407 @@ open LeanQbe.T.Examples.BRep.Ref
       vkFilletEmitFbox4BlendsTopoSpec, false⟩
   , ⟨"brep_vkfillet_produce_filleted_box",      [i64, i64, i64], [i64],
       vkFilletProduceFilletedBoxSpec, false⟩
+  ]
+
+/-! ## 3. Track B V2 Heap Predicates & `Spec.XFree` Contracts (`7` Functions) -/
+
+/-- Read-only layout of 80-byte `BrepVkFilletFrame` at `p`. -/
+@[expose] public def VkFilletFrameRoAt (p : BitVec 64) (fr : VkFilletFrameModel)
+    (m : Mem 64) : Prop :=
+  fr.frameScale < 2 ^ 64 ∧
+  vkFilletInI64Range fr.ux ∧ vkFilletInI64Range fr.uy ∧ vkFilletInI64Range fr.uz ∧
+  vkFilletInI64Range fr.vx ∧ vkFilletInI64Range fr.vy ∧ vkFilletInI64Range fr.vz ∧
+  vkFilletInI64Range fr.wx ∧ vkFilletInI64Range fr.wy ∧ vkFilletInI64Range fr.wz ∧
+  loadVal m i64 p = some (BitVec.ofNat 64 fr.frameScale) ∧
+  loadVal m i64 (p + 8#64) = some (BitVec.ofInt 64 fr.ux) ∧
+  loadVal m i64 (p + 16#64) = some (BitVec.ofInt 64 fr.uy) ∧
+  loadVal m i64 (p + 24#64) = some (BitVec.ofInt 64 fr.uz) ∧
+  loadVal m i64 (p + 32#64) = some (BitVec.ofInt 64 fr.vx) ∧
+  loadVal m i64 (p + 40#64) = some (BitVec.ofInt 64 fr.vy) ∧
+  loadVal m i64 (p + 48#64) = some (BitVec.ofInt 64 fr.vz) ∧
+  loadVal m i64 (p + 56#64) = some (BitVec.ofInt 64 fr.wx) ∧
+  loadVal m i64 (p + 64#64) = some (BitVec.ofInt 64 fr.wy) ∧
+  loadVal m i64 (p + 72#64) = some (BitVec.ofInt 64 fr.wz)
+
+/-- Read-only layout of 128-byte `BrepVkFilletDihedralChamferIn` at `p`. -/
+@[expose] public def VkFilletDihedralChamferInRoAt (p : BitVec 64)
+    (inp : VkFilletDihedralChamferInModel) (m : Mem 64) : Prop :=
+  vkFilletInI64Range inp.p0x ∧ vkFilletInI64Range inp.p0y ∧ vkFilletInI64Range inp.p0z ∧
+  vkFilletInI64Range inp.n1x ∧ vkFilletInI64Range inp.n1y ∧ vkFilletInI64Range inp.n1z ∧
+  vkFilletInI64Range inp.s1 ∧ vkFilletInI64Range inp.n2x ∧ vkFilletInI64Range inp.n2y ∧
+  vkFilletInI64Range inp.n2z ∧ vkFilletInI64Range inp.s2 ∧ vkFilletInI64Range inp.normQ ∧
+  vkFilletInI64Range inp.d1Num ∧ vkFilletInI64Range inp.d2Num ∧
+  vkFilletInI64Range inp.den ∧ vkFilletInI64Range inp.convex ∧
+  loadVal m i64 p = some (BitVec.ofInt 64 inp.p0x) ∧
+  loadVal m i64 (p + 8#64) = some (BitVec.ofInt 64 inp.p0y) ∧
+  loadVal m i64 (p + 16#64) = some (BitVec.ofInt 64 inp.p0z) ∧
+  loadVal m i64 (p + 24#64) = some (BitVec.ofInt 64 inp.n1x) ∧
+  loadVal m i64 (p + 32#64) = some (BitVec.ofInt 64 inp.n1y) ∧
+  loadVal m i64 (p + 40#64) = some (BitVec.ofInt 64 inp.n1z) ∧
+  loadVal m i64 (p + 48#64) = some (BitVec.ofInt 64 inp.s1) ∧
+  loadVal m i64 (p + 56#64) = some (BitVec.ofInt 64 inp.n2x) ∧
+  loadVal m i64 (p + 64#64) = some (BitVec.ofInt 64 inp.n2y) ∧
+  loadVal m i64 (p + 72#64) = some (BitVec.ofInt 64 inp.n2z) ∧
+  loadVal m i64 (p + 80#64) = some (BitVec.ofInt 64 inp.s2) ∧
+  loadVal m i64 (p + 88#64) = some (BitVec.ofInt 64 inp.normQ) ∧
+  loadVal m i64 (p + 96#64) = some (BitVec.ofInt 64 inp.d1Num) ∧
+  loadVal m i64 (p + 104#64) = some (BitVec.ofInt 64 inp.d2Num) ∧
+  loadVal m i64 (p + 112#64) = some (BitVec.ofInt 64 inp.den) ∧
+  loadVal m i64 (p + 120#64) = some (BitVec.ofInt 64 inp.convex)
+
+/-- Owned 192-byte `BrepVkFilletDihedralChamferOut` at `p`. -/
+@[expose] public def VkFilletDihedralChamferOutAt (p : BitVec 64)
+    (o : VkFilletDihedralChamferOutModel) : Mem 64 → Prop :=
+  fun m =>
+    o.surfKind < 2 ^ 64 ∧ vkFilletInI64Range o.orient ∧ vkFilletInI64Range o.ax ∧
+    vkFilletInI64Range o.ay ∧ vkFilletInI64Range o.az ∧ vkFilletInI64Range o.crossSq ∧
+    vkFilletInI64Range o.nbx ∧ vkFilletInI64Range o.nby ∧ vkFilletInI64Range o.nbz ∧
+    vkFilletInI64Range o.dBevelNum ∧ vkFilletInI64Range o.dBevelDen ∧
+    vkFilletInI64Range o.clearanceNum ∧ vkFilletInI64Range o.q1x ∧ vkFilletInI64Range o.q1y ∧
+    vkFilletInI64Range o.q1z ∧ vkFilletInI64Range o.q2x ∧ vkFilletInI64Range o.q2y ∧
+    vkFilletInI64Range o.q2z ∧ vkFilletInI64Range o.qDen ∧ vkFilletInI64Range o.cpx ∧
+    vkFilletInI64Range o.cpy ∧ vkFilletInI64Range o.cpz ∧ vkFilletInI64Range o.cpDen ∧
+    o.certOk < 2 ^ 64 ∧
+    array64 p
+      [ BitVec.ofNat 64 o.surfKind, BitVec.ofInt 64 o.orient, BitVec.ofInt 64 o.ax
+      , BitVec.ofInt 64 o.ay, BitVec.ofInt 64 o.az, BitVec.ofInt 64 o.crossSq
+      , BitVec.ofInt 64 o.nbx, BitVec.ofInt 64 o.nby, BitVec.ofInt 64 o.nbz
+      , BitVec.ofInt 64 o.dBevelNum, BitVec.ofInt 64 o.dBevelDen, BitVec.ofInt 64 o.clearanceNum
+      , BitVec.ofInt 64 o.q1x, BitVec.ofInt 64 o.q1y, BitVec.ofInt 64 o.q1z
+      , BitVec.ofInt 64 o.q2x, BitVec.ofInt 64 o.q2y, BitVec.ofInt 64 o.q2z
+      , BitVec.ofInt 64 o.qDen, BitVec.ofInt 64 o.cpx, BitVec.ofInt 64 o.cpy
+      , BitVec.ofInt 64 o.cpz, BitVec.ofInt 64 o.cpDen, BitVec.ofNat 64 o.certOk ] m
+
+/-- Writable uninitialized 192-byte `BrepVkFilletDihedralChamferOut` slot at `p`. -/
+@[expose] public def VkFilletDihedralChamferOutSlot (p : BitVec 64) : Mem 64 → Prop :=
+  fun m => ∃ ws : List (BitVec 64), ws.length = 24 ∧ array64 p ws m
+
+/-- Read-only layout of 112-byte `BrepVkFilletCountersinkIn` at `p`. -/
+@[expose] public def VkFilletCountersinkInRoAt (p : BitVec 64)
+    (inp : VkFilletCountersinkInModel) (m : Mem 64) : Prop :=
+  vkFilletInI64Range inp.ccx ∧ vkFilletInI64Range inp.ccy ∧ vkFilletInI64Range inp.ccz ∧
+  vkFilletInI64Range inp.rCyl ∧ vkFilletInI64Range inp.cylOut ∧
+  vkFilletInI64Range inp.cpx ∧ vkFilletInI64Range inp.cpy ∧ vkFilletInI64Range inp.cpz ∧
+  vkFilletInI64Range inp.wpx ∧ vkFilletInI64Range inp.wpy ∧ vkFilletInI64Range inp.wpz ∧
+  vkFilletInI64Range inp.dAx ∧ vkFilletInI64Range inp.dRad ∧ inp.surfId < 2 ^ 64 ∧
+  loadVal m i64 p = some (BitVec.ofInt 64 inp.ccx) ∧
+  loadVal m i64 (p + 8#64) = some (BitVec.ofInt 64 inp.ccy) ∧
+  loadVal m i64 (p + 16#64) = some (BitVec.ofInt 64 inp.ccz) ∧
+  loadVal m i64 (p + 24#64) = some (BitVec.ofInt 64 inp.rCyl) ∧
+  loadVal m i64 (p + 32#64) = some (BitVec.ofInt 64 inp.cylOut) ∧
+  loadVal m i64 (p + 40#64) = some (BitVec.ofInt 64 inp.cpx) ∧
+  loadVal m i64 (p + 48#64) = some (BitVec.ofInt 64 inp.cpy) ∧
+  loadVal m i64 (p + 56#64) = some (BitVec.ofInt 64 inp.cpz) ∧
+  loadVal m i64 (p + 64#64) = some (BitVec.ofInt 64 inp.wpx) ∧
+  loadVal m i64 (p + 72#64) = some (BitVec.ofInt 64 inp.wpy) ∧
+  loadVal m i64 (p + 80#64) = some (BitVec.ofInt 64 inp.wpz) ∧
+  loadVal m i64 (p + 88#64) = some (BitVec.ofInt 64 inp.dAx) ∧
+  loadVal m i64 (p + 96#64) = some (BitVec.ofInt 64 inp.dRad) ∧
+  loadVal m i64 (p + 104#64) = some (BitVec.ofNat 64 inp.surfId)
+
+/-- Owned 240-byte `BrepVkFilletCountersinkOut` at `p`. -/
+@[expose] public def VkFilletCountersinkOutAt (p : BitVec 64)
+    (o : VkFilletCountersinkOutModel) : Mem 64 → Prop :=
+  fun m =>
+    o.surfKind < 2 ^ 64 ∧ o.surfId < 2 ^ 64 ∧ o.frameScale < 2 ^ 64 ∧
+    vkFilletInI64Range o.ux ∧ vkFilletInI64Range o.uy ∧ vkFilletInI64Range o.uz ∧
+    vkFilletInI64Range o.vx ∧ vkFilletInI64Range o.vy ∧ vkFilletInI64Range o.vz ∧
+    vkFilletInI64Range o.wx ∧ vkFilletInI64Range o.wy ∧ vkFilletInI64Range o.wz ∧
+    vkFilletInI64Range o.r1 ∧ vkFilletInI64Range o.r2 ∧
+    vkFilletInI64Range o.apexXNum ∧ vkFilletInI64Range o.apexYNum ∧
+    vkFilletInI64Range o.apexZNum ∧ vkFilletInI64Range o.apexDen ∧
+    vkFilletInI64Range o.o0XNum ∧ vkFilletInI64Range o.o0YNum ∧
+    vkFilletInI64Range o.o0ZNum ∧ vkFilletInI64Range o.o0Den ∧
+    vkFilletInI64Range o.rPlane ∧ vkFilletInI64Range o.rCyl ∧
+    vkFilletInI64Range o.zLoNum ∧ vkFilletInI64Range o.zHiNum ∧
+    vkFilletInI64Range o.zDen ∧ vkFilletInI64Range o.planeSgn ∧
+    vkFilletInI64Range o.cylOut ∧ o.certOk < 2 ^ 64 ∧
+    array64 p
+      [ BitVec.ofNat 64 o.surfKind, BitVec.ofNat 64 o.surfId, BitVec.ofNat 64 o.frameScale
+      , BitVec.ofInt 64 o.ux, BitVec.ofInt 64 o.uy, BitVec.ofInt 64 o.uz
+      , BitVec.ofInt 64 o.vx, BitVec.ofInt 64 o.vy, BitVec.ofInt 64 o.vz
+      , BitVec.ofInt 64 o.wx, BitVec.ofInt 64 o.wy, BitVec.ofInt 64 o.wz
+      , BitVec.ofInt 64 o.r1, BitVec.ofInt 64 o.r2
+      , BitVec.ofInt 64 o.apexXNum, BitVec.ofInt 64 o.apexYNum
+      , BitVec.ofInt 64 o.apexZNum, BitVec.ofInt 64 o.apexDen
+      , BitVec.ofInt 64 o.o0XNum, BitVec.ofInt 64 o.o0YNum
+      , BitVec.ofInt 64 o.o0ZNum, BitVec.ofInt 64 o.o0Den
+      , BitVec.ofInt 64 o.rPlane, BitVec.ofInt 64 o.rCyl
+      , BitVec.ofInt 64 o.zLoNum, BitVec.ofInt 64 o.zHiNum
+      , BitVec.ofInt 64 o.zDen, BitVec.ofInt 64 o.planeSgn
+      , BitVec.ofInt 64 o.cylOut, BitVec.ofNat 64 o.certOk ] m
+
+/-- Writable uninitialized 240-byte `BrepVkFilletCountersinkOut` slot at `p`. -/
+@[expose] public def VkFilletCountersinkOutSlot (p : BitVec 64) : Mem 64 → Prop :=
+  fun m => ∃ ws : List (BitVec 64), ws.length = 30 ∧ array64 p ws m
+
+/-- Read-only layout of 112-byte `BrepVkFilletDihedralCylIn` at `p`. -/
+@[expose] public def VkFilletDihedralCylInRoAt (p : BitVec 64)
+    (inp : VkFilletDihedralCylInModel) (m : Mem 64) : Prop :=
+  vkFilletInI64Range inp.p0x ∧ vkFilletInI64Range inp.p0y ∧ vkFilletInI64Range inp.p0z ∧
+  vkFilletInI64Range inp.n1x ∧ vkFilletInI64Range inp.n1y ∧ vkFilletInI64Range inp.n1z ∧
+  vkFilletInI64Range inp.s1 ∧ vkFilletInI64Range inp.n2x ∧ vkFilletInI64Range inp.n2y ∧
+  vkFilletInI64Range inp.n2z ∧ vkFilletInI64Range inp.s2 ∧ vkFilletInI64Range inp.normQ ∧
+  vkFilletInI64Range inp.radius ∧ vkFilletInI64Range inp.convex ∧
+  loadVal m i64 p = some (BitVec.ofInt 64 inp.p0x) ∧
+  loadVal m i64 (p + 8#64) = some (BitVec.ofInt 64 inp.p0y) ∧
+  loadVal m i64 (p + 16#64) = some (BitVec.ofInt 64 inp.p0z) ∧
+  loadVal m i64 (p + 24#64) = some (BitVec.ofInt 64 inp.n1x) ∧
+  loadVal m i64 (p + 32#64) = some (BitVec.ofInt 64 inp.n1y) ∧
+  loadVal m i64 (p + 40#64) = some (BitVec.ofInt 64 inp.n1z) ∧
+  loadVal m i64 (p + 48#64) = some (BitVec.ofInt 64 inp.s1) ∧
+  loadVal m i64 (p + 56#64) = some (BitVec.ofInt 64 inp.n2x) ∧
+  loadVal m i64 (p + 64#64) = some (BitVec.ofInt 64 inp.n2y) ∧
+  loadVal m i64 (p + 72#64) = some (BitVec.ofInt 64 inp.n2z) ∧
+  loadVal m i64 (p + 80#64) = some (BitVec.ofInt 64 inp.s2) ∧
+  loadVal m i64 (p + 88#64) = some (BitVec.ofInt 64 inp.normQ) ∧
+  loadVal m i64 (p + 96#64) = some (BitVec.ofInt 64 inp.radius) ∧
+  loadVal m i64 (p + 104#64) = some (BitVec.ofInt 64 inp.convex)
+
+/-- Owned 192-byte `BrepVkFilletDihedralCylOut` at `p`. -/
+@[expose] public def VkFilletDihedralCylOutAt (p : BitVec 64)
+    (o : VkFilletDihedralCylOutModel) : Mem 64 → Prop :=
+  fun m =>
+    o.surfKind < 2 ^ 64 ∧ vkFilletInI64Range o.orient ∧ vkFilletInI64Range o.radius ∧
+    vkFilletInI64Range o.normQ ∧ vkFilletInI64Range o.rSq ∧ vkFilletInI64Range o.denom ∧
+    vkFilletInI64Range o.c0x ∧ vkFilletInI64Range o.c0y ∧ vkFilletInI64Range o.c0z ∧
+    vkFilletInI64Range o.ax ∧ vkFilletInI64Range o.ay ∧ vkFilletInI64Range o.az ∧
+    vkFilletInI64Range o.l1x ∧ vkFilletInI64Range o.l1y ∧ vkFilletInI64Range o.l1z ∧
+    vkFilletInI64Range o.l1Denom ∧ vkFilletInI64Range o.l2x ∧ vkFilletInI64Range o.l2y ∧
+    vkFilletInI64Range o.l2z ∧ vkFilletInI64Range o.l2Denom ∧
+    vkFilletInI64Range o.g1Dot1 ∧ vkFilletInI64Range o.g1Dot2 ∧
+    o.certOk < 2 ^ 64 ∧ o.pad0 < 2 ^ 64 ∧
+    array64 p
+      [ BitVec.ofNat 64 o.surfKind, BitVec.ofInt 64 o.orient, BitVec.ofInt 64 o.radius
+      , BitVec.ofInt 64 o.normQ, BitVec.ofInt 64 o.rSq, BitVec.ofInt 64 o.denom
+      , BitVec.ofInt 64 o.c0x, BitVec.ofInt 64 o.c0y, BitVec.ofInt 64 o.c0z
+      , BitVec.ofInt 64 o.ax, BitVec.ofInt 64 o.ay, BitVec.ofInt 64 o.az
+      , BitVec.ofInt 64 o.l1x, BitVec.ofInt 64 o.l1y, BitVec.ofInt 64 o.l1z
+      , BitVec.ofInt 64 o.l1Denom, BitVec.ofInt 64 o.l2x, BitVec.ofInt 64 o.l2y
+      , BitVec.ofInt 64 o.l2z, BitVec.ofInt 64 o.l2Denom
+      , BitVec.ofInt 64 o.g1Dot1, BitVec.ofInt 64 o.g1Dot2
+      , BitVec.ofNat 64 o.certOk, BitVec.ofNat 64 o.pad0 ] m
+
+/-- Writable uninitialized 192-byte `BrepVkFilletDihedralCylOut` slot at `p`. -/
+@[expose] public def VkFilletDihedralCylOutSlot (p : BitVec 64) : Mem 64 → Prop :=
+  fun m => ∃ ws : List (BitVec 64), ws.length = 24 ∧ array64 p ws m
+
+/-- Read-only layout of 112-byte `BrepVkFilletPlaneCylTorusIn` at `p`. -/
+@[expose] public def VkFilletPlaneCylTorusInRoAt (p : BitVec 64)
+    (inp : VkFilletPlaneCylTorusInModel) (m : Mem 64) : Prop :=
+  vkFilletInI64Range inp.ccx ∧ vkFilletInI64Range inp.ccy ∧ vkFilletInI64Range inp.ccz ∧
+  vkFilletInI64Range inp.rCyl ∧ vkFilletInI64Range inp.cylOut ∧
+  vkFilletInI64Range inp.cpx ∧ vkFilletInI64Range inp.cpy ∧ vkFilletInI64Range inp.cpz ∧
+  vkFilletInI64Range inp.wpx ∧ vkFilletInI64Range inp.wpy ∧ vkFilletInI64Range inp.wpz ∧
+  vkFilletInI64Range inp.radius ∧ vkFilletInI64Range inp.convex ∧
+  loadVal m i64 p = some (BitVec.ofInt 64 inp.ccx) ∧
+  loadVal m i64 (p + 8#64) = some (BitVec.ofInt 64 inp.ccy) ∧
+  loadVal m i64 (p + 16#64) = some (BitVec.ofInt 64 inp.ccz) ∧
+  loadVal m i64 (p + 24#64) = some (BitVec.ofInt 64 inp.rCyl) ∧
+  loadVal m i64 (p + 32#64) = some (BitVec.ofInt 64 inp.cylOut) ∧
+  loadVal m i64 (p + 40#64) = some (BitVec.ofInt 64 inp.cpx) ∧
+  loadVal m i64 (p + 48#64) = some (BitVec.ofInt 64 inp.cpy) ∧
+  loadVal m i64 (p + 56#64) = some (BitVec.ofInt 64 inp.cpz) ∧
+  loadVal m i64 (p + 64#64) = some (BitVec.ofInt 64 inp.wpx) ∧
+  loadVal m i64 (p + 72#64) = some (BitVec.ofInt 64 inp.wpy) ∧
+  loadVal m i64 (p + 80#64) = some (BitVec.ofInt 64 inp.wpz) ∧
+  loadVal m i64 (p + 88#64) = some (BitVec.ofInt 64 inp.radius) ∧
+  loadVal m i64 (p + 96#64) = some (BitVec.ofInt 64 inp.convex)
+
+/-- Owned 224-byte `BrepVkFilletPlaneCylTorusOut` at `p`. -/
+@[expose] public def VkFilletPlaneCylTorusOutAt (p : BitVec 64)
+    (o : VkFilletPlaneCylTorusOutModel) : Mem 64 → Prop :=
+  fun m =>
+    o.surfKind < 2 ^ 64 ∧ vkFilletInI64Range o.orient ∧ o.frameScale < 2 ^ 64 ∧
+    vkFilletInI64Range o.ux ∧ vkFilletInI64Range o.uy ∧ vkFilletInI64Range o.uz ∧
+    vkFilletInI64Range o.vx ∧ vkFilletInI64Range o.vy ∧ vkFilletInI64Range o.vz ∧
+    vkFilletInI64Range o.wx ∧ vkFilletInI64Range o.wy ∧ vkFilletInI64Range o.wz ∧
+    vkFilletInI64Range o.ctorXNum ∧ vkFilletInI64Range o.ctorYNum ∧
+    vkFilletInI64Range o.ctorZNum ∧ vkFilletInI64Range o.ctorDen ∧
+    vkFilletInI64Range o.o0XNum ∧ vkFilletInI64Range o.o0YNum ∧
+    vkFilletInI64Range o.o0ZNum ∧ vkFilletInI64Range o.rMaj ∧
+    vkFilletInI64Range o.rMin ∧ vkFilletInI64Range o.rCyl ∧
+    vkFilletInI64Range o.axialOff ∧ vkFilletInI64Range o.planeSgn ∧
+    vkFilletInI64Range o.cylOut ∧ o.nonSpindle < 2 ^ 64 ∧
+    o.certOk < 2 ^ 64 ∧ o.pad0 < 2 ^ 64 ∧
+    array64 p
+      [ BitVec.ofNat 64 o.surfKind, BitVec.ofInt 64 o.orient, BitVec.ofNat 64 o.frameScale
+      , BitVec.ofInt 64 o.ux, BitVec.ofInt 64 o.uy, BitVec.ofInt 64 o.uz
+      , BitVec.ofInt 64 o.vx, BitVec.ofInt 64 o.vy, BitVec.ofInt 64 o.vz
+      , BitVec.ofInt 64 o.wx, BitVec.ofInt 64 o.wy, BitVec.ofInt 64 o.wz
+      , BitVec.ofInt 64 o.ctorXNum, BitVec.ofInt 64 o.ctorYNum
+      , BitVec.ofInt 64 o.ctorZNum, BitVec.ofInt 64 o.ctorDen
+      , BitVec.ofInt 64 o.o0XNum, BitVec.ofInt 64 o.o0YNum, BitVec.ofInt 64 o.o0ZNum
+      , BitVec.ofInt 64 o.rMaj, BitVec.ofInt 64 o.rMin, BitVec.ofInt 64 o.rCyl
+      , BitVec.ofInt 64 o.axialOff, BitVec.ofInt 64 o.planeSgn, BitVec.ofInt 64 o.cylOut
+      , BitVec.ofNat 64 o.nonSpindle, BitVec.ofNat 64 o.certOk, BitVec.ofNat 64 o.pad0 ] m
+
+/-- Writable uninitialized 224-byte `BrepVkFilletPlaneCylTorusOut` slot at `p`. -/
+@[expose] public def VkFilletPlaneCylTorusOutSlot (p : BitVec 64) : Mem 64 → Prop :=
+  fun m => ∃ ws : List (BitVec 64), ws.length = 28 ∧ array64 p ws m
+
+/-- Read-only layout of 144-byte `BrepVkFilletCornerSphereIn` at `p`. -/
+@[expose] public def VkFilletCornerSphereInRoAt (p : BitVec 64)
+    (inp : VkFilletCornerSphereInModel) (m : Mem 64) : Prop :=
+  vkFilletInI64Range inp.p0x ∧ vkFilletInI64Range inp.p0y ∧ vkFilletInI64Range inp.p0z ∧
+  vkFilletInI64Range inp.n1x ∧ vkFilletInI64Range inp.n1y ∧ vkFilletInI64Range inp.n1z ∧
+  vkFilletInI64Range inp.s1 ∧ vkFilletInI64Range inp.n2x ∧ vkFilletInI64Range inp.n2y ∧
+  vkFilletInI64Range inp.n2z ∧ vkFilletInI64Range inp.s2 ∧ vkFilletInI64Range inp.n3x ∧
+  vkFilletInI64Range inp.n3y ∧ vkFilletInI64Range inp.n3z ∧ vkFilletInI64Range inp.s3 ∧
+  vkFilletInI64Range inp.normQ ∧ vkFilletInI64Range inp.radius ∧
+  vkFilletInI64Range inp.convex ∧
+  loadVal m i64 p = some (BitVec.ofInt 64 inp.p0x) ∧
+  loadVal m i64 (p + 8#64) = some (BitVec.ofInt 64 inp.p0y) ∧
+  loadVal m i64 (p + 16#64) = some (BitVec.ofInt 64 inp.p0z) ∧
+  loadVal m i64 (p + 24#64) = some (BitVec.ofInt 64 inp.n1x) ∧
+  loadVal m i64 (p + 32#64) = some (BitVec.ofInt 64 inp.n1y) ∧
+  loadVal m i64 (p + 40#64) = some (BitVec.ofInt 64 inp.n1z) ∧
+  loadVal m i64 (p + 48#64) = some (BitVec.ofInt 64 inp.s1) ∧
+  loadVal m i64 (p + 56#64) = some (BitVec.ofInt 64 inp.n2x) ∧
+  loadVal m i64 (p + 64#64) = some (BitVec.ofInt 64 inp.n2y) ∧
+  loadVal m i64 (p + 72#64) = some (BitVec.ofInt 64 inp.n2z) ∧
+  loadVal m i64 (p + 80#64) = some (BitVec.ofInt 64 inp.s2) ∧
+  loadVal m i64 (p + 88#64) = some (BitVec.ofInt 64 inp.n3x) ∧
+  loadVal m i64 (p + 96#64) = some (BitVec.ofInt 64 inp.n3y) ∧
+  loadVal m i64 (p + 104#64) = some (BitVec.ofInt 64 inp.n3z) ∧
+  loadVal m i64 (p + 112#64) = some (BitVec.ofInt 64 inp.s3) ∧
+  loadVal m i64 (p + 120#64) = some (BitVec.ofInt 64 inp.normQ) ∧
+  loadVal m i64 (p + 128#64) = some (BitVec.ofInt 64 inp.radius) ∧
+  loadVal m i64 (p + 136#64) = some (BitVec.ofInt 64 inp.convex)
+
+/-- Owned 192-byte `BrepVkFilletCornerSphereOut` at `p`. -/
+@[expose] public def VkFilletCornerSphereOutAt (p : BitVec 64)
+    (o : VkFilletCornerSphereOutModel) : Mem 64 → Prop :=
+  fun m =>
+    o.surfKind < 2 ^ 64 ∧ vkFilletInI64Range o.orient ∧ vkFilletInI64Range o.radius ∧
+    vkFilletInI64Range o.normQ ∧ vkFilletInI64Range o.rSq ∧ vkFilletInI64Range o.denom ∧
+    vkFilletInI64Range o.cx ∧ vkFilletInI64Range o.cy ∧ vkFilletInI64Range o.cz ∧
+    vkFilletInI64Range o.p1x ∧ vkFilletInI64Range o.p1y ∧ vkFilletInI64Range o.p1z ∧
+    vkFilletInI64Range o.p1Denom ∧ vkFilletInI64Range o.p2x ∧ vkFilletInI64Range o.p2y ∧
+    vkFilletInI64Range o.p2z ∧ vkFilletInI64Range o.p2Denom ∧ vkFilletInI64Range o.p3x ∧
+    vkFilletInI64Range o.p3y ∧ vkFilletInI64Range o.p3z ∧ vkFilletInI64Range o.p3Denom ∧
+    vkFilletInI64Range o.detRaw ∧ o.certOk < 2 ^ 64 ∧ o.pad0 < 2 ^ 64 ∧
+    array64 p
+      [ BitVec.ofNat 64 o.surfKind, BitVec.ofInt 64 o.orient, BitVec.ofInt 64 o.radius
+      , BitVec.ofInt 64 o.normQ, BitVec.ofInt 64 o.rSq, BitVec.ofInt 64 o.denom
+      , BitVec.ofInt 64 o.cx, BitVec.ofInt 64 o.cy, BitVec.ofInt 64 o.cz
+      , BitVec.ofInt 64 o.p1x, BitVec.ofInt 64 o.p1y, BitVec.ofInt 64 o.p1z
+      , BitVec.ofInt 64 o.p1Denom, BitVec.ofInt 64 o.p2x, BitVec.ofInt 64 o.p2y
+      , BitVec.ofInt 64 o.p2z, BitVec.ofInt 64 o.p2Denom, BitVec.ofInt 64 o.p3x
+      , BitVec.ofInt 64 o.p3y, BitVec.ofInt 64 o.p3z, BitVec.ofInt 64 o.p3Denom
+      , BitVec.ofInt 64 o.detRaw, BitVec.ofNat 64 o.certOk, BitVec.ofNat 64 o.pad0 ] m
+
+/-- Writable uninitialized 192-byte `BrepVkFilletCornerSphereOut` slot at `p`. -/
+@[expose] public def VkFilletCornerSphereOutSlot (p : BitVec 64) : Mem 64 → Prop :=
+  fun m => ∃ ws : List (BitVec 64), ws.length = 24 ∧ array64 p ws m
+
+/-- 21. V2 internal helper: `brep_vkfillet_check_qnorm(nx, ny, nz, s, q) -> {1, 6}`. -/
+@[expose] public def vkFilletCheckQNormSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
+  fun (nxBv, nyBv, nzBv, sBv, qBv, ()) m Q _ =>
+    ∀ (rc : BitVec 64),
+      (rc = 1#64 ∨ rc = 6#64) →
+      (rc = 1#64 ↔ VkFilletQNormValid nxBv.toInt nyBv.toInt nzBv.toInt sBv.toInt qBv.toInt) →
+      Q (rc, ()) m
+
+/-- 22. V2 internal helper: `brep_vkfillet_check_frame(fr) -> {1, 6}`. -/
+@[expose] public def vkFilletCheckFrameSpec : Spec [i64] [i64] :=
+  fun (frPtr, ()) m Q _ =>
+    ∃ (fr : VkFilletFrameModel),
+      VkFilletFrameRoAt frPtr fr m ∧
+      ∀ (rc : BitVec 64),
+        (rc = 1#64 ∨ rc = 6#64) →
+        (rc = 1#64 ↔ fr.Valid) →
+        Q (rc, ()) m
+
+/-- 23. [V2 EXPORT 13] `brep_vkfillet_chamfer_dihedral_plane(inp, out) -> {1, 3}`. -/
+@[expose] public def vkFilletChamferDihedralPlaneSpec : Spec [i64, i64] [i64] :=
+  fun (inPtr, outPtr, ()) m Q _ =>
+    ∃ (inp : VkFilletDihedralChamferInModel) (R : Mem 64 → Prop),
+      (VkFilletDihedralChamferOutSlot outPtr ⋆ R) m ∧
+      (∀ mR, R mR → VkFilletDihedralChamferInRoAt inPtr inp mR) ∧
+      ∀ (rc : BitVec 64) (m' : Mem 64),
+        (rc = 1#64 ∨ rc = 3#64) →
+        (rc = 1#64 ↔ VkFilletDihedralChamferInValid inp) →
+        (rc = 1#64 →
+          (VkFilletDihedralChamferOutAt outPtr (vkFilletComputeDihedralChamfer inp) ⋆ R) m') →
+        (rc ≠ 1#64 → m' = m) →
+        Q (rc, ()) m'
+
+/-- 24. [V2 EXPORT 14] `brep_vkfillet_chamfer_cyl_countersink(fr, inp, out) -> {1, 3}`. -/
+@[expose] public def vkFilletChamferCylCountersinkSpec : Spec [i64, i64, i64] [i64] :=
+  fun (frPtr, inPtr, outPtr, ()) m Q _ =>
+    ∃ (fr : VkFilletFrameModel) (inp : VkFilletCountersinkInModel) (R : Mem 64 → Prop),
+      (VkFilletCountersinkOutSlot outPtr ⋆ R) m ∧
+      (∀ mR, R mR →
+        VkFilletFrameRoAt frPtr fr mR ∧ VkFilletCountersinkInRoAt inPtr inp mR) ∧
+      ∀ (rc : BitVec 64) (m' : Mem 64),
+        (rc = 1#64 ∨ rc = 3#64) →
+        (rc = 1#64 ↔ VkFilletCountersinkValid fr inp) →
+        (rc = 1#64 →
+          (VkFilletCountersinkOutAt outPtr (vkFilletComputeCountersink fr inp) ⋆ R) m') →
+        (rc ≠ 1#64 → m' = m) →
+        Q (rc, ()) m'
+
+/-- 25. [V2 EXPORT 15] `brep_vkfillet_blend_dihedral_cyl(inp, out) -> {1, 3}`. -/
+@[expose] public def vkFilletBlendDihedralCylSpec : Spec [i64, i64] [i64] :=
+  fun (inPtr, outPtr, ()) m Q _ =>
+    ∃ (inp : VkFilletDihedralCylInModel) (R : Mem 64 → Prop),
+      (VkFilletDihedralCylOutSlot outPtr ⋆ R) m ∧
+      (∀ mR, R mR → VkFilletDihedralCylInRoAt inPtr inp mR) ∧
+      ∀ (rc : BitVec 64) (m' : Mem 64),
+        (rc = 1#64 ∨ rc = 3#64) →
+        (rc = 1#64 ↔ VkFilletDihedralCylInValid inp) →
+        (rc = 1#64 →
+          (VkFilletDihedralCylOutAt outPtr (vkFilletComputeDihedralCyl inp) ⋆ R) m') →
+        (rc ≠ 1#64 → m' = m) →
+        Q (rc, ()) m'
+
+/-- 26. [V2 EXPORT 16] `brep_vkfillet_blend_plane_cyl_torus(fr, inp, out) -> {1, 3}`. -/
+@[expose] public def vkFilletBlendPlaneCylTorusSpec : Spec [i64, i64, i64] [i64] :=
+  fun (frPtr, inPtr, outPtr, ()) m Q _ =>
+    ∃ (fr : VkFilletFrameModel) (inp : VkFilletPlaneCylTorusInModel) (R : Mem 64 → Prop),
+      (VkFilletPlaneCylTorusOutSlot outPtr ⋆ R) m ∧
+      (∀ mR, R mR →
+        VkFilletFrameRoAt frPtr fr mR ∧ VkFilletPlaneCylTorusInRoAt inPtr inp mR) ∧
+      ∀ (rc : BitVec 64) (m' : Mem 64),
+        (rc = 1#64 ∨ rc = 3#64) →
+        (rc = 1#64 ↔ VkFilletPlaneCylTorusValid fr inp) →
+        (rc = 1#64 →
+          (VkFilletPlaneCylTorusOutAt outPtr (vkFilletComputePlaneCylTorusV2 fr inp) ⋆ R) m') →
+        (rc ≠ 1#64 → m' = m) →
+        Q (rc, ()) m'
+
+/-- 27. [V2 EXPORT 17] `brep_vkfillet_blend_corner_sphere_general(inp, out) -> {1, 3}`. -/
+@[expose] public def vkFilletBlendCornerSphereGeneralSpec : Spec [i64, i64] [i64] :=
+  fun (inPtr, outPtr, ()) m Q _ =>
+    ∃ (inp : VkFilletCornerSphereInModel) (R : Mem 64 → Prop),
+      (VkFilletCornerSphereOutSlot outPtr ⋆ R) m ∧
+      (∀ mR, R mR → VkFilletCornerSphereInRoAt inPtr inp mR) ∧
+      ∀ (rc : BitVec 64) (m' : Mem 64),
+        (rc = 1#64 ∨ rc = 3#64) →
+        (rc = 1#64 ↔ VkFilletCornerSphereInValid inp) →
+        (rc = 1#64 →
+          (VkFilletCornerSphereOutAt outPtr (vkFilletComputeCornerSphereGeneral inp) ⋆ R) m') →
+        (rc ≠ 1#64 → m' = m) →
+        Q (rc, ()) m'
+
+/-- Canonical `List SpecEntry` for all `31` functions in `BRep/Src/VKernelFillet.lean`. -/
+@[expose] public def vkFilletAllSpecs : List SpecEntry :=
+  vkFilletSpecs ++
+  [ ⟨"brep_vkfillet_check_qnorm",                [i64, i64, i64, i64, i64], [i64],
+      vkFilletCheckQNormSpec, false⟩
+  , ⟨"brep_vkfillet_check_frame",                [i64], [i64],
+      vkFilletCheckFrameSpec, false⟩
+  , ⟨"brep_vkfillet_chamfer_dihedral_plane",     [i64, i64], [i64],
+      vkFilletChamferDihedralPlaneSpec, false⟩
+  , ⟨"brep_vkfillet_chamfer_cyl_countersink",    [i64, i64, i64], [i64],
+      vkFilletChamferCylCountersinkSpec, false⟩
+  , ⟨"brep_vkfillet_blend_dihedral_cyl",         [i64, i64], [i64],
+      vkFilletBlendDihedralCylSpec, false⟩
+  , ⟨"brep_vkfillet_blend_plane_cyl_torus",      [i64, i64, i64], [i64],
+      vkFilletBlendPlaneCylTorusSpec, false⟩
+  , ⟨"brep_vkfillet_blend_corner_sphere_general", [i64, i64], [i64],
+      vkFilletBlendCornerSphereGeneralSpec, false⟩
   ]
 
 end LeanQbe.T.Examples.BRep.Spec

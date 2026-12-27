@@ -9,6 +9,8 @@ public import LeanQbe.T.Examples.BRep.Spec.VKernelFillet
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelFilletMath
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelFilletCoreWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelFilletShellWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2Math
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelFilletV2Wp
 public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Native.ExecConfig
 import LeanQbe.T.Logic.FrameCalc
@@ -1987,54 +1989,63 @@ public theorem vkFillet_produce_filleted_box_wp (Γ : Env)
 
 /-! ## 9. Closed `ModuleOk` & `QbeUnit` (`brepVKernelFilletUnit`) -/
 
-@[expose] public def brepVKernelFilletEnv : Env := Env.ofTable vkFilletSpecs
+@[expose] public def brepVKernelFilletEnv : Env := Env.ofTable vkFilletAllSpecs
 
 public theorem brepVKernelFilletSegCert :
-    SegCert [] brepVKernelFillet_fns vkFilletSpecs := by
+    SegCert [] brepVKernelFillet_fns vkFilletAllSpecs := by
   intro Γ _ hOwn
   have hPl : Γ.Has "brep_vkfillet_check_plane" vkFilletCheckPlaneSpec :=
     hOwn.has (e := ⟨"brep_vkfillet_check_plane", [i64], [i64], vkFilletCheckPlaneSpec, false⟩)
-      (by simp [vkFilletSpecs]) (by xfree)
+      (by simp [vkFilletAllSpecs, vkFilletSpecs]) (by xfree)
   have hBox : Γ.Has "brep_vkfillet_check_box" vkFilletCheckBoxSpec :=
     hOwn.has (e := ⟨"brep_vkfillet_check_box", [i64], [i64], vkFilletCheckBoxSpec, false⟩)
-      (by simp [vkFilletSpecs]) (by xfree)
+      (by simp [vkFilletAllSpecs, vkFilletSpecs]) (by xfree)
   have hWHe : Γ.Has "brep_vkfillet_write_he" vkFilletWriteHeSpec :=
     hOwn.has (e := ⟨"brep_vkfillet_write_he", [i64, i64, i64, i64, i64, i64], [i64],
-      vkFilletWriteHeSpec, false⟩) (by simp [vkFilletSpecs]) (by xfree)
+      vkFilletWriteHeSpec, false⟩) (by simp [vkFilletAllSpecs, vkFilletSpecs]) (by xfree)
   have hWPl : Γ.Has "brep_vkfillet_write_plane" vkFilletWritePlaneSpec :=
     hOwn.has (e := ⟨"brep_vkfillet_write_plane", [i64, i64, i64, i64, i64, i64], [i64],
-      vkFilletWritePlaneSpec, false⟩) (by simp [vkFilletSpecs]) (by xfree)
+      vkFilletWritePlaneSpec, false⟩) (by simp [vkFilletAllSpecs, vkFilletSpecs]) (by xfree)
   have hRV : Γ.Has "brep_vkfillet_emit_rbox_verts" vkFilletEmitRboxVertsSpec :=
     hOwn.has (e := ⟨"brep_vkfillet_emit_rbox_verts", [i64, i64], [i64],
-      vkFilletEmitRboxVertsSpec, false⟩) (by simp [vkFilletSpecs]) (by xfree)
+      vkFilletEmitRboxVertsSpec, false⟩) (by simp [vkFilletAllSpecs, vkFilletSpecs]) (by xfree)
   have hRS : Γ.Has "brep_vkfillet_emit_rbox_surfs" vkFilletEmitRboxSurfsSpec :=
     hOwn.has (e := ⟨"brep_vkfillet_emit_rbox_surfs", [i64, i64], [i64],
-      vkFilletEmitRboxSurfsSpec, false⟩) (by simp [vkFilletSpecs]) (by xfree)
+      vkFilletEmitRboxSurfsSpec, false⟩) (by simp [vkFilletAllSpecs, vkFilletSpecs]) (by xfree)
   have hRTp : Γ.Has "brep_vkfillet_emit_rbox_planes_topo" vkFilletEmitRboxPlanesTopoSpec :=
     hOwn.has (e := ⟨"brep_vkfillet_emit_rbox_planes_topo", [i64, i64], [i64],
-      vkFilletEmitRboxPlanesTopoSpec, false⟩) (by simp [vkFilletSpecs]) (by xfree)
+      vkFilletEmitRboxPlanesTopoSpec, false⟩) (by simp [vkFilletAllSpecs, vkFilletSpecs]) (by xfree)
   have hRTb : Γ.Has "brep_vkfillet_emit_rbox_blends_topo" vkFilletEmitRboxBlendsTopoSpec :=
     hOwn.has (e := ⟨"brep_vkfillet_emit_rbox_blends_topo", [i64], [i64],
-      vkFilletEmitRboxBlendsTopoSpec, false⟩) (by simp [vkFilletSpecs]) (by xfree)
+      vkFilletEmitRboxBlendsTopoSpec, false⟩) (by simp [vkFilletAllSpecs, vkFilletSpecs]) (by xfree)
   have hF1g : Γ.Has "brep_vkfillet_emit_fbox1_geom" vkFilletEmitFbox1GeomSpec :=
     hOwn.has (e := ⟨"brep_vkfillet_emit_fbox1_geom", [i64, i64, i64], [i64],
-      vkFilletEmitFbox1GeomSpec, false⟩) (by simp [vkFilletSpecs]) (by xfree)
+      vkFilletEmitFbox1GeomSpec, false⟩) (by simp [vkFilletAllSpecs, vkFilletSpecs]) (by xfree)
   have hF1t : Γ.Has "brep_vkfillet_emit_fbox1_topo" vkFilletEmitFbox1TopoSpec :=
     hOwn.has (e := ⟨"brep_vkfillet_emit_fbox1_topo", [i64, i64], [i64],
-      vkFilletEmitFbox1TopoSpec, false⟩) (by simp [vkFilletSpecs]) (by xfree)
+      vkFilletEmitFbox1TopoSpec, false⟩) (by simp [vkFilletAllSpecs, vkFilletSpecs]) (by xfree)
   have hF4v : Γ.Has "brep_vkfillet_emit_fbox4_verts" vkFilletEmitFbox4VertsSpec :=
     hOwn.has (e := ⟨"brep_vkfillet_emit_fbox4_verts", [i64, i64], [i64],
-      vkFilletEmitFbox4VertsSpec, false⟩) (by simp [vkFilletSpecs]) (by xfree)
+      vkFilletEmitFbox4VertsSpec, false⟩) (by simp [vkFilletAllSpecs, vkFilletSpecs]) (by xfree)
   have hF4s : Γ.Has "brep_vkfillet_emit_fbox4_surfs" vkFilletEmitFbox4SurfsSpec :=
     hOwn.has (e := ⟨"brep_vkfillet_emit_fbox4_surfs", [i64, i64], [i64],
-      vkFilletEmitFbox4SurfsSpec, false⟩) (by simp [vkFilletSpecs]) (by xfree)
+      vkFilletEmitFbox4SurfsSpec, false⟩) (by simp [vkFilletAllSpecs, vkFilletSpecs]) (by xfree)
   have hF4tp : Γ.Has "brep_vkfillet_emit_fbox4_planes_topo" vkFilletEmitFbox4PlanesTopoSpec :=
     hOwn.has (e := ⟨"brep_vkfillet_emit_fbox4_planes_topo", [i64, i64], [i64],
-      vkFilletEmitFbox4PlanesTopoSpec, false⟩) (by simp [vkFilletSpecs]) (by xfree)
+      vkFilletEmitFbox4PlanesTopoSpec, false⟩)
+      (by simp [vkFilletAllSpecs, vkFilletSpecs]) (by xfree)
   have hF4tb : Γ.Has "brep_vkfillet_emit_fbox4_blends_topo" vkFilletEmitFbox4BlendsTopoSpec :=
     hOwn.has (e := ⟨"brep_vkfillet_emit_fbox4_blends_topo", [i64], [i64],
-      vkFilletEmitFbox4BlendsTopoSpec, false⟩) (by simp [vkFilletSpecs]) (by xfree)
-  simp only [TableImpl, brepVKernelFillet_fns, vkFilletSpecs]
+      vkFilletEmitFbox4BlendsTopoSpec, false⟩)
+      (by simp [vkFilletAllSpecs, vkFilletSpecs]) (by xfree)
+  have hQN : Γ.Has "brep_vkfillet_check_qnorm" vkFilletCheckQNormSpec :=
+    hOwn.has (e := ⟨"brep_vkfillet_check_qnorm", [i64, i64, i64, i64, i64], [i64],
+      vkFilletCheckQNormSpec, false⟩) (by simp [vkFilletAllSpecs, vkFilletSpecs]) (by xfree)
+  have hFr : Γ.Has "brep_vkfillet_check_frame" vkFilletCheckFrameSpec :=
+    hOwn.has (e := ⟨"brep_vkfillet_check_frame", [i64], [i64],
+      vkFilletCheckFrameSpec, false⟩) (by simp [vkFilletAllSpecs, vkFilletSpecs]) (by xfree)
+  simp only [TableImpl, brepVKernelFillet_fns, vkFilletAllSpecs, vkFilletSpecs, List.cons_append,
+    List.nil_append]
   exact ⟨
     ⟨⟨rfl, rfl, rfl⟩, vkFillet_check_plane_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, vkFillet_check_box_wp Γ⟩,
@@ -2060,6 +2071,13 @@ public theorem brepVKernelFilletSegCert :
     ⟨⟨rfl, rfl, rfl⟩, vkFillet_emit_fbox4_planes_topo_wp Γ hWHe⟩,
     ⟨⟨rfl, rfl, rfl⟩, vkFillet_emit_fbox4_blends_topo_wp Γ hWHe⟩,
     ⟨⟨rfl, rfl, rfl⟩, vkFillet_produce_filleted_box_wp Γ hBox hF1g hF1t hF4v hF4s hF4tp hF4tb⟩,
+    ⟨⟨rfl, rfl, rfl⟩, vkFillet_check_qnorm_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, vkFillet_check_frame_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, vkFillet_chamfer_dihedral_plane_wp Γ hQN⟩,
+    ⟨⟨rfl, rfl, rfl⟩, vkFillet_chamfer_cyl_countersink_wp Γ hFr⟩,
+    ⟨⟨rfl, rfl, rfl⟩, vkFillet_blend_dihedral_cyl_wp Γ hQN⟩,
+    ⟨⟨rfl, rfl, rfl⟩, vkFillet_blend_plane_cyl_torus_wp Γ hFr⟩,
+    ⟨⟨rfl, rfl, rfl⟩, vkFillet_blend_corner_sphere_general_wp Γ hQN⟩,
     trivial⟩
 
 public theorem brepVKernelFilletMod_checkAcyclic : brepVKernelFilletMod.checkAcyclic = true := by
@@ -2078,10 +2096,14 @@ public theorem brepVKernelFillet_allFns_wf : AllFns Fn.Wf brepVKernelFilletMod.f
     brep_vkfillet_produce_rounded_box_wf, brep_vkfillet_emit_fbox1_geom_wf,
     brep_vkfillet_emit_fbox1_topo_wf, brep_vkfillet_emit_fbox4_verts_wf,
     brep_vkfillet_emit_fbox4_surfs_wf, brep_vkfillet_emit_fbox4_planes_topo_wf,
-    brep_vkfillet_emit_fbox4_blends_topo_wf, brep_vkfillet_produce_filleted_box_wf, trivial⟩
+    brep_vkfillet_emit_fbox4_blends_topo_wf, brep_vkfillet_produce_filleted_box_wf,
+    brep_vkfillet_check_qnorm_wf, brep_vkfillet_check_frame_wf,
+    brep_vkfillet_chamfer_dihedral_plane_wf, brep_vkfillet_chamfer_cyl_countersink_wf,
+    brep_vkfillet_blend_dihedral_cyl_wf, brep_vkfillet_blend_plane_cyl_torus_wf,
+    brep_vkfillet_blend_corner_sphere_general_wf, trivial⟩
 
 public theorem brepVKernelFilletSpecs_sigs :
-    vkFilletSpecs.map SpecEntry.sig = brepVKernelFilletMod.fns.map Fn.sig := by
+    vkFilletAllSpecs.map SpecEntry.sig = brepVKernelFilletMod.fns.map Fn.sig := by
   rfl
 
 public theorem brepVKernelFilletMod_ok :

@@ -17,8 +17,8 @@ meta import LeanQbe.T.Examples.BRep.Src.VKernelFillet
 /-!
 # Sharded Callee Stack Bounds for `brepVKernelFilletMod` (SysV x86-64)
 
-Computes reverse-accumulated callee stack bounds (`ext0..ext14`)
-across all `15` slices of `brepVKernelFilletMod` (`24` functions,
+Computes reverse-accumulated callee stack bounds (`ext0..ext20`)
+across all `21` slices of `brepVKernelFilletMod` (`31` functions,
 `maxBound = 4096`) with zero `Targ`/`*Lemmas*` imports; hints are synthesized
 live via `(hints := live)` so zero `Hints` literals are serialized into `.olean.private`.
 -/
@@ -40,8 +40,8 @@ run_cmd do
   let flats : Array TFlatFn :=
     (LeanQbe.T.Examples.BRep.Src.VKernelFillet.brepVKernelFilletMod.fns.map fun f =>
       ⟨f.name, f.as, f.rs, reifyFunc f.body⟩).toArray
-  if flats.size != 24 then
-    throwError "Bounds (Amd64): expected 24 fns, got {flats.size}"
+  if flats.size != 31 then
+    throwError "Bounds (Amd64): expected 31 fns, got {flats.size}"
   let hintsFn := spillHintsFn x64Isa
   let tasks := flats.map fun tf => Task.spawn fun () =>
     let ef := earlyOptFlat tf
@@ -63,7 +63,8 @@ run_cmd do
     i := i + 1
   let slices : Array (Nat × Nat) :=
     #[(0, 4), (4, 5), (5, 6), (6, 7), (7, 8), (8, 9), (9, 10), (10, 13), (13, 14), (14, 15),
-      (15, 16), (16, 19), (19, 20), (20, 21), (21, 24)]
+      (15, 16), (16, 19), (19, 20), (20, 21), (21, 24), (24, 26), (26, 27), (27, 28), (28, 29),
+      (29, 30), (30, 31)]
   let extElemTy := Lean.toTypeExpr (SigEntry × Nat)
   let tys := mkCertTypes
   liftCoreM do

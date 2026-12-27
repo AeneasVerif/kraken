@@ -2,11 +2,11 @@
  * Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
  * Released under Apache 2.0 license as described in the file LICENSE.
  *
- * LP64 ABI-locked C11/C++ extern declarations for the 12 exported kernel-verified
- * SysV x86-64 Stage V5b Exact Analytic Rolling-Ball Fillet & Spherical-Corner
- * Rounding Producer functions emitted by `scripts/EmitVKernelFilletAsm.lean`
- * (from `NativeBRepVKernelFillet.brepVkFilletReal`, `<= std3`, `0 sorry`,
- * `0` relocations):
+ * LP64 ABI-locked C11/C++ extern declarations for the 17 exported kernel-verified
+ * SysV x86-64 Stage V5b Exact Analytic Rolling-Ball Fillet, General Curved Chamfer,
+ * Countersink, & Spherical-Corner Rounding Producer functions emitted by
+ * `scripts/EmitVKernelFilletAsm.lean` (from `NativeBRepVKernelFillet.brepVkFilletReal`,
+ * `<= std3`, `0 sorry`, `0` relocations):
  *   1.  leanqbe_brep_vkfillet_check_plane
  *   2.  leanqbe_brep_vkfillet_check_box
  *   3.  leanqbe_brep_vkfillet_plane_plane_cyl
@@ -19,6 +19,11 @@
  *  10.  leanqbe_brep_vkfillet_check_shell_watertight
  *  11.  leanqbe_brep_vkfillet_produce_rounded_box
  *  12.  leanqbe_brep_vkfillet_produce_filleted_box
+ *  13.  leanqbe_brep_vkfillet_chamfer_dihedral_plane
+ *  14.  leanqbe_brep_vkfillet_chamfer_cyl_countersink
+ *  15.  leanqbe_brep_vkfillet_blend_dihedral_cyl
+ *  16.  leanqbe_brep_vkfillet_blend_plane_cyl_torus
+ *  17.  leanqbe_brep_vkfillet_blend_corner_sphere_general
  *
  * Linkage policy:
  *   - `-DBREP_LINK_VERIFIED_X64_VKERNEL_FILLET`: strong externs (hard-requires
@@ -45,6 +50,7 @@ extern "C" {
 
 /* Status return codes matching `BRep/Src/Header.lean` (total fail-closed C0 ABI) */
 #define BREP_VKFILLET_OK              1ULL
+#define BREP_VKFILLET_ERR_DEGENERATE  3ULL
 #define BREP_VKFILLET_ERR_CAPACITY    5ULL
 #define BREP_VKFILLET_ERR_CERT_FAIL   6ULL
 
@@ -63,8 +69,17 @@ extern "C" {
 
 #define BREP_VKFILLET_SURF_PLANE      1ULL
 #define BREP_VKFILLET_SURF_CYLINDER   2ULL
+#define BREP_VKFILLET_SURF_CONE       3ULL
 #define BREP_VKFILLET_SURF_SPHERE     4ULL
 #define BREP_VKFILLET_SURF_TORUS      5ULL
+
+#define BREP_VKFILLET_V2_COORD_BOUND   16384ULL
+#define BREP_VKFILLET_V2_COORD_BOUND_I 16384LL
+#define BREP_VKFILLET_V2_COORD_SPAN    32768ULL
+#define BREP_VKFILLET_V2_DIST_MAX      1024LL
+#define BREP_VKFILLET_V2_Q_MAX         16LL
+#define BREP_VKFILLET_V2_RMAJ_MAX      32768LL
+#define BREP_VKFILLET_V2_U32_LIMIT     4294967296ULL
 
 #define BREP_VKFILLET_HE_LINE         0ULL
 #define BREP_VKFILLET_HE_ARC          1ULL
@@ -313,6 +328,333 @@ BREP_VKFILLET_STATIC_ASSERT(offsetof(BrepVkFilletCounts, euler) == 40,
 BREP_VKFILLET_STATIC_ASSERT(offsetof(BrepVkFilletCounts, n_spheres) == 56,
                             "BrepVkFilletCounts.n_spheres");
 
+/* ============================================================================
+ * Track B V2 LP64 ABI-Locked Structs (Exports 13..17)
+ * ============================================================================ */
+
+/* 80-byte exact right-handed orthonormal 3D frame (U.U=V.V=W.W=s^2, det=s^3). */
+typedef struct {
+    uint64_t frame_scale; /* offset 0:  s in [1, 128] */
+    int64_t  ux;          /* offset 8  */
+    int64_t  uy;          /* offset 16 */
+    int64_t  uz;          /* offset 24 */
+    int64_t  vx;          /* offset 32 */
+    int64_t  vy;          /* offset 40 */
+    int64_t  vz;          /* offset 48 */
+    int64_t  wx;          /* offset 56 */
+    int64_t  wy;          /* offset 64 */
+    int64_t  wz;          /* offset 72 */
+} BrepVkFilletFrame;
+
+BREP_VKFILLET_STATIC_ASSERT(sizeof(BrepVkFilletFrame) == 80, "BrepVkFilletFrame == 80 B");
+BREP_VKFILLET_STATIC_ASSERT(offsetof(BrepVkFilletFrame, wx) == 56, "BrepVkFilletFrame.wx");
+
+/* 128-byte input for Export 13: general dihedral planar edge chamfer. */
+typedef struct {
+    int64_t p0x;    /* offset 0   */
+    int64_t p0y;    /* offset 8   */
+    int64_t p0z;    /* offset 16  */
+    int64_t n1x;    /* offset 24  */
+    int64_t n1y;    /* offset 32  */
+    int64_t n1z;    /* offset 40  */
+    int64_t s1;     /* offset 48  */
+    int64_t n2x;    /* offset 56  */
+    int64_t n2y;    /* offset 64  */
+    int64_t n2z;    /* offset 72  */
+    int64_t s2;     /* offset 80  */
+    int64_t norm_q; /* offset 88  */
+    int64_t d1_num; /* offset 96  */
+    int64_t d2_num; /* offset 104 */
+    int64_t den;    /* offset 112 */
+    int64_t convex; /* offset 120 */
+} BrepVkFilletDihedralChamferIn;
+
+BREP_VKFILLET_STATIC_ASSERT(sizeof(BrepVkFilletDihedralChamferIn) == 128,
+                            "BrepVkFilletDihedralChamferIn == 128 B");
+BREP_VKFILLET_STATIC_ASSERT(offsetof(BrepVkFilletDihedralChamferIn, d1_num) == 96,
+                            "BrepVkFilletDihedralChamferIn.d1_num");
+
+/* 192-byte output for Export 13: exact bevel plane + trim lines + positive clearance. */
+typedef struct {
+    uint64_t surf_kind;     /* offset 0   */
+    int64_t  orient;        /* offset 8   */
+    int64_t  ax;            /* offset 16  */
+    int64_t  ay;            /* offset 24  */
+    int64_t  az;            /* offset 32  */
+    int64_t  cross_sq;      /* offset 40  */
+    int64_t  nbx;           /* offset 48  */
+    int64_t  nby;           /* offset 56  */
+    int64_t  nbz;           /* offset 64  */
+    int64_t  d_bevel_num;   /* offset 72  */
+    int64_t  d_bevel_den;   /* offset 80  */
+    int64_t  clearance_num; /* offset 88  */
+    int64_t  q1x;           /* offset 96  */
+    int64_t  q1y;           /* offset 104 */
+    int64_t  q1z;           /* offset 112 */
+    int64_t  q2x;           /* offset 120 */
+    int64_t  q2y;           /* offset 128 */
+    int64_t  q2z;           /* offset 136 */
+    int64_t  q_den;         /* offset 144 */
+    int64_t  cpx;           /* offset 152 */
+    int64_t  cpy;           /* offset 160 */
+    int64_t  cpz;           /* offset 168 */
+    int64_t  cp_den;        /* offset 176 */
+    uint64_t cert_ok;       /* offset 184 */
+} BrepVkFilletDihedralChamferOut;
+
+BREP_VKFILLET_STATIC_ASSERT(sizeof(BrepVkFilletDihedralChamferOut) == 192,
+                            "BrepVkFilletDihedralChamferOut == 192 B");
+BREP_VKFILLET_STATIC_ASSERT(offsetof(BrepVkFilletDihedralChamferOut, q1x) == 96,
+                            "BrepVkFilletDihedralChamferOut.q1x");
+BREP_VKFILLET_STATIC_ASSERT(offsetof(BrepVkFilletDihedralChamferOut, cert_ok) == 184,
+                            "BrepVkFilletDihedralChamferOut.cert_ok");
+
+/* 112-byte input for Export 14: circular-hole & outer-boss conical countersink. */
+typedef struct {
+    int64_t  ccx;     /* offset 0   */
+    int64_t  ccy;     /* offset 8   */
+    int64_t  ccz;     /* offset 16  */
+    int64_t  r_cyl;   /* offset 24  */
+    int64_t  cyl_out; /* offset 32: +1 outer boss, -1 inner hole */
+    int64_t  cpx;     /* offset 40  */
+    int64_t  cpy;     /* offset 48  */
+    int64_t  cpz;     /* offset 56  */
+    int64_t  wpx;     /* offset 64  */
+    int64_t  wpy;     /* offset 72  */
+    int64_t  wpz;     /* offset 80  */
+    int64_t  d_ax;    /* offset 88  */
+    int64_t  d_rad;   /* offset 96  */
+    uint64_t surf_id; /* offset 104 */
+} BrepVkFilletCountersinkIn;
+
+BREP_VKFILLET_STATIC_ASSERT(sizeof(BrepVkFilletCountersinkIn) == 112,
+                            "BrepVkFilletCountersinkIn == 112 B");
+BREP_VKFILLET_STATIC_ASSERT(offsetof(BrepVkFilletCountersinkIn, d_ax) == 88,
+                            "BrepVkFilletCountersinkIn.d_ax");
+
+/* 240-byte output for Export 14: exact CONICAL_SURFACE countersink descriptor. */
+typedef struct {
+    uint64_t surf_kind;   /* offset 0:   BREP_VKFILLET_SURF_CONE (3) */
+    uint64_t surf_id;     /* offset 8    */
+    uint64_t frame_scale; /* offset 16   */
+    int64_t  ux;          /* offset 24   */
+    int64_t  uy;          /* offset 32   */
+    int64_t  uz;          /* offset 40   */
+    int64_t  vx;          /* offset 48   */
+    int64_t  vy;          /* offset 56   */
+    int64_t  vz;          /* offset 64   */
+    int64_t  wx;          /* offset 72   */
+    int64_t  wy;          /* offset 80   */
+    int64_t  wz;          /* offset 88   */
+    int64_t  r1;          /* offset 96:  d_rad */
+    int64_t  r2;          /* offset 104: d_ax  */
+    int64_t  apex_x_num;  /* offset 112  */
+    int64_t  apex_y_num;  /* offset 120  */
+    int64_t  apex_z_num;  /* offset 128  */
+    int64_t  apex_den;    /* offset 136  */
+    int64_t  o0_x_num;    /* offset 144  */
+    int64_t  o0_y_num;    /* offset 152  */
+    int64_t  o0_z_num;    /* offset 160  */
+    int64_t  o0_den;      /* offset 168  */
+    int64_t  r_plane;     /* offset 176  */
+    int64_t  r_cyl;       /* offset 184  */
+    int64_t  z_lo_num;    /* offset 192  */
+    int64_t  z_hi_num;    /* offset 200  */
+    int64_t  z_den;       /* offset 208  */
+    int64_t  plane_sgn;   /* offset 216  */
+    int64_t  cyl_out;     /* offset 224  */
+    uint64_t cert_ok;     /* offset 232  */
+} BrepVkFilletCountersinkOut;
+
+BREP_VKFILLET_STATIC_ASSERT(sizeof(BrepVkFilletCountersinkOut) == 240,
+                            "BrepVkFilletCountersinkOut == 240 B");
+BREP_VKFILLET_STATIC_ASSERT(offsetof(BrepVkFilletCountersinkOut, apex_x_num) == 112,
+                            "BrepVkFilletCountersinkOut.apex_x_num");
+BREP_VKFILLET_STATIC_ASSERT(offsetof(BrepVkFilletCountersinkOut, cert_ok) == 232,
+                            "BrepVkFilletCountersinkOut.cert_ok");
+
+/* 112-byte input for Export 15: general dihedral cylindrical rolling-ball fillet. */
+typedef struct {
+    int64_t p0x;    /* offset 0   */
+    int64_t p0y;    /* offset 8   */
+    int64_t p0z;    /* offset 16  */
+    int64_t n1x;    /* offset 24  */
+    int64_t n1y;    /* offset 32  */
+    int64_t n1z;    /* offset 40  */
+    int64_t s1;     /* offset 48  */
+    int64_t n2x;    /* offset 56  */
+    int64_t n2y;    /* offset 64  */
+    int64_t n2z;    /* offset 72  */
+    int64_t s2;     /* offset 80  */
+    int64_t norm_q; /* offset 88  */
+    int64_t radius; /* offset 96  */
+    int64_t convex; /* offset 104 */
+} BrepVkFilletDihedralCylIn;
+
+BREP_VKFILLET_STATIC_ASSERT(sizeof(BrepVkFilletDihedralCylIn) == 112,
+                            "BrepVkFilletDihedralCylIn == 112 B");
+BREP_VKFILLET_STATIC_ASSERT(offsetof(BrepVkFilletDihedralCylIn, radius) == 96,
+                            "BrepVkFilletDihedralCylIn.radius");
+
+/* 192-byte output for Export 15: general dihedral cylindrical fillet + G1 cert. */
+typedef struct {
+    uint64_t surf_kind; /* offset 0   */
+    int64_t  orient;    /* offset 8   */
+    int64_t  radius;    /* offset 16  */
+    int64_t  norm_q;    /* offset 24  */
+    int64_t  r_sq;      /* offset 32  */
+    int64_t  denom;     /* offset 40  */
+    int64_t  c0x;       /* offset 48  */
+    int64_t  c0y;       /* offset 56  */
+    int64_t  c0z;       /* offset 64  */
+    int64_t  ax;        /* offset 72  */
+    int64_t  ay;        /* offset 80  */
+    int64_t  az;        /* offset 88  */
+    int64_t  l1x;       /* offset 96  */
+    int64_t  l1y;       /* offset 104 */
+    int64_t  l1z;       /* offset 112 */
+    int64_t  l1_denom;  /* offset 120 */
+    int64_t  l2x;       /* offset 128 */
+    int64_t  l2y;       /* offset 136 */
+    int64_t  l2z;       /* offset 144 */
+    int64_t  l2_denom;  /* offset 152 */
+    int64_t  g1_dot1;   /* offset 160 */
+    int64_t  g1_dot2;   /* offset 168 */
+    uint64_t cert_ok;   /* offset 176 */
+    uint64_t pad0;      /* offset 184 */
+} BrepVkFilletDihedralCylOut;
+
+BREP_VKFILLET_STATIC_ASSERT(sizeof(BrepVkFilletDihedralCylOut) == 192,
+                            "BrepVkFilletDihedralCylOut == 192 B");
+BREP_VKFILLET_STATIC_ASSERT(offsetof(BrepVkFilletDihedralCylOut, l1x) == 96,
+                            "BrepVkFilletDihedralCylOut.l1x");
+BREP_VKFILLET_STATIC_ASSERT(offsetof(BrepVkFilletDihedralCylOut, cert_ok) == 176,
+                            "BrepVkFilletDihedralCylOut.cert_ok");
+
+/* 112-byte input for Export 16: arbitrary-frame plane-cylinder toroidal fillet. */
+typedef struct {
+    int64_t  ccx;     /* offset 0   */
+    int64_t  ccy;     /* offset 8   */
+    int64_t  ccz;     /* offset 16  */
+    int64_t  r_cyl;   /* offset 24  */
+    int64_t  cyl_out; /* offset 32  */
+    int64_t  cpx;     /* offset 40  */
+    int64_t  cpy;     /* offset 48  */
+    int64_t  cpz;     /* offset 56  */
+    int64_t  wpx;     /* offset 64  */
+    int64_t  wpy;     /* offset 72  */
+    int64_t  wpz;     /* offset 80  */
+    int64_t  radius;  /* offset 88  */
+    int64_t  convex;  /* offset 96  */
+    uint64_t pad0;    /* offset 104 */
+} BrepVkFilletPlaneCylTorusIn;
+
+BREP_VKFILLET_STATIC_ASSERT(sizeof(BrepVkFilletPlaneCylTorusIn) == 112,
+                            "BrepVkFilletPlaneCylTorusIn == 112 B");
+BREP_VKFILLET_STATIC_ASSERT(offsetof(BrepVkFilletPlaneCylTorusIn, radius) == 88,
+                            "BrepVkFilletPlaneCylTorusIn.radius");
+
+/* 224-byte output for Export 16: arbitrary-frame non-spindle toroidal fillet + G1 cert. */
+typedef struct {
+    uint64_t surf_kind;   /* offset 0   */
+    int64_t  orient;      /* offset 8   */
+    uint64_t frame_scale; /* offset 16  */
+    int64_t  ux;          /* offset 24  */
+    int64_t  uy;          /* offset 32  */
+    int64_t  uz;          /* offset 40  */
+    int64_t  vx;          /* offset 48  */
+    int64_t  vy;          /* offset 56  */
+    int64_t  vz;          /* offset 64  */
+    int64_t  wx;          /* offset 72  */
+    int64_t  wy;          /* offset 80  */
+    int64_t  wz;          /* offset 88  */
+    int64_t  ctor_x_num;  /* offset 96  */
+    int64_t  ctor_y_num;  /* offset 104 */
+    int64_t  ctor_z_num;  /* offset 112 */
+    int64_t  ctor_den;    /* offset 120 */
+    int64_t  o0_x_num;    /* offset 128 */
+    int64_t  o0_y_num;    /* offset 136 */
+    int64_t  o0_z_num;    /* offset 144 */
+    int64_t  r_maj;       /* offset 152 */
+    int64_t  r_min;       /* offset 160 */
+    int64_t  r_cyl;       /* offset 168 */
+    int64_t  axial_off;   /* offset 176 */
+    int64_t  plane_sgn;   /* offset 184 */
+    int64_t  cyl_out;     /* offset 192 */
+    uint64_t non_spindle; /* offset 200 */
+    uint64_t cert_ok;     /* offset 208 */
+    uint64_t pad0;        /* offset 216 */
+} BrepVkFilletPlaneCylTorusOut;
+
+BREP_VKFILLET_STATIC_ASSERT(sizeof(BrepVkFilletPlaneCylTorusOut) == 224,
+                            "BrepVkFilletPlaneCylTorusOut == 224 B");
+BREP_VKFILLET_STATIC_ASSERT(offsetof(BrepVkFilletPlaneCylTorusOut, r_maj) == 152,
+                            "BrepVkFilletPlaneCylTorusOut.r_maj");
+BREP_VKFILLET_STATIC_ASSERT(offsetof(BrepVkFilletPlaneCylTorusOut, cert_ok) == 208,
+                            "BrepVkFilletPlaneCylTorusOut.cert_ok");
+
+/* 144-byte input for Export 17: general 3-plane corner spherical blend. */
+typedef struct {
+    int64_t p0x;    /* offset 0   */
+    int64_t p0y;    /* offset 8   */
+    int64_t p0z;    /* offset 16  */
+    int64_t n1x;    /* offset 24  */
+    int64_t n1y;    /* offset 32  */
+    int64_t n1z;    /* offset 40  */
+    int64_t s1;     /* offset 48  */
+    int64_t n2x;    /* offset 56  */
+    int64_t n2y;    /* offset 64  */
+    int64_t n2z;    /* offset 72  */
+    int64_t s2;     /* offset 80  */
+    int64_t n3x;    /* offset 88  */
+    int64_t n3y;    /* offset 96  */
+    int64_t n3z;    /* offset 104 */
+    int64_t s3;     /* offset 112 */
+    int64_t norm_q; /* offset 120 */
+    int64_t radius; /* offset 128 */
+    int64_t convex; /* offset 136 */
+} BrepVkFilletCornerSphereIn;
+
+BREP_VKFILLET_STATIC_ASSERT(sizeof(BrepVkFilletCornerSphereIn) == 144,
+                            "BrepVkFilletCornerSphereIn == 144 B");
+BREP_VKFILLET_STATIC_ASSERT(offsetof(BrepVkFilletCornerSphereIn, radius) == 128,
+                            "BrepVkFilletCornerSphereIn.radius");
+
+/* 192-byte output for Export 17: general 3-plane corner spherical blend + G1 cert. */
+typedef struct {
+    uint64_t surf_kind; /* offset 0   */
+    int64_t  orient;    /* offset 8   */
+    int64_t  radius;    /* offset 16  */
+    int64_t  norm_q;    /* offset 24  */
+    int64_t  r_sq;      /* offset 32  */
+    int64_t  denom;     /* offset 40  */
+    int64_t  cx;        /* offset 48  */
+    int64_t  cy;        /* offset 56  */
+    int64_t  cz;        /* offset 64  */
+    int64_t  p1x;       /* offset 72  */
+    int64_t  p1y;       /* offset 80  */
+    int64_t  p1z;       /* offset 88  */
+    int64_t  p1_denom;  /* offset 96  */
+    int64_t  p2x;       /* offset 104 */
+    int64_t  p2y;       /* offset 112 */
+    int64_t  p2z;       /* offset 120 */
+    int64_t  p2_denom;  /* offset 128 */
+    int64_t  p3x;       /* offset 136 */
+    int64_t  p3y;       /* offset 144 */
+    int64_t  p3z;       /* offset 152 */
+    int64_t  p3_denom;  /* offset 160 */
+    int64_t  det_raw;   /* offset 168 */
+    uint64_t cert_ok;   /* offset 176 */
+    uint64_t pad0;      /* offset 184 */
+} BrepVkFilletCornerSphereOut;
+
+BREP_VKFILLET_STATIC_ASSERT(sizeof(BrepVkFilletCornerSphereOut) == 192,
+                            "BrepVkFilletCornerSphereOut == 192 B");
+BREP_VKFILLET_STATIC_ASSERT(offsetof(BrepVkFilletCornerSphereOut, p1x) == 72,
+                            "BrepVkFilletCornerSphereOut.p1x");
+BREP_VKFILLET_STATIC_ASSERT(offsetof(BrepVkFilletCornerSphereOut, cert_ok) == 176,
+                            "BrepVkFilletCornerSphereOut.cert_ok");
+
 #if defined(BREP_LINK_VERIFIED_X64_VKERNEL_FILLET)
 #define BREP_VKFILLET_WEAK_ATTR
 #elif defined(BREP_LINK_VERIFIED_X64) && (defined(__GNUC__) || defined(__clang__))
@@ -382,6 +724,51 @@ extern uint64_t leanqbe_brep_vkfillet_produce_filleted_box(
     const BrepVkFilletBox *box,
     const BrepVkFilletShellBufs *bufs,
     BrepVkFilletCounts *cnt) BREP_VKFILLET_WEAK_ATTR;
+
+/*
+ * Track B V2 Exports (13..17) — Per-Function Caller Contracts:
+ *   All 5 functions require non-NULL aligned pointers, mutable `out` strictly
+ *   disjoint from all read-only inputs (`fr`, `inp`), and return:
+ *     - `BREP_VKFILLET_OK (1)` on valid input (writing exact certified output),
+ *     - `BREP_VKFILLET_ERR_DEGENERATE (3)` fail-closed WITHOUT modifying `out`
+ *       on degenerate geometry, non-perpendicular axes, spindle/out-of-bounds
+ *       radii, invalid orthonormal frame, or out-of-range coordinates.
+ *   13. `chamfer_dihedral_plane(inp, out)`:
+ *       |p0| <= 16384, |n1|,|n2| <= 128, s1,s2 in [1,128], norm_q in [1,16],
+ *       ||n_i||^2 = norm_q * s_i^2, d1_num,d2_num,den in [1,1024], convex in {-1,+1},
+ *       ||n1 x n2||^2 > 0.
+ *   14. `chamfer_cyl_countersink(fr, inp, out)`:
+ *       Valid right-handed orthonormal `fr` (s in [1,128]), |C_c|,|C_p| <= 16384,
+ *       W_p = +/-W, r_cyl,d_ax,d_rad in [1,16384], cyl_out in {-1,+1}, surf_id < 2^32,
+ *       r_plane = r_cyl - cyl_out * d_rad in [1, 16384].
+ *   15. `blend_dihedral_cyl(inp, out)`:
+ *       |p0| <= 16384, ||n_i||^2 = norm_q * s_i^2 (norm_q in [1,16]), radius in [1,16384],
+ *       convex in {-1,+1}, ||n1 x n2||^2 > 0.
+ *   16. `blend_plane_cyl_torus(fr, inp, out)`:
+ *       Valid orthonormal `fr`, |C_c|,|C_p| <= 16384, W_p = +/-W, r_cyl,radius in [1,16384],
+ *       cyl_out,convex in {-1,+1}, strictly non-spindle r_maj = r_cyl - convex*cyl_out*r
+ *       satisfying r < r_maj <= 32768.
+ *   17. `blend_corner_sphere_general(inp, out)`:
+ *       |p0| <= 16384, ||n_i||^2 = norm_q * s_i^2 (i=1..3, norm_q in [1,16]),
+ *       radius in [1,16384], convex in {-1,+1}, det(n1,n2,n3) != 0.
+ */
+extern uint64_t leanqbe_brep_vkfillet_chamfer_dihedral_plane(
+    const BrepVkFilletDihedralChamferIn *inp,
+    BrepVkFilletDihedralChamferOut *out) BREP_VKFILLET_WEAK_ATTR;
+extern uint64_t leanqbe_brep_vkfillet_chamfer_cyl_countersink(
+    const BrepVkFilletFrame *fr,
+    const BrepVkFilletCountersinkIn *inp,
+    BrepVkFilletCountersinkOut *out) BREP_VKFILLET_WEAK_ATTR;
+extern uint64_t leanqbe_brep_vkfillet_blend_dihedral_cyl(
+    const BrepVkFilletDihedralCylIn *inp,
+    BrepVkFilletDihedralCylOut *out) BREP_VKFILLET_WEAK_ATTR;
+extern uint64_t leanqbe_brep_vkfillet_blend_plane_cyl_torus(
+    const BrepVkFilletFrame *fr,
+    const BrepVkFilletPlaneCylTorusIn *inp,
+    BrepVkFilletPlaneCylTorusOut *out) BREP_VKFILLET_WEAK_ATTR;
+extern uint64_t leanqbe_brep_vkfillet_blend_corner_sphere_general(
+    const BrepVkFilletCornerSphereIn *inp,
+    BrepVkFilletCornerSphereOut *out) BREP_VKFILLET_WEAK_ATTR;
 #endif
 
 #ifdef __cplusplus

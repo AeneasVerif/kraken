@@ -15,7 +15,7 @@ import LeanQbe.T.FlatLemmas
 # Whole-Module SysV x86-64 `LinkedCert` (`NativeBRepVKernelFillet.Cert`)
 
 Assembles `brepVkFilletX64Cert : LinkedCert x64Target ... brepVKernelFilletMod [] [] 0 4096`
-over all `24` functions from `15` slices (`2` `SBatch*` batches) via
+over all `31` functions from `21` slices (`2` `SBatch*` batches) via
 `LinkedCert.ofSegs`, and exposes `6` chunk-aligned slices (`ds0..ds5`).
 -/
 
@@ -28,22 +28,22 @@ open LeanQbe.T.Examples.BRep.Src.VKernelFillet
 open LeanQbe.T.Examples.BRep.Build.VKernelFillet
 
 @[expose] public noncomputable def g0 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert00, cert01]
+  [cert00, cert01, cert02, cert03]
 
 @[expose] public noncomputable def g1 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert02, cert03, cert04]
+  [cert04, cert05, cert06, cert07]
 
 @[expose] public noncomputable def g2 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert05, cert06, cert07]
+  [cert08, cert09, cert10, cert11]
 
 @[expose] public noncomputable def g3 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert08, cert09, cert10]
+  [cert12, cert13, cert14, cert15]
 
 @[expose] public noncomputable def g4 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert11, cert12]
+  [cert16, cert17, cert18]
 
 @[expose] public noncomputable def g5 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert13, cert14]
+  [cert19, cert20]
 
 @[expose] public noncomputable def brepVkFilletX64Segs :
     List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
@@ -58,7 +58,7 @@ public theorem brepVkFilletX64_link :
     checkLinkList x64Layout [] (SegChunks.allChunks brepVkFilletX64Segs) = true := by
   t_kernel_rfl
 
-/-- Full `24`-fn SysV x86-64 `LinkedCert` for `brepVKernelFilletMod`. -/
+/-- Full `31`-fn SysV x86-64 `LinkedCert` for `brepVKernelFilletMod`. -/
 @[expose] public noncomputable def brepVkFilletX64Cert :
     LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
       brepVKernelFilletMod [] [] 0 4096 :=
