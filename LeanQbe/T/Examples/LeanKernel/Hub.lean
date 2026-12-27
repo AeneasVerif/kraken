@@ -1210,6 +1210,12 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Std3GateWpEnv
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Std3GateWpSc
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Std3GateWpTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Std3GateWpWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2TcTriadCloseHooks
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2TcTriadCloseInv
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2TcTriadCloseLoop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2TcTriadCloseStep
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2TcTriadCloseTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2TcTriadCloseWalk
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV3NestedIndSem
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV3NestedIndWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV3NestedIndWpCanon
