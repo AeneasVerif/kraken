@@ -36,6 +36,18 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.Math
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Concurrency
 
+local macro "dsimp_sl " "[" xs:term,* "]" : tactic =>
+  `(tactic| dsimp only [execStraightLineCT, execDecodedCT, execDecoded,
+    Instr.interp, Directive.interp, Operation.interp, MachineData.setReg, RegFile.get,
+    RegFile.set, ConstExpr.interp!, Operation.leakEvents, Operation.ctClass, CtProfile.bao1x,
+    Config.rv32imc, Config.bits, Xlen.bits, Kraken.Effects.All, $[$xs:term],*])
+
+local macro "dsimp_sl" : tactic =>
+  `(tactic| dsimp only [execStraightLineCT, execDecodedCT, execDecoded,
+    Instr.interp, Directive.interp, Operation.interp, MachineData.setReg, RegFile.get,
+    RegFile.set, Operation.leakEvents, Operation.ctClass, CtProfile.bao1x,
+    Config.rv32imc, Config.bits, Xlen.bits, Kraken.Effects.All])
+
 @[expose] public section
 
 /-! ## 1. Sparse-Hint `ver44` `UseHint` Verification Block (All 4 `w7_ver44_c{0..3}` Binaries) -/
@@ -76,10 +88,7 @@ private theorem ver44Prefix2_exec {off : Nat} (hoff : off < 4096)
       ⟨⟨{ regs := rIn, dmem := dm, csrs := csrs }, Int64.ofNat (off + 24)⟩, tr⟩ := by
   intro mask r1 rIn rOut
   refine straightLineBlock_sound (block := ver44PrefixBlock2) hchk ?_
-  dsimp only [ver44PrefixBlock2, execStraightLineCT, execDecodedCT, execDecoded,
-    Instr.interp, Directive.interp, Operation.interp, MachineData.setReg, RegFile.get,
-    RegFile.set, ConstExpr.interp!, Operation.leakEvents, Operation.ctClass, CtProfile.bao1x,
-    Config.rv32imc, Config.bits, Xlen.bits, Kraken.Effects.All, rIn, rOut]
+  dsimp_sl [ver44PrefixBlock2, rIn, rOut]
   refine ⟨rfl, rfl, rfl, ?_⟩
   rw [decomp_reloc_pcAdd hoff (a := 24) (b := 4) (by decide),
     decomp_reloc_pcAdd hoff (a := 28) (b := 4) (by decide),
@@ -107,7 +116,9 @@ private theorem ver44Adjust_exec {off : Nat} (hoff : off < 4096) (heven : off % 
       ⟨⟨{ regs := rIn, dmem := dm, csrs := csrs }, Int64.ofNat (off + 52)⟩, tr⟩ := by
   have hbaseNat : (BitVec.ofNat 32 off).toNat = off := by
     simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : off < 2 ^ 32)]
-  have hbe : (BitVec.ofNat 32 off).toNat % 2 = 0 := by rw [hbaseNat]; exact heven
+  have hbe : (BitVec.ofNat 32 off).toNat % 2 = 0 := by
+    rw [hbaseNat]
+    exact heven
   have hchkGt := checkStraightLineBlock_reloc hfit hbe 52 ver44Gt0Block (by decide) (by decide)
   have hchkInc := checkStraightLineBlock_reloc hfit hbe 72
     [ (4, ⟨.ADDI .a3 .a3 (.int64 1)⟩), (4, ⟨.ADDI .x27 .x0 (.int64 44)⟩) ] (by decide) (by decide)
@@ -141,10 +152,7 @@ private theorem ver44Adjust_exec {off : Nat} (hoff : off < 4096) (heven : off % 
       (fun st => st.ms = ⟨{ regs := rGt, dmem := dm, csrs := csrs }, Int64.ofNat (off + 68)⟩)
       ⟨⟨{ regs := rIn, dmem := dm, csrs := csrs }, Int64.ofNat (off + 52)⟩, tr⟩ := by
     refine straightLineBlock_sound (block := ver44Gt0Block) hchkGt ?_
-    dsimp only [ver44Gt0Block, execStraightLineCT, execDecodedCT, execDecoded,
-      Instr.interp, Directive.interp, Operation.interp, MachineData.setReg, RegFile.get,
-      RegFile.set, ConstExpr.interp!, Operation.leakEvents, Operation.ctClass, CtProfile.bao1x,
-      Config.rv32imc, Config.bits, Xlen.bits, Kraken.Effects.All, rIn, rGt, c', gt]
+    dsimp_sl [ver44Gt0Block, rIn, rGt, c', gt]
     refine ⟨rfl, rfl, rfl, rfl, ?_⟩
     rw [decomp_reloc_pcAdd hoff (a := 52) (b := 4) (by decide),
       decomp_reloc_pcAdd hoff (a := 56) (b := 4) (by decide),
@@ -161,7 +169,9 @@ private theorem ver44Adjust_exec {off : Nat} (hoff : off < 4096) (heven : off % 
       dsimp only [rGt, RegFile.get] at hgt0
       cases hb : c'.ult 95232#32
       · rfl
-      · dsimp only [gt] at hgt0; rw [hb] at hgt0; exact absurd hgt0 (by decide)
+      · dsimp only [gt] at hgt0
+        rw [hb] at hgt0
+        exact absurd hgt0 (by decide)
     have hDec : ∀ (v : BitVec 32) (trD : LeakTrace 32),
         Eventually (byteStepCT Config.rv32imc CtProfile.bao1x ver44DecompUseHintSubr
           (BitVec.ofNat 32 off))
@@ -171,10 +181,7 @@ private theorem ver44Adjust_exec {off : Nat} (hoff : off < 4096) (heven : off % 
           ⟨⟨{ regs := rGt.set .a3 v, dmem := dm, csrs := csrs }, Int64.ofNat (off + 96)⟩, trD⟩ :=
       fun v trD => by
         refine straightLineBlock_sound hchkDec ?_
-        dsimp only [execStraightLineCT, execDecodedCT, execDecoded,
-          Instr.interp, Directive.interp, Operation.interp, MachineData.setReg, RegFile.get,
-          RegFile.set, ConstExpr.interp!, Operation.leakEvents, Operation.ctClass, CtProfile.bao1x,
-          Config.rv32imc, Config.bits, Xlen.bits, Kraken.Effects.All, rGt]
+        dsimp_sl [rGt]
         refine ⟨rfl, ?_⟩
         rw [decomp_reloc_pcAdd hoff (a := 96) (b := 4) (by decide),
           show BitVec.setWidth 32 (-1 : Int64).toBitVec = 4294967295#32 by decide]
@@ -188,12 +195,17 @@ private theorem ver44Adjust_exec {off : Nat} (hoff : off < 4096) (heven : off % 
       have hset : rGt.set .a3 r1 = rGt := by dsimp only [rGt, RegFile.set]
       rw [← hset]
       refine eventually_mono (hDec r1 _) fun st ⟨h1, h2, h3, h4⟩ =>
-        ⟨h1, by rw [h2]; simp [r1Out, c', hultF, hr1ne], h3, h4⟩
+        ⟨h1, (by
+          rw [h2]
+          simp [r1Out, c', hultF, hr1ne]),
+        h3, h4⟩
     · intro heq0
       have hr1z : r1 = 0#32 := by
         dsimp only [rGt, RegFile.get] at heq0
         exact Classical.byContradiction fun hne => by
-          have := bne_iff_ne.mpr hne; rw [this] at heq0; exact Bool.noConfusion heq0
+          have := bne_iff_ne.mpr hne
+          rw [this] at heq0
+          exact Bool.noConfusion heq0
       have h44 : ∀ tr44, Eventually (byteStepCT Config.rv32imc CtProfile.bao1x
           ver44DecompUseHintSubr (BitVec.ofNat 32 off))
           (fun st => st.ms = ⟨{ regs := rGt.set .a3 44#32, dmem := dm, csrs := csrs },
@@ -201,17 +213,16 @@ private theorem ver44Adjust_exec {off : Nat} (hoff : off < 4096) (heven : off % 
           ⟨⟨{ regs := rGt, dmem := dm, csrs := csrs }, Int64.ofNat (off + 92)⟩, tr44⟩ :=
         fun tr44 => by
         refine straightLineBlock_sound hchkS44 ?_
-        dsimp only [execStraightLineCT, execDecodedCT, execDecoded,
-          Instr.interp, Directive.interp, Operation.interp, MachineData.setReg, RegFile.get,
-          RegFile.set, ConstExpr.interp!, Operation.leakEvents, Operation.ctClass, CtProfile.bao1x,
-          Config.rv32imc, Config.bits, Xlen.bits, Kraken.Effects.All, rGt]
+        dsimp_sl [rGt]
         refine ⟨rfl, ?_⟩
         rw [decomp_reloc_pcAdd hoff (a := 92) (b := 4) (by decide),
           show (0#32 + BitVec.setWidth 32 (Int64.toBitVec 44)) = 44#32 by decide]
-      refine eventually_bind (h44 _) ?_; rintro ⟨_, tr2⟩ rfl
+      refine eventually_bind (h44 _) ?_
+      rintro ⟨_, tr2⟩ rfl
       refine eventually_mono (hDec 44#32 tr2) fun st ⟨h1, h2, h3, h4⟩ =>
         ⟨h1, by
-          rw [h2]; dsimp only [r1Out]
+          rw [h2]
+          dsimp only [r1Out]
           rw [show (c - r1 * 190464#32 + 4294967295#32).ult 95232#32 = false from hultF]
           simp only [Bool.false_eq_true, ↓reduceIte, ite_eq_left hr1z]
           decide, h3, h4⟩
@@ -219,7 +230,9 @@ private theorem ver44Adjust_exec {off : Nat} (hoff : off < 4096) (heven : off % 
     have hultT : c'.ult 95232#32 = true := by
       dsimp only [rGt, RegFile.get] at hgt1
       cases hb : c'.ult 95232#32
-      · dsimp only [gt] at hgt1; rw [hb] at hgt1; exact absurd hgt1 (by decide)
+      · dsimp only [gt] at hgt1
+        rw [hb] at hgt1
+        exact absurd hgt1 (by decide)
       · rfl
     let rInc : RegFile 32 := (rGt.set .a3 (r1 + 1#32)).set .x27 44#32
     have hinc : ∀ trI, Eventually (byteStepCT Config.rv32imc CtProfile.bao1x ver44DecompUseHintSubr
@@ -227,16 +240,14 @@ private theorem ver44Adjust_exec {off : Nat} (hoff : off < 4096) (heven : off % 
         (fun st => st.ms = ⟨{ regs := rInc, dmem := dm, csrs := csrs }, Int64.ofNat (off + 80)⟩)
         ⟨⟨{ regs := rGt, dmem := dm, csrs := csrs }, Int64.ofNat (off + 72)⟩, trI⟩ := fun trI => by
       refine straightLineBlock_sound hchkInc ?_
-      dsimp only [execStraightLineCT, execDecodedCT, execDecoded,
-        Instr.interp, Directive.interp, Operation.interp, MachineData.setReg, RegFile.get,
-        RegFile.set, ConstExpr.interp!, Operation.leakEvents, Operation.ctClass, CtProfile.bao1x,
-        Config.rv32imc, Config.bits, Xlen.bits, Kraken.Effects.All, rGt, rInc]
+      dsimp_sl [rGt, rInc]
       refine ⟨rfl, rfl, ?_⟩
       rw [decomp_reloc_pcAdd hoff (a := 72) (b := 4) (by decide),
         decomp_reloc_pcAdd hoff (a := 76) (b := 4) (by decide),
         show BitVec.setWidth 32 (Int64.toBitVec 1) = 1#32 by decide,
         show (0#32 + BitVec.setWidth 32 (Int64.toBitVec 44)) = 44#32 by decide]
-    refine eventually_bind (hinc _) ?_; rintro ⟨_, tr2⟩ rfl
+    refine eventually_bind (hinc _) ?_
+    rintro ⟨_, tr2⟩ rfl
     refine step_branch_reloc_ct (isEq := false) hoff heven (by decide) (by decide) (by decide)
       (by decide) hfd80 ?_ ?_
     · intro hne44
@@ -251,7 +262,9 @@ private theorem ver44Adjust_exec {off : Nat} (hoff : off < 4096) (heven : off % 
       have heq : r1 + 1#32 = 44#32 := by
         change (r1 + 1#32 != 44#32) = false at heq44
         exact Classical.byContradiction fun hne => by
-          have := bne_iff_ne.mpr hne; rw [this] at heq44; exact Bool.noConfusion heq44
+          have := bne_iff_ne.mpr hne
+          rw [this] at heq44
+          exact Bool.noConfusion heq44
       have hz : ∀ trZ, Eventually (byteStepCT Config.rv32imc CtProfile.bao1x ver44DecompUseHintSubr
           (BitVec.ofNat 32 off))
           (fun st => st.ms = ⟨{ regs := rInc.set .a3 0#32, dmem := dm, csrs := csrs },
@@ -259,14 +272,12 @@ private theorem ver44Adjust_exec {off : Nat} (hoff : off < 4096) (heven : off % 
           ⟨⟨{ regs := rInc, dmem := dm, csrs := csrs }, Int64.ofNat (off + 84)⟩, trZ⟩ :=
         fun trZ => by
         refine straightLineBlock_sound (block := ver44ZeroBlock) hchkZero ?_
-        dsimp only [ver44ZeroBlock, execStraightLineCT, execDecodedCT, execDecoded,
-          Instr.interp, Directive.interp, Operation.interp, MachineData.setReg, RegFile.get,
-          RegFile.set, ConstExpr.interp!, Operation.leakEvents, Operation.ctClass, CtProfile.bao1x,
-          Config.rv32imc, Config.bits, Xlen.bits, Kraken.Effects.All, rInc]
+        dsimp_sl [ver44ZeroBlock, rInc]
         refine ⟨rfl, ?_⟩
         rw [decomp_reloc_pcAdd hoff (a := 84) (b := 2) (by decide),
           show (0#32 + BitVec.setWidth 32 (Int64.toBitVec 0)) = 0#32 by decide]
-      refine eventually_bind (hz _) ?_; rintro ⟨_, tr3⟩ rfl
+      refine eventually_bind (hz _) ?_
+      rintro ⟨_, tr3⟩ rfl
       refine step_jal_x0_reloc_ct hoff heven (by decide) (by decide) (by decide) hfd86 ?_
       exact .done _ ⟨rfl, by
         dsimp only [rInc, rGt, RegFile.set, r1Out]
@@ -298,8 +309,11 @@ theorem ver44_decompUseHint_correct (e : BioCryptoImage × Nat)
     simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : e.2 < 2 ^ 32)]
   have hsz100 : ver44DecompUseHintSubr.size = 100 := by decide
   have hfit : (BitVec.ofNat 32 e.2).toNat + ver44DecompUseHintSubr.size < 2 ^ 32 := by
-    rw [hbaseNat, hsz100]; omega
-  have heven : (BitVec.ofNat 32 e.2).toNat % 2 = 0 := by rw [hbaseNat]; exact hoffProps.2
+    rw [hbaseNat, hsz100]
+    omega
+  have heven : (BitVec.ofNat 32 e.2).toNat % 2 = 0 := by
+    rw [hbaseNat]
+    exact hoffProps.2
   have hchk1 := checkStraightLineBlock_reloc hfit heven 0 ver44PrefixBlock1 (by decide) (by decide)
   have hchk2 := checkStraightLineBlock_reloc hfit heven 24 ver44PrefixBlock2 (by decide) (by decide)
   have hchkSh := checkStraightLineBlock_reloc hfit heven 40 ver6587ShiftBlock
@@ -342,26 +356,21 @@ theorem ver44_decompUseHint_correct (e : BioCryptoImage × Nat)
       (b2 := [ (4, ⟨.AND .a3 .a3 .x26⟩), (4, ⟨.ADD .t0 .t0 .a3⟩),
         (4, ⟨.ADD .a3 .t0 .t2⟩), (4, ⟨.MULH .a3 .a3 .s0⟩), (4, ⟨.SRLI .a3 .a3 14⟩) ])
       (st1 := ⟨⟨{ regs := rSrai, dmem := dm, csrs := csrs }, Int64.ofNat (e.2 + 4)⟩, Lsrai⟩) ?_ ?_
-    · dsimp only [execStraightLineCT, execDecodedCT, execDecoded,
-        Instr.interp, Directive.interp, Operation.interp, MachineData.setReg, RegFile.get,
-        RegFile.set, Operation.leakEvents, Operation.ctClass, CtProfile.bao1x,
-        Config.rv32imc, Config.bits, Xlen.bits, Kraken.Effects.All, rInit, rSrai, Lsrai]
+    · dsimp_sl [rInit, rSrai, Lsrai]
       refine ⟨rfl, ?_⟩
       have h0 : Int64.ofNat e.2 = Int64.ofNat (e.2 + 0) := rfl
       rw [h0, decomp_reloc_pcAdd hoffProps.1 (a := 0) (b := 4) (by decide),
         decomp_reloc_pcStep hoffProps.1 (k := 0) (by decide), BitVec.add_zero]
       simp only [List.nil_append]
-    · dsimp only [execStraightLineCT, execDecodedCT, execDecoded,
-        Instr.interp, Directive.interp, Operation.interp, MachineData.setReg, RegFile.get,
-        RegFile.set, Operation.leakEvents, Operation.ctClass, CtProfile.bao1x,
-        Config.rv32imc, Config.bits, Xlen.bits, Kraken.Effects.All, rSrai, rMid1, c, r1Raw]
+    · dsimp_sl [rSrai, rMid1, c, r1Raw]
       refine ⟨rfl, rfl, rfl, rfl, rfl, ?_⟩
       rw [decomp_reloc_pcAdd hoffProps.1 (a := 4) (b := 4) (by decide),
         decomp_reloc_pcAdd hoffProps.1 (a := 8) (b := 4) (by decide),
         decomp_reloc_pcAdd hoffProps.1 (a := 12) (b := 4) (by decide),
         decomp_reloc_pcAdd hoffProps.1 (a := 16) (b := 4) (by decide),
         decomp_reloc_pcAdd hoffProps.1 (a := 20) (b := 4) (by decide)]
-  refine eventually_bind h1 ?_; rintro ⟨_, tr1⟩ rfl
+  refine eventually_bind h1 ?_
+  rintro ⟨_, tr1⟩ rfl
   refine eventually_bind (ver44Prefix2_exec hoffProps.1 hchk2 hmask x2 x3 x4 c x10 x11 x12 r1Raw
     x14 x15 x16 x17 x18 x19 x20 x21 x22 x23 x24 x25 x27 x28 x29 x30 x31 dm csrs tr1) ?_
   rintro ⟨_, tr2⟩ rfl
@@ -370,10 +379,21 @@ theorem ver44_decompUseHint_correct (e : BioCryptoImage × Nat)
   · intro hz
     change (hmask == 0#32) = true at hz
     have hmz : hmask = 0#32 := beq_iff_eq.mp hz
-    have hlsb : hmask.getLsbD 0 = false := by rw [hmz]; decide
-    have hsr : hmask.ushiftRight 1 = 0#32 := by rw [hmz]; decide
+    have hlsb : hmask.getLsbD 0 = false := by
+      rw [hmz]
+      decide
+    have hsr : hmask.ushiftRight 1 = 0#32 := by
+      rw [hmz]
+      decide
     have hmath := rv32UseHint44_eq_math false a hlo hhi
-    exact .done _ ⟨rfl, by rw [hlsb, ← hmath]; rfl, by change hmask = _; rw [hsr, hmz], rfl⟩
+    exact .done _ ⟨rfl,
+      (by
+        rw [hlsb, ← hmath]
+        rfl),
+      (by
+        change hmask = _
+        rw [hsr, hmz]),
+      rfl⟩
   · intro _
     let rSh : RegFile 32 :=
       ⟨hmask.ushiftRight 1, x2, x3, x4, c, 190464#32, 95231#32, 369459553#32, 95232#32,
@@ -387,15 +407,13 @@ theorem ver44_decompUseHint_correct (e : BioCryptoImage × Nat)
             8380417#32, mask, x28, x29, x30, x31⟩, dmem := dm, csrs := csrs },
           Int64.ofNat (e.2 + 40)⟩, trSh⟩ := fun trSh => by
       refine straightLineBlock_sound (block := ver6587ShiftBlock) hchkSh ?_
-      dsimp only [ver6587ShiftBlock, execStraightLineCT, execDecodedCT, execDecoded,
-        Instr.interp, Directive.interp, Operation.interp, MachineData.setReg, RegFile.get,
-        RegFile.set, ConstExpr.interp!, Operation.leakEvents, Operation.ctClass, CtProfile.bao1x,
-        Config.rv32imc, Config.bits, Xlen.bits, Kraken.Effects.All, rSh]
+      dsimp_sl [ver6587ShiftBlock, rSh]
       refine ⟨rfl, rfl, ?_⟩
       rw [decomp_reloc_pcAdd hoffProps.1 (a := 40) (b := 4) (by decide),
         decomp_reloc_pcAdd hoffProps.1 (a := 44) (b := 4) (by decide),
         show BitVec.setWidth 32 (Int64.toBitVec 1) = 1#32 by decide]
-    refine eventually_bind (hsh _) ?_; rintro ⟨_, tr3⟩ rfl
+    refine eventually_bind (hsh _) ?_
+    rintro ⟨_, tr3⟩ rfl
     have hlsbEq : ((hmask &&& 1#32) == 0#32) = !(hmask.getLsbD 0) := by
       have h1 : (hmask &&& 1#32).toNat = hmask.toNat % 2 := by
         rw [BitVec.toNat_and, show (1#32 : BitVec 32).toNat = 2 ^ 1 - 1 by decide,
@@ -404,24 +422,36 @@ theorem ver44_decompUseHint_correct (e : BioCryptoImage × Nat)
         simp [BitVec.getLsbD_eq_getElem, BitVec.getElem_eq_testBit_toNat, Nat.testBit_zero]
       rw [hbit]
       by_cases hev : hmask.toNat % 2 = 0
-      · have hz : hmask &&& 1#32 = 0#32 := BitVec.eq_of_toNat_eq (by rw [h1, hev]; rfl)
-        rw [hz, hev]; decide
+      · have hz : hmask &&& 1#32 = 0#32 := BitVec.eq_of_toNat_eq (by
+          rw [h1, hev]
+          rfl)
+        rw [hz, hev]
+        decide
       · have hod : hmask.toNat % 2 = 1 := by omega
-        have ho : hmask &&& 1#32 = 1#32 := BitVec.eq_of_toNat_eq (by rw [h1, hod]; rfl)
-        rw [ho, hod]; decide
+        have ho : hmask &&& 1#32 = 1#32 := BitVec.eq_of_toNat_eq (by
+            rw [h1, hod]
+            rfl)
+        rw [ho, hod]
+        decide
     refine step_branch_reloc_ct (isEq := true) hoffProps.1 hoffProps.2 (by decide) (by decide)
       (by decide) (by decide) hfd48 ?_ ?_
     · intro hbit0
       change ((hmask &&& 1#32) == 0#32) = true at hbit0
       have hlsb : hmask.getLsbD 0 = false := by
-        have h1 := hbit0; rw [hlsbEq] at h1
+        have h1 := hbit0
+        rw [hlsbEq] at h1
         cases hb : hmask.getLsbD 0 <;> rw [hb] at h1 <;> first | rfl | exact Bool.noConfusion h1
       have hmath := rv32UseHint44_eq_math false a hlo hhi
-      exact .done _ ⟨rfl, by rw [hlsb, ← hmath]; rfl, rfl, rfl⟩
+      exact .done _ ⟨rfl,
+        (by
+          rw [hlsb, ← hmath]
+          rfl),
+        rfl, rfl⟩
     · intro hbit1
       change ((hmask &&& 1#32) == 0#32) = false at hbit1
       have hlsb : hmask.getLsbD 0 = true := by
-        have h1 := hbit1; rw [hlsbEq] at h1
+        have h1 := hbit1
+        rw [hlsbEq] at h1
         cases hb : hmask.getLsbD 0 <;> rw [hb] at h1 <;> first | rfl | exact Bool.noConfusion h1
       have hmath := rv32UseHint44_eq_math true a hlo hhi
       unfold rv32UseHint44 at hmath
@@ -506,7 +536,8 @@ theorem w6_dz_batch6_check_ct_correct (c : Fin 4) (bound : Nat)
         (fun k => checkBioSubImageAt (w6Dz1BioImg k) w6DzBatch6CheckSubr 0x0190) = true := by
       decide +kernel
     exact subImageAt_of_checkBio (List.all_eq_true.mp hall c (by
-      rcases c with ⟨n, hn⟩; match n, hn with
+      rcases c with ⟨n, hn⟩
+      match n, hn with
       | 0, _ | 1, _ | 2, _ | 3, _ => simp))
   let L : LeakTrace 32 :=
     [ .fetch 0x0190#32 2, .load 0x0378#32 .W32, .fetch 0x0192#32 2, .load 0x037c#32 .W32,
@@ -529,19 +560,25 @@ theorem w6_dz_batch6_check_ct_correct (c : Fin 4) (bound : Nat)
     Eq ((UInt32.ofBitVec ra).At 0x0380#32) ⋆ R at hmem
   kstep_bct ⟨.LW .ra ⟨.sp, 24⟩⟩
   rw [load_all_u32_sep (v := UInt32.ofBitVec bm1)
-    (by change dm =⋆ Eq ((UInt32.ofBitVec bm1).At 0x0378#32) ⋆ _; ecancel) (by decide)]
+    (by
+        change dm =⋆ Eq ((UInt32.ofBitVec bm1).At 0x0378#32) ⋆ _
+        ecancel) (by decide)]
   kstep_bct_norm
   change Eventually _ _ (⟨⟨_, 0x0192⟩, [.fetch 0x0190#32 2, .load 0x0378#32 .W32]⟩ :
     MachineStateCT 32)
   kstep_bct ⟨.LW .x26 ⟨.sp, 28⟩⟩
   rw [load_all_u32_sep (v := UInt32.ofBitVec tbm1)
-    (by change dm =⋆ Eq ((UInt32.ofBitVec tbm1).At 0x037c#32) ⋆ _; ecancel) (by decide)]
+    (by
+        change dm =⋆ Eq ((UInt32.ofBitVec tbm1).At 0x037c#32) ⋆ _
+        ecancel) (by decide)]
   kstep_bct_norm
   change Eventually _ _ (⟨⟨_, 0x0194⟩, [.fetch 0x0190#32 2, .load 0x0378#32 .W32,
     .fetch 0x0192#32 2, .load 0x037c#32 .W32]⟩ : MachineStateCT 32)
   kstep_bct ⟨.LW .a5 ⟨.sp, 4⟩⟩
   rw [load_all_u32_sep (v := UInt32.ofBitVec pIn32)
-    (by change dm =⋆ Eq ((UInt32.ofBitVec pIn32).At 0x0364#32) ⋆ _; ecancel) (by decide)]
+    (by
+        change dm =⋆ Eq ((UInt32.ofBitVec pIn32).At 0x0364#32) ⋆ _
+        ecancel) (by decide)]
   kstep_bct_norm
   have hse : ∀ w : BitVec 32, (UInt32.ofBitVec w).toBitVec.signExtend 32 = w := fun w => by
     simp [BitVec.signExtend_eq]
@@ -564,19 +601,23 @@ theorem w6_dz_batch6_check_ct_correct (c : Fin 4) (bound : Nat)
           dmem := dm, csrs := csrs }, 0x0196⟩,
         [.fetch 0x0190#32 2, .load 0x0378#32 .W32, .fetch 0x0192#32 2, .load 0x037c#32 .W32,
          .fetch 0x0194#32 2, .load 0x0364#32 .W32]⟩ := by
-    refine straightLineBlock_sound (block := w6DzAdd6Block) (by dsimp only; decide) ?_
-    dsimp only [w6DzAdd6Block, execStraightLineCT, execDecodedCT, execDecoded,
-      Instr.interp, Directive.interp, Operation.interp, MachineData.setReg, RegFile.get,
-      RegFile.set, Operation.leakEvents, Operation.ctClass, CtProfile.bao1x,
-      Config.rv32imc, Config.bits, Xlen.bits, Kraken.Effects.All, rAfterAdd, trA]
+    refine straightLineBlock_sound (block := w6DzAdd6Block) (by
+        dsimp only
+        decide) ?_
+    dsimp_sl [w6DzAdd6Block, rAfterAdd, trA]
     refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
     simp only [List.cons_append, List.nil_append]
     rfl
-  refine eventually_bind hAdd ?_; rintro _ rfl
+  refine eventually_bind hAdd ?_
+  rintro _ rfl
   kstep_bct ⟨.LW .ra ⟨.sp, 32⟩⟩
   rw [load_all_u32_sep (v := UInt32.ofBitVec ra)
-    (by change dm =⋆ Eq ((UInt32.ofBitVec ra).At 0x0380#32) ⋆ _; ecancel)
-    (by dsimp only [rAfterAdd]; decide)]
+    (by
+        change dm =⋆ Eq ((UInt32.ofBitVec ra).At 0x0380#32) ⋆ _
+        ecancel)
+    (by
+        dsimp only [rAfterAdd]
+        decide)]
   kstep_bct_norm
   simp only [hse]
   change Eventually _ _ (⟨⟨_, 0x01a4⟩, trA ++ [.fetch 0x01a2#32 2, .load 0x0380#32 .W32]⟩ :
@@ -597,16 +638,16 @@ theorem w6_dz_batch6_check_ct_correct (c : Fin 4) (bound : Nat)
       (· = ⟨⟨{ regs := rAfterSltu, dmem := dm, csrs := csrs }, 0x01bc⟩, trS⟩)
       ⟨⟨{ regs := { rAfterAdd with X1 := ra }, dmem := dm, csrs := csrs }, 0x01a4⟩,
         trA ++ [.fetch 0x01a2#32 2, .load 0x0380#32 .W32]⟩ := by
-    refine straightLineBlock_sound (block := w6DzSltu6Block) (by dsimp only; decide) ?_
-    dsimp only [w6DzSltu6Block, execStraightLineCT, execDecodedCT, execDecoded,
-      Instr.interp, Directive.interp, Operation.interp, MachineData.setReg, RegFile.get,
-      RegFile.set, Operation.leakEvents, Operation.ctClass, CtProfile.bao1x,
-      Config.rv32imc, Config.bits, Xlen.bits, Kraken.Effects.All, rAfterAdd, rAfterSltu, trS,
+    refine straightLineBlock_sound (block := w6DzSltu6Block) (by
+        dsimp only
+        decide) ?_
+    dsimp_sl [w6DzSltu6Block, rAfterAdd, rAfterSltu, trS,
       b0, b1, b2, b3, b4, b5]
     refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
     simp only [List.append_assoc, List.cons_append, List.nil_append]
     rfl
-  refine eventually_bind hSltu ?_; rintro _ rfl
+  refine eventually_bind hSltu ?_
+  rintro _ rfl
   let pRes : BitVec 32 := pIn32 &&& b0 &&& b1 &&& b2 &&& b3 &&& b4 &&& b5
   let rAfterAnd : RegFile 32 := { rAfterSltu with X15 := pRes }
   let trB : LeakTrace 32 := trS ++
@@ -615,15 +656,15 @@ theorem w6_dz_batch6_check_ct_correct (c : Fin 4) (bound : Nat)
   have hAnd : Eventually (byteStepCT Config.rv32imc CtProfile.bao1x w6DzBatch6CheckSubr 0x0190#32)
       (· = ⟨⟨{ regs := rAfterAnd, dmem := dm, csrs := csrs }, 0x01c8⟩, trB⟩)
       ⟨⟨{ regs := rAfterSltu, dmem := dm, csrs := csrs }, 0x01bc⟩, trS⟩ := by
-    refine straightLineBlock_sound (block := w6DzAnd6Block) (by dsimp only; decide) ?_
-    dsimp only [w6DzAnd6Block, execStraightLineCT, execDecodedCT, execDecoded,
-      Instr.interp, Directive.interp, Operation.interp, MachineData.setReg, RegFile.get,
-      RegFile.set, Operation.leakEvents, Operation.ctClass, CtProfile.bao1x,
-      Config.rv32imc, Config.bits, Xlen.bits, Kraken.Effects.All, rAfterSltu, rAfterAnd, trB, pRes]
+    refine straightLineBlock_sound (block := w6DzAnd6Block) (by
+        dsimp only
+        decide) ?_
+    dsimp_sl [w6DzAnd6Block, rAfterSltu, rAfterAnd, trB, pRes]
     refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
     simp only [List.append_assoc, List.cons_append, List.nil_append]
     rfl
-  refine eventually_bind hAnd ?_; rintro _ rfl
+  refine eventually_bind hAnd ?_
+  rintro _ rfl
   kstep_bct ⟨.SW .a5 ⟨.sp, 4⟩⟩
   dsimp only [rAfterAnd, rAfterSltu]
   change (MachineData.store { regs := _, dmem := dm, csrs := csrs } 0x0364#32 (mw := .W32)
@@ -631,7 +672,9 @@ theorem w6_dz_batch6_check_ct_correct (c : Fin 4) (bound : Nat)
   refine store_all_u32_sep_cont (old := UInt32.ofBitVec pIn32)
     (R := Eq ((UInt32.ofBitVec bm1).At 0x0378#32) ⋆ Eq ((UInt32.ofBitVec tbm1).At 0x037c#32) ⋆
       Eq ((UInt32.ofBitVec ra).At 0x0380#32) ⋆ R)
-    (by change dm =⋆ Eq ((UInt32.ofBitVec pIn32).At 0x0364#32) ⋆ _; ecancel)
+    (by
+        change dm =⋆ Eq ((UInt32.ofBitVec pIn32).At 0x0364#32) ⋆ _
+        ecancel)
     (by decide) fun dm1 hdm1 => ?_
   kstep_bct_norm
   change Eventually _ _ (⟨⟨_, 0x01ca⟩, _⟩ : MachineStateCT 32)
@@ -654,7 +697,8 @@ theorem w6_dz_batch6_check_ct_correct (c : Fin 4) (bound : Nat)
     simp only [bv_and_bool]
   refine step_jalr_ret_ct (sz := 2) (by decide) ?_
   refine ⟨rfl, hpEq, by
-    dsimp only; rw [← hpEq]
+    dsimp only
+    rw [← hpEq]
     change dm1 =⋆ Eq ((UInt32.ofBitVec pRes).At 0x0364#32) ⋆
       Eq ((UInt32.ofBitVec bm1).At 0x0378#32) ⋆ Eq ((UInt32.ofBitVec tbm1).At 0x037c#32) ⋆
       Eq ((UInt32.ofBitVec ra).At 0x0380#32) ⋆ R

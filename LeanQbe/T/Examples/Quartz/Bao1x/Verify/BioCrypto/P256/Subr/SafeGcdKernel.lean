@@ -43,8 +43,10 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256
 
 local macro "ralu_norm" : tactic =>
-  `(tactic| (try dsimp only; dsimp only [evalAluOps, evalAluOp32, RegFile.get, RegFile.set,
-    blockByteSize, aluBlockLeak]; try dsimp only))
+  `(tactic| (
+    try dsimp only
+    dsimp only [evalAluOps, evalAluOp32, RegFile.get, RegFile.set, blockByteSize, aluBlockLeak]
+    try dsimp only))
 
 private theorem bv64_split_toInt (p : BitVec 64) :
     p.toInt = ((p.extractLsb' 0 32).toNat : Int) + 2 ^ 32 * (p.extractLsb' 32 32).toInt := by
@@ -73,14 +75,19 @@ private theorem bv32_mulhsu_exact (a b : BitVec 32) :
       a.toNat * b.toNat % 2 ^ 32
     have h64 : 2 ^ 64 = 2 ^ 32 * 2 ^ 32 := by decide
     have hb : (b.setWidth 64).toNat = b.toNat := by
-      rw [BitVec.toNat_setWidth]; exact Nat.mod_eq_of_lt (Nat.lt_trans b.isLt (by decide))
+      rw [BitVec.toNat_setWidth]
+      exact Nat.mod_eq_of_lt (Nat.lt_trans b.isLt (by decide))
     rw [h64, Nat.mod_mul_right_mod, Nat.mul_mod, bv32_signExtend64_mod32, hb,
       Nat.mod_eq_of_lt b.isLt]
   have hpInt : p.toInt = a.toInt * (b.toNat : Int) := by
     have ha : -2 ^ 31 ≤ a.toInt ∧ a.toInt < 2 ^ 31 := by
-      rw [BitVec.toInt_eq_toNat_cond]; have := a.isLt; split <;> omega
+      rw [BitVec.toInt_eq_toNat_cond]
+      have := a.isLt
+      split <;> omega
     have hb : 0 ≤ (b.toNat : Int) ∧ (b.toNat : Int) < 2 ^ 32 :=
-      ⟨Int.natCast_nonneg _, by have := b.isLt; omega⟩
+      ⟨Int.natCast_nonneg _, (by
+        have := b.isLt
+        omega)⟩
     have hloB : -2 ^ 63 ≤ a.toInt * (b.toNat : Int) := by
       have h1 := Int.mul_le_mul_of_nonneg_right ha.1 hb.1
       omega
@@ -88,51 +95,17 @@ private theorem bv32_mulhsu_exact (a b : BitVec 32) :
       have h1 := Int.mul_le_mul_of_nonneg_right (show a.toInt ≤ 2 ^ 31 - 1 by omega) hb.1
       omega
     have hse : (a.signExtend 64).toInt = a.toInt := by
-      rw [BitVec.toInt_signExtend]; simp only [Nat.min_eq_right (by decide : 32 ≤ 64), Int.bmod_def]
+      rw [BitVec.toInt_signExtend]
+      simp only [Nat.min_eq_right (by decide : 32 ≤ 64), Int.bmod_def]
       omega
     have hze : (b.zeroExtend 64).toInt = (b.toNat : Int) := by
       change (b.setWidth 64).toInt = (b.toNat : Int)
       rw [BitVec.toInt_eq_toNat_cond, BitVec.toNat_setWidth,
         Nat.mod_eq_of_lt (Nat.lt_trans b.isLt (by decide : 2 ^ 32 < 2 ^ 64))]
-      have := b.isLt; omega
+      have := b.isLt
+      omega
     rw [show p.toInt = ((a.signExtend 64).toInt * (b.zeroExtend 64).toInt).bmod (2 ^ 64) from
       BitVec.toInt_mul _ _, hse, hze, Int.bmod_def]
-    omega
-  have hs := bv64_split_toInt p
-  rw [hpInt, hlo] at hs
-  exact hs
-
-private theorem bv32_mulh_exact (a b : BitVec 32)
-    (hno : a.toInt * b.toInt < 2 ^ 63) :
-    a.toInt * b.toInt = ((a * b).toNat : Int) + 2 ^ 32 * (rvMulh a b).toInt := by
-  let p : BitVec 64 := a.signExtend 64 * b.signExtend 64
-  have hlo : p.extractLsb' 0 32 = a * b := by
-    apply BitVec.eq_of_toNat_eq
-    change ((a.signExtend 64).toNat * (b.signExtend 64).toNat % 2 ^ 64) % 2 ^ 32 =
-      a.toNat * b.toNat % 2 ^ 32
-    have h64 : 2 ^ 64 = 2 ^ 32 * 2 ^ 32 := by decide
-    rw [h64, Nat.mod_mul_right_mod, Nat.mul_mod, bv32_signExtend64_mod32, bv32_signExtend64_mod32]
-  have hpInt : p.toInt = a.toInt * b.toInt := by
-    have ha : -2 ^ 31 ≤ a.toInt ∧ a.toInt < 2 ^ 31 := by
-      rw [BitVec.toInt_eq_toNat_cond]; have := a.isLt; split <;> omega
-    have hb : -2 ^ 31 ≤ b.toInt ∧ b.toInt < 2 ^ 31 := by
-      rw [BitVec.toInt_eq_toNat_cond]; have := b.isLt; split <;> omega
-    have hloB : -2 ^ 63 ≤ a.toInt * b.toInt := by
-      by_cases hb0 : 0 ≤ b.toInt
-      · have h1 := Int.mul_le_mul_of_nonneg_right ha.1 hb0; omega
-      · have h1 := Int.mul_le_mul_of_nonpos_right (show a.toInt ≤ 2 ^ 31 - 1 by omega)
-          (show b.toInt ≤ 0 by omega)
-        have h2 : (-2 ^ 31 : Int) * (2 ^ 31 - 1) ≤ b.toInt * (2 ^ 31 - 1) :=
-          Int.mul_le_mul_of_nonneg_right hb.1 (by decide)
-        rw [Int.mul_comm] at h2; omega
-    have hseA : (a.signExtend 64).toInt = a.toInt := by
-      rw [BitVec.toInt_signExtend]; simp only [Nat.min_eq_right (by decide : 32 ≤ 64), Int.bmod_def]
-      omega
-    have hseB : (b.signExtend 64).toInt = b.toInt := by
-      rw [BitVec.toInt_signExtend]; simp only [Nat.min_eq_right (by decide : 32 ≤ 64), Int.bmod_def]
-      omega
-    rw [show p.toInt = ((a.signExtend 64).toInt * (b.signExtend 64).toInt).bmod (2 ^ 64) from
-      BitVec.toInt_mul _ _, hseA, hseB, Int.bmod_def]
     omega
   have hs := bv64_split_toInt p
   rw [hpInt, hlo] at hs
@@ -145,14 +118,17 @@ private theorem bv32_shift30_join (lo hi : BitVec 32) :
     change ((lo >>> 16) >>> 14).toNat = lo.toNat / 2 ^ 30
     rw [BitVec.toNat_ushiftRight, BitVec.toNat_ushiftRight,
       Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow]
-    have := lo.isLt; omega
+    have := lo.isLt
+    omega
   have h2 : (hi <<< 2).toNat = (hi.toNat % 2 ^ 30) * 4 := by
     rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
-    have := hi.isLt; omega
+    have := hi.isLt
+    omega
   have hadd : (hi <<< 2) ||| ((lo.ushiftRight 16).ushiftRight 14) =
       (hi <<< 2) + ((lo.ushiftRight 16).ushiftRight 14) := by
     have hz : (hi <<< 2) &&& ((lo.ushiftRight 16).ushiftRight 14) = 0#32 := by
-      apply BitVec.eq_of_getLsbD_eq; intro k hk
+      apply BitVec.eq_of_getLsbD_eq
+      intro k hk
       simp only [BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_zero]
       by_cases h2k : k < 2
       · simp [h2k]
@@ -163,8 +139,13 @@ private theorem bv32_shift30_join (lo hi : BitVec 32) :
         exact BitVec.getLsbD_of_ge lo (16 + (14 + k)) (by omega)
     exact (BitVec.add_eq_or_of_and_eq_zero _ _ hz).symm
   rw [hadd, BitVec.toNat_add, h2, h16]
-  have := lo.isLt; have := hi.isLt
+  have := lo.isLt
+  have := hi.isLt
   omega
+
+local macro "subimg_cert " nm:ident img:ident subr:ident off:term : command =>
+  `(theorem $nm : SubImageAt (bioImageBytes $img) $subr 0#32 $off :=
+      subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide))
 
 @[expose] public section
 
@@ -218,9 +199,13 @@ theorem initP9_spec {subrBase dstPtr : BitVec 32} {old : List (BitVec 32)}
     _ | ⟨o0, _ | ⟨o1, _ | ⟨o2, _ | ⟨o3, _ | ⟨o4, _ |
       ⟨o5, _ | ⟨o6, _ | ⟨o7, _ | ⟨o8, _ | _⟩⟩⟩⟩⟩⟩⟩⟩⟩ <;>
     simp at holdLen
-  rcases d with ⟨rf, dm, csrs⟩; cases rf
-  dsimp only [RegFile.get] at ha0; rw [ha0]
-  have hsz : initP9Subr.size = 32 := by rw [initP9Subr, size_bioHalfwordsToBytes]; decide
+  rcases d with ⟨rf, dm, csrs⟩
+  cases rf
+  dsimp only [RegFile.get] at ha0
+  rw [ha0]
+  have hsz : initP9Subr.size = 32 := by
+    rw [initP9Subr, size_bioHalfwordsToBytes]
+    decide
   have hald : ∀ off, off % 4 = 0 → isAligned .W32 (dstPtr + BitVec.ofNat 32 off) = true :=
     fun off hoff => isAligned32_add_const hdstAl off hoff
   have hadd : ∀ a b : BitVec 32, dstPtr + a + b = dstPtr + (a + b) := fun a b =>
@@ -240,23 +225,36 @@ theorem initP9_spec {subrBase dstPtr : BitVec 32} {old : List (BitVec 32)}
   rw [hm1]
   refine reloc_sw_off (sz := 2) (off := 0) (rs2 := .a3) (rs1 := .a0) (old := o0)
     hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-    (by dsimp only [RegFile.get]; rw [BitVec.add_zero]; ecancel) (hald 0 (by decide))
+    (by
+        dsimp only [RegFile.get]
+        rw [BitVec.add_zero]
+        ecancel) (hald 0 (by decide))
     fun dm0 hdm0 => ?_
   refine reloc_sw_off (sz := 2) (off := 4) (rs2 := .a3) (rs1 := .a0) (old := o1)
     hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-    (by dsimp only [RegFile.get]; ecancel) (hald 4 (by decide)) fun dm1 hdm1 => ?_
+    (by
+        dsimp only [RegFile.get]
+        ecancel) (hald 4 (by decide)) fun dm1 hdm1 => ?_
   refine reloc_sw_off (sz := 2) (off := 8) (rs2 := .a3) (rs1 := .a0) (old := o2)
     hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-    (by dsimp only [RegFile.get]; ecancel) (hald 8 (by decide)) fun dm2 hdm2 => ?_
+    (by
+        dsimp only [RegFile.get]
+        ecancel) (hald 8 (by decide)) fun dm2 hdm2 => ?_
   refine reloc_sw_off (sz := 4) (off := 12) (rs2 := .x0) (rs1 := .a0) (old := o3)
     hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-    (by dsimp only [RegFile.get]; ecancel) (hald 12 (by decide)) fun dm3 hdm3 => ?_
+    (by
+        dsimp only [RegFile.get]
+        ecancel) (hald 12 (by decide)) fun dm3 hdm3 => ?_
   refine reloc_sw_off (sz := 4) (off := 16) (rs2 := .x0) (rs1 := .a0) (old := o4)
     hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-    (by dsimp only [RegFile.get]; ecancel) (hald 16 (by decide)) fun dm4 hdm4 => ?_
+    (by
+        dsimp only [RegFile.get]
+        ecancel) (hald 16 (by decide)) fun dm4 hdm4 => ?_
   refine reloc_sw_off (sz := 4) (off := 20) (rs2 := .x0) (rs1 := .a0) (old := o5)
     hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-    (by dsimp only [RegFile.get]; ecancel) (hald 20 (by decide)) fun dm5 hdm5 => ?_
+    (by
+        dsimp only [RegFile.get]
+        ecancel) (hald 20 (by decide)) fun dm5 hdm5 => ?_
   refine reloc_aluBlock_step [(2, .ADDI .a4 .x0 (.int64 1))]
     hal hfit (decodeAluBlock_of_hws (by decide) (by decide)) ?_
   ralu_norm
@@ -264,13 +262,19 @@ theorem initP9_spec {subrBase dstPtr : BitVec 32} {old : List (BitVec 32)}
   rw [h1]
   refine reloc_sw_off (sz := 2) (off := 24) (rs2 := .a4) (rs1 := .a0) (old := o6)
     hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-    (by dsimp only [RegFile.get]; ecancel) (hald 24 (by decide)) fun dm6 hdm6 => ?_
+    (by
+        dsimp only [RegFile.get]
+        ecancel) (hald 24 (by decide)) fun dm6 hdm6 => ?_
   refine reloc_sw_off (sz := 2) (off := 28) (rs2 := .a3) (rs1 := .a0) (old := o7)
     hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-    (by dsimp only [RegFile.get]; ecancel) (hald 28 (by decide)) fun dm7 hdm7 => ?_
+    (by
+        dsimp only [RegFile.get]
+        ecancel) (hald 28 (by decide)) fun dm7 hdm7 => ?_
   refine reloc_sw_off (sz := 4) (off := 32) (rs2 := .x0) (rs1 := .a0) (old := o8)
     hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-    (by dsimp only [RegFile.get]; ecancel) (hald 32 (by decide)) fun dm8 hdm8 => ?_
+    (by
+        dsimp only [RegFile.get]
+        ecancel) (hald 32 (by decide)) fun dm8 hdm8 => ?_
   refine reloc_ret_step (off := 30) (sz := 2) hal hfit (by omega)
     (decodeAt_of_hws (by decide) (by decide)) ?_
   dsimp only [RegFile.get] at hdm0 hdm1 hdm2 hdm3 hdm4 hdm5 hdm6 hdm7 hdm8 ⊢
@@ -281,12 +285,8 @@ theorem initP9_spec {subrBase dstPtr : BitVec 32} {old : List (BitVec 32)}
   · dsimp only [initP9Leak]
     simp only [List.append_assoc, List.cons_append, List.nil_append, BitVec.add_zero]
 
-theorem initP9_subimage_4core_c3 :
-    SubImageAt (bioImageBytes p256_4core_c3) initP9Subr 0#32 0x79c#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
-theorem initP9_subimage_3core_c1 :
-    SubImageAt (bioImageBytes p256_3core_c1) initP9Subr 0#32 0x7b0#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
+subimg_cert initP9_subimage_4core_c3 p256_4core_c3 initP9Subr 0x79c#32
+subimg_cert initP9_subimage_3core_c1 p256_3core_c1 initP9Subr 0x7b0#32
 
 /-! ## 2. Shared Fast Limb-0 Predictor (`sg_limb0`, 56 B, `4core_c3` & `3core_c1`) -/
 
@@ -344,9 +344,13 @@ private theorem sgLimb0_bv32_arith (u v f0 f1 g0 g1 : BitVec 32) {f g : Int}
     rw [Int.add_emod, h1, h2, ← Int.add_emod]
   have haddM : ∀ x y : BitVec 32, ((x + y).toNat : Int) % (2 ^ 32 : Int) =
       ((x.toNat : Int) + (y.toNat : Int)) % (2 ^ 32 : Int) := fun x y => by
-    rw [BitVec.toNat_add]; omega
+    rw [BitVec.toNat_add]
+    omega
   have htoI : ∀ x : BitVec 32, (x.toNat : Int) % (2 ^ 32 : Int) = x.toInt % (2 ^ 32 : Int) :=
-    fun x => by rw [BitVec.toInt_eq_toNat_cond]; have := x.isLt; split <;> omega
+    fun x => by
+      rw [BitVec.toInt_eq_toNat_cond]
+      have := x.isLt
+      split <;> omega
   have hhi0 : (hi0.toNat : Int) % (2 ^ 32 : Int) =
       ((rvMulhsu u f0).toInt + (rvMulhsu v g0).toInt + (c0.toNat : Int)) % (2 ^ 32 : Int) := by
     dsimp only [hi0]
@@ -358,7 +362,8 @@ private theorem sgLimb0_bv32_arith (u v f0 f1 g0 g1 : BitVec 32) {f g : Int}
     dsimp only [lo1]
     rw [haddM]
     refine (hmodAdd _ _ _ _ _ ((haddM _ _).trans (hmodAdd _ _ _ _ _ huf1 hhi0)) hvg1).trans ?_
-    congr 1; omega
+    congr 1
+    omega
   have hS64 : (u.toInt * f + v.toInt * g) % (2 ^ 64 : Int) =
       ((lo0.toNat : Int) + 2 ^ 32 * (lo1.toNat : Int)) := by
     have hfg : (u.toInt * f + v.toInt * g) % (2 ^ 64 : Int) =
@@ -366,13 +371,23 @@ private theorem sgLimb0_bv32_arith (u v f0 f1 g0 g1 : BitVec 32) {f g : Int}
          v.toInt * ((g0.toNat : Int) + 2 ^ 32 * (g1.toNat : Int))) % (2 ^ 64 : Int) := by
       refine hmodAdd _ _ _ _ _ ?_ ?_
       · rw [Int.mul_emod, hf]
-        conv => rhs; rw [Int.mul_emod]
+        conv =>
+          rhs
+          rw [Int.mul_emod]
         rw [show ((f0.toNat : Int) + 2 ^ 32 * (f1.toNat : Int)) % (2 ^ 64 : Int) =
-          (f0.toNat : Int) + 2 ^ 32 * (f1.toNat : Int) by have := f0.isLt; have := f1.isLt; omega]
+            (f0.toNat : Int) + 2 ^ 32 * (f1.toNat : Int) by
+          have := f0.isLt
+          have := f1.isLt
+          omega]
       · rw [Int.mul_emod, hg]
-        conv => rhs; rw [Int.mul_emod]
+        conv =>
+          rhs
+          rw [Int.mul_emod]
         rw [show ((g0.toNat : Int) + 2 ^ 32 * (g1.toNat : Int)) % (2 ^ 64 : Int) =
-          (g0.toNat : Int) + 2 ^ 32 * (g1.toNat : Int) by have := g0.isLt; have := g1.isLt; omega]
+            (g0.toNat : Int) + 2 ^ 32 * (g1.toNat : Int) by
+          have := g0.isLt
+          have := g1.isLt
+          omega]
     rw [hfg]
     have hlo0I : ((u * f0).toNat : Int) + ((v * g0).toNat : Int) =
         (lo0.toNat : Int) + 2 ^ 32 * (c0.toNat : Int) := by
@@ -401,7 +416,8 @@ private theorem sgLimb0_bv32_arith (u v f0 f1 g0 g1 : BitVec 32) {f g : Int}
     rcases hhiMod with ⟨k, hk⟩
     rw [hk, Int.mul_add, ← Int.mul_assoc, show (2 ^ 32 : Int) * 2 ^ 32 = 2 ^ 64 by decide,
       ← Int.add_assoc, Int.add_mul_emod_self_left]
-    have := lo0.isLt; have := lo1.isLt
+    have := lo0.isLt
+    have := lo1.isLt
     exact Int.emod_eq_of_lt (by omega) (by omega)
   apply BitVec.eq_of_toNat_eq
   rw [hjoin, BitVec.toNat_ofInt]
@@ -413,7 +429,8 @@ private theorem sgLimb0_bv32_arith (u v f0 f1 g0 g1 : BitVec 32) {f g : Int}
     rw [hq, show (2 ^ 64 : Int) = 2 ^ 30 * 2 ^ 34 by decide,
       Int.mul_emod_mul_of_pos (a := 2 ^ 30) (b := q) (c := 2 ^ 34) (by decide)]
   rw [hqDiv, show ((2 ^ 32 : Nat) : Int) = (2 ^ 32 : Int) from rfl]
-  have := lo0.isLt; have := lo1.isLt
+  have := lo0.isLt
+  have := lo1.isLt
   omega
 
 /-- **Relocatable CT Correctness of `sg_limb0` (`sgLimb0_spec`):**
@@ -440,19 +457,35 @@ theorem sgLimb0_spec {subrBase fPtr gPtr u v f0 f1 g0 g1 : BitVec 32} {f g : Int
         st.ms.data.regs.get .a3 = BitVec.ofInt 32 ((u.toInt * f + v.toInt * g) / 2 ^ 30) ∧
         st.leak = tr ++ sgLimb0Leak subrBase fPtr gPtr (d.regs.get .ra))
       ⟨⟨d, pcAt subrBase 0⟩, tr⟩ := by
-  rcases d with ⟨rf, dm, csrs⟩; cases rf
-  dsimp only [RegFile.get] at ha1 ha2 hs0 hs1; rw [ha1, ha2, hs0, hs1]
-  have hsz : sgLimb0Subr.size = 56 := by rw [sgLimb0Subr, size_bioHalfwordsToBytes]; decide
+  rcases d with ⟨rf, dm, csrs⟩
+  cases rf
+  dsimp only [RegFile.get] at ha1 ha2 hs0 hs1
+  rw [ha1, ha2, hs0, hs1]
+  have hsz : sgLimb0Subr.size = 56 := by
+    rw [sgLimb0Subr, size_bioHalfwordsToBytes]
+    decide
   rcases hrf with ⟨⟨Rf0, hmf0⟩, ⟨Rf1, hmf1⟩, _⟩
   rcases hrg with ⟨⟨Rg0, hmg0⟩, ⟨Rg1, hmg1⟩, _⟩
   refine reloc_lw_off (sz := 2) (off := 0) (rd := .a3) (rs1 := .a1) (v := f0) (R := Rf0)
     hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-    (by dsimp only [RegFile.get]; rw [BitVec.add_zero]; exact hmf0)
-    (by dsimp only [RegFile.get]; rw [BitVec.add_zero]; exact hfAl) ?_
+    (by
+        dsimp only [RegFile.get]
+        rw [BitVec.add_zero]
+        exact hmf0)
+    (by
+        dsimp only [RegFile.get]
+        rw [BitVec.add_zero]
+        exact hfAl) ?_
   refine reloc_lw_off (sz := 2) (off := 0) (rd := .a4) (rs1 := .a2) (v := g0) (R := Rg0)
     hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-    (by dsimp only [RegFile.get, RegFile.set]; rw [BitVec.add_zero]; exact hmg0)
-    (by dsimp only [RegFile.get, RegFile.set]; rw [BitVec.add_zero]; exact hgAl) ?_
+    (by
+        dsimp only [RegFile.get, RegFile.set]
+        rw [BitVec.add_zero]
+        exact hmg0)
+    (by
+        dsimp only [RegFile.get, RegFile.set]
+        rw [BitVec.add_zero]
+        exact hgAl) ?_
   refine reloc_aluBlock_step [(4, .MUL .a5 .s0 .a3), (4, .MULHSU .gp .s0 .a3),
     (4, .MUL .a3 .s1 .a4), (4, .MULHSU .tp .s1 .a4), (2, .ADD .a5 .a5 .a3),
     (2, .ADD .gp .gp .tp), (4, .SLTU .a3 .a5 .a3), (2, .SRLI .a5 .a5 16),
@@ -461,13 +494,17 @@ theorem sgLimb0_spec {subrBase fPtr gPtr u v f0 f1 g0 g1 : BitVec 32} {f g : Int
   ralu_norm
   refine reloc_lw_off (sz := 2) (off := 4) (rd := .a3) (rs1 := .a1) (v := f1) (R := Rf1)
     hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-    (by dsimp only [RegFile.get]; exact hmf1) (isAligned32_add_const hfAl 4 (by decide)) ?_
+    (by
+        dsimp only [RegFile.get]
+        exact hmf1) (isAligned32_add_const hfAl 4 (by decide)) ?_
   refine reloc_aluBlock_step [(4, .MUL .a3 .s0 .a3)]
     hal hfit (decodeAluBlock_of_hws (by decide) (by decide)) ?_
   ralu_norm
   refine reloc_lw_off (sz := 2) (off := 4) (rd := .a4) (rs1 := .a2) (v := g1) (R := Rg1)
     hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-    (by dsimp only [RegFile.get]; exact hmg1) (isAligned32_add_const hgAl 4 (by decide)) ?_
+    (by
+        dsimp only [RegFile.get]
+        exact hmg1) (isAligned32_add_const hgAl 4 (by decide)) ?_
   refine reloc_aluBlock_step [(2, .ADD .a3 .a3 .gp), (4, .MUL .a4 .s1 .a4),
     (2, .ADD .a3 .a3 .a4), (2, .SLLI .a3 .a3 2), (2, .OR .a3 .a3 .a5)]
     hal hfit (decodeAluBlock_of_hws (by decide) (by decide)) ?_
@@ -479,12 +516,8 @@ theorem sgLimb0_spec {subrBase fPtr gPtr u v f0 f1 g0 g1 : BitVec 32} {f g : Int
   dsimp only [RegFile.get, sgLimb0Leak]
   simp only [List.append_assoc, List.cons_append, List.nil_append, BitVec.add_zero]
 
-theorem sgLimb0_subimage_4core_c3 :
-    SubImageAt (bioImageBytes p256_4core_c3) sgLimb0Subr 0#32 0x6d0#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
-theorem sgLimb0_subimage_3core_c1 :
-    SubImageAt (bioImageBytes p256_3core_c1) sgLimb0Subr 0#32 0x6e4#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
+subimg_cert sgLimb0_subimage_4core_c3 p256_4core_c3 sgLimb0Subr 0x6d0#32
+subimg_cert sgLimb0_subimage_3core_c1 p256_3core_c1 sgLimb0Subr 0x6e4#32
 
 /-! ## 3. Shared SWAR `DS_SWAR_STEP` (5 Binaries!) & 2×2 Matrix Mul (`DS_MUL2X2`, 7 Binaries!) -/
 
@@ -531,7 +564,8 @@ private theorem evalAluOps_dsSwarA (rf : RegFile 32) :
   exact ⟨by rw [hm1], rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 private theorem evalAluOps_dsSwarB (rf : RegFile 32) :
-    let a3 := rf.get .a3; let a4 := rf.get .a4
+    let a3 := rf.get .a3
+    let a4 := rf.get .a4
     let a5_fg := ((rf.get .a1 &&& a3) ^^^ a4) - a4
     let rf' := evalAluOps rf
       [(4, .AND .a5 .s0 .a3), (2, .AND .a3 .a3 .a1), (2, .XOR .a3 .a3 .a4),
@@ -552,7 +586,8 @@ private theorem evalAluOps_dsSwarB (rf : RegFile 32) :
   rw [BitVec.and_comm]
 
 private theorem evalAluOps_dsSwarC (rf : RegFile 32) :
-    let a4 := rf.get .a4; let a5 := rf.get .a5
+    let a4 := rf.get .a4
+    let a5 := rf.get .a5
     let rf' := evalAluOps rf
       [(4, .SUB .a5 .a5 .a4), (4, .XOR .a3 .s0 .gp), (2, .AND .a3 .a3 .a4),
        (2, .XOR .s0 .s0 .a3), (2, .ADD .gp .gp .a5), (2, .SLLI .s0 .s0 1)]
@@ -588,33 +623,27 @@ theorem evalAluOps_dsSwarStep (rf : RegFile 32) :
        (2, .XOR .s0 .s0 .a3), (2, .ADD .gp .gp .a5), (2, .SLLI .s0 .s0 1)] := rfl
   dsimp only [divstep2SwarStep]
   rw [hsplit, evalAluOps_append, evalAluOps_append]
-  have hA := evalAluOps_dsSwarA rf; dsimp only at hA
+  have hA := evalAluOps_dsSwarA rf
+  dsimp only at hA
   let rf1 := evalAluOps rf
       [(4, .SLLI .a3 .a2 31), (4, .SRAI .a4 .a0 31), (2, .SRAI .a3 .a3 31),
        (2, .AND .a4 .a4 .a3), (2, .XOR .a0 .a0 .a4), (2, .ADDI .a0 .a0 (.int64 (-1)))]
-  have hB := evalAluOps_dsSwarB rf1; dsimp only at hB
+  have hB := evalAluOps_dsSwarB rf1
+  dsimp only at hB
   let rf2 := evalAluOps rf1
       [(4, .AND .a5 .s0 .a3), (2, .AND .a3 .a3 .a1), (2, .XOR .a3 .a3 .a4),
        (2, .SUB .a3 .a3 .a4), (2, .XOR .a5 .a5 .a4), (4, .XOR .s1 .a1 .a2),
        (2, .AND .s1 .s1 .a4), (2, .XOR .a1 .a1 .s1), (2, .ADD .a2 .a2 .a3),
        (2, .SRAI .a2 .a2 1)]
-  have hC := evalAluOps_dsSwarC rf2; dsimp only at hC
-  exact ⟨by rw [hC.1, hB.1, hA.1], by rw [hC.2.1, hB.2.1, hA.2.1, hA.2.2.1, hA.2.2.2.2.1],
-    by rw [hC.2.2.1, hB.2.2.1, hA.2.1, hA.2.2.1, hA.2.2.2.1, hA.2.2.2.2.1],
-    by rw [hC.2.2.2.1, hB.2.2.2.2.2.1, hB.2.2.2.2.2.2.1, hB.2.2.2.1, hA.2.2.2.2.1,
-           hA.2.2.2.2.2.1, hA.2.2.2.2.2.2.1],
-    by rw [hC.2.2.2.2.1, hB.2.2.2.2.2.2.1, hB.2.2.2.2.1, hB.2.2.2.1, hA.2.2.2.2.1,
-           hA.2.2.2.1, hA.2.2.2.2.2.1, hA.2.2.2.2.2.2.1],
-    by rw [hC.2.2.2.2.2.1, hB.2.2.2.2.2.2.2.1, hA.2.2.2.2.2.2.2.1],
-    by rw [hC.2.2.2.2.2.2.1, hB.2.2.2.2.2.2.2.2.1, hA.2.2.2.2.2.2.2.2.1],
-    by rw [hC.2.2.2.2.2.2.2.1, hB.2.2.2.2.2.2.2.2.2.1, hA.2.2.2.2.2.2.2.2.2.1],
-    by rw [hC.2.2.2.2.2.2.2.2.1, hB.2.2.2.2.2.2.2.2.2.2.1, hA.2.2.2.2.2.2.2.2.2.2.1],
-    by rw [hC.2.2.2.2.2.2.2.2.2.1, hB.2.2.2.2.2.2.2.2.2.2.2.1, hA.2.2.2.2.2.2.2.2.2.2.2.1],
-    by rw [hC.2.2.2.2.2.2.2.2.2.2.1, hB.2.2.2.2.2.2.2.2.2.2.2.2.1, hA.2.2.2.2.2.2.2.2.2.2.2.2.1],
-    by rw [hC.2.2.2.2.2.2.2.2.2.2.2.1, hB.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-      hA.2.2.2.2.2.2.2.2.2.2.2.2.2.1],
-    by rw [hC.2.2.2.2.2.2.2.2.2.2.2.2, hB.2.2.2.2.2.2.2.2.2.2.2.2.2.2,
-      hA.2.2.2.2.2.2.2.2.2.2.2.2.2.2]⟩
+  have hC := evalAluOps_dsSwarC rf2
+  dsimp only at hC
+  rcases hA with ⟨a0, a1, a2, a3, a4, as0, agp, asp, ara, atp, at0, at1, at2, ax26, ax27⟩
+  rcases hB with ⟨b0, b1, b2, b4, b5, bs0, bgp, bsp, bra, btp, bt0, bt1, bt2, bx26, bx27⟩
+  rcases hC with ⟨c0, c1, c2, cs0, cgp, csp, cra, ctp, ct0, ct1, ct2, cx26, cx27⟩
+  dsimp only [rf1, rf2] at *
+  simp only [c0, c1, c2, cs0, cgp, csp, cra, ctp, ct0, ct1, ct2, cx26, cx27,
+    b0, b1, b2, b4, b5, bs0, bgp, bsp, bra, btp, bt0, bt1, bt2, bx26, bx27,
+    a0, a1, a2, a3, a4, as0, agp, asp, ara, atp, at0, at1, at2, ax26, ax27, and_self]
 
 private theorem reloc_dsSwarStep_cont {subr : ByteArray} {subrBase : BitVec 32} {off : Nat}
     {d : MachineData 32} {tr : LeakTrace 32} {post : MachineStateCT 32 → Prop}
@@ -660,21 +689,11 @@ theorem dsSwarStep_spec {subrBase : BitVec 32} {d : MachineData 32} {tr : LeakTr
   exact .done _ ⟨rfl, rfl, h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1,
     h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1, rfl⟩
 
-theorem dsSwarStep_subimage_4core_c1 :
-    SubImageAt (bioImageBytes p256_4core_c1) dsSwarStepSubr 0#32 0x6d0#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
-theorem dsSwarStep_subimage_4core_c3 :
-    SubImageAt (bioImageBytes p256_4core_c3) dsSwarStepSubr 0#32 0x5ec#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
-theorem dsSwarStep_subimage_3core_c2 :
-    SubImageAt (bioImageBytes p256_3core_c2) dsSwarStepSubr 0#32 0x4a8#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
-theorem dsSwarStep_subimage_xyzz_kg :
-    SubImageAt (bioImageBytes p256_1core_xyzz_kg) dsSwarStepSubr 0#32 0x930#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
-theorem dsSwarStep_subimage_xyzz_ecdsa :
-    SubImageAt (bioImageBytes p256_1core_xyzz_ecdsa) dsSwarStepSubr 0#32 0x7bc#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
+subimg_cert dsSwarStep_subimage_4core_c1 p256_4core_c1 dsSwarStepSubr 0x6d0#32
+subimg_cert dsSwarStep_subimage_4core_c3 p256_4core_c3 dsSwarStepSubr 0x5ec#32
+subimg_cert dsSwarStep_subimage_3core_c2 p256_3core_c2 dsSwarStepSubr 0x4a8#32
+subimg_cert dsSwarStep_subimage_xyzz_kg p256_1core_xyzz_kg dsSwarStepSubr 0x930#32
+subimg_cert dsSwarStep_subimage_xyzz_ecdsa p256_1core_xyzz_ecdsa dsSwarStepSubr 0x7bc#32
 
 /-- Exact 50-byte `divsteps_n` 2×2 matrix multiply + epilogue shared across **7** P-256 binaries! -/
 noncomputable def dsMul2x2Hws : List (BitVec 16) :=
@@ -717,54 +736,62 @@ theorem dsMul2x2_spec {subrBase sp0 savedRa u1 v1 q1 r1 u2 v2 q2 r2 : BitVec 32}
           [.fetch (subrBase + 44#32) 2, .load sp0 .W32, .fetch (subrBase + 46#32) 2,
            .fetch (subrBase + 48#32) 2, .jalr (savedRa &&& ~~~1#32)])
       ⟨⟨d, pcAt subrBase 0⟩, tr⟩ := by
-  rcases d with ⟨rf, dm, csrs⟩; cases rf
+  rcases d with ⟨rf, dm, csrs⟩
+  cases rf
   dsimp only [RegFile.get] at hsp hx26 hx27 ht0 ht1 ha3 hs0 ha5 hs1
   rw [hsp, hx26, hx27, ht0, ht1, ha3, hs0, ha5, hs1]
-  have hsz : dsMul2x2Subr.size = 50 := by rw [dsMul2x2Subr, size_bioHalfwordsToBytes]; decide
+  have hsz : dsMul2x2Subr.size = 50 := by
+    rw [dsMul2x2Subr, size_bioHalfwordsToBytes]
+    decide
   refine reloc_aluBlock_step dsMul2x2Ops hal hfit
     (decodeAluBlock_of_hws (by decide) (by decide)) ?_
   have h44 : blockByteSize dsMul2x2Ops = 44 := rfl
   rw [h44]
-  dsimp only [dsMul2x2Ops]; ralu_norm
+  dsimp only [dsMul2x2Ops]
+  ralu_norm
   refine reloc_lw_off (sz := 2) (off := 0) (rd := .ra) (rs1 := .sp) (v := savedRa) (R := R)
     hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-    (by dsimp only [RegFile.get]; rw [BitVec.add_zero]; exact hmem)
-    (by dsimp only [RegFile.get]; rw [BitVec.add_zero]; exact hspAl) ?_
+    (by
+        dsimp only [RegFile.get]
+        rw [BitVec.add_zero]
+        exact hmem)
+    (by
+        dsimp only [RegFile.get]
+        rw [BitVec.add_zero]
+        exact hspAl) ?_
   refine reloc_aluBlock_step [(2, .ADDI .sp .sp (.int64 16))]
     hal hfit (decodeAluBlock_of_hws (by decide) (by decide)) ?_
   ralu_norm
   refine reloc_ret_step (off := 48) (sz := 2) hal hfit (by omega)
     (decodeAt_of_hws (by decide) (by decide)) ?_
   have h16 : (16 : Int64).toBitVec.setWidth 32 = 16#32 := rfl
-  refine .done _ ⟨rfl, rfl, rfl, by dsimp only [RegFile.get]; rw [h16], rfl,
-    by dsimp only [RegFile.get]; rw [BitVec.zero_add],
-    by dsimp only [RegFile.get]; rw [BitVec.zero_add],
-    by dsimp only [RegFile.get]; rw [BitVec.add_comm],
-    by dsimp only [RegFile.get]; rw [BitVec.add_comm], ?_⟩
+  refine .done _ ⟨rfl, rfl, rfl,
+    (by
+      dsimp only [RegFile.get]
+      rw [h16]),
+    rfl,
+    (by
+      dsimp only [RegFile.get]
+      rw [BitVec.zero_add]),
+    (by
+      dsimp only [RegFile.get]
+      rw [BitVec.zero_add]),
+    (by
+      dsimp only [RegFile.get]
+      rw [BitVec.add_comm]),
+    (by
+      dsimp only [RegFile.get]
+      rw [BitVec.add_comm]), ?_⟩
   dsimp only [RegFile.get, aluBlockLeak, dsMul2x2Ops]
   simp only [List.append_assoc, List.cons_append, List.nil_append, BitVec.add_zero]
 
-theorem dsMul2x2_subimage_4core_c1 :
-    SubImageAt (bioImageBytes p256_4core_c1) dsMul2x2Subr 0#32 0x780#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
-theorem dsMul2x2_subimage_4core_c3 :
-    SubImageAt (bioImageBytes p256_4core_c3) dsMul2x2Subr 0#32 0x69c#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
-theorem dsMul2x2_subimage_3core_c2 :
-    SubImageAt (bioImageBytes p256_3core_c2) dsMul2x2Subr 0#32 0x520#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
-theorem dsMul2x2_subimage_phase_b :
-    SubImageAt (bioImageBytes p256_1core_phase_b_ecdsa) dsMul2x2Subr 0#32 0x38c#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
-theorem dsMul2x2_subimage_ecdh_1core :
-    SubImageAt (bioImageBytes p256_ecdh_1core) dsMul2x2Subr 0#32 0x768#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
-theorem dsMul2x2_subimage_ecdh_3core_c1 :
-    SubImageAt (bioImageBytes p256_ecdh_3core_c1) dsMul2x2Subr 0#32 0xaa8#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
-theorem dsMul2x2_subimage_ecdh_4core_c2 :
-    SubImageAt (bioImageBytes p256_ecdh_4core_c2) dsMul2x2Subr 0#32 0xc2c#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
+subimg_cert dsMul2x2_subimage_4core_c1 p256_4core_c1 dsMul2x2Subr 0x780#32
+subimg_cert dsMul2x2_subimage_4core_c3 p256_4core_c3 dsMul2x2Subr 0x69c#32
+subimg_cert dsMul2x2_subimage_3core_c2 p256_3core_c2 dsMul2x2Subr 0x520#32
+subimg_cert dsMul2x2_subimage_phase_b p256_1core_phase_b_ecdsa dsMul2x2Subr 0x38c#32
+subimg_cert dsMul2x2_subimage_ecdh_1core p256_ecdh_1core dsMul2x2Subr 0x768#32
+subimg_cert dsMul2x2_subimage_ecdh_3core_c1 p256_ecdh_3core_c1 dsMul2x2Subr 0xaa8#32
+subimg_cert dsMul2x2_subimage_ecdh_4core_c2 p256_ecdh_4core_c2 dsMul2x2Subr 0xc2c#32
 
 /-! ## 4. Full Relocatable `divsteps_swar_15` & `divsteps_n` (1x, 2x, & `1core_xyzz_kg`) -/
 
@@ -830,23 +857,19 @@ private theorem evalAluOps_dsUnpack (lui4Sz : Nat) (rf : RegFile 32) :
        (4, .SUB .s1 .gp .a5), (2, .SRAI .s1 .s1 16)] := rfl
   dsimp only
   rw [hsplit, evalAluOps_append]
-  have hA := evalAluOps_dsUnpackA lui4Sz rf; dsimp only at hA
+  have hA := evalAluOps_dsUnpackA lui4Sz rf
+  dsimp only at hA
   let rf1 := evalAluOps rf
       [(4, .LUI .a5 (.int64 0x60000)), (lui4Sz, .LUI .a4 (.int64 6)),
        (4, .ADD .a3 .s0 .a4), (2, .SLLI .a3 .a3 16), (2, .SRLI .a3 .a3 16), (2, .SUB .a3 .a3 .a4)]
-  have hB := evalAluOps_dsUnpackB rf1; dsimp only at hB
-  exact ⟨by rw [hB.1, hA.1], by rw [hB.2.1, hA.2.1], by rw [hB.2.2.1, hA.2.2.1],
-    by rw [hB.2.2.2.1, hA.2.2.2.1],
-    by rw [hB.2.2.2.2.1, hA.2.2.2.1, hA.2.2.2.2.1, hA.2.2.2.2.2.1, hA.2.2.2.2.2.2.1]; rfl,
-    by rw [hB.2.2.2.2.2.1, hA.2.2.2.2.2.2.2.1],
-    by rw [hB.2.2.2.2.2.2.1, hA.2.2.2.2.2.2.2.1],
-    by rw [hB.2.2.2.2.2.2.2.1, hA.2.2.2.2.2.2.2.2.1],
-    by rw [hB.2.2.2.2.2.2.2.2.1, hA.2.2.2.2.2.2.2.2.2.1],
-    by rw [hB.2.2.2.2.2.2.2.2.2.1, hA.2.2.2.2.2.2.2.2.2.2.1],
-    by rw [hB.2.2.2.2.2.2.2.2.2.2.1, hA.2.2.2.2.2.2.2.2.2.2.2.1],
-    by rw [hB.2.2.2.2.2.2.2.2.2.2.2.1, hA.2.2.2.2.2.2.2.2.2.2.2.2.1],
-    by rw [hB.2.2.2.2.2.2.2.2.2.2.2.2.1, hA.2.2.2.2.2.2.2.2.2.2.2.2.2.1],
-    by rw [hB.2.2.2.2.2.2.2.2.2.2.2.2.2, hA.2.2.2.2.2.2.2.2.2.2.2.2.2.2]⟩
+  have hB := evalAluOps_dsUnpackB rf1
+  dsimp only at hB
+  rcases hA with ⟨a0, a1, a2, a3, a4, a5, as0, agp, asp, ara, at0, at1, at2, ax26, ax27⟩
+  rcases hB with ⟨b0, b1, b2, b3, bs0, ba5, bs1, bsp, bra, bt0, bt1, bt2, bx26, bx27⟩
+  dsimp only [rf1] at *
+  simp only [b0, b1, b2, b3, bs0, ba5, bs1, bsp, bra, bt0, bt1, bt2, bx26, bx27,
+    a0, a1, a2, a3, a4, a5, as0, agp, asp, ara, at0, at1, at2, ax26, ax27,
+    unpackBiasedUV, and_self]
 
 private theorem reloc_dsUnpack_cont {subr : ByteArray} {subrBase : BitVec 32} {off lui4Sz : Nat}
     {d : MachineData 32} {tr : LeakTrace 32} {post : MachineStateCT 32 → Prop}
@@ -965,11 +988,18 @@ private theorem dsLoop1x_iter_step {subr : ByteArray} {subrBase : BitVec 32} {k 
     rw [hs.2.2.2.2.2.2.2.1, htp]
     apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_add, show ((-1 : Int64).toBitVec.setWidth 32).toNat = 2 ^ 32 - 1 from rfl,
-      BitVec.toNat_ofNat, BitVec.toNat_ofNat]; omega
+      BitVec.toNat_ofNat, BitVec.toNat_ofNat]
+    omega
   have h60 : (-60 : Int64).toInt = -60 := by decide
   refine reloc_bne_step (off := 68) (sz := 4) (rs1 := .tp) (rs2 := .x0) (delta := -60)
-    hal hfit (by omega) hbne (fun _ => by rw [h60]; omega)
-    (fun _ => by rw [h60]; omega) (fun _ => by rw [h60]; omega) ?_
+    hal hfit (by omega) hbne (fun _ => by
+        rw [h60]
+        omega)
+    (fun _ => by
+        rw [h60]
+        omega) (fun _ => by
+            rw [h60]
+            omega) ?_
   have htp' : (rf1.set .tp (rf1.get .tp + (-1 : Int64).toBitVec.setWidth 32)).get .tp =
       BitVec.ofNat 32 k := by
     rw [RegFile.get_set_same _ (by decide), hsub1]
@@ -979,27 +1009,58 @@ private theorem dsLoop1x_iter_step {subr : ByteArray} {subrBase : BitVec 32} {k 
   rw [htp', hx0']
   have hne : (BitVec.ofNat 32 k != 0#32) = decide (k ≠ 0) := by
     by_cases hk0 : k = 0
-    · subst hk0; decide
+    · subst hk0
+      decide
     · simp only [hk0, ne_eq, not_false_eq_true, decide_true, bne_iff_ne]
-      intro heq; have := congrArg BitVec.toNat heq; simp [BitVec.toNat_ofNat] at this; omega
-  have h8 : (((68 : Nat) : Int) + (-60 : Int64).toInt).toNat = 8 := by rw [h60]; decide
+      intro heq
+      have := congrArg BitVec.toNat heq
+      simp [BitVec.toNat_ofNat] at this
+      omega
+  have h8 : (((68 : Nat) : Int) + (-60 : Int64).toInt).toNat = 8 := by
+    rw [h60]
+    decide
   rw [hne, h8]
   refine .done _ ⟨?_, rfl,
-    by rw [RegFile.get_set_of_ne _ (by decide)]; exact hs.1,
-    by rw [RegFile.get_set_of_ne _ (by decide)]; exact hs.2.1,
-    by rw [RegFile.get_set_of_ne _ (by decide)]; exact hs.2.2.1,
-    by rw [RegFile.get_set_of_ne _ (by decide)]; exact hs.2.2.2.1,
-    by rw [RegFile.get_set_of_ne _ (by decide)]; exact hs.2.2.2.2.1,
+    (by
+      rw [RegFile.get_set_of_ne _ (by decide)]
+      exact hs.1),
+    (by
+      rw [RegFile.get_set_of_ne _ (by decide)]
+      exact hs.2.1),
+    (by
+      rw [RegFile.get_set_of_ne _ (by decide)]
+      exact hs.2.2.1),
+    (by
+      rw [RegFile.get_set_of_ne _ (by decide)]
+      exact hs.2.2.2.1),
+    (by
+      rw [RegFile.get_set_of_ne _ (by decide)]
+      exact hs.2.2.2.2.1),
     htp',
-    by rw [RegFile.get_set_of_ne _ (by decide)]; exact hs.2.2.2.2.2.1,
-    by rw [RegFile.get_set_of_ne _ (by decide)]; exact hs.2.2.2.2.2.2.1,
-    by rw [RegFile.get_set_of_ne _ (by decide)]; exact hs.2.2.2.2.2.2.2.2.1,
-    by rw [RegFile.get_set_of_ne _ (by decide)]; exact hs.2.2.2.2.2.2.2.2.2.1,
-    by rw [RegFile.get_set_of_ne _ (by decide)]; exact hs.2.2.2.2.2.2.2.2.2.2.1,
-    by rw [RegFile.get_set_of_ne _ (by decide)]; exact hs.2.2.2.2.2.2.2.2.2.2.2.1,
-    by rw [RegFile.get_set_of_ne _ (by decide)]; exact hs.2.2.2.2.2.2.2.2.2.2.2.2, ?_⟩
+    (by
+      rw [RegFile.get_set_of_ne _ (by decide)]
+      exact hs.2.2.2.2.2.1),
+    (by
+      rw [RegFile.get_set_of_ne _ (by decide)]
+      exact hs.2.2.2.2.2.2.1),
+    (by
+      rw [RegFile.get_set_of_ne _ (by decide)]
+      exact hs.2.2.2.2.2.2.2.2.1),
+    (by
+      rw [RegFile.get_set_of_ne _ (by decide)]
+      exact hs.2.2.2.2.2.2.2.2.2.1),
+    (by
+      rw [RegFile.get_set_of_ne _ (by decide)]
+      exact hs.2.2.2.2.2.2.2.2.2.2.1),
+    (by
+      rw [RegFile.get_set_of_ne _ (by decide)]
+      exact hs.2.2.2.2.2.2.2.2.2.2.2.1),
+    (by
+      rw [RegFile.get_set_of_ne _ (by decide)]
+      exact hs.2.2.2.2.2.2.2.2.2.2.2.2), ?_⟩
   · by_cases hk0 : k = 0
-    · subst hk0; rfl
+    · subst hk0
+      rfl
     · simp only [hk0, ne_eq, not_false_eq_true, decide_true, ↓reduceIte]
   · simp only [List.append_assoc, List.cons_append, List.nil_append]
 
@@ -1165,7 +1226,9 @@ theorem divstepsSwarKg_spec {subrBase : BitVec 32} {d : MachineData 32} {tr : Le
       ⟨⟨d, pcAt subrBase 0⟩, tr⟩ := by
   rcases d with ⟨rf, dm, csrs⟩
   dsimp only
-  have hsz : divstepsKgSubr.size = 112 := by rw [divstepsKgSubr, size_bioHalfwordsToBytes]; decide
+  have hsz : divstepsKgSubr.size = 112 := by
+    rw [divstepsKgSubr, size_bioHalfwordsToBytes]
+    decide
   refine eventually_trans _ _ _ _ (dsLoop1x_spec (iters := 15) hal hfit (by omega)
     (by decide) (by decide)
     (decodeAluBlock_of_hws (hws := divstepsKgHws) (off := 0)
@@ -1203,21 +1266,11 @@ theorem divstepsSwarKg_spec {subrBase : BitVec 32} {d : MachineData 32} {tr : Le
     hu.2.2.2.2.2.2.2.2.2.2.2.2.2.trans hx271,
     by rw [hu.2.2.2.2.2.2.2.2.2.2.2.1, ht21, show Int64.ofNat 15 = 15 from rfl]⟩
 
-theorem divstepsKg_subimage_xyzz_kg :
-    SubImageAt (bioImageBytes p256_1core_xyzz_kg) divstepsKgSubr 0#32 0x928#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
-theorem divstepsKg_subimage_xyzz_ecdsa :
-    SubImageAt (bioImageBytes p256_1core_xyzz_ecdsa) divstepsKgSubr 0#32 0x7b4#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
-theorem divsteps1xFull_subimage_3core_c2 :
-    SubImageAt (bioImageBytes p256_3core_c2) divsteps1xFullSubr 0#32 0x4a0#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
-theorem divsteps2xFull_subimage_4core_c1 :
-    SubImageAt (bioImageBytes p256_4core_c1) divsteps2xFullSubr 0#32 0x6c8#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
-theorem divsteps2xFull_subimage_4core_c3 :
-    SubImageAt (bioImageBytes p256_4core_c3) divsteps2xFullSubr 0#32 0x5e4#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
+subimg_cert divstepsKg_subimage_xyzz_kg p256_1core_xyzz_kg divstepsKgSubr 0x928#32
+subimg_cert divstepsKg_subimage_xyzz_ecdsa p256_1core_xyzz_ecdsa divstepsKgSubr 0x7b4#32
+subimg_cert divsteps1xFull_subimage_3core_c2 p256_3core_c2 divsteps1xFullSubr 0x4a0#32
+subimg_cert divsteps2xFull_subimage_4core_c1 p256_4core_c1 divsteps2xFullSubr 0x6c8#32
+subimg_cert divsteps2xFull_subimage_4core_c3 p256_4core_c3 divsteps2xFullSubr 0x5e4#32
 
 end
 

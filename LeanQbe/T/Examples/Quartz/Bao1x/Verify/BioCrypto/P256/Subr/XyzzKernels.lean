@@ -122,7 +122,9 @@ private theorem reloc_blt_step {subr : ByteArray} {subrBase : BitVec 32} {off sz
       have hi : Int64.ofInt delta.toInt = delta := by
         apply Int64.toBitVec_inj.mp
         rw [Int64.toBitVec_ofInt, Int64.toInt, BitVec.ofInt_toInt]
-      conv => lhs; rw [← hi]
+      conv =>
+        lhs
+        rw [← hi]
       exact pcAt_add_int (hlo ht) (hhi ht) (by omega)
     have hsumEv : (subrBase + BitVec.ofNat 32 ((off : Int) + delta.toInt).toNat).toNat % 2 = 0 := by
       have hfit' := hhi ht
@@ -229,7 +231,9 @@ private theorem decodeAluBlock_of_subImageAt {img subr : ByteArray} {baseAddr su
   | n + 1, rel, ops, h => by
     unfold decodeAluBlock at h ⊢
     cases hd : decodeAt subr rel with
-    | none => rw [hd] at h; cases h
+    | none =>
+      rw [hd] at h
+      cases h
     | some p =>
       rcases p with ⟨sz, ins⟩
       rw [hd] at h
@@ -239,7 +243,9 @@ private theorem decodeAluBlock_of_subImageAt {img subr : ByteArray} {baseAddr su
       · rename_i halu
         simp only [halu, ↓reduceIte]
         cases hrest : decodeAluBlock subr (rel + sz) n with
-        | none => rw [hrest] at h; cases h
+        | none =>
+          rw [hrest] at h
+          cases h
         | some rest =>
           rw [hrest] at h
           have ih := decodeAluBlock_of_subImageAt hsub hevBase n (rel + sz) rest hrest
@@ -502,8 +508,13 @@ private theorem runBcLayout_of_check {img : BioCryptoImage} {runBcOff : Nat}
   have h41 : (runBcOff + 82 - runBcOff) / 2 = 41 := by omega
   have hsub : SubImageAt (bioImageBytes img) (bioHalfwordsToBytes hws)
       0#32 (BitVec.ofNat 32 runBcOff) :=
-    subImageAt_bioImage_of_hwSlice hev hfitImg (by rw [hLen41]; omega)
-      (by rw [hLen41, ← hhws]; unfold bioSliceHws; rw [h41])
+    subImageAt_bioImage_of_hwSlice hev hfitImg (by
+        rw [hLen41]
+        omega)
+      (by
+          rw [hLen41, ← hhws]
+          unfold bioSliceHws
+          rw [h41])
   have hbase : (BitVec.ofNat 32 runBcOff).toNat - (0#32 : BitVec 32).toNat = runBcOff := by
     simp only [BitVec.toNat_ofNat, Nat.zero_mod, Nat.sub_zero]
     exact Nat.mod_eq_of_lt (by omega)
@@ -581,7 +592,8 @@ private theorem bcOp_encode_decode (op : BcOp) :
         ↓reduceIte, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : n < 2 ^ 16),
         Nat.mod_eq_of_lt (by omega : n < 2 ^ 32), Nat.add_zero]
     dsimp only
-    change let x := (BitVec.ofNat 16 n).signExtend 32; _
+    change let x := (BitVec.ofNat 16 n).signExtend 32
+    _
     dsimp only
     rw [hse, bv32_shr3_and480, bv32_shl1_and480]
     have h15 : (15#32 : BitVec 32).toNat = 2 ^ 4 - 1 := by decide
@@ -719,42 +731,71 @@ private theorem runBc_loop_spec {img : ByteArray} {baseAddr mulPc addPc subPc : 
   have hm50 : (-50 : Int64).toInt = -50 := by decide
   have hm58 : (-58 : Int64).toInt = -58 := by decide
   have hm62 : (-62 : Int64).toInt = -62 := by decide
+  have h6lo : ∀ o : Nat, 0 ≤ (o : Int) + (6 : Int64).toInt := fun o => by
+    rw [h6i]
+    omega
+  have h6hi : ∀ o : Nat, o + 6 < img.size →
+      baseAddr.toNat + ((o : Int) + (6 : Int64).toInt).toNat ≤ 2 ^ 32 := fun o ho => by
+    rw [h6i]
+    omega
+  have h6ev : ∀ o : Nat, o % 2 = 0 → ((o : Int) + (6 : Int64).toInt).toNat % 2 = 0 := fun o ho => by
+    rw [h6i]
+    omega
   have hff : (0xffff#16 : BitVec 16).signExtend 32 = 0xffffffff#32 := by decide
   have hffSlt : (0xffffffff#32 : BitVec 32).slt 0#32 = true := by decide
   have hsp4 : ∀ sp0 : BitVec 32, (sp0 - 8#32) + 4#32 = sp0 - 4#32 := fun sp0 => by
-    apply BitVec.eq_of_toNat_eq; have := sp0.isLt
-    simp only [BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_ofNat]; omega
+    apply BitVec.eq_of_toNat_eq
+    have := sp0.isLt
+    simp only [BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_ofNat]
+    omega
   have hsp8 : ∀ sp0 : BitVec 32, (sp0 - 8#32) + 8#32 = sp0 := fun sp0 => by
-    apply BitVec.eq_of_toNat_eq; have := sp0.isLt
-    simp only [BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_ofNat]; omega
+    apply BitVec.eq_of_toNat_eq
+    have := sp0.isLt
+    simp only [BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_ofNat]
+    omega
   have hretMask : ∀ off, (runBcOff + off) % 2 = 0 →
       ((baseAddr + BitVec.ofNat 32 (runBcOff + off)) &&& ~~~1#32) =
       baseAddr + BitVec.ofNat 32 (runBcOff + off) := fun off hev' =>
-    bv32_even_and_not1 (by rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega)
+    bv32_even_and_not1 (by
+        rw [BitVec.toNat_add, BitVec.toNat_ofNat]
+        omega)
   intro ops
   induction ops with
   | nil =>
     intro sp0 savedRa bcPtr S d R tr hspAl hbcAl hsp hmem
     refine reloc_lw_off (sz := 2) (off := 4) (rd := .a5) (rs1 := .sp) (v := bcPtr) hal hfit
-      (by omega) hlay.hlwPc (by rw [hsp, hsp4]; ecancel)
-      (by rw [hsp, hsp4]; exact isAligned32_sub_const hspAl 4 (by decide) (by decide)) ?_
+      (by omega) hlay.hlwPc (by
+          rw [hsp, hsp4]
+          ecancel)
+      (by
+          rw [hsp, hsp4]
+          exact isAligned32_sub_const hspAl 4 (by decide) (by decide)) ?_
     rw [show runBcOff + 12 + 2 = runBcOff + 14 by omega]
     refine reloc_lh_off (sz := 4) (off := 0) (rd := .a3) (rs1 := .a5) (v := 0xffff#16) hal hfit
       (by omega) hlay.hlh
       (by rw [RegFile.get_set_same _ (by decide), BitVec.add_zero]
           rw [List.map_nil, List.nil_append, hwsAt_cons] at hmem
           ecancel)
-      (by rw [RegFile.get_set_same _ (by decide), BitVec.add_zero]; exact hbcAl) ?_
+      (by
+          rw [RegFile.get_set_same _ (by decide), BitVec.add_zero]
+          exact hbcAl) ?_
     rw [show runBcOff + 14 + 4 = runBcOff + 18 by omega]
     refine reloc_blt_step (sz := 4) (rs1 := .a3) (rs2 := .x0) (delta := 58) hal hfit (by omega)
-      hlay.hblt (fun _ => by rw [h58i]; omega) (fun _ => by rw [h58i]; omega)
-      (fun _ => by rw [h58i]; omega) ?_
+      hlay.hblt (fun _ => by
+          rw [h58i]
+          omega) (fun _ => by
+              rw [h58i]
+              omega)
+      (fun _ => by
+          rw [h58i]
+          omega) ?_
     dsimp only
     rw [RegFile.get_set_same _ (by decide), show (d.regs.set .a5 bcPtr |>.set .a3 _).get .x0 = 0#32
       from rfl, hff, hffSlt]
     simp only [↓reduceIte]
     rw [show (((runBcOff + 18 : Nat) : Int) + (58 : Int64).toInt).toNat = runBcOff + 76 by
-      rw [h58i]; omega]
+      rw [h58i]
+      omega]
     refine .done _ ⟨rfl, ?_, ⟨S, fun _ => rfl, ?_⟩, ?_⟩
     · rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide), hsp]
     · simp only [List.length_nil, Nat.zero_mul, BitVec.add_zero]
@@ -767,17 +808,31 @@ private theorem runBc_loop_spec {img : ByteArray} {baseAddr mulPc addPc subPc : 
     dsimp only at hdecOp
     rw [List.map_cons, List.cons_append, hwsAt_cons] at hmem
     refine reloc_lw_off (sz := 2) (off := 4) (rd := .a5) (rs1 := .sp) (v := bcPtr) hal hfit
-      (by omega) hlay.hlwPc (by rw [hsp, hsp4]; ecancel)
-      (by rw [hsp, hsp4]; exact isAligned32_sub_const hspAl 4 (by decide) (by decide)) ?_
+      (by omega) hlay.hlwPc (by
+          rw [hsp, hsp4]
+          ecancel)
+      (by
+          rw [hsp, hsp4]
+          exact isAligned32_sub_const hspAl 4 (by decide) (by decide)) ?_
     rw [show runBcOff + 12 + 2 = runBcOff + 14 by omega]
     refine reloc_lh_off (sz := 4) (off := 0) (rd := .a3) (rs1 := .a5) (v := op.encode) hal hfit
       (by omega) hlay.hlh
-      (by rw [RegFile.get_set_same _ (by decide), BitVec.add_zero]; ecancel)
-      (by rw [RegFile.get_set_same _ (by decide), BitVec.add_zero]; exact hbcAl) ?_
+      (by
+          rw [RegFile.get_set_same _ (by decide), BitVec.add_zero]
+          ecancel)
+      (by
+          rw [RegFile.get_set_same _ (by decide), BitVec.add_zero]
+          exact hbcAl) ?_
     rw [show runBcOff + 14 + 4 = runBcOff + 18 by omega]
     refine reloc_blt_step (sz := 4) (rs1 := .a3) (rs2 := .x0) (delta := 58) hal hfit (by omega)
-      hlay.hblt (fun _ => by rw [h58i]; omega) (fun _ => by rw [h58i]; omega)
-      (fun _ => by rw [h58i]; omega) ?_
+      hlay.hblt (fun _ => by
+          rw [h58i]
+          omega) (fun _ => by
+              rw [h58i]
+              omega)
+      (fun _ => by
+          rw [h58i]
+          omega) ?_
     dsimp only
     rw [RegFile.get_set_same _ (by decide), show (d.regs.set .a5 bcPtr |>.set .a3 _).get .x0 = 0#32
       from rfl, hdecOp.1]
@@ -805,9 +860,11 @@ private theorem runBc_loop_spec {img : ByteArray} {baseAddr mulPc addPc subPc : 
     refine reloc_sw_off (sz := 2) (off := 4) (rs2 := .a5) (rs1 := .sp) (old := bcPtr) hal hfit
       (by omega) hlay.hswPc
       (by change d.dmem =⋆ Eq ((UInt32.ofBitVec bcPtr).At (rfPre.get .sp + 4#32)) ⋆ _
-          rw [hspInc, hsp4]; ecancel)
+          rw [hspInc, hsp4]
+          ecancel)
       (by change isAligned .W32 (rfPre.get .sp + 4#32) = true
-          rw [hspInc, hsp4]; exact isAligned32_sub_const hspAl 4 (by decide) (by decide))
+          rw [hspInc, hsp4]
+          exact isAligned32_sub_const hspAl 4 (by decide) (by decide))
       fun dm1 hdm1 => ?_
     rw [show runBcOff + 24 + 2 = runBcOff + 26 by omega]
     refine reloc_aluBlock_step runBcDecOps hal hfit hlay.hdec ?_
@@ -880,193 +937,208 @@ private theorem runBc_loop_spec {img : ByteArray} {baseAddr mulPc addPc subPc : 
         rw [List.map_cons, List.cons_append, hwsAt_cons]
         ecancel
       · rw [hlkF, ← hlkEq]
+    have hcall : ∀ (callOff retOff : Nat) (callDelta backDelta : Int64) (tgtPc : BitVec 32)
+        (dIdx aIdx bIdx : Fin 8) (rfCur : RegFile 32) (trCur : LeakTrace 32)
+        (opLeak : BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → LeakTrace 32)
+        (opFn : Nat → Nat → Nat),
+        callOff + 2 = retOff → retOff + 2 ≤ 82 → (runBcOff + retOff) % 2 = 0 →
+        decodeAt img (runBcOff + callOff) = some (2, ⟨.JAL .ra (.int64 callDelta)⟩) →
+        pcAt baseAddr (runBcOff + callOff) + callDelta = Int64.ofBitVec (tgtPc.zeroExtend 64) →
+        tgtPc.toNat % 2 = 0 →
+        decodeAt img (runBcOff + retOff) = some (2, ⟨.JAL .x0 (.int64 backDelta)⟩) →
+        ((runBcOff + retOff : Nat) : Int) + backDelta.toInt = ((runBcOff + 12 : Nat) : Int) →
+        rfCur.get .sp = sp0 - 8#32 →
+        rfCur.get .a0 = sp0 + BitVec.ofNat 32 (dIdx.val * 32) →
+        rfCur.get .a1 = sp0 + BitVec.ofNat 32 (aIdx.val * 32) →
+        rfCur.get .a2 = sp0 + BitVec.ofNat 32 (bIdx.val * 32) →
+        (∀ (d1 : MachineData 32) (tr1 : LeakTrace 32),
+          d1.regs.get .sp = sp0 - 8#32 →
+          d1.regs.get .a0 = sp0 + BitVec.ofNat 32 (dIdx.val * 32) →
+          d1.regs.get .a1 = sp0 + BitVec.ofNat 32 (aIdx.val * 32) →
+          d1.regs.get .a2 = sp0 + BitVec.ofNat 32 (bIdx.val * 32) →
+          (d1.dmem =⋆ slots8At sp0 S ⋆
+            (Eq ((UInt32.ofBitVec savedRa).At (sp0 - 8#32)) ⋆
+             Eq ((UInt32.ofBitVec (bcPtr + 2#32)).At (sp0 - 4#32)) ⋆
+             Eq ((UInt16.ofBitVec op.encode).At bcPtr) ⋆
+             hwsAt (bcPtr + 2#32) (rest.map BcOp.encode ++ [0xffff#16]) ⋆ R)) →
+          Eventually (byteStepCT Config.rv32imc CtProfile.bao1x img baseAddr)
+            (fun st =>
+              st.ms.pc = Int64.ofBitVec (((d1.regs.get .ra) &&& ~~~1#32).zeroExtend 64) ∧
+              st.ms.data.regs.get .sp = sp0 - 8#32 ∧
+              (∃ out : Fe8, out.val % p256 = opFn (S aIdx).val (S bIdx).val ∧
+                st.ms.data.dmem =⋆ slots8At sp0 (fun i => if i = dIdx then out else S i) ⋆
+                  (Eq ((UInt32.ofBitVec savedRa).At (sp0 - 8#32)) ⋆
+                   Eq ((UInt32.ofBitVec (bcPtr + 2#32)).At (sp0 - 4#32)) ⋆
+                   Eq ((UInt16.ofBitVec op.encode).At bcPtr) ⋆
+                   hwsAt (bcPtr + 2#32) (rest.map BcOp.encode ++ [0xffff#16]) ⋆ R)) ∧
+              st.leak = tr1 ++ opLeak (d1.regs.get .a0) (d1.regs.get .a1) (d1.regs.get .a2)
+                (d1.regs.get .ra))
+            ⟨⟨d1, Int64.ofBitVec (tgtPc.zeroExtend 64)⟩, tr1⟩) →
+        (∀ out : Fe8, out.val % p256 = opFn (S aIdx).val (S bIdx).val →
+          ∀ j, (if j = dIdx then out else S j).val % p256 =
+            evalBcOpMod op (fun k => (S k).val % p256) j) →
+        (trCur ++ [.fetch (baseAddr + BitVec.ofNat 32 (runBcOff + callOff)) 2, .jump] ++
+          opLeak (sp0 + BitVec.ofNat 32 (dIdx.val * 32)) (sp0 + BitVec.ofNat 32 (aIdx.val * 32))
+            (sp0 + BitVec.ofNat 32 (bIdx.val * 32))
+            (baseAddr + BitVec.ofNat 32 (runBcOff + retOff)) ++
+          [.fetch (baseAddr + BitVec.ofNat 32 (runBcOff + retOff)) 2, .jump] ++
+          runBcLoopLeak oracle sp0 runBcOff (bcPtr + 2#32) rest =
+          tr ++ runBcLoopLeak oracle sp0 runBcOff bcPtr (op :: rest)) →
+        Eventually (byteStepCT Config.rv32imc CtProfile.bao1x img baseAddr)
+          (fun st =>
+            st.ms.pc = pcAt baseAddr (runBcOff + 76) ∧
+            st.ms.data.regs.get .sp = sp0 - 8#32 ∧
+            (∃ S' : Fin 8 → Fe8,
+              (∀ i, (S' i).val % p256 = evalBcProgMod (op :: rest) (fun j => (S j).val % p256) i) ∧
+              (st.ms.data.dmem =⋆ slots8At sp0 S' ⋆
+                Eq ((UInt32.ofBitVec savedRa).At (sp0 - 8#32)) ⋆
+                Eq ((UInt32.ofBitVec (bcPtr + BitVec.ofNat 32 ((op :: rest).length * 2))).At
+                  (sp0 - 4#32)) ⋆
+                hwsAt bcPtr ((op :: rest).map BcOp.encode ++ [0xffff#16]) ⋆ R)) ∧
+            st.leak = tr ++ runBcLoopLeak oracle sp0 runBcOff bcPtr (op :: rest))
+          ⟨⟨⟨rfCur, dm1, d.csrs⟩, pcAt baseAddr (runBcOff + callOff)⟩, trCur⟩ := by
+      intro callOff retOff callDelta backDelta tgtPc dIdx aIdx bIdx rfCur trCur opLeak opFn
+        hretEq hretFit hretEv hjalDec hcallTgt htgtEv hbackDec hbackEq hspC ha0C ha1C ha2C
+        hSpec hMod hLk
+      refine reloc_jal_any (sz := 2) (rd := .ra) (delta := callDelta) (target := tgtPc)
+        hal hfit (by omega) hjalDec hcallTgt htgtEv ?_
+      refine eventually_trans _ _ _ _ (hSpec _ _
+        (by rw [RegFile.get_set_of_ne _ (by decide), hspC])
+        (by rw [RegFile.get_set_of_ne _ (by decide), ha0C])
+        (by rw [RegFile.get_set_of_ne _ (by decide), ha1C])
+        (by rw [RegFile.get_set_of_ne _ (by decide), ha2C]) hdm1') ?_
+      rintro ⟨⟨d2, pc2⟩, tr2⟩ ⟨hpc2, hsp2, ⟨out, houtMod, hdm2⟩, hlk2⟩
+      dsimp only at hpc2 hsp2 hdm2 hlk2
+      rw [RegFile.get_set_same _ (by decide),
+        show runBcOff + callOff + 2 = runBcOff + retOff by omega,
+        hretMask retOff hretEv] at hpc2
+      subst hpc2 hlk2
+      refine hfinish retOff backDelta dIdx out d2 _ hretFit hbackDec hbackEq hsp2
+        (hMod out houtMod) hdm2 ?_
+      rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
+        RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide),
+        ha0C, ha1C, ha2C, show runBcOff + callOff + 2 = runBcOff + retOff by omega]
+      exact hLk
     cases op with
     | mul dIdx aIdx bIdx =>
       rcases hdecOp.2 with ⟨hd0, ha1, hb2, hop0⟩
       rw [hd0, ha1, hb2, hop0, BitVec.add_comm _ sp0, BitVec.add_comm _ sp0,
         BitVec.add_comm _ sp0] at hDec
       refine reloc_bne_step (sz := 2) (rs1 := .a3) (rs2 := .x0) (delta := 6) hal hfit (by omega)
-        hlay.hbne0 (fun _ => by rw [h6i]; omega) (fun _ => by rw [h6i]; omega)
-        (fun _ => by rw [h6i]; omega) ?_
+        hlay.hbne0 (fun _ => h6lo _) (fun _ => h6hi _ (by omega)) (fun _ => h6ev _ (by omega)) ?_
       dsimp only
       rw [show (evalAluOps rfPre runBcDecOps).get .a3 = 0#32 from hDec.2.2.2.2,
         show (evalAluOps rfPre runBcDecOps).get .x0 = 0#32 from rfl]
       simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
       rw [show runBcOff + 58 + 2 = runBcOff + 60 by omega]
-      refine reloc_jal_any (sz := 2) (rd := .ra) (delta := mulDelta) (target := mulPc)
-        hal hfit (by omega) hlay.hjalMul hmulTgt hmulEv ?_
-      refine eventually_trans _ _ _ _ (oracle.mul_spec sp0 S dIdx aIdx bIdx _
-        (Eq ((UInt32.ofBitVec savedRa).At (sp0 - 8#32)) ⋆
-         Eq ((UInt32.ofBitVec (bcPtr + 2#32)).At (sp0 - 4#32)) ⋆
-         Eq ((UInt16.ofBitVec (BcOp.mul dIdx aIdx bIdx).encode).At bcPtr) ⋆
-         hwsAt (bcPtr + 2#32) (rest.map BcOp.encode ++ [0xffff#16]) ⋆ R) _
-        hspAl (by rw [RegFile.get_set_of_ne _ (by decide), hDec.1])
-        (by rw [RegFile.get_set_of_ne _ (by decide), hDec.2.1])
-        (by rw [RegFile.get_set_of_ne _ (by decide), hDec.2.2.1])
-        (by rw [RegFile.get_set_of_ne _ (by decide), hDec.2.2.2.1]) hdm1') ?_
-      rintro ⟨⟨d2, pc2⟩, tr2⟩ ⟨hpc2, hsp2, ⟨out, houtMod, hdm2⟩, hlk2⟩
-      dsimp only at hpc2 hsp2 hdm2 hlk2
-      rw [RegFile.get_set_same _ (by decide), show runBcOff + 60 + 2 = runBcOff + 62 by omega,
-        hretMask 62 (by omega)] at hpc2
-      subst hpc2 hlk2
-      refine hfinish 62 (-50) dIdx out d2 _ (by omega) hlay.hjMul (by rw [hm50]; omega) hsp2
-        (fun j => by
+      refine hcall 60 62 mulDelta (-50) mulPc dIdx aIdx bIdx rf1 _ oracle.mulLeak montMul
+        rfl (by omega) (by omega) hlay.hjalMul hmulTgt hmulEv hlay.hjMul
+        (by
+          rw [hm50]
+          omega)
+        hDec.1 hDec.2.1 hDec.2.2.1 hDec.2.2.2.1
+        (fun d1 tr1 => oracle.mul_spec sp0 S dIdx aIdx bIdx d1 _ tr1 hspAl)
+        (fun out houtMod j => by
           dsimp only [evalBcOpMod]
           by_cases hj : j = dIdx
           · simp only [hj, ↓reduceIte, houtMod, montMul_mod_lr]
-          · simp [hj])
-        hdm2 ?_
-      rw [ha5Load, show rfPre.get .sp = sp0 - 8#32 from hspInc, hsp, hsp4, BitVec.add_zero,
-        show (rf1.set .ra (baseAddr + BitVec.ofNat 32 (runBcOff + 60 + 2))).get .a0 =
-            sp0 + BitVec.ofNat 32 (dIdx.val * 32) by
-          rw [RegFile.get_set_of_ne _ (by decide), hDec.2.1],
-        show (rf1.set .ra (baseAddr + BitVec.ofNat 32 (runBcOff + 60 + 2))).get .a1 =
-            sp0 + BitVec.ofNat 32 (aIdx.val * 32) by
-          rw [RegFile.get_set_of_ne _ (by decide), hDec.2.2.1],
-        show (rf1.set .ra (baseAddr + BitVec.ofNat 32 (runBcOff + 60 + 2))).get .a2 =
-            sp0 + BitVec.ofNat 32 (bIdx.val * 32) by
-          rw [RegFile.get_set_of_ne _ (by decide), hDec.2.2.2.1],
-        RegFile.get_set_same _ (by decide), show runBcOff + 60 + 2 = runBcOff + 62 by omega]
+          · simp [hj]) ?_
+      rw [ha5Load, show rfPre.get .sp = sp0 - 8#32 from hspInc, hsp, hsp4, BitVec.add_zero]
       simp only [runBcLoopLeak, List.append_assoc, List.cons_append, List.nil_append]
     | add dIdx aIdx bIdx =>
       rcases hdecOp.2 with ⟨hd0, ha1, hb2, hop1⟩
       rw [hd0, ha1, hb2, hop1, BitVec.add_comm _ sp0, BitVec.add_comm _ sp0,
         BitVec.add_comm _ sp0] at hDec
       refine reloc_bne_step (sz := 2) (rs1 := .a3) (rs2 := .x0) (delta := 6) hal hfit (by omega)
-        hlay.hbne0 (fun _ => by rw [h6i]; omega) (fun _ => by rw [h6i]; omega)
-        (fun _ => by rw [h6i]; omega) ?_
+        hlay.hbne0 (fun _ => h6lo _) (fun _ => h6hi _ (by omega)) (fun _ => h6ev _ (by omega)) ?_
       dsimp only
       rw [show (evalAluOps rfPre runBcDecOps).get .a3 = 1#32 from hDec.2.2.2.2,
         show (evalAluOps rfPre runBcDecOps).get .x0 = 0#32 from rfl,
         show ((1#32 : BitVec 32) != 0#32) = true from rfl]
       simp only [↓reduceIte]
       rw [show (((runBcOff + 58 : Nat) : Int) + (6 : Int64).toInt).toNat = runBcOff + 64 by
-        rw [h6i]; omega]
+        rw [h6i]
+        omega]
       refine reloc_aluBlock_step [(2, .ADDI .a3 .a3 (.int64 (-1)))] hal hfit hlay.hdec1 ?_
-      rw [show runBcOff + 64 + blockByteSize [(2, .ADDI .a3 .a3 (.int64 (-1)))] = runBcOff + 66 by
-        rfl]
+      rw [show runBcOff + 64 + blockByteSize [(2, .ADDI .a3 .a3 (.int64 (-1)))] =
+        runBcOff + 66 by rfl]
       dsimp only [evalAluOps, evalAluOp32, aluBlockLeak]
       let rf1' := rf1.set .a3 (rf1.get .a3 + (-1 : Int64).toBitVec.setWidth 32)
       refine reloc_beq_step (sz := 2) (rs1 := .a3) (rs2 := .x0) (delta := 6) hal hfit (by omega)
-        hlay.hbeq1 (fun _ => by rw [h6i]; omega) (fun _ => by rw [h6i]; omega)
-        (fun _ => by rw [h6i]; omega) ?_
+        hlay.hbeq1 (fun _ => h6lo _) (fun _ => h6hi _ (by omega)) (fun _ => h6ev _ (by omega)) ?_
       dsimp only
       have ha3Zero : rf1'.get .a3 = 0#32 := by
-        dsimp only [rf1']; rw [RegFile.get_set_same _ (by decide), hDec.2.2.2.2]; decide
+        dsimp only [rf1']
+        rw [RegFile.get_set_same _ (by decide), hDec.2.2.2.2]
+        decide
       rw [show (rf1.set .a3 _).get .a3 = 0#32 from ha3Zero,
         show (rf1.set .a3 _).get .x0 = 0#32 from rfl]
       simp only [beq_self_eq_true, ↓reduceIte]
       rw [show (((runBcOff + 66 : Nat) : Int) + (6 : Int64).toInt).toNat = runBcOff + 72 by
-        rw [h6i]; omega]
-      refine reloc_jal_any (sz := 2) (rd := .ra) (delta := addDelta) (target := addPc)
-        hal hfit (by omega) hlay.hjalAdd haddTgt haddEv ?_
-      have hsp1' : rf1'.get .sp = sp0 - 8#32 := by
-        dsimp only [rf1']; rw [RegFile.get_set_of_ne _ (by decide), hDec.1]
-      have ha01' : rf1'.get .a0 = sp0 + BitVec.ofNat 32 (dIdx.val * 32) := by
-        dsimp only [rf1']; rw [RegFile.get_set_of_ne _ (by decide), hDec.2.1]
-      have ha11' : rf1'.get .a1 = sp0 + BitVec.ofNat 32 (aIdx.val * 32) := by
-        dsimp only [rf1']; rw [RegFile.get_set_of_ne _ (by decide), hDec.2.2.1]
-      have ha21' : rf1'.get .a2 = sp0 + BitVec.ofNat 32 (bIdx.val * 32) := by
-        dsimp only [rf1']; rw [RegFile.get_set_of_ne _ (by decide), hDec.2.2.2.1]
-      refine eventually_trans _ _ _ _ (oracle.add_spec sp0 S dIdx aIdx bIdx _
-        (Eq ((UInt32.ofBitVec savedRa).At (sp0 - 8#32)) ⋆
-         Eq ((UInt32.ofBitVec (bcPtr + 2#32)).At (sp0 - 4#32)) ⋆
-         Eq ((UInt16.ofBitVec (BcOp.add dIdx aIdx bIdx).encode).At bcPtr) ⋆
-         hwsAt (bcPtr + 2#32) (rest.map BcOp.encode ++ [0xffff#16]) ⋆ R) _
-        hspAl (by rw [RegFile.get_set_of_ne _ (by decide), hsp1'])
-        (by rw [RegFile.get_set_of_ne _ (by decide), ha01'])
-        (by rw [RegFile.get_set_of_ne _ (by decide), ha11'])
-        (by rw [RegFile.get_set_of_ne _ (by decide), ha21']) hdm1') ?_
-      rintro ⟨⟨d2, pc2⟩, tr2⟩ ⟨hpc2, hsp2, ⟨out, houtMod, hdm2⟩, hlk2⟩
-      dsimp only at hpc2 hsp2 hdm2 hlk2
-      rw [RegFile.get_set_same _ (by decide), show runBcOff + 72 + 2 = runBcOff + 74 by omega,
-        hretMask 74 (by omega)] at hpc2
-      subst hpc2 hlk2
-      refine hfinish 74 (-62) dIdx out d2 _ (by omega) hlay.hjAdd (by rw [hm62]; omega) hsp2
-        (fun j => by
+        rw [h6i]
+        omega]
+      have hne1' {r : Reg} (h : .a3 ≠ r) : rf1'.get r = rf1.get r := RegFile.get_set_of_ne _ h _
+      refine hcall 72 74 addDelta (-62) addPc dIdx aIdx bIdx rf1' _ oracle.addLeak fpAdd
+        rfl (by omega) (by omega) hlay.hjalAdd haddTgt haddEv hlay.hjAdd
+        (by
+          rw [hm62]
+          omega)
+        (hne1' (by decide) |>.trans hDec.1) (hne1' (by decide) |>.trans hDec.2.1)
+        (hne1' (by decide) |>.trans hDec.2.2.1) (hne1' (by decide) |>.trans hDec.2.2.2.1)
+        (fun d1 tr1 => oracle.add_spec sp0 S dIdx aIdx bIdx d1 _ tr1 hspAl)
+        (fun out houtMod j => by
           dsimp only [evalBcOpMod]
           by_cases hj : j = dIdx
           · simp only [hj, ↓reduceIte, houtMod, fpAdd, Nat.add_mod, Nat.mod_mod]
-          · simp [hj])
-        hdm2 ?_
-      rw [ha5Load, show rfPre.get .sp = sp0 - 8#32 from hspInc, hsp, hsp4, BitVec.add_zero,
-        show (rf1'.set .ra (baseAddr + BitVec.ofNat 32 (runBcOff + 72 + 2))).get .a0 =
-          sp0 + BitVec.ofNat 32 (dIdx.val * 32) by rw [RegFile.get_set_of_ne _ (by decide), ha01'],
-        show (rf1'.set .ra (baseAddr + BitVec.ofNat 32 (runBcOff + 72 + 2))).get .a1 =
-          sp0 + BitVec.ofNat 32 (aIdx.val * 32) by rw [RegFile.get_set_of_ne _ (by decide), ha11'],
-        show (rf1'.set .ra (baseAddr + BitVec.ofNat 32 (runBcOff + 72 + 2))).get .a2 =
-          sp0 + BitVec.ofNat 32 (bIdx.val * 32) by rw [RegFile.get_set_of_ne _ (by decide), ha21'],
-        RegFile.get_set_same _ (by decide), show runBcOff + 72 + 2 = runBcOff + 74 by omega]
+          · simp [hj]) ?_
+      rw [ha5Load, show rfPre.get .sp = sp0 - 8#32 from hspInc, hsp, hsp4, BitVec.add_zero]
       simp only [runBcLoopLeak, List.append_assoc, List.cons_append, List.nil_append]
     | sub dIdx aIdx bIdx =>
       rcases hdecOp.2 with ⟨hd0, ha1, hb2, hop2⟩
       rw [hd0, ha1, hb2, hop2, BitVec.add_comm _ sp0, BitVec.add_comm _ sp0,
         BitVec.add_comm _ sp0] at hDec
       refine reloc_bne_step (sz := 2) (rs1 := .a3) (rs2 := .x0) (delta := 6) hal hfit (by omega)
-        hlay.hbne0 (fun _ => by rw [h6i]; omega) (fun _ => by rw [h6i]; omega)
-        (fun _ => by rw [h6i]; omega) ?_
+        hlay.hbne0 (fun _ => h6lo _) (fun _ => h6hi _ (by omega)) (fun _ => h6ev _ (by omega)) ?_
       dsimp only
       rw [show (evalAluOps rfPre runBcDecOps).get .a3 = 2#32 from hDec.2.2.2.2,
         show (evalAluOps rfPre runBcDecOps).get .x0 = 0#32 from rfl,
         show ((2#32 : BitVec 32) != 0#32) = true from rfl]
       simp only [↓reduceIte]
       rw [show (((runBcOff + 58 : Nat) : Int) + (6 : Int64).toInt).toNat = runBcOff + 64 by
-        rw [h6i]; omega]
+        rw [h6i]
+        omega]
       refine reloc_aluBlock_step [(2, .ADDI .a3 .a3 (.int64 (-1)))] hal hfit hlay.hdec1 ?_
-      rw [show runBcOff + 64 + blockByteSize [(2, .ADDI .a3 .a3 (.int64 (-1)))] = runBcOff + 66 by
-        rfl]
+      rw [show runBcOff + 64 + blockByteSize [(2, .ADDI .a3 .a3 (.int64 (-1)))] =
+        runBcOff + 66 by rfl]
       dsimp only [evalAluOps, evalAluOp32, aluBlockLeak]
       let rf1' := rf1.set .a3 (rf1.get .a3 + (-1 : Int64).toBitVec.setWidth 32)
       refine reloc_beq_step (sz := 2) (rs1 := .a3) (rs2 := .x0) (delta := 6) hal hfit (by omega)
-        hlay.hbeq1 (fun _ => by rw [h6i]; omega) (fun _ => by rw [h6i]; omega)
-        (fun _ => by rw [h6i]; omega) ?_
+        hlay.hbeq1 (fun _ => h6lo _) (fun _ => h6hi _ (by omega)) (fun _ => h6ev _ (by omega)) ?_
       dsimp only
       have ha3One : rf1'.get .a3 = 1#32 := by
-        dsimp only [rf1']; rw [RegFile.get_set_same _ (by decide), hDec.2.2.2.2]; decide
+        dsimp only [rf1']
+        rw [RegFile.get_set_same _ (by decide), hDec.2.2.2.2]
+        decide
       rw [show (rf1.set .a3 _).get .a3 = 1#32 from ha3One,
         show (rf1.set .a3 _).get .x0 = 0#32 from rfl,
         show ((1#32 : BitVec 32) == 0#32) = false from rfl]
       simp only [Bool.false_eq_true, ↓reduceIte]
       rw [show runBcOff + 66 + 2 = runBcOff + 68 by omega]
-      refine reloc_jal_any (sz := 2) (rd := .ra) (delta := subDelta) (target := subPc)
-        hal hfit (by omega) hlay.hjalSub hsubTgt hsubEv ?_
-      have hsp1' : rf1'.get .sp = sp0 - 8#32 := by
-        dsimp only [rf1']; rw [RegFile.get_set_of_ne _ (by decide), hDec.1]
-      have ha01' : rf1'.get .a0 = sp0 + BitVec.ofNat 32 (dIdx.val * 32) := by
-        dsimp only [rf1']; rw [RegFile.get_set_of_ne _ (by decide), hDec.2.1]
-      have ha11' : rf1'.get .a1 = sp0 + BitVec.ofNat 32 (aIdx.val * 32) := by
-        dsimp only [rf1']; rw [RegFile.get_set_of_ne _ (by decide), hDec.2.2.1]
-      have ha21' : rf1'.get .a2 = sp0 + BitVec.ofNat 32 (bIdx.val * 32) := by
-        dsimp only [rf1']; rw [RegFile.get_set_of_ne _ (by decide), hDec.2.2.2.1]
-      refine eventually_trans _ _ _ _ (oracle.sub_spec sp0 S dIdx aIdx bIdx _
-        (Eq ((UInt32.ofBitVec savedRa).At (sp0 - 8#32)) ⋆
-         Eq ((UInt32.ofBitVec (bcPtr + 2#32)).At (sp0 - 4#32)) ⋆
-         Eq ((UInt16.ofBitVec (BcOp.sub dIdx aIdx bIdx).encode).At bcPtr) ⋆
-         hwsAt (bcPtr + 2#32) (rest.map BcOp.encode ++ [0xffff#16]) ⋆ R) _
-        hspAl (by rw [RegFile.get_set_of_ne _ (by decide), hsp1'])
-        (by rw [RegFile.get_set_of_ne _ (by decide), ha01'])
-        (by rw [RegFile.get_set_of_ne _ (by decide), ha11'])
-        (by rw [RegFile.get_set_of_ne _ (by decide), ha21']) hdm1') ?_
-      rintro ⟨⟨d2, pc2⟩, tr2⟩ ⟨hpc2, hsp2, ⟨out, houtMod, hdm2⟩, hlk2⟩
-      dsimp only at hpc2 hsp2 hdm2 hlk2
-      rw [RegFile.get_set_same _ (by decide), show runBcOff + 68 + 2 = runBcOff + 70 by omega,
-        hretMask 70 (by omega)] at hpc2
-      subst hpc2 hlk2
-      refine hfinish 70 (-58) dIdx out d2 _ (by omega) hlay.hjSub (by rw [hm58]; omega) hsp2
-        (fun j => by
+      have hne1' {r : Reg} (h : .a3 ≠ r) : rf1'.get r = rf1.get r := RegFile.get_set_of_ne _ h _
+      refine hcall 68 70 subDelta (-58) subPc dIdx aIdx bIdx rf1' _ oracle.subLeak fpSub
+        rfl (by omega) (by omega) hlay.hjalSub hsubTgt hsubEv hlay.hjSub
+        (by
+          rw [hm58]
+          omega)
+        (hne1' (by decide) |>.trans hDec.1) (hne1' (by decide) |>.trans hDec.2.1)
+        (hne1' (by decide) |>.trans hDec.2.2.1) (hne1' (by decide) |>.trans hDec.2.2.2.1)
+        (fun d1 tr1 => oracle.sub_spec sp0 S dIdx aIdx bIdx d1 _ tr1 hspAl)
+        (fun out houtMod j => by
           dsimp only [evalBcOpMod]
           by_cases hj : j = dIdx
           · simp only [hj, ↓reduceIte, houtMod, fpSub, Nat.mod_mod]
-          · simp [hj])
-        hdm2 ?_
-      rw [ha5Load, show rfPre.get .sp = sp0 - 8#32 from hspInc, hsp, hsp4, BitVec.add_zero,
-        show (rf1'.set .ra (baseAddr + BitVec.ofNat 32 (runBcOff + 68 + 2))).get .a0 =
-          sp0 + BitVec.ofNat 32 (dIdx.val * 32) by rw [RegFile.get_set_of_ne _ (by decide), ha01'],
-        show (rf1'.set .ra (baseAddr + BitVec.ofNat 32 (runBcOff + 68 + 2))).get .a1 =
-          sp0 + BitVec.ofNat 32 (aIdx.val * 32) by rw [RegFile.get_set_of_ne _ (by decide), ha11'],
-        show (rf1'.set .ra (baseAddr + BitVec.ofNat 32 (runBcOff + 68 + 2))).get .a2 =
-          sp0 + BitVec.ofNat 32 (bIdx.val * 32) by rw [RegFile.get_set_of_ne _ (by decide), ha21'],
-        RegFile.get_set_same _ (by decide), show runBcOff + 68 + 2 = runBcOff + 70 by omega]
+          · simp [hj]) ?_
+      rw [ha5Load, show rfPre.get .sp = sp0 - 8#32 from hspInc, hsp, hsp4, BitVec.add_zero]
       simp only [runBcLoopLeak, List.append_assoc, List.cons_append, List.nil_append]
 
 /-- **Relocatable CT Correctness of `run_bc` (`runBc_spec`, all 7 multi-core ECDSA binaries):**
@@ -1116,11 +1188,15 @@ theorem runBc_spec {img : ByteArray} {baseAddr mulPc addPc subPc sp0 bcPtr old0 
   have halSp8 := isAligned32_sub_const hspAl 8 (by decide) (by decide)
   have halSp4 := isAligned32_sub_const hspAl 4 (by decide) (by decide)
   have hsp4 : (sp0 - 8#32) + 4#32 = sp0 - 4#32 := by
-    apply BitVec.eq_of_toNat_eq; have := sp0.isLt
-    simp only [BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_ofNat]; omega
+    apply BitVec.eq_of_toNat_eq
+    have := sp0.isLt
+    simp only [BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_ofNat]
+    omega
   have hsp8 : (sp0 - 8#32) + 8#32 = sp0 := by
-    apply BitVec.eq_of_toNat_eq; have := sp0.isLt
-    simp only [BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_ofNat]; omega
+    apply BitVec.eq_of_toNat_eq
+    have := sp0.isLt
+    simp only [BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_ofNat]
+    omega
   let ra0 := d.regs.get .ra
   have hra0 : d.regs.get .ra = ra0 := rfl
   rcases d with ⟨rf, dm, csrs⟩
@@ -1132,15 +1208,22 @@ theorem runBc_spec {img : ByteArray} {baseAddr mulPc addPc subPc sp0 bcPtr old0 
   dsimp only [evalAluOps, evalAluOp32, RegFile.get, RegFile.set, blockByteSize, aluBlockLeak]
   have h1000 : ((1 : Int64).toBitVec.setWidth 32) <<< 12 = 0x1000#32 := by decide
   have hm8 : sp0 + (-8 : Int64).toBitVec.setWidth 32 = sp0 - 8#32 := by
-    apply BitVec.eq_of_toNat_eq; have := sp0.isLt
+    apply BitVec.eq_of_toNat_eq
+    have := sp0.isLt
     rw [BitVec.toNat_add, BitVec.toNat_sub,
       show ((-8 : Int64).toBitVec.setWidth 32).toNat = 2 ^ 32 - 8 from rfl,
       show (8#32 : BitVec 32).toNat = 8 from rfl]
     omega
   rw [h1000, ha0, hm8, show runBcOff + (2 + (2 + (2 + 0))) = runBcOff + 6 by omega]
   refine reloc_sw_off (sz := 2) (off := 0) (rs2 := .ra) (rs1 := .sp) (old := old0) hal hfit
-    (by omega) hlay.hsw0 (by dsimp only [RegFile.get, RegFile.set]; rw [BitVec.add_zero]; ecancel)
-    (by dsimp only [RegFile.get, RegFile.set]; rw [BitVec.add_zero]; exact halSp8)
+    (by omega) hlay.hsw0 (by
+        dsimp only [RegFile.get, RegFile.set]
+        rw [BitVec.add_zero]
+        ecancel)
+    (by
+        dsimp only [RegFile.get, RegFile.set]
+        rw [BitVec.add_zero]
+        exact halSp8)
     fun dm0 hdm0 => ?_
   rw [show runBcOff + 6 + 2 = runBcOff + 8 by omega]
   refine reloc_sw_off (sz := 2) (off := 4) (rs2 := .a0) (rs1 := .sp) (old := old4) hal hfit
@@ -1149,7 +1232,10 @@ theorem runBc_spec {img : ByteArray} {baseAddr mulPc addPc subPc sp0 bcPtr old0 
       rw [BitVec.add_zero] at hdm0
       rw [hsp4]
       ecancel)
-    (by dsimp only [RegFile.get, RegFile.set]; rw [hsp4]; exact halSp4) fun dm1 hdm1 => ?_
+    (by
+        dsimp only [RegFile.get, RegFile.set]
+        rw [hsp4]
+        exact halSp4) fun dm1 hdm1 => ?_
   rw [show runBcOff + 8 + 2 = runBcOff + 10 by omega]
   refine reloc_aluBlock_step [(2, .ADDI .x0 .x0 (.int64 0))] hal hfit hlay.hnop ?_
   dsimp only [evalAluOps, evalAluOp32, blockByteSize, aluBlockLeak]
@@ -1157,7 +1243,10 @@ theorem runBc_spec {img : ByteArray} {baseAddr mulPc addPc subPc sp0 bcPtr old0 
   refine eventually_trans _ _ _ _ (runBc_loop_spec hal hfit hevOff hlay hmulTgt hsubTgt haddTgt
     hmulEv hsubEv haddEv oracle ops sp0 ra0 bcPtr S _ R _ hspAl hbcAl
     (by dsimp only [RegFile.get, RegFile.set])
-    (by dsimp only [RegFile.get, RegFile.set] at hdm1; rw [hsp4] at hdm1; ecancel)) ?_
+    (by
+        dsimp only [RegFile.get, RegFile.set] at hdm1
+        rw [hsp4] at hdm1
+        ecancel)) ?_
   rintro ⟨⟨d2, pc2⟩, tr2⟩ ⟨hpc2, hsp2, ⟨S', hS', hdm2⟩, hlk2⟩
   dsimp only at hpc2 hsp2 hdm2 hlk2
   subst hpc2 hlk2
@@ -1176,8 +1265,12 @@ theorem runBc_spec {img : ByteArray} {baseAddr mulPc addPc subPc sp0 bcPtr old0 
     (R := slots8At sp0 S' ⋆
       Eq ((UInt32.ofBitVec (bcPtr + BitVec.ofNat 32 (ops.length * 2))).At (sp0 - 4#32)) ⋆
       hwsAt bcPtr (ops.map BcOp.encode ++ [0xffff#16]) ⋆ R) hal hfit (by omega)
-    hlay.hlwRa (by rw [hsp2, BitVec.add_zero]; exact hdm2')
-    (by rw [hsp2, BitVec.add_zero]; exact halSp8) ?_
+    hlay.hlwRa (by
+        rw [hsp2, BitVec.add_zero]
+        exact hdm2')
+    (by
+        rw [hsp2, BitVec.add_zero]
+        exact halSp8) ?_
   rw [show runBcOff + 76 + 2 = runBcOff + 78 by omega]
   refine reloc_aluBlock_step [(2, .ADDI .sp .sp (.int64 8))] hal hfit hlay.haddSp ?_
   dsimp only [evalAluOps, evalAluOp32, blockByteSize, aluBlockLeak]
@@ -1197,27 +1290,22 @@ theorem runBc_spec {img : ByteArray} {baseAddr mulPc addPc subPc sp0 bcPtr old0 
   simp only [List.append_assoc, List.cons_append, List.nil_append,
     show runBcOff + 2 + 2 = runBcOff + 4 by omega]
 
-theorem runBc_layout_4core_c0 :
-    RunBcLayout (bioImageBytes p256_4core_c0) 0x69c (-1304) (-1568) (-1648) :=
-  runBcLayout_of_check (by decide) (by decide) (by decide) (by decide)
-theorem runBc_layout_4core_c1 :
-    RunBcLayout (bioImageBytes p256_4core_c1) 0x674 (-1264) (-1528) (-1608) :=
-  runBcLayout_of_check (by decide) (by decide) (by decide) (by decide)
-theorem runBc_layout_4core_c2 :
-    RunBcLayout (bioImageBytes p256_4core_c2) 0x590 (-1036) (-1300) (-1380) :=
-  runBcLayout_of_check (by decide) (by decide) (by decide) (by decide)
-theorem runBc_layout_4core_c3 :
-    RunBcLayout (bioImageBytes p256_4core_c3) 0x590 (-1036) (-1300) (-1380) :=
-  runBcLayout_of_check (by decide) (by decide) (by decide) (by decide)
-theorem runBc_layout_3core_c0 :
-    RunBcLayout (bioImageBytes p256_3core_c0) 0x688 (-1304) (-1568) (-1628) :=
-  runBcLayout_of_check (by decide) (by decide) (by decide) (by decide)
-theorem runBc_layout_3core_c1 :
-    RunBcLayout (bioImageBytes p256_3core_c1) 0x690 (-1312) (-1576) (-1636) :=
-  runBcLayout_of_check (by decide) (by decide) (by decide) (by decide)
-theorem runBc_layout_3core_c2 :
-    RunBcLayout (bioImageBytes p256_3core_c2) 0x44c (-732) (-996) (-1056) :=
-  runBcLayout_of_check (by decide) (by decide) (by decide) (by decide)
+end
+
+local macro "runbc_layout " nm:ident img:ident off:num d1:term:max d2:term:max d3:term:max :
+    command =>
+  `(theorem $nm : RunBcLayout (bioImageBytes $img) $off $d1 $d2 $d3 :=
+      runBcLayout_of_check (by decide) (by decide) (by decide) (by decide))
+
+@[expose] public section
+
+runbc_layout runBc_layout_4core_c0 p256_4core_c0 0x69c (-1304) (-1568) (-1648)
+runbc_layout runBc_layout_4core_c1 p256_4core_c1 0x674 (-1264) (-1528) (-1608)
+runbc_layout runBc_layout_4core_c2 p256_4core_c2 0x590 (-1036) (-1300) (-1380)
+runbc_layout runBc_layout_4core_c3 p256_4core_c3 0x590 (-1036) (-1300) (-1380)
+runbc_layout runBc_layout_3core_c0 p256_3core_c0 0x688 (-1304) (-1568) (-1628)
+runbc_layout runBc_layout_3core_c1 p256_3core_c1 0x690 (-1312) (-1576) (-1636)
+runbc_layout runBc_layout_3core_c2 p256_3core_c2 0x44c (-732) (-996) (-1056)
 
 /-! ## 2. Certified `.rodata` XYZZ Bytecode Tables & `P256CurveMath` Equivalence -/
 
@@ -1274,25 +1362,19 @@ theorem bcMmadd_rodata_all7 :
       bioRodataSliceHws img 0x26 14 = bcMmaddProg.map BcOp.encode ++ [0xffff#16]) := by
   decide
 
-theorem bcDblXzz_rodata_4core_c2 :
-    bioRodataSliceHws p256_4core_c2 0x4a 13 = bcDblXzzProg.map BcOp.encode ++ [0xffff#16] := by
-  decide
+end
 
-theorem bcDblXzz_rodata_3core_c0 :
-    bioRodataSliceHws p256_3core_c0 0x42 13 = bcDblXzzProg.map BcOp.encode ++ [0xffff#16] := by
-  decide
+local macro "bc_rodata_cert " nm:ident img:ident off:num cnt:num prog:ident : command =>
+  `(theorem $nm : bioRodataSliceHws $img $off $cnt = ($prog).map BcOp.encode ++ [0xffff#16] := by
+      decide)
 
-theorem bcXyzzAdd_rodata_4core_c0 :
-    bioRodataSliceHws p256_4core_c0 0x58 22 = bcXyzzAddProg.map BcOp.encode ++ [0xffff#16] := by
-  decide
+@[expose] public section
 
-theorem bcXyzzAdd_rodata_4core_c2 :
-    bioRodataSliceHws p256_4core_c2 0x64 22 = bcXyzzAddProg.map BcOp.encode ++ [0xffff#16] := by
-  decide
-
-theorem bcXyzzAdd_rodata_3core_c0 :
-    bioRodataSliceHws p256_3core_c0 0x5c 22 = bcXyzzAddProg.map BcOp.encode ++ [0xffff#16] := by
-  decide
+bc_rodata_cert bcDblXzz_rodata_4core_c2 p256_4core_c2 0x4a 13 bcDblXzzProg
+bc_rodata_cert bcDblXzz_rodata_3core_c0 p256_3core_c0 0x42 13 bcDblXzzProg
+bc_rodata_cert bcXyzzAdd_rodata_4core_c0 p256_4core_c0 0x58 22 bcXyzzAddProg
+bc_rodata_cert bcXyzzAdd_rodata_4core_c2 p256_4core_c2 0x64 22 bcXyzzAddProg
+bc_rodata_cert bcXyzzAdd_rodata_3core_c0 p256_3core_c0 0x5c 22 bcXyzzAddProg
 
 private theorem fpSub_fpSub_eq_fpSub_fpAdd (a b c : Nat) :
     fpSub (fpSub a b) c = fpSub a (fpAdd b c) := by

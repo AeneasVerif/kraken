@@ -76,7 +76,9 @@ private theorem ordChainEval_hom (f : Nat → Nat)
         f (steps.foldl (fun a (sh, idx) => mul₁ (sqrN₁ a sh) (tbl.getD idx 0)) acc) := by
     intro steps tbl
     induction steps with
-    | nil => intro _ _; rfl
+    | nil =>
+      intro _ _
+      rfl
     | cons hd rest ih =>
       intro acc hbd
       rcases hd with ⟨sh, idx⟩
@@ -114,8 +116,12 @@ private theorem ordInvChain_eq_ordInv (a : Nat) : ordInvChain a = ordInv a := by
   unfold ordInvChain ordInv
   have ht0 : a % n256 = a ^ 1 % n256 := by simp
   rw [ht0, ordChainEval_hom (f := fun e => a ^ e % n256)
-    (fun e1 e2 => by unfold ordMul; rw [Nat.mod_mul_mod, Nat.mul_mod_mod, ← Nat.pow_add])
-    (fun e => by unfold ordSqr; rw [Nat.mod_mul_mod, Nat.mul_mod_mod, ← Nat.pow_add, ← Nat.two_mul])
+    (fun e1 e2 => by
+        unfold ordMul
+        rw [Nat.mod_mul_mod, Nat.mul_mod_mod, ← Nat.pow_add])
+    (fun e => by
+        unfold ordSqr
+        rw [Nat.mod_mul_mod, Nat.mul_mod_mod, ← Nat.pow_add, ← Nat.two_mul])
     (fun e k => ordSqrN_pow a e k) 1, hexp]
 
 private theorem fp_mod_inv_unique {a inv : Nat} (hinv : inv < p256)
@@ -222,7 +228,10 @@ theorem xyzz_representsAff_toAffPair {P : XyzzPt} {x y : Nat}
     xyzzToAffPair P = (x % p256, y % p256) := by
   rcases hrep with ⟨hzz, hrel, hx, hy⟩
   have hzzz : P.ZZZ % p256 ≠ 0 := fun h0 => by
-    have hsq0 : fpSqr P.ZZZ = 0 := by unfold fpSqr; rw [Nat.mul_mod, h0]; decide
+    have hsq0 : fpSqr P.ZZZ = 0 := by
+      unfold fpSqr
+      rw [Nat.mul_mod, h0]
+      decide
     rw [hsq0] at hrel
     have hmul0 : (P.ZZ * P.ZZ % p256 * P.ZZ) % p256 = 0 := hrel
     rw [Nat.mod_mul_mod] at hmul0
@@ -233,7 +242,9 @@ theorem xyzz_representsAff_toAffPair {P : XyzzPt} {x y : Nat}
       rcases p256_isPrime.2 (Nat.gcd p256 P.ZZ) (Nat.gcd_dvd_left p256 P.ZZ) with h1 | h2
       · exact h1
       · exact absurd (h2 ▸ Nat.gcd_dvd_right p256 P.ZZ) hnd
-    have h1 := hcop.dvd_of_dvd_mul_left (by rw [Nat.mul_assoc] at hd; exact hd)
+    have h1 := hcop.dvd_of_dvd_mul_left (by
+        rw [Nat.mul_assoc] at hd
+        exact hd)
     exact hnd (hcop.dvd_of_dvd_mul_left h1)
   have hinvZZ := fpInv_mul_self_mod hzz
   have hinvZZZ := fpInv_mul_self_mod hzzz
@@ -253,16 +264,20 @@ theorem xyzz_representsAff_eq_jacToAffPair {P : XyzzPt} {J : JacPt} {x y : Nat}
   rcases hJ with ⟨hz, hx, hy⟩
   have hi := fpInv_mul_self_mod hz
   have hinv2 : fpMul (fpSqr J.Z) (fpSqr (fpInv J.Z)) = 1 := by
-    unfold fpMul at hi ⊢; unfold fpSqr
+    unfold fpMul at hi ⊢
+    unfold fpSqr
     rw [Nat.mod_mul_mod, Nat.mul_mod_mod,
       show J.Z * J.Z * (fpInv J.Z * fpInv J.Z) = (fpInv J.Z * J.Z) * (fpInv J.Z * J.Z) by ac_rfl,
-      Nat.mul_mod, hi]; decide
+      Nat.mul_mod, hi]
+    decide
   have hinv3 : fpMul (fpMul (fpSqr J.Z) J.Z) (fpMul (fpSqr (fpInv J.Z)) (fpInv J.Z)) = 1 := by
-    unfold fpMul at hi ⊢; unfold fpSqr
+    unfold fpMul at hi ⊢
+    unfold fpSqr
     simp only [Nat.mod_mul_mod, Nat.mul_mod_mod]
     rw [show J.Z * J.Z * J.Z * (fpInv J.Z * fpInv J.Z * fpInv J.Z) =
         (fpInv J.Z * J.Z) * ((fpInv J.Z * J.Z) * (fpInv J.Z * J.Z)) by ac_rfl,
-      Nat.mul_mod, Nat.mul_mod (fpInv J.Z * J.Z), hi]; decide
+      Nat.mul_mod, Nat.mul_mod (fpInv J.Z * J.Z), hi]
+    decide
   have hcancel : ∀ a b c ci : Nat, a % p256 = fpMul b c → fpMul c ci = 1 →
       fpMul a ci = b % p256 := fun a b c ci ha hci => by
     unfold fpMul at ha hci ⊢
@@ -367,7 +382,8 @@ theorem xyzzDbl_matches_jacDouble {P : XyzzPt} {J : JacPt} {x1 y1 : Nat}
   have hJZ_nz : (jacDouble J).Z % p256 ≠ 0 := by
     intro h0
     have h0I : ((jacDouble J).Z : Int) % (p256 : Int) = 0 := by
-      rw [← Int.natCast_emod, h0]; rfl
+      rw [← Int.natCast_emod, h0]
+      rfl
     rw [hJZ] at h0I
     have hprod : (2 * y1 * J.Z * J.Z * J.Z * J.Z) % p256 = 0 := by
       have : ((2 * y1 * J.Z * J.Z * J.Z * J.Z : Nat) : Int) % (p256 : Int) = 0 := by
@@ -379,7 +395,8 @@ theorem xyzzDbl_matches_jacDouble {P : XyzzPt} {J : JacPt} {x1 y1 : Nat}
   have hx3I : (x3 : Int) % (p256 : Int) = ((lam : Int) * lam - 2 * x1) % (p256 : Int) := by
     dsimp only [x3]
     rw [fpSub_int_cast, Int.sub_emod, fpSqr_int_cast, fpAdd_int_cast, ← Int.sub_emod]
-    congr 1; omega
+    congr 1
+    omega
   have hy3I : (y3 : Int) % (p256 : Int) =
       ((lam : Int) * ((x1 : Int) - ((lam : Int) * lam - 2 * x1)) - y1) % (p256 : Int) := by
     dsimp only [y3]
@@ -427,7 +444,8 @@ theorem xyzzAdd_matches_jacAdd {P1 P2 : XyzzPt} {J1 J2 : JacPt} {x1 y1 x2 y2 : N
     have hdx_eq : ((dx : Int) * (fpInv dx : Int)) % (p256 : Int) = 1 := by
       have h := congrArg (fun n : Nat => (n : Int)) hdx_inv
       simp only [fpMul, Int.natCast_emod, Int.natCast_mul] at h
-      rw [Int.mul_comm]; exact h
+      rw [Int.mul_comm]
+      exact h
     have hlam_eq : (lam : Int) % (p256 : Int) =
         (((y2 : Int) - y1) * (fpInv dx : Int)) % (p256 : Int) := by
       dsimp only [lam]
@@ -462,7 +480,8 @@ theorem xyzzAdd_matches_jacAdd {P1 P2 : XyzzPt} {J1 J2 : JacPt} {x1 y1 x2 y2 : N
   have hRZ_nz : (jacAddCore J1 J2).1.Z % p256 ≠ 0 := by
     intro h0
     have h0I : ((jacAddCore J1 J2).1.Z : Int) % (p256 : Int) = 0 := by
-      rw [← Int.natCast_emod, h0]; rfl
+      rw [← Int.natCast_emod, h0]
+      rfl
     rw [hRZ] at h0I
     have hdx_mod : ((((x2 : Int) - x1) * J1.Z * J1.Z * J1.Z * J2.Z * J2.Z * J2.Z) %
         (p256 : Int)) = ((dx : Int) * J1.Z * J1.Z * J1.Z * J2.Z * J2.Z * J2.Z) % (p256 : Int) :=
@@ -480,7 +499,8 @@ theorem xyzzAdd_matches_jacAdd {P1 P2 : XyzzPt} {J1 J2 : JacPt} {x1 y1 x2 y2 : N
     apply hRZ_nz
     have hdef : (jacAddCore J1 J2).1.Z = fpMul (fpMul J1.Z J2.Z) (jacAddCore J1 J2).2.1 := rfl
     rw [hdef, h0]
-    unfold fpMul; simp
+    unfold fpMul
+    simp
   have hAddEq : jacAdd J1 J2 = (jacAddCore J1 J2).1 := by
     unfold jacAdd
     simp [hJ1.1, hJ2.1, hH_nz]
@@ -494,8 +514,10 @@ theorem xyzzAdd_matches_jacAdd {P1 P2 : XyzzPt} {J1 J2 : JacPt} {x1 y1 x2 y2 : N
 private theorem xyzzAff_representsAff (x y : Nat) :
     (⟨x, y, 1, 1⟩ : XyzzPt).representsAff x y := by
   refine ⟨?_, ?_, ?_, ?_⟩
-  · change 1 % p256 ≠ 0; decide
-  · change fpMul (fpSqr 1) 1 = fpSqr 1; decide
+  · change 1 % p256 ≠ 0
+    decide
+  · change fpMul (fpSqr 1) 1 = fpSqr 1
+    decide
   · simp [fpMul]
   · simp [fpMul]
 
@@ -546,7 +568,9 @@ theorem xyzz_direct_zz_inv_eq_jacToAffPair_x {P : XyzzPt} {J : JacPt} {x y zzInv
     calc (P.X * p256R % p256 * zzInv * p256RInv) % p256
         = (P.X * p256R % p256 * (zzInv * p256RInv)) % p256 := by rw [Nat.mul_assoc]
       _ = (P.X * zzInv * (p256R * p256RInv)) % p256 := by
-            rw [Nat.mod_mul_mod]; congr 1; ac_rfl
+            rw [Nat.mod_mul_mod]
+            congr 1
+            ac_rfl
       _ = (P.X * zzInv * (p256R * p256RInv % p256)) % p256 := by rw [Nat.mul_mod_mod]
       _ = (P.X * zzInv) % p256 := by rw [p256R_mul_RInv, Nat.mul_one]
   exact hm.trans h1

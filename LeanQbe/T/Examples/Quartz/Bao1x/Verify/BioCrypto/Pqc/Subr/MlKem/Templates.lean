@@ -169,13 +169,14 @@ private theorem lenFast_sound {xs : List UInt8} {n : Nat} (h : lenFast xs = some
     induction f with
     | zero =>
       intro acc ys h
-      cases ys with
-      | nil => simp [lenFast.go] at h; omega
-      | cons _ _ => simp [lenFast.go] at h
+      cases ys <;> simp [lenFast.go] at h
+      omega
     | succ f' ih =>
       intro acc ys h
       cases ys with
-      | nil => simp [lenFast.go] at h; omega
+      | nil =>
+        simp [lenFast.go] at h
+        omega
       | cons y yt =>
         unfold lenFast.go at h
         have h1 := ih (acc + (lenChunk64 64 (y :: yt)).1) (lenChunk64 64 (y :: yt)).2 h
@@ -232,8 +233,7 @@ private theorem dropFast_eq (n : Nat) (xs : List UInt8) (hn : n ≤ 8192) :
     induction f with
     | zero =>
       intro m ys hm
-      have hm0 : m = 0 := by omega
-      subst hm0
+      rw [show m = 0 by omega]
       rfl
     | succ f' ih =>
       intro m ys hm
@@ -241,7 +241,8 @@ private theorem dropFast_eq (n : Nat) (xs : List UInt8) (hn : n ≤ 8192) :
       by_cases h64 : m ≤ 64
       · simp only [h64, ↓reduceIte, dropChunk64_eq]
       · simp only [h64, ↓reduceIte, dropChunk64_eq, ih (m - 64) _ (by omega), List.drop_drop]
-        congr 1; omega
+        congr 1
+        omega
   exact hgo 128 n xs (by omega)
 
 private theorem takeChunk64_eq (k : Nat) (xs : List UInt8) :
@@ -257,8 +258,7 @@ private theorem takeFast_eq (n : Nat) (xs : List UInt8) (hn : n ≤ 8192) :
     induction f with
     | zero =>
       intro m ys hm
-      have hm0 : m = 0 := by omega
-      subst hm0
+      rw [show m = 0 by omega]
       rfl
     | succ f' ih =>
       intro m ys hm
@@ -271,39 +271,44 @@ private theorem takeFast_eq (n : Nat) (xs : List UInt8) (hn : n ≤ 8192) :
 
 private theorem listU8EqChunk64_sound : ∀ k xs ys xs' ys',
     listU8EqChunk64 k xs ys = some (xs', ys') → (xs' = ys' → xs = ys)
-  | 0, _, _, _, _, h => by cases h; exact id
-  | _ + 1, [], [], _, _, h => by cases h; intro _; rfl
+  | 0, _, _, _, _, h => by
+    cases h
+    exact id
+  | _ + 1, [], [], _, _, h => by
+    cases h
+    exact fun _ => rfl
   | k + 1, x :: xs, y :: ys, xs', ys', h => by
     unfold listU8EqChunk64 at h
     by_cases hxy : (x == y) = true
     · simp only [hxy, ↓reduceIte] at h
-      intro htail
-      rw [beq_iff_eq.mp hxy, listU8EqChunk64_sound k xs ys xs' ys' h htail]
-    · simp only [hxy, Bool.false_eq_true, ↓reduceIte] at h
-      cases h
-  | _ + 1, [], _ :: _, _, _, h => by cases h
-  | _ + 1, _ :: _, [], _, _, h => by cases h
+      exact fun htail => by rw [beq_iff_eq.mp hxy, listU8EqChunk64_sound k xs ys xs' ys' h htail]
+    · simp [hxy] at h
+  | _ + 1, [], _ :: _, _, _, h | _ + 1, _ :: _, [], _, _, h => by cases h
 
 private theorem listU8EqFast_sound {xs ys : List UInt8} (h : listU8EqFast xs ys = true) :
     xs = ys := by
   have hgo : ∀ f a b, listU8EqFast.go f a b = true → a = b := by
     intro f
     induction f with
-    | zero => intro a b h; cases a <;> cases b <;> simp [listU8EqFast.go] at h; rfl
+    | zero =>
+      intro a b h
+      cases a <;> cases b <;> simp [listU8EqFast.go] at h
+      rfl
     | succ f' ih =>
       intro a b h
       cases a with
       | nil =>
-        cases b with
-        | nil => rfl
-        | cons _ _ => simp [listU8EqFast.go, listU8EqChunk64] at h
+        cases b <;> simp [listU8EqFast.go, listU8EqChunk64] at h
+        rfl
       | cons x xs' =>
         cases b with
         | nil => simp [listU8EqFast.go, listU8EqChunk64] at h
         | cons y ys' =>
           unfold listU8EqFast.go at h
           cases hc : listU8EqChunk64 64 (x :: xs') (y :: ys') with
-          | none => rw [hc] at h; cases h
+          | none =>
+            rw [hc] at h
+            cases h
           | some p =>
             rw [hc] at h
             exact listU8EqChunk64_sound 64 _ _ p.1 p.2 hc (ih p.1 p.2 h)
@@ -314,10 +319,14 @@ theorem subImageAt_of_listSliceEq {img subr : ByteArray} {baseAddr subrBase : Bi
     SubImageAt img subr baseAddr subrBase := by
   unfold checkListSliceEq at h
   cases hiL : lenFast img.data.toList with
-  | none => rw [hiL] at h; cases h
+  | none =>
+    rw [hiL] at h
+    cases h
   | some imgLen =>
     cases hsL : lenFast subr.data.toList with
-    | none => rw [hiL, hsL] at h; cases h
+    | none =>
+      rw [hiL, hsL] at h
+      cases h
     | some subrLen =>
       rw [hiL, hsL] at h
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
@@ -396,8 +405,7 @@ private theorem zeroBytesFast_eq (n : Nat) (hn : n < 65536) :
     induction f with
     | zero =>
       intro k chunk hk _
-      have hk0 : k = 0 := by omega
-      subst hk0
+      rw [show k = 0 by omega]
       simp [zeroBytesFast.go]
     | succ f' ih =>
       intro k chunk hk ⟨m, hch⟩
@@ -405,28 +413,26 @@ private theorem zeroBytesFast_eq (n : Nat) (hn : n < 65536) :
       by_cases h0 : k = 0
       · subst h0
         simp
-      · have hne : (k == 0) = false := beq_false_of_ne h0
-        simp only [hne, Bool.false_eq_true, ↓reduceIte]
+      · simp only [beq_false_of_ne h0, Bool.false_eq_true, ↓reduceIte]
         have hch2 : chunk ++ chunk = List.replicate (2 * m) 0 := by
           rw [hch, replicate_append_eq, show m + m = 2 * m by omega]
-        have hrec := ih (k / 2) (chunk ++ chunk) (by rw [Nat.pow_succ] at hk; omega) ⟨2 * m, hch2⟩
-        rw [hrec]
-        have hlen : chunk.length = m := by rw [hch, List.length_replicate]
-        have hlen2 : (chunk ++ chunk).length = 2 * m := by rw [List.length_append, hlen]; omega
-        rw [hlen, hlen2]
-        have hmul2 : ∀ a b : Nat, a * (2 * b) = 2 * a * b := fun a b => by
-          rw [← Nat.mul_assoc, Nat.mul_comm a 2]
+        rw [ih (k / 2) (chunk ++ chunk) (by
+            rw [Nat.pow_succ] at hk
+            omega) ⟨2 * m, hch2⟩,
+          show chunk.length = m by rw [hch, List.length_replicate],
+          show (chunk ++ chunk).length = 2 * m by
+            rw [List.length_append, hch, List.length_replicate]
+            omega]
         by_cases hodd : k % 2 = 1
         · simp only [hodd, beq_self_eq_true, ↓reduceIte, hch, replicate_append_eq]
           congr 1
-          have hk2 : 1 + 2 * (k / 2) = k := by omega
-          have hdiv : (1 + 2 * (k / 2)) / 2 = k / 2 := by omega
-          rw [hmul2, ← hk2, hdiv, Nat.add_mul, Nat.one_mul]
-        · have hev : (k % 2 == 1) = false := beq_false_of_ne hodd
-          simp only [hev, Bool.false_eq_true, ↓reduceIte]
+          have : k / 2 * (2 * m) = 2 * (k / 2) * m := by ac_rfl
+          have : m + 2 * (k / 2) * m = (1 + 2 * (k / 2)) * m := by rw [Nat.add_mul, Nat.one_mul]
+          rw [show m + k / 2 * (2 * m) = (1 + 2 * (k / 2)) * m by omega,
+            show 1 + 2 * (k / 2) = k by omega]
+        · simp only [beq_false_of_ne hodd, Bool.false_eq_true, ↓reduceIte]
           congr 1
-          have hk2 : 2 * (k / 2) = k := by omega
-          rw [hmul2, hk2]
+          rw [show k / 2 * (2 * m) = 2 * (k / 2) * m by ac_rfl, show 2 * (k / 2) = k by omega]
   simpa [zeroBytesFast] using hgo 16 n [0] hn ⟨1, rfl⟩
 
 private theorem halfwordsToBytes_append (a b : List (BitVec 16)) :
@@ -449,10 +455,13 @@ private theorem u32ToLEBytesFast_eq (w : BitVec 32) :
     apply BitVec.eq_of_toNat_eq
     simp [BitVec.extractLsb', Nat.shiftRight_eq_div_pow]
   have h3 : w.toNat / 16777216 = (w.toNat / 2 ^ 24) % 256 := by
-    have := w.isLt; omega
+    have := w.isLt
+    omega
   simp only [u32ToLEBytesFast, u32ToLEBytes, List.cons.injEq, and_true]
   exact ⟨by simpa using hbv 0, by simpa using hbv 8, by simpa using hbv 16,
-    by rw [h3]; simpa using hbv 24⟩
+    (by
+      rw [h3]
+      simpa using hbv 24)⟩
 
 private theorem words32ToBytesFast_eq (ws : List (BitVec 32)) :
     words32ToBytesFast ws = words32ToBytes ws := by
@@ -467,9 +476,11 @@ private theorem u32ToLEBytes_append16 (hi lo : BitVec 16) :
     fun h => by
       simp only [u16ToLEBytes, List.cons.injEq, and_true]
       refine ⟨?_, ?_⟩
-      · apply UInt8.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
+      · apply UInt8.eq_of_toBitVec_eq
+        apply BitVec.eq_of_toNat_eq
         simp [BitVec.extractLsb']
-      · apply UInt8.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
+      · apply UInt8.eq_of_toBitVec_eq
+        apply BitVec.eq_of_toNat_eq
         have := h.isLt
         simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
         change (h.toNat / 256) % 256 = (h.toNat / 2 ^ 8) % 2 ^ 8
@@ -478,7 +489,11 @@ private theorem u32ToLEBytes_append16 (hi lo : BitVec 16) :
   simp only [u32ToLEBytes, List.cons_append, List.nil_append, List.cons.injEq, and_true]
   refine ⟨congrArg UInt8.ofBitVec ?_, congrArg UInt8.ofBitVec ?_,
     congrArg UInt8.ofBitVec ?_, congrArg UInt8.ofBitVec ?_⟩ <;>
-    (apply BitVec.eq_of_getLsbD_eq; intro i hi'; simp [BitVec.getLsbD_extractLsb']; grind)
+    (
+        apply BitVec.eq_of_getLsbD_eq
+        intro i hi'
+        simp [BitVec.getLsbD_extractLsb']
+        grind)
 
 private theorem words32ToBytes_packHalfwords (hs : List (BitVec 16)) (heven : hs.length % 2 = 0) :
     words32ToBytes (packHalfwordsToWords32 hs) = halfwordsToBytes hs := by
@@ -488,7 +503,9 @@ private theorem words32ToBytes_packHalfwords (hs : List (BitVec 16)) (heven : hs
   | lo :: hi :: rest =>
     simp only [packHalfwordsToWords32, words32ToBytes, halfwordsToBytes, u32ToLEBytes_append16,
       List.append_assoc]
-    rw [words32ToBytes_packHalfwords rest (by simp at heven; omega)]
+    rw [words32ToBytes_packHalfwords rest (by
+        simp at heven
+        omega)]
 
 private theorem halfwordsToBytes_replicate_zero (n : Nat) :
     halfwordsToBytes (List.replicate n 0x0000#16) = List.replicate (2 * n) 0 := by
@@ -541,7 +558,9 @@ theorem bioCryptoImageBytes_data_eq (img : BioCryptoImage)
       (rs.map regionToBytes).flatten = halfwordsToBytes (regionsToHalfwords rs) := by
     intro rs
     induction rs with
-    | nil => intro _; rfl
+    | nil =>
+      intro _
+      rfl
     | cons r rest ih =>
       intro hs
       simp only [regionsToHalfwords, List.map_cons, List.flatten_cons, halfwordsToBytes_append]
@@ -575,21 +594,33 @@ theorem bioCodeMatchesImage_of_imemWordsOfImage {cid : CoreId} {sh : BioSharedSt
     change (bioCryptoImageBytes img).data.toList.length = _
     rw [hdata, words32ToBytes_length]
   have hBytesAt : ∀ (ws : List (BitVec 32)) (off : Nat) (ho : off < 4 * ws.length),
-      (words32ToBytes ws)[off]'(by rw [words32ToBytes_length]; exact ho) =
+      (words32ToBytes ws)[off]'(by
+          rw [words32ToBytes_length]
+          exact ho) =
         UInt8.ofBitVec ((ws[off / 4]'(by omega)).extractLsb' (8 * (off % 4)) 8) := by
     intro ws
     induction ws with
-    | nil => intro _ ho; simp at ho
+    | nil =>
+      intro _ ho
+      simp at ho
     | cons w rest ih =>
       intro off ho
       simp only [words32ToBytes, u32ToLEBytes, List.cons_append, List.nil_append]
       match off with
       | 0 | 1 | 2 | 3 => rfl
       | off' + 4 =>
-        have ho' : off' < 4 * rest.length := by simp at ho; omega
+        have ho' : off' < 4 * rest.length := by
+          simp at ho
+          omega
         simpa [Nat.add_div_right _ (by decide : 0 < 4), Nat.add_mod_right] using ih off' ho'
-  refine ⟨by rw [hsz]; simp; omega, fun off hoff => Or.inl (by
-      rw [hsz] at hoff; simp only [BitVec.zero_add, BitVec.toNat_ofNat]; omega), fun off hoff => ?_⟩
+  refine ⟨(by
+      rw [hsz]
+      simp
+      omega),
+    fun off hoff => Or.inl (by
+      rw [hsz] at hoff
+      simp only [BitVec.zero_add, BitVec.toNat_ofNat]
+      omega), fun off hoff => ?_⟩
   have hoff4 : off < 4 * (imemWordsOfImage img).length := hsz ▸ hoff
   have hwIdx : off / 4 < (imemWordsOfImage img).length := by omega
   have hlt1024 : off / 4 < 1024 := by omega
@@ -829,13 +860,17 @@ private theorem halfwordsToBytes_len (hs : List (BitVec 16)) :
     (halfwordsToBytes hs).length = 2 * hs.length := by
   induction hs with
   | nil => rfl
-  | cons _ _ ih => simp [halfwordsToBytes, u16ToLEBytes, ih]; omega
+  | cons _ _ ih =>
+    simp [halfwordsToBytes, u16ToLEBytes, ih]
+    omega
 
 private theorem words32ToBytesFast_len (ws : List (BitVec 32)) :
     (words32ToBytesFast ws).length = 4 * ws.length := by
   induction ws with
   | nil => rfl
-  | cons _ _ ih => simp [words32ToBytesFast, u32ToLEBytesFast, ih]; omega
+  | cons _ _ ih =>
+    simp [words32ToBytesFast, u32ToLEBytesFast, ih]
+    omega
 
 private theorem checkChunkByteList_sound {base : ByteArray} :
     ∀ {xs ys : List UInt8} {ps ps' : List (Nat × ByteArray)} {idx idx' : Nat},
@@ -846,19 +881,22 @@ private theorem checkChunkByteList_sound {base : ByteArray} :
       (∀ k, idx' ≤ k → byteAt (applyPatches base ps) k = byteAt (applyPatches base ps') k) ∧
       (∀ j (hj : j < ys.length), xs[j]'(hlen.symm ▸ hj) = byteAt (applyPatches base ps) (idx + j))
   | [], [], _, _, _, _, _, _, hsort, h => by
-    cases h; exact ⟨rfl, rfl, hsort, fun _ _ => rfl, fun _ hj => nomatch hj⟩
+    cases h
+    exact ⟨rfl, rfl, hsort, fun _ _ => rfl, fun _ hj => nomatch hj⟩
   | [], _ :: _, _, _, _, _, _, _, _, h => by cases h
   | _ :: _, [], _, _, _, _, _, _, _, h => by cases h
   | x :: xt, y :: yt, ps, ps', idx, idx', hys, hle, hsort, h => by
     unfold checkChunkByteList at h
     cases hs : checkPatchedStep (x :: xt) (y :: yt) ps idx with
-    | none => rw [hs] at h; cases h
+    | none =>
+      rw [hs] at h
+      cases h
     | some r =>
       rcases r with ⟨x1, y1, p1, i1⟩
       rw [hs] at h
-      have hpad : ∀ {b1 b2 : ByteArray}, b1 = b2 → b1 = b2 := fun e => e
-      -- `checkPatchedStep_sound` only requires `idx < base.size`.
-      have hidxLt : idx < base.size := by simp at hle; omega
+      have hidxLt : idx < base.size := by
+        simp at hle
+        omega
       have hstep : ∃ (h1 : x1 = xt) (h2 : y1 = yt), i1 = idx + 1 ∧
           x = byteAt (applyPatches base ps) idx ∧ PatchesStateOk (idx + 1) p1 ∧
           (∀ k, idx + 1 ≤ k →
@@ -879,19 +917,19 @@ private theorem checkChunkByteList_sound {base : ByteArray} :
             by_cases hxy : (x == y) = true
             · simp only [hxy, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hs
               rcases hs with ⟨rfl, rfl, rfl, rfl⟩
-              have hsd : patchesSortedDisjoint (idx + 1) ((off, patch) :: rest) = true := by
+              have hps : patchesSortedDisjoint idx ((off, patch) :: rest) = true := by
                 rcases hsort with hs1 | ⟨_, _, _, heq, _, _, _⟩
-                · simp only [patchesSortedDisjoint, Bool.and_eq_true, decide_eq_true_eq] at hs1 ⊢
-                  exact ⟨⟨by omega, hs1.1.2⟩, hs1.2⟩
-                · cases heq; omega
+                · exact hs1
+                · cases heq
+                  omega
+              simp only [patchesSortedDisjoint, Bool.and_eq_true, decide_eq_true_eq] at hps
               have hdisj := patchesSortedDisjoint_disjoint (minOff := off)
                 (ps := (off, patch) :: rest)
-                (by
-                  rcases hsort with hs1 | ⟨_, _, _, heq, _, _, _⟩
-                  · simp only [patchesSortedDisjoint, Bool.and_eq_true, decide_eq_true_eq] at hs1 ⊢
-                    exact ⟨⟨Nat.le_refl off, hs1.1.2⟩, hs1.2⟩
-                  · cases heq; omega) hlt
-              refine ⟨rfl, rfl, rfl, ?_, Or.inl hsd, fun _ _ => rfl⟩
+                (by simp only [patchesSortedDisjoint, Bool.and_eq_true, decide_eq_true_eq]
+                    exact ⟨⟨Nat.le_refl off, hps.1.2⟩, hps.2⟩) hlt
+              refine ⟨rfl, rfl, rfl, ?_, Or.inl (by
+                simp only [patchesSortedDisjoint, Bool.and_eq_true, decide_eq_true_eq]
+                exact ⟨⟨by omega, hps.1.2⟩, hps.2⟩), fun _ _ => rfl⟩
               rw [byteAt_applyPatches_of_disjoint base _ idx 1 idx hdisj (Nat.le_refl _) (by omega)]
               exact (beq_iff_eq.mp hxy).trans hy0
             · simp [hxy] at hs
@@ -903,23 +941,23 @@ private theorem checkChunkByteList_sound {base : ByteArray} :
                 rcases hs with ⟨rfl, rfl, rfl, rfl⟩
                 have hrestS : patchesSortedDisjoint (off + patch.size) rest = true := by
                   rcases hsort with hs1 | ⟨_, _, _, heq, _, _, hr⟩
-                  · simp only [patchesSortedDisjoint, Bool.and_eq_true] at hs1; exact hs1.2
-                  · cases heq; exact hr
+                  · simp only [patchesSortedDisjoint, Bool.and_eq_true] at hs1
+                    exact hs1.2
+                  · cases heq
+                    exact hr
                 have hxEq : x = byteAt (applyPatches base ((off, patch) :: rest)) idx := by
                   rw [byteAt_applyPatches_sorted_match hrestS hidxLt hge hin]
                   exact beq_iff_eq.mp hxp
                 by_cases hend : idx + 1 = off + patch.size
-                · refine ⟨rfl, rfl, rfl, hxEq, ?_, fun k hk => ?_⟩
-                  · simp only [hend, beq_self_eq_true, ↓reduceIte]
-                    exact Or.inl hrestS
+                · refine ⟨rfl, rfl, rfl, hxEq,
+                    (by
+                        simp only [hend, beq_self_eq_true, ↓reduceIte]
+                        exact Or.inl hrestS),
+                    fun k hk => ?_⟩
                   simp only [hend, beq_self_eq_true, ↓reduceIte]
-                  have hcons : applyPatches base ((off, patch) :: rest) =
-                      applyPatches (patchBytes base off patch) rest := rfl
-                  rw [hcons]
                   exact byteAt_applyPatches_congr rest k (patchBytes_size base off patch) (by
                     rw [byteAt_patchBytes]
-                    have : ¬ (k < base.size ∧ off ≤ k ∧ k < off + patch.size) := by omega
-                    simp [this])
+                    simp [show ¬ (k < base.size ∧ off ≤ k ∧ k < off + patch.size) by omega])
                 · have hne : (idx + 1 == off + patch.size) = false := beq_false_of_ne hend
                   refine ⟨rfl, rfl, rfl, hxEq, ?_, fun _ _ => by simp [hne]⟩
                   rw [hne]
@@ -930,8 +968,14 @@ private theorem checkChunkByteList_sound {base : ByteArray} :
       have hys1 : ∀ j (hj : j < yt.length), yt[j]'hj = byteAt base (idx + 1 + j) := fun j hj => by
         simpa [Nat.add_assoc, Nat.add_comm 1 j] using hys (j + 1) (Nat.succ_lt_succ hj)
       obtain ⟨hlen1, hi', hsort', hcongr', hall1⟩ :=
-        checkChunkByteList_sound hys1 (by simp at hle; omega) hsort1 h
-      refine ⟨congrArg Nat.succ hlen1, by simp [hi']; omega, hsort',
+        checkChunkByteList_sound hys1 (by
+            simp at hle
+            omega) hsort1 h
+      refine ⟨congrArg Nat.succ hlen1,
+        (by
+          simp [hi']
+          omega),
+        hsort',
         fun k hk => (hcongr1 k (by omega)).trans (hcongr' k hk), fun j hj => ?_⟩
       cases j with
       | zero => simpa using hx0
@@ -958,7 +1002,9 @@ private theorem unpatched_chunk_sound {base : ByteArray} {xs : List UInt8}
       have hps : patchesSortedDisjoint idx ((off, patch) :: rest) = true := by
         rcases hsort with hs | ⟨_, _, _, heq, hle, _, _⟩
         · exact hs
-        · cases heq; simp at hnp; omega
+        · cases heq
+          simp at hnp
+          omega
       simp only [patchesSortedDisjoint, Bool.and_eq_true, decide_eq_true_eq] at hps
       have hps' : patchesSortedDisjoint (idx + (x :: xt).length) ((off, patch) :: rest) = true := by
         simp only [patchesSortedDisjoint, Bool.and_eq_true, decide_eq_true_eq]
@@ -972,415 +1018,307 @@ private theorem unpatched_chunk_sound {base : ByteArray} {xs : List UInt8}
         (Nat.le_refl _) (by omega)]
       exact hys j hj
 
+private theorem patched_slice_append {base : ByteArray} {a b a2 b2 : List UInt8}
+    {ps ps1 : List (Nat × ByteArray)} {idx : Nat}
+    (ha : a.length = b.length)
+    (haEq : ∀ j (hj : j < a.length),
+      a[j]'hj = byteAt (applyPatches base ps) (idx + j))
+    (ha2 : a2.length = b2.length)
+    (hcongr : ∀ k, idx + b.length ≤ k →
+      byteAt (applyPatches base ps) k = byteAt (applyPatches base ps1) k)
+    (ha2Eq : ∀ j (hj : j < a2.length),
+      a2[j]'hj = byteAt (applyPatches base ps1) (idx + b.length + j)) :
+    ∃ hlen : (a ++ a2).length = (b ++ b2).length,
+      ∀ j (hj : j < (b ++ b2).length),
+        (a ++ a2)[j]'(hlen.symm ▸ hj) = byteAt (applyPatches base ps) (idx + j) := by
+  refine ⟨by simp [ha, ha2], fun j hj => ?_⟩
+  by_cases hlt : j < b.length
+  · rw [List.getElem_append_left (ha.symm ▸ hlt)]
+    exact haEq j (ha.symm ▸ hlt)
+  · have hj2 : j - b.length < a2.length := by
+      simp at hj
+      omega
+    rw [List.getElem_append_right (by omega)]
+    rw [hcongr (idx + j) (by omega), show idx + j = idx + b.length + (j - b.length) by omega]
+    simpa [ha] using ha2Eq (j - b.length) hj2
+
+private theorem checkListPatched_sound {α : Type} {base : ByteArray}
+    (toB : α → List UInt8)
+    (chk : List α → List α → List (Nat × ByteArray) → Nat →
+      Option (List (Nat × ByteArray) × Nat))
+    (hNil : ∀ ys ps idx ps' idx', chk [] ys ps idx = some (ps', idx') →
+      ys = [] ∧ ps' = ps ∧ idx' = idx)
+    (hConsNil : ∀ x xs ps idx, chk (x :: xs) [] ps idx = none)
+    (hCons : ∀ x xs y ys ps idx ps' idx',
+      (∀ j (hj : j < (toB y).length), (toB y)[j]'hj = byteAt base (idx + j)) →
+      idx + (toB y).length ≤ base.size →
+      PatchesStateOk idx ps →
+      chk (x :: xs) (y :: ys) ps idx = some (ps', idx') →
+      ∃ ps1,
+        (∃ hlen1 : (toB x).length = (toB y).length,
+          PatchesStateOk (idx + (toB y).length) ps1 ∧
+          (∀ k, idx + (toB y).length ≤ k →
+            byteAt (applyPatches base ps) k = byteAt (applyPatches base ps1) k) ∧
+          (∀ j (hj : j < (toB y).length),
+            (toB x)[j]'(hlen1.symm ▸ hj) = byteAt (applyPatches base ps) (idx + j))) ∧
+        chk xs ys ps1 (idx + (toB y).length) = some (ps', idx')) :
+    ∀ xs ys ps idx ps' idx',
+      (∀ j (hj : j < (ys.map toB).flatten.length),
+        (ys.map toB).flatten[j]'hj = byteAt base (idx + j)) →
+      idx + (ys.map toB).flatten.length ≤ base.size →
+      PatchesStateOk idx ps →
+      chk xs ys ps idx = some (ps', idx') →
+      ∃ hlen : (xs.map toB).flatten.length = (ys.map toB).flatten.length,
+        idx' = idx + (ys.map toB).flatten.length ∧ PatchesStateOk idx' ps' ∧
+        (∀ k, idx' ≤ k → byteAt (applyPatches base ps) k = byteAt (applyPatches base ps') k) ∧
+        (∀ j (hj : j < (ys.map toB).flatten.length),
+          (xs.map toB).flatten[j]'(hlen.symm ▸ hj) =
+            byteAt (applyPatches base ps) (idx + j)) := by
+  intro xs
+  induction xs with
+  | nil =>
+    intro ys ps idx ps' idx' _ _ hsort h
+    rcases hNil ys ps idx ps' idx' h with ⟨rfl, rfl, rfl⟩
+    exact ⟨rfl, rfl, hsort, fun _ _ => rfl, fun _ hj => nomatch hj⟩
+  | cons x xs ih =>
+    intro ys ps idx ps' idx' hys hle hsort h
+    cases ys with
+    | nil =>
+      rw [hConsNil] at h
+      cases h
+    | cons y ys =>
+      have hf2 : ((y :: ys).map toB).flatten = toB y ++ (ys.map toB).flatten := rfl
+      have hH : ∀ j (hj : j < (toB y).length), (toB y)[j]'hj = byteAt base (idx + j) :=
+        fun j hj => by
+          have := hys j (by
+              rw [hf2, List.length_append]
+              omega)
+          simpa [hf2, List.getElem_append_left hj] using this
+      have hT : ∀ j (hj : j < (ys.map toB).flatten.length),
+          (ys.map toB).flatten[j]'hj = byteAt base (idx + (toB y).length + j) := fun j hj => by
+        have := hys ((toB y).length + j) (by
+            rw [hf2, List.length_append]
+            omega)
+        simpa [hf2, List.getElem_append_right (Nat.le_add_right ..), Nat.add_assoc] using this
+      have hleH : idx + (toB y).length ≤ base.size := by
+        rw [hf2, List.length_append] at hle
+        omega
+      have hleT : idx + (toB y).length + (ys.map toB).flatten.length ≤ base.size := by
+        rw [hf2, List.length_append] at hle
+        omega
+      obtain ⟨ps1, ⟨hlen1, hsort1, hcongr1, hall1⟩, htail⟩ :=
+        hCons x xs y ys ps idx ps' idx' hH hleH hsort h
+      obtain ⟨hlen2, hi', hsort', hcongr', hall2⟩ := ih ys ps1 _ ps' idx' hT hleT hsort1 htail
+      obtain ⟨hlenAll, hallAll⟩ := patched_slice_append hlen1
+        (fun j hj => hall1 j (hlen1 ▸ hj)) hlen2 hcongr1 (fun j hj => hall2 j (hlen2 ▸ hj))
+      exact ⟨hlenAll, by rw [hf2, List.length_append, hi', Nat.add_assoc], hsort',
+        fun k hk => (hcongr1 k (by omega)).trans (hcongr' k hk), hallAll⟩
+
+private theorem checkChunk_fastOrStep {α : Type} [BEq α] [LawfulBEq α] {base : ByteArray}
+    {toB : α → List UInt8} {lenFn : α → Nat} {c1 c2 : α} {ps ps' : List (Nat × ByteArray)}
+    {idx idx' : Nat} {cont : List (Nat × ByteArray) → Nat → Option (List (Nat × ByteArray) × Nat)}
+    {fallback : Option (List (Nat × ByteArray) × Nat)}
+    (hlen : ∀ a, (toB a).length = lenFn a)
+    (hH : ∀ j (hj : j < (toB c2).length), (toB c2)[j]'hj = byteAt base (idx + j))
+    (hsort : PatchesStateOk idx ps)
+    (h : (if noPatchBefore (idx + lenFn c1) ps && (c1 == c2) then cont ps (idx + lenFn c1)
+          else match fallback with | some (ps1, idx1) => cont ps1 idx1 | none => none) =
+        some (ps', idx'))
+    (hfb : ∀ ps1 idx1, fallback = some (ps1, idx1) →
+      ∃ hlen1 : (toB c1).length = (toB c2).length, idx1 = idx + (toB c2).length ∧
+        PatchesStateOk idx1 ps1 ∧
+        (∀ k, idx1 ≤ k → byteAt (applyPatches base ps) k = byteAt (applyPatches base ps1) k) ∧
+        (∀ j (hj : j < (toB c2).length),
+          (toB c1)[j]'(hlen1.symm ▸ hj) = byteAt (applyPatches base ps) (idx + j))) :
+    ∃ ps1,
+      (∃ hlen1 : (toB c1).length = (toB c2).length,
+        PatchesStateOk (idx + (toB c2).length) ps1 ∧
+        (∀ k, idx + (toB c2).length ≤ k →
+          byteAt (applyPatches base ps) k = byteAt (applyPatches base ps1) k) ∧
+        (∀ j (hj : j < (toB c2).length),
+          (toB c1)[j]'(hlen1.symm ▸ hj) = byteAt (applyPatches base ps) (idx + j))) ∧
+      cont ps1 (idx + (toB c2).length) = some (ps', idx') := by
+  by_cases hfast : (noPatchBefore (idx + lenFn c1) ps && (c1 == c2)) = true
+  · simp only [hfast, ↓reduceIte] at h
+    simp only [Bool.and_eq_true, beq_iff_eq] at hfast
+    rcases hfast with ⟨hnp, rfl⟩
+    rw [← hlen c1] at hnp h
+    obtain ⟨hs1, ha1⟩ := unpatched_chunk_sound hH hsort hnp
+    exact ⟨ps, ⟨rfl, hs1, fun _ _ => rfl, ha1⟩, h⟩
+  · simp only [hfast, Bool.false_eq_true, ↓reduceIte] at h
+    cases fallback with
+    | none => cases h
+    | some p1 =>
+      rcases p1 with ⟨ps1, idx1⟩
+      obtain ⟨hl1, rfl, hs1, hc1, ha1⟩ := hfb ps1 idx1 rfl
+      exact ⟨ps1, ⟨hl1, hs1, hc1, ha1⟩, h⟩
+
 /-- Soundness of chunk-skipping `checkBioImgMatchesPatches` → `CodeMatchesTemplate`. -/
 theorem codeMatchesTemplate_of_bioImgPatches {Param : Type} {img base : BioCryptoImage}
     {t : CodeTemplate Param} {p : Param}
     (hbase : t.base = bioCryptoImageBytes base)
     (hchk : checkBioImgMatchesPatches img base (t.patches p) = true) :
     CodeMatchesTemplate (bioCryptoImageBytes img) 0#32 0#32 t p := by
-  have hslice : ∀ {a b : List UInt8} (ha : a.length = b.length)
-      {ps : List (Nat × ByteArray)} {idx : Nat}
-      (haEq : ∀ j (hj : j < a.length),
-        a[j]'hj = byteAt (applyPatches (bioCryptoImageBytes base) ps) (idx + j))
-      {a2 b2 : List UInt8} (ha2 : a2.length = b2.length) {ps1 : List (Nat × ByteArray)}
-      (hcongr : ∀ k, idx + b.length ≤ k →
-        byteAt (applyPatches (bioCryptoImageBytes base) ps) k =
-          byteAt (applyPatches (bioCryptoImageBytes base) ps1) k)
-      (ha2Eq : ∀ j (hj : j < a2.length),
-        a2[j]'hj = byteAt (applyPatches (bioCryptoImageBytes base) ps1) (idx + b.length + j)),
-      ∃ hlen : (a ++ a2).length = (b ++ b2).length,
-      ∀ j (hj : j < (b ++ b2).length),
-        (a ++ a2)[j]'(hlen.symm ▸ hj) =
-          byteAt (applyPatches (bioCryptoImageBytes base) ps) (idx + j) := by
-    intro a b ha ps idx haEq a2 b2 ha2 ps1 hcongr ha2Eq
-    refine ⟨by simp [ha, ha2], fun j hj => ?_⟩
-    by_cases hlt : j < b.length
-    · rw [List.getElem_append_left (ha.symm ▸ hlt)]
-      exact haEq j (ha.symm ▸ hlt)
-    · have hj2 : j - b.length < a2.length := by simp at hj; omega
-      rw [List.getElem_append_right (by omega)]
-      have hidxEq : idx + j = idx + b.length + (j - b.length) := by omega
-      rw [hcongr (idx + j) (by omega), hidxEq]
-      simpa [ha] using ha2Eq (j - b.length) hj2
-  have hHw : ∀ cs1 cs2 ps idx ps' idx',
-      (∀ j (hj : j < (cs2.map halfwordsToBytes).flatten.length),
-        (cs2.map halfwordsToBytes).flatten[j]'hj = byteAt (bioCryptoImageBytes base) (idx + j)) →
-      idx + (cs2.map halfwordsToBytes).flatten.length ≤ (bioCryptoImageBytes base).size →
-      PatchesStateOk idx ps →
-      checkHwChunksPatched cs1 cs2 ps idx = some (ps', idx') →
-      ∃ hlen : (cs1.map halfwordsToBytes).flatten.length =
-          (cs2.map halfwordsToBytes).flatten.length,
-        idx' = idx + (cs2.map halfwordsToBytes).flatten.length ∧ PatchesStateOk idx' ps' ∧
-        (∀ k, idx' ≤ k → byteAt (applyPatches (bioCryptoImageBytes base) ps) k =
-          byteAt (applyPatches (bioCryptoImageBytes base) ps') k) ∧
-        (∀ j (hj : j < (cs2.map halfwordsToBytes).flatten.length),
-          (cs1.map halfwordsToBytes).flatten[j]'(hlen.symm ▸ hj) =
-            byteAt (applyPatches (bioCryptoImageBytes base) ps) (idx + j)) := by
-    intro cs1
-    induction cs1 with
-    | nil =>
-      intro cs2 ps idx ps' idx' _ _ hsort h
-      cases cs2 <;> simp [checkHwChunksPatched] at h
-      rcases h with ⟨rfl, rfl⟩
-      exact ⟨rfl, rfl, hsort, fun _ _ => rfl, fun _ hj => nomatch hj⟩
-    | cons c1 r1 ih =>
-      intro cs2 ps idx ps' idx' hys hle hsort h
-      cases cs2 with
-      | nil => simp [checkHwChunksPatched] at h
-      | cons c2 r2 =>
-        have hflat2 : ((c2 :: r2).map halfwordsToBytes).flatten =
-            halfwordsToBytes c2 ++ (r2.map halfwordsToBytes).flatten := rfl
-        have hysHead : ∀ j (hj : j < (halfwordsToBytes c2).length),
-            (halfwordsToBytes c2)[j]'hj = byteAt (bioCryptoImageBytes base) (idx + j) :=
-          fun j hj => by
-            have := hys j (by rw [hflat2, List.length_append]; omega)
-            simpa [hflat2, List.getElem_append_left hj] using this
-        have hysTail : ∀ j (hj : j < (r2.map halfwordsToBytes).flatten.length),
-            (r2.map halfwordsToBytes).flatten[j]'hj =
-              byteAt (bioCryptoImageBytes base) (idx + (halfwordsToBytes c2).length + j) :=
-          fun j hj => by
-            have := hys ((halfwordsToBytes c2).length + j)
-              (by rw [hflat2, List.length_append]; omega)
-            simpa [hflat2, List.getElem_append_right (Nat.le_add_right ..), Nat.add_assoc]
-              using this
-        have hleHead : idx + (halfwordsToBytes c2).length ≤ (bioCryptoImageBytes base).size := by
-          rw [hflat2, List.length_append] at hle; omega
-        have hleTail : idx + (halfwordsToBytes c2).length +
-            (r2.map halfwordsToBytes).flatten.length ≤ (bioCryptoImageBytes base).size := by
-          rw [hflat2, List.length_append] at hle; omega
-        unfold checkHwChunksPatched at h
-        by_cases hfast : (noPatchBefore (idx + 2 * c1.length) ps && (c1 == c2)) = true
-        · simp only [hfast, ↓reduceIte] at h
-          simp only [Bool.and_eq_true, beq_iff_eq] at hfast
-          rcases hfast with ⟨hnp, rfl⟩
-          rw [← halfwordsToBytes_len c1] at hnp h
-          obtain ⟨hsort1, hall1⟩ := unpatched_chunk_sound hysHead hsort hnp
-          obtain ⟨hlen2, hi', hsort', hcongr', hall2⟩ :=
-            ih r2 ps _ ps' idx' hysTail hleTail hsort1 h
-          obtain ⟨hlenAll, hallAll⟩ := hslice (rfl : (halfwordsToBytes c1).length = _)
-            hall1 hlen2 (fun _ _ => rfl) (fun j hj => hall2 j (hlen2 ▸ hj))
-          exact ⟨hlenAll, by rw [hflat2, List.length_append, hi', Nat.add_assoc], hsort',
-            hcongr', hallAll⟩
-        · simp only [hfast, Bool.false_eq_true, ↓reduceIte] at h
-          cases hc : checkChunkByteList (halfwordsToBytes c1) (halfwordsToBytes c2) ps idx with
-          | none => rw [hc] at h; cases h
-          | some p1 =>
-            rcases p1 with ⟨ps1, idx1⟩
-            rw [hc] at h
-            obtain ⟨hlen1, rfl, hsort1, hcongr1, hall1⟩ :=
-              checkChunkByteList_sound hysHead hleHead hsort hc
-            obtain ⟨hlen2, hi', hsort', hcongr', hall2⟩ :=
-              ih r2 ps1 _ ps' idx' hysTail hleTail hsort1 h
-            obtain ⟨hlenAll, hallAll⟩ := hslice hlen1
-              (fun j hj => hall1 j (hlen1 ▸ hj)) hlen2 hcongr1
-              (fun j hj => hall2 j (hlen2 ▸ hj))
-            exact ⟨hlenAll, by rw [hflat2, List.length_append, hi', Nat.add_assoc], hsort',
-              fun k hk => (hcongr1 k (by omega)).trans (hcongr' k hk), hallAll⟩
-  have hWd : ∀ cs1 cs2 ps idx ps' idx',
-      (∀ j (hj : j < (cs2.map words32ToBytesFast).flatten.length),
-        (cs2.map words32ToBytesFast).flatten[j]'hj = byteAt (bioCryptoImageBytes base) (idx + j)) →
-      idx + (cs2.map words32ToBytesFast).flatten.length ≤ (bioCryptoImageBytes base).size →
-      PatchesStateOk idx ps →
-      checkWordChunksPatched cs1 cs2 ps idx = some (ps', idx') →
-      ∃ hlen : (cs1.map words32ToBytesFast).flatten.length =
-          (cs2.map words32ToBytesFast).flatten.length,
-        idx' = idx + (cs2.map words32ToBytesFast).flatten.length ∧ PatchesStateOk idx' ps' ∧
-        (∀ k, idx' ≤ k → byteAt (applyPatches (bioCryptoImageBytes base) ps) k =
-          byteAt (applyPatches (bioCryptoImageBytes base) ps') k) ∧
-        (∀ j (hj : j < (cs2.map words32ToBytesFast).flatten.length),
-          (cs1.map words32ToBytesFast).flatten[j]'(hlen.symm ▸ hj) =
-            byteAt (applyPatches (bioCryptoImageBytes base) ps) (idx + j)) := by
-    intro cs1
-    induction cs1 with
-    | nil =>
-      intro cs2 ps idx ps' idx' _ _ hsort h
-      cases cs2 <;> simp [checkWordChunksPatched] at h
-      rcases h with ⟨rfl, rfl⟩
-      exact ⟨rfl, rfl, hsort, fun _ _ => rfl, fun _ hj => nomatch hj⟩
-    | cons c1 r1 ih =>
-      intro cs2 ps idx ps' idx' hys hle hsort h
-      cases cs2 with
-      | nil => simp [checkWordChunksPatched] at h
-      | cons c2 r2 =>
-        have hflat2 : ((c2 :: r2).map words32ToBytesFast).flatten =
-            words32ToBytesFast c2 ++ (r2.map words32ToBytesFast).flatten := rfl
-        have hysHead : ∀ j (hj : j < (words32ToBytesFast c2).length),
-            (words32ToBytesFast c2)[j]'hj = byteAt (bioCryptoImageBytes base) (idx + j) :=
-          fun j hj => by
-            have := hys j (by rw [hflat2, List.length_append]; omega)
-            simpa [hflat2, List.getElem_append_left hj] using this
-        have hysTail : ∀ j (hj : j < (r2.map words32ToBytesFast).flatten.length),
-            (r2.map words32ToBytesFast).flatten[j]'hj =
-              byteAt (bioCryptoImageBytes base) (idx + (words32ToBytesFast c2).length + j) :=
-          fun j hj => by
-            have := hys ((words32ToBytesFast c2).length + j)
-              (by rw [hflat2, List.length_append]; omega)
-            simpa [hflat2, List.getElem_append_right (Nat.le_add_right ..), Nat.add_assoc]
-              using this
-        have hleHead : idx + (words32ToBytesFast c2).length ≤ (bioCryptoImageBytes base).size := by
-          rw [hflat2, List.length_append] at hle; omega
-        have hleTail : idx + (words32ToBytesFast c2).length +
-            (r2.map words32ToBytesFast).flatten.length ≤ (bioCryptoImageBytes base).size := by
-          rw [hflat2, List.length_append] at hle; omega
-        unfold checkWordChunksPatched at h
-        by_cases hfast : (noPatchBefore (idx + 4 * c1.length) ps && (c1 == c2)) = true
-        · simp only [hfast, ↓reduceIte] at h
-          simp only [Bool.and_eq_true, beq_iff_eq] at hfast
-          rcases hfast with ⟨hnp, rfl⟩
-          rw [← words32ToBytesFast_len c1] at hnp h
-          obtain ⟨hsort1, hall1⟩ := unpatched_chunk_sound hysHead hsort hnp
-          obtain ⟨hlen2, hi', hsort', hcongr', hall2⟩ :=
-            ih r2 ps _ ps' idx' hysTail hleTail hsort1 h
-          obtain ⟨hlenAll, hallAll⟩ := hslice (rfl : (words32ToBytesFast c1).length = _)
-            hall1 hlen2 (fun _ _ => rfl) (fun j hj => hall2 j (hlen2 ▸ hj))
-          exact ⟨hlenAll, by rw [hflat2, List.length_append, hi', Nat.add_assoc], hsort',
-            hcongr', hallAll⟩
-        · simp only [hfast, Bool.false_eq_true, ↓reduceIte] at h
-          have hWList : ∀ ws1 ws2 q i q' i',
-              (∀ j (hj : j < (words32ToBytesFast ws2).length),
-                (words32ToBytesFast ws2)[j]'hj = byteAt (bioCryptoImageBytes base) (i + j)) →
-              i + (words32ToBytesFast ws2).length ≤ (bioCryptoImageBytes base).size →
-              PatchesStateOk i q →
-              checkWordListPatched ws1 ws2 q i = some (q', i') →
-              ∃ hlen : (words32ToBytesFast ws1).length = (words32ToBytesFast ws2).length,
-                i' = i + (words32ToBytesFast ws2).length ∧ PatchesStateOk i' q' ∧
-                (∀ k, i' ≤ k → byteAt (applyPatches (bioCryptoImageBytes base) q) k =
-                  byteAt (applyPatches (bioCryptoImageBytes base) q') k) ∧
-                (∀ j (hj : j < (words32ToBytesFast ws2).length),
-                  (words32ToBytesFast ws1)[j]'(hlen.symm ▸ hj) =
-                    byteAt (applyPatches (bioCryptoImageBytes base) q) (i + j)) := by
-            intro ws1
-            induction ws1 with
-            | nil =>
-              intro ws2 q i q' i' _ _ hs hw
-              cases ws2 <;> simp [checkWordListPatched] at hw
-              rcases hw with ⟨rfl, rfl⟩
-              exact ⟨rfl, rfl, hs, fun _ _ => rfl, fun _ hj => nomatch hj⟩
-            | cons w1 t1 ihw =>
-              intro ws2 q i q' i' hysw hlew hsw hw
-              cases ws2 with
-              | nil => simp [checkWordListPatched] at hw
-              | cons w2 t2 =>
-                have hf2 : words32ToBytesFast (w2 :: t2) =
-                    u32ToLEBytesFast w2 ++ words32ToBytesFast t2 := rfl
-                have hLen4 : (u32ToLEBytesFast w2).length = 4 := rfl
-                have hH : ∀ j (hj : j < (u32ToLEBytesFast w2).length),
-                    (u32ToLEBytesFast w2)[j]'hj = byteAt (bioCryptoImageBytes base) (i + j) :=
-                  fun j hj => by
-                    have := hysw j (by rw [hf2, List.length_append]; omega)
-                    simpa [hf2, List.getElem_append_left hj] using this
-                have hT : ∀ j (hj : j < (words32ToBytesFast t2).length),
-                    (words32ToBytesFast t2)[j]'hj =
-                      byteAt (bioCryptoImageBytes base) (i + (u32ToLEBytesFast w2).length + j) :=
-                  fun j hj => by
-                    have := hysw ((u32ToLEBytesFast w2).length + j)
-                      (by rw [hf2, List.length_append]; omega)
-                    simpa [hf2, List.getElem_append_right (Nat.le_add_right ..), Nat.add_assoc]
-                      using this
-                have hleH : i + (u32ToLEBytesFast w2).length ≤ (bioCryptoImageBytes base).size := by
-                  rw [hf2, List.length_append] at hlew; omega
-                have hleT : i + (u32ToLEBytesFast w2).length + (words32ToBytesFast t2).length ≤
-                    (bioCryptoImageBytes base).size := by
-                  rw [hf2, List.length_append] at hlew; omega
-                unfold checkWordListPatched at hw
-                by_cases hfw : (noPatchBefore (i + 4) q && (w1 == w2)) = true
-                · simp only [hfw, ↓reduceIte] at hw
-                  simp only [Bool.and_eq_true, beq_iff_eq] at hfw
-                  rcases hfw with ⟨hnpw, rfl⟩
-                  rw [← hLen4] at hnpw hw
-                  obtain ⟨hs1, ha1⟩ := unpatched_chunk_sound hH hsw hnpw
-                  obtain ⟨hl2, hi2, hs2, hc2, ha2⟩ := ihw t2 q _ q' i' hT hleT hs1 hw
-                  obtain ⟨hlA, haA⟩ := hslice (rfl : (u32ToLEBytesFast w1).length = _)
-                    ha1 hl2 (fun _ _ => rfl) (fun j hj => ha2 j (hl2 ▸ hj))
-                  exact ⟨hlA, by rw [hf2, List.length_append, hi2, Nat.add_assoc], hs2, hc2, haA⟩
-                · simp only [hfw, Bool.false_eq_true, ↓reduceIte] at hw
-                  cases hcb : checkChunkByteList (u32ToLEBytesFast w1)
-                      (u32ToLEBytesFast w2) q i with
-                  | none => rw [hcb] at hw; cases hw
-                  | some p0 =>
-                    rcases p0 with ⟨q1, i1⟩
-                    rw [hcb] at hw
-                    obtain ⟨hl1, rfl, hs1, hc1, ha1⟩ :=
-                      checkChunkByteList_sound hH hleH hsw hcb
-                    obtain ⟨hl2, hi2, hs2, hc2, ha2⟩ := ihw t2 q1 _ q' i' hT hleT hs1 hw
-                    obtain ⟨hlA, haA⟩ := hslice hl1 (fun j hj => ha1 j (hl1 ▸ hj)) hl2 hc1
-                      (fun j hj => ha2 j (hl2 ▸ hj))
-                    exact ⟨hlA, by rw [hf2, List.length_append, hi2, Nat.add_assoc], hs2,
-                      fun k hk => (hc1 k (by omega)).trans (hc2 k hk), haA⟩
-          cases hc : checkWordListPatched c1 c2 ps idx with
-          | none => rw [hc] at h; cases h
-          | some p1 =>
-            rcases p1 with ⟨ps1, idx1⟩
-            rw [hc] at h
-            obtain ⟨hlen1, rfl, hsort1, hcongr1, hall1⟩ :=
-              hWList c1 c2 ps idx ps1 idx1 hysHead hleHead hsort hc
-            obtain ⟨hlen2, hi', hsort', hcongr', hall2⟩ :=
-              ih r2 ps1 _ ps' idx' hysTail hleTail hsort1 h
-            obtain ⟨hlenAll, hallAll⟩ := hslice hlen1
-              (fun j hj => hall1 j (hlen1 ▸ hj)) hlen2 hcongr1
-              (fun j hj => hall2 j (hlen2 ▸ hj))
-            exact ⟨hlenAll, by rw [hflat2, List.length_append, hi', Nat.add_assoc], hsort',
-              fun k hk => (hcongr1 k (by omega)).trans (hcongr' k hk), hallAll⟩
-  have hReg : ∀ rs1 rs2 ps idx ps' idx',
-      (∀ j (hj : j < (rs2.map regionToBytes).flatten.length),
-        (rs2.map regionToBytes).flatten[j]'hj = byteAt (bioCryptoImageBytes base) (idx + j)) →
-      idx + (rs2.map regionToBytes).flatten.length ≤ (bioCryptoImageBytes base).size →
-      PatchesStateOk idx ps →
-      checkRegionsPatched rs1 rs2 ps idx = some (ps', idx') →
-      ∃ hlen : (rs1.map regionToBytes).flatten.length = (rs2.map regionToBytes).flatten.length,
-        idx' = idx + (rs2.map regionToBytes).flatten.length ∧ PatchesStateOk idx' ps' ∧
-        (∀ k, idx' ≤ k → byteAt (applyPatches (bioCryptoImageBytes base) ps) k =
-          byteAt (applyPatches (bioCryptoImageBytes base) ps') k) ∧
-        (∀ j (hj : j < (rs2.map regionToBytes).flatten.length),
-          (rs1.map regionToBytes).flatten[j]'(hlen.symm ▸ hj) =
-            byteAt (applyPatches (bioCryptoImageBytes base) ps) (idx + j)) := by
-    intro rs1
-    induction rs1 with
-    | nil =>
-      intro rs2 ps idx ps' idx' _ _ hsort h
-      cases rs2 <;> simp [checkRegionsPatched] at h
-      rcases h with ⟨rfl, rfl⟩
-      exact ⟨rfl, rfl, hsort, fun _ _ => rfl, fun _ hj => nomatch hj⟩
-    | cons r1 rest1 ih =>
-      intro rs2 ps idx ps' idx' hys hle hsort h
-      cases rs2 with
-      | nil => cases r1 <;> simp [checkRegionsPatched] at h
-      | cons r2 rest2 =>
-        have hflat2 : ((r2 :: rest2).map regionToBytes).flatten =
-            regionToBytes r2 ++ (rest2.map regionToBytes).flatten := rfl
-        have hysHead : ∀ j (hj : j < (regionToBytes r2).length),
-            (regionToBytes r2)[j]'hj = byteAt (bioCryptoImageBytes base) (idx + j) :=
-          fun j hj => by
-            have := hys j (by rw [hflat2, List.length_append]; omega)
-            simpa [hflat2, List.getElem_append_left hj] using this
-        have hysTail : ∀ j (hj : j < (rest2.map regionToBytes).flatten.length),
-            (rest2.map regionToBytes).flatten[j]'hj =
-              byteAt (bioCryptoImageBytes base) (idx + (regionToBytes r2).length + j) :=
-          fun j hj => by
-            have := hys ((regionToBytes r2).length + j) (by rw [hflat2, List.length_append]; omega)
-            simpa [hflat2, List.getElem_append_right (Nat.le_add_right ..), Nat.add_assoc]
-              using this
-        have hleHead : idx + (regionToBytes r2).length ≤ (bioCryptoImageBytes base).size := by
-          rw [hflat2, List.length_append] at hle; omega
-        have hleTail : idx + (regionToBytes r2).length + (rest2.map regionToBytes).flatten.length ≤
-            (bioCryptoImageBytes base).size := by
-          rw [hflat2, List.length_append] at hle; omega
-        cases r1 <;> cases r2
-        · unfold checkRegionsPatched at h
-          cases hc : checkHwChunksPatched _ _ ps idx with
-          | none => rw [hc] at h; cases h
-          | some p1 =>
-            rcases p1 with ⟨ps1, idx1⟩
-            rw [hc] at h
-            obtain ⟨hlen1, rfl, hsort1, hcongr1, hall1⟩ := hHw _ _ ps idx ps1 idx1
-              hysHead hleHead hsort hc
-            obtain ⟨hlen2, hi', hsort', hcongr', hall2⟩ :=
-              ih rest2 ps1 _ ps' idx' hysTail hleTail hsort1 h
-            obtain ⟨hlenAll, hallAll⟩ := hslice hlen1
-              (fun j hj => hall1 j (hlen1 ▸ hj)) hlen2 hcongr1
-              (fun j hj => hall2 j (hlen2 ▸ hj))
-            exact ⟨hlenAll, by rw [hflat2, List.length_append, hi', Nat.add_assoc], hsort',
-              fun k hk => (hcongr1 k (by
-                change idx + (List.map halfwordsToBytes _).flatten.length ≤ k
-                dsimp only [regionToBytes] at hi'
-                omega)).trans (hcongr' k hk), hallAll⟩
-        · simp [checkRegionsPatched] at h
-        · simp [checkRegionsPatched] at h
-        · simp [checkRegionsPatched] at h
-        · rename_i n1 n2
-          unfold checkRegionsPatched at h
-          by_cases hc : ((n1 == n2) && noPatchBefore (idx + 2 * n1) ps &&
-              decide (2 * n1 < 65536)) = true
-          · simp only [hc, ↓reduceIte] at h
-            simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
-            rcases hc with ⟨⟨rfl, hnp⟩, hsm⟩
-            have hzl : (regionToBytes (.haltTrap n1)).length = 2 * n1 := by
-              simp [regionToBytes, zeroBytesFast_eq (2 * n1) hsm]
-            rw [← hzl] at hnp h
-            obtain ⟨hsort1, hall1⟩ := unpatched_chunk_sound hysHead hsort hnp
-            obtain ⟨hlen2, hi', hsort', hcongr', hall2⟩ :=
-              ih rest2 ps _ ps' idx' hysTail hleTail hsort1 h
-            obtain ⟨hlenAll, hallAll⟩ := hslice (rfl : (regionToBytes (.haltTrap n1)).length = _)
-              hall1 hlen2 (fun _ _ => rfl) (fun j hj => hall2 j (hlen2 ▸ hj))
-            exact ⟨hlenAll, by rw [hflat2, List.length_append, hi', Nat.add_assoc], hsort',
-              hcongr', hallAll⟩
-          · simp [hc] at h
-        · simp [checkRegionsPatched] at h
-        · simp [checkRegionsPatched] at h
-        · simp [checkRegionsPatched] at h
-        · simp [checkRegionsPatched] at h
+  let bb := bioCryptoImageBytes base
+  have hHw := checkListPatched_sound (base := bb) halfwordsToBytes checkHwChunksPatched
+    (fun ys _ _ _ _ h => by
+      cases ys <;> simp [checkHwChunksPatched] at h
+      exact ⟨rfl, h.1.symm, h.2.symm⟩)
+    (fun _ _ _ _ => rfl)
+    (fun c1 _ c2 _ _ _ _ _ hH hleH hsort h => by
+      unfold checkHwChunksPatched at h
+      dsimp only at h
+      exact checkChunk_fastOrStep (lenFn := fun c => 2 * c.length) halfwordsToBytes_len hH hsort h
+        (fun _ _ hc => checkChunkByteList_sound hH hleH hsort hc))
+  have hWList := checkListPatched_sound (base := bb) u32ToLEBytesFast checkWordListPatched
+    (fun ys _ _ _ _ h => by
+      cases ys <;> simp [checkWordListPatched] at h
+      exact ⟨rfl, h.1.symm, h.2.symm⟩)
+    (fun _ _ _ _ => rfl)
+    (fun w1 _ w2 _ _ _ _ _ hH hleH hsw hw => by
+      unfold checkWordListPatched at hw
+      exact checkChunk_fastOrStep (lenFn := fun _ => 4) (fun _ => rfl) hH hsw hw
+        (fun _ _ hc => checkChunkByteList_sound hH hleH hsw hc))
+  have hFlatW : ∀ ws : List (BitVec 32),
+      (ws.map u32ToLEBytesFast).flatten = words32ToBytesFast ws := fun ws => by
+    induction ws with
+    | nil => rfl
+    | cons _ _ ih => simp [words32ToBytesFast, ih]
+  have hWd := checkListPatched_sound (base := bb) words32ToBytesFast checkWordChunksPatched
+    (fun ys _ _ _ _ h => by
+      cases ys <;> simp [checkWordChunksPatched] at h
+      exact ⟨rfl, h.1.symm, h.2.symm⟩)
+    (fun _ _ _ _ => rfl)
+    (fun c1 _ c2 _ ps idx _ _ hH hleH hsort h => by
+      unfold checkWordChunksPatched at h
+      dsimp only at h
+      exact checkChunk_fastOrStep (lenFn := fun c => 4 * c.length) words32ToBytesFast_len hH hsort h
+        (fun ps1 idx1 hc => by
+          rw [← hFlatW c2] at hH hleH
+          obtain ⟨hl1, hi1, hs1, hc1, ha1⟩ := hWList c1 c2 ps idx ps1 idx1 hH hleH hsort hc
+          have hl1' : (words32ToBytesFast c1).length = (words32ToBytesFast c2).length := by
+            simpa [hFlatW] using hl1
+          have hi1' : idx1 = idx + (words32ToBytesFast c2).length := by simpa [hFlatW] using hi1
+          exact ⟨hl1', hi1', hs1, hc1, fun j hj => by
+            simpa [hFlatW] using ha1 j (by
+                rw [hFlatW]
+                exact hj)⟩))
+  have hReg := checkListPatched_sound (base := bb) regionToBytes checkRegionsPatched
+    (fun ys _ _ _ _ h => by
+        cases ys <;> simp [checkRegionsPatched] at h
+        exact ⟨rfl, h.1.symm, h.2.symm⟩)
+    (fun r _ _ _ => by cases r <;> rfl)
+    (fun r1 rest1 r2 rest2 ps idx ps' idx' hH hleH hsort h => by
+      cases r1 <;> cases r2 <;> try (
+        simp [checkRegionsPatched] at h
+        done)
+      · unfold checkRegionsPatched at h
+        cases hc : checkHwChunksPatched _ _ ps idx with
+        | none =>
+          rw [hc] at h
+          cases h
+        | some p1 =>
+          rcases p1 with ⟨ps1, idx1⟩
+          rw [hc] at h
+          obtain ⟨hl1, rfl, hs1, hc1, ha1⟩ := hHw _ _ ps idx ps1 idx1 hH hleH hsort hc
+          exact ⟨ps1, ⟨hl1, hs1, hc1, ha1⟩, h⟩
+      · rename_i n1 n2
+        unfold checkRegionsPatched at h
+        by_cases hc : ((n1 == n2) && noPatchBefore (idx + 2 * n1) ps &&
+            decide (2 * n1 < 65536)) = true
+        · simp only [hc, ↓reduceIte] at h
+          simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
+          rcases hc with ⟨⟨rfl, hnp⟩, hsm⟩
+          have hzl : (regionToBytes (.haltTrap n1)).length = 2 * n1 := by
+            simp [regionToBytes, zeroBytesFast_eq (2 * n1) hsm]
+          rw [← hzl] at hnp h
+          obtain ⟨hs1, ha1⟩ := unpatched_chunk_sound hH hsort hnp
+          exact ⟨ps, ⟨rfl, hs1, fun _ _ => rfl, ha1⟩, h⟩
+        · simp [hc] at h)
   unfold checkBioImgMatchesPatches at hchk
   simp only [Bool.and_eq_true] at hchk
   rcases hchk with ⟨hsort0, hrest⟩
   cases hr1 : checkRegionsPatched img.textRegions base.textRegions (t.patches p) 0 with
-  | none => rw [hr1] at hrest; cases hrest
+  | none =>
+    rw [hr1] at hrest
+    cases hrest
   | some p1 =>
     rcases p1 with ⟨ps1, idx1⟩
     rw [hr1] at hrest
     dsimp only at hrest
     cases hr2 : checkWordChunksPatched img.rodataChunks base.rodataChunks ps1 idx1 with
-    | none => rw [hr2] at hrest; cases hrest
+    | none =>
+      rw [hr2] at hrest
+      cases hrest
     | some p2 =>
       rcases p2 with ⟨ps2, idx2⟩
       rw [hr2] at hrest
       dsimp only at hrest
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hrest
-      have hBaseDef : (bioCryptoImageBytes base).data.toList =
+      have hBaseDef : bb.data.toList =
           (base.textRegions.map regionToBytes).flatten ++
           (base.rodataChunks.map words32ToBytesFast).flatten := rfl
       have hImgDef : (bioCryptoImageBytes img).data.toList =
           (img.textRegions.map regionToBytes).flatten ++
           (img.rodataChunks.map words32ToBytesFast).flatten := rfl
-      have hBaseAt : ∀ j (hj : j < (bioCryptoImageBytes base).size),
-          (bioCryptoImageBytes base).data.toList[j]'hj = byteAt (bioCryptoImageBytes base) j :=
-        fun j hj => by unfold byteAt; rw [dite_eq_left hj]; rfl
+      have hBaseAt : ∀ j (hj : j < bb.size), bb.data.toList[j]'hj = byteAt bb j :=
+        fun j hj => by
+          unfold byteAt
+          rw [dite_eq_left hj]
+          rfl
       obtain ⟨hlen1, rfl, hsort1, hcongr1, hall1⟩ := hReg img.textRegions base.textRegions
         (t.patches p) 0 ps1 idx1
         (fun j hj => by
           have := hBaseAt j (by
-            change j < (bioCryptoImageBytes base).data.toList.length
-            rw [hBaseDef, List.length_append]
-            omega)
+              change j < bb.data.toList.length
+              rw [hBaseDef, List.length_append]
+              omega)
           simpa [hBaseDef, List.getElem_append_left hj] using this)
         (by
-          change _ ≤ (bioCryptoImageBytes base).data.toList.length
-          rw [hBaseDef, List.length_append]
-          omega)
+            change _ ≤ bb.data.toList.length
+            rw [hBaseDef, List.length_append]
+            omega)
         (Or.inl hsort0) hr1
       obtain ⟨hlen2, rfl, _, _, hall2⟩ := hWd img.rodataChunks base.rodataChunks ps1 _ ps2 idx2
         (fun j hj => by
           have := hBaseAt ((base.textRegions.map regionToBytes).flatten.length + j)
             (by
-              change _ < (bioCryptoImageBytes base).data.toList.length
-              rw [hBaseDef, List.length_append]
-              omega)
+                change _ < bb.data.toList.length
+                rw [hBaseDef, List.length_append]
+                omega)
           simpa [hBaseDef, List.getElem_append_right (Nat.le_add_right ..)] using this)
         (by
-          change _ ≤ (bioCryptoImageBytes base).data.toList.length
-          rw [hBaseDef, List.length_append]
-          omega)
+            change _ ≤ bb.data.toList.length
+            rw [hBaseDef, List.length_append]
+            omega)
         hsort1 hr2
-      obtain ⟨hlenAll, hallAll⟩ := hslice hlen1 (fun j hj => hall1 j (hlen1 ▸ hj))
+      obtain ⟨hlenAll, hallAll⟩ := patched_slice_append hlen1 (fun j hj => hall1 j (hlen1 ▸ hj))
         hlen2 hcongr1 (fun j hj => hall2 j (hlen2 ▸ hj))
-      have hszEq : (bioCryptoImageBytes img).size = (bioCryptoImageBytes base).size := by
-        change (bioCryptoImageBytes img).data.toList.length =
-          (bioCryptoImageBytes base).data.toList.length
+      have hszEq : (bioCryptoImageBytes img).size = bb.size := by
+        change (bioCryptoImageBytes img).data.toList.length = bb.data.toList.length
         rw [hImgDef, hBaseDef]
         exact hlenAll
-      have hszInst : (t.instantiate p).size = (bioCryptoImageBytes base).size := by
+      have hszInst : (t.instantiate p).size = bb.size := by
         rw [CodeTemplate.instantiate, applyPatches_size, hbase]
       have hfit : (bioCryptoImageBytes img).size ≤ 2 ^ 32 := by
         rw [hszEq]
-        change (bioCryptoImageBytes base).data.toList.length ≤ _
+        change bb.data.toList.length ≤ _
         rw [hBaseDef, List.length_append]
         have := hrest.2
         omega
       have h0 : (0#32 : BitVec 32).toNat = 0 := rfl
-      refine ⟨by rw [h0, Nat.zero_add]; exact hfit, Nat.le_refl _,
-        by rw [h0, Nat.zero_add, Nat.zero_add, hszEq, hszInst]; exact Nat.le_refl _, fun i hi => ?_⟩
+      refine ⟨(by
+          rw [h0, Nat.zero_add]
+          exact hfit),
+        Nat.le_refl _,
+        (by
+          rw [h0, Nat.zero_add, Nat.zero_add, hszEq, hszInst]
+          exact Nat.le_refl _),
+        fun i hi => ?_⟩
       have hiB : i < ((base.textRegions.map regionToBytes).flatten ++
           (base.rodataChunks.map words32ToBytesFast).flatten).length := by
-        rw [hszInst] at hi; exact hi
+        rw [hszInst] at hi
+        exact hi
       have hiI : i < (bioCryptoImageBytes img).size := hszEq.symm ▸ hiB
       have hres := hallAll i hiB
       simp only [Nat.zero_add] at hres
@@ -1388,8 +1326,16 @@ theorem codeMatchesTemplate_of_bioImgPatches {Param : Type} {img base : BioCrypt
       have hL : byteAt (bioCryptoImageBytes img) (0 + i) =
           ((img.textRegions.map regionToBytes).flatten ++
             (img.rodataChunks.map words32ToBytesFast).flatten)[i]'(hlenAll.symm ▸ hiB) := by
-        unfold byteAt; rw [Nat.zero_add, dite_eq_left hiI]; rfl
+        unfold byteAt
+        rw [Nat.zero_add, dite_eq_left hiI]
+        rfl
       exact hL.trans hres
+
+private theorem fin4_cases (c : Fin 4) : c = 0 ∨ c = 1 ∨ c = 2 ∨ c = 3 := by
+  rcases c with ⟨n, hn⟩
+  match n, hn with
+  | 0, _ => exact .inl rfl | 1, _ => exact .inr (.inl rfl)
+  | 2, _ => exact .inr (.inr (.inl rfl)) | 3, _ => exact .inr (.inr (.inr rfl))
 
 /-- All 12 concrete `k4_1bio_{512,768,1024}_c{0..3}` binaries match `k4_1bio_template`. -/
 theorem k4_1bio_matches_template (p : MlKemParam) (c : Fin 4) :
@@ -1519,7 +1465,9 @@ private theorem sliceListChunks_eq {α : Type} (lenFn : α → Nat) (toBytes : �
         simp only [hge, ↓reduceIte, hdrop, hzero, List.drop_zero]
         by_cases hle : l' + 1 ≤ lenFn c - off
         · simp only [hle, ↓reduceIte, takeFast_eq _ _ hLen8,
-            List.take_append_of_le_length (by rw [hdropLen]; exact hle)]
+            List.take_append_of_le_length (by
+                rw [hdropLen]
+                exact hle)]
         · simp only [hle, ↓reduceIte, List.take_append,
             List.take_of_length_le (show ((toBytes c).drop off).length ≤ l' + 1 by omega),
             hdropLen]
@@ -1571,7 +1519,8 @@ private theorem sliceRegion_eq (r : BioTextRegion) (h8 : regionByteLen r ≤ 819
           simp only [hwChunksByteLen]
           rcases List.mem_cons.mp hc with rfl | hm
           · omega
-          · have := ih hm; omega
+          · have := ih hm
+            omega
       omega
     exact sliceListChunks_eq (fun c => 2 * c.length) halfwordsToBytes cs
       (fun c _ => halfwordsToBytes_len c) hcs8 off len hl
@@ -1594,7 +1543,9 @@ private theorem sliceRegions_eq (rs : List BioTextRegion) (h8 : regionsByteLen r
       have hsmFn : ∀ r' : BioTextRegion, regionByteLen r' ≤ 8192 →
           match r' with | .haltTrap n => 2 * n < 65536 | _ => True := fun r' hr' => by
         cases r' with
-        | haltTrap n => dsimp only [regionByteLen] at hr'; omega
+        | haltTrap n =>
+          dsimp only [regionByteLen] at hr'
+          omega
         | _ => trivial
       have hrL : (regionToBytes r).length = regionByteLen r := regionByteLen_eq r (hsmFn r hr8)
       simp only [sliceRegions, List.map_cons, List.flatten_cons, List.drop_append]
@@ -1609,7 +1560,9 @@ private theorem sliceRegions_eq (rs : List BioTextRegion) (h8 : regionsByteLen r
         simp only [hge, ↓reduceIte, hzero, List.drop_zero]
         by_cases hle : l' + 1 ≤ regionByteLen r - off
         · simp only [hle, ↓reduceIte, sliceRegion_eq r hr8 off (l' + 1) (by omega) hl,
-            List.take_append_of_le_length (by rw [hdropLen]; exact hle)]
+            List.take_append_of_le_length (by
+                rw [hdropLen]
+                exact hle)]
         · simp only [hle, ↓reduceIte,
             sliceRegion_eq r hr8 off (regionByteLen r - off) (by omega) (by omega),
             List.take_of_length_le
@@ -1625,55 +1578,65 @@ theorem subImageAt_of_checkSubrInBioImg {img : BioCryptoImage} {subr : ByteArray
     SubImageAt (bioCryptoImageBytes img) subr 0#32 subrBase := by
   unfold checkSubrInBioImg at h
   cases hsL : lenFast subr.data.toList with
-  | none => rw [hsL] at h; cases h
+  | none =>
+    rw [hsL] at h
+    cases h
   | some subrLen =>
     rw [hsL] at h
     dsimp only at h
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
     rcases h with ⟨⟨himg8, hhi⟩, heqB⟩
     have hSubrSz : subr.size = subrLen := lenFast_sound hsL
-    have hfit : bioImgByteLen img ≤ 2 ^ 32 := by omega
     have hsl8 : subrLen ≤ 8192 := by omega
-    have ht8 : regionsByteLen img.textRegions ≤ 8192 := by unfold bioImgByteLen at himg8; omega
-    have hr8 : wordChunksByteLen img.rodataChunks ≤ 8192 := by unfold bioImgByteLen at himg8; omega
-    have hRegLe : ∀ (rs : List BioTextRegion) (r : BioTextRegion),
-        r ∈ rs → regionByteLen r ≤ regionsByteLen rs := by
+    have ht8 : regionsByteLen img.textRegions ≤ 8192 := by
+      unfold bioImgByteLen at himg8
+      omega
+    have hRegLe : ∀ (rs : List BioTextRegion) r, r ∈ rs → regionByteLen r ≤ regionsByteLen rs := by
       intro rs
       induction rs with
-      | nil => intro _ hr; cases hr
-      | cons x xs ih =>
+      | nil =>
+        intro _ hr
+        cases hr
+      | cons _ _ ih =>
         intro r hr
         simp only [regionsByteLen]
         rcases List.mem_cons.mp hr with rfl | hm
         · omega
-        · have := ih r hm; omega
+        · have := ih r hm
+          omega
     have hsm : ∀ r ∈ img.textRegions, match r with | .haltTrap n => 2 * n < 65536 | _ => True := by
       intro r hr
       have hle := hRegLe img.textRegions r hr
       cases r with
-      | haltTrap n => dsimp only [regionByteLen] at hle; omega
+      | haltTrap n =>
+        dsimp only [regionByteLen] at hle
+        omega
       | _ => trivial
-    have htLen : (img.textRegions.map regionToBytes).flatten.length =
-        regionsByteLen img.textRegions := regionsByteLen_eq img.textRegions hsm
-    have hrLen : (img.rodataChunks.map words32ToBytesFast).flatten.length =
-        wordChunksByteLen img.rodataChunks := wordChunksByteLen_eq img.rodataChunks
+    have htLen := regionsByteLen_eq img.textRegions hsm
+    have hrLen := wordChunksByteLen_eq img.rodataChunks
     have hImgSz : (bioCryptoImageBytes img).size = bioImgByteLen img := by
       change ((img.textRegions.map regionToBytes).flatten ++
         (img.rodataChunks.map words32ToBytesFast).flatten).length = _
       rw [List.length_append, htLen, hrLen, bioImgByteLen]
-    have hRoLe : ∀ (cs : List (List (BitVec 32))) (c : List (BitVec 32)),
-        c ∈ cs → 4 * c.length ≤ wordChunksByteLen cs := by
-      intro cs
-      induction cs with
-      | nil => intro _ hc; cases hc
-      | cons x xs ih =>
-        intro c hc
-        simp only [wordChunksByteLen]
-        rcases List.mem_cons.mp hc with rfl | hm
-        · omega
-        · have := ih c hm; omega
-    have hRo8 : ∀ c ∈ img.rodataChunks, 4 * c.length ≤ 8192 := fun c hc => by
-      have := hRoLe img.rodataChunks c hc; omega
+    have hRo8 : ∀ c ∈ img.rodataChunks, 4 * c.length ≤ 8192 := by
+      have hLe : ∀ (cs : List (List (BitVec 32))) c,
+          c ∈ cs → 4 * c.length ≤ wordChunksByteLen cs := by
+        intro cs
+        induction cs with
+        | nil =>
+          intro _ hc
+          cases hc
+        | cons _ _ ih =>
+          intro c hc
+          simp only [wordChunksByteLen]
+          rcases List.mem_cons.mp hc with rfl | hm
+          · omega
+          · have := ih c hm
+            omega
+      exact fun c hc => by
+        have := hLe img.rodataChunks c hc
+        unfold bioImgByteLen at himg8
+        omega
     have hSliceEq : sliceBioImg img subrBase.toNat subrLen =
         ((bioCryptoImageBytes img).data.toList.drop subrBase.toNat).take subrLen := by
       unfold sliceBioImg
@@ -1681,56 +1644,56 @@ theorem subImageAt_of_checkSubrInBioImg {img : BioCryptoImage} {subr : ByteArray
         (img.rodataChunks.map words32ToBytesFast).flatten).drop subrBase.toNat).take subrLen)
       rw [List.drop_append, htLen]
       by_cases hge : regionsByteLen img.textRegions ≤ subrBase.toNat
-      · have hnil : (img.textRegions.map regionToBytes).flatten.drop subrBase.toNat = [] :=
-          List.drop_eq_nil_of_le (htLen.symm ▸ hge)
-        simp only [hge, ↓reduceIte, hnil, List.nil_append]
+      · simp only [hge, ↓reduceIte, List.drop_eq_nil_of_le (htLen.symm ▸ hge), List.nil_append]
         exact sliceListChunks_eq (fun c => 4 * c.length) words32ToBytesFast img.rodataChunks
           (fun c _ => words32ToBytesFast_len c) hRo8
-            (subrBase.toNat - regionsByteLen img.textRegions)
-          subrLen hsl8
-      · have hlt : subrBase.toNat < regionsByteLen img.textRegions := Nat.lt_of_not_ge hge
-        have hzero : subrBase.toNat - regionsByteLen img.textRegions = 0 := by omega
-        have htd : ((img.textRegions.map regionToBytes).flatten.drop subrBase.toNat).length =
-            regionsByteLen img.textRegions - subrBase.toNat := by
-          rw [List.length_drop, htLen]
-        simp only [hge, ↓reduceIte, hzero, List.drop_zero]
-        have hr1 := sliceRegions_eq img.textRegions ht8 subrBase.toNat
-          (min subrLen (regionsByteLen img.textRegions - subrBase.toNat)) (by omega)
-        rw [hr1]
+          (subrBase.toNat - regionsByteLen img.textRegions) subrLen hsl8
+      · have htd : ((img.textRegions.map regionToBytes).flatten.drop subrBase.toNat).length =
+            regionsByteLen img.textRegions - subrBase.toNat := by rw [List.length_drop, htLen]
+        simp only [hge, ↓reduceIte,
+          show subrBase.toNat - regionsByteLen img.textRegions = 0 by omega,
+          List.drop_zero]
+        rw [sliceRegions_eq img.textRegions ht8 subrBase.toNat
+          (min subrLen (regionsByteLen img.textRegions - subrBase.toNat)) (by omega)]
         by_cases hle : subrLen ≤ regionsByteLen img.textRegions - subrBase.toNat
         · simp only [hle, ↓reduceIte, Nat.min_eq_left hle,
-            List.take_append_of_le_length (by rw [htd]; exact hle)]
-        · have hmin : min subrLen (regionsByteLen img.textRegions - subrBase.toNat) =
-              regionsByteLen img.textRegions - subrBase.toNat := by omega
-          simp only [hle, ↓reduceIte, hmin, List.take_append,
+            List.take_append_of_le_length (by
+                rw [htd]
+                exact hle)]
+        · simp only [hle, ↓reduceIte,
+            show min subrLen (regionsByteLen img.textRegions - subrBase.toNat) =
+              regionsByteLen img.textRegions - subrBase.toNat by omega, List.take_append,
             List.take_of_length_le (show ((img.textRegions.map regionToBytes).flatten.drop
               subrBase.toNat).length ≤ regionsByteLen img.textRegions - subrBase.toNat by omega),
             List.take_of_length_le (show ((img.textRegions.map regionToBytes).flatten.drop
               subrBase.toNat).length ≤ subrLen by omega), htd]
-          have hr2 := sliceListChunks_eq (fun c => 4 * c.length) words32ToBytesFast img.rodataChunks
-            (fun c _ => words32ToBytesFast_len c) hRo8 0
-            (subrLen - (regionsByteLen img.textRegions - subrBase.toNat)) (by omega)
           simpa using
-            congrArg (((img.textRegions.map regionToBytes).flatten.drop subrBase.toNat) ++ ·) hr2
+            congrArg (((img.textRegions.map regionToBytes).flatten.drop subrBase.toNat) ++ ·)
+            (sliceListChunks_eq (fun c => 4 * c.length) words32ToBytesFast img.rodataChunks
+              (fun c _ => words32ToBytesFast_len c) hRo8 0
+              (subrLen - (regionsByteLen img.textRegions - subrBase.toNat)) (by omega))
     have heq := listU8EqFast_sound heqB
     rw [hSliceEq, ← hSubrSz] at heq
-    have h0 : (0#32 : BitVec 32).toNat = 0 := rfl
-    refine ⟨by rw [h0, Nat.zero_add, hImgSz]; exact hfit, by rw [h0]; omega,
-      by rw [h0, Nat.zero_add, hImgSz, hSubrSz]; exact hhi, fun i hi => ?_⟩
-    have h1 : subrBase.toNat - (0#32 : BitVec 32).toNat + i < (bioCryptoImageBytes img).size := by
-      rw [h0, Nat.sub_zero, hImgSz]; rw [hSubrSz] at hi; omega
+    refine ⟨by
+        simp [hImgSz]
+        omega,
+      by simp,
+      by
+        simp [hImgSz, hSubrSz]
+        exact hhi,
+      fun i hi => ?_⟩
+    have h1 : subrBase.toNat + i < (bioCryptoImageBytes img).size := by
+      rw [hImgSz]
+      rw [hSubrSz] at hi
+      omega
+    have h1' : subrBase.toNat + i < (bioCryptoImageBytes img).data.toList.length := h1
+    have hi' : i < subr.data.toList.length := hi
     have hget := congrArg (fun l => l[i]?) heq
-    rw [List.getElem?_take_of_lt hi, List.getElem?_drop] at hget
-    have h1' : subrBase.toNat + i < (bioCryptoImageBytes img).data.toList.length := by
-      simpa [h0] using h1
-    rw [List.getElem?_eq_getElem h1', List.getElem?_eq_getElem hi, Option.some.injEq] at hget
+    rw [List.getElem?_take_of_lt hi, List.getElem?_drop,
+      List.getElem?_eq_getElem h1', List.getElem?_eq_getElem hi', Option.some.injEq] at hget
     unfold byteAt
-    rw [dite_eq_left h1, dite_eq_left hi]
-    have hidx : subrBase.toNat - (0#32 : BitVec 32).toNat + i = subrBase.toNat + i := by
-      rw [h0, Nat.sub_zero]
-    change (bioCryptoImageBytes img).data.toList[subrBase.toNat - (0#32 : BitVec 32).toNat + i]'h1 =
-      subr.data.toList[i]'hi
-    simpa [hidx] using hget
+    simp only [BitVec.toNat_ofNat, Nat.zero_mod, Nat.sub_zero, dite_eq_left h1, dite_eq_left hi]
+    exact hget
 
 /-- Shared larger slices extracted via chunk-skipping `sliceBioImg` (`k4_1bio`, `k4_mlkem3`,
 `mlkem_k0`). -/
@@ -1791,11 +1754,7 @@ theorem k4_row4_768_1024_matches_template (c : Fin 4) (is1024 : Bool) :
   have hchk : checkBioImgMatchesPatches
       (k4_row4_img (if is1024 then .k1024 else .k768) c) (k4_row4_img .k768 c)
       ((k4_row4_768_1024_template c).patches is1024) = true := by
-    have h4 : c = 0 ∨ c = 1 ∨ c = 2 ∨ c = 3 := by
-      rcases c with ⟨n, hn⟩
-      match n, hn with
-      | 0, _ => exact .inl rfl | 1, _ => exact .inr (.inl rfl)
-      | 2, _ => exact .inr (.inr (.inl rfl)) | 3, _ => exact .inr (.inr (.inr rfl))
+    have h4 := fin4_cases c
     cases is1024 <;> rcases h4 with rfl | rfl | rfl | rfl <;> decide
   exact codeMatchesTemplate_of_bioImgPatches rfl hchk
 
@@ -1808,11 +1767,7 @@ theorem k4_4bio_shared_subimages (p : MlKemParam) (c : Fin 4) :
     SubImageAt (bioCryptoImageBytes (k4_row4_img p c)) subrStoreMode 0#32 0x010c#32 ∧
     SubImageAt (bioCryptoImageBytes (k4_split4_img p c)) subrSplit4SwarGsPl 0#32 0x0064#32 ∧
     SubImageAt (bioCryptoImageBytes (k4_split4_img p c)) subrStoreMode 0#32 splitSmOff := by
-  have h4 : c = 0 ∨ c = 1 ∨ c = 2 ∨ c = 3 := by
-    rcases c with ⟨n, hn⟩
-    match n, hn with
-    | 0, _ => exact .inl rfl | 1, _ => exact .inr (.inl rfl)
-    | 2, _ => exact .inr (.inr (.inl rfl)) | 3, _ => exact .inr (.inr (.inr rfl))
+  have h4 := fin4_cases c
   refine ⟨subImageAt_of_checkSubrInBioImg ?_, subImageAt_of_checkSubrInBioImg ?_,
     subImageAt_of_checkSubrInBioImg ?_, subImageAt_of_checkSubrInBioImg ?_⟩ <;>
     (cases p <;> rcases h4 with rfl | rfl | rfl | rfl <;> decide)
@@ -1836,11 +1791,7 @@ theorem k4_1bio_shared_subimages (p : MlKemParam) (c : Fin 4) :
       | .k512 => 0x09a8#32 | .k768 => 0x099c#32 | .k1024 => 0x0994#32
     SubImageAt (bioCryptoImageBytes (k4_1bio_img p c)) subrFnSwarPl 0#32 0x002c#32 ∧
     SubImageAt (bioCryptoImageBytes (k4_1bio_img p c)) subrDec12E2 0#32 d12Off := by
-  have h4 : c = 0 ∨ c = 1 ∨ c = 2 ∨ c = 3 := by
-    rcases c with ⟨n, hn⟩
-    match n, hn with
-    | 0, _ => exact .inl rfl | 1, _ => exact .inr (.inl rfl)
-    | 2, _ => exact .inr (.inr (.inl rfl)) | 3, _ => exact .inr (.inr (.inr rfl))
+  have h4 := fin4_cases c
   refine ⟨subImageAt_of_checkSubrInBioImg ?_, subImageAt_of_checkSubrInBioImg ?_⟩ <;>
     (cases p <;> rcases h4 with rfl | rfl | rfl | rfl <;> decide)
 
@@ -1850,11 +1801,7 @@ theorem k4_1bio_768_1024_ntt_subimages (is1024 : Bool) (c : Fin 4) :
     SubImageAt img subrFnRadix8Ct 0#32 0x00e0#32 ∧
     SubImageAt img subrNttCore 0#32 0x022c#32 ∧
     SubImageAt img subrInttCore 0#32 0x0380#32 := by
-  have h4 : c = 0 ∨ c = 1 ∨ c = 2 ∨ c = 3 := by
-    rcases c with ⟨n, hn⟩
-    match n, hn with
-    | 0, _ => exact .inl rfl | 1, _ => exact .inr (.inl rfl)
-    | 2, _ => exact .inr (.inr (.inl rfl)) | 3, _ => exact .inr (.inr (.inr rfl))
+  have h4 := fin4_cases c
   refine ⟨subImageAt_of_checkSubrInBioImg ?_, subImageAt_of_checkSubrInBioImg ?_,
     subImageAt_of_checkSubrInBioImg ?_, subImageAt_of_checkSubrInBioImg ?_⟩ <;>
     (cases is1024 <;> rcases h4 with rfl | rfl | rfl | rfl <;> decide)

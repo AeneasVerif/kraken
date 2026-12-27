@@ -174,7 +174,7 @@ private theorem regionHwCount_eq (r : BioTextRegion) :
     simp only [regionHwCount, BioTextRegion.toHalfwords, List.length_flatten]
     induction ws with
     | nil => rfl
-    | cons w rest ih =>
+    | cons _ _ ih =>
       simp only [List.map_cons, word32ToHalfwords, List.length_cons, List.length_nil,
         List.sum_cons]
       omega
@@ -186,7 +186,7 @@ private theorem regionsHwCount_eq (rs : List BioTextRegion) :
   congr 1
   induction rs with
   | nil => rfl
-  | cons r rest ih => simp [regionHwCount_eq, ih]
+  | cons _ _ ih => simp [regionHwCount_eq, ih]
 
 private theorem sliceChunksHws_eq :
     ∀ (cs : List (List (BitVec 16))) (skip count : Nat),
@@ -225,8 +225,8 @@ private theorem sliceRegionsHws_eq :
         sliceRegionHws r skip (count + 1) ++
           sliceRegionsHws rest 0 (count + 1 - (sliceRegionHws r skip (count + 1)).length)
       else sliceRegionsHws rest (skip - regionHwCount r) (count + 1)) = _
-    have hflat : regionsToHalfwords (r :: rest) = r.toHalfwords ++ regionsToHalfwords rest := rfl
-    rw [hflat, regionHwCount_eq]
+    rw [show regionsToHalfwords (r :: rest) = r.toHalfwords ++ regionsToHalfwords rest from rfl,
+      regionHwCount_eq]
     by_cases hk : skip < r.toHalfwords.length
     · rw [ite_eq_left hk, List.drop_append_of_le_length (Nat.le_of_lt hk), List.take_append,
         sliceRegionHws_eq, sliceRegionsHws_eq rest 0]
@@ -250,17 +250,10 @@ private theorem hwsToUInt8List_getElem? (hws : List (BitVec 16)) (i : Nat) :
   | cons h rest ih =>
     unfold hwsToUInt8List
     match i with
-    | 0 => rfl
-    | 1 => rfl
+    | 0 | 1 => rfl
     | m + 2 =>
-      have hd : (m + 2) / 2 = m / 2 + 1 := by omega
-      have hm : (m + 2) % 2 = m % 2 := by omega
-      simp only [List.getElem?_cons_succ, hd, hm, ih m]
-
-private theorem pushHw_size (ba : ByteArray) (h : BitVec 16) :
-    ((ba.push (UInt8.ofBitVec (h.extractLsb' 0 8))).push
-      (UInt8.ofBitVec (h.extractLsb' 8 8))).size = ba.size + 2 := by
-  simp [ByteArray.size_push]
+      simp only [List.getElem?_cons_succ, show (m + 2) / 2 = m / 2 + 1 by omega,
+        show (m + 2) % 2 = m % 2 by omega, ih m]
 
 private theorem foldl_pushHw_size (hws : List (BitVec 16)) (ba : ByteArray) :
     (hws.foldl (fun a h => (a.push (UInt8.ofBitVec (h.extractLsb' 0 8))).push
@@ -268,7 +261,7 @@ private theorem foldl_pushHw_size (hws : List (BitVec 16)) (ba : ByteArray) :
   induction hws generalizing ba with
   | nil => simp
   | cons h rest ih =>
-    simp only [List.foldl_cons, ih, pushHw_size, List.length_cons]
+    simp only [List.foldl_cons, ih, ByteArray.size_push, List.length_cons]
     omega
 
 private theorem byteAt_push (ba : ByteArray) (b : UInt8) (i : Nat) :
@@ -276,18 +269,17 @@ private theorem byteAt_push (ba : ByteArray) (b : UInt8) (i : Nat) :
       if i < ba.size then byteAt ba i else if i = ba.size then b else 0 := by
   unfold byteAt
   by_cases h1 : i < ba.size
-  · have h2 : i < (ba.push b).size := by simp [ByteArray.size_push]; omega
-    rw [dite_eq_left h2, ite_eq_left h1, dite_eq_left h1]
-    change (ba.data.push b)[i] = ba.data[i]
+  · rw [dite_eq_left (by
+        simp [ByteArray.size_push]
+        omega), ite_eq_left h1, dite_eq_left h1]
     exact Array.getElem_push_lt h1
   · by_cases h2 : i = ba.size
     · subst h2
-      have hlt : ba.size < (ba.push b).size := by simp [ByteArray.size_push]
-      rw [dite_eq_left hlt, ite_eq_right h1, ite_eq_left rfl]
-      change (ba.data.push b)[ba.data.size] = b
+      rw [dite_eq_left (by simp [ByteArray.size_push]), ite_eq_right h1, ite_eq_left rfl]
       exact Array.getElem_push_eq
-    · have hge : ¬ i < (ba.push b).size := by simp [ByteArray.size_push]; omega
-      rw [dite_eq_right hge, ite_eq_right h1, ite_eq_right h2]
+    · rw [dite_eq_right (by
+          simp [ByteArray.size_push]
+          omega), ite_eq_right h1, ite_eq_right h2]
 
 private theorem byteAt_foldl_pushHw (hws : List (BitVec 16)) (ba : ByteArray) (i : Nat) :
     byteAt (hws.foldl (fun a h => (a.push (UInt8.ofBitVec (h.extractLsb' 0 8))).push
@@ -300,19 +292,16 @@ private theorem byteAt_foldl_pushHw (hws : List (BitVec 16)) (ba : ByteArray) (i
   induction hws generalizing ba with
   | nil =>
     simp only [List.foldl_nil, List.getElem?_nil]
-    by_cases h : i < ba.size
-    · simp [h]
-    · simp [byteAt, h]
+    by_cases h : i < ba.size <;> simp [byteAt, h]
   | cons h rest ih =>
     simp only [List.foldl_cons]
     rw [ih]
     let ba1 := (ba.push (UInt8.ofBitVec (h.extractLsb' 0 8))).push
       (UInt8.ofBitVec (h.extractLsb' 8 8))
-    have hs1 : ba1.size = ba.size + 2 := pushHw_size ba h
+    have hs1 : ba1.size = ba.size + 2 := by simp [ba1, ByteArray.size_push]
     change (if i < ba1.size then byteAt ba1 i else _) = _
     by_cases h0 : i < ba.size
-    · have h1 : i < ba1.size := by omega
-      rw [ite_eq_left h1, ite_eq_left h0]
+    · rw [ite_eq_left (by omega), ite_eq_left h0]
       simp only [ba1, byteAt_push, ByteArray.size_push, show i < ba.size + 1 by omega, h0,
         ↓reduceIte]
     · rw [ite_eq_right h0]
@@ -327,11 +316,9 @@ private theorem byteAt_foldl_pushHw (hws : List (BitVec 16)) (ba : ByteArray) (i
           simp only [ba1, byteAt_push, ByteArray.size_push, Nat.lt_irrefl, ↓reduceIte,
             show ba.size + 1 - ba.size = 1 by omega, show (1 : Nat) / 2 = 0 by decide,
             List.getElem?_cons_zero, show (1 : Nat) % 2 = 1 by decide, Nat.one_ne_zero]
-        · have hge : ¬ i < ba1.size := by omega
-          rw [ite_eq_right hge, hs1]
-          have hd : (i - ba.size) / 2 = (i - (ba.size + 2)) / 2 + 1 := by omega
-          have hm : (i - ba.size) % 2 = (i - (ba.size + 2)) % 2 := by omega
-          rw [hd, hm, List.getElem?_cons_succ]
+        · rw [ite_eq_right (by omega), hs1,
+            show (i - ba.size) / 2 = (i - (ba.size + 2)) / 2 + 1 by omega,
+            show (i - ba.size) % 2 = (i - (ba.size + 2)) % 2 by omega, List.getElem?_cons_succ]
 
 private theorem bioImageTextBytes_size (img : BioCryptoImage) :
     (bioImageTextBytes img).size = 2 * regionsHwCount img.textRegions := by
@@ -385,14 +372,19 @@ private theorem applyPatchesUInt8List_eq (base : ByteArray) (patches : List (Nat
         intro k
         by_cases hk : k < cur.size
         · have hkL : k < cur.data.toList.length := by
-            rw [Array.length_toList]; exact hk
+            rw [Array.length_toList]
+            exact hk
           rw [hget k hkL]
-          have hk' : k < (patchBytes cur p.1 p.2).size := by rw [patchBytes_size]; exact hk
+          have hk' : k < (patchBytes cur p.1 p.2).size := by
+            rw [patchBytes_size]
+            exact hk
           have hba : byteAt (patchBytes cur p.1 p.2) k = (patchBytes cur p.1 p.2).data[k] := by
             unfold byteAt
             rw [dite_eq_left hk']
             rfl
-          rw [List.getElem?_eq_getElem (by rw [Array.length_toList]; exact hk')]
+          rw [List.getElem?_eq_getElem (by
+              rw [Array.length_toList]
+              exact hk')]
           change some _ = some ((patchBytes cur p.1 p.2).data[k])
           rw [← hba, byteAt_patchBytes, byteAt_eq_data_toList_getD cur k]
           simp only [Nat.zero_add, hk, true_and]
@@ -426,7 +418,9 @@ private theorem subImageAt_of_sliceList_eq {img : BioCryptoImage} {subr : ByteAr
   rw [hwsToUInt8List_getElem?, sliceRegionsHws_eq,
     List.getElem?_take_of_lt (by omega), List.getElem?_drop] at hget
   have hrhs : subr.data.toList[i]? = some (byteAt subr i) := by
-    rw [List.getElem?_eq_getElem (by rw [Array.length_toList]; exact hi)]
+    rw [List.getElem?_eq_getElem (by
+        rw [Array.length_toList]
+        exact hi)]
     unfold byteAt
     rw [dite_eq_left hi]
     rfl
@@ -437,7 +431,9 @@ private theorem subImageAt_of_sliceList_eq {img : BioCryptoImage} {subr : ByteAr
   have hm : (subrOff + i) % 2 = i % 2 := by omega
   rw [hd, hm]
   cases h : (regionsToHalfwords img.textRegions)[subrOff / 2 + i / 2]? with
-  | none => rw [h] at hget; cases hget
+  | none =>
+    rw [h] at hget
+    cases hget
   | some hw =>
     rw [h] at hget
     injection hget
@@ -451,8 +447,13 @@ private theorem bioHalfwordsToWords_getElem :
   | [_], _, h => by simp at h
   | _ :: _ :: rest', 0, _ => ⟨by simp [bioHalfwordsToWords], rfl⟩
   | _ :: _ :: rest', w' + 1, hw =>
-    let ⟨hw', heq⟩ := bioHalfwordsToWords_getElem rest' w' (by simp at hw; omega)
-    ⟨by simp [bioHalfwordsToWords]; exact hw', by
+    let ⟨hw', heq⟩ := bioHalfwordsToWords_getElem rest' w' (by
+        simp at hw
+        omega)
+    ⟨(by
+        simp [bioHalfwordsToWords]
+        exact hw'),
+      by
       simp only [bioHalfwordsToWords, List.getElem_cons_succ]
       exact heq⟩
 
@@ -485,7 +486,11 @@ theorem bioCodeMatchesImage_of_imemLoaded (cid : CoreId) (sh : BioSharedState)
   have hlen : img.textHalfwords.length = regionsHwCount img.textRegions := by
     unfold BioCryptoImage.textHalfwords
     exact (regionsHwCount_eq img.textRegions).symm
-  refine ⟨by rw [hsz]; simp; omega, fun off hoff => Or.inl (by
+  refine ⟨(by
+      rw [hsz]
+      simp
+      omega),
+    fun off hoff => Or.inl (by
       rw [hsz] at hoff
       simp only [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.zero_mod, Nat.zero_add]
       omega),
@@ -502,32 +507,16 @@ theorem bioCodeMatchesImage_of_imemLoaded (cid : CoreId) (sh : BioSharedState)
   rw [hword]
   unfold bioImageTextBytes bioHalfwordsToBytes
   rw [byteAt_foldl_pushHw, ByteArray.size_empty, ite_eq_right (Nat.not_lt_zero _), Nat.sub_zero]
+  have hdiv : off / 2 = 2 * (off / 4) + (off % 4) / 2 := by omega
+  have hmod : off % 2 = (off % 4) % 2 := by omega
+  rw [hdiv, hmod]
   have hlane : off % 4 = 0 ∨ off % 4 = 1 ∨ off % 4 = 2 ∨ off % 4 = 3 := by omega
-  rcases hlane with h0 | h1 | h2 | h3
-  · rw [h0, show off / 2 = 2 * (off / 4) by omega, show off % 2 = 0 by omega,
-      List.getElem?_eq_getElem (by omega)]
-    dsimp only [UInt8.toBitVec_ofBitVec, ↓reduceIte]
+  rcases hlane with h | h | h | h <;> (
+    rw [h, List.getElem?_eq_getElem (by omega)]
+    dsimp only [UInt8.toBitVec_ofBitVec, ↓reduceIte, Nat.add_zero, Nat.one_ne_zero]
     generalize img.textHalfwords[2 * (off / 4) + 1] = hi
     generalize img.textHalfwords[2 * (off / 4)] = lo
-    wnf_bv
-  · rw [h1, show off / 2 = 2 * (off / 4) by omega, show off % 2 = 1 by omega,
-      List.getElem?_eq_getElem (by omega)]
-    dsimp only [UInt8.toBitVec_ofBitVec, Nat.one_ne_zero, ↓reduceIte]
-    generalize img.textHalfwords[2 * (off / 4) + 1] = hi
-    generalize img.textHalfwords[2 * (off / 4)] = lo
-    wnf_bv
-  · rw [h2, show off / 2 = 2 * (off / 4) + 1 by omega, show off % 2 = 0 by omega,
-      List.getElem?_eq_getElem (by omega)]
-    dsimp only [UInt8.toBitVec_ofBitVec, ↓reduceIte]
-    generalize img.textHalfwords[2 * (off / 4) + 1] = hi
-    generalize img.textHalfwords[2 * (off / 4)] = lo
-    wnf_bv
-  · rw [h3, show off / 2 = 2 * (off / 4) + 1 by omega, show off % 2 = 1 by omega,
-      List.getElem?_eq_getElem (by omega)]
-    dsimp only [UInt8.toBitVec_ofBitVec, Nat.one_ne_zero, ↓reduceIte]
-    generalize img.textHalfwords[2 * (off / 4) + 1] = hi
-    generalize img.textHalfwords[2 * (off / 4)] = lo
-    wnf_bv
+    wnf_bv)
 
 end
 
@@ -550,7 +539,9 @@ theorem codeMatchesTemplate_of_checkBio {Param : Type} {img : BioCryptoImage}
   simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
   have hsz : (t.instantiate p).size = t.base.size := applyPatches_size t.base (t.patches p)
   exact subImageAt_of_sliceList_eq h.1.1.1.1.1 h.1.1.1.1.2 h.1.1.1.2
-    (hsz ▸ h.1.1.2) (hsz ▸ h.1.2) (by rw [hsz, h.2, applyPatchesUInt8List_eq]; rfl)
+    (hsz ▸ h.1.1.2) (hsz ▸ h.1.2) (by
+        rw [hsz, h.2, applyPatchesUInt8List_eq]
+        rfl)
 
 /-! ## 2. Self-DMA Overlay & Probe Templates (All 9 Overlay/Probe Binaries) -/
 
@@ -726,6 +717,16 @@ def w7DzBatch4Entries : List (BioCryptoImage × Nat) :=
   [ (w7_dz_4487_c0, 0x0334), (w7_dz_4487_c1, 0x0314), (w7_dz_4487_c2, 0x0324),
     (w7_dz_4487_c3, 0x031c) ]
 
+private theorem subImages_of_all {es : List (BioCryptoImage × Nat)} {subr : ByteArray}
+    (h : es.all (fun x => checkBioSubImageAt x.1 subr x.2) = true) :
+    ∀ e ∈ es, SubImageAt (bioImageTextBytes e.1) subr 0#32 (BitVec.ofNat 32 e.2) :=
+  fun _ hm => subImageAt_of_checkBio (List.all_eq_true.mp h _ hm)
+
+private theorem subImages_const_of_all {es : List BioCryptoImage} {subr : ByteArray} {off : Nat}
+    (h : es.all (fun x => checkBioSubImageAt x subr off) = true) :
+    ∀ img ∈ es, SubImageAt (bioImageTextBytes img) subr 0#32 (BitVec.ofNat 32 off) :=
+  fun _ hm => subImageAt_of_checkBio (List.all_eq_true.mp h _ hm)
+
 theorem w7_dz_evalBatch_subimages :
     (∀ e ∈ w7DzBatch6Entries,
       SubImageAt (bioImageTextBytes e.1) w7DzEvalBatch6Subr 0#32 (BitVec.ofNat 32 e.2)) ∧
@@ -733,15 +734,8 @@ theorem w7_dz_evalBatch_subimages :
       SubImageAt (bioImageTextBytes e.1) w7DzEvalBatch5Subr 0#32 (BitVec.ofNat 32 e.2)) ∧
     (∀ e ∈ w7DzBatch4Entries,
       SubImageAt (bioImageTextBytes e.1) w7DzEvalBatch4Subr 0#32 (BitVec.ofNat 32 e.2)) :=
-  ⟨fun _ h => subImageAt_of_checkBio
-      (List.all_eq_true.mp (show w7DzBatch6Entries.all
-        (fun x => checkBioSubImageAt x.1 w7DzEvalBatch6Subr x.2) = true by decide +kernel) _ h),
-   fun _ h => subImageAt_of_checkBio
-      (List.all_eq_true.mp (show w7DzBatch5Entries.all
-        (fun x => checkBioSubImageAt x.1 w7DzEvalBatch5Subr x.2) = true by decide +kernel) _ h),
-   fun _ h => subImageAt_of_checkBio
-      (List.all_eq_true.mp (show w7DzBatch4Entries.all
-        (fun x => checkBioSubImageAt x.1 w7DzEvalBatch4Subr x.2) = true by decide +kernel) _ h)⟩
+  ⟨subImages_of_all (by decide +kernel), subImages_of_all (by decide +kernel),
+   subImages_of_all (by decide +kernel)⟩
 
 /-! ## 4. ML-DSA `q = 8380417` NTT / INTT Relocatable Butterfly Subroutines (51 Binaries) -/
 
@@ -870,12 +864,7 @@ theorem mldsa_ntt_butterflies_subimages :
       SubImageAt (bioImageTextBytes e.1) residentR4Ct3Subr 0#32 (BitVec.ofNat 32 e.2.1) ∧
       SubImageAt (bioImageTextBytes e.1) residentR4Gs3Subr 0#32 (BitVec.ofNat 32 e.2.2.1) ∧
       SubImageAt (bioImageTextBytes e.1) residentMontRedOneSubr 0#32 (BitVec.ofNat 32 e.2.2.2)) :=
-  ⟨fun _ h => subImageAt_of_checkBio
-      (List.all_eq_true.mp (show mldsaR8AllEntries.all
-        (fun x => checkBioSubImageAt x.1 mldsaR8AllSubr x.2) = true by decide +kernel) _ h),
-   fun _ h => subImageAt_of_checkBio
-      (List.all_eq_true.mp (show mldsaVer87R4Entries.all
-        (fun x => checkBioSubImageAt x.1 mldsaVer87R4Subr x.2) = true by decide +kernel) _ h),
+  ⟨subImages_of_all (by decide +kernel), subImages_of_all (by decide +kernel),
    fun _ h =>
       have ha := List.all_eq_true.mp (show residentNttEntries.all
         (fun x => checkBioSubImageAt x.1 residentR4Ct3Subr x.2.1 &&
@@ -956,12 +945,7 @@ theorem mldsa_kronecker_subimages :
       SubImageAt (bioImageTextBytes img) ntt769NttcL01Subr 0#32 0x0178#32) :=
   ⟨subImageAt_of_checkBio (by decide +kernel), subImageAt_of_checkBio (by decide),
    subImageAt_of_checkBio (by decide +kernel), subImageAt_of_checkBio (by decide),
-   fun _ h => subImageAt_of_checkBio
-      (List.all_eq_true.mp (show fnt257NttcImages.all
-        (fun x => checkBioSubImageAt x fnt257NttcL01Subr 0x0178) = true by decide +kernel) _ h),
-   fun _ h => subImageAt_of_checkBio
-      (List.all_eq_true.mp (show ntt769NttcImages.all
-        (fun x => checkBioSubImageAt x ntt769NttcL01Subr 0x0178) = true by decide +kernel) _ h)⟩
+   subImages_const_of_all (by decide +kernel), subImages_const_of_all (by decide +kernel)⟩
 
 /-! ## 6. `Decompose` & `UseHint` Relocatable Spans (36 Binaries) -/
 
@@ -1029,19 +1013,8 @@ theorem mldsa_decompose_useHint_subimages :
       SubImageAt (bioImageTextBytes e.1) ver44DecompUseHintSubr 0#32 (BitVec.ofNat 32 e.2)) ∧
     (∀ e ∈ ver6587DecompUseHintEntries,
       SubImageAt (bioImageTextBytes e.1) ver6587DecompUseHintSubr 0#32 (BitVec.ofNat 32 e.2)) :=
-  ⟨fun _ h => subImageAt_of_checkBio
-      (List.all_eq_true.mp (show decomp44Entries.all
-        (fun x => checkBioSubImageAt x.1 decomp44Subr x.2) = true by decide +kernel) _ h),
-   fun _ h => subImageAt_of_checkBio
-      (List.all_eq_true.mp (show decomp6587Entries.all
-        (fun x => checkBioSubImageAt x.1 decomp6587Subr x.2) = true by decide +kernel) _ h),
-   fun _ h => subImageAt_of_checkBio
-      (List.all_eq_true.mp (show ver44DecompUseHintEntries.all
-        (fun x => checkBioSubImageAt x.1 ver44DecompUseHintSubr x.2) = true by decide +kernel) _ h),
-   fun _ h => subImageAt_of_checkBio
-      (List.all_eq_true.mp (show ver6587DecompUseHintEntries.all
-        (fun x => checkBioSubImageAt x.1 ver6587DecompUseHintSubr x.2) = true by
-          decide +kernel) _ h)⟩
+  ⟨subImages_of_all (by decide +kernel), subImages_of_all (by decide +kernel),
+   subImages_of_all (by decide +kernel), subImages_of_all (by decide +kernel)⟩
 
 end
 

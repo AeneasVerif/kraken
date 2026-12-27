@@ -66,27 +66,28 @@ def checkRangeSplit (f : Nat → Bool) : Nat → Nat → Nat → Bool
 private theorem checkRangeSplit_sound (f : Nat → Bool) :
     ∀ (fuel lo len : Nat), checkRangeSplit f fuel lo len = true →
       ∀ x, lo ≤ x → x < lo + len → f x = true
-  | _, _, 0, _, _, hlo, hhi => by omega
-  | 0, lo, len + 1, hc, x, hlo, hhi => by
+  | _, _, 0, _, _, _, _ => by omega
+  | 0, lo, len + 1, hc, x, _, _ => by
     unfold checkRangeSplit at hc
     by_cases h1 : len + 1 ≤ 1
     · simp only [h1, ↓reduceIte] at hc
-      have hx : x = lo := by omega
-      exact hx ▸ hc
+      exact (show x = lo by omega) ▸ hc
     · simp only [h1, ↓reduceIte] at hc
       cases hc
   | fuel + 1, lo, len + 1, hc, x, hlo, hhi => by
     unfold checkRangeSplit at hc
     by_cases h1 : len + 1 = 1
     · simp only [h1, beq_self_eq_true, ↓reduceIte] at hc
-      have hx : x = lo := by omega
-      exact hx ▸ hc
-    · have hne : ((len + 1) == 1) = false := beq_false_of_ne h1
-      simp only [hne, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at hc
+      exact (show x = lo by omega) ▸ hc
+    · simp only [beq_false_of_ne h1, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at hc
       by_cases hlt : x < lo + (len + 1) / 2
-      · exact checkRangeSplit_sound f fuel lo ((len + 1) / 2) hc.1 x hlo hlt
-      · exact checkRangeSplit_sound f fuel (lo + (len + 1) / 2)
-          (len + 1 - (len + 1) / 2) hc.2 x (by omega) (by omega)
+      · exact checkRangeSplit_sound f fuel lo _ hc.1 x hlo hlt
+      · exact checkRangeSplit_sound f fuel (lo + (len + 1) / 2) _ hc.2 x (by omega) (by omega)
+
+private theorem checkRange_eq {f g : Nat → Nat} {n : Nat}
+    (h : checkRangeSplit (fun y => f y == g y) 13 0 n = true) {x : Nat} (hx : x < n) :
+    f x = g x :=
+  beq_iff_eq.mp (checkRangeSplit_sound _ 13 0 n h x (Nat.zero_le _) (by omega))
 
 /-- Exact magic multiplier `M_COMP = ⌊2^32 / 3329⌋ + 1 = 0x0013afb8 = 1290168`. -/
 def mlkemMComp : Nat := 0x0013afb8
@@ -97,19 +98,12 @@ and ALL canonical `x < 3329`. -/
 theorem compress_mcomp_exact (d x : Nat) (hd : d = 1 ∨ d = 4 ∨ d = 5 ∨ d = 10 ∨ d = 11)
     (hx : x < mlkemQ) :
     ((((x * 2 ^ d + mlkemHalfQ) * mlkemMComp) / 2 ^ 32) % 2 ^ d) = compress d x := by
-  have hall : ∀ d₀ ∈ ([1, 4, 5, 10, 11] : List Nat),
+  have h : ([1, 4, 5, 10, 11] : List Nat).all (fun d₀ =>
       checkRangeSplit (fun y =>
         ((((y * 2 ^ d₀ + mlkemHalfQ) * mlkemMComp) / 2 ^ 32) % 2 ^ d₀) == compress d₀ y)
-        13 0 mlkemQ = true := by
-    have h : ([1, 4, 5, 10, 11] : List Nat).all (fun d₀ =>
-        checkRangeSplit (fun y =>
-          ((((y * 2 ^ d₀ + mlkemHalfQ) * mlkemMComp) / 2 ^ 32) % 2 ^ d₀) == compress d₀ y)
-          13 0 mlkemQ) = true := by decide
-    exact List.all_eq_true.mp h
-  have hmem : d ∈ ([1, 4, 5, 10, 11] : List Nat) := by
-    rcases hd with rfl | rfl | rfl | rfl | rfl <;> decide
-  exact beq_iff_eq.mp (checkRangeSplit_sound _ 13 0 mlkemQ (hall d hmem) x (Nat.zero_le _)
-    (by simpa using hx))
+        13 0 mlkemQ) = true := by decide
+  exact checkRange_eq
+    (List.all_eq_true.mp h d (by rcases hd with rfl | rfl | rfl | rfl | rfl <;> decide)) hx
 
 /-- Exact `k4_1bio` 32-bit multiply-add-shift bias `B(d)` for `d ∈ {1, 4, 5, 10, 11}`. -/
 def mlkem1BioCompBias : Nat → Nat
@@ -126,19 +120,12 @@ For ALL `d ∈ {1, 4, 5, 10, 11}` and ALL `x < 3329`,
 theorem compress_1bio_exact (d x : Nat) (hd : d = 1 ∨ d = 4 ∨ d = 5 ∨ d = 10 ∨ d = 11)
     (hx : x < mlkemQ) :
     (((x * mlkemMComp + mlkem1BioCompBias d) % 2 ^ 32) / 2 ^ (32 - d)) = compress d x := by
-  have hall : ∀ d₀ ∈ ([1, 4, 5, 10, 11] : List Nat),
+  have h : ([1, 4, 5, 10, 11] : List Nat).all (fun d₀ =>
       checkRangeSplit (fun y =>
         (((y * mlkemMComp + mlkem1BioCompBias d₀) % 2 ^ 32) / 2 ^ (32 - d₀)) == compress d₀ y)
-        13 0 mlkemQ = true := by
-    have h : ([1, 4, 5, 10, 11] : List Nat).all (fun d₀ =>
-        checkRangeSplit (fun y =>
-          (((y * mlkemMComp + mlkem1BioCompBias d₀) % 2 ^ 32) / 2 ^ (32 - d₀)) == compress d₀ y)
-          13 0 mlkemQ) = true := by decide
-    exact List.all_eq_true.mp h
-  have hmem : d ∈ ([1, 4, 5, 10, 11] : List Nat) := by
-    rcases hd with rfl | rfl | rfl | rfl | rfl <;> decide
-  exact beq_iff_eq.mp (checkRangeSplit_sound _ 13 0 mlkemQ (hall d hmem) x (Nat.zero_le _)
-    (by simpa using hx))
+        13 0 mlkemQ) = true := by decide
+  exact checkRange_eq
+    (List.all_eq_true.mp h d (by rcases hd with rfl | rfl | rfl | rfl | rfl <;> decide)) hx
 
 /-- **Exact `k3_bio_only_turbo` `Compress_d` Theorem (Canonical & Unreduced 0-mod-q CBD2+Comp):**
 Verifies all 4 `(d, M, B, B_adj)` parameter sets from `mlkem_p{512,768,1024}_{2,3}` over BOTH
@@ -147,23 +134,15 @@ theorem compress_turbo_canon_exact :
     (∀ x < mlkemQ, ((x * 1290166 + 0x00200924) % 2 ^ 32) / 2 ^ 22 = compress 10 x) ∧
     (∀ x < mlkemQ, ((x * 1290163 + 0x0800394C) % 2 ^ 32) / 2 ^ 28 = compress 4 x) ∧
     (∀ x < mlkemQ, ((x * 1290168 + 0x000FFC23) % 2 ^ 32) / 2 ^ 21 = compress 11 x) ∧
-    (∀ x < mlkemQ, ((x * 1290163 + 0x0400394C) % 2 ^ 32) / 2 ^ 27 = compress 5 x) := by
-  have h10 : checkRangeSplit (fun y => ((y * 1290166 + 0x00200924) % 2 ^ 32) / 2 ^ 22 ==
-      compress 10 y) 13 0 mlkemQ = true := by decide
-  have h4 : checkRangeSplit (fun y => ((y * 1290163 + 0x0800394C) % 2 ^ 32) / 2 ^ 28 ==
-      compress 4 y) 13 0 mlkemQ = true := by decide
-  have h11 : checkRangeSplit (fun y => ((y * 1290168 + 0x000FFC23) % 2 ^ 32) / 2 ^ 21 ==
-      compress 11 y) 13 0 mlkemQ = true := by decide
-  have h5 : checkRangeSplit (fun y => ((y * 1290163 + 0x0400394C) % 2 ^ 32) / 2 ^ 27 ==
-      compress 5 y) 13 0 mlkemQ = true := by decide
-  refine ⟨fun x hx => beq_iff_eq.mp (checkRangeSplit_sound _ 13 0 mlkemQ h10 x
-      (Nat.zero_le _) (by simpa using hx)),
-    fun x hx => beq_iff_eq.mp (checkRangeSplit_sound _ 13 0 mlkemQ h4 x
-      (Nat.zero_le _) (by simpa using hx)),
-    fun x hx => beq_iff_eq.mp (checkRangeSplit_sound _ 13 0 mlkemQ h11 x
-      (Nat.zero_le _) (by simpa using hx)),
-    fun x hx => beq_iff_eq.mp (checkRangeSplit_sound _ 13 0 mlkemQ h5 x
-      (Nat.zero_le _) (by simpa using hx))⟩
+    (∀ x < mlkemQ, ((x * 1290163 + 0x0400394C) % 2 ^ 32) / 2 ^ 27 = compress 5 x) :=
+  ⟨fun _ hx => checkRange_eq (f := fun y => ((y * 1290166 + 0x00200924) % 2 ^ 32) / 2 ^ 22)
+      (g := compress 10) (n := mlkemQ) (by decide) hx,
+   fun _ hx => checkRange_eq (f := fun y => ((y * 1290163 + 0x0800394C) % 2 ^ 32) / 2 ^ 28)
+      (g := compress 4) (n := mlkemQ) (by decide) hx,
+   fun _ hx => checkRange_eq (f := fun y => ((y * 1290168 + 0x000FFC23) % 2 ^ 32) / 2 ^ 21)
+      (g := compress 11) (n := mlkemQ) (by decide) hx,
+   fun _ hx => checkRange_eq (f := fun y => ((y * 1290163 + 0x0400394C) % 2 ^ 32) / 2 ^ 27)
+      (g := compress 5) (n := mlkemQ) (by decide) hx⟩
 
 theorem compress_turbo_fused_cbd2_exact :
     (∀ x ≤ 3332, ((x * 1290166 + 0xFFF8A9B8) % 2 ^ 32) / 2 ^ 22 =
@@ -173,23 +152,15 @@ theorem compress_turbo_fused_cbd2_exact :
     (∀ x ≤ 3332, ((x * 1290168 + 0xFFE89CB3) % 2 ^ 32) / 2 ^ 21 =
       compress 11 ((x + mlkemQ - 2) % mlkemQ)) ∧
     (∀ x ≤ 4997, ((x * 1290163 + 0x03D8D9E6) % 2 ^ 32) / 2 ^ 27 =
-      compress 5 ((x + mlkemQ - 2) % mlkemQ)) := by
-  have h10 : checkRangeSplit (fun y => ((y * 1290166 + 0xFFF8A9B8) % 2 ^ 32) / 2 ^ 22 ==
-      compress 10 ((y + mlkemQ - 2) % mlkemQ)) 13 0 3333 = true := by decide
-  have h4 : checkRangeSplit (fun y => ((y * 1290163 + 0x07D8D9E6) % 2 ^ 32) / 2 ^ 28 ==
-      compress 4 ((y + mlkemQ - 2) % mlkemQ)) 13 0 4998 = true := by decide
-  have h11 : checkRangeSplit (fun y => ((y * 1290168 + 0xFFE89CB3) % 2 ^ 32) / 2 ^ 21 ==
-      compress 11 ((y + mlkemQ - 2) % mlkemQ)) 13 0 3333 = true := by decide
-  have h5 : checkRangeSplit (fun y => ((y * 1290163 + 0x03D8D9E6) % 2 ^ 32) / 2 ^ 27 ==
-      compress 5 ((y + mlkemQ - 2) % mlkemQ)) 13 0 4998 = true := by decide
-  refine ⟨fun x hx => beq_iff_eq.mp (checkRangeSplit_sound _ 13 0 3333 h10 x
-      (Nat.zero_le _) (by omega)),
-    fun x hx => beq_iff_eq.mp (checkRangeSplit_sound _ 13 0 4998 h4 x
-      (Nat.zero_le _) (by omega)),
-    fun x hx => beq_iff_eq.mp (checkRangeSplit_sound _ 13 0 3333 h11 x
-      (Nat.zero_le _) (by omega)),
-    fun x hx => beq_iff_eq.mp (checkRangeSplit_sound _ 13 0 4998 h5 x
-      (Nat.zero_le _) (by omega))⟩
+      compress 5 ((x + mlkemQ - 2) % mlkemQ)) :=
+  ⟨fun _ hx => checkRange_eq (f := fun y => ((y * 1290166 + 0xFFF8A9B8) % 2 ^ 32) / 2 ^ 22)
+      (g := fun y => compress 10 ((y + mlkemQ - 2) % mlkemQ)) (n := 3333) (by decide) (by omega),
+   fun _ hx => checkRange_eq (f := fun y => ((y * 1290163 + 0x07D8D9E6) % 2 ^ 32) / 2 ^ 28)
+      (g := fun y => compress 4 ((y + mlkemQ - 2) % mlkemQ)) (n := 4998) (by decide) (by omega),
+   fun _ hx => checkRange_eq (f := fun y => ((y * 1290168 + 0xFFE89CB3) % 2 ^ 32) / 2 ^ 21)
+      (g := fun y => compress 11 ((y + mlkemQ - 2) % mlkemQ)) (n := 3333) (by decide) (by omega),
+   fun _ hx => checkRange_eq (f := fun y => ((y * 1290163 + 0x03D8D9E6) % 2 ^ 32) / 2 ^ 27)
+      (g := fun y => compress 5 ((y + mlkemQ - 2) % mlkemQ)) (n := 4998) (by decide) (by omega)⟩
 
 /-- **Exact FIPS 203 `Decompress_d` Theorem:**
 For ALL `d ∈ {1, 4, 5, 10, 11}` and ALL `y < 2^d`, `(y * 3329 + 2^(d-1)) / 2^d` equals
@@ -223,35 +194,25 @@ private theorem nat_div_mod_add_noCarry (a b base rad : Nat) (hb : 0 < base)
 private theorem nat_div_mod_sub_noBorrow (a b base rad : Nat) (hb : 0 < base) (hr : 0 < rad)
     (hle : b ≤ a) (hlo : b % base ≤ a % base) (hlane : (b / base) % rad ≤ (a / base) % rad) :
     ((a - b) / base) % rad = (a / base) % rad - (b / base) % rad := by
-  have hq : b / base ≤ a / base := Nat.div_le_div_right hle
-  have hdiff : a - b = base * (a / base - b / base) + (a % base - b % base) := by
-    have ha := Nat.div_add_mod a base
-    have hbv := Nat.div_add_mod b base
-    have hm : base * (b / base) ≤ base * (a / base) := Nat.mul_le_mul_left base hq
-    rw [Nat.mul_sub_left_distrib]
-    omega
-  have h1 : (a - b) / base = a / base - b / base := by
-    rw [hdiff, Nat.mul_add_div hb,
-      Nat.div_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) (Nat.mod_lt a hb)), Nat.add_zero]
-  rw [h1]
-  have hq2 : (b / base) / rad ≤ (a / base) / rad := Nat.div_le_div_right hq
-  have hdiff2 : a / base - b / base =
-      rad * ((a / base) / rad - (b / base) / rad) + ((a / base) % rad - (b / base) % rad) := by
-    have ha2 := Nat.div_add_mod (a / base) rad
-    have hb2 := Nat.div_add_mod (b / base) rad
-    have hm2 : rad * ((b / base) / rad) ≤ rad * ((a / base) / rad) := Nat.mul_le_mul_left rad hq2
-    rw [Nat.mul_sub_left_distrib]
-    omega
-  rw [hdiff2, Nat.mul_add_mod,
-    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) (Nat.mod_lt _ hr))]
+  have hsub : ∀ x y d, 0 < d → y ≤ x → y % d ≤ x % d → (x - y) / d = x / d - y / d ∧
+      (x - y) % d = x % d - y % d := fun x y d hd hxy hm => by
+    have hq : y / d ≤ x / d := Nat.div_le_div_right hxy
+    have h1 := Nat.div_add_mod x d
+    have h2 := Nat.div_add_mod y d
+    have hmul : d * (x / d - y / d) = d * (x / d) - d * (y / d) := Nat.mul_sub_left_distrib ..
+    have heq : x - y = d * (x / d - y / d) + (x % d - y % d) := by
+      have := Nat.mul_le_mul_left d hq
+      omega
+    have hlt : x % d - y % d < d := Nat.lt_of_le_of_lt (Nat.sub_le _ _) (Nat.mod_lt x hd)
+    exact ⟨by rw [heq, Nat.mul_add_div hd, Nat.div_eq_of_lt hlt, Nat.add_zero],
+      by rw [heq, Nat.mul_add_mod, Nat.mod_eq_of_lt hlt]⟩
+  rw [(hsub a b base hb hle hlo).1,
+    (hsub (a / base) (b / base) rad hr (Nat.div_le_div_right hle) hlane).2]
 
 private theorem bv32_bit_eq (v : BitVec 32) (n : Nat) :
     (v.toNat / 2 ^ n) % 2 = if v.getLsbD n then 1 else 0 := by
   rw [BitVec.getLsbD, Nat.testBit_eq_decide_div_mod_eq]
-  by_cases h : (v.toNat / 2 ^ n) % 2 = 1
-  · simp [h]
-  · simp [h]
-    omega
+  split <;> simp_all <;> omega
 
 private theorem bv32_and_mask_eq (x m : BitVec 32) (n : Nat) :
     ((x &&& m).toNat / 2 ^ n) % 2 = (x.toNat / 2 ^ n) % 2 * ((m.toNat / 2 ^ n) % 2) := by
@@ -263,60 +224,56 @@ private theorem nat_mod_mul_split (v b c : Nat) (hb : 0 < b) (hc : 0 < c) :
   have h1 := Nat.div_add_mod v b
   have h2 := Nat.div_add_mod (v / b) c
   have hv : v = (b * c) * ((v / b) / c) + (v % b + b * ((v / b) % c)) := by
-    have hmul : b * (c * ((v / b) / c) + (v / b) % c) =
-        (b * c) * ((v / b) / c) + b * ((v / b) % c) := by
-      rw [Nat.mul_add, Nat.mul_assoc]
-    rw [← h2, hmul] at h1
+    rw [← h2, Nat.mul_add, ← Nat.mul_assoc] at h1
     omega
   have hrem : v % b + b * ((v / b) % c) < b * c := by
-    have hrb : v % b < b := Nat.mod_lt v hb
-    have hrc : (v / b) % c + 1 ≤ c := Nat.mod_lt (v / b) hc
-    have hle : b * ((v / b) % c) + b ≤ b * c := by
-      rw [← Nat.mul_add_one]
-      exact Nat.mul_le_mul_left b hrc
+    have hrb := Nat.mod_lt v hb
+    have hle : b * ((v / b) % c + 1) ≤ b * c := Nat.mul_le_mul_left b (Nat.mod_lt (v / b) hc)
+    rw [Nat.mul_add_one] at hle
     omega
   have hmod := congrArg (· % (b * c)) hv
   rwa [Nat.mul_add_mod, Nat.mod_eq_of_lt hrem] at hmod
 
+private theorem nat_div_pow_add (v a b : Nat) : v / 2 ^ (a + b) = (v / 2 ^ a) / 2 ^ b := by
+  rw [Nat.pow_add, Nat.div_div_eq_div_mul]
+
+private theorem bv32_lane_bits (v : BitVec 32) (s : Nat) :
+    (v.toNat / 2 ^ s) % 16 =
+      (if v.getLsbD s then 1 else 0) + 2 * (if v.getLsbD (s + 1) then 1 else 0) +
+      4 * (if v.getLsbD (s + 2) then 1 else 0) + 8 * (if v.getLsbD (s + 3) then 1 else 0) ∧
+    (v.toNat / 2 ^ s) % 8 =
+      (if v.getLsbD s then 1 else 0) + 2 * (if v.getLsbD (s + 1) then 1 else 0) +
+      4 * (if v.getLsbD (s + 2) then 1 else 0) := by
+  rw [← bv32_bit_eq v s, ← bv32_bit_eq v (s + 1), ← bv32_bit_eq v (s + 2),
+    ← bv32_bit_eq v (s + 3), nat_div_pow_add v.toNat s 1, nat_div_pow_add v.toNat s 2,
+    nat_div_pow_add v.toNat s 3]
+  constructor <;> omega
+
 private theorem cbd2_sub_noBorrow_prefix (t0 : BitVec 32) :
-    ∀ j ≤ 16, ((t0 >>> 1) &&& 0x55555555#32).toNat % 4 ^ j ≤ t0.toNat % 4 ^ j := by
-  intro j
-  induction j with
-  | zero =>
-    intro _
-    simp [Nat.mod_one]
-  | succ m ih =>
-    intro hle
-    have hprev := ih (by omega)
+    ∀ j ≤ 16, ((t0 >>> 1) &&& 0x55555555#32).toNat % 4 ^ j ≤ t0.toNat % 4 ^ j
+  | 0, _ => by simp [Nat.mod_one]
+  | m + 1, hle => by
+    have hprev := cbd2_sub_noBorrow_prefix t0 m (by omega)
+    have hm : (List.range 16).all (fun i =>
+        (((0x55555555#32 : BitVec 32).toNat / 2 ^ (2 * i)) % 2 == 1) &&
+        (((0x55555555#32 : BitVec 32).toNat / 2 ^ (2 * i + 1)) % 2 == 0)) = true := by decide
+    have hmi := List.all_eq_true.mp hm m (List.mem_range.mpr (by omega))
+    simp only [Bool.and_eq_true, beq_iff_eq] at hmi
     have hbit0 : (((t0 >>> 1) &&& 0x55555555#32).toNat / 2 ^ (2 * m)) % 2 =
         (t0.toNat / 2 ^ (2 * m + 1)) % 2 := by
-      rw [bv32_and_mask_eq]
-      have hm1 : ((0x55555555#32 : BitVec 32).toNat / 2 ^ (2 * m)) % 2 = 1 := by
-        have hall : (List.range 16).all (fun i =>
-            ((0x55555555 : Nat) / 2 ^ (2 * i)) % 2 == 1) = true := by decide
-        exact beq_iff_eq.mp (List.all_eq_true.mp hall m (List.mem_range.mpr (by omega)))
-      rw [hm1, Nat.mul_one]
+      rw [bv32_and_mask_eq, hmi.1, Nat.mul_one]
       simp only [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.div_div_eq_div_mul,
         ← Nat.pow_add, Nat.add_comm 1 (2 * m)]
     have hbit1 : (((t0 >>> 1) &&& 0x55555555#32).toNat / 2 ^ (2 * m + 1)) % 2 = 0 := by
-      rw [bv32_and_mask_eq]
-      have hm0 : ((0x55555555#32 : BitVec 32).toNat / 2 ^ (2 * m + 1)) % 2 = 0 := by
-        have hall : (List.range 16).all (fun i =>
-            ((0x55555555 : Nat) / 2 ^ (2 * i + 1)) % 2 == 0) = true := by decide
-        exact beq_iff_eq.mp (List.all_eq_true.mp hall m (List.mem_range.mpr (by omega)))
-      rw [hm0, Nat.mul_zero]
-    have hpow : 4 ^ (m + 1) = 4 ^ m * 4 := Nat.pow_succ 4 m
-    have hp2 : 4 ^ m = 2 ^ (2 * m) := by
-      rw [show (4 : Nat) = 2 ^ 2 by decide, ← Nat.pow_mul]
+      rw [bv32_and_mask_eq, hmi.2, Nat.mul_zero]
+    have hp2 : 4 ^ m = 2 ^ (2 * m) := by rw [show (4 : Nat) = 2 ^ 2 by decide, ← Nat.pow_mul]
     have hsplit : ∀ v : Nat, v % (4 ^ m * 4) =
-        v % 4 ^ m + 4 ^ m * ((v / 2 ^ (2 * m)) % 2 + 2 * ((v / 2 ^ (2 * m + 1)) % 2)) := by
-      intro v
-      have h3 : v / 2 ^ (2 * m + 1) = (v / 2 ^ (2 * m)) / 2 := by
-        rw [Nat.pow_succ, Nat.div_div_eq_div_mul]
-      rw [h3, ← hp2, nat_mod_mul_split v (4 ^ m) 4 (Nat.pow_pos (by decide)) (by decide)]
-      have h5 : (v / 4 ^ m) % 4 = (v / 4 ^ m) % 2 + 2 * (((v / 4 ^ m) / 2) % 2) := by omega
-      rw [h5]
-    rw [hpow, hsplit, hsplit, hbit0, hbit1]
+        v % 4 ^ m + 4 ^ m * ((v / 2 ^ (2 * m)) % 2 + 2 * ((v / 2 ^ (2 * m + 1)) % 2)) := fun v => by
+      rw [nat_div_pow_add v (2 * m) 1, ← hp2,
+        nat_mod_mul_split v (4 ^ m) 4 (Nat.pow_pos (by decide)) (by decide)]
+      have : (v / 4 ^ m) % 4 = (v / 4 ^ m) % 2 + 2 * (((v / 4 ^ m) / 2) % 2) := by omega
+      rw [this]
+    rw [Nat.pow_succ, hsplit, hsplit, hbit0, hbit1]
     have hmul : 4 ^ m * ((t0.toNat / 2 ^ (2 * m + 1)) % 2 + 2 * 0) ≤
         4 ^ m * ((t0.toNat / 2 ^ (2 * m)) % 2 + 2 * ((t0.toNat / 2 ^ (2 * m + 1)) % 2)) :=
       Nat.mul_le_mul_left _ (by omega)
@@ -324,64 +281,32 @@ private theorem cbd2_sub_noBorrow_prefix (t0 : BitVec 32) :
 
 private theorem cbd2_add_noCarry_prefix (t1 : BitVec 32) :
     ∀ k ≤ 8, (t1 &&& 0x33333333#32).toNat % 16 ^ k +
-      ((t1 >>> 2) &&& 0x33333333#32).toNat % 16 ^ k < 16 ^ k := by
-  intro k
-  induction k with
-  | zero =>
-    intro _
-    simp [Nat.mod_one]
-  | succ m ih =>
-    intro hle
-    have hprev := ih (by omega)
-    have hhi : ∀ v : BitVec 32,
-        ((v &&& 0x33333333#32).toNat / 16 ^ m) % 16 ≤ 3 := fun v => by
+      ((t1 >>> 2) &&& 0x33333333#32).toNat % 16 ^ k < 16 ^ k
+  | 0, _ => by simp [Nat.mod_one]
+  | m + 1, hle => by
+    have hprev := cbd2_add_noCarry_prefix t1 m (by omega)
+    have hhi : ∀ v : BitVec 32, ((v &&& 0x33333333#32).toNat / 16 ^ m) % 16 ≤ 3 := fun v => by
       have hp : (16 : Nat) ^ m = 2 ^ (4 * m) := by
         rw [show (16 : Nat) = 2 ^ 4 by decide, ← Nat.pow_mul]
-      have h2 : ((v &&& 0x33333333#32).toNat / 2 ^ (4 * m + 2)) % 2 = 0 := by
-        rw [bv32_and_mask_eq]
-        have hm0 : ((0x33333333#32 : BitVec 32).toNat / 2 ^ (4 * m + 2)) % 2 = 0 := by
-          have hall : (List.range 8).all (fun i =>
-              ((0x33333333 : Nat) / 2 ^ (4 * i + 2)) % 2 == 0) = true := by decide
-          exact beq_iff_eq.mp (List.all_eq_true.mp hall m (List.mem_range.mpr (by omega)))
-        rw [hm0, Nat.mul_zero]
-      have h3 : ((v &&& 0x33333333#32).toNat / 2 ^ (4 * m + 3)) % 2 = 0 := by
-        rw [bv32_and_mask_eq]
-        have hm0 : ((0x33333333#32 : BitVec 32).toNat / 2 ^ (4 * m + 3)) % 2 = 0 := by
-          have hall : (List.range 8).all (fun i =>
-              ((0x33333333 : Nat) / 2 ^ (4 * i + 3)) % 2 == 0) = true := by decide
-          exact beq_iff_eq.mp (List.all_eq_true.mp hall m (List.mem_range.mpr (by omega)))
-        rw [hm0, Nat.mul_zero]
-      rw [hp]
-      have hd2 : (v &&& 0x33333333#32).toNat / 2 ^ (4 * m + 2) =
-          ((v &&& 0x33333333#32).toNat / 2 ^ (4 * m)) / 4 := by
-        rw [show 2 ^ (4 * m + 2) = 2 ^ (4 * m) * 4 by rw [Nat.pow_add],
-          Nat.div_div_eq_div_mul]
-      have hd3 : (v &&& 0x33333333#32).toNat / 2 ^ (4 * m + 3) =
-          ((v &&& 0x33333333#32).toNat / 2 ^ (4 * m)) / 8 := by
-        rw [show 2 ^ (4 * m + 3) = 2 ^ (4 * m) * 8 by rw [Nat.pow_add],
-          Nat.div_div_eq_div_mul]
-      rw [hd2] at h2
-      rw [hd3] at h3
-      omega
-    have hpow : 16 ^ (m + 1) = 16 ^ m * 16 := Nat.pow_succ 16 m
-    have hha := hhi t1
-    have hhb := hhi (t1 >>> 2)
-    rw [hpow, nat_mod_mul_split _ (16 ^ m) 16 (Nat.pow_pos (by decide)) (by decide),
+      have hm : (List.range 8).all (fun i =>
+          !(0x33333333#32 : BitVec 32).getLsbD (4 * i + 2) &&
+          !(0x33333333#32 : BitVec 32).getLsbD (4 * i + 3)) = true := by decide
+      have hmi := List.all_eq_true.mp hm m (List.mem_range.mpr (by omega))
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hmi
+      rw [hp, (bv32_lane_bits _ _).1]
+      simp only [BitVec.getLsbD_and, hmi.1, hmi.2, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+      split <;> split <;> decide
+    rw [Nat.pow_succ, nat_mod_mul_split _ (16 ^ m) 16 (Nat.pow_pos (by decide)) (by decide),
       nat_mod_mul_split _ (16 ^ m) 16 (Nat.pow_pos (by decide)) (by decide)]
-    have hle6 : ((t1 &&& 0x33333333#32).toNat / 16 ^ m) % 16 +
-        (((t1 >>> 2) &&& 0x33333333#32).toNat / 16 ^ m) % 16 ≤ 6 := by omega
-    have hmul : 16 ^ m * (((t1 &&& 0x33333333#32).toNat / 16 ^ m) % 16 +
-        (((t1 >>> 2) &&& 0x33333333#32).toNat / 16 ^ m) % 16) ≤ 16 ^ m * 6 :=
-      Nat.mul_le_mul_left _ hle6
-    have hdist : 16 ^ m * (((t1 &&& 0x33333333#32).toNat / 16 ^ m) % 16) +
-        16 ^ m * ((((t1 >>> 2) &&& 0x33333333#32).toNat / 16 ^ m) % 16) =
-        16 ^ m * (((t1 &&& 0x33333333#32).toNat / 16 ^ m) % 16 +
-          (((t1 >>> 2) &&& 0x33333333#32).toNat / 16 ^ m) % 16) :=
-      (Nat.mul_add ..).symm
-    have hmul2 : 16 ^ m * 6 + 16 ^ m ≤ 16 ^ m * 16 := by
-      have : 16 ^ m * 6 + 16 ^ m = 16 ^ m * 7 := by omega
-      rw [this]
-      exact Nat.mul_le_mul_left _ (by decide)
+    have h1 := hhi t1
+    have h2 := hhi (t1 >>> 2)
+    have hmul : 16 ^ m * (((t1 &&& 0x33333333#32).toNat / 16 ^ m) % 16) +
+        16 ^ m * ((((t1 >>> 2) &&& 0x33333333#32).toNat / 16 ^ m) % 16) + 16 ^ m ≤ 16 ^ m * 16 := by
+      rw [← Nat.mul_add]
+      have := Nat.mul_le_mul_left (16 ^ m) (show ((t1 &&& 0x33333333#32).toNat / 16 ^ m) % 16 +
+        (((t1 >>> 2) &&& 0x33333333#32).toNat / 16 ^ m) % 16 + 1 ≤ 16 by omega)
+      rw [Nat.mul_add_one] at this
+      exact this
     omega
 
 /-- **Exact SWAR `CBD_2` Word Theorem (Matches `MlKem768.samplePolyCBD2`):**
@@ -401,117 +326,80 @@ theorem swarCbd2Word_exact (w : BitVec 32) (k : Fin 8) :
   let t1 := t0 - m0
   let pA := t1 &&& 0x33333333#32
   let pB := (t1 >>> 2) &&& 0x33333333#32
-  have hp16 : 2 ^ (4 * k.val) = 16 ^ k.val := by
-    rw [show (16 : Nat) = 2 ^ 4 by decide, ← Nat.pow_mul]
-  have hp4 : 2 ^ (4 * k.val) = 4 ^ (2 * k.val) := by
-    rw [show (4 : Nat) = 2 ^ 2 by decide, ← Nat.pow_mul, show 2 * (2 * k.val) = 4 * k.val by omega]
-  have hgt : ∀ (v : BitVec 32) (j : Nat), ((v >>> j) &&& 15#32).toNat = (v.toNat / 2 ^ j) % 16 := by
-    intro v j
-    have h15 : (15#32 : BitVec 32) = BitVec.ofNat 32 (2 ^ 4 - 1) := rfl
-    rw [BitVec.toNat_and, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
-      show (15#32 : BitVec 32).toNat = 2 ^ 4 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
-  have h4bits : ∀ (v : Nat) (s : Nat),
-      (v / 2 ^ s) % 16 =
-        (v / 2 ^ s) % 2 + 2 * ((v / 2 ^ (s + 1)) % 2) +
-        4 * ((v / 2 ^ (s + 2)) % 2) + 8 * ((v / 2 ^ (s + 3)) % 2) := by
-    intro v s
-    have h1 : v / 2 ^ (s + 1) = (v / 2 ^ s) / 2 := by rw [Nat.pow_succ, Nat.div_div_eq_div_mul]
-    have h2 : v / 2 ^ (s + 2) = (v / 2 ^ s) / 4 := by
-      rw [show 2 ^ (s + 2) = 2 ^ s * 4 by rw [Nat.pow_add], Nat.div_div_eq_div_mul]
-    have h3 : v / 2 ^ (s + 3) = (v / 2 ^ s) / 8 := by
-      rw [show 2 ^ (s + 3) = 2 ^ s * 8 by rw [Nat.pow_add], Nat.div_div_eq_div_mul]
-    rw [h1, h2, h3]
-    omega
   have hleAll : m0.toNat ≤ t0.toNat := by
     have h16 := cbd2_sub_noBorrow_prefix t0 16 (Nat.le_refl _)
-    have hp32 : (4 : Nat) ^ 16 = 2 ^ 32 := by decide
-    rw [hp32, Nat.mod_eq_of_lt (BitVec.isLt m0), Nat.mod_eq_of_lt (BitVec.isLt t0)] at h16
+    rw [show (4 : Nat) ^ 16 = 2 ^ 32 by decide, Nat.mod_eq_of_lt (BitVec.isLt m0),
+      Nat.mod_eq_of_lt (BitVec.isLt t0)] at h16
     exact h16
   have ht1ToNat : t1.toNat = t0.toNat - m0.toNat := by
-    change (t0 - m0).toNat = t0.toNat - m0.toNat
+    change (t0 - m0).toNat = _
     rw [BitVec.toNat_sub]
     have := BitVec.isLt t0
     omega
-  have hc : ∀ r < 4, (0xCCCCCCCC#32 : BitVec 32).getLsbD (4 * k.val + r) = decide (r ≥ 2) := by
-    intro r hr
-    have hall : (List.range 8).all (fun i => (List.range 4).all (fun j =>
-        (0xCCCCCCCC#32 : BitVec 32).getLsbD (4 * i + j) == decide (j ≥ 2))) = true := by decide
-    exact beq_iff_eq.mp (List.all_eq_true.mp (List.all_eq_true.mp hall k.val
-      (List.mem_range.mpr k.isLt)) r (List.mem_range.mpr hr))
-  have hc0 : (0xCCCCCCCC#32 : BitVec 32).getLsbD (4 * k.val) = false := by
-    simpa using hc 0 (by decide)
+  have hmasks : (List.range 8).all (fun i => (List.range 4).all (fun r =>
+      ((0xCCCCCCCC#32 : BitVec 32).getLsbD (4 * i + r) == decide (r ≥ 2)) &&
+      ((0x55555555#32 : BitVec 32).getLsbD (4 * i + r) == decide (r % 2 = 0)) &&
+      ((0x33333333#32 : BitVec 32).getLsbD (4 * i + r) == decide (r < 2)))) = true := by decide
+  have hm : ∀ r < 4,
+      (0xCCCCCCCC#32 : BitVec 32).getLsbD (4 * k.val + r) = decide (r ≥ 2) ∧
+      (0x55555555#32 : BitVec 32).getLsbD (4 * k.val + r) = decide (r % 2 = 0) ∧
+      (0x33333333#32 : BitVec 32).getLsbD (4 * k.val + r) = decide (r < 2) := fun r hr => by
+    have h := List.all_eq_true.mp (List.all_eq_true.mp hmasks k.val
+      (List.mem_range.mpr k.isLt)) r (List.mem_range.mpr hr)
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    exact ⟨h.1.1, h.1.2, h.2⟩
+  have hm0 := hm 0 (by decide)
+  have hm1 := hm 1 (by decide)
+  have hm2 := hm 2 (by decide)
+  have hm3 := hm 3 (by decide)
+  simp only [Nat.add_zero] at hm0
   have ht0Nib : (t0.toNat / 2 ^ (4 * k.val)) % 16 =
       (if w.getLsbD (4 * k.val) then 1 else 0) +
       2 * (if w.getLsbD (4 * k.val + 1) then 1 else 0) +
       4 * (if !w.getLsbD (4 * k.val + 2) then 1 else 0) +
       8 * (if !w.getLsbD (4 * k.val + 3) then 1 else 0) := by
-    rw [h4bits t0.toNat (4 * k.val), bv32_bit_eq, bv32_bit_eq, bv32_bit_eq, bv32_bit_eq]
-    simp only [t0, BitVec.getLsbD_xor, hc0, hc 1 (by decide), hc 2 (by decide), hc 3 (by decide)]
+    rw [(bv32_lane_bits t0 _).1]
+    simp only [t0, BitVec.getLsbD_xor, hm0.1, hm1.1, hm2.1, hm3.1]
     simp
   have hm0Nib : (m0.toNat / 2 ^ (4 * k.val)) % 16 =
       (if w.getLsbD (4 * k.val + 1) then 1 else 0) +
       4 * (if !w.getLsbD (4 * k.val + 3) then 1 else 0) := by
-    have hm5 : ∀ r < 4,
-        (0x55555555#32 : BitVec 32).getLsbD (4 * k.val + r) = decide (r % 2 = 0) := by
-      intro r hr
-      have hall : (List.range 8).all (fun i => (List.range 4).all (fun j =>
-          (0x55555555#32 : BitVec 32).getLsbD (4 * i + j) ==
-            decide (j % 2 = 0))) = true := by decide
-      exact beq_iff_eq.mp (List.all_eq_true.mp (List.all_eq_true.mp hall k.val
-        (List.mem_range.mpr k.isLt)) r (List.mem_range.mpr hr))
-    have hm50 : (0x55555555#32 : BitVec 32).getLsbD (4 * k.val) = true := by
-      simpa using hm5 0 (by decide)
-    rw [h4bits m0.toNat (4 * k.val), bv32_bit_eq, bv32_bit_eq, bv32_bit_eq, bv32_bit_eq]
+    rw [(bv32_lane_bits m0 _).1]
     simp only [m0, t0, BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_xor,
-      hm50, hm5 1 (by decide), hm5 2 (by decide), hm5 3 (by decide)]
-    rw [show 1 + 4 * k.val = 4 * k.val + 1 by omega,
-      show 1 + (4 * k.val + 2) = 4 * k.val + 3 by omega, hc 1 (by decide), hc 3 (by decide)]
+      hm0.2.1, hm1.2.1, hm2.2.1, hm3.2.1, show 1 + 4 * k.val = 4 * k.val + 1 by omega,
+      show 1 + (4 * k.val + 2) = 4 * k.val + 3 by omega, hm1.1, hm3.1]
     simp
   have ht1Nib : (t1.toNat / 2 ^ (4 * k.val)) % 16 =
       (if w.getLsbD (4 * k.val) then 1 else 0) + (if w.getLsbD (4 * k.val + 1) then 1 else 0) +
       4 * ((if !w.getLsbD (4 * k.val + 2) then 1 else 0) +
         (if !w.getLsbD (4 * k.val + 3) then 1 else 0)) := by
-    rw [ht1ToNat]
     have hlo := cbd2_sub_noBorrow_prefix t0 (2 * k.val) (by omega)
-    rw [← hp4] at hlo
+    rw [show (4 : Nat) ^ (2 * k.val) = 2 ^ (4 * k.val) by
+      rw [show (4 : Nat) = 2 ^ 2 by decide, ← Nat.pow_mul,
+        show 2 * (2 * k.val) = 4 * k.val by omega]] at hlo
     have hlane : (m0.toNat / 2 ^ (4 * k.val)) % 16 ≤ (t0.toNat / 2 ^ (4 * k.val)) % 16 := by
-      rw [ht0Nib, hm0Nib]; split <;> split <;> split <;> split <;> decide
-    rw [nat_div_mod_sub_noBorrow _ _ (2 ^ (4 * k.val)) 16 (Nat.two_pow_pos _) (by decide)
+      rw [ht0Nib, hm0Nib]
+      split <;> split <;> split <;> split <;> decide
+    rw [ht1ToNat, nat_div_mod_sub_noBorrow _ _ (2 ^ (4 * k.val)) 16 (Nat.two_pow_pos _) (by decide)
       hleAll hlo hlane, ht0Nib, hm0Nib]
     split <;> split <;> split <;> split <;> decide
-  have hsumLt : pA.toNat + pB.toNat < 2 ^ 32 := by
-    have h8 := cbd2_add_noCarry_prefix t1 8 (Nat.le_refl _)
-    have hp32 : (16 : Nat) ^ 8 = 2 ^ 32 := by decide
-    rw [hp32, Nat.mod_eq_of_lt (BitVec.isLt pA), Nat.mod_eq_of_lt (BitVec.isLt pB)] at h8
-    exact h8
   have hswarToNat : (swarCbd2Word w).toNat = pA.toNat + pB.toNat := by
-    change (pA + pB).toNat = pA.toNat + pB.toNat
-    rw [BitVec.toNat_add, Nat.mod_eq_of_lt hsumLt]
-  have hm3 : ∀ r < 4, (0x33333333#32 : BitVec 32).getLsbD (4 * k.val + r) = decide (r < 2) := by
-    intro r hr
-    have hall : (List.range 8).all (fun i => (List.range 4).all (fun j =>
-        (0x33333333#32 : BitVec 32).getLsbD (4 * i + j) == decide (j < 2))) = true := by decide
-    exact beq_iff_eq.mp (List.all_eq_true.mp (List.all_eq_true.mp hall k.val
-      (List.mem_range.mpr k.isLt)) r (List.mem_range.mpr hr))
-  have hm30 : (0x33333333#32 : BitVec 32).getLsbD (4 * k.val) = true := by
-    simpa using hm3 0 (by decide)
+    have h8 := cbd2_add_noCarry_prefix t1 8 (Nat.le_refl _)
+    rw [show (16 : Nat) ^ 8 = 2 ^ 32 by decide, Nat.mod_eq_of_lt (BitVec.isLt pA),
+      Nat.mod_eq_of_lt (BitVec.isLt pB)] at h8
+    change (pA + pB).toNat = _
+    rw [BitVec.toNat_add, Nat.mod_eq_of_lt h8]
   have hpANib : (pA.toNat / 2 ^ (4 * k.val)) % 16 = ((t1.toNat / 2 ^ (4 * k.val)) % 16) % 4 := by
-    rw [h4bits pA.toNat (4 * k.val), h4bits t1.toNat (4 * k.val),
-      bv32_bit_eq pA, bv32_bit_eq pA, bv32_bit_eq pA, bv32_bit_eq pA,
-      bv32_bit_eq t1, bv32_bit_eq t1, bv32_bit_eq t1, bv32_bit_eq t1]
-    simp only [pA, BitVec.getLsbD_and, hm30, hm3 1 (by decide), hm3 2 (by decide),
-      hm3 3 (by decide)]
+    rw [(bv32_lane_bits pA _).1, (bv32_lane_bits t1 _).1]
+    simp only [pA, BitVec.getLsbD_and, hm0.2.2, hm1.2.2, hm2.2.2, hm3.2.2]
     cases t1.getLsbD (4 * k.val) <;> cases t1.getLsbD (4 * k.val + 1) <;>
       cases t1.getLsbD (4 * k.val + 2) <;> cases t1.getLsbD (4 * k.val + 3) <;> decide
   have hpBNib : (pB.toNat / 2 ^ (4 * k.val)) % 16 = ((t1.toNat / 2 ^ (4 * k.val)) % 16) / 4 := by
-    rw [h4bits pB.toNat (4 * k.val), h4bits t1.toNat (4 * k.val),
-      bv32_bit_eq pB, bv32_bit_eq pB, bv32_bit_eq pB, bv32_bit_eq pB,
-      bv32_bit_eq t1, bv32_bit_eq t1, bv32_bit_eq t1, bv32_bit_eq t1]
-    simp only [pB, BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight, hm30,
-      hm3 1 (by decide), hm3 2 (by decide), hm3 3 (by decide)]
-    rw [show 2 + 4 * k.val = 4 * k.val + 2 by omega,
-      show 2 + (4 * k.val + 1) = 4 * k.val + 3 by omega]
-    simp only [show decide (2 < 2) = false from rfl, show decide (3 < 2) = false from rfl,
+    rw [(bv32_lane_bits pB _).1, (bv32_lane_bits t1 _).1]
+    simp only [pB, BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight, hm0.2.2, hm1.2.2, hm2.2.2,
+      hm3.2.2, show 2 + 4 * k.val = 4 * k.val + 2 by omega,
+      show 2 + (4 * k.val + 1) = 4 * k.val + 3 by omega,
+      show decide (2 < 2) = false from rfl, show decide (3 < 2) = false from rfl,
       Bool.and_false]
     cases t1.getLsbD (4 * k.val) <;> cases t1.getLsbD (4 * k.val + 1) <;>
       cases t1.getLsbD (4 * k.val + 2) <;> cases t1.getLsbD (4 * k.val + 3) <;> decide
@@ -519,10 +407,12 @@ theorem swarCbd2Word_exact (w : BitVec 32) (k : Fin 8) :
       (if w.getLsbD (4 * k.val) then 1 else 0) + (if w.getLsbD (4 * k.val + 1) then 1 else 0) + 2 -
       (if w.getLsbD (4 * k.val + 2) then 1 else 0) -
       (if w.getLsbD (4 * k.val + 3) then 1 else 0) := by
-    rw [hgt, hswarToNat]
     have hlo := cbd2_add_noCarry_prefix t1 k.val (by omega)
-    rw [← hp16] at hlo
-    rw [nat_div_mod_add_noCarry _ _ (2 ^ (4 * k.val)) 16 (Nat.two_pow_pos _) hlo,
+    rw [show (16 : Nat) ^ k.val = 2 ^ (4 * k.val) by
+      rw [show (16 : Nat) = 2 ^ 4 by decide, ← Nat.pow_mul]] at hlo
+    rw [BitVec.toNat_and, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
+      show (15#32 : BitVec 32).toNat = 2 ^ 4 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod,
+      hswarToNat, nat_div_mod_add_noCarry _ _ (2 ^ (4 * k.val)) 16 (Nat.two_pow_pos _) hlo,
       hpANib, hpBNib, ht1Nib]
     cases w.getLsbD (4 * k.val) <;> cases w.getLsbD (4 * k.val + 1) <;>
       cases w.getLsbD (4 * k.val + 2) <;> cases w.getLsbD (4 * k.val + 3) <;> decide
@@ -553,72 +443,43 @@ def cbd3LaneToCanon (t : BitVec 32) : BitVec 32 :=
   let d := a - b
   d + (d.sshiftRight 31 &&& 3329#32)
 
+private theorem cbd3_cell_eq (v : BitVec 32) (j : Nat) (hj : j < 8) :
+    ((v &&& 0x00249249#32).toNat / 2 ^ (3 * j)) % 8 = if v.getLsbD (3 * j) then 1 else 0 := by
+  have hall : (List.range 8).all (fun i =>
+      (0x00249249#32 : BitVec 32).getLsbD (3 * i) &&
+      !(0x00249249#32 : BitVec 32).getLsbD (3 * i + 1) &&
+      !(0x00249249#32 : BitVec 32).getLsbD (3 * i + 2)) = true := by decide
+  have hm := List.all_eq_true.mp hall j (List.mem_range.mpr hj)
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hm
+  rw [(bv32_lane_bits _ _).2]
+  simp [BitVec.getLsbD_and, hm.1.1, hm.1.2, hm.2]
+
 private theorem cbd3_add_noCarry_prefix (w : BitVec 32) :
     ∀ j ≤ 8, (w &&& 0x00249249#32).toNat % 8 ^ j +
       ((w >>> 1) &&& 0x00249249#32).toNat % 8 ^ j +
-      ((w >>> 2) &&& 0x00249249#32).toNat % 8 ^ j < 8 ^ j := by
-  intro j
-  induction j with
-  | zero =>
-    intro _
-    simp [Nat.mod_one]
-  | succ m ih =>
-    intro hle
-    have hprev := ih (by omega)
-    have hhi : ∀ v : BitVec 32,
-        ((v &&& 0x00249249#32).toNat / 8 ^ m) % 8 ≤ 1 := fun v => by
-      have hp : (8 : Nat) ^ m = 2 ^ (3 * m) := by
-        rw [show (8 : Nat) = 2 ^ 3 by decide, ← Nat.pow_mul]
-      have h1 : ((v &&& 0x00249249#32).toNat / 2 ^ (3 * m + 1)) % 2 = 0 := by
-        rw [bv32_and_mask_eq]
-        have hm0 : ((0x00249249#32 : BitVec 32).toNat / 2 ^ (3 * m + 1)) % 2 = 0 := by
-          have hall : (List.range 8).all (fun i =>
-              ((0x00249249 : Nat) / 2 ^ (3 * i + 1)) % 2 == 0) = true := by decide
-          exact beq_iff_eq.mp (List.all_eq_true.mp hall m (List.mem_range.mpr (by omega)))
-        rw [hm0, Nat.mul_zero]
-      have h2 : ((v &&& 0x00249249#32).toNat / 2 ^ (3 * m + 2)) % 2 = 0 := by
-        rw [bv32_and_mask_eq]
-        have hm0 : ((0x00249249#32 : BitVec 32).toNat / 2 ^ (3 * m + 2)) % 2 = 0 := by
-          have hall : (List.range 8).all (fun i =>
-              ((0x00249249 : Nat) / 2 ^ (3 * i + 2)) % 2 == 0) = true := by decide
-          exact beq_iff_eq.mp (List.all_eq_true.mp hall m (List.mem_range.mpr (by omega)))
-        rw [hm0, Nat.mul_zero]
-      rw [hp]
-      have hd1 : (v &&& 0x00249249#32).toNat / 2 ^ (3 * m + 1) =
-          ((v &&& 0x00249249#32).toNat / 2 ^ (3 * m)) / 2 := by
-        rw [Nat.pow_succ, Nat.div_div_eq_div_mul]
-      have hd2 : (v &&& 0x00249249#32).toNat / 2 ^ (3 * m + 2) =
-          ((v &&& 0x00249249#32).toNat / 2 ^ (3 * m)) / 4 := by
-        rw [show 2 ^ (3 * m + 2) = 2 ^ (3 * m) * 4 by rw [Nat.pow_add],
-          Nat.div_div_eq_div_mul]
-      rw [hd1] at h1
-      rw [hd2] at h2
-      omega
-    have hpow : 8 ^ (m + 1) = 8 ^ m * 8 := Nat.pow_succ 8 m
-    have hb0 := hhi w
-    have hb1 := hhi (w >>> 1)
-    have hb2 := hhi (w >>> 2)
-    rw [hpow, nat_mod_mul_split _ (8 ^ m) 8 (Nat.pow_pos (by decide)) (by decide),
+      ((w >>> 2) &&& 0x00249249#32).toNat % 8 ^ j < 8 ^ j
+  | 0, _ => by simp [Nat.mod_one]
+  | m + 1, hle => by
+    have hprev := cbd3_add_noCarry_prefix w m (by omega)
+    have hhi : ∀ v : BitVec 32, ((v &&& 0x00249249#32).toNat / 8 ^ m) % 8 ≤ 1 := fun v => by
+      rw [show (8 : Nat) ^ m = 2 ^ (3 * m) by rw [show (8 : Nat) = 2 ^ 3 by decide, ← Nat.pow_mul],
+        cbd3_cell_eq v m (by omega)]
+      split <;> decide
+    rw [Nat.pow_succ, nat_mod_mul_split _ (8 ^ m) 8 (Nat.pow_pos (by decide)) (by decide),
       nat_mod_mul_split _ (8 ^ m) 8 (Nat.pow_pos (by decide)) (by decide),
       nat_mod_mul_split _ (8 ^ m) 8 (Nat.pow_pos (by decide)) (by decide)]
-    have hle3 : ((w &&& 0x00249249#32).toNat / 8 ^ m) % 8 +
-        (((w >>> 1) &&& 0x00249249#32).toNat / 8 ^ m) % 8 +
-        (((w >>> 2) &&& 0x00249249#32).toNat / 8 ^ m) % 8 ≤ 3 := by omega
-    have hmul : 8 ^ m * (((w &&& 0x00249249#32).toNat / 8 ^ m) % 8 +
-        (((w >>> 1) &&& 0x00249249#32).toNat / 8 ^ m) % 8 +
-        (((w >>> 2) &&& 0x00249249#32).toNat / 8 ^ m) % 8) ≤ 8 ^ m * 3 :=
-      Nat.mul_le_mul_left _ hle3
-    have hdist : 8 ^ m * (((w &&& 0x00249249#32).toNat / 8 ^ m) % 8) +
+    have h0 := hhi w
+    have h1 := hhi (w >>> 1)
+    have h2 := hhi (w >>> 2)
+    have hmul : 8 ^ m * (((w &&& 0x00249249#32).toNat / 8 ^ m) % 8) +
         8 ^ m * ((((w >>> 1) &&& 0x00249249#32).toNat / 8 ^ m) % 8) +
-        8 ^ m * ((((w >>> 2) &&& 0x00249249#32).toNat / 8 ^ m) % 8) =
-        8 ^ m * (((w &&& 0x00249249#32).toNat / 8 ^ m) % 8 +
-          (((w >>> 1) &&& 0x00249249#32).toNat / 8 ^ m) % 8 +
-          (((w >>> 2) &&& 0x00249249#32).toNat / 8 ^ m) % 8) := by
-      rw [Nat.mul_add, Nat.mul_add]
-    have hmul2 : 8 ^ m * 3 + 8 ^ m ≤ 8 ^ m * 8 := by
-      have : 8 ^ m * 3 + 8 ^ m = 8 ^ m * 4 := by omega
-      rw [this]
-      exact Nat.mul_le_mul_left _ (by decide)
+        8 ^ m * ((((w >>> 2) &&& 0x00249249#32).toNat / 8 ^ m) % 8) + 8 ^ m ≤ 8 ^ m * 8 := by
+      rw [← Nat.mul_add, ← Nat.mul_add]
+      have := Nat.mul_le_mul_left (8 ^ m) (show ((w &&& 0x00249249#32).toNat / 8 ^ m) % 8 +
+        (((w >>> 1) &&& 0x00249249#32).toNat / 8 ^ m) % 8 +
+        (((w >>> 2) &&& 0x00249249#32).toNat / 8 ^ m) % 8 + 1 ≤ 8 by omega)
+      rw [Nat.mul_add_one] at this
+      exact this
     omega
 
 theorem swarCbd3Word_exact (w : BitVec 32) (k : Fin 4) :
@@ -632,89 +493,50 @@ theorem swarCbd3Word_exact (w : BitVec 32) (k : Fin 4) :
   let x1 := (w >>> 1) &&& 0x00249249#32
   let x2 := (w >>> 2) &&& 0x00249249#32
   have hlt24 : ∀ v : BitVec 32, (v &&& 0x00249249#32).toNat < 2 ^ 24 := fun v => by
-    have hle : (v &&& 0x00249249#32).toNat ≤ 0x00249249 := by
+    have : (v &&& 0x00249249#32).toNat ≤ 0x00249249 := by
       rw [BitVec.toNat_and]
       exact Nat.and_le_right
     omega
-  have hsumLt : x0.toNat + x1.toNat + x2.toNat < 2 ^ 32 := by
+  have hswarToNat : (swarCbd3Word w).toNat = x0.toNat + x1.toNat + x2.toNat := by
     have h0 : x0.toNat < 2 ^ 24 := hlt24 w
     have h1 : x1.toNat < 2 ^ 24 := hlt24 (w >>> 1)
     have h2 : x2.toNat < 2 ^ 24 := hlt24 (w >>> 2)
-    omega
-  have hswarToNat : (swarCbd3Word w).toNat = x0.toNat + x1.toNat + x2.toNat := by
-    change ((x0 + x1) + x2).toNat = x0.toNat + x1.toNat + x2.toNat
-    have h01 : x0.toNat + x1.toNat < 2 ^ 32 := by omega
-    rw [BitVec.toNat_add, BitVec.toNat_add, Nat.mod_eq_of_lt h01, Nat.mod_eq_of_lt hsumLt]
-  have htri : ∀ (j : Nat), j < 8 →
+    change ((x0 + x1) + x2).toNat = _
+    rw [BitVec.toNat_add, BitVec.toNat_add, Nat.mod_eq_of_lt (by omega),
+      Nat.mod_eq_of_lt (by omega)]
+  have htri : ∀ j < 8,
       ((swarCbd3Word w >>> (3 * j)) &&& 7#32) =
         BitVec.ofNat 32 ((if w.getLsbD (3 * j) then 1 else 0) +
-          (if w.getLsbD (3 * j + 1) then 1 else 0) +
-          (if w.getLsbD (3 * j + 2) then 1 else 0)) := by
+          (if w.getLsbD (3 * j + 1) then 1 else 0) + (if w.getLsbD (3 * j + 2) then 1 else 0)) := by
     intro j hj
-    have hp8 : 2 ^ (3 * j) = 8 ^ j := by rw [show (8 : Nat) = 2 ^ 3 by decide, ← Nat.pow_mul]
-    have hgt7 : ((swarCbd3Word w >>> (3 * j)) &&& 7#32).toNat =
-        ((swarCbd3Word w).toNat / 2 ^ (3 * j)) % 8 := by
-      rw [BitVec.toNat_and, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
-        show (7#32 : BitVec 32).toNat = 2 ^ 3 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
     have hlo : x0.toNat % 2 ^ (3 * j) + x1.toNat % 2 ^ (3 * j) + x2.toNat % 2 ^ (3 * j) <
         2 ^ (3 * j) := by
       have h := cbd3_add_noCarry_prefix w j (by omega)
-      rwa [← hp8] at h
+      rwa [show (8 : Nat) ^ j = 2 ^ (3 * j) by
+        rw [show (8 : Nat) = 2 ^ 3 by decide, ← Nat.pow_mul]] at h
     have hlo01 : x0.toNat % 2 ^ (3 * j) + x1.toNat % 2 ^ (3 * j) < 2 ^ (3 * j) := by omega
-    have hmod01 : (x0.toNat + x1.toNat) % 2 ^ (3 * j) =
-        x0.toNat % 2 ^ (3 * j) + x1.toNat % 2 ^ (3 * j) := by
-      rw [Nat.add_mod, Nat.mod_eq_of_lt hlo01]
     have hlo012 : (x0.toNat + x1.toNat) % 2 ^ (3 * j) + x2.toNat % 2 ^ (3 * j) < 2 ^ (3 * j) := by
-      rw [hmod01]
+      rw [Nat.add_mod, Nat.mod_eq_of_lt hlo01]
       exact hlo
-    have hdiv : ((x0.toNat + x1.toNat + x2.toNat) / 2 ^ (3 * j)) % 8 =
-        ((x0.toNat / 2 ^ (3 * j)) % 8 + (x1.toNat / 2 ^ (3 * j)) % 8 +
-          (x2.toNat / 2 ^ (3 * j)) % 8) % 8 := by
-      rw [nat_div_mod_add_noCarry _ _ (2 ^ (3 * j)) 8 (Nat.two_pow_pos _) hlo012,
-        nat_div_mod_add_noCarry _ _ (2 ^ (3 * j)) 8 (Nat.two_pow_pos _) hlo01,
-        Nat.mod_add_mod]
-    have hcell : ∀ (v : BitVec 32),
-        ((v &&& 0x00249249#32).toNat / 2 ^ (3 * j)) % 8 = if v.getLsbD (3 * j) then 1 else 0 := by
-      intro v
-      have h3bits : ∀ a : Nat,
-          (a / 2 ^ (3 * j)) % 8 =
-            (a / 2 ^ (3 * j)) % 2 + 2 * ((a / 2 ^ (3 * j + 1)) % 2) +
-            4 * ((a / 2 ^ (3 * j + 2)) % 2) := fun a => by
-        have h1 : a / 2 ^ (3 * j + 1) = (a / 2 ^ (3 * j)) / 2 := by
-          rw [Nat.pow_succ, Nat.div_div_eq_div_mul]
-        have h2 : a / 2 ^ (3 * j + 2) = (a / 2 ^ (3 * j)) / 4 := by
-          rw [show 2 ^ (3 * j + 2) = 2 ^ (3 * j) * 4 by rw [Nat.pow_add],
-            Nat.div_div_eq_div_mul]
-        rw [h1, h2]
-        omega
-      have hm : ∀ r < 3, (0x00249249#32 : BitVec 32).getLsbD (3 * j + r) = decide (r = 0) := by
-        intro r hr
-        have hall : (List.range 8).all (fun i => (List.range 3).all (fun t =>
-            (0x00249249#32 : BitVec 32).getLsbD (3 * i + t) == decide (t = 0))) = true := by decide
-        exact beq_iff_eq.mp (List.all_eq_true.mp (List.all_eq_true.mp hall j
-          (List.mem_range.mpr hj)) r (List.mem_range.mpr hr))
-      have hm0 : (0x00249249#32 : BitVec 32).getLsbD (3 * j) = true := by
-        simpa using hm 0 (by decide)
-      rw [h3bits, bv32_bit_eq, bv32_bit_eq, bv32_bit_eq]
-      simp only [BitVec.getLsbD_and, hm0, hm 1 (by decide), hm 2 (by decide)]
-      simp
     apply BitVec.eq_of_toNat_eq
-    rw [hgt7, hswarToNat, hdiv, hcell w, hcell (w >>> 1), hcell (w >>> 2), BitVec.toNat_ofNat]
+    rw [BitVec.toNat_and, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
+      show (7#32 : BitVec 32).toNat = 2 ^ 3 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod,
+      hswarToNat, nat_div_mod_add_noCarry _ _ (2 ^ (3 * j)) 8 (Nat.two_pow_pos _) hlo012,
+      nat_div_mod_add_noCarry _ _ (2 ^ (3 * j)) 8 (Nat.two_pow_pos _) hlo01, Nat.mod_add_mod,
+      cbd3_cell_eq w j hj, cbd3_cell_eq (w >>> 1) j hj, cbd3_cell_eq (w >>> 2) j hj,
+      BitVec.toNat_ofNat]
     simp only [BitVec.getLsbD_ushiftRight, Nat.add_comm 1 (3 * j), Nat.add_comm 2 (3 * j)]
     cases w.getLsbD (3 * j) <;> cases w.getLsbD (3 * j + 1) <;>
       cases w.getLsbD (3 * j + 2) <;> decide
-  have ha := htri (2 * k.val) (by omega)
-  have hb := htri (2 * k.val + 1) (by omega)
   have hsh : (swarCbd3Word w >>> (6 * k.val)) >>> 3 = swarCbd3Word w >>> (3 * (2 * k.val + 1)) := by
     apply BitVec.eq_of_getLsbD_eq
-    intro i hi
+    intro i _
     simp only [BitVec.getLsbD_ushiftRight]
     congr 1
     omega
   dsimp only [cbd3LaneToCanon, mlkemQ]
-  rw [hsh, show 6 * k.val = 3 * (2 * k.val) by omega, ha, hb]
-  rw [show 3 * (2 * k.val) + 1 = 3 * (2 * k.val) + 1 from rfl,
-    show 3 * (2 * k.val + 1) = 3 * (2 * k.val) + 3 by omega,
+  rw [hsh, show 6 * k.val = 3 * (2 * k.val) by omega, htri (2 * k.val) (by omega),
+    htri (2 * k.val + 1) (by omega), show 3 * (2 * k.val + 1) = 3 * (2 * k.val) + 3 by omega,
     show 3 * (2 * k.val) + 3 + 1 = 3 * (2 * k.val) + 4 by omega,
     show 3 * (2 * k.val) + 3 + 2 = 3 * (2 * k.val) + 5 by omega]
   cases w.getLsbD (3 * (2 * k.val)) <;> cases w.getLsbD (3 * (2 * k.val) + 1) <;>
@@ -727,36 +549,31 @@ For EVERY 12-bit candidate `x < 4096` and EVERY accumulator `acc : BitVec 32`,
 `MlKem768.byteDecode12Checked` with zero secret-dependent branches! -/
 theorem dec12_chk_step_exact (acc x : BitVec 32) (hx : x.toNat < 4096) :
     (acc &&& (x - 3329#32)).msb = (acc.msb && decide (x.toNat < mlkemQ)) := by
-  have hsub : (x - 3329#32).msb = decide (x.toNat < 3329) := by
-    rw [BitVec.msb_eq_getLsbD_last]
-    have hlt : x.toNat < 4096 := hx
-    by_cases hq : x.toNat < 3329
-    · simp only [hq, decide_true, BitVec.getLsbD, BitVec.toNat_sub, BitVec.toNat_ofNat,
-        Nat.testBit_eq_decide_div_mod_eq, decide_eq_true_eq]
-      omega
-    · simp only [hq, decide_false, BitVec.getLsbD, BitVec.toNat_sub, BitVec.toNat_ofNat,
-        Nat.testBit_eq_decide_div_mod_eq, decide_eq_false_iff_not]
-      omega
-  rw [BitVec.msb_and, hsub]
-  rfl
+  rw [BitVec.msb_and]
+  congr 1
+  rw [BitVec.msb_eq_getLsbD_last]
+  simp only [BitVec.getLsbD, BitVec.toNat_sub, BitVec.toNat_ofNat, Nat.testBit_eq_decide_div_mod_eq,
+    mlkemQ]
+  by_cases hq : x.toNat < 3329
+  · simp only [hq, decide_true, decide_eq_true_eq]
+    omega
+  · simp only [hq, decide_false, decide_eq_false_iff_not]
+    omega
 
 /-- Final invalid-flag extraction `((acc >>> 31) ^^^ 1#32)` equals `0#32` iff `acc.msb = true`. -/
 theorem dec12_chk_final_exact (acc : BitVec 32) :
     ((acc >>> 31) ^^^ 1#32 = 0#32) ↔ acc.msb = true := by
-  constructor <;> intro h
-  · have hb := congrArg (fun v => v.getLsbD 0) h
-    rw [BitVec.msb_eq_getLsbD_last]
-    simpa [BitVec.getLsbD_xor, BitVec.getLsbD_ushiftRight] using hb
-  · rw [BitVec.msb_eq_getLsbD_last] at h
+  rw [BitVec.msb_eq_getLsbD_last]
+  constructor
+  · intro h
+    simpa [BitVec.getLsbD_xor, BitVec.getLsbD_ushiftRight] using congrArg (·.getLsbD 0) h
+  · intro h
     apply BitVec.eq_of_getLsbD_eq
     intro i hi
     by_cases hi0 : i = 0
     · subst hi0
       simp [h]
-    · simp only [BitVec.getLsbD_xor, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_one,
-        BitVec.getLsbD_zero, hi0, decide_false]
-      have hge : 32 ≤ 31 + i := by omega
-      simp [BitVec.getLsbD_of_ge acc _ hge]
+    · simp [hi0, BitVec.getLsbD_of_ge acc _ (by omega : 32 ≤ 31 + i)]
 
 /-! ## 2. Machine-Code `dec12_chk` (`subrDec12E2`, 36B Relocated to All 12 `k4_1bio_*` Binaries) -/
 
@@ -812,32 +629,23 @@ theorem subrDec12E2_hasPubLeak (baseAddr : BitVec 32)
           Eq ((UInt16.ofBitVec (c1.extractLsb' 0 16)).At (ptr + 2#32)) ⋆ R))
       (fun pub => dec12E2Leak baseAddr pub.2 pub.1.1) := by
   have hsz36 : subrDec12E2.size = 36 := rfl
-  have hchk0 : checkStraightLineBlock Config.rv32imc subrDec12E2 0#32 (Int64.ofNat 0)
-      dec12E2AluBlock = true := by decide
   have hchk := checkStraightLineBlock_reloc (subr := subrDec12E2) hal (hsz36.symm ▸ hfit)
-    dec12E2AluBlock 0 (by decide) hchk0
-  have hfdSw : fetchDecode Config.rv32imc subrDec12E2 baseAddr (pc64 (baseAddr + 30#32)) =
-      some (2, ⟨.SW .a3 ⟨.a0, 0⟩⟩) := by
-    rw [show (30#32 : BitVec 32) = BitVec.ofNat 32 30 from rfl,
-      fetchDecode_reloc (subr := subrDec12E2) hal (hsz36.symm ▸ hfit) (by decide)]
-    decide
-  have hfdAdd : fetchDecode Config.rv32imc subrDec12E2 baseAddr (pc64 (baseAddr + 32#32)) =
-      some (2, ⟨.ADDI .a0 .a0 4⟩) := by
-    rw [show (32#32 : BitVec 32) = BitVec.ofNat 32 32 from rfl,
-      fetchDecode_reloc (subr := subrDec12E2) hal (hsz36.symm ▸ hfit) (by decide)]
-    decide
-  have hfdJr : fetchDecode Config.rv32imc subrDec12E2 baseAddr (pc64 (baseAddr + 34#32)) =
-      some (2, ⟨.JALR .x0 .ra 0⟩) := by
-    rw [show (34#32 : BitVec 32) = BitVec.ofNat 32 34 from rfl,
-      fetchDecode_reloc (subr := subrDec12E2) hal (hsz36.symm ▸ hfit) (by decide)]
-    decide
+    dec12E2AluBlock 0 (by decide) (by decide)
+  have hfd : ∀ (off : Nat) (r : Option (Nat × Instr)), off < 36 →
+      fetchDecode Config.rv32imc subrDec12E2 0#32 (Int64.ofNat off) = r →
+      fetchDecode Config.rv32imc subrDec12E2 baseAddr (pc64 (baseAddr + BitVec.ofNat 32 off)) = r :=
+    fun off r hoff h0 => by
+      rw [fetchDecode_reloc (subr := subrDec12E2) hal (hsz36.symm ▸ hfit) hoff]
+      exact h0
+  have hfdSw := hfd 30 (some (2, ⟨.SW .a3 ⟨.a0, 0⟩⟩)) (by decide) (by decide)
+  have hfdAdd := hfd 32 (some (2, ⟨.ADDI .a0 .a0 4⟩)) (by decide) (by decide)
+  have hfdJr := hfd 34 (some (2, ⟨.JALR .x0 .ra 0⟩)) (by decide) (by decide)
   refine ByteHasPubLeakAt.of_nil (fun pub => pub.1.2)
     fun ⟨ra, ptr⟩ ⟨w24, acc, oldW, R, s⟩ ⟨hpal, hmem⟩ => ?_
   dsimp only at hmem ⊢
   rcases s with ⟨⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16,
     x17, x18, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x30, x31⟩, dm, csrs⟩
-  have hpc0 : pc64 baseAddr = pc64 (baseAddr + BitVec.ofNat 32 0) := by simp [pc64]
-  rw [hpc0]
+  rw [show pc64 baseAddr = pc64 (baseAddr + BitVec.ofNat 32 0) by simp [pc64]]
   apply straightLineBlock_cont hchk
   dsimp only [dec12E2AluBlock, execStraightLineCT, execDecodedCT, execDecoded, Instr.interp,
     Directive.interp, Operation.interp, MachineData.setReg, ConstExpr.interp!, RegFile.get,
@@ -853,8 +661,7 @@ theorem subrDec12E2_hasPubLeak (baseAddr : BitVec 32)
   simp only [hpcStep, Nat.zero_add, Nat.reduceAdd]
   refine byteStepCT_fetch_step hfdSw ?_
   kstep_bct_norm
-  have hadd0 : ptr + (0 : Int64).toBitVec.setWidth 32 = ptr := BitVec.add_zero ptr
-  rw [hadd0]
+  rw [show ptr + (0 : Int64).toBitVec.setWidth 32 = ptr from BitVec.add_zero ptr]
   refine store_all_u32_sep_cont (old := oldW) hmem hpal fun dm1 hdm1 => ?_
   kstep_bct_norm
   simp only [hpcStep, Nat.reduceAdd]
@@ -863,43 +670,28 @@ theorem subrDec12E2_hasPubLeak (baseAddr : BitVec 32)
   simp only [hpcStep, Nat.reduceAdd]
   refine byteStepCT_fetch_step hfdJr ?_
   kstep_bct_norm
-  have haddRa : ra.1 + (0 : Int64).toBitVec.setWidth 32 = ra.1 := BitVec.add_zero ra.1
   have hpcRa :
       BitVec.setWidth 32 (Int64.ofBitVec (BitVec.zeroExtend 64 (ra.1 &&& ~~~1#32))).toBitVec =
       ra.1 &&& ~~~1#32 := pc64_sw32 (ra.1 &&& ~~~1#32)
-  have heven : (ra.1 &&& ~~~1#32).toNat % 2 = 0 := by wnf_omega
-  simp only [haddRa, hpcRa, ↓reduceIte, heven, Kraken.Effects.All]
-  have hc0Lt : (w24 &&& 0x0FFF#32).toNat < 4096 := by wnf_omega
-  have hc1Lt : ((w24 >>> 12) &&& 0x0FFF#32).toNat < 4096 := by wnf_omega
+  simp only [show ra.1 + (0 : Int64).toBitVec.setWidth 32 = ra.1 from BitVec.add_zero ra.1,
+    hpcRa, ↓reduceIte, show (ra.1 &&& ~~~1#32).toNat % 2 = 0 by wnf_omega, Kraken.Effects.All]
   have hmsb : ((acc &&& ((w24 &&& 0x0FFF#32) - 3329#32)) &&&
       (((w24 >>> 12) &&& 0x0FFF#32) - 3329#32)).msb =
       (acc.msb && decide ((w24 &&& 0x0FFF#32).toNat < mlkemQ) &&
         decide (((w24 >>> 12) &&& 0x0FFF#32).toNat < mlkemQ)) := by
-    rw [dec12_chk_step_exact _ _ hc1Lt, dec12_chk_step_exact _ _ hc0Lt]
-  have hwSplit :
-      Eq ((UInt32.ofBitVec (((w24 &&& 0x0FFF#32) |||
-        (((w24 >>> 12) &&& 0x0FFF#32) <<< 16)).setWidth 32)).At ptr) =
-      Eq ((UInt16.ofBitVec ((w24 &&& 0x0FFF#32).extractLsb' 0 16)).At ptr) ⋆
-      Eq ((UInt16.ofBitVec (((w24 >>> 12) &&& 0x0FFF#32).extractLsb' 0 16)).At (ptr + 2#32)) := by
-    have hs := u32_At_eq_u16_sep
-      (UInt32.ofBitVec
-        (((w24 &&& 0x0FFF#32) ||| (((w24 >>> 12) &&& 0x0FFF#32) <<< 16)).setWidth 32))
-      ptr
-    have h0 : ((UInt32.ofBitVec (((w24 &&& 0x0FFF#32) |||
-        (((w24 >>> 12) &&& 0x0FFF#32) <<< 16)).setWidth 32)).toBitVec.extractLsb' 0 16) =
-        (w24 &&& 0x0FFF#32).extractLsb' 0 16 := by wnf_omega
-    have h1 : ((UInt32.ofBitVec (((w24 &&& 0x0FFF#32) |||
-        (((w24 >>> 12) &&& 0x0FFF#32) <<< 16)).setWidth 32)).toBitVec.extractLsb' 16 16) =
-        ((w24 >>> 12) &&& 0x0FFF#32).extractLsb' 0 16 := by wnf_omega
-    rwa [h0, h1] at hs
+    rw [dec12_chk_step_exact _ _ (by wnf_omega), dec12_chk_step_exact _ _ (by wnf_omega)]
   have hdm1' : dm1 =⋆
       Eq ((UInt16.ofBitVec ((w24 &&& 0x0FFF#32).extractLsb' 0 16)).At ptr) ⋆
       Eq ((UInt16.ofBitVec
         (((w24 >>> 12) &&& 0x0FFF#32).extractLsb' 0 16)).At (ptr + 2#32)) ⋆ R := by
-    change (Eq ((UInt32.ofBitVec (((w24 &&& 0x0FFF#32) |||
-      (((w24 >>> 12) &&& 0x0FFF#32) <<< 16)).setWidth 32)).At ptr) ⋆ R) dm1 at hdm1
-    rw [hwSplit] at hdm1
-    exact hdm1
+    let w32 := UInt32.ofBitVec
+      (((w24 &&& 0x0FFF#32) ||| (((w24 >>> 12) &&& 0x0FFF#32) <<< 16)).setWidth 32)
+    have hs := u32_At_eq_u16_sep w32 ptr
+    rw [show w32.toBitVec.extractLsb' 0 16 = (w24 &&& 0x0FFF#32).extractLsb' 0 16 by wnf_omega,
+      show w32.toBitVec.extractLsb' 16 16 =
+        ((w24 >>> 12) &&& 0x0FFF#32).extractLsb' 0 16 by wnf_omega] at hs
+    change (Eq (w32.At ptr) ⋆ R) dm1 at hdm1
+    rwa [hs] at hdm1
   refine .done _ ⟨rfl, ⟨rfl, rfl, rfl, rfl, rfl, hmsb, hdm1'⟩, ?_⟩
   simp only [dec12E2Leak, pc64_sw32, BitVec.add_zero]
 
