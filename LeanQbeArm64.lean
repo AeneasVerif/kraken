@@ -263,6 +263,17 @@ public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepExactRat.SBatch00
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepExactRat.SBatch01
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepMinkowskiCert
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepMinkowskiProd
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepNurbsSsi
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepNurbsSsi.Bounds
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepNurbsSsi.Cert
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepNurbsSsi.Chk0
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepNurbsSsi.Enc0
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepNurbsSsi.Lit
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepNurbsSsi.Meta
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepNurbsSsi.SBatch00
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepNurbsSsi.SBatch01
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepNurbsSsi.SBatch02
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepNurbsSsiSoundness
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPolyBoolTotal
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepProfileProd
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepProfilesCert
