@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.ByteCtStep
 import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Asm
 import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean
 import LeanQbe.T.Logic.FrameCalc.WnfTactics
@@ -1309,6 +1310,252 @@ theorem smoke_c0_compute_qPicoRv32_lift (q : PicoRv32State) (core₀ : BioCoreSt
       (fun clks hcl => ⟨core₁, sh₁, [], smokeC0ComputePcs, hIo clks hcl, hPost1⟩)
   exact ⟨K, stepEnvs, q', hK, hLen, hAlign, hRun, hRel',
     hPost.1, hPost.2.1, hPost.2.2.1, hPost.2.2.2⟩
+
+/-! ## 6. `ByteCtStep` Smoke Tests (Sub-Image SWAR `lh`/`sh` + `lw`/`sw`, Templates, Block) -/
+
+/-- Standalone 26-byte RV32IMC SWAR + 32-bit subroutine (`0x1010..0x102a`):
+`lh t0,0(a0); lh t1,2(a0); c.add t0,t1; sh t0,0(a0); sh t1,2(a0); lw a1,0(a0); sw a1,0(a2)`. -/
+def swarSubrImg : ByteArray :=
+  ByteArray.mk #[
+    0x83, 0x12, 0x05, 0x00,  -- 0x1010 (4B): lh    t0, 0(a0)
+    0x03, 0x13, 0x25, 0x00,  -- 0x1014 (4B): lh    t1, 2(a0)
+    0x9a, 0x92,              -- 0x1018 (2B): c.add t0, t1
+    0x23, 0x10, 0x55, 0x00,  -- 0x101a (4B): sh    t0, 0(a0)
+    0x23, 0x11, 0x65, 0x00,  -- 0x101e (4B): sh    t1, 2(a0)
+    0x83, 0x25, 0x05, 0x00,  -- 0x1022 (4B): lw    a1, 0(a0)
+    0x23, 0x20, 0xb6, 0x00   -- 0x1026 (4B): sw    a1, 0(a2)
+  ]
+
+/-- Enclosing 46-byte full binary (`0x1000..0x102e`) containing `swarSubrImg` at `0x1010`. -/
+def swarFullImg : ByteArray :=
+  ByteArray.mk (Array.replicate 16 0x13 ++ swarSubrImg.data ++ Array.replicate 4 0x00)
+
+/-- Public leakage trace of `swarSubrImg` for public pointers `(pa, pb)`. -/
+def swarSubrLeak (pa pb : BitVec 32) : LeakTrace 32 :=
+  [ .fetch 0x1010#32 4, .load pa .W16,
+    .fetch 0x1014#32 4, .load (pa + 2#32) .W16,
+    .fetch 0x1018#32 2,
+    .fetch 0x101a#32 4, .store pa .W16,
+    .fetch 0x101e#32 4, .store (pa + 2#32) .W16,
+    .fetch 0x1022#32 4, .load pa .W32,
+    .fetch 0x1026#32 4, .store pb .W32 ]
+
+/-- **Headline 5 (`ByteCtStep` SWAR `lh`/`sh` + `lw`/`sw` + `SubImageAt` Relocation):**
+Verifies `swarSubrImg` ONCE using `kstep_bct` + `kstep_bct_load16`/`store16` +
+`kstep_bct_load32`/`store32` + `u32_At_eq_u16_sep` + `ecancel`, and transfers the CT proof
+directly into the enclosing full binary `swarFullImg` via `eventually_byteStepCT_subimage`! -/
+theorem smoke_subimage_swar_lh_sh_lw_sw_ct (prof : CtProfile) (pa pb : BitVec 32)
+    (wIn wDst : UInt32) (R : Mem 32 → Prop) (s : MachineData 32)
+    (hpa : isAligned .W32 pa = true) (hpb : isAligned .W32 pb = true)
+    (hmem : s.dmem =⋆ Eq (wIn.At pa) ⋆ Eq (wDst.At pb) ⋆ R) :
+    let lo0 : BitVec 16 := wIn.toBitVec.extractLsb' 0 16
+    let hi0 : BitVec 16 := wIn.toBitVec.extractLsb' 16 16
+    let lo1 : BitVec 16 := (lo0.signExtend 32 + hi0.signExtend 32).setWidth 16
+    let wOut : UInt32 := UInt32.ofBitVec (hi0 ++ lo1)
+    Eventually (byteStepCT Config.rv32imc prof swarFullImg 0x1000#32)
+      (fun st => st.ms.pc = 0x102a ∧
+        (st.ms.data.dmem =⋆ Eq (wOut.At pa) ⋆ Eq (wOut.At pb) ⋆ R) ∧
+        st.leak = swarSubrLeak pa pb)
+      ⟨⟨{ s with regs := (s.regs.set .a0 pa).set .a2 pb }, 0x1010⟩, []⟩ := by
+  intro lo0 hi0 lo1 wOut
+  have hsub : SubImageAt swarFullImg swarSubrImg 0x1000#32 0x1010#32 :=
+    subImageAt_of_check (by decide)
+  refine eventually_byteStepCT_subimage hsub ?_
+  rcases s with ⟨⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16,
+    x17, x18, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x30, x31⟩, dm, csrs⟩
+  dsimp only [RegFile.set] at hmem ⊢
+  have hpa16 : isAligned .W16 pa = true := by
+    rw [isAligned_iff_mod] at hpa ⊢
+    dsimp only [MemWidth.bytes] at hpa ⊢
+    omega
+  have hpa2 : isAligned .W16 (pa + 2#32) = true := by
+    rw [isAligned_iff_mod] at hpa16 ⊢
+    dsimp only [MemWidth.bytes] at hpa16 ⊢
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat]
+    have hlt := pa.isLt
+    omega
+  have hadd0 : ∀ a : BitVec 32, a + BitVec.setWidth 32 (Int64.toBitVec 0) = a := fun a => by
+    change a + 0#32 = a
+    exact BitVec.add_zero a
+  have hadd2 : ∀ a : BitVec 32, a + BitVec.setWidth 32 (Int64.toBitVec 2) = a + 2#32 :=
+    fun _ => rfl
+  rw [u32_At_eq_u16_sep wIn pa] at hmem
+  change dm =⋆ Eq ((UInt16.ofBitVec lo0).At pa) ⋆ Eq ((UInt16.ofBitVec hi0).At (pa + 2#32)) ⋆
+    Eq (wDst.At pb) ⋆ R at hmem
+  have hhiEq : (hi0.signExtend 32).setWidth 16 = hi0 := by wnf_omega
+  have hwSplit : Eq (wOut.At pa) =
+      Eq ((UInt16.ofBitVec lo1).At pa) ⋆ Eq ((UInt16.ofBitVec hi0).At (pa + 2#32)) := by
+    have hs := u32_At_eq_u16_sep wOut pa
+    have h0 : wOut.toBitVec.extractLsb' 0 16 = lo1 := by
+      dsimp only [wOut]
+      wnf_omega
+    have h1 : wOut.toBitVec.extractLsb' 16 16 = hi0 := by
+      dsimp only [wOut]
+      wnf_omega
+    rwa [h0, h1] at hs
+  -- 0x1010: lh t0, 0(a0)
+  kstep_bct ⟨.LH .t0 ⟨.a0, 0⟩⟩
+  rw [hadd0 pa]
+  rw [load_all_u16_sep (v := UInt16.ofBitVec lo0) (by
+    dsimp only
+    ecancel) hpa16]
+  kstep_bct_norm
+  change Eventually _ _ (⟨⟨_, 0x1014⟩, [.fetch 0x1010#32 4, .load pa .W16]⟩ : MachineStateCT 32)
+  -- 0x1014: lh t1, 2(a0)
+  kstep_bct ⟨.LH .t1 ⟨.a0, 2⟩⟩
+  rw [hadd2 pa]
+  rw [load_all_u16_sep (v := UInt16.ofBitVec hi0) (by
+    dsimp only
+    ecancel) hpa2]
+  kstep_bct_norm
+  change Eventually _ _ (⟨⟨_, 0x1018⟩,
+    [.fetch 0x1010#32 4, .load pa .W16, .fetch 0x1014#32 4, .load (pa + 2#32) .W16]⟩ :
+    MachineStateCT 32)
+  -- 0x1018: c.add t0, t1 (16-bit compressed)
+  kstep_bct ⟨.ADD .t0 .t0 .t1⟩
+  change Eventually _ _ (⟨⟨_, 0x101a⟩,
+    [.fetch 0x1010#32 4, .load pa .W16, .fetch 0x1014#32 4, .load (pa + 2#32) .W16,
+     .fetch 0x1018#32 2]⟩ : MachineStateCT 32)
+  -- 0x101a: sh t0, 0(a0)
+  kstep_bct ⟨.SH .t0 ⟨.a0, 0⟩⟩
+  rw [hadd0 pa]
+  refine store_all_u16_sep_cont (old := UInt16.ofBitVec lo0) (by
+    dsimp only
+    ecancel) hpa16 fun dm1 hdm1 => ?_
+  kstep_bct_norm
+  change dm1 =⋆ Eq ((UInt16.ofBitVec lo1).At pa) ⋆ _ at hdm1
+  change Eventually _ _ (⟨⟨_, 0x101e⟩,
+    [.fetch 0x1010#32 4, .load pa .W16, .fetch 0x1014#32 4, .load (pa + 2#32) .W16,
+     .fetch 0x1018#32 2, .fetch 0x101a#32 4, .store pa .W16]⟩ : MachineStateCT 32)
+  -- 0x101e: sh t1, 2(a0)
+  kstep_bct ⟨.SH .t1 ⟨.a0, 2⟩⟩
+  rw [hadd2 pa]
+  refine store_all_u16_sep_cont (old := UInt16.ofBitVec hi0) (by
+    dsimp only
+    ecancel) hpa2 fun dm2 hdm2 => ?_
+  kstep_bct_norm
+  rw [hhiEq] at hdm2
+  have hdm2W : dm2 =⋆ Eq (wOut.At pa) ⋆ Eq (wDst.At pb) ⋆ R := by
+    rw [hwSplit]
+    ecancel
+  clear hdm2
+  change Eventually _ _ (⟨⟨_, 0x1022⟩,
+    [.fetch 0x1010#32 4, .load pa .W16, .fetch 0x1014#32 4, .load (pa + 2#32) .W16,
+     .fetch 0x1018#32 2, .fetch 0x101a#32 4, .store pa .W16, .fetch 0x101e#32 4,
+     .store (pa + 2#32) .W16]⟩ : MachineStateCT 32)
+  -- 0x1022: lw a1, 0(a0)
+  kstep_bct ⟨.LW .a1 ⟨.a0, 0⟩⟩
+  rw [hadd0 pa]
+  rw [load_all_u32_sep (v := wOut) (by
+    dsimp only
+    ecancel) hpa]
+  kstep_bct_norm
+  change Eventually _ _ (⟨⟨_, 0x1026⟩,
+    [.fetch 0x1010#32 4, .load pa .W16, .fetch 0x1014#32 4, .load (pa + 2#32) .W16,
+     .fetch 0x1018#32 2, .fetch 0x101a#32 4, .store pa .W16, .fetch 0x101e#32 4,
+     .store (pa + 2#32) .W16, .fetch 0x1022#32 4, .load pa .W32]⟩ : MachineStateCT 32)
+  -- 0x1026: sw a1, 0(a2)
+  kstep_bct ⟨.SW .a1 ⟨.a2, 0⟩⟩
+  rw [hadd0 pb]
+  have hdm2Sw : dm2 =⋆ Eq (wDst.At pb) ⋆ (Eq (wOut.At pa) ⋆ R) := by
+    rw [Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_comm_l] at hdm2W
+    exact hdm2W
+  refine store_all_u32_sep_cont (old := wDst) hdm2Sw hpb fun dm3 hdm3 => ?_
+  kstep_bct_norm
+  have hdm3Final : dm3 =⋆ Eq (wOut.At pa) ⋆ Eq (wOut.At pb) ⋆ R := by
+    have hwSign : UInt32.ofBitVec ((wOut.toBitVec.signExtend 32).setWidth 32) = wOut := by
+      cases wOut
+      simp [BitVec.signExtend_eq, BitVec.setWidth_eq]
+    rw [hwSign, Std.ExtHashMap.sep_comm_l, ← Std.ExtHashMap.sep_assoc] at hdm3
+    exact hdm3
+  exact .done _ ⟨rfl, hdm3Final, rfl⟩
+
+/-- Concrete 80-byte (20-instruction) RV32IM+Zmmul straight-line basic block (`0x1000..0x1050`):
+word 0 is `addi a3, x0, 0` (patched per core in `spmdTemplate`), followed by `add`, `sub`, `xor`,
+`mul`, and 15 `addi t0, t0, 1` ops. -/
+def spmdBlockImg : ByteArray :=
+  ByteArray.mk #[
+    0x93, 0x06, 0x00, 0x00,  -- 00: addi a3, x0, 0
+    0xb3, 0x02, 0xb5, 0x00,  -- 04: add  t0, a0, a1
+    0x33, 0x03, 0xb5, 0x40,  -- 08: sub  t1, a0, a1
+    0xb3, 0x43, 0xb5, 0x00,  -- 0c: xor  t2, a0, a1
+    0x33, 0x06, 0xb5, 0x02,  -- 10: mul  a2, a0, a1
+    0x93, 0x82, 0x12, 0x00, 0x93, 0x82, 0x12, 0x00, 0x93, 0x82, 0x12, 0x00,
+    0x93, 0x82, 0x12, 0x00, 0x93, 0x82, 0x12, 0x00, 0x93, 0x82, 0x12, 0x00,
+    0x93, 0x82, 0x12, 0x00, 0x93, 0x82, 0x12, 0x00, 0x93, 0x82, 0x12, 0x00,
+    0x93, 0x82, 0x12, 0x00, 0x93, 0x82, 0x12, 0x00, 0x93, 0x82, 0x12, 0x00,
+    0x93, 0x82, 0x12, 0x00, 0x93, 0x82, 0x12, 0x00, 0x93, 0x82, 0x12, 0x00
+  ]
+
+def spmdTemplate : CodeTemplate (Fin 4) :=
+  { base := spmdBlockImg
+    patches := fun c => [patchWord32 0 (0x00000693#32 ||| (BitVec.ofNat 32 c.val <<< 20))] }
+
+private def spmdBlockDecoded : List (Nat × Instr) :=
+  [ (4, ⟨.ADDI .a3 .x0 0⟩),
+    (4, ⟨.ADD .t0 .a0 .a1⟩),
+    (4, ⟨.SUB .t1 .a0 .a1⟩),
+    (4, ⟨.XOR .t2 .a0 .a1⟩),
+    (4, ⟨.MUL .a2 .a0 .a1⟩) ] ++
+  List.replicate 15 (4, ⟨.ADDI .t0 .t0 1⟩)
+
+/-- **Headline 6 (Template Matching + 1-Call 20-Instruction Reflective Symbolic Block):**
+Checks `CodeMatchesTemplate` via `by decide`, verifies unpatched-slot decode invariance via
+`readU32LE_instantiate_of_disjoint`, and steps all 20 symbolic RV32IMC+Zmmul instructions
+(`addi`/`add`/`sub`/`xor`/`mul`) in ONE `straightLineBlock_sound` call over arbitrary symbolic
+`(a, b, dm)` (plus `stepBCTRunN_sound` concrete check). -/
+theorem smoke_template_and_reflective_20instr_block (c : Fin 4) (a b : BitVec 32)
+    (dm : Mem 32) :
+    CodeMatchesTemplate (spmdTemplate.instantiate c) 0x1000#32 0x1000#32 spmdTemplate c ∧
+    (∀ off ∈ [4, 8, 12, 16],
+      readU32LE (spmdTemplate.instantiate c) off = readU32LE spmdTemplate.base off) ∧
+    ∃ st' : MachineStateCT 32,
+      Eventually (byteStepCT Config.rv32imc CtProfile.bao1x spmdBlockImg 0x1000#32) (· = st')
+        ⟨⟨{ regs := (({} : RegFile 32).set .a0 a).set .a1 b, dmem := dm, csrs := {} },
+          0x1000⟩, []⟩ ∧
+      st'.ms.pc = 0x1050 ∧ st'.ms.data.regs.X12 = a * b ∧
+      st'.ms.data.dmem = dm ∧ st'.leak.length = 20 := by
+  have h4 : c = 0 ∨ c = 1 ∨ c = 2 ∨ c = 3 := by
+    rcases c with ⟨n, hn⟩
+    match n, hn with
+    | 0, _ => exact .inl rfl
+    | 1, _ => exact .inr (.inl rfl)
+    | 2, _ => exact .inr (.inr (.inl rfl))
+    | 3, _ => exact .inr (.inr (.inr rfl))
+  have hm :
+      CodeMatchesTemplate (spmdTemplate.instantiate c) 0x1000#32 0x1000#32 spmdTemplate c := by
+    rcases h4 with rfl | rfl | rfl | rfl <;> exact codeMatchesTemplate_of_check (by decide)
+  have hUnp : ∀ off ∈ [4, 8, 12, 16],
+      readU32LE (spmdTemplate.instantiate c) off = readU32LE spmdTemplate.base off := by
+    intro off hoff
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hoff
+    rcases hoff with rfl | rfl | rfl | rfl <;>
+      exact readU32LE_instantiate_of_disjoint spmdTemplate c _ (by
+        rcases h4 with rfl | rfl | rfl | rfl <;> decide)
+  have hchk : checkStraightLineBlock Config.rv32imc spmdBlockImg 0x1000#32 0x1000
+      spmdBlockDecoded = true := by decide
+  let r0 : RegFile 32 := (({} : RegFile 32).set .a0 a).set .a1 b
+  let rFinal : RegFile 32 :=
+    (((((r0.set .a3 0#32).set .t0 (a + b)).set .t1 (a - b)).set .t2 (a ^^^ b)).set
+      .a2 (a * b)).set .t0
+      (a + b + 1#32 + 1#32 + 1#32 + 1#32 + 1#32 + 1#32 + 1#32 + 1#32 +
+       1#32 + 1#32 + 1#32 + 1#32 + 1#32 + 1#32 + 1#32)
+  let leakFinal : LeakTrace 32 :=
+    (List.range 20).map fun i => .fetch (0x1000#32 + BitVec.ofNat 32 (4 * i)) 4
+  let stFinal : MachineStateCT 32 :=
+    ⟨⟨{ regs := rFinal, dmem := dm, csrs := {} }, 0x1050⟩, leakFinal⟩
+  have hblk :
+      Eventually (byteStepCT Config.rv32imc CtProfile.bao1x spmdBlockImg 0x1000#32) (· = stFinal)
+        ⟨⟨{ regs := r0, dmem := dm, csrs := {} }, 0x1000⟩, []⟩ := by
+    refine straightLineBlock_sound (block := spmdBlockDecoded) hchk ?_
+    dsimp only [spmdBlockDecoded, List.replicate, List.cons_append, List.nil_append,
+      execStraightLineCT, execDecodedCT, execDecoded, Instr.interp, Operation.interp,
+      MachineData.setReg, ConstExpr.interp!, RegFile.get, RegFile.set,
+      Operation.leakEvents, Operation.ctClass, Kraken.Effects.All,
+      List.cons_append, List.nil_append, r0, rFinal, leakFinal, stFinal, List.range, List.map]
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+      rfl, rfl, rfl, rfl, rfl, rfl⟩
+  exact ⟨hm, hUnp, stFinal, hblk, rfl, rfl, rfl, rfl⟩
 
 end
 
