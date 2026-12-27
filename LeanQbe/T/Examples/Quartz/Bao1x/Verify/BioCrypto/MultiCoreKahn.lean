@@ -89,7 +89,12 @@ def NoGpioAccess (cid : CoreId) (c : BioCoreState) (sh : BioSharedState) : Prop 
     let pc32 := c.pc &&& ~~~1#32
     match bioDecode (bioFetchHalf cid sh pc32) (bioFetchWord32 cid sh pc32) with
     | none => True
-    | some d => d.raddr1 ≠ .x21 ∧ d.raddr2 ≠ .x21 ∧ match d.rd with
+    | some d =>
+      ((d.raddr1 ≠ .x21 ∧ d.raddr2 ≠ .x21) ∨
+        (d.ren1 = false ∧ d.ren2 = false ∧
+          ∃ rd ofs, d.instr.op = .JAL rd (.int64 ofs) ∧
+            d.rd = if rd == .x0 then none else some rd)) ∧
+      match d.rd with
       | some rd => rd ≠ .x21 ∧ rd ≠ .x22 ∧ rd ≠ .x23 ∧ rd ≠ .x24 ∧ rd ≠ .x25
       | none => True
 end
@@ -295,15 +300,86 @@ theorem stepCore_gpio_irrel (cid : CoreId) (c : BioCoreState) (sh : BioSharedSta
       applyDeviceWrite c { sh' with gpio := g } rd w =
         ((applyDeviceWrite c sh' rd w).1, { (applyDeviceWrite c sh' rd w).2 with gpio := g }) :=
     fun _ rd _ _ => by cases rd <;> first | rfl | grind
-  refine stepCore_map_shared cid ({ · with gpio := g }) (fun _ _ => rfl)
-    (fun s a _ _ => by cases hr : routeAddr s.filter a <;> simp [bioWriteMasked, hr])
-    (fun _ _ => ⟨rfl, rfl, rfl⟩) c sh env
-    (fun wb ht hpw => hDw sh wb.rd wb.wdata (by simpa [NoGpioAccess, ht, hpw] using hno))
-    (fun d ht hpw hdec => by
-      simp only [NoGpioAccess, ht, Bool.false_eq_true, ↓reduceIte, hpw, hdec] at hno
-      refine ⟨?_, ?_, fun rd shM w hEq => hDw shM rd w (by simpa [hEq] using hno.2.2)⟩
-      · cases hr : d.raddr1 <;> first | rfl | grind
-      · cases hr : d.raddr2 <;> first | rfl | grind)
+  cases ht : c.trapped
+  · cases hpw : c.pendingWb with
+    | some wb =>
+      have hwb : wb.rd ≠ .x21 ∧ wb.rd ≠ .x22 ∧ wb.rd ≠ .x23 ∧ wb.rd ≠ .x24 ∧ wb.rd ≠ .x25 := by
+        simpa [NoGpioAccess, ht, hpw] using hno
+      unfold stepCore
+      simp only [ht, Bool.false_eq_true, ↓reduceIte, hpw]
+      have hcw : checkWriteBlock { sh with gpio :=
+        g } env wb.rd = checkWriteBlock sh env wb.rd := by
+        cases wb.rd <;> rfl
+      rw [hcw]
+      cases checkWriteBlock sh env wb.rd <;> simp [hDw sh wb.rd wb.wdata hwb]
+    | none =>
+      cases hdec : bioDecode (bioFetchHalf cid sh (c.pc &&& ~~~1#32))
+          (bioFetchWord32 cid sh (c.pc &&& ~~~1#32)) with
+      | none =>
+        unfold stepCore
+        simp only [ht, Bool.false_eq_true, ↓reduceIte, hpw, bioFetchHalf, bioFetchWord32,
+          bioReadHalf] at hdec ⊢
+        simp only [bioReadWord32] at hdec ⊢
+        rw [hdec]
+      | some d =>
+        simp only [NoGpioAccess, ht, Bool.false_eq_true, ↓reduceIte, hpw, hdec] at hno
+        rcases hno with ⟨hsrc, hrd⟩
+        rcases hsrc with ⟨hr1, hr2⟩ | ⟨_, _, rd', ofs', hop, hrdEq⟩
+        · refine stepCore_map_shared cid ({ · with gpio := g }) (fun _ _ => rfl)
+            (fun s a _ _ => by cases hr : routeAddr s.filter a <;> simp [bioWriteMasked, hr])
+            (fun _ _ => ⟨rfl, rfl, rfl⟩) c sh env
+            (fun wb ht' hpw' => by rw [hpw] at hpw'; cases hpw')
+            (fun d' _ _ hdec' => by
+              rw [hdec] at hdec'; cases hdec'
+              refine ⟨?_, ?_, fun rd shM w hEq => hDw shM rd w (by simpa [hEq] using hrd)⟩
+              · cases h1 : d.raddr1 <;> first | rfl | grind
+              · cases h2 : d.raddr2 <;> first | rfl | grind)
+        · unfold stepCore
+          simp only [ht, Bool.false_eq_true, ↓reduceIte, hpw, bioFetchHalf, bioFetchWord32,
+            bioReadHalf] at hdec ⊢
+          have hRd : ∀ a, bioReadWord32 cid { sh with gpio := g } a = bioReadWord32 cid sh a :=
+            fun _ => rfl
+          simp only [hRd, hdec]
+          have hcr : checkReadBlock c { sh with gpio := g } env d = checkReadBlock c sh env d := rfl
+          rw [hcr]
+          cases checkReadBlock c sh env d <;> try rfl
+          dsimp only
+          have hdp : ∀ er1 er2,
+              execBioDatapath cid (popMaskedFifos { sh with gpio := g } (bioFifoRdMask d)) er1
+                (c.pc &&& ~~~1#32) d =
+              (execBioDatapath cid (popMaskedFifos sh (bioFifoRdMask d)) er2
+                (c.pc &&& ~~~1#32) d).map fun p => (p.1, p.2.1, { p.2.2 with gpio := g }) := by
+            intro er1 er2
+            unfold execBioDatapath execBioDatapathOp
+            rw [hop, hrdEq]
+            dsimp only [RISCV.Operation.interp, evalBioEffects, opArchRd, bioDestReg,
+              RISCV.ConstExpr.interp!, RISCV.ConstExpr.evalBranchTarget, RISCV.Config.bits,
+              RISCV.Xlen.bits, isFenceOp, RISCV.MachineData.setReg]
+            cases h0 : (rd' == .x0)
+            · have hne : rd' ≠ .x0 := by
+                intro heq; subst heq; cases h0
+              simp only [Bool.false_eq_true, ↓reduceIte, Option.map_some,
+                RISCV.RegFile.get_set_same _ hne _]
+              rfl
+            · simp only [↓reduceIte, Option.map_none]
+              rfl
+          rw [hdp (buildKrakenEvalRegs cid c { sh with gpio := g } env d)
+            (buildKrakenEvalRegs cid c sh env d)]
+          cases hres : execBioDatapath cid (popMaskedFifos sh (bioFifoRdMask d))
+              (buildKrakenEvalRegs cid c sh env d) (c.pc &&& ~~~1#32) d with
+          | none => rfl
+          | some res =>
+            rcases res with ⟨_, wbVal?, shM⟩
+            cases hrd' : d.rd <;> cases wbVal? <;> try rfl
+            rename_i rd w
+            simp only [Option.map]
+            have hcw : checkWriteBlock { shM with gpio := g } env rd =
+                checkWriteBlock shM env rd := by cases rd <;> rfl
+            rw [hcw]
+            cases checkWriteBlock shM env rd
+            · simp only [hDw shM rd w (by simpa [hrd'] using hrd)]
+            · cases hasSideEffectOrVolatileRead d <;> rfl
+  · unfold stepCore; simp [ht]
 
 /-- `.coreStep cid clk` preserves `BioCryptoViewEq` whenever `NoGpioAccess` holds on `cid`. -/
 theorem stepSystem_coreStep_viewEq {s₁ s₂ : BioSystem} (cid : CoreId) (clk : BitVec 30)

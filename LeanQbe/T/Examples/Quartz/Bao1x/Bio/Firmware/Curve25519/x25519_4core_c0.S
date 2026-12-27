@@ -215,12 +215,14 @@ main:
     mv      x18, a2             /* 2B (2->0) forward swap mask -> Core 2! */
 
     /* Phase 0: Fused distributed cswap(x2, x3) with Core 2 (push x2 -> FIFO2, pop x3 <- FIFO0) */
-    CSWAP_SP_FUSED x18, x16     /* 112B (0->0) */
-
+    CSWAP_SP_FUSED_2X x18, x16  /* 66B (0->2) */
+    addi    a0, sp, 48          /* 2B (2->0) c.addi4spn */
+    slli    a3, t1, 4           /* 4B (0->0) b_cur_cswap = 128 (even) or 256 (odd) */
+    mv      x28, a3             /* 2B (0->2) signal C1 & C3 that C0/C2 finished cswap! */
+    .balign 4
     /* Phase 1+2+3: Register-fed A = x2 + pop(z2 <- FIFO0) & push x2 -> FIFO1, wait ev_x3_done (t1),
      * stream A -> FIFO2, and tail-chain directly into fe_sqr (AA = A^2 -> 48(sp))! Then push AA -> Core 1 (FIFO1)! */
     .option norvc
-    addi    a0, sp, 48          /* 4B (0->0) */
     jal     ra, fe_add_x16      /* 4B (0->0) streams A -> x18 & tail-chains -> fe_sqr -> 48(sp)! */
     .option rvc
     addi    a0, sp, 48          /* 2B (0->2) */
@@ -298,6 +300,13 @@ main:
     addi    a0, a0, 4
     addi    a1, a1, -1
     bnez    a1, .Lc0_fsw
+
+    /* Clear leftover ladder bit 7 (128) & signal bit 10 (1024) so C1 pushes final z2 AFTER final cswap! */
+    .balign 4
+    li      a3, 128
+    mv      x29, a3
+    slli    a3, a3, 3
+    mv      x28, a3
 
     /* Pop final z2 <- FIFO0 (from Core 1) -> 32(sp), freeze in-place, push -> FIFO1 (Core 1)! */
     addi    a0, sp, 32

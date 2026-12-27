@@ -25,7 +25,8 @@ _start:
 
     .balign 4
     .option norvc
-    nop                         /* 4B pad shifts main jal offsets past BUG2 phantom-rs2=20 */
+    nop                         /* 8B pad shifts main jal offsets past BUG2 phantom-rs2=20 */
+    nop
     .option rvc
 main:
     addi    sp, sp, -176
@@ -71,12 +72,19 @@ main:
     /* Forward swap mask a2 -> FIFO3 (Core 3) to save 128 B SRAM + 25 cyc/iter on Core 3! */
     mv      x19, a2             /* 2B (2->0) */
     /* Phase 0: Fused distributed cswap(z2, z3) with Core 3 (push z2 -> FIFO3, pop z3 <- FIFO1) */
-    CSWAP_SP_FUSED x19, x17     /* 112B (0->0) */
+    CSWAP_SP_FUSED_2X x19, x17  /* 66B (0->2) */
+
+    /* [CONCURRENCY] Wait on 2-bit alternating ev_cswap_done (bits 7 & 8) BEFORE pushing z2[7] -> x16! */
+    addi    a0, sp, 32          /* 2B (2->0) */
+    slli    a3, t1, 4           /* 4B (0->0) 128 (even) or 256 (odd) */
+    mv      x27, a3             /* 2B (0->2) */
+    mv      a3, x30             /* 2B (2->0) */
 
     /* Phase 1+2+3: Fused B = pop(x2 <- FIFO1) - z2 (pushes z2 -> FIFO0, causally waits ev_x3_done (t1=8/16),
      * streams B[0..7] -> x19, and tail-chains directly into fe_sqr (BB = B^2 -> 32(sp))! Exchange BB/AA with C0! */
-    addi    a0, sp, 32          /* 2B (0->2) */
-    mv      a2, sp              /* 2B (2->0) */
+    .option norvc
+    mv      a2, sp              /* 4B (0->0) */
+    .option rvc
     jal     ra, fe_sub_x17_a_push_x19 /* 4B (0->0) */
     .option norvc
     addi    a0, sp, 32          /* 4B (0->0) */
@@ -179,6 +187,12 @@ main:
     addi    a0, a0, 4
     addi    a1, a1, -1
     bnez    a1, .Lc1_fsw
+
+    /* [CONCURRENCY] Wait on bit 10 (1024) proving C0 finished final cswap & cleared bit 7! */
+    .balign 4
+    li      a3, 1024
+    mv      x27, a3
+    mv      a3, x30
 
     mv      a0, sp
     li      a1, 8
