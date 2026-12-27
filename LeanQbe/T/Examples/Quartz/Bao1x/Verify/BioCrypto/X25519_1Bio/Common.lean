@@ -186,16 +186,32 @@ def BioExecPCs (pcs : List (BitVec 32)) (c₀ : BioCoreState) (sh₀ : BioShared
   ∀ envs : List BioCoreEnv, envs.length = pcs.length →
     bioCoreRunEnvs 0 c₀ sh₀ envs = (c₁, sh₁) ∧
     bioCorePcTrace 0 c₀ sh₀ envs = pcs ∧
-    bioCoreAllStepped 0 c₀ sh₀ envs = true
+    bioCoreAllStepped 0 c₀ sh₀ envs = true ∧
+    (x25519Loaded sh₀ → ∀ k ≤ envs.length,
+      x25519Loaded (bioCoreRunEnvs 0 c₀ sh₀ (envs.take k)).2)
 
 theorem BioExecPCs.nil (c : BioCoreState) (sh : BioSharedState) :
     BioExecPCs [] c sh c sh
-  | [], _ => ⟨rfl, rfl, rfl⟩
+  | [], _ => ⟨rfl, rfl, rfl, fun hld k hk => by
+      cases k with
+      | zero => exact hld
+      | succ _ => simp at hk⟩
 
 theorem BioExecPCs.single {c₀ c₁ : BioCoreState} {sh₀ sh₁ : BioSharedState}
-    (hstep : ∀ e : BioCoreEnv, stepCore 0 c₀ sh₀ e = (c₁, sh₁, .stepped)) :
+    (hstep : ∀ e : BioCoreEnv, stepCore 0 c₀ sh₀ e = (c₁, sh₁, .stepped))
+    (hld : x25519Loaded sh₀ → x25519Loaded sh₁ := by exact id) :
     BioExecPCs [c₀.pc] c₀ sh₀ c₁ sh₁
-  | [e], _ => by simp [bioCoreRunEnvs, bioCorePcTrace, bioCoreAllStepped, hstep e]
+  | [e], _ =>
+    ⟨by simp [bioCoreRunEnvs, hstep e],
+     by simp [bioCorePcTrace],
+     by simp [bioCoreAllStepped, hstep e],
+     fun h0 k hk => by
+       cases k with
+       | zero => exact h0
+       | succ m =>
+         have hm : m = 0 := by simp at hk; omega
+         subst hm
+         simpa [bioCoreRunEnvs, hstep e] using hld h0⟩
 
 private theorem bioCore_append (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
     (es₁ es₂ : List BioCoreEnv) :
@@ -220,18 +236,35 @@ theorem BioExecPCs.trans {pcs₁ pcs₂ : List (BitVec 32)}
     BioExecPCs (pcs₁ ++ pcs₂) c₀ sh₀ c₂ sh₂ := by
   intro envs hlen
   simp only [List.length_append] at hlen
-  obtain ⟨hr1, hp1, hs1⟩ := h1 (envs.take pcs₁.length) (by simp; omega)
-  obtain ⟨hr2, hp2, hs2⟩ := h2 (envs.drop pcs₁.length) (by simp; omega)
+  obtain ⟨hr1, hp1, hs1, hl1⟩ := h1 (envs.take pcs₁.length) (by simp; omega)
+  obtain ⟨hr2, hp2, hs2, hl2⟩ := h2 (envs.drop pcs₁.length) (by simp; omega)
   have hap := bioCore_append 0 c₀ sh₀ (envs.take pcs₁.length) (envs.drop pcs₁.length)
   rw [List.take_append_drop, hr1] at hap
-  simp [hap, hr2, hp1, hp2, hs1, hs2]
+  refine ⟨by simp [hap, hr2], by simp [hap, hp1, hp2], by simp [hap, hs1, hs2], fun hld0 k hk => ?_⟩
+  by_cases hle : k ≤ pcs₁.length
+  · have htk : envs.take k = (envs.take pcs₁.length).take k := by
+      rw [List.take_take, Nat.min_eq_left hle]
+    rw [htk]
+    exact hl1 hld0 k (by simp; omega)
+  · have hld1 : x25519Loaded sh₁ := by
+      have h := hl1 hld0 (envs.take pcs₁.length).length (Nat.le_refl _)
+      rwa [List.take_length, hr1] at h
+    have hsp : envs.take k =
+        envs.take pcs₁.length ++ (envs.drop pcs₁.length).take (k - pcs₁.length) := by
+      have h0 : envs.take k = (envs.take pcs₁.length ++ envs.drop pcs₁.length).take k :=
+        congrArg (List.take k) (List.take_append_drop pcs₁.length envs).symm
+      rw [List.take_append, List.take_take, Nat.min_eq_right (by omega),
+        List.length_take, Nat.min_eq_left (by omega)] at h0
+      exact h0
+    rw [hsp, (bioCore_append 0 c₀ sh₀ _ _).1, hr1]
+    exact hl2 hld1 (k - pcs₁.length) (by simp; omega)
 
 /-- Lift `BioExecPCs` to inductive `BioCoreSteps 0 pcs.length`. -/
 theorem BioExecPCs.toBioCoreSteps {pcs : List (BitVec 32)}
     {c₀ c₁ : BioCoreState} {sh₀ sh₁ : BioSharedState}
     (h : BioExecPCs pcs c₀ sh₀ c₁ sh₁) :
     BioCoreSteps 0 pcs.length c₀ sh₀ c₁ sh₁ := by
-  obtain ⟨hrun, _, hall⟩ := h (List.replicate pcs.length {}) List.length_replicate
+  obtain ⟨hrun, _, hall, _⟩ := h (List.replicate pcs.length {}) List.length_replicate
   suffices ∀ (n : Nat) (c : BioCoreState) (sh : BioSharedState),
       bioCoreRunEnvs 0 c sh (List.replicate n {}) = (c₁, sh₁) →
       bioCoreAllStepped 0 c sh (List.replicate n {}) = true →
@@ -261,7 +294,7 @@ theorem BioExecPCs.toBioSystemSteps {pcs : List (BitVec 32)}
     (clks : List (BitVec 30)) (hlen : clks.length = pcs.length) :
     BioSystemSteps (clks.map fun clk => BioEvent.coreStep 0 clk) sys
       { sys with cores := sys.cores.set 0 c₁, shared := sh₁ } := by
-  obtain ⟨hrun, _, _⟩ := h (clks.map fun clk => { quantum := false, clkCount := clk })
+  obtain ⟨hrun, _, _, _⟩ := h (clks.map fun clk => { quantum := false, clkCount := clk })
     (by simp [hlen])
   suffices ∀ (ks : List (BitVec 30)) (s : BioSystem),
       s.coreEnabled.get 0 = true →

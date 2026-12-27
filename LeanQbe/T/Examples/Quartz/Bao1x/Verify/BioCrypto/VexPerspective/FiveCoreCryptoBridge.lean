@@ -545,8 +545,8 @@ safety & constructive reachability, `11,849`-FF `bio_bdma` closed-loop silicon I
 and `23,397`-FF two-endpoint dual-silicon wire transfer (`wireTransfer_of_two_endpoints`). -/
 theorem all_6_bio_crypto_targets_vex_and_silicon_sound
     (contracts : ∀ t : BioCryptoTarget, BioSystemCryptoContract t)
-    (hEd4CleanDone : ∀ bio, (contracts .ed25519_4bio).1.Done bio →
-      ∀ cid : CoreId, (bio.cores.get cid).trapped = false)
+    (hEd4SiblingsUntrapped : ∀ bio, (contracts .ed25519_4bio).1.Done bio →
+      ∀ cid : CoreId, cid ≠ 0 → (bio.cores.get cid).trapped = false)
     (hVex : SiliconStepEquiv vexSiliconStep vexRmap vexInv)
     (hBioBij : BijectiveRMap BioBdmaState.qtype.size bioRmap)
     (hBio : BioSiliconStepEquiv bioPinPred BioBdmaOut.qtype.pack bioSiliconStep bioRmap bioInv) :
@@ -652,7 +652,7 @@ theorem all_6_bio_crypto_targets_vex_and_silicon_sound
              seed msg dst sr0 b0 bio0 hi hb
          · exact vex_ed25519_1_3_call_reachable .ed25519_3bio (.inr rfl) (contracts .ed25519_3bio)
              seed msg dst sr0 b0 bio0 hi hb
-         · exact vex_ed25519_4bio_call_reachable (contracts .ed25519_4bio) hEd4CleanDone
+         · exact vex_ed25519_4bio_call_reachable (contracts .ed25519_4bio) hEd4SiblingsUntrapped
              seed msg dst sr0 b0 bio0 hi hb⟩,
     ⟨siliconStep_inherits_all_top_props hBioBij hBio,
      fun t a0 initRams hi hp =>

@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.MultiCoreKahn
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.ImageDataP256
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCertsSingle
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256FieldMath
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.OnlineS.ObsTrace
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesBioMachine
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Concurrency.Safely
@@ -30,12 +31,19 @@ Top-level **ZERO-Kraken-TCB** verification headlines for the shipped zero-overla
    `BioSystem` (arbitrary non-host interleaving safety, IMEM preservation, zero pre-done traps,
    constructive reachability, and timing-only constant-time).
 4. **`p256_1core_online_s_safely`** & **`p256_1core_online_s_fair_terminates`**: `Safely`
-   safety + `LiveRank` (`WeakFairOn` → `LeadsTo`) fair termination under arbitrary interleaving.
-5. **`p256_1core_online_s_timing_ct_and_sram`**: secret-independent `corePcTrace` equality
-   across all 4 BIO cores (erasing `Kraken.RISCV.CT.byteStepCT` `CtProfile.bao1x`), paired with
-   `ImemRam.qImemRam_obs_irrelevant`.
+   safety + real countdown-rank (`3070 - core0StepsTaken evs i`) `LiveRank` fair termination
+   driven by per-core scheduler fairness `CoreFair evs 0` under arbitrary interleaving.
+5. **`p256_1core_online_s_full_obs_ct_core`** & **`p256_1core_online_s_full_obs_ct_system`**:
+   full zero-Kraken-TCB constant-time erasure of `Kraken.RISCV.CT` `CtProfile.bao1x` `LeakTrace`
+   establishing secret-independent `(pc, memAccess, status)` (`BioObsStep` — instruction PC,
+   data-memory load/store effective address & byte width, and step status) across all 3,070 steps,
+   all 4 BIO cores, and all arbitrary non-host `IsCryptoEnvBioEvent` interleavings; plus
+   **`p256_1core_online_s_timing_ct_and_sram`** pairing `corePcTrace` equality with `qImemRam`'s
+   ATPG observability-mux wrapper-flop irrelevance (`ImemRam.qImemRam_obs_irrelevant`).
 6. **`p256_1core_online_s_qPicoRv32`**: direct fabricated `1,202`-FF Quartz `qPicoRv32`
    (`runPicoCoreStream` + `CoreBoundaryRel`) lift under arbitrary `BusLive readys` wait states.
+7. **`p256_1core_online_s_init_exists`**: constructive non-vacuity witness instantiating
+   `OnlineSValidInput`, `CryptoBioReadyState 1#4 OnlineSImemOk`, and `CoreBoundaryRel`.
 
 Zero `Kraken.RISCV.*`, `Kraken.Effects`, or `BioKrakenRel*` types appear anywhere in any
 exported signature (`Driver` is imported strictly privately).
@@ -167,6 +175,17 @@ private theorem onlineSWordsVal_eq_evalWords32 (ws : List (BitVec 32)) :
   | nil => rfl
   | cons w rest ih => simp [onlineSWordsVal, evalWords32_cons, ih]
 
+private theorem hostPushFifoWords_filter_ext_eq (bio : BioSystem) (fid : FifoId)
+    (ws : List (BitVec 32)) :
+    (hostPushFifoWords bio fid ws).shared.filter = bio.shared.filter ∧
+    (hostPushFifoWords bio fid ws).shared.extMem = bio.shared.extMem := by
+  induction ws generalizing bio with
+  | nil => exact ⟨rfl, rfl⟩
+  | cons w rest ih =>
+    have h1 : (hostPushFifo bio fid w).shared.filter = bio.shared.filter ∧
+        (hostPushFifo bio fid w).shared.extMem = bio.shared.extMem := ⟨rfl, rfl⟩
+    exact ⟨(ih _).1.trans h1.1, (ih _).2.trans h1.2⟩
+
 private theorem feedOnlineSInputs_spec {inp : OnlineSInput} {bio0 : BioSystem}
     (hI : OnlineSValidInput inp) (hR : CryptoBioReadyState 1#4 OnlineSImemOk bio0) :
     let bio := feedOnlineSInputs inp bio0
@@ -175,7 +194,9 @@ private theorem feedOnlineSInputs_spec {inp : OnlineSInput} {bio0 : BioSystem}
     (bio.shared.fifos.get 2).entries = inp.2.2.1 ∧
     (bio.shared.fifos.get 3).entries = inp.2.2.2 ∧
     bio.cores = bio0.cores ∧ bio.coreEnabled = bio0.coreEnabled ∧
-    bio.shared.imems = bio0.shared.imems := by
+    bio.shared.imems = bio0.shared.imems ∧
+    bio.shared.filter = bio0.shared.filter ∧
+    bio.shared.extMem = bio0.shared.extMem := by
   have hE := hR.2.2.2.1
   have h0 := hostPushFifoWords_entries bio0 0 inp.1 (by rw [hE 0, hI.1]; decide)
   let b1 := hostPushFifoWords bio0 0 inp.1
@@ -189,7 +210,11 @@ private theorem feedOnlineSInputs_spec {inp : OnlineSInput} {bio0 : BioSystem}
     (by
       rw [h2.2.1 3 (by decide), h1.2.1 3 (by decide), h0.2.1 3 (by decide), hE 3, hI.2.2.2.1]
       decide)
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  have hf0 := hostPushFifoWords_filter_ext_eq bio0 0 inp.1
+  have hf1 := hostPushFifoWords_filter_ext_eq b1 1 inp.2.1
+  have hf2 := hostPushFifoWords_filter_ext_eq b2 2 inp.2.2.1
+  have hf3 := hostPushFifoWords_filter_ext_eq b3 3 inp.2.2.2
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · change ((hostPushFifoWords b3 3 inp.2.2.2).shared.fifos.get 0).entries = inp.1
     rw [h3.2.1 0 (by decide), h2.2.1 0 (by decide), h1.2.1 0 (by decide), h0.1, hE 0]; rfl
   · change ((hostPushFifoWords b3 3 inp.2.2.2).shared.fifos.get 1).entries = inp.2.1
@@ -201,6 +226,8 @@ private theorem feedOnlineSInputs_spec {inp : OnlineSInput} {bio0 : BioSystem}
   · exact h3.2.2.1.trans (h2.2.2.1.trans (h1.2.2.1.trans h0.2.2.1))
   · exact h3.2.2.2.1.trans (h2.2.2.2.1.trans (h1.2.2.2.1.trans h0.2.2.2.1))
   · exact h3.2.2.2.2.trans (h2.2.2.2.2.trans (h1.2.2.2.2.trans h0.2.2.2.2))
+  · exact hf3.1.trans (hf2.1.trans (hf1.1.trans hf0.1))
+  · exact hf3.2.trans (hf2.2.trans (hf1.2.trans hf0.2))
 
 private theorem stepSystem_core0_trapped_eq (sys : BioSystem) (clk : BitVec 30)
     (htr : (sys.cores.get 0).trapped = true) :
@@ -229,6 +256,18 @@ private theorem runTrace_core0_eq_bioCoreSteps (sys : BioSystem) (clks : List (B
       { sys with cores := sys.cores.set 0 c', shared := sh' } := by
   exact (bioSystemSteps_eq_runTrace (bioSystemSteps_coreRun_lift sys 0 clks hen)).symm
 
+private theorem bioCoreObsTrace_append_steps' (cid : CoreId) (c : BioCoreState)
+    (sh : BioSharedState) (es₁ es₂ : List BioCoreEnv) :
+    let (c₁, sh₁) := bioCoreSteps cid c sh es₁
+    bioCoreObsTrace cid c sh (es₁ ++ es₂) =
+      bioCoreObsTrace cid c sh es₁ ++ bioCoreObsTrace cid c₁ sh₁ es₂ := by
+  induction es₁ generalizing c sh with
+  | nil => rfl
+  | cons e rest ih =>
+    simp only [List.cons_append, bioCoreObsTrace, bioCoreSteps]
+    rcases stepCore cid c sh e with ⟨c', sh', _⟩
+    exact congrArg _ (ih c' sh')
+
 private theorem onlineS_core0_prefix_props {inp : OnlineSInput} {bio0 : BioSystem}
     (hI : OnlineSValidInput inp) (hR : CryptoBioReadyState 1#4 OnlineSImemOk bio0)
     (clks : List (BitVec 30)) :
@@ -241,8 +280,10 @@ private theorem onlineS_core0_prefix_props {inp : OnlineSInput} {bio0 : BioSyste
     (clks.length < onlineSFullStepCount → (s.cores.get 0).trapped = false) ∧
     (onlineSFullStepCount ≤ clks.length →
       (s.cores.get 0).trapped = true ∧
+      (s.cores.get 0).pc = 0x0d8c#32 ∧
       (s.shared.fifos.get 2).entries = onlineSExpectedOut inp ∧
-      (s.shared.fifos.get 3).entries.length = 1) := by
+      (s.shared.fifos.get 3).entries.length = 1) ∧
+    (∀ c : CoreId, c ≠ 0 → s.cores.get c = bio0.cores.get c) := by
   have hF := feedOnlineSInputs_spec hI hR
   let b := feedOnlineSInputs inp bio0
   have hEn0 : b.coreEnabled.get 0 = true := by rw [hF.2.2.2.2.2.1, hR.1 0]; decide
@@ -255,30 +296,30 @@ private theorem onlineS_core0_prefix_props {inp : OnlineSInput} {bio0 : BioSyste
     runTrace_core0_eq_bioCoreSteps b cs hEn0
   have hFull (full : List (BitVec 30)) (hL : full.length = onlineSFullPcs.length) :
       ∃ c' sh' ops,
-        OnlineSExec (b.cores.get 0) b.shared full c' sh' ops onlineSFullPcs ∧
-        c'.trapped = true ∧ OnlineSImemLoaded sh'.imems ∧
+        OnlineSExec (b.cores.get 0) b.shared full c' sh' ops onlineSFullPcs onlineSFullObs ∧
+        c'.trapped = true ∧ c'.pc = 0x0d8c#32 ∧ OnlineSImemLoaded sh'.imems ∧
         (sh'.fifos.get 2).entries = onlineSExpectedOut inp ∧
         (sh'.fifos.get 3).entries.length = 1 := by
-    have ⟨c', sh', ops, sWords, hEx, hTr, _, hIm', _, _, hF2', hSL, hSV, _, hF3'⟩ :=
+    have ⟨c', sh', ops, sWords, hEx, hTr, hPc', hIm', _, _, hF2', hSL, hSV, _, hF3'⟩ :=
       onlineS_core0_full_exec (c₀ := b.cores.get 0) (sh₀ := b.shared)
         hI.1 hI.2.1 hI.2.2.1 hI.2.2.2.1
         (by rw [← onlineSWordsVal_eq_evalWords32]; exact hI.2.2.2.2.1)
         (by rw [← onlineSWordsVal_eq_evalWords32]; exact hI.2.2.2.2.2.1)
         (by rw [← onlineSWordsVal_eq_evalWords32]; exact hI.2.2.2.2.2.2)
         hL (hF.2.2.2.2.1 ▸ hC0.2.1) (hF.2.2.2.2.1 ▸ hC0.2.2.1) (hF.2.2.2.2.1 ▸ hC0.1)
-        (hF.2.2.2.2.2.2 ▸ hR.2.2.2.2.2.2) hF.1 hF.2.1 hF.2.2.1 hF.2.2.2.1
+        (hF.2.2.2.2.2.2.1 ▸ hR.2.2.2.2.2.2) hF.1 hF.2.1 hF.2.2.1 hF.2.2.2.1
     have hEqOut : sWords = onlineSExpectedOut inp := by
       refine words8_eq_natToWords32 hSL (Nat.mod_lt _ n256_pos) ?_
       rw [onlineSWordsVal_eq_evalWords32, hSV,
         onlineSWordsVal_eq_evalWords32, onlineSWordsVal_eq_evalWords32,
         onlineSWordsVal_eq_evalWords32, onlineSWordsVal_eq_evalWords32]
-    exact ⟨c', sh', ops, hEx, hTr, hIm', hEqOut ▸ hF2', by rw [hF3']; rfl⟩
+    exact ⟨c', sh', ops, hEx, hTr, hPc', hIm', hEqOut ▸ hF2', by rw [hF3']; rfl⟩
   by_cases hlt : clks.length < onlineSFullStepCount
   · let full := clks ++ List.replicate (onlineSFullStepCount - clks.length) 0#30
     have hFL : full.length = onlineSFullPcs.length := by
       rw [List.length_append, List.length_replicate, onlineSFullPcs_length]
       dsimp only [onlineSFullStepCount] at hlt ⊢; omega
-    obtain ⟨_, _, _, hEx, _, _, _, _⟩ := hFull full hFL
+    obtain ⟨_, _, _, hEx, _, _, _, _, _⟩ := hFull full hFL
     have htk : full.take clks.length = clks := by simp [full]
     have hImK := hEx.imem_at clks.length
       (by rw [hFL, onlineSFullPcs_length]; dsimp only [onlineSFullStepCount] at hlt; omega)
@@ -288,7 +329,8 @@ private theorem onlineS_core0_prefix_props {inp : OnlineSInput} {bio0 : BioSyste
     dsimp only at hSafeK
     rw [hRun clks]
     refine ⟨hImK, fun c => by rw [hF.2.2.2.2.2.1, hR.1 c], fun c hne => ?_, ?_, ?_, fun _ => ?_,
-      fun hge => absurd hlt (Nat.not_lt.mpr hge)⟩
+      fun hge => absurd hlt (Nat.not_lt.mpr hge),
+      fun c hne => by rw [Vec4.get_set_of_ne _ hne.symm, hF.2.2.2.2.1]⟩
     · rw [Vec4.get_set_of_ne _ hne.symm, hF.2.2.2.2.1]
       exact hR.2.2.1 c (by
         rcases c with ⟨n, hn⟩; have : n = 1 ∨ n = 2 ∨ n = 3 := by
@@ -304,7 +346,7 @@ private theorem onlineS_core0_prefix_props {inp : OnlineSInput} {bio0 : BioSyste
       rw [List.length_take, onlineSFullPcs_length]
       dsimp only [onlineSFullStepCount] at hge ⊢
       omega
-    obtain ⟨c', sh', _, hEx, hTr, hIm', hF2', hF3'⟩ := hFull pre hPreL
+    obtain ⟨c', sh', _, hEx, hTr, hPc', hIm', hF2', hF3'⟩ := hFull pre hPreL
     have hEqPre : runTrace b (pre.map fun clk => BioEvent.coreStep 0 clk) =
         { b with cores := b.cores.set 0 c', shared := sh' } := by
       rw [hRun pre, hEx.io.run_eq]
@@ -326,7 +368,8 @@ private theorem onlineS_core0_prefix_props {inp : OnlineSInput} {bio0 : BioSyste
       rw [stepCore_trapped_idempotent 0 c' sh' env hTr,
         stepCore_trapped_idempotent 0 c' { sh' with gpio := g } env hTr]
     refine ⟨hIm', fun c => by rw [hF.2.2.2.2.2.1, hR.1 c], fun c hne => ?_, ?_, ?_,
-      fun hlt' => absurd hlt' hlt, fun _ => ⟨?_, hF2', hF3'⟩⟩
+      fun hlt' => absurd hlt' hlt, fun _ => ⟨?_, ?_, hF2', hF3'⟩,
+      fun c hne => by rw [Vec4.get_set_of_ne _ hne.symm, hF.2.2.2.2.1]⟩
     · rw [Vec4.get_set_of_ne _ hne.symm, hF.2.2.2.2.1]
       exact hR.2.2.1 c (by
         rcases c with ⟨n, hn⟩; have : n = 1 ∨ n = 2 ∨ n = 3 := by
@@ -335,6 +378,142 @@ private theorem onlineS_core0_prefix_props {inp : OnlineSInput} {bio0 : BioSyste
     · rw [Vec4.get_set_same]; exact hNoQTr
     · rw [Vec4.get_set_same]; exact hGpioTr
     · rw [Vec4.get_set_same]; exact hTr
+    · rw [Vec4.get_set_same]; exact hPc'
+
+private theorem onlineS_core0_step_obs {inp : OnlineSInput} {bio0 : BioSystem}
+    (hI : OnlineSValidInput inp) (hR : CryptoBioReadyState 1#4 OnlineSImemOk bio0)
+    (clks : List (BitVec 30)) (clk : BitVec 30) :
+    let s := runTrace (feedOnlineSInputs inp bio0) (clks.map fun c => BioEvent.coreStep 0 c)
+    bioCoreStepObs 0 (s.cores.get 0) s.shared { quantum := false, clkCount := clk } =
+      if clks.length < onlineSFullStepCount then
+        onlineSFullObs.getD clks.length
+          { pc := 0x0d8c#32, memAccess := none, status := some (.blocked .trapped) }
+      else
+        { pc := 0x0d8c#32, memAccess := none, status := some (.blocked .trapped) } := by
+  have hF := feedOnlineSInputs_spec hI hR
+  let b := feedOnlineSInputs inp bio0
+  have hEn0 : b.coreEnabled.get 0 = true := by rw [hF.2.2.2.2.2.1, hR.1 0]; decide
+  have hC0 := hR.2.1 0 (by decide)
+  by_cases hlt : clks.length < onlineSFullStepCount
+  · simp only [hlt, ↓reduceIte]
+    let pad := List.replicate (onlineSFullStepCount - clks.length - 1) 0#30
+    let full := clks ++ (clk :: pad)
+    have hFL : full.length = onlineSFullPcs.length := by
+      rw [List.length_append, List.length_cons, List.length_replicate, onlineSFullPcs_length]
+      dsimp only [onlineSFullStepCount] at hlt ⊢; omega
+    obtain ⟨_, _, _, _, hEx, _, _, _, _, _, _, _, _, _, _⟩ :=
+      onlineS_core0_full_exec (c₀ := b.cores.get 0) (sh₀ := b.shared) (clks := full)
+        hI.1 hI.2.1 hI.2.2.1 hI.2.2.2.1
+        (by rw [← onlineSWordsVal_eq_evalWords32]; exact hI.2.2.2.2.1)
+        (by rw [← onlineSWordsVal_eq_evalWords32]; exact hI.2.2.2.2.2.1)
+        (by rw [← onlineSWordsVal_eq_evalWords32]; exact hI.2.2.2.2.2.2)
+        hFL (hF.2.2.2.2.1 ▸ hC0.2.1) (hF.2.2.2.2.1 ▸ hC0.2.2.1) (hF.2.2.2.2.1 ▸ hC0.1)
+        (hF.2.2.2.2.2.2.1 ▸ hR.2.2.2.2.2.2) hF.1 hF.2.1 hF.2.2.1 hF.2.2.2.1
+    have hObs := hEx.obs_eq
+    have hEnvSplit : nonQuantumEnvs full =
+        nonQuantumEnvs clks ++ ({ quantum := false, clkCount := clk } :: nonQuantumEnvs pad) := by
+      simp [full, nonQuantumEnvs]
+    rw [hEnvSplit, bioCoreObsTrace_append_steps'] at hObs
+    have hLenPre : (bioCoreObsTrace 0 (b.cores.get 0) b.shared (nonQuantumEnvs clks)).length =
+        clks.length := by rw [bioCoreObsTrace_length]; simp [nonQuantumEnvs]
+    have hGet := congrArg (fun l => l.getD clks.length
+      { pc := 0x0d8c#32, memAccess := none, status := some (.blocked .trapped) }) hObs
+    simp only [List.getD_eq_getElem?_getD] at hGet ⊢
+    rw [List.getElem?_append_right (by omega), hLenPre, Nat.sub_self] at hGet
+    dsimp only [bioCoreObsTrace] at hGet
+    rw [runTrace_core0_eq_bioCoreSteps b clks hEn0]
+    dsimp only [bioCoreStepObs]
+    rw [Vec4.get_set_same]
+    rcases hStep : stepCore 0 (bioCoreSteps 0 (b.cores.get 0) b.shared (nonQuantumEnvs clks)).1
+        (bioCoreSteps 0 (b.cores.get 0) b.shared (nonQuantumEnvs clks)).2
+        { quantum := false, clkCount := clk } with ⟨c1, sh1, st1⟩
+    rw [hStep] at hGet
+    simpa using hGet
+  · simp only [hlt, ↓reduceIte]
+    have hP := onlineS_core0_prefix_props hI hR clks
+    obtain ⟨hTr, hPc, _, _⟩ := hP.2.2.2.2.2.2.1 (Nat.le_of_not_lt hlt)
+    unfold bioCoreStepObs bioCoreMemAccess
+    dsimp only
+    rw [hTr, hPc, stepCore_trapped_idempotent 0 _ _ { quantum := false, clkCount := clk } hTr]
+    rfl
+
+private def core0EvClks : BioEvent → List (BitVec 30)
+  | .coreStep ⟨0, _⟩ clk => [clk]
+  | _ => []
+
+private def core0ClksPrefix (evs : Nat → BioEvent) : Nat → List (BitVec 30)
+  | 0 => []
+  | i + 1 => core0ClksPrefix evs i ++ core0EvClks (evs i)
+
+private theorem core0ClksPrefix_length (evs : Nat → BioEvent) (i : Nat) :
+    (core0ClksPrefix evs i).length = core0StepsTaken evs i := by
+  induction i with
+  | zero => rfl
+  | succ k ih =>
+    simp only [core0ClksPrefix, core0StepsTaken, core0EvClks, List.length_append, ih]
+    cases evs k with
+    | coreStep cid clk =>
+      rcases cid with ⟨n, hn⟩
+      cases n with
+      | zero => rfl
+      | succ _ => simp
+    | _ => simp
+
+private theorem onlineS_step_env_viewEq {inp : OnlineSInput} {bio0 s : BioSystem}
+    (hI : OnlineSValidInput inp) (hR : CryptoBioReadyState 1#4 OnlineSImemOk bio0)
+    (clks : List (BitVec 30))
+    (hv : BioCryptoViewEq s
+      (runTrace (feedOnlineSInputs inp bio0) (clks.map fun c => BioEvent.coreStep 0 c)))
+    (ev : BioEvent) (hEv : IsCryptoEnvBioEvent ev) :
+    BioCryptoViewEq (stepSystem s ev).1
+      (runTrace (feedOnlineSInputs inp bio0)
+        ((clks ++ core0EvClks ev).map fun c => BioEvent.coreStep 0 c)) := by
+  have hP := onlineS_core0_prefix_props hI hR clks
+  cases ev with
+  | host _ => cases hEv
+  | dmaReqSet _ => cases hEv
+  | pinChange rawPins =>
+    simpa [core0EvClks] using (stepSystem_pinChange_viewEq s rawPins).symm.trans hv
+  | quantumTick mask qclks =>
+    have hNoQ : ∀ cid : CoreId, s.coreEnabled.get cid = true →
+        NoQuantumAccess cid (s.cores.get cid) s.shared := by
+      intro cid hen
+      have hCid0 : cid = 0 := by
+        have h1 : (runTrace (feedOnlineSInputs inp bio0)
+            (clks.map fun c => BioEvent.coreStep 0 c)).coreEnabled.get cid = true :=
+          hv.2.1 ▸ hen
+        rw [hP.2.1 cid] at h1
+        rcases cid with ⟨n, hn⟩
+        match n, hn with
+        | 0, _ => rfl
+        | 1, _ | 2, _ | 3, _ => dsimp only at h1; exact absurd h1 (by decide)
+      subst hCid0
+      have hnq := hP.2.2.2.1
+      unfold NoQuantumAccess isWaitingQuantum at hnq ⊢
+      rw [hv.1, hv.symm.shared_eq_with_gpio, hP.2.2.2.2.1 {} s.shared.gpio]
+      exact hnq
+    simpa [core0EvClks] using (stepSystem_quantumTick_viewEq s mask qclks hNoQ).symm.trans hv
+  | coreStep cid clk =>
+    rcases cid with ⟨n, hn⟩
+    cases n with
+    | zero =>
+      have hStepV := KrakenKit.stepSystem_coreStep_viewEq_of_gpioIrrel 0 clk hv.symm
+        (fun _ => hP.2.2.2.2.1)
+      have hApp : runTrace (feedOnlineSInputs inp bio0)
+            ((clks ++ [clk]).map fun c => BioEvent.coreStep 0 c) =
+          (stepSystem
+            (runTrace (feedOnlineSInputs inp bio0) (clks.map fun c => BioEvent.coreStep 0 c))
+            (.coreStep 0 clk)).1 := by
+        simp [runTrace, List.map_append]
+      exact hApp ▸ hStepV.symm
+    | succ m =>
+      have hDis : s.coreEnabled.get ⟨m + 1, hn⟩ = false := by
+        rw [hv.2.1, hP.2.1 ⟨m + 1, hn⟩]
+        match m, hn with
+        | 0, _ | 1, _ | 2, _ => dsimp only; decide
+      have hNoop : (stepSystem s (.coreStep ⟨m + 1, hn⟩ clk)).1 = s := by
+        unfold stepSystem; simp [hDis]
+      rw [hNoop]; simpa [core0EvClks] using hv
 
 private noncomputable def onlineSKahnSpec :
     KrakenKit.KahnMultiCoreSpec OnlineSInput 1#4 OnlineSImemOk OnlineSValidInput
@@ -378,15 +557,8 @@ private noncomputable def onlineSKahnSpec :
       | 0, _ => rfl
       | 1, _ | 2, _ | 3, _ => dsimp only at h1; exact absurd h1 (by decide)
     subst hCid0
-    have hStepV := KrakenKit.stepSystem_coreStep_viewEq_of_gpioIrrel 0 clk hv.symm
-      (fun _ => hP.2.2.2.2.1)
-    have hApp : runTrace (feedOnlineSInputs inp bio0)
-          ((clks ++ [clk]).map fun c => BioEvent.coreStep 0 c) =
-        (stepSystem
-          (runTrace (feedOnlineSInputs inp bio0) (clks.map fun c => BioEvent.coreStep 0 c))
-          (.coreStep 0 clk)).1 := by
-      simp [runTrace, List.map_append]
-    exact ⟨hI, bio0, hR, clks ++ [clk], hApp ▸ hStepV.symm⟩
+    exact ⟨hI, bio0, hR, clks ++ [clk],
+      onlineS_step_env_viewEq hI hR clks hv (.coreStep 0 clk) trivial⟩
   imem_preserved := fun inp bio ⟨hI, bio0, hR, clks, hv⟩ => by
     rw [hv.2.2.1]; exact (onlineS_core0_prefix_props hI hR clks).1
   no_pre_done_traps := fun inp bio ⟨hI, bio0, hR, clks, hv⟩ hnd cid => by
@@ -396,7 +568,7 @@ private noncomputable def onlineSKahnSpec :
     · subst h0
       by_cases hlt : clks.length < onlineSFullStepCount
       · exact hP.2.2.2.2.2.1 hlt
-      · exact absurd (hv.1 ▸ (hP.2.2.2.2.2.2 (Nat.le_of_not_lt hlt)).1) hnd
+      · exact absurd (hv.1 ▸ (hP.2.2.2.2.2.2.1 (Nat.le_of_not_lt hlt)).1) hnd
     · exact hP.2.2.1 cid h0
   done_coreStep_mono := fun inp bio cid clk ⟨hI, bio0, hR, clks, hv⟩ hdone hen => by
     have hP := onlineS_core0_prefix_props hI hR clks
@@ -415,7 +587,7 @@ private noncomputable def onlineSKahnSpec :
       · have hF := hP.2.2.2.2.2.1 hlt
         rw [← hv.1] at hF; rw [hdone] at hF; cases hF
       · omega
-    obtain ⟨_, hF2, hF3⟩ := hP.2.2.2.2.2.2 hge
+    obtain ⟨_, _, hF2, hF3⟩ := hP.2.2.2.2.2.2.1 hge
     exact ⟨hv.2.2.2.1 ▸ hF2, onlineSExpectedOut_length inp, hv.2.2.2.1 ▸ hF3⟩
   plan := [{ cid := 0, clks := List.replicate onlineSFullStepCount 0#30,
              pcs := onlineSFullPcs, postPc := 0x0d8c#32 }]
@@ -433,7 +605,7 @@ private noncomputable def onlineSKahnSpec :
         (by rw [← onlineSWordsVal_eq_evalWords32]; exact hI.2.2.2.2.2.2)
         (by rw [List.length_replicate, onlineSFullPcs_length]; rfl)
         (hF.2.2.2.2.1 ▸ hC0.2.1) (hF.2.2.2.2.1 ▸ hC0.2.2.1) (hF.2.2.2.2.1 ▸ hC0.1)
-        (hF.2.2.2.2.2.2 ▸ hR.2.2.2.2.2.2) hF.1 hF.2.1 hF.2.2.1 hF.2.2.2.1
+        (hF.2.2.2.2.2.2.1 ▸ hR.2.2.2.2.2.2) hF.1 hF.2.1 hF.2.2.1 hF.2.2.2.1
     let bioDone : BioSystem := { b with cores := b.cores.set 0 c', shared := sh' }
     refine ⟨bioDone, .cons hEn0 hEx.io hPc' (.nil bioDone), ?_⟩
     dsimp only [bioDone]; rw [Vec4.get_set_same]; exact hTr
@@ -525,40 +697,209 @@ theorem p256_1core_online_s_safely {inp : OnlineSInput} {bio0 : BioSystem}
   onlineSKahnSpec.safely hI hR
 
 /-- **Headline 5 (`p256_1core_online_s_fair_terminates`, ZERO Kraken TCB):**
-`LiveRank` (`WeakFairOn` → `LeadsTo`) fair termination for `p256_1core_online_s` on `BioSystem`
-under arbitrary `IsCryptoEnvBioEvent` interleaving. -/
+Real countdown-rank (`3070 - core0StepsTaken evs i`) `LiveRank` fair termination for
+`p256_1core_online_s` on `BioSystem` under arbitrary `IsCryptoEnvBioEvent` interleaving, driven
+solely by per-core scheduler fairness `CoreFair evs 0`
+(`∀ n, ∃ j ≥ n, ∃ clk, evs j = .coreStep 0 clk`). -/
 theorem p256_1core_online_s_fair_terminates {inp : OnlineSInput} {bio0 : BioSystem}
     (hI : OnlineSValidInput inp) (hR : CryptoBioReadyState 1#4 OnlineSImemOk bio0)
     (tr : Nat → BioSystem) (evs : Nat → BioEvent)
     (h0 : tr 0 = feedOnlineSInputs inp bio0)
     (hEv : ∀ i, IsCryptoEnvBioEvent (evs i))
     (hStep : ∀ i, tr (i + 1) = (stepSystem (tr i) (evs i)).1)
-    (hFair : Kraken.WeakFairOn
-      (fun i => 0 < (if ((tr i).cores.get 0).trapped then 0 else 1))
-      (fun i => (if ((tr (i + 1)).cores.get 0).trapped then 0 else 1) <
-        (if ((tr i).cores.get 0).trapped then 0 else 1))) :
+    (hFair : CoreFair evs 0) :
     Kraken.LeadsTo (fun _ => True)
       (fun i => ((tr i).cores.get 0).trapped = true ∧
         ((tr i).shared.fifos.get 2).entries = onlineSExpectedOut inp ∧
-        ((tr i).shared.fifos.get 3).entries.length = 1) :=
-  onlineSKahnSpec.fair_terminates hI hR (fun bio => if (bio.cores.get 0).trapped then 0 else 1)
-    (fun _ _ hv => by rw [hv.1])
-    (fun bio cid clk hInv hen => by
-      by_cases htr : (bio.cores.get 0).trapped = true
-      · have htr' := onlineSKahnSpec.done_coreStep_mono inp bio cid clk hInv htr hen
-        dsimp only [onlineSKahnSpec] at htr'
-        simp [htr, htr']
-      · simp only [htr, Bool.false_eq_true, ↓reduceIte]; split <;> omega)
-    (fun bio _ hz => by
-      by_cases htr : (bio.cores.get 0).trapped = true
-      · exact htr
-      · simp [htr] at hz)
-    tr evs h0 hEv hStep hFair
+        ((tr i).shared.fifos.get 3).entries.length = 1) := by
+  have hView : ∀ i, BioCryptoViewEq (tr i)
+      (runTrace (feedOnlineSInputs inp bio0)
+        ((core0ClksPrefix evs i).map fun clk => BioEvent.coreStep 0 clk)) := by
+    intro i
+    induction i with
+    | zero => rw [h0]; exact BioCryptoViewEq.refl _
+    | succ k ih =>
+      rw [hStep k]
+      dsimp only [core0ClksPrefix]
+      exact onlineS_step_env_viewEq hI hR (core0ClksPrefix evs k) ih (evs k) (hEv k)
+  refine Kraken.leadsTo_rank (fun i => onlineSFullStepCount - core0StepsTaken evs i) fun n => ?_
+  cases n with
+  | zero =>
+    intro i ⟨_, hr⟩
+    have hge : onlineSFullStepCount ≤ (core0ClksPrefix evs i).length := by
+      rw [core0ClksPrefix_length]; omega
+    have hP := (onlineS_core0_prefix_props hI hR (core0ClksPrefix evs i)).2.2.2.2.2.2.1 hge
+    have hv := hView i
+    exact ⟨i, Nat.le_refl i, Or.inl ⟨hv.1 ▸ hP.1, hv.2.2.2.1 ▸ hP.2.2.1, hv.2.2.2.1 ▸ hP.2.2.2⟩⟩
+  | succ k =>
+    intro i ⟨_, hr⟩
+    obtain ⟨j, hij, clk, hEvJ⟩ := hFair i
+    have hMono := core0StepsTaken_mono evs hij
+    have hStepJ : core0StepsTaken evs (j + 1) = core0StepsTaken evs j + 1 := by
+      rw [core0StepsTaken, hEvJ]; rfl
+    exact ⟨j + 1, by omega, Or.inr ⟨trivial, by omega⟩⟩
 
-/-- **Headline 6 (`p256_1core_online_s_timing_ct_and_sram`, ZERO Kraken TCB):**
-Erases `Kraken.RISCV.CT.byteStepCT` (`CtProfile.bao1x`) into exact `BioSystem.corePcTrace`
-equality across ALL 4 BIO cores for ANY two valid secret inputs `inp₁, inp₂` (using ONLY
-`.coreStep 0` events), paired with `ImemRam.qImemRam_obs_irrelevant` for private SRAM. -/
+/-- **Headline 6a (`p256_1core_online_s_full_obs_ct_core`, ZERO Kraken TCB):**
+Full zero-Kraken-TCB erasure of `Kraken.RISCV.CT` (`CtProfile.bao1x`) `LeakTrace`: for ANY two
+valid secret inputs `inp₁, inp₂`, ANY valid initial core/shared states, and ANY two non-quantum
+clock schedules `clks₁, clks₂` of length `onlineSFullStepCount = 3070`, Core 0 emits the exact
+same 3,070-step `BioObsStep` trace (`pc`, data-memory load/store effective address & byte width,
+and `StepStatus`). -/
+theorem p256_1core_online_s_full_obs_ct_core
+    {c₁ c₂ : BioCoreState} {sh₁ sh₂ : BioSharedState}
+    {inp₁ inp₂ : OnlineSInput} {clks₁ clks₂ : List (BitVec 30)}
+    (hV₁ : OnlineSValidInput inp₁) (hV₂ : OnlineSValidInput inp₂)
+    (hL₁ : clks₁.length = onlineSFullStepCount) (hL₂ : clks₂.length = onlineSFullStepCount)
+    (hnt₁ : c₁.trapped = false) (hnp₁ : c₁.pendingWb = none) (hpc₁ : c₁.pc = 0#32)
+    (hIm₁ : OnlineSImemOk sh₁.imems)
+    (hF0₁ : (sh₁.fifos.get 0).entries = inp₁.1) (hF1₁ : (sh₁.fifos.get 1).entries = inp₁.2.1)
+    (hF2₁ : (sh₁.fifos.get 2).entries = inp₁.2.2.1)
+    (hF3₁ : (sh₁.fifos.get 3).entries = inp₁.2.2.2)
+    (hnt₂ : c₂.trapped = false) (hnp₂ : c₂.pendingWb = none) (hpc₂ : c₂.pc = 0#32)
+    (hIm₂ : OnlineSImemOk sh₂.imems)
+    (hF0₂ : (sh₂.fifos.get 0).entries = inp₂.1) (hF1₂ : (sh₂.fifos.get 1).entries = inp₂.2.1)
+    (hF2₂ : (sh₂.fifos.get 2).entries = inp₂.2.2.1)
+    (hF3₂ : (sh₂.fifos.get 3).entries = inp₂.2.2.2) :
+    bioCoreObsTrace 0 c₁ sh₁ (clks₁.map fun clk => { quantum := false, clkCount := clk }) =
+      bioCoreObsTrace 0 c₂ sh₂ (clks₂.map fun clk => { quantum := false, clkCount := clk }) := by
+  obtain ⟨_, _, _, _, hEx₁, _⟩ :=
+    onlineS_core0_full_exec hV₁.1 hV₁.2.1 hV₁.2.2.1 hV₁.2.2.2.1
+      (by rw [← onlineSWordsVal_eq_evalWords32]; exact hV₁.2.2.2.2.1)
+      (by rw [← onlineSWordsVal_eq_evalWords32]; exact hV₁.2.2.2.2.2.1)
+      (by rw [← onlineSWordsVal_eq_evalWords32]; exact hV₁.2.2.2.2.2.2)
+      (hL₁.trans onlineSFullPcs_length.symm) hnt₁ hnp₁ hpc₁ hIm₁ hF0₁ hF1₁ hF2₁ hF3₁
+  obtain ⟨_, _, _, _, hEx₂, _⟩ :=
+    onlineS_core0_full_exec hV₂.1 hV₂.2.1 hV₂.2.2.1 hV₂.2.2.2.1
+      (by rw [← onlineSWordsVal_eq_evalWords32]; exact hV₂.2.2.2.2.1)
+      (by rw [← onlineSWordsVal_eq_evalWords32]; exact hV₂.2.2.2.2.2.1)
+      (by rw [← onlineSWordsVal_eq_evalWords32]; exact hV₂.2.2.2.2.2.2)
+      (hL₂.trans onlineSFullPcs_length.symm) hnt₂ hnp₂ hpc₂ hIm₂ hF0₂ hF1₂ hF2₂ hF3₂
+  exact hEx₁.obs_eq.trans hEx₂.obs_eq.symm
+
+/-- **Headline 6b (`p256_1core_online_s_full_obs_ct_system`, ZERO Kraken TCB):**
+Universal system-level full-observation constant-time non-interference: for ANY two valid secret
+inputs `inp₁, inp₂`, ANY ready `BioSystem` `bio0`, and ANY arbitrary finite sequence of non-host
+environment events `evs` (`∀ ev ∈ evs, IsCryptoEnvBioEvent ev`), Core 0's full `(pc, memAccess,
+status)` observation trace `bioSysObsTrace 0` AND all 4 cores' `corePcTrace cid` are identical. -/
+theorem p256_1core_online_s_full_obs_ct_system {inp₁ inp₂ : OnlineSInput} {bio0 : BioSystem}
+    (hI₁ : OnlineSValidInput inp₁) (hI₂ : OnlineSValidInput inp₂)
+    (hR : CryptoBioReadyState 1#4 OnlineSImemOk bio0)
+    (evs : List BioEvent) (hEvs : ∀ ev ∈ evs, IsCryptoEnvBioEvent ev) :
+    bioSysObsTrace 0 (feedOnlineSInputs inp₁ bio0) evs =
+      bioSysObsTrace 0 (feedOnlineSInputs inp₂ bio0) evs ∧
+    ∀ cid : CoreId,
+      corePcTrace cid (feedOnlineSInputs inp₁ bio0) evs =
+        corePcTrace cid (feedOnlineSInputs inp₂ bio0) evs := by
+  suffices ∀ (es : List BioEvent) (s₁ s₂ : BioSystem) (clks : List (BitVec 30)),
+      (∀ ev ∈ es, IsCryptoEnvBioEvent ev) →
+      BioCryptoViewEq s₁
+        (runTrace (feedOnlineSInputs inp₁ bio0) (clks.map fun c => BioEvent.coreStep 0 c)) →
+      BioCryptoViewEq s₂
+        (runTrace (feedOnlineSInputs inp₂ bio0) (clks.map fun c => BioEvent.coreStep 0 c)) →
+      bioSysObsTrace 0 s₁ es = bioSysObsTrace 0 s₂ es ∧
+      ∀ cid : CoreId, corePcTrace cid s₁ es = corePcTrace cid s₂ es from
+    this evs _ _ [] hEvs (BioCryptoViewEq.refl _) (BioCryptoViewEq.refl _)
+  intro es
+  induction es with
+  | nil =>
+    intro s₁ s₂ clks _ hv₁ hv₂
+    refine ⟨rfl, fun cid => ?_⟩
+    simp only [corePcTrace]
+    congr 1
+    by_cases h0 : cid = 0
+    · subst h0
+      rw [hv₁.1, hv₂.1]
+      exact congrArg BioObsStep.pc
+        ((onlineS_core0_step_obs hI₁ hR clks 0#30).trans
+          (onlineS_core0_step_obs hI₂ hR clks 0#30).symm)
+    · have hP₁ := onlineS_core0_prefix_props hI₁ hR clks
+      have hP₂ := onlineS_core0_prefix_props hI₂ hR clks
+      rw [hv₁.1, hv₂.1, hP₁.2.2.2.2.2.2.2 cid h0, hP₂.2.2.2.2.2.2.2 cid h0]
+  | cons ev rest ih =>
+    intro s₁ s₂ clks hEv hv₁ hv₂
+    have hEv0 := hEv ev (List.mem_cons_self ..)
+    have hEvR : ∀ e ∈ rest, IsCryptoEnvBioEvent e := fun e he => hEv e (List.mem_cons_of_mem _ he)
+    let r₁ := runTrace (feedOnlineSInputs inp₁ bio0) (clks.map fun c => BioEvent.coreStep 0 c)
+    let r₂ := runTrace (feedOnlineSInputs inp₂ bio0) (clks.map fun c => BioEvent.coreStep 0 c)
+    have hP₁ := onlineS_core0_prefix_props hI₁ hR clks
+    have hP₂ := onlineS_core0_prefix_props hI₂ hR clks
+    have hObsEq0 :
+        bioCoreStepObs 0 (r₁.cores.get 0) r₁.shared { quantum := false, clkCount := 0#30 } =
+          bioCoreStepObs 0 (r₂.cores.get 0) r₂.shared { quantum := false, clkCount := 0#30 } :=
+      (onlineS_core0_step_obs hI₁ hR clks 0#30).trans
+        (onlineS_core0_step_obs hI₂ hR clks 0#30).symm
+    have hPc0 : (s₁.cores.get 0).pc = (s₂.cores.get 0).pc := by
+      rw [hv₁.1, hv₂.1]; exact congrArg BioObsStep.pc hObsEq0
+    have hMem0 : bioCoreMemAccess 0 (s₁.cores.get 0) s₁.shared =
+        bioCoreMemAccess 0 (s₂.cores.get 0) s₂.shared := by
+      have hMa₁ : bioCoreMemAccess 0 (s₁.cores.get 0) s₁.shared =
+          bioCoreMemAccess 0 (r₁.cores.get 0) r₁.shared := by
+        rw [hv₁.1]
+        exact bioCoreMemAccess_eq_of_mem hv₁.2.2.1 hv₁.2.2.2.2.2.2.2.1 hv₁.2.2.2.2.2.2.1
+      have hMa₂ : bioCoreMemAccess 0 (s₂.cores.get 0) s₂.shared =
+          bioCoreMemAccess 0 (r₂.cores.get 0) r₂.shared := by
+        rw [hv₂.1]
+        exact bioCoreMemAccess_eq_of_mem hv₂.2.2.1 hv₂.2.2.2.2.2.2.2.1 hv₂.2.2.2.2.2.2.1
+      rw [hMa₁, hMa₂]; exact congrArg BioObsStep.memAccess hObsEq0
+    let evSt := fun (s : BioSystem) =>
+      match ev with
+      | .coreStep c' _ => if c' = 0 then (stepSystem s ev).2 else none
+      | _ => none
+    have hSt0 : evSt s₁ = evSt s₂ := by
+      dsimp only [evSt]
+      cases ev with
+      | coreStep c' clk =>
+        by_cases hc' : c' = 0
+        · subst hc'
+          simp only [↓reduceIte, stepSystem]
+          have he₁ : s₁.coreEnabled.get 0 = true := by rw [hv₁.2.1, hP₁.2.1 0]; decide
+          have he₂ : s₂.coreEnabled.get 0 = true := by rw [hv₂.2.1, hP₂.2.1 0]; decide
+          simp only [he₁, he₂, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+          have hS₁ :
+              (stepCore 0 (s₁.cores.get 0) s₁.shared
+                { quantum := false, clkCount := clk }).2.2 =
+              (stepCore 0 (r₁.cores.get 0) r₁.shared
+                { quantum := false, clkCount := clk }).2.2 := by
+            rw [hv₁.1, hv₁.symm.shared_eq_with_gpio]
+            exact stepCore_status_gpio_clk_irrel 0 (r₁.cores.get 0) r₁.shared false clk clk _
+          have hS₂ :
+              (stepCore 0 (s₂.cores.get 0) s₂.shared
+                { quantum := false, clkCount := clk }).2.2 =
+              (stepCore 0 (r₂.cores.get 0) r₂.shared
+                { quantum := false, clkCount := clk }).2.2 := by
+            rw [hv₂.1, hv₂.symm.shared_eq_with_gpio]
+            exact stepCore_status_gpio_clk_irrel 0 (r₂.cores.get 0) r₂.shared false clk clk _
+          rw [hS₁, hS₂]
+          exact (congrArg BioObsStep.status (onlineS_core0_step_obs hI₁ hR clks clk)).trans
+            (congrArg BioObsStep.status (onlineS_core0_step_obs hI₂ hR clks clk)).symm
+        · simp [hc']
+      | _ => rfl
+    have hTail := ih (stepSystem s₁ ev).1 (stepSystem s₂ ev).1 _ hEvR
+      (onlineS_step_env_viewEq hI₁ hR clks hv₁ ev hEv0)
+      (onlineS_step_env_viewEq hI₂ hR clks hv₂ ev hEv0)
+    refine ⟨?_, fun cid => ?_⟩
+    · simp only [bioSysObsTrace]
+      change { pc := (s₁.cores.get 0).pc,
+               memAccess := bioCoreMemAccess 0 (s₁.cores.get 0) s₁.shared,
+               status := evSt s₁ } :: bioSysObsTrace 0 (stepSystem s₁ ev).1 rest =
+             { pc := (s₂.cores.get 0).pc,
+               memAccess := bioCoreMemAccess 0 (s₂.cores.get 0) s₂.shared,
+               status := evSt s₂ } :: bioSysObsTrace 0 (stepSystem s₂ ev).1 rest
+      rw [hTail.1, hPc0, hMem0, hSt0]
+    · simp only [corePcTrace]
+      rw [hTail.2 cid]
+      congr 1
+      by_cases h0 : cid = 0
+      · subst h0; exact hPc0
+      · rw [hv₁.1, hv₂.1, hP₁.2.2.2.2.2.2.2 cid h0, hP₂.2.2.2.2.2.2.2 cid h0]
+
+/-- **Headline 6c (`p256_1core_online_s_timing_ct_and_sram`, ZERO Kraken TCB):**
+Pairs constructive `BioSystem.corePcTrace` equality across ALL 4 BIO cores for ANY two valid
+secret inputs `inp₁, inp₂` with `ImemRam.qImemRam_obs_irrelevant` (ATPG observability-mux
+`rbmux.undft_q` wrapper-flop irrelevance of the `qImemRam` wrapper when `cmatpg = 0` — NOT a
+claim about SRAM data confidentiality; full cryptographic PC + data-memory load/store address
+& width + status non-interference is proved by `p256_1core_online_s_full_obs_ct_core` and
+`p256_1core_online_s_full_obs_ct_system`). -/
 theorem p256_1core_online_s_timing_ct_and_sram {inp₁ inp₂ : OnlineSInput} {bio0 : BioSystem}
     (hI1 : OnlineSValidInput inp₁) (hI2 : OnlineSValidInput inp₂)
     (hR : CryptoBioReadyState 1#4 OnlineSImemOk bio0) :
@@ -611,7 +952,8 @@ theorem p256_1core_online_s_qPicoRv32
     (sh.fifos.get 0).entries = [] ∧ (sh.fifos.get 1).entries = [] ∧
     (sh.fifos.get 2).entries = onlineSExpectedOut inp ∧ (sh.fifos.get 3).entries.length = 1
   have hExecClks : ∀ clks : List (BitVec 30), clks.length = onlineSFullStepCount →
-      ∃ c' sh' ops, OnlineSExec c₀ sh₀ clks c' sh' ops onlineSFullPcs ∧ Post c' sh' := by
+      ∃ c' sh' ops, OnlineSExec c₀ sh₀ clks c' sh' ops onlineSFullPcs onlineSFullObs ∧
+        Post c' sh' := by
     intro clks hcl
     obtain ⟨c', sh', ops, sWords, hEx, hTr, hPc', hIm', hF0', hF1', hF2', hSL, hSV, _, hF3'⟩ :=
       onlineS_core0_full_exec hValid.1 hValid.2.1 hValid.2.2.1 hValid.2.2.2.1
@@ -669,6 +1011,96 @@ theorem p256_1core_online_s_qPicoRv32
         ⟨c', sh', ops, onlineSFullPcs, hEx.io, hP⟩)
   exact ⟨K, stepEnvs, q', hK, hLen, hAlign, hRun, hRel', hPost.1, hPost.2.1, hPost.2.2.1,
     hPost.2.2.2.1, hPost.2.2.2.2.1, hPost.2.2.2.2.2.1, hPost.2.2.2.2.2.2⟩
+
+/-- **Headline 8 (`p256_1core_online_s_init_exists`, ZERO Kraken TCB):**
+Constructive non-vacuity witness establishing that every precondition of
+`p256_1core_online_s_bioCore_exec`, `p256_1core_online_s_bioContract`,
+`p256_1core_online_s_fair_terminates`, `p256_1core_online_s_full_obs_ct_*`, and
+`p256_1core_online_s_qPicoRv32` is simultaneously satisfiable (including `CoreBoundaryRel` for the
+fabricated `1,202`-FF Quartz `qPicoRv32` core). -/
+theorem p256_1core_online_s_init_exists :
+    ∃ (q₀ : PicoRv32State) (bio0 : BioSystem) (inp : OnlineSInput),
+      OnlineSValidInput inp ∧
+      CryptoBioReadyState 1#4 OnlineSImemOk bio0 ∧
+      CoreBoundaryRel 0 q₀ (bio0.cores.get 0) (feedOnlineSInputs inp bio0).shared := by
+  let inp : OnlineSInput :=
+    (List.replicate 8 0#32, List.replicate 8 0#32, List.replicate 8 0#32, List.replicate 8 0#32)
+  have hV : OnlineSValidInput inp := by
+    have hz : onlineSWordsVal (List.replicate 8 0#32) = 0 := by decide
+    exact ⟨rfl, rfl, rfl, rfl, hz ▸ n256_pos, hz ▸ n256_pos, hz ▸ n256_pos⟩
+  have hImEx : ∃ im0 : Imem, ImemMatchesImage im0 p256_1core_online_s := by
+    refine ⟨({} : Imem).loadWords 0#10 (imemWordsOfImage p256_1core_online_s), fun i hi => ?_⟩
+    have hFit : (imemWordsOfImage p256_1core_online_s).length ≤ 2 ^ 10 := by
+      change onlineSImemWords.length ≤ 2 ^ 10; rw [onlineSImemWords_length]; decide
+    simpa [BitVec.zero_add] using
+      KrakenKit.wordMem_readWord_loadWords_in ({} : Imem) 0#10
+        (imemWordsOfImage p256_1core_online_s) hFit hi
+  obtain ⟨im0, hIm0⟩ := hImEx
+  let preCore : BioCoreState := { regs := { ({} : BioRegs) with X2 := 0#32 } }
+  let cRst : BioCoreState := BioCoreState.reset preCore
+  let bio0 : BioSystem :=
+    { cores := Vec4.mk cRst cRst cRst cRst
+    , coreEnabled := Vec4.mk true false false false
+    , quantumEpoch := Vec4.replicate 0
+    , shared := { ({} : BioSharedState) with imems := Vec4.mk im0 {} {} {} } }
+  have hR : CryptoBioReadyState 1#4 OnlineSImemOk bio0 := by
+    refine ⟨?_, ?_, ?_, ?_, rfl, rfl, hIm0⟩
+    · intro ⟨n, hn⟩
+      match n, hn with
+      | 0, _ | 1, _ | 2, _ | 3, _ =>
+        dsimp only [bio0, Vec4.get]
+        decide
+    · intro ⟨n, hn⟩ hm
+      match n, hn with
+      | 0, _ => exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+      | 1, _ | 2, _ | 3, _ =>
+        dsimp only at hm
+        exact absurd hm (by decide)
+    · intro ⟨n, hn⟩ _
+      match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => rfl
+    · intro ⟨n, hn⟩
+      match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => rfl
+  let shFed := (feedOnlineSInputs inp bio0).shared
+  have hImFed : OnlineSImemOk shFed.imems := by
+    rw [(feedOnlineSInputs_spec hV hR).2.2.2.2.2.2.1]
+    exact hIm0
+  have hNqr0 : NoQuantaRdAt 0 shFed 0#32 := by
+    have hw0 : bioReadWord32 0 shFed 0#32 =
+        onlineSImemWords[0]'(by rw [onlineSImemWords_length]; decide) := by
+      unfold bioReadWord32 routeAddr
+      have h0 : ((0#32 &&& ~~~3#32).extractLsb' 28 4) = 0#4 := by decide
+      dsimp only
+      rw [h0]
+      exact hImFed 0 (by change 0 < onlineSImemWords.length; rw [onlineSImemWords_length]; decide)
+    have hW0Val :
+        onlineSImemWords[0]'(by rw [onlineSImemWords_length]; decide) = 0x00001137#32 := by
+      decide +kernel
+    unfold NoQuantaRdAt picoLatchedWord
+    dsimp only
+    rw [show (0#32 : BitVec 32).getLsbD 1 = false by decide, Bool.false_and]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    unfold bioFetchWord32 bioReadHalf
+    rw [hw0, hW0Val]
+    have hw2 : bioReadWord32 0 shFed (0#32 + 2#32) = 0x00001137#32 := by
+      rw [← hW0Val, ← hw0]; unfold bioReadWord32 routeAddr; rfl
+    rw [hw2, picoDecodeAll_eq_direct]
+    exact ⟨by decide, by decide⟩
+  have hRegs0 : absBioRegs witnessQ0.cpuregs.regs = preCore.regs := by
+    have hZero : ∀ n i : Nat, (zeroQVec32 n).getD 0#32 i = 0#32 := by
+      intro n; induction n with
+      | zero => intro i; rfl
+      | succ k ih =>
+        intro i
+        cases i with
+        | zero => rfl
+        | succ j => exact ih j
+    dsimp only [witnessQ0, preCore, absBioRegs,
+      LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRegsBio.readReg]
+    simp only [hZero]
+  obtain ⟨q₀, _, hRel₀⟩ :=
+    qPicoRv32_reset_establishes_rel 0 witnessQ0 preCore shFed {} witnessRstInp
+      hRegs0 ⟨by decide, by decide⟩ rfl hNqr0
+  exact ⟨q₀, bio0, inp, hV, hR, hRel₀⟩
 
 end
 

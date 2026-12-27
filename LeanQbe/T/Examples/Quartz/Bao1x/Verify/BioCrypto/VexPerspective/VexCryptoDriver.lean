@@ -313,9 +313,20 @@ def CleanBusState (b : AmbaBusState) : Prop :=
 def DisabledCleanState (b : AmbaBusState) (bio : BioSystem) : Prop :=
   CleanBusState b ∧ ∀ c : CoreId, bio.coreEnabled.get c = false
 
+/-- Clean BIO control baseline relative to an active `mask : BitVec 4`: `fifoEvents = {}`,
+and every *disabled* core (`mask.getLsbD c.val = false`) is untrapped (active cores in `mask`
+are reset via `BioCoreState.reset` when `SFR_CTRL` enables+restarts `mask`). -/
+def BioCryptoCleanBaseFor (mask : BitVec 4) (bio : BioSystem) : Prop :=
+  bio.shared.fifoEvents = {} ∧
+  ∀ c : CoreId, mask.getLsbD c.val = false → (bio.cores.get c).trapped = false
+
 /-- Clean BIO control baseline (`fifoEvents = {}`, all cores untrap-faulted on disable). -/
 def BioCryptoCleanBase (bio : BioSystem) : Prop :=
   bio.shared.fifoEvents = {} ∧ ∀ c : CoreId, (bio.cores.get c).trapped = false
+
+theorem bioCryptoCleanBaseFor_of_cleanBase (mask : BitVec 4) {bio : BioSystem}
+    (h : BioCryptoCleanBase bio) : BioCryptoCleanBaseFor mask bio :=
+  ⟨h.1, fun c _ => h.2 c⟩
 
 theorem cleanBusState_of_init {b : AmbaBusState} (h : b.Init) : CleanBusState b := by
   rcases (AmbaBusState.Init.iff b).mp h with ⟨hwq, _, hrst, ht⟩
@@ -1284,7 +1295,7 @@ theorem ambaBusEnableMask_sound {mask : BitVec 4} (hNz : mask ≠ 0#4)
     (hImem : imemPred bio0.shared.imems)
     (hFifos : ∀ f : FifoId, (bio0.shared.fifos.get f).entries = [])
     (hEv : bio0.shared.eventBits = 0#24)
-    (hBase : BioCryptoCleanBase bio0)
+    (hBase : BioCryptoCleanBaseFor mask bio0)
     (hRun : AmbaBusEnableMask mask (b0, bio0) (bEnd, bioEnd)) :
     CleanBusState bEnd ∧ CryptoBioReadyState mask imemPred bioEnd := by
   obtain ⟨_, hAl, hDec⟩ := sfrCtrl_props mask
@@ -1334,64 +1345,23 @@ theorem ambaBusEnableMask_sound {mask : BitVec 4} (hNz : mask ≠ 0#4)
           simp [applyHostAction, Vec4.get, hc, BioCoreState.reset]
       · intro c hc
         rw [hFinEq]
+        have h0 := hBase.2 c hc
         rcases c with ⟨n, hn⟩
-        cases n with
-        | zero =>
-          dsimp only at hc
+        match n, hn with
+        | 0, _ | 1, _ | 2, _ | 3, _ =>
+          dsimp only at hc h0
           simp only [applyHostAction, Vec4.get, hc, Bool.false_eq_true, ↓reduceIte]
-          exact hBase.2 ⟨0, hn⟩
-        | succ n => cases n with
-          | zero =>
-            dsimp only at hc
-            simp only [applyHostAction, Vec4.get, hc, Bool.false_eq_true, ↓reduceIte]
-            exact hBase.2 ⟨1, hn⟩
-          | succ n => cases n with
-            | zero =>
-              dsimp only at hc
-              simp only [applyHostAction, Vec4.get, hc, Bool.false_eq_true, ↓reduceIte]
-              exact hBase.2 ⟨2, hn⟩
-            | succ n => cases n with
-              | zero =>
-                dsimp only at hc
-                simp only [applyHostAction, Vec4.get, hc, Bool.false_eq_true, ↓reduceIte]
-                exact hBase.2 ⟨3, hn⟩
-              | succ _ => omega
+          exact h0
       · intro f
         rw [hFinEq]
+        have hf := hFifos f
         rcases f with ⟨n, hn⟩
-        cases n with
-        | zero =>
-          simp only [applyHostAction, Vec4.get]
-          cases hBit : mask.getLsbD 0
-          · simp only [Bool.false_eq_true, ↓reduceIte]
-            exact hFifos ⟨0, hn⟩
-          · simp only [↓reduceIte]
-            rfl
-        | succ n => cases n with
-          | zero =>
-            simp only [applyHostAction, Vec4.get]
-            cases hBit : mask.getLsbD 1
-            · simp only [Bool.false_eq_true, ↓reduceIte]
-              exact hFifos ⟨1, hn⟩
-            · simp only [↓reduceIte]
-              rfl
-          | succ n => cases n with
-            | zero =>
-              simp only [applyHostAction, Vec4.get]
-              cases hBit : mask.getLsbD 2
-              · simp only [Bool.false_eq_true, ↓reduceIte]
-                exact hFifos ⟨2, hn⟩
-              · simp only [↓reduceIte]
-                rfl
-            | succ n => cases n with
-              | zero =>
-                simp only [applyHostAction, Vec4.get]
-                cases hBit : mask.getLsbD 3
-                · simp only [Bool.false_eq_true, ↓reduceIte]
-                  exact hFifos ⟨3, hn⟩
-                · simp only [↓reduceIte]
-                  rfl
-              | succ _ => omega
+        match n, hn with
+        | 0, _ | 1, _ | 2, _ | 3, _ =>
+          simp only [applyHostAction, Vec4.get] at hf ⊢
+          split
+          · rfl
+          · exact hf
       · rw [hFinEq]
         exact hEv
       · rw [hFinEq]
@@ -1875,7 +1845,7 @@ private theorem ambaBusCryptoInvoke_sound_ext {Inp : Type} {mask : BitVec 4}
       hostPushFifoWords (hostPushFifoWords (hostPushFifoWords bio ⟨0, by decide⟩ inF0)
         ⟨1, by decide⟩ inF1) ⟨2, by decide⟩ inF2 = feedInputs inp bio)
     (hClean0 : CleanBusState b0)
-    (hBase0 : BioCryptoCleanBase bio0)
+    (hBase0 : BioCryptoCleanBaseFor mask bio0)
     (hCall : AmbaBusCryptoInvoke mask writes inF0 inF1 inF2 c.Done outWords cycWords
       (b0, bio0) (bEnd, bioEnd)) :
     (CleanBusState bEnd ∧
@@ -1890,11 +1860,13 @@ private theorem ambaBusCryptoInvoke_sound_ext {Inp : Type} {mask : BitVec 4}
   obtain ⟨hDis1, hCo1, hSh1⟩ := ambaBusDisableAll_sound hClean0 hDis
   obtain ⟨hDis2, hFifos2, hEv2, hCo2, _, hFe2⟩ := ambaBusClearFifosEvents_sound hDis1 hClr
   obtain ⟨hDis3, hIm3, hCo3, hFi3, hEv3, hFe3⟩ := hLoadSound b2 bio2 b3 bio3 hDis2 hLoad
-  have hBase3 : BioCryptoCleanBase bio3 :=
+  have hBase3 : BioCryptoCleanBaseFor mask bio3 :=
     ⟨by
-      rw [hFe3, hFe2, hSh1]; exact hBase0.1,
-     fun cid => by
-      rw [hCo3, hCo2, hCo1]; exact hBase0.2 cid⟩
+      rw [hFe3, hFe2, hSh1]
+      exact hBase0.1,
+     fun cid hc => by
+      rw [hCo3, hCo2, hCo1]
+      exact hBase0.2 cid hc⟩
   obtain ⟨hClean4, hReady4⟩ := ambaBusEnableMask_sound hNz hDis3 hIm3
     (fun f => by
       rw [hFi3]; exact hFifos2 f)
@@ -2011,7 +1983,7 @@ theorem ambaBusCryptoInvoke_sound {Inp : Type} {mask : BitVec 4}
       hostPushFifoWords (hostPushFifoWords (hostPushFifoWords bio ⟨0, by decide⟩ inF0)
         ⟨1, by decide⟩ inF1) ⟨2, by decide⟩ inF2 = feedInputs inp bio)
     (hClean0 : CleanBusState b0)
-    (hBase0 : BioCryptoCleanBase bio0)
+    (hBase0 : BioCryptoCleanBaseFor mask bio0)
     (hCall : AmbaBusCryptoInvoke mask writes inF0 inF1 inF2 c.Done outWords cycWords
       (b0, bio0) (bEnd, bioEnd)) :
     CleanBusState bEnd ∧
@@ -2045,7 +2017,7 @@ theorem ambaBusCryptoInvoke_reachable {Inp : Type} {mask : BitVec 4}
       hostPushFifoWords (hostPushFifoWords (hostPushFifoWords bio ⟨0, by decide⟩ inF0)
         ⟨1, by decide⟩ inF1) ⟨2, by decide⟩ inF2 = feedInputs inp bio)
     (hClean0 : CleanBusState b0)
-    (hBase0 : BioCryptoCleanBase bio0) :
+    (hBase0 : BioCryptoCleanBaseFor mask bio0) :
     ∃ (cycWords : List (BitVec 32)) (bEnd : AmbaBusState) (bioEnd : BioSystem),
       AmbaBusCryptoInvoke mask writes inF0 inF1 inF2 c.Done (expectedOut inp) cycWords
         (b0, bio0) (bEnd, bioEnd) := by
@@ -2055,9 +2027,9 @@ theorem ambaBusCryptoInvoke_reachable {Inp : Type} {mask : BitVec 4}
   obtain ⟨hDis2, hFifos2, hEv2, hCo2, _, hFe2⟩ := ambaBusClearFifosEvents_sound hDis1 hClr
   obtain ⟨b3, bio3, hLoad⟩ := ambaBusLoadWordList_reachable writes b2 bio2 hDis2
   obtain ⟨hDis3, hIm3, hCo3, hFi3, hEv3, hFe3⟩ := hLoadSound b2 bio2 b3 bio3 hDis2 hLoad
-  have hBase3 : BioCryptoCleanBase bio3 :=
+  have hBase3 : BioCryptoCleanBaseFor mask bio3 :=
     ⟨hFe3.symm ▸ hFe2.symm ▸ hSh1.symm ▸ hBase0.1,
-     fun cid => hCo3.symm ▸ hCo2.symm ▸ hCo1.symm ▸ hBase0.2 cid⟩
+     fun cid hc => hCo3.symm ▸ hCo2.symm ▸ hCo1.symm ▸ hBase0.2 cid hc⟩
   obtain ⟨b4, bio4, hEn⟩ := ambaBusEnableMask_reachable mask hNz b3 bio3 hDis3
   obtain ⟨hClean4, hReady4⟩ := ambaBusEnableMask_sound hNz hDis3 hIm3
     (fun f => hFi3.symm ▸ hFifos2 f) (hEv3.symm ▸ hEv2) hBase3 hEn
@@ -2183,7 +2155,7 @@ inductive VexEd25519Call : (t : BioCryptoTarget) → BioSystemCryptoContract t �
           (targetImemWriteList .ed25519_4bio)
           (bytesToWords32 (vexEd25519Precompute seed msg).2.1) [] []
           cA.Done rPtWords cycA (b0, bio0) (bMid, bioMid))
-      (hMidUntrapped : ∀ c : CoreId, (bioMid.cores.get c).trapped = false)
+      (hMidSiblingsUntrapped : ∀ c : CoreId, c ≠ 0 → (bioMid.cores.get c).trapped = false)
       (hPhaseB :
         let pre := vexEd25519Precompute seed msg
         let hBytes := Ed25519.edScalarReduceBytes
@@ -2247,7 +2219,7 @@ theorem vex_x25519_call_safe_and_reachable (t : BioCryptoTarget) (c : BioSystemX
       ambaBusCryptoInvoke_sound c hNz hLoadS
         (inp := (bytesToWords32 scalar, bytesToWords32 u))
         ⟨hKLen, hULen⟩ (by omega) (by omega) (by decide)
-        (feed_x25519_eq _ _) hClean0 hBase hInv
+        (feed_x25519_eq _ _) hClean0 (bioCryptoCleanBaseFor_of_cleanBase _ hBase) hInv
     have hOutLen : outW.length = 8 := by
       rw [hOutEq]; exact x25519SpecWords_length _ _
     have hRead : readWordsFromSram (writeWordsToSram sram0 dstAddr outW) dstAddr 8 = outW := by
@@ -2264,7 +2236,7 @@ theorem vex_x25519_call_safe_and_reachable (t : BioCryptoTarget) (c : BioSystemX
         (bytesToWords32 scalar, bytesToWords32 u)
         (bytesToWords32 scalar) (bytesToWords32 u) [] b0 bio0
         ⟨hKLen, hULen⟩ (by omega) (by omega) (by decide)
-        (feed_x25519_eq _ _) hClean0 hBase
+        (feed_x25519_eq _ _) hClean0 (bioCryptoCleanBaseFor_of_cleanBase _ hBase)
     exact ⟨writeWordsToSram sram0 dstAddr
         (x25519SpecWords (bytesToWords32 scalar) (bytesToWords32 u)),
       bEnd, bioEnd, ⟨_, cycW, hInv, rfl⟩⟩
@@ -2287,6 +2259,25 @@ private theorem vexEd25519Precompute_a_len (seed msg : List UInt8) :
   unfold vexEd25519Precompute; dsimp only
   exact natToLEBytes_length 32 _
 
+private theorem vexEd25519Precompute_r_valid (seed msg : List UInt8) :
+    ValidEdBaseWords (bytesToWords32 (vexEd25519Precompute seed msg).2.1) :=
+  validEdBaseWords_edScalarReduceBytes _
+
+private theorem vexEd25519_phaseB_valid (seed msg : List UInt8) (hBs : List UInt8) :
+    ValidEdScalarSWords
+      (bytesToWords32 (vexEd25519Precompute seed msg).2.1,
+       bytesToWords32 (Ed25519.edScalarReduceBytes hBs),
+       bytesToWords32 (vexEd25519Precompute seed msg).2.2) :=
+  validEdScalarSWords_of_sign_inputs _ hBs _
+
+private theorem phaseB_cleanBase_of_siblings {bio : BioSystem}
+    (hFe : bio.shared.fifoEvents = {})
+    (hSib : ∀ cid : CoreId, cid ≠ 0 → (bio.cores.get cid).trapped = false) :
+    BioCryptoCleanBaseFor phaseBCoreMask bio :=
+  ⟨hFe, fun cid hc => hSib cid (fun h0 => by
+    subst h0
+    simp [phaseBCoreMask] at hc)⟩
+
 private theorem vex_ed25519_singlePhase_safe (t : BioCryptoTarget) (hNz : t.coreMask ≠ 0#4)
     (cA : BioSystemEdBaseContract t) (seed msg : List UInt8) (dstAddr : BitVec 32)
     (hDst : InVexMainSram dstAddr 16) (sram0 : VexMainSram)
@@ -2301,15 +2292,16 @@ private theorem vex_ed25519_singlePhase_safe (t : BioCryptoTarget) (hNz : t.core
       ed25519SignRef seed msg ∧
     (∀ a, OutsideWordRange dstAddr 16 a → writeWordsToSram sram0 dstAddr outW a = sram0 a) ∧
     CleanBusState bEnd := by
-  have hRLen : (bytesToWords32 (vexEd25519Precompute seed msg).2.1).length = 8 := by
-    rw [bytesToWords32_length, vexEd25519Precompute_r_len]
+  have hRValid := vexEd25519Precompute_r_valid seed msg
+  have hRLen : (bytesToWords32 (vexEd25519Precompute seed msg).2.1).length = 8 := hRValid.1
   have hRBytes : words32ToBytes (bytesToWords32 (vexEd25519Precompute seed msg).2.1) =
       (vexEd25519Precompute seed msg).2.1 :=
     words32ToBytes_bytesToWords32 _ (by rw [vexEd25519Precompute_r_len])
   obtain ⟨hCE, hRPtEq, _, _, _⟩ :=
     ambaBusCryptoInvoke_sound cA hNz (fun _ _ _ _ => ambaBusLoadTarget_sound t)
       (inp := bytesToWords32 (vexEd25519Precompute seed msg).2.1)
-      hRLen (by omega) (by decide) (by decide) (feed_edBase_eq _) hClean0 hBase hPhaseA
+      hRValid (by omega) (by decide) (by decide) (feed_edBase_eq _) hClean0
+      (bioCryptoCleanBaseFor_of_cleanBase _ hBase) hPhaseA
   let pre := vexEd25519Precompute seed msg
   let hBytes := Ed25519.edScalarReduceBytes
     (sha512 (words32ToBytes rPtW ++ Ed25519.edDerivePubkeySpec pre.1 ++ msg))
@@ -2361,10 +2353,10 @@ theorem vex_ed25519_call_safe
   | @threeBio cA _ _ _ _ _ _ _ _ _ _ hPhaseA =>
     exact vex_ed25519_singlePhase_safe .ed25519_3bio (by decide) cA seed msg dstAddr hDst sram0
       b0 bEnd bio0 bioEnd hClean0 hBase hPhaseA
-  | @fourBio cA cB _ _ _ _ _ _ _ _ _ _ rPtW _ sW _ hPhaseA hMidUntrap hPhaseB =>
+  | @fourBio cA cB _ _ _ _ _ _ _ _ _ _ rPtW _ sW _ hPhaseA hMidSib hPhaseB =>
     let pre := vexEd25519Precompute seed msg
-    have hRLen : (bytesToWords32 pre.2.1).length = 8 := by
-      rw [bytesToWords32_length, vexEd25519Precompute_r_len]
+    have hRValid := vexEd25519Precompute_r_valid seed msg
+    have hRLen : (bytesToWords32 pre.2.1).length = 8 := hRValid.1
     have hALen : (bytesToWords32 pre.2.2).length = 8 := by
       rw [bytesToWords32_length, vexEd25519Precompute_a_len]
     have hRBytes : words32ToBytes (bytesToWords32 pre.2.1) = pre.2.1 :=
@@ -2375,18 +2367,20 @@ theorem vex_ed25519_call_safe
       ambaBusCryptoInvoke_sound cA (by decide)
         (fun _ _ _ _ => ambaBusLoadTarget_sound .ed25519_4bio)
         (inp := bytesToWords32 pre.2.1)
-        hRLen (by omega) (by decide) (by decide) (feed_edBase_eq _) hClean0 hBase hPhaseA
+        hRValid (by omega) (by decide) (by decide) (feed_edBase_eq _) hClean0
+        (bioCryptoCleanBaseFor_of_cleanBase _ hBase) hPhaseA
     let hBytes := Ed25519.edScalarReduceBytes
       (sha512 (words32ToBytes rPtW ++ Ed25519.edDerivePubkeySpec pre.1 ++ msg))
-    have hHLen : (bytesToWords32 hBytes).length = 8 := by
-      rw [bytesToWords32_length]; exact congrArg (· / 4) (edScalarReduceBytes_length _)
+    have hBValid := vexEd25519_phaseB_valid seed msg
+      (sha512 (words32ToBytes rPtW ++ Ed25519.edDerivePubkeySpec pre.1 ++ msg))
+    have hHLen : (bytesToWords32 hBytes).length = 8 := hBValid.2.1
     have hHBytes : words32ToBytes (bytesToWords32 hBytes) = hBytes :=
       words32ToBytes_bytesToWords32 _ (by rw [edScalarReduceBytes_length])
     obtain ⟨hCE, hSEq, _, _, _⟩ :=
       ambaBusCryptoInvoke_sound cB (by decide) (fun _ _ _ _ => ambaBusLoadPhaseB_sound)
         (inp := (bytesToWords32 pre.2.1, bytesToWords32 hBytes, bytesToWords32 pre.2.2))
-        ⟨hRLen, hHLen, hALen⟩ (by omega) (by omega) (by omega) (feed_edScalarS_eq _ _ _)
-        hCMid ⟨hFeMid, hMidUntrap⟩ hPhaseB
+        hBValid (by omega) (by omega) (by omega) (feed_edScalarS_eq _ _ _)
+        hCMid (phaseB_cleanBase_of_siblings hFeMid hMidSib) hPhaseB
     have hRPtLen : rPtW.length = 8 := by
       rw [hRPtEq]; exact edScalarmultBaseSpecWords_length _
     have hSLen : sW.length = 8 := by
@@ -2418,27 +2412,32 @@ theorem vex_ed25519_1_3_call_reachable
     ∃ sramEnd bEnd bioEnd,
       VexEd25519Call t c seed msg dstAddr sram0 b0 bio0 sramEnd bEnd bioEnd := by
   have hClean0 := cleanBusState_of_init hInit
-  have hRLen : (bytesToWords32 (vexEd25519Precompute seed msg).2.1).length = 8 := by
-    rw [bytesToWords32_length, vexEd25519Precompute_r_len]
+  have hRValid := vexEd25519Precompute_r_valid seed msg
+  have hRLen : (bytesToWords32 (vexEd25519Precompute seed msg).2.1).length = 8 := hRValid.1
   rcases ht with rfl | rfl
   · obtain ⟨_, bEnd, bioEnd, hInv⟩ := ambaBusCryptoInvoke_reachable c (by decide)
       (fun _ _ _ _ => ambaBusLoadTarget_sound .ed25519_1bio)
       (bytesToWords32 (vexEd25519Precompute seed msg).2.1)
       (bytesToWords32 (vexEd25519Precompute seed msg).2.1) [] [] b0 bio0
-      hRLen (by omega) (by decide) (by decide) (feed_edBase_eq _) hClean0 hBase
+      hRValid (by omega) (by decide) (by decide) (feed_edBase_eq _) hClean0
+      (bioCryptoCleanBaseFor_of_cleanBase _ hBase)
     exact ⟨_, bEnd, bioEnd, .oneBio hInv⟩
   · obtain ⟨_, bEnd, bioEnd, hInv⟩ := ambaBusCryptoInvoke_reachable c (by decide)
       (fun _ _ _ _ => ambaBusLoadTarget_sound .ed25519_3bio)
       (bytesToWords32 (vexEd25519Precompute seed msg).2.1)
       (bytesToWords32 (vexEd25519Precompute seed msg).2.1) [] [] b0 bio0
-      hRLen (by omega) (by decide) (by decide) (feed_edBase_eq _) hClean0 hBase
+      hRValid (by omega) (by decide) (by decide) (feed_edBase_eq _) hClean0
+      (bioCryptoCleanBaseFor_of_cleanBase _ hBase)
     exact ⟨_, bEnd, bioEnd, .threeBio hInv⟩
 
 /-- Constructive reachability of `VexEd25519Call` for `ed25519_4bio` (Phase A `[r]B` on 4 BIO
-cores + Phase B `ed25519_4core_scalar_s` on core 0). -/
+cores + Phase B `ed25519_4core_scalar_s` on core 0). Core 0 may trap on `c.unimp` at Phase-A
+completion because `SFR_CTRL := 0x11` resets Core 0; only sibling cores `cid ≠ 0` need
+`trapped = false`. -/
 theorem vex_ed25519_4bio_call_reachable
     (c : BioSystemCryptoContract .ed25519_4bio)
-    (hCleanDone : ∀ bio, c.1.Done bio → ∀ cid : CoreId, (bio.cores.get cid).trapped = false)
+    (hEd4SiblingsUntrapped : ∀ bio, c.1.Done bio →
+      ∀ cid : CoreId, cid ≠ 0 → (bio.cores.get cid).trapped = false)
     (seed msg : List UInt8) (dstAddr : BitVec 32)
     (sram0 : VexMainSram) (b0 : AmbaBusState) (bio0 : BioSystem)
     (hInit : b0.Init) (hBase : BioCryptoCleanBase bio0) :
@@ -2446,26 +2445,32 @@ theorem vex_ed25519_4bio_call_reachable
       VexEd25519Call .ed25519_4bio c seed msg dstAddr sram0 b0 bio0 sramEnd bEnd bioEnd := by
   rcases c with ⟨cA, cB⟩
   have hClean0 := cleanBusState_of_init hInit
-  have hRLen : (bytesToWords32 (vexEd25519Precompute seed msg).2.1).length = 8 := by
-    rw [bytesToWords32_length, vexEd25519Precompute_r_len]
+  have hRValid := vexEd25519Precompute_r_valid seed msg
+  have hRLen : (bytesToWords32 (vexEd25519Precompute seed msg).2.1).length = 8 := hRValid.1
   have hALen : (bytesToWords32 (vexEd25519Precompute seed msg).2.2).length = 8 := by
     rw [bytesToWords32_length, vexEd25519Precompute_a_len]
   obtain ⟨_, bMid, bioMid, hInvA⟩ := ambaBusCryptoInvoke_reachable cA (by decide)
     (fun _ _ _ _ => ambaBusLoadTarget_sound .ed25519_4bio)
     (bytesToWords32 (vexEd25519Precompute seed msg).2.1)
     (bytesToWords32 (vexEd25519Precompute seed msg).2.1) [] [] b0 bio0
-    hRLen (by omega) (by decide) (by decide) (feed_edBase_eq _) hClean0 hBase
+    hRValid (by omega) (by decide) (by decide) (feed_edBase_eq _) hClean0
+    (bioCryptoCleanBaseFor_of_cleanBase _ hBase)
   obtain ⟨⟨hCMid, _, _, _, hFeMid⟩, bioDone, hDone, hCoMid⟩ := ambaBusCryptoInvoke_sound_ext cA
     (by decide) (fun _ _ _ _ => ambaBusLoadTarget_sound .ed25519_4bio)
-    hRLen (by omega) (by decide) (by decide) (feed_edBase_eq _) hClean0 hBase hInvA
-  have hMidUntrap : ∀ cid : CoreId, (bioMid.cores.get cid).trapped = false := fun cid => by
-    rw [hCoMid]; exact hCleanDone bioDone hDone cid
+    hRValid (by omega) (by decide) (by decide) (feed_edBase_eq _) hClean0
+    (bioCryptoCleanBaseFor_of_cleanBase _ hBase) hInvA
+  have hMidSib : ∀ cid : CoreId, cid ≠ 0 → (bioMid.cores.get cid).trapped = false :=
+    fun cid hne => by
+      rw [hCoMid]
+      exact hEd4SiblingsUntrapped bioDone hDone cid hne
   let rPtW := edScalarmultBaseSpecWords (bytesToWords32 (vexEd25519Precompute seed msg).2.1)
   let hBytes := Ed25519.edScalarReduceBytes
     (sha512 (words32ToBytes rPtW ++
       Ed25519.edDerivePubkeySpec (vexEd25519Precompute seed msg).1 ++ msg))
-  have hHLen : (bytesToWords32 hBytes).length = 8 := by
-    rw [bytesToWords32_length]; exact congrArg (· / 4) (edScalarReduceBytes_length _)
+  have hBValid := vexEd25519_phaseB_valid seed msg
+    (sha512 (words32ToBytes rPtW ++
+      Ed25519.edDerivePubkeySpec (vexEd25519Precompute seed msg).1 ++ msg))
+  have hHLen : (bytesToWords32 hBytes).length = 8 := hBValid.2.1
   obtain ⟨_, bEnd, bioEnd, hInvB⟩ := ambaBusCryptoInvoke_reachable cB (by decide)
     (fun _ _ _ _ => ambaBusLoadPhaseB_sound)
     (bytesToWords32 (vexEd25519Precompute seed msg).2.1,
@@ -2474,9 +2479,9 @@ theorem vex_ed25519_4bio_call_reachable
     (bytesToWords32 (vexEd25519Precompute seed msg).2.1)
     (bytesToWords32 hBytes)
     (bytesToWords32 (vexEd25519Precompute seed msg).2.2)
-    bMid bioMid ⟨hRLen, hHLen, hALen⟩ (by omega) (by omega) (by omega)
-    (feed_edScalarS_eq _ _ _) hCMid ⟨hFeMid, hMidUntrap⟩
-  exact ⟨_, bEnd, bioEnd, .fourBio hInvA hMidUntrap hInvB⟩
+    bMid bioMid hBValid (by omega) (by omega) (by omega)
+    (feed_edScalarS_eq _ _ _) hCMid (phaseB_cleanBase_of_siblings hFeMid hMidSib)
+  exact ⟨_, bEnd, bioEnd, .fourBio hInvA hMidSib hInvB⟩
 
 end
 

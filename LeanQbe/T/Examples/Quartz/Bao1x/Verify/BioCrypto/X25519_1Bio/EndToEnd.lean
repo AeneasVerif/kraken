@@ -13,17 +13,22 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Concurrency.LiveRank
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesBioMachine
 import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreSliceBridge
 import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.StepEngine
+import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.PicoPrecond
+import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.SafeGcdConvergence
 
 /-!
 # X25519 1-Core End-to-End Verification (`x25519_tput_1core_sg`)
 
-Chains `_start → main → Ladder → SafeGcdDriver → push8_x18 → cycle_count → halt (0x0000)` on
-`x25519_tput_1core_sg` (`3,856 B` `.text`, `0x0000..0x0F0F`, `240 B` stack):
+Chains `_start → main → Ladder → SafeGcdDriver → push8_x18 → cycle_count → halt (0x089c)` on
+`x25519_tput_1core_sg` (`3,856 B` `.text`, `0x0000..0x0F0F`, `240 B` stack) **unconditionally**
+(plugging `SafeGcdConvergence.safeGcd590Assumptions_proved` with ZERO `SafeGcd590Assumptions`
+or `StepPrecondStream` hypotheses):
 1. Pure `BioIsa.stepCore` end-to-end refinement to `X25519.x25519Spec k u`.
 2. Secret-independent timing-only constant-time theorem (`x25519_1core_constant_time`).
 3. `BioSystemSteps` lift using **ONLY** `.coreStep 0 clk` (ZERO `.host _` events).
 4. `Safely` safety + `LiveRank` (`WeakFairOn` → `LeadsTo`) fair termination.
-5. Quartz `1,202`-FF `qPicoRv32` streaming RTL lift.
+5. Unconditional Quartz `1,202`-FF `qPicoRv32` streaming RTL lift (`hPre` fully discharged!).
+6. Concrete non-vacuity witness (`x25519_1core_init_exists`).
 
 Zero `Kraken.RISCV.*` / `Kraken.Effects` / `BioKrakenRel*` types in any public theorem signature.
 -/
@@ -350,7 +355,8 @@ private def RunOk (pcs : List (BitVec 32)) (c : BioCoreState) (sh : BioSharedSta
     (es : List BioCoreEnv) (c' : BioCoreState) (sh' : BioSharedState) : Prop :=
   bioCoreRunEnvs 0 c sh es = (c', sh') ∧
   bioCorePcTrace 0 c sh es = pcs ∧
-  bioCoreAllStepped 0 c sh es = true
+  bioCoreAllStepped 0 c sh es = true ∧
+  (x25519Loaded sh → ∀ k ≤ es.length, x25519Loaded (bioCoreRunEnvs 0 c sh (es.take k)).2)
 
 private theorem RunOk.append {p1 p2 : List (BitVec 32)} {c0 c1 c2 : BioCoreState}
     {s0 s1 s2 : BioSharedState} {e1 e2 : List BioCoreEnv}
@@ -360,61 +366,72 @@ private theorem RunOk.append {p1 p2 : List (BitVec 32)} {c0 c1 c2 : BioCoreState
   have hp := bioCorePcTrace_append' 0 c0 s0 e1 e2
   have ha := bioCoreAllStepped_append' 0 c0 s0 e1 e2
   rw [h1.1] at hr hp ha
-  exact ⟨hr.trans h2.1, hp.trans (by rw [h1.2.1, h2.2.1]), by rw [ha, h1.2.2, h2.2.2]; rfl⟩
+  refine ⟨hr.trans h2.1, hp.trans (by rw [h1.2.1, h2.2.1]), by rw [ha, h1.2.2.1, h2.2.2.1]; rfl,
+    fun hld0 k hk => ?_⟩
+  by_cases hle : k ≤ e1.length
+  · rw [List.take_append_of_le_length hle]; exact h1.2.2.2 hld0 k hle
+  · have hld1 : x25519Loaded s1 := by
+      have h := h1.2.2.2 hld0 e1.length (Nat.le_refl _)
+      rwa [List.take_length, h1.1] at h
+    rw [List.take_append, List.take_of_length_le (by omega)]
+    have hA := bioCoreRunEnvs_append' 0 c0 s0 e1 (e2.take (k - e1.length))
+    rw [h1.1] at hA; rw [hA]
+    exact h2.2.2.2 hld1 (k - e1.length) (by simp at hk; omega)
 
-private theorem RunOk.step1 {c0 c1 : BioCoreState} {s0 s1 : BioSharedState}
+private theorem RunOk.step1 {c0 c1 : BioCoreState} {s0 : BioSharedState}
     {e : BioCoreEnv} {pc0 : BitVec 32} (hpc : c0.pc = pc0)
-    (hs : stepCore 0 c0 s0 e = (c1, s1, .stepped)) :
-    RunOk [pc0] c0 s0 [e] c1 s1 :=
-  ⟨by simp [bioCoreRunEnvs, hs], by simp [bioCorePcTrace, hpc], by simp [bioCoreAllStepped, hs]⟩
+    (hs : stepCore 0 c0 s0 e = (c1, s0, .stepped)) :
+    RunOk [pc0] c0 s0 [e] c1 s0 :=
+  ⟨by simp [bioCoreRunEnvs, hs], by simp [bioCorePcTrace, hpc], by simp [bioCoreAllStepped, hs],
+   fun hld0 k hk => by
+     cases k with
+     | zero => exact hld0
+     | succ m =>
+       have hm : m = 0 := by simp at hk; omega
+       subst hm; simpa [bioCoreRunEnvs, hs] using hld0⟩
 
-private theorem split_envs_5 {α : Type} (xs : List α) {a b c d : Nat}
-    (hlen : xs.length = a + 1 + b + c + 1 + d + 1) :
-    ∃ (xs1 : List α) (e1 : α) (xs2 xs3 : List α) (e2 : α) (xs4 : List α) (e3 : α),
-      xs = xs1 ++ [e1] ++ xs2 ++ xs3 ++ [e2] ++ xs4 ++ [e3] ∧
+private theorem split_envs_prehalt {α : Type} (xs : List α) {a b c d : Nat}
+    (hlen : xs.length = a + 1 + b + c + 1 + d) :
+    ∃ (xs1 : List α) (e1 : α) (xs2 xs3 : List α) (e2 : α) (xs4 : List α),
+      xs = xs1 ++ [e1] ++ xs2 ++ xs3 ++ [e2] ++ xs4 ∧
       xs1.length = a ∧ xs2.length = b ∧ xs3.length = c ∧ xs4.length = d := by
   have split1 : ∀ (l : List α) (m n : Nat), l.length = m + n →
       ∃ l1 l2, l = l1 ++ l2 ∧ l1.length = m ∧ l2.length = n := fun l m n hl =>
     ⟨l.take m, l.drop m, (List.take_append_drop m l).symm,
-      by
-        rw [List.length_take]
-        omega,
-      by
-        rw [List.length_drop]
-        omega⟩
+      by rw [List.length_take]; omega, by rw [List.length_drop]; omega⟩
   have splitSingle : ∀ (l : List α), l.length = 1 → ∃ x, l = [x] := fun l hl => by
     rcases l with _ | ⟨x, _ | ⟨_, _⟩⟩
     · cases hl
     · exact ⟨x, rfl⟩
     · simp at hl
-  obtain ⟨xs1, r1, h1, hl1, hr1⟩ := split1 xs a (1 + b + c + 1 + d + 1) (by omega)
-  obtain ⟨u1, r2, h2, hu1, hr2⟩ := split1 r1 1 (b + c + 1 + d + 1) (by omega)
+  obtain ⟨xs1, r1, h1, hl1, hr1⟩ := split1 xs a (1 + b + c + 1 + d) (by omega)
+  obtain ⟨u1, r2, h2, hu1, hr2⟩ := split1 r1 1 (b + c + 1 + d) (by omega)
   obtain ⟨e1, rfl⟩ := splitSingle u1 hu1
-  obtain ⟨xs2, r3, h3, hl2, hr3⟩ := split1 r2 b (c + 1 + d + 1) (by omega)
-  obtain ⟨xs3, r4, h4, hl3, hr4⟩ := split1 r3 c (1 + d + 1) (by omega)
-  obtain ⟨u2, r5, h5, hu2, hr5⟩ := split1 r4 1 (d + 1) (by omega)
+  obtain ⟨xs2, r3, h3, hl2, hr3⟩ := split1 r2 b (c + 1 + d) (by omega)
+  obtain ⟨xs3, r4, h4, hl3, hr4⟩ := split1 r3 c (1 + d) (by omega)
+  obtain ⟨u2, xs4, h5, hu2, hl4⟩ := split1 r4 1 d (by omega)
   obtain ⟨e2, rfl⟩ := splitSingle u2 hu2
-  obtain ⟨xs4, u3, h6, hl4, hu3⟩ := split1 r5 d 1 (by omega)
-  obtain ⟨e3, rfl⟩ := splitSingle u3 hu3
-  exact ⟨xs1, e1, xs2, xs3, e2, xs4, e3, by rw [h1, h2, h3, h4, h5, h6]; simp [List.append_assoc],
+  exact ⟨xs1, e1, xs2, xs3, e2, xs4, by rw [h1, h2, h3, h4, h5]; simp [List.append_assoc],
     hl1, hl2, hl3, hl4⟩
 
-/-- **Core-0 End-to-End Correctness of `x25519_tput_1core_sg` (`BioIsa.stepCore`):** -/
-theorem x25519_1core_end_to_end (hsg : SafeGcd590Assumptions)
+private theorem x25519_1core_prehalt_exec
     {k u : List UInt8} {c : BioCoreState} {sh : BioSharedState}
     (hinit : X25519Init k u c sh)
-    (envs : List BioCoreEnv) (hlen : envs.length = x25519TotalSteps) :
-    let (c', sh') := bioCoreRunEnvs 0 c sh envs
-    bioCoreAllStepped 0 c sh (envs.take x25519PreHaltSteps) = true ∧
-    bioCorePcTrace 0 c sh envs = x25519TotalPCs ∧
-    x25519Loaded sh' ∧ BioNonFifoFrame sh sh' ∧
-    c'.trapped = true ∧
-    (sh'.fifos.get 0).entries = [] ∧ (sh'.fifos.get 1).entries = [] ∧
-    (sh'.fifos.get 2).entries = words8OfBytes (x25519Spec k u) ∧
-    (sh'.fifos.get 3).entries.length = 1 := by
+    (preEnvs : List BioCoreEnv) (hlen : preEnvs.length = x25519PreHaltSteps) :
+    ∃ c4 sh4,
+      bioCoreRunEnvs 0 c sh preEnvs = (c4, sh4) ∧
+      bioCorePcTrace 0 c sh preEnvs = x25519PreHaltPCs ∧
+      bioCoreAllStepped 0 c sh preEnvs = true ∧
+      x25519Loaded sh4 ∧ BioNonFifoFrame sh sh4 ∧
+      c4.trapped = false ∧ c4.pendingWb = none ∧ c4.pc = 0x089c#32 ∧
+      (sh4.fifos.get 0).entries = [] ∧ (sh4.fifos.get 1).entries = [] ∧
+      (sh4.fifos.get 2).entries = words8OfBytes (x25519Spec k u) ∧
+      (sh4.fifos.get 3).entries.length = 1 ∧
+      (∀ m ≤ preEnvs.length, x25519Loaded (bioCoreRunEnvs 0 c sh (preEnvs.take m)).2) := by
+  have hsg : SafeGcd590Assumptions := safeGcd590Assumptions_proved
   rcases hinit with ⟨hkLen, huLen, hld, hpc, hnt, hnp, _, _, hf0, hf1, hf2, hf3, _, _⟩
-  obtain ⟨es1, eClk1, es2, es3, eClk2, es4, eHalt, heSplit, hl1, hl2, hl3, hl4⟩ :=
-    split_envs_5 envs (by rw [hlen, x25519TotalSteps_eq, x25519PreHaltSteps_eq])
+  obtain ⟨es1, eClk1, es2, es3, eClk2, es4, heSplit, hl1, hl2, hl3, hl4⟩ :=
+    split_envs_prehalt preEnvs (by rw [hlen, x25519PreHaltSteps_eq])
   obtain ⟨c1, sh1, hex1, hld1, hfr1, h1f0, h1f1, h1f2, h1f3, hnt1, hnp1, hpc1, hsp1,
       hx2_1, hz2_1, hx3_1, hz3_1⟩ :=
     start_prologue_part1_spec hld hnt hnp hpc (words8OfBytes_length hkLen)
@@ -436,23 +453,10 @@ theorem x25519_1core_end_to_end (hsg : SafeGcd590Assumptions)
     epilogue_after_clk_spec (c := c3b) hld3 hnt3 hnp3 rfl
       (by rcases c3 with ⟨_, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩, _, _, _, _⟩; exact hsp3)
       (by rw [h3f0, h2f0]) h3f1 h3f2 (by rw [h3f3, h2f3])
-  have hstepHalt := stepCore_haltTrap hld4 hnt4 hnp4 hpc4 eHalt
-  let preEnvs := es1 ++ [eClk1] ++ es2 ++ es3 ++ [eClk2] ++ es4
-  have hpreLen : preEnvs.length = x25519PreHaltSteps := by
-    rw [x25519PreHaltSteps_eq, list_len_app6 es1 eClk1 es2 es3 eClk2 es4, hl1, hl2, hl3, hl4]
-  have hokPre : RunOk x25519PreHaltPCs c sh preEnvs c4 sh4 :=
+  have hokPre :
+      RunOk x25519PreHaltPCs c sh (es1 ++ [eClk1] ++ es2 ++ es3 ++ [eClk2] ++ es4) c4 sh4 :=
     (((((RunOk.append (hex1 es1 hl1) (RunOk.step1 hpc1 hstepClk1)).append (hex2 es2 hl2)).append
       (hex3 es3 hl3)).append (RunOk.step1 hpc3 hstepClk2)).append (hex4 es4 hl4))
-  have hrunTot : bioCoreRunEnvs 0 c sh envs = ({ c4 with trapped := true }, sh4) := by
-    have h := bioCoreRunEnvs_append' 0 c sh preEnvs [eHalt]
-    rw [hokPre.1] at h
-    rw [heSplit, h]
-    simp only [bioCoreRunEnvs, hstepHalt]
-  have hpcAll : bioCorePcTrace 0 c sh envs = x25519TotalPCs := by
-    have h := bioCorePcTrace_append' 0 c sh preEnvs [eHalt]
-    rw [hokPre.1] at h
-    rw [heSplit, h, hokPre.2.1]
-    simp only [bioCorePcTrace, hpc4, x25519TotalPCs]
   have houtEq : (sh4.fifos.get 2).entries = words8OfBytes (x25519Spec k u) := by
     rw [← x25519_1core_refines_spec hsg k u, x25519Bio1Core, h4f2]
     dsimp only
@@ -470,21 +474,71 @@ theorem x25519_1core_end_to_end (hsg : SafeGcd590Assumptions)
       rw [hres3, hz2V, hmod, feMul, feMul, Nat.mul_mod, hx2V, ← Nat.mul_mod]
     exact words8_eq_encodeUCoordinate (readWords_length _ _ _)
       (by rw [feMul]; exact Nat.mod_lt _ (by unfold p25519; omega)) hfeEq
-  rw [hrunTot,
-    show envs.take x25519PreHaltSteps = preEnvs by rw [heSplit, ← hpreLen, List.take_left]]
-  exact ⟨hokPre.2.2, hpcAll, hld4, hfr1.trans (hfr2.trans (hfr3.trans hfr4)), rfl,
-    h4f0, h4f1, houtEq, h4f3⟩
+  rw [← heSplit] at hokPre
+  exact ⟨c4, sh4, hokPre.1, hokPre.2.1, hokPre.2.2.1, hld4,
+    hfr1.trans (hfr2.trans (hfr3.trans hfr4)), hnt4, hnp4, hpc4, h4f0, h4f1, houtEq, h4f3,
+    hokPre.2.2.2 hld⟩
 
-/-- **Timing-Only Constant-Time Theorem (`x25519_1core_constant_time`):** -/
-theorem x25519_1core_constant_time (hsg : SafeGcd590Assumptions)
+/-- **Unconditional Core-0 End-to-End Correctness of `x25519_tput_1core_sg` (`BioIsa.stepCore`):**
+Plugs `SafeGcdConvergence.safeGcd590Assumptions_proved` internally (zero unproved hypotheses). -/
+theorem x25519_1core_end_to_end
+    {k u : List UInt8} {c : BioCoreState} {sh : BioSharedState}
+    (hinit : X25519Init k u c sh)
+    (envs : List BioCoreEnv) (hlen : envs.length = x25519TotalSteps) :
+    let (c', sh') := bioCoreRunEnvs 0 c sh envs
+    bioCoreAllStepped 0 c sh (envs.take x25519PreHaltSteps) = true ∧
+    bioCorePcTrace 0 c sh envs = x25519TotalPCs ∧
+    x25519Loaded sh' ∧ BioNonFifoFrame sh sh' ∧
+    c'.trapped = true ∧
+    (sh'.fifos.get 0).entries = [] ∧ (sh'.fifos.get 1).entries = [] ∧
+    (sh'.fifos.get 2).entries = words8OfBytes (x25519Spec k u) ∧
+    (sh'.fifos.get 3).entries.length = 1 := by
+  have hEndAux : ∀ (N : Nat) (preEnvs : List BioCoreEnv) (eHalt : BioCoreEnv),
+      preEnvs = envs.take N → envs = preEnvs ++ [eHalt] → preEnvs.length = x25519PreHaltSteps →
+      let (c', sh') := bioCoreRunEnvs 0 c sh envs
+      bioCoreAllStepped 0 c sh (envs.take N) = true ∧
+      bioCorePcTrace 0 c sh envs = x25519TotalPCs ∧
+      x25519Loaded sh' ∧ BioNonFifoFrame sh sh' ∧
+      c'.trapped = true ∧
+      (sh'.fifos.get 0).entries = [] ∧ (sh'.fifos.get 1).entries = [] ∧
+      (sh'.fifos.get 2).entries = words8OfBytes (x25519Spec k u) ∧
+      (sh'.fifos.get 3).entries.length = 1 := by
+    intro N preEnvs eHalt hPreEq hsp hpreLen
+    obtain ⟨c4, sh4, hrun4, hpc4T, hall4, hld4, hfr4, hnt4, hnp4, hpc4, h4f0, h4f1, houtEq,
+        h4f3, _⟩ := x25519_1core_prehalt_exec hinit preEnvs hpreLen
+    have hstepHalt := stepCore_haltTrap hld4 hnt4 hnp4 hpc4 eHalt
+    have hrunTot : bioCoreRunEnvs 0 c sh envs = ({ c4 with trapped := true }, sh4) := by
+      have h := bioCoreRunEnvs_append' 0 c sh preEnvs [eHalt]
+      rw [hrun4] at h; rw [hsp, h]; simp only [bioCoreRunEnvs, hstepHalt]
+    have hpcAll : bioCorePcTrace 0 c sh envs = x25519TotalPCs := by
+      have h := bioCorePcTrace_append' 0 c sh preEnvs [eHalt]
+      rw [hrun4] at h; rw [hsp, h, hpc4T]; simp only [bioCorePcTrace, hpc4, x25519TotalPCs]
+    rw [hrunTot, ← hPreEq]
+    exact ⟨hall4, hpcAll, hld4, hfr4, rfl, h4f0, h4f1, houtEq, h4f3⟩
+  have hSplitLast : ∀ {α : Type} (xs : List α) (n : Nat), xs.length = n + 1 →
+      ∃ pre e, pre = xs.take n ∧ xs = pre ++ [e] ∧ pre.length = n := by
+    intro α xs n hlen'
+    have hdLen : (xs.drop n).length = 1 := by rw [List.length_drop]; omega
+    rcases hd : xs.drop n with _ | ⟨e, _ | _⟩
+    · simp [hd] at hdLen
+    · refine ⟨xs.take n, e, rfl, ?_, by rw [List.length_take]; omega⟩
+      have h := (List.take_append_drop n xs).symm
+      rwa [hd] at h
+    · simp [hd] at hdLen
+  obtain ⟨preEnvs, eHalt, hPreEq, hsp, hpreLen⟩ :=
+    hSplitLast envs x25519PreHaltSteps (by rw [hlen, x25519TotalSteps_eq])
+  exact hEndAux x25519PreHaltSteps preEnvs eHalt hPreEq hsp hpreLen
+
+/-- **Unconditional Timing-Only Constant-Time Theorem (`x25519_1core_constant_time`):** -/
+theorem x25519_1core_constant_time
     {k₁ u₁ k₂ u₂ : List UInt8} {c₁ c₂ : BioCoreState} {sh₁ sh₂ : BioSharedState}
     (h₁ : X25519Init k₁ u₁ c₁ sh₁) (h₂ : X25519Init k₂ u₂ c₂ sh₂)
     (envs : List BioCoreEnv) (hlen : envs.length = x25519TotalSteps) :
     bioCorePcTrace 0 c₁ sh₁ envs = bioCorePcTrace 0 c₂ sh₂ envs ∧
     bioCoreAllStepped 0 c₁ sh₁ (envs.take x25519PreHaltSteps) = true ∧
     bioCoreAllStepped 0 c₂ sh₂ (envs.take x25519PreHaltSteps) = true := by
-  have r₁ := x25519_1core_end_to_end hsg h₁ envs hlen
-  have r₂ := x25519_1core_end_to_end hsg h₂ envs hlen
+  have r₁ := x25519_1core_end_to_end h₁ envs hlen
+  have r₂ := x25519_1core_end_to_end h₂ envs hlen
   exact ⟨r₁.2.1.trans r₂.2.1.symm, r₁.1, r₂.1⟩
 
 /-! ## 4. `BioSystemSteps` Lift (`.coreStep 0 clk` ONLY), `Safely`, & `LiveRank` Fair Termination -/
@@ -525,8 +579,9 @@ private theorem bioCoreRunEnvs_to_bioSystemSteps (sys : BioSystem)
     rw [← hsEq]
     exact .cons (by simp [stepSystem, hen, hst]) htail
 
-/-- **Full-System `BioSystemSteps` Theorem (`.coreStep 0 clk` ONLY — ZERO `.host _` events!):** -/
-theorem x25519_1core_bioSystemSteps (hsg : SafeGcd590Assumptions)
+/-- **Unconditional Full-System `BioSystemSteps` Theorem (`.coreStep 0 clk` ONLY — ZERO `.host _`
+events!):** -/
+theorem x25519_1core_bioSystemSteps
     {k u : List UInt8} (sys : BioSystem)
     (hen : sys.coreEnabled.get 0 = true)
     (hinit : X25519Init k u (sys.cores.get 0) sys.shared)
@@ -540,7 +595,7 @@ theorem x25519_1core_bioSystemSteps (hsg : SafeGcd590Assumptions)
       (sh'.fifos.get 2).entries = words8OfBytes (x25519Spec k u) ∧
       (sh'.fifos.get 3).entries.length = 1 := by
   let envs : List BioCoreEnv := clks.map fun clk => { quantum := false, clkCount := clk }
-  have hrun := x25519_1core_end_to_end hsg hinit envs (by simp [envs, hlen])
+  have hrun := x25519_1core_end_to_end hinit envs (by simp [envs, hlen])
   have hsys := bioCoreRunEnvs_to_bioSystemSteps sys hen clks
   rcases hres : bioCoreRunEnvs 0 (sys.cores.get 0) sys.shared envs with ⟨c', sh'⟩
   dsimp only at hrun hsys
@@ -618,37 +673,68 @@ private theorem stepCore_trapped_false_of_stepped {cid : CoreId} {ck c1 : BioCor
             · cases hst
               rfl
 
-private theorem x25519_pre_halt_untrapped {k u : List UInt8} {c : BioCoreState}
-    {sh : BioSharedState} (hsg : SafeGcd590Assumptions) (hinit : X25519Init k u c sh)
+private theorem applyDeviceWrite_pendingWb (core : BioCoreState) (shared : BioSharedState)
+    (rd : Kraken.RISCV.Reg) (wdata : BitVec 32) :
+    (applyDeviceWrite core shared rd wdata).1.pendingWb = core.pendingWb := by
+  cases rd <;> rfl
+
+private theorem stepCore_pendingWb_none_of_stepped {cid : CoreId} {ck c1 : BioCoreState}
+    {shk sh1 : BioSharedState} {e : BioCoreEnv}
+    (hpw0 : ck.pendingWb = none)
+    (hst : stepCore cid ck shk e = (c1, sh1, .stepped)) : c1.pendingWb = none := by
+  unfold stepCore at hst
+  by_cases ht : ck.trapped = true
+  · simp [ht] at hst
+  · have hnt : ck.trapped = false := Bool.eq_false_iff.mpr ht
+    simp only [hnt, Bool.false_eq_true, ↓reduceIte, hpw0] at hst
+    split at hst
+    · cases hst
+    · split at hst
+      · cases hst
+      · split at hst
+        · cases hst
+        · split at hst
+          · split at hst
+            · cases hst
+              exact (applyDeviceWrite_pendingWb ..).trans hpw0
+            · split at hst <;> cases hst
+          · cases hst
+            rfl
+
+private theorem x25519_pre_halt_clean {k u : List UInt8} {c : BioCoreState}
+    {sh : BioSharedState} (hinit : X25519Init k u c sh)
     (envs : List BioCoreEnv) (hlt : envs.length < x25519TotalSteps) :
-    (bioCoreRunEnvs 0 c sh envs).1.trapped = false := by
+    (bioCoreRunEnvs 0 c sh envs).1.trapped = false ∧
+    (bioCoreRunEnvs 0 c sh envs).1.pendingWb = none := by
   have htotEq : x25519TotalSteps = x25519PreHaltSteps + 1 := x25519TotalSteps_eq
   let env0 : BioCoreEnv := {}
-  have hfull := x25519_1core_end_to_end hsg hinit
+  have hfull := x25519_1core_end_to_end hinit
     (envs ++ List.replicate (x25519TotalSteps - envs.length) env0) (by simp; omega)
   have hall := hfull.1
   rw [List.take_append, List.take_of_length_le (by omega), List.take_replicate,
     show min (x25519PreHaltSteps - envs.length) (x25519TotalSteps - envs.length) =
       x25519PreHaltSteps - envs.length by omega, bioCoreAllStepped_append'] at hall
   have htr : ∀ (es : List BioCoreEnv) (ck : BioCoreState) (shk : BioSharedState),
-      ck.trapped = false → bioCoreAllStepped 0 ck shk es = true →
-      (bioCoreRunEnvs 0 ck shk es).1.trapped = false := by
+      ck.trapped = false → ck.pendingWb = none → bioCoreAllStepped 0 ck shk es = true →
+      (bioCoreRunEnvs 0 ck shk es).1.trapped = false ∧
+      (bioCoreRunEnvs 0 ck shk es).1.pendingWb = none := by
     intro es
     induction es with
     | nil =>
-      intro ck _ hnt _
-      exact hnt
+      intro ck _ hnt hnp _
+      exact ⟨hnt, hnp⟩
     | cons e rest ih =>
-      intro ck shk _ ha
+      intro ck shk _ hnp ha
       simp only [bioCoreAllStepped, bioCoreRunEnvs] at ha ⊢
       rcases hst : stepCore 0 ck shk e with ⟨c1, sh1, st⟩
       rw [hst] at ha
       cases st <;> try cases ha
-      exact ih c1 sh1 (stepCore_trapped_false_of_stepped hst) ha
-  exact htr envs c sh hinit.2.2.2.2.1 (Bool.and_eq_true _ _ |>.mp hall).1
+      exact ih c1 sh1 (stepCore_trapped_false_of_stepped hst)
+        (stepCore_pendingWb_none_of_stepped hnp hst) ha
+  exact htr envs c sh hinit.2.2.2.2.1 hinit.2.2.2.2.2.1 (Bool.and_eq_true _ _ |>.mp hall).1
 
-/-- **`Safely` Safety Theorem for `x25519_tput_1core_sg` on `BioSystem`:** -/
-theorem x25519_1core_safely (hsg : SafeGcd590Assumptions)
+/-- **Unconditional `Safely` Safety Theorem for `x25519_tput_1core_sg` on `BioSystem`:** -/
+theorem x25519_1core_safely
     {k u : List UInt8} (sys₀ : BioSystem)
     (hen : sys₀.coreEnabled.get 0 = true)
     (hinit : X25519Init k u (sys₀.cores.get 0) sys₀.shared) :
@@ -673,16 +759,16 @@ theorem x25519_1core_safely (hsg : SafeGcd590Assumptions)
     · intro hlt
       rw [bioSystemSteps_det hsteps' (bioCoreRunEnvs_to_bioSystemSteps sys₀ hen (clks ++ [clk])),
         Vec4.get_set_same]
-      exact x25519_pre_halt_untrapped hsg hinit
-        ((clks ++ [clk]).map fun c => { quantum := false, clkCount := c }) (by simpa using hlt)
+      exact (x25519_pre_halt_clean hinit
+        ((clks ++ [clk]).map fun c => { quantum := false, clkCount := c }) (by simpa using hlt)).1
     · intro heqLen
       obtain ⟨c', sh', hsys', hld', _, htr', _, _, hf2', hf3'⟩ :=
-        x25519_1core_bioSystemSteps hsg sys₀ hen hinit (clks ++ [clk]) heqLen
+        x25519_1core_bioSystemSteps sys₀ hen hinit (clks ++ [clk]) heqLen
       rw [bioSystemSteps_det hsteps' hsys', Vec4.get_set_same]
       exact ⟨hld', htr', hf2', hf3'⟩
 
-/-- **`LiveRank` Fair Termination Theorem (`x25519_1core_fair_terminates`):** -/
-theorem x25519_1core_fair_terminates (hsg : SafeGcd590Assumptions)
+/-- **Unconditional `LiveRank` Fair Termination Theorem (`x25519_1core_fair_terminates`):** -/
+theorem x25519_1core_fair_terminates
     {k u : List UInt8} (sys₀ : BioSystem)
     (hen : sys₀.coreEnabled.get 0 = true)
     (hinit : X25519Init k u (sys₀.cores.get 0) sys₀.shared)
@@ -718,11 +804,11 @@ theorem x25519_1core_fair_terminates (hsg : SafeGcd590Assumptions)
         exact Or.inr ⟨trivial, by omega⟩
   refine hterm.mono (fun _ h => h) fun i hlen => ?_
   obtain ⟨c', sh', hsys', hld', _, htr', _, _, hf2', hf3'⟩ :=
-    x25519_1core_bioSystemSteps hsg sys₀ hen hinit (tr i).1 hlen
+    x25519_1core_bioSystemSteps sys₀ hen hinit (tr i).1 hlen
   rw [bioSystemSteps_det (hinv i).2 hsys', Vec4.get_set_same]
   exact ⟨hld', htr', hf2', hf3'⟩
 
-/-! ## 5. Quartz `1,202`-FF `qPicoRv32` Streaming RTL Lift -/
+/-! ## 5. Unconditional Quartz `1,202`-FF `qPicoRv32` Streaming RTL Lift & Non-Vacuity -/
 
 /-- Reachable `(BioCoreState, BioSharedState)` invariant along Core 0's execution of
 `x25519_tput_1core_sg` from `(c₀, sh₀)`. -/
@@ -730,13 +816,154 @@ def X25519CoreReach (c₀ : BioCoreState) (sh₀ : BioSharedState)
     (c : BioCoreState) (sh : BioSharedState) : Prop :=
   ∃ es : List BioCoreEnv, bioCoreRunEnvs 0 c₀ sh₀ es = (c, sh)
 
-/-- **Quartz `1,202`-FF `qPicoRv32` Streaming End-to-End Lift:** -/
-theorem x25519_1core_qPicoRv32_end_to_end (hsg : SafeGcd590Assumptions)
+private def x25519LeafPCs : List (BitVec 32) :=
+  startProloguePart1PCs ++ [0x0702#32] ++ ladderInitPart2PCs ++ ladderIterPCs 33 ++
+  ladderFinishPCs ++ sgInitPCs ++ sgIterFullPCs ++ sgIterLastPCs ++ sgDonePCs ++
+  [0x088c#32] ++ epilogueAfterClkPCs ++ [0x089c#32]
+
+private def bitsToMask : List Bool → Nat
+  | [] => 0
+  | b :: rest => (if b then 1 else 0) + 2 * bitsToMask rest
+
+private theorem bitsToMask_testBit (bs : List Bool) (i : Nat) :
+    (bitsToMask bs).testBit i = bs.getD i false := by
+  induction bs generalizing i with
+  | nil => simp [bitsToMask, List.getD]
+  | cons b rest ih =>
+    cases i with
+    | zero =>
+      cases b <;> simp [bitsToMask, Nat.testBit, Nat.shiftRight_zero, Nat.one_and_eq_mod_two]
+    | succ k =>
+      cases b
+      · simp only [bitsToMask, Bool.false_eq_true, ↓reduceIte, Nat.zero_add, Nat.testBit_succ,
+          List.getD_cons_succ]
+        rw [show 2 * bitsToMask rest / 2 = bitsToMask rest by omega]
+        exact ih k
+      · simp only [bitsToMask, ↓reduceIte, Nat.testBit_succ, List.getD_cons_succ]
+        rw [show (1 + 2 * bitsToMask rest) / 2 = bitsToMask rest by omega]
+        exact ih k
+
+private theorem x25519LeafPCs_valid :
+    let mask := bitsToMask x25519ValidPcBits
+    x25519LeafPCs.all
+      (fun pc => pc.toNat % 2 == 0 && (mask / 2 ^ (pc.toNat / 2)) % 2 == 1) = true := by
+  decide +kernel
+
+private theorem valid_of_mem_leaf {pc : BitVec 32} (hm : pc ∈ x25519LeafPCs) :
+    isX25519ValidPc pc = true := by
+  have h := List.all_eq_true.mp x25519LeafPCs_valid pc hm
+  have htb : ((bitsToMask x25519ValidPcBits / 2 ^ (pc.toNat / 2)) % 2 == 1) =
+      (bitsToMask x25519ValidPcBits).testBit (pc.toNat / 2) := by
+    rw [Nat.testBit_eq_decide_div_mod_eq]
+    by_cases he : (bitsToMask x25519ValidPcBits / 2 ^ (pc.toNat / 2)) % 2 = 1 <;> simp [he]
+  rw [htb, bitsToMask_testBit] at h
+  exact h
+
+private theorem all_of_app {α : Type} {P : α → Prop} {a b : List α}
+    (h : ∀ x ∈ a ++ b, P x) : (∀ x ∈ a, P x) ∧ (∀ x ∈ b, P x) :=
+  ⟨fun x hx => h x (List.mem_append_left b hx), fun x hx => h x (List.mem_append_right a hx)⟩
+
+private theorem ladderIterPCs_sub_33 (cnt : Nat) (x : BitVec 32)
+    (hx : x ∈ ladderIterPCs cnt) : x ∈ ladderIterPCs 33 := by
+  unfold ladderIterPCs at hx ⊢
+  dsimp only at hx ⊢
+  have hpop : ∀ y, y ∈ (if (cnt - 1) % 32 != 0 then [0x0724#32]
+      else if cnt - 1 == 0 then [0x0724#32, 0x0726#32]
+      else [0x0724#32, 0x0726#32, 0x0728#32]) →
+      y ∈ [0x0724#32, 0x0726#32, 0x0728#32] := by
+    intro y hy
+    split at hy
+    · simp at hy ⊢; exact Or.inl hy
+    · split at hy
+      · simp at hy ⊢; exact hy.elim Or.inl (fun h => Or.inr (Or.inl h))
+      · exact hy
+  have h33 : (if (33 - 1) % 32 != 0 then [0x0724#32]
+      else if 33 - 1 == 0 then [0x0724#32, 0x0726#32]
+      else [0x0724#32, 0x0726#32, 0x0728#32]) = [0x0724#32, 0x0726#32, 0x0728#32] := rfl
+  rw [h33]
+  revert hx
+  generalize (if (cnt - 1) % 32 != 0 then [0x0724#32]
+      else if cnt - 1 == 0 then [0x0724#32, 0x0726#32]
+      else [0x0724#32, 0x0726#32, 0x0728#32]) = pb at hpop ⊢
+  generalize ([0x0724#32, 0x0726#32, 0x0728#32] : List (BitVec 32)) = pb33 at hpop ⊢
+  simp only [List.append_assoc]
+  intro hx
+  rcases List.mem_append.mp hx with h | h
+  · exact List.mem_append_left _ h
+  · rcases List.mem_append.mp h with h | h
+    · exact List.mem_append_right _ (List.mem_append_left _ (hpop x h))
+    · exact List.mem_append_right _ (List.mem_append_right _ h)
+
+private theorem x25519TotalPCs_valid :
+    ∀ pc ∈ x25519TotalPCs, isX25519ValidPc pc = true := by
+  have hAll : ∀ pc ∈ x25519LeafPCs, isX25519ValidPc pc = true := fun _ hm => valid_of_mem_leaf hm
+  unfold x25519LeafPCs at hAll
+  obtain ⟨hAll, h89c⟩ := all_of_app hAll
+  obtain ⟨hAll, hEpi⟩ := all_of_app hAll
+  obtain ⟨hAll, h88c⟩ := all_of_app hAll
+  obtain ⟨hAll, hSgDone⟩ := all_of_app hAll
+  obtain ⟨hAll, hSgLast⟩ := all_of_app hAll
+  obtain ⟨hAll, hSgFull⟩ := all_of_app hAll
+  obtain ⟨hAll, hSgInit⟩ := all_of_app hAll
+  obtain ⟨hAll, hLadFin⟩ := all_of_app hAll
+  obtain ⟨hAll, hLad33⟩ := all_of_app hAll
+  obtain ⟨hAll, hLadInit⟩ := all_of_app hAll
+  obtain ⟨hStart, h702⟩ := all_of_app hAll
+  have hLadLoop : ∀ n x, x ∈ ladderLoopPCs n → isX25519ValidPc x = true := by
+    intro n x hx
+    induction n with
+    | zero => cases hx
+    | succ k ih =>
+      rcases List.mem_append.mp hx with h1 | h2
+      · exact hLad33 x (ladderIterPCs_sub_33 (k + 1) x h1)
+      · exact ih h2
+  have hSgLoop : ∀ n x, x ∈ sgLoopFullPCs n → isX25519ValidPc x = true := by
+    intro n x hx
+    induction n with
+    | zero => cases hx
+    | succ k ih =>
+      rcases List.mem_append.mp hx with h1 | h2
+      · exact hSgFull x h1
+      · exact ih h2
+  have hLad2 : ∀ x ∈ ladderPart2PCs, isX25519ValidPc x = true := by
+    intro x hx
+    unfold ladderPart2PCs ladderPart2PCsN at hx
+    rcases List.mem_append.mp hx with h1 | h2
+    · rcases List.mem_append.mp h1 with ha | hb
+      · exact hLadInit x ha
+      · exact hLadLoop 255 x hb
+    · exact hLadFin x h2
+  have hSgDrv : ∀ x ∈ safeGcdDriverPCs, isX25519ValidPc x = true := by
+    intro x hx
+    unfold safeGcdDriverPCs at hx
+    rcases List.mem_append.mp hx with h1 | h2
+    · rcases List.mem_append.mp h1 with h1a | h1b
+      · rcases List.mem_append.mp h1a with ha | hb
+        · exact hSgInit x ha
+        · exact hSgLoop 19 x hb
+      · exact hSgLast x h1b
+    · exact hSgDone x h2
+  intro pc hpc
+  unfold x25519TotalPCs x25519PreHaltPCs at hpc
+  simp only [List.mem_append] at hpc
+  rcases hpc with (((((h | h) | h) | h) | h) | h) | h
+  · exact hStart pc h
+  · exact h702 pc h
+  · exact hLad2 pc h
+  · exact hSgDrv pc h
+  · exact h88c pc h
+  · exact hEpi pc h
+  · exact h89c pc h
+
+/-- **Unconditional Quartz `1,202`-FF `qPicoRv32` Streaming End-to-End Lift:**
+Zero `SafeGcd590Assumptions` hypothesis AND zero `hPre` (`StepPrecondStream`) hypothesis —
+every instruction-level refinement precondition (including `0x0F0E: ret` without stack prefetch)
+is discharged unconditionally! -/
+theorem x25519_1core_qPicoRv32_end_to_end
     {k u : List UInt8} (q₀ : PicoRv32State) (c₀ : BioCoreState) (sh₀ : BioSharedState)
     (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t0 : Nat)
     (hlive : BusLive readys) (hrel : CoreBoundaryRel 0 q₀ c₀ sh₀)
-    (hinit : X25519Init k u c₀ sh₀)
-    (hPre : ∀ c sh t, X25519CoreReach c₀ sh₀ c sh → StepPrecondStream 0 c sh (envs t)) :
+    (hinit : X25519Init k u c₀ sh₀) :
     ∃ (K : Nat) (stepEnvs : List BioCoreEnv) (q' : PicoRv32State)
       (c' : BioCoreState) (sh' : BioSharedState),
       K ≥ x25519TotalSteps ∧
@@ -749,28 +976,193 @@ theorem x25519_1core_qPicoRv32_end_to_end (hsg : SafeGcd590Assumptions)
       (sh'.fifos.get 0).entries = [] ∧ (sh'.fifos.get 1).entries = [] ∧
       (sh'.fifos.get 2).entries = words8OfBytes (x25519Spec k u) ∧
       (sh'.fifos.get 3).entries.length = 1 := by
-  have hInvNext : ∀ c sh tRd tWb, X25519CoreReach c₀ sh₀ c sh →
+  let Inv : BioCoreState → BioSharedState → Prop := fun c sh =>
+    ∃ es : List BioCoreEnv, es.length ≤ x25519TotalSteps ∧ bioCoreRunEnvs 0 c₀ sh₀ es = (c, sh)
+  have hInvOkAux : ∀ (N M : Nat), M = N + 1 →
+      (∀ preEnvs : List BioCoreEnv, preEnvs.length = N →
+        ∃ c4 sh4,
+          bioCoreRunEnvs 0 c₀ sh₀ preEnvs = (c4, sh4) ∧
+          bioCorePcTrace 0 c₀ sh₀ preEnvs = x25519PreHaltPCs ∧
+          bioCoreAllStepped 0 c₀ sh₀ preEnvs = true ∧
+          x25519Loaded sh4 ∧ c4.trapped = false ∧ c4.pendingWb = none ∧ c4.pc = 0x089c#32 ∧
+          (∀ m ≤ preEnvs.length, x25519Loaded (bioCoreRunEnvs 0 c₀ sh₀ (preEnvs.take m)).2)) →
+      (∀ es : List BioCoreEnv, es.length = M → (bioCoreRunEnvs 0 c₀ sh₀ es).1.trapped = true) →
+      (∀ es : List BioCoreEnv, es.length < M →
+        (bioCoreRunEnvs 0 c₀ sh₀ es).1.trapped = false ∧
+        (bioCoreRunEnvs 0 c₀ sh₀ es).1.pendingWb = none) →
+      ∀ (c : BioCoreState) (sh : BioSharedState) (es : List BioCoreEnv),
+        es.length ≤ M → bioCoreRunEnvs 0 c₀ sh₀ es = (c, sh) →
+        c.trapped = true ∨
+        (c.trapped = false ∧ c.pendingWb = none ∧ x25519Loaded sh ∧
+          isX25519ValidPc c.pc = true ∧
+          (∀ e : BioCoreEnv, x25519Loaded (stepCore 0 c sh e).2.1 ∧
+            (c.pc ≠ 0x089C#32 → (stepCore 0 c sh e).2.2 = .stepped))) := by
+    intro N M hMN hPreEx hEndTrap hPreClean c sh es hle hrun
+    by_cases heq : es.length = M
+    · left
+      have htr := hEndTrap es heq
+      rw [hrun] at htr; exact htr
+    · right
+      by_cases hpre : es.length = N
+      · obtain ⟨c4, sh4, hrun4, _, _, hld4, hnt4, hnp4, hpc4, _⟩ := hPreEx es hpre
+        rw [hrun] at hrun4
+        rcases Prod.mk.inj hrun4 with ⟨rfl, rfl⟩
+        have hv89c : isX25519ValidPc c.pc = true := by
+          rw [hpc4]
+          exact x25519TotalPCs_valid 0x089C#32 (by
+            unfold x25519TotalPCs; exact List.mem_append_right _ (List.mem_cons_self ..))
+        refine ⟨hnt4, hnp4, hld4, hv89c, fun e => ?_⟩
+        have hst := stepCore_haltTrap hld4 hnt4 hnp4 hpc4 e
+        rw [hst]
+        exact ⟨hld4, fun hne => absurd hpc4 hne⟩
+      · have hltPre : es.length < N := by omega
+        have hclean := hPreClean es (by omega)
+        rw [hrun] at hclean
+        have hpadLen : ∀ e : BioCoreEnv,
+            (es ++ e :: List.replicate (N - es.length - 1) ({} : BioCoreEnv)).length = N :=
+          fun _ => by rw [List.length_append, List.length_cons, List.length_replicate]; omega
+        obtain ⟨_, _, _, hpc0, _, _, _, _, _, hldAll0⟩ :=
+          hPreEx (es ++ ({} : BioCoreEnv) :: List.replicate (N - es.length - 1) {}) (hpadLen {})
+        have hPcAt : c.pc ∈ x25519TotalPCs := by
+          have hap := bioCorePcTrace_append' 0 c₀ sh₀ es
+            (({} : BioCoreEnv) :: List.replicate (N - es.length - 1) {})
+          rw [hrun] at hap
+          rw [hap] at hpc0
+          have hmemPre : c.pc ∈ x25519PreHaltPCs := by
+            rw [← hpc0]
+            exact List.mem_append_right _
+              (by dsimp only [bioCorePcTrace]; exact List.mem_cons_self ..)
+          unfold x25519TotalPCs
+          exact List.mem_append_left _ hmemPre
+        have hLoadSh : x25519Loaded sh := by
+          have hl := hldAll0 es.length (by rw [hpadLen {}]; omega)
+          rw [List.take_left, hrun] at hl
+          exact hl
+        refine ⟨hclean.1, hclean.2, hLoadSh, x25519TotalPCs_valid c.pc hPcAt, fun e => ?_⟩
+        obtain ⟨_, _, _, _, hallE, _, _, _, _, hldAllE⟩ :=
+          hPreEx (es ++ e :: List.replicate (N - es.length - 1) {}) (hpadLen e)
+        have htk1 : (es ++ e :: List.replicate (N - es.length - 1) ({} : BioCoreEnv)).take
+            (es.length + 1) = es ++ [e] := by
+          rw [List.take_append, List.take_of_length_le (Nat.le_succ _),
+            show es.length + 1 - es.length = 1 by omega]
+          rfl
+        have hLoad1 : x25519Loaded (stepCore 0 c sh e).2.1 := by
+          have hl := hldAllE (es.length + 1) (by rw [hpadLen e]; omega)
+          rw [htk1] at hl
+          have hap := bioCoreRunEnvs_append' 0 c₀ sh₀ es [e]
+          rw [hrun] at hap
+          rw [hap] at hl
+          dsimp only [bioCoreRunEnvs] at hl
+          rcases hst : stepCore 0 c sh e with ⟨c1, sh1, st1⟩
+          rw [hst] at hl
+          exact hl
+        refine ⟨hLoad1, fun _ => ?_⟩
+        have hAppSt := bioCoreAllStepped_append' 0 c₀ sh₀ es
+          (e :: List.replicate (N - es.length - 1) {})
+        rw [hrun] at hAppSt
+        rw [hAppSt, Bool.and_eq_true] at hallE
+        have h2 := hallE.2
+        dsimp only [bioCoreAllStepped] at h2
+        rcases hst : stepCore 0 c sh e with ⟨c1, sh1, st⟩
+        rw [hst] at h2
+        cases st <;> try cases h2
+        rfl
+  have hInvOk : ∀ c sh, Inv c sh →
+      c.trapped = true ∨
+      (c.trapped = false ∧ c.pendingWb = none ∧ x25519Loaded sh ∧
+        isX25519ValidPc c.pc = true ∧
+        (∀ e : BioCoreEnv, x25519Loaded (stepCore 0 c sh e).2.1 ∧
+          (c.pc ≠ 0x089C#32 → (stepCore 0 c sh e).2.2 = .stepped))) := by
+    rintro c sh ⟨es, hle, hrun⟩
+    exact hInvOkAux x25519PreHaltSteps x25519TotalSteps x25519TotalSteps_eq
+      (fun preEnvs hpre => by
+        obtain ⟨c4, sh4, a, b, c', d, _, e, f, g, _, _, _, _, h⟩ :=
+          x25519_1core_prehalt_exec hinit preEnvs hpre
+        exact ⟨c4, sh4, a, b, c', d, e, f, g, h⟩)
+      (fun es' hes' => by
+        have h := x25519_1core_end_to_end hinit es' hes'
+        rcases hres : bioCoreRunEnvs 0 c₀ sh₀ es' with ⟨c', sh'⟩
+        rw [hres] at h; exact h.2.2.2.2.1)
+      (fun es' hlt' => x25519_pre_halt_clean hinit es' hlt')
+      c sh es hle hrun
+  have hInvNext : ∀ c sh tRd tWb, Inv c sh →
       let stepEnv : BioCoreEnv :=
         { clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum }
       let (c1, sh1, _) := stepCore 0 c sh stepEnv
-      X25519CoreReach c₀ sh₀ c1 sh1 := by
-    rintro c sh tRd tWb ⟨es, hes⟩
+      Inv c1 sh1 := by
+    rintro c sh tRd tWb ⟨es, hle, hes⟩
     let stepEnv : BioCoreEnv := { clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum }
-    refine ⟨es ++ [stepEnv], ?_⟩
-    have h := bioCoreRunEnvs_append' 0 c₀ sh₀ es [stepEnv]
-    rw [hes] at h
-    rw [h]
-    rfl
+    by_cases hlt : es.length < x25519TotalSteps
+    · refine ⟨es ++ [stepEnv], by simp; omega, ?_⟩
+      have h := bioCoreRunEnvs_append' 0 c₀ sh₀ es [stepEnv]
+      rw [hes] at h; rw [h]; rfl
+    · have heq : es.length = x25519TotalSteps := by omega
+      have htr : c.trapped = true := by
+        have he2e := x25519_1core_end_to_end hinit es heq
+        rw [hes] at he2e; exact he2e.2.2.2.2.1
+      dsimp only
+      have hIdem : stepCore 0 c sh stepEnv = (c, sh, .blocked .trapped) := by
+        unfold stepCore; simp [htr]
+      rw [hIdem]
+      exact ⟨es, hle, hes⟩
   obtain ⟨K, stepEnvs, q', hK, hlen, halign, hrun, hrel'⟩ :=
-    qPicoRv32_refines_bioCoreSteps_stream 0 q₀ c₀ sh₀ envs readys t0 x25519TotalSteps
-      hlive hrel (X25519CoreReach c₀ sh₀) ⟨[], rfl⟩ hPre hInvNext
+    qPicoRv32_refines_x25519_stream q₀ c₀ sh₀ envs readys t0 x25519TotalSteps
+      hlive hrel Inv ⟨[], Nat.zero_le _, rfl⟩ hInvOk hInvNext
   rw [bioCoreSteps_eq_bioCoreRunEnvs] at hrun hrel'
-  have he2e := x25519_1core_end_to_end hsg hinit stepEnvs hlen
+  have he2e := x25519_1core_end_to_end hinit stepEnvs hlen
   rcases hres : bioCoreRunEnvs 0 c₀ sh₀ stepEnvs with ⟨c', sh'⟩
   rw [hres] at hrun hrel' he2e
   exact ⟨K, stepEnvs, q', c', sh', hK, hlen, halign, hrun, hrel',
     he2e.2.2.1, he2e.2.2.2.1, he2e.2.2.2.2.1, he2e.2.2.2.2.2.1, he2e.2.2.2.2.2.2.1,
     he2e.2.2.2.2.2.2.2.1, he2e.2.2.2.2.2.2.2.2⟩
+
+/-- **Concrete Non-Vacuity Witness (`x25519_1core_init_exists`, ZERO Kraken TCB):**
+Constructively proves that the preconditions of `x25519_1core_end_to_end`,
+`x25519_1core_constant_time`, `x25519_1core_bioSystemSteps`, `x25519_1core_safely`,
+`x25519_1core_fair_terminates`, and `x25519_1core_qPicoRv32_end_to_end` are simultaneously
+satisfiable (including `CoreBoundaryRel` for fabricated `1,202`-FF `qPicoRv32`). -/
+theorem x25519_1core_init_exists :
+    ∃ (q₀ : PicoRv32State) (sys₀ : BioSystem) (k u : List UInt8),
+      sys₀.coreEnabled.get 0 = true ∧
+      X25519Init k u (sys₀.cores.get 0) sys₀.shared ∧
+      CoreBoundaryRel 0 q₀ (sys₀.cores.get 0) sys₀.shared := by
+  let k : List UInt8 := List.replicate 32 0
+  let u : List UInt8 := List.replicate 32 0
+  have hImEx : ∃ im0 : Imem, x25519ImemLoaded im0 :=
+    ⟨x25519LoadImem {}, x25519ImemLoaded_load {}⟩
+  obtain ⟨im0, hIm0⟩ := hImEx
+  let f0 : BioFifo := { entries := words8OfBytes k }
+  let f1 : BioFifo := { entries := words8OfBytes u }
+  let sh₀ : BioSharedState :=
+    { ({} : BioSharedState) with
+      imems := Vec4.mk im0 {} {} {}
+      fifos := Vec4.mk f0 f1 {} {} }
+  let preCore : BioCoreState := { regs := { ({} : BioRegs) with X2 := 0#32 } }
+  let cRst : BioCoreState := BioCoreState.reset preCore
+  let sys₀ : BioSystem :=
+    { cores := Vec4.mk cRst cRst cRst cRst
+    , coreEnabled := Vec4.mk true false false false
+    , quantumEpoch := Vec4.replicate 0
+    , shared := sh₀ }
+  have hLoad : x25519Loaded sh₀ := hIm0
+  have hInit : X25519Init k u (sys₀.cores.get 0) sys₀.shared :=
+    ⟨rfl, rfl, hLoad, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hRegs0 : absBioRegs witnessQ0.cpuregs.regs = preCore.regs := by
+    have hZero : ∀ n i : Nat, (zeroQVec32 n).getD 0#32 i = 0#32 := by
+      intro n; induction n with
+      | zero => intro i; rfl
+      | succ m ih =>
+        intro i
+        cases i with
+        | zero => rfl
+        | succ j => exact ih j
+    dsimp only [witnessQ0, preCore, absBioRegs,
+      LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRegsBio.readReg]
+    simp only [hZero]
+  obtain ⟨q₀, _, hRel₀⟩ :=
+    qPicoRv32_reset_establishes_rel 0 witnessQ0 preCore sh₀ {} witnessRstInp
+      hRegs0 ⟨by decide, by decide⟩ rfl (noQuantaRdAt_0000 hLoad)
+  exact ⟨q₀, sys₀, k, u, rfl, hInit, hRel₀⟩
 
 end
 

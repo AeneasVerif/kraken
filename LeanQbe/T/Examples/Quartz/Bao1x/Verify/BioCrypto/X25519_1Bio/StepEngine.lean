@@ -991,7 +991,7 @@ theorem bioExecPCs_of_slBlock :
       have hs1 : BioExecPCs [BitVec.ofNat 32 pc] c sh
           (execMini op sz c sh).1 (execMini op sz c sh).2 := by
         rw [← hpc]
-        exact .single hstep1
+        exact .single hstep1 (fun _ => hload1)
       exact hs1.trans hex2
 
 /-! ## 5. Control-Flow, `x31` Clock Read, & Halt-Trap Lemmas -/
