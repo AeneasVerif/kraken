@@ -1584,4 +1584,3 @@ theorem fe_add_fifo_exec (c : Fin 3) (hc : c.val = 0 ∨ c.val = 1)
 end
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio
-
