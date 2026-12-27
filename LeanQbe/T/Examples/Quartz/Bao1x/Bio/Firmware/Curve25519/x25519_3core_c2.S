@@ -184,6 +184,7 @@ main:
     sw      a3, 128(sp)         /* 2B */
     bnez    a3, .Lc2_loop       /* 4B (0->0) */
 .Lc2_loop_done:
+    mv      a2, x18             /* wait for C0 final swap mask (HB guarantees E_254 -> F3 finished!) */
 
     /* Final cswap: push z3 -> FIFO3 (Core 1) */
     mv      gp, sp
@@ -195,13 +196,13 @@ main:
     addi    t1, t1, -1
     bnez    t1, .Lc2_final_sw
 
-    /* Pop final z2 <- x18 (from C1), freeze z2, push z2[0] -> x17 (C1 g0) & z2[0..7] -> x16 (C0 g)! */
+    /* Pop final z2 <- x18 (from C1), freeze z2, push z2[0..7] -> x16 (C0 g) BEFORE z2[0] -> x17 (C1 g0)! */
     jal     ra, .Lc2_pop_x18
     mv      a0, sp
     jal     ra, fe_freeze
+    jal     ra, .Lc2_push_x16   /* g[0..7] -> C0 FIRST (strict HB before g0 -> C1!) */
     lw      a4, 0(sp)
-    mv      x17, a4             /* g0 -> C1 */
-    jal     ra, .Lc2_push_x16   /* g[0..7] -> C0 */
+    mv      x17, a4             /* g0 -> C1 AFTER g[0..7] -> F0! */
 
     /* Post-ladder 3-core Bernstein-Yang safegcd worker: BOTH d' and e' locally (b30-centered single-pass)!
      * 19 full iters (30 steps) + stripped 20th iter (20 steps, d_new only) = 590 steps!

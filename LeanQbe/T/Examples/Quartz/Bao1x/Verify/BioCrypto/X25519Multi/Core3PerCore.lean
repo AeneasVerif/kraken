@@ -21,7 +21,7 @@ with **ZERO `Kraken` types in any top-level theorem signature**:
      all pure RV32E+C+Zmmul+`{x26,x27}` compute kernels are kernel-certified
      (`x25519_3core_pure_scratch_kernels`), and `x30` event-wait sites are exhaustively pinned
      (`C1` waits ONLY once at `0x0c0c`, leaving `x27` 100% free GPR thereafter; `C0` waits ONLY
-     at `0x0dda`; `C2` never reads `x30`).
+     at `0x0dbc`; `C2` never reads `x30`).
 2. **Per-Core Assembly Symbolic Proofs (`BioIsa.stepCore` / `BioCoreSteps`):**
    - `C0`: `_start -> main` (`KrakenBridgeScratch`), startup `bit 0` set (`x28`), swap-mask
      FIFO ordering (`a2 -> x17` strictly before `x18`), `B[7] -> x18` strictly before `A[7] -> x17`,
@@ -96,17 +96,17 @@ theorem x25519_3core_pure_scratch_kernels :
     checkBioSlicePureScratch x25519_3core_c2 0x0000 0x0008 = true ∧
     checkBioSlicePureScratch x25519_3core_c2 0x0008 0x0024 = true ∧
     checkBioSlicePureScratch x25519_3core_c2 0x09c4 0x0a68 = true ∧
-    checkBioSlicePureScratch x25519_3core_c2 0x0e4a 0x0eb0 = true :=
+    checkBioSlicePureScratch x25519_3core_c2 0x0e4e 0x0eb4 = true :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 set_option maxRecDepth 2048 in
 /-- Exhaustive `x30` event-wait site certificate for `x25519_3bio`:
-- Core 0 reads `x30` ONLY at `0x0dda` (alternating 2-bit `CB` vs `E` wait before `fe_e_t2`),
+- Core 0 reads `x30` ONLY at `0x0dbc` (alternating 2-bit `CB` vs `E` wait before `fe_e_t2`),
 - Core 1 reads `x30` ONLY ONCE at `0x0c0c` (startup bit-0 wait, leaving `x27` 100% free GPR
   throughout the entire ladder and SafeGCD!),
 - Core 2 NEVER reads `x30` anywhere in its linked binary. -/
 theorem x25519_3core_event_wait_sites :
-    checkOnlyEventWaitsAt x25519_3core_c0 [0x0dda] = true ∧
+    checkOnlyEventWaitsAt x25519_3core_c0 [0x0dbc] = true ∧
     checkOnlyEventWaitsAt x25519_3core_c1 [0x0c0c] = true ∧
     checkOnlyEventWaitsAt x25519_3core_c2 [] = true :=
   ⟨rfl, rfl, rfl⟩
@@ -177,22 +177,27 @@ theorem c0_3core_startup_set_bit0 (c : BioCoreState) (sh : BioSharedState) (e0 e
     rfl
   exact ⟨hs0, hs1, .step e0 hs0 (bioCoreSteps_single hs1)⟩
 
-/-- **Core 0 Causal Swap-Mask Forwarding (`0x0bdc..0x0be0`):**
-Proves `mv x17, a2` pushes `a2` to `FIFO1` **strictly before** `mv x18,
-  a2` pushes `a2` to `FIFO2`. -/
-theorem c0_3core_swap_mask_fifo_order (c : BioCoreState) (sh : BioSharedState) (e0 e1 : BioCoreEnv)
-    (hload : bioImageLoaded x25519_3core_c0 (sh.imems.get 0))
+/-- **Core 0 Causal Swap-Mask Forwarding (`0x0bdc..0x0be2`):**
+Proves `mv x17, a2` pushes `a2` to `FIFO1` **strictly before** `mv a4, x16` pops `x3[0]` from
+`FIFO0` (strict HB sync with C1) **strictly before** `mv x18, a2` pushes `a2` to `FIFO2`. -/
+theorem c0_3core_swap_mask_fifo_order (c : BioCoreState) (sh : BioSharedState)
+    (e0 e1 e2 : BioCoreEnv) (hload : bioImageLoaded x25519_3core_c0 (sh.imems.get 0))
     (hnt : c.trapped = false) (hnp : c.pendingWb = none) (hpc : c.pc = 0x0bdc#32)
-    (hw1 : (sh.fifos.get 1).writable = true) (hw2 : (sh.fifos.get 2).writable = true) :
+    (hw1 : (sh.fifos.get 1).writable = true) (hr0 : (sh.fifos.get 0).readable = true)
+    (hw2 : (sh.fifos.get 2).writable = true) :
     let sh1 := { sh with fifos := sh.fifos.set 1 ((sh.fifos.get 1).push c.regs.X12) }
-    let sh2 := { sh1 with fifos := sh1.fifos.set 2 ((sh1.fifos.get 2).push c.regs.X12) }
+    let c2 := { c with pc := 0x0be0#32, regs := { c.regs with X14 := (sh.fifos.get 0).pop.1 } }
+    let sh2 := { sh1 with fifos := sh1.fifos.set 0 (sh.fifos.get 0).pop.2 }
+    let sh3 := { sh2 with fifos := sh2.fifos.set 2 ((sh2.fifos.get 2).push c.regs.X12) }
     stepCore 0 c sh e0 = ({ c with pc := 0x0bde#32 }, sh1, .stepped) ∧
-    stepCore 0 { c with pc := 0x0bde#32 } sh1 e1 = ({ c with pc := 0x0be0#32 }, sh2, .stepped) ∧
-    BioCoreSteps 0 2 c sh { c with pc := 0x0be0#32 } sh2 := by
-  have hw759 := bioImageLoaded_readWord_of_getWord hload 759 0x893288b2#32 (by decide)
+    stepCore 0 { c with pc := 0x0bde#32 } sh1 e1 = (c2, sh2, .stepped) ∧
+    stepCore 0 c2 sh2 e2 = ({ c2 with pc := 0x0be2#32 }, sh3, .stepped) ∧
+    BioCoreSteps 0 3 c sh { c2 with pc := 0x0be2#32 } sh3 := by
+  have hw759 := bioImageLoaded_readWord_of_getWord hload 759 0x874288b2#32 (by decide)
+  have hw760 := bioImageLoaded_readWord_of_getWord hload 760 0x46828932#32 (by decide)
   let sh1 := { sh with fifos := sh.fifos.set 1 ((sh.fifos.get 1).push c.regs.X12) }
   have hs0 : stepCore 0 c sh e0 = ({ c with pc := 0x0bde#32 }, sh1, .stepped) := by
-    have hf : bioFetchHalf 0 sh (c.pc &&& ~~~1#32) = (0x893288b2#32).extractLsb' 0 16 := by
+    have hf : bioFetchHalf 0 sh (c.pc &&& ~~~1#32) = (0x874288b2#32).extractLsb' 0 16 := by
       rw [hpc]
       exact bioFetchHalf_of_word0 0 sh (0x0bdc#32 &&& ~~~1#32) 759#10 _ (by decide) rfl rfl hw759
     have hdec : bioDecode (bioFetchHalf 0 sh (c.pc &&& ~~~1#32))
@@ -204,47 +209,66 @@ theorem c0_3core_swap_mask_fifo_order (c : BioCoreState) (sh : BioSharedState) (
     dsimp only
     refine Eq.trans (stepCoreCleanOp_cmv_pushFifo_ok 0 c sh e0 1 .x12 2 (by decide) hw1)
       (by simp [hpc, sh1, BioRegs.get])
-  have hw2_1 : (sh1.fifos.get 2).writable = true := by
+  have hf0_1 : sh1.fifos.get 0 = sh.fifos.get 0 := by
     dsimp only [sh1]
     rw [Vec4.get_set_of_ne _ (by decide)]
-    exact hw2
-  have hs1 : stepCore 0 { c with pc := 0x0bde#32 } sh1 e1 =
-      ({ c with pc := 0x0be0#32 },
-       { sh1 with fifos := sh1.fifos.set 2 ((sh1.fifos.get 2).push c.regs.X12) }, .stepped) := by
-    have hf : bioFetchHalf 0 sh1 (0x0bde#32 &&& ~~~1#32) = (0x893288b2#32).extractLsb' 16 16 :=
+  have hr0_1 : (sh1.fifos.get 0).readable = true := hf0_1 ▸ hr0
+  let c2 := { c with pc := 0x0be0#32, regs := { c.regs with X14 := (sh.fifos.get 0).pop.1 } }
+  let sh2 := { sh1 with fifos := sh1.fifos.set 0 (sh.fifos.get 0).pop.2 }
+  have hs1 : stepCore 0 { c with pc := 0x0bde#32 } sh1 e1 = (c2, sh2, .stepped) := by
+    have hf : bioFetchHalf 0 sh1 (0x0bde#32 &&& ~~~1#32) = (0x874288b2#32).extractLsb' 16 16 :=
       bioFetchHalf_of_word2 0 sh1 (0x0bde#32 &&& ~~~1#32) 759#10 _ (by decide) rfl rfl hw759
     have hdec : bioDecode (bioFetchHalf 0 sh1 (0x0bde#32 &&& ~~~1#32))
         (bioFetchWord32 0 sh1 (0x0bde#32 &&& ~~~1#32)) =
-        some ⟨⟨.ADD .x18 .x0 .x12⟩, 2, .x0, .x12, true, true, some .x18⟩ := by
+        some ⟨⟨.ADD .x14 .x0 .x16⟩, 2, .x0, .x16, true, true, some .x14⟩ := by
       rw [hf, bioDecode_rvc _ _ rfl]
       rfl
     rw [stepCore_eq_clean_of_wellFormed 0 { c with pc :=
       0x0bde#32 } sh1 e1 hnt hnp hdec (by decide)]
     dsimp only
-    exact (stepCoreCleanOp_cmv_pushFifo_ok 0 { c with pc :=
-      0x0bde#32 } sh1 e1 2 .x12 2 (by decide) hw2_1).trans (by
+    exact (stepCoreCleanOp_cmv_popFifo_ok 0 { c with pc :=
+      0x0bde#32 } sh1 e1 0 .x14 2 (by decide) (by decide) hr0_1).trans (by
+      simp only [hf0_1, BioRegs.set, c2, sh2]
+      rfl)
+  have hw2_2 : (sh2.fifos.get 2).writable = true := by
+    dsimp only [sh2, sh1]
+    rw [Vec4.get_set_of_ne _ (by decide), Vec4.get_set_of_ne _ (by decide)]
+    exact hw2
+  have hs2 : stepCore 0 c2 sh2 e2 =
+      ({ c2 with pc := 0x0be2#32 },
+       { sh2 with fifos := sh2.fifos.set 2 ((sh2.fifos.get 2).push c.regs.X12) }, .stepped) := by
+    have hf : bioFetchHalf 0 sh2 (0x0be0#32 &&& ~~~1#32) = (0x46828932#32).extractLsb' 0 16 :=
+      bioFetchHalf_of_word0 0 sh2 (0x0be0#32 &&& ~~~1#32) 760#10 _ (by decide) rfl rfl hw760
+    have hdec : bioDecode (bioFetchHalf 0 sh2 (0x0be0#32 &&& ~~~1#32))
+        (bioFetchWord32 0 sh2 (0x0be0#32 &&& ~~~1#32)) =
+        some ⟨⟨.ADD .x18 .x0 .x12⟩, 2, .x0, .x12, true, true, some .x18⟩ := by
+      rw [hf, bioDecode_rvc _ _ rfl]
+      rfl
+    rw [stepCore_eq_clean_of_wellFormed 0 c2 sh2 e2 hnt hnp hdec (by decide)]
+    dsimp only
+    exact (stepCoreCleanOp_cmv_pushFifo_ok 0 c2 sh2 e2 2 .x12 2 (by decide) hw2_2).trans (by
       simp +zetaDelta only [BioRegs.get]
       rfl)
-  exact ⟨hs0, hs1, .step e0 hs0 (bioCoreSteps_single hs1)⟩
+  exact ⟨hs0, hs1, hs2, .step e0 hs0 (.step e1 hs1 (bioCoreSteps_single hs2))⟩
 
-/-- **Core 0 Causal `B[7] -> x18` Strictly Before `A[7] -> x17` (`0x0db8..0x0dbc`):**
+/-- **Core 0 Causal `B[7] -> x18` Strictly Before `A[7] -> x17` (`0x0d9c..0x0da0`):**
 Closes the `B` vs `DA` FIFO2 (`x18`) race: `B[7]` (`t1/x6`) is pushed to `FIFO2` strictly before
 `A[7]` (`a5/x15`) is pushed to `FIFO1`. -/
 theorem c0_3core_b7_before_a7_fifo_order (c : BioCoreState) (sh : BioSharedState)
     (e0 e1 : BioCoreEnv) (hload : bioImageLoaded x25519_3core_c0 (sh.imems.get 0))
-    (hnt : c.trapped = false) (hnp : c.pendingWb = none) (hpc : c.pc = 0x0db8#32)
+    (hnt : c.trapped = false) (hnp : c.pendingWb = none) (hpc : c.pc = 0x0d9c#32)
     (hw2 : (sh.fifos.get 2).writable = true) (hw1 : (sh.fifos.get 1).writable = true) :
     let sh1 := { sh with fifos := sh.fifos.set 2 ((sh.fifos.get 2).push c.regs.X6) }
     let sh2 := { sh1 with fifos := sh1.fifos.set 1 ((sh1.fifos.get 1).push c.regs.X15) }
-    stepCore 0 c sh e0 = ({ c with pc := 0x0dba#32 }, sh1, .stepped) ∧
-    stepCore 0 { c with pc := 0x0dba#32 } sh1 e1 = ({ c with pc := 0x0dbc#32 }, sh2, .stepped) ∧
-    BioCoreSteps 0 2 c sh { c with pc := 0x0dbc#32 } sh2 := by
-  have hw878 := bioImageLoaded_readWord_of_getWord hload 878 0x88be891a#32 (by decide)
+    stepCore 0 c sh e0 = ({ c with pc := 0x0d9e#32 }, sh1, .stepped) ∧
+    stepCore 0 { c with pc := 0x0d9e#32 } sh1 e1 = ({ c with pc := 0x0da0#32 }, sh2, .stepped) ∧
+    BioCoreSteps 0 2 c sh { c with pc := 0x0da0#32 } sh2 := by
+  have hw871 := bioImageLoaded_readWord_of_getWord hload 871 0x88be891a#32 (by decide)
   let sh1 := { sh with fifos := sh.fifos.set 2 ((sh.fifos.get 2).push c.regs.X6) }
-  have hs0 : stepCore 0 c sh e0 = ({ c with pc := 0x0dba#32 }, sh1, .stepped) := by
+  have hs0 : stepCore 0 c sh e0 = ({ c with pc := 0x0d9e#32 }, sh1, .stepped) := by
     have hf : bioFetchHalf 0 sh (c.pc &&& ~~~1#32) = (0x88be891a#32).extractLsb' 0 16 := by
       rw [hpc]
-      exact bioFetchHalf_of_word0 0 sh (0x0db8#32 &&& ~~~1#32) 878#10 _ (by decide) rfl rfl hw878
+      exact bioFetchHalf_of_word0 0 sh (0x0d9c#32 &&& ~~~1#32) 871#10 _ (by decide) rfl rfl hw871
     have hdec : bioDecode (bioFetchHalf 0 sh (c.pc &&& ~~~1#32))
         (bioFetchWord32 0 sh (c.pc &&& ~~~1#32)) =
         some ⟨⟨.ADD .x18 .x0 .x6⟩, 2, .x0, .x6, true, true, some .x18⟩ := by
@@ -258,41 +282,42 @@ theorem c0_3core_b7_before_a7_fifo_order (c : BioCoreState) (sh : BioSharedState
     dsimp only [sh1]
     rw [Vec4.get_set_of_ne _ (by decide)]
     exact hw1
-  have hs1 : stepCore 0 { c with pc := 0x0dba#32 } sh1 e1 =
-      ({ c with pc := 0x0dbc#32 },
+  have hs1 : stepCore 0 { c with pc := 0x0d9e#32 } sh1 e1 =
+      ({ c with pc := 0x0da0#32 },
        { sh1 with fifos := sh1.fifos.set 1 ((sh1.fifos.get 1).push c.regs.X15) }, .stepped) := by
-    have hf : bioFetchHalf 0 sh1 (0x0dba#32 &&& ~~~1#32) = (0x88be891a#32).extractLsb' 16 16 :=
-      bioFetchHalf_of_word2 0 sh1 (0x0dba#32 &&& ~~~1#32) 878#10 _ (by decide) rfl rfl hw878
-    have hdec : bioDecode (bioFetchHalf 0 sh1 (0x0dba#32 &&& ~~~1#32))
-        (bioFetchWord32 0 sh1 (0x0dba#32 &&& ~~~1#32)) =
+    have hf : bioFetchHalf 0 sh1 (0x0d9e#32 &&& ~~~1#32) = (0x88be891a#32).extractLsb' 16 16 :=
+      bioFetchHalf_of_word2 0 sh1 (0x0d9e#32 &&& ~~~1#32) 871#10 _ (by decide) rfl rfl hw871
+    have hdec : bioDecode (bioFetchHalf 0 sh1 (0x0d9e#32 &&& ~~~1#32))
+        (bioFetchWord32 0 sh1 (0x0d9e#32 &&& ~~~1#32)) =
         some ⟨⟨.ADD .x17 .x0 .x15⟩, 2, .x0, .x15, true, true, some .x17⟩ := by
       rw [hf, bioDecode_rvc _ _ rfl]
       rfl
     rw [stepCore_eq_clean_of_wellFormed 0 { c with pc :=
-      0x0dba#32 } sh1 e1 hnt hnp hdec (by decide)]
+      0x0d9e#32 } sh1 e1 hnt hnp hdec (by decide)]
     dsimp only
     exact (stepCoreCleanOp_cmv_pushFifo_ok 0 { c with pc :=
-      0x0dba#32 } sh1 e1 1 .x15 2 (by decide) hw1_1).trans (by
+      0x0d9e#32 } sh1 e1 1 .x15 2 (by decide) hw1_1).trans (by
       simp +zetaDelta only [BioRegs.get]
       rfl)
   exact ⟨hs0, hs1, .step e0 hs0 (bioCoreSteps_single hs1)⟩
 
 /-- **Core 0 Alternating 2-Bit `bits 1 & 2 (2 <-> 4)` Event Wait Blocks When Unset
-(`0x0dd8..0x0ddc`).** -/
+(`0x0dba..0x0dbe`).** -/
 theorem c0_3core_ev12_wait_blocks_when_unset (c : BioCoreState) (sh : BioSharedState)
     (e0 e1 : BioCoreEnv) (ev : BitVec 32)
     (hload : bioImageLoaded x25519_3core_c0 (sh.imems.get 0))
-    (hnt : c.trapped = false) (hnp : c.pendingWb = none) (hpc : c.pc = 0x0dd8#32)
+    (hnt : c.trapped = false) (hnp : c.pendingWb = none) (hpc : c.pc = 0x0dba#32)
     (hev : c.regs.X13 = ev) (hevNz : ev ≠ 0#32)
     (hunset : (ev &&& sh.aggregatedEvents) = 0#32) :
-    let c1 := { c with pc := 0x0dda#32, eventMask := ev }
+    let c1 := { c with pc := 0x0dbc#32, eventMask := ev }
     stepCore 0 c sh e0 = (c1, sh, .stepped) ∧
     stepCore 0 c1 sh e1 = (c1, sh, .blocked .event) := by
-  have hw886 := bioImageLoaded_readWord_of_getWord hload 886 0x877a8db6#32 (by decide)
-  have hs0 : stepCore 0 c sh e0 = ({ c with pc := 0x0dda#32, eventMask := ev }, sh, .stepped) := by
-    have hf : bioFetchHalf 0 sh (c.pc &&& ~~~1#32) = (0x877a8db6#32).extractLsb' 0 16 := by
+  have hw878 := bioImageLoaded_readWord_of_getWord hload 878 0x8db646ca#32 (by decide)
+  have hw879 := bioImageLoaded_readWord_of_getWord hload 879 0x8eb6877a#32 (by decide)
+  have hs0 : stepCore 0 c sh e0 = ({ c with pc := 0x0dbc#32, eventMask := ev }, sh, .stepped) := by
+    have hf : bioFetchHalf 0 sh (c.pc &&& ~~~1#32) = (0x8db646ca#32).extractLsb' 16 16 := by
       rw [hpc]
-      exact bioFetchHalf_of_word0 0 sh (0x0dd8#32 &&& ~~~1#32) 886#10 _ (by decide) rfl rfl hw886
+      exact bioFetchHalf_of_word2 0 sh (0x0dba#32 &&& ~~~1#32) 878#10 _ (by decide) rfl rfl hw878
     have hdec : bioDecode (bioFetchHalf 0 sh (c.pc &&& ~~~1#32))
         (bioFetchWord32 0 sh (c.pc &&& ~~~1#32)) =
         some ⟨⟨.ADD .x27 .x0 .x13⟩, 2, .x0, .x13, true, true, some .x27⟩ := by
@@ -302,46 +327,45 @@ theorem c0_3core_ev12_wait_blocks_when_unset (c : BioCoreState) (sh : BioSharedS
     dsimp only
     rw [stepCoreCleanOp_cmv_deviceWrite 0 c sh e0 .x27 .x13 2 (by decide) rfl (by decide)]
     simp [hpc, BioRegs.get, hev]
-  have hs1 : stepCore 0 { c with pc := 0x0dda#32, eventMask := ev } sh e1 =
-      ({ c with pc := 0x0dda#32, eventMask := ev }, sh, .blocked .event) := by
-    have hf : bioFetchHalf 0 sh (0x0dda#32 &&& ~~~1#32) = (0x877a8db6#32).extractLsb' 16 16 :=
-      bioFetchHalf_of_word2 0 sh (0x0dda#32 &&& ~~~1#32) 886#10 _ (by decide) rfl rfl hw886
-    have hdec : bioDecode (bioFetchHalf 0 sh (0x0dda#32 &&& ~~~1#32))
-        (bioFetchWord32 0 sh (0x0dda#32 &&& ~~~1#32)) =
+  have hs1 : stepCore 0 { c with pc := 0x0dbc#32, eventMask := ev } sh e1 =
+      ({ c with pc := 0x0dbc#32, eventMask := ev }, sh, .blocked .event) := by
+    have hf : bioFetchHalf 0 sh (0x0dbc#32 &&& ~~~1#32) = (0x8eb6877a#32).extractLsb' 0 16 :=
+      bioFetchHalf_of_word0 0 sh (0x0dbc#32 &&& ~~~1#32) 879#10 _ (by decide) rfl rfl hw879
+    have hdec : bioDecode (bioFetchHalf 0 sh (0x0dbc#32 &&& ~~~1#32))
+        (bioFetchWord32 0 sh (0x0dbc#32 &&& ~~~1#32)) =
         some ⟨⟨.ADD .x14 .x0 .x30⟩, 2, .x0, .x30, true, true, some .x14⟩ := by
       rw [hf, bioDecode_rvc _ _ rfl]
       rfl
-    rw [stepCore_eq_clean_of_wellFormed 0 { c with pc := 0x0dda#32, eventMask :=
+    rw [stepCore_eq_clean_of_wellFormed 0 { c with pc := 0x0dbc#32, eventMask :=
       ev } sh e1 hnt hnp hdec (by decide)]
     dsimp only
-    rw [stepCoreCleanOp_cmv_eventWait_block 0 { c with pc := 0x0dda#32, eventMask :=
+    rw [stepCoreCleanOp_cmv_eventWait_block 0 { c with pc := 0x0dbc#32, eventMask :=
       ev } sh e1 .x14 2 hevNz hunset]
   exact ⟨hs0, hs1⟩
 
-/-- **Core 0 Alternating 2-Bit `bits 1 & 2 (2 <-> 4)` Wake, Clear & Toggle (`0x0dda..0x0de2`).** -/
+/-- **Core 0 Alternating 2-Bit `bits 1 & 2 (2 <-> 4)` Wake, Clear & Toggle (`0x0dbc..0x0dc4`).** -/
 theorem c0_3core_ev12_wake_clear_toggle (c : BioCoreState) (sh : BioSharedState)
     (e0 e1 e2 : BioCoreEnv) (ev : BitVec 32)
     (hload : bioImageLoaded x25519_3core_c0 (sh.imems.get 0))
-    (hnt : c.trapped = false) (hnp : c.pendingWb = none) (hpc : c.pc = 0x0dda#32)
+    (hnt : c.trapped = false) (hnp : c.pendingWb = none) (hpc : c.pc = 0x0dbc#32)
     (hev : c.regs.X13 = ev) (hm : c.eventMask = ev)
     (hset : (ev &&& sh.aggregatedEvents) ≠ 0#32) :
-    let c1 := { c with pc := 0x0ddc#32, regs := { c.regs with X14 := sh.aggregatedEvents } }
-    let c2 := { c1 with pc := 0x0dde#32 }
+    let c1 := { c with pc := 0x0dbe#32, regs := { c.regs with X14 := sh.aggregatedEvents } }
+    let c2 := { c1 with pc := 0x0dc0#32 }
     let sh' := { sh with eventBits := sh.eventBits &&& ~~~(ev.extractLsb' 0 24) }
-    let c3 := { c2 with pc := 0x0de2#32, regs := { c1.regs with X13 := ev ^^^ 6#32 } }
+    let c3 := { c2 with pc := 0x0dc4#32, regs := { c1.regs with X13 := ev ^^^ 6#32 } }
     stepCore 0 c sh e0 = (c1, sh, .stepped) ∧
     stepCore 0 c1 sh e1 = (c2, sh', .stepped) ∧
     stepCore 0 c2 sh' e2 = (c3, sh', .stepped) ∧
     BioCoreSteps 0 3 c sh c3 sh' := by
-  have hw886 := bioImageLoaded_readWord_of_getWord hload 886 0x877a8db6#32 (by decide)
-  have hw887 := bioImageLoaded_readWord_of_getWord hload 887 0xc6938eb6#32 (by decide)
-  have hw888 := bioImageLoaded_readWord_of_getWord hload 888 0xc9360066#32 (by decide)
+  have hw879 := bioImageLoaded_readWord_of_getWord hload 879 0x8eb6877a#32 (by decide)
+  have hw880 := bioImageLoaded_readWord_of_getWord hload 880 0x0066c693#32 (by decide)
   have hs0 : stepCore 0 c sh e0 =
-      ({ c with pc := 0x0ddc#32, regs := { c.regs with X14 :=
+      ({ c with pc := 0x0dbe#32, regs := { c.regs with X14 :=
         sh.aggregatedEvents } }, sh, .stepped) := by
-    have hf : bioFetchHalf 0 sh (c.pc &&& ~~~1#32) = (0x877a8db6#32).extractLsb' 16 16 := by
+    have hf : bioFetchHalf 0 sh (c.pc &&& ~~~1#32) = (0x8eb6877a#32).extractLsb' 0 16 := by
       rw [hpc]
-      exact bioFetchHalf_of_word2 0 sh (0x0dda#32 &&& ~~~1#32) 886#10 _ (by decide) rfl rfl hw886
+      exact bioFetchHalf_of_word0 0 sh (0x0dbc#32 &&& ~~~1#32) 879#10 _ (by decide) rfl rfl hw879
     have hdec : bioDecode (bioFetchHalf 0 sh (c.pc &&& ~~~1#32))
         (bioFetchWord32 0 sh (c.pc &&& ~~~1#32)) =
         some ⟨⟨.ADD .x14 .x0 .x30⟩, 2, .x0, .x30, true, true, some .x14⟩ := by
@@ -352,56 +376,55 @@ theorem c0_3core_ev12_wake_clear_toggle (c : BioCoreState) (sh : BioSharedState)
     rw [stepCoreCleanOp_cmv_eventWait_ok 0 c sh e0 .x14 2 (by decide) (by decide) (Or.inr (hm ▸
       hset))]
     simp [hpc, BioRegs.set]
-  let c1 := { c with pc := 0x0ddc#32, regs := { c.regs with X14 := sh.aggregatedEvents } }
+  let c1 := { c with pc := 0x0dbe#32, regs := { c.regs with X14 := sh.aggregatedEvents } }
   let sh' := { sh with eventBits := sh.eventBits &&& ~~~(ev.extractLsb' 0 24) }
-  have hs1 : stepCore 0 c1 sh e1 = ({ c1 with pc := 0x0dde#32 }, sh', .stepped) := by
-    have hf : bioFetchHalf 0 sh (0x0ddc#32 &&& ~~~1#32) = (0xc6938eb6#32).extractLsb' 0 16 :=
-      bioFetchHalf_of_word0 0 sh (0x0ddc#32 &&& ~~~1#32) 887#10 _ (by decide) rfl rfl hw887
-    have hdec : bioDecode (bioFetchHalf 0 sh (0x0ddc#32 &&& ~~~1#32))
-        (bioFetchWord32 0 sh (0x0ddc#32 &&& ~~~1#32)) =
+  have hs1 : stepCore 0 c1 sh e1 = ({ c1 with pc := 0x0dc0#32 }, sh', .stepped) := by
+    have hf : bioFetchHalf 0 sh (0x0dbe#32 &&& ~~~1#32) = (0x8eb6877a#32).extractLsb' 16 16 :=
+      bioFetchHalf_of_word2 0 sh (0x0dbe#32 &&& ~~~1#32) 879#10 _ (by decide) rfl rfl hw879
+    have hdec : bioDecode (bioFetchHalf 0 sh (0x0dbe#32 &&& ~~~1#32))
+        (bioFetchWord32 0 sh (0x0dbe#32 &&& ~~~1#32)) =
         some ⟨⟨.ADD .x29 .x0 .x13⟩, 2, .x0, .x13, true, true, some .x29⟩ := by
       rw [hf, bioDecode_rvc _ _ rfl]
       rfl
     rw [stepCore_eq_clean_of_wellFormed 0 c1 sh e1 hnt hnp hdec (by decide)]
     dsimp only
     rw [stepCoreCleanOp_cmv_deviceWrite 0 c1 sh e1 .x29 .x13 2 (by decide) rfl (by decide)]
-    rw [show ((c1.pc &&& ~~~1#32) + 2#32 &&& ~~~1#32) = 0x0dde#32 by
+    rw [show ((c1.pc &&& ~~~1#32) + 2#32 &&& ~~~1#32) = 0x0dc0#32 by
       dsimp only [c1]
       decide]
     simp [c1, sh', BioRegs.get, hev]
-  let c2 := { c1 with pc := 0x0dde#32 }
+  let c2 := { c1 with pc := 0x0dc0#32 }
   have hs2 : stepCore 0 c2 sh' e2 =
-      ({ c2 with pc := 0x0de2#32, regs := { c1.regs with X13 :=
+      ({ c2 with pc := 0x0dc4#32, regs := { c1.regs with X13 :=
         ev ^^^ 6#32 } }, sh', .stepped) := by
-    have hf : bioFetchHalf 0 sh' (0x0dde#32 &&& ~~~1#32) = (0xc6938eb6#32).extractLsb' 16 16 :=
-      bioFetchHalf_of_word2 0 sh' 0x0dde#32 887#10 _ (by decide) rfl rfl hw887
-    have fw : bioFetchWord32 0 sh' (0x0dde#32 &&& ~~~1#32) =
-        (0xc9360066#32).extractLsb' 0 16 ++ (0xc6938eb6#32).extractLsb' 16 16 :=
-      bioFetchWord32_of_split_words 0 sh' 0x0dde#32 887#10 888#10 _ _
-        (by decide) (by decide) rfl rfl rfl rfl hw887 hw888
-    have hdec : bioDecode (bioFetchHalf 0 sh' (0x0dde#32 &&& ~~~1#32))
-        (bioFetchWord32 0 sh' (0x0dde#32 &&& ~~~1#32)) =
+    have hf : bioFetchHalf 0 sh' (0x0dc0#32 &&& ~~~1#32) = (0x0066c693#32).extractLsb' 0 16 :=
+      bioFetchHalf_of_word0 0 sh' (0x0dc0#32 &&& ~~~1#32) 880#10 _ (by decide) rfl rfl hw880
+    have fw : bioFetchWord32 0 sh' (0x0dc0#32 &&& ~~~1#32) = 0x0066c693#32 :=
+      bioFetchWord32_of_aligned_word 0 sh' (0x0dc0#32 &&& ~~~1#32) 880#10 _
+        (by decide) rfl rfl rfl hw880
+    have hdec : bioDecode (bioFetchHalf 0 sh' (0x0dc0#32 &&& ~~~1#32))
+        (bioFetchWord32 0 sh' (0x0dc0#32 &&& ~~~1#32)) =
         some ⟨⟨.XORI .x13 .x13 (.int64 6)⟩, 4, .x13, .x6, true, false, some .x13⟩ := by
       rw [hf, fw]
       rfl
     rw [stepCore_eq_clean_of_wellFormed 0 c2 sh' e2 hnt hnp hdec (by decide)]
     dsimp only
     rw [stepCoreCleanOp_xori_gpr 0 c2 sh' e2 .x13 .x13 6 4 (by decide) (by decide) (by decide)]
-    rw [show ((c2.pc &&& ~~~1#32) + 4#32 &&& ~~~1#32) = 0x0de2#32 by
+    rw [show ((c2.pc &&& ~~~1#32) + 4#32 &&& ~~~1#32) = 0x0dc4#32 by
       dsimp only [c2, c1]
       decide]
     simp [c2, c1, BioRegs.set, BioRegs.get, hev]
   exact ⟨hs0, hs1, hs2, .step e0 hs0 (.step e1 hs1 (bioCoreSteps_single hs2))⟩
 
-/-- **Core 0 Intentional Final Halt Trap (`0x0f08: 0x0000#16`).** -/
+/-- **Core 0 Intentional Final Halt Trap (`0x0ef8: 0x0000#16`).** -/
 theorem c0_3core_halt_trap (c : BioCoreState) (sh : BioSharedState) (e : BioCoreEnv)
     (hload : bioImageLoaded x25519_3core_c0 (sh.imems.get 0))
-    (hnt : c.trapped = false) (hnp : c.pendingWb = none) (hpc : c.pc = 0x0f08#32) :
+    (hnt : c.trapped = false) (hnp : c.pendingWb = none) (hpc : c.pc = 0x0ef8#32) :
     stepCore 0 c sh e = ({ c with trapped := true }, sh, .trapped) := by
-  have hw962 := bioImageLoaded_readWord_of_getWord hload 962 0x00000000#32 (by decide)
+  have hw958 := bioImageLoaded_readWord_of_getWord hload 958 0x00000000#32 (by decide)
   exact stepCore_halt_trap 0 c sh e hnt hnp (by
     rw [hpc]
-    exact bioFetchHalf_of_word0 0 sh (0x0f08#32 &&& ~~~1#32) 962#10 _ (by decide) rfl rfl hw962)
+    exact bioFetchHalf_of_word0 0 sh (0x0ef8#32 &&& ~~~1#32) 958#10 _ (by decide) rfl rfl hw958)
 
 end
 
@@ -969,12 +992,12 @@ private def c2_3core_freeze_img : ByteArray :=
   bioHalfwordsToBytes [4353#16, 36102#16]
 
 private theorem c2_3core_freeze_img_eq :
-    bioHalfwordsToBytes (bioImageSliceHws x25519_3core_c2 0x0e4a 0x0e4e) = c2_3core_freeze_img :=
+    bioHalfwordsToBytes (bioImageSliceHws x25519_3core_c2 0x0e4e 0x0e52) = c2_3core_freeze_img :=
   congrArg bioHalfwordsToBytes
-    (show bioImageSliceHws x25519_3core_c2 0x0e4a 0x0e4e = [4353#16, 36102#16] from rfl)
+    (show bioImageSliceHws x25519_3core_c2 0x0e4e 0x0e52 = [4353#16, 36102#16] from rfl)
 
 private theorem c2_3core_freeze_prologue_pure :
-    BioImagePureRv32eScratch c2_3core_freeze_img 0x0e4a#32 :=
+    BioImagePureRv32eScratch c2_3core_freeze_img 0x0e4e#32 :=
   bioImagePureRv32eScratch_of_check rfl (by decide)
 
 public section
@@ -1086,30 +1109,30 @@ theorem c2_3core_cb6_push_and_ev12_set (c : BioCoreState) (sh : BioSharedState)
     simp [cEv, BioRegs.set, BioRegs.get]
   exact ⟨hp, hs1, hs2, .step e1 hs1 (bioCoreSteps_single hs2)⟩
 
-/-- **Core 2 `fe_freeze` Scratch-GPR Prologue (`0x0e4a..0x0e4e`, lifted via
+/-- **Core 2 `fe_freeze` Scratch-GPR Prologue (`0x0e4e..0x0e52`, lifted via
 `KrakenBridgeScratch`):**
 Saves `ra` in scratch GPR `x26` (`core.gpioMask`) with zero shared-state side effects. -/
 theorem c2_3core_fe_freeze_save_ra_x26 (c : BioCoreState) (sh : BioSharedState)
     (spVal raVal : BitVec 32)
     (hload : bioImageLoaded x25519_3core_c2 (sh.imems.get 2))
-    (hnt : c.trapped = false) (hnp : c.pendingWb = none) (hpc : c.pc = 0x0e4a#32)
+    (hnt : c.trapped = false) (hnp : c.pendingWb = none) (hpc : c.pc = 0x0e4e#32)
     (hsp : c.regs.X2 = spVal) (hra : c.regs.X1 = raVal) :
     ∃ n c' sh',
       (∀ envs : List BioCoreEnv, envs.length = n → bioCoreRunEnvs 2 c sh envs = (c', sh')) ∧
       BioCoreSteps 2 n c sh c' sh' ∧
-      c'.pc = 0x0e4e#32 ∧ c'.trapped = false ∧ c'.pendingWb = none ∧
+      c'.pc = 0x0e52#32 ∧ c'.trapped = false ∧ c'.pendingWb = none ∧
       c'.regs.X2 = spVal + BitVec.ofInt 32 (-32) ∧ c'.gpioMask = raVal ∧
       PureComputeSharedFrame 2 sh sh' := by
-  have hcode : bioCodeMatchesImage 2 sh c2_3core_freeze_img 0x0e4a#32 :=
+  have hcode : bioCodeMatchesImage 2 sh c2_3core_freeze_img 0x0e4e#32 :=
     c2_3core_freeze_img_eq ▸
-      bioCodeMatchesImage_of_bioImageLoaded_fast 2 x25519_3core_c2 sh 0x0e4a 0x0e4e hload
+      bioCodeMatchesImage_of_bioImageLoaded_fast 2 x25519_3core_c2 sh 0x0e4e 0x0e52 hload
         rfl rfl (by omega) (by decide) (by omega)
   let rf0 := c.toScratchRegFile
   let rf1 := rf0.set .x2 (spVal + BitVec.ofInt 32 (-32))
   let rf2 := rf1.set .x26 raVal
   let mk (rf : Kraken.RISCV.RegFile 32) (pc : Nat) : Kraken.RISCV.MachineState 32 :=
     ⟨{ regs := rf, dmem := ∅, csrs := {} }, Int64.ofNat pc⟩
-  have hrel0 : BioKrakenRelScratch 2 c2_3core_freeze_img 0x0e4a#32 c sh (mk rf0 0x0e4a) :=
+  have hrel0 : BioKrakenRelScratch 2 c2_3core_freeze_img 0x0e4e#32 c sh (mk rf0 0x0e4e) :=
     ⟨⟨hnt, hnp, hpc ▸ rfl, hpc ▸ rfl,
       fun _ hr => c.toScratchRegFile_get_lt16 hr,
       fun _ _ hg => by
@@ -1123,16 +1146,16 @@ theorem c2_3core_fe_freeze_save_ra_x26 (c : BioCoreState) (sh : BioSharedState)
         dsimp only [mk] at ha
         simp at ha⟩,
       c.toScratchRegFile_get_x26, c.toScratchRegFile_get_x27⟩
-  have s0 : Kraken.RISCV.byteStep1 .rv32imc c2_3core_freeze_img 0x0e4a#32 (mk rf0 0x0e4a) (· =
-    mk rf1 0x0e4c) := by
+  have s0 : Kraken.RISCV.byteStep1 .rv32imc c2_3core_freeze_img 0x0e4e#32 (mk rf0 0x0e4e) (· =
+    mk rf1 0x0e50) := by
     refine Kraken.RISCV.byteStep1_of_fetch16 (ins := ⟨.ADDI .x2 .x2 (.int64 (-32))⟩) rfl
-      (show Kraken.RISCV.pcInImage 0x0e4a#32 c2_3core_freeze_img.size (Int64.ofNat 0x0e4a) by
+      (show Kraken.RISCV.pcInImage 0x0e4e#32 c2_3core_freeze_img.size (Int64.ofNat 0x0e4e) by
         decide)
-      (show (Int64.ofNat 0x0e4a).toUInt64.toNat % 2 = 0 from rfl)
-      (show (Int64.ofNat 0x0e4a).toUInt64.toNat - (0x0e4a#32).toNat + 2 ≤ c2_3core_freeze_img.size
+      (show (Int64.ofNat 0x0e4e).toUInt64.toNat % 2 = 0 from rfl)
+      (show (Int64.ofNat 0x0e4e).toUInt64.toNat - (0x0e4e#32).toNat + 2 ≤ c2_3core_freeze_img.size
         by decide)
       (show Kraken.RISCV.decode16 .RV32 (Kraken.RISCV.readU16LE c2_3core_freeze_img ((Int64.ofNat
-        0x0e4a).toUInt64.toNat - (0x0e4a#32).toNat)) = some ⟨.ADDI .x2 .x2 (.int64 (-32))⟩ by
+        0x0e4e).toUInt64.toNat - (0x0e4e#32).toNat)) = some ⟨.ADDI .x2 .x2 (.int64 (-32))⟩ by
         decide) ?_
     unfold Kraken.RISCV.execDecoded
     dsimp only [Kraken.RISCV.Instr.interp, Kraken.RISCV.Directive.interp,
@@ -1142,17 +1165,17 @@ theorem c2_3core_fe_freeze_save_ra_x26 (c : BioCoreState) (sh : BioSharedState)
     dsimp only [BioRegs.get]
     rw [hsp]
     rfl
-  have s1 : Kraken.RISCV.byteStep1 .rv32imc c2_3core_freeze_img 0x0e4a#32 (mk rf1 0x0e4c) (· =
-    mk rf2 0x0e4e) := by
+  have s1 : Kraken.RISCV.byteStep1 .rv32imc c2_3core_freeze_img 0x0e4e#32 (mk rf1 0x0e50) (· =
+    mk rf2 0x0e52) := by
     have h1_x1 : rf1.get .x1 = raVal := by
       dsimp only [rf1, rf0]
       rw [Kraken.RISCV.RegFile.get_set_of_ne _ (by decide),
         c.toScratchRegFile_get_lt16 (by decide)]
       exact hra
-    simpa [mk, rf2] using kraken_add16_step c2_3core_freeze_img 0x0e4a#32 0x0e4c rf1 .x26 .x0 .x1
+    simpa [mk, rf2] using kraken_add16_step c2_3core_freeze_img 0x0e4e#32 0x0e50 rf1 .x26 .x0 .x1
       0#32 raVal rfl h1_x1 (by decide) rfl (by decide) (by decide) rfl
-  have hev : Eventually (Kraken.RISCV.byteStep1 .rv32imc c2_3core_freeze_img 0x0e4a#32)
-      (fun ks => ks.pc = Int64.ofNat 0x0e4e ∧ ks = mk rf2 0x0e4e) (mk rf0 0x0e4a) :=
+  have hev : Eventually (Kraken.RISCV.byteStep1 .rv32imc c2_3core_freeze_img 0x0e4e#32)
+      (fun ks => ks.pc = Int64.ofNat 0x0e52 ∧ ks = mk rf2 0x0e52) (mk rf0 0x0e4e) :=
     .step _ _ s0 fun _ h => by
       rw [h]
       exact .step _ _ s1 fun _ h2 => by
@@ -1161,7 +1184,7 @@ theorem c2_3core_fe_freeze_save_ra_x26 (c : BioCoreState) (sh : BioSharedState)
   obtain ⟨n, c', sh', ks', hrun, hsteps, hrel', _, rfl, _, _,
     hfif, hgp, hevb, hfev, hflt, hirq, him⟩ :=
     bioCore_runs_of_kraken_scratch_eventually_anyEnv hrel0 c2_3core_freeze_prologue_pure hev
-  have hpc' : c'.pc = 0x0e4e#32 := by
+  have hpc' : c'.pc = 0x0e52#32 := by
     have h := congrArg (fun x : Int64 => x.toBitVec.setWidth 32) hrel'.pcEq
     rw [int64_setWidth32_zeroExtend_c] at h
     exact h.symm
@@ -1179,21 +1202,21 @@ theorem c2_3core_fe_freeze_save_ra_x26 (c : BioCoreState) (sh : BioSharedState)
   exact ⟨n, c', sh', hrun, hsteps, hpc', hrel'.notTrapped, hrel'.noPending,
     hx2', hx26', hfif, hgp, hevb, hfev, hflt, hirq, him⟩
 
-/-- **Core 2 Final C0 Ack (`0x0e1e: mv x16, zero`) & Permanent Park (`0x0e20: c.j 0`).** -/
+/-- **Core 2 Final C0 Ack (`0x0e22: mv x16, zero`) & Permanent Park (`0x0e24: c.j 0`).** -/
 theorem c2_3core_ack_and_park (c : BioCoreState) (sh : BioSharedState) (e0 e1 : BioCoreEnv)
     (hload : bioImageLoaded x25519_3core_c2 (sh.imems.get 2))
-    (hnt : c.trapped = false) (hnp : c.pendingWb = none) (hpc : c.pc = 0x0e1e#32)
+    (hnt : c.trapped = false) (hnp : c.pendingWb = none) (hpc : c.pc = 0x0e22#32)
     (hw0 : (sh.fifos.get 0).writable = true) :
     let sh' := { sh with fifos := sh.fifos.set 0 ((sh.fifos.get 0).push 0#32) }
-    stepCore 2 c sh e0 = ({ c with pc := 0x0e20#32 }, sh', .stepped) ∧
-    stepCore 2 { c with pc := 0x0e20#32 } sh' e1 = ({ c with pc := 0x0e20#32 }, sh', .stepped) := by
-  have hw903 := bioImageLoaded_readWord_of_getWord hload 903 0x4801fe03#32 (by decide)
-  have hw904 := bioImageLoaded_readWord_of_getWord hload 904 0x818aa001#32 (by decide)
+    stepCore 2 c sh e0 = ({ c with pc := 0x0e24#32 }, sh', .stepped) ∧
+    stepCore 2 { c with pc := 0x0e24#32 } sh' e1 = ({ c with pc := 0x0e24#32 }, sh', .stepped) := by
+  have hw904 := bioImageLoaded_readWord_of_getWord hload 904 0x4801fe03#32 (by decide)
+  have hw905 := bioImageLoaded_readWord_of_getWord hload 905 0x818aa001#32 (by decide)
   let sh' := { sh with fifos := sh.fifos.set 0 ((sh.fifos.get 0).push 0#32) }
-  have hs0 : stepCore 2 c sh e0 = ({ c with pc := 0x0e20#32 }, sh', .stepped) := by
+  have hs0 : stepCore 2 c sh e0 = ({ c with pc := 0x0e24#32 }, sh', .stepped) := by
     have hf : bioFetchHalf 2 sh (c.pc &&& ~~~1#32) = (0x4801fe03#32).extractLsb' 16 16 := by
       rw [hpc]
-      exact bioFetchHalf_of_word2 2 sh (0x0e1e#32 &&& ~~~1#32) 903#10 _ (by decide) rfl rfl hw903
+      exact bioFetchHalf_of_word2 2 sh (0x0e22#32 &&& ~~~1#32) 904#10 _ (by decide) rfl rfl hw904
     have hdec : bioDecode (bioFetchHalf 2 sh (c.pc &&& ~~~1#32))
         (bioFetchWord32 2 sh (c.pc &&& ~~~1#32)) =
         some ⟨⟨.ADDI .x16 .x0 (.int64 0)⟩, 2, .x0, .x0, true, false, some .x16⟩ := by
@@ -1207,17 +1230,17 @@ theorem c2_3core_ack_and_park (c : BioCoreState) (sh : BioSharedState) (e0 e1 : 
             dsimp only
             exact ite_eq_left hw0)]
     simp [hpc, sh']
-  have hs1 : stepCore 2 { c with pc := 0x0e20#32 } sh' e1 = ({ c with pc :=
-    0x0e20#32 }, sh', .stepped) := by
-    have hf : bioFetchHalf 2 sh' (0x0e20#32 &&& ~~~1#32) = (0x818aa001#32).extractLsb' 0 16 :=
-      bioFetchHalf_of_word0 2 sh' (0x0e20#32 &&& ~~~1#32) 904#10 _ (by decide) rfl rfl hw904
-    have hdec : bioDecode (bioFetchHalf 2 sh' (0x0e20#32 &&& ~~~1#32))
-        (bioFetchWord32 2 sh' (0x0e20#32 &&& ~~~1#32)) =
+  have hs1 : stepCore 2 { c with pc := 0x0e24#32 } sh' e1 = ({ c with pc :=
+    0x0e24#32 }, sh', .stepped) := by
+    have hf : bioFetchHalf 2 sh' (0x0e24#32 &&& ~~~1#32) = (0x818aa001#32).extractLsb' 0 16 :=
+      bioFetchHalf_of_word0 2 sh' (0x0e24#32 &&& ~~~1#32) 905#10 _ (by decide) rfl rfl hw905
+    have hdec : bioDecode (bioFetchHalf 2 sh' (0x0e24#32 &&& ~~~1#32))
+        (bioFetchWord32 2 sh' (0x0e24#32 &&& ~~~1#32)) =
         some ⟨⟨.JAL .x0 (.int64 0)⟩, 2, .x0, .x0, false, false, none⟩ := by
       rw [hf, bioDecode_rvc _ _ rfl]
       rfl
     rw [stepCore_eq_clean_of_wellFormed 2 { c with pc :=
-      0x0e20#32 } sh' e1 hnt hnp hdec (by decide)]
+      0x0e24#32 } sh' e1 hnt hnp hdec (by decide)]
     dsimp only
     rw [stepCoreCleanOp_jal_x0]
     simp
@@ -1297,31 +1320,39 @@ theorem qPicoRv32_exec_x25519_3core_c2_start (q0 : PicoRv32State) (core0 : BioCo
 /-! ## 6. Per-Core Uniform-PC / Fixed-Step-Count CT Witness (`x25519_3core`) -/
 
 /-- **Per-Core Uniform-PC CT for `x25519_3bio`:**
-Core 0's swap-mask forwarding (`0x0bdc, 0x0bde`) follows the exact 2-step secret-independent PC
-schedule for ANY two secret swap masks `a2₁, a2₂ : BitVec 32`. -/
+Core 0's swap-mask forwarding (`0x0bdc, 0x0bde, 0x0be0`) follows the exact 3-step
+secret-independent PC schedule for ANY two secret swap masks `a2₁, a2₂ : BitVec 32`. -/
 theorem c0_3core_swap_mask_uniform_pc_ct (c1 c2 : BioCoreState) (sh : BioSharedState)
-    (envs : Fin 2 → BioCoreEnv)
+    (envs : Fin 3 → BioCoreEnv)
     (hload : bioImageLoaded x25519_3core_c0 (sh.imems.get 0))
     (ht1 : c1.trapped = false) (hp1 : c1.pendingWb = none) (hpc1 : c1.pc = 0x0bdc#32)
     (ht2 : c2.trapped = false) (hp2 : c2.pendingWb = none) (hpc2 : c2.pc = 0x0bdc#32)
-    (hw1 : (sh.fifos.get 1).writable = true) (hw2 : (sh.fifos.get 2).writable = true) :
-    let pcs : Fin 2 → BitVec 32 := fun i => if i.val = 0 then 0x0bdc#32 else 0x0bde#32
-    UniformPcCoreRun 0 2 pcs envs c1 sh ∧ UniformPcCoreRun 0 2 pcs envs c2 sh := by
+    (hw1 : (sh.fifos.get 1).writable = true) (hr0 : (sh.fifos.get 0).readable = true)
+    (hw2 : (sh.fifos.get 2).writable = true) :
+    let pcs : Fin 3 → BitVec 32 := fun i =>
+      match i.val with | 0 => 0x0bdc#32 | 1 => 0x0bde#32 | _ => 0x0be0#32
+    UniformPcCoreRun 0 3 pcs envs c1 sh ∧ UniformPcCoreRun 0 3 pcs envs c2 sh := by
   have mkRun : ∀ (c : BioCoreState), c.trapped = false → c.pendingWb = none → c.pc = 0x0bdc#32 →
-      UniformPcCoreRun 0 2 (fun i => if i.val = 0 then 0x0bdc#32 else 0x0bde#32) envs c sh :=
+      UniformPcCoreRun 0 3
+        (fun i => match i.val with | 0 => 0x0bdc#32 | 1 => 0x0bde#32 | _ => 0x0be0#32)
+        envs c sh :=
     fun c ht hp hpc => by
-      have ⟨hs0, hs1, _⟩ :=
-        c0_3core_swap_mask_fifo_order c sh (envs 0) (envs 1) hload ht hp hpc hw1 hw2
+      have ⟨hs0, hs1, hs2, _⟩ :=
+        c0_3core_swap_mask_fifo_order c sh (envs 0) (envs 1) (envs 2) hload ht hp hpc hw1 hr0 hw2
       let sh1 := { sh with fifos := sh.fifos.set 1 ((sh.fifos.get 1).push c.regs.X12) }
-      let sh2 := { sh1 with fifos := sh1.fifos.set 2 ((sh1.fifos.get 2).push c.regs.X12) }
+      let c2 := { c with pc := 0x0be0#32, regs := { c.regs with X14 := (sh.fifos.get 0).pop.1 } }
+      let sh2 := { sh1 with fifos := sh1.fifos.set 0 (sh.fifos.get 0).pop.2 }
+      let sh3 := { sh2 with fifos := sh2.fifos.set 2 ((sh2.fifos.get 2).push c.regs.X12) }
       refine ⟨fun i => match i.val with
-                | 0 => c | 1 => { c with pc := 0x0bde#32 } | _ => { c with pc := 0x0be0#32 },
-              fun i => match i.val with | 0 => sh | 1 => sh1 | _ => sh2,
+                | 0 => c | 1 => { c with pc := 0x0bde#32 }
+                | 2 => c2 | _ => { c2 with pc := 0x0be2#32 },
+              fun i => match i.val with | 0 => sh | 1 => sh1 | 2 => sh2 | _ => sh3,
               rfl, rfl, fun t => ?_⟩
       rcases t with ⟨v, hv⟩
       match v, hv with
       | 0, _ => exact ⟨hpc, hs0⟩
       | 1, _ => exact ⟨rfl, hs1⟩
+      | 2, _ => exact ⟨rfl, hs2⟩
   exact ⟨mkRun c1 ht1 hp1 hpc1, mkRun c2 ht2 hp2 hpc2⟩
 
 end
