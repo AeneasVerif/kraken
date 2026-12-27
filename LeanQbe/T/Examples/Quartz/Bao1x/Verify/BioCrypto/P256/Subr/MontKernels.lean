@@ -39,15 +39,35 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256
 
 local macro "ralu_norm" : tactic =>
-  `(tactic| (try dsimp only; dsimp only [evalAluOps, evalAluOp32, RegFile.get, RegFile.set,
-    blockByteSize, aluBlockLeak]; try dsimp only))
+  `(tactic| (
+    try dsimp only
+    dsimp only [evalAluOps, evalAluOp32, RegFile.get, RegFile.set, blockByteSize, aluBlockLeak]
+    try dsimp only))
 
 local macro "bind_eq " h:ident x:ident " := " t:term : tactic =>
-  `(tactic| (obtain ⟨$x, $h⟩ : ∃ v, $t = v := ⟨_, rfl⟩; rw [$h:term]))
+  `(tactic| (
+      obtain ⟨$x, $h⟩ : ∃ v, $t = v := ⟨_, rfl⟩
+      rw [$h:term]))
 
 local macro "bind_ult " h:ident x:ident " := " a:term "," b:term : tactic =>
   `(tactic| (obtain ⟨$x, $h⟩ : ∃ v, cond (($a : BitVec 32).ult $b) 1#32 0#32 = v := ⟨_, rfl⟩
              rw [$h:term]))
+
+local macro "ralu_hw " ops:term : tactic =>
+  let hal := Lean.mkIdent `hal
+  let hfit := Lean.mkIdent `hfit
+  `(tactic| (
+      refine reloc_aluBlock_step $ops $hal $hfit (decodeAluBlock_of_hws (by decide) (by decide)) ?_
+      ralu_norm))
+
+local macro "rlw_sp " sz:num off:num rd:term:max v:term:max r:ident hm:ident : tactic =>
+  let hal := Lean.mkIdent `hal
+  let hfit := Lean.mkIdent `hfit
+  let halsp := Lean.mkIdent `halsp
+  `(tactic|
+    refine reloc_lw_off (sz := $sz) (off := $off) (rd := $rd) (rs1 := .sp) (v := $v) (R := $r)
+      $hal $hfit (by omega) (decodeAt_of_hws (by decide) (by decide)) $hm ($halsp $off (by decide))
+        ?_)
 
 private theorem bv32_xori_neg1_add (v : BitVec 32) :
     (v ^^^ ((-1 : Int64).toBitVec.setWidth 32)).toNat + v.toNat + 1 = 2 ^ 32 := by
@@ -55,13 +75,15 @@ private theorem bv32_xori_neg1_add (v : BitVec 32) :
     change v ^^^ BitVec.allOnes 32 = ~~~v
     exact BitVec.xor_allOnes
   rw [h1, BitVec.toNat_not]
-  have := v.isLt; omega
+  have := v.isLt
+  omega
 
 private theorem p256_add_224_1 : p256 + 2 ^ 224 + 1 = 2 ^ 256 + 2 ^ 192 + 2 ^ 96 := by
   rw [p256_formula]
 
 private theorem p256_plus1_lt : 2 ^ 256 + p256 + 1 < 2 * 2 ^ 256 := by
-  rw [p256_formula]; decide
+  rw [p256_formula]
+  decide
 
 private theorem montRed8_sum_lt {t m : Nat} (hm : m < 2 ^ 256)
     (ht : t < 2 ^ 256 * (2 ^ 256 + p256 - (2 ^ 256 - 1) * p256 / 2 ^ 256) ∨
@@ -82,7 +104,8 @@ private theorem montRed8_sum_lt {t m : Nat} (hm : m < 2 ^ 256)
     have hmul2 : 2 ^ 256 * (2 ^ 256 + p256 + 1) < 2 ^ 256 * (2 * 2 ^ 256) :=
       Nat.mul_lt_mul_of_pos_left p256_plus1_lt (by decide)
     have hmul3 : 2 ^ 256 * (2 ^ 256 + p256) + 2 ^ 256 = 2 ^ 256 * (2 ^ 256 + p256 + 1) := by
-      symm; rw [Nat.mul_add, Nat.mul_one]
+      symm
+      rw [Nat.mul_add, Nat.mul_one]
     omega
   · have h1 : (2 ^ 256 - 1) * (2 ^ 256 - 1) < 2 ^ 256 * 2 ^ 256 :=
       Nat.mul_lt_mul'' (by omega) (by omega)
@@ -128,7 +151,8 @@ private theorem bv32_add5_acc_nat {t cin a1 a2 a3 a4 s0 k0 s1 k1 c1 s2 k2 c2 s3 
     (hs4 : a4 + s3 = s4) (hk4 : cond (s4.ult s3) 1#32 0#32 = k4) (hc4 : c3 + k4 = c4) :
     s4.toNat + 2 ^ 32 * c4.toNat =
       t.toNat + cin.toNat + a1.toNat + a2.toNat + a3.toNat + a4.toNat ∧ c4.toNat ≤ 5 := by
-  have ⟨h0, b0⟩ := bv32_add_carry_nat t cin; rw [hs0, hk0] at h0 b0
+  have ⟨h0, b0⟩ := bv32_add_carry_nat t cin
+  rw [hs0, hk0] at h0 b0
   have ⟨h1, b1⟩ := bv32_add_step_acc b0 (by omega) hs1 hk1 hc1
   have ⟨h2, b2⟩ := bv32_add_step_acc b1 (by omega) hs2 hk2 hc2
   have ⟨h3, b3⟩ := bv32_add_step_acc b2 (by omega) hs3 hk3 hc3
@@ -142,7 +166,8 @@ private theorem bv32_add4_acc_nat {t cin a1 a2 a3 s0 k0 s1 k1 c1 s2 k2 c2 s3 k3 
     (hs3 : a3 + s2 = s3) (hk3 : cond (s3.ult s2) 1#32 0#32 = k3) (hc3 : c2 + k3 = c3) :
     s3.toNat + 2 ^ 32 * c3.toNat =
       t.toNat + cin.toNat + a1.toNat + a2.toNat + a3.toNat ∧ c3.toNat ≤ 4 := by
-  have ⟨h0, b0⟩ := bv32_add_carry_nat t cin; rw [hs0, hk0] at h0 b0
+  have ⟨h0, b0⟩ := bv32_add_carry_nat t cin
+  rw [hs0, hk0] at h0 b0
   have ⟨h1, b1⟩ := bv32_add_step_acc b0 (by omega) hs1 hk1 hc1
   have ⟨h2, b2⟩ := bv32_add_step_acc b1 (by omega) hs2 hk2 hc2
   have ⟨h3, b3⟩ := bv32_add_step_acc_comm b2 (by omega) hs3 hk3 hc3
@@ -153,7 +178,8 @@ private theorem bv32_add3_acc_nat {t cin a1 a2 s0 k0 s1 k1 c1 s2 k2 c2 : BitVec 
     (hs1 : s0 + a1 = s1) (hk1 : cond (s1.ult a1) 1#32 0#32 = k1) (hc1 : k0 + k1 = c1)
     (hs2 : a2 + s1 = s2) (hk2 : cond (s2.ult s1) 1#32 0#32 = k2) (hc2 : c1 + k2 = c2) :
     s2.toNat + 2 ^ 32 * c2.toNat = t.toNat + cin.toNat + a1.toNat + a2.toNat ∧ c2.toNat ≤ 3 := by
-  have ⟨h0, b0⟩ := bv32_add_carry_nat t cin; rw [hs0, hk0] at h0 b0
+  have ⟨h0, b0⟩ := bv32_add_carry_nat t cin
+  rw [hs0, hk0] at h0 b0
   have ⟨h1, b1⟩ := bv32_add_step_acc b0 (by omega) hs1 hk1 hc1
   have ⟨h2, b2⟩ := bv32_add_step_acc_comm b1 (by omega) hs2 hk2 hc2
   omega
@@ -164,10 +190,13 @@ private theorem bv32_montL6_carry_nat {l6 m3 l0 c6 m6a c6a m6b c6b c6ab m6 c6c c
     (hc6ab : c6a + c6b = c6ab) (hm6e : m6b + c6 = m6)
     (hc6c : cond (m6.ult c6) 1#32 0#32 = c6c) (hc7e : c6c + c6ab = c7) :
     m6.toNat + 2 ^ 32 * c7.toNat = l6.toNat + m3.toNat + l0.toNat + c6.toNat := by
-  have ⟨a1, ka1⟩ := bv32_add_carry_nat l6 m3; rw [hm6a, hc6a] at a1 ka1
-  have ⟨a2, ka2⟩ := bv32_add_carry_nat m6a l0; rw [hm6b, hc6b] at a2 ka2
+  have ⟨a1, ka1⟩ := bv32_add_carry_nat l6 m3
+  rw [hm6a, hc6a] at a1 ka1
+  have ⟨a2, ka2⟩ := bv32_add_carry_nat m6a l0
+  rw [hm6b, hc6b] at a2 ka2
   have eab : c6ab.toNat = c6a.toNat + c6b.toNat := hc6ab ▸ bv32_add_toNat_of_lt (by omega)
-  have ⟨a3, ka3⟩ := bv32_add_carry_nat m6b c6; rw [hm6e, hc6c] at a3 ka3
+  have ⟨a3, ka3⟩ := bv32_add_carry_nat m6b c6
+  rw [hm6e, hc6c] at a3 ka3
   have ec7 : c7.toNat = c6c.toNat + c6ab.toNat := hc7e ▸ bv32_add_toNat_of_lt (by omega)
   omega
 
@@ -182,18 +211,25 @@ private theorem bv32_montL7_carry_nat
     (hc8in : c7c + c7s2 = c8in) :
     m7.toNat + l0.toNat + 2 ^ 32 * c8in.toNat =
       l7.toNat + 2 ^ 32 + m4.toNat + l1.toNat + c7.toNat := by
-  have ⟨sb, ksb⟩ := bv32_sub_borrow_nat l7 l0; rw [hm7a, hb70] at sb; rw [hb70] at ksb
+  have ⟨sb, ksb⟩ := bv32_sub_borrow_nat l7 l0
+  rw [hm7a, hb70] at sb
+  rw [hb70] at ksb
   have hc70n : c70.toNat = 1 - b70.toNat := by
     rw [← hc70, show (1 : Int64).toBitVec.setWidth 32 = 1#32 from rfl]
     have : b70.toNat = 0 ∨ b70.toNat = 1 := by omega
     rcases this with h0 | h1
-    · rw [BitVec.eq_of_toNat_eq (x := b70) (y := 0#32) h0]; decide
-    · rw [BitVec.eq_of_toNat_eq (x := b70) (y := 1#32) h1]; decide
-  have ⟨a1, ka1⟩ := bv32_add_carry_nat m7a m4; rw [hm7b, hc7a] at a1 ka1
+    · rw [BitVec.eq_of_toNat_eq (x := b70) (y := 0#32) h0]
+      decide
+    · rw [BitVec.eq_of_toNat_eq (x := b70) (y := 1#32) h1]
+      decide
+  have ⟨a1, ka1⟩ := bv32_add_carry_nat m7a m4
+  rw [hm7b, hc7a] at a1 ka1
   have es1 : c7s1.toNat = c70.toNat + c7a.toNat := hc7s1 ▸ bv32_add_toNat_of_lt (by omega)
-  have ⟨a2, ka2⟩ := bv32_add_carry_nat m7b l1; rw [hm7c, hc7b] at a2 ka2
+  have ⟨a2, ka2⟩ := bv32_add_carry_nat m7b l1
+  rw [hm7c, hc7b] at a2 ka2
   have es2 : c7s2.toNat = c7s1.toNat + c7b.toNat := hc7s2 ▸ bv32_add_toNat_of_lt (by omega)
-  have ⟨a3, ka3⟩ := bv32_add_carry_nat m7c c7; rw [hm7e, hc7c] at a3 ka3
+  have ⟨a3, ka3⟩ := bv32_add_carry_nat m7c c7
+  rw [hm7e, hc7c] at a3 ka3
   have ec8 : c8in.toNat = c7c.toNat + c7s2.toNat := hc8in ▸ bv32_add_toNat_of_lt (by omega)
   omega
 
@@ -210,11 +246,35 @@ private theorem bv32_sbb_limb_nat (a b bIn : BitVec 32) (hbIn : bIn.toNat ≤ 1)
   have hbo : (cond ((a - bIn).ult b) 1#32 0#32 + cond (a.ult bIn) 1#32 0#32).toNat =
       (cond ((a - bIn).ult b) 1#32 0#32).toNat + (cond (a.ult bIn) 1#32 0#32).toNat :=
     bv32_add_toNat_of_lt (by omega)
-  have := a.isLt; have := b.isLt; have := (a - bIn - b).isLt
+  have := a.isLt
+  have := b.isLt
+  have := (a - bIn - b).isLt
   have hle1 : (cond ((a - bIn).ult b) 1#32 0#32).toNat +
       (cond (a.ult bIn) 1#32 0#32).toNat ≤ 1 := by
     omega
   omega
+
+local macro "subimg_cert " nm:ident img:ident subr:ident off:term : command =>
+  `(theorem $nm : SubImageAt (bioImageBytes $img) $subr 0#32 $off :=
+      subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide))
+
+private theorem bv32_ofNat_sub1' {k : Nat} (_ : k + 1 < 2 ^ 32) :
+    BitVec.ofNat 32 (k + 1) + (-1 : Int64).toBitVec.setWidth 32 = BitVec.ofNat 32 k := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_add, show ((-1 : Int64).toBitVec.setWidth 32).toNat = 2 ^ 32 - 1 from rfl,
+    BitVec.toNat_ofNat, BitVec.toNat_ofNat]
+  omega
+
+private theorem bv32_ofNat_bne0' {k : Nat} (hk : k < 2 ^ 32) :
+    (BitVec.ofNat 32 k != 0#32) = decide (k ≠ 0) := by
+  by_cases hk0 : k = 0
+  · subst hk0
+    decide
+  · simp only [hk0, ne_eq, not_false_eq_true, decide_true, bne_iff_ne]
+    intro heq
+    have := congrArg BitVec.toNat heq
+    simp [BitVec.toNat_ofNat] at this
+    omega
 
 @[expose] public section
 
@@ -432,72 +492,78 @@ private theorem montRed8Body_lo_spec {subrBase sp0 savedRa outPtr : BitVec 32} {
           n1.toNat + T.lo.l1.toNat + 1 = 2 ^ 32) ∧
         st.leak = tr ++ montRed8LoLeak subrBase sp0)
       ⟨⟨d, pcAt subrBase 0⟩, tr⟩ := by
-  rcases d with ⟨rf, dm, csrs⟩; cases rf
-  dsimp only [RegFile.get] at hsp ht2; rw [hsp, ht2]
+  rcases d with ⟨rf, dm, csrs⟩
+  cases rf
+  dsimp only [RegFile.get] at hsp ht2
+  rw [hsp, ht2]
   have hsz : montRed8BodySubr.size = 468 := by
-    rw [montRed8BodySubr, size_bioHalfwordsToBytes]; decide
+    rw [montRed8BodySubr, size_bioHalfwordsToBytes]
+    decide
   have halsp : ∀ off, off % 4 = 0 → isAligned .W32 (sp0 + BitVec.ofNat 32 off) = true :=
     fun off hoff => isAligned32_add_const hspAl off hoff
   rcases hframe.1 with ⟨⟨R0, hm0⟩, ⟨R1, hm1⟩, ⟨R2, hm2⟩, ⟨R3, hm3⟩,
     ⟨R4, hm4⟩, ⟨R5, hm5⟩, ⟨R6, hm6⟩, ⟨R7, hm7⟩⟩
   refine reloc_lw_off (sz := 2) (off := 0) (rd := .s0) (rs1 := .sp) (v := T.lo.l0) (R := R0)
     hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-    (by dsimp only [RegFile.get]; rw [BitVec.add_zero]; exact hm0) (halsp 0 (by decide)) ?_
-  refine reloc_lw_off (sz := 2) (off := 4) (rd := .s1) (rs1 := .sp) (v := T.lo.l1) (R := R1)
-    hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide)) hm1 (halsp 4 (by decide)) ?_
-  refine reloc_lw_off (sz := 2) (off := 8) (rd := .gp) (rs1 := .sp) (v := T.lo.l2) (R := R2)
-    hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide)) hm2 (halsp 8 (by decide)) ?_
-  refine reloc_lw_off (sz := 2) (off := 12) (rd := .a3) (rs1 := .sp) (v := T.lo.l3) (R := R3)
-    hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide)) hm3 (halsp 12 (by decide)) ?_
-  refine reloc_aluBlock_step [(4, .ADD .tp .a3 .s0), (4, .SLTU .t0 .tp .s0)]
-    hal hfit (decodeAluBlock_of_hws (by decide) (by decide)) ?_
-  ralu_norm
-  bind_eq hm3e m3 := T.lo.l3 + T.lo.l0; bind_ult hc4e c4 := m3, T.lo.l0
-  refine reloc_lw_off (sz := 4) (off := 16) (rd := .a3) (rs1 := .sp) (v := T.lo.l4) (R := R4)
-    hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide)) hm4 (halsp 16 (by decide)) ?_
-  refine reloc_aluBlock_step [(4, .ADD .x26 .a3 .s1), (4, .SLTU .a4 .x26 .s1),
+    (by
+        dsimp only [RegFile.get]
+        rw [BitVec.add_zero]
+        exact hm0) (halsp 0 (by decide)) ?_
+  rlw_sp 2 4 .s1 T.lo.l1 R1 hm1
+  rlw_sp 2 8 .gp T.lo.l2 R2 hm2
+  rlw_sp 2 12 .a3 T.lo.l3 R3 hm3
+  ralu_hw [(4, .ADD .tp .a3 .s0), (4, .SLTU .t0 .tp .s0)]
+  bind_eq hm3e m3 := T.lo.l3 + T.lo.l0
+  bind_ult hc4e c4 := m3, T.lo.l0
+  rlw_sp 4 16 .a3 T.lo.l4 R4 hm4
+  ralu_hw [(4, .ADD .x26 .a3 .s1), (4, .SLTU .a4 .x26 .s1),
     (4, .ADD .x26 .x26 .t0), (4, .SLTU .t0 .x26 .t0), (2, .ADD .t0 .t0 .a4)]
-    hal hfit (decodeAluBlock_of_hws (by decide) (by decide)) ?_
-  ralu_norm
-  bind_eq hm4a m4a := T.lo.l4 + T.lo.l1; bind_ult hc4a c4a := m4a, T.lo.l1
-  bind_eq hm4e m4 := m4a + c4; bind_ult hc4b c4b := m4, c4; bind_eq hc5e c5 := c4b + c4a
-  refine reloc_lw_off (sz := 2) (off := 20) (rd := .a3) (rs1 := .sp) (v := T.lo.l5) (R := R5)
-    hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide)) hm5 (halsp 20 (by decide)) ?_
-  refine reloc_aluBlock_step [(4, .ADD .x27 .a3 .gp), (4, .SLTU .a4 .x27 .gp),
+  bind_eq hm4a m4a := T.lo.l4 + T.lo.l1
+  bind_ult hc4a c4a := m4a, T.lo.l1
+  bind_eq hm4e m4 := m4a + c4
+  bind_ult hc4b c4b := m4, c4
+  bind_eq hc5e c5 := c4b + c4a
+  rlw_sp 2 20 .a3 T.lo.l5 R5 hm5
+  ralu_hw [(4, .ADD .x27 .a3 .gp), (4, .SLTU .a4 .x27 .gp),
     (4, .ADD .x27 .x27 .t0), (4, .SLTU .t0 .x27 .t0), (4, .ADD .t0 .t0 .a4)]
-    hal hfit (decodeAluBlock_of_hws (by decide) (by decide)) ?_
-  ralu_norm
-  bind_eq hm5a m5a := T.lo.l5 + T.lo.l2; bind_ult hc5a c5a := m5a, T.lo.l2
-  bind_eq hm5e m5 := m5a + c5; bind_ult hc5b c5b := m5, c5; bind_eq hc6e c6 := c5b + c5a
-  refine reloc_lw_off (sz := 4) (off := 24) (rd := .a3) (rs1 := .sp) (v := T.lo.l6) (R := R6)
-    hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide)) hm6 (halsp 24 (by decide)) ?_
-  refine reloc_aluBlock_step [(4, .ADD .a1 .a3 .tp), (4, .SLTU .a4 .a1 .tp),
+  bind_eq hm5a m5a := T.lo.l5 + T.lo.l2
+  bind_ult hc5a c5a := m5a, T.lo.l2
+  bind_eq hm5e m5 := m5a + c5
+  bind_ult hc5b c5b := m5, c5
+  bind_eq hc6e c6 := c5b + c5a
+  rlw_sp 4 24 .a3 T.lo.l6 R6 hm6
+  ralu_hw [(4, .ADD .a1 .a3 .tp), (4, .SLTU .a4 .a1 .tp),
     (4, .ADD .a1 .a1 .s0), (4, .SLTU .a5 .a1 .s0), (2, .ADD .a4 .a4 .a5),
     (2, .ADD .a1 .a1 .t0), (4, .SLTU .t0 .a1 .t0), (4, .ADD .t0 .t0 .a4)]
-    hal hfit (decodeAluBlock_of_hws (by decide) (by decide)) ?_
-  ralu_norm
-  bind_eq hm6a m6a := T.lo.l6 + m3; bind_ult hc6a c6a := m6a, m3
-  bind_eq hm6b m6b := m6a + T.lo.l0; bind_ult hc6b c6b := m6b, T.lo.l0
-  bind_eq hc6ab c6ab := c6a + c6b; bind_eq hm6e m6 := m6b + c6
-  bind_ult hc6c c6c := m6, c6; bind_eq hc7e c7 := c6c + c6ab
-  refine reloc_lw_off (sz := 4) (off := 28) (rd := .a3) (rs1 := .sp) (v := T.lo.l7) (R := R7)
-    hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide)) hm7 (halsp 28 (by decide)) ?_
-  refine reloc_aluBlock_step [(4, .SUB .a2 .a3 .s0), (4, .SLTU .a5 .a3 .s0),
+  bind_eq hm6a m6a := T.lo.l6 + m3
+  bind_ult hc6a c6a := m6a, m3
+  bind_eq hm6b m6b := m6a + T.lo.l0
+  bind_ult hc6b c6b := m6b, T.lo.l0
+  bind_eq hc6ab c6ab := c6a + c6b
+  bind_eq hm6e m6 := m6b + c6
+  bind_ult hc6c c6c := m6, c6
+  bind_eq hc7e c7 := c6c + c6ab
+  rlw_sp 4 28 .a3 T.lo.l7 R7 hm7
+  ralu_hw [(4, .SUB .a2 .a3 .s0), (4, .SLTU .a5 .a3 .s0),
     (4, .XORI .a5 .a5 (.int64 1)), (4, .ADD .a2 .a2 .x26), (4, .SLTU .a4 .a2 .x26),
     (2, .ADD .a5 .a5 .a4), (2, .ADD .a2 .a2 .s1), (4, .SLTU .a4 .a2 .s1),
     (2, .ADD .a5 .a5 .a4), (2, .ADD .a2 .a2 .t0), (4, .SLTU .t0 .a2 .t0),
     (4, .ADD .t0 .t0 .a5), (4, .XORI .a5 .s1 (.int64 (-1)))]
-    hal hfit (decodeAluBlock_of_hws (by decide) (by decide)) ?_
-  ralu_norm
-  bind_eq hm7a m7a := T.lo.l7 - T.lo.l0; bind_ult hb70 b70 := T.lo.l7, T.lo.l0
+  bind_eq hm7a m7a := T.lo.l7 - T.lo.l0
+  bind_ult hb70 b70 := T.lo.l7, T.lo.l0
   bind_eq hc70 c70 := b70 ^^^ (1 : Int64).toBitVec.setWidth 32
-  bind_eq hm7b m7b := m7a + m4; bind_ult hc7a c7a := m7b, m4; bind_eq hc7s1 c7s1 := c70 + c7a
+  bind_eq hm7b m7b := m7a + m4
+  bind_ult hc7a c7a := m7b, m4
+  bind_eq hc7s1 c7s1 := c70 + c7a
   bind_eq hm7c m7c := m7b + T.lo.l1
   bind_ult hc7b c7b := m7c, T.lo.l1
   bind_eq hc7s2 c7s2 := c7s1 + c7b
-  bind_eq hm7e m7 := m7c + c7; bind_ult hc7c c7c := m7, c7; bind_eq hc8in c8in := c7c + c7s2
+  bind_eq hm7e m7 := m7c + c7
+  bind_ult hc7c c7c := m7, c7
+  bind_eq hc8in c8in := c7c + c7s2
   bind_eq hn1 n1 := T.lo.l1 ^^^ ((-1 : Int64).toBitVec.setWidth 32)
-  have ⟨hL3, _⟩ := bv32_add_carry_nat T.lo.l3 T.lo.l0; rw [hm3e, hc4e] at hL3
+  have ⟨hL3, _⟩ := bv32_add_carry_nat T.lo.l3 T.lo.l0
+  rw [hm3e, hc4e] at hL3
   have ⟨hL4, _⟩ := bv32_add3_carry_nat hm4a hc4a hm4e hc4b hc5e
   have ⟨hL5, _⟩ := bv32_add3_carry_nat hm5a hc5a hm5e hc5b hc6e
   have hL6 := bv32_montL6_carry_nat hm6a hc6a hm6b hc6b hc6ab hm6e hc6c hc7e
@@ -542,59 +608,69 @@ private theorem montRed8Body_mid_spec {subrBase sp0 savedRa outPtr : BitVec 32} 
             T.hi.l3.toNat + c11.toNat + n4.toNat + m5.toNat + m3.toNat)) ∧
         st.leak = tr ++ montRed8MidLeak subrBase sp0)
       ⟨⟨d, pcAt subrBase 140⟩, tr⟩ := by
-  rcases d with ⟨rf, dm, csrs⟩; cases rf
+  rcases d with ⟨rf, dm, csrs⟩
+  cases rf
   dsimp only [RegFile.get] at hsp ht2 hs0 hs1 hgp htp hx26 hx27 ha1 ha2 ht0 ha5
   rw [hsp, ht2, hs0, hs1, hgp, htp, hx26, hx27, ha1, ha2, ht0, ha5]
   have hsz : montRed8BodySubr.size = 468 := by
-    rw [montRed8BodySubr, size_bioHalfwordsToBytes]; decide
+    rw [montRed8BodySubr, size_bioHalfwordsToBytes]
+    decide
   have halsp : ∀ off, off % 4 = 0 → isAligned .W32 (sp0 + BitVec.ofNat 32 off) = true :=
     fun off hoff => isAligned32_add_const hspAl off hoff
   rcases hframe.2 with ⟨⟨R8, hm8⟩, ⟨R9, hm9⟩, ⟨R10, hm10⟩, ⟨R11, hm11⟩, _⟩
-  refine reloc_lw_off (sz := 2) (off := 32) (rd := .a3) (rs1 := .sp) (v := T.hi.l0) (R := R8)
-    hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide)) hm8 (halsp 32 (by decide)) ?_
-  refine reloc_aluBlock_step [(2, .ADD .a3 .a3 .t0), (4, .SLTU .t0 .a3 .t0),
+  rlw_sp 2 32 .a3 T.hi.l0 R8 hm8
+  ralu_hw [(2, .ADD .a3 .a3 .t0), (4, .SLTU .t0 .a3 .t0),
     (4, .ADD .a3 .a3 .a5), (4, .SLTU .a4 .a3 .a5), (2, .ADD .t0 .t0 .a4),
     (2, .ADD .a3 .a3 .x27), (4, .SLTU .a4 .a3 .x27), (2, .ADD .t0 .t0 .a4),
     (2, .ADD .a3 .a3 .gp), (4, .SLTU .a4 .a3 .gp), (2, .ADD .t0 .t0 .a4),
     (2, .ADD .s0 .s0 .a3), (4, .SLTU .a4 .s0 .a3), (4, .ADD .t0 .t0 .a4),
     (4, .XORI .a5 .gp (.int64 (-1)))]
-    hal hfit (decodeAluBlock_of_hws (by decide) (by decide)) ?_
-  ralu_norm
-  bind_eq hl8a l8a := T.hi.l0 + c8in; bind_ult hk8a k8a := l8a, c8in
-  bind_eq hl8b l8b := l8a + n1; bind_ult hk8b k8b := l8b, n1; bind_eq hk8_1 k8_1 := k8a + k8b
-  bind_eq hl8c l8c := l8b + m5; bind_ult hk8c k8c := l8c, m5; bind_eq hk8_2 k8_2 := k8_1 + k8c
+  bind_eq hl8a l8a := T.hi.l0 + c8in
+  bind_ult hk8a k8a := l8a, c8in
+  bind_eq hl8b l8b := l8a + n1
+  bind_ult hk8b k8b := l8b, n1
+  bind_eq hk8_1 k8_1 := k8a + k8b
+  bind_eq hl8c l8c := l8b + m5
+  bind_ult hk8c k8c := l8c, m5
+  bind_eq hk8_2 k8_2 := k8_1 + k8c
   bind_eq hl8d l8d := l8c + T.lo.l2
   bind_ult hk8d k8d := l8d, T.lo.l2
   bind_eq hk8_3 k8_3 := k8_2 + k8d
-  bind_eq hu0 u0 := T.lo.l0 + l8d; bind_ult hk8e k8e := u0, l8d; bind_eq hc9e c9 := k8_3 + k8e
+  bind_eq hu0 u0 := T.lo.l0 + l8d
+  bind_ult hk8e k8e := u0, l8d
+  bind_eq hc9e c9 := k8_3 + k8e
   bind_eq hn2 n2 := T.lo.l2 ^^^ ((-1 : Int64).toBitVec.setWidth 32)
-  refine reloc_lw_off (sz := 2) (off := 36) (rd := .a3) (rs1 := .sp) (v := T.hi.l1) (R := R9)
-    hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide)) hm9 (halsp 36 (by decide)) ?_
-  refine reloc_aluBlock_step [(2, .ADD .a3 .a3 .t0), (4, .SLTU .t0 .a3 .t0),
+  rlw_sp 2 36 .a3 T.hi.l1 R9 hm9
+  ralu_hw [(2, .ADD .a3 .a3 .t0), (4, .SLTU .t0 .a3 .t0),
     (4, .ADD .a3 .a3 .a5), (4, .SLTU .a4 .a3 .a5), (2, .ADD .t0 .t0 .a4),
     (2, .ADD .a3 .a3 .a1), (4, .SLTU .a4 .a3 .a1), (2, .ADD .t0 .t0 .a4),
     (2, .ADD .a3 .a3 .tp), (4, .SLTU .a4 .a3 .tp), (2, .ADD .t0 .t0 .a4),
     (2, .ADD .s1 .s1 .a3), (4, .SLTU .a4 .s1 .a3), (4, .ADD .t0 .t0 .a4),
     (4, .XORI .a5 .tp (.int64 (-1)))]
-    hal hfit (decodeAluBlock_of_hws (by decide) (by decide)) ?_
-  ralu_norm
-  bind_eq hl9a l9a := T.hi.l1 + c9; bind_ult hk9a k9a := l9a, c9
-  bind_eq hl9b l9b := l9a + n2; bind_ult hk9b k9b := l9b, n2; bind_eq hk9_1 k9_1 := k9a + k9b
-  bind_eq hl9c l9c := l9b + m6; bind_ult hk9c k9c := l9c, m6; bind_eq hk9_2 k9_2 := k9_1 + k9c
-  bind_eq hl9d l9d := l9c + m3; bind_ult hk9d k9d := l9d, m3; bind_eq hk9_3 k9_3 := k9_2 + k9d
-  bind_eq hu1 u1 := T.lo.l1 + l9d; bind_ult hk9e k9e := u1, l9d; bind_eq hc10e c10 := k9_3 + k9e
+  bind_eq hl9a l9a := T.hi.l1 + c9
+  bind_ult hk9a k9a := l9a, c9
+  bind_eq hl9b l9b := l9a + n2
+  bind_ult hk9b k9b := l9b, n2
+  bind_eq hk9_1 k9_1 := k9a + k9b
+  bind_eq hl9c l9c := l9b + m6
+  bind_ult hk9c k9c := l9c, m6
+  bind_eq hk9_2 k9_2 := k9_1 + k9c
+  bind_eq hl9d l9d := l9c + m3
+  bind_ult hk9d k9d := l9d, m3
+  bind_eq hk9_3 k9_3 := k9_2 + k9d
+  bind_eq hu1 u1 := T.lo.l1 + l9d
+  bind_ult hk9e k9e := u1, l9d
+  bind_eq hc10e c10 := k9_3 + k9e
   bind_eq hn3 n3 := m3 ^^^ ((-1 : Int64).toBitVec.setWidth 32)
-  refine reloc_lw_off (sz := 2) (off := 40) (rd := .a3) (rs1 := .sp) (v := T.hi.l2) (R := R10)
-    hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide)) hm10 (halsp 40 (by decide)) ?_
-  refine reloc_aluBlock_step [(2, .ADD .a3 .a3 .t0), (4, .SLTU .t0 .a3 .t0),
+  rlw_sp 2 40 .a3 T.hi.l2 R10 hm10
+  ralu_hw [(2, .ADD .a3 .a3 .t0), (4, .SLTU .t0 .a3 .t0),
     (4, .ADD .a3 .a3 .a5), (4, .SLTU .a4 .a3 .a5), (2, .ADD .t0 .t0 .a4),
     (2, .ADD .a3 .a3 .a2), (4, .SLTU .a4 .a3 .a2), (2, .ADD .t0 .t0 .a4),
     (2, .ADD .a3 .a3 .x26), (4, .SLTU .a4 .a3 .x26), (2, .ADD .t0 .t0 .a4),
     (2, .ADD .gp .gp .a3), (4, .SLTU .a4 .gp .a3), (4, .ADD .t0 .t0 .a4),
     (4, .XORI .a5 .x26 (.int64 (-1)))]
-    hal hfit (decodeAluBlock_of_hws (by decide) (by decide)) ?_
-  ralu_norm
-  bind_eq hl10a l10a := T.hi.l2 + c10; bind_ult hk10a k10a := l10a, c10
+  bind_eq hl10a l10a := T.hi.l2 + c10
+  bind_ult hk10a k10a := l10a, c10
   bind_eq hl10b l10b := l10a + n3
   bind_ult hk10b k10b := l10b, n3
   bind_eq hk10_1 k10_1 := k10a + k10b
@@ -608,23 +684,23 @@ private theorem montRed8Body_mid_spec {subrBase sp0 savedRa outPtr : BitVec 32} 
   bind_ult hk10e k10e := u2, l10d
   bind_eq hc11e c11 := k10_3 + k10e
   bind_eq hn4 n4 := m4 ^^^ ((-1 : Int64).toBitVec.setWidth 32)
-  refine reloc_lw_off (sz := 2) (off := 44) (rd := .a3) (rs1 := .sp) (v := T.hi.l3) (R := R11)
-    hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide)) hm11 (halsp 44 (by decide)) ?_
-  refine reloc_aluBlock_step [(2, .ADD .a3 .a3 .t0), (4, .SLTU .t0 .a3 .t0),
+  rlw_sp 2 44 .a3 T.hi.l3 R11 hm11
+  ralu_hw [(2, .ADD .a3 .a3 .t0), (4, .SLTU .t0 .a3 .t0),
     (4, .ADD .a3 .a3 .a5), (4, .SLTU .a4 .a3 .a5), (2, .ADD .t0 .t0 .a4),
     (2, .ADD .a3 .a3 .x27), (4, .SLTU .a4 .a3 .x27), (2, .ADD .t0 .t0 .a4),
     (2, .ADD .tp .tp .a3), (4, .SLTU .a4 .tp .a3), (4, .ADD .t0 .t0 .a4),
     (4, .XORI .a5 .x27 (.int64 (-1)))]
-    hal hfit (decodeAluBlock_of_hws (by decide) (by decide)) ?_
-  ralu_norm
-  bind_eq hl11a l11a := T.hi.l3 + c11; bind_ult hk11a k11a := l11a, c11
+  bind_eq hl11a l11a := T.hi.l3 + c11
+  bind_ult hk11a k11a := l11a, c11
   bind_eq hl11b l11b := l11a + n4
   bind_ult hk11b k11b := l11b, n4
   bind_eq hk11_1 k11_1 := k11a + k11b
   bind_eq hl11c l11c := l11b + m5
   bind_ult hk11c k11c := l11c, m5
   bind_eq hk11_2 k11_2 := k11_1 + k11c
-  bind_eq hu3 u3 := m3 + l11c; bind_ult hk11d k11d := u3, l11c; bind_eq hc12e c12 := k11_2 + k11d
+  bind_eq hu3 u3 := m3 + l11c
+  bind_ult hk11d k11d := u3, l11c
+  bind_eq hc12e c12 := k11_2 + k11d
   bind_eq hn5 n5 := m5 ^^^ ((-1 : Int64).toBitVec.setWidth 32)
   have ⟨hL8, _⟩ :=
     bv32_add5_acc_nat hl8a hk8a hl8b hk8b hk8_1 hl8c hk8c hk8_2 hl8d hk8d hk8_3 hu0 hk8e hc9e
@@ -677,78 +753,78 @@ private theorem montRed8Body_hi_spec {subrBase sp0 savedRa outPtr : BitVec 32} {
           (u7.toNat + 1 = u7p.toNat + 2 ^ 32 * bor.toNat)) ∧
         st.leak = tr ++ montRed8HiLeak subrBase sp0)
       ⟨⟨d, pcAt subrBase 324⟩, tr⟩ := by
-  rcases d with ⟨rf, dm, csrs⟩; cases rf
+  rcases d with ⟨rf, dm, csrs⟩
+  cases rf
   dsimp only [RegFile.get] at hsp ht2 hs0 hs1 hgp htp hx26 hx27 ha1 ha2 ht0 ha5
   rw [hsp, ht2, hs0, hs1, hgp, htp, hx26, hx27, ha1, ha2, ht0, ha5]
   have hsz : montRed8BodySubr.size = 468 := by
-    rw [montRed8BodySubr, size_bioHalfwordsToBytes]; decide
+    rw [montRed8BodySubr, size_bioHalfwordsToBytes]
+    decide
   have halsp : ∀ off, off % 4 = 0 → isAligned .W32 (sp0 + BitVec.ofNat 32 off) = true :=
     fun off hoff => isAligned32_add_const hspAl off hoff
   rcases hframe.2 with
     ⟨_, _, _, _, ⟨R12, hm12⟩, ⟨R13, hm13⟩, ⟨R14, hm14⟩, ⟨Rra, hmra⟩, ⟨Rout, hmout⟩⟩
-  refine reloc_lw_off (sz := 2) (off := 48) (rd := .a3) (rs1 := .sp) (v := T.hi.l4) (R := R12)
-    hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide)) hm12 (halsp 48 (by decide)) ?_
-  refine reloc_aluBlock_step [(2, .ADD .a3 .a3 .t0), (4, .SLTU .t0 .a3 .t0),
+  rlw_sp 2 48 .a3 T.hi.l4 R12 hm12
+  ralu_hw [(2, .ADD .a3 .a3 .t0), (4, .SLTU .t0 .a3 .t0),
     (4, .ADD .a3 .a3 .a5), (4, .SLTU .a4 .a3 .a5), (2, .ADD .t0 .t0 .a4),
     (2, .ADD .a3 .a3 .a1), (4, .SLTU .a4 .a3 .a1), (2, .ADD .t0 .t0 .a4),
     (2, .ADD .x26 .x26 .a3), (4, .SLTU .a4 .x26 .a3), (4, .ADD .t0 .t0 .a4),
     (4, .XORI .a5 .a1 (.int64 (-1)))]
-    hal hfit (decodeAluBlock_of_hws (by decide) (by decide)) ?_
-  ralu_norm
-  bind_eq hl12a l12a := T.hi.l4 + c12; bind_ult hk12a k12a := l12a, c12
+  bind_eq hl12a l12a := T.hi.l4 + c12
+  bind_ult hk12a k12a := l12a, c12
   bind_eq hl12b l12b := l12a + n5
   bind_ult hk12b k12b := l12b, n5
   bind_eq hk12_1 k12_1 := k12a + k12b
   bind_eq hl12c l12c := l12b + m6
   bind_ult hk12c k12c := l12c, m6
   bind_eq hk12_2 k12_2 := k12_1 + k12c
-  bind_eq hu4 u4 := m4 + l12c; bind_ult hk12d k12d := u4, l12c; bind_eq hc13e c13 := k12_2 + k12d
+  bind_eq hu4 u4 := m4 + l12c
+  bind_ult hk12d k12d := u4, l12c
+  bind_eq hc13e c13 := k12_2 + k12d
   bind_eq hn6 n6 := m6 ^^^ ((-1 : Int64).toBitVec.setWidth 32)
-  refine reloc_lw_off (sz := 2) (off := 52) (rd := .a3) (rs1 := .sp) (v := T.hi.l5) (R := R13)
-    hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide)) hm13 (halsp 52 (by decide)) ?_
-  refine reloc_aluBlock_step [(2, .ADD .a3 .a3 .t0), (4, .SLTU .t0 .a3 .t0),
+  rlw_sp 2 52 .a3 T.hi.l5 R13 hm13
+  ralu_hw [(2, .ADD .a3 .a3 .t0), (4, .SLTU .t0 .a3 .t0),
     (4, .ADD .a3 .a3 .a5), (4, .SLTU .a4 .a3 .a5), (2, .ADD .t0 .t0 .a4),
     (2, .ADD .a3 .a3 .a2), (4, .SLTU .a4 .a3 .a2), (2, .ADD .t0 .t0 .a4),
     (2, .ADD .x27 .x27 .a3), (4, .SLTU .a4 .x27 .a3), (4, .ADD .t0 .t0 .a4),
     (4, .XORI .a5 .a2 (.int64 (-1)))]
-    hal hfit (decodeAluBlock_of_hws (by decide) (by decide)) ?_
-  ralu_norm
-  bind_eq hl13a l13a := T.hi.l5 + c13; bind_ult hk13a k13a := l13a, c13
+  bind_eq hl13a l13a := T.hi.l5 + c13
+  bind_ult hk13a k13a := l13a, c13
   bind_eq hl13b l13b := l13a + n6
   bind_ult hk13b k13b := l13b, n6
   bind_eq hk13_1 k13_1 := k13a + k13b
   bind_eq hl13c l13c := l13b + m7
   bind_ult hk13c k13c := l13c, m7
   bind_eq hk13_2 k13_2 := k13_1 + k13c
-  bind_eq hu5 u5 := m5 + l13c; bind_ult hk13d k13d := u5, l13c; bind_eq hc14e c14 := k13_2 + k13d
+  bind_eq hu5 u5 := m5 + l13c
+  bind_ult hk13d k13d := u5, l13c
+  bind_eq hc14e c14 := k13_2 + k13d
   bind_eq hn7 n7 := m7 ^^^ ((-1 : Int64).toBitVec.setWidth 32)
-  refine reloc_lw_off (sz := 2) (off := 56) (rd := .a3) (rs1 := .sp) (v := T.hi.l6) (R := R14)
-    hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide)) hm14 (halsp 56 (by decide)) ?_
-  refine reloc_aluBlock_step [(2, .ADD .a3 .a3 .t0), (4, .SLTU .t0 .a3 .t0),
+  rlw_sp 2 56 .a3 T.hi.l6 R14 hm14
+  ralu_hw [(2, .ADD .a3 .a3 .t0), (4, .SLTU .t0 .a3 .t0),
     (4, .ADD .a3 .a3 .a5), (4, .SLTU .a4 .a3 .a5), (2, .ADD .t0 .t0 .a4),
     (2, .ADD .a1 .a1 .a3), (4, .SLTU .a4 .a1 .a3), (4, .ADD .t0 .t0 .a4),
     (4, .ADD .a3 .t2 .t0), (4, .SLTU .t0 .a3 .t0), (4, .ADD .a2 .a2 .a3),
     (4, .SLTU .a4 .a2 .a3), (4, .SLTIU .a5 .a2 (.int64 1)), (2, .ADD .t0 .t0 .a4),
     (2, .ADDI .a2 .a2 (.int64 (-1))), (4, .SUB .a5 .t0 .a5)]
-    hal hfit (decodeAluBlock_of_hws (by decide) (by decide)) ?_
-  ralu_norm
-  bind_eq hl14a l14a := T.hi.l6 + c14; bind_ult hk14a k14a := l14a, c14
+  bind_eq hl14a l14a := T.hi.l6 + c14
+  bind_ult hk14a k14a := l14a, c14
   bind_eq hl14b l14b := l14a + n7
   bind_ult hk14b k14b := l14b, n7
   bind_eq hk14_1 k14_1 := k14a + k14b
-  bind_eq hu6 u6 := m6 + l14b; bind_ult hk14c k14c := u6, l14b; bind_eq hc15e c15 := k14_1 + k14c
-  bind_eq hl15a l15a := T.hi.l7 + c15; bind_ult hk15a k15a := l15a, c15
-  bind_eq hu7p u7p := m7 + l15a; bind_ult hk15b k15b := u7p, l15a
+  bind_eq hu6 u6 := m6 + l14b
+  bind_ult hk14c k14c := u6, l14b
+  bind_eq hc15e c15 := k14_1 + k14c
+  bind_eq hl15a l15a := T.hi.l7 + c15
+  bind_ult hk15a k15a := l15a, c15
+  bind_eq hu7p u7p := m7 + l15a
+  bind_ult hk15b k15b := u7p, l15a
   bind_ult hbor bor := u7p, (1 : Int64).toBitVec.setWidth 32
   bind_eq hc16p c16p := k15a + k15b
   bind_eq hu7 u7 := u7p + ((-1 : Int64).toBitVec.setWidth 32)
-  refine reloc_lw_off (sz := 4) (off := 64) (rd := .ra) (rs1 := .sp) (v := savedRa) (R := Rra)
-    hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide)) hmra (halsp 64 (by decide)) ?_
-  refine reloc_lw_off (sz := 2) (off := 68) (rd := .a0) (rs1 := .sp) (v := outPtr) (R := Rout)
-    hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide)) hmout (halsp 68 (by decide)) ?_
-  refine reloc_aluBlock_step [(2, .ADDI .sp .sp (.int64 80))]
-    hal hfit (decodeAluBlock_of_hws (by decide) (by decide)) ?_
-  ralu_norm
+  rlw_sp 4 64 .ra savedRa Rra hmra
+  rlw_sp 2 68 .a0 outPtr Rout hmout
+  ralu_hw [(2, .ADDI .sp .sp (.int64 80))]
   have h80 : (80 : Int64).toBitVec.setWidth 32 = 80#32 := rfl
   rw [h80]
   have ⟨hL12, _⟩ :=
@@ -756,8 +832,10 @@ private theorem montRed8Body_hi_spec {subrBase sp0 savedRa outPtr : BitVec 32} {
   have ⟨hL13, _⟩ :=
     bv32_add4_acc_nat hl13a hk13a hl13b hk13b hk13_1 hl13c hk13c hk13_2 hu5 hk13d hc14e
   have ⟨hL14, _⟩ := bv32_add3_acc_nat hl14a hk14a hl14b hk14b hk14_1 hu6 hk14c hc15e
-  have ⟨hL15a, hK15a⟩ := bv32_add_carry_nat T.hi.l7 c15; rw [hl15a, hk15a] at hL15a hK15a
-  have ⟨hL15b, hK15b⟩ := bv32_add_carry_nat m7 l15a; rw [hu7p, hk15b] at hL15b hK15b
+  have ⟨hL15a, hK15a⟩ := bv32_add_carry_nat T.hi.l7 c15
+  rw [hl15a, hk15a] at hL15a hK15a
+  have ⟨hL15b, hK15b⟩ := bv32_add_carry_nat m7 l15a
+  rw [hu7p, hk15b] at hL15b hK15b
   have hL15 : u7p.toNat + 2 ^ 32 * c16p.toNat = T.hi.l7.toNat + c15.toNat + m7.toNat := by
     have : c16p.toNat = k15a.toNat + k15b.toNat := hc16p ▸ bv32_add_toNat_of_lt (by omega)
     omega
@@ -765,7 +843,9 @@ private theorem montRed8Body_hi_spec {subrBase sp0 savedRa outPtr : BitVec 32} {
     have hm1 : u7p + ((-1 : Int64).toBitVec.setWidth 32) = u7p - 1#32 := by grind
     have ⟨hs, _⟩ := bv32_sub_borrow_nat u7p 1#32
     rw [← hm1, hu7] at hs
-    have heqb : (cond (u7p.ult 1#32) 1#32 0#32).toNat = bor.toNat := by rw [← hbor]; rfl
+    have heqb : (cond (u7p.ult 1#32) 1#32 0#32).toNat = bor.toNat := by
+      rw [← hbor]
+      rfl
     rw [heqb, show (1#32 : BitVec 32).toNat = 1 from rfl] at hs
     exact hs
   refine .done _ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
@@ -836,7 +916,8 @@ theorem montRed8Body_spec {subrBase sp0 savedRa outPtr : BitVec 32} {T : Fe16}
   refine ⟨hpc3, hdm3.trans (hdm2.trans hdm1), ha03, hra3, hsp3,
     ⟨uFe, mFe.val, mFe.val_lt, hs03, hs13, hgp3, htp3, hx263, hx273, ha13, ha23,
      hc8n ▸ hc8le1, hc8n ▸ hid⟩, ?_⟩
-  rw [hlk3]; simp only [montRed8BodyLeak, List.append_assoc]
+  rw [hlk3]
+  simp only [montRed8BodyLeak, List.append_assoc]
 
 /-- **Full End-to-End Relocatable `.Lmont_red8_lazy` Theorem (`montRed8Lazy_spec`):**
 composes `montRed8Body_spec` + 4-byte `j .Llazy_fold_add_reg` + `lazyFoldAdd_spec` +
@@ -878,17 +959,26 @@ theorem montRed8Lazy_spec {img : ByteArray}
           lazyFoldAddLeak foldBase outPtr savedRa)
       ⟨⟨d, pcAt redBase 0⟩, tr⟩ := by
   have hfitB : redBase.toNat + montRed8BodySubr.size ≤ 2 ^ 32 := by
-    have := hsubRed.1; have := hsubRed.2.2.1; omega
+    have := hsubRed.1
+    have := hsubRed.2.2.1
+    omega
   have hfitF : foldBase.toNat + lazyFoldAddSubr.size ≤ 2 ^ 32 := by
-    have := hsubFold.1; have := hsubFold.2.2.1; omega
+    have := hsubFold.1
+    have := hsubFold.2.2.1
+    omega
   have hev1 := eventually_byteStepCT_subimage hsubRed
     (montRed8Body_spec (tr := tr) halRed hfitB hspAl hsp ht2 (Or.inr hTle) hframe)
   refine eventually_trans _ _ _ _ hev1 fun st1 h1 => ?_
   rcases h1 with ⟨hpc1, hdm1, ha01, hra1, hsp1,
     ⟨u, M, hMlt, hs01, hs11, hgp1, htp1, hx261, hx271, ha11, ha21, hc8le1, hid⟩, hlk1⟩
   have hpc1Eq : st1.ms.pc = pcAt baseAddr (redBase.toNat - baseAddr.toNat + 468) := by
-    rw [hpc1]; unfold pcAt; congr 2; apply BitVec.eq_of_toNat_eq
-    have := hsubRed.2.1; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    rw [hpc1]
+    unfold pcAt
+    congr 2
+    apply BitVec.eq_of_toNat_eq
+    have := hsubRed.2.1
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+    omega
   rcases st1 with ⟨⟨d1, pc1⟩, tr1⟩
   dsimp only at hpc1Eq hdm1 ha01 hra1 hsp1 hs01 hs11 hgp1 htp1 hx261 hx271 ha11 ha21 hc8le1 hid hlk1
   subst hpc1Eq hlk1
@@ -897,15 +987,24 @@ theorem montRed8Lazy_spec {img : ByteArray}
   have htoNatJ : (((redBase.toNat - baseAddr.toNat + 468 : Nat) : Int) + delta.toInt).toNat =
       foldBase.toNat - baseAddr.toNat := by omega
   refine reloc_jal_step (sz := 4) (rd := .x0) (delta := delta) halImg hfitImg hjOff hjDec hloJ
-    (by have := hsubFold.2.2.1; have := hsubFold.1; omega) (by rw [htoNatJ]; omega) ?_
+    (by
+        have := hsubFold.2.2.1
+        have := hsubFold.1
+        omega) (by
+            rw [htoNatJ]
+            omega) ?_
   have hx0 : d1.regs.set .x0
       (baseAddr + BitVec.ofNat 32 (redBase.toNat - baseAddr.toNat + 468 + 4)) =
       d1.regs := by simp [RegFile.set]
   have hpcFold : pcAt baseAddr
       (((redBase.toNat - baseAddr.toNat + 468 : Nat) : Int) + delta.toInt).toNat =
       pcAt foldBase 0 := by
-    rw [htoNatJ]; unfold pcAt; congr 2; apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    rw [htoNatJ]
+    unfold pcAt
+    congr 2
+    apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+    omega
   rw [hx0, hpcFold]
   have hev2 := eventually_byteStepCT_subimage hsubFold
     (lazyFoldAdd_spec (tr := tr ++ montRed8BodyLeak redBase sp0 ++
@@ -930,8 +1029,10 @@ theorem montRed8Lazy_spec {img : ByteArray}
     have hult := u.val_lt
     have hc01 : (d1.regs.get .a5).toNat = 0 ∨ (d1.regs.get .a5).toNat = 1 := by omega
     rcases hc01 with h0 | h1
-    · rw [h0]; omega
-    · rw [h1] at hid ⊢; omega
+    · rw [h0]
+      omega
+    · rw [h1] at hid ⊢
+      omega
   have houtEq : out.val = u.val + (d1.regs.get .a5).toNat * p256Delta := by
     rw [houtVal, Nat.mod_eq_of_lt hnoWrap]
   have hcong : (out.val * 2 ^ 256) % p256 = T.val % p256 := by
@@ -962,32 +1063,20 @@ theorem montRed8Lazy_spec {img : ByteArray}
   · have haddr : baseAddr + BitVec.ofNat 32 (redBase.toNat - baseAddr.toNat + 468) =
         redBase + 468#32 := by
       apply BitVec.eq_of_toNat_eq
-      have := hsubRed.2.1; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+      have := hsubRed.2.1
+      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+      omega
     rw [hlk2, haddr, hra1]
 
 /-! ### `SubImageAt` Certificates for `.Lmont_red8_lazy` Body (7 Binaries!) -/
 
-theorem montRed8Body_subimage_ecdh_3core_c0 :
-    SubImageAt (bioImageBytes p256_ecdh_3core_c0) montRed8BodySubr 0#32 0x29c#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
-theorem montRed8Body_subimage_ecdh_3core_c1 :
-    SubImageAt (bioImageBytes p256_ecdh_3core_c1) montRed8BodySubr 0#32 0x54c#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
-theorem montRed8Body_subimage_ecdh_3core_c2 :
-    SubImageAt (bioImageBytes p256_ecdh_3core_c2) montRed8BodySubr 0#32 0x498#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
-theorem montRed8Body_subimage_ecdh_4core_c0 :
-    SubImageAt (bioImageBytes p256_ecdh_4core_c0) montRed8BodySubr 0#32 0x6b8#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
-theorem montRed8Body_subimage_ecdh_4core_c1 :
-    SubImageAt (bioImageBytes p256_ecdh_4core_c1) montRed8BodySubr 0#32 0x6fc#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
-theorem montRed8Body_subimage_ecdh_4core_c3 :
-    SubImageAt (bioImageBytes p256_ecdh_4core_c3) montRed8BodySubr 0#32 0x6e0#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
-theorem montRed8Body_subimage_verify_1core :
-    SubImageAt (bioImageBytes p256_verify_1core) montRed8BodySubr 0#32 0x32c#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
+subimg_cert montRed8Body_subimage_ecdh_3core_c0 p256_ecdh_3core_c0 montRed8BodySubr 0x29c#32
+subimg_cert montRed8Body_subimage_ecdh_3core_c1 p256_ecdh_3core_c1 montRed8BodySubr 0x54c#32
+subimg_cert montRed8Body_subimage_ecdh_3core_c2 p256_ecdh_3core_c2 montRed8BodySubr 0x498#32
+subimg_cert montRed8Body_subimage_ecdh_4core_c0 p256_ecdh_4core_c0 montRed8BodySubr 0x6b8#32
+subimg_cert montRed8Body_subimage_ecdh_4core_c1 p256_ecdh_4core_c1 montRed8BodySubr 0x6fc#32
+subimg_cert montRed8Body_subimage_ecdh_4core_c3 p256_ecdh_4core_c3 montRed8BodySubr 0x6e0#32
+subimg_cert montRed8Body_subimage_verify_1core p256_verify_1core montRed8BodySubr 0x32c#32
 
 /-! ## 2. Shared CT `csub_n` Primitives (`sub8_buf` & `csel8`, `4core_c2` & `3core_c2`) -/
 
@@ -1065,7 +1154,9 @@ theorem sub8Buf_spec {subrBase dstPtr aPtr bPtr : BitVec 32} {dst a b : List (Bi
           sub8BufLoopLeak subrBase dstPtr aPtr bPtr 8 ++
           [.fetch (subrBase + 36#32) 2, .jalr ((d.regs.get .ra) &&& ~~~1#32)])
       ⟨⟨d, pcAt subrBase 0⟩, tr⟩ := by
-  have hsz : sub8BufSubr.size = 38 := by rw [sub8BufSubr, size_bioHalfwordsToBytes]; decide
+  have hsz : sub8BufSubr.size = 38 := by
+    rw [sub8BufSubr, size_bioHalfwordsToBytes]
+    decide
   refine reloc_aluBlock_step [(2, .ADDI .t0 .x0 (.int64 0)), (2, .ADDI .a5 .x0 (.int64 8))]
     hal hfit (decodeAluBlock_of_hws (by decide) (by decide)) ?_
   dsimp only [evalAluOps, evalAluOp32, blockByteSize, aluBlockLeak]
@@ -1101,13 +1192,18 @@ theorem sub8Buf_spec {subrBase dstPtr aPtr bPtr : BitVec 32} {dst a b : List (Bi
        tr ++ [.fetch subrBase 2, .fetch (subrBase + 2#32) 2]) ?_ ?_ (fun _ h => h)) ?_
   · refine ⟨by decide, by decide, by decide, hdLen, haLen, hbLen, hdstAl, haAl, hbAl, rfl,
       ?_, ?_, ?_, ?_, ?_, ?_, ?_, hmem, rfl⟩
-    · rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]; exact ha0
-    · rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]; exact ha1
-    · rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]; exact ha2
+    · rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]
+      exact ha0
+    · rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]
+      exact ha1
+    · rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]
+      exact ha2
     · rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)]
-      change 0#32 + (0 : Int64).toBitVec.setWidth 32 = 0#32; decide
+      change 0#32 + (0 : Int64).toBitVec.setWidth 32 = 0#32
+      decide
     · rw [RegFile.get_set_same _ (by decide)]
-      change 0#32 + (8 : Int64).toBitVec.setWidth 32 = 8#32; decide
+      change 0#32 + (8 : Int64).toBitVec.setWidth 32 = 8#32
+      decide
     · rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]
     · rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]
   · rintro ⟨n, dp, ap, bp, bIn, ds, al, bl, F, trL⟩ ⟨⟨dL, pcL⟩, lkL⟩
@@ -1115,109 +1211,121 @@ theorem sub8Buf_spec {subrBase dstPtr aPtr bPtr : BitVec 32} {dst a b : List (Bi
        ha0L, ha1L, ha2L, ht0L, ha5L, hspL, hraL, hmemL, hlkL⟩
     dsimp only at hpcL ha0L ha1L ha2L ht0L ha5L hspL hraL hmemL hlkL
     subst hpcL hlkL
-    cases ds with
-    | nil => simp at hdl; omega
-    | cons dw drest =>
-      cases al with
-      | nil => simp at hal'; omega
-      | cons aw arest =>
-        cases bl with
-        | nil => simp at hbl; omega
-        | cons bw brest =>
-          cases n with
-          | zero => omega
-          | succ k =>
-            rcases dL with ⟨rfL, dmL, csrsL⟩; cases rfL
-            dsimp only [RegFile.get] at ha0L ha1L ha2L ht0L ha5L hspL hraL
-            rw [ha0L, ha1L, ha2L, ht0L, ha5L]
-            unfold wordsAt at hmemL
-            refine reloc_lw_off (sz := 2) (off := 0) (rd := .a3) (rs1 := .a1) (v := aw)
-              hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-              (by dsimp only [RegFile.get]; rw [BitVec.add_zero]; ecancel)
-              (by dsimp only [RegFile.get]; rw [BitVec.add_zero]; exact hapA) ?_
-            refine reloc_lw_off (sz := 2) (off := 0) (rd := .a4) (rs1 := .a2) (v := bw)
-              hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-              (by dsimp only [RegFile.get, RegFile.set]; rw [BitVec.add_zero]; ecancel)
-              (by dsimp only [RegFile.get, RegFile.set]; rw [BitVec.add_zero]; exact hbpA) ?_
-            refine reloc_aluBlock_step [(4, .SLTU .s0 .a3 .t0), (4, .SUB .a3 .a3 .t0),
-              (4, .SLTU .t0 .a3 .a4), (2, .SUB .a3 .a3 .a4)]
-              hal hfit (decodeAluBlock_of_hws (by decide) (by decide)) ?_
-            ralu_norm
-            refine reloc_sw_off (sz := 2) (off := 0) (rs2 := .a3) (rs1 := .a0) (old := dw)
-              hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-              (by dsimp only [RegFile.get, RegFile.set]; rw [BitVec.add_zero]; ecancel)
-              (by dsimp only [RegFile.get, RegFile.set]; rw [BitVec.add_zero]; exact hdpA)
-              fun dm' hdm' => ?_
-            dsimp only [RegFile.get, RegFile.set] at hdm'; rw [BitVec.add_zero] at hdm'
-            refine reloc_aluBlock_step [(2, .ADD .t0 .t0 .s0), (2, .ADDI .a0 .a0 (.int64 4)),
-              (2, .ADDI .a1 .a1 (.int64 4)), (2, .ADDI .a2 .a2 (.int64 4)),
-              (2, .ADDI .a5 .a5 (.int64 (-1)))]
-              hal hfit (decodeAluBlock_of_hws (by decide) (by decide)) ?_
-            ralu_norm
-            have hsub1 : BitVec.ofNat 32 (k + 1) + (-1 : Int64).toBitVec.setWidth 32 =
-                BitVec.ofNat 32 k := by
-              apply BitVec.eq_of_toNat_eq
-              rw [BitVec.toNat_add,
-                show ((-1 : Int64).toBitVec.setWidth 32).toNat = 2 ^ 32 - 1 from rfl,
-                BitVec.toNat_ofNat, BitVec.toNat_ofNat]; omega
-            have h4w : (4 : Int64).toBitVec.setWidth 32 = 4#32 := rfl
-            rw [hsub1, h4w]
-            refine reloc_bne_step (sz := 2) (rs1 := .a5) (rs2 := .x0) (delta := -30)
-              hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-              (fun _ => by decide)
-              (fun _ => by have h30 : (-30 : Int64).toInt = -30 := rfl; rw [h30]; omega)
-              (fun _ => by decide) ?_
-            dsimp only [RegFile.get]
-            have hne_iff : (BitVec.ofNat 32 k != 0#32) = decide (k ≠ 0) := by
-              by_cases hk0 : k = 0
-              · subst hk0; decide
-              · have hlt : k < 2 ^ 32 := by omega
-                simp only [hk0, ne_eq, not_false_eq_true, decide_true, bne_iff_ne]
-                intro heq
-                have := congrArg BitVec.toNat heq
-                simp [BitVec.toNat_ofNat] at this
-                omega
-            rw [hne_iff]
-            have ⟨hlimb, hboLe⟩ := bv32_sbb_limb_nat aw bw bIn hbIn
-            let dw' := aw - bIn - bw
-            let bMid := cond ((aw - bIn).ult bw) 1#32 0#32 + cond (aw.ult bIn) 1#32 0#32
-            by_cases hk0 : k = 0
-            · subst hk0
-              have hdNil : drest = [] := by simpa using hdl
-              have haNil : arest = [] := by simpa using hal'
-              have hbNil : brest = [] := by simpa using hbl
-              subst hdNil haNil hbNil
-              refine .done _ (.break ⟨rfl, hspL, hraL, ⟨[dw'], bMid, rfl, hboLe, rfl, ?_, ?_⟩, ?_⟩)
-              · dsimp only [evalWords32, evalRadix, List.map, dw', bMid]; omega
-              · dsimp only [wordsAt, dw']; ecancel
-              · simp only [sub8BufLoopLeak, List.append_assoc, List.cons_append, List.nil_append,
-                  BitVec.add_zero]
-            · simp only [hk0, ne_eq, not_false_eq_true, decide_true, ↓reduceIte]
-              let F' := Eq ((UInt32.ofBitVec dw').At dp) ⋆ Eq ((UInt32.ofBitVec aw).At ap) ⋆
-                Eq ((UInt32.ofBitVec bw).At bp) ⋆ F
-              refine .done _ (.loop (k, dp + 4#32, ap + 4#32, bp + 4#32, bMid,
-                  drest, arest, brest, F', _)
-                ⟨by omega, by omega, hboLe, by simp at hdl; omega, by simp at hal'; omega,
-                 by simp at hbl; omega, isAligned32_add_const hdpA 4 (by decide),
-                 isAligned32_add_const hapA 4 (by decide), isAligned32_add_const hbpA 4 (by decide),
-                 rfl, rfl, rfl, rfl, rfl, rfl, hspL, hraL, ?_, rfl⟩
-                (by omega) (fun t ht => ?_))
-              · dsimp only [F', dw']; ecancel
-              · rcases ht with
-                  ⟨hpcT, hspT, hraT, ⟨resT, borT, hrLen, hborT, ht0T, hvalT, hdmT⟩, hlkT⟩
-                refine ⟨hpcT, hspT, hraT,
-                  ⟨dw' :: resT, borT, by simp [hrLen], hborT, ht0T, ?_, ?_⟩, ?_⟩
-                · dsimp only [evalWords32, evalRadix, List.map, dw', bMid] at hvalT ⊢
-                  have hpow : 2 ^ (32 * (k + 1)) = 2 ^ 32 * 2 ^ (32 * k) := by
-                    rw [Nat.mul_add, Nat.mul_one, Nat.pow_add, Nat.mul_comm]
-                  rw [hpow, Nat.mul_assoc]
-                  have hscaled := congrArg (2 ^ 32 * ·) hvalT
-                  simp only [Nat.mul_add] at hscaled
-                  omega
-                · dsimp only [F', wordsAt] at hdmT ⊢; ecancel
-                · rw [hlkT]
-                  simp only [sub8BufLoopLeak, hk0, ne_eq, not_false_eq_true, decide_true,
-                    List.append_assoc, List.cons_append, List.nil_append, BitVec.add_zero]
+    rcases ds with _ | ⟨dw, drest⟩
+    · simp at hdl
+      omega
+    rcases al with _ | ⟨aw, arest⟩
+    · simp at hal'
+      omega
+    rcases bl with _ | ⟨bw, brest⟩
+    · simp at hbl
+      omega
+    rcases n with _ | k
+    · omega
+    rcases dL with ⟨rfL, dmL, csrsL⟩
+    cases rfL
+    dsimp only [RegFile.get] at ha0L ha1L ha2L ht0L ha5L hspL hraL
+    rw [ha0L, ha1L, ha2L, ht0L, ha5L]
+    unfold wordsAt at hmemL
+    refine reloc_lw_off (sz := 2) (off := 0) (rd := .a3) (rs1 := .a1) (v := aw)
+      hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
+      (by
+          dsimp only [RegFile.get]
+          rw [BitVec.add_zero]
+          ecancel)
+      (by
+          dsimp only [RegFile.get]
+          rw [BitVec.add_zero]
+          exact hapA) ?_
+    refine reloc_lw_off (sz := 2) (off := 0) (rd := .a4) (rs1 := .a2) (v := bw)
+      hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
+      (by
+          dsimp only [RegFile.get, RegFile.set]
+          rw [BitVec.add_zero]
+          ecancel)
+      (by
+          dsimp only [RegFile.get, RegFile.set]
+          rw [BitVec.add_zero]
+          exact hbpA) ?_
+    refine reloc_aluBlock_step [(4, .SLTU .s0 .a3 .t0), (4, .SUB .a3 .a3 .t0),
+      (4, .SLTU .t0 .a3 .a4), (2, .SUB .a3 .a3 .a4)]
+      hal hfit (decodeAluBlock_of_hws (by decide) (by decide)) ?_
+    ralu_norm
+    refine reloc_sw_off (sz := 2) (off := 0) (rs2 := .a3) (rs1 := .a0) (old := dw)
+      hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
+      (by
+          dsimp only [RegFile.get, RegFile.set]
+          rw [BitVec.add_zero]
+          ecancel)
+      (by
+          dsimp only [RegFile.get, RegFile.set]
+          rw [BitVec.add_zero]
+          exact hdpA)
+      fun dm' hdm' => ?_
+    dsimp only [RegFile.get, RegFile.set] at hdm'
+    rw [BitVec.add_zero] at hdm'
+    refine reloc_aluBlock_step [(2, .ADD .t0 .t0 .s0), (2, .ADDI .a0 .a0 (.int64 4)),
+      (2, .ADDI .a1 .a1 (.int64 4)), (2, .ADDI .a2 .a2 (.int64 4)),
+      (2, .ADDI .a5 .a5 (.int64 (-1)))]
+      hal hfit (decodeAluBlock_of_hws (by decide) (by decide)) ?_
+    ralu_norm
+    rw [bv32_ofNat_sub1' (by omega), show (4 : Int64).toBitVec.setWidth 32 = 4#32 from rfl]
+    refine reloc_bne_step (sz := 2) (rs1 := .a5) (rs2 := .x0) (delta := -30)
+      hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide)) (fun _ => by decide)
+      (fun _ => by
+          rw [show (-30 : Int64).toInt = -30 from rfl]
+          omega) (fun _ => by decide) ?_
+    dsimp only [RegFile.get]
+    rw [bv32_ofNat_bne0' (by omega)]
+    have ⟨hlimb, hboLe⟩ := bv32_sbb_limb_nat aw bw bIn hbIn
+    let dw' := aw - bIn - bw
+    let bMid := cond ((aw - bIn).ult bw) 1#32 0#32 + cond (aw.ult bIn) 1#32 0#32
+    by_cases hk0 : k = 0
+    · subst hk0
+      have hdNil : drest = [] := by simpa using hdl
+      have haNil : arest = [] := by simpa using hal'
+      have hbNil : brest = [] := by simpa using hbl
+      subst hdNil haNil hbNil
+      refine .done _ (.break ⟨rfl, hspL, hraL, ⟨[dw'], bMid, rfl, hboLe, rfl, ?_, ?_⟩, ?_⟩)
+      · dsimp only [evalWords32, evalRadix, List.map, dw', bMid]
+        omega
+      · dsimp only [wordsAt, dw']
+        ecancel
+      · simp only [sub8BufLoopLeak, List.append_assoc, List.cons_append, List.nil_append,
+          BitVec.add_zero]
+    · simp only [hk0, ne_eq, not_false_eq_true, decide_true, ↓reduceIte]
+      let F' := Eq ((UInt32.ofBitVec dw').At dp) ⋆ Eq ((UInt32.ofBitVec aw).At ap) ⋆
+        Eq ((UInt32.ofBitVec bw).At bp) ⋆ F
+      refine .done _ (.loop (k, dp + 4#32, ap + 4#32, bp + 4#32, bMid,
+          drest, arest, brest, F', _)
+        ⟨by omega, by omega, hboLe,
+         by
+           simp at hdl
+           omega,
+         by
+           simp at hal'
+           omega,
+         by
+           simp at hbl
+           omega, isAligned32_add_const hdpA 4 (by decide),
+         isAligned32_add_const hapA 4 (by decide), isAligned32_add_const hbpA 4 (by decide),
+         rfl, rfl, rfl, rfl, rfl, rfl, hspL, hraL, by
+           dsimp only [F', dw']
+           ecancel, rfl⟩
+        (by omega) (fun t ht => ?_))
+      rcases ht with ⟨hpcT, hspT, hraT, ⟨resT, borT, hrLen, hborT, ht0T, hvalT, hdmT⟩, hlkT⟩
+      refine ⟨hpcT, hspT, hraT, ⟨dw' :: resT, borT, by simp [hrLen], hborT, ht0T, ?_, ?_⟩, ?_⟩
+      · dsimp only [evalWords32, evalRadix, List.map, dw', bMid] at hvalT ⊢
+        rw [show 2 ^ (32 * (k + 1)) = 2 ^ 32 * 2 ^ (32 * k) by
+          rw [Nat.mul_add, Nat.mul_one, Nat.pow_add, Nat.mul_comm], Nat.mul_assoc]
+        have hscaled := congrArg (2 ^ 32 * ·) hvalT
+        simp only [Nat.mul_add] at hscaled
+        omega
+      · dsimp only [F', wordsAt] at hdmT ⊢
+        ecancel
+      · rw [hlkT]
+        simp only [sub8BufLoopLeak, hk0, ne_eq, not_false_eq_true, decide_true,
+          List.append_assoc, List.cons_append, List.nil_append, BitVec.add_zero]
   · intro st ⟨hpcE, hspE, hraE, ⟨res, bor, hrLen, hbor, ht0E, hvalE, hdmE⟩, hlkE⟩
     rcases st with ⟨⟨dE, pcE⟩, lkE⟩
     dsimp only at hpcE hspE hraE ht0E hdmE hlkE
@@ -1248,13 +1356,16 @@ theorem csel8_spec {subrBase dstPtr srcPtr mask : BitVec 32} {dst src : List (Bi
         st.leak = tr ++ [.fetch subrBase 2] ++ csel8LoopLeak subrBase dstPtr srcPtr 8 ++
           [.fetch (subrBase + 24#32) 2, .jalr ((d.regs.get .ra) &&& ~~~1#32)])
       ⟨⟨d, pcAt subrBase 0⟩, tr⟩ := by
-  have hsz : csel8Subr.size = 26 := by rw [csel8Subr, size_bioHalfwordsToBytes]; decide
+  have hsz : csel8Subr.size = 26 := by
+    rw [csel8Subr, size_bioHalfwordsToBytes]
+    decide
   have hbitSel : ∀ a b : BitVec 32,
       ((a ^^^ b) &&& mask) ^^^ b = if mask = 0xffffffff#32 then a else b := fun a b => by
     rcases hmask with rfl | rfl
     · grind
     · have ha : (a ^^^ b) &&& 0xffffffff#32 = a ^^^ b := by grind
-      simp only [↓reduceIte, ha]; grind
+      simp only [↓reduceIte, ha]
+      grind
   -- Prologue: `li a5, 8`
   refine reloc_aluBlock_step [(2, .ADDI .a5 .x0 (.int64 8))]
     hal hfit (decodeAluBlock_of_hws (by decide) (by decide)) ?_
@@ -1286,102 +1397,117 @@ theorem csel8_spec {subrBase dstPtr srcPtr mask : BitVec 32} {dst src : List (Bi
       (8, dstPtr, srcPtr, dst, src, R, tr ++ [.fetch subrBase 2]) ?_ ?_ (fun _ h => h)) ?_
   · refine ⟨by decide, by decide, hdLen, hsLen, hdstAl, hsrcAl, rfl, ?_, ?_, ?_, ?_, ?_, ?_,
       hmem, rfl⟩
-    · rw [RegFile.get_set_of_ne _ (by decide)]; exact ha0
-    · rw [RegFile.get_set_of_ne _ (by decide)]; exact ha1
-    · rw [RegFile.get_set_of_ne _ (by decide)]; exact ht0
+    · rw [RegFile.get_set_of_ne _ (by decide)]
+      exact ha0
+    · rw [RegFile.get_set_of_ne _ (by decide)]
+      exact ha1
+    · rw [RegFile.get_set_of_ne _ (by decide)]
+      exact ht0
     · rw [RegFile.get_set_same _ (by decide)]
-      change 0#32 + (8 : Int64).toBitVec.setWidth 32 = 8#32; decide
+      change 0#32 + (8 : Int64).toBitVec.setWidth 32 = 8#32
+      decide
     · rw [RegFile.get_set_of_ne _ (by decide)]
     · rw [RegFile.get_set_of_ne _ (by decide)]
   · rintro ⟨n, dp, sp', ds, ss, F, trL⟩ ⟨⟨dL, pcL⟩, lkL⟩
       ⟨hn1, hn8, hdl, hsl, hdpA, hspA, hpcL, ha0L, ha1L, ht0L, ha5L, hspL, hraL, hmemL, hlkL⟩
     dsimp only at hpcL ha0L ha1L ht0L ha5L hspL hraL hmemL hlkL
     subst hpcL hlkL
-    cases ds with
-    | nil => simp at hdl; omega
-    | cons dw drest =>
-      cases ss with
-      | nil => simp at hsl; omega
-      | cons sw srest =>
-        cases n with
-        | zero => omega
-        | succ k =>
-          rcases dL with ⟨rfL, dmL, csrsL⟩
-          cases rfL
-          dsimp only [RegFile.get] at ha0L ha1L ht0L ha5L hspL hraL
-          rw [ha0L, ha1L, ht0L, ha5L]
-          unfold wordsAt at hmemL
-          refine reloc_lw_off (sz := 2) (off := 0) (rd := .a3) (rs1 := .a0) (v := dw)
-            hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-            (by dsimp only [RegFile.get]; rw [BitVec.add_zero]; ecancel)
-            (by dsimp only [RegFile.get]; rw [BitVec.add_zero]; exact hdpA) ?_
-          refine reloc_lw_off (sz := 2) (off := 0) (rd := .a4) (rs1 := .a1) (v := sw)
-            hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-            (by dsimp only [RegFile.get, RegFile.set]; rw [BitVec.add_zero]; ecancel)
-            (by dsimp only [RegFile.get, RegFile.set]; rw [BitVec.add_zero]; exact hspA) ?_
-          refine reloc_aluBlock_step [(2, .XOR .a3 .a3 .a4), (4, .AND .a3 .a3 .t0),
-            (2, .XOR .a3 .a3 .a4)] hal hfit (decodeAluBlock_of_hws (by decide) (by decide)) ?_
-          ralu_norm
-          rw [hbitSel dw sw]
-          refine reloc_sw_off (sz := 2) (off := 0) (rs2 := .a3) (rs1 := .a0) (old := dw)
-            hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-            (by dsimp only [RegFile.get, RegFile.set]; rw [BitVec.add_zero]; ecancel)
-            (by dsimp only [RegFile.get, RegFile.set]; rw [BitVec.add_zero]; exact hdpA)
-            fun dm' hdm' => ?_
-          dsimp only [RegFile.get, RegFile.set] at hdm'; rw [BitVec.add_zero] at hdm'
-          refine reloc_aluBlock_step [(2, .ADDI .a0 .a0 (.int64 4)), (2, .ADDI .a1 .a1 (.int64 4)),
-            (2, .ADDI .a5 .a5 (.int64 (-1)))] hal hfit
-            (decodeAluBlock_of_hws (by decide) (by decide)) ?_
-          ralu_norm
-          have hsub1 : BitVec.ofNat 32 (k + 1) + (-1 : Int64).toBitVec.setWidth 32 =
-              BitVec.ofNat 32 k := by
-            apply BitVec.eq_of_toNat_eq
-            rw [BitVec.toNat_add,
-              show ((-1 : Int64).toBitVec.setWidth 32).toNat = 2 ^ 32 - 1 from rfl,
-              BitVec.toNat_ofNat, BitVec.toNat_ofNat]
-            omega
-          have h4w : (4 : Int64).toBitVec.setWidth 32 = 4#32 := rfl
-          rw [hsub1, h4w]
-          refine reloc_bne_step (sz := 2) (rs1 := .a5) (rs2 := .x0) (delta := -20)
-            hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-            (fun _ => by decide)
-            (fun _ => by have h20 : (-20 : Int64).toInt = -20 := rfl; rw [h20]; omega)
-            (fun _ => by decide) ?_
+    rcases ds with _ | ⟨dw, drest⟩
+    · simp at hdl
+      omega
+    rcases ss with _ | ⟨sw, srest⟩
+    · simp at hsl
+      omega
+    rcases n with _ | k
+    · omega
+    rcases dL with ⟨rfL, dmL, csrsL⟩
+    cases rfL
+    dsimp only [RegFile.get] at ha0L ha1L ht0L ha5L hspL hraL
+    rw [ha0L, ha1L, ht0L, ha5L]
+    unfold wordsAt at hmemL
+    refine reloc_lw_off (sz := 2) (off := 0) (rd := .a3) (rs1 := .a0) (v := dw)
+      hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
+      (by
           dsimp only [RegFile.get]
-          have hne_iff : (BitVec.ofNat 32 k != 0#32) = decide (k ≠ 0) := by
-            by_cases hk0 : k = 0
-            · subst hk0; decide
-            · have hlt : k < 2 ^ 32 := by omega
-              simp only [hk0, ne_eq, not_false_eq_true, decide_true, bne_iff_ne]
-              intro heq; have := congrArg BitVec.toNat heq; simp [BitVec.toNat_ofNat] at this; omega
-          rw [hne_iff]
-          by_cases hk0 : k = 0
-          · subst hk0
-            have hdNil : drest = [] := by simpa using hdl
-            have hsNil : srest = [] := by simpa using hsl
-            subst hdNil hsNil
-            refine .done _ (.break ⟨rfl, hspL, hraL, ?_, ?_⟩)
-            · by_cases hm : mask = 0xffffffff#32 <;>
-                simp only [hm, ↓reduceIte, wordsAt] at hdm' ⊢ <;> ecancel
-            · simp only [csel8LoopLeak, List.append_assoc, List.cons_append, List.nil_append,
-                BitVec.add_zero]
-          · simp only [hk0, ne_eq, not_false_eq_true, decide_true, ↓reduceIte]
-            let F' := Eq ((UInt32.ofBitVec (if mask = 0xffffffff#32 then dw else sw)).At dp) ⋆
-              Eq ((UInt32.ofBitVec sw).At sp') ⋆ F
-            refine .done _ (.loop (k, dp + 4#32, sp' + 4#32, drest, srest, F', _)
-              ⟨by omega, by omega, by simp at hdl; omega, by simp at hsl; omega,
-               isAligned32_add_const hdpA 4 (by decide), isAligned32_add_const hspA 4 (by decide),
-               rfl, rfl, rfl, rfl, rfl, hspL, hraL, ?_, rfl⟩
-              (by omega) (fun t ht => ?_))
-            · dsimp only [F']; ecancel
-            · rcases ht with ⟨hpcT, hspT, hraT, hdmT, hlkT⟩
-              refine ⟨hpcT, hspT, hraT, ?_, ?_⟩
-              · dsimp only [F'] at hdmT
-                by_cases hm : mask = 0xffffffff#32 <;>
-                  simp only [hm, ↓reduceIte, wordsAt] at hdmT ⊢ <;> ecancel
-              · rw [hlkT]
-                simp only [csel8LoopLeak, hk0, ne_eq, not_false_eq_true, decide_true,
-                  List.append_assoc, List.cons_append, List.nil_append, BitVec.add_zero]
+          rw [BitVec.add_zero]
+          ecancel)
+      (by
+          dsimp only [RegFile.get]
+          rw [BitVec.add_zero]
+          exact hdpA) ?_
+    refine reloc_lw_off (sz := 2) (off := 0) (rd := .a4) (rs1 := .a1) (v := sw)
+      hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
+      (by
+          dsimp only [RegFile.get, RegFile.set]
+          rw [BitVec.add_zero]
+          ecancel)
+      (by
+          dsimp only [RegFile.get, RegFile.set]
+          rw [BitVec.add_zero]
+          exact hspA) ?_
+    refine reloc_aluBlock_step [(2, .XOR .a3 .a3 .a4), (4, .AND .a3 .a3 .t0),
+      (2, .XOR .a3 .a3 .a4)] hal hfit (decodeAluBlock_of_hws (by decide) (by decide)) ?_
+    ralu_norm
+    rw [hbitSel dw sw]
+    refine reloc_sw_off (sz := 2) (off := 0) (rs2 := .a3) (rs1 := .a0) (old := dw)
+      hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
+      (by
+          dsimp only [RegFile.get, RegFile.set]
+          rw [BitVec.add_zero]
+          ecancel)
+      (by
+          dsimp only [RegFile.get, RegFile.set]
+          rw [BitVec.add_zero]
+          exact hdpA)
+      fun dm' hdm' => ?_
+    dsimp only [RegFile.get, RegFile.set] at hdm'
+    rw [BitVec.add_zero] at hdm'
+    refine reloc_aluBlock_step [(2, .ADDI .a0 .a0 (.int64 4)), (2, .ADDI .a1 .a1 (.int64 4)),
+      (2, .ADDI .a5 .a5 (.int64 (-1)))] hal hfit
+      (decodeAluBlock_of_hws (by decide) (by decide)) ?_
+    ralu_norm
+    rw [bv32_ofNat_sub1' (by omega), show (4 : Int64).toBitVec.setWidth 32 = 4#32 from rfl]
+    refine reloc_bne_step (sz := 2) (rs1 := .a5) (rs2 := .x0) (delta := -20)
+      hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide)) (fun _ => by decide)
+      (fun _ => by
+          rw [show (-20 : Int64).toInt = -20 from rfl]
+          omega) (fun _ => by decide) ?_
+    dsimp only [RegFile.get]
+    rw [bv32_ofNat_bne0' (by omega)]
+    by_cases hk0 : k = 0
+    · subst hk0
+      have hdNil : drest = [] := by simpa using hdl
+      have hsNil : srest = [] := by simpa using hsl
+      subst hdNil hsNil
+      refine .done _ (.break ⟨rfl, hspL, hraL, ?_, ?_⟩)
+      · by_cases hm : mask = 0xffffffff#32 <;>
+          simp only [hm, ↓reduceIte, wordsAt] at hdm' ⊢ <;> ecancel
+      · simp only [csel8LoopLeak, List.append_assoc, List.cons_append, List.nil_append,
+          BitVec.add_zero]
+    · simp only [hk0, ne_eq, not_false_eq_true, decide_true, ↓reduceIte]
+      let F' := Eq ((UInt32.ofBitVec (if mask = 0xffffffff#32 then dw else sw)).At dp) ⋆
+        Eq ((UInt32.ofBitVec sw).At sp') ⋆ F
+      refine .done _ (.loop (k, dp + 4#32, sp' + 4#32, drest, srest, F', _)
+        ⟨by omega, by omega,
+         by
+           simp at hdl
+           omega,
+         by
+           simp at hsl
+           omega,
+         isAligned32_add_const hdpA 4 (by decide), isAligned32_add_const hspA 4 (by decide),
+         rfl, rfl, rfl, rfl, rfl, hspL, hraL, by
+           dsimp only [F']
+           ecancel, rfl⟩
+        (by omega) (fun t ht => ?_))
+      rcases ht with ⟨hpcT, hspT, hraT, hdmT, hlkT⟩
+      refine ⟨hpcT, hspT, hraT, ?_, ?_⟩
+      · dsimp only [F'] at hdmT
+        by_cases hm : mask = 0xffffffff#32 <;>
+          simp only [hm, ↓reduceIte, wordsAt] at hdmT ⊢ <;> ecancel
+      · rw [hlkT]
+        simp only [csel8LoopLeak, hk0, ne_eq, not_false_eq_true, decide_true,
+          List.append_assoc, List.cons_append, List.nil_append, BitVec.add_zero]
   · intro st ⟨hpcE, hspE, hraE, hdmE, hlkE⟩
     rcases st with ⟨⟨dE, pcE⟩, lkE⟩
     dsimp only at hpcE hspE hraE hdmE hlkE
@@ -1390,18 +1516,10 @@ theorem csel8_spec {subrBase dstPtr srcPtr mask : BitVec 32} {dst src : List (Bi
       (decodeAt_of_hws (by decide) (by decide)) ?_
     refine .done _ ⟨by rw [hraE], hspE, hraE, hdmE, by rw [hraE]⟩
 
-theorem sub8Buf_subimage_4core_c2 :
-    SubImageAt (bioImageBytes p256_4core_c2) sub8BufSubr 0#32 0x5e4#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
-theorem sub8Buf_subimage_3core_c2 :
-    SubImageAt (bioImageBytes p256_3core_c2) sub8BufSubr 0#32 0x554#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
-theorem csel8_subimage_4core_c2 :
-    SubImageAt (bioImageBytes p256_4core_c2) csel8Subr 0#32 0x60c#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
-theorem csel8_subimage_3core_c2 :
-    SubImageAt (bioImageBytes p256_3core_c2) csel8Subr 0#32 0x57c#32 :=
-  subImageAt_bioImage_of_hwSlice (by decide) (by decide) (by decide) (by decide)
+subimg_cert sub8Buf_subimage_4core_c2 p256_4core_c2 sub8BufSubr 0x5e4#32
+subimg_cert sub8Buf_subimage_3core_c2 p256_3core_c2 sub8BufSubr 0x554#32
+subimg_cert csel8_subimage_4core_c2 p256_4core_c2 csel8Subr 0x60c#32
+subimg_cert csel8_subimage_3core_c2 p256_3core_c2 csel8Subr 0x57c#32
 
 end
 

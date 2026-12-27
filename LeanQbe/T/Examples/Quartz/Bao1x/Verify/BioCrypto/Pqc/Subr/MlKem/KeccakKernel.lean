@@ -88,44 +88,6 @@ def fromBi64 (p : BitVec 32 × BitVec 32) : BitVec 64 :=
   let (s0, s1) := biSwap16 p.1 p.2
   biShuf32 s1 ++ biShuf32 s0
 
-private theorem biButterfly_getLsbD (w mask : BitVec 32) (s i : Nat) (hi : i < 32) :
-    (biButterfly w mask s).getLsbD i =
-      let t_i := (w.getLsbD (i + s) ^^ w.getLsbD i) && mask.getLsbD i
-      let t_sub :=
-        decide (s ≤ i) && ((w.getLsbD i ^^ w.getLsbD (i - s)) && mask.getLsbD (i - s))
-      (w.getLsbD i ^^ t_i) ^^ t_sub := by
-  unfold biButterfly
-  simp only [BitVec.getLsbD_xor, BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight,
-    BitVec.getLsbD_shiftLeft, hi, decide_true, Bool.true_and, Nat.add_comm s]
-  by_cases hs : s ≤ i
-  · have hsub : i - s + s = i := Nat.sub_add_cancel hs
-    have hnlt : ¬ (i < s) := Nat.not_lt.mpr hs
-    simp [hs, hnlt, hsub]
-  · have hlt : i < s := Nat.lt_of_not_ge hs
-    simp [hs, hlt]
-
-private theorem biButterfly_stage (w mask : BitVec 32) (s i : Nat) (hi : i < 32)
-    (h1 : mask.getLsbD i = true → s ≤ i → mask.getLsbD (i - s) = false) :
-    (biButterfly w mask s).getLsbD i =
-      if mask.getLsbD i then w.getLsbD (i + s)
-      else if decide (s ≤ i) && mask.getLsbD (i - s) then w.getLsbD (i - s)
-      else w.getLsbD i := by
-  rw [biButterfly_getLsbD w mask s i hi]
-  by_cases hm : mask.getLsbD i = true
-  · by_cases hs : s ≤ i
-    · have hm2 := h1 hm hs
-      simp [hm, hs, hm2]
-      cases w.getLsbD i <;> cases w.getLsbD (i + s) <;> rfl
-    · simp [hm, hs]
-      cases w.getLsbD i <;> cases w.getLsbD (i + s) <;> rfl
-  · have hmf : mask.getLsbD i = false := Bool.eq_false_iff.mpr hm
-    by_cases hs : s ≤ i
-    · by_cases hm2 : mask.getLsbD (i - s) = true
-      · simp [hmf, hs, hm2]
-      · have hm2f : mask.getLsbD (i - s) = false := Bool.eq_false_iff.mpr hm2
-        simp [hmf, hs, hm2f]
-    · simp [hmf, hs]
-
 private def biStepIdx (mask : BitVec 32) (s i : Nat) : Nat :=
   if mask.getLsbD i then i + s
   else if decide (s ≤ i) && mask.getLsbD (i - s) then i - s
@@ -139,86 +101,72 @@ private theorem biButterfly_idx_of_disj (w mask : BitVec 32) (s i : Nat) (hi : i
     (hdisj : biMaskDisj mask s = true) :
     (biButterfly w mask s).getLsbD i = w.getLsbD (biStepIdx mask s i) := by
   have hk := List.all_eq_true.mp hdisj i (List.mem_range.mpr hi)
-  rw [biButterfly_stage w mask s i hi fun hm hs => by
-    simp only [hm, hs, decide_true, Bool.true_and, Bool.not_eq_true'] at hk
-    exact hk]
-  unfold biStepIdx
-  split
-  · rfl
-  · split <;> rfl
+  unfold biButterfly biStepIdx
+  simp only [BitVec.getLsbD_xor, BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight,
+    BitVec.getLsbD_shiftLeft, hi, decide_true, Bool.true_and, Nat.add_comm s]
+  by_cases hs : s ≤ i
+  · have hsub : i - s + s = i := Nat.sub_add_cancel hs
+    have hnlt : ¬ i < s := Nat.not_lt.mpr hs
+    simp only [hs, hnlt, hsub, decide_true, Bool.true_and, Bool.not_eq_true'] at hk ⊢
+    cases hm : mask.getLsbD i <;>
+      simp only [hm, Bool.true_and, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hk ⊢
+    · cases mask.getLsbD (i - s) <;>
+        simp only [Bool.false_eq_true, ↓reduceIte, Bool.and_true, Bool.and_false,
+          Bool.xor_false] <;>
+        cases w.getLsbD i <;> cases w.getLsbD (i - s) <;> rfl
+    · simp only [hk, Bool.and_true, Bool.and_false, Bool.xor_false]
+      cases w.getLsbD i <;> cases w.getLsbD (i + s) <;> rfl
+  · have hlt : i < s := Nat.lt_of_not_ge hs
+    simp only [hs, hlt, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    cases mask.getLsbD i <;>
+      simp only [Bool.false_eq_true, ↓reduceIte, Bool.and_true, Bool.and_false, Bool.xor_false] <;>
+      cases w.getLsbD i <;> cases w.getLsbD (i + s) <;> rfl
 
-private theorem biMaskDisj_1 : biMaskDisj 0x22222222#32 1 = true := by decide
-private theorem biMaskDisj_2 : biMaskDisj 0x0C0C0C0C#32 2 = true := by decide
-private theorem biMaskDisj_4 : biMaskDisj 0x00F000F0#32 4 = true := by decide
-private theorem biMaskDisj_8 : biMaskDisj 0x0000FF00#32 8 = true := by decide
+private theorem bi4_getLsbD (w m1 m2 m3 m4 : BitVec 32) (s1 s2 s3 s4 : Nat) (f : Nat → Nat)
+    (hd : biMaskDisj m1 s1 && biMaskDisj m2 s2 && biMaskDisj m3 s3 && biMaskDisj m4 s4 = true)
+    (hcert : (List.range 32).all (fun k =>
+      let k1 := biStepIdx m4 s4 k
+      let k2 := biStepIdx m3 s3 k1
+      let k3 := biStepIdx m2 s2 k2
+      decide (k1 < 32) && decide (k2 < 32) && decide (k3 < 32) &&
+        (biStepIdx m1 s1 k3 == f k)) = true)
+    (i : Nat) (hi : i < 32) :
+    (biButterfly (biButterfly (biButterfly (biButterfly w m1 s1) m2 s2) m3 s3) m4 s4).getLsbD i =
+      w.getLsbD (f i) := by
+  simp only [Bool.and_eq_true] at hd
+  have hc := List.all_eq_true.mp hcert i (List.mem_range.mpr hi)
+  simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
+  rw [biButterfly_idx_of_disj _ _ _ i hi hd.2,
+    biButterfly_idx_of_disj _ _ _ _ hc.1.1.1 hd.1.2,
+    biButterfly_idx_of_disj _ _ _ _ hc.1.1.2 hd.1.1.2,
+    biButterfly_idx_of_disj _ _ _ _ hc.1.2 hd.1.1.1, hc.2]
 
 private theorem biUnshuf32_getLsbD (w : BitVec 32) (i : Nat) (hi : i < 32) :
     (biUnshuf32 w).getLsbD i =
       if i < 16 then w.getLsbD (2 * i) else w.getLsbD (2 * (i - 16) + 1) := by
-  have hlt8 : (List.range 32).all (fun k => decide (biStepIdx 0x0000FF00#32 8 k < 32)) = true := by
-    decide
-  have hlt4 : (List.range 32).all (fun k =>
-      decide (biStepIdx 0x00F000F0#32 4 (biStepIdx 0x0000FF00#32 8 k) < 32)) = true := by decide
-  have hlt2 : (List.range 32).all (fun k =>
-      decide (biStepIdx 0x0C0C0C0C#32 2
-        (biStepIdx 0x00F000F0#32 4 (biStepIdx 0x0000FF00#32 8 k)) < 32)) = true := by decide
-  have hidx : (List.range 32).all (fun k =>
-      biStepIdx 0x22222222#32 1
-        (biStepIdx 0x0C0C0C0C#32 2
-          (biStepIdx 0x00F000F0#32 4 (biStepIdx 0x0000FF00#32 8 k))) ==
-      if k < 16 then 2 * k else 2 * (k - 16) + 1) = true := by decide
-  unfold biUnshuf32
-  rw [biButterfly_idx_of_disj _ _ 8 i hi biMaskDisj_8,
-    biButterfly_idx_of_disj _ _ 4 _
-      (of_decide_eq_true (List.all_eq_true.mp hlt8 i (List.mem_range.mpr hi))) biMaskDisj_4,
-    biButterfly_idx_of_disj _ _ 2 _
-      (of_decide_eq_true (List.all_eq_true.mp hlt4 i (List.mem_range.mpr hi))) biMaskDisj_2,
-    biButterfly_idx_of_disj _ _ 1 _
-      (of_decide_eq_true (List.all_eq_true.mp hlt2 i (List.mem_range.mpr hi))) biMaskDisj_1,
-    beq_iff_eq.mp (List.all_eq_true.mp hidx i (List.mem_range.mpr hi))]
+  rw [biUnshuf32, bi4_getLsbD w 0x22222222#32 0x0C0C0C0C#32 0x00F000F0#32 0x0000FF00#32
+    1 2 4 8 (fun k => if k < 16 then 2 * k else 2 * (k - 16) + 1) (by decide) (by decide) i hi]
   split <;> rfl
 
 private theorem biShuf32_getLsbD (w : BitVec 32) (i : Nat) (hi : i < 32) :
     (biShuf32 w).getLsbD i =
       if i % 2 = 0 then w.getLsbD (i / 2) else w.getLsbD (16 + i / 2) := by
-  have hlt1 : (List.range 32).all (fun k => decide (biStepIdx 0x22222222#32 1 k < 32)) = true := by
-    decide
-  have hlt2 : (List.range 32).all (fun k =>
-      decide (biStepIdx 0x0C0C0C0C#32 2 (biStepIdx 0x22222222#32 1 k) < 32)) = true := by decide
-  have hlt4 : (List.range 32).all (fun k =>
-      decide (biStepIdx 0x00F000F0#32 4
-        (biStepIdx 0x0C0C0C0C#32 2 (biStepIdx 0x22222222#32 1 k)) < 32)) = true := by decide
-  have hidx : (List.range 32).all (fun k =>
-      biStepIdx 0x0000FF00#32 8
-        (biStepIdx 0x00F000F0#32 4
-          (biStepIdx 0x0C0C0C0C#32 2 (biStepIdx 0x22222222#32 1 k))) ==
-      if k % 2 = 0 then k / 2 else 16 + k / 2) = true := by decide
-  unfold biShuf32
-  rw [biButterfly_idx_of_disj _ _ 1 i hi biMaskDisj_1,
-    biButterfly_idx_of_disj _ _ 2 _
-      (of_decide_eq_true (List.all_eq_true.mp hlt1 i (List.mem_range.mpr hi))) biMaskDisj_2,
-    biButterfly_idx_of_disj _ _ 4 _
-      (of_decide_eq_true (List.all_eq_true.mp hlt2 i (List.mem_range.mpr hi))) biMaskDisj_4,
-    biButterfly_idx_of_disj _ _ 8 _
-      (of_decide_eq_true (List.all_eq_true.mp hlt4 i (List.mem_range.mpr hi))) biMaskDisj_8,
-    beq_iff_eq.mp (List.all_eq_true.mp hidx i (List.mem_range.mpr hi))]
+  rw [biShuf32, bi4_getLsbD w 0x0000FF00#32 0x00F000F0#32 0x0C0C0C0C#32 0x22222222#32
+    8 4 2 1 (fun k => if k % 2 = 0 then k / 2 else 16 + k / 2) (by decide) (by decide) i hi]
   split <;> rfl
 
 private theorem biSwap16_getLsbD (a0 a1 : BitVec 32) (i : Nat) (hi : i < 32) :
     (biSwap16 a0 a1).1.getLsbD i = (if i < 16 then a0.getLsbD i else a1.getLsbD (i - 16)) ∧
     (biSwap16 a0 a1).2.getLsbD i = (if i < 16 then a0.getLsbD (i + 16) else a1.getLsbD i) := by
-  have hand : (a1 <<< 16) &&& ((a0 <<< 16) >>> 16) = 0#32 := by
-    apply BitVec.eq_of_getLsbD_eq
-    intro j hj
-    simp only [BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight,
-      BitVec.getLsbD_zero, Bool.and_eq_false_iff]
-    by_cases h16 : j < 16
-    · left
-      simp [h16]
-    · right
-      simp [show ¬(16 + j < 32) by omega]
   have haddOr : (a1 <<< 16) + ((a0 <<< 16) >>> 16) = (a1 <<< 16) ||| ((a0 <<< 16) >>> 16) :=
-    BitVec.add_eq_or_of_and_eq_zero _ _ hand
+    BitVec.add_eq_or_of_and_eq_zero _ _ (by
+      apply BitVec.eq_of_getLsbD_eq
+      intro j hj
+      simp only [BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight,
+        BitVec.getLsbD_zero, Bool.and_eq_false_iff]
+      by_cases h16 : j < 16
+      · exact Or.inl (by simp [h16])
+      · exact Or.inr (by simp [show ¬ 16 + j < 32 by omega]))
   unfold biSwap16
   dsimp only
   rw [haddOr]
@@ -227,13 +175,13 @@ private theorem biSwap16_getLsbD (a0 a1 : BitVec 32) (i : Nat) (hi : i < 32) :
       decide_true, Bool.true_and]
     by_cases h16 : i < 16
     · simp [h16, show 16 + i < 32 by omega, show 16 + i - 16 = i by omega]
-    · simp [h16, show ¬(16 + i < 32) by omega]
+    · simp [h16, show ¬ 16 + i < 32 by omega]
   · simp only [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight, hi,
       decide_true, Bool.true_and]
     by_cases h16 : i < 16
     · simp [h16, Nat.add_comm 16 i]
-    · have hge32 : 32 ≤ 16 + i := by omega
-      simp [h16, show 16 + (i - 16) = i by omega, BitVec.getLsbD_of_ge a0 _ hge32]
+    · simp [h16, show 16 + (i - 16) = i by omega,
+        BitVec.getLsbD_of_ge a0 _ (by omega : 32 ≤ 16 + i)]
 
 /-- **Exact Bit-Indexing Specification of `toBi64`:**
 `even32[i] = x[2*i]` and `odd32[i] = x[2*i+1]` for EVERY bit `i < 32`! -/
@@ -245,25 +193,25 @@ theorem toBi64_getLsbD (x : BitVec 64) (i : Fin 32) :
     (biUnshuf32 (x.extractLsb' 0 32)) (biUnshuf32 (x.extractLsb' 32 32)) i.val i.isLt
   refine ⟨?_, ?_⟩
   · rw [h1]
-    by_cases h16 : i.val < 16
-    · simp only [h16, ↓reduceIte, biUnshuf32_getLsbD _ i.val i.isLt, BitVec.getLsbD_extractLsb']
+    split
+    · rw [biUnshuf32_getLsbD _ i.val i.isLt, ite_eq_left (by assumption),
+        BitVec.getLsbD_extractLsb']
       simp [show 2 * i.val < 32 by omega]
-    · have hi16 : i.val - 16 < 16 := by omega
-      simp only [h16, ↓reduceIte, biUnshuf32_getLsbD _ (i.val - 16) (by omega), hi16,
-        BitVec.getLsbD_extractLsb', show 2 * (i.val - 16) < 32 by omega, decide_true, Bool.true_and]
+    · rw [biUnshuf32_getLsbD _ (i.val - 16) (by omega), ite_eq_left (by omega),
+        BitVec.getLsbD_extractLsb']
+      simp only [show 2 * (i.val - 16) < 32 by omega, decide_true, Bool.true_and]
       congr 1
       omega
   · rw [h2]
-    by_cases h16 : i.val < 16
-    · have hnot : ¬ (i.val + 16 < 16) := by omega
-      simp only [h16, ↓reduceIte, biUnshuf32_getLsbD _ (i.val + 16) (by omega), hnot,
-        BitVec.getLsbD_extractLsb', show 2 * (i.val + 16 - 16) + 1 < 32 by omega,
-        decide_true, Bool.true_and]
+    split
+    · rw [biUnshuf32_getLsbD _ (i.val + 16) (by omega), ite_eq_right (by omega),
+        BitVec.getLsbD_extractLsb']
+      simp only [show 2 * (i.val + 16 - 16) + 1 < 32 by omega, decide_true, Bool.true_and]
       congr 1
       omega
-    · simp only [h16, ↓reduceIte, biUnshuf32_getLsbD _ i.val i.isLt,
-        BitVec.getLsbD_extractLsb', show 2 * (i.val - 16) + 1 < 32 by omega,
-        decide_true, Bool.true_and]
+    · rw [biUnshuf32_getLsbD _ i.val i.isLt, ite_eq_right (by assumption),
+        BitVec.getLsbD_extractLsb']
+      simp only [show 2 * (i.val - 16) + 1 < 32 by omega, decide_true, Bool.true_and]
       congr 1
       omega
 
@@ -282,8 +230,8 @@ theorem fromBi64_toBi64 (x : BitVec 64) : fromBi64 (toBi64 x) = x := by
       congr 1
       omega
     · rw [ite_eq_right hev, (biSwap16_getLsbD _ _ (16 + k / 2) (by omega)).1,
-        ite_eq_right (by omega : ¬ (16 + k / 2 < 16)),
-        show 16 + k / 2 - 16 = k / 2 by omega, (toBi64_getLsbD x ⟨k / 2, by omega⟩).2]
+        ite_eq_right (by omega : ¬ 16 + k / 2 < 16), show 16 + k / 2 - 16 = k / 2 by omega,
+        (toBi64_getLsbD x ⟨k / 2, by omega⟩).2]
       dsimp only
       congr 1
       omega
@@ -296,92 +244,70 @@ theorem fromBi64_toBi64 (x : BitVec 64) : fromBi64 (toBi64 x) = x := by
       congr 1
       omega
     · rw [ite_eq_right hev, (biSwap16_getLsbD _ _ (16 + (k - 32) / 2) (by omega)).2,
-        ite_eq_right (by omega : ¬ (16 + (k - 32) / 2 < 16)),
+        ite_eq_right (by omega : ¬ 16 + (k - 32) / 2 < 16),
         (toBi64_getLsbD x ⟨16 + (k - 32) / 2, by omega⟩).2]
       dsimp only
       congr 1
       omega
 
+private theorem biPair_ext {a b : BitVec 32 × BitVec 32}
+    (h1 : ∀ i, i < 32 → a.1.getLsbD i = b.1.getLsbD i)
+    (h2 : ∀ i, i < 32 → a.2.getLsbD i = b.2.getLsbD i) : a = b :=
+  Prod.ext (BitVec.eq_of_getLsbD_eq h1) (BitVec.eq_of_getLsbD_eq h2)
+
 theorem toBi64_fromBi64 (e o : BitVec 32) : toBi64 (fromBi64 (e, o)) = (e, o) := by
-  apply Prod.ext
-  · apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    rw [(toBi64_getLsbD _ ⟨i, hi⟩).1]
-    unfold fromBi64
-    rw [BitVec.getLsbD_append]
+  refine biPair_ext (fun i hi => ?_) (fun i hi => ?_)
+  · rw [(toBi64_getLsbD _ ⟨i, hi⟩).1, fromBi64, BitVec.getLsbD_append]
     by_cases h16 : i < 16
     · rw [ite_eq_left (by omega : 2 * i < 32), biShuf32_getLsbD _ (2 * i) (by omega),
-        ite_eq_left (by omega), show 2 * i / 2 = i by omega,
+        ite_eq_left (by omega : 2 * i % 2 = 0), show 2 * i / 2 = i by omega,
         (biSwap16_getLsbD e o i hi).1, ite_eq_left h16]
-    · rw [ite_eq_right (by omega : ¬ (2 * i < 32)), biShuf32_getLsbD _ (2 * i - 32) (by omega),
-        ite_eq_left (by omega), (biSwap16_getLsbD e o ((2 * i - 32) / 2) (by omega)).2,
-        ite_eq_left (by omega)]
+    · rw [ite_eq_right (by omega : ¬ 2 * i < 32), biShuf32_getLsbD _ (2 * i - 32) (by omega),
+        ite_eq_left (by omega : (2 * i - 32) % 2 = 0),
+        (biSwap16_getLsbD e o ((2 * i - 32) / 2) (by omega)).2,
+        ite_eq_left (by omega : (2 * i - 32) / 2 < 16)]
       congr 1
       omega
-  · apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    rw [(toBi64_getLsbD _ ⟨i, hi⟩).2]
-    unfold fromBi64
-    rw [BitVec.getLsbD_append]
+  · rw [(toBi64_getLsbD _ ⟨i, hi⟩).2, fromBi64, BitVec.getLsbD_append]
     by_cases h16 : i < 16
     · rw [ite_eq_left (by omega : 2 * i + 1 < 32), biShuf32_getLsbD _ (2 * i + 1) (by omega),
-        ite_eq_right (by omega), (biSwap16_getLsbD e o (16 + (2 * i + 1) / 2) (by omega)).1,
-        ite_eq_right (by omega)]
+        ite_eq_right (by omega : ¬ (2 * i + 1) % 2 = 0),
+        (biSwap16_getLsbD e o (16 + (2 * i + 1) / 2) (by omega)).1,
+        ite_eq_right (by omega : ¬ 16 + (2 * i + 1) / 2 < 16)]
       congr 1
       omega
-    · rw [ite_eq_right (by omega : ¬ (2 * i + 1 < 32)),
+    · rw [ite_eq_right (by omega : ¬ 2 * i + 1 < 32),
         biShuf32_getLsbD _ (2 * i + 1 - 32) (by omega),
-        ite_eq_right (by omega), (biSwap16_getLsbD e o (16 + (2 * i + 1 - 32) / 2) (by omega)).2,
-        ite_eq_right (by omega)]
+        ite_eq_right (by omega : ¬ (2 * i + 1 - 32) % 2 = 0),
+        (biSwap16_getLsbD e o (16 + (2 * i + 1 - 32) / 2) (by omega)).2,
+        ite_eq_right (by omega : ¬ 16 + (2 * i + 1 - 32) / 2 < 16)]
       congr 1
       omega
 
 /-- Bitwise `XOR`, `AND`, `NOT` commute identically with `toBi64`. -/
 theorem toBi64_xor (x y : BitVec 64) :
-    toBi64 (x ^^^ y) = ((toBi64 x).1 ^^^ (toBi64 y).1, (toBi64 x).2 ^^^ (toBi64 y).2) := by
-  apply Prod.ext
-  · apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    have hx := toBi64_getLsbD x ⟨i, hi⟩
-    have hy := toBi64_getLsbD y ⟨i, hi⟩
-    have hxy := toBi64_getLsbD (x ^^^ y) ⟨i, hi⟩
-    simp [hx, hy, hxy]
-  · apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    have hx := toBi64_getLsbD x ⟨i, hi⟩
-    have hy := toBi64_getLsbD y ⟨i, hi⟩
-    have hxy := toBi64_getLsbD (x ^^^ y) ⟨i, hi⟩
-    simp [hx, hy, hxy]
+    toBi64 (x ^^^ y) = ((toBi64 x).1 ^^^ (toBi64 y).1, (toBi64 x).2 ^^^ (toBi64 y).2) :=
+  biPair_ext
+    (fun i hi => by simp [toBi64_getLsbD _ ⟨i, hi⟩])
+    (fun i hi => by simp [toBi64_getLsbD _ ⟨i, hi⟩])
 
 theorem toBi64_and (x y : BitVec 64) :
-    toBi64 (x &&& y) = ((toBi64 x).1 &&& (toBi64 y).1, (toBi64 x).2 &&& (toBi64 y).2) := by
-  apply Prod.ext
-  · apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    have hx := toBi64_getLsbD x ⟨i, hi⟩
-    have hy := toBi64_getLsbD y ⟨i, hi⟩
-    have hxy := toBi64_getLsbD (x &&& y) ⟨i, hi⟩
-    simp [hx, hy, hxy]
-  · apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    have hx := toBi64_getLsbD x ⟨i, hi⟩
-    have hy := toBi64_getLsbD y ⟨i, hi⟩
-    have hxy := toBi64_getLsbD (x &&& y) ⟨i, hi⟩
-    simp [hx, hy, hxy]
+    toBi64 (x &&& y) = ((toBi64 x).1 &&& (toBi64 y).1, (toBi64 x).2 &&& (toBi64 y).2) :=
+  biPair_ext
+    (fun i hi => by simp [toBi64_getLsbD _ ⟨i, hi⟩])
+    (fun i hi => by simp [toBi64_getLsbD _ ⟨i, hi⟩])
 
 theorem toBi64_not (x : BitVec 64) :
-    toBi64 (~~~x) = (~~~(toBi64 x).1, ~~~(toBi64 x).2) := by
-  apply Prod.ext
-  · apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    rw [(toBi64_getLsbD (~~~x) ⟨i, hi⟩).1, BitVec.getLsbD_not, BitVec.getLsbD_not,
-      (toBi64_getLsbD x ⟨i, hi⟩).1]
-    simp [hi, show 2 * i < 64 by omega]
-  · apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    rw [(toBi64_getLsbD (~~~x) ⟨i, hi⟩).2, BitVec.getLsbD_not, BitVec.getLsbD_not,
-      (toBi64_getLsbD x ⟨i, hi⟩).2]
-    simp [hi, show 2 * i + 1 < 64 by omega]
+    toBi64 (~~~x) = (~~~(toBi64 x).1, ~~~(toBi64 x).2) :=
+  biPair_ext
+    (fun i hi => by
+      rw [(toBi64_getLsbD _ ⟨i, hi⟩).1, BitVec.getLsbD_not, BitVec.getLsbD_not,
+        (toBi64_getLsbD x ⟨i, hi⟩).1]
+      simp [hi, show 2 * i < 64 by omega])
+    (fun i hi => by
+      rw [(toBi64_getLsbD _ ⟨i, hi⟩).2, BitVec.getLsbD_not, BitVec.getLsbD_not,
+        (toBi64_getLsbD x ⟨i, hi⟩).2]
+      simp [hi, show 2 * i + 1 < 64 by omega])
 
 /-- 32-bit left rotation used in bit-interleaved Keccak-f[1600]. -/
 def rotl32 (w : BitVec 32) (r : Nat) : BitVec 32 :=
@@ -399,80 +325,61 @@ def rotlBi64 (p : BitVec 32 × BitVec 32) (r : Nat) : BitVec 32 × BitVec 32 :=
 /-- Exact `ROTL64` homomorphism under `toBi64` for every FIPS 202 rotation offset `r < 64`! -/
 theorem toBi64_rotl64 (x : BitVec 64) (r : Nat) (hr : r < 64) :
     toBi64 (rotl64 (UInt64.ofBitVec x) r).toBitVec = rotlBi64 (toBi64 x) r := by
-  have hrotl32 : ∀ (w : BitVec 32) (s : Nat) (i : Nat), i < 32 →
+  have hrotl32 : ∀ (w : BitVec 32) (s i : Nat), i < 32 →
       (rotl32 w s).getLsbD i = w.getLsbD ((i + 32 - s % 32) % 32) := by
     intro w s i hi
     unfold rotl32
     by_cases hs0 : s % 32 = 0
-    · simp only [hs0, beq_self_eq_true, ↓reduceIte, Nat.sub_zero, Nat.add_mod_right,
-        Nat.mod_eq_of_lt hi]
-    · have hne : (s % 32 == 0) = false := beq_false_of_ne hs0
-      simp only [hne, Bool.false_eq_true, ↓reduceIte, BitVec.getLsbD_or,
+    · simp [hs0, Nat.mod_eq_of_lt hi]
+    · simp only [beq_false_of_ne hs0, Bool.false_eq_true, ↓reduceIte, BitVec.getLsbD_or,
         BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight, hi, decide_true, Bool.true_and]
       by_cases hlt : i < s % 32
-      · have hidx : (i + 32 - s % 32) % 32 = 32 - s % 32 + i := by omega
-        simp [hlt, hidx]
-      · have hge : 32 ≤ 32 - s % 32 + i := by omega
-        have hidx : (i + 32 - s % 32) % 32 = i - s % 32 := by omega
-        simp [hlt, hidx, BitVec.getLsbD_of_ge w _ hge]
-  have hrotl64 : ∀ (i : Nat), i < 64 →
+      · simp [hlt, show (i + 32 - s % 32) % 32 = 32 - s % 32 + i by omega]
+      · simp [hlt, show (i + 32 - s % 32) % 32 = i - s % 32 by omega,
+          BitVec.getLsbD_of_ge w _ (by omega : 32 ≤ 32 - s % 32 + i)]
+  have hrotl64 : ∀ i, i < 64 →
       (rotl64 (UInt64.ofBitVec x) r).toBitVec.getLsbD i = x.getLsbD ((i + 64 - r) % 64) := by
     intro i hi
     unfold rotl64
-    have hrm : r % 64 = r := Nat.mod_eq_of_lt hr
-    rw [hrm]
+    rw [Nat.mod_eq_of_lt hr]
     by_cases hr0 : r = 0
     · subst hr0
       simp [Nat.mod_eq_of_lt hi]
-    · have hne : (r == 0) = false := beq_false_of_ne hr0
-      have h64m : (64#64 : BitVec 64).toNat = 64 := rfl
-      have hm1 : ((UInt64.ofNat r).toBitVec % 64).toNat = r := by
-        change (BitVec.ofNat 64 r % 64#64).toNat = r
-        rw [BitVec.toNat_umod, BitVec.toNat_ofNat, h64m]
+    · have hm : ∀ a, a < 64 → ((UInt64.ofNat a).toBitVec % 64#64).toNat = a := fun a ha => by
+        change (BitVec.ofNat 64 a % 64#64).toNat = a
+        rw [BitVec.toNat_umod, BitVec.toNat_ofNat]
+        change a % 2 ^ 64 % 64 = a
         omega
-      have hm2 : ((UInt64.ofNat (64 - r)).toBitVec % 64).toNat = 64 - r := by
-        change (BitVec.ofNat 64 (64 - r) % 64#64).toNat = 64 - r
-        rw [BitVec.toNat_umod, BitVec.toNat_ofNat, h64m]
-        omega
-      simp only [hne, Bool.false_eq_true, ↓reduceIte, UInt64.toBitVec_or,
+      simp only [beq_false_of_ne hr0, Bool.false_eq_true, ↓reduceIte, UInt64.toBitVec_or,
         UInt64.toBitVec_shiftLeft, UInt64.toBitVec_shiftRight, BitVec.getLsbD_or]
-      change ((x <<< ((UInt64.ofNat r).toBitVec % 64).toNat).getLsbD i ||
-        (x >>> ((UInt64.ofNat (64 - r)).toBitVec % 64).toNat).getLsbD i) = _
-      rw [hm1, hm2, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight]
+      change ((x <<< ((UInt64.ofNat r).toBitVec % 64#64).toNat).getLsbD i ||
+        (x >>> ((UInt64.ofNat (64 - r)).toBitVec % 64#64).toNat).getLsbD i) = _
+      rw [hm r hr, hm (64 - r) (by omega), BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight]
       simp only [hi, decide_true, Bool.true_and]
       by_cases hlt : i < r
-      · have hidx : (i + 64 - r) % 64 = 64 - r + i := by omega
-        simp [hlt, hidx]
-      · have hge : 64 ≤ 64 - r + i := by omega
-        have hidx : (i + 64 - r) % 64 = i - r := by omega
-        simp [hlt, hidx, BitVec.getLsbD_of_ge x _ hge]
-  have hrm : r % 64 = r := Nat.mod_eq_of_lt hr
+      · simp [hlt, show (i + 64 - r) % 64 = 64 - r + i by omega]
+      · simp [hlt, show (i + 64 - r) % 64 = i - r by omega,
+          BitVec.getLsbD_of_ge x _ (by omega : 64 ≤ 64 - r + i)]
   unfold rotlBi64
-  rw [hrm]
-  apply Prod.ext
-  · apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    rw [(toBi64_getLsbD _ ⟨i, hi⟩).1, hrotl64 (2 * i) (by omega)]
+  rw [Nat.mod_eq_of_lt hr]
+  refine biPair_ext (fun i hi => ?_) (fun i hi => ?_)
+  · rw [(toBi64_getLsbD _ ⟨i, hi⟩).1, hrotl64 (2 * i) (by omega)]
     by_cases hev : r % 2 = 0
     · simp only [hev, beq_self_eq_true, ↓reduceIte, hrotl32 _ _ i hi,
         (toBi64_getLsbD x ⟨(i + 32 - r / 2 % 32) % 32, Nat.mod_lt _ (by decide)⟩).1]
       congr 1
       omega
-    · have hne : (r % 2 == 0) = false := beq_false_of_ne hev
-      simp only [hne, Bool.false_eq_true, ↓reduceIte, hrotl32 _ _ i hi,
+    · simp only [beq_false_of_ne hev, Bool.false_eq_true, ↓reduceIte, hrotl32 _ _ i hi,
         (toBi64_getLsbD x ⟨(i + 32 - (r / 2 + 1) % 32) % 32, Nat.mod_lt _ (by decide)⟩).2]
       congr 1
       omega
-  · apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    rw [(toBi64_getLsbD _ ⟨i, hi⟩).2, hrotl64 (2 * i + 1) (by omega)]
+  · rw [(toBi64_getLsbD _ ⟨i, hi⟩).2, hrotl64 (2 * i + 1) (by omega)]
     by_cases hev : r % 2 = 0
     · simp only [hev, beq_self_eq_true, ↓reduceIte, hrotl32 _ _ i hi,
         (toBi64_getLsbD x ⟨(i + 32 - r / 2 % 32) % 32, Nat.mod_lt _ (by decide)⟩).2]
       congr 1
       omega
-    · have hne : (r % 2 == 0) = false := beq_false_of_ne hev
-      simp only [hne, Bool.false_eq_true, ↓reduceIte, hrotl32 _ _ i hi,
+    · simp only [beq_false_of_ne hev, Bool.false_eq_true, ↓reduceIte, hrotl32 _ _ i hi,
         (toBi64_getLsbD x ⟨(i + 32 - r / 2 % 32) % 32, Nat.mod_lt _ (by decide)⟩).1]
       congr 1
       omega
@@ -548,22 +455,27 @@ theorem rodataKeccakTables_matches_fips202 :
       (expectedKeccakTableWords.getD (2 * r) 0#32 == (toBi64 (keccakRC.getD r 0).toBitVec).1) &&
       (expectedKeccakTableWords.getD (2 * r + 1) 0#32 ==
         (toBi64 (keccakRC.getD r 0).toBitVec).2)) = true := by decide
-  refine ⟨fun r hrl => ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨fun r hrl => ?_,
+    by
+      rw [show (192 : Nat) = 4 * 48 by decide, hr 48 (by decide)]
+      decide,
+    by
+      rw [show (196 : Nat) = 4 * 49 by decide, hr 49 (by decide)]
+      decide,
+    by
+      rw [show (200 : Nat) = 4 * 50 by decide, hr 50 (by decide)]
+      decide,
+    by
+      rw [show (204 : Nat) = 4 * 51 by decide, hr 51 (by decide)]
+      decide,
+    by
+      rw [show (208 : Nat) = 4 * 52 by decide, hr 52 (by decide)]
+      decide⟩
   · have hall := List.all_eq_true.mp hrc r (List.mem_range.mpr hrl)
     simp only [Bool.and_eq_true, beq_iff_eq] at hall
     rw [show 8 * r + 4 = 4 * (2 * r + 1) by omega, show 8 * r = 4 * (2 * r) by omega,
       hr (2 * r) (by omega), hr (2 * r + 1) (by omega)]
     exact hall
-  · rw [show (192 : Nat) = 4 * 48 by decide, hr 48 (by decide)]
-    decide
-  · rw [show (196 : Nat) = 4 * 49 by decide, hr 49 (by decide)]
-    decide
-  · rw [show (200 : Nat) = 4 * 50 by decide, hr 50 (by decide)]
-    decide
-  · rw [show (204 : Nat) = 4 * 51 by decide, hr 51 (by decide)]
-    decide
-  · rw [show (208 : Nat) = 4 * 52 by decide, hr 52 (by decide)]
-    decide
 
 /-! ## 2. Exact 24-Round Bit-Interleaved `Keccak-f[1600]` Equivalence to FIPS 202 -/
 
@@ -652,13 +564,8 @@ private theorem biAnd_toBi64 (a b : UInt64) :
 
 private theorem biNot_toBi64 (a : UInt64) :
     biNot (toBi64 a.toBitVec) = toBi64 (~~~a).toBitVec := by
-  have h : (~~~a).toBitVec = ~~~a.toBitVec := rfl
-  rw [h, toBi64_not]
+  rw [show (~~~a).toBitVec = ~~~a.toBitVec from rfl, toBi64_not]
   rfl
-
-private theorem rotlBi64_toBi64 (u : UInt64) (r : Nat) (hr : r < 64) :
-    rotlBi64 (toBi64 u.toBitVec) r = toBi64 (rotl64 u r).toBitVec :=
-  (toBi64_rotl64 u.toBitVec r hr).symm
 
 /-- **Exact 24-Round Bit-Interleaved `Keccak-f[1600]` Equivalence to FIPS 202:**
 Executing the bit-interleaved 32-bit `Keccak-f[1600]` permutation used in `mlkem_k{0,1,2}`
@@ -673,48 +580,42 @@ theorem keccakF1600Bi_equiv_fips202 (st : KeccakState) :
     · exact of_decide_eq_true (List.all_eq_true.mp hall idx (List.mem_range.mpr hi))
     · have hlen : keccakRhoOffsets.length = 25 := by decide
       simp [List.getD, hlen, hi]
-  have hTheta : ∀ s : KeccakState, keccakThetaBi (toBiState s) = toBiState (keccakTheta s) := by
-    intro s
-    unfold keccakThetaBi keccakTheta
-    rw [toBiState_map_range]
-    refine List.map_congr_left fun idx _ => ?_
-    simp only [toBiState_getD, laneAtBi_toBiState, biXor_toBi64, rotlBi64_toBi64 _ 1 (by decide)]
-  have hRhoPi : ∀ s : KeccakState, keccakRhoPiBi (toBiState s) = toBiState (keccakRhoPi s) := by
-    intro s
-    unfold keccakRhoPiBi keccakRhoPi
-    rw [toBiState_map_range]
-    refine List.map_congr_left fun idx _ => ?_
-    dsimp only
-    rw [toBiState_getD, rotlBi64_toBi64 _ _ (hrhoLt _)]
-  have hChi : ∀ s : KeccakState, keccakChiBi (toBiState s) = toBiState (keccakChi s) := by
-    intro s
-    unfold keccakChiBi keccakChi
-    rw [toBiState_map_range]
-    refine List.map_congr_left fun idx _ => ?_
-    simp only [laneAtBi_toBiState, biNot_toBi64, biAnd_toBi64, biXor_toBi64]
-  have hIota : ∀ (r : Nat) (s : KeccakState),
-      keccakIotaBi r (toBiState s) = toBiState (keccakIota r s) := by
+  have hrot : ∀ (u : UInt64) (r : Nat), r < 64 →
+      rotlBi64 (toBi64 u.toBitVec) r = toBi64 (rotl64 u r).toBitVec :=
+    fun u r hr => (toBi64_rotl64 u.toBitVec r hr).symm
+  have hRound : ∀ (r : Nat) (s : KeccakState),
+      keccakRoundBi r (toBiState s) = toBiState (keccakRound r s) := by
     intro r s
-    cases s with
+    have hTh : keccakThetaBi (toBiState s) = toBiState (keccakTheta s) := by
+      unfold keccakThetaBi keccakTheta
+      rw [toBiState_map_range]
+      refine List.map_congr_left fun idx _ => ?_
+      simp only [toBiState_getD, laneAtBi_toBiState, biXor_toBi64, hrot _ 1 (by decide)]
+    have hRP : ∀ s', keccakRhoPiBi (toBiState s') = toBiState (keccakRhoPi s') := fun s' => by
+      unfold keccakRhoPiBi keccakRhoPi
+      rw [toBiState_map_range]
+      refine List.map_congr_left fun idx _ => ?_
+      dsimp only
+      rw [toBiState_getD, hrot _ _ (hrhoLt _)]
+    have hCh : ∀ s', keccakChiBi (toBiState s') = toBiState (keccakChi s') := fun s' => by
+      unfold keccakChiBi keccakChi
+      rw [toBiState_map_range]
+      refine List.map_congr_left fun idx _ => ?_
+      simp only [laneAtBi_toBiState, biNot_toBi64, biAnd_toBi64, biXor_toBi64]
+    unfold keccakRoundBi keccakRound
+    rw [hTh, hRP, hCh]
+    cases keccakChi (keccakRhoPi (keccakTheta s)) with
     | nil => rfl
     | cons s0 rest =>
       simp only [toBiState, List.map_cons, keccakIotaBi, keccakIota, biXor,
         UInt64.toBitVec_xor, toBi64_xor]
-  have hRound : ∀ (r : Nat) (s : KeccakState),
-      keccakRoundBi r (toBiState s) = toBiState (keccakRound r s) := fun r s => by
-    unfold keccakRoundBi keccakRound
-    rw [hTheta, hRhoPi, hChi, hIota]
   have hFold : ∀ (rs : List Nat) (s : KeccakState),
       rs.foldl (fun acc r => keccakRoundBi r acc) (toBiState s) =
         toBiState (rs.foldl (fun acc r => keccakRound r acc) s) := by
     intro rs
     induction rs with
-    | nil =>
-      intro _
-      rfl
-    | cons r rest ih =>
-      intro s
-      simp only [List.foldl_cons, hRound r s, ih]
+    | nil => exact fun _ => rfl
+    | cons r rest ih => exact fun s => by simp only [List.foldl_cons, hRound r s, ih]
   exact hFold (List.range 24) st
 
 end
