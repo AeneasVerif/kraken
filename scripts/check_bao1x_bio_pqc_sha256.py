@@ -39,6 +39,7 @@ LEAN_IMAGE_SHARDS = (
     "ImageDataMlKem.lean",
     "ImageDataMlDsaDet.lean",
     "ImageDataMlDsaOther.lean",
+    "BaoWeb2k1p/ImageData2k1p.lean",
 )
 FORBIDDEN_LEFTOVERS = {"w7_p0.S", "w7_p1.S"}
 
