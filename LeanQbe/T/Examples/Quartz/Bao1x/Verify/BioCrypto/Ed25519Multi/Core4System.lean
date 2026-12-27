@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core4PerCore
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_4Bio.EndToEnd
 
 /-!
 # Multi-Core `BioSystem` Safety, Liveness, Refinement & CT of `ed25519_4bio` Phase A
@@ -138,16 +139,16 @@ theorem ed25519_4bio_boot_step_any_core (r : List UInt8) (s0 s1 s2 s3 : Nat) (sy
   obtain ⟨hen, him, hf0, hc0, hc1, hc2, hc3⟩ := hinv
   refine ⟨fun hs0 => ?_, fun hs1 => ?_, fun hs2 => ?_, fun hs3 => ?_⟩
   · obtain ⟨_, hsys, hc'⟩ := ed4_boot_core_step16 ⟨0, by decide⟩ ed25519_4core_c0 sys clk s0
-      0xa56d#16 1706 ed4C0MainPc (by
+      0xad51#16 1684 ed4C0MainPc (by
       rw [hen]
-      rfl) him.1 ed25519_4core_c0_cert bioIsJump16_4c0
+      rfl) him.1 ed25519_4core_c0_cert bioIsJump16_4c0_v2
       (by exact hc0) hs0
     rw [hsys]
     exact ⟨hen, him, hf0, hc', hc1, hc2, hc3⟩
   · obtain ⟨_, hsys, hc'⟩ := ed4_boot_core_step16 ⟨1, by decide⟩ ed25519_4core_c1 sys clk s1
-      0xa54d#16 1698 ed4C1MainPc (by
+      0xad69#16 1690 ed4C1MainPc (by
       rw [hen]
-      rfl) him.2.1 ed25519_4core_c1_cert bioIsJump16_4c1
+      rfl) him.2.1 ed25519_4core_c1_cert bioIsJump16_4c1_v2
       (by exact hc1) hs1
     rw [hsys]
     exact ⟨hen, him, hf0, hc0, hc', hc2, hc3⟩
@@ -162,23 +163,23 @@ theorem ed25519_4bio_boot_step_any_core (r : List UInt8) (s0 s1 s2 s3 : Nat) (sy
         rw [hc2.2.2.1]
         exact fetch_bioCryptoImage_half_of_region _ ed25519_4core_c2 sys.shared him.2.2.1
           ed25519_4core_c2_cert (by decide) (by decide) 4 0x006f#16 (by decide) (by decide) rfl
-      have h4w : bioFetchWord32 ⟨2, by decide⟩ sys.shared sys.cores.e2.pc = 0x4a10006f#32 := by
+      have h4w : bioFetchWord32 ⟨2, by decide⟩ sys.shared sys.cores.e2.pc = 0x4810006f#32 := by
         rw [hc2.2.2.1]
         exact fetch_bioCryptoImage_word32_of_region _ ed25519_4core_c2 sys.shared him.2.2.1
-          ed25519_4core_c2_cert (by decide) (by decide) 4 0x006f#16 0x4a10#16
+          ed25519_4core_c2_cert (by decide) (by decide) 4 0x006f#16 0x4810#16
           (by decide) (by decide) rfl rfl
       have hstep := stepCore_jal32_to ⟨2, by decide⟩ sys.cores.e2 sys.shared
-        { quantum := false, clkCount := clk } 0x4a10006f#32 3232 ed4C2MainPc
-        hc2.1 hc2.2.1 (hc2.2.2.1 ▸ by decide) h4 h4w bioIsJump32_4c2 (hc2.2.2.1 ▸ by decide)
+        { quantum := false, clkCount := clk } 0x4810006f#32 3200 ed4C2MainPc
+        hc2.1 hc2.2.1 (hc2.2.2.1 ▸ by decide) h4 h4w bioIsJump32_4c2_v2 (hc2.2.2.1 ▸ by decide)
       rw [stepSystem_coreStep_of_stepCore sys ⟨2, by decide⟩ clk _ _ _
         (by
       rw [hen]
       rfl) (by exact hstep)]
       exact ⟨hen, him, hf0, hc0, hc1, ⟨hc2.1, hc2.2.1, rfl, hc2.2.2.2⟩, hc3⟩
   · obtain ⟨_, hsys, hc'⟩ := ed4_boot_core_step16 ⟨3, by decide⟩ ed25519_4core_c3 sys clk s3
-      0xa59d#16 1638 ed4C3MainPc (by
+      0xad81#16 1616 ed4C3MainPc (by
       rw [hen]
-      rfl) him.2.2.2 ed25519_4core_c3_cert bioIsJump16_4c3
+      rfl) him.2.2.2 ed25519_4core_c3_cert bioIsJump16_4c3_v2
       (by exact hc3) hs3
     rw [hsys]
     exact ⟨hen, him, hf0, hc0, hc1, hc2, hc'⟩
@@ -211,18 +212,18 @@ theorem ed25519_4bio_boot_reaches_main (r : List UInt8) (clk : BitVec 30) :
     (.cons rfl (.cons rfl (.cons rfl (.cons rfl (.nil _)))))))), h8⟩
 
 /-- Real-`stepSystem` multi-core Phase 4 `f_sign -> x19` handoff: Core 3 pushes `f_sign` from
-`a5 (X15)` to `FIFO3` at `0x0774` (entering park loop `0x0776`), and Core 2 pops `f_sign` into
-`a4 (X14)` from `FIFO3` at `0x0e32` with zero race or FIFO contention. -/
+`a5 (X15)` to `FIFO3` at `0x075e`, and Core 2 pops `f_sign` into `a4 (X14)` from `FIFO3` at
+`0x0e22` with zero race or FIFO contention. -/
 theorem ed25519_4bio_system_fsign_x19_handoff (sys : BioSystem) (clk : BitVec 30)
     (hen : sys.coreEnabled = Vec4.replicate true) (him : ed4ImemsLoaded sys.shared)
     (h3nt : sys.cores.e3.trapped = false) (h3np : sys.cores.e3.pendingWb = none)
-    (h3pc : sys.cores.e3.pc = 0x0774#32)
+    (h3pc : sys.cores.e3.pc = 0x075e#32)
     (h2nt : sys.cores.e2.trapped = false) (h2np : sys.cores.e2.pendingWb = none)
-    (h2pc : sys.cores.e2.pc = 0x0e32#32)
+    (h2pc : sys.cores.e2.pc = 0x0e22#32)
     (hf3empty : sys.shared.fifos.e3.entries = []) :
     ∃ sys',
       BioSystemSteps [.coreStep ⟨3, by decide⟩ clk, .coreStep ⟨2, by decide⟩ clk] sys sys' ∧
-      sys'.cores.e3.pc = ed4C3ParkPc ∧ sys'.cores.e2.pc = 0x0e34#32 ∧
+      sys'.cores.e3.pc = 0x0760#32 ∧ sys'.cores.e2.pc = 0x0e24#32 ∧
       sys'.cores.e2.regs.X14 = sys.cores.e3.regs.X15 ∧ sys'.shared.fifos.e3.entries = [] := by
   let env : BioCoreEnv := { quantum := false, clkCount := clk }
   have hw3 : (sys.shared.fifos.get ⟨3, by decide⟩).writable = true := by
@@ -276,15 +277,15 @@ theorem ed25519_4bio_system_fsign_x19_handoff (sys : BioSystem) (clk : BitVec 30
     rfl
   · simp only [hsys2, Vec4.set]
 
-/-- Real-`stepSystem` Phase 5 completion: Core 2 signals `ev2` (mask 4) at `0x0ea2` and enters
-park loop `0x0ea4`; Core 0 wakes from `c0_wait_ev2` (`0x0660..0x0666`), returns to `0x0768`,
+/-- Real-`stepSystem` Phase 5 completion: Core 2 signals `ev2` (mask 4) at `0x0e92` and enters
+park loop `0x0e94`; Core 0 wakes from `c0_wait_ev` (`0x0644..0x064a`), returns to `0x0762`,
 and traps cleanly (`trapped = true`) in 6 `BioSystemSteps`. -/
 theorem ed25519_4bio_system_phase5_ev2_halt (sys : BioSystem) (clk : BitVec 30)
     (hen : sys.coreEnabled = Vec4.replicate true) (him : ed4ImemsLoaded sys.shared)
     (h2nt : sys.cores.e2.trapped = false) (h2np : sys.cores.e2.pendingWb = none)
-    (h2pc : sys.cores.e2.pc = 0x0ea2#32) (h2a0 : sys.cores.e2.regs.X10 = 4#32)
+    (h2pc : sys.cores.e2.pc = 0x0e92#32) (h2a0 : sys.cores.e2.regs.X10 = 4#32)
     (h0nt : sys.cores.e0.trapped = false) (h0np : sys.cores.e0.pendingWb = none)
-    (h0pc : sys.cores.e0.pc = 0x0660#32) (h0a0 : sys.cores.e0.regs.X10 = 4#32)
+    (h0pc : sys.cores.e0.pc = 0x0644#32) (h0a0 : sys.cores.e0.regs.X10 = 4#32)
     (h0ra : sys.cores.e0.regs.X1 = ed4C0HaltPc)
     (hev0 : sys.shared.eventBits = 0#24) :
     ∃ sys',
@@ -316,18 +317,18 @@ theorem ed25519_4bio_system_phase5_ev2_halt (sys : BioSystem) (clk : BitVec 30)
       exact h0a0
     rw [ha0]
     exact bit_and_aggregatedEvents_ne_zero sys1.shared 2 (by decide) hbit2
-  have h4 := stepSystem_waitEv_subroutine ⟨0, by decide⟩ sys1 clk 0x0660#32
+  have h4 := stepSystem_waitEv_subroutine ⟨0, by decide⟩ sys1 clk 0x0644#32
     (by
       rw [hen]
       rfl) (by exact h0nt) (by exact h0np) (by exact h0pc) (by decide)
     (fetch_bioCryptoImage_half_of_region ⟨0, by decide⟩ ed25519_4core_c0 sys1.shared him.1
-      ed25519_4core_c0_cert (by decide) (by decide) 0x0660 0x8daa#16 (by decide) (by decide) rfl)
+      ed25519_4core_c0_cert (by decide) (by decide) 0x0644 0x8daa#16 (by decide) (by decide) rfl)
     (fetch_bioCryptoImage_half_of_region ⟨0, by decide⟩ ed25519_4core_c0 sys1.shared him.1
-      ed25519_4core_c0_cert (by decide) (by decide) 0x0662 0x85fa#16 (by decide) (by decide) rfl)
+      ed25519_4core_c0_cert (by decide) (by decide) 0x0646 0x85fa#16 (by decide) (by decide) rfl)
     (fetch_bioCryptoImage_half_of_region ⟨0, by decide⟩ ed25519_4core_c0 sys1.shared him.1
-      ed25519_4core_c0_cert (by decide) (by decide) 0x0664 0x8eaa#16 (by decide) (by decide) rfl)
+      ed25519_4core_c0_cert (by decide) (by decide) 0x0648 0x8eaa#16 (by decide) (by decide) rfl)
     (fetch_bioCryptoImage_half_of_region ⟨0, by decide⟩ ed25519_4core_c0 sys1.shared him.1
-      ed25519_4core_c0_cert (by decide) (by decide) 0x0666 0x8082#16 (by decide) (by decide) rfl)
+      ed25519_4core_c0_cert (by decide) (by decide) 0x064a 0x8082#16 (by decide) (by decide) rfl)
     hagg
   let c0' : BioCoreState :=
     { sys1.cores.e0 with
@@ -546,6 +547,40 @@ theorem ed25519_4bio_uniform_pc_ct (r₁ r₂ : List UInt8) (clk : BitVec 30) :
   exact ⟨hc01.2.2.1.trans hc02.2.2.1.symm, hc11.2.2.1.trans hc12.2.2.1.symm,
     hc21.2.2.1.trans hc22.2.2.1.symm, hc31.2.2.1.trans hc32.2.2.1.symm,
     hc01.2.2.1, hc11.2.2.1, hc21.2.2.1, hc31.2.2.1⟩
+
+/-! ## 3. Full Instruction-by-Instruction 4-Core `Ed25519_4Bio` Re-Exports (P0-1..P0-5, P1-8) -/
+
+/-- Full instruction-by-instruction 4-core non-vacuity witness (`Ed25519_4Bio.EndToEnd`, P1-8). -/
+abbrev ed25519_4bio_full_init_exists := @Ed25519_4Bio.ed25519_4bio_init_exists
+
+/-- Full instruction-by-instruction 4-core constructive `.coreStep`-only reachability
+(Core 0 `trapped = true`, all auxiliary cores `cid ≠ 0` untrapped, exact RFC 8032 output, P0-1). -/
+abbrev ed25519_4bio_full_reaches_done := @Ed25519_4Bio.ed25519_4bio_reaches_done
+
+/-- Full instruction-by-instruction arbitrary-interleaving `Safely` theorem (P0-1). -/
+abbrev ed25519_4bio_full_safely := @Ed25519_4Bio.ed25519_4bio_safely
+
+/-- Full instruction-by-instruction decidable-certificate Kahn progress witness (P0-2). -/
+abbrev ed25519_4bio_full_kahn_progress := @Ed25519_4Bio.ed25519_4bio_kahn_progress
+
+/-- Full instruction-by-instruction real `CoreFair` scheduler-fairness termination (P0-2). -/
+abbrev ed25519_4bio_full_fair_terminates_of_coreFair :=
+  @Ed25519_4Bio.ed25519_4bio_fair_terminates_of_coreFair
+
+/-- Full instruction-by-instruction 4-core fabricated 1,202-FF `qPicoRv32` RTL lift (P0-3). -/
+abbrev ed25519_4bio_full_qPicoRv32 := @Ed25519_4Bio.ed25519_4bio_qPicoRv32_full_run
+
+/-- Full instruction-by-instruction from-reset 4-core fabricated `qPicoRv32` RTL lift (P0-3). -/
+abbrev ed25519_4bio_full_qPicoRv32_from_reset := @Ed25519_4Bio.ed25519_4bio_qPicoRv32_from_reset
+
+/-- Per-core `qPicoRv32` / `qImemRam` IMEM framing for all 4 cores (P0-3). -/
+abbrev ed25519_4bio_full_qPicoRv32_imem_frame := @Ed25519_4Bio.ed25519_4bio_qPicoRv32_imem_frame
+
+/-- Zero-stall 4-core step-status CT along `waveSched` (P0-5). -/
+abbrev ed25519_4bio_full_wave_status_ct := @Ed25519_4Bio.ed25519_4bio_wave_status_ct
+
+/-- Hardware-aligned `picoStepCycles` 4-core constant-time bundle (P0-5). -/
+abbrev ed25519_4bio_full_ct_bundle := @Ed25519_4Bio.ed25519_4bio_ct_bundle
 
 end
 

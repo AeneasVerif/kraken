@@ -92,11 +92,11 @@ c2_push_x17:
     ret
     .align 1
 c2_push_x18:
-    FIFO_PUSH x18, a0
+    FIFO_PUSH_C x18, a0
     ret
     .align 1
 c2_push_x19:
-    FIFO_PUSH x19, a0
+    FIFO_PUSH_C x19, a0
     ret
 
 /* c2_get_cmd: a0 = j (0..21), a1 = is_hi (0 or 1) -> a0 = (neg_bit<<31)|(is_hi<<10)|(idx<<5) */
@@ -195,6 +195,8 @@ c2_madd:
     j       5f
 5:
     jal     ra, c2_push_x19     /* a0 still sp+68 = G_eff -> C1 */
+    li      a0, 256             /* signal ev8 (G_eff ready on x19 for C1) */
+    mv      x28, a0
 
     .option norvc
     mv      a0, sp              /* Z' = F_eff * G_eff */
@@ -267,6 +269,8 @@ main:
     bnez    a2, .Lc2_shr
     lw      a3, 172(sp)
     srli    a3, a3, 1
+    slli    t0, t0, 31          /* preserve carry bit 256 of r + L into bit 255 of k>>1 */
+    or      a3, a3, t0
     sw      a3, 172(sp)
     li      a3, 128             /* bit 263 = 1 (1 << 7 in b[8]) */
     sw      a3, 176(sp)
@@ -277,6 +281,8 @@ main:
     jal     ra, c2_get_cmd
     mv      x16, a0
     mv      x17, a0
+    li      a3, 192             /* signal ev6 | ev7 (cmd_hi_21 ready on x16 & x17) */
+    mv      x28, a3
 
     /* Set Z = 4 at 0..31(sp) */
     mv      a0, sp
@@ -296,12 +302,10 @@ main:
     mv      s1, a0
     li      a0, 4
     jal     ra, c2_wait_ev
-    mv      x16, s1
-    mv      x17, s1
-    mv      x19, s1
+    mv      a0, s1
+    jal     ra, c2_bcast_cmd
 
     /* j = 21 madd_lo (precomputes cmd_hi(20) -> 188(sp) during C3 idle wait!) */
-    mv      a0, s1
     li      a1, 20
     li      a2, 1
     jal     ra, c2_madd
@@ -326,21 +330,19 @@ main:
     addi    a1, sp, 32
     addi    a2, sp, 68
     jal     ra, fe_mul
+    li      a0, 16              /* wait ev4 (C0 drained pt_dbl E_neg <- x17; FIFOs clear) */
+    jal     ra, c2_wait_ev
 
     /* madd_hi: broadcast precomputed cmd_hi(j) in 9 cyc, precompute cmd_lo(j) while idle! */
     lw      a0, 188(sp)
-    mv      x16, a0
-    mv      x17, a0
-    mv      x19, a0
+    jal     ra, c2_bcast_cmd
     lw      a1, 180(sp)         /* next_j = j */
     li      a2, 0               /* next_is_hi = 0 (cmd_lo) */
     jal     ra, c2_madd
 
     /* madd_lo: broadcast precomputed cmd_lo(j) in 9 cyc, precompute cmd_hi(j-1) while idle! */
     lw      a0, 188(sp)
-    mv      x16, a0
-    mv      x17, a0
-    mv      x19, a0
+    jal     ra, c2_bcast_cmd
     lw      a1, 180(sp)
     addi    a1, a1, -1          /* next_j = j - 1 (<0 on j==0 skips!) */
     li      a2, 1               /* next_is_hi = 1 (cmd_hi) */
@@ -416,13 +418,17 @@ main:
     add     t0, t0, a1
     mv      x19, a4             /* u, v -> C3 FIRST (wakes sg_limb0 immediately!) */
     mv      x19, gp
+    li      a3, 16              /* wait ev4 (C0 drained e0/e_prev <- x16; x16/x17 clear) */
+    mv      x27, a3
+    mv      a1, x30
+    mv      x29, a3
     beqz    t2, .Lc2_sg_done    /* t2 still holds rem (0 on iter 20) — zero 180(sp) reload! */
     mv      x19, t0             /* q, r -> C3 */
     mv      x19, t1
-    mv      x16, a4             /* u, v -> C0 (overlaps C3 sg_limb0!) */
-    mv      x16, gp
-    mv      x17, t0             /* q, r -> C1 (overlaps C3 sg_limb0!) */
+    mv      x17, t0             /* q, r -> C1 FIRST (race-free: C1 blocks on d<-x17!) */
     mv      x17, t1
+    mv      x16, a4             /* u, v -> C0 SECOND (wakes C0 -> d -> x17 after q,r!) */
+    mv      x16, gp
     mv      a1, x18             /* f0 <- C3 (170 cyc fast-path!) */
     mv      a2, x18             /* g0 <- C3 */
     j       .Lc2_sg_loop
@@ -431,6 +437,8 @@ main:
     c.nop
     mv      x16, a4             /* final u, v -> C0 */
     mv      x16, gp
+    li      a0, 8               /* wait ev3 (C3 popped u20,v20 & pushed f_sign -> x19) */
+    jal     ra, c2_wait_ev
     mv      a4, x19             /* pop final f'[2] sign <- C3 via x19! */
     sw      a4, 192(sp)
 
@@ -497,5 +505,14 @@ main:
 
 .Lc2_done:
     j       .Lc2_done
+
+    .align 1
+c2_bcast_cmd:
+    mv      x16, a0
+    mv      x17, a0
+    mv      x19, a0
+    li      a3, 704             /* signal ev6 | ev7 | ev9 (cmd ready on x16, x17 & x19) */
+    mv      x28, a3
+    ret
 
 #include "ed25519_4core_tables.inc"

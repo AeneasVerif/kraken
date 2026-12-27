@@ -7,7 +7,6 @@
 #define FIFO_POP_REG  x17
 #define FIFO_PUSH_REG x16
 #define MUL_FAST_J0
-#define RED_2X_REG
 #define NEED_SAFEGCD_DE_COMPACT
 #define NEED_TABLE_YPX
 #define MUL_A_FIFO x19
@@ -52,6 +51,12 @@ c1_zero8:
     addi    a1, a1, -1
     bnez    a1, 1b
     ret
+    .align 1
+c1_wait_ev:
+    mv      x27, a0
+    mv      a1, x30
+    mv      x29, a0
+    ret
     .balign 4
 c1_addsub_ct:
     bltz    a4, 2f
@@ -63,6 +68,8 @@ c1_addsub_ct:
     .align 1
 c1_madd:
     sw      ra, 72(sp)
+    li      a0, 128             /* wait ev7 (C2 pushed cmd -> x16 & x17) */
+    jal     ra, c1_wait_ev
     mv      a4, x17             /* cmd <- C2 */
     sw      a4, 68(sp)
 
@@ -100,6 +107,8 @@ c1_madd:
     li      a0, 2               /* signal ev1 to C3 */
     mv      x28, a0
 1:
+    li      a0, 256             /* wait ev8 (G_eff ready on x19; C3 popped cmd) */
+    jal     ra, c1_wait_ev
     mv      a0, sp              /* Y' = G (popped directly <- x19!) * H (sp+32) */
     addi    a2, sp, 32
     lw      ra, 72(sp)
@@ -110,6 +119,8 @@ main:
     addi    sp, sp, -80
 
     /* === j = 21 Init from T_hi[idx_21] === */
+    li      a0, 128             /* wait ev7 (C2 pushed cmd_hi_21 -> x16 & x17) */
+    jal     ra, c1_wait_ev
     mv      a4, x17             /* cmd_hi_21 <- C2 */
     andi    a3, a4, 0x7ff
     addi    a1, a3, %lo(tbl_ypx)/* a1 = &tbl_ypx[idx] */
@@ -148,6 +159,8 @@ main:
     jal     ra, fe_add_fifo
     addi    a0, sp, 32          /* pop G_neg[0..7] <- x17 (C0) FIRST (drains x17 before C3 E_neg!) */
     jal     ra, c1_pop_x17
+    li      a0, 4               /* signal ev2 to C0 (G_neg drained from x17!) */
+    mv      x28, a0
     lw      a4, 28(sp)          /* push H'[7] FIRST -> x19 (C3) */
     mv      x19, a4
     addi    a0, sp, -4          /* Duff's-2x push H'[0..6] -> x19 (C3) */
