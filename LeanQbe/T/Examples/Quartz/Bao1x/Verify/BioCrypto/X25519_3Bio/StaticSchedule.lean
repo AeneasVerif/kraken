@@ -9,20 +9,6 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_3Bio.Core0
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_3Bio.Core1Driver
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_3Bio.Core2Driver
 
-/-!
-# Static 3-Core Kahn Certificate for `x25519_3bio` (`X25519_3Bio.StaticSchedule`)
-
-Constructs the purely static, secret-independent `StaticKahn3` certificate (`x25519StaticKahn3`)
-for the 3-core Baochip-1x BIO X25519 firmware (`x25519_3core_c{0,1,2}`), proving:
-1. Exact tag/PC projections from every per-core `CoreExec` event list to secret-independent
-   `c{0,1,2}Tags` / `c{0,1,2}Pcs`.
-2. Single-core monotone FIFO/event profiles for Cores `0, 1, 2`.
-3. Arbitrary-interleaving inductive invariant `x25519SInv` discharging FIFO depth bounds,
-   event-bit discipline, exact global push/pop indices, `waitEv` observations, and completion
-   FIFO states (`outF2Base = 8519`, `lastF3Idx = 6128`).
-4. Concrete `.coreStep`-only unblocked `StaticWave` advancing `(0, 0, 0)` to `(N0, N1, N2)`.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_3Bio
@@ -33,15 +19,12 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa
 
 /-! ## 1. Tag Projection & Generic `List.count` / `allLocal` / `StaticWave` Helpers -/
 
-/-- Map 24-bit event bitmask (`1, 2, 4`) to `Fin 3`. -/
 def mask24ToFin3 (m : BitVec 24) : Fin 3 :=
   if m == 1#24 then 0 else if m == 2#24 then 1 else 2
 
-/-- Map 32-bit event bitmask (`1, 2, 4`) to `Fin 3`. -/
-def mask32ToFin3 (m : BitVec 32) : Fin 3 :=
+def mask32ToFin3 (m : W32) : Fin 3 :=
   if m == 1#32 then 0 else if m == 2#32 then 1 else 2
 
-/-- Project a concrete `CommEvent` to its secret-independent `CommTag`. -/
 def evToTag : CommEvent → CommTag
   | .local => .local
   | .push f _ => .push f
@@ -52,19 +35,16 @@ def evToTag : CommEvent → CommTag
   | .readClk _ => .readClk
   | .halt => .halt
 
-/-- Extract static `(pc, CommTag)` skeleton from a concrete event list. -/
-noncomputable def evsToSpec (evs : List (BitVec 32 × CommEvent)) : List (BitVec 32 × CommTag) :=
+noncomputable def evsToSpec (evs : List (W32 × CommEvent)) : List (W32 × CommTag) :=
   evs.map fun e => (e.1, evToTag e.2)
 
-/-- Predicate: every entry in a concrete event list is `.local`. -/
-def AllLocalEvs (evs : List (BitVec 32 × CommEvent)) : Prop :=
+def AllLocalEvs (evs : List (W32 × CommEvent)) : Prop :=
   ∀ e ∈ evs, e.2 = .local
 
-/-- Predicate: every tag in a tag list is `.local`. -/
 def AllLocalTags (ts : List CommTag) : Prop :=
   ∀ t ∈ ts, t = .local
 
-theorem allLocalTags_of_evs {evs : List (BitVec 32 × CommEvent)} (h : AllLocalEvs evs) :
+theorem allLocalTags_of_evs {evs : List (W32 × CommEvent)} (h : AllLocalEvs evs) :
     AllLocalTags (evs.map fun e => evToTag e.2) := by
   intro t ht
   obtain ⟨e, he, rfl⟩ := List.mem_map.mp ht
@@ -75,20 +55,20 @@ theorem allLocalTags_replicate (n : Nat) : AllLocalTags (List.replicate n CommTa
   intro t ht
   exact List.eq_of_mem_replicate ht
 
-theorem allLocalEvs_map_local (pcs : List Nat) (f : Nat → BitVec 32) :
+theorem allLocalEvs_map_local (pcs : List Nat) (f : Nat → W32) :
     AllLocalEvs (pcs.map fun p => (f p, CommEvent.local)) := by
   intro e he
   obtain ⟨_, _, rfl⟩ := List.mem_map.mp he
   rfl
 
-theorem allLocalEvs_append {a b : List (BitVec 32 × CommEvent)}
+theorem allLocalEvs_append {a b : List (W32 × CommEvent)}
     (ha : AllLocalEvs a) (hb : AllLocalEvs b) : AllLocalEvs (a ++ b) := by
   intro e he
   rcases List.mem_append.mp he with h | h
   · exact ha e h
   · exact hb e h
 
-theorem allLocalEvs_flatten_replicate {a : List (BitVec 32 × CommEvent)} (n : Nat)
+theorem allLocalEvs_flatten_replicate {a : List (W32 × CommEvent)} (n : Nat)
     (ha : AllLocalEvs a) : AllLocalEvs (List.replicate n a).flatten := by
   intro e he
   obtain ⟨l, hl, hel⟩ := List.mem_flatten.mp he
@@ -280,35 +260,30 @@ theorem allLocal_c2SgInitEvs : AllLocalEvs c2SgInitEvs :=
 
 /-! ## 3. Canonical Secret-Independent Event Traces (`c0`, `c1`, `c2`) -/
 
-/-- Ladder round `r ∈ [0, 255)` tail kind on Core 0 (`0`: inner > 1, `1`: reload, `2`: exit). -/
 def c0LadderTailKind (r : Nat) : Nat :=
   if (254 - r) % 32 != 0 then 0 else if 0 < (254 - r) / 32 then 1 else 2
 
-/-- Ladder round `r` alternating event bit (`2` on even rounds, `4` on odd rounds). -/
-def ladderEvBit (r : Nat) : BitVec 32 :=
+def ladderEvBit (r : Nat) : W32 :=
   if r % 2 = 0 then 2#32 else 4#32
 
-/-- Ladder round `r` expected `waitEv` observation (`3` on even rounds, `5` on odd rounds). -/
-def ladderWaitObs (r : Nat) : BitVec 32 :=
+def ladderWaitObs (r : Nat) : W32 :=
   if r % 2 = 0 then 3#32 else 5#32
 
-/-- Zero 8-word template list for constructing secret-independent tag/PC traces. -/
-def z8 : List (BitVec 32) := List.replicate 8 0#32
+def z8 : List W32 := List.replicate 8 0#32
 
-/-- Canonical zero-data event trace for Core 0. -/
-noncomputable def c0RefStageA : List (BitVec 32 × CommEvent) := c0StageAEvs z8 z8
-noncomputable def c0RefStageBInit : List (BitVec 32 × CommEvent) := c0StageBInitEvs 0#30 z8
-noncomputable def c0RefLadderRound (r : Nat) : List (BitVec 32 × CommEvent) :=
+noncomputable def c0RefStageA : List (W32 × CommEvent) := c0StageAEvs z8 z8
+noncomputable def c0RefStageBInit : List (W32 × CommEvent) := c0StageBInitEvs 0#30 z8
+noncomputable def c0RefLadderRound (r : Nat) : List (W32 × CommEvent) :=
   c0LadderRoundEvs 0#32 (ladderEvBit r) (ladderWaitObs r) z8 z8 z8 z8 z8 z8 z8 (c0LadderTailKind r)
-noncomputable def c0RefFswSgInit : List (BitVec 32 × CommEvent) :=
+noncomputable def c0RefFswSgInit : List (W32 × CommEvent) :=
     c0FinalSwapSgInitEvs 0#32 z8 z8 z8
-noncomputable def c0RefSgFull (rem : Nat) : List (BitVec 32 × CommEvent) :=
+noncomputable def c0RefSgFull (rem : Nat) : List (W32 × CommEvent) :=
   c0SgRoundFullEvs rem 0#32 0#32 0#32 0#32 0#32 0#32
-noncomputable def c0RefSgLast : List (BitVec 32 × CommEvent) := c0SgRoundLastEvs 0#32 0#32 0#32
-noncomputable def c0RefStageBFin : List (BitVec 32 × CommEvent) := c0StageBFinishEvs z8 z8 0#32
-noncomputable def c0RefStageC : List (BitVec 32 × CommEvent) := c0StageCEvs 0#30 0#30
+noncomputable def c0RefSgLast : List (W32 × CommEvent) := c0SgRoundLastEvs 0#32 0#32 0#32
+noncomputable def c0RefStageBFin : List (W32 × CommEvent) := c0StageBFinishEvs z8 z8 0#32
+noncomputable def c0RefStageC : List (W32 × CommEvent) := c0StageCEvs 0#30 0#30
 
-noncomputable def c0RefStageB : List (BitVec 32 × CommEvent) :=
+noncomputable def c0RefStageB : List (W32 × CommEvent) :=
   c0RefStageBInit ++
   (List.ofFn fun r : Fin 255 => c0RefLadderRound r.val).flatten ++
   c0RefFswSgInit ++
@@ -316,39 +291,37 @@ noncomputable def c0RefStageB : List (BitVec 32 × CommEvent) :=
   c0RefSgLast ++
   c0RefStageBFin
 
-noncomputable def c0RefAll : List (BitVec 32 × CommEvent) :=
+noncomputable def c0RefAll : List (W32 × CommEvent) :=
   c0RefStageA ++ c0RefStageB ++ c0RefStageC
 
-/-- Canonical zero-data event trace for Core 1. -/
-noncomputable def c1RefStart : List (BitVec 32 × CommEvent) := c1StartToLoopEvs 1#32 z8
-noncomputable def c1RefLadderRound : List (BitVec 32 × CommEvent) :=
+noncomputable def c1RefStart : List (W32 × CommEvent) := c1StartToLoopEvs 1#32 z8
+noncomputable def c1RefLadderRound : List (W32 × CommEvent) :=
   c1LadderRoundEvs 0#32 z8 z8 z8 z8 z8 z8 z8 z8 z8 z8 z8
-noncomputable def c1RefFswSgInit : List (BitVec 32 × CommEvent) :=
+noncomputable def c1RefFswSgInit : List (W32 × CommEvent) :=
   c1FinalSwapEvs 0#32 z8 z8 z8 z8 ++ c1SgInitEvs 0#32
-noncomputable def c1RefSgFull : List (BitVec 32 × CommEvent) :=
+noncomputable def c1RefSgFull : List (W32 × CommEvent) :=
   c1SgRoundFullEvs 0#32 0#32 0#32 0#32 0#32 0#32
-noncomputable def c1RefSgLast : List (BitVec 32 × CommEvent) := c1SgRoundLastEvs 0#32 0#32
+noncomputable def c1RefSgLast : List (W32 × CommEvent) := c1SgRoundLastEvs 0#32 0#32
 
-noncomputable def c1RefAll : List (BitVec 32 × CommEvent) :=
+noncomputable def c1RefAll : List (W32 × CommEvent) :=
   c1RefStart ++
   (List.replicate 255 c1RefLadderRound).flatten ++
   c1RefFswSgInit ++
   (List.replicate 19 c1RefSgFull).flatten ++
   c1RefSgLast
 
-/-- Canonical zero-data event trace for Core 2. -/
-noncomputable def c2RefStart : List (BitVec 32 × CommEvent) := c2StartToLoopEvs z8
-noncomputable def c2RefLadderRound (r : Nat) : List (BitVec 32 × CommEvent) :=
+noncomputable def c2RefStart : List (W32 × CommEvent) := c2StartToLoopEvs z8
+noncomputable def c2RefLadderRound (r : Nat) : List (W32 × CommEvent) :=
   c2LadderRoundEvs 0#32 (ladderEvBit r) z8 z8 z8 z8 z8 z8
-noncomputable def c2RefFswSgInit : List (BitVec 32 × CommEvent) :=
+noncomputable def c2RefFswSgInit : List (W32 × CommEvent) :=
   c2FinalSwapFreezeEvs 0#32 z8 z8 z8 ++ c2SgInitEvs
-noncomputable def c2RefSgPairFull : List (BitVec 32 × CommEvent) :=
+noncomputable def c2RefSgPairFull : List (W32 × CommEvent) :=
   c2SgPairFullEvs 0#32 0#32 0#32 0#32 0#32 0#32 0#32 0#32
-noncomputable def c2RefSgPairLast : List (BitVec 32 × CommEvent) :=
+noncomputable def c2RefSgPairLast : List (W32 × CommEvent) :=
   c2SgPairLastEvs 0#32 0#32 0#32 0#32 0#32 0#32
-noncomputable def c2RefFin : List (BitVec 32 × CommEvent) := c2FinishOutEvs 0#32 z8 z8 z8
+noncomputable def c2RefFin : List (W32 × CommEvent) := c2FinishOutEvs 0#32 z8 z8 z8
 
-noncomputable def c2RefAll : List (BitVec 32 × CommEvent) :=
+noncomputable def c2RefAll : List (W32 × CommEvent) :=
   c2RefStart ++
   (List.ofFn fun r : Fin 255 => c2RefLadderRound r.val).flatten ++
   c2RefFswSgInit ++
@@ -356,10 +329,9 @@ noncomputable def c2RefAll : List (BitVec 32 × CommEvent) :=
   c2RefSgPairLast ++
   c2RefFin
 
-/-- Static PC and `CommTag` lists extracted directly from the canonical zero-data traces. -/
-noncomputable def c0Pcs : List (BitVec 32) := c0RefAll.map Prod.fst
-noncomputable def c1Pcs : List (BitVec 32) := c1RefAll.map Prod.fst
-noncomputable def c2Pcs : List (BitVec 32) := c2RefAll.map Prod.fst
+noncomputable def c0Pcs : List W32 := c0RefAll.map Prod.fst
+noncomputable def c1Pcs : List W32 := c1RefAll.map Prod.fst
+noncomputable def c2Pcs : List W32 := c2RefAll.map Prod.fst
 
 noncomputable def c0Tags : List CommTag := c0RefAll.map fun e => evToTag e.2
 noncomputable def c1Tags : List CommTag := c1RefAll.map fun e => evToTag e.2
@@ -371,11 +343,9 @@ theorem c2Pcs_len : c2Pcs.length = c2Tags.length := by simp [c2Pcs, c2Tags]
 
 /-! ## 4. Non-Local Skeleton Projection (`nonLoc` & `nonLocBefore`) -/
 
-/-- Strip all `.local` tags from a tag list, leaving only communication / clock / halt ops. -/
 def nonLoc (ts : List CommTag) : List CommTag :=
   ts.filter (· != .local)
 
-/-- Number of non-local ops strictly before step index `p` in `ts`. -/
 def nonLocBefore (ts : List CommTag) (p : Nat) : Nat :=
   (nonLoc (ts.take p)).length
 
@@ -393,7 +363,7 @@ theorem nonLoc_of_allLocal {ts : List CommTag} (h : AllLocalTags ts) : nonLoc ts
   intro t ht
   simp [h t ht]
 
-theorem nonLoc_of_allLocalEvs {evs : List (BitVec 32 × CommEvent)} (h : AllLocalEvs evs) :
+theorem nonLoc_of_allLocalEvs {evs : List (W32 × CommEvent)} (h : AllLocalEvs evs) :
     nonLoc (evs.map fun e => evToTag e.2) = [] :=
   nonLoc_of_allLocal (allLocalTags_of_evs h)
 
@@ -452,7 +422,8 @@ theorem nonLoc_getElem_of_ne_local (ts : List CommTag) {p : Nat} (hp : p < ts.le
         = nonLoc (ts.take p ++ (ts[p]'hp :: ts.drop (p + 1))) := congrArg nonLoc hEq
       _ = nonLoc (ts.take p) ++ nonLoc (ts[p]'hp :: ts.drop (p + 1)) := nonLoc_append _ _
       _ = nonLoc (ts.take p) ++ (ts[p]'hp :: nonLoc (ts.drop (p + 1))) := by
-            congr 1; simp only [nonLoc, List.filter_cons, bne_iff_ne.mpr hne, ↓reduceIte]
+            congr 1
+            simp only [nonLoc, List.filter_cons, bne_iff_ne.mpr hne, ↓reduceIte]
   have hlt : nonLocBefore ts p < (nonLoc ts).length := by
     rw [hSplit, List.length_append, List.length_cons]
     unfold nonLocBefore
@@ -472,7 +443,6 @@ theorem nonLocBefore_mono (ts : List CommTag) {p q : Nat} (h : p ≤ q) :
   rw [hEq, nonLoc_append, List.length_append]
   omega
 
-/-- Exact compact non-local tag lists for each phase of Cores 0, 1, 2. -/
 def c0NlStageA : List CommTag :=
   (List.replicate 8 [CommTag.pop 0, CommTag.pop 1]).flatten ++ [CommTag.setEv 0]
 
@@ -552,18 +522,17 @@ noncomputable def c2NlAll : List CommTag :=
   c2NlStart ++ (List.ofFn fun r : Fin 255 => c2NlLadderRound (ladderEvFin3 r.val)).flatten ++
   c2NlFswSgInit ++ (List.replicate 9 c2NlSgPairFull).flatten ++ c2NlSgPairLast ++ c2NlFin
 
-/-- Helper: `nonLoc` of any event list projected via `evToTag`. -/
-noncomputable def evsNonLoc (evs : List (BitVec 32 × CommEvent)) : List CommTag :=
+noncomputable def evsNonLoc (evs : List (W32 × CommEvent)) : List CommTag :=
   nonLoc (evs.map fun e => evToTag e.2)
 
-theorem evsNonLoc_append (a b : List (BitVec 32 × CommEvent)) :
+theorem evsNonLoc_append (a b : List (W32 × CommEvent)) :
     evsNonLoc (a ++ b) = evsNonLoc a ++ evsNonLoc b := by
   simp [evsNonLoc, nonLoc_append]
 
-theorem evsNonLoc_of_allLocal {evs : List (BitVec 32 × CommEvent)} (h : AllLocalEvs evs) :
+theorem evsNonLoc_of_allLocal {evs : List (W32 × CommEvent)} (h : AllLocalEvs evs) :
     evsNonLoc evs = [] := nonLoc_of_allLocalEvs h
 
-theorem evsNonLoc_flatten (bs : List (List (BitVec 32 × CommEvent))) :
+theorem evsNonLoc_flatten (bs : List (List (W32 × CommEvent))) :
     evsNonLoc bs.flatten = (bs.map evsNonLoc).flatten := by
   induction bs with
   | nil => rfl
@@ -608,7 +577,7 @@ private theorem evsNonLoc_c0StageBInit : evsNonLoc c0RefStageBInit = c0NlStageBI
     List.append_nil]
   rfl
 
-private theorem evsNonLoc_c0FeET2 (e0 e1 e2 e3 e4 e5 e6 e7 r0 r1 r2 r3 r4 r5 r6 r7 : BitVec 32) :
+private theorem evsNonLoc_c0FeET2 (e0 e1 e2 e3 e4 e5 e6 e7 r0 r1 r2 r3 r4 r5 r6 r7 : W32) :
     evsNonLoc (c0FeET2Evs e0 e1 e2 e3 e4 e5 e6 e7 r0 r1 r2 r3 r4 r5 r6 r7) =
       List.replicate 8 (.push 3) ++ List.replicate 8 (.push 1) := by
   have hStep : ∀ w, evsNonLoc (et2LoopStepEvs w) = [.push 3] := fun w => by
@@ -685,7 +654,7 @@ theorem nonLoc_c0Tags : nonLoc c0Tags = c0NlAll := by
 
 private theorem evsNonLoc_c1Start : evsNonLoc c1RefStart = c1NlStart := rfl
 
-private theorem evsNonLoc_c1FeMul (a0 a1 a2 a3 a4 a5 a6 a7 : BitVec 32) :
+private theorem evsNonLoc_c1FeMul (a0 a1 a2 a3 a4 a5 a6 a7 : W32) :
     evsNonLoc (c1FeMulEvs a0 a1 a2 a3 a4 a5 a6 a7) = List.replicate 8 (.pop 1) := by
   unfold c1FeMulEvs
   simp only [evsNonLoc_append, evsNonLoc_p1Loop, evsNonLoc_p2LoopEpi, evsNonLoc_reduce512,
@@ -761,7 +730,7 @@ private theorem evsNonLoc_c2Start : evsNonLoc c2RefStart = c2NlStart := by
   simp only [evsNonLoc_append, evsNonLoc_c2Loc, List.nil_append, List.append_nil]
   rfl
 
-private theorem evsNonLoc_c2FeMul (a0 a1 a2 a3 a4 a5 a6 a7 : BitVec 32) :
+private theorem evsNonLoc_c2FeMul (a0 a1 a2 a3 a4 a5 a6 a7 : W32) :
     evsNonLoc (c2FeMulEvs a0 a1 a2 a3 a4 a5 a6 a7) = List.replicate 8 (.pop 2) := by
   unfold c2FeMulEvs
   simp only [evsNonLoc_append, evsNonLoc_p1Loop, evsNonLoc_p2LoopEpi, evsNonLoc_reduce512,
@@ -965,9 +934,13 @@ private theorem sum_odd_ind (m : Nat) :
 /-! ### Exact lengths and block-level counts for `c0NlAll`, `c1NlAll`, `c2NlAll` -/
 
 theorem c0NlStageA_len : c0NlStageA.length = 17 := by
-  unfold c0NlStageA; rw [List.length_append, flatten_replicate_length]; rfl
+  unfold c0NlStageA
+  rw [List.length_append, flatten_replicate_length]
+  rfl
 theorem c0NlStageBInit_len : c0NlStageBInit.length = 17 := by
-  unfold c0NlStageBInit; rw [List.length_append, flatten_replicate_length]; rfl
+  unfold c0NlStageBInit
+  rw [List.length_append, flatten_replicate_length]
+  rfl
 theorem c0NlLadderRound_len (b : Fin 3) : (c0NlLadderRound b).length = 60 := by
   unfold c0NlLadderRound
   simp only [List.length_append, flatten_replicate_length, List.length_replicate,
@@ -1032,7 +1005,6 @@ theorem c2NlAll_len : c2NlAll.length = 12888 := by
     List.length_append, c2NlStart_len, hL, c2NlFswSgInit_len,
     flatten_replicate_length, c2NlSgPairFull_len, c2NlSgPairLast_len, c2NlFin_len]
 
-/-- Closed-form exact count of tag `x` in `c0NlAll.take k` (`k ≤ 15497`). -/
 def c0NlCnt (x : CommTag) (k : Nat) : Nat :=
   if k ≤ 17 then (c0NlStageA.take k).count x
   else c0NlStageA.count x +
@@ -1062,7 +1034,6 @@ def c0NlCnt (x : CommTag) (k : Nat) : Nat :=
               if k ≤ 15494 then (c0NlStageBFin.take (k - 15477)).count x
               else c0NlStageBFin.count x + (c0NlStageC.take (k - 15494)).count x
 
-/-- Closed-form exact count of tag `x` in `c1NlAll.take k` (`k ≤ 22932`). -/
 def c1NlCnt (x : CommTag) (k : Nat) : Nat :=
   if k ≤ 9 then (c1NlStart.take k).count x
   else c1NlStart.count x +
@@ -1079,7 +1050,6 @@ def c1NlCnt (x : CommTag) (k : Nat) : Nat :=
           s * c1NlSgFull.count x + if s < 19 then (c1NlSgFull.take q).count x else 0
         else 19 * c1NlSgFull.count x + (c1NlSgLast.take (k - 22928)).count x
 
-/-- Closed-form exact count of tag `x` in `c2NlAll.take k` (`k ≤ 12888`). -/
 def c2NlCnt (x : CommTag) (k : Nat) : Nat :=
   if k ≤ 8 then (c2NlStart.take k).count x
   else c2NlStart.count x +
@@ -1149,7 +1119,8 @@ private theorem c0NlLadderRound_sum (m : Nat) (x : CommTag) :
       | .waitEv 1 => if i % 2 = 0 then 1 else 0
       | .waitEv 2 => if i % 2 = 0 then 0 else 1
       | _ => 0 := fun i => by
-    unfold ladderEvFin3; split
+    unfold ladderEvFin3
+    split
     · rw [count_c0NlLadderRound 1 (Or.inl rfl)]
       cases x with
       | push f => rcases f with ⟨v, hv⟩; match v with | 0 | 1 | 2 | 3 => rfl | _ + 4 => omega
@@ -1233,7 +1204,8 @@ private theorem c2NlLadderRound_sum (m : Nat) (x : CommTag) :
       | .setEv 1 => if i % 2 = 0 then 1 else 0
       | .setEv 2 => if i % 2 = 0 then 0 else 1
       | _ => 0 := fun i => by
-    unfold ladderEvFin3; split
+    unfold ladderEvFin3
+    split
     · rw [count_c2NlLadderRound 1 (Or.inl rfl)]
       cases x with
       | push f => rcases f with ⟨v, hv⟩; match v with | 0 | 1 | 2 | 3 => rfl | _ + 4 => omega
@@ -1309,7 +1281,8 @@ theorem c0NlAll_take_count (x : CommTag) (k : Nat) (hk : k ≤ 15497) :
             | .push 1 => 25 * 255 | .push 2 => 9 * 255 | .push 3 => 8 * 255 | .pop 0 => 16 * 255
             | .clrEv 1 => 128 | .clrEv 2 => 127 | .waitEv 1 => 128 | .waitEv 2 => 127 | _ => 0 :=
           c0NlLadderRound_sum 255 x
-        rw [hTot]; apply congrArg (_ + ·)
+        rw [hTot]
+        apply congrArg (_ + ·)
         by_cases h4 : k ≤ 15360
         · simp only [h4, ↓reduceIte]
           exact count_take_append_left _ _ x (by rw [c0NlFswSgInit_len]; omega)
@@ -1414,7 +1387,8 @@ theorem c2NlAll_take_count (x : CommTag) (k : Nat) (hk : k ≤ 12888) :
           match x with
           | .push 3 => 16 * 255 | .pop 2 => 33 * 255 | .setEv 1 => 128 | .setEv 2 => 127 | _ => 0 :=
         c2NlLadderRound_sum 255 x
-      rw [hTot]; apply congrArg (_ + ·)
+      rw [hTot]
+      apply congrArg (_ + ·)
       by_cases h3 : k ≤ 12784
       · simp only [h3, ↓reduceIte]
         exact count_take_append_left _ _ x (by rw [c2NlFswSgInit_len]; omega)
@@ -1441,7 +1415,6 @@ theorem c2NlAll_take_count (x : CommTag) (k : Nat) (hk : k ≤ 12888) :
             rw [count_take_append_right _ _ x (by rw [c2NlSgPairLast_len]; omega),
               c2NlSgPairLast_len, show k - 12856 - 6 = k - 12862 by omega]
 
-/-- Exact element lookup in `c0NlAll`, `c1NlAll`, `c2NlAll`. -/
 def c0NlAt (k : Nat) : CommTag :=
   if h1 : k < 17 then c0NlStageA[k]'(by rw [c0NlStageA_len]; exact h1)
   else if h2 : k < 34 then c0NlStageBInit[k - 17]'(by rw [c0NlStageBInit_len]; omega)

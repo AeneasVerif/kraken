@@ -7,19 +7,6 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio.KahnExec
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio.SharedSubs
 
-/-!
-# Generic IO-Stream Compression & Token-Slice Kahn Engine (`X25519_4Bio.IoStream`)
-
-Factors all payload-independent Kahn FIFO/event plumbing out of `ProtocolComm`:
-1. Pure IO-op compression (`isIoOp`, `ioOps`, `ioPos`, `ioFlags`), eliminating all `.pure` and
-   `.readClk` instructions from the shared-state invariant.
-2. Secret-independent tagged IO tokens (`IoTok`), payload-stream matching (`TokMatch`), and the
-   exact FIFO slice invariant (`SliceInv`), reducing `Kahn4CoreSpec.comm_step` to a pure
-   shape-level invariant `OrderEvInv : Vec4 Nat → BitVec 24 → Prop` (zero `BitVec 32` payloads).
-3. Automatic pure-gap schedule expansion (`expandWave`), lifting any IO-level unblocked wave
-   schedule `ioWave : List CoreId` directly to `SchedUnblocked` over full instruction traces.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio
@@ -32,43 +19,37 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective
 
 /-! ## 1. Pure IO-Op Compression (`isIoOp`, `ioOps`, `ioPos`, `ioFlags`) -/
 
-/-- True iff `op` interacts with shared FIFOs, event bits, or halts (excludes `.pure`/`.readClk`).
-    -/
 def isIoOp : BioIoOp → Bool
   | .pure | .readClk => false
   | _ => true
 
-/-- Compressed sequence of non-pure IO ops in a full core trace. -/
-def ioOps (tr : List (BitVec 32 × BioIoOp)) : List BioIoOp :=
+def ioOps (tr : List (W32 × BioIoOp)) : List BioIoOp :=
   (tr.map Prod.snd).filter isIoOp
 
-/-- Number of non-pure IO ops retired in the first `k` instructions of `tr`. -/
-def ioPos (tr : List (BitVec 32 × BioIoOp)) (k : Nat) : Nat :=
+def ioPos (tr : List (W32 × BioIoOp)) (k : Nat) : Nat :=
   ((tr.take k).map Prod.snd).countP isIoOp
 
-/-- Boolean mask marking non-pure IO ops in `tr` (secret-independent for CT traces). -/
-def ioFlags (tr : List (BitVec 32 × BioIoOp)) : List Bool :=
+def ioFlags (tr : List (W32 × BioIoOp)) : List Bool :=
   tr.map fun x => isIoOp x.2
 
-/-- Vector of retired IO-op counts across all 4 cores. -/
-def ioPosVec (tr : CoreId → List (BitVec 32 × BioIoOp)) (p : Vec4 Nat) : Vec4 Nat :=
+def ioPosVec (tr : CoreId → List (W32 × BioIoOp)) (p : Vec4 Nat) : Vec4 Nat :=
   ⟨ioPos (tr 0) (p.get 0), ioPos (tr 1) (p.get 1),
    ioPos (tr 2) (p.get 2), ioPos (tr 3) (p.get 3)⟩
 
-theorem ioOps_append (a b : List (BitVec 32 × BioIoOp)) :
+theorem ioOps_append (a b : List (W32 × BioIoOp)) :
     ioOps (a ++ b) = ioOps a ++ ioOps b := by
   simp [ioOps, List.map_append, List.filter_append]
 
-theorem ioOps_purePcs (pcs : List (BitVec 32)) : ioOps (purePcs pcs) = [] := by
+theorem ioOps_purePcs (pcs : List W32) : ioOps (purePcs pcs) = [] := by
   induction pcs with
   | nil => rfl
   | cons _ rest ih => simp [purePcs, ioOps, isIoOp]
 
-theorem ioFlags_append (a b : List (BitVec 32 × BioIoOp)) :
+theorem ioFlags_append (a b : List (W32 × BioIoOp)) :
     ioFlags (a ++ b) = ioFlags a ++ ioFlags b := by
   simp [ioFlags, List.map_append]
 
-theorem ioFlags_purePcs (pcs : List (BitVec 32)) :
+theorem ioFlags_purePcs (pcs : List W32) :
     ioFlags (purePcs pcs) = List.replicate pcs.length false := by
   induction pcs with
   | nil => rfl
@@ -76,13 +57,13 @@ theorem ioFlags_purePcs (pcs : List (BitVec 32)) :
     simpa only [purePcs, ioFlags, List.map_cons, isIoOp, List.length_cons,
       List.replicate_succ] using congrArg (false :: ·) ih
 
-theorem ioPos_zero (tr : List (BitVec 32 × BioIoOp)) : ioPos tr 0 = 0 := rfl
+theorem ioPos_zero (tr : List (W32 × BioIoOp)) : ioPos tr 0 = 0 := rfl
 
-theorem ioPos_length (tr : List (BitVec 32 × BioIoOp)) :
+theorem ioPos_length (tr : List (W32 × BioIoOp)) :
     ioPos tr tr.length = (ioOps tr).length := by
   simp [ioPos, ioOps, List.take_length, List.countP_eq_length_filter]
 
-theorem ioPos_le (tr : List (BitVec 32 × BioIoOp)) (k : Nat) :
+theorem ioPos_le (tr : List (W32 × BioIoOp)) (k : Nat) :
     ioPos tr k ≤ (ioOps tr).length := by
   unfold ioPos ioOps
   rw [List.countP_eq_length_filter]
@@ -92,28 +73,29 @@ theorem ioPos_le (tr : List (BitVec 32 × BioIoOp)) (k : Nat) :
     rw [← List.length_append, ← List.filter_append, ← List.map_append, List.take_append_drop]
   omega
 
-theorem ioPos_eq_of_flags_eq {tr1 tr2 : List (BitVec 32 × BioIoOp)}
+theorem ioPos_eq_of_flags_eq {tr1 tr2 : List (W32 × BioIoOp)}
     (h : ioFlags tr1 = ioFlags tr2) (k : Nat) : ioPos tr1 k = ioPos tr2 k := by
-  have h1 : ∀ (l : List (BitVec 32 × BioIoOp)),
+  have h1 : ∀ (l : List (W32 × BioIoOp)),
       ((l.map Prod.snd).countP isIoOp) = (ioFlags l).countP id := by
-    intro l; induction l with
+    intro l
+    induction l with
     | nil => rfl
     | cons x xs ih => simp [ioFlags, List.countP_cons, ih]
   unfold ioPos
   rw [h1 (tr1.take k), h1 (tr2.take k)]
-  have ht : ∀ (l : List (BitVec 32 × BioIoOp)), ioFlags (l.take k) = (ioFlags l).take k :=
+  have ht : ∀ (l : List (W32 × BioIoOp)), ioFlags (l.take k) = (ioFlags l).take k :=
     fun l => by
     simp [ioFlags, List.map_take]
   rw [ht tr1, ht tr2, h]
 
-theorem ioPos_succ_pure (tr : List (BitVec 32 × BioIoOp)) (k : Nat) (hk : k < tr.length)
+theorem ioPos_succ_pure (tr : List (W32 × BioIoOp)) (k : Nat) (hk : k < tr.length)
     (hp : isIoOp (tr[k]'hk).2 = false) :
     ioPos tr (k + 1) = ioPos tr k := by
   unfold ioPos
   rw [List.take_succ_eq_append_getElem hk, List.map_append, List.countP_append]
   simp [hp]
 
-theorem ioPos_succ_io (tr : List (BitVec 32 × BioIoOp)) (k : Nat) (hk : k < tr.length)
+theorem ioPos_succ_io (tr : List (W32 × BioIoOp)) (k : Nat) (hk : k < tr.length)
     (hio : isIoOp (tr[k]'hk).2 = true) :
     ∃ hlt : ioPos tr k < (ioOps tr).length,
       (ioOps tr)[ioPos tr k]'hlt = (tr[k]'hk).2 ∧
@@ -148,13 +130,13 @@ theorem ioPos_succ_io (tr : List (BitVec 32 × BioIoOp)) (k : Nat) (hk : k < tr.
     rfl
   exact (hidxEq _ _ hfilt (ioPos tr k) hlt hlt2).trans hget
 
-theorem ioPosVec_get (tr : CoreId → List (BitVec 32 × BioIoOp)) (p : Vec4 Nat) (cid : CoreId) :
+theorem ioPosVec_get (tr : CoreId → List (W32 × BioIoOp)) (p : Vec4 Nat) (cid : CoreId) :
     (ioPosVec tr p).get cid = ioPos (tr cid) (p.get cid) := by
   rcases cid with ⟨n, hn⟩
   match n, hn with
   | 0, _ | 1, _ | 2, _ | 3, _ => rfl
 
-theorem ioPosVec_set_same (tr : CoreId → List (BitVec 32 × BioIoOp)) (p : Vec4 Nat) (cid : CoreId)
+theorem ioPosVec_set_same (tr : CoreId → List (W32 × BioIoOp)) (p : Vec4 Nat) (cid : CoreId)
     (v : Nat) :
     ioPosVec tr (p.set cid v) = (ioPosVec tr p).set cid (ioPos (tr cid) v) := by
   rcases p with ⟨p0, p1, p2, p3⟩
@@ -164,19 +146,16 @@ theorem ioPosVec_set_same (tr : CoreId → List (BitVec 32 × BioIoOp)) (p : Vec
 
 /-! ## 2. Secret-Independent Tagged IO Tokens & FIFO Slice Invariant -/
 
-/-- Secret-independent IO token: tags each FIFO push/pop with its global stream index. -/
 inductive IoTok where
   | push (fid : FifoId) (idx : Nat)
   | pushAny (fid : FifoId) (idx : Nat)
   | pop (fid : FifoId) (idx : Nat)
   | evSet (mask : BitVec 24)
   | evClr (mask : BitVec 24)
-  | evWait (mask : BitVec 32)
+  | evWait (mask : W32)
   | halt
   deriving DecidableEq, Repr
 
-/-- Exact match between a secret-independent `IoTok` and a concrete `BioIoOp` under global
-    FIFO word streams `S : FifoId → List (Option (BitVec 32))`. -/
 def TokMatch (S : FifoId → List (Option (BitVec 32))) : IoTok → BioIoOp → Prop
   | .push fid idx, .fifoPush fid' v => fid = fid' ∧ (S fid).getD idx none = some v
   | .pushAny fid idx, .fifoPushAny fid' =>
@@ -188,7 +167,6 @@ def TokMatch (S : FifoId → List (Option (BitVec 32))) : IoTok → BioIoOp → 
   | .halt, .halt => True
   | _, _ => False
 
-/-- Elementwise token match between a token list `ts` and an IO-op list `ops`. -/
 def TokListMatch (S : FifoId → List (Option (BitVec 32)))
     (ts : List IoTok) (ops : List BioIoOp) : Prop :=
   ts.length = ops.length ∧
@@ -224,14 +202,12 @@ theorem tokListMatch_append {S : FifoId → List (Option (BitVec 32))}
       omega
     simpa only [hidx] using h2.2 (i - ts1.length) hlt2 (h2.1 ▸ hlt2)
 
-/-- Count pushes to `fid` in a token list. -/
 def countTokPush (fid : FifoId) : List IoTok → Nat
   | [] => 0
   | .push f _ :: rest => (if f = fid then 1 else 0) + countTokPush fid rest
   | .pushAny f _ :: rest => (if f = fid then 1 else 0) + countTokPush fid rest
   | _ :: rest => countTokPush fid rest
 
-/-- Count pops from `fid` in a token list. -/
 def countTokPop (fid : FifoId) : List IoTok → Nat
   | [] => 0
   | .pop f _ :: rest => (if f = fid then 1 else 0) + countTokPop fid rest
@@ -267,8 +243,6 @@ theorem countTokPop_take_succ (fid : FifoId) (ts : List IoTok) (k : Nat) (hk : k
   rw [List.take_succ_eq_append_getElem hk, countTokPop_append]
   cases ts[k]'hk <;> simp [countTokPop]
 
-/-- Total words pushed into `fid` across initial preload `initLen` and all 4 cores at IO progress
-    `q`. -/
 def totPush (initLen : Vec4 Nat) (toks : CoreId → List IoTok) (q : Vec4 Nat) (fid : FifoId) : Nat :=
   initLen.get fid +
   countTokPush fid ((toks 0).take (q.get 0)) +
@@ -276,7 +250,6 @@ def totPush (initLen : Vec4 Nat) (toks : CoreId → List IoTok) (q : Vec4 Nat) (
   countTokPush fid ((toks 2).take (q.get 2)) +
   countTokPush fid ((toks 3).take (q.get 3))
 
-/-- Total words popped from `fid` across all 4 cores at IO progress `q`. -/
 def totPop (toks : CoreId → List IoTok) (q : Vec4 Nat) (fid : FifoId) : Nat :=
   countTokPop fid ((toks 0).take (q.get 0)) +
   countTokPop fid ((toks 1).take (q.get 1)) +
@@ -349,8 +322,6 @@ theorem totPop_set_succ (toks : CoreId → List IoTok) (q : Vec4 Nat)
     rw [countTokPop_take_succ fid (toks 3) q3 hk]
     omega
 
-/-- Exact FIFO slice invariant: every FIFO `fid` holds the slice of `S fid` from `totPop` to
-    `totPush`, with occupancy bounded by `bioFifoDepth` (`8`). -/
 def SliceInv (S : FifoId → List (Option (BitVec 32))) (initLen : Vec4 Nat)
     (toks : CoreId → List IoTok) (q : Vec4 Nat) (fifos : Vec4 BioFifo) : Prop :=
   ∀ fid : FifoId,
@@ -362,7 +333,6 @@ def SliceInv (S : FifoId → List (Option (BitVec 32))) (initLen : Vec4 Nat)
       | some v => (fifos.get fid).entries[i]'hi = v
       | none => True
 
-/-- Pure shape-level step contract on `(q, ev)` (ZERO `BitVec 32` payloads!). -/
 structure TokOrderSpec (initLen : Vec4 Nat) (toks : CoreId → List IoTok) where
   ordInv : Vec4 Nat → BitVec 24 → Prop
   ord_init : ordInv ⟨0, 0, 0, 0⟩ 0#24
@@ -383,18 +353,16 @@ structure TokOrderSpec (initLen : Vec4 Nat) (toks : CoreId → List IoTok) where
     | .evWait mask => (mask &&& ev.zeroExtend 32) ≠ 0#32 → ordInv q' ev
     | .halt => cid = 0 ∧ q.get 0 + 1 = (toks 0).length ∧ ordInv q' ev
 
-/-- Combined communication invariant over full trace progress `p : Vec4 Nat` and `BioSharedState`.
-    -/
 def TokCommInv (S : FifoId → List (Option (BitVec 32))) (initLen : Vec4 Nat)
     (toks : CoreId → List IoTok) (ord : TokOrderSpec initLen toks)
-    (tr : CoreId → List (BitVec 32 × BioIoOp))
+    (tr : CoreId → List (W32 × BioIoOp))
     (p : Vec4 Nat) (sh : BioSharedState) : Prop :=
   let q := ioPosVec tr p
   SliceInv S initLen toks q sh.fifos ∧ ord.ordInv q sh.eventBits ∧ sh.fifoEvents = {}
 
 theorem tokCommInv_eq (S : FifoId → List (Option (BitVec 32))) (initLen : Vec4 Nat)
     (toks : CoreId → List IoTok) (ord : TokOrderSpec initLen toks)
-    (tr : CoreId → List (BitVec 32 × BioIoOp))
+    (tr : CoreId → List (W32 × BioIoOp))
     (p : Vec4 Nat) (sh₁ sh₂ : BioSharedState)
     (heq : SharedCommStateEq sh₁ sh₂) (h : TokCommInv S initLen toks ord tr p sh₁) :
     TokCommInv S initLen toks ord tr p sh₂ := by
@@ -408,8 +376,7 @@ theorem aggregatedEvents_of_fifoEvents_empty (sh : BioSharedState) (h : sh.fifoE
   rw [h]
   have hev : evalFifoEventBits sh.fifos {} = 0#8 := by
     unfold evalFifoEventBits
-    simp only [BitVec.getLsbD_zero, Bool.false_and,
-      Bool.false_or, Bool.false_eq_true, ↓reduceIte]
+    simp_ite [BitVec.getLsbD_zero, Bool.false_and, Bool.false_or]
     decide
   rw [hev]
   apply BitVec.eq_of_toNat_eq
@@ -417,7 +384,7 @@ theorem aggregatedEvents_of_fifoEvents_empty (sh : BioSharedState) (h : sh.fifoE
   have hlt : sh.eventBits.toNat < 4294967296 := Nat.lt_trans sh.eventBits.isLt (by decide)
   simp [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hlt]
 
-theorem ioPos_last_io_eq {tr : List (BitVec 32 × BioIoOp)}
+theorem ioPos_last_io_eq {tr : List (W32 × BioIoOp)}
     (hlast : ∃ pc op, isIoOp op = true ∧ tr = tr.dropLast ++ [(pc, op)])
     {k : Nat} (hk : k < tr.length) (hio : isIoOp (tr[k]'hk).2 = true)
     (hcnt : ioPos tr k + 1 = (ioOps tr).length) : k + 1 = tr.length := by
@@ -457,7 +424,7 @@ private theorem sliceInv_unchanged_step {S : FifoId → List (Option (BitVec 32)
 
 private theorem sliceInv_push_step {S : FifoId → List (Option (BitVec 32))}
     {initLen : Vec4 Nat} {toks : CoreId → List IoTok} {q : Vec4 Nat} {fifos : Vec4 BioFifo}
-    {cid : CoreId} {fid : FifoId} {val : BitVec 32}
+    {cid : CoreId} {fid : FifoId} {val : W32}
     (hs : SliceInv S initLen toks q fifos)
     (hw : (fifos.get fid).writable = true)
     (hnp : ∀ f, totPush initLen toks (q.set cid (q.get cid + 1)) f =
@@ -491,7 +458,8 @@ private theorem sliceInv_push_step {S : FifoId → List (Option (BitVec 32))}
       | none => trivial
       | some v => rw [hm] at h0; rw [hget, h0]
     · have hieq : i = (fifos.get f).entries.length := by
-        simp only [List.length_append, List.length_cons, List.length_nil] at hi; omega
+        simp only [List.length_append, List.length_cons, List.length_nil] at hi
+        omega
       have hidx : totPop toks q f + i = totPush initLen toks q f := by omega
       have hget : ((fifos.set f ((fifos.get f).push val)).get f).entries[i]'(by rw [hpe]; exact hi)
         =
@@ -508,7 +476,7 @@ private theorem sliceInv_push_step {S : FifoId → List (Option (BitVec 32))}
 
 private theorem sliceInv_pop_step {S : FifoId → List (Option (BitVec 32))}
     {initLen : Vec4 Nat} {toks : CoreId → List IoTok} {q : Vec4 Nat} {fifos : Vec4 BioFifo}
-    {cid : CoreId} {fid : FifoId} {val : BitVec 32}
+    {cid : CoreId} {fid : FifoId} {val : W32}
     (hs : SliceInv S initLen toks q fifos)
     (hr : (fifos.get fid).readable = true)
     (hnp : ∀ f, totPush initLen toks (q.set cid (q.get cid + 1)) f = totPush initLen toks q f)
@@ -559,10 +527,9 @@ private theorem sliceInv_pop_step {S : FifoId → List (Option (BitVec 32))}
       simp only [hne, ↓reduceIte, Nat.add_zero, Vec4.get_set_of_ne _ hne]
       exact hs f
 
-/-- Generic single-step soundness of `TokCommInv` for ANY trace matching `toks` under `TokMatch`. -/
 theorem tokCommInv_step (S : FifoId → List (Option (BitVec 32))) (initLen : Vec4 Nat)
     (toks : CoreId → List IoTok) (ord : TokOrderSpec initLen toks)
-    (tr : CoreId → List (BitVec 32 × BioIoOp))
+    (tr : CoreId → List (W32 × BioIoOp))
     (hmatch : ∀ cid, TokListMatch S (toks cid) (ioOps (tr cid)))
     (hlast0 : ∃ pc op, isIoOp op = true ∧ tr 0 = (tr 0).dropLast ++ [(pc, op)])
     (p : Vec4 Nat) (sh : BioSharedState) (cid : CoreId) (hk : p.get cid < (tr cid).length)
@@ -777,24 +744,19 @@ theorem tokCommInv_step (S : FifoId → List (Option (BitVec 32))) (initLen : Ve
 
 /-! ## 3. Automatic Pure-Gap Schedule Expansion (`expandWave`) -/
 
-/-- Count consecutive leading `false` entries in a `List Bool`. -/
 def leadingFalse : List Bool → Nat
   | false :: rest => 1 + leadingFalse rest
   | _ => 0
 
-/-- Number of consecutive pure/readClk instructions starting at index `k` in `fs = ioFlags tr`. -/
 def pureGap (fs : List Bool) (k : Nat) : Nat :=
   leadingFalse (fs.drop k)
 
-/-- Expand an IO-level wave schedule `ioWave : List CoreId` into a full instruction-level
-    schedule by inserting `pureGap` pure steps before each IO step. Secret-independent! -/
 def expandWave (flags : CoreId → List Bool) : List CoreId → Vec4 Nat → List CoreId
   | [], _ => []
   | cid :: rest, p =>
     let g := pureGap (flags cid) (p.get cid)
     List.replicate (g + 1) cid ++ expandWave flags rest (p.set cid (p.get cid + g + 1))
 
-/-- Shape-only unblocked predicate for an IO-level wave schedule `ioWave`. -/
 def TokWaveUnblocked (initLen : Vec4 Nat) (toks : CoreId → List IoTok)
     (ord : TokOrderSpec initLen toks) : List CoreId → Vec4 Nat → Prop
   | [], _ => True
@@ -835,7 +797,7 @@ private theorem schedProgress_replicate (n : Nat) (cid : CoreId) (p : Vec4 Nat) 
     congr 1
     omega
 
-private theorem schedUnblocked_append (tr : CoreId → List (BitVec 32 × BioIoOp))
+private theorem schedUnblocked_append (tr : CoreId → List (W32 × BioIoOp))
     (C : Vec4 Nat → BioSharedState → Prop) (a b : List CoreId) (p : Vec4 Nat)
     (ha : SchedUnblocked tr C a p) (hb : SchedUnblocked tr C b (schedProgress a p)) :
     SchedUnblocked tr C (a ++ b) p := by
@@ -879,7 +841,7 @@ private theorem leadingFalse_spec (l : List Bool) :
           simp only [hidx, List.getElem_cons_succ]
         exact hget.trans (ht hlt')
 
-private theorem pureGap_spec (tr : List (BitVec 32 × BioIoOp)) (k : Nat)
+private theorem pureGap_spec (tr : List (W32 × BioIoOp)) (k : Nat)
     (hlt : ioPos tr k < (ioOps tr).length) :
     let g := pureGap (ioFlags tr) k
     k + g < tr.length ∧
@@ -932,7 +894,7 @@ private theorem pureGap_spec (tr : List (BitVec 32 × BioIoOp)) (k : Nat)
   rw [List.getElem_drop] at htr
   simpa [ioFlags] using htr
 
-private theorem ioPos_add_pureRun (tr : List (BitVec 32 × BioIoOp)) (k g : Nat)
+private theorem ioPos_add_pureRun (tr : List (W32 × BioIoOp)) (k g : Nat)
     (hp : ∀ j < g, ∃ hj : k + j < tr.length, isIoOp (tr[k + j]'hj).2 = false) :
     ioPos tr (k + g) = ioPos tr k := by
   induction g with
@@ -943,7 +905,7 @@ private theorem ioPos_add_pureRun (tr : List (BitVec 32 × BioIoOp)) (k g : Nat)
     have h2 := ih fun j hj => hp j (Nat.lt_trans hj (Nat.lt_succ_self m))
     simpa [Nat.add_assoc] using h1.trans h2
 
-private theorem schedUnblocked_pureReplicate (tr : CoreId → List (BitVec 32 × BioIoOp))
+private theorem schedUnblocked_pureReplicate (tr : CoreId → List (W32 × BioIoOp))
     (C : Vec4 Nat → BioSharedState → Prop) (cid : CoreId) (g : Nat) (p : Vec4 Nat)
     (hp : ∀ j < g, ∃ hj : p.get cid + j < (tr cid).length,
       isIoOp ((tr cid)[p.get cid + j]'hj).2 = false) :
@@ -963,10 +925,9 @@ private theorem schedUnblocked_pureReplicate (tr : CoreId → List (BitVec 32 ×
         omega
       exact ⟨hidx ▸ h1, by simpa [hidx] using hf1⟩
 
-/-- Lift any shape-only `TokWaveUnblocked` witness to full `SchedUnblocked` + exact IO progress. -/
 theorem expandWave_spec (S : FifoId → List (Option (BitVec 32))) (initLen : Vec4 Nat)
     (toks : CoreId → List IoTok) (ord : TokOrderSpec initLen toks)
-    (tr : CoreId → List (BitVec 32 × BioIoOp)) (flags : CoreId → List Bool)
+    (tr : CoreId → List (W32 × BioIoOp)) (flags : CoreId → List Bool)
     (hflags : ∀ cid, ioFlags (tr cid) = flags cid)
     (hmatch : ∀ cid, TokListMatch S (toks cid) (ioOps (tr cid)))
     (ioWave : List CoreId) (p : Vec4 Nat)
@@ -1123,7 +1084,7 @@ theorem expandWave_spec (S : FifoId → List (Option (BitVec 32))) (initLen : Ve
       rw [schedProgress_append, hProg1, hih.2.2, hPosNext]
       rfl
 
-theorem eq_length_of_ioPos_full {tr : List (BitVec 32 × BioIoOp)}
+theorem eq_length_of_ioPos_full {tr : List (W32 × BioIoOp)}
     (hlast : ∃ pc op, isIoOp op = true ∧ tr = tr.dropLast ++ [(pc, op)])
     {k : Nat} (hle : k ≤ tr.length) (hfull : ioPos tr k = (ioOps tr).length) :
     k = tr.length := by

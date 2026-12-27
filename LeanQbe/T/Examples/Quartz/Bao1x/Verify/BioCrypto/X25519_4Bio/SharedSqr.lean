@@ -8,17 +8,6 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio.Commo
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio.FieldMath2
 import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio.StepEngine
 
-/-!
-# Shared 4-Core `fe_sqr` Comba Body Kernel (`X25519_4Bio.SharedSqr`)
-
-Zero-Kraken-TCB verified `CoreIoExec` specification for the 393-instruction (1,264-byte) rotating
-Comba squaring body shared byte-for-byte across **all 4 cores**:
-- Core 0: `0x0558 .. 0x0a48`
-- Core 1: `0x06b4 .. 0x0ba4`
-- Core 2: `0x07a4 .. 0x0c94`
-- Core 3: `0x098c .. 0x0e7c`
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio
@@ -31,7 +20,6 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio
 
 @[expose] public section
 
-/-- Entry PC of the shared 393-instruction `fe_sqr` Comba body on core `cid`. -/
 def feSqrBodyBase (cid : CoreId) : Nat :=
   match cid.val with
   | 0 => 0x0558
@@ -39,7 +27,6 @@ def feSqrBodyBase (cid : CoreId) : Nat :=
   | 2 => 0x07a4
   | _ => 0x098c
 
-/-- Instruction byte-size list of one `SqrStep` template kind. -/
 def sqrStepSizes : Nat → List Nat
   | 0 => [4, 4, 2, 2, 4, 4, 2, 2]                     -- init (8, 24B)
   | 1 => [4, 2, 2, 2, 2, 4, 4]                        -- finOdd (7, 20B)
@@ -50,18 +37,15 @@ def sqrStepSizes : Nat → List Nat
   | 6 => [4, 4, 2, 2, 4, 4, 2, 2, 4, 4]               -- cmac (10, 32B)
   | _ => [4, 4, 4, 2, 2, 2, 2, 4, 2, 2, 4, 4, 2, 2, 4]-- tail1415 (15, 44B)
 
-/-- Running offsets from a size list starting at `pc`. -/
 def sizesToPcs (pc : Nat) : List Nat → List Nat
   | [] => []
   | sz :: rest => pc :: sizesToPcs (pc + sz) rest
 
-/-- Template kind sequence for the 42 micro-blocks (393 insns total) of `fe_sqr` body. -/
 def feSqrBodyKinds : List Nat :=
   [0, 1, 3, 2, 4, 5, 1, 5, 6, 2, 5, 6, 6, 1, 5, 6, 6, 2, 5, 6, 6, 6, 1,
    5, 6, 6, 2, 5, 6, 6, 1, 5, 6, 2, 5, 6, 1, 3, 2, 4, 1, 7]
 
-/-- Exact 393-instruction pure IO trace of the shared `fe_sqr` Comba body at `base`. -/
-def feSqrBodyTr (base : Nat) : List (BitVec 32 × BioIoOp) :=
+def feSqrBodyTr (base : Nat) : List (W32 × BioIoOp) :=
   (sizesToPcs base (feSqrBodyKinds.flatMap sqrStepSizes)).map (fun p => (BitVec.ofNat 32 p, .pure))
 
 end
@@ -185,7 +169,6 @@ private def SqrStep.ops (pc : Nat) : SqrStep → List (Nat × MiniOp4 × Nat)
      (pc + 36, .bin .add .x1 .x1 .x6, 2), (pc + 38, .bin .add .x6 .x0 .x14, 2),
      (pc + 40, .bin .add .x13 .x1 .x10, 4)]
 
-/-- Exact 42-step program of the shared 393-instruction `fe_sqr` Comba body. -/
 private def sqrBodyProg : List SqrStep :=
   [.init,
    .finOddMem 0 1,
@@ -203,52 +186,51 @@ private def sqrBodyProg : List SqrStep :=
    .cmacC1z 0 6 7, .finOddX9 0,
    .tail1415]
 
-/-- Abstract register + 12-slot stack state tracked across `sqrBodyProg`. -/
 private structure SqrAbs where
-  a0 : BitVec 32
-  a1 : BitVec 32
-  a2 : BitVec 32
-  a3 : BitVec 32
-  a4 : BitVec 32
-  a5 : BitVec 32
-  a6 : BitVec 32
-  a7 : BitVec 32
-  x5 : BitVec 32
-  x6 : BitVec 32
-  x7 : BitVec 32
-  x10 : BitVec 32
-  x1 : BitVec 32
-  x13 : BitVec 32
-  mem : Nat → BitVec 32
+  a0 : W32
+  a1 : W32
+  a2 : W32
+  a3 : W32
+  a4 : W32
+  a5 : W32
+  a6 : W32
+  a7 : W32
+  x5 : W32
+  x6 : W32
+  x7 : W32
+  x10 : W32
+  x1 : W32
+  x13 : W32
+  mem : Nat → W32
 
-private def SqrAbs.getLimb (s : SqrAbs) : Fin 8 → BitVec 32
+private def SqrAbs.getLimb (s : SqrAbs) : Fin 8 → W32
   | 0 => s.a0 | 1 => s.a1 | 2 => s.a2 | 3 => s.a3
   | 4 => s.a4 | 5 => s.a5 | 6 => s.a6 | 7 => s.a7
 
-private def SqrAbs.getRot (s : SqrAbs) : Fin 3 → BitVec 32 × BitVec 32 × BitVec 32
+private def SqrAbs.getRot (s : SqrAbs) : Fin 3 → W32 × W32 × W32
   | 0 => (s.x5, s.x6, s.x7)
   | 1 => (s.x6, s.x7, s.x5)
   | 2 => (s.x7, s.x5, s.x6)
 
-private def SqrAbs.setRot (s : SqrAbs) (rot : Fin 3) (v0 v1 v2 : BitVec 32) : SqrAbs :=
+private def SqrAbs.setRot (s : SqrAbs) (rot : Fin 3) (v0 v1 v2 : W32) : SqrAbs :=
   match rot with
   | 0 => { s with x5 := v0, x6 := v1, x7 := v2 }
   | 1 => { s with x6 := v0, x7 := v1, x5 := v2 }
   | 2 => { s with x7 := v0, x5 := v1, x6 := v2 }
 
-private def SqrAbs.setC0 (s : SqrAbs) (rot : Fin 3) (v0 : BitVec 32) : SqrAbs :=
+private def SqrAbs.setC0 (s : SqrAbs) (rot : Fin 3) (v0 : W32) : SqrAbs :=
   match rot with
   | 0 => { s with x5 := v0 }
   | 1 => { s with x6 := v0 }
   | 2 => { s with x7 := v0 }
 
-private def SqrAbs.setC01 (s : SqrAbs) (rot : Fin 3) (v0 v1 : BitVec 32) : SqrAbs :=
+private def SqrAbs.setC01 (s : SqrAbs) (rot : Fin 3) (v0 v1 : W32) : SqrAbs :=
   match rot with
   | 0 => { s with x5 := v0, x6 := v1 }
   | 1 => { s with x6 := v0, x7 := v1 }
   | 2 => { s with x7 := v0, x5 := v1 }
 
-private def SqrAbs.writeSlot (s : SqrAbs) (slot : Nat) (v : BitVec 32) : SqrAbs :=
+private def SqrAbs.writeSlot (s : SqrAbs) (slot : Nat) (v : W32) : SqrAbs :=
   { s with mem := fun k => if k == slot then v else s.mem k }
 
 private def execSqrAbs (s : SqrAbs) : SqrStep → SqrAbs
@@ -271,7 +253,7 @@ private def execSqrAbs (s : SqrAbs) : SqrStep → SqrAbs
     let ai := s.getLimb diag
     let (out, d', sq') := sqrFinEven ai c0 s.x10 s.x1
     let c0d := (c0 <<< 1) + s.x10
-    let cb : BitVec 32 := if out.ult c0d then 1#32 else 0#32
+    let cb : W32 := if out.ult c0d then 1#32 else 0#32
     let s1 := (s.setC0 rot cb).writeSlot slot out
     { s1 with x10 := d', x1 := sq', x13 := if (ai * ai + s.x1).ult s.x1 then 1#32 else 0#32 }
   | .finEvenX3 rot diag =>
@@ -279,7 +261,7 @@ private def execSqrAbs (s : SqrAbs) : SqrStep → SqrAbs
     let ai := s.getLimb diag
     let (out, d', sq') := sqrFinEven ai c0 s.x10 s.x1
     let c0d := (c0 <<< 1) + s.x10
-    let cb : BitVec 32 := if out.ult c0d then 1#32 else 0#32
+    let cb : W32 := if out.ult c0d then 1#32 else 0#32
     let s1 := s.setC0 rot cb
     { s1 with a4 := out, x10 := d', x1 := sq',
               x13 := if (ai * ai + s.x1).ult s.x1 then 1#32 else 0#32 }
@@ -311,9 +293,8 @@ private def evalSqrProg (s : SqrAbs) : List SqrStep → SqrAbs
   | [] => s
   | st :: rest => evalSqrProg (execSqrAbs s st) rest
 
-/-- Pure functional check: `evalSqrProg` over `sqrBodyProg` computes `combaSqr16`! -/
-private theorem evalSqrProg_eq_combaSqr16 (a0 a1 a2 a3 a4 a5 a6 a7 x5 x6 x7 x10 x1 x13 : BitVec 32)
-    (m0 : Nat → BitVec 32) :
+private theorem evalSqrProg_eq_combaSqr16 (a0 a1 a2 a3 a4 a5 a6 a7 x5 x6 x7 x10 x1 x13 : W32)
+    (m0 : Nat → W32) :
     let sf := evalSqrProg ⟨a0, a1, a2, a3, a4, a5, a6, a7, x5, x6, x7, x10, x1, x13, m0⟩ sqrBodyProg
     [sf.mem 0, sf.mem 1, sf.mem 2, sf.mem 3, sf.mem 4, sf.mem 5,
      sf.mem 6, sf.mem 7, sf.mem 8, sf.mem 9, sf.mem 10, sf.mem 11,
@@ -385,8 +366,7 @@ private theorem evalSqrProg_eq_combaSqr16 (a0 a1 a2 a3 a4 a5 a6 a7 x5 x6 x7 x10 
     h10a, h10b, h10f, h11a, h11b, h11f, h12a, h12f, h13a, h13f, h14f]
   rfl
 
-/-- Concrete-state predicate matching `BioCoreState` + `Imem` to `SqrAbs`. -/
-private def SqrRel (sp : BitVec 32) (im0 : Imem) (s : SqrAbs) (c : BioCoreState) (im : Imem)
+private def SqrRel (sp : W32) (im0 : Imem) (s : SqrAbs) (c : BioCoreState) (im : Imem)
     : Prop :=
   c.trapped = false ∧ c.pendingWb = none ∧ c.regs.X2 = sp ∧
   c.regs.X11 = s.a0 ∧ c.regs.X12 = s.a1 ∧ c.regs.X8 = s.a2 ∧ c.regs.X9 = s.a3 ∧
@@ -400,7 +380,8 @@ private def SqrRel (sp : BitVec 32) (im0 : Imem) (s : SqrAbs) (c : BioCoreState)
 
 private theorem bv32_add_ofNat_step' (a b : Nat) :
     BitVec.ofNat 32 a + BitVec.ofNat 32 b = BitVec.ofNat 32 (a + b) := by
-  apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add]
+  apply BitVec.eq_of_toNat_eq
+  simp [BitVec.toNat_add]
 
 private theorem int64_slot_bv32 (slot : Nat) (hsl : slot < 12) :
     (Int64.ofNat (4 * slot)).toBitVec.setWidth 32 = BitVec.ofNat 32 (4 * slot) := by
@@ -413,19 +394,19 @@ private theorem int64_slot_bv32 (slot : Nat) (hsl : slot < 12) :
 private theorem fin3_cases (r : Fin 3) : r = 0 ∨ r = 1 ∨ r = 2 := by
   rcases r with ⟨v, hv⟩
   match v with
-  | 0 => exact Or.inl rfl
-  | 1 => exact Or.inr (Or.inl rfl)
-  | 2 => exact Or.inr (Or.inr rfl)
+  | 0 => exact .inl rfl
+  | 1 => exact .inr (Or.inl rfl)
+  | 2 => exact .inr (Or.inr rfl)
   | _ + 3 => omega
 
-private theorem isCoreStackAddr_slot (cid : CoreId) (sp : BitVec 32) (slot : Nat)
+private theorem isCoreStackAddr_slot (cid : CoreId) (sp : W32) (slot : Nat)
     (hlo : coreStackBase cid ≤ sp.toNat) (hhi : sp.toNat + 48 ≤ 0x1000) (hal : sp.toNat % 4 = 0)
     (hsl : slot < 12) :
     isCoreStackAddr cid (sp + (Int64.ofNat (4 * slot)).toBitVec.setWidth 32) := by
   rw [int64_slot_bv32 slot hsl]
-  refine ⟨?_, ?_, ?_⟩ <;> (simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega)
+  refine ⟨?_, ?_, ?_⟩ <;> (simp_bv; omega)
 
-private theorem writeSlot_rel {sp : BitVec 32} {im0 im : Imem} {s : SqrAbs} {slot : Nat} {v : BitVec
+private theorem writeSlot_rel {sp : W32} {im0 im : Imem} {s : SqrAbs} {slot : Nat} {v : BitVec
     32}
     (hhi : sp.toNat + 48 ≤ 0x1000) (hal : sp.toNat % 4 = 0) (hsl : slot < 12)
     (hag : imemAgreeOutside im0 im (sp.toNat / 4) (sp.toNat / 4 + 12))
@@ -440,7 +421,7 @@ private theorem writeSlot_rel {sp : BitVec 32} {im0 im : Imem} {s : SqrAbs} {slo
   have hidx : ∀ k : Nat, k < 12 →
       ((sp + BitVec.ofNat 32 (4 * k)).extractLsb' 2 10).toNat = sp.toNat / 4 + k := by
     intro k hk
-    simp only [BitVec.extractLsb', BitVec.toNat_ofNat, BitVec.toNat_add, Nat.shiftRight_eq_div_pow]
+    simp_bv [BitVec.extractLsb', Nat.shiftRight_eq_div_pow]
     omega
   dsimp only
   rw [hof]
@@ -456,7 +437,7 @@ private theorem writeSlot_rel {sp : BitVec 32} {im0 im : Imem} {s : SqrAbs} {slo
       intro h; have := congrArg BitVec.toNat h; rw [hidx k hk, hidx slot hsl] at this; omega
     rw [beq_false_of_ne hne, beq_false_of_ne heq]; exact hm k hk
 
-private theorem getSReg_limbReg_eq {sp : BitVec 32} {im0 im : Imem} {s : SqrAbs} {c : BioCoreState}
+private theorem getSReg_limbReg_eq {sp : W32} {im0 im : Imem} {s : SqrAbs} {c : BioCoreState}
     (hrel : SqrRel sp im0 s c im) (r : Fin 8) :
     getSReg c (limbReg r) = s.getLimb r := by
   rcases hrel with ⟨_, _, _, h0, h1, h2, h3, h4, h5, h6, h7, _⟩
@@ -467,7 +448,7 @@ private theorem getSReg_limbReg_eq {sp : BitVec 32} {im0 im : Imem} {s : SqrAbs}
   | _ + 8 => omega
 
 private theorem getSReg_setSReg_limb_preserved (c : BioCoreState) (rd : Kraken.RISCV.Reg)
-    (v : BitVec 32) (r : Fin 8)
+    (v : W32) (r : Fin 8)
     (hrd : rd = .x1 ∨ rd = .x5 ∨ rd = .x6 ∨ rd = .x7 ∨ rd = .x10 ∨ rd = .x13 ∨ rd = .x14 ∨ rd =
       .x15) :
     getSReg (setSReg c rd v) (limbReg r) = getSReg c (limbReg r) := by
@@ -484,7 +465,7 @@ private theorem sizesToPcs_step (pc : Nat) (st : SqrStep) :
     (sizesToPcs pc (sqrStepSizes st.kind)).map (fun p => (BitVec.ofNat 32 p, BioIoOp.pure)) := by
   cases st <;> simp [SqrStep.ops, SqrStep.kind, sqrStepSizes, sizesToPcs, Nat.add_assoc]
 
-private theorem sqrStep_init_exec (cid : CoreId) (pc : Nat) (sp : BitVec 32) (im0 im : Imem)
+private theorem sqrStep_init_exec (cid : CoreId) (pc : Nat) (sp : W32) (im0 im : Imem)
     (s : SqrAbs) (c : BioCoreState)
     (hdec : decodeSLBlock4 cid pc 8 = some (SqrStep.init.ops pc))
     (hload : coreImemLoaded cid im) (hpc : c.pc = BitVec.ofNat 32 pc)
@@ -501,7 +482,10 @@ private theorem sqrStep_init_exec (cid : CoreId) (pc : Nat) (sp : BitVec 32) (im
   rcases hrel with ⟨hnt, hnp, hx2, ha0, ha1, ha2, ha3, ha4, ha5, ha6, ha7, hx5, hx6, hx7,
     hx10, hx1, hx13, hag, hm⟩
   dsimp only at hpc hnt hnp hx2 ha0 ha1 ha2 ha3 ha4 ha5 ha6 ha7 hx5 hx6 hx7 hx10 hx1 hx13
-  subst tr; subst pw; subst pc'; subst x2
+  subst tr
+  subst pw
+  subst pc'
+  subst x2
   let c0' : BioCoreState :=
     ⟨BitVec.ofNat 32 pc, ⟨x1, sp, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15⟩,
      gm, em, false, none⟩
@@ -526,7 +510,7 @@ private theorem sqrStep_init_exec (cid : CoreId) (pc : Nat) (sp : BitVec 32) (im
   have hw := writeSlot_rel hspHi hspAl (by decide : 0 < 12) hag hm (v := x11 * x11)
   have h0eq : (Int64.ofNat (4 * 0)).toBitVec.setWidth 32 = (0 : Int64).toBitVec.setWidth 32 := rfl
   rw [h0eq] at hw
-  have hz0 : (0#32 : BitVec 32) + (0 : Int64).toBitVec.setWidth 32 = 0#32 := by decide
+  have hz0 : (0#32 : W32) + (0 : Int64).toBitVec.setWidth 32 = 0#32 := by decide
   refine ⟨_, _, hexec, hld', by simp only [bv32_add_ofNat_step'],
     rfl, rfl, rfl, ha0, ha1, ha2, ha3, ha4, ha5, ha6, ha7,
     by simp only [execSqrAbs, ha0, ha1], by simp only [execSqrAbs, ha0, ha1]; rfl,
@@ -534,7 +518,7 @@ private theorem sqrStep_init_exec (cid : CoreId) (pc : Nat) (sp : BitVec 32) (im
     by simp only [execSqrAbs, ha0]; rfl, by simp only [execSqrAbs, ha0],
     by simpa only [execSqrAbs, ha0] using hw.1, by simpa only [execSqrAbs, ha0] using hw.2⟩
 
-private theorem sqrStep_finOdd_exec (cid : CoreId) (pc : Nat) (sp : BitVec 32) (im0 im : Imem)
+private theorem sqrStep_finOdd_exec (cid : CoreId) (pc : Nat) (sp : W32) (im0 im : Imem)
     (s : SqrAbs) (c : BioCoreState) (rot : Fin 3) (slot : Option Nat)
     (hval : match slot with | some sl => sl < 12 | none => True)
     (hdec : decodeSLBlock4 cid pc 7 =
@@ -556,7 +540,10 @@ private theorem sqrStep_finOdd_exec (cid : CoreId) (pc : Nat) (sp : BitVec 32) (
   rcases hrel with ⟨hnt, hnp, hx2, ha0, ha1, ha2, ha3, ha4, ha5, ha6, ha7, hx5, hx6, hx7,
     hx10, hx1, hx13, hag, hm⟩
   dsimp only at hpc hnt hnp hx2 ha0 ha1 ha2 ha3 ha4 ha5 ha6 ha7 hx5 hx6 hx7 hx10 hx1 hx13 ⊢
-  subst tr; subst pw; subst pc'; subst x2
+  subst tr
+  subst pw
+  subst pc'
+  subst x2
   have h31 : (31 : Int64).toBitVec.toNat = 31 := by decide
   have h1n : (1 : Int64).toBitVec.toNat = 1 := by decide
   have h0i : (0 : Int64).toBitVec.setWidth 32 = 0#32 := by decide
@@ -610,7 +597,7 @@ private theorem sqrStep_finOdd_exec (cid : CoreId) (pc : Nat) (sp : BitVec 32) (
         (simp only [execSqrAbs, SqrAbs.getRot, SqrAbs.setC0, sqrFinOdd,
           h31, h1n, h0i, BitVec.zero_add, BitVec.add_zero, hx5, hx6, hx7, hx10, hx1]; try rfl))
 
-private theorem sqrStep_finEven_exec (cid : CoreId) (pc : Nat) (sp : BitVec 32) (im0 im : Imem)
+private theorem sqrStep_finEven_exec (cid : CoreId) (pc : Nat) (sp : W32) (im0 im : Imem)
     (s : SqrAbs) (c : BioCoreState) (rot : Fin 3) (diag : Fin 8) (slot : Option Nat)
     (hval : match slot with | some sl => sl < 12 | none => True)
     (hdec : decodeSLBlock4 cid pc 13 =
@@ -635,7 +622,10 @@ private theorem sqrStep_finEven_exec (cid : CoreId) (pc : Nat) (sp : BitVec 32) 
   rcases hrel with ⟨hnt, hnp, hx2, ha0, ha1, ha2, ha3, ha4, ha5, ha6, ha7, hx5, hx6, hx7,
     hx10, hx1, hx13, hag, hm⟩
   dsimp only at hpc hnt hnp hx2 ha0 ha1 ha2 ha3 ha4 ha5 ha6 ha7 hx5 hx6 hx7 hx10 hx1 hx13 hdEq ⊢
-  subst tr; subst pw; subst pc'; subst x2
+  subst tr
+  subst pw
+  subst pc'
+  subst x2
   have h31 : (31 : Int64).toBitVec.toNat = 31 := by decide
   have h1n : (1 : Int64).toBitVec.toNat = 1 := by decide
   let c0' : BioCoreState :=
@@ -705,7 +695,7 @@ private theorem sqrStep_finEven_exec (cid : CoreId) (pc : Nat) (sp : BitVec 32) 
         (simp only [execSqrAbs, SqrAbs.getRot, SqrAbs.setC0, sqrFinEven,
           h31, h1n, BitVec.zero_add, hx5, hx6, hx7, hx10, hx1]; try rfl))
 
-private theorem sqrStep_cmacNoC2_exec (cid : CoreId) (pc : Nat) (sp : BitVec 32) (im0 im : Imem)
+private theorem sqrStep_cmacNoC2_exec (cid : CoreId) (pc : Nat) (sp : W32) (im0 im : Imem)
     (s : SqrAbs) (c : BioCoreState) (rot : Fin 3) (ra rb : Fin 8)
     (hdec : decodeSLBlock4 cid pc 6 = some ((SqrStep.cmacNoC2 rot ra rb).ops pc))
     (hload : coreImemLoaded cid im) (hpc : c.pc = BitVec.ofNat 32 pc)
@@ -723,7 +713,10 @@ private theorem sqrStep_cmacNoC2_exec (cid : CoreId) (pc : Nat) (sp : BitVec 32)
     hx10, hx1, hx13, hag, hm⟩
   dsimp only at hpc hnt hnp hx2 ha0 ha1 ha2 ha3 ha4 ha5 ha6 ha7 hx5 hx6 hx7 hx10 hx1 hx13 haEq
   try dsimp only at hbEq ⊢
-  subst tr; subst pw; subst pc'; subst x2
+  subst tr
+  subst pw
+  subst pc'
+  subst x2
   let c0' : BioCoreState :=
     ⟨BitVec.ofNat 32 pc, ⟨x1, sp, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15⟩,
      gm, em, false, none⟩
@@ -766,7 +759,7 @@ private theorem sqrStep_cmacNoC2_exec (cid : CoreId) (pc : Nat) (sp : BitVec 32)
       ?_, ?_, ?_, hx10, hx1, rfl, hag, hm⟩ <;>
       (simp only [execSqrAbs, SqrAbs.getRot, SqrAbs.setC01, sqrCmacNoC2, hx5, hx6, hx7]; try rfl))
 
-private theorem sqrStep_cmacC1z_exec (cid : CoreId) (pc : Nat) (sp : BitVec 32) (im0 im : Imem)
+private theorem sqrStep_cmacC1z_exec (cid : CoreId) (pc : Nat) (sp : W32) (im0 im : Imem)
     (s : SqrAbs) (c : BioCoreState) (rot : Fin 3) (ra rb : Fin 8)
     (hdec : decodeSLBlock4 cid pc 5 = some ((SqrStep.cmacC1z rot ra rb).ops pc))
     (hload : coreImemLoaded cid im) (hpc : c.pc = BitVec.ofNat 32 pc)
@@ -784,7 +777,10 @@ private theorem sqrStep_cmacC1z_exec (cid : CoreId) (pc : Nat) (sp : BitVec 32) 
     hx10, hx1, hx13, hag, hm⟩
   dsimp only at hpc hnt hnp hx2 ha0 ha1 ha2 ha3 ha4 ha5 ha6 ha7 hx5 hx6 hx7 hx10 hx1 hx13 haEq
   try dsimp only at hbEq ⊢
-  subst tr; subst pw; subst pc'; subst x2
+  subst tr
+  subst pw
+  subst pc'
+  subst x2
   let c0' : BioCoreState :=
     ⟨BitVec.ofNat 32 pc, ⟨x1, sp, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15⟩,
      gm, em, false, none⟩
@@ -827,7 +823,7 @@ private theorem sqrStep_cmacC1z_exec (cid : CoreId) (pc : Nat) (sp : BitVec 32) 
       ?_, ?_, ?_, hx10, hx1, rfl, hag, hm⟩ <;>
       (simp only [execSqrAbs, SqrAbs.getRot, SqrAbs.setC01, sqrCmacC1z, hx5, hx6, hx7]; try rfl))
 
-private theorem sqrStep_cmacFirst_exec (cid : CoreId) (pc : Nat) (sp : BitVec 32) (im0 im : Imem)
+private theorem sqrStep_cmacFirst_exec (cid : CoreId) (pc : Nat) (sp : W32) (im0 im : Imem)
     (s : SqrAbs) (c : BioCoreState) (rot : Fin 3) (ra rb : Fin 8)
     (hdec : decodeSLBlock4 cid pc 9 = some ((SqrStep.cmacFirst rot ra rb).ops pc))
     (hload : coreImemLoaded cid im) (hpc : c.pc = BitVec.ofNat 32 pc)
@@ -845,7 +841,10 @@ private theorem sqrStep_cmacFirst_exec (cid : CoreId) (pc : Nat) (sp : BitVec 32
     hx10, hx1, hx13, hag, hm⟩
   dsimp only at hpc hnt hnp hx2 ha0 ha1 ha2 ha3 ha4 ha5 ha6 ha7 hx5 hx6 hx7 hx10 hx1 hx13 haEq
   try dsimp only at hbEq ⊢
-  subst tr; subst pw; subst pc'; subst x2
+  subst tr
+  subst pw
+  subst pc'
+  subst x2
   let c0' : BioCoreState :=
     ⟨BitVec.ofNat 32 pc, ⟨x1, sp, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15⟩,
      gm, em, false, none⟩
@@ -891,7 +890,7 @@ private theorem sqrStep_cmacFirst_exec (cid : CoreId) (pc : Nat) (sp : BitVec 32
       ?_, ?_, ?_, hx10, hx1, ?_, hag, hm⟩ <;>
       (simp only [execSqrAbs, SqrAbs.getRot, SqrAbs.setRot, sqrCmacFirst, hx5, hx6, hx7]; try rfl))
 
-private theorem sqrStep_cmac_exec (cid : CoreId) (pc : Nat) (sp : BitVec 32) (im0 im : Imem)
+private theorem sqrStep_cmac_exec (cid : CoreId) (pc : Nat) (sp : W32) (im0 im : Imem)
     (s : SqrAbs) (c : BioCoreState) (rot : Fin 3) (ra rb : Fin 8)
     (hdec : decodeSLBlock4 cid pc 10 = some ((SqrStep.cmac rot ra rb).ops pc))
     (hload : coreImemLoaded cid im) (hpc : c.pc = BitVec.ofNat 32 pc)
@@ -909,7 +908,10 @@ private theorem sqrStep_cmac_exec (cid : CoreId) (pc : Nat) (sp : BitVec 32) (im
     hx10, hx1, hx13, hag, hm⟩
   dsimp only at hpc hnt hnp hx2 ha0 ha1 ha2 ha3 ha4 ha5 ha6 ha7 hx5 hx6 hx7 hx10 hx1 hx13 haEq
   try dsimp only at hbEq ⊢
-  subst tr; subst pw; subst pc'; subst x2
+  subst tr
+  subst pw
+  subst pc'
+  subst x2
   let c0' : BioCoreState :=
     ⟨BitVec.ofNat 32 pc, ⟨x1, sp, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15⟩,
      gm, em, false, none⟩
@@ -955,7 +957,7 @@ private theorem sqrStep_cmac_exec (cid : CoreId) (pc : Nat) (sp : BitVec 32) (im
       ?_, ?_, ?_, hx10, hx1, ?_, hag, hm⟩ <;>
       (simp only [execSqrAbs, SqrAbs.getRot, SqrAbs.setRot, sqrCmac, hx5, hx6, hx7]; try rfl))
 
-private theorem sqrStep_tail1415_exec (cid : CoreId) (pc : Nat) (sp : BitVec 32) (im0 im : Imem)
+private theorem sqrStep_tail1415_exec (cid : CoreId) (pc : Nat) (sp : W32) (im0 im : Imem)
     (s : SqrAbs) (c : BioCoreState)
     (hdec : decodeSLBlock4 cid pc 15 = some (SqrStep.tail1415.ops pc))
     (hload : coreImemLoaded cid im) (hpc : c.pc = BitVec.ofNat 32 pc)
@@ -970,7 +972,10 @@ private theorem sqrStep_tail1415_exec (cid : CoreId) (pc : Nat) (sp : BitVec 32)
   rcases hrel with ⟨hnt, hnp, hx2, ha0, ha1, ha2, ha3, ha4, ha5, ha6, ha7, hx5, hx6, hx7,
     hx10, hx1, hx13, hag, hm⟩
   dsimp only at hpc hnt hnp hx2 ha0 ha1 ha2 ha3 ha4 ha5 ha6 ha7 hx5 hx6 hx7 hx10 hx1 hx13
-  subst tr; subst pw; subst pc'; subst x2
+  subst tr
+  subst pw
+  subst pc'
+  subst x2
   have h31 : (31 : Int64).toBitVec.toNat = 31 := by decide
   have h1n : (1 : Int64).toBitVec.toNat = 1 := by decide
   let c0' : BioCoreState :=
@@ -1004,7 +1009,6 @@ private theorem sqrStep_tail1415_exec (cid : CoreId) (pc : Nat) (sp : BitVec 32)
     hx5, ?_, hx7, ?_, ?_, ?_, hag, hm⟩ <;>
     (simp only [execSqrAbs, sqrFinEven, h31, h1n, BitVec.zero_add, ha7, hx6, hx10, hx1]; try rfl)
 
-/-- Decode predicate for a list of `SqrStep`s starting at `pc`. -/
 private def sqrProgDec (cid : CoreId) : Nat → List SqrStep → Prop
   | _, [] => True
   | pc, st :: rest =>
@@ -1018,14 +1022,16 @@ private theorem sizesToPcs_append (pc : Nat) (l1 l2 : List Nat) :
   | cons sz rest ih =>
     simp only [List.cons_append, sizesToPcs, List.foldl_cons, Nat.zero_add]
     have hfold : ∀ a (xs : List Nat), xs.foldl (· + ·) a = a + xs.foldl (· + ·) 0 := by
-      intro a xs; induction xs generalizing a with
+      intro a xs
+      induction xs generalizing a with
       | nil => simp
       | cons y ys ihy =>
-          simp only [List.foldl_cons, Nat.zero_add]; rw [ihy (a + y), ihy y, Nat.add_assoc]
+          simp only [List.foldl_cons, Nat.zero_add]
+          rw [ihy (a + y), ihy y, Nat.add_assoc]
     rw [ih (pc + sz), hfold sz rest, Nat.add_assoc]
 
 private theorem sqrProg_exec (cid : CoreId) (pc : Nat) (prog : List SqrStep)
-    (sp : BitVec 32) (im0 im : Imem) (s : SqrAbs) (c : BioCoreState)
+    (sp : W32) (im0 im : Imem) (s : SqrAbs) (c : BioCoreState)
     (hdec : sqrProgDec cid pc prog) (hload : coreImemLoaded cid im) (hpc : c.pc =
       BitVec.ofNat 32 pc)
     (hrel : SqrRel sp im0 s c im)
@@ -1087,10 +1093,12 @@ private theorem sqrProg_exec (cid : CoreId) (pc : Nat) (prog : List SqrStep)
     rcases ih (pc + st.bytes) im1 (execSqrAbs s st) c1 hrest hld1 hpc1 hrel1 with ⟨c2, im2, he2,
       hld2, hpc2, hrel2⟩
     have hfold : ∀ a (xs : List Nat), xs.foldl (· + ·) a = a + xs.foldl (· + ·) 0 := by
-      intro a xs; induction xs generalizing a with
+      intro a xs
+      induction xs generalizing a with
       | nil => simp
       | cons y ys ihy =>
-          simp only [List.foldl_cons, Nat.zero_add]; rw [ihy (a + y), ihy y, Nat.add_assoc]
+          simp only [List.foldl_cons, Nat.zero_add]
+          rw [ihy (a + y), ihy y, Nat.add_assoc]
     refine ⟨c2, im2, ?_, hld2, ?_, hrel2⟩
     · have htr := he1.trans he2
       simpa only [List.map_cons, List.flatMap_cons, sizesToPcs_append, List.map_append,
@@ -1160,24 +1168,31 @@ private theorem decodeMini4At_of_hwEq {c1 c2 : CoreId} {pc1 pc2 : Nat} {op : Min
       (pc2 + 2 < coreTextBytes c2 || (coreHwAt c2 (pc2 / 2)).extractLsb' 0 2 != 3#2)) = true := by
     simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq]
     exact ⟨⟨heven2, by omega⟩, Or.inl hlt2⟩
-  rw [hcond2]; simp only [↓reduceIte]
+  rw [hcond2]
+  simp only [↓reduceIte]
   split at h1
   · have hdecEq : coreDecodeAt c1 pc1 = coreDecodeAt c2 pc2 := by
-      dsimp only [coreDecodeAt]; rw [hlo]; unfold bioDecode
+      dsimp only [coreDecodeAt]
+      rw [hlo]
+      unfold bioDecode
       by_cases h3 : ((coreHwAt c2 (pc2 / 2)).extractLsb' 0 2 == 3#2) = true
       · simp only [h3, ↓reduceIte]
         have hsz4 : sz = 4 := by
           cases hd : coreDecodeAt c1 pc1 with
           | none => rw [hd] at h1; cases h1
           | some d =>
-            rw [hd] at h1; dsimp only at h1
+            rw [hd] at h1
+            dsimp only at h1
             split at h1
             · cases ho : opToMini4? d.instr.op with
               | none => rw [ho] at h1; cases h1
               | some _ =>
-                rw [ho] at h1; injection h1 with hp; cases hp
+                rw [ho] at h1
+                injection h1 with hp
+                cases hp
                 dsimp only [coreDecodeAt] at hd
-                rw [hlo] at hd; unfold bioDecode at hd
+                rw [hlo] at hd
+                unfold bioDecode at hd
                 simp only [h3, ↓reduceIte] at hd
                 split at hd
                 · cases hd
@@ -1214,11 +1229,16 @@ private theorem decodeSLBlock4_ge (c : CoreId) (pc n : Nat) (ops : List (Nat × 
     cases hm : decodeMini4At c pc with
     | none => rw [hm] at h; cases h
     | some p =>
-      rcases p with ⟨op, sz⟩; rw [hm] at h; dsimp only at h
+      rcases p with ⟨op, sz⟩
+      rw [hm] at h
+      dsimp only at h
       cases hr : decodeSLBlock4 c (pc + sz) k with
       | none => rw [hr] at h; cases h
       | some rest =>
-        rw [hr] at h; dsimp only at h; injection h with heq; subst heq
+        rw [hr] at h
+        dsimp only at h
+        injection h with heq
+        subst heq
         intro x hx
         rcases List.mem_cons.mp hx with rfl | hx'
         · omega
@@ -1236,18 +1256,21 @@ private theorem decodeSLBlock4_shift {c1 c2 : CoreId} {pc1 pc2 n : Nat}
   induction n generalizing pc1 pc2 ops bytes with
   | zero =>
     simp only [decodeSLBlock4, Option.some.injEq] at h1
-    subst h1; rfl
+    subst h1
+    rfl
   | succ m ih =>
     unfold decodeSLBlock4 at h1 ⊢
     cases hm : decodeMini4At c1 pc1 with
     | none => rw [hm] at h1; cases h1
     | some p =>
       rcases p with ⟨op, sz⟩
-      rw [hm] at h1; dsimp only at h1
+      rw [hm] at h1
+      dsimp only at h1
       cases hr : decodeSLBlock4 c1 (pc1 + sz) m with
       | none => rw [hr] at h1; cases h1
       | some rest =>
-        rw [hr] at h1; dsimp only at h1
+        rw [hr] at h1
+        dsimp only at h1
         injection h1 with hops
         subst hops
         have hb0 := hbound (pc1, op, sz) (List.mem_cons_self ..)
@@ -1258,24 +1281,27 @@ private theorem decodeSLBlock4_shift {c1 c2 : CoreId} {pc1 pc2 n : Nat}
           · cases hd : coreDecodeAt c1 pc1 with
             | none => rw [hd] at hm; cases hm
             | some d =>
-              rw [hd] at hm; dsimp only at hm
+              rw [hd] at hm
+              dsimp only at hm
               split at hm
               · cases ho : opToMini4? d.instr.op with
                 | none => rw [ho] at hm; cases hm
                 | some _ =>
-                  rw [ho] at hm; injection hm with hp; cases hp
+                  rw [ho] at hm
+                  injection hm with hp
+                  cases hp
                   dsimp only [coreDecodeAt, bioDecode] at hd
                   split at hd
                   · split at hd
                     · cases hd
                     · split at hd
                       · cases hd
-                      · injection hd with hd'; rw [← hd']; exact Or.inr rfl
+                      · injection hd with hd'; rw [← hd']; exact .inr rfl
                   · split at hd
                     · cases hd
                     · split at hd
                       · cases hd
-                      · injection hd with hd'; rw [← hd']; exact Or.inl rfl
+                      · injection hd with hd'; rw [← hd']; exact .inl rfl
               · cases hm
           · cases hm
         have hm2 := decodeMini4At_of_hwEq (c2 := c2) hm heven1 heven2 (by omega)
@@ -1283,7 +1309,8 @@ private theorem decodeSLBlock4_shift {c1 c2 : CoreId} {pc1 pc2 n : Nat}
           (fun hsz4 => by
             have h1' : 1 < bytes / 2 := by omega
             simpa using hhw 1 h1')
-        rw [hm2]; dsimp only
+        rw [hm2]
+        dsimp only
         have hr2 := ih (pc2 := pc2 + sz) hr (by omega) (by omega) (bytes := bytes - sz) (by omega)
           (fun x hx => ⟨decodeSLBlock4_ge c1 (pc1 + sz) m rest hr x hx,
             by have := hbound x (List.mem_cons_of_mem _ hx); omega⟩)
@@ -1292,7 +1319,8 @@ private theorem decodeSLBlock4_shift {c1 c2 : CoreId} {pc1 pc2 n : Nat}
             have he1 : (pc1 + sz) / 2 + k = pc1 / 2 + (sz / 2 + k) := by omega
             have he2 : (pc2 + sz) / 2 + k = pc2 / 2 + (sz / 2 + k) := by omega
             rwa [he1, he2])
-        rw [hr2]; dsimp only
+        rw [hr2]
+        dsimp only
         simp only [List.map_cons, Nat.sub_self, Nat.add_zero, Option.some.injEq, List.cons.injEq,
           true_and]
         apply List.map_congr_left
@@ -1312,13 +1340,16 @@ private theorem sqrProgDec_shift {c1 c2 : CoreId} {pc1 pc2 : Nat} {prog : List S
   | cons st rest ih =>
     rcases h1 with ⟨hd, hv, hrest⟩
     have hfold : ∀ a (xs : List Nat), xs.foldl (· + ·) a = a + xs.foldl (· + ·) 0 := by
-      intro a xs; induction xs generalizing a with
+      intro a xs
+      induction xs generalizing a with
       | nil => simp
       | cons y ys ihy =>
-          simp only [List.foldl_cons, Nat.zero_add]; rw [ihy (a + y), ihy y, Nat.add_assoc]
+          simp only [List.foldl_cons, Nat.zero_add]
+          rw [ihy (a + y), ihy y, Nat.add_assoc]
     have htot : ((st :: rest).map SqrStep.bytes).foldl (· + ·) 0 =
         st.bytes + (rest.map SqrStep.bytes).foldl (· + ·) 0 := by
-      simp only [List.map_cons, List.foldl_cons, Nat.zero_add]; rw [hfold]
+      simp only [List.map_cons, List.foldl_cons, Nat.zero_add]
+      rw [hfold]
     rw [htot] at hlt2 hhw
     have hstev : st.bytes % 2 = 0 := by
       cases st <;> (dsimp only [SqrStep.bytes, SqrStep.kind, sqrStepSizes, List.foldl_cons,
@@ -1333,7 +1364,6 @@ private theorem sqrProgDec_shift {c1 c2 : CoreId} {pc1 pc2 : Nat} {prog : List S
     have he2 : (pc2 + st.bytes) / 2 + k = pc2 / 2 + (st.bytes / 2 + k) := by omega
     rwa [he1, he2]
 
-/-- Boolean checker for `sqrProgDec` on a small sub-list of `SqrStep`s. -/
 private def checkSqrProg (cid : CoreId) : Nat → List SqrStep → Bool
   | _, [] => true
   | pc, st :: rest =>
@@ -1363,15 +1393,16 @@ private theorem sqrProgDec_append {cid : CoreId} {pc : Nat} {p1 p2 : List SqrSte
   | cons st rest ih =>
     rcases h1 with ⟨hd, hv, hr⟩
     have hfold : ∀ a (xs : List Nat), xs.foldl (· + ·) a = a + xs.foldl (· + ·) 0 := by
-      intro a xs; induction xs generalizing a with
+      intro a xs
+      induction xs generalizing a with
       | nil => simp
       | cons y ys ihy =>
-          simp only [List.foldl_cons, Nat.zero_add]; rw [ihy (a + y), ihy y, Nat.add_assoc]
+          simp only [List.foldl_cons, Nat.zero_add]
+          rw [ihy (a + y), ihy y, Nat.add_assoc]
     simp only [List.map_cons, List.foldl_cons, Nat.zero_add] at h2
     rw [hfold, ← Nat.add_assoc] at h2
     exact ⟨hd, hv, ih hr h2⟩
 
--- Decode Core 0's 42-step `fe_sqr` body in 6 small fast `by decide` chunks!
 private theorem sqrDec_c0_0 : checkSqrProg 0 0x0558 (sqrBodyProg.take 7) = true := by decide
 private theorem sqrDec_c0_1 : checkSqrProg 0 0x0608 ((sqrBodyProg.drop 7).take 7) = true := by
   decide
@@ -1414,7 +1445,6 @@ private theorem sliceHwEq8'_sound {c1 c2 : CoreId} {h1 h2 : Nat}
   | 4 => exact e4 | 5 => exact e5 | 6 => exact e6 | 7 => exact e7
   | _ + 8 => omega
 
--- Cross-core halfword equality for C1, C2, C3 (exact 632 halfwords = 256 + 256 + 112 + 8!)
 private theorem sqrHwEq_c1_a : sliceHwEqN 0 1 (0x0558 / 2) (0x06b4 / 2) 16 = true := by decide
 private theorem sqrHwEq_c1_b : sliceHwEqN 0 1 (0x0558 / 2 + 256) (0x06b4 / 2 + 256) 16 = true := by
   decide
@@ -1489,14 +1519,6 @@ private theorem sqrProgDec_all (cid : CoreId) :
 
 public section
 
-/-- **Shared 4-Core `fe_sqr` Comba Body Specification (Zero-Kraken-TCB, ALL 4 CORES C0..C3):**
-Starting from `feSqrBodyBase cid` with input limbs `a = [X11, X12, X8, X9, X3, X4, gpioMask,
-eventMask]`,
-executes all 393 instructions and leaves `combaSqr16 a` in:
-- `0..44(sp)` (`readWords im1 sp 12`, limbs `0..11`), and
-- `[c1.regs.X3, c1.eventMask, c1.regs.X6, c1.regs.X13]` (limbs `12..15`),
-reaching `pc = feSqrBodyBase cid + 1264` while preserving `sp` and all memory outside `0..44(sp)`!
--/
 theorem fe_sqr_body_exec (cid : CoreId) (c0 : BioCoreState) (im0 : Imem)
     (hload : coreImemLoaded cid im0) (hnt : c0.trapped = false) (hnp : c0.pendingWb = none)
     (hpc : c0.pc = BitVec.ofNat 32 (feSqrBodyBase cid))

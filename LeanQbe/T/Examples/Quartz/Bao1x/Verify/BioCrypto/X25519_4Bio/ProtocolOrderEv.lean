@@ -6,17 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio.ProtocolOrderProj
 
-/-!
-# Event-Bit & Causal-Edge Preservation for `x25519_4bio` (`ProtocolOrderEv`)
-
-Proves:
-1. Bit-mask lemmas for all event masks (including `c3ClrMask iter` on bits `0..8`).
-2. `X4Causal` step decomposition into `X4PopEdge` (all `.pop` sources) and `X4WaitEdge` (all
-   `.evWait` sources), proving `x4PopEdge_isPop`, `x4WaitEdge_isWait`, and `x4Causal_step`.
-3. Complete `evWait` causal-edge discharge (`x4Causal_evWait`) for all 14 wait-edge clauses.
-4. Complete `x4EvBit` preservation (`x4EvBit_step`) across every token step.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio
@@ -62,7 +51,7 @@ theorem evWait_single_bit {ev : BitVec 24} {k : Nat} (_hk : k < 24)
       simp [BitVec.getLsbD_one, hne0]
     · simp [hge]
 
-theorem evWait_bit_of_val {ev : BitVec 24} {m : BitVec 32} {k : Nat} (hk : k < 24)
+theorem evWait_bit_of_val {ev : BitVec 24} {m : W32} {k : Nat} (hk : k < 24)
     (hm : m = 1#32 <<< k) (h : (m &&& ev.zeroExtend 32) ≠ 0#32) :
     ev.getLsbD k = true :=
   evWait_single_bit hk (hm ▸ h)
@@ -73,7 +62,6 @@ theorem evClr_bit {ev m : BitVec 24} {b : Nat} (hb : b < 24) :
 
 /-! ## 2. `X4PopEdge` & `X4WaitEdge` Decomposition -/
 
-/-- All `.pop`-sourced causal edges in `X4Causal`. -/
 def X4PopEdge (a : CoreId) (X : Nat) (b : CoreId) (Y : Nat) : Prop :=
   (a = 1 ∧ X = 9 ∧ b = 0 ∧ Y = 41) ∨
   (a = 2 ∧ X = 9 ∧ b = 0 ∧ Y = 42) ∨
@@ -108,7 +96,6 @@ def X4PopEdge (a : CoreId) (X : Nat) (b : CoreId) (Y : Nat) : Prop :=
   (a = 0 ∧ X = x4LastStart 0 + 5 ∧ b = 1 ∧ Y = x4LastStart 1 + 3) ∨
   (a = 0 ∧ X = x4LastStart 0 + 13 ∧ b = 2 ∧ Y = x4LastStart 2 + 10)
 
-/-- All `.evWait`-sourced causal edges in `X4Causal`. -/
 def X4WaitEdge (a : CoreId) (X : Nat) (b : CoreId) (Y : Nat) : Prop :=
   (a = 1 ∧ X = 1 ∧ b = 0 ∧ Y = 17) ∨
   (∃ r, r < 255 ∧ (
@@ -237,7 +224,6 @@ private theorem lad_isPop (r : Nat) (hr : r < 255) (cid : CoreId) (loc : Nat) (h
     (by rw [ladTpl_len]; exact hloc)).2.2 f i hEq
   exact ⟨f, (x4BaseLad r).get f + i, by rw [h1]; rfl⟩
 
-/-- Every `X4PopEdge a (k + 1) b Y` has a `.pop` token at `(x4Toks a)[k]`. -/
 theorem x4PopEdge_isPop {a b : CoreId} {k Y : Nat} (hk : k < (x4Toks a).length)
     (he : X4PopEdge a (k + 1) b Y) :
     ∃ f idx, (x4Toks a)[k]'hk = .pop f idx := by
@@ -323,7 +309,6 @@ theorem x4PopEdge_isPop {a b : CoreId} {k Y : Nat} (hk : k < (x4Toks a).length)
     rw [x4Toks_getElem_last 0 (loc := 12) (by decide)]
     exact shiftTok_isPop (isPopTok_iff (by decide))
 
-/-- Every `X4WaitEdge a (k + 1) b Y` has an `.evWait` token at `(x4Toks a)[k]`. -/
 theorem x4WaitEdge_isWait {a b : CoreId} {k Y : Nat} (hk : k < (x4Toks a).length)
     (he : X4WaitEdge a (k + 1) b Y) :
     ∃ m, (x4Toks a)[k]'hk = .evWait m := by
@@ -432,10 +417,12 @@ theorem lad_e3_div {e3 r : Nat}
   constructor <;> omega
 
 theorem fin3_ge_lad {r : Nat} (hr : r < 255) : x4LadStart 3 (r + 1) ≤ x4FinStart 3 := by
-  simp only [x4FinStart, x4LadStart, x4L, x4R]; omega
+  simp only [x4FinStart, x4LadStart, x4L, x4R]
+  omega
 
 theorem lad_e3_ge8 {r : Nat} : 8 ≤ x4LadStart 3 r := by
-  simp only [x4LadStart, x4L, x4R]; omega
+  simp only [x4LadStart, x4L, x4R]
+  omega
 
 theorem x4Causal_lad_c3_59_to_c1 {q : Vec4 Nat} (hc : X4Causal q) {r : Nat} (hr : r < 255)
     (h : x4LadStart 3 r + 59 ≤ q.e3) : x4LadStart 1 r + 60 ≤ q.e1 := by
@@ -490,7 +477,7 @@ private theorem x4Toks_lad_evWait_c2_72 {r : Nat} (hr : r < 255)
 private theorem x4Causal_evWait_lad {q : Vec4 Nat} {ev : BitVec 24} {cid : CoreId}
     (hc : X4Causal q) (hev : ∀ b, b < 11 → ev.getLsbD b = x4EvBit q b)
     (hk : q.get cid < (x4Toks cid).length)
-    {mask : BitVec 32} (htok : (x4Toks cid)[q.get cid]'hk = .evWait mask)
+    {mask : W32} (htok : (x4Toks cid)[q.get cid]'hk = .evWait mask)
     (hwait : (mask &&& ev.zeroExtend 32) ≠ 0#32)
     {r : Nat} (hr : r < 255) {b : CoreId} {Y : Nat}
     (hL : (cid = 1 ∧ q.get cid + 1 = x4LadStart 1 r + 18 ∧ b = 0 ∧ Y = x4LadStart 0 r + 18) ∨
@@ -505,7 +492,7 @@ private theorem x4Causal_evWait_lad {q : Vec4 Nat} {ev : BitVec 24} {cid : CoreI
   have hbit : ∀ k, k < 11 → mask = 1#32 <<< k → x4EvBit q k = true := fun k hk11 hm => by
     rw [← hev k hk11]
     exact evWait_bit_of_val (by omega) hm hwait
-  have hMaskAt : ∀ {k' : Nat} (hq : q.get cid = k') {m : BitVec 32},
+  have hMaskAt : ∀ {k' : Nat} (hq : q.get cid = k') {m : W32},
       (x4Toks cid)[k']'(hq ▸ hk) = .evWait m → mask = m := by
     intro k' hq m hm
     have h1 : (x4Toks cid)[k']'(hq ▸ hk) = .evWait mask := by simpa only [hq] using htok
@@ -516,7 +503,6 @@ private theorem x4Causal_evWait_lad {q : Vec4 Nat} {ev : BitVec 24} {cid : CoreI
   rcases hL with ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ |
     ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ |
     ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩
-  -- 2a. C1 loc 17: c1CswapWaitMask
   · have hq : q.get 1 = x4LadStart 1 r + 17 := by omega
     have hq1 : q.e1 = x4LadStart 1 r + 17 := by simpa [Vec4.get] using hq
     have hm := hMaskAt hq (x4Toks_lad_evWait_c1_17 hr _)
@@ -544,7 +530,6 @@ private theorem x4Causal_evWait_lad {q : Vec4 Nat} {ev : BitVec 24} {cid : CoreI
         rcases of_decide_eq_true hb with ⟨_, h0⟩ | ⟨habs, _⟩
         · exact h0
         · omega
-  -- 2b. C3 loc 17: c3CswapWaitMask
   · have hq : q.get 3 = x4LadStart 3 r + 17 := by omega
     have hq3 : q.e3 = x4LadStart 3 r + 17 := by simpa [Vec4.get] using hq
     have hm := hMaskAt hq (x4Toks_lad_evWait_c3_17 hr _)
@@ -567,7 +552,6 @@ private theorem x4Causal_evWait_lad {q : Vec4 Nat} {ev : BitVec 24} {cid : CoreI
       rcases of_decide_eq_true hb with ⟨_, h0⟩ | ⟨habs, _⟩
       · exact h0
       · omega
-  -- 2c. C0 loc 34: c0X3WaitMask
   · have hq : q.get 0 = x4LadStart 0 r + 34 := by omega
     have hq0 : q.e0 = x4LadStart 0 r + 34 := by simpa [Vec4.get] using hq
     have hm := hMaskAt hq (x4Toks_lad_evWait_c0_34 hr _)
@@ -592,7 +576,6 @@ private theorem x4Causal_evWait_lad {q : Vec4 Nat} {ev : BitVec 24} {cid : CoreI
         rcases of_decide_eq_true hb with ⟨_, h0⟩ | ⟨habs, _⟩
         · simp only [Vec4.get]; omega
         · omega
-  -- 2d. C1 loc 34: c1X3WaitMask
   · have hq : q.get 1 = x4LadStart 1 r + 34 := by omega
     have hq1 : q.e1 = x4LadStart 1 r + 34 := by simpa [Vec4.get] using hq
     have hm := hMaskAt hq (x4Toks_lad_evWait_c1_34 hr _)
@@ -616,7 +599,6 @@ private theorem x4Causal_evWait_lad {q : Vec4 Nat} {ev : BitVec 24} {cid : CoreI
         rcases of_decide_eq_true hb with ⟨_, h0⟩ | ⟨habs, _⟩
         · simp only [Vec4.get]; omega
         · omega
-  -- 2e. C2 loc 41: c2AaWaitMask
   · have hq : q.get 2 = x4LadStart 2 r + 41 := by omega
     have hq2 : q.e2 = x4LadStart 2 r + 41 := by simpa [Vec4.get] using hq
     have hm := hMaskAt hq (x4Toks_lad_evWait_c2_41 hr _)
@@ -642,7 +624,6 @@ private theorem x4Causal_evWait_lad {q : Vec4 Nat} {ev : BitVec 24} {cid : CoreI
       rcases of_decide_eq_true hb with ⟨_, h0⟩ | ⟨habs, _⟩
       · exact h0
       · omega
-  -- 2f. C0 loc 73: c0BarWaitMask
   · have hq : q.get 0 = x4LadStart 0 r + 73 := by simp [x4LadStart, x4R] at hX ⊢; omega
     have hq0 : q.e0 = x4LadStart 0 r + 73 := by simpa [Vec4.get] using hq
     have hm := hMaskAt hq (x4Toks_lad_evWait_c0_73 hr _)
@@ -664,7 +645,6 @@ private theorem x4Causal_evWait_lad {q : Vec4 Nat} {ev : BitVec 24} {cid : CoreI
       simp only [x4EvBit, hge8, hltF, ↓reduceIte, hdiv, hodd] at hb
       have := of_decide_eq_true hb
       omega
-  -- 2g. C1 loc 60: c1BarWaitMask
   · have hq : q.get 1 = x4LadStart 1 r + 60 := by simp [x4LadStart, x4R] at hX ⊢; omega
     have hq1 : q.e1 = x4LadStart 1 r + 60 := by simpa [Vec4.get] using hq
     have hm := hMaskAt hq (x4Toks_lad_evWait_c1_60 hr _)
@@ -685,7 +665,6 @@ private theorem x4Causal_evWait_lad {q : Vec4 Nat} {ev : BitVec 24} {cid : CoreI
       simp only [x4EvBit, hge8, hltF, ↓reduceIte, hdiv, hodd] at hb
       have := of_decide_eq_true hb
       omega
-  -- 2h. C2 loc 72: c2BarWaitMask
   · have hq : q.get 2 = x4LadStart 2 r + 72 := by simp [x4LadStart, x4R] at hX ⊢; omega
     have hq2 : q.e2 = x4LadStart 2 r + 72 := by simpa [Vec4.get] using hq
     have hm := hMaskAt hq (x4Toks_lad_evWait_c2_72 hr _)
@@ -709,7 +688,7 @@ private theorem x4Causal_evWait_lad {q : Vec4 Nat} {ev : BitVec 24} {cid : CoreI
 
 private theorem x4Toks_sg_evWait {cid : CoreId} {r loc : Nat} (hr : r < 19)
     (hloc : loc < (sgRoundToks r cid).length) {k : Nat} (heq : k = x4SgPos cid r + loc)
-    (hk : k < (x4Toks cid).length) {m : BitVec 32}
+    (hk : k < (x4Toks cid).length) {m : W32}
     (hm : ∀ b, (sgTpl b cid).getD loc .halt = .evWait m) :
     (x4Toks cid)[k]'hk = .evWait m := by
   have h1 := x4Toks_getElem_sg cid hr hloc (heq ▸ hk)
@@ -753,7 +732,7 @@ private theorem sg_div_ge_bound {a s d r : Nat} (hge : s ≤ a)
 private theorem x4Causal_evWait_sg5c {q : Vec4 Nat} {ev : BitVec 24}
     (hc : X4Causal q) (hev : ∀ b, b < 11 → ev.getLsbD b = x4EvBit q b)
     (hk : q.get 1 < (x4Toks 1).length)
-    {mask : BitVec 32} (htok : (x4Toks 1)[q.get 1]'hk = .evWait mask)
+    {mask : W32} (htok : (x4Toks 1)[q.get 1]'hk = .evWait mask)
     (hwait : (mask &&& ev.zeroExtend 32) ≠ 0#32)
     {r : Nat} (hr : r < 19) (hX : q.get 1 + 1 = x4SgPos 1 r + 6) :
     x4SgPos 0 r + 13 ≤ q.get 0 := by
@@ -777,7 +756,8 @@ private theorem x4Causal_evWait_sg5c {q : Vec4 Nat} {ev : BitVec 24}
   have hq1 : q.e1 = x4SgStart 1 + 12 * r + 5 := by simp [Vec4.get, x4SgPos, x4SgR] at hq; omega
   have hlt1 : ¬(q.e1 < x4SgStart 1) := by omega
   have hltL : ¬(x4LastStart 1 ≤ q.e1) := by
-    simp [x4LastStart, x4SgStart, x4FinStart, x4LadStart, x4L, x4R, x4FinLen] at hq1 ⊢; omega
+    simp [x4LastStart, x4SgStart, x4FinStart, x4LadStart, x4L, x4R, x4FinLen] at hq1 ⊢
+    omega
   have hdiv1 : (q.e1 - x4SgStart 1) / 12 = r := by omega
   have hmod1 : (q.e1 - x4SgStart 1) % 12 = 5 := by omega
   simp only [x4EvBit, hge8, hltF, hlt0, hlt1, hltL, ↓reduceIte, hdiv1, hmod1,
@@ -787,10 +767,9 @@ private theorem x4Causal_evWait_sg5c {q : Vec4 Nat} {ev : BitVec 24}
   simp only [x4SgPos, x4SgR, fid0_val]
   exact sg_div_lt_bound hlt (by decide)
 
-/-- Every `.evWait` edge in `X4WaitEdge` is satisfied whenever the waited event bit holds. -/
 theorem x4Causal_evWait {q : Vec4 Nat} {ev : BitVec 24} {cid : CoreId}
     (hinv : X4OrdInv q ev) (hk : q.get cid < (x4Toks cid).length)
-    {mask : BitVec 32} (htok : (x4Toks cid)[q.get cid]'hk = .evWait mask)
+    {mask : W32} (htok : (x4Toks cid)[q.get cid]'hk = .evWait mask)
     (hwait : (mask &&& ev.zeroExtend 32) ≠ 0#32)
     {b : CoreId} {Y : Nat} (he : X4WaitEdge cid (q.get cid + 1) b Y) :
     Y ≤ q.get b := by
@@ -798,33 +777,30 @@ theorem x4Causal_evWait {q : Vec4 Nat} {ev : BitVec 24} {cid : CoreId}
   have hbit : ∀ k, k < 11 → mask = 1#32 <<< k → x4EvBit q k = true := fun k hk11 hm => by
     rw [← hev k hk11]
     exact evWait_bit_of_val (by omega) hm hwait
-  have hMaskAt : ∀ {k' : Nat} (hq : q.get cid = k') {m : BitVec 32},
+  have hMaskAt : ∀ {k' : Nat} (hq : q.get cid = k') {m : W32},
       (x4Toks cid)[k']'(hq ▸ hk) = .evWait m → mask = m := by
     intro k' hq m hm
     have h1 : (x4Toks cid)[k']'(hq ▸ hk) = .evWait mask := by simpa only [hq] using htok
     exact IoTok.evWait.inj (h1.symm.trans hm)
   rcases he with ⟨rfl, hX, rfl, rfl⟩ | ⟨r, hr, hL⟩ | ⟨rfl, hX, rfl, rfl⟩ |
     ⟨rfl, hX, rfl, rfl⟩ | ⟨r, hr, hS⟩
-  -- 1. Init C1 loc 0: evWait 1#32 (bit 0)
   · have hq : q.get 1 = 0 := by omega
     have hm := hMaskAt hq (by rw [x4Toks_getElem_init 1 (by decide)]; rfl)
     have h0 := hbit 0 (by omega) (by rw [hm]; decide)
     simpa [x4EvBit, Vec4.get] using h0
-  -- 2. Ladder round r < 255 (8 wait edges)
   · exact x4Causal_evWait_lad hc hev hk htok hwait hr hL
-  -- 3. Fin C1 loc 16: evWait 1024#32 (bit 10)
   · have hq : q.get 1 = x4FinStart 1 + 16 := by omega
     have hm := hMaskAt hq (by rw [x4Toks_getElem_fin 1 (by decide)]; rfl)
     have hb := hbit 10 (by omega) (by rw [hm]; decide)
     simpa [x4EvBit, Vec4.get] using hb
-  -- 4. Sg0 C2 loc 0: evWait 256#32 (bit 8)
   · have hq : q.get 2 = x4SgPos 2 0 + 0 := by simp [x4SgPos]; omega
     have hm : mask = 256#32 := IoTok.evWait.inj (htok.symm.trans
       (x4Toks_sg_evWait (cid := 2) (r := 0) (by omega)
         (by rw [sgRoundToks_len]; decide) hq hk fun b => by cases b <;> rfl))
     have hb := hbit 8 (by omega) (by rw [hm]; decide)
     have he2 : x4LadStart 2 255 ≤ q.e2 := by
-      simp [Vec4.get, x4SgPos, x4SgStart, x4FinStart, x4FinLen] at hq ⊢; omega
+      simp [Vec4.get, x4SgPos, x4SgStart, x4FinStart, x4FinLen] at hq ⊢
+      omega
     have he3 : x4FinStart 3 ≤ q.e3 := x4Causal_lad_ge3_of_c2 hc (r := 254) (by omega) he2
     have hge8 : ¬(q.e3 < 8) := by simp [x4FinStart, x4LadStart, x4L, x4R] at he3; omega
     have hltF : ¬(q.e3 < x4FinStart 3) := by omega
@@ -839,24 +815,25 @@ theorem x4Causal_evWait {q : Vec4 Nat} {ev : BitVec 24} {cid : CoreId}
     by_cases h1 : q.e1 < x4SgStart 1
     · simp only [h1, ↓reduceIte] at hlt; omega
     · change x4SgStart 1 ≤ q.e1; exact Nat.le_of_not_lt h1
-  -- 5. SafeGCD r < 19 (3 wait edges)
   · rcases hS with ⟨hpos, rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩
-    -- 5a. C2 loc 0 (r > 0): evWait 256#32 (bit 8)
     · have hq : q.get 2 = x4SgPos 2 r + 0 := by omega
       have hm : mask = 256#32 := IoTok.evWait.inj (htok.symm.trans
         (x4Toks_sg_evWait (cid := 2) hr (by rw [sgRoundToks_len]; split <;> decide) hq hk
           fun b => by cases b <;> rfl))
       have hb := hbit 8 (by omega) (by rw [hm]; decide)
       have he2 : x4LadStart 2 255 ≤ q.e2 := by
-        simp [Vec4.get, x4SgPos, x4SgStart, x4FinStart, x4FinLen] at hq ⊢; omega
+        simp [Vec4.get, x4SgPos, x4SgStart, x4FinStart, x4FinLen] at hq ⊢
+        omega
       have he3 : x4FinStart 3 ≤ q.e3 := x4Causal_lad_ge3_of_c2 hc (r := 254) (by omega) he2
       have hge8 : ¬(q.e3 < 8) := by simp [x4FinStart, x4LadStart, x4L, x4R] at he3; omega
       have hltF : ¬(q.e3 < x4FinStart 3) := by omega
       have hq2 : q.e2 = x4SgStart 2 + 12 * r := by
-        simp [Vec4.get, x4SgPos, x4SgR] at hq; omega
+        simp [Vec4.get, x4SgPos, x4SgR] at hq
+        omega
       have hlt2 : ¬(q.e2 < x4SgStart 2) := by omega
       have hltL : ¬(x4LastStart 2 ≤ q.e2) := by
-        simp [x4LastStart, x4SgStart, x4FinStart, x4LadStart, x4L, x4R, x4FinLen] at hq2 ⊢; omega
+        simp [x4LastStart, x4SgStart, x4FinStart, x4LadStart, x4L, x4R, x4FinLen] at hq2 ⊢
+        omega
       have hdiv2 : (q.e2 - x4SgStart 2) / 12 = r := by omega
       have hmod2 : (q.e2 - x4SgStart 2) % 12 = 0 := by omega
       simp only [x4EvBit, hge8, hltF, hlt2, hltL, ↓reduceIte, hdiv2, hmod2] at hb
@@ -875,17 +852,18 @@ theorem x4Causal_evWait {q : Vec4 Nat} {ev : BitVec 24} {cid : CoreId}
             (Nat.mul_div_le (q.e1 - x4SgStart 1) 12)
           rw [Nat.mul_succ] at h2
           omega
-    -- 5b. C0 loc 9: evWait 512#32 (bit 9)
     · have hq : q.get 0 = x4SgPos 0 r + 9 := by omega
       have hm : mask = 512#32 := IoTok.evWait.inj (htok.symm.trans
         (x4Toks_sg_evWait (cid := 0) hr (by rw [sgRoundToks_len]; split <;> decide) hq hk
           fun b => by cases b <;> rfl))
       have hb := hbit 9 (by omega) (by rw [hm]; decide)
       have hq0 : q.e0 = x4SgStart 0 + 13 * r + 9 := by
-        simp [Vec4.get, x4SgPos, x4SgR] at hq; omega
+        simp [Vec4.get, x4SgPos, x4SgR] at hq
+        omega
       have hlt0 : ¬(q.e0 < x4SgStart 0) := by omega
       have hltL : ¬(x4LastStart 0 ≤ q.e0) := by
-        simp [x4LastStart, x4SgStart, x4FinStart, x4LadStart, x4L, x4R, x4FinLen] at hq0 ⊢; omega
+        simp [x4LastStart, x4SgStart, x4FinStart, x4LadStart, x4L, x4R, x4FinLen] at hq0 ⊢
+        omega
       have hdiv0 : (q.e0 - x4SgStart 0) / 13 = r := by omega
       have hmod0 : (q.e0 - x4SgStart 0) % 13 = 9 := by omega
       simp only [x4EvBit, hlt0, hltL, ↓reduceIte, hdiv0, hmod0,
@@ -901,18 +879,15 @@ theorem x4Causal_evWait {q : Vec4 Nat} {ev : BitVec 24} {cid : CoreId}
           omega
         · simp only [h2a, h2b, ↓reduceIte] at hlt
           exact sg_div_ge_bound (d := 12) (Nat.le_of_not_lt h2a) hlt (by decide)
-    -- 5c. C1 loc 5: evWait 128#32 (bit 7)
     · exact x4Causal_evWait_sg5c hc hev hk htok hwait hr hX
 
 /-! ## 5. Event-Bit Preservation (`x4EvBit_step`) -/
 
-/-- Effect of an `IoTok` on event bit `b`: `0` = unchanged, `1` = set to `true`, `2` = cleared. -/
 def tokEvOp (b : Nat) : IoTok → Nat
   | .evSet m => if m.getLsbD b then 1 else 0
   | .evClr m => if m.getLsbD b then 2 else 0
   | _ => 0
 
-/-- Updated `BitVec 24` event register after retiring token `t`. -/
 def stepEvBits (ev : BitVec 24) : IoTok → BitVec 24
   | .evSet m => ev ||| m
   | .evClr m => ev &&& ~~~m
@@ -937,12 +912,9 @@ private theorem tokEvOp_shiftTok (b : Nat) (base : Vec4 Nat) (t : IoTok) :
     tokEvOp b (shiftTok base t) = tokEvOp b t := by
   cases t <;> rfl
 
-/-- Expected `tokEvOp` on `initToks cid` at `loc` for bit `b`. -/
 def initEvExp (cid : CoreId) (loc b : Nat) : Nat :=
   if cid.val = 0 ∧ loc = 16 ∧ b = 0 then 1 else 0
 
-/-- Expected `tokEvOp` on `ladTpl p cid` at `loc` for bit `b < 11` (when `(cid, loc) ≠ (3, 87)`
-    or `b < 9`). -/
 def ladEvExp (par : Bool) (cid : CoreId) (loc b : Nat) : Nat :=
   if cid.val = 0 ∧ loc = 17 ∧ b = (if par then 7 else 8) then 1
   else if cid.val = 1 ∧ loc = 59 ∧ b = (if par then 5 else 6) then 1
@@ -952,14 +924,12 @@ def ladEvExp (par : Bool) (cid : CoreId) (loc b : Nat) : Nat :=
       (if par then 0x154#24 else 0xaa#24).getLsbD b then 2
   else 0
 
-/-- Expected `tokEvOp` on `finTpl cid` at `loc` for bit `b`. -/
 def finEvExp (cid : CoreId) (loc b : Nat) : Nat :=
   if cid.val = 0 ∧ loc = 16 ∧ b = 7 then 2
   else if cid.val = 0 ∧ loc = 17 ∧ b = 10 then 1
   else if cid.val = 1 ∧ loc = 37 ∧ b = 8 then 1
   else 0
 
-/-- Expected `tokEvOp` on `sgTpl lt18 cid` at `loc` for bit `b`. -/
 def sgEvExp (lt18 : Bool) (cid : CoreId) (loc b : Nat) : Nat :=
   if cid.val = 0 ∧ loc = 10 ∧ b = 9 then 2
   else if cid.val = 0 ∧ loc = 12 ∧ b = 7 then 1
@@ -981,7 +951,8 @@ private theorem checkTplEv_sound {ts : List IoTok} {exp : Nat → Nat → Nat} {
   have h1 := List.all_eq_true.mp h loc (List.mem_range.mpr hloc)
   have h2 := List.all_eq_true.mp h1 b (List.mem_range.mpr hb)
   have hget : ts.getD loc .halt = ts[loc]'hloc := by
-    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hloc]; rfl
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hloc]
+    rfl
   rw [hget] at h2
   exact beq_iff_eq.mp h2
 
@@ -1117,7 +1088,6 @@ private theorem ladTpl_tokEvOp (iter : Nat) (cid : CoreId) {loc b : Nat}
             rw [hm11]
         rw [hEqAt]
 
-/-- Expected `tokEvOp` on `(x4Toks cid)[k]` for bit `b < 11` (outside `(3, lad r + 87, b ≥ 9)`). -/
 def x4TokEvExp (cid : CoreId) (k b : Nat) : Nat :=
   if k < x4L cid then initEvExp cid k b
   else if k < x4FinStart cid then
@@ -1135,7 +1105,9 @@ theorem x4Tok_evEffect (cid : CoreId) {k b : Nat} (hk : k < (x4Toks cid).length)
   have hkTot : k < x4TotLen cid := by rwa [x4Toks_length] at hk
   have hgetIdx : ∀ {k' : Nat} (heq : k = k'),
       tokEvOp b ((x4Toks cid)[k]'hk) = tokEvOp b ((x4Toks cid)[k']'(heq ▸ hk)) := by
-    intro k' heq; subst heq; rfl
+    intro k' heq
+    subst heq
+    rfl
   by_cases h1 : k < x4L cid
   · right
     rw [x4Toks_getElem_init cid h1 hk]
@@ -1146,11 +1118,13 @@ theorem x4Tok_evEffect (cid : CoreId) {k b : Nat} (hk : k < (x4Toks cid).length)
       let r := (k - x4L cid) / x4R cid
       let loc := (k - x4L cid) % x4R cid
       have hr : r < 255 := by
-        dsimp only [r]; unfold x4FinStart x4LadStart at h2
+        dsimp only [r]
+        unfold x4FinStart x4LadStart at h2
         exact Nat.div_lt_of_lt_mul (by omega)
       have hloc : loc < x4R cid := Nat.mod_lt _ hRpos
       have hkeq : k = x4LadStart cid r + loc := by
-        dsimp only [r, loc]; unfold x4LadStart
+        dsimp only [r, loc]
+        unfold x4LadStart
         have := Nat.div_add_mod (k - x4L cid) (x4R cid); omega
       rw [hgetIdx hkeq, x4Toks_getElem_lad cid hr hloc _, tokEvOp_shiftTok]
       have hltT := ladTpl_tokEvOp (254 - r) cid (by rw [ladTpl_len]; exact hloc) hb
@@ -1176,7 +1150,8 @@ theorem x4Tok_evEffect (cid : CoreId) {k b : Nat} (hk : k < (x4Toks cid).length)
       · by_cases h4 : k < x4LastStart cid
         · right
           have hcNe3 : cid ≠ 3 := by
-            intro h3'; subst h3'
+            intro h3'
+            subst h3'
             have hEq3 : x4LastStart 3 = x4SgStart 3 := rfl
             rw [hEq3] at h4; exact h3 h4
           have hSgPos : 0 < x4SgR cid := by
@@ -1195,7 +1170,8 @@ theorem x4Tok_evEffect (cid : CoreId) {k b : Nat} (hk : k < (x4Toks cid).length)
             · simp [x4LastStart, x4SgR] at h4 ⊢; omega
             · exact absurd rfl hcNe3
           have hloc : loc < (sgRoundToks r cid).length := by
-            dsimp only [r, loc]; rw [sgRoundToks_len]
+            dsimp only [r, loc]
+            rw [sgRoundToks_len]
             rcases fin4_cases cid with rfl | rfl | rfl | rfl
             · simp only [x4LastStart, x4SgR, fid0_val] at h4 ⊢
               split <;> omega
@@ -1205,7 +1181,8 @@ theorem x4Tok_evEffect (cid : CoreId) {k b : Nat} (hk : k < (x4Toks cid).length)
               split <;> omega
             · exact absurd rfl hcNe3
           have hkeq : k = x4SgPos cid r + loc := by
-            dsimp only [r, loc]; unfold x4SgPos
+            dsimp only [r, loc]
+            unfold x4SgPos
             have := Nat.div_add_mod (k - x4SgStart cid) (x4SgR cid); omega
           rw [hgetIdx hkeq, x4Toks_getElem_sg cid hr hloc _, tokEvOp_shiftTok]
           simp only [x4TokEvExp, h1, h2, h3, h4, ↓reduceIte]
@@ -1231,7 +1208,8 @@ theorem x4EvBit_false_of_c3_lad {q : Vec4 Nat} (hc : X4Causal q)
   · have hlt2 : q.e2 < x4SgStart 2 := by
       refine Classical.byContradiction fun hge => ?_
       have h255 : x4LadStart 2 255 ≤ q.e2 := by
-        simp only [x4SgStart, x4FinStart, x4FinLen, fid2_val] at hge; omega
+        simp only [x4SgStart, x4FinStart, x4FinLen, fid2_val] at hge
+        omega
       have h3ge := x4Causal_lad_ge3_of_c2 hc (r := 254) (by omega) h255
       change x4LadStart 3 255 ≤ q.e3 at h3ge
       change q.e3 < x4LadStart 3 255 at h3
@@ -1240,7 +1218,8 @@ theorem x4EvBit_false_of_c3_lad {q : Vec4 Nat} (hc : X4Causal q)
   · have hlt0 : ¬(x4FinStart 0 + 18 ≤ q.e0) := by
       intro hge
       have h255 : x4LadStart 0 255 ≤ q.e0 := by
-        simp only [x4FinStart] at hge; omega
+        simp only [x4FinStart] at hge
+        omega
       have h3ge := x4Causal_lad_ge3_of_c0 hc (r := 254) (by omega) h255
       change x4LadStart 3 255 ≤ q.e3 at h3ge
       change q.e3 < x4LadStart 3 255 at h3
@@ -1293,7 +1272,6 @@ theorem ladEvExp_c0 (par : Bool) (loc b : Nat) :
 theorem ladEvExp_c1 (par : Bool) (loc b : Nat) :
     ladEvExp par 1 loc b = if loc = 59 ∧ b = (if par then 5 else 6) then 1 else 0 := by
   cases par <;> simp [ladEvExp]
-
 
 end
 

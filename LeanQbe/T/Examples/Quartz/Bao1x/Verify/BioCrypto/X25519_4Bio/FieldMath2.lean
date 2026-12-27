@@ -7,17 +7,6 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio.FieldMath
 import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.FieldSqrHelpers
 
-/-!
-# Shared Pure-BitVec Multiplication, Squaring, Split-Mul, Freeze & SafeGCD Limb0 (`FieldMath2`)
-
-Zero-Kraken-TCB public pure-`BitVec 32` reference evaluators & exact arithmetic theorems for:
-- `win4Mul16` (`fe_mul` on all 4 cores, via `FeMulWin4Math.feMulWin4Prod_correct`)
-- `mul3Rows11` & `mulLo2Merge16` (`(3, 3, 2)` split multiplication on C0, C2, C3)
-- `combaSqr16` (`fe_sqr` on all 4 cores, via `X25519_1Bio.FieldSqrHelpers`)
-- `feFreeze8` (`fe_freeze` on C0)
-- `cswap8` & `sgLimb0` (constant-time swap & parallel 65-cyc SafeGCD limb-0 on C1 & C2)
--/
-
 set_option autoImplicit false
 set_option exponentiation.threshold 600
 
@@ -108,7 +97,6 @@ def bv32Win4Pass (a0 a1 a2 a3 : BitVec 32) :
     let (out, u0, u1, u2, u3) := bv32Win4Step a0 a1 a2 a3 bj prev w0 w1 w2 w3
     out :: bv32Win4Pass a0 a1 a2 a3 bs prevs.tail u0 u1 u2 u3
 
-/-- Exact BitVec model of `fe_mul` (`MUL_WIN4_B`, `MUL_WIN4_SH_PP`, `MUL_WIN4_B_FAST_J0_P2`). -/
 def win4Mul16 (a b : List (BitVec 32)) : List (BitVec 32) :=
   match a with
   | [a0, a1, a2, a3, a4, a5, a6, a7] =>
@@ -199,7 +187,6 @@ def mul3RowsAux (b0 b1 b2 : BitVec 32) :
     let (out, u0, u1, u2) := bv32W3Step b0 b1 b2 xk w0 w1 w2
     out :: mul3RowsAux b0 b1 b2 xs u0 u1 u2
 
-/-- Exact BitVec model of `fe_mul_3rows_push` on C0 and C2 (streams 11 words). -/
 def mul3Rows11 (x : List (BitVec 32)) (b0 b1 b2 : BitVec 32) : List (BitVec 32) :=
   mul3RowsAux b0 b1 b2 x 0#32 0#32 0#32
 
@@ -304,8 +291,6 @@ private theorem mergeAdd3_exact (a b c cin : BitVec 32) :
   rw [hsum]
   omega
 
-/-- Exact 16-limb 3-way merge of `lo2` (10 limbs at offset 0), `rMid` (11 limbs at offset 2),
-and `rHi` (11 limbs at offset 5), matching C3's `fe_mul_lo2_3way`. -/
 def mulLo2Merge16 (x : List (BitVec 32)) (t0 t1 : BitVec 32)
     (rMid rHi : List (BitVec 32)) : List (BitVec 32) :=
   let lo := mul2RowsAux t0 t1 x 0#32 0#32
@@ -377,31 +362,44 @@ theorem mulLo2Merge16_exact {x t : List (BitVec 32)} (hx : x.length = 8) (ht : t
     (try (rw [hhiEq] at hhi; simp at hhi; done))
   rw [hhiEq] at hhi
   have g2 := mergeAdd3_exact l2 m0 0#32 0#32
-  rcases hm2 : mergeAdd3 l2 m0 0#32 0#32 with ⟨s2, c2⟩; rw [hm2] at g2
+  rcases hm2 : mergeAdd3 l2 m0 0#32 0#32 with ⟨s2, c2⟩
+  rw [hm2] at g2
   have g3 := mergeAdd3_exact l3 m1 0#32 c2
-  rcases hm3 : mergeAdd3 l3 m1 0#32 c2 with ⟨s3, c3⟩; rw [hm3] at g3
+  rcases hm3 : mergeAdd3 l3 m1 0#32 c2 with ⟨s3, c3⟩
+  rw [hm3] at g3
   have g4 := mergeAdd3_exact l4 m2 0#32 c3
-  rcases hm4 : mergeAdd3 l4 m2 0#32 c3 with ⟨s4, c4⟩; rw [hm4] at g4
+  rcases hm4 : mergeAdd3 l4 m2 0#32 c3 with ⟨s4, c4⟩
+  rw [hm4] at g4
   have g5 := mergeAdd3_exact l5 m3 h0 c4
-  rcases hm5 : mergeAdd3 l5 m3 h0 c4 with ⟨s5, c5⟩; rw [hm5] at g5
+  rcases hm5 : mergeAdd3 l5 m3 h0 c4 with ⟨s5, c5⟩
+  rw [hm5] at g5
   have g6 := mergeAdd3_exact l6 m4 h1 c5
-  rcases hm6 : mergeAdd3 l6 m4 h1 c5 with ⟨s6, c6⟩; rw [hm6] at g6
+  rcases hm6 : mergeAdd3 l6 m4 h1 c5 with ⟨s6, c6⟩
+  rw [hm6] at g6
   have g7 := mergeAdd3_exact l7 m5 h2 c6
-  rcases hm7 : mergeAdd3 l7 m5 h2 c6 with ⟨s7, c7⟩; rw [hm7] at g7
+  rcases hm7 : mergeAdd3 l7 m5 h2 c6 with ⟨s7, c7⟩
+  rw [hm7] at g7
   have g8 := mergeAdd3_exact l8 m6 h3 c7
-  rcases hm8 : mergeAdd3 l8 m6 h3 c7 with ⟨s8, c8⟩; rw [hm8] at g8
+  rcases hm8 : mergeAdd3 l8 m6 h3 c7 with ⟨s8, c8⟩
+  rw [hm8] at g8
   have g9 := mergeAdd3_exact l9 m7 h4 c8
-  rcases hm9 : mergeAdd3 l9 m7 h4 c8 with ⟨s9, c9⟩; rw [hm9] at g9
+  rcases hm9 : mergeAdd3 l9 m7 h4 c8 with ⟨s9, c9⟩
+  rw [hm9] at g9
   have g10 := mergeAdd3_exact 0#32 m8 h5 c9
-  rcases hm10 : mergeAdd3 0#32 m8 h5 c9 with ⟨s10, c10⟩; rw [hm10] at g10
+  rcases hm10 : mergeAdd3 0#32 m8 h5 c9 with ⟨s10, c10⟩
+  rw [hm10] at g10
   have g11 := mergeAdd3_exact 0#32 m9 h6 c10
-  rcases hm11 : mergeAdd3 0#32 m9 h6 c10 with ⟨s11, c11⟩; rw [hm11] at g11
+  rcases hm11 : mergeAdd3 0#32 m9 h6 c10 with ⟨s11, c11⟩
+  rw [hm11] at g11
   have g12 := mergeAdd3_exact 0#32 m10 h7 c11
-  rcases hm12 : mergeAdd3 0#32 m10 h7 c11 with ⟨s12, c12⟩; rw [hm12] at g12
+  rcases hm12 : mergeAdd3 0#32 m10 h7 c11 with ⟨s12, c12⟩
+  rw [hm12] at g12
   have g13 := mergeAdd3_exact 0#32 0#32 h8 c12
-  rcases hm13 : mergeAdd3 0#32 0#32 h8 c12 with ⟨s13, c13⟩; rw [hm13] at g13
+  rcases hm13 : mergeAdd3 0#32 0#32 h8 c12 with ⟨s13, c13⟩
+  rw [hm13] at g13
   have g14 := mergeAdd3_exact 0#32 0#32 h9 c13
-  rcases hm14 : mergeAdd3 0#32 0#32 h9 c13 with ⟨s14, c14⟩; rw [hm14] at g14
+  rcases hm14 : mergeAdd3 0#32 0#32 h9 c13 with ⟨s14, c14⟩
+  rw [hm14] at g14
   have hresEq : mulLo2Merge16 x t0 t1 [m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10]
       [h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10] =
       [l0, l1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, h10 + c14] := by
@@ -522,7 +520,6 @@ private theorem freezePass1_exact (xs : List (BitVec 32)) (cin : BitVec 32) :
       rw [hc'] at this
       grind
 
-/-- Exact BitVec model of C0's `fe_freeze`. -/
 def feFreeze8 (a : List (BitVec 32)) : List (BitVec 32) :=
   match a with
   | [a0, a1, a2, a3, a4, a5, a6, a7] =>
@@ -695,7 +692,6 @@ theorem feFreeze8_exact {a : List (BitVec 32)} (ha : a.length = 8) :
     refine ⟨hp2Len, ?_⟩
     rw [← hp1Mod, ← hp2Eq, Nat.add_mod_right, Nat.mod_eq_of_lt hp2LtP]
 
-/-- Constant-time 8-word conditional swap helper. -/
 def cswap8 (mask : BitVec 32) (a b : List (BitVec 32)) : List (BitVec 32) :=
   List.zipWith (fun x y => x ^^^ ((y ^^^ x) &&& mask)) a b
 
@@ -760,7 +756,6 @@ def sqrFinEven (ai c0 dbl sqC : BitVec 32) : BitVec 32 × BitVec 32 × BitVec 32
   let cb : BitVec 32 := if out.ult c0d then 1#32 else 0#32
   (out, dbl', pHi + ca + cb)
 
-/-- Exact BitVec model of 16-column rotating Comba `fe_sqr` across all 4 cores. -/
 def combaSqr16 (a : List (BitVec 32)) : List (BitVec 32) :=
   match a with
   | [a0, a1, a2, a3, a4, a5, a6, a7] =>
@@ -958,11 +953,9 @@ theorem combaSqr16_exact {a : List (BitVec 32)} (ha : a.length = 8) :
   have hm00 := bv32Mulhu_exact a0 a0
   have hm01 := bv32Mulhu_exact a0 a1
   have hz0 : (0#32 : BitVec 32).toNat = 0 := rfl
-  -- Col 1
   have hf1 := sqrFinOdd_spec (a0 * a1) 0#32 (bv32Mulhu a0 a0) (by decide)
   rcases h1 : sqrFinOdd (a0 * a1) 0#32 (bv32Mulhu a0 a0) with ⟨r1, d1, sq1⟩
   rw [h1] at hf1
-  -- Col 2
   have h2m := sqrCmacNoC2_spec a0 a2 (bv32Mulhu a0 a1) 0#32 (by
     have := hprod a0 a2; have := (bv32Mulhu a0 a1).isLt; omega)
   rcases h2 : sqrCmacNoC2 a0 a2 (bv32Mulhu a0 a1) 0#32 with ⟨c2_0, c2_1⟩
@@ -970,7 +963,6 @@ theorem combaSqr16_exact {a : List (BitVec 32)} (ha : a.length = 8) :
   have hf2 := sqrFinEven_spec a1 c2_0 d1 sq1 hf1.1 hf1.2.1
   rcases h2f : sqrFinEven a1 c2_0 d1 sq1 with ⟨r2, d2, sq2⟩
   rw [h2f] at hf2
-  -- Col 3
   have h3a := sqrCmacC1z_spec a0 a3 c2_1
   rcases h3aE : sqrCmacC1z a0 a3 c2_1 with ⟨c3a_0, c3a_1⟩
   rw [h3aE] at h3a
@@ -980,7 +972,6 @@ theorem combaSqr16_exact {a : List (BitVec 32)} (ha : a.length = 8) :
   have hf3 := sqrFinOdd_spec c3_0 d2 sq2 hf2.1
   rcases h3f : sqrFinOdd c3_0 d2 sq2 with ⟨r3, d3, sq3⟩
   rw [h3f] at hf3
-  -- Col 4
   have h4a := sqrCmacFirst_spec a0 a4 c3_1 c3_2
   rcases h4aE : sqrCmacFirst a0 a4 c3_1 c3_2 with ⟨c4a_0, c4a_1, c4a_2⟩
   rw [h4aE] at h4a
@@ -990,7 +981,6 @@ theorem combaSqr16_exact {a : List (BitVec 32)} (ha : a.length = 8) :
   have hf4 := sqrFinEven_spec a2 c4_0 d3 sq3 hf3.1 hf3.2.1
   rcases h4f : sqrFinEven a2 c4_0 d3 sq3 with ⟨r4, d4, sq4⟩
   rw [h4f] at hf4
-  -- Col 5
   have h5a := sqrCmacFirst_spec a0 a5 c4_1 c4_2
   rcases h5aE : sqrCmacFirst a0 a5 c4_1 c4_2 with ⟨c5a_0, c5a_1, c5a_2⟩
   rw [h5aE] at h5a
@@ -1003,7 +993,6 @@ theorem combaSqr16_exact {a : List (BitVec 32)} (ha : a.length = 8) :
   have hf5 := sqrFinOdd_spec c5_0 d4 sq4 hf4.1
   rcases h5f : sqrFinOdd c5_0 d4 sq4 with ⟨r5, d5, sq5⟩
   rw [h5f] at hf5
-  -- Col 6
   have h6a := sqrCmacFirst_spec a0 a6 c5_1 c5_2
   rcases h6aE : sqrCmacFirst a0 a6 c5_1 c5_2 with ⟨c6a_0, c6a_1, c6a_2⟩
   rw [h6aE] at h6a
@@ -1016,7 +1005,6 @@ theorem combaSqr16_exact {a : List (BitVec 32)} (ha : a.length = 8) :
   have hf6 := sqrFinEven_spec a3 c6_0 d5 sq5 hf5.1 hf5.2.1
   rcases h6f : sqrFinEven a3 c6_0 d5 sq5 with ⟨r6, d6, sq6⟩
   rw [h6f] at hf6
-  -- Col 7
   have h7a := sqrCmacFirst_spec a0 a7 c6_1 c6_2
   rcases h7aE : sqrCmacFirst a0 a7 c6_1 c6_2 with ⟨c7a_0, c7a_1, c7a_2⟩
   rw [h7aE] at h7a
@@ -1032,7 +1020,6 @@ theorem combaSqr16_exact {a : List (BitVec 32)} (ha : a.length = 8) :
   have hf7 := sqrFinOdd_spec c7_0 d6 sq6 hf6.1
   rcases h7f : sqrFinOdd c7_0 d6 sq6 with ⟨r7, d7, sq7⟩
   rw [h7f] at hf7
-  -- Col 8
   have h8a := sqrCmacFirst_spec a1 a7 c7_1 c7_2
   rcases h8aE : sqrCmacFirst a1 a7 c7_1 c7_2 with ⟨c8a_0, c8a_1, c8a_2⟩
   rw [h8aE] at h8a
@@ -1045,7 +1032,6 @@ theorem combaSqr16_exact {a : List (BitVec 32)} (ha : a.length = 8) :
   have hf8 := sqrFinEven_spec a4 c8_0 d7 sq7 hf7.1 hf7.2.1
   rcases h8f : sqrFinEven a4 c8_0 d7 sq7 with ⟨r8, d8, sq8⟩
   rw [h8f] at hf8
-  -- Col 9
   have h9a := sqrCmacFirst_spec a2 a7 c8_1 c8_2
   rcases h9aE : sqrCmacFirst a2 a7 c8_1 c8_2 with ⟨c9a_0, c9a_1, c9a_2⟩
   rw [h9aE] at h9a
@@ -1058,7 +1044,6 @@ theorem combaSqr16_exact {a : List (BitVec 32)} (ha : a.length = 8) :
   have hf9 := sqrFinOdd_spec c9_0 d8 sq8 hf8.1
   rcases h9f : sqrFinOdd c9_0 d8 sq8 with ⟨r9, d9, sq9⟩
   rw [h9f] at hf9
-  -- Col 10
   have h10a := sqrCmacFirst_spec a3 a7 c9_1 c9_2
   rcases h10aE : sqrCmacFirst a3 a7 c9_1 c9_2 with ⟨c10a_0, c10a_1, c10a_2⟩
   rw [h10aE] at h10a
@@ -1068,7 +1053,6 @@ theorem combaSqr16_exact {a : List (BitVec 32)} (ha : a.length = 8) :
   have hf10 := sqrFinEven_spec a5 c10_0 d9 sq9 hf9.1 hf9.2.1
   rcases h10f : sqrFinEven a5 c10_0 d9 sq9 with ⟨r10, d10, sq10⟩
   rw [h10f] at hf10
-  -- Col 11
   have h11a := sqrCmacFirst_spec a4 a7 c10_1 c10_2
   rcases h11aE : sqrCmacFirst a4 a7 c10_1 c10_2 with ⟨c11a_0, c11a_1, c11a_2⟩
   rw [h11aE] at h11a
@@ -1078,7 +1062,6 @@ theorem combaSqr16_exact {a : List (BitVec 32)} (ha : a.length = 8) :
   have hf11 := sqrFinOdd_spec c11_0 d10 sq10 hf10.1
   rcases h11f : sqrFinOdd c11_0 d10 sq10 with ⟨r11, d11, sq11⟩
   rw [h11f] at hf11
-  -- Col 12 (isolated 1-step carry bound chain — zero context pollution!)
   have hc9_2 : c9_2.toNat ≤ 6 :=
     Nat.le_trans h9c.1 (Nat.add_le_add_right (Nat.le_trans h9b.1 (Nat.add_le_add_right h9a.1 2)) 2)
   have hb10 :=
@@ -1090,7 +1073,6 @@ theorem combaSqr16_exact {a : List (BitVec 32)} (ha : a.length = 8) :
   have hf12 := sqrFinEven_spec a6 c12_0 d11 sq11 hf11.1 hf11.2.1
   rcases h12f : sqrFinEven a6 c12_0 d11 sq11 with ⟨r12, d12, sq12⟩
   rw [h12f] at hf12
-  -- Col 13, 14, 15
   have h13m := sqrCmacC1z_spec a6 a7 c12_1
   rcases h13E : sqrCmacC1z a6 a7 c12_1 with ⟨c13_0, c13_1⟩
   rw [h13E] at h13m
@@ -1108,7 +1090,6 @@ theorem combaSqr16_exact {a : List (BitVec 32)} (ha : a.length = 8) :
       h8f, h9aE, h9bE, h9cE, h9f, h10aE, h10bE, h10f, h11aE, h11bE, h11f, h12E, h12f, h13E, h13f,
       h14f]
   rw [hcombaEq]
-  -- Isolated column equations (zero context pollution)
   have e1 := comba_e1 (by simpa [hz0] using hf1.2.2) hm01
   have e2 := comba_e_even1 hf2.2 (by simpa [hz0] using h2m)
   have e3 := comba_e_odd2 hf3.2.2 h3a h3b.2
@@ -1174,7 +1155,6 @@ theorem feSqr8_mod {a : List (BitVec 32)} (ha : a.length = 8) :
 
 /-! ## 5. Parallel 65-Cycle SafeGCD Limb-0 (`sgLimb0`, C1 & C2) -/
 
-/-- Exact BitVec model of inline `sg_limb0` on C1 (`f_new[0]`) and C2 (`g_new[0]`). -/
 def sgLimb0 (u v f0 f1 g0 g1 : BitVec 32) : BitVec 32 :=
   let a5a := u * f0
   let gpa := bv32Mulhsu u f0
@@ -1303,15 +1283,15 @@ private theorem bv32_splice_lo4 (hi lo : BitVec 32) (hlo : lo.toNat < 4) :
         have := Nat.pow_le_pow_right (by decide : 1 ≤ 2) (by omega : 2 ≤ i); omega
       have hdiv0 : lo.toNat / 2 ^ i = 0 := Nat.div_eq_of_lt (by omega)
       have h0 : lo.getLsbD i = false := by
-        rw [BitVec.getLsbD, Nat.testBit, Nat.shiftRight_eq_div_pow, hdiv0]; rfl
-      rw [h0]; simp
+        rw [BitVec.getLsbD, Nat.testBit, Nat.shiftRight_eq_div_pow, hdiv0]
+        rfl
+      rw [h0]
+      simp
   rw [← BitVec.add_eq_or_of_and_eq_zero _ _ hand, BitVec.toNat_add, BitVec.toNat_shiftLeft,
     Nat.shiftLeft_eq]
   have hhiLt := hi.isLt
   omega
 
-/-- Exact mod-`2^32` correctness of `sgLimb0`: matches `((u*f + v*g) / 2^30) % 2^32` whenever
-`f ≡ f0 + 2^32*f1 (mod 2^64)`, `g ≡ g0 + 2^32*g1 (mod 2^64)`, and `2^30 ∣ u*f + v*g`. -/
 theorem sgLimb0_exact (u v f0 f1 g0 g1 : BitVec 32) (f g : Int)
     (hf : f % (2 ^ 62 : Int) = ((f0.toNat + 2 ^ 32 * f1.toNat : Nat) : Int) % (2 ^ 62 : Int))
     (hg : g % (2 ^ 62 : Int) = ((g0.toNat + 2 ^ 32 * g1.toNat : Nat) : Int) % (2 ^ 62 : Int))

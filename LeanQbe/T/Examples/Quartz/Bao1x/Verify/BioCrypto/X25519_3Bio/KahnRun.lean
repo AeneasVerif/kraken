@@ -6,13 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_3Bio.KahnStream
 
-/-!
-# Full `KahnRun3` Instantiation for `x25519_3bio` (`X25519_3Bio.KahnRun`)
-
-Proves `NlSegOk` payload alignment for Cores `0, 1, 2` against `dataStream` and constructs the
-complete zero-hypothesis `x25519KahnRun3 : KahnRun3` witness from `x25519_3core_full_exec`.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_3Bio
@@ -51,7 +44,7 @@ private def c2LrCount (r : Nat) : CommTag → Nat
   | .pop 2 => 33 * r
   | _ => 0
 
-private def sgField (s : SgFullRoundData) : Nat → BitVec 32
+private def sgField (s : SgFullRoundData) : Nat → W32
   | 0 => s.u | 1 => s.v | 2 => s.q | _ => s.r
 
 private theorem c0NlCnt_lr (x : CommTag) {r c : Nat} (hr : r < 255) (hc : c < 60)
@@ -320,7 +313,7 @@ private theorem c2NlCnt_sg {p c : Nat} (hp : p < 9) (hc : c < 8) :
 
 /-! ## 2. Closed-Form Stream Lookup Helpers -/
 
-private theorem fifo0_lr {kW : List (BitVec 32)} {d : FullExecData} {r j : Nat}
+private theorem fifo0_lr {kW : List W32} {d : FullExecData} {r j : Nat}
     (hr : r < 255) (hj : j < 16) :
     fifo0Word kW d (8 + 16 * r + j) =
       if j < 8 then (d.rds ⟨r, hr⟩).x3W.getD j 0#32 else rot7Get (d.rds ⟨r, hr⟩).z2New (j - 8) := by
@@ -331,7 +324,7 @@ private theorem fifo0_lr {kW : List (BitVec 32)} {d : FullExecData} {r j : Nat}
   unfold fifo0Word
   simp only [h1, h2, hdiv, hmod, ↓reduceIte, ↓reduceDIte]
 
-private theorem fifo1_lr {uW : List (BitVec 32)} {d : FullExecData} {r j : Nat}
+private theorem fifo1_lr {uW : List W32} {d : FullExecData} {r j : Nat}
     (hr : r < 255) (hj : j < 25) :
     fifo1Word uW d (16 + 25 * r + j) =
       if j = 0 then (d.rds ⟨r, hr⟩).mask
@@ -372,7 +365,7 @@ private theorem fifo3_lr {clk0 clk1 : BitVec 30} {d : FullExecData} {r j : Nat}
   unfold fifo3Word
   simp only [h1, hdiv, hmod, ↓reduceDIte]
 
-private theorem fifo0_sg {kW : List (BitVec 32)} {d : FullExecData} {i j : Nat}
+private theorem fifo0_sg {kW : List W32} {d : FullExecData} {i j : Nat}
     (hi : i < 19) (hj : j < 4) :
     fifo0Word kW d (4104 + 4 * i + j) = sgField (d.sgFin.sgFull ⟨i, hi⟩) j := by
   have hlo : ¬(4104 + 4 * i + j < 8) ∧ ¬(4104 + 4 * i + j < 4088) ∧
@@ -384,7 +377,7 @@ private theorem fifo0_sg {kW : List (BitVec 32)} {d : FullExecData} {i j : Nat}
   simp only [hlo, hdiv, hmod, ↓reduceIte, ↓reduceDIte]
   rfl
 
-private theorem fifo1_sg {uW : List (BitVec 32)} {d : FullExecData} {i j : Nat}
+private theorem fifo1_sg {uW : List W32} {d : FullExecData} {i j : Nat}
     (hi : i < 19) (hj : j < 2) :
     fifo1Word uW d (6401 + 2 * i + j) =
       if j = 0 then (d.sgFin.sgFull ⟨i, hi⟩).f0' else (d.sgFin.sgFull ⟨i, hi⟩).g0' := by
@@ -410,7 +403,7 @@ private theorem fifo2_sg {d : FullExecData} {i j : Nat} (hi : i < 19) (hj : j < 
 
 /-! ## 3. Core 0 `NlSegOk` Payload Alignment (`c0_nlOk`) -/
 
-private theorem list8_decomp {ws : List (BitVec 32)} (h : ws.length = 8) :
+private theorem list8_decomp {ws : List W32} (h : ws.length = 8) :
     ws = [ws.getD 0 0#32, ws.getD 1 0#32, ws.getD 2 0#32, ws.getD 3 0#32,
           ws.getD 4 0#32, ws.getD 5 0#32, ws.getD 6 0#32, ws.getD 7 0#32] := by
   rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, _ | ⟨w5,
@@ -418,7 +411,7 @@ private theorem list8_decomp {ws : List (BitVec 32)} (h : ws.length = 8) :
   all_goals try simp at h
   rfl
 
-private theorem c0_lr_push1_val {uW : List (BitVec 32)} {d : FullExecData} {kW : List (BitVec 32)}
+private theorem c0_lr_push1_val {uW : List W32} {d : FullExecData} {kW : List W32}
     {clk0 clk1 : BitVec 30} {r c j : Nat} (hr : r < 255) (hc : c < 60) (hj : j < 25)
     (hcnt : ((c0NlLadderRound 1).take c).count (.push 1) = j) :
     dataStream kW uW clk0 clk1 d 1 (nlPushIdx 0 1 (34 + 60 * r + c)) =
@@ -429,7 +422,7 @@ private theorem c0_lr_push1_val {uW : List (BitVec 32)} {d : FullExecData} {kW :
   change fifo1Word uW d (nlPushIdx 0 1 (34 + 60 * r + c)) = _
   rw [c0_nlPush1_lr hr hc, hcnt, fifo1_lr hr hj]
 
-private theorem c0_lr_push2_val {uW : List (BitVec 32)} {d : FullExecData} {kW : List (BitVec 32)}
+private theorem c0_lr_push2_val {uW : List W32} {d : FullExecData} {kW : List W32}
     {clk0 clk1 : BitVec 30} {r c j : Nat} (hr : r < 255) (hc : c < 60) (hj : j < 33)
     (hcnt : (if c < 33 then 0 else 16) + ((c0NlLadderRound 1).take c).count (.push 2) = j) :
     dataStream kW uW clk0 clk1 d 2 (nlPushIdx 0 2 (34 + 60 * r + c)) =
@@ -448,7 +441,7 @@ private theorem c0_lr_push2_val {uW : List (BitVec 32)} {d : FullExecData} {kW :
       omega
   rw [hIdx, fifo2_lr hr hj]
 
-private theorem c0_lr_push3_val {uW : List (BitVec 32)} {d : FullExecData} {kW : List (BitVec 32)}
+private theorem c0_lr_push3_val {uW : List W32} {d : FullExecData} {kW : List W32}
     {clk0 clk1 : BitVec 30} {r c j : Nat} (hr : r < 255) (hc : c < 60) (hj : j < 8)
     (hcnt : ((c0NlLadderRound 1).take c).count (.push 3) = j) :
     dataStream kW uW clk0 clk1 d 3 (nlPushIdx 0 3 (34 + 60 * r + c)) =
@@ -461,7 +454,7 @@ private theorem c0_lr_push3_val {uW : List (BitVec 32)} {d : FullExecData} {kW :
   have hlo : ¬(16 + j < 8) ∧ ¬(16 + j < 16) := by omega
   simp only [hlo, ↓reduceIte, show 16 + j - 16 = j by omega]
 
-private theorem c0_lr_pop0_val {uW : List (BitVec 32)} {d : FullExecData} {kW : List (BitVec 32)}
+private theorem c0_lr_pop0_val {uW : List W32} {d : FullExecData} {kW : List W32}
     {clk0 clk1 : BitVec 30} {r c j : Nat} (hr : r < 255) (hc : c < 60) (hj : j < 16)
     (hcnt : ((c0NlLadderRound 1).take c).count (.pop 0) = j) :
     dataStream kW uW clk0 clk1 d 0 (nlPopIdx 0 0 (34 + 60 * r + c)) =
@@ -469,7 +462,7 @@ private theorem c0_lr_pop0_val {uW : List (BitVec 32)} {d : FullExecData} {kW : 
   change fifo0Word kW d (nlPopIdx 0 0 (34 + 60 * r + c)) = _
   rw [c0_nlPop0_lr hr hc, hcnt, fifo0_lr hr hj]
 
-private theorem evsNl_c0StageA {kW uW : List (BitVec 32)} (hk : kW.length = 8)
+private theorem evsNl_c0StageA {kW uW : List W32} (hk : kW.length = 8)
     (hu : uW.length = 8) :
     evsNl (c0StageAEvs kW uW) =
       [.pop 0 (kW.getD 0 0#32), .pop 1 (uW.getD 0 0#32), .pop 0 (kW.getD 1 0#32),
@@ -481,7 +474,7 @@ private theorem evsNl_c0StageA {kW uW : List (BitVec 32)} (hk : kW.length = 8)
   rw [list8_decomp hk, list8_decomp hu]
   rfl
 
-private theorem evsNl_c0StageBInit (clk0 : BitVec 30) {x1W : List (BitVec 32)}
+private theorem evsNl_c0StageBInit (clk0 : BitVec 30) {x1W : List W32}
     (hx : x1W.length = 8) :
     evsNl (c0StageBInitEvs clk0 x1W) =
       [.readClk clk0, .push 1 (x1W.getD 0 0#32), .push 2 (x1W.getD 0 0#32),
@@ -580,7 +573,7 @@ private theorem evsNl_c0LadderRound (r : Nat) (rd : LadderRoundData)
     unfold c0BaLimbEvs
     simp only [evsNl_append, hLoc, List.append_nil]
     rfl
-  have hP0 : ∀ {a b : List (BitVec 32)}, a.length = 8 → b.length = 8 →
+  have hP0 : ∀ {a b : List W32}, a.length = 8 → b.length = 8 →
       evsNl (c0P0LoopEvs (a.drop 1) (b.drop 1)) =
         [.push 1 (a.getD 1 0#32), .pop 0 (b.getD 1 0#32),
          .push 1 (a.getD 2 0#32), .pop 0 (b.getD 2 0#32),
@@ -598,7 +591,7 @@ private theorem evsNl_c0LadderRound (r : Nat) (rd : LadderRoundData)
     List.nil_append, List.append_nil]
   rfl
 
-private theorem c0_lr_nlOk {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 30} {d : FullExecData}
+private theorem c0_lr_nlOk {kW uW : List W32} {clk0 clk1 : BitVec 30} {d : FullExecData}
     (r : Fin 255) (hx2 : (d.rds r).x2W.length = 8) (hx3 : (d.rds r).x3W.length = 8) :
     NlSegOk (NlEvOk (dataStream kW uW clk0 clk1 d) clk0 clk1 0) (34 + r.1 * 60)
       (evsNl (c0LadderRoundEvs (d.rds r).mask (ladderEvBit r.1) (ladderWaitObs r.1) (d.rds r).x2W
@@ -729,17 +722,17 @@ private theorem nlSegOk_append_ofFn {P : Nat → CommEvent → Prop} {base n L n
     apply List.ext_getElem <;> simp [hlen]
   rw [hEq, sum_replicate_eq, hnext]
 
-private theorem nl_push_idx {s : FifoId → Nat → BitVec 32} {cid : Fin 3} {f : FifoId}
-    {k idx : Nat} {v : BitVec 32} (hi : nlPushIdx cid f k = idx) (hv : s f idx = v) :
+private theorem nl_push_idx {s : FifoId → Nat → W32} {cid : Fin 3} {f : FifoId}
+    {k idx : Nat} {v : W32} (hi : nlPushIdx cid f k = idx) (hv : s f idx = v) :
     v = s f (nlPushIdx cid f k) := by
   rw [hi, hv]
 
-private theorem nl_pop_idx {s : FifoId → Nat → BitVec 32} {cid : Fin 3} {f : FifoId}
-    {k idx : Nat} {v : BitVec 32} (hi : nlPopIdx cid f k = idx) (hv : s f idx = v) :
+private theorem nl_pop_idx {s : FifoId → Nat → W32} {cid : Fin 3} {f : FifoId}
+    {k idx : Nat} {v : W32} (hi : nlPopIdx cid f k = idx) (hv : s f idx = v) :
     v = s f (nlPopIdx cid f k) := by
   rw [hi, hv]
 
-private theorem c0_sg_nlOk {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 30} {d : FullExecData}
+private theorem c0_sg_nlOk {kW uW : List W32} {clk0 clk1 : BitVec 30} {d : FullExecData}
     (i : Fin 19) :
     NlSegOk (NlEvOk (dataStream kW uW clk0 clk1 d) clk0 clk1 0) (15360 + i.1 * 6)
       (evsNl (c0SgRoundFullEvs (19 - i.1) (d.sgFin.sgFull i).u (d.sgFin.sgFull i).v
@@ -830,7 +823,7 @@ private theorem c0_sg_nlOk {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 30} {d
     rw [hPush1 5 1 (by decide) rfl (by decide), fifo1_sg hi (by decide)]
     rfl
 
-private theorem c0_nlOk {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 30} {d : FullExecData}
+private theorem c0_nlOk {kW uW : List W32} {clk0 clk1 : BitVec 30} {d : FullExecData}
     (hk : kW.length = 8) (hu : uW.length = 8) (hx1 : d.x1W.length = 8)
     (hrds : ∀ i : Fin 255, (d.rds i).x2W.length = 8 ∧ (d.rds i).x3W.length = 8)
     (hsx2 : d.sgFin.x2W.length = 8) (hsx3 : d.sgFin.x3W.length = 8)
@@ -870,7 +863,7 @@ private theorem c0_nlOk {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 30} {d : 
   refine @nlSegOk_append_ofFn (NlEvOk (dataStream kW uW clk0 clk1 d) clk0 clk1 0) 34 255 60 15334
     _ _ (fun r => by rw [evsNl_c0LadderRound r.1 (d.rds r) (hrds r).1 (hrds r).2]; rfl) rfl
     (fun r => @c0_lr_nlOk kW uW clk0 clk1 d r (hrds r).1 (hrds r).2) ?_
-  have hPopF0 : ∀ {ws : List (BitVec 32)}, ws.length = 8 →
+  have hPopF0 : ∀ {ws : List W32}, ws.length = 8 →
       evsNl (c0PopF0Evs ws) =
         [.pop 0 (ws.getD 0 0#32), .pop 0 (ws.getD 1 0#32), .pop 0 (ws.getD 2 0#32),
          .pop 0 (ws.getD 3 0#32), .pop 0 (ws.getD 4 0#32), .pop 0 (ws.getD 5 0#32),
@@ -1023,14 +1016,14 @@ private theorem evsNl_p2LoopEpi (pc : Nat) : evsNl (p2LoopEpiEvs pc) = [] := by
 private theorem evsNl_reduce512 (pc : Nat) : evsNl (reduce512Evs pc) = [] :=
   evsNl_of_allLocal (allLocalEvs_map_local _ _)
 
-private theorem evsNl_c1FeMul (a0 a1 a2 a3 a4 a5 a6 a7 : BitVec 32) :
+private theorem evsNl_c1FeMul (a0 a1 a2 a3 a4 a5 a6 a7 : W32) :
     evsNl (c1FeMulEvs a0 a1 a2 a3 a4 a5 a6 a7) =
       [.pop 1 a0, .pop 1 a1, .pop 1 a2, .pop 1 a3, .pop 1 a4, .pop 1 a5, .pop 1 a6, .pop 1 a7] := by
   unfold c1FeMulEvs
   simp only [evsNl_append, evsNl_p1Loop, evsNl_p2LoopEpi, evsNl_reduce512, List.append_nil]
   rfl
 
-private theorem evsNl_c1FeMulBfifo (a0 a1 a2 a3 a4 a5 a6 a7 b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 32) :
+private theorem evsNl_c1FeMulBfifo (a0 a1 a2 a3 a4 a5 a6 a7 b0 b1 b2 b3 b4 b5 b6 b7 : W32) :
     evsNl (c1FeMulBfifoEvs a0 a1 a2 a3 a4 a5 a6 a7 b0 b1 b2 b3 b4 b5 b6 b7) =
       [.pop 1 a0, .pop 1 a1, .pop 1 a2, .pop 1 a3,
        .pop 3 b0, .pop 3 b1, .pop 3 b2, .pop 3 b3, .pop 3 b4, .pop 3 b5, .pop 3 b6, .pop 3 b7,
@@ -1112,7 +1105,7 @@ private theorem evsNl_c1LadderRound (rd : LadderRoundData) :
     evsNl_c1FeMul, evsNl_c1FeMulBfifo]
   simp only [List.cons_append, List.nil_append]
 
-private theorem c1_lr_push0_val {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 30}
+private theorem c1_lr_push0_val {kW uW : List W32} {clk0 clk1 : BitVec 30}
     {d : FullExecData} {r c j : Nat} (hr : r < 255) (hc : c < 89) (hj : j < 16)
     (hcnt : (c1NlLadderRound.take c).count (.push 0) = j) :
     dataStream kW uW clk0 clk1 d 0 (nlPushIdx 1 0 (9 + 89 * r + c)) =
@@ -1128,7 +1121,7 @@ private theorem c1_lr_push0_val {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 3
   change fifo0Word kW d (nlPushIdx 1 0 (9 + 89 * r + c)) = _
   rw [hIdx, fifo0_lr hr hj]
 
-private theorem c1_lr_push2_val {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 30}
+private theorem c1_lr_push2_val {kW uW : List W32} {clk0 clk1 : BitVec 30}
     {d : FullExecData} {r c j : Nat} (hr : r < 255) (hc : c < 89) (hj : j < 33)
     (hcnt : (if c < 57 then 1 else 9) + (c1NlLadderRound.take c).count (.push 2) = j) :
     dataStream kW uW clk0 clk1 d 2 (nlPushIdx 1 2 (9 + 89 * r + c)) =
@@ -1154,7 +1147,7 @@ private theorem c1_lr_push2_val {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 3
   change fifo2Word d (nlPushIdx 1 2 (9 + 89 * r + c)) = _
   rw [hIdx, fifo2_lr hr hj]
 
-private theorem c1_lr_pop1_val {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 30}
+private theorem c1_lr_pop1_val {kW uW : List W32} {clk0 clk1 : BitVec 30}
     {d : FullExecData} {r c j : Nat} (hr : r < 255) (hc : c < 89) (hj : j < 25)
     (hcnt : (c1NlLadderRound.take c).count (.pop 1) = j) :
     dataStream kW uW clk0 clk1 d 1 (nlPopIdx 1 1 (9 + 89 * r + c)) =
@@ -1168,7 +1161,7 @@ private theorem c1_lr_pop1_val {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 30
   have hb : c1NlLadderRound.count (.pop 1) = 25 := by decide
   rw [ha, hb, hcnt, show 8 + (8 + r * 25 + j) = 16 + 25 * r + j by omega, fifo1_lr hr hj]
 
-private theorem c1_lr_pop3_val {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 30}
+private theorem c1_lr_pop3_val {kW uW : List W32} {clk0 clk1 : BitVec 30}
     {d : FullExecData} {r c j : Nat} (hr : r < 255) (hc : c < 89) (hj : j < 24)
     (hcnt : (c1NlLadderRound.take c).count (.pop 3) = j) :
     dataStream kW uW clk0 clk1 d 3 (nlPopIdx 1 3 (9 + 89 * r + c)) =
@@ -1181,7 +1174,7 @@ private theorem c1_lr_pop3_val {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 30
   have hb : c1NlLadderRound.count (.pop 3) = 24 := by decide
   rw [ha, hb, hcnt, show 0 + r * 24 + j = 24 * r + j by omega, fifo3_lr hr hj]
 
-private theorem c1_lr_nlOk {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 30} {d : FullExecData}
+private theorem c1_lr_nlOk {kW uW : List W32} {clk0 clk1 : BitVec 30} {d : FullExecData}
     (r : Fin 255) :
     NlSegOk (NlEvOk (dataStream kW uW clk0 clk1 d) clk0 clk1 1) (9 + r.1 * 89)
       (evsNl (c1LadderRoundEvs (d.rds r).mask (d.rds r).x3W (d.rds r).x2W (d.rds r).x3New
@@ -1264,7 +1257,7 @@ private theorem c1_lr_nlOk {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 30} {d
     r1 87 23 (by decide) (by decide) (by decide), r1 88 24 (by decide) (by decide) (by decide),
     trivial⟩
 
-private theorem c1_sg_nlOk {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 30} {d : FullExecData}
+private theorem c1_sg_nlOk {kW uW : List W32} {clk0 clk1 : BitVec 30} {d : FullExecData}
     (i : Fin 19) :
     NlSegOk (NlEvOk (dataStream kW uW clk0 clk1 d) clk0 clk1 1) (22738 + i.1 * 10)
       (evsNl (c1SgRoundFullEvs (d.sgFin.sgFull i).u (d.sgFin.sgFull i).v (d.sgFin.sgFull i).q
@@ -1348,7 +1341,7 @@ private theorem c1_sg_nlOk {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 30} {d
     p0 7 3 (by decide) (by decide) (by decide), r1 8 0 (by decide) (by decide) (by decide),
     r1 9 1 (by decide) (by decide) (by decide), trivial⟩
 
-private theorem c1_nlOk {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 30} {d : FullExecData}
+private theorem c1_nlOk {kW uW : List W32} {clk0 clk1 : BitVec 30} {d : FullExecData}
     (hx1 : d.x1W.length = 8) (hsx3 : d.sgFin.x3W.length = 8) (hsx2 : d.sgFin.x2W.length = 8)
     (hsz3 : d.sgFin.z3W.length = 8) (hsz2 : d.sgFin.z2Fin.length = 8) :
     NlSegOk (NlEvOk (dataStream kW uW clk0 clk1 d) clk0 clk1 1) 0
@@ -1441,7 +1434,7 @@ private theorem c1_nlOk {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 30} {d : 
 
 /-! ## 5. Core 2 `NlSegOk` Payload Alignment (`c2_nlOk`) -/
 
-private theorem evsNl_c2FeMul (a0 a1 a2 a3 a4 a5 a6 a7 : BitVec 32) :
+private theorem evsNl_c2FeMul (a0 a1 a2 a3 a4 a5 a6 a7 : W32) :
     evsNl (c2FeMulEvs a0 a1 a2 a3 a4 a5 a6 a7) =
       [.pop 2 a0, .pop 2 a1, .pop 2 a2, .pop 2 a3, .pop 2 a4, .pop 2 a5, .pop 2 a6, .pop 2 a7] := by
   unfold c2FeMulEvs
@@ -1506,7 +1499,7 @@ private theorem evsNl_c2LadderRound (r : Nat) (rd : LadderRoundData) :
   simp only [evsNl_append, hLoc, hSqr, hMem, hPz, hPx, hC, hCb, hDa, hH, hZ7, hEv, evsNl_c2FeMul]
   simp only [List.cons_append, List.nil_append]
 
-private theorem c2_lr_pop2_val {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 30}
+private theorem c2_lr_pop2_val {kW uW : List W32} {clk0 clk1 : BitVec 30}
     {d : FullExecData} {r c j : Nat} (hr : r < 255) (hc : c < 50) (hj : j < 33)
     (hcnt : ((c2NlLadderRound 1).take c).count (.pop 2) = j) :
     dataStream kW uW clk0 clk1 d 2 (nlPopIdx 2 2 (8 + 50 * r + c)) =
@@ -1531,7 +1524,7 @@ private theorem c2_lr_pop2_val {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 30
   change fifo2Word d (nlPopIdx 2 2 (8 + 50 * r + c)) = _
   rw [hIdx, fifo2_lr hr hj]
 
-private theorem c2_lr_push3_val {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 30}
+private theorem c2_lr_push3_val {kW uW : List W32} {clk0 clk1 : BitVec 30}
     {d : FullExecData} {r c j : Nat} (hr : r < 255) (hc : c < 50) (hj : j < 16)
     (hcnt : ((c2NlLadderRound 1).take c).count (.push 3) = j) :
     dataStream kW uW clk0 clk1 d 3 (nlPushIdx 2 3 (8 + 50 * r + c)) =
@@ -1559,7 +1552,7 @@ private theorem c2_lr_push3_val {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 3
   · simp only [h8, ↓reduceIte]
   · simp only [h8, hj, ↓reduceIte]
 
-private theorem c2_lr_nlOk {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 30} {d : FullExecData}
+private theorem c2_lr_nlOk {kW uW : List W32} {clk0 clk1 : BitVec 30} {d : FullExecData}
     (r : Fin 255) :
     NlSegOk (NlEvOk (dataStream kW uW clk0 clk1 d) clk0 clk1 2) (8 + r.1 * 50)
       (evsNl (c2LadderRoundEvs (d.rds r).mask (ladderEvBit r.1) (d.rds r).z3W (d.rds r).x3New
@@ -1610,7 +1603,7 @@ private theorem c2_lr_nlOk {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 30} {d
     r2 48 31 (by decide) (by decide) (by decide), r2 49 32 (by decide) (by decide) (by decide),
     trivial⟩
 
-private theorem c2_sg_nlOk {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 30} {d : FullExecData}
+private theorem c2_sg_nlOk {kW uW : List W32} {clk0 clk1 : BitVec 30} {d : FullExecData}
     (p : Fin 9) :
     NlSegOk (NlEvOk (dataStream kW uW clk0 clk1 d) clk0 clk1 2) (12784 + p.1 * 8)
       (evsNl (c2SgPairFullEvs
@@ -1669,7 +1662,7 @@ private theorem c2_sg_nlOk {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 30} {d
     g0 1 (by decide), g0 2 (by decide), g0 3 (by decide),
     g1 0 (by decide), g1 1 (by decide), g1 2 (by decide), g1 3 (by decide), trivial⟩
 
-private theorem c2_nlOk {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 30} {d : FullExecData}
+private theorem c2_nlOk {kW uW : List W32} {clk0 clk1 : BitVec 30} {d : FullExecData}
     (hx1 : d.x1W.length = 8) (hsz3 : d.sgFin.z3W.length = 8) (hsz2 : d.sgFin.z2Fin.length = 8)
     (hsg : d.sgFin.gW.length = 8) (hsz : d.sgFin.zInv.length = 8)
     (hso : d.sgFin.outW.length = 8) (hsc : d.sgFin.outCanon.length = 8) :
@@ -1680,14 +1673,14 @@ private theorem c2_nlOk {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 30} {d : 
   have hFrz : evsNl c2FeFreezeEvs = [] := evsNl_of_allLocal allLocal_c2FeFreezeEvs
   have hUp : evsNl c2SgUpdateDeEvs = [] := evsNl_of_allLocal allLocal_c2SgUpdateDeEvs
   have hSgI : evsNl c2SgInitEvs = [] := evsNl_of_allLocal allLocal_c2SgInitEvs
-  have hPop18 : ∀ {ws : List (BitVec 32)}, ws.length = 8 →
+  have hPop18 : ∀ {ws : List W32}, ws.length = 8 →
       evsNl (c2PopX18Evs ws) =
         [.pop 2 (ws.getD 0 0#32), .pop 2 (ws.getD 1 0#32), .pop 2 (ws.getD 2 0#32),
          .pop 2 (ws.getD 3 0#32), .pop 2 (ws.getD 4 0#32), .pop 2 (ws.getD 5 0#32),
          .pop 2 (ws.getD 6 0#32), .pop 2 (ws.getD 7 0#32)] := fun hw => by
     rw [list8_decomp hw]
     rfl
-  have hPush16 : ∀ {ws : List (BitVec 32)}, ws.length = 8 →
+  have hPush16 : ∀ {ws : List W32}, ws.length = 8 →
       evsNl (c2PushX16Evs ws) =
         [.push 0 (ws.getD 0 0#32), .push 0 (ws.getD 1 0#32), .push 0 (ws.getD 2 0#32),
          .push 0 (ws.getD 3 0#32), .push 0 (ws.getD 4 0#32), .push 0 (ws.getD 5 0#32),
@@ -1824,7 +1817,7 @@ private theorem c2_nlOk {kW uW : List (BitVec 32)} {clk0 clk1 : BitVec 30} {d : 
 
 /-! ## 6. Complete Zero-Hypothesis `KahnRun3` Instantiation (`x25519KahnRun3`) -/
 
-private structure PerClk0Bundle (kW uW : List (BitVec 32))
+private structure PerClk0Bundle (kW uW : List W32)
     (c0A c1A c2A : BioCoreState) (im0A im1A im2A : Imem) (clk0 : BitVec 30) where
   d : FullExecData
   c0B : BioCoreState
@@ -1862,7 +1855,7 @@ private structure PerClk0Bundle (kW uW : List (BitVec 32))
     CoreExec c0Img 0 (c0StageCEvs clk0 clk1) c0B im0B c0End im0B ∧
     c0Img.Loaded im0B ∧ c0End.trapped = true
 
-private structure FullBundle (kW uW : List (BitVec 32)) (bio0 : BioSystem) where
+private structure FullBundle (kW uW : List W32) (bio0 : BioSystem) where
   c0A : BioCoreState
   c1A : BioCoreState
   c2A : BioCoreState
@@ -1876,7 +1869,7 @@ private structure FullBundle (kW uW : List (BitVec 32)) (bio0 : BioSystem) where
     (bio0.cores.get 2) (bio0.shared.imems.get 2) c2A im2A
   perClk0 : ∀ clk0 : BitVec 30, PerClk0Bundle kW uW c0A c1A c2A im0A im1A im2A clk0
 
-private theorem fullBundle_nonempty {kW uW : List (BitVec 32)} {bio0 : BioSystem}
+private theorem fullBundle_nonempty {kW uW : List W32} {bio0 : BioSystem}
     (hk : kW.length = 8) (hu : uW.length = 8)
     (hR : CryptoBioReadyState 7#4 (TargetImemsLoaded .x25519_3bio) bio0) :
     Nonempty (FullBundle kW uW bio0) := by
@@ -1893,21 +1886,21 @@ private theorem fullBundle_nonempty {kW uW : List (BitVec 32)} {bio0 : BioSystem
   exact ⟨⟨c0A, c1A, c2A, im0A, im1A, im2A, he0A, he1A, he2A,
     fun clk0 => Classical.choice (hPer clk0)⟩⟩
 
-private noncomputable def getFullBundle {kW uW : List (BitVec 32)} {bio0 : BioSystem}
+private noncomputable def getFullBundle {kW uW : List W32} {bio0 : BioSystem}
     (h : kW.length = 8 ∧ uW.length = 8 ∧
       CryptoBioReadyState 7#4 (TargetImemsLoaded .x25519_3bio) bio0) :
     FullBundle kW uW bio0 :=
   Classical.choice (fullBundle_nonempty h.1 h.2.1 h.2.2)
 
-private noncomputable def x25519GlobalStream (inp : List (BitVec 32) × List (BitVec 32))
-    (bio0 : BioSystem) (clk0 clk1 : BitVec 30) (f : FifoId) (i : Nat) : BitVec 32 :=
+private noncomputable def x25519GlobalStream (inp : List W32 × List W32)
+    (bio0 : BioSystem) (clk0 clk1 : BitVec 30) (f : FifoId) (i : Nat) : W32 :=
   letI := Classical.propDecidable
   if h : inp.1.length = 8 ∧ inp.2.length = 8 ∧
       CryptoBioReadyState 7#4 (TargetImemsLoaded .x25519_3bio) bio0 then
     dataStream inp.1 inp.2 clk0 clk1 ((getFullBundle h).perClk0 clk0).d f i
   else 0#32
 
-private theorem x25519GlobalStream_eq {inp : List (BitVec 32) × List (BitVec 32)}
+private theorem x25519GlobalStream_eq {inp : List W32 × List W32}
     {bio0 : BioSystem} (clk0 clk1 : BitVec 30)
     (h : inp.1.length = 8 ∧ inp.2.length = 8 ∧
       CryptoBioReadyState 7#4 (TargetImemsLoaded .x25519_3bio) bio0) :
@@ -1946,18 +1939,18 @@ private theorem x25519StaticKahn3_idxClk1_eq :
     x25519StaticKahn3.idxClk1 = c0RefStageA.length + c0RefStageB.length :=
   idxClk1_of_sk x25519StaticKahn3 x25519StaticKahn3_idxClk0_eq x25519StaticKahn3_tags0_eq
 
-private theorem x25519KahnRun3_core0 (inp : List (BitVec 32) × List (BitVec 32))
+private theorem x25519KahnRun3_core0 (inp : List W32 × List W32)
     (bio0 : BioSystem) (h1 : inp.1.length = 8) (h2 : inp.2.length = 8)
     (hR : CryptoBioReadyState 7#4 (TargetImemsLoaded .x25519_3bio) bio0) :
-    ∃ (evsPre : List (BitVec 32 × CommEvent)) (cA : BioCoreState) (imA : Imem),
+    ∃ (evsPre : List (W32 × CommEvent)) (cA : BioCoreState) (imA : Imem),
       evsPre.length = x25519StaticKahn3.idxClk0 ∧
       CoreExec c0Img 0 evsPre (bio0.cores.get 0) (bio0.shared.imems.get 0) cA imA ∧
       ∀ clk0 : BitVec 30,
-        ∃ (evsMid : List (BitVec 32 × CommEvent)) (cB : BioCoreState) (imB : Imem),
+        ∃ (evsMid : List (W32 × CommEvent)) (cB : BioCoreState) (imB : Imem),
           evsMid.length = x25519StaticKahn3.idxClk1 - x25519StaticKahn3.idxClk0 ∧
           CoreExec c0Img 0 evsMid cA imA cB imB ∧
           ∀ clk1 : BitVec 30,
-            ∃ (evsPost : List (BitVec 32 × CommEvent)) (cEnd : BioCoreState) (imEnd : Imem),
+            ∃ (evsPost : List (W32 × CommEvent)) (cEnd : BioCoreState) (imEnd : Imem),
               CoreExec c0Img 0 evsPost cB imB cEnd imEnd ∧
               c0Img.Loaded imEnd ∧ cEnd.trapped = true ∧
               TraceMatchesSpec x25519StaticKahn3 (x25519GlobalStream inp bio0 clk0 clk1) clk0 clk1 0
@@ -1993,14 +1986,14 @@ private theorem x25519KahnRun3_core0 (inp : List (BitVec 32) × List (BitVec 32)
   exact traceMatchesSpec_of_spec_and_nl (dataStream inp.1 inp.2 clk0 clk1 p.d) clk0 clk1 0 _
     hSp (c0_nlOk h1 h2 hx1Len hrds p.hsx2 p.hsx3 p.hsg p.hszInv p.hsout)
 
-private theorem x25519KahnRun3_core1 (inp : List (BitVec 32) × List (BitVec 32))
+private theorem x25519KahnRun3_core1 (inp : List W32 × List W32)
     (bio0 : BioSystem) (h1 : inp.1.length = 8) (h2 : inp.2.length = 8)
     (hR : CryptoBioReadyState 7#4 (TargetImemsLoaded .x25519_3bio) bio0) :
-    ∃ (evs1Pre : List (BitVec 32 × CommEvent)) (c1A : BioCoreState) (im1A : Imem),
+    ∃ (evs1Pre : List (W32 × CommEvent)) (c1A : BioCoreState) (im1A : Imem),
       evs1Pre.length = c1RefStart.length ∧
       CoreExec c1Img 1 evs1Pre (bio0.cores.get 1) (bio0.shared.imems.get 1) c1A im1A ∧
       ∀ clk0 : BitVec 30,
-        ∃ (evs1Post : List (BitVec 32 × CommEvent)) (c1End : BioCoreState) (im1End : Imem),
+        ∃ (evs1Post : List (W32 × CommEvent)) (c1End : BioCoreState) (im1End : Imem),
           CoreExec c1Img 1 evs1Post c1A im1A c1End im1End ∧
           c1Img.Loaded im1End ∧ CorePark 1 c1End im1End ∧
           c1End.pc = 0x0f58#32 ∧
@@ -2025,14 +2018,14 @@ private theorem x25519KahnRun3_core1 (inp : List (BitVec 32) × List (BitVec 32)
     (c1All_spec p.d hx1Len p.hsx3 p.hsx2 p.hsz3 p.hsz2Fin)
     (c1_nlOk hx1Len p.hsx3 p.hsx2 p.hsz3 p.hsz2Fin)
 
-private theorem x25519KahnRun3_core2 (inp : List (BitVec 32) × List (BitVec 32))
+private theorem x25519KahnRun3_core2 (inp : List W32 × List W32)
     (bio0 : BioSystem) (h1 : inp.1.length = 8) (h2 : inp.2.length = 8)
     (hR : CryptoBioReadyState 7#4 (TargetImemsLoaded .x25519_3bio) bio0) :
-    ∃ (evs2Pre : List (BitVec 32 × CommEvent)) (c2A : BioCoreState) (im2A : Imem),
+    ∃ (evs2Pre : List (W32 × CommEvent)) (c2A : BioCoreState) (im2A : Imem),
       evs2Pre.length = c2RefStart.length ∧
       CoreExec c2Img 2 evs2Pre (bio0.cores.get 2) (bio0.shared.imems.get 2) c2A im2A ∧
       ∀ clk0 : BitVec 30,
-        ∃ (evs2Post : List (BitVec 32 × CommEvent)) (c2End : BioCoreState) (im2End : Imem),
+        ∃ (evs2Post : List (W32 × CommEvent)) (c2End : BioCoreState) (im2End : Imem),
           CoreExec c2Img 2 evs2Post c2A im2A c2End im2End ∧
           c2Img.Loaded im2End ∧ CorePark 2 c2End im2End ∧
           c2End.pc = 0x0e24#32 ∧
@@ -2059,9 +2052,6 @@ private theorem x25519KahnRun3_core2 (inp : List (BitVec 32) × List (BitVec 32)
 
 public section
 
-/-- **Complete Zero-Hypothesis `KahnRun3` Instance for `x25519_3bio`:**
-Ties `x25519StaticKahn3` directly to the real 3-core linked-binary `CoreExec` and `CorePark`
-proofs (`x25519_3core_full_exec`) with zero unproven hypotheses (`0` SafeGCD axioms). -/
 noncomputable def x25519KahnRun3 : KahnRun3 where
   sk := x25519StaticKahn3
   stream := x25519GlobalStream
@@ -2089,9 +2079,8 @@ noncomputable def x25519KahnRun3 : KahnRun3 where
   core1_exec := x25519KahnRun3_core1
   core2_exec := x25519KahnRun3_core2
 
-/-- Core 0's final instruction PC in `x25519KahnRun3` is `0x0ef8#32`. -/
 theorem x25519KahnRun3_lastPc :
-    @GetElem.getElem (List (BitVec 32)) Nat (BitVec 32) (fun xs i => i < xs.length) _
+    @GetElem.getElem (List W32) Nat (BitVec 32) (fun xs i => i < xs.length) _
       x25519KahnRun3.sk.pcs0 (x25519KahnRun3.sk.tags0.length - 1)
       (Nat.lt_of_lt_of_eq (Nat.sub_lt x25519KahnRun3.sk.hPos0 (by decide))
         x25519KahnRun3.sk.hLen0.symm) = 0x0ef8#32 := by
@@ -2104,6 +2093,37 @@ theorem x25519KahnRun3_lastPc :
     rfl
   exact (hAux (sk₁ := x25519KahnRun3.sk) (sk₂ := x25519StaticKahn3) rfl _ _).trans
     x25519StaticKahn3_lastPc
+
+theorem x25519KahnRun3_sk_eq : x25519KahnRun3.sk = x25519StaticKahn3 := by rfl
+
+theorem x25519KahnRun3_waitClrOther :
+    ∀ q0 q1 q2, x25519KahnRun3.sk.SInv q0 q1 q2 → ∀ (cid : Fin 3) (b : Fin 3),
+      let ts := match cid.val with
+        | 0 => x25519KahnRun3.sk.tags0
+        | 1 => x25519KahnRun3.sk.tags1
+        | _ => x25519KahnRun3.sk.tags2
+      let q := match cid.val with | 0 => q0 | 1 => q1 | _ => q2
+      (hq : q < ts.length) → ts[q]'hq = .waitEv b →
+      (cid.val ≠ 0 → countClrEv x25519KahnRun3.sk.tags0 b q0 = 0) ∧
+      (cid.val ≠ 1 → countClrEv x25519KahnRun3.sk.tags1 b q1 = 0) ∧
+      (cid.val ≠ 2 → countClrEv x25519KahnRun3.sk.tags2 b q2 = 0) := by
+  have hAux : ∀ {sk₁ sk₂ : StaticKahn3} (hsk : sk₁ = sk₂),
+      (∀ q0 q1 q2, sk₂.SInv q0 q1 q2 → ∀ (cid : Fin 3) (b : Fin 3),
+        let ts := match cid.val with | 0 => sk₂.tags0 | 1 => sk₂.tags1 | _ => sk₂.tags2
+        let q := match cid.val with | 0 => q0 | 1 => q1 | _ => q2
+        (hq : q < ts.length) → ts[q]'hq = .waitEv b →
+        (cid.val ≠ 0 → countClrEv sk₂.tags0 b q0 = 0) ∧
+        (cid.val ≠ 1 → countClrEv sk₂.tags1 b q1 = 0) ∧
+        (cid.val ≠ 2 → countClrEv sk₂.tags2 b q2 = 0)) →
+      (∀ q0 q1 q2, sk₁.SInv q0 q1 q2 → ∀ (cid : Fin 3) (b : Fin 3),
+        let ts := match cid.val with | 0 => sk₁.tags0 | 1 => sk₁.tags1 | _ => sk₁.tags2
+        let q := match cid.val with | 0 => q0 | 1 => q1 | _ => q2
+        (hq : q < ts.length) → ts[q]'hq = .waitEv b →
+        (cid.val ≠ 0 → countClrEv sk₁.tags0 b q0 = 0) ∧
+        (cid.val ≠ 1 → countClrEv sk₁.tags1 b q1 = 0) ∧
+        (cid.val ≠ 2 → countClrEv sk₁.tags2 b q2 = 0)) := by
+    intro sk₁ sk₂ hsk h; subst hsk; exact h
+  exact hAux x25519KahnRun3_sk_eq x25519StaticKahn3_waitClrOther
 
 end
 

@@ -89,14 +89,16 @@ private theorem feedX25519Inputs_props (inp : List (BitVec 32) × List (BitVec 3
   have hf3 : (bio0.shared.fifos.get 3).entries = [] := hR.2.2.2.1 3
   have hcap0 :
       (bio0.shared.fifos.get ⟨0, by decide⟩).entries.length + inp.1.length ≤ bioFifoDepth := by
-    rw [hf0, hI.1]; decide
+    rw [hf0, hI.1]
+    decide
   obtain ⟨h0e, h0o, h0c, h0en, h0im⟩ := hostPushFifoWords_entries bio0 ⟨0, by decide⟩ inp.1 hcap0
   let mid := hostPushFifoWords bio0 ⟨0, by decide⟩ inp.1
   have hmid1 : (mid.shared.fifos.get ⟨1, by decide⟩).entries = [] := by
     rw [h0o ⟨1, by decide⟩ (by decide), hf1]
   have hcap1 :
       (mid.shared.fifos.get ⟨1, by decide⟩).entries.length + inp.2.length ≤ bioFifoDepth := by
-    rw [hmid1, hI.2]; decide
+    rw [hmid1, hI.2]
+    decide
   obtain ⟨h1e, h1o, h1c, h1en, h1im⟩ := hostPushFifoWords_entries mid ⟨1, by decide⟩ inp.2 hcap1
   have hfr0 := hPushFrame bio0 ⟨0, by decide⟩ inp.1
   have hfr1 := hPushFrame mid ⟨1, by decide⟩ inp.2
@@ -414,29 +416,27 @@ private theorem kahn4At_pc_aux {inp : Inp} {p : Vec4 Nat} {bio : BioSystem}
     simp only [hk, ↓reduceDIte]
     exact hend.2
 
-private theorem kahn4At_unblocked_step_aux {inp : Inp} {p : Vec4 Nat} {bio : BioSystem}
-    (h : Kahn4At spec inp p bio) (cid : CoreId) (clk : BitVec 30)
+private def ioOpEnabled (sh : BioSharedState) : BioIoOp → Prop
+  | .fifoPush fid _ | .fifoPushAny fid => (sh.fifos.get fid).writable = true
+  | .fifoPop fid _ => (sh.fifos.get fid).readable = true
+  | .evWait mask => (mask &&& sh.aggregatedEvents) ≠ 0#32
+  | _ => True
+
+private theorem kahn4At_unblocked_step_env {inp : Inp} {p : Vec4 Nat} {bio : BioSystem}
+    (h : Kahn4At spec inp p bio) (cid : CoreId) (env : BioCoreEnv)
     (hk : p.get cid < (spec.tr inp cid).length)
-    (hunb : match ((spec.tr inp cid)[p.get cid]'hk).2 with
-      | .fifoPush fid _ | .fifoPushAny fid => (bio.shared.fifos.get fid).writable = true
-      | .fifoPop fid _ => (bio.shared.fifos.get fid).readable = true
-      | .evWait mask => (mask &&& bio.shared.aggregatedEvents) ≠ 0#32
-      | _ => True) :
-    Kahn4At spec inp (p.set cid (p.get cid + 1)) (stepSystem bio (.coreStep cid clk)).1 := by
-  have hen : bio.coreEnabled.get cid = true := by
-    rw [h.2.1]; rcases fin4_cases cid with rfl | rfl | rfl | rfl <;> rfl
+    (hunb : ioOpEnabled bio.shared ((spec.tr inp cid)[p.get cid]'hk).2) :
+    let r := stepCore cid (bio.cores.get cid) bio.shared env
+    Kahn4At spec inp (p.set cid (p.get cid + 1))
+      { bio with cores := bio.cores.set cid r.1, shared := r.2.1 } := by
   have hstep := spec.coreAt_step inp cid (p.get cid) hk (bio.cores.get cid)
     (bio.shared.imems.get cid) bio.shared h.1 (h.2.2.2.2 cid) rfl
   have hcm := spec.comm_step inp p bio.shared cid hk h.1 h.2.2.2.1
   have hle' : ∀ c : CoreId, (p.set cid (p.get cid + 1)).get c ≤ (spec.tr inp c).length :=
     fun c => by
-    by_cases hc : c = cid
-    · subst hc; rw [Vec4.get_set_same]; omega
-    · rw [Vec4.get_set_of_ne _ (Ne.symm hc)]; exact h.2.2.1 c
-  have hsys : (stepSystem bio (.coreStep cid clk)).1 =
-      let r := stepCore cid (bio.cores.get cid) bio.shared { clkCount := clk }
-      { bio with cores := bio.cores.set cid r.1, shared := r.2.1 } := by
-    simp [stepSystem, hen]
+      by_cases hc : c = cid
+      · subst hc; rw [Vec4.get_set_same]; omega
+      · rw [Vec4.get_set_of_ne _ (Ne.symm hc)]; exact h.2.2.1 c
   have hother : ∀ (c' : BioCoreState) (sh' : BioSharedState),
       (∀ o : CoreId, o ≠ cid → sh'.imems.get o = bio.shared.imems.get o) →
       spec.coreAt inp cid (p.get cid + 1) c' (sh'.imems.get cid) →
@@ -447,50 +447,99 @@ private theorem kahn4At_unblocked_step_aux {inp : Inp} {p : Vec4 Nat} {bio : Bio
     · subst eqo; simpa [Vec4.get_set_same] using hself
     · rw [Vec4.get_set_of_ne _ (Ne.symm eqo), Vec4.get_set_of_ne _ (Ne.symm eqo), ho o eqo]
       exact h.2.2.2.2 o
-  rw [hsys]
   rcases hstep with ⟨_, _, _, _, hio⟩
   generalize hop : ((spec.tr inp cid)[p.get cid]'hk).2 = op at hio hcm hunb
   cases op with
   | pure =>
-    obtain ⟨c', im', hst, _, hm'⟩ := hio { clkCount := clk }
+    obtain ⟨c', im', hst, _, hm'⟩ := hio env
     rw [hst]
     exact ⟨h.1, h.2.1, hle',
       spec.comm_eq inp _ bio.shared _ ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ hcm,
       hother c' _ (fun o hne => Vec4.get_set_of_ne _ (Ne.symm hne) im')
         (by simpa [Vec4.get_set_same] using hm')⟩
   | readClk =>
-    obtain ⟨c', hst, hm'⟩ := hio { clkCount := clk }
+    obtain ⟨c', hst, hm'⟩ := hio env
     rw [hst]
     exact ⟨h.1, h.2.1, hle', hcm, hother c' _ (fun _ _ => rfl) hm'⟩
   | fifoPush fid val =>
-    obtain ⟨c', hst, hm'⟩ := hio.2 hunb { clkCount := clk }
+    obtain ⟨c', hst, hm'⟩ := hio.2 hunb env
     rw [hst]
     exact ⟨h.1, h.2.1, hle', hcm hunb, hother c' _ (fun _ _ => rfl) hm'⟩
   | fifoPushAny fid =>
-    obtain ⟨c', val, hst, hm'⟩ := hio.2 hunb { clkCount := clk }
+    obtain ⟨c', val, hst, hm'⟩ := hio.2 hunb env
     rw [hst]
     exact ⟨h.1, h.2.1, hle', hcm hunb val, hother c' _ (fun _ _ => rfl) hm'⟩
   | fifoPop fid val =>
     obtain ⟨⟨rest, hent⟩, hcm'⟩ := hcm hunb
-    obtain ⟨c', hst, hm'⟩ := hio.2 rest hent { clkCount := clk }
+    obtain ⟨c', hst, hm'⟩ := hio.2 rest hent env
     rw [hst]
     exact ⟨h.1, h.2.1, hle', hcm', hother c' _ (fun _ _ => rfl) hm'⟩
   | evSet mask =>
-    obtain ⟨c', hst, hm'⟩ := hio { clkCount := clk }
+    obtain ⟨c', hst, hm'⟩ := hio env
     rw [hst]
     exact ⟨h.1, h.2.1, hle', hcm, hother c' _ (fun _ _ => rfl) hm'⟩
   | evClr mask =>
-    obtain ⟨c', hst, hm'⟩ := hio { clkCount := clk }
+    obtain ⟨c', hst, hm'⟩ := hio env
     rw [hst]
     exact ⟨h.1, h.2.1, hle', hcm, hother c' _ (fun _ _ => rfl) hm'⟩
   | evWait mask =>
-    obtain ⟨c', hst, hm'⟩ := hio.2 hunb { clkCount := clk }
+    obtain ⟨c', hst, hm'⟩ := hio.2 hunb env
     rw [hst]
     exact ⟨h.1, h.2.1, hle', hcm hunb, hother c' _ (fun _ _ => rfl) hm'⟩
   | halt =>
-    obtain ⟨hst, hm'⟩ := hio { clkCount := clk }
+    obtain ⟨hst, hm'⟩ := hio env
     rw [hst]
     exact ⟨h.1, h.2.1, hle', hcm.2.2, hother _ _ (fun _ _ => rfl) hm'⟩
+
+private theorem kahn4At_stepCore_dichotomy {inp : Inp} {p : Vec4 Nat} {bio : BioSystem}
+    (h : Kahn4At spec inp p bio) (cid : CoreId) (env : BioCoreEnv) :
+    let r := stepCore cid (bio.cores.get cid) bio.shared env
+    let bio' : BioSystem := { bio with cores := bio.cores.set cid r.1, shared := r.2.1 }
+    bio' = bio ∨
+    (p.get cid < (spec.tr inp cid).length ∧
+      Kahn4At spec inp (p.set cid (p.get cid + 1)) bio') := by
+  have hle := h.2.2.1 cid
+  by_cases hk : p.get cid < (spec.tr inp cid).length
+  · by_cases hunb : ioOpEnabled bio.shared ((spec.tr inp cid)[p.get cid]'hk).2
+    · exact .inr ⟨hk, kahn4At_unblocked_step_env spec h cid env hk hunb⟩
+    · left
+      rcases spec.coreAt_step inp cid (p.get cid) hk (bio.cores.get cid)
+        (bio.shared.imems.get cid) bio.shared h.1 (h.2.2.2.2 cid) rfl with ⟨_, _, _, _, hio⟩
+      generalize hop : ((spec.tr inp cid)[p.get cid]'hk).2 = op at hio hunb
+      cases op with
+      | fifoPush fid _ | fifoPushAny fid =>
+        have hblk := hio.1 (Bool.eq_false_iff.mpr hunb) env
+        simp [hblk, vec4_set_get_same]
+      | fifoPop fid _ =>
+        have hblk := hio.1 (Bool.eq_false_iff.mpr hunb) env
+        simp [hblk, vec4_set_get_same]
+      | evWait mask =>
+        have hblk := hio.1 (Classical.byContradiction hunb) env
+        simp [hblk, vec4_set_get_same]
+      | pure | readClk | evSet _ | evClr _ | halt => exact absurd trivial hunb
+  · left
+    have heq : p.get cid = (spec.tr inp cid).length := by omega
+    have hend := (spec.coreAt_end inp cid _ _ h.1 (heq ▸ h.2.2.2.2 cid)).1
+    unfold CoreEndState at hend
+    by_cases h0 : cid = 0
+    · simp only [h0, ↓reduceIte] at hend
+      have hst : stepCore cid (bio.cores.get cid) bio.shared env =
+          (bio.cores.get cid, bio.shared, .blocked .trapped) := by
+        unfold stepCore
+        simp [h0 ▸ hend]
+      simp [hst, vec4_set_get_same]
+    · simp only [h0, ↓reduceIte] at hend
+      have hnoop := (hend.2 bio.shared rfl).2.2 env
+      simp [hnoop, vec4_set_get_same]
+
+private theorem kahn4At_unblocked_step_aux {inp : Inp} {p : Vec4 Nat} {bio : BioSystem}
+    (h : Kahn4At spec inp p bio) (cid : CoreId) (clk : BitVec 30)
+    (hk : p.get cid < (spec.tr inp cid).length)
+    (hunb : ioOpEnabled bio.shared ((spec.tr inp cid)[p.get cid]'hk).2) :
+    Kahn4At spec inp (p.set cid (p.get cid + 1)) (stepSystem bio (.coreStep cid clk)).1 := by
+  have hen : bio.coreEnabled.get cid = true := by
+    rw [h.2.1]; rcases fin4_cases cid with rfl | rfl | rfl | rfl <;> rfl
+  simpa [stepSystem, hen] using kahn4At_unblocked_step_env spec h cid { clkCount := clk } hk hunb
 
 private theorem kahn4_runTrace_sched {inp : Inp} (sched : List CoreId) (p : Vec4 Nat)
     (bio : BioSystem) (h : Kahn4At spec inp p bio)
@@ -717,123 +766,19 @@ private theorem kahn4At_step_mono_aux {inp : Inp} {p : Vec4 Nat} {bio : BioSyste
     ∃ p', Kahn4At spec inp p' (stepSystem bio (.coreStep cid clk)).1 ∧
       kahn4Rem spec p' ≤ kahn4Rem spec p := by
   have hen : bio.coreEnabled.get cid = true := by
-    rw [h.2.1]
-    rcases fin4_cases cid with rfl | rfl | rfl | rfl <;> rfl
-  have hle := h.2.2.1 cid
-  by_cases hk : p.get cid < (spec.tr inp cid).length
-  · have hstep := spec.coreAt_step inp cid (p.get cid) hk (bio.cores.get cid)
-      (bio.shared.imems.get cid) bio.shared h.1 (h.2.2.2.2 cid) rfl
-    have hcm := spec.comm_step inp p bio.shared cid hk h.1 h.2.2.2.1
-    have hle' : ∀ c : CoreId, (p.set cid (p.get cid + 1)).get c ≤ (spec.tr inp c).length :=
-      fun c => by
-      by_cases hc : c = cid
-      · subst hc; rw [Vec4.get_set_same]; omega
-      · rw [Vec4.get_set_of_ne _ (Ne.symm hc)]; exact h.2.2.1 c
-    have hremLe : kahn4Rem spec (p.set cid (p.get cid + 1)) ≤ kahn4Rem spec p := by
-      unfold kahn4Rem
-      rcases p with ⟨p0, p1, p2, p3⟩
-      rcases fin4_cases cid with rfl | rfl | rfl | rfl <;>
-        (simp only [Vec4.get, Vec4.set, fid0_val, fid1_val, fid2_val, fid3_val]; omega)
-    have hsys : (stepSystem bio (.coreStep cid clk)).1 =
-        let r := stepCore cid (bio.cores.get cid) bio.shared { clkCount := clk }
-        { bio with cores := bio.cores.set cid r.1, shared := r.2.1 } := by
-      simp [stepSystem, hen]
-    have hother : ∀ (c' : BioCoreState) (sh' : BioSharedState),
-        (∀ o : CoreId, o ≠ cid → sh'.imems.get o = bio.shared.imems.get o) →
-        spec.coreAt inp cid (p.get cid + 1) c' (sh'.imems.get cid) →
-        ∀ o : CoreId, spec.coreAt inp o ((p.set cid (p.get cid + 1)).get o)
-          ((bio.cores.set cid c').get o) (sh'.imems.get o) := by
-      intro c' sh' ho hself o
-      by_cases eqo : o = cid
-      · subst eqo; simpa [Vec4.get_set_same] using hself
-      · rw [Vec4.get_set_of_ne _ (Ne.symm eqo), Vec4.get_set_of_ne _ (Ne.symm eqo), ho o eqo]
-        exact h.2.2.2.2 o
-    rcases hstep with ⟨_, _, _, _, hio⟩
-    generalize hop : ((spec.tr inp cid)[p.get cid]'hk).2 = op at hio hcm
-    cases op with
-    | pure =>
-      obtain ⟨c', im', hst, _, hm'⟩ := hio { clkCount := clk }
-      refine ⟨p.set cid (p.get cid + 1), ?_, hremLe⟩
-      rw [hsys, hst]
-      exact ⟨h.1, h.2.1, hle',
-        spec.comm_eq inp _ bio.shared _ ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ hcm,
-        hother c' _ (fun o hne => Vec4.get_set_of_ne _ (Ne.symm hne) im')
-          (by simpa [Vec4.get_set_same] using hm')⟩
-    | readClk =>
-      obtain ⟨c', hst, hm'⟩ := hio { clkCount := clk }
-      refine ⟨p.set cid (p.get cid + 1), ?_, hremLe⟩
-      rw [hsys, hst]
-      exact ⟨h.1, h.2.1, hle', hcm, hother c' _ (fun _ _ => rfl) hm'⟩
-    | fifoPush fid val =>
-      cases hw : (bio.shared.fifos.get fid).writable with
-      | false =>
-        refine ⟨p, ?_, Nat.le_refl _⟩
-        have hblk := hio.1 hw { clkCount := clk }
-        rwa [stepSystem_coreStep_blocked_eq bio cid clk (by rw [hblk])]
-      | true =>
-        obtain ⟨c', hst, hm'⟩ := hio.2 hw { clkCount := clk }
-        refine ⟨p.set cid (p.get cid + 1), ?_, hremLe⟩
-        rw [hsys, hst]
-        exact ⟨h.1, h.2.1, hle', hcm hw, hother c' _ (fun _ _ => rfl) hm'⟩
-    | fifoPushAny fid =>
-      cases hw : (bio.shared.fifos.get fid).writable with
-      | false =>
-        refine ⟨p, ?_, Nat.le_refl _⟩
-        have hblk := hio.1 hw { clkCount := clk }
-        rwa [stepSystem_coreStep_blocked_eq bio cid clk (by rw [hblk])]
-      | true =>
-        obtain ⟨c', val, hst, hm'⟩ := hio.2 hw { clkCount := clk }
-        refine ⟨p.set cid (p.get cid + 1), ?_, hremLe⟩
-        rw [hsys, hst]
-        exact ⟨h.1, h.2.1, hle', hcm hw val, hother c' _ (fun _ _ => rfl) hm'⟩
-    | fifoPop fid val =>
-      cases hr : (bio.shared.fifos.get fid).readable with
-      | false =>
-        refine ⟨p, ?_, Nat.le_refl _⟩
-        have hblk := hio.1 hr { clkCount := clk }
-        rwa [stepSystem_coreStep_blocked_eq bio cid clk (by rw [hblk])]
-      | true =>
-        obtain ⟨⟨rest, hent⟩, hcm'⟩ := hcm hr
-        obtain ⟨c', hst, hm'⟩ := hio.2 rest hent { clkCount := clk }
-        refine ⟨p.set cid (p.get cid + 1), ?_, hremLe⟩
-        rw [hsys, hst]
-        exact ⟨h.1, h.2.1, hle', hcm', hother c' _ (fun _ _ => rfl) hm'⟩
-    | evSet mask =>
-      obtain ⟨c', hst, hm'⟩ := hio { clkCount := clk }
-      refine ⟨p.set cid (p.get cid + 1), ?_, hremLe⟩
-      rw [hsys, hst]
-      exact ⟨h.1, h.2.1, hle', hcm, hother c' _ (fun _ _ => rfl) hm'⟩
-    | evClr mask =>
-      obtain ⟨c', hst, hm'⟩ := hio { clkCount := clk }
-      refine ⟨p.set cid (p.get cid + 1), ?_, hremLe⟩
-      rw [hsys, hst]
-      exact ⟨h.1, h.2.1, hle', hcm, hother c' _ (fun _ _ => rfl) hm'⟩
-    | evWait mask =>
-      by_cases hz : (mask &&& bio.shared.aggregatedEvents) = 0#32
-      · refine ⟨p, ?_, Nat.le_refl _⟩
-        have hblk := hio.1 hz { clkCount := clk }
-        rwa [stepSystem_coreStep_blocked_eq bio cid clk (by rw [hblk])]
-      · obtain ⟨c', hst, hm'⟩ := hio.2 hz { clkCount := clk }
-        refine ⟨p.set cid (p.get cid + 1), ?_, hremLe⟩
-        rw [hsys, hst]
-        exact ⟨h.1, h.2.1, hle', hcm hz, hother c' _ (fun _ _ => rfl) hm'⟩
-    | halt =>
-      obtain ⟨hst, hm'⟩ := hio { clkCount := clk }
-      refine ⟨p.set cid (p.get cid + 1), ?_, hremLe⟩
-      rw [hsys, hst]
-      exact ⟨h.1, h.2.1, hle', hcm.2.2, hother _ _ (fun _ _ => rfl) hm'⟩
-  · refine ⟨p, ?_, Nat.le_refl _⟩
-    have heq : p.get cid = (spec.tr inp cid).length := by omega
-    have hend := (spec.coreAt_end inp cid _ _ h.1 (heq ▸ h.2.2.2.2 cid)).1
-    unfold CoreEndState at hend
-    by_cases h0 : cid = 0
-    · simp only [h0, ↓reduceIte] at hend
-      rwa [h0, stepSystem_coreStep_trapped_eq bio 0 clk (h0 ▸ hend)]
-    · simp only [h0, ↓reduceIte] at hend
-      have hnoop := (hend.2 bio.shared rfl).2.2 { clkCount := clk }
-      have heqSys : (stepSystem bio (.coreStep cid clk)).1 = bio := by
-        simp [stepSystem, hen, hnoop, vec4_set_get_same]
-      rwa [heqSys]
+    rw [h.2.1]; rcases fin4_cases cid with rfl | rfl | rfl | rfl <;> rfl
+  have hsys : (stepSystem bio (.coreStep cid clk)).1 =
+      let r := stepCore cid (bio.cores.get cid) bio.shared { clkCount := clk }
+      { bio with cores := bio.cores.set cid r.1, shared := r.2.1 } := by
+    simp [stepSystem, hen]
+  rw [hsys]
+  rcases kahn4At_stepCore_dichotomy spec h cid { clkCount := clk } with hnoop | ⟨_, hnext⟩
+  · rw [hnoop]; exact ⟨p, h, Nat.le_refl _⟩
+  · refine ⟨p.set cid (p.get cid + 1), hnext, ?_⟩
+    unfold kahn4Rem
+    rcases p with ⟨p0, p1, p2, p3⟩
+    rcases fin4_cases cid with rfl | rfl | rfl | rfl <;>
+      (simp only [Vec4.get, Vec4.set, fid0_val, fid1_val, fid2_val, fid3_val]; omega)
 
 private noncomputable def kahn4MinRank (inp : Inp) (bio : BioSystem) : Nat :=
   let maxN := (spec.pcs 0).length + (spec.pcs 1).length +
@@ -1058,7 +1003,8 @@ private theorem x4_step_unblocked_exists {k u : List (BitVec 32)} {p : Vec4 Nat}
       · exact hlt
       · exfalso
         have heq : p.get cid = (x4FullTr k u cid).length := by
-          change p.get cid ≤ (x4FullTr k u cid).length at hle; omega
+          change p.get cid ≤ (x4FullTr k u cid).length at hle
+          omega
         have hqEq : q.get cid = (ioOps (x4FullTr k u cid)).length := by
           rw [ioPosVec_get, heq, ioPos_length]
         have hlen := hmatch.1
@@ -1128,7 +1074,8 @@ private theorem kahn4At_step_strict_or_same {k u : List (BitVec 32)} {p : Vec4 N
       · exact (x25519_4bio_kahnSpec.coreAt_step (k, u) cid (p.get cid) hlt _ _ bio.shared h.1
           (h.2.2.2.2 cid) rfl).2.2.1
       · have heq : p.get cid = (x4FullTr k u cid).length := by
-          change p.get cid ≤ (x4FullTr k u cid).length at hle; omega
+          change p.get cid ≤ (x4FullTr k u cid).length at hle
+          omega
         have hend := (x25519_4bio_kahnSpec.coreAt_end (k, u) cid _ _ h.1
           (heq ▸ h.2.2.2.2 cid)).1
         unfold CoreEndState at hend
@@ -1142,66 +1089,23 @@ private theorem kahn4At_step_strict_or_same {k u : List (BitVec 32)} {p : Vec4 N
   | coreStep cid clk =>
     have hen : bio.coreEnabled.get cid = true := by
       rw [h.2.1]; rcases fin4_cases cid with rfl | rfl | rfl | rfl <;> rfl
-    have hle := h.2.2.1 cid
-    by_cases hk : p.get cid < (x4FullTr k u cid).length
+    have hsys : (stepSystem bio (.coreStep cid clk)).1 =
+        let r := stepCore cid (bio.cores.get cid) bio.shared { clkCount := clk }
+        { bio with cores := bio.cores.set cid r.1, shared := r.2.1 } := by
+      simp [stepSystem, hen]
+    rw [hsys]
+    rcases kahn4At_stepCore_dichotomy x25519_4bio_kahnSpec h cid { clkCount := clk } with
+      hnoop | ⟨hk, hnext⟩
+    · rw [hnoop]; exact .inl ⟨h, BioCryptoViewEq.refl bio⟩
     · have hlenPcs : (x25519_4bio_kahnSpec.pcs cid).length = (x4FullTr k u cid).length := by
         change (x4FullPcs cid).length = (x4FullTr k u cid).length
         rw [← x4FullTr_pcs k u h.1.1 h.1.2 cid, List.length_map]
-      have hremLt : kahn4Rem x25519_4bio_kahnSpec (p.set cid (p.get cid + 1)) <
-          kahn4Rem x25519_4bio_kahnSpec p := by
-        unfold kahn4Rem
-        rcases p with ⟨p0, p1, p2, p3⟩
-        rcases fin4_cases cid with rfl | rfl | rfl | rfl <;>
-          (simp only [Vec4.get, Vec4.set, fid0_val, fid1_val, fid2_val, fid3_val] at hk ⊢
-           omega)
-      have hstep := x25519_4bio_kahnSpec.coreAt_step (k, u) cid (p.get cid) hk
-        (bio.cores.get cid) (bio.shared.imems.get cid) bio.shared h.1 (h.2.2.2.2 cid) rfl
-      by_cases hunb : match ((x4FullTr k u cid)[p.get cid]'hk).2 with
-          | .fifoPush fid _ | .fifoPushAny fid => (bio.shared.fifos.get fid).writable = true
-          | .fifoPop fid _ => (bio.shared.fifos.get fid).readable = true
-          | .evWait mask => (mask &&& bio.shared.aggregatedEvents) ≠ 0#32
-          | _ => True
-      · exact .inr ⟨cid, hk, kahn4At_unblocked_step_aux x25519_4bio_kahnSpec h cid clk hk hunb,
-          hremLt⟩
-      · left
-        rcases hstep with ⟨_, _, _, _, hio⟩
-        change IoStepMatches cid ((x4FullTr k u cid)[p.get cid]'hk).2 _ _ _ at hio
-        generalize hop : ((x4FullTr k u cid)[p.get cid]'hk).2 = op at hio hunb
-        cases op with
-        | fifoPush fid _ | fifoPushAny fid =>
-          have hwf : (bio.shared.fifos.get fid).writable = false :=
-            Bool.eq_false_iff.mpr hunb
-          have hblk := hio.1 hwf { clkCount := clk }
-          rw [stepSystem_coreStep_blocked_eq bio cid clk (by rw [hblk])]
-          exact ⟨h, BioCryptoViewEq.refl bio⟩
-        | fifoPop fid _ =>
-          have hrf : (bio.shared.fifos.get fid).readable = false :=
-            Bool.eq_false_iff.mpr hunb
-          have hblk := hio.1 hrf { clkCount := clk }
-          rw [stepSystem_coreStep_blocked_eq bio cid clk (by rw [hblk])]
-          exact ⟨h, BioCryptoViewEq.refl bio⟩
-        | evWait mask =>
-          have hz : (mask &&& bio.shared.aggregatedEvents) = 0#32 :=
-            Classical.byContradiction hunb
-          have hblk := hio.1 hz { clkCount := clk }
-          rw [stepSystem_coreStep_blocked_eq bio cid clk (by rw [hblk])]
-          exact ⟨h, BioCryptoViewEq.refl bio⟩
-        | pure | readClk | evSet _ | evClr _ | halt => exact absurd trivial hunb
-    · left
-      have heq : p.get cid = (x4FullTr k u cid).length := by
-        change p.get cid ≤ (x4FullTr k u cid).length at hle; omega
-      have hend := (x25519_4bio_kahnSpec.coreAt_end (k, u) cid _ _ h.1 (heq ▸ h.2.2.2.2 cid)).1
-      unfold CoreEndState at hend
-      by_cases h0 : cid = 0
-      · simp only [h0, ↓reduceIte] at hend
-        rw [h0, stepSystem_coreStep_trapped_eq bio 0 clk (h0 ▸ hend)]
-        exact ⟨h, BioCryptoViewEq.refl bio⟩
-      · simp only [h0, ↓reduceIte] at hend
-        have hnoop := (hend.2 bio.shared rfl).2.2 { clkCount := clk }
-        have heqSys : (stepSystem bio (.coreStep cid clk)).1 = bio := by
-          simp [stepSystem, hen, hnoop, vec4_set_get_same]
-        rw [heqSys]
-        exact ⟨h, BioCryptoViewEq.refl bio⟩
+      have hk' : p.get cid < (x4FullTr k u cid).length := hk
+      refine .inr ⟨cid, hk', hnext, ?_⟩
+      unfold kahn4Rem
+      rcases p with ⟨p0, p1, p2, p3⟩
+      rcases fin4_cases cid with rfl | rfl | rfl | rfl <;>
+        (simp only [Vec4.get, Vec4.set, fid0_val, fid1_val, fid2_val, fid3_val] at hk' ⊢; omega)
   | dmaReqSet _ | host _ => cases hEv
 
 private theorem x4_unblocked_of_viewEq {s₁ s₂ : BioSystem} (hv : BioCryptoViewEq s₁ s₂)
@@ -1345,109 +1249,13 @@ private theorem kahn4At_stepCore_preserves_gen {Inp : Type} {imemPred : Vec4 Ime
     let (c', sh', _) := stepCore cid (bio.cores.get cid) bio.shared env
     ∃ p', Kahn4At spec inp p'
       { bio with cores := bio.cores.set cid c', shared := sh' } := by
-  have hle := h.2.2.1 cid
-  by_cases hk : p.get cid < (spec.tr inp cid).length
-  · have hstep := spec.coreAt_step inp cid (p.get cid) hk
-      (bio.cores.get cid) (bio.shared.imems.get cid) bio.shared h.1 (h.2.2.2.2 cid) rfl
-    have hcm := spec.comm_step inp p bio.shared cid hk h.1 h.2.2.2.1
-    have hle' : ∀ c : CoreId, (p.set cid (p.get cid + 1)).get c ≤ (spec.tr inp c).length :=
-      fun c => by
-        by_cases hc : c = cid
-        · subst hc; rw [Vec4.get_set_same]; omega
-        · rw [Vec4.get_set_of_ne _ (Ne.symm hc)]; exact h.2.2.1 c
-    have hother : ∀ (c' : BioCoreState) (sh' : BioSharedState),
-        (∀ o : CoreId, o ≠ cid → sh'.imems.get o = bio.shared.imems.get o) →
-        spec.coreAt inp cid (p.get cid + 1) c' (sh'.imems.get cid) →
-        ∀ o : CoreId, spec.coreAt inp o ((p.set cid (p.get cid + 1)).get o)
-          ((bio.cores.set cid c').get o) (sh'.imems.get o) := by
-      intro c' sh' ho hself o
-      by_cases eqo : o = cid
-      · subst eqo; simpa [Vec4.get_set_same] using hself
-      · rw [Vec4.get_set_of_ne _ (Ne.symm eqo), Vec4.get_set_of_ne _ (Ne.symm eqo), ho o eqo]
-        exact h.2.2.2.2 o
-    rcases hstep with ⟨_, _, _, _, hio⟩
-    generalize hop : ((spec.tr inp cid)[p.get cid]'hk).2 = op at hio hcm
-    cases op with
-    | pure =>
-      obtain ⟨c', im', hst, _, hm'⟩ := hio env
-      rw [hst]
-      exact ⟨p.set cid (p.get cid + 1), h.1, h.2.1, hle',
-        spec.comm_eq inp _ bio.shared _ ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ hcm,
-        hother c' _ (fun o hne => Vec4.get_set_of_ne _ (Ne.symm hne) im')
-          (by simpa [Vec4.get_set_same] using hm')⟩
-    | readClk =>
-      obtain ⟨c', hst, hm'⟩ := hio env
-      rw [hst]
-      exact ⟨p.set cid (p.get cid + 1), h.1, h.2.1, hle', hcm,
-        hother c' _ (fun _ _ => rfl) hm'⟩
-    | fifoPush fid val =>
-      cases hw : (bio.shared.fifos.get fid).writable with
-      | false =>
-        rw [hio.1 hw env]
-        exact ⟨p, by simpa [vec4_set_get_same] using h⟩
-      | true =>
-        obtain ⟨c', hst, hm'⟩ := hio.2 hw env
-        rw [hst]
-        exact ⟨p.set cid (p.get cid + 1), h.1, h.2.1, hle', hcm hw,
-          hother c' _ (fun _ _ => rfl) hm'⟩
-    | fifoPushAny fid =>
-      cases hw : (bio.shared.fifos.get fid).writable with
-      | false =>
-        rw [hio.1 hw env]
-        exact ⟨p, by simpa [vec4_set_get_same] using h⟩
-      | true =>
-        obtain ⟨c', val, hst, hm'⟩ := hio.2 hw env
-        rw [hst]
-        exact ⟨p.set cid (p.get cid + 1), h.1, h.2.1, hle', hcm hw val,
-          hother c' _ (fun _ _ => rfl) hm'⟩
-    | fifoPop fid val =>
-      cases hr : (bio.shared.fifos.get fid).readable with
-      | false =>
-        rw [hio.1 hr env]
-        exact ⟨p, by simpa [vec4_set_get_same] using h⟩
-      | true =>
-        obtain ⟨⟨rest, hent⟩, hcm'⟩ := hcm hr
-        obtain ⟨c', hst, hm'⟩ := hio.2 rest hent env
-        rw [hst]
-        exact ⟨p.set cid (p.get cid + 1), h.1, h.2.1, hle', hcm',
-          hother c' _ (fun _ _ => rfl) hm'⟩
-    | evSet mask =>
-      obtain ⟨c', hst, hm'⟩ := hio env
-      rw [hst]
-      exact ⟨p.set cid (p.get cid + 1), h.1, h.2.1, hle', hcm,
-        hother c' _ (fun _ _ => rfl) hm'⟩
-    | evClr mask =>
-      obtain ⟨c', hst, hm'⟩ := hio env
-      rw [hst]
-      exact ⟨p.set cid (p.get cid + 1), h.1, h.2.1, hle', hcm,
-        hother c' _ (fun _ _ => rfl) hm'⟩
-    | evWait mask =>
-      by_cases hz : (mask &&& bio.shared.aggregatedEvents) = 0#32
-      · rw [hio.1 hz env]
-        exact ⟨p, by simpa [vec4_set_get_same] using h⟩
-      · obtain ⟨c', hst, hm'⟩ := hio.2 hz env
-        rw [hst]
-        exact ⟨p.set cid (p.get cid + 1), h.1, h.2.1, hle', hcm hz,
-          hother c' _ (fun _ _ => rfl) hm'⟩
-    | halt =>
-      obtain ⟨hst, hm'⟩ := hio env
-      rw [hst]
-      exact ⟨p.set cid (p.get cid + 1), h.1, h.2.1, hle', hcm.2.2,
-        hother _ _ (fun _ _ => rfl) hm'⟩
-  · have heq : p.get cid = (spec.tr inp cid).length := by omega
-    have hend := (spec.coreAt_end inp cid _ _ h.1 (heq ▸ h.2.2.2.2 cid)).1
-    unfold CoreEndState at hend
-    by_cases h0 : cid = 0
-    · simp only [h0, ↓reduceIte] at hend
-      have hst : stepCore cid (bio.cores.get cid) bio.shared env =
-          (bio.cores.get cid, bio.shared, .blocked .trapped) := by
-        unfold stepCore; simp [h0 ▸ hend]
-      rw [hst]
-      exact ⟨p, by simpa [vec4_set_get_same] using h⟩
-    · simp only [h0, ↓reduceIte] at hend
-      have hnoop := (hend.2 bio.shared rfl).2.2 env
-      rw [hnoop]
-      exact ⟨p, by simpa [vec4_set_get_same] using h⟩
+  have hd := kahn4At_stepCore_dichotomy spec h cid env
+  rcases hsc : stepCore cid (bio.cores.get cid) bio.shared env with ⟨c', sh', st⟩
+  rw [hsc] at hd
+  dsimp only at hd ⊢
+  rcases hd with hnoop | ⟨_, hnext⟩
+  · exact ⟨p, hnoop.symm ▸ h⟩
+  · exact ⟨p.set cid (p.get cid + 1), hnext⟩
 
 private theorem kahn4At_stepCore_preserves {k u : List (BitVec 32)} {p : Vec4 Nat}
     {bio : BioSystem} (h : Kahn4At x25519_4bio_kahnSpec (k, u) p bio)
@@ -1583,7 +1391,8 @@ theorem x25519_4bio_qPicoRv32_core_lift (cid : CoreId)
       · exact (x25519_4bio_kahnSpec.coreAt_step (k, u) cid (p'.get cid) hlt c'
           (sh'.imems.get cid) sh' hp'.1 hAtCid rfl).2.2.1
       · have heq : p'.get cid = (x4FullTr k u cid).length := by
-          change p'.get cid ≤ (x4FullTr k u cid).length at hle; omega
+          change p'.get cid ≤ (x4FullTr k u cid).length at hle
+          omega
         have hend := (x25519_4bio_kahnSpec.coreAt_end (k, u) cid c' (sh'.imems.get cid) hp'.1
           (heq ▸ hAtCid)).1
         unfold CoreEndState at hend
@@ -1596,9 +1405,11 @@ theorem x25519_4bio_qPicoRv32_core_lift (cid : CoreId)
     by_cases hlt : p'.get cid < (x4FullTr k u cid).length
     · have hnt := (x25519_4bio_kahnSpec.coreAt_step (k, u) cid (p'.get cid) hlt c'
         (sh'.imems.get cid) sh' hp'.1 hAtCid rfl).2.1
-      rw [htr] at hnt; cases hnt
+      rw [htr] at hnt
+      cases hnt
     · have heq : p'.get cid = (x4FullTr k u cid).length := by
-        change p'.get cid ≤ (x4FullTr k u cid).length at hle; omega
+        change p'.get cid ≤ (x4FullTr k u cid).length at hle
+        omega
       have hend := (x25519_4bio_kahnSpec.coreAt_end (k, u) cid c' (sh'.imems.get cid) hp'.1
         (heq ▸ hAtCid)).1
       unfold CoreEndState at hend
@@ -1610,7 +1421,8 @@ theorem x25519_4bio_qPicoRv32_core_lift (cid : CoreId)
         exact ⟨rfl, hout.1, hout.2.2⟩
       · simp only [h0, ↓reduceIte] at hend
         have hnt := hend.1
-        rw [htr] at hnt; cases hnt
+        rw [htr] at hnt
+        cases hnt
   obtain ⟨K, stepEnvs, q', hK, hLen, hAlign, hRun, hRel', hPost⟩ :=
     bioCoreSteps_to_qPicoRv32_crypto cid q₀ (bio.cores.get cid) bio.shared envs readys t0 n
       hlive hrel (X25519_4BioCoreReach cid (bio.cores.get cid) bio.shared)

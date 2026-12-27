@@ -6,15 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.SafeGcdConvergence
 
-/-!
-# Intermediate Signed-Limb Fit Bounds for 3-Core SafeGCD (`X25519_3Bio.SafeGcdBounds`)
-
-Proves that along `divstep2Iter k 1 p25519 (z % p25519)` for any nonzero `z % p25519`, the
-intermediate values `(f_k, g_k)` at every 3-core SafeGCD round `k = 30 * (i + 1)` (`i < 19`)
-strictly fit in `n + 1` signed 32-bit limbs where `n = min ((19 - i) / 2 + 2) 8` (matching
-`x25519_3core_c0`'s shrinking-limb `sg_update_fg_n` schedule).
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_3Bio
@@ -160,7 +151,8 @@ private theorem mem_le_phi1Aux {fs : List (Int × Int)} {ab : Int × Int}
 
 private theorem phi1_add (x1 y1 x2 y2 : Int) :
     phi1 (x1 + x2) (y1 + y2) ≤ phi1 x1 y1 + phi1 x2 y2 := by
-  unfold phi1; rw [phi1Aux_le_iff]
+  unfold phi1
+  rw [phi1Aux_le_iff]
   refine ⟨Int.add_nonneg (phi1Aux_nn _ _ _) (phi1Aux_nn _ _ _), fun ab hab => ?_⟩
   have := mem_le_phi1Aux hab x1 y1; have := mem_le_phi1Aux hab x2 y2; grind [iabs]
 
@@ -187,7 +179,8 @@ private theorem phi1_convex_max {u v : Int} (hu : 0 ≤ u) (hv : 0 ≤ v) (hpos 
   have := phi1_add (u * x1) (u * y1) (v * x2) (v * y2)
   have := mulL h1 hu; have := mulL h2 hv
   rw [← phi1_scale (by omega), hx, hy]
-  rw [phi1_scale hu, phi1_scale hv] at *; grind
+  rw [phi1_scale hu, phi1_scale hv] at *
+  grind
 
 private def getSF (i : Nat) : Int × Int :=
   let p := facets.getD (i % 15) (0, 0)
@@ -200,7 +193,9 @@ private theorem getSF_le (i : Nat) (x y : Int) :
     rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt, Option.getD_some]
     exact List.getElem_mem hlt
   have hm := mem_le_phi1Aux hmem x y
-  unfold getSF phi1; dsimp only; split
+  unfold getSF phi1
+  dsimp only
+  split
   · exact hm
   · grind [iabs]
 
@@ -231,7 +226,9 @@ private theorem checkVecAt_sound {idx : Nat} {u v S : Int} (h : checkVecAt idx u
   refine Int.le_of_mul_le_mul_left ?_ hdet
   have hcomb : det * iabs (u * x + v * y) =
       iabs (w1 * (a1 * x + b1 * y) + w2 * (a2 * x + b2 * y)) := by
-    rw [← iabs_mul_nn (Int.le_of_lt hdet)]; congr 1; grind
+    rw [← iabs_mul_nn (Int.le_of_lt hdet)]
+    congr 1
+    grind
   have h1 := iabs_mul_nn hw1 (a1 * x + b1 * y)
   have h2 := iabs_mul_nn hw2 (a2 * x + b2 * y)
   have := mulL (getSF_le idx x y) hw1
@@ -260,7 +257,8 @@ private theorem matBound (idxs : List Nat) {D S : Int} (m00 m01 m10 m11 : Int)
     D * phi1 x' y' ≤ S * phi1 x y := by
   rw [hx, hy, ← phi1_scale hD]
   have hall := checkMatAux_sound h
-  unfold phi1; rw [phi1Aux_le_iff]
+  unfold phi1
+  rw [phi1Aux_le_iff]
   refine ⟨Int.le_trans (by grind [iabs]) (hall (106, -923) (by simp [facets]) x y),
     fun ⟨a, b⟩ hab => ?_⟩
   rw [show a * (D * (m00 * x + m01 * y)) + b * (D * (m10 * x + m11 * y)) =
@@ -327,7 +325,8 @@ private theorem swap_contract (m : Nat) (hm : 1 ≤ m) (c : Int)
     have := mulR (pow_le (a := rQ ^ 2) (b := 2 * rP ^ 2) (by decide) (by decide) k)
       (Int.mul_nonneg (two_nn (k + 4)) (Int.mul_nonneg (by decide : (0 : Int) ≤ 2 ^ 5 * rP ^ 9)
         (phi1_nn X Y)))
-    rw [hQsplit, hPsplit]; grind
+    rw [hQsplit, hPsplit]
+    grind
 
 private def DivstepBound (k : Nat) (B0 d f g : Int) : Prop :=
   (∃ m : Nat, m ≤ k ∧ d = 2 * m + 1 ∧
@@ -351,7 +350,9 @@ private theorem swap_succ_branch {k m : Nat} {B0 f g y' c : Int}
   have h2 := mulL hphi (Int.mul_nonneg (two_nn (2 * m + 1)) (rP_nn (2 * m + 1)))
   have hpow : (2 : Int) ^ (2 * m + 1) = (2 : Int) ^ (m + 1) * (2 : Int) ^ m := by
     rw [show 2 * m + 1 = (m + 1) + m by omega, Int.pow_add]
-  rw [hsc, hpow] at h1; rw [hpow] at h2; grind
+  rw [hsc, hpow] at h1
+  rw [hpow] at h2
+  grind
 
 private theorem neg_convex_branch {A B X X' g f y v N : Int}
     (hA : 0 ≤ A) (hN : 2 ≤ N) (hv0 : 0 ≤ v) (hv1 : v ≤ N - 1)
@@ -413,7 +414,8 @@ private theorem divstep2_step_bound {k : Nat} {B0 d f g : Int} (hf : f % 2 = 1)
       by_cases hg1 : g % 2 = 1
       · simp only [hg1, Int.one_mul]; omega
       · have hg0 : g % 2 = 0 := by omega
-        simp only [hg0, Int.zero_mul, Int.add_zero]; omega
+        simp only [hg0, Int.zero_mul, Int.add_zero]
+        omega
     match n with
     | 0 => omega
     | 1 =>
@@ -462,7 +464,8 @@ private theorem p25519_pos' : 0 < p25519 := by
   have : 19 < 2 ^ 255 :=
     Nat.lt_of_lt_of_le (by decide : 19 < 2 ^ 5)
       (Nat.pow_le_pow_right (by decide) (by decide : 5 ≤ 255))
-  unfold p25519; omega
+  unfold p25519
+  omega
 
 private theorem p25519_lt_pow255' : (p25519 : Int) < (2 : Int) ^ 255 := by
   have : (p25519 : Int) = (2 : Int) ^ 255 - 19 := by
@@ -495,7 +498,8 @@ private theorem gcd_p25519_nz (z : Nat) (hz : z % p25519 ≠ 0) :
   rcases h : divstep2Iter N 1 (p25519 : Int) ((z % p25519 : Nat) : Int) with ⟨d, f, g, m⟩
   have ⟨hf590, hg590⟩ := hconv d f g m h
   have hgcd := divstep2_iter_gcd N 1 (p25519 : Int) ((z % p25519 : Nat) : Int) rfl
-  rw [h] at hgcd; dsimp only at hgcd
+  rw [h] at hgcd
+  dsimp only at hgcd
   rw [← hgcd, hg590]
   rcases hf590 with rfl | rfl <;> decide
 
@@ -537,7 +541,8 @@ private theorem linear_to_17_10 {k : Nat} {x : Int} (hk : k ≤ 570) (_hx : 0 �
   have h5 := mulL hconst (Int.mul_nonneg (pow_nonneg (by decide : (0 : Int) ≤ 10) k) (rQ_nn k))
   have hLHS : 634 * rQ ^ k * (17 * (17 : Int) ^ k * x) =
       (17 : Int) ^ (k + 1) * (634 * rQ ^ k * x) := by
-    rw [Int.pow_succ]; grind
+    rw [Int.pow_succ]
+    grind
   have hRHS : 634 * rQ ^ k * (3 * (15 * (10 : Int) ^ k * (2 : Int) ^ 448)) =
       (10 : Int) ^ k * rQ ^ k * (634 * 45 * (2 : Int) ^ 448) := by grind
   refine Int.le_of_mul_le_mul_left ?_
@@ -610,7 +615,8 @@ private theorem inl_bounds {k m : Nat} {f g : Int} (hm : m ≤ k) (hk : k ≤ 57
       have h := linear_to_17_10 hk hge0g hG_lin
       have hnn := Int.mul_nonneg (pow_nonneg (by decide : (0 : Int) ≤ 17) k) hge0g
       have h17q : 17 * (17 : Int) ^ k * iabs g = 17 * ((17 : Int) ^ k * iabs g) := Int.mul_assoc ..
-      rw [h17q] at h; omega
+      rw [h17q] at h
+      omega
     have hmBound : 857 * (40 : Int) ^ m * rQ ^ (k - m) ≤ 946 * rP ^ k * (2 : Int) ^ 255 := by
       have h1 := mulL (Int.le_trans (mulL hg1 (Int.mul_nonneg (by decide : (0 : Int) ≤
         857) (two_nn m)))
@@ -643,9 +649,13 @@ private theorem inl_bounds {k m : Nat} {f g : Int} (hm : m ≤ k) (hk : k ≤ 57
         (857 : Int) ^ 10 := by
         decide
       have hQsplit : rQ ^ (23 * k) = (rQ ^ (k - m)) ^ 23 * (rQ ^ 23) ^ m := by
-        rw [← Int.pow_mul, ← Int.pow_mul, ← Int.pow_add]; congr 1; omega
+        rw [← Int.pow_mul, ← Int.pow_mul, ← Int.pow_add]
+        congr 1
+        omega
       have hPsplit : rP ^ (23 * k) = (rP ^ (k - m)) ^ 13 * rP ^ (10 * k) * (rP ^ 13) ^ m := by
-        rw [← Int.pow_mul, ← Int.pow_mul, ← Int.pow_add, ← Int.pow_add]; congr 1; omega
+        rw [← Int.pow_mul, ← Int.pow_mul, ← Int.pow_add, ← Int.pow_add]
+        congr 1
+        omega
       have h17k : ((17 : Int) ^ k * iabs f) ^ 13 = ((17 : Int) ^ 13) ^ k * (iabs f) ^ 13 := by
         rw [Int.mul_pow, ← Int.pow_mul, ← Int.pow_mul, Nat.mul_comm]
       have h2_split : ((2 : Int) ^ 255) ^ 23 = (2 : Int) ^ 41 * ((2 : Int) ^ 448) ^ 13 := by
@@ -707,7 +717,8 @@ private theorem inl_bounds {k m : Nat} {f g : Int} (hm : m ≤ k) (hk : k ≤ 57
           k)) =
             (946 : Int) ^ 23 * (2 : Int) ^ 41 * (((10 : Int) ^ 13) ^ k * rQ ^ (23 * k) *
               ((2 : Int) ^ 448) ^ 13) := by
-          rw [h2_split]; grind
+          rw [h2_split]
+          grind
         rw [h3a, h3b] at hStep3
         have h4a : (15 : Int) ^ 13 * (634 : Int) ^ 13 * (857 : Int) ^ 10 *
               (((10 : Int) ^ 13) ^ k * rQ ^ (23 * k) * ((2 : Int) ^ 448) ^ 13) =
@@ -738,7 +749,8 @@ private theorem divstep2_iter_17_10_bound (z : Nat) (hz : z % p25519 ≠ 0) :
     have h448 : (2 : Int) ^ 255 ≤ (2 : Int) ^ 448 := by
       have h1 : (1 : Int) ≤ (2 : Int) ^ 193 := by decide
       have h2 := mulL h1 (two_nn 255)
-      rw [← Int.pow_add] at h2; omega
+      rw [← Int.pow_add] at h2
+      omega
     grind [iabs]
   | succ k ih =>
     intro hk
@@ -783,11 +795,14 @@ private theorem divstep2_iter_17_10_bound (z : Nat) (hz : z % p25519 ≠ 0) :
           Int.mul_nonneg (pow_nonneg (by decide : (0 : Int) ≤ 17) (k + 1)) (by grind [iabs])
         have h17q : 17 * (17 : Int) ^ (k + 1) * iabs f1 = 17 * ((17 : Int) ^ (k + 1) * iabs f1) :=
           Int.mul_assoc ..
-        rw [h17q] at hf17; omega
+        rw [h17q] at hf17
+        omega
       have hStepEq : (d1, f1, g1) = divstep2Spec dk fk gk := by
         simp only [divstep2Iter, hprev] at hcur
         rcases hs : divstep2Spec dk fk gk with ⟨ds, fs, gs⟩
-        rw [hs] at hcur; cases hcur; rfl
+        rw [hs] at hcur
+        cases hcur
+        rfl
       have hStepG : 2 * iabs g1 ≤ iabs gk + iabs fk := by
         have hfkOdd : fk % 2 = 1 := hinvk.1
         unfold divstep2Spec at hStepEq
@@ -870,9 +885,6 @@ private theorem pow_10_17_300 : (10 : Int) ^ 300 * (2 : Int) ^ 229 < (17 : Int) 
 
 public section
 
-/-- **3-Core SafeGCD Uniform Limb-Fit Theorem (Pre- and Post-Round):**
-For every nonzero `z % p25519`, round `i < 19`, and step index `m` with `i ≤ m ≤ 19`, both
-`f_{30m}` and `g_{30m}` fit strictly in `min ((19 - i) / 2 + 2) 8 + 1` signed 32-bit limbs. -/
 theorem divstep2Iter_3core_fits_at (z : Nat) (hz : z % p25519 ≠ 0) (i m : Nat)
     (hi : i < 19) (hlo : i ≤ m) (hhi : m ≤ 19) :
     let rem := 19 - i
@@ -896,7 +908,8 @@ theorem divstep2Iter_3core_fits_at (z : Nat) (hz : z % p25519 ≠ 0) (i m : Nat)
     exact ⟨⟨by omega, by omega⟩, ⟨by omega, by omega⟩⟩
   · have hm10 : 10 ≤ m := by omega
     have h17 := divstep2_iter_17_10_bound z hz K (by omega)
-    rw [h] at h17; dsimp only at h17
+    rw [h] at h17
+    dsimp only at h17
     rw [← hKeq] at h17
     have h30 : (10 : Int) ^ 30 * (2 : Int) ^ 22 < (17 : Int) ^ 30 := by decide
     have hRest : (10 : Int) ^ (30 * (m - 10)) * (2 : Int) ^ (22 * (m - 10)) ≤
@@ -907,9 +920,13 @@ theorem divstep2Iter_3core_fits_at (z : Nat) (hz : z % p25519 ≠ 0) (i m : Nat)
     have hmPow : (10 : Int) ^ (30 * m) * (2 : Int) ^ (229 + 22 * (m - 10)) ≤ (17 : Int) ^ (30 *
       m) := by
       have h10s : (10 : Int) ^ (30 * m) = (10 : Int) ^ 300 * (10 : Int) ^ (30 * (m - 10)) := by
-        rw [← Int.pow_add]; congr 1; omega
+        rw [← Int.pow_add]
+        congr 1
+        omega
       have h17s : (17 : Int) ^ (30 * m) = (17 : Int) ^ 300 * (17 : Int) ^ (30 * (m - 10)) := by
-        rw [← Int.pow_add]; congr 1; omega
+        rw [← Int.pow_add]
+        congr 1
+        omega
       have h2s : (2 : Int) ^ (229 + 22 * (m - 10)) = (2 : Int) ^ 229 * (2 : Int) ^ (22 *
         (m - 10)) :=
         Int.pow_add ..

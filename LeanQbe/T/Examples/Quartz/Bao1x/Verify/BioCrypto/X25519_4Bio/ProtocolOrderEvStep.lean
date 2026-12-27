@@ -6,13 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio.ProtocolOrderEv
 
-/-!
-# Complete 11-Bit Event-Bit Step Preservation (`ProtocolOrderEvStep`)
-
-Proves `x4EvBit_step`: retiring any token `(x4Toks cid)[q.get cid]` under `X4OrdInv q ev`
-preserves `∀ b < 11, (stepEvBits ev tok).getLsbD b = x4EvBit (q.set cid (q.get cid + 1)) b`.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio
@@ -222,7 +215,8 @@ private theorem x4EvBit_c0_lad17_c3 {q0 q1 q2 q3 r0 : Nat} (hc : X4Causal ⟨q0,
     q3 < x4LadStart 3 (r0 + 1) ∧ (0 < r0 → x4LadStart 3 r0 ≤ q3) := by
   refine ⟨Classical.byContradiction fun hge => ?_, fun hpos => ?_⟩
   · have h073 := (x4Causal_lad_c3_to_all hc hr0 (by change x4LadStart 3 (r0 + 1) ≤ q3; omega)).1
-    change x4LadStart 0 r0 + 73 ≤ q0 at h073; omega
+    change x4LadStart 0 r0 + 73 ≤ q0 at h073
+    omega
   · have hprev : x4LadStart 0 ((r0 - 1) + 1) ≤ q0 := by
       rw [show r0 - 1 + 1 = r0 by omega]; omega
     have := x4Causal_lad_ge3_of_c0 hc (r := r0 - 1) (by omega) hprev
@@ -242,21 +236,28 @@ private theorem x4EvBit_exp_0_10 {q : Vec4 Nat} {cid : CoreId} {b : Nat} (hb : b
       · have hop0 : x4TokEvExp 0 q0 0 = 0 := x4TokEvExp_zero_const 0 q0 0
           (fun _ => by simp [initEvExp, h16]) (fun par _ => by cases par <;> simp [ladEvExp])
           (fun _ _ => by simp [finEvExp]) (fun lt18 _ => by cases lt18 <;> simp [sgEvExp])
-        change applyEvOp (x4TokEvExp 0 q0 0) _ = _; rw [hop0]
+        change applyEvOp (x4TokEvExp 0 q0 0) _ = _
+        rw [hop0]
         simp only [applyEvOp, x4EvBit, Vec4.set, Vec4.get, fid0_val]
         congr 1; exact propext ⟨fun h => by omega, fun h => by omega⟩
     · have hop0 : x4TokEvExp 1 q1 0 = 0 := x4TokEvExp_zero_const 1 q1 0
         (fun _ => by simp [initEvExp]) (fun par _ => by cases par <;> simp [ladEvExp])
         (fun _ _ => by simp [finEvExp]) (fun lt18 _ => by cases lt18 <;> simp [sgEvExp])
-      change applyEvOp (x4TokEvExp 1 q1 0) _ = _; rw [hop0]; rfl
+      change applyEvOp (x4TokEvExp 1 q1 0) _ = _
+      rw [hop0]
+      rfl
     · have hop0 : x4TokEvExp 2 q2 0 = 0 := x4TokEvExp_zero_const 2 q2 0
         (fun _ => by simp [initEvExp]) (fun par _ => by cases par <;> simp [ladEvExp])
         (fun _ _ => by simp [finEvExp]) (fun lt18 _ => by cases lt18 <;> simp [sgEvExp])
-      change applyEvOp (x4TokEvExp 2 q2 0) _ = _; rw [hop0]; rfl
+      change applyEvOp (x4TokEvExp 2 q2 0) _ = _
+      rw [hop0]
+      rfl
     · have hop0 : x4TokEvExp 3 q3 0 = 0 := x4TokEvExp_zero_const 3 q3 0
         (fun _ => by simp [initEvExp]) (fun par _ => by cases par <;> simp [ladEvExp])
         (fun _ _ => by simp [finEvExp]) (fun lt18 _ => by cases lt18 <;> simp [sgEvExp])
-      change applyEvOp (x4TokEvExp 3 q3 0) _ = _; rw [hop0]; rfl
+      change applyEvOp (x4TokEvExp 3 q3 0) _ = _
+      rw [hop0]
+      rfl
   · rcases fin4_cases cid with rfl | rfl | rfl | rfl
     · by_cases h17 : q0 = x4FinStart 0 + 17
       · have hop1 : x4TokEvExp 0 q0 10 = 1 := by
@@ -264,28 +265,37 @@ private theorem x4EvBit_exp_0_10 {q : Vec4 Nat} {cid : CoreId} {b : Nat} (hb : b
           have h1 : ¬(x4FinStart 0 + 17 < x4L 0) := by simp [x4FinStart, x4LadStart, x4L, x4R]
           have h2 : ¬(x4FinStart 0 + 17 < x4FinStart 0) := by omega
           have h3 : x4FinStart 0 + 17 < x4SgStart 0 := by simp [x4SgStart, x4FinLen]
-          simp only [x4TokEvExp, h1, h2, h3, ↓reduceIte, finEvExp]; decide
-        change applyEvOp (x4TokEvExp 0 q0 10) _ = _; rw [hop1]
+          simp only [x4TokEvExp, h1, h2, h3, ↓reduceIte, finEvExp]
+          decide
+        change applyEvOp (x4TokEvExp 0 q0 10) _ = _
+        rw [hop1]
         simp [applyEvOp, x4EvBit, Vec4.set, Vec4.get, h17]
       · have hop0 : x4TokEvExp 0 q0 10 = 0 := x4TokEvExp_zero_const 0 q0 10
           (fun _ => by simp [initEvExp]) (fun par _ => by cases par <;> simp [ladEvExp])
           (fun hge _ => by simp [finEvExp, show q0 - x4FinStart 0 ≠ 17 by omega])
           (fun lt18 _ => by cases lt18 <;> simp [sgEvExp])
-        change applyEvOp (x4TokEvExp 0 q0 10) _ = _; rw [hop0]
+        change applyEvOp (x4TokEvExp 0 q0 10) _ = _
+        rw [hop0]
         simp only [applyEvOp, x4EvBit, Vec4.set, Vec4.get, fid0_val]
         congr 1; exact propext ⟨fun h => by omega, fun h => by omega⟩
     · have hop0 : x4TokEvExp 1 q1 10 = 0 := x4TokEvExp_zero_const 1 q1 10
         (fun _ => by simp [initEvExp]) (fun par _ => by cases par <;> simp [ladEvExp])
         (fun _ _ => by simp [finEvExp]) (fun lt18 _ => by cases lt18 <;> simp [sgEvExp])
-      change applyEvOp (x4TokEvExp 1 q1 10) _ = _; rw [hop0]; rfl
+      change applyEvOp (x4TokEvExp 1 q1 10) _ = _
+      rw [hop0]
+      rfl
     · have hop0 : x4TokEvExp 2 q2 10 = 0 := x4TokEvExp_zero_const 2 q2 10
         (fun _ => by simp [initEvExp]) (fun par _ => by cases par <;> simp [ladEvExp])
         (fun _ _ => by simp [finEvExp]) (fun lt18 _ => by cases lt18 <;> simp [sgEvExp])
-      change applyEvOp (x4TokEvExp 2 q2 10) _ = _; rw [hop0]; rfl
+      change applyEvOp (x4TokEvExp 2 q2 10) _ = _
+      rw [hop0]
+      rfl
     · have hop0 : x4TokEvExp 3 q3 10 = 0 := x4TokEvExp_zero_const 3 q3 10
         (fun _ => by simp [initEvExp]) (fun par _ => by cases par <;> simp [ladEvExp])
         (fun _ _ => by simp [finEvExp]) (fun lt18 _ => by cases lt18 <;> simp [sgEvExp])
-      change applyEvOp (x4TokEvExp 3 q3 10) _ = _; rw [hop0]; rfl
+      change applyEvOp (x4TokEvExp 3 q3 10) _ = _
+      rw [hop0]
+      rfl
 
 private def ladP (q0 q1 b r loc : Nat) : Bool :=
   if b ≤ 2 then false
@@ -293,7 +303,6 @@ private def ladP (q0 q1 b r loc : Nat) : Bool :=
   else if b ≤ 6 then decide (x4LadStart 1 r + 60 ≤ q1)
   else decide (x4LadStart 0 r + 18 ≤ q0)
 
-/-- Unified Core-3 step proof for ALL 8 ladder bits `1 ≤ b < 9`. -/
 private theorem x4EvBit_exp_c3_1_8 {q : Vec4 Nat} (hc : X4Causal q) {b : Nat}
     (hb1 : 1 ≤ b) (hb9 : b < 9) :
     applyEvOp (x4TokEvExp 3 (q.get 3) b) (x4EvBit q b) =
@@ -326,7 +335,9 @@ private theorem x4EvBit_exp_c3_1_8 {q : Vec4 Nat} (hc : X4Causal q) {b : Nat}
     · let r := (q3 - 8) / 89
       let loc := (q3 - 8) % 89
       have hr : r < 255 := by
-        dsimp only [r]; simp only [x4FinStart, x4LadStart, x4L, x4R, fid3_val] at hltF; omega
+        dsimp only [r]
+        simp only [x4FinStart, x4LadStart, x4L, x4R, fid3_val] at hltF
+        omega
       have hloc : loc < 89 := Nat.mod_lt _ (by decide)
       have h1 : x4TokEvExp 3 q3 b = ladEvExp (decide (r % 2 = 0)) 3 loc b := by
         simp only [x4TokEvExp, x4L, x4R, fid3_val, hlt8, hltF, ↓reduceIte, r, loc]
@@ -356,7 +367,8 @@ private theorem x4EvBit_exp_c3_1_8 {q : Vec4 Nat} (hc : X4Causal q) {b : Nat}
           x4Causal_lad_c3_59_to_c1 hc hr (by change x4LadStart 3 r + 59 ≤ q3; omega)
         have h0at88 : x4LadStart 0 r + 18 ≤ q0 := by
           have := x4Causal_lad_c3_87_to_c0 hc hr (by change x4LadStart 3 r + 87 ≤ q3; omega)
-          change x4LadStart 0 r + 73 ≤ q0 at this; omega
+          change x4LadStart 0 r + 73 ≤ q0 at this
+          omega
         by_cases h254 : r = 254
         · have hqF : q3 + 1 = x4FinStart 3 := by rw [hnext, h254]; rfl
           have hfin : x4EvBit ⟨q0, q1, q2, q3 + 1⟩ b = decide (b % 2 = 1) := by
@@ -369,7 +381,8 @@ private theorem x4EvBit_exp_c3_1_8 {q : Vec4 Nat} (hc : X4Causal q) {b : Nat}
               have h0ltF : q0 < x4FinStart 0 := Classical.byContradiction fun hge => by
                 have h3 := x4Causal_lad_ge3_of_c0 hc (r := 254) (by decide)
                   (by change x4FinStart 0 ≤ q0; omega)
-                change x4FinStart 3 ≤ q3 at h3; omega
+                change x4FinStart 3 ≤ q3 at h3
+                omega
               have h0ltS : q0 < x4SgStart 0 := by simp [x4SgStart, x4FinLen]; omega
               simp [x4EvBit, hge8F, h0ltS, show q0 < x4FinStart 0 + 17 by omega]
             | 8, _, _ =>
@@ -377,7 +390,8 @@ private theorem x4EvBit_exp_c3_1_8 {q : Vec4 Nat} (hc : X4Causal q) {b : Nat}
                 have h3 := x4Causal_lad_ge3_of_c1 hc (r := 254) (by decide)
                   (by change x4FinStart 1 ≤ q1
                       simp only [x4SgStart, x4FinLen, fid1_val] at hge; omega)
-                change x4FinStart 3 ≤ q3 at h3; omega
+                change x4FinStart 3 ≤ q3 at h3
+                omega
               simp [x4EvBit, hge8F, h1ltS]
           rw [hfin, h88, h254]
           refine lad_c3_step_254 _ (ladP q0 q1 b) _ fun hns => ?_
@@ -389,11 +403,17 @@ private theorem x4EvBit_exp_c3_1_8 {q : Vec4 Nat} (hc : X4Causal q) {b : Nat}
           | 7, _, _ | 8, _, _ =>
             simp [ladP, show x4LadStart 0 254 + 18 ≤ q0 by simpa [h254] using h0at88]
         · have hltF2 : q3 + 1 < x4FinStart 3 := by
-            rw [hnext]; simp only [x4FinStart, x4LadStart, x4L, x4R, fid3_val]; omega
+            rw [hnext]
+            simp only [x4FinStart, x4LadStart, x4L, x4R, fid3_val]
+            omega
           have hdiv' : (q3 + 1 - 8) / 89 = r + 1 := by
-            rw [hnext]; simp only [x4LadStart, x4L, x4R, fid3_val]; omega
+            rw [hnext]
+            simp only [x4LadStart, x4L, x4R, fid3_val]
+            omega
           have hmod' : (q3 + 1 - 8) % 89 = 0 := by
-            rw [hnext]; simp only [x4LadStart, x4L, x4R, fid3_val]; omega
+            rw [hnext]
+            simp only [x4LadStart, x4L, x4R, fid3_val]
+            omega
           rw [hval hge8' hltF2, hdiv', hmod', h88]
           refine lad_c3_step_wrap _ (ladP q0 q1 b) _ ?_ ?_
           · match b, hb1, hb9 with
@@ -401,12 +421,14 @@ private theorem x4EvBit_exp_c3_1_8 {q : Vec4 Nat} (hc : X4Causal q) {b : Nat}
             | 5, _, _ | 6, _, _ =>
               have hno : ¬(x4LadStart 1 (r + 1) + 60 ≤ q1) := fun hge => by
                 have h3 := x4Causal_lad_ge3_of_c1 hc hr (by change x4LadStart 1 (r + 1) ≤ q1; omega)
-                change x4LadStart 3 (r + 1) ≤ q3 at h3; omega
+                change x4LadStart 3 (r + 1) ≤ q3 at h3
+                omega
               simp [ladP, hno]
             | 7, _, _ | 8, _, _ =>
               have hno : ¬(x4LadStart 0 (r + 1) + 18 ≤ q0) := fun hge => by
                 have h3 := x4Causal_lad_ge3_of_c0 hc hr (by change x4LadStart 0 (r + 1) ≤ q0; omega)
-                change x4LadStart 3 (r + 1) ≤ q3 at h3; omega
+                change x4LadStart 3 (r + 1) ≤ q3 at h3
+                omega
               simp [ladP, hno]
           · intro hns
             match b, hb1, hb9 with
@@ -467,21 +489,24 @@ private theorem x4EvBit_exp_1_4_non3 {q : Vec4 Nat} {cid : CoreId} (hne3 : cid �
       (fun par _ => by rcases hb with rfl | rfl | rfl | rfl <;> cases par <;> simp [ladEvExp])
       (fun _ _ => by rcases hb with rfl | rfl | rfl | rfl <;> simp [finEvExp])
       (fun lt18 _ => by rcases hb with rfl | rfl | rfl | rfl <;> cases lt18 <;> simp [sgEvExp])
-    change applyEvOp (x4TokEvExp 0 q0 b) _ = _; rw [hop0]
+    change applyEvOp (x4TokEvExp 0 q0 b) _ = _
+    rw [hop0]
     rcases hb with rfl | rfl | rfl | rfl <;> rfl
   · have hop0 : x4TokEvExp 1 q1 b = 0 := x4TokEvExp_zero_const 1 q1 b
       (fun _ => by rcases hb with rfl | rfl | rfl | rfl <;> simp [initEvExp])
       (fun par _ => by rcases hb with rfl | rfl | rfl | rfl <;> cases par <;> simp [ladEvExp])
       (fun _ _ => by rcases hb with rfl | rfl | rfl | rfl <;> simp [finEvExp])
       (fun lt18 _ => by rcases hb with rfl | rfl | rfl | rfl <;> cases lt18 <;> simp [sgEvExp])
-    change applyEvOp (x4TokEvExp 1 q1 b) _ = _; rw [hop0]
+    change applyEvOp (x4TokEvExp 1 q1 b) _ = _
+    rw [hop0]
     rcases hb with rfl | rfl | rfl | rfl <;> rfl
   · have hop0 : x4TokEvExp 2 q2 b = 0 := x4TokEvExp_zero_const 2 q2 b
       (fun _ => by rcases hb with rfl | rfl | rfl | rfl <;> simp [initEvExp])
       (fun par _ => by rcases hb with rfl | rfl | rfl | rfl <;> cases par <;> simp [ladEvExp])
       (fun _ _ => by rcases hb with rfl | rfl | rfl | rfl <;> simp [finEvExp])
       (fun lt18 _ => by rcases hb with rfl | rfl | rfl | rfl <;> cases lt18 <;> simp [sgEvExp])
-    change applyEvOp (x4TokEvExp 2 q2 b) _ = _; rw [hop0]
+    change applyEvOp (x4TokEvExp 2 q2 b) _ = _
+    rw [hop0]
     rcases hb with rfl | rfl | rfl | rfl <;> rfl
   · exact absurd rfl hne3
 
@@ -496,7 +521,8 @@ private theorem x4EvBit_exp_5_6_non3 {q : Vec4 Nat} {cid : CoreId} (hc : X4Causa
       (fun par _ => by rcases hb with rfl | rfl <;> cases par <;> simp [ladEvExp])
       (fun _ _ => by rcases hb with rfl | rfl <;> simp [finEvExp])
       (fun lt18 _ => by rcases hb with rfl | rfl <;> cases lt18 <;> simp [sgEvExp])
-    change applyEvOp (x4TokEvExp 0 q0 b) _ = _; rw [hop0]
+    change applyEvOp (x4TokEvExp 0 q0 b) _ = _
+    rw [hop0]
     rcases hb with rfl | rfl <;> rfl
   · change applyEvOp (x4TokEvExp 1 q1 b) (x4EvBit ⟨q0, q1, q2, q3⟩ b) =
       x4EvBit ⟨q0, q1 + 1, q2, q3⟩ b
@@ -504,14 +530,16 @@ private theorem x4EvBit_exp_5_6_non3 {q : Vec4 Nat} {cid : CoreId} (hc : X4Causa
         applyEvOp (x4TokEvExp 1 q1 b) (x4EvBit ⟨q0, q1, q2, q3⟩ b) =
           x4EvBit ⟨q0, q1 + 1, q2, q3⟩ b := by
       intro hne hop0
-      rw [hop0]; dsimp only [applyEvOp]
+      rw [hop0]
+      dsimp only [applyEvOp]
       rcases hb with rfl | rfl <;>
         (by_cases hlt8 : q3 < 8
          · simp [x4EvBit, hlt8]
          · by_cases hgeF : x4FinStart 3 ≤ q3
            · simp [x4EvBit, hlt8, hgeF]
            · have hr : (q3 - 8) / 89 < 255 := by
-               simp only [x4FinStart, x4LadStart, x4L, x4R, fid3_val] at hgeF; omega
+               simp only [x4FinStart, x4LadStart, x4L, x4R, fid3_val] at hgeF
+               omega
              have hneR := hne ((q3 - 8) / 89) hr
              simp only [x4EvBit, hlt8, hgeF, ↓reduceIte]
              congr 1; exact propext ⟨fun h => by omega, fun h => by omega⟩)
@@ -522,9 +550,12 @@ private theorem x4EvBit_exp_5_6_non3 {q : Vec4 Nat} {cid : CoreId} (hc : X4Causa
       · let r1 := (q1 - 9) / 61
         let loc1 := (q1 - 9) % 61
         have hr1 : r1 < 255 := by
-          dsimp only [r1]; simp only [x4FinStart, x4LadStart, x4L, x4R, fid1_val] at hltF1; omega
+          dsimp only [r1]
+          simp only [x4FinStart, x4LadStart, x4L, x4R, fid1_val] at hltF1
+          omega
         have hq1Eq : q1 = x4LadStart 1 r1 + loc1 := by
-          dsimp only [r1, loc1]; simp only [x4LadStart, x4L, x4R, fid1_val]
+          dsimp only [r1, loc1]
+          simp only [x4LadStart, x4L, x4R, fid1_val]
           have := Nat.div_add_mod (q1 - 9) 61; omega
         by_cases h59 : loc1 = 59
         · have hL := hc.2.2.2.2.1 r1 hr1
@@ -533,7 +564,8 @@ private theorem x4EvBit_exp_5_6_non3 {q : Vec4 Nat} {cid : CoreId} (hc : X4Causa
           have he3hi : q3 < x4LadStart 3 (r1 + 1) := Classical.byContradiction fun hge => by
             have h160 :=
               (x4Causal_lad_c3_to_all hc hr1 (by change x4LadStart 3 (r1 + 1) ≤ q3; omega)).2.1
-            change x4LadStart 1 r1 + 60 ≤ q1 at h160; omega
+            change x4LadStart 1 r1 + 60 ≤ q1 at h160
+            omega
           have ⟨hdiv3, _⟩ := lad_e3_div (e3 := q3) (r := r1) (by omega) he3hi
           have hge8 : ¬(q3 < 8) := by have := lad_e3_ge8 (r := r1); omega
           have hltF3 : ¬(x4FinStart 3 ≤ q3) := by have := fin3_ge_lad hr1; omega
@@ -566,7 +598,8 @@ private theorem x4EvBit_exp_5_6_non3 {q : Vec4 Nat} {cid : CoreId} (hc : X4Causa
       (fun par _ => by rcases hb with rfl | rfl <;> cases par <;> simp [ladEvExp])
       (fun _ _ => by rcases hb with rfl | rfl <;> simp [finEvExp])
       (fun lt18 _ => by rcases hb with rfl | rfl <;> cases lt18 <;> simp [sgEvExp])
-    change applyEvOp (x4TokEvExp 2 q2 b) _ = _; rw [hop0]
+    change applyEvOp (x4TokEvExp 2 q2 b) _ = _
+    rw [hop0]
     rcases hb with rfl | rfl <;> rfl
   · exact absurd rfl hne3
 
@@ -586,12 +619,15 @@ private theorem x4EvBit_exp_9 {q : Vec4 Nat} {cid : CoreId} (hc : X4Causal q) :
     by_cases hhit : x4SgStart 0 ≤ q0 ∧ q0 < x4LastStart 0 ∧ (q0 - x4SgStart 0) % 13 = 10
     · rcases hhit with ⟨hlo, hhi, hmod⟩
       have h1 : ¬(q0 < x4L 0) := by
-        simp only [x4SgStart, x4FinStart, x4LadStart, x4L, x4R, x4FinLen, fid0_val] at hlo ⊢; omega
+        simp only [x4SgStart, x4FinStart, x4LadStart, x4L, x4R, x4FinLen, fid0_val] at hlo ⊢
+        omega
       have h2 : ¬(q0 < x4FinStart 0) := by simp only [x4SgStart, x4FinLen, fid0_val] at hlo; omega
       have h3 : ¬(q0 < x4SgStart 0) := by omega
       have hop2 : x4TokEvExp 0 q0 9 = 2 := by
-        simp only [x4TokEvExp, h1, h2, h3, hhi, ↓reduceIte, sgEvExp, x4SgR, fid0_val, hmod]; rfl
-      rw [hop2]; dsimp only [applyEvOp]
+        simp only [x4TokEvExp, h1, h2, h3, hhi, ↓reduceIte, sgEvExp, x4SgR, fid0_val, hmod]
+        rfl
+      rw [hop2]
+      dsimp only [applyEvOp]
       rw [sgCnt_step_hit (by decide) (by decide) (.inl hL0) hlo hhi hmod]
       let r := (q0 - x4SgStart 0) / 13
       have hr : r < 19 := by dsimp only [r]; omega
@@ -602,13 +638,16 @@ private theorem x4EvBit_exp_9 {q : Vec4 Nat} {cid : CoreId} (hc : X4Causal q) :
           have hq2lt : q2 < x4SgStart 2 + 12 * (r + 1) + 10 :=
             Classical.byContradiction fun hge => by
               have h2ge : x4SgPos 2 (r + 1) + 1 ≤ q2 := by
-                simp only [x4SgPos, x4SgR, fid2_val]; omega
+                simp only [x4SgPos, x4SgR, fid2_val]
+                omega
               have h1ge := (hc.2.2.2.2.2.2.2.2.2.2.2.1 (r + 1) hr').1 (by omega) h2ge
               have h1ge' : x4SgPos 1 r + 6 ≤ q1 := by
-                simp only [x4SgPos, x4SgR, fid1_val] at h1ge ⊢; omega
+                simp only [x4SgPos, x4SgR, fid1_val] at h1ge ⊢
+                omega
               have h0ge := (hc.2.2.2.2.2.2.2.2.2.2.2.1 r hr).2.2.2.2.2 h1ge'
               have hdm := Nat.div_add_mod (q0 - x4SgStart 0) 13
-              simp only [x4SgPos, x4SgR, fid0_val] at h0ge; omega
+              simp only [x4SgPos, x4SgR, fid0_val] at h0ge
+              omega
           exact sgCnt_le_of_lt (by decide) (by decide) (.inl hL2) hr' hq2lt
       exact (decide_eq_false (Nat.not_lt.mpr hle2)).symm
     · have hop0 : x4TokEvExp 0 q0 9 = 0 := x4TokEvExp_zero 0 q0 9
@@ -622,19 +661,24 @@ private theorem x4EvBit_exp_9 {q : Vec4 Nat} {cid : CoreId} (hc : X4Causal q) :
   · have hop0 : x4TokEvExp 1 q1 9 = 0 := x4TokEvExp_zero_const 1 q1 9
       (fun _ => by simp [initEvExp]) (fun par _ => by cases par <;> simp [ladEvExp])
       (fun _ _ => by simp [finEvExp]) (fun lt18 _ => by cases lt18 <;> simp [sgEvExp])
-    change applyEvOp (x4TokEvExp 1 q1 9) _ = _; rw [hop0]; rfl
+    change applyEvOp (x4TokEvExp 1 q1 9) _ = _
+    rw [hop0]
+    rfl
   · change applyEvOp (x4TokEvExp 2 q2 9) (x4EvBit ⟨q0, q1, q2, q3⟩ 9) =
       x4EvBit ⟨q0, q1, q2 + 1, q3⟩ 9
     rw [hbit9 q0 q2, hbit9 q0 (q2 + 1)]
     by_cases hhit : x4SgStart 2 ≤ q2 ∧ q2 < x4LastStart 2 ∧ (q2 - x4SgStart 2) % 12 = 9
     · rcases hhit with ⟨hlo, hhi, hmod⟩
       have h1 : ¬(q2 < x4L 2) := by
-        simp only [x4SgStart, x4FinStart, x4LadStart, x4L, x4R, x4FinLen, fid2_val] at hlo ⊢; omega
+        simp only [x4SgStart, x4FinStart, x4LadStart, x4L, x4R, x4FinLen, fid2_val] at hlo ⊢
+        omega
       have h2 : ¬(q2 < x4FinStart 2) := by simp only [x4SgStart, x4FinLen, fid2_val] at hlo; omega
       have h3 : ¬(q2 < x4SgStart 2) := by omega
       have hop1 : x4TokEvExp 2 q2 9 = 1 := by
-        simp only [x4TokEvExp, h1, h2, h3, hhi, ↓reduceIte, sgEvExp, x4SgR, fid2_val, hmod]; rfl
-      rw [hop1]; dsimp only [applyEvOp]
+        simp only [x4TokEvExp, h1, h2, h3, hhi, ↓reduceIte, sgEvExp, x4SgR, fid2_val, hmod]
+        rfl
+      rw [hop1]
+      dsimp only [applyEvOp]
       rw [sgCnt_step_hit (by decide) (by decide) (.inl hL2) hlo hhi hmod]
       let r := (q2 - x4SgStart 2) / 12
       have hr : r < 19 := by dsimp only [r]; omega
@@ -642,7 +686,8 @@ private theorem x4EvBit_exp_9 {q : Vec4 Nat} {cid : CoreId} (hc : X4Causal q) :
         have h0ge : x4SgPos 0 r + 10 ≤ q0 := by simp only [x4SgPos, x4SgR, fid0_val]; omega
         have h2ge := (hc.2.2.2.2.2.2.2.2.2.2.2.1 r hr).2.2.2.2.1 h0ge
         have hdm := Nat.div_add_mod (q2 - x4SgStart 2) 12
-        simp only [x4SgPos, x4SgR, fid2_val] at h2ge; omega
+        simp only [x4SgPos, x4SgR, fid2_val] at h2ge
+        omega
       have hle0 : sgCnt (x4SgStart 0) (x4LastStart 0) 13 11 q0 ≤ r :=
         sgCnt_le_of_lt (by decide) (by decide) (.inl hL0) hr hq0lt
       exact (decide_eq_true (Nat.lt_succ_of_le hle0)).symm
@@ -657,7 +702,9 @@ private theorem x4EvBit_exp_9 {q : Vec4 Nat} {cid : CoreId} (hc : X4Causal q) :
   · have hop0 : x4TokEvExp 3 q3 9 = 0 := x4TokEvExp_zero_const 3 q3 9
       (fun _ => by simp [initEvExp]) (fun par _ => by cases par <;> simp [ladEvExp])
       (fun _ _ => by simp [finEvExp]) (fun lt18 _ => by cases lt18 <;> simp [sgEvExp, fid3_val])
-    change applyEvOp (x4TokEvExp 3 q3 9) _ = _; rw [hop0]; rfl
+    change applyEvOp (x4TokEvExp 3 q3 9) _ = _
+    rw [hop0]
+    rfl
 
 private theorem min19_div13_step_eq {a base : Nat} (hge : base ≤ a)
     (hne : ¬(base ≤ a ∧ a < base + 19 * 13 ∧ (a - base) % 13 = 12)) :
@@ -702,14 +749,16 @@ private theorem x4EvBit_exp_7_non3 {q : Vec4 Nat} {cid : CoreId} (hc : X4Causal 
         applyEvOp (x4TokEvExp 0 q0 7) (x4EvBit ⟨q0, q1, q2, q3⟩ 7) =
           x4EvBit ⟨q0 + 1, q1, q2, q3⟩ 7 := by
       intro hneL hneF hneS hop0
-      rw [hop0]; dsimp only [applyEvOp]
+      rw [hop0]
+      dsimp only [applyEvOp]
       by_cases hlt8 : q3 < 8
       · have hne0 := hneL 0 (by decide)
         simp only [x4EvBit, hlt8, ↓reduceIte]
         congr 1; exact propext ⟨fun h => by omega, fun h => by omega⟩
       · by_cases hltF3 : q3 < x4FinStart 3
         · have hr : (q3 - 8) / 89 < 255 := by
-            simp only [x4FinStart, x4LadStart, x4L, x4R, fid3_val] at hltF3; omega
+            simp only [x4FinStart, x4LadStart, x4L, x4R, fid3_val] at hltF3
+            omega
           have hneR := hneL ((q3 - 8) / 89) hr
           simp only [x4EvBit, hlt8, hltF3, ↓reduceIte]
           congr 1; exact propext ⟨fun h => by omega, fun h => by omega⟩
@@ -719,7 +768,8 @@ private theorem x4EvBit_exp_7_non3 {q : Vec4 Nat} {cid : CoreId} (hc : X4Causal 
               congr 1; exact propext ⟨fun h => by omega, fun h => by omega⟩
             · have hqS : q0 + 1 = x4SgStart 0 := by omega
               have hnotF : ¬(q0 < x4FinStart 0 + 17) := by
-                simp only [x4SgStart, x4FinLen, fid0_val] at hqS; omega
+                simp only [x4SgStart, x4FinLen, fid0_val] at hqS
+                omega
               simp [x4EvBit, hlt8, hltF3, hltS, hnotF, hqS]
           · have hgeS' : ¬(q0 + 1 < x4SgStart 0) := by omega
             have hminEq : min 19 ((q0 - x4SgStart 0) / 13) =
@@ -735,9 +785,12 @@ private theorem x4EvBit_exp_7_non3 {q : Vec4 Nat} {cid : CoreId} (hc : X4Causal 
       · let r0 := (q0 - 41) / 74
         let loc0 := (q0 - 41) % 74
         have hr0 : r0 < 255 := by
-          dsimp only [r0]; simp only [x4FinStart, x4LadStart, x4L, x4R, fid0_val] at hltF0; omega
+          dsimp only [r0]
+          simp only [x4FinStart, x4LadStart, x4L, x4R, fid0_val] at hltF0
+          omega
         have hq0Eq : q0 = x4LadStart 0 r0 + loc0 := by
-          dsimp only [r0, loc0]; simp only [x4LadStart, x4L, x4R, fid0_val]
+          dsimp only [r0, loc0]
+          simp only [x4LadStart, x4L, x4R, fid0_val]
           have := Nat.div_add_mod (q0 - 41) 74; omega
         by_cases h17 : loc0 = 17
         · have ⟨he3hi, he3lo⟩ := x4EvBit_c0_lad17_c3 hc hr0 (by omega)
@@ -778,7 +831,8 @@ private theorem x4EvBit_exp_7_non3 {q : Vec4 Nat} {cid : CoreId} (hc : X4Causal 
             have c1 : ¬(x4FinStart 0 + 16 < x4L 0) := by simp [x4FinStart, x4LadStart, x4L, x4R]
             have c2 : ¬(x4FinStart 0 + 16 < x4FinStart 0) := by omega
             have c3 : x4FinStart 0 + 16 < x4SgStart 0 := by simp [x4SgStart, x4FinLen]
-            simp only [x4TokEvExp, c1, c2, c3, ↓reduceIte, finEvExp]; decide
+            simp only [x4TokEvExp, c1, c2, c3, ↓reduceIte, finEvExp]
+            decide
           rw [hop2]
           have hltS1' : x4FinStart 0 + 16 + 1 < x4SgStart 0 := h16 ▸ hltS1
           simp [applyEvOp, x4EvBit, hge8, hltF3, h16, hltS1']
@@ -796,7 +850,8 @@ private theorem x4EvBit_exp_7_non3 {q : Vec4 Nat} {cid : CoreId} (hc : X4Causal 
             have hop1 : x4TokEvExp 0 q0 7 = 1 := by
               simp only [x4TokEvExp, x4L, fid0_val, hlt41, hltF0, hgeS0, hhi, ↓reduceIte,
                 sgEvExp, x4SgR, hmod]; rfl
-            rw [hop1]; dsimp only [applyEvOp]
+            rw [hop1]
+            dsimp only [applyEvOp]
             simp only [x4EvBit, hge8, hltF3, hgeS1, ↓reduceIte, hc1Eq]
             have hr : (q0 - x4SgStart 0) / 13 < 19 := div13_lt_19 (hL0 ▸ hhi)
             have hmin' : min 19 ((q0 + 1 - x4SgStart 0) / 13) = (q0 - x4SgStart 0) / 13 + 1 :=
@@ -835,12 +890,15 @@ private theorem x4EvBit_exp_7_non3 {q : Vec4 Nat} {cid : CoreId} (hc : X4Causal 
       have hltF3 : ¬(q3 < x4FinStart 3) := by omega
       have hltS0 : ¬(q0 < x4SgStart 0) := by omega
       have h1 : ¬(q1 < x4L 1) := by
-        simp only [x4SgStart, x4FinStart, x4LadStart, x4L, x4R, x4FinLen, fid1_val] at hlo ⊢; omega
+        simp only [x4SgStart, x4FinStart, x4LadStart, x4L, x4R, x4FinLen, fid1_val] at hlo ⊢
+        omega
       have h2 : ¬(q1 < x4FinStart 1) := by simp only [x4SgStart, x4FinLen, fid1_val] at hlo; omega
       have h3 : ¬(q1 < x4SgStart 1) := by omega
       have hop2 : x4TokEvExp 1 q1 7 = 2 := by
-        simp only [x4TokEvExp, h1, h2, h3, hhi, ↓reduceIte, sgEvExp, x4SgR, fid1_val, hmod]; rfl
-      rw [hop2]; dsimp only [applyEvOp]
+        simp only [x4TokEvExp, h1, h2, h3, hhi, ↓reduceIte, sgEvExp, x4SgR, fid1_val, hmod]
+        rfl
+      rw [hop2]
+      dsimp only [applyEvOp]
       simp only [x4EvBit, hge8, hltF3, hltS0, ↓reduceIte, hc1Eq]
       rw [sgCnt_step_hit (by decide) (by decide) (.inr hL1) hlo hhi hmod]
       let r := (q1 - x4SgStart 1) / 12
@@ -854,7 +912,8 @@ private theorem x4EvBit_exp_7_non3 {q : Vec4 Nat} {cid : CoreId} (hc : X4Causal 
             have h13 := (hc.2.2.2.2.2.2.2.2.2.2.2.1 (r + 1) hr').2.2.2.1
               (by change x4SgPos 0 (r + 1) + 9 ≤ q0; simp only [x4SgPos, x4SgR, fid0_val]; omega)
             have hdm := Nat.div_add_mod (q1 - x4SgStart 1) 12
-            simp only [x4SgPos, x4SgR, fid1_val] at h13; omega
+            simp only [x4SgPos, x4SgR, fid1_val] at h13
+            omega
           exact min19_div13_le_of_lt hq0lt
       exact (decide_eq_false (Nat.not_lt.mpr hle0)).symm
     · have hop0 : x4TokEvExp 1 q1 7 = 0 := x4TokEvExp_zero 1 q1 7
@@ -864,7 +923,8 @@ private theorem x4EvBit_exp_7_non3 {q : Vec4 Nat} {cid : CoreId} (hc : X4Causal 
         (fun hge hlt => by
           have hm : (q1 - x4SgStart 1) % 12 ≠ 6 := fun h => hhit ⟨hge, hlt, h⟩
           cases decide ((q1 - x4SgStart 1) / x4SgR 1 < 18) <;> simp [sgEvExp, x4SgR, hm])
-      rw [hop0]; dsimp only [applyEvOp]
+      rw [hop0]
+      dsimp only [applyEvOp]
       by_cases hlt8 : q3 < 8
       · simp [x4EvBit, hlt8]
       · by_cases hltF3 : q3 < x4FinStart 3
@@ -876,7 +936,9 @@ private theorem x4EvBit_exp_7_non3 {q : Vec4 Nat} {cid : CoreId} (hc : X4Causal 
   · have hop0 : x4TokEvExp 2 q2 7 = 0 := x4TokEvExp_zero_const 2 q2 7
       (fun _ => by simp [initEvExp]) (fun par _ => by cases par <;> simp [ladEvExp])
       (fun _ _ => by simp [finEvExp]) (fun lt18 _ => by cases lt18 <;> simp [sgEvExp])
-    change applyEvOp (x4TokEvExp 2 q2 7) _ = _; rw [hop0]; rfl
+    change applyEvOp (x4TokEvExp 2 q2 7) _ = _
+    rw [hop0]
+    rfl
   · exact absurd rfl hne3
 
 private def c1SetCnt (a : Nat) : Nat :=
@@ -901,12 +963,14 @@ private theorem x4EvBit_exp_8_non3 {q : Vec4 Nat} {cid : CoreId} (hc : X4Causal 
         applyEvOp (x4TokEvExp 0 q0 8) (x4EvBit ⟨q0, q1, q2, q3⟩ 8) =
           x4EvBit ⟨q0 + 1, q1, q2, q3⟩ 8 := by
       intro hneL hop0
-      rw [hop0]; dsimp only [applyEvOp]
+      rw [hop0]
+      dsimp only [applyEvOp]
       by_cases hlt8 : q3 < 8
       · simp [x4EvBit, hlt8]
       · by_cases hltF3 : q3 < x4FinStart 3
         · have hr : (q3 - 8) / 89 < 255 := by
-            simp only [x4FinStart, x4LadStart, x4L, x4R, fid3_val] at hltF3; omega
+            simp only [x4FinStart, x4LadStart, x4L, x4R, fid3_val] at hltF3
+            omega
           have hneR := hneL ((q3 - 8) / 89) hr
           simp only [x4EvBit, hlt8, hltF3, ↓reduceIte]
           congr 1; exact propext ⟨fun h => by omega, fun h => by omega⟩
@@ -918,9 +982,12 @@ private theorem x4EvBit_exp_8_non3 {q : Vec4 Nat} {cid : CoreId} (hc : X4Causal 
       · let r0 := (q0 - 41) / 74
         let loc0 := (q0 - 41) % 74
         have hr0 : r0 < 255 := by
-          dsimp only [r0]; simp only [x4FinStart, x4LadStart, x4L, x4R, fid0_val] at hltF0; omega
+          dsimp only [r0]
+          simp only [x4FinStart, x4LadStart, x4L, x4R, fid0_val] at hltF0
+          omega
         have hq0Eq : q0 = x4LadStart 0 r0 + loc0 := by
-          dsimp only [r0, loc0]; simp only [x4LadStart, x4L, x4R, fid0_val]
+          dsimp only [r0, loc0]
+          simp only [x4LadStart, x4L, x4R, fid0_val]
           have := Nat.div_add_mod (q0 - 41) 74; omega
         by_cases h17 : loc0 = 17
         · have ⟨he3hi, he3lo⟩ := x4EvBit_c0_lad17_c3 hc hr0 (by omega)
@@ -965,12 +1032,15 @@ private theorem x4EvBit_exp_8_non3 {q : Vec4 Nat} {cid : CoreId} (hc : X4Causal 
         have c1 : ¬(x4FinStart 1 + 37 < x4L 1) := by simp [x4FinStart, x4LadStart, x4L, x4R]
         have c2 : ¬(x4FinStart 1 + 37 < x4FinStart 1) := by omega
         have c3 : x4FinStart 1 + 37 < x4SgStart 1 := by simp [x4SgStart, x4FinLen]
-        simp only [x4TokEvExp, c1, c2, c3, ↓reduceIte, finEvExp]; decide
-      rw [hop1]; dsimp only [applyEvOp]
+        simp only [x4TokEvExp, c1, c2, c3, ↓reduceIte, finEvExp]
+        decide
+      rw [hop1]
+      dsimp only [applyEvOp]
       have hq1' : q1 + 1 = x4SgStart 1 := by rw [hhit0]; simp [x4SgStart, x4FinLen]
       have hq2lt : q2 < x4SgStart 2 + 2 := Classical.byContradiction fun hge => by
         have h1s := hc.2.2.2.2.2.2.2.2.2.2.1 (by change x4SgStart 2 + 1 ≤ q2; omega)
-        change x4SgStart 1 ≤ q1 at h1s; omega
+        change x4SgStart 1 ≤ q1 at h1s
+        omega
       have hle2 : sgCnt (x4SgStart 2) (x4LastStart 2) 12 2 q2 ≤ 0 :=
         sgCnt_le_of_lt (by decide) (by decide) (.inl hL2) (by decide) (by omega)
       simp only [x4EvBit, hge8, hltF3, ↓reduceIte, hc2Eq, hq1', Nat.lt_irrefl,
@@ -999,12 +1069,14 @@ private theorem x4EvBit_exp_8_non3 {q : Vec4 Nat} {cid : CoreId} (hc : X4Causal 
         have hop1 : x4TokEvExp 1 q1 8 = 1 := by
           simp only [x4TokEvExp, c1, c2, c3, hltL1, ↓reduceIte, sgEvExp, x4SgR, fid1_val,
             show (q1 - x4SgStart 1) / 12 = r from rfl, hr18, decide_true, hmod]; rfl
-        rw [hop1]; dsimp only [applyEvOp]
+        rw [hop1]
+        dsimp only [applyEvOp]
         have hq2lt : q2 < x4SgStart 2 + 12 * (r + 1) + 2 := Classical.byContradiction fun hge => by
           have h2ge : x4SgPos 2 (r + 1) + 1 ≤ q2 := by simp only [x4SgPos, x4SgR, fid2_val]; omega
           have h1ge := (hc.2.2.2.2.2.2.2.2.2.2.2.1 (r + 1) (by omega)).1 (by omega) h2ge
           have hdm := Nat.div_add_mod (q1 - x4SgStart 1) 12
-          simp only [x4SgPos, x4SgR, fid1_val] at h1ge; omega
+          simp only [x4SgPos, x4SgR, fid1_val] at h1ge
+          omega
         have hle2 : sgCnt (x4SgStart 2) (x4LastStart 2) 12 2 q2 ≤ r + 1 :=
           sgCnt_le_of_lt (by decide) (by decide) (.inl hL2) (by omega) hq2lt
         have hgeS' : ¬(q1 + 1 < x4SgStart 1) := by omega
@@ -1024,7 +1096,8 @@ private theorem x4EvBit_exp_8_non3 {q : Vec4 Nat} {cid : CoreId} (hc : X4Causal 
             · have hm : (q1 - x4SgStart 1) % 12 ≠ 11 := fun h => hhit ⟨hge, by omega, h⟩
               simp [sgEvExp, x4SgR, hlt18, hm]
             · simp [sgEvExp, x4SgR, hlt18])
-        rw [hop0]; dsimp only [applyEvOp]
+        rw [hop0]
+        dsimp only [applyEvOp]
         have hc1Same : c1SetCnt (q1 + 1) = c1SetCnt q1 := by
           unfold c1SetCnt
           by_cases h1 : q1 < x4SgStart 1
@@ -1050,17 +1123,21 @@ private theorem x4EvBit_exp_8_non3 {q : Vec4 Nat} {cid : CoreId} (hc : X4Causal 
     by_cases hhit : x4SgStart 2 ≤ q2 ∧ q2 < x4LastStart 2 ∧ (q2 - x4SgStart 2) % 12 = 1
     · rcases hhit with ⟨hlo, hhi, hmod⟩
       have h2ge : x4LadStart 2 255 ≤ q2 := by
-        simp only [x4SgStart, x4FinStart, x4FinLen, fid2_val] at hlo; omega
+        simp only [x4SgStart, x4FinStart, x4FinLen, fid2_val] at hlo
+        omega
       have h3ge : x4FinStart 3 ≤ q3 := x4Causal_lad_ge3_of_c2 hc (r := 254) (by omega) h2ge
       have hge8 : ¬(q3 < 8) := by simp [x4FinStart, x4LadStart, x4L, x4R] at h3ge; omega
       have hltF3 : ¬(q3 < x4FinStart 3) := by omega
       have c1 : ¬(q2 < x4L 2) := by
-        simp only [x4SgStart, x4FinStart, x4LadStart, x4L, x4R, x4FinLen, fid2_val] at hlo ⊢; omega
+        simp only [x4SgStart, x4FinStart, x4LadStart, x4L, x4R, x4FinLen, fid2_val] at hlo ⊢
+        omega
       have c2 : ¬(q2 < x4FinStart 2) := by simp only [x4SgStart, x4FinLen, fid2_val] at hlo; omega
       have c3 : ¬(q2 < x4SgStart 2) := by omega
       have hop2 : x4TokEvExp 2 q2 8 = 2 := by
-        simp only [x4TokEvExp, c1, c2, c3, hhi, ↓reduceIte, sgEvExp, x4SgR, fid2_val, hmod]; rfl
-      rw [hop2]; dsimp only [applyEvOp]
+        simp only [x4TokEvExp, c1, c2, c3, hhi, ↓reduceIte, sgEvExp, x4SgR, fid2_val, hmod]
+        rfl
+      rw [hop2]
+      dsimp only [applyEvOp]
       simp only [x4EvBit, hge8, hltF3, ↓reduceIte, hc2Eq]
       rw [sgCnt_step_hit (by decide) (by decide) (.inl hL2) hlo hhi hmod]
       let r := (q2 - x4SgStart 2) / 12
@@ -1077,10 +1154,12 @@ private theorem x4EvBit_exp_8_non3 {q : Vec4 Nat} {cid : CoreId} (hc : X4Causal 
               have h210 := (hc.2.2.2.2.2.2.2.2.2.2.2.1 r hr).2.2.2.2.1 (by
                 simp only [x4SgPos, x4SgR, fid0_val] at h013 ⊢; omega)
               have hdm := Nat.div_add_mod (q2 - x4SgStart 2) 12
-              simp only [x4SgPos, x4SgR, fid2_val] at h210; omega
+              simp only [x4SgPos, x4SgR, fid2_val] at h210
+              omega
             simp only [x4SgPos, x4SgR, fid1_val] at hq1lt
             have hlt18 : ¬(x4SgStart 1 + 18 * 12 ≤ q1) := by omega
-            simp only [h1a, hlt18, ↓reduceIte]; omega
+            simp only [h1a, hlt18, ↓reduceIte]
+            omega
       change false = decide (r + 1 < c1SetCnt q1)
       simp [show ¬(r + 1 < c1SetCnt q1) by omega]
     · have hop0 : x4TokEvExp 2 q2 8 = 0 := x4TokEvExp_zero 2 q2 8
@@ -1090,7 +1169,8 @@ private theorem x4EvBit_exp_8_non3 {q : Vec4 Nat} {cid : CoreId} (hc : X4Causal 
         (fun hge hlt => by
           have hm : (q2 - x4SgStart 2) % 12 ≠ 1 := fun h => hhit ⟨hge, hlt, h⟩
           cases decide ((q2 - x4SgStart 2) / x4SgR 2 < 18) <;> simp [sgEvExp, x4SgR, hm])
-      rw [hop0]; dsimp only [applyEvOp]
+      rw [hop0]
+      dsimp only [applyEvOp]
       by_cases hlt8 : q3 < 8
       · simp [x4EvBit, hlt8]
       · by_cases hltF3 : q3 < x4FinStart 3
@@ -1101,9 +1181,6 @@ private theorem x4EvBit_exp_8_non3 {q : Vec4 Nat} {cid : CoreId} (hc : X4Causal 
 
 public section
 
-/-- **Complete 11-Bit Event Preservation (`x4EvBit_step`):**
-Retiring any token `(x4Toks cid)[q.get cid]` under `X4OrdInv q ev` preserves exact event-bit
-coherence `∀ b < 11, (stepEvBits ev tok).getLsbD b = x4EvBit (q.set cid (q.get cid + 1)) b`. -/
 theorem x4EvBit_step {q : Vec4 Nat} {ev : BitVec 24} {cid : CoreId}
     (hinv : X4OrdInv q ev) (hk : q.get cid < (x4Toks cid).length) :
     ∀ b, b < 11 →

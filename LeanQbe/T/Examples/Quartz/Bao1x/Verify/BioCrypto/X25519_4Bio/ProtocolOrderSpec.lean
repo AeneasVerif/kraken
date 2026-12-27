@@ -6,14 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio.ProtocolOrderEvStep
 
-/-!
-# Global 6-Window Projection, `x4TokOrder`, and Final FIFO2/3 Output (`ProtocolOrderSpec`)
-
-Lifts the 6 kernel-verified local windows (`w1..w6`) from `ProtocolOrderWin` onto global `x4Toks`,
-constructs `x4TokOrder : TokOrderSpec x4InitFifoLens x4Toks`, and proves exact final FIFO2/3
-output extraction (`x4_done_fifo2_fifo3`) whenever Core 0 halts under arbitrary interleaving.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio
@@ -21,46 +13,6 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa
 
 /-! ## 1. Base-Sum Identities & Generic Window-Embedding Lift -/
-
-private theorem init_sum_push (f : FifoId) :
-    x4InitFifoLens.get f + initPushTot 0 f + initPushTot 1 f + initPushTot 2 f +
-      initPushTot 3 f = (x4BaseLad 0).get f := by
-  rcases fin4_cases f with rfl | rfl | rfl | rfl <;> decide
-
-private theorem init_sum_pop (f : FifoId) :
-    initPopTot 0 f + initPopTot 1 f + initPopTot 2 f + initPopTot 3 f =
-      (x4BaseLad 0).get f := by
-  rcases fin4_cases f with rfl | rfl | rfl | rfl <;> decide
-
-private theorem lad_sum_push (f : FifoId) :
-    ladPushTot 0 f + ladPushTot 1 f + ladPushTot 2 f + ladPushTot 3 f =
-      (⟨27, 35, 36, 44⟩ : Vec4 Nat).get f := by
-  rcases fin4_cases f with rfl | rfl | rfl | rfl <;> decide
-
-private theorem lad_sum_pop (f : FifoId) :
-    ladPopTot 0 f + ladPopTot 1 f + ladPopTot 2 f + ladPopTot 3 f =
-      (⟨27, 35, 36, 44⟩ : Vec4 Nat).get f := by
-  rcases fin4_cases f with rfl | rfl | rfl | rfl <;> decide
-
-private theorem fin_sum_push (f : FifoId) :
-    finPushTot 0 f + finPushTot 1 f + finPushTot 2 f + finPushTot 3 f =
-      (⟨16, 16, 8, 12⟩ : Vec4 Nat).get f := by
-  rcases fin4_cases f with rfl | rfl | rfl | rfl <;> decide
-
-private theorem fin_sum_pop (f : FifoId) :
-    finPopTot 0 f + finPopTot 1 f + finPopTot 2 f + finPopTot 3 f =
-      (⟨16, 16, 8, 8⟩ : Vec4 Nat).get f := by
-  rcases fin4_cases f with rfl | rfl | rfl | rfl <;> decide
-
-private theorem sg_sum_push (f : FifoId) :
-    sgPushTot 0 f + sgPushTot 1 f + sgPushTot 2 f + sgPushTot 3 f =
-      (⟨1, 4, 4, 5⟩ : Vec4 Nat).get f := by
-  rcases fin4_cases f with rfl | rfl | rfl | rfl <;> decide
-
-private theorem sg_sum_pop (f : FifoId) :
-    sgPopTot 0 f + sgPopTot 1 f + sgPopTot 2 f + sgPopTot 3 f =
-      (⟨1, 4, 4, 5⟩ : Vec4 Nat).get f := by
-  rcases fin4_cases f with rfl | rfl | rfl | rfl <;> decide
 
 private theorem sg18_sum_push (f : FifoId) :
     sg18PushTot 0 f + sg18PushTot 1 f + sg18PushTot 2 f + sg18PushTot 3 f =
@@ -91,7 +43,6 @@ private theorem vec4Sub_get (q s : Vec4 Nat) (c : CoreId) :
     (vec4Sub q s).get c = q.get c - s.get c := by
   rcases fin4_cases c with rfl | rfl | rfl | rfl <;> rfl
 
-/-- Generic push/pop index match lifted from any certified local window. -/
 private theorem win_idx_lift {wToks : CoreId → List IoTok} {initP initG : Vec4 Nat}
     {wEdges : List CEdge} {passes : Nat} {cid : CoreId} {loK hiK : Nat}
     (hchk : checkWinToks wToks initP initG wEdges passes cid loK hiK = true)
@@ -134,16 +85,21 @@ private theorem win_idx_lift {wToks : CoreId → List IoTok} {initP initG : Vec4
   cases htg : (x4Toks cid)[q.get cid]'hkG with
   | push f idx =>
     obtain ⟨i', hw, rfl⟩ := hTok.1 f idx htg
-    rw [hw] at hS; dsimp only; rw [hPush f, hS]
+    rw [hw] at hS
+    dsimp only
+    rw [hPush f, hS]
   | pushAny f idx =>
     obtain ⟨i', hw, rfl⟩ := hTok.2.1 f idx htg
-    rw [hw] at hS; dsimp only; rw [hPush f, hS]
+    rw [hw] at hS
+    dsimp only
+    rw [hPush f, hS]
   | pop f idx =>
     obtain ⟨i', hw, rfl⟩ := hTok.2.2 f idx htg
-    rw [hw] at hS; dsimp only; rw [hPop f, hS]
+    rw [hw] at hS
+    dsimp only
+    rw [hPop f, hS]
   | _ => trivial
 
-/-- Generic pop-edge closure lifted from any certified local window. -/
 private theorem win_popEdge_lift {wToks : CoreId → List IoTok} {initP initG : Vec4 Nat}
     {wEdges activeEdges : List CEdge} {passes : Nat}
     (hchk : checkWinPopEdges wToks initP initG wEdges passes activeEdges = true)
@@ -215,7 +171,8 @@ private theorem w1_len (c : CoreId) : (w1Toks c).length = x4LadStart c 2 := by
   omega
 
 private theorem w2_len (c : CoreId) : (w2Toks c).length = 3 * x4R c := by
-  simp only [w2Toks, List.length_append, List.length_map, ladTpl_len]; omega
+  simp only [w2Toks, List.length_append, List.length_map, ladTpl_len]
+  omega
 
 private theorem w3_len (c : CoreId) :
     (w3Toks c).length = 2 * x4R c + x4FinLen c + x4SgR c := by
@@ -223,7 +180,8 @@ private theorem w3_len (c : CoreId) :
     rcases fin4_cases c with rfl | rfl | rfl | rfl <;> decide
   have hfin : (finTpl c).length = x4FinLen c := by
     rcases fin4_cases c with rfl | rfl | rfl | rfl <;> decide
-  simp only [w3Toks, List.length_append, List.length_map, ladTpl_len, hfin, hsg]; omega
+  simp only [w3Toks, List.length_append, List.length_map, ladTpl_len, hfin, hsg]
+  omega
 
 private theorem w4_len (c : CoreId) :
     (w4Toks c).length = x4FinLen c + 2 * x4SgR c := by
@@ -231,12 +189,14 @@ private theorem w4_len (c : CoreId) :
     rcases fin4_cases c with rfl | rfl | rfl | rfl <;> decide
   have hfin : (finTpl c).length = x4FinLen c := by
     rcases fin4_cases c with rfl | rfl | rfl | rfl <;> decide
-  simp only [w4Toks, List.length_append, List.length_map, hfin, hsg]; omega
+  simp only [w4Toks, List.length_append, List.length_map, hfin, hsg]
+  omega
 
 private theorem w5_len (c : CoreId) : (w5Toks c).length = 3 * x4SgR c := by
   have hsg : (sgTpl true c).length = x4SgR c := by
     rcases fin4_cases c with rfl | rfl | rfl | rfl <;> decide
-  simp only [w5Toks, List.length_append, List.length_map, hsg]; omega
+  simp only [w5Toks, List.length_append, List.length_map, hsg]
+  omega
 
 private theorem w6_len (c : CoreId) :
     (w6Toks c).length = x4SgR c + (sgTpl false c).length + x4LastLen c := by
@@ -293,9 +253,13 @@ private theorem w2_counts (c : CoreId) (f : FifoId) {r k : Nat} (hr1 : 1 ≤ r) 
   | succ r' =>
     simp only [Nat.add_sub_cancel] at hlo ⊢
     have hs1 : x4LadStart c (r' + 1) = x4LadStart c r' + x4R c := by
-      unfold x4LadStart; rw [Nat.mul_succ]; omega
+      unfold x4LadStart
+      rw [Nat.mul_succ]
+      omega
     have hs2 : x4LadStart c (r' + 2) = x4LadStart c r' + 2 * x4R c := by
-      unfold x4LadStart; rw [Nat.mul_add]; omega
+      unfold x4LadStart
+      rw [Nat.mul_add]
+      omega
     have hs3 : x4LadStart c (r' + 1 + 2) = x4LadStart c r' + 3 * x4R c := by
       unfold x4LadStart; rw [show r' + 1 + 2 = r' + 3 by omega, Nat.mul_add]; omega
     unfold w2Toks
@@ -338,10 +302,12 @@ private theorem w2_counts (c : CoreId) (f : FifoId) {r k : Nat} (hr1 : 1 ≤ r) 
           countTokPush_take_map_shiftTok, countTokPop_take_map_shiftTok]
         have hmP : ladPushTot c f * (r' + 2) =
             ladPushTot c f * r' + (ladPushTot c f + ladPushTot c f) := by
-          rw [Nat.mul_add]; omega
+          rw [Nat.mul_add]
+          omega
         have hmG : ladPopTot c f * (r' + 2) =
             ladPopTot c f * r' + (ladPopTot c f + ladPopTot c f) := by
-          rw [Nat.mul_add]; omega
+          rw [Nat.mul_add]
+          omega
         rw [hmP, hmG]; exact ⟨by omega, by omega⟩
 
 private theorem sgTpl_true_len (c : CoreId) : (sgTpl true c).length = x4SgR c := by
@@ -364,7 +330,8 @@ private theorem w3_counts (c : CoreId) (f : FifoId) {k : Nat}
   have hs1 : x4LadStart c 254 = x4LadStart c 253 + x4R c := by unfold x4LadStart; omega
   have hs2 : x4FinStart c = x4LadStart c 253 + 2 * x4R c := by unfold x4FinStart x4LadStart; omega
   have hs3 : x4SgStart c = x4LadStart c 253 + 2 * x4R c + x4FinLen c := by
-    unfold x4SgStart; omega
+    unfold x4SgStart
+    omega
   unfold w3Toks
   by_cases h0 : k ≤ x4LadStart c 254
   · have hloc : k - x4LadStart c 253 ≤ x4R c := by omega
@@ -403,11 +370,13 @@ private theorem w3_counts (c : CoreId) (f : FifoId) {k : Nat}
         exact ⟨by omega, by omega⟩
       · have hloc : k - x4SgStart c ≤ (sgRoundToks 0 c).length := by
           rw [sgRoundToks_len]; simp only [show (0 : Nat) < 18 by decide, ↓reduceIte]
-          unfold x4SgPos at hhi; omega
+          unfold x4SgPos at hhi
+          omega
         have hkEq : k = x4SgPos c 0 + (k - x4SgStart c) := by unfold x4SgPos; omega
         have hlen3 : (ladTpl 1 c ++ (ladTpl 0 c).map (shiftTok ⟨27, 35, 36, 44⟩) ++
             (finTpl c).map (shiftTok ⟨54, 70, 72, 88⟩)).length = 2 * x4R c + x4FinLen c := by
-          simp only [List.length_append, List.length_map, ladTpl_len, finTpl_len]; omega
+          simp only [List.length_append, List.length_map, ladTpl_len, finTpl_len]
+          omega
         have hnotle : ¬(k - x4LadStart c 253 ≤ 2 * x4R c + x4FinLen c) := by omega
         have hsub : k - x4LadStart c 253 - (2 * x4R c + x4FinLen c) = k - x4SgStart c := by omega
         rw [hkEq, x4Toks_take_push_sg c f (r := 0) (by decide) hloc,
@@ -438,7 +407,8 @@ private theorem w4_counts (c : CoreId) (f : FifoId) {k : Nat}
   · by_cases h1 : k ≤ x4SgPos c 1
     · have hloc : k - x4SgStart c ≤ (sgRoundToks 0 c).length := by
         rw [sgRoundToks_len]; simp only [show (0 : Nat) < 18 by decide, ↓reduceIte]
-        unfold x4SgPos at h1; omega
+        unfold x4SgPos at h1
+        omega
       have hkEq : k = x4SgPos c 0 + (k - x4SgStart c) := by unfold x4SgPos; omega
       have hnotle : ¬(k - x4FinStart c ≤ x4FinLen c) := by unfold x4SgStart at h0; omega
       have hsub : k - x4FinStart c - x4FinLen c = k - x4SgStart c := by unfold x4SgStart; omega
@@ -453,15 +423,19 @@ private theorem w4_counts (c : CoreId) (f : FifoId) {k : Nat}
       exact ⟨by omega, by omega⟩
     · have hloc : k - x4SgPos c 1 ≤ (sgRoundToks 1 c).length := by
         rw [sgRoundToks_len]; simp only [show (1 : Nat) < 18 by decide, ↓reduceIte]
-        unfold x4SgPos at hhi ⊢; omega
+        unfold x4SgPos at hhi ⊢
+        omega
       have hkEq : k = x4SgPos c 1 + (k - x4SgPos c 1) := by omega
       have hlen2 : (finTpl c ++ (sgTpl true c).map (shiftTok ⟨16, 16, 8, 8⟩)).length =
           x4FinLen c + x4SgR c := by
         simp only [List.length_append, List.length_map, finTpl_len, sgTpl_true_len]
       have hnotle : ¬(k - x4FinStart c ≤ x4FinLen c + x4SgR c) := by
-        unfold x4SgPos at h1; unfold x4SgStart at h1; omega
+        unfold x4SgPos at h1
+        unfold x4SgStart at h1
+        omega
       have hsub : k - x4FinStart c - (x4FinLen c + x4SgR c) = k - x4SgPos c 1 := by
-        unfold x4SgPos x4SgStart; omega
+        unfold x4SgPos x4SgStart
+        omega
       rw [hkEq, x4Toks_take_push_sg c f (r := 1) (by decide) hloc,
         x4Toks_take_pop_sg c f (r := 1) (by decide) hloc, ← hkEq,
         countTokPush_take_app2, countTokPop_take_app2, hlen2]
@@ -506,11 +480,17 @@ private theorem w5_counts (c : CoreId) (f : FifoId) {r k : Nat} (hr1 : 1 ≤ r) 
     have hhi1 : k ≤ x4SgPos c (r' + 3) := Nat.le_trans hhi (Nat.min_le_left _ _)
     have hhi2 : k ≤ x4LastStart c := Nat.le_trans hhi (Nat.min_le_right _ _)
     have hs1 : x4SgPos c (r' + 1) = x4SgPos c r' + x4SgR c := by
-      unfold x4SgPos; rw [Nat.mul_succ]; omega
+      unfold x4SgPos
+      rw [Nat.mul_succ]
+      omega
     have hs2 : x4SgPos c (r' + 2) = x4SgPos c r' + 2 * x4SgR c := by
-      unfold x4SgPos; rw [Nat.mul_add]; omega
+      unfold x4SgPos
+      rw [Nat.mul_add]
+      omega
     have hs3 : x4SgPos c (r' + 3) = x4SgPos c r' + 3 * x4SgR c := by
-      unfold x4SgPos; rw [Nat.mul_add]; omega
+      unfold x4SgPos
+      rw [Nat.mul_add]
+      omega
     unfold w5Toks
     by_cases h0 : k ≤ x4SgPos c (r' + 1)
     · have hloc : k - x4SgPos c r' ≤ (sgRoundToks r' c).length := by
@@ -561,10 +541,12 @@ private theorem w5_counts (c : CoreId) (f : FifoId) {r k : Nat} (hr1 : 1 ≤ r) 
           countTokPush_take_map_shiftTok, countTokPop_take_map_shiftTok]
         have hmP : sgPushTot c f * (r' + 2) =
             sgPushTot c f * r' + (sgPushTot c f + sgPushTot c f) := by
-          rw [Nat.mul_add]; omega
+          rw [Nat.mul_add]
+          omega
         have hmG : sgPopTot c f * (r' + 2) =
             sgPopTot c f * r' + (sgPopTot c f + sgPopTot c f) := by
-          rw [Nat.mul_add]; omega
+          rw [Nat.mul_add]
+          omega
         have haP : countTokPush f (sgTpl true c) = sgPushTot c f := rfl
         have haG : countTokPop f (sgTpl true c) = sgPopTot c f := rfl
         rw [hmP, hmG, haP, haG]; exact ⟨by omega, by omega⟩
@@ -594,7 +576,8 @@ private theorem w6_counts (c : CoreId) (f : FifoId) {k : Nat}
       have hnotle : ¬(k - x4SgPos c 17 ≤ x4SgR c) := by omega
       have hsub : k - x4SgPos c 17 - x4SgR c = k - x4SgPos c 18 := by omega
       have hlen18 : (sgTpl false c).length = (sgRoundToks 18 c).length := by
-        rw [sgRoundToks_eq_shift, List.length_map]; rfl
+        rw [sgRoundToks_eq_shift, List.length_map]
+        rfl
       rw [hkEq, x4Toks_take_push_sg c f (by decide) hloc, x4Toks_take_pop_sg c f (by decide) hloc,
         ← hkEq, List.append_assoc, countTokPush_take_app2, countTokPop_take_app2, sgTpl_true_len]
       simp only [hnotle, ↓reduceIte, hsub, show decide ((18 : Nat) < 18) = false from rfl]
@@ -608,8 +591,10 @@ private theorem w6_counts (c : CoreId) (f : FifoId) {k : Nat}
       have hlen2 : (sgTpl true c ++ (sgTpl false c).map (shiftTok ⟨1, 4, 4, 5⟩)).length =
           x4LastStart c - x4SgPos c 17 := by
         have hlen18 : (sgTpl false c).length = (sgRoundToks 18 c).length := by
-          rw [sgRoundToks_eq_shift, List.length_map]; rfl
-        simp only [List.length_append, List.length_map, sgTpl_true_len, hlen18]; omega
+          rw [sgRoundToks_eq_shift, List.length_map]
+          rfl
+        simp only [List.length_append, List.length_map, sgTpl_true_len, hlen18]
+        omega
       have hnotle : ¬(k - x4SgPos c 17 ≤ x4LastStart c - x4SgPos c 17) := by omega
       have hsub : k - x4SgPos c 17 - (x4LastStart c - x4SgPos c 17) = k - x4LastStart c := by omega
       rw [hkEq, x4Toks_take_push_last c f hloc, x4Toks_take_pop_last c f hloc, ← hkEq,
@@ -750,7 +735,6 @@ private theorem lastEdges_of_causal {q s : Vec4 Nat} (hc : X4Causal q) (hge : �
   · exact lift_edge hge (by simp [Vec4.get]; omega) (by simp [Vec4.get]; omega) l3
   · exact lift_edge hge (by simp [Vec4.get]; omega) (by simp [Vec4.get]; omega) l4
 
-/-- Causal range bounds for any core `c` in `W1..W6`. -/
 private theorem causal_lad_all_ge {q : Vec4 Nat} (hc : X4Causal q) {r : Nat} (hr : r < 255)
     {cid : CoreId} (h : x4LadStart cid (r + 1) ≤ q.get cid) :
     ∀ c : CoreId, x4LadStart c r ≤ q.get c := by
@@ -789,11 +773,11 @@ private theorem causal_sg_all_ge {q : Vec4 Nat} (hc : X4Causal q) {r : Nat} (hr 
       by_cases hr0 : r = 0
       · subst hr0; exact hc.2.2.2.2.2.2.2.2.2.2.1 (by simp [x4SgPos, x4SgR] at h2 ⊢; omega)
       · have := hS.1 (by omega) (by simp [x4SgPos, x4SgR] at h2 ⊢; omega)
-        simp [x4SgPos, x4SgR] at this ⊢; omega
+        simp [x4SgPos, x4SgR] at this ⊢
+        omega
     have h3 := (x4Causal_sgStart_c0_to_all hc (by unfold x4SgPos at h0; omega)).2.2
     exact ⟨by omega, h1, by simp [x4SgPos, x4SgR] at h2 ⊢; omega, h3⟩
 
-/-- Combined token-index and pop-edge lift from a single certified local window. -/
 private theorem win_both_lift {wToks : CoreId → List IoTok} {initP initG : Vec4 Nat}
     {wEdges activeEdges : List CEdge} {passes : Nat} {cid : CoreId} {loK hiK : Nat}
     (hTokCert : checkWinToks wToks initP initG wEdges passes cid loK hiK = true)
@@ -896,11 +880,15 @@ private theorem vec4Zero_get (c : CoreId) : (⟨0, 0, 0, 0⟩ : Vec4 Nat).get c 
 
 private theorem x4LadStart_add (c : CoreId) (a b : Nat) :
     x4LadStart c (a + b) = x4LadStart c a + b * x4R c := by
-  unfold x4LadStart; rw [Nat.mul_add, Nat.mul_comm (x4R c) b]; omega
+  unfold x4LadStart
+  rw [Nat.mul_add, Nat.mul_comm (x4R c) b]
+  omega
 
 private theorem x4SgPos_add (c : CoreId) (a b : Nat) :
     x4SgPos c (a + b) = x4SgPos c a + b * x4SgR c := by
-  unfold x4SgPos; rw [Nat.mul_add, Nat.mul_comm (x4SgR c) b]; omega
+  unfold x4SgPos
+  rw [Nat.mul_add, Nat.mul_comm (x4SgR c) b]
+  omega
 
 private abbrev X4WinStepGoal (q : Vec4 Nat) (cid : CoreId) (hk : q.get cid < (x4Toks cid).length) :
     Prop :=
@@ -963,7 +951,8 @@ private theorem w1_step {q : Vec4 Nat} (hc : X4Causal q) {cid : CoreId}
         fun f idx h => ⟨idx, h, by rw [vec4Zero_get, Nat.zero_add]⟩⟩
     · have hloc : q.get cid - x4L cid < x4R cid := by unfold x4LadStart at hact; omega
       have hkeq : q.get cid = x4LadStart cid 0 + (q.get cid - x4L cid) := by
-        unfold x4LadStart; omega
+        unfold x4LadStart
+        omega
       have hG : (x4Toks cid)[q.get cid]'hk =
           shiftTok (x4BaseLad 0) ((ladTpl 254 cid)[q.get cid -
             x4L cid]'(by rw [ladTpl_len]; exact hloc)) := by
@@ -989,14 +978,16 @@ private theorem w1_step {q : Vec4 Nat} (hc : X4Causal q) {cid : CoreId}
     change x4InitFifoLens.get f + countTokPush f ((x4Toks 0).take (q.get 0)) +
       countTokPush f ((x4Toks 1).take (q.get 1)) + countTokPush f ((x4Toks 2).take (q.get 2)) +
       countTokPush f ((x4Toks 3).take (q.get 3)) = _
-    rw [vec4Zero_get, Nat.zero_add, h0, h1, h2, h3]; rfl
+    rw [vec4Zero_get, Nat.zero_add, h0, h1, h2, h3]
+    rfl
   · intro f
     have h0 := (w1_counts 0 f (hle 0)).2; have h1 := (w1_counts 1 f (hle 1)).2
     have h2 := (w1_counts 2 f (hle 2)).2; have h3 := (w1_counts 3 f (hle 3)).2
     unfold totPop
     change countTokPop f ((x4Toks 0).take (q.get 0)) + countTokPop f ((x4Toks 1).take (q.get 1)) +
       countTokPop f ((x4Toks 2).take (q.get 2)) + countTokPop f ((x4Toks 3).take (q.get 3)) = _
-    rw [vec4Zero_get, Nat.zero_add, Nat.zero_add, h0, h1, h2, h3]; rfl
+    rw [vec4Zero_get, Nat.zero_add, Nat.zero_add, h0, h1, h2, h3]
+    rfl
   · intro b Y he
     have hsz : (⟨0, 0, 0, 0⟩ : Vec4 Nat).get cid = 0 := by
       rcases fin4_cases cid with rfl | rfl | rfl | rfl <;> rfl
@@ -1101,7 +1092,8 @@ private theorem w2_step {q : Vec4 Nat} (hc : X4Causal q) {cid : CoreId} {r : Nat
     · exact w2_toks_cert.2.2.1
     · exact w2_toks_cert.2.2.2
   have hE : ∀ e ∈ w2Edges, e.2.1 ≤ (vec4Sub q s).get e.1 → e.2.2.2 ≤ (vec4Sub q s).get e.2.2.1 := by
-    intro e hm; simp only [w2Edges, List.mem_append] at hm
+    intro e hm
+    simp only [w2Edges, List.mem_append] at hm
     rcases hm with (hm1 | hm2) | hm3
     · exact ladEdges_of_causal hc hge (r := r - 1) (by omega) false (fun h => by cases h)
         rfl rfl rfl rfl e hm1
@@ -1122,7 +1114,8 @@ private theorem w2_step {q : Vec4 Nat} (hc : X4Causal q) {cid : CoreId} {r : Nat
     rw [show r + 1 = (r - 1) + 2 by omega, x4LadStart_add]
   have hloc : q.get cid - x4LadStart cid r < x4R cid := by omega
   have hkW : q.get cid - s.get cid < (w2Toks cid).length := by
-    rw [w2_len, hsGet]; omega
+    rw [w2_len, hsGet]
+    omega
   refine win_both_lift (s := s) (B := x4BaseLad (r - 1)) hcert w2_edges_cert hge hleW hE
     (by rw [hsGet]; omega)
     (by rw [hsGet]; omega) hkW hk ?_ ?_ ?_ ?_
@@ -1136,7 +1129,8 @@ private theorem w2_step {q : Vec4 Nat} (hc : X4Causal q) {cid : CoreId} {r : Nat
         simp only [← hkeq]
       rw [h1, x4Toks_getElem_lad cid (by omega) hloc _]
     have hsub : q.get cid - s.get cid - x4R cid = q.get cid - x4LadStart cid r := by
-      rw [hsGet]; omega
+      rw [hsGet]
+      omega
     have hW : (w2Toks cid)[q.get cid - s.get cid]'hkW =
         shiftTok ⟨27, 35, 36, 44⟩
           ((ladTpl 1 cid)[q.get cid - x4LadStart cid r]'(by rw [ladTpl_len]; exact hloc)) := by
@@ -1164,14 +1158,18 @@ private theorem w2_step {q : Vec4 Nat} (hc : X4Causal q) {cid : CoreId} {r : Nat
     have hB : (x4BaseLad (r - 1)).get f =
         (x4BaseLad 0).get f + (⟨27, 35, 36, 44⟩ : Vec4 Nat).get f * (r - 1) := by
       rcases fin4_cases f with rfl | rfl | rfl | rfl <;> (simp [x4BaseLad, Vec4.get]; try omega)
-    unfold totPush; dsimp only [s] at h0 h1 h2 h3 ⊢
+    unfold totPush
+    dsimp only [s] at h0 h1 h2 h3 ⊢
     change x4InitFifoLens.get f + countTokPush f ((x4Toks 0).take (q.get 0)) +
       countTokPush f ((x4Toks 1).take (q.get 1)) + countTokPush f ((x4Toks 2).take (q.get 2)) +
       countTokPush f ((x4Toks 3).take (q.get 3)) = _
     rw [h0, h1, h2, h3, hZ0, hB, ← hIP, ← hLP]
     have hdist : ∀ a b c d n : Nat, (a + b + c + d) * n = a * n + b * n + c * n + d * n := by
-      intro a b c d n; simp [Nat.add_mul]
-    rw [hdist]; simp only [Vec4.get, fid0_val, fid1_val, fid2_val, fid3_val]; omega
+      intro a b c d n
+      simp [Nat.add_mul]
+    rw [hdist]
+    simp only [Vec4.get, fid0_val, fid1_val, fid2_val, fid3_val]
+    omega
   · intro f
     have h0 := (w2_counts 0 f hr1 hr2 (hge 0) (hle 0)).2
     have h1 := (w2_counts 1 f hr1 hr2 (hge 1) (hle 1)).2
@@ -1182,13 +1180,17 @@ private theorem w2_step {q : Vec4 Nat} (hc : X4Causal q) {cid : CoreId} {r : Nat
     have hB : (x4BaseLad (r - 1)).get f =
         (x4BaseLad 0).get f + (⟨27, 35, 36, 44⟩ : Vec4 Nat).get f * (r - 1) := by
       rcases fin4_cases f with rfl | rfl | rfl | rfl <;> (simp [x4BaseLad, Vec4.get]; try omega)
-    unfold totPop; dsimp only [s] at h0 h1 h2 h3 ⊢
+    unfold totPop
+    dsimp only [s] at h0 h1 h2 h3 ⊢
     change countTokPop f ((x4Toks 0).take (q.get 0)) + countTokPop f ((x4Toks 1).take (q.get 1)) +
       countTokPop f ((x4Toks 2).take (q.get 2)) + countTokPop f ((x4Toks 3).take (q.get 3)) = _
     rw [h0, h1, h2, h3, hZ0, hB, ← hIG, ← hLG]
     have hdist : ∀ a b c d n : Nat, (a + b + c + d) * n = a * n + b * n + c * n + d * n := by
-      intro a b c d n; simp [Nat.add_mul]
-    rw [hdist]; simp only [Vec4.get, fid0_val, fid1_val, fid2_val, fid3_val]; omega
+      intro a b c d n
+      simp [Nat.add_mul]
+    rw [hdist]
+    simp only [Vec4.get, fid0_val, fid1_val, fid2_val, fid3_val]
+    omega
   · intro b Y he
     rcases he with ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ |
       ⟨r', hr', hL⟩ | ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ |
@@ -1241,10 +1243,13 @@ private theorem w3_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
       rcases fin4_cases cid with rfl | rfl | rfl | rfl <;>
         (simp [Vec4.get, x4SgPos, x4TotLen, x4LastStart, x4LastLen] at h0 h1 h2 h3 hhi; omega)
     · have h3 := hb.2.2.2
-      simp [Vec4.get, x4SgPos, x4SgR, x4TotLen, x4LastStart, x4LastLen] at hgt h3; omega
+      simp [Vec4.get, x4SgPos, x4SgR, x4TotLen, x4LastStart, x4LastLen] at hgt h3
+      omega
   have hleW : ∀ c, q.get c - s.get c ≤ (w3Toks c).length := fun c => by
     rw [w3_len, hsGet]; have h1 := hle c
-    unfold x4SgPos x4SgStart x4FinStart x4LadStart at h1; unfold x4LadStart; omega
+    unfold x4SgPos x4SgStart x4FinStart x4LadStart at h1
+    unfold x4LadStart
+    omega
   have hcert : checkWinToks w3Toks ⟨0, 0, 0, 0⟩ ⟨0, 0, 0, 0⟩ w3Edges 6 cid
       (x4R cid) (2 * x4R cid + x4FinLen cid) = true := by
     rcases fin4_cases cid with rfl | rfl | rfl | rfl
@@ -1253,7 +1258,8 @@ private theorem w3_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
     · exact w3_toks_cert.2.2.1
     · exact w3_toks_cert.2.2.2
   have hE : ∀ e ∈ w3Edges, e.2.1 ≤ (vec4Sub q s).get e.1 → e.2.2.2 ≤ (vec4Sub q s).get e.2.2.1 := by
-    intro e hm; simp only [w3Edges, List.mem_append] at hm
+    intro e hm
+    simp only [w3Edges, List.mem_append] at hm
     rcases hm with ((hm1 | hm2) | hm3) | hm4
     · exact ladEdges_of_causal hc hge (r := 253) (by decide) false (fun h => by cases h)
         rfl rfl rfl rfl e hm1
@@ -1264,7 +1270,9 @@ private theorem w3_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
         ⟨fun _ => rfl, fun h => by omega⟩ e hm4
   have hgeC : x4LadStart cid 253 ≤ q.get cid := by have := hge cid; rwa [hsGet] at this
   have hkW : q.get cid - s.get cid < (w3Toks cid).length := by
-    rw [w3_len, hsGet]; unfold x4SgStart x4FinStart x4LadStart at hhi; unfold x4LadStart at hgeC ⊢
+    rw [w3_len, hsGet]
+    unfold x4SgStart x4FinStart x4LadStart at hhi
+    unfold x4LadStart at hgeC ⊢
     omega
   refine win_both_lift (s := s) (B := x4BaseLad 253) hcert w3_edges_cert hge hleW hE
     (by rw [hsGet]; unfold x4LadStart at hlo ⊢; omega)
@@ -1275,7 +1283,9 @@ private theorem w3_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
       omega) hkW hk ?_ ?_ ?_ ?_
   · by_cases hF : q.get cid < x4FinStart cid
     · have hloc : q.get cid - x4LadStart cid 254 < x4R cid := by
-        unfold x4FinStart x4LadStart at hF; unfold x4LadStart at hlo ⊢; omega
+        unfold x4FinStart x4LadStart at hF
+        unfold x4LadStart at hlo ⊢
+        omega
       have hkeq : q.get cid = x4LadStart cid 254 + (q.get cid - x4LadStart cid 254) := by omega
       have hG : (x4Toks cid)[q.get cid]'hk =
           shiftTok (x4BaseLad 254)
@@ -1285,7 +1295,9 @@ private theorem w3_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
           simp only [← hkeq]
         rw [h1, x4Toks_getElem_lad cid (r := 254) (by decide) hloc _]
       have hsub : q.get cid - s.get cid - x4R cid = q.get cid - x4LadStart cid 254 := by
-        rw [hsGet]; unfold x4LadStart; omega
+        rw [hsGet]
+        unfold x4LadStart
+        omega
       have hW : (w3Toks cid)[q.get cid - s.get cid]'hkW =
           shiftTok ⟨27, 35, 36, 44⟩
             ((ladTpl 0 cid)[q.get cid - x4LadStart cid 254]'(by rw [ladTpl_len]; exact hloc)) := by
@@ -1297,7 +1309,9 @@ private theorem w3_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
           36, 44⟩) ++
             (finTpl cid).map (shiftTok ⟨54, 70, 72, 88⟩)).length := by
           simp only [List.length_append, List.length_map, ladTpl_len, finTpl_len, hsGet]
-          unfold x4FinStart x4LadStart at hF; unfold x4LadStart at hgeC ⊢; omega
+          unfold x4FinStart x4LadStart at hF
+          unfold x4LadStart at hgeC ⊢
+          omega
         refine (List.getElem_append_left hlt2).trans ((getElem_mid
           (by rw [ladTpl_len, hsGet]; unfold x4LadStart at hlo ⊢; omega)
           (by
@@ -1320,7 +1334,9 @@ private theorem w3_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
       have hlen2 : (ladTpl 1 cid ++ (ladTpl 0 cid).map (shiftTok ⟨27, 35, 36, 44⟩)).length =
           2 * x4R cid := by simp only [List.length_append, List.length_map, ladTpl_len]; omega
       have hsub : q.get cid - s.get cid - 2 * x4R cid = q.get cid - x4FinStart cid := by
-        rw [hsGet]; unfold x4FinStart x4LadStart; omega
+        rw [hsGet]
+        unfold x4FinStart x4LadStart
+        omega
       have hW : (w3Toks cid)[q.get cid - s.get cid]'hkW =
           shiftTok ⟨54, 70, 72, 88⟩
             ((finTpl cid)[q.get cid - x4FinStart cid]'(by rw [finTpl_len]; exact hloc)) := by
@@ -1346,15 +1362,19 @@ private theorem w3_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
     have hB : (x4BaseLad 253).get f = (x4BaseLad 0).get f + (⟨27, 35, 36, 44⟩ : Vec4 Nat).get f *
       253 := by
       rcases fin4_cases f with rfl | rfl | rfl | rfl <;> decide
-    unfold totPush; dsimp only [s] at h0 h1 h2 h3 ⊢
+    unfold totPush
+    dsimp only [s] at h0 h1 h2 h3 ⊢
     change x4InitFifoLens.get f + countTokPush f ((x4Toks 0).take (q.get 0)) +
       countTokPush f ((x4Toks 1).take (q.get 1)) + countTokPush f ((x4Toks 2).take (q.get 2)) +
       countTokPush f ((x4Toks 3).take (q.get 3)) = _
     rw [h0, h1, h2, h3, hZ0, hB, ← hIP, ← hLP]
     have hdist : ∀ a b c d : Nat, (a + b + c + d) * 253 = a * 253 + b * 253 + c * 253 + d *
       253 := by
-      intro a b c d; omega
-    rw [hdist]; simp only [Vec4.get, fid0_val, fid1_val, fid2_val, fid3_val]; omega
+      intro a b c d
+      omega
+    rw [hdist]
+    simp only [Vec4.get, fid0_val, fid1_val, fid2_val, fid3_val]
+    omega
   · intro f
     have h0 := (w3_counts 0 f (hge 0) (hle 0)).2; have h1 := (w3_counts 1 f (hge 1) (hle 1)).2
     have h2 := (w3_counts 2 f (hge 2) (hle 2)).2; have h3 := (w3_counts 3 f (hge 3) (hle 3)).2
@@ -1363,14 +1383,18 @@ private theorem w3_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
     have hB : (x4BaseLad 253).get f = (x4BaseLad 0).get f + (⟨27, 35, 36, 44⟩ : Vec4 Nat).get f *
       253 := by
       rcases fin4_cases f with rfl | rfl | rfl | rfl <;> decide
-    unfold totPop; dsimp only [s] at h0 h1 h2 h3 ⊢
+    unfold totPop
+    dsimp only [s] at h0 h1 h2 h3 ⊢
     change countTokPop f ((x4Toks 0).take (q.get 0)) + countTokPop f ((x4Toks 1).take (q.get 1)) +
       countTokPop f ((x4Toks 2).take (q.get 2)) + countTokPop f ((x4Toks 3).take (q.get 3)) = _
     rw [h0, h1, h2, h3, hZ0, hB, ← hIG, ← hLG]
     have hdist : ∀ a b c d : Nat, (a + b + c + d) * 253 = a * 253 + b * 253 + c * 253 + d *
       253 := by
-      intro a b c d; omega
-    rw [hdist]; simp only [Vec4.get, fid0_val, fid1_val, fid2_val, fid3_val]; omega
+      intro a b c d
+      omega
+    rw [hdist]
+    simp only [Vec4.get, fid0_val, fid1_val, fid2_val, fid3_val]
+    omega
   · intro b Y he
     rcases he with ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ |
       ⟨r', hr', hL⟩ | ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ |
@@ -1411,17 +1435,20 @@ private theorem w4_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
     · exact x4Causal_sgStart_c1_to_c0 hc hlo
     · have h2gt : x4SgStart 2 + 1 ≤ q.e2 := by
         have : q.e2 ≠ x4SgStart 2 := fun h => hNotC2Wait ⟨rfl, h⟩
-        change x4SgStart 2 ≤ q.e2 at hlo; omega
+        change x4SgStart 2 ≤ q.e2 at hlo
+        omega
       exact x4Causal_sgStart_c1_to_c0 hc (hc.2.2.2.2.2.2.2.2.2.2.1 h2gt)
     · exact absurd rfl hne3
   have ⟨h1f, h2f, h3t⟩ := x4Causal_sgStart_c0_to_all hc h0ge
   have hge : ∀ c, s.get c ≤ q.get c := fun c => by
-    rw [hsGet]; rcases fin4_cases c with rfl | rfl | rfl | rfl
+    rw [hsGet]
+    rcases fin4_cases c with rfl | rfl | rfl | rfl
     · change x4FinStart 0 ≤ q.e0; simp [x4SgStart, x4FinLen] at h0ge; omega
     · change x4FinStart 1 ≤ q.e1; omega
     · change x4FinStart 2 ≤ q.e2; omega
     · change x4FinStart 3 ≤ q.e3
-      simp [x4TotLen, x4LastStart, x4LastLen, x4SgStart, x4FinLen] at h3t; omega
+      simp [x4TotLen, x4LastStart, x4LastLen, x4SgStart, x4FinLen] at h3t
+      omega
   have hle : ∀ c, q.get c ≤ x4SgPos c 2 := fun c => Classical.byContradiction fun hgt => by
     rcases fin4_cases c with rfl | rfl | rfl | rfl
     · have hgt' : x4SgPos 0 (1 + 1) ≤ q.e0 := Nat.le_of_lt (Nat.lt_of_not_ge hgt)
@@ -1448,7 +1475,8 @@ private theorem w4_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
       · change q.e2 < x4SgPos 2 1 at hhi; omega
       · exact absurd rfl hne3
     · have h3 := hb.2.2.2
-      simp [Vec4.get, x4SgPos, x4SgR, x4TotLen, x4LastStart, x4LastLen] at hgt h3; omega
+      simp [Vec4.get, x4SgPos, x4SgR, x4TotLen, x4LastStart, x4LastLen] at hgt h3
+      omega
   have hleW : ∀ c, q.get c - s.get c ≤ (w4Toks c).length := fun c => by
     rw [w4_len, hsGet]; have := hle c; unfold x4SgPos x4SgStart at this; omega
   have hcert : checkWinToks w4Toks ⟨0, 0, 0, 0⟩ ⟨0, 0, 0, 0⟩ w4Edges 6 cid
@@ -1459,7 +1487,8 @@ private theorem w4_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
     · exact w4_toks_cert.2.2
     · exact absurd rfl hne3
   have hE : ∀ e ∈ w4Edges, e.2.1 ≤ (vec4Sub q s).get e.1 → e.2.2.2 ≤ (vec4Sub q s).get e.2.2.1 := by
-    intro e hm; simp only [w4Edges, List.mem_append] at hm
+    intro e hm
+    simp only [w4Edges, List.mem_append] at hm
     rcases hm with (hm1 | hm2) | hm3
     · exact finEdges_of_causal hc hge rfl rfl rfl rfl e hm1
     · exact sgEdges_of_causal hc hge (r := 0) (by decide) rfl rfl rfl
@@ -1469,9 +1498,12 @@ private theorem w4_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
   have hgeC : x4FinStart cid ≤ q.get cid := by have := hge cid; rwa [hsGet] at this
   have hloc : q.get cid - x4SgStart cid < (sgRoundToks 0 cid).length := by
     rw [sgRoundToks_len]; simp only [show (0 : Nat) < 18 by decide, ↓reduceIte]
-    unfold x4SgPos at hhi; omega
+    unfold x4SgPos at hhi
+    omega
   have hkW : q.get cid - s.get cid < (w4Toks cid).length := by
-    rw [w4_len, hsGet]; unfold x4SgPos x4SgStart at hhi; omega
+    rw [w4_len, hsGet]
+    unfold x4SgPos x4SgStart at hhi
+    omega
   refine win_both_lift (s := s) (B := x4BaseFin) hcert w4_edges_cert hge hleW hE
     (by rw [hsGet]; unfold x4SgStart at hlo; omega)
     (by rw [hsGet]; unfold x4SgPos x4SgStart at hhi; omega) hkW hk ?_ ?_ ?_ ?_
@@ -1486,7 +1518,9 @@ private theorem w4_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
             simp only [← hkeq]
       rw [h1, x4Toks_getElem_sg cid (r := 0) (by decide) hloc _]; rfl
     have hsub : q.get cid - s.get cid - x4FinLen cid = q.get cid - x4SgStart cid := by
-      rw [hsGet]; unfold x4SgStart; omega
+      rw [hsGet]
+      unfold x4SgStart
+      omega
     have hW : (w4Toks cid)[q.get cid - s.get cid]'hkW =
         shiftTok ⟨16, 16, 8, 8⟩
           ((sgTpl true cid)[q.get cid - x4SgStart cid]'(by
@@ -1513,15 +1547,19 @@ private theorem w4_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
     have hB : x4BaseFin.get f = (x4BaseLad 0).get f + (⟨27, 35, 36, 44⟩ : Vec4 Nat).get f *
       255 := by
       rcases fin4_cases f with rfl | rfl | rfl | rfl <;> decide
-    unfold totPush; dsimp only [s] at h0 h1 h2 h3 ⊢
+    unfold totPush
+    dsimp only [s] at h0 h1 h2 h3 ⊢
     change x4InitFifoLens.get f + countTokPush f ((x4Toks 0).take (q.get 0)) +
       countTokPush f ((x4Toks 1).take (q.get 1)) + countTokPush f ((x4Toks 2).take (q.get 2)) +
       countTokPush f ((x4Toks 3).take (q.get 3)) = _
     rw [h0, h1, h2, h3, hZ0, hB, ← hIP, ← hLP]
     have hdist : ∀ a b c d : Nat, (a + b + c + d) * 255 = a * 255 + b * 255 + c * 255 + d *
       255 := by
-      intro a b c d; omega
-    rw [hdist]; simp only [Vec4.get, fid0_val, fid1_val, fid2_val, fid3_val]; omega
+      intro a b c d
+      omega
+    rw [hdist]
+    simp only [Vec4.get, fid0_val, fid1_val, fid2_val, fid3_val]
+    omega
   · intro f
     have h0 := (w4_counts 0 f (hge 0) (hle 0)).2; have h1 := (w4_counts 1 f (hge 1) (hle 1)).2
     have h2 := (w4_counts 2 f (hge 2) (hle 2)).2; have h3 := (w4_counts 3 f (hge 3) (hle 3)).2
@@ -1530,14 +1568,18 @@ private theorem w4_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
     have hB : x4BaseFin.get f = (x4BaseLad 0).get f + (⟨27, 35, 36, 44⟩ : Vec4 Nat).get f *
       255 := by
       rcases fin4_cases f with rfl | rfl | rfl | rfl <;> decide
-    unfold totPop; dsimp only [s] at h0 h1 h2 h3 ⊢
+    unfold totPop
+    dsimp only [s] at h0 h1 h2 h3 ⊢
     change countTokPop f ((x4Toks 0).take (q.get 0)) + countTokPop f ((x4Toks 1).take (q.get 1)) +
       countTokPop f ((x4Toks 2).take (q.get 2)) + countTokPop f ((x4Toks 3).take (q.get 3)) = _
     rw [h0, h1, h2, h3, hZ0, hB, ← hIG, ← hLG]
     have hdist : ∀ a b c d : Nat, (a + b + c + d) * 255 = a * 255 + b * 255 + c * 255 + d *
       255 := by
-      intro a b c d; omega
-    rw [hdist]; simp only [Vec4.get, fid0_val, fid1_val, fid2_val, fid3_val]; omega
+      intro a b c d
+      omega
+    rw [hdist]
+    simp only [Vec4.get, fid0_val, fid1_val, fid2_val, fid3_val]
+    omega
   · intro b Y he
     rcases he with ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ |
       ⟨r', hr', hL⟩ | ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ |
@@ -1585,13 +1627,15 @@ private theorem w5_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
       · exact absurd rfl hne3
     exact causal_sg_all_ge hc (r := r - 1) (by omega) hdisj
   have hge : ∀ c, s.get c ≤ q.get c := fun c => by
-    rw [hsGet]; rcases fin4_cases c with rfl | rfl | rfl | rfl
+    rw [hsGet]
+    rcases fin4_cases c with rfl | rfl | rfl | rfl
     · exact hAllLo.1
     · exact hAllLo.2.1
     · exact hAllLo.2.2.1
     · change x4SgPos 3 (r - 1) ≤ q.e3
       have h3 := hAllLo.2.2.2
-      simp [x4SgPos, x4SgR, x4TotLen, x4LastStart, x4LastLen] at h3 ⊢; omega
+      simp [x4SgPos, x4SgR, x4TotLen, x4LastStart, x4LastLen] at h3 ⊢
+      omega
   have hle : ∀ c, q.get c ≤ min (x4SgPos c (r + 2)) (x4LastStart c) := fun c =>
     Classical.byContradiction fun hgt => by
       have hmin : ¬(q.get c ≤ x4SgPos c (r + 2)) ∨ ¬(q.get c ≤ x4LastStart c) := by omega
@@ -1630,7 +1674,8 @@ private theorem w5_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
         · have h3 := hb.2.2.2
           have h3eq : x4SgPos 3 (r + 2) = x4TotLen 3 := by
             simp [x4SgPos, x4SgR, x4TotLen, x4LastStart, x4LastLen]
-          change x4SgPos 3 (r + 2) + 1 ≤ q.e3 at h1; omega
+          change x4SgPos 3 (r + 2) + 1 ≤ q.e3 at h1
+          omega
       · have h0ge19 : x4SgPos 0 19 ≤ q.e0 := by
           have hl := hc.2.2.2.2.2.2.2.2.2.2.2.2
           have hl0 : x4LastStart 0 = x4SgPos 0 19 := by decide
@@ -1640,7 +1685,8 @@ private theorem w5_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
           · have := hl.2.1 h2; omega
           · have h3 := hb.2.2.2
             have h3eq : x4LastStart 3 = x4TotLen 3 := by decide
-            change x4LastStart 3 + 1 ≤ q.e3 at h2; omega
+            change x4LastStart 3 + 1 ≤ q.e3 at h2
+            omega
         have ⟨h0, h1, h2', _⟩ := causal_sg_all_ge hc (r := 18) (by decide) (cid :=
           0) (.inl ⟨rfl, h0ge19⟩)
         rcases fin4_cases cid with rfl | rfl | rfl | rfl
@@ -1661,7 +1707,8 @@ private theorem w5_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
     · exact w5_toks_cert.2.2
     · exact absurd rfl hne3
   have hE : ∀ e ∈ w5Edges, e.2.1 ≤ (vec4Sub q s).get e.1 → e.2.2.2 ≤ (vec4Sub q s).get e.2.2.1 := by
-    intro e hm; simp only [w5Edges, List.mem_append] at hm
+    intro e hm
+    simp only [w5Edges, List.mem_append] at hm
     rcases hm with (hm1 | hm2) | hm3
     · have hS' := hc.2.2.2.2.2.2.2.2.2.2.2.1 (r - 1) (by omega)
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hm1
@@ -1691,7 +1738,8 @@ private theorem w5_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
   have hloc : q.get cid - x4SgPos cid r < (sgRoundToks r cid).length := by
     rw [sgRoundToks_len]; simp only [show r < 18 by omega, ↓reduceIte]; omega
   have hkW : q.get cid - s.get cid < (w5Toks cid).length := by
-    rw [w5_len, hsGet]; omega
+    rw [w5_len, hsGet]
+    omega
   refine win_both_lift (s := s) (B := B) hcert w5_edges_cert hge hleW hE
     (by rw [hsGet]; omega)
     (by rw [hsGet]; omega) hkW hk ?_ ?_ ?_ ?_
@@ -1711,7 +1759,8 @@ private theorem w5_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
       rw [h1, x4Toks_getElem_sg cid (by omega) hloc _, ← hBadd]
       simp only [show decide (r < 18) = true by simp [show r < 18 by omega]]
     have hsub : q.get cid - s.get cid - x4SgR cid = q.get cid - x4SgPos cid r := by
-      rw [hsGet]; omega
+      rw [hsGet]
+      omega
     have hW : (w5Toks cid)[q.get cid - s.get cid]'hkW =
         shiftTok ⟨1, 4, 4, 5⟩
           ((sgTpl true cid)[q.get cid - x4SgPos cid r]'(by
@@ -1727,59 +1776,52 @@ private theorem w5_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
     rw [hG, hW]
     exact shiftTok_rel (B := B) (D := ⟨1, 4, 4, 5⟩) ⟨fun _ _ h => h, fun _ _ h => h, fun _ _ h => h⟩
   · intro f
-    have h0 := (w5_counts 0 f hr1 hr2 (hge 0) (hle 0)).1
-    have h1 := (w5_counts 1 f hr1 hr2 (hge 1) (hle 1)).1
-    have h2 := (w5_counts 2 f hr1 hr2 (hge 2) (hle 2)).1
-    have h3 := (w5_counts 3 f hr1 hr2 (hge 3) (hle 3)).1
-    have hIP := init_sum_push f; have hLP := lad_sum_push f
-    have hFP := fin_sum_push f; have hSP := sg_sum_push f
     have hB : B.get f + (⟨0, 0, 0, 4⟩ : Vec4 Nat).get f =
         (x4BaseLad 0).get f + (⟨27, 35, 36, 44⟩ : Vec4 Nat).get f * 255 +
         (⟨16, 16, 8, 12⟩ : Vec4 Nat).get f + (⟨1, 4, 4, 5⟩ : Vec4 Nat).get f * (r - 1) := by
       rcases fin4_cases f with rfl | rfl | rfl | rfl <;>
         (simp only [B, x4BaseSg, x4BaseSg0, x4BaseFin, x4BaseLad, Vec4.get, fid0_val, fid1_val,
           fid2_val, fid3_val]; omega)
-    have hdist : ∀ a b c d n : Nat, (a + b + c + d) * n = a * n + b * n + c * n + d * n := by
-      intro a b c d n; simp [Nat.add_mul]
-    rw [← hIP, ← hLP, ← hFP, ← hSP, hdist, hdist] at hB
-    unfold totPush; dsimp only [s] at h0 h1 h2 h3 ⊢
+    rw [← init_sum_push f, ← lad_sum_push f, ← fin_sum_push f, ← sg_sum_push f] at hB
+    simp only [Nat.add_mul] at hB
+    unfold totPush
     change x4InitFifoLens.get f + countTokPush f ((x4Toks 0).take (q.get 0)) +
       countTokPush f ((x4Toks 1).take (q.get 1)) + countTokPush f ((x4Toks 2).take (q.get 2)) +
       countTokPush f ((x4Toks 3).take (q.get 3)) = _
-    rw [h0, h1, h2, h3]
-    simp only [Vec4.get, fid0_val, fid1_val, fid2_val, fid3_val] at hB ⊢; omega
+    rw [(w5_counts 0 f hr1 hr2 (hge 0) (hle 0)).1, (w5_counts 1 f hr1 hr2 (hge 1) (hle 1)).1,
+      (w5_counts 2 f hr1 hr2 (hge 2) (hle 2)).1, (w5_counts 3 f hr1 hr2 (hge 3) (hle 3)).1]
+    simp only [s, Vec4.get, fid0_val, fid1_val, fid2_val, fid3_val] at hB ⊢
+    omega
   · intro f
-    have h0 := (w5_counts 0 f hr1 hr2 (hge 0) (hle 0)).2
-    have h1 := (w5_counts 1 f hr1 hr2 (hge 1) (hle 1)).2
-    have h2 := (w5_counts 2 f hr1 hr2 (hge 2) (hle 2)).2
-    have h3 := (w5_counts 3 f hr1 hr2 (hge 3) (hle 3)).2
-    have hIG := init_sum_pop f; have hLG := lad_sum_pop f
-    have hFG := fin_sum_pop f; have hSG := sg_sum_pop f
     have hB : B.get f + (⟨0, 0, 0, 0⟩ : Vec4 Nat).get f =
         (x4BaseLad 0).get f + (⟨27, 35, 36, 44⟩ : Vec4 Nat).get f * 255 +
         (⟨16, 16, 8, 8⟩ : Vec4 Nat).get f + (⟨1, 4, 4, 5⟩ : Vec4 Nat).get f * (r - 1) := by
       rcases fin4_cases f with rfl | rfl | rfl | rfl <;>
         (simp only [B, x4BaseSg, x4BaseSg0, x4BaseFin, x4BaseLad, Vec4.get, fid0_val, fid1_val,
           fid2_val, fid3_val]; omega)
-    have hdist : ∀ a b c d n : Nat, (a + b + c + d) * n = a * n + b * n + c * n + d * n := by
-      intro a b c d n; simp [Nat.add_mul]
-    rw [← hIG, ← hLG, ← hFG, ← hSG, hdist, hdist] at hB
-    unfold totPop; dsimp only [s] at h0 h1 h2 h3 ⊢
+    rw [← init_sum_pop f, ← lad_sum_pop f, ← fin_sum_pop f, ← sg_sum_pop f] at hB
+    simp only [Nat.add_mul] at hB
+    unfold totPop
     change countTokPop f ((x4Toks 0).take (q.get 0)) + countTokPop f ((x4Toks 1).take (q.get 1)) +
       countTokPop f ((x4Toks 2).take (q.get 2)) + countTokPop f ((x4Toks 3).take (q.get 3)) = _
-    rw [h0, h1, h2, h3]
-    simp only [Vec4.get, fid0_val, fid1_val, fid2_val, fid3_val] at hB ⊢; omega
+    rw [(w5_counts 0 f hr1 hr2 (hge 0) (hle 0)).2, (w5_counts 1 f hr1 hr2 (hge 1) (hle 1)).2,
+      (w5_counts 2 f hr1 hr2 (hge 2) (hle 2)).2, (w5_counts 3 f hr1 hr2 (hge 3) (hle 3)).2]
+    simp only [s, Vec4.get, fid0_val, fid1_val, fid2_val, fid3_val] at hB ⊢
+    omega
   · intro b Y he
     rcases he with ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ |
       ⟨r', hr', hL⟩ | ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ |
       ⟨rfl, hX, rfl, rfl⟩ | ⟨r', hr', hS⟩ | ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ |
       ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩
     · exfalso
-      simp [x4SgPos, x4SgStart, x4FinStart, x4LadStart, x4L, x4R, x4FinLen, x4SgR] at hlo hX; omega
+      simp [x4SgPos, x4SgStart, x4FinStart, x4LadStart, x4L, x4R, x4FinLen, x4SgR] at hlo hX
+      omega
     · exfalso
-      simp [x4SgPos, x4SgStart, x4FinStart, x4LadStart, x4L, x4R, x4FinLen, x4SgR] at hlo hX; omega
+      simp [x4SgPos, x4SgStart, x4FinStart, x4LadStart, x4L, x4R, x4FinLen, x4SgR] at hlo hX
+      omega
     · exfalso
-      simp [x4SgPos, x4SgStart, x4FinStart, x4LadStart, x4L, x4R, x4FinLen, x4SgR] at hlo hX; omega
+      simp [x4SgPos, x4SgStart, x4FinStart, x4LadStart, x4L, x4R, x4FinLen, x4SgR] at hlo hX
+      omega
     · exfalso
       rcases hL with ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ |
         ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ |
@@ -1821,13 +1863,15 @@ private theorem w6_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
       · exact absurd rfl hne3
     exact causal_sg_all_ge hc (r := 17) (by decide) hdisj
   have hge : ∀ c, s.get c ≤ q.get c := fun c => by
-    rw [hsGet]; rcases fin4_cases c with rfl | rfl | rfl | rfl
+    rw [hsGet]
+    rcases fin4_cases c with rfl | rfl | rfl | rfl
     · exact hAllLo.1
     · exact hAllLo.2.1
     · exact hAllLo.2.2.1
     · change x4SgPos 3 17 ≤ q.e3
       have h3 := hAllLo.2.2.2
-      simp [x4SgPos, x4SgR, x4TotLen, x4LastStart, x4LastLen] at h3 ⊢; omega
+      simp [x4SgPos, x4SgR, x4TotLen, x4LastStart, x4LastLen] at h3 ⊢
+      omega
   have hle : ∀ c, q.get c ≤ x4TotLen c := fun c => by
     rcases fin4_cases c with rfl | rfl | rfl | rfl
     · exact hb.1
@@ -1846,7 +1890,8 @@ private theorem w6_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
     · exact w6_toks_cert.2.2
     · exact absurd rfl hne3
   have hE : ∀ e ∈ w6Edges, e.2.1 ≤ (vec4Sub q s).get e.1 → e.2.2.2 ≤ (vec4Sub q s).get e.2.2.1 := by
-    intro e hm; simp only [w6Edges, List.mem_append] at hm
+    intro e hm
+    simp only [w6Edges, List.mem_append] at hm
     rcases hm with (hm1 | hm2) | hm3
     · have hS' := hc.2.2.2.2.2.2.2.2.2.2.2.1 17 (by decide)
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hm1
@@ -1871,7 +1916,8 @@ private theorem w6_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
         have := x4LastStart_eq cid; omega
       have hkeq : q.get cid = x4SgPos cid 18 + (q.get cid - x4SgPos cid 18) := by omega
       have hlen18 : (sgTpl false cid).length = (sgRoundToks 18 cid).length := by
-        rw [sgRoundToks_eq_shift, List.length_map]; rfl
+        rw [sgRoundToks_eq_shift, List.length_map]
+        rfl
       have hG : (x4Toks cid)[q.get cid]'hk =
           shiftTok ⟨(x4BaseSg 18).e0, (x4BaseSg 18).e1, (x4BaseSg 18).e2, (x4BaseSg 18).e3 - 4⟩
             ((sgTpl false cid)[q.get cid - x4SgPos cid 18]'(by rw [hlen18]; exact hloc)) := by
@@ -1880,7 +1926,9 @@ private theorem w6_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
           simp only [← hkeq]
         rw [h1, x4Toks_getElem_sg cid (r := 18) (by decide) hloc _]; rfl
       have hsub : q.get cid - s.get cid - x4SgR cid = q.get cid - x4SgPos cid 18 := by
-        rw [hsGet]; unfold x4SgPos; omega
+        rw [hsGet]
+        unfold x4SgPos
+        omega
       have hW : (w6Toks cid)[q.get cid - s.get cid]'hkW =
           shiftTok ⟨1, 4, 4, 5⟩
             ((sgTpl false cid)[q.get cid - x4SgPos cid 18]'(by rw [hlen18]; exact hloc)) := by
@@ -1915,7 +1963,8 @@ private theorem w6_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
           q.get cid - x4LastStart cid := by
         have : x4SgPos cid 17 ≤ x4LastStart cid := by
           have := x4LastStart_eq cid; unfold x4SgPos at this ⊢; omega
-        rw [hsGet]; omega
+        rw [hsGet]
+        omega
       have hW : (w6Toks cid)[q.get cid - s.get cid]'hkW =
           shiftTok ⟨2, 8, 8, 10⟩
             ((lastTpl cid)[q.get cid - x4LastStart cid]'(by rw [lastTpl_len]; exact hloc)) := by
@@ -1928,51 +1977,48 @@ private theorem w6_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
       exact shiftTok_rel (B := B) (D := ⟨2, 8, 8, 10⟩) ⟨fun _ _ h => h, fun _ _ h => h, fun _ _ h =>
         h⟩
   · intro f
-    have h0 := (w6_counts 0 f (hge 0) (hle 0)).1; have h1 := (w6_counts 1 f (hge 1) (hle 1)).1
-    have h2 := (w6_counts 2 f (hge 2) (hle 2)).1; have h3 := (w6_counts 3 f (hge 3) (hle 3)).1
-    have hIP := init_sum_push f; have hLP := lad_sum_push f
-    have hFP := fin_sum_push f; have hSP := sg_sum_push f
     have hB : B.get f + (⟨0, 0, 0, 4⟩ : Vec4 Nat).get f =
         (x4BaseLad 0).get f + (⟨27, 35, 36, 44⟩ : Vec4 Nat).get f * 255 +
         (⟨16, 16, 8, 12⟩ : Vec4 Nat).get f + (⟨1, 4, 4, 5⟩ : Vec4 Nat).get f * 17 := by
       rcases fin4_cases f with rfl | rfl | rfl | rfl <;> decide
-    have hdist : ∀ a b c d n : Nat, (a + b + c + d) * n = a * n + b * n + c * n + d * n := by
-      intro a b c d n; simp [Nat.add_mul]
-    rw [← hIP, ← hLP, ← hFP, ← hSP, hdist, hdist] at hB
-    unfold totPush; dsimp only [s] at h0 h1 h2 h3 ⊢
+    rw [← init_sum_push f, ← lad_sum_push f, ← fin_sum_push f, ← sg_sum_push f] at hB
+    simp only [Nat.add_mul] at hB
+    unfold totPush
     change x4InitFifoLens.get f + countTokPush f ((x4Toks 0).take (q.get 0)) +
       countTokPush f ((x4Toks 1).take (q.get 1)) + countTokPush f ((x4Toks 2).take (q.get 2)) +
       countTokPush f ((x4Toks 3).take (q.get 3)) = _
-    rw [h0, h1, h2, h3]
-    simp only [Vec4.get, fid0_val, fid1_val, fid2_val, fid3_val] at hB ⊢; omega
+    rw [(w6_counts 0 f (hge 0) (hle 0)).1, (w6_counts 1 f (hge 1) (hle 1)).1,
+      (w6_counts 2 f (hge 2) (hle 2)).1, (w6_counts 3 f (hge 3) (hle 3)).1]
+    simp only [s, Vec4.get, fid0_val, fid1_val, fid2_val, fid3_val] at hB ⊢
+    omega
   · intro f
-    have h0 := (w6_counts 0 f (hge 0) (hle 0)).2; have h1 := (w6_counts 1 f (hge 1) (hle 1)).2
-    have h2 := (w6_counts 2 f (hge 2) (hle 2)).2; have h3 := (w6_counts 3 f (hge 3) (hle 3)).2
-    have hIG := init_sum_pop f; have hLG := lad_sum_pop f
-    have hFG := fin_sum_pop f; have hSG := sg_sum_pop f
     have hB : B.get f + (⟨0, 0, 0, 0⟩ : Vec4 Nat).get f =
         (x4BaseLad 0).get f + (⟨27, 35, 36, 44⟩ : Vec4 Nat).get f * 255 +
         (⟨16, 16, 8, 8⟩ : Vec4 Nat).get f + (⟨1, 4, 4, 5⟩ : Vec4 Nat).get f * 17 := by
       rcases fin4_cases f with rfl | rfl | rfl | rfl <;> decide
-    have hdist : ∀ a b c d n : Nat, (a + b + c + d) * n = a * n + b * n + c * n + d * n := by
-      intro a b c d n; simp [Nat.add_mul]
-    rw [← hIG, ← hLG, ← hFG, ← hSG, hdist, hdist] at hB
-    unfold totPop; dsimp only [s] at h0 h1 h2 h3 ⊢
+    rw [← init_sum_pop f, ← lad_sum_pop f, ← fin_sum_pop f, ← sg_sum_pop f] at hB
+    simp only [Nat.add_mul] at hB
+    unfold totPop
     change countTokPop f ((x4Toks 0).take (q.get 0)) + countTokPop f ((x4Toks 1).take (q.get 1)) +
       countTokPop f ((x4Toks 2).take (q.get 2)) + countTokPop f ((x4Toks 3).take (q.get 3)) = _
-    rw [h0, h1, h2, h3]
-    simp only [Vec4.get, fid0_val, fid1_val, fid2_val, fid3_val] at hB ⊢; omega
+    rw [(w6_counts 0 f (hge 0) (hle 0)).2, (w6_counts 1 f (hge 1) (hle 1)).2,
+      (w6_counts 2 f (hge 2) (hle 2)).2, (w6_counts 3 f (hge 3) (hle 3)).2]
+    simp only [s, Vec4.get, fid0_val, fid1_val, fid2_val, fid3_val] at hB ⊢
+    omega
   · intro b Y he
     rcases he with ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ |
       ⟨r', hr', hL⟩ | ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ |
       ⟨rfl, hX, rfl, rfl⟩ | ⟨r', hr', hS⟩ | ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ |
       ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩
     · exfalso
-      simp [x4SgPos, x4SgStart, x4FinStart, x4LadStart, x4L, x4R, x4FinLen, x4SgR] at hlo hX; omega
+      simp [x4SgPos, x4SgStart, x4FinStart, x4LadStart, x4L, x4R, x4FinLen, x4SgR] at hlo hX
+      omega
     · exfalso
-      simp [x4SgPos, x4SgStart, x4FinStart, x4LadStart, x4L, x4R, x4FinLen, x4SgR] at hlo hX; omega
+      simp [x4SgPos, x4SgStart, x4FinStart, x4LadStart, x4L, x4R, x4FinLen, x4SgR] at hlo hX
+      omega
     · exfalso
-      simp [x4SgPos, x4SgStart, x4FinStart, x4LadStart, x4L, x4R, x4FinLen, x4SgR] at hlo hX; omega
+      simp [x4SgPos, x4SgStart, x4FinStart, x4LadStart, x4L, x4R, x4FinLen, x4SgR] at hlo hX
+      omega
     · exfalso
       rcases hL with ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ |
         ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ | ⟨rfl, hX, rfl, rfl⟩ |
@@ -1993,10 +2039,7 @@ private theorem w6_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q) {cid 
       have ⟨hY, hm⟩ := sg_popEdge_mem (s := s) (o0 := 13) (o1 := 12) (o2 := 12) (p1 :=
         12) rfl rfl rfl hS
       exact ⟨hY, List.mem_append_left _ hm⟩
-    · rw [hX]; exact ⟨by decide, by decide⟩
-    · rw [hX]; exact ⟨by decide, by decide⟩
-    · rw [hX]; exact ⟨by decide, by decide⟩
-    · rw [hX]; exact ⟨by decide, by decide⟩
+    all_goals (rw [hX]; exact ⟨by decide, by decide⟩)
 
 /-! ## 4. `x4TokOrder : TokOrderSpec` & Final FIFO2/3 Output Extraction -/
 
@@ -2010,29 +2053,35 @@ private theorem x4Tok_win_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q
     · have hRpos : 0 < x4R cid := by rcases fin4_cases cid with rfl | rfl | rfl | rfl <;> decide
       let r := (q.get cid - x4L cid) / x4R cid
       have hr1 : 1 ≤ r := by
-        dsimp only [r]; unfold x4LadStart at h1
+        dsimp only [r]
+        unfold x4LadStart at h1
         have : x4R cid * 1 ≤ q.get cid - x4L cid := by omega
         have := Nat.div_le_div_right (c := x4R cid) this
         rwa [Nat.mul_div_cancel_left 1 hRpos] at this
       have hr2 : r ≤ 253 := by
-        dsimp only [r]; unfold x4LadStart at h2
+        dsimp only [r]
+        unfold x4LadStart at h2
         have hlt : q.get cid - x4L cid < x4R cid * 254 := by omega
         have := Nat.div_lt_of_lt_mul hlt; omega
       have hlo : x4LadStart cid r ≤ q.get cid := by
-        dsimp only [r]; unfold x4LadStart
+        dsimp only [r]
+        unfold x4LadStart
         have := Nat.mul_div_le (q.get cid - x4L cid) (x4R cid)
         have hgeL : x4L cid ≤ q.get cid := by unfold x4LadStart at h1; omega
         omega
       have hhi : q.get cid < x4LadStart cid (r + 1) := by
-        dsimp only [r]; unfold x4LadStart
+        dsimp only [r]
+        unfold x4LadStart
         have hdm := Nat.div_add_mod (q.get cid - x4L cid) (x4R cid)
         have hmlt := Nat.mod_lt (q.get cid - x4L cid) hRpos
-        rw [Nat.mul_succ]; omega
+        rw [Nat.mul_succ]
+        omega
       exact w2_step hc hr1 hr2 hk hlo hhi
     · by_cases h3 : q.get cid < x4SgStart cid
       · exact w3_step hb hc hk (by omega) h3
       · have hne3 : cid ≠ 3 := by
-          intro h3'; subst h3'
+          intro h3'
+          subst h3'
           have : x4TotLen 3 = x4SgStart 3 := rfl
           omega
         by_cases h4 : q.get cid < x4SgPos cid 1
@@ -2057,24 +2106,29 @@ private theorem x4Tok_win_step {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q
               · exact absurd rfl hne3
             let r := (q.get cid - x4SgStart cid) / x4SgR cid
             have hr1 : 1 ≤ r := by
-              dsimp only [r]; unfold x4SgPos at h4
+              dsimp only [r]
+              unfold x4SgPos at h4
               have : x4SgR cid * 1 ≤ q.get cid - x4SgStart cid := by omega
               have := Nat.div_le_div_right (c := x4SgR cid) this
               rwa [Nat.mul_div_cancel_left 1 hSpos] at this
             have hr2 : r ≤ 17 := by
-              dsimp only [r]; unfold x4SgPos at h5
+              dsimp only [r]
+              unfold x4SgPos at h5
               have := Nat.div_lt_of_lt_mul (show q.get cid - x4SgStart cid < x4SgR cid *
                 18 by omega)
               omega
             have hlo : x4SgPos cid r ≤ q.get cid := by
-              dsimp only [r]; unfold x4SgPos
+              dsimp only [r]
+              unfold x4SgPos
               have := Nat.mul_div_le (q.get cid - x4SgStart cid) (x4SgR cid)
               omega
             have hhi : q.get cid < x4SgPos cid (r + 1) := by
-              dsimp only [r]; unfold x4SgPos
+              dsimp only [r]
+              unfold x4SgPos
               have hdm := Nat.div_add_mod (q.get cid - x4SgStart cid) (x4SgR cid)
               have hmlt := Nat.mod_lt (q.get cid - x4SgStart cid) hSpos
-              rw [Nat.mul_succ]; omega
+              rw [Nat.mul_succ]
+              omega
             exact w5_step hb hc hne3 hr1 hr2 hk hlo hhi
           · exact w6_step hb hc hne3 hk (by omega)
 
@@ -2086,10 +2140,10 @@ private theorem x4Tok_halt_only {cid : CoreId} {k : Nat} (hk : k < (x4Toks cid).
     (hh : (x4Toks cid)[k]'hk = .halt) :
     cid = 0 ∧ k + 1 = (x4Toks 0).length := by
   have hnotHalt : ∀ (ts : List IoTok), (ts.all fun t => t != .halt) = true →
-      ∀ (i : Nat) (hi : i < ts.length), ts[i]'hi ≠ .halt := by
-    intro ts hall i hi heq
+      ∀ (i : Nat) (hi : i < ts.length), ts[i]'hi ≠ .halt := fun ts hall i hi heq => by
     have h1 := List.all_eq_true.mp hall (ts[i]'hi) (List.getElem_mem hi)
-    rw [heq] at h1; cases h1
+    rw [heq] at h1
+    cases h1
   have hInit : ∀ c : CoreId, ((initToks c).all fun t => t != .halt) = true := fun c => by
     rcases fin4_cases c with rfl | rfl | rfl | rfl <;> decide
   have hFin : ∀ c : CoreId, ((finTpl c).all fun t => t != .halt) = true := fun c => by
@@ -2097,38 +2151,39 @@ private theorem x4Tok_halt_only {cid : CoreId} {k : Nat} (hk : k < (x4Toks cid).
   have hSg : ∀ b c, ((sgTpl b c).all fun t => t != .halt) = true := fun b c => by
     cases b <;> rcases fin4_cases c with rfl | rfl | rfl | rfl <;> decide
   have hLad : ∀ iter c (i : Nat) (hi : i < (ladTpl iter c).length),
-      (ladTpl iter c)[i]'hi ≠ .halt := by
-    intro iter c i hi heq
+      (ladTpl iter c)[i]'hi ≠ .halt := fun iter c i hi heq => by
     let isH : IoTok → Bool := fun t => match t with | .halt => true | _ => false
     have htag : (ladTpl iter c).map isH = (ladTpl 0 c).map isH := by
       rcases fin4_cases c with rfl | rfl | rfl | rfl <;>
         simp [isH, ladTpl, ladRoundToks, altPushPop, pushRange, popRange]
     have h0 : ((ladTpl 0 c).all fun t => t != .halt) = true := by
       rcases fin4_cases c with rfl | rfl | rfl | rfl <;> decide
-    have hget : ((ladTpl iter c).map isH)[i]'(by simp; exact hi) =
-        ((ladTpl 0 c).map isH)[i]'(by
-          simp; rw [ladTpl_len]; rw [ladTpl_len] at hi; exact hi) := by simp only [htag]
+    have hi0 : i < (ladTpl 0 c).length := by rwa [ladTpl_len, ← ladTpl_len iter]
+    have hget : ((ladTpl iter c).map isH)[i]'(by simp [hi]) =
+        ((ladTpl 0 c).map isH)[i]'(by simp [hi0]) := by simp only [htag]
     simp only [List.getElem_map, heq, isH] at hget
-    have hne0 := hnotHalt (ladTpl 0 c) h0 i (by rw [ladTpl_len]; rw [ladTpl_len] at hi; exact hi)
-    cases hti : (ladTpl 0 c)[i]'(by rw [ladTpl_len]; rw [ladTpl_len] at hi; exact hi) <;>
-      rw [hti] at hget hne0
+    have hne0 := hnotHalt (ladTpl 0 c) h0 i hi0
+    cases hti : (ladTpl 0 c)[i]'hi0 <;> rw [hti] at hget hne0
     all_goals first | (cases hget; done) | exact absurd rfl hne0
   have hgetIdx : ∀ {k' : Nat} (heq : k = k'), (x4Toks cid)[k']'(heq ▸ hk) = .halt := by
-    intro k' heq; subst heq; exact hh
+    rintro _ rfl
+    exact hh
   have hkTot : k < x4TotLen cid := by rwa [x4Toks_length] at hk
   by_cases h1 : k < x4L cid
   · rw [x4Toks_getElem_init cid h1 hk] at hh
     exact absurd hh (hnotHalt _ (hInit cid) k _)
   · by_cases h2 : k < x4FinStart cid
     · have hRpos : 0 < x4R cid := by rcases fin4_cases cid with rfl | rfl | rfl | rfl <;> decide
-      let r := (k - x4L cid) / x4R cid; let loc := (k - x4L cid) % x4R cid
+      let r := (k - x4L cid) / x4R cid
+      let loc := (k - x4L cid) % x4R cid
       have hr : r < 255 := by
-        dsimp only [r]; unfold x4FinStart x4LadStart at h2; exact Nat.div_lt_of_lt_mul (by omega)
+        unfold x4FinStart x4LadStart at h2
+        exact Nat.div_lt_of_lt_mul (by omega)
       have hloc : loc < x4R cid := Nat.mod_lt _ hRpos
-      have hkeq : k = x4LadStart cid r + loc := by
-        dsimp only [r, loc]; unfold x4LadStart; have := Nat.div_add_mod (k - x4L cid) (x4R cid)
-        omega
-      have h := hgetIdx hkeq
+      have h := hgetIdx (show k = x4LadStart cid r + loc by
+        dsimp only [r, loc, x4LadStart]
+        have := Nat.div_add_mod (k - x4L cid) (x4R cid)
+        omega)
       rw [x4Toks_getElem_lad cid hr hloc _, isHalt_shiftTok] at h
       exact absurd h (hLad (254 - r) cid loc _)
     · by_cases h3 : k < x4SgStart cid
@@ -2137,50 +2192,47 @@ private theorem x4Tok_halt_only {cid : CoreId} {k : Nat} (hk : k < (x4Toks cid).
         rw [x4Toks_getElem_fin cid hloc _, isHalt_shiftTok] at h
         exact absurd h (hnotHalt _ (hFin cid) _ _)
       · by_cases h4 : k < x4LastStart cid
-        · have hne3 : cid ≠ 3 := by intro h3'; subst h3'; exact h3 h4
+        · have hne3 : cid ≠ 3 := fun h3' => h3 (h3' ▸ h4)
           have hSpos : 0 < x4SgR cid := by
-            rcases fin4_cases cid with rfl | rfl | rfl | rfl
-            · decide
-            · decide
-            · decide
-            · exact absurd rfl hne3
-          let r := (k - x4SgStart cid) / x4SgR cid; let loc := (k - x4SgStart cid) % x4SgR cid
+            rcases fin4_cases cid with rfl | rfl | rfl | rfl <;>
+              first | decide | exact absurd rfl hne3
+          let r := (k - x4SgStart cid) / x4SgR cid
+          let loc := (k - x4SgStart cid) % x4SgR cid
           have hr : r < 19 := by
-            dsimp only [r]; rcases fin4_cases cid with rfl | rfl | rfl | rfl
-            · simp [x4LastStart, x4SgR] at h4 ⊢; omega
-            · simp [x4LastStart, x4SgR] at h4 ⊢; omega
-            · simp [x4LastStart, x4SgR] at h4 ⊢; omega
+            rcases fin4_cases cid with rfl | rfl | rfl | rfl
+            · dsimp only [r]; simp [x4LastStart, x4SgR] at h4 ⊢; omega
+            · dsimp only [r]; simp [x4LastStart, x4SgR] at h4 ⊢; omega
+            · dsimp only [r]; simp [x4LastStart, x4SgR] at h4 ⊢; omega
             · exact absurd rfl hne3
           have hloc : loc < (sgRoundToks r cid).length := by
-            dsimp only [r, loc]; rw [sgRoundToks_len]
+            dsimp only [r, loc]
+            rw [sgRoundToks_len]
             rcases fin4_cases cid with rfl | rfl | rfl | rfl
             · simp only [x4LastStart, x4SgR, fid0_val] at h4 ⊢; split <;> omega
             · simp only [x4LastStart, x4SgR, fid1_val] at h4 ⊢; split <;> omega
             · simp only [x4LastStart, x4SgR, fid2_val] at h4 ⊢; split <;> omega
             · exact absurd rfl hne3
-          have hkeq : k = x4SgPos cid r + loc := by
-            dsimp only [r, loc]; unfold x4SgPos
-            have := Nat.div_add_mod (k - x4SgStart cid) (x4SgR cid); omega
-          have h := hgetIdx hkeq
+          have h := hgetIdx (show k = x4SgPos cid r + loc by
+            dsimp only [r, loc, x4SgPos]
+            have := Nat.div_add_mod (k - x4SgStart cid) (x4SgR cid)
+            omega)
           rw [x4Toks_getElem_sg cid hr hloc _, isHalt_shiftTok] at h
           exact absurd h (hnotHalt _ (hSg (decide (r < 18)) cid) loc _)
         · have hloc : k - x4LastStart cid < x4LastLen cid := by unfold x4TotLen at hkTot; omega
           have h := hgetIdx (show k = x4LastStart cid + (k - x4LastStart cid) by omega)
           rw [x4Toks_getElem_last cid hloc _, isHalt_shiftTok] at h
           rcases fin4_cases cid with rfl | rfl | rfl | rfl
-          · have hlast0 : ∀ i (hi : i < (lastTpl 0).length), (lastTpl 0)[i]'hi = .halt → i =
-              38 := by
-              intro i hi heq
+          · have hlast0 : ∀ i (hi : i < (lastTpl 0).length), (lastTpl 0)[i]'hi = .halt →
+                i = 38 := fun i hi heq => by
               have hall : ((List.range 38).all fun j => (lastTpl 0).getD j .halt != .halt) = true :=
                 by decide
               by_cases h38 : i = 38
               · exact h38
-              · have hlt38 : i < 38 := by
-                  have : (lastTpl 0).length = 39 := rfl; omega
-                have hc1 := List.all_eq_true.mp hall i (List.mem_range.mpr hlt38)
-                have hg : (lastTpl 0).getD i .halt = (lastTpl 0)[i]'hi := by
-                  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]; rfl
-                rw [hg, heq] at hc1; cases hc1
+              · have hc1 := List.all_eq_true.mp hall i
+                  (List.mem_range.mpr (by have : (lastTpl 0).length = 39 := rfl; omega))
+                rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi, Option.getD_some,
+                  heq] at hc1
+                cases hc1
             have h38 := hlast0 (k - x4LastStart 0) _ h
             have htot0 : x4TotLen 0 = x4LastStart 0 + 39 := rfl
             exact ⟨rfl, by rw [x4Toks_length]; omega⟩
@@ -2192,57 +2244,51 @@ private theorem x4Tok_halt_only {cid : CoreId} {k : Nat} (hk : k < (x4Toks cid).
 
 public section
 
-/-- **Complete 4-Core X25519 Shape-Level Ordering Specification (`x4TokOrder`):**
-Proves arbitrary-interleaving FIFO mutual exclusion, exact stream-index matching, 11-bit event
-coherence, and unique Core-0 final halt across all 76,655 IO tokens. -/
 noncomputable def x4TokOrder : TokOrderSpec x4InitFifoLens x4Toks where
   ordInv := X4OrdInv
   ord_init := by
     have hLpos : ∀ c r, 0 < x4LadStart c r := fun c r => by
       have : 0 < x4L c := by rcases fin4_cases c with rfl | rfl | rfl | rfl <;> decide
-      unfold x4LadStart; omega
+      unfold x4LadStart
+      omega
     have hFpos : ∀ c, 0 < x4FinStart c := fun c => by
       rcases fin4_cases c with rfl | rfl | rfl | rfl <;> decide
     have hSpos : ∀ c, 0 < x4SgStart c := fun c => by
       rcases fin4_cases c with rfl | rfl | rfl | rfl <;> decide
     have hSgpos : ∀ c r, 0 < x4SgPos c r := fun c r => by
-      have := hSpos c; unfold x4SgPos; omega
+      have := hSpos c
+      unfold x4SgPos
+      omega
     have hLastpos : ∀ c, 0 < x4LastStart c := fun c => by
       rcases fin4_cases c with rfl | rfl | rfl | rfl <;> decide
     have h0 : ∀ {a : Nat} {P : Prop}, 0 < a → a ≤ 0 → P := fun h1 h2 => absurd h2 (by omega)
     have h0p : ∀ {a b : Nat} {P : Prop}, 0 < a → a + b ≤ 0 → P := fun h1 h2 => absurd h2 (by omega)
-    have h01 : ∀ {a b : Nat} {P : Prop}, 0 < b → a + b ≤ 0 → P := fun h1 h2 => absurd h2 (by omega)
-    refine ⟨⟨Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _⟩, ?_, ?_⟩
-    · refine ⟨h0 (by decide), h0 (by decide), h0 (by decide), h0 (by decide),
-        fun r _ => ⟨h01 (by decide), h01 (by decide), h01 (by decide), h01 (by decide),
-          h01 (by decide), h01 (by decide), h01 (by decide), h01 (by decide),
-          h01 (by decide), h01 (by decide), h01 (by decide), h01 (by decide),
-          h01 (by decide), h01 (by decide), h01 (by decide), h01 (by decide),
-          h01 (by decide), h01 (by decide), h01 (by decide),
-          h0 (hLpos 0 (r + 1)), h0 (hLpos 1 (r + 1)), h0 (hLpos 2 (r + 1)),
-          fun _ => h01 (by decide), fun _ => h01 (by decide)⟩,
-        h0p (hFpos 0), h0p (hFpos 1), h0p (hFpos 1), h0p (hFpos 0), h0p (hFpos 1),
-        h0p (hSpos 2),
-        fun r _ => ⟨fun _ => h0p (hSgpos 2 r), h0p (hSgpos 1 r), h0p (hSgpos 2 r),
-          h0p (hSgpos 0 r), h0p (hSgpos 0 r), h0p (hSgpos 1 r)⟩,
-        h0p (hLastpos 1), h0p (hLastpos 2), h0p (hLastpos 0), h0p (hLastpos 0)⟩
-    · intro b hb
+    have h01 : ∀ {a b : Nat} {P : Prop}, 0 < b → a + b ≤ 0 → P := fun _ h2 => absurd h2 (by omega)
+    refine ⟨⟨Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _⟩, ?_, fun b hb => by
       match b, hb with
-      | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ | 8, _ | 9, _ | 10, _ => decide
+      | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ | 8, _ | 9, _ | 10, _ => decide⟩
+    exact ⟨h0 (by decide), h0 (by decide), h0 (by decide), h0 (by decide),
+      fun r _ => ⟨h01 (by decide), h01 (by decide), h01 (by decide), h01 (by decide),
+        h01 (by decide), h01 (by decide), h01 (by decide), h01 (by decide),
+        h01 (by decide), h01 (by decide), h01 (by decide), h01 (by decide),
+        h01 (by decide), h01 (by decide), h01 (by decide), h01 (by decide),
+        h01 (by decide), h01 (by decide), h01 (by decide),
+        h0 (hLpos 0 (r + 1)), h0 (hLpos 1 (r + 1)), h0 (hLpos 2 (r + 1)),
+        fun _ => h01 (by decide), fun _ => h01 (by decide)⟩,
+      h0p (hFpos 0), h0p (hFpos 1), h0p (hFpos 1), h0p (hFpos 0), h0p (hFpos 1),
+      h0p (hSpos 2),
+      fun r _ => ⟨fun _ => h0p (hSgpos 2 r), h0p (hSgpos 1 r), h0p (hSgpos 2 r),
+        h0p (hSgpos 0 r), h0p (hSgpos 0 r), h0p (hSgpos 1 r)⟩,
+      h0p (hLastpos 1), h0p (hLastpos 2), h0p (hLastpos 0), h0p (hLastpos 0)⟩
   ord_step := fun q ev cid hk hinv _ => by
     dsimp only
     have hb' : X4Bounds (q.set cid (q.get cid + 1)) := by
       have hkTot : q.get cid < x4TotLen cid := by rwa [x4Toks_length] at hk
       rcases hinv.1 with ⟨b0, b1, b2, b3⟩
-      rcases fin4_cases cid with rfl | rfl | rfl | rfl
-      · change q.e0 < x4TotLen 0 at hkTot
-        exact ⟨by change q.e0 + 1 ≤ _; omega, b1, b2, b3⟩
-      · change q.e1 < x4TotLen 1 at hkTot
-        exact ⟨b0, by change q.e1 + 1 ≤ _; omega, b2, b3⟩
-      · change q.e2 < x4TotLen 2 at hkTot
-        exact ⟨b0, b1, by change q.e2 + 1 ≤ _; omega, b3⟩
-      · change q.e3 < x4TotLen 3 at hkTot
-        exact ⟨b0, b1, b2, by change q.e3 + 1 ≤ _; omega⟩
+      rcases fin4_cases cid with rfl | rfl | rfl | rfl <;>
+        (simp only [X4Bounds, Vec4.set, Vec4.get, Fin.val_zero, Fin.val_one, Fin.val_two,
+          show (3 : CoreId).val = 3 from rfl] at hkTot ⊢
+         exact ⟨by omega, by omega, by omega, by omega⟩)
     have ⟨hIdx, hPop⟩ := x4Tok_win_step hinv.1 hinv.2.1 hk
     have hEv := x4EvBit_step hinv hk
     have hNoPop : (∀ f idx, (x4Toks cid)[q.get cid]'hk ≠ .pop f idx) →
@@ -2254,30 +2300,20 @@ noncomputable def x4TokOrder : TokOrderSpec x4InitFifoLens x4Toks where
       obtain ⟨m, hw⟩ := x4WaitEdge_isWait hk he
       exact absurd hw (hnw m)
     cases htk : (x4Toks cid)[q.get cid]'hk with
-    | push f idx =>
+    | push f idx | pushAny f idx =>
       rw [htk] at hIdx hEv
-      intro _
-      exact ⟨hIdx, hb', x4Causal_step hinv.2.1 (hNoPop (by simp [htk])) (hNoWait (by simp [htk])),
-        hEv⟩
-    | pushAny f idx =>
-      rw [htk] at hIdx hEv
-      intro _
-      exact ⟨hIdx, hb', x4Causal_step hinv.2.1 (hNoPop (by simp [htk])) (hNoWait (by simp [htk])),
-        hEv⟩
+      exact fun _ => ⟨hIdx, hb',
+        x4Causal_step hinv.2.1 (hNoPop (by simp [htk])) (hNoWait (by simp [htk])), hEv⟩
     | pop f idx =>
       rw [htk] at hIdx hEv
-      intro hlt
-      exact ⟨hIdx, hb', x4Causal_step hinv.2.1 (hPop f idx htk hlt) (hNoWait (by simp [htk])), hEv⟩
-    | evSet mask =>
-      rw [htk] at hEv
-      exact ⟨hb', x4Causal_step hinv.2.1 (hNoPop (by simp [htk])) (hNoWait (by simp [htk])), hEv⟩
-    | evClr mask =>
+      exact fun hlt => ⟨hIdx, hb',
+        x4Causal_step hinv.2.1 (hPop f idx htk hlt) (hNoWait (by simp [htk])), hEv⟩
+    | evSet mask | evClr mask =>
       rw [htk] at hEv
       exact ⟨hb', x4Causal_step hinv.2.1 (hNoPop (by simp [htk])) (hNoWait (by simp [htk])), hEv⟩
     | evWait mask =>
       rw [htk] at hEv
-      intro hwait
-      exact ⟨hb', x4Causal_step hinv.2.1 (hNoPop (by simp [htk]))
+      exact fun hwait => ⟨hb', x4Causal_step hinv.2.1 (hNoPop (by simp [htk]))
         (fun _ _ he => x4Causal_evWait hinv hk htk hwait he), hEv⟩
     | halt =>
       rw [htk] at hEv
@@ -2285,10 +2321,8 @@ noncomputable def x4TokOrder : TokOrderSpec x4InitFifoLens x4Toks where
       exact ⟨rfl, hlen0, hb',
         x4Causal_step hinv.2.1 (hNoPop (by simp [htk])) (hNoWait (by simp [htk])), hEv⟩
 
-/-- Expose `x4TokOrder.ordInv` definitionally as `X4OrdInv`. -/
 theorem x4TokOrder_ordInv : x4TokOrder.ordInv = X4OrdInv := by rfl
 
-/-- Exact FIFO push/pop stream-index matching under `X4Bounds ∧ X4Causal` (unconditional). -/
 theorem x4Tok_idx_match {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q)
     {cid : CoreId} (hk : q.get cid < (x4Toks cid).length) :
     match (x4Toks cid)[q.get cid]'hk with
@@ -2297,9 +2331,7 @@ theorem x4Tok_idx_match {q : Vec4 Nat} (hb : X4Bounds q) (hc : X4Causal q)
     | _ => True :=
   (x4Tok_win_step hb hc hk).1
 
-/-- Whenever Core 0 reaches the end of its IO stream under `X4OrdInv`, all 4 cores are at
-    `x4TotLen`, yielding exact `FIFO2 = protocol4Out k u` and `FIFO3.length = 1`. -/
-theorem x4_done_fifo2_fifo3 {k u : List (BitVec 32)} (hk : k.length = 8) (hu : u.length = 8)
+theorem x4_done_fifo2_fifo3 {k u : List W32} (hk : k.length = 8) (hu : u.length = 8)
     {p : Vec4 Nat} {sh : BioSharedState}
     (hcomm : TokCommInv (x4Stream k u) x4InitFifoLens x4Toks x4TokOrder (x4FullTr k u) p sh)
     (hp0 : p.get 0 = (x4FullTr k u 0).length) :
@@ -2329,17 +2361,16 @@ theorem x4_done_fifo2_fifo3 {k u : List (BitVec 32)} (hk : k.length = 8) (hu : u
   have hq3 : q.e3 = x4TotLen 3 := by
     have hge := (x4Causal_sgStart_c0_to_all hC (by change x4SgStart 0 ≤ q.e0; rw [hq0]; decide)).2.2
     have hle := hB.2.2.2; omega
-  have hdist : ∀ a b c d n : Nat, (a + b + c + d) * n = a * n + b * n + c * n + d * n := by
-    intro a b c d n; simp [Nat.add_mul]
+  have hdist : ∀ a b c d n : Nat, (a + b + c + d) * n = a * n + b * n + c * n + d * n :=
+    fun _ _ _ _ _ => by simp [Nat.add_mul]
   have hTotP : ∀ f : FifoId, totPush x4InitFifoLens x4Toks q f =
       x4BaseLast.get f + (⟨9, 2, 10, 9⟩ : Vec4 Nat).get f := fun f => by
     have hEq (c : CoreId) : countTokPush f ((x4Toks c).take (x4TotLen c)) =
         initPushTot c f + ladPushTot c f * 255 + finPushTot c f +
         sgPushTot c f * 18 + sg18PushTot c f + countTokPush f (lastTpl c) := by
       have h := x4Toks_take_push_last c f (loc := x4LastLen c) (Nat.le_refl _)
-      rw [show (lastTpl c).take (x4LastLen c) = lastTpl c by rw [← lastTpl_len c, List.take_length]]
-        at h
-      exact h
+      rwa [show (lastTpl c).take (x4LastLen c) = lastTpl c by
+        rw [← lastTpl_len c, List.take_length]] at h
     change x4InitFifoLens.get f + countTokPush f ((x4Toks 0).take q.e0) +
       countTokPush f ((x4Toks 1).take q.e1) + countTokPush f ((x4Toks 2).take q.e2) +
       countTokPush f ((x4Toks 3).take q.e3) = _
@@ -2357,9 +2388,8 @@ theorem x4_done_fifo2_fifo3 {k u : List (BitVec 32)} (hk : k.length = 8) (hu : u
         initPopTot c f + ladPopTot c f * 255 + finPopTot c f +
         sgPopTot c f * 18 + sg18PopTot c f + countTokPop f (lastTpl c) := by
       have h := x4Toks_take_pop_last c f (loc := x4LastLen c) (Nat.le_refl _)
-      rw [show (lastTpl c).take (x4LastLen c) = lastTpl c by rw [← lastTpl_len c, List.take_length]]
-        at h
-      exact h
+      rwa [show (lastTpl c).take (x4LastLen c) = lastTpl c by
+        rw [← lastTpl_len c, List.take_length]] at h
     change countTokPop f ((x4Toks 0).take q.e0) + countTokPop f ((x4Toks 1).take q.e1) +
       countTokPop f ((x4Toks 2).take q.e2) + countTokPop f ((x4Toks 3).take q.e3) = _
     rw [hq0, hq1, hq2, hq3, hEq 0, hEq 1, hEq 2, hEq 3]
@@ -2375,12 +2405,14 @@ theorem x4_done_fifo2_fifo3 {k u : List (BitVec 32)} (hk : k.length = 8) (hu : u
     omega
   obtain ⟨_, hlen2, _, hent2⟩ := hSl ⟨2, by decide⟩
   obtain ⟨_, hlen3, _, _⟩ := hSl ⟨3, by decide⟩
-  have hP2 := hTotP ⟨2, by decide⟩; have hG2 := hTotG ⟨2, by decide⟩
-  have hP3 := hTotP ⟨3, by decide⟩; have hG3 := hTotG ⟨3, by decide⟩
+  have hP2 := hTotP ⟨2, by decide⟩
+  have hG2 := hTotG ⟨2, by decide⟩
   have hf2Len : (sh.fifos.get ⟨2, by decide⟩).entries.length = 8 := by
-    rw [hlen2, hP2, hG2]; simp [Vec4.get]
+    rw [hlen2, hP2, hG2]
+    simp [Vec4.get]
   have hf3Len : (sh.fifos.get ⟨3, by decide⟩).entries.length = 1 := by
-    rw [hlen3, hP3, hG3]; simp [Vec4.get]
+    rw [hlen3, hTotP ⟨3, by decide⟩, hTotG ⟨3, by decide⟩]
+    simp [Vec4.get]
   have houtLen : (protocol4Out k u).length = 8 := by
     rw [← VexPerspective.bytesToWords32_words32ToBytes k,
       ← VexPerspective.bytesToWords32_words32ToBytes u,
@@ -2399,7 +2431,8 @@ theorem x4_done_fifo2_fifo3 {k u : List (BitVec 32)} (hk : k.length = 8) (hu : u
     have hu' := drv_clearU4_len hu
     have hLadLen2 : ∀ n st, st.x2.length = 8 → st.z2.length = 8 → st.x3.length = 8 →
         st.z3.length = 8 → (ladLoopStream (clampK4 k) (clearU4 u) n st 2).length = 36 * n := by
-      intro n; induction n with
+      intro n
+      induction n with
       | zero => intros; rfl
       | succ m ih =>
         intro st hx2 hz2 hx3 hz3
@@ -2410,17 +2443,17 @@ theorem x4_done_fifo2_fifo3 {k u : List (BitVec 32)} (hk : k.length = 8) (hu : u
         have hch : (ladStreamChunk st (ladder4Round (clearU4 u) (scalarBitMask (clampK4 k) m) st)
           2).length = 36 := by
           simp only [ladStreamChunk, fid2_val, List.length_map, List.length_append,
-            List.length_cons,
-            List.length_nil, rot7, hx2, hl.2.2.2.2.1]
-        rw [hch]; omega
+            List.length_cons, List.length_nil, rot7, hx2, hl.2.2.2.2.1]
+        omega
     have hSgLen2 : ∀ n z, (sgLoopStream z n 2).length = 4 * n := by
-      intro n; induction n with
+      intro n
+      induction n with
       | zero => intros; rfl
       | succ m ih =>
         intro z
         rw [sgLoopStream, List.length_append, ih z]
         have : (sgRoundStreamChunk m (sg4Step m (sg4Run z m)) 2).length = 4 := rfl
-        rw [this]; omega
+        omega
     have hl255 := drv_ladder4Loop_lens 255 (k' := clampK4 k) hu' (st := ladder4Init (clearU4 u))
       rfl rfl hu' rfl
     let pref := (clearU4 u).map some ++
@@ -2437,30 +2470,27 @@ theorem x4_done_fifo2_fifo3 {k u : List (BitVec 32)} (hk : k.length = 8) (hu : u
           (ladder4FinalZ2 (clampK4 k) (clearU4 u))
           (feFreeze8 (ladder4FinalZ2 (clampK4 k) (clearU4 u))) 2).length = 8 := by
         simp [finStreamChunk, ladder4After255, hl255.1]
-      rw [hfin2]; decide
+      rw [hfin2]
+      decide
     have hEq2 : x4Stream k u 2 = pref ++ lastStreamChunk k u 2 := by
-      unfold x4Stream; simp only [pref, fid2_val, List.append_assoc]
+      unfold x4Stream
+      simp only [pref, fid2_val, List.append_assoc]
     have hidx : totPop x4Toks q 2 + i = pref.length + (2 + i) := by
-      rw [hG2, hprefLen]; simp [Vec4.get]; omega
-    rw [hEq2, hidx]
-    have hge : pref.length ≤ pref.length + (2 + i) := Nat.le_add_right _ _
+      rw [hG2, hprefLen]
+      simp [Vec4.get]
+      omega
     have hlt2 : pref.length + (2 + i) < (pref ++ lastStreamChunk k u 2).length := by
       have hlc : (lastStreamChunk k u 2).length = 2 + (protocol4Out k u).length := by
-        simp [lastStreamChunk]; omega
-      rw [@List.length_append _ pref (lastStreamChunk k u 2), hlc]; omega
-    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt2, Option.getD_some,
-      List.getElem_append_right hge]
-    have hsub : pref.length + (2 + i) - pref.length = 2 + i := Nat.add_sub_cancel_left _ _
-    simp only [hsub, lastStreamChunk, fid2_val]
+        simp [lastStreamChunk]
+        omega
+      rw [@List.length_append _ pref (lastStreamChunk k u 2), hlc]
+      omega
+    rw [hEq2, hidx, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt2, Option.getD_some,
+      List.getElem_append_right (Nat.le_add_right _ _)]
+    simp only [Nat.add_sub_cancel_left, lastStreamChunk, fid2_val]
     have hgetCons2 : ∀ {α : Type} (a b : α) (xs : List α) (j : Nat) (hj : j < xs.length),
-        (a :: b :: xs)[2 + j]'(by simp; omega) = xs[j]'hj := by
-      intro α a b xs j hj
-      simp [Nat.add_comm]
-    have hmapGet : ∀ {α β : Type} (f : α → β) (xs : List α) (j : Nat) (hj : j < xs.length),
-        (xs.map f)[j]'(by simp; exact hj) = f (xs.get ⟨j, hj⟩) := by
-      intro α β f xs j hj
-      rw [List.getElem_map, List.get_eq_getElem]
-    rw [hgetCons2 _ _ _ i (by simp; exact hi2), hmapGet]
+        (a :: b :: xs)[2 + j]'(by simp; omega) = xs[j]'hj := fun _ _ _ _ _ => by simp [Nat.add_comm]
+    rw [hgetCons2 _ _ _ i (by simp [hi2]), List.getElem_map, List.get_eq_getElem]
   rw [hS2] at hget
   simpa [List.get_eq_getElem] using hget
 

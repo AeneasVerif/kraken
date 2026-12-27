@@ -6,13 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_3Bio.KahnExecSafeGcd
 
-/-!
-# Full 3-Core Execution Composition (`X25519_3Bio.KahnExec`)
-
-Composes `KahnExecLadder` (255-round Montgomery ladder) and `KahnExecSafeGcd` (20-round SafeGCD
-for both `z % p25519 ≠ 0` and `z % p25519 = 0`) into `x25519_3core_full_exec`.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_3Bio
@@ -29,16 +22,13 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Concurrency
 
 @[expose] public section
 
-/-- Complete execution bundle for `x25519_3bio` (Stage A + Stage B + Ladder255 + SafeGCD20 +
-Freeze + Finish + Stage C + Park) for a fixed `(kW, uW, bio0, clk0)`. -/
 structure FullExecData where
-  x1W : List (BitVec 32)
+  x1W : List W32
   rds : Fin 255 → LadderRoundData
   sgFin : SgFinishBundle
 
-/-- Core 0 Stage B event list built from `clk0` and `FullExecData`. -/
 noncomputable def c0StageBEvsOf (clk0 : BitVec 30) (d : FullExecData) :
-    List (BitVec 32 × CommEvent) :=
+    List (W32 × CommEvent) :=
   c0StageBInitEvs clk0 d.x1W ++
   (List.ofFn fun i : Fin 255 =>
     let r := d.rds i
@@ -51,8 +41,7 @@ noncomputable def c0StageBEvsOf (clk0 : BitVec 30) (d : FullExecData) :
   c0SgRoundLastEvs d.sgFin.uLast d.sgFin.vLast d.sgFin.fSign ++
   c0StageBFinishEvs d.sgFin.zInv d.sgFin.outW 0#32
 
-/-- Core 1 post-startup event list built from `FullExecData`. -/
-noncomputable def c1PostEvsOf (d : FullExecData) : List (BitVec 32 × CommEvent) :=
+noncomputable def c1PostEvsOf (d : FullExecData) : List (W32 × CommEvent) :=
   (List.ofFn fun i : Fin 255 =>
     let r := d.rds i
     c1LadderRoundEvs r.mask r.x3W r.x2W r.x3New r.z2W r.z3W r.z2New r.aW r.daW
@@ -64,8 +53,7 @@ noncomputable def c1PostEvsOf (d : FullExecData) : List (BitVec 32 × CommEvent)
     c1SgRoundFullEvs s.u s.v s.q s.r s.f0' s.g0').flatten ++
   c1SgRoundLastEvs d.sgFin.uLast d.sgFin.vLast
 
-/-- Core 2 post-startup event list built from `FullExecData`. -/
-noncomputable def c2PostEvsOf (d : FullExecData) : List (BitVec 32 × CommEvent) :=
+noncomputable def c2PostEvsOf (d : FullExecData) : List (W32 × CommEvent) :=
   (List.ofFn fun i : Fin 255 =>
     let r := d.rds i
     c2LadderRoundEvs r.mask (ladderEvBit i.1) r.z3W r.x3New r.z2W r.bW r.cbW r.daW).flatten ++
@@ -80,7 +68,7 @@ noncomputable def c2PostEvsOf (d : FullExecData) : List (BitVec 32 × CommEvent)
 
 end
 
-private theorem cswap_mod_helper {a b : List (BitVec 32)} {sw x y : Nat}
+private theorem cswap_mod_helper {a b : List W32} {sw x y : Nat}
     (ha : a.length = 8) (hb : b.length = 8) (hsw : sw < 2)
     (hmx : limbs32Val a % p25519 = x % p25519)
     (hmy : limbs32Val b % p25519 = y % p25519) :
@@ -95,13 +83,7 @@ private theorem cswap_mod_helper {a b : List (BitVec 32)} {sw x y : Nat}
 
 public section
 
-/-- **Master Per-Core Execution Composition (`x25519_3core_full_exec`):**
-Given any 8-word `(kW, uW)` and ready 3-core `bio0`, constructs:
-1. `clk0`-independent startup prefixes for C0 (`StageA`), C1 (`Start`), C2 (`Start`), and
-2. For every `clk0 : BitVec 30`, a complete `FullExecData` bundle executing C0 through Stage B +
-   arbitrary-`clk1` Stage C halt, C1 & C2 to permanent park, with
-   `d.sgFin.outCanon = VexPerspective.x25519SpecWords kW uW`. -/
-theorem x25519_3core_full_exec {kW uW : List (BitVec 32)} {bio0 : BioSystem}
+theorem x25519_3core_full_exec {kW uW : List W32} {bio0 : BioSystem}
     (hkLen : kW.length = 8) (huLen : uW.length = 8)
     (hReady : CryptoBioReadyState 7#4 (TargetImemsLoaded .x25519_3bio) bio0) :
     let x1W := clearTopBitWords uW
@@ -146,13 +128,11 @@ theorem x25519_3core_full_exec {kW uW : List (BitVec 32)} {bio0 : BioSystem}
   obtain ⟨c2A, im2A, he2A, hld2A, ht2A, hp2A, hpc2A, hsp2A, hZ3_2A, hX1_2A, hIt2A, hEv2A⟩ :=
     c2_start_to_loop_exec hld2 hc2R.2.1 hc2R.2.2.1 hc2R.1 hx1Len
   refine ⟨c0A, c1A, c2A, im0A, im1A, im2A, he0A, he1A, he2A, fun clk0 => ?_⟩
-  -- Stage B init on Core 0
   obtain ⟨c0L0, im0L0, he0BInit, hld0L0, ht0L0, hp0L0, hpc0L0, hsp0L0, hX2_L0,
     hKL0, hKwL0, hInL0, hSwL0, hKpL0, hCycL0, hEvL0⟩ :=
     c0_stageB_init_exec (clk0 := clk0) hld0A ht0A hp0A hpc0A hsp0A
   rw [hU0A] at he0BInit
   rw [hK0A] at hKL0 hKwL0
-  -- 255-round Montgomery ladder across Cores 0, 1, 2
   obtain ⟨rds, c0F, c1F, c2F, im0F, im1F, im2F, hRdLens, he0L, he1L, he2L,
     hld0F, hld1F, hld2F, ht0F, hp0F, hsp0F, hpc0F, ht1F, hp1F, hsp1F, hpc1F,
     ht2F, hp2F, hsp2F, hpc2F, _, hSwF, hCycF, _, _, _, _, _, _, hStSwF,
@@ -168,7 +148,6 @@ theorem x25519_3core_full_exec {kW uW : List (BitVec 32)} {bio0 : BioSystem}
   generalize hStDef : ladderLoop (clampScalarNat (limbs32Val kW)) (decodeUNat (limbs32Val uW)) 255
       ⟨1, 0, decodeUNat (limbs32Val uW), 1, 0⟩ = stF at hStEq
   rw [hStEq] at hSwF hStSwF hModX2F hModZ2F hModX3F hModZ3F
-  -- Final swap + SafeGCD init on Cores 1, 2, 0
   let finalMask := 0#32 - BitVec.ofNat 32 stF.swap
   let x2W := readWords im0F 0x0f6c#32 8
   let x3W := readWords im1F 0x0f9c#32 8
@@ -211,10 +190,9 @@ theorem x25519_3core_full_exec {kW uW : List (BitVec 32)} {bio0 : BioSystem}
   let x2Fin := List.zipWith (fun a b => a ^^^ ((b ^^^ a) &&& finalMask)) x2W x3W
   let zTarget := (cswapNat stF.swap stF.z2 stF.z3).1
   have hgValEq : limbs32Val gW = zTarget % p25519 := hgVal.trans hZ2FinMod
-  -- 20-round SafeGCD (split on `zTarget % p25519 = 0` vs `≠ 0`) + Finish
   have hSgAndFinish :
-      ∃ (sgFull : Fin 19 → SgFullRoundData) (uLast vLast fSign : BitVec 32)
-        (zInv outW outCanon : List (BitVec 32))
+      ∃ (sgFull : Fin 19 → SgFullRoundData) (uLast vLast fSign : W32)
+        (zInv outW outCanon : List W32)
         (c0B c1End c2End : BioCoreState) (im0B im1End im2End : Imem),
         zInv.length = 8 ∧ outW.length = 8 ∧ outCanon.length = 8 ∧
         outCanon = x25519SpecWords kW uW ∧
@@ -250,7 +228,6 @@ theorem x25519_3core_full_exec {kW uW : List (BitVec 32)} {bio0 : BioSystem}
           (by rw [hG0S1, hgValEq, hz0]; rfl) ht1S1 hp1S1 hpc1S1 hsp1S1 hIt1S hM1S hF1S
           (by rw [hG1S, hg0Mod, hgValEq, hz0]; rfl)
           ht2S1 hp2S1 hpc2S1 hsp2S1 hD2S hE2S hBd2S hBe2S hIt2S
-      -- Finish: break `zInv` / `outW` cycle via `c2_finish_zInv_eq`
       obtain ⟨zInv, _, _, _, hzInvLen, _, hzInvVal, _, he2Dum, _, _, _, _, _⟩ :=
         c2_finish_out_exec (fSign := fSign) (outIn := z8) hld2Sg ht2Sg hp2Sg hpc2Sg hsp2Sg rfl
       obtain ⟨outW, c0B, im0B, houtLen, houtMod, he0Fin, hld0B, ht0B, hp0B, hpc0B, hsp0B, hCycB⟩ :=

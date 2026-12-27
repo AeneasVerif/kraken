@@ -6,15 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_3Bio.KahnExec
 
-/-!
-# Global FIFO Streams, Skeleton Match & `hAtClk0` Bridge (`X25519_3Bio.KahnStream`)
-
-Defines the exact 4-channel global FIFO stream for `FullExecData`, proves the generic
-`evsToSpec` + `evsNl` → `TraceMatchesSpec` bridge, proves skeleton equality for all 3 cores,
-and discharges `hAtClk0` (all 4 FIFOs empty and C1/C2 in their `clk0`-independent startup
-prefixes at C0's `idxClk0`).
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_3Bio
@@ -27,13 +18,10 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective
 
 /-! ## 1. Global 4-FIFO Stream Definitions -/
 
-/-- Rotate an 8-word list to `[w7, w0, w1, w2, w3, w4, w5, w6]`. -/
-noncomputable def rot7Get (ws : List (BitVec 32)) (j : Nat) : BitVec 32 :=
+noncomputable def rot7Get (ws : List W32) (j : Nat) : W32 :=
   if j = 0 then ws.getD 7 0#32 else ws.getD (j - 1) 0#32
 
-/-- Global FIFO 0 word stream (`kW`, 255 ladder rounds, final swap `x3W`, `gW`, 20 SG rounds,
-`zInv`, C2 ack `0#32`). -/
-noncomputable def fifo0Word (kW : List (BitVec 32)) (d : FullExecData) (i : Nat) : BitVec 32 :=
+noncomputable def fifo0Word (kW : List W32) (d : FullExecData) (i : Nat) : W32 :=
   if i < 8 then kW.getD i 0#32
   else if h1 : i < 4088 then
     let r := (i - 8) / 16
@@ -51,9 +39,7 @@ noncomputable def fifo0Word (kW : List (BitVec 32)) (d : FullExecData) (i : Nat)
   else if i < 4190 then d.sgFin.zInv.getD (i - 4182) 0#32
   else 0#32
 
-/-- Global FIFO 1 word stream (`uW`, `x1W`, 255 ladder rounds, final swap `mask + x2W`, `g0`,
-19 SG rounds `(f0', g0')`). -/
-noncomputable def fifo1Word (uW : List (BitVec 32)) (d : FullExecData) (i : Nat) : BitVec 32 :=
+noncomputable def fifo1Word (uW : List W32) (d : FullExecData) (i : Nat) : W32 :=
   if i < 8 then uW.getD i 0#32
   else if i < 16 then d.x1W.getD (i - 8) 0#32
   else if h1 : i < 6391 then
@@ -72,9 +58,7 @@ noncomputable def fifo1Word (uW : List (BitVec 32)) (d : FullExecData) (i : Nat)
     if (i - 6401) % 2 = 0 then s.f0' else s.g0'
   else 0#32
 
-/-- Global FIFO 2 word stream (`x1W`, 255 ladder rounds, final swap `mask + z2Fin`, 20 SG rounds,
-`fSign`, `outW`, final canonical 8-word `outCanon` at `8519..8526`). -/
-noncomputable def fifo2Word (d : FullExecData) (i : Nat) : BitVec 32 :=
+noncomputable def fifo2Word (d : FullExecData) (i : Nat) : W32 :=
   if i < 8 then d.x1W.getD i 0#32
   else if h1 : i < 8423 then
     let r := (i - 8) / 33
@@ -98,9 +82,7 @@ noncomputable def fifo2Word (d : FullExecData) (i : Nat) : BitVec 32 :=
   else if i < 8527 then d.sgFin.outCanon.getD (i - 8519) 0#32
   else 0#32
 
-/-- Global FIFO 3 word stream (255 ladder rounds `z3 + cb + eW`, final swap `z3W`, and final
-cycle count word at `6128`). -/
-noncomputable def fifo3Word (clk0 clk1 : BitVec 30) (d : FullExecData) (i : Nat) : BitVec 32 :=
+noncomputable def fifo3Word (clk0 clk1 : BitVec 30) (d : FullExecData) (i : Nat) : W32 :=
   if h1 : i < 6120 then
     let r := i / 24
     let j := i % 24
@@ -111,9 +93,8 @@ noncomputable def fifo3Word (clk0 clk1 : BitVec 30) (d : FullExecData) (i : Nat)
   else if i < 6128 then d.sgFin.z3W.getD (i - 6120) 0#32
   else (((0#2 ++ clk1) - (0#2 ++ clk0)) <<< 2).ushiftRight 2
 
-/-- Unified 4-FIFO global word stream from `(kW, uW, clk0, clk1, d)`. -/
-noncomputable def dataStream (kW uW : List (BitVec 32)) (clk0 clk1 : BitVec 30)
-    (d : FullExecData) (f : FifoId) (i : Nat) : BitVec 32 :=
+noncomputable def dataStream (kW uW : List W32) (clk0 clk1 : BitVec 30)
+    (d : FullExecData) (f : FifoId) (i : Nat) : W32 :=
   match f.val with
   | 0 => fifo0Word kW d i
   | 1 => fifo1Word uW d i
@@ -122,12 +103,10 @@ noncomputable def dataStream (kW uW : List (BitVec 32)) (clk0 clk1 : BitVec 30)
 
 /-! ## 2. Non-Local Event Filter & `TraceMatchesSpec` Bridge -/
 
-/-- Filter concrete events to non-local `CommEvent`s. -/
-noncomputable def evsNl (evs : List (BitVec 32 × CommEvent)) : List CommEvent :=
+noncomputable def evsNl (evs : List (W32 × CommEvent)) : List CommEvent :=
   (evs.map Prod.snd).filter fun e => evToTag e != .local
 
-/-- Non-local event payload check at non-local index `k` on core `cid`. -/
-def NlEvOk (stream : FifoId → Nat → BitVec 32) (clk0 clk1 : BitVec 30)
+def NlEvOk (stream : FifoId → Nat → W32) (clk0 clk1 : BitVec 30)
     (cid : Fin 3) (k : Nat) : CommEvent → Prop
   | .local => True
   | .push f v => v = stream f (nlPushIdx cid f k)
@@ -138,7 +117,6 @@ def NlEvOk (stream : FifoId → Nat → BitVec 32) (clk0 clk1 : BitVec 30)
   | .readClk c => cid.val = 0 ∧ c = if k = 17 then clk0 else clk1
   | .halt => True
 
-/-- Segment-wise non-local payload predicate starting at index `base`. -/
 def NlSegOk (P : Nat → CommEvent → Prop) (base : Nat) (l : List CommEvent) : Prop :=
   ∀ (j : Nat) (hj : j < l.length), P (base + j) (l[j]'hj)
 
@@ -146,7 +124,7 @@ end
 
 public section
 
-theorem dataStream_init0 {kW uW : List (BitVec 32)} (clk0 clk1 : BitVec 30) (d : FullExecData)
+theorem dataStream_init0 {kW uW : List W32} (clk0 clk1 : BitVec 30) (d : FullExecData)
     (hk : kW.length = 8) :
     streamSlice (dataStream kW uW clk0 clk1 d 0) 0 8 = kW := by
   apply List.ext_getElem
@@ -159,7 +137,7 @@ theorem dataStream_init0 {kW uW : List (BitVec 32)} (clk0 clk1 : BitVec 30) (d :
     simp only [hi, ↓reduceIte, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h2,
       Option.getD_some]
 
-theorem dataStream_init1 {kW uW : List (BitVec 32)} (clk0 clk1 : BitVec 30) (d : FullExecData)
+theorem dataStream_init1 {kW uW : List W32} (clk0 clk1 : BitVec 30) (d : FullExecData)
     (hu : uW.length = 8) :
     streamSlice (dataStream kW uW clk0 clk1 d 1) 0 8 = uW := by
   apply List.ext_getElem
@@ -172,7 +150,7 @@ theorem dataStream_init1 {kW uW : List (BitVec 32)} (clk0 clk1 : BitVec 30) (d :
     simp only [hi, ↓reduceIte, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h2,
       Option.getD_some]
 
-theorem dataStream_clk1_indep (kW uW : List (BitVec 32)) (clk0 clk1 clk1' : BitVec 30)
+theorem dataStream_clk1_indep (kW uW : List W32) (clk0 clk1 clk1' : BitVec 30)
     (d : FullExecData) (f : FifoId) (i : Nat) (h : f = 3 → i < 6128) :
     dataStream kW uW clk0 clk1 d f i = dataStream kW uW clk0 clk1' d f i := by
   rcases f with ⟨v, hv⟩
@@ -187,7 +165,7 @@ theorem dataStream_clk1_indep (kW uW : List (BitVec 32)) (clk0 clk1 clk1' : BitV
     · simp only [h1, ↓reduceDIte, hlt, ↓reduceIte]
   | _ + 4 => omega
 
-theorem dataStream_out (kW uW : List (BitVec 32)) (clk0 clk1 : BitVec 30) (d : FullExecData)
+theorem dataStream_out (kW uW : List W32) (clk0 clk1 : BitVec 30) (d : FullExecData)
     (hlen : d.sgFin.outCanon.length = 8) :
     streamSlice (dataStream kW uW clk0 clk1 d 2) 8519 (8519 + 8) = d.sgFin.outCanon := by
   apply List.ext_getElem
@@ -204,17 +182,17 @@ theorem dataStream_out (kW uW : List (BitVec 32)) (clk0 clk1 : BitVec 30) (d : F
     simp only [hlo, ↓reduceIte, ↓reduceDIte, show 8519 + i - 8519 = i by omega,
       List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h2, Option.getD_some]
 
-theorem evsNl_append (a b : List (BitVec 32 × CommEvent)) :
+theorem evsNl_append (a b : List (W32 × CommEvent)) :
     evsNl (a ++ b) = evsNl a ++ evsNl b := by
   simp [evsNl, List.map_append, List.filter_append]
 
-theorem evsNl_flatten (bs : List (List (BitVec 32 × CommEvent))) :
+theorem evsNl_flatten (bs : List (List (W32 × CommEvent))) :
     evsNl bs.flatten = (bs.map evsNl).flatten := by
   induction bs with
   | nil => rfl
   | cons b rest ih => simp [List.flatten_cons, evsNl_append, ih]
 
-theorem evsNl_of_allLocal {evs : List (BitVec 32 × CommEvent)} (h : AllLocalEvs evs) :
+theorem evsNl_of_allLocal {evs : List (W32 × CommEvent)} (h : AllLocalEvs evs) :
     evsNl evs = [] := by
   unfold evsNl
   rw [List.filter_eq_nil_iff]
@@ -296,12 +274,12 @@ private theorem filter_getElem_of_pred {α : Type} (p : α → Bool) :
     · simp [hpa]
       exact ⟨hlt, heq⟩
 
-private theorem evsNl_eq_of_tags {evs : List (BitVec 32 × CommEvent)} {i : Nat}
+private theorem evsNl_eq_of_tags {evs : List (W32 × CommEvent)} {i : Nat}
     (hi : i < evs.length) (hne : evToTag (evs[i]'hi).2 ≠ .local) :
     let tags := evs.map fun e => evToTag e.2
     ∃ hlt : nonLocBefore tags i < (evsNl evs).length,
       (evsNl evs)[nonLocBefore tags i]'hlt = (evs[i]'hi).2 := by
-  have hmap : ∀ l : List (BitVec 32 × CommEvent),
+  have hmap : ∀ l : List (W32 × CommEvent),
       (nonLoc (l.map fun e => evToTag e.2)).length = (evsNl l).length := fun l => by
     unfold nonLoc evsNl
     induction l with
@@ -365,17 +343,16 @@ theorem nonLocBefore_c0_clk1_eq :
   rw [hTake]
   omega
 
-/-- Generic bridge: `evsToSpec` match + `NlSegOk` yields full `TraceMatchesSpec` for `cid`. -/
-theorem traceMatchesSpec_of_spec_and_nl (stream : FifoId → Nat → BitVec 32)
+theorem traceMatchesSpec_of_spec_and_nl (stream : FifoId → Nat → W32)
     (clk0 clk1 : BitVec 30) (cid : Fin 3)
-    (evs : List (BitVec 32 × CommEvent))
+    (evs : List (W32 × CommEvent))
     (hSpec : evsToSpec evs = evsToSpec
       (match cid.val with | 0 => c0RefAll | 1 => c1RefAll | _ => c2RefAll))
     (hNl : NlSegOk (NlEvOk stream clk0 clk1 cid) 0 (evsNl evs)) :
     TraceMatchesSpec x25519StaticKahn3 stream clk0 clk1 cid
       (match cid.val with | 0 => c0Pcs | 1 => c1Pcs | _ => c2Pcs)
       (match cid.val with | 0 => c0Tags | 1 => c1Tags | _ => c2Tags) evs := by
-  have hAux : ∀ (ref : List (BitVec 32 × CommEvent))
+  have hAux : ∀ (ref : List (W32 × CommEvent))
       (hTags : (match cid.val with | 0 => c0Tags | 1 => c1Tags | _ => c2Tags) =
         ref.map fun e => evToTag e.2)
       (hTags0 : cid = 0 → ref.map (fun e => evToTag e.2) = c0Tags),
@@ -471,21 +448,21 @@ theorem traceMatchesSpec_of_spec_and_nl (stream : FifoId → Nat → BitVec 32)
 
 /-! ## 3. Skeleton Match (`evsToSpec`) for Cores `0, 1, 2` -/
 
-theorem evsToSpec_append (a b : List (BitVec 32 × CommEvent)) :
+theorem evsToSpec_append (a b : List (W32 × CommEvent)) :
     evsToSpec (a ++ b) = evsToSpec a ++ evsToSpec b := by
   simp [evsToSpec, List.map_append]
 
-theorem evsToSpec_flatten (bs : List (List (BitVec 32 × CommEvent))) :
+theorem evsToSpec_flatten (bs : List (List (W32 × CommEvent))) :
     evsToSpec bs.flatten = (bs.map evsToSpec).flatten := by
   induction bs with
   | nil => rfl
   | cons b rest ih => simp [List.flatten_cons, evsToSpec_append, ih]
 
-private theorem evsToSpec_list8_map {f : BitVec 32 → List (BitVec 32 × CommEvent)}
+private theorem evsToSpec_list8_map {f : W32 → List (W32 × CommEvent)}
     (hf : ∀ x y, evsToSpec (f x) = evsToSpec (f y))
-    (g : List (BitVec 32) → List (BitVec 32 × CommEvent))
+    (g : List W32 → List (W32 × CommEvent))
     (hNil : g [] = []) (hCons : ∀ w ws, g (w :: ws) = f w ++ g ws)
-    {a b : List (BitVec 32)} (ha : a.length = b.length) :
+    {a b : List W32} (ha : a.length = b.length) :
     evsToSpec (g a) = evsToSpec (g b) := by
   induction a generalizing b with
   | nil =>
@@ -498,11 +475,11 @@ private theorem evsToSpec_list8_map {f : BitVec 32 → List (BitVec 32 × CommEv
     | cons y ys =>
       rw [hCons, hCons, evsToSpec_append, evsToSpec_append, hf x y, ih (Nat.succ.inj ha)]
 
-private theorem evsToSpec_list2_map {f : BitVec 32 → BitVec 32 → List (BitVec 32 × CommEvent)}
+private theorem evsToSpec_list2_map {f : W32 → W32 → List (W32 × CommEvent)}
     (hf : ∀ x1 y1 x2 y2, evsToSpec (f x1 y1) = evsToSpec (f x2 y2))
-    (g : List (BitVec 32) → List (BitVec 32) → List (BitVec 32 × CommEvent))
+    (g : List W32 → List W32 → List (W32 × CommEvent))
     (hNil : ∀ b, g [] b = []) (hCons : ∀ x xs y ys, g (x :: xs) (y :: ys) = f x y ++ g xs ys)
-    {a1 b1 a2 b2 : List (BitVec 32)} (h1 : a1.length = b1.length) (h2 : a1.length = a2.length)
+    {a1 b1 a2 b2 : List W32} (h1 : a1.length = b1.length) (h2 : a1.length = a2.length)
     (h3 : a2.length = b2.length) :
     evsToSpec (g a1 b1) = evsToSpec (g a2 b2) := by
   induction a1 generalizing b1 a2 b2 with
@@ -520,7 +497,7 @@ private theorem evsToSpec_list2_map {f : BitVec 32 → BitVec 32 → List (BitVe
     rw [hCons, hCons, evsToSpec_append, evsToSpec_append, hf x1 y1 x2 y2,
       ih (Nat.succ.inj h1) (Nat.succ.inj h2) (Nat.succ.inj h3)]
 
-theorem c0StageAEvs_spec {kW uW : List (BitVec 32)} (hk : kW.length = 8) (hu : uW.length = 8) :
+theorem c0StageAEvs_spec {kW uW : List W32} (hk : kW.length = 8) (hu : uW.length = 8) :
     evsToSpec (c0StageAEvs kW uW) = evsToSpec c0RefStageA := by
   unfold c0RefStageA c0StageAEvs
   simp only [evsToSpec_append]
@@ -530,7 +507,7 @@ theorem c0StageAEvs_spec {kW uW : List (BitVec 32)} (hk : kW.length = 8) (hu : u
     (0x0b6c#32, .local)]) (fun _ _ _ _ => rfl) c0PopKuLoopEvs (fun _ => rfl) (fun _ _ _ _ => rfl)
     (hk.trans hu.symm) (hk.trans (by rfl)) rfl
 
-theorem c0StageAEvs_len {kW uW : List (BitVec 32)} (hk : kW.length = 8) (hu : uW.length = 8) :
+theorem c0StageAEvs_len {kW uW : List W32} (hk : kW.length = 8) (hu : uW.length = 8) :
     (c0StageAEvs kW uW).length = c0RefStageA.length := by
   have := congrArg List.length (c0StageAEvs_spec hk hu)
   simpa [evsToSpec] using this
@@ -550,7 +527,7 @@ theorem c0StageBEvsOf_spec (clk0 : BitVec 30) (d : FullExecData)
     unfold c0RefStageBInit c0StageBInitEvs
     simp only [evsToSpec_append, hBcast]
     rfl
-  have hP0 : ∀ {a b : List (BitVec 32)}, a.length = 8 → b.length = 8 →
+  have hP0 : ∀ {a b : List W32}, a.length = 8 → b.length = 8 →
       evsToSpec (c0P0LoopEvs (a.drop 1) (b.drop 1)) =
       evsToSpec (c0P0LoopEvs (z8.drop 1) (z8.drop 1)) := fun ha hb =>
     evsToSpec_list2_map (f := fun x2 x3 => [(0x0bf2#32, .local), (0x0bf4#32, .push 1 x2),
@@ -588,7 +565,7 @@ theorem c0StageBEvsOf_spec (clk0 : BitVec 30) (d : FullExecData)
       (0x0e18#32, .pop 0 x3)] ++ c0LocEvs [0x0e1a, 0x0e1c, 0x0e1e, 0x0e20, 0x0e22, 0x0e24, 0x0e26])
       (fun _ _ _ _ => rfl) c0FswLoopEvs (fun _ => rfl) (fun _ _ _ _ => rfl)
       (by simp [hsx2, hsx3]) (by simp [hsx2, z8]) (by simp [z8])
-  have hPopF0 : ∀ {ws : List (BitVec 32)}, ws.length = 8 →
+  have hPopF0 : ∀ {ws : List W32}, ws.length = 8 →
       evsToSpec (c0PopF0Evs ws) = evsToSpec (c0PopF0Evs z8) := fun hw => by
     unfold c0PopF0Evs
     simp only [evsToSpec_append]
@@ -638,7 +615,7 @@ theorem c0StageCEvs_spec (clk0 clk1 : BitVec 30) :
     evsToSpec (c0StageCEvs clk0 clk1) = evsToSpec c0RefStageC := by
   simp only [c0RefStageC, c0StageCEvs, evsToSpec, List.map, evToTag]
 
-theorem c1StartToLoopEvs_spec {x1W : List (BitVec 32)} (hx1 : x1W.length = 8) :
+theorem c1StartToLoopEvs_spec {x1W : List W32} (hx1 : x1W.length = 8) :
     evsToSpec (c1StartToLoopEvs 1#32 x1W) = evsToSpec c1RefStart := by
   unfold c1RefStart c1StartToLoopEvs
   simp only [evsToSpec_append]
@@ -647,7 +624,7 @@ theorem c1StartToLoopEvs_spec {x1W : List (BitVec 32)} (hx1 : x1W.length = 8) :
     (0x0c16#32, .local), (0x0c1a#32, .local), (0x0c1c#32, .local), (0x0c1e#32, .local)])
     (fun _ _ => rfl) c1PopX1LoopEvs rfl (fun _ _ => rfl) (hx1.trans rfl)
 
-theorem c1StartToLoopEvs_len {x1W : List (BitVec 32)} (hx1 : x1W.length = 8) :
+theorem c1StartToLoopEvs_len {x1W : List W32} (hx1 : x1W.length = 8) :
     (c1StartToLoopEvs 1#32 x1W).length = c1RefStart.length := by
   have := congrArg List.length (c1StartToLoopEvs_spec hx1)
   simpa [evsToSpec] using this
@@ -723,7 +700,7 @@ theorem c1All_spec (d : FullExecData) (hx1 : d.x1W.length = 8)
   rw [← evsToSpec_append, hFsw]
   simp only [List.append_assoc]
 
-theorem c2StartToLoopEvs_spec {x1W : List (BitVec 32)} (hx1 : x1W.length = 8) :
+theorem c2StartToLoopEvs_spec {x1W : List W32} (hx1 : x1W.length = 8) :
     evsToSpec (c2StartToLoopEvs x1W) = evsToSpec c2RefStart := by
   unfold c2RefStart c2StartToLoopEvs
   simp only [evsToSpec_append]
@@ -732,7 +709,7 @@ theorem c2StartToLoopEvs_spec {x1W : List (BitVec 32)} (hx1 : x1W.length = 8) :
     (0x0a76#32, .local), (0x0a7a#32, .local), (0x0a7c#32, .local), (0x0a7e#32, .local)])
     (fun _ _ => rfl) c2InitLoopEvs rfl (fun _ _ => rfl) (hx1.trans rfl)
 
-theorem c2StartToLoopEvs_len {x1W : List (BitVec 32)} (hx1 : x1W.length = 8) :
+theorem c2StartToLoopEvs_len {x1W : List W32} (hx1 : x1W.length = 8) :
     (c2StartToLoopEvs x1W).length = c2RefStart.length := by
   have := congrArg List.length (c2StartToLoopEvs_spec hx1)
   simpa [evsToSpec] using this
@@ -760,7 +737,7 @@ theorem c2All_spec (d : FullExecData) (hx1 : d.x1W.length = 8)
     unfold c2RefLadderRound c2LadderRoundEvs
     simp only [evsToSpec_append, hPz, hPx, hC, hMul, hCb, hDa]
     rfl
-  have hPop18 : ∀ {ws : List (BitVec 32)}, ws.length = 8 →
+  have hPop18 : ∀ {ws : List W32}, ws.length = 8 →
       evsToSpec (c2PopX18Evs ws) = evsToSpec (c2PopX18Evs z8) := fun hw => by
     unfold c2PopX18Evs
     simp only [evsToSpec_append]
@@ -768,7 +745,7 @@ theorem c2All_spec (d : FullExecData) (hx1 : d.x1W.length = 8)
     exact evsToSpec_list8_map (f := fun w => [(0x0e2a#32, .pop 2 w), (0x0e2c#32, .local),
       (0x0e30#32, .local), (0x0e32#32, .local), (0x0e34#32, .local)]) (fun _ _ => rfl)
       c2PopX18LoopEvs rfl (fun _ _ => rfl) (hw.trans rfl)
-  have hPush16 : ∀ {ws : List (BitVec 32)}, ws.length = 8 →
+  have hPush16 : ∀ {ws : List W32}, ws.length = 8 →
       evsToSpec (c2PushX16Evs ws) = evsToSpec (c2PushX16Evs z8) := fun hw => by
     unfold c2PushX16Evs
     simp only [evsToSpec_append]
