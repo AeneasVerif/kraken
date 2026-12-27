@@ -35,16 +35,16 @@ bio_crypto_image! x25519_3core_c2 "x25519_3core_c2.S" 196
   "f1ee81eca79b71217eef251c7f7f236607fa1dfa71490bbf6139d96a3b8195a9"
 
 bio_crypto_image! x25519_4core_c0 "x25519_4core_c0.S" 204
-  "b6039fd47e6c0acf96a25752a010586caa66a7d2218ad11930e44a8f6176a90d"
+  "49bd1df893ec9df7b309ff3c3ed3aa964fec72d8d10b476793eb0bd307bae7c2"
 
 bio_crypto_image! x25519_4core_c1 "x25519_4core_c1.S" 236
-  "e52790b52f732f674d922538bffac70979037697c08883f153e41e1992278f26"
+  "26a2d7e332a371aef6ff0fd49a926e822d722cb9221aca2d74a41e7bb5f5a51f"
 
 bio_crypto_image! x25519_4core_c2 "x25519_4core_c2.S" 200
-  "f5774161c17d7a0dc8fe063a099b8ec63c9c7fd7e7fdeb483b8ac5906579966e"
+  "9fe6e6c22393737955e5e51a9f4ae1364488e12ceab7c5e9bd8b6116c168c038"
 
 bio_crypto_image! x25519_4core_c3 "x25519_4core_c3.S" 156
-  "773380b466fabf7b38ee17e6527a592f7c41dfed10aefef90172e319c36d10db"
+  "2ad02e8660f9e52154ee896cc205c2aa9b9af0e27b22e9f2d2dc25abbd33eaed"
 
 /-- All 8 finalized Baochip-1x BIO X25519 binary images. -/
 def allX25519Images : List BioCryptoImage :=

@@ -558,8 +558,8 @@ fe_sub_x18_b:
 .endm
     .balign 4
 fe_sub_x19_a:
-    mv      x18, a2             /* 2B (0->2) push CB[7] (live in a2!) FIRST! */
-    mv      a3, x19             /* 2B (2->0) pop DA[7] SECOND! */
+    mv      a3, x19             /* 2B (0->2) pop DA[7] FIRST (causally proves C2 drained A & ev_aa)! */
+    mv      x18, a2             /* 2B (2->0) push CB[7] (live in a2!) SECOND! */
     sltu    t0, a3, a2          /* 4B (0) */
     sub     a3, a3, a2          /* 2B (0->2) */
     slli    t0, t0, 1           /* 2B (2->0) */

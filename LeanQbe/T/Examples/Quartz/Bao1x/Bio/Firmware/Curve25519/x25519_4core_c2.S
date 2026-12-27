@@ -45,12 +45,12 @@ main:
     addi    t1, t1, -1
     bnez    t1, .Lc2_init_x
 
-    /* Init 128(sp) = (254 << 7) | 0x2A = 32554 = (8 << 12) - 214 (even iter: bits 1, 3, 5) */
+    /* Init 128(sp) = (254 << 9) | 0xAA = 130218 = (32 << 12) - 854 (even iter: bits 1, 3, 5, 7) */
     .balign 4
     .option norvc
-    lui     a0, 8
+    lui     a0, 32
     .option rvc
-    addi    a0, a0, -214
+    addi    a0, a0, -854
     sw      a0, 128(sp)
 
     .balign 4
@@ -68,19 +68,18 @@ main:
     .option rvc
     jal     ra, fe_sub_x18_b    /* 4B (0->0) */
 
-    /* Phase 3+4: DA = pop(A <- FIFO2) * D -> 32(sp), register-fed s = DA + pop(CB <- FIFO2) & push DA -> FIFO3 -> fe_sqr -> x3' at 0(sp)! */
+    /* Phase 3+4: DA = pop(A <- FIFO2) * D -> 32(sp), wait ev_aa_done (bits 5 & 6 = mask 96) BEFORE pushing DA -> x19
+     * (causally proves C1 pushed B[0..7] -> x19 & drained AA[0..7] <- x17!), then fe_add_x18 -> fe_sqr -> x3'! */
     addi    a0, sp, 32          /* 2B (0->2) */
     addi    a2, sp, 32          /* 2B (2->0) */
     jal     ra, fe_mul          /* 4B (0->0) returns a0 = sp+32 (&DA[0]), a2 = DA[7]! */
-    jal     ra, fe_add_x18      /* 4B (0->0) tail-chains straight into fe_sqr -> 0(sp)! */
-
-    /* [CONCURRENCY] Wait on 2-bit alternating ev_aa_done (bits 5 & 6 = mask 96) BEFORE pushing split z3' -> x17! */
     .option norvc
-    lw      a0, 128(sp)         /* 4B (0->0) */
+    lw      a3, 128(sp)         /* 4B (0->0) preserve a0=sp+32, a2=DA[7]! */
     .option rvc
-    andi    a2, a0, 96          /* 4B (0->0) 32 (even) or 64 (odd) */
-    mv      x27, a2             /* 2B (0->2) */
-    mv      a0, x30             /* 2B (2->0) wait for C1 to drain AA[0..7] from x17! */
+    andi    a4, a3, 96          /* 4B (0->0) 32 (even) or 64 (odd) */
+    mv      x27, a4             /* 2B (0->2) */
+    mv      a3, x30             /* 2B (2->0) wait for C1 to push B[0..7] & drain AA[0..7]! */
+    jal     ra, fe_add_x18      /* 4B (0->0) tail-chains straight into fe_sqr -> 0(sp)! */
 
     /* (3,3,2) Split z3' = x1 * t: pop t[2..4] directly from FIFO2, compute rows 2..4 -> stream 11w -> FIFO1! */
     .option norvc
@@ -93,11 +92,11 @@ main:
     lw      a0, 128(sp)         /* 4B (0->0) */
     .option rvc
     andi    a2, a0, 6           /* 4B (0->0) b_cur_barrier (2 or 4) */
-    xori    a3, a0, 0x7E        /* 4B (0->0) flip bits 1..6 */
+    xori    a3, a0, 0x1FE       /* 4B (0->0) flip bits 1..8 */
     .option norvc
     mv      x27, a2             /* 4B (0->0) */
     .option rvc
-    addi    a0, a3, -128        /* 4B (0->0) ((iter - 1) << 7) | next_b_cur_all */
+    addi    a0, a3, -512        /* 4B (0->0) ((iter - 1) << 9) | next_b_cur_all */
     sw      a0, 128(sp)         /* 2B (0->2) */
     mv      a1, x30             /* 2B (2->0) wait for C3 barrier! */
     bgez    a0, .Lc2_loop       /* 4B (0->0) */
