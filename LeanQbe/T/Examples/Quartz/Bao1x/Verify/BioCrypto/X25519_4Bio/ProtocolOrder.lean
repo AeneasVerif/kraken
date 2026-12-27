@@ -7,19 +7,6 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio.ProtocolToks
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio.ProtocolFlags
 
-/-!
-# 4-Core X25519 Shape-Only Ordering Invariant & Unblocked Wave (`ProtocolOrder`)
-
-Constructs:
-1. Closed-form token indexing and prefix push/pop counts for `x4Toks cid` across all 5 phases
-   (Init, 255 Montgomery ladder rounds, Fin+SafeGCD Init, 19 SafeGCD rounds, Last+Output).
-2. `x4TokOrder : TokOrderSpec ⟨8, 8, 0, 0⟩ x4Toks` proving arbitrary-interleaving FIFO mutual
-   exclusion, exact stream-index matching, and exact 11-bit event coherence via a verified
-   local-window causal-bound decision procedure (`decide` over 6 finite windows).
-3. `x4IoWave : List CoreId` + `x4IoWave_unblocked` + `x4IoWave_reaches_c0_end` + final FIFO2/3
-   output slice extraction.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio
@@ -30,38 +17,28 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa
 
 @[expose] public section
 
-/-- Initial FIFO preload lengths: 8 words of `k` in FIFO0, 8 words of `u` in FIFO1. -/
 def x4InitFifoLens : Vec4 Nat := ⟨8, 8, 0, 0⟩
 
-/-- Per-core token length of `initToks`. -/
 def x4L (cid : CoreId) : Nat :=
   match cid.val with | 0 => 41 | 1 => 9 | 2 => 8 | _ => 8
 
-/-- Per-core token length of one Montgomery ladder round (`ladRoundToks`). -/
 def x4R (cid : CoreId) : Nat :=
   match cid.val with | 0 => 74 | 1 => 61 | 2 => 73 | _ => 89
 
-/-- Per-core starting token index of ladder round `r` (`0 ≤ r ≤ 255`). -/
 def x4LadStart (cid : CoreId) (r : Nat) : Nat := x4L cid + x4R cid * r
 
-/-- Per-core starting token index of `finInitToks`. -/
 def x4FinStart (cid : CoreId) : Nat := x4LadStart cid 255
 
-/-- Per-core token length of `finInitToks`. -/
 def x4FinLen (cid : CoreId) : Nat :=
   match cid.val with | 0 => 34 | 1 => 38 | 2 => 16 | _ => 16
 
-/-- Per-core starting token index of `sgLoopToks`. -/
 def x4SgStart (cid : CoreId) : Nat := x4FinStart cid + x4FinLen cid
 
-/-- Per-core token length of one interior SafeGCD round (`r < 18`). -/
 def x4SgR (cid : CoreId) : Nat :=
   match cid.val with | 0 => 13 | 1 => 12 | 2 => 12 | _ => 0
 
-/-- Per-core starting token index of SafeGCD round `r` (`0 ≤ r ≤ 18`). -/
 def x4SgPos (cid : CoreId) (r : Nat) : Nat := x4SgStart cid + x4SgR cid * r
 
-/-- Per-core starting token index of `sgLastToks`. -/
 def x4LastStart (cid : CoreId) : Nat :=
   match cid.val with
   | 0 => x4SgStart 0 + 19 * 13
@@ -69,18 +46,15 @@ def x4LastStart (cid : CoreId) : Nat :=
   | 2 => x4SgStart 2 + 19 * 12
   | _ => x4SgStart 3
 
-/-- Per-core token length of `sgLastToks`. -/
 def x4LastLen (cid : CoreId) : Nat :=
   match cid.val with | 0 => 39 | 1 => 3 | 2 => 10 | _ => 0
 
-/-- Total IO token count of `x4Toks cid`. -/
 def x4TotLen (cid : CoreId) : Nat := x4LastStart cid + x4LastLen cid
 
 end
 
 @[expose] public section
 
-/-- Shift a single `IoTok`'s FIFO stream index by `b : Vec4 Nat`. -/
 def shiftTok (b : Vec4 Nat) : IoTok → IoTok
   | .push f i => .push f (b.get f + i)
   | .pushAny f i => .pushAny f (b.get f + i)
@@ -109,11 +83,9 @@ theorem countTokPop_take_map_shiftTok (b : Vec4 Nat) (f : FifoId) (ts : List IoT
     countTokPop f ((ts.map (shiftTok b)).take k) = countTokPop f (ts.take k) := by
   rw [← List.map_take, countTokPop_map_shiftTok]
 
-/-- Base-0 template for one ladder round (`p = 0` for even `iter`, `p = 1` for odd `iter`). -/
 def ladTpl (p : Nat) (cid : CoreId) : List IoTok :=
   ladRoundToks p ⟨0, 0, 0, 0⟩ cid
 
-/-- Base-0 template for `finInitToks`. -/
 def finTpl (cid : CoreId) : List IoTok :=
   match cid.val with
   | 0 => altPushPop 2 0 0 0 8 ++ [.evClr 128#24, .evSet 1024#24] ++ popRange 0 8 8 ++
@@ -123,7 +95,6 @@ def finTpl (cid : CoreId) : List IoTok :=
   | 2 => altPushPop 0 2 0 0 8
   | _ => altPopPush 3 1 0 0 8
 
-/-- Base-0 template for one SafeGCD round (`lt18 = true` for `r < 18`, `false` for `r = 18`). -/
 def sgTpl (lt18 : Bool) (cid : CoreId) : List IoTok :=
   match cid.val with
   | 0 =>
@@ -138,7 +109,6 @@ def sgTpl (lt18 : Bool) (cid : CoreId) : List IoTok :=
     [.pop 2 0, .pop 2 1, .push 3 4, .evSet 512#24, .pop 2 2, .pop 2 3]
   | _ => []
 
-/-- Base-0 template for `sgLastToks`. -/
 def lastTpl (cid : CoreId) : List IoTok :=
   match cid.val with
   | 0 =>
@@ -202,25 +172,20 @@ theorem ladRoundToks_eq_shift (iter : Nat) (b : Vec4 Nat) (cid : CoreId) :
     ladRoundToks iter b cid = (ladTpl iter cid).map (shiftTok b) := by
   rcases b with ⟨b0, b1, b2, b3⟩
   rcases fin4_cases cid with rfl | rfl | rfl | rfl
-  · simp only [ladTpl, ladRoundToks, fid0_val, List.map_append, List.map_cons, List.map_nil,
-      shiftTok, altPushPop_shift, pushRange_shift, popRange_shift, Vec4.get, fid1_val, fid2_val,
-      fid3_val, Nat.add_zero]
-  · simp only [ladTpl, ladRoundToks, fid1_val, List.map_append, List.map_cons, List.map_nil,
-      shiftTok, altPushPop_shift, pushRange_shift, popRange_shift, Vec4.get, fid0_val, fid3_val,
-      Nat.add_zero]
-  · simp only [ladTpl, ladRoundToks, fid2_val, List.map_append, List.map_cons, List.map_nil,
-      shiftTok, altPushPop_shift, pushRange_shift, popRange_shift, Vec4.get, fid0_val, fid1_val,
-      fid3_val, Nat.add_zero]
-  · simp only [ladTpl, ladRoundToks, fid3_val, List.map_append, List.map_cons, List.map_nil,
-      shiftTok, altPushPop_shift, pushRange_shift, popRange_shift, Vec4.get, fid0_val, fid1_val,
-      fid2_val, Nat.add_zero]
+  · simp_map [ladTpl, ladRoundToks, fid0_val, shiftTok, altPushPop_shift, pushRange_shift,
+    popRange_shift, Vec4.get, fid1_val, fid2_val, fid3_val, Nat.add_zero]
+  · simp_map [ladTpl, ladRoundToks, fid1_val, shiftTok, altPushPop_shift, pushRange_shift,
+    popRange_shift, Vec4.get, fid0_val, fid3_val, Nat.add_zero]
+  · simp_map [ladTpl, ladRoundToks, fid2_val, shiftTok, altPushPop_shift, pushRange_shift,
+    popRange_shift, Vec4.get, fid0_val, fid1_val, fid3_val, Nat.add_zero]
+  · simp_map [ladTpl, ladRoundToks, fid3_val, shiftTok, altPushPop_shift, pushRange_shift,
+    popRange_shift, Vec4.get, fid0_val, fid1_val, fid2_val, Nat.add_zero]
 
 theorem finInitToks_eq_shift (cid : CoreId) :
     finInitToks cid = (finTpl cid).map (shiftTok x4BaseFin) := by
   rcases fin4_cases cid with rfl | rfl | rfl | rfl <;>
-    simp only [finInitToks, finTpl, fid0_val, fid1_val, fid2_val, fid3_val, List.map_append,
-      List.map_cons, List.map_nil, shiftTok, altPushPop_shift, altPopPush_shift, pushRange_shift,
-      popRange_shift, Vec4.get, Nat.add_zero]
+    simp_map [finInitToks, finTpl, fid0_val, fid1_val, fid2_val, fid3_val, shiftTok,
+      altPushPop_shift, altPopPush_shift, pushRange_shift, popRange_shift, Vec4.get, Nat.add_zero]
 
 theorem sgRoundToks_eq_shift (r : Nat) (cid : CoreId) :
     sgRoundToks r cid =
@@ -243,8 +208,8 @@ theorem sgRoundToks_eq_shift (r : Nat) (cid : CoreId) :
     · simp only [sgRoundToks, sgTpl, fid0_val, fid1_val, h18, ↓reduceIte, decide_false,
         Bool.false_eq_true, List.map_append, List.map_cons, List.map_nil, shiftTok, Vec4.get,
         Nat.add_zero]
-  · simp only [sgRoundToks, sgTpl, fid2_val, fid3_val, List.map_append,
-      List.map_cons, List.map_nil, shiftTok, popRange_shift, Vec4.get, Nat.add_zero]
+  · simp_map [sgRoundToks, sgTpl, fid2_val, fid3_val, shiftTok, popRange_shift, Vec4.get,
+    Nat.add_zero]
     have h4 : (x4BaseSg r).e3 - 4 + 4 = (x4BaseSg r).e3 := by omega
     rw [h4]
   · rfl
@@ -252,9 +217,8 @@ theorem sgRoundToks_eq_shift (r : Nat) (cid : CoreId) :
 theorem sgLastToks_eq_shift (cid : CoreId) :
     sgLastToks cid = (lastTpl cid).map (shiftTok x4BaseLast) := by
   rcases fin4_cases cid with rfl | rfl | rfl | rfl <;>
-    simp only [sgLastToks, lastTpl, fid0_val, fid1_val, fid2_val, fid3_val, List.map_append,
-      List.map_cons, List.map_nil, shiftTok, pushRange_shift, popRange_shift, Vec4.get,
-      Nat.add_zero]
+    simp_map [sgLastToks, lastTpl, fid0_val, fid1_val, fid2_val, fid3_val, shiftTok,
+      pushRange_shift, popRange_shift, Vec4.get, Nat.add_zero]
 
 theorem initToks_len (cid : CoreId) : (initToks cid).length = x4L cid := by
   rcases fin4_cases cid with rfl | rfl | rfl | rfl <;> decide
@@ -315,25 +279,15 @@ end
 
 @[expose] public section
 
-/-- Push count of `initToks cid` to `fid`. -/
 def initPushTot (cid : CoreId) (fid : FifoId) : Nat := countTokPush fid (initToks cid)
-/-- Pop count of `initToks cid` from `fid`. -/
 def initPopTot (cid : CoreId) (fid : FifoId) : Nat := countTokPop fid (initToks cid)
-/-- Push count of one ladder round of `cid` to `fid` (independent of parity!). -/
 def ladPushTot (cid : CoreId) (fid : FifoId) : Nat := countTokPush fid (ladTpl 0 cid)
-/-- Pop count of one ladder round of `cid` from `fid` (independent of parity!). -/
 def ladPopTot (cid : CoreId) (fid : FifoId) : Nat := countTokPop fid (ladTpl 0 cid)
-/-- Push count of `finInitToks cid` to `fid`. -/
 def finPushTot (cid : CoreId) (fid : FifoId) : Nat := countTokPush fid (finTpl cid)
-/-- Pop count of `finInitToks cid` from `fid`. -/
 def finPopTot (cid : CoreId) (fid : FifoId) : Nat := countTokPop fid (finTpl cid)
-/-- Push count of one interior SafeGCD round (`r < 18`) of `cid` to `fid`. -/
 def sgPushTot (cid : CoreId) (fid : FifoId) : Nat := countTokPush fid (sgTpl true cid)
-/-- Pop count of one interior SafeGCD round (`r < 18`) of `cid` from `fid`. -/
 def sgPopTot (cid : CoreId) (fid : FifoId) : Nat := countTokPop fid (sgTpl true cid)
-/-- Push count of SafeGCD round 18 of `cid` to `fid`. -/
 def sg18PushTot (cid : CoreId) (fid : FifoId) : Nat := countTokPush fid (sgTpl false cid)
-/-- Pop count of SafeGCD round 18 of `cid` from `fid`. -/
 def sg18PopTot (cid : CoreId) (fid : FifoId) : Nat := countTokPop fid (sgTpl false cid)
 
 theorem ladTpl_push_parity (p : Nat) (cid : CoreId) (fid : FifoId) (k : Nat) :
@@ -443,7 +397,8 @@ theorem countTokPush_ladLoop_take (n r0 : Nat) (cid : CoreId) (fid : FifoId)
       have h := ladTpl_push_parity m cid fid (ladTpl m cid).length
       rw [List.take_length,
         List.take_of_length_le (by rw [ladTpl_len, ladTpl_len]; exact Nat.le_refl _)] at h
-      rw [h, ← ladPushTot, Nat.mul_succ]; omega
+      rw [h, ← ladPushTot, Nat.mul_succ]
+      omega
 
 theorem countTokPop_ladLoop_take (n r0 : Nat) (cid : CoreId) (fid : FifoId)
     (r loc : Nat) (hr : r < n) (hloc : loc ≤ x4R cid) :
@@ -470,7 +425,8 @@ theorem countTokPop_ladLoop_take (n r0 : Nat) (cid : CoreId) (fid : FifoId)
       have h := ladTpl_pop_parity m cid fid (ladTpl m cid).length
       rw [List.take_length,
         List.take_of_length_le (by rw [ladTpl_len, ladTpl_len]; exact Nat.le_refl _)] at h
-      rw [h, ← ladPopTot, Nat.mul_succ]; omega
+      rw [h, ← ladPopTot, Nat.mul_succ]
+      omega
 
 theorem ladLoopToks_getElem (n r0 : Nat) (cid : CoreId) (r loc : Nat)
     (hr : r < n) (hloc : loc < x4R cid)
@@ -491,14 +447,16 @@ theorem ladLoopToks_getElem (n r0 : Nat) (cid : CoreId) (r loc : Nat)
       simp only [ladRoundToks_eq_shift, List.getElem_map, Nat.add_sub_cancel]
     | succ r' =>
       have hge : (ladRoundToks m (x4BaseLad r0) cid).length ≤ x4R cid * (r' + 1) + loc := by
-        rw [hlen, Nat.mul_succ]; omega
+        rw [hlen, Nat.mul_succ]
+        omega
       have hsub : x4R cid * (r' + 1) + loc - (ladRoundToks m (x4BaseLad r0) cid).length =
           x4R cid * r' + loc := by rw [hlen, Nat.mul_succ]; omega
       have hk' : x4R cid * r' + loc < (ladLoopToks m (r0 + 1) cid).length := by
         rw [ladLoopToks_len]
         have hlt1 : r' + 1 ≤ m := by omega
         have hmul : x4R cid * (r' + 1) ≤ x4R cid * m := Nat.mul_le_mul_left _ hlt1
-        rw [Nat.mul_succ] at hmul; omega
+        rw [Nat.mul_succ] at hmul
+        omega
       simp only [ladLoopToks] at hk ⊢
       rw [List.getElem_append_right hge]
       have hget : (ladLoopToks m (r0 + 1) cid)[x4R cid * (r' + 1) + loc -
@@ -550,7 +508,8 @@ theorem sgLoopToks_split (r : Nat) (hr : r < 19) (cid : CoreId) :
     ∃ suf, sgLoopToks 19 cid = sgLoopToks r cid ++ sgRoundToks r cid ++ suf := by
   have h : ∀ n, r < n → n ≤ 19 →
       ∃ suf, sgLoopToks n cid = sgLoopToks r cid ++ sgRoundToks r cid ++ suf := by
-    intro n; induction n with
+    intro n
+    induction n with
     | zero => intro hlt; omega
     | succ m ih =>
       intro hlt hle
@@ -566,19 +525,14 @@ end
 
 @[expose] public section
 
-/-- Upper-bound invariant on per-core IO token progress `q`. -/
 def X4Bounds (q : Vec4 Nat) : Prop :=
   q.e0 ≤ x4TotLen 0 ∧ q.e1 ≤ x4TotLen 1 ∧ q.e2 ≤ x4TotLen 2 ∧ q.e3 ≤ x4TotLen 3
 
-/-- Exact causal ordering invariant across all 5 phases (`Init`, 255 Ladder rounds, `FinInit`,
-    19 SafeGCD rounds, `SgLast`). -/
 def X4Causal (q : Vec4 Nat) : Prop :=
-  -- Init edges
   (1 ≤ q.e1 → 17 ≤ q.e0) ∧
   (9 ≤ q.e1 → 41 ≤ q.e0) ∧
   (9 ≤ q.e2 → 42 ≤ q.e0) ∧
   (9 ≤ q.e3 → 10 ≤ q.e1) ∧
-  -- 255 Ladder rounds
   (∀ r, r < 255 →
     (x4LadStart 0 r + 17 ≤ q.e0 → x4LadStart 2 r + 16 ≤ q.e2) ∧
     (x4LadStart 1 r + 17 ≤ q.e1 → x4LadStart 3 r + 16 ≤ q.e3) ∧
@@ -604,14 +558,12 @@ def X4Causal (q : Vec4 Nat) : Prop :=
     (x4LadStart 2 (r + 1) ≤ q.e2 → x4LadStart 3 (r + 1) ≤ q.e3) ∧
     (0 < r → x4LadStart 2 r + 1 ≤ q.e2 → x4LadStart 0 r + 1 ≤ q.e0) ∧
     (0 < r → x4LadStart 3 r + 1 ≤ q.e3 → x4LadStart 1 r + 1 ≤ q.e1)) ∧
-  -- FinInit edges
   (x4FinStart 0 + 16 ≤ q.e0 → x4FinStart 2 + 15 ≤ q.e2) ∧
   (x4FinStart 1 + 16 ≤ q.e1 → x4FinStart 3 + 16 ≤ q.e3) ∧
   (x4FinStart 1 + 17 ≤ q.e1 → x4FinStart 0 + 18 ≤ q.e0) ∧
   (x4FinStart 0 + 26 ≤ q.e0 → x4FinStart 1 + 25 ≤ q.e1) ∧
   (x4FinStart 1 + 33 ≤ q.e1 → x4FinStart 0 + 34 ≤ q.e0) ∧
   (x4SgStart 2 + 1 ≤ q.e2 → x4SgStart 1 ≤ q.e1) ∧
-  -- 19 SafeGCD rounds
   (∀ r, r < 19 →
     (0 < r → x4SgPos 2 r + 1 ≤ q.e2 → x4SgPos 1 (r - 1) + 12 ≤ q.e1) ∧
     (x4SgPos 1 r + 1 ≤ q.e1 → x4SgPos 0 r + 1 ≤ q.e0) ∧
@@ -619,13 +571,11 @@ def X4Causal (q : Vec4 Nat) : Prop :=
     (x4SgPos 0 r + 9 ≤ q.e0 → x4SgPos 1 r + 3 ≤ q.e1) ∧
     (x4SgPos 0 r + 10 ≤ q.e0 → x4SgPos 2 r + 10 ≤ q.e2) ∧
     (x4SgPos 1 r + 6 ≤ q.e1 → x4SgPos 0 r + 13 ≤ q.e0)) ∧
-  -- SgLast edges
   (x4LastStart 1 + 1 ≤ q.e1 → x4LastStart 0 + 1 ≤ q.e0) ∧
   (x4LastStart 2 + 1 ≤ q.e2 → x4LastStart 0 + 3 ≤ q.e0) ∧
   (x4LastStart 0 + 5 ≤ q.e0 → x4LastStart 1 + 3 ≤ q.e1) ∧
   (x4LastStart 0 + 13 ≤ q.e0 → x4LastStart 2 + 10 ≤ q.e2)
 
-/-- Exact deterministic value of event bit `b ∈ {0..10}` as a function of IO progress `q`. -/
 def x4EvBit (q : Vec4 Nat) (b : Nat) : Bool :=
   match b with
   | 0 => decide (17 ≤ q.e0)
@@ -715,7 +665,6 @@ def x4EvBit (q : Vec4 Nat) (b : Nat) : Bool :=
     decide (c0Clrs < c2Sets)
   | _ => false
 
-/-- Complete shape-level ordering invariant for `x25519_4bio`. -/
 def X4OrdInv (q : Vec4 Nat) (ev : BitVec 24) : Prop :=
   X4Bounds q ∧ X4Causal q ∧ ∀ b, b < 11 → ev.getLsbD b = x4EvBit q b
 
@@ -725,11 +674,8 @@ end
 
 @[expose] public section
 
-/-- Causal edge `(a, X, b, Y)` encoding `X ≤ q.get a → Y ≤ q.get b`. -/
 abbrev CEdge := CoreId × Nat × CoreId × Nat
 
-/-- One propagation pass of causal bounds over `edges` (strict `Vec4.mk` matching avoids lazy
-    blowup). -/
 def propStep : List CEdge → Vec4 Nat × Vec4 Nat → Vec4 Nat × Vec4 Nat
   | [], st => st
   | (a, X, b, Y) :: rest, (⟨l0, l1, l2, l3⟩, ⟨h0, h1, h2, h3⟩) =>
@@ -739,8 +685,6 @@ def propStep : List CEdge → Vec4 Nat × Vec4 Nat → Vec4 Nat × Vec4 Nat
     let hi' := if hi.get b < Y && X - 1 < hi.get a then hi.set a (X - 1) else hi
     propStep rest (lo', hi')
 
-/-- Run `n` passes of causal bound propagation (single pair state avoids kernel zeta-duplication).
-    -/
 def propBounds (edges : List CEdge) : Nat → Vec4 Nat × Vec4 Nat → Vec4 Nat × Vec4 Nat
   | 0, st => st
   | m + 1, st => propBounds edges m (propStep edges st)
@@ -769,7 +713,7 @@ private theorem propStep_sound (edges : List CEdge) (q : Vec4 Nat)
         by_cases hcb : c = b
         · subst hcb; rw [Vec4.get_set_same]; exact h0 hXa
         · rw [Vec4.get_set_of_ne _ (Ne.symm hcb)]; exact hlo c
-      · simp only [Bool.eq_false_iff.mpr hcond, Bool.false_eq_true, ↓reduceIte]; exact hlo c
+      · simp_ite [Bool.eq_false_iff.mpr hcond]; exact hlo c
     · by_cases hcond : ((⟨h0', h1', h2', h3'⟩ : Vec4 Nat).get b < Y && X - 1 < (⟨h0', h1', h2',
         h3'⟩ : Vec4 Nat).get a) = true
       · simp only [hcond, ↓reduceIte]
@@ -781,7 +725,7 @@ private theorem propStep_sound (edges : List CEdge) (q : Vec4 Nat)
         by_cases hca : c = a
         · subst hca; rw [Vec4.get_set_same]; omega
         · rw [Vec4.get_set_of_ne _ (Ne.symm hca)]; exact hhi c
-      · simp only [Bool.eq_false_iff.mpr hcond, Bool.false_eq_true, ↓reduceIte]; exact hhi c
+      · simp_ite [Bool.eq_false_iff.mpr hcond]; exact hhi c
 
 private theorem propBounds_sound (edges : List CEdge) (q : Vec4 Nat)
     (hE : ∀ e ∈ edges, e.2.1 ≤ q.get e.1 → e.2.2.2 ≤ q.get e.2.2.1)
@@ -795,7 +739,6 @@ private theorem propBounds_sound (edges : List CEdge) (q : Vec4 Nat)
     have hs := propStep_sound edges q hE st.1 st.2 hlo hhi
     exact ih (propStep edges st) hs.1 hs.2
 
-/-- Prefix-sum list of `countTokPush f (ts.take k)` for `0 ≤ k ≤ ts.length` (zero `++`!). -/
 def pushListAux (f : FifoId) (acc : Nat) : List IoTok → List Nat
   | [] => [acc]
   | t :: rest =>
@@ -804,7 +747,6 @@ def pushListAux (f : FifoId) (acc : Nat) : List IoTok → List Nat
 
 def pushArr (f : FifoId) (ts : List IoTok) : List Nat := pushListAux f 0 ts
 
-/-- Prefix-sum list of `countTokPop f (ts.take k)` for `0 ≤ k ≤ ts.length` (zero `++`!). -/
 def popListAux (f : FifoId) (acc : Nat) : List IoTok → List Nat
   | [] => [acc]
   | t :: rest =>
@@ -819,7 +761,8 @@ private theorem pushListAux_getD (f : FifoId) (acc : Nat) (ts : List IoTok) :
   | nil =>
     intro k hk
     have hk0 : k = 0 := by simp at hk; omega
-    subst hk0; simp [pushListAux, countTokPush]
+    subst hk0
+    simp [pushListAux, countTokPush]
   | cons t rest ih =>
     intro k hk
     cases k with
@@ -839,7 +782,8 @@ private theorem popListAux_getD (f : FifoId) (acc : Nat) (ts : List IoTok) :
   | nil =>
     intro k hk
     have hk0 : k = 0 := by simp at hk; omega
-    subst hk0; simp [popListAux, countTokPop]
+    subst hk0
+    simp [popListAux, countTokPop]
   | cons t rest ih =>
     intro k hk
     cases k with
@@ -853,7 +797,7 @@ private theorem popArr_getD (f : FifoId) (ts : List IoTok) {k : Nat} (hk : k ≤
     (popArr f ts).getD k 0 = countTokPop f (ts.take k) := by
   simpa only [popArr, Nat.zero_add] using popListAux_getD f 0 ts k hk
 
-private theorem countTokPush_take_mono (f : FifoId) (ts : List IoTok) {a b : Nat} (h : a ≤ b) :
+public theorem countTokPush_take_mono (f : FifoId) (ts : List IoTok) {a b : Nat} (h : a ≤ b) :
     countTokPush f (ts.take a) ≤ countTokPush f (ts.take b) := by
   have hsp : ts.take b = ts.take a ++ (ts.take b).drop a := by
     have h1 := (List.take_append_drop a (ts.take b)).symm
@@ -862,7 +806,7 @@ private theorem countTokPush_take_mono (f : FifoId) (ts : List IoTok) {a b : Nat
   rw [hsp, countTokPush_append]
   omega
 
-private theorem countTokPop_take_mono (f : FifoId) (ts : List IoTok) {a b : Nat} (h : a ≤ b) :
+public theorem countTokPop_take_mono (f : FifoId) (ts : List IoTok) {a b : Nat} (h : a ≤ b) :
     countTokPop f (ts.take a) ≤ countTokPop f (ts.take b) := by
   have hsp : ts.take b = ts.take a ++ (ts.take b).drop a := by
     have h1 := (List.take_append_drop a (ts.take b)).symm
@@ -871,8 +815,6 @@ private theorem countTokPop_take_mono (f : FifoId) (ts : List IoTok) {a b : Nat}
   rw [hsp, countTokPop_append]
   omega
 
-/-- Decidable checker for a local window: verifies BOTH exact FIFO stream indices for every
-    active token AND pop-edge inductive closure for every active pop-edge! -/
 def checkWinToks (toks : CoreId → List IoTok) (initP initG : Vec4 Nat)
     (edges : List CEdge) (passes : Nat) (cid : CoreId) (loK hiK : Nat) : Bool :=
   let lens : Vec4 Nat := ⟨(toks 0).length, (toks 1).length, (toks 2).length, (toks 3).length⟩
@@ -924,14 +866,16 @@ private theorem vec4_le_lens {toks : CoreId → List IoTok} {q : Vec4 Nat}
     (hq : ∀ c, q.get c ≤ (toks c).length) :
     ∀ c, q.get c ≤ (⟨(toks 0).length, (toks 1).length, (toks 2).length,
       (toks 3).length⟩ : Vec4 Nat).get c := by
-  intro c; rcases c with ⟨cv, hcv⟩
+  intro c
+  rcases c with ⟨cv, hcv⟩
   match cv, hcv with | 0, _ | 1, _ | 2, _ | 3, _ => exact hq _
 
 private theorem propBounds_le_hi (edges : List CEdge) (n : Nat) (st : Vec4 Nat × Vec4 Nat) :
     ∀ c, (propBounds edges n st).2.get c ≤ st.2.get c := by
   have hstep : ∀ (es : List CEdge) (s : Vec4 Nat × Vec4 Nat),
       ∀ c, (propStep es s).2.get c ≤ s.2.get c := by
-    intro es; induction es with
+    intro es
+    induction es with
     | nil => intro _ _; exact Nat.le_refl _
     | cons e rest ih =>
       intro s c
@@ -946,7 +890,7 @@ private theorem propBounds_le_hi (edges : List CEdge) (n : Nat) (st : Vec4 Nat �
         · subst hca; rw [Vec4.get_set_same]
           have := of_decide_eq_true (Bool.and_eq_true _ _ |>.mp hcond).2; omega
         · rw [Vec4.get_set_of_ne _ (Ne.symm hca)]; exact Nat.le_refl _
-      · simp only [Bool.eq_false_iff.mpr hcond, Bool.false_eq_true, ↓reduceIte]; exact Nat.le_refl _
+      · simp_ite [Bool.eq_false_iff.mpr hcond]; exact Nat.le_refl _
   induction n generalizing st with
   | zero => intro _; exact Nat.le_refl _
   | succ m ih =>
@@ -955,7 +899,8 @@ private theorem propBounds_le_hi (edges : List CEdge) (n : Nat) (st : Vec4 Nat �
 
 private theorem list_getD_eq {α : Type} (l : List α) (d : α) {i : Nat} (hi : i < l.length) :
     l.getD i d = l[i]'hi := by
-  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]; rfl
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]
+  rfl
 
 theorem checkWinToks_sound {toks : CoreId → List IoTok} {initP initG : Vec4 Nat}
     {edges : List CEdge} {passes : Nat} {cid : CoreId} {loK hiK : Nat}

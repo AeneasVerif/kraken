@@ -6,16 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio.ProtocolOrderSpec
 
-/-!
-# Deadlock-Free Secret-Independent IO Wave Schedule for `x25519_4bio` (`ProtocolWave`)
-
-Constructs the concrete 76,655-token IO wave schedule `x4IoWave` across all 6 phases
-(`init`, `255 × lad`, `fin`, `18 × sg`, `sg18`, `last`) using run-length encoded phase templates,
-certifies each local phase wave by pure kernel `decide`, and proves:
-1. `x4IoWave_unblocked`: `TokWaveUnblocked x4InitFifoLens x4Toks x4TokOrder x4IoWave ⟨0, 0, 0, 0⟩`
-2. `x4IoWave_progress`: `schedProgress x4IoWave ⟨0, 0, 0, 0⟩ = ⟨x4TotLen 0, ..., x4TotLen 3⟩`
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio
@@ -26,15 +16,12 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa
 
 /-! ## 1. Compact RLE Wave Schedules & Local Phase Checker -/
 
-/-- Expand a run-length encoded schedule `[(cid, count), ...]`. -/
 def expandRle (xs : List (CoreId × Nat)) : List CoreId :=
   (xs.map fun p => List.replicate p.2 p.1).flatten
 
-/-- Init phase IO wave (`66` tokens: `⟨0,0,0,0⟩ → ⟨41,9,8,8⟩`). -/
 def initWave : List CoreId :=
   expandRle [(0, 41), (1, 9), (2, 8), (3, 8)]
 
-/-- One Montgomery ladder round IO wave (`297` tokens: `+ ⟨74,61,73,89⟩`, parity-independent). -/
 def ladWave : List CoreId :=
   expandRle
     [(0, 2), (1, 2), (2, 2), (0, 2), (2, 2), (0, 2), (2, 2), (0, 2), (2, 2), (0, 2), (2, 2),
@@ -50,7 +37,6 @@ def ladWave : List CoreId :=
      (0, 1), (3, 1), (0, 1), (3, 1), (0, 10), (3, 1), (2, 1), (3, 1), (2, 1), (3, 3), (0, 1),
      (3, 2), (0, 1), (3, 17), (0, 1), (1, 1), (2, 1)]
 
-/-- Final ladder cswap + SafeGCD init IO wave (`104` tokens: `+ ⟨34,38,16,16⟩`). -/
 def finWave : List CoreId :=
   expandRle
     [(0, 1), (1, 1), (2, 1), (0, 2), (2, 2), (0, 2), (2, 2), (0, 2), (2, 2), (0, 2), (2, 2),
@@ -59,21 +45,17 @@ def finWave : List CoreId :=
      (3, 2), (1, 3), (0, 1), (1, 1), (0, 1), (1, 1), (0, 1), (1, 1), (0, 1), (1, 1), (0, 1),
      (1, 1), (0, 1), (1, 1), (0, 1), (1, 1), (0, 9), (1, 13)]
 
-/-- One interior SafeGCD round (`r < 18`) IO wave (`37` tokens: `+ ⟨13,12,12,0⟩`). -/
 def sgWave : List CoreId :=
   expandRle [(0, 8), (1, 3), (0, 1), (1, 2), (2, 10), (0, 4), (1, 7), (2, 2)]
 
-/-- SafeGCD round `18` IO wave (`32` tokens: `+ ⟨13,7,12,0⟩`). -/
 def sg18Wave : List CoreId :=
   expandRle [(0, 8), (1, 3), (0, 1), (1, 2), (2, 10), (0, 4), (1, 2), (2, 2)]
 
-/-- Final 2-divstep + output + halt IO wave (`52` tokens: `+ ⟨39,3,10,0⟩`). -/
 def lastWave : List CoreId :=
   expandRle
     [(0, 4), (1, 3), (0, 1), (2, 3), (0, 1), (2, 1), (0, 1), (2, 1), (0, 1), (2, 1),
      (0, 1), (2, 1), (0, 1), (2, 1), (0, 1), (2, 1), (0, 1), (2, 1), (0, 27)]
 
-/-- Complete secret-independent 76,655-token IO wave schedule for `x25519_4bio`. -/
 def x4IoWave : List CoreId :=
   initWave ++ (List.replicate 255 ladWave).flatten ++ finWave ++
     (List.replicate 18 sgWave).flatten ++ sg18Wave ++ lastWave
@@ -123,7 +105,6 @@ private theorem tokWaveUnblocked_append {a b : List CoreId} {q : Vec4 Nat}
     rcases ha with ⟨hk, hg, hr⟩
     exact ⟨hk, hg, ih hr hb⟩
 
-/-- Two tokens agree on all FIFO/event-wait actions relevant to `TokWaveUnblocked`. -/
 private def TokActionEq (g l : IoTok) : Prop :=
   match g, l with
   | .push f1 _, .push f2 _ => f1 = f2
@@ -139,18 +120,17 @@ private theorem tokActionEq_shift (b : Vec4 Nat) (t : IoTok) :
     TokActionEq (shiftTok b t) t := by
   cases t <;> simp [shiftTok, TokActionEq]
 
-private theorem evWait_of_x4EvBit {q : Vec4 Nat} {ev : BitVec 24} {mask : BitVec 32} {b : Nat}
+private theorem evWait_of_x4EvBit {q : Vec4 Nat} {ev : BitVec 24} {mask : W32} {b : Nat}
     (hb : b < 11) (hm : mask = 1#32 <<< b) (hinv : X4OrdInv q ev) (ht : x4EvBit q b = true) :
     (mask &&& ev.zeroExtend 32) ≠ 0#32 := by
   intro hz
-  have hbit := congrArg (fun v : BitVec 32 => v.getLsbD b) hz
+  have hbit := congrArg (fun v : W32 => v.getLsbD b) hz
   simp only [hm, BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft, BitVec.zeroExtend,
     BitVec.getLsbD_setWidth, BitVec.getLsbD_zero, show b < 32 by omega,
     Nat.sub_self, BitVec.getLsbD_one, Nat.lt_irrefl, decide_false, Bool.not_false,
     decide_true, Bool.true_and, hinv.2.2 b hb, ht] at hbit
   cases hbit
 
-/-- Exact FIFO-level simulator along local wave `w`. -/
 private def simWaveLv (wToks : CoreId → List IoTok) (lv : Vec4 Nat) :
     List CoreId → Vec4 Nat → Vec4 Nat
   | [], _ => lv
@@ -161,7 +141,6 @@ private def simWaveLv (wToks : CoreId → List IoTok) (lv : Vec4 Nat) :
       | _ => lv
     simWaveLv wToks lv' rest (loc.set cid (loc.get cid + 1))
 
-/-- Boolean kernel checker certifying that local wave `w` is unblocked at every step. -/
 private def checkLocalWave (wToks : CoreId → List IoTok) (evFn : Vec4 Nat → Nat → Bool)
     (lv : Vec4 Nat) : List CoreId → Vec4 Nat → Bool
   | [], _ => true
@@ -543,7 +522,7 @@ private theorem ladTpl_action_mod2 (iter : Nat) (cid : CoreId) (k : Nat)
     have hpreEq : ∀ p, ladTpl p 3 = pref3 p ++ [.evClr (c3ClrMask p), .evSet (c3BarrierMask p)] :=
       fun p => by
         dsimp only [ladTpl, ladRoundToks, pref3]
-        simp only [Nat.zero_add, List.append_assoc, List.cons_append, List.nil_append]
+        simp_app [Nat.zero_add]
     have hlen87 : ∀ p, (pref3 p).length = 87 := fun p => by
       dsimp only [pref3]
       simp [altPushPop, pushRange, popRange]
@@ -992,7 +971,6 @@ private theorem sgLoop_wave_sound :
 
 public section
 
-/-- Complete IO wave `x4IoWave` is unblocked at every one of its 76,655 steps under `x4TokOrder`. -/
 theorem x4IoWave_unblocked :
     TokWaveUnblocked x4InitFifoLens x4Toks x4TokOrder x4IoWave ⟨0, 0, 0, 0⟩ := by
   have hLv0 : ∀ f,
@@ -1002,7 +980,6 @@ theorem x4IoWave_unblocked :
     simp only [totPush, totPop, Vec4.get, fid0_val, fid1_val, fid2_val, fid3_val,
       List.take_zero, countTokPush, countTokPop, Nat.add_zero]
     rcases fin4_cases f with rfl | rfl | rfl | rfl <;> decide
-  -- Phase 1: Init (`⟨0,0,0,0⟩ → x4LadStart 0`)
   have hP1 := checkLocalWave_sound (s := ⟨0, 0, 0, 0⟩) initWave_cert.1
     (fun c => by rcases fin4_cases c with rfl | rfl | rfl | rfl <;> exact Nat.zero_le _)
     (fun cid k hkW => by
@@ -1034,7 +1011,6 @@ theorem x4IoWave_unblocked :
   have hProg1 : schedProgress initWave ⟨0, 0, 0, 0⟩ =
       ⟨x4LadStart 0 0, x4LadStart 1 0, x4LadStart 2 0, x4LadStart 3 0⟩ := initWave_cert.2.2
   rw [vec4Add_zero, hProg1, initWave_cert.2.1] at hP1
-  -- Phase 2: 255 Ladder rounds (`x4LadStart 0 → x4FinStart`)
   obtain ⟨hP2W, hP2P, hP2Lv⟩ := ladLoop_wave_sound 255 (Nat.le_refl 255) fun f => by
     have hz : (⟨0, 0, 0, 0⟩ : Vec4 Nat).get f = 0 := by
       rcases fin4_cases f with rfl | rfl | rfl | rfl <;> rfl
@@ -1042,7 +1018,6 @@ theorem x4IoWave_unblocked :
   have hFinEq : (⟨x4LadStart 0 255, x4LadStart 1 255, x4LadStart 2 255, x4LadStart 3 255⟩ :
       Vec4 Nat) = finStartVec := rfl
   rw [hFinEq] at hP2P hP2Lv
-  -- Phase 3: FinInit (`x4FinStart → x4SgStart`)
   have hP3 := checkLocalWave_sound (s := finStartVec) finWave_cert.1
     (fun c => by rcases fin4_cases c with rfl | rfl | rfl | rfl <;> exact Nat.zero_le _)
     (fun cid k hkW => by
@@ -1072,12 +1047,10 @@ theorem x4IoWave_unblocked :
     rw [← vec4Add_zero finStartVec, schedProgress_vec4Add, finWave_cert.2.2]
     rfl
   rw [vec4Add_zero, hProg3, finWave_cert.2.1] at hP3
-  -- Phase 4: 18 interior SafeGCD rounds (`x4SgPos 0 → x4SgPos 18`)
   obtain ⟨hP4W, hP4P, hP4Lv⟩ := sgLoop_wave_sound 18 (Nat.le_refl 18) hP3.2
   have hSg18Eq : (⟨x4SgPos 0 18, x4SgPos 1 18, x4SgPos 2 18, x4SgPos 3 18⟩ : Vec4 Nat) =
       sg18StartVec := rfl
   rw [hSg18Eq] at hP4P hP4Lv
-  -- Phase 5: SafeGCD round 18 (`x4SgPos 18 → x4LastStart`)
   have hP5 := checkLocalWave_sound (s := sg18StartVec) sg18Wave_cert.1
     (fun c => by rcases fin4_cases c with rfl | rfl | rfl | rfl <;> exact Nat.zero_le _)
     (fun cid k hkW => by
@@ -1089,11 +1062,14 @@ theorem x4IoWave_unblocked :
         rw [hs, x4Toks_length]
         rcases fin4_cases cid with rfl | rfl | rfl | rfl
         · have : (sgTpl false 0).length = 13 := rfl
-          simp [x4TotLen, x4LastStart, x4LastLen, x4SgPos, x4SgR]; omega
+          simp [x4TotLen, x4LastStart, x4LastLen, x4SgPos, x4SgR]
+          omega
         · have : (sgTpl false 1).length = 7 := rfl
-          simp [x4TotLen, x4LastStart, x4LastLen, x4SgPos, x4SgR]; omega
+          simp [x4TotLen, x4LastStart, x4LastLen, x4SgPos, x4SgR]
+          omega
         · have : (sgTpl false 2).length = 12 := rfl
-          simp [x4TotLen, x4LastStart, x4LastLen, x4SgPos, x4SgR]; omega
+          simp [x4TotLen, x4LastStart, x4LastLen, x4SgPos, x4SgR]
+          omega
         · simp [sgTpl] at hkW
       refine ⟨hkG, ?_⟩
       have h1 : (x4Toks cid)[sg18StartVec.get cid + k]'hkG =
@@ -1107,7 +1083,6 @@ theorem x4IoWave_unblocked :
     rw [← vec4Add_zero sg18StartVec, schedProgress_vec4Add, sg18Wave_cert.2.2]
     rfl
   rw [vec4Add_zero, hProg5, sg18Wave_cert.2.1] at hP5
-  -- Phase 6: SgLast (`x4LastStart → x4TotLen`)
   have hP6 := checkLocalWave_sound (s := lastStartVec) lastWave_cert.1
     (fun c => by rcases fin4_cases c with rfl | rfl | rfl | rfl <;> exact Nat.zero_le _)
     (fun cid k hkW => by
@@ -1119,7 +1094,8 @@ theorem x4IoWave_unblocked :
         rcases fin4_cases cid with rfl | rfl | rfl | rfl <;> rfl
       have hkG : lastStartVec.get cid + k < (x4Toks cid).length := by
         rw [hs, x4Toks_length]
-        unfold x4TotLen; omega
+        unfold x4TotLen
+        omega
       refine ⟨hkG, ?_⟩
       have h1 : (x4Toks cid)[lastStartVec.get cid + k]'hkG =
           (x4Toks cid)[x4LastStart cid + k]'(by simpa [hs] using hkG) := by simp only [hs]
@@ -1128,7 +1104,6 @@ theorem x4IoWave_unblocked :
     (fun _ _ _ _ hev => by cases hev)
     (fun f => by rw [vec4Add_zero]; exact hP5.2 f)
   rw [vec4Add_zero] at hP6
-  -- Chain all 6 phases
   unfold x4IoWave
   refine tokWaveUnblocked_append
     (tokWaveUnblocked_append
@@ -1146,7 +1121,6 @@ theorem x4IoWave_unblocked :
         schedProgress_append', hProg1, hP2P, hProg3, hP4P, hProg5]
       exact hP6.1)
 
-/-- Executing `x4IoWave` from `⟨0, 0, 0, 0⟩` advances all 4 cores to `x4TotLen`. -/
 theorem x4IoWave_progress :
     schedProgress x4IoWave ⟨0, 0, 0, 0⟩ =
       ⟨x4TotLen 0, x4TotLen 1, x4TotLen 2, x4TotLen 3⟩ := by
@@ -1211,36 +1185,6 @@ theorem x4IoWave_progress :
 end
 
 /-! ## 6. Decidable-Certified Arbitrary-Interleaving Kahn Progress (`x4_kahn_progress`) -/
-
-private theorem countTokPush_take_mono (f : FifoId) (ts : List IoTok) {a b : Nat} (h : a ≤ b) :
-    countTokPush f (ts.take a) ≤ countTokPush f (ts.take b) := by
-  induction ts generalizing a b with
-  | nil => simp [countTokPush]
-  | cons t rest ih =>
-    cases a with
-    | zero => exact Nat.zero_le _
-    | succ a' =>
-      cases b with
-      | zero => omega
-      | succ b' =>
-        have h' := ih (a := a') (b := b') (by omega)
-        cases t <;> simp only [List.take_succ_cons, countTokPush]
-        all_goals first | exact h' | (split <;> omega)
-
-private theorem countTokPop_take_mono (f : FifoId) (ts : List IoTok) {a b : Nat} (h : a ≤ b) :
-    countTokPop f (ts.take a) ≤ countTokPop f (ts.take b) := by
-  induction ts generalizing a b with
-  | nil => simp [countTokPop]
-  | cons t rest ih =>
-    cases a with
-    | zero => exact Nat.zero_le _
-    | succ a' =>
-      cases b with
-      | zero => omega
-      | succ b' =>
-        have h' := ih (a := a') (b := b') (by omega)
-        cases t <;> simp only [List.take_succ_cons, countTokPop]
-        all_goals first | exact h' | (split <;> omega)
 
 private theorem totPush_mono {p q : Vec4 Nat} (hle : ∀ c, p.get c ≤ q.get c) (f : FifoId) :
     totPush x4InitFifoLens x4Toks p f ≤ totPush x4InitFifoLens x4Toks q f := by
@@ -1366,7 +1310,7 @@ private theorem checkEvWaitPos_sound (ok : List Nat) (off : Nat) (ts : List IoTo
       rwa [show off + 1 + j = off + (j + 1) by omega] at h1
 
 private theorem x4Tok_evWait_lad {cid : CoreId} {k : Nat} (hk : k < (x4Toks cid).length)
-    {mask : BitVec 32} (htok : (x4Toks cid)[k]'hk = .evWait mask)
+    {mask : W32} (htok : (x4Toks cid)[k]'hk = .evWait mask)
     (h1 : ¬k < x4L cid) (h2 : k < x4FinStart cid) :
     ∃ r, r < 255 ∧ (
       (cid = 1 ∧ k = x4LadStart 1 r + 17 ∧ mask = c1CswapWaitMask (254 - r)) ∨
@@ -1381,7 +1325,7 @@ private theorem x4Tok_evWait_lad {cid : CoreId} {k : Nat} (hk : k < (x4Toks cid)
       checkEvWaitPos ok 0 ts = true →
       ∀ (i : Nat) (hi : i < ts.length), isEvWaitTok (ts[i]'hi) = true → i ∈ ok :=
     fun ts ok h i hi hw => by simpa only [Nat.zero_add] using checkEvWaitPos_sound ok 0 ts h i hi hw
-  have hMaskAt : ∀ {k' : Nat} (heq : k = k') {m : BitVec 32},
+  have hMaskAt : ∀ {k' : Nat} (heq : k = k') {m : W32},
       (x4Toks cid)[k']'(heq ▸ hk) = .evWait m → mask = m := by
     intro k' heq m hm; subst heq; exact IoTok.evWait.inj (htok.symm.trans hm)
   have hRpos : 0 < x4R cid := by rcases fin4_cases cid with rfl | rfl | rfl | rfl <;> decide
@@ -1391,7 +1335,8 @@ private theorem x4Tok_evWait_lad {cid : CoreId} {k : Nat} (hk : k < (x4Toks cid)
     dsimp only [r]; unfold x4FinStart x4LadStart at h2; exact Nat.div_lt_of_lt_mul (by omega)
   have hloc : loc < x4R cid := Nat.mod_lt _ hRpos
   have hkeq : k = x4LadStart cid r + loc := by
-    dsimp only [r, loc]; unfold x4LadStart
+    dsimp only [r, loc]
+    unfold x4LadStart
     have := Nat.div_add_mod (k - x4L cid) (x4R cid); omega
   have hwL : isEvWaitTok ((ladTpl (254 - r) cid)[loc]'(by rw [ladTpl_len]; exact hloc)) = true := by
     have h1' : (x4Toks cid)[x4LadStart cid r + loc]'(hkeq ▸ hk) = .evWait mask := by
@@ -1449,7 +1394,7 @@ private theorem x4Tok_evWait_lad {cid : CoreId} {k : Nat} (hk : k < (x4Toks cid)
 
 set_option maxRecDepth 4096 in
 private theorem x4Tok_evWait_sg {cid : CoreId} {k : Nat} (hk : k < (x4Toks cid).length)
-    {mask : BitVec 32} (htok : (x4Toks cid)[k]'hk = .evWait mask)
+    {mask : W32} (htok : (x4Toks cid)[k]'hk = .evWait mask)
     (h3 : ¬k < x4SgStart cid) (h4 : k < x4LastStart cid) :
     ∃ r, r < 19 ∧ (
       (cid = 2 ∧ k = x4SgPos 2 r ∧ mask = 256#32) ∨
@@ -1459,7 +1404,7 @@ private theorem x4Tok_evWait_sg {cid : CoreId} {k : Nat} (hk : k < (x4Toks cid).
       checkEvWaitPos ok 0 ts = true →
       ∀ (i : Nat) (hi : i < ts.length), isEvWaitTok (ts[i]'hi) = true → i ∈ ok :=
     fun ts ok h i hi hw => by simpa only [Nat.zero_add] using checkEvWaitPos_sound ok 0 ts h i hi hw
-  have hMaskAt : ∀ {k' : Nat} (heq : k = k') {m : BitVec 32},
+  have hMaskAt : ∀ {k' : Nat} (heq : k = k') {m : W32},
       (x4Toks cid)[k']'(heq ▸ hk) = .evWait m → mask = m := by
     intro k' heq m hm; subst heq; exact IoTok.evWait.inj (htok.symm.trans hm)
   have hne3 : cid ≠ 3 := by intro hc3; subst hc3; exact h3 h4
@@ -1472,20 +1417,23 @@ private theorem x4Tok_evWait_sg {cid : CoreId} {k : Nat} (hk : k < (x4Toks cid).
   let r := (k - x4SgStart cid) / x4SgR cid
   let loc := (k - x4SgStart cid) % x4SgR cid
   have hr : r < 19 := by
-    dsimp only [r]; rcases fin4_cases cid with rfl | rfl | rfl | rfl
+    dsimp only [r]
+    rcases fin4_cases cid with rfl | rfl | rfl | rfl
     · simp [x4LastStart, x4SgR] at h4 ⊢; omega
     · simp [x4LastStart, x4SgR] at h4 ⊢; omega
     · simp [x4LastStart, x4SgR] at h4 ⊢; omega
     · exact absurd rfl hne3
   have hloc : loc < (sgRoundToks r cid).length := by
-    dsimp only [r, loc]; rw [sgRoundToks_len]
+    dsimp only [r, loc]
+    rw [sgRoundToks_len]
     rcases fin4_cases cid with rfl | rfl | rfl | rfl
     · simp only [x4LastStart, x4SgR, fid0_val] at h4 ⊢; split <;> omega
     · simp only [x4LastStart, x4SgR, fid1_val] at h4 ⊢; split <;> omega
     · simp only [x4LastStart, x4SgR, fid2_val] at h4 ⊢; split <;> omega
     · exact absurd rfl hne3
   have hkeq : k = x4SgPos cid r + loc := by
-    dsimp only [r, loc]; unfold x4SgPos
+    dsimp only [r, loc]
+    unfold x4SgPos
     have := Nat.div_add_mod (k - x4SgStart cid) (x4SgR cid); omega
   have hwS : isEvWaitTok ((sgTpl (decide (r < 18)) cid)[loc]'(by
       have := sgRoundToks_eq_shift r cid; rw [this, List.length_map] at hloc
@@ -1548,7 +1496,7 @@ private theorem x4Tok_evWait_sg {cid : CoreId} {k : Nat} (hk : k < (x4Toks cid).
   · exact absurd rfl hne3
 
 private theorem x4Tok_evWait_classify {cid : CoreId} {k : Nat} (hk : k < (x4Toks cid).length)
-    {mask : BitVec 32} (htok : (x4Toks cid)[k]'hk = .evWait mask) :
+    {mask : W32} (htok : (x4Toks cid)[k]'hk = .evWait mask) :
     (cid = 1 ∧ k = 0 ∧ mask = 1#32) ∨
     (∃ r, r < 255 ∧ (
       (cid = 1 ∧ k = x4LadStart 1 r + 17 ∧ mask = c1CswapWaitMask (254 - r)) ∨
@@ -1569,7 +1517,7 @@ private theorem x4Tok_evWait_classify {cid : CoreId} {k : Nat} (hk : k < (x4Toks
       checkEvWaitPos ok 0 ts = true →
       ∀ (i : Nat) (hi : i < ts.length), isEvWaitTok (ts[i]'hi) = true → i ∈ ok :=
     fun ts ok h i hi hw => by simpa only [Nat.zero_add] using checkEvWaitPos_sound ok 0 ts h i hi hw
-  have hMaskAt : ∀ {k' : Nat} (heq : k = k') {m : BitVec 32},
+  have hMaskAt : ∀ {k' : Nat} (heq : k = k') {m : W32},
       (x4Toks cid)[k']'(heq ▸ hk) = .evWait m → mask = m := by
     intro k' heq m hm; subst heq; exact IoTok.evWait.inj (htok.symm.trans hm)
   have hwTrue : isEvWaitTok ((x4Toks cid)[k]'hk) = true := by rw [htok]; rfl
@@ -1645,7 +1593,7 @@ private theorem fin3_ge_lad_pw {r : Nat} (hr : r < 255) : x4LadStart 3 (r + 1) �
 private theorem x4EvWait_persist_lad {p q : Vec4 Nat} {evp evq : BitVec 24} {cid : CoreId}
     (hinvP : X4OrdInv p evp) (hinvQ : X4OrdInv q evq)
     (hle : ∀ c, p.get c ≤ q.get c) (heq : p.get cid = q.get cid)
-    (hkP : p.get cid < (x4Toks cid).length) {mask : BitVec 32}
+    (hkP : p.get cid < (x4Toks cid).length) {mask : W32}
     (htokP : (x4Toks cid)[p.get cid]'hkP = .evWait mask)
     (hwaitP : (mask &&& evp.zeroExtend 32) ≠ 0#32) {r : Nat} (hr : r < 255)
     (hL : (cid = 1 ∧ p.get cid = x4LadStart 1 r + 17 ∧ mask = c1CswapWaitMask (254 - r)) ∨
@@ -1663,11 +1611,11 @@ private theorem x4EvWait_persist_lad {p q : Vec4 Nat} {evp evq : BitVec 24} {cid
   have hpar : (254 - r) % 2 = r % 2 := by omega
   have hCQ := hinvQ.2.1.2.2.2.2.1 r hr
   have hge8 : ∀ {e3 : Nat}, x4LadStart 3 r ≤ e3 → ¬(e3 < 8) := fun {e3} h => by
-    simp [x4LadStart, x4L, x4R, fid3_val] at h; omega
+    simp [x4LadStart, x4L, x4R, fid3_val] at h
+    omega
   have hfin := fin3_ge_lad_pw hr
   rcases hL with ⟨rfl, hkp, rfl⟩ | ⟨rfl, hkp, rfl⟩ | ⟨rfl, hkp, rfl⟩ | ⟨rfl, hkp, rfl⟩ |
     ⟨rfl, hkp, rfl⟩ | ⟨rfl, hkp, rfl⟩ | ⟨rfl, hkp, rfl⟩ | ⟨rfl, hkp, rfl⟩
-  -- 2a. C1 loc 17 (bit 7/8)
   · have h0ge : x4LadStart 0 r + 18 ≤ q.e0 := Nat.le_trans
       (x4Causal_evWait hinvP hkP htokP hwaitP
         (.inr (.inl ⟨r, hr, .inl ⟨rfl, by omega, rfl, rfl⟩⟩))) hle0
@@ -1678,7 +1626,8 @@ private theorem x4EvWait_persist_lad {p q : Vec4 Nat} {evp evq : BitVec 24} {cid
       have h1 := hCQ.2.2.2.2.2.2.2.2.2.2.2.2.1 (by omega)
       omega
     have hltN : q.e3 < x4LadStart 3 (r + 1) := by
-      simp [x4LadStart, x4R, fid3_val] at he3hi ⊢; omega
+      simp [x4LadStart, x4R, fid3_val] at he3hi ⊢
+      omega
     have ⟨hd, _⟩ := lad_e3_div_pw (by omega) hltN
     have hge8q : ¬(q.e3 < 8) := hge8 (by omega)
     have hltFq : q.e3 < x4FinStart 3 := by omega
@@ -1690,13 +1639,13 @@ private theorem x4EvWait_persist_lad {p q : Vec4 Nat} {evp evq : BitVec 24} {cid
       exact evWait_of_x4EvBit (b := 8) (by decide)
         (by simp [c1CswapWaitMask, hpar, hev]) hinvQ
         (by simp [x4EvBit, hge8q, hltFq, hd, hodd, h0ge])
-  -- 2b. C3 loc 17 (bit 7/8)
   · have h0ge : x4LadStart 0 r + 18 ≤ q.e0 := Nat.le_trans
       (x4Causal_evWait hinvP hkP htokP hwaitP
         (.inr (.inl ⟨r, hr, .inr (.inl ⟨rfl, by omega, rfl, rfl⟩)⟩))) hle0
     have hq3 : q.e3 = x4LadStart 3 r + 17 := by change q.get 3 = _; omega
     have hltN : q.e3 < x4LadStart 3 (r + 1) := by
-      simp [x4LadStart, x4R, fid3_val] at hq3 ⊢; omega
+      simp [x4LadStart, x4R, fid3_val] at hq3 ⊢
+      omega
     have ⟨hd, _⟩ := lad_e3_div_pw (by omega) hltN
     have hge8q : ¬(q.e3 < 8) := hge8 (by omega)
     have hltFq : q.e3 < x4FinStart 3 := by omega
@@ -1708,7 +1657,6 @@ private theorem x4EvWait_persist_lad {p q : Vec4 Nat} {evp evq : BitVec 24} {cid
       exact evWait_of_x4EvBit (b := 8) (by decide)
         (by simp [c3CswapWaitMask, hpar, hev]) hinvQ
         (by simp [x4EvBit, hge8q, hltFq, hd, hodd, h0ge])
-  -- 2c. C0 loc 34 (bit 3/4)
   · have h3ge : x4LadStart 3 r + 35 ≤ q.e3 := Nat.le_trans
       (x4Causal_evWait hinvP hkP htokP hwaitP
         (.inr (.inl ⟨r, hr, .inr (.inr (.inl ⟨rfl, by omega, rfl, rfl⟩))⟩))) hle3
@@ -1716,7 +1664,8 @@ private theorem x4EvWait_persist_lad {p q : Vec4 Nat} {evp evq : BitVec 24} {cid
     have he3hi : q.e3 < x4LadStart 3 r + 87 := Classical.byContradiction fun h => by
       have := hCQ.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (by omega); omega
     have hltN : q.e3 < x4LadStart 3 (r + 1) := by
-      simp [x4LadStart, x4R, fid3_val] at he3hi ⊢; omega
+      simp [x4LadStart, x4R, fid3_val] at he3hi ⊢
+      omega
     have ⟨hd, hm⟩ := lad_e3_div_pw (by omega) hltN
     have hge8q : ¬(q.e3 < 8) := hge8 (by omega)
     have hltFq : ¬(x4FinStart 3 ≤ q.e3) := by omega
@@ -1728,7 +1677,6 @@ private theorem x4EvWait_persist_lad {p q : Vec4 Nat} {evp evq : BitVec 24} {cid
       exact evWait_of_x4EvBit (b := 4) (by decide)
         (by simp [c0X3WaitMask, hpar, hev]) hinvQ
         (by simp [x4EvBit, hge8q, hltFq, hd, hm, hodd]; omega)
-  -- 2d. C1 loc 34 (bit 3/4)
   · have h3ge : x4LadStart 3 r + 35 ≤ q.e3 := Nat.le_trans
       (x4Causal_evWait hinvP hkP htokP hwaitP
         (.inr (.inl ⟨r, hr, .inr (.inr (.inr (.inl ⟨rfl, by omega, rfl, rfl⟩)))⟩))) hle3
@@ -1738,7 +1686,8 @@ private theorem x4EvWait_persist_lad {p q : Vec4 Nat} {evp evq : BitVec 24} {cid
       have h1 := hCQ.2.2.2.2.2.2.2.2.2.2.2.2.1 (by omega)
       omega
     have hltN : q.e3 < x4LadStart 3 (r + 1) := by
-      simp [x4LadStart, x4R, fid3_val] at he3hi ⊢; omega
+      simp [x4LadStart, x4R, fid3_val] at he3hi ⊢
+      omega
     have ⟨hd, hm⟩ := lad_e3_div_pw (by omega) hltN
     have hge8q : ¬(q.e3 < 8) := hge8 (by omega)
     have hltFq : ¬(x4FinStart 3 ≤ q.e3) := by omega
@@ -1750,7 +1699,6 @@ private theorem x4EvWait_persist_lad {p q : Vec4 Nat} {evp evq : BitVec 24} {cid
       exact evWait_of_x4EvBit (b := 4) (by decide)
         (by simp [c1X3WaitMask, hpar, hev]) hinvQ
         (by simp [x4EvBit, hge8q, hltFq, hd, hm, hodd]; omega)
-  -- 2e. C2 loc 41 (bit 5/6)
   · have h1ge : x4LadStart 1 r + 60 ≤ q.e1 := Nat.le_trans
       (x4Causal_evWait hinvP hkP htokP hwaitP
         (.inr (.inl ⟨r, hr, .inr (.inr (.inr (.inr (.inl ⟨rfl, by omega, rfl, rfl⟩))))⟩))) hle1
@@ -1759,7 +1707,8 @@ private theorem x4EvWait_persist_lad {p q : Vec4 Nat} {evp evq : BitVec 24} {cid
     have he3hi : q.e3 < x4LadStart 3 r + 83 := Classical.byContradiction fun h => by
       have := hCQ.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (by omega); omega
     have hltN : q.e3 < x4LadStart 3 (r + 1) := by
-      simp [x4LadStart, x4R, fid3_val] at he3hi ⊢; omega
+      simp [x4LadStart, x4R, fid3_val] at he3hi ⊢
+      omega
     have ⟨hd, _⟩ := lad_e3_div_pw (by omega) hltN
     have hge8q : ¬(q.e3 < 8) := hge8 (by omega)
     have hltFq : ¬(x4FinStart 3 ≤ q.e3) := by omega
@@ -1771,9 +1720,9 @@ private theorem x4EvWait_persist_lad {p q : Vec4 Nat} {evp evq : BitVec 24} {cid
       exact evWait_of_x4EvBit (b := 6) (by decide)
         (by simp [c2AaWaitMask, hpar, hev]) hinvQ
         (by simp [x4EvBit, hge8q, hltFq, hd, hodd, h1ge])
-  -- 2f. C0 loc 73 (bit 1/2)
   · have hkp1 : p.get 0 + 1 = x4LadStart 0 (r + 1) := by
-      simp [x4LadStart, x4R, Nat.mul_succ] at hkp ⊢; omega
+      simp [x4LadStart, x4R, Nat.mul_succ] at hkp ⊢
+      omega
     have h3ge : x4LadStart 3 (r + 1) ≤ q.e3 := Nat.le_trans
       (x4Causal_evWait hinvP hkP htokP hwaitP
         (.inr (.inl ⟨r, hr, .inr (.inr (.inr (.inr (.inr (.inl ⟨rfl, hkp1, rfl, rfl⟩)))))⟩)))
@@ -1783,15 +1732,18 @@ private theorem x4EvWait_persist_lad {p q : Vec4 Nat} {evp evq : BitVec 24} {cid
     · subst hlast
       exact evWait_of_x4EvBit (b := 1) (by decide) (by decide) hinvQ
         (by simp [x4EvBit, show ¬(q.e3 < 8) by
-              simp [x4LadStart, x4L, x4R, fid3_val] at h3ge; omega,
+              simp [x4LadStart, x4L, x4R, fid3_val] at h3ge
+              omega,
             show x4FinStart 3 ≤ q.e3 by unfold x4FinStart; exact h3ge])
     · have hr1 : r + 1 < 255 := by omega
       have hCQ1 := hinvQ.2.1.2.2.2.2.1 (r + 1) hr1
       have he3hi : q.e3 < x4LadStart 3 (r + 1) + 18 := Classical.byContradiction fun h => by
         have := hCQ1.2.2.2.2.1 (by omega)
-        simp [x4LadStart, x4R, Nat.mul_succ] at hq0 this; omega
+        simp [x4LadStart, x4R, Nat.mul_succ] at hq0 this
+        omega
       have hltN : q.e3 < x4LadStart 3 (r + 1 + 1) := by
-        simp [x4LadStart, x4R, fid3_val, Nat.mul_add] at he3hi ⊢; omega
+        simp [x4LadStart, x4R, fid3_val, Nat.mul_add] at he3hi ⊢
+        omega
       have ⟨hd, hm⟩ := lad_e3_div_pw h3ge hltN
       have hge8' : ¬(q.e3 < 8) := by simp [x4LadStart, x4L, x4R, fid3_val] at h3ge; omega
       have hltF : ¬(x4FinStart 3 ≤ q.e3) := by have := fin3_ge_lad_pw hr1; omega
@@ -1804,9 +1756,9 @@ private theorem x4EvWait_persist_lad {p q : Vec4 Nat} {evp evq : BitVec 24} {cid
           (by simp [c0BarWaitMask, hpar, hev]) hinvQ
           (by simp only [x4EvBit, hge8', hltF, ↓reduceIte, hd, hm]
               exact decide_eq_true (by omega))
-  -- 2g. C1 loc 60 (bit 1/2)
   · have hkp1 : p.get 1 + 1 = x4LadStart 1 (r + 1) := by
-      simp [x4LadStart, x4R, Nat.mul_succ] at hkp ⊢; omega
+      simp [x4LadStart, x4R, Nat.mul_succ] at hkp ⊢
+      omega
     have h3ge : x4LadStart 3 (r + 1) ≤ q.e3 := Nat.le_trans
       (x4Causal_evWait hinvP hkP htokP hwaitP
         (.inr (.inl ⟨r, hr,
@@ -1816,15 +1768,18 @@ private theorem x4EvWait_persist_lad {p q : Vec4 Nat} {evp evq : BitVec 24} {cid
     · subst hlast
       exact evWait_of_x4EvBit (b := 1) (by decide) (by decide) hinvQ
         (by simp [x4EvBit, show ¬(q.e3 < 8) by
-              simp [x4LadStart, x4L, x4R, fid3_val] at h3ge; omega,
+              simp [x4LadStart, x4L, x4R, fid3_val] at h3ge
+              omega,
             show x4FinStart 3 ≤ q.e3 by unfold x4FinStart; exact h3ge])
     · have hr1 : r + 1 < 255 := by omega
       have hCQ1 := hinvQ.2.1.2.2.2.2.1 (r + 1) hr1
       have he3hi : q.e3 < x4LadStart 3 (r + 1) + 17 := Classical.byContradiction fun h => by
         have := hCQ1.2.2.1 (by omega)
-        simp [x4LadStart, x4R, Nat.mul_succ] at hq1 this; omega
+        simp [x4LadStart, x4R, Nat.mul_succ] at hq1 this
+        omega
       have hltN : q.e3 < x4LadStart 3 (r + 1 + 1) := by
-        simp [x4LadStart, x4R, fid3_val, Nat.mul_add] at he3hi ⊢; omega
+        simp [x4LadStart, x4R, fid3_val, Nat.mul_add] at he3hi ⊢
+        omega
       have ⟨hd, hm⟩ := lad_e3_div_pw h3ge hltN
       have hge8' : ¬(q.e3 < 8) := by simp [x4LadStart, x4L, x4R, fid3_val] at h3ge; omega
       have hltF : ¬(x4FinStart 3 ≤ q.e3) := by have := fin3_ge_lad_pw hr1; omega
@@ -1837,9 +1792,9 @@ private theorem x4EvWait_persist_lad {p q : Vec4 Nat} {evp evq : BitVec 24} {cid
           (by simp [c1BarWaitMask, hpar, hev]) hinvQ
           (by simp only [x4EvBit, hge8', hltF, ↓reduceIte, hd, hm]
               exact decide_eq_true (by omega))
-  -- 2h. C2 loc 72 (bit 1/2)
   · have hkp1 : p.get 2 + 1 = x4LadStart 2 (r + 1) := by
-      simp [x4LadStart, x4R, Nat.mul_succ] at hkp ⊢; omega
+      simp [x4LadStart, x4R, Nat.mul_succ] at hkp ⊢
+      omega
     have h3ge : x4LadStart 3 (r + 1) ≤ q.e3 := Nat.le_trans
       (x4Causal_evWait hinvP hkP htokP hwaitP
         (.inr (.inl ⟨r, hr,
@@ -1849,15 +1804,18 @@ private theorem x4EvWait_persist_lad {p q : Vec4 Nat} {evp evq : BitVec 24} {cid
     · subst hlast
       exact evWait_of_x4EvBit (b := 1) (by decide) (by decide) hinvQ
         (by simp [x4EvBit, show ¬(q.e3 < 8) by
-              simp [x4LadStart, x4L, x4R, fid3_val] at h3ge; omega,
+              simp [x4LadStart, x4L, x4R, fid3_val] at h3ge
+              omega,
             show x4FinStart 3 ≤ q.e3 by unfold x4FinStart; exact h3ge])
     · have hr1 : r + 1 < 255 := by omega
       have hCQ1 := hinvQ.2.1.2.2.2.2.1 (r + 1) hr1
       have he3hi : q.e3 < x4LadStart 3 (r + 1) + 34 := Classical.byContradiction fun h => by
         have := hCQ1.2.2.2.2.2.2.2.1 (by omega)
-        simp [x4LadStart, x4R, Nat.mul_succ] at hq2 this; omega
+        simp [x4LadStart, x4R, Nat.mul_succ] at hq2 this
+        omega
       have hltN : q.e3 < x4LadStart 3 (r + 1 + 1) := by
-        simp [x4LadStart, x4R, fid3_val, Nat.mul_add] at he3hi ⊢; omega
+        simp [x4LadStart, x4R, fid3_val, Nat.mul_add] at he3hi ⊢
+        omega
       have ⟨hd, hm⟩ := lad_e3_div_pw h3ge hltN
       have hge8' : ¬(q.e3 < 8) := by simp [x4LadStart, x4L, x4R, fid3_val] at h3ge; omega
       have hltF : ¬(x4FinStart 3 ≤ q.e3) := by have := fin3_ge_lad_pw hr1; omega
@@ -1875,7 +1833,7 @@ set_option maxRecDepth 4096 in
 private theorem x4EvWait_persist_sg {p q : Vec4 Nat} {evp evq : BitVec 24} {cid : CoreId}
     (hinvP : X4OrdInv p evp) (hinvQ : X4OrdInv q evq)
     (hle : ∀ c, p.get c ≤ q.get c) (heq : p.get cid = q.get cid)
-    (hkP : p.get cid < (x4Toks cid).length) {mask : BitVec 32}
+    (hkP : p.get cid < (x4Toks cid).length) {mask : W32}
     (htokP : (x4Toks cid)[p.get cid]'hkP = .evWait mask)
     (hwaitP : (mask &&& evp.zeroExtend 32) ≠ 0#32) {r : Nat} (hr : r < 19)
     (hS : (cid = 2 ∧ p.get cid = x4SgPos 2 r ∧ mask = 256#32) ∨
@@ -1887,12 +1845,13 @@ private theorem x4EvWait_persist_sg {p q : Vec4 Nat} {evp evq : BitVec 24} {cid 
   have hle2 : p.e2 ≤ q.e2 := hle 2
   have hle3 : p.e3 ≤ q.e3 := hle 3
   rcases hS with ⟨rfl, hkp, rfl⟩ | ⟨rfl, hkp, rfl⟩ | ⟨rfl, hkp, rfl⟩
-  -- 4a. C2 loc 0 (bit 8)
   · have h3ge : x4FinStart 3 ≤ p.e3 := by
       have hL254 := hinvP.2.1.2.2.2.2.1 254 (by omega)
       have hp2 : p.e2 = x4SgPos 2 r := by simpa [Vec4.get] using hkp
       have hge2 : x4LadStart 2 255 ≤ p.e2 := by
-        rw [hp2]; unfold x4SgPos x4SgStart x4FinStart; omega
+        rw [hp2]
+        unfold x4SgPos x4SgStart x4FinStart
+        omega
       exact hL254.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hge2
     have hbP : x4EvBit p 8 = true := by
       rw [← hinvP.2.2 8 (by decide)]
@@ -1926,7 +1885,6 @@ private theorem x4EvWait_persist_sg {p q : Vec4 Nat} {evp evq : BitVec 24} {cid 
               (show p.e1 - x4SgStart 1 ≤ q.e1 - x4SgStart 1 by omega)
             omega
     exact decide_eq_true (Nat.lt_of_lt_of_le (of_decide_eq_true hbP) hmono1)
-  -- 4b. C0 loc 9 (bit 9)
   · have hbP : x4EvBit p 9 = true := by
       rw [← hinvP.2.2 9 (by decide)]
       exact evWait_bit_of_val (by decide) rfl hwaitP
@@ -1962,7 +1920,6 @@ private theorem x4EvWait_persist_sg {p q : Vec4 Nat} {evp evq : BitVec 24} {cid 
             have hlt2 := Nat.mod_lt (q.e2 - x4SgStart 2) (by decide : 0 < 12)
             split <;> split <;> omega
     exact decide_eq_true (Nat.lt_of_lt_of_le (of_decide_eq_true hbP) hmono2)
-  -- 4c. C1 loc 5 (bit 7)
   · have h0ge : x4SgPos 0 r + 13 ≤ p.e0 :=
       x4Causal_evWait hinvP hkP htokP hwaitP
         (.inr (.inr (.inr (.inr ⟨r, hr, .inr (.inr ⟨rfl, by omega, rfl, rfl⟩)⟩))))
@@ -1970,7 +1927,9 @@ private theorem x4EvWait_persist_sg {p q : Vec4 Nat} {evp evq : BitVec 24} {cid 
       have hL254 := hinvP.2.1.2.2.2.2.1 254 (by omega)
       have hp1 : p.e1 = x4SgPos 1 r + 5 := by simpa [Vec4.get] using hkp
       have hge1 : x4LadStart 1 255 ≤ p.e1 := by
-        rw [hp1]; unfold x4SgPos x4SgStart x4FinStart; omega
+        rw [hp1]
+        unfold x4SgPos x4SgStart x4FinStart
+        omega
       exact hL254.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hge1
     have hbP : x4EvBit p 7 = true := by
       rw [← hinvP.2.2 7 (by decide)]
@@ -1993,7 +1952,7 @@ private theorem x4EvWait_persist_sg {p q : Vec4 Nat} {evp evq : BitVec 24} {cid 
 private theorem x4EvWait_persist {p q : Vec4 Nat} {evp evq : BitVec 24} {cid : CoreId}
     (hinvP : X4OrdInv p evp) (hinvQ : X4OrdInv q evq)
     (hle : ∀ c, p.get c ≤ q.get c) (heq : p.get cid = q.get cid)
-    (hkP : p.get cid < (x4Toks cid).length) {mask : BitVec 32}
+    (hkP : p.get cid < (x4Toks cid).length) {mask : W32}
     (htokP : (x4Toks cid)[p.get cid]'hkP = .evWait mask)
     (hwaitP : (mask &&& evp.zeroExtend 32) ≠ 0#32) :
     (mask &&& evq.zeroExtend 32) ≠ 0#32 := by
@@ -2012,10 +1971,6 @@ private theorem x4EvWait_persist {p q : Vec4 Nat} {evp evq : BitVec 24} {cid : C
 
 public section
 
-/-- **Decidable-Certified Arbitrary-Interleaving Kahn Progress (`x4_kahn_progress`):**
-At EVERY reachable non-terminal state `X4OrdInv q ev` with `q.e0 < x4TotLen 0` (Core 0 not yet
-halted), there exists a core `cid ∈ {0, 1, 2, 3}` whose next IO token in `x4Toks cid` is strictly
-unblocked (FIFO writable for push, FIFO readable for pop, or event bit asserted for `evWait`). -/
 theorem x4_kahn_progress {q : Vec4 Nat} {ev : BitVec 24}
     (hinv : X4OrdInv q ev) (hlt0 : q.e0 < x4TotLen 0) :
     ∃ (cid : CoreId) (hk : q.get cid < (x4Toks cid).length),
@@ -2069,7 +2024,6 @@ theorem x4_kahn_progress {q : Vec4 Nat} {ev : BitVec 24}
     exact x4EvWait_persist hinvP hinv hle heq hkP htk hunbP
   | evSet _ | evClr _ | halt => trivial
 
-/-- Alias of `x4_kahn_progress` for direct deadlock-freedom audit queries. -/
 theorem kahn_progress {q : Vec4 Nat} {ev : BitVec 24}
     (hinv : X4OrdInv q ev) (hlt0 : q.e0 < x4TotLen 0) :
     ∃ (cid : CoreId) (hk : q.get cid < (x4Toks cid).length),

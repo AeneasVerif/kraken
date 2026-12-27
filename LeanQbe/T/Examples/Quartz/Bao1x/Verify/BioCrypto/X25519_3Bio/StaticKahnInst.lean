@@ -6,16 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_3Bio.StaticKahnCert
 
-/-!
-# Full `StaticKahn3` Instantiation & Constructive Wave Schedule (`X25519_3Bio.StaticKahnInst`)
-
-Lifts the compact non-local Kahn certificate (`StaticKahnCert`) across all `.local` steps of
-`(c0Tags, c1Tags, c2Tags)` to construct:
-1. `x25519StaticKahn3 : StaticKahn3` (with `outF2Base = 8519`, `lastF3Idx = 6128`),
-2. `x25519StaticKahn3_lastPc`: C0's final instruction is at `0x0ef8#32`,
-3. Compositional `.coreStep`-only unblocked `StaticWave` advancing `(0, 0, 0)` to `(N0, N1, N2)`.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_3Bio
@@ -882,7 +872,8 @@ private theorem c0Tags_last_lt_refAll : c0Tags.length - 1 < c0RefAll.length :=
 private theorem list_getElem_eq_of_eq {α : Type} {l₁ l₂ : List α} (hl : l₁ = l₂)
     (i : Nat) (h1 : i < l₁.length) (h2 : i < l₂.length) :
     l₁[i]'h1 = l₂[i]'h2 := by
-  subst hl; rfl
+  subst hl
+  rfl
 
 private theorem list_getElem_map_eq {α β : Type} (f : α → β) (l : List α) (i : Nat)
     (h1 : i < (l.map f).length) (h2 : i < l.length) :
@@ -932,7 +923,7 @@ private theorem c0Tags_getElem_clk0 :
 private theorem list_lt_of_eq {α : Type} {l₁ l₂ : List α} (hl : l₁ = l₂) {i : Nat}
     (h : i < l₁.length) : i < l₂.length := hl ▸ h
 
-private theorem eq_trans_evToTag {t t' : CommTag} {e₁ e₂ : BitVec 32 × CommEvent}
+private theorem eq_trans_evToTag {t t' : CommTag} {e₁ e₂ : W32 × CommEvent}
     (h1 : t = evToTag e₁.2) (h2 : e₁ = e₂) (h3 : evToTag e₂.2 = t') : t = t' := by
   subst h2; exact h1.trans h3
 
@@ -942,7 +933,7 @@ private theorem c0Tags_getElem_clk1 :
   have hlt' : c0RefStageA.length + c0RefStageB.length <
       ((c0RefStageA ++ c0RefStageB) ++ c0RefStageC).length :=
     list_lt_of_eq c0RefAll_def c0IdxClk1_lt_refAll
-  have h1 : @GetElem.getElem (List (BitVec 32 × CommEvent)) Nat (BitVec 32 × CommEvent)
+  have h1 : @GetElem.getElem (List (W32 × CommEvent)) Nat (W32 × CommEvent)
       (fun xs i => i < xs.length) _ c0RefAll (c0RefStageA.length + c0RefStageB.length)
       c0IdxClk1_lt_refAll = (0x0eec#32, .readClk 0#30) :=
     (list_getElem_eq_of_eq c0RefAll_def (c0RefStageA.length + c0RefStageB.length)
@@ -954,7 +945,7 @@ private theorem c0Tags_getElem_clk1 :
     h1 rfl
 
 private theorem c0RefAll_getElem_last :
-    @GetElem.getElem (List (BitVec 32 × CommEvent)) Nat (BitVec 32 × CommEvent)
+    @GetElem.getElem (List (W32 × CommEvent)) Nat (W32 × CommEvent)
       (fun xs i => i < xs.length) _ c0RefAll (c0Tags.length - 1) c0Tags_last_lt_refAll =
       (0x0ef8#32, .halt) := by
   have hlt' : c0Tags.length - 1 < ((c0RefStageA ++ c0RefStageB) ++ c0RefStageC).length :=
@@ -974,7 +965,7 @@ private theorem c0Pcs_last_lt_pcs : c0Tags.length - 1 < c0Pcs.length :=
   Nat.lt_of_lt_of_eq c0Tags_last_lt_tags c0Pcs_len.symm
 
 private theorem c0Pcs_getElem_last :
-    @GetElem.getElem (List (BitVec 32)) Nat (BitVec 32) (fun xs i => i < xs.length) _ c0Pcs
+    @GetElem.getElem (List W32) Nat (BitVec 32) (fun xs i => i < xs.length) _ c0Pcs
       (c0Tags.length - 1) c0Pcs_last_lt_pcs = 0x0ef8#32 :=
   (getElem_c0Pcs (c0Tags.length - 1) c0Pcs_last_lt_pcs c0Tags_last_lt_refAll).trans <|
     congrArg Prod.fst c0RefAll_getElem_last
@@ -1224,11 +1215,11 @@ private theorem c2NlAt_of_tag {p2 : Nat} (hp : p2 < c2Tags.length)
 
 private theorem list_getElem_idx_eq {α : Type} (l : List α) {i j : Nat} (hij : i = j)
     (hi : i < l.length) (hj : j < l.length) : l[i]'hi = l[j]'hj := by
-  subst hij; rfl
+  subst hij
+  rfl
 
 public section
 
-/-- Public wave-existence witness for `x25519StaticKahn3`. -/
 theorem x25519_full_wave_exists_pub :
     ∃ w : List (Fin 3), StaticWave c0Tags c1Tags c2Tags w (0, 0, 0)
       (c0Tags.length, c1Tags.length, c2Tags.length) :=
@@ -1571,149 +1562,65 @@ theorem x25519StaticKahn3_hDoneFifos :
   simpa only [hp02, hp12, hp22, hr02, hr12, hr22, hp03, hp13, hp23, hr03, hr13, hr23,
     nlTotPush, nlTotPop] using nl_hDoneFifos h.2.2.2 hNlDone
 
+private theorem nlTagEnabled_of_tagEn {p0 p1 p2 : Nat} {t : CommTag}
+    (hEn : kahnTagEnabled c0Tags c1Tags c2Tags p0 p1 p2 t) :
+    nlTagEnabled (nonLocBefore c0Tags p0) (nonLocBefore c1Tags p1) (nonLocBefore c2Tags p2) t := by
+  have ⟨hF, hE⟩ := nl_count_bridge p0 p1 p2
+  cases t with
+  | push f =>
+    rcases hF f with ⟨hp0, hp1, hp2, hr0, hr1, hr2⟩
+    simpa only [kahnTagEnabled, nlTagEnabled, nlTotPush, nlTotPop, hp0, hp1, hp2, hr0, hr1, hr2]
+      using hEn
+  | pop f =>
+    rcases hF f with ⟨hp0, hp1, hp2, hr0, hr1, hr2⟩
+    simpa only [kahnTagEnabled, nlTagEnabled, nlTotPush, nlTotPop, hp0, hp1, hp2, hr0, hr1, hr2]
+      using hEn
+  | waitEv b =>
+    rcases hE b with ⟨hs0, hs1, hs2, hc0, hc1, hc2⟩
+    simpa only [kahnTagEnabled, nlTagEnabled, nlTotSet, nlTotClr, hs0, hs1, hs2, hc0, hc1, hc2]
+      using hEn
+  | _ => trivial
+
 theorem x25519StaticKahn3_hStep0 :
-    ∀ p0 p1 p2,
-      (p0 ≤ c0Tags.length ∧ p1 ≤ c1Tags.length ∧ p2 ≤ c2Tags.length ∧
-        NlInv (nonLocBefore c0Tags p0) (nonLocBefore c1Tags p1) (nonLocBefore c2Tags p2)) →
-      (hp : p0 < c0Tags.length) →
-      (match c0Tags[p0]'hp with
-        | .push f =>
-          x25519InitFifoLen f + countPush c0Tags f p0 + countPush c1Tags f p1 +
-            countPush c2Tags f p2 <
-            countPop c0Tags f p0 + countPop c1Tags f p1 + countPop c2Tags f p2 + bioFifoDepth
-        | .pop f =>
-          countPop c0Tags f p0 + countPop c1Tags f p1 + countPop c2Tags f p2 <
-            x25519InitFifoLen f + countPush c0Tags f p0 + countPush c1Tags f p1 +
-              countPush c2Tags f p2
-        | .waitEv b =>
-          countClrEv c0Tags b p0 + countClrEv c1Tags b p1 + countClrEv c2Tags b p2 <
-            countSetEv c0Tags b p0 + countSetEv c1Tags b p1 + countSetEv c2Tags b p2
-        | _ => True) →
-      p0 + 1 ≤ c0Tags.length ∧ p1 ≤ c1Tags.length ∧ p2 ≤ c2Tags.length ∧
-        NlInv (nonLocBefore c0Tags (p0 + 1)) (nonLocBefore c1Tags p1) (nonLocBefore c2Tags p2) :=
-    fun p0 p1 p2 h hp hEn => by
+    ∀ p0 p1 p2, x25519SInv p0 p1 p2 → (hp : p0 < c0Tags.length) →
+      kahnTagEnabled c0Tags c1Tags c2Tags p0 p1 p2 (c0Tags[p0]'hp) →
+      x25519SInv (p0 + 1) p1 p2 := fun p0 p1 p2 h hp hEn => by
   refine ⟨Nat.succ_le_of_lt hp, h.2.1, h.2.2.1, ?_⟩
   rw [nonLocBefore_succ c0Tags hp]
   by_cases hloc : c0Tags[p0]'hp = .local
-  · simp only [hloc, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, Nat.add_zero]
-    exact h.2.2.2
+  · simp_ite [hloc, bne_self_eq_false, Nat.add_zero]; exact h.2.2.2
   · simp only [bne_iff_ne.mpr hloc, ↓reduceIte]
     have ⟨hk, hAt⟩ := c0NlAt_of_tag hp hloc
-    have ⟨hF, hE⟩ := nl_count_bridge p0 p1 p2
-    refine nl_hStep0 h.2.2.2 hk ?_
-    rw [hAt]
-    cases ht : c0Tags[p0]'hp with
-    | push f =>
-      rw [ht] at hEn
-      rcases hF f with ⟨hp0, hp1, hp2, hr0, hr1, hr2⟩
-      simpa only [nlTagEnabled, nlTotPush, nlTotPop, hp0, hp1, hp2, hr0, hr1, hr2] using hEn
-    | pop f =>
-      rw [ht] at hEn
-      rcases hF f with ⟨hp0, hp1, hp2, hr0, hr1, hr2⟩
-      simpa only [nlTagEnabled, nlTotPush, nlTotPop, hp0, hp1, hp2, hr0, hr1, hr2] using hEn
-    | waitEv b =>
-      rw [ht] at hEn
-      rcases hE b with ⟨hs0, hs1, hs2, hc0, hc1, hc2⟩
-      simpa only [nlTagEnabled, nlTotSet, nlTotClr, hs0, hs1, hs2, hc0, hc1, hc2] using hEn
-    | _ => trivial
+    exact nl_hStep0 h.2.2.2 hk (hAt ▸ nlTagEnabled_of_tagEn hEn)
 
 theorem x25519StaticKahn3_hStep1 :
-    ∀ p0 p1 p2,
-      (p0 ≤ c0Tags.length ∧ p1 ≤ c1Tags.length ∧ p2 ≤ c2Tags.length ∧
-        NlInv (nonLocBefore c0Tags p0) (nonLocBefore c1Tags p1) (nonLocBefore c2Tags p2)) →
-      (hp : p1 < c1Tags.length) →
-      (match c1Tags[p1]'hp with
-        | .push f =>
-          x25519InitFifoLen f + countPush c0Tags f p0 + countPush c1Tags f p1 +
-            countPush c2Tags f p2 <
-            countPop c0Tags f p0 + countPop c1Tags f p1 + countPop c2Tags f p2 + bioFifoDepth
-        | .pop f =>
-          countPop c0Tags f p0 + countPop c1Tags f p1 + countPop c2Tags f p2 <
-            x25519InitFifoLen f + countPush c0Tags f p0 + countPush c1Tags f p1 +
-              countPush c2Tags f p2
-        | .waitEv b =>
-          countClrEv c0Tags b p0 + countClrEv c1Tags b p1 + countClrEv c2Tags b p2 <
-            countSetEv c0Tags b p0 + countSetEv c1Tags b p1 + countSetEv c2Tags b p2
-        | _ => True) →
-      p0 ≤ c0Tags.length ∧ p1 + 1 ≤ c1Tags.length ∧ p2 ≤ c2Tags.length ∧
-        NlInv (nonLocBefore c0Tags p0) (nonLocBefore c1Tags (p1 + 1)) (nonLocBefore c2Tags p2) :=
-    fun p0 p1 p2 h hp hEn => by
+    ∀ p0 p1 p2, x25519SInv p0 p1 p2 → (hp : p1 < c1Tags.length) →
+      kahnTagEnabled c0Tags c1Tags c2Tags p0 p1 p2 (c1Tags[p1]'hp) →
+      x25519SInv p0 (p1 + 1) p2 := fun p0 p1 p2 h hp hEn => by
   refine ⟨h.1, Nat.succ_le_of_lt hp, h.2.2.1, ?_⟩
   rw [nonLocBefore_succ c1Tags hp]
   by_cases hloc : c1Tags[p1]'hp = .local
-  · simp only [hloc, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, Nat.add_zero]
-    exact h.2.2.2
+  · simp_ite [hloc, bne_self_eq_false, Nat.add_zero]; exact h.2.2.2
   · simp only [bne_iff_ne.mpr hloc, ↓reduceIte]
     have ⟨hk, hAt⟩ := c1NlAt_of_tag hp hloc
-    have ⟨hF, hE⟩ := nl_count_bridge p0 p1 p2
-    refine nl_hStep1 h.2.2.2 hk ?_
-    rw [hAt]
-    cases ht : c1Tags[p1]'hp with
-    | push f =>
-      rw [ht] at hEn
-      rcases hF f with ⟨hp0, hp1, hp2, hr0, hr1, hr2⟩
-      simpa only [nlTagEnabled, nlTotPush, nlTotPop, hp0, hp1, hp2, hr0, hr1, hr2] using hEn
-    | pop f =>
-      rw [ht] at hEn
-      rcases hF f with ⟨hp0, hp1, hp2, hr0, hr1, hr2⟩
-      simpa only [nlTagEnabled, nlTotPush, nlTotPop, hp0, hp1, hp2, hr0, hr1, hr2] using hEn
-    | waitEv b =>
-      rw [ht] at hEn
-      rcases hE b with ⟨hs0, hs1, hs2, hc0, hc1, hc2⟩
-      simpa only [nlTagEnabled, nlTotSet, nlTotClr, hs0, hs1, hs2, hc0, hc1, hc2] using hEn
-    | _ => trivial
+    exact nl_hStep1 h.2.2.2 hk (hAt ▸ nlTagEnabled_of_tagEn hEn)
 
 theorem x25519StaticKahn3_hStep2 :
-    ∀ p0 p1 p2,
-      (p0 ≤ c0Tags.length ∧ p1 ≤ c1Tags.length ∧ p2 ≤ c2Tags.length ∧
-        NlInv (nonLocBefore c0Tags p0) (nonLocBefore c1Tags p1) (nonLocBefore c2Tags p2)) →
-      (hp : p2 < c2Tags.length) →
-      (match c2Tags[p2]'hp with
-        | .push f =>
-          x25519InitFifoLen f + countPush c0Tags f p0 + countPush c1Tags f p1 +
-            countPush c2Tags f p2 <
-            countPop c0Tags f p0 + countPop c1Tags f p1 + countPop c2Tags f p2 + bioFifoDepth
-        | .pop f =>
-          countPop c0Tags f p0 + countPop c1Tags f p1 + countPop c2Tags f p2 <
-            x25519InitFifoLen f + countPush c0Tags f p0 + countPush c1Tags f p1 +
-              countPush c2Tags f p2
-        | .waitEv b =>
-          countClrEv c0Tags b p0 + countClrEv c1Tags b p1 + countClrEv c2Tags b p2 <
-            countSetEv c0Tags b p0 + countSetEv c1Tags b p1 + countSetEv c2Tags b p2
-        | _ => True) →
-      p0 ≤ c0Tags.length ∧ p1 ≤ c1Tags.length ∧ p2 + 1 ≤ c2Tags.length ∧
-        NlInv (nonLocBefore c0Tags p0) (nonLocBefore c1Tags p1) (nonLocBefore c2Tags (p2 + 1)) :=
-    fun p0 p1 p2 h hp hEn => by
+    ∀ p0 p1 p2, x25519SInv p0 p1 p2 → (hp : p2 < c2Tags.length) →
+      kahnTagEnabled c0Tags c1Tags c2Tags p0 p1 p2 (c2Tags[p2]'hp) →
+      x25519SInv p0 p1 (p2 + 1) := fun p0 p1 p2 h hp hEn => by
   refine ⟨h.1, h.2.1, Nat.succ_le_of_lt hp, ?_⟩
   rw [nonLocBefore_succ c2Tags hp]
   by_cases hloc : c2Tags[p2]'hp = .local
-  · simp only [hloc, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, Nat.add_zero]
-    exact h.2.2.2
+  · simp_ite [hloc, bne_self_eq_false, Nat.add_zero]; exact h.2.2.2
   · simp only [bne_iff_ne.mpr hloc, ↓reduceIte]
     have ⟨hk, hAt⟩ := c2NlAt_of_tag hp hloc
-    have ⟨hF, hE⟩ := nl_count_bridge p0 p1 p2
-    refine nl_hStep2 h.2.2.2 hk ?_
-    rw [hAt]
-    cases ht : c2Tags[p2]'hp with
-    | push f =>
-      rw [ht] at hEn
-      rcases hF f with ⟨hp0, hp1, hp2, hr0, hr1, hr2⟩
-      simpa only [nlTagEnabled, nlTotPush, nlTotPop, hp0, hp1, hp2, hr0, hr1, hr2] using hEn
-    | pop f =>
-      rw [ht] at hEn
-      rcases hF f with ⟨hp0, hp1, hp2, hr0, hr1, hr2⟩
-      simpa only [nlTagEnabled, nlTotPush, nlTotPop, hp0, hp1, hp2, hr0, hr1, hr2] using hEn
-    | waitEv b =>
-      rw [ht] at hEn
-      rcases hE b with ⟨hs0, hs1, hs2, hc0, hc1, hc2⟩
-      simpa only [nlTagEnabled, nlTotSet, nlTotClr, hs0, hs1, hs2, hc0, hc1, hc2] using hEn
-    | _ => trivial
+    exact nl_hStep2 h.2.2.2 hk (hAt ▸ nlTagEnabled_of_tagEn hEn)
 
 end
 
 @[expose] public section
 
-/-- Complete static 3-core Kahn certificate for `x25519_3bio` (`mask = 7#4`). -/
 noncomputable def x25519StaticKahn3 : StaticKahn3 where
   tags0 := c0Tags
   tags1 := c1Tags
@@ -1762,26 +1669,83 @@ noncomputable def x25519StaticKahn3 : StaticKahn3 where
 
 end
 
-private theorem lastPc_of_eq {pcs₁ pcs₂ : List (BitVec 32)} {t₁ t₂ : List CommTag}
+private theorem lastPc_of_eq {pcs₁ pcs₂ : List W32} {t₁ t₂ : List CommTag}
     (hp : pcs₁ = pcs₂) (ht : t₁ = t₂) (h1 : t₁.length - 1 < pcs₁.length)
     (h2 : t₂.length - 1 < pcs₂.length) :
     pcs₁[t₁.length - 1]'h1 = pcs₂[t₂.length - 1]'h2 := by
-  subst hp; subst ht; rfl
+  subst hp
+  subst ht
+  rfl
 
 private theorem x25519StaticKahn3_pcs0_eq : x25519StaticKahn3.pcs0 = c0Pcs := rfl
 private theorem x25519StaticKahn3_tags0_eq : x25519StaticKahn3.tags0 = c0Tags := rfl
 
 public section
 
-/-- Core 0's final instruction PC in `x25519StaticKahn3` is `0x0ef8#32`. -/
 theorem x25519StaticKahn3_lastPc :
-    @GetElem.getElem (List (BitVec 32)) Nat (BitVec 32) (fun xs i => i < xs.length) _
+    @GetElem.getElem (List W32) Nat (BitVec 32) (fun xs i => i < xs.length) _
       x25519StaticKahn3.pcs0 (x25519StaticKahn3.tags0.length - 1)
       (Nat.lt_of_lt_of_eq (Nat.sub_lt x25519StaticKahn3.hPos0 (by decide))
         x25519StaticKahn3.hLen0.symm) = 0x0ef8#32 :=
   (lastPc_of_eq x25519StaticKahn3_pcs0_eq x25519StaticKahn3_tags0_eq
     (Nat.lt_of_lt_of_eq (Nat.sub_lt x25519StaticKahn3.hPos0 (by decide))
       x25519StaticKahn3.hLen0.symm) c0Pcs_last_lt_pcs).trans c0Pcs_getElem_last
+
+theorem x25519StaticKahn3_waitClrOther :
+    ∀ q0 q1 q2, x25519StaticKahn3.SInv q0 q1 q2 → ∀ (cid : Fin 3) (b : Fin 3),
+      let ts := match cid.val with
+        | 0 => x25519StaticKahn3.tags0
+        | 1 => x25519StaticKahn3.tags1
+        | _ => x25519StaticKahn3.tags2
+      let q := match cid.val with | 0 => q0 | 1 => q1 | _ => q2
+      (hq : q < ts.length) → ts[q]'hq = .waitEv b →
+      (cid.val ≠ 0 → countClrEv x25519StaticKahn3.tags0 b q0 = 0) ∧
+      (cid.val ≠ 1 → countClrEv x25519StaticKahn3.tags1 b q1 = 0) ∧
+      (cid.val ≠ 2 → countClrEv x25519StaticKahn3.tags2 b q2 = 0) := by
+  intro q0 q1 q2 hS cid b
+  dsimp only [x25519StaticKahn3] at hS ⊢
+  have ⟨_, hE⟩ := nl_count_bridge q0 q1 q2
+  rcases hE b with ⟨_, _, _, hc0, hc1, hc2⟩
+  rcases fin3_cases' cid with rfl | rfl | rfl
+  · change (hq : q0 < c0Tags.length) → c0Tags[q0]'hq = .waitEv b → _
+    intro hq ht
+    have ⟨hk, hAt⟩ := c0NlAt_of_tag hq (by rw [ht]; intro hc; cases hc)
+    rw [ht] at hAt
+    have hRes := nl_waitClrOther hS.2.2.2 0 b hk hAt
+    exact ⟨fun h => absurd rfl h,
+      fun h => by rw [hc1]; exact hRes.2.1 h,
+      fun h => by rw [hc2]; exact hRes.2.2 h⟩
+  · change (hq : q1 < c1Tags.length) → c1Tags[q1]'hq = .waitEv b → _
+    intro hq ht
+    have ⟨hk, hAt⟩ := c1NlAt_of_tag hq (by rw [ht]; intro hc; cases hc)
+    rw [ht] at hAt
+    have hRes := nl_waitClrOther hS.2.2.2 1 b hk hAt
+    exact ⟨fun h => by rw [hc0]; exact hRes.1 h,
+      fun h => absurd rfl h,
+      fun h => by rw [hc2]; exact hRes.2.2 h⟩
+  · change (hq : q2 < c2Tags.length) → c2Tags[q2]'hq = .waitEv b → _
+    intro hq ht
+    have ⟨hk, hAt⟩ := c2NlAt_of_tag hq (by rw [ht]; intro hc; cases hc)
+    rw [ht] at hAt
+    have hRes := nl_waitClrOther hS.2.2.2 2 b hk hAt
+    exact ⟨fun h => by rw [hc0]; exact hRes.1 h,
+      fun h => by rw [hc1]; exact hRes.2.1 h,
+      fun h => absurd rfl h⟩
+
+theorem x25519StaticKahn3_kahn_progress {p0 p1 p2 : Nat}
+    (hS : x25519StaticKahn3.SInv p0 p1 p2)
+    (hRem : p0 < x25519StaticKahn3.tags0.length ∨ p1 < x25519StaticKahn3.tags1.length ∨
+      p2 < x25519StaticKahn3.tags2.length) :
+    (∃ h0 : p0 < x25519StaticKahn3.tags0.length,
+        kahnTagEnabled x25519StaticKahn3.tags0 x25519StaticKahn3.tags1 x25519StaticKahn3.tags2
+          p0 p1 p2 (x25519StaticKahn3.tags0[p0]'h0)) ∨
+    (∃ h1 : p1 < x25519StaticKahn3.tags1.length,
+        kahnTagEnabled x25519StaticKahn3.tags0 x25519StaticKahn3.tags1 x25519StaticKahn3.tags2
+          p0 p1 p2 (x25519StaticKahn3.tags1[p1]'h1)) ∨
+    (∃ h2 : p2 < x25519StaticKahn3.tags2.length,
+        kahnTagEnabled x25519StaticKahn3.tags0 x25519StaticKahn3.tags1 x25519StaticKahn3.tags2
+          p0 p1 p2 (x25519StaticKahn3.tags2[p2]'h2)) :=
+  x25519StaticKahn3.kahn_progress x25519StaticKahn3_waitClrOther hS hRem
 
 end
 

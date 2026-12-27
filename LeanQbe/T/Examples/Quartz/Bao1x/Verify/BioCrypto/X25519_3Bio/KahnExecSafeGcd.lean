@@ -7,10 +7,6 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_3Bio.KahnExecLadder
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_3Bio.SafeGcdBounds
 
-/-!
-# 3-Core 20-Round SafeGCD Execution Composition (`X25519_3Bio.KahnExecSafeGcd`)
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_3Bio
@@ -27,31 +23,29 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Concurrency
 
 @[expose] public section
 
-/-- Payloads exchanged during one full SafeGCD round (`i ∈ [0, 19)`). -/
 structure SgFullRoundData where
-  u : BitVec 32
-  v : BitVec 32
-  q : BitVec 32
-  r : BitVec 32
-  f0' : BitVec 32
-  g0' : BitVec 32
+  u : W32
+  v : W32
+  q : W32
+  r : W32
+  f0' : W32
+  g0' : W32
 
-/-- All payloads exchanged during Final Swap + 20-round SafeGCD + Freeze + Finish. -/
 structure SgFinishBundle where
-  finalMask : BitVec 32
-  x2W : List (BitVec 32)
-  x3W : List (BitVec 32)
-  z2W : List (BitVec 32)
-  z3W : List (BitVec 32)
-  z2Fin : List (BitVec 32)
-  gW : List (BitVec 32)
+  finalMask : W32
+  x2W : List W32
+  x3W : List W32
+  z2W : List W32
+  z3W : List W32
+  z2Fin : List W32
+  gW : List W32
   sgFull : Fin 19 → SgFullRoundData
-  uLast : BitVec 32
-  vLast : BitVec 32
-  fSign : BitVec 32
-  zInv : List (BitVec 32)
-  outW : List (BitVec 32)
-  outCanon : List (BitVec 32)
+  uLast : W32
+  vLast : W32
+  fSign : W32
+  zInv : List W32
+  outW : List W32
+  outCanon : List W32
 
 end
 
@@ -65,7 +59,8 @@ private theorem divstep2Iter_zero_g (k : Nat) (d f : Int) (_hf : f % 2 = 1) :
       Int.add_zero, Int.zero_ediv, DivstepMat.mul, Int.mul_zero, Int.mul_one, Int.zero_add,
       Int.pow_succ]
     refine Prod.ext (by omega) (Prod.ext rfl (Prod.ext rfl ?_))
-    congr 1; grind
+    congr 1
+    grind
 
 private theorem fdiv_eq_tdiv_of_dvd {a b : Int} (hb : 0 < b) (h : b ∣ a) :
     a.fdiv b = a / b := by
@@ -81,10 +76,10 @@ private theorem two_pow_int_mono {a b : Nat} (h : a ≤ b) : (2 : Int) ^ a ≤ (
   rw [Int.one_mul, ← Int.pow_add, Nat.sub_add_cancel h] at hm
   exact hm
 
-private theorem limbsSigned_p25519_trunc {ws : List (BitVec 32)} {n : Nat}
+private theorem limbsSigned_p25519_trunc {ws : List W32} {n : Nat}
     (hLen : ws.length = 9) (hVal : limbsSigned ws = (p25519 : Int)) (hn : 2 ≤ n) (hn6 : n ≤ 6) :
     limbsSigned (ws.take (n + 1)) = -19 := by
-  have hMod : ∀ (k : Nat) (xs : List (BitVec 32)),
+  have hMod : ∀ (k : Nat) (xs : List W32),
       k ≤ xs.length → 1 ≤ k →
       limbsSigned (xs.take k) % (2 ^ (32 * k) : Int) = limbsSigned xs % (2 ^ (32 * k) : Int) := by
     intro k
@@ -112,7 +107,8 @@ private theorem limbsSigned_p25519_trunc {ws : List (BitVec 32)} {n : Nat}
           have hTail := ih rest hRestLen (by omega)
           have hTakeNe : rest.take (k'' + 1) ≠ [] := by
             intro h; have := congrArg List.length h
-            rw [List.length_take, Nat.min_eq_left hRestLen] at this; cases this
+            rw [List.length_take, Nat.min_eq_left hRestLen] at this
+            cases this
           have hRestNe : rest ≠ [] := by intro h; subst h; simp at hRestLen
           rw [List.take_succ_cons, limbsSigned_cons_ne_nil w hTakeNe,
             limbsSigned_cons_ne_nil w hRestNe]
@@ -156,7 +152,7 @@ private theorem limbsSigned_p25519_trunc {ws : List (BitVec 32)} {n : Nat}
         limbsSigned (ws.take (n + 1)) := Int.emod_eq_of_lt (by omega) (by omega)
     omega
 
-private theorem readWords_take_eq (im : Imem) (ptr : BitVec 32) :
+private theorem readWords_take_eq (im : Imem) (ptr : W32) :
     ∀ (m n : Nat), n ≤ m → (readWords im ptr m).take n = readWords im ptr n
   | _, 0, _ => rfl
   | 0, n + 1, h => by omega
@@ -172,10 +168,9 @@ private theorem sg_de_step_mod {u v : Int} {d e : Nat} {mv mr : Int}
   rw [hP] at hd he ⊢
   rw [sgUpdateDe_mod_p25519, Int.add_emod, Int.mul_emod u, Int.mul_emod v, hd, he,
     ← Int.mul_emod u, ← Int.mul_emod v, ← Int.add_emod]
-  congr 1; grind
+  congr 1
+  grind
 
-/-- Irreducible wrapper around `divstep2Iter` so `isDefEq`/`rw` never unfold `divstep2Iter
-30/570/590`. -/
 private def dsIter (k : Nat) (d f g : Int) : Int × Int × Int × DivstepMat :=
   divstep2Iter k d f g
 
@@ -184,7 +179,8 @@ private theorem dsIter_def (k : Nat) (d f g : Int) : dsIter k d f g = divstep2It
 attribute [irreducible] dsIter
 
 private theorem dsIter_zero (d f g : Int) : dsIter 0 d f g = (d, f, g, DivstepMat.id) := by
-  rw [dsIter_def]; rfl
+  rw [dsIter_def]
+  rfl
 
 private theorem dsIter_add_parts (k1 k2 : Nat) (d f g : Int) :
     let s1 := dsIter k1 d f g
@@ -195,12 +191,14 @@ private theorem dsIter_add_parts (k1 k2 : Nat) (d f g : Int) :
   have h := divstep2Iter_add3 k1 k2 d f g
   generalize h1 : divstep2Iter k1 d f g = s1 at h
   have hs1 : dsIter k1 d f g = s1 := (dsIter_def ..).trans h1
-  rw [hs1]; dsimp only
+  rw [hs1]
+  dsimp only
   rcases s1 with ⟨d1, f1, g1, M1⟩
   dsimp only at h
   generalize h2 : divstep2Iter k2 d1 f1 g1 = s2 at h
   have hs2 : dsIter k2 d1 f1 g1 = s2 := (dsIter_def ..).trans h2
-  rw [hs2]; dsimp only
+  rw [hs2]
+  dsimp only
   rcases s2 with ⟨d2, f2, g2, M2⟩
   dsimp only at h
   have hs : dsIter (k1 + k2) d f g = (d2, f2, g2, M2.mul M1) := (dsIter_def ..).trans h
@@ -212,7 +210,8 @@ private theorem dsIter_add_v (k1 k2 : Nat) (d f g : Int) :
     s2.2.2.2.u * s1.2.2.2.v + s2.2.2.2.v * s1.2.2.2.r =
       (dsIter (k1 + k2) d f g).2.2.2.v := by
   have h := (dsIter_add_parts k1 k2 d f g).2.2.2
-  rw [h]; rfl
+  rw [h]
+  rfl
 
 private theorem dsIter_add_r (k1 k2 : Nat) (d f g : Int) :
     let s1 := dsIter k1 d f g
@@ -220,7 +219,8 @@ private theorem dsIter_add_r (k1 k2 : Nat) (d f g : Int) :
     s2.2.2.2.q * s1.2.2.2.v + s2.2.2.2.r * s1.2.2.2.r =
       (dsIter (k1 + k2) d f g).2.2.2.r := by
   have h := (dsIter_add_parts k1 k2 d f g).2.2.2
-  rw [h]; rfl
+  rw [h]
+  rfl
 
 private theorem dsIter_mat_apply (k : Nat) (d f g : Int) (hf : f % 2 = 1) :
     let s := dsIter k d f g
@@ -269,7 +269,7 @@ private theorem dsIter_zero_g (k : Nat) (d f : Int) (hf : f % 2 = 1) :
   rw [dsIter_def]; exact divstep2Iter_zero_g k d f hf
 
 private theorem c1_sg_round_full_exec_ds {im : Imem} {c : BioCoreState} {rem : Nat}
-    {m d f g : Int} {f0' g0' : BitVec 32}
+    {m d f g : Int} {f0' g0' : W32}
     (hload : c1Img.Loaded im) (hnt : c.trapped = false) (hnp : c.pendingWb = none)
     (hpc : c.pc = 0x0f30#32) (hsp : c.regs.X2 = 0x0f9c#32)
     (hRemPos : 1 ≤ rem) (hRemLe : rem ≤ 19)
@@ -330,7 +330,7 @@ private theorem c1_sg_round_last_exec_ds {im : Imem} {c : BioCoreState}
   exact ⟨c', im', h1, h2, h3, h4, h5, h6, h8, h9, h10⟩
 
 private theorem sg_step01_nonzero
-    {z : Nat} (hz : z % p25519 ≠ 0) {x2Fin : List (BitVec 32)} {clk0 : BitVec 30}
+    {z : Nat} (hz : z % p25519 ≠ 0) {x2Fin : List W32} {clk0 : BitVec 30}
     (i : Nat) (hi : i < 19) (m : Int) (ca0 ca1 : BioCoreState) (ima0 ima1 : Imem)
     (hld0a : c0Img.Loaded ima0) (hld1a : c1Img.Loaded ima1)
     (ht0a : ca0.trapped = false) (hp0a : ca0.pendingWb = none)
@@ -569,7 +569,7 @@ private theorem sg_c2_pairs_nonzero
     exact he2A.trans he2B
 
 public theorem sg_19_rounds_nonzero
-    {z : Nat} (hz : z % p25519 ≠ 0) {x2Fin : List (BitVec 32)} {clk0 : BitVec 30}
+    {z : Nat} (hz : z % p25519 ≠ 0) {x2Fin : List W32} {clk0 : BitVec 30}
     {c0 c1 c2 : BioCoreState} {im0 im1 im2 : Imem}
     (hld0 : c0Img.Loaded im0) (hld1 : c1Img.Loaded im1) (hld2 : c2Img.Loaded im2)
     (ht0 : c0.trapped = false) (hp0 : c0.pendingWb = none)
@@ -593,7 +593,7 @@ public theorem sg_19_rounds_nonzero
     (hBd2 : sgDeBound (limbs32Val (readWords im2 0x0f78#32 8)))
     (hBe2 : sgDeBound (limbs32Val (readWords im2 (0x0f78#32 + 32#32) 8)))
     (hIt2 : im2.readWord ((0x0f78#32 + 128#32).extractLsb' 2 10) = 10#32) :
-    ∃ (sgFull : Fin 19 → SgFullRoundData) (uLast vLast fSign : BitVec 32)
+    ∃ (sgFull : Fin 19 → SgFullRoundData) (uLast vLast fSign : W32)
       (c0' c1' c2' : BioCoreState) (im0' im1' im2' : Imem),
       CoreExec c0Img 0
         ((List.ofFn fun i : Fin 19 =>
@@ -754,7 +754,8 @@ public theorem sg_19_rounds_nonzero
     · rw [h1]; decide
     · rw [hm1]; decide
   have huvLastB : uLast.toInt.natAbs + vLast.toInt.natAbs ≤ 2 ^ 30 := by
-    rw [hu20I, hv20I]; omega
+    rw [hu20I, hv20I]
+    omega
   have hF19' : limbsSigned (readWords im0_19 (0x0f4c#32 + 64#32) 3) = st570.2.1 := hF19
   have hG19' : limbsSigned (readWords im0_19 (0x0f4c#32 + 100#32) 3) = st570.2.2.1 := hG19
   have hFitLast : -(2 ^ (32 * 2 + 31) : Int) ≤
@@ -814,7 +815,7 @@ public theorem sg_19_rounds_nonzero
     hModD590, hfSignSpec⟩
 
 public theorem sg_19_rounds_zero
-    {x2Fin : List (BitVec 32)} {clk0 : BitVec 30}
+    {x2Fin : List W32} {clk0 : BitVec 30}
     {c0 c1 c2 : BioCoreState} {im0 im1 im2 : Imem}
     (hld0 : c0Img.Loaded im0) (hld1 : c1Img.Loaded im1) (hld2 : c2Img.Loaded im2)
     (ht0 : c0.trapped = false) (hp0 : c0.pendingWb = none)
@@ -837,7 +838,7 @@ public theorem sg_19_rounds_zero
     (hBd2 : sgDeBound (limbs32Val (readWords im2 0x0f78#32 8)))
     (hBe2 : sgDeBound (limbs32Val (readWords im2 (0x0f78#32 + 32#32) 8)))
     (hIt2 : im2.readWord ((0x0f78#32 + 128#32).extractLsb' 2 10) = 10#32) :
-    ∃ (sgFull : Fin 19 → SgFullRoundData) (uLast vLast fSign : BitVec 32)
+    ∃ (sgFull : Fin 19 → SgFullRoundData) (uLast vLast fSign : W32)
       (c0' c1' c2' : BioCoreState) (im0' im1' im2' : Imem),
       CoreExec c0Img 0
         ((List.ofFn fun i : Fin 19 =>
@@ -863,12 +864,12 @@ public theorem sg_19_rounds_zero
       c1'.trapped = false ∧ c1'.pendingWb = none ∧ c1'.pc = 0x0f58#32 ∧
       c2'.trapped = false ∧ c2'.pendingWb = none ∧ c2'.pc = 0x0dd4#32 ∧ c2'.regs.X2 = 0x0f78#32 ∧
       limbs32Val (readWords im2' 0x0f78#32 8) % p25519 = 0 := by
-  let u30 : BitVec 32 := BitVec.ofInt 32 (2 ^ 30)
-  let r1 : BitVec 32 := BitVec.ofInt 32 1
+  let u30 : W32 := BitVec.ofInt 32 (2 ^ 30)
+  let r1 : W32 := BitVec.ofInt 32 1
   have hu30I : u30.toInt = 2 ^ 30 := by decide
   have hr1I : r1.toInt = 1 := by decide
-  have huv30 : u30.toInt.natAbs + (0#32 : BitVec 32).toInt.natAbs ≤ 2 ^ 30 := by decide
-  have hqr30 : (0#32 : BitVec 32).toInt.natAbs + r1.toInt.natAbs ≤ 2 ^ 30 := by decide
+  have huv30 : u30.toInt.natAbs + (0#32 : W32).toInt.natAbs ≤ 2 ^ 30 := by decide
+  have hqr30 : (0#32 : W32).toInt.natAbs + r1.toInt.natAbs ≤ 2 ^ 30 := by decide
   have hNeg19Mod : ((-19 : Int) % (2 ^ 30 : Int)) = (p25519 : Int) % (2 ^ 30 : Int) := by decide
   have hIter01 : ∀ k (hk : k ≤ 19),
       let nPrev := if k = 0 then 8 else min ((20 - k) / 2 + 2) 8
@@ -934,7 +935,7 @@ public theorem sg_19_rounds_zero
           · subst hrEq10
             have hFA' : limbsSigned (readWords ima0 (0x0f4c#32 + 64#32) 8) = (p25519 : Int) := hFA
             have hRwLen : (readWords ima0 (0x0f4c#32 + 64#32) 8).length = 8 := readWords_length ..
-            have hNonNeg : ∀ (ws : List (BitVec 32)), ws ≠ [] → 0 ≤ limbsSigned ws →
+            have hNonNeg : ∀ (ws : List W32), ws ≠ [] → 0 ≤ limbsSigned ws →
                 limbsSigned (ws ++ [0#32]) = limbsSigned ws := by
               intro ws
               induction ws with
@@ -1024,7 +1025,8 @@ public theorem sg_19_rounds_zero
         rw [hf0Eq]
         have hE : (fNext % (2 ^ 32 : Int)) % (2 ^ 30 : Int) = fNext % (2 ^ 30 : Int) := by omega
         rw [hE]
-        dsimp only [fNext]; split
+        dsimp only [fNext]
+        split
         · rfl
         · exact hNeg19Mod
       have hg0Mod30 : (g0'.toNat : Int) % (2 ^ 30 : Int) = 0 := by rw [hg0Eq]; rfl
@@ -1054,9 +1056,9 @@ public theorem sg_19_rounds_zero
     hld0_19, hld1_19, ht0_19, hp0_19, hpc0_19, hsp0_19, hX2_19, hCyc_19, hIt0_19, hF19, hG19,
     ht1_19, hp1_19, hpc1_19, hsp1_19, hIt1_19, hm19, hX10_19, hX11_19, hX12_19⟩ :=
     hIter01 19 (Nat.le_refl 19)
-  let u20 : BitVec 32 := BitVec.ofInt 32 (2 ^ 20)
+  let u20 : W32 := BitVec.ofInt 32 (2 ^ 20)
   have hu20I : u20.toInt = 2 ^ 20 := by decide
-  have huv20 : u20.toInt.natAbs + (0#32 : BitVec 32).toInt.natAbs ≤ 2 ^ 30 := by decide
+  have huv20 : u20.toInt.natAbs + (0#32 : W32).toInt.natAbs ≤ 2 ^ 30 := by decide
   have hX11_20 : (c1_19.regs.X11.toNat : Int) % (2 ^ 20 : Int) = (p25519 : Int) % (2 ^ 20 : Int) :=
     by
     have h30 : (2 ^ 30 : Int) = 2 ^ 20 * 2 ^ 10 := by decide
@@ -1086,7 +1088,6 @@ public theorem sg_19_rounds_zero
       hld0_19 ht0_19 hp0_19 hpc0_19 hsp0_19 hIt0_19 huv20
       (by rw [hF19', hG19', hu20I, BitVec.toInt_zero, Int.mul_zero, Int.add_zero]; decide)
   have hPeq : (p25519 : Int) = (LeanQbe.T.Examples.Crypto.Ed25519.p25519 : Int) := rfl
-  -- Core 2: `d` stays `0` modulo `p25519` across all 10 pairs!
   have hIter2 : ∀ p (hp : p ≤ 9),
       ∃ (ca2 : BioCoreState) (ima2 : Imem),
         CoreExec c2Img 2 (List.ofFn fun j : Fin p =>
@@ -1170,9 +1171,11 @@ public theorem x25519Nat_eq_feMul {k u : Nat} {st : LadderState}
 
 public theorem feInvChain_mod (z : Nat) : feInvChain (z % p25519) = feInvChain z := by
   have hSqr : feSqr (z % p25519) = feSqr z := by
-    unfold feSqr; rw [Nat.mul_mod, Nat.mod_mod, ← Nat.mul_mod]
+    unfold feSqr
+    rw [Nat.mul_mod, Nat.mod_mod, ← Nat.mul_mod]
   have hMul : ∀ x, feMul x (z % p25519) = feMul x z := fun x => by
-    unfold feMul; rw [Nat.mul_mod, Nat.mod_mod, ← Nat.mul_mod]
+    unfold feMul
+    rw [Nat.mul_mod, Nat.mod_mod, ← Nat.mul_mod]
   unfold feInvChain
   simp only [hSqr, hMul]
 
@@ -1185,6 +1188,5 @@ public theorem feInvChain_zero_eq : feInvChain 0 = 0 := by
     | succ k ih => rw [feSqrN, hSqr0, ih]
   unfold feInvChain
   simp only [hSqr0, hMul0, hSqrN0]
-
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_3Bio

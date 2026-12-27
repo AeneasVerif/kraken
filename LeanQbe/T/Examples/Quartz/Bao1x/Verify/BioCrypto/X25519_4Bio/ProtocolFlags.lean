@@ -6,13 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio.ProtocolToks
 
-/-!
-# 4-Core X25519 Secret-Independent `ioFlags`, PCs & Halt Properties (`ProtocolFlags`)
-
-Proves secret-independent `ioFlags`, `map Prod.fst` PC projections, and Core 0 halt termination
-for `x4FullTr` across all 4 cores (`c0..c3`).
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio
@@ -26,14 +19,13 @@ private theorem fid3_val : (3 : FifoId).val = 3 := rfl
 
 public section
 
-/-- Core 0's full trace ends in the hardware halt instruction `(0x0f0a#32, .halt)`. -/
-theorem x4LastIo0 (k u : List (BitVec 32)) :
+theorem x4LastIo0 (k u : List W32) :
     ∃ pc op, isIoOp op = true ∧ x4FullTr k u 0 = (x4FullTr k u 0).dropLast ++ [(pc, op)] := by
   refine ⟨0x0f0a#32, .halt, rfl, ?_⟩
   have hLastOf : ∀ u19 v19 fSign dFinal dInv out,
       ∃ p, c0SgLastAndOutTrOf u19 v19 fSign dFinal dInv out = p ++ [(0x0f0a#32, .halt)] := by
     intro u19 v19 fSign dFinal dInv out
-    have hApp : ∀ (a : List (BitVec 32 × BioIoOp)),
+    have hApp : ∀ (a : List (W32 × BioIoOp)),
         ∃ p, a ++ [(0x0f08#32, .fifoPushAny 3), (0x0f0a#32, .halt)] = p ++ [(0x0f0a#32, .halt)] :=
       fun a => ⟨a ++ [(0x0f08#32, .fifoPushAny 3)], by simp [List.append_assoc]⟩
     exact hApp _
@@ -52,8 +44,7 @@ theorem x4LastIo0 (k u : List (BitVec 32)) :
   obtain ⟨p, hp⟩ := hLastOf _ _ _ _ _ _
   rw [hp, ← List.append_assoc, List.dropLast_concat]
 
-/-- Secret-independent PC projection for all 4 cores. -/
-theorem x4FullTr_pcs (k u : List (BitVec 32)) (hk : k.length = 8) (hu : u.length = 8)
+theorem x4FullTr_pcs (k u : List W32) (hk : k.length = 8) (hu : u.length = 8)
     (cid : CoreId) : (x4FullTr k u cid).map Prod.fst = x4FullPcs cid := by
   rcases cid with ⟨c, hc⟩
   match c, hc with
@@ -62,7 +53,7 @@ theorem x4FullTr_pcs (k u : List (BitVec 32)) (hk : k.length = 8) (hu : u.length
   | 2, _ => exact c2FullTr_pcs k u hu
   | 3, _ => exact c3FullTr_pcs k u hu
 
-private theorem ioFlags_map_flatten_eq {α : Type} (f : α → List (BitVec 32 × BioIoOp))
+private theorem ioFlags_map_flatten_eq {α : Type} (f : α → List (W32 × BioIoOp))
     (hf : ∀ a b, ioFlags (f a) = ioFlags (f b)) :
     ∀ {xs ys : List α}, xs.length = ys.length →
       ioFlags (xs.map f).flatten = ioFlags (ys.map f).flatten
@@ -72,7 +63,7 @@ private theorem ioFlags_map_flatten_eq {α : Type} (f : α → List (BitVec 32 �
       ioFlags_map_flatten_eq f hf (Nat.succ.inj h)]
 
 private theorem ioFlags_zipWith_flatten_eq {α β : Type}
-    (f : α → β → List (BitVec 32 × BioIoOp))
+    (f : α → β → List (W32 × BioIoOp))
     (hf : ∀ a1 b1 a2 b2, ioFlags (f a1 b1) = ioFlags (f a2 b2)) :
     ∀ {x1 y1 : List α} {x2 y2 : List β},
       x1.length = y1.length → x1.length = x2.length → y1.length = y2.length →
@@ -82,7 +73,7 @@ private theorem ioFlags_zipWith_flatten_eq {α β : Type}
     simp only [List.zipWith_cons_cons, List.flatten_cons, ioFlags_append, hf a1 b1 a2 b2,
       ioFlags_zipWith_flatten_eq f hf (Nat.succ.inj h1) (Nat.succ.inj h2) (Nat.succ.inj h3)]
 
-private theorem x4_ladLoop_ioFlags_indep (k' u' k0' u0' : List (BitVec 32))
+private theorem x4_ladLoop_ioFlags_indep (k' u' k0' u0' : List W32)
     (hu' : u'.length = 8) (hu0' : u0'.length = 8)
     (cid' : CoreId) (n : Nat) (st1 st2 : Ladder4State)
     (hx21 : st1.x2.length = 8) (hz21 : st1.z2.length = 8)
@@ -95,25 +86,26 @@ private theorem x4_ladLoop_ioFlags_indep (k' u' k0' u0' : List (BitVec 32))
     ioFlags (match cid'.val with
       | 0 => c0LadderLoopTr k0' u0' n st2 | 1 => c1LadderLoopTr k0' u0' n st2
       | 2 => c2LadderLoopTr k0' u0' n st2 | _ => c3LadderLoopTr k0' u0' n st2) := by
-  have hLenEq : ∀ {l1 l2 m1 m2 : List (BitVec 32 × BioIoOp)},
+  have hLenEq : ∀ {l1 l2 m1 m2 : List (W32 × BioIoOp)},
       ioFlags l1 = ioFlags l2 → ioFlags m1 = ioFlags m2 →
         ioFlags (l1 ++ m1) = ioFlags (l2 ++ m2) := fun h1 h2 => by
     rw [ioFlags_append, ioFlags_append, h1, h2]
-  have hCswap : ∀ pc pf gf (a1 b1 a2 b2 : List (BitVec 32)),
+  have hCswap : ∀ pc pf gf (a1 b1 a2 b2 : List W32),
       a1.length = 8 → b1.length = 8 → a2.length = 8 → b2.length = 8 →
       ioFlags (cswap2xTr pc pf gf a1 b1) = ioFlags (cswap2xTr pc pf gf a2 b2) :=
     fun pc pf gf a1 b1 a2 b2 ha1 hb1 ha2 hb2 => by
     match a1, ha1, b1, hb1, a2, ha2, b2, hb2 with
     | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _,
       [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ => rfl
-  have hMul3 : ∀ base gf pf x0 x1 x2 y0 y1 y2 (o1 o2 : List (BitVec 32)),
+  have hMul3 : ∀ base gf pf x0 x1 x2 y0 y1 y2 (o1 o2 : List W32),
       o1.length = 11 → o2.length = 11 →
       ioFlags (mul3RowsTr base gf pf x0 x1 x2 o1) =
         ioFlags (mul3RowsTr base gf pf y0 y1 y2 o2) :=
     fun base gf pf x0 x1 x2 y0 y1 y2 o1 o2 h1 h2 => by
     match o1, h1, o2, h2 with
     | [_, _, _, _, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _, _, _, _], _ =>
-      simp only [mul3RowsTr, ioFlags_append, ioFlags_purePcs]; rfl
+      simp only [mul3RowsTr, ioFlags_append, ioFlags_purePcs]
+      rfl
   induction n generalizing st1 st2 with
     | zero =>
       rcases cid' with ⟨c, hc⟩; match c, hc with | 0, _ | 1, _ | 2, _ | 3, _ => rfl
@@ -144,9 +136,10 @@ private theorem x4_ladLoop_ioFlags_indep (k' u' k0' u0' : List (BitVec 32))
             ioFlags (c0FeMulTr a1) = ioFlags (c0FeMulTr a2) := fun a1 a2 ha1 ha2 => by
           match a1, ha1, a2, ha2 with
           | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ =>
-            simp only [c0FeMulTr, ioFlags_append, ioFlags_purePcs]; rfl
+            simp only [c0FeMulTr, ioFlags_append, ioFlags_purePcs]
+            rfl
         have hPushAa : ∀ a b, ioFlags (c0PushAaTr a) = ioFlags (c0PushAaTr b) := fun _ _ => rfl
-        have hS0 : ∀ m1 m2 : BitVec 32,
+        have hS0 : ∀ m1 m2 : W32,
             ioFlags [(0x0d18#32, .pure), (0x0d1a#32, .fifoPush 2 m1), (0x0d1c#32, .pure),
               (0x0d1e#32, .pure)] =
             ioFlags [(0x0d18#32, .pure), (0x0d1a#32, .fifoPush 2 m2), (0x0d1c#32, .pure),
@@ -169,9 +162,10 @@ private theorem x4_ladLoop_ioFlags_indep (k' u' k0' u0' : List (BitVec 32))
           match x1, h1, z1, h2, b1, h3, x2, h4, z2, h5, b2, h6 with
           | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _,
             [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ =>
-            simp only [c1FeSubX17HeadTr, pfSubStreamStepTr, ioFlags_append, ioFlags_purePcs]; rfl
+            simp only [c1FeSubX17HeadTr, pfSubStreamStepTr, ioFlags_append, ioFlags_purePcs]
+            rfl
         have hPushBb : ∀ a b, ioFlags (c1PushBbTr a) = ioFlags (c1PushBbTr b) := fun _ _ => rfl
-        have hS0 : ∀ m1 m2 : BitVec 32,
+        have hS0 : ∀ m1 m2 : W32,
             ioFlags [(0x0c84#32, .pure), (0x0c86#32, .fifoPush 3 m1), (0x0c88#32, .pure),
               (0x0c8a#32, .pure)] =
             ioFlags [(0x0c84#32, .pure), (0x0c86#32, .fifoPush 3 m2), (0x0c88#32, .pure),
@@ -194,12 +188,14 @@ private theorem x4_ladLoop_ioFlags_indep (k' u' k0' u0' : List (BitVec 32))
           match a1, h1, b1, h2, a2, h3, b2, h4 with
           | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _,
             [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ =>
-            simp only [c2FeSubX18BTr, c2SubStepTr, ioFlags_append, ioFlags_purePcs]; rfl
+            simp only [c2FeSubX18BTr, c2SubStepTr, ioFlags_append, ioFlags_purePcs]
+            rfl
         have hMul2 : ∀ a1 a2, a1.length = 8 → a2.length = 8 →
             ioFlags (c2FeMulTr a1) = ioFlags (c2FeMulTr a2) := fun a1 a2 ha1 ha2 => by
           match a1, ha1, a2, ha2 with
           | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ =>
-            simp only [c2FeMulTr, ioFlags_append, ioFlags_purePcs]; rfl
+            simp only [c2FeMulTr, ioFlags_append, ioFlags_purePcs]
+            rfl
         have hAdd2 : ∀ a1 b1 a2 b2, a1.length = 8 → b1.length = 8 → a2.length = 8 → b2.length = 8 →
             ioFlags (c2FeAddX18HeadTr a1 b1) = ioFlags (c2FeAddX18HeadTr a2 b2) := by
           intro a1 b1 a2 b2 h1 h2 h3 h4
@@ -210,7 +206,7 @@ private theorem x4_ladLoop_ioFlags_indep (k' u' k0' u0' : List (BitVec 32))
               ioFlags_purePcs]; rfl
         have hSw2 : ∀ x1 y1 x2 y2, ioFlags (c2Cswap8Tr x1 y1) = ioFlags (c2Cswap8Tr x2 y2) :=
           fun _ _ _ _ => rfl
-        have hS0 : ∀ m1 m2 : BitVec 32,
+        have hS0 : ∀ m1 m2 : W32,
             ioFlags [(0x0d78#32, BioIoOp.fifoPop 2 m1)] = ioFlags [(0x0d78#32,
               BioIoOp.fifoPop 2 m2)] :=
           fun _ _ => rfl
@@ -237,19 +233,22 @@ private theorem x4_ladLoop_ioFlags_indep (k' u' k0' u0' : List (BitVec 32))
             ioFlags (c3FeMulTr a1) = ioFlags (c3FeMulTr a2) := fun a1 a2 ha1 ha2 => by
           match a1, ha1, a2, ha2 with
           | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ =>
-            simp only [c3FeMulTr, ioFlags_append, ioFlags_purePcs]; rfl
+            simp only [c3FeMulTr, ioFlags_append, ioFlags_purePcs]
+            rfl
         have hSub3 : ∀ a1 b1 a2 b2, a1.length = 8 → b1.length = 8 → a2.length = 8 → b2.length = 8 →
             ioFlags (c3FeSubX19AHeadTr a1 b1) = ioFlags (c3FeSubX19AHeadTr a2 b2) := by
           intro a1 b1 a2 b2 h1 h2 h3 h4
           match a1, h1, b1, h2, a2, h3, b2, h4 with
           | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _,
             [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ =>
-            simp only [c3FeSubX19AHeadTr, pfSubStreamStepTr, ioFlags_append, ioFlags_purePcs]; rfl
+            simp only [c3FeSubX19AHeadTr, pfSubStreamStepTr, ioFlags_append, ioFlags_purePcs]
+            rfl
         have hSqr3 : ∀ t1 t2, t1.length = 8 → t2.length = 8 →
             ioFlags (c3FeSqrStreamTTr t1) = ioFlags (c3FeSqrStreamTTr t2) := fun t1 t2 ht1 ht2 => by
           match t1, ht1, t2, ht2 with
           | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ =>
-            simp only [c3FeSqrStreamTTr, c3RedStreamTTr, ioFlags_append, ioFlags_purePcs]; rfl
+            simp only [c3FeSqrStreamTTr, c3RedStreamTTr, ioFlags_append, ioFlags_purePcs]
+            rfl
         have hLo3 : ∀ m1 h1' m2 h2', m1.length = 11 → h1'.length = 11 →
             m2.length = 11 → h2'.length = 11 →
             ioFlags (c3MulLo2Tr m1 h1') = ioFlags (c3MulLo2Tr m2 h2') := by
@@ -281,12 +280,13 @@ private theorem x4_ladLoop_ioFlags_indep (k' u' k0' u0' : List (BitVec 32))
             [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10], _,
             [c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10], _,
             [d0, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10], _ =>
-            unfold c3MulLo2Tr; simp only [ioFlags_append]
+            unfold c3MulLo2Tr
+            simp only [ioFlags_append]
             rw [hfP1 a0 c0, hfM1 _ a1 c1, hfM1 _ a2 c2, hfM2 _ a3 b0 c3 d0 _,
               hfM2 _ a4 b1 c4 d1 _, hfM2 _ a5 b2 c5 d2 _, hfM2 _ a6 b3 c6 d3 _,
               hfM2 _ a7 b4 c7 d4 _, hfHi _ a8 b5 c8 d5, hfHi _ a9 b6 c9 d6,
               hfP2 a10 b7 c10 d7, hfP3 b8 b9 b10 d8 d9 d10]
-        have hS0 : ∀ m1 m2 : BitVec 32,
+        have hS0 : ∀ m1 m2 : W32,
             ioFlags [(0x0eac#32, .fifoPop 3 m1), (0x0eae#32, .pure), (0x0eb0#32, .pure), (0x0eb2#32,
               .pure)] =
             ioFlags [(0x0eac#32, .fifoPop 3 m2), (0x0eae#32, .pure), (0x0eb0#32, .pure), (0x0eb2#32,
@@ -303,7 +303,7 @@ private theorem x4_ladLoop_ioFlags_indep (k' u' k0' u0' : List (BitVec 32))
         simp only [ioFlags_append]
         rw [ha1, ha2, ha3, ha4, ha5, ha6, ha7]
 
-private theorem x4FullTr_ioFlags_indep (k u k0 u0 : List (BitVec 32))
+private theorem x4FullTr_ioFlags_indep (k u k0 u0 : List W32)
     (hk : k.length = 8) (hu : u.length = 8) (hk0 : k0.length = 8) (hu0 : u0.length = 8)
     (cid : CoreId) : ioFlags (x4FullTr k u cid) = ioFlags (x4FullTr k0 u0 cid) := by
   let k' := clampK4 k; let u' := clearU4 u
@@ -331,7 +331,8 @@ private theorem x4FullTr_ioFlags_indep (k u k0 u0 : List (BitVec 32))
         ioFlags (c0FeMulTr a1) = ioFlags (c0FeMulTr a2) := fun a1 a2 ha1 ha2 => by
       match a1, ha1, a2, ha2 with
       | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ =>
-        simp only [c0FeMulTr, ioFlags_append, ioFlags_purePcs]; rfl
+        simp only [c0FeMulTr, ioFlags_append, ioFlags_purePcs]
+        rfl
     have hS1 : ioFlags [(0x0e56#32, .pure), (0x0e58#32, .pure),
         (0x0e80#32, .fifoPush 1 u1), (0x0e82#32, .fifoPush 1 v1),
         (0x0e84#32, .fifoPush 2 u1), (0x0e86#32, .fifoPush 2 v1),
@@ -361,7 +362,8 @@ private theorem x4FullTr_ioFlags_indep (k u k0 u0 : List (BitVec 32))
     unfold x4FullTr c0FullTr
     simp only [ioFlags_append]
     have hI : ioFlags (c0InitTr k u) = ioFlags (c0InitTr k0 u0) := by
-      unfold c0InitTr; simp only [ioFlags_append]
+      unfold c0InitTr
+      simp only [ioFlags_append]
       rw [ioFlags_zipWith_flatten_eq (fun kw uw =>
           [(0x0c9a#32, BioIoOp.fifoPop 0 kw), (0x0c9c#32, .pure), (0x0c9e#32, .fifoPop 1 uw),
            (0x0ca0#32, .pure), (0x0ca2#32, .pure), (0x0ca4#32, .pure), (0x0ca6#32, .pure),
@@ -379,7 +381,9 @@ private theorem x4FullTr_ioFlags_indep (k u k0 u0 : List (BitVec 32))
         (ladder4FinalZ2 k' u') (feFreeze8 (ladder4FinalZ2 k' u'))) =
       ioFlags (c0FinAndFreezeTr (ladder4After255 k0' u0').x2 (ladder4After255 k0' u0').x3
         (ladder4FinalZ2 k0' u0') (feFreeze8 (ladder4FinalZ2 k0' u0'))) := by
-      unfold c0FinAndFreezeTr ladder4After255; dsimp only [u', u0']; simp only [ioFlags_append]
+      unfold c0FinAndFreezeTr ladder4After255
+      dsimp only [u', u0']
+      simp only [ioFlags_append]
       rw [ioFlags_zipWith_flatten_eq (fun w2 w3 =>
           [(0x0dfe#32, BioIoOp.pure), (0x0e00#32, .fifoPush 2 w2), (0x0e02#32, .fifoPop 0 w3),
            (0x0e04#32, .pure), (0x0e06#32, .pure), (0x0e08#32, .pure), (0x0e0a#32, .pure),
@@ -392,15 +396,19 @@ private theorem x4FullTr_ioFlags_indep (k u k0 u0 : List (BitVec 32))
           (0x0e38#32, .pure), (0x0e3a#32, .pure), (0x0e3c#32, .pure)])
           (fun _ _ => rfl) (hz2fr.trans hz2fr0.symm)]
     have hSg : ∀ n z1 z2, ioFlags (c0SgLoopTr z1 n) = ioFlags (c0SgLoopTr z2 n) := by
-      intro n; induction n with
+      intro n
+      induction n with
       | zero => intros; rfl
       | succ m ihm =>
         intro z1 z2
         have hR : ∀ r1 r2 : Sg4Round, ioFlags (c0SgRoundTr r1) = ioFlags (c0SgRoundTr r2) := by
-          intro r1 r2; unfold c0SgRoundTr; simp only [ioFlags_append]; rfl
+          intro r1 r2
+          unfold c0SgRoundTr
+          simp only [ioFlags_append]
+          rfl
         rw [c0SgLoopTr, c0SgLoopTr, ioFlags_append, ioFlags_append, ihm z1 z2, hR]
     have hLast : ioFlags (c0SgLastAndOutTr k u) = ioFlags (c0SgLastAndOutTr k0 u0) := by
-      have hLens : ∀ (ka ua : List (BitVec 32)), ua.length = 8 →
+      have hLens : ∀ (ka ua : List W32), ua.length = 8 →
           let ka' := clampK4 ka; let ua' := clearU4 ua
           let sf := sg4Final (feFreeze8 (ladder4FinalZ2 ka' ua'))
           sf.2.length = 8 ∧
@@ -420,7 +428,8 @@ private theorem x4FullTr_ioFlags_indep (k u k0 u0 : List (BitVec 32))
         have h19 := drv_sg4Run_lens hzfr 19 (Nat.le_refl 19)
         have hdf : (sg4Final (feFreeze8 (ladder4FinalZ2 (clampK4 ka) (clearU4 ua)))).2.length =
           8 := by
-          dsimp only [sg4Final]; generalize sg4Run _ 19 = s at h19 ⊢
+          dsimp only [sg4Final]
+          generalize sg4Run _ 19 = s at h19 ⊢
           exact drv_sgUpdateDeBv_len _ _ _ _ h19.2.2.1 h19.2.2.2
         have hdi : (condNeg8 (feFreeze8 (sg4Final (feFreeze8 (ladder4FinalZ2 (clampK4 ka) (clearU4
           ua)))).2)
@@ -445,7 +454,8 @@ private theorem x4FullTr_ioFlags_indep (k u k0 u0 : List (BitVec 32))
     unfold x4FullTr c1FullTr
     simp only [ioFlags_append]
     have hI : ioFlags (c1InitTr k') = ioFlags (c1InitTr k0') := by
-      unfold c1InitTr c1PopnX17Tr; simp only [ioFlags_append]
+      unfold c1InitTr c1PopnX17Tr
+      simp only [ioFlags_append]
       rw [ioFlags_map_flatten_eq (fun w => [(0x0ec4#32, BioIoOp.fifoPop 1 w), (0x0ec6#32, .pure),
         (0x0ec8#32, .pure), (0x0eca#32, .pure), (0x0ecc#32, .pure)]) (fun _ _ =>
           rfl) (hk'.trans hk0'.symm)]
@@ -455,9 +465,10 @@ private theorem x4FullTr_ioFlags_indep (k u k0 u0 : List (BitVec 32))
         (ladder4FinalZ2 k' u') (feFreeze8 (ladder4FinalZ2 k' u'))) =
       ioFlags (c1FinAndSgInitTr (ladder4After255 k0' u0').z2 (ladder4After255 k0' u0').z3
         (ladder4FinalZ2 k0' u0') (feFreeze8 (ladder4FinalZ2 k0' u0'))) := by
-      unfold c1FinAndSgInitTr c1PopnX17Tr ladder4After255; dsimp only [u', u0']
+      unfold c1FinAndSgInitTr c1PopnX17Tr ladder4After255
+      dsimp only [u', u0']
       simp only [ioFlags_append]
-      have hTailF : ∀ a1 b1 a2 b2 : BitVec 32,
+      have hTailF : ∀ a1 b1 a2 b2 : W32,
           ioFlags [(0x0de4#32, .pure), (0x0de8#32, .pure), (0x0dea#32, .pure), (0x0dec#32, .pure),
             (0x0dee#32, .pure), (0x0df0#32, .fifoPush 3 0xffffffed#32),
             (0x0df2#32, .pure), (0x0df4#32, .fifoPush 3 0xffffffff#32),
@@ -491,7 +502,8 @@ private theorem x4FullTr_ioFlags_indep (k u k0 u0 : List (BitVec 32))
       have hR : ∀ r (r1 r2 : Sg4Round), ioFlags (c1SgRoundTr r r1) =
         ioFlags (c1SgRoundTr r r2) := by
         intro r r1 r2
-        unfold c1SgRoundTr; simp only [ioFlags_append]
+        unfold c1SgRoundTr
+        simp only [ioFlags_append]
         have hA : ioFlags [(0x0e08#32, .fifoPop 1 r1.u), (0x0e0a#32, .fifoPop 1 r1.v),
             (0x0e0c#32, .pure), (0x0e10#32, .pure), (0x0e14#32, .pure), (0x0e18#32, .pure),
             (0x0e1c#32, .pure), (0x0e20#32, .pure), (0x0e24#32, .pure), (0x0e26#32, .pure),
@@ -526,22 +538,25 @@ private theorem x4FullTr_ioFlags_indep (k u k0 u0 : List (BitVec 32))
                .pure)] else []) := by
           split <;> rfl
         rw [hA, hB]
-      intro n; induction n with
+      intro n
+      induction n with
       | zero => intros; rfl
       | succ m ihm =>
         intro z1 z2
         rw [c1SgLoopTr, c1SgLoopTr, ioFlags_append, ioFlags_append, ihm z1 z2, hR]
     have hLast : ioFlags (c1SgLastTr (feFreeze8 (ladder4FinalZ2 k' u'))) =
         ioFlags (c1SgLastTr (feFreeze8 (ladder4FinalZ2 k0' u0'))) := by
-      unfold c1SgLastTr; dsimp only; simp only [ioFlags_append]
-      have hA : ∀ u1 v1 u2 v2 : BitVec 32,
+      unfold c1SgLastTr
+      dsimp only
+      simp only [ioFlags_append]
+      have hA : ∀ u1 v1 u2 v2 : W32,
           ioFlags [(0x0e08#32, .fifoPop 1 u1), (0x0e0a#32, .fifoPop 1 v1),
             (0x0e0c#32, .pure), (0x0e10#32, .pure), (0x0eb4#32, .pure), (0x0eb6#32, .pure),
             (0x0eb8#32, .pure), (0x0eba#32, .pure), (0x0ebc#32, .pure)] =
           ioFlags [(0x0e08#32, .fifoPop 1 u2), (0x0e0a#32, .fifoPop 1 v2),
             (0x0e0c#32, .pure), (0x0e10#32, .pure), (0x0eb4#32, .pure), (0x0eb6#32, .pure),
             (0x0eb8#32, .pure), (0x0eba#32, .pure), (0x0ebc#32, .pure)] := fun _ _ _ _ => rfl
-      have hB : ∀ a b : BitVec 32,
+      have hB : ∀ a b : W32,
           ioFlags [(0x0ebe#32, BioIoOp.fifoPush 0 a)] = ioFlags [(0x0ebe#32, .fifoPush 0 b)] :=
             fun _ _ => rfl
       rw [hA _ _ (divstepsN_bv32 2 (sg4Run (feFreeze8 (ladder4FinalZ2 k0' u0')) 19).m _ _).2.1
@@ -552,7 +567,8 @@ private theorem x4FullTr_ioFlags_indep (k u k0 u0 : List (BitVec 32))
     unfold x4FullTr c2FullTr
     simp only [ioFlags_append]
     have hI : ioFlags (c2InitTr u') = ioFlags (c2InitTr u0') := by
-      unfold c2InitTr; simp only [ioFlags_append]
+      unfold c2InitTr
+      simp only [ioFlags_append]
       rw [ioFlags_map_flatten_eq (fun w => [(0x0d5e#32, BioIoOp.fifoPop 2 w), (0x0d60#32, .pure),
         (0x0d62#32, .pure), (0x0d64#32, .pure), (0x0d66#32, .pure), (0x0d68#32, .pure)])
         (fun _ _ => rfl) (hu'.trans hu0'.symm)]
@@ -561,7 +577,9 @@ private theorem x4FullTr_ioFlags_indep (k u k0 u0 : List (BitVec 32))
     have hF : ioFlags (c2FinalCswapAndE0Tr (ladder4After255 k' u').x3 (ladder4After255 k' u').x2) =
         ioFlags (c2FinalCswapAndE0Tr (ladder4After255 k0' u0').x3 (ladder4After255 k0'
           u0').x2) := by
-      unfold c2FinalCswapAndE0Tr ladder4After255; dsimp only [u', u0']; simp only [ioFlags_append]
+      unfold c2FinalCswapAndE0Tr ladder4After255
+      dsimp only [u', u0']
+      simp only [ioFlags_append]
       rw [ioFlags_zipWith_flatten_eq (fun w3 w2 =>
           [(0x0e34#32, BioIoOp.pure), (0x0e36#32, .fifoPush 0 w3), (0x0e38#32, .fifoPop 2 w2),
            (0x0e3a#32, .pure), (0x0e3e#32, .pure), (0x0e40#32, .pure), (0x0e42#32, .pure)])
@@ -571,7 +589,8 @@ private theorem x4FullTr_ioFlags_indep (k u k0 u0 : List (BitVec 32))
       have hR : ∀ r (s1 s2 : Sg4State) (r1 r2 : Sg4Round),
           ioFlags (c2SgRoundTr r s1 r1) = ioFlags (c2SgRoundTr r s2 r2) := by
         intro r s1 s2 r1 r2
-        unfold c2SgRoundTr; simp only [ioFlags_append]
+        unfold c2SgRoundTr
+        simp only [ioFlags_append]
         have hA : ioFlags [(0x0e60#32, .pure), (0x0e64#32, .pure), (0x0e66#32, .evWait 256#32),
             (0x0e68#32, .evClr 256#24),
             (0x0e6a#32, .fifoPop 3 (s1.f.getD 0 0#32)), (0x0e6c#32, .fifoPop 3 (s1.f.getD 1 0#32)),
@@ -599,7 +618,8 @@ private theorem x4FullTr_ioFlags_indep (k u k0 u0 : List (BitVec 32))
             (0x0eb0#32, .fifoPop 2 r2.u), (0x0eb2#32, .fifoPop 2 r2.v),
             (0x0eb4#32, .pure), (0x0eb6#32, .pure), (0x0eb8#32, .pure), (0x0eba#32, .pure)] := rfl
         rw [hA]
-      intro n; induction n with
+      intro n
+      induction n with
       | zero => intros; rfl
       | succ m ihm =>
         intro z1 z2
@@ -608,7 +628,8 @@ private theorem x4FullTr_ioFlags_indep (k u k0 u0 : List (BitVec 32))
         ioFlags (c2SgLastTr (feFreeze8 (ladder4FinalZ2 k0' u0'))) := by
       have h19 := drv_sg4Run_lens hz2fr 19 (Nat.le_refl 19)
       have h190 := drv_sg4Run_lens hz2fr0 19 (Nat.le_refl 19)
-      unfold c2SgLastTr; dsimp only
+      unfold c2SgLastTr
+      dsimp only
       generalize sg4Run (feFreeze8 (ladder4FinalZ2 k' u')) 19 = s1 at h19 ⊢
       generalize sg4Run (feFreeze8 (ladder4FinalZ2 k0' u0')) 19 = s2 at h190 ⊢
       have hd1 := drv_sgUpdateDeBv_len (divstepsN_bv32 2 s1.m (s1.f.getD 0 0#32) (s1.g.getD 0
@@ -619,7 +640,7 @@ private theorem x4FullTr_ioFlags_indep (k u k0 u0 : List (BitVec 32))
         0#32)).2.1
         (divstepsN_bv32 2 s2.m (s2.f.getD 0 0#32) (s2.g.getD 0 0#32)).2.2.1 s2.d s2.e h190.2.2.1
           h190.2.2.2
-      have hA : ∀ u1 v1 u2 v2 : BitVec 32,
+      have hA : ∀ u1 v1 u2 v2 : W32,
           ioFlags [(0x0eb0#32, .fifoPop 2 u1), (0x0eb2#32, .fifoPop 2 v1),
             (0x0eb4#32, .pure), (0x0eb6#32, .pure), (0x0eb8#32, .pure), (0x0eba#32, .pure)] =
           ioFlags [(0x0eb0#32, .fifoPop 2 u2), (0x0eb2#32, .fifoPop 2 v2),
@@ -636,7 +657,8 @@ private theorem x4FullTr_ioFlags_indep (k u k0 u0 : List (BitVec 32))
     unfold x4FullTr c3FullTr
     simp only [ioFlags_append]
     have hI : ioFlags (c3InitTr u') = ioFlags (c3InitTr u0') := by
-      unfold c3InitTr; simp only [ioFlags_append]
+      unfold c3InitTr
+      simp only [ioFlags_append]
       rw [ioFlags_map_flatten_eq (fun w => [(0x0e8c#32, BioIoOp.fifoPop 3 w), (0x0e8e#32, .pure),
         (0x0e90#32, .pure), (0x0e94#32, .pure), (0x0e96#32, .pure), (0x0e98#32, .pure)])
         (fun _ _ => rfl) (hu'.trans hu0'.symm)]
@@ -644,7 +666,9 @@ private theorem x4FullTr_ioFlags_indep (k u k0 u0 : List (BitVec 32))
     simp only [fid3_val] at hL
     have hF : ioFlags (c3FinalCswapTr (ladder4After255 k' u').z3 (ladder4After255 k' u').z2) =
         ioFlags (c3FinalCswapTr (ladder4After255 k0' u0').z3 (ladder4After255 k0' u0').z2) := by
-      unfold c3FinalCswapTr ladder4After255; dsimp only [u', u0']; simp only [ioFlags_append]
+      unfold c3FinalCswapTr ladder4After255
+      dsimp only [u', u0']
+      simp only [ioFlags_append]
       rw [ioFlags_zipWith_flatten_eq (fun w3 w2 =>
           [(0x0f30#32, BioIoOp.pure), (0x0f32#32, .fifoPop 3 w2), (0x0f34#32, .fifoPush 1 w3),
            (0x0f36#32, .pure), (0x0f38#32, .pure), (0x0f3a#32, .pure)]) (fun _ _ _ _ => rfl)
@@ -652,8 +676,7 @@ private theorem x4FullTr_ioFlags_indep (k u k0 u0 : List (BitVec 32))
             hl0.2.1.symm)]
     rw [hI, hL, hF]
 
-/-- Secret-independent `ioFlags` projection for all 4 cores. -/
-theorem x4FullTr_ioFlags (k u : List (BitVec 32)) (hk : k.length = 8) (hu : u.length = 8)
+theorem x4FullTr_ioFlags (k u : List W32) (hk : k.length = 8) (hu : u.length = 8)
     (cid : CoreId) : ioFlags (x4FullTr k u cid) = x4FullFlags cid :=
   x4FullTr_ioFlags_indep k u (List.replicate 8 0#32) (List.replicate 8 0#32) hk hu rfl rfl cid
 

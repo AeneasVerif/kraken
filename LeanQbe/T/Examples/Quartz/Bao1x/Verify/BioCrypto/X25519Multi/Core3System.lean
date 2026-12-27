@@ -816,6 +816,69 @@ theorem x25519_3core_qPicoRv32_all_cores_lift
    qPicoRv32_exec_x25519_3core_c1_start q1 c1 sh rstInp envs1 r1 t0 hl1 hr1 hn1 hrst hload.2.1,
    qPicoRv32_exec_x25519_3core_c2_start q2 c2 sh rstInp envs2 r2 t0 hl2 hr2 hn2 hrst hload.2.2⟩
 
+/-- **Constructive Non-Vacuity Witness (`x25519_3core_init_exists`):**
+Exhibits a concrete `BioSystem` satisfying
+`CryptoBioReadyState 7#4 (TargetImemsLoaded .x25519_3bio)` with all 3 linked firmware binaries
+`x25519_3core_c{0,1,2}` loaded into core IMEMs. -/
+theorem x25519_3core_init_exists :
+    ∃ bio0 : BioSystem,
+      VexPerspective.CryptoBioReadyState 7#4
+        (VexPerspective.TargetImemsLoaded .x25519_3bio) bio0 :=
+  X25519_3Bio.x25519_3bio_init_exists
+
+/-- **Deadlock-Free Per-Core Scheduler-Fair Termination (`CoreFair`) for Real 3-Core
+`x25519_3bio`:**
+Using `KrakenKit.ActiveCoresFair evs 7#4` (ZERO rank-decrease fairness hypothesis!), proves every
+per-core fair infinite `IsCryptoEnvBioEvent` execution reaches halted Core 0 with exact RFC 7748
+output `x25519SpecWords kW uW` in FIFO2 and 1-word cycle count in FIFO3. -/
+theorem x25519_3core_bio_fair_terminates_of_coreFair {kW uW : List (BitVec 32)} {bio0 : BioSystem}
+    (hk : kW.length = 8) (hu : uW.length = 8)
+    (hReady : VexPerspective.CryptoBioReadyState 7#4
+      (VexPerspective.TargetImemsLoaded .x25519_3bio) bio0)
+    (tr : Nat → BioSystem) (evs : Nat → BioEvent)
+    (h0 : tr 0 = VexPerspective.feedX25519Inputs (kW, uW) bio0)
+    (hEv : ∀ i, VexPerspective.IsCryptoEnvBioEvent (evs i))
+    (hStep : ∀ i, tr (i + 1) = (stepSystem (tr i) (evs i)).1)
+    (hFair : KrakenKit.ActiveCoresFair evs 7#4) :
+    LeadsTo (fun _ => True)
+      (fun i => ((tr i).cores.get 0).trapped = true ∧
+        ((tr i).shared.fifos.get ⟨2, by decide⟩).entries = VexPerspective.x25519SpecWords kW uW ∧
+        ((tr i).shared.fifos.get ⟨3, by decide⟩).entries.length = 1) :=
+  X25519_3Bio.x25519_3bio_fair_terminates_of_coreFair hk hu hReady tr evs h0 hEv hStep hFair
+
+/-- **Quartz 1,202-FF `qPicoRv32` Full-Run Multi-Core Hardware Lift (All 3 Active Cores of
+`x25519_3bio`):**
+Instantiates fabricated `qPicoRv32` RTL (`runPicoCoreStream`) directly onto all 3 active cores
+`cid ∈ {0, 1, 2}` running `x25519_3core_c{0,1,2}` from ANY reachable `x25519_3bio` system state
+`bio` under arbitrary `BusLive readys` wait states and arbitrary per-cycle `envs`.
+ZERO Kraken types in the theorem signature! -/
+theorem x25519_3core_qPicoRv32_full_cores_lift (cid : CoreId)
+    (hAct : (7#4 : BitVec 4).getLsbD cid.val = true)
+    {kW uW : List (BitVec 32)} {bio0 bio : BioSystem} {evs : List BioEvent}
+    (hk : kW.length = 8) (hu : uW.length = 8)
+    (hR : VexPerspective.CryptoBioReadyState 7#4
+      (VexPerspective.TargetImemsLoaded .x25519_3bio) bio0)
+    (hEv : ∀ ev ∈ evs, VexPerspective.IsCryptoEnvBioEvent ev)
+    (hReach : BioSystemSteps evs (VexPerspective.feedX25519Inputs (kW, uW) bio0) bio)
+    (q₀ : PicoRv32State) (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t0 n : Nat)
+    (hlive : BusLive readys) (hrel : CoreBoundaryRel cid q₀ (bio.cores.get cid) bio.shared)
+    (hPre : ∀ c sh t, X25519_3Bio.X25519_3BioCoreReach cid (bio.cores.get cid) bio.shared c sh →
+      StepPrecondStream cid c sh (envs t)) :
+    ∃ (K : Nat) (stepEnvs : List BioCoreEnv) (q' : PicoRv32State)
+      (c' : BioCoreState) (sh' : BioSharedState),
+      K ≥ n ∧ stepEnvs.length = n ∧ StreamSampleAligned envs t0 K stepEnvs ∧
+      bioCoreSteps cid (bio.cores.get cid) bio.shared stepEnvs = (c', sh') ∧
+      runPicoCoreStream cid q₀ bio.shared envs readys t0 K = (q', sh') ∧
+      CoreBoundaryRel cid q' c' sh' ∧
+      VexPerspective.TargetImemsLoaded .x25519_3bio sh'.imems ∧
+      NoQuantumAccess cid c' sh' ∧
+      (c'.trapped = true →
+        cid = 0 ∧
+        (sh'.fifos.get ⟨2, by decide⟩).entries = VexPerspective.x25519SpecWords kW uW ∧
+        (sh'.fifos.get ⟨3, by decide⟩).entries.length = 1) :=
+  X25519_3Bio.x25519_3bio_qPicoRv32_core_lift cid hAct hk hu hR hEv hReach q₀ envs readys t0 n
+    hlive hrel hPre
+
 end
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519Multi

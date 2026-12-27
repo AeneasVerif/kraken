@@ -12,15 +12,6 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio.Split
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio.SafeGcdSubs3
 import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio.StepEngine
 
-/-!
-# Core 2 Full-Program `CoreIoExec` Driver (`X25519_4Bio.Core2Driver`)
-
-Proves the complete instruction-by-instruction `CoreIoExec 2` trace of `x25519_4core_c2` from
-any reset state (`pc = 0x0000`) through `_start`, `main` init, all 255 Montgomery ladder rounds,
-final `cswap(x3, x2)`, `.Lc2_e0` load, all 20 SafeGCD rounds (`sg_limb0(g)` + `sg_update_de`),
-final `d'[0..7] -> FIFO3` output, and permanent park `.Lc2_done` (`pc = 0x0ef6`).
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio
@@ -34,10 +25,10 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio
 
 /-! ## 1. Core 2 Exact IO Trace Definitions & Secret-Independent PC Projection -/
 
-def c2AaWaitMask (iter : Nat) : BitVec 32 := if iter % 2 = 0 then 32#32 else 64#32
-def c2BarWaitMask (iter : Nat) : BitVec 32 := if iter % 2 = 0 then 2#32 else 4#32
+def c2AaWaitMask (iter : Nat) : W32 := if iter % 2 = 0 then 32#32 else 64#32
+def c2BarWaitMask (iter : Nat) : W32 := if iter % 2 = 0 then 2#32 else 4#32
 
-def c2InitTr (u' : List (BitVec 32)) : List (BitVec 32 × BioIoOp) :=
+def c2InitTr (u' : List W32) : List (W32 × BioIoOp) :=
   [(0x0000#32, .pure), (0x0004#32, .pure),
    (0x0d58#32, .pure), (0x0d5a#32, .pure), (0x0d5c#32, .pure)] ++
   (u'.map fun w =>
@@ -45,13 +36,13 @@ def c2InitTr (u' : List (BitVec 32)) : List (BitVec 32 × BioIoOp) :=
      (0x0d64#32, .pure), (0x0d66#32, .pure), (0x0d68#32, .pure)]).flatten ++
   [(0x0d6c#32, .pure), (0x0d70#32, .pure), (0x0d74#32, .pure), (0x0d76#32, .pure)]
 
-def c2CswapLimbTr (pc : Nat) (a b : BitVec 32) : List (BitVec 32 × BioIoOp) :=
+def c2CswapLimbTr (pc : Nat) (a b : W32) : List (W32 × BioIoOp) :=
   [(BitVec.ofNat 32 pc, .pure), (BitVec.ofNat 32 (pc + 2), .fifoPush 0 a),
    (BitVec.ofNat 32 (pc + 4), .fifoPop 2 b), (BitVec.ofNat 32 (pc + 6), .pure),
    (BitVec.ofNat 32 (pc + 8), .pure), (BitVec.ofNat 32 (pc + 10), .pure),
    (BitVec.ofNat 32 (pc + 12), .pure)]
 
-def c2Cswap8Tr (x3 x2 : List (BitVec 32)) : List (BitVec 32 × BioIoOp) :=
+def c2Cswap8Tr (x3 x2 : List W32) : List (W32 × BioIoOp) :=
   c2CswapLimbTr 0x0d7a (x3.getD 0 0#32) (x2.getD 0 0#32) ++
   c2CswapLimbTr 0x0d88 (x3.getD 1 0#32) (x2.getD 1 0#32) ++
   c2CswapLimbTr 0x0d96 (x3.getD 2 0#32) (x2.getD 2 0#32) ++
@@ -62,7 +53,7 @@ def c2Cswap8Tr (x3 x2 : List (BitVec 32)) : List (BitVec 32 × BioIoOp) :=
   c2CswapLimbTr 0x0ddc (x3.getD 7 0#32) (x2.getD 7 0#32)
 
 def c2RoundTr (iter : Nat) (st : Ladder4State) (rd : Ladder4Round) :
-    List (BitVec 32 × BioIoOp) :=
+    List (W32 × BioIoOp) :=
   [(0x0d78#32, .fifoPop 2 rd.mask)] ++
   c2Cswap8Tr st.x3 st.x2 ++
   [(0x0dea#32, .pure), (0x0dec#32, .pure), (0x0df0#32, .pure)] ++
@@ -79,14 +70,14 @@ def c2RoundTr (iter : Nat) (st : Ladder4State) (rd : Ladder4Round) :
    (0x0e24#32, .pure), (0x0e28#32, .pure), (0x0e2a#32, .evWait (c2BarWaitMask iter)),
    (0x0e2c#32, .pure)]
 
-def c2LadderLoopTr (k' u' : List (BitVec 32)) :
-    Nat → Ladder4State → List (BitVec 32 × BioIoOp)
+def c2LadderLoopTr (k' u' : List W32) :
+    Nat → Ladder4State → List (W32 × BioIoOp)
   | 0, _ => []
   | n + 1, st =>
     let rd := ladder4Round u' (scalarBitMask k' n) st
     c2RoundTr n st rd ++ c2LadderLoopTr k' u' n rd.next
 
-def c2FinalCswapAndE0Tr (x3 x2 : List (BitVec 32)) : List (BitVec 32 × BioIoOp) :=
+def c2FinalCswapAndE0Tr (x3 x2 : List W32) : List (W32 × BioIoOp) :=
   [(0x0e30#32, .pure), (0x0e32#32, .pure)] ++
   (List.zipWith (fun w3 w2 =>
     [(0x0e34#32, .pure), (0x0e36#32, .fifoPush 0 w3), (0x0e38#32, .fifoPop 2 w2),
@@ -97,7 +88,7 @@ def c2FinalCswapAndE0Tr (x3 x2 : List (BitVec 32)) : List (BitVec 32 × BioIoOp)
     (0x0e56#32, .pure), (0x0e58#32, .pure), (0x0e5a#32, .pure)]).flatten ++
   [(0x0e5c#32, .pure), (0x0e5e#32, .pure)]
 
-def c2SgRoundTr (r : Nat) (st : Sg4State) (rd : Sg4Round) : List (BitVec 32 × BioIoOp) :=
+def c2SgRoundTr (r : Nat) (st : Sg4State) (rd : Sg4Round) : List (W32 × BioIoOp) :=
   [(0x0e60#32, .pure), (0x0e64#32, .pure), (0x0e66#32, .evWait 256#32),
    (0x0e68#32, .evClr 256#24),
    (0x0e6a#32, .fifoPop 3 (st.f.getD 0 0#32)), (0x0e6c#32, .fifoPop 3 (st.f.getD 1 0#32)),
@@ -123,13 +114,13 @@ def c2SgRoundTr (r : Nat) (st : Sg4State) (rd : Sg4Round) : List (BitVec 32 × B
   [(0x0ee0#32, .pure), (0x0ee2#32, .pure)] ++
   (if r < 18 then [] else [(0x0ee4#32, .pure)])
 
-def c2SgLoopTr (z2fr : List (BitVec 32)) : Nat → List (BitVec 32 × BioIoOp)
+def c2SgLoopTr (z2fr : List W32) : Nat → List (W32 × BioIoOp)
   | 0 => []
   | r + 1 =>
     let st := sg4Run z2fr r
     c2SgLoopTr z2fr r ++ c2SgRoundTr r st (sg4Step r st)
 
-def c2SgLastTr (z2fr : List (BitVec 32)) : List (BitVec 32 × BioIoOp) :=
+def c2SgLastTr (z2fr : List W32) : List (W32 × BioIoOp) :=
   let st := sg4Run z2fr 19
   let (_, u, v, _, _) := divstepsN_bv32 2 st.m (st.f.getD 0 0#32) (st.g.getD 0 0#32)
   let dFinal := sgUpdateDeBv u v st.d st.e
@@ -141,7 +132,7 @@ def c2SgLastTr (z2fr : List (BitVec 32)) : List (BitVec 32 × BioIoOp) :=
     [(0x0eea#32, .pure), (0x0eec#32, .fifoPush 3 w), (0x0eee#32, .pure),
      (0x0ef0#32, .pure), (0x0ef2#32, .pure)]).flatten
 
-def c2FullTr (k u : List (BitVec 32)) : List (BitVec 32 × BioIoOp) :=
+def c2FullTr (k u : List W32) : List (W32 × BioIoOp) :=
   let k' := clampK4 k
   let u' := clearU4 u
   let st255 := ladder4After255 k' u'
@@ -149,25 +140,25 @@ def c2FullTr (k u : List (BitVec 32)) : List (BitVec 32 × BioIoOp) :=
   c2InitTr u' ++ c2LadderLoopTr k' u' 255 (ladder4Init u') ++
   c2FinalCswapAndE0Tr st255.x3 st255.x2 ++ c2SgLoopTr z2fr 19 ++ c2SgLastTr z2fr
 
-def c2FullPcs : List (BitVec 32) :=
+def c2FullPcs : List W32 :=
   (c2FullTr (List.replicate 8 0#32) (List.replicate 8 0#32)).map Prod.fst
 
 end
 
 /-! ## 2. Secret-Independent PC Projection -/
 
-private theorem map_fst_c2InitTr {u' : List (BitVec 32)} (hu : u'.length = 8) :
+private theorem map_fst_c2InitTr {u' : List W32} (hu : u'.length = 8) :
     (c2InitTr u').map Prod.fst = (c2InitTr (List.replicate 8 0#32)).map Prod.fst := by
   rcases u' with _ | ⟨u0, _ | ⟨u1, _ | ⟨u2, _ | ⟨u3, _ | ⟨u4, _ | ⟨u5, _ | ⟨u6, _ | ⟨u7,
     _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
     (try simp at hu; done)
   rfl
 
-private theorem map_fst_c2Cswap8Tr (x3 x2 y3 y2 : List (BitVec 32)) :
+private theorem map_fst_c2Cswap8Tr (x3 x2 y3 y2 : List W32) :
     (c2Cswap8Tr x3 x2).map Prod.fst = (c2Cswap8Tr y3 y2).map Prod.fst := rfl
 
-private theorem map_fst_c2RoundTr (iter : Nat) {u' : List (BitVec 32)} (hu : u'.length = 8)
-    {kt : BitVec 32} {st : Ladder4State}
+private theorem map_fst_c2RoundTr (iter : Nat) {u' : List W32} (hu : u'.length = 8)
+    {kt : W32} {st : Ladder4State}
     (hx2 : st.x2.length = 8) (hz2 : st.z2.length = 8)
     (hx3 : st.x3.length = 8) (hz3 : st.z3.length = 8) :
     (c2RoundTr iter st (ladder4Round u' kt st)).map Prod.fst =
@@ -177,20 +168,17 @@ private theorem map_fst_c2RoundTr (iter : Nat) {u' : List (BitVec 32)} (hu : u'.
   have hl1 := drv_ladder4Round_lens hu (kt := kt) hx2 hz2 hx3 hz3
   have hl2 := drv_ladder4Round_lens (u' := List.replicate 8 0#32) rfl (kt := 0#32)
     (st := ladder4Init (List.replicate 8 0#32)) rfl rfl rfl rfl
-  simp only [c2RoundTr, List.map_append, List.map_cons, List.map_nil,
-    map_fst_c2Cswap8Tr _ _ (ladder4Init (List.replicate 8 0#32)).x3
-      (ladder4Init (List.replicate 8 0#32)).x2,
-    c2FeSubX18BTr_pcs _ _ hl1.2.2.1 hl1.2.2.2.1,
-    c2FeSubX18BTr_pcs _ _ hl2.2.2.1 hl2.2.2.2.1,
-    c2FeMulTr_pcs _ hl1.2.2.2.2.1,
-    c2FeMulTr_pcs _ hl2.2.2.2.2.1,
-    c2FeAddX18HeadTr_pcs _ _ hl1.2.2.2.2.2.2.2.2.2.2.1 hl1.2.2.2.2.2.2.2.2.2.2.2.1,
-    c2FeAddX18HeadTr_pcs _ _ hl2.2.2.2.2.2.2.2.2.2.2.1 hl2.2.2.2.2.2.2.2.2.2.2.2.1,
-    mul3RowsTr_pcs _ _ _ _ _ _ _ hl1.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-    mul3RowsTr_pcs _ _ _ _ _ _ _ hl2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
+  simp_map [c2RoundTr, map_fst_c2Cswap8Tr _ _ (ladder4Init (List.replicate 8 0#32)).x3
+      (ladder4Init (List.replicate 8 0#32)).x2, c2FeSubX18BTr_pcs _ _ hl1.2.2.1 hl1.2.2.2.1,
+        c2FeSubX18BTr_pcs _ _ hl2.2.2.1 hl2.2.2.2.1, c2FeMulTr_pcs _ hl1.2.2.2.2.1,
+        c2FeMulTr_pcs _ hl2.2.2.2.2.1,
+        c2FeAddX18HeadTr_pcs _ _ hl1.2.2.2.2.2.2.2.2.2.2.1 hl1.2.2.2.2.2.2.2.2.2.2.2.1,
+        c2FeAddX18HeadTr_pcs _ _ hl2.2.2.2.2.2.2.2.2.2.2.1 hl2.2.2.2.2.2.2.2.2.2.2.2.1,
+        mul3RowsTr_pcs _ _ _ _ _ _ _ hl1.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+        mul3RowsTr_pcs _ _ _ _ _ _ _ hl2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
 
 private theorem map_fst_c2LadderLoopTr (n : Nat) :
-    ∀ (k1 u1 k2 u2 : List (BitVec 32)), u1.length = 8 → u2.length = 8 →
+    ∀ (k1 u1 k2 u2 : List W32), u1.length = 8 → u2.length = 8 →
     ∀ (st1 st2 : Ladder4State),
       st1.x2.length = 8 → st1.z2.length = 8 → st1.x3.length = 8 → st1.z3.length = 8 →
       st2.x2.length = 8 → st2.z2.length = 8 → st2.x3.length = 8 → st2.z3.length = 8 →
@@ -210,7 +198,7 @@ private theorem map_fst_c2LadderLoopTr (n : Nat) :
         hl2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hl2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
         hl2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hl2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2]
 
-private theorem map_fst_c2FinalCswapAndE0Tr {x3 x2 : List (BitVec 32)}
+private theorem map_fst_c2FinalCswapAndE0Tr {x3 x2 : List W32}
     (h3 : x3.length = 8) (h2 : x2.length = 8) :
     (c2FinalCswapAndE0Tr x3 x2).map Prod.fst =
       (c2FinalCswapAndE0Tr (List.replicate 8 0#32) (List.replicate 8 0#32)).map Prod.fst := by
@@ -226,7 +214,7 @@ private theorem map_fst_c2SgRoundTr (r : Nat) (st1 st2 : Sg4State) (rd1 rd2 : Sg
     (c2SgRoundTr r st1 rd1).map Prod.fst = (c2SgRoundTr r st2 rd2).map Prod.fst := by
   unfold c2SgRoundTr; split <;> rfl
 
-private theorem map_fst_c2SgLoopTr (n : Nat) (z1 z2 : List (BitVec 32)) :
+private theorem map_fst_c2SgLoopTr (n : Nat) (z1 z2 : List W32) :
     (c2SgLoopTr z1 n).map Prod.fst = (c2SgLoopTr z2 n).map Prod.fst := by
   induction n with
   | zero => rfl
@@ -248,7 +236,7 @@ private theorem map_fst_c2SgLastTr_aux (st1 st2 : Sg4State)
      (d1.map fun w =>
        [(0x0eea#32, .pure), (0x0eec#32, .fifoPush 3 w), (0x0eee#32, .pure),
         (0x0ef0#32, .pure), (0x0ef2#32,
-          .pure)]).flatten) : List (BitVec 32 × BioIoOp)).map Prod.fst =
+          .pure)]).flatten) : List (W32 × BioIoOp)).map Prod.fst =
     (([(0x0eb0#32, .fifoPop 2 u2), (0x0eb2#32, .fifoPop 2 v2),
       (0x0eb4#32, .pure), (0x0eb6#32, .pure), (0x0eb8#32, .pure), (0x0eba#32, .pure)] ++
      c2SgUpdateDeTr ++
@@ -256,7 +244,7 @@ private theorem map_fst_c2SgLastTr_aux (st1 st2 : Sg4State)
      (d2.map fun w =>
        [(0x0eea#32, .pure), (0x0eec#32, .fifoPush 3 w), (0x0eee#32, .pure),
         (0x0ef0#32, .pure), (0x0ef2#32,
-          .pure)]).flatten) : List (BitVec 32 × BioIoOp)).map Prod.fst := by
+          .pure)]).flatten) : List (W32 × BioIoOp)).map Prod.fst := by
   dsimp only
   have hl1 := drv_sgUpdateDeBv_len
     (divstepsN_bv32 2 st1.m (st1.f.getD 0 0#32) (st1.g.getD 0 0#32)).2.1
@@ -274,7 +262,7 @@ private theorem map_fst_c2SgLastTr_aux (st1 st2 : Sg4State)
     (try simp at hl2; done)
   simp only [List.map_append, List.map, List.flatten, List.append_eq]
 
-private theorem map_fst_c2SgLastTr {z1 z2 : List (BitVec 32)}
+private theorem map_fst_c2SgLastTr {z1 z2 : List W32}
     (h1 : z1.length = 8) (h2 : z2.length = 8) :
     (c2SgLastTr z1).map Prod.fst = (c2SgLastTr z2).map Prod.fst := by
   have h19_1 := drv_sg4Run_lens h1 19 (Nat.le_refl 19)
@@ -284,7 +272,7 @@ private theorem map_fst_c2SgLastTr {z1 z2 : List (BitVec 32)}
 
 public section
 
-theorem c2FullTr_pcs (k u : List (BitVec 32)) (hu : u.length = 8) :
+theorem c2FullTr_pcs (k u : List W32) (hu : u.length = 8) :
     (c2FullTr k u).map Prod.fst = c2FullPcs := by
   have hu' := drv_clearU4_len hu
   have hu0 : (clearU4 (List.replicate 8 0#32)).length = 8 := rfl
@@ -427,13 +415,13 @@ private theorem c2Drv_dec3 :
 
 /-! ## 4. Core 2 Stack, `.Lc2_e0`, Init & Ladder Phase Proofs -/
 
-@[expose] public def c2Sp : BitVec 32 := 0x0f70#32
+@[expose] public def c2Sp : W32 := 0x0f70#32
 
 public theorem c2_stack_ok (ofs : Nat) (h : ofs ≤ 140) (ha : ofs % 4 = 0) :
     isCoreStackAddr 2 (c2Sp + BitVec.ofNat 32 ofs) := by
   have ht : (c2Sp + BitVec.ofNat 32 ofs).toNat = 3952 + ofs := by
     rw [BitVec.toNat_add, BitVec.toNat_ofNat]
-    have hsp : (c2Sp : BitVec 32).toNat = 3952 := rfl
+    have hsp : (c2Sp : W32).toNat = 3952 := rfl
     have hmod : ofs % 2 ^ 32 = ofs := Nat.mod_eq_of_lt (by omega)
     rw [hsp, hmod]
     exact Nat.mod_eq_of_lt (by omega)
@@ -444,7 +432,7 @@ public theorem c2_local_ok (ofs : Nat) (h : ofs ≤ 140) (ha : ofs % 4 = 0) :
     isLocalWordAddr (c2Sp + BitVec.ofNat 32 ofs) :=
   let ⟨_, h1, h2⟩ := c2_stack_ok ofs h ha; ⟨h1, h2⟩
 
-private theorem c2_bv32_eq_of_hws (w : BitVec 32) (lo hi : BitVec 16)
+private theorem c2_bv32_eq_of_hws (w : W32) (lo hi : BitVec 16)
     (hlo : w.extractLsb' 0 16 = lo) (hhi : w.extractLsb' 16 16 = hi) :
     w = hi ++ lo := by
   apply BitVec.eq_of_getLsbD_eq
@@ -521,12 +509,15 @@ public theorem c2_dec8 (k : Nat) (hk : k < 8) :
 public theorem c2_ofs_add (b k : Nat) (_hb : b + 4 * (k + 1) < 2 ^ 32) :
     c2Sp + BitVec.ofNat 32 (b + 4 * k) + (4 : Int64).toBitVec.setWidth 32 =
       c2Sp + BitVec.ofNat 32 (b + 4 * (k + 1)) := by
-  rw [BitVec.add_assoc]; apply congrArg (c2Sp + ·); apply BitVec.eq_of_toNat_eq
-  simp [BitVec.toNat_add]; omega
+  rw [BitVec.add_assoc]
+  apply congrArg (c2Sp + ·)
+  apply BitVec.eq_of_toNat_eq
+  simp [BitVec.toNat_add]
+  omega
 
-public theorem c2_ofs_add0 (a : BitVec 32) :
+public theorem c2_ofs_add0 (a : W32) :
     a + (0 : Int64).toBitVec.setWidth 32 = a := by
-  rw [show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl, BitVec.add_zero]
+  rw [i64w4 0 0#32, BitVec.add_zero]
 
 public theorem c2_idx_ne (b lo hi : Nat) (hlo : lo = 988 + b / 4) (hhi : hi = lo + 8)
     (hb : b % 4 = 0) (hb2 : b ≤ 112) (idx : BitVec 10) (hidx : idx.toNat < lo ∨ hi ≤ idx.toNat)
@@ -536,14 +527,14 @@ public theorem c2_idx_ne (b lo hi : Nat) (hlo : lo = 988 + b / 4) (hhi : hi = lo
   have ht := congrArg BitVec.toNat heq
   have h1 : (c2Sp + BitVec.ofNat 32 (b + 4 * k)).toNat = 3952 + (b + 4 * k) := by
     rw [BitVec.toNat_add, BitVec.toNat_ofNat]
-    have : (c2Sp : BitVec 32).toNat = 3952 := rfl
+    have : (c2Sp : W32).toNat = 3952 := rfl
     have : (b + 4 * k) % 2 ^ 32 = b + 4 * k := Nat.mod_eq_of_lt (by omega)
     omega
   simp only [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow, h1,
     show 2 ^ 2 = 4 from rfl, show 2 ^ 10 = 1024 from rfl] at ht
   omega
 
-public theorem c2_init_exec (u' : List (BitVec 32)) (hu : u'.length = 8)
+public theorem c2_init_exec (u' : List W32) (hu : u'.length = 8)
     (c0 : BioCoreState) (im0 : Imem)
     (hload : coreImemLoaded 2 im0) (hnt : c0.trapped = false) (hnp : c0.pendingWb = none)
     (hpc : c0.pc = 0x0000#32) :
@@ -562,7 +553,9 @@ public theorem c2_init_exec (u' : List (BitVec 32)) (hu : u'.length = 8)
   rcases c0 with ⟨pc0, ⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15⟩,
     gm0, em0, tr0, pw0⟩
   dsimp only at hnt hnp hpc ⊢
-  subst tr0; subst pw0; subst pc0
+  subst tr0
+  subst pw0
+  subst pc0
   let c0' : BioCoreState :=
     ⟨0x0000#32, ⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15⟩,
      gm0, em0, false, none⟩
@@ -570,7 +563,8 @@ public theorem c2_init_exec (u' : List (BitVec 32)) (hu : u'.length = 8)
     hload rfl rfl rfl (by dsimp [SLBlock4Pre, c2StartOps, Mini4Pre]; exact ⟨trivial, trivial⟩)
   let cS := (evalSLBlock4 c2StartOps c0' im0 []).1
   have hpcS : cS.pc = 0x0004#32 := by
-    dsimp only [cS, evalSLBlock4, c2StartOps, execMini4, c0']; decide
+    dsimp_sl4 [cS, c2StartOps, c0']
+    decide
   have hJ := coreIoExec_jal4_tgt 2 0x0004 .x0 0x0d54 4 0x0008#32 0x0d58#32
     cS im0 c2Drv_dec1.2.1 (by decide) (by decide) hS.2.1 hS.2.2.2.1 hS.2.2.2.2 hpcS
   let cMain : BioCoreState := { setSReg cS .x0 0x0008#32 with pc := 0x0d58#32 }
@@ -578,7 +572,7 @@ public theorem c2_init_exec (u' : List (BitVec 32)) (hu : u'.length = 8)
     hS.2.1 hS.2.2.2.1 hS.2.2.2.2 rfl
     (by dsimp [SLBlock4Pre, c2InitHeadOps, Mini4Pre]; exact ⟨trivial, trivial, trivial, trivial⟩)
   let cH := (evalSLBlock4 c2InitHeadOps cMain im0 []).1
-  have hstep : ∀ (k : Nat) (hk : k < 8) (v : BitVec 32) (cA : BioCoreState) (imA : Imem),
+  have hstep : ∀ (k : Nat) (hk : k < 8) (v : W32) (cA : BioCoreState) (imA : Imem),
       coreImemLoaded 2 imA → cA.trapped = false → cA.pendingWb = none →
       cA.pc = 0x0d5e#32 → cA.regs.X2 = c2Sp →
       cA.regs.X10 = c2Sp + BitVec.ofNat 32 (4 * k) → cA.regs.X6 = BitVec.ofNat 32 (8 - k) →
@@ -621,18 +615,16 @@ public theorem c2_init_exec (u' : List (BitVec 32)) (hu : u'.length = 8)
       omega
     have h0 : c2Sp + BitVec.ofNat 32 (4 * k) + (0 : Int64).toBitVec.setWidth 32 =
         c2Sp + BitVec.ofNat 32 (4 * k) := by
-      rw [show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl, BitVec.add_zero]
+      rw [i64w4 0 0#32, BitVec.add_zero]
     have hB := coreIoExec_of_slBlock4 2 5 0x0d5e c2InitBodyOps cA' imA [v] c2Drv_dec1.2.2.2.1
       hldA rfl rfl rfl (by
-        dsimp only [SLBlock4Pre, c2InitBodyOps, Mini4Pre, execMini4, getSReg, setSReg, BioRegs.get,
-          BioRegs.set, cA']
+        dsimp_sl4 [c2InitBodyOps, cA']
         refine ⟨List.cons_ne_nil _ _, ?_, ?_, trivial, trivial, trivial⟩
         · rw [h64]
           exact c2_stack_ok (64 + 4 * k) (by omega) (by omega)
         · rw [h0]
           exact c2_stack_ok (4 * k) (by omega) (by omega))
-    dsimp only [evalSLBlock4, c2InitBodyOps, execMini4, evalImmOp4, getSReg, setSReg,
-      BioRegs.get, BioRegs.set, cA'] at hB
+    dsimp_sl4 [c2InitBodyOps, cA'] at hB
     have hx6' : BitVec.ofNat 32 (8 - k) + (-1 : Int64).toBitVec.setWidth 32 =
         BitVec.ofNat 32 (8 - (k + 1)) := by
       apply BitVec.eq_of_toNat_eq
@@ -643,12 +635,12 @@ public theorem c2_init_exec (u' : List (BitVec 32)) (hu : u'.length = 8)
     have hx10' := c2_ofs_add 0 k (by omega)
     simp only [Nat.zero_add] at hx10'
     rcases hB with ⟨hexB, hldB, _, _, _⟩
-    simp only [List.headD_cons, h64, h0, hx10', c2_dec8 k hk,
-      show (0x0d5e#32 : BitVec 32) + 2#32 = 0x0d60#32 by decide,
-      show (0x0d60#32 : BitVec 32) + 2#32 = 0x0d62#32 by decide,
-      show (0x0d62#32 : BitVec 32) + 2#32 = 0x0d64#32 by decide,
-      show (0x0d64#32 : BitVec 32) + 2#32 = 0x0d66#32 by decide,
-      show (0x0d66#32 : BitVec 32) + 2#32 = 0x0d68#32 by decide] at hexB hldB
+    simp only [h64, h0, hx10', c2_dec8 k hk,
+      bve4 (0x0d5e#32 + 2#32) 0x0d60#32,
+      bve4 (0x0d60#32 + 2#32) 0x0d62#32,
+      bve4 (0x0d62#32 + 2#32) 0x0d64#32,
+      bve4 (0x0d64#32 + 2#32) 0x0d66#32,
+      bve4 (0x0d66#32 + 2#32) 0x0d68#32] at hexB hldB
     let imM := (imA.writeWord ((c2Sp + BitVec.ofNat 32 (64 + 4 * k)).extractLsb' 2 10) v).writeWord
       ((c2Sp + BitVec.ofNat 32 (4 * k)).extractLsb' 2 10) v
     let cM : BioCoreState :=
@@ -670,7 +662,7 @@ public theorem c2_init_exec (u' : List (BitVec 32)) (hu : u'.length = 8)
         (Or.inr (by
           have h1 : (c2Sp + BitVec.ofNat 32 (64 + 4 * k)).toNat = 3952 + (64 + 4 * k) := by
             rw [BitVec.toNat_add, BitVec.toNat_ofNat]
-            have : (c2Sp : BitVec 32).toNat = 3952 := rfl
+            have : (c2Sp : W32).toNat = 3952 := rfl
             have : (64 + 4 * k) % 2 ^ 32 = 64 + 4 * k := Nat.mod_eq_of_lt (by omega)
             omega
           simp only [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow, h1]; omega)) k hk
@@ -685,17 +677,17 @@ public theorem c2_init_exec (u' : List (BitVec 32)) (hu : u'.length = 8)
         drv_wr_ne _ _ _ _ (by simpa [beq_eq_false_iff_ne] using hne2)]
     · by_cases h7 : k < 7 <;> simp [h7]
   have hcH_pc : cH.pc = 0x0d5e#32 := by
-    dsimp only [cH, evalSLBlock4, c2InitHeadOps, execMini4, cMain]; decide
+    dsimp_sl4 [cH, c2InitHeadOps, cMain]
+    decide
   have hcH_sp : cH.regs.X2 = c2Sp := by
-    dsimp only [cH, evalSLBlock4, c2InitHeadOps, execMini4, evalImmOp4, getSReg, setSReg,
-      BioRegs.get, BioRegs.set, cMain, cS, c2StartOps]; decide
+    dsimp_sl4 [cH, c2InitHeadOps, cMain, cS, c2StartOps]
+    decide
   have hcH_x10 : cH.regs.X10 = c2Sp + BitVec.ofNat 32 (4 * 0) := by
-    dsimp only [cH, evalSLBlock4, c2InitHeadOps, execMini4, evalBinOp4, evalImmOp4, getSReg,
-      setSReg,
-      BioRegs.get, BioRegs.set, cMain, cS, c2StartOps]; decide
+    dsimp_sl4 [cH, c2InitHeadOps, cMain, cS, c2StartOps]
+    decide
   have hcH_x6 : cH.regs.X6 = BitVec.ofNat 32 (8 - 0) := by
-    dsimp only [cH, evalSLBlock4, c2InitHeadOps, execMini4, evalImmOp4, getSReg, setSReg,
-      BioRegs.get, BioRegs.set, cMain]; decide
+    dsimp_sl4 [cH, c2InitHeadOps, cMain]
+    decide
   rcases hstep 0 (by decide) u0 cH im0 hH.2.1 hH.2.2.2.1 hH.2.2.2.2 hcH_pc hcH_sp hcH_x10 hcH_x6
     with
     ⟨c1, im1, he0, hld1, hx0_1, hu0_1, hag1, hnt1, hnp1, hpc1, hsp1, hx101, hx61⟩
@@ -717,14 +709,16 @@ public theorem c2_init_exec (u' : List (BitVec 32)) (hu : u'.length = 8)
   rcases c8 with ⟨pc8, ⟨y1, y2, y3, y4, y5, y6, y7, y8, y9, y10, y11, y12, y13, y14, y15⟩,
     gm8, em8, tr8, pw8⟩
   dsimp only at hnt8 hnp8 hpc8' hsp8 he7 ⊢
-  subst tr8; subst pw8; subst pc8; subst hsp8
+  subst tr8
+  subst pw8
+  subst pc8
+  subst hsp8
   let c8' : BioCoreState :=
     ⟨0x0d6c#32, ⟨y1, c2Sp, y3, y4, y5, y6, y7, y8, y9, y10, y11, y12, y13, y14, y15⟩,
      gm8, em8, false, none⟩
   have hT := coreIoExec_of_slBlock4 2 4 0x0d6c c2InitTailOps c8' im8 [] c2Drv_dec1.2.2.2.2.2.1
     hld8 rfl rfl rfl (by
-      dsimp only [SLBlock4Pre, c2InitTailOps, Mini4Pre, execMini4, getSReg, setSReg, BioRegs.get,
-        BioRegs.set, c8']
+      dsimp_sl4 [c2InitTailOps, c8']
       exact ⟨trivial, trivial, c2_stack_ok 128 (by decide) (by decide), trivial, trivial⟩)
   have hS' : CoreIoExec 2 [(0x0000#32, .pure)]
       (fun c im => c = c0' ∧ im = im0) (fun c im => c = cS ∧ im = im0) := hS.1
@@ -743,8 +737,7 @@ public theorem c2_init_exec (u' : List (BitVec 32)) (hu : u'.length = 8)
         im = (evalSLBlock4 c2InitTailOps c8' im8 []).2.1) := by
     simpa only [c2InitTr, List.map, List.flatten, List.append_eq, List.cons_append,
       List.nil_append, List.append_assoc] using hAll
-  dsimp only [evalSLBlock4, c2InitTailOps, execMini4, evalImmOp4, getSReg, setSReg,
-    BioRegs.get, BioRegs.set, c8'] at hAll' hT
+  dsimp_sl4 [c2InitTailOps, c8'] at hAll' hT
   have hx8 : readWords im8 c2Sp 8 = [u0, u1, u2, u3, u4, u5, u6, u7] := by
     simp only [readWords, BitVec.add_assoc, List.cons.injEq, and_true]
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, hx7_8⟩
@@ -801,7 +794,7 @@ private theorem c2_cswap_limb_exec (pc : Nat) (ofs : Int64) (ofsN : Nat)
     (hle : ofsN ≤ 28) (hal : ofsN % 4 = 0)
     (hpcAdd : BitVec.ofNat 32 pc + 2#32 + 2#32 + 2#32 + 2#32 + 2#32 + 2#32 + 2#32 =
       BitVec.ofNat 32 (pc + 14))
-    (a b mask : BitVec 32) (c0 : BioCoreState) (im0 : Imem)
+    (a b mask : W32) (c0 : BioCoreState) (im0 : Imem)
     (hload : coreImemLoaded 2 im0) (hnt : c0.trapped = false) (hnp : c0.pendingWb = none)
     (hpc : c0.pc = BitVec.ofNat 32 pc) (hsp : c0.regs.X2 = c2Sp) (hm : c0.regs.X12 = mask)
     (hrd : im0.readWord ((c2Sp + BitVec.ofNat 32 ofsN).extractLsb' 2 10) = a) :
@@ -818,27 +811,29 @@ private theorem c2_cswap_limb_exec (pc : Nat) (ofs : Int64) (ofsN : Nat)
   rcases c0 with ⟨pc', ⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15⟩,
     gm, em, tr, pw⟩
   dsimp only at hnt hnp hpc hsp hm ⊢
-  subst tr; subst pw; subst pc'; subst hsp; subst x12
+  subst tr
+  subst pw
+  subst pc'
+  subst hsp
+  subst x12
   let c0' : BioCoreState :=
     ⟨BitVec.ofNat 32 pc, ⟨x1, c2Sp, x3, x4, x5, x6, x7, x8, x9, x10, x11, mask, x13, x14, x15⟩,
      gm, em, false, none⟩
   have hB := coreIoExec_of_slBlock4 2 7 pc (c2CswapLimbOps pc ofs) c0' im0 [b] hdec
     hload rfl rfl rfl (by
-      dsimp only [SLBlock4Pre, c2CswapLimbOps, Mini4Pre, execMini4, getSReg, setSReg,
-        BioRegs.get, BioRegs.set, c0']
+      dsimp_sl4 [c2CswapLimbOps, c0']
       rw [hofs]
       exact ⟨c2_local_ok ofsN (by omega) hal, trivial, List.cons_ne_nil _ _, trivial, trivial,
         trivial, c2_stack_ok ofsN (by omega) hal, trivial⟩)
-  dsimp only [evalSLBlock4, c2CswapLimbOps, execMini4, evalBinOp4, getSReg, setSReg,
-    BioRegs.get, BioRegs.set, c0'] at hB
+  dsimp_sl4 [c2CswapLimbOps, c0'] at hB
   rcases hB with ⟨hex, hld, _, _, _⟩
-  simp only [List.headD_cons, hofs, hrd, hpcAdd] at hex hld
+  simp only [hofs, hrd, hpcAdd] at hex hld
   refine ⟨_, _, hex, hld, drv_wr_eq _ _ _ _ rfl, ?_, rfl, rfl, rfl, rfl, rfl⟩
   intro idx hne
   exact drv_wr_ne _ _ _ _ (by simpa [beq_eq_false_iff_ne] using hne)
 
-private theorem c2_cswap8_exec (x3 x2 : List (BitVec 32)) (h3 : x3.length = 8) (h2 : x2.length = 8)
-    (mask : BitVec 32) (c0 : BioCoreState) (im0 : Imem)
+private theorem c2_cswap8_exec (x3 x2 : List W32) (h3 : x3.length = 8) (h2 : x2.length = 8)
+    (mask : W32) (c0 : BioCoreState) (im0 : Imem)
     (hload : coreImemLoaded 2 im0) (hnt : c0.trapped = false) (hnp : c0.pendingWb = none)
     (hpc : c0.pc = 0x0d7a#32) (hsp : c0.regs.X2 = c2Sp) (hm : c0.regs.X12 = mask)
     (hx3M : readWords im0 c2Sp 8 = x3) :
@@ -928,7 +923,7 @@ private theorem c2_cswap8_exec (x3 x2 : List (BitVec 32)) (h3 : x3.length = 8) (
     · exact hw7
 
 private theorem c2_round_exec (iter : Nat) (hiter : iter ≤ 254)
-    (u' : List (BitVec 32)) (hu : u'.length = 8) (kt : BitVec 32) (st : Ladder4State)
+    (u' : List W32) (hu : u'.length = 8) (kt : W32) (st : Ladder4State)
     (hx2 : st.x2.length = 8) (hz2 : st.z2.length = 8)
     (hx3 : st.x3.length = 8) (hz3 : st.z3.length = 8)
     (c0 : BioCoreState) (im0 : Imem)
@@ -950,25 +945,22 @@ private theorem c2_round_exec (iter : Nat) (hiter : iter ≤ 254)
   let rd := ladder4Round u' kt st
   have hlens := drv_ladder4Round_lens hu (kt := kt) hx2 hz2 hx3 hz3
   have hpSt := drv_packed_step iter hiter
-  -- 1. Pop mask at `0x0d78`
   have hPM := coreIoExec_of_slBlock4 2 1 0x0d78 c2PopMaskOps c0 im0 [rd.mask]
     c2Drv_dec1.2.2.2.2.2.2 hload hnt hnp hpc
     (by dsimp [SLBlock4Pre, c2PopMaskOps, Mini4Pre]; exact ⟨List.cons_ne_nil _ _, trivial⟩)
   let cPM := (evalSLBlock4 c2PopMaskOps c0 im0 [rd.mask]).1
   have hPM' : CoreIoExec 2 [(0x0d78#32, .fifoPop 2 rd.mask)]
       (fun c im => c = c0 ∧ im = im0) (fun c im => c = cPM ∧ im = im0) := hPM.1
-  -- 2. Inline 8-limb cswap (`0x0d7a..0x0de8`)
   rcases c2_cswap8_exec st.x3 st.x2 hx3 hx2 rd.mask cPM im0 hPM.2.1 hPM.2.2.2.1 hPM.2.2.2.2
-    (by dsimp only [cPM, evalSLBlock4, c2PopMaskOps, execMini4]; rw [hpc]; decide)
-    (by dsimp only [cPM, evalSLBlock4, c2PopMaskOps, execMini4, setSReg, BioRegs.set]; exact hsp)
-    (by dsimp only [cPM, evalSLBlock4, c2PopMaskOps, execMini4, setSReg, BioRegs.set]; rfl)
+    (by dsimp_sl4 [cPM, c2PopMaskOps]; rw [hpc]; decide)
+    (by dsimp_sl4 [cPM, c2PopMaskOps]; exact hsp)
+    (by dsimp_sl4 [cPM, c2PopMaskOps])
     hx3M with
     ⟨c1, im1, heSw, hld1, hag1, hrd1, hnt1, hnp1, hpc1, hsp1⟩
   have hx1_1 : readWords im1 (c2Sp + 64#32) 8 = u' := by
     rw [drv_readWords_eq_of_agree (by decide) (by decide) hag1 (by decide), hx1M]
   have hpk_1 : im1.readWord ((c2Sp + 128#32).extractLsb' 2 10) = drvPackedWord iter := by
     rw [hag1 _ (by decide), hpkM]
-  -- 3. `fe_sub_x18_b` (`0x0dea..0x0df0` -> `0x00d0` -> `0x0df4`)
   have hPS := coreIoExec_of_slBlock4 2 2 0x0dea c2PreSubOps c1 im1 [] c2Drv_dec2.1
     hld1 hnt1 hnp1 hpc1 (by dsimp [SLBlock4Pre, c2PreSubOps, Mini4Pre]; exact ⟨trivial, trivial,
       trivial⟩)
@@ -977,16 +969,16 @@ private theorem c2_round_exec (iter : Nat) (hiter : iter ≤ 254)
       (fun c im => c = c1 ∧ im = im1) (fun c im => c = cPS ∧ im = im1) := hPS.1
   have hJS := coreIoExec_jal4_tgt 2 0x0df0 .x1 (-3360) 4 0x0df4#32 0x00d0#32
     cPS im1 c2Drv_dec2.2.1 (by decide) (by decide) hPS.2.1 hPS.2.2.2.1 hPS.2.2.2.2
-    (by dsimp only [cPS, evalSLBlock4, c2PreSubOps, execMini4]; rw [hpc1]; decide)
+    (by dsimp_sl4 [cPS, c2PreSubOps]; rw [hpc1]; decide)
   let cJS : BioCoreState := { setSReg cPS .x1 0x0df4#32 with pc := 0x00d0#32 }
   have hcJS_sp : cJS.regs.X2 = c2Sp := by
-    dsimp only [cJS, cPS, evalSLBlock4, c2PreSubOps, execMini4, setSReg, BioRegs.set]; exact hsp1
+    dsimp_sl4 [cJS, cPS, c2PreSubOps]; exact hsp1
   have hcJS_a0 : cJS.regs.X10 = c2Sp + 32#32 := by
-    dsimp only [cJS, cPS, evalSLBlock4, c2PreSubOps, execMini4, evalImmOp4, getSReg, setSReg,
-      BioRegs.get, BioRegs.set]; rw [hsp1]; rfl
+    dsimp_sl4 [cJS, cPS, c2PreSubOps]
+    rw [hsp1]
+    rfl
   have hcJS_a1 : cJS.regs.X11 = c2Sp := by
-    dsimp only [cJS, cPS, evalSLBlock4, c2PreSubOps, execMini4, evalImmOp4, getSReg, setSReg,
-      BioRegs.get, BioRegs.set]; rw [hsp1, show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl,
+    dsimp_sl4 [cJS, cPS, c2PreSubOps]; rw [hsp1, i64w4 0 0#32,
       BitVec.add_zero]
   rcases fe_sub_x18_b_exec cJS im1 rd.z3s hlens.2.2.2.1 hld1 hPS.2.2.2.1 hPS.2.2.2.2 rfl
     (by rw [hcJS_a0]; decide) (by rw [hcJS_a0]; decide) (by rw [hcJS_a0]; decide)
@@ -1000,12 +992,13 @@ private theorem c2_round_exec (iter : Nat) (hiter : iter ≤ 254)
   rw [hcJS_a0] at hag2
   rw [hcJS_sp] at hsp2
   have hpc2' : c2.pc = 0x0df4#32 := by
-    rw [hpc2]; dsimp only [cJS, setSReg, BioRegs.set]; decide
+    rw [hpc2]
+    dsimp only [cJS, setSReg, BioRegs.set]
+    decide
   have hx1_2 : readWords im2 (c2Sp + 64#32) 8 = u' := by
     rw [drv_readWords_eq_of_agree (by decide) (by decide) hag2 (by decide), hx1_1]
   have hpk_2 : im2.readWord ((c2Sp + 128#32).extractLsb' 2 10) = drvPackedWord iter := by
     rw [hag2 _ (by decide), hpk_1]
-  -- 4. `fe_mul_c2` (`0x0df4..0x0df8` -> `0x01a8` -> `0x0dfc`)
   have hPMul := coreIoExec_of_slBlock4 2 2 0x0df4 c2PreMulOps c2 im2 [] c2Drv_dec2.2.2.1
     hld2 hnt2 hnp2 hpc2'
     (by dsimp [SLBlock4Pre, c2PreMulOps, Mini4Pre]; exact ⟨trivial, trivial, trivial⟩)
@@ -1014,16 +1007,18 @@ private theorem c2_round_exec (iter : Nat) (hiter : iter ≤ 254)
       (fun c im => c = c2 ∧ im = im2) (fun c im => c = cPMul ∧ im = im2) := hPMul.1
   have hJM := coreIoExec_jal4_tgt 2 0x0df8 .x1 (-3152) 4 0x0dfc#32 0x01a8#32
     cPMul im2 c2Drv_dec2.2.2.2.1 (by decide) (by decide) hPMul.2.1 hPMul.2.2.2.1 hPMul.2.2.2.2
-    (by dsimp only [cPMul, evalSLBlock4, c2PreMulOps, execMini4]; rw [hpc2']; decide)
+    (by dsimp_sl4 [cPMul, c2PreMulOps]; rw [hpc2']; decide)
   let cJM : BioCoreState := { setSReg cPMul .x1 0x0dfc#32 with pc := 0x01a8#32 }
   have hcJM_sp : cJM.regs.X2 = c2Sp := by
-    dsimp only [cJM, cPMul, evalSLBlock4, c2PreMulOps, execMini4, setSReg, BioRegs.set]; exact hsp2
+    dsimp_sl4 [cJM, cPMul, c2PreMulOps]; exact hsp2
   have hcJM_a0 : cJM.regs.X10 = c2Sp + 32#32 := by
-    dsimp only [cJM, cPMul, evalSLBlock4, c2PreMulOps, execMini4, evalImmOp4, getSReg, setSReg,
-      BioRegs.get, BioRegs.set]; rw [hsp2]; rfl
+    dsimp_sl4 [cJM, cPMul, c2PreMulOps]
+    rw [hsp2]
+    rfl
   have hcJM_a2 : cJM.regs.X12 = c2Sp + 32#32 := by
-    dsimp only [cJM, cPMul, evalSLBlock4, c2PreMulOps, execMini4, evalImmOp4, getSReg, setSReg,
-      BioRegs.get, BioRegs.set]; rw [hsp2]; rfl
+    dsimp_sl4 [cJM, cPMul, c2PreMulOps]
+    rw [hsp2]
+    rfl
   rcases fe_mul_c2_exec cJM im2 rd.A hlens.2.2.2.2.1 hld2 hPMul.2.2.2.1 hPMul.2.2.2.2 rfl
     (by rw [hcJM_sp]; decide) (by rw [hcJM_sp]; decide) (by rw [hcJM_sp]; decide)
     (by rw [hcJM_a0]; decide) (by rw [hcJM_a0]; decide) (by rw [hcJM_a0]; decide)
@@ -1040,7 +1035,9 @@ private theorem c2_round_exec (iter : Nat) (hiter : iter ≤ 254)
   have hrd3' : readWords im3 (c2Sp + 32#32) 8 = rd.DA := hrd3
   have ha23' : c3.regs.X12 = rd.DA.getD 7 0#32 := ha23
   have hpc3' : c3.pc = 0x0dfc#32 := by
-    rw [hpc3]; dsimp only [cJM, setSReg, BioRegs.set]; decide
+    rw [hpc3]
+    dsimp only [cJM, setSReg, BioRegs.set]
+    decide
   have hx1_3 : readWords im3 (c2Sp + 64#32) 8 = u' := by
     have hag3' : imemAgreeOutside im2 im3 (c2Sp.toNat / 4 - 14) (c2Sp.toNat / 4 + 16) := by
       intro idx hidx
@@ -1050,34 +1047,30 @@ private theorem c2_round_exec (iter : Nat) (hiter : iter ≤ 254)
     rw [drv_readWords_eq_of_agree (by decide) (by decide) hag3' (by decide), hx1_2]
   have hpk_3 : im3.readWord ((c2Sp + 128#32).extractLsb' 2 10) = drvPackedWord iter := by
     rw [hag3 _ (by decide) (by decide), hpk_2]
-  -- 5. Wait `ev_aa_done` (`0x0dfc..0x0e06`)
   have hWA := coreIoExec_of_slBlock4 2 3 0x0dfc c2WaitAaOps c3 im3 [] c2Drv_dec2.2.2.2.2.1
     hld3 hnt3 hnp3 hpc3' (by
-      dsimp only [SLBlock4Pre, c2WaitAaOps, Mini4Pre, execMini4, getSReg, setSReg, BioRegs.get,
-        BioRegs.set]
-      rw [hsp3, show (128 : Int64).toBitVec.setWidth 32 = 128#32 from rfl]
+      dsimp_sl4 [c2WaitAaOps]
+      rw [hsp3, i64w4 128 128#32]
       exact ⟨c2_local_ok 128 (by decide) (by decide), trivial, trivial, trivial⟩)
   let cWA := (evalSLBlock4 c2WaitAaOps c3 im3 []).1
   have hWA' : CoreIoExec 2 [(0x0dfc#32, .pure), (0x0e00#32, .pure), (0x0e04#32, .pure)]
       (fun c im => c = c3 ∧ im = im3) (fun c im => c = cWA ∧ im = im3) := hWA.1
   have hcWA_em : cWA.eventMask = c2AaWaitMask iter := by
-    dsimp only [cWA, evalSLBlock4, c2WaitAaOps, execMini4, evalBinOp4, evalImmOp4, getSReg,
-      setSReg, BioRegs.get, BioRegs.set]
-    rw [hsp3, show (128 : Int64).toBitVec.setWidth 32 = 128#32 from rfl, hpk_3,
-      show (96 : Int64).toBitVec.setWidth 32 = 96#32 from rfl, BitVec.zero_add]
+    dsimp_sl4 [cWA, c2WaitAaOps]
+    rw [hsp3, i64w4 128 128#32, hpk_3,
+      i64w4 96 96#32, BitVec.zero_add]
     exact hpSt.1
   have hEW := coreIoExec_evWait4 2 0x0e06 .x13 2 0x0e08#32 cWA im3
     c2Drv_dec2.2.2.2.2.2.1 (by decide)
     (by rw [hcWA_em]; unfold c2AaWaitMask; split <;> decide)
     hWA.2.1 hWA.2.2.2.1 hWA.2.2.2.2
-    (by dsimp only [cWA, evalSLBlock4, c2WaitAaOps, execMini4]; rw [hpc3']; decide)
+    (by dsimp_sl4 [cWA, c2WaitAaOps]; rw [hpc3']; decide)
   rw [hcWA_em] at hEW
   have hEW' : CoreIoExec 2 [(0x0e06#32, .evWait (c2AaWaitMask iter))]
       (fun c im => c = cWA ∧ im = im3)
       (fun c im => ∃ evVal, c = { setSReg cWA .x13 evVal with pc := 0x0e08#32 } ∧ im = im3) :=
     hEW.conseq (fun _ _ h => h) (fun c im ⟨⟨v, hv⟩, hi⟩ => ⟨v, hv, hi⟩)
-  -- 6. After `ev_aa_done` wait: `fe_add_x18` + `fe_sqr` + `fe_mul_3rows_push` + barrier
-  have hAfterAa : ∀ evVal : BitVec 32,
+  have hAfterAa : ∀ evVal : W32,
       let cW : BioCoreState := { setSReg cWA .x13 evVal with pc := 0x0e08#32 }
       CoreIoExec 2
         ([(0x0e08#32, .pure)] ++ c2FeAddX18HeadTr rd.DA rd.CB ++ feSqr012Tr 2 ++
@@ -1101,13 +1094,13 @@ private theorem c2_round_exec (iter : Nat) (hiter : iter ≤ 254)
       cW im3 c2Drv_dec2.2.2.2.2.2.2.1 (by decide) (by decide) hld3 hWA.2.2.2.1 hWA.2.2.2.2 rfl
     let cJA : BioCoreState := { setSReg cW .x1 0x0e0c#32 with pc := 0x0008#32 }
     have hcJA_sp : cJA.regs.X2 = c2Sp := by
-      dsimp only [cJA, cW, cWA, evalSLBlock4, c2WaitAaOps, execMini4, setSReg, BioRegs.set]
+      dsimp_sl4 [cJA, cW, cWA, c2WaitAaOps]
       exact hsp3
     have hcJA_a0 : cJA.regs.X10 = c2Sp + 32#32 := by
-      dsimp only [cJA, cW, cWA, evalSLBlock4, c2WaitAaOps, execMini4, setSReg, BioRegs.set]
+      dsimp_sl4 [cJA, cW, cWA, c2WaitAaOps]
       exact ha03
     have hcJA_a2 : cJA.regs.X12 = im3.readWord ((c2Sp + 32#32 + 28#32).extractLsb' 2 10) := by
-      dsimp only [cJA, cW, cWA, evalSLBlock4, c2WaitAaOps, execMini4, setSReg, BioRegs.set]
+      dsimp_sl4 [cJA, cW, cWA, c2WaitAaOps]
       rw [ha23', ← hrd3']
       simp only [readWords, BitVec.add_assoc, List.getD, List.getElem?_cons_succ,
         List.getElem?_cons_zero, Option.getD_some]
@@ -1127,7 +1120,9 @@ private theorem c2_round_exec (iter : Nat) (hiter : iter ≤ 254)
     rw [hsp4, ha04] at hag4
     rw [hsp4] at hsp5
     have hpc5' : c5.pc = 0x0e0c#32 := by
-      rw [hpc5, hra4]; dsimp only [cJA, setSReg, BioRegs.set]; decide
+      rw [hpc5, hra4]
+      dsimp only [cJA, setSReg, BioRegs.set]
+      decide
     have hx1_4 : readWords im4 (c2Sp + 64#32) 8 = u' := by
       have hag4' : imemAgreeOutside im3 im4 (c2Sp.toNat / 4 - 14) (c2Sp.toNat / 4 + 8) := by
         intro idx hidx
@@ -1137,7 +1132,6 @@ private theorem c2_round_exec (iter : Nat) (hiter : iter ≤ 254)
       rw [drv_readWords_eq_of_agree (by decide) (by decide) hag4' (by decide), hx1_3]
     have hpk_4 : im4.readWord ((c2Sp + 128#32).extractLsb' 2 10) = drvPackedWord iter := by
       rw [hag4 _ (by decide) (by decide), hpk_3]
-    -- `fe_mul_3rows_push` (`0x0e0c..0x0e10` -> `0x0574` -> `0x0e14`)
     have hP3 := coreIoExec_of_slBlock4 2 1 0x0e0c c2Pre3RowsOps c5 im4 [] c2Drv_dec2.2.2.2.2.2.2.2.1
       hld4 hnt5 hnp5 hpc5' (by dsimp [SLBlock4Pre, c2Pre3RowsOps, Mini4Pre]; exact ⟨trivial,
         trivial⟩)
@@ -1146,14 +1140,15 @@ private theorem c2_round_exec (iter : Nat) (hiter : iter ≤ 254)
         (fun c im => c = c5 ∧ im = im4) (fun c im => c = cP3 ∧ im = im4) := hP3.1
     have hJ3 := coreIoExec_jal4_tgt 2 0x0e10 .x1 (-2204) 4 0x0e14#32 0x0574#32
       cP3 im4 c2Drv_dec2.2.2.2.2.2.2.2.2.1 (by decide) (by decide) hP3.2.1 hP3.2.2.2.1 hP3.2.2.2.2
-      (by dsimp only [cP3, evalSLBlock4, c2Pre3RowsOps, execMini4]; rw [hpc5']; decide)
+      (by dsimp_sl4 [cP3, c2Pre3RowsOps]; rw [hpc5']; decide)
     let cJ3 : BioCoreState := { setSReg cP3 .x1 0x0e14#32 with pc := 0x0574#32 }
     have hcJ3_sp : cJ3.regs.X2 = c2Sp := by
-      dsimp only [cJ3, cP3, evalSLBlock4, c2Pre3RowsOps, execMini4, setSReg, BioRegs.set]
+      dsimp_sl4 [cJ3, cP3, c2Pre3RowsOps]
       exact hsp5
     have hcJ3_a1 : cJ3.regs.X11 = c2Sp + 64#32 := by
-      dsimp only [cJ3, cP3, evalSLBlock4, c2Pre3RowsOps, execMini4, evalImmOp4, getSReg, setSReg,
-        BioRegs.get, BioRegs.set]; rw [hsp5]; rfl
+      dsimp_sl4 [cJ3, cP3, c2Pre3RowsOps]
+      rw [hsp5]
+      rfl
     rcases fe_mul_3rows_push_exec 2 (Or.inr rfl) cJ3 im4
       (rd.tSq.getD 2 0#32) (rd.tSq.getD 3 0#32) (rd.tSq.getD 4 0#32)
       hld4 hP3.2.2.2.1 hP3.2.2.2.2 rfl
@@ -1162,8 +1157,9 @@ private theorem c2_round_exec (iter : Nat) (hiter : iter ≤ 254)
     rw [hcJ3_a1, hx1_4] at he3R
     rw [hcJ3_sp] at hsp6
     have hpc6' : c6.pc = 0x0e14#32 := by
-      rw [hpc6]; dsimp only [cJ3, setSReg, BioRegs.set]; decide
-    -- Barrier prep + `evWait` + branch (`0x0e14..0x0e2c`)
+      rw [hpc6]
+      dsimp only [cJ3, setSReg, BioRegs.set]
+      decide
     have hBarStep : CoreIoExec 2
         [(0x0e14#32, .pure), (0x0e18#32, .pure), (0x0e1c#32, .pure), (0x0e20#32, .pure),
          (0x0e24#32, .pure), (0x0e28#32, .pure), (0x0e2a#32, .evWait (c2BarWaitMask iter)),
@@ -1179,30 +1175,31 @@ private theorem c2_round_exec (iter : Nat) (hiter : iter ≤ 254)
       rcases c6 with ⟨pc', ⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15⟩,
         gm, em, tr, pw⟩
       dsimp only at hnt6 hnp6 hpc6' hsp6 ⊢
-      subst tr; subst pw; subst pc'; subst hsp6
+      subst tr
+      subst pw
+      subst pc'
+      subst hsp6
       let c6' : BioCoreState :=
         ⟨0x0e14#32, ⟨x1, c2Sp, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15⟩,
          gm, em, false, none⟩
       have hB := coreIoExec_of_slBlock4 2 6 0x0e14 c2BarPrepOps c6' im4 []
         c2Drv_dec2.2.2.2.2.2.2.2.2.2.1 hld4 rfl rfl rfl (by
-          dsimp only [SLBlock4Pre, c2BarPrepOps, Mini4Pre, execMini4, getSReg, setSReg,
-            BioRegs.get, BioRegs.set, c6']
-          rw [show (128 : Int64).toBitVec.setWidth 32 = 128#32 from rfl]
+          dsimp_sl4 [c2BarPrepOps, c6']
+          rw [i64w4 128 128#32]
           exact ⟨c2_local_ok 128 (by decide) (by decide), trivial, trivial, trivial, trivial,
             c2_stack_ok 128 (by decide) (by decide), trivial⟩)
-      dsimp only [evalSLBlock4, c2BarPrepOps, execMini4, evalImmOp4, getSReg, setSReg,
-        BioRegs.get, BioRegs.set, c6'] at hB
+      dsimp_sl4 [c2BarPrepOps, c6'] at hB
       rcases hB with ⟨hexB, hldB, _, _, _⟩
-      simp only [show (128 : Int64).toBitVec.setWidth 32 = 128#32 from rfl, hpk_4,
-        show (6 : Int64).toBitVec.setWidth 32 = 6#32 from rfl,
-        show (510 : Int64).toBitVec.setWidth 32 = 0x1fe#32 from rfl,
-        show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl, BitVec.add_zero,
-        show (0x0e14#32 : BitVec 32) + 4#32 = 0x0e18#32 by decide,
-        show (0x0e18#32 : BitVec 32) + 4#32 = 0x0e1c#32 by decide,
-        show (0x0e1c#32 : BitVec 32) + 4#32 = 0x0e20#32 by decide,
-        show (0x0e20#32 : BitVec 32) + 4#32 = 0x0e24#32 by decide,
-        show (0x0e24#32 : BitVec 32) + 4#32 = 0x0e28#32 by decide,
-        show (0x0e28#32 : BitVec 32) + 2#32 = 0x0e2a#32 by decide] at hexB hldB
+      simp only [i64w4 128 128#32, hpk_4,
+        i64w4 6 6#32,
+        i64w4 510 0x1fe#32,
+        i64w4 0 0#32, BitVec.add_zero,
+        bve4 (0x0e14#32 + 4#32) 0x0e18#32,
+        bve4 (0x0e18#32 + 4#32) 0x0e1c#32,
+        bve4 (0x0e1c#32 + 4#32) 0x0e20#32,
+        bve4 (0x0e20#32 + 4#32) 0x0e24#32,
+        bve4 (0x0e24#32 + 4#32) 0x0e28#32,
+        bve4 (0x0e28#32 + 2#32) 0x0e2a#32] at hexB hldB
       let nextPk := (drvPackedWord iter ^^^ 0x1fe#32) + (-512 : Int64).toBitVec.setWidth 32
       let im5 := im4.writeWord ((c2Sp + 128#32).extractLsb' 2 10) nextPk
       let cB : BioCoreState :=
@@ -1218,7 +1215,7 @@ private theorem c2_round_exec (iter : Nat) (hiter : iter ≤ 254)
           (fun c im => c = cB ∧ im = im5)
           (fun c im => ∃ v, c = { setSReg cB .x11 v with pc := 0x0e2c#32 } ∧ im = im5) :=
         hEWb.conseq (fun _ _ h => h) (fun c im ⟨⟨v, hv⟩, hi⟩ => ⟨v, hv, hi⟩)
-      have hAfterBar : ∀ v : BitVec 32,
+      have hAfterBar : ∀ v : W32,
           let cW2 : BioCoreState := { setSReg cB .x11 v with pc := 0x0e2c#32 }
           CoreIoExec 2 [(0x0e2c#32, .pure)]
             (fun c im => c = cW2 ∧ im = im5)
@@ -1267,7 +1264,7 @@ private theorem c2_round_exec (iter : Nat) (hiter : iter ≤ 254)
     (hJM.trans (heMul.trans (hWA'.trans (hEW'.trans hTail)))))))))
   simpa only [c2RoundTr, List.append_assoc, List.cons_append, List.nil_append] using hFull
 
-public theorem c2_ladder_loop_exec (k' u' : List (BitVec 32)) (hu : u'.length = 8) :
+public theorem c2_ladder_loop_exec (k' u' : List W32) (hu : u'.length = 8) :
     ∀ (n : Nat), n ≤ 255 →
     ∀ (st : Ladder4State),
       st.x2.length = 8 → st.z2.length = 8 → st.x3.length = 8 → st.z3.length = 8 →
@@ -1311,7 +1308,7 @@ public theorem c2_ladder_loop_exec (k' u' : List (BitVec 32)) (hu : u'.length = 
 
 /-! ## 5. Core 2 Final Cswap + `.Lc2_e0` Load + SafeGCD 20 Rounds + Full Driver -/
 
-public theorem c2_fin_cswap_e0_exec (x3 x2 : List (BitVec 32))
+public theorem c2_fin_cswap_e0_exec (x3 x2 : List W32)
     (h3 : x3.length = 8) (h2 : x2.length = 8)
     (c0 : BioCoreState) (im0 : Imem)
     (hload : coreImemLoaded 2 im0) (hnt : c0.trapped = false) (hnp : c0.pendingWb = none)
@@ -1338,7 +1335,7 @@ public theorem c2_fin_cswap_e0_exec (x3 x2 : List (BitVec 32))
   let cH := (evalSLBlock4 c2FinSwHeadOps c0 im0 []).1
   have hH' : CoreIoExec 2 [(0x0e30#32, .pure), (0x0e32#32, .pure)]
       (fun c im => c = c0 ∧ im = im0) (fun c im => c = cH ∧ im = im0) := hH.1
-  have hswStep : ∀ (k : Nat) (hk : k < 8) (w3 w2 : BitVec 32) (cA : BioCoreState) (imA : Imem),
+  have hswStep : ∀ (k : Nat) (hk : k < 8) (w3 w2 : W32) (cA : BioCoreState) (imA : Imem),
       coreImemLoaded 2 imA → cA.trapped = false → cA.pendingWb = none →
       cA.pc = 0x0e34#32 → cA.regs.X2 = c2Sp →
       cA.regs.X10 = c2Sp + BitVec.ofNat 32 (4 * k) → cA.regs.X11 = BitVec.ofNat 32 (8 - k) →
@@ -1360,32 +1357,35 @@ public theorem c2_fin_cswap_e0_exec (x3 x2 : List (BitVec 32))
     rcases cA with ⟨pc', ⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15⟩,
       gm, em, tr, pw⟩
     dsimp only at hntA hnpA hpcA hspA hx10A hx11A ⊢
-    subst tr; subst pw; subst pc'; subst hspA; subst hx10A; subst hx11A
+    subst tr
+    subst pw
+    subst pc'
+    subst hspA
+    subst hx10A
+    subst hx11A
     let cA' : BioCoreState :=
       ⟨0x0e34#32, ⟨x1, c2Sp, x3, x4, x5, x6, x7, x8, x9, c2Sp + BitVec.ofNat 32 (4 * k),
         BitVec.ofNat 32 (8 - k), x12, x13, x14, x15⟩, gm, em, false, none⟩
     have h0 : c2Sp + BitVec.ofNat 32 (4 * k) + (0 : Int64).toBitVec.setWidth 32 =
         c2Sp + BitVec.ofNat 32 (4 * k) := by
-      rw [show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl, BitVec.add_zero]
+      rw [i64w4 0 0#32, BitVec.add_zero]
     have hB := coreIoExec_of_slBlock4 2 6 0x0e34 c2FinSwBodyOps cA' imA [w2] c2Drv_dec3.2.1
       hldA rfl rfl rfl (by
-        dsimp only [SLBlock4Pre, c2FinSwBodyOps, Mini4Pre, execMini4, getSReg, setSReg, BioRegs.get,
-          BioRegs.set, cA']
+        dsimp_sl4 [c2FinSwBodyOps, cA']
         rw [h0]
         exact ⟨c2_local_ok (4 * k) (by omega) (by omega), trivial, List.cons_ne_nil _ _,
           c2_stack_ok (4 * k) (by omega) (by omega), trivial, trivial, trivial⟩)
-    dsimp only [evalSLBlock4, c2FinSwBodyOps, execMini4, evalImmOp4, getSReg, setSReg,
-      BioRegs.get, BioRegs.set, cA'] at hB
+    dsimp_sl4 [c2FinSwBodyOps, cA'] at hB
     have hx10' := c2_ofs_add 0 k (by omega)
     simp only [Nat.zero_add] at hx10'
     rcases hB with ⟨hexB, hldB, _, _, _⟩
-    simp only [List.headD_cons, c2_ofs_add0, hrdA, hx10', c2_dec8 k hk,
-      show (0x0e34#32 : BitVec 32) + 2#32 = 0x0e36#32 by decide,
-      show (0x0e36#32 : BitVec 32) + 2#32 = 0x0e38#32 by decide,
-      show (0x0e38#32 : BitVec 32) + 2#32 = 0x0e3a#32 by decide,
-      show (0x0e3a#32 : BitVec 32) + 4#32 = 0x0e3e#32 by decide,
-      show (0x0e3e#32 : BitVec 32) + 2#32 = 0x0e40#32 by decide,
-      show (0x0e40#32 : BitVec 32) + 2#32 = 0x0e42#32 by decide] at hexB hldB
+    simp only [c2_ofs_add0, hrdA, hx10', c2_dec8 k hk,
+      bve4 (0x0e34#32 + 2#32) 0x0e36#32,
+      bve4 (0x0e36#32 + 2#32) 0x0e38#32,
+      bve4 (0x0e38#32 + 2#32) 0x0e3a#32,
+      bve4 (0x0e3a#32 + 4#32) 0x0e3e#32,
+      bve4 (0x0e3e#32 + 2#32) 0x0e40#32,
+      bve4 (0x0e40#32 + 2#32) 0x0e42#32] at hexB hldB
     let imM := imA.writeWord ((c2Sp + BitVec.ofNat 32 (4 * k)).extractLsb' 2 10) 0#32
     let cM : BioCoreState :=
       ⟨0x0e42#32, ⟨x1, c2Sp, x3, x4, x5, x6, x7, x8, x9, c2Sp + BitVec.ofNat 32 (4 * (k + 1)),
@@ -1406,15 +1406,18 @@ public theorem c2_fin_cswap_e0_exec (x3 x2 : List (BitVec 32))
   simp only [readWords, BitVec.add_assoc, List.cons.injEq, and_true] at hx3M
   rcases hx3M with ⟨hr0, hr1, hr2, hr3, hr4, hr5, hr6, hr7⟩
   have hpcH : cH.pc = 0x0e34#32 := by
-    dsimp only [cH, evalSLBlock4, c2FinSwHeadOps, execMini4]; rw [hpc]; decide
+    dsimp_sl4 [cH, c2FinSwHeadOps]
+    rw [hpc]
+    decide
   have hspH : cH.regs.X2 = c2Sp := by
-    dsimp only [cH, evalSLBlock4, c2FinSwHeadOps, execMini4, setSReg, BioRegs.set]; exact hsp
+    dsimp_sl4 [cH, c2FinSwHeadOps]; exact hsp
   have hx10H : cH.regs.X10 = c2Sp + BitVec.ofNat 32 (4 * 0) := by
-    dsimp only [cH, evalSLBlock4, c2FinSwHeadOps, execMini4, evalBinOp4, getSReg, setSReg,
-      BioRegs.get, BioRegs.set]; rw [hsp]; decide
+    dsimp_sl4 [cH, c2FinSwHeadOps]
+    rw [hsp]
+    decide
   have hx11H : cH.regs.X11 = BitVec.ofNat 32 (8 - 0) := by
-    dsimp only [cH, evalSLBlock4, c2FinSwHeadOps, execMini4, evalImmOp4, getSReg, setSReg,
-      BioRegs.get, BioRegs.set]; decide
+    dsimp_sl4 [cH, c2FinSwHeadOps]
+    decide
   rcases hswStep 0 (by decide) a0 b0 cH im0 hH.2.1 hH.2.2.2.1 hH.2.2.2.2 hpcH hspH hx10H hx11H
     (by simpa using hr0) with
     ⟨c1, im1, hs0, hld1, hd0, hag1, hnt1, hnp1, hpc1, hsp1, hx101, hx111⟩
@@ -1458,7 +1461,6 @@ public theorem c2_fin_cswap_e0_exec (x3 x2 : List (BitVec 32))
     · rw [hag8 _ (by decide), hag7 _ (by decide), hag6 _ (by decide)]; exact hd4
     · rw [hag8 _ (by decide), hag7 _ (by decide)]; exact hd5
     · rw [hag8 _ (by decide)]; exact hd6
-  -- Load `.Lc2_e0` (`0x0e44..0x0e5a`)
   have hpc8' : c8.pc = 0x0e44#32 := by simpa using hpc8
   have hEH := coreIoExec_of_slBlock4 2 4 0x0e44 c2E0HeadOps c8 im8 [] c2Drv_dec3.2.2.2.1
     hld8 hnt8 hnp8 hpc8'
@@ -1493,32 +1495,36 @@ public theorem c2_fin_cswap_e0_exec (x3 x2 : List (BitVec 32))
     rcases cA with ⟨pc', ⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15⟩,
       gm, em, tr, pw⟩
     dsimp only at hntA hnpA hpcA hspA hx10A hx11A hx12A ⊢
-    subst tr; subst pw; subst pc'; subst hspA; subst hx10A; subst hx11A; subst hx12A
+    subst tr
+    subst pw
+    subst pc'
+    subst hspA
+    subst hx10A
+    subst hx11A
+    subst hx12A
     let cA' : BioCoreState :=
       ⟨0x0e50#32, ⟨x1, c2Sp, x3, x4, x5, x6, x7, x8, x9, 0x0efc#32 + BitVec.ofNat 32 (4 * k),
         c2Sp + BitVec.ofNat 32 (32 + 4 * k), BitVec.ofNat 32 (8 - k), x13, x14, x15⟩,
        gm, em, false, none⟩
-    have h0src : (0x0efc#32 : BitVec 32) + BitVec.ofNat 32 (4 * k) +
+    have h0src : (0x0efc#32 : W32) + BitVec.ofNat 32 (4 * k) +
         (0 : Int64).toBitVec.setWidth 32 = 0x0efc#32 + BitVec.ofNat 32 (4 * k) := by
-      rw [show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl, BitVec.add_zero]
+      rw [i64w4 0 0#32, BitVec.add_zero]
     have h0dst : c2Sp + BitVec.ofNat 32 (32 + 4 * k) + (0 : Int64).toBitVec.setWidth 32 =
         c2Sp + BitVec.ofNat 32 (32 + 4 * k) := by
-      rw [show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl, BitVec.add_zero]
+      rw [i64w4 0 0#32, BitVec.add_zero]
     have hlocSrc : isLocalWordAddr (0x0efc#32 + BitVec.ofNat 32 (4 * k)) := by
-      have ht : ((0x0efc#32 : BitVec 32) + BitVec.ofNat 32 (4 * k)).toNat = 0x0efc + 4 * k := by
-        simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+      have ht : ((0x0efc#32 : W32) + BitVec.ofNat 32 (4 * k)).toNat = 0x0efc + 4 * k := by
+        simp_bv
         omega
       exact ⟨by omega, by omega⟩
     have hB := coreIoExec_of_slBlock4 2 5 0x0e50 c2E0BodyOps cA' imA [] c2Drv_dec3.2.2.2.2.1
       hldA rfl rfl rfl (by
-        dsimp only [SLBlock4Pre, c2E0BodyOps, Mini4Pre, execMini4, getSReg, setSReg, BioRegs.get,
-          BioRegs.set, cA']
+        dsimp_sl4 [c2E0BodyOps, cA']
         rw [h0src, h0dst]
         exact ⟨hlocSrc, c2_stack_ok (32 + 4 * k) (by omega) (by omega), trivial, trivial,
           trivial, trivial⟩)
-    dsimp only [evalSLBlock4, c2E0BodyOps, execMini4, evalImmOp4, getSReg, setSReg,
-      BioRegs.get, BioRegs.set, cA'] at hB
-    have he0Val : imA.readWord (((0x0efc#32 : BitVec 32) + BitVec.ofNat 32 (4 *
+    dsimp_sl4 [c2E0BodyOps, cA'] at hB
+    have he0Val : imA.readWord (((0x0efc#32 : W32) + BitVec.ofNat 32 (4 *
       k)).extractLsb' 2 10) =
         e0Words.getD k 0#32 := by
       have hall := c2_e0_words_loaded hldA
@@ -1526,7 +1532,7 @@ public theorem c2_fin_cswap_e0_exec (x3 x2 : List (BitVec 32))
       rw [← h1]
       have hget : ∀ m : Nat, m < 8 →
           (readWords imA 0x0efc#32 8).getD m 0#32 =
-            imA.readWord (((0x0efc#32 : BitVec 32) + BitVec.ofNat 32 (4 *
+            imA.readWord (((0x0efc#32 : W32) + BitVec.ofNat 32 (4 *
               m)).extractLsb' 2 10) := by
         intro m hm
         match m, hm with
@@ -1535,28 +1541,35 @@ public theorem c2_fin_cswap_e0_exec (x3 x2 : List (BitVec 32))
             Option.getD_some]
           try exact congrArg imA.readWord (by decide)
       exact (hget k hk).symm
-    have hx10' : (0x0efc#32 : BitVec 32) + BitVec.ofNat 32 (4 * k) +
+    have hx10' : (0x0efc#32 : W32) + BitVec.ofNat 32 (4 * k) +
       (4 : Int64).toBitVec.setWidth 32 =
         0x0efc#32 + BitVec.ofNat 32 (4 * (k + 1)) := by
-      rw [BitVec.add_assoc]; apply congrArg (0x0efc#32 + ·); apply BitVec.eq_of_toNat_eq
-      simp [BitVec.toNat_add]; omega
+      rw [BitVec.add_assoc]
+      apply congrArg (0x0efc#32 + ·)
+      apply BitVec.eq_of_toNat_eq
+      simp [BitVec.toNat_add]
+      omega
     have hx11' : c2Sp + BitVec.ofNat 32 (32 + 4 * k) + (4 : Int64).toBitVec.setWidth 32 =
         c2Sp + BitVec.ofNat 32 (32 + 4 * (k + 1)) := by
-      rw [BitVec.add_assoc]; apply congrArg (c2Sp + ·); apply BitVec.eq_of_toNat_eq
-      simp [BitVec.toNat_add]; omega
+      rw [BitVec.add_assoc]
+      apply congrArg (c2Sp + ·)
+      apply BitVec.eq_of_toNat_eq
+      simp [BitVec.toNat_add]
+      omega
     have hx12' : BitVec.ofNat 32 (8 - k) + (-1 : Int64).toBitVec.setWidth 32 =
         BitVec.ofNat 32 (8 - (k + 1)) := by
       apply BitVec.eq_of_toNat_eq
       rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
       have : ((-1 : Int64).toBitVec.setWidth 32).toNat = 2 ^ 32 - 1 := by decide
-      rw [this]; omega
+      rw [this]
+      omega
     rcases hB with ⟨hexB, hldB, _, _, _⟩
     simp only [h0src, h0dst, he0Val, hx10', hx11', hx12',
-      show (0x0e50#32 : BitVec 32) + 2#32 = 0x0e52#32 by decide,
-      show (0x0e52#32 : BitVec 32) + 2#32 = 0x0e54#32 by decide,
-      show (0x0e54#32 : BitVec 32) + 2#32 = 0x0e56#32 by decide,
-      show (0x0e56#32 : BitVec 32) + 2#32 = 0x0e58#32 by decide,
-      show (0x0e58#32 : BitVec 32) + 2#32 = 0x0e5a#32 by decide] at hexB hldB
+      bve4 (0x0e50#32 + 2#32) 0x0e52#32,
+      bve4 (0x0e52#32 + 2#32) 0x0e54#32,
+      bve4 (0x0e54#32 + 2#32) 0x0e56#32,
+      bve4 (0x0e56#32 + 2#32) 0x0e58#32,
+      bve4 (0x0e58#32 + 2#32) 0x0e5a#32] at hexB hldB
     let imM := imA.writeWord ((c2Sp + BitVec.ofNat 32 (32 + 4 * k)).extractLsb' 2 10)
       (e0Words.getD k 0#32)
     let cM : BioCoreState :=
@@ -1578,18 +1591,22 @@ public theorem c2_fin_cswap_e0_exec (x3 x2 : List (BitVec 32))
       exact drv_wr_ne _ _ _ _ (by simpa [beq_eq_false_iff_ne] using hne)
     · by_cases h7 : k < 7 <;> simp [h7]
   have hpcEH : cEH.pc = 0x0e50#32 := by
-    dsimp only [cEH, evalSLBlock4, c2E0HeadOps, execMini4]; rw [hpc8']; decide
+    dsimp_sl4 [cEH, c2E0HeadOps]
+    rw [hpc8']
+    decide
   have hspEH : cEH.regs.X2 = c2Sp := by
-    dsimp only [cEH, evalSLBlock4, c2E0HeadOps, execMini4, setSReg, BioRegs.set]; exact hsp8
+    dsimp_sl4 [cEH, c2E0HeadOps]; exact hsp8
   have hx10EH : cEH.regs.X10 = 0x0efc#32 + BitVec.ofNat 32 (4 * 0) := by
-    dsimp only [cEH, evalSLBlock4, c2E0HeadOps, execMini4, evalImmOp4, getSReg, setSReg,
-      BioRegs.get, BioRegs.set]; rw [hpc8']; decide
+    dsimp_sl4 [cEH, c2E0HeadOps]
+    rw [hpc8']
+    decide
   have hx11EH : cEH.regs.X11 = c2Sp + BitVec.ofNat 32 (32 + 4 * 0) := by
-    dsimp only [cEH, evalSLBlock4, c2E0HeadOps, execMini4, evalImmOp4, getSReg, setSReg,
-      BioRegs.get, BioRegs.set]; rw [hsp8]; decide
+    dsimp_sl4 [cEH, c2E0HeadOps]
+    rw [hsp8]
+    decide
   have hx12EH : cEH.regs.X12 = BitVec.ofNat 32 (8 - 0) := by
-    dsimp only [cEH, evalSLBlock4, c2E0HeadOps, execMini4, evalImmOp4, getSReg, setSReg,
-      BioRegs.get, BioRegs.set]; decide
+    dsimp_sl4 [cEH, c2E0HeadOps]
+    decide
   rcases he0Step 0 (by decide) cEH im8 hEH.2.1 hEH.2.2.2.1 hEH.2.2.2.2 hpcEH hspEH hx10EH hx11EH
     hx12EH with
     ⟨e1, jm1, hf0, jld1, he0_0, jag1, jnt1, jnp1, jpc1, jsp1, jx101, jx111, jx121⟩
@@ -1618,14 +1635,16 @@ public theorem c2_fin_cswap_e0_exec (x3 x2 : List (BitVec 32))
   rcases e8 with ⟨pe8, ⟨z1, z2, z3, z4, z5, z6, z7, z8, z9, z10, z11, z12, z13, z14, z15⟩,
     gme, eme, tre, pwe⟩
   dsimp only at jnt8 jnp8 hpcE8 jsp8 hf7 ⊢
-  subst tre; subst pwe; subst pe8; subst jsp8
+  subst tre
+  subst pwe
+  subst pe8
+  subst jsp8
   let e8' : BioCoreState :=
     ⟨0x0e5c#32, ⟨z1, c2Sp, z3, z4, z5, z6, z7, z8, z9, z10, z11, z12, z13, z14, z15⟩,
      gme, eme, false, none⟩
   have hR := coreIoExec_of_slBlock4 2 2 0x0e5c c2SgInitRemOps e8' jm8 [] c2Drv_dec3.2.2.2.2.2.2
     jld8 rfl rfl rfl (by
-      dsimp only [SLBlock4Pre, c2SgInitRemOps, Mini4Pre, execMini4, getSReg, setSReg, BioRegs.get,
-        BioRegs.set, e8']
+      dsimp_sl4 [c2SgInitRemOps, e8']
       exact ⟨trivial, c2_stack_ok 64 (by decide) (by decide), trivial⟩)
   have hR' : CoreIoExec 2 [(0x0e5c#32, .pure), (0x0e5e#32, .pure)]
       (fun c im => c = e8' ∧ im = jm8)
@@ -1641,8 +1660,7 @@ public theorem c2_fin_cswap_e0_exec (x3 x2 : List (BitVec 32))
         im = (evalSLBlock4 c2SgInitRemOps e8' jm8 []).2.1) := by
     simpa only [c2FinalCswapAndE0Tr, List.zipWith, List.replicate, List.flatten, List.append_eq,
       List.cons_append, List.nil_append, List.append_assoc] using hAll
-  dsimp only [evalSLBlock4, c2SgInitRemOps, execMini4, evalImmOp4, getSReg, setSReg,
-    BioRegs.get, BioRegs.set, e8'] at hAll' hR
+  dsimp_sl4 [c2SgInitRemOps, e8'] at hAll' hR
   have hjagAll : imemAgreeOutside im8 jm8 (c2Sp.toNat / 4 + 8) (c2Sp.toNat / 4 + 16) := by
     intro idx hidx
     have hne := c2_idx_ne 32 (c2Sp.toNat / 4 + 8) (c2Sp.toNat / 4 + 16) rfl rfl
@@ -1673,6 +1691,5 @@ public theorem c2_fin_cswap_e0_exec (x3 x2 : List (BitVec 32))
       drv_readWords_eq_of_agree (by decide) (by decide) hjagAll (by decide), hd8],
     by rw [drv_readWords_eq_of_agree (by decide) (by decide) hagR (by decide), heJm8],
     drv_wr_eq _ _ _ _ (by decide), rfl, rfl, by dsimp only; decide, rfl⟩
-
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio

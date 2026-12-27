@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_3Bio.KahnRun
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesBioMachine
 
 /-!
 # X25519 3-Core End-to-End Verification (`x25519_3bio`)
@@ -34,7 +35,9 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_3Bio
 
 open Kraken (WeakFairOn LeadsTo)
 open LeanQbe.T.Examples.Crypto
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32 (PicoRv32State)
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Concurrency
@@ -212,6 +215,268 @@ theorem x25519_3bio_constant_time {k₁ u₁ k₂ u₂ : List (BitVec 32)} {bio0
    (congrFun x25519_3bio_spec_KDone _).mp
      (x25519_3bio_spec.wave_reaches_done (k₂, u₂) bio0 ⟨hk₂, hu₂⟩ hReady),
    x25519_3bio_spec.wave_pc_ct (k₁, u₁) (k₂, u₂) bio0 ⟨hk₁, hu₁⟩ ⟨hk₂, hu₂⟩ hReady⟩
+
+/-! ## 4. Deadlock-Freedom (`kahn_progress`), `CoreFair` Liveness & Non-Vacuity Witness -/
+
+/-- **Universal Arbitrary-Interleaving Deadlock-Freedom (`x25519_3bio_kahn_progress`):**
+Every reachable `x25519StaticKahn3.SInv` progress triple `(p0, p1, p2)` with remaining steps
+has at least one unblocked active core (`kahnTagEnabled`). -/
+theorem x25519_3bio_kahn_progress {p0 p1 p2 : Nat}
+    (hS : x25519StaticKahn3.SInv p0 p1 p2)
+    (hRem : p0 < x25519StaticKahn3.tags0.length ∨ p1 < x25519StaticKahn3.tags1.length ∨
+      p2 < x25519StaticKahn3.tags2.length) :
+    (∃ h0 : p0 < x25519StaticKahn3.tags0.length,
+        kahnTagEnabled x25519StaticKahn3.tags0 x25519StaticKahn3.tags1 x25519StaticKahn3.tags2
+          p0 p1 p2 (x25519StaticKahn3.tags0[p0]'h0)) ∨
+    (∃ h1 : p1 < x25519StaticKahn3.tags1.length,
+        kahnTagEnabled x25519StaticKahn3.tags0 x25519StaticKahn3.tags1 x25519StaticKahn3.tags2
+          p0 p1 p2 (x25519StaticKahn3.tags1[p1]'h1)) ∨
+    (∃ h2 : p2 < x25519StaticKahn3.tags2.length,
+        kahnTagEnabled x25519StaticKahn3.tags0 x25519StaticKahn3.tags1 x25519StaticKahn3.tags2
+          p0 p1 p2 (x25519StaticKahn3.tags2[p2]'h2)) :=
+  x25519StaticKahn3_kahn_progress hS hRem
+
+/-- **Constructive Non-Vacuity Witness (`x25519_3bio_init_exists`):**
+Exhibits a concrete `BioSystem` satisfying
+`CryptoBioReadyState 7#4 (TargetImemsLoaded .x25519_3bio)` with all 3 linked firmware binaries
+`x25519_3core_c{0,1,2}` loaded into core IMEMs. -/
+theorem x25519_3bio_init_exists :
+    ∃ bio0 : BioSystem, CryptoBioReadyState 7#4 (TargetImemsLoaded .x25519_3bio) bio0 := by
+  let mkImem : List (BitVec 32) → Imem := fun ws =>
+    ⟨(List.range ws.length).map fun i => (BitVec.ofNat 10 i, ws.getD i 0#32)⟩
+  have hApp : ∀ {α β : Type} [BEq α] (a b : List (α × β)) (k : α),
+      List.lookup k (a ++ b) = (List.lookup k a).or (List.lookup k b) := by
+    intro α β _ a b k
+    induction a with
+    | nil => rfl
+    | cons hd tl iha =>
+      simp only [List.cons_append, List.lookup]
+      cases k == hd.1 with
+      | false => exact iha
+      | true => rfl
+  have hLookup : ∀ (ws : List (BitVec 32)), ws.length ≤ 1024 →
+      ∀ (n i : Nat) (hi : i < n) (hn : n ≤ ws.length),
+      List.lookup (BitVec.ofNat 10 i)
+        ((List.range n).map fun j => (BitVec.ofNat 10 j, ws.getD j 0#32)) =
+        some (ws.getD i 0#32) := by
+    intro ws hlen n
+    induction n with
+    | zero => intro i hi _; omega
+    | succ m ih =>
+      intro i hi hn
+      rw [List.range_succ, List.map_append, List.map_singleton, hApp]
+      by_cases him : i < m
+      · rw [ih i him (by omega)]; rfl
+      · have heq : i = m := by omega
+        subst heq
+        have hnone : ∀ k, k ≤ i → List.lookup (BitVec.ofNat 10 i)
+            ((List.range k).map fun j => (BitVec.ofNat 10 j, ws.getD j 0#32)) = none := by
+          intro k hk
+          induction k with
+          | zero => rfl
+          | succ k' ihk =>
+            rw [List.range_succ, List.map_append, List.map_singleton, hApp, ihk (by omega)]
+            have hne : (BitVec.ofNat 10 i == BitVec.ofNat 10 k') = false := by
+              simp only [beq_eq_false_iff_ne, ne_eq]
+              intro he
+              have ht := congrArg BitVec.toNat he
+              simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : i < 2 ^ 10),
+                Nat.mod_eq_of_lt (by omega : k' < 2 ^ 10)] at ht
+              omega
+            simp [List.lookup, hne]
+        rw [hnone i (Nat.le_refl i)]
+        simp [List.lookup]
+  have hImOk : ∀ (ci : CoreImg), ci.Loaded (mkImem (imemWordsOfImage ci.img)) := fun ci i hi => by
+    have hle : (imemWordsOfImage ci.img).length ≤ 1024 := by
+      rw [ci.imemWords_length]; have := ci.hStackGe; have := ci.hStackLe; omega
+    unfold WordMem.readWord
+    dsimp only [mkImem]
+    rw [hLookup (imemWordsOfImage ci.img) hle _ i hi (Nat.le_refl _),
+      List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi, Option.getD_some]
+  have hMkReady : ∀ im0 im1 im2 : Imem, c0Img.Loaded im0 → c1Img.Loaded im1 → c2Img.Loaded im2 →
+      ∃ bio0 : BioSystem, CryptoBioReadyState 7#4 (TargetImemsLoaded .x25519_3bio) bio0 := by
+    intro im0 im1 im2 h0 h1 h2
+    let bio0 : BioSystem :=
+      { cores := ⟨{}, {}, {}, {}⟩
+        coreEnabled := ⟨true, true, true, false⟩
+        shared := { ({} : BioSharedState) with imems := ⟨im0, im1, im2, {}⟩ } }
+    refine ⟨bio0, ?_, ?_, ?_, ?_, rfl, rfl, ?_⟩
+    · intro c; match c with | ⟨0, _⟩ | ⟨1, _⟩ | ⟨2, _⟩ | ⟨3, _⟩ => simp [bio0, Vec4.get]
+    · intro c _; match c with | ⟨0, _⟩ | ⟨1, _⟩ | ⟨2, _⟩ | ⟨3, _⟩ => exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+    · intro c h; match c with
+      | ⟨0, _⟩ | ⟨1, _⟩ | ⟨2, _⟩ => simp at h
+      | ⟨3, _⟩ => rfl
+    · intro f; match f with | ⟨0, _⟩ | ⟨1, _⟩ | ⟨2, _⟩ | ⟨3, _⟩ => rfl
+    · rw [targetImemsLoaded_x25519_3bio_iff]; exact ⟨h0, h1, h2⟩
+  exact hMkReady _ _ _ (hImOk c0Img) (hImOk c1Img) (hImOk c2Img)
+
+/-- **Deadlock-Free Per-Core Scheduler-Fair Termination
+(`x25519_3bio_fair_terminates_of_coreFair`):**
+Using `KrakenKit.CoreFairLiveness` + `x25519_3bio_kahn_progress`, proves that EVERY infinite
+`IsCryptoEnvBioEvent` execution in which each active core `cid ∈ {0, 1, 2}` is scheduled infinitely
+often (`KrakenKit.ActiveCoresFair evs 7#4`, ZERO rank-decrease fairness assumption!) terminates in
+halted Core 0 with exact RFC 7748 output `x25519SpecWords kW uW` in FIFO2 and 1-word cycle count in
+FIFO3. -/
+theorem x25519_3bio_fair_terminates_of_coreFair {kW uW : List (BitVec 32)} {bio0 : BioSystem}
+    (hk : kW.length = 8) (hu : uW.length = 8)
+    (hReady : CryptoBioReadyState 7#4 (TargetImemsLoaded .x25519_3bio) bio0)
+    (tr : Nat → BioSystem) (evs : Nat → BioEvent)
+    (h0 : tr 0 = feedX25519Inputs (kW, uW) bio0)
+    (hEv : ∀ i, IsCryptoEnvBioEvent (evs i))
+    (hStep : ∀ i, tr (i + 1) = (stepSystem (tr i) (evs i)).1)
+    (hFair : KrakenKit.ActiveCoresFair evs 7#4) :
+    LeadsTo (fun _ => True)
+      (fun i => ((tr i).cores.get 0).trapped = true ∧
+        ((tr i).shared.fifos.get ⟨2, by decide⟩).entries = x25519SpecWords kW uW ∧
+        ((tr i).shared.fifos.get ⟨3, by decide⟩).entries.length = 1) := by
+  exact x25519KahnRun3.fair_terminates_of_coreFair x25519KahnRun3_lastPc
+    x25519KahnRun3_waitClrOther (inp := (kW, uW)) ⟨hk, hu⟩ hReady tr evs h0 hEv hStep hFair
+
+/-! ## 5. Fabricated 1,202-FF Quartz `qPicoRv32` Multi-Core Hardware Lift (All 3 Active Cores) -/
+
+/-- Reachable single-core `(BioCoreState, BioSharedState)` states along `bioCoreSteps` for core
+`cid` of `x25519_3bio`. -/
+@[expose] def X25519_3BioCoreReach (cid : CoreId) (c₀ : BioCoreState) (sh₀ : BioSharedState)
+    (c : BioCoreState) (sh : BioSharedState) : Prop :=
+  ∃ stepEnvs : List BioCoreEnv, bioCoreSteps cid c₀ sh₀ stepEnvs = (c, sh)
+
+private theorem bioCoreSteps_append_aux (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+    (e1 e2 : List BioCoreEnv) :
+    let (c1, sh1) := bioCoreSteps cid c sh e1
+    bioCoreSteps cid c sh (e1 ++ e2) = bioCoreSteps cid c1 sh1 e2 := by
+  induction e1 generalizing c sh with
+  | nil => rfl
+  | cons e rest ih =>
+    simp only [List.cons_append, bioCoreSteps]
+    rcases stepCore cid c sh e with ⟨c', sh', _⟩
+    exact ih c' sh'
+
+/-- **Fabricated 1,202-FF Quartz `qPicoRv32` Per-Core Lift (`x25519_3bio_qPicoRv32_core_lift`):**
+Instantiates fabricated `qPicoRv32` RTL streaming refinement (`runPicoCoreStream`) directly onto
+all 3 active cores `cid ∈ {0, 1, 2}` running `x25519_3core_c{0,1,2}` from ANY reachable
+`x25519_3bio` system state `bio` under arbitrary `BusLive readys` wait states and arbitrary
+per-cycle `envs`. Certifies all 3 firmware IMEMs remain intact, `NoQuantumAccess` holds, cores 1/2
+never trap, and whenever Core 0 halts on `qPicoRv32`, FIFO2 holds exact RFC 7748
+`x25519SpecWords kW uW` and FIFO3 holds the 1-word cycle count. ZERO Kraken types in the signature!
+-/
+theorem x25519_3bio_qPicoRv32_core_lift (cid : CoreId)
+    (hAct : (7#4 : BitVec 4).getLsbD cid.val = true)
+    {kW uW : List (BitVec 32)} {bio0 bio : BioSystem} {evs : List BioEvent}
+    (hk : kW.length = 8) (hu : uW.length = 8)
+    (hR : CryptoBioReadyState 7#4 (TargetImemsLoaded .x25519_3bio) bio0)
+    (hEv : ∀ ev ∈ evs, IsCryptoEnvBioEvent ev)
+    (hReach : BioSystemSteps evs (feedX25519Inputs (kW, uW) bio0) bio)
+    (q₀ : PicoRv32State) (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t0 n : Nat)
+    (hlive : BusLive readys) (hrel : CoreBoundaryRel cid q₀ (bio.cores.get cid) bio.shared)
+    (hPre : ∀ c sh t, X25519_3BioCoreReach cid (bio.cores.get cid) bio.shared c sh →
+      StepPrecondStream cid c sh (envs t)) :
+    ∃ (K : Nat) (stepEnvs : List BioCoreEnv) (q' : PicoRv32State)
+      (c' : BioCoreState) (sh' : BioSharedState),
+      K ≥ n ∧ stepEnvs.length = n ∧ StreamSampleAligned envs t0 K stepEnvs ∧
+      bioCoreSteps cid (bio.cores.get cid) bio.shared stepEnvs = (c', sh') ∧
+      runPicoCoreStream cid q₀ bio.shared envs readys t0 K = (q', sh') ∧
+      CoreBoundaryRel cid q' c' sh' ∧
+      TargetImemsLoaded .x25519_3bio sh'.imems ∧
+      NoQuantumAccess cid c' sh' ∧
+      (c'.trapped = true →
+        cid = 0 ∧
+        (sh'.fifos.get ⟨2, by decide⟩).entries = x25519SpecWords kW uW ∧
+        (sh'.fifos.get ⟨3, by decide⟩).entries.length = 1) := by
+  have hCInv : x25519_3bio_contract.Inv = x25519KahnRun3.Inv :=
+    x25519KahnRun3.toContract_Inv x25519KahnRun3_lastPc
+  have hSInv : x25519_3bio_spec.KInv = x25519KahnRun3.Inv :=
+    x25519KahnRun3.toMultiCoreSpec_KInv x25519KahnRun3_lastPc
+  have hInv0 : x25519KahnRun3.Inv (kW, uW) bio := by
+    have h := (x25519_3bio_contract.trace_safe ⟨hk, hu⟩ hR hEv hReach).1
+    rwa [hCInv] at h
+  have hInvNext : ∀ c sh tRd tWb, X25519_3BioCoreReach cid (bio.cores.get cid) bio.shared c sh →
+      let e : BioCoreEnv := { clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum }
+      let (c', sh', _) := stepCore cid c sh e
+      X25519_3BioCoreReach cid (bio.cores.get cid) bio.shared c' sh' := by
+    rintro c sh tRd tWb ⟨es, hes⟩
+    let e : BioCoreEnv := { clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum }
+    refine ⟨es ++ [e], ?_⟩
+    have h := bioCoreSteps_append_aux cid (bio.cores.get cid) bio.shared es [e]
+    rw [hes] at h
+    rw [h]
+    rfl
+  have hStepsPres : ∀ (es : List BioCoreEnv),
+      let (c', sh') := bioCoreSteps cid (bio.cores.get cid) bio.shared es
+      x25519KahnRun3.Inv (kW, uW)
+        { bio with cores := bio.cores.set cid c', shared := sh' } := by
+    intro es
+    have hGen : ∀ (es : List BioCoreEnv) (b : BioSystem),
+        x25519KahnRun3.Inv (kW, uW) b →
+        let (c', sh') := bioCoreSteps cid (b.cores.get cid) b.shared es
+        x25519KahnRun3.Inv (kW, uW)
+          { b with cores := b.cores.set cid c', shared := sh' } := by
+      intro es
+      induction es with
+      | nil =>
+        intro b hb
+        simpa [bioCoreSteps, vec4_set_get_same] using hb
+      | cons e rest ih =>
+        intro b hb
+        simp only [bioCoreSteps]
+        have h1 := x25519KahnRun3.stepCore_preserves hb cid hAct e
+        rcases hsc : stepCore cid (b.cores.get cid) b.shared e with ⟨c1, sh1, st⟩
+        rw [hsc] at h1
+        dsimp only at h1
+        let b1 : BioSystem := { b with cores := b.cores.set cid c1, shared := sh1 }
+        have h2 := ih b1 h1
+        have hget : b1.cores.get cid = c1 := Vec4.get_set_same b.cores cid c1
+        rw [hget] at h2
+        rcases hRes : bioCoreSteps cid c1 sh1 rest with ⟨c', sh'⟩
+        rw [hRes] at h2
+        dsimp only at h2 ⊢
+        simpa [b1, vec4_set_set_same] using h2
+    exact hGen es bio hInv0
+  have hSpec : ∀ stepEnvs : List BioCoreEnv, stepEnvs.length = n →
+      let (c', sh') := bioCoreSteps cid (bio.cores.get cid) bio.shared stepEnvs
+      TargetImemsLoaded .x25519_3bio sh'.imems ∧
+      NoQuantumAccess cid c' sh' ∧
+      (c'.trapped = true →
+        cid = 0 ∧
+        (sh'.fifos.get ⟨2, by decide⟩).entries = x25519SpecWords kW uW ∧
+        (sh'.fifos.get ⟨3, by decide⟩).entries.length = 1) := by
+    intro stepEnvs _
+    have hK := hStepsPres stepEnvs
+    rcases hRes : bioCoreSteps cid (bio.cores.get cid) bio.shared stepEnvs with ⟨c', sh'⟩
+    rw [hRes] at hK
+    dsimp only at hK ⊢
+    let b' : BioSystem := { bio with cores := bio.cores.set cid c', shared := sh' }
+    have hK' : x25519_3bio_spec.KInv (kW, uW) b' := hSInv.symm ▸ hK
+    have hIm : TargetImemsLoaded .x25519_3bio sh'.imems :=
+      x25519_3bio_spec.imem_preserved (kW, uW) b' hK'
+    have hEn' : b'.coreEnabled.get cid = true := by
+      rcases hK with ⟨_, _, _, _, _, _, hm⟩
+      rw [hm.2.2.2.2.2.2.2.2.1, hm.2.2.1.1 cid]; exact hAct
+    have hNq : NoQuantumAccess cid c' sh' := by
+      have h := x25519_3bio_spec.no_quantum (kW, uW) b' hK' cid hEn'
+      simpa [b', Vec4.get_set_same] using h
+    refine ⟨hIm, hNq, fun htr => ?_⟩
+    by_cases h0 : cid = 0
+    · subst h0
+      have hDone : x25519_3bio_spec.KDone b' := by
+        rw [x25519_3bio_spec_KDone]
+        simpa [KahnDone3, b', Vec4.get_set_same] using htr
+      have hOut := x25519_3bio_spec.done_exact_output (kW, uW) b' hK' hDone
+      exact ⟨rfl, hOut.1, hOut.2.2⟩
+    · exfalso
+      have hnt := x25519KahnRun3.nonCore0_untrapped hK h0
+      simp [Vec4.get_set_same, htr] at hnt
+  obtain ⟨K, stepEnvs, q', hK, hLen, hAlign, hRun, hRel', hPost⟩ :=
+    bioCoreSteps_to_qPicoRv32_crypto cid q₀ (bio.cores.get cid) bio.shared envs readys t0 n
+      hlive hrel (X25519_3BioCoreReach cid (bio.cores.get cid) bio.shared)
+      (fun c' sh' => TargetImemsLoaded .x25519_3bio sh'.imems ∧ NoQuantumAccess cid c' sh' ∧
+        (c'.trapped = true → cid = 0 ∧
+          (sh'.fifos.get ⟨2, by decide⟩).entries = x25519SpecWords kW uW ∧
+          (sh'.fifos.get ⟨3, by decide⟩).entries.length = 1))
+      ⟨[], rfl⟩ hPre hInvNext hSpec
+  rcases hRes : bioCoreSteps cid (bio.cores.get cid) bio.shared stepEnvs with ⟨c', sh'⟩
+  rw [hRes] at hRun hRel' hPost
+  exact ⟨K, stepEnvs, q', c', sh', hK, hLen, hAlign, hRes, hRun, hRel', hPost.1, hPost.2.1,
+    hPost.2.2⟩
 
 end
 

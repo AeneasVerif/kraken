@@ -6,14 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_3Bio.StaticSchedule
 
-/-!
-# Complete `StaticKahn3` Certificate (`X25519_3Bio.StaticKahnCert`)
-
-Proves the full arbitrary-interleaving Kahn channel-order, event-discipline, and deadlock-freedom
-certificate `x25519StaticKahn3 : StaticKahn3` via the compact non-local skeleton
-`(c0NlAll, c1NlAll, c2NlAll)` from `StaticSchedule`.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_3Bio
@@ -60,7 +52,6 @@ def nlTotSet (b : Fin 3) (k0 k1 k2 : Nat) : Nat :=
 def nlTotClr (b : Fin 3) (k0 k1 k2 : Nat) : Nat :=
   nlClr 0 b k0 + nlClr 1 b k1 + nlClr 2 b k2
 
-/-- Inductive invariant on non-local progress triple `(k0, k1, k2)`. -/
 def NlInv (k0 k1 k2 : Nat) : Prop :=
   k0 ≤ 15497 ∧ k1 ≤ 22932 ∧ k2 ≤ 12888 ∧
   (∀ f : FifoId, nlTotPop f k0 k1 k2 ≤ nlTotPush f k0 k1 k2 ∧
@@ -74,7 +65,6 @@ def NlInv (k0 k1 k2 : Nat) : Prop :=
   (15476 ≤ k0 → 22932 ≤ k1) ∧
   (12879 ≤ k2 → 15493 ≤ k0)
 
-/-- Exact static global push stream index at non-local step `k` on core `cid`. -/
 def nlPushIdx (cid : Fin 3) (f : FifoId) (k : Nat) : Nat :=
   match cid.val, f.val with
   | 0, 1 => (if k < 15360 then 8 else 9) + nlPush 0 1 k
@@ -101,7 +91,6 @@ def nlPushIdx (cid : Fin 3) (f : FifoId) (k : Nat) : Nat :=
   | 2, 3 => (if k < 12758 then 8 * ((k - 8) / 50) else 2040) + nlPush 2 3 k
   | _, _ => 0
 
-/-- Exact static global pop stream index at non-local step `k` on core `cid`. -/
 def nlPopIdx (cid : Fin 3) (f : FifoId) (k : Nat) : Nat :=
   match cid.val, f.val with
   | 0, 0 => nlPop 0 0 k
@@ -111,7 +100,6 @@ def nlPopIdx (cid : Fin 3) (f : FifoId) (k : Nat) : Nat :=
   | 2, 2 => nlPop 2 2 k
   | _, _ => 0
 
-/-- Expected 24-bit `eventBits` observation at every `waitEv` non-local step `k`. -/
 def nlWaitObs (cid : Fin 3) (k : Nat) : BitVec 24 :=
   if cid.val = 1 then 1#24
   else if ((k - 34) / 60) % 2 = 0 then 3#24 else 5#24
@@ -242,7 +230,8 @@ private theorem c0_at_lr (x : CommTag) {r c : Nat} (hr : r < 255) (hc : c < 60) 
   by_cases h0 : 34 + 60 * r + c = 34
   · have hr0 : r = 0 := by omega
     have hc0 : c = 0 := by omega
-    subst hr0; subst hc0
+    subst hr0
+    subst hc0
     have h1 : ¬(34 ≤ 17) := by omega
     have h2 : (34 : Nat) ≤ 34 := Nat.le_refl _
     have hT : c0NlStageBInit.take 17 = c0NlStageBInit :=
@@ -258,7 +247,8 @@ private theorem c0_at_lr (x : CommTag) {r c : Nat} (hr : r < 255) (hc : c < 60) 
     have h2 : ¬(34 + 60 * r + c ≤ 34) := by omega
     have h3 : 34 + 60 * r + c ≤ 15334 := by omega
     simp only [h1, h2, h3, hdiv, hmod, hr, ↓reduceIte]
-    simp only [Nat.add_assoc]; rfl
+    simp only [Nat.add_assoc]
+    rfl
 
 private theorem c1_at_lr (x : CommTag) {r c : Nat} (hr : r < 255) (hc : c < 89) :
     c1NlCnt x (9 + 89 * r + c) =
@@ -269,7 +259,8 @@ private theorem c1_at_lr (x : CommTag) {r c : Nat} (hr : r < 255) (hc : c < 89) 
   by_cases h0 : 9 + 89 * r + c = 9
   · have hr0 : r = 0 := by omega
     have hc0 : c = 0 := by omega
-    subst hr0; subst hc0
+    subst hr0
+    subst hc0
     have hT : c1NlStart.take 9 = c1NlStart :=
       List.take_of_length_le (by rw [c1NlStart_len]; exact Nat.le_refl _)
     simp only [Nat.le_refl, ↓reduceIte, hT, Nat.zero_mul, Nat.add_zero, List.take_zero,
@@ -292,7 +283,8 @@ private theorem c2_at_lr (x : CommTag) {r c : Nat} (hr : r < 255) (hc : c < 50) 
   by_cases h0 : 8 + 50 * r + c = 8
   · have hr0 : r = 0 := by omega
     have hc0 : c = 0 := by omega
-    subst hr0; subst hc0
+    subst hr0
+    subst hc0
     have hT : c2NlStart.take 8 = c2NlStart :=
       List.take_of_length_le (by rw [c2NlStart_len]; exact Nat.le_refl _)
     simp only [Nat.le_refl, ↓reduceIte, hT, List.take_zero, List.count_nil]
@@ -304,9 +296,9 @@ private theorem c2_at_lr (x : CommTag) {r c : Nat} (hr : r < 255) (hc : c < 50) 
   · have h1 : ¬(8 + 50 * r + c ≤ 8) := by omega
     have h2 : 8 + 50 * r + c ≤ 12758 := by omega
     simp only [h1, h2, hdiv, hmod, hr, ↓reduceIte]
-    simp only [Nat.add_assoc]; rfl
+    simp only [Nat.add_assoc]
+    rfl
 
-/-- Exact ladder round boundary values (`c = 0` and `r = 255` handled uniformly). -/
 private theorem c0_at_lr_end (x : CommTag) {r : Nat} (hr : r ≤ 255) :
     c0NlCnt x (34 + 60 * r) =
       c0NlStageA.count x + c0NlStageBInit.count x +
@@ -322,7 +314,8 @@ private theorem c0_at_lr_end (x : CommTag) {r : Nat} (hr : r ≤ 255) :
     simp only [show ¬(34 + 60 * 255 ≤ 17) by decide, show ¬(34 + 60 * 255 ≤ 34) by decide,
       show 34 + 60 * 255 ≤ 15334 by decide, show (34 + 60 * 255 - 34) / 60 = 255 by decide,
       Nat.lt_irrefl, ↓reduceIte, Nat.add_zero]
-    simp only [Nat.add_assoc]; rfl
+    simp only [Nat.add_assoc]
+    rfl
 
 private theorem c1_at_lr_end (x : CommTag) {r : Nat} (hr : r ≤ 255) :
     c1NlCnt x (9 + 89 * r) = c1NlStart.count x + r * c1NlLadderRound.count x := by
@@ -517,9 +510,9 @@ private theorem nl_c0_le_15334_imp {k0 k1 k2 : Nat}
   rw [(nl_totF1_eq hI).1, (nl_totF1_eq hI).2] at hf1
   have hr01 : c0NlCnt (.pop 1) k0 = 8 ∨ k0 < 17 := by
     by_cases h17 : 17 ≤ k0
-    · exact Or.inl (Nat.le_antisymm (c0NlCnt_le_const _ hk0 (by decide) (by decide))
+    · exact .inl (Nat.le_antisymm (c0NlCnt_le_const _ hk0 (by decide) (by decide))
         (c0NlCnt_ge_const _ h17 hk0 (by decide)))
-    · exact Or.inr (by omega)
+    · exact .inr (by omega)
   have hk1Le : k1 ≤ 22736 := by
     rcases hr01 with h8 | hlt
     · have hk1Lt : k1 < 22737 := c1_lt_of_cnt_lt (.pop 1) hk1 (by decide) (by
@@ -545,7 +538,6 @@ private theorem nl_c0_le_15476_imp_c2_le_12862 {k0 k1 k2 : Nat}
     rw [show c2NlCnt (.pop 2) 12863 = 8511 by decide]; omega)
   omega
 
-/-- Helper: C1 F1 pops `≤` C0 F1 pushes when `17 ≤ k0` and `k2 ≤ 12783`. -/
 private theorem nl_f1_c1_le_c0 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
     (h0ge : 17 ≤ k0) (h2le : k2 ≤ 12783) :
     c1NlCnt (.pop 1) k1 ≤ c0NlCnt (.push 1) k0 ∧
@@ -560,7 +552,6 @@ private theorem nl_f1_c1_le_c0 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
   rw [(nl_totF1_eq hI).1, (nl_totF1_eq hI).2, hr01, hp21, show bioFifoDepth = 9 from rfl] at hf1
   omega
 
-/-- Helper: F0 bounds when `k2 ≤ 12774` (C2 has pushed 0 words to F0). -/
 private theorem nl_f0_c0_le_c1 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2) (h2le : k2 ≤ 12774) :
     c0NlCnt (.pop 0) k0 ≤ 8 + c1NlCnt (.push 0) k1 := by
   have hp20 : c2NlCnt (.push 0) k2 = 0 :=
@@ -569,7 +560,6 @@ private theorem nl_f0_c0_le_c1 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2) (h2le : k2
   rw [(nl_totF0_eq hI).1, (nl_totF0_eq hI).2, hp20] at hf0
   omega
 
-/-- Helper: F2 bounds when `k2 ≤ 12878` (C2 has pushed 0 words to F2). -/
 private theorem nl_f2_c2_le_c01 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2) (h2le : k2 ≤ 12878) :
     c2NlCnt (.pop 2) k2 ≤ c0NlCnt (.push 2) k0 + c1NlCnt (.push 2) k1 := by
   have hp22 : c2NlCnt (.push 2) k2 = 0 :=
@@ -578,7 +568,6 @@ private theorem nl_f2_c2_le_c01 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2) (h2le : k
   rw [(nl_totF2_eq hI).1, (nl_totF2_eq hI).2, hp22] at hf2
   omega
 
-/-- Small `decide`-checked intra-round counts for key ladder milestones. -/
 private theorem c0_lr_key_counts (b : Fin 3) (hb : b = 1 ∨ b = 2) :
     ((c0NlLadderRound b).take 1).count (.push 1) = 1 ∧
     ((c0NlLadderRound b).take 1).count (.pop 0) = 0 ∧
@@ -660,8 +649,6 @@ private theorem c2_init_total_counts :
     c2NlStart.count (.push 3) = 0 ∧ c2NlStart.count (.pop 2) = 8 ∧
     c2NlStart.count (.setEv 1) = 0 ∧ c2NlStart.count (.setEv 2) = 0 := by decide
 
-/-- Core 0 at `k0 < 15334`: `k0` in ladder round `r`, `q = (k0 - 34) % 60`.
-Proves exact `c1NlCnt (.push 2) k1` at every C0 `push 2` site in `c0NlAll`. -/
 private theorem nl_hPushIdx_c0_f2 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
     (hk : k0 < 15497) (ht : c0NlAt k0 = .push 2) :
     nlTotPush 2 k0 k1 k2 = nlPushIdx 0 2 k0 := by
@@ -692,7 +679,8 @@ private theorem nl_hPushIdx_c0_f2 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
         Nat.eq_zero_of_le_zero (c1NlCnt_le_const _ (by omega : k1 ≤ 11) (by decide) (by decide))
       have hp22 : c2NlCnt (.push 2) k2 = 0 :=
         Nat.eq_zero_of_le_zero (c2NlCnt_le_const _ (by omega : k2 ≤ 12878) (by decide) (by decide))
-      simp only [hB, ↓reduceIte, hp12, hp22]; omega
+      simp only [hB, ↓reduceIte, hp12, hp22]
+      omega
     · by_cases hLdr : k0 < 15334
       · have h2le : k2 ≤ 12774 := (nl_c0_le_15334_imp hI (by omega)).2
         have hp22 : c2NlCnt (.push 2) k2 = 0 :=
@@ -825,7 +813,7 @@ private theorem nl_hPushIdx_c0_f2 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
                 have hDec : ∀ j : Fin 3, c0NlSgLast[j.1]'(by rw [c0NlSgLast_len]; exact j.2) =
                   .push 2 →
                     j.1 = 2 := by decide
-                have := hDec ⟨k0 - 15474, by omega⟩ ht; dsimp only at this; exact Or.inl (by omega)
+                have := hDec ⟨k0 - 15474, by omega⟩ ht; dsimp only at this; exact .inl (by omega)
               · simp only [h6, ↓reduceDIte] at ht
                 by_cases h7 : k0 < 15494
                 · simp only [h7, ↓reduceDIte] at ht
@@ -833,7 +821,7 @@ private theorem nl_hPushIdx_c0_f2 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
                     c0NlStageBFin[j.1]'(by rw [c0NlStageBFin_len]; exact j.2) = .push 2 →
                       8 ≤ j.1 ∧ j.1 ≤ 15 := by decide
                   have := hDec ⟨k0 - 15477, by
-                    omega⟩ ht; dsimp only at this; exact Or.inr (by omega)
+                    omega⟩ ht; dsimp only at this; exact .inr (by omega)
                 · simp only [h7, hk, ↓reduceDIte] at ht
                   have hNo : ∀ j : Fin 3, c0NlStageC[j.1]'(by rw [c0NlStageC_len]; exact j.2) ≠
                     .push 2 := by decide
@@ -1008,7 +996,8 @@ private theorem nl_hPushIdx_c0_f3 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
       have hle := c2NlCnt_mono (.push 3) (by omega : k2 ≤ 8 + 50 * (r + 1)) (by omega)
       rw [c2_at_lr_end_p3 (by omega : r + 1 ≤ 255)] at hle
       omega
-    simp only [hLdr, ↓reduceIte, ← hrEq]; omega
+    simp only [hLdr, ↓reduceIte, ← hrEq]
+    omega
   · have hk0Eq : k0 = 15495 := by
       unfold c0NlAt at ht
       simp only [show ¬(k0 < 17) by omega, show ¬(k0 < 34) by omega, hLdr, ↓reduceDIte] at ht
@@ -1049,7 +1038,8 @@ private theorem nl_hPushIdx_c0_f3 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
       rw [show c2NlCnt (.push 0) 12887 = 16 by decide]; omega)
     have hp23 : c2NlCnt (.push 3) k2 = 4088 := by
       have : k2 = 12888 := by omega
-      rw [this]; decide
+      rw [this]
+      decide
     simp only [show ¬(15495 < 15334) by decide, ↓reduceIte, hp23]
     exact Nat.add_comm _ _
 
@@ -1068,7 +1058,8 @@ private theorem nl_hPushIdx_c1_f0 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
     have hk2Le : k2 ≤ 12774 := (nl_c1_le_22736_imp_c2_le_12774 hI hk1Le).1
     have hp20 : c2NlCnt (.push 0) k2 = 0 :=
       Nat.eq_zero_of_le_zero (c2NlCnt_le_const _ hk2Le (by decide) (by decide))
-    simp only [hPre, ↓reduceIte, hp20]; omega
+    simp only [hPre, ↓reduceIte, hp20]
+    omega
   · have hk2Ge : 12784 ≤ k2 := h22738 (by omega)
     have hk0Le : k0 ≤ 15475 := by
       by_cases h0 : 15476 ≤ k0
@@ -1078,7 +1069,8 @@ private theorem nl_hPushIdx_c1_f0 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
     have hp20 : c2NlCnt (.push 0) k2 = 8 :=
       Nat.le_antisymm (c2NlCnt_le_const _ hk2Le (by decide) (by decide))
         (c2NlCnt_ge_const _ hk2Ge hk2 (by decide))
-    simp only [hPre, ↓reduceIte, hp20]; omega
+    simp only [hPre, ↓reduceIte, hp20]
+    omega
 
 private theorem nl_hPushIdx_c1_f2 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
     (hk : k1 < 22932) (ht : c1NlAt k1 = .push 2) :
@@ -1260,7 +1252,8 @@ private theorem nl_hPushIdx_c2 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
         · omega
       have hp10 : c1NlCnt (.push 0) k1 = 4088 := by
         have : k1 = 22737 := by omega
-        rw [this]; decide
+        rw [this]
+        decide
       omega
     · simp only [hPre, ↓reduceIte]
       have hk2Ge : 12863 ≤ k2 := by
@@ -1357,7 +1350,8 @@ private theorem nl_hPushIdx_c2 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
         rw [show c0NlCnt (.pop 0) 15364 = 4108 by decide]; omega)
       exact c0NlCnt_le_const _ (by omega : k0 ≤ 15363) (by decide) (by decide)
     rw [(nl_totF1_eq hI).2, show c2NlCnt (.push 1) 12783 = 0 by decide]
-    change 8 + c0NlCnt (.push 1) k0 + 0 = 6400; omega
+    change 8 + c0NlCnt (.push 1) k0 + 0 = 6400
+    omega
   | 2 =>
     change nlTotPush 2 k0 k1 k2 = nlPushIdx 2 2 k2
     have hk2Ge : 12879 ≤ k2 := by
@@ -1403,7 +1397,8 @@ private theorem nl_hPushIdx_c2 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
         (c0NlCnt_ge_const _ hk0Ge hk0 (by decide))
     have hp12 : c1NlCnt (.push 2) k1 = 6206 := by rw [hk1Eq]; decide
     rw [(nl_totF2_eq hI).2, hp02, hp12]
-    change 2313 + 6206 + c2NlCnt (.push 2) k2 = 8519 + c2NlCnt (.push 2) k2; omega
+    change 2313 + 6206 + c2NlCnt (.push 2) k2 = 8519 + c2NlCnt (.push 2) k2
+    omega
   | 3 =>
     change nlTotPush 3 k0 k1 k2 = nlPushIdx 2 3 k2
     rw [(nl_totF3_eq hI).2]
@@ -1477,7 +1472,8 @@ private theorem nl_hPushIdx_c2 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
         have hge := c0NlCnt_mono (.push 3) (by omega : 34 + 60 * r ≤ k0) hk0
         rw [c0_at_lr_end_p3 (by omega : r ≤ 255)] at hge
         omega
-      simp only [hLdr, ↓reduceIte, ← hrEq]; omega
+      simp only [hLdr, ↓reduceIte, ← hrEq]
+      omega
     · have hk2B : 12759 ≤ k2 ∧ k2 ≤ 12766 := by
         unfold c2NlAt at ht
         simp only [show ¬(k2 < 8) by omega, hLdr, ↓reduceDIte] at ht
@@ -1535,7 +1531,8 @@ private theorem nl_hPushIdx_c2 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
             have hf2 := nl_f2_c2_le_c01 hI (by omega)
             omega
         exact c0NlCnt_ge_const _ hk0Ge hk0 (by decide)
-      simp only [hLdr, ↓reduceIte]; omega
+      simp only [hLdr, ↓reduceIte]
+      omega
   | _ + 4 => omega
 
 private theorem c0_at_lr_clr1 {r c : Nat} (hr : r < 255) (hc : c < 60) :
@@ -1638,7 +1635,6 @@ private theorem c2NlAll_no_tag {x : CommTag} {k : Nat} (hk : k < 12888)
   have hle := c2NlCnt_mono x (by omega : k + 1 ≤ 12888) (Nat.le_refl _)
   omega
 
-/-- Complete non-local push-index exactness across all 3 cores and all 4 FIFOs. -/
 public theorem nl_hPushIdx {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
     (cid : Fin 3) (f : FifoId) :
     match cid.val with
@@ -1661,7 +1657,6 @@ public theorem nl_hPushIdx {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
   · intro hk ht
     exact nl_hPushIdx_c2 hI f hk ht
 
-/-- Complete non-local pop-index exactness across all 3 cores and all 4 FIFOs. -/
 public theorem nl_hPopIdx {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
     (cid : Fin 3) (f : FifoId) :
     match cid.val with
@@ -1719,7 +1714,6 @@ public theorem nl_hPopIdx {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
       rfl
     · exact absurd ht (fun h => c2NlAll_no_tag hk (by decide) h)
 
-/-- Exact location of every `.setEv b` on C2 (`k2 = 8 + 50 * r + 41` with `b = ladderEvFin3 r`). -/
 private theorem c2_setEv_loc {k2 : Nat} {b : Fin 3} (hk : k2 < 12888) (ht : c2NlAt k2 = .setEv b) :
     ∃ r < 255, k2 = 8 + 50 * r + 41 ∧ b = ladderEvFin3 r := by
   unfold c2NlAt at ht
@@ -1765,7 +1759,6 @@ private theorem c2_setEv_loc {k2 : Nat} {b : Fin 3} (hk : k2 < 12888) (ht : c2Nl
               .setEv b' := by decide
             exact absurd ht (hNo b ⟨k2 - 12862, by omega⟩)
 
-/-- Exact location of every `.clrEv b` on C0 (`k0 = 34 + 60 * r + 43` with `b = ladderEvFin3 r`). -/
 private theorem c0_lr_ev_loc (ctor : Fin 3 → CommTag) (ofs : Nat)
     (hNoA : ∀ b' : Fin 3, ∀ j : Fin 17,
       c0NlStageA[j.1]'(by rw [c0NlStageA_len]; exact j.2) ≠ ctor b')
@@ -1830,8 +1823,6 @@ private theorem c0_clrEv_loc {k0 : Nat} {b : Fin 3} (hk : k0 < 15497) (ht : c0Nl
     (fun _ hb => by rcases hb with rfl | rfl <;> decide)
     (by decide) (by decide) (by decide) (by decide) (by decide) hk ht
 
-/-- Exact location of every `.waitEv b` on C0 (`k0 = 34 + 60 * r + 42` with `b = ladderEvFin3 r`).
--/
 private theorem c0_waitEv_loc {k0 : Nat} {b : Fin 3} (hk : k0 < 15497)
     (ht : c0NlAt k0 = .waitEv b) :
     ∃ r < 255, k0 = 34 + 60 * r + 42 ∧ b = ladderEvFin3 r :=
@@ -1839,7 +1830,6 @@ private theorem c0_waitEv_loc {k0 : Nat} {b : Fin 3} (hk : k0 < 15497)
     (fun _ hb => by rcases hb with rfl | rfl <;> decide)
     (by decide) (by decide) (by decide) (by decide) (by decide) hk ht
 
-/-- Every `.setEv b` fires only when bit `b` is currently 0 (`totSet = totClr`). -/
 public theorem nl_hSetEv0 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
     (cid : Fin 3) (b : Fin 3) :
     match cid.val with
@@ -1923,7 +1913,9 @@ public theorem nl_hSetEv0 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
     rcases ladderEvFin3_cases r with hb1 | hb2
     · rw [hb1] at heB ⊢
       have hTotS : nlTotSet 1 k0 k1 k2 = c2NlCnt (.setEv 1) k2 := by
-        unfold nlTotSet; rw [hz.2.2.2.1, hz.2.2.2.2.2.2.2.2.2.2.2.1, nlSet_2]; omega
+        unfold nlTotSet
+        rw [hz.2.2.2.1, hz.2.2.2.2.2.2.2.2.2.2.2.1, nlSet_2]
+        omega
       have hTotC : nlTotClr 1 k0 k1 k2 = c0NlCnt (.clrEv 1) k0 := by
         unfold nlTotClr; rw [nlClr_0, hz.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
           hz.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; omega
@@ -1933,10 +1925,13 @@ public theorem nl_hSetEv0 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
       have hc0 : (r + 1) / 2 ≤ c0NlCnt (.clrEv 1) k0 := by
         have hge := c0NlCnt_mono (.clrEv 1) h0Ge hk0
         rw [c0_at_lr_end_clr1 (by omega)] at hge; exact hge
-      rw [hTotS, hTotC] at heB ⊢; omega
+      rw [hTotS, hTotC] at heB ⊢
+      omega
     · rw [hb2] at heB ⊢
       have hTotS : nlTotSet 2 k0 k1 k2 = c2NlCnt (.setEv 2) k2 := by
-        unfold nlTotSet; rw [hz.2.2.2.2.1, hz.2.2.2.2.2.2.2.2.2.2.2.2.1, nlSet_2]; omega
+        unfold nlTotSet
+        rw [hz.2.2.2.2.1, hz.2.2.2.2.2.2.2.2.2.2.2.2.1, nlSet_2]
+        omega
       have hTotC : nlTotClr 2 k0 k1 k2 = c0NlCnt (.clrEv 2) k0 := by
         unfold nlTotClr; rw [nlClr_0, hz.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
           hz.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2]; omega
@@ -1946,9 +1941,9 @@ public theorem nl_hSetEv0 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
       have hc0 : r / 2 ≤ c0NlCnt (.clrEv 2) k0 := by
         have hge := c0NlCnt_mono (.clrEv 2) h0Ge hk0
         rw [c0_at_lr_end_clr2 (by omega)] at hge; exact hge
-      rw [hTotS, hTotC] at heB ⊢; omega
+      rw [hTotS, hTotC] at heB ⊢
+      omega
 
-/-- Every `.clrEv b` fires only when bit `b` is currently 1 (`totSet = totClr + 1`). -/
 public theorem nl_hClrEv1 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
     (cid : Fin 3) (b : Fin 3) :
     match cid.val with
@@ -1966,7 +1961,9 @@ public theorem nl_hClrEv1 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
     rcases ladderEvFin3_cases r with hb1 | hb2
     · rw [hb1] at heB ⊢
       have hTotS : nlTotSet 1 k0 k1 k2 = c2NlCnt (.setEv 1) k2 := by
-        unfold nlTotSet; rw [hz.2.2.2.1, hz.2.2.2.2.2.2.2.2.2.2.2.1, nlSet_2]; omega
+        unfold nlTotSet
+        rw [hz.2.2.2.1, hz.2.2.2.2.2.2.2.2.2.2.2.1, nlSet_2]
+        omega
       have hTotC : nlTotClr 1 k0 k1 k2 = c0NlCnt (.clrEv 1) k0 := by
         unfold nlTotClr; rw [nlClr_0, hz.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
           hz.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; omega
@@ -1977,10 +1974,13 @@ public theorem nl_hClrEv1 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
         have hge := c2NlCnt_mono (.setEv 1) (by omega : 8 + 50 * r + 42 ≤ k2) hk2
         rw [c2_at_lr_s1 hr (by decide), hb1,
           (c2_lr_key_counts 1 (Or.inl rfl)).2.2.2.2.2.2.2] at hge; exact hge
-      rw [hTotS, hTotC] at heB ⊢; omega
+      rw [hTotS, hTotC] at heB ⊢
+      omega
     · rw [hb2] at heB ⊢
       have hTotS : nlTotSet 2 k0 k1 k2 = c2NlCnt (.setEv 2) k2 := by
-        unfold nlTotSet; rw [hz.2.2.2.2.1, hz.2.2.2.2.2.2.2.2.2.2.2.2.1, nlSet_2]; omega
+        unfold nlTotSet
+        rw [hz.2.2.2.2.1, hz.2.2.2.2.2.2.2.2.2.2.2.2.1, nlSet_2]
+        omega
       have hTotC : nlTotClr 2 k0 k1 k2 = c0NlCnt (.clrEv 2) k0 := by
         unfold nlTotClr; rw [nlClr_0, hz.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
           hz.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2]; omega
@@ -1991,7 +1991,8 @@ public theorem nl_hClrEv1 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
         have hge := c2NlCnt_mono (.setEv 2) (by omega : 8 + 50 * r + 42 ≤ k2) hk2
         rw [c2_at_lr_s2 hr (by decide), hb2,
           (c2_lr_key_counts 2 (Or.inr rfl)).2.2.2.2.2.2.2] at hge; exact hge
-      rw [hTotS, hTotC] at heB ⊢; omega
+      rw [hTotS, hTotC] at heB ⊢
+      omega
   · intro hk ht
     rcases fin3_cases b with rfl | rfl | rfl
     · exact absurd ht (fun h => c1NlAll_no_tag hk (by decide) h)
@@ -2004,7 +2005,6 @@ public theorem nl_hClrEv1 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
     · exact absurd ht (fun h => c2NlAll_no_tag hk (by decide) h)
   · omega
 
-/-- Exact 24-bit `eventBits` observation at every unblocked `.waitEv b` across all 3 cores. -/
 public theorem nl_hWaitObs {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
     (cid : Fin 3) (b : Fin 3) :
     match cid.val with
@@ -2051,7 +2051,6 @@ public theorem nl_hWaitObs {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
       have := c0NlCnt_ge_const (.setEv 0) (by omega : 17 ≤
         k0) hk0 (by decide : c0NlCnt (.setEv 0) 17 = 1)
       omega
-    -- Bound k2 ≤ 8 + 50 * (r + 1) so the OTHER event bit is 0!
     have hk2Le : k2 ≤ 8 + 50 * (r + 1) := by
       have hp01 : c0NlCnt (.push 1) k0 = 8 + 25 * r + 17 := by
         rw [hk0Eq, c0_at_lr_p1 hr (by decide),
@@ -2099,7 +2098,8 @@ public theorem nl_hWaitObs {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
           rw [hk0Eq, c0_at_lr_clr2 hr (by decide), hb1,
             show ((c0NlLadderRound 1).take 42).count (.clrEv 2) = 0 by decide]; omega
         omega
-      simp only [hEv, hBit0, hEn, hBit2F, decide_true, decide_false, ↓reduceIte]; rfl
+      simp only [hEv, hBit0, hEn, hBit2F, decide_true, decide_false, ↓reduceIte]
+      rfl
     · have hb2 : ladderEvFin3 r = 2 := by unfold ladderEvFin3; simp [hEv]
       rw [hb2] at hEn
       have hBit1F : ¬(nlTotClr 1 k0 k1 k2 < nlTotSet 1 k0 k1 k2) := by
@@ -2111,7 +2111,8 @@ public theorem nl_hWaitObs {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
           rw [hk0Eq, c0_at_lr_clr1 hr (by decide), hb2,
             show ((c0NlLadderRound 2).take 42).count (.clrEv 1) = 0 by decide]; omega
         omega
-      simp only [hEv, hBit0, hEn, hBit1F, decide_true, decide_false, ↓reduceIte]; rfl
+      simp only [hEv, hBit0, hEn, hBit1F, decide_true, decide_false, ↓reduceIte]
+      rfl
   · intro hk ht hEn
     have hk1Eq : k1 = 0 ∧ b = 0 := by
       have hStep : (c1NlAll.take (k1 + 1)).count (.waitEv b) =
@@ -2132,7 +2133,6 @@ public theorem nl_hWaitObs {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
       · exact absurd ht (fun h => c1NlAll_no_tag hk (by decide) h)
       · exact absurd ht (fun h => c1NlAll_no_tag hk (by decide) h)
     rcases hk1Eq with ⟨rfl, rfl⟩
-    -- With k1 = 0, C2 cannot get past k2 = 8 so bits 1 and 2 are both 0!
     have hk2Le8 : k2 ≤ 8 := by
       have h2le : k2 ≤ 12774 := (nl_c1_le_22736_imp_c2_le_12774 hI (by decide)).1
       have hp10 : c1NlCnt (.push 0) 0 = 0 := by decide
@@ -2155,7 +2155,8 @@ public theorem nl_hWaitObs {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
       Nat.eq_zero_of_le_zero (c2NlCnt_le_const _ hk2Le8 (by decide) (by decide))
     rw [hTot1.2, hTot2.2, hs1, hs2]
     unfold nlWaitObs
-    simp only [hEn, decide_true, Nat.not_lt_zero, decide_false, ↓reduceIte]; rfl
+    simp only [hEn, decide_true, Nat.not_lt_zero, decide_false, ↓reduceIte]
+    rfl
   · intro hk ht
     rcases fin3_cases b with rfl | rfl | rfl
     · exact absurd ht (fun h => c2NlAll_no_tag hk (by decide) h)
@@ -2163,7 +2164,6 @@ public theorem nl_hWaitObs {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
     · exact absurd ht (fun h => c2NlAll_no_tag hk (by decide) h)
   · omega
 
-/-- Before `k0 = 15494` (`idxClk1`), the final FIFO3 cycle word has not been pushed. -/
 public theorem nl_hBeforeClk1 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2) (hClk : k0 ≤ 15494) :
     nlTotPush 3 k0 k1 k2 ≤ 6128 := by
   rw [(nl_totF3_eq hI).2]
@@ -2171,7 +2171,6 @@ public theorem nl_hBeforeClk1 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2) (hClk : k0 
   have h2 : c2NlCnt (.push 3) k2 ≤ 4088 := c2NlCnt_le_const _ hI.2.2.1 (by decide) (by decide)
   omega
 
-/-- Once C0 completes (`k0 = 15497`), FIFO2 holds `[8519..8527)` and FIFO3 holds `[6128..6129)`. -/
 public theorem nl_hDoneFifos {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2) (hDone : k0 = 15497) :
     (nlTotPop 2 k0 k1 k2 = 8519 ∧ nlTotPush 2 k0 k1 k2 = 8527) ∧
     (nlTotPop 3 k0 k1 k2 = 6128 ∧ nlTotPush 3 k0 k1 k2 = 6129) := by
@@ -2212,7 +2211,6 @@ private theorem nl_count_step_c2 (x : CommTag) {k2 : Nat} (hk : k2 < 12888) :
     List.take_succ_eq_append_getElem hlt, List.count_append, List.count_singleton,
     c2NlAll_getElem k2 hlt]
 
-/-- Non-local enabledness predicate matching `kahnTagEnabled`. -/
 @[expose] public def nlTagEnabled (k0 k1 k2 : Nat) : CommTag → Prop
   | .push f => nlTotPush f k0 k1 k2 < nlTotPop f k0 k1 k2 + bioFifoDepth
   | .pop f => nlTotPop f k0 k1 k2 < nlTotPush f k0 k1 k2
@@ -2460,5 +2458,34 @@ public theorem nl_hStep2 {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2) (hk : k2 < 12888
       have hGt : 15492 < k0 := c0_gt_of_cnt_gt (.push 2) (m := 15492) hk0 (by decide) (by
         rw [show c0NlCnt (.push 2) 15492 = 2312 by decide]; omega)
       omega
+
+public theorem nl_waitClrOther {k0 k1 k2 : Nat} (hI : NlInv k0 k1 k2)
+    (cid : Fin 3) (b : Fin 3)
+    (hk : (match cid.val with | 0 => k0 | 1 => k1 | _ => k2) <
+      (match cid.val with | 0 => 15497 | 1 => 22932 | _ => 12888))
+    (ht : (match cid.val with | 0 => c0NlAt k0 | 1 => c1NlAt k1 | _ => c2NlAt k2) = .waitEv b) :
+    (cid.val ≠ 0 → nlClr 0 b k0 = 0) ∧
+    (cid.val ≠ 1 → nlClr 1 b k1 = 0) ∧
+    (cid.val ≠ 2 → nlClr 2 b k2 = 0) := by
+  have hz := nl_zero_counts hI.1 hI.2.1 hI.2.2.1
+  have h1 : ∀ b' : Fin 3, nlClr 1 b' k1 = 0 := fun b' => by
+    rcases fin3_cases b' with rfl | rfl | rfl
+    · exact hz.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+    · exact hz.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+    · exact hz.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have h2 : ∀ b' : Fin 3, nlClr 2 b' k2 = 0 := fun b' => by
+    rcases fin3_cases b' with rfl | rfl | rfl
+    · exact hz.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+    · exact hz.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+    · exact hz.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  rcases fin3_cases cid with rfl | rfl | rfl
+  · exact ⟨fun h => absurd rfl h, fun _ => h1 b, fun _ => h2 b⟩
+  · refine ⟨fun _ => ?_, fun h => absurd rfl h, fun _ => h2 b⟩
+    rcases fin3_cases b with rfl | rfl | rfl
+    · exact hz.2.2.2.2.2.1
+    · exact absurd ht (c1NlAll_no_tag hk (by decide))
+    · exact absurd ht (c1NlAll_no_tag hk (by decide))
+  · exact absurd ht (by
+      rcases fin3_cases b with rfl | rfl | rfl <;> exact c2NlAll_no_tag hk (by decide))
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_3Bio

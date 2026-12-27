@@ -6,10 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_3Bio.StaticKahnInst
 
-/-!
-# 3-Core Prefix Determinism & 255-Round Ladder Execution (`X25519_3Bio.KahnExecLadder`)
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_3Bio
@@ -24,8 +20,6 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Concurrency
 
 /-! ## 1. `CoreExec` Prefix-Determinism (Breaking `cbW` and `zInv` Dependencies) -/
 
-/-- Two `CommEvent`s agree on all core-incoming observations (excluding `.waitEv`, never used
-by Core 2) and on event kind so `.push` payloads are uniquely determined. -/
 private def SameIncoming : CommEvent → CommEvent → Prop
   | .local, .local => True
   | .push f1 _, .push f2 _ => f1 = f2
@@ -111,14 +105,14 @@ private theorem sameIncoming_refl_noWait {e : CommEvent} (h : ∀ m o, e ≠ .wa
     simp [SameIncoming]
 
 private inductive SameInList :
-    List (BitVec 32 × CommEvent) → List (BitVec 32 × CommEvent) → Prop where
+    List (W32 × CommEvent) → List (W32 × CommEvent) → Prop where
   | nil : SameInList [] []
-  | cons {a b : BitVec 32 × CommEvent} {as bs : List (BitVec 32 × CommEvent)}
+  | cons {a b : W32 × CommEvent} {as bs : List (W32 × CommEvent)}
       (h : SameIncoming a.2 b.2) (hr : SameInList as bs) :
       SameInList (a :: as) (b :: bs)
 
 private theorem coreExec_prefix_det {ci : CoreImg} {cid : CoreId}
-    {p1 p2 q1 q2 : List (BitVec 32 × CommEvent)} {c c1 c2 : BioCoreState} {im im1 im2 : Imem}
+    {p1 p2 q1 q2 : List (W32 × CommEvent)} {c c1 c2 : BioCoreState} {im im1 im2 : Imem}
     (h1 : CoreExec ci cid (p1 ++ q1) c im c1 im1)
     (h2 : CoreExec ci cid (p2 ++ q2) c im c2 im2)
     (hin : SameInList p1 p2) :
@@ -134,7 +128,7 @@ private theorem coreExec_prefix_det {ci : CoreImg} {cid : CoreId}
         rcases stepMatchesComm_det hs1 hs2 hHd with ⟨rfl, rfl, heq⟩
         rw [heq, ih hr1 hr2]
 
-private theorem sameInList_refl_of_noWait {l : List (BitVec 32 × CommEvent)}
+private theorem sameInList_refl_of_noWait {l : List (W32 × CommEvent)}
     (h : ∀ e ∈ l, ∀ m o, e.2 ≠ .waitEv m o) :
     SameInList l l := by
   induction l with
@@ -143,14 +137,14 @@ private theorem sameInList_refl_of_noWait {l : List (BitVec 32 × CommEvent)}
     exact .cons (sameIncoming_refl_noWait (h hd (List.mem_cons_self ..)))
       (ih fun e he => h e (List.mem_cons_of_mem _ he))
 
-private theorem sameInList_append {a1 a2 b1 b2 : List (BitVec 32 × CommEvent)}
+private theorem sameInList_append {a1 a2 b1 b2 : List (W32 × CommEvent)}
     (h1 : SameInList a1 a2) (h2 : SameInList b1 b2) :
     SameInList (a1 ++ b1) (a2 ++ b2) := by
   induction h1 with
   | nil => exact h2
   | cons hr _ ih => exact .cons hr ih
 
-private theorem c2_pushCb_sameIn (a b : List (BitVec 32)) :
+private theorem c2_pushCb_sameIn (a b : List W32) :
     SameInList (c2PushCbEvs a) (c2PushCbEvs b) := by
   unfold c2PushCbEvs
   repeat first | exact .nil | (apply SameInList.cons; · simp [SameIncoming])
@@ -161,23 +155,23 @@ private theorem list_len8_exists {α : Type} {l : List α} (h : l.length = 8) :
     _ | _⟩⟩⟩⟩⟩⟩⟩⟩
   all_goals first | exact ⟨x0, x1, x2, x3, x4, x5, x6, x7, rfl⟩ | (simp at h)
 
-private theorem c2_pushCb_inj {a b : List (BitVec 32)} (ha : a.length = 8) (hb : b.length = 8)
+private theorem c2_pushCb_inj {a b : List W32} (ha : a.length = 8) (hb : b.length = 8)
     (heq : c2PushCbEvs a = c2PushCbEvs b) : a = b := by
   obtain ⟨a0, a1, a2, a3, a4, a5, a6, a7, rfl⟩ := list_len8_exists ha
   obtain ⟨b0, b1, b2, b3, b4, b5, b6, b7, rfl⟩ := list_len8_exists hb
-  simp only [c2PushCbEvs, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
-    Option.getD, List.cons.injEq, Prod.mk.injEq, CommEvent.push.injEq, true_and, and_true] at heq
+  simp_getD [c2PushCbEvs, List.cons.injEq, Prod.mk.injEq, CommEvent.push.injEq, true_and,
+    and_true] at heq
   rcases heq with ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   rfl
 
-private theorem c2_pushX16_sameIn {a b : List (BitVec 32)} (ha : a.length = 8) (hb : b.length = 8) :
+private theorem c2_pushX16_sameIn {a b : List W32} (ha : a.length = 8) (hb : b.length = 8) :
     SameInList (c2PushX16Evs a) (c2PushX16Evs b) := by
   obtain ⟨a0, a1, a2, a3, a4, a5, a6, a7, rfl⟩ := list_len8_exists ha
   obtain ⟨b0, b1, b2, b3, b4, b5, b6, b7, rfl⟩ := list_len8_exists hb
   unfold c2PushX16Evs c2PushX16LoopEvs
   repeat first | exact .nil | (apply SameInList.cons; · simp [SameIncoming])
 
-private theorem c2_pushX16_inj {a b : List (BitVec 32)} (ha : a.length = 8) (hb : b.length = 8)
+private theorem c2_pushX16_inj {a b : List W32} (ha : a.length = 8) (hb : b.length = 8)
     (heq : c2PushX16Evs a = c2PushX16Evs b) : a = b := by
   obtain ⟨a0, a1, a2, a3, a4, a5, a6, a7, rfl⟩ := list_len8_exists ha
   obtain ⟨b0, b1, b2, b3, b4, b5, b6, b7, rfl⟩ := list_len8_exists hb
@@ -186,12 +180,12 @@ private theorem c2_pushX16_inj {a b : List (BitVec 32)} (ha : a.length = 8) (hb 
   rcases heq with ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   rfl
 
-private theorem allLocal_noWait {l : List (BitVec 32 × CommEvent)} (h : AllLocalEvs l) :
+private theorem allLocal_noWait {l : List (W32 × CommEvent)} (h : AllLocalEvs l) :
     ∀ e ∈ l, ∀ m o, e.2 ≠ .waitEv m o := fun e he m o hEq => by
   rw [h e he] at hEq
   cases hEq
 
-private theorem noWait_append {a b : List (BitVec 32 × CommEvent)}
+private theorem noWait_append {a b : List (W32 × CommEvent)}
     (ha : ∀ e ∈ a, ∀ m o, e.2 ≠ .waitEv m o) (hb : ∀ e ∈ b, ∀ m o, e.2 ≠ .waitEv m o) :
     ∀ e ∈ a ++ b, ∀ m o, e.2 ≠ .waitEv m o := fun e he => by
   rcases List.mem_append.mp he with h | h
@@ -220,7 +214,7 @@ private theorem allLocal_p2LoopEpi (pc : Nat) : AllLocalEvs (p2LoopEpiEvs pc) :=
   exact allLocalEvs_append (allLocalEvs_append (hQ pc) (hQ pc)) (allLocalEvs_map_local _ _)
 
 private theorem c2_ladder_cbW_eq {im : Imem} {c c1 c2 : BioCoreState} {im1 im2 : Imem}
-    {mask evBit : BitVec 32} {z3 x3New z2 bW cb1 cb2 da1 da2 : List (BitVec 32)}
+    {mask evBit : W32} {z3 x3New z2 bW cb1 cb2 da1 da2 : List W32}
     (h1 : CoreExec c2Img 2 (c2LadderRoundEvs mask evBit z3 x3New z2 bW cb1 da1) c im c1 im1)
     (h2 : CoreExec c2Img 2 (c2LadderRoundEvs mask evBit z3 x3New z2 bW cb2 da2) c im c2 im2)
     (hl1 : cb1.length = 8) (hl2 : cb2.length = 8) :
@@ -301,7 +295,7 @@ private theorem c2_ladder_cbW_eq {im : Imem} {c c1 c2 : BioCoreState} {im1 im2 :
   exact c2_pushCb_inj hl1 hl2 (List.append_cancel_left hPreEq)
 
 public theorem c2_finish_zInv_eq {im : Imem} {c c1 c2 : BioCoreState} {im1 im2 : Imem}
-    {fSign : BitVec 32} {z1 z2 o1 o2 oc1 oc2 : List (BitVec 32)}
+    {fSign : W32} {z1 z2 o1 o2 oc1 oc2 : List W32}
     (h1 : CoreExec c2Img 2 (c2FinishOutEvs fSign z1 o1 oc1) c im c1 im1)
     (h2 : CoreExec c2Img 2 (c2FinishOutEvs fSign z2 o2 oc2) c im c2 im2)
     (hl1 : z1.length = 8) (hl2 : z2.length = 8) :
@@ -330,7 +324,11 @@ public theorem c2_finish_zInv_eq {im : Imem} {c c1 c2 : BioCoreState} {im1 im2 :
       (allLocal_noWait (allLocal_c2Loc _)))
       (allLocal_noWait (allLocalEvs_flatten_replicate 8 (allLocal_c2Loc _))))
       (allLocal_noWait (allLocal_c2Loc _))
-    intro e he m o; simp at he; subst he; intro hc; cases hc
+    intro e he m o
+    simp at he
+    subst he
+    intro hc
+    cases hc
   have hPreEq := coreExec_prefix_det h1 h2
     (sameInList_append (sameInList_refl_of_noWait hPreNoW) (c2_pushX16_sameIn hl1 hl2))
   exact c2_pushX16_inj hl1 hl2 (List.append_cancel_left hPreEq)
@@ -339,21 +337,20 @@ public theorem c2_finish_zInv_eq {im : Imem} {c c1 c2 : BioCoreState} {im1 im2 :
 
 @[expose] public section
 
-/-- All FIFO communication payloads produced/consumed during one Montgomery ladder round `r`. -/
 structure LadderRoundData where
-  mask : BitVec 32
-  x2W : List (BitVec 32)
-  x3W : List (BitVec 32)
-  z2W : List (BitVec 32)
-  z3W : List (BitVec 32)
-  x3New : List (BitVec 32)
-  z2New : List (BitVec 32)
-  aW : List (BitVec 32)
-  bW : List (BitVec 32)
-  eW : List (BitVec 32)
-  t2W : List (BitVec 32)
-  daW : List (BitVec 32)
-  cbW : List (BitVec 32)
+  mask : W32
+  x2W : List W32
+  x3W : List W32
+  z2W : List W32
+  z3W : List W32
+  x3New : List W32
+  z2New : List W32
+  aW : List W32
+  bW : List W32
+  eW : List W32
+  t2W : List W32
+  daW : List W32
+  cbW : List W32
 
 end
 
@@ -366,7 +363,8 @@ private theorem ladderPrefix_eq_ladderLoop_aux (k x1 : Nat) :
       ladderLoop k x1 n (ladderPrefix k x1 r st) = ladderPrefix k x1 255 st
   | 0, r, st, h => by
     have : r = 255 := by omega
-    subst this; rfl
+    subst this
+    rfl
   | n + 1, r, st, h => by
     dsimp only [ladderLoop]
     have hSub : n = 254 - r := by omega
@@ -389,7 +387,7 @@ public theorem ladderPrefix_255_eq (k x1 : Nat) (st : LadderState) :
     ladderPrefix k x1 255 st = ladderLoop k x1 255 st :=
   (ladderPrefix_eq_ladderLoop_aux k x1 255 0 st rfl).symm
 
-private theorem list_ofFn8_getD_eq {ws : List (BitVec 32)} (h : ws.length = 8) :
+private theorem list_ofFn8_getD_eq {ws : List W32} (h : ws.length = 8) :
     (List.ofFn fun i : Fin 8 => ws.getD i.1 0#32) = ws := by
   apply List.ext_getElem
   · simp [h]
@@ -397,7 +395,7 @@ private theorem list_ofFn8_getD_eq {ws : List (BitVec 32)} (h : ws.length = 8) :
     simp only [List.getElem_ofFn, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi2,
       Option.getD_some]
 
-private theorem limbs32Val_of_cswap {a b : List (BitVec 32)} {sw : Nat}
+private theorem limbs32Val_of_cswap {a b : List W32} {sw : Nat}
     (ha : a.length = 8) (hb : b.length = 8) (hsw : sw < 2) :
     let mask := 0#32 - BitVec.ofNat 32 sw
     (List.ofFn fun i : Fin 8 =>
@@ -421,7 +419,7 @@ private theorem limbs32Val_of_cswap {a b : List (BitVec 32)} {sw : Nat}
       List.getElem?_eq_getElem hi2, Option.getD_some]
     exact cswap_word_left _ _ 0xffffffff#32 (Or.inr rfl)
 
-public theorem zipWith_cswap_eq {a b : List (BitVec 32)} {sw : Nat}
+public theorem zipWith_cswap_eq {a b : List W32} {sw : Nat}
     (ha : a.length = 8) (hb : b.length = 8) (hsw : sw < 2) :
     let mask := 0#32 - BitVec.ofNat 32 sw
     List.zipWith (fun x y => x ^^^ ((y ^^^ x) &&& mask)) a b =
@@ -441,11 +439,11 @@ public theorem zipWith_cswap_eq {a b : List (BitVec 32)} {sw : Nat}
     rw [List.getElem_zipWith]
     exact cswap_word_left _ _ 0xffffffff#32 (Or.inr rfl)
 
-private theorem scalar_bit_from_kWord (kC : List (BitVec 32)) (hkLen : kC.length = 8)
+private theorem scalar_bit_from_kWord (kC : List W32) (hkLen : kC.length = 8)
     (t : Nat) (ht : t < 255) :
     ((kC.getD (t / 32) 0#32 <<< (31 - t % 32)).ushiftRight 31).toNat =
       (limbs32Val kC / 2 ^ t) % 2 := by
-  have hLimb : ∀ (ws : List (BitVec 32)) (j : Nat) (hj : j < ws.length),
+  have hLimb : ∀ (ws : List W32) (j : Nat) (hj : j < ws.length),
       (limbs32Val ws / 2 ^ (32 * j)) % 2 ^ 32 = (ws[j]'hj).toNat := by
     intro ws
     induction ws with
@@ -479,7 +477,8 @@ private theorem scalar_bit_from_kWord (kC : List (BitVec 32)) (hkLen : kC.length
         2 ^ 32 * ((limbs32Val kC / 2 ^ (32 * (t / 32))) / 2 ^ 32) := by omega
     have hPow32 : 2 ^ 32 = 2 ^ (t % 32) * (2 * 2 ^ (31 - t % 32)) := by
       rw [← Nat.pow_succ', ← Nat.pow_add]
-      congr 1; omega
+      congr 1
+      omega
     conv => lhs; rw [hDivMod, hMod, hPow32, Nat.mul_assoc]
     rw [Nat.add_mul_div_left _ _ (Nat.pow_pos (by decide)), Nat.mul_assoc,
       Nat.add_mul_mod_self_left]
@@ -547,7 +546,7 @@ private theorem c0_kp_sub4 (w : Nat) (hw : 0 < w) (hw8 : w < 8) :
       0x0f6c#32 + BitVec.ofNat 32 (96 + 4 * (w - 1)) := by
   rcases w with _ | _ | _ | _ | _ | _ | _ | _ | _ <;> first | omega | decide
 
-private theorem and_0x7fffffff_eq (w : BitVec 32) :
+private theorem and_0x7fffffff_eq (w : W32) :
     w &&& 0x7fffffff#32 = (w <<< 1).ushiftRight 1 := by
   apply BitVec.eq_of_toNat_eq
   have h1 : (w &&& 0x7fffffff#32).toNat = w.toNat % 2 ^ 31 := by
@@ -560,28 +559,28 @@ private theorem and_0x7fffffff_eq (w : BitVec 32) :
     omega
   exact h1.trans h2.symm
 
-private theorem clampScalarWords_length {kW : List (BitVec 32)} (h : kW.length = 8) :
+private theorem clampScalarWords_length {kW : List W32} (h : kW.length = 8) :
     (clampScalarWords kW).length = 8 := by
   obtain ⟨w0, w1, w2, w3, w4, w5, w6, w7, rfl⟩ := list_len8_exists h; rfl
 
-private theorem limbs32Val_clampScalarWords {kW : List (BitVec 32)} (h : kW.length = 8) :
+private theorem limbs32Val_clampScalarWords {kW : List W32} (h : kW.length = 8) :
     limbs32Val (clampScalarWords kW) = clampScalarNat (limbs32Val kW) := by
   obtain ⟨w0, w1, w2, w3, w4, w5, w6, w7, rfl⟩ := list_len8_exists h
   dsimp only [clampScalarWords]
   rw [and_0x7fffffff_eq w7]
   exact clampScalarWords_eq w0 w1 w2 w3 w4 w5 w6 w7
 
-public theorem clearTopBitWords_length {uW : List (BitVec 32)} (h : uW.length = 8) :
+public theorem clearTopBitWords_length {uW : List W32} (h : uW.length = 8) :
     (clearTopBitWords uW).length = 8 := by
   obtain ⟨w0, w1, w2, w3, w4, w5, w6, w7, rfl⟩ := list_len8_exists h; rfl
 
-private theorem limbs32Val_clearTopBitWords_mod {uW : List (BitVec 32)} (h : uW.length = 8) :
+private theorem limbs32Val_clearTopBitWords_mod {uW : List W32} (h : uW.length = 8) :
     limbs32Val (clearTopBitWords uW) % p25519 = decodeUNat (limbs32Val uW) % p25519 := by
   obtain ⟨w0, w1, w2, w3, w4, w5, w6, w7, rfl⟩ := list_len8_exists h
   dsimp only [clearTopBitWords, decodeUNat]
   rw [and_0x7fffffff_eq w7, clearTopBitWords_eq w0 w1 w2 w3 w4 w5 w6 w7, Nat.mod_mod]
 
-private theorem bitvec_shl_shl1 (w : BitVec 32) (n : Nat) :
+private theorem bitvec_shl_shl1 (w : W32) (n : Nat) :
     (w <<< n) <<< 1 = w <<< (n + 1) := by
   apply BitVec.eq_of_toNat_eq
   simp only [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
@@ -589,7 +588,7 @@ private theorem bitvec_shl_shl1 (w : BitVec 32) (n : Nat) :
   exact Nat.mod_mul_mod ..
 
 private theorem ladder_round_3core
-    {kW uW : List (BitVec 32)} {clk0 : BitVec 30} {r : Nat} (hr : r < 255)
+    {kW uW : List W32} {clk0 : BitVec 30} {r : Nat} (hr : r < 255)
     {c0 c1 c2 : BioCoreState} {im0 im1 im2 : Imem}
     (hkLen : kW.length = 8) (huLen : uW.length = 8)
     (hld0 : c0Img.Loaded im0) (hld1 : c1Img.Loaded im1) (hld2 : c2Img.Loaded im2)
@@ -701,7 +700,8 @@ private theorem ladder_round_3core
     have h2 : ktNat = 0 ∨ ktNat = 1 := by dsimp only [ktNat]; omega
     dsimp only [swap1]
     rcases h1 with hs | hs <;> rcases h2 with hk | hk
-    all_goals rw [hs, hk]; decide
+    all_goals rw [hs, hk]
+    all_goals decide
   let mask := 0#32 - (BitVec.ofNat 32 st.swap ^^^ ktBv)
   let x2W := readWords im0 0x0f6c#32 8
   let x3W := readWords im1 0x0f9c#32 8
@@ -727,7 +727,6 @@ private theorem ladder_round_3core
     by_cases h1 : (254 - r) % 32 = 0
     · simp [h1]
     · simp [h1, show 1 < (254 - r) % 32 + 1 by omega]
-  -- 1. Execute Core 0 round `r`
   obtain ⟨aW, bW, eW, t2W, c0', im0', haLen, hbLen, heLen, ht2Len, hModA, hModB, hModE, hModT2,
     hModX2', he0, hld0', ht0', hp0', hpc0', hsp0', hKMem', hCyc', hSw', hEv0', hKw', hIn', hKp'⟩ :=
     c0_ladder_round_exec (c := c0) (im := im0) (kWord := kWord) (swapPrev :=
@@ -737,18 +736,15 @@ private theorem ladder_round_3core
       (x3W := x3W) (z2New := z2New)
       hld0 ht0 hp0 hpc0 hsp0 (by omega) (by omega) (by omega) (ladderEvBit_ne_zero r)
       hKw hIn hSw hKp hEv0 hx3Len
-  -- 2. Execute Core 2 with dummy `daW := z8` to extract deterministic `cbW`
   obtain ⟨cbW, _, _, hcbLen, _, he2Dum, _, _, _, _, _, _, _, _, _⟩ :=
     c2_ladder_round_exec (c := c2) (im := im2) (iter := 255 - r) (mask := mask)
       (evBit := ladderEvBit r) (x3New := x3New) (z2W := z2W) (bW := bW) (daW := z8)
       hld2 ht2 hp2 hpc2 hsp2 (by omega) (by omega) hIt2 hEv2
-  -- 3. Execute Core 1 round `r` with `cbW` to produce `daW`
   obtain ⟨daW, c1', im1', hdaLen, hModDa, he1, hld1', ht1', hp1', hpc1', hsp1', hIt1',
     hModX3', hModZ2'⟩ :=
     c1_ladder_round_exec (c := c1) (im := im1) (iter := 255 - r) (mask := mask)
       (x2W := x2W) (z3W := z3W) (aW := aW) (cbW := cbW) (t2W := t2W) (eW := eW)
       hld1 ht1 hp1 hpc1 hsp1 (by omega) (by omega) hIt1
-  -- 4. Execute Core 2 round `r` with real `daW`, and deduce `cbW' = cbW` by prefix determinism!
   obtain ⟨cbW', c2', im2', hcbLen', hModCb', he2', hld2', ht2', hp2', hpc2', hsp2',
     hX1_2', hIt2', hEv2', hModZ3'⟩ :=
     c2_ladder_round_exec (c := c2) (im := im2) (iter := 255 - r) (mask := mask)
@@ -756,7 +752,6 @@ private theorem ladder_round_3core
       hld2 ht2 hp2 hpc2 hsp2 (by omega) (by omega) hIt2 hEv2
   have hCbEq : cbW' = cbW := c2_ladder_cbW_eq he2' he2Dum hcbLen' hcbLen
   rw [hCbEq] at he2' hModCb' hcbLen' hModZ3'
-  -- 5. Algebraic congruence to `ladderBitStep` via `ladderArith_mod_congr`
   have hx2NewEq : x2New = if swap1 = 0 then x2W else x3W := by
     dsimp only [x2New, mask]; rw [hMaskEq]; exact limbs32Val_of_cswap hx2Len hx3Len hSw1Lt
   have hx3NewEq : x3New = if swap1 = 0 then x3W else x2W := by
@@ -792,7 +787,8 @@ private theorem ladder_round_3core
     have hy := Nat.mod_lt y p25519_pos3
     have hd := (Nat.mod_add_div y p25519).symm
     have h1 : (x + (p25519 - y % p25519)) + y = x + p25519 * (y / p25519 + 1) := by
-      rw [Nat.mul_add, Nat.mul_one]; omega
+      rw [Nat.mul_add, Nat.mul_one]
+      omega
     rw [h1, Nat.add_mul_mod_self_left]
   have hArith := ladderArith_mod_congr
     (x1 := limbs32Val x1W) (x2 := limbs32Val x2New) (z2 := limbs32Val z2New)
@@ -832,7 +828,7 @@ private theorem ladder_round_3core
     dsimp only [ladderArith, feMul, feSqr]
     exact ⟨Nat.mod_mod _ _, Nat.mod_mod _ _, Nat.mod_mod _ _, Nat.mod_mod _ _⟩
   rw [hTailEq] at he0 hpc0' hKw' hIn' hKp'
-  have hPc0Eq : (if c0LadderTailKind r = 2 then (0x0df8#32 : BitVec 32) else 0x0bc8#32) =
+  have hPc0Eq : (if c0LadderTailKind r = 2 then (0x0df8#32 : W32) else 0x0bc8#32) =
       if r = 254 then 0x0df8#32 else 0x0bc8#32 := by
     unfold c0LadderTailKind
     by_cases h254 : r = 254
@@ -843,10 +839,10 @@ private theorem ladder_round_3core
       · split
         · simp
         · simp
-  have hPc1Eq : (if 255 - r = 1 then (0x0f00#32 : BitVec 32) else 0x0c28#32) =
+  have hPc1Eq : (if 255 - r = 1 then (0x0f00#32 : W32) else 0x0c28#32) =
       if r = 254 then 0x0f00#32 else 0x0c28#32 := by
     by_cases h254 : r = 254 <;> simp [h254, show 255 - r = 1 ↔ r = 254 by omega]
-  have hPc2Eq : (if 255 - r = 1 then (0x0d0c#32 : BitVec 32) else 0x0a90#32) =
+  have hPc2Eq : (if 255 - r = 1 then (0x0d0c#32 : W32) else 0x0a90#32) =
       if r = 254 then 0x0d0c#32 else 0x0a90#32 := by
     by_cases h254 : r = 254 <;> simp [h254, show 255 - r = 1 ↔ r = 254 by omega]
   refine ⟨⟨mask, x2W, x3W, z2W, z3W, x3New, z2New, aW, bW, eW, t2W, daW, cbW⟩,
@@ -926,7 +922,7 @@ public theorem ofFn_succ_append {α : Type} (n : Nat) (f : Fin (n + 1) → α) :
       simp
 
 public theorem ladder_prefix_exec
-    {kW uW : List (BitVec 32)} {clk0 : BitVec 30}
+    {kW uW : List W32} {clk0 : BitVec 30}
     (hkLen : kW.length = 8) (huLen : uW.length = 8)
     {c0 c1 c2 : BioCoreState} {im0 im1 im2 : Imem}
     (hld0 : c0Img.Loaded im0) (hld1 : c1Img.Loaded im1) (hld2 : c2Img.Loaded im2)
@@ -1060,6 +1056,5 @@ public theorem ladder_prefix_exec
     · rw [ofFn_succ_append, List.flatten_append, List.flatten_singleton]
       simp only [rds', Fin.is_lt, ↓reduceDIte, Nat.lt_irrefl]
       exact he2A.trans he2B
-
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_3Bio

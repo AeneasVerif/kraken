@@ -10,17 +10,6 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio.Core1
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio.Core2Driver
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio.Core3Driver
 
-/-!
-# 4-Core X25519 Global FIFO Streams, Secret-Independent IO Tokens & `TokListMatch`
-
-Constructs the global FIFO word streams `x4Stream k u : FifoId → List (Option (BitVec 32))` and
-secret-independent IO token sequences `x4Toks : CoreId → List IoTok` across all 4 cores (`c0..c3`),
-proving:
-1. Exact `TokListMatch (x4Stream k u) (x4Toks cid) (ioOps (x4FullTr k u cid))` for all 4 cores.
-2. Secret-independent `ioFlags (x4FullTr k u cid) = x4FullFlags cid`.
-3. Core 0's trace ends in `(0x0f0a#32, .halt)`.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio
@@ -31,42 +20,36 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa
 
 /-! ## 1. Combined Full-Trace & Secret-Independent PC/Flag Accessors -/
 
-/-- Unified per-core full IO trace for inputs `(k, u)`. -/
-def x4FullTr (k u : List (BitVec 32)) (cid : CoreId) : List (BitVec 32 × BioIoOp) :=
+def x4FullTr (k u : List W32) (cid : CoreId) : List (W32 × BioIoOp) :=
   match cid.val with
   | 0 => c0FullTr k u
   | 1 => c1FullTr k u
   | 2 => c2FullTr k u
   | _ => c3FullTr k u
 
-/-- Secret-independent PC sequence for core `cid`. -/
-def x4FullPcs (cid : CoreId) : List (BitVec 32) :=
+def x4FullPcs (cid : CoreId) : List W32 :=
   match cid.val with
   | 0 => c0FullPcs
   | 1 => c1FullPcs
   | 2 => c2FullPcs
   | _ => c3FullPcs
 
-/-- Secret-independent end PC for core `cid`. -/
-def x4EndPc (cid : CoreId) : BitVec 32 :=
+def x4EndPc (cid : CoreId) : W32 :=
   match cid.val with
   | 0 => 0x0f0a#32
   | 1 => 0x0ec0#32
   | 2 => 0x0ef6#32
   | _ => 0x0f3c#32
 
-/-- Secret-independent IO-op boolean mask for core `cid`. -/
 def x4FullFlags (cid : CoreId) : List Bool :=
   ioFlags (x4FullTr (List.replicate 8 0#32) (List.replicate 8 0#32) cid)
 
-/-- Rotate an 8-limb list so limb 7 comes first: `[x7, x0, x1, x2, x3, x4, x5, x6]`. -/
-def rot7 (xs : List (BitVec 32)) : List (BitVec 32) :=
+def rot7 (xs : List W32) : List W32 :=
   [xs.getD 7 0#32, xs.getD 0 0#32, xs.getD 1 0#32, xs.getD 2 0#32,
    xs.getD 3 0#32, xs.getD 4 0#32, xs.getD 5 0#32, xs.getD 6 0#32]
 
 /-! ## 2. Global FIFO Word Streams (`x4Stream`) -/
 
-/-- Base global FIFO stream indices for each phase. -/
 def x4BaseInit : Vec4 Nat := ⟨0, 0, 0, 0⟩
 def x4BaseLad (r : Nat) : Vec4 Nat := ⟨8 + 27 * r, 16 + 35 * r, 8 + 36 * r, 8 + 44 * r⟩
 def x4BaseFin : Vec4 Nat := x4BaseLad 255
@@ -87,14 +70,14 @@ def ladStreamChunk (st : Ladder4State) (rd : Ladder4Round) (fid : FifoId) :
       [rd.tSq.getD 2 0#32, rd.tSq.getD 3 0#32, rd.tSq.getD 4 0#32]
   | _ => [rd.mask] ++ st.z2 ++ rot7 rd.x3s ++ rd.B ++ rot7 rd.DA ++ rd.rHi).map some
 
-def ladLoopStream (k' u' : List (BitVec 32)) :
+def ladLoopStream (k' u' : List W32) :
     Nat → Ladder4State → FifoId → List (Option (BitVec 32))
   | 0, _, _ => []
   | n + 1, st, fid =>
     let rd := ladder4Round u' (scalarBitMask k' n) st
     ladStreamChunk st rd fid ++ ladLoopStream k' u' n rd.next fid
 
-def finStreamChunk (st255 : Ladder4State) (z2f z2fr : List (BitVec 32)) (fid : FifoId) :
+def finStreamChunk (st255 : Ladder4State) (z2f z2fr : List W32) (fid : FifoId) :
     List (Option (BitVec 32)) :=
   (match fid.val with
   | 0 => st255.x3 ++ z2f
@@ -113,13 +96,13 @@ def sgRoundStreamChunk (r : Nat) (rd : Sg4Round) (fid : FifoId) : List (Option (
          rd.next.g.getD 0 0#32, rd.next.g.getD 1 0#32]
       else []).map some
 
-def sgLoopStream (z2fr : List (BitVec 32)) : Nat → FifoId → List (Option (BitVec 32))
+def sgLoopStream (z2fr : List W32) : Nat → FifoId → List (Option (BitVec 32))
   | 0, _ => []
   | r + 1, fid =>
     let st := sg4Run z2fr r
     sgLoopStream z2fr r fid ++ sgRoundStreamChunk r (sg4Step r st) fid
 
-def lastStreamChunk (k u : List (BitVec 32)) (fid : FifoId) : List (Option (BitVec 32)) :=
+def lastStreamChunk (k u : List W32) (fid : FifoId) : List (Option (BitVec 32)) :=
   let k' := clampK4 k
   let u' := clearU4 u
   let z2fr := feFreeze8 (ladder4FinalZ2 k' u')
@@ -133,8 +116,7 @@ def lastStreamChunk (k u : List (BitVec 32)) (fid : FifoId) : List (Option (BitV
   | 2 => some ds.2.1 :: some ds.2.2.1 :: (protocol4Out k u).map some
   | _ => sf.2.map some ++ [none]
 
-/-- Complete global FIFO word stream for `x25519_4bio` on inputs `(k, u)`. -/
-def x4Stream (k u : List (BitVec 32)) (fid : FifoId) : List (Option (BitVec 32)) :=
+def x4Stream (k u : List W32) (fid : FifoId) : List (Option (BitVec 32)) :=
   let k' := clampK4 k
   let u' := clearU4 u
   let st255 := ladder4After255 k' u'
@@ -174,7 +156,6 @@ def initToks (cid : CoreId) : List IoTok :=
   | 2 => popRange 2 0 8
   | _ => popRange 3 0 8
 
-/-- Single ladder-round token template for iteration `iter` at FIFO base `b`. -/
 def ladRoundToks (iter : Nat) (b : Vec4 Nat) (cid : CoreId) : List IoTok :=
   match cid.val with
   | 0 =>
@@ -291,7 +272,6 @@ def sgLastToks (cid : CoreId) : List IoTok :=
   | 2 => [.pop 2 b.e2, .pop 2 (b.e2 + 1)] ++ pushRange 3 b.e3 8
   | _ => []
 
-/-- Complete secret-independent IO token sequence for core `cid`. -/
 def x4Toks (cid : CoreId) : List IoTok :=
   initToks cid ++ ladLoopToks 255 0 cid ++ finInitToks cid ++ sgLoopToks 19 cid ++ sgLastToks cid
 
@@ -299,13 +279,13 @@ end
 
 /-! ## 4. Pure Subroutine `ioOps` & `ioFlags` Lemmas -/
 
-private theorem ioOps_pure_map {α : Type} (f : α → BitVec 32) (l : List α) :
+private theorem ioOps_pure_map {α : Type} (f : α → W32) (l : List α) :
     ioOps (l.map fun a => (f a, BioIoOp.pure)) = [] := by
   induction l with
   | nil => rfl
   | cons _ _ ih => simp [ioOps, isIoOp]
 
-private theorem ioOps_replicate_pure (n : Nat) (tr : List (BitVec 32 × BioIoOp))
+private theorem ioOps_replicate_pure (n : Nat) (tr : List (W32 × BioIoOp))
     (h : ioOps tr = []) : ioOps (List.replicate n tr).flatten = [] := by
   induction n with
   | zero => rfl
@@ -323,19 +303,23 @@ private theorem ioOps_feSqr012Tr (cid : CoreId) : ioOps (feSqr012Tr cid) = [] :=
 
 private theorem ioOps_p1Loop7Tr (base : Nat) : ioOps (p1Loop7Tr base) = [] := by
   unfold p1Loop7Tr p1Step3Tr
-  simp only [ioOps_append, ioOps_pure_map, List.append_nil]; rfl
+  simp only [ioOps_append, ioOps_pure_map, List.append_nil]
+  rfl
 
 private theorem ioOps_p2Loop7Tr (base : Nat) : ioOps (p2Loop7Tr base) = [] := by
   unfold p2Loop7Tr p2Step3Tr
-  simp only [ioOps_append, ioOps_pure_map, List.append_nil]; rfl
+  simp only [ioOps_append, ioOps_pure_map, List.append_nil]
+  rfl
 
 private theorem ioOps_p1Loop8Tr (base : Nat) : ioOps (p1Loop8Tr base) = [] := by
   unfold p1Loop8Tr p1Step4Tr
-  simp only [ioOps_append, ioOps_pure_map, List.append_nil]; rfl
+  simp only [ioOps_append, ioOps_pure_map, List.append_nil]
+  rfl
 
 private theorem ioOps_p2Loop8Tr (base : Nat) : ioOps (p2Loop8Tr base) = [] := by
   unfold p2Loop8Tr p2Step4Tr
-  simp only [ioOps_append, ioOps_pure_map, List.append_nil]; rfl
+  simp only [ioOps_append, ioOps_pure_map, List.append_nil]
+  rfl
 
 private theorem ioOps_c1FeMulTr : ioOps c1FeMulTr = [] := by
   unfold c1FeMulTr
@@ -375,8 +359,9 @@ private theorem ioOps_c0DivstepsNTr (n : Nat) : ioOps (c0DivstepsNTr n) = [] := 
 
 private theorem ioOps_c1SgUpdateFgTr (nU : Nat) : ioOps (c1SgUpdateFgTr nU) = [] := by
   unfold c1SgUpdateFgTr
-  have hiter : ∀ a b c : List (BitVec 32), ioOps (purePcs a ++ purePcs b ++ purePcs c) = [] := by
-    intro a b c; simp only [ioOps_append, ioOps_purePcs, List.append_nil]
+  have hiter : ∀ a b c : List W32, ioOps (purePcs a ++ purePcs b ++ purePcs c) = [] := by
+    intro a b c
+    simp only [ioOps_append, ioOps_purePcs, List.append_nil]
   simp only [ioOps_append, ioOps_purePcs, ioOps_replicate_pure _ _ (hiter _ _ _), List.append_nil]
 
 private theorem ioOps_c2SgUpdateDeTr : ioOps c2SgUpdateDeTr = [] := by
@@ -384,21 +369,21 @@ private theorem ioOps_c2SgUpdateDeTr : ioOps c2SgUpdateDeTr = [] := by
   simp only [ioOps_append, ioOps_purePcs, ioOps_replicate_pure _ _ (ioOps_purePcs _),
     List.append_nil]
 
-private theorem ioOps_cswap2xTr (pc : Nat) (pf gf : FifoId) (a b : List (BitVec 32))
+private theorem ioOps_cswap2xTr (pc : Nat) (pf gf : FifoId) (a b : List W32)
     (ha : a.length = 8) (hb : b.length = 8) :
     ioOps (cswap2xTr pc pf gf a b) =
       (List.zipWith (fun x y => [BioIoOp.fifoPush pf x, BioIoOp.fifoPop gf y]) a b).flatten := by
   match a, ha, b, hb with
   | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ => rfl
 
-private theorem ioOps_c2Cswap8Tr (x3 x2 : List (BitVec 32)) (h3 : x3.length = 8) (h2 : x2.length =
+private theorem ioOps_c2Cswap8Tr (x3 x2 : List W32) (h3 : x3.length = 8) (h2 : x2.length =
     8) :
     ioOps (c2Cswap8Tr x3 x2) =
       (List.zipWith (fun x y => [BioIoOp.fifoPush 0 x, BioIoOp.fifoPop 2 y]) x3 x2).flatten := by
   match x3, h3, x2, h2 with
   | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ => rfl
 
-private theorem ioOps_c0FeAddX16HeadTr (x2 z2 a : List (BitVec 32)) (evM : BitVec 32)
+private theorem ioOps_c0FeAddX16HeadTr (x2 z2 a : List W32) (evM : W32)
     (hx : x2.length = 8) (hz : z2.length = 8) (ha : a.length = 8) :
     ioOps (c0FeAddX16HeadTr x2 z2 a evM) =
       [.fifoPop 0 (z2.getD 7 0#32), .fifoPush 1 (x2.getD 7 0#32),
@@ -413,7 +398,7 @@ private theorem ioOps_c0FeAddX16HeadTr (x2 z2 a : List (BitVec 32)) (evM : BitVe
   match x2, hx, z2, hz, a, ha with
   | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ => rfl
 
-private theorem ioOps_c1FeSubX17HeadTr (x2 z2 b : List (BitVec 32)) (evM : BitVec 32)
+private theorem ioOps_c1FeSubX17HeadTr (x2 z2 b : List W32) (evM : W32)
     (hx : x2.length = 8) (hz : z2.length = 8) (hb : b.length = 8) :
     ioOps (c1FeSubX17HeadTr x2 z2 b evM) =
       [.fifoPush 0 (z2.getD 7 0#32), .fifoPop 1 (x2.getD 7 0#32),
@@ -428,7 +413,7 @@ private theorem ioOps_c1FeSubX17HeadTr (x2 z2 b : List (BitVec 32)) (evM : BitVe
   match x2, hx, z2, hz, b, hb with
   | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ => rfl
 
-private theorem ioOps_c2FeSubX18BTr (a b : List (BitVec 32)) (ha : a.length = 8) (hb : b.length =
+private theorem ioOps_c2FeSubX18BTr (a b : List W32) (ha : a.length = 8) (hb : b.length =
     8) :
     ioOps (c2FeSubX18BTr a b) =
       [.fifoPop 2 (b.getD 7 0#32), .fifoPush 3 (a.getD 7 0#32),
@@ -442,7 +427,7 @@ private theorem ioOps_c2FeSubX18BTr (a b : List (BitVec 32)) (ha : a.length = 8)
   match a, ha, b, hb with
   | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ => rfl
 
-private theorem ioOps_c3FeAddX19Tr (b a : List (BitVec 32)) (evB : BitVec 24)
+private theorem ioOps_c3FeAddX19Tr (b a : List W32) (evB : BitVec 24)
     (hb : b.length = 8) (ha : a.length = 8) :
     ioOps (c3FeAddX19Tr b a evB) =
       [.fifoPush 2 (b.getD 7 0#32), .fifoPop 3 (a.getD 7 0#32),
@@ -457,7 +442,7 @@ private theorem ioOps_c3FeAddX19Tr (b a : List (BitVec 32)) (evB : BitVec 24)
   match b, hb, a, ha with
   | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ => rfl
 
-private theorem ioOps_c2FeAddX18HeadTr (da cb : List (BitVec 32))
+private theorem ioOps_c2FeAddX18HeadTr (da cb : List W32)
     (ha : da.length = 8) (hb : cb.length = 8) :
     ioOps (c2FeAddX18HeadTr da cb) =
       [.fifoPush 3 (da.getD 7 0#32), .fifoPop 2 (cb.getD 7 0#32),
@@ -471,7 +456,7 @@ private theorem ioOps_c2FeAddX18HeadTr (da cb : List (BitVec 32))
   match da, ha, cb, hb with
   | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ => rfl
 
-private theorem ioOps_c3FeSubX19AHeadTr (da cb : List (BitVec 32))
+private theorem ioOps_c3FeSubX19AHeadTr (da cb : List W32)
     (ha : da.length = 8) (hb : cb.length = 8) :
     ioOps (c3FeSubX19AHeadTr da cb) =
       [.fifoPop 3 (da.getD 7 0#32), .fifoPush 2 (cb.getD 7 0#32),
@@ -485,7 +470,7 @@ private theorem ioOps_c3FeSubX19AHeadTr (da cb : List (BitVec 32))
   match da, ha, cb, hb with
   | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ => rfl
 
-private theorem ioOps_c0FeMulTr (a : List (BitVec 32)) (ha : a.length = 8) :
+private theorem ioOps_c0FeMulTr (a : List W32) (ha : a.length = 8) :
     ioOps (c0FeMulTr a) = a.map (.fifoPop 0) := by
   match a, ha with
   | [_, _, _, _, _, _, _, _], _ =>
@@ -493,7 +478,7 @@ private theorem ioOps_c0FeMulTr (a : List (BitVec 32)) (ha : a.length = 8) :
     simp only [ioOps_append, ioOps_purePcs, ioOps_p2Loop7Tr, ioOps_reduce512Tr, List.append_nil]
     rfl
 
-private theorem ioOps_c2FeMulTr (a : List (BitVec 32)) (ha : a.length = 8) :
+private theorem ioOps_c2FeMulTr (a : List W32) (ha : a.length = 8) :
     ioOps (c2FeMulTr a) = a.map (.fifoPop 2) := by
   match a, ha with
   | [_, _, _, _, _, _, _, _], _ =>
@@ -501,7 +486,7 @@ private theorem ioOps_c2FeMulTr (a : List (BitVec 32)) (ha : a.length = 8) :
     simp only [ioOps_append, ioOps_purePcs, ioOps_pure_map, ioOps_p1Loop7Tr, ioOps_p2Loop7Tr,
       ioOps_reduce512Tr, List.append_nil]; rfl
 
-private theorem ioOps_c3FeMulTr (a : List (BitVec 32)) (ha : a.length = 8) :
+private theorem ioOps_c3FeMulTr (a : List W32) (ha : a.length = 8) :
     ioOps (c3FeMulTr a) = a.map (.fifoPop 3) := by
   match a, ha with
   | [_, _, _, _, _, _, _, _], _ =>
@@ -509,25 +494,27 @@ private theorem ioOps_c3FeMulTr (a : List (BitVec 32)) (ha : a.length = 8) :
     simp only [ioOps_append, ioOps_purePcs, ioOps_pure_map, ioOps_p1Loop7Tr, ioOps_p2Loop7Tr,
       ioOps_c3Reduce512Tr, List.append_nil]; rfl
 
-private theorem ioOps_c3FeSqrStreamTTr (t : List (BitVec 32)) (ht : t.length = 8) :
+private theorem ioOps_c3FeSqrStreamTTr (t : List W32) (ht : t.length = 8) :
     ioOps (c3FeSqrStreamTTr t) =
       [.fifoPush 2 (t.getD 2 0#32), .fifoPush 2 (t.getD 3 0#32), .fifoPush 2 (t.getD 4 0#32),
        .fifoPush 0 (t.getD 5 0#32), .fifoPush 0 (t.getD 6 0#32), .fifoPush 0 (t.getD 7 0#32)] := by
   match t, ht with
   | [_, _, _, _, _, _, _, _], _ =>
     unfold c3FeSqrStreamTTr c3RedStreamTTr
-    simp only [ioOps_append, ioOps_purePcs, ioOps_feSqrBodyTr, List.append_nil]; rfl
+    simp only [ioOps_append, ioOps_purePcs, ioOps_feSqrBodyTr, List.append_nil]
+    rfl
 
-private theorem ioOps_mul3RowsTr (base : Nat) (gf pf : FifoId) (b0 b1 b2 : BitVec 32)
-    (outs : List (BitVec 32)) (ho : outs.length = 11) :
+private theorem ioOps_mul3RowsTr (base : Nat) (gf pf : FifoId) (b0 b1 b2 : W32)
+    (outs : List W32) (ho : outs.length = 11) :
     ioOps (mul3RowsTr base gf pf b0 b1 b2 outs) =
       [.fifoPop gf b0, .fifoPop gf b1, .fifoPop gf b2] ++ outs.map (.fifoPush pf) := by
   match outs, ho with
   | [_, _, _, _, _, _, _, _, _, _, _], _ =>
     unfold mul3RowsTr
-    simp only [ioOps_append, ioOps_purePcs, List.append_nil]; rfl
+    simp only [ioOps_append, ioOps_purePcs, List.append_nil]
+    rfl
 
-private theorem ioOps_c3MulLo2Tr (rMid rHi : List (BitVec 32))
+private theorem ioOps_c3MulLo2Tr (rMid rHi : List W32)
     (hm : rMid.length = 11) (hh : rHi.length = 11) :
     ioOps (c3MulLo2Tr rMid rHi) =
       [.fifoPop 1 (rMid.getD 0 0#32), .fifoPop 1 (rMid.getD 1 0#32), .fifoPop 1 (rMid.getD 2 0#32),
@@ -544,12 +531,13 @@ private theorem ioOps_c3MulLo2Tr (rMid rHi : List (BitVec 32))
   match rMid, hm, rHi, hh with
   | [_, _, _, _, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _, _, _, _], _ =>
     unfold c3MulLo2Tr lo2W2Tr lo2M1Tr lo2M2Tr lo2HiTr
-    simp only [ioOps_append, ioOps_purePcs, ioOps_c3Reduce512Tr, List.append_nil]; rfl
+    simp only [ioOps_append, ioOps_purePcs, ioOps_c3Reduce512Tr, List.append_nil]
+    rfl
 
 /-! ## 5. Stream Length & Lookup Lemmas -/
 
-private theorem ladStreamChunk_length {u' : List (BitVec 32)} (hu : u'.length = 8)
-    {kt : BitVec 32} {st : Ladder4State}
+private theorem ladStreamChunk_length {u' : List W32} (hu : u'.length = 8)
+    {kt : W32} {st : Ladder4State}
     (hx2 : st.x2.length = 8) (hz2 : st.z2.length = 8)
     (hx3 : st.x3.length = 8) (hz3 : st.z3.length = 8) (fid : FifoId) :
     (ladStreamChunk st (ladder4Round u' kt st) fid).length =
@@ -562,7 +550,7 @@ private theorem ladStreamChunk_length {u' : List (BitVec 32)} (hu : u'.length = 
   | 2, _ => simp [ladStreamChunk, rot7, hx2, hl.2.2.2.2.1]
   | 3, _ => simp [ladStreamChunk, rot7, hz2, hl.2.2.2.2.2.1, hl.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
 
-private theorem ladLoopStream_length (n : Nat) {k' u' : List (BitVec 32)} (hu : u'.length = 8) :
+private theorem ladLoopStream_length (n : Nat) {k' u' : List W32} (hu : u'.length = 8) :
     ∀ {st : Ladder4State},
       st.x2.length = 8 → st.z2.length = 8 → st.x3.length = 8 → st.z3.length = 8 →
       ∀ fid : FifoId,
@@ -585,7 +573,7 @@ private theorem fid2_val : (2 : FifoId).val = 2 := rfl
 private theorem fid3_val : (3 : FifoId).val = 3 := rfl
 
 private theorem sgLoopStream_length (n : Nat) (hn : n ≤
-    19) (z2fr : List (BitVec 32)) (fid : FifoId) :
+    19) (z2fr : List W32) (fid : FifoId) :
     (sgLoopStream z2fr n fid).length =
       match fid.val with
       | 0 => n
@@ -606,7 +594,8 @@ private theorem sgLoopStream_length (n : Nat) (hn : n ≤
       by_cases hk : k < 18
       · simp [sgRoundStreamChunk, hk, show k ≤ 18 by omega, show k + 1 ≤ 18 by omega]; omega
       · have hke : k = 18 := by omega
-        subst hke; simp [sgRoundStreamChunk]
+        subst hke
+        simp [sgRoundStreamChunk]
 
 private theorem getD_append_left' {α : Type} {a b : List α} {i : Nat} {d : α} (h : i < a.length) :
     (a ++ b).getD i d = a.getD i d := by
@@ -622,10 +611,11 @@ private theorem getD_map_some {α : Type} {l : List α} {i : Nat} (h : i < l.len
 
 private theorem getD_map_some_eq {α : Type} (d : α) {l : List α} {i : Nat} (h : i < l.length) :
     (l.map some).getD i none = some (l.getD i d) := by
-  rw [getD_map_some h, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h]; rfl
+  rw [getD_map_some h, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h]
+  rfl
 
 private theorem tokListMatch_pushRange {S : FifoId → List (Option (BitVec 32))} {fid : FifoId}
-    {base : Nat} {ws : List (BitVec 32)}
+    {base : Nat} {ws : List W32}
     (h : ∀ i (hi : i < ws.length), (S fid).getD (base + i) none = some (ws[i]'hi)) :
     TokListMatch S (pushRange fid base ws.length) (ws.map (.fifoPush fid)) := by
   refine ⟨by simp [pushRange], fun i hi1 hi2 => ?_⟩
@@ -634,7 +624,7 @@ private theorem tokListMatch_pushRange {S : FifoId → List (Option (BitVec 32))
   exact ⟨trivial, by simpa only [List.getD_eq_getElem?_getD] using h i hlt⟩
 
 private theorem tokListMatch_popRange {S : FifoId → List (Option (BitVec 32))} {fid : FifoId}
-    {base : Nat} {ws : List (BitVec 32)}
+    {base : Nat} {ws : List W32}
     (h : ∀ i (hi : i < ws.length), (S fid).getD (base + i) none = some (ws[i]'hi)) :
     TokListMatch S (popRange fid base ws.length) (ws.map (.fifoPop fid)) := by
   refine ⟨by simp [popRange], fun i hi1 hi2 => ?_⟩
@@ -645,15 +635,13 @@ private theorem tokListMatch_popRange {S : FifoId → List (Option (BitVec 32))}
 private theorem tlm_halt {S : FifoId → List (Option (BitVec 32))} :
     TokListMatch S [.halt] [.halt] := tokListMatch_cons trivial (tokListMatch_nil S)
 
-
-
 private theorem tlm_push {S : FifoId → List (Option (BitVec 32))} {fid : FifoId} {idx : Nat}
-    {v : BitVec 32} {ts ops} (hv : (S fid).getD idx none = some v) (h : TokListMatch S ts ops) :
+    {v : W32} {ts ops} (hv : (S fid).getD idx none = some v) (h : TokListMatch S ts ops) :
     TokListMatch S (.push fid idx :: ts) (.fifoPush fid v :: ops) :=
   tokListMatch_cons ⟨rfl, hv⟩ h
 
 private theorem tlm_pop {S : FifoId → List (Option (BitVec 32))} {fid : FifoId} {idx : Nat}
-    {v : BitVec 32} {ts ops} (hv : (S fid).getD idx none = some v) (h : TokListMatch S ts ops) :
+    {v : W32} {ts ops} (hv : (S fid).getD idx none = some v) (h : TokListMatch S ts ops) :
     TokListMatch S (.pop fid idx :: ts) (.fifoPop fid v :: ops) :=
   tokListMatch_cons ⟨rfl, hv⟩ h
 
@@ -664,13 +652,13 @@ private theorem tlm_pushAny {S : FifoId → List (Option (BitVec 32))} {fid : Fi
   tokListMatch_cons ⟨rfl, hlt, hn⟩ h
 
 private theorem tlm_pushRangeN {S : FifoId → List (Option (BitVec 32))} (fid : FifoId)
-    (base n : Nat) (ws : List (BitVec 32)) (hws : ws.length = n)
+    (base n : Nat) (ws : List W32) (hws : ws.length = n)
     (h : ∀ i (hi : i < n), (S fid).getD (base + i) none = some (ws[i]'(hws ▸ hi))) :
     TokListMatch S (pushRange fid base n) (ws.map (.fifoPush fid)) :=
   hws ▸ tokListMatch_pushRange (fun i hi => h i (hws ▸ hi))
 
 private theorem tlm_popRangeN {S : FifoId → List (Option (BitVec 32))} (fid : FifoId)
-    (base n : Nat) (ws : List (BitVec 32)) (hws : ws.length = n)
+    (base n : Nat) (ws : List W32) (hws : ws.length = n)
     (h : ∀ i (hi : i < n), (S fid).getD (base + i) none = some (ws[i]'(hws ▸ hi))) :
     TokListMatch S (popRange fid base n) (ws.map (.fifoPop fid)) :=
   hws ▸ tokListMatch_popRange (fun i hi => h i (hws ▸ hi))
@@ -683,12 +671,12 @@ private theorem tlm_evClr {S : FifoId → List (Option (BitVec 32))} (m : BitVec
     (h : TokListMatch S ts ops) : TokListMatch S (.evClr m :: ts) (.evClr m :: ops) :=
   tokListMatch_cons rfl h
 
-private theorem tlm_evWait {S : FifoId → List (Option (BitVec 32))} (m : BitVec 32) {ts ops}
+private theorem tlm_evWait {S : FifoId → List (Option (BitVec 32))} (m : W32) {ts ops}
     (h : TokListMatch S ts ops) : TokListMatch S (.evWait m :: ts) (.evWait m :: ops) :=
   tokListMatch_cons rfl h
 
 private theorem tokListMatch_altPushPop {S : FifoId → List (Option (BitVec 32))} {pf gf : FifoId}
-    {pb gb : Nat} {a b : List (BitVec 32)} (ha : a.length = 8) (hb : b.length = 8)
+    {pb gb : Nat} {a b : List W32} (ha : a.length = 8) (hb : b.length = 8)
     (hpa : ∀ i (hi : i < 8), (S pf).getD (pb + i) none = some (a[i]'(ha ▸ hi)))
     (hgb : ∀ i (hi : i < 8), (S gf).getD (gb + i) none = some (b[i]'(hb ▸ hi))) :
     TokListMatch S (altPushPop pf gf pb gb 8)
@@ -709,7 +697,7 @@ private theorem tokListMatch_altPushPop {S : FifoId → List (Option (BitVec 32)
       (tokListMatch_nil S))))))))))))))))
 
 private theorem tokListMatch_altPopPush {S : FifoId → List (Option (BitVec 32))} {gf pf : FifoId}
-    {gb pb : Nat} {a b : List (BitVec 32)} (ha : a.length = 8) (hb : b.length = 8)
+    {gb pb : Nat} {a b : List W32} (ha : a.length = 8) (hb : b.length = 8)
     (hga : ∀ i (hi : i < 8), (S gf).getD (gb + i) none = some (a[i]'(ha ▸ hi)))
     (hpb : ∀ i (hi : i < 8), (S pf).getD (pb + i) none = some (b[i]'(hb ▸ hi))) :
     TokListMatch S (altPopPush gf pf gb pb 8)
@@ -738,7 +726,7 @@ private theorem stream_get_slice {S : List (Option (BitVec 32))} {pref mid suff 
   rw [hS, List.append_assoc, getD_append_right' (Nat.le_add_right _ _),
     Nat.add_sub_cancel_left, getD_append_left' hi]
 
-private theorem x4Stream_init_slice (k u : List (BitVec 32)) (hk : k.length = 8) (hu : u.length =
+private theorem x4Stream_init_slice (k u : List W32) (hk : k.length = 8) (hu : u.length =
     8) :
     (∀ i (hi : i < 8), (x4Stream k u 0).getD i none = some (k[i]'(hk ▸ hi))) ∧
     (∀ i (hi : i < 8), (x4Stream k u 1).getD i none = some (u[i]'(hu ▸ hi))) ∧
@@ -765,7 +753,7 @@ private theorem x4Stream_init_slice (k u : List (BitVec 32)) (hk : k.length = 8)
   · unfold x4Stream; simp only [fid3_val, List.append_assoc]
     rw [getD_append_left' (by simp [hu']; omega), getD_map_some (hu' ▸ hi)]
 
-private theorem tokListMatch_init (k u : List (BitVec 32)) (hk : k.length = 8) (hu : u.length = 8)
+private theorem tokListMatch_init (k u : List W32) (hk : k.length = 8) (hu : u.length = 8)
     (cid : CoreId) :
     TokListMatch (x4Stream k u) (initToks cid)
       (ioOps (match cid.val with
@@ -924,7 +912,7 @@ private theorem ladChunk_getD_0 {S : List (Option (BitVec 32))} {b : Nat}
     S.getD (b + 24) none = some (rd.tSq.getD 5 0#32) ∧
     S.getD (b + 25) none = some (rd.tSq.getD 6 0#32) ∧
     S.getD (b + 26) none = some (rd.tSq.getD 7 0#32) := by
-  have hlen : ∀ {xs : List (BitVec 32)} {i : Nat} (hi : i < xs.length),
+  have hlen : ∀ {xs : List W32} {i : Nat} (hi : i < xs.length),
       (xs.map some).getD i none = some (xs[i]'hi) := fun hi => getD_map_some hi
   have hr : (rot7 rd.z2s).length = 8 := rfl
   refine ⟨fun i hi => ?_, fun i hi => ?_, fun i hi => ?_, ?_, ?_, ?_⟩
@@ -932,13 +920,15 @@ private theorem ladChunk_getD_0 {S : List (Option (BitVec 32))} {b : Nat}
     simp only [fid0_val, List.map_append, List.append_assoc]
     rw [getD_append_left' (by simp [hx3]; omega), hlen (hx3 ▸ hi)]
   · rw [show b + 8 + i = b + (8 + i) by omega, hS (8 + i) (by omega)]
-    unfold ladStreamChunk; simp only [fid0_val, List.map_append, List.append_assoc]
+    unfold ladStreamChunk
+    simp only [fid0_val, List.map_append, List.append_assoc]
     rw [getD_append_right' (by simp [hx3]; try omega), show (st.x3.map some).length =
       8 by simp [hx3],
       Nat.add_sub_cancel_left, getD_append_left' (by simp [hr]; omega), getD_map_some_eq 0#32 (hr ▸
         hi)]
   · rw [show b + 16 + i = b + (16 + i) by omega, hS (16 + i) (by omega)]
-    unfold ladStreamChunk; simp only [fid0_val, List.map_append, List.append_assoc]
+    unfold ladStreamChunk
+    simp only [fid0_val, List.map_append, List.append_assoc]
     rw [getD_append_right' (by simp [hx3]; try omega), show (st.x3.map some).length =
       8 by simp [hx3],
       getD_append_right' (by simp [hr]; try omega), show ((rot7 rd.z2s).map some).length =
@@ -983,13 +973,15 @@ private theorem ladChunk_getD_1 {S : List (Option (BitVec 32))} {b : Nat}
     simp only [fid1_val, List.map_append, List.append_assoc]
     rw [getD_append_left' (by simp [hz3]; omega), getD_map_some (hz3 ▸ hi)]
   · rw [show b + 8 + i = b + (8 + i) by omega, hS (8 + i) (by omega)]
-    unfold ladStreamChunk; simp only [fid1_val, List.map_append, List.append_assoc]
+    unfold ladStreamChunk
+    simp only [fid1_val, List.map_append, List.append_assoc]
     rw [getD_append_right' (by simp [hz3]; try omega), show (st.z3.map some).length =
       8 by simp [hz3],
       Nat.add_sub_cancel_left, getD_append_left' (by simp [hr]; omega), getD_map_some_eq 0#32 (hr ▸
         hi)]
   · rw [show b + 16 + i = b + (16 + i) by omega, hS (16 + i) (by omega)]
-    unfold ladStreamChunk; simp only [fid1_val, List.map_append, List.append_assoc]
+    unfold ladStreamChunk
+    simp only [fid1_val, List.map_append, List.append_assoc]
     rw [getD_append_right' (by simp [hz3]; try omega), show (st.z3.map some).length =
       8 by simp [hz3],
       getD_append_right' (by simp [hr]; try omega), show ((rot7 rd.x2s).map some).length =
@@ -997,7 +989,8 @@ private theorem ladChunk_getD_1 {S : List (Option (BitVec 32))} {b : Nat}
       show 16 + i - 8 - 8 = i by omega, getD_append_left' (by simp [haa]; omega),
         getD_map_some (haa ▸ hi)]
   · rw [show b + 24 + i = b + (24 + i) by omega, hS (24 + i) (by omega)]
-    unfold ladStreamChunk; simp only [fid1_val, List.map_append, List.append_assoc]
+    unfold ladStreamChunk
+    simp only [fid1_val, List.map_append, List.append_assoc]
     rw [getD_append_right' (by simp [hz3]; try omega), show (st.z3.map some).length =
       8 by simp [hz3],
       getD_append_right' (by simp [hr]; try omega), show ((rot7 rd.x2s).map some).length =
@@ -1022,21 +1015,21 @@ private theorem ladChunk_getD_2 {S : List (Option (BitVec 32))} {b : Nat}
   refine ⟨?_, fun i hi => ?_, fun i hi => ?_, fun i hi => ?_, fun i hi => ?_, ?_, ?_, ?_⟩
   · have := hS 0 (by omega); simpa [ladStreamChunk] using this
   · rw [show b + 1 + i = b + (1 + i) by omega, hS (1 + i) (by omega)]
-    unfold ladStreamChunk; simp only [fid2_val, List.map_append, List.map_cons, List.map_nil,
-      List.cons_append, List.nil_append, List.append_assoc]
+    unfold ladStreamChunk
+    simp_app [fid2_val, List.map_append, List.map_cons, List.map_nil]
     rw [show 1 + i = i + 1 by omega]; rw [List.getD_cons_succ]
     rw [getD_append_left' (by simp [hx2]; omega), getD_map_some (hx2 ▸ hi)]
   · rw [show b + 9 + i = b + (9 + i) by omega, hS (9 + i) (by omega)]
-    unfold ladStreamChunk; simp only [fid2_val, List.map_append, List.map_cons, List.map_nil,
-      List.cons_append, List.nil_append, List.append_assoc]
+    unfold ladStreamChunk
+    simp_app [fid2_val, List.map_append, List.map_cons, List.map_nil]
     rw [show 9 + i = (8 + i) + 1 by omega]; rw [List.getD_cons_succ]
     rw [getD_append_right' (by simp [hx2]; try omega), show (st.x2.map some).length =
       8 by simp [hx2],
       Nat.add_sub_cancel_left, getD_append_left' (by simp [hr1]; omega),
         getD_map_some_eq 0#32 (hr1 ▸ hi)]
   · rw [show b + 17 + i = b + (17 + i) by omega, hS (17 + i) (by omega)]
-    unfold ladStreamChunk; simp only [fid2_val, List.map_append, List.map_cons, List.map_nil,
-      List.cons_append, List.nil_append, List.append_assoc]
+    unfold ladStreamChunk
+    simp_app [fid2_val, List.map_append, List.map_cons, List.map_nil]
     rw [show 17 + i = (16 + i) + 1 by omega]; rw [List.getD_cons_succ]
     rw [getD_append_right' (by simp [hx2]; try omega), show (st.x2.map some).length =
       8 by simp [hx2],
@@ -1045,8 +1038,8 @@ private theorem ladChunk_getD_2 {S : List (Option (BitVec 32))} {b : Nat}
       show 16 + i - 8 - 8 = i by omega, getD_append_left' (by simp [ha]; omega), getD_map_some (ha ▸
         hi)]
   · rw [show b + 25 + i = b + (25 + i) by omega, hS (25 + i) (by omega)]
-    unfold ladStreamChunk; simp only [fid2_val, List.map_append, List.map_cons, List.map_nil,
-      List.cons_append, List.nil_append, List.append_assoc]
+    unfold ladStreamChunk
+    simp_app [fid2_val, List.map_append, List.map_cons, List.map_nil]
     rw [show 25 + i = (24 + i) + 1 by omega]; rw [List.getD_cons_succ]
     rw [getD_append_right' (by simp [hx2]; try omega), show (st.x2.map some).length =
       8 by simp [hx2],
@@ -1056,8 +1049,7 @@ private theorem ladChunk_getD_2 {S : List (Option (BitVec 32))} {b : Nat}
       show 24 + i - 8 - 8 - 8 = i by omega, getD_append_left' (by simp [hr2]; omega),
       getD_map_some_eq 0#32 (hr2 ▸ hi)]
   · rw [hS 33 (by omega)]; unfold ladStreamChunk
-    simp only [fid2_val, List.map_append, List.map_cons, List.map_nil, List.cons_append,
-      List.nil_append, List.append_assoc]
+    simp_app [fid2_val, List.map_append, List.map_cons, List.map_nil]
     rw [List.getD_cons_succ]
     rw [getD_append_right' (by simp [hx2]; try omega), show (st.x2.map some).length =
       8 by simp [hx2],
@@ -1067,8 +1059,7 @@ private theorem ladChunk_getD_2 {S : List (Option (BitVec 32))} {b : Nat}
       getD_append_right' (by simp [hr2]; try omega), show ((rot7 rd.CB).map some).length =
         8 by simp [hr2]]; rfl
   · rw [hS 34 (by omega)]; unfold ladStreamChunk
-    simp only [fid2_val, List.map_append, List.map_cons, List.map_nil, List.cons_append,
-      List.nil_append, List.append_assoc]
+    simp_app [fid2_val, List.map_append, List.map_cons, List.map_nil]
     rw [List.getD_cons_succ]
     rw [getD_append_right' (by simp [hx2]; try omega), show (st.x2.map some).length =
       8 by simp [hx2],
@@ -1078,8 +1069,7 @@ private theorem ladChunk_getD_2 {S : List (Option (BitVec 32))} {b : Nat}
       getD_append_right' (by simp [hr2]; try omega), show ((rot7 rd.CB).map some).length =
         8 by simp [hr2]]; rfl
   · rw [hS 35 (by omega)]; unfold ladStreamChunk
-    simp only [fid2_val, List.map_append, List.map_cons, List.map_nil, List.cons_append,
-      List.nil_append, List.append_assoc]
+    simp_app [fid2_val, List.map_append, List.map_cons, List.map_nil]
     rw [List.getD_cons_succ]
     rw [getD_append_right' (by simp [hx2]; try omega), show (st.x2.map some).length =
       8 by simp [hx2],
@@ -1104,21 +1094,21 @@ private theorem ladChunk_getD_3 {S : List (Option (BitVec 32))} {b : Nat}
   refine ⟨?_, fun i hi => ?_, fun i hi => ?_, fun i hi => ?_, fun i hi => ?_, fun i hi => ?_⟩
   · have := hS 0 (by omega); simpa [ladStreamChunk] using this
   · rw [show b + 1 + i = b + (1 + i) by omega, hS (1 + i) (by omega)]
-    unfold ladStreamChunk; simp only [fid3_val, List.map_append, List.map_cons,
-      List.cons_append, List.nil_append, List.append_assoc]
+    unfold ladStreamChunk
+    simp_app [fid3_val, List.map_append, List.map_cons]
     rw [show 1 + i = i + 1 by omega]; rw [List.getD_cons_succ]
     rw [getD_append_left' (by simp [hz2]; omega), getD_map_some (hz2 ▸ hi)]
   · rw [show b + 9 + i = b + (9 + i) by omega, hS (9 + i) (by omega)]
-    unfold ladStreamChunk; simp only [fid3_val, List.map_append, List.map_cons,
-      List.cons_append, List.nil_append, List.append_assoc]
+    unfold ladStreamChunk
+    simp_app [fid3_val, List.map_append, List.map_cons]
     rw [show 9 + i = (8 + i) + 1 by omega]; rw [List.getD_cons_succ]
     rw [getD_append_right' (by simp [hz2]; try omega), show (st.z2.map some).length =
       8 by simp [hz2],
       Nat.add_sub_cancel_left, getD_append_left' (by simp [hr1]; omega),
         getD_map_some_eq 0#32 (hr1 ▸ hi)]
   · rw [show b + 17 + i = b + (17 + i) by omega, hS (17 + i) (by omega)]
-    unfold ladStreamChunk; simp only [fid3_val, List.map_append, List.map_cons,
-      List.cons_append, List.nil_append, List.append_assoc]
+    unfold ladStreamChunk
+    simp_app [fid3_val, List.map_append, List.map_cons]
     rw [show 17 + i = (16 + i) + 1 by omega]; rw [List.getD_cons_succ]
     rw [getD_append_right' (by simp [hz2]; try omega), show (st.z2.map some).length =
       8 by simp [hz2],
@@ -1127,8 +1117,8 @@ private theorem ladChunk_getD_3 {S : List (Option (BitVec 32))} {b : Nat}
       show 16 + i - 8 - 8 = i by omega, getD_append_left' (by simp [hb]; omega), getD_map_some (hb ▸
         hi)]
   · rw [show b + 25 + i = b + (25 + i) by omega, hS (25 + i) (by omega)]
-    unfold ladStreamChunk; simp only [fid3_val, List.map_append, List.map_cons,
-      List.cons_append, List.nil_append, List.append_assoc]
+    unfold ladStreamChunk
+    simp_app [fid3_val, List.map_append, List.map_cons]
     rw [show 25 + i = (24 + i) + 1 by omega]; rw [List.getD_cons_succ]
     rw [getD_append_right' (by simp [hz2]; try omega), show (st.z2.map some).length =
       8 by simp [hz2],
@@ -1138,8 +1128,8 @@ private theorem ladChunk_getD_3 {S : List (Option (BitVec 32))} {b : Nat}
       show 24 + i - 8 - 8 - 8 = i by omega, getD_append_left' (by simp [hr2]; omega),
       getD_map_some_eq 0#32 (hr2 ▸ hi)]
   · rw [show b + 33 + i = b + (33 + i) by omega, hS (33 + i) (by omega)]
-    unfold ladStreamChunk; simp only [fid3_val, List.map_append, List.map_cons,
-      List.cons_append, List.nil_append, List.append_assoc]
+    unfold ladStreamChunk
+    simp_app [fid3_val, List.map_append, List.map_cons]
     rw [show 33 + i = (32 + i) + 1 by omega]; rw [List.getD_cons_succ]
     rw [getD_append_right' (by simp [hz2]; try omega), show (st.z2.map some).length =
       8 by simp [hz2],
@@ -1152,11 +1142,12 @@ private theorem ladChunk_getD_3 {S : List (Option (BitVec 32))} {b : Nat}
 
 private theorem getD_eq_getElem' {α : Type} (l : List α) (d : α) {i : Nat} (hi : i < l.length) :
     l.getD i d = l[i]'hi := by
-  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]; rfl
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]
+  rfl
 
 private theorem tokListMatch_ladRound {S : FifoId → List (Option (BitVec 32))}
-    (iter : Nat) (b : Vec4 Nat) {u' : List (BitVec 32)} (hu : u'.length = 8)
-    {kt : BitVec 32} {st : Ladder4State}
+    (iter : Nat) (b : Vec4 Nat) {u' : List W32} (hu : u'.length = 8)
+    {kt : W32} {st : Ladder4State}
     (hx2 : st.x2.length = 8) (hz2 : st.z2.length = 8)
     (hx3 : st.x3.length = 8) (hz3 : st.z3.length = 8)
     (hS0 : ∀ i < 27, (S 0).getD (b.e0 + i) none =
@@ -1193,7 +1184,9 @@ private theorem tokListMatch_ladRound {S : FifoId → List (Option (BitVec 32))}
       generalize (ladder4Round u' kt st).AA = aa at haa ⊢
       match aa, haa with | [_, _, _, _, _, _, _, _], _ => rfl
     have hSh : ioOps (c0ScalarShiftTr iter) = [.evWait (c0BarWaitMask iter)] := by
-      unfold c0ScalarShiftTr; simp only [ioOps_append]; split
+      unfold c0ScalarShiftTr
+      simp only [ioOps_append]
+      split
       · rfl
       · split <;> rfl
     simp only [ioOps_append, ioOps_cswap2xTr _ _ _ _ _ hx2 hx3,
@@ -1277,7 +1270,9 @@ private theorem tokListMatch_ladRound {S : FifoId → List (Option (BitVec 32))}
       generalize (ladder4Round u' kt st).AA = aa at haa ⊢
       match aa, haa with | [_, _, _, _, _, _, _, _], _ => rfl
     have hSh : ioOps (c1ScalarShiftTr iter) = [.evWait (c1BarWaitMask iter)] := by
-      unfold c1ScalarShiftTr; simp only [ioOps_append]; split
+      unfold c1ScalarShiftTr
+      simp only [ioOps_append]
+      split
       · rfl
       · split <;> rfl
     simp only [ioOps_append, ioOps_cswap2xTr _ _ _ _ _ hz2 hz3,
@@ -1560,7 +1555,7 @@ private theorem tokListMatch_ladRound {S : FifoId → List (Option (BitVec 32))}
     simpa only [List.append_assoc, List.cons_append, List.nil_append] using hAll
 
 private theorem tokListMatch_ladLoop {S : FifoId → List (Option (BitVec 32))}
-    {k' u' : List (BitVec 32)} (hu : u'.length = 8) :
+    {k' u' : List W32} (hu : u'.length = 8) :
     ∀ (n r : Nat) (st : Ladder4State),
       st.x2.length = 8 → st.z2.length = 8 → st.x3.length = 8 → st.z3.length = 8 →
       (∀ fid : FifoId, ∃ pref suff,
@@ -1650,7 +1645,7 @@ private theorem tokListMatch_ladLoop {S : FifoId → List (Option (BitVec 32))}
       rw [ioOps_append]; exact tokListMatch_append hHead hTail
 
 private theorem tokListMatch_finInit {S : FifoId → List (Option (BitVec 32))}
-    {st255 : Ladder4State} {z2f z2fr : List (BitVec 32)}
+    {st255 : Ladder4State} {z2f z2fr : List W32}
     (hx2 : st255.x2.length = 8) (hz2 : st255.z2.length = 8)
     (hx3 : st255.x3.length = 8) (hz3 : st255.z3.length = 8)
     (hz2f : z2f.length = 8) (hz2fr : z2fr.length = 8)
@@ -1671,7 +1666,9 @@ private theorem tokListMatch_finInit {S : FifoId → List (Option (BitVec 32))}
     simp only [Vec4.get, fid0_val] at hLen
     refine ⟨fun i hi => ?_, fun i hi => ?_⟩
     · have h1 := stream_get_slice hEq (i := i) (by simp [finStreamChunk, hx3, hz2f]; omega)
-      rw [hLen] at h1; rw [h1]; simp only [finStreamChunk, fid0_val, List.map_append]
+      rw [hLen] at h1
+      rw [h1]
+      simp only [finStreamChunk, fid0_val, List.map_append]
       rw [getD_append_left' (by simp [hx3]; omega), getD_map_some (hx3 ▸ hi)]
     · have h1 := stream_get_slice hEq (i := 8 + i) (by simp [finStreamChunk, hx3, hz2f]; omega)
       rw [hLen] at h1; rw [show x4BaseFin.e0 + 8 + i = x4BaseFin.e0 + (8 + i) by omega, h1]
@@ -1686,7 +1683,9 @@ private theorem tokListMatch_finInit {S : FifoId → List (Option (BitVec 32))}
     simp only [Vec4.get, fid1_val] at hLen
     refine ⟨fun i hi => ?_, fun i hi => ?_⟩
     · have h1 := stream_get_slice hEq (i := i) (by simp [finStreamChunk, hz3, hz2fr]; omega)
-      rw [hLen] at h1; rw [h1]; simp only [finStreamChunk, fid1_val, List.map_append]
+      rw [hLen] at h1
+      rw [h1]
+      simp only [finStreamChunk, fid1_val, List.map_append]
       rw [getD_append_left' (by simp [hz3]; omega), getD_map_some (hz3 ▸ hi)]
     · have h1 := stream_get_slice hEq (i := 8 + i) (by simp [finStreamChunk, hz3, hz2fr]; omega)
       rw [hLen] at h1; rw [show x4BaseFin.e1 + 8 + i = x4BaseFin.e1 + (8 + i) by omega, h1]
@@ -1738,7 +1737,8 @@ private theorem tokListMatch_finInit {S : FifoId → List (Option (BitVec 32))}
          (0x0e0c#32, .pure), (0x0e0e#32, .pure), (0x0e10#32, .pure)]) st255.x2 st255.x3).flatten) =
         (List.zipWith (fun w2 w3 =>
           [BioIoOp.fifoPush 2 w2, BioIoOp.fifoPop 0 w3]) st255.x2 st255.x3).flatten := by
-      rcases st255 with ⟨x2, z2, x3, z3, sw⟩; dsimp only at hx2 hx3 ⊢
+      rcases st255 with ⟨x2, z2, x3, z3, sw⟩
+      dsimp only at hx2 hx3 ⊢
       match x2, hx2, x3, hx3 with | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ => rfl
     have hpz : ioOps ((z2f.map fun w =>
         [(0x0e22#32, BioIoOp.fifoPop 0 w), (0x0e24#32, .pure), (0x0e26#32, .pure),
@@ -1763,7 +1763,8 @@ private theorem tokListMatch_finInit {S : FifoId → List (Option (BitVec 32))}
          (0x0dac#32, .pure), (0x0dae#32, .pure), (0x0db0#32, .pure)]) st255.z2 st255.z3).flatten) =
         (List.zipWith (fun w2 w3 =>
           [BioIoOp.fifoPush 3 w2, BioIoOp.fifoPop 1 w3]) st255.z2 st255.z3).flatten := by
-      rcases st255 with ⟨x2, z2, x3, z3, sw⟩; dsimp only at hz2 hz3 ⊢
+      rcases st255 with ⟨x2, z2, x3, z3, sw⟩
+      dsimp only at hz2 hz3 ⊢
       match z2, hz2, z3, hz3 with | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ => rfl
     have hsz : ioOps ((z2f.map fun w =>
         [(0x0dc0#32, BioIoOp.pure), (0x0dc2#32, .fifoPush 0 w), (0x0dc4#32, .pure),
@@ -1773,7 +1774,8 @@ private theorem tokListMatch_finInit {S : FifoId → List (Option (BitVec 32))}
         [(0x0ec4#32, BioIoOp.fifoPop 1 w), (0x0ec6#32, .pure), (0x0ec8#32, .pure),
          (0x0eca#32, .pure), (0x0ecc#32, .pure)]).flatten) = z2fr.map (.fifoPop 1) := by
       match z2fr, hz2fr with | [_, _, _, _, _, _, _, _], _ => rfl
-    simp only [ioOps_append, hsw, hsz, hpz]; rw [ioOps_replicate_pure _ _ rfl]
+    simp only [ioOps_append, hsw, hsz, hpz]
+    rw [ioOps_replicate_pure _ _ rfl]
     simp only [ioOps, isIoOp, List.map, List.filter, List.nil_append, List.append_nil]
     have hFg : TokListMatch S (pushRange 3 (x4BaseFin.e3 + 8) 4)
         [.fifoPush 3 0xffffffed#32, .fifoPush 3 0xffffffff#32,
@@ -1797,9 +1799,11 @@ private theorem tokListMatch_finInit {S : FifoId → List (Option (BitVec 32))}
            .pure)]) st255.x3 st255.x2).flatten) =
         (List.zipWith (fun w3 w2 =>
           [BioIoOp.fifoPush 0 w3, BioIoOp.fifoPop 2 w2]) st255.x3 st255.x2).flatten := by
-      rcases st255 with ⟨x2, z2, x3, z3, sw⟩; dsimp only at hx2 hx3 ⊢
+      rcases st255 with ⟨x2, z2, x3, z3, sw⟩
+      dsimp only at hx2 hx3 ⊢
       match x3, hx3, x2, hx2 with | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ => rfl
-    simp only [ioOps_append, hsw]; rw [ioOps_replicate_pure _ _ rfl]
+    simp only [ioOps_append, hsw]
+    rw [ioOps_replicate_pure _ _ rfl]
     simp only [ioOps, isIoOp, List.map, List.filter, List.nil_append, List.append_nil]
     exact tokListMatch_altPushPop hx3 hx2 hF0.1 hF2
   | 3, _ =>
@@ -1809,14 +1813,15 @@ private theorem tokListMatch_finInit {S : FifoId → List (Option (BitVec 32))}
          (0x0f36#32, .pure), (0x0f38#32, .pure), (0x0f3a#32, .pure)]) st255.z3 st255.z2).flatten) =
         (List.zipWith (fun w3 w2 =>
           [BioIoOp.fifoPop 3 w2, BioIoOp.fifoPush 1 w3]) st255.z3 st255.z2).flatten := by
-      rcases st255 with ⟨x2, z2, x3, z3, sw⟩; dsimp only at hz2 hz3 ⊢
+      rcases st255 with ⟨x2, z2, x3, z3, sw⟩
+      dsimp only at hz2 hz3 ⊢
       match z3, hz3, z2, hz2 with | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ => rfl
     simp only [ioOps_append, hsw]
     simp only [ioOps, isIoOp, List.map, List.filter, List.nil_append]
     exact tokListMatch_altPopPush hz2 hz3 hF3.1 hF1.1
 
 private theorem tokListMatch_sgLoop {S : FifoId → List (Option (BitVec 32))}
-    {z2fr : List (BitVec 32)} (_ : z2fr.length = 8)
+    {z2fr : List W32} (_ : z2fr.length = 8)
     (hF3_init :
       (S 3).getD (x4BaseSg0.e3 - 4) none = some ((sg4Init z2fr).f.getD 0 0#32) ∧
       (S 3).getD (x4BaseSg0.e3 - 3) none = some ((sg4Init z2fr).f.getD 1 0#32) ∧
@@ -1850,7 +1855,8 @@ private theorem tokListMatch_sgLoop {S : FifoId → List (Option (BitVec 32))}
   intro n
   induction n with
   | zero =>
-    intro _ cid; rcases cid with ⟨c, hc⟩
+    intro _ cid
+    rcases cid with ⟨c, hc⟩
     match c, hc with | 0, _ | 1, _ | 2, _ | 3, _ => exact tokListMatch_nil S
   | succ r ih =>
     intro hr cid
@@ -1866,13 +1872,17 @@ private theorem tokListMatch_sgLoop {S : FifoId → List (Option (BitVec 32))}
       | succ k =>
         have hpk := (hS k (by omega)).2.2.2.2.2.2.2.2.2.2 (by omega)
         have h1 : (x4BaseSg (k + 1)).e3 - 4 = (x4BaseSg k).e3 + 1 := by
-          simp [x4BaseSg, x4BaseSg0, x4BaseFin, x4BaseLad]; omega
+          simp [x4BaseSg, x4BaseSg0, x4BaseFin, x4BaseLad]
+          omega
         have h2 : (x4BaseSg (k + 1)).e3 - 3 = (x4BaseSg k).e3 + 2 := by
-          simp [x4BaseSg, x4BaseSg0, x4BaseFin, x4BaseLad]; omega
+          simp [x4BaseSg, x4BaseSg0, x4BaseFin, x4BaseLad]
+          omega
         have h3 : (x4BaseSg (k + 1)).e3 - 2 = (x4BaseSg k).e3 + 3 := by
-          simp [x4BaseSg, x4BaseSg0, x4BaseFin, x4BaseLad]; omega
+          simp [x4BaseSg, x4BaseSg0, x4BaseFin, x4BaseLad]
+          omega
         have h4 : (x4BaseSg (k + 1)).e3 - 1 = (x4BaseSg k).e3 + 4 := by
-          simp [x4BaseSg, x4BaseSg0, x4BaseFin, x4BaseLad]; omega
+          simp [x4BaseSg, x4BaseSg0, x4BaseFin, x4BaseLad]
+          omega
         rw [h1, h2, h3, h4]; exact hpk
     have hRound : TokListMatch S (sgRoundToks r cid)
         (ioOps (match cid.val with
@@ -2006,11 +2016,14 @@ private theorem tokListMatch_sgLoop {S : FifoId → List (Option (BitVec 32))}
         simp only [List.nil_append, List.append_nil, List.cons_append, popRange, List.range_succ,
           List.range_zero, List.map_cons, List.map_nil]
         have hb0 : (x4BaseSg r).e3 - 4 + 1 = (x4BaseSg r).e3 - 3 := by
-          simp [x4BaseSg, x4BaseSg0, x4BaseFin, x4BaseLad]; omega
+          simp [x4BaseSg, x4BaseSg0, x4BaseFin, x4BaseLad]
+          omega
         have hb1 : (x4BaseSg r).e3 - 4 + 2 = (x4BaseSg r).e3 - 2 := by
-          simp [x4BaseSg, x4BaseSg0, x4BaseFin, x4BaseLad]; omega
+          simp [x4BaseSg, x4BaseSg0, x4BaseFin, x4BaseLad]
+          omega
         have hb2 : (x4BaseSg r).e3 - 4 + 3 = (x4BaseSg r).e3 - 1 := by
-          simp [x4BaseSg, x4BaseSg0, x4BaseFin, x4BaseLad]; omega
+          simp [x4BaseSg, x4BaseSg0, x4BaseFin, x4BaseLad]
+          omega
         exact tokListMatch_cons rfl (tokListMatch_cons rfl
           (tokListMatch_cons ⟨rfl, by simpa using hFgIn.1⟩
           (tokListMatch_cons ⟨rfl, by rw [hb0]; exact hFgIn.2.1⟩
@@ -2053,7 +2066,7 @@ private theorem tokListMatch_sgLoop {S : FifoId → List (Option (BitVec 32))}
       exact tokListMatch_append hPrev3 hRound3
 
 private theorem tokListMatch_sgLast {S : FifoId → List (Option (BitVec 32))}
-    (k u : List (BitVec 32)) (hu : u.length = 8)
+    (k u : List W32) (hu : u.length = 8)
     (hS : ∀ fid : FifoId, ∃ pref,
       S fid = pref ++ lastStreamChunk k u fid ∧ pref.length = x4BaseLast.get fid)
     (cid : CoreId) :
@@ -2146,7 +2159,7 @@ private theorem tokListMatch_sgLast {S : FifoId → List (Option (BitVec 32))}
   rcases cid with ⟨c, hc⟩
   match c, hc with
   | 0, _ =>
-    have hAux0 : ∀ (u19 v19 fSign : BitVec 32) (df di out : List (BitVec 32))
+    have hAux0 : ∀ (u19 v19 fSign : W32) (df di out : List W32)
         (hdf' : df.length = 8) (hdi' : di.length = 8) (hout' : out.length = 8),
         (S 1).getD x4BaseLast.e1 none = some u19 →
         (S 1).getD (x4BaseLast.e1 + 1) none = some v19 →
@@ -2220,7 +2233,8 @@ private theorem tokListMatch_sgLast {S : FifoId → List (Option (BitVec 32))}
       generalize divstepsN_bv32 2 (sg4Run z2fr 19).m ((sg4Run z2fr 19).f.getD 0 0#32)
         ((sg4Run z2fr 19).g.getD 0 0#32) = d
       rcases d with ⟨m', u', v', q', r'⟩
-      simp only [ioOps_append, ioOps_c1SgUpdateFgTr, List.append_nil]; rfl
+      simp only [ioOps_append, ioOps_c1SgUpdateFgTr, List.append_nil]
+      rfl
     change TokListMatch S [.pop 1 x4BaseLast.e1, .pop 1 (x4BaseLast.e1 + 1), .push 0 x4BaseLast.e0]
       (ioOps (c1SgLastTr z2fr))
     rw [htr1]
@@ -2228,12 +2242,12 @@ private theorem tokListMatch_sgLast {S : FifoId → List (Option (BitVec 32))}
   | 2, _ =>
     have htr2 : ioOps (c2SgLastTr z2fr) =
         [.fifoPop 2 ds.2.1, .fifoPop 2 ds.2.2.1] ++ sf.2.map (.fifoPush 3) := by
-      have hPushDf : ∀ l : List (BitVec 32), l.length = 8 →
+      have hPushDf : ∀ l : List W32, l.length = 8 →
           ioOps ((l.map fun w =>
             [(0x0eea#32, BioIoOp.pure), (0x0eec#32, .fifoPush 3 w), (0x0eee#32, .pure),
              (0x0ef0#32, .pure), (0x0ef2#32, .pure)]).flatten) = l.map (.fifoPush 3) := by
         intro l hl; match l, hl with | [_, _, _, _, _, _, _, _], _ => rfl
-      have hdeLen : ∀ u' v' : BitVec 32,
+      have hdeLen : ∀ u' v' : W32,
         (sgUpdateDeBv u' v' (sg4Run z2fr 19).d (sg4Run z2fr 19).e).length = 8 :=
         fun u' v' => drv_sgUpdateDeBv_len u' v' _ _ h19.2.2.1 h19.2.2.2
       unfold c2SgLastTr
@@ -2261,8 +2275,7 @@ public section
 
 /-! ## 7. Top-Level `TokListMatch`, `ioFlags`, & `halt` Theorems -/
 
-/-- Exact global `TokListMatch` across all 4 cores (`c0..c3`) for arbitrary 8-word `(k, u)`. -/
-theorem x4TokListMatch (k u : List (BitVec 32)) (hk : k.length = 8) (hu : u.length = 8)
+theorem x4TokListMatch (k u : List W32) (hk : k.length = 8) (hu : u.length = 8)
     (cid : CoreId) :
     TokListMatch (x4Stream k u) (x4Toks cid) (ioOps (x4FullTr k u cid)) := by
   let k' := clampK4 k
@@ -2325,7 +2338,8 @@ theorem x4TokListMatch (k u : List (BitVec 32)) (hk : k.length = 8) (hu : u.leng
         ∃ suf, sgLoopStream z2fr m fid =
           sgLoopStream z2fr r fid ++ sgRoundStreamChunk r (sg4Step r (sg4Run z2fr r)) fid ++
             suf := by
-      intro m; induction m with
+      intro m
+      induction m with
       | zero => intro hlt; omega
       | succ j ih =>
         intro hlt hle
@@ -2342,7 +2356,8 @@ theorem x4TokListMatch (k u : List (BitVec 32)) (hk : k.length = 8) (hu : u.leng
         ladLoopStream k' u' 255 (ladder4Init u') fid ++
           finStreamChunk st255 z2f z2fr fid ++ sgLoopStream z2fr 19 fid ++
             lastStreamChunk k u fid := by
-        unfold x4Stream; simp only [initStream, k', u', st255, z2f, z2fr, List.append_assoc]
+        unfold x4Stream
+        simp only [initStream, k', u', st255, z2f, z2fr, List.append_assoc]
       rw [hEq, hsg]
       simp only [List.append_assoc], ?_⟩
     rw [List.length_append, List.length_append, List.length_append,
@@ -2363,7 +2378,8 @@ theorem x4TokListMatch (k u : List (BitVec 32)) (hk : k.length = 8) (hu : u.leng
         ((u'.map some ++ ladLoopStream k' u' 255 (ladder4Init u') 3) ++
           finStreamChunk st255 z2f z2fr 3) ++
         (sgLoopStream z2fr 19 3 ++ lastStreamChunk k u 3) := by
-      unfold x4Stream; simp only [k', u', st255, z2f, z2fr, fid3_val, List.append_assoc]
+      unfold x4Stream
+      simp only [k', u', st255, z2f, z2fr, fid3_val, List.append_assoc]
     have hprefLen : (u'.map some ++ ladLoopStream k' u' 255 (ladder4Init u') 3).length =
       x4BaseFin.e3 := by
       rw [List.length_append, show (u'.map some).length = 8 by simp [u', hu'], hLadLen 3]
@@ -2371,7 +2387,8 @@ theorem x4TokListMatch (k u : List (BitVec 32)) (hk : k.length = 8) (hu : u.leng
     have hget : ∀ j < 4, (x4Stream k u 3).getD (x4BaseFin.e3 + 8 + j) none =
         (finStreamChunk st255 z2f z2fr 3).getD (8 + j) none := fun j hj => by
       have h1 := stream_get_slice hEq3 (i := 8 + j) (by rw [hFinLen 3]; simp [fid3_val]; omega)
-      rw [hprefLen] at h1; simpa [Nat.add_assoc] using h1
+      rw [hprefLen] at h1
+      simpa [Nat.add_assoc] using h1
     have hsub0 : x4BaseSg0.e3 - 4 = x4BaseFin.e3 + 8 + 0 := by
       simp [x4BaseSg0, x4BaseFin, x4BaseLad]
     have hsub1 : x4BaseSg0.e3 - 3 = x4BaseFin.e3 + 8 + 1 := by

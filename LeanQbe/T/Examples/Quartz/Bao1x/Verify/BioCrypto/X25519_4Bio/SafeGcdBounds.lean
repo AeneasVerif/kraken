@@ -6,15 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.SafeGcdConvergence
 
-/-!
-# Progressive Limb-Shrinking Bounds for 4-Core SafeGCD (`X25519_4Bio.SafeGcdBounds`)
-
-Proves that at every round `r ∈ 0..19` of Core 1's progressive limb-shrinking SafeGCD
-(`n_u(r) = min 8 ((19 - r) / 2 + 2)`), when `z % p25519 ≠ 0`, both the input and output
-`(f, g)` strictly fit in `n_u(r) + 1` signed 32-bit limbs (`|f|, |g| < 2^(32 * n_u(r) + 31)`),
-and when `z % p25519 = 0`, `g_k = 0` and the matrix entry `v_k = 0` for all `k` (hence `d_k = 0`).
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio
@@ -29,16 +20,12 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto
 
 @[expose] public section
 
-/-- Core 1's progressive limb count `n_u` for SafeGCD round `r ∈ 0..19` (`rem = 19 - r`). -/
 def sgNu (r : Nat) : Nat :=
   if r = 19 then 2 else min 8 ((19 - r) / 2 + 2)
 
-/-- Step count completed before SafeGCD round `r ∈ 0..20`
-    (`30 * r` for `r ≤ 19`, `590` for `r = 20`). -/
 def sgRoundSteps (r : Nat) : Nat :=
   if r ≤ 19 then 30 * r else 590
 
-/-- Single `divstep2Spec` step preserves `|f| < B ∧ |g| < B` for any `B > 0`. -/
 theorem divstep2Spec_abs_lt {B d f g : Int} (hf : -B < f ∧ f < B) (hg : -B < g ∧ g < B) :
     let (_, f', g') := divstep2Spec d f g
     (-B < f' ∧ f' < B) ∧ (-B < g' ∧ g' < B) := by
@@ -51,7 +38,6 @@ theorem divstep2Spec_abs_lt {B d f g : Int} (hf : -B < f ∧ f < B) (hg : -B < g
     · rw [h0, Int.zero_mul, Int.add_zero]; exact ⟨hf, by omega, by omega⟩
     · rw [h1, Int.one_mul]; exact ⟨hf, by omega, by omega⟩
 
-/-- For all `k`, `(f_k, g_k)` strictly satisfy `-2^255 < f_k, g_k < 2^255`. -/
 theorem divstep2Iter_abs_lt_255 (k : Nat) (z : Nat) :
     let (_, fk, gk, _) := divstep2Iter k 1 (p25519 : Int) ((z % p25519 : Nat) : Int)
     (-(2 : Int) ^ 255 < fk ∧ fk < (2 : Int) ^ 255) ∧
@@ -72,7 +58,6 @@ theorem divstep2Iter_abs_lt_255 (k : Nat) (z : Nat) :
     simp only [divstep2Iter, h]
     exact divstep2Spec_abs_lt ih.1 ih.2
 
-/-- When `g_0 = 0` (`z % p25519 = 0`), `g_k = 0` and `mat.v = 0, mat.q = 0` for all `k`. -/
 theorem divstep2Iter_zero_g (k : Nat) (d0 f0 : Int) :
     let (_, fk, gk, mat) := divstep2Iter k d0 f0 0
     fk = f0 ∧ gk = 0 ∧ mat.v = 0 ∧ mat.q = 0 := by
@@ -157,7 +142,8 @@ private theorem mem_le_phi1Aux' {fs : List (Int × Int)} {ab : Int × Int}
 
 private theorem phi1'_add (x1 y1 x2 y2 : Int) :
     phi1' (x1 + x2) (y1 + y2) ≤ phi1' x1 y1 + phi1' x2 y2 := by
-  unfold phi1'; rw [phi1Aux'_le_iff]
+  unfold phi1'
+  rw [phi1Aux'_le_iff]
   refine ⟨Int.add_nonneg (phi1Aux'_nn _ _ _) (phi1Aux'_nn _ _ _), fun ab hab => ?_⟩
   have := mem_le_phi1Aux' hab x1 y1; have := mem_le_phi1Aux' hab x2 y2; grind [iabs']
 
@@ -183,7 +169,8 @@ private theorem phi1'_convex_max {u v : Int} (hu : 0 ≤ u) (hv : 0 ≤ v) (hpos
   have := phi1'_add (u * x1) (u * y1) (v * x2) (v * y2)
   have := mulL' h1 hu; have := mulL' h2 hv
   rw [← phi1'_scale (by omega), hx, hy]
-  rw [phi1'_scale hu, phi1'_scale hv] at *; grind
+  rw [phi1'_scale hu, phi1'_scale hv] at *
+  grind
 
 private def getSF' (i : Nat) : Int × Int :=
   let p := facets'.getD (i % 15) (0, 0)
@@ -215,7 +202,8 @@ private def checkMatAux' (D S m00 m01 m10 m11 : Int) : List (Int × Int) → Lis
 
 private theorem checkVecAt'_sound {idx : Nat} {u v S : Int} (h : checkVecAt' idx u v S = true)
     (x y : Int) : iabs' (u * x + v * y) ≤ S * phi1' x y := by
-  unfold checkVecAt' at h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  unfold checkVecAt' at h
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
   rcases h with ⟨⟨⟨hdet, hw1⟩, hw2⟩, hsum⟩
   let a1 := (getSF' idx).1; let b1 := (getSF' idx).2
   let a2 := (getSF' ((idx + 1) % 30)).1; let b2 := (getSF' ((idx + 1) % 30)).2
@@ -223,7 +211,9 @@ private theorem checkVecAt'_sound {idx : Nat} {u v S : Int} (h : checkVecAt' idx
   refine Int.le_of_mul_le_mul_left ?_ hdet
   have hcomb : det * iabs' (u * x + v * y) =
       iabs' (w1 * (a1 * x + b1 * y) + w2 * (a2 * x + b2 * y)) := by
-    rw [← iabs'_mul_nn (Int.le_of_lt hdet)]; congr 1; grind
+    rw [← iabs'_mul_nn (Int.le_of_lt hdet)]
+    congr 1
+    grind
   have h1 := iabs'_mul_nn hw1 (a1 * x + b1 * y); have h2 := iabs'_mul_nn hw2 (a2 * x + b2 * y)
   have := mulL' (getSF'_le idx x y) hw1; have := mulL' (getSF'_le ((idx + 1) % 30) x y) hw2
   have := mulR' hsum (phi1'_nn x y); grind [iabs']
@@ -249,7 +239,8 @@ private theorem matBound' (idxs : List Nat) {D S : Int} (m00 m01 m10 m11 : Int)
     (hy : y' = m10 * x + m11 * y := by omega) :
     D * phi1' x' y' ≤ S * phi1' x y := by
   rw [hx, hy, ← phi1'_scale hD]; have hall := checkMatAux'_sound h
-  unfold phi1'; rw [phi1Aux'_le_iff]
+  unfold phi1'
+  rw [phi1Aux'_le_iff]
   refine ⟨Int.le_trans (by grind [iabs']) (hall (106, -923) (by simp [facets']) x y),
     fun ⟨a, b⟩ hab => ?_⟩
   rw [show a * (D * (m00 * x + m01 * y)) + b * (D * (m10 * x + m11 * y)) =
@@ -314,9 +305,9 @@ private theorem swap_contract' (m : Nat) (hm : 1 ≤ m) (c : Int)
     have := mulR' (pow_le' (a := rQ' ^ 2) (b := 2 * rP' ^ 2) (by decide) (by decide) k)
       (Int.mul_nonneg (two_nn' (k + 4)) (Int.mul_nonneg (by decide : (0 : Int) ≤ 2 ^ 5 * rP' ^ 9)
         (phi1'_nn X Y)))
-    rw [hQsplit, hPsplit]; grind
+    rw [hQsplit, hPsplit]
+    grind
 
-/-- Strengthened `DivstepBound`: includes Branch-2 `n`-cap and `(iabs' g - iabs' f)` bound! -/
 private def DivstepBoundExt (k : Nat) (B0 d f g : Int) : Prop :=
   (∃ m : Nat, m ≤ k ∧ d = 2 * m + 1 ∧
     rQ' ^ (k - m) * phi1' f ((2 : Int) ^ m * g) ≤ rP' ^ (k - m) * B0) ∨
@@ -341,7 +332,9 @@ private theorem swap_succ_branch' {k m : Nat} {B0 f g y' c : Int}
   have h2 := mulL' hphi (Int.mul_nonneg (two_nn' (2 * m + 1)) (rP'_nn (2 * m + 1)))
   have hpow : (2 : Int) ^ (2 * m + 1) = (2 : Int) ^ (m + 1) * (2 : Int) ^ m := by
     rw [show 2 * m + 1 = (m + 1) + m by omega, Int.pow_add]
-  rw [hsc, hpow] at h1; rw [hpow] at h2; grind
+  rw [hsc, hpow] at h1
+  rw [hpow] at h2
+  grind
 
 private theorem neg_convex_branch' {A B X X' g f y v N : Int}
     (hA : 0 ≤ A) (hN : 2 ≤ N) (hv0 : 0 ≤ v) (hv1 : v ≤ N - 1)
@@ -374,7 +367,8 @@ private theorem divstep2_step_bound_ext {k : Nat} {B0 d f g : Int} (hB0 : 0 ≤ 
         have hsc := phi1'_scale (c := 2) (by omega) g ((g - f) / 2)
         rw [h2g] at hsc; have h1 := mulL' hlin (rQ'_nn k); rw [hsc] at h1
         have := mulL' hphi (by decide : (0 : Int) ≤ 2 * rP')
-        rw [Int.pow_succ, Int.pow_succ]; grind
+        rw [Int.pow_succ, Int.pow_succ]
+        grind
       | succ m' =>
         right
         have hg1 : 1 ≤ iabs' g := by unfold iabs'; omega
@@ -396,7 +390,8 @@ private theorem divstep2_step_bound_ext {k : Nat} {B0 d f g : Int} (hB0 : 0 ≤ 
         have hgf1 : 634 * (2 * rP') * (iabs' ((g - f) / 2) - iabs' g) * rQ' ^ (k + 1 - (m' + 1)) ≤
             rQ' * rP' ^ (k + 1 - (m' + 1)) * B0 := by
           have htri : 2 * (iabs' ((g - f) / 2) - iabs' g) ≤ iabs' f := by
-            unfold iabs'; omega
+            unfold iabs'
+            omega
           have hfx : 634 * iabs' f * rQ' ^ (k - (m' + 1)) ≤ rP' ^ (k - (m' + 1)) * B0 := by
             have := mulL' (lb_x' f ((2 : Int) ^ (m' + 1) * g)) (rQ'_nn (k - (m' + 1))); grind
           have h0 := mulL' htri
@@ -429,7 +424,8 @@ private theorem divstep2_step_bound_ext {k : Nat} {B0 d f g : Int} (hB0 : 0 ≤ 
       refine Int.le_of_mul_le_mul_left ?_ (by omega : (0 : Int) < 2)
       have hstep := neg_convex_branch' (N := 2) (v := g % 2)
         (rQ'_nn (k + 1)) (by omega) (by omega) (by omega) rfl h2g hphi0 hphi1
-      rw [Int.pow_one] at hstep; grind
+      rw [Int.pow_one] at hstep
+      grind
     | n1 + 2 =>
       let N : Int := (2 : Int) ^ (n1 + 2)
       have hpow2 : N = 2 * (2 : Int) ^ (n1 + 1) := by grind [Int.pow_succ]
@@ -450,7 +446,8 @@ private theorem divstep2_step_bound_ext {k : Nat} {B0 d f g : Int} (hB0 : 0 ≤ 
         have h3 := mulL' h2 (Int.mul_nonneg (Int.mul_nonneg (by decide : (0 : Int) ≤ 857 * rP')
           (two_nn' (n1 + 1))) (rQ'_nn (k - (n1 + 2))))
         have hpow : (2 : Int) ^ (n1 + 2) = 2 * (2 : Int) ^ (n1 + 1) := by grind [Int.pow_succ]
-        rw [hpow] at h1; grind
+        rw [hpow] at h1
+        grind
       have hgf' : 634 * (2 * rP') * (iabs' ((g + g % 2 * f) / 2) - iabs' f) *
             rQ' ^ (k + 1 - (n1 + 1)) ≤ rQ' * rP' ^ (k + 1 - (n1 + 1)) * B0 := by
         have htri : 2 * (iabs' ((g + g % 2 * f) / 2) - iabs' f) ≤ iabs' g - iabs' f := by
@@ -514,7 +511,8 @@ private theorem divstep2Iter_abs_lt_mono {k B z : Nat} (hk : AbsLtBound k B z) :
     exact divstep2Spec_abs_lt ih'.1 ih'.2
 
 private theorem p25519_eq_ed' : p25519 = Ed25519.p25519 := by
-  unfold p25519 Ed25519.p25519; rfl
+  unfold p25519 Ed25519.p25519
+  rfl
 
 private theorem p25519_pos' : 0 < p25519 :=
   Nat.lt_of_lt_of_le (by omega : 0 < 2) (show IsPrime p25519 from p25519_eq_ed' ▸ p25519_prime).1
@@ -749,9 +747,6 @@ private theorem divstep2_checkpoint_bound (k M N B : Nat) (hMk : M + 1 ≤ k) (h
 
 public section
 
-/-- At every round `r < 20` of Core 1's progressive limb-shrinking SafeGCD, for every nonzero
-    `z % p25519 ≠ 0` and every `k ≥ sgRoundSteps r` (covering both the input at `sgRoundSteps r`
-    and the output at `sgRoundSteps (r + 1)`), `|f_k|, |g_k| < 2^(32 * sgNu r + 31)`. -/
 theorem divstep2Iter_sgNu_bound (r : Nat) (hr : r < 20) (z : Nat) (hz : z % p25519 ≠ 0)
     (k : Nat) (hk : sgRoundSteps r ≤ k) :
     let (_, fk, gk, _) := divstep2Iter k 1 (p25519 : Int) ((z % p25519 : Nat) : Int)
